@@ -1,0 +1,248 @@
+class_name CanvasView
+extends Control
+## The drawing surface: renders the grid, faces, edges, and vertices of the active AssetDocument,
+## and translates mouse input into grid-cell events for the active tool (emitted as signals). It
+## owns only the VIEW state (pan + zoom); the document and selection are injected. Pure rendering
+## + input routing — no editing logic lives here (that's in the tools, which connect to the
+## pointer_* signals and read the cursor cell).
+
+signal cursor_moved(cell: Vector2i)
+signal view_changed
+signal pointer_pressed(cell: Vector2i, additive: bool)
+signal pointer_dragged(cell: Vector2i)
+signal pointer_released(cell: Vector2i)
+
+const BASE_CELL_PX := 24.0
+const MIN_ZOOM := 0.2
+const MAX_ZOOM := 8.0
+const VERTEX_RADIUS := 3.5
+const VERTEX_RADIUS_SELECTED := 5.0
+
+var _doc: AssetDocument
+var _selection: SelectionModel
+var _pan := Vector2(60, 60)
+var _zoom := 1.0
+var _cursor_cell := Vector2i.ZERO
+var _panning := false
+var _dragging := false
+
+# Tool-driven overlays (set by the active tool; drawn here).
+var _pen_from := -1                 # vertex id the pen is rubber-banding from, or -1
+var _box_active := false
+var _box_a := Vector2i.ZERO
+var _box_b := Vector2i.ZERO
+
+
+func set_document(doc: AssetDocument) -> void:
+	if _doc != null and _doc.changed.is_connected(queue_redraw):
+		_doc.changed.disconnect(queue_redraw)
+	_doc = doc
+	if _doc != null:
+		_doc.changed.connect(queue_redraw)
+	queue_redraw()
+
+
+func set_selection(sel: SelectionModel) -> void:
+	if _selection != null and _selection.changed.is_connected(queue_redraw):
+		_selection.changed.disconnect(queue_redraw)
+	_selection = sel
+	if _selection != null:
+		_selection.changed.connect(queue_redraw)
+	queue_redraw()
+
+
+func get_zoom() -> float:
+	return _zoom
+
+
+func cursor_cell() -> Vector2i:
+	return _cursor_cell
+
+
+# --- Tool overlay setters ---------------------------------------------------
+func set_pen_preview(from_vertex_id: int) -> void:
+	_pen_from = from_vertex_id
+	queue_redraw()
+
+
+func clear_pen_preview() -> void:
+	_pen_from = -1
+	queue_redraw()
+
+
+func set_select_box(a: Vector2i, b: Vector2i) -> void:
+	_box_active = true
+	_box_a = a
+	_box_b = b
+	queue_redraw()
+
+
+func clear_select_box() -> void:
+	_box_active = false
+	queue_redraw()
+
+
+# --- Input ------------------------------------------------------------------
+func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		_handle_button(event)
+	elif event is InputEventMouseMotion:
+		_handle_motion(event)
+
+
+func _handle_button(mb: InputEventMouseButton) -> void:
+	if mb.button_index == MOUSE_BUTTON_MIDDLE:
+		_panning = mb.pressed
+		accept_event()
+		return
+	if mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
+		zoom_at(mb.position, 1.1)
+		accept_event()
+		return
+	if mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
+		zoom_at(mb.position, 1.0 / 1.1)
+		accept_event()
+		return
+	if mb.button_index == MOUSE_BUTTON_LEFT:
+		var cell := _cell_at(mb.position)
+		if mb.pressed:
+			_dragging = true
+			pointer_pressed.emit(cell, mb.shift_pressed)
+		else:
+			_dragging = false
+			pointer_released.emit(cell)
+		accept_event()
+
+
+func _handle_motion(mm: InputEventMouseMotion) -> void:
+	if _panning:
+		_pan += mm.relative
+		queue_redraw()
+		view_changed.emit()
+		return
+	var cell := _cell_at(mm.position)
+	if cell != _cursor_cell:
+		_cursor_cell = cell
+		cursor_moved.emit(cell)
+		queue_redraw()
+	if _dragging:
+		pointer_dragged.emit(cell)
+
+
+func _cell_at(screen: Vector2) -> Vector2i:
+	return GridSnapper.screen_to_cell(screen, _pan, _zoom, BASE_CELL_PX)
+
+
+func _cell_screen(cell: Vector2i) -> Vector2:
+	return GridSnapper.cell_to_screen(cell, _pan, _zoom, BASE_CELL_PX)
+
+
+## Zooms toward `screen`, keeping the world point under it fixed. Public so it's unit-testable.
+func zoom_at(screen: Vector2, factor: float) -> void:
+	var unit := BASE_CELL_PX * _zoom
+	var world := Vector2.ZERO
+	if unit > 0.0:
+		world = (screen - _pan) / unit
+	_zoom = clampf(_zoom * factor, MIN_ZOOM, MAX_ZOOM)
+	_pan = screen - world * (BASE_CELL_PX * _zoom)
+	queue_redraw()
+	view_changed.emit()
+
+
+# --- Rendering --------------------------------------------------------------
+func _draw() -> void:
+	draw_rect(Rect2(Vector2.ZERO, size), ThemeProvider.COLOR_CANVAS_BG, true)
+	if _doc == null:
+		return
+	_draw_grid()
+	_draw_faces()
+	_draw_edges()
+	_draw_vertices()
+	_draw_pen_preview()
+	_draw_select_box()
+	_draw_cursor()
+
+
+func _draw_grid() -> void:
+	var n := _doc.canvas_cells
+	var unit := BASE_CELL_PX * _zoom
+	var extent := n * unit
+	for i in range(n + 1):
+		var color := ThemeProvider.COLOR_GRID
+		if i == 0 or i == n:
+			color = ThemeProvider.COLOR_GRID_AXIS
+		elif i % 8 == 0:
+			color = ThemeProvider.COLOR_GRID_MAJOR
+		var x := _pan.x + i * unit
+		var y := _pan.y + i * unit
+		draw_line(Vector2(x, _pan.y), Vector2(x, _pan.y + extent), color, 1.0)
+		draw_line(Vector2(_pan.x, y), Vector2(_pan.x + extent, y), color, 1.0)
+
+
+func _draw_faces() -> void:
+	for layer_id in _doc.layers.order():
+		if not _doc.layers.is_visible(layer_id):
+			continue
+		for fid in _doc.faces.ids_in_layer(layer_id):
+			var f := _doc.faces.get_face(fid)
+			var pts := _face_points(f)
+			if pts.size() < 3:
+				continue
+			draw_colored_polygon(pts, f.fill)
+			if _selection != null and _selection.has(SelectionModel.Kind.FACE, fid):
+				var closed: PackedVector2Array = pts.duplicate()
+				closed.append(pts[0])
+				draw_polyline(closed, ThemeProvider.COLOR_FACE_SELECTED_OUTLINE, 2.0)
+
+
+func _draw_edges() -> void:
+	for layer_id in _doc.layers.order():
+		if not _doc.layers.is_visible(layer_id):
+			continue
+		for eid in _doc.edges.ids_in_layer(layer_id):
+			var e := _doc.edges.get_edge(eid)
+			var a := _cell_screen(_doc.vertices.get_pos(e.a))
+			var b := _cell_screen(_doc.vertices.get_pos(e.b))
+			var selected := _selection != null and _selection.has(SelectionModel.Kind.EDGE, eid)
+			var color := ThemeProvider.COLOR_EDGE_SELECTED if selected else e.stroke
+			var width := 3.0 if selected else 2.0
+			draw_line(a, b, color, width)
+
+
+func _draw_vertices() -> void:
+	for vid in _doc.vertices.ids():
+		var p := _cell_screen(_doc.vertices.get_pos(vid))
+		var selected := _selection != null and _selection.has(SelectionModel.Kind.VERTEX, vid)
+		var r := VERTEX_RADIUS_SELECTED if selected else VERTEX_RADIUS
+		var color := ThemeProvider.COLOR_VERTEX_SELECTED if selected else ThemeProvider.COLOR_VERTEX
+		draw_circle(p, r, color)
+
+
+func _draw_pen_preview() -> void:
+	if _pen_from == -1 or not _doc.vertices.has(_pen_from):
+		return
+	var a := _cell_screen(_doc.vertices.get_pos(_pen_from))
+	var b := _cell_screen(_cursor_cell)
+	draw_line(a, b, ThemeProvider.COLOR_PEN_PREVIEW, 1.5)
+
+
+func _draw_select_box() -> void:
+	if not _box_active:
+		return
+	var pa := _cell_screen(_box_a)
+	var pb := _cell_screen(_box_b)
+	var r := Rect2(pa, pb - pa).abs()
+	draw_rect(r, ThemeProvider.COLOR_SELECT_BOX, true)
+	draw_rect(r, ThemeProvider.COLOR_SELECT_BOX_BORDER, false, 1.0)
+
+
+func _draw_cursor() -> void:
+	var p := _cell_screen(_cursor_cell)
+	draw_arc(p, 5.0, 0.0, TAU, 18, ThemeProvider.COLOR_VERTEX_HOVER, 1.5)
+
+
+func _face_points(f: FaceData) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	for vid in f.loop:
+		pts.append(_cell_screen(_doc.vertices.get_pos(vid)))
+	return pts

@@ -1,0 +1,46 @@
+class_name StatusBar
+extends PanelContainer
+## Bottom status strip: cursor cell, zoom %, selection count, active layer, canvas size. Pure
+## display — the shell pushes updates via the set_* methods.
+
+var _cursor := Label.new()
+var _zoom := Label.new()
+var _selection := Label.new()
+var _layer := Label.new()
+var _canvas := Label.new()
+
+
+func _ready() -> void:
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override(&"separation", 18)
+	add_child(hb)
+	hb.add_child(_cursor)
+	hb.add_child(_zoom)
+	hb.add_child(_selection)
+	hb.add_child(_layer)
+	hb.add_child(_canvas)
+	set_cursor_cell(Vector2i.ZERO)
+	set_zoom(1.0)
+	set_selection_count(0)
+	set_active_layer("")
+	set_canvas_size(0)
+
+
+func set_cursor_cell(c: Vector2i) -> void:
+	_cursor.text = "cell  %d, %d" % [c.x, c.y]
+
+
+func set_zoom(z: float) -> void:
+	_zoom.text = "zoom  %d%%" % roundi(z * 100.0)
+
+
+func set_selection_count(n: int) -> void:
+	_selection.text = "selected  %d" % n
+
+
+func set_active_layer(layer_name: String) -> void:
+	_layer.text = "layer  %s" % layer_name
+
+
+func set_canvas_size(cells: int) -> void:
+	_canvas.text = "canvas  %d×%d" % [cells, cells]
