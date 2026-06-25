@@ -1,0 +1,34 @@
+class_name SettingsKeys
+## Centralized StringName constants for every Settings section/key, plus a few project
+## default values. Never hardcode a settings string elsewhere (see CLAUDE.md
+## "No Hardcoded Strings").
+
+# --- Sections ---------------------------------------------------------------
+const SECTION_EDITOR := &"editor"
+const SECTION_UI := &"ui"
+const SECTION_GRID := &"grid"
+const SECTION_EXPORT := &"export"
+const SECTION_DEBUG := &"debug"
+
+# --- editor -----------------------------------------------------------------
+const EDITOR_LAST_DOCUMENT := &"last_document"   # String — path of the last opened .svgart
+
+# --- grid -------------------------------------------------------------------
+const GRID_DEFAULT_CELLS := &"default_cells"     # int — new-canvas size in cells (square)
+const GRID_PX_PER_CELL := &"px_per_cell"         # int — exported pixels per grid cell
+
+# --- export -----------------------------------------------------------------
+const EXPORT_TARGET_DIR := &"target_dir"         # String — base folder for SVG export
+const EXPORT_LAST_SUBFOLDER := &"last_subfolder" # String — last chosen asset subfolder
+
+# --- ui ---------------------------------------------------------------------
+const UI_PAINT_COLOR := &"paint_color"           # Color — current paint color
+
+# --- debug ------------------------------------------------------------------
+const DEBUG_LOG_ENABLED := &"log_enabled"        # bool — auto-logging on/off
+
+# --- Project defaults (not keys; convenience for getters) -------------------
+const DEFAULT_TARGET_DIR := "C:/Users/User/Documents/Godot/stronghold/assets"
+const DEFAULT_GRID_CELLS := 32
+const DEFAULT_PX_PER_CELL := 16
+const DEFAULT_PAINT_COLOR := Color(0.55, 0.7, 0.9, 1.0)
