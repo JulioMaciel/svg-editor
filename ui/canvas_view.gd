@@ -17,12 +17,14 @@ const MIN_ZOOM := 0.2
 const MAX_ZOOM := 8.0
 const VERTEX_RADIUS := 3.5
 const VERTEX_RADIUS_SELECTED := 5.0
+const PICK_TOL := 9.0
 
 var _doc: AssetDocument
 var _selection: SelectionModel
 var _pan := Vector2(60, 60)
 var _zoom := 1.0
 var _cursor_cell := Vector2i.ZERO
+var _cursor_screen := Vector2.ZERO
 var _panning := false
 var _dragging := false
 
@@ -59,6 +61,14 @@ func cursor_cell() -> Vector2i:
 	return _cursor_cell
 
 
+## Hit-tests the entity under the last cursor position (vertex > edge > face). Tools call this on
+## a click. Returns {"kind": SelectionModel.Kind, "id": int} or kind == Picker.NONE.
+func pick_at_cursor() -> Dictionary:
+	if _doc == null:
+		return {"kind": Picker.NONE, "id": -1}
+	return Picker.pick(_doc, _cursor_screen, _pan, _zoom, BASE_CELL_PX, PICK_TOL)
+
+
 # --- Tool overlay setters ---------------------------------------------------
 func set_pen_preview(from_vertex_id: int) -> void:
 	_pen_from = from_vertex_id
@@ -91,6 +101,7 @@ func _gui_input(event: InputEvent) -> void:
 
 
 func _handle_button(mb: InputEventMouseButton) -> void:
+	_cursor_screen = mb.position
 	if mb.button_index == MOUSE_BUTTON_MIDDLE:
 		_panning = mb.pressed
 		accept_event()
@@ -115,6 +126,7 @@ func _handle_button(mb: InputEventMouseButton) -> void:
 
 
 func _handle_motion(mm: InputEventMouseMotion) -> void:
+	_cursor_screen = mm.position
 	if _panning:
 		_pan += mm.relative
 		queue_redraw()

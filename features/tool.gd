@@ -1,0 +1,37 @@
+class_name Tool
+extends RefCounted
+## Base for editing tools. The ToolController routes canvas pointer events to the active tool's
+## handlers; subclasses override the ones they need. `ctx` (ToolContext) carries the document,
+## selection, canvas, active layer, color/width, and undo hooks. Subclasses do NOT define _init —
+## they inherit this one so `ToolController` can construct them uniformly with the shared context.
+
+var ctx: ToolContext
+
+
+func _init(context: ToolContext) -> void:
+	ctx = context
+
+
+func activate() -> void:
+	pass
+
+
+func deactivate() -> void:
+	pass
+
+
+## Escape / tool-switch: abandon any in-progress action (e.g. an open pen chain).
+func cancel() -> void:
+	pass
+
+
+func on_pressed(_cell: Vector2i, _additive: bool) -> void:
+	pass
+
+
+func on_dragged(_cell: Vector2i) -> void:
+	pass
+
+
+func on_released(_cell: Vector2i) -> void:
+	pass
