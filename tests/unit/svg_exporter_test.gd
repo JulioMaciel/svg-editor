@@ -38,6 +38,26 @@ func test_edge_line_emitted_and_scaled() -> void:
 	assert_contains(svg, 'stroke-width="2"')
 
 
+func test_exported_svg_parses_in_godot() -> void:
+	# The exported SVG must load via Godot's SVG engine (thorvg) — the same path stronghold's
+	# importer uses — so assets actually import into the game.
+	var doc := AssetDocument.new()
+	doc.canvas_cells = 8
+	doc.px_per_cell = 16
+	var layer := doc.layers.order()[0]
+	var v0 := doc.vertices.add(Vector2i(1, 1))
+	var v1 := doc.vertices.add(Vector2i(6, 1))
+	var v2 := doc.vertices.add(Vector2i(6, 6))
+	var v3 := doc.vertices.add(Vector2i(1, 6))
+	doc.faces.add(PackedInt32Array([v0, v1, v2, v3]), layer, Color(0.2, 0.5, 0.9, 1.0))
+	doc.edges.add(v0, v1, layer, Color.BLACK, 2)
+	var img := Image.new()
+	var err := img.load_svg_from_string(SvgExporter.to_svg(doc), 1.0)
+	assert_eq(err, OK)
+	assert_gt(img.get_width(), 0)
+	assert_gt(img.get_height(), 0)
+
+
 func test_hidden_layer_skipped() -> void:
 	var doc := _square_doc()
 	var layer := doc.layers.order()[0]

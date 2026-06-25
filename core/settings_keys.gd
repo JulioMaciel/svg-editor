@@ -29,6 +29,7 @@ const DEBUG_LOG_ENABLED := &"log_enabled"        # bool — auto-logging on/off
 
 # --- Project defaults (not keys; convenience for getters) -------------------
 const DEFAULT_TARGET_DIR := "C:/Users/User/Documents/Godot/stronghold/assets"
+const DEFAULT_PROJECTS_DIR := "C:/Users/User/Documents/Godot/svg-editor/projects"
 const DEFAULT_GRID_CELLS := 32
 const DEFAULT_PX_PER_CELL := 16
 const DEFAULT_PAINT_COLOR := Color(0.55, 0.7, 0.9, 1.0)

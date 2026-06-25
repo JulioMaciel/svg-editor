@@ -5,6 +5,44 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-06-25 — Phase 1 editor complete (domain → tools → file IO)
+
+Built the full phase-1 editor on top of the bootstrap, in committed stages (each parse → tests
+→ build green):
+
+- **Domain core** (`documents/`, `features/`): shared-vertex graph — `VertexStore`, `EdgeStore`,
+  `FaceStore`, `LayerStore` (+ `EdgeData`/`FaceData`/`LayerData`), coordinated by `AssetDocument`
+  (metadata + a single JSON form reused for file IO *and* undo snapshots). `GridSnapper` (pure
+  screen↔cell), `TopologyOps` (vertex reuse, edge dedup, close-face, vertex move, delete-cascade,
+  layer delete), `SelectionModel` (multi-kind), `History` (snapshot undo/redo).
+- **Persistence**: `DocumentIO` (`.svgart` JSON save/open), `SvgExporter` (pure model → SVG:
+  per-visible-layer `<g>`, faces `<polygon>`, edges `<line>`, cells scaled to integer px),
+  `SvgWriter` (writes SVG to disk, creates dirs).
+- **UI** (`ui/`, `theme/`): `ThemeProvider` (dark), `CanvasView` (renders grid/faces/edges/
+  vertices, pan/zoom-to-cursor, routes input as grid-cell signals, pen-preview + select-box
+  overlays, screen-space `Picker` hit-testing), `ToolBar`, `LayersPanel`, `ColorPanel`,
+  `StatusBar`.
+- **Tools** (`features/`): `ToolContext` + base `Tool` + `ToolController`; `PenTool` (continuous
+  edges / outline close), `FaceTool` (filled polygon), `SelectTool` (click/shift-multi/box-select
+  + drag-move, edges/faces follow), `PaintTool` (recolor fill/stroke).
+- **Shell** (`main/editor_shell.gd`): file bar (New/Open/Save/Save As/Export) + dialogs, tool +
+  panel wiring, keyboard (V/P/F/B tools, Ctrl+Z/Y undo/redo, Ctrl+N/O/S/Shift+S, Ctrl+E export,
+  Delete, Esc-cancel), and session restore (reopen last `.svgart` on launch).
+
+**Integration**: SVG exports default into `stronghold/assets/…` (configurable). A test loads an
+exported SVG via Godot's own SVG engine (`Image.load_svg_from_string`) — the importer's path — so
+assets are guaranteed to import into the game.
+
+**Decisions made along the way** (now in `CLAUDE.md`): pen = outline edges (no auto-fill),
+face = fill only (no edges); one undo snapshot per pen/face stroke; export only *visible* layers
+(WYSIWYG); editor UI built procedurally in `editor_shell` (panels are SRP classes, convertible to
+scenes later) rather than one large hand-authored `.tscn`.
+
+**Verified**: 61 unit tests pass; parse clean; windowed render of a filled square + outline +
+vertices confirmed; full-app screenshot confirms layout; EXE builds (~100 MB).
+
+---
+
 ## 2026-06-25 — Project bootstrap (phase 1, step 1)
 
 Created the `svg-editor` project skeleton, mirroring the IDE (`godot-ide`) architecture and
