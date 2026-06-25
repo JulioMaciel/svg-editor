@@ -1,0 +1,50 @@
+extends "res://tests/framework/test_case.gd"
+## SvgExporter: header dimensions, scaled polygon/line coords, color, hidden-layer skip.
+
+
+func _square_doc() -> AssetDocument:
+	var doc := AssetDocument.new()
+	doc.canvas_cells = 4
+	doc.px_per_cell = 10
+	return doc
+
+
+func test_header_has_pixel_dimensions() -> void:
+	var svg := SvgExporter.to_svg(_square_doc())
+	assert_contains(svg, 'width="40"')
+	assert_contains(svg, 'viewBox="0 0 40 40"')
+
+
+func test_face_polygon_scaled_to_pixels() -> void:
+	var doc := _square_doc()
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(2, 0))
+	var v3 := doc.vertices.add(Vector2i(2, 2))
+	doc.faces.add(PackedInt32Array([v1, v2, v3]), doc.layers.order()[0], Color(1, 0, 0, 1))
+	var svg := SvgExporter.to_svg(doc)
+	assert_contains(svg, "<polygon")
+	assert_contains(svg, 'points="0,0 20,0 20,20"')
+	assert_contains(svg, 'fill="#ff0000"')
+
+
+func test_edge_line_emitted_and_scaled() -> void:
+	var doc := _square_doc()
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(3, 1))
+	doc.edges.add(v1, v2, doc.layers.order()[0], Color(0, 0, 0, 1), 2)
+	var svg := SvgExporter.to_svg(doc)
+	assert_contains(svg, "<line")
+	assert_contains(svg, 'x2="30"')
+	assert_contains(svg, 'stroke-width="2"')
+
+
+func test_hidden_layer_skipped() -> void:
+	var doc := _square_doc()
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(1, 0))
+	var v3 := doc.vertices.add(Vector2i(1, 1))
+	doc.faces.add(PackedInt32Array([v1, v2, v3]), layer, Color.RED)
+	doc.layers.set_visible(layer, false)
+	var svg := SvgExporter.to_svg(doc)
+	assert_false(svg.contains("<polygon"))
