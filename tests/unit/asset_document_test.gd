@@ -1,0 +1,36 @@
+extends "res://tests/framework/test_case.gd"
+## AssetDocument: starts with a layer, JSON round-trip, and snapshot/restore (undo path).
+
+
+func test_starts_with_one_layer() -> void:
+	var doc := AssetDocument.new()
+	assert_eq(doc.layers.count(), 1)
+
+
+func test_json_round_trip() -> void:
+	var doc := AssetDocument.new()
+	doc.name = "creature_human"
+	doc.canvas_cells = 16
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(2, 0))
+	var v3 := doc.vertices.add(Vector2i(2, 2))
+	TopologyOps.connect_vertices(doc, v1, v2, 0, Color.RED, 1)
+	doc.faces.add(PackedInt32Array([v1, v2, v3]), 0, Color(0.2, 0.4, 0.6, 1.0))
+	var snap := doc.to_json()
+	var doc2 := AssetDocument.new()
+	doc2.from_json(snap)
+	assert_eq(doc2.name, "creature_human")
+	assert_eq(doc2.canvas_cells, 16)
+	assert_eq(doc2.vertices.size(), 3)
+	assert_eq(doc2.edges.size(), 1)
+	assert_eq(doc2.faces.size(), 1)
+
+
+func test_snapshot_restore() -> void:
+	var doc := AssetDocument.new()
+	doc.vertices.add(Vector2i(1, 1))
+	var snap := doc.snapshot()
+	doc.vertices.add(Vector2i(2, 2))
+	assert_eq(doc.vertices.size(), 2)
+	doc.restore(snap)
+	assert_eq(doc.vertices.size(), 1)
