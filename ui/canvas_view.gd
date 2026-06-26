@@ -21,6 +21,7 @@ const VERTEX_RADIUS := 3.5
 const VERTEX_RADIUS_SELECTED := 5.0
 const PICK_TOL := 9.0
 const HOVER_EDGE_WIDTH := 6.0  # hovered edge is markedly thicker than normal (2) / selected (3)
+const TILING_GHOST_ALPHA := 0.28  # opacity of the 8 wrapped tile copies in seamless-tiling preview
 
 var _doc: AssetDocument
 var _selection: SelectionModel
@@ -35,6 +36,7 @@ var _dragging := false
 var _hover_kind := Picker.NONE
 var _hover_id := -1
 var _show_vertices := true
+var _tiling_preview := false  # draw 8 faint wrapped copies of the art around the tile (seam check)
 
 # Tool-driven overlays (set by the active tool; drawn here).
 var _box_active := false
@@ -210,6 +212,24 @@ func set_show_vertices(show_handles: bool) -> void:
 	queue_redraw()
 
 
+## Seamless-tiling preview: draws 8 faint copies of the art wrapped around the tile (offset by the
+## canvas size in each direction) so you can check the seams. View-only state, persists across docs.
+func set_tiling_preview(on: bool) -> void:
+	if on == _tiling_preview:
+		return
+	_tiling_preview = on
+	queue_redraw()
+
+
+func toggle_tiling_preview() -> bool:
+	set_tiling_preview(not _tiling_preview)
+	return _tiling_preview
+
+
+func is_tiling_preview() -> bool:
+	return _tiling_preview
+
+
 func set_select_box(a: Vector2i, b: Vector2i) -> void:
 	_box_active = true
 	_box_a = a
@@ -305,6 +325,7 @@ func _draw() -> void:
 	if _doc == null:
 		return
 	_draw_grid()
+	_draw_tiling_ghosts()
 	_draw_faces()
 	_draw_edges()
 	_draw_vertices()
@@ -328,6 +349,40 @@ func _draw_grid() -> void:
 		var y := _pan.y + i * unit
 		draw_line(Vector2(x, _pan.y), Vector2(x, _pan.y + extent), color, 1.0)
 		draw_line(Vector2(_pan.x, y), Vector2(_pan.x + extent, y), color, 1.0)
+
+
+## The 8 wrapped tile copies (faint), drawn behind the real art so the tile-edge seams are visible.
+func _draw_tiling_ghosts() -> void:
+	if not _tiling_preview:
+		return
+	var n := _doc.canvas_cells
+	for dy in [-1, 0, 1]:
+		for dx in [-1, 0, 1]:
+			if dx == 0 and dy == 0:
+				continue
+			_draw_ghost_copy(Vector2i(dx * n, dy * n))
+
+
+func _draw_ghost_copy(offset: Vector2i) -> void:
+	for layer_id in _doc.layers.order():
+		if not _doc.layers.is_visible(layer_id):
+			continue
+		for fid in _doc.faces.ids_in_layer(layer_id):
+			var f := _doc.faces.get_face(fid)
+			var pts := PackedVector2Array()
+			for vid in f.loop:
+				pts.append(_cell_screen(_doc.vertices.get_pos(vid) + offset))
+			if pts.size() >= 3:
+				draw_colored_polygon(pts, _ghost(f.fill))
+		for eid in _doc.edges.ids_in_layer(layer_id):
+			var e := _doc.edges.get_edge(eid)
+			var a := _cell_screen(_doc.vertices.get_pos(e.a) + offset)
+			var b := _cell_screen(_doc.vertices.get_pos(e.b) + offset)
+			draw_line(a, b, _ghost(e.stroke), 2.0)
+
+
+func _ghost(c: Color) -> Color:
+	return Color(c.r, c.g, c.b, c.a * TILING_GHOST_ALPHA)
 
 
 func _draw_faces() -> void:

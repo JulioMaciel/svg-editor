@@ -8,6 +8,7 @@ var _zoom := Label.new()
 var _selection := Label.new()
 var _layer := Label.new()
 var _canvas := Label.new()
+var _tiling := Label.new()
 
 
 func _ready() -> void:
@@ -19,11 +20,13 @@ func _ready() -> void:
 	hb.add_child(_selection)
 	hb.add_child(_layer)
 	hb.add_child(_canvas)
+	hb.add_child(_tiling)
 	set_cursor_cell(Vector2i.ZERO)
 	set_zoom(1.0)
 	set_selection_count(0)
 	set_active_layer("")
 	set_canvas_size(0)
+	set_tiling(false)
 
 
 func set_cursor_cell(c: Vector2i) -> void:
@@ -44,3 +47,8 @@ func set_active_layer(layer_name: String) -> void:
 
 func set_canvas_size(cells: int) -> void:
 	_canvas.text = "canvas  %d×%d" % [cells, cells]
+
+
+## Tiling-preview indicator: a hint when on (T), blank when off.
+func set_tiling(on: bool) -> void:
+	_tiling.text = "tiling ⊞" if on else ""

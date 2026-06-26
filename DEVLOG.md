@@ -5,6 +5,25 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-06-26 — Seamless-tiling preview (T)
+
+For a tile-based game, you need to see how an asset's edges wrap. **T** toggles a preview that draws
+**8 faint copies** of the art around the central tile, offset by ±`canvas_cells` in each direction —
+so seams across the tile boundary are visible at a glance.
+
+- **`CanvasView`**: `set_tiling_preview` / `toggle_tiling_preview` / `is_tiling_preview` (view-only
+  state, persists across documents). `_draw_tiling_ghosts` iterates the 8 neighbor offsets and draws
+  each layer's faces + edges at `pos + offset` with the fill/stroke alpha scaled by `TILING_GHOST_ALPHA`
+  (0.28). Drawn right after the grid, behind the real art, so the central tile stays primary.
+- **`editor_shell`**: `KEY_T` → `_toggle_tiling()` (mirrors the toolbar shortcuts); pushes the state to
+  the status bar.
+- **`StatusBar`**: `set_tiling(on)` shows a "tiling ⊞" hint when on, blank when off.
+
+**Tests**: `canvas_view_test.test_tiling_preview_toggles` (state round-trips; toggle returns the new
+state). Pixel output is verified in the EXE, as with the other rendering. 98 pass.
+
+---
+
 ## 2026-06-26 — Face-mode bucket-fill + mode-aware box-select + edge-mode insert
 
 Two polygon_2d_plus deferred features (the easy/core, fully-testable pair).

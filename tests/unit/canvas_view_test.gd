@@ -46,6 +46,17 @@ func test_hover_re_picks_on_sub_cell_motion() -> void:
 	assert_eq(hovers[0], hovers[1])  # ...and both motions are in the same cell
 
 
+func test_tiling_preview_toggles() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())
+	assert_false(c.is_tiling_preview())
+	assert_true(c.toggle_tiling_preview())   # returns the new state
+	assert_true(c.is_tiling_preview())
+	assert_false(c.toggle_tiling_preview())
+	assert_false(c.is_tiling_preview())
+
+
 func test_set_document_is_safe_to_replace() -> void:
 	var c := CanvasView.new()
 	_mount(c)

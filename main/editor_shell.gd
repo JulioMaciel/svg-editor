@@ -310,6 +310,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 				_paint_key(true)   # G = Paint; a quick second G (GG) opens the color picker
 			KEY_B:
 				_paint_key(false)
+			KEY_T:
+				_toggle_tiling()
 			KEY_DELETE, KEY_BACKSPACE:
 				_delete_selected()
 			KEY_ESCAPE:
@@ -326,6 +328,13 @@ func _unhandled_key_input(event: InputEvent) -> void:
 				handled = false
 	if handled:
 		get_viewport().set_input_as_handled()
+
+
+## T toggles the seamless-tiling preview (8 faint wrapped copies of the art around the tile).
+func _toggle_tiling() -> void:
+	var on := _canvas.toggle_tiling_preview()
+	_status.set_tiling(on)
+	DebugLog.line("[view] tiling preview %s" % ("on" if on else "off"))
 
 
 func _undo() -> void:
