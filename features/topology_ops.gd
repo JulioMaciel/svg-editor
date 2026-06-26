@@ -154,6 +154,116 @@ static func dissolve_vertex(doc: AssetDocument, vid: int) -> void:
 	doc.vertices.remove(vid)
 
 
+## Finds the minimal cycle of edges geometrically enclosing grid-space point `p` and returns its
+## vertex-id loop (empty if `p` isn't enclosed by any cycle). Pure planar face-finding over the
+## shared-vertex graph: builds directed half-edges (darts), walks each face orbit by turning as far
+## clockwise as possible at every vertex, and keeps the smallest-area loop whose polygon contains p.
+## The geometric heart of Face-mode bucket-fill — no UI, fully testable.
+static func enclosing_loop(doc: AssetDocument, p: Vector2) -> PackedInt32Array:
+	# 1. Darts: each non-degenerate edge -> two directed half-edges at indices 2k / 2k+1, so the
+	#    reverse of dart d is d ^ 1.
+	var tail := PackedInt32Array()
+	var head := PackedInt32Array()
+	for eid in doc.edges.ids():
+		var e := doc.edges.get_edge(eid)
+		if e.a == e.b:
+			continue
+		tail.append(e.a)
+		head.append(e.b)
+		tail.append(e.b)
+		head.append(e.a)
+	var nd := tail.size()
+	if nd == 0:
+		return PackedInt32Array()
+	# 2. Around each vertex, order its outgoing darts by direction angle. next_around[d] = the dart
+	#    immediately after d in that cyclic order (used to make the sharpest turn at each corner).
+	var out_by_vertex: Dictionary[int, Array] = {}
+	for d in nd:
+		var t := int(tail[d])
+		if not out_by_vertex.has(t):
+			out_by_vertex[t] = ([] as Array)
+		out_by_vertex[t].append(d)
+	var next_around := PackedInt32Array()
+	next_around.resize(nd)
+	for t in out_by_vertex:
+		var darts: Array = out_by_vertex[t]
+		var tpos := Vector2(doc.vertices.get_pos(int(t)))
+		darts.sort_custom(func(d1: int, d2: int) -> bool:
+			var a1 := (Vector2(doc.vertices.get_pos(int(head[d1]))) - tpos).angle()
+			var a2 := (Vector2(doc.vertices.get_pos(int(head[d2]))) - tpos).angle()
+			return a1 < a2)
+		var m := darts.size()
+		for i in m:
+			next_around[int(darts[i])] = int(darts[(i + 1) % m])
+	# 3. Each face orbit = the dart-cycle reached by next_around[reverse(d)]. Walk every orbit once;
+	#    keep the smallest-area simple loop whose polygon contains p.
+	var visited := PackedInt32Array()
+	visited.resize(nd)
+	visited.fill(0)
+	var best_loop := PackedInt32Array()
+	var best_area := INF
+	for start in nd:
+		if visited[start] == 1:
+			continue
+		var loop := PackedInt32Array()
+		var d := start
+		while visited[d] == 0:
+			visited[d] = 1
+			loop.append(int(tail[d]))
+			d = next_around[d ^ 1]
+		if loop.size() < 3:
+			continue
+		var poly := PackedVector2Array()
+		for vid in loop:
+			poly.append(Vector2(doc.vertices.get_pos(int(vid))))
+		var area := absf(_signed_area(poly))
+		if area <= 0.0:
+			continue
+		if not Geometry2D.is_point_in_polygon(p, poly):
+			continue
+		if area < best_area:
+			best_area = area
+			best_loop = loop
+	return best_loop
+
+
+## Fills the cycle enclosing grid-space point `p` with a new face on `layer`, returning its id — or
+## -1 if `p` isn't enclosed, or a face already covers that exact loop. Convenience wrapper around
+## `enclosing_loop` for callers/tests that want the whole bucket-fill in one call.
+static func fill_enclosed_loop(doc: AssetDocument, p: Vector2, layer: int, fill: Color) -> int:
+	var loop := enclosing_loop(doc, p)
+	if loop.size() < 3:
+		return -1
+	if face_exists_for_loop(doc, loop):
+		return -1
+	return doc.faces.add(loop, layer, fill)
+
+
+## True if a face already references the same set of vertices as `loop` (i.e. that region is filled).
+static func face_exists_for_loop(doc: AssetDocument, loop: PackedInt32Array) -> bool:
+	var want := loop.duplicate()
+	want.sort()
+	for fid in doc.faces.ids():
+		var got := doc.faces.get_face(fid).loop.duplicate()
+		if got.size() != want.size():
+			continue
+		got.sort()
+		if got == want:
+			return true
+	return false
+
+
+## Shoelace signed area of a polygon (screen Y-down: clockwise loops are positive).
+static func _signed_area(poly: PackedVector2Array) -> float:
+	var s := 0.0
+	var n := poly.size()
+	for i in n:
+		var a := poly[i]
+		var b := poly[(i + 1) % n]
+		s += a.x * b.y - b.x * a.y
+	return s * 0.5
+
+
 ## Returns the connected "shape" containing the seed: all vertices reachable via shared edges and
 ## face loops, plus the edges/faces fully inside that vertex set. Used by Shape mode.
 static func connected_component(doc: AssetDocument, seed_kind: int, seed_id: int) -> Dictionary:

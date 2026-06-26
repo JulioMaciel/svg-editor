@@ -49,6 +49,10 @@ var _insert_cell := Vector2i.ZERO
 var _shape_preview := false
 var _shape_corners: Array[Vector2i] = []
 
+# Fill preview: a ghost of the enclosed loop a click would fill (Face mode over empty enclosed space).
+var _fill_preview := false
+var _fill_loop: Array[Vector2i] = []
+
 
 func set_document(doc: AssetDocument) -> void:
 	if _doc != null and _doc.changed.is_connected(queue_redraw):
@@ -74,6 +78,15 @@ func get_zoom() -> float:
 
 func cursor_cell() -> Vector2i:
 	return _cursor_cell
+
+
+## The cursor position in continuous grid-space (cells, fractional) — used by bucket-fill so the
+## fill point is the real click location, not the snapped cell (which can land on an edge/corner).
+func cursor_world() -> Vector2:
+	var unit := BASE_CELL_PX * _zoom
+	if unit <= 0.0:
+		return Vector2.ZERO
+	return (_cursor_screen - _pan) / unit
 
 
 ## Hit-tests the entity under the last cursor position (vertex > edge > face). Tools call this on
@@ -115,6 +128,7 @@ func set_hover(kind: int, id: int) -> void:
 func clear_hover() -> void:
 	set_hover(Picker.NONE, -1)
 	clear_insert_preview()
+	clear_fill_preview()
 
 
 ## Ghost marker at `cell` previewing the vertex a press would insert (Vertex mode over an edge).
@@ -163,6 +177,29 @@ func clear_shape_preview() -> void:
 ## Test seam for the add-square preview.
 func has_shape_preview() -> bool:
 	return _shape_preview
+
+
+## Ghost fill of the enclosed loop a click would fill (Face mode hovering empty enclosed space); the
+## tool feeds the loop's corner cells as the cursor moves so the fill region is previewed.
+func set_fill_preview(loop: Array[Vector2i]) -> void:
+	if _fill_preview and loop == _fill_loop:
+		return
+	_fill_preview = true
+	_fill_loop = loop
+	queue_redraw()
+
+
+func clear_fill_preview() -> void:
+	if not _fill_preview:
+		return
+	_fill_preview = false
+	_fill_loop = []
+	queue_redraw()
+
+
+## Test seam for the fill preview.
+func has_fill_preview() -> bool:
+	return _fill_preview
 
 
 ## Whether vertex handles are drawn (hidden in Face mode to reduce clutter).
@@ -273,6 +310,7 @@ func _draw() -> void:
 	_draw_vertices()
 	_draw_insert_preview()
 	_draw_shape_preview()
+	_draw_fill_preview()
 	_draw_select_box()
 
 
@@ -380,6 +418,20 @@ func _draw_shape_preview() -> void:
 	draw_polyline(loop, ThemeProvider.COLOR_SHAPE_PREVIEW_LINE, 1.5)
 	for p in pts:
 		draw_circle(p, 2.5, ThemeProvider.COLOR_SHAPE_PREVIEW_LINE)
+
+
+## A faint-filled, accent-outlined ghost of the loop a click would fill in Face mode — shown while
+## hovering empty space enclosed by edges, so the fill region is previewed before committing.
+func _draw_fill_preview() -> void:
+	if not _fill_preview or _fill_loop.size() < 3:
+		return
+	var pts := PackedVector2Array()
+	for c in _fill_loop:
+		pts.append(_cell_screen(c))
+	draw_colored_polygon(pts, ThemeProvider.COLOR_SHAPE_PREVIEW_FILL)
+	var loop := pts.duplicate()
+	loop.append(pts[0])
+	draw_polyline(loop, ThemeProvider.COLOR_SHAPE_PREVIEW_LINE, 1.5)
 
 
 func _draw_select_box() -> void:

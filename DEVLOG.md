@@ -5,6 +5,41 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-06-26 — Face-mode bucket-fill + mode-aware box-select + edge-mode insert
+
+Two polygon_2d_plus deferred features (the easy/core, fully-testable pair).
+
+**Fill an enclosed edge-loop (Face mode).** You can now have loose edges that bound a region with no
+fill, and fill them by clicking inside:
+- **`TopologyOps.enclosing_loop(doc, p)`** — pure planar face-finding over the shared-vertex graph.
+  Builds directed half-edges (darts; reverse of `d` is `d ^ 1`), orders each vertex's outgoing darts
+  by direction angle, then walks every face orbit via `next_around[reverse(d)]` (sharpest turn at each
+  corner). Returns the **smallest-area** simple loop whose polygon contains `p` (so the minimal
+  enclosing cycle wins over the outer boundary), or empty if `p` isn't enclosed. `fill_enclosed_loop`
+  wraps it with a dedup (`face_exists_for_loop`, compares loops as vertex sets) + `close_face`.
+- **`EditTool` Face mode**: a plain click (press+release, no drag) on empty enclosed space fills the
+  loop on the active layer with the current color (one undo) and selects the new face; a *drag* still
+  box-selects. Hovering empty enclosed space shows a **ghost fill preview** of the loop (reuses the
+  shape-preview colors) via `CanvasView.set_fill_preview`. New `CanvasView.cursor_world()` gives the
+  fill the real (fractional) click point, not the snapped cell (which can land on an edge/corner).
+
+**Mode-aware box-select (multi-edge).** `EditTool._apply_box` was mode-agnostic (always added
+vertices + edges + faces). Now each mode boxes only its own kind — Vertex→vertices, Edge→**edges**,
+Face→faces, Shape→whole connected components (`connected_component` per boxed vertex) — mirroring
+click-select. An Edge-mode drag now yields a clean multi-edge selection.
+
+**Edge-mode insert.** Right-click in Edge mode inserts a vertex on the edge under the cursor
+(`insert_vertex_on_edge`), splitting it and selecting the two halves — the Edge-mode counterpart to
+Vertex-mode right-click=dissolve (pressing an edge in Edge mode selects/moves it, so insert needed its
+own gesture).
+
+**Tests**: `topology_ops_test` (+5: enclosing_loop finds a square / empty when outside / picks the
+minimal of two adjacent faces; fill creates + dedups; rejects an open region) and `edit_tool_test`
+(+5: Face-mode click fills + hover previews; Edge/Vertex box-select are kind-filtered; Edge-mode
+right-click inserts). 97 pass.
+
+---
+
 ## 2026-06-26 — Live recolor of the selection (GG) with preview + commit/cancel
 
 GG now does more than open a picker: with a **face/edge selected**, it live-recolors the selection as

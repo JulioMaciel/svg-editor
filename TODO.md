@@ -14,8 +14,8 @@ Not started until explicitly discussed and planned. See `CLAUDE.md` for standing
 - Mirror mode (symmetry axis with auto-mirrored half).
 - Seamless-tiling preview (8 ghost copies around the tile).
 - Vertex pairing / locking.
-- Fill an arbitrary enclosed edge-loop (cycle detection) in Face mode.
-- Multi-edge box-select + edge-mode insert.
+- ~~Fill an arbitrary enclosed edge-loop (cycle detection) in Face mode.~~ Done 2026-06-26 (see DEVLOG).
+- ~~Multi-edge box-select + edge-mode insert.~~ Done 2026-06-26 (see DEVLOG).
 
 ## Candidate features
 - Float the right-side Layers/Color panels into islands too (match the left tool island; optionally

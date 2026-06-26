@@ -99,6 +99,104 @@ func test_edge_mode_hover_has_no_insert_preview() -> void:
 	assert_false(canvas.has_insert_preview())  # Edge mode selects the whole edge, no insertion
 
 
+func _add_square_edges(doc: AssetDocument, layer: int) -> void:
+	# A closed square of edges with NO face (corners 4,4 .. 12,12), for the bucket-fill tests.
+	var v0 := doc.vertices.add(Vector2i(4, 4))
+	var v1 := doc.vertices.add(Vector2i(12, 4))
+	var v2 := doc.vertices.add(Vector2i(12, 12))
+	var v3 := doc.vertices.add(Vector2i(4, 12))
+	doc.edges.add(v0, v1, layer, Color.BLACK, 1)
+	doc.edges.add(v1, v2, layer, Color.BLACK, 1)
+	doc.edges.add(v2, v3, layer, Color.BLACK, 1)
+	doc.edges.add(v3, v0, layer, Color.BLACK, 1)
+
+
+func test_face_mode_click_fills_enclosed_loop() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	var canvas: CanvasView = s["canvas"]
+	edit.set_mode(EditTool.Mode.FACE)
+	_add_square_edges(doc, doc.layers.order()[0])
+	assert_eq(doc.faces.size(), 0)
+	var inside := Vector2i(8, 8)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(inside))
+	# A plain click (press + release on the same cell) inside the loop fills it and selects the face.
+	edit.on_pressed(inside, false)
+	edit.on_released(inside)
+	assert_eq(doc.faces.size(), 1)
+	assert_size(sel.of_kind(SelectionModel.Kind.FACE), 1)
+
+
+func test_face_mode_hover_previews_fill() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	edit.set_mode(EditTool.Mode.FACE)
+	_add_square_edges(doc, doc.layers.order()[0])
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(8, 8)))
+	edit.on_hover(Vector2i(8, 8))
+	assert_true(canvas.has_fill_preview())          # inside an enclosed loop -> ghost shown
+	# Outside the loop -> no preview.
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(20, 20)))
+	edit.on_hover(Vector2i(20, 20))
+	assert_false(canvas.has_fill_preview())
+
+
+func test_edge_mode_box_selects_only_edges() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	var canvas: CanvasView = s["canvas"]
+	edit.set_mode(EditTool.Mode.EDGE)
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED, Color.BLACK, 2)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(0, 0)))
+	edit.on_pressed(Vector2i(0, 0), false)        # empty space -> box-select
+	edit.on_dragged(Vector2i(20, 20))
+	edit.on_released(Vector2i(20, 20))
+	assert_size(sel.of_kind(SelectionModel.Kind.EDGE), 4)     # all four edges boxed
+	assert_empty(sel.of_kind(SelectionModel.Kind.VERTEX))      # mode-aware: vertices excluded
+	assert_empty(sel.of_kind(SelectionModel.Kind.FACE))        # and faces excluded
+
+
+func test_vertex_mode_box_selects_only_vertices() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	var canvas: CanvasView = s["canvas"]
+	# mode is VERTEX by default
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED, Color.BLACK, 2)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(0, 0)))
+	edit.on_pressed(Vector2i(0, 0), false)
+	edit.on_dragged(Vector2i(20, 20))
+	edit.on_released(Vector2i(20, 20))
+	assert_size(sel.of_kind(SelectionModel.Kind.VERTEX), 4)
+	assert_empty(sel.of_kind(SelectionModel.Kind.EDGE))
+	assert_empty(sel.of_kind(SelectionModel.Kind.FACE))
+
+
+func test_edge_mode_right_click_inserts_vertex() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	var canvas: CanvasView = s["canvas"]
+	edit.set_mode(EditTool.Mode.EDGE)
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED, Color.BLACK, 2)
+	var v_before := doc.vertices.size()
+	var e_before := doc.edges.size()
+	var mid := Vector2i(8, 4)  # on the top edge (4,4)-(12,4)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(mid))
+	edit.on_secondary(mid)
+	assert_eq(doc.vertices.size(), v_before + 1)              # vertex inserted
+	assert_eq(doc.edges.size(), e_before + 1)                  # edge split: -1 +2
+	assert_size(sel.of_kind(SelectionModel.Kind.EDGE), 2)      # the two halves selected
+
+
 func test_right_click_dissolves_vertex() -> void:
 	var s := _setup()
 	var edit: EditTool = s["edit"]
