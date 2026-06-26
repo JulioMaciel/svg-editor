@@ -5,9 +5,11 @@ extends Button
 ## polygon_2d_plus addon's icon-on-top mode buttons (we draw glyphs instead of pulling EditorIcons).
 ## Drawing lives in a mouse-ignoring child Control so the glyph always paints above the button bg.
 
-enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, PAINT, REFERENCE }
+enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, PAINT, REFERENCE, SETTINGS }
 
 const BTN_SIZE := Vector2(96, 52)
+
+var _view: _Glyph
 
 
 func setup(glyph: int, label: String, keys: PackedStringArray, tip: String) -> void:
@@ -18,15 +20,22 @@ func setup(glyph: int, label: String, keys: PackedStringArray, tip: String) -> v
 	add_theme_stylebox_override(&"pressed", ThemeProvider.make_tool_active_style())
 	add_theme_stylebox_override(&"hover_pressed", ThemeProvider.make_tool_active_style())
 
-	var view := _Glyph.new()
-	view.glyph = glyph
-	view.label = label
-	view.keys = keys
-	view.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(view)
+	_view = _Glyph.new()
+	_view.glyph = glyph
+	_view.label = label
+	_view.keys = keys
+	_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(_view)
 	# Recolor the glyph/label when the active state flips.
-	toggled.connect(func(_on: bool) -> void: view.queue_redraw())
+	toggled.connect(func(_on: bool) -> void: _view.queue_redraw())
+
+
+## Replace the shortcut keycap labels (after a rebind) and repaint.
+func set_keys(keys: PackedStringArray) -> void:
+	if _view != null:
+		_view.keys = keys
+		_view.queue_redraw()
 
 
 ## Draw-only child: paints the glyph (upper area) + the name (lower area), tinted by the parent's
@@ -78,6 +87,13 @@ class _Glyph extends Control:
 					c + Vector2(r * 0.6, r * 0.6),
 				])
 				draw_colored_polygon(tri, col)
+			ToolButton.Glyph.SETTINGS:
+				# A cog: ring of short radial teeth around a hollow hub.
+				for i in 8:
+					var ang := float(i) * (PI / 4.0)
+					var dir := Vector2(cos(ang), sin(ang))
+					draw_line(c + dir * (r * 0.6), c + dir * r, col, 2.0)
+				draw_arc(c, r * 0.55, 0.0, TAU, 24, col, 2.0)
 
 		var font := get_theme_default_font()
 		if font != null:

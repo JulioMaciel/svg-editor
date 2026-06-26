@@ -9,6 +9,7 @@ const SECTION_UI := &"ui"
 const SECTION_GRID := &"grid"
 const SECTION_EXPORT := &"export"
 const SECTION_DEBUG := &"debug"
+const SECTION_INPUT := &"input"               # keyboard bindings; keys are ShortcutActions ids (dynamic)
 
 # --- editor -----------------------------------------------------------------
 const EDITOR_LAST_DOCUMENT := &"last_document"   # String — path of the last opened .svgart

@@ -1,0 +1,114 @@
+class_name ShortcutActions
+## The registry of every rebindable keyboard action: stable StringName ids, their factory-default
+## key combos, human labels, grouping, and display order. Pure data + free functions (no state, no
+## UI) — the single source of truth shared by ShortcutMap (resolve/persist), the editor shell
+## (dispatch), and the shortcuts dialog (rows). A "combo" is an int: a keycode OR'd with KEY_MASK_*
+## modifier bits (e.g. KEY_S | KEY_MASK_CTRL), the same value InputEventKey.get_keycode_with_modifiers()
+## returns and OS.get_keycode_string() renders ("Ctrl+S").
+
+# --- Action ids -------------------------------------------------------------
+const FILE_NEW := &"file_new"
+const FILE_OPEN := &"file_open"
+const FILE_SAVE := &"file_save"
+const FILE_SAVE_AS := &"file_save_as"
+const FILE_EXPORT := &"file_export"
+const EDIT_UNDO := &"edit_undo"
+const EDIT_REDO := &"edit_redo"
+const REF_PASTE := &"ref_paste"
+const TOOL_ADD := &"tool_add"
+const MODE_VERTEX := &"mode_vertex"
+const MODE_EDGE := &"mode_edge"
+const MODE_FACE := &"mode_face"
+const MODE_SHAPE := &"mode_shape"
+const TOOL_PAINT := &"tool_paint"
+const TOOL_REFERENCE := &"tool_reference"
+const VIEW_TILING := &"view_tiling"
+const VIEW_MIRROR := &"view_mirror"
+const SEL_DELETE := &"sel_delete"
+const GESTURE_CANCEL := &"gesture_cancel"
+const NUDGE_LEFT := &"nudge_left"
+const NUDGE_RIGHT := &"nudge_right"
+const NUDGE_UP := &"nudge_up"
+const NUDGE_DOWN := &"nudge_down"
+
+
+## Display order (also the canonical id list). Grouped by category() into headers in the dialog.
+static func order() -> Array[StringName]:
+	return [
+		FILE_NEW, FILE_OPEN, FILE_SAVE, FILE_SAVE_AS, FILE_EXPORT,
+		EDIT_UNDO, EDIT_REDO, REF_PASTE, SEL_DELETE,
+		TOOL_ADD, MODE_VERTEX, MODE_EDGE, MODE_FACE, MODE_SHAPE, TOOL_PAINT, TOOL_REFERENCE,
+		VIEW_TILING, VIEW_MIRROR,
+		GESTURE_CANCEL, NUDGE_LEFT, NUDGE_RIGHT, NUDGE_UP, NUDGE_DOWN,
+	]
+
+
+## Factory defaults — mirrors the bindings that were hardcoded in editor_shell. Fresh copy per call
+## so callers can mutate the result without corrupting the registry.
+static func defaults() -> Dictionary[StringName, PackedInt32Array]:
+	var d: Dictionary[StringName, PackedInt32Array] = {}
+	d[FILE_NEW] = PackedInt32Array([KEY_N | KEY_MASK_CTRL])
+	d[FILE_OPEN] = PackedInt32Array([KEY_O | KEY_MASK_CTRL])
+	d[FILE_SAVE] = PackedInt32Array([KEY_S | KEY_MASK_CTRL])
+	d[FILE_SAVE_AS] = PackedInt32Array([KEY_S | KEY_MASK_CTRL | KEY_MASK_SHIFT])
+	d[FILE_EXPORT] = PackedInt32Array([KEY_E | KEY_MASK_CTRL])
+	d[EDIT_UNDO] = PackedInt32Array([KEY_Z | KEY_MASK_CTRL])
+	d[EDIT_REDO] = PackedInt32Array([KEY_Z | KEY_MASK_CTRL | KEY_MASK_SHIFT, KEY_Y | KEY_MASK_CTRL])
+	d[REF_PASTE] = PackedInt32Array([KEY_V | KEY_MASK_CTRL])
+	d[TOOL_ADD] = PackedInt32Array([KEY_A])
+	d[MODE_VERTEX] = PackedInt32Array([KEY_1, KEY_V])
+	d[MODE_EDGE] = PackedInt32Array([KEY_2, KEY_E])
+	d[MODE_FACE] = PackedInt32Array([KEY_3, KEY_F])
+	d[MODE_SHAPE] = PackedInt32Array([KEY_S])
+	d[TOOL_PAINT] = PackedInt32Array([KEY_G, KEY_B])
+	d[TOOL_REFERENCE] = PackedInt32Array([KEY_R])
+	d[VIEW_TILING] = PackedInt32Array([KEY_T])
+	d[VIEW_MIRROR] = PackedInt32Array([KEY_M])
+	d[SEL_DELETE] = PackedInt32Array([KEY_DELETE, KEY_BACKSPACE])
+	d[GESTURE_CANCEL] = PackedInt32Array([KEY_ESCAPE])
+	d[NUDGE_LEFT] = PackedInt32Array([KEY_LEFT])
+	d[NUDGE_RIGHT] = PackedInt32Array([KEY_RIGHT])
+	d[NUDGE_UP] = PackedInt32Array([KEY_UP])
+	d[NUDGE_DOWN] = PackedInt32Array([KEY_DOWN])
+	return d
+
+
+static func label(action: StringName) -> String:
+	match action:
+		FILE_NEW: return "New document"
+		FILE_OPEN: return "Open project"
+		FILE_SAVE: return "Save"
+		FILE_SAVE_AS: return "Save As"
+		FILE_EXPORT: return "Export SVG"
+		EDIT_UNDO: return "Undo"
+		EDIT_REDO: return "Redo"
+		REF_PASTE: return "Paste reference image"
+		SEL_DELETE: return "Delete selection"
+		TOOL_ADD: return "Add shape"
+		MODE_VERTEX: return "Vertex mode"
+		MODE_EDGE: return "Edge mode"
+		MODE_FACE: return "Face mode"
+		MODE_SHAPE: return "Shape mode"
+		TOOL_PAINT: return "Paint"
+		TOOL_REFERENCE: return "Reference tool"
+		VIEW_TILING: return "Toggle tiling preview"
+		VIEW_MIRROR: return "Toggle mirror mode"
+		GESTURE_CANCEL: return "Cancel gesture"
+		NUDGE_LEFT: return "Nudge left"
+		NUDGE_RIGHT: return "Nudge right"
+		NUDGE_UP: return "Nudge up"
+		NUDGE_DOWN: return "Nudge down"
+	return String(action)
+
+
+static func category(action: StringName) -> String:
+	match action:
+		FILE_NEW, FILE_OPEN, FILE_SAVE, FILE_SAVE_AS, FILE_EXPORT:
+			return "File"
+		EDIT_UNDO, EDIT_REDO, REF_PASTE, SEL_DELETE:
+			return "Edit"
+		TOOL_ADD, MODE_VERTEX, MODE_EDGE, MODE_FACE, MODE_SHAPE, TOOL_PAINT, TOOL_REFERENCE:
+			return "Tools"
+		VIEW_TILING, VIEW_MIRROR:
+			return "View"
+	return "Selection"

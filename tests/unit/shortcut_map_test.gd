@@ -1,0 +1,93 @@
+extends "res://tests/framework/settings_test_case.gd"
+## ShortcutMap: resolve key->action, conflict detection, rebind/add/remove/reset, override-only
+## persistence round-trip, and a guard that every ShortcutActions id has an editor_shell handler.
+
+const _SAVE := KEY_S | KEY_MASK_CTRL
+const _SAVE_AS := KEY_S | KEY_MASK_CTRL | KEY_MASK_SHIFT
+
+
+func test_defaults_present_for_every_action() -> void:
+	var sm := ShortcutMap.new()
+	for action in ShortcutActions.order():
+		assert_not_empty(sm.combos_for(action), "no default combo for %s" % action)
+
+
+func test_resolve_default_keys() -> void:
+	var sm := ShortcutMap.new()
+	assert_eq(sm.resolve(KEY_G), ShortcutActions.TOOL_PAINT)
+	assert_eq(sm.resolve(KEY_B), ShortcutActions.TOOL_PAINT)   # alias
+	assert_eq(sm.resolve(KEY_1), ShortcutActions.MODE_VERTEX)
+	assert_eq(sm.resolve(_SAVE), ShortcutActions.FILE_SAVE)
+	assert_eq(sm.resolve(_SAVE_AS), ShortcutActions.FILE_SAVE_AS)  # modifiers distinguish it
+	assert_eq(sm.resolve(KEY_X), &"")  # unbound
+
+
+func test_conflict_detection() -> void:
+	var sm := ShortcutMap.new()
+	assert_eq(sm.conflict(KEY_G, &""), ShortcutActions.TOOL_PAINT)
+	assert_eq(sm.conflict(KEY_G, ShortcutActions.TOOL_PAINT), &"")  # excluded owner = no conflict
+	assert_eq(sm.conflict(KEY_X, &""), &"")  # free key
+
+
+func test_rebind_replaces_combos() -> void:
+	var sm := ShortcutMap.new()
+	sm.rebind(ShortcutActions.MODE_VERTEX, PackedInt32Array([KEY_Q]))
+	assert_eq(sm.combos_for(ShortcutActions.MODE_VERTEX), [KEY_Q])
+	assert_eq(sm.resolve(KEY_Q), ShortcutActions.MODE_VERTEX)
+	assert_eq(sm.resolve(KEY_1), &"")  # old binding gone
+
+
+func test_add_and_remove_combo() -> void:
+	var sm := ShortcutMap.new()
+	sm.add_combo(ShortcutActions.TOOL_ADD, KEY_INSERT)
+	assert_eq(sm.resolve(KEY_INSERT), ShortcutActions.TOOL_ADD)
+	assert_eq(sm.resolve(KEY_A), ShortcutActions.TOOL_ADD)  # original kept
+	sm.remove_combo(ShortcutActions.TOOL_ADD, KEY_INSERT)
+	assert_eq(sm.resolve(KEY_INSERT), &"")
+
+
+func test_reset_and_reset_all() -> void:
+	var sm := ShortcutMap.new()
+	sm.rebind(ShortcutActions.FILE_SAVE, PackedInt32Array([KEY_W | KEY_MASK_CTRL]))
+	sm.reset(ShortcutActions.FILE_SAVE)
+	assert_eq(sm.combos_for(ShortcutActions.FILE_SAVE), [_SAVE])
+	sm.rebind(ShortcutActions.TOOL_ADD, PackedInt32Array([KEY_Z]))
+	sm.reset_all()
+	assert_eq(sm.combos_for(ShortcutActions.TOOL_ADD), [KEY_A])
+
+
+func test_display_strings() -> void:
+	var sm := ShortcutMap.new()
+	assert_eq(sm.display_strings(ShortcutActions.FILE_SAVE), PackedStringArray(["Ctrl+S"]))
+	assert_eq(sm.display_strings(ShortcutActions.TOOL_PAINT), PackedStringArray(["G", "B"]))
+
+
+func test_persistence_round_trip_overrides_only() -> void:
+	var sm := ShortcutMap.new()
+	sm.rebind(ShortcutActions.FILE_SAVE, PackedInt32Array([KEY_W | KEY_MASK_CTRL]))
+	sm.save()
+	var loaded := ShortcutMap.new()
+	loaded.load()
+	assert_eq(loaded.combos_for(ShortcutActions.FILE_SAVE), [KEY_W | KEY_MASK_CTRL])
+	assert_eq(loaded.combos_for(ShortcutActions.FILE_OPEN), [KEY_O | KEY_MASK_CTRL])  # untouched = default
+
+
+func test_reset_clears_persisted_override() -> void:
+	var sm := ShortcutMap.new()
+	sm.rebind(ShortcutActions.FILE_SAVE, PackedInt32Array([KEY_W | KEY_MASK_CTRL]))
+	sm.save()
+	sm.reset(ShortcutActions.FILE_SAVE)
+	sm.save()
+	var loaded := ShortcutMap.new()
+	loaded.load()
+	assert_eq(loaded.combos_for(ShortcutActions.FILE_SAVE), [_SAVE])  # default restored
+
+
+func test_shell_dispatch_covers_every_action() -> void:
+	var shell: Object = load("res://main/editor_shell.gd").new()
+	var dispatch: Dictionary = shell._build_dispatch()
+	for action in ShortcutActions.order():
+		assert_true(dispatch.has(action), "no dispatch handler for %s" % action)
+	assert_eq(dispatch.size(), ShortcutActions.order().size())
+	shell._name_label.free()  # an orphan member Label (never added to a tree without _ready)
+	shell.free()

@@ -5,6 +5,44 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-06-26 — Rebindable keyboard shortcuts
+
+Every app keyboard shortcut (tools, file ops, undo/redo, mirror/tiling/reference/paste/delete/cancel/
+nudge) is now user-rebindable, persisted, and editable in a modal dialog opened by a gear button on
+the tool island. Replaces the two hardcoded `match` blocks that were in `editor_shell._unhandled_key_input`.
+
+- **Approach:** a pure, data-driven `ShortcutMap` persisted via the existing `Settings` autoload —
+  **not** Godot's native InputMap (matches the "pure logic, unit-testable" rule and the ConfigFile
+  settings store). A *combo* is an `int`: a keycode OR'd with `KEY_MASK_*` bits — exactly what
+  `InputEventKey.get_keycode_with_modifiers()` returns and `OS.get_keycode_string()` renders
+  ("Ctrl+S"); `OS.find_keycode_from_string()` round-trips it for persistence.
+- **`ShortcutActions`** (`features/shortcut_actions.gd`, new): pure registry — StringName action ids,
+  `defaults()` (mirrors the old hardcoded bindings exactly), `order()`/`label()`/`category()` for the
+  dialog. Single source of truth shared by the map, the shell dispatch, and the dialog.
+- **`ShortcutMap`** (`features/shortcut_map.gd`, new): action id → list of combos + a cached reverse
+  map for O(1) `resolve()`. `rebind`/`add_combo`/`remove_combo`/`reset`/`reset_all`, `conflict()`, and
+  **override-only** persistence (`load`/`save`) — only actions differing from defaults are written to
+  `Settings` `SECTION_INPUT` (key = action id, value = combo strings); a reset erases the override via
+  new `Settings.erase_key()`.
+- **`editor_shell`**: `_unhandled_key_input` now `resolve()`s the key to an action and dispatches via
+  `_build_dispatch()` (id → Callable table; the dispatch-coverage test asserts it covers every id).
+  Owns the `ShortcutMap` (loaded on boot) and the dialog; on a rebind it mutates → `save()` →
+  `_toolbar.refresh_keycaps()` → `dialog.refresh()`.
+- **`ShortcutsDialog`** (`ui/shortcuts_dialog.gd`, new): modal `PopupPanel` (ColorEditPopup pattern),
+  rows grouped by category, combos as clickable chips (click = recapture, ✕ = remove [kept ≥1], + =
+  add alias), per-row + global Reset. Capture listens via `window_input` for the next non-modifier
+  key; **Esc cancels the capture** (consumed so it doesn't close the dialog); a combo already bound
+  elsewhere is rejected with an inline warning (no silent steal). Emits intents; the shell mutates.
+- **`ToolBar`/`ToolButton`**: a non-toggle **gear button** (new `SETTINGS` cog glyph) at the island
+  bottom emits `settings_requested`; `ToolButton.set_keys()` + `ToolBar.refresh_keycaps()` repaint the
+  per-button keycaps live from the bindings (via a `Btn → action id` map).
+- **Paint/GG:** unified under one `TOOL_PAINT` action (defaults `G`, `B`); the double-tap-opens-picker
+  logic stays in `_paint_key`, so doubling *any* paint binding now opens the picker (was G-only).
+- Tests: `tests/unit/shortcut_map_test.gd` — resolve, conflict, rebind/add/remove/reset, override-only
+  round-trip, and the shell dispatch-coverage guard.
+
+---
+
 ## 2026-06-26 — Reference-image tracing (Ctrl+V, R)
 
 **Ctrl+V** pastes a clipboard image as a tracing aid behind the grid; the **Reference tool (R)**

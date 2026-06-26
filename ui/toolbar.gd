@@ -6,10 +6,22 @@ extends PanelContainer
 ## (keyboard / auto-switch after Add) without re-emitting. Refined from polygon_2d_plus's left island.
 
 signal action_selected(btn: int)
+signal settings_requested
 
 enum Btn { ADD, VERTEX, EDGE, FACE, SHAPE, PAINT, REFERENCE }
 
 const MARGIN := 12.0
+
+# Which ShortcutActions id drives each button's keycaps (so a rebind refreshes the right badge).
+const BTN_ACTION := {
+	Btn.ADD: ShortcutActions.TOOL_ADD,
+	Btn.VERTEX: ShortcutActions.MODE_VERTEX,
+	Btn.EDGE: ShortcutActions.MODE_EDGE,
+	Btn.FACE: ShortcutActions.MODE_FACE,
+	Btn.SHAPE: ShortcutActions.MODE_SHAPE,
+	Btn.PAINT: ShortcutActions.TOOL_PAINT,
+	Btn.REFERENCE: ShortcutActions.TOOL_REFERENCE,
+}
 
 var _group := ButtonGroup.new()
 var _buttons: Dictionary[int, Button] = {}
@@ -38,6 +50,13 @@ func _ready() -> void:
 	vb.add_child(HSeparator.new())
 	_add(vb, Btn.REFERENCE, ToolButton.Glyph.REFERENCE, "Ref", PackedStringArray(["R"]), "Reference image (R) · Ctrl+V to paste")
 
+	vb.add_child(HSeparator.new())
+	var gear := ToolButton.new()
+	gear.setup(ToolButton.Glyph.SETTINGS, "Keys", PackedStringArray(), "Edit keyboard shortcuts")
+	gear.toggle_mode = false  # momentary action, not a tool toggle (kept out of the ButtonGroup)
+	gear.pressed.connect(func() -> void: settings_requested.emit())
+	vb.add_child(gear)
+
 	set_active(Btn.VERTEX)
 	_apply_float_layout.call_deferred()
 
@@ -45,6 +64,14 @@ func _ready() -> void:
 func set_active(btn: int) -> void:
 	if _buttons.has(btn):
 		_buttons[btn].button_pressed = true
+
+
+## Repaint each tool button's shortcut keycaps from the live bindings (after a rebind).
+func refresh_keycaps(shortcuts: ShortcutMap) -> void:
+	for btn in BTN_ACTION:
+		if _buttons.has(btn):
+			var tb := _buttons[btn] as ToolButton
+			tb.set_keys(shortcuts.display_strings(BTN_ACTION[btn]))
 
 
 func _add(vb: VBoxContainer, btn: int, glyph: int, label: String, keys: PackedStringArray, tip: String) -> void:

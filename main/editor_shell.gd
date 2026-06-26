@@ -19,6 +19,9 @@ var _mirror_on := false  # live Mirror mode: the slave half is rebuilt as a mirr
 
 var _recolor: RecolorSession
 
+var _shortcuts := ShortcutMap.new()
+var _dispatch: Dictionary[StringName, Callable] = {}
+
 var _canvas: CanvasView
 var _status: StatusBar
 var _toolbar: ToolBar
@@ -26,6 +29,7 @@ var _layers: LayersPanel
 var _colors: ColorPanel
 var _reference: ReferencePanel
 var _color_popup: ColorEditPopup
+var _shortcuts_dialog: ShortcutsDialog
 var _name_label := Label.new()
 var _save_dialog: FileDialog
 var _open_dialog: FileDialog
@@ -37,6 +41,8 @@ func _ready() -> void:
 	DebugLog.line("[boot] svg-editor shell ready")
 	theme = ThemeProvider.make_theme()
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_shortcuts.load()
+	_dispatch = _build_dispatch()
 	_build_ui()
 	_setup_tools()
 	_new_document()
@@ -94,12 +100,21 @@ func _build_ui() -> void:
 	_color_popup.color_committed.connect(_on_recolor_commit)
 	_color_popup.edit_cancelled.connect(_on_recolor_cancel)
 
+	_shortcuts_dialog = ShortcutsDialog.new()
+	add_child(_shortcuts_dialog)
+	_shortcuts_dialog.setup(_shortcuts)
+	_shortcuts_dialog.rebind_requested.connect(_on_rebind)
+	_shortcuts_dialog.reset_requested.connect(_on_reset_shortcut)
+	_shortcuts_dialog.reset_all_requested.connect(_on_reset_shortcuts)
+
 	_canvas.set_selection(_selection)
 	_canvas.cursor_moved.connect(_on_cursor_moved)
 	_canvas.view_changed.connect(_on_view_changed)
 	_selection.changed.connect(_on_selection_changed)
 
 	_toolbar.action_selected.connect(_on_toolbar)
+	_toolbar.settings_requested.connect(_open_shortcuts)
+	_toolbar.refresh_keycaps(_shortcuts)
 	_colors.color_changed.connect(_on_color_changed)
 	_colors.width_changed.connect(_on_width_changed)
 	_reference.reference_visibility_changed.connect(_on_ref_visibility)
@@ -276,75 +291,75 @@ func _restore_last_document() -> void:
 
 
 # --- Keyboard ---------------------------------------------------------------
+## App shortcuts are fully data-driven: the pressed key is resolved to an action id via the
+## (rebindable, persisted) ShortcutMap, then dispatched to its handler. See ShortcutActions for the
+## id registry and _build_dispatch for the id -> handler wiring.
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not (event is InputEventKey):
 		return
 	var k := event as InputEventKey
 	if not k.pressed or k.echo:
 		return
-	var handled := true
-	if k.ctrl_pressed:
-		match k.keycode:
-			KEY_N:
-				_new()
-			KEY_O:
-				_open()
-			KEY_S:
-				if k.shift_pressed:
-					_save_as()
-				else:
-					_save()
-			KEY_E:
-				_export()
-			KEY_Z:
-				if k.shift_pressed:
-					_redo()
-				else:
-					_undo()
-			KEY_Y:
-				_redo()
-			KEY_V:
-				_paste_reference()
-			_:
-				handled = false
-	else:
-		match k.keycode:
-			KEY_A:
-				_on_toolbar(ToolBar.Btn.ADD)
-			KEY_1, KEY_V:
-				_on_toolbar(ToolBar.Btn.VERTEX)
-			KEY_2, KEY_E:
-				_on_toolbar(ToolBar.Btn.EDGE)
-			KEY_3, KEY_F:
-				_on_toolbar(ToolBar.Btn.FACE)
-			KEY_S:
-				_on_toolbar(ToolBar.Btn.SHAPE)
-			KEY_R:
-				_on_toolbar(ToolBar.Btn.REFERENCE)
-			KEY_G:
-				_paint_key(true)   # G = Paint; a quick second G (GG) opens the color picker
-			KEY_B:
-				_paint_key(false)
-			KEY_T:
-				_toggle_tiling()
-			KEY_M:
-				_toggle_mirror()
-			KEY_DELETE, KEY_BACKSPACE:
-				_delete_selected()
-			KEY_ESCAPE:
-				_tools.cancel_active()
-			KEY_LEFT:
-				_nudge(Vector2i(-1, 0))
-			KEY_RIGHT:
-				_nudge(Vector2i(1, 0))
-			KEY_UP:
-				_nudge(Vector2i(0, -1))
-			KEY_DOWN:
-				_nudge(Vector2i(0, 1))
-			_:
-				handled = false
-	if handled:
+	var action := _shortcuts.resolve(k.get_keycode_with_modifiers())
+	if action != &"" and _dispatch.has(action):
+		_dispatch[action].call()
 		get_viewport().set_input_as_handled()
+
+
+## Maps every ShortcutActions id to the shell method that performs it. The single source the keyboard
+## dispatch and the dispatch-coverage test rely on (every id in ShortcutActions.order() must appear).
+func _build_dispatch() -> Dictionary[StringName, Callable]:
+	var d: Dictionary[StringName, Callable] = {}
+	d[ShortcutActions.FILE_NEW] = _new
+	d[ShortcutActions.FILE_OPEN] = _open
+	d[ShortcutActions.FILE_SAVE] = _save
+	d[ShortcutActions.FILE_SAVE_AS] = _save_as
+	d[ShortcutActions.FILE_EXPORT] = _export
+	d[ShortcutActions.EDIT_UNDO] = _undo
+	d[ShortcutActions.EDIT_REDO] = _redo
+	d[ShortcutActions.REF_PASTE] = _paste_reference
+	d[ShortcutActions.SEL_DELETE] = _delete_selected
+	d[ShortcutActions.TOOL_ADD] = func() -> void: _on_toolbar(ToolBar.Btn.ADD)
+	d[ShortcutActions.MODE_VERTEX] = func() -> void: _on_toolbar(ToolBar.Btn.VERTEX)
+	d[ShortcutActions.MODE_EDGE] = func() -> void: _on_toolbar(ToolBar.Btn.EDGE)
+	d[ShortcutActions.MODE_FACE] = func() -> void: _on_toolbar(ToolBar.Btn.FACE)
+	d[ShortcutActions.MODE_SHAPE] = func() -> void: _on_toolbar(ToolBar.Btn.SHAPE)
+	d[ShortcutActions.TOOL_PAINT] = func() -> void: _paint_key(true)  # double-tap opens the picker
+	d[ShortcutActions.TOOL_REFERENCE] = func() -> void: _on_toolbar(ToolBar.Btn.REFERENCE)
+	d[ShortcutActions.VIEW_TILING] = _toggle_tiling
+	d[ShortcutActions.VIEW_MIRROR] = _toggle_mirror
+	d[ShortcutActions.GESTURE_CANCEL] = func() -> void: _tools.cancel_active()
+	d[ShortcutActions.NUDGE_LEFT] = func() -> void: _nudge(Vector2i(-1, 0))
+	d[ShortcutActions.NUDGE_RIGHT] = func() -> void: _nudge(Vector2i(1, 0))
+	d[ShortcutActions.NUDGE_UP] = func() -> void: _nudge(Vector2i(0, -1))
+	d[ShortcutActions.NUDGE_DOWN] = func() -> void: _nudge(Vector2i(0, 1))
+	return d
+
+
+# --- Shortcuts editor -------------------------------------------------------
+func _open_shortcuts() -> void:
+	_shortcuts_dialog.open()
+
+
+func _on_rebind(action: StringName, combos: PackedInt32Array) -> void:
+	_shortcuts.rebind(action, combos)
+	_apply_shortcut_change()
+
+
+func _on_reset_shortcut(action: StringName) -> void:
+	_shortcuts.reset(action)
+	_apply_shortcut_change()
+
+
+func _on_reset_shortcuts() -> void:
+	_shortcuts.reset_all()
+	_apply_shortcut_change()
+
+
+func _apply_shortcut_change() -> void:
+	_shortcuts.save()
+	_toolbar.refresh_keycaps(_shortcuts)
+	_shortcuts_dialog.refresh()
 
 
 ## T toggles the seamless-tiling preview (8 faint wrapped copies of the art around the tile).
@@ -476,8 +491,8 @@ func _on_toolbar(btn: int) -> void:
 			_tools.set_active(ToolController.Id.REFERENCE)
 
 
-## G activates Paint; a second G within DOUBLE_PRESS_MS (GG) pops the color picker. `B` is a plain
-## Paint alias (no double-tap). The first G of a GG has already switched to Paint, so GG = Paint + picker.
+## Any Paint binding (default G or B) activates Paint; pressing it twice within DOUBLE_PRESS_MS pops
+## the color picker. The first press already switched to Paint, so a double-tap = Paint + picker.
 func _paint_key(allow_double: bool) -> void:
 	if allow_double:
 		var now := Time.get_ticks_msec()
