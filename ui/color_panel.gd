@@ -30,6 +30,14 @@ func _ready() -> void:
 	add_child(_width)
 
 
+## Pops the color picker open (used by the GG keyboard shortcut). The swatch is a ColorPickerButton;
+## we show its built-in popup centered rather than requiring a click on the swatch.
+func open_picker() -> void:
+	var popup := _btn.get_popup()
+	if popup != null:
+		popup.popup_centered()
+
+
 func get_color() -> Color:
 	return _btn.color
 

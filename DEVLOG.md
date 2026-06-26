@@ -5,6 +5,22 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-06-26 — GG opens the color picker + visible shortcut keycaps on tool buttons
+
+- **`GG` (double-tap G)** opens the paint color picker. `G` still activates the Paint tool; a second
+  G within `DOUBLE_PRESS_MS` (350ms) pops `ColorPanel.open_picker()` (the swatch's built-in
+  `ColorPickerButton` popup, centered). `editor_shell._paint_key` does the timing; `B` stays a plain
+  Paint alias (no double-tap).
+- **Shortcut keycaps on the tool buttons**: each `ToolButton` now draws a small badge (top-right) with
+  its key, so shortcuts are visible without hovering for the tooltip — Add `A`, Vertex `1`, Edge `2`,
+  Face `3`, Shape `S`, Paint `G` **and** `GG`. `setup` now takes a `keys: PackedStringArray` + an
+  explicit tooltip; the Paint tooltip reads "Paint (G) · color picker (GG)". New `COLOR_KEYCAP_*`.
+
+**Tests**: `color_panel_test` (open_picker shows the popup), updated `toolbar_test` (Paint tooltip
+advertises GG). 76 pass.
+
+---
+
 ## 2026-06-26 — Add-square placement preview + bolder face hover-to-select
 
 Two more previews, both following the live cursor (continuous hover from the proximity fix).

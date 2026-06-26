@@ -10,17 +10,18 @@ enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, PAINT }
 const BTN_SIZE := Vector2(96, 52)
 
 
-func setup(glyph: int, label: String, key: String) -> void:
+func setup(glyph: int, label: String, keys: PackedStringArray, tip: String) -> void:
 	toggle_mode = true
 	focus_mode = Control.FOCUS_NONE
 	custom_minimum_size = BTN_SIZE
-	tooltip_text = "%s (%s)" % [label, key]
+	tooltip_text = tip
 	add_theme_stylebox_override(&"pressed", ThemeProvider.make_tool_active_style())
 	add_theme_stylebox_override(&"hover_pressed", ThemeProvider.make_tool_active_style())
 
 	var view := _Glyph.new()
 	view.glyph = glyph
 	view.label = label
+	view.keys = keys
 	view.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(view)
@@ -33,6 +34,7 @@ func setup(glyph: int, label: String, key: String) -> void:
 class _Glyph extends Control:
 	var glyph: int = ToolButton.Glyph.VERTEX
 	var label: String = ""
+	var keys: PackedStringArray = PackedStringArray()
 
 	func _draw() -> void:
 		var parent := get_parent() as Button
@@ -74,3 +76,19 @@ class _Glyph extends Control:
 			var fs := 12
 			draw_string(font, Vector2(0.0, size.y - 8.0), label,
 				HORIZONTAL_ALIGNMENT_CENTER, size.x, fs, col)
+			_draw_keycaps(font)
+
+	## Small shortcut badge(s) stacked in the top-right corner, so each tool's key is visible without
+	## hovering for the tooltip (Paint shows both G and GG).
+	func _draw_keycaps(font: Font) -> void:
+		var fs := 9
+		var y := 3.0
+		for k in keys:
+			var tw := font.get_string_size(k, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+			var w := tw + 6.0
+			var h := 12.0
+			var x := size.x - w - 3.0
+			draw_rect(Rect2(x, y, w, h), ThemeProvider.COLOR_KEYCAP_BG, true)
+			draw_string(font, Vector2(x + 3.0, y + h - 3.0), k,
+				HORIZONTAL_ALIGNMENT_LEFT, -1, fs, ThemeProvider.COLOR_KEYCAP_TEXT)
+			y += h + 2.0

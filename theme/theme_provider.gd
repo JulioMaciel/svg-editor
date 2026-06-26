@@ -28,6 +28,8 @@ const COLOR_TEXT_BRIGHT := Color("eceef2")
 const COLOR_ACCENT := Color("8ab4f8")
 const COLOR_ISLAND_BG := Color(0.13, 0.13, 0.16, 0.92)
 const COLOR_ISLAND_BORDER := Color(0.0, 0.0, 0.0, 0.85)
+const COLOR_KEYCAP_BG := Color(0.0, 0.0, 0.0, 0.38)   # small shortcut badge on tool buttons
+const COLOR_KEYCAP_TEXT := Color("9aa0aa")
 
 
 static func make_theme() -> Theme:

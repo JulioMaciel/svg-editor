@@ -4,6 +4,8 @@ extends Control
 ## ToolContext). Owns the active AssetDocument, SelectionModel, and History; handles file actions,
 ## session restore, and app-level keyboard commands (tools/modes, undo/redo, delete, nudge).
 
+const DOUBLE_PRESS_MS := 350  # window for a quick double-tap (GG) to register
+
 var _doc: AssetDocument
 var _selection := SelectionModel.new()
 var _history := History.new()
@@ -12,6 +14,7 @@ var _tools: ToolController
 var _active_layer: int = 0
 var _current_path := ""
 var _dirty := false
+var _last_g_ms := -100000
 
 var _canvas: CanvasView
 var _status: StatusBar
@@ -293,8 +296,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 				_on_toolbar(ToolBar.Btn.FACE)
 			KEY_S:
 				_on_toolbar(ToolBar.Btn.SHAPE)
-			KEY_G, KEY_B:
-				_on_toolbar(ToolBar.Btn.PAINT)
+			KEY_G:
+				_paint_key(true)   # G = Paint; a quick second G (GG) opens the color picker
+			KEY_B:
+				_paint_key(false)
 			KEY_DELETE, KEY_BACKSPACE:
 				_delete_selected()
 			KEY_ESCAPE:
@@ -397,6 +402,24 @@ func _on_toolbar(btn: int) -> void:
 			_tools.set_edit_mode(EditTool.Mode.SHAPE)
 		ToolBar.Btn.PAINT:
 			_tools.set_active(ToolController.Id.PAINT)
+
+
+## G activates Paint; a second G within DOUBLE_PRESS_MS (GG) pops the color picker. `B` is a plain
+## Paint alias (no double-tap). The first G of a GG has already switched to Paint, so GG = Paint + picker.
+func _paint_key(allow_double: bool) -> void:
+	if allow_double:
+		var now := Time.get_ticks_msec()
+		if now - _last_g_ms <= DOUBLE_PRESS_MS:
+			_last_g_ms = -100000  # consume, so a third G doesn't immediately re-trigger
+			_open_color_picker()
+			return
+		_last_g_ms = now
+	_on_toolbar(ToolBar.Btn.PAINT)
+
+
+func _open_color_picker() -> void:
+	_colors.open_picker()
+	DebugLog.line("[paint] color picker (GG)")
 
 
 func _refresh_tool_ui() -> void:

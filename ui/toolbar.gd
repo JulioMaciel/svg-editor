@@ -27,14 +27,14 @@ func _ready() -> void:
 	vb.add_theme_constant_override(&"separation", 6)
 	add_child(vb)
 
-	_add(vb, Btn.ADD, ToolButton.Glyph.ADD, "Add", "A")
+	_add(vb, Btn.ADD, ToolButton.Glyph.ADD, "Add", PackedStringArray(["A"]), "Add (A)")
 	vb.add_child(HSeparator.new())
-	_add(vb, Btn.VERTEX, ToolButton.Glyph.VERTEX, "Vertex", "1")
-	_add(vb, Btn.EDGE, ToolButton.Glyph.EDGE, "Edge", "2")
-	_add(vb, Btn.FACE, ToolButton.Glyph.FACE, "Face", "3")
-	_add(vb, Btn.SHAPE, ToolButton.Glyph.SHAPE, "Shape", "S")
+	_add(vb, Btn.VERTEX, ToolButton.Glyph.VERTEX, "Vertex", PackedStringArray(["1"]), "Vertex (1)")
+	_add(vb, Btn.EDGE, ToolButton.Glyph.EDGE, "Edge", PackedStringArray(["2"]), "Edge (2)")
+	_add(vb, Btn.FACE, ToolButton.Glyph.FACE, "Face", PackedStringArray(["3"]), "Face (3)")
+	_add(vb, Btn.SHAPE, ToolButton.Glyph.SHAPE, "Shape", PackedStringArray(["S"]), "Shape (S)")
 	vb.add_child(HSeparator.new())
-	_add(vb, Btn.PAINT, ToolButton.Glyph.PAINT, "Paint", "G")
+	_add(vb, Btn.PAINT, ToolButton.Glyph.PAINT, "Paint", PackedStringArray(["G", "GG"]), "Paint (G) · color picker (GG)")
 
 	set_active(Btn.VERTEX)
 	_apply_float_layout.call_deferred()
@@ -45,10 +45,10 @@ func set_active(btn: int) -> void:
 		_buttons[btn].button_pressed = true
 
 
-func _add(vb: VBoxContainer, btn: int, glyph: int, label: String, key: String) -> void:
+func _add(vb: VBoxContainer, btn: int, glyph: int, label: String, keys: PackedStringArray, tip: String) -> void:
 	var b := ToolButton.new()
 	b.button_group = _group
-	b.setup(glyph, label, key)
+	b.setup(glyph, label, keys, tip)
 	b.pressed.connect(func() -> void: action_selected.emit(btn))
 	vb.add_child(b)
 	_buttons[btn] = b
