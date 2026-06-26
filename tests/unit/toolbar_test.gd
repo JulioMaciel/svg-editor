@@ -31,3 +31,13 @@ func test_press_emits_action_selected() -> void:
 	tb.action_selected.connect(func(btn: int) -> void: got.append(btn))
 	(tb._buttons[ToolBar.Btn.FACE] as Button).pressed.emit()
 	assert_eq(got, [ToolBar.Btn.FACE])
+
+
+func test_mode_buttons_advertise_number_and_paint_shortcuts() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	# The vertex/edge/face modes bind to 1/2/3 and paint to G — the tooltip surfaces them.
+	assert_eq((tb._buttons[ToolBar.Btn.VERTEX] as Button).tooltip_text, "Vertex (1)")
+	assert_eq((tb._buttons[ToolBar.Btn.EDGE] as Button).tooltip_text, "Edge (2)")
+	assert_eq((tb._buttons[ToolBar.Btn.FACE] as Button).tooltip_text, "Face (3)")
+	assert_eq((tb._buttons[ToolBar.Btn.PAINT] as Button).tooltip_text, "Paint (G)")

@@ -5,6 +5,30 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-06-26 — Hover polish + number/G mode shortcuts
+
+Small interaction-polish pass on the canvas + tool shortcuts. **UI-only** — no model/IO/topology
+touched.
+
+- **Removed the always-on cursor circle.** `CanvasView._draw_cursor()` drew a ring at the snapped
+  grid cell on *every* frame, which read as a permanent marker over the grid. Dropped the call and
+  the function; the hover highlights below are the only cursor feedback now.
+- **Stronger hover highlights** (all three edit modes), via new `ThemeProvider` colors:
+  - *Vertex*: a soft translucent halo (`COLOR_VERTEX_HOVER_GLOW`) + a brighter/thicker ring + the
+    dot enlarged by 1px while hovered (was just a thin 1.5px ring).
+  - *Edge*: a wide translucent glow underlay (`COLOR_EDGE_HOVER_GLOW`, 9px) beneath the bright
+    accent line (skipped when the edge is selected, so the orange selection stays clean).
+  - *Face*: brighter fill overlay (`COLOR_FACE_HOVER` alpha 0.20 → 0.28) **plus** a bright hover
+    outline (`COLOR_FACE_HOVER_OUTLINE`) so a hovered face reads even over a busy fill.
+- **Mode shortcuts**: `1`/`2`/`3` now select Vertex/Edge/Face and `G` selects Paint (the old
+  `V`/`E`/`F`/`B` still work as aliases). The tool-island tooltips now advertise the new primary
+  keys (`Vertex (1)` … `Paint (G)`).
+
+**Verified**: 68 unit tests pass (new `toolbar_test` case asserts the advertised shortcut hints);
+parse clean; EXE rebuilt (~100 MB). Hover/cursor visuals are draw-only — confirmed by running the EXE.
+
+---
+
 ## 2026-06-26 — Floating left tool island (UI refinement from `polygon_2d_plus`)
 
 Replaced the flat horizontal tool strip with the addon's **floating left island** look, refined for a

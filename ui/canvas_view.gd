@@ -209,7 +209,6 @@ func _draw() -> void:
 	_draw_edges()
 	_draw_vertices()
 	_draw_select_box()
-	_draw_cursor()
 
 
 func _draw_grid() -> void:
@@ -240,6 +239,9 @@ func _draw_faces() -> void:
 			draw_colored_polygon(pts, f.fill)
 			if _hover_kind == SelectionModel.Kind.FACE and _hover_id == fid:
 				draw_colored_polygon(pts, ThemeProvider.COLOR_FACE_HOVER)
+				var hovered_loop: PackedVector2Array = pts.duplicate()
+				hovered_loop.append(pts[0])
+				draw_polyline(hovered_loop, ThemeProvider.COLOR_FACE_HOVER_OUTLINE, 2.0)
 			if _selection != null and _selection.has(SelectionModel.Kind.FACE, fid):
 				var closed: PackedVector2Array = pts.duplicate()
 				closed.append(pts[0])
@@ -256,6 +258,8 @@ func _draw_edges() -> void:
 			var b := _cell_screen(_doc.vertices.get_pos(e.b))
 			var selected := _selection != null and _selection.has(SelectionModel.Kind.EDGE, eid)
 			var hovered := _hover_kind == SelectionModel.Kind.EDGE and _hover_id == eid
+			if hovered and not selected:
+				draw_line(a, b, ThemeProvider.COLOR_EDGE_HOVER_GLOW, 9.0)
 			var color := ThemeProvider.COLOR_EDGE_SELECTED if selected else (ThemeProvider.COLOR_EDGE_HOVER if hovered else e.stroke)
 			var width := 3.0 if selected else (4.0 if hovered else 2.0)
 			draw_line(a, b, color, width)
@@ -271,7 +275,9 @@ func _draw_vertices() -> void:
 		var r := VERTEX_RADIUS_SELECTED if selected else VERTEX_RADIUS
 		var color := ThemeProvider.COLOR_VERTEX_SELECTED if selected else ThemeProvider.COLOR_VERTEX
 		if hovered:
-			draw_arc(p, r + 3.0, 0.0, TAU, 24, ThemeProvider.COLOR_VERTEX_HOVER, 1.5)
+			draw_circle(p, r + 6.0, ThemeProvider.COLOR_VERTEX_HOVER_GLOW)
+			draw_arc(p, r + 4.0, 0.0, TAU, 28, ThemeProvider.COLOR_VERTEX_HOVER, 2.0)
+			r += 1.0
 		draw_circle(p, r, color)
 
 
@@ -283,11 +289,6 @@ func _draw_select_box() -> void:
 	var r := Rect2(pa, pb - pa).abs()
 	draw_rect(r, ThemeProvider.COLOR_SELECT_BOX, true)
 	draw_rect(r, ThemeProvider.COLOR_SELECT_BOX_BORDER, false, 1.0)
-
-
-func _draw_cursor() -> void:
-	var p := _cell_screen(_cursor_cell)
-	draw_arc(p, 5.0, 0.0, TAU, 18, ThemeProvider.COLOR_VERTEX_HOVER, 1.5)
 
 
 func _face_points(f: FaceData) -> PackedVector2Array:

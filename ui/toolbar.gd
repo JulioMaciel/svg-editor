@@ -29,12 +29,12 @@ func _ready() -> void:
 
 	_add(vb, Btn.ADD, ToolButton.Glyph.ADD, "Add", "A")
 	vb.add_child(HSeparator.new())
-	_add(vb, Btn.VERTEX, ToolButton.Glyph.VERTEX, "Vertex", "V")
-	_add(vb, Btn.EDGE, ToolButton.Glyph.EDGE, "Edge", "E")
-	_add(vb, Btn.FACE, ToolButton.Glyph.FACE, "Face", "F")
+	_add(vb, Btn.VERTEX, ToolButton.Glyph.VERTEX, "Vertex", "1")
+	_add(vb, Btn.EDGE, ToolButton.Glyph.EDGE, "Edge", "2")
+	_add(vb, Btn.FACE, ToolButton.Glyph.FACE, "Face", "3")
 	_add(vb, Btn.SHAPE, ToolButton.Glyph.SHAPE, "Shape", "S")
 	vb.add_child(HSeparator.new())
-	_add(vb, Btn.PAINT, ToolButton.Glyph.PAINT, "Paint", "B")
+	_add(vb, Btn.PAINT, ToolButton.Glyph.PAINT, "Paint", "G")
 
 	set_active(Btn.VERTEX)
 	_apply_float_layout.call_deferred()

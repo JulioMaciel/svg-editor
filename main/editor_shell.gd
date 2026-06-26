@@ -285,15 +285,15 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		match k.keycode:
 			KEY_A:
 				_on_toolbar(ToolBar.Btn.ADD)
-			KEY_V:
+			KEY_1, KEY_V:
 				_on_toolbar(ToolBar.Btn.VERTEX)
-			KEY_E:
+			KEY_2, KEY_E:
 				_on_toolbar(ToolBar.Btn.EDGE)
-			KEY_F:
+			KEY_3, KEY_F:
 				_on_toolbar(ToolBar.Btn.FACE)
 			KEY_S:
 				_on_toolbar(ToolBar.Btn.SHAPE)
-			KEY_B:
+			KEY_G, KEY_B:
 				_on_toolbar(ToolBar.Btn.PAINT)
 			KEY_DELETE, KEY_BACKSPACE:
 				_delete_selected()
