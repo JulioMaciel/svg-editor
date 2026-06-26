@@ -57,6 +57,17 @@ func test_tiling_preview_toggles() -> void:
 	assert_false(c.is_tiling_preview())
 
 
+func test_mirror_axis_visibility_toggles() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())
+	assert_false(c.is_mirror_axis())
+	c.set_mirror_axis(true, true, 16)
+	assert_true(c.is_mirror_axis())
+	c.set_mirror_axis(false, true, 16)
+	assert_false(c.is_mirror_axis())
+
+
 func test_set_document_is_safe_to_replace() -> void:
 	var c := CanvasView.new()
 	_mount(c)

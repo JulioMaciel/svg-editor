@@ -9,6 +9,7 @@ var _selection := Label.new()
 var _layer := Label.new()
 var _canvas := Label.new()
 var _tiling := Label.new()
+var _mirror := Label.new()
 
 
 func _ready() -> void:
@@ -21,12 +22,14 @@ func _ready() -> void:
 	hb.add_child(_layer)
 	hb.add_child(_canvas)
 	hb.add_child(_tiling)
+	hb.add_child(_mirror)
 	set_cursor_cell(Vector2i.ZERO)
 	set_zoom(1.0)
 	set_selection_count(0)
 	set_active_layer("")
 	set_canvas_size(0)
 	set_tiling(false)
+	set_mirror(false)
 
 
 func set_cursor_cell(c: Vector2i) -> void:
@@ -52,3 +55,8 @@ func set_canvas_size(cells: int) -> void:
 ## Tiling-preview indicator: a hint when on (T), blank when off.
 func set_tiling(on: bool) -> void:
 	_tiling.text = "tiling ⊞" if on else ""
+
+
+## Mirror-mode indicator: a hint when live symmetry is on (M), blank when off.
+func set_mirror(on: bool) -> void:
+	_mirror.text = "mirror ⇋" if on else ""

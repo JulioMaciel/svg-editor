@@ -38,6 +38,11 @@ var _hover_id := -1
 var _show_vertices := true
 var _tiling_preview := false  # draw 8 faint wrapped copies of the art around the tile (seam check)
 
+# Mirror-mode symmetry axis (drawn as a guide line when live Mirror mode is active).
+var _mirror_axis := false
+var _mirror_vertical := true
+var _mirror_axis_cell := 0
+
 # Tool-driven overlays (set by the active tool; drawn here).
 var _box_active := false
 var _box_a := Vector2i.ZERO
@@ -230,6 +235,21 @@ func is_tiling_preview() -> bool:
 	return _tiling_preview
 
 
+## Shows (or hides) the Mirror-mode symmetry axis guide: a line at grid cell `axis_cell`, vertical
+## (x=cell) or horizontal (y=cell). Purely a visual guide — the actual mirroring is done in the model.
+func set_mirror_axis(on: bool, vertical: bool, axis_cell: int) -> void:
+	if on == _mirror_axis and vertical == _mirror_vertical and axis_cell == _mirror_axis_cell:
+		return
+	_mirror_axis = on
+	_mirror_vertical = vertical
+	_mirror_axis_cell = axis_cell
+	queue_redraw()
+
+
+func is_mirror_axis() -> bool:
+	return _mirror_axis
+
+
 func set_select_box(a: Vector2i, b: Vector2i) -> void:
 	_box_active = true
 	_box_a = a
@@ -333,6 +353,7 @@ func _draw() -> void:
 	_draw_shape_preview()
 	_draw_fill_preview()
 	_draw_select_box()
+	_draw_mirror_axis()
 
 
 func _draw_grid() -> void:
@@ -487,6 +508,21 @@ func _draw_fill_preview() -> void:
 	var loop := pts.duplicate()
 	loop.append(pts[0])
 	draw_polyline(loop, ThemeProvider.COLOR_SHAPE_PREVIEW_LINE, 1.5)
+
+
+## The Mirror-mode symmetry axis: a magenta guide line across the canvas at the mirror cell.
+func _draw_mirror_axis() -> void:
+	if not _mirror_axis:
+		return
+	var n := _doc.canvas_cells
+	var origin := _cell_screen(Vector2i.ZERO)
+	var far := _cell_screen(Vector2i(n, n))
+	if _mirror_vertical:
+		var x := _cell_screen(Vector2i(_mirror_axis_cell, 0)).x
+		draw_line(Vector2(x, origin.y), Vector2(x, far.y), ThemeProvider.COLOR_MIRROR_AXIS, 2.0)
+	else:
+		var y := _cell_screen(Vector2i(0, _mirror_axis_cell)).y
+		draw_line(Vector2(origin.x, y), Vector2(far.x, y), ThemeProvider.COLOR_MIRROR_AXIS, 2.0)
 
 
 func _draw_select_box() -> void:

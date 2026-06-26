@@ -253,6 +253,66 @@ static func face_exists_for_loop(doc: AssetDocument, loop: PackedInt32Array) -> 
 	return false
 
 
+## Makes the document symmetric across a grid axis by rebuilding the "slave" half as a mirror of the
+## "master" half — the engine behind live Mirror mode. Vertical axis (`axis_vertical`) at x=`axis`:
+## master = cells with x ≤ axis, slave = x > axis (wiped, then regenerated). Horizontal axis mirrors
+## in y instead. Vertices exactly on the axis are shared (self-mirrored). Idempotent: running it again
+## reproduces the same slave, so it's safe to call after every edit. Authored slave-side geometry is
+## intentionally replaced — in Mirror mode you edit the master and the other half follows.
+static func mirror_across_axis(doc: AssetDocument, axis_vertical: bool, axis: int) -> void:
+	# 1. Wipe everything touching a strictly-slave vertex (faces, then edges, then the vertices).
+	for fid in doc.faces.ids():
+		for v in doc.faces.get_face(fid).loop:
+			if _is_slave(doc.vertices.get_pos(int(v)), axis_vertical, axis):
+				doc.faces.remove(fid)
+				break
+	for eid in doc.edges.ids():
+		var e := doc.edges.get_edge(eid)
+		if _is_slave(doc.vertices.get_pos(e.a), axis_vertical, axis) or _is_slave(doc.vertices.get_pos(e.b), axis_vertical, axis):
+			doc.edges.remove(eid)
+	for vid in doc.vertices.ids():
+		if _is_slave(doc.vertices.get_pos(vid), axis_vertical, axis):
+			doc.vertices.remove(vid)
+	# 2. Map each surviving (master) vertex to its mirror (on-axis vertices map to themselves).
+	var mir: Dictionary[int, int] = {}
+	for vid in doc.vertices.ids():
+		var mp := _mirror_cell(doc.vertices.get_pos(vid), axis_vertical, axis)
+		mir[vid] = vid if mp == doc.vertices.get_pos(vid) else vertex_at_or_create(doc, mp)
+	# 3. Mirror authored edges (skip ones lying entirely on the axis — their mirror is themselves).
+	for eid in doc.edges.ids():
+		var e := doc.edges.get_edge(eid)
+		var ma := int(mir[e.a])
+		var mb := int(mir[e.b])
+		if ma == e.a and mb == e.b:
+			continue
+		connect_vertices(doc, ma, mb, e.layer, e.stroke, e.width)
+	# 4. Mirror authored faces (loop reversed so the winding flips with the reflection).
+	for fid in doc.faces.ids():
+		var f := doc.faces.get_face(fid)
+		var mloop := PackedInt32Array()
+		var same := true
+		for i in range(f.loop.size() - 1, -1, -1):
+			var ov := int(f.loop[i])
+			var mv := int(mir[ov])
+			mloop.append(mv)
+			if mv != ov:
+				same = false
+		if not same:
+			doc.faces.add(mloop, f.layer, f.fill)
+
+
+## The cell `p` reflected across the axis (x=axis for vertical, y=axis for horizontal).
+static func _mirror_cell(p: Vector2i, axis_vertical: bool, axis: int) -> Vector2i:
+	if axis_vertical:
+		return Vector2i(2 * axis - p.x, p.y)
+	return Vector2i(p.x, 2 * axis - p.y)
+
+
+## True if `p` is strictly on the slave side of the axis (the regenerated half).
+static func _is_slave(p: Vector2i, axis_vertical: bool, axis: int) -> bool:
+	return (p.x > axis) if axis_vertical else (p.y > axis)
+
+
 ## Shoelace signed area of a polygon (screen Y-down: clockwise loops are positive).
 static func _signed_area(poly: PackedVector2Array) -> float:
 	var s := 0.0

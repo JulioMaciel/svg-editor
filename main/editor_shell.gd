@@ -15,6 +15,7 @@ var _active_layer: int = 0
 var _current_path := ""
 var _dirty := false
 var _last_g_ms := -100000
+var _mirror_on := false  # live Mirror mode: the slave half is rebuilt as a mirror of the master half
 
 var _recolor: RecolorSession
 
@@ -168,6 +169,7 @@ func _new_document() -> void:
 	_selection.clear()
 	_current_path = ""
 	_dirty = false
+	_set_mirror_off()
 	_set_active_layer(_top_layer())
 	_canvas.set_document(_doc)
 	_refresh_layers()
@@ -249,6 +251,7 @@ func _do_open(path: String) -> void:
 	_selection.clear()
 	_current_path = path
 	_dirty = false
+	_set_mirror_off()
 	_set_active_layer(_top_layer())
 	_canvas.set_document(_doc)
 	_refresh_layers()
@@ -312,6 +315,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 				_paint_key(false)
 			KEY_T:
 				_toggle_tiling()
+			KEY_M:
+				_toggle_mirror()
 			KEY_DELETE, KEY_BACKSPACE:
 				_delete_selected()
 			KEY_ESCAPE:
@@ -335,6 +340,40 @@ func _toggle_tiling() -> void:
 	var on := _canvas.toggle_tiling_preview()
 	_status.set_tiling(on)
 	DebugLog.line("[view] tiling preview %s" % ("on" if on else "off"))
+
+
+## M toggles live Mirror mode: a vertical symmetry axis through the canvas center. While on, the
+## right (slave) half is rebuilt as a mirror of the left after every edit — you author the left and
+## the right follows. Turning it on symmetrizes the current art (one undo step); turning it off just
+## stops enforcing and leaves the baked, symmetric geometry. (To undo the initial symmetrize, toggle
+## off — undo can't make the art asymmetric while the mode is enforcing it.)
+func _toggle_mirror() -> void:
+	_mirror_on = not _mirror_on
+	_canvas.set_mirror_axis(_mirror_on, true, _mirror_axis_cell())
+	_status.set_mirror(_mirror_on)
+	if _mirror_on:
+		_ctx.begin_change()
+		_ctx.end_change()  # the model_changed chain symmetrizes the current art as one undo step
+	DebugLog.line("[mirror] %s (axis x=%d)" % ["on" if _mirror_on else "off", _mirror_axis_cell()])
+
+
+func _mirror_axis_cell() -> int:
+	return _doc.canvas_cells / 2
+
+
+## While Mirror mode is on, rebuild the slave half from the master after a model change (idempotent,
+## so it's safe on every edit and on undo/redo). Runs before the UI refreshes so they see the result.
+func _apply_mirror_if_on() -> void:
+	if not _mirror_on:
+		return
+	TopologyOps.mirror_across_axis(_doc, true, _mirror_axis_cell())
+	_doc.emit_changed()
+
+
+func _set_mirror_off() -> void:
+	_mirror_on = false
+	_canvas.set_mirror_axis(false, true, _mirror_axis_cell())
+	_status.set_mirror(false)
 
 
 func _undo() -> void:
@@ -537,6 +576,7 @@ func _on_layer_rename(id: int, new_name: String) -> void:
 
 # --- Helpers ----------------------------------------------------------------
 func _after_model_change() -> void:
+	_apply_mirror_if_on()
 	_dirty = true
 	if not _doc.layers.has(_active_layer):
 		_set_active_layer(_top_layer())

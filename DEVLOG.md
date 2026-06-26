@@ -5,6 +5,38 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-06-26 — Live Mirror mode (M)
+
+**M** toggles live symmetry: a vertical axis through the canvas center where the **right half is
+continuously rebuilt as a mirror of the left** after every edit. You author the left; the right
+follows. The mirrored half is real, exportable, undoable geometry — not just a render ghost.
+
+- **`TopologyOps.mirror_across_axis(doc, axis_vertical, axis)`** (pure, idempotent): wipes everything
+  touching a strictly-slave vertex (x > axis), maps each surviving master vertex to its reflection via
+  `vertex_at_or_create` (on-axis vertices map to themselves → **shared**), then mirrors authored edges
+  (`connect_vertices`, dedup; edges entirely on the axis skipped) and faces (loop reversed so winding
+  flips). Horizontal axis supported too. **No persistent vertex-pair map** — treating one side as the
+  master and regenerating the slave is simpler than threading pairing through every op, and the
+  idempotence makes it safe to re-run on every change. (Explicit pairing/locking stays a separate TODO.)
+- **`editor_shell`**: `KEY_M` → `_toggle_mirror()` flips the flag, shows the axis + status hint, and
+  (when enabling) symmetrizes the current art as one undo step. `_apply_mirror_if_on()` runs from
+  `_after_model_change` (the single chokepoint hit by tool `end_change` and undo/redo), so the slave is
+  rebuilt after each completed action; idempotence keeps undo/redo correct. Axis = `canvas_cells / 2`.
+  New/Open reset the mode off (`_set_mirror_off`). Known quirk: while the mode is enforcing symmetry,
+  the *initial* symmetrize can't be undone via Ctrl+Z (toggle M off instead) — every other edit undoes
+  fine because the prior state was already symmetric.
+- **`CanvasView`**: `set_mirror_axis(on, vertical, cell)` / `is_mirror_axis()` draw a magenta
+  (`ThemeProvider.COLOR_MIRROR_AXIS`) guide line across the canvas. **`StatusBar.set_mirror`** shows a
+  "mirror ⇋" hint.
+
+**Note on timing**: the slave updates on each completed action (e.g. on drag *release*), not every
+intermediate frame of a drag — fine for a grid editor; the master shows the in-progress edit live.
+
+**Tests**: `topology_ops_test` (+4: master→slave duplication; on-axis sharing; idempotence; authored
+slave geometry replaced) + `canvas_view_test.test_mirror_axis_visibility_toggles`. 103 pass.
+
+---
+
 ## 2026-06-26 — Seamless-tiling preview (T)
 
 For a tile-based game, you need to see how an asset's edges wrap. **T** toggles a preview that draws

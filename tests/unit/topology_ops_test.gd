@@ -234,6 +234,74 @@ func test_fill_enclosed_loop_rejects_open_region() -> void:
 	assert_eq(doc.faces.size(), 0)
 
 
+func _left_triangle(doc: AssetDocument, layer: int) -> void:
+	# A filled triangle entirely on the left of x=16: (4,4)-(8,4)-(4,8).
+	var v0 := doc.vertices.add(Vector2i(4, 4))
+	var v1 := doc.vertices.add(Vector2i(8, 4))
+	var v2 := doc.vertices.add(Vector2i(4, 8))
+	doc.edges.add(v0, v1, layer, Color.BLACK, 1)
+	doc.edges.add(v1, v2, layer, Color.BLACK, 1)
+	doc.edges.add(v2, v0, layer, Color.BLACK, 1)
+	doc.faces.add(PackedInt32Array([v0, v1, v2]), layer, Color.RED)
+
+
+func test_mirror_duplicates_master_to_slave() -> void:
+	var doc := AssetDocument.new()
+	doc.canvas_cells = 32
+	var layer := doc.layers.order()[0]
+	_left_triangle(doc, layer)
+	TopologyOps.mirror_across_axis(doc, true, 16)
+	assert_eq(doc.vertices.size(), 6)   # 3 master + 3 mirrored
+	assert_eq(doc.edges.size(), 6)
+	assert_eq(doc.faces.size(), 2)
+	# Mirror of (4,4) across x=16 is (28,4); of (8,4) is (24,4).
+	assert_ne(doc.vertices.find_at(Vector2i(28, 4)), -1)
+	assert_ne(doc.vertices.find_at(Vector2i(24, 4)), -1)
+	assert_ne(doc.vertices.find_at(Vector2i(28, 8)), -1)
+
+
+func test_mirror_shares_on_axis_vertices() -> void:
+	var doc := AssetDocument.new()
+	doc.canvas_cells = 32
+	var layer := doc.layers.order()[0]
+	var a := doc.vertices.add(Vector2i(16, 4))   # on the axis
+	var b := doc.vertices.add(Vector2i(8, 4))
+	var c := doc.vertices.add(Vector2i(8, 8))
+	doc.edges.add(a, b, layer, Color.BLACK, 1)
+	doc.edges.add(b, c, layer, Color.BLACK, 1)
+	doc.edges.add(c, a, layer, Color.BLACK, 1)
+	doc.faces.add(PackedInt32Array([a, b, c]), layer, Color.RED)
+	TopologyOps.mirror_across_axis(doc, true, 16)
+	# On-axis vertex shared -> only the 2 off-axis points get mirrored (3 + 2 = 5).
+	assert_eq(doc.vertices.size(), 5)
+	assert_eq(doc.faces.size(), 2)
+
+
+func test_mirror_is_idempotent() -> void:
+	var doc := AssetDocument.new()
+	doc.canvas_cells = 32
+	var layer := doc.layers.order()[0]
+	_left_triangle(doc, layer)
+	TopologyOps.mirror_across_axis(doc, true, 16)
+	TopologyOps.mirror_across_axis(doc, true, 16)   # second pass changes nothing
+	assert_eq(doc.vertices.size(), 6)
+	assert_eq(doc.edges.size(), 6)
+	assert_eq(doc.faces.size(), 2)
+
+
+func test_mirror_replaces_authored_slave_geometry() -> void:
+	var doc := AssetDocument.new()
+	doc.canvas_cells = 32
+	var layer := doc.layers.order()[0]
+	_left_triangle(doc, layer)
+	var s0 := doc.vertices.add(Vector2i(25, 25))   # stray geometry on the slave side
+	var s1 := doc.vertices.add(Vector2i(28, 25))
+	doc.edges.add(s0, s1, layer, Color.BLACK, 1)
+	TopologyOps.mirror_across_axis(doc, true, 16)
+	assert_eq(doc.vertices.find_at(Vector2i(25, 25)), -1)   # stray slave point wiped
+	assert_eq(doc.vertices.size(), 6)                        # only the mirrored triangle remains
+
+
 func test_delete_layer_removes_its_entities() -> void:
 	var doc := AssetDocument.new()
 	var base := doc.layers.order()[0]
