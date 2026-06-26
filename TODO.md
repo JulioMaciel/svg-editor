@@ -3,10 +3,19 @@
 Not started until explicitly discussed and planned. See `CLAUDE.md` for standing decisions and
 `DEVLOG.md` for shipped history.
 
-## Deferred from phase 1 (explicitly out of scope for now)
-- **Curves / bezier edges** — phase 1 is grid-limited straight lines only.
-- **Sub-cell / decimal coordinates** — phase 1 is integer grid cells only.
-- **Raster brush layers** — phase 1 paint is vector fill/stroke only (no bitmap painting).
+## Deferred (explicitly out of scope for now)
+- **Curves / bezier edges** — grid-limited straight lines only.
+- **Sub-cell / decimal coordinates** — integer grid cells only.
+- **Raster brush layers** — paint is vector fill/stroke only (no bitmap painting).
+- **Open polylines** — closed filled shapes only (per the editing overhaul).
+
+## Editing — deferred addon features worth revisiting (from polygon_2d_plus)
+- Reference-image tracing (paste a background image to trace over).
+- Mirror mode (symmetry axis with auto-mirrored half).
+- Seamless-tiling preview (8 ghost copies around the tile).
+- Vertex pairing / locking.
+- Fill an arbitrary enclosed edge-loop (cycle detection) in Face mode.
+- Multi-edge box-select + edge-mode insert.
 
 ## Candidate features
 - Settings panel (grid size, px-per-cell, export target dir, paint defaults, theme, log toggle).

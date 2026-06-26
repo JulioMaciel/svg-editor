@@ -51,6 +51,87 @@ func test_move_vertex_keeps_edges() -> void:
 	assert_true(doc.edges.has(e))
 
 
+func test_add_default_shape() -> void:
+	var doc := AssetDocument.new()
+	doc.canvas_cells = 32
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLACK, 2)
+	assert_ne(fid, -1)
+	assert_eq(doc.vertices.size(), 4)
+	assert_eq(doc.edges.size(), 4)
+	assert_eq(doc.faces.size(), 1)
+	assert_eq(doc.faces.get_face(fid).loop.size(), 4)
+
+
+func test_insert_vertex_on_edge_splits_and_updates_loop() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLACK, 2)
+	var eid := doc.edges.ids()[0]
+	var e := doc.edges.get_edge(eid)
+	var a := e.a
+	var b := e.b
+	var v := TopologyOps.insert_vertex_on_edge(doc, eid, Vector2i(20, 20))
+	assert_ne(v, -1)
+	assert_eq(doc.vertices.size(), 5)
+	assert_eq(doc.edges.size(), 5)        # removed 1, added 2
+	assert_false(doc.edges.has(eid))      # original edge gone
+	assert_ne(doc.edges.find_between(a, v), -1)
+	assert_ne(doc.edges.find_between(v, b), -1)
+	var loop := doc.faces.get_face(fid).loop
+	assert_eq(loop.size(), 5)
+	var idx := -1
+	for i in loop.size():
+		if int(loop[i]) == v:
+			idx = i
+			break
+	assert_ne(idx, -1)
+	var prev := int(loop[(idx - 1 + loop.size()) % loop.size()])
+	var nxt := int(loop[(idx + 1) % loop.size()])
+	assert_true((prev == a and nxt == b) or (prev == b and nxt == a))
+
+
+func test_dissolve_vertex_reverses_insert() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLACK, 2)
+	var v := TopologyOps.insert_vertex_on_edge(doc, doc.edges.ids()[0], Vector2i(20, 20))
+	assert_eq(doc.faces.get_face(fid).loop.size(), 5)
+	TopologyOps.dissolve_vertex(doc, v)
+	assert_false(doc.vertices.has(v))
+	assert_eq(doc.edges.size(), 4)
+	assert_eq(doc.faces.get_face(fid).loop.size(), 4)
+
+
+func test_dissolve_falls_back_to_cascade_when_not_two_edges() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var c := doc.vertices.add(Vector2i(5, 5))
+	var p1 := doc.vertices.add(Vector2i(0, 0))
+	var p2 := doc.vertices.add(Vector2i(10, 0))
+	var p3 := doc.vertices.add(Vector2i(5, 10))
+	doc.edges.add(c, p1, layer, Color.BLACK, 1)
+	doc.edges.add(c, p2, layer, Color.BLACK, 1)
+	doc.edges.add(c, p3, layer, Color.BLACK, 1)
+	TopologyOps.dissolve_vertex(doc, c)
+	assert_false(doc.vertices.has(c))
+	assert_eq(doc.edges.size(), 0)   # 3 incident edges -> cascade removed all
+
+
+func test_connected_component_isolates_one_shape() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var f1 := TopologyOps.add_default_shape(doc, Vector2i(6, 6), 3, layer, Color.RED, Color.BLACK, 1)
+	var f2 := TopologyOps.add_default_shape(doc, Vector2i(24, 24), 3, layer, Color.BLUE, Color.BLACK, 1)
+	var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, f1)
+	assert_size(comp["vertices"], 4)
+	assert_size(comp["edges"], 4)
+	assert_size(comp["faces"], 1)
+	var faces: Array = comp["faces"]
+	assert_has(faces, f1)
+	assert_false(faces.has(f2))
+
+
 func test_delete_layer_removes_its_entities() -> void:
 	var doc := AssetDocument.new()
 	var base := doc.layers.order()[0]

@@ -5,6 +5,34 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-06-25 — Editing overhaul: Polygon2D-style modes (replaces click-to-place tools)
+
+The phase-1 click-to-place pen/face/select tools felt clunky. Reworked editing to feel like Godot's
+Polygon2D node, modeled on the `polygon_2d_plus` addon's vertex/edge/face/shape modes (we borrowed
+the interaction, not its triangulation). **Interaction-only change** — the 4-store model,
+persistence, and SVG export were kept.
+
+- **New `topology_ops`** (pure, tested): `add_default_shape` (square = 4 verts + 4 boundary edges +
+  1 face), `insert_vertex_on_edge` (split edge + insert into adjacent face loops — the headline op),
+  `dissolve_vertex` (merge 2 incident edges + shrink loops, else cascade), `connected_component`
+  (BFS for Shape mode). Edges and face loops are kept in sync.
+- **`EditTool`** (one tool, modes Vertex/Edge/Face/Shape) + **`AddShapeTool`** (drop default square →
+  auto-switch to Vertex) + kept **`PaintTool`**; routed by a rewritten `ToolController`. Removed
+  `pen_tool` / `face_tool` / `select_tool` (and their suites). Grab-on-press; drag deforms;
+  box-select on empty; **Vertex mode: press an edge → insert + drag a vertex (one undo); right-click
+  → dissolve**. Shift = cardinal/45° lock; arrow keys nudge; Esc cancels.
+- **`Picker.pick_for_mode`** (mode-aware hit-testing) + **`CanvasView`** hover state & highlights
+  (vertex halo / thick hovered edge / face overlay), a `secondary_pressed` (right-click) signal, and
+  vertex-handle hiding in Face mode. Toolbar: Add · Vertex · Edge · Face · Shape · Paint (A/V/E/F/S/B).
+- Decisions (from the user): **create = drop a default square then deform** (no pen); **closed
+  filled shapes only** (no open polylines). A "shape" = face + boundary edges (fill + stroke).
+
+**Verified**: 64 unit tests pass (incl. insert/dissolve/component + EditTool press/drag/dissolve);
+parse clean; a scripted screenshot deformed a square into a house/pentagon via insert-on-edge;
+full-shell smoke clean; EXE builds.
+
+---
+
 ## 2026-06-25 — Phase 1 editor complete (domain → tools → file IO)
 
 Built the full phase-1 editor on top of the bootstrap, in committed stages (each parse → tests

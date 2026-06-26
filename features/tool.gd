@@ -35,3 +35,13 @@ func on_dragged(_cell: Vector2i) -> void:
 
 func on_released(_cell: Vector2i) -> void:
 	pass
+
+
+## Cursor moved with no button held — update hover highlight.
+func on_hover(_cell: Vector2i) -> void:
+	pass
+
+
+## Right-click (e.g. dissolve a vertex in Vertex mode).
+func on_secondary(_cell: Vector2i) -> void:
+	pass

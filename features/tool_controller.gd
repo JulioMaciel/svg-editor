@@ -1,51 +1,77 @@
 class_name ToolController
 extends RefCounted
-## Owns the editing tools and the active one, connects to the canvas pointer signals once, and
-## routes events to the active tool. The shell switches tools via set_active() and the canvas/UI
-## never need to know which concrete tool is live (SRP).
+## Owns the tools (one EditTool with a sub-mode, AddShapeTool, PaintTool), connects to the canvas
+## pointer/hover/right-click signals once, and routes events to the active tool. Emits `changed`
+## when the active tool or edit mode changes so the shell can refresh the toolbar + canvas. The
+## SRP coordinator between canvas input and tools.
 
-enum Id { SELECT, PEN, FACE, PAINT }
+enum Id { EDIT, ADD, PAINT }
 
-signal tool_changed(id: int)
+signal changed
 
-var _tools: Dictionary[int, Tool] = {}
+var _edit: EditTool
+var _add: AddShapeTool
+var _paint: PaintTool
 var _active: Tool
-var _active_id: int = Id.SELECT
+var _active_id := Id.EDIT
 
 
 func _init(ctx: ToolContext) -> void:
-	_tools[Id.SELECT] = SelectTool.new(ctx)
-	_tools[Id.PEN] = PenTool.new(ctx)
-	_tools[Id.FACE] = FaceTool.new(ctx)
-	_tools[Id.PAINT] = PaintTool.new(ctx)
-	_active = _tools[Id.SELECT]
+	_edit = EditTool.new(ctx)
+	_add = AddShapeTool.new(ctx)
+	_paint = PaintTool.new(ctx)
+	_active = _edit
+	_add.shape_added.connect(_on_shape_added)
 
 
 func connect_canvas(canvas: CanvasView) -> void:
 	canvas.pointer_pressed.connect(_on_pressed)
 	canvas.pointer_dragged.connect(_on_dragged)
 	canvas.pointer_released.connect(_on_released)
+	canvas.cursor_moved.connect(_on_hover)
+	canvas.secondary_pressed.connect(_on_secondary)
 
 
 func set_active(id: int) -> void:
-	if not _tools.has(id):
-		return
 	if _active != null:
 		_active.deactivate()
-	_active = _tools[id]
+	match id:
+		Id.ADD:
+			_active = _add
+		Id.PAINT:
+			_active = _paint
+		_:
+			_active = _edit
 	_active_id = id
 	_active.activate()
-	tool_changed.emit(id)
-	DebugLog.line("[tool] active=%d" % id)
+	changed.emit()
+
+
+func set_edit_mode(m: int) -> void:
+	_edit.set_mode(m)
+	if _active != _edit:
+		_active.deactivate()
+		_active = _edit
+		_active_id = Id.EDIT
+		_edit.activate()
+	changed.emit()
 
 
 func active_id() -> int:
 	return _active_id
 
 
+func edit_mode() -> int:
+	return _edit.mode
+
+
 func cancel_active() -> void:
 	if _active != null:
 		_active.cancel()
+
+
+func _on_shape_added() -> void:
+	set_edit_mode(EditTool.Mode.VERTEX)
 
 
 func _on_pressed(cell: Vector2i, additive: bool) -> void:
@@ -61,3 +87,13 @@ func _on_dragged(cell: Vector2i) -> void:
 func _on_released(cell: Vector2i) -> void:
 	if _active != null:
 		_active.on_released(cell)
+
+
+func _on_hover(cell: Vector2i) -> void:
+	if _active != null:
+		_active.on_hover(cell)
+
+
+func _on_secondary(cell: Vector2i) -> void:
+	if _active != null:
+		_active.on_secondary(cell)

@@ -11,6 +11,7 @@ signal view_changed
 signal pointer_pressed(cell: Vector2i, additive: bool)
 signal pointer_dragged(cell: Vector2i)
 signal pointer_released(cell: Vector2i)
+signal secondary_pressed(cell: Vector2i)
 
 const BASE_CELL_PX := 24.0
 const MIN_ZOOM := 0.2
@@ -28,8 +29,12 @@ var _cursor_screen := Vector2.ZERO
 var _panning := false
 var _dragging := false
 
+# Hover + mode (set by the active tool / shell; drive highlight drawing).
+var _hover_kind := Picker.NONE
+var _hover_id := -1
+var _show_vertices := true
+
 # Tool-driven overlays (set by the active tool; drawn here).
-var _pen_from := -1                 # vertex id the pen is rubber-banding from, or -1
 var _box_active := false
 var _box_a := Vector2i.ZERO
 var _box_b := Vector2i.ZERO
@@ -69,14 +74,43 @@ func pick_at_cursor() -> Dictionary:
 	return Picker.pick(_doc, _cursor_screen, _pan, _zoom, BASE_CELL_PX, PICK_TOL)
 
 
+## Mode-aware variant (mode = EditTool.Mode / Picker.MODE_*). Tools call this so picking matches
+## the active edit mode (e.g. Vertex mode targets vertices then edges-for-insert, ignoring faces).
+func pick_at_cursor_mode(mode: int) -> Dictionary:
+	if _doc == null:
+		return {"kind": Picker.NONE, "id": -1}
+	return Picker.pick_for_mode(_doc, _cursor_screen, _pan, _zoom, BASE_CELL_PX, PICK_TOL, mode)
+
+
+## Test seam: position the cursor (screen px) so pick_at_cursor* can be driven headlessly.
+func set_cursor_for_test(screen: Vector2) -> void:
+	_cursor_screen = screen
+
+
+## Maps a grid cell to a screen position under the current view (used by tests + tools).
+func view_cell_to_screen(cell: Vector2i) -> Vector2:
+	return _cell_screen(cell)
+
+
 # --- Tool overlay setters ---------------------------------------------------
-func set_pen_preview(from_vertex_id: int) -> void:
-	_pen_from = from_vertex_id
+## The entity to highlight under the cursor (kind = SelectionModel.Kind or Picker.NONE).
+func set_hover(kind: int, id: int) -> void:
+	if kind == _hover_kind and id == _hover_id:
+		return
+	_hover_kind = kind
+	_hover_id = id
 	queue_redraw()
 
 
-func clear_pen_preview() -> void:
-	_pen_from = -1
+func clear_hover() -> void:
+	set_hover(Picker.NONE, -1)
+
+
+## Whether vertex handles are drawn (hidden in Face mode to reduce clutter).
+func set_show_vertices(show_handles: bool) -> void:
+	if show_handles == _show_vertices:
+		return
+	_show_vertices = show_handles
 	queue_redraw()
 
 
@@ -112,6 +146,10 @@ func _handle_button(mb: InputEventMouseButton) -> void:
 		return
 	if mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
 		zoom_at(mb.position, 1.0 / 1.1)
+		accept_event()
+		return
+	if mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
+		secondary_pressed.emit(_cell_at(mb.position))
 		accept_event()
 		return
 	if mb.button_index == MOUSE_BUTTON_LEFT:
@@ -170,7 +208,6 @@ func _draw() -> void:
 	_draw_faces()
 	_draw_edges()
 	_draw_vertices()
-	_draw_pen_preview()
 	_draw_select_box()
 	_draw_cursor()
 
@@ -201,6 +238,8 @@ func _draw_faces() -> void:
 			if pts.size() < 3:
 				continue
 			draw_colored_polygon(pts, f.fill)
+			if _hover_kind == SelectionModel.Kind.FACE and _hover_id == fid:
+				draw_colored_polygon(pts, ThemeProvider.COLOR_FACE_HOVER)
 			if _selection != null and _selection.has(SelectionModel.Kind.FACE, fid):
 				var closed: PackedVector2Array = pts.duplicate()
 				closed.append(pts[0])
@@ -216,26 +255,24 @@ func _draw_edges() -> void:
 			var a := _cell_screen(_doc.vertices.get_pos(e.a))
 			var b := _cell_screen(_doc.vertices.get_pos(e.b))
 			var selected := _selection != null and _selection.has(SelectionModel.Kind.EDGE, eid)
-			var color := ThemeProvider.COLOR_EDGE_SELECTED if selected else e.stroke
-			var width := 3.0 if selected else 2.0
+			var hovered := _hover_kind == SelectionModel.Kind.EDGE and _hover_id == eid
+			var color := ThemeProvider.COLOR_EDGE_SELECTED if selected else (ThemeProvider.COLOR_EDGE_HOVER if hovered else e.stroke)
+			var width := 3.0 if selected else (4.0 if hovered else 2.0)
 			draw_line(a, b, color, width)
 
 
 func _draw_vertices() -> void:
+	if not _show_vertices:
+		return
 	for vid in _doc.vertices.ids():
 		var p := _cell_screen(_doc.vertices.get_pos(vid))
 		var selected := _selection != null and _selection.has(SelectionModel.Kind.VERTEX, vid)
+		var hovered := _hover_kind == SelectionModel.Kind.VERTEX and _hover_id == vid
 		var r := VERTEX_RADIUS_SELECTED if selected else VERTEX_RADIUS
 		var color := ThemeProvider.COLOR_VERTEX_SELECTED if selected else ThemeProvider.COLOR_VERTEX
+		if hovered:
+			draw_arc(p, r + 3.0, 0.0, TAU, 24, ThemeProvider.COLOR_VERTEX_HOVER, 1.5)
 		draw_circle(p, r, color)
-
-
-func _draw_pen_preview() -> void:
-	if _pen_from == -1 or not _doc.vertices.has(_pen_from):
-		return
-	var a := _cell_screen(_doc.vertices.get_pos(_pen_from))
-	var b := _cell_screen(_cursor_cell)
-	draw_line(a, b, ThemeProvider.COLOR_PEN_PREVIEW, 1.5)
 
 
 func _draw_select_box() -> void:

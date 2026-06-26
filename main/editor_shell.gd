@@ -1,8 +1,8 @@
 extends Control
-## Top-level coordinator — the only place that wires the file bar, toolbar, panels, tools,
-## document, and canvas together (SRP: everything else stays decoupled, talking through signals
-## and ToolContext). Owns the active AssetDocument, SelectionModel, and History; handles file
-## actions (new/open/save/export), session restore, and app-level keyboard commands.
+## Top-level coordinator — the only place that wires the file bar, toolbar, panels, tools, document,
+## and canvas together (SRP: everything else stays decoupled, talking through signals and
+## ToolContext). Owns the active AssetDocument, SelectionModel, and History; handles file actions,
+## session restore, and app-level keyboard commands (tools/modes, undo/redo, delete, nudge).
 
 var _doc: AssetDocument
 var _selection := SelectionModel.new()
@@ -78,7 +78,7 @@ func _build_ui() -> void:
 	_canvas.view_changed.connect(_on_view_changed)
 	_selection.changed.connect(_on_selection_changed)
 
-	_toolbar.tool_selected.connect(_on_tool_selected)
+	_toolbar.action_selected.connect(_on_toolbar)
 	_colors.color_changed.connect(_on_color_changed)
 	_colors.width_changed.connect(_on_width_changed)
 	_layers.add_requested.connect(_on_layer_add)
@@ -97,8 +97,7 @@ func _build_file_bar() -> PanelContainer:
 	hb.add_child(_file_button("Open", _open))
 	hb.add_child(_file_button("Save", _save))
 	hb.add_child(_file_button("Save As", _save_as))
-	var sep := VSeparator.new()
-	hb.add_child(sep)
+	hb.add_child(VSeparator.new())
 	hb.add_child(_file_button("Export SVG →", _export))
 	_name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -138,6 +137,8 @@ func _setup_tools() -> void:
 	_ctx.model_changed.connect(_after_model_change)
 	_tools = ToolController.new(_ctx)
 	_tools.connect_canvas(_canvas)
+	_tools.changed.connect(_refresh_tool_ui)
+	_refresh_tool_ui()
 
 
 func _new_document() -> void:
@@ -253,41 +254,58 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if not k.pressed or k.echo:
 		return
 	var handled := true
-	if k.ctrl_pressed and k.keycode == KEY_N:
-		_new()
-	elif k.ctrl_pressed and k.keycode == KEY_O:
-		_open()
-	elif k.ctrl_pressed and k.keycode == KEY_S and k.shift_pressed:
-		_save_as()
-	elif k.ctrl_pressed and k.keycode == KEY_S:
-		_save()
-	elif k.ctrl_pressed and k.keycode == KEY_E:
-		_export()
-	elif k.ctrl_pressed and k.keycode == KEY_Z and not k.shift_pressed:
-		_undo()
-	elif k.ctrl_pressed and (k.keycode == KEY_Y or (k.keycode == KEY_Z and k.shift_pressed)):
-		_redo()
-	elif k.keycode == KEY_DELETE or k.keycode == KEY_BACKSPACE:
-		_delete_selected()
-	elif k.keycode == KEY_ESCAPE:
-		_tools.cancel_active()
-	elif k.keycode == KEY_V:
-		_switch_tool(ToolController.Id.SELECT)
-	elif k.keycode == KEY_P:
-		_switch_tool(ToolController.Id.PEN)
-	elif k.keycode == KEY_F:
-		_switch_tool(ToolController.Id.FACE)
-	elif k.keycode == KEY_B:
-		_switch_tool(ToolController.Id.PAINT)
+	if k.ctrl_pressed:
+		match k.keycode:
+			KEY_N:
+				_new()
+			KEY_O:
+				_open()
+			KEY_S:
+				if k.shift_pressed:
+					_save_as()
+				else:
+					_save()
+			KEY_E:
+				_export()
+			KEY_Z:
+				if k.shift_pressed:
+					_redo()
+				else:
+					_undo()
+			KEY_Y:
+				_redo()
+			_:
+				handled = false
 	else:
-		handled = false
+		match k.keycode:
+			KEY_A:
+				_on_toolbar(ToolBar.Btn.ADD)
+			KEY_V:
+				_on_toolbar(ToolBar.Btn.VERTEX)
+			KEY_E:
+				_on_toolbar(ToolBar.Btn.EDGE)
+			KEY_F:
+				_on_toolbar(ToolBar.Btn.FACE)
+			KEY_S:
+				_on_toolbar(ToolBar.Btn.SHAPE)
+			KEY_B:
+				_on_toolbar(ToolBar.Btn.PAINT)
+			KEY_DELETE, KEY_BACKSPACE:
+				_delete_selected()
+			KEY_ESCAPE:
+				_tools.cancel_active()
+			KEY_LEFT:
+				_nudge(Vector2i(-1, 0))
+			KEY_RIGHT:
+				_nudge(Vector2i(1, 0))
+			KEY_UP:
+				_nudge(Vector2i(0, -1))
+			KEY_DOWN:
+				_nudge(Vector2i(0, 1))
+			_:
+				handled = false
 	if handled:
 		get_viewport().set_input_as_handled()
-
-
-func _switch_tool(id: int) -> void:
-	_tools.set_active(id)
-	_toolbar.set_active(id)
 
 
 func _undo() -> void:
@@ -319,16 +337,32 @@ func _redo() -> void:
 func _delete_selected() -> void:
 	if _selection.is_empty():
 		return
+	var vertex_mode := _tools.active_id() == ToolController.Id.EDIT and _tools.edit_mode() == EditTool.Mode.VERTEX
 	_ctx.begin_change()
-	for vid in _selection.of_kind(SelectionModel.Kind.VERTEX):
-		TopologyOps.delete_vertex(_doc, vid)
-	for eid in _selection.of_kind(SelectionModel.Kind.EDGE):
-		TopologyOps.delete_edge(_doc, eid)
-	for fid in _selection.of_kind(SelectionModel.Kind.FACE):
-		TopologyOps.delete_face(_doc, fid)
+	if vertex_mode:
+		for vid in _selection.of_kind(SelectionModel.Kind.VERTEX):
+			TopologyOps.dissolve_vertex(_doc, vid)
+	else:
+		for fid in _selection.of_kind(SelectionModel.Kind.FACE):
+			TopologyOps.delete_face(_doc, fid)
+		for eid in _selection.of_kind(SelectionModel.Kind.EDGE):
+			TopologyOps.delete_edge(_doc, eid)
+		for vid in _selection.of_kind(SelectionModel.Kind.VERTEX):
+			TopologyOps.delete_vertex(_doc, vid)
 	_selection.clear()
 	_ctx.end_change()
 	DebugLog.line("[delete]")
+
+
+func _nudge(delta: Vector2i) -> void:
+	var vset := _selected_vertex_set()
+	if vset.is_empty():
+		return
+	_ctx.begin_change()
+	for vid in vset:
+		var id := int(vid)
+		_doc.vertices.set_pos(id, _doc.vertices.get_pos(id) + delta)
+	_ctx.end_change()
 
 
 # --- Signal handlers --------------------------------------------------------
@@ -344,8 +378,43 @@ func _on_selection_changed() -> void:
 	_status.set_selection_count(_selection.count())
 
 
-func _on_tool_selected(id: int) -> void:
-	_tools.set_active(id)
+func _on_toolbar(btn: int) -> void:
+	match btn:
+		ToolBar.Btn.ADD:
+			_tools.set_active(ToolController.Id.ADD)
+		ToolBar.Btn.VERTEX:
+			_tools.set_edit_mode(EditTool.Mode.VERTEX)
+		ToolBar.Btn.EDGE:
+			_tools.set_edit_mode(EditTool.Mode.EDGE)
+		ToolBar.Btn.FACE:
+			_tools.set_edit_mode(EditTool.Mode.FACE)
+		ToolBar.Btn.SHAPE:
+			_tools.set_edit_mode(EditTool.Mode.SHAPE)
+		ToolBar.Btn.PAINT:
+			_tools.set_active(ToolController.Id.PAINT)
+
+
+func _refresh_tool_ui() -> void:
+	_toolbar.set_active(_current_btn())
+	var face_mode := _tools.active_id() == ToolController.Id.EDIT and _tools.edit_mode() == EditTool.Mode.FACE
+	_canvas.set_show_vertices(not face_mode)
+	_canvas.clear_hover()
+
+
+func _current_btn() -> int:
+	if _tools.active_id() == ToolController.Id.ADD:
+		return ToolBar.Btn.ADD
+	if _tools.active_id() == ToolController.Id.PAINT:
+		return ToolBar.Btn.PAINT
+	match _tools.edit_mode():
+		EditTool.Mode.VERTEX:
+			return ToolBar.Btn.VERTEX
+		EditTool.Mode.EDGE:
+			return ToolBar.Btn.EDGE
+		EditTool.Mode.FACE:
+			return ToolBar.Btn.FACE
+		_:
+			return ToolBar.Btn.SHAPE
 
 
 func _on_color_changed(c: Color) -> void:
@@ -407,6 +476,23 @@ func _after_model_change() -> void:
 	_refresh_layers()
 	_refresh_status()
 	_update_title()
+
+
+func _selected_vertex_set() -> Dictionary:
+	var vset: Dictionary = {}
+	for vid in _selection.of_kind(SelectionModel.Kind.VERTEX):
+		vset[vid] = true
+	for eid in _selection.of_kind(SelectionModel.Kind.EDGE):
+		var e := _doc.edges.get_edge(eid)
+		if e != null:
+			vset[e.a] = true
+			vset[e.b] = true
+	for fid in _selection.of_kind(SelectionModel.Kind.FACE):
+		var f := _doc.faces.get_face(fid)
+		if f != null:
+			for v in f.loop:
+				vset[int(v)] = true
+	return vset
 
 
 func _set_active_layer(id: int) -> void:

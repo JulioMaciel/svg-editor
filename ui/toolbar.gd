@@ -1,10 +1,12 @@
 class_name ToolBar
 extends PanelContainer
-## Top tool strip: Select / Pen / Face / Paint toggle buttons (one active at a time). Emits
-## tool_selected(id) on click; set_active(id) reflects a tool change made elsewhere (e.g. a
-## keyboard shortcut) without re-emitting.
+## Top strip: Add (create) | Vertex / Edge / Face / Shape (edit modes) | Paint (recolor) — one
+## active at a time. Emits action_selected(btn) on click; set_active(btn) reflects a change made
+## elsewhere (keyboard / auto-switch after Add) without re-emitting.
 
-signal tool_selected(id: int)
+signal action_selected(btn: int)
+
+enum Btn { ADD, VERTEX, EDGE, FACE, SHAPE, PAINT }
 
 var _group := ButtonGroup.new()
 var _buttons: Dictionary[int, Button] = {}
@@ -13,24 +15,28 @@ var _buttons: Dictionary[int, Button] = {}
 func _ready() -> void:
 	var hb := HBoxContainer.new()
 	add_child(hb)
-	_add(hb, ToolController.Id.SELECT, "Select  (V)")
-	_add(hb, ToolController.Id.PEN, "Pen  (P)")
-	_add(hb, ToolController.Id.FACE, "Face  (F)")
-	_add(hb, ToolController.Id.PAINT, "Paint  (B)")
-	set_active(ToolController.Id.SELECT)
+	_add(hb, Btn.ADD, "Add (A)")
+	hb.add_child(VSeparator.new())
+	_add(hb, Btn.VERTEX, "Vertex (V)")
+	_add(hb, Btn.EDGE, "Edge (E)")
+	_add(hb, Btn.FACE, "Face (F)")
+	_add(hb, Btn.SHAPE, "Shape (S)")
+	hb.add_child(VSeparator.new())
+	_add(hb, Btn.PAINT, "Paint (B)")
+	set_active(Btn.VERTEX)
 
 
-func set_active(id: int) -> void:
-	if _buttons.has(id):
-		_buttons[id].button_pressed = true
+func set_active(btn: int) -> void:
+	if _buttons.has(btn):
+		_buttons[btn].button_pressed = true
 
 
-func _add(hb: HBoxContainer, id: int, label: String) -> void:
+func _add(hb: HBoxContainer, btn: int, label: String) -> void:
 	var b := Button.new()
 	b.text = label
 	b.toggle_mode = true
 	b.button_group = _group
-	b.focus_mode = Control.FOCUS_NONE  # keep keyboard shortcuts working after a click
-	b.pressed.connect(func() -> void: tool_selected.emit(id))
+	b.focus_mode = Control.FOCUS_NONE
+	b.pressed.connect(func() -> void: action_selected.emit(btn))
 	hb.add_child(b)
-	_buttons[id] = b
+	_buttons[btn] = b

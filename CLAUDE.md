@@ -131,11 +131,11 @@ until its tests pass. A scene whose root script fails to parse **hangs** the run
 Standalone Godot 4.6.1 app; **pure GDScript**; GL Compatibility renderer. SRP-decoupled: downward
 calls, upward signals; `main/editor_shell.gd` is the only coordinator.
 
-- `core/` — `Settings` autoload (ConfigFile) + `SettingsKeys` constants; `DebugLog` (auto-logging); `SessionStore` (last document / view state).
-- `theme/` — `ThemeProvider` (dark palette for panels, canvas background, grid lines).
-- `documents/` — the model + persistence: SRP-split stores (`VertexStore`, `EdgeStore`, `FaceStore`, `LayerStore`) held by `AssetDocument` (coordinator + metadata, emits `changed`); `DocumentIO` (save/load `.svgart` JSON); `SvgExporter` (pure model → SVG string).
-- `features/` — tools (input handlers) + pure ops: `GridSnapper` (world↔grid + snap), `topology_ops` (pure mutations incl. delete-cascade), `SelectionModel`, `History` (snapshot undo/redo); tool controllers (`select`/`pen`/`face`/`paint`/delete) routed by `ToolController`.
-- `ui/` — `CanvasView` (Control; `_draw()` renders grid/faces/edges/vertices/selection; `_gui_input` → tools; pan/zoom transform); panels (`ToolBar`, `LayersPanel`, `ColorPanel`, `StatusBar`); `PopupWindow` base + dialogs (new/export/rename).
+- `core/` — `Settings` autoload (ConfigFile) + `SettingsKeys` constants; `DebugLog` (auto-logging). Session = the last `.svgart` path stored in Settings, reopened on launch.
+- `theme/` — `ThemeProvider` (dark palette for panels, canvas background, grid lines, hover/selection).
+- `documents/` — the model + persistence: SRP-split stores (`VertexStore`, `EdgeStore`, `FaceStore`, `LayerStore`) held by `AssetDocument` (coordinator + metadata, emits `changed`); `DocumentIO` (save/load `.svgart` JSON); `SvgExporter` / `SvgWriter` (pure model → SVG string → disk).
+- `features/` — `GridSnapper` (world↔grid + snap), `topology_ops` (pure mutations: `add_default_shape`, `insert_vertex_on_edge`, `dissolve_vertex`, `move_vertex`, delete-cascade, `connected_component`), `SelectionModel`, `History` (snapshot undo/redo), `Picker` (mode-aware screen-space hit-test); tools = `EditTool` (Vertex/Edge/Face/Shape modes) + `AddShapeTool` + `PaintTool`, routed by `ToolController`.
+- `ui/` — `CanvasView` (Control; `_draw()` renders grid/faces/edges/vertices + hover/selection highlights; routes mouse as grid-cell + right-click signals; pan/zoom); panels (`ToolBar`, `LayersPanel`, `ColorPanel`, `StatusBar`); `FileDialog`s for open/save/export.
 - `main/` — `editor_shell.gd` / `.tscn`: the thin coordinator, owns the active `AssetDocument`.
 
 ## Domain model — planar straight-line graph with faces
@@ -151,15 +151,24 @@ Coordinates are integer grid cells (`Vector2i`). Export scales cells → pixels 
 
 # Standing decisions (the "why" — don't re-litigate)
 
-- **Shared-vertex topological model** (not independent shapes): points, edges, and faces are
-  first-class and reference shared vertex ids, so editing one vertex propagates. Pure `topology_ops`
-  hold the mutations (and the delete-cascade) and are the testable core.
+- **Shared-vertex topological model.** Points, edges, and faces reference shared vertex ids, so
+  editing one vertex propagates to every edge/face using it. Pure `topology_ops` hold the mutations
+  (insert-on-edge, dissolve, delete-cascade, connected-component) and are the testable core.
+- **A "shape" = a face (loop, fill) + its boundary edges (stroke, width).** Closed filled polygons
+  only — no standalone open polylines. `add_default_shape` makes a square (face + 4 edges); the
+  insert/dissolve ops keep edges and face loops in sync.
+- **Polygon2D-style direct manipulation, not click-to-place.** One `EditTool` with Vertex/Edge/
+  Face/Shape modes (grab-on-press; drag deforms; box-select on empty space). Creation = drop a
+  default square (`AddShapeTool`) then deform. Vertex mode: press an edge → insert a vertex and drag
+  it (one undo); right-click a vertex → dissolve. Modeled on the `polygon_2d_plus` addon's modes —
+  we borrow the interaction, not its triangulation/per-vertex-color. Magnet snap-to-vertex is
+  unneeded: integer grid cells coincide exactly when overlapped. (Old pen/face/select tools removed.)
 - **Project file is the source of truth; SVG is an export artifact.** `.svgart` (JSON) preserves
   exact topology + layers for lossless re-edit; `SvgExporter` writes a flat `.svg` for the game.
-- **Integer grid coordinates, straight lines only.** No bezier/curves, no sub-cell decimals in
-  phase 1 (deferred — see `TODO.md`).
-- **Paint = vector fill, not raster.** Faces get a fill color, edges get a stroke color + width.
-  No bitmap layers / brush engine in phase 1.
+- **Integer grid coordinates, straight lines only.** No bezier/curves, no sub-cell decimals
+  (deferred — see `TODO.md`).
+- **Paint = vector fill, not raster.** The Paint tool recolors a face's fill or an edge's stroke
+  from the current color. No bitmap layers / brush engine.
 - **Export target = stronghold's assets folder** (configurable via `export/target_dir`, default
   `stronghold/assets`). Godot auto-imports the `.svg` → `CompressedTexture2D`. The editor never builds stronghold.
 - **Testing = our own in-repo runner** (copied from the IDE) — no third-party deps; runs as a scene
