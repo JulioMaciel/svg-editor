@@ -16,9 +16,10 @@ touched.
 - **Stronger hover highlights** (all three edit modes), via new `ThemeProvider` colors:
   - *Vertex*: a soft translucent halo (`COLOR_VERTEX_HOVER_GLOW`) + a brighter/thicker ring + the
     dot enlarged by 1px while hovered (was just a thin 1.5px ring).
-  - *Edge*: a **tapered two-layer glow** (wide-faint `COLOR_EDGE_HOVER_GLOW_SOFT` 12px → mid
-    `COLOR_EDGE_HOVER_GLOW` 7px) beneath the bright 3px accent core, so a hovered edge reads as a
-    soft glow rather than a flat slab (skipped when selected, so the orange selection stays clean).
+  - *Edge*: a **bold recolor + thicken** (user's pick over glow/animated options) — a hovered edge
+    (when not selected) switches to vivid cyan `COLOR_EDGE_HOVER` (`33e1ff`) and jumps to
+    `HOVER_EDGE_WIDTH` (6px), markedly thicker than normal strokes (2px) or the orange selection
+    (3px). Maximum contrast, no animation; selection keeps its own treatment.
   - *Face*: brighter fill overlay (`COLOR_FACE_HOVER` alpha 0.20 → 0.28) **plus** a bright hover
     outline (`COLOR_FACE_HOVER_OUTLINE`) so a hovered face reads even over a busy fill.
 - **Insert-point preview** (Vertex mode hovering an edge): a hollow ghost handle with a "+" is drawn

@@ -19,6 +19,7 @@ const MAX_ZOOM := 8.0
 const VERTEX_RADIUS := 3.5
 const VERTEX_RADIUS_SELECTED := 5.0
 const PICK_TOL := 9.0
+const HOVER_EDGE_WIDTH := 6.0  # hovered edge is markedly thicker than normal (2) / selected (3)
 
 var _doc: AssetDocument
 var _selection: SelectionModel
@@ -289,12 +290,16 @@ func _draw_edges() -> void:
 			var b := _cell_screen(_doc.vertices.get_pos(e.b))
 			var selected := _selection != null and _selection.has(SelectionModel.Kind.EDGE, eid)
 			var hovered := _hover_kind == SelectionModel.Kind.EDGE and _hover_id == eid
-			if hovered and not selected:
-				# Tapered soft glow (wide-faint → mid) so the hovered edge reads as a glow, not a slab.
-				draw_line(a, b, ThemeProvider.COLOR_EDGE_HOVER_GLOW_SOFT, 12.0)
-				draw_line(a, b, ThemeProvider.COLOR_EDGE_HOVER_GLOW, 7.0)
-			var color := ThemeProvider.COLOR_EDGE_SELECTED if selected else (ThemeProvider.COLOR_EDGE_HOVER if hovered else e.stroke)
-			var width := 3.0 if (selected or hovered) else 2.0
+			# Hover (when not selected) recolors vivid and goes markedly thicker than anything else —
+			# a bold, unmistakable selection preview. Selection keeps its own (orange) treatment.
+			var color := e.stroke
+			var width := 2.0
+			if selected:
+				color = ThemeProvider.COLOR_EDGE_SELECTED
+				width = 3.0
+			elif hovered:
+				color = ThemeProvider.COLOR_EDGE_HOVER
+				width = HOVER_EDGE_WIDTH
 			draw_line(a, b, color, width)
 
 
