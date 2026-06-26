@@ -62,6 +62,43 @@ func test_edge_press_inserts_and_drags_one_undo() -> void:
 	assert_eq(doc.edges.size(), e_before)
 
 
+func test_vertex_mode_edge_hover_previews_insert_point() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED, Color.BLACK, 2)
+	var mid := Vector2i(8, 4)  # on the top edge, away from corners
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(mid))
+	edit.on_hover(mid)
+	assert_true(canvas.has_insert_preview())          # edge under cursor -> ghost shown
+	assert_eq(canvas.insert_preview_cell(), mid)        # at the cell a press would insert
+	# Hovering a corner vertex (not an edge) drops the preview.
+	var corner := Vector2i(4, 4)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(corner))
+	edit.on_hover(corner)
+	assert_false(canvas.has_insert_preview())
+	# Pressing clears it too (the ghost shouldn't linger during the drag).
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(mid))
+	edit.on_hover(mid)
+	assert_true(canvas.has_insert_preview())
+	edit.on_pressed(mid, false)
+	assert_false(canvas.has_insert_preview())
+
+
+func test_edge_mode_hover_has_no_insert_preview() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	edit.set_mode(EditTool.Mode.EDGE)
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED, Color.BLACK, 2)
+	var mid := Vector2i(8, 4)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(mid))
+	edit.on_hover(mid)
+	assert_false(canvas.has_insert_preview())  # Edge mode selects the whole edge, no insertion
+
+
 func test_right_click_dissolves_vertex() -> void:
 	var s := _setup()
 	var edit: EditTool = s["edit"]

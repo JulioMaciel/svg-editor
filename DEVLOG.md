@@ -16,16 +16,23 @@ touched.
 - **Stronger hover highlights** (all three edit modes), via new `ThemeProvider` colors:
   - *Vertex*: a soft translucent halo (`COLOR_VERTEX_HOVER_GLOW`) + a brighter/thicker ring + the
     dot enlarged by 1px while hovered (was just a thin 1.5px ring).
-  - *Edge*: a wide translucent glow underlay (`COLOR_EDGE_HOVER_GLOW`, 9px) beneath the bright
-    accent line (skipped when the edge is selected, so the orange selection stays clean).
+  - *Edge*: a **tapered two-layer glow** (wide-faint `COLOR_EDGE_HOVER_GLOW_SOFT` 12px → mid
+    `COLOR_EDGE_HOVER_GLOW` 7px) beneath the bright 3px accent core, so a hovered edge reads as a
+    soft glow rather than a flat slab (skipped when selected, so the orange selection stays clean).
   - *Face*: brighter fill overlay (`COLOR_FACE_HOVER` alpha 0.20 → 0.28) **plus** a bright hover
     outline (`COLOR_FACE_HOVER_OUTLINE`) so a hovered face reads even over a busy fill.
+- **Insert-point preview** (Vertex mode hovering an edge): a hollow ghost handle with a "+" is drawn
+  at the exact cell a press would drop the new vertex (`insert_vertex_on_edge` uses the snapped
+  cursor cell). `EditTool.on_hover` feeds the cell to `CanvasView.set_insert_preview`; it clears when
+  the hover leaves the edge, on press (the gesture commits it), and on mode/tool change. Edge mode
+  shows no ghost — a press there selects the whole edge, not an insertion.
 - **Mode shortcuts**: `1`/`2`/`3` now select Vertex/Edge/Face and `G` selects Paint (the old
   `V`/`E`/`F`/`B` still work as aliases). The tool-island tooltips now advertise the new primary
   keys (`Vertex (1)` … `Paint (G)`).
 
-**Verified**: 68 unit tests pass (new `toolbar_test` case asserts the advertised shortcut hints);
-parse clean; EXE rebuilt (~100 MB). Hover/cursor visuals are draw-only — confirmed by running the EXE.
+**Verified**: 70 unit tests pass (`toolbar_test` asserts the advertised shortcut hints; `edit_tool_test`
+covers the insert-point preview appearing in Vertex mode, clearing off-edge and on press, and absent in
+Edge mode); parse clean; EXE rebuilt (~100 MB). Hover/cursor visuals are draw-only — confirmed in the EXE.
 
 ---
 

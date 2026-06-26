@@ -39,6 +39,10 @@ var _box_active := false
 var _box_a := Vector2i.ZERO
 var _box_b := Vector2i.ZERO
 
+# Insert-point preview: a ghost of the vertex a press would add (Vertex mode hovering an edge).
+var _insert_preview := false
+var _insert_cell := Vector2i.ZERO
+
 
 func set_document(doc: AssetDocument) -> void:
 	if _doc != null and _doc.changed.is_connected(queue_redraw):
@@ -104,6 +108,32 @@ func set_hover(kind: int, id: int) -> void:
 
 func clear_hover() -> void:
 	set_hover(Picker.NONE, -1)
+	clear_insert_preview()
+
+
+## Ghost marker at `cell` previewing the vertex a press would insert (Vertex mode over an edge).
+func set_insert_preview(cell: Vector2i) -> void:
+	if _insert_preview and cell == _insert_cell:
+		return
+	_insert_preview = true
+	_insert_cell = cell
+	queue_redraw()
+
+
+func clear_insert_preview() -> void:
+	if not _insert_preview:
+		return
+	_insert_preview = false
+	queue_redraw()
+
+
+## Test seams for the insert-point preview.
+func has_insert_preview() -> bool:
+	return _insert_preview
+
+
+func insert_preview_cell() -> Vector2i:
+	return _insert_cell
 
 
 ## Whether vertex handles are drawn (hidden in Face mode to reduce clutter).
@@ -208,6 +238,7 @@ func _draw() -> void:
 	_draw_faces()
 	_draw_edges()
 	_draw_vertices()
+	_draw_insert_preview()
 	_draw_select_box()
 
 
@@ -259,9 +290,11 @@ func _draw_edges() -> void:
 			var selected := _selection != null and _selection.has(SelectionModel.Kind.EDGE, eid)
 			var hovered := _hover_kind == SelectionModel.Kind.EDGE and _hover_id == eid
 			if hovered and not selected:
-				draw_line(a, b, ThemeProvider.COLOR_EDGE_HOVER_GLOW, 9.0)
+				# Tapered soft glow (wide-faint → mid) so the hovered edge reads as a glow, not a slab.
+				draw_line(a, b, ThemeProvider.COLOR_EDGE_HOVER_GLOW_SOFT, 12.0)
+				draw_line(a, b, ThemeProvider.COLOR_EDGE_HOVER_GLOW, 7.0)
 			var color := ThemeProvider.COLOR_EDGE_SELECTED if selected else (ThemeProvider.COLOR_EDGE_HOVER if hovered else e.stroke)
-			var width := 3.0 if selected else (4.0 if hovered else 2.0)
+			var width := 3.0 if (selected or hovered) else 2.0
 			draw_line(a, b, color, width)
 
 
@@ -279,6 +312,20 @@ func _draw_vertices() -> void:
 			draw_arc(p, r + 4.0, 0.0, TAU, 28, ThemeProvider.COLOR_VERTEX_HOVER, 2.0)
 			r += 1.0
 		draw_circle(p, r, color)
+
+
+## A hollow ghost handle with a "+" at the cell where a press would drop a new vertex — shown while
+## hovering an edge in Vertex mode, so the insert point is previewed before committing.
+func _draw_insert_preview() -> void:
+	if not _insert_preview:
+		return
+	var p := _cell_screen(_insert_cell)
+	var r := VERTEX_RADIUS_SELECTED + 1.0
+	draw_circle(p, r + 3.0, ThemeProvider.COLOR_VERTEX_HOVER_GLOW)
+	draw_arc(p, r, 0.0, TAU, 28, ThemeProvider.COLOR_VERTEX_HOVER, 2.0)
+	var s := 3.0
+	draw_line(p - Vector2(s, 0.0), p + Vector2(s, 0.0), ThemeProvider.COLOR_VERTEX_HOVER, 1.5)
+	draw_line(p - Vector2(0.0, s), p + Vector2(0.0, s), ThemeProvider.COLOR_VERTEX_HOVER, 1.5)
 
 
 func _draw_select_box() -> void:

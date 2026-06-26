@@ -42,16 +42,23 @@ func cancel() -> void:
 	_change_open = false
 
 
-func on_hover(_cell: Vector2i) -> void:
+func on_hover(cell: Vector2i) -> void:
 	if ctx.canvas == null or _state != IDLE:
 		return
 	var hit := _pick()
 	ctx.canvas.set_hover(hit["kind"], hit["id"])
+	# Vertex mode over an edge: a press inserts a vertex at `cell` — preview that point.
+	if mode == Mode.VERTEX and hit["kind"] == SelectionModel.Kind.EDGE:
+		ctx.canvas.set_insert_preview(cell)
+	else:
+		ctx.canvas.clear_insert_preview()
 
 
 func on_pressed(cell: Vector2i, additive: bool) -> void:
 	_press_cell = cell
 	_change_open = false
+	if ctx.canvas != null:
+		ctx.canvas.clear_insert_preview()  # the press commits it; drop the ghost during the gesture
 	var hit := _pick()
 	var kind: int = hit["kind"]
 	var id: int = hit["id"]
