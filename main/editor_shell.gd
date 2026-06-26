@@ -16,11 +16,14 @@ var _current_path := ""
 var _dirty := false
 var _last_g_ms := -100000
 
+var _recolor: RecolorSession
+
 var _canvas: CanvasView
 var _status: StatusBar
 var _toolbar: ToolBar
 var _layers: LayersPanel
 var _colors: ColorPanel
+var _color_popup: ColorEditPopup
 var _name_label := Label.new()
 var _save_dialog: FileDialog
 var _open_dialog: FileDialog
@@ -80,6 +83,12 @@ func _build_ui() -> void:
 	root.add_child(_status)
 
 	_build_dialogs()
+
+	_color_popup = ColorEditPopup.new()
+	add_child(_color_popup)
+	_color_popup.color_previewed.connect(_on_recolor_preview)
+	_color_popup.color_committed.connect(_on_recolor_commit)
+	_color_popup.edit_cancelled.connect(_on_recolor_cancel)
 
 	_canvas.set_selection(_selection)
 	_canvas.cursor_moved.connect(_on_cursor_moved)
@@ -143,6 +152,7 @@ func _setup_tools() -> void:
 	_ctx.color = _colors.get_color()
 	_ctx.width = _colors.get_width()
 	_ctx.model_changed.connect(_after_model_change)
+	_recolor = RecolorSession.new(_ctx)
 	_tools = ToolController.new(_ctx)
 	_tools.connect_canvas(_canvas)
 	_tools.changed.connect(_refresh_tool_ui)
@@ -417,9 +427,29 @@ func _paint_key(allow_double: bool) -> void:
 	_on_toolbar(ToolBar.Btn.PAINT)
 
 
+## GG: if a face/edge is selected, edit its color live (preview-on-drag, commit on Enter/click-out,
+## rollback on Esc). With nothing recolorable selected, fall back to editing the current paint color.
 func _open_color_picker() -> void:
-	_colors.open_picker()
-	DebugLog.line("[paint] color picker (GG)")
+	var faces := _selection.of_kind(SelectionModel.Kind.FACE)
+	var edges := _selection.of_kind(SelectionModel.Kind.EDGE)
+	if _recolor.begin(faces, edges):
+		_color_popup.edit(_recolor.seed_color())
+		DebugLog.line("[recolor] begin (%d faces, %d edges)" % [faces.size(), edges.size()])
+	else:
+		_colors.open_picker()
+		DebugLog.line("[paint] color picker (GG)")
+
+
+func _on_recolor_preview(c: Color) -> void:
+	_recolor.preview(c)
+
+
+func _on_recolor_commit(c: Color) -> void:
+	_recolor.commit(c)
+
+
+func _on_recolor_cancel() -> void:
+	_recolor.cancel()
 
 
 func _refresh_tool_ui() -> void:

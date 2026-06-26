@@ -5,6 +5,31 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-06-26 — Live recolor of the selection (GG) with preview + commit/cancel
+
+GG now does more than open a picker: with a **face/edge selected**, it live-recolors the selection as
+you drag the picker, committing on Enter/click-outside and rolling back on Esc.
+
+- **`RecolorSession`** (`features/`, pure logic over the document + `ToolContext`): `begin(faces,
+  edges)` snapshots the selected faces' fills + edges' strokes; `preview(c)` live-applies the color
+  with **no history** (dragging the picker doesn't spam undo, just redraws); `commit(c)` rewinds to
+  the originals then re-applies once inside `begin_change/end_change` so the whole drag collapses into
+  **one undo step** (and is skipped entirely if nothing changed); `cancel()` restores the originals.
+- **`ColorEditPopup`** (`ui/`, a `PopupPanel` + `ColorPicker`): emits `color_previewed` while dragging,
+  and resolves each session to exactly one outcome — Esc → `edit_cancelled`, Enter → `color_committed`,
+  clicking outside → `color_committed` (a plain hide defaults to commit). Per the ColorPicker gotcha:
+  `wrap_controls=false`, picker in a `ScrollContainer`, popup size clamped to the screen.
+- **`editor_shell`** wires the two: `_open_color_picker` starts a `RecolorSession` when faces/edges are
+  selected (seeded with the selected face's fill) and opens the popup; otherwise it falls back to the
+  swatch picker (edit the current paint color). Faces recolor their fill, edges their stroke — so it
+  works whether you selected a face (Face mode) or a whole shape (Shape mode).
+
+**Tests**: `recolor_session_test` (preview = no history; commit = one undo reverting to original;
+cancel/unchanged = no history; edge strokes) + `color_edit_popup_test` (Esc/Enter/click-outside
+resolution + preview relay). 87 pass.
+
+---
+
 ## 2026-06-26 — GG opens the color picker + visible shortcut keycaps on tool buttons
 
 - **`GG` (double-tap G)** opens the paint color picker. `G` still activates the Paint tool; a second
