@@ -1,29 +1,43 @@
 class_name ToolBar
 extends PanelContainer
-## Top strip: Add (create) | Vertex / Edge / Face / Shape (edit modes) | Paint (recolor) — one
-## active at a time. Emits action_selected(btn) on click; set_active(btn) reflects a change made
-## elsewhere (keyboard / auto-switch after Add) without re-emitting.
+## Floating left tool island, overlaid on the top-left of the canvas: Add (create) | Vertex / Edge /
+## Face / Shape (edit modes) | Paint (recolor) — one active at a time, as tall glyph+label toggle
+## buttons. Emits action_selected(btn) on click; set_active(btn) reflects a change made elsewhere
+## (keyboard / auto-switch after Add) without re-emitting. Refined from polygon_2d_plus's left island.
 
 signal action_selected(btn: int)
 
 enum Btn { ADD, VERTEX, EDGE, FACE, SHAPE, PAINT }
+
+const MARGIN := 12.0
 
 var _group := ButtonGroup.new()
 var _buttons: Dictionary[int, Button] = {}
 
 
 func _ready() -> void:
-	var hb := HBoxContainer.new()
-	add_child(hb)
-	_add(hb, Btn.ADD, "Add (A)")
-	hb.add_child(VSeparator.new())
-	_add(hb, Btn.VERTEX, "Vertex (V)")
-	_add(hb, Btn.EDGE, "Edge (E)")
-	_add(hb, Btn.FACE, "Face (F)")
-	_add(hb, Btn.SHAPE, "Shape (S)")
-	hb.add_child(VSeparator.new())
-	_add(hb, Btn.PAINT, "Paint (B)")
+	add_theme_stylebox_override(&"panel", ThemeProvider.make_floating_panel_style())
+	# Float at the top-left of the parent (the canvas host) rather than stretch.
+	anchor_left = 0.0
+	anchor_top = 0.0
+	anchor_right = 0.0
+	anchor_bottom = 0.0
+
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override(&"separation", 6)
+	add_child(vb)
+
+	_add(vb, Btn.ADD, ToolButton.Glyph.ADD, "Add", "A")
+	vb.add_child(HSeparator.new())
+	_add(vb, Btn.VERTEX, ToolButton.Glyph.VERTEX, "Vertex", "V")
+	_add(vb, Btn.EDGE, ToolButton.Glyph.EDGE, "Edge", "E")
+	_add(vb, Btn.FACE, ToolButton.Glyph.FACE, "Face", "F")
+	_add(vb, Btn.SHAPE, ToolButton.Glyph.SHAPE, "Shape", "S")
+	vb.add_child(HSeparator.new())
+	_add(vb, Btn.PAINT, ToolButton.Glyph.PAINT, "Paint", "B")
+
 	set_active(Btn.VERTEX)
+	_apply_float_layout.call_deferred()
 
 
 func set_active(btn: int) -> void:
@@ -31,12 +45,20 @@ func set_active(btn: int) -> void:
 		_buttons[btn].button_pressed = true
 
 
-func _add(hb: HBoxContainer, btn: int, label: String) -> void:
-	var b := Button.new()
-	b.text = label
-	b.toggle_mode = true
+func _add(vb: VBoxContainer, btn: int, glyph: int, label: String, key: String) -> void:
+	var b := ToolButton.new()
 	b.button_group = _group
-	b.focus_mode = Control.FOCUS_NONE
+	b.setup(glyph, label, key)
 	b.pressed.connect(func() -> void: action_selected.emit(btn))
-	hb.add_child(b)
+	vb.add_child(b)
 	_buttons[btn] = b
+
+
+# Size the island to its content and pin it to the top-left corner (the parent is a plain Control,
+# not a container, so the rect is set explicitly — mirrors the addon's island sizing).
+func _apply_float_layout() -> void:
+	var min_size := get_combined_minimum_size()
+	offset_left = MARGIN
+	offset_top = MARGIN
+	offset_right = MARGIN + min_size.x
+	offset_bottom = MARGIN + min_size.y

@@ -43,19 +43,24 @@ func _build_ui() -> void:
 
 	root.add_child(_build_file_bar())
 
-	_toolbar = ToolBar.new()
-	root.add_child(_toolbar)
-
 	var body := HBoxContainer.new()
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body.add_theme_constant_override(&"separation", 0)
 	root.add_child(body)
 
+	# The canvas fills a host Control; the tool island floats over its top-left corner.
+	var canvas_host := Control.new()
+	canvas_host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	canvas_host.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	canvas_host.clip_contents = true
+	body.add_child(canvas_host)
+
 	_canvas = CanvasView.new()
-	_canvas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_canvas.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_canvas.clip_contents = true
-	body.add_child(_canvas)
+	_canvas.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	canvas_host.add_child(_canvas)
+
+	_toolbar = ToolBar.new()
+	canvas_host.add_child(_toolbar)
 
 	var right := PanelContainer.new()
 	right.custom_minimum_size = Vector2(250, 0)

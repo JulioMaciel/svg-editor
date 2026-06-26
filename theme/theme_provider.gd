@@ -20,7 +20,10 @@ const COLOR_SELECT_BOX_BORDER := Color("8ab4f8")
 const COLOR_PEN_PREVIEW := Color("8ab4f8")
 const COLOR_PANEL_BG := Color("232428")
 const COLOR_TEXT := Color("c8ccd4")
+const COLOR_TEXT_BRIGHT := Color("eceef2")
 const COLOR_ACCENT := Color("8ab4f8")
+const COLOR_ISLAND_BG := Color(0.13, 0.13, 0.16, 0.92)
+const COLOR_ISLAND_BORDER := Color(0.0, 0.0, 0.0, 0.85)
 
 
 static func make_theme() -> Theme:
@@ -34,3 +37,30 @@ static func make_theme() -> Theme:
 	panel.content_margin_bottom = 4.0
 	theme.set_stylebox("panel", "PanelContainer", panel)
 	return theme
+
+
+## Rounded, shadowed dark panel for a floating overlay island (the left tool island over the canvas).
+static func make_floating_panel_style() -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = COLOR_ISLAND_BG
+	sb.border_color = COLOR_ISLAND_BORDER
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(6)
+	sb.shadow_color = Color(0.0, 0.0, 0.0, 0.40)
+	sb.shadow_size = 8
+	sb.content_margin_left = 6.0
+	sb.content_margin_right = 6.0
+	sb.content_margin_top = 6.0
+	sb.content_margin_bottom = 6.0
+	return sb
+
+
+## Accent-tinted "pressed" style so an active toggle reads clearly against the dark island —
+## Godot's native pressed look is too subtle here.
+static func make_tool_active_style() -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(COLOR_ACCENT.r, COLOR_ACCENT.g, COLOR_ACCENT.b, 0.30)
+	sb.border_color = COLOR_ACCENT
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(4)
+	return sb

@@ -1,0 +1,33 @@
+extends "res://tests/framework/node_test_case.gd"
+## ToolBar: the floating tool island wiring — one button per Btn, exactly one active at a time, and a
+## press emits action_selected(btn). Glyph drawing is visual and verified by running the EXE.
+
+
+func test_has_one_button_per_action() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	assert_eq(tb._buttons.size(), 6)
+	for btn in [ToolBar.Btn.ADD, ToolBar.Btn.VERTEX, ToolBar.Btn.EDGE,
+			ToolBar.Btn.FACE, ToolBar.Btn.SHAPE, ToolBar.Btn.PAINT]:
+		assert_true(tb._buttons.has(btn))
+
+
+func test_set_active_lights_exactly_one() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	tb.set_active(ToolBar.Btn.SHAPE)
+	var pressed := 0
+	for k in tb._buttons:
+		if (tb._buttons[k] as Button).button_pressed:
+			pressed += 1
+	assert_eq(pressed, 1)
+	assert_true((tb._buttons[ToolBar.Btn.SHAPE] as Button).button_pressed)
+
+
+func test_press_emits_action_selected() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	var got: Array[int] = []
+	tb.action_selected.connect(func(btn: int) -> void: got.append(btn))
+	(tb._buttons[ToolBar.Btn.FACE] as Button).pressed.emit()
+	assert_eq(got, [ToolBar.Btn.FACE])

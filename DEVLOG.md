@@ -5,6 +5,33 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-06-26 — Floating left tool island (UI refinement from `polygon_2d_plus`)
+
+Replaced the flat horizontal tool strip with the addon's **floating left island** look, refined for a
+standalone app. **UI-only change** — `ToolBar`'s public contract (`action_selected`, `set_active`,
+`enum Btn`) is unchanged, so all `editor_shell` wiring stayed put.
+
+- **`ToolBar`** is now a `VBoxContainer` of tall toggle buttons inside a rounded, shadowed dark
+  `PanelContainer`, floated over the **top-left of the canvas** (anchors 0; sized to content + pinned
+  at a 12px margin, deferred — mirrors the addon's island sizing). Groups: Add · Vertex/Edge/Face/
+  Shape · Paint.
+- **`ToolButton`** (new `class_name`, `ui/tool_button.gd`): a `Button` (toggle, `FOCUS_NONE`) with a
+  mouse-ignoring child `Control` that `_draw()`s a **custom vector glyph** (square / dot / line /
+  triangle / hexagon / paint-bar) over the name — colored `COLOR_TEXT_BRIGHT` when active. The addon
+  pulls `EditorIcons`; we can't (not an editor plugin), so we draw glyphs from the `ThemeProvider`
+  palette.
+- **`ThemeProvider`**: added `make_floating_panel_style()` (island bg/border/shadow/radius) +
+  `make_tool_active_style()` (accent-tinted pressed) + `COLOR_TEXT_BRIGHT`, keeping styling central.
+- **`editor_shell._build_ui`**: the canvas now fills a `canvas_host` Control with the island floated
+  over it (canvas uses `_gui_input`, so the overlay captures clicks only over its own rect; pan/zoom
+  work elsewhere). Right Layers/Color panel stays docked.
+
+**Verified**: 67 unit tests pass (incl. new `toolbar_test`: one button per action, exactly-one-active,
+press emits `action_selected`); parse clean; a windowed screenshot confirms the rounded island over
+the canvas with the six glyph+label buttons and Vertex accent-highlighted; EXE builds.
+
+---
+
 ## 2026-06-25 — Editing overhaul: Polygon2D-style modes (replaces click-to-place tools)
 
 The phase-1 click-to-place pen/face/select tools felt clunky. Reworked editing to feel like Godot's

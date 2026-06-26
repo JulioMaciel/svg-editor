@@ -1,0 +1,76 @@
+class_name ToolButton
+extends Button
+## A tall vertical toggle button for the floating left tool island: a custom-drawn vector glyph on
+## top with the tool name beneath, accent-highlighted when active. Standalone-app refinement of the
+## polygon_2d_plus addon's icon-on-top mode buttons (we draw glyphs instead of pulling EditorIcons).
+## Drawing lives in a mouse-ignoring child Control so the glyph always paints above the button bg.
+
+enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, PAINT }
+
+const BTN_SIZE := Vector2(96, 52)
+
+
+func setup(glyph: int, label: String, key: String) -> void:
+	toggle_mode = true
+	focus_mode = Control.FOCUS_NONE
+	custom_minimum_size = BTN_SIZE
+	tooltip_text = "%s (%s)" % [label, key]
+	add_theme_stylebox_override(&"pressed", ThemeProvider.make_tool_active_style())
+	add_theme_stylebox_override(&"hover_pressed", ThemeProvider.make_tool_active_style())
+
+	var view := _Glyph.new()
+	view.glyph = glyph
+	view.label = label
+	view.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(view)
+	# Recolor the glyph/label when the active state flips.
+	toggled.connect(func(_on: bool) -> void: view.queue_redraw())
+
+
+## Draw-only child: paints the glyph (upper area) + the name (lower area), tinted by the parent's
+## pressed state. Kept as an inner class so the whole button is one file.
+class _Glyph extends Control:
+	var glyph: int = ToolButton.Glyph.VERTEX
+	var label: String = ""
+
+	func _draw() -> void:
+		var parent := get_parent() as Button
+		var active := parent != null and parent.button_pressed
+		var col := ThemeProvider.COLOR_TEXT_BRIGHT if active else ThemeProvider.COLOR_TEXT
+		var c := Vector2(size.x * 0.5, size.y * 0.38)
+		var r := 11.0
+		match glyph:
+			ToolButton.Glyph.ADD:
+				draw_rect(Rect2(c - Vector2(r, r), Vector2(r * 2.0, r * 2.0)), col, false, 2.0)
+			ToolButton.Glyph.VERTEX:
+				draw_circle(c, 5.0, col)
+			ToolButton.Glyph.EDGE:
+				var a := c + Vector2(-r, r * 0.8)
+				var b := c + Vector2(r, -r * 0.8)
+				draw_line(a, b, col, 2.0)
+				draw_circle(a, 2.5, col)
+				draw_circle(b, 2.5, col)
+			ToolButton.Glyph.FACE:
+				var tri := PackedVector2Array([
+					c + Vector2(0.0, -r),
+					c + Vector2(r, r * 0.8),
+					c + Vector2(-r, r * 0.8),
+				])
+				draw_colored_polygon(tri, col)
+			ToolButton.Glyph.SHAPE:
+				var hexa := PackedVector2Array()
+				for i in 6:
+					var ang := -PI * 0.5 + float(i) * (PI / 3.0)
+					hexa.append(c + Vector2(cos(ang), sin(ang)) * r)
+				hexa.append(hexa[0])
+				draw_polyline(hexa, col, 2.0)
+			ToolButton.Glyph.PAINT:
+				draw_rect(Rect2(c - Vector2(r, r * 0.5), Vector2(r * 2.0, r)), col, true)
+				draw_line(c + Vector2(r, 0.0), c + Vector2(r + 4.0, 0.0), col, 2.0)
+
+		var font := get_theme_default_font()
+		if font != null:
+			var fs := 12
+			draw_string(font, Vector2(0.0, size.y - 8.0), label,
+				HORIZONTAL_ALIGNMENT_CENTER, size.x, fs, col)

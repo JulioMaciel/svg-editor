@@ -135,7 +135,7 @@ calls, upward signals; `main/editor_shell.gd` is the only coordinator.
 - `theme/` — `ThemeProvider` (dark palette for panels, canvas background, grid lines, hover/selection).
 - `documents/` — the model + persistence: SRP-split stores (`VertexStore`, `EdgeStore`, `FaceStore`, `LayerStore`) held by `AssetDocument` (coordinator + metadata, emits `changed`); `DocumentIO` (save/load `.svgart` JSON); `SvgExporter` / `SvgWriter` (pure model → SVG string → disk).
 - `features/` — `GridSnapper` (world↔grid + snap), `topology_ops` (pure mutations: `add_default_shape`, `insert_vertex_on_edge`, `dissolve_vertex`, `move_vertex`, delete-cascade, `connected_component`), `SelectionModel`, `History` (snapshot undo/redo), `Picker` (mode-aware screen-space hit-test); tools = `EditTool` (Vertex/Edge/Face/Shape modes) + `AddShapeTool` + `PaintTool`, routed by `ToolController`.
-- `ui/` — `CanvasView` (Control; `_draw()` renders grid/faces/edges/vertices + hover/selection highlights; routes mouse as grid-cell + right-click signals; pan/zoom); panels (`ToolBar`, `LayersPanel`, `ColorPanel`, `StatusBar`); `FileDialog`s for open/save/export.
+- `ui/` — `CanvasView` (Control; `_draw()` renders grid/faces/edges/vertices + hover/selection highlights; routes mouse as grid-cell + right-click signals; pan/zoom); `ToolBar` is a **floating left island** overlaid on the canvas's top-left (tall `ToolButton`s = custom-drawn glyph + label, accent-highlighted when active); docked panels (`LayersPanel`, `ColorPanel`, `StatusBar`); `FileDialog`s for open/save/export.
 - `main/` — `editor_shell.gd` / `.tscn`: the thin coordinator, owns the active `AssetDocument`.
 
 ## Domain model — planar straight-line graph with faces

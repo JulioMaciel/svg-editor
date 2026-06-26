@@ -18,6 +18,8 @@ Not started until explicitly discussed and planned. See `CLAUDE.md` for standing
 - Multi-edge box-select + edge-mode insert.
 
 ## Candidate features
+- Float the right-side Layers/Color panels into islands too (match the left tool island; optionally
+  draggable/collapsible). Currently the left tool island floats; the right panel stays docked.
 - Settings panel (grid size, px-per-cell, export target dir, paint defaults, theme, log toggle).
 - Rebindable shortcuts system (tools, save/open/export, undo/redo).
 - Snapping options (snap to vertex / edge midpoint / grid; toggle).
