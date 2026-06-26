@@ -5,6 +5,28 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-06-26 — Add-square placement preview + bolder face hover-to-select
+
+Two more previews, both following the live cursor (continuous hover from the proximity fix).
+
+- **Add-tool ghost square**: while the Add tool is active, a faint-filled, accent-outlined ghost of
+  the default square (with corner dots echoing the vertex handles to come) tracks the cursor, so you
+  see exactly where/what a click will drop before committing. Driven by `AddShapeTool` (`activate`
+  previews at the current cursor; `on_hover` follows it; `deactivate` clears it — including the
+  hand-off to Vertex mode after placement). The square geometry is computed once by a new pure
+  `TopologyOps.default_shape_corners` (shared by `add_default_shape` and the preview), so the ghost
+  always matches the real placement, including canvas-edge clamping. `CanvasView.set_shape_preview`
+  draws it.
+- **Face hover-to-select**: recolored the face hover to the same **vivid cyan** as the edge hover
+  (`COLOR_FACE_HOVER` / `_OUTLINE`) and thickened the hover outline (2 → 3px), so hovering a face to
+  select it reads as a clear, consistent "this one" cue (selection keeps its orange outline).
+
+**Tests**: new `add_shape_tool_test` (hover/activate show the preview, deactivate clears it, press
+adds the square + emits `shape_added`) and a `topology_ops_test` for `default_shape_corners`
+(centered, canvas-edge clamped, and matching what `add_default_shape` builds). 75 pass.
+
+---
+
 ## 2026-06-26 — Fix: proximity hover missed edges within the current cell
 
 **Bug**: hovering near an edge sometimes triggered no highlight even with the cursor right on it.

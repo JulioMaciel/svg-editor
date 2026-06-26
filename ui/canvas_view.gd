@@ -45,6 +45,10 @@ var _box_b := Vector2i.ZERO
 var _insert_preview := false
 var _insert_cell := Vector2i.ZERO
 
+# Shape preview: a ghost of the square the Add tool would drop at the cursor (corner cells).
+var _shape_preview := false
+var _shape_corners: Array[Vector2i] = []
+
 
 func set_document(doc: AssetDocument) -> void:
 	if _doc != null and _doc.changed.is_connected(queue_redraw):
@@ -136,6 +140,29 @@ func has_insert_preview() -> bool:
 
 func insert_preview_cell() -> Vector2i:
 	return _insert_cell
+
+
+## Ghost of the square the Add tool would create (corner cells); the tool feeds these as the cursor
+## moves so placement is previewed before the click.
+func set_shape_preview(corners: Array[Vector2i]) -> void:
+	if _shape_preview and corners == _shape_corners:
+		return
+	_shape_preview = true
+	_shape_corners = corners
+	queue_redraw()
+
+
+func clear_shape_preview() -> void:
+	if not _shape_preview:
+		return
+	_shape_preview = false
+	_shape_corners = []
+	queue_redraw()
+
+
+## Test seam for the add-square preview.
+func has_shape_preview() -> bool:
+	return _shape_preview
 
 
 ## Whether vertex handles are drawn (hidden in Face mode to reduce clutter).
@@ -245,6 +272,7 @@ func _draw() -> void:
 	_draw_edges()
 	_draw_vertices()
 	_draw_insert_preview()
+	_draw_shape_preview()
 	_draw_select_box()
 
 
@@ -278,7 +306,7 @@ func _draw_faces() -> void:
 				draw_colored_polygon(pts, ThemeProvider.COLOR_FACE_HOVER)
 				var hovered_loop: PackedVector2Array = pts.duplicate()
 				hovered_loop.append(pts[0])
-				draw_polyline(hovered_loop, ThemeProvider.COLOR_FACE_HOVER_OUTLINE, 2.0)
+				draw_polyline(hovered_loop, ThemeProvider.COLOR_FACE_HOVER_OUTLINE, 3.0)
 			if _selection != null and _selection.has(SelectionModel.Kind.FACE, fid):
 				var closed: PackedVector2Array = pts.duplicate()
 				closed.append(pts[0])
@@ -336,6 +364,22 @@ func _draw_insert_preview() -> void:
 	var s := 3.0
 	draw_line(p - Vector2(s, 0.0), p + Vector2(s, 0.0), ThemeProvider.COLOR_VERTEX_HOVER, 1.5)
 	draw_line(p - Vector2(0.0, s), p + Vector2(0.0, s), ThemeProvider.COLOR_VERTEX_HOVER, 1.5)
+
+
+## A faint-filled, accent-outlined ghost of the square the Add tool will drop, with corner dots that
+## echo the vertex handles to come — shown following the cursor while the Add tool is active.
+func _draw_shape_preview() -> void:
+	if not _shape_preview or _shape_corners.size() < 3:
+		return
+	var pts := PackedVector2Array()
+	for c in _shape_corners:
+		pts.append(_cell_screen(c))
+	draw_colored_polygon(pts, ThemeProvider.COLOR_SHAPE_PREVIEW_FILL)
+	var loop := pts.duplicate()
+	loop.append(pts[0])
+	draw_polyline(loop, ThemeProvider.COLOR_SHAPE_PREVIEW_LINE, 1.5)
+	for p in pts:
+		draw_circle(p, 2.5, ThemeProvider.COLOR_SHAPE_PREVIEW_LINE)
 
 
 func _draw_select_box() -> void:

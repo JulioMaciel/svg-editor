@@ -63,6 +63,23 @@ func test_add_default_shape() -> void:
 	assert_eq(doc.faces.get_face(fid).loop.size(), 4)
 
 
+func test_default_shape_corners_centered_and_clamped() -> void:
+	# Centered square: corners are center ± half, CW from top-left.
+	var c := TopologyOps.default_shape_corners(32, Vector2i(8, 8), 4)
+	assert_eq(c, [Vector2i(4, 4), Vector2i(12, 4), Vector2i(12, 12), Vector2i(4, 12)] as Array[Vector2i])
+	# Near a corner the square is clamped to the canvas (and the preview must match add_default_shape).
+	var clamped := TopologyOps.default_shape_corners(32, Vector2i(1, 1), 4)
+	assert_eq(clamped, [Vector2i(0, 0), Vector2i(5, 0), Vector2i(5, 5), Vector2i(0, 5)] as Array[Vector2i])
+	# Matches what add_default_shape actually builds.
+	var doc := AssetDocument.new()
+	doc.canvas_cells = 32
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED, Color.BLACK, 2)
+	var built := PackedVector2Array()
+	for vid in doc.faces.get_face(fid).loop:
+		built.append(doc.vertices.get_pos(int(vid)))
+	assert_eq(built, PackedVector2Array([Vector2(4, 4), Vector2(12, 4), Vector2(12, 12), Vector2(4, 12)]))
+
+
 func test_insert_vertex_on_edge_splits_and_updates_loop() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]

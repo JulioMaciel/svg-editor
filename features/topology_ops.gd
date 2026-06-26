@@ -64,10 +64,11 @@ static func delete_layer(doc: AssetDocument, layer_id: int) -> void:
 	doc.layers.remove(layer_id)
 
 
-## Drops a ready-made square shape centered on `center` (a face + its 4 boundary edges, all sharing
-## the 4 corner vertices), clamped to the canvas. The primary creation gesture. Returns the face id.
-static func add_default_shape(doc: AssetDocument, center: Vector2i, half: int, layer: int, fill: Color, stroke: Color, width: int) -> int:
-	var n := doc.canvas_cells
+## The 4 corner cells (CW from top-left) of the default square centered on `center`, clamped to the
+## canvas. Pure geometry — shared by `add_default_shape` (what's created) and the add-tool ghost
+## preview (what's shown), so the preview always matches the real placement.
+static func default_shape_corners(canvas_cells: int, center: Vector2i, half: int) -> Array[Vector2i]:
+	var n := canvas_cells
 	half = maxi(1, half)
 	var x0 := clampi(center.x - half, 0, n)
 	var y0 := clampi(center.y - half, 0, n)
@@ -79,10 +80,18 @@ static func add_default_shape(doc: AssetDocument, center: Vector2i, half: int, l
 	if y1 <= y0:
 		y0 = clampi(y1 - 1, 0, n)
 		y1 = mini(y0 + 1, n)
-	var v0 := doc.vertices.add(Vector2i(x0, y0))
-	var v1 := doc.vertices.add(Vector2i(x1, y0))
-	var v2 := doc.vertices.add(Vector2i(x1, y1))
-	var v3 := doc.vertices.add(Vector2i(x0, y1))
+	var corners: Array[Vector2i] = [Vector2i(x0, y0), Vector2i(x1, y0), Vector2i(x1, y1), Vector2i(x0, y1)]
+	return corners
+
+
+## Drops a ready-made square shape centered on `center` (a face + its 4 boundary edges, all sharing
+## the 4 corner vertices), clamped to the canvas. The primary creation gesture. Returns the face id.
+static func add_default_shape(doc: AssetDocument, center: Vector2i, half: int, layer: int, fill: Color, stroke: Color, width: int) -> int:
+	var c := default_shape_corners(doc.canvas_cells, center, half)
+	var v0 := doc.vertices.add(c[0])
+	var v1 := doc.vertices.add(c[1])
+	var v2 := doc.vertices.add(c[2])
+	var v3 := doc.vertices.add(c[3])
 	doc.edges.add(v0, v1, layer, stroke, width)
 	doc.edges.add(v1, v2, layer, stroke, width)
 	doc.edges.add(v2, v3, layer, stroke, width)
