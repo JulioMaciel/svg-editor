@@ -5,6 +5,22 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-06-26 — Fix: proximity hover missed edges within the current cell
+
+**Bug**: hovering near an edge sometimes triggered no highlight even with the cursor right on it.
+Root cause — hover/pick was driven by `CanvasView.cursor_moved`, which only fires when the snapped
+**grid cell** changes, but `Picker.nearest_edge` tests the exact pixel cursor against a 9px tolerance
+(finer than a 24px cell). Moving *within* one cell from far-from-edge to on-the-edge never re-ran the
+pick, so the highlight never appeared.
+
+**Fix**: added a dedicated `CanvasView.pointer_hovered(cell)` signal emitted on **every** (non-pan,
+non-drag) motion; `ToolController` routes it to the active tool's `on_hover` instead of `cursor_moved`.
+`cursor_moved` stays cell-granular for the status bar (no spam). Now proximity hover re-picks
+continuously and tracks sub-cell movement. Regression test in `canvas_view_test` (two motions in the
+same cell → two `pointer_hovered`, one `cursor_moved`).
+
+---
+
 ## 2026-06-26 — Hover polish + number/G mode shortcuts
 
 Small interaction-polish pass on the canvas + tool shortcuts. **UI-only** — no model/IO/topology

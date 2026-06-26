@@ -6,11 +6,12 @@ extends Control
 ## + input routing — no editing logic lives here (that's in the tools, which connect to the
 ## pointer_* signals and read the cursor cell).
 
-signal cursor_moved(cell: Vector2i)
+signal cursor_moved(cell: Vector2i)        # cell-granular: fires only when the snapped cell changes (status bar)
 signal view_changed
 signal pointer_pressed(cell: Vector2i, additive: bool)
 signal pointer_dragged(cell: Vector2i)
 signal pointer_released(cell: Vector2i)
+signal pointer_hovered(cell: Vector2i)     # per-motion: fires on every move so proximity hover re-picks continuously
 signal secondary_pressed(cell: Vector2i)
 
 const BASE_CELL_PX := 24.0
@@ -208,6 +209,10 @@ func _handle_motion(mm: InputEventMouseMotion) -> void:
 		queue_redraw()
 	if _dragging:
 		pointer_dragged.emit(cell)
+	else:
+		# Re-pick on every motion (not just cell changes) — the pick tolerance is finer than a cell,
+		# so proximity hover must track sub-cell movement or it misses edges within the current cell.
+		pointer_hovered.emit(cell)
 
 
 func _cell_at(screen: Vector2) -> Vector2i:

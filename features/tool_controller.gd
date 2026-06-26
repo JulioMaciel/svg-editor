@@ -28,7 +28,7 @@ func connect_canvas(canvas: CanvasView) -> void:
 	canvas.pointer_pressed.connect(_on_pressed)
 	canvas.pointer_dragged.connect(_on_dragged)
 	canvas.pointer_released.connect(_on_released)
-	canvas.cursor_moved.connect(_on_hover)
+	canvas.pointer_hovered.connect(_on_hover)
 	canvas.secondary_pressed.connect(_on_secondary)
 
 
