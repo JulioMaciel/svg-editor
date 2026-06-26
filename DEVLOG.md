@@ -5,6 +5,40 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-06-26 — Reference-image tracing (Ctrl+V, R)
+
+**Ctrl+V** pastes a clipboard image as a tracing aid behind the grid; the **Reference tool (R)**
+repositions/rescales it; a panel toggles visibility and opacity. The image is a guide only — never
+exported, never snapped to the integer grid.
+
+- **`ReferenceImage`** (`documents/reference_image.gd`, new): holds the bitmap + placement. Persisted
+  as an **embedded base64 PNG** in `.svgart` (`png_b64` is the source of truth — works for a
+  clipboard-pasted image with no source path), so it survives reopen. Placement (`rect`) is a
+  **fractional** `Rect2` in grid cells (unlike art geometry, which stays integer-snapped — this is a
+  guide, not exported topology). `set_from_image()` aspect-fits the bitmap centered in the canvas.
+  `AssetDocument.reference` is serialized alongside the four stores; `FORMAT_VERSION` bumped 1→2,
+  but `from_json` tolerates a missing `reference` key (old files load with an empty one).
+- **`ReferenceTool`** (`features/reference_tool.gd`, new): press-drag the body to move, a corner to
+  rescale from the opposite corner — all in fractional cell space via `CanvasView.cursor_world()` /
+  new `world_pick_tol()`. Mirrors `EditTool`'s drag lifecycle: the undo snapshot is taken lazily on
+  the first actual movement (a click that doesn't drag costs no undo step), and Esc ends the gesture
+  in place rather than rolling it back. Wired into `ToolController` as `Id.REFERENCE`.
+- **`CanvasView`**: `_draw_reference_image()` (grid → reference → tiling-ghosts → faces/edges/
+  vertices) and `_draw_reference_handles()` (outline + 4 corner squares, shown only while the
+  Reference tool is active via `set_reference_edit()`).
+- **`ToolBar`/`ToolButton`**: new `Ref` button (glyph = framed mountain), shortcut `R`.
+- **`ReferencePanel`** (`ui/reference_panel.gd`, new): show/hide checkbox + opacity slider + Clear
+  button, docked under `ColorPanel`. Visibility/opacity are live view tweaks (no undo step), matching
+  `_on_layer_visibility`'s convention.
+- **`SvgExporter`** untouched — it only walks faces/edges, so the reference is excluded by
+  construction (covered by a regression test, not just by omission).
+
+**Tests**: `reference_image_test` (new, 5), `reference_tool_test` (new, 5), `asset_document_test`
+(+2: round-trip, v1 back-compat), `svg_exporter_test` (+1: never exported), `toolbar_test` (button
+count 6→7).
+
+---
+
 ## 2026-06-26 — Live Mirror mode (M)
 
 **M** toggles live symmetry: a vertical axis through the canvas center where the **right half is

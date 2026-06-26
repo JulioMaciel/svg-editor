@@ -24,6 +24,7 @@ var _status: StatusBar
 var _toolbar: ToolBar
 var _layers: LayersPanel
 var _colors: ColorPanel
+var _reference: ReferencePanel
 var _color_popup: ColorEditPopup
 var _name_label := Label.new()
 var _save_dialog: FileDialog
@@ -79,6 +80,8 @@ func _build_ui() -> void:
 	right_vb.add_child(_layers)
 	_colors = ColorPanel.new()
 	right_vb.add_child(_colors)
+	_reference = ReferencePanel.new()
+	right_vb.add_child(_reference)
 
 	_status = StatusBar.new()
 	root.add_child(_status)
@@ -99,6 +102,9 @@ func _build_ui() -> void:
 	_toolbar.action_selected.connect(_on_toolbar)
 	_colors.color_changed.connect(_on_color_changed)
 	_colors.width_changed.connect(_on_width_changed)
+	_reference.reference_visibility_changed.connect(_on_ref_visibility)
+	_reference.opacity_changed.connect(_on_ref_opacity)
+	_reference.clear_requested.connect(_on_ref_clear)
 	_layers.add_requested.connect(_on_layer_add)
 	_layers.delete_requested.connect(_on_layer_delete)
 	_layers.select_requested.connect(_on_layer_select)
@@ -174,6 +180,7 @@ func _new_document() -> void:
 	_canvas.set_document(_doc)
 	_refresh_layers()
 	_refresh_status()
+	_refresh_reference()
 	_update_title()
 	DebugLog.line("[doc] new (%d cells, %d px/cell)" % [_doc.canvas_cells, _doc.px_per_cell])
 
@@ -256,6 +263,7 @@ func _do_open(path: String) -> void:
 	_canvas.set_document(_doc)
 	_refresh_layers()
 	_refresh_status()
+	_refresh_reference()
 	_update_title()
 	Settings.set_string(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_LAST_DOCUMENT, path)
 	DebugLog.line("[io] opened %s" % path)
@@ -295,6 +303,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 					_undo()
 			KEY_Y:
 				_redo()
+			KEY_V:
+				_paste_reference()
 			_:
 				handled = false
 	else:
@@ -309,6 +319,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 				_on_toolbar(ToolBar.Btn.FACE)
 			KEY_S:
 				_on_toolbar(ToolBar.Btn.SHAPE)
+			KEY_R:
+				_on_toolbar(ToolBar.Btn.REFERENCE)
 			KEY_G:
 				_paint_key(true)   # G = Paint; a quick second G (GG) opens the color picker
 			KEY_B:
@@ -460,6 +472,8 @@ func _on_toolbar(btn: int) -> void:
 			_tools.set_edit_mode(EditTool.Mode.SHAPE)
 		ToolBar.Btn.PAINT:
 			_tools.set_active(ToolController.Id.PAINT)
+		ToolBar.Btn.REFERENCE:
+			_tools.set_active(ToolController.Id.REFERENCE)
 
 
 ## G activates Paint; a second G within DOUBLE_PRESS_MS (GG) pops the color picker. `B` is a plain
@@ -498,6 +512,44 @@ func _on_recolor_commit(c: Color) -> void:
 
 func _on_recolor_cancel() -> void:
 	_recolor.cancel()
+
+
+## Ctrl+V: adopts the clipboard image as the tracing reference (replaces any existing one). A no-op
+## if the clipboard holds no image. One undo step.
+func _paste_reference() -> void:
+	if not DisplayServer.clipboard_has_image():
+		return
+	var img := DisplayServer.clipboard_get_image()
+	if img == null or img.is_empty():
+		return
+	_ctx.begin_change()
+	_doc.reference.set_from_image(img, _doc.canvas_cells)
+	_ctx.end_change()
+	DebugLog.line("[reference] pasted %dx%d image" % [img.get_width(), img.get_height()])
+
+
+## Visibility/opacity are live view tweaks (like layer visibility) — not their own undo step.
+func _on_ref_visibility(on: bool) -> void:
+	_doc.reference.visible = on
+	_doc.emit_changed()
+
+
+func _on_ref_opacity(v: float) -> void:
+	_doc.reference.opacity = v
+	_doc.emit_changed()
+
+
+func _on_ref_clear() -> void:
+	if _doc.reference.is_empty():
+		return
+	_ctx.begin_change()
+	_doc.reference = ReferenceImage.new()
+	_ctx.end_change()
+
+
+func _refresh_reference() -> void:
+	var ref := _doc.reference
+	_reference.set_state(ref.visible, ref.opacity, not ref.is_empty())
 
 
 func _refresh_tool_ui() -> void:
@@ -582,6 +634,7 @@ func _after_model_change() -> void:
 		_set_active_layer(_top_layer())
 	_refresh_layers()
 	_refresh_status()
+	_refresh_reference()
 	_update_title()
 
 

@@ -58,6 +58,18 @@ func test_exported_svg_parses_in_godot() -> void:
 	assert_gt(img.get_height(), 0)
 
 
+func test_reference_image_never_exported() -> void:
+	# The reference is a tracing aid (canvas-only) -- the exporter walks faces/edges and must
+	# never emit its embedded base64 PNG, even when one is loaded.
+	var doc := _square_doc()
+	var img := Image.create_empty(4, 4, false, Image.FORMAT_RGBA8)
+	img.fill(Color.GREEN)
+	doc.reference.set_from_image(img, doc.canvas_cells)
+	var svg := SvgExporter.to_svg(doc)
+	assert_false(svg.contains("<image"))
+	assert_false(svg.contains(doc.reference.png_b64))
+
+
 func test_hidden_layer_skipped() -> void:
 	var doc := _square_doc()
 	var layer := doc.layers.order()[0]

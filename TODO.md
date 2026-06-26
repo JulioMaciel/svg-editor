@@ -10,14 +10,15 @@ Not started until explicitly discussed and planned. See `CLAUDE.md` for standing
 - **Open polylines** — closed filled shapes only (per the editing overhaul).
 
 ## Editing — deferred addon features worth revisiting (from polygon_2d_plus)
-- Reference-image tracing (paste a background image to trace over).
+- ~~Reference-image tracing (paste a background image to trace over).~~ Done 2026-06-26 (see DEVLOG).
+  Ctrl+V pastes the clipboard image as a tracing aid; Reference tool drags/scales it; embedded in
+  `.svgart`, excluded from SVG export.
 - ~~Mirror mode (symmetry axis with auto-mirrored half).~~ Done 2026-06-26 (see DEVLOG). Live
   symmetry via master/slave-half regeneration; vertical center axis only (horizontal + adjustable
   axis are future).
 - ~~Seamless-tiling preview (8 ghost copies around the tile).~~ Done 2026-06-26 (see DEVLOG).
 - Vertex pairing / locking.
-- ~~Fill an arbitrary enclosed edge-loop (cycle detection) in Face mode.~~ Done 2026-06-26 (see DEVLOG).
-- ~~Multi-edge box-select + edge-mode insert.~~ Done 2026-06-26 (see DEVLOG).
+
 
 ## Candidate features
 - Float the right-side Layers/Color panels into islands too (match the left tool island; optionally

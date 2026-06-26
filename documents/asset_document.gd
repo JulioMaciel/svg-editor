@@ -7,7 +7,7 @@ extends RefCounted
 
 signal changed
 
-const FORMAT_VERSION := 1
+const FORMAT_VERSION := 2
 
 var name: String = "untitled"
 var canvas_cells: int = SettingsKeys.DEFAULT_GRID_CELLS
@@ -17,6 +17,7 @@ var vertices := VertexStore.new()
 var edges := EdgeStore.new()
 var faces := FaceStore.new()
 var layers := LayerStore.new()
+var reference := ReferenceImage.new()
 
 
 func _init() -> void:
@@ -38,6 +39,7 @@ func to_json() -> Dictionary:
 		"edges": edges.to_json(),
 		"faces": faces.to_json(),
 		"layers": layers.to_json(),
+		"reference": reference.to_json(),
 	}
 
 
@@ -55,6 +57,8 @@ func from_json(d: Dictionary) -> void:
 	layers.from_json(lj)
 	if layers.count() == 0:
 		layers.add()
+	reference = ReferenceImage.new()
+	reference.from_json(d.get("reference", {}))
 
 
 ## Deep snapshot for undo/redo (reuses the JSON form — simplest correct path for small assets).

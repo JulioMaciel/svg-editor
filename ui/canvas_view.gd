@@ -47,6 +47,7 @@ var _mirror_axis_cell := 0
 var _box_active := false
 var _box_a := Vector2i.ZERO
 var _box_b := Vector2i.ZERO
+var _reference_edit := false  # Reference tool active: draw the placement-rect handles
 
 # Insert-point preview: a ghost of the vertex a press would add (Vertex mode hovering an edge).
 var _insert_preview := false
@@ -94,6 +95,15 @@ func cursor_world() -> Vector2:
 	if unit <= 0.0:
 		return Vector2.ZERO
 	return (_cursor_screen - _pan) / unit
+
+
+## PICK_TOL (screen px) converted to fractional grid cells at the current zoom — used by tools
+## that hit-test in cell-space (e.g. ReferenceTool's corner-handle grab).
+func world_pick_tol() -> float:
+	var unit := BASE_CELL_PX * _zoom
+	if unit <= 0.0:
+		return 0.0
+	return PICK_TOL / unit
 
 
 ## Hit-tests the entity under the last cursor position (vertex > edge > face). Tools call this on
@@ -262,6 +272,18 @@ func clear_select_box() -> void:
 	queue_redraw()
 
 
+## Whether the reference-image placement handles are drawn (Reference tool active).
+func set_reference_edit(on: bool) -> void:
+	if on == _reference_edit:
+		return
+	_reference_edit = on
+	queue_redraw()
+
+
+func is_reference_edit() -> bool:
+	return _reference_edit
+
+
 # --- Input ------------------------------------------------------------------
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
@@ -345,6 +367,7 @@ func _draw() -> void:
 	if _doc == null:
 		return
 	_draw_grid()
+	_draw_reference_image()
 	_draw_tiling_ghosts()
 	_draw_faces()
 	_draw_edges()
@@ -354,6 +377,7 @@ func _draw() -> void:
 	_draw_fill_preview()
 	_draw_select_box()
 	_draw_mirror_axis()
+	_draw_reference_handles()
 
 
 func _draw_grid() -> void:
@@ -370,6 +394,37 @@ func _draw_grid() -> void:
 		var y := _pan.y + i * unit
 		draw_line(Vector2(x, _pan.y), Vector2(x, _pan.y + extent), color, 1.0)
 		draw_line(Vector2(_pan.x, y), Vector2(_pan.x + extent, y), color, 1.0)
+
+
+## The pasted tracing-aid image, scaled/positioned by its fractional-cell rect. Sits above the grid,
+## below all art (faces/edges/vertices) and the tiling-ghost preview.
+func _draw_reference_image() -> void:
+	var ref := _doc.reference
+	if ref.is_empty() or not ref.visible or ref.texture == null:
+		return
+	var unit := BASE_CELL_PX * _zoom
+	var top_left := _pan + ref.rect.position * unit
+	var screen_size := ref.rect.size * unit
+	draw_texture_rect(ref.texture, Rect2(top_left, screen_size), false, Color(1.0, 1.0, 1.0, ref.opacity))
+
+
+## The reference image's placement outline + 4 corner-scale handles — shown only while the
+## Reference tool is active.
+func _draw_reference_handles() -> void:
+	if not _reference_edit:
+		return
+	var ref := _doc.reference
+	if ref.is_empty():
+		return
+	var unit := BASE_CELL_PX * _zoom
+	var top_left := _pan + ref.rect.position * unit
+	var screen_size := ref.rect.size * unit
+	var r := Rect2(top_left, screen_size)
+	draw_rect(r, ThemeProvider.COLOR_VERTEX_HOVER, false, 1.5)
+	var corners: Array[Vector2] = [r.position, r.position + Vector2(r.size.x, 0.0),
+		r.position + r.size, r.position + Vector2(0.0, r.size.y)]
+	for corner in corners:
+		draw_rect(Rect2(corner - Vector2(5.0, 5.0), Vector2(10.0, 10.0)), ThemeProvider.COLOR_VERTEX_HOVER, true)
 
 
 ## The 8 wrapped tile copies (faint), drawn behind the real art so the tile-edge seams are visible.

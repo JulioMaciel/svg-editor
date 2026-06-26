@@ -34,3 +34,23 @@ func test_snapshot_restore() -> void:
 	assert_eq(doc.vertices.size(), 2)
 	doc.restore(snap)
 	assert_eq(doc.vertices.size(), 1)
+
+
+func test_reference_image_round_trips_through_json() -> void:
+	var doc := AssetDocument.new()
+	var img := Image.create_empty(4, 4, false, Image.FORMAT_RGBA8)
+	img.fill(Color.BLUE)
+	doc.reference.set_from_image(img, doc.canvas_cells)
+	var doc2 := AssetDocument.new()
+	doc2.from_json(doc.to_json())
+	assert_false(doc2.reference.is_empty())
+	assert_eq(doc2.reference.rect, doc.reference.rect)
+
+
+func test_v1_json_without_reference_key_loads_empty() -> void:
+	var doc := AssetDocument.new()
+	var snap := doc.to_json()
+	snap.erase("reference")  # simulates a file saved before the reference feature existed
+	var doc2 := AssetDocument.new()
+	doc2.from_json(snap)
+	assert_true(doc2.reference.is_empty())

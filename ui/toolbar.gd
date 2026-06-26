@@ -7,7 +7,7 @@ extends PanelContainer
 
 signal action_selected(btn: int)
 
-enum Btn { ADD, VERTEX, EDGE, FACE, SHAPE, PAINT }
+enum Btn { ADD, VERTEX, EDGE, FACE, SHAPE, PAINT, REFERENCE }
 
 const MARGIN := 12.0
 
@@ -35,6 +35,8 @@ func _ready() -> void:
 	_add(vb, Btn.SHAPE, ToolButton.Glyph.SHAPE, "Shape", PackedStringArray(["S"]), "Shape (S)")
 	vb.add_child(HSeparator.new())
 	_add(vb, Btn.PAINT, ToolButton.Glyph.PAINT, "Paint", PackedStringArray(["G", "GG"]), "Paint (G) · color picker (GG)")
+	vb.add_child(HSeparator.new())
+	_add(vb, Btn.REFERENCE, ToolButton.Glyph.REFERENCE, "Ref", PackedStringArray(["R"]), "Reference image (R) · Ctrl+V to paste")
 
 	set_active(Btn.VERTEX)
 	_apply_float_layout.call_deferred()

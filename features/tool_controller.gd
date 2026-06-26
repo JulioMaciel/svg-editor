@@ -5,13 +5,14 @@ extends RefCounted
 ## when the active tool or edit mode changes so the shell can refresh the toolbar + canvas. The
 ## SRP coordinator between canvas input and tools.
 
-enum Id { EDIT, ADD, PAINT }
+enum Id { EDIT, ADD, PAINT, REFERENCE }
 
 signal changed
 
 var _edit: EditTool
 var _add: AddShapeTool
 var _paint: PaintTool
+var _reference: ReferenceTool
 var _active: Tool
 var _active_id := Id.EDIT
 
@@ -20,6 +21,7 @@ func _init(ctx: ToolContext) -> void:
 	_edit = EditTool.new(ctx)
 	_add = AddShapeTool.new(ctx)
 	_paint = PaintTool.new(ctx)
+	_reference = ReferenceTool.new(ctx)
 	_active = _edit
 	_add.shape_added.connect(_on_shape_added)
 
@@ -40,6 +42,8 @@ func set_active(id: int) -> void:
 			_active = _add
 		Id.PAINT:
 			_active = _paint
+		Id.REFERENCE:
+			_active = _reference
 		_:
 			_active = _edit
 	_active_id = id
