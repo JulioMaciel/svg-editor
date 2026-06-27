@@ -5,6 +5,48 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-06-27 — Autosave replaces the Save button
+
+Removed the explicit "Save" action from the UI; the editor now saves on its own.
+
+- **`main/editor_shell.gd`**: a new doc gets `_current_path` immediately — `_unique_new_path()`
+  picks the first free `untitled[-N].svgart` in the projects dir, but nothing is written to disk
+  until the first real edit. Every site that used to just set `_dirty = true` (`_after_model_change`,
+  grid-cells/px-per-cell/curved-faces settings handlers) now also calls `_schedule_autosave()`, which
+  (re)starts a one-shot `Timer` (`AUTOSAVE_DELAY_SEC = 1.0`); its `timeout` calls `_flush_autosave()`,
+  which writes via `DocumentIO.save` if still dirty. A burst of edits (e.g. a drag) collapses into one
+  write, 1s after the last change.
+- `_save()` (still bound to Ctrl+S, no longer a button) just forces the pending write now
+  (`_autosave_timer.stop()` + `_flush_autosave()`) instead of the old "save, or prompt if no path yet"
+  logic — there's always a path now.
+- `_new_document()`/`_do_open()` call `_save()` first, flushing the **outgoing** doc before it's
+  replaced — otherwise a New/Open inside the debounce window would drop the last edit.
+- Quitting flushes too: `_ready()` calls `get_tree().set_auto_accept_quit(false)`, and
+  `_notification(NOTIFICATION_WM_CLOSE_REQUEST)` calls `_flush_autosave()` then `get_tree().quit()`.
+- File bar is now New / Open / **Save As** / Export. `Save As` is unchanged — it's "save a copy under
+  a new name/location," the only way to rename the project file, distinct from autosave's job.
+
+---
+
+## 2026-06-27 — Dock the left toolbar (was a floating island)
+
+`ToolBar` moves from a floating overlay pinned over the canvas's top-left corner to a real left
+column in the `body` HBox, sized/positioned by the container instead of manual anchors/offsets —
+mirrors the right dock (`LayersPanel`/`ColorPanel`/`ReferencePanel`).
+
+- **`main/editor_shell.gd`** `_build_ui()`: `_toolbar` now added to `body` as the first child
+  (`size_flags_vertical = SIZE_EXPAND_FILL`), before `canvas_host`. `canvas_host` no longer parents
+  the toolbar.
+- **`ui/toolbar.gd`**: dropped the rounded/shadowed `make_floating_panel_style()` override so it
+  inherits the theme's flat `PanelContainer` style (matches the right dock); removed the manual
+  `anchor_*`/`offset_*` floating-layout code (`_apply_float_layout`, `MARGIN`) now that a container
+  owns its rect. Added an expand-fill spacer `Control` before the settings gear so the gear pins to
+  the bottom of the full-height column instead of sitting right under the last tool button.
+- `ThemeProvider.make_floating_panel_style()` left in place (unused for now, cheap to keep for a
+  future popup) — only `ToolBar` referenced it.
+
+---
+
 ## 2026-06-27 — Curved edges (quadratic/cubic bezier) + curved faces
 
 Reverses the "grid-limited straight lines only" deferral. Edges can now bow (quadratic, one handle)

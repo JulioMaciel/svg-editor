@@ -1,5 +1,5 @@
 extends "res://tests/framework/node_test_case.gd"
-## ToolBar: the floating tool island wiring — one button per Btn, exactly one active at a time, and a
+## ToolBar: the docked left tool column wiring — one button per Btn, exactly one active at a time, and a
 ## press emits action_selected(btn). Glyph drawing is visual and verified by running the EXE.
 
 

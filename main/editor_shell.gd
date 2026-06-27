@@ -5,6 +5,7 @@ extends Control
 ## session restore, and app-level keyboard commands (tools/modes, undo/redo, delete, nudge).
 
 const DOUBLE_PRESS_MS := 350  # window for a quick double-tap (GG) to register
+const AUTOSAVE_DELAY_SEC := 1.0  # idle time after the last edit before the debounced write fires
 
 var _doc: AssetDocument
 var _selection := SelectionModel.new()
@@ -37,6 +38,7 @@ var _name_label := Label.new()
 var _save_dialog: FileDialog
 var _open_dialog: FileDialog
 var _export_dialog: FileDialog
+var _autosave_timer: Timer
 
 
 func _ready() -> void:
@@ -48,8 +50,16 @@ func _ready() -> void:
 	_dispatch = _build_dispatch()
 	_build_ui()
 	_setup_tools()
+	_setup_autosave()
 	_new_document()
 	_restore_last_document()
+	get_tree().set_auto_accept_quit(false)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		_flush_autosave()
+		get_tree().quit()
 
 
 func _build_ui() -> void:
@@ -65,7 +75,11 @@ func _build_ui() -> void:
 	body.add_theme_constant_override(&"separation", 0)
 	root.add_child(body)
 
-	# The canvas fills a host Control; the tool island floats over its top-left corner.
+	_toolbar = ToolBar.new()
+	_toolbar.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_child(_toolbar)
+
+	# The canvas fills a host Control between the left and right docks.
 	var canvas_host := Control.new()
 	canvas_host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	canvas_host.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -76,9 +90,6 @@ func _build_ui() -> void:
 	_canvas.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	canvas_host.add_child(_canvas)
 	_canvas.set_base_cell_px(Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_CANVAS_CELL_PX, SettingsKeys.DEFAULT_CANVAS_CELL_PX))
-
-	_toolbar = ToolBar.new()
-	canvas_host.add_child(_toolbar)
 
 	var right := PanelContainer.new()
 	right.custom_minimum_size = Vector2(250, 0)
@@ -158,7 +169,6 @@ func _build_file_bar() -> PanelContainer:
 	bar.add_child(hb)
 	hb.add_child(_file_button("New", _new))
 	hb.add_child(_file_button("Open", _open))
-	hb.add_child(_file_button("Save", _save))
 	hb.add_child(_file_button("Save As", _save_as))
 	hb.add_child(VSeparator.new())
 	hb.add_child(_file_button("Export SVG →", _export))
@@ -209,15 +219,25 @@ func _setup_tools() -> void:
 	_refresh_tool_ui()
 
 
+func _setup_autosave() -> void:
+	_autosave_timer = Timer.new()
+	_autosave_timer.one_shot = true
+	_autosave_timer.wait_time = AUTOSAVE_DELAY_SEC
+	add_child(_autosave_timer)
+	_autosave_timer.timeout.connect(_flush_autosave)
+
+
 func _new_document() -> void:
+	_save()  # flush any pending autosave for the outgoing doc before it's replaced
 	_doc = AssetDocument.new()
 	_doc.canvas_cells = Settings.get_int(SettingsKeys.SECTION_GRID, SettingsKeys.GRID_DEFAULT_CELLS, SettingsKeys.DEFAULT_GRID_CELLS)
 	_doc.px_per_cell = Settings.get_int(SettingsKeys.SECTION_GRID, SettingsKeys.GRID_PX_PER_CELL, SettingsKeys.DEFAULT_PX_PER_CELL)
 	_doc.curved_faces = Settings.get_bool(SettingsKeys.SECTION_EXPORT, SettingsKeys.EXPORT_CURVED_FACES, SettingsKeys.DEFAULT_CURVED_FACES)
+	_current_path = _unique_new_path()
+	_doc.name = _current_path.get_file().get_basename()
 	_ctx.doc = _doc
 	_history.clear()
 	_selection.clear()
-	_current_path = ""
 	_dirty = false
 	_set_mirror_off()
 	_set_active_layer(_top_layer())
@@ -239,11 +259,11 @@ func _open() -> void:
 	_open_dialog.popup_centered()
 
 
+## Ctrl+S: not exposed as a button (the app autosaves), but forces the pending debounced write to
+## happen right now instead of waiting out AUTOSAVE_DELAY_SEC.
 func _save() -> void:
-	if _current_path.is_empty():
-		_save_as()
-		return
-	_write_project(_current_path)
+	_autosave_timer.stop()
+	_flush_autosave()
 
 
 func _save_as() -> void:
@@ -291,7 +311,20 @@ func _write_project(path: String) -> void:
 		DebugLog.line("[io] save FAILED (%d) %s" % [err, path])
 
 
+## (Re)starts the debounce window — called on every edit so a burst of changes (e.g. a drag) writes
+## once, AUTOSAVE_DELAY_SEC after the last one, instead of on every single mutation.
+func _schedule_autosave() -> void:
+	_autosave_timer.start()
+
+
+func _flush_autosave() -> void:
+	if _dirty:
+		_ensure_dir(_current_path.get_base_dir())
+		_write_project(_current_path)
+
+
 func _do_open(path: String) -> void:
+	_save()  # flush any pending autosave for the outgoing doc before it's replaced
 	var loaded := DocumentIO.open(path)
 	if loaded == null:
 		DebugLog.line("[io] open FAILED %s" % path)
@@ -383,6 +416,7 @@ func _on_grid_cells_changed(v: int) -> void:
 	Settings.set_int(SettingsKeys.SECTION_GRID, SettingsKeys.GRID_DEFAULT_CELLS, v)
 	_doc.canvas_cells = v
 	_dirty = true
+	_schedule_autosave()
 	_canvas.queue_redraw()
 	_refresh_status()
 
@@ -391,6 +425,7 @@ func _on_px_per_cell_changed(v: int) -> void:
 	Settings.set_int(SettingsKeys.SECTION_GRID, SettingsKeys.GRID_PX_PER_CELL, v)
 	_doc.px_per_cell = v
 	_dirty = true
+	_schedule_autosave()
 	_refresh_status()
 
 
@@ -419,6 +454,7 @@ func _on_curved_faces_changed(on: bool) -> void:
 	Settings.set_bool(SettingsKeys.SECTION_EXPORT, SettingsKeys.EXPORT_CURVED_FACES, on)
 	_doc.curved_faces = on
 	_dirty = true
+	_schedule_autosave()
 	_canvas.queue_redraw()
 
 
@@ -774,6 +810,7 @@ func _on_layer_rename(id: int, new_name: String) -> void:
 func _after_model_change() -> void:
 	_apply_mirror_if_on()
 	_dirty = true
+	_schedule_autosave()
 	if not _doc.layers.has(_active_layer):
 		_set_active_layer(_top_layer())
 	_refresh_layers()
@@ -842,6 +879,22 @@ func _file_button(text: String, cb: Callable) -> Button:
 
 func _projects_dir() -> String:
 	return SettingsKeys.DEFAULT_PROJECTS_DIR
+
+
+## A new document needs a path immediately (autosave has nowhere to write otherwise) — find the first
+## free "untitled[-N].svgart" in the projects dir without touching disk yet (no file written until the
+## first edit actually triggers an autosave).
+func _unique_new_path() -> String:
+	var dir := _projects_dir()
+	var n := 1
+	while FileAccess.file_exists(_untitled_path(dir, n)):
+		n += 1
+	return _untitled_path(dir, n)
+
+
+func _untitled_path(dir: String, n: int) -> String:
+	var stem := "untitled" if n == 1 else "untitled-%d" % n
+	return dir.path_join(stem + "." + DocumentIO.EXTENSION)
 
 
 func _target_dir() -> String:
