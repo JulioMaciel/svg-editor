@@ -3,8 +3,9 @@ extends RefCounted
 ## Pure screen-space hit-testing over an AssetDocument. Returns the entity near a screen point as
 ## {"kind": SelectionModel.Kind, "id": int} (or kind == NONE). `pick` uses vertex > edge > face
 ## priority; `pick_for_mode` narrows targets per edit mode. Only visible layers are considered for
-## edges/faces; vertices are shared/layer-agnostic so always pickable. View params (pan/zoom/cell_px)
-## are passed in so it stays pure and testable.
+## edges/faces; vertices are shared/layer-agnostic so always pickable. Locked layers are skipped the
+## same way hidden ones are — vertices stay pickable since a shared vertex can belong to other,
+## unlocked shapes too. View params (pan/zoom/cell_px) are passed in so it stays pure and testable.
 
 const NONE := -1
 
@@ -66,7 +67,7 @@ static func nearest_edge(doc: AssetDocument, screen: Vector2, pan: Vector2, zoom
 	var best := -1
 	var best_d := tol
 	for layer_id in doc.layers.order():
-		if not doc.layers.is_visible(layer_id):
+		if not doc.layers.is_visible(layer_id) or doc.layers.is_locked(layer_id):
 			continue
 		for eid in doc.edges.ids_in_layer(layer_id):
 			var e := doc.edges.get_edge(eid)
@@ -82,7 +83,7 @@ static func nearest_edge(doc: AssetDocument, screen: Vector2, pan: Vector2, zoom
 static func topmost_face(doc: AssetDocument, screen: Vector2, pan: Vector2, zoom: float, cell_px: float) -> int:
 	var hit := -1
 	for layer_id in doc.layers.order():
-		if not doc.layers.is_visible(layer_id):
+		if not doc.layers.is_visible(layer_id) or doc.layers.is_locked(layer_id):
 			continue
 		for fid in doc.faces.ids_in_layer(layer_id):
 			if _point_in_face(doc, doc.faces.get_face(fid), screen, pan, zoom, cell_px):

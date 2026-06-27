@@ -228,7 +228,7 @@ func _begin_move_from_selection() -> void:
 
 ## Box-select is mode-aware (mirrors click-select): each mode boxes only its own kind, so an Edge-mode
 ## drag yields a clean multi-edge selection. Shape mode expands every boxed entity to its whole
-## connected component. Edges/faces are limited to visible layers; vertices are layer-agnostic.
+## connected component. Edges/faces are limited to visible, unlocked layers; vertices are layer-agnostic.
 func _apply_box(end_cell: Vector2i) -> void:
 	match mode:
 		Mode.VERTEX:
@@ -249,7 +249,7 @@ func _box_vertices(end_cell: Vector2i) -> void:
 
 func _box_edges(end_cell: Vector2i) -> void:
 	for layer_id in ctx.doc.layers.order():
-		if not ctx.doc.layers.is_visible(layer_id):
+		if not ctx.doc.layers.is_visible(layer_id) or ctx.doc.layers.is_locked(layer_id):
 			continue
 		for eid in ctx.doc.edges.ids_in_layer(layer_id):
 			var e := ctx.doc.edges.get_edge(eid)
@@ -259,7 +259,7 @@ func _box_edges(end_cell: Vector2i) -> void:
 
 func _box_faces(end_cell: Vector2i) -> void:
 	for layer_id in ctx.doc.layers.order():
-		if not ctx.doc.layers.is_visible(layer_id):
+		if not ctx.doc.layers.is_visible(layer_id) or ctx.doc.layers.is_locked(layer_id):
 			continue
 		for fid in ctx.doc.faces.ids_in_layer(layer_id):
 			if _loop_in_rect(ctx.doc.faces.get_face(fid).loop, _press_cell, end_cell):

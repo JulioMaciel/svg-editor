@@ -11,9 +11,8 @@ var _width := SpinBox.new()
 
 
 func _ready() -> void:
-	var lbl := Label.new()
-	lbl.text = "Paint color"
-	add_child(lbl)
+	add_child(ThemeProvider.make_divider())
+	add_child(ThemeProvider.make_header("Paint color"))
 	_btn.custom_minimum_size = Vector2(0, 30)
 	_btn.color = SettingsKeys.DEFAULT_PAINT_COLOR
 	_btn.edit_alpha = true

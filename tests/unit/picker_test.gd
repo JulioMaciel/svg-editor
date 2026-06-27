@@ -49,3 +49,26 @@ func test_hidden_layer_face_not_picked() -> void:
 	# point inside the (now hidden) triangle but >9px from any vertex
 	var hit := Picker.pick(doc, Vector2(70, 30), Vector2.ZERO, 1.0, 24.0, 9.0)
 	assert_eq(hit["kind"], Picker.NONE)
+
+
+func test_locked_layer_face_not_picked() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := doc.vertices.add(Vector2i(0, 0))
+	var b := doc.vertices.add(Vector2i(4, 0))
+	var c := doc.vertices.add(Vector2i(4, 4))
+	doc.faces.add(PackedInt32Array([a, b, c]), layer, Color.GREEN)
+	doc.layers.set_locked(layer, true)
+	var hit := Picker.pick(doc, Vector2(70, 30), Vector2.ZERO, 1.0, 24.0, 9.0)
+	assert_eq(hit["kind"], Picker.NONE)
+
+
+func test_locked_layer_edge_not_picked() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := doc.vertices.add(Vector2i(0, 0))
+	var b := doc.vertices.add(Vector2i(4, 0))
+	doc.edges.add(a, b, layer, Color.WHITE, 1)
+	doc.layers.set_locked(layer, true)
+	var hit := Picker.pick(doc, Vector2(48, 2), Vector2.ZERO, 1.0, 24.0, 9.0)  # edge midpoint
+	assert_eq(hit["kind"], Picker.NONE)

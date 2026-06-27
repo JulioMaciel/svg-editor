@@ -5,6 +5,40 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-06-26 — Layers panel redesign (custom rows, drag reorder, lock enforcement)
+
+Right-dock `LayersPanel` rebuilt around custom-drawn rows instead of generic `Button`/`CheckButton`
+rows + a shared bottom rename field. New per-row affordances: eye + lock vector glyphs (drawn like
+`ToolButton`'s glyphs), double-click-to-rename inline, drag-and-drop reorder, and a hover-only trash
+glyph for delete. The old top `+`/`Del`/▲▼ button bar is gone — `+` is now a full-width "Add Layer"
+row below the list; delete lives per-row. `ColorPanel`/`ReferencePanel` got a matching light restyle
+(bright section header + divider via new `ThemeProvider` helpers).
+
+- **`ui/layers_panel.gd`** (rewritten): inner class `_Row extends Control` owns drawing + input for
+  one row — eye/lock/trash hit-rects checked before select/rename in `_gui_input` (grab-on-press,
+  mirroring `EditTool`'s idiom); double-click starts an overlay `LineEdit` for rename (Enter commits,
+  Esc cancels via a `_rename_cancelled` flag consumed by the `focus_exited` handler); drag via
+  `_get_drag_data`/`_can_drop_data`/`_drop_data` (first codebase use of Godot's native D&D). Drop
+  target conversion: the panel caches `_ui_order` (top-first ids from the last `refresh()`) and
+  `_on_row_drop` maps the dragged id's new top-first slot back to a bottom-first `LayerStore` index
+  via `store_index = ui_order.size() - 1 - insert_at` (reversal of the display order). New signals:
+  `lock_set(id, locked)`, `reorder_requested(id, to_index)` (replaces old `move_requested(id, delta)`).
+- **`features/picker.gd` + `features/edit_tool.gd`**: lock is now enforced, not just stored — locked
+  layers are skipped in `nearest_edge`/`topmost_face` and in `EditTool`'s box-select, the same way
+  hidden layers already were. Vertices stay pickable regardless (shared/layer-agnostic), so a vertex
+  on a locked shape can still move if another unlocked shape shares it — documented as a known
+  shared-vertex-model limitation in both files' header comments.
+- **`theme/theme_provider.gd`**: added `make_header(text)` (bright, 15px section title) and
+  `make_divider()` (thin `HSeparator`), reused by all three right-dock panels.
+- **`main/editor_shell.gd`**: `_on_layer_lock` (live tweak, no undo step, mirrors
+  `_on_layer_visibility`) and `_on_layer_reorder` (replaces `_on_layer_move`) wired to the panel's new
+  signals.
+- Tests: new `tests/unit/layers_panel_test.gd` (refresh ordering, eye/lock/trash/name hit-rects,
+  rename commit + Esc-cancel, drop→store-index math in both directions); extended `picker_test.gd`
+  (locked layer's edge/face unpickable) and `edit_tool_test.gd` (box-select skips a locked layer).
+
+---
+
 ## 2026-06-26 — Multi-shape Add tool
 
 Add tool now drops 5 basic shapes (Square/Triangle/Diamond/Hexagon/Octagon), not just a square.

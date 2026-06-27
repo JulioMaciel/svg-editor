@@ -179,6 +179,23 @@ func test_vertex_mode_box_selects_only_vertices() -> void:
 	assert_empty(sel.of_kind(SelectionModel.Kind.FACE))
 
 
+func test_edge_mode_box_select_skips_locked_layer() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	var canvas: CanvasView = s["canvas"]
+	edit.set_mode(EditTool.Mode.EDGE)
+	var layer := doc.layers.order()[0]
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLACK, 2)
+	doc.layers.set_locked(layer, true)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(0, 0)))
+	edit.on_pressed(Vector2i(0, 0), false)
+	edit.on_dragged(Vector2i(20, 20))
+	edit.on_released(Vector2i(20, 20))
+	assert_empty(sel.of_kind(SelectionModel.Kind.EDGE))   # locked layer's edges are not boxable
+
+
 func test_edge_mode_right_click_inserts_vertex() -> void:
 	var s := _setup()
 	var edit: EditTool = s["edit"]

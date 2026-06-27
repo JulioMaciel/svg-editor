@@ -145,8 +145,9 @@ func _build_ui() -> void:
 	_layers.delete_requested.connect(_on_layer_delete)
 	_layers.select_requested.connect(_on_layer_select)
 	_layers.visibility_set.connect(_on_layer_visibility)
-	_layers.move_requested.connect(_on_layer_move)
+	_layers.lock_set.connect(_on_layer_lock)
 	_layers.rename_requested.connect(_on_layer_rename)
+	_layers.reorder_requested.connect(_on_layer_reorder)
 
 
 func _build_file_bar() -> PanelContainer:
@@ -723,9 +724,15 @@ func _on_layer_visibility(id: int, vis: bool) -> void:
 	_doc.emit_changed()
 
 
-func _on_layer_move(id: int, delta: int) -> void:
+## Lock is a live view/edit-gating tweak (like visibility) — not its own undo step.
+func _on_layer_lock(id: int, locked: bool) -> void:
+	_doc.layers.set_locked(id, locked)
+	_doc.emit_changed()
+
+
+func _on_layer_reorder(id: int, to_index: int) -> void:
 	_ctx.begin_change()
-	_doc.layers.reorder(id, _doc.layers.index_of(id) + delta)
+	_doc.layers.reorder(id, to_index)
 	_ctx.end_change()
 	_refresh_layers()
 

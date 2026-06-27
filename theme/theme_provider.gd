@@ -71,3 +71,22 @@ static func make_tool_active_style() -> StyleBoxFlat:
 	sb.set_border_width_all(1)
 	sb.set_corner_radius_all(4)
 	return sb
+
+
+## A bright, slightly-larger section title for a dock panel (Layers / Paint color / Reference image).
+static func make_header(text: String) -> Label:
+	var lbl := Label.new()
+	lbl.text = text
+	lbl.add_theme_color_override("font_color", COLOR_TEXT_BRIGHT)
+	lbl.add_theme_font_size_override("font_size", 15)
+	return lbl
+
+
+## Thin horizontal rule between dock sections.
+static func make_divider() -> HSeparator:
+	var sep := HSeparator.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = COLOR_GRID_MAJOR
+	sb.content_margin_top = 1.0
+	sep.add_theme_stylebox_override("separator", sb)
+	return sep
