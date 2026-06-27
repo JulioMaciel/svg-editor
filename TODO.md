@@ -24,4 +24,3 @@ Not started until explicitly discussed and planned. See `CLAUDE.md` for standing
 - Per-asset SVG import-scale presets written into stronghold's `.import` files.
 - Color palette management (named swatches, recent colors).
 - Export preview (rasterized thumbnail of the SVG as the game will see it).
-- A custom app icon (`icon.ico`) for the built EXE.

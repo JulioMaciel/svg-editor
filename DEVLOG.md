@@ -5,6 +5,22 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-06-26 — Custom app icon
+
+Replaced the default Godot robot `icon.svg` with an on-theme design — dark rounded-square
+background, a vertex/edge/face triangle motif (one vertex highlighted orange, echoing the
+edit-tool selection color) — and built `icon.ico` for the Windows EXE.
+
+- **`icon.svg`**: redrawn using `theme/theme_provider.gd`'s palette (`COLOR_CANVAS_BG`,
+  `COLOR_EDGE`, `COLOR_ACCENT`, `COLOR_VERTEX`, `COLOR_VERTEX_SELECTED`) instead of arbitrary colors.
+- **`icon.ico`** (new, committed binary): 6 sizes (16/32/48/64/128/256) rasterized from `icon.svg` via
+  a throwaway headless-Godot script (`Image.load_svg_from_string` at each scale — no external SVG
+  rasterizer needed) then packed with Pillow. Gotcha: Pillow's ICO writer skips any `sizes` entry
+  larger than the base image you call `.save()` on — base must be the *largest* frame, with smaller
+  ones passed via `append_images`, or it silently drops everything past the base's own size.
+- **`export_presets.cfg`**: `application/icon` and `application/console_wrapper_icon` now point at
+  `res://icon.ico` (previously empty, so the EXE got the generic Godot icon).
+
 ## 2026-06-26 — Settings panel
 
 A modal `SettingsDialog` (gear button on the tool island, replacing its direct route to the
