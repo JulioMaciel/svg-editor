@@ -57,6 +57,61 @@ editor UI (`GraphEdit`-based); paint-tool/shell wiring to actually select and ap
 
 ---
 
+## 2026-06-27 — Texturized colors, phase 2: live canvas preview + paint wiring
+
+Built on phase 1's pure model (see the entry below) to make a texture recipe actually paintable and
+visible: a baker that renders the procedural pattern, CanvasView drawing it on faces, a minimal
+panel to pick/add/delete recipes, and shell wiring + an export step.
+
+- **`features/texture_baker.gd`** (`TextureBaker`, a `Node`): renders `ShaderCodegen.preview_shader`
+  through a reused offscreen `SubViewport`+`ColorRect`+`ShaderMaterial` (`BAKE_SIZE = 128`),
+  producing one tile period of the pattern as an `ImageTexture`. Baking is asynchronous (`await
+  RenderingServer.frame_post_draw`); `get_texture(recipe)` returns the cached bake (keyed by a
+  content hash of the recipe's graph, so an edited graph re-bakes) or `null` while a fresh one is
+  queued, emitting `baked` once it lands so a caller just `queue_redraw()`s. Bakes are serialized
+  through a one-at-a-time queue since a single `SubViewport` is reused. **Not exercised by the
+  headless test suite** — compiling a `Shader` still allocates RenderingServer RIDs that the dummy
+  renderer never finishes releasing before process exit ("leaked at exit"), so, like `CanvasView`'s
+  own pixel rendering, this is verified by running the EXE instead; `tests/unit/texture_baker_test.gd`
+  covers only the pure hash/cache/invalidate bookkeeping.
+- **`documents/shader_codegen.gd`**: added `preview_shader(recipe)` — `COLOR = recipe_<id>(UV)` over
+  the full quad (distinct from `library_shader`'s marker-matching `fragment()`), so the baker
+  renders the pattern directly without needing a marker color to match against.
+- **`ui/canvas_view.gd`**: `set_texture_resolver(library, baker)` wires both in; `_draw_face_fill`
+  (replacing the direct `draw_colored_polygon(pts, f.fill)` call in `_draw_faces`) looks up
+  `library.recipe_for_color(f.fill)` and, once that recipe's bake is ready, draws the face with
+  `draw_colored_polygon(pts, Color.WHITE, uvs, tex)` instead — falling back to the flat marker color
+  while baking is in flight. `_face_uvs` derives each UV from `_screen_to_world(point) *
+  px_per_cell / recipe.tiling` (a new private helper factored out of the existing `cursor_world()`,
+  the inverse of `_world_screen`/`_cell_screen`) — source-pixel units divided by the tiling period,
+  matching `ShaderCodegen.library_shader`'s convention exactly, so editor preview and game render
+  agree regardless of pan/zoom. `texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED` (new `_ready()`)
+  so UVs past 1.0 tile instead of clamping.
+- **`ui/texture_panel.gd`** (`TexturePanel`, new dock panel under `ColorPanel`): a minimal
+  select-to-paint list — each recipe is a swatch + name row (inner `_Row` owns its own
+  `_gui_input`, mirrors `LayersPanel._Row`) that emits `recipe_selected`/`recipe_delete_requested`;
+  an inline name/marker-color/tiling row emits `recipe_add_requested`. No node-graph authoring here
+  — that's the next phase; a newly-added recipe gets a placeholder checker graph from the shell so
+  there's immediately something to bake/paint.
+- **`main/editor_shell.gd`**: `_setup_textures()` (called early in `_ready()`, before `_build_ui()`)
+  creates the `TextureBaker` and loads the (game-wide) `TextureLibrary` via `TextureLibraryIO.open`
+  at `SettingsKeys.TEXTURE_LIBRARY_PATH`. Selecting a recipe just sets `ctx.color = marker_color` —
+  `PaintTool`/`AddShapeTool` already paint with `ctx.color` unmodified, so no tool-side change was
+  needed. Add/delete persist immediately via `TextureLibraryIO.save` (no debounce — these are
+  discrete, infrequent actions, unlike continuous drags). `_export_textures()` (called after a
+  successful SVG export) writes the shared `textures.gdshader` + `texture_registry.json` to
+  `target_dir/textures/` — cheap and idempotent, so the game contract always matches the current
+  library; written at the export target's root since it's game-wide, not per-asset.
+- Tests: `tests/unit/texture_panel_test.gd` (row click/delete/add, active-highlight),
+  `shader_codegen_test.gd` (+`preview_shader`), `canvas_view_test.gd` (+`_screen_to_world` round
+  trip, `set_texture_resolver` safety), `texture_baker_test.gd` (hash/cache/invalidate only, see
+  above) — 12 new tests.
+
+Not yet built (phase 3, see `TODO.md`): the node-graph editor dialog to actually design a recipe's
+pattern (today every new recipe gets the same placeholder checker graph).
+
+---
+
 ## 2026-06-27 — Autosave replaces the Save button
 
 Removed the explicit "Save" action from the UI; the editor now saves on its own.

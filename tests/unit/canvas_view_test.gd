@@ -88,6 +88,26 @@ func test_set_base_cell_px_rescales_cell_to_screen() -> void:
 	assert_gt(after.x, before.x)
 
 
+func test_screen_to_world_round_trips_cell_to_screen() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())
+	var screen := c.view_cell_to_screen(Vector2i(5, 3))
+	var world := c.view_screen_to_world(screen)
+	assert_eq(Vector2i(roundi(world.x), roundi(world.y)), Vector2i(5, 3))
+
+
+func test_set_texture_resolver_is_safe_to_call() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())
+	var baker := TextureBaker.new()
+	_mount(baker)
+	c.set_texture_resolver(TextureLibrary.new(), baker)
+	c.set_texture_resolver(null, null)  # safe to clear too
+	assert_true(true)
+
+
 func test_curved_faces_off_uses_straight_corners() -> void:
 	var c := CanvasView.new()
 	_mount(c)

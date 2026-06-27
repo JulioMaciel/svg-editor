@@ -29,7 +29,10 @@ var _status: StatusBar
 var _toolbar: ToolBar
 var _layers: LayersPanel
 var _colors: ColorPanel
+var _textures: TexturePanel
 var _reference: ReferencePanel
+var _texture_baker: TextureBaker
+var _texture_library: TextureLibrary
 var _color_popup: ColorEditPopup
 var _shape_picker: ShapePickerPopup
 var _shortcuts_dialog: ShortcutsDialog
@@ -48,6 +51,7 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_shortcuts.load()
 	_dispatch = _build_dispatch()
+	_setup_textures()
 	_build_ui()
 	_setup_tools()
 	_setup_autosave()
@@ -90,6 +94,7 @@ func _build_ui() -> void:
 	_canvas.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	canvas_host.add_child(_canvas)
 	_canvas.set_base_cell_px(Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_CANVAS_CELL_PX, SettingsKeys.DEFAULT_CANVAS_CELL_PX))
+	_canvas.set_texture_resolver(_texture_library, _texture_baker)
 
 	var right := PanelContainer.new()
 	right.custom_minimum_size = Vector2(250, 0)
@@ -101,6 +106,8 @@ func _build_ui() -> void:
 	right_vb.add_child(_layers)
 	_colors = ColorPanel.new()
 	right_vb.add_child(_colors)
+	_textures = TexturePanel.new()
+	right_vb.add_child(_textures)
 	_reference = ReferencePanel.new()
 	right_vb.add_child(_reference)
 
@@ -151,6 +158,11 @@ func _build_ui() -> void:
 		Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_STROKE_WIDTH, SettingsKeys.DEFAULT_STROKE_WIDTH))
 	_colors.color_changed.connect(_on_color_changed)
 	_colors.width_changed.connect(_on_width_changed)
+	_textures.refresh(_texture_library)
+	_textures.set_active(Settings.get_int(SettingsKeys.SECTION_TEXTURE, SettingsKeys.TEXTURE_ACTIVE_RECIPE, -1))
+	_textures.recipe_selected.connect(_on_texture_recipe_selected)
+	_textures.recipe_add_requested.connect(_on_texture_recipe_add_requested)
+	_textures.recipe_delete_requested.connect(_on_texture_recipe_delete_requested)
 	_reference.reference_visibility_changed.connect(_on_ref_visibility)
 	_reference.opacity_changed.connect(_on_ref_opacity)
 	_reference.clear_requested.connect(_on_ref_clear)
@@ -217,6 +229,14 @@ func _setup_tools() -> void:
 	_tools.add_tool().set_shape_type(Settings.get_int(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_ADD_SHAPE, ShapeTypes.Type.SQUARE))
 	_toolbar.set_add_shape_glyph(_tools.add_tool().shape_type)
 	_refresh_tool_ui()
+
+
+## Loads the (game-wide, not per-document) texture library and starts the offscreen baker that
+## renders each recipe's live canvas preview — see CLAUDE.md "Texturized colors".
+func _setup_textures() -> void:
+	_texture_baker = TextureBaker.new()
+	add_child(_texture_baker)
+	_texture_library = TextureLibraryIO.open(_texture_library_path())
 
 
 func _setup_autosave() -> void:
@@ -296,8 +316,22 @@ func _on_export_path(path: String) -> void:
 	if err == OK:
 		Settings.set_string(SettingsKeys.SECTION_EXPORT, SettingsKeys.EXPORT_LAST_SUBFOLDER, path.get_base_dir())
 		DebugLog.line("[export] wrote %s" % path)
+		_export_textures()
 	else:
 		DebugLog.line("[export] FAILED (%d) %s" % [err, path])
+
+
+## Re-exports the shared game-facing shader + marker registry alongside the SVG export — cheap and
+## idempotent, so the game always has the contract matching the current texture library. Written
+## under the export target's root (not the per-asset subfolder), since it's game-wide, not
+## per-document — see CLAUDE.md "Texturized colors".
+func _export_textures() -> void:
+	var dir := _target_dir().path_join("textures")
+	var err := TextureExport.write(_texture_library, dir)
+	if err == OK:
+		DebugLog.line("[export] textures -> %s" % dir)
+	else:
+		DebugLog.line("[export] textures FAILED (%d) %s" % [err, dir])
 
 
 func _write_project(path: String) -> void:
@@ -755,6 +789,56 @@ func _on_color_changed(c: Color) -> void:
 func _on_width_changed(w: int) -> void:
 	_ctx.width = w
 	Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_STROKE_WIDTH, w)
+
+
+## Selecting a recipe just writes its marker color into the current paint color — PaintTool and
+## AddShapeTool already paint with `ctx.color` unmodified, so no tool-side change was needed.
+func _on_texture_recipe_selected(id: int) -> void:
+	var r := _texture_library.get_recipe(id)
+	if r == null:
+		return
+	_ctx.color = r.marker_color
+	_textures.set_active(id)
+	Settings.set_int(SettingsKeys.SECTION_TEXTURE, SettingsKeys.TEXTURE_ACTIVE_RECIPE, id)
+	DebugLog.line("[texture] active recipe -> %s" % r.name)
+
+
+## Adds a recipe with a placeholder checker graph (the node-graph editor to actually design one is
+## a later phase — see TODO.md) so it's immediately paintable/bakeable. Rejects a marker color too
+## close to an existing one (the shared game shader matches by color within an epsilon).
+func _on_texture_recipe_add_requested(name: String, marker_color: Color, tiling: float) -> void:
+	if not _texture_library.is_marker_available(marker_color):
+		DebugLog.line("[texture] marker color collides with an existing recipe, rejected")
+		return
+	var id := _texture_library.add(name, marker_color, tiling)
+	_seed_placeholder_graph(_texture_library.get_recipe(id))
+	_save_texture_library()
+	_textures.refresh(_texture_library)
+	DebugLog.line("[texture] added %s" % name)
+
+
+func _on_texture_recipe_delete_requested(id: int) -> void:
+	_texture_library.remove(id)
+	_texture_baker.invalidate(id)
+	_save_texture_library()
+	_textures.refresh(_texture_library)
+
+
+func _seed_placeholder_graph(r: TextureRecipe) -> void:
+	var uv := r.graph.add_node(TextureNodeTypes.TYPE_UV)
+	var checker := r.graph.add_node(TextureNodeTypes.TYPE_CHECKER,
+		{&"color_a": r.marker_color.darkened(0.3), &"color_b": r.marker_color.lightened(0.2)})
+	var output := r.graph.add_node(TextureNodeTypes.TYPE_OUTPUT)
+	r.graph.connect_input(checker, &"uv", uv)
+	r.graph.connect_input(output, &"color", checker)
+
+
+func _save_texture_library() -> void:
+	TextureLibraryIO.save(_texture_library, _texture_library_path())
+
+
+func _texture_library_path() -> String:
+	return Settings.get_string(SettingsKeys.SECTION_TEXTURE, SettingsKeys.TEXTURE_LIBRARY_PATH, SettingsKeys.DEFAULT_TEXTURE_LIBRARY_PATH)
 
 
 func _on_layer_add() -> void:

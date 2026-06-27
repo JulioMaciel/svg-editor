@@ -69,6 +69,20 @@ static func library_shader(library: TextureLibrary) -> String:
 	return "\n".join(lines)
 
 
+## One recipe rendered standalone (not marker-matched): `COLOR = recipe_<id>(UV)` over the full
+## 0..1 quad — used by TextureBaker to render exactly one tile period for a live canvas preview.
+static func preview_shader(recipe: TextureRecipe) -> String:
+	var lines := PackedStringArray()
+	lines.append("shader_type canvas_item;")
+	lines.append("")
+	lines.append(recipe_function(recipe))
+	lines.append("")
+	lines.append("void fragment() {")
+	lines.append("    COLOR = recipe_%d(UV);" % recipe.id)
+	lines.append("}")
+	return "\n".join(lines)
+
+
 static func _zero_literal(port_type: int) -> String:
 	match port_type:
 		TextureNodeTypes.PortType.FLOAT:

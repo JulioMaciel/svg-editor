@@ -25,7 +25,7 @@ Not started until explicitly discussed and planned. See `CLAUDE.md` for standing
 - Color palette management (named swatches, recent colors).
 - Export preview (rasterized thumbnail of the SVG as the game will see it).
 
-## Texturized colors — IN PROGRESS (phase 1 done, see DEVLOG 2026-06-27)
+## Texturized colors — IN PROGRESS (phases 1-2 done, see DEVLOG 2026-06-27 x2)
 
 Special "marker" colors paint as a procedural texture (grass, wood, …) in the *stronghold* game via
 one shared shader; a built-in node-graph panel lets the user design recipes. Plan:
@@ -34,11 +34,12 @@ one shared shader; a built-in node-graph panel lets the user design recipes. Pla
 - **Phase 1 (done):** pure model + GLSL codegen + export contract — `TextureNodeTypes`,
   `TextureGraph`, `TextureRecipe`, `TextureLibrary`, `ShaderCodegen`, `TextureExport`,
   `TextureLibraryIO`. No UI yet.
-- **Phase 2 (next):** `TextureBaker` (SubViewport bakes a recipe to a tiling `ImageTexture`),
+- **Phase 2 (done):** `TextureBaker` (SubViewport bakes a recipe to a tiling `ImageTexture`),
   `CanvasView` live textured-face preview, a minimal select-to-paint `TexturePanel`, shell wiring +
-  export step.
-- **Phase 3:** the node-graph editor dialog (`GraphEdit`-based) — create/edit/delete recipes, param
-  widgets per node, live preview, marker-color assignment.
+  export step. Every new recipe still gets the same placeholder checker graph (no authoring UI yet).
+- **Phase 3 (next):** the node-graph editor dialog (`GraphEdit`-based) — create/edit/delete recipes,
+  param widgets per node, live preview, marker-color assignment. Replaces `TexturePanel`'s/shell's
+  placeholder-checker-graph stopgap.
 - **Phase 4 / follow-ups:** flat-vs-marker-color collision warning in the plain `ColorPanel`;
   perlin/voronoi noise node types (v1 ships a simpler tiling-safe value-noise only); optional export
   step that patches the `.svg`'s `.import` to lossless + nearest filter (thorvg AA / VRAM

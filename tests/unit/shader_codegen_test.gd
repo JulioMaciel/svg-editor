@@ -56,3 +56,11 @@ func test_library_shader_empty_library_still_valid_shell() -> void:
 	assert_contains(code, "shader_type canvas_item;")
 	assert_contains(code, "void fragment() {")
 	assert_contains(code, "COLOR = result;")
+
+
+func test_preview_shader_renders_recipe_directly_over_uv() -> void:
+	var r := _checker_recipe(7, Color.GREEN)
+	var code := ShaderCodegen.preview_shader(r)
+	assert_contains(code, "shader_type canvas_item;")
+	assert_contains(code, "vec4 recipe_7(vec2 uv) {")
+	assert_contains(code, "COLOR = recipe_7(UV);")

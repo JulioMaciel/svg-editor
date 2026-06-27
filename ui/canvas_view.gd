@@ -25,6 +25,8 @@ const TILING_GHOST_ALPHA := 0.28  # opacity of the 8 wrapped tile copies in seam
 
 var _doc: AssetDocument
 var _selection: SelectionModel
+var _texture_library: TextureLibrary  # marker-color -> recipe lookup; null = no textured faces
+var _texture_baker: TextureBaker
 var _base_cell_px := BASE_CELL_PX
 var _pan := Vector2(60, 60)
 var _zoom := 1.0
@@ -68,6 +70,27 @@ var _fill_loop: Array[Vector2i] = []
 var _handle_edge_id := -1
 
 
+func _ready() -> void:
+	texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED  # so a textured face's UVs (which can run past 1.0) tile
+
+
+## Wires a TextureLibrary + TextureBaker so a painted face whose fill matches a registered marker
+## color renders the recipe's baked procedural pattern instead of a flat fill — see CLAUDE.md
+## "Texturized colors". Redraws once a background bake lands (TextureBaker.baked).
+func set_texture_resolver(library: TextureLibrary, baker: TextureBaker) -> void:
+	if _texture_baker != null and _texture_baker.baked.is_connected(_on_texture_baked):
+		_texture_baker.baked.disconnect(_on_texture_baked)
+	_texture_library = library
+	_texture_baker = baker
+	if _texture_baker != null:
+		_texture_baker.baked.connect(_on_texture_baked)
+	queue_redraw()
+
+
+func _on_texture_baked(_recipe_id: int) -> void:
+	queue_redraw()
+
+
 func set_document(doc: AssetDocument) -> void:
 	if _doc != null and _doc.changed.is_connected(queue_redraw):
 		_doc.changed.disconnect(queue_redraw)
@@ -97,10 +120,12 @@ func cursor_cell() -> Vector2i:
 ## The cursor position in continuous grid-space (cells, fractional) — used by bucket-fill so the
 ## fill point is the real click location, not the snapped cell (which can land on an edge/corner).
 func cursor_world() -> Vector2:
-	var unit := _base_cell_px * _zoom
-	if unit <= 0.0:
-		return Vector2.ZERO
-	return (_cursor_screen - _pan) / unit
+	return _screen_to_world(_cursor_screen)
+
+
+## Test seam: the world-space (grid cells, fractional) point under an arbitrary screen position.
+func view_screen_to_world(screen: Vector2) -> Vector2:
+	return _screen_to_world(screen)
 
 
 ## PICK_TOL (screen px) converted to fractional grid cells at the current zoom — used by tools
@@ -393,6 +418,15 @@ func _world_screen(world: Vector2) -> Vector2:
 	return GridSnapper.world_to_screen(world, _pan, _zoom, _base_cell_px)
 
 
+## Inverse of `_world_screen`/`_cell_screen`: the fractional grid-space point under a screen
+## position, given the current pan/zoom.
+func _screen_to_world(screen: Vector2) -> Vector2:
+	var unit := _base_cell_px * _zoom
+	if unit <= 0.0:
+		return Vector2.ZERO
+	return (screen - _pan) / unit
+
+
 ## Sets the on-screen pixels-per-cell at zoom 1.0 (Settings-driven; default BASE_CELL_PX).
 func set_base_cell_px(px: float) -> void:
 	_base_cell_px = px
@@ -521,7 +555,7 @@ func _draw_faces() -> void:
 			var pts := _face_points(f)
 			if pts.size() < 3:
 				continue
-			draw_colored_polygon(pts, f.fill)
+			_draw_face_fill(f, pts)
 			if _hover_kind == SelectionModel.Kind.FACE and _hover_id == fid:
 				draw_colored_polygon(pts, ThemeProvider.COLOR_FACE_HOVER)
 				var hovered_loop: PackedVector2Array = pts.duplicate()
@@ -531,6 +565,33 @@ func _draw_faces() -> void:
 				var closed: PackedVector2Array = pts.duplicate()
 				closed.append(pts[0])
 				draw_polyline(closed, ThemeProvider.COLOR_FACE_SELECTED_OUTLINE, 2.0)
+
+
+## The face's flat fill, or — if `f.fill` matches a registered TextureLibrary marker color — the
+## recipe's baked procedural pattern (falls back to the flat marker color while that recipe's
+## first bake is still in flight; see TextureBaker).
+func _draw_face_fill(f: FaceData, pts: PackedVector2Array) -> void:
+	var recipe: TextureRecipe = _texture_library.recipe_for_color(f.fill) if _texture_library != null else null
+	if recipe == null or _texture_baker == null:
+		draw_colored_polygon(pts, f.fill)
+		return
+	var tex := _texture_baker.get_texture(recipe)
+	if tex == null:
+		draw_colored_polygon(pts, f.fill)
+		return
+	draw_colored_polygon(pts, Color.WHITE, _face_uvs(pts, recipe), tex)
+
+
+## UV per boundary point, in source-pixel units divided by the recipe's tiling period — matches
+## ShaderCodegen.library_shader's `pixel_uv / tiling` convention so the editor preview and the
+## game render the pattern at the same scale regardless of pan/zoom.
+func _face_uvs(pts: PackedVector2Array, recipe: TextureRecipe) -> PackedVector2Array:
+	var uvs := PackedVector2Array()
+	var px_per_cell := float(_doc.px_per_cell)
+	var tiling := maxf(recipe.tiling, 0.0001)
+	for p in pts:
+		uvs.append((_screen_to_world(p) * px_per_cell) / tiling)
+	return uvs
 
 
 func _draw_edges() -> void:
