@@ -122,6 +122,8 @@ func _build_ui() -> void:
 	_settings_dialog.canvas_px_changed.connect(_on_canvas_px_changed)
 	_settings_dialog.target_dir_changed.connect(_on_target_dir_changed)
 	_settings_dialog.debug_log_changed.connect(_on_debug_log_changed)
+	_settings_dialog.curve_snap_changed.connect(_on_curve_snap_changed)
+	_settings_dialog.curved_faces_changed.connect(_on_curved_faces_changed)
 	_settings_dialog.shortcuts_requested.connect(_open_shortcuts)
 
 	_canvas.set_selection(_selection)
@@ -195,6 +197,7 @@ func _setup_tools() -> void:
 	_ctx.history = _history
 	_ctx.color = _colors.get_color()
 	_ctx.width = _colors.get_width()
+	_ctx.curve_snap = Settings.get_bool(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_CURVE_SNAP, SettingsKeys.DEFAULT_CURVE_SNAP)
 	_ctx.model_changed.connect(_after_model_change)
 	_recolor = RecolorSession.new(_ctx)
 	_tools = ToolController.new(_ctx)
@@ -210,6 +213,7 @@ func _new_document() -> void:
 	_doc = AssetDocument.new()
 	_doc.canvas_cells = Settings.get_int(SettingsKeys.SECTION_GRID, SettingsKeys.GRID_DEFAULT_CELLS, SettingsKeys.DEFAULT_GRID_CELLS)
 	_doc.px_per_cell = Settings.get_int(SettingsKeys.SECTION_GRID, SettingsKeys.GRID_PX_PER_CELL, SettingsKeys.DEFAULT_PX_PER_CELL)
+	_doc.curved_faces = Settings.get_bool(SettingsKeys.SECTION_EXPORT, SettingsKeys.EXPORT_CURVED_FACES, SettingsKeys.DEFAULT_CURVED_FACES)
 	_ctx.doc = _doc
 	_history.clear()
 	_selection.clear()
@@ -349,6 +353,8 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.MODE_EDGE] = func() -> void: _on_toolbar(ToolBar.Btn.EDGE)
 	d[ShortcutActions.MODE_FACE] = func() -> void: _on_toolbar(ToolBar.Btn.FACE)
 	d[ShortcutActions.MODE_SHAPE] = func() -> void: _on_toolbar(ToolBar.Btn.SHAPE)
+	d[ShortcutActions.MODE_CURVE] = func() -> void: _on_toolbar(ToolBar.Btn.CURVE)
+	d[ShortcutActions.CURVE_CYCLE_KIND] = func() -> void: _tools.edit_tool().cycle_curve_kind()
 	d[ShortcutActions.TOOL_PAINT] = func() -> void: _paint_key(true)  # double-tap opens the picker
 	d[ShortcutActions.TOOL_REFERENCE] = func() -> void: _on_toolbar(ToolBar.Btn.REFERENCE)
 	d[ShortcutActions.VIEW_TILING] = _toggle_tiling
@@ -368,7 +374,9 @@ func _open_settings() -> void:
 		_doc.px_per_cell,
 		Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_CANVAS_CELL_PX, SettingsKeys.DEFAULT_CANVAS_CELL_PX),
 		_target_dir(),
-		Settings.get_bool(SettingsKeys.SECTION_DEBUG, SettingsKeys.DEBUG_LOG_ENABLED, true))
+		Settings.get_bool(SettingsKeys.SECTION_DEBUG, SettingsKeys.DEBUG_LOG_ENABLED, true),
+		_ctx.curve_snap,
+		_doc.curved_faces)
 
 
 func _on_grid_cells_changed(v: int) -> void:
@@ -398,6 +406,20 @@ func _on_target_dir_changed(dir: String) -> void:
 func _on_debug_log_changed(on: bool) -> void:
 	Settings.set_bool(SettingsKeys.SECTION_DEBUG, SettingsKeys.DEBUG_LOG_ENABLED, on)
 	DebugLog.set_enabled(on)
+
+
+func _on_curve_snap_changed(on: bool) -> void:
+	Settings.set_bool(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_CURVE_SNAP, on)
+	_ctx.curve_snap = on
+
+
+## Like grid-cell/px-per-cell edits, this applies to the currently open document too, not just
+## future new docs.
+func _on_curved_faces_changed(on: bool) -> void:
+	Settings.set_bool(SettingsKeys.SECTION_EXPORT, SettingsKeys.EXPORT_CURVED_FACES, on)
+	_doc.curved_faces = on
+	_dirty = true
+	_canvas.queue_redraw()
 
 
 # --- Shortcuts editor -------------------------------------------------------
@@ -566,6 +588,8 @@ func _on_toolbar(btn: int) -> void:
 			_tools.set_edit_mode(EditTool.Mode.FACE)
 		ToolBar.Btn.SHAPE:
 			_tools.set_edit_mode(EditTool.Mode.SHAPE)
+		ToolBar.Btn.CURVE:
+			_tools.set_edit_mode(EditTool.Mode.CURVE)
 		ToolBar.Btn.PAINT:
 			_tools.set_active(ToolController.Id.PAINT)
 		ToolBar.Btn.REFERENCE:
@@ -681,6 +705,8 @@ func _current_btn() -> int:
 			return ToolBar.Btn.EDGE
 		EditTool.Mode.FACE:
 			return ToolBar.Btn.FACE
+		EditTool.Mode.CURVE:
+			return ToolBar.Btn.CURVE
 		_:
 			return ToolBar.Btn.SHAPE
 

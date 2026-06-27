@@ -1,0 +1,186 @@
+extends "res://tests/framework/test_case.gd"
+## EdgeData: curve JSON round-trip, abs_controls for quad+cubic, sample endpoints,
+## subdivide rejoining, svg_tail strings.
+
+
+func test_straight_json_round_trip_omits_curve_keys() -> void:
+	var e := EdgeData.new(1, 2, 0, Color.RED, 1)
+	var d := e.to_json()
+	assert_false(d.has("curve"))
+	var e2 := EdgeData.from_json(d)
+	assert_eq(e2.curve, EdgeData.CurveKind.STRAIGHT)
+	assert_false(e2.is_curved())
+
+
+func test_quad_json_round_trip() -> void:
+	var e := EdgeData.new(1, 2, 0, Color.RED, 1)
+	e.set_control_from_world(Vector2(0, 0), Vector2(10, 0), 0, Vector2(5, 3))
+	var d := e.to_json()
+	var e2 := EdgeData.from_json(d)
+	assert_eq(e2.curve, EdgeData.CurveKind.QUAD)
+	assert_eq(e2.cp1, e.cp1)
+
+
+func test_cubic_json_round_trip() -> void:
+	var e := EdgeData.new(1, 2, 0, Color.RED, 1)
+	e.set_control_from_world(Vector2(0, 0), Vector2(10, 0), 0, Vector2(2, 4))
+	e.set_control_from_world(Vector2(0, 0), Vector2(10, 0), 1, Vector2(8, -4))
+	var d := e.to_json()
+	var e2 := EdgeData.from_json(d)
+	assert_eq(e2.curve, EdgeData.CurveKind.CUBIC)
+	assert_eq(e2.cp1, e.cp1)
+	assert_eq(e2.cp2, e.cp2)
+
+
+func test_abs_controls_quad_offset_from_midpoint() -> void:
+	var e := EdgeData.new()
+	e.curve = EdgeData.CurveKind.QUAD
+	e.cp1 = Vector2(0, 3)
+	var controls := e.abs_controls(Vector2(0, 0), Vector2(10, 0))
+	assert_eq(controls.size(), 1)
+	assert_eq(controls[0], Vector2(5, 3))
+
+
+func test_abs_controls_cubic_offset_from_endpoints() -> void:
+	var e := EdgeData.new()
+	e.curve = EdgeData.CurveKind.CUBIC
+	e.cp1 = Vector2(2, 4)
+	e.cp2 = Vector2(-2, -4)
+	var controls := e.abs_controls(Vector2(0, 0), Vector2(10, 0))
+	assert_eq(controls.size(), 2)
+	assert_eq(controls[0], Vector2(2, 4))
+	assert_eq(controls[1], Vector2(8, -4))
+
+
+func test_sample_hits_both_endpoints() -> void:
+	var e := EdgeData.new()
+	e.curve = EdgeData.CurveKind.QUAD
+	e.cp1 = Vector2(0, 5)
+	var pa := Vector2(0, 0)
+	var pb := Vector2(10, 0)
+	var pts := e.sample(pa, pb, 8)
+	assert_eq(pts[0], pa)
+	assert_eq(pts[pts.size() - 1], pb)
+	assert_gt(pts.size(), 2)
+
+
+func test_straight_sample_is_just_endpoints() -> void:
+	var e := EdgeData.new()
+	var pts := e.sample(Vector2(0, 0), Vector2(10, 0), 8)
+	assert_eq(pts.size(), 2)
+
+
+func test_subdivide_quad_halves_rejoin_original_split_point() -> void:
+	var e := EdgeData.new()
+	e.curve = EdgeData.CurveKind.QUAD
+	e.cp1 = Vector2(0, 6)
+	var pa := Vector2(0, 0)
+	var pb := Vector2(10, 0)
+	var full := e.sample(pa, pb, 512)
+	var mid_t := 0.4
+	var result := e.subdivide(pa, pb, mid_t)
+	var split: Vector2 = result["split"]
+	# the split point should lie on the original curve near t=0.4
+	var nearest := INF
+	for p in full:
+		nearest = minf(nearest, p.distance_to(split))
+	assert_lt(nearest, 0.01)
+
+
+func test_subdivide_cubic_halves_rejoin_original_split_point() -> void:
+	var e := EdgeData.new()
+	e.curve = EdgeData.CurveKind.CUBIC
+	e.cp1 = Vector2(2, 6)
+	e.cp2 = Vector2(-2, -6)
+	var pa := Vector2(0, 0)
+	var pb := Vector2(10, 0)
+	var full := e.sample(pa, pb, 64)
+	var result := e.subdivide(pa, pb, 0.5)
+	var split: Vector2 = result["split"]
+	var nearest := INF
+	for p in full:
+		nearest = minf(nearest, p.distance_to(split))
+	assert_lt(nearest, 0.05)
+
+
+func test_subdivide_straight_splits_at_midpoint() -> void:
+	var e := EdgeData.new()
+	var result := e.subdivide(Vector2(0, 0), Vector2(10, 0), 0.5)
+	assert_eq(result["split"], Vector2(5, 0))
+	assert_eq(int(result["curve_a"]["curve"]), EdgeData.CurveKind.STRAIGHT)
+
+
+func test_nearest_t_straight_projects_onto_chord() -> void:
+	var e := EdgeData.new()
+	assert_eq(e.nearest_t(Vector2(0, 0), Vector2(10, 0), Vector2(3, 5)), 0.3)
+	assert_eq(e.nearest_t(Vector2(0, 0), Vector2(10, 0), Vector2(-5, 0)), 0.0)  # clamped
+	assert_eq(e.nearest_t(Vector2(0, 0), Vector2(10, 0), Vector2(15, 0)), 1.0)  # clamped
+
+
+func test_nearest_t_curved_finds_closest_sample() -> void:
+	var e := EdgeData.new()
+	e.curve = EdgeData.CurveKind.QUAD
+	e.cp1 = Vector2(0, 6)
+	var pa := Vector2(0, 0)
+	var pb := Vector2(10, 0)
+	var t := e.nearest_t(pa, pb, Vector2(5, 1.5), 64)  # the curve's actual t=0.5 point
+	assert_lt(absf(t - 0.5), 0.05)
+
+
+func test_cycle_kind_wraps_through_all_three() -> void:
+	var e := EdgeData.new()
+	assert_eq(e.curve, EdgeData.CurveKind.STRAIGHT)
+	e.cycle_kind()
+	assert_eq(e.curve, EdgeData.CurveKind.QUAD)
+	e.cycle_kind()
+	assert_eq(e.curve, EdgeData.CurveKind.CUBIC)
+	e.cycle_kind()
+	assert_eq(e.curve, EdgeData.CurveKind.STRAIGHT)
+
+
+func test_svg_tail_straight_is_line_command() -> void:
+	var e := EdgeData.new()
+	assert_eq(e.svg_tail(Vector2(0, 0), Vector2(10, 0), 16.0), "L 160,0")
+
+
+func test_svg_tail_quad_is_q_command() -> void:
+	var e := EdgeData.new()
+	e.curve = EdgeData.CurveKind.QUAD
+	e.cp1 = Vector2(0, 2)
+	assert_eq(e.svg_tail(Vector2(0, 0), Vector2(2, 0), 1.0), "Q 1,2 2,0")
+
+
+func test_svg_tail_cubic_is_c_command() -> void:
+	var e := EdgeData.new()
+	e.curve = EdgeData.CurveKind.CUBIC
+	e.cp1 = Vector2(1, 1)
+	e.cp2 = Vector2(-1, -1)
+	assert_eq(e.svg_tail(Vector2(0, 0), Vector2(2, 0), 1.0), "C 1,1 1,-1 2,0")
+
+
+func test_oriented_svg_tail_from_a_matches_svg_tail() -> void:
+	var e := EdgeData.new(1, 2)
+	e.curve = EdgeData.CurveKind.QUAD
+	e.cp1 = Vector2(0, 1)
+	var pa := Vector2(0, 0)
+	var pb := Vector2(2, 0)
+	assert_eq(e.oriented_svg_tail(1, pa, pb, 1.0), e.svg_tail(pa, pb, 1.0))
+
+
+func test_oriented_svg_tail_quad_from_b_keeps_control_flips_destination() -> void:
+	var e := EdgeData.new(1, 2)
+	e.curve = EdgeData.CurveKind.QUAD
+	e.cp1 = Vector2(0, 1)
+	var pa := Vector2(0, 0)
+	var pb := Vector2(2, 0)
+	assert_eq(e.oriented_svg_tail(2, pa, pb, 1.0), "Q 1,1 0,0")
+
+
+func test_oriented_svg_tail_cubic_from_b_swaps_handle_order() -> void:
+	var e := EdgeData.new(1, 2)
+	e.curve = EdgeData.CurveKind.CUBIC
+	e.cp1 = Vector2(0, 1)   # abs = a + cp1 = (0,1)
+	e.cp2 = Vector2(0, -1)  # abs = b + cp2 = (2,-1)
+	var pa := Vector2(0, 0)
+	var pb := Vector2(2, 0)
+	assert_eq(e.oriented_svg_tail(2, pa, pb, 1.0), "C 2,-1 0,1 0,0")

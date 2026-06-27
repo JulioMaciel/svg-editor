@@ -9,11 +9,14 @@ extends RefCounted
 
 const NONE := -1
 
-# Mode values mirror EditTool.Mode (VERTEX=0, EDGE=1, FACE=2, SHAPE=3).
+# Mode values mirror EditTool.Mode (VERTEX=0, EDGE=1, FACE=2, SHAPE=3, CURVE=4).
 const MODE_VERTEX := 0
 const MODE_EDGE := 1
 const MODE_FACE := 2
 const MODE_SHAPE := 3
+const MODE_CURVE := 4
+
+const CURVE_PICK_STEPS := 24  # polyline resolution used to hit-test a curved edge
 
 
 static func pick(doc: AssetDocument, screen: Vector2, pan: Vector2, zoom: float, cell_px: float, tol: float) -> Dictionary:
@@ -38,7 +41,7 @@ static func pick_for_mode(doc: AssetDocument, screen: Vector2, pan: Vector2, zoo
 		if e != -1:
 			return {"kind": SelectionModel.Kind.EDGE, "id": e}
 		return {"kind": NONE, "id": -1}
-	if mode == MODE_EDGE:
+	if mode == MODE_EDGE or mode == MODE_CURVE:
 		var e := nearest_edge(doc, screen, pan, zoom, cell_px, tol)
 		if e != -1:
 			return {"kind": SelectionModel.Kind.EDGE, "id": e}
@@ -70,13 +73,52 @@ static func nearest_edge(doc: AssetDocument, screen: Vector2, pan: Vector2, zoom
 		if not doc.layers.is_visible(layer_id) or doc.layers.is_locked(layer_id):
 			continue
 		for eid in doc.edges.ids_in_layer(layer_id):
-			var e := doc.edges.get_edge(eid)
-			var a := GridSnapper.cell_to_screen(doc.vertices.get_pos(e.a), pan, zoom, cell_px)
-			var b := GridSnapper.cell_to_screen(doc.vertices.get_pos(e.b), pan, zoom, cell_px)
-			var d := _dist_to_segment(screen, a, b)
+			var d := _dist_to_edge(doc, doc.edges.get_edge(eid), screen, pan, zoom, cell_px)
 			if d <= best_d:
 				best_d = d
 				best = eid
+	return best
+
+
+## Distance from `screen` to edge `e`: a straight chord, or — for a curved edge — the nearest
+## segment of its sampled polyline (so hover/click hit-tests follow the bow, not the chord).
+static func _dist_to_edge(doc: AssetDocument, e: EdgeData, screen: Vector2, pan: Vector2, zoom: float, cell_px: float) -> float:
+	var pa := Vector2(doc.vertices.get_pos(e.a))
+	var pb := Vector2(doc.vertices.get_pos(e.b))
+	if not e.is_curved():
+		var a := GridSnapper.world_to_screen(pa, pan, zoom, cell_px)
+		var b := GridSnapper.world_to_screen(pb, pan, zoom, cell_px)
+		return _dist_to_segment(screen, a, b)
+	var pts := e.sample(pa, pb, CURVE_PICK_STEPS)
+	var best := INF
+	for i in pts.size() - 1:
+		var a := GridSnapper.world_to_screen(pts[i], pan, zoom, cell_px)
+		var b := GridSnapper.world_to_screen(pts[i + 1], pan, zoom, cell_px)
+		best = minf(best, _dist_to_segment(screen, a, b))
+	return best
+
+
+## Nearest curve handle among `scope_edge_ids` within `tol` screen px, or
+## `{"edge_id": -1, "handle_idx": -1}`. Scoped (not "every edge in the document") because handles
+## are only meant to be grabbable on the hovered/selected edge — otherwise a handle from a curve
+## elsewhere on the canvas could steal a click meant for something else. Includes straight edges
+## (their one "handle" is the chord midpoint) so a quick-bend drag can start one.
+static func nearest_curve_handle(doc: AssetDocument, screen: Vector2, pan: Vector2, zoom: float, cell_px: float, tol: float, scope_edge_ids: Array[int]) -> Dictionary:
+	var best_d := tol
+	var best := {"edge_id": -1, "handle_idx": -1}
+	for eid in scope_edge_ids:
+		var e := doc.edges.get_edge(eid)
+		if e == null:
+			continue
+		var pa := Vector2(doc.vertices.get_pos(e.a))
+		var pb := Vector2(doc.vertices.get_pos(e.b))
+		var pts := e.handle_points(pa, pb)
+		for i in pts.size():
+			var p := GridSnapper.world_to_screen(pts[i], pan, zoom, cell_px)
+			var d := p.distance_to(screen)
+			if d <= best_d:
+				best_d = d
+				best = {"edge_id": eid, "handle_idx": i}
 	return best
 
 

@@ -104,7 +104,10 @@ static func add_polygon_shape(doc: AssetDocument, corners: Array[Vector2i], laye
 
 ## Inserts a new vertex at `cell` onto edge `edge_id`: splits the edge (a,b) into (a,V) and (V,b),
 ## and inserts V between a and b in every face loop where they're adjacent (so the shape stays
-## consistent). Returns the new vertex id, or -1 if the edge is gone. Headline op for click-edge-to-add.
+## consistent). If the edge is curved, it's subdivided at the curve parameter nearest `cell` so
+## both halves keep its bow (an approximation — `cell` itself stays the exact, integer-grid split
+## point; only the two halves' control offsets come from the subdivision). Returns the new vertex
+## id, or -1 if the edge is gone. Headline op for click-edge-to-add.
 static func insert_vertex_on_edge(doc: AssetDocument, edge_id: int, cell: Vector2i) -> int:
 	var e := doc.edges.get_edge(edge_id)
 	if e == null:
@@ -114,13 +117,29 @@ static func insert_vertex_on_edge(doc: AssetDocument, edge_id: int, cell: Vector
 	var layer := e.layer
 	var stroke := e.stroke
 	var width := e.width
+	var was_curved := e.is_curved()
+	var halves: Dictionary = {}
+	if was_curved:
+		var pa := Vector2(doc.vertices.get_pos(a))
+		var pb := Vector2(doc.vertices.get_pos(b))
+		halves = e.subdivide(pa, pb, e.nearest_t(pa, pb, Vector2(cell)))
 	var v := doc.vertices.add(cell)
 	doc.edges.remove(edge_id)
-	doc.edges.add(a, v, layer, stroke, width)
-	doc.edges.add(v, b, layer, stroke, width)
+	var e1 := doc.edges.add(a, v, layer, stroke, width)
+	var e2 := doc.edges.add(v, b, layer, stroke, width)
+	if was_curved:
+		_apply_curve(doc.edges.get_edge(e1), halves["curve_a"])
+		_apply_curve(doc.edges.get_edge(e2), halves["curve_b"])
 	for fid in doc.faces.ids():
 		_insert_into_loop(doc.faces.get_face(fid), a, b, v)
 	return v
+
+
+## Copies a `subdivide()` half (`{"curve", "cp1", "cp2"}`) onto `e`.
+static func _apply_curve(e: EdgeData, half: Dictionary) -> void:
+	e.curve = int(half["curve"])
+	e.cp1 = half["cp1"]
+	e.cp2 = half["cp2"]
 
 
 ## Removes a vertex while keeping the shape closed: if V has exactly 2 incident edges (a,V),(V,b),
@@ -282,13 +301,20 @@ static func mirror_across_axis(doc: AssetDocument, axis_vertical: bool, axis: in
 		var mp := _mirror_cell(doc.vertices.get_pos(vid), axis_vertical, axis)
 		mir[vid] = vid if mp == doc.vertices.get_pos(vid) else vertex_at_or_create(doc, mp)
 	# 3. Mirror authored edges (skip ones lying entirely on the axis — their mirror is themselves).
+	#    A curve's control offsets are vectors, not positions, so they reflect the same way: negate
+	#    the axis component (x for a vertical axis, y for horizontal).
 	for eid in doc.edges.ids():
 		var e := doc.edges.get_edge(eid)
 		var ma := int(mir[e.a])
 		var mb := int(mir[e.b])
 		if ma == e.a and mb == e.b:
 			continue
-		connect_vertices(doc, ma, mb, e.layer, e.stroke, e.width)
+		var new_id := connect_vertices(doc, ma, mb, e.layer, e.stroke, e.width)
+		if e.is_curved():
+			var ne := doc.edges.get_edge(new_id)
+			ne.curve = e.curve
+			ne.cp1 = _mirror_offset(e.cp1, axis_vertical)
+			ne.cp2 = _mirror_offset(e.cp2, axis_vertical)
 	# 4. Mirror authored faces (loop reversed so the winding flips with the reflection).
 	for fid in doc.faces.ids():
 		var f := doc.faces.get_face(fid)
@@ -309,6 +335,12 @@ static func _mirror_cell(p: Vector2i, axis_vertical: bool, axis: int) -> Vector2
 	if axis_vertical:
 		return Vector2i(2 * axis - p.x, p.y)
 	return Vector2i(p.x, 2 * axis - p.y)
+
+
+## A curve control offset `v` reflected across the axis. Unlike `_mirror_cell` it has no position
+## to fold around (an offset is a free vector) — reflection just negates the axis component.
+static func _mirror_offset(v: Vector2, axis_vertical: bool) -> Vector2:
+	return Vector2(-v.x, v.y) if axis_vertical else Vector2(v.x, -v.y)
 
 
 ## True if `p` is strictly on the slave side of the axis (the regenerated half).

@@ -214,6 +214,204 @@ func test_edge_mode_right_click_inserts_vertex() -> void:
 	assert_size(sel.of_kind(SelectionModel.Kind.EDGE), 2)      # the two halves selected
 
 
+func test_edge_mode_quick_bend_drag_creates_quad_curve_one_undo() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	var ctx: ToolContext = s["ctx"]
+	edit.set_mode(EditTool.Mode.EDGE)
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED, Color.BLACK, 2)
+	var mid := Vector2i(8, 4)  # top edge (4,4)-(12,4): its chord midpoint = the quick-bend handle
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(mid))
+	edit.on_hover(mid)  # canvas overlay now knows which edge's handle is grabbable
+	var eid := canvas.curve_handle_edge_id()
+	assert_ne(eid, -1)
+	edit.on_pressed(mid, false)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(8, 1)))  # drag the handle up 3 cells
+	edit.on_dragged(Vector2i(8, 1))
+	edit.on_released(Vector2i(8, 1))
+	var e := doc.edges.get_edge(eid)
+	assert_eq(e.curve, EdgeData.CurveKind.QUAD)
+	assert_eq(e.cp1, Vector2(0, -3))
+	assert_true(ctx.history.can_undo())
+	var snap := ctx.history.undo(doc.snapshot())
+	doc.from_json(snap)
+	assert_false(doc.edges.get_edge(eid).is_curved())  # exactly one undo step reverts the bend
+
+
+func test_edge_mode_quick_bend_click_without_drag_costs_no_undo() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	var ctx: ToolContext = s["ctx"]
+	edit.set_mode(EditTool.Mode.EDGE)
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED, Color.BLACK, 2)
+	var mid := Vector2i(8, 4)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(mid))
+	edit.on_hover(mid)
+	edit.on_pressed(mid, false)
+	edit.on_released(mid)
+	assert_false(ctx.history.can_undo())
+
+
+func test_edge_mode_press_away_from_midpoint_still_moves_edge() -> void:
+	# Pressing the handle's exact spot bends the edge; pressing elsewhere on the same edge keeps
+	# the existing select/move gesture — verifies the priority between the two.
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	edit.set_mode(EditTool.Mode.EDGE)
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED, Color.BLACK, 2)
+	var press_pt := Vector2i(6, 4)  # on the top edge, 2 cells from its midpoint handle (8,4)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(press_pt))
+	edit.on_hover(press_pt)
+	var eid := canvas.curve_handle_edge_id()
+	var e := doc.edges.get_edge(eid)
+	var orig_a := doc.vertices.get_pos(e.a)
+	var orig_b := doc.vertices.get_pos(e.b)
+	edit.on_pressed(press_pt, false)
+	edit.on_dragged(Vector2i(6, 1))
+	edit.on_released(Vector2i(6, 1))
+	assert_eq(doc.vertices.get_pos(e.a), orig_a + Vector2i(0, -3))
+	assert_eq(doc.vertices.get_pos(e.b), orig_b + Vector2i(0, -3))
+	assert_false(e.is_curved())
+
+
+## Default-view (pan (60,60), zoom 1.0) world->screen, matching CanvasView's own math — needed to
+## position the cursor on a fractional point of a bowed curve (off the integer grid).
+func _screen_for(world: Vector2) -> Vector2:
+	return Vector2(60.0, 60.0) + world * CanvasView.BASE_CELL_PX
+
+
+func test_curve_mode_press_edge_body_selects_without_moving() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	var canvas: CanvasView = s["canvas"]
+	edit.set_mode(EditTool.Mode.CURVE)
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED, Color.BLACK, 2)
+	var press_pt := Vector2i(6, 4)  # on the top edge, away from its midpoint handle (8,4)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(press_pt))
+	edit.on_hover(press_pt)
+	var eid := canvas.curve_handle_edge_id()
+	assert_ne(eid, -1)
+	var orig_a := doc.vertices.get_pos(doc.edges.get_edge(eid).a)
+	edit.on_pressed(press_pt, false)
+	edit.on_dragged(Vector2i(6, 1))
+	edit.on_released(Vector2i(6, 1))
+	assert_size(sel.of_kind(SelectionModel.Kind.EDGE), 1)              # selected...
+	assert_eq(doc.vertices.get_pos(doc.edges.get_edge(eid).a), orig_a)  # ...but never moved
+
+
+func test_cycle_curve_kind_cycles_lone_selected_edge() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	var canvas: CanvasView = s["canvas"]
+	edit.set_mode(EditTool.Mode.CURVE)
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED, Color.BLACK, 2)
+	var mid := Vector2i(8, 4)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(mid))
+	edit.on_hover(mid)
+	var eid := canvas.curve_handle_edge_id()
+	sel.select_only(SelectionModel.Kind.EDGE, eid)
+	edit.cycle_curve_kind()
+	assert_eq(doc.edges.get_edge(eid).curve, EdgeData.CurveKind.QUAD)
+	edit.cycle_curve_kind()
+	assert_eq(doc.edges.get_edge(eid).curve, EdgeData.CurveKind.CUBIC)
+	edit.cycle_curve_kind()
+	assert_eq(doc.edges.get_edge(eid).curve, EdgeData.CurveKind.STRAIGHT)
+
+
+func test_cycle_curve_kind_noop_outside_curve_mode() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	var canvas: CanvasView = s["canvas"]
+	edit.set_mode(EditTool.Mode.EDGE)
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED, Color.BLACK, 2)
+	var mid := Vector2i(8, 4)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(mid))
+	edit.on_hover(mid)
+	var eid := canvas.curve_handle_edge_id()
+	sel.select_only(SelectionModel.Kind.EDGE, eid)
+	edit.cycle_curve_kind()
+	assert_eq(doc.edges.get_edge(eid).curve, EdgeData.CurveKind.STRAIGHT)
+
+
+func test_cycle_curve_kind_noop_when_nothing_selected() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	edit.set_mode(EditTool.Mode.CURVE)
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED, Color.BLACK, 2)
+	sel.clear()
+	edit.cycle_curve_kind()
+	for eid in doc.edges.ids():
+		assert_false(doc.edges.get_edge(eid).is_curved())
+
+
+func test_curve_mode_can_drag_cubics_second_handle_independently() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	var canvas: CanvasView = s["canvas"]
+	edit.set_mode(EditTool.Mode.CURVE)
+	# A standalone edge (not part of a shape) — sharing a vertex with another edge would tie the
+	# pick exactly at that vertex, which is where CUBIC's handle starts (cp2 == 0).
+	var v1 := doc.vertices.add(Vector2i(4, 4))
+	var v2 := doc.vertices.add(Vector2i(12, 4))
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 2)
+	var mid := Vector2i(8, 4)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(mid))
+	edit.on_hover(mid)
+	assert_eq(canvas.curve_handle_edge_id(), eid)
+	sel.select_only(SelectionModel.Kind.EDGE, eid)
+	edit.cycle_curve_kind()  # STRAIGHT -> QUAD
+	edit.cycle_curve_kind()  # QUAD -> CUBIC
+	var e := doc.edges.get_edge(eid)
+	var pb := doc.vertices.get_pos(e.b)  # CUBIC's 2nd handle starts here (cp2 == 0)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(pb))
+	edit.on_hover(pb)
+	edit.on_pressed(pb, false)
+	var dragged_to := Vector2i(pb.x, pb.y - 3)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(dragged_to))
+	edit.on_dragged(dragged_to)
+	edit.on_released(dragged_to)
+	assert_eq(e.cp2, Vector2(0, -3))
+	assert_eq(e.cp1, Vector2.ZERO)  # the other handle (anchored at `a`) is untouched
+
+
+func test_curve_mode_right_click_straightens_bowed_edge() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	edit.set_mode(EditTool.Mode.EDGE)
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED, Color.BLACK, 2)
+	var mid := Vector2i(8, 4)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(mid))
+	edit.on_hover(mid)
+	var eid := canvas.curve_handle_edge_id()
+	edit.on_pressed(mid, false)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(8, 1)))
+	edit.on_dragged(Vector2i(8, 1))
+	edit.on_released(Vector2i(8, 1))
+	assert_true(doc.edges.get_edge(eid).is_curved())  # now a QUAD bow, cp1 = (0,-3)
+	edit.set_mode(EditTool.Mode.CURVE)
+	canvas.set_cursor_for_test(_screen_for(Vector2(8.0, 2.5)))  # the bowed curve's actual t=0.5 point
+	edit.on_secondary(Vector2i.ZERO)  # cell unused by the CURVE branch — only the cursor matters
+	assert_false(doc.edges.get_edge(eid).is_curved())
+
+
 func test_right_click_dissolves_vertex() -> void:
 	var s := _setup()
 	var edit: EditTool = s["edit"]

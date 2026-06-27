@@ -17,6 +17,7 @@ func test_header_has_pixel_dimensions() -> void:
 
 func test_face_polygon_scaled_to_pixels() -> void:
 	var doc := _square_doc()
+	doc.curved_faces = false
 	var v1 := doc.vertices.add(Vector2i(0, 0))
 	var v2 := doc.vertices.add(Vector2i(2, 0))
 	var v3 := doc.vertices.add(Vector2i(2, 2))
@@ -36,6 +37,63 @@ func test_edge_line_emitted_and_scaled() -> void:
 	assert_contains(svg, "<line")
 	assert_contains(svg, 'x2="30"')
 	assert_contains(svg, 'stroke-width="2"')
+
+
+func test_curved_edge_emitted_as_path() -> void:
+	var doc := _square_doc()
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(2, 0))
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 2)
+	var e := doc.edges.get_edge(eid)
+	e.curve = EdgeData.CurveKind.QUAD
+	e.cp1 = Vector2(0, 1)  # bows the midpoint to grid (1,1) -> scaled (10,10)
+	var svg := SvgExporter.to_svg(doc)
+	assert_contains(svg, '<path d="M 0,0 Q 10,10 20,0"')
+	assert_contains(svg, 'stroke-width="2"')
+	assert_false(svg.contains("<line"))
+
+
+func test_curved_faces_flag_emits_path_walking_boundary() -> void:
+	var doc := _square_doc()
+	doc.curved_faces = true
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(2, 0))
+	var v3 := doc.vertices.add(Vector2i(2, 2))
+	doc.faces.add(PackedInt32Array([v1, v2, v3]), doc.layers.order()[0], Color(1, 0, 0, 1))
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 1)  # only this side is curved
+	var e := doc.edges.get_edge(eid)
+	e.curve = EdgeData.CurveKind.QUAD
+	e.cp1 = Vector2(0, 1)
+	var svg := SvgExporter.to_svg(doc)
+	assert_contains(svg, '<path d="M 0,0 Q 10,10 20,0 L 20,20 L 0,0 Z" fill="#ff0000"')
+	assert_false(svg.contains("<polygon"))
+
+
+func test_curved_faces_flag_off_still_emits_polygon() -> void:
+	var doc := _square_doc()
+	doc.curved_faces = false
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(2, 0))
+	var v3 := doc.vertices.add(Vector2i(2, 2))
+	doc.faces.add(PackedInt32Array([v1, v2, v3]), doc.layers.order()[0], Color(1, 0, 0, 1))
+	var svg := SvgExporter.to_svg(doc)
+	assert_contains(svg, "<polygon")
+
+
+func test_curved_geometry_parses_in_godot() -> void:
+	var doc := _square_doc()
+	doc.curved_faces = true
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(2, 0))
+	var v3 := doc.vertices.add(Vector2i(2, 2))
+	doc.faces.add(PackedInt32Array([v1, v2, v3]), doc.layers.order()[0], Color(0.2, 0.5, 0.9, 1.0))
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 2)
+	doc.edges.get_edge(eid).curve = EdgeData.CurveKind.QUAD
+	doc.edges.get_edge(eid).cp1 = Vector2(0, 1)
+	var img := Image.new()
+	var err := img.load_svg_from_string(SvgExporter.to_svg(doc), 1.0)
+	assert_eq(err, OK)
+	assert_gt(img.get_width(), 0)
 
 
 func test_exported_svg_parses_in_godot() -> void:

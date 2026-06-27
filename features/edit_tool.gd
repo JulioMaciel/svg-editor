@@ -6,8 +6,8 @@ extends Tool
 ## immediately drags it (one undo); right-click dissolves a vertex. Edges/faces follow their
 ## vertices, so dragging deforms the shape.
 
-enum Mode { VERTEX, EDGE, FACE, SHAPE }
-enum { IDLE, MOVE, BOX }
+enum Mode { VERTEX, EDGE, FACE, SHAPE, CURVE }
+enum { IDLE, MOVE, BOX, HANDLE }
 
 var mode: int = Mode.VERTEX
 
@@ -16,18 +16,22 @@ var _press_cell := Vector2i.ZERO
 var _change_open := false
 var _move_vertices: Array[int] = []
 var _orig_pos: Dictionary[int, Vector2i] = {}
+var _handle_edge_id := -1
+var _handle_idx := -1
 
 
 func set_mode(m: int) -> void:
 	mode = m
 	if ctx.canvas != null:
 		ctx.canvas.clear_hover()
+		ctx.canvas.clear_curve_handles()
 
 
 func deactivate() -> void:
 	if ctx.canvas != null:
 		ctx.canvas.clear_select_box()
 		ctx.canvas.clear_hover()
+		ctx.canvas.clear_curve_handles()
 	_state = IDLE
 
 
@@ -36,7 +40,7 @@ func cancel() -> void:
 	if ctx.canvas != null:
 		ctx.canvas.clear_select_box()
 		ctx.canvas.clear_hover()
-	if _state == MOVE and _change_open:
+	if (_state == MOVE or _state == HANDLE) and _change_open:
 		ctx.end_change()
 	_state = IDLE
 	_change_open = false
@@ -61,6 +65,13 @@ func on_hover(cell: Vector2i) -> void:
 			ctx.canvas.clear_fill_preview()
 	else:
 		ctx.canvas.clear_fill_preview()
+	# Edge/Curve mode: show the hovered (or, failing that, the lone selected) edge's bend handle(s)
+	# — a quick-bend press grabs one to bow the edge. Keeps showing the selected edge's handle while
+	# the cursor travels off the chord toward the handle itself, which sits away from the edge.
+	if mode == Mode.EDGE or mode == Mode.CURVE:
+		ctx.canvas.set_curve_handles(_curve_handle_target(hit))
+	else:
+		ctx.canvas.clear_curve_handles()
 
 
 func on_pressed(cell: Vector2i, additive: bool) -> void:
@@ -69,6 +80,11 @@ func on_pressed(cell: Vector2i, additive: bool) -> void:
 	if ctx.canvas != null:
 		ctx.canvas.clear_insert_preview()  # the press commits it; drop the ghost during the gesture
 		ctx.canvas.clear_fill_preview()
+	# Edge/Curve mode: pressing exactly on the shown handle bends the curve instead of
+	# selecting/moving the edge — checked first since a straight edge's handle sits ON the chord
+	# (its midpoint).
+	if (mode == Mode.EDGE or mode == Mode.CURVE) and _try_grab_handle():
+		return
 	var hit := _pick()
 	var kind: int = hit["kind"]
 	var id: int = hit["id"]
@@ -94,7 +110,9 @@ func on_pressed(cell: Vector2i, additive: bool) -> void:
 		return
 
 	_select_target(kind, id, additive)
-	_begin_move_from_selection()
+	# Curve mode only selects — it never drags the edge body, just its handle(s) (above).
+	if mode != Mode.CURVE:
+		_begin_move_from_selection()
 
 
 func on_dragged(cell: Vector2i) -> void:
@@ -112,10 +130,12 @@ func on_dragged(cell: Vector2i) -> void:
 		ctx.doc.emit_changed()
 	elif _state == BOX:
 		ctx.canvas.set_select_box(_press_cell, cell)
+	elif _state == HANDLE:
+		_drag_handle()
 
 
 func on_released(_cell: Vector2i) -> void:
-	if _state == MOVE:
+	if _state == MOVE or _state == HANDLE:
 		if _change_open:
 			ctx.end_change()
 	elif _state == BOX:
@@ -152,6 +172,14 @@ func on_secondary(cell: Vector2i) -> void:
 				ctx.selection.add(SelectionModel.Kind.EDGE, eid)
 			ctx.end_change()
 			DebugLog.line("[edit] insert on e%d -> v%d" % [hit["id"], v])
+	elif mode == Mode.CURVE:
+		var hit := ctx.canvas.pick_at_cursor_mode(Mode.CURVE)
+		if hit["kind"] == SelectionModel.Kind.EDGE:
+			ctx.begin_change()
+			ctx.doc.edges.get_edge(hit["id"]).curve = EdgeData.CurveKind.STRAIGHT
+			ctx.selection.select_only(SelectionModel.Kind.EDGE, hit["id"])
+			ctx.end_change()
+			DebugLog.line("[edit] straighten e%d" % hit["id"])
 
 
 ## Face-mode bucket-fill: if the cursor sits inside an enclosed (unfilled) edge loop, create a face
@@ -183,6 +211,70 @@ func _pick() -> Dictionary:
 	if ctx.canvas == null:
 		return {"kind": Picker.NONE, "id": -1}
 	return ctx.canvas.pick_at_cursor_mode(mode)
+
+
+## The edge (if any) whose handle(s) Edge mode should show right now: the directly-hovered edge,
+## or — so handles don't vanish as the cursor leaves the chord to reach the handle — the lone
+## selected edge.
+func _curve_handle_target(hit: Dictionary) -> int:
+	if hit["kind"] == SelectionModel.Kind.EDGE:
+		return hit["id"]
+	var sel := ctx.selection.of_kind(SelectionModel.Kind.EDGE)
+	if sel.size() == 1:
+		return sel[0]
+	return -1
+
+
+## Tries to start a HANDLE drag on the edge currently shown by the canvas overlay. Returns true
+## (and switches state) if the press landed on its handle.
+func _try_grab_handle() -> bool:
+	if ctx.canvas == null:
+		return false
+	var scope_id := ctx.canvas.curve_handle_edge_id()
+	if scope_id == -1:
+		return false
+	var hit := ctx.canvas.pick_curve_handle_at_cursor([scope_id])
+	if hit["edge_id"] == -1:
+		return false
+	_handle_edge_id = hit["edge_id"]
+	_handle_idx = hit["handle_idx"]
+	_state = HANDLE
+	return true
+
+
+## Curve mode: cycles the lone selected edge's curve kind STRAIGHT -> QUAD -> CUBIC -> STRAIGHT
+## (one undo step). No-op outside Curve mode, or if zero/multiple edges are selected (ambiguous).
+func cycle_curve_kind() -> void:
+	if mode != Mode.CURVE:
+		return
+	var sel := ctx.selection.of_kind(SelectionModel.Kind.EDGE)
+	if sel.size() != 1:
+		return
+	var e := ctx.doc.edges.get_edge(sel[0])
+	if e == null:
+		return
+	ctx.begin_change()
+	e.cycle_kind()
+	ctx.end_change()
+
+
+## Sets the dragged handle to the live cursor position (snapped to the grid if curve_snap is on).
+## Lazily opens the undo step on the first actual move (mirrors the MOVE gesture's convention so a
+## click-without-drag on a handle costs nothing).
+func _drag_handle() -> void:
+	var e := ctx.doc.edges.get_edge(_handle_edge_id)
+	if e == null:
+		return
+	var pa := Vector2(ctx.doc.vertices.get_pos(e.a))
+	var pb := Vector2(ctx.doc.vertices.get_pos(e.b))
+	var world := ctx.canvas.cursor_world()
+	if ctx.curve_snap:
+		world = world.round()
+	if not _change_open:
+		ctx.begin_change()
+		_change_open = true
+	e.set_control_from_world(pa, pb, _handle_idx, world)
+	ctx.doc.emit_changed()
 
 
 func _select_target(kind: int, id: int, additive: bool) -> void:
@@ -233,7 +325,7 @@ func _apply_box(end_cell: Vector2i) -> void:
 	match mode:
 		Mode.VERTEX:
 			_box_vertices(end_cell)
-		Mode.EDGE:
+		Mode.EDGE, Mode.CURVE:
 			_box_edges(end_cell)
 		Mode.FACE:
 			_box_faces(end_cell)

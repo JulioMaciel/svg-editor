@@ -5,6 +5,101 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-06-27 — Curved edges (quadratic/cubic bezier) + curved faces
+
+Reverses the "grid-limited straight lines only" deferral. Edges can now bow (quadratic, one handle)
+or S-curve (cubic, two handles); vertices stay integer-grid, only the curve's control offsets are
+fractional. Two ways to bend a line: a quick chord-midpoint grab in Edge mode, or a dedicated Curve
+mode with both cubic handles, straighten, and kind-cycling. Faces can optionally bow their fill to
+match a curved boundary. Built in 7 ordered milestones, each left the parse check + full test suite
+green before the next.
+
+- **`documents/edge_data.gd`**: `EdgeData` gained `curve:CurveKind` (STRAIGHT/QUAD/CUBIC) + `cp1`/
+  `cp2:Vector2` **offsets** (not positions) — QUAD's `cp1` offsets the chord midpoint; CUBIC's
+  `cp1`/`cp2` offset endpoints `a`/`b` respectively, so a curve rides along for free when its
+  vertices move or mirror (same reason edges don't store positions at all). All curve math lives
+  here, pure and shared by every caller: `abs_controls`/`handle_points` (absolute control points —
+  the latter never empty, so even a STRAIGHT edge has a grabbable midpoint), `set_control_from_world`
+  (drag → offset, promotes STRAIGHT→QUAD/CUBIC), `sample` (polyline approximation), `svg_tail`/
+  `oriented_svg_tail` (SVG path commands, the latter reversible for walking a face boundary either
+  way), `subdivide` (de Casteljau split, for insert-vertex-on-edge), `nearest_t` (project a point
+  onto the curve, for subdivide's parameter), `cycle_kind`. JSON omits curve keys when STRAIGHT, so
+  old files round-trip byte-identical.
+- **`documents/asset_document.gd`**: `FORMAT_VERSION` 2→3, new `curved_faces:bool` field +
+  JSON key. Both load with plain `.get(...)` defaults — no explicit migration code, an old `.svgart`
+  just loads straight/flat.
+- **`features/grid_snapper.gd`**: added `world_to_screen` (fractional grid-space point → screen,
+  alongside the integer-cell-only `cell_to_screen`) for drawing/picking curve handles.
+- **`ui/canvas_view.gd`**: curved edges draw via a sampled `draw_polyline` (`_curve_screen_points`,
+  steps scaled to on-screen chord length); curved faces (`AssetDocument.curved_faces`) fill/outline
+  by walking the loop edge-by-edge (`_curved_face_points`, reusing `_curve_screen_points`, oriented
+  per edge vs. loop direction) instead of the straight corner list. New overlay
+  `set_curve_handles(edge_id)`/`_draw_curve_handles` draws the anchor→handle guide line(s) + dot(s)
+  for whichever edge Edge/Curve mode is showing.
+- **`features/picker.gd`**: `nearest_edge` measures a curved edge's sampled polyline, not its chord;
+  new `nearest_curve_handle(doc, screen, ..., scope_edge_ids)` hit-tests handles, scoped to specific
+  edges (the hovered/selected one) so a handle elsewhere can't steal a click. New `MODE_CURVE`.
+- **`features/edit_tool.gd`**: new `HANDLE` drag state (`_try_grab_handle`/`_drag_handle`, lazy-undo
+  like the existing `MOVE` state) shared by both interactions. **Edge mode**: hovering any edge shows
+  its chord-midpoint handle; pressing exactly on it bends to QUAD (checked before the normal
+  select/move, since a straight edge's handle sits ON the chord — elsewhere on the chord still
+  selects/moves as before). New **Curve mode**: shows the hovered/selected edge's handle(s) (both
+  for CUBIC), press only selects (never moves the body), right-click straightens (`curve =
+  STRAIGHT`, cp data kept in case you cycle back), and `cycle_curve_kind()` walks the lone selected
+  edge STRAIGHT→QUAD→CUBIC→STRAIGHT.
+- **`features/topology_ops.gd`**: `insert_vertex_on_edge` subdivides a curved edge at the parameter
+  nearest the click (`EdgeData.nearest_t` + `subdivide`) so both halves keep the bow — the new
+  vertex itself stays the exact clicked grid cell, only the two halves' control offsets come from
+  the (fractional) split. `dissolve_vertex` already fell back to straight for free (`EdgeStore.add`
+  never carries curve data) — added a regression test, no code change needed.
+  `mirror_across_axis` now reflects `cp1`/`cp2` (negates the axis component) so a mirrored curve
+  keeps its bow.
+- **`documents/svg_exporter.gd`**: curved edges emit `<path d="M.. Q../C..">` instead of `<line>`;
+  curved faces (`doc.curved_faces`) emit a closed `<path>` walking the boundary instead of
+  `<polygon>` — straight sides still emit `L`, so the path degrades to a polygon shape when nothing
+  on the loop is actually curved.
+- **`features/tool_context.gd`**: new `curve_snap:bool` (round a dragged handle's absolute position
+  to the grid) — a plain shared field like `color`/`width`, seeded from `Settings` by the shell.
+- **UI wiring** (`ui/toolbar.gd`, `ui/tool_button.gd`, `features/shortcut_actions.gd`,
+  `ui/settings_dialog.gd`, `main/editor_shell.gd`): new toolbar `Curve` button (`4`) + glyph (bowed
+  curve with a control dot, vs. Edge's straight line); new shortcuts `mode_curve` (`4`) and
+  `curve_cycle_kind` (`C`); `SettingsDialog` gained "Snap curve handles to grid" and "Faces follow
+  curved edges" checkboxes (the latter, like grid-cell/px-per-cell, applies to the current doc too,
+  not just future ones) backed by new `SettingsKeys.EDITOR_CURVE_SNAP`/`EXPORT_CURVED_FACES`.
+- Tests: `tests/unit/edge_data_test.gd` (new — curve JSON round-trip, sampling, subdivision,
+  `nearest_t`, oriented SVG tails, kind cycling); extended `grid_snapper_test.gd`,
+  `canvas_view_test.gd`, `picker_test.gd`, `edit_tool_test.gd`, `topology_ops_test.gd`,
+  `svg_exporter_test.gd`, `asset_document_test.gd` (v2-file-loads-straight regression),
+  `settings_dialog_test.gd`, `toolbar_test.gd`. 206 suite tests passing.
+
+---
+
+## 2026-06-26 — Curved-faces default flipped on; Shape/Curve shortcut order fixed
+
+Two bug reports from using the new Curve mode: (1) bowing an edge left the face fill flat/unbowed —
+`AssetDocument.curved_faces` was a real per-doc toggle (Settings → "Faces follow curved edges") but
+defaulted **off**, so a freshly-bowed edge always looked clipped by the still-flat fill; (2) the
+toolbar's Shape/Curve shortcut numbers didn't match their visual order — Shape (which sits *above*
+Curve in the tool island) had keycap `S` while Curve had `4`, so the numeric sequence read `1 2 3 [S] 4`
+instead of `1 2 3 4 5`.
+
+- **`core/settings_keys.gd`**: `DEFAULT_CURVED_FACES` flipped `false` → `true` — new documents (and
+  the Settings-seeded default for the checkbox) now bow their fill to match curved edges out of the
+  box.
+- **`documents/asset_document.gd`**: `from_json`'s legacy-load fallback for the `curved_faces` key
+  decoupled from that constant — hardcoded to `false` instead. A pre-curve (`FORMAT_VERSION` < 3)
+  `.svgart` never had bowed fills, so loading one must keep rendering flat even though *new* docs now
+  default to bowed; same key, two different "no value present" meanings (new-doc default vs.
+  legacy-file migration), so one shared constant was wrong once they diverged.
+- **`features/shortcut_actions.gd`**: `MODE_SHAPE` defaults gained `KEY_4` (primary) alongside the
+  existing `KEY_S` (kept as a secondary mnemonic, same pattern as Vertex's `1`+`V`); `MODE_CURVE`
+  moved to `KEY_5`. **`ui/toolbar.gd`**: badges/tooltips updated to match (Shape shows "4", Curve
+  shows "5") — `tests/unit/toolbar_test.gd`'s tooltip assertion updated accordingly.
+- **`tests/unit/svg_exporter_test.gd`**: two tests asserting the flat-`<polygon>` export path now set
+  `doc.curved_faces = false` explicitly, since that path is no longer the `AssetDocument.new()` default.
+
+---
+
 ## 2026-06-26 — Layers panel redesign (custom rows, drag reorder, lock enforcement)
 
 Right-dock `LayersPanel` rebuilt around custom-drawn rows instead of generic `Button`/`CheckButton`

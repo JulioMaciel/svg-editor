@@ -7,11 +7,12 @@ extends RefCounted
 
 signal changed
 
-const FORMAT_VERSION := 2
+const FORMAT_VERSION := 3
 
 var name: String = "untitled"
 var canvas_cells: int = SettingsKeys.DEFAULT_GRID_CELLS
 var px_per_cell: int = SettingsKeys.DEFAULT_PX_PER_CELL
+var curved_faces: bool = SettingsKeys.DEFAULT_CURVED_FACES
 
 var vertices := VertexStore.new()
 var edges := EdgeStore.new()
@@ -35,6 +36,7 @@ func to_json() -> Dictionary:
 		"name": name,
 		"canvas_cells": canvas_cells,
 		"px_per_cell": px_per_cell,
+		"curved_faces": curved_faces,
 		"vertices": vertices.to_json(),
 		"edges": edges.to_json(),
 		"faces": faces.to_json(),
@@ -47,6 +49,7 @@ func from_json(d: Dictionary) -> void:
 	name = String(d.get("name", "untitled"))
 	canvas_cells = int(d.get("canvas_cells", SettingsKeys.DEFAULT_GRID_CELLS))
 	px_per_cell = int(d.get("px_per_cell", SettingsKeys.DEFAULT_PX_PER_CELL))
+	curved_faces = bool(d.get("curved_faces", false))  # pre-curve files never bowed their fill
 	var vj: Dictionary = d.get("vertices", {})
 	var ej: Dictionary = d.get("edges", {})
 	var fj: Dictionary = d.get("faces", {})

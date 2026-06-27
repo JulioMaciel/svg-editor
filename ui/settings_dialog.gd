@@ -10,6 +10,8 @@ signal px_per_cell_changed(v: int)
 signal canvas_px_changed(v: int)
 signal target_dir_changed(dir: String)
 signal debug_log_changed(on: bool)
+signal curve_snap_changed(on: bool)
+signal curved_faces_changed(on: bool)
 signal shortcuts_requested
 
 var _grid_cells := SpinBox.new()
@@ -18,6 +20,8 @@ var _canvas_px := SpinBox.new()
 var _target_dir := LineEdit.new()
 var _browse_dialog := FileDialog.new()
 var _debug_log := CheckButton.new()
+var _curve_snap := CheckButton.new()
+var _curved_faces := CheckButton.new()
 
 
 func _ready() -> void:
@@ -46,6 +50,14 @@ func _ready() -> void:
 	_debug_log.text = "Enable debug log"
 	_debug_log.toggled.connect(_on_debug_log)
 	root.add_child(_debug_log)
+
+	_curve_snap.text = "Snap curve handles to grid"
+	_curve_snap.toggled.connect(_on_curve_snap)
+	root.add_child(_curve_snap)
+
+	_curved_faces.text = "Faces follow curved edges (current doc + new docs)"
+	_curved_faces.toggled.connect(_on_curved_faces)
+	root.add_child(_curved_faces)
 
 	_browse_dialog.access = FileDialog.ACCESS_FILESYSTEM
 	_browse_dialog.file_mode = FileDialog.FILE_MODE_OPEN_DIR
@@ -112,6 +124,14 @@ func _on_debug_log(on: bool) -> void:
 	debug_log_changed.emit(on)
 
 
+func _on_curve_snap(on: bool) -> void:
+	curve_snap_changed.emit(on)
+
+
+func _on_curved_faces(on: bool) -> void:
+	curved_faces_changed.emit(on)
+
+
 func _on_target_dir_submitted(t: String) -> void:
 	target_dir_changed.emit(t)
 
@@ -132,12 +152,14 @@ func _on_shortcuts_pressed() -> void:
 
 ## Seeds every control from the live values (Settings + current doc) without re-emitting, then pops
 ## the dialog centered (clamped to the viewport, same as ShortcutsDialog).
-func open(cells: int, px_per_cell: int, canvas_px: int, target_dir: String, log_on: bool) -> void:
+func open(cells: int, px_per_cell: int, canvas_px: int, target_dir: String, log_on: bool, curve_snap_on: bool, curved_faces_on: bool) -> void:
 	_grid_cells.set_value_no_signal(cells)
 	_px_per_cell.set_value_no_signal(px_per_cell)
 	_canvas_px.set_value_no_signal(canvas_px)
 	_target_dir.text = target_dir
 	_debug_log.set_pressed_no_signal(log_on)
+	_curve_snap.set_pressed_no_signal(curve_snap_on)
+	_curved_faces.set_pressed_no_signal(curved_faces_on)
 	var want := Vector2i(480, 360)
 	var room := get_tree().root.size
 	popup_centered(Vector2i(mini(want.x, room.x), mini(want.y, room.y)))

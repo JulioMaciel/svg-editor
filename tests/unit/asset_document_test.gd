@@ -54,3 +54,17 @@ func test_v1_json_without_reference_key_loads_empty() -> void:
 	var doc2 := AssetDocument.new()
 	doc2.from_json(snap)
 	assert_true(doc2.reference.is_empty())
+
+
+func test_v2_json_without_curve_data_loads_straight_edges_and_flat_faces() -> void:
+	var doc := AssetDocument.new()
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(2, 0))
+	TopologyOps.connect_vertices(doc, v1, v2, 0, Color.RED, 1)
+	var snap := doc.to_json()
+	snap.erase("curved_faces")  # simulates a v2 file saved before curves existed
+	var doc2 := AssetDocument.new()
+	doc2.from_json(snap)
+	assert_false(doc2.curved_faces)
+	var e := doc2.edges.get_edge(doc2.edges.ids()[0])
+	assert_false(e.is_curved())

@@ -72,3 +72,53 @@ func test_locked_layer_edge_not_picked() -> void:
 	doc.layers.set_locked(layer, true)
 	var hit := Picker.pick(doc, Vector2(48, 2), Vector2.ZERO, 1.0, 24.0, 9.0)  # edge midpoint
 	assert_eq(hit["kind"], Picker.NONE)
+
+
+func test_picks_curved_edge_along_its_bow_not_chord() -> void:
+	var doc := AssetDocument.new()
+	var a := doc.vertices.add(Vector2i(0, 0))
+	var b := doc.vertices.add(Vector2i(8, 0))
+	var e := doc.edges.add(a, b, doc.layers.order()[0], Color.WHITE, 1)
+	var edge := doc.edges.get_edge(e)
+	edge.curve = EdgeData.CurveKind.QUAD
+	edge.cp1 = Vector2(0, 3)  # control point at grid (4,3); the curve itself peaks halfway there,
+	# at grid (4,1.5) -> screen (96,36) (a quadratic bezier's midpoint is 1/4 p0 + 1/2 p1 + 1/4 p2)
+	var on_chord := Picker.pick(doc, Vector2(96, 2), Vector2.ZERO, 1.0, 24.0, 9.0)
+	assert_eq(on_chord["kind"], Picker.NONE)  # the chord itself is empty now — the edge bowed away
+	var on_bow := Picker.pick(doc, Vector2(96, 36), Vector2.ZERO, 1.0, 24.0, 9.0)
+	assert_eq(on_bow["kind"], SelectionModel.Kind.EDGE)
+	assert_eq(on_bow["id"], e)
+
+
+func test_nearest_curve_handle_straight_edge_is_chord_midpoint() -> void:
+	var doc := AssetDocument.new()
+	var a := doc.vertices.add(Vector2i(0, 0))
+	var b := doc.vertices.add(Vector2i(8, 0))
+	var e := doc.edges.add(a, b, doc.layers.order()[0], Color.WHITE, 1)
+	var hit := Picker.nearest_curve_handle(doc, Vector2(96, 0), Vector2.ZERO, 1.0, 24.0, 9.0, [e])  # midpoint (4,0)
+	assert_eq(hit["edge_id"], e)
+	assert_eq(hit["handle_idx"], 0)
+
+
+func test_nearest_curve_handle_respects_scope() -> void:
+	var doc := AssetDocument.new()
+	var a := doc.vertices.add(Vector2i(0, 0))
+	var b := doc.vertices.add(Vector2i(8, 0))
+	doc.edges.add(a, b, doc.layers.order()[0], Color.WHITE, 1)
+	var hit := Picker.nearest_curve_handle(doc, Vector2(96, 0), Vector2.ZERO, 1.0, 24.0, 9.0, [])  # not in scope
+	assert_eq(hit["edge_id"], -1)
+
+
+func test_nearest_curve_handle_cubic_returns_both_endpoint_anchored_handles() -> void:
+	var doc := AssetDocument.new()
+	var a := doc.vertices.add(Vector2i(0, 0))
+	var b := doc.vertices.add(Vector2i(8, 0))
+	var e := doc.edges.add(a, b, doc.layers.order()[0], Color.WHITE, 1)
+	var edge := doc.edges.get_edge(e)
+	edge.curve = EdgeData.CurveKind.CUBIC
+	edge.cp1 = Vector2(1, 2)   # abs = a + cp1 = (1,2) -> screen (24,48)
+	edge.cp2 = Vector2(-1, -2) # abs = b + cp2 = (7,-2) -> screen (168,-48)
+	var hit0 := Picker.nearest_curve_handle(doc, Vector2(24, 48), Vector2.ZERO, 1.0, 24.0, 9.0, [e])
+	assert_eq(hit0["handle_idx"], 0)
+	var hit1 := Picker.nearest_curve_handle(doc, Vector2(168, -48), Vector2.ZERO, 1.0, 24.0, 9.0, [e])
+	assert_eq(hit1["handle_idx"], 1)

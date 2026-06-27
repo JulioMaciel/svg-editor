@@ -74,6 +74,11 @@ func edit_mode() -> int:
 	return _edit.mode
 
 
+## The EditTool instance, so the shell can call mode-specific actions (e.g. cycle_curve_kind()).
+func edit_tool() -> EditTool:
+	return _edit
+
+
 func cancel_active() -> void:
 	if _active != null:
 		_active.cancel()

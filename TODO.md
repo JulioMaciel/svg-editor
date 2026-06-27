@@ -4,8 +4,8 @@ Not started until explicitly discussed and planned. See `CLAUDE.md` for standing
 `DEVLOG.md` for shipped history.
 
 ## Deferred (explicitly out of scope for now)
-- **Curves / bezier edges** — grid-limited straight lines only.
-- **Sub-cell / decimal coordinates** — integer grid cells only.
+- **Sub-cell / decimal vertex coordinates** — vertices stay integer grid cells only (curve control
+  handles are already fractional — see `CLAUDE.md` "Curved edges").
 - **Raster brush layers** — paint is vector fill/stroke only (no bitmap painting).
 - **Open polylines** — closed filled shapes only (per the editing overhaul).
 

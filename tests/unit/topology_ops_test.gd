@@ -145,6 +145,82 @@ func test_dissolve_vertex_reverses_insert() -> void:
 	assert_eq(doc.faces.get_face(fid).loop.size(), 4)
 
 
+func test_insert_vertex_on_edge_curved_splits_into_two_curved_halves() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(10, 0))
+	var eid := doc.edges.add(v1, v2, layer, Color.BLACK, 1)
+	var e := doc.edges.get_edge(eid)
+	e.curve = EdgeData.CurveKind.QUAD
+	e.cp1 = Vector2(0, 6)  # bow peak near grid (5, 1.5)
+	var v := TopologyOps.insert_vertex_on_edge(doc, eid, Vector2i(5, 2))
+	assert_ne(v, -1)
+	var e1 := doc.edges.get_edge(doc.edges.find_between(v1, v))
+	var e2 := doc.edges.get_edge(doc.edges.find_between(v, v2))
+	assert_true(e1.is_curved())
+	assert_true(e2.is_curved())
+
+
+func test_dissolve_vertex_between_curved_edges_falls_back_to_straight() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v0 := doc.vertices.add(Vector2i(0, 0))
+	var v1 := doc.vertices.add(Vector2i(5, 0))
+	var v2 := doc.vertices.add(Vector2i(10, 0))
+	var e0 := doc.edges.add(v0, v1, layer, Color.BLACK, 1)
+	var e1 := doc.edges.add(v1, v2, layer, Color.BLACK, 1)
+	doc.edges.get_edge(e0).curve = EdgeData.CurveKind.QUAD
+	doc.edges.get_edge(e0).cp1 = Vector2(0, 3)
+	doc.edges.get_edge(e1).curve = EdgeData.CurveKind.CUBIC
+	doc.edges.get_edge(e1).cp1 = Vector2(1, -1)
+	TopologyOps.dissolve_vertex(doc, v1)
+	var merged := doc.edges.get_edge(doc.edges.find_between(v0, v2))
+	assert_not_null(merged)
+	assert_false(merged.is_curved())
+
+
+func test_mirror_reflects_curve_offset_vertical_axis() -> void:
+	var doc := AssetDocument.new()
+	doc.canvas_cells = 32
+	var layer := doc.layers.order()[0]
+	var v0 := doc.vertices.add(Vector2i(4, 4))
+	var v1 := doc.vertices.add(Vector2i(8, 4))
+	var eid := doc.edges.add(v0, v1, layer, Color.BLACK, 1)
+	var e := doc.edges.get_edge(eid)
+	e.curve = EdgeData.CurveKind.QUAD
+	e.cp1 = Vector2(1, 2)
+	TopologyOps.mirror_across_axis(doc, true, 16)
+	var mv0 := doc.vertices.find_at(Vector2i(28, 4))
+	var mv1 := doc.vertices.find_at(Vector2i(24, 4))
+	assert_ne(mv0, -1)
+	assert_ne(mv1, -1)
+	var mirrored := doc.edges.get_edge(doc.edges.find_between(mv0, mv1))
+	assert_eq(mirrored.curve, EdgeData.CurveKind.QUAD)
+	assert_eq(mirrored.cp1, Vector2(-1, 2))
+
+
+func test_mirror_reflects_curve_offset_horizontal_axis() -> void:
+	var doc := AssetDocument.new()
+	doc.canvas_cells = 32
+	var layer := doc.layers.order()[0]
+	var v0 := doc.vertices.add(Vector2i(4, 4))
+	var v1 := doc.vertices.add(Vector2i(4, 8))
+	var eid := doc.edges.add(v0, v1, layer, Color.BLACK, 1)
+	var e := doc.edges.get_edge(eid)
+	e.curve = EdgeData.CurveKind.CUBIC
+	e.cp1 = Vector2(2, 1)
+	e.cp2 = Vector2(-2, -1)
+	TopologyOps.mirror_across_axis(doc, false, 16)
+	var mv0 := doc.vertices.find_at(Vector2i(4, 28))
+	var mv1 := doc.vertices.find_at(Vector2i(4, 24))
+	assert_ne(mv0, -1)
+	var mirrored := doc.edges.get_edge(doc.edges.find_between(mv0, mv1))
+	assert_eq(mirrored.curve, EdgeData.CurveKind.CUBIC)
+	assert_eq(mirrored.cp1, Vector2(2, -1))
+	assert_eq(mirrored.cp2, Vector2(-2, 1))
+
+
 func test_dissolve_falls_back_to_cascade_when_not_two_edges() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]

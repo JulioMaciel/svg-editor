@@ -14,6 +14,7 @@ const SECTION_INPUT := &"input"               # keyboard bindings; keys are Shor
 # --- editor -----------------------------------------------------------------
 const EDITOR_LAST_DOCUMENT := &"last_document"   # String — path of the last opened .svgart
 const EDITOR_ADD_SHAPE := &"add_shape"           # int (ShapeTypes.Type) — last shape picked for Add
+const EDITOR_CURVE_SNAP := &"curve_snap"         # bool — snap dragged handles to the grid
 
 # --- grid -------------------------------------------------------------------
 const GRID_DEFAULT_CELLS := &"default_cells"     # int — new-canvas size in cells (square)
@@ -22,6 +23,7 @@ const GRID_PX_PER_CELL := &"px_per_cell"         # int — exported pixels per g
 # --- export -----------------------------------------------------------------
 const EXPORT_TARGET_DIR := &"target_dir"         # String — base folder for SVG export
 const EXPORT_LAST_SUBFOLDER := &"last_subfolder" # String — last chosen asset subfolder
+const EXPORT_CURVED_FACES := &"curved_faces"     # bool — default for new docs: faces follow curved edges
 
 # --- ui ---------------------------------------------------------------------
 const UI_PAINT_COLOR := &"paint_color"           # Color — current paint color
@@ -39,3 +41,5 @@ const DEFAULT_PX_PER_CELL := 16
 const DEFAULT_PAINT_COLOR := Color(0.55, 0.7, 0.9, 1.0)
 const DEFAULT_STROKE_WIDTH := 2
 const DEFAULT_CANVAS_CELL_PX := 24
+const DEFAULT_CURVE_SNAP := false
+const DEFAULT_CURVED_FACES := true

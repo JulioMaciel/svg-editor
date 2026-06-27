@@ -30,3 +30,13 @@ func test_round_trip_cell_to_screen_to_cell() -> void:
 
 func test_zero_unit_is_safe() -> void:
 	assert_eq(GridSnapper.screen_to_cell(Vector2(5, 5), Vector2.ZERO, 0.0, 16.0), Vector2i.ZERO)
+
+
+func test_world_to_screen_matches_cell_to_screen_at_integer_points() -> void:
+	var pan := Vector2(10, 10)
+	assert_eq(GridSnapper.world_to_screen(Vector2(2, 0), pan, 2.0, 16.0), GridSnapper.cell_to_screen(Vector2i(2, 0), pan, 2.0, 16.0))
+
+
+func test_world_to_screen_handles_fractional_points() -> void:
+	# pan=(0,0), zoom=1, cell=16 -> unit=16. world (0.5, 0) sits at screen (8, 0).
+	assert_eq(GridSnapper.world_to_screen(Vector2(0.5, 0.0), Vector2.ZERO, 1.0, 16.0), Vector2(8.0, 0.0))

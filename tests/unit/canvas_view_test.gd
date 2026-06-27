@@ -86,3 +86,56 @@ func test_set_base_cell_px_rescales_cell_to_screen() -> void:
 	c.set_base_cell_px(CanvasView.BASE_CELL_PX * 2.0)
 	var after := c.view_cell_to_screen(Vector2i(2, 0))
 	assert_gt(after.x, before.x)
+
+
+func test_curved_faces_off_uses_straight_corners() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(2, 0))
+	var v3 := doc.vertices.add(Vector2i(2, 2))
+	var f := doc.faces.add(PackedInt32Array([v1, v2, v3]), doc.layers.order()[0], Color.RED)
+	var pts := c.view_face_points(doc.faces.get_face(f))
+	assert_eq(pts.size(), 3)
+
+
+func test_curved_faces_on_samples_bowed_boundary() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	doc.curved_faces = true
+	c.set_document(doc)
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(2, 0))
+	var v3 := doc.vertices.add(Vector2i(2, 2))
+	var f := doc.faces.add(PackedInt32Array([v1, v2, v3]), doc.layers.order()[0], Color.RED)
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 1)
+	var e := doc.edges.get_edge(eid)
+	e.curve = EdgeData.CurveKind.QUAD
+	e.cp1 = Vector2(0, 1)
+	var pts := c.view_face_points(doc.faces.get_face(f))
+	assert_gt(pts.size(), 3)  # the curved side is sampled into several points, not one corner-to-corner edge
+	assert_eq(pts[0], c.view_cell_to_screen(Vector2i(0, 0)))       # still starts at loop[0]
+	assert_eq(pts[pts.size() - 1], c.view_cell_to_screen(Vector2i(2, 2)))  # ends at the last loop vertex, no closing dup
+
+
+func test_curved_faces_on_reverses_sample_when_edge_runs_opposite_to_loop() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	doc.curved_faces = true
+	c.set_document(doc)
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(2, 0))
+	var v3 := doc.vertices.add(Vector2i(2, 2))
+	# loop visits v2 -> v1 first, opposite of how the edge below is stored (v1 -> v2)
+	var f := doc.faces.add(PackedInt32Array([v2, v1, v3]), doc.layers.order()[0], Color.RED)
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 1)
+	var e := doc.edges.get_edge(eid)
+	e.curve = EdgeData.CurveKind.QUAD
+	e.cp1 = Vector2(0, 1)
+	var pts := c.view_face_points(doc.faces.get_face(f))
+	assert_eq(pts[0], c.view_cell_to_screen(Vector2i(2, 0)))  # starts at loop[0] = v2 regardless of edge storage order
+	assert_eq(pts[pts.size() - 1], c.view_cell_to_screen(Vector2i(2, 2)))

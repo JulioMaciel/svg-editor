@@ -20,6 +20,8 @@ const MODE_VERTEX := &"mode_vertex"
 const MODE_EDGE := &"mode_edge"
 const MODE_FACE := &"mode_face"
 const MODE_SHAPE := &"mode_shape"
+const MODE_CURVE := &"mode_curve"
+const CURVE_CYCLE_KIND := &"curve_cycle_kind"
 const TOOL_PAINT := &"tool_paint"
 const TOOL_REFERENCE := &"tool_reference"
 const VIEW_TILING := &"view_tiling"
@@ -37,7 +39,7 @@ static func order() -> Array[StringName]:
 	return [
 		FILE_NEW, FILE_OPEN, FILE_SAVE, FILE_SAVE_AS, FILE_EXPORT,
 		EDIT_UNDO, EDIT_REDO, REF_PASTE, SEL_DELETE,
-		TOOL_ADD, MODE_VERTEX, MODE_EDGE, MODE_FACE, MODE_SHAPE, TOOL_PAINT, TOOL_REFERENCE,
+		TOOL_ADD, MODE_VERTEX, MODE_EDGE, MODE_FACE, MODE_SHAPE, MODE_CURVE, CURVE_CYCLE_KIND, TOOL_PAINT, TOOL_REFERENCE,
 		VIEW_TILING, VIEW_MIRROR,
 		GESTURE_CANCEL, NUDGE_LEFT, NUDGE_RIGHT, NUDGE_UP, NUDGE_DOWN,
 	]
@@ -59,7 +61,9 @@ static func defaults() -> Dictionary[StringName, PackedInt32Array]:
 	d[MODE_VERTEX] = PackedInt32Array([KEY_1, KEY_V])
 	d[MODE_EDGE] = PackedInt32Array([KEY_2, KEY_E])
 	d[MODE_FACE] = PackedInt32Array([KEY_3, KEY_F])
-	d[MODE_SHAPE] = PackedInt32Array([KEY_S])
+	d[MODE_SHAPE] = PackedInt32Array([KEY_4, KEY_S])
+	d[MODE_CURVE] = PackedInt32Array([KEY_5])
+	d[CURVE_CYCLE_KIND] = PackedInt32Array([KEY_C])
 	d[TOOL_PAINT] = PackedInt32Array([KEY_G, KEY_B])
 	d[TOOL_REFERENCE] = PackedInt32Array([KEY_R])
 	d[VIEW_TILING] = PackedInt32Array([KEY_T])
@@ -89,6 +93,8 @@ static func label(action: StringName) -> String:
 		MODE_EDGE: return "Edge mode"
 		MODE_FACE: return "Face mode"
 		MODE_SHAPE: return "Shape mode"
+		MODE_CURVE: return "Curve mode"
+		CURVE_CYCLE_KIND: return "Cycle curve kind"
 		TOOL_PAINT: return "Paint"
 		TOOL_REFERENCE: return "Reference tool"
 		VIEW_TILING: return "Toggle tiling preview"
@@ -107,7 +113,7 @@ static func category(action: StringName) -> String:
 			return "File"
 		EDIT_UNDO, EDIT_REDO, REF_PASTE, SEL_DELETE:
 			return "Edit"
-		TOOL_ADD, MODE_VERTEX, MODE_EDGE, MODE_FACE, MODE_SHAPE, TOOL_PAINT, TOOL_REFERENCE:
+		TOOL_ADD, MODE_VERTEX, MODE_EDGE, MODE_FACE, MODE_SHAPE, MODE_CURVE, CURVE_CYCLE_KIND, TOOL_PAINT, TOOL_REFERENCE:
 			return "Tools"
 		VIEW_TILING, VIEW_MIRROR:
 			return "View"

@@ -62,6 +62,11 @@ var _shape_corners: Array[Vector2i] = []
 var _fill_preview := false
 var _fill_loop: Array[Vector2i] = []
 
+# Curve handle overlay: the one edge (if any) whose bezier handle(s) are shown/grabbable right
+# now — the hovered edge in Edge/Curve mode, or the lone selected edge so handles stay visible
+# while the cursor travels off the chord toward the handle itself.
+var _handle_edge_id := -1
+
 
 func set_document(doc: AssetDocument) -> void:
 	if _doc != null and _doc.changed.is_connected(queue_redraw):
@@ -123,6 +128,14 @@ func pick_at_cursor_mode(mode: int) -> Dictionary:
 	return Picker.pick_for_mode(_doc, _cursor_screen, _pan, _zoom, _base_cell_px, PICK_TOL, mode)
 
 
+## Hit-tests the last cursor position against the bezier handle(s) of `scope_edge_ids` only.
+## Returns `{"edge_id": int, "handle_idx": int}` (edge_id == -1 if none in range).
+func pick_curve_handle_at_cursor(scope_edge_ids: Array[int]) -> Dictionary:
+	if _doc == null:
+		return {"edge_id": -1, "handle_idx": -1}
+	return Picker.nearest_curve_handle(_doc, _cursor_screen, _pan, _zoom, _base_cell_px, PICK_TOL, scope_edge_ids)
+
+
 ## Test seam: position the cursor (screen px) so pick_at_cursor* can be driven headlessly.
 func set_cursor_for_test(screen: Vector2) -> void:
 	_cursor_screen = screen
@@ -131,6 +144,12 @@ func set_cursor_for_test(screen: Vector2) -> void:
 ## Maps a grid cell to a screen position under the current view (used by tests + tools).
 func view_cell_to_screen(cell: Vector2i) -> Vector2:
 	return _cell_screen(cell)
+
+
+## Test seam: the screen-space boundary points `_draw_faces` would use for `f` right now (straight
+## corners, or curve-sampled per `_doc.curved_faces`).
+func view_face_points(f: FaceData) -> PackedVector2Array:
+	return _face_points(f)
 
 
 # --- Tool overlay setters ---------------------------------------------------
@@ -218,6 +237,24 @@ func clear_fill_preview() -> void:
 ## Test seam for the fill preview.
 func has_fill_preview() -> bool:
 	return _fill_preview
+
+
+## The one edge whose bezier handle(s) should be drawn/grabbable right now (-1 for none). Set by
+## the active tool on hover/selection change in Edge/Curve mode.
+func set_curve_handles(edge_id: int) -> void:
+	if edge_id == _handle_edge_id:
+		return
+	_handle_edge_id = edge_id
+	queue_redraw()
+
+
+func clear_curve_handles() -> void:
+	set_curve_handles(-1)
+
+
+## Test seam: which edge (if any) currently has its handle(s) shown.
+func curve_handle_edge_id() -> int:
+	return _handle_edge_id
 
 
 ## Whether vertex handles are drawn (hidden in Face mode to reduce clutter).
@@ -350,6 +387,12 @@ func _cell_screen(cell: Vector2i) -> Vector2:
 	return GridSnapper.cell_to_screen(cell, _pan, _zoom, _base_cell_px)
 
 
+## Screen position of a fractional grid-space point (e.g. a sampled curve point or a bezier
+## control handle, which can sit off-grid) — the `_cell_screen` of `world_to_screen`.
+func _world_screen(world: Vector2) -> Vector2:
+	return GridSnapper.world_to_screen(world, _pan, _zoom, _base_cell_px)
+
+
 ## Sets the on-screen pixels-per-cell at zoom 1.0 (Settings-driven; default BASE_CELL_PX).
 func set_base_cell_px(px: float) -> void:
 	_base_cell_px = px
@@ -379,6 +422,7 @@ func _draw() -> void:
 	_draw_faces()
 	_draw_edges()
 	_draw_vertices()
+	_draw_curve_handles()
 	_draw_insert_preview()
 	_draw_shape_preview()
 	_draw_fill_preview()
@@ -509,7 +553,10 @@ func _draw_edges() -> void:
 			elif hovered:
 				color = ThemeProvider.COLOR_EDGE_HOVER
 				width = HOVER_EDGE_WIDTH
-			draw_line(a, b, color, width)
+			if e.is_curved():
+				draw_polyline(_curve_screen_points(e, a.distance_to(b)), color, width)
+			else:
+				draw_line(a, b, color, width)
 
 
 func _draw_vertices() -> void:
@@ -526,6 +573,29 @@ func _draw_vertices() -> void:
 			draw_arc(p, r + 4.0, 0.0, TAU, 28, ThemeProvider.COLOR_VERTEX_HOVER, 2.0)
 			r += 1.0
 		draw_circle(p, r, color)
+
+
+## Bezier handle(s) for the edge set by `set_curve_handles` (-1: nothing to draw): a guide line
+## from each anchor to its handle, plus a dot at the handle. CUBIC draws both (a→cp1, b→cp2);
+## STRAIGHT/QUAD draw one from the chord midpoint (their single shared handle/grab point).
+func _draw_curve_handles() -> void:
+	if _handle_edge_id == -1:
+		return
+	var e := _doc.edges.get_edge(_handle_edge_id)
+	if e == null:
+		return
+	var pa := Vector2(_doc.vertices.get_pos(e.a))
+	var pb := Vector2(_doc.vertices.get_pos(e.b))
+	var a_screen := _world_screen(pa)
+	var b_screen := _world_screen(pb)
+	var pts := e.handle_points(pa, pb)
+	if e.curve == EdgeData.CurveKind.CUBIC:
+		draw_line(a_screen, _world_screen(pts[0]), ThemeProvider.COLOR_CURVE_HANDLE_LINE, 1.0)
+		draw_line(b_screen, _world_screen(pts[1]), ThemeProvider.COLOR_CURVE_HANDLE_LINE, 1.0)
+	else:
+		draw_line((a_screen + b_screen) * 0.5, _world_screen(pts[0]), ThemeProvider.COLOR_CURVE_HANDLE_LINE, 1.0)
+	for p in pts:
+		draw_circle(_world_screen(p), 4.0, ThemeProvider.COLOR_CURVE_HANDLE)
 
 
 ## A hollow ghost handle with a "+" at the cell where a press would drop a new vertex — shown while
@@ -597,8 +667,57 @@ func _draw_select_box() -> void:
 	draw_rect(r, ThemeProvider.COLOR_SELECT_BOX_BORDER, false, 1.0)
 
 
+## Screen-space boundary points for face `f`'s fill/outline: its corners straight, or — when
+## `_doc.curved_faces` is on — its boundary walked edge-by-edge so a curved side bulges the fill
+## to match its stroke.
 func _face_points(f: FaceData) -> PackedVector2Array:
+	if _doc.curved_faces:
+		return _curved_face_points(f)
 	var pts := PackedVector2Array()
 	for vid in f.loop:
 		pts.append(_cell_screen(_doc.vertices.get_pos(vid)))
 	return pts
+
+
+## Walks `f`'s loop, sampling each side's boundary edge (straight chord if none is found) in the
+## loop's own direction, and concatenates them into one OPEN screen-space polyline — same
+## contract as the straight path (N corner-equivalent points, no closing duplicate; `_draw_faces`
+## closes it when drawing an outline, and `draw_colored_polygon` auto-closes the fill). Consecutive
+## sides share their joining vertex, so each side after the first skips its first sampled point;
+## the last side additionally skips its last (which is loop[0], already the first point emitted).
+func _curved_face_points(f: FaceData) -> PackedVector2Array:
+	var n := f.loop.size()
+	var out := PackedVector2Array()
+	for i in n:
+		var va := int(f.loop[i])
+		var vb := int(f.loop[(i + 1) % n])
+		var a_screen := _cell_screen(_doc.vertices.get_pos(va))
+		var b_screen := _cell_screen(_doc.vertices.get_pos(vb))
+		var eid := _doc.edges.find_between(va, vb)
+		var seg: PackedVector2Array
+		if eid == -1:
+			seg = PackedVector2Array([a_screen, b_screen])
+		else:
+			var e := _doc.edges.get_edge(eid)
+			seg = _curve_screen_points(e, a_screen.distance_to(b_screen))
+			if e.a != va:
+				seg.reverse()
+		var start_idx := 1 if not out.is_empty() else 0
+		var end_idx := seg.size() - 1 if i == n - 1 else seg.size()
+		for k in range(start_idx, end_idx):
+			out.append(seg[k])
+	return out
+
+
+## Screen-space polyline approximating curved edge `e`, sampled finely enough for its on-screen
+## chord length (`screen_len`) to look smooth at any zoom without over-sampling tiny edges.
+func _curve_screen_points(e: EdgeData, screen_len: float) -> PackedVector2Array:
+	var pa := Vector2(_doc.vertices.get_pos(e.a))
+	var pb := Vector2(_doc.vertices.get_pos(e.b))
+	var steps := clampi(int(screen_len / 6.0), 8, 64)
+	var grid_pts := e.sample(pa, pb, steps)
+	var out := PackedVector2Array()
+	out.resize(grid_pts.size())
+	for i in grid_pts.size():
+		out[i] = _world_screen(grid_pts[i])
+	return out

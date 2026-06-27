@@ -9,7 +9,7 @@ signal action_selected(btn: int)
 signal settings_requested
 signal add_options_requested(global_rect: Rect2)  ## right-click on Add -> open the shape picker
 
-enum Btn { ADD, VERTEX, EDGE, FACE, SHAPE, PAINT, REFERENCE }
+enum Btn { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, REFERENCE }
 
 const MARGIN := 12.0
 
@@ -20,6 +20,7 @@ const BTN_ACTION := {
 	Btn.EDGE: ShortcutActions.MODE_EDGE,
 	Btn.FACE: ShortcutActions.MODE_FACE,
 	Btn.SHAPE: ShortcutActions.MODE_SHAPE,
+	Btn.CURVE: ShortcutActions.MODE_CURVE,
 	Btn.PAINT: ShortcutActions.TOOL_PAINT,
 	Btn.REFERENCE: ShortcutActions.TOOL_REFERENCE,
 }
@@ -46,7 +47,8 @@ func _ready() -> void:
 	_add(vb, Btn.VERTEX, ToolButton.Glyph.VERTEX, "Vertex", PackedStringArray(["1"]), "Vertex (1)")
 	_add(vb, Btn.EDGE, ToolButton.Glyph.EDGE, "Edge", PackedStringArray(["2"]), "Edge (2)")
 	_add(vb, Btn.FACE, ToolButton.Glyph.FACE, "Face", PackedStringArray(["3"]), "Face (3)")
-	_add(vb, Btn.SHAPE, ToolButton.Glyph.SHAPE, "Shape", PackedStringArray(["S"]), "Shape (S)")
+	_add(vb, Btn.SHAPE, ToolButton.Glyph.SHAPE, "Shape", PackedStringArray(["4"]), "Shape (4)")
+	_add(vb, Btn.CURVE, ToolButton.Glyph.CURVE, "Curve", PackedStringArray(["5"]), "Curve (5) · cycle kind (C)")
 	vb.add_child(HSeparator.new())
 	_add(vb, Btn.PAINT, ToolButton.Glyph.PAINT, "Paint", PackedStringArray(["G", "GG"]), "Paint (G) · color picker (GG)")
 	vb.add_child(HSeparator.new())

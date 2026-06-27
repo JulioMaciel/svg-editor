@@ -14,6 +14,7 @@ var history: History
 var active_layer: int = 0
 var color: Color = Color.WHITE
 var width: int = 2
+var curve_snap: bool = false  # while dragging a bezier handle, round its position to the grid
 
 
 ## Push a pre-change undo snapshot. Call once, before the first mutation of an action.

@@ -17,3 +17,10 @@ static func screen_to_cell(screen: Vector2, pan: Vector2, zoom: float, cell_px: 
 static func cell_to_screen(cell: Vector2i, pan: Vector2, zoom: float, cell_px: float) -> Vector2:
 	var unit := cell_px * zoom
 	return pan + Vector2(cell.x, cell.y) * unit
+
+
+## Same mapping as `cell_to_screen` but for a fractional grid-space point (e.g. a bezier control
+## point, which can sit off-grid) instead of an integer cell.
+static func world_to_screen(world: Vector2, pan: Vector2, zoom: float, cell_px: float) -> Vector2:
+	var unit := cell_px * zoom
+	return pan + world * unit
