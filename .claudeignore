@@ -1,0 +1,16 @@
+# Godot editor cache (rebuilds automatically)
+.godot/
+
+# Build output (100MB+ EXE/PCK artifacts)
+build/
+
+# Godot import metadata (auto-generated alongside assets)
+*.import
+
+# Logs
+*.log
+_editor_debug.log
+
+# OS/editor junk
+Thumbs.db
+.DS_Store
