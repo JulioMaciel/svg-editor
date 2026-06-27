@@ -23,8 +23,9 @@ func remove(id: int) -> void:
 	_recipes.erase(id)
 
 
-## Overwrites the recipe stored under `recipe.id` (TextureEditorDialog saves an edited clone back
-## through this) — a no-op if that id isn't present.
+## Overwrites the recipe stored under `recipe.id` — a no-op if that id isn't present. Editing now
+## happens live on the stored recipe object itself (see TextureGraphEditor), so this is mostly
+## used by tests and bulk replacements rather than the normal edit path.
 func replace(recipe: TextureRecipe) -> void:
 	if _recipes.has(recipe.id):
 		_recipes[recipe.id] = recipe

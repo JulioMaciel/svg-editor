@@ -3,7 +3,7 @@ extends GraphNode
 ## One GraphNode built from a TextureGraph node entry + its TextureNodeTypes def: an output row
 ## (slot 0, right port), one row per input port (left port), then one row per param (an editable
 ## widget, no port). Row index == GraphEdit slot index, fixed order [output, input.., param..] —
-## TextureEditorDialog relies on that order to map a connection's `to_port`/`from_port` back to a
+## TextureGraphEditor relies on that order to map a connection's `to_port`/`from_port` back to a
 ## named input.
 
 signal param_changed(node_id: int, param_name: StringName, value: Variant)

@@ -7,6 +7,13 @@ extends Control
 const DOUBLE_PRESS_MS := 350  # window for a quick double-tap (GG) to register
 const AUTOSAVE_DELAY_SEC := 1.0  # idle time after the last edit before the debounced write fires
 
+# Fixed palette tried in order for a freshly-created recipe's starting marker color — `add()`
+# needs *some* color and the user can immediately repick via the field row anyway.
+const _NEW_RECIPE_PALETTE: Array[Color] = [
+	Color(0.5, 0.5, 0.5), Color(0.8, 0.2, 0.2), Color(0.2, 0.8, 0.2), Color(0.2, 0.2, 0.8),
+	Color(0.8, 0.8, 0.2), Color(0.8, 0.2, 0.8), Color(0.2, 0.8, 0.8), Color(0.6, 0.4, 0.2),
+]
+
 var _doc: AssetDocument
 var _selection := SelectionModel.new()
 var _history := History.new()
@@ -30,7 +37,6 @@ var _toolbar: ToolBar
 var _layers: LayersPanel
 var _colors: ColorPanel
 var _textures: TexturePanel
-var _texture_editor: TextureEditorDialog
 var _reference: ReferencePanel
 var _texture_baker: TextureBaker
 var _texture_library: TextureLibrary
@@ -43,6 +49,17 @@ var _save_dialog: FileDialog
 var _open_dialog: FileDialog
 var _export_dialog: FileDialog
 var _autosave_timer: Timer
+
+# Ribbon-toggled workspaces — see CLAUDE.md "Texturized colors" / the Draw <-> Textures switch.
+var _draw_view: Control
+var _draw_btn: Button
+var _textures_view: Control
+var _tex_btn: Button
+var _texture_graph: TextureGraphEditor
+var _textures_dock: TexturePanel
+var _editing_recipe_id := -1
+var _texture_lib_dirty := false
+var _texture_autosave_timer: Timer
 
 
 func _ready() -> void:
@@ -64,6 +81,7 @@ func _ready() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
 		_flush_autosave()
+		_flush_texture_autosave()
 		get_tree().quit()
 
 
@@ -80,37 +98,12 @@ func _build_ui() -> void:
 	body.add_theme_constant_override(&"separation", 0)
 	root.add_child(body)
 
-	_toolbar = ToolBar.new()
-	_toolbar.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	body.add_child(_toolbar)
+	_draw_view = _build_draw_view()
+	body.add_child(_draw_view)
 
-	# The canvas fills a host Control between the left and right docks.
-	var canvas_host := Control.new()
-	canvas_host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	canvas_host.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	canvas_host.clip_contents = true
-	body.add_child(canvas_host)
-
-	_canvas = CanvasView.new()
-	_canvas.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	canvas_host.add_child(_canvas)
-	_canvas.set_base_cell_px(Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_CANVAS_CELL_PX, SettingsKeys.DEFAULT_CANVAS_CELL_PX))
-	_canvas.set_texture_resolver(_texture_library, _texture_baker)
-
-	var right := PanelContainer.new()
-	right.custom_minimum_size = Vector2(250, 0)
-	body.add_child(right)
-	var right_vb := VBoxContainer.new()
-	right.add_child(right_vb)
-	_layers = LayersPanel.new()
-	_layers.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	right_vb.add_child(_layers)
-	_colors = ColorPanel.new()
-	right_vb.add_child(_colors)
-	_textures = TexturePanel.new()
-	right_vb.add_child(_textures)
-	_reference = ReferencePanel.new()
-	right_vb.add_child(_reference)
+	_textures_view = _build_textures_view()
+	_textures_view.visible = false
+	body.add_child(_textures_view)
 
 	_status = StatusBar.new()
 	root.add_child(_status)
@@ -126,10 +119,6 @@ func _build_ui() -> void:
 	_shape_picker = ShapePickerPopup.new()
 	add_child(_shape_picker)
 	_shape_picker.shape_chosen.connect(_on_shape_chosen)
-
-	_texture_editor = TextureEditorDialog.new()
-	add_child(_texture_editor)
-	_texture_editor.recipe_saved.connect(_on_texture_recipe_saved)
 
 	_shortcuts_dialog = ShortcutsDialog.new()
 	add_child(_shortcuts_dialog)
@@ -166,9 +155,15 @@ func _build_ui() -> void:
 	_textures.refresh(_texture_library)
 	_textures.set_active(Settings.get_int(SettingsKeys.SECTION_TEXTURE, SettingsKeys.TEXTURE_ACTIVE_RECIPE, -1))
 	_textures.recipe_selected.connect(_on_texture_recipe_selected)
-	_textures.recipe_edit_requested.connect(_on_texture_edit_requested)
+	_textures.recipe_edit_requested.connect(_edit_texture)
 	_textures.recipe_delete_requested.connect(_on_texture_recipe_delete_requested)
-	_textures.new_texture_requested.connect(_on_texture_new_requested)
+	_textures.new_texture_requested.connect(_new_texture)
+	_textures_dock.refresh(_texture_library)
+	_textures_dock.recipe_selected.connect(_edit_texture)
+	_textures_dock.recipe_edit_requested.connect(_edit_texture)
+	_textures_dock.recipe_delete_requested.connect(_on_texture_recipe_delete_requested)
+	_textures_dock.new_texture_requested.connect(_new_texture)
+	_texture_graph.changed.connect(_on_texture_graph_changed)
 	_reference.reference_visibility_changed.connect(_on_ref_visibility)
 	_reference.opacity_changed.connect(_on_ref_opacity)
 	_reference.clear_requested.connect(_on_ref_clear)
@@ -181,10 +176,87 @@ func _build_ui() -> void:
 	_layers.reorder_requested.connect(_on_layer_reorder)
 
 
+## The SVG drawing workspace: left tool column, central canvas, right dock (Layers/Color/Texture
+## picker/Reference) — everything the app showed before the Textures workspace existed.
+func _build_draw_view() -> HBoxContainer:
+	var view := HBoxContainer.new()
+	view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	view.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	view.add_theme_constant_override(&"separation", 0)
+
+	_toolbar = ToolBar.new()
+	_toolbar.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	view.add_child(_toolbar)
+
+	# The canvas fills a host Control between the left and right docks.
+	var canvas_host := Control.new()
+	canvas_host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	canvas_host.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	canvas_host.clip_contents = true
+	view.add_child(canvas_host)
+
+	_canvas = CanvasView.new()
+	_canvas.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	canvas_host.add_child(_canvas)
+	_canvas.set_base_cell_px(Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_CANVAS_CELL_PX, SettingsKeys.DEFAULT_CANVAS_CELL_PX))
+	_canvas.set_texture_resolver(_texture_library, _texture_baker)
+
+	var right := PanelContainer.new()
+	right.custom_minimum_size = Vector2(250, 0)
+	view.add_child(right)
+	var right_vb := VBoxContainer.new()
+	right.add_child(right_vb)
+	_layers = LayersPanel.new()
+	_layers.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right_vb.add_child(_layers)
+	_colors = ColorPanel.new()
+	right_vb.add_child(_colors)
+	_textures = TexturePanel.new()
+	right_vb.add_child(_textures)
+	_reference = ReferencePanel.new()
+	right_vb.add_child(_reference)
+
+	return view
+
+
+## The Textures workspace (ribbon-toggled): a node-graph editor for the active recipe, plus its
+## own recipe-list dock (the same TexturePanel component the draw view uses for paint-picking) —
+## click a row or its ✎ to load that recipe into the graph editor, "New texture…" creates+loads a
+## blank one. Edits autosave straight into the (game-wide) TextureLibrary — see TextureGraphEditor.
+func _build_textures_view() -> HBoxContainer:
+	var view := HBoxContainer.new()
+	view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	view.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	view.add_theme_constant_override(&"separation", 0)
+
+	_texture_graph = TextureGraphEditor.new()
+	view.add_child(_texture_graph)
+
+	var right := PanelContainer.new()
+	right.custom_minimum_size = Vector2(250, 0)
+	view.add_child(right)
+	var right_vb := VBoxContainer.new()
+	right.add_child(right_vb)
+	_textures_dock = TexturePanel.new()
+	_textures_dock.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right_vb.add_child(_textures_dock)
+
+	return view
+
+
 func _build_file_bar() -> PanelContainer:
 	var bar := PanelContainer.new()
 	var hb := HBoxContainer.new()
 	bar.add_child(hb)
+
+	var view_group := ButtonGroup.new()
+	_draw_btn = _view_button("Draw", view_group, func() -> void: _set_view(false))
+	_draw_btn.button_pressed = true
+	hb.add_child(_draw_btn)
+	_tex_btn = _view_button("Textures", view_group, func() -> void: _set_view(true))
+	hb.add_child(_tex_btn)
+	hb.add_child(VSeparator.new())
+
 	hb.add_child(_file_button("New", _new))
 	hb.add_child(_file_button("Open", _open))
 	hb.add_child(_file_button("Save As", _save_as))
@@ -194,6 +266,31 @@ func _build_file_bar() -> PanelContainer:
 	_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	hb.add_child(_name_label)
 	return bar
+
+
+## A ribbon workspace-switch toggle — accent-highlighted when active, like ToolBar's tool buttons.
+func _view_button(text: String, group: ButtonGroup, cb: Callable) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.toggle_mode = true
+	b.button_group = group
+	b.focus_mode = Control.FOCUS_NONE
+	b.add_theme_stylebox_override(&"pressed", ThemeProvider.make_tool_active_style())
+	b.add_theme_stylebox_override(&"hover_pressed", ThemeProvider.make_tool_active_style())
+	b.pressed.connect(cb)
+	return b
+
+
+## Switches the central+docked area between the Draw workspace (canvas + tool column + Layers/
+## Color/Texture-pick/Reference dock) and the Textures workspace (node-graph editor + recipe-list
+## dock). Entering Textures with nothing loaded yet auto-loads the first library recipe, if any.
+func _set_view(textures: bool) -> void:
+	_draw_view.visible = not textures
+	_textures_view.visible = textures
+	_draw_btn.button_pressed = not textures
+	_tex_btn.button_pressed = textures
+	if textures and _editing_recipe_id == -1 and _texture_library.size() > 0:
+		_edit_texture(_texture_library.ids()[0])
 
 
 func _build_dialogs() -> void:
@@ -251,6 +348,12 @@ func _setup_autosave() -> void:
 	_autosave_timer.wait_time = AUTOSAVE_DELAY_SEC
 	add_child(_autosave_timer)
 	_autosave_timer.timeout.connect(_flush_autosave)
+
+	_texture_autosave_timer = Timer.new()
+	_texture_autosave_timer.one_shot = true
+	_texture_autosave_timer.wait_time = AUTOSAVE_DELAY_SEC
+	add_child(_texture_autosave_timer)
+	_texture_autosave_timer.timeout.connect(_flush_texture_autosave)
 
 
 func _new_document() -> void:
@@ -809,50 +912,80 @@ func _on_texture_recipe_selected(id: int) -> void:
 	DebugLog.line("[texture] active recipe -> %s" % r.name)
 
 
+## ✕ on a recipe row deletes it outright — always saved immediately (not debounced), like the
+## old Save-gated flow did. If the deleted recipe is the one open in the graph editor, the editor
+## drops back to its empty state rather than going on editing an orphaned object.
 func _on_texture_recipe_delete_requested(id: int) -> void:
 	_texture_library.remove(id)
 	_texture_baker.invalidate(id)
+	if _editing_recipe_id == id:
+		_editing_recipe_id = -1
+		_texture_graph.clear()
+	_texture_autosave_timer.stop()
+	_texture_lib_dirty = false
 	_save_texture_library()
 	_textures.refresh(_texture_library)
+	_textures_dock.refresh(_texture_library)
+	_canvas.queue_redraw()
 
 
-## "New texture…": opens the node-graph editor on a blank draft (a bare UV -> Output skeleton) —
-## nothing is added to the library until Save (see _on_texture_recipe_saved).
-func _on_texture_new_requested() -> void:
-	var draft := TextureRecipe.new(-1, "New texture", Color(0.5, 0.5, 0.5, 1.0), 32.0)
-	var uv := draft.graph.add_node(TextureNodeTypes.TYPE_UV)
-	draft.graph.add_node(TextureNodeTypes.TYPE_OUTPUT, {}, Vector2(220, 0))
-	_texture_editor.edit(draft, _texture_library, _texture_baker, true)
-	DebugLog.line("[texture] new draft (uv node n%d)" % uv)
+## "New texture…" (from either dock): adds a blank draft straight into the (game-wide) library —
+## a bare UV -> Output skeleton — and switches to the Textures workspace to edit it. No clone/Save
+## step now; the recipe is live in the library from the moment it's created.
+func _new_texture() -> void:
+	var id := _texture_library.add("New texture", _free_marker_color(), 32.0)
+	var r := _texture_library.get_recipe(id)
+	r.graph.add_node(TextureNodeTypes.TYPE_UV)
+	r.graph.add_node(TextureNodeTypes.TYPE_OUTPUT, {}, Vector2(220, 0))
+	_mark_texture_dirty()
+	_textures.refresh(_texture_library)
+	_textures_dock.refresh(_texture_library)
+	_edit_texture(id)
+	DebugLog.line("[texture] new recipe #%d" % id)
 
 
-func _on_texture_edit_requested(id: int) -> void:
+func _free_marker_color() -> Color:
+	for c in _NEW_RECIPE_PALETTE:
+		if _texture_library.is_marker_available(c):
+			return c
+	var c := Color(randf(), randf(), randf())  # palette exhausted (unlikely) — hunt for a free spot
+	while not _texture_library.is_marker_available(c):
+		c = Color(randf(), randf(), randf())
+	return c
+
+
+## Loads `id` into the embedded graph editor and switches to the Textures workspace — used by both
+## docks' row-click/✎ and by "New texture…".
+func _edit_texture(id: int) -> void:
 	var r := _texture_library.get_recipe(id)
 	if r == null:
 		return
-	_texture_editor.edit(r, _texture_library, _texture_baker, false)
+	_editing_recipe_id = id
+	_texture_graph.load_recipe(r, _texture_library, _texture_baker)
+	_textures_dock.set_active(id)
+	_set_view(true)
 
 
-## Commits the editor's working clone: a new draft is added fresh (its graph copied in after, since
-## `TextureLibrary.add` only takes name/marker/tiling); an edit overwrites the existing entry in
-## place. Re-validates the marker color (the dialog already gates Save on this, but the shell
-## double-checks before touching the library, same as the old add-row flow did).
-func _on_texture_recipe_saved(recipe: TextureRecipe, is_new: bool) -> void:
-	if is_new:
-		if not _texture_library.is_marker_available(recipe.marker_color):
-			DebugLog.line("[texture] marker color collides with an existing recipe, save rejected")
-			return
-		var id := _texture_library.add(recipe.name, recipe.marker_color, recipe.tiling)
-		_texture_library.get_recipe(id).graph.from_json(recipe.graph.to_json())
-	else:
-		if not _texture_library.is_marker_available(recipe.marker_color, recipe.id):
-			DebugLog.line("[texture] marker color collides with an existing recipe, save rejected")
-			return
-		_texture_library.replace(recipe)
-		_texture_baker.invalidate(recipe.id)
-	_save_texture_library()
+## TextureGraphEditor.changed: a node/param/field edit landed on the live library recipe — re-bake,
+## refresh both recipe docks (name/marker swatch may have changed), repaint any canvas face using
+## this marker, and schedule the debounced library write.
+func _on_texture_graph_changed(id: int) -> void:
+	_texture_baker.invalidate(id)
 	_textures.refresh(_texture_library)
-	DebugLog.line("[texture] saved %s" % recipe.name)
+	_textures_dock.refresh(_texture_library)
+	_canvas.queue_redraw()
+	_mark_texture_dirty()
+
+
+func _mark_texture_dirty() -> void:
+	_texture_lib_dirty = true
+	_texture_autosave_timer.start()
+
+
+func _flush_texture_autosave() -> void:
+	if _texture_lib_dirty:
+		_save_texture_library()
+		_texture_lib_dirty = false
 
 
 func _save_texture_library() -> void:

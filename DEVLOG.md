@@ -5,6 +5,47 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-06-27 — Textures workspace: ribbon Draw/Textures switch replaces the modal node-graph dialog
+
+Promoted the node-graph texture editor (phase 3, below) from a modal popup to a full workspace.
+A top-ribbon `[Draw][Textures]` toggle (`EditorShell._build_file_bar`/`_set_view`) swaps the
+central+docked area between the normal SVG drawing view (toolbar + canvas + Layers/Color/Texture-
+pick/Reference dock, now built by `_build_draw_view`) and a new Textures view
+(`_build_textures_view`): a full-area node-graph editor plus its own `TexturePanel` recipe-list
+dock. Both views are built once and just toggle `visible` — switching back to Draw and returning
+to Textures later resumes exactly where the graph editor was (scroll/zoom, in-flight edits), since
+nothing is freed.
+
+**`TextureEditorDialog` → `TextureGraphEditor`** (`ui/texture_editor_dialog.gd` renamed to
+`ui/texture_graph_editor.gd`): root changed from `PopupPanel` to `VBoxContainer`, and `edit()`
+(which cloned the recipe via `to_json()`/`from_json()` so Cancel could discard changes) became
+`load_recipe()`, which takes the *live* `TextureRecipe` object already stored in the shell's
+`TextureLibrary` and edits it **in place** — no clone, no Save/Cancel buttons, matching the app's
+existing "no Save button, autosaves" rule for `.svgart` documents. Every mutation (node add/
+connect/disconnect/delete, name/tiling/marker field change) now emits `changed(recipe_id)` instead
+of waiting for a Save click. A colliding marker color reverts the picker to the recipe's current
+color and shows the warning label, rather than just disabling a Save button — there's no commit
+gate left to hang the check on, so the picker itself enforces `TextureLibrary.MIN_MARKER_DISTANCE`
+synchronously. Added `clear()` (back to an empty-state placeholder label) for when the recipe
+being edited gets deleted out from under the editor.
+
+**Shell wiring** (`main/editor_shell.gd`): `_edit_texture(id)` loads a recipe and switches to the
+Textures view; `_new_texture()` adds a blank UV→Output draft straight into the library (picking a
+free marker color from a small fixed palette, `_free_marker_color`) and opens it the same way.
+`TexturePanel`'s row-click/✎/"New texture…" signals now route through these from *both* docks —
+the Draw view's dock still uses row-click to select the paint-with recipe (unchanged), but ✎/New
+now jump to the Textures workspace instead of popping the old dialog. `_on_texture_graph_changed`
+(the `changed` handler) re-bakes the `TextureBaker` cache, refreshes both `TexturePanel`s, repaints
+the canvas, and starts a second debounced autosave timer (`_texture_autosave_timer`, mirroring the
+document's `_autosave_timer`) that flushes the whole library to `texture_library.json` after
+`AUTOSAVE_DELAY_SEC` of inactivity — flushed immediately on row-delete and on app close, same as
+the document autosave.
+
+No new keyboard shortcut was added for the ribbon switch (mouse-only, like the file-bar buttons
+already were).
+
+---
+
 ## 2026-06-27 — Texturized colors, phase 1: pure model + shader codegen + export contract
 
 Started the "Texturized colors" `TODO.md` item: special "marker" colors that the *stronghold* game

@@ -1,10 +1,11 @@
 class_name TexturePanel
 extends VBoxContainer
-## Minimal recipe list: click a row to paint with it (the shell writes its marker color into
-## ToolContext.color, the same path PaintTool already uses for a flat color — see CLAUDE.md
-## "Texturized colors"), Edit opens the node-graph editor (TextureEditorDialog) on it, ✕ deletes
-## it, and "New texture…" opens the editor on a blank draft. Name/marker-color/tiling fields live
-## in the editor dialog now, not here.
+## Minimal recipe list, reused in two places (see CLAUDE.md "Texturized colors"): the Draw
+## workspace's dock, where a row click paints with it (the shell writes its marker color into
+## ToolContext.color, the same path PaintTool already uses for a flat color), and the Textures
+## workspace's dock, where a row click or its ✎ loads the recipe into the embedded
+## TextureGraphEditor. ✕ deletes it; "New texture…" creates a blank draft and loads it for editing
+## in both places. Name/marker-color/tiling fields live in the graph editor, not here.
 
 signal recipe_selected(id: int)
 signal recipe_edit_requested(id: int)
