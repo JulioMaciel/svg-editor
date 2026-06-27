@@ -935,8 +935,8 @@ func _on_texture_recipe_delete_requested(id: int) -> void:
 func _new_texture() -> void:
 	var id := _texture_library.add("New texture", _free_marker_color(), 32.0)
 	var r := _texture_library.get_recipe(id)
-	r.graph.add_node(TextureNodeTypes.TYPE_UV)
-	r.graph.add_node(TextureNodeTypes.TYPE_OUTPUT, {}, Vector2(220, 0))
+	r.graph.add_node(TextureNodeTypes.TYPE_UV, {}, Vector2(40, 80))
+	r.graph.add_node(TextureNodeTypes.TYPE_OUTPUT, {}, Vector2(340, 80))
 	_mark_texture_dirty()
 	_textures.refresh(_texture_library)
 	_textures_dock.refresh(_texture_library)
