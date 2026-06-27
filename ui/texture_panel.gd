@@ -1,19 +1,17 @@
 class_name TexturePanel
 extends VBoxContainer
-## Minimal texture-recipe picker: select a recipe to paint with (the shell writes its marker color
-## into ToolContext.color, the same path PaintTool already uses for a flat color — see CLAUDE.md
-## "Texturized colors"), plus a bare-bones "add a recipe" row so there's something paintable before
-## the node-graph editor (a later phase) exists. A newly-added recipe's pattern graph is seeded by
-## the shell, not here — this panel only collects name/marker-color/tiling and lists/deletes.
+## Minimal recipe list: click a row to paint with it (the shell writes its marker color into
+## ToolContext.color, the same path PaintTool already uses for a flat color — see CLAUDE.md
+## "Texturized colors"), Edit opens the node-graph editor (TextureEditorDialog) on it, ✕ deletes
+## it, and "New texture…" opens the editor on a blank draft. Name/marker-color/tiling fields live
+## in the editor dialog now, not here.
 
 signal recipe_selected(id: int)
-signal recipe_add_requested(name: String, marker_color: Color, tiling: float)
+signal recipe_edit_requested(id: int)
 signal recipe_delete_requested(id: int)
+signal new_texture_requested
 
 var _list := VBoxContainer.new()
-var _name_edit := LineEdit.new()
-var _color_btn := ColorPickerButton.new()
-var _tiling_spin := SpinBox.new()
 var _active_id := -1
 
 
@@ -22,23 +20,11 @@ func _ready() -> void:
 	add_child(ThemeProvider.make_header("Textures"))
 	add_child(_list)
 
-	var add_row := HBoxContainer.new()
-	_name_edit.placeholder_text = "Name"
-	_name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	add_row.add_child(_name_edit)
-	_color_btn.custom_minimum_size = Vector2(28, 0)
-	_color_btn.color = Color.WHITE
-	add_row.add_child(_color_btn)
-	_tiling_spin.min_value = 1
-	_tiling_spin.max_value = 512
-	_tiling_spin.value = 32
-	add_row.add_child(_tiling_spin)
-	var add_btn := Button.new()
-	add_btn.text = "+"
-	add_btn.focus_mode = Control.FOCUS_NONE
-	add_btn.pressed.connect(_on_add_pressed)
-	add_row.add_child(add_btn)
-	add_child(add_row)
+	var new_btn := Button.new()
+	new_btn.text = "New texture…"
+	new_btn.focus_mode = Control.FOCUS_NONE
+	new_btn.pressed.connect(func() -> void: new_texture_requested.emit())
+	add_child(new_btn)
 
 
 ## Rebuilds the recipe list from `library` (call after any add/remove/external change).
@@ -48,6 +34,7 @@ func refresh(library: TextureLibrary) -> void:
 	for r in library.recipes():
 		var row := _Row.new(r)
 		row.selected.connect(_on_row_selected)
+		row.edit_pressed.connect(_on_row_edit)
 		row.delete_pressed.connect(_on_row_delete)
 		_list.add_child(row)
 	_apply_active_highlight()
@@ -63,16 +50,12 @@ func _on_row_selected(id: int) -> void:
 	recipe_selected.emit(id)
 
 
+func _on_row_edit(id: int) -> void:
+	recipe_edit_requested.emit(id)
+
+
 func _on_row_delete(id: int) -> void:
 	recipe_delete_requested.emit(id)
-
-
-func _on_add_pressed() -> void:
-	var n := _name_edit.text.strip_edges()
-	if n.is_empty():
-		return
-	recipe_add_requested.emit(n, _color_btn.color, float(_tiling_spin.value))
-	_name_edit.text = ""
 
 
 func _apply_active_highlight() -> void:
@@ -81,10 +64,11 @@ func _apply_active_highlight() -> void:
 		r.modulate = ThemeProvider.COLOR_ACCENT if r.recipe_id == _active_id else Color.WHITE
 
 
-## One recipe row: a marker-color swatch, its name, and a delete button. Owns its own click
-## handling (rather than relying on container input bubbling) — mirrors LayersPanel._Row.
+## One recipe row: a marker-color swatch, its name, an edit button, and a delete button. Owns its
+## own click handling (rather than relying on container input bubbling) — mirrors LayersPanel._Row.
 class _Row extends HBoxContainer:
 	signal selected(id: int)
+	signal edit_pressed(id: int)
 	signal delete_pressed(id: int)
 	var recipe_id: int = -1
 
@@ -100,6 +84,11 @@ class _Row extends HBoxContainer:
 		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(label)
+		var edit_btn := Button.new()
+		edit_btn.text = "✎"
+		edit_btn.focus_mode = Control.FOCUS_NONE
+		edit_btn.pressed.connect(func() -> void: edit_pressed.emit(recipe_id))
+		add_child(edit_btn)
 		var del := Button.new()
 		del.text = "✕"
 		del.focus_mode = Control.FOCUS_NONE

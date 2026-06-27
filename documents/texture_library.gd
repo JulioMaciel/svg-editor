@@ -23,6 +23,13 @@ func remove(id: int) -> void:
 	_recipes.erase(id)
 
 
+## Overwrites the recipe stored under `recipe.id` (TextureEditorDialog saves an edited clone back
+## through this) — a no-op if that id isn't present.
+func replace(recipe: TextureRecipe) -> void:
+	if _recipes.has(recipe.id):
+		_recipes[recipe.id] = recipe
+
+
 func get_recipe(id: int) -> TextureRecipe:
 	return _recipes.get(id)
 

@@ -25,21 +25,30 @@ Not started until explicitly discussed and planned. See `CLAUDE.md` for standing
 - Color palette management (named swatches, recent colors).
 - Export preview (rasterized thumbnail of the SVG as the game will see it).
 
-## Texturized colors — IN PROGRESS (phases 1-2 done, see DEVLOG 2026-06-27 x2)
+## Texturized colors — feature-complete (phases 1-3 done, see DEVLOG 2026-06-27 x3)
 
 Special "marker" colors paint as a procedural texture (grass, wood, …) in the *stronghold* game via
-one shared shader; a built-in node-graph panel lets the user design recipes. Plan:
+one shared shader, designed in a built-in node-graph editor (`TextureEditorDialog`). Plan:
 `C:\Users\User\.claude\plans\plan-the-texturized-colors-synchronous-origami.md`.
 
 - **Phase 1 (done):** pure model + GLSL codegen + export contract — `TextureNodeTypes`,
   `TextureGraph`, `TextureRecipe`, `TextureLibrary`, `ShaderCodegen`, `TextureExport`,
-  `TextureLibraryIO`. No UI yet.
+  `TextureLibraryIO`.
 - **Phase 2 (done):** `TextureBaker` (SubViewport bakes a recipe to a tiling `ImageTexture`),
-  `CanvasView` live textured-face preview, a minimal select-to-paint `TexturePanel`, shell wiring +
-  export step. Every new recipe still gets the same placeholder checker graph (no authoring UI yet).
-- **Phase 3 (next):** the node-graph editor dialog (`GraphEdit`-based) — create/edit/delete recipes,
-  param widgets per node, live preview, marker-color assignment. Replaces `TexturePanel`'s/shell's
-  placeholder-checker-graph stopgap.
+  `CanvasView` live textured-face preview, shell wiring + export step.
+- **Phase 3 (done):** `TextureEditorDialog` (`GraphEdit`-based node editor) + `TextureNodeUI` — the
+  full create/edit/delete-recipe flow with live preview and marker-color collision checking.
+  `TexturePanel` is now just the select-to-paint list + entry points into the editor.
+
+### Follow-ups (polish-tier, not blocking)
+- Flat-vs-marker-color collision warning in the plain `ColorPanel` (painting a flat color that
+  happens to match a registered marker would silently render textured instead of flat).
+- Perlin/voronoi noise node types — v1 ships only a simpler tiling-safe `value_noise` hash.
+- Node-graph layout isn't persisted across edits (`TextureGraph.NodeEntry.position` is read on open
+  but never updated from `GraphNode` drags) — every reopen lays nodes out at their creation spot.
+- Optional export step patching the exported `.svg`'s `.import` to lossless + nearest filter (thorvg
+  anti-aliasing / VRAM compression can in theory shift a marker color past the shader's epsilon).
+- Edge-stroke textures (ties into "Border lines" below) — today only face fills can be textured.
 - **Phase 4 / follow-ups:** flat-vs-marker-color collision warning in the plain `ColorPanel`;
   perlin/voronoi noise node types (v1 ships a simpler tiling-safe value-noise only); optional export
   step that patches the `.svg`'s `.import` to lossless + nearest filter (thorvg AA / VRAM

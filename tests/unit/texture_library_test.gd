@@ -37,6 +37,24 @@ func test_remove() -> void:
 	assert_eq(lib.size(), 0)
 
 
+func test_replace_overwrites_existing_recipe() -> void:
+	var lib := TextureLibrary.new()
+	var id := lib.add("Grass", Color.GREEN)
+	var edited := TextureRecipe.new(id, "Lush Grass", Color.GREEN, 64.0)
+	edited.graph.add_node(TextureNodeTypes.TYPE_OUTPUT)
+	lib.replace(edited)
+	var stored := lib.get_recipe(id)
+	assert_eq(stored.name, "Lush Grass")
+	assert_eq(stored.tiling, 64.0)
+	assert_eq(stored.graph.nodes.size(), 1)
+
+
+func test_replace_is_noop_for_unknown_id() -> void:
+	var lib := TextureLibrary.new()
+	lib.replace(TextureRecipe.new(999, "Ghost", Color.WHITE))
+	assert_null(lib.get_recipe(999))
+
+
 func test_json_round_trip() -> void:
 	var lib := TextureLibrary.new()
 	lib.add("Grass", Color(0.2, 0.6, 0.2, 1.0), 16.0)

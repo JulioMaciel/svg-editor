@@ -30,6 +30,7 @@ var _toolbar: ToolBar
 var _layers: LayersPanel
 var _colors: ColorPanel
 var _textures: TexturePanel
+var _texture_editor: TextureEditorDialog
 var _reference: ReferencePanel
 var _texture_baker: TextureBaker
 var _texture_library: TextureLibrary
@@ -126,6 +127,10 @@ func _build_ui() -> void:
 	add_child(_shape_picker)
 	_shape_picker.shape_chosen.connect(_on_shape_chosen)
 
+	_texture_editor = TextureEditorDialog.new()
+	add_child(_texture_editor)
+	_texture_editor.recipe_saved.connect(_on_texture_recipe_saved)
+
 	_shortcuts_dialog = ShortcutsDialog.new()
 	add_child(_shortcuts_dialog)
 	_shortcuts_dialog.setup(_shortcuts)
@@ -161,8 +166,9 @@ func _build_ui() -> void:
 	_textures.refresh(_texture_library)
 	_textures.set_active(Settings.get_int(SettingsKeys.SECTION_TEXTURE, SettingsKeys.TEXTURE_ACTIVE_RECIPE, -1))
 	_textures.recipe_selected.connect(_on_texture_recipe_selected)
-	_textures.recipe_add_requested.connect(_on_texture_recipe_add_requested)
+	_textures.recipe_edit_requested.connect(_on_texture_edit_requested)
 	_textures.recipe_delete_requested.connect(_on_texture_recipe_delete_requested)
+	_textures.new_texture_requested.connect(_on_texture_new_requested)
 	_reference.reference_visibility_changed.connect(_on_ref_visibility)
 	_reference.opacity_changed.connect(_on_ref_opacity)
 	_reference.clear_requested.connect(_on_ref_clear)
@@ -803,20 +809,6 @@ func _on_texture_recipe_selected(id: int) -> void:
 	DebugLog.line("[texture] active recipe -> %s" % r.name)
 
 
-## Adds a recipe with a placeholder checker graph (the node-graph editor to actually design one is
-## a later phase — see TODO.md) so it's immediately paintable/bakeable. Rejects a marker color too
-## close to an existing one (the shared game shader matches by color within an epsilon).
-func _on_texture_recipe_add_requested(name: String, marker_color: Color, tiling: float) -> void:
-	if not _texture_library.is_marker_available(marker_color):
-		DebugLog.line("[texture] marker color collides with an existing recipe, rejected")
-		return
-	var id := _texture_library.add(name, marker_color, tiling)
-	_seed_placeholder_graph(_texture_library.get_recipe(id))
-	_save_texture_library()
-	_textures.refresh(_texture_library)
-	DebugLog.line("[texture] added %s" % name)
-
-
 func _on_texture_recipe_delete_requested(id: int) -> void:
 	_texture_library.remove(id)
 	_texture_baker.invalidate(id)
@@ -824,13 +816,43 @@ func _on_texture_recipe_delete_requested(id: int) -> void:
 	_textures.refresh(_texture_library)
 
 
-func _seed_placeholder_graph(r: TextureRecipe) -> void:
-	var uv := r.graph.add_node(TextureNodeTypes.TYPE_UV)
-	var checker := r.graph.add_node(TextureNodeTypes.TYPE_CHECKER,
-		{&"color_a": r.marker_color.darkened(0.3), &"color_b": r.marker_color.lightened(0.2)})
-	var output := r.graph.add_node(TextureNodeTypes.TYPE_OUTPUT)
-	r.graph.connect_input(checker, &"uv", uv)
-	r.graph.connect_input(output, &"color", checker)
+## "New texture…": opens the node-graph editor on a blank draft (a bare UV -> Output skeleton) —
+## nothing is added to the library until Save (see _on_texture_recipe_saved).
+func _on_texture_new_requested() -> void:
+	var draft := TextureRecipe.new(-1, "New texture", Color(0.5, 0.5, 0.5, 1.0), 32.0)
+	var uv := draft.graph.add_node(TextureNodeTypes.TYPE_UV)
+	draft.graph.add_node(TextureNodeTypes.TYPE_OUTPUT, {}, Vector2(220, 0))
+	_texture_editor.edit(draft, _texture_library, _texture_baker, true)
+	DebugLog.line("[texture] new draft (uv node n%d)" % uv)
+
+
+func _on_texture_edit_requested(id: int) -> void:
+	var r := _texture_library.get_recipe(id)
+	if r == null:
+		return
+	_texture_editor.edit(r, _texture_library, _texture_baker, false)
+
+
+## Commits the editor's working clone: a new draft is added fresh (its graph copied in after, since
+## `TextureLibrary.add` only takes name/marker/tiling); an edit overwrites the existing entry in
+## place. Re-validates the marker color (the dialog already gates Save on this, but the shell
+## double-checks before touching the library, same as the old add-row flow did).
+func _on_texture_recipe_saved(recipe: TextureRecipe, is_new: bool) -> void:
+	if is_new:
+		if not _texture_library.is_marker_available(recipe.marker_color):
+			DebugLog.line("[texture] marker color collides with an existing recipe, save rejected")
+			return
+		var id := _texture_library.add(recipe.name, recipe.marker_color, recipe.tiling)
+		_texture_library.get_recipe(id).graph.from_json(recipe.graph.to_json())
+	else:
+		if not _texture_library.is_marker_available(recipe.marker_color, recipe.id):
+			DebugLog.line("[texture] marker color collides with an existing recipe, save rejected")
+			return
+		_texture_library.replace(recipe)
+		_texture_baker.invalidate(recipe.id)
+	_save_texture_library()
+	_textures.refresh(_texture_library)
+	DebugLog.line("[texture] saved %s" % recipe.name)
 
 
 func _save_texture_library() -> void:

@@ -112,6 +112,65 @@ pattern (today every new recipe gets the same placeholder checker graph).
 
 ---
 
+## 2026-06-27 — Texturized colors, phase 3: node-graph editor
+
+Replaces the placeholder-checker-graph stopgap from phase 2 with the real built-in texture-maker:
+a `GraphEdit`-based dialog to actually design a recipe's pattern. `TextureNodeTypes`/`TextureGraph`/
+`ShaderCodegen` (phase 1) needed no changes — they were already designed for this.
+
+- **`ui/texture_node_ui.gd`** (`TextureNodeUI extends GraphNode`): builds one `GraphNode` from a
+  `TextureGraph.NodeEntry` + its `TextureNodeTypes.NodeTypeDef` — a fixed row order
+  `[output, input.., param..]` (output always row/slot 0, so a connection's `from_port` is always
+  0 and only `to_port` needs mapping back to a named input). Param rows (no port) get a live
+  widget — `ColorPickerButton` for a VEC4 (color) param, `SpinBox` for FLOAT — emitting
+  `param_changed(node_id, param_name, value)` on edit.
+- **`ui/texture_editor_dialog.gd`** (`TextureEditorDialog extends PopupPanel`): hosts the
+  name/marker-color/tiling fields, a small live-preview `TextureRect`, a node-type palette (one
+  "+ Label" button per `TextureNodeTypes.ids()`), and the `GraphEdit` itself. `edit(recipe,
+  library, baker, is_new)` clones the recipe (`TextureRecipe.from_json(recipe.to_json())`) so
+  Cancel discards every change; Save validates (non-empty name, marker color not colliding —
+  `TextureLibrary.is_marker_available`) and emits `recipe_saved(recipe, is_new)`. `GraphEdit`'s
+  `connection_request`/`disconnection_request`/`delete_nodes_request` signals translate straight
+  into `TextureGraph.connect_input`/`disconnect_input`/`remove_node` calls (mapping `to_port - 1`
+  to the target node type's `def.inputs[idx].name`), then resync the visual via `connect_node`/
+  `disconnect_node` or a full `_rebuild_graph_edit()`. Live preview reuses the shell's
+  `TextureBaker` **under the same recipe id** as the original (not a separate scratch id), so the
+  dialog and the canvas share one cache entry — editing live-updates what's already painted.
+  **Gotcha hit:** `GraphEdit` owns its own internal furniture child (`_connection_layer`) that
+  shows up in a plain `get_children()` call — `_rebuild_graph_edit()`'s clear-and-rebuild loop had
+  to filter to `is TextureNodeUI` instead of freeing every child, or it was tearing down GraphEdit's
+  own connection-line renderer on every edit.
+- **`documents/texture_library.gd`**: added `replace(recipe)` (overwrites the stored recipe by id;
+  no-op if that id isn't present) — how a saved edit gets committed back.
+- **`ui/texture_panel.gd`**: dropped the inline name/marker-color/tiling/+ add row (that's the
+  dialog's job now); each row gets an Edit (✎) button (`recipe_edit_requested`) alongside the
+  existing select/delete; a single "New texture…" button (`new_texture_requested`, no args — the
+  dialog collects the new recipe's fields) replaces it.
+- **`main/editor_shell.gd`**: `_on_texture_new_requested` opens the editor on a throwaway draft
+  (`id = -1`, a bare `UV -> Output` skeleton so there's something to wire immediately) — nothing
+  touches the library until Save. `_on_texture_recipe_saved` does the two different commits: a new
+  draft calls `TextureLibrary.add()` (which only takes name/marker/tiling) then copies the
+  designed graph in via JSON; an edit calls `TextureLibrary.replace()` directly and invalidates that
+  recipe's bake. Both re-validate the marker color before writing (defense in depth — the dialog
+  already gates Save on this).
+- Tests: `texture_node_ui_test.gd` (row/slot layout, param-widget signal), `texture_editor_dialog_test.gd`
+  (add/connect/disconnect/delete on the working graph, save emits committed fields, marker collision
+  disables Save — baker always passed as `null` so these never touch real shader compilation, same
+  reasoning as `texture_baker_test.gd`), rewritten `texture_panel_test.gd`, `+replace` in
+  `texture_library_test.gd` — 14 new tests (260 total). **Gotcha hit (test-writing, not project
+  code):** a lambda closing over a local `int` counter (`var got := 0; ... func(): got += 1`)
+  silently fails — GDScript closures capture primitives by value, not by reference; the existing
+  `var got: Array = []; got.append(...)` idiom used throughout this suite works because Array is a
+  reference type. Stick to that idiom for future signal-capture assertions.
+
+Texturized colors is now feature-complete end to end: paint a marker color (via the node-graph
+editor or by picking an existing recipe), see the real procedural pattern live on the canvas, export
+writes the `.svg` (marker color in `fill`) plus the shared `textures.gdshader` +
+`texture_registry.json` to the game's assets folder. Remaining follow-ups are polish-tier — see
+`TODO.md`.
+
+---
+
 ## 2026-06-27 — Autosave replaces the Save button
 
 Removed the explicit "Save" action from the UI; the editor now saves on its own.
