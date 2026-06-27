@@ -5,6 +5,29 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-06-27 — Textures workspace UI/UX cleanup
+
+Follow-up polish on the Textures workspace after the ribbon switch.
+
+- **Header no longer stretches half-empty.** `TextureGraphEditor._ready` was rebuilt around two
+  small builders (`_build_header`, `_build_palette`). The name/marker/tiling row now lives in a
+  `PanelContainer` bar with `size_flags_vertical = SHRINK_BEGIN`, and the warning + palette get the
+  same shrink-begin flag — so header furniture hugs the top at natural height and only the
+  `GraphEdit` canvas (`EXPAND_FILL`) grows. The previous bar relied on default `SIZE_FILL` and
+  could read as a tall blank band above the node graph.
+- **Node palette wraps** (`HBoxContainer` → `HFlowContainer`, with a leading "Add node:" label) so
+  all 13 `+ Type` buttons stay visible/reachable on a narrow editor instead of clipping off-right.
+- **Preview thumbnail** bumped 36→48 px and labelled, behind a `VSeparator`.
+- **New nodes spawn clear of GraphEdit's built-in top-left zoom toolbar.** Spawn origin moved to
+  `_SPAWN_ORIGIN = (60, 140)` (+`_SPAWN_CASCADE` per node) in `TextureGraphEditor._on_add_node`;
+  the seeded UV→Output skeleton in `EditorShell._new_texture` moved to `(60,160)`/`(380,160)`.
+  Regression test `test_add_node_spawns_clear_of_graph_toolbar` asserts spawn `y > 50`.
+- **Ribbon toggle padding.** `EditorShell._view_button` now pads its accent "pressed" stylebox
+  (content margins 10/10/4/4) so the active workspace button's label keeps the same inset/width as
+  the inactive one (no width jump, no clipped "Draw").
+
+---
+
 ## 2026-06-27 — Textures workspace: ribbon Draw/Textures switch replaces the modal node-graph dialog
 
 Promoted the node-graph texture editor (phase 3, below) from a modal popup to a full workspace.

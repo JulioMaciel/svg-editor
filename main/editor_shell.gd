@@ -275,8 +275,15 @@ func _view_button(text: String, group: ButtonGroup, cb: Callable) -> Button:
 	b.toggle_mode = true
 	b.button_group = group
 	b.focus_mode = Control.FOCUS_NONE
-	b.add_theme_stylebox_override(&"pressed", ThemeProvider.make_tool_active_style())
-	b.add_theme_stylebox_override(&"hover_pressed", ThemeProvider.make_tool_active_style())
+	# Pad the accent style to match a normal button's text inset, so the active toggle's label keeps
+	# the same width/position as the inactive one (no jump, no clipped "Draw" -> "Dra").
+	var active := ThemeProvider.make_tool_active_style()
+	active.content_margin_left = 10.0
+	active.content_margin_right = 10.0
+	active.content_margin_top = 4.0
+	active.content_margin_bottom = 4.0
+	b.add_theme_stylebox_override(&"pressed", active)
+	b.add_theme_stylebox_override(&"hover_pressed", active)
 	b.pressed.connect(cb)
 	return b
 
@@ -935,8 +942,8 @@ func _on_texture_recipe_delete_requested(id: int) -> void:
 func _new_texture() -> void:
 	var id := _texture_library.add("New texture", _free_marker_color(), 32.0)
 	var r := _texture_library.get_recipe(id)
-	r.graph.add_node(TextureNodeTypes.TYPE_UV, {}, Vector2(40, 80))
-	r.graph.add_node(TextureNodeTypes.TYPE_OUTPUT, {}, Vector2(340, 80))
+	r.graph.add_node(TextureNodeTypes.TYPE_UV, {}, Vector2(60, 160))
+	r.graph.add_node(TextureNodeTypes.TYPE_OUTPUT, {}, Vector2(380, 160))
 	_mark_texture_dirty()
 	_textures.refresh(_texture_library)
 	_textures_dock.refresh(_texture_library)

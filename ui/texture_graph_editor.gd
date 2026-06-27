@@ -26,6 +26,12 @@ var _preview := TextureRect.new()
 var _graph_edit := GraphEdit.new()
 
 
+## New nodes spawn here (graph-space) — kept clear of GraphEdit's built-in top-left zoom toolbar so
+## a freshly added node never lands underneath it. Each subsequent add cascades down-right.
+const _SPAWN_ORIGIN := Vector2(60, 140)
+const _SPAWN_CASCADE := Vector2(26, 26)
+
+
 func _ready() -> void:
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -39,61 +45,87 @@ func _ready() -> void:
 
 	_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_content.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_content.add_theme_constant_override(&"separation", 6)
 	_content.visible = false
 	add_child(_content)
 
-	var fields := HBoxContainer.new()
-	fields.custom_minimum_size = Vector2(0, 36)
-	fields.add_theme_constant_override(&"separation", 8)
-
-	fields.add_child(_field_label("Name"))
-	_name_edit.placeholder_text = "Name"
-	_name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_name_edit.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_name_edit.text_changed.connect(_on_name_changed)
-	fields.add_child(_name_edit)
-
-	fields.add_child(_field_label("Marker"))
-	_marker_btn.edit_alpha = true
-	_marker_btn.custom_minimum_size = Vector2(28, 28)
-	_marker_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_marker_btn.color_changed.connect(_on_marker_color_changed)
-	fields.add_child(_marker_btn)
-
-	fields.add_child(_field_label("Tiling"))
-	_tiling_spin.min_value = 1
-	_tiling_spin.max_value = 512
-	_tiling_spin.custom_minimum_size = Vector2(80, 0)
-	_tiling_spin.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_tiling_spin.value_changed.connect(_on_tiling_changed)
-	fields.add_child(_tiling_spin)
-
-	_preview.custom_minimum_size = Vector2(36, 36)
-	_preview.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_preview.stretch_mode = TextureRect.STRETCH_SCALE
-	fields.add_child(_preview)
-	_content.add_child(fields)
+	# Header, warning, and palette hug the top (SHRINK_BEGIN) so they keep their natural height; only
+	# the GraphEdit canvas grows to fill the rest — no stretched, half-empty header bar.
+	_content.add_child(_build_header())
 
 	_warning.add_theme_color_override(&"font_color", Color(1.0, 0.4, 0.4))
+	_warning.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	_content.add_child(_warning)
 
-	var palette := HBoxContainer.new()
-	for type_id in TextureNodeTypes.ids():
-		var def := TextureNodeTypes.get_def(type_id)
-		var btn := Button.new()
-		btn.text = "+ " + def.label
-		btn.focus_mode = Control.FOCUS_NONE
-		btn.pressed.connect(_on_add_node.bind(type_id))
-		palette.add_child(btn)
-	_content.add_child(palette)
+	_content.add_child(_build_palette())
 
-	_graph_edit.custom_minimum_size = Vector2(0, 360)
+	_graph_edit.custom_minimum_size = Vector2(0, 320)
+	_graph_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_graph_edit.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_graph_edit.minimap_enabled = false
 	_graph_edit.connection_request.connect(_on_connection_request)
 	_graph_edit.disconnection_request.connect(_on_disconnection_request)
 	_graph_edit.delete_nodes_request.connect(_on_delete_nodes_request)
 	_content.add_child(_graph_edit)
+
+
+## A fixed-height bar (in a panel, so it reads as a distinct toolbar): name, marker swatch, tiling,
+## and a live preview thumbnail of the baked pattern.
+func _build_header() -> PanelContainer:
+	var panel := PanelContainer.new()
+	panel.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override(&"separation", 8)
+	panel.add_child(hb)
+
+	hb.add_child(_field_label("Name"))
+	_name_edit.placeholder_text = "Name"
+	_name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_name_edit.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_name_edit.text_changed.connect(_on_name_changed)
+	hb.add_child(_name_edit)
+
+	hb.add_child(_field_label("Marker"))
+	_marker_btn.edit_alpha = true
+	_marker_btn.custom_minimum_size = Vector2(40, 28)
+	_marker_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_marker_btn.color_changed.connect(_on_marker_color_changed)
+	hb.add_child(_marker_btn)
+
+	hb.add_child(_field_label("Tiling"))
+	_tiling_spin.min_value = 1
+	_tiling_spin.max_value = 512
+	_tiling_spin.custom_minimum_size = Vector2(80, 0)
+	_tiling_spin.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_tiling_spin.value_changed.connect(_on_tiling_changed)
+	hb.add_child(_tiling_spin)
+
+	hb.add_child(VSeparator.new())
+	hb.add_child(_field_label("Preview"))
+	_preview.custom_minimum_size = Vector2(48, 48)
+	_preview.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_preview.stretch_mode = TextureRect.STRETCH_SCALE
+	hb.add_child(_preview)
+	return panel
+
+
+## The node-type palette as a wrapping row (HFlowContainer) so all the "+ Type" buttons stay visible
+## and reachable instead of clipping off the right edge on a narrow editor.
+func _build_palette() -> Control:
+	var wrap := HFlowContainer.new()
+	wrap.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	var lbl := _field_label("Add node:")
+	lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	wrap.add_child(lbl)
+	for type_id in TextureNodeTypes.ids():
+		var def := TextureNodeTypes.get_def(type_id)
+		var btn := Button.new()
+		btn.text = "+ " + def.label
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.pressed.connect(_on_add_node.bind(type_id))
+		wrap.add_child(btn)
+	return wrap
 
 
 static func _field_label(text: String) -> Label:
@@ -163,8 +195,8 @@ static func _input_index(def: TextureNodeTypes.NodeTypeDef, port_name: StringNam
 func _on_add_node(type_id: StringName) -> void:
 	if _recipe == null:
 		return
-	var cascade := Vector2(24, 24) * _recipe.graph.nodes.size()
-	_recipe.graph.add_node(type_id, {}, _graph_edit.scroll_offset + Vector2(40, 40) + cascade)
+	var cascade := _SPAWN_CASCADE * _recipe.graph.nodes.size()
+	_recipe.graph.add_node(type_id, {}, _graph_edit.scroll_offset + _SPAWN_ORIGIN + cascade)
 	_rebuild_graph_edit()
 	_emit_changed()
 

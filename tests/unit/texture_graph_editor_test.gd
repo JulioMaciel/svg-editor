@@ -33,6 +33,17 @@ func test_add_node_button_adds_to_recipe_and_emits_changed() -> void:
 	assert_eq(got, [1])
 
 
+func test_add_node_spawns_clear_of_graph_toolbar() -> void:
+	# New nodes must land below GraphEdit's built-in top-left zoom toolbar, not under it.
+	var ed := TextureGraphEditor.new()
+	_mount(ed)
+	var recipe := _blank_recipe(1)
+	ed.load_recipe(recipe, TextureLibrary.new(), null)
+	ed._on_add_node(TextureNodeTypes.TYPE_UV)
+	var uv_id := recipe.graph.find_by_type(TextureNodeTypes.TYPE_UV)
+	assert_gt(recipe.graph.get_node(uv_id).position.y, 50.0)
+
+
 func test_connection_request_wires_named_input() -> void:
 	var ed := TextureGraphEditor.new()
 	_mount(ed)
