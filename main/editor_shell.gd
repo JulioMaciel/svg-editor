@@ -15,6 +15,7 @@ var _active_layer: int = 0
 var _current_path := ""
 var _dirty := false
 var _last_g_ms := -100000
+var _last_a_ms := -100000
 var _mirror_on := false  # live Mirror mode: the slave half is rebuilt as a mirror of the master half
 
 var _recolor: RecolorSession
@@ -29,6 +30,7 @@ var _layers: LayersPanel
 var _colors: ColorPanel
 var _reference: ReferencePanel
 var _color_popup: ColorEditPopup
+var _shape_picker: ShapePickerPopup
 var _shortcuts_dialog: ShortcutsDialog
 var _settings_dialog: SettingsDialog
 var _name_label := Label.new()
@@ -102,6 +104,10 @@ func _build_ui() -> void:
 	_color_popup.color_committed.connect(_on_recolor_commit)
 	_color_popup.edit_cancelled.connect(_on_recolor_cancel)
 
+	_shape_picker = ShapePickerPopup.new()
+	add_child(_shape_picker)
+	_shape_picker.shape_chosen.connect(_on_shape_chosen)
+
 	_shortcuts_dialog = ShortcutsDialog.new()
 	add_child(_shortcuts_dialog)
 	_shortcuts_dialog.setup(_shortcuts)
@@ -125,6 +131,7 @@ func _build_ui() -> void:
 
 	_toolbar.action_selected.connect(_on_toolbar)
 	_toolbar.settings_requested.connect(_open_settings)
+	_toolbar.add_options_requested.connect(_open_shape_picker)
 	_toolbar.refresh_keycaps(_shortcuts)
 	_colors.set_defaults(
 		Settings.get_color(SettingsKeys.SECTION_UI, SettingsKeys.UI_PAINT_COLOR, SettingsKeys.DEFAULT_PAINT_COLOR),
@@ -192,6 +199,9 @@ func _setup_tools() -> void:
 	_tools = ToolController.new(_ctx)
 	_tools.connect_canvas(_canvas)
 	_tools.changed.connect(_refresh_tool_ui)
+	_tools.add_tool().shape_type_changed.connect(_on_add_shape_type_changed)
+	_tools.add_tool().set_shape_type(Settings.get_int(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_ADD_SHAPE, ShapeTypes.Type.SQUARE))
+	_toolbar.set_add_shape_glyph(_tools.add_tool().shape_type)
 	_refresh_tool_ui()
 
 
@@ -333,7 +343,7 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.EDIT_REDO] = _redo
 	d[ShortcutActions.REF_PASTE] = _paste_reference
 	d[ShortcutActions.SEL_DELETE] = _delete_selected
-	d[ShortcutActions.TOOL_ADD] = func() -> void: _on_toolbar(ToolBar.Btn.ADD)
+	d[ShortcutActions.TOOL_ADD] = func() -> void: _add_key(true)
 	d[ShortcutActions.MODE_VERTEX] = func() -> void: _on_toolbar(ToolBar.Btn.VERTEX)
 	d[ShortcutActions.MODE_EDGE] = func() -> void: _on_toolbar(ToolBar.Btn.EDGE)
 	d[ShortcutActions.MODE_FACE] = func() -> void: _on_toolbar(ToolBar.Btn.FACE)
@@ -526,6 +536,23 @@ func _on_selection_changed() -> void:
 	_status.set_selection_count(_selection.count())
 
 
+## Right-click on the Add button: pop the shape picker next to it.
+func _open_shape_picker(global_rect: Rect2) -> void:
+	_shape_picker.open_near(global_rect)
+
+
+## A pick from the shape picker becomes the active Add shape and switches to the Add tool.
+func _on_shape_chosen(t: int) -> void:
+	_tools.add_tool().set_shape_type(t)
+	_on_toolbar(ToolBar.Btn.ADD)
+
+
+## AddShapeTool changed shape (cycled or picked) — persist it and morph the toolbar glyph.
+func _on_add_shape_type_changed(t: int) -> void:
+	_toolbar.set_add_shape_glyph(t)
+	Settings.set_int(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_ADD_SHAPE, t)
+
+
 func _on_toolbar(btn: int) -> void:
 	match btn:
 		ToolBar.Btn.ADD:
@@ -542,6 +569,20 @@ func _on_toolbar(btn: int) -> void:
 			_tools.set_active(ToolController.Id.PAINT)
 		ToolBar.Btn.REFERENCE:
 			_tools.set_active(ToolController.Id.REFERENCE)
+
+
+## Pressing A activates Add; pressing it twice within DOUBLE_PRESS_MS cycles to the next shape
+## (ShapeTypes.ORDER) instead of re-activating. Mirrors _paint_key's GG-opens-picker double-tap.
+func _add_key(allow_double: bool) -> void:
+	if allow_double:
+		var now := Time.get_ticks_msec()
+		if now - _last_a_ms <= DOUBLE_PRESS_MS:
+			_last_a_ms = -100000  # consume, so a third A doesn't immediately re-trigger
+			_tools.add_tool().cycle_shape_type()
+			DebugLog.line("[add] cycle shape -> %s" % ShapeTypes.label(_tools.add_tool().shape_type))
+			return
+		_last_a_ms = now
+	_on_toolbar(ToolBar.Btn.ADD)
 
 
 ## Any Paint binding (default G or B) activates Paint; pressing it twice within DOUBLE_PRESS_MS pops

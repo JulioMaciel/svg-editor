@@ -5,6 +5,45 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-06-26 — Multi-shape Add tool
+
+Add tool now drops 5 basic shapes (Square/Triangle/Diamond/Hexagon/Octagon), not just a square.
+Switch shape by double-pressing `A` (cycles) or right-clicking the Add toolbar button (horizontal
+picker panel). The Add button glyph morphs to the active shape; the choice persists via `Settings`.
+
+- **`features/shape_types.gd`** (new, `ShapeTypes`): pure registry — `Type` enum, `ORDER` (cycle
+  order), `unit_corners(t)` (float corners centered at origin, CW from top — shared by creation,
+  canvas preview, and every glyph so they never drift), `grid_corners(t, canvas_cells, center, half)`
+  (scales/rounds/translates, then clamps each corner independently to the canvas — same clamp math
+  the square always used, verified identical via `test_grid_corners_square_matches_default_shape_corners`),
+  `next(t)` (cycle helper).
+- **`features/topology_ops.gd`**: added `add_polygon_shape(doc, corners, layer, fill, stroke, width)`
+  — generic N-corner version of the old square-only inline build (vertices → edges around the loop →
+  face). `add_default_shape` is now a thin wrapper over it + `default_shape_corners` (unchanged,
+  kept for back-compat/existing tests).
+- **`features/add_shape_tool.gd`**: gained `shape_type` (defaults to SQUARE), `set_shape_type(t)` /
+  `cycle_shape_type()` (+ `shape_type_changed` signal); `on_pressed`/preview now go through
+  `ShapeTypes.grid_corners` + `TopologyOps.add_polygon_shape`. Deliberately does **not** touch
+  `Settings` itself (kept a pure tool, like `ColorPanel`) — the shell persists on `shape_type_changed`.
+- **`ui/tool_button.gd`**: `_Glyph` gained `shape_type` (-1 = use the fixed `Glyph` icon); when set,
+  draws the `ShapeTypes.unit_corners` outline instead — this is how the Add button morphs. Added a
+  `secondary_pressed` signal via the `gui_input` signal (NOT an overridden `_gui_input` — Button's
+  native `_gui_input` isn't `super`-callable from GDScript, so right-click detection has to live
+  alongside the native click handling, not replace it).
+- **`ui/toolbar.gd`**: `add_options_requested(global_rect)` re-emits the Add button's
+  `secondary_pressed`; `set_add_shape_glyph(t)` forwards to the button.
+- **`ui/shape_picker_popup.gd`** (new, `ShapePickerPopup`): `PopupPanel` + `HBoxContainer` of small
+  shape-outline buttons (same `ShapeTypes.unit_corners` draw path), `open_near(rect)` clamped
+  on-screen. Picking emits `shape_chosen(t)` and closes — no live-preview/commit state needed
+  (unlike `ColorEditPopup`), a click is the whole interaction.
+- **`editor_shell`**: `_add_key(allow_double)` mirrors `_paint_key`'s double-tap pattern (`_last_a_ms`)
+  — double-press-A calls `cycle_shape_type()` instead of reopening Add. `_on_add_shape_type_changed`
+  is the one place that calls `Settings.set_int(SECTION_EDITOR, EDITOR_ADD_SHAPE, t)` + updates the
+  toolbar glyph; seeded at boot in `_setup_tools`.
+- **`core/settings_keys.gd`**: added `EDITOR_ADD_SHAPE`.
+- New `tests/unit/shape_types_test.gd`; extended `topology_ops_test.gd` (`add_polygon_shape` for
+  triangle/hexagon) and `add_shape_tool_test.gd` (shape switching, cycling, preview refresh).
+
 ## 2026-06-26 — Custom app icon
 
 Replaced the default Godot robot `icon.svg` with an on-theme design — dark rounded-square

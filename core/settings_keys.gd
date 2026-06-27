@@ -13,6 +13,7 @@ const SECTION_INPUT := &"input"               # keyboard bindings; keys are Shor
 
 # --- editor -----------------------------------------------------------------
 const EDITOR_LAST_DOCUMENT := &"last_document"   # String — path of the last opened .svgart
+const EDITOR_ADD_SHAPE := &"add_shape"           # int (ShapeTypes.Type) — last shape picked for Add
 
 # --- grid -------------------------------------------------------------------
 const GRID_DEFAULT_CELLS := &"default_cells"     # int — new-canvas size in cells (square)

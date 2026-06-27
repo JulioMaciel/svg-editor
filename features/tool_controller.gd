@@ -65,6 +65,11 @@ func active_id() -> int:
 	return _active_id
 
 
+## The AddShapeTool instance, so the shell can set/cycle its shape type from outside.
+func add_tool() -> AddShapeTool:
+	return _add
+
+
 func edit_mode() -> int:
 	return _edit.mode
 

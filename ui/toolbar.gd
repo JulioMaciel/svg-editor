@@ -7,6 +7,7 @@ extends PanelContainer
 
 signal action_selected(btn: int)
 signal settings_requested
+signal add_options_requested(global_rect: Rect2)  ## right-click on Add -> open the shape picker
 
 enum Btn { ADD, VERTEX, EDGE, FACE, SHAPE, PAINT, REFERENCE }
 
@@ -39,7 +40,8 @@ func _ready() -> void:
 	vb.add_theme_constant_override(&"separation", 6)
 	add_child(vb)
 
-	_add(vb, Btn.ADD, ToolButton.Glyph.ADD, "Add", PackedStringArray(["A"]), "Add (A)")
+	_add(vb, Btn.ADD, ToolButton.Glyph.ADD, "Add", PackedStringArray(["A"]), "Add (A) · cycle shape (AA) · right-click for shape picker")
+	(_buttons[Btn.ADD] as ToolButton).secondary_pressed.connect(func() -> void: add_options_requested.emit((_buttons[Btn.ADD] as ToolButton).get_global_rect()))
 	vb.add_child(HSeparator.new())
 	_add(vb, Btn.VERTEX, ToolButton.Glyph.VERTEX, "Vertex", PackedStringArray(["1"]), "Vertex (1)")
 	_add(vb, Btn.EDGE, ToolButton.Glyph.EDGE, "Edge", PackedStringArray(["2"]), "Edge (2)")
@@ -64,6 +66,12 @@ func _ready() -> void:
 func set_active(btn: int) -> void:
 	if _buttons.has(btn):
 		_buttons[btn].button_pressed = true
+
+
+## Morphs the Add button's glyph to the shape (ShapeTypes.Type) that's about to be dropped.
+func set_add_shape_glyph(shape_type: int) -> void:
+	if _buttons.has(Btn.ADD):
+		(_buttons[Btn.ADD] as ToolButton).set_shape_glyph(shape_type)
 
 
 ## Repaint each tool button's shortcut keycaps from the live bindings (after a rebind).

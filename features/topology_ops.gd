@@ -87,16 +87,19 @@ static func default_shape_corners(canvas_cells: int, center: Vector2i, half: int
 ## Drops a ready-made square shape centered on `center` (a face + its 4 boundary edges, all sharing
 ## the 4 corner vertices), clamped to the canvas. The primary creation gesture. Returns the face id.
 static func add_default_shape(doc: AssetDocument, center: Vector2i, half: int, layer: int, fill: Color, stroke: Color, width: int) -> int:
-	var c := default_shape_corners(doc.canvas_cells, center, half)
-	var v0 := doc.vertices.add(c[0])
-	var v1 := doc.vertices.add(c[1])
-	var v2 := doc.vertices.add(c[2])
-	var v3 := doc.vertices.add(c[3])
-	doc.edges.add(v0, v1, layer, stroke, width)
-	doc.edges.add(v1, v2, layer, stroke, width)
-	doc.edges.add(v2, v3, layer, stroke, width)
-	doc.edges.add(v3, v0, layer, stroke, width)
-	return doc.faces.add(PackedInt32Array([v0, v1, v2, v3]), layer, fill)
+	return add_polygon_shape(doc, default_shape_corners(doc.canvas_cells, center, half), layer, fill, stroke, width)
+
+
+## Drops a closed polygon shape from an explicit corner loop (a face + one boundary edge per side,
+## all sharing the loop's vertices). Generalizes add_default_shape to any corner count (square,
+## triangle, hexagon, ...) — see ShapeTypes for the corner geometry. Returns the face id.
+static func add_polygon_shape(doc: AssetDocument, corners: Array[Vector2i], layer: int, fill: Color, stroke: Color, width: int) -> int:
+	var ids := PackedInt32Array()
+	for c in corners:
+		ids.append(doc.vertices.add(c))
+	for i in ids.size():
+		doc.edges.add(ids[i], ids[(i + 1) % ids.size()], layer, stroke, width)
+	return doc.faces.add(ids, layer, fill)
 
 
 ## Inserts a new vertex at `cell` onto edge `edge_id`: splits the edge (a,b) into (a,V) and (V,b),

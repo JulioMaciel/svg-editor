@@ -9,6 +9,8 @@ enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, PAINT, REFERENCE, SETTINGS }
 
 const BTN_SIZE := Vector2(96, 52)
 
+signal secondary_pressed  ## right-click — e.g. the Add button's shape-picker popup
+
 var _view: _Glyph
 
 
@@ -29,6 +31,7 @@ func setup(glyph: int, label: String, keys: PackedStringArray, tip: String) -> v
 	add_child(_view)
 	# Recolor the glyph/label when the active state flips.
 	toggled.connect(func(_on: bool) -> void: _view.queue_redraw())
+	gui_input.connect(_on_gui_input)
 
 
 ## Replace the shortcut keycap labels (after a rebind) and repaint.
@@ -38,12 +41,30 @@ func set_keys(keys: PackedStringArray) -> void:
 		_view.queue_redraw()
 
 
+## Swaps the drawn glyph for a ShapeTypes polygon (e.g. the Add button morphing to the shape that's
+## about to be dropped). Pass -1 to go back to the button's fixed Glyph icon.
+func set_shape_glyph(shape_type: int) -> void:
+	if _view != null:
+		_view.shape_type = shape_type
+		_view.queue_redraw()
+
+
+## Right-click doesn't toggle the button (native left-click handling is untouched) — it only signals.
+func _on_gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
+			secondary_pressed.emit()
+			accept_event()
+
+
 ## Draw-only child: paints the glyph (upper area) + the name (lower area), tinted by the parent's
 ## pressed state. Kept as an inner class so the whole button is one file.
 class _Glyph extends Control:
 	var glyph: int = ToolButton.Glyph.VERTEX
 	var label: String = ""
 	var keys: PackedStringArray = PackedStringArray()
+	var shape_type: int = -1  ## set on the Add button to morph its glyph to the active ShapeTypes shape
 
 	func _draw() -> void:
 		var parent := get_parent() as Button
@@ -53,7 +74,14 @@ class _Glyph extends Control:
 		var r := 11.0
 		match glyph:
 			ToolButton.Glyph.ADD:
-				draw_rect(Rect2(c - Vector2(r, r), Vector2(r * 2.0, r * 2.0)), col, false, 2.0)
+				if shape_type != -1:
+					var pts := PackedVector2Array()
+					for u in ShapeTypes.unit_corners(shape_type):
+						pts.append(c + u * r)
+					pts.append(pts[0])
+					draw_polyline(pts, col, 2.0)
+				else:
+					draw_rect(Rect2(c - Vector2(r, r), Vector2(r * 2.0, r * 2.0)), col, false, 2.0)
 			ToolButton.Glyph.VERTEX:
 				draw_circle(c, 5.0, col)
 			ToolButton.Glyph.EDGE:

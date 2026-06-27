@@ -80,6 +80,31 @@ func test_default_shape_corners_centered_and_clamped() -> void:
 	assert_eq(built, PackedVector2Array([Vector2(4, 4), Vector2(12, 4), Vector2(12, 12), Vector2(4, 12)]))
 
 
+func test_add_polygon_shape_triangle() -> void:
+	var doc := AssetDocument.new()
+	doc.canvas_cells = 32
+	var layer := doc.layers.order()[0]
+	var corners := ShapeTypes.grid_corners(ShapeTypes.Type.TRIANGLE, 32, Vector2i(8, 8), 4)
+	var fid := TopologyOps.add_polygon_shape(doc, corners, layer, Color.RED, Color.BLACK, 2)
+	assert_ne(fid, -1)
+	assert_eq(doc.vertices.size(), 3)
+	assert_eq(doc.edges.size(), 3)
+	assert_eq(doc.faces.size(), 1)
+	assert_eq(doc.faces.get_face(fid).loop.size(), 3)
+
+
+func test_add_polygon_shape_hexagon() -> void:
+	var doc := AssetDocument.new()
+	doc.canvas_cells = 32
+	var layer := doc.layers.order()[0]
+	var corners := ShapeTypes.grid_corners(ShapeTypes.Type.HEXAGON, 32, Vector2i(16, 16), 6)
+	var fid := TopologyOps.add_polygon_shape(doc, corners, layer, Color.RED, Color.BLACK, 2)
+	assert_ne(fid, -1)
+	assert_eq(doc.vertices.size(), 6)
+	assert_eq(doc.edges.size(), 6)
+	assert_eq(doc.faces.size(), 1)
+
+
 func test_insert_vertex_on_edge_splits_and_updates_loop() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]

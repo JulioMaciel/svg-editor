@@ -51,3 +51,35 @@ func test_press_adds_shape_and_emits() -> void:
 	assert_eq(doc.faces.size(), 1)
 	assert_eq(doc.vertices.size(), 4)
 	assert_true(emitted[0])
+
+
+func test_set_shape_type_changes_dropped_geometry() -> void:
+	var s := _setup()
+	var add: AddShapeTool = s["add"]
+	var doc: AssetDocument = s["doc"]
+	add.set_shape_type(ShapeTypes.Type.TRIANGLE)
+	add.on_pressed(Vector2i(8, 8), false)
+	assert_eq(doc.vertices.size(), 3)
+	assert_eq(doc.edges.size(), 3)
+	assert_eq(doc.faces.size(), 1)
+
+
+func test_cycle_shape_type_advances_order_and_emits() -> void:
+	var s := _setup()
+	var add: AddShapeTool = s["add"]
+	var seen := []
+	add.shape_type_changed.connect(func(t: int) -> void: seen.append(t))
+	add.cycle_shape_type()
+	assert_eq(add.shape_type, ShapeTypes.Type.TRIANGLE)
+	add.cycle_shape_type()
+	assert_eq(add.shape_type, ShapeTypes.Type.DIAMOND)
+	assert_eq(seen, [ShapeTypes.Type.TRIANGLE, ShapeTypes.Type.DIAMOND])
+
+
+func test_set_shape_type_refreshes_preview() -> void:
+	var s := _setup()
+	var add: AddShapeTool = s["add"]
+	var canvas: CanvasView = s["canvas"]
+	add.activate()  # square preview at the cursor
+	add.set_shape_type(ShapeTypes.Type.TRIANGLE)
+	assert_true(canvas.has_shape_preview())

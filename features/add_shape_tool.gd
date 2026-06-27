@@ -1,12 +1,17 @@
 class_name AddShapeTool
 extends Tool
-## Creation tool: a click drops a ready-made square centered on the clicked cell (active layer,
-## current fill; a darker shade for the outline stroke), then emits `shape_added` so the shell
-## hands off to Vertex mode for immediate deforming.
+## Creation tool: a click drops a ready-made shape (square by default; see ShapeTypes for the
+## others) centered on the clicked cell (active layer, current fill; a darker shade for the outline
+## stroke), then emits `shape_added` so the shell hands off to Vertex mode for immediate deforming.
+## The active shape can be changed with set_shape_type/cycle_shape_type (double-press-A) or picked
+## directly from the toolbar's right-click panel; the shell persists the choice via Settings.
 
 signal shape_added
+signal shape_type_changed(t: int)
 
 const DEFAULT_HALF := 4
+
+var shape_type: int = ShapeTypes.Type.SQUARE
 
 
 func activate() -> void:
@@ -26,13 +31,30 @@ func on_hover(cell: Vector2i) -> void:
 func on_pressed(cell: Vector2i, _additive: bool) -> void:
 	ctx.begin_change()
 	var stroke := ctx.color.darkened(0.35)
-	var fid := TopologyOps.add_default_shape(ctx.doc, cell, DEFAULT_HALF, ctx.active_layer, ctx.color, stroke, ctx.width)
+	var corners := ShapeTypes.grid_corners(shape_type, ctx.doc.canvas_cells, cell, DEFAULT_HALF)
+	var fid := TopologyOps.add_polygon_shape(ctx.doc, corners, ctx.active_layer, ctx.color, stroke, ctx.width)
 	ctx.end_change()
-	DebugLog.line("[add] shape f%d at %d,%d" % [fid, cell.x, cell.y])
+	DebugLog.line("[add] %s f%d at %d,%d" % [ShapeTypes.label(shape_type), fid, cell.x, cell.y])
 	shape_added.emit()  # the shell hands off to Vertex mode, whose deactivate() clears the preview
+
+
+## Switches the shape the next click drops and refreshes the ghost preview. The shell persists the
+## choice via Settings and updates the toolbar glyph in response to `shape_type_changed`.
+func set_shape_type(t: int) -> void:
+	if shape_type == t:
+		return
+	shape_type = t
+	if ctx.canvas != null:
+		_show_preview(ctx.canvas.cursor_cell())
+	shape_type_changed.emit(t)
+
+
+## Double-press-A: rotate to the next shape in ShapeTypes.ORDER.
+func cycle_shape_type() -> void:
+	set_shape_type(ShapeTypes.next(shape_type))
 
 
 func _show_preview(cell: Vector2i) -> void:
 	if ctx.canvas == null or ctx.doc == null:
 		return
-	ctx.canvas.set_shape_preview(TopologyOps.default_shape_corners(ctx.doc.canvas_cells, cell, DEFAULT_HALF))
+	ctx.canvas.set_shape_preview(ShapeTypes.grid_corners(shape_type, ctx.doc.canvas_cells, cell, DEFAULT_HALF))
