@@ -28,6 +28,34 @@ Follow-up polish on the Textures workspace after the ribbon switch.
 
 ---
 
+## 2026-06-27 — Textures workspace: header row height bug + node-spawn centering
+
+Follow-up to the polish pass above, after closer inspection of a built screenshot.
+
+- **Root cause of the still-tall header row: `TextureRect.expand_mode` default
+  (`EXPAND_KEEP_SIZE`) ignores `custom_minimum_size` and forces the control to the *baked
+  texture's pixel size* once a texture is assigned** — the 30×30 preview swatch was blowing back
+  out to the bake resolution the instant a recipe loaded. Fix wasn't a bigger box, it was moving
+  the box: `TextureGraphEditor.get_preview_control()` now sets `expand_mode =
+  TextureRect.EXPAND_IGNORE_SIZE` and hands the `_preview` node to `EditorShell
+  ._build_textures_view`, which mounts it (in a `CenterContainer`, under a "Preview" header +
+  divider) at the bottom of the Textures workspace's recipe-list dock — below `_textures_dock`,
+  not in the graph editor's header bar. The header (`_build_header`) is back to just Name/Marker/
+  Tiling; a toolbar row and a result swatch don't belong in the same bar regardless of sizing.
+- **Empty `_warning` label no longer reserves a blank row.** It's `visible = false` until there's
+  actually a marker-collision message (`_set_warning` helper); previously an empty `Label` still
+  claimed its line height between the header and the node palette.
+- **Header panel margins tightened** (`content_margin_top/bottom = 3.0`) — was relying on the
+  default panel stylebox's roomier padding.
+- **Seeded/added nodes now get framed centred in the GraphEdit viewport** instead of relying on a
+  fixed spawn coordinate to merely clear the corner zoom toolbar. `TextureGraphEditor._process`
+  (only running while `_needs_center` is set, right after `load_recipe`) computes the bounding box
+  of the just-built `_node_uis` and centers `scroll_offset` on it once the GraphEdit has a real
+  laid-out size — `_SPAWN_ORIGIN`/`_SPAWN_CASCADE` still place new nodes' graph-space coordinates,
+  this just stops the *view* from parking them under the toolbar on first load.
+
+---
+
 ## 2026-06-27 — Textures workspace: ribbon Draw/Textures switch replaces the modal node-graph dialog
 
 Promoted the node-graph texture editor (phase 3, below) from a modal popup to a full workspace.

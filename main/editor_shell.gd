@@ -241,6 +241,15 @@ func _build_textures_view() -> HBoxContainer:
 	_textures_dock.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right_vb.add_child(_textures_dock)
 
+	# Live preview of the recipe being edited, pinned below the recipe list — moved out of the graph
+	# editor's header bar (see TextureGraphEditor.get_preview_control) so the toolbar stays compact.
+	right_vb.add_child(ThemeProvider.make_divider())
+	right_vb.add_child(ThemeProvider.make_header("Preview"))
+	var preview_host := CenterContainer.new()
+	preview_host.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	preview_host.add_child(_texture_graph.get_preview_control())
+	right_vb.add_child(preview_host)
+
 	return view
 
 

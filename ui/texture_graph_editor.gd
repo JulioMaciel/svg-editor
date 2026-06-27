@@ -15,6 +15,7 @@ var _library: TextureLibrary
 var _baker: TextureBaker
 var _node_uis: Dictionary[int, TextureNodeUI] = {}
 var _reverting_marker := false
+var _needs_center := false  # recenter the graph view on its nodes once it has a real size (see _process)
 
 var _content := VBoxContainer.new()
 var _empty_label := Label.new()
@@ -45,7 +46,7 @@ func _ready() -> void:
 
 	_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_content.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_content.add_theme_constant_override(&"separation", 6)
+	_content.add_theme_constant_override(&"separation", 4)
 	_content.visible = false
 	add_child(_content)
 
@@ -55,6 +56,7 @@ func _ready() -> void:
 
 	_warning.add_theme_color_override(&"font_color", Color(1.0, 0.4, 0.4))
 	_warning.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	_warning.visible = false  # hidden when empty so it doesn't reserve a blank row above the palette
 	_content.add_child(_warning)
 
 	_content.add_child(_build_palette())
@@ -74,6 +76,15 @@ func _ready() -> void:
 func _build_header() -> PanelContainer:
 	var panel := PanelContainer.new()
 	panel.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	# Slim vertical margins so the bar is exactly tall enough for its fields, not the theme's roomier
+	# panel padding.
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = ThemeProvider.COLOR_PANEL_BG
+	sb.content_margin_left = 8.0
+	sb.content_margin_right = 8.0
+	sb.content_margin_top = 3.0
+	sb.content_margin_bottom = 3.0
+	panel.add_theme_stylebox_override(&"panel", sb)
 
 	var hb := HBoxContainer.new()
 	hb.add_theme_constant_override(&"separation", 8)
@@ -101,13 +112,20 @@ func _build_header() -> PanelContainer:
 	_tiling_spin.value_changed.connect(_on_tiling_changed)
 	hb.add_child(_tiling_spin)
 
-	hb.add_child(VSeparator.new())
-	hb.add_child(_field_label("Preview"))
-	_preview.custom_minimum_size = Vector2(48, 48)
-	_preview.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_preview.stretch_mode = TextureRect.STRETCH_SCALE
-	hb.add_child(_preview)
 	return panel
+
+
+## The live preview thumbnail of the baked pattern — deliberately *not* parented under the header:
+## EditorShell mounts it at the bottom of the Textures workspace's recipe dock instead (see
+## `_build_textures_view`), since a toolbar row and a result swatch don't belong in the same bar.
+## `expand_mode = EXPAND_IGNORE_SIZE` is the key line — TextureRect's default (EXPAND_KEEP_SIZE)
+## forces the control to the *baked texture's pixel size*, ignoring custom_minimum_size entirely;
+## without this, the thumbnail (and whatever row/panel hosts it) blows up to the bake resolution.
+func get_preview_control() -> Control:
+	_preview.custom_minimum_size = Vector2(120, 120)
+	_preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	return _preview
 
 
 ## The node-type palette as a wrapping row (HFlowContainer) so all the "+ Type" buttons stay visible
@@ -145,11 +163,13 @@ func load_recipe(recipe: TextureRecipe, library: TextureLibrary, baker: TextureB
 	_name_edit.text = _recipe.name
 	_marker_btn.color = _recipe.marker_color
 	_tiling_spin.value = _recipe.tiling
-	_warning.text = ""
+	_set_warning("")
 	_rebuild_graph_edit()
 	_refresh_preview()
 	_empty_label.visible = false
 	_content.visible = true
+	_needs_center = true  # frame the nodes centred once the GraphEdit has a real size (see _process)
+	set_process(true)
 
 
 ## Returns to the empty state (called when the recipe being edited is deleted out from under it).
@@ -159,6 +179,33 @@ func clear() -> void:
 	_baker = null
 	_content.visible = false
 	_empty_label.visible = true
+	_needs_center = false
+	set_process(false)
+
+
+## Pans the GraphEdit so its nodes sit centred in the viewport (rather than jammed into the top-left
+## corner under the built-in zoom toolbar). Deferred via _process because right after load_recipe the
+## GraphEdit and its GraphNodes have no laid-out size yet.
+func _process(_delta: float) -> void:
+	if not _needs_center:
+		set_process(false)
+		return
+	if _graph_edit.size.x <= 0.0 or _node_uis.is_empty():
+		return
+	var lo := Vector2(INF, INF)
+	var hi := Vector2(-INF, -INF)
+	for ui in _node_uis.values():
+		lo = lo.min(ui.position_offset)
+		hi = hi.max(ui.position_offset + ui.size)
+	var center := (lo + hi) * 0.5
+	_graph_edit.scroll_offset = center * _graph_edit.zoom - _graph_edit.size * 0.5
+	_needs_center = false
+	set_process(false)
+
+
+func _set_warning(text: String) -> void:
+	_warning.text = text
+	_warning.visible = text != ""
 
 
 func _rebuild_graph_edit() -> void:
@@ -274,12 +321,12 @@ func _on_marker_color_changed(c: Color) -> void:
 	if _reverting_marker or _recipe == null:
 		return
 	if not _library.is_marker_available(c, _recipe.id):
-		_warning.text = "Marker color too close to an existing recipe."
+		_set_warning("Marker color too close to an existing recipe.")
 		_reverting_marker = true
 		_marker_btn.color = _recipe.marker_color
 		_reverting_marker = false
 		return
-	_warning.text = ""
+	_set_warning("")
 	_recipe.marker_color = c
 	_emit_changed()
 

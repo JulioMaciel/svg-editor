@@ -1,6 +1,6 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3 uid="uid://cbfukvplcljv0"]
 
-[ext_resource type="Script" path="res://tests/framework/test_runner.gd" id="1_runner"]
+[ext_resource type="Script" uid="uid://bwlddix0mmptx" path="res://tests/framework/test_runner.gd" id="1_runner"]
 
-[node name="TestMain" type="Node"]
+[node name="TestMain" type="Node" unique_id=1488556745]
 script = ExtResource("1_runner")
