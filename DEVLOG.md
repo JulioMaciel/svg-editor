@@ -5,6 +5,31 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-06-26 — Settings panel
+
+A modal `SettingsDialog` (gear button on the tool island, replacing its direct route to the
+shortcuts editor) exposes: grid default cells, export px-per-cell, on-screen canvas zoom base,
+export target dir (+ Browse), and the debug-log toggle. A "Keyboard shortcuts…" button inside it
+opens the unchanged `ShortcutsDialog`.
+
+- **`ui/settings_dialog.gd`** (new): same `PopupPanel` shape as `ShortcutsDialog` — runtime-built,
+  pure view + typed-signal emitter (`grid_cells_changed`/`px_per_cell_changed`/`canvas_px_changed`/
+  `target_dir_changed`/`debug_log_changed`/`shortcuts_requested`), no Settings/document access.
+  `open(cells, px_per_cell, canvas_px, target_dir, log_on)` seeds controls via `set_value_no_signal`/
+  `set_pressed_no_signal` (mirrors `ReferencePanel.set_state`) so seeding never re-emits.
+- **`editor_shell`**: owns the dialog; handlers persist to `Settings` *and* apply the live
+  side-effect — grid cells/px-per-cell write through to the **current** `_doc` (not just future new
+  docs, per standing decision), canvas px calls `CanvasView.set_base_cell_px()`, debug toggle calls
+  `DebugLog.set_enabled()`.
+- **`CanvasView`**: `BASE_CELL_PX` const stays as the default; a new `_base_cell_px` var (settable via
+  `set_base_cell_px()`) replaces every internal use, so the on-screen zoom base is Settings-driven
+  without disturbing the export-time `px_per_cell` math (separate, unaffected).
+- **Paint defaults now persist**: `ColorPanel.set_defaults(color, width)` seeds the swatch/width from
+  `Settings` (`ui/paint_color` — key existed, was unused; new `ui/stroke_width`) without emitting;
+  `editor_shell` saves on every `color_changed`/`width_changed`.
+- **Deferred:** theme/palette customization (`ThemeProvider`'s 24+ hardcoded `COLOR_*` constants) — no
+  Settings integration exists; left as a `TODO.md` candidate, large refactor.
+
 ## 2026-06-26 — Rebindable keyboard shortcuts
 
 Every app keyboard shortcut (tools, file ops, undo/redo, mirror/tiling/reference/paste/delete/cancel/

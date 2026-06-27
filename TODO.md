@@ -15,7 +15,8 @@ Not started until explicitly discussed and planned. See `CLAUDE.md` for standing
 ## Candidate features
 - Float the right-side Layers/Color panels into islands too (match the left tool island; optionally
   draggable/collapsible). Currently the left tool island floats; the right panel stays docked.
-- Settings panel (grid size, px-per-cell, export target dir, paint defaults, theme, log toggle).
+- Theme/palette customization (ThemeProvider's hardcoded COLOR_* constants) — exposing it in
+  Settings needs all ~24 colors routed through Settings first; bigger refactor, deferred.
 - Snapping options (snap to vertex / edge midpoint / grid; toggle).
 - Copy/paste + duplicate of selections; mirror / rotate (90°) transforms.
 - Multiple canvas sizes / per-asset presets mirroring stronghold data domains.

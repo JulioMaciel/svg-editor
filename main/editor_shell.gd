@@ -30,6 +30,7 @@ var _colors: ColorPanel
 var _reference: ReferencePanel
 var _color_popup: ColorEditPopup
 var _shortcuts_dialog: ShortcutsDialog
+var _settings_dialog: SettingsDialog
 var _name_label := Label.new()
 var _save_dialog: FileDialog
 var _open_dialog: FileDialog
@@ -72,6 +73,7 @@ func _build_ui() -> void:
 	_canvas = CanvasView.new()
 	_canvas.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	canvas_host.add_child(_canvas)
+	_canvas.set_base_cell_px(Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_CANVAS_CELL_PX, SettingsKeys.DEFAULT_CANVAS_CELL_PX))
 
 	_toolbar = ToolBar.new()
 	canvas_host.add_child(_toolbar)
@@ -107,14 +109,26 @@ func _build_ui() -> void:
 	_shortcuts_dialog.reset_requested.connect(_on_reset_shortcut)
 	_shortcuts_dialog.reset_all_requested.connect(_on_reset_shortcuts)
 
+	_settings_dialog = SettingsDialog.new()
+	add_child(_settings_dialog)
+	_settings_dialog.grid_cells_changed.connect(_on_grid_cells_changed)
+	_settings_dialog.px_per_cell_changed.connect(_on_px_per_cell_changed)
+	_settings_dialog.canvas_px_changed.connect(_on_canvas_px_changed)
+	_settings_dialog.target_dir_changed.connect(_on_target_dir_changed)
+	_settings_dialog.debug_log_changed.connect(_on_debug_log_changed)
+	_settings_dialog.shortcuts_requested.connect(_open_shortcuts)
+
 	_canvas.set_selection(_selection)
 	_canvas.cursor_moved.connect(_on_cursor_moved)
 	_canvas.view_changed.connect(_on_view_changed)
 	_selection.changed.connect(_on_selection_changed)
 
 	_toolbar.action_selected.connect(_on_toolbar)
-	_toolbar.settings_requested.connect(_open_shortcuts)
+	_toolbar.settings_requested.connect(_open_settings)
 	_toolbar.refresh_keycaps(_shortcuts)
+	_colors.set_defaults(
+		Settings.get_color(SettingsKeys.SECTION_UI, SettingsKeys.UI_PAINT_COLOR, SettingsKeys.DEFAULT_PAINT_COLOR),
+		Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_STROKE_WIDTH, SettingsKeys.DEFAULT_STROKE_WIDTH))
 	_colors.color_changed.connect(_on_color_changed)
 	_colors.width_changed.connect(_on_width_changed)
 	_reference.reference_visibility_changed.connect(_on_ref_visibility)
@@ -334,6 +348,45 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.NUDGE_UP] = func() -> void: _nudge(Vector2i(0, -1))
 	d[ShortcutActions.NUDGE_DOWN] = func() -> void: _nudge(Vector2i(0, 1))
 	return d
+
+
+# --- Settings dialog ---------------------------------------------------------
+func _open_settings() -> void:
+	_settings_dialog.open(
+		_doc.canvas_cells,
+		_doc.px_per_cell,
+		Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_CANVAS_CELL_PX, SettingsKeys.DEFAULT_CANVAS_CELL_PX),
+		_target_dir(),
+		Settings.get_bool(SettingsKeys.SECTION_DEBUG, SettingsKeys.DEBUG_LOG_ENABLED, true))
+
+
+func _on_grid_cells_changed(v: int) -> void:
+	Settings.set_int(SettingsKeys.SECTION_GRID, SettingsKeys.GRID_DEFAULT_CELLS, v)
+	_doc.canvas_cells = v
+	_dirty = true
+	_canvas.queue_redraw()
+	_refresh_status()
+
+
+func _on_px_per_cell_changed(v: int) -> void:
+	Settings.set_int(SettingsKeys.SECTION_GRID, SettingsKeys.GRID_PX_PER_CELL, v)
+	_doc.px_per_cell = v
+	_dirty = true
+	_refresh_status()
+
+
+func _on_canvas_px_changed(v: int) -> void:
+	Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_CANVAS_CELL_PX, v)
+	_canvas.set_base_cell_px(float(v))
+
+
+func _on_target_dir_changed(dir: String) -> void:
+	Settings.set_string(SettingsKeys.SECTION_EXPORT, SettingsKeys.EXPORT_TARGET_DIR, dir)
+
+
+func _on_debug_log_changed(on: bool) -> void:
+	Settings.set_bool(SettingsKeys.SECTION_DEBUG, SettingsKeys.DEBUG_LOG_ENABLED, on)
+	DebugLog.set_enabled(on)
 
 
 # --- Shortcuts editor -------------------------------------------------------
@@ -592,10 +645,12 @@ func _current_btn() -> int:
 
 func _on_color_changed(c: Color) -> void:
 	_ctx.color = c
+	Settings.set_color(SettingsKeys.SECTION_UI, SettingsKeys.UI_PAINT_COLOR, c)
 
 
 func _on_width_changed(w: int) -> void:
 	_ctx.width = w
+	Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_STROKE_WIDTH, w)
 
 
 func _on_layer_add() -> void:

@@ -75,3 +75,14 @@ func test_set_document_is_safe_to_replace() -> void:
 	c.set_document(AssetDocument.new())  # reconnects 'changed' without leaking the old one
 	c.set_selection(SelectionModel.new())
 	assert_eq(c.cursor_cell(), Vector2i.ZERO)
+
+
+func test_set_base_cell_px_rescales_cell_to_screen() -> void:
+	# Settings-driven zoom base (canvas_cell_px): changing it must rescale the grid<->screen mapping.
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())
+	var before := c.view_cell_to_screen(Vector2i(2, 0))
+	c.set_base_cell_px(CanvasView.BASE_CELL_PX * 2.0)
+	var after := c.view_cell_to_screen(Vector2i(2, 0))
+	assert_gt(after.x, before.x)

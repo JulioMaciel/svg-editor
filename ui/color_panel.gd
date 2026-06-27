@@ -30,6 +30,16 @@ func _ready() -> void:
 	add_child(_width)
 
 
+## Seeds the swatch/width without emitting (shell calls this once at startup, from Settings).
+func set_defaults(c: Color, w: int) -> void:
+	_btn.color_changed.disconnect(_on_color)
+	_btn.color = c
+	_btn.color_changed.connect(_on_color)
+	_width.value_changed.disconnect(_on_width)
+	_width.value = w
+	_width.value_changed.connect(_on_width)
+
+
 ## Pops the color picker open (used by the GG keyboard shortcut). The swatch is a ColorPickerButton;
 ## we show its built-in popup centered rather than requiring a click on the swatch.
 func open_picker() -> void:

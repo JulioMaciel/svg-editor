@@ -14,7 +14,7 @@ signal pointer_released(cell: Vector2i)
 signal pointer_hovered(cell: Vector2i)     # per-motion: fires on every move so proximity hover re-picks continuously
 signal secondary_pressed(cell: Vector2i)
 
-const BASE_CELL_PX := 24.0
+const BASE_CELL_PX := 24.0  # default on-screen px per cell; overridable via set_base_cell_px()
 const MIN_ZOOM := 0.2
 const MAX_ZOOM := 8.0
 const VERTEX_RADIUS := 3.5
@@ -25,6 +25,7 @@ const TILING_GHOST_ALPHA := 0.28  # opacity of the 8 wrapped tile copies in seam
 
 var _doc: AssetDocument
 var _selection: SelectionModel
+var _base_cell_px := BASE_CELL_PX
 var _pan := Vector2(60, 60)
 var _zoom := 1.0
 var _cursor_cell := Vector2i.ZERO
@@ -91,7 +92,7 @@ func cursor_cell() -> Vector2i:
 ## The cursor position in continuous grid-space (cells, fractional) — used by bucket-fill so the
 ## fill point is the real click location, not the snapped cell (which can land on an edge/corner).
 func cursor_world() -> Vector2:
-	var unit := BASE_CELL_PX * _zoom
+	var unit := _base_cell_px * _zoom
 	if unit <= 0.0:
 		return Vector2.ZERO
 	return (_cursor_screen - _pan) / unit
@@ -100,7 +101,7 @@ func cursor_world() -> Vector2:
 ## PICK_TOL (screen px) converted to fractional grid cells at the current zoom — used by tools
 ## that hit-test in cell-space (e.g. ReferenceTool's corner-handle grab).
 func world_pick_tol() -> float:
-	var unit := BASE_CELL_PX * _zoom
+	var unit := _base_cell_px * _zoom
 	if unit <= 0.0:
 		return 0.0
 	return PICK_TOL / unit
@@ -111,7 +112,7 @@ func world_pick_tol() -> float:
 func pick_at_cursor() -> Dictionary:
 	if _doc == null:
 		return {"kind": Picker.NONE, "id": -1}
-	return Picker.pick(_doc, _cursor_screen, _pan, _zoom, BASE_CELL_PX, PICK_TOL)
+	return Picker.pick(_doc, _cursor_screen, _pan, _zoom, _base_cell_px, PICK_TOL)
 
 
 ## Mode-aware variant (mode = EditTool.Mode / Picker.MODE_*). Tools call this so picking matches
@@ -119,7 +120,7 @@ func pick_at_cursor() -> Dictionary:
 func pick_at_cursor_mode(mode: int) -> Dictionary:
 	if _doc == null:
 		return {"kind": Picker.NONE, "id": -1}
-	return Picker.pick_for_mode(_doc, _cursor_screen, _pan, _zoom, BASE_CELL_PX, PICK_TOL, mode)
+	return Picker.pick_for_mode(_doc, _cursor_screen, _pan, _zoom, _base_cell_px, PICK_TOL, mode)
 
 
 ## Test seam: position the cursor (screen px) so pick_at_cursor* can be driven headlessly.
@@ -342,21 +343,27 @@ func _handle_motion(mm: InputEventMouseMotion) -> void:
 
 
 func _cell_at(screen: Vector2) -> Vector2i:
-	return GridSnapper.screen_to_cell(screen, _pan, _zoom, BASE_CELL_PX)
+	return GridSnapper.screen_to_cell(screen, _pan, _zoom, _base_cell_px)
 
 
 func _cell_screen(cell: Vector2i) -> Vector2:
-	return GridSnapper.cell_to_screen(cell, _pan, _zoom, BASE_CELL_PX)
+	return GridSnapper.cell_to_screen(cell, _pan, _zoom, _base_cell_px)
+
+
+## Sets the on-screen pixels-per-cell at zoom 1.0 (Settings-driven; default BASE_CELL_PX).
+func set_base_cell_px(px: float) -> void:
+	_base_cell_px = px
+	queue_redraw()
 
 
 ## Zooms toward `screen`, keeping the world point under it fixed. Public so it's unit-testable.
 func zoom_at(screen: Vector2, factor: float) -> void:
-	var unit := BASE_CELL_PX * _zoom
+	var unit := _base_cell_px * _zoom
 	var world := Vector2.ZERO
 	if unit > 0.0:
 		world = (screen - _pan) / unit
 	_zoom = clampf(_zoom * factor, MIN_ZOOM, MAX_ZOOM)
-	_pan = screen - world * (BASE_CELL_PX * _zoom)
+	_pan = screen - world * (_base_cell_px * _zoom)
 	queue_redraw()
 	view_changed.emit()
 
@@ -382,7 +389,7 @@ func _draw() -> void:
 
 func _draw_grid() -> void:
 	var n := _doc.canvas_cells
-	var unit := BASE_CELL_PX * _zoom
+	var unit := _base_cell_px * _zoom
 	var extent := n * unit
 	for i in range(n + 1):
 		var color := ThemeProvider.COLOR_GRID
@@ -402,7 +409,7 @@ func _draw_reference_image() -> void:
 	var ref := _doc.reference
 	if ref.is_empty() or not ref.visible or ref.texture == null:
 		return
-	var unit := BASE_CELL_PX * _zoom
+	var unit := _base_cell_px * _zoom
 	var top_left := _pan + ref.rect.position * unit
 	var screen_size := ref.rect.size * unit
 	draw_texture_rect(ref.texture, Rect2(top_left, screen_size), false, Color(1.0, 1.0, 1.0, ref.opacity))
@@ -416,7 +423,7 @@ func _draw_reference_handles() -> void:
 	var ref := _doc.reference
 	if ref.is_empty():
 		return
-	var unit := BASE_CELL_PX * _zoom
+	var unit := _base_cell_px * _zoom
 	var top_left := _pan + ref.rect.position * unit
 	var screen_size := ref.rect.size * unit
 	var r := Rect2(top_left, screen_size)

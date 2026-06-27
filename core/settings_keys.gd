@@ -24,6 +24,8 @@ const EXPORT_LAST_SUBFOLDER := &"last_subfolder" # String — last chosen asset 
 
 # --- ui ---------------------------------------------------------------------
 const UI_PAINT_COLOR := &"paint_color"           # Color — current paint color
+const UI_STROKE_WIDTH := &"stroke_width"         # int — current stroke width (px)
+const UI_CANVAS_CELL_PX := &"canvas_cell_px"     # int — on-screen px per grid cell (zoom base)
 
 # --- debug ------------------------------------------------------------------
 const DEBUG_LOG_ENABLED := &"log_enabled"        # bool — auto-logging on/off
@@ -34,3 +36,5 @@ const DEFAULT_PROJECTS_DIR := "C:/Users/User/Documents/Godot/svg-editor/projects
 const DEFAULT_GRID_CELLS := 32
 const DEFAULT_PX_PER_CELL := 16
 const DEFAULT_PAINT_COLOR := Color(0.55, 0.7, 0.9, 1.0)
+const DEFAULT_STROKE_WIDTH := 2
+const DEFAULT_CANVAS_CELL_PX := 24
