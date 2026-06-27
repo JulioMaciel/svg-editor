@@ -25,10 +25,25 @@ Not started until explicitly discussed and planned. See `CLAUDE.md` for standing
 - Color palette management (named swatches, recent colors).
 - Export preview (rasterized thumbnail of the SVG as the game will see it).
 
-## Texturized colors
+## Texturized colors — IN PROGRESS (phase 1 done, see DEVLOG 2026-06-27)
 
-I want to have the ability to select some unique colors which when used on the image asset will adopt some pre-defined minimalist textures directly handled by godot shaders. We can even adopt a unique shader for all visual game assets, covering all the cases. For instance, i want to have a specific green tone color which when painted into some shapes, would have some grass texture, a brown color which would have wood-like texture, etc. Obviously, by having a color defined as texture, we would make it unable to use as flat color into the usualy painting tool as a flat color.
-I think this would not actually be the challenge here, but the complex part is that i want a kind of texture-making addon builtin your app, which could handle the user on making their own textures. I am open to discuss alternatives, but i initially thought having some kind of visual node like the godot one, but refined and translated to our purpose.
+Special "marker" colors paint as a procedural texture (grass, wood, …) in the *stronghold* game via
+one shared shader; a built-in node-graph panel lets the user design recipes. Plan:
+`C:\Users\User\.claude\plans\plan-the-texturized-colors-synchronous-origami.md`.
+
+- **Phase 1 (done):** pure model + GLSL codegen + export contract — `TextureNodeTypes`,
+  `TextureGraph`, `TextureRecipe`, `TextureLibrary`, `ShaderCodegen`, `TextureExport`,
+  `TextureLibraryIO`. No UI yet.
+- **Phase 2 (next):** `TextureBaker` (SubViewport bakes a recipe to a tiling `ImageTexture`),
+  `CanvasView` live textured-face preview, a minimal select-to-paint `TexturePanel`, shell wiring +
+  export step.
+- **Phase 3:** the node-graph editor dialog (`GraphEdit`-based) — create/edit/delete recipes, param
+  widgets per node, live preview, marker-color assignment.
+- **Phase 4 / follow-ups:** flat-vs-marker-color collision warning in the plain `ColorPanel`;
+  perlin/voronoi noise node types (v1 ships a simpler tiling-safe value-noise only); optional export
+  step that patches the `.svg`'s `.import` to lossless + nearest filter (thorvg AA / VRAM
+  compression can shift a marker color past the shader's matching epsilon); edge-stroke textures
+  (ties into "Border lines" below).
 
 ## Border lines
 
@@ -37,4 +52,4 @@ I want to be able to set custom borders to individual Shapes, Faces, and Edges. 
 ## Handmade-like lines
 
 Notice: It may require the features "Open polylines" and "Border lines" firstly implemented.
-I want to be able to offer the user to instead using strait solid lines, to have them stylized with some kind of hand drawn effects. I wonder if this may be  
+I want to be able to offer the user to instead using strait solid lines, to have them stylized with some kind of hand drawn effects. I wonder if this may be a similar case to the "Texturized colors" on how enable user customize the visual effect and use same shader strategy, or we could think into a simpler alternative.

@@ -10,6 +10,7 @@ const SECTION_GRID := &"grid"
 const SECTION_EXPORT := &"export"
 const SECTION_DEBUG := &"debug"
 const SECTION_INPUT := &"input"               # keyboard bindings; keys are ShortcutActions ids (dynamic)
+const SECTION_TEXTURE := &"texture"
 
 # --- editor -----------------------------------------------------------------
 const EDITOR_LAST_DOCUMENT := &"last_document"   # String — path of the last opened .svgart
@@ -33,6 +34,10 @@ const UI_CANVAS_CELL_PX := &"canvas_cell_px"     # int — on-screen px per grid
 # --- debug ------------------------------------------------------------------
 const DEBUG_LOG_ENABLED := &"log_enabled"        # bool — auto-logging on/off
 
+# --- texture ------------------------------------------------------------------
+const TEXTURE_LIBRARY_PATH := &"library_path"    # String — path to the texture_library.json
+const TEXTURE_ACTIVE_RECIPE := &"active_recipe"  # int — last recipe id picked for painting
+
 # --- Project defaults (not keys; convenience for getters) -------------------
 const DEFAULT_TARGET_DIR := "C:/Users/User/Documents/Godot/stronghold/assets"
 const DEFAULT_PROJECTS_DIR := "C:/Users/User/Documents/Godot/svg-editor/projects"
@@ -43,3 +48,4 @@ const DEFAULT_STROKE_WIDTH := 2
 const DEFAULT_CANVAS_CELL_PX := 24
 const DEFAULT_CURVE_SNAP := false
 const DEFAULT_CURVED_FACES := true
+const DEFAULT_TEXTURE_LIBRARY_PATH := "C:/Users/User/Documents/Godot/stronghold/assets/textures/texture_library.json"

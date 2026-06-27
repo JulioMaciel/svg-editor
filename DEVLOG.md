@@ -5,6 +5,58 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-06-27 — Texturized colors, phase 1: pure model + shader codegen + export contract
+
+Started the "Texturized colors" `TODO.md` item: special "marker" colors that the *stronghold* game
+renders as a procedural texture (grass, wood, …) via a shared Godot shader, authored in-editor via
+a node graph (later phase). This phase ships the pure model + GLSL codegen + game-export contract
+only — no UI yet.
+
+**Key design call:** the editor exports a flat `.svg`; Godot imports it through thorvg to a
+rasterized `CompressedTexture2D` — no SVG metadata survives that import, only pixels. So a "texture
+color" can only work as a **marker color**: the game runs one shared `canvas_item` shader that
+matches each sampled pixel against a registry of marker colors (within an epsilon, to absorb
+anti-aliasing/compression) and substitutes that recipe's procedural color. This needed **zero**
+changes to `FaceData`/`EdgeData`/`AssetDocument`/`SvgExporter` — a face's existing `fill: Color` is
+already the marker, so `.svgart`/`.svg` round-trip it for free, no `FORMAT_VERSION` bump.
+
+- **`documents/texture_node_types.gd`** (`TextureNodeTypes`): pure registry of node-type defs
+  (id, input ports, single output type, params, a GLSL-generating `Callable`). Starter set: `uv`,
+  `color_constant`, `gradient`, `checker`, `stripes`, `value_noise` (a tiling-safe hashed/bilerped
+  noise — perlin/voronoi can register as additional types later with no architecture change),
+  `mix`/`add`/`multiply`, `clamp`/`remap`/`smoothstep`, `output`.
+- **`documents/texture_graph.gd`** (`TextureGraph`): nodes (`NodeEntry`: type + params + named-port
+  → source-node-id wiring + editor-only `position`) and `topo_sort_from(root)` (cycle → empty array).
+  JSON round-trips param values using each param's declared type (Color params serialize as hex via
+  `TextureNodeTypes` lookup, not a bare number).
+- **`documents/shader_codegen.gd`** (`ShaderCodegen`): pure `TextureGraph` → `vec4 recipe_<id>(vec2
+  uv)` (topo-sorted node lines; a missing Output node or a cycle degrades to a magenta error color
+  instead of failing); `TextureLibrary` → the full `textures.gdshader`, whose `fragment()` reads
+  `pixel_uv = UV / TEXTURE_PIXEL_SIZE` (source-pixel coords, so tiling scale stays consistent
+  regardless of in-game sprite zoom) and dispatches to whichever recipe's marker color the sampled
+  albedo matches within `EPSILON = 0.02`.
+- **`documents/texture_recipe.gd`** / **`texture_library.gd`**: `TextureRecipe` (id, name,
+  marker_color, tiling, graph) and `TextureLibrary` (the recipe collection + `recipe_for_color`
+  lookup + `is_marker_available` uniqueness check, `MIN_MARKER_DISTANCE = 0.08` so two recipes can't
+  collide under the shader's matching epsilon). Game-wide, not per-document.
+- **`documents/texture_library_io.gd`** / **`texture_export.gd`**: `TextureLibraryIO` (the editor's
+  own `texture_library.json` save/load, mirrors `DocumentIO`) vs. `TextureExport` (writes the
+  game-facing `textures.gdshader` + `texture_registry.json` to a target dir, mirrors `SvgWriter`) —
+  two distinct files for two distinct audiences, the editor's source of truth vs. the regenerated
+  game contract.
+- **`core/settings_keys.gd`**: new `SECTION_TEXTURE` (`TEXTURE_LIBRARY_PATH`,
+  `TEXTURE_ACTIVE_RECIPE`), default library path under the stronghold assets target dir.
+- Tests: `tests/unit/texture_{node_types,graph,recipe,library,library_io,export}_test.gd` +
+  `shader_codegen_test.gd` (25 new tests; topo-sort/cycle, marker epsilon-matching/uniqueness, JSON
+  round-trips, codegen structure incl. the magenta fallbacks, export file IO).
+
+Not yet built (later phases, see `TODO.md`): the `TextureBaker` (bakes a recipe to a tiling
+`ImageTexture` via an offscreen `SubViewport` running this same generated shader) that
+`CanvasView._draw_faces` will use for a live procedural preview on painted faces; the node-graph
+editor UI (`GraphEdit`-based); paint-tool/shell wiring to actually select and apply a recipe.
+
+---
+
 ## 2026-06-27 — Autosave replaces the Save button
 
 Removed the explicit "Save" action from the UI; the editor now saves on its own.

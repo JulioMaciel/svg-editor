@@ -1,0 +1,58 @@
+extends "res://tests/framework/test_case.gd"
+## ShaderCodegen: recipe function structure, missing-Output/cycle fallback, full library shader.
+
+
+func _checker_recipe(id: int, marker: Color) -> TextureRecipe:
+	var r := TextureRecipe.new(id, "Test", marker, 16.0)
+	var uv := r.graph.add_node(TextureNodeTypes.TYPE_UV)
+	var checker := r.graph.add_node(TextureNodeTypes.TYPE_CHECKER)
+	var output := r.graph.add_node(TextureNodeTypes.TYPE_OUTPUT)
+	r.graph.connect_input(checker, &"uv", uv)
+	r.graph.connect_input(output, &"color", checker)
+	return r
+
+
+func test_recipe_function_has_signature_and_return() -> void:
+	var r := _checker_recipe(5, Color.GREEN)
+	var code := ShaderCodegen.recipe_function(r)
+	assert_contains(code, "vec4 recipe_5(vec2 uv) {")
+	assert_contains(code, "uv;")
+	assert_contains(code, "return n")
+	assert_contains(code, "}")
+
+
+func test_recipe_function_missing_output_is_magenta_fallback() -> void:
+	var r := TextureRecipe.new(1, "Broken", Color.WHITE)
+	r.graph.add_node(TextureNodeTypes.TYPE_UV)
+	var code := ShaderCodegen.recipe_function(r)
+	assert_contains(code, "vec4(1.0, 0.0, 1.0, 1.0)")
+
+
+func test_recipe_function_cycle_is_magenta_fallback() -> void:
+	var r := TextureRecipe.new(1, "Cyclic", Color.WHITE)
+	var output := r.graph.add_node(TextureNodeTypes.TYPE_OUTPUT)
+	var mix := r.graph.add_node(TextureNodeTypes.TYPE_MIX)
+	r.graph.connect_input(output, &"color", mix)
+	r.graph.connect_input(mix, &"a", output)
+	var code := ShaderCodegen.recipe_function(r)
+	assert_contains(code, "vec4(1.0, 0.0, 1.0, 1.0)")
+
+
+func test_library_shader_contains_fragment_and_marker_match() -> void:
+	var lib := TextureLibrary.new()
+	var id := lib.add("Grass", Color(0.2, 0.6, 0.2, 1.0), 16.0)
+	lib.get_recipe(id).graph.from_json(_checker_recipe(id, Color(0.2, 0.6, 0.2, 1.0)).graph.to_json())
+	var code := ShaderCodegen.library_shader(lib)
+	assert_contains(code, "shader_type canvas_item;")
+	assert_contains(code, "void fragment() {")
+	assert_contains(code, "recipe_%d(" % id)
+	assert_contains(code, "TEXTURE_PIXEL_SIZE")
+	assert_contains(code, "COLOR = result;")
+
+
+func test_library_shader_empty_library_still_valid_shell() -> void:
+	var lib := TextureLibrary.new()
+	var code := ShaderCodegen.library_shader(lib)
+	assert_contains(code, "shader_type canvas_item;")
+	assert_contains(code, "void fragment() {")
+	assert_contains(code, "COLOR = result;")
