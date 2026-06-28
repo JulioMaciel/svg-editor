@@ -152,12 +152,14 @@ func _build_ui() -> void:
 		Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_STROKE_WIDTH, SettingsKeys.DEFAULT_STROKE_WIDTH))
 	_colors.color_changed.connect(_on_color_changed)
 	_colors.width_changed.connect(_on_width_changed)
+	_textures.set_baker(_texture_baker)
 	_textures.refresh(_texture_library)
 	_textures.set_active(Settings.get_int(SettingsKeys.SECTION_TEXTURE, SettingsKeys.TEXTURE_ACTIVE_RECIPE, -1))
 	_textures.recipe_selected.connect(_on_texture_recipe_selected)
 	_textures.recipe_edit_requested.connect(_edit_texture)
 	_textures.recipe_delete_requested.connect(_on_texture_recipe_delete_requested)
 	_textures.new_texture_requested.connect(_new_texture)
+	_textures_dock.set_baker(_texture_baker)
 	_textures_dock.refresh(_texture_library)
 	_textures_dock.recipe_selected.connect(_edit_texture)
 	_textures_dock.recipe_edit_requested.connect(_edit_texture)
@@ -176,8 +178,10 @@ func _build_ui() -> void:
 	_layers.reorder_requested.connect(_on_layer_reorder)
 
 
-## The SVG drawing workspace: left tool column, central canvas, right dock (Layers/Color/Texture
-## picker/Reference) — everything the app showed before the Textures workspace existed.
+## The SVG drawing workspace: left tool column, central canvas, right dock (Layers/Color/
+## Reference), and its own Textures dock — everything the app showed before the Textures workspace
+## existed, plus a dedicated column for the recipe list (it wants more room for thumbnails than the
+## shared dock has to spare).
 func _build_draw_view() -> HBoxContainer:
 	var view := HBoxContainer.new()
 	view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -211,10 +215,14 @@ func _build_draw_view() -> HBoxContainer:
 	right_vb.add_child(_layers)
 	_colors = ColorPanel.new()
 	right_vb.add_child(_colors)
-	_textures = TexturePanel.new()
-	right_vb.add_child(_textures)
 	_reference = ReferencePanel.new()
 	right_vb.add_child(_reference)
+
+	var textures_dock := PanelContainer.new()
+	textures_dock.custom_minimum_size = Vector2(240, 0)
+	view.add_child(textures_dock)
+	_textures = TexturePanel.new()
+	textures_dock.add_child(_textures)
 
 	return view
 

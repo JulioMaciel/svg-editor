@@ -5,6 +5,29 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-06-28 — Textures dock: real baked thumbnails + own Draw-workspace column
+
+`TexturePanel` rows showed a flat 16×16 `ColorRect` of `marker_color` — not the recipe's actual
+pattern. Rows now carry a `_Thumb` (64×64 `Control`, custom `_draw`) that tiles the baker's 128px
+bake 2×2 into itself so the seamless repeat reads at a glance, falling back to the flat marker color
+until the first bake lands. `TexturePanel.set_baker(TextureBaker)` wires the panel to the shared
+baker (call before the first `refresh()`); `refresh()` now requests each row's bake via
+`baker.get_texture(recipe)` and tracks rows by id (`_rows_by_id`) so the async `baked(id)` signal
+can push the result into the right row once the GPU frame lands — mirrors the existing
+`TextureGraphEditor._refresh_preview`/`_on_baked` pattern. `_list` is wrapped in a `ScrollContainer`
+since rows are taller now.
+
+In the Draw workspace, Textures no longer shares the 250px Layers/Color/Reference column — it got
+squeezed at the bottom with the bigger rows. It now sits in its own 240px `PanelContainer` at the
+end of the dock row (`editor_shell._build_draw_view`), giving the list real room. The Textures
+workspace's own dock (`_textures_dock`, already alone above the live Preview) picked up the same
+thumbnail rows for free. Both panel instances get `set_baker(_texture_baker)` in `_ready` before
+their first `refresh`. Guarded by new `texture_panel_test.gd` cases (fallback-color-without-baker,
+manual `set_texture`, `_rows_by_id` indexing) — kept GPU/async-free for headless safety, per the
+existing `texture_baker_test.gd` convention.
+
+---
+
 ## 2026-06-28 — 10 demo textures + two GraphEdit connection-rendering bugs
 
 Authored 10 demo procedural textures for the *stronghold* target game (Witcher-like

@@ -82,3 +82,41 @@ func test_set_active_highlights_matching_row() -> void:
 	panel.set_active(id)
 	var row: TexturePanel._Row = panel._list.get_child(0)
 	assert_eq(row.modulate, ThemeProvider.COLOR_ACCENT)
+
+
+## Without a baker wired, a row's thumbnail falls back to a flat marker-color fill (no GPU bake
+## requested) — covers the dock's first-paint state before set_baker() is ever called.
+func test_row_falls_back_to_marker_color_without_baker() -> void:
+	var panel := TexturePanel.new()
+	_mount(panel)
+	var lib := TextureLibrary.new()
+	lib.add("Grass", Color.GREEN)
+	panel.refresh(lib)
+	var row: TexturePanel._Row = panel._list.get_child(0)
+	assert_eq(row._thumb.fallback, Color.GREEN)
+	assert_null(row._thumb.texture)
+
+
+## set_texture pushes a texture into the row's thumbnail — the same call _on_baked makes once a
+## background bake lands.
+func test_row_set_texture_updates_thumb() -> void:
+	var panel := TexturePanel.new()
+	_mount(panel)
+	var lib := TextureLibrary.new()
+	lib.add("Grass", Color.GREEN)
+	panel.refresh(lib)
+	var row: TexturePanel._Row = panel._list.get_child(0)
+	var tex := ImageTexture.create_from_image(Image.create(4, 4, false, Image.FORMAT_RGBA8))
+	row.set_texture(tex)
+	assert_eq(row._thumb.texture, tex)
+
+
+## refresh() indexes every row by recipe id so a later baked() signal can find the right row.
+func test_refresh_tracks_rows_by_recipe_id() -> void:
+	var panel := TexturePanel.new()
+	_mount(panel)
+	var lib := TextureLibrary.new()
+	var id := lib.add("Grass", Color.GREEN)
+	panel.refresh(lib)
+	assert_eq(panel._rows_by_id.keys(), [id])
+	assert_eq(panel._rows_by_id[id], panel._list.get_child(0))
