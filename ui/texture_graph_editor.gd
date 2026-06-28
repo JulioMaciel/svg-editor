@@ -209,8 +209,16 @@ func _set_warning(text: String) -> void:
 
 
 func _rebuild_graph_edit() -> void:
+	# Remove old node UIs *synchronously* (remove_child, not just queue_free). Each TextureNodeUI is
+	# named "n<id>" and graph ids restart per recipe, so a deferred free would leave the previous
+	# recipe's "n1".. still in the tree when the new recipe's "n1".. are added — a name collision that
+	# silently renames the new node, so connect_node("n1", ..) wires to the *dying* old node and the
+	# connection vanishes on the next frame. Removing children (and clearing the old connections) up
+	# front frees those names now, so a recipe switch rebuilds cleanly.
+	_graph_edit.clear_connections()
 	for c in _graph_edit.get_children():
 		if c is TextureNodeUI:  # GraphEdit also owns its own furniture (e.g. _connection_layer) — leave it
+			_graph_edit.remove_child(c)
 			c.queue_free()
 	_node_uis.clear()
 	for id in _recipe.graph.nodes:
@@ -229,7 +237,10 @@ func _rebuild_graph_edit() -> void:
 			var input_idx := _input_index(def, port_name)
 			if input_idx == -1 or not _node_uis.has(src_id):
 				continue
-			_graph_edit.connect_node("n%d" % src_id, 0, "n%d" % id, input_idx + 1)
+			# GraphEdit connect_node takes per-side *port* indices, not slot/row indices: the output
+			# lives on its own slot but is output port 0, and the first input is input port 0 (even
+			# though it sits on row 1, below the output row). So input port index == input_idx.
+			_graph_edit.connect_node("n%d" % src_id, 0, "n%d" % id, input_idx)
 
 
 static func _input_index(def: TextureNodeTypes.NodeTypeDef, port_name: StringName) -> int:
@@ -266,7 +277,7 @@ func _on_connection_request(from_node: StringName, from_port: int, to_node: Stri
 	if target == null:
 		return
 	var def := TextureNodeTypes.get_def(target.type)
-	var input_idx := to_port - 1
+	var input_idx := to_port  # connection_request reports a per-side port index; input port i == input_idx
 	if def == null or input_idx < 0 or input_idx >= def.inputs.size():
 		return
 	var port_name := def.inputs[input_idx].name
@@ -286,7 +297,7 @@ func _on_disconnection_request(from_node: StringName, from_port: int, to_node: S
 	if target == null:
 		return
 	var def := TextureNodeTypes.get_def(target.type)
-	var input_idx := to_port - 1
+	var input_idx := to_port  # per-side port index; input port i == input_idx (see _on_connection_request)
 	if def == null or input_idx < 0 or input_idx >= def.inputs.size():
 		return
 	_recipe.graph.disconnect_input(to_id, def.inputs[input_idx].name)

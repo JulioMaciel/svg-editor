@@ -5,6 +5,43 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-06-28 — 10 demo textures + two GraphEdit connection-rendering bugs
+
+Authored 10 demo procedural textures for the *stronghold* target game (Witcher-like
+medieval-fantasy), and in reviewing them in the live editor uncovered two real
+`TextureGraphEditor` connection bugs.
+
+**Demo textures** (`tools/demo_texture_recipes.gd` — `DemoTextureRecipes.build()`): a complexity
+ramp from a 3-node Tiled Floor up to ~11-node Mossy Cobblestone / Arcane Rune Floor, together
+exercising every `TextureNodeTypes` type. Built via the real `TextureGraph` API (so they open and
+edit normally in the Textures workspace), markers spread on the hue wheel to clear
+`TextureLibrary.MIN_MARKER_DISTANCE`. `tools/seed_demo_textures.gd` (headless `--script`) serializes
+them to the game-wide `texture_library.json`, replacing the empty stub. Guarded by
+`tests/unit/demo_texture_recipes_test.gd` (10 recipes, markers spaced, every graph codegens with no
+magenta fallback, all node types used, JSON round-trip).
+
+**Bug 1 — slot vs port off-by-one.** `_rebuild_graph_edit`/`_on_connection_request`/
+`_on_disconnection_request` treated a GraphEdit *port* index as a *slot/row* index. The output sits
+on row 0 so inputs are on rows 1+, but `connect_node`/`connection_request` count ports *per side*
+(first input == port 0). Passing `input_idx + 1` (and `to_port - 1`) drew single-input links to a
+nonexistent port (not drawn) and multi-input links one slot off. Fixed to use the port index
+directly. Two old tests had baked the wrong convention in; corrected + added
+`test_load_rebuilds_connections_at_correct_input_ports`.
+
+**Bug 2 — recipe-switch name collision.** `_rebuild_graph_edit` cleared old node UIs with deferred
+`queue_free()`. Each `TextureNodeUI` is named `"n<id>"` and graph ids restart per recipe, so on a
+recipe *switch* the previous recipe's `n1..` were still in the tree when the new `n1..` were added —
+a name collision that silently renamed the new nodes, so `connect_node` wired to the dying old node
+and the connection vanished. Only the first recipe loaded at boot rendered correctly; every switch
+after was partially/fully unwired (intermittent by node count/timing). Fixed by `clear_connections()`
++ synchronous `remove_child` before rebuilding. Guarded by
+`test_switching_recipes_rewires_connections`. Both bugs were verified against real rendered frames
+(headless can't draw connection lines), since `get_connection_list()` alone looked correct.
+
+**Gate**: parse clean · 273 tests green · EXE rebuilt.
+
+---
+
 ## 2026-06-27 — Textures workspace UI/UX cleanup
 
 Follow-up polish on the Textures workspace after the ribbon switch.

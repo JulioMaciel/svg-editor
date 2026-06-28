@@ -54,7 +54,7 @@ func test_connection_request_wires_named_input() -> void:
 	var graph := recipe.graph
 	var uv_id := graph.find_by_type(TextureNodeTypes.TYPE_UV)
 	var checker_id := graph.find_by_type(TextureNodeTypes.TYPE_CHECKER)
-	ed._on_connection_request("n%d" % uv_id, 0, "n%d" % checker_id, 1)  # slot 1 = checker's "uv" input
+	ed._on_connection_request("n%d" % uv_id, 0, "n%d" % checker_id, 0)  # input port 0 = checker's "uv"
 	assert_eq(graph.get_node(checker_id).inputs[&"uv"], uv_id)
 
 
@@ -68,9 +68,66 @@ func test_disconnection_request_unwires_input() -> void:
 	var graph := recipe.graph
 	var uv_id := graph.find_by_type(TextureNodeTypes.TYPE_UV)
 	var checker_id := graph.find_by_type(TextureNodeTypes.TYPE_CHECKER)
-	ed._on_connection_request("n%d" % uv_id, 0, "n%d" % checker_id, 1)
-	ed._on_disconnection_request("n%d" % uv_id, 0, "n%d" % checker_id, 1)
+	ed._on_connection_request("n%d" % uv_id, 0, "n%d" % checker_id, 0)
+	ed._on_disconnection_request("n%d" % uv_id, 0, "n%d" % checker_id, 0)
 	assert_false(graph.get_node(checker_id).inputs.has(&"uv"))
+
+
+func test_load_rebuilds_connections_at_correct_input_ports() -> void:
+	# Regression: GraphEdit connections use per-side *port* indices, not slot/row indices. Inputs sit
+	# on rows below the output row, but input port i is still index i (the output occupies its own
+	# slot without shifting input ports). A multi-input node (multiply: a=0, b=1) plus a single-input
+	# target (output: color=0) pins down both the off-by-one and the wrong-slot symptoms.
+	var ed := TextureGraphEditor.new()
+	_mount(ed)
+	var recipe := _blank_recipe(1)
+	var g := recipe.graph
+	var ca := g.add_node(TextureNodeTypes.TYPE_COLOR_CONSTANT)
+	var cb := g.add_node(TextureNodeTypes.TYPE_COLOR_CONSTANT)
+	var mul := g.add_node(TextureNodeTypes.TYPE_MULTIPLY)
+	var out := g.add_node(TextureNodeTypes.TYPE_OUTPUT)
+	g.connect_input(mul, &"a", ca)
+	g.connect_input(mul, &"b", cb)
+	g.connect_input(out, &"color", mul)
+	ed.load_recipe(recipe, TextureLibrary.new(), null)
+	var by_target: Dictionary = {}
+	for c in ed._graph_edit.get_connection_list():
+		var tn := String(c["to_node"])
+		if not by_target.has(tn):
+			by_target[tn] = {}
+		by_target[tn][int(c["to_port"])] = String(c["from_node"])
+	assert_eq(by_target.get("n%d" % mul, {}).get(0, ""), "n%d" % ca, "multiply 'a' on input port 0")
+	assert_eq(by_target.get("n%d" % mul, {}).get(1, ""), "n%d" % cb, "multiply 'b' on input port 1")
+	assert_eq(by_target.get("n%d" % out, {}).get(0, ""), "n%d" % mul, "output 'color' on input port 0")
+
+
+func test_switching_recipes_rewires_connections() -> void:
+	# Regression: graph node ids restart per recipe, so the new recipe's "n1".. collide with the old
+	# recipe's "n1".. unless the old node UIs are removed synchronously. A deferred free left the old
+	# nodes in the tree during the rebuild, renaming the new ones so connections wired to the dying
+	# old node and vanished — every recipe switch after the first was silently unwired.
+	var ed := TextureGraphEditor.new()
+	_mount(ed)
+	var lib := TextureLibrary.new()
+	var a_id := lib.add("A", Color8(10, 20, 30, 255))
+	var b_id := lib.add("B", Color8(200, 40, 60, 255))
+	# A: uv -> checker -> output (2 connections); B: color -> output (1 connection)
+	var ga := lib.get_recipe(a_id).graph
+	var a_uv := ga.add_node(TextureNodeTypes.TYPE_UV)
+	var a_ck := ga.add_node(TextureNodeTypes.TYPE_CHECKER)
+	var a_out := ga.add_node(TextureNodeTypes.TYPE_OUTPUT)
+	ga.connect_input(a_ck, &"uv", a_uv)
+	ga.connect_input(a_out, &"color", a_ck)
+	var gb := lib.get_recipe(b_id).graph
+	var b_col := gb.add_node(TextureNodeTypes.TYPE_COLOR_CONSTANT)
+	var b_out := gb.add_node(TextureNodeTypes.TYPE_OUTPUT)
+	gb.connect_input(b_out, &"color", b_col)
+	ed.load_recipe(lib.get_recipe(a_id), lib, null)
+	assert_eq(ed._graph_edit.get_connection_list().size(), 2, "A wired on first load")
+	ed.load_recipe(lib.get_recipe(b_id), lib, null)  # switch with A's nodes still present
+	assert_eq(ed._graph_edit.get_connection_list().size(), 1, "B wired after switching from A")
+	ed.load_recipe(lib.get_recipe(a_id), lib, null)  # switch back
+	assert_eq(ed._graph_edit.get_connection_list().size(), 2, "A re-wired after switching back")
 
 
 func test_delete_nodes_request_removes_from_graph() -> void:
