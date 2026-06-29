@@ -8,10 +8,10 @@ var _edges: Dictionary[int, EdgeData] = {}
 var _next_id: int = 1
 
 
-func add(a: int, b: int, layer: int, stroke: Color, width: int) -> int:
+func add(a: int, b: int, layer: int, stroke: Color, width: int, style: int = -1) -> int:
 	var id := _next_id
 	_next_id += 1
-	_edges[id] = EdgeData.new(a, b, layer, stroke, width)
+	_edges[id] = EdgeData.new(a, b, layer, stroke, width, style)
 	return id
 
 

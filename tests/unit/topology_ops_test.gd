@@ -21,6 +21,14 @@ func test_connect_dedups_and_rejects_self() -> void:
 	assert_eq(TopologyOps.connect_vertices(doc, v1, v1, 0, Color.RED, 1), -1)
 
 
+func test_connect_vertices_links_style() -> void:
+	var doc := AssetDocument.new()
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(1, 0))
+	var eid := TopologyOps.connect_vertices(doc, v1, v2, 0, Color.RED, 1, 4)
+	assert_eq(doc.edges.get_edge(eid).style, 4)
+
+
 func test_close_face_requires_three() -> void:
 	var doc := AssetDocument.new()
 	assert_eq(TopologyOps.close_face(doc, PackedInt32Array([1, 2]), 0, Color.GREEN), -1)
@@ -105,6 +113,33 @@ func test_add_polygon_shape_hexagon() -> void:
 	assert_eq(doc.faces.size(), 1)
 
 
+func test_add_polygon_shape_links_style_to_every_edge() -> void:
+	var doc := AssetDocument.new()
+	doc.canvas_cells = 32
+	var layer := doc.layers.order()[0]
+	var corners := ShapeTypes.grid_corners(ShapeTypes.Type.TRIANGLE, 32, Vector2i(8, 8), 4)
+	TopologyOps.add_polygon_shape(doc, corners, layer, Color.RED, Color.BLACK, 2, 9)
+	for eid in doc.edges.ids():
+		assert_eq(doc.edges.get_edge(eid).style, 9)
+
+
+func test_boundary_edge_ids_returns_loop_edges() -> void:
+	var doc := AssetDocument.new()
+	doc.canvas_cells = 32
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLACK, 2)
+	var boundary := TopologyOps.boundary_edge_ids(doc, fid)
+	assert_eq(boundary.size(), 4)
+	var all_edges := doc.edges.ids()
+	for eid in boundary:
+		assert_has(all_edges, eid)
+
+
+func test_boundary_edge_ids_empty_for_unknown_face() -> void:
+	var doc := AssetDocument.new()
+	assert_eq(TopologyOps.boundary_edge_ids(doc, 999), [] as Array[int])
+
+
 func test_insert_vertex_on_edge_splits_and_updates_loop() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
@@ -143,6 +178,28 @@ func test_dissolve_vertex_reverses_insert() -> void:
 	assert_false(doc.vertices.has(v))
 	assert_eq(doc.edges.size(), 4)
 	assert_eq(doc.faces.get_face(fid).loop.size(), 4)
+
+
+func test_insert_vertex_on_edge_inherits_style() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLACK, 2, 5)
+	var eid := doc.edges.ids()[0]
+	var v := TopologyOps.insert_vertex_on_edge(doc, eid, Vector2i(20, 20))
+	var e := doc.edges.get_edge(eid)  # not the original id (removed) — fetch the new halves instead
+	assert_null(e)
+	for nid in doc.edges.using_vertex(v):
+		assert_eq(doc.edges.get_edge(nid).style, 5)
+
+
+func test_dissolve_vertex_inherits_style() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLACK, 2, 5)
+	var v := TopologyOps.insert_vertex_on_edge(doc, doc.edges.ids()[0], Vector2i(20, 20))
+	TopologyOps.dissolve_vertex(doc, v)
+	for eid in doc.edges.ids():
+		assert_eq(doc.edges.get_edge(eid).style, 5)
 
 
 func test_insert_vertex_on_edge_curved_splits_into_two_curved_halves() -> void:

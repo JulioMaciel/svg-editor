@@ -1,0 +1,98 @@
+class_name BorderApplySession
+extends RefCounted
+## Live apply of a border style to the current selection, with commit/cancel — mirrors
+## RecolorSession but for edges' (style, stroke, width) instead of color alone. begin() snapshots
+## the target edges (selected edges directly, selected faces expanded to their boundary edges via
+## TopologyOps.boundary_edge_ids); preview(style_id) live-links+resolves WITHOUT touching history
+## (so dragging a picker doesn't spam undo); commit(style_id) lands the change as a single undo
+## step; cancel() restores the originals. Pure logic over the document + history (via ToolContext)
+## so it stays unit-testable; the shell drives it from the Borders dock / GG popup signals.
+
+var _ctx: ToolContext
+var _edges: Dictionary[int, Dictionary] = {}  # eid -> {"style": int, "stroke": Color, "width": int}
+var _library: BorderStyleLibrary
+var _active := false
+
+
+func _init(ctx: ToolContext) -> void:
+	_ctx = ctx
+
+
+func active() -> bool:
+	return _active
+
+
+## Snapshots the originals of the given face/edge ids and starts a session. Faces expand to their
+## boundary edges. Returns true if there is anything to apply to.
+func begin(faces: Array[int], edges: Array[int], library: BorderStyleLibrary) -> bool:
+	_library = library
+	_edges.clear()
+	var eids: Dictionary[int, bool] = {}
+	for eid in edges:
+		eids[eid] = true
+	for fid in faces:
+		for eid in TopologyOps.boundary_edge_ids(_ctx.doc, fid):
+			eids[eid] = true
+	for eid in eids:
+		var e := _ctx.doc.edges.get_edge(eid)
+		if e != null:
+			_edges[eid] = {"style": e.style, "stroke": e.stroke, "width": e.width}
+	_active = not _edges.is_empty()
+	return _active
+
+
+## The style id to seed a picker with: the first target edge's linked style, or -1.
+func seed_style() -> int:
+	for eid in _edges:
+		return _ctx.doc.edges.get_edge(eid).style
+	return -1
+
+
+func preview(style_id: int) -> void:
+	if not _active:
+		return
+	_apply(style_id)
+	_ctx.doc.emit_changed()  # canvas redraw only; no history, no dirty flag
+
+
+func commit(style_id: int) -> void:
+	if not _active:
+		return
+	_active = false
+	# Rewind to the originals so begin_change snapshots the pre-apply state, then apply once — the
+	# live preview already mutated the model, so this collapses the whole drag into one undo step.
+	_restore()
+	_ctx.begin_change()
+	_apply(style_id)
+	_ctx.end_change()
+
+
+func cancel() -> void:
+	if not _active:
+		return
+	_active = false
+	_restore()
+	_ctx.doc.emit_changed()
+
+
+func _apply(style_id: int) -> void:
+	var s := _library.get_style(style_id) if _library != null else null
+	for eid in _edges:
+		var e := _ctx.doc.edges.get_edge(eid)
+		if e == null:
+			continue
+		e.style = style_id
+		if s != null:
+			e.stroke = s.color
+			e.width = s.width
+
+
+func _restore() -> void:
+	for eid in _edges:
+		var e := _ctx.doc.edges.get_edge(eid)
+		if e == null:
+			continue
+		var orig: Dictionary = _edges[eid]
+		e.style = int(orig["style"])
+		e.stroke = orig["stroke"]
+		e.width = int(orig["width"])

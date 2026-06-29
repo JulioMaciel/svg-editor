@@ -18,17 +18,19 @@ var b: int
 var layer: int
 var stroke: Color
 var width: int
+var style: int = -1  # BorderStyle id this edge is linked to, or -1 for an unlinked raw stroke/width
 var curve: int = CurveKind.STRAIGHT
 var cp1: Vector2 = Vector2.ZERO
 var cp2: Vector2 = Vector2.ZERO
 
 
-func _init(p_a: int = 0, p_b: int = 0, p_layer: int = 0, p_stroke: Color = Color.WHITE, p_width: int = 1) -> void:
+func _init(p_a: int = 0, p_b: int = 0, p_layer: int = 0, p_stroke: Color = Color.WHITE, p_width: int = 1, p_style: int = -1) -> void:
 	a = p_a
 	b = p_b
 	layer = p_layer
 	stroke = p_stroke
 	width = p_width
+	style = p_style
 
 
 func has_vertex(v: int) -> bool:
@@ -47,6 +49,8 @@ func cycle_kind() -> void:
 
 func to_json() -> Dictionary:
 	var d := {"a": a, "b": b, "layer": layer, "stroke": stroke.to_html(true), "width": width}
+	if style != -1:
+		d["style"] = style
 	if curve != CurveKind.STRAIGHT:
 		d["curve"] = curve
 		d["cp1"] = [cp1.x, cp1.y]
@@ -60,7 +64,8 @@ static func from_json(d: Dictionary) -> EdgeData:
 		int(d.get("b", 0)),
 		int(d.get("layer", 0)),
 		Color.html(String(d.get("stroke", "ffffffff"))),
-		int(d.get("width", 1)))
+		int(d.get("width", 1)),
+		int(d.get("style", -1)))
 	e.curve = int(d.get("curve", CurveKind.STRAIGHT))
 	var cp1_arr: Array = d.get("cp1", [0.0, 0.0])
 	var cp2_arr: Array = d.get("cp2", [0.0, 0.0])

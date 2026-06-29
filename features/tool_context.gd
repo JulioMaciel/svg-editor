@@ -1,9 +1,10 @@
 class_name ToolContext
 extends RefCounted
 ## Shared context handed to every tool: the document, selection, canvas, active layer, current
-## paint color/stroke width, and undo hooks. Tools call begin_change() before a mutation and
-## end_change() after, so they stay decoupled from History and the shell. `model_changed` lets the
-## shell refresh status/layers without the tools knowing about UI.
+## paint fill color, active border style (resolved to stroke_color/width), and undo hooks. Tools
+## call begin_change() before a mutation and end_change() after, so they stay decoupled from
+## History and the shell. `model_changed` lets the shell refresh status/layers without the tools
+## knowing about UI.
 
 signal model_changed
 
@@ -13,7 +14,9 @@ var canvas: CanvasView
 var history: History
 var active_layer: int = 0
 var color: Color = Color.WHITE
-var width: int = 2
+var border_style: int = -1  # BorderStyleLibrary id new edges link to (-1: none)
+var stroke_color: Color = Color.WHITE  # resolved from border_style; kept in sync by the shell
+var width: int = 2  # resolved from border_style; kept in sync by the shell
 var curve_snap: bool = false  # while dragging a bezier handle, round its position to the grid
 
 

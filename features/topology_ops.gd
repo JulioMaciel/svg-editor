@@ -15,13 +15,13 @@ static func vertex_at_or_create(doc: AssetDocument, cell: Vector2i) -> int:
 
 ## Connects two vertices with an edge on `layer`. Rejects a self-edge (a == b → -1) and reuses an
 ## existing a–b edge instead of duplicating it. Returns the edge id.
-static func connect_vertices(doc: AssetDocument, a: int, b: int, layer: int, stroke: Color, width: int) -> int:
+static func connect_vertices(doc: AssetDocument, a: int, b: int, layer: int, stroke: Color, width: int, style: int = -1) -> int:
 	if a == b:
 		return -1
 	var existing := doc.edges.find_between(a, b)
 	if existing != -1:
 		return existing
-	return doc.edges.add(a, b, layer, stroke, width)
+	return doc.edges.add(a, b, layer, stroke, width, style)
 
 
 ## Creates a face from an ordered loop of vertex ids (>= 3) on `layer`. Returns the face id, or -1
@@ -86,19 +86,20 @@ static func default_shape_corners(canvas_cells: int, center: Vector2i, half: int
 
 ## Drops a ready-made square shape centered on `center` (a face + its 4 boundary edges, all sharing
 ## the 4 corner vertices), clamped to the canvas. The primary creation gesture. Returns the face id.
-static func add_default_shape(doc: AssetDocument, center: Vector2i, half: int, layer: int, fill: Color, stroke: Color, width: int) -> int:
-	return add_polygon_shape(doc, default_shape_corners(doc.canvas_cells, center, half), layer, fill, stroke, width)
+static func add_default_shape(doc: AssetDocument, center: Vector2i, half: int, layer: int, fill: Color, stroke: Color, width: int, style: int = -1) -> int:
+	return add_polygon_shape(doc, default_shape_corners(doc.canvas_cells, center, half), layer, fill, stroke, width, style)
 
 
 ## Drops a closed polygon shape from an explicit corner loop (a face + one boundary edge per side,
 ## all sharing the loop's vertices). Generalizes add_default_shape to any corner count (square,
-## triangle, hexagon, ...) — see ShapeTypes for the corner geometry. Returns the face id.
-static func add_polygon_shape(doc: AssetDocument, corners: Array[Vector2i], layer: int, fill: Color, stroke: Color, width: int) -> int:
+## triangle, hexagon, ...) — see ShapeTypes for the corner geometry. `style` links every boundary
+## edge to a BorderStyle id (-1 for none). Returns the face id.
+static func add_polygon_shape(doc: AssetDocument, corners: Array[Vector2i], layer: int, fill: Color, stroke: Color, width: int, style: int = -1) -> int:
 	var ids := PackedInt32Array()
 	for c in corners:
 		ids.append(doc.vertices.add(c))
 	for i in ids.size():
-		doc.edges.add(ids[i], ids[(i + 1) % ids.size()], layer, stroke, width)
+		doc.edges.add(ids[i], ids[(i + 1) % ids.size()], layer, stroke, width, style)
 	return doc.faces.add(ids, layer, fill)
 
 
@@ -117,6 +118,7 @@ static func insert_vertex_on_edge(doc: AssetDocument, edge_id: int, cell: Vector
 	var layer := e.layer
 	var stroke := e.stroke
 	var width := e.width
+	var style := e.style
 	var was_curved := e.is_curved()
 	var halves: Dictionary = {}
 	if was_curved:
@@ -125,8 +127,8 @@ static func insert_vertex_on_edge(doc: AssetDocument, edge_id: int, cell: Vector
 		halves = e.subdivide(pa, pb, e.nearest_t(pa, pb, Vector2(cell)))
 	var v := doc.vertices.add(cell)
 	doc.edges.remove(edge_id)
-	var e1 := doc.edges.add(a, v, layer, stroke, width)
-	var e2 := doc.edges.add(v, b, layer, stroke, width)
+	var e1 := doc.edges.add(a, v, layer, stroke, width, style)
+	var e2 := doc.edges.add(v, b, layer, stroke, width, style)
 	if was_curved:
 		_apply_curve(doc.edges.get_edge(e1), halves["curve_a"])
 		_apply_curve(doc.edges.get_edge(e2), halves["curve_b"])
@@ -157,10 +159,11 @@ static func dissolve_vertex(doc: AssetDocument, vid: int) -> void:
 	var layer := e0.layer
 	var stroke := e0.stroke
 	var width := e0.width
+	var style := e0.style
 	doc.edges.remove(inc[0])
 	doc.edges.remove(inc[1])
 	if a != b and doc.edges.find_between(a, b) == -1:
-		doc.edges.add(a, b, layer, stroke, width)
+		doc.edges.add(a, b, layer, stroke, width, style)
 	for fid in doc.faces.ids():
 		var f := doc.faces.get_face(fid)
 		if not f.loop.has(vid):
@@ -309,7 +312,7 @@ static func mirror_across_axis(doc: AssetDocument, axis_vertical: bool, axis: in
 		var mb := int(mir[e.b])
 		if ma == e.a and mb == e.b:
 			continue
-		var new_id := connect_vertices(doc, ma, mb, e.layer, e.stroke, e.width)
+		var new_id := connect_vertices(doc, ma, mb, e.layer, e.stroke, e.width, e.style)
 		if e.is_curved():
 			var ne := doc.edges.get_edge(new_id)
 			ne.curve = e.curve
@@ -420,6 +423,23 @@ static func connected_component(doc: AssetDocument, seed_kind: int, seed_id: int
 		if allin:
 			faces.append(fid)
 	return {"vertices": verts, "edges": edges, "faces": faces}
+
+
+## Ids of the edges bounding face `face_id`, one per consecutive pair in its loop (wrapping around).
+## Skips any pair with no matching edge (a malformed/partial loop) rather than failing. Maps a
+## face/shape selection to "its edges" for border-style application.
+static func boundary_edge_ids(doc: AssetDocument, face_id: int) -> Array[int]:
+	var f := doc.faces.get_face(face_id)
+	var out: Array[int] = []
+	if f == null:
+		return out
+	var loop := f.loop
+	var n := loop.size()
+	for i in n:
+		var eid := doc.edges.find_between(int(loop[i]), int(loop[(i + 1) % n]))
+		if eid != -1:
+			out.append(eid)
+	return out
 
 
 ## Inserts `v` between `a` and `b` in `f`'s loop if they are adjacent (either direction). No-op otherwise.

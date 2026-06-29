@@ -20,7 +20,7 @@ const MAX_ZOOM := 8.0
 const VERTEX_RADIUS := 3.5
 const VERTEX_RADIUS_SELECTED := 5.0
 const PICK_TOL := 9.0
-const HOVER_EDGE_WIDTH := 6.0  # hovered edge is markedly thicker than normal (2) / selected (3)
+const HOVER_EDGE_WIDTH := 6.0  # floor for a hovered edge's on-screen width — markedly thicker than its own stroke width
 const TILING_GHOST_ALPHA := 0.28  # opacity of the 8 wrapped tile copies in seamless-tiling preview
 
 var _doc: AssetDocument
@@ -539,7 +539,7 @@ func _draw_ghost_copy(offset: Vector2i) -> void:
 			var e := _doc.edges.get_edge(eid)
 			var a := _cell_screen(_doc.vertices.get_pos(e.a) + offset)
 			var b := _cell_screen(_doc.vertices.get_pos(e.b) + offset)
-			draw_line(a, b, _ghost(e.stroke), 2.0)
+			draw_line(a, b, _ghost(e.stroke), maxf(1.0, float(e.width) * _zoom))
 
 
 func _ghost(c: Color) -> Color:
@@ -607,13 +607,13 @@ func _draw_edges() -> void:
 			# Hover (when not selected) recolors vivid and goes markedly thicker than anything else —
 			# a bold, unmistakable selection preview. Selection keeps its own (orange) treatment.
 			var color := e.stroke
-			var width := 2.0
+			var width := maxf(1.0, float(e.width) * _zoom)
 			if selected:
 				color = ThemeProvider.COLOR_EDGE_SELECTED
-				width = 3.0
+				width = maxf(width + 1.0, 3.0)
 			elif hovered:
 				color = ThemeProvider.COLOR_EDGE_HOVER
-				width = HOVER_EDGE_WIDTH
+				width = maxf(width + 1.0, HOVER_EDGE_WIDTH)
 			if e.is_curved():
 				draw_polyline(_curve_screen_points(e, a.distance_to(b)), color, width)
 			else:

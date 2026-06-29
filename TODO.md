@@ -48,9 +48,10 @@ one shared shader, designed in a built-in node-graph editor (`TextureEditorDialo
   anti-aliasing / VRAM compression can in theory shift a marker color past the shader's epsilon).
 - Edge-stroke textures (ties into "Border lines" below) — today only face fills can be textured.
 
-## Border lines
+## Border lines — done, see DEVLOG 2026-06-29
 
-I want to be able to set custom borders to individual Shapes, Faces, and Edges. User could define width and color for each element.
+Named, reusable border styles (color + width) assignable to Edges, Faces, and Shapes via a Borders
+dock + the GG popup. See `CLAUDE.md` "Border styles".
 
 ## Handmade-like lines
 

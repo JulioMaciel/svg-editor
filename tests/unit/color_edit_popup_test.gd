@@ -1,7 +1,9 @@
 extends "res://tests/framework/node_test_case.gd"
 ## ColorEditPopup: resolves each session to exactly one outcome — Esc -> edit_cancelled, Enter ->
 ## color_committed, clicking outside (plain hide) -> color_committed; and relays picker changes as
-## color_previewed. (Actual popup rendering/input routing is exercised by running the EXE.)
+## color_previewed. edit_border() sessions resolve to border_committed/border_cancelled instead,
+## with a width field alongside the color. (Actual popup rendering/input routing is exercised by
+## running the EXE.)
 
 
 func _key(code: int) -> InputEventKey:
@@ -54,3 +56,62 @@ func test_picker_change_relays_as_preview() -> void:
 	p.color_previewed.connect(func(c: Color) -> void: got.append(c))
 	p._on_picker_changed(Color.BLUE)
 	assert_eq(got, [Color.BLUE] as Array[Color])
+
+
+func test_edit_border_seeds_name_color_width() -> void:
+	var p := ColorEditPopup.new()
+	_mount(p)
+	p.edit_border("Outline", Color.RED, 4)
+	assert_eq(p._name.text, "Outline")
+	assert_eq(p.current(), Color.RED)
+	assert_eq(int(p._width.value), 4)
+
+
+func test_edit_border_enter_commits_as_border_committed_not_color_committed() -> void:
+	var p := ColorEditPopup.new()
+	_mount(p)
+	var border_got: Array = []
+	var color_committed := [false]
+	p.border_committed.connect(func(n: String, c: Color, w: int) -> void: border_got.append([n, c, w]))
+	p.color_committed.connect(func(_c: Color) -> void: color_committed[0] = true)
+	p.edit_border("Outline", Color.RED, 4)
+	p._name.text = "Thick Outline"
+	p._on_window_input(_key(KEY_ENTER))
+	assert_eq(border_got, [["Thick Outline", Color.RED, 4]])
+	assert_false(color_committed[0])
+
+
+func test_edit_border_esc_cancels_as_border_cancelled() -> void:
+	var p := ColorEditPopup.new()
+	_mount(p)
+	var border_cancelled := [false]
+	var edit_cancelled := [false]
+	p.border_cancelled.connect(func() -> void: border_cancelled[0] = true)
+	p.edit_cancelled.connect(func() -> void: edit_cancelled[0] = true)
+	p.edit_border("Outline", Color.RED, 4)
+	p._on_window_input(_key(KEY_ESCAPE))
+	assert_true(border_cancelled[0])
+	assert_false(edit_cancelled[0])
+
+
+func test_width_spinbox_change_relays_as_width_previewed() -> void:
+	var p := ColorEditPopup.new()
+	_mount(p)
+	var got: Array[int] = []
+	p.width_previewed.connect(func(w: int) -> void: got.append(w))
+	p.edit_border("Outline", Color.RED, 4)
+	p._on_width_changed(9.0)
+	assert_eq(got, [9])
+
+
+func test_plain_edit_after_border_session_emits_color_committed_not_border() -> void:
+	var p := ColorEditPopup.new()
+	_mount(p)
+	var border_got := [false]
+	var color_got: Array[Color] = []
+	p.border_committed.connect(func(_n: String, _c: Color, _w: int) -> void: border_got[0] = true)
+	p.color_committed.connect(func(c: Color) -> void: color_got.append(c))
+	p.edit(Color.BLUE)  # back to plain fill-recolor mode after a previous edit_border() call
+	p._on_window_input(_key(KEY_ENTER))
+	assert_eq(color_got, [Color.BLUE] as Array[Color])
+	assert_false(border_got[0])

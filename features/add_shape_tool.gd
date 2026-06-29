@@ -1,8 +1,9 @@
 class_name AddShapeTool
 extends Tool
 ## Creation tool: a click drops a ready-made shape (square by default; see ShapeTypes for the
-## others) centered on the clicked cell (active layer, current fill; a darker shade for the outline
-## stroke), then emits `shape_added` so the shell hands off to Vertex mode for immediate deforming.
+## others) centered on the clicked cell (active layer, current fill; the active border style's
+## color/width for the outline, linked by id), then emits `shape_added` so the shell hands off to
+## Vertex mode for immediate deforming.
 ## The active shape can be changed with set_shape_type/cycle_shape_type (double-press-A) or picked
 ## directly from the toolbar's right-click panel; the shell persists the choice via Settings.
 
@@ -30,9 +31,9 @@ func on_hover(cell: Vector2i) -> void:
 
 func on_pressed(cell: Vector2i, _additive: bool) -> void:
 	ctx.begin_change()
-	var stroke := ctx.color.darkened(0.35)
 	var corners := ShapeTypes.grid_corners(shape_type, ctx.doc.canvas_cells, cell, DEFAULT_HALF)
-	var fid := TopologyOps.add_polygon_shape(ctx.doc, corners, ctx.active_layer, ctx.color, stroke, ctx.width)
+	var fid := TopologyOps.add_polygon_shape(
+		ctx.doc, corners, ctx.active_layer, ctx.color, ctx.stroke_color, ctx.width, ctx.border_style)
 	ctx.end_change()
 	DebugLog.line("[add] %s f%d at %d,%d" % [ShapeTypes.label(shape_type), fid, cell.x, cell.y])
 	shape_added.emit()  # the shell hands off to Vertex mode, whose deactivate() clears the preview

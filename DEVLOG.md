@@ -5,6 +5,57 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-06-29 — Border styles: named, reusable edge/face/shape borders
+
+Closed `TODO.md`'s "Border lines" item. Modeled on Texturized colors: a game-wide named-style
+library, a dock to manage it, and a live reference link so editing a style updates every element
+using it — but resolving to plain SVG `stroke`/`stroke-width` instead of a shader.
+
+**Model.** `BorderStyle` (id/name/color/width) + `BorderStyleLibrary` (id-keyed collection,
+`seed_default_if_empty()` so there's always an "Outline" to paint with) + `BorderStyleLibraryIO`
+(own `border_styles.json`, mirrors `TextureLibraryIO`) — all new, under `documents/`.
+`EdgeData` gains `style: int = -1` (the linked `BorderStyle` id, omitted from JSON when unlinked);
+`stroke`/`width` stay as the *resolved cache* so rendering/export need no changes. A face/shape's
+"border" is just its boundary edges' style — no new per-face field, since the shared-vertex model
+already means adjacent faces share an edge and its border. `AssetDocument.FORMAT_VERSION` 3→4
+(loading an older file defaults `style` to -1 via the existing `.get(...)` fallback pattern, no
+migration code).
+
+**Topology.** `TopologyOps.add_polygon_shape`/`add_default_shape`/`connect_vertices` take an
+optional `style` to link new edges; `insert_vertex_on_edge`/`dissolve_vertex`/
+`mirror_across_axis` carry an edge's `style` through same as `stroke`/`width` already did. New
+`boundary_edge_ids(doc, face_id)` maps a face/shape to its boundary edges (walks the loop via
+`EdgeStore.find_between`) — how a face selection becomes "its edges" for style application.
+
+**Rendering fix.** `CanvasView._draw_edges` was hardcoding on-screen stroke width to 2/3/6px
+regardless of `e.width` (width was already serialized + exported to SVG, just never drawn) — now
+`maxf(1.0, e.width * zoom)`, with selected/hover as a floor on top rather than a fixed override.
+Ghost-copy preview got the same fix.
+
+**Apply/edit flow.** `BorderApplySession` (mirrors `RecolorSession`) links+resolves a style onto a
+face/edge selection with one undo step. `ui/borders_panel.gd` (mirrors `TexturePanel`, line-preview
+swatch instead of a thumbnail) lists styles; a row click sets the active style for new shapes
+*and* applies it to the current selection (`BorderApplySession`) in one action. `ColorEditPopup`
+gains a `edit_border(name, color, width)` mode (name field + width spinbox alongside the existing
+picker) resolving to new `border_committed`/`border_cancelled` signals instead of
+`color_committed`/`edit_cancelled`, so the same popup serves both fill-recolor and border-style
+editing without cross-wiring. GG on a face still does the old fill recolor; GG on an edge linked to
+a style now opens that style's editor instead — editing it re-resolves onto every edge that links
+to it (`editor_shell._resolve_style_to_edges`), live during drag (no history) and landed on
+commit (one document-dirty mark + debounced library autosave; style edits don't push a document
+undo step, same as a texture recipe re-bake). An edge with no linked style — e.g. loaded from a
+pre-this-feature document — falls back to the old plain color-only recolor.
+
+**Removed.** `ColorPanel`'s stroke-width spinbox (`UI_STROKE_WIDTH`/`DEFAULT_STROKE_WIDTH`) — width
+is now a border-style property, not a paint-panel default. `AddShapeTool` no longer derives a new
+shape's outline from `ctx.color.darkened(0.35)`; it now links `ctx.border_style` and takes its
+resolved `ctx.stroke_color`/`ctx.width`.
+
+Deferred (see `TODO.md`): edge-stroke *textures*, and "Handmade-like lines" (dash/hand-drawn
+styling) — `BorderStyle` is left extensible for both.
+
+---
+
 ## 2026-06-29 — Texturized colors: 3 polish-tier follow-ups (collision warning, perlin/voronoi, layout persistence)
 
 Closed three items from `TODO.md`'s Texturized-colors follow-up list.

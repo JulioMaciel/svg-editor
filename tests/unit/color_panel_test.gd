@@ -1,6 +1,7 @@
 extends "res://tests/framework/node_test_case.gd"
 ## ColorPanel: open_picker() (driven by the GG shortcut) pops the swatch's built-in color picker;
-## set_warning() shows/hides the marker-collision notice the shell drives.
+## set_warning() shows/hides the marker-collision notice the shell drives. Stroke width lives in
+## border styles now (see borders_panel_test.gd), not here.
 
 
 func test_open_picker_shows_popup() -> void:
@@ -18,11 +19,9 @@ func test_set_defaults_seeds_without_emitting() -> void:
 	_mount(panel)
 	var emitted := false
 	panel.color_changed.connect(func(_c: Color) -> void: emitted = true)
-	panel.width_changed.connect(func(_w: int) -> void: emitted = true)
-	panel.set_defaults(Color(0.1, 0.2, 0.3, 1.0), 7)
+	panel.set_defaults(Color(0.1, 0.2, 0.3, 1.0))
 	assert_false(emitted)
 	assert_eq(panel.get_color(), Color(0.1, 0.2, 0.3, 1.0))
-	assert_eq(panel.get_width(), 7)
 
 
 func test_set_warning_shows_and_hides_label() -> void:

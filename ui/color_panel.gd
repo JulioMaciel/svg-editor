@@ -1,13 +1,13 @@
 class_name ColorPanel
 extends VBoxContainer
-## Current paint color + stroke width. The pen/face tools read the color for new strokes/fills; the
-## paint tool recolors what you click. Emits changes so the shell updates the ToolContext.
+## Current paint (fill) color. The pen/face tools read it for new fills; the paint tool recolors
+## the fill of what you click. Emits changes so the shell updates the ToolContext. Stroke width is
+## no longer set here — see ui/borders_panel.gd: border styles (color + width) are managed and
+## applied from the Borders dock instead.
 
 signal color_changed(c: Color)
-signal width_changed(w: int)
 
 var _btn := ColorPickerButton.new()
-var _width := SpinBox.new()
 var _warning := Label.new()
 
 
@@ -25,24 +25,12 @@ func _ready() -> void:
 	_warning.visible = false
 	add_child(_warning)
 
-	var wl := Label.new()
-	wl.text = "Stroke width (px)"
-	add_child(wl)
-	_width.min_value = 1
-	_width.max_value = 32
-	_width.value = 2
-	_width.value_changed.connect(_on_width)
-	add_child(_width)
 
-
-## Seeds the swatch/width without emitting (shell calls this once at startup, from Settings).
-func set_defaults(c: Color, w: int) -> void:
+## Seeds the swatch without emitting (shell calls this once at startup, from Settings).
+func set_defaults(c: Color) -> void:
 	_btn.color_changed.disconnect(_on_color)
 	_btn.color = c
 	_btn.color_changed.connect(_on_color)
-	_width.value_changed.disconnect(_on_width)
-	_width.value = w
-	_width.value_changed.connect(_on_width)
 
 
 ## Pops the color picker open (used by the GG keyboard shortcut). The swatch is a ColorPickerButton;
@@ -57,10 +45,6 @@ func get_color() -> Color:
 	return _btn.color
 
 
-func get_width() -> int:
-	return int(_width.value)
-
-
 ## Shows/hides a warning under the swatch (e.g. the current color collides with a registered
 ## texture marker, so painting with it would render textured instead of flat). Empty text hides it.
 func set_warning(text: String) -> void:
@@ -70,7 +54,3 @@ func set_warning(text: String) -> void:
 
 func _on_color(c: Color) -> void:
 	color_changed.emit(c)
-
-
-func _on_width(v: float) -> void:
-	width_changed.emit(int(v))
