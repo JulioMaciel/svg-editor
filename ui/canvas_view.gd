@@ -614,7 +614,9 @@ func _draw_edges() -> void:
 			elif hovered:
 				color = ThemeProvider.COLOR_EDGE_HOVER
 				width = maxf(width + 1.0, HOVER_EDGE_WIDTH)
-			if e.is_curved():
+			if e.is_sketchy():
+				_draw_sketchy_edge(e, eid, a, b, color, width)
+			elif e.is_curved():
 				draw_polyline(_curve_screen_points(e, a.distance_to(b)), color, width)
 			else:
 				draw_line(a, b, color, width)
@@ -770,15 +772,39 @@ func _curved_face_points(f: FaceData) -> PackedVector2Array:
 	return out
 
 
-## Screen-space polyline approximating curved edge `e`, sampled finely enough for its on-screen
-## chord length (`screen_len`) to look smooth at any zoom without over-sampling tiny edges.
-func _curve_screen_points(e: EdgeData, screen_len: float) -> PackedVector2Array:
+## World/grid-cell-space points approximating edge `e`'s path — `[pa, pb]` for STRAIGHT, an
+## adaptively-sampled curve otherwise (finely enough for its on-screen chord length `screen_len`
+## to look smooth at any zoom without over-sampling tiny edges). Shared base for both the smooth
+## draw and the hand-drawn perturbation (SketchStroke), so a sketchy edge wobbles along the same
+## chord/curve its solid counterpart would draw.
+func _edge_world_points(e: EdgeData, screen_len: float) -> PackedVector2Array:
 	var pa := Vector2(_doc.vertices.get_pos(e.a))
 	var pb := Vector2(_doc.vertices.get_pos(e.b))
+	if not e.is_curved():
+		return PackedVector2Array([pa, pb])
 	var steps := clampi(int(screen_len / 6.0), 8, 64)
-	var grid_pts := e.sample(pa, pb, steps)
+	return e.sample(pa, pb, steps)
+
+
+## Screen-space polyline approximating curved edge `e` — see `_edge_world_points`.
+func _curve_screen_points(e: EdgeData, screen_len: float) -> PackedVector2Array:
+	var grid_pts := _edge_world_points(e, screen_len)
 	var out := PackedVector2Array()
 	out.resize(grid_pts.size())
 	for i in grid_pts.size():
 		out[i] = _world_screen(grid_pts[i])
 	return out
+
+
+## Hand-drawn variant of edge rendering: builds the same base world-space points the solid path
+## would use, perturbs them via SketchStroke (seeded by `eid` so the wobble doesn't shift between
+## redraws), and draws each returned pass as its own polyline — `sketch_passes > 1` reads as a
+## doubled, sketchy stroke.
+func _draw_sketchy_edge(e: EdgeData, eid: int, a: Vector2, b: Vector2, color: Color, width: float) -> void:
+	var base := _edge_world_points(e, a.distance_to(b))
+	for pass_pts in SketchStroke.passes(base, e.roughness, e.bowing, e.sketch_passes, eid):
+		var screen_pts := PackedVector2Array()
+		screen_pts.resize(pass_pts.size())
+		for i in pass_pts.size():
+			screen_pts[i] = _world_screen(pass_pts[i])
+		draw_polyline(screen_pts, color, width)

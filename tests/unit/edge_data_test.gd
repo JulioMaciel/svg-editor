@@ -31,6 +31,31 @@ func test_from_json_defaults_style_to_unlinked() -> void:
 	assert_eq(e.style, -1)
 
 
+func test_sketch_fields_default_to_solid_and_omitted_from_json() -> void:
+	var e := EdgeData.new(1, 2, 0, Color.RED, 1)
+	assert_eq(e.roughness, 0.0)
+	assert_eq(e.bowing, 0.0)
+	assert_eq(e.sketch_passes, 1)
+	assert_false(e.is_sketchy())
+	var d := e.to_json()
+	assert_false(d.has("roughness"))
+	assert_false(d.has("bowing"))
+	assert_false(d.has("sketch_passes"))
+
+
+func test_sketch_fields_round_trip() -> void:
+	var e := EdgeData.new(1, 2, 0, Color.RED, 1, -1, 0.3, 0.1, 2)
+	assert_true(e.is_sketchy())
+	var d := e.to_json()
+	assert_eq(d["roughness"], 0.3)
+	assert_eq(d["bowing"], 0.1)
+	assert_eq(d["sketch_passes"], 2)
+	var e2 := EdgeData.from_json(d)
+	assert_eq(e2.roughness, 0.3)
+	assert_eq(e2.bowing, 0.1)
+	assert_eq(e2.sketch_passes, 2)
+
+
 func test_quad_json_round_trip() -> void:
 	var e := EdgeData.new(1, 2, 0, Color.RED, 1)
 	e.set_control_from_world(Vector2(0, 0), Vector2(10, 0), 0, Vector2(5, 3))

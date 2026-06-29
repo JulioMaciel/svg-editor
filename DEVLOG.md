@@ -5,6 +5,55 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-06-29 — Handmade-like lines: hand-drawn ("sketchy") border styles
+
+Closed `TODO.md`'s "Handmade-like lines" item. The note wondered whether this needed the
+Texturized-colors shader strategy (marker color → GLSL → bake) or a simpler alternative — it's the
+latter: hand-drawn wobble is a *geometric* problem (perturb the stroke path), not a pixel one, so no
+shader/baker/marker-color/export-contract was needed, and the existing border-style infrastructure
+(library, dock, apply-session, GG-edit popup, edge `style` link) carried the whole feature with just
+new fields + a shared perturbation function.
+
+**Model.** `BorderStyle` gains `roughness`/`bowing`/`sketch_passes` (all default 0/0/1 = solid,
+omitted from JSON at defaults); `EdgeData` gains the same three as a resolved cache, same treatment
+as `stroke`/`width` — rendering/export read them unchanged, no library lookups. `is_sketchy()` on
+both (`roughness > 0 or bowing > 0`) is the fast-path check every caller uses before reaching for
+`SketchStroke`. `AssetDocument.FORMAT_VERSION` 4→5 (the usual `.get(...)` fallback, no migration).
+
+**`features/sketch_stroke.gd`** (new, pure): `SketchStroke.passes(base, roughness, bowing,
+passes_n, seed)` densifies a base world/grid-cell polyline (so jitter has room to read as hand-drawn
+rather than bent corners), then per pass applies a seeded per-point Gaussian jitter (`roughness`)
+plus one perpendicular half-sine bow across the whole span (`bowing`); endpoints stay pinned so
+adjacent edges still meet at shared corners. Seeded by the edge id (and pass index) via
+`RandomNumberGenerator`, so it's deterministic — same edge always wobbles the same way.
+
+**Rendering + export — one shared base, two renderers.** `CanvasView`'s curved-edge sampling helper
+was factored into `_edge_world_points(e, screen_len)` (straight chord or `EdgeData.sample`, now
+reused by both the smooth and sketchy paths); `_draw_sketchy_edge` feeds it through
+`SketchStroke.passes` and `draw_polyline`s each pass. `SvgExporter._sketchy_edge_svg` builds the same
+kind of base (scaled by `px_per_cell` instead of zoom) and emits **one `<path>` with multiple
+`M…L…` subpaths**, one per pass — plain geometry, so it rasterizes through Godot's thorvg importer
+into the game texture exactly like any other stroke (no SVG metadata survives, but this isn't
+relying on any). Both are seeded by the same edge id, so on-screen preview and the exported SVG
+match pixel-for-pixel. Face fills are untouched — only edge strokes go sketchy, Rough.js-style.
+
+**Apply/edit flow** mirrors the existing border-style wiring exactly: `BorderApplySession`
+snapshots/restores/copies the three new fields alongside `style`/`stroke`/`width`;
+`ColorEditPopup.edit_border` gained roughness/bowing sliders + a passes spinbox, emitting
+`sketch_previewed` (live, no undo, same shape as `width_previewed`) and an extended
+`border_committed(name, color, width, roughness, bowing, passes)`; `EditorShell._resolve_style_to_edges`
+re-resolves all three onto every linked edge; `ToolContext` carries the resolved trio for
+`AddShapeTool`. New edges thread them the same way `style`/`stroke`/`width` already did — added as
+trailing optional params (default 0/0/1) on `EdgeStore.add`, `TopologyOps.connect_vertices`/
+`add_polygon_shape`/`add_default_shape`, and copied through `insert_vertex_on_edge`/
+`dissolve_vertex`/`mirror_across_axis` from the source edge(s) being split/merged/mirrored.
+`BordersPanel`'s row preview draws wobbly when the style is sketchy, so the dock telegraphs the look
+before you paint with it.
+
+Deferred (see `TODO.md`): dashed/dotted strokes, hand-drawn *fills*, edge-stroke textures.
+
+---
+
 ## 2026-06-29 — Border styles: named, reusable edge/face/shape borders
 
 Closed `TODO.md`'s "Border lines" item. Modeled on Texturized colors: a game-wide named-style

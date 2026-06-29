@@ -19,18 +19,25 @@ var layer: int
 var stroke: Color
 var width: int
 var style: int = -1  # BorderStyle id this edge is linked to, or -1 for an unlinked raw stroke/width
+var roughness: float = 0.0  # resolved cache of the linked style's hand-drawn jitter (0 = solid)
+var bowing: float = 0.0  # resolved cache of the linked style's bend amount
+var sketch_passes: int = 1  # resolved cache of the linked style's stroke-pass count
 var curve: int = CurveKind.STRAIGHT
 var cp1: Vector2 = Vector2.ZERO
 var cp2: Vector2 = Vector2.ZERO
 
 
-func _init(p_a: int = 0, p_b: int = 0, p_layer: int = 0, p_stroke: Color = Color.WHITE, p_width: int = 1, p_style: int = -1) -> void:
+func _init(p_a: int = 0, p_b: int = 0, p_layer: int = 0, p_stroke: Color = Color.WHITE, p_width: int = 1,
+		p_style: int = -1, p_roughness: float = 0.0, p_bowing: float = 0.0, p_sketch_passes: int = 1) -> void:
 	a = p_a
 	b = p_b
 	layer = p_layer
 	stroke = p_stroke
 	width = p_width
 	style = p_style
+	roughness = p_roughness
+	bowing = p_bowing
+	sketch_passes = p_sketch_passes
 
 
 func has_vertex(v: int) -> bool:
@@ -39,6 +46,10 @@ func has_vertex(v: int) -> bool:
 
 func is_curved() -> bool:
 	return curve != CurveKind.STRAIGHT
+
+
+func is_sketchy() -> bool:
+	return roughness > 0.0 or bowing > 0.0
 
 
 ## Cycles STRAIGHT -> QUAD -> CUBIC -> STRAIGHT. Leaves cp1/cp2 untouched — a fresh edge's are
@@ -51,6 +62,12 @@ func to_json() -> Dictionary:
 	var d := {"a": a, "b": b, "layer": layer, "stroke": stroke.to_html(true), "width": width}
 	if style != -1:
 		d["style"] = style
+	if roughness != 0.0:
+		d["roughness"] = roughness
+	if bowing != 0.0:
+		d["bowing"] = bowing
+	if sketch_passes != 1:
+		d["sketch_passes"] = sketch_passes
 	if curve != CurveKind.STRAIGHT:
 		d["curve"] = curve
 		d["cp1"] = [cp1.x, cp1.y]
@@ -65,7 +82,10 @@ static func from_json(d: Dictionary) -> EdgeData:
 		int(d.get("layer", 0)),
 		Color.html(String(d.get("stroke", "ffffffff"))),
 		int(d.get("width", 1)),
-		int(d.get("style", -1)))
+		int(d.get("style", -1)),
+		float(d.get("roughness", 0.0)),
+		float(d.get("bowing", 0.0)),
+		int(d.get("sketch_passes", 1)))
 	e.curve = int(d.get("curve", CurveKind.STRAIGHT))
 	var cp1_arr: Array = d.get("cp1", [0.0, 0.0])
 	var cp2_arr: Array = d.get("cp2", [0.0, 0.0])

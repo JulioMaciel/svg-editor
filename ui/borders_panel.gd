@@ -77,6 +77,10 @@ func _apply_active_highlight() -> void:
 class _Preview extends Control:
 	var color := Color.WHITE
 	var width := 2
+	var roughness := 0.0
+	var bowing := 0.0
+	var sketch_passes := 1
+	var seed_id := 0
 
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -84,7 +88,12 @@ class _Preview extends Control:
 
 	func _draw() -> void:
 		var y := size.y * 0.5
-		draw_line(Vector2(4, y), Vector2(size.x - 4, y), color, float(width))
+		if roughness <= 0.0 and bowing <= 0.0:
+			draw_line(Vector2(4, y), Vector2(size.x - 4, y), color, float(width))
+			return
+		var base := PackedVector2Array([Vector2(4, y), Vector2(size.x - 4, y)])
+		for pts in SketchStroke.passes(base, roughness, bowing, sketch_passes, seed_id):
+			draw_polyline(pts, color, float(width))
 
 
 ## One style row: a line preview, its name, an edit button, and a delete button. Owns its own click
@@ -100,6 +109,10 @@ class _Row extends HBoxContainer:
 		style_id = s.id
 		_preview.color = s.color
 		_preview.width = s.width
+		_preview.roughness = s.roughness
+		_preview.bowing = s.bowing
+		_preview.sketch_passes = s.sketch_passes
+		_preview.seed_id = s.id
 		add_child(_preview)
 		var label := Label.new()
 		label.text = s.name

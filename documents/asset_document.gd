@@ -7,7 +7,7 @@ extends RefCounted
 
 signal changed
 
-const FORMAT_VERSION := 4
+const FORMAT_VERSION := 5
 
 var name: String = "untitled"
 var canvas_cells: int = SettingsKeys.DEFAULT_GRID_CELLS

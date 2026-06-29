@@ -58,13 +58,16 @@ func test_picker_change_relays_as_preview() -> void:
 	assert_eq(got, [Color.BLUE] as Array[Color])
 
 
-func test_edit_border_seeds_name_color_width() -> void:
+func test_edit_border_seeds_name_color_width_and_sketch_fields() -> void:
 	var p := ColorEditPopup.new()
 	_mount(p)
-	p.edit_border("Outline", Color.RED, 4)
+	p.edit_border("Outline", Color.RED, 4, 0.3, 0.1, 2)
 	assert_eq(p._name.text, "Outline")
 	assert_eq(p.current(), Color.RED)
 	assert_eq(int(p._width.value), 4)
+	assert_eq(p._roughness.value, 0.3)
+	assert_eq(p._bowing.value, 0.1)
+	assert_eq(int(p._passes.value), 2)
 
 
 func test_edit_border_enter_commits_as_border_committed_not_color_committed() -> void:
@@ -72,12 +75,13 @@ func test_edit_border_enter_commits_as_border_committed_not_color_committed() ->
 	_mount(p)
 	var border_got: Array = []
 	var color_committed := [false]
-	p.border_committed.connect(func(n: String, c: Color, w: int) -> void: border_got.append([n, c, w]))
+	p.border_committed.connect(func(n: String, c: Color, w: int, r: float, b: float, passes: int) -> void:
+		border_got.append([n, c, w, r, b, passes]))
 	p.color_committed.connect(func(_c: Color) -> void: color_committed[0] = true)
-	p.edit_border("Outline", Color.RED, 4)
+	p.edit_border("Outline", Color.RED, 4, 0.0, 0.0, 1)
 	p._name.text = "Thick Outline"
 	p._on_window_input(_key(KEY_ENTER))
-	assert_eq(border_got, [["Thick Outline", Color.RED, 4]])
+	assert_eq(border_got, [["Thick Outline", Color.RED, 4, 0.0, 0.0, 1]])
 	assert_false(color_committed[0])
 
 
@@ -88,7 +92,7 @@ func test_edit_border_esc_cancels_as_border_cancelled() -> void:
 	var edit_cancelled := [false]
 	p.border_cancelled.connect(func() -> void: border_cancelled[0] = true)
 	p.edit_cancelled.connect(func() -> void: edit_cancelled[0] = true)
-	p.edit_border("Outline", Color.RED, 4)
+	p.edit_border("Outline", Color.RED, 4, 0.0, 0.0, 1)
 	p._on_window_input(_key(KEY_ESCAPE))
 	assert_true(border_cancelled[0])
 	assert_false(edit_cancelled[0])
@@ -99,9 +103,19 @@ func test_width_spinbox_change_relays_as_width_previewed() -> void:
 	_mount(p)
 	var got: Array[int] = []
 	p.width_previewed.connect(func(w: int) -> void: got.append(w))
-	p.edit_border("Outline", Color.RED, 4)
+	p.edit_border("Outline", Color.RED, 4, 0.0, 0.0, 1)
 	p._on_width_changed(9.0)
 	assert_eq(got, [9])
+
+
+func test_roughness_slider_change_relays_as_sketch_previewed() -> void:
+	var p := ColorEditPopup.new()
+	_mount(p)
+	var got: Array = []
+	p.sketch_previewed.connect(func(r: float, b: float, passes: int) -> void: got.append([r, b, passes]))
+	p.edit_border("Outline", Color.RED, 4, 0.0, 0.0, 1)
+	p._roughness.value = 0.5
+	assert_eq(got, [[0.5, 0.0, 1]])
 
 
 func test_plain_edit_after_border_session_emits_color_committed_not_border() -> void:
@@ -109,7 +123,7 @@ func test_plain_edit_after_border_session_emits_color_committed_not_border() -> 
 	_mount(p)
 	var border_got := [false]
 	var color_got: Array[Color] = []
-	p.border_committed.connect(func(_n: String, _c: Color, _w: int) -> void: border_got[0] = true)
+	p.border_committed.connect(func(_n: String, _c: Color, _w: int, _r: float, _b: float, _passes: int) -> void: border_got[0] = true)
 	p.color_committed.connect(func(c: Color) -> void: color_got.append(c))
 	p.edit(Color.BLUE)  # back to plain fill-recolor mode after a previous edit_border() call
 	p._on_window_input(_key(KEY_ENTER))

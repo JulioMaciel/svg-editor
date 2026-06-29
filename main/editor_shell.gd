@@ -125,6 +125,7 @@ func _build_ui() -> void:
 	_color_popup.color_committed.connect(_on_recolor_commit)
 	_color_popup.edit_cancelled.connect(_on_recolor_cancel)
 	_color_popup.width_previewed.connect(_on_popup_width_preview)
+	_color_popup.sketch_previewed.connect(_on_popup_sketch_preview)
 	_color_popup.border_committed.connect(_on_border_committed)
 	_color_popup.border_cancelled.connect(_on_border_cancelled)
 
@@ -907,6 +908,19 @@ func _on_popup_width_preview(w: int) -> void:
 		_resolve_style_to_edges(_editing_border_id)
 
 
+## Live-applies a roughness/bowing/passes tweak to the style being edited — same shape as
+## _on_popup_width_preview, border-style mode only.
+func _on_popup_sketch_preview(roughness: float, bowing: float, passes: int) -> void:
+	if _editing_border_id == -1:
+		return
+	var s := _border_library.get_style(_editing_border_id)
+	if s != null:
+		s.roughness = roughness
+		s.bowing = bowing
+		s.sketch_passes = passes
+		_resolve_style_to_edges(_editing_border_id)
+
+
 func _on_recolor_commit(c: Color) -> void:
 	_recolor.commit(c)
 
@@ -923,14 +937,15 @@ func _open_border_style_editor(id: int) -> void:
 	if s == null:
 		return
 	_editing_border_id = id
-	_border_edit_original = {"name": s.name, "color": s.color, "width": s.width}
-	_color_popup.edit_border(s.name, s.color, s.width)
+	_border_edit_original = {"name": s.name, "color": s.color, "width": s.width,
+		"roughness": s.roughness, "bowing": s.bowing, "sketch_passes": s.sketch_passes}
+	_color_popup.edit_border(s.name, s.color, s.width, s.roughness, s.bowing, s.sketch_passes)
 
 
 ## Lands the style edit: finalizes name/color/width, re-resolves every linked edge, marks both the
 ## document (cached stroke/width changed) and the border library dirty. Style edits aren't pushed
 ## onto the document's undo stack — same as a texture recipe re-bake.
-func _on_border_committed(name: String, c: Color, w: int) -> void:
+func _on_border_committed(name: String, c: Color, w: int, roughness: float, bowing: float, passes: int) -> void:
 	var id := _editing_border_id
 	_editing_border_id = -1
 	var s := _border_library.get_style(id)
@@ -939,6 +954,9 @@ func _on_border_committed(name: String, c: Color, w: int) -> void:
 	s.name = name
 	s.color = c
 	s.width = w
+	s.roughness = roughness
+	s.bowing = bowing
+	s.sketch_passes = passes
 	_resolve_style_to_edges(id)
 	_dirty = true
 	_schedule_autosave()
@@ -957,6 +975,9 @@ func _on_border_cancelled() -> void:
 		s.name = _border_edit_original["name"]
 		s.color = _border_edit_original["color"]
 		s.width = _border_edit_original["width"]
+		s.roughness = _border_edit_original["roughness"]
+		s.bowing = _border_edit_original["bowing"]
+		s.sketch_passes = _border_edit_original["sketch_passes"]
 		_resolve_style_to_edges(id)
 	_borders.refresh(_border_library)
 	_borders.set_active(_ctx.border_style)
@@ -973,10 +994,16 @@ func _resolve_style_to_edges(id: int) -> void:
 		if e.style == id:
 			e.stroke = s.color
 			e.width = s.width
+			e.roughness = s.roughness
+			e.bowing = s.bowing
+			e.sketch_passes = s.sketch_passes
 	_doc.emit_changed()
 	if _ctx.border_style == id:
 		_ctx.stroke_color = s.color
 		_ctx.width = s.width
+		_ctx.roughness = s.roughness
+		_ctx.bowing = s.bowing
+		_ctx.sketch_passes = s.sketch_passes
 
 
 ## Ctrl+V: adopts the clipboard image as the tracing reference (replaces any existing one). A no-op
@@ -1074,6 +1101,9 @@ func _set_active_border_style(id: int) -> void:
 	if s != null:
 		_ctx.stroke_color = s.color
 		_ctx.width = s.width
+		_ctx.roughness = s.roughness
+		_ctx.bowing = s.bowing
+		_ctx.sketch_passes = s.sketch_passes
 	_borders.set_active(id)
 	Settings.set_int(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_BORDER_STYLE, id)
 

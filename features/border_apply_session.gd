@@ -9,7 +9,7 @@ extends RefCounted
 ## so it stays unit-testable; the shell drives it from the Borders dock / GG popup signals.
 
 var _ctx: ToolContext
-var _edges: Dictionary[int, Dictionary] = {}  # eid -> {"style": int, "stroke": Color, "width": int}
+var _edges: Dictionary[int, Dictionary] = {}  # eid -> {"style", "stroke", "width", "roughness", "bowing", "sketch_passes"}
 var _library: BorderStyleLibrary
 var _active := false
 
@@ -36,7 +36,8 @@ func begin(faces: Array[int], edges: Array[int], library: BorderStyleLibrary) ->
 	for eid in eids:
 		var e := _ctx.doc.edges.get_edge(eid)
 		if e != null:
-			_edges[eid] = {"style": e.style, "stroke": e.stroke, "width": e.width}
+			_edges[eid] = {"style": e.style, "stroke": e.stroke, "width": e.width,
+				"roughness": e.roughness, "bowing": e.bowing, "sketch_passes": e.sketch_passes}
 	_active = not _edges.is_empty()
 	return _active
 
@@ -85,6 +86,9 @@ func _apply(style_id: int) -> void:
 		if s != null:
 			e.stroke = s.color
 			e.width = s.width
+			e.roughness = s.roughness
+			e.bowing = s.bowing
+			e.sketch_passes = s.sketch_passes
 
 
 func _restore() -> void:
@@ -96,3 +100,6 @@ func _restore() -> void:
 		e.style = int(orig["style"])
 		e.stroke = orig["stroke"]
 		e.width = int(orig["width"])
+		e.roughness = float(orig["roughness"])
+		e.bowing = float(orig["bowing"])
+		e.sketch_passes = int(orig["sketch_passes"])

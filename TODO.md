@@ -53,7 +53,9 @@ one shared shader, designed in a built-in node-graph editor (`TextureEditorDialo
 Named, reusable border styles (color + width) assignable to Edges, Faces, and Shapes via a Borders
 dock + the GG popup. See `CLAUDE.md` "Border styles".
 
-## Handmade-like lines
+## Handmade-like lines — done, see DEVLOG 2026-06-29
 
-Notice: It may require the features "Open polylines" and "Border lines" firstly implemented.
-I want to be able to offer the user to instead using strait solid lines, to have them stylized with some kind of hand drawn effects. I wonder if this may be a similar case to the "Texturized colors" on how enable user customize the visual effect and use same shader strategy, or we could think into a simpler alternative.
+Turned out not to need "Open polylines" or the Texturized-colors shader strategy — it's a geometric
+problem (perturb the stroke path), not a pixel one. `BorderStyle` gained roughness/bowing/passes;
+`SketchStroke` (pure) perturbs the same base points CanvasView and SvgExporter already used, so the
+wobble previews on-canvas and survives the SVG → thorvg → game-texture pipeline as plain geometry.

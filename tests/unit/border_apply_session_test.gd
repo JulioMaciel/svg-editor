@@ -96,3 +96,34 @@ func test_seed_style_is_first_target_edges_style() -> void:
 	doc.edges.get_edge(eid).style = 42
 	bas.begin([] as Array[int], [eid] as Array[int], lib)
 	assert_eq(bas.seed_style(), 42)
+
+
+func test_preview_copies_sketch_fields_onto_edge() -> void:
+	var s := _make()
+	var doc: AssetDocument = s["doc"]
+	var bas: BorderApplySession = s["bas"]
+	var lib: BorderStyleLibrary = s["lib"]
+	var sketchy_id := lib.add("Sketchy", Color.BLUE, 3, 0.4, 0.2, 2)
+	var eid := doc.edges.ids()[0]
+	bas.begin([] as Array[int], [eid] as Array[int], lib)
+	bas.preview(sketchy_id)
+	var e := doc.edges.get_edge(eid)
+	assert_eq(e.roughness, 0.4)
+	assert_eq(e.bowing, 0.2)
+	assert_eq(e.sketch_passes, 2)
+
+
+func test_cancel_restores_original_sketch_fields() -> void:
+	var s := _make()
+	var doc: AssetDocument = s["doc"]
+	var bas: BorderApplySession = s["bas"]
+	var lib: BorderStyleLibrary = s["lib"]
+	var sketchy_id := lib.add("Sketchy", Color.BLUE, 3, 0.4, 0.2, 2)
+	var eid := doc.edges.ids()[0]
+	bas.begin([] as Array[int], [eid] as Array[int], lib)
+	bas.preview(sketchy_id)
+	bas.cancel()
+	var e := doc.edges.get_edge(eid)
+	assert_eq(e.roughness, 0.0)
+	assert_eq(e.bowing, 0.0)
+	assert_eq(e.sketch_passes, 1)

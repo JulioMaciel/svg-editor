@@ -53,6 +53,44 @@ func test_curved_edge_emitted_as_path() -> void:
 	assert_false(svg.contains("<line"))
 
 
+func test_sketchy_edge_emits_multi_subpath_path_not_line() -> void:
+	var doc := _square_doc()
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 0))
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 2, -1, 0.3, 0.0, 2)
+	var svg := SvgExporter.to_svg(doc)
+	assert_false(svg.contains("<line"))
+	assert_contains(svg, "<path")
+	assert_contains(svg, 'stroke-width="2"')
+	# two passes -> two "M" subpath starts in the path's "d" attribute
+	var prefix := '<path d="'
+	var d_start := svg.find(prefix) + prefix.length()
+	var d_end := svg.find('"', d_start)
+	var d := svg.substr(d_start, d_end - d_start)
+	assert_eq(d.count("M "), 2)
+
+
+func test_sketchy_edge_export_is_deterministic() -> void:
+	var doc := _square_doc()
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 0))
+	doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 2, -1, 0.3, 0.1, 1)
+	var svg1 := SvgExporter.to_svg(doc)
+	var svg2 := SvgExporter.to_svg(doc)
+	assert_eq(svg1, svg2)
+
+
+func test_sketchy_edge_parses_in_godot() -> void:
+	var doc := _square_doc()
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 0))
+	doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 2, -1, 0.3, 0.1, 2)
+	var img := Image.new()
+	var err := img.load_svg_from_string(SvgExporter.to_svg(doc), 1.0)
+	assert_eq(err, OK)
+	assert_gt(img.get_width(), 0)
+
+
 func test_curved_faces_flag_emits_path_walking_boundary() -> void:
 	var doc := _square_doc()
 	doc.curved_faces = true

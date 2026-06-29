@@ -9,10 +9,10 @@ var _styles: Dictionary[int, BorderStyle] = {}
 var _next_id: int = 1
 
 
-func add(name: String, color: Color, width: int = 2) -> int:
+func add(name: String, color: Color, width: int = 2, roughness: float = 0.0, bowing: float = 0.0, sketch_passes: int = 1) -> int:
 	var id := _next_id
 	_next_id += 1
-	_styles[id] = BorderStyle.new(id, name, color, width)
+	_styles[id] = BorderStyle.new(id, name, color, width, roughness, bowing, sketch_passes)
 	return id
 
 

@@ -20,7 +20,7 @@ static func to_svg(doc: AssetDocument) -> String:
 		for fid in doc.faces.ids_in_layer(layer_id):
 			lines.append(_face_svg(doc, doc.faces.get_face(fid)))
 		for eid in doc.edges.ids_in_layer(layer_id):
-			lines.append(_edge_svg(doc, doc.edges.get_edge(eid)))
+			lines.append(_edge_svg(doc, eid, doc.edges.get_edge(eid)))
 		lines.append('  </g>')
 	lines.append('</svg>')
 	return "\n".join(lines) + "\n"
@@ -61,9 +61,11 @@ static func _curved_face_svg(doc: AssetDocument, f: FaceData) -> String:
 	return '    <path d="%s" fill="%s" fill-opacity="%s" />' % [" ".join(parts), _rgb(f.fill), _alpha(f.fill)]
 
 
-static func _edge_svg(doc: AssetDocument, e: EdgeData) -> String:
+static func _edge_svg(doc: AssetDocument, eid: int, e: EdgeData) -> String:
 	var a := doc.vertices.get_pos(e.a)
 	var b := doc.vertices.get_pos(e.b)
+	if e.is_sketchy():
+		return _sketchy_edge_svg(doc, eid, e, Vector2(a), Vector2(b))
 	if e.is_curved():
 		var tail := e.svg_tail(Vector2(a), Vector2(b), float(doc.px_per_cell))
 		return '    <path d="M %d,%d %s" fill="none" stroke="%s" stroke-opacity="%s" stroke-width="%d" stroke-linecap="round" />' % [
@@ -73,6 +75,41 @@ static func _edge_svg(doc: AssetDocument, e: EdgeData) -> String:
 		a.x * doc.px_per_cell, a.y * doc.px_per_cell,
 		b.x * doc.px_per_cell, b.y * doc.px_per_cell,
 		_rgb(e.stroke), _alpha(e.stroke), e.width]
+
+
+## Hand-drawn variant: builds the same base grid-cell points the smooth path would use (straight
+## chord, or a curve sampled at the same px-per-cell-driven density CanvasView uses on screen),
+## perturbs them via SketchStroke, and emits one multi-subpath `<path>` (one "M…L…" run per pass —
+## `sketch_passes > 1` reads as a doubled, sketchy stroke). Seeded by `eid` so the export matches
+## CanvasView's on-screen preview exactly; this is plain geometry, so it survives Godot's thorvg
+## rasterization into the game texture same as any other stroke.
+static func _sketchy_edge_svg(doc: AssetDocument, eid: int, e: EdgeData, pa: Vector2, pb: Vector2) -> String:
+	var scale := float(doc.px_per_cell)
+	var base: PackedVector2Array
+	if e.is_curved():
+		var steps := clampi(int(pa.distance_to(pb) * scale / 6.0), 8, 64)
+		base = e.sample(pa, pb, steps)
+	else:
+		base = PackedVector2Array([pa, pb])
+	var subpaths: Array[String] = []
+	for pass_pts in SketchStroke.passes(base, e.roughness, e.bowing, e.sketch_passes, eid):
+		var parts: Array[String] = []
+		for i in pass_pts.size():
+			var cmd := "M" if i == 0 else "L"
+			parts.append("%s %s" % [cmd, _fmt_point(pass_pts[i] * scale)])
+		subpaths.append(" ".join(parts))
+	return '    <path d="%s" fill="none" stroke="%s" stroke-opacity="%s" stroke-width="%d" stroke-linecap="round" stroke-linejoin="round" />' % [
+		" ".join(subpaths), _rgb(e.stroke), _alpha(e.stroke), e.width]
+
+
+static func _fmt_point(p: Vector2) -> String:
+	return "%s,%s" % [_fmt_num(p.x), _fmt_num(p.y)]
+
+
+static func _fmt_num(v: float) -> String:
+	if is_equal_approx(v, roundf(v)):
+		return str(int(roundf(v)))
+	return String.num(v, 3)
 
 
 static func _rgb(c: Color) -> String:

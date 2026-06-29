@@ -170,23 +170,33 @@ with `Q`/`C` commands).
   textures).
 - **Border styles = a named library, reference-linked from edges — not a one-shot preset.** Modeled
   directly on Texturized colors (game-wide library + dock + live link) but simpler: no shader, no
-  export-contract counterpart — a style just resolves to plain SVG `stroke`/`stroke-width` on its
-  linked edges. `EdgeData.style` (-1: unlinked) is the link; `stroke`/`width` are always the
-  resolved cache, so rendering/export read them unchanged. A face/shape's "border" is its boundary
-  edges' style — no separate per-face field, since the shared-vertex model already means adjacent
-  faces share an edge and its border (`TopologyOps.boundary_edge_ids` maps a face → its edges).
-  Applying a style to a selection (`BorderApplySession`, mirrors `RecolorSession`) sets `style` and
-  copies the style's color/width onto every targeted edge as one undo step. Editing a style itself
+  export-contract counterpart — a style just resolves to plain SVG `stroke`/`stroke-width` (+ the
+  hand-drawn fields below) on its linked edges. `EdgeData.style` (-1: unlinked) is the link;
+  `stroke`/`width`/`roughness`/`bowing`/`sketch_passes` are always the resolved cache, so
+  rendering/export read them unchanged. A face/shape's "border" is its boundary edges' style — no
+  separate per-face field, since the shared-vertex model already means adjacent faces share an edge
+  and its border (`TopologyOps.boundary_edge_ids` maps a face → its edges). Applying a style to a
+  selection (`BorderApplySession`, mirrors `RecolorSession`) sets `style` and copies all of the
+  style's resolved fields onto every targeted edge as one undo step. Editing a style itself
   (`ColorEditPopup.edit_border`, opened via the Borders dock's ✎ or GG on a styled edge) is
   library-level, not a document undo step (same as a texture recipe re-bake) — it re-resolves the
-  new color/width onto every edge linking to that style (`EditorShell._resolve_style_to_edges`),
-  live during the popup's drag-preview and landed on commit. An edge with `style == -1` (e.g.
-  loaded from a pre-this-feature document) falls back to the old plain color-only recolor on GG —
-  there's no style definition to live-edit. The library is **game-wide**, not per-document
+  new fields onto every edge linking to that style (`EditorShell._resolve_style_to_edges`), live
+  during the popup's drag-preview and landed on commit. An edge with `style == -1` (e.g. loaded
+  from a pre-this-feature document) falls back to the old plain color-only recolor on GG — there's
+  no style definition to live-edit. The library is **game-wide**, not per-document
   (`BorderStyleLibraryIO`'s own `border_styles.json`, Settings-configured path), and always seeds
   one default style (`seed_default_if_empty`) so there's something to paint with. See `DEVLOG.md`
-  2026-06-29. Deferred (see `TODO.md`): edge-stroke *textures*, and "Handmade-like lines"
-  (dash/hand-drawn styling) — `BorderStyle` is left extensible for both.
+  2026-06-29. Deferred (see `TODO.md`): edge-stroke *textures* (the marker/shader kind).
+- **Hand-drawn ("sketchy") border lines are geometric, not a shader.** `BorderStyle` carries
+  `roughness`/`bowing`/`sketch_passes`; pure `features/sketch_stroke.gd` (`SketchStroke.passes`)
+  perturbs a base world/grid-cell polyline — a straight chord, or an already-sampled curve via
+  `EdgeData.sample` — into 1+ wobbled polylines, seeded by edge id so a redraw never "swims" and a
+  style's look is reproducible. `CanvasView._draw_sketchy_edge` and
+  `SvgExporter._sketchy_edge_svg` both call it over the *same* base points (the latter via a shared
+  `_edge_world_points`-style helper) so on-screen preview and the exported `<path>` (multi-subpath,
+  one per pass) match exactly; because it's plain perturbed geometry rather than SVG metadata, it
+  survives Godot's thorvg rasterization into the game texture like any other stroke. Face *fills*
+  stay smooth — only edge strokes go sketchy. See `DEVLOG.md` 2026-06-29.
 - **`SettingsDialog` is the single place preferences are edited** (gear button). Grid default cells / export px-per-cell / canvas zoom base (`CanvasView.set_base_cell_px`, on-screen only — independent of export `px_per_cell`) / export target dir / debug-log toggle / curve-handle grid-snap / curved-faces, plus paint color (seeded into `ColorPanel` at boot, saved on change) all persist via `Settings`. Grid-cell/px-per-cell/curved-faces edits apply to the **currently open** document too, not just future new docs. Theme/palette colors (`ThemeProvider`) are NOT yet Settings-driven — deferred, see `TODO.md`. Stroke width is no longer a `SettingsDialog`/`ColorPanel` concern — it's a `BorderStyle` property, managed via the Borders dock.
 
 ---
