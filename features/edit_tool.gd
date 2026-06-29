@@ -65,10 +65,11 @@ func on_hover(cell: Vector2i) -> void:
 			ctx.canvas.clear_fill_preview()
 	else:
 		ctx.canvas.clear_fill_preview()
-	# Edge/Curve mode: show the hovered (or, failing that, the lone selected) edge's bend handle(s)
+	# Curve mode only: show the hovered (or, failing that, the lone selected) edge's bend handle(s)
 	# — a quick-bend press grabs one to bow the edge. Keeps showing the selected edge's handle while
-	# the cursor travels off the chord toward the handle itself, which sits away from the edge.
-	if mode == Mode.EDGE or mode == Mode.CURVE:
+	# the cursor travels off the chord toward the handle itself, which sits away from the edge. Edge
+	# mode never shows this — curving an edge is the dedicated Curve tool's job only.
+	if mode == Mode.CURVE:
 		ctx.canvas.set_curve_handles(_curve_handle_target(hit))
 	else:
 		ctx.canvas.clear_curve_handles()
@@ -80,10 +81,10 @@ func on_pressed(cell: Vector2i, additive: bool) -> void:
 	if ctx.canvas != null:
 		ctx.canvas.clear_insert_preview()  # the press commits it; drop the ghost during the gesture
 		ctx.canvas.clear_fill_preview()
-	# Edge/Curve mode: pressing exactly on the shown handle bends the curve instead of
+	# Curve mode only: pressing exactly on the shown handle bends the curve instead of
 	# selecting/moving the edge — checked first since a straight edge's handle sits ON the chord
-	# (its midpoint).
-	if (mode == Mode.EDGE or mode == Mode.CURVE) and _try_grab_handle():
+	# (its midpoint). Edge mode has no handle to grab, so a press there always selects/moves.
+	if mode == Mode.CURVE and _try_grab_handle():
 		return
 	var hit := _pick()
 	var kind: int = hit["kind"]

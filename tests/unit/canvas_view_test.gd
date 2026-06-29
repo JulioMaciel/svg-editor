@@ -68,6 +68,17 @@ func test_mirror_axis_visibility_toggles() -> void:
 	assert_false(c.is_mirror_axis())
 
 
+func test_line_preview_set_and_clear() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())
+	assert_false(c.has_line_preview())
+	c.set_line_preview([Vector2i(0, 0), Vector2i(1, 0)], Vector2i(1, 1))
+	assert_true(c.has_line_preview())
+	c.clear_line_preview()
+	assert_false(c.has_line_preview())
+
+
 func test_set_document_is_safe_to_replace() -> void:
 	var c := CanvasView.new()
 	_mount(c)

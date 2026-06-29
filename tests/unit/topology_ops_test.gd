@@ -49,6 +49,39 @@ func test_delete_vertex_cascades() -> void:
 	assert_eq(doc.faces.size(), 0)   # face used v2
 
 
+func test_add_open_polyline_creates_chain_no_face() -> void:
+	var doc := AssetDocument.new()
+	var ids := TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(1, 0), Vector2i(1, 1)], 0, Color.RED, 2)
+	assert_eq(ids.size(), 3)
+	assert_eq(doc.vertices.size(), 3)
+	assert_eq(doc.edges.size(), 2)
+	assert_eq(doc.faces.size(), 0)
+
+
+func test_add_open_polyline_reuses_existing_vertex() -> void:
+	var doc := AssetDocument.new()
+	var v0 := doc.vertices.add(Vector2i(0, 0))
+	var ids := TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(1, 0)], 0, Color.RED, 2)
+	assert_eq(ids[0], v0)
+	assert_eq(doc.vertices.size(), 2)
+
+
+func test_add_open_polyline_links_style_and_stroke() -> void:
+	var doc := AssetDocument.new()
+	var ids := TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(1, 0)], 0, Color.GREEN, 5, 4)
+	var e := doc.edges.get_edge(doc.edges.find_between(ids[0], ids[1]))
+	assert_eq(e.style, 4)
+	assert_eq(e.stroke, Color.GREEN)
+	assert_eq(e.width, 5)
+
+
+func test_add_open_polyline_single_cell_makes_no_edges() -> void:
+	var doc := AssetDocument.new()
+	var ids := TopologyOps.add_open_polyline(doc, [Vector2i(0, 0)], 0, Color.RED, 2)
+	assert_eq(ids.size(), 1)
+	assert_eq(doc.edges.size(), 0)
+
+
 func test_move_vertex_keeps_edges() -> void:
 	var doc := AssetDocument.new()
 	var v1 := doc.vertices.add(Vector2i(0, 0))

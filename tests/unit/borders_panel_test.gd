@@ -43,9 +43,42 @@ func test_edit_button_emits_style_edit_requested() -> void:
 	var got: Array = []
 	panel.style_edit_requested.connect(func(sid: int) -> void: got.append(sid))
 	var row: BordersPanel._Row = panel._list.get_child(0)
-	var edit_btn: Button = row.get_child(2)
+	var edit_btn: Button = row.get_child(3)  # preview, label, rename LineEdit, edit, delete
 	edit_btn.pressed.emit()
 	assert_eq(got, [id])
+
+
+func test_rename_commit_emits_style_rename_requested() -> void:
+	var panel := BordersPanel.new()
+	_mount(panel)
+	var lib := BorderStyleLibrary.new()
+	var id := lib.add("Outline", Color.BLACK, 2)
+	panel.refresh(lib)
+	var got: Array = []
+	panel.style_rename_requested.connect(func(sid: int, name: String) -> void: got.append([sid, name]))
+	var row: BordersPanel._Row = panel._list.get_child(0)
+	row._begin_rename()
+	row._on_rename_submitted("Thick")
+	assert_eq(got, [[id, "Thick"]])
+
+
+func test_rename_esc_cancels_without_emitting() -> void:
+	var panel := BordersPanel.new()
+	_mount(panel)
+	var lib := BorderStyleLibrary.new()
+	lib.add("Outline", Color.BLACK, 2)
+	panel.refresh(lib)
+	var emitted := false
+	panel.style_rename_requested.connect(func(_sid: int, _name: String) -> void: emitted = true)
+	var row: BordersPanel._Row = panel._list.get_child(0)
+	row._begin_rename()
+	var esc := InputEventKey.new()
+	esc.keycode = KEY_ESCAPE
+	esc.pressed = true
+	row._on_rename_input(esc)
+	row._on_rename_blur()
+	assert_false(emitted)
+	assert_false(row._renaming)
 
 
 func test_delete_button_emits_style_delete_requested() -> void:

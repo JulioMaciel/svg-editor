@@ -39,6 +39,14 @@ func test_edge_line_emitted_and_scaled() -> void:
 	assert_contains(svg, 'stroke-width="2"')
 
 
+func test_open_polyline_exports_lines_no_polygon() -> void:
+	var doc := _square_doc()
+	TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(2, 0), Vector2i(2, 2)], doc.layers.order()[0], Color.BLACK, 2)
+	var svg := SvgExporter.to_svg(doc)
+	assert_false(svg.contains("<polygon"))
+	assert_eq(svg.count("<line"), 2)
+
+
 func test_curved_edge_emitted_as_path() -> void:
 	var doc := _square_doc()
 	var v1 := doc.vertices.add(Vector2i(0, 0))

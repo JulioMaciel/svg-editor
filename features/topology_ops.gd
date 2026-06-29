@@ -107,6 +107,20 @@ static func add_polygon_shape(doc: AssetDocument, corners: Array[Vector2i], laye
 	return doc.faces.add(ids, layer, fill)
 
 
+## Builds an open polyline through `cells`, in order — no face. Reuses/shares vertices at existing
+## points via vertex_at_or_create (same as add_polygon_shape's corners), and dedups/rejects
+## self-edges via connect_vertices (so a repeated/coincident cell is a no-op, not a crash). `style`
+## links every segment to a BorderStyle id (-1 for none). Returns the vertex id chain.
+static func add_open_polyline(doc: AssetDocument, cells: Array[Vector2i], layer: int, stroke: Color, width: int, style: int = -1,
+		roughness: float = 0.0, bowing: float = 0.0, sketch_passes: int = 1) -> PackedInt32Array:
+	var ids := PackedInt32Array()
+	for c in cells:
+		ids.append(vertex_at_or_create(doc, c))
+	for i in ids.size() - 1:
+		connect_vertices(doc, ids[i], ids[i + 1], layer, stroke, width, style, roughness, bowing, sketch_passes)
+	return ids
+
+
 ## Inserts a new vertex at `cell` onto edge `edge_id`: splits the edge (a,b) into (a,V) and (V,b),
 ## and inserts V between a and b in every face loop where they're adjacent (so the shape stays
 ## consistent). If the edge is curved, it's subdivided at the curve parameter nearest `cell` so

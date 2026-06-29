@@ -64,6 +64,12 @@ var _shape_corners: Array[Vector2i] = []
 var _fill_preview := false
 var _fill_loop: Array[Vector2i] = []
 
+# Line preview: the pen tool's in-progress open-polyline chain (placed points + a rubber-band
+# segment to the cursor), drawn before the chain is committed.
+var _line_preview := false
+var _line_cells: Array[Vector2i] = []
+var _line_cursor := Vector2i.ZERO
+
 # Curve handle overlay: the one edge (if any) whose bezier handle(s) are shown/grabbable right
 # now — the hovered edge in Edge/Curve mode, or the lone selected edge so handles stay visible
 # while the cursor travels off the chord toward the handle itself.
@@ -264,6 +270,28 @@ func has_fill_preview() -> bool:
 	return _fill_preview
 
 
+## The pen tool's in-progress chain: `cells` are the points placed so far, `cursor` is the current
+## hover cell (drawn as a rubber-band segment from the last placed point).
+func set_line_preview(cells: Array[Vector2i], cursor: Vector2i) -> void:
+	_line_preview = true
+	_line_cells = cells
+	_line_cursor = cursor
+	queue_redraw()
+
+
+func clear_line_preview() -> void:
+	if not _line_preview:
+		return
+	_line_preview = false
+	_line_cells = []
+	queue_redraw()
+
+
+## Test seam for the pen-tool line preview.
+func has_line_preview() -> bool:
+	return _line_preview
+
+
 ## The one edge whose bezier handle(s) should be drawn/grabbable right now (-1 for none). Set by
 ## the active tool on hover/selection change in Edge/Curve mode.
 func set_curve_handles(edge_id: int) -> void:
@@ -460,6 +488,7 @@ func _draw() -> void:
 	_draw_insert_preview()
 	_draw_shape_preview()
 	_draw_fill_preview()
+	_draw_line_preview()
 	_draw_select_box()
 	_draw_mirror_axis()
 	_draw_reference_handles()
@@ -703,6 +732,20 @@ func _draw_fill_preview() -> void:
 	var loop := pts.duplicate()
 	loop.append(pts[0])
 	draw_polyline(loop, ThemeProvider.COLOR_SHAPE_PREVIEW_LINE, 1.5)
+
+
+## The pen tool's in-progress open-polyline chain: the placed points (dots + connecting segments)
+## plus a rubber-band segment to the cursor — never closed into a loop/fill (it's an open line).
+func _draw_line_preview() -> void:
+	if not _line_preview or _line_cells.is_empty():
+		return
+	var pts := PackedVector2Array()
+	for c in _line_cells:
+		pts.append(_cell_screen(c))
+	pts.append(_cell_screen(_line_cursor))
+	draw_polyline(pts, ThemeProvider.COLOR_SHAPE_PREVIEW_LINE, 1.5)
+	for i in pts.size() - 1:  # skip the rubber-band tip — only placed points get a dot
+		draw_circle(pts[i], 2.5, ThemeProvider.COLOR_SHAPE_PREVIEW_LINE)
 
 
 ## The Mirror-mode symmetry axis: a magenta guide line across the canvas at the mirror cell.

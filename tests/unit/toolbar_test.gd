@@ -6,9 +6,9 @@ extends "res://tests/framework/node_test_case.gd"
 func test_has_one_button_per_action() -> void:
 	var tb := ToolBar.new()
 	_mount(tb)
-	assert_eq(tb._buttons.size(), 8)
+	assert_eq(tb._buttons.size(), 9)
 	for btn in [ToolBar.Btn.ADD, ToolBar.Btn.VERTEX, ToolBar.Btn.EDGE,
-			ToolBar.Btn.FACE, ToolBar.Btn.SHAPE, ToolBar.Btn.CURVE, ToolBar.Btn.PAINT, ToolBar.Btn.REFERENCE]:
+			ToolBar.Btn.FACE, ToolBar.Btn.SHAPE, ToolBar.Btn.CURVE, ToolBar.Btn.PAINT, ToolBar.Btn.REFERENCE, ToolBar.Btn.LINE]:
 		assert_true(tb._buttons.has(btn))
 
 

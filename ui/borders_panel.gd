@@ -9,6 +9,7 @@ extends VBoxContainer
 signal style_selected(id: int)
 signal style_edit_requested(id: int)
 signal style_delete_requested(id: int)
+signal style_rename_requested(id: int, new_name: String)
 signal new_style_requested
 
 var _list := VBoxContainer.new()
@@ -43,6 +44,7 @@ func refresh(library: BorderStyleLibrary) -> void:
 		row.selected.connect(_on_row_selected)
 		row.edit_pressed.connect(_on_row_edit)
 		row.delete_pressed.connect(_on_row_delete)
+		row.name_committed.connect(_on_row_renamed)
 		_list.add_child(row)
 		_rows_by_id[s.id] = row
 	_apply_active_highlight()
@@ -64,6 +66,10 @@ func _on_row_edit(id: int) -> void:
 
 func _on_row_delete(id: int) -> void:
 	style_delete_requested.emit(id)
+
+
+func _on_row_renamed(id: int, new_name: String) -> void:
+	style_rename_requested.emit(id, new_name)
 
 
 func _apply_active_highlight() -> void:
@@ -98,12 +104,18 @@ class _Preview extends Control:
 
 ## One style row: a line preview, its name, an edit button, and a delete button. Owns its own click
 ## handling (rather than relying on container input bubbling) — mirrors TexturePanel._Row.
+## Double-clicking the name swaps it for a LineEdit (same inline-rename idiom as LayersPanel._Row).
 class _Row extends HBoxContainer:
 	signal selected(id: int)
 	signal edit_pressed(id: int)
 	signal delete_pressed(id: int)
+	signal name_committed(id: int, new_name: String)
 	var style_id: int = -1
 	var _preview := _Preview.new()
+	var _label := Label.new()
+	var _edit := LineEdit.new()
+	var _renaming := false
+	var _rename_cancelled := false
 
 	func _init(s: BorderStyle) -> void:
 		style_id = s.id
@@ -114,11 +126,16 @@ class _Row extends HBoxContainer:
 		_preview.sketch_passes = s.sketch_passes
 		_preview.seed_id = s.id
 		add_child(_preview)
-		var label := Label.new()
-		label.text = s.name
-		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		add_child(label)
+		_label.text = s.name
+		_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_label)
+		_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_edit.visible = false
+		_edit.text_submitted.connect(_on_rename_submitted)
+		_edit.focus_exited.connect(_on_rename_blur)
+		_edit.gui_input.connect(_on_rename_input)
+		add_child(_edit)
 		var edit_btn := Button.new()
 		edit_btn.text = "✎"
 		edit_btn.focus_mode = Control.FOCUS_NONE
@@ -132,4 +149,43 @@ class _Row extends HBoxContainer:
 
 	func _gui_input(event: InputEvent) -> void:
 		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+			if event.double_click:
+				_begin_rename()
+				return
 			selected.emit(style_id)
+
+	func _begin_rename() -> void:
+		if _renaming:
+			return
+		_renaming = true
+		_rename_cancelled = false
+		_edit.text = _label.text
+		_label.visible = false
+		_edit.visible = true
+		_edit.grab_focus()
+		_edit.select_all()
+
+	func _on_rename_input(event: InputEvent) -> void:
+		if event is InputEventKey:
+			var k := event as InputEventKey
+			if k.pressed and k.keycode == KEY_ESCAPE:
+				_rename_cancelled = true
+				_edit.release_focus()
+
+	func _on_rename_submitted(t: String) -> void:
+		_end_rename(t, false)
+
+	func _on_rename_blur() -> void:
+		_end_rename(_edit.text, _rename_cancelled)
+
+	func _end_rename(t: String, cancelled: bool) -> void:
+		if not _renaming:
+			return
+		_renaming = false
+		_edit.visible = false
+		_label.visible = true
+		if not cancelled:
+			var trimmed := t.strip_edges()
+			if not trimmed.is_empty() and trimmed != _label.text:
+				_label.text = trimmed
+				name_committed.emit(style_id, trimmed)

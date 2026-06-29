@@ -25,6 +25,11 @@ func cancel() -> void:
 	pass
 
 
+## Enter: commit an in-progress action (e.g. finish the pen tool's open chain).
+func confirm() -> void:
+	pass
+
+
 func on_pressed(_cell: Vector2i, _additive: bool) -> void:
 	pass
 

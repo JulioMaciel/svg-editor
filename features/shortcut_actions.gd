@@ -24,10 +24,12 @@ const MODE_CURVE := &"mode_curve"
 const CURVE_CYCLE_KIND := &"curve_cycle_kind"
 const TOOL_PAINT := &"tool_paint"
 const TOOL_REFERENCE := &"tool_reference"
+const TOOL_LINE := &"tool_line"
 const VIEW_TILING := &"view_tiling"
 const VIEW_MIRROR := &"view_mirror"
 const SEL_DELETE := &"sel_delete"
 const GESTURE_CANCEL := &"gesture_cancel"
+const GESTURE_CONFIRM := &"gesture_confirm"
 const NUDGE_LEFT := &"nudge_left"
 const NUDGE_RIGHT := &"nudge_right"
 const NUDGE_UP := &"nudge_up"
@@ -39,9 +41,9 @@ static func order() -> Array[StringName]:
 	return [
 		FILE_NEW, FILE_OPEN, FILE_SAVE, FILE_SAVE_AS, FILE_EXPORT,
 		EDIT_UNDO, EDIT_REDO, REF_PASTE, SEL_DELETE,
-		TOOL_ADD, MODE_VERTEX, MODE_EDGE, MODE_FACE, MODE_SHAPE, MODE_CURVE, CURVE_CYCLE_KIND, TOOL_PAINT, TOOL_REFERENCE,
+		TOOL_ADD, MODE_VERTEX, MODE_EDGE, MODE_FACE, MODE_SHAPE, MODE_CURVE, CURVE_CYCLE_KIND, TOOL_PAINT, TOOL_REFERENCE, TOOL_LINE,
 		VIEW_TILING, VIEW_MIRROR,
-		GESTURE_CANCEL, NUDGE_LEFT, NUDGE_RIGHT, NUDGE_UP, NUDGE_DOWN,
+		GESTURE_CANCEL, GESTURE_CONFIRM, NUDGE_LEFT, NUDGE_RIGHT, NUDGE_UP, NUDGE_DOWN,
 	]
 
 
@@ -66,10 +68,12 @@ static func defaults() -> Dictionary[StringName, PackedInt32Array]:
 	d[CURVE_CYCLE_KIND] = PackedInt32Array([KEY_C])
 	d[TOOL_PAINT] = PackedInt32Array([KEY_G, KEY_B])
 	d[TOOL_REFERENCE] = PackedInt32Array([KEY_R])
+	d[TOOL_LINE] = PackedInt32Array([KEY_L])
 	d[VIEW_TILING] = PackedInt32Array([KEY_T])
 	d[VIEW_MIRROR] = PackedInt32Array([KEY_M])
 	d[SEL_DELETE] = PackedInt32Array([KEY_DELETE, KEY_BACKSPACE])
 	d[GESTURE_CANCEL] = PackedInt32Array([KEY_ESCAPE])
+	d[GESTURE_CONFIRM] = PackedInt32Array([KEY_ENTER])
 	d[NUDGE_LEFT] = PackedInt32Array([KEY_LEFT])
 	d[NUDGE_RIGHT] = PackedInt32Array([KEY_RIGHT])
 	d[NUDGE_UP] = PackedInt32Array([KEY_UP])
@@ -97,9 +101,11 @@ static func label(action: StringName) -> String:
 		CURVE_CYCLE_KIND: return "Cycle curve kind"
 		TOOL_PAINT: return "Paint"
 		TOOL_REFERENCE: return "Reference tool"
+		TOOL_LINE: return "Line (pen) tool"
 		VIEW_TILING: return "Toggle tiling preview"
 		VIEW_MIRROR: return "Toggle mirror mode"
 		GESTURE_CANCEL: return "Cancel gesture"
+		GESTURE_CONFIRM: return "Confirm gesture"
 		NUDGE_LEFT: return "Nudge left"
 		NUDGE_RIGHT: return "Nudge right"
 		NUDGE_UP: return "Nudge up"
@@ -113,7 +119,7 @@ static func category(action: StringName) -> String:
 			return "File"
 		EDIT_UNDO, EDIT_REDO, REF_PASTE, SEL_DELETE:
 			return "Edit"
-		TOOL_ADD, MODE_VERTEX, MODE_EDGE, MODE_FACE, MODE_SHAPE, MODE_CURVE, CURVE_CYCLE_KIND, TOOL_PAINT, TOOL_REFERENCE:
+		TOOL_ADD, MODE_VERTEX, MODE_EDGE, MODE_FACE, MODE_SHAPE, MODE_CURVE, CURVE_CYCLE_KIND, TOOL_PAINT, TOOL_REFERENCE, TOOL_LINE:
 			return "Tools"
 		VIEW_TILING, VIEW_MIRROR:
 			return "View"

@@ -11,6 +11,7 @@ extends VBoxContainer
 signal recipe_selected(id: int)
 signal recipe_edit_requested(id: int)
 signal recipe_delete_requested(id: int)
+signal recipe_rename_requested(id: int, new_name: String)
 signal new_texture_requested
 
 const THUMB := 64
@@ -60,6 +61,7 @@ func refresh(library: TextureLibrary) -> void:
 		row.selected.connect(_on_row_selected)
 		row.edit_pressed.connect(_on_row_edit)
 		row.delete_pressed.connect(_on_row_delete)
+		row.name_committed.connect(_on_row_renamed)
 		_list.add_child(row)
 		_rows_by_id[r.id] = row
 		if _baker != null:
@@ -83,6 +85,10 @@ func _on_row_edit(id: int) -> void:
 
 func _on_row_delete(id: int) -> void:
 	recipe_delete_requested.emit(id)
+
+
+func _on_row_renamed(id: int, new_name: String) -> void:
+	recipe_rename_requested.emit(id, new_name)
 
 
 ## A background bake landed — push the freshly baked tile into the matching row, if still listed.
@@ -129,22 +135,33 @@ class _Thumb extends Control:
 
 ## One recipe row: a baked-pattern thumbnail, its name, an edit button, and a delete button. Owns
 ## its own click handling (rather than relying on container input bubbling) — mirrors LayersPanel._Row.
+## Double-clicking the name swaps it for a LineEdit (same inline-rename idiom as LayersPanel._Row).
 class _Row extends HBoxContainer:
 	signal selected(id: int)
 	signal edit_pressed(id: int)
 	signal delete_pressed(id: int)
+	signal name_committed(id: int, new_name: String)
 	var recipe_id: int = -1
 	var _thumb := _Thumb.new()
+	var _label := Label.new()
+	var _edit := LineEdit.new()
+	var _renaming := false
+	var _rename_cancelled := false
 
 	func _init(r: TextureRecipe) -> void:
 		recipe_id = r.id
 		_thumb.fallback = r.marker_color
 		add_child(_thumb)
-		var label := Label.new()
-		label.text = r.name
-		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		add_child(label)
+		_label.text = r.name
+		_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_label)
+		_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_edit.visible = false
+		_edit.text_submitted.connect(_on_rename_submitted)
+		_edit.focus_exited.connect(_on_rename_blur)
+		_edit.gui_input.connect(_on_rename_input)
+		add_child(_edit)
 		var edit_btn := Button.new()
 		edit_btn.text = "✎"
 		edit_btn.focus_mode = Control.FOCUS_NONE
@@ -161,4 +178,43 @@ class _Row extends HBoxContainer:
 
 	func _gui_input(event: InputEvent) -> void:
 		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+			if event.double_click:
+				_begin_rename()
+				return
 			selected.emit(recipe_id)
+
+	func _begin_rename() -> void:
+		if _renaming:
+			return
+		_renaming = true
+		_rename_cancelled = false
+		_edit.text = _label.text
+		_label.visible = false
+		_edit.visible = true
+		_edit.grab_focus()
+		_edit.select_all()
+
+	func _on_rename_input(event: InputEvent) -> void:
+		if event is InputEventKey:
+			var k := event as InputEventKey
+			if k.pressed and k.keycode == KEY_ESCAPE:
+				_rename_cancelled = true
+				_edit.release_focus()
+
+	func _on_rename_submitted(t: String) -> void:
+		_end_rename(t, false)
+
+	func _on_rename_blur() -> void:
+		_end_rename(_edit.text, _rename_cancelled)
+
+	func _end_rename(t: String, cancelled: bool) -> void:
+		if not _renaming:
+			return
+		_renaming = false
+		_edit.visible = false
+		_label.visible = true
+		if not cancelled:
+			var trimmed := t.strip_edges()
+			if not trimmed.is_empty() and trimmed != _label.text:
+				_label.text = trimmed
+				name_committed.emit(recipe_id, trimmed)

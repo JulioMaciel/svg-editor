@@ -1,11 +1,11 @@
 class_name ToolController
 extends RefCounted
-## Owns the tools (one EditTool with a sub-mode, AddShapeTool, PaintTool), connects to the canvas
-## pointer/hover/right-click signals once, and routes events to the active tool. Emits `changed`
-## when the active tool or edit mode changes so the shell can refresh the toolbar + canvas. The
-## SRP coordinator between canvas input and tools.
+## Owns the tools (one EditTool with a sub-mode, AddShapeTool, PaintTool, ReferenceTool, LineTool),
+## connects to the canvas pointer/hover/right-click signals once, and routes events to the active
+## tool. Emits `changed` when the active tool or edit mode changes so the shell can refresh the
+## toolbar + canvas. The SRP coordinator between canvas input and tools.
 
-enum Id { EDIT, ADD, PAINT, REFERENCE }
+enum Id { EDIT, ADD, PAINT, REFERENCE, LINE }
 
 signal changed
 
@@ -13,6 +13,7 @@ var _edit: EditTool
 var _add: AddShapeTool
 var _paint: PaintTool
 var _reference: ReferenceTool
+var _line: LineTool
 var _active: Tool
 var _active_id := Id.EDIT
 
@@ -22,6 +23,7 @@ func _init(ctx: ToolContext) -> void:
 	_add = AddShapeTool.new(ctx)
 	_paint = PaintTool.new(ctx)
 	_reference = ReferenceTool.new(ctx)
+	_line = LineTool.new(ctx)
 	_active = _edit
 	_add.shape_added.connect(_on_shape_added)
 
@@ -44,6 +46,8 @@ func set_active(id: int) -> void:
 			_active = _paint
 		Id.REFERENCE:
 			_active = _reference
+		Id.LINE:
+			_active = _line
 		_:
 			_active = _edit
 	_active_id = id
@@ -70,6 +74,11 @@ func add_tool() -> AddShapeTool:
 	return _add
 
 
+## The LineTool instance — currently unused by the shell, kept for parity with add_tool().
+func line_tool() -> LineTool:
+	return _line
+
+
 func edit_mode() -> int:
 	return _edit.mode
 
@@ -82,6 +91,12 @@ func edit_tool() -> EditTool:
 func cancel_active() -> void:
 	if _active != null:
 		_active.cancel()
+
+
+## Enter: commit whatever in-progress action the active tool supports (e.g. LineTool's chain).
+func confirm_active() -> void:
+	if _active != null:
+		_active.confirm()
 
 
 func _on_shape_added() -> void:

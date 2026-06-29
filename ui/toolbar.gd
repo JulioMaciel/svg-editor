@@ -1,16 +1,16 @@
 class_name ToolBar
 extends PanelContainer
-## Docked left tool column (matches the right dock's flat panel look): Add (create) | Vertex / Edge /
-## Face / Shape (edit modes) | Paint (recolor) — one active at a time, as tall glyph+label toggle
-## buttons. Emits action_selected(btn) on click; set_active(btn) reflects a change made elsewhere
-## (keyboard / auto-switch after Add) without re-emitting. Tool order refined from polygon_2d_plus's
-## left island.
+## Docked left tool column (matches the right dock's flat panel look): Add / Line (create) | Vertex /
+## Edge / Face / Shape / Curve (edit modes) | Paint (recolor) | Reference — one active at a time, as
+## tall glyph+label toggle buttons. Emits action_selected(btn) on click; set_active(btn) reflects a
+## change made elsewhere (keyboard / auto-switch after Add) without re-emitting. Tool order refined
+## from polygon_2d_plus's left island.
 
 signal action_selected(btn: int)
 signal settings_requested
 signal add_options_requested(global_rect: Rect2)  ## right-click on Add -> open the shape picker
 
-enum Btn { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, REFERENCE }
+enum Btn { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, REFERENCE, LINE }
 
 # Which ShortcutActions id drives each button's keycaps (so a rebind refreshes the right badge).
 const BTN_ACTION := {
@@ -22,6 +22,7 @@ const BTN_ACTION := {
 	Btn.CURVE: ShortcutActions.MODE_CURVE,
 	Btn.PAINT: ShortcutActions.TOOL_PAINT,
 	Btn.REFERENCE: ShortcutActions.TOOL_REFERENCE,
+	Btn.LINE: ShortcutActions.TOOL_LINE,
 }
 
 var _group := ButtonGroup.new()
@@ -36,6 +37,7 @@ func _ready() -> void:
 
 	_add(vb, Btn.ADD, ToolButton.Glyph.ADD, "Add", PackedStringArray(["A"]), "Add (A) · cycle shape (AA) · right-click for shape picker")
 	(_buttons[Btn.ADD] as ToolButton).secondary_pressed.connect(func() -> void: add_options_requested.emit((_buttons[Btn.ADD] as ToolButton).get_global_rect()))
+	_add(vb, Btn.LINE, ToolButton.Glyph.LINE, "Line", PackedStringArray(["L"]), "Line (L) · click to place points, click the last point/Enter to finish, right-click undoes a point, Esc cancels")
 	vb.add_child(HSeparator.new())
 	_add(vb, Btn.VERTEX, ToolButton.Glyph.VERTEX, "Vertex", PackedStringArray(["1"]), "Vertex (1)")
 	_add(vb, Btn.EDGE, ToolButton.Glyph.EDGE, "Edge", PackedStringArray(["2"]), "Edge (2)")

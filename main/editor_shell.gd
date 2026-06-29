@@ -168,6 +168,7 @@ func _build_ui() -> void:
 	_borders.style_selected.connect(_on_border_style_selected)
 	_borders.style_edit_requested.connect(_open_border_style_editor)
 	_borders.style_delete_requested.connect(_on_border_style_delete_requested)
+	_borders.style_rename_requested.connect(_on_border_style_rename)
 	_borders.new_style_requested.connect(_new_border_style)
 	_textures.set_baker(_texture_baker)
 	_textures.refresh(_texture_library)
@@ -175,12 +176,14 @@ func _build_ui() -> void:
 	_textures.recipe_selected.connect(_on_texture_recipe_selected)
 	_textures.recipe_edit_requested.connect(_edit_texture)
 	_textures.recipe_delete_requested.connect(_on_texture_recipe_delete_requested)
+	_textures.recipe_rename_requested.connect(_on_texture_recipe_rename)
 	_textures.new_texture_requested.connect(_new_texture)
 	_textures_dock.set_baker(_texture_baker)
 	_textures_dock.refresh(_texture_library)
 	_textures_dock.recipe_selected.connect(_edit_texture)
 	_textures_dock.recipe_edit_requested.connect(_edit_texture)
 	_textures_dock.recipe_delete_requested.connect(_on_texture_recipe_delete_requested)
+	_textures_dock.recipe_rename_requested.connect(_on_texture_recipe_rename)
 	_textures_dock.new_texture_requested.connect(_new_texture)
 	_texture_graph.changed.connect(_on_texture_graph_changed)
 	_texture_graph.layout_changed.connect(_on_texture_layout_changed)
@@ -594,9 +597,11 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.CURVE_CYCLE_KIND] = func() -> void: _tools.edit_tool().cycle_curve_kind()
 	d[ShortcutActions.TOOL_PAINT] = func() -> void: _paint_key(true)  # double-tap opens the picker
 	d[ShortcutActions.TOOL_REFERENCE] = func() -> void: _on_toolbar(ToolBar.Btn.REFERENCE)
+	d[ShortcutActions.TOOL_LINE] = func() -> void: _on_toolbar(ToolBar.Btn.LINE)
 	d[ShortcutActions.VIEW_TILING] = _toggle_tiling
 	d[ShortcutActions.VIEW_MIRROR] = _toggle_mirror
 	d[ShortcutActions.GESTURE_CANCEL] = func() -> void: _tools.cancel_active()
+	d[ShortcutActions.GESTURE_CONFIRM] = func() -> void: _tools.confirm_active()
 	d[ShortcutActions.NUDGE_LEFT] = func() -> void: _nudge(Vector2i(-1, 0))
 	d[ShortcutActions.NUDGE_RIGHT] = func() -> void: _nudge(Vector2i(1, 0))
 	d[ShortcutActions.NUDGE_UP] = func() -> void: _nudge(Vector2i(0, -1))
@@ -834,6 +839,8 @@ func _on_toolbar(btn: int) -> void:
 			_tools.set_active(ToolController.Id.PAINT)
 		ToolBar.Btn.REFERENCE:
 			_tools.set_active(ToolController.Id.REFERENCE)
+		ToolBar.Btn.LINE:
+			_tools.set_active(ToolController.Id.LINE)
 
 
 ## Pressing A activates Add; pressing it twice within DOUBLE_PRESS_MS cycles to the next shape
@@ -1056,6 +1063,8 @@ func _current_btn() -> int:
 		return ToolBar.Btn.ADD
 	if _tools.active_id() == ToolController.Id.PAINT:
 		return ToolBar.Btn.PAINT
+	if _tools.active_id() == ToolController.Id.LINE:
+		return ToolBar.Btn.LINE
 	match _tools.edit_mode():
 		EditTool.Mode.VERTEX:
 			return ToolBar.Btn.VERTEX
@@ -1137,6 +1146,18 @@ func _on_border_style_delete_requested(id: int) -> void:
 	_save_border_library()
 	_borders.refresh(_border_library)
 	_borders.set_active(_ctx.border_style)
+
+
+## Double-click rename on a Borders dock row — independent of the GG style editor's own name field.
+func _on_border_style_rename(id: int, new_name: String) -> void:
+	var s := _border_library.get_style(id)
+	if s == null:
+		return
+	s.name = new_name
+	_mark_border_dirty()
+	_borders.refresh(_border_library)
+	_borders.set_active(_ctx.border_style)
+	DebugLog.line("[border] style #%d renamed -> %s" % [id, new_name])
 
 
 func _mark_border_dirty() -> void:
@@ -1239,6 +1260,21 @@ func _on_texture_graph_changed(id: int) -> void:
 ## debounce-autosave (unlike _on_texture_graph_changed, skip the bake-invalidate/dock-refresh/redraw).
 func _on_texture_layout_changed(_id: int) -> void:
 	_mark_texture_dirty()
+
+
+## Double-click rename on either Textures dock row — also nudges the graph editor's own name field
+## if the renamed recipe happens to be the one currently loaded there.
+func _on_texture_recipe_rename(id: int, new_name: String) -> void:
+	var r := _texture_library.get_recipe(id)
+	if r == null:
+		return
+	r.name = new_name
+	_mark_texture_dirty()
+	_textures.refresh(_texture_library)
+	_textures_dock.refresh(_texture_library)
+	if _editing_recipe_id == id:
+		_texture_graph.load_recipe(r, _texture_library, _texture_baker)
+	DebugLog.line("[texture] recipe #%d renamed -> %s" % [id, new_name])
 
 
 func _mark_texture_dirty() -> void:

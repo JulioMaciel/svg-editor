@@ -5,6 +5,72 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-06-29 — Double-click rename on Textures/Borders dock rows; Edge mode loses its quick-bend handle
+
+Two small UX fixes, no model/format changes.
+
+**Double-click-to-rename, `TexturePanel`/`BordersPanel`.** Both `_Row` classes (`ui/texture_panel.gd`,
+`ui/borders_panel.gd`) gained the same inline-`LineEdit`-over-`Label` idiom `LayersPanel._Row` already
+had: double-click swaps the name `Label` for a `LineEdit` (Enter/blur commits, Esc cancels), emitting a
+new `renamed(id, new_name)` row signal → panel-level `recipe_rename_requested`/`style_rename_requested`
+→ `editor_shell._on_texture_recipe_rename`/`_on_border_style_rename` (sets `.name` on the live library
+object, marks the library dirty for debounced autosave, refreshes both docks). Texture rename also
+pokes `TextureGraphEditor.load_recipe` if that exact recipe happens to be open in the graph editor, so
+its own name field doesn't go stale. This is a *second*, faster path alongside the existing ones (the
+graph editor's own name field; the border GG-popup's name field) — not a replacement.
+
+**Edge mode no longer shows/grabs the chord-midpoint curve handle.** Previously both Edge mode and
+Curve mode displayed a bend handle on the hovered/selected edge (`EditTool.on_hover`/`on_pressed`
+gated on `mode == Mode.EDGE or mode == Mode.CURVE`); pressing exactly on a straight edge's chord
+midpoint would bend it to QUAD even outside Curve mode, which read as an accidental-bend trap since
+that point sits ON the normal select/move chord too. Both gates in `features/edit_tool.gd` now check
+`mode == Mode.CURVE` only — Edge mode always selects/moves the edge body, full stop; bending an edge
+is exclusively the dedicated Curve tool's job now. See `CLAUDE.md` "Curved edges" (updated). Adjusted
+`tests/unit/edit_tool_test.gd`'s Edge-mode bend tests accordingly (now assert no handle/no bend) and
+moved the bow-then-straighten setup in `test_curve_mode_right_click_straightens_bowed_edge` to create
+its initial bow via Curve mode instead of Edge mode.
+
+---
+
+## 2026-06-29 — Open lines (pen tool), reusing border styles on free edges
+
+Reversed `TODO.md`'s "Open polylines" deferral (closed-shapes-only, from the editing overhaul).
+New `Btn.LINE`/`ToolController.Id.LINE` toolbar tool (default key `L`): click-chains points into a
+standalone open polyline — no face, ever.
+
+**Why this was small.** The shared-vertex model never actually required edges to belong to a face —
+`EdgeData` has no `face_id`, and rendering (`_draw_edges`), picking (`Picker.nearest_edge`),
+persistence (`EdgeStore.to_json`/`from_json`), and SVG export (`SvgExporter._edge_svg`) all already
+iterate edges independent of faces. `VertexStore.find_at` even shipped earlier with a docstring
+anticipating this. So the only real gap was a *creation gesture* — `LineTool` — plus one new pure op,
+`TopologyOps.add_open_polyline(doc, cells, layer, stroke, width, style, ...)`, a thin compose of the
+two existing primitives `vertex_at_or_create` + `connect_vertices` (shared-vertex reuse + self-edge
+rejection/dedup, both already tested) with **no face creation** at the end.
+
+**`LineTool`** (`features/line_tool.gd`, new): accumulates clicked cells in `_cells` —
+**preview-only**, no model writes until commit. `on_pressed`: clicking the last-placed point again
+(which is also what a double-click at the same cell produces) finishes the chain instead of adding a
+zero-length segment; otherwise appends. `on_secondary` (right-click) pops the last point.
+`cancel()` (Esc) abandons the chain with nothing created; `confirm()` (Enter) and `deactivate()`
+(switching tools) both commit it as one undo step via `add_open_polyline`. Stays in the Line tool
+after finishing — no hand-off to another mode, since a line isn't a "shape to deform next." New
+`ShortcutActions.GESTURE_CONFIRM` (Enter) is the mirror of the existing `GESTURE_CANCEL` (Esc); both
+route through new `Tool.confirm()`/`ToolController.confirm_active()` (a no-op for every other tool).
+
+**Border styles needed zero new code.** `EdgeData.style` + resolved `stroke/width/roughness/bowing/
+sketch_passes` already exist on every edge; `LineTool._finish()` just threads `ctx.border_style` +
+the resolved fields into `add_open_polyline`, the same way `AddShapeTool` already threads them into
+`add_polygon_shape`. Every existing border path — `BordersPanel` row-click → `BorderApplySession`
+over selected edges, live GG-edit → `_resolve_style_to_edges`, hand-drawn sketchy rendering
+(`SketchStroke`, seeded by edge id) — works on a line's edges immediately, since none of that code
+ever checked face membership.
+
+**Canvas preview**: `CanvasView.set_line_preview(cells, cursor)`/`clear_line_preview()` (mirrors
+`set_shape_preview`), drawn as placed-point dots + a rubber-band segment to the cursor — open only,
+no closing segment, no fill.
+
+---
+
 ## 2026-06-29 — Handmade-like lines: hand-drawn ("sketchy") border styles
 
 Closed `TODO.md`'s "Handmade-like lines" item. The note wondered whether this needed the

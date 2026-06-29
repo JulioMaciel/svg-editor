@@ -43,9 +43,42 @@ func test_edit_button_emits_recipe_edit_requested() -> void:
 	var got: Array = []
 	panel.recipe_edit_requested.connect(func(rid: int) -> void: got.append(rid))
 	var row: TexturePanel._Row = panel._list.get_child(0)
-	var edit_btn: Button = row.get_child(2)
+	var edit_btn: Button = row.get_child(3)  # thumb, label, rename LineEdit, edit, delete
 	edit_btn.pressed.emit()
 	assert_eq(got, [id])
+
+
+func test_rename_commit_emits_recipe_rename_requested() -> void:
+	var panel := TexturePanel.new()
+	_mount(panel)
+	var lib := TextureLibrary.new()
+	var id := lib.add("Grass", Color.GREEN)
+	panel.refresh(lib)
+	var got: Array = []
+	panel.recipe_rename_requested.connect(func(rid: int, name: String) -> void: got.append([rid, name]))
+	var row: TexturePanel._Row = panel._list.get_child(0)
+	row._begin_rename()
+	row._on_rename_submitted("Wood")
+	assert_eq(got, [[id, "Wood"]])
+
+
+func test_rename_esc_cancels_without_emitting() -> void:
+	var panel := TexturePanel.new()
+	_mount(panel)
+	var lib := TextureLibrary.new()
+	lib.add("Grass", Color.GREEN)
+	panel.refresh(lib)
+	var emitted := false
+	panel.recipe_rename_requested.connect(func(_rid: int, _name: String) -> void: emitted = true)
+	var row: TexturePanel._Row = panel._list.get_child(0)
+	row._begin_rename()
+	var esc := InputEventKey.new()
+	esc.keycode = KEY_ESCAPE
+	esc.pressed = true
+	row._on_rename_input(esc)
+	row._on_rename_blur()
+	assert_false(emitted)
+	assert_false(row._renaming)
 
 
 func test_delete_button_emits_recipe_delete_requested() -> void:
