@@ -5,6 +5,40 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-06-29 — Texturized colors: 3 polish-tier follow-ups (collision warning, perlin/voronoi, layout persistence)
+
+Closed three items from `TODO.md`'s Texturized-colors follow-up list.
+
+**Flat-vs-marker collision warning.** `ColorPanel` gains a `_warning` label + `set_warning(text)`
+(mirrors `TextureGraphEditor`'s own warning label) — stays pure UI, no `TextureLibrary` reference.
+`editor_shell._refresh_color_warning(c)` looks up `_texture_library.recipe_for_color(c)` (same
+0.02 epsilon the game shader matches on) and pushes the message; called from `_on_color_changed`
+and once at boot (after `set_defaults`, which doesn't emit) so an already-colliding saved paint
+color warns on launch too. Non-blocking, per user decision — the color stays usable.
+
+**Perlin + Voronoi noise nodes.** `TextureNodeTypes` gains `TYPE_PERLIN`/`TYPE_VORONOI`, same
+shape as `value_noise` (one `uv` input, `scale`/`seed` params, FLOAT output ~0..1). Both reuse
+value_noise's `mod(cell, period)` tiling trick: Perlin hashes each lattice corner to a gradient
+angle and bilerps the corner dot-products with a quintic fade (remapped `*0.5+0.5`); Voronoi
+hashes a feature point per 3x3 neighbor cell (neighbor *coordinates* wrapped by period before
+hashing, distance itself unwrapped) and outputs the F1 (nearest) distance. Palette/codegen needed
+no changes — both are registry-driven. Added two demo recipes to exercise them (now required by
+`test_every_node_type_used_at_least_once`): "Marble" (perlin → smoothstep → gradient) and "Cracked
+Stone" (voronoi → smoothstep → gradient, dark cracks at cell boundaries). Demo set grows 20 → 22;
+their markers are hand-picked HSV extremes (`_EXTRA_MARKERS`) since they fall outside the existing
+two-ring procedural scheme.
+
+**Node-graph layout persistence.** `TextureGraphEditor` now connects `GraphEdit.end_node_move` →
+writes every `TextureNodeUI.position_offset` back into its `NodeEntry.position`, then emits a new
+`layout_changed(recipe_id)` signal — separate from `changed` because a pure layout move is not
+pixel-visible, so the shell's handler (`_on_texture_layout_changed`) only debounce-autosaves
+(`_mark_texture_dirty`) without the baker-invalidate/dock-refresh/canvas-redraw `changed` triggers.
+`NodeEntry.position` already serialized; no model change needed.
+
+Remaining follow-ups (`.svg` `.import` lossless/nearest patch, edge-stroke textures) are unstarted.
+
+---
+
 ## 2026-06-28 — Textures dock: real baked thumbnails + own Draw-workspace column
 
 `TexturePanel` rows showed a flat 16×16 `ColorRect` of `marker_color` — not the recipe's actual

@@ -1,12 +1,25 @@
 extends "res://tests/framework/test_case.gd"
-## DemoTextureRecipes: 10 recipes built, markers spaced apart, every graph codegens without the
+## DemoTextureRecipes: 22 recipes built, markers spaced apart, every graph codegens without the
 ## magenta error fallback, every TextureNodeTypes type is exercised at least once, and the whole
 ## set round-trips through JSON losslessly.
 
 
-func test_builds_ten_recipes() -> void:
+func test_builds_twentytwo_recipes() -> void:
 	var lib := DemoTextureRecipes.build()
-	assert_size(lib.recipes(), 10)
+	assert_size(lib.recipes(), 22)
+
+
+func test_includes_new_art_themed_recipes() -> void:
+	var lib := DemoTextureRecipes.build()
+	var names: Array[String] = []
+	for recipe in lib.recipes():
+		names.append(recipe.name)
+	var expected := [
+		"Forest Loam", "Tree Bark", "Leaf Canopy", "Swamp Water", "Castle Brick",
+		"Blood Splatter", "Banner Cloth", "Gravel Rubble", "Beast Pelt", "Torch Flame",
+		"Marble", "Cracked Stone",
+	]
+	assert_has_all(names, expected)
 
 
 func test_marker_colors_pairwise_spaced() -> void:
@@ -61,7 +74,7 @@ func test_library_round_trips_through_json() -> void:
 	var lib := DemoTextureRecipes.build()
 	var reloaded := TextureLibrary.new()
 	reloaded.from_json(lib.to_json())
-	assert_size(reloaded.recipes(), 10)
+	assert_size(reloaded.recipes(), 22)
 	for recipe in lib.recipes():
 		var copy := reloaded.get_recipe(recipe.id)
 		assert_not_null(copy, recipe.name)

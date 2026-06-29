@@ -193,6 +193,21 @@ func test_marker_change_blocked_when_colliding_reverts_and_warns() -> void:
 	assert_empty(got)
 
 
+func test_end_node_move_writes_position_back_and_emits_layout_changed() -> void:
+	var ed := TextureGraphEditor.new()
+	_mount(ed)
+	var recipe := _blank_recipe(1)
+	ed.load_recipe(recipe, TextureLibrary.new(), null)
+	ed._on_add_node(TextureNodeTypes.TYPE_UV)
+	var uv_id := recipe.graph.find_by_type(TextureNodeTypes.TYPE_UV)
+	ed._node_uis[uv_id].position_offset = Vector2(300, 400)
+	var got: Array = []
+	ed.layout_changed.connect(func(id: int) -> void: got.append(id))
+	ed._on_end_node_move()
+	assert_eq(recipe.graph.get_node(uv_id).position, Vector2(300, 400))
+	assert_eq(got, [1])
+
+
 func test_clear_returns_to_empty_state() -> void:
 	var ed := TextureGraphEditor.new()
 	_mount(ed)

@@ -9,6 +9,7 @@ extends VBoxContainer
 ## *same* recipe id, so this editor and the canvas share one cache entry.
 
 signal changed(recipe_id: int)
+signal layout_changed(recipe_id: int)
 
 var _recipe: TextureRecipe
 var _library: TextureLibrary
@@ -68,6 +69,7 @@ func _ready() -> void:
 	_graph_edit.connection_request.connect(_on_connection_request)
 	_graph_edit.disconnection_request.connect(_on_disconnection_request)
 	_graph_edit.delete_nodes_request.connect(_on_delete_nodes_request)
+	_graph_edit.end_node_move.connect(_on_end_node_move)
 	_content.add_child(_graph_edit)
 
 
@@ -312,6 +314,20 @@ func _on_delete_nodes_request(nodes: Array) -> void:
 		_recipe.graph.remove_node(_parse_id(String(n)))
 	_rebuild_graph_edit()
 	_emit_changed()
+
+
+## GraphEdit's drag-finished signal — write the dragged GraphNodes' on-screen positions back into
+## their NodeEntry so a recipe reopen lays nodes out where the user left them. A pure layout change
+## affects nothing pixel-visible, so this emits `layout_changed` (autosave only) rather than
+## `changed` (which would also re-bake/refresh the docks/repaint the canvas for nothing).
+func _on_end_node_move() -> void:
+	if _recipe == null:
+		return
+	for id in _node_uis:
+		var entry := _recipe.graph.get_node(id)
+		if entry != null:
+			entry.position = _node_uis[id].position_offset
+	layout_changed.emit(_recipe.id)
 
 
 static func _parse_id(node_name: String) -> int:

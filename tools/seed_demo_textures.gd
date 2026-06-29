@@ -1,5 +1,5 @@
 extends SceneTree
-## One-shot headless seeder: builds the 10 demo TextureRecipes (DemoTextureRecipes) and writes
+## One-shot headless seeder: builds the 22 demo TextureRecipes (DemoTextureRecipes) and writes
 ## them to the texture library JSON, replacing the placeholder stub. Run once via:
 ##   Godot_v4.6.1-stable_win64.exe --headless --script res://tools/seed_demo_textures.gd
 

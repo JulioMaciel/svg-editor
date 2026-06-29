@@ -10,6 +10,8 @@ enum PortType { FLOAT, VEC2, VEC4 }
 const TYPE_UV := &"uv"
 const TYPE_COLOR_CONSTANT := &"color_constant"
 const TYPE_VALUE_NOISE := &"value_noise"
+const TYPE_PERLIN := &"perlin"
+const TYPE_VORONOI := &"voronoi"
 const TYPE_GRADIENT := &"gradient"
 const TYPE_CHECKER := &"checker"
 const TYPE_STRIPES := &"stripes"
@@ -108,6 +110,14 @@ static func _ensure_built() -> void:
 		[PortDef.new(&"uv", PortType.VEC2)], PortType.FLOAT,
 		[ParamDef.new(&"scale", PortType.FLOAT, 8.0), ParamDef.new(&"seed", PortType.FLOAT, 0.0)],
 		Callable(TextureNodeTypes, &"_glsl_value_noise"))
+	_defs[TYPE_PERLIN] = NodeTypeDef.new(TYPE_PERLIN, "Perlin",
+		[PortDef.new(&"uv", PortType.VEC2)], PortType.FLOAT,
+		[ParamDef.new(&"scale", PortType.FLOAT, 8.0), ParamDef.new(&"seed", PortType.FLOAT, 0.0)],
+		Callable(TextureNodeTypes, &"_glsl_perlin"))
+	_defs[TYPE_VORONOI] = NodeTypeDef.new(TYPE_VORONOI, "Voronoi",
+		[PortDef.new(&"uv", PortType.VEC2)], PortType.FLOAT,
+		[ParamDef.new(&"scale", PortType.FLOAT, 8.0), ParamDef.new(&"seed", PortType.FLOAT, 0.0)],
+		Callable(TextureNodeTypes, &"_glsl_voronoi"))
 	_defs[TYPE_MIX] = NodeTypeDef.new(TYPE_MIX, "Mix",
 		[PortDef.new(&"a", PortType.VEC4), PortDef.new(&"b", PortType.VEC4), PortDef.new(&"t", PortType.FLOAT)],
 		PortType.VEC4, [], Callable(TextureNodeTypes, &"_glsl_mix"))
@@ -186,6 +196,61 @@ static func _glsl_value_noise(ins: Dictionary, params: Dictionary, out_var: Stri
 			out_var, suffix, out_var, _n(dx), _n(dy), out_var, seed])
 	lines.append("float %s = mix(mix(%s_h00, %s_h10, %s_f.x), mix(%s_h01, %s_h11, %s_f.x), %s_f.y);" % [
 		out_var, out_var, out_var, out_var, out_var, out_var, out_var, out_var])
+	return "\n".join(lines)
+
+
+## Tiling-safe Perlin (gradient) noise: same `floor`/`fract`/`mod`-by-period cell scheme as
+## value_noise, but each corner hashes to a gradient *angle* instead of a scalar — the bilerp uses
+## the corner's gradient dotted with the offset to the sample point, then a quintic (Perlin
+## "improved") fade curve instead of linear, giving smoother, less axis-aligned-looking noise.
+## Theoretical range is ~[-0.707, 0.707]; remapped by *0.5+0.5 to land in ~[0, 1] like value_noise.
+static func _glsl_perlin(ins: Dictionary, params: Dictionary, out_var: String) -> String:
+	var lines := PackedStringArray()
+	var scale := _n(params[&"scale"])
+	var seed := _n(params[&"seed"])
+	lines.append("vec2 %s_p = %s * %s;" % [out_var, ins[&"uv"], scale])
+	lines.append("vec2 %s_i = floor(%s_p);" % [out_var, out_var])
+	lines.append("vec2 %s_f = fract(%s_p);" % [out_var, out_var])
+	lines.append("vec2 %s_period = vec2(max(%s, 1.0));" % [out_var, scale])
+	for suffix in ["00", "10", "01", "11"]:
+		var dx := 1.0 if suffix[0] == "1" else 0.0
+		var dy := 1.0 if suffix[1] == "1" else 0.0
+		lines.append("float %s_a%s = fract(sin(dot(mod(%s_i + vec2(%s, %s), %s_period), vec2(127.1, 311.7)) + %s) * 43758.5453) * 6.2831853;" % [
+			out_var, suffix, out_var, _n(dx), _n(dy), out_var, seed])
+		lines.append("float %s_d%s = dot(vec2(cos(%s_a%s), sin(%s_a%s)), %s_f - vec2(%s, %s));" % [
+			out_var, suffix, out_var, suffix, out_var, suffix, out_var, _n(dx), _n(dy)])
+	lines.append("vec2 %s_u = %s_f * %s_f * %s_f * (%s_f * (%s_f * 6.0 - 15.0) + 10.0);" % [
+		out_var, out_var, out_var, out_var, out_var, out_var])
+	lines.append("float %s = mix(mix(%s_d00, %s_d10, %s_u.x), mix(%s_d01, %s_d11, %s_u.x), %s_u.y) * 0.5 + 0.5;" % [
+		out_var, out_var, out_var, out_var, out_var, out_var, out_var, out_var])
+	return "\n".join(lines)
+
+
+## Tiling-safe Voronoi (F1 cellular) noise: hashes a feature point inside each of the current cell's
+## 3x3 neighbors — neighbor cell *coordinates* wrap by the period before hashing (same trick as
+## value_noise/perlin) so feature points repeat with zero seam, while the spatial offset used for
+## the distance itself stays unwrapped. Outputs the distance to the nearest feature point, clamped
+## to [0, 1] (typical F1 distances stay well under 1 for scale >= ~4).
+static func _glsl_voronoi(ins: Dictionary, params: Dictionary, out_var: String) -> String:
+	var lines := PackedStringArray()
+	var scale := _n(params[&"scale"])
+	var seed := _n(params[&"seed"])
+	lines.append("vec2 %s_p = %s * %s;" % [out_var, ins[&"uv"], scale])
+	lines.append("vec2 %s_i = floor(%s_p);" % [out_var, out_var])
+	lines.append("vec2 %s_f = fract(%s_p);" % [out_var, out_var])
+	lines.append("vec2 %s_period = vec2(max(%s, 1.0));" % [out_var, scale])
+	lines.append("float %s_d = 8.0;" % out_var)
+	lines.append("for (int %s_y = -1; %s_y <= 1; %s_y++) {" % [out_var, out_var, out_var])
+	lines.append("    for (int %s_x = -1; %s_x <= 1; %s_x++) {" % [out_var, out_var, out_var])
+	lines.append("        vec2 %s_n = vec2(float(%s_x), float(%s_y));" % [out_var, out_var, out_var])
+	lines.append("        vec2 %s_cell = mod(%s_i + %s_n, %s_period);" % [out_var, out_var, out_var, out_var])
+	lines.append("        vec2 %s_h = vec2(fract(sin(dot(%s_cell, vec2(127.1, 311.7)) + %s) * 43758.5453), fract(sin(dot(%s_cell, vec2(269.5, 183.3)) + %s) * 43758.5453));" % [
+		out_var, out_var, seed, out_var, seed])
+	lines.append("        vec2 %s_diff = %s_n + %s_h - %s_f;" % [out_var, out_var, out_var, out_var])
+	lines.append("        %s_d = min(%s_d, length(%s_diff));" % [out_var, out_var, out_var])
+	lines.append("    }")
+	lines.append("}")
+	lines.append("float %s = clamp(%s_d, 0.0, 1.0);" % [out_var, out_var])
 	return "\n".join(lines)
 
 

@@ -8,6 +8,7 @@ signal width_changed(w: int)
 
 var _btn := ColorPickerButton.new()
 var _width := SpinBox.new()
+var _warning := Label.new()
 
 
 func _ready() -> void:
@@ -18,6 +19,11 @@ func _ready() -> void:
 	_btn.edit_alpha = true
 	_btn.color_changed.connect(_on_color)
 	add_child(_btn)
+
+	_warning.add_theme_color_override(&"font_color", Color(1.0, 0.4, 0.4))
+	_warning.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_warning.visible = false
+	add_child(_warning)
 
 	var wl := Label.new()
 	wl.text = "Stroke width (px)"
@@ -53,6 +59,13 @@ func get_color() -> Color:
 
 func get_width() -> int:
 	return int(_width.value)
+
+
+## Shows/hides a warning under the swatch (e.g. the current color collides with a registered
+## texture marker, so painting with it would render textured instead of flat). Empty text hides it.
+func set_warning(text: String) -> void:
+	_warning.text = text
+	_warning.visible = text != ""
 
 
 func _on_color(c: Color) -> void:

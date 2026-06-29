@@ -41,19 +41,12 @@ one shared shader, designed in a built-in node-graph editor (`TextureEditorDialo
   `TexturePanel` is now just the select-to-paint list + entry points into the editor.
 
 ### Follow-ups (polish-tier, not blocking)
-- Flat-vs-marker-color collision warning in the plain `ColorPanel` (painting a flat color that
-  happens to match a registered marker would silently render textured instead of flat).
-- Perlin/voronoi noise node types — v1 ships only a simpler tiling-safe `value_noise` hash.
-- Node-graph layout isn't persisted across edits (`TextureGraph.NodeEntry.position` is read on open
-  but never updated from `GraphNode` drags) — every reopen lays nodes out at their creation spot.
+- ~~Flat-vs-marker-color collision warning in the plain `ColorPanel`~~ — done, see DEVLOG 2026-06-29.
+- ~~Perlin/voronoi noise node types~~ — done, see DEVLOG 2026-06-29.
+- ~~Node-graph layout persistence across edits~~ — done, see DEVLOG 2026-06-29.
 - Optional export step patching the exported `.svg`'s `.import` to lossless + nearest filter (thorvg
   anti-aliasing / VRAM compression can in theory shift a marker color past the shader's epsilon).
 - Edge-stroke textures (ties into "Border lines" below) — today only face fills can be textured.
-- **Phase 4 / follow-ups:** flat-vs-marker-color collision warning in the plain `ColorPanel`;
-  perlin/voronoi noise node types (v1 ships a simpler tiling-safe value-noise only); optional export
-  step that patches the `.svg`'s `.import` to lossless + nearest filter (thorvg AA / VRAM
-  compression can shift a marker color past the shader's matching epsilon); edge-stroke textures
-  (ties into "Border lines" below).
 
 ## Border lines
 

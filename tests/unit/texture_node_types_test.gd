@@ -43,3 +43,17 @@ func test_every_node_type_glsl_runs_without_error() -> void:
 			params[pd.name] = pd.default
 		var code: String = def.glsl.call(ins, params, "out_var")
 		assert_not_empty(code, "node type %s produced no GLSL" % type_id)
+
+
+func test_perlin_glsl_is_tiling_safe_and_assigns_output() -> void:
+	var def := TextureNodeTypes.get_def(TextureNodeTypes.TYPE_PERLIN)
+	var code: String = def.glsl.call({&"uv": "uv"}, {&"scale": 8.0, &"seed": 0.0}, "n1")
+	assert_contains(code, "mod(")
+	assert_contains(code, "float n1 =")
+
+
+func test_voronoi_glsl_is_tiling_safe_and_assigns_output() -> void:
+	var def := TextureNodeTypes.get_def(TextureNodeTypes.TYPE_VORONOI)
+	var code: String = def.glsl.call({&"uv": "uv"}, {&"scale": 8.0, &"seed": 0.0}, "n1")
+	assert_contains(code, "mod(")
+	assert_contains(code, "float n1 =")

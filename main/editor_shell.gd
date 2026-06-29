@@ -150,6 +150,7 @@ func _build_ui() -> void:
 	_colors.set_defaults(
 		Settings.get_color(SettingsKeys.SECTION_UI, SettingsKeys.UI_PAINT_COLOR, SettingsKeys.DEFAULT_PAINT_COLOR),
 		Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_STROKE_WIDTH, SettingsKeys.DEFAULT_STROKE_WIDTH))
+	_refresh_color_warning(_colors.get_color())
 	_colors.color_changed.connect(_on_color_changed)
 	_colors.width_changed.connect(_on_width_changed)
 	_textures.set_baker(_texture_baker)
@@ -166,6 +167,7 @@ func _build_ui() -> void:
 	_textures_dock.recipe_delete_requested.connect(_on_texture_recipe_delete_requested)
 	_textures_dock.new_texture_requested.connect(_new_texture)
 	_texture_graph.changed.connect(_on_texture_graph_changed)
+	_texture_graph.layout_changed.connect(_on_texture_layout_changed)
 	_reference.reference_visibility_changed.connect(_on_ref_visibility)
 	_reference.opacity_changed.connect(_on_ref_opacity)
 	_reference.clear_requested.connect(_on_ref_clear)
@@ -917,6 +919,15 @@ func _current_btn() -> int:
 func _on_color_changed(c: Color) -> void:
 	_ctx.color = c
 	Settings.set_color(SettingsKeys.SECTION_UI, SettingsKeys.UI_PAINT_COLOR, c)
+	_refresh_color_warning(c)
+
+
+## Warns (non-blocking) when the paint color matches a registered texture marker within the same
+## epsilon the game shader matches on — painting with it renders textured, not flat.
+func _refresh_color_warning(c: Color) -> void:
+	var hit: TextureRecipe = _texture_library.recipe_for_color(c)
+	_colors.set_warning("" if hit == null else
+		"Matches texture “%s” — faces painted with it render textured." % hit.name)
 
 
 func _on_width_changed(w: int) -> void:
@@ -998,6 +1009,12 @@ func _on_texture_graph_changed(id: int) -> void:
 	_textures.refresh(_texture_library)
 	_textures_dock.refresh(_texture_library)
 	_canvas.queue_redraw()
+	_mark_texture_dirty()
+
+
+## TextureGraphEditor.layout_changed: only node positions moved — no pixel-visible change, so just
+## debounce-autosave (unlike _on_texture_graph_changed, skip the bake-invalidate/dock-refresh/redraw).
+func _on_texture_layout_changed(_id: int) -> void:
 	_mark_texture_dirty()
 
 
