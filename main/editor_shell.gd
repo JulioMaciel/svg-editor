@@ -35,6 +35,7 @@ var _dispatch: Dictionary[StringName, Callable] = {}
 var _canvas: CanvasView
 var _status: StatusBar
 var _toolbar: ToolBar
+var _filesystem: FileSystemPanel
 var _layers: LayersPanel
 var _colors: ColorPanel
 var _borders: BordersPanel
@@ -236,6 +237,11 @@ func _build_ui() -> void:
 	_layers.lock_set.connect(_on_layer_lock)
 	_layers.rename_requested.connect(_on_layer_rename)
 	_layers.reorder_requested.connect(_on_layer_reorder)
+	_filesystem.open_requested.connect(_do_open)
+	_filesystem.new_requested.connect(_new)
+	_filesystem.refresh_requested.connect(_refresh_filesystem)
+	_filesystem.rename_requested.connect(_on_fs_rename)
+	_filesystem.delete_requested.connect(_on_fs_delete)
 
 
 ## The SVG drawing workspace: left tool column, central canvas, right dock (Layers/Color/
@@ -251,6 +257,13 @@ func _build_draw_view() -> HBoxContainer:
 	_toolbar = ToolBar.new()
 	_toolbar.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	view.add_child(_toolbar)
+
+	var files_dock := PanelContainer.new()
+	files_dock.custom_minimum_size = Vector2(200, 0)
+	_filesystem = FileSystemPanel.new()
+	_filesystem.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	files_dock.add_child(_filesystem)
+	view.add_child(files_dock)
 
 	# The canvas fills a host Control between the left and right docks.
 	var canvas_host := Control.new()
@@ -517,6 +530,7 @@ func _new_document() -> void:
 	_update_title()
 	_preview.set_states(_doc.preview_states)
 	_request_preview()
+	_refresh_filesystem()
 	DebugLog.line("[doc] new (%d cells, %d px/cell)" % [_doc.canvas_cells, _doc.px_per_cell])
 
 
@@ -556,6 +570,7 @@ func _on_save_path(path: String) -> void:
 	_current_path = path
 	_doc.name = path.get_file().get_basename()
 	_write_project(path)
+	_refresh_filesystem()
 
 
 func _on_open_path(path: String) -> void:
@@ -630,6 +645,7 @@ func _do_open(path: String) -> void:
 	_preview.set_states(_doc.preview_states)
 	_request_preview()
 	Settings.set_string(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_LAST_DOCUMENT, path)
+	_refresh_filesystem()
 	DebugLog.line("[io] opened %s" % path)
 
 
@@ -1534,6 +1550,39 @@ func _file_button(text: String, cb: Callable) -> Button:
 	b.focus_mode = Control.FOCUS_NONE
 	b.pressed.connect(cb)
 	return b
+
+
+func _refresh_filesystem() -> void:
+	if _filesystem != null:
+		_filesystem.refresh(_projects_dir(), _current_path)
+
+
+func _on_fs_rename(path: String, new_name: String) -> void:
+	var new_path := ProjectBrowser.rename(path, new_name)
+	if new_path.is_empty():
+		DebugLog.line("[fs] rename FAILED %s -> %s" % [path, new_name])
+		_refresh_filesystem()
+		return
+	if path == _current_path:
+		_current_path = new_path
+		_doc.name = new_path.get_file().get_basename()
+		Settings.set_string(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_LAST_DOCUMENT, new_path)
+		_update_title()
+	DebugLog.line("[fs] renamed %s -> %s" % [path, new_path])
+	_refresh_filesystem()
+
+
+func _on_fs_delete(path: String) -> void:
+	var err := ProjectBrowser.delete(path)
+	if err != OK:
+		DebugLog.line("[fs] delete FAILED (%d) %s" % [err, path])
+		_refresh_filesystem()
+		return
+	DebugLog.line("[fs] deleted %s" % path)
+	if path == _current_path:
+		_new_document()  # calls _refresh_filesystem() itself
+	else:
+		_refresh_filesystem()
 
 
 func _projects_dir() -> String:

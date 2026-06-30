@@ -5,6 +5,36 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-06-30 (3) — FileSystem dock (ProjectBrowser + FileSystemPanel)
+
+Added a projects-dir browser dock that lives between the toolbar and canvas, giving persistent
+in-app access to `.svgart` project files without a FileDialog.
+
+**New files:**
+- `features/project_browser.gd` (`ProjectBrowser`) — pure disk logic: `list_tree(root, expanded)`
+  returns a flat display-ordered array of row dicts `{path, name, is_dir, depth, has_children}`,
+  filtering to `.svgart` + dotfiles excluded, folders before files alphabetically, children only
+  emitted when `expanded.get(path, false)`. `rename` preserves file extension; `delete` recurses
+  dirs. Fully unit-tested (`tests/unit/project_browser_test.gd`, 14 tests).
+- `ui/filesystem_panel.gd` (`FileSystemPanel`) — dock view (VBoxContainer): header "Files" +
+  scroll list + footer "New" / "↺ Refresh" buttons. Inner `_Row extends Control` (custom-drawn,
+  matching `LayersPanel._Row` pattern): folder glyph with tab-nub + chevron (filled triangle,
+  ▸/▾), doc glyph (rectangle with dog-ear), hover-only trash delete, double-click inline rename
+  (same LineEdit pattern), right-click PopupMenu (Open/Rename/Delete; dirs get Rename/Delete only).
+  Expand/collapse toggles via `_expanded` dict, rebuilt on each toggle. Active-doc row gets accent
+  bg + left bar, same as Layers rows.
+
+**Modified:**
+- `main/editor_shell.gd`: `var _filesystem: FileSystemPanel`; dock added in `_build_draw_view()`
+  after `_toolbar` (200 px `PanelContainer`); signal connections in `_build_ui()`;
+  `_refresh_filesystem()` helper; `_on_fs_rename` (updates `_current_path`/`_doc.name`/title if
+  the active doc is renamed), `_on_fs_delete` (falls back to `_new_document()` if active doc
+  deleted); `_refresh_filesystem()` called from `_new_document`, `_do_open`, `_on_save_path`.
+
+**Not changed:** model, persistence, SVG export, format version.
+
+---
+
 ## 2026-06-30 (2) — Textures dock display: 2 independent dropdowns (Columns × Size), not fixed modes
 
 Follow-up to the same-day entry below: the 5-button Rows/Compact/Grid2/3/4 toggle bundled column
