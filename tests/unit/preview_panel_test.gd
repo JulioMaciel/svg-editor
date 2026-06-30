@@ -1,11 +1,18 @@
 extends "res://tests/framework/node_test_case.gd"
-## PreviewPanel: zoom/rings/scale seeding, label/grid-size recompute, and view_changed emission on
-## a preset-button press. _TiledPreview's _draw() itself isn't exercised — no visual assertion to
-## make here.
+## PreviewPanel: zoom/rings/scale seeding, label/grid-size recompute, right-click context-menu
+## checks, and view_changed emission on a submenu pick. _TiledPreview's _draw() itself isn't
+## exercised — no visual assertion to make here.
 
 
 func _panel() -> PreviewPanel:
 	return _mount(PreviewPanel.new())
+
+
+func _checked_id(menu: PopupMenu) -> int:
+	for i in menu.item_count:
+		if menu.is_item_checked(i):
+			return menu.get_item_id(i)
+	return -1
 
 
 func test_set_texture_updates_label_and_grid_size() -> void:
@@ -19,13 +26,13 @@ func test_set_texture_updates_label_and_grid_size() -> void:
 	assert_eq(p._tiled.custom_minimum_size, Vector2(240, 240))
 
 
-func test_set_view_highlights_buttons_and_recomputes_grid_with_zero_rings() -> void:
+func test_set_view_checks_menu_items_and_recomputes_grid_with_zero_rings() -> void:
 	var p := _panel()
 	p.set_texture(ImageTexture.new(), 40)
 	p.set_view(4, 0, 2)
-	assert_true((p._zoom_buttons[4] as Button).button_pressed)
-	assert_true((p._ring_buttons[0] as Button).button_pressed)
-	assert_true((p._scale_buttons[2] as Button).button_pressed)
+	assert_eq(_checked_id(p._zoom_menu), 4)
+	assert_eq(_checked_id(p._tiling_menu), 0)
+	assert_eq(_checked_id(p._resolution_menu), 2)
 	# rings=0 -> single cell: 40*4*1 = 160
 	assert_eq(p._tiled.custom_minimum_size, Vector2(160, 160))
 
@@ -38,29 +45,32 @@ func test_set_view_at_max_rings() -> void:
 	assert_eq(p._tiled.custom_minimum_size, Vector2(90, 90))
 
 
-func test_zoom_button_press_emits_view_changed() -> void:
+func test_zoom_menu_pick_emits_view_changed() -> void:
 	var p := _panel()
 	var got: Array = []
 	p.view_changed.connect(func(zoom: int, rings: int, scale: int) -> void: got.append([zoom, rings, scale]))
-	(p._zoom_buttons[8] as Button).pressed.emit()
+	p._zoom_menu.id_pressed.emit(8)
 	assert_eq(got, [[8, p._rings, p._render_scale]])
+	assert_eq(_checked_id(p._zoom_menu), 8)
 
 
-func test_rings_button_press_emits_view_changed() -> void:
+func test_tiling_menu_pick_emits_view_changed() -> void:
 	var p := _panel()
 	var got: Array = []
 	p.view_changed.connect(func(zoom: int, rings: int, scale: int) -> void: got.append([zoom, rings, scale]))
-	(p._ring_buttons[2] as Button).pressed.emit()
+	p._tiling_menu.id_pressed.emit(2)
 	assert_eq(got, [[p._zoom, 2, p._render_scale]])
+	assert_eq(_checked_id(p._tiling_menu), 2)
 
 
-func test_resolution_button_press_emits_view_changed() -> void:
+func test_resolution_menu_pick_emits_view_changed() -> void:
 	var p := _panel()
 	var got: Array = []
 	p.view_changed.connect(func(zoom: int, rings: int, scale: int) -> void: got.append([zoom, rings, scale]))
-	(p._scale_buttons[4] as Button).pressed.emit()
+	p._resolution_menu.id_pressed.emit(4)
 	assert_eq(got, [[p._zoom, p._rings, 4]])
 	assert_eq(p.get_render_scale(), 4)
+	assert_eq(_checked_id(p._resolution_menu), 4)
 
 
 func test_set_view_does_not_emit_view_changed() -> void:
@@ -76,9 +86,9 @@ func test_default_view_is_single_tile_at_native_resolution() -> void:
 	assert_eq(p._zoom, 1)
 	assert_eq(p._rings, 0)
 	assert_eq(p._render_scale, 1)
-	assert_true((p._zoom_buttons[1] as Button).button_pressed)
-	assert_true((p._ring_buttons[0] as Button).button_pressed)
-	assert_true((p._scale_buttons[1] as Button).button_pressed)
+	assert_eq(_checked_id(p._zoom_menu), 1)
+	assert_eq(_checked_id(p._tiling_menu), 0)
+	assert_eq(_checked_id(p._resolution_menu), 1)
 
 
 func test_get_zoom_and_rings_reflect_current_view() -> void:
@@ -111,3 +121,8 @@ func test_close_button_press_emits_close_requested() -> void:
 	p.close_requested.connect(func() -> void: got.append(true))
 	p._close_btn.pressed.emit()
 	assert_eq(got, [true])
+
+
+func test_tiled_preview_has_ignore_mouse_filter_so_right_click_reaches_row() -> void:
+	var p := _panel()
+	assert_eq(p._tiled.mouse_filter, Control.MOUSE_FILTER_IGNORE)

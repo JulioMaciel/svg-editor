@@ -52,7 +52,7 @@ func test_row_view_change_emits_states_changed_with_updated_state() -> void:
 	d.set_states([{"zoom": 1, "rings": 0, "scale": 1}])
 	var got: Array = []
 	d.states_changed.connect(func(s: Array[Dictionary]) -> void: got.append(s))
-	(d._rows[0]._zoom_buttons[4] as Button).pressed.emit()
+	d._rows[0]._zoom_menu.id_pressed.emit(4)
 	assert_eq(got, [[{"zoom": 4, "rings": 0, "scale": 1}]])
 
 
@@ -123,5 +123,5 @@ func test_row_switching_to_cached_scale_shows_it_immediately_without_new_render(
 	d.set_states([{"zoom": 1, "rings": 0, "scale": 1}])
 	var tex4 := ImageTexture.new()
 	d.set_texture_for_scale(4, tex4, 128)
-	(d._rows[0]._scale_buttons[4] as Button).pressed.emit()
+	d._rows[0]._resolution_menu.id_pressed.emit(4)
 	assert_eq(d._rows[0]._frame_px, 128)
