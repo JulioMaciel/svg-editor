@@ -39,6 +39,9 @@ func refresh(library: BorderStyleLibrary) -> void:
 	for c in _list.get_children():
 		c.queue_free()
 	_rows_by_id.clear()
+	var none_row := _NoneRow.new()
+	none_row.selected.connect(_on_row_selected)
+	_list.add_child(none_row)
 	for s in library.styles():
 		var row := _Row.new(s)
 		row.selected.connect(_on_row_selected)
@@ -73,9 +76,31 @@ func _on_row_renamed(id: int, new_name: String) -> void:
 
 
 func _apply_active_highlight() -> void:
-	for row in _list.get_children():
-		var r: _Row = row
-		r.modulate = ThemeProvider.COLOR_ACCENT if r.style_id == _active_id else Color.WHITE
+	for child in _list.get_children():
+		var sid := int(child.get("style_id"))
+		child.modulate = ThemeProvider.COLOR_ACCENT if sid == _active_id else Color.WHITE
+
+
+## Permanent first row representing "no border" (style id -1). No edit/delete buttons.
+class _NoneRow extends HBoxContainer:
+	signal selected(id: int)
+	var style_id: int = -1
+
+	func _init() -> void:
+		var prev := _Preview.new()
+		prev.color = Color(1.0, 1.0, 1.0, 0.15)
+		prev.width = 1
+		add_child(prev)
+		var lbl := Label.new()
+		lbl.text = "None"
+		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(lbl)
+
+	func _gui_input(event: InputEvent) -> void:
+		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+			if not event.double_click:
+				selected.emit(-1)
 
 
 ## A small horizontal line drawn at the style's own color/width, so the row preview matches what

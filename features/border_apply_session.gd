@@ -89,6 +89,12 @@ func _apply(style_id: int) -> void:
 			e.roughness = s.roughness
 			e.bowing = s.bowing
 			e.sketch_passes = s.sketch_passes
+		elif style_id == -1:
+			e.stroke = Color.TRANSPARENT
+			e.width = 1
+			e.roughness = 0.0
+			e.bowing = 0.0
+			e.sketch_passes = 1
 
 
 func _restore() -> void:

@@ -113,6 +113,24 @@ func test_preview_copies_sketch_fields_onto_edge() -> void:
 	assert_eq(e.sketch_passes, 2)
 
 
+func test_commit_minus_one_clears_stroke_to_transparent() -> void:
+	var s := _make()
+	var doc: AssetDocument = s["doc"]
+	var bas: BorderApplySession = s["bas"]
+	var lib: BorderStyleLibrary = s["lib"]
+	var eid := doc.edges.ids()[0]
+	# First link a real style so there's something to remove
+	bas.begin([] as Array[int], [eid] as Array[int], lib)
+	bas.commit(int(s["style_id"]))
+	# Now unlink via -1
+	bas.begin([] as Array[int], [eid] as Array[int], lib)
+	bas.commit(-1)
+	var e := doc.edges.get_edge(eid)
+	assert_eq(e.style, -1)
+	assert_eq(e.stroke, Color.TRANSPARENT)
+	assert_eq(e.width, 1)
+
+
 func test_cancel_restores_original_sketch_fields() -> void:
 	var s := _make()
 	var doc: AssetDocument = s["doc"]

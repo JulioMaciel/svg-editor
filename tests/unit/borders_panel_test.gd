@@ -18,7 +18,7 @@ func test_refresh_builds_one_row_per_style() -> void:
 	lib.add("Outline", Color.BLACK, 2)
 	lib.add("Thick", Color.RED, 6)
 	panel.refresh(lib)
-	assert_eq(panel._list.get_child_count(), 2)
+	assert_eq(panel._list.get_child_count(), 3)  # 2 styles + permanent "None" row
 
 
 func test_row_click_emits_style_selected() -> void:
@@ -29,7 +29,7 @@ func test_row_click_emits_style_selected() -> void:
 	panel.refresh(lib)
 	var got: Array = []
 	panel.style_selected.connect(func(sid: int) -> void: got.append(sid))
-	var row: BordersPanel._Row = panel._list.get_child(0)
+	var row: BordersPanel._Row = panel._list.get_child(1)  # 0 = None row
 	row._gui_input(_click(Vector2(50, 8)))
 	assert_eq(got, [id])
 
@@ -42,7 +42,7 @@ func test_edit_button_emits_style_edit_requested() -> void:
 	panel.refresh(lib)
 	var got: Array = []
 	panel.style_edit_requested.connect(func(sid: int) -> void: got.append(sid))
-	var row: BordersPanel._Row = panel._list.get_child(0)
+	var row: BordersPanel._Row = panel._list.get_child(1)  # 0 = None row
 	var edit_btn: Button = row.get_child(3)  # preview, label, rename LineEdit, edit, delete
 	edit_btn.pressed.emit()
 	assert_eq(got, [id])
@@ -56,7 +56,7 @@ func test_rename_commit_emits_style_rename_requested() -> void:
 	panel.refresh(lib)
 	var got: Array = []
 	panel.style_rename_requested.connect(func(sid: int, name: String) -> void: got.append([sid, name]))
-	var row: BordersPanel._Row = panel._list.get_child(0)
+	var row: BordersPanel._Row = panel._list.get_child(1)  # 0 = None row
 	row._begin_rename()
 	row._on_rename_submitted("Thick")
 	assert_eq(got, [[id, "Thick"]])
@@ -70,7 +70,7 @@ func test_rename_esc_cancels_without_emitting() -> void:
 	panel.refresh(lib)
 	var emitted := false
 	panel.style_rename_requested.connect(func(_sid: int, _name: String) -> void: emitted = true)
-	var row: BordersPanel._Row = panel._list.get_child(0)
+	var row: BordersPanel._Row = panel._list.get_child(1)  # 0 = None row
 	row._begin_rename()
 	var esc := InputEventKey.new()
 	esc.keycode = KEY_ESCAPE
@@ -89,7 +89,7 @@ func test_delete_button_emits_style_delete_requested() -> void:
 	panel.refresh(lib)
 	var got: Array = []
 	panel.style_delete_requested.connect(func(sid: int) -> void: got.append(sid))
-	var row: BordersPanel._Row = panel._list.get_child(0)
+	var row: BordersPanel._Row = panel._list.get_child(1)  # 0 = None row
 	var del: Button = row.get_child(row.get_child_count() - 1)
 	del.pressed.emit()
 	assert_eq(got, [id])
@@ -113,7 +113,7 @@ func test_set_active_highlights_matching_row() -> void:
 	var id := lib.add("Outline", Color.BLACK, 2)
 	panel.refresh(lib)
 	panel.set_active(id)
-	var row: BordersPanel._Row = panel._list.get_child(0)
+	var row: BordersPanel._Row = panel._list.get_child(1)  # 0 = None row
 	assert_eq(row.modulate, ThemeProvider.COLOR_ACCENT)
 
 
@@ -123,6 +123,32 @@ func test_row_preview_matches_style_color_and_width() -> void:
 	var lib := BorderStyleLibrary.new()
 	lib.add("Outline", Color.GREEN, 5)
 	panel.refresh(lib)
-	var row: BordersPanel._Row = panel._list.get_child(0)
+	var row: BordersPanel._Row = panel._list.get_child(1)  # 0 = None row
 	assert_eq(row._preview.color, Color.GREEN)
 	assert_eq(row._preview.width, 5)
+
+
+func test_none_row_click_emits_style_selected_minus_one() -> void:
+	var panel := BordersPanel.new()
+	_mount(panel)
+	var lib := BorderStyleLibrary.new()
+	lib.add("Outline", Color.BLACK, 2)
+	panel.refresh(lib)
+	var got: Array = []
+	panel.style_selected.connect(func(sid: int) -> void: got.append(sid))
+	var none_row: Node = panel._list.get_child(0)
+	none_row._gui_input(_click(Vector2(50, 8)))
+	assert_eq(got, [-1])
+
+
+func test_set_active_minus_one_highlights_none_row() -> void:
+	var panel := BordersPanel.new()
+	_mount(panel)
+	var lib := BorderStyleLibrary.new()
+	lib.add("Outline", Color.BLACK, 2)
+	panel.refresh(lib)
+	panel.set_active(-1)
+	var none_row: Node = panel._list.get_child(0)
+	assert_eq(none_row.modulate, ThemeProvider.COLOR_ACCENT)
+	var style_row: BordersPanel._Row = panel._list.get_child(1)
+	assert_eq(style_row.modulate, Color.WHITE)
