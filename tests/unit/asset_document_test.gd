@@ -70,22 +70,29 @@ func test_v2_json_without_curve_data_loads_straight_edges_and_flat_faces() -> vo
 	assert_false(e.is_curved())
 
 
-func test_preview_zoom_and_rings_round_trip_per_document() -> void:
+func test_preview_states_round_trip_per_document() -> void:
 	var doc := AssetDocument.new()
-	doc.preview_zoom = 3
-	doc.preview_rings = 2
+	doc.preview_states = [{"zoom": 3, "rings": 2}, {"zoom": 8, "rings": 0}]
 	var doc2 := AssetDocument.new()
 	doc2.from_json(doc.to_json())
-	assert_eq(doc2.preview_zoom, 3)
-	assert_eq(doc2.preview_rings, 2)
+	assert_eq(doc2.preview_states, [{"zoom": 3, "rings": 2}, {"zoom": 8, "rings": 0}])
 
 
-func test_pre_preview_json_defaults_to_zoom_1_rings_0() -> void:
+func test_pre_preview_json_defaults_to_single_zoom_1_rings_0_state() -> void:
 	var doc := AssetDocument.new()
 	var snap := doc.to_json()
-	snap.erase("preview_zoom")
-	snap.erase("preview_rings")  # simulates a file saved before per-doc preview state existed
+	snap.erase("preview_states")  # simulates a file saved before any preview state existed
 	var doc2 := AssetDocument.new()
 	doc2.from_json(snap)
-	assert_eq(doc2.preview_zoom, 1)
-	assert_eq(doc2.preview_rings, 0)
+	assert_eq(doc2.preview_states, [{"zoom": 1, "rings": 0}])
+
+
+func test_legacy_single_preview_json_loads_into_one_state() -> void:
+	var doc := AssetDocument.new()
+	var snap := doc.to_json()
+	snap.erase("preview_states")
+	snap["preview_zoom"] = 4  # simulates a FORMAT_VERSION < 7 file (scalar zoom/rings, no array)
+	snap["preview_rings"] = 1
+	var doc2 := AssetDocument.new()
+	doc2.from_json(snap)
+	assert_eq(doc2.preview_states, [{"zoom": 4, "rings": 1}])

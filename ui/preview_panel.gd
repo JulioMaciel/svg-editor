@@ -1,19 +1,21 @@
 class_name PreviewPanel
 extends VBoxContainer
-## Live "as-in-game" preview dock: shows whatever GamePreviewRenderer last rendered, at an
+## A single live "as-in-game" preview row: shows whatever GamePreviewRenderer last rendered, at an
 ## adjustable zoom and tiled in an N-ring grid so edge-seamlessness is inspectable. Pure view (no
-## Settings/document access) — the shell seeds zoom/rings via set_view() and supplies a fresh
-## texture via set_texture() on every render.
+## Settings/document access) — PreviewDock seeds zoom/rings via set_view() and supplies a fresh
+## texture via set_texture() on every render. Sizes to its content (no scroll/cap) so PreviewDock
+## and the docked column auto-width to whatever zoom/tiling is picked. The ✕ button (hidden when
+## this is the only row — see set_closable) asks the owning PreviewDock to remove this row.
 
 signal view_changed(zoom: int, rings: int)
+signal close_requested
 
 const ZOOM_OPTIONS: Array[int] = [1, 2, 4, 8, 16]
 const RING_OPTIONS: Array[int] = [0, 1, 2, 3, 4]
-const CAP_PX := 256  ## scroll viewport hugs the tiled image up to this size, then scrolls instead of growing the dock
 
 var _size_label := Label.new()
+var _close_btn := Button.new()
 var _tiled := _TiledPreview.new()
-var _scroll := ScrollContainer.new()
 var _zoom := 1
 var _rings := 0
 var _zoom_buttons: Dictionary[int, Button] = {}
@@ -22,10 +24,15 @@ var _frame_px := 0
 
 
 func _ready() -> void:
-	add_child(ThemeProvider.make_divider())
-	add_child(ThemeProvider.make_header("Preview"))
-
-	add_child(_size_label)
+	var header := HBoxContainer.new()
+	_size_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(_size_label)
+	_close_btn.text = "✕"
+	_close_btn.focus_mode = Control.FOCUS_NONE
+	_close_btn.visible = false
+	_close_btn.pressed.connect(func() -> void: close_requested.emit())
+	header.add_child(_close_btn)
+	add_child(header)
 
 	var zoom_group := ButtonGroup.new()
 	add_child(_build_option_row("Zoom", ZOOM_OPTIONS, zoom_group, _zoom_buttons,
@@ -35,8 +42,7 @@ func _ready() -> void:
 	add_child(_build_option_row("Tiling", RING_OPTIONS, ring_group, _ring_buttons,
 		func(v: int) -> String: var n := 2 * v + 1; return "%d×%d" % [n, n], _on_rings_pressed))
 
-	_scroll.add_child(_tiled)
-	add_child(_scroll)
+	add_child(_tiled)
 
 	set_view(1, 0)
 
@@ -85,7 +91,7 @@ func set_texture(tex: ImageTexture, frame_px: int) -> void:
 	_update_label()
 
 
-## Seeds zoom/rings without emitting view_changed (shell calls this from Settings at boot).
+## Seeds zoom/rings without emitting view_changed (PreviewDock calls this from doc state at boot).
 func set_view(zoom: int, rings: int) -> void:
 	_zoom = zoom
 	_rings = rings
@@ -95,26 +101,30 @@ func set_view(zoom: int, rings: int) -> void:
 	_update_label()
 
 
+## Shows/hides the ✕ remove button — PreviewDock hides it on the last remaining row.
+func set_closable(closable: bool) -> void:
+	_close_btn.visible = closable
+
+
+func get_zoom() -> int:
+	return _zoom
+
+
+func get_rings() -> int:
+	return _rings
+
+
 func _highlight(buttons: Dictionary[int, Button], value: int) -> void:
 	for v: int in buttons:
 		buttons[v].set_pressed_no_signal(v == value)
 
 
 func _update_label() -> void:
-	_update_scroll_size()
 	if _frame_px <= 0:
 		_size_label.text = ""
 		return
 	var n := 2 * _rings + 1
 	_size_label.text = "%d × %d px · %d× · %d×%d tiles" % [_frame_px, _frame_px, _zoom, n, n]
-
-
-## Hugs the dock's scroll area to the tiled image's actual size (so the panel auto-fits a small
-## preview instead of reserving dead space), capping at CAP_PX so a huge zoom/tiling combo scrolls
-## instead of blowing the dock wide.
-func _update_scroll_size() -> void:
-	var side := _tiled.custom_minimum_size
-	_scroll.custom_minimum_size = Vector2(minf(side.x, CAP_PX), minf(side.y, CAP_PX))
 
 
 ## Draws `_tex` tiled (2*rings+1)² times at `zoom`× the native frame size.

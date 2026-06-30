@@ -40,7 +40,7 @@ var _colors: ColorPanel
 var _borders: BordersPanel
 var _textures: TexturePanel
 var _reference: ReferencePanel
-var _preview: PreviewPanel
+var _preview: PreviewDock
 var _preview_renderer: GamePreviewRenderer
 var _texture_baker: TextureBaker
 var _texture_library: TextureLibrary
@@ -193,7 +193,7 @@ func _build_ui() -> void:
 	_reference.reference_visibility_changed.connect(_on_ref_visibility)
 	_reference.opacity_changed.connect(_on_ref_opacity)
 	_reference.clear_requested.connect(_on_ref_clear)
-	_preview.view_changed.connect(_on_preview_view_changed)
+	_preview.states_changed.connect(_on_preview_states_changed)
 	_layers.add_requested.connect(_on_layer_add)
 	_layers.delete_requested.connect(_on_layer_delete)
 	_layers.select_requested.connect(_on_layer_select)
@@ -254,7 +254,7 @@ func _build_draw_view() -> HBoxContainer:
 	var preview_dock := PanelContainer.new()
 	preview_dock.custom_minimum_size = Vector2(160, 0)  # floor only — width otherwise auto-fits content
 	view.add_child(preview_dock)
-	_preview = PreviewPanel.new()
+	_preview = PreviewDock.new()
 	preview_dock.add_child(_preview)
 
 	return view
@@ -413,7 +413,7 @@ func _setup_borders() -> void:
 
 
 ## Starts the offscreen game-faithful preview renderer (see GamePreviewRenderer) that backs the
-## Preview dock — built before _build_ui() so the dock's PreviewPanel can wire its `rendered`
+## Preview dock — built before _build_ui() so the dock's PreviewDock can wire its `rendered`
 ## signal as soon as it exists.
 func _setup_preview() -> void:
 	_preview_renderer = GamePreviewRenderer.new()
@@ -433,9 +433,8 @@ func _on_preview_rendered(tex: ImageTexture) -> void:
 	_preview.set_texture(tex, _doc.canvas_cells)
 
 
-func _on_preview_view_changed(zoom: int, rings: int) -> void:
-	_doc.preview_zoom = zoom
-	_doc.preview_rings = rings
+func _on_preview_states_changed(states: Array[Dictionary]) -> void:
+	_doc.preview_states = states
 	_dirty = true
 	_schedule_autosave()
 
@@ -479,7 +478,7 @@ func _new_document() -> void:
 	_refresh_status()
 	_refresh_reference()
 	_update_title()
-	_preview.set_view(_doc.preview_zoom, _doc.preview_rings)
+	_preview.set_states(_doc.preview_states)
 	_request_preview()
 	DebugLog.line("[doc] new (%d cells, %d px/cell)" % [_doc.canvas_cells, _doc.px_per_cell])
 
@@ -591,7 +590,7 @@ func _do_open(path: String) -> void:
 	_refresh_status()
 	_refresh_reference()
 	_update_title()
-	_preview.set_view(_doc.preview_zoom, _doc.preview_rings)
+	_preview.set_states(_doc.preview_states)
 	_request_preview()
 	Settings.set_string(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_LAST_DOCUMENT, path)
 	DebugLog.line("[io] opened %s" % path)

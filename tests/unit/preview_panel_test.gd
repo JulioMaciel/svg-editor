@@ -55,10 +55,10 @@ func test_rings_button_press_emits_view_changed() -> void:
 
 func test_set_view_does_not_emit_view_changed() -> void:
 	var p := _panel()
-	var emitted := false
-	p.view_changed.connect(func(_z: int, _r: int) -> void: emitted = true)
+	var got: Array = []
+	p.view_changed.connect(func(z: int, r: int) -> void: got.append([z, r]))
 	p.set_view(4, 2)
-	assert_false(emitted)
+	assert_empty(got)
 
 
 func test_default_view_is_single_tile() -> void:
@@ -67,3 +67,29 @@ func test_default_view_is_single_tile() -> void:
 	assert_eq(p._rings, 0)
 	assert_true((p._zoom_buttons[1] as Button).button_pressed)
 	assert_true((p._ring_buttons[0] as Button).button_pressed)
+
+
+func test_get_zoom_and_rings_reflect_current_view() -> void:
+	var p := _panel()
+	p.set_view(4, 2)
+	assert_eq(p.get_zoom(), 4)
+	assert_eq(p.get_rings(), 2)
+
+
+func test_close_button_hidden_by_default() -> void:
+	var p := _panel()
+	assert_false(p._close_btn.visible)
+
+
+func test_set_closable_shows_close_button() -> void:
+	var p := _panel()
+	p.set_closable(true)
+	assert_true(p._close_btn.visible)
+
+
+func test_close_button_press_emits_close_requested() -> void:
+	var p := _panel()
+	var got: Array = []
+	p.close_requested.connect(func() -> void: got.append(true))
+	p._close_btn.pressed.emit()
+	assert_eq(got, [true])

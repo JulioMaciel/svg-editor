@@ -7,14 +7,15 @@ extends RefCounted
 
 signal changed
 
-const FORMAT_VERSION := 6
+const FORMAT_VERSION := 7
 
 var name: String = "untitled"
 var canvas_cells: int = SettingsKeys.DEFAULT_GRID_CELLS
 var px_per_cell: int = SettingsKeys.DEFAULT_PX_PER_CELL
 var curved_faces: bool = SettingsKeys.DEFAULT_CURVED_FACES
-var preview_zoom: int = SettingsKeys.DEFAULT_PREVIEW_ZOOM
-var preview_rings: int = SettingsKeys.DEFAULT_PREVIEW_RINGS
+## One {zoom:int, rings:int} entry per open Preview-dock row — see ui/preview_dock.gd. Always at
+## least one entry; from_json seeds a single legacy entry from older single-preview files.
+var preview_states: Array[Dictionary] = [{"zoom": SettingsKeys.DEFAULT_PREVIEW_ZOOM, "rings": SettingsKeys.DEFAULT_PREVIEW_RINGS}]
 
 var vertices := VertexStore.new()
 var edges := EdgeStore.new()
@@ -39,8 +40,7 @@ func to_json() -> Dictionary:
 		"canvas_cells": canvas_cells,
 		"px_per_cell": px_per_cell,
 		"curved_faces": curved_faces,
-		"preview_zoom": preview_zoom,
-		"preview_rings": preview_rings,
+		"preview_states": preview_states,
 		"vertices": vertices.to_json(),
 		"edges": edges.to_json(),
 		"faces": faces.to_json(),
@@ -54,8 +54,20 @@ func from_json(d: Dictionary) -> void:
 	canvas_cells = int(d.get("canvas_cells", SettingsKeys.DEFAULT_GRID_CELLS))
 	px_per_cell = int(d.get("px_per_cell", SettingsKeys.DEFAULT_PX_PER_CELL))
 	curved_faces = bool(d.get("curved_faces", false))  # pre-curve files never bowed their fill
-	preview_zoom = int(d.get("preview_zoom", SettingsKeys.DEFAULT_PREVIEW_ZOOM))
-	preview_rings = int(d.get("preview_rings", SettingsKeys.DEFAULT_PREVIEW_RINGS))
+	if d.has("preview_states"):
+		var raw_states: Array = d.get("preview_states", [])
+		var loaded_states: Array[Dictionary] = []
+		for s: Dictionary in raw_states:
+			loaded_states.append(s)
+		preview_states = loaded_states if loaded_states.size() > 0 else [{"zoom": SettingsKeys.DEFAULT_PREVIEW_ZOOM, "rings": SettingsKeys.DEFAULT_PREVIEW_RINGS}]
+	elif d.has("preview_zoom") or d.has("preview_rings"):
+		# pre-multi-preview files (FORMAT_VERSION < 7) had a single scalar zoom/rings pair
+		preview_states = [{
+			"zoom": int(d.get("preview_zoom", SettingsKeys.DEFAULT_PREVIEW_ZOOM)),
+			"rings": int(d.get("preview_rings", SettingsKeys.DEFAULT_PREVIEW_RINGS)),
+		}]
+	else:
+		preview_states = [{"zoom": SettingsKeys.DEFAULT_PREVIEW_ZOOM, "rings": SettingsKeys.DEFAULT_PREVIEW_RINGS}]
 	var vj: Dictionary = d.get("vertices", {})
 	var ej: Dictionary = d.get("edges", {})
 	var fj: Dictionary = d.get("faces", {})
