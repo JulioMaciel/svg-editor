@@ -7,33 +7,86 @@ extends VBoxContainer
 ## TextureGraphEditor. ✕ deletes it; "New texture…" creates a blank draft and loads it for editing
 ## in both places. Name/marker-color/tiling fields live in the graph editor, not here. Each row
 ## shows the recipe's actual baked pattern (via TextureBaker, set_baker) rather than a flat color.
+##
+## Display mode (header toggle row, see Mode below) switches the list between full Rows, a
+## thinner Compact row, and a thumbnail-only Grid of 2/3/4 columns — grid tiles have no inline
+## name/✎/✕ (name on hover tooltip instead), reached via right-click PopupMenu (Edit/Delete)
+## instead, same idiom as PreviewPanel's right-click settings menu. The shell seeds the mode via
+## set_display_mode() (no signal) and persists display_mode_changed to a single shared Settings
+## key so both TexturePanel instances (Draw dock + Textures dock) stay in sync.
 
 signal recipe_selected(id: int)
 signal recipe_edit_requested(id: int)
 signal recipe_delete_requested(id: int)
 signal recipe_rename_requested(id: int, new_name: String)
 signal new_texture_requested
+signal display_mode_changed(mode: int)
+
+enum Mode { ROWS, COMPACT, GRID2, GRID3, GRID4 }
 
 const THUMB := 64
+const THUMB_COMPACT := 32
+const THUMB_GRID2 := 72
+const THUMB_GRID3 := 48
+const THUMB_GRID4 := 36
+
+const GRID_MODES: Array[int] = [Mode.GRID2, Mode.GRID3, Mode.GRID4]
+
+const MODE_GLYPHS: Dictionary[int, String] = {
+	Mode.ROWS: "▭",
+	Mode.COMPACT: "≡",
+	Mode.GRID2: "▦2",
+	Mode.GRID3: "▦3",
+	Mode.GRID4: "▦4",
+}
+const MODE_TOOLTIPS: Dictionary[int, String] = {
+	Mode.ROWS: "Rows",
+	Mode.COMPACT: "Compact rows",
+	Mode.GRID2: "Grid (2 columns)",
+	Mode.GRID3: "Grid (3 columns)",
+	Mode.GRID4: "Grid (4 columns)",
+}
 
 var _list := VBoxContainer.new()
+var _grid := GridContainer.new()
 var _scroll := ScrollContainer.new()
 var _active_id := -1
 var _baker: TextureBaker
 var _library: TextureLibrary
 var _rows_by_id: Dictionary[int, _Row] = {}
+var _mode := Mode.ROWS
+var _mode_buttons: Dictionary[int, Button] = {}
 
 
 func _ready() -> void:
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(ThemeProvider.make_divider())
-	add_child(ThemeProvider.make_header("Textures"))
+
+	var header := HBoxContainer.new()
+	var title := ThemeProvider.make_header("Textures")
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(title)
+	var group := ButtonGroup.new()
+	for m: int in [Mode.ROWS, Mode.COMPACT, Mode.GRID2, Mode.GRID3, Mode.GRID4]:
+		var btn := Button.new()
+		btn.text = MODE_GLYPHS[m]
+		btn.tooltip_text = MODE_TOOLTIPS[m]
+		btn.toggle_mode = true
+		btn.button_group = group
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.button_pressed = m == _mode
+		btn.pressed.connect(_on_mode_button_pressed.bind(m))
+		header.add_child(btn)
+		_mode_buttons[m] = btn
+	add_child(header)
+
 	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	# Vertical-only scrolling so the rows' true natural width (longest name) propagates up through
 	# the ScrollContainer instead of being absorbed by horizontal-scroll auto-sizing — without this
 	# the whole dock collapses to a sliver and every name gets clipped.
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_scroll.add_child(_list)
 	add_child(_scroll)
 
@@ -57,26 +110,87 @@ func set_baker(baker: TextureBaker) -> void:
 ## Rebuilds the recipe list from `library` (call after any add/remove/external change).
 func refresh(library: TextureLibrary) -> void:
 	_library = library
-	for c in _list.get_children():
-		c.queue_free()
-	_rows_by_id.clear()
-	for r in library.recipes():
-		var row := _Row.new(r)
-		row.selected.connect(_on_row_selected)
-		row.edit_pressed.connect(_on_row_edit)
-		row.delete_pressed.connect(_on_row_delete)
-		row.name_committed.connect(_on_row_renamed)
-		_list.add_child(row)
-		_rows_by_id[r.id] = row
-		if _baker != null:
-			row.set_texture(_baker.get_texture(r))
-	_apply_active_highlight()
+	_rebuild()
+
+
+## Switches the display mode (see Mode) without emitting display_mode_changed — the shell calls
+## this to seed/sync both docks from the persisted Settings value or from a sibling panel's change.
+func set_display_mode(mode: int) -> void:
+	_set_mode(mode)
 
 
 ## Highlights `id` as the active paint-with recipe (-1 for none) without re-emitting selection.
 func set_active(id: int) -> void:
 	_active_id = id
 	_apply_active_highlight()
+
+
+func _on_mode_button_pressed(m: int) -> void:
+	_set_mode(m)
+	display_mode_changed.emit(_mode)
+
+
+func _set_mode(m: int) -> void:
+	_mode = m
+	if _mode_buttons.has(m):
+		_mode_buttons[m].button_pressed = true
+	_apply_container_for_mode()
+	_rebuild()
+
+
+func _apply_container_for_mode() -> void:
+	var target: Control = _grid if _mode in GRID_MODES else _list
+	match _mode:
+		Mode.GRID2:
+			_grid.columns = 2
+		Mode.GRID3:
+			_grid.columns = 3
+		Mode.GRID4:
+			_grid.columns = 4
+	if target.get_parent() != _scroll:
+		for c in _scroll.get_children():
+			_scroll.remove_child(c)
+		_scroll.add_child(target)
+
+
+func _rebuild() -> void:
+	# Clear both containers, not just the active one — a mode switch leaves the previous
+	# container's rows stale otherwise (they'd reappear/double up on switching back).
+	for c in _list.get_children():
+		c.queue_free()
+	for c in _grid.get_children():
+		c.queue_free()
+	_rows_by_id.clear()
+	if _library == null:
+		return
+	var container: Control = _grid if _mode in GRID_MODES else _list
+	var show_label := _mode not in GRID_MODES
+	var thumb_size := _thumb_size_for_mode(_mode)
+	for r in _library.recipes():
+		var row := _Row.new(r, thumb_size, show_label)
+		row.selected.connect(_on_row_selected)
+		row.edit_pressed.connect(_on_row_edit)
+		row.delete_pressed.connect(_on_row_delete)
+		row.name_committed.connect(_on_row_renamed)
+		container.add_child(row)
+		_rows_by_id[r.id] = row
+		if _baker != null:
+			row.set_texture(_baker.get_texture(r))
+	_apply_active_highlight()
+
+
+func _thumb_size_for_mode(m: int) -> int:
+	match m:
+		Mode.COMPACT:
+			return THUMB_COMPACT
+		Mode.GRID2:
+			return THUMB_GRID2
+		Mode.GRID3:
+			return THUMB_GRID3
+		Mode.GRID4:
+			return THUMB_GRID4
+		_:
+			return THUMB
 
 
 func _on_row_selected(id: int) -> void:
@@ -108,9 +222,8 @@ func _on_baked(id: int) -> void:
 
 
 func _apply_active_highlight() -> void:
-	for row in _list.get_children():
-		var r: _Row = row
-		r.modulate = ThemeProvider.COLOR_ACCENT if r.recipe_id == _active_id else Color.WHITE
+	for row: _Row in _rows_by_id.values():
+		row.modulate = ThemeProvider.COLOR_ACCENT if row.recipe_id == _active_id else Color.WHITE
 
 
 ## A swatch showing a recipe's baked pattern tiled 2×2 (so the seamless repeat reads clearly at
@@ -119,9 +232,9 @@ class _Thumb extends Control:
 	var texture: Texture2D
 	var fallback := Color.BLACK
 
-	func _init() -> void:
+	func _init(thumb_size: int = THUMB) -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
-		custom_minimum_size = Vector2(THUMB, THUMB)
+		custom_minimum_size = Vector2(thumb_size, thumb_size)
 
 	func set_texture(t: Texture2D) -> void:
 		texture = t
@@ -137,28 +250,39 @@ class _Thumb extends Control:
 				draw_texture_rect(texture, Rect2(Vector2(i, j) * half, half), false)
 
 
-## One recipe row: a baked-pattern thumbnail, its name, an edit button, and a delete button. Owns
+## One recipe row: a baked-pattern thumbnail, and — unless `show_label` is false (Grid modes) —
+## its name, an edit button, and a delete button. Grid-mode rows hide all three (tooltip_text shows
+## the name on hover instead) and rely on a right-click PopupMenu (Edit/Delete), mirroring
+## PreviewPanel's right-click settings menu, so the same actions stay reachable in every mode. Owns
 ## its own click handling (rather than relying on container input bubbling) — mirrors LayersPanel._Row.
-## Double-clicking the name swaps it for a LineEdit (same inline-rename idiom as LayersPanel._Row).
+## Double-clicking the name (Rows/Compact only) swaps it for a LineEdit (same inline-rename idiom
+## as LayersPanel._Row); Grid mode reaches rename via the right-click Edit action instead.
 class _Row extends HBoxContainer:
 	signal selected(id: int)
 	signal edit_pressed(id: int)
 	signal delete_pressed(id: int)
 	signal name_committed(id: int, new_name: String)
+	const MENU_EDIT := 0
+	const MENU_DELETE := 1
 	var recipe_id: int = -1
-	var _thumb := _Thumb.new()
+	var _thumb: _Thumb
 	var _label := Label.new()
 	var _edit := LineEdit.new()
+	var _menu := PopupMenu.new()
+	var _show_label := true
 	var _renaming := false
 	var _rename_cancelled := false
 
-	func _init(r: TextureRecipe) -> void:
+	func _init(r: TextureRecipe, thumb_size: int = THUMB, show_label: bool = true) -> void:
 		recipe_id = r.id
+		_show_label = show_label
+		_thumb = _Thumb.new(thumb_size)
 		_thumb.fallback = r.marker_color
 		add_child(_thumb)
 		_label.text = r.name
 		_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_label.visible = show_label
 		add_child(_label)
 		_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_edit.visible = false
@@ -169,23 +293,43 @@ class _Row extends HBoxContainer:
 		var edit_btn := Button.new()
 		edit_btn.text = "✎"
 		edit_btn.focus_mode = Control.FOCUS_NONE
+		edit_btn.visible = show_label
 		edit_btn.pressed.connect(func() -> void: edit_pressed.emit(recipe_id))
 		add_child(edit_btn)
 		var del := Button.new()
 		del.text = "✕"
 		del.focus_mode = Control.FOCUS_NONE
+		del.visible = show_label
 		del.pressed.connect(func() -> void: delete_pressed.emit(recipe_id))
 		add_child(del)
+		if not show_label:
+			tooltip_text = r.name
+		_menu.add_item("Edit", MENU_EDIT)
+		_menu.add_item("Delete", MENU_DELETE)
+		_menu.id_pressed.connect(_on_menu_id_pressed)
+		add_child(_menu)
 
 	func set_texture(t: Texture2D) -> void:
 		_thumb.set_texture(t)
 
 	func _gui_input(event: InputEvent) -> void:
-		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-			if event.double_click:
-				_begin_rename()
-				return
-			selected.emit(recipe_id)
+		if event is InputEventMouseButton and event.pressed:
+			var mb := event as InputEventMouseButton
+			if mb.button_index == MOUSE_BUTTON_LEFT:
+				if mb.double_click and _show_label:
+					_begin_rename()
+					return
+				selected.emit(recipe_id)
+			elif mb.button_index == MOUSE_BUTTON_RIGHT:
+				_menu.position = Vector2i(get_global_mouse_position())
+				_menu.popup()
+				accept_event()
+
+	func _on_menu_id_pressed(id: int) -> void:
+		if id == MENU_EDIT:
+			edit_pressed.emit(recipe_id)
+		else:
+			delete_pressed.emit(recipe_id)
 
 	func _begin_rename() -> void:
 		if _renaming:
@@ -216,7 +360,7 @@ class _Row extends HBoxContainer:
 			return
 		_renaming = false
 		_edit.visible = false
-		_label.visible = true
+		_label.visible = _show_label
 		if not cancelled:
 			var trimmed := t.strip_edges()
 			if not trimmed.is_empty() and trimmed != _label.text:

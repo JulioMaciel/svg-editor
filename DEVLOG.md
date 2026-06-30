@@ -5,6 +5,35 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-06-30 — Textures dock: 5 display modes (Rows/Compact/Grid 2/3/4)
+
+`TexturePanel` (`ui/texture_panel.gd`) header gained a row of 5 toggle buttons (`ButtonGroup`,
+glyphs ▭ ≡ ▦2 ▦3 ▦4) switching `_mode: Mode` (`ROWS`/`COMPACT`/`GRID2`/`GRID3`/`GRID4`). `_scroll`'s
+single child now swaps between the existing `_list` (`VBoxContainer`, Rows/Compact) and a new
+`_grid` (`GridContainer`, columns = 2/3/4) via `_apply_container_for_mode`; `_rebuild()` (the old
+`refresh()` body) clears **both** containers every call — an earlier version only cleared the
+active one, which silently doubled rows when switching back to a previously-used mode since the
+prior container's children lingered. `_Row` gained `thumb_size`/`show_label` ctor params (per-mode
+thumb size constants `THUMB_COMPACT`/`THUMB_GRID2/3/4`); Grid-mode rows hide name/✎/✕ and rely on
+`tooltip_text` for the name plus a new right-click `PopupMenu` (Edit/Delete) — mirrors
+`PreviewPanel`'s right-click settings-menu idiom — so editing/deleting stays reachable without
+inline buttons. Double-click-to-rename stays Rows/Compact-only (no label to double-click in Grid).
+
+Mode is **shared and persisted** across both `TexturePanel` instances (Draw-workspace paint-pick
+dock + Textures-workspace load-into-graph dock) via one new `SettingsKeys.TEXTURE_PANEL_VIEW` int
+key: `editor_shell._on_texture_panel_display_mode_changed` writes the setting and pushes the new
+mode to the sibling panel via `set_display_mode()` (silent — mirrors `PreviewDock.set_states`'s
+no-re-emit boot-seed contract), so picking a mode in one dock instantly matches the other.
+
+Added `tests/unit/texture_panel_test.gd` coverage for mode switching (container swap + column
+count, no-emit on `set_display_mode`, grid row label/tooltip, right-click Edit). Fixed two existing
+row-child-index assumptions (`get_child(3)`/`get_child(count-1)`) that broke once `_Row` gained a
+trailing `PopupMenu` child.
+
+**Verified**: parse clean · `tests\run_tests.ps1` 401/401 green · EXE rebuilt (~100 MB).
+
+---
+
 ## 2026-06-29 — Double-click rename on Textures/Borders dock rows; Edge mode loses its quick-bend handle
 
 Two small UX fixes, no model/format changes.
