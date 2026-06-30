@@ -55,3 +55,4 @@ const DEFAULT_TEXTURE_LIBRARY_PATH := "C:/Users/User/Documents/Godot/stronghold/
 const DEFAULT_BORDER_LIBRARY_PATH := "C:/Users/User/Documents/Godot/stronghold/assets/textures/border_styles.json"
 const DEFAULT_PREVIEW_ZOOM := 1
 const DEFAULT_PREVIEW_RINGS := 0
+const DEFAULT_PREVIEW_SCALE := 1

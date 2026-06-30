@@ -1,18 +1,20 @@
 class_name PreviewDock
 extends VBoxContainer
 ## Owns however many PreviewPanel rows the user has open, stacked one below another, plus an
-## "Add preview" row to open more. Pure view — the shell feeds every row the same render via
-## set_texture() and persists each row's zoom/rings via states_changed(). No scroll/cap on any
-## row (see PreviewPanel) — this dock, and the docked column it sits in, auto-width to whatever
-## the widest row needs (CLAUDE.md: canvas shrinks to make room, the window itself doesn't resize).
+## "Add preview" row to open more. Pure view — the shell renders one texture per distinct
+## render-resolution any row has picked (see PreviewPanel's Resolution control) and feeds each via
+## set_texture_for_scale(); rows are routed by get_render_scale() and a per-scale cache lets a row
+## switching back to an already-rendered scale show it instantly instead of waiting on a fresh
+## render. Persists each row's zoom/rings/scale via states_changed(). No scroll/cap on any row (see
+## PreviewPanel) — this dock, and the docked column it sits in, auto-width to whatever the widest
+## row needs (CLAUDE.md: canvas shrinks to make room, the window itself doesn't resize).
 
 signal states_changed(states: Array[Dictionary])
 
 var _rows_container := VBoxContainer.new()
 var _add_btn := Button.new()
 var _rows: Array[PreviewPanel] = []
-var _tex: ImageTexture
-var _frame_px := 0
+var _tex_by_scale: Dictionary[int, Dictionary] = {}  # scale -> {tex: ImageTexture, frame_px: int}
 
 
 func _ready() -> void:
@@ -25,48 +27,69 @@ func _ready() -> void:
 	add_child(_add_btn)
 
 
-## Seeds the row list from persisted per-document state (zoom/rings per row); always ends up with
-## at least one row. Does not emit states_changed — this is boot-time seeding, not a user edit.
+## Seeds the row list from persisted per-document state (zoom/rings/scale per row); always ends up
+## with at least one row. Does not emit states_changed — this is boot-time seeding, not a user edit.
 func set_states(states: Array[Dictionary]) -> void:
 	for row in _rows:
 		row.queue_free()
 	_rows.clear()
 	var seed_states: Array[Dictionary] = states
 	if seed_states.is_empty():
-		seed_states = [{"zoom": SettingsKeys.DEFAULT_PREVIEW_ZOOM, "rings": SettingsKeys.DEFAULT_PREVIEW_RINGS}]
+		seed_states = [{"zoom": SettingsKeys.DEFAULT_PREVIEW_ZOOM, "rings": SettingsKeys.DEFAULT_PREVIEW_RINGS, "scale": SettingsKeys.DEFAULT_PREVIEW_SCALE}]
 	for s in seed_states:
-		_add_row(int(s.get("zoom", SettingsKeys.DEFAULT_PREVIEW_ZOOM)), int(s.get("rings", SettingsKeys.DEFAULT_PREVIEW_RINGS)))
+		_add_row(int(s.get("zoom", SettingsKeys.DEFAULT_PREVIEW_ZOOM)),
+			int(s.get("rings", SettingsKeys.DEFAULT_PREVIEW_RINGS)),
+			int(s.get("scale", SettingsKeys.DEFAULT_PREVIEW_SCALE)))
 	_update_closable()
 
 
-## Forwards the latest game-faithful render to every open row.
-func set_texture(tex: ImageTexture, frame_px: int) -> void:
-	_tex = tex
-	_frame_px = frame_px
+## Forwards a freshly rendered frame (rendered at `scale`) to every row currently picking that
+## scale, and caches it so a row switching to `scale` later shows it without waiting on a render.
+func set_texture_for_scale(scale: int, tex: ImageTexture, frame_px: int) -> void:
+	_tex_by_scale[scale] = {"tex": tex, "frame_px": frame_px}
 	for row in _rows:
-		row.set_texture(tex, frame_px)
+		if row.get_render_scale() == scale:
+			row.set_texture(tex, frame_px)
+
+
+## The distinct render-resolution scales any open row currently needs — the shell renders one
+## image per entry here.
+func get_render_scales() -> Array[int]:
+	var scales: Array[int] = []
+	for row in _rows:
+		var s := row.get_render_scale()
+		if s not in scales:
+			scales.append(s)
+	return scales
 
 
 func get_states() -> Array[Dictionary]:
 	var states: Array[Dictionary] = []
 	for row in _rows:
-		states.append({"zoom": row.get_zoom(), "rings": row.get_rings()})
+		states.append({"zoom": row.get_zoom(), "rings": row.get_rings(), "scale": row.get_render_scale()})
 	return states
 
 
-func _add_row(zoom: int, rings: int) -> void:
+func _add_row(zoom: int, rings: int, scale: int) -> void:
 	var row := PreviewPanel.new()
 	_rows_container.add_child(row)
-	row.set_view(zoom, rings)
-	if _tex != null:
-		row.set_texture(_tex, _frame_px)
-	row.view_changed.connect(func(_z: int, _r: int) -> void: states_changed.emit(get_states()))
+	row.set_view(zoom, rings, scale)
+	_refresh_row_texture(row)
+	row.view_changed.connect(func(_z: int, _r: int, _s: int) -> void:
+		_refresh_row_texture(row)
+		states_changed.emit(get_states()))
 	row.close_requested.connect(_on_row_close_requested.bind(row))
 	_rows.append(row)
 
 
+func _refresh_row_texture(row: PreviewPanel) -> void:
+	var cached: Dictionary = _tex_by_scale.get(row.get_render_scale(), {})
+	if not cached.is_empty():
+		row.set_texture(cached["tex"], cached["frame_px"])
+
+
 func _on_add_pressed() -> void:
-	_add_row(SettingsKeys.DEFAULT_PREVIEW_ZOOM, SettingsKeys.DEFAULT_PREVIEW_RINGS)
+	_add_row(SettingsKeys.DEFAULT_PREVIEW_ZOOM, SettingsKeys.DEFAULT_PREVIEW_RINGS, SettingsKeys.DEFAULT_PREVIEW_SCALE)
 	_update_closable()
 	states_changed.emit(get_states())
 

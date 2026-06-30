@@ -423,20 +423,22 @@ func _setup_preview() -> void:
 
 ## Re-renders the game-faithful Preview dock — no-op while the Textures workspace is active (its
 ## Draw canvas isn't visible, so a render would be wasted; _set_view catches up when it returns).
+## Renders one image per distinct resolution scale any open Preview row has picked.
 func _request_preview() -> void:
 	if _textures_view.visible:
 		return
-	_preview_renderer.request(_doc, _texture_library)
+	_preview_renderer.request(_doc, _texture_library, _preview.get_render_scales())
 
 
-func _on_preview_rendered(tex: ImageTexture) -> void:
-	_preview.set_texture(tex, _doc.canvas_cells)
+func _on_preview_rendered(scale: int, tex: ImageTexture) -> void:
+	_preview.set_texture_for_scale(scale, tex, tex.get_width())
 
 
 func _on_preview_states_changed(states: Array[Dictionary]) -> void:
 	_doc.preview_states = states
 	_dirty = true
 	_schedule_autosave()
+	_request_preview()  # a row may have switched to a resolution scale not yet rendered
 
 
 func _setup_autosave() -> void:
