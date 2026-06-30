@@ -254,16 +254,16 @@ func _build_draw_view() -> HBoxContainer:
 	view.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	view.add_theme_constant_override(&"separation", 0)
 
-	_toolbar = ToolBar.new()
-	_toolbar.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	view.add_child(_toolbar)
-
 	var files_dock := PanelContainer.new()
 	files_dock.custom_minimum_size = Vector2(200, 0)
 	_filesystem = FileSystemPanel.new()
 	_filesystem.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	files_dock.add_child(_filesystem)
 	view.add_child(files_dock)
+
+	_toolbar = ToolBar.new()
+	_toolbar.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	view.add_child(_toolbar)
 
 	# The canvas fills a host Control between the left and right docks.
 	var canvas_host := Control.new()
