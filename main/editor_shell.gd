@@ -86,15 +86,44 @@ func _ready() -> void:
 	_setup_autosave()
 	_new_document()
 	_restore_last_document()
+	_restore_window_state()
 	get_tree().set_auto_accept_quit(false)
 
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		_save_window_state()
 		_flush_autosave()
 		_flush_texture_autosave()
 		_flush_border_autosave()
 		get_tree().quit()
+
+
+## Reapplies the previous session's window size/position (windowed mode) or maximized state.
+func _restore_window_state() -> void:
+	var win := get_window()
+	var maximized := Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_WINDOW_MAXIMIZED, false)
+	if maximized:
+		win.mode = Window.MODE_MAXIMIZED
+		return
+	var size := Settings.get_vector2i(SettingsKeys.SECTION_UI, SettingsKeys.UI_WINDOW_SIZE, Vector2i.ZERO)
+	if size.x > 0 and size.y > 0:
+		win.size = size
+	var position := Settings.get_vector2i(SettingsKeys.SECTION_UI, SettingsKeys.UI_WINDOW_POSITION, Vector2i(-1, -1))
+	if position.x >= 0 and position.y >= 0:
+		win.position = position
+
+
+## Persists current window geometry so the next session reopens at the same size/position.
+## Maximized windows only persist the maximized flag — their reported size/position are the
+## maximized geometry, not the windowed one to restore to.
+func _save_window_state() -> void:
+	var win := get_window()
+	var maximized := win.mode == Window.MODE_MAXIMIZED or win.mode == Window.MODE_FULLSCREEN
+	Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_WINDOW_MAXIMIZED, maximized)
+	if not maximized:
+		Settings.set_vector2i(SettingsKeys.SECTION_UI, SettingsKeys.UI_WINDOW_SIZE, win.size)
+		Settings.set_vector2i(SettingsKeys.SECTION_UI, SettingsKeys.UI_WINDOW_POSITION, win.position)
 
 
 func _build_ui() -> void:
@@ -651,13 +680,25 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.TOOL_LINE] = func() -> void: _on_toolbar(ToolBar.Btn.LINE)
 	d[ShortcutActions.VIEW_TILING] = _toggle_tiling
 	d[ShortcutActions.VIEW_MIRROR] = _toggle_mirror
-	d[ShortcutActions.GESTURE_CANCEL] = func() -> void: _tools.cancel_active()
+	d[ShortcutActions.GESTURE_CANCEL] = _on_escape
 	d[ShortcutActions.GESTURE_CONFIRM] = func() -> void: _tools.confirm_active()
 	d[ShortcutActions.NUDGE_LEFT] = func() -> void: _nudge(Vector2i(-1, 0))
 	d[ShortcutActions.NUDGE_RIGHT] = func() -> void: _nudge(Vector2i(1, 0))
 	d[ShortcutActions.NUDGE_UP] = func() -> void: _nudge(Vector2i(0, -1))
 	d[ShortcutActions.NUDGE_DOWN] = func() -> void: _nudge(Vector2i(0, 1))
 	return d
+
+
+# --- Escape cascade ----------------------------------------------------------
+## ESC priority: (1) cancel in-progress gesture, (2) clear selection, (3) return to Edit tool.
+func _on_escape() -> void:
+	if _tools.cancel_active():
+		return
+	if not _selection.is_empty():
+		_selection.clear()
+		return
+	if _tools.active_id() != -1:
+		_tools.deactivate_all()
 
 
 # --- Settings dialog ---------------------------------------------------------
@@ -1105,18 +1146,27 @@ func _refresh_reference() -> void:
 
 
 func _refresh_tool_ui() -> void:
-	_toolbar.set_active(_current_btn())
+	var btn := _current_btn()
+	if btn == -1:
+		_toolbar.clear_active()
+	else:
+		_toolbar.set_active(btn)
 	var face_mode := _tools.active_id() == ToolController.Id.EDIT and _tools.edit_mode() == EditTool.Mode.FACE
 	_canvas.set_show_vertices(not face_mode)
 	_canvas.clear_hover()
 
 
 func _current_btn() -> int:
-	if _tools.active_id() == ToolController.Id.ADD:
+	var id := _tools.active_id()
+	if id == -1:
+		return -1
+	if id == ToolController.Id.ADD:
 		return ToolBar.Btn.ADD
-	if _tools.active_id() == ToolController.Id.PAINT:
+	if id == ToolController.Id.PAINT:
 		return ToolBar.Btn.PAINT
-	if _tools.active_id() == ToolController.Id.LINE:
+	if id == ToolController.Id.REFERENCE:
+		return ToolBar.Btn.REFERENCE
+	if id == ToolController.Id.LINE:
 		return ToolBar.Btn.LINE
 	match _tools.edit_mode():
 		EditTool.Mode.VERTEX:

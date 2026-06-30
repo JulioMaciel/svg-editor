@@ -43,6 +43,10 @@ func get_string_array(section: StringName, key: StringName, default_value: Packe
 	var value: PackedStringArray = _config.get_value(section, key, default_value)
 	return value
 
+func get_vector2i(section: StringName, key: StringName, default_value: Vector2i) -> Vector2i:
+	var value: Vector2i = _config.get_value(section, key, default_value)
+	return value
+
 func set_int(section: StringName, key: StringName, value: int) -> void:
 	_store_value(section, key, value)
 
@@ -56,6 +60,9 @@ func set_color(section: StringName, key: StringName, value: Color) -> void:
 	_store_value(section, key, value)
 
 func set_string_array(section: StringName, key: StringName, value: PackedStringArray) -> void:
+	_store_value(section, key, value)
+
+func set_vector2i(section: StringName, key: StringName, value: Vector2i) -> void:
 	_store_value(section, key, value)
 
 func _store_value(section: StringName, key: StringName, value: Variant) -> void:

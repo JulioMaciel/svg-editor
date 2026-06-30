@@ -30,6 +30,7 @@ var _buttons: Dictionary[int, Button] = {}
 
 
 func _ready() -> void:
+	_group.allow_unpress = true
 	var vb := VBoxContainer.new()
 	vb.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	vb.add_theme_constant_override(&"separation", 6)
@@ -66,6 +67,12 @@ func _ready() -> void:
 func set_active(btn: int) -> void:
 	if _buttons.has(btn):
 		_buttons[btn].button_pressed = true
+
+
+func clear_active() -> void:
+	var pressed := _group.get_pressed_button()
+	if pressed != null:
+		pressed.button_pressed = false
 
 
 ## Morphs the Add button's glyph to the shape (ShapeTypes.Type) that's about to be dropped.

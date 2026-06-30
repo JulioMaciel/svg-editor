@@ -62,10 +62,13 @@ func on_released(_cell: Vector2i) -> void:
 
 
 ## Esc — end the gesture in place (keep whatever placement is there, like EditTool's drag cancel).
-func cancel() -> void:
+## Returns true when a grab was active.
+func cancel() -> bool:
+	var had_grab := _change_open
 	if _change_open:
 		ctx.end_change()
 	_end_grab()
+	return had_grab
 
 
 func _end_grab() -> void:

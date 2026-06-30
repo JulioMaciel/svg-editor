@@ -88,9 +88,20 @@ func edit_tool() -> EditTool:
 	return _edit
 
 
-func cancel_active() -> void:
+## Deactivates the current tool and sets active_id to -1 (no tool selected).
+func deactivate_all() -> void:
 	if _active != null:
-		_active.cancel()
+		_active.deactivate()
+		_active = null
+	_active_id = -1
+	changed.emit()
+
+
+## Returns true if the active tool had an in-progress gesture to cancel.
+func cancel_active() -> bool:
+	if _active != null:
+		return _active.cancel()
+	return false
 
 
 ## Enter: commit whatever in-progress action the active tool supports (e.g. LineTool's chain).

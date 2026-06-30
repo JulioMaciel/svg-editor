@@ -21,8 +21,9 @@ func deactivate() -> void:
 
 
 ## Escape / tool-switch: abandon any in-progress action (e.g. an open pen chain).
-func cancel() -> void:
-	pass
+## Returns true if there was something to cancel (so the caller can cascade to deselect/tool-switch).
+func cancel() -> bool:
+	return false
 
 
 ## Enter: commit an in-progress action (e.g. finish the pen tool's open chain).

@@ -31,6 +31,9 @@ const EXPORT_CURVED_FACES := &"curved_faces"     # bool — default for new docs
 # --- ui ---------------------------------------------------------------------
 const UI_PAINT_COLOR := &"paint_color"           # Color — current paint color
 const UI_CANVAS_CELL_PX := &"canvas_cell_px"     # int — on-screen px per grid cell (zoom base)
+const UI_WINDOW_SIZE := &"window_size"           # Vector2i — main window size (windowed mode)
+const UI_WINDOW_POSITION := &"window_position"   # Vector2i — main window position (windowed mode)
+const UI_WINDOW_MAXIMIZED := &"window_maximized" # bool — main window was maximized at last close
 
 # --- debug ------------------------------------------------------------------
 const DEBUG_LOG_ENABLED := &"log_enabled"        # bool — auto-logging on/off

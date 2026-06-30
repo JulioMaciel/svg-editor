@@ -36,7 +36,9 @@ func deactivate() -> void:
 
 
 ## Esc — end the current gesture in place (commit what's there; stop the box-select).
-func cancel() -> void:
+## Returns true when there was an in-progress gesture to cancel.
+func cancel() -> bool:
+	var had_gesture := _state != IDLE
 	if ctx.canvas != null:
 		ctx.canvas.clear_select_box()
 		ctx.canvas.clear_hover()
@@ -44,6 +46,7 @@ func cancel() -> void:
 		ctx.end_change()
 	_state = IDLE
 	_change_open = false
+	return had_gesture
 
 
 func on_hover(cell: Vector2i) -> void:

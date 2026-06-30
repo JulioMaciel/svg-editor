@@ -15,9 +15,12 @@ func deactivate() -> void:
 
 
 ## Esc: abandon the in-progress chain without creating anything.
-func cancel() -> void:
+## Returns true when there was a chain to abandon.
+func cancel() -> bool:
+	var had_chain := not _cells.is_empty()
 	_cells.clear()
 	_refresh_preview()
+	return had_chain
 
 
 ## Enter: commit the in-progress chain.
