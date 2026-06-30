@@ -193,9 +193,6 @@ func _build_ui() -> void:
 	_reference.reference_visibility_changed.connect(_on_ref_visibility)
 	_reference.opacity_changed.connect(_on_ref_opacity)
 	_reference.clear_requested.connect(_on_ref_clear)
-	_preview.set_view(
-		Settings.get_int(SettingsKeys.SECTION_PREVIEW, SettingsKeys.PREVIEW_ZOOM, SettingsKeys.DEFAULT_PREVIEW_ZOOM),
-		Settings.get_int(SettingsKeys.SECTION_PREVIEW, SettingsKeys.PREVIEW_RINGS, SettingsKeys.DEFAULT_PREVIEW_RINGS))
 	_preview.view_changed.connect(_on_preview_view_changed)
 	_layers.add_requested.connect(_on_layer_add)
 	_layers.delete_requested.connect(_on_layer_delete)
@@ -249,13 +246,13 @@ func _build_draw_view() -> HBoxContainer:
 	right_vb.add_child(_reference)
 
 	var textures_dock := PanelContainer.new()
-	textures_dock.custom_minimum_size = Vector2(240, 0)
+	textures_dock.custom_minimum_size = Vector2(160, 0)  # floor only — width otherwise auto-fits content
 	view.add_child(textures_dock)
 	_textures = TexturePanel.new()
 	textures_dock.add_child(_textures)
 
 	var preview_dock := PanelContainer.new()
-	preview_dock.custom_minimum_size = Vector2(240, 0)
+	preview_dock.custom_minimum_size = Vector2(160, 0)  # floor only — width otherwise auto-fits content
 	view.add_child(preview_dock)
 	_preview = PreviewPanel.new()
 	preview_dock.add_child(_preview)
@@ -437,8 +434,10 @@ func _on_preview_rendered(tex: ImageTexture) -> void:
 
 
 func _on_preview_view_changed(zoom: int, rings: int) -> void:
-	Settings.set_int(SettingsKeys.SECTION_PREVIEW, SettingsKeys.PREVIEW_ZOOM, zoom)
-	Settings.set_int(SettingsKeys.SECTION_PREVIEW, SettingsKeys.PREVIEW_RINGS, rings)
+	_doc.preview_zoom = zoom
+	_doc.preview_rings = rings
+	_dirty = true
+	_schedule_autosave()
 
 
 func _setup_autosave() -> void:
@@ -480,6 +479,7 @@ func _new_document() -> void:
 	_refresh_status()
 	_refresh_reference()
 	_update_title()
+	_preview.set_view(_doc.preview_zoom, _doc.preview_rings)
 	_request_preview()
 	DebugLog.line("[doc] new (%d cells, %d px/cell)" % [_doc.canvas_cells, _doc.px_per_cell])
 
@@ -591,6 +591,7 @@ func _do_open(path: String) -> void:
 	_refresh_status()
 	_refresh_reference()
 	_update_title()
+	_preview.set_view(_doc.preview_zoom, _doc.preview_rings)
 	_request_preview()
 	Settings.set_string(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_LAST_DOCUMENT, path)
 	DebugLog.line("[io] opened %s" % path)

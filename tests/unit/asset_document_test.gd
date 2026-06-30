@@ -68,3 +68,24 @@ func test_v2_json_without_curve_data_loads_straight_edges_and_flat_faces() -> vo
 	assert_false(doc2.curved_faces)
 	var e := doc2.edges.get_edge(doc2.edges.ids()[0])
 	assert_false(e.is_curved())
+
+
+func test_preview_zoom_and_rings_round_trip_per_document() -> void:
+	var doc := AssetDocument.new()
+	doc.preview_zoom = 3
+	doc.preview_rings = 2
+	var doc2 := AssetDocument.new()
+	doc2.from_json(doc.to_json())
+	assert_eq(doc2.preview_zoom, 3)
+	assert_eq(doc2.preview_rings, 2)
+
+
+func test_pre_preview_json_defaults_to_zoom_1_rings_1() -> void:
+	var doc := AssetDocument.new()
+	var snap := doc.to_json()
+	snap.erase("preview_zoom")
+	snap.erase("preview_rings")  # simulates a file saved before per-doc preview state existed
+	var doc2 := AssetDocument.new()
+	doc2.from_json(snap)
+	assert_eq(doc2.preview_zoom, 1)
+	assert_eq(doc2.preview_rings, 1)

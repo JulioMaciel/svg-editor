@@ -29,6 +29,10 @@ func _ready() -> void:
 	add_child(ThemeProvider.make_divider())
 	add_child(ThemeProvider.make_header("Textures"))
 	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	# Vertical-only scrolling so the rows' true natural width (longest name) propagates up through
+	# the ScrollContainer instead of being absorbed by horizontal-scroll auto-sizing — without this
+	# the whole dock collapses to a sliver and every name gets clipped.
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_scroll.add_child(_list)
 	add_child(_scroll)

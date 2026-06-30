@@ -5,6 +5,10 @@ extends VBoxContainer
 ## ✎ opens the style editor (ColorEditPopup.edit_border), its ✕ deletes it. "New style…" creates a
 ## blank draft and loads it for editing. Each row shows a small line preview at the style's actual
 ## color/width rather than a flat swatch.
+##
+## Collapsible like an accordion section, starting collapsed: only the header is visible until
+## clicked, so it doesn't compete with LayersPanel for vertical space in the docked column. Expanded,
+## the list isn't wrapped in a ScrollContainer — it sizes to its full content height (no scrollbar).
 
 signal style_selected(id: int)
 signal style_edit_requested(id: int)
@@ -13,25 +17,33 @@ signal style_rename_requested(id: int, new_name: String)
 signal new_style_requested
 
 var _list := VBoxContainer.new()
-var _scroll := ScrollContainer.new()
+var _header_btn := Button.new()
+var _new_btn := Button.new()
 var _active_id := -1
+var _collapsed := true
 var _rows_by_id: Dictionary[int, _Row] = {}
 
 
 func _ready() -> void:
-	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(ThemeProvider.make_divider())
-	add_child(ThemeProvider.make_header("Borders"))
-	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_scroll.add_child(_list)
-	add_child(_scroll)
 
-	var new_btn := Button.new()
-	new_btn.text = "New style…"
-	new_btn.focus_mode = Control.FOCUS_NONE
-	new_btn.pressed.connect(func() -> void: new_style_requested.emit())
-	add_child(new_btn)
+	_header_btn.flat = true
+	_header_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_header_btn.focus_mode = Control.FOCUS_NONE
+	_header_btn.add_theme_color_override("font_color", ThemeProvider.COLOR_TEXT_BRIGHT)
+	_header_btn.add_theme_font_size_override("font_size", 15)
+	_header_btn.pressed.connect(func() -> void: _set_collapsed(not _collapsed))
+	add_child(_header_btn)
+
+	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	add_child(_list)
+
+	_new_btn.text = "New style…"
+	_new_btn.focus_mode = Control.FOCUS_NONE
+	_new_btn.pressed.connect(func() -> void: new_style_requested.emit())
+	add_child(_new_btn)
+
+	_set_collapsed(true)
 
 
 ## Rebuilds the style list from `library` (call after any add/remove/edit).
@@ -51,12 +63,31 @@ func refresh(library: BorderStyleLibrary) -> void:
 		_list.add_child(row)
 		_rows_by_id[s.id] = row
 	_apply_active_highlight()
+	_update_header_text()
 
 
 ## Highlights `id` as the active style (-1 for none) without re-emitting selection.
 func set_active(id: int) -> void:
 	_active_id = id
 	_apply_active_highlight()
+	_update_header_text()
+
+
+func _set_collapsed(collapsed: bool) -> void:
+	_collapsed = collapsed
+	_list.visible = not collapsed
+	_new_btn.visible = not collapsed
+	_update_header_text()
+
+
+func _update_header_text() -> void:
+	var arrow := "▸" if _collapsed else "▾"
+	var active_name := "None"
+	if _active_id != -1:
+		var row: _Row = _rows_by_id.get(_active_id)
+		if row != null:
+			active_name = row.style_name()
+	_header_btn.text = "%s Borders — %s" % [arrow, active_name]
 
 
 func _on_row_selected(id: int) -> void:
@@ -171,6 +202,9 @@ class _Row extends HBoxContainer:
 		del.focus_mode = Control.FOCUS_NONE
 		del.pressed.connect(func() -> void: delete_pressed.emit(style_id))
 		add_child(del)
+
+	func style_name() -> String:
+		return _label.text
 
 	func _gui_input(event: InputEvent) -> void:
 		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
