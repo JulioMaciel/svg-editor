@@ -1,6 +1,7 @@
 extends "res://tests/framework/node_test_case.gd"
 ## PreviewPanel: zoom/rings seeding, label/grid-size recompute, and view_changed emission on a
-## SpinBox edit. _TiledPreview's _draw() itself isn't exercised — no visual assertion to make here.
+## preset-button press. _TiledPreview's _draw() itself isn't exercised — no visual assertion to
+## make here.
 
 
 func _panel() -> PreviewPanel:
@@ -18,14 +19,14 @@ func test_set_texture_updates_label_and_grid_size() -> void:
 	assert_eq(p._tiled.custom_minimum_size, Vector2(240, 240))
 
 
-func test_set_view_seeds_spinboxes_and_recomputes_grid_with_zero_rings() -> void:
+func test_set_view_highlights_buttons_and_recomputes_grid_with_zero_rings() -> void:
 	var p := _panel()
 	p.set_texture(ImageTexture.new(), 40)
-	p.set_view(3, 0)
-	assert_eq(int(p._zoom_spin.value), 3)
-	assert_eq(int(p._rings_spin.value), 0)
-	# rings=0 -> single cell: 40*3*1 = 120
-	assert_eq(p._tiled.custom_minimum_size, Vector2(120, 120))
+	p.set_view(4, 0)
+	assert_true((p._zoom_buttons[4] as Button).button_pressed)
+	assert_true((p._ring_buttons[0] as Button).button_pressed)
+	# rings=0 -> single cell: 40*4*1 = 160
+	assert_eq(p._tiled.custom_minimum_size, Vector2(160, 160))
 
 
 func test_set_view_at_max_rings() -> void:
@@ -36,12 +37,20 @@ func test_set_view_at_max_rings() -> void:
 	assert_eq(p._tiled.custom_minimum_size, Vector2(90, 90))
 
 
-func test_spinbox_change_emits_view_changed() -> void:
+func test_zoom_button_press_emits_view_changed() -> void:
 	var p := _panel()
 	var got: Array = []
 	p.view_changed.connect(func(zoom: int, rings: int) -> void: got.append([zoom, rings]))
-	p._zoom_spin.value = 5
-	assert_eq(got, [[5, int(p._rings_spin.value)]])
+	(p._zoom_buttons[8] as Button).pressed.emit()
+	assert_eq(got, [[8, p._rings]])
+
+
+func test_rings_button_press_emits_view_changed() -> void:
+	var p := _panel()
+	var got: Array = []
+	p.view_changed.connect(func(zoom: int, rings: int) -> void: got.append([zoom, rings]))
+	(p._ring_buttons[2] as Button).pressed.emit()
+	assert_eq(got, [[p._zoom, 2]])
 
 
 func test_set_view_does_not_emit_view_changed() -> void:
@@ -50,3 +59,11 @@ func test_set_view_does_not_emit_view_changed() -> void:
 	p.view_changed.connect(func(_z: int, _r: int) -> void: emitted = true)
 	p.set_view(4, 2)
 	assert_false(emitted)
+
+
+func test_default_view_is_single_tile() -> void:
+	var p := _panel()
+	assert_eq(p._zoom, 1)
+	assert_eq(p._rings, 0)
+	assert_true((p._zoom_buttons[1] as Button).button_pressed)
+	assert_true((p._ring_buttons[0] as Button).button_pressed)

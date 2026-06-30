@@ -54,4 +54,4 @@ const DEFAULT_CURVED_FACES := true
 const DEFAULT_TEXTURE_LIBRARY_PATH := "C:/Users/User/Documents/Godot/stronghold/assets/textures/texture_library.json"
 const DEFAULT_BORDER_LIBRARY_PATH := "C:/Users/User/Documents/Godot/stronghold/assets/textures/border_styles.json"
 const DEFAULT_PREVIEW_ZOOM := 1
-const DEFAULT_PREVIEW_RINGS := 1
+const DEFAULT_PREVIEW_RINGS := 0

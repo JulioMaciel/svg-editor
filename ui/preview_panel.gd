@@ -1,23 +1,23 @@
 class_name PreviewPanel
 extends VBoxContainer
 ## Live "as-in-game" preview dock: shows whatever GamePreviewRenderer last rendered, at an
-## adjustable zoom and tiled in an N-ring grid around a highlighted center copy so edge-
-## seamlessness is inspectable. Pure view (no Settings/document access) — the shell seeds zoom/
-## rings via set_view() and supplies a fresh texture via set_texture() on every render.
+## adjustable zoom and tiled in an N-ring grid so edge-seamlessness is inspectable. Pure view (no
+## Settings/document access) — the shell seeds zoom/rings via set_view() and supplies a fresh
+## texture via set_texture() on every render.
 
 signal view_changed(zoom: int, rings: int)
 
-const MIN_ZOOM := 1
-const MAX_ZOOM := 16
-const MIN_RINGS := 0
-const MAX_RINGS := 4
+const ZOOM_OPTIONS: Array[int] = [1, 2, 4, 8, 16]
+const RING_OPTIONS: Array[int] = [0, 1, 2, 3, 4]
 const CAP_PX := 256  ## scroll viewport hugs the tiled image up to this size, then scrolls instead of growing the dock
 
 var _size_label := Label.new()
-var _zoom_spin := SpinBox.new()
-var _rings_spin := SpinBox.new()
 var _tiled := _TiledPreview.new()
 var _scroll := ScrollContainer.new()
+var _zoom := 1
+var _rings := 0
+var _zoom_buttons: Dictionary[int, Button] = {}
+var _ring_buttons: Dictionary[int, Button] = {}
 var _frame_px := 0
 
 
@@ -27,30 +27,55 @@ func _ready() -> void:
 
 	add_child(_size_label)
 
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override(&"separation", 10)
-	row.add_child(_labeled_spin("Zoom", _zoom_spin, MIN_ZOOM, MAX_ZOOM))
-	row.add_child(_labeled_spin("Tiling", _rings_spin, MIN_RINGS, MAX_RINGS))
-	add_child(row)
-	_zoom_spin.value_changed.connect(_on_spin_changed)
-	_rings_spin.value_changed.connect(_on_spin_changed)
+	var zoom_group := ButtonGroup.new()
+	add_child(_build_option_row("Zoom", ZOOM_OPTIONS, zoom_group, _zoom_buttons,
+		func(v: int) -> String: return "%d×" % v, _on_zoom_pressed))
+
+	var ring_group := ButtonGroup.new()
+	add_child(_build_option_row("Tiling", RING_OPTIONS, ring_group, _ring_buttons,
+		func(v: int) -> String: var n := 2 * v + 1; return "%d×%d" % [n, n], _on_rings_pressed))
 
 	_scroll.add_child(_tiled)
 	add_child(_scroll)
 
-	set_view(1, 1)
+	set_view(1, 0)
 
 
-func _labeled_spin(label_text: String, spin: SpinBox, min_value: int, max_value: int) -> HBoxContainer:
-	var box := HBoxContainer.new()
+func _build_option_row(label_text: String, options: Array[int], group: ButtonGroup,
+		buttons_out: Dictionary[int, Button], fmt: Callable, on_press: Callable) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override(&"separation", 4)
 	var lbl := Label.new()
 	lbl.text = label_text
-	box.add_child(lbl)
-	spin.min_value = min_value
-	spin.max_value = max_value
-	spin.step = 1
-	box.add_child(spin)
-	return box
+	row.add_child(lbl)
+	row.add_child(VSeparator.new())
+	var active := ThemeProvider.make_tool_active_style()
+	for v in options:
+		var b := Button.new()
+		b.text = fmt.call(v)
+		b.toggle_mode = true
+		b.button_group = group
+		b.focus_mode = Control.FOCUS_NONE
+		b.add_theme_stylebox_override(&"pressed", active)
+		b.add_theme_stylebox_override(&"hover_pressed", active)
+		b.pressed.connect(on_press.bind(v))
+		buttons_out[v] = b
+		row.add_child(b)
+	return row
+
+
+func _on_zoom_pressed(v: int) -> void:
+	_zoom = v
+	_tiled.set_view(_zoom, _rings)
+	_update_label()
+	view_changed.emit(_zoom, _rings)
+
+
+func _on_rings_pressed(v: int) -> void:
+	_rings = v
+	_tiled.set_view(_zoom, _rings)
+	_update_label()
+	view_changed.emit(_zoom, _rings)
 
 
 ## Assigns the latest game-faithful render at its native frame size (px) and repaints the grid.
@@ -62,18 +87,17 @@ func set_texture(tex: ImageTexture, frame_px: int) -> void:
 
 ## Seeds zoom/rings without emitting view_changed (shell calls this from Settings at boot).
 func set_view(zoom: int, rings: int) -> void:
-	_zoom_spin.set_value_no_signal(zoom)
-	_rings_spin.set_value_no_signal(rings)
+	_zoom = zoom
+	_rings = rings
+	_highlight(_zoom_buttons, zoom)
+	_highlight(_ring_buttons, rings)
 	_tiled.set_view(zoom, rings)
 	_update_label()
 
 
-func _on_spin_changed(_v: float) -> void:
-	var zoom := int(_zoom_spin.value)
-	var rings := int(_rings_spin.value)
-	_tiled.set_view(zoom, rings)
-	_update_label()
-	view_changed.emit(zoom, rings)
+func _highlight(buttons: Dictionary[int, Button], value: int) -> void:
+	for v: int in buttons:
+		buttons[v].set_pressed_no_signal(v == value)
 
 
 func _update_label() -> void:
@@ -81,8 +105,8 @@ func _update_label() -> void:
 	if _frame_px <= 0:
 		_size_label.text = ""
 		return
-	var n := 2 * int(_rings_spin.value) + 1
-	_size_label.text = "%d × %d px · %d× · %d×%d tiles" % [_frame_px, _frame_px, int(_zoom_spin.value), n, n]
+	var n := 2 * _rings + 1
+	_size_label.text = "%d × %d px · %d× · %d×%d tiles" % [_frame_px, _frame_px, _zoom, n, n]
 
 
 ## Hugs the dock's scroll area to the tiled image's actual size (so the panel auto-fits a small
@@ -93,13 +117,12 @@ func _update_scroll_size() -> void:
 	_scroll.custom_minimum_size = Vector2(minf(side.x, CAP_PX), minf(side.y, CAP_PX))
 
 
-## Draws `_tex` tiled (2*rings+1)² times at `zoom`× the native frame size, with a thin outline
-## marking the center cell so the "real" copy is identifiable amid its seamless-tiling neighbors.
+## Draws `_tex` tiled (2*rings+1)² times at `zoom`× the native frame size.
 class _TiledPreview extends Control:
 	var _tex: ImageTexture
 	var _frame_px := 0
 	var _zoom := 1
-	var _rings := 1
+	var _rings := 0
 
 	func _init() -> void:
 		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
@@ -130,5 +153,3 @@ class _TiledPreview extends Control:
 			for cx in n:
 				var pos := Vector2(cx, cy) * cell
 				draw_texture_rect(_tex, Rect2(pos, Vector2(cell, cell)), false)
-		var center := Vector2(_rings, _rings) * cell
-		draw_rect(Rect2(center, Vector2(cell, cell)), ThemeProvider.COLOR_ACCENT, false, 2.0)

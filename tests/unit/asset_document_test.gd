@@ -80,7 +80,7 @@ func test_preview_zoom_and_rings_round_trip_per_document() -> void:
 	assert_eq(doc2.preview_rings, 2)
 
 
-func test_pre_preview_json_defaults_to_zoom_1_rings_1() -> void:
+func test_pre_preview_json_defaults_to_zoom_1_rings_0() -> void:
 	var doc := AssetDocument.new()
 	var snap := doc.to_json()
 	snap.erase("preview_zoom")
@@ -88,4 +88,4 @@ func test_pre_preview_json_defaults_to_zoom_1_rings_1() -> void:
 	var doc2 := AssetDocument.new()
 	doc2.from_json(snap)
 	assert_eq(doc2.preview_zoom, 1)
-	assert_eq(doc2.preview_rings, 1)
+	assert_eq(doc2.preview_rings, 0)
