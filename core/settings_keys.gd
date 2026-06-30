@@ -38,7 +38,8 @@ const DEBUG_LOG_ENABLED := &"log_enabled"        # bool — auto-logging on/off
 # --- texture ------------------------------------------------------------------
 const TEXTURE_LIBRARY_PATH := &"library_path"    # String — path to the texture_library.json
 const TEXTURE_ACTIVE_RECIPE := &"active_recipe"  # int — last recipe id picked for painting
-const TEXTURE_PANEL_VIEW := &"panel_view"        # int (TexturePanel.Mode) — shared display mode
+const TEXTURE_PANEL_COLUMNS := &"panel_columns"  # int — shared display columns (1 = list)
+const TEXTURE_PANEL_SIZE := &"panel_size"        # int (TexturePanel.Size) — shared thumbnail size
 
 # --- border -------------------------------------------------------------------
 const BORDER_LIBRARY_PATH := &"library_path"     # String — path to the border_styles.json
@@ -57,4 +58,5 @@ const DEFAULT_BORDER_LIBRARY_PATH := "C:/Users/User/Documents/Godot/stronghold/a
 const DEFAULT_PREVIEW_ZOOM := 1
 const DEFAULT_PREVIEW_RINGS := 0
 const DEFAULT_PREVIEW_SCALE := 1
-const DEFAULT_TEXTURE_PANEL_VIEW := 0             # TexturePanel.Mode.ROWS
+const DEFAULT_TEXTURE_PANEL_COLUMNS := 1          # list view
+const DEFAULT_TEXTURE_PANEL_SIZE := 2             # TexturePanel.Size.LARGE

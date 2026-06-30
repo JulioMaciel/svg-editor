@@ -5,6 +5,27 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-06-30 (2) — Textures dock display: 2 independent dropdowns (Columns × Size), not fixed modes
+
+Follow-up to the same-day entry below: the 5-button Rows/Compact/Grid2/3/4 toggle bundled column
+count and thumbnail size into one fixed choice each, so switching column count also unexpectedly
+resized the thumbnails (Grid2/3/4 each had their own hardcoded `THUMB_GRID*` constant). Replaced
+the toggle row with **2 independent `OptionButton` dropdowns**: Columns (1–6, `COLUMN_OPTIONS`)
+and Size (Small/Medium/Large/XLarge = 32/48/64/96px, `Size` enum + `SIZE_PX`/`SIZE_LABELS`) — any
+combination is now reachable, e.g. 4 columns at XLarge. `Mode` enum, `MODE_GLYPHS`/`MODE_TOOLTIPS`,
+the 5 toggle buttons, and the 5 fixed `THUMB_*` constants are gone; `_columns > 1` now decides
+list-vs-grid layout (was `_mode in GRID_MODES`), `show_label := _columns <= 1`. API renamed to
+match: `set_display_mode(mode)`/`display_mode_changed(mode)` → `set_display_settings(columns,
+size)`/`display_settings_changed(columns, size)`; Settings key `TEXTURE_PANEL_VIEW` split into
+`TEXTURE_PANEL_COLUMNS`/`TEXTURE_PANEL_SIZE` (`editor_shell._on_texture_panel_display_settings_changed`
+persists both and syncs the sibling dock, same shared+silent-seed contract as before). `_rebuild()`
+clearing both containers (not just the active one) carries over unchanged — that fix was orthogonal
+to the mode-vs-dropdown question.
+
+**Verified**: parse clean · `tests\run_tests.ps1` 403/403 green · EXE rebuilt (~100 MB).
+
+---
+
 ## 2026-06-30 — Textures dock: 5 display modes (Rows/Compact/Grid 2/3/4)
 
 `TexturePanel` (`ui/texture_panel.gd`) header gained a row of 5 toggle buttons (`ButtonGroup`,

@@ -155,41 +155,71 @@ func test_refresh_tracks_rows_by_recipe_id() -> void:
 	assert_eq(panel._rows_by_id[id], panel._list.get_child(0))
 
 
-func test_set_display_mode_switches_to_grid_container_with_columns() -> void:
+func test_set_display_settings_switches_to_grid_container_with_columns() -> void:
 	var panel := TexturePanel.new()
 	_mount(panel)
 	var lib := TextureLibrary.new()
 	lib.add("Grass", Color.GREEN)
 	panel.refresh(lib)
-	panel.set_display_mode(TexturePanel.Mode.GRID3)
-	await _await_frames()  # row removal from the previous mode's container is deferred (queue_free)
+	panel.set_display_settings(3, TexturePanel.Size.MEDIUM)
+	await _await_frames()  # row removal from the previous container is deferred (queue_free)
 	assert_eq(panel._grid.columns, 3)
 	assert_eq(panel._grid.get_child_count(), 1)
 	assert_eq(panel._list.get_child_count(), 0)
 	assert_eq(panel._scroll.get_child(0), panel._grid)
-	panel.set_display_mode(TexturePanel.Mode.ROWS)
+	panel.set_display_settings(1, TexturePanel.Size.LARGE)
 	await _await_frames()
 	assert_eq(panel._scroll.get_child(0), panel._list)
 	assert_eq(panel._list.get_child_count(), 1)
 	assert_eq(panel._grid.get_child_count(), 0)
 
 
-func test_set_display_mode_does_not_emit_signal() -> void:
+func test_columns_and_size_are_independent() -> void:
+	var panel := TexturePanel.new()
+	_mount(panel)
+	var lib := TextureLibrary.new()
+	lib.add("Grass", Color.GREEN)
+	panel.refresh(lib)
+	panel.set_display_settings(4, TexturePanel.Size.SMALL)
+	await _await_frames()
+	assert_eq(panel._grid.columns, 4)
+	var row: TexturePanel._Row = panel._grid.get_child(0)
+	assert_eq(row._thumb.custom_minimum_size, Vector2(TexturePanel.SIZE_PX[TexturePanel.Size.SMALL], TexturePanel.SIZE_PX[TexturePanel.Size.SMALL]))
+	# Same column count, different size — columns stay 4, only the thumb size changes.
+	panel.set_display_settings(4, TexturePanel.Size.XLARGE)
+	await _await_frames()
+	assert_eq(panel._grid.columns, 4)
+	row = panel._grid.get_child(0)
+	assert_eq(row._thumb.custom_minimum_size, Vector2(TexturePanel.SIZE_PX[TexturePanel.Size.XLARGE], TexturePanel.SIZE_PX[TexturePanel.Size.XLARGE]))
+
+
+func test_set_display_settings_does_not_emit_signal() -> void:
 	var panel := TexturePanel.new()
 	_mount(panel)
 	var emitted := false
-	panel.display_mode_changed.connect(func(_m: int) -> void: emitted = true)
-	panel.set_display_mode(TexturePanel.Mode.GRID2)
+	panel.display_settings_changed.connect(func(_c: int, _s: int) -> void: emitted = true)
+	panel.set_display_settings(2, TexturePanel.Size.MEDIUM)
 	assert_false(emitted)
 
 
-func test_mode_button_press_emits_display_mode_changed() -> void:
+func test_columns_dropdown_pick_emits_display_settings_changed() -> void:
 	var panel := TexturePanel.new()
 	_mount(panel)
 	var got: Array = []
-	panel.display_mode_changed.connect(func(m: int) -> void: got.append(m))
-	panel._mode_buttons[TexturePanel.Mode.COMPACT].pressed.emit()
-	assert_eq(got, [TexturePanel.Mode.COMPACT])
+	panel.display_settings_changed.connect(func(c: int, s: int) -> void: got.append([c, s]))
+	var index := panel._columns_option.get_item_index(3)
+	panel._on_columns_selected(index)
+	assert_eq(got, [[3, TexturePanel.Size.LARGE]])
+
+
+func test_size_dropdown_pick_emits_display_settings_changed() -> void:
+	var panel := TexturePanel.new()
+	_mount(panel)
+	var got: Array = []
+	panel.display_settings_changed.connect(func(c: int, s: int) -> void: got.append([c, s]))
+	var index := panel._size_option.get_item_index(TexturePanel.Size.SMALL)
+	panel._on_size_selected(index)
+	assert_eq(got, [[1, TexturePanel.Size.SMALL]])
 
 
 func test_grid_row_hides_label_and_buttons_and_sets_tooltip() -> void:
@@ -198,14 +228,14 @@ func test_grid_row_hides_label_and_buttons_and_sets_tooltip() -> void:
 	var lib := TextureLibrary.new()
 	lib.add("Grass", Color.GREEN)
 	panel.refresh(lib)
-	panel.set_display_mode(TexturePanel.Mode.GRID2)
+	panel.set_display_settings(2, TexturePanel.Size.LARGE)
 	var row: TexturePanel._Row = panel._grid.get_child(0)
 	assert_false(row._label.visible)
 	assert_eq(row.tooltip_text, "Grass")
-	assert_eq(row._thumb.custom_minimum_size, Vector2(TexturePanel.THUMB_GRID2, TexturePanel.THUMB_GRID2))
+	assert_eq(row._thumb.custom_minimum_size, Vector2(TexturePanel.SIZE_PX[TexturePanel.Size.LARGE], TexturePanel.SIZE_PX[TexturePanel.Size.LARGE]))
 
 
-func test_rows_mode_keeps_label_visible_no_tooltip() -> void:
+func test_list_mode_keeps_label_visible_no_tooltip() -> void:
 	var panel := TexturePanel.new()
 	_mount(panel)
 	var lib := TextureLibrary.new()
@@ -222,7 +252,7 @@ func test_grid_row_right_click_edit_emits_recipe_edit_requested() -> void:
 	var lib := TextureLibrary.new()
 	var id := lib.add("Grass", Color.GREEN)
 	panel.refresh(lib)
-	panel.set_display_mode(TexturePanel.Mode.GRID2)
+	panel.set_display_settings(2, TexturePanel.Size.LARGE)
 	var row: TexturePanel._Row = panel._grid.get_child(0)
 	var got: Array = []
 	panel.recipe_edit_requested.connect(func(rid: int) -> void: got.append(rid))

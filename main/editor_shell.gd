@@ -188,11 +188,12 @@ func _build_ui() -> void:
 	_textures_dock.recipe_delete_requested.connect(_on_texture_recipe_delete_requested)
 	_textures_dock.recipe_rename_requested.connect(_on_texture_recipe_rename)
 	_textures_dock.new_texture_requested.connect(_new_texture)
-	var texture_panel_view := Settings.get_int(SettingsKeys.SECTION_TEXTURE, SettingsKeys.TEXTURE_PANEL_VIEW, SettingsKeys.DEFAULT_TEXTURE_PANEL_VIEW)
-	_textures.set_display_mode(texture_panel_view)
-	_textures_dock.set_display_mode(texture_panel_view)
-	_textures.display_mode_changed.connect(_on_texture_panel_display_mode_changed)
-	_textures_dock.display_mode_changed.connect(_on_texture_panel_display_mode_changed)
+	var texture_panel_columns := Settings.get_int(SettingsKeys.SECTION_TEXTURE, SettingsKeys.TEXTURE_PANEL_COLUMNS, SettingsKeys.DEFAULT_TEXTURE_PANEL_COLUMNS)
+	var texture_panel_size := Settings.get_int(SettingsKeys.SECTION_TEXTURE, SettingsKeys.TEXTURE_PANEL_SIZE, SettingsKeys.DEFAULT_TEXTURE_PANEL_SIZE)
+	_textures.set_display_settings(texture_panel_columns, texture_panel_size)
+	_textures_dock.set_display_settings(texture_panel_columns, texture_panel_size)
+	_textures.display_settings_changed.connect(_on_texture_panel_display_settings_changed)
+	_textures_dock.display_settings_changed.connect(_on_texture_panel_display_settings_changed)
 	_texture_graph.changed.connect(_on_texture_graph_changed)
 	_texture_graph.layout_changed.connect(_on_texture_layout_changed)
 	_reference.reference_visibility_changed.connect(_on_ref_visibility)
@@ -1240,10 +1241,11 @@ func _border_library_path() -> String:
 ## Selecting a recipe just writes its marker color into the current paint color — PaintTool and
 ## AddShapeTool already paint with `ctx.color` unmodified, so no tool-side change was needed.
 ## Both TexturePanel docks share one display mode — persist it and sync the sibling panel.
-func _on_texture_panel_display_mode_changed(mode: int) -> void:
-	Settings.set_int(SettingsKeys.SECTION_TEXTURE, SettingsKeys.TEXTURE_PANEL_VIEW, mode)
-	_textures.set_display_mode(mode)
-	_textures_dock.set_display_mode(mode)
+func _on_texture_panel_display_settings_changed(columns: int, size: int) -> void:
+	Settings.set_int(SettingsKeys.SECTION_TEXTURE, SettingsKeys.TEXTURE_PANEL_COLUMNS, columns)
+	Settings.set_int(SettingsKeys.SECTION_TEXTURE, SettingsKeys.TEXTURE_PANEL_SIZE, size)
+	_textures.set_display_settings(columns, size)
+	_textures_dock.set_display_settings(columns, size)
 
 
 func _on_texture_recipe_selected(id: int) -> void:

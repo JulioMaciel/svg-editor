@@ -8,43 +8,39 @@ extends VBoxContainer
 ## in both places. Name/marker-color/tiling fields live in the graph editor, not here. Each row
 ## shows the recipe's actual baked pattern (via TextureBaker, set_baker) rather than a flat color.
 ##
-## Display mode (header toggle row, see Mode below) switches the list between full Rows, a
-## thinner Compact row, and a thumbnail-only Grid of 2/3/4 columns — grid tiles have no inline
-## name/✎/✕ (name on hover tooltip instead), reached via right-click PopupMenu (Edit/Delete)
-## instead, same idiom as PreviewPanel's right-click settings menu. The shell seeds the mode via
-## set_display_mode() (no signal) and persists display_mode_changed to a single shared Settings
-## key so both TexturePanel instances (Draw dock + Textures dock) stay in sync.
+## Display settings (header dropdowns) are two independent knobs — Columns (1 = a label+✎/✕ list,
+## 2+ = a thumbnail-only GridContainer) and Size (thumbnail px, see Size below) — rather than a
+## fixed set of named modes, so e.g. 4 columns at a large thumb size is just as reachable as 2
+## columns at a small one. Grid layout (columns > 1) has no inline name/✎/✕ (name on hover tooltip
+## instead), reached via right-click PopupMenu (Edit/Delete) instead, same idiom as PreviewPanel's
+## right-click settings menu. The shell seeds both via set_display_settings() (no signal) and
+## persists display_settings_changed to shared Settings keys so both TexturePanel instances (Draw
+## dock + Textures dock) stay in sync.
 
 signal recipe_selected(id: int)
 signal recipe_edit_requested(id: int)
 signal recipe_delete_requested(id: int)
 signal recipe_rename_requested(id: int, new_name: String)
 signal new_texture_requested
-signal display_mode_changed(mode: int)
+signal display_settings_changed(columns: int, size: int)
 
-enum Mode { ROWS, COMPACT, GRID2, GRID3, GRID4 }
+enum Size { SMALL, MEDIUM, LARGE, XLARGE }
 
-const THUMB := 64
-const THUMB_COMPACT := 32
-const THUMB_GRID2 := 72
-const THUMB_GRID3 := 48
-const THUMB_GRID4 := 36
+const THUMB := 64  # _Thumb's own fallback default, kept independent of Size's LARGE entry below
 
-const GRID_MODES: Array[int] = [Mode.GRID2, Mode.GRID3, Mode.GRID4]
-
-const MODE_GLYPHS: Dictionary[int, String] = {
-	Mode.ROWS: "▭",
-	Mode.COMPACT: "≡",
-	Mode.GRID2: "▦2",
-	Mode.GRID3: "▦3",
-	Mode.GRID4: "▦4",
+const COLUMN_OPTIONS: Array[int] = [1, 2, 3, 4, 5, 6]
+const SIZE_OPTIONS: Array[int] = [Size.SMALL, Size.MEDIUM, Size.LARGE, Size.XLARGE]
+const SIZE_PX: Dictionary[int, int] = {
+	Size.SMALL: 32,
+	Size.MEDIUM: 48,
+	Size.LARGE: 64,
+	Size.XLARGE: 96,
 }
-const MODE_TOOLTIPS: Dictionary[int, String] = {
-	Mode.ROWS: "Rows",
-	Mode.COMPACT: "Compact rows",
-	Mode.GRID2: "Grid (2 columns)",
-	Mode.GRID3: "Grid (3 columns)",
-	Mode.GRID4: "Grid (4 columns)",
+const SIZE_LABELS: Dictionary[int, String] = {
+	Size.SMALL: "Small",
+	Size.MEDIUM: "Medium",
+	Size.LARGE: "Large",
+	Size.XLARGE: "XLarge",
 }
 
 var _list := VBoxContainer.new()
@@ -54,8 +50,10 @@ var _active_id := -1
 var _baker: TextureBaker
 var _library: TextureLibrary
 var _rows_by_id: Dictionary[int, _Row] = {}
-var _mode := Mode.ROWS
-var _mode_buttons: Dictionary[int, Button] = {}
+var _columns := 1
+var _size := Size.LARGE
+var _columns_option := OptionButton.new()
+var _size_option := OptionButton.new()
 
 
 func _ready() -> void:
@@ -66,18 +64,20 @@ func _ready() -> void:
 	var title := ThemeProvider.make_header("Textures")
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(title)
-	var group := ButtonGroup.new()
-	for m: int in [Mode.ROWS, Mode.COMPACT, Mode.GRID2, Mode.GRID3, Mode.GRID4]:
-		var btn := Button.new()
-		btn.text = MODE_GLYPHS[m]
-		btn.tooltip_text = MODE_TOOLTIPS[m]
-		btn.toggle_mode = true
-		btn.button_group = group
-		btn.focus_mode = Control.FOCUS_NONE
-		btn.button_pressed = m == _mode
-		btn.pressed.connect(_on_mode_button_pressed.bind(m))
-		header.add_child(btn)
-		_mode_buttons[m] = btn
+
+	for c in COLUMN_OPTIONS:
+		_columns_option.add_item(str(c), c)
+	_columns_option.tooltip_text = "Columns (1 = list)"
+	_columns_option.select(_columns_option.get_item_index(_columns))
+	_columns_option.item_selected.connect(_on_columns_selected)
+	header.add_child(_columns_option)
+
+	for s in SIZE_OPTIONS:
+		_size_option.add_item(SIZE_LABELS[s], s)
+	_size_option.tooltip_text = "Thumbnail size"
+	_size_option.select(_size_option.get_item_index(_size))
+	_size_option.item_selected.connect(_on_size_selected)
+	header.add_child(_size_option)
 	add_child(header)
 
 	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -113,10 +113,10 @@ func refresh(library: TextureLibrary) -> void:
 	_rebuild()
 
 
-## Switches the display mode (see Mode) without emitting display_mode_changed — the shell calls
-## this to seed/sync both docks from the persisted Settings value or from a sibling panel's change.
-func set_display_mode(mode: int) -> void:
-	_set_mode(mode)
+## Seeds columns/size (see Size) without emitting display_settings_changed — the shell calls this
+## to seed/sync both docks from the persisted Settings values or from a sibling panel's change.
+func set_display_settings(columns: int, size: int) -> void:
+	_set_settings(columns, size)
 
 
 ## Highlights `id` as the active paint-with recipe (-1 for none) without re-emitting selection.
@@ -125,28 +125,29 @@ func set_active(id: int) -> void:
 	_apply_active_highlight()
 
 
-func _on_mode_button_pressed(m: int) -> void:
-	_set_mode(m)
-	display_mode_changed.emit(_mode)
+func _on_columns_selected(index: int) -> void:
+	_set_settings(_columns_option.get_item_id(index), _size)
+	display_settings_changed.emit(_columns, _size)
 
 
-func _set_mode(m: int) -> void:
-	_mode = m
-	if _mode_buttons.has(m):
-		_mode_buttons[m].button_pressed = true
-	_apply_container_for_mode()
+func _on_size_selected(index: int) -> void:
+	_set_settings(_columns, _size_option.get_item_id(index))
+	display_settings_changed.emit(_columns, _size)
+
+
+func _set_settings(columns: int, size: int) -> void:
+	_columns = columns
+	_size = size
+	_columns_option.select(_columns_option.get_item_index(_columns))
+	_size_option.select(_size_option.get_item_index(_size))
+	_apply_container_for_settings()
 	_rebuild()
 
 
-func _apply_container_for_mode() -> void:
-	var target: Control = _grid if _mode in GRID_MODES else _list
-	match _mode:
-		Mode.GRID2:
-			_grid.columns = 2
-		Mode.GRID3:
-			_grid.columns = 3
-		Mode.GRID4:
-			_grid.columns = 4
+func _apply_container_for_settings() -> void:
+	var target: Control = _grid if _columns > 1 else _list
+	if _columns > 1:
+		_grid.columns = _columns
 	if target.get_parent() != _scroll:
 		for c in _scroll.get_children():
 			_scroll.remove_child(c)
@@ -154,7 +155,7 @@ func _apply_container_for_mode() -> void:
 
 
 func _rebuild() -> void:
-	# Clear both containers, not just the active one — a mode switch leaves the previous
+	# Clear both containers, not just the active one — a settings change leaves the previous
 	# container's rows stale otherwise (they'd reappear/double up on switching back).
 	for c in _list.get_children():
 		c.queue_free()
@@ -163,9 +164,9 @@ func _rebuild() -> void:
 	_rows_by_id.clear()
 	if _library == null:
 		return
-	var container: Control = _grid if _mode in GRID_MODES else _list
-	var show_label := _mode not in GRID_MODES
-	var thumb_size := _thumb_size_for_mode(_mode)
+	var container: Control = _grid if _columns > 1 else _list
+	var show_label := _columns <= 1
+	var thumb_size: int = SIZE_PX[_size]
 	for r in _library.recipes():
 		var row := _Row.new(r, thumb_size, show_label)
 		row.selected.connect(_on_row_selected)
@@ -177,20 +178,6 @@ func _rebuild() -> void:
 		if _baker != null:
 			row.set_texture(_baker.get_texture(r))
 	_apply_active_highlight()
-
-
-func _thumb_size_for_mode(m: int) -> int:
-	match m:
-		Mode.COMPACT:
-			return THUMB_COMPACT
-		Mode.GRID2:
-			return THUMB_GRID2
-		Mode.GRID3:
-			return THUMB_GRID3
-		Mode.GRID4:
-			return THUMB_GRID4
-		_:
-			return THUMB
 
 
 func _on_row_selected(id: int) -> void:
