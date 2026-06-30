@@ -1,11 +1,12 @@
 class_name GamePreviewRenderer
 extends Node
 ## Renders the active document exactly as the game would see it: rasterizes the exported SVG via
-## the same thorvg path Godot's importer uses (Image.load_svg_from_string), then — only if the
-## library has any recipes — re-runs that raster through ShaderCodegen.library_shader (the same
-## marker-substitution shader the game ships) via an offscreen SubViewport, mirroring
-## TextureBaker's bake lifecycle. A debounce Timer collapses bursts of document edits into one
-## render; `rendered` fires once a frame has actually landed.
+## the same thorvg path Godot's importer uses (Image.load_svg_from_string), scaled down to the
+## logical `canvas_cells` frame size (not the export px_per_cell resolution — the game tile is
+## canvas_cells × canvas_cells), then — only if the library has any recipes — re-runs that raster
+## through ShaderCodegen.library_shader (the same marker-substitution shader the game ships) via an
+## offscreen SubViewport, mirroring TextureBaker's bake lifecycle. A debounce Timer collapses bursts
+## of document edits into one render; `rendered` fires once a frame has actually landed.
 
 signal rendered(texture: ImageTexture)
 
@@ -56,7 +57,8 @@ func _render(doc: AssetDocument, library: TextureLibrary) -> void:
 	if h == _last_hash:
 		return
 	var img := Image.new()
-	var err := img.load_svg_from_string(svg, 1.0)
+	var scale := 1.0 / float(maxi(1, doc.px_per_cell))
+	var err := img.load_svg_from_string(svg, scale)
 	if err != OK or img.get_width() <= 0:
 		return
 	_last_hash = h

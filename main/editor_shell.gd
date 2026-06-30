@@ -430,7 +430,7 @@ func _request_preview() -> void:
 
 
 func _on_preview_rendered(tex: ImageTexture) -> void:
-	_preview.set_texture(tex, _doc.canvas_cells * _doc.px_per_cell)
+	_preview.set_texture(tex, _doc.canvas_cells)
 
 
 func _on_preview_view_changed(zoom: int, rings: int) -> void:

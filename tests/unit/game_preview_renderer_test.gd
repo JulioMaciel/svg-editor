@@ -30,8 +30,9 @@ func test_empty_library_renders_synchronously_at_native_frame_size() -> void:
 	await renderer._render(doc, TextureLibrary.new())
 	assert_size(got, 1)
 	assert_not_null(got[0])
-	assert_eq(got[0].get_width(), 40)
-	assert_eq(got[0].get_height(), 40)
+	# native frame = canvas_cells (4), not canvas_cells * px_per_cell (40) — the logical game tile size
+	assert_eq(got[0].get_width(), 4)
+	assert_eq(got[0].get_height(), 4)
 
 
 func test_render_skipped_when_content_hash_unchanged() -> void:

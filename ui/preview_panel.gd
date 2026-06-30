@@ -11,11 +11,13 @@ const MIN_ZOOM := 1
 const MAX_ZOOM := 16
 const MIN_RINGS := 0
 const MAX_RINGS := 4
+const CAP_PX := 256  ## scroll viewport hugs the tiled image up to this size, then scrolls instead of growing the dock
 
 var _size_label := Label.new()
 var _zoom_spin := SpinBox.new()
 var _rings_spin := SpinBox.new()
 var _tiled := _TiledPreview.new()
+var _scroll := ScrollContainer.new()
 var _frame_px := 0
 
 
@@ -33,11 +35,8 @@ func _ready() -> void:
 	_zoom_spin.value_changed.connect(_on_spin_changed)
 	_rings_spin.value_changed.connect(_on_spin_changed)
 
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.custom_minimum_size = Vector2(0, 200)
-	scroll.add_child(_tiled)
-	add_child(scroll)
+	_scroll.add_child(_tiled)
+	add_child(_scroll)
 
 	set_view(1, 1)
 
@@ -78,11 +77,20 @@ func _on_spin_changed(_v: float) -> void:
 
 
 func _update_label() -> void:
+	_update_scroll_size()
 	if _frame_px <= 0:
 		_size_label.text = ""
 		return
 	var n := 2 * int(_rings_spin.value) + 1
 	_size_label.text = "%d × %d px · %d× · %d×%d tiles" % [_frame_px, _frame_px, int(_zoom_spin.value), n, n]
+
+
+## Hugs the dock's scroll area to the tiled image's actual size (so the panel auto-fits a small
+## preview instead of reserving dead space), capping at CAP_PX so a huge zoom/tiling combo scrolls
+## instead of blowing the dock wide.
+func _update_scroll_size() -> void:
+	var side := _tiled.custom_minimum_size
+	_scroll.custom_minimum_size = Vector2(minf(side.x, CAP_PX), minf(side.y, CAP_PX))
 
 
 ## Draws `_tex` tiled (2*rings+1)² times at `zoom`× the native frame size, with a thin outline
