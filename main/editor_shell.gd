@@ -373,8 +373,8 @@ func _setup_tools() -> void:
 	_recolor = RecolorSession.new(_ctx)
 	_border_apply = BorderApplySession.new(_ctx)
 	var active_style := Settings.get_int(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_BORDER_STYLE, -1)
-	if not _border_library.has(active_style):
-		active_style = _border_library.seed_default_if_empty()
+	if active_style != -1 and not _border_library.has(active_style):
+		active_style = -1
 	_set_active_border_style(active_style)
 	_tools = ToolController.new(_ctx)
 	_tools.connect_canvas(_canvas)
@@ -1113,6 +1113,12 @@ func _set_active_border_style(id: int) -> void:
 		_ctx.roughness = s.roughness
 		_ctx.bowing = s.bowing
 		_ctx.sketch_passes = s.sketch_passes
+	else:
+		_ctx.stroke_color = Color.TRANSPARENT
+		_ctx.width = 1
+		_ctx.roughness = 0.0
+		_ctx.bowing = 0.0
+		_ctx.sketch_passes = 1
 	_borders.set_active(id)
 	Settings.set_int(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_BORDER_STYLE, id)
 
@@ -1140,7 +1146,7 @@ func _on_border_style_delete_requested(id: int) -> void:
 	_schedule_autosave()
 	_doc.emit_changed()
 	if _ctx.border_style == id:
-		_set_active_border_style(_border_library.seed_default_if_empty())
+		_set_active_border_style(-1)
 	_border_autosave_timer.stop()
 	_border_lib_dirty = false
 	_save_border_library()
