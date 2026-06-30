@@ -40,6 +40,8 @@ var _colors: ColorPanel
 var _borders: BordersPanel
 var _textures: TexturePanel
 var _reference: ReferencePanel
+var _preview: PreviewPanel
+var _preview_renderer: GamePreviewRenderer
 var _texture_baker: TextureBaker
 var _texture_library: TextureLibrary
 var _border_library: BorderStyleLibrary
@@ -78,6 +80,7 @@ func _ready() -> void:
 	_dispatch = _build_dispatch()
 	_setup_textures()
 	_setup_borders()
+	_setup_preview()
 	_build_ui()
 	_setup_tools()
 	_setup_autosave()
@@ -190,6 +193,10 @@ func _build_ui() -> void:
 	_reference.reference_visibility_changed.connect(_on_ref_visibility)
 	_reference.opacity_changed.connect(_on_ref_opacity)
 	_reference.clear_requested.connect(_on_ref_clear)
+	_preview.set_view(
+		Settings.get_int(SettingsKeys.SECTION_PREVIEW, SettingsKeys.PREVIEW_ZOOM, SettingsKeys.DEFAULT_PREVIEW_ZOOM),
+		Settings.get_int(SettingsKeys.SECTION_PREVIEW, SettingsKeys.PREVIEW_RINGS, SettingsKeys.DEFAULT_PREVIEW_RINGS))
+	_preview.view_changed.connect(_on_preview_view_changed)
 	_layers.add_requested.connect(_on_layer_add)
 	_layers.delete_requested.connect(_on_layer_delete)
 	_layers.select_requested.connect(_on_layer_select)
@@ -246,6 +253,12 @@ func _build_draw_view() -> HBoxContainer:
 	view.add_child(textures_dock)
 	_textures = TexturePanel.new()
 	textures_dock.add_child(_textures)
+
+	var preview_dock := PanelContainer.new()
+	preview_dock.custom_minimum_size = Vector2(240, 0)
+	view.add_child(preview_dock)
+	_preview = PreviewPanel.new()
+	preview_dock.add_child(_preview)
 
 	return view
 
@@ -338,6 +351,8 @@ func _set_view(textures: bool) -> void:
 	_tex_btn.button_pressed = textures
 	if textures and _editing_recipe_id == -1 and _texture_library.size() > 0:
 		_edit_texture(_texture_library.ids()[0])
+	if not textures:
+		_request_preview()  # catch up on any texture edits made while the Draw view was hidden
 
 
 func _build_dialogs() -> void:
@@ -400,6 +415,32 @@ func _setup_borders() -> void:
 	_border_library.seed_default_if_empty()
 
 
+## Starts the offscreen game-faithful preview renderer (see GamePreviewRenderer) that backs the
+## Preview dock — built before _build_ui() so the dock's PreviewPanel can wire its `rendered`
+## signal as soon as it exists.
+func _setup_preview() -> void:
+	_preview_renderer = GamePreviewRenderer.new()
+	add_child(_preview_renderer)
+	_preview_renderer.rendered.connect(_on_preview_rendered)
+
+
+## Re-renders the game-faithful Preview dock — no-op while the Textures workspace is active (its
+## Draw canvas isn't visible, so a render would be wasted; _set_view catches up when it returns).
+func _request_preview() -> void:
+	if _textures_view.visible:
+		return
+	_preview_renderer.request(_doc, _texture_library)
+
+
+func _on_preview_rendered(tex: ImageTexture) -> void:
+	_preview.set_texture(tex, _doc.canvas_cells * _doc.px_per_cell)
+
+
+func _on_preview_view_changed(zoom: int, rings: int) -> void:
+	Settings.set_int(SettingsKeys.SECTION_PREVIEW, SettingsKeys.PREVIEW_ZOOM, zoom)
+	Settings.set_int(SettingsKeys.SECTION_PREVIEW, SettingsKeys.PREVIEW_RINGS, rings)
+
+
 func _setup_autosave() -> void:
 	_autosave_timer = Timer.new()
 	_autosave_timer.one_shot = true
@@ -439,6 +480,7 @@ func _new_document() -> void:
 	_refresh_status()
 	_refresh_reference()
 	_update_title()
+	_request_preview()
 	DebugLog.line("[doc] new (%d cells, %d px/cell)" % [_doc.canvas_cells, _doc.px_per_cell])
 
 
@@ -549,6 +591,7 @@ func _do_open(path: String) -> void:
 	_refresh_status()
 	_refresh_reference()
 	_update_title()
+	_request_preview()
 	Settings.set_string(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_LAST_DOCUMENT, path)
 	DebugLog.line("[io] opened %s" % path)
 
@@ -628,6 +671,7 @@ func _on_grid_cells_changed(v: int) -> void:
 	_schedule_autosave()
 	_canvas.queue_redraw()
 	_refresh_status()
+	_request_preview()
 
 
 func _on_px_per_cell_changed(v: int) -> void:
@@ -636,6 +680,7 @@ func _on_px_per_cell_changed(v: int) -> void:
 	_dirty = true
 	_schedule_autosave()
 	_refresh_status()
+	_request_preview()
 
 
 func _on_canvas_px_changed(v: int) -> void:
@@ -1212,6 +1257,7 @@ func _on_texture_recipe_delete_requested(id: int) -> void:
 	_textures.refresh(_texture_library)
 	_textures_dock.refresh(_texture_library)
 	_canvas.queue_redraw()
+	_request_preview()
 
 
 ## "New texture…" (from either dock): adds a blank draft straight into the (game-wide) library —
@@ -1260,6 +1306,7 @@ func _on_texture_graph_changed(id: int) -> void:
 	_textures_dock.refresh(_texture_library)
 	_canvas.queue_redraw()
 	_mark_texture_dirty()
+	_request_preview()
 
 
 ## TextureGraphEditor.layout_changed: only node positions moved — no pixel-visible change, so just
@@ -1362,6 +1409,7 @@ func _after_model_change() -> void:
 	_refresh_status()
 	_refresh_reference()
 	_update_title()
+	_request_preview()
 
 
 func _selected_vertex_set() -> Dictionary:

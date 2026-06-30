@@ -12,6 +12,7 @@ const SECTION_DEBUG := &"debug"
 const SECTION_INPUT := &"input"               # keyboard bindings; keys are ShortcutActions ids (dynamic)
 const SECTION_TEXTURE := &"texture"
 const SECTION_BORDER := &"border"
+const SECTION_PREVIEW := &"preview"
 
 # --- editor -----------------------------------------------------------------
 const EDITOR_LAST_DOCUMENT := &"last_document"   # String — path of the last opened .svgart
@@ -42,6 +43,10 @@ const TEXTURE_ACTIVE_RECIPE := &"active_recipe"  # int — last recipe id picked
 # --- border -------------------------------------------------------------------
 const BORDER_LIBRARY_PATH := &"library_path"     # String — path to the border_styles.json
 
+# --- preview ------------------------------------------------------------------
+const PREVIEW_ZOOM := &"zoom"                    # int — Preview panel's pixel-doubling zoom factor
+const PREVIEW_RINGS := &"rings"                  # int — Preview panel's seamless-tiling ring count
+
 # --- Project defaults (not keys; convenience for getters) -------------------
 const DEFAULT_TARGET_DIR := "C:/Users/User/Documents/Godot/stronghold/assets"
 const DEFAULT_PROJECTS_DIR := "C:/Users/User/Documents/Godot/svg-editor/projects"
@@ -53,3 +58,5 @@ const DEFAULT_CURVE_SNAP := false
 const DEFAULT_CURVED_FACES := true
 const DEFAULT_TEXTURE_LIBRARY_PATH := "C:/Users/User/Documents/Godot/stronghold/assets/textures/texture_library.json"
 const DEFAULT_BORDER_LIBRARY_PATH := "C:/Users/User/Documents/Godot/stronghold/assets/textures/border_styles.json"
+const DEFAULT_PREVIEW_ZOOM := 1
+const DEFAULT_PREVIEW_RINGS := 1
