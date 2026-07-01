@@ -47,6 +47,8 @@ func test_library_shader_contains_fragment_and_marker_match() -> void:
 	assert_contains(code, "void fragment() {")
 	assert_contains(code, "recipe_%d(" % id)
 	assert_contains(code, "TEXTURE_PIXEL_SIZE")
+	assert_contains(code, "uniform float pattern_scale = 1.0;")
+	assert_contains(code, "pixel_uv * pattern_scale")
 	assert_contains(code, "COLOR = result;")
 
 

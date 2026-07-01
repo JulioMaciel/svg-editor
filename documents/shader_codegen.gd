@@ -51,6 +51,8 @@ static func library_shader(library: TextureLibrary) -> String:
 	var lines := PackedStringArray()
 	lines.append("shader_type canvas_item;")
 	lines.append("")
+	lines.append("uniform float pattern_scale = 1.0;")  # lets a re-rasterized preview match the canvas/native density
+	lines.append("")
 	for recipe in library.recipes():
 		lines.append(recipe_function(recipe))
 		lines.append("")
@@ -62,7 +64,7 @@ static func library_shader(library: TextureLibrary) -> String:
 		var c := recipe.marker_color
 		lines.append("    if (distance(src, vec4(%s, %s, %s, %s)) < %s) {" % [
 			_n(c.r), _n(c.g), _n(c.b), _n(c.a), _n(EPSILON)])
-		lines.append("        result = recipe_%d(pixel_uv / %s);" % [recipe.id, _n(maxf(recipe.tiling, 0.0001))])
+		lines.append("        result = recipe_%d((pixel_uv * pattern_scale) / %s);" % [recipe.id, _n(maxf(recipe.tiling, 0.0001))])
 		lines.append("    }")
 	lines.append("    COLOR = result;")
 	lines.append("}")

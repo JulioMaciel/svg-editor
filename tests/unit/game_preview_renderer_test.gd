@@ -79,6 +79,13 @@ func test_render_at_different_scale_is_not_skipped_by_other_scales_cache() -> vo
 	assert_eq(got, [1, 2])
 
 
+func test_pattern_scale_recovers_world_pixel_units() -> void:
+	assert_eq(GamePreviewRenderer._pattern_scale(32, 2), 16.0)
+	assert_eq(GamePreviewRenderer._pattern_scale(10, 10), 1.0)
+	assert_eq(GamePreviewRenderer._pattern_scale(0, 4), 0.25)  # guards against zero px_per_cell
+	assert_eq(GamePreviewRenderer._pattern_scale(10, 0), 10.0)  # guards against zero scale
+
+
 func test_render_runs_again_after_document_changes() -> void:
 	var renderer: GamePreviewRenderer = _mount(GamePreviewRenderer.new())
 	var doc := _square_doc()

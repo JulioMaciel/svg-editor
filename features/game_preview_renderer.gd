@@ -76,6 +76,7 @@ func _render(doc: AssetDocument, library: TextureLibrary, scale: int = 1) -> voi
 	shader.code = shader_src
 	var mat := ShaderMaterial.new()
 	mat.shader = shader
+	mat.set_shader_parameter("pattern_scale", _pattern_scale(doc.px_per_cell, scale))
 	_rect.material = mat
 	_rect.texture = ImageTexture.create_from_image(img)
 	_rect.size = Vector2(img.get_width(), img.get_height())
@@ -88,3 +89,10 @@ func _render(doc: AssetDocument, library: TextureLibrary, scale: int = 1) -> voi
 
 static func _content_hash(svg: String, shader_src: String, scale: int = 1) -> int:
 	return hash("%s %s %d" % [svg, shader_src, scale])
+
+
+## Undoes a re-rasterized row's pixel-density change so its pattern matches the canvas/native
+## frame: raster pixel = world_cell * scale, so multiplying the shader's pixel_uv by this recovers
+## world-svg-pixel units regardless of which scale the row was rendered at.
+static func _pattern_scale(px_per_cell: int, scale: int) -> float:
+	return float(maxi(1, px_per_cell)) / float(maxi(1, scale))
