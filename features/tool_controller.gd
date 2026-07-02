@@ -4,11 +4,16 @@ extends RefCounted
 ## connects to the canvas pointer/hover/right-click signals once, and routes events to the active
 ## tool. Emits `changed` when the active tool or edit mode changes so the shell can refresh the
 ## toolbar + canvas. The SRP coordinator between canvas input and tools.
+##
+## PAINT and GRADIENT both route to the *same* PaintTool instance — flat-vs-gradient is
+## ToolContext.paint_mode, not a separate tool class (mirrors EditTool's own sub-modes) — set_active
+## forces the right paint_mode before activating so PaintTool.activate() sees it immediately.
 
-enum Id { EDIT, ADD, PAINT, REFERENCE, LINE }
+enum Id { EDIT, ADD, PAINT, GRADIENT, REFERENCE, LINE }
 
 signal changed
 
+var _ctx: ToolContext
 var _edit: EditTool
 var _add: AddShapeTool
 var _paint: PaintTool
@@ -19,6 +24,7 @@ var _active_id := Id.EDIT
 
 
 func _init(ctx: ToolContext) -> void:
+	_ctx = ctx
 	_edit = EditTool.new(ctx)
 	_add = AddShapeTool.new(ctx)
 	_paint = PaintTool.new(ctx)
@@ -44,6 +50,10 @@ func set_active(id: int) -> void:
 			_active = _add
 		Id.PAINT:
 			_active = _paint
+			_ctx.paint_mode = PaintTool.PaintMode.FLAT
+		Id.GRADIENT:
+			_active = _paint
+			_ctx.paint_mode = PaintTool.PaintMode.GRADIENT
 		Id.REFERENCE:
 			_active = _reference
 		Id.LINE:

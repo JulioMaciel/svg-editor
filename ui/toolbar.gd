@@ -1,7 +1,7 @@
 class_name ToolBar
 extends PanelContainer
 ## Docked left tool column (matches the right dock's flat panel look): Add / Line (create) | Vertex /
-## Edge / Face / Shape / Curve (edit modes) | Paint (recolor) | Reference — one active at a time, as
+## Edge / Face / Shape / Curve (edit modes) | Paint (recolor) / Gradient (gradient fill) | Reference — one active at a time, as
 ## tall glyph+label toggle buttons. Emits action_selected(btn) on click; set_active(btn) reflects a
 ## change made elsewhere (keyboard / auto-switch after Add) without re-emitting. Tool order refined
 ## from polygon_2d_plus's left island.
@@ -10,7 +10,7 @@ signal action_selected(btn: int)
 signal settings_requested
 signal add_options_requested(global_rect: Rect2)  ## right-click on Add -> open the shape picker
 
-enum Btn { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, REFERENCE, LINE }
+enum Btn { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT, REFERENCE, LINE }
 
 # Which ShortcutActions id drives each button's keycaps (so a rebind refreshes the right badge).
 const BTN_ACTION := {
@@ -21,6 +21,7 @@ const BTN_ACTION := {
 	Btn.SHAPE: ShortcutActions.MODE_SHAPE,
 	Btn.CURVE: ShortcutActions.MODE_CURVE,
 	Btn.PAINT: ShortcutActions.TOOL_PAINT,
+	Btn.GRADIENT: ShortcutActions.TOOL_GRADIENT,
 	Btn.REFERENCE: ShortcutActions.TOOL_REFERENCE,
 	Btn.LINE: ShortcutActions.TOOL_LINE,
 }
@@ -47,6 +48,7 @@ func _ready() -> void:
 	_add(vb, Btn.CURVE, ToolButton.Glyph.CURVE, "Curve", PackedStringArray(["5"]), "Curve (5) · cycle kind (C)")
 	vb.add_child(HSeparator.new())
 	_add(vb, Btn.PAINT, ToolButton.Glyph.PAINT, "Paint", PackedStringArray(["G", "GG"]), "Paint (G) · color picker (GG)")
+	_add(vb, Btn.GRADIENT, ToolButton.Glyph.GRADIENT, "Gradient", PackedStringArray(["U"]), "Gradient (U) · click a face to paint/edit its gradient, drag the axis/stop handles on-canvas")
 	vb.add_child(HSeparator.new())
 	_add(vb, Btn.REFERENCE, ToolButton.Glyph.REFERENCE, "Ref", PackedStringArray(["R"]), "Reference image (R) · Ctrl+V to paste")
 

@@ -30,11 +30,27 @@ var _stop_face_id := -1
 var _stop_ref: FaceGradient.Stop
 
 
+## Switching tools mid-drag (easy now that flat Paint and Gradient are separate toolbar buttons
+## routing through this same instance's deactivate()/activate() cycle on every switch) must close
+## any open change, or it'd leave an unbalanced begin_change() (a pushed undo snapshot with no
+## matching commit) — mirrors cancel()'s existing behavior.
 func deactivate() -> void:
 	if ctx.canvas != null:
 		ctx.canvas.clear_gradient_handles()
+	if (_state == HANDLE or _state == STOP) and _change_open:
+		ctx.end_change()
 	_state = IDLE
 	_change_open = false
+
+
+## Activating the Gradient tool immediately shows handles for whatever's already hovered/selected,
+## rather than waiting for the next mouse-motion event — "activating the tool always shows the
+## handles" shouldn't depend on the user having moved the mouse first.
+func activate() -> void:
+	if ctx.canvas == null or ctx.paint_mode != PaintMode.GRADIENT:
+		return
+	var hit := ctx.canvas.pick_at_cursor()
+	ctx.canvas.set_gradient_handles(_gradient_handle_target(hit))
 
 
 ## Esc — commit an in-progress handle/stop drag in place. Returns true if there was one to cancel.
@@ -50,18 +66,25 @@ func cancel() -> bool:
 func on_hover(_cell: Vector2i) -> void:
 	if ctx.canvas == null or _state != IDLE:
 		return
+	if ctx.paint_mode != PaintMode.GRADIENT:
+		ctx.canvas.clear_gradient_handles()
+		return
 	var hit := ctx.canvas.pick_at_cursor()
 	ctx.canvas.set_gradient_handles(_gradient_handle_target(hit))
 
 
+## Gradient handle/stop interaction (grab/drag/insert) only engages in Gradient mode — the flat
+## Paint tool never shows or grabs them, even if the clicked face already has a leftover gradient
+## (a flat click there always fully replaces it, per FaceStore.set_fill).
 func on_pressed(cell: Vector2i, _additive: bool) -> void:
 	_press_cell = cell
-	if _try_grab_stop():
-		return
-	if _try_grab_handle():
-		return
-	if _try_add_stop_on_line():
-		return
+	if ctx.paint_mode == PaintMode.GRADIENT:
+		if _try_grab_stop():
+			return
+		if _try_grab_handle():
+			return
+		if _try_add_stop_on_line():
+			return
 	var hit := ctx.canvas.pick_at_cursor()
 	var kind: int = hit["kind"]
 	var id: int = hit["id"]
@@ -111,7 +134,7 @@ func on_released(_cell: Vector2i) -> void:
 ## Right-click a stop marker to delete it (no-op below 2 stops, handled by FaceGradient itself).
 ## Ignored mid-gesture so a right-click during an active drag doesn't push a spurious undo step.
 func on_secondary(_cell: Vector2i) -> void:
-	if ctx.canvas == null or _state != IDLE:
+	if ctx.canvas == null or _state != IDLE or ctx.paint_mode != PaintMode.GRADIENT:
 		return
 	var fid := ctx.canvas.gradient_handle_face_id()
 	if fid == -1:

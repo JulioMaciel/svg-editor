@@ -23,6 +23,7 @@ const MODE_SHAPE := &"mode_shape"
 const MODE_CURVE := &"mode_curve"
 const CURVE_CYCLE_KIND := &"curve_cycle_kind"
 const TOOL_PAINT := &"tool_paint"
+const TOOL_GRADIENT := &"tool_gradient"
 const TOOL_REFERENCE := &"tool_reference"
 const TOOL_LINE := &"tool_line"
 const VIEW_TILING := &"view_tiling"
@@ -41,7 +42,7 @@ static func order() -> Array[StringName]:
 	return [
 		FILE_NEW, FILE_OPEN, FILE_SAVE, FILE_SAVE_AS, FILE_EXPORT,
 		EDIT_UNDO, EDIT_REDO, REF_PASTE, SEL_DELETE,
-		TOOL_ADD, MODE_VERTEX, MODE_EDGE, MODE_FACE, MODE_SHAPE, MODE_CURVE, CURVE_CYCLE_KIND, TOOL_PAINT, TOOL_REFERENCE, TOOL_LINE,
+		TOOL_ADD, MODE_VERTEX, MODE_EDGE, MODE_FACE, MODE_SHAPE, MODE_CURVE, CURVE_CYCLE_KIND, TOOL_PAINT, TOOL_GRADIENT, TOOL_REFERENCE, TOOL_LINE,
 		VIEW_TILING, VIEW_MIRROR,
 		GESTURE_CANCEL, GESTURE_CONFIRM, NUDGE_LEFT, NUDGE_RIGHT, NUDGE_UP, NUDGE_DOWN,
 	]
@@ -67,6 +68,7 @@ static func defaults() -> Dictionary[StringName, PackedInt32Array]:
 	d[MODE_CURVE] = PackedInt32Array([KEY_5])
 	d[CURVE_CYCLE_KIND] = PackedInt32Array([KEY_C])
 	d[TOOL_PAINT] = PackedInt32Array([KEY_G, KEY_B])
+	d[TOOL_GRADIENT] = PackedInt32Array([KEY_U])
 	d[TOOL_REFERENCE] = PackedInt32Array([KEY_R])
 	d[TOOL_LINE] = PackedInt32Array([KEY_L])
 	d[VIEW_TILING] = PackedInt32Array([KEY_T])
@@ -100,6 +102,7 @@ static func label(action: StringName) -> String:
 		MODE_CURVE: return "Curve mode"
 		CURVE_CYCLE_KIND: return "Cycle curve kind"
 		TOOL_PAINT: return "Paint"
+		TOOL_GRADIENT: return "Gradient"
 		TOOL_REFERENCE: return "Reference tool"
 		TOOL_LINE: return "Line (pen) tool"
 		VIEW_TILING: return "Toggle tiling preview"
@@ -119,7 +122,7 @@ static func category(action: StringName) -> String:
 			return "File"
 		EDIT_UNDO, EDIT_REDO, REF_PASTE, SEL_DELETE:
 			return "Edit"
-		TOOL_ADD, MODE_VERTEX, MODE_EDGE, MODE_FACE, MODE_SHAPE, MODE_CURVE, CURVE_CYCLE_KIND, TOOL_PAINT, TOOL_REFERENCE, TOOL_LINE:
+		TOOL_ADD, MODE_VERTEX, MODE_EDGE, MODE_FACE, MODE_SHAPE, MODE_CURVE, CURVE_CYCLE_KIND, TOOL_PAINT, TOOL_GRADIENT, TOOL_REFERENCE, TOOL_LINE:
 			return "Tools"
 		VIEW_TILING, VIEW_MIRROR:
 			return "View"

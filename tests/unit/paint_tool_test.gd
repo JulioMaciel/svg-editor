@@ -180,6 +180,7 @@ func test_handle_grab_and_drag_moves_point_lazy_undo() -> void:
 	var doc: AssetDocument = s["doc"]
 	var ctx: ToolContext = s["ctx"]
 	var canvas: CanvasView = s["canvas"]
+	ctx.paint_mode = PaintTool.PaintMode.GRADIENT
 	var f := _triangle_face(doc)
 	var fg := FaceGradient.make_default(FaceGradient.Kind.LINEAR, [], Rect2(Vector2.ZERO, Vector2(4, 4)))
 	doc.faces.set_gradient(f, fg)  # p0=(0,2), p1=(4,2)
@@ -232,6 +233,7 @@ func test_grab_existing_stop_drag_moves_offset_lazy_undo() -> void:
 	var doc: AssetDocument = s["doc"]
 	var ctx: ToolContext = s["ctx"]
 	var canvas: CanvasView = s["canvas"]
+	ctx.paint_mode = PaintTool.PaintMode.GRADIENT
 	var f := _gradient_triangle_face(doc, Vector2(0, 2), Vector2(4, 2))
 	canvas.set_gradient_handles(f)
 	var stop0_screen := Picker.gradient_stop_screen_points(doc, Vector2(60, 60), 1.0, 24.0, f)[0]
@@ -252,6 +254,7 @@ func test_grab_existing_stop_click_no_drag_requests_color_edit() -> void:
 	var doc: AssetDocument = s["doc"]
 	var ctx: ToolContext = s["ctx"]
 	var canvas: CanvasView = s["canvas"]
+	ctx.paint_mode = PaintTool.PaintMode.GRADIENT
 	var f := _gradient_triangle_face(doc, Vector2(0, 2), Vector2(4, 2))
 	canvas.set_gradient_handles(f)
 	var stop0_screen := Picker.gradient_stop_screen_points(doc, Vector2(60, 60), 1.0, 24.0, f)[0]
@@ -271,6 +274,7 @@ func test_stop_drag_jitter_same_cell_does_not_open_change() -> void:
 	var doc: AssetDocument = s["doc"]
 	var ctx: ToolContext = s["ctx"]
 	var canvas: CanvasView = s["canvas"]
+	ctx.paint_mode = PaintTool.PaintMode.GRADIENT
 	var f := _gradient_triangle_face(doc, Vector2(0, 2), Vector2(4, 2))
 	canvas.set_gradient_handles(f)
 	var stop0_screen := Picker.gradient_stop_screen_points(doc, Vector2(60, 60), 1.0, 24.0, f)[0]
@@ -290,6 +294,7 @@ func test_click_empty_line_inserts_stop_with_interpolated_color_one_undo() -> vo
 	var doc: AssetDocument = s["doc"]
 	var ctx: ToolContext = s["ctx"]
 	var canvas: CanvasView = s["canvas"]
+	ctx.paint_mode = PaintTool.PaintMode.GRADIENT
 	var f := _gradient_triangle_face(doc, Vector2(0, 2), Vector2(4, 2))
 	canvas.set_gradient_handles(f)
 	var mid_screen := GridSnapper.world_to_screen(Vector2(2, 2), Vector2(60, 60), 1.0, 24.0)  # t=0.5 on the chord
@@ -312,6 +317,7 @@ func test_right_click_removes_a_stop() -> void:
 	var doc: AssetDocument = s["doc"]
 	var ctx: ToolContext = s["ctx"]
 	var canvas: CanvasView = s["canvas"]
+	ctx.paint_mode = PaintTool.PaintMode.GRADIENT
 	var f := _gradient_triangle_face(doc, Vector2(0, 2), Vector2(4, 2), [[0.0, Color.RED], [0.5, Color.GREEN], [1.0, Color.BLUE]])
 	canvas.set_gradient_handles(f)
 	var mid_stop_screen := Picker.gradient_stop_screen_points(doc, Vector2(60, 60), 1.0, 24.0, f)[1]
@@ -325,7 +331,9 @@ func test_right_click_noop_below_two_stops() -> void:
 	var s := _setup()
 	var paint: PaintTool = s["paint"]
 	var doc: AssetDocument = s["doc"]
+	var ctx: ToolContext = s["ctx"]
 	var canvas: CanvasView = s["canvas"]
+	ctx.paint_mode = PaintTool.PaintMode.GRADIENT
 	var f := _gradient_triangle_face(doc, Vector2(0, 2), Vector2(4, 2))  # exactly 2 stops
 	canvas.set_gradient_handles(f)
 	var stop0_screen := Picker.gradient_stop_screen_points(doc, Vector2(60, 60), 1.0, 24.0, f)[0]
@@ -338,7 +346,9 @@ func test_right_click_ignored_mid_drag() -> void:
 	var s := _setup()
 	var paint: PaintTool = s["paint"]
 	var doc: AssetDocument = s["doc"]
+	var ctx: ToolContext = s["ctx"]
 	var canvas: CanvasView = s["canvas"]
+	ctx.paint_mode = PaintTool.PaintMode.GRADIENT
 	var f := _gradient_triangle_face(doc, Vector2(0, 2), Vector2(4, 2), [[0.0, Color.RED], [0.5, Color.GREEN], [1.0, Color.BLUE]])
 	canvas.set_gradient_handles(f)
 	var stop0_screen := Picker.gradient_stop_screen_points(doc, Vector2(60, 60), 1.0, 24.0, f)[0]
@@ -359,6 +369,7 @@ func test_cancel_mid_stop_drag_closes_open_change() -> void:
 	var doc: AssetDocument = s["doc"]
 	var ctx: ToolContext = s["ctx"]
 	var canvas: CanvasView = s["canvas"]
+	ctx.paint_mode = PaintTool.PaintMode.GRADIENT
 	var f := _gradient_triangle_face(doc, Vector2(0, 2), Vector2(4, 2))
 	canvas.set_gradient_handles(f)
 	var stop0_screen := Picker.gradient_stop_screen_points(doc, Vector2(60, 60), 1.0, 24.0, f)[0]
@@ -376,7 +387,9 @@ func test_drag_stop_after_face_deleted_does_not_crash() -> void:
 	var s := _setup()
 	var paint: PaintTool = s["paint"]
 	var doc: AssetDocument = s["doc"]
+	var ctx: ToolContext = s["ctx"]
 	var canvas: CanvasView = s["canvas"]
+	ctx.paint_mode = PaintTool.PaintMode.GRADIENT
 	var f := _gradient_triangle_face(doc, Vector2(0, 2), Vector2(4, 2))
 	canvas.set_gradient_handles(f)
 	var stop0_screen := Picker.gradient_stop_screen_points(doc, Vector2(60, 60), 1.0, 24.0, f)[0]
@@ -393,7 +406,9 @@ func test_precedence_stop_grab_wins_over_axis_handle_when_stop_at_offset_zero() 
 	var s := _setup()
 	var paint: PaintTool = s["paint"]
 	var doc: AssetDocument = s["doc"]
+	var ctx: ToolContext = s["ctx"]
 	var canvas: CanvasView = s["canvas"]
+	ctx.paint_mode = PaintTool.PaintMode.GRADIENT
 	var f := _gradient_triangle_face(doc, Vector2(0, 2), Vector2(4, 2))  # stop at offset 0.0 sits at p0
 	canvas.set_gradient_handles(f)
 	var stop0_screen := Picker.gradient_stop_screen_points(doc, Vector2(60, 60), 1.0, 24.0, f)[0]
@@ -411,6 +426,7 @@ func test_axis_handle_still_grabbable_at_raw_p0_point() -> void:
 	var doc: AssetDocument = s["doc"]
 	var ctx: ToolContext = s["ctx"]
 	var canvas: CanvasView = s["canvas"]
+	ctx.paint_mode = PaintTool.PaintMode.GRADIENT
 	var f := _gradient_triangle_face(doc, Vector2(0, 2), Vector2(4, 2))
 	canvas.set_gradient_handles(f)
 	var raw_p0_screen := GridSnapper.world_to_screen(Vector2(0, 2), Vector2(60, 60), 1.0, 24.0)
@@ -420,6 +436,68 @@ func test_axis_handle_still_grabbable_at_raw_p0_point() -> void:
 	paint.on_dragged(Vector2i(1, 2))
 	assert_true(ctx.history.can_undo())
 	assert_ne(doc.faces.get_face(f).gradient.p0, Vector2(0, 2))  # axis handle actually moved
+
+
+## Regression for the new "activating the Gradient tool always shows handles" behavior -- must not
+## depend on the user moving the mouse first (on_hover firing), since a toolbar click doesn't imply
+## any mouse motion afterward.
+func test_activate_shows_handles_immediately_for_selected_gradient_face() -> void:
+	var s := _setup()
+	var paint: PaintTool = s["paint"]
+	var doc: AssetDocument = s["doc"]
+	var ctx: ToolContext = s["ctx"]
+	var canvas: CanvasView = s["canvas"]
+	var f := _gradient_triangle_face(doc, Vector2(0, 2), Vector2(4, 2))
+	ctx.selection.select_only(SelectionModel.Kind.FACE, f)
+	ctx.paint_mode = PaintTool.PaintMode.GRADIENT
+	canvas.set_cursor_for_test(Vector2(500, 500))  # cursor nowhere near the face
+	assert_eq(canvas.gradient_handle_face_id(), -1)  # nothing shown yet -- no hover event has fired
+	paint.activate()
+	assert_eq(canvas.gradient_handle_face_id(), f)
+
+
+## Regression for "separated from flat painting": while flat mode is active, gradient handles/stops
+## never show on hover, and even a press that lands where a stop marker would be just falls through
+## to a flat repaint -- gradient editing is only ever reachable via the dedicated Gradient tool.
+func test_flat_mode_never_shows_or_grabs_gradient_handles() -> void:
+	var s := _setup()
+	var paint: PaintTool = s["paint"]
+	var doc: AssetDocument = s["doc"]
+	var ctx: ToolContext = s["ctx"]
+	var canvas: CanvasView = s["canvas"]
+	var f := _gradient_triangle_face(doc, Vector2(0, 2), Vector2(4, 2))
+	ctx.paint_mode = PaintTool.PaintMode.FLAT
+	canvas.set_cursor_for_test(Vector2(132, 84))  # inside the face
+	paint.on_hover(Vector2i(3, 1))
+	assert_eq(canvas.gradient_handle_face_id(), -1)
+	canvas.set_gradient_handles(f)  # simulate a leftover handle display from a prior mode switch
+	paint.on_pressed(Vector2i(3, 1), false)  # a normal face click, cursor still inside the face
+	assert_null(doc.faces.get_face(f).gradient)  # flat paint replaced it, not swallowed by a grab attempt
+	assert_eq(doc.faces.get_face(f).fill, Color.GREEN)
+
+
+## Regression for the deactivate()-doesn't-end-change bug: switching tools mid-drag (now easy,
+## since Paint/Gradient are separate toolbar buttons routing through this same instance) must still
+## notify the shell (redraw/autosave-dirty) about the drag's last position, not silently drop it.
+func test_deactivate_mid_stop_drag_ends_the_change() -> void:
+	var s := _setup()
+	var paint: PaintTool = s["paint"]
+	var doc: AssetDocument = s["doc"]
+	var ctx: ToolContext = s["ctx"]
+	var canvas: CanvasView = s["canvas"]
+	ctx.paint_mode = PaintTool.PaintMode.GRADIENT
+	var f := _gradient_triangle_face(doc, Vector2(0, 2), Vector2(4, 2))
+	canvas.set_gradient_handles(f)
+	var stop0_screen := Picker.gradient_stop_screen_points(doc, Vector2(60, 60), 1.0, 24.0, f)[0]
+	canvas.set_cursor_for_test(stop0_screen)
+	paint.on_pressed(Vector2i(0, 2), false)
+	canvas.set_cursor_for_test(stop0_screen + Vector2(24, 0))
+	paint.on_dragged(Vector2i(1, 2))
+	assert_true(ctx.history.can_undo())  # change already open mid-drag
+	var model_changed_fired := [false]
+	ctx.model_changed.connect(func() -> void: model_changed_fired[0] = true)
+	paint.deactivate()
+	assert_true(model_changed_fired[0])  # end_change() ran -- shell gets notified
 
 
 func test_edge_paint_stays_flat_regardless_of_paint_mode() -> void:

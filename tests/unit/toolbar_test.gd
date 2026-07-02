@@ -6,9 +6,9 @@ extends "res://tests/framework/node_test_case.gd"
 func test_has_one_button_per_action() -> void:
 	var tb := ToolBar.new()
 	_mount(tb)
-	assert_eq(tb._buttons.size(), 9)
+	assert_eq(tb._buttons.size(), 10)
 	for btn in [ToolBar.Btn.ADD, ToolBar.Btn.VERTEX, ToolBar.Btn.EDGE,
-			ToolBar.Btn.FACE, ToolBar.Btn.SHAPE, ToolBar.Btn.CURVE, ToolBar.Btn.PAINT, ToolBar.Btn.REFERENCE, ToolBar.Btn.LINE]:
+			ToolBar.Btn.FACE, ToolBar.Btn.SHAPE, ToolBar.Btn.CURVE, ToolBar.Btn.PAINT, ToolBar.Btn.GRADIENT, ToolBar.Btn.REFERENCE, ToolBar.Btn.LINE]:
 		assert_true(tb._buttons.has(btn))
 
 
@@ -43,3 +43,4 @@ func test_mode_buttons_advertise_number_and_paint_shortcuts() -> void:
 	assert_eq((tb._buttons[ToolBar.Btn.CURVE] as Button).tooltip_text, "Curve (5) · cycle kind (C)")
 	# Paint advertises both G (activate) and GG (open the color picker).
 	assert_eq((tb._buttons[ToolBar.Btn.PAINT] as Button).tooltip_text, "Paint (G) · color picker (GG)")
+	assert_eq((tb._buttons[ToolBar.Btn.GRADIENT] as Button).tooltip_text, "Gradient (U) · click a face to paint/edit its gradient, drag the axis/stop handles on-canvas")

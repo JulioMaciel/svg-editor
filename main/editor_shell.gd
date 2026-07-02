@@ -217,7 +217,6 @@ func _build_ui() -> void:
 		Settings.get_color(SettingsKeys.SECTION_UI, SettingsKeys.UI_PAINT_COLOR, SettingsKeys.DEFAULT_PAINT_COLOR))
 	_refresh_color_warning(_colors.get_color())
 	_colors.color_changed.connect(_on_color_changed)
-	_colors.paint_mode_changed.connect(_on_paint_mode_changed)
 	_colors.gradient_type_changed.connect(_on_gradient_type_changed)
 	_borders.refresh(_border_library)
 	_borders.style_selected.connect(_on_border_style_selected)
@@ -720,6 +719,7 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.MODE_CURVE] = func() -> void: _on_toolbar(ToolBar.Btn.CURVE)
 	d[ShortcutActions.CURVE_CYCLE_KIND] = func() -> void: _tools.edit_tool().cycle_curve_kind()
 	d[ShortcutActions.TOOL_PAINT] = func() -> void: _paint_key(true)  # double-tap opens the picker
+	d[ShortcutActions.TOOL_GRADIENT] = func() -> void: _on_toolbar(ToolBar.Btn.GRADIENT)
 	d[ShortcutActions.TOOL_REFERENCE] = func() -> void: _on_toolbar(ToolBar.Btn.REFERENCE)
 	d[ShortcutActions.TOOL_LINE] = func() -> void: _on_toolbar(ToolBar.Btn.LINE)
 	d[ShortcutActions.VIEW_TILING] = _toggle_tiling
@@ -978,6 +978,8 @@ func _on_toolbar(btn: int) -> void:
 			_tools.set_edit_mode(EditTool.Mode.CURVE)
 		ToolBar.Btn.PAINT:
 			_tools.set_active(ToolController.Id.PAINT)
+		ToolBar.Btn.GRADIENT:
+			_tools.set_active(ToolController.Id.GRADIENT)
 		ToolBar.Btn.REFERENCE:
 			_tools.set_active(ToolController.Id.REFERENCE)
 		ToolBar.Btn.LINE:
@@ -1102,10 +1104,6 @@ func _on_recolor_cancel() -> void:
 		_editing_gradient_stop_idx = -1
 		return
 	_recolor.cancel()
-
-
-func _on_paint_mode_changed(mode: int) -> void:
-	_ctx.paint_mode = mode
 
 
 func _on_gradient_type_changed(kind: int) -> void:
@@ -1252,8 +1250,11 @@ func _refresh_tool_ui() -> void:
 		_toolbar.clear_active()
 	else:
 		_toolbar.set_active(btn)
-	var face_mode := _tools.active_id() == ToolController.Id.EDIT and _tools.edit_mode() == EditTool.Mode.FACE
-	_canvas.set_show_vertices(not face_mode)
+	# Vertices stay hidden in Face edit-mode (existing convention) and now also in Paint/Gradient --
+	# neither tool is a topology-editing concern, so shape vertices are just clutter for them.
+	var hide_vertices := (_tools.active_id() == ToolController.Id.EDIT and _tools.edit_mode() == EditTool.Mode.FACE) \
+		or _tools.active_id() == ToolController.Id.PAINT or _tools.active_id() == ToolController.Id.GRADIENT
+	_canvas.set_show_vertices(not hide_vertices)
 	_canvas.clear_hover()
 
 
@@ -1265,6 +1266,8 @@ func _current_btn() -> int:
 		return ToolBar.Btn.ADD
 	if id == ToolController.Id.PAINT:
 		return ToolBar.Btn.PAINT
+	if id == ToolController.Id.GRADIENT:
+		return ToolBar.Btn.GRADIENT
 	if id == ToolController.Id.REFERENCE:
 		return ToolBar.Btn.REFERENCE
 	if id == ToolController.Id.LINE:
