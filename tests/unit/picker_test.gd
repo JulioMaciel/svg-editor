@@ -1,5 +1,75 @@
 extends "res://tests/framework/test_case.gd"
 ## Picker: priority vertex > edge > face, and NONE on empty space (pan=0, zoom=1, cell=24).
+## Also: gradient stop markers (nudged off the raw axis so they don't collide with the p0/p1
+## handle hit-test) and gradient-axis-line hit-testing (for on-canvas "click to add a stop").
+
+
+func _gradient_face(doc: AssetDocument, p0: Vector2, p1: Vector2, stops: Array = [[0.0, Color.RED], [1.0, Color.BLUE]]) -> int:
+	var a := doc.vertices.add(Vector2i(0, 0))
+	var b := doc.vertices.add(Vector2i(4, 0))
+	var c := doc.vertices.add(Vector2i(4, 4))
+	var f := doc.faces.add(PackedInt32Array([a, b, c]), doc.layers.order()[0], Color.WHITE)
+	var fg := FaceGradient.new()
+	fg.p0 = p0
+	fg.p1 = p1
+	fg.stops.clear()
+	for pair in stops:
+		fg.add_stop(pair[0], pair[1])
+	doc.faces.set_gradient(f, fg)
+	return f
+
+
+func test_gradient_stop_screen_points_offset_from_raw_axis() -> void:
+	var doc := AssetDocument.new()
+	var f := _gradient_face(doc, Vector2(1, 1), Vector2(3, 1))
+	var pts := Picker.gradient_stop_screen_points(doc, Vector2.ZERO, 1.0, 24.0, f)
+	var raw_p0 := GridSnapper.world_to_screen(Vector2(1, 1), Vector2.ZERO, 1.0, 24.0)
+	assert_ne(pts[0], raw_p0)
+	assert_eq(pts[0].distance_to(raw_p0), Picker.GRADIENT_STOP_OFFSET_PX)
+
+
+func test_nearest_gradient_stop_hits_offset_marker() -> void:
+	var doc := AssetDocument.new()
+	var f := _gradient_face(doc, Vector2(1, 1), Vector2(3, 1))
+	var pts := Picker.gradient_stop_screen_points(doc, Vector2.ZERO, 1.0, 24.0, f)
+	var hit := Picker.nearest_gradient_stop(doc, pts[0], Vector2.ZERO, 1.0, 24.0, 9.0, f)
+	assert_eq(hit["stop_idx"], 0)
+
+
+func test_nearest_gradient_stop_miss_returns_minus_one() -> void:
+	var doc := AssetDocument.new()
+	var f := _gradient_face(doc, Vector2(1, 1), Vector2(3, 1))
+	var hit := Picker.nearest_gradient_stop(doc, Vector2(500, 500), Vector2.ZERO, 1.0, 24.0, 9.0, f)
+	assert_eq(hit["stop_idx"], -1)
+
+
+## Regression: a stop at offset 0.0 sits at the same world point as the p0 axis handle, but the
+## two must stay hit-test-distinguishable (see GRADIENT_STOP_OFFSET_PX) or the axis handle would
+## be permanently ungrabbable.
+func test_stop_at_offset_zero_and_p0_handle_are_hit_test_distinguishable() -> void:
+	var doc := AssetDocument.new()
+	var f := _gradient_face(doc, Vector2(1, 1), Vector2(3, 1))
+	var p0_screen := GridSnapper.world_to_screen(Vector2(1, 1), Vector2.ZERO, 1.0, 24.0)
+	var handle_hit := Picker.nearest_gradient_handle(doc, p0_screen, Vector2.ZERO, 1.0, 24.0, 9.0, f)
+	assert_eq(handle_hit["handle_idx"], 0)
+	var stop_hit := Picker.nearest_gradient_stop(doc, p0_screen, Vector2.ZERO, 1.0, 24.0, 9.0, f)
+	assert_eq(stop_hit["stop_idx"], -1)
+
+
+func test_gradient_axis_hit_on_chord_returns_t() -> void:
+	var doc := AssetDocument.new()
+	var f := _gradient_face(doc, Vector2(0, 0), Vector2(4, 0))
+	var mid_screen := GridSnapper.world_to_screen(Vector2(2, 0), Vector2.ZERO, 1.0, 24.0)
+	var hit := Picker.gradient_axis_hit(doc, mid_screen, Vector2.ZERO, 1.0, 24.0, 9.0, f)
+	assert_true(hit["hit"])
+	assert_eq(hit["t"], 0.5)
+
+
+func test_gradient_axis_hit_miss_far_from_line() -> void:
+	var doc := AssetDocument.new()
+	var f := _gradient_face(doc, Vector2(0, 0), Vector2(4, 0))
+	var hit := Picker.gradient_axis_hit(doc, Vector2(500, 500), Vector2.ZERO, 1.0, 24.0, 9.0, f)
+	assert_false(hit["hit"])
 
 
 func test_picks_vertex_near_point() -> void:

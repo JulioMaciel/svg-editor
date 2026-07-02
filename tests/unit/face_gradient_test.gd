@@ -1,6 +1,7 @@
 extends "res://tests/framework/test_case.gd"
 ## FaceGradient: stop add/remove/set (sort + clamp), JSON round-trip, to_gradient, uv_for
-## linear/radial + t-clamping, make_default geometry, handle_points, clone independence.
+## linear/radial + t-clamping, make_default geometry, handle_points, clone independence,
+## axis_t/point_at/stop_points (shared projection math for rendering + on-canvas stop editing).
 
 
 func test_add_stop_sorts_by_offset() -> void:
@@ -88,6 +89,49 @@ func test_uv_for_linear_projects_and_clamps() -> void:
 	assert_eq(fg.uv_for(Vector2(5, 0)).x, 0.5)
 	assert_eq(fg.uv_for(Vector2(-5, 0)).x, 0.0)  # clamped
 	assert_eq(fg.uv_for(Vector2(20, 0)).x, 1.0)  # clamped
+
+
+func test_axis_t_linear_projects_and_clamps() -> void:
+	var fg := FaceGradient.new()
+	fg.kind = FaceGradient.Kind.LINEAR
+	fg.p0 = Vector2(0, 0)
+	fg.p1 = Vector2(10, 0)
+	assert_eq(fg.axis_t(Vector2(5, 0)), 0.5)
+	assert_eq(fg.axis_t(Vector2(-5, 0)), 0.0)
+	assert_eq(fg.axis_t(Vector2(20, 0)), 1.0)
+
+
+func test_axis_t_radial_is_distance_ratio() -> void:
+	var fg := FaceGradient.new()
+	fg.kind = FaceGradient.Kind.RADIAL
+	fg.p0 = Vector2(0, 0)
+	fg.p1 = Vector2(10, 0)
+	assert_eq(fg.axis_t(Vector2(5, 0)), 0.5)
+	assert_eq(fg.axis_t(Vector2(100, 0)), 1.0)
+
+
+func test_point_at_lerps_between_p0_and_p1() -> void:
+	var fg := FaceGradient.new()
+	fg.p0 = Vector2(0, 0)
+	fg.p1 = Vector2(10, 4)
+	assert_eq(fg.point_at(0.0), Vector2(0, 0))
+	assert_eq(fg.point_at(1.0), Vector2(10, 4))
+	assert_eq(fg.point_at(0.5), Vector2(5, 2))
+
+
+func test_stop_points_one_per_stop_at_its_offset() -> void:
+	var fg := FaceGradient.new()
+	fg.p0 = Vector2(0, 0)
+	fg.p1 = Vector2(10, 0)
+	fg.stops.clear()
+	fg.add_stop(0.0, Color.RED)
+	fg.add_stop(0.25, Color.GREEN)
+	fg.add_stop(1.0, Color.BLUE)
+	var pts := fg.stop_points()
+	assert_eq(pts.size(), 3)
+	assert_eq(pts[0], Vector2(0, 0))
+	assert_eq(pts[1], Vector2(2.5, 0))
+	assert_eq(pts[2], Vector2(10, 0))
 
 
 func test_uv_for_radial_stays_in_unit_range() -> void:

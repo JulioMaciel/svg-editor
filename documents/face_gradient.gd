@@ -84,18 +84,41 @@ func to_gradient() -> Gradient:
 	return g
 
 
-## Projects a world (grid-cell) position to a 0..1 gradient UV, clamped so it never leaves
-## [0,1]^2 regardless of CanvasView's tiling-driven TEXTURE_REPEAT_ENABLED setting.
-func uv_for(world: Vector2) -> Vector2:
+## Projects a world (grid-cell) position to the gradient's 0..1 parameter t (clamped): for LINEAR,
+## the dot-product projection onto the p0->p1 axis; for RADIAL, the distance ratio from p0 towards
+## p1. Shared by `uv_for` (rendering) and on-canvas stop add/drag (PaintTool).
+func axis_t(world: Vector2) -> float:
 	if kind == Kind.RADIAL:
 		var radius := maxf(p0.distance_to(p1), 0.0001)
-		var t := clampf(world.distance_to(p0) / radius, 0.0, 1.0)
-		return Vector2(0.5, 0.5) + Vector2(1, 0) * t * 0.5
+		return clampf(world.distance_to(p0) / radius, 0.0, 1.0)
 	var axis := p1 - p0
 	var len2 := axis.length_squared()
 	if len2 < 0.0000001:
-		return Vector2(0.0, 0.5)
-	var t := clampf((world - p0).dot(axis) / len2, 0.0, 1.0)
+		return 0.0
+	return clampf((world - p0).dot(axis) / len2, 0.0, 1.0)
+
+
+## The world (grid-cell) position along the axis at parameter `t` (0..1) — where a stop at that
+## offset sits, for both LINEAR and RADIAL (stops are always drawn along the p0-p1 line).
+func point_at(t: float) -> Vector2:
+	return p0.lerp(p1, t)
+
+
+## World-space position of every stop, in `stops` order (not necessarily p0->p1 order — callers
+## needing screen positions should already have `stops` sorted by offset via `_sort_stops`).
+func stop_points() -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for s in stops:
+		out.append(point_at(s.offset))
+	return out
+
+
+## Projects a world (grid-cell) position to a 0..1 gradient UV, clamped so it never leaves
+## [0,1]^2 regardless of CanvasView's tiling-driven TEXTURE_REPEAT_ENABLED setting.
+func uv_for(world: Vector2) -> Vector2:
+	var t := axis_t(world)
+	if kind == Kind.RADIAL:
+		return Vector2(0.5, 0.5) + Vector2(1, 0) * t * 0.5
 	return Vector2(t, 0.5)
 
 
