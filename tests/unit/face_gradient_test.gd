@@ -144,6 +144,48 @@ func test_uv_for_radial_stays_in_unit_range() -> void:
 	assert_true(far.y >= 0.0 and far.y <= 1.0)
 
 
+## Regression for the "radial gradient renders as a flat outer-color fill" bug: a first cut of
+## uv_for collapsed RADIAL direction to a fixed ray (only encoding distance, never angle), so two
+## points at the same radius but different directions got the IDENTICAL uv — losing the
+## information CanvasView's per-pixel texture sample needs to land on the right spot in the baked
+## (genuinely 2D radially-symmetric) gradient texture.
+func test_uv_for_radial_preserves_direction_not_just_distance() -> void:
+	var fg := FaceGradient.new()
+	fg.kind = FaceGradient.Kind.RADIAL
+	fg.p0 = Vector2(0, 0)
+	fg.p1 = Vector2(4, 0)
+	var right := fg.uv_for(Vector2(2, 0))  # same radius (2), different directions
+	var up := fg.uv_for(Vector2(0, 2))
+	var down := fg.uv_for(Vector2(0, -2))
+	assert_ne(right, up)
+	assert_ne(up, down)
+
+
+## Regression, the direct proof of the rendering fix: within the radius, uv_for must be affine in
+## world position (a pure scale+translate) so CanvasView's per-VERTEX-only linear interpolation
+## (draw_colored_polygon has no per-pixel access to uv_for) reconstructs the true value at every
+## interior point, not just at the polygon's own vertices.
+func test_uv_for_radial_is_affine_within_radius() -> void:
+	var fg := FaceGradient.new()
+	fg.kind = FaceGradient.Kind.RADIAL
+	fg.p0 = Vector2(0, 0)
+	fg.p1 = Vector2(10, 0)
+	var a := Vector2(3, 1)
+	var b := Vector2(-2, 4)
+	var interpolated := fg.uv_for(a).lerp(fg.uv_for(b), 0.5)
+	var direct := fg.uv_for(a.lerp(b, 0.5))
+	assert_lt(interpolated.distance_to(direct), 0.0001)
+
+
+## Regression, the exact reported symptom: a bbox-derived default radial gradient's own CENTER
+## must map to the first stop's uv (0.5, 0.5) -- not the outer-ring uv the pre-fix ray-collapse
+## bug produced everywhere once a polygon's corners exceeded the default radius.
+func test_default_radial_gradient_center_maps_to_first_stop_uv() -> void:
+	var fg := FaceGradient.make_default(FaceGradient.Kind.RADIAL, [], Rect2(Vector2.ZERO, Vector2(4, 4)))
+	var center := fg.p0  # make_default centers p0 on the bbox
+	assert_eq(fg.uv_for(center), Vector2(0.5, 0.5))
+
+
 func test_json_round_trip() -> void:
 	var fg := FaceGradient.new()
 	fg.kind = FaceGradient.Kind.RADIAL

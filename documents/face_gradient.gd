@@ -115,11 +115,26 @@ func stop_points() -> PackedVector2Array:
 
 ## Projects a world (grid-cell) position to a 0..1 gradient UV, clamped so it never leaves
 ## [0,1]^2 regardless of CanvasView's tiling-driven TEXTURE_REPEAT_ENABLED setting.
+##
+## RADIAL preserves the full 2D offset direction from p0 (not just axis_t's distance *ratio*) so
+## the mapping stays affine in world position within the radius (a pure scale+translate of
+## `world`) — CanvasView only computes this at each polygon vertex and lets draw_colored_polygon
+## linearly interpolate UVs across triangle interiors, and only an affine function survives that
+## interpolation exactly. A first cut collapsed direction to a fixed ray (like axis_t), which is
+## NOT affine (distance is a nonlinear function of position) — every vertex farther than the
+## radius clamped to the same outer-stop UV, so a typical face (corners farther than the
+## bbox-half-width default radius) rendered as a flat outer-color fill with no visible falloff at
+## all. The baked GradientTexture2D is already a true 2D radially-symmetric image (see
+## GradientBaker), so once the UV genuinely reaches the right point in that image per pixel, the
+## GPU's own per-pixel texture sample reconstructs the correct circular gradient.
 func uv_for(world: Vector2) -> Vector2:
-	var t := axis_t(world)
 	if kind == Kind.RADIAL:
-		return Vector2(0.5, 0.5) + Vector2(1, 0) * t * 0.5
-	return Vector2(t, 0.5)
+		var radius := maxf(p0.distance_to(p1), 0.0001)
+		var offset := world - p0
+		if offset.length() > radius:
+			offset = offset.normalized() * radius
+		return Vector2(0.5, 0.5) + offset / radius * 0.5
+	return Vector2(axis_t(world), 0.5)
 
 
 func clone() -> FaceGradient:
