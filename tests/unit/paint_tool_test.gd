@@ -116,6 +116,30 @@ func test_hover_outside_polygon_still_shows_handles_once_face_selected() -> void
 	assert_eq(canvas.gradient_handle_face_id(), f)
 
 
+## Regression: selection must win over hover, not the other way around. A handle/stop routinely
+## ends up sitting well outside its own face's polygon (a big radius, a repositioned axis) -- while
+## reaching for it the cursor can easily cross another face (or empty space) along the way, and
+## that must never drop tracking of the still-selected gradient face.
+func test_hovering_other_face_does_not_hide_selected_gradient_handles() -> void:
+	var s := _setup()
+	var paint: PaintTool = s["paint"]
+	var doc: AssetDocument = s["doc"]
+	var ctx: ToolContext = s["ctx"]
+	var canvas: CanvasView = s["canvas"]
+	var f := _gradient_triangle_face(doc, Vector2(0, 2), Vector2(4, 2))
+	ctx.selection.select_only(SelectionModel.Kind.FACE, f)
+	ctx.paint_mode = PaintTool.PaintMode.GRADIENT
+	# a second, flat (non-gradient) face elsewhere on the canvas, same shape as _triangle_face
+	# shifted by (10,10) -- grid (13,11) sits inside it, mirroring _triangle_face's own (3,1)
+	var v1 := doc.vertices.add(Vector2i(10, 10))
+	var v2 := doc.vertices.add(Vector2i(14, 10))
+	var v3 := doc.vertices.add(Vector2i(14, 14))
+	doc.faces.add(PackedInt32Array([v1, v2, v3]), doc.layers.order()[0], Color.WHITE)
+	canvas.set_cursor_for_test(GridSnapper.world_to_screen(Vector2(13, 11), Vector2(60, 60), 1.0, 24.0))
+	paint.on_hover(Vector2i(13, 11))
+	assert_eq(canvas.gradient_handle_face_id(), f)  # the selected gradient face's handles stay put
+
+
 func test_gradient_paint_is_one_undo_step() -> void:
 	var s := _setup()
 	var paint: PaintTool = s["paint"]

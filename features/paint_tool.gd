@@ -185,20 +185,22 @@ func _face_bbox(face_id: int) -> Rect2:
 	return r
 
 
-## The face (if any) whose gradient handles should be shown right now: the directly-hovered face
-## (if it has a gradient), or — so handles don't vanish as the cursor leaves the face to reach a
-## handle sitting outside it — the lone selected face, if it has a gradient.
+## The face (if any) whose gradient handles should be shown right now. The lone selected face (if
+## it has a gradient) wins whenever there is one — its handles/stops routinely sit well outside its
+## own polygon (a large radius, a repositioned axis), so hovering empty space, another face, or
+## anything else while reaching for them must never drop tracking. Only when nothing suitable is
+## selected does the directly-hovered face's own gradient matter (previewing an unselected gradient
+## face without needing to click it first).
 func _gradient_handle_target(hit: Dictionary) -> int:
-	if hit["kind"] == SelectionModel.Kind.FACE:
-		var f := ctx.doc.faces.get_face(hit["id"])
-		if f != null and f.gradient != null:
-			return hit["id"]
-		return -1
 	var sel := ctx.selection.of_kind(SelectionModel.Kind.FACE)
 	if sel.size() == 1:
 		var f := ctx.doc.faces.get_face(sel[0])
 		if f != null and f.gradient != null:
 			return sel[0]
+	if hit["kind"] == SelectionModel.Kind.FACE:
+		var f := ctx.doc.faces.get_face(hit["id"])
+		if f != null and f.gradient != null:
+			return hit["id"]
 	return -1
 
 
