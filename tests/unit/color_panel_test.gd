@@ -40,7 +40,6 @@ func test_default_paint_mode_is_flat() -> void:
 	_mount(panel)
 	assert_eq(panel.get_paint_mode(), PaintTool.PaintMode.FLAT)
 	assert_false(panel._kind_row.visible)
-	assert_false(panel._edit_gradient_btn.visible)
 
 
 func test_gradient_mode_press_emits_and_reveals_gradient_controls() -> void:
@@ -53,7 +52,6 @@ func test_gradient_mode_press_emits_and_reveals_gradient_controls() -> void:
 	assert_eq(got, [PaintTool.PaintMode.GRADIENT] as Array[int])
 	assert_eq(panel.get_paint_mode(), PaintTool.PaintMode.GRADIENT)
 	assert_true(panel._kind_row.visible)
-	assert_true(panel._edit_gradient_btn.visible)
 	assert_false(panel._btn.visible)
 
 
@@ -65,12 +63,3 @@ func test_kind_press_emits_gradient_type_changed() -> void:
 	panel._radial_btn.button_pressed = true
 	panel._radial_btn.pressed.emit()
 	assert_eq(got, [FaceGradient.Kind.RADIAL] as Array[int])
-
-
-func test_edit_gradient_button_emits_request() -> void:
-	var panel := ColorPanel.new()
-	_mount(panel)
-	var requested := [false]
-	panel.edit_gradient_requested.connect(func() -> void: requested[0] = true)
-	panel._edit_gradient_btn.pressed.emit()
-	assert_true(requested[0])

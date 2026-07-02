@@ -1,15 +1,15 @@
 class_name ColorPanel
 extends VBoxContainer
-## Current paint (fill) color, or — Gradient brush — the current gradient kind + a button to edit
-## its stops. The paint tool reads whichever is active (`ctx.paint_mode`) and recolors/paints the
-## fill of what you click. Emits changes so the shell updates the ToolContext. Stroke width is no
-## longer set here — see ui/borders_panel.gd: border styles (color + width) are managed and applied
-## from the Borders dock instead.
+## Current paint (fill) color, or — Gradient brush — the current gradient kind. The paint tool
+## reads whichever is active (`ctx.paint_mode`) and recolors/paints the fill of what you click; a
+## gradient's stops (add/remove/move/recolor) are edited directly on-canvas by PaintTool, not here.
+## Emits changes so the shell updates the ToolContext. Stroke width is no longer set here — see
+## ui/borders_panel.gd: border styles (color + width) are managed and applied from the Borders
+## dock instead.
 
 signal color_changed(c: Color)
 signal paint_mode_changed(mode: int)
 signal gradient_type_changed(kind: int)
-signal edit_gradient_requested
 
 var _btn := ColorPickerButton.new()
 var _warning := Label.new()
@@ -20,7 +20,6 @@ var _kind_row: Control
 var _kind_group := ButtonGroup.new()
 var _linear_btn := Button.new()
 var _radial_btn := Button.new()
-var _edit_gradient_btn := Button.new()
 
 
 func _ready() -> void:
@@ -62,11 +61,6 @@ func _ready() -> void:
 	kind_row.visible = false
 	add_child(kind_row)
 	_kind_row = kind_row
-
-	_edit_gradient_btn.text = "Edit gradient…"
-	_edit_gradient_btn.visible = false
-	_edit_gradient_btn.pressed.connect(func() -> void: edit_gradient_requested.emit())
-	add_child(_edit_gradient_btn)
 
 	_warning.add_theme_color_override(&"font_color", Color(1.0, 0.4, 0.4))
 	_warning.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -112,7 +106,6 @@ func _on_color(c: Color) -> void:
 func _on_mode_pressed(mode: int) -> void:
 	_btn.visible = mode == PaintTool.PaintMode.FLAT
 	_kind_row.visible = mode == PaintTool.PaintMode.GRADIENT
-	_edit_gradient_btn.visible = mode == PaintTool.PaintMode.GRADIENT
 	paint_mode_changed.emit(mode)
 
 

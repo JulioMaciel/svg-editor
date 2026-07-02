@@ -30,7 +30,8 @@ var _recolor: RecolorSession
 var _border_apply: BorderApplySession
 var _gradient_edit: GradientEditSession
 var _gradient_baker: GradientBaker
-var _editing_gradient_face_id := -1  # -1: editing ctx.gradient's "current gradient" template
+var _editing_gradient_face_id := -1  # face whose gradient a popup session (below) is editing
+var _editing_gradient_stop_idx := -1  # -1: no popup-driven single-stop color edit in progress
 
 var _shortcuts := ShortcutMap.new()
 var _dispatch: Dictionary[StringName, Callable] = {}
@@ -180,9 +181,6 @@ func _build_ui() -> void:
 	_color_popup.sketch_previewed.connect(_on_popup_sketch_preview)
 	_color_popup.border_committed.connect(_on_border_committed)
 	_color_popup.border_cancelled.connect(_on_border_cancelled)
-	_color_popup.gradient_stop_previewed.connect(_on_gradient_stop_preview)
-	_color_popup.gradient_committed.connect(_on_gradient_committed)
-	_color_popup.gradient_cancelled.connect(_on_gradient_cancelled)
 
 	_shape_picker = ShapePickerPopup.new()
 	add_child(_shape_picker)
@@ -221,7 +219,6 @@ func _build_ui() -> void:
 	_colors.color_changed.connect(_on_color_changed)
 	_colors.paint_mode_changed.connect(_on_paint_mode_changed)
 	_colors.gradient_type_changed.connect(_on_gradient_type_changed)
-	_colors.edit_gradient_requested.connect(_on_edit_gradient_requested)
 	_borders.refresh(_border_library)
 	_borders.style_selected.connect(_on_border_style_selected)
 	_borders.style_edit_requested.connect(_open_border_style_editor)
@@ -470,6 +467,7 @@ func _setup_tools() -> void:
 	_tools.add_tool().shape_type_changed.connect(_on_add_shape_type_changed)
 	_tools.add_tool().set_shape_type(Settings.get_int(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_ADD_SHAPE, ShapeTypes.Type.SQUARE))
 	_toolbar.set_add_shape_glyph(_tools.add_tool().shape_type)
+	_tools.paint_tool().stop_color_edit_requested.connect(_on_stop_color_edit_requested)
 	_refresh_tool_ui()
 
 
@@ -1030,8 +1028,10 @@ func _open_color_picker() -> void:
 	if edges.is_empty() and faces.size() == 1:
 		var f := _doc.faces.get_face(faces[0])
 		if f != null and f.gradient != null:
-			_open_gradient_editor(faces[0])
-			DebugLog.line("[gradient] edit face f%d (GG)" % faces[0])
+			# Stop editing (add/remove/move/color) lives entirely on-canvas now (PaintTool) --
+			# GG's only remaining job here is protecting the gradient from the flat-recolor
+			# fallback below, which would otherwise clear it via FaceStore.set_fill.
+			DebugLog.line("[gradient] GG no-op on gradient face f%d -- edit stops on-canvas" % faces[0])
 			return
 	if _recolor.begin(faces, edges):
 		_color_popup.edit(_recolor.seed_color())
@@ -1042,8 +1042,15 @@ func _open_color_picker() -> void:
 
 
 ## Live-applies a color tweak to the style being edited and re-resolves it onto every linked edge
-## — no history, mirrors RecolorSession.preview. Outside border-style mode, recolors the selection.
+## — no history, mirrors RecolorSession.preview. Editing a single gradient stop's color (opened via
+## PaintTool's on-canvas click) previews through GradientEditSession instead. Outside both of
+## those, recolors the selection.
 func _on_popup_color_preview(c: Color) -> void:
+	if _editing_gradient_stop_idx != -1:
+		var stops := _clone_gradient_stops(_gradient_edit.seed_stops())
+		stops[_editing_gradient_stop_idx].color = c
+		_gradient_edit.preview(_gradient_edit.seed_kind(), stops)
+		return
 	if _editing_border_id == -1:
 		_recolor.preview(c)
 		return
@@ -1078,10 +1085,22 @@ func _on_popup_sketch_preview(roughness: float, bowing: float, passes: int) -> v
 
 
 func _on_recolor_commit(c: Color) -> void:
+	if _editing_gradient_stop_idx != -1:
+		var stops := _clone_gradient_stops(_gradient_edit.seed_stops())
+		stops[_editing_gradient_stop_idx].color = c
+		_gradient_edit.commit(_gradient_edit.seed_kind(), stops)
+		_editing_gradient_face_id = -1
+		_editing_gradient_stop_idx = -1
+		return
 	_recolor.commit(c)
 
 
 func _on_recolor_cancel() -> void:
+	if _editing_gradient_stop_idx != -1:
+		_gradient_edit.cancel()
+		_editing_gradient_face_id = -1
+		_editing_gradient_stop_idx = -1
+		return
 	_recolor.cancel()
 
 
@@ -1093,43 +1112,16 @@ func _on_gradient_type_changed(kind: int) -> void:
 	_ctx.gradient.kind = kind
 
 
-## "Edit gradient…" in the Color dock — edits the "current gradient" paint template (ctx.gradient),
-## not any particular face. Not undo-tracked, same as adjusting the flat paint-color swatch.
-func _on_edit_gradient_requested() -> void:
-	_editing_gradient_face_id = -1
-	_color_popup.edit_gradient(_ctx.gradient.kind, _ctx.gradient.stops)
-
-
-## GG on a gradient-filled face — edits that face's own gradient stops/kind live via
-## GradientEditSession (axis geometry stays on-canvas, handled by PaintTool's handle drag).
-func _open_gradient_editor(face_id: int) -> void:
+## PaintTool.stop_color_edit_requested (a click-without-drag on an existing gradient stop marker,
+## on-canvas) — opens the plain color popup seeded with just that stop's color; commit/cancel
+## route through GradientEditSession via _editing_gradient_stop_idx (see _on_popup_color_preview /
+## _on_recolor_commit / _on_recolor_cancel).
+func _on_stop_color_edit_requested(face_id: int, idx: int) -> void:
 	if not _gradient_edit.begin(face_id):
 		return
 	_editing_gradient_face_id = face_id
-	_color_popup.edit_gradient(_gradient_edit.seed_kind(), _gradient_edit.seed_stops())
-
-
-func _on_gradient_stop_preview(kind: int, stops: Array[FaceGradient.Stop]) -> void:
-	if _editing_gradient_face_id == -1:
-		_ctx.gradient.kind = kind
-		_ctx.gradient.stops = _clone_gradient_stops(stops)
-		return
-	_gradient_edit.preview(kind, stops)
-
-
-func _on_gradient_committed(kind: int, stops: Array[FaceGradient.Stop]) -> void:
-	if _editing_gradient_face_id == -1:
-		_ctx.gradient.kind = kind
-		_ctx.gradient.stops = _clone_gradient_stops(stops)
-		return
-	_gradient_edit.commit(kind, stops)
-	_editing_gradient_face_id = -1
-
-
-func _on_gradient_cancelled() -> void:
-	if _editing_gradient_face_id != -1:
-		_gradient_edit.cancel()
-	_editing_gradient_face_id = -1
+	_editing_gradient_stop_idx = idx
+	_color_popup.edit(_gradient_edit.seed_stops()[idx].color)
 
 
 func _clone_gradient_stops(stops: Array[FaceGradient.Stop]) -> Array[FaceGradient.Stop]:
