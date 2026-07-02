@@ -135,18 +135,21 @@ func _save_window_state() -> void:
 		Settings.set_vector2i(SettingsKeys.SECTION_UI, SettingsKeys.UI_WINDOW_POSITION, win.position)
 
 
-## Resizes the window so the canvas area exactly fits the grid at 1:1 scale (zoom=1) in both
-## axes — the canvas panel must never render smaller than the grid itself. Deferred one frame so
-## the layout is settled before sampling _canvas.size. No-ops when maximized or fullscreen, since
-## those already give the canvas all the screen has to offer.
+## Grows the window (never shrinks it) so the canvas area is at least big enough to fit the grid
+## at 1:1 scale (zoom=1) in both axes — the canvas panel must never render smaller than the grid
+## itself. Grow-only is deliberate: the left toolbar column has its own fixed minimum height (its
+## stack of buttons + gear/size), taller than a small canvas needs — shrinking the window to
+## exactly match a small grid would clip the toolbar instead. Deferred one frame so the layout is
+## settled before sampling _canvas.size. No-ops when maximized or fullscreen, since those already
+## give the canvas all the screen has to offer.
 func _fit_window_to_canvas() -> void:
 	var win := get_window()
 	if win.mode == Window.MODE_MAXIMIZED or win.mode == Window.MODE_FULLSCREEN:
 		return
 	await get_tree().process_frame
 	var desired := float(_doc.canvas_cells * _canvas_cell_px)
-	win.size.x = maxi(win.size.x + roundi(desired - _canvas.size.x), 400)
-	win.size.y = maxi(win.size.y + roundi(desired - _canvas.size.y), 400)
+	win.size.x = maxi(win.size.x + roundi(maxf(desired - _canvas.size.x, 0.0)), 400)
+	win.size.y = maxi(win.size.y + roundi(maxf(desired - _canvas.size.y, 0.0)), 400)
 
 
 func _build_ui() -> void:

@@ -5,6 +5,20 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-02 (8) — Fix regression from (7): height-fit shrank the window and clipped the toolbar
+
+(7)'s exact-fit-both-axes made `_fit_window_to_canvas` shrink `win.size.y` down to match a small
+canvas too, not just grow it. Unlike width — where the toolbar/docks are fixed-*width* columns
+next to a flexible canvas, so shrinking window width only ever shrinks the canvas — the toolbar
+column and canvas are siblings in the same row and share the row's *height*; the toolbar has its
+own fixed minimum height (its stack of ~10 buttons + the Size/gear pair), taller than a small
+canvas needs. Shrinking the window to exactly fit e.g. a 16-cell canvas left the window shorter
+than the toolbar's minimum, clipping its bottom buttons off-screen — reproduced on launch with the
+`draft`/`untitled` docs, matching the reported screenshot (Size/gear buttons missing below Ref).
+Fix: both axes are now **grow-only** (`maxf(desired - _canvas.size, 0.0)`) — never shrinks the
+window, only grows it when the canvas doesn't fit, which is all "the canvas panel must never be
+smaller than the grid" actually requires.
+
 ## 2026-07-02 (7) — Fix: window fit only grew width, never height, so a tall canvas got cut off
 
 `_fit_window_to_canvas` (`main/editor_shell.gd`) only ever adjusted `win.size.x` — height was
