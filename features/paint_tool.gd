@@ -3,17 +3,31 @@ extends Tool
 ## Paint tool — recolors existing entities with the current paint color, or (Gradient brush) paints
 ## a FaceGradient onto a face. Click a face to set its fill; click an edge to set its stroke
 ## (Vertices have no color; clicking one is a no-op. Gradients are faces-only — an edge hit always
-## stays flat). Each paint is its own undo step. Also owns the gradient axis handle drag: hovering
-## a gradient-filled face shows its p0/p1 handles (mirrors EditTool's Curve-mode handle grab/drag),
-## a lazy-undo gesture separate from the paint click itself.
+## stays flat). Each paint is its own undo step.
+##
+## Also owns all of a gradient face's on-canvas interaction, Figma-style:
+## - p0/p1 axis handle drag (HANDLE state, unchanged from before) repositions the whole axis.
+## - Dragging an existing stop marker (STOP state) changes its offset along the axis.
+## - Clicking an existing stop marker with NO drag emits stop_color_edit_requested — the shell
+##   opens a plain color-picker popup for just that stop (PaintTool never owns popups itself).
+## - Clicking empty space on the axis line inserts a new stop there (color interpolated from the
+##   gradient at that point) and immediately starts dragging its offset, one undo step, mirroring
+##   EditTool's "Vertex mode: press edge -> insert vertex, drag it" gesture.
+## - Right-click on a stop marker removes it (mirrors right-click-dissolve-vertex/
+##   right-click-straighten-curve elsewhere in this app); no-op below 2 stops.
+
+signal stop_color_edit_requested(face_id: int, stop_idx: int)
 
 enum PaintMode { FLAT, GRADIENT }
-enum { IDLE, HANDLE }
+enum { IDLE, HANDLE, STOP }
 
 var _state := IDLE
 var _change_open := false
+var _press_cell := Vector2i.ZERO
 var _handle_face_id := -1
 var _handle_idx := -1
+var _stop_face_id := -1
+var _stop_ref: FaceGradient.Stop
 
 
 func deactivate() -> void:
@@ -23,10 +37,10 @@ func deactivate() -> void:
 	_change_open = false
 
 
-## Esc — commit an in-progress handle drag in place. Returns true if there was one to cancel.
+## Esc — commit an in-progress handle/stop drag in place. Returns true if there was one to cancel.
 func cancel() -> bool:
-	var had_gesture := _state == HANDLE
-	if _state == HANDLE and _change_open:
+	var had_gesture := _state == HANDLE or _state == STOP
+	if (_state == HANDLE or _state == STOP) and _change_open:
 		ctx.end_change()
 	_state = IDLE
 	_change_open = false
@@ -40,8 +54,13 @@ func on_hover(_cell: Vector2i) -> void:
 	ctx.canvas.set_gradient_handles(_gradient_handle_target(hit))
 
 
-func on_pressed(_cell: Vector2i, _additive: bool) -> void:
+func on_pressed(cell: Vector2i, _additive: bool) -> void:
+	_press_cell = cell
+	if _try_grab_stop():
+		return
 	if _try_grab_handle():
+		return
+	if _try_add_stop_on_line():
 		return
 	var hit := ctx.canvas.pick_at_cursor()
 	var kind: int = hit["kind"]
@@ -63,16 +82,50 @@ func on_pressed(_cell: Vector2i, _additive: bool) -> void:
 		DebugLog.line("[paint] edge e%d" % id)
 
 
-func on_dragged(_cell: Vector2i) -> void:
+func on_dragged(cell: Vector2i) -> void:
 	if _state == HANDLE:
 		_drag_handle()
+	elif _state == STOP:
+		_drag_stop(cell)
 
 
 func on_released(_cell: Vector2i) -> void:
-	if _state == HANDLE and _change_open:
-		ctx.end_change()
+	if _state == HANDLE:
+		if _change_open:
+			ctx.end_change()
+	elif _state == STOP:
+		if _change_open:
+			ctx.end_change()
+		else:
+			# Never actually dragged (pointer_dragged never fired) -- a plain click on an
+			# existing stop, so hand off to the shell to open a color-only popup for it.
+			var f := ctx.doc.faces.get_face(_stop_face_id)
+			if f != null and f.gradient != null:
+				var idx := f.gradient.stops.find(_stop_ref)
+				if idx != -1:
+					stop_color_edit_requested.emit(_stop_face_id, idx)
 	_state = IDLE
 	_change_open = false
+
+
+## Right-click a stop marker to delete it (no-op below 2 stops, handled by FaceGradient itself).
+## Ignored mid-gesture so a right-click during an active drag doesn't push a spurious undo step.
+func on_secondary(_cell: Vector2i) -> void:
+	if ctx.canvas == null or _state != IDLE:
+		return
+	var fid := ctx.canvas.gradient_handle_face_id()
+	if fid == -1:
+		return
+	var hit := ctx.canvas.pick_gradient_stop_at_cursor(fid)
+	if hit["stop_idx"] == -1:
+		return
+	var f := ctx.doc.faces.get_face(fid)
+	if f == null or f.gradient == null:
+		return
+	ctx.begin_change()
+	f.gradient.remove_stop(hit["stop_idx"])
+	ctx.end_change()
+	DebugLog.line("[paint] remove gradient stop %d on f%d" % [hit["stop_idx"], fid])
 
 
 ## Applies the gradient brush to face `id`: if it already has a gradient of the same kind as the
@@ -150,4 +203,77 @@ func _drag_handle() -> void:
 		ctx.begin_change()
 		_change_open = true
 	f.gradient.move_point(_handle_idx, ctx.canvas.cursor_world())
+	ctx.doc.emit_changed()
+
+
+## Tries to grab an existing stop marker on the face currently shown by the canvas overlay.
+## Returns true (and switches state) if the press landed on one. The change stays lazily closed
+## (mirrors _try_grab_handle) so a plain click-without-drag can be told apart from a real drag —
+## see on_released.
+func _try_grab_stop() -> bool:
+	if ctx.canvas == null:
+		return false
+	var fid := ctx.canvas.gradient_handle_face_id()
+	if fid == -1:
+		return false
+	var hit := ctx.canvas.pick_gradient_stop_at_cursor(fid)
+	if hit["stop_idx"] == -1:
+		return false
+	var f := ctx.doc.faces.get_face(fid)
+	if f == null or f.gradient == null:
+		return false
+	_stop_face_id = fid
+	_stop_ref = f.gradient.stops[hit["stop_idx"]]
+	_state = STOP
+	_change_open = false
+	return true
+
+
+## Clicking empty space on the gradient axis line inserts a new stop there (color interpolated
+## from the gradient at that point) and immediately starts dragging it — one undo step whether or
+## not the user drags further, mirroring EditTool's Vertex-mode edge-insert gesture.
+func _try_add_stop_on_line() -> bool:
+	if ctx.canvas == null:
+		return false
+	var fid := ctx.canvas.gradient_handle_face_id()
+	if fid == -1:
+		return false
+	var hit := ctx.canvas.pick_gradient_axis_at_cursor(fid)
+	if not hit["hit"]:
+		return false
+	var f := ctx.doc.faces.get_face(fid)
+	if f == null or f.gradient == null:
+		return false
+	ctx.begin_change()
+	_change_open = true
+	var t: float = hit["t"]
+	var color: Color = f.gradient.to_gradient().sample(t)
+	var idx := f.gradient.add_stop(t, color)
+	_stop_face_id = fid
+	_stop_ref = f.gradient.stops[idx]
+	_state = STOP
+	ctx.doc.emit_changed()
+	DebugLog.line("[paint] insert gradient stop on f%d" % fid)
+	return true
+
+
+## Drags the grabbed/inserted stop's offset to the live cursor position. Ignores jitter (the same
+## cell as the press) while the change hasn't opened yet, so a plain click-without-real-movement on
+## an existing stop still resolves to on_released's "open the color popup" branch instead of being
+## misread as a drag — CanvasView's pointer_dragged fires on every motion event, not gated on the
+## cell actually changing, unlike EditTool's integer-snapped vertex moves.
+func _drag_stop(cell: Vector2i) -> void:
+	if not _change_open and cell == _press_cell:
+		return
+	var f := ctx.doc.faces.get_face(_stop_face_id)
+	if f == null or f.gradient == null:
+		return
+	if not _change_open:
+		ctx.begin_change()
+		_change_open = true
+	var idx := f.gradient.stops.find(_stop_ref)
+	if idx == -1:
+		return
+	var t := f.gradient.axis_t(ctx.canvas.cursor_world())
+	f.gradient.set_stop(idx, t, _stop_ref.color)
 	ctx.doc.emit_changed()

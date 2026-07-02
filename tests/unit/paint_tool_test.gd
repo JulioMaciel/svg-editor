@@ -1,7 +1,9 @@
 extends "res://tests/framework/node_test_case.gd"
 ## PaintTool: flat paint (clears any gradient), gradient brush (creates from template+bbox, one
 ## undo step, same-kind repaint keeps geometry/replaces stops, different-kind repaint resets
-## geometry), gradient axis handle grab+drag (lazy undo), non-handle clicks still paint.
+## geometry), gradient axis handle grab+drag (lazy undo), non-handle clicks still paint. Also:
+## on-canvas stop editing (drag to move offset, click-no-drag to request a color popup, click
+## empty line to insert+drag, right-click to remove) and its precedence against the axis handle.
 
 
 func _setup() -> Dictionary:
@@ -171,6 +173,216 @@ func test_non_handle_click_falls_through_to_paint() -> void:
 	paint.on_pressed(Vector2i(3, 1), false)
 	assert_null(doc.faces.get_face(f).gradient)  # flat paint went through, not swallowed by the handle-grab check
 	assert_eq(doc.faces.get_face(f).fill, Color.GREEN)
+
+
+## A triangle with a gradient set directly (p0/p1 given explicitly, default stops RED@0/BLUE@1
+## unless overridden). With the canvas's default pan (60,60)/zoom(1)/cell_px(24).
+func _gradient_triangle_face(doc: AssetDocument, p0: Vector2, p1: Vector2, stops: Array = [[0.0, Color.RED], [1.0, Color.BLUE]]) -> int:
+	var f := _triangle_face(doc)
+	var fg := FaceGradient.new()
+	fg.p0 = p0
+	fg.p1 = p1
+	fg.stops.clear()
+	for pair in stops:
+		fg.add_stop(pair[0], pair[1])
+	doc.faces.set_gradient(f, fg)
+	return f
+
+
+func test_grab_existing_stop_drag_moves_offset_lazy_undo() -> void:
+	var s := _setup()
+	var paint: PaintTool = s["paint"]
+	var doc: AssetDocument = s["doc"]
+	var ctx: ToolContext = s["ctx"]
+	var canvas: CanvasView = s["canvas"]
+	var f := _gradient_triangle_face(doc, Vector2(0, 2), Vector2(4, 2))
+	canvas.set_gradient_handles(f)
+	var stop0_screen := Picker.gradient_stop_screen_points(doc, Vector2(60, 60), 1.0, 24.0, f)[0]
+	canvas.set_cursor_for_test(stop0_screen)
+	paint.on_pressed(Vector2i(0, 2), false)
+	assert_false(ctx.history.can_undo())  # grab alone opens nothing
+	canvas.set_cursor_for_test(stop0_screen + Vector2(48, 0))
+	paint.on_dragged(Vector2i(2, 2))
+	assert_true(ctx.history.can_undo())
+	assert_gt(doc.faces.get_face(f).gradient.stops[0].offset, 0.0)
+	paint.on_released(Vector2i(2, 2))
+	assert_true(ctx.history.can_undo())
+
+
+func test_grab_existing_stop_click_no_drag_requests_color_edit() -> void:
+	var s := _setup()
+	var paint: PaintTool = s["paint"]
+	var doc: AssetDocument = s["doc"]
+	var ctx: ToolContext = s["ctx"]
+	var canvas: CanvasView = s["canvas"]
+	var f := _gradient_triangle_face(doc, Vector2(0, 2), Vector2(4, 2))
+	canvas.set_gradient_handles(f)
+	var stop0_screen := Picker.gradient_stop_screen_points(doc, Vector2(60, 60), 1.0, 24.0, f)[0]
+	canvas.set_cursor_for_test(stop0_screen)
+	var requested: Array = []
+	paint.stop_color_edit_requested.connect(func(fid: int, idx: int) -> void: requested.append([fid, idx]))
+	paint.on_pressed(Vector2i(0, 2), false)
+	paint.on_released(Vector2i(0, 2))  # same cell as press -- on_dragged never fired, a plain click
+	assert_eq(requested, [[f, 0]])
+	assert_false(ctx.history.can_undo())
+	assert_eq(doc.faces.get_face(f).gradient.stops[0].offset, 0.0)
+
+
+func test_stop_drag_jitter_same_cell_does_not_open_change() -> void:
+	var s := _setup()
+	var paint: PaintTool = s["paint"]
+	var doc: AssetDocument = s["doc"]
+	var ctx: ToolContext = s["ctx"]
+	var canvas: CanvasView = s["canvas"]
+	var f := _gradient_triangle_face(doc, Vector2(0, 2), Vector2(4, 2))
+	canvas.set_gradient_handles(f)
+	var stop0_screen := Picker.gradient_stop_screen_points(doc, Vector2(60, 60), 1.0, 24.0, f)[0]
+	canvas.set_cursor_for_test(stop0_screen)
+	paint.on_pressed(Vector2i(0, 2), false)
+	paint.on_dragged(Vector2i(0, 2))  # same cell -- jitter, not a real drag
+	assert_false(ctx.history.can_undo())
+	var requested: Array = []
+	paint.stop_color_edit_requested.connect(func(fid: int, idx: int) -> void: requested.append([fid, idx]))
+	paint.on_released(Vector2i(0, 2))
+	assert_eq(requested, [[f, 0]])  # still resolves to a click, not a swallowed drag
+
+
+func test_click_empty_line_inserts_stop_with_interpolated_color_one_undo() -> void:
+	var s := _setup()
+	var paint: PaintTool = s["paint"]
+	var doc: AssetDocument = s["doc"]
+	var ctx: ToolContext = s["ctx"]
+	var canvas: CanvasView = s["canvas"]
+	var f := _gradient_triangle_face(doc, Vector2(0, 2), Vector2(4, 2))
+	canvas.set_gradient_handles(f)
+	var mid_screen := GridSnapper.world_to_screen(Vector2(2, 2), Vector2(60, 60), 1.0, 24.0)  # t=0.5 on the chord
+	canvas.set_cursor_for_test(mid_screen)
+	paint.on_pressed(Vector2i(2, 2), false)
+	var g := doc.faces.get_face(f).gradient
+	assert_eq(g.stops.size(), 3)
+	assert_true(ctx.history.can_undo())  # inserted -- one undo, even before release
+	var mid_stop := g.stops[1]
+	assert_lt(absf(mid_stop.offset - 0.5), 0.01)
+	assert_lt(absf(mid_stop.color.r - 0.5), 0.01)  # halfway RED -> BLUE
+	assert_lt(absf(mid_stop.color.b - 0.5), 0.01)
+	paint.on_released(Vector2i(2, 2))  # no further drag
+	assert_true(ctx.history.can_undo())
+
+
+func test_right_click_removes_a_stop() -> void:
+	var s := _setup()
+	var paint: PaintTool = s["paint"]
+	var doc: AssetDocument = s["doc"]
+	var ctx: ToolContext = s["ctx"]
+	var canvas: CanvasView = s["canvas"]
+	var f := _gradient_triangle_face(doc, Vector2(0, 2), Vector2(4, 2), [[0.0, Color.RED], [0.5, Color.GREEN], [1.0, Color.BLUE]])
+	canvas.set_gradient_handles(f)
+	var mid_stop_screen := Picker.gradient_stop_screen_points(doc, Vector2(60, 60), 1.0, 24.0, f)[1]
+	canvas.set_cursor_for_test(mid_stop_screen)
+	paint.on_secondary(Vector2i(2, 2))
+	assert_eq(doc.faces.get_face(f).gradient.stops.size(), 2)
+	assert_true(ctx.history.can_undo())
+
+
+func test_right_click_noop_below_two_stops() -> void:
+	var s := _setup()
+	var paint: PaintTool = s["paint"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	var f := _gradient_triangle_face(doc, Vector2(0, 2), Vector2(4, 2))  # exactly 2 stops
+	canvas.set_gradient_handles(f)
+	var stop0_screen := Picker.gradient_stop_screen_points(doc, Vector2(60, 60), 1.0, 24.0, f)[0]
+	canvas.set_cursor_for_test(stop0_screen)
+	paint.on_secondary(Vector2i(0, 2))
+	assert_eq(doc.faces.get_face(f).gradient.stops.size(), 2)
+
+
+func test_right_click_ignored_mid_drag() -> void:
+	var s := _setup()
+	var paint: PaintTool = s["paint"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	var f := _gradient_triangle_face(doc, Vector2(0, 2), Vector2(4, 2), [[0.0, Color.RED], [0.5, Color.GREEN], [1.0, Color.BLUE]])
+	canvas.set_gradient_handles(f)
+	var stop0_screen := Picker.gradient_stop_screen_points(doc, Vector2(60, 60), 1.0, 24.0, f)[0]
+	canvas.set_cursor_for_test(stop0_screen)
+	paint.on_pressed(Vector2i(0, 2), false)
+	canvas.set_cursor_for_test(stop0_screen + Vector2(24, 0))
+	paint.on_dragged(Vector2i(1, 2))  # now mid-drag, _state == STOP
+	var mid_stop_screen := Picker.gradient_stop_screen_points(doc, Vector2(60, 60), 1.0, 24.0, f)[1]
+	canvas.set_cursor_for_test(mid_stop_screen)
+	paint.on_secondary(Vector2i(2, 2))  # ignored -- still mid-gesture
+	assert_eq(doc.faces.get_face(f).gradient.stops.size(), 3)
+	paint.on_released(Vector2i(2, 2))
+
+
+func test_cancel_mid_stop_drag_closes_open_change() -> void:
+	var s := _setup()
+	var paint: PaintTool = s["paint"]
+	var doc: AssetDocument = s["doc"]
+	var ctx: ToolContext = s["ctx"]
+	var canvas: CanvasView = s["canvas"]
+	var f := _gradient_triangle_face(doc, Vector2(0, 2), Vector2(4, 2))
+	canvas.set_gradient_handles(f)
+	var stop0_screen := Picker.gradient_stop_screen_points(doc, Vector2(60, 60), 1.0, 24.0, f)[0]
+	canvas.set_cursor_for_test(stop0_screen)
+	paint.on_pressed(Vector2i(0, 2), false)
+	canvas.set_cursor_for_test(stop0_screen + Vector2(24, 0))
+	paint.on_dragged(Vector2i(1, 2))
+	assert_true(ctx.history.can_undo())
+	var had_gesture := paint.cancel()
+	assert_true(had_gesture)
+	assert_true(ctx.history.can_undo())
+
+
+func test_drag_stop_after_face_deleted_does_not_crash() -> void:
+	var s := _setup()
+	var paint: PaintTool = s["paint"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	var f := _gradient_triangle_face(doc, Vector2(0, 2), Vector2(4, 2))
+	canvas.set_gradient_handles(f)
+	var stop0_screen := Picker.gradient_stop_screen_points(doc, Vector2(60, 60), 1.0, 24.0, f)[0]
+	canvas.set_cursor_for_test(stop0_screen)
+	paint.on_pressed(Vector2i(0, 2), false)
+	doc.faces.remove(f)  # face deleted mid-gesture
+	canvas.set_cursor_for_test(stop0_screen + Vector2(24, 0))
+	paint.on_dragged(Vector2i(1, 2))  # must not crash
+	paint.on_released(Vector2i(1, 2))
+	assert_true(true)
+
+
+func test_precedence_stop_grab_wins_over_axis_handle_when_stop_at_offset_zero() -> void:
+	var s := _setup()
+	var paint: PaintTool = s["paint"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	var f := _gradient_triangle_face(doc, Vector2(0, 2), Vector2(4, 2))  # stop at offset 0.0 sits at p0
+	canvas.set_gradient_handles(f)
+	var stop0_screen := Picker.gradient_stop_screen_points(doc, Vector2(60, 60), 1.0, 24.0, f)[0]
+	canvas.set_cursor_for_test(stop0_screen)
+	var requested: Array = []
+	paint.stop_color_edit_requested.connect(func(fid: int, idx: int) -> void: requested.append([fid, idx]))
+	paint.on_pressed(Vector2i(0, 2), false)
+	paint.on_released(Vector2i(0, 2))
+	assert_eq(requested, [[f, 0]])  # resolved as a STOP click, not an axis-handle grab
+
+
+func test_axis_handle_still_grabbable_at_raw_p0_point() -> void:
+	var s := _setup()
+	var paint: PaintTool = s["paint"]
+	var doc: AssetDocument = s["doc"]
+	var ctx: ToolContext = s["ctx"]
+	var canvas: CanvasView = s["canvas"]
+	var f := _gradient_triangle_face(doc, Vector2(0, 2), Vector2(4, 2))
+	canvas.set_gradient_handles(f)
+	var raw_p0_screen := GridSnapper.world_to_screen(Vector2(0, 2), Vector2(60, 60), 1.0, 24.0)
+	canvas.set_cursor_for_test(raw_p0_screen)  # exactly on p0, NOT the nudged stop marker
+	paint.on_pressed(Vector2i(0, 2), false)
+	canvas.set_cursor_for_test(raw_p0_screen + Vector2(24, 0))
+	paint.on_dragged(Vector2i(1, 2))
+	assert_true(ctx.history.can_undo())
+	assert_ne(doc.faces.get_face(f).gradient.p0, Vector2(0, 2))  # axis handle actually moved
 
 
 func test_edge_paint_stays_flat_regardless_of_paint_mode() -> void:

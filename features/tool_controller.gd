@@ -88,6 +88,11 @@ func edit_tool() -> EditTool:
 	return _edit
 
 
+## The PaintTool instance, so the shell can listen for stop_color_edit_requested.
+func paint_tool() -> PaintTool:
+	return _paint
+
+
 ## Deactivates the current tool and sets active_id to -1 (no tool selected).
 func deactivate_all() -> void:
 	if _active != null:
