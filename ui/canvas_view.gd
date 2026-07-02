@@ -195,6 +195,22 @@ func pick_gradient_handle_at_cursor(face_id: int) -> Dictionary:
 	return Picker.nearest_gradient_handle(_doc, _cursor_screen, _pan, _zoom, _base_cell_px, PICK_TOL, face_id)
 
 
+## Hit-tests the last cursor position against `face_id`'s gradient stop markers only.
+## Returns `{"stop_idx": int}` (-1 if none in range).
+func pick_gradient_stop_at_cursor(face_id: int) -> Dictionary:
+	if _doc == null:
+		return {"stop_idx": -1}
+	return Picker.nearest_gradient_stop(_doc, _cursor_screen, _pan, _zoom, _base_cell_px, PICK_TOL, face_id)
+
+
+## Hit-tests the last cursor position against `face_id`'s gradient axis line (for on-canvas
+## "click empty space on the line to add a stop"). Returns `{"hit": bool, "t": float}`.
+func pick_gradient_axis_at_cursor(face_id: int) -> Dictionary:
+	if _doc == null:
+		return {"hit": false, "t": 0.0}
+	return Picker.gradient_axis_hit(_doc, _cursor_screen, _pan, _zoom, _base_cell_px, PICK_TOL, face_id)
+
+
 ## Test seam: position the cursor (screen px) so pick_at_cursor* can be driven headlessly.
 func set_cursor_for_test(screen: Vector2) -> void:
 	_cursor_screen = screen
@@ -752,8 +768,10 @@ func _draw_curve_handles() -> void:
 
 
 ## Gradient axis handle(s) for the face set by `set_gradient_handles` (-1: nothing to draw): a
-## guide line from p0 to p1, a dot at each, and — for RADIAL — a faint circle at p0's radius so
-## the affected area is visible at a glance.
+## guide line from p0 to p1, a dot at each, a faint circle at p0's radius for RADIAL, and one
+## color-swatch marker per stop (nudged off the line via Picker.gradient_stop_screen_points so it
+## never coincides with the p0/p1 handle dots — see PICK_TOL-scoped hit-testing) with a thin tick
+## connecting it back to its point on the line.
 func _draw_gradient_handles() -> void:
 	if _gradient_handle_face_id == -1:
 		return
@@ -768,6 +786,13 @@ func _draw_gradient_handles() -> void:
 		draw_arc(p0_screen, p0_screen.distance_to(p1_screen), 0.0, TAU, 32, ThemeProvider.COLOR_GRADIENT_RADIUS_GUIDE, 1.0)
 	for p in fg.handle_points():
 		draw_circle(_world_screen(p), 4.0, ThemeProvider.COLOR_GRADIENT_HANDLE)
+	var stop_screens := Picker.gradient_stop_screen_points(_doc, _pan, _zoom, _base_cell_px, _gradient_handle_face_id)
+	for i in fg.stops.size():
+		var on_line := _world_screen(fg.point_at(fg.stops[i].offset))
+		draw_line(on_line, stop_screens[i], ThemeProvider.COLOR_GRADIENT_HANDLE_LINE, 1.0)
+		var stop_color := fg.stops[i].color
+		draw_circle(stop_screens[i], 5.0, Color(stop_color.r, stop_color.g, stop_color.b, 1.0))
+		draw_arc(stop_screens[i], 5.0, 0.0, TAU, 16, ThemeProvider.COLOR_GRADIENT_STOP_OUTLINE, 1.5)
 
 
 ## A hollow ghost handle with a "+" at the cell where a press would drop a new vertex — shown while

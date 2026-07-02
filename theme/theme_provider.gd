@@ -29,6 +29,7 @@ const COLOR_CURVE_HANDLE_LINE := Color(1.0, 0.878, 0.4, 0.55)  # anchor->handle 
 const COLOR_GRADIENT_HANDLE := Color("c792ea")       # gradient axis endpoint handle (Paint tool)
 const COLOR_GRADIENT_HANDLE_LINE := Color(0.78, 0.57, 0.92, 0.55)  # p0->p1 axis guide line
 const COLOR_GRADIENT_RADIUS_GUIDE := Color(0.78, 0.57, 0.92, 0.3)  # radial-gradient radius circle
+const COLOR_GRADIENT_STOP_OUTLINE := Color(0.0, 0.0, 0.0, 0.85)  # ring around a stop's color swatch
 const COLOR_PANEL_BG := Color("232428")
 const COLOR_TEXT := Color("c8ccd4")
 const COLOR_TEXT_BRIGHT := Color("eceef2")
