@@ -109,6 +109,43 @@ func test_nearest_curve_handle_respects_scope() -> void:
 	assert_eq(hit["edge_id"], -1)
 
 
+func test_nearest_gradient_handle_hits_p0_and_p1() -> void:
+	var doc := AssetDocument.new()
+	var a := doc.vertices.add(Vector2i(0, 0))
+	var b := doc.vertices.add(Vector2i(4, 0))
+	var c := doc.vertices.add(Vector2i(4, 4))
+	var f := doc.faces.add(PackedInt32Array([a, b, c]), doc.layers.order()[0], Color.WHITE)
+	var fg := FaceGradient.new()
+	fg.p0 = Vector2(1, 1)  # screen (24,24)
+	fg.p1 = Vector2(3, 1)  # screen (72,24)
+	doc.faces.set_gradient(f, fg)
+	var hit0 := Picker.nearest_gradient_handle(doc, Vector2(24, 24), Vector2.ZERO, 1.0, 24.0, 9.0, f)
+	assert_eq(hit0["handle_idx"], 0)
+	var hit1 := Picker.nearest_gradient_handle(doc, Vector2(72, 24), Vector2.ZERO, 1.0, 24.0, 9.0, f)
+	assert_eq(hit1["handle_idx"], 1)
+
+
+func test_nearest_gradient_handle_miss_returns_minus_one() -> void:
+	var doc := AssetDocument.new()
+	var a := doc.vertices.add(Vector2i(0, 0))
+	var b := doc.vertices.add(Vector2i(4, 0))
+	var c := doc.vertices.add(Vector2i(4, 4))
+	var f := doc.faces.add(PackedInt32Array([a, b, c]), doc.layers.order()[0], Color.WHITE)
+	doc.faces.set_gradient(f, FaceGradient.new())
+	var hit := Picker.nearest_gradient_handle(doc, Vector2(500, 500), Vector2.ZERO, 1.0, 24.0, 9.0, f)
+	assert_eq(hit["handle_idx"], -1)
+
+
+func test_nearest_gradient_handle_no_gradient_returns_minus_one() -> void:
+	var doc := AssetDocument.new()
+	var a := doc.vertices.add(Vector2i(0, 0))
+	var b := doc.vertices.add(Vector2i(4, 0))
+	var c := doc.vertices.add(Vector2i(4, 4))
+	var f := doc.faces.add(PackedInt32Array([a, b, c]), doc.layers.order()[0], Color.WHITE)
+	var hit := Picker.nearest_gradient_handle(doc, Vector2(0, 0), Vector2.ZERO, 1.0, 24.0, 9.0, f)
+	assert_eq(hit["handle_idx"], -1)
+
+
 func test_nearest_curve_handle_cubic_returns_both_endpoint_anchored_handles() -> void:
 	var doc := AssetDocument.new()
 	var a := doc.vertices.add(Vector2i(0, 0))

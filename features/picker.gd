@@ -122,6 +122,25 @@ static func nearest_curve_handle(doc: AssetDocument, screen: Vector2, pan: Vecto
 	return best
 
 
+## Nearest gradient axis handle (p0/p1) of `face_id`'s FaceGradient within `tol` screen px, or
+## `{"handle_idx": -1}`. Scoped to a single face — the Paint tool only ever shows one face's
+## gradient handles at a time, unlike Curve mode's multi-edge scope.
+static func nearest_gradient_handle(doc: AssetDocument, screen: Vector2, pan: Vector2, zoom: float, cell_px: float, tol: float, face_id: int) -> Dictionary:
+	var f := doc.faces.get_face(face_id)
+	if f == null or f.gradient == null:
+		return {"handle_idx": -1}
+	var best_d := tol
+	var best := {"handle_idx": -1}
+	var pts := f.gradient.handle_points()
+	for i in pts.size():
+		var p := GridSnapper.world_to_screen(pts[i], pan, zoom, cell_px)
+		var d := p.distance_to(screen)
+		if d <= best_d:
+			best_d = d
+			best = {"handle_idx": i}
+	return best
+
+
 static func topmost_face(doc: AssetDocument, screen: Vector2, pan: Vector2, zoom: float, cell_px: float) -> int:
 	var hit := -1
 	for layer_id in doc.layers.order():

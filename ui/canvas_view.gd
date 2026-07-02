@@ -187,6 +187,14 @@ func pick_curve_handle_at_cursor(scope_edge_ids: Array[int]) -> Dictionary:
 	return Picker.nearest_curve_handle(_doc, _cursor_screen, _pan, _zoom, _base_cell_px, PICK_TOL, scope_edge_ids)
 
 
+## Hit-tests the last cursor position against `face_id`'s gradient axis handle(s) only.
+## Returns `{"handle_idx": int}` (-1 if none in range).
+func pick_gradient_handle_at_cursor(face_id: int) -> Dictionary:
+	if _doc == null:
+		return {"handle_idx": -1}
+	return Picker.nearest_gradient_handle(_doc, _cursor_screen, _pan, _zoom, _base_cell_px, PICK_TOL, face_id)
+
+
 ## Test seam: position the cursor (screen px) so pick_at_cursor* can be driven headlessly.
 func set_cursor_for_test(screen: Vector2) -> void:
 	_cursor_screen = screen
