@@ -174,6 +174,88 @@ func test_reference_image_never_exported() -> void:
 	assert_false(svg.contains(doc.reference.png_b64))
 
 
+func test_no_gradient_faces_omits_defs_block() -> void:
+	var doc := _square_doc()
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(2, 0))
+	var v3 := doc.vertices.add(Vector2i(2, 2))
+	doc.faces.add(PackedInt32Array([v1, v2, v3]), doc.layers.order()[0], Color.RED)
+	var svg := SvgExporter.to_svg(doc)
+	assert_false(svg.contains("<defs>"))
+
+
+func test_linear_gradient_face_emits_defs_and_fill_url() -> void:
+	var doc := _square_doc()
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(2, 0))
+	var v3 := doc.vertices.add(Vector2i(2, 2))
+	var fid := doc.faces.add(PackedInt32Array([v1, v2, v3]), doc.layers.order()[0], Color.WHITE)
+	var fg := FaceGradient.make_default(FaceGradient.Kind.LINEAR, [], Rect2(Vector2.ZERO, Vector2(2, 2)))
+	doc.faces.set_gradient(fid, fg)
+	var svg := SvgExporter.to_svg(doc)
+	assert_contains(svg, "<defs>")
+	assert_contains(svg, '<linearGradient id="grad%d" gradientUnits="userSpaceOnUse"' % fid)
+	assert_contains(svg, 'fill="url(#grad%d)"' % fid)
+	assert_false(svg.contains("fill-opacity"))
+	# axis scaled by px_per_cell (10): p0=(0,1) -> x1=0,y1=10 ; p1=(2,1) -> x2=20,y2=10
+	assert_contains(svg, 'x1="0" y1="10" x2="20" y2="10"')
+
+
+func test_radial_gradient_face_emits_cx_cy_r() -> void:
+	var doc := _square_doc()
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(2, 0))
+	var v3 := doc.vertices.add(Vector2i(2, 2))
+	var fid := doc.faces.add(PackedInt32Array([v1, v2, v3]), doc.layers.order()[0], Color.WHITE)
+	var fg := FaceGradient.make_default(FaceGradient.Kind.RADIAL, [], Rect2(Vector2.ZERO, Vector2(2, 2)))
+	doc.faces.set_gradient(fid, fg)
+	var svg := SvgExporter.to_svg(doc)
+	assert_contains(svg, '<radialGradient id="grad%d" gradientUnits="userSpaceOnUse"' % fid)
+	assert_contains(svg, 'cx="10" cy="10" r="10"')  # center (1,1)*10, radius 1*10
+
+
+func test_gradient_alpha_stop_emits_stop_opacity() -> void:
+	var doc := _square_doc()
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(2, 0))
+	var v3 := doc.vertices.add(Vector2i(2, 2))
+	var fid := doc.faces.add(PackedInt32Array([v1, v2, v3]), doc.layers.order()[0], Color.WHITE)
+	var fg := FaceGradient.new()
+	fg.stops.clear()
+	fg.add_stop(0.0, Color(1, 0, 0, 1))
+	fg.add_stop(1.0, Color(0, 0, 1, 0.0))
+	doc.faces.set_gradient(fid, fg)
+	var svg := SvgExporter.to_svg(doc)
+	assert_contains(svg, 'stop-color="#ff0000" stop-opacity="1.0"')
+	assert_contains(svg, 'stop-color="#0000ff" stop-opacity="0.0"')
+
+
+func test_curved_face_with_gradient_also_uses_fill_url() -> void:
+	var doc := _square_doc()
+	doc.curved_faces = true
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(2, 0))
+	var v3 := doc.vertices.add(Vector2i(2, 2))
+	var fid := doc.faces.add(PackedInt32Array([v1, v2, v3]), doc.layers.order()[0], Color.WHITE)
+	doc.faces.set_gradient(fid, FaceGradient.make_default(FaceGradient.Kind.LINEAR, [], Rect2(Vector2.ZERO, Vector2(2, 2))))
+	var svg := SvgExporter.to_svg(doc)
+	assert_contains(svg, "<path")
+	assert_contains(svg, 'fill="url(#grad%d)"' % fid)
+
+
+func test_gradient_svg_parses_in_godot() -> void:
+	var doc := _square_doc()
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(2, 0))
+	var v3 := doc.vertices.add(Vector2i(2, 2))
+	var fid := doc.faces.add(PackedInt32Array([v1, v2, v3]), doc.layers.order()[0], Color.WHITE)
+	doc.faces.set_gradient(fid, FaceGradient.make_default(FaceGradient.Kind.RADIAL, [], Rect2(Vector2.ZERO, Vector2(2, 2))))
+	var img := Image.new()
+	var err := img.load_svg_from_string(SvgExporter.to_svg(doc), 1.0)
+	assert_eq(err, OK)
+	assert_gt(img.get_width(), 0)
+
+
 func test_hidden_layer_skipped() -> void:
 	var doc := _square_doc()
 	var layer := doc.layers.order()[0]

@@ -12,13 +12,16 @@ static func to_svg(doc: AssetDocument) -> String:
 	var lines: Array[String] = []
 	lines.append('<?xml version="1.0" encoding="UTF-8"?>')
 	lines.append('<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="%d" height="%d" viewBox="0 0 %d %d">' % [size_px, size_px, size_px, size_px])
+	var defs := _gradient_defs(doc)
+	if not defs.is_empty():
+		lines.append(defs)
 	for layer_id in doc.layers.order():
 		var layer := doc.layers.get_layer(layer_id)
 		if layer == null or not layer.visible:
 			continue
 		lines.append('  <g inkscape:groupmode="layer" id="layer%d" inkscape:label="%s">' % [layer_id, _escape(layer.name)])
 		for fid in doc.faces.ids_in_layer(layer_id):
-			lines.append(_face_svg(doc, doc.faces.get_face(fid)))
+			lines.append(_face_svg(doc, doc.faces.get_face(fid), fid))
 		for eid in doc.edges.ids_in_layer(layer_id):
 			lines.append(_edge_svg(doc, eid, doc.edges.get_edge(eid)))
 		lines.append('  </g>')
@@ -26,13 +29,47 @@ static func to_svg(doc: AssetDocument) -> String:
 	return "\n".join(lines) + "\n"
 
 
-static func _face_svg(doc: AssetDocument, f: FaceData) -> String:
+## One `<linearGradient>`/`<radialGradient>` per gradient-filled face across all VISIBLE layers,
+## wrapped in a single `<defs>` — omitted entirely (empty string) if no face has a gradient, so
+## pre-feature documents export byte-identical SVG.
+static func _gradient_defs(doc: AssetDocument) -> String:
+	var defs: Array[String] = []
+	for layer_id in doc.layers.order():
+		var layer := doc.layers.get_layer(layer_id)
+		if layer == null or not layer.visible:
+			continue
+		for fid in doc.faces.ids_in_layer(layer_id):
+			var f := doc.faces.get_face(fid)
+			if f.gradient != null:
+				defs.append(_gradient_def_svg(doc, fid, f.gradient))
+	if defs.is_empty():
+		return ""
+	return "  <defs>\n" + "\n".join(defs) + "\n  </defs>"
+
+
+static func _gradient_def_svg(doc: AssetDocument, fid: int, fg: FaceGradient) -> String:
+	var scale := float(doc.px_per_cell)
+	var stop_lines: Array[String] = []
+	for s in fg.stops:
+		stop_lines.append('      <stop offset="%s" stop-color="%s" stop-opacity="%s" />' % [_fmt_num(s.offset), _rgb(s.color), _alpha(s.color)])
+	var stops := "\n".join(stop_lines)
+	if fg.kind == FaceGradient.Kind.RADIAL:
+		var radius := fg.p0.distance_to(fg.p1) * scale
+		return '    <radialGradient id="grad%d" gradientUnits="userSpaceOnUse" cx="%s" cy="%s" r="%s">\n%s\n    </radialGradient>' % [
+			fid, _fmt_num(fg.p0.x * scale), _fmt_num(fg.p0.y * scale), _fmt_num(radius), stops]
+	return '    <linearGradient id="grad%d" gradientUnits="userSpaceOnUse" x1="%s" y1="%s" x2="%s" y2="%s">\n%s\n    </linearGradient>' % [
+		fid, _fmt_num(fg.p0.x * scale), _fmt_num(fg.p0.y * scale), _fmt_num(fg.p1.x * scale), _fmt_num(fg.p1.y * scale), stops]
+
+
+static func _face_svg(doc: AssetDocument, f: FaceData, fid: int) -> String:
 	if doc.curved_faces:
-		return _curved_face_svg(doc, f)
+		return _curved_face_svg(doc, f, fid)
 	var pts: Array[String] = []
 	for vid in f.loop:
 		var p := doc.vertices.get_pos(vid)
 		pts.append("%d,%d" % [p.x * doc.px_per_cell, p.y * doc.px_per_cell])
+	if f.gradient != null:
+		return '    <polygon points="%s" fill="url(#grad%d)" />' % [" ".join(pts), fid]
 	return '    <polygon points="%s" fill="%s" fill-opacity="%s" />' % [" ".join(pts), _rgb(f.fill), _alpha(f.fill)]
 
 
@@ -40,7 +77,7 @@ static func _face_svg(doc: AssetDocument, f: FaceData) -> String:
 ## own command (straight "L" or a bowed "Q"/"C"), oriented to match the loop's walk direction, so
 ## a curved edge's bulge appears in the fill too. Falls back to a straight "L" for a loop side with
 ## no matching edge (shouldn't happen for app-authored shapes, but keeps this defensive).
-static func _curved_face_svg(doc: AssetDocument, f: FaceData) -> String:
+static func _curved_face_svg(doc: AssetDocument, f: FaceData, fid: int) -> String:
 	var n := f.loop.size()
 	var scale := float(doc.px_per_cell)
 	var start := doc.vertices.get_pos(int(f.loop[0]))
@@ -58,6 +95,8 @@ static func _curved_face_svg(doc: AssetDocument, f: FaceData) -> String:
 		var pb_pos := Vector2(doc.vertices.get_pos(e.b))
 		parts.append(e.oriented_svg_tail(va, pa_pos, pb_pos, scale))
 	parts.append("Z")
+	if f.gradient != null:
+		return '    <path d="%s" fill="url(#grad%d)" />' % [" ".join(parts), fid]
 	return '    <path d="%s" fill="%s" fill-opacity="%s" />' % [" ".join(parts), _rgb(f.fill), _alpha(f.fill)]
 
 
