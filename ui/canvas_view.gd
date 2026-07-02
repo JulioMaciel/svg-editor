@@ -27,6 +27,7 @@ var _doc: AssetDocument
 var _selection: SelectionModel
 var _texture_library: TextureLibrary  # marker-color -> recipe lookup; null = no textured faces
 var _texture_baker: TextureBaker
+var _gradient_baker: GradientBaker
 var _base_cell_px := BASE_CELL_PX
 var _pan := Vector2(60, 60)
 var _zoom := 1.0
@@ -75,6 +76,10 @@ var _line_cursor := Vector2i.ZERO
 # while the cursor travels off the chord toward the handle itself.
 var _handle_edge_id := -1
 
+# Gradient handle overlay: the one face (if any) whose gradient axis handles are shown/grabbable
+# right now — set by the Paint tool while hovering/dragging a gradient-filled face.
+var _gradient_handle_face_id := -1
+
 
 func _ready() -> void:
 	texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED  # so a textured face's UVs (which can run past 1.0) tile
@@ -94,6 +99,21 @@ func set_texture_resolver(library: TextureLibrary, baker: TextureBaker) -> void:
 
 
 func _on_texture_baked(_recipe_id: int) -> void:
+	queue_redraw()
+
+
+## Wires a GradientBaker so a gradient-filled face renders its native GradientTexture2D pattern.
+## Redraws once a texture's Image lands (GradientBaker.changed).
+func set_gradient_baker(baker: GradientBaker) -> void:
+	if _gradient_baker != null and _gradient_baker.changed.is_connected(_on_gradient_baked):
+		_gradient_baker.changed.disconnect(_on_gradient_baked)
+	_gradient_baker = baker
+	if _gradient_baker != null:
+		_gradient_baker.changed.connect(_on_gradient_baked)
+	queue_redraw()
+
+
+func _on_gradient_baked() -> void:
 	queue_redraw()
 
 
@@ -310,6 +330,24 @@ func curve_handle_edge_id() -> int:
 	return _handle_edge_id
 
 
+## The one face whose gradient axis handles should be drawn/grabbable right now (-1 for none).
+## Set by the Paint tool on hover while its gradient brush is active.
+func set_gradient_handles(face_id: int) -> void:
+	if face_id == _gradient_handle_face_id:
+		return
+	_gradient_handle_face_id = face_id
+	queue_redraw()
+
+
+func clear_gradient_handles() -> void:
+	set_gradient_handles(-1)
+
+
+## Test seam: which face (if any) currently has its gradient handles shown.
+func gradient_handle_face_id() -> int:
+	return _gradient_handle_face_id
+
+
 ## Whether vertex handles are drawn (hidden in Face mode to reduce clutter).
 func set_show_vertices(show_handles: bool) -> void:
 	if show_handles == _show_vertices:
@@ -485,6 +523,7 @@ func _draw() -> void:
 	_draw_edges()
 	_draw_vertices()
 	_draw_curve_handles()
+	_draw_gradient_handles()
 	_draw_insert_preview()
 	_draw_shape_preview()
 	_draw_fill_preview()
@@ -584,7 +623,7 @@ func _draw_faces() -> void:
 			var pts := _face_points(f)
 			if pts.size() < 3:
 				continue
-			_draw_face_fill(f, pts)
+			_draw_face_fill(f, pts, fid)
 			if _hover_kind == SelectionModel.Kind.FACE and _hover_id == fid:
 				draw_colored_polygon(pts, ThemeProvider.COLOR_FACE_HOVER)
 				var hovered_loop: PackedVector2Array = pts.duplicate()
@@ -596,10 +635,15 @@ func _draw_faces() -> void:
 				draw_polyline(closed, ThemeProvider.COLOR_FACE_SELECTED_OUTLINE, 2.0)
 
 
-## The face's flat fill, or — if `f.fill` matches a registered TextureLibrary marker color — the
-## recipe's baked procedural pattern (falls back to the flat marker color while that recipe's
-## first bake is still in flight; see TextureBaker).
-func _draw_face_fill(f: FaceData, pts: PackedVector2Array) -> void:
+## The face's gradient pattern (if `f.gradient` is set), else its flat fill, or — if `f.fill`
+## matches a registered TextureLibrary marker color — the recipe's baked procedural pattern
+## (falls back to the flat marker color while that recipe's first bake is still in flight; see
+## TextureBaker). Gradient and texture-marker are mutually exclusive — gradient wins.
+func _draw_face_fill(f: FaceData, pts: PackedVector2Array, fid: int) -> void:
+	if f.gradient != null and _gradient_baker != null:
+		var gtex := _gradient_baker.get_texture(fid, f.gradient)
+		draw_colored_polygon(pts, Color.WHITE, _gradient_uvs(pts, f.gradient), gtex)
+		return
 	var recipe: TextureRecipe = _texture_library.recipe_for_color(f.fill) if _texture_library != null else null
 	if recipe == null or _texture_baker == null:
 		draw_colored_polygon(pts, f.fill)
@@ -620,6 +664,15 @@ func _face_uvs(pts: PackedVector2Array, recipe: TextureRecipe) -> PackedVector2A
 	var tiling := maxf(recipe.tiling, 0.0001)
 	for p in pts:
 		uvs.append((_screen_to_world(p) * px_per_cell) / tiling)
+	return uvs
+
+
+## UV per boundary point for a gradient fill — projects each point's world (grid-cell) position
+## through the gradient's own axis/center-radius math.
+func _gradient_uvs(pts: PackedVector2Array, fg: FaceGradient) -> PackedVector2Array:
+	var uvs := PackedVector2Array()
+	for p in pts:
+		uvs.append(fg.uv_for(_screen_to_world(p)))
 	return uvs
 
 
@@ -688,6 +741,25 @@ func _draw_curve_handles() -> void:
 		draw_line((a_screen + b_screen) * 0.5, _world_screen(pts[0]), ThemeProvider.COLOR_CURVE_HANDLE_LINE, 1.0)
 	for p in pts:
 		draw_circle(_world_screen(p), 4.0, ThemeProvider.COLOR_CURVE_HANDLE)
+
+
+## Gradient axis handle(s) for the face set by `set_gradient_handles` (-1: nothing to draw): a
+## guide line from p0 to p1, a dot at each, and — for RADIAL — a faint circle at p0's radius so
+## the affected area is visible at a glance.
+func _draw_gradient_handles() -> void:
+	if _gradient_handle_face_id == -1:
+		return
+	var f := _doc.faces.get_face(_gradient_handle_face_id)
+	if f == null or f.gradient == null:
+		return
+	var fg := f.gradient
+	var p0_screen := _world_screen(fg.p0)
+	var p1_screen := _world_screen(fg.p1)
+	draw_line(p0_screen, p1_screen, ThemeProvider.COLOR_GRADIENT_HANDLE_LINE, 1.0)
+	if fg.kind == FaceGradient.Kind.RADIAL:
+		draw_arc(p0_screen, p0_screen.distance_to(p1_screen), 0.0, TAU, 32, ThemeProvider.COLOR_GRADIENT_RADIUS_GUIDE, 1.0)
+	for p in fg.handle_points():
+		draw_circle(_world_screen(p), 4.0, ThemeProvider.COLOR_GRADIENT_HANDLE)
 
 
 ## A hollow ghost handle with a "+" at the cell where a press would drop a new vertex — shown while

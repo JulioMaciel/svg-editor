@@ -119,6 +119,26 @@ func test_set_texture_resolver_is_safe_to_call() -> void:
 	assert_true(true)
 
 
+func test_set_gradient_baker_is_safe_to_call() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())
+	c.set_gradient_baker(GradientBaker.new())
+	c.set_gradient_baker(null)  # safe to clear too
+	assert_true(true)
+
+
+func test_gradient_handles_set_and_clear() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())
+	assert_eq(c.gradient_handle_face_id(), -1)
+	c.set_gradient_handles(3)
+	assert_eq(c.gradient_handle_face_id(), 3)
+	c.clear_gradient_handles()
+	assert_eq(c.gradient_handle_face_id(), -1)
+
+
 func test_curved_faces_off_uses_straight_corners() -> void:
 	var c := CanvasView.new()
 	_mount(c)
