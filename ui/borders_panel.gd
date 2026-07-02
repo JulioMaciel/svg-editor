@@ -132,8 +132,14 @@ class _NoneRow extends HBoxContainer:
 
 
 ## A small horizontal line drawn at the style's own color/width, so the row preview matches what
-## painting with it will actually look like on canvas.
+## painting with it will actually look like on canvas. `roughness`/`bowing` are authored in grid
+## cells (see SketchStroke) — CELL_PX converts the sample line to/from cell-space around the call
+## into SketchStroke.passes() the same way CanvasView's world/screen conversion does, so a style's
+## wobble reads at roughly the same amplitude here as it will on an actual edge (feeding raw
+## preview pixels straight into SketchStroke made cell-scale jitter look nearly flat).
 class _Preview extends Control:
+	const CELL_PX := 24.0  # matches CanvasView.BASE_CELL_PX
+
 	var color := Color.WHITE
 	var width := 2
 	var roughness := 0.0
@@ -150,9 +156,14 @@ class _Preview extends Control:
 		if roughness <= 0.0 and bowing <= 0.0:
 			draw_line(Vector2(4, y), Vector2(size.x - 4, y), color, float(width))
 			return
-		var base := PackedVector2Array([Vector2(4, y), Vector2(size.x - 4, y)])
+		var span_cells := (size.x - 8.0) / CELL_PX
+		var base := PackedVector2Array([Vector2.ZERO, Vector2(span_cells, 0.0)])
 		for pts in SketchStroke.passes(base, roughness, bowing, sketch_passes, seed_id):
-			draw_polyline(pts, color, float(width))
+			var screen_pts := PackedVector2Array()
+			screen_pts.resize(pts.size())
+			for i in pts.size():
+				screen_pts[i] = Vector2(4.0 + pts[i].x * CELL_PX, y + pts[i].y * CELL_PX)
+			draw_polyline(screen_pts, color, float(width))
 
 
 ## One style row: a full-width line preview (its color/width sample) with a floating delete button
