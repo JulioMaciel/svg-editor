@@ -9,6 +9,7 @@ extends PanelContainer
 signal action_selected(btn: int)
 signal settings_requested
 signal add_options_requested(global_rect: Rect2)  ## right-click on Add -> open the shape picker
+signal canvas_size_requested(global_rect: Rect2)  ## click on Canvas Size -> open the size picker
 
 enum Btn { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT, REFERENCE, LINE }
 
@@ -57,6 +58,12 @@ func _ready() -> void:
 	vb.add_child(spacer)
 
 	vb.add_child(HSeparator.new())
+	var resize := ToolButton.new()
+	resize.setup(ToolButton.Glyph.RESIZE, "Size", PackedStringArray(), "Change canvas size (rescales content to fit)")
+	resize.toggle_mode = false  # momentary action, not a tool toggle (kept out of the ButtonGroup)
+	resize.pressed.connect(func() -> void: canvas_size_requested.emit(resize.get_global_rect()))
+	vb.add_child(resize)
+
 	var gear := ToolButton.new()
 	gear.setup(ToolButton.Glyph.SETTINGS, "Keys", PackedStringArray(), "Edit keyboard shortcuts")
 	gear.toggle_mode = false  # momentary action, not a tool toggle (kept out of the ButtonGroup)

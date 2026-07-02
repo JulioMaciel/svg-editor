@@ -57,6 +57,7 @@ var _border_lib_dirty := false
 var _border_autosave_timer: Timer
 var _color_popup: ColorEditPopup
 var _shape_picker: ShapePickerPopup
+var _canvas_size_popup: CanvasSizePopup
 var _shortcuts_dialog: ShortcutsDialog
 var _settings_dialog: SettingsDialog
 var _name_label := Label.new()
@@ -186,6 +187,10 @@ func _build_ui() -> void:
 	add_child(_shape_picker)
 	_shape_picker.shape_chosen.connect(_on_shape_chosen)
 
+	_canvas_size_popup = CanvasSizePopup.new()
+	add_child(_canvas_size_popup)
+	_canvas_size_popup.size_chosen.connect(_on_canvas_size_chosen)
+
 	_shortcuts_dialog = ShortcutsDialog.new()
 	add_child(_shortcuts_dialog)
 	_shortcuts_dialog.setup(_shortcuts)
@@ -213,6 +218,7 @@ func _build_ui() -> void:
 	_toolbar.action_selected.connect(_on_toolbar)
 	_toolbar.settings_requested.connect(_open_settings)
 	_toolbar.add_options_requested.connect(_open_shape_picker)
+	_toolbar.canvas_size_requested.connect(_open_canvas_size_popup)
 	_toolbar.refresh_keycaps(_shortcuts)
 	_colors.set_defaults(
 		Settings.get_color(SettingsKeys.SECTION_UI, SettingsKeys.UI_PAINT_COLOR, SettingsKeys.DEFAULT_PAINT_COLOR))
@@ -954,6 +960,28 @@ func _open_shape_picker(global_rect: Rect2) -> void:
 func _on_shape_chosen(t: int) -> void:
 	_tools.add_tool().set_shape_type(t)
 	_on_toolbar(ToolBar.Btn.ADD)
+
+
+## Click on the Size toolbar button: pop the canvas-size picker, offering only the current size's
+## adjacent CanvasResize.SIZES entries.
+func _open_canvas_size_popup(global_rect: Rect2) -> void:
+	_canvas_size_popup.open_near(global_rect, CanvasResize.neighbors(_doc.canvas_cells))
+
+
+## A pick from the canvas-size picker rescales the whole document to fit the new size, as one undo
+## step (same shape as _toggle_mirror's symmetrize), then the same aftermath _on_grid_cells_changed
+## uses for a plain grid-size change — minus persisting a new global default, since this is a one-off
+## content edit, not "change my default for new docs".
+func _on_canvas_size_chosen(cells: int) -> void:
+	_ctx.begin_change()
+	CanvasResize.apply(_doc, cells)
+	_ctx.end_change()
+	_dirty = true
+	_schedule_autosave()
+	_canvas.queue_redraw()
+	_refresh_status()
+	_request_preview()
+	_fit_window_to_canvas()
 
 
 ## AddShapeTool changed shape (cycled or picked) — persist it and morph the toolbar glyph.

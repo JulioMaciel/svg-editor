@@ -5,6 +5,37 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-02 (6) — Canvas size toolbar button: rescales content to fit
+
+A `SettingsDialog` grid-cells change already existed but only changed the drawn grid extent —
+existing vertices/curves/gradients/reference stayed put, so the art no longer filled the canvas.
+Added a dedicated toolbar action for the common case: resize the canvas and have the content scale
+proportionally to match, one undo step.
+
+- `features/canvas_resize.gd` (new): `CanvasResize.SIZES` = `[16, 32, 64, 128, 256]`.
+  `neighbors(current)` returns the adjacent size(s) only (one step at a time — 32 offers 16/64, not
+  256), falling back to the full list for a non-canonical `canvas_cells` (pre-feature doc, or a
+  custom value from the free-form Settings spinbox). `apply(doc, new_cells)` scales every grid-space
+  quantity by `new_cells/canvas_cells`: vertex positions (rounded via `roundi`, same as
+  `GridSnapper.world_to_cell` — a downscale can round two close vertices onto the same cell, or a
+  curve handle look very slightly off; accepted rather than adding vertex-merge/dedup logic for a
+  rare cosmetic case), edge `cp1`/`cp2` curve offsets, face `FaceGradient.p0`/`p1`, and
+  `ReferenceImage.rect` (position + size) — then sets `doc.canvas_cells`. `px_per_cell` is
+  deliberately left untouched (exported pixel size scales with `canvas_cells` same as it always
+  has), so this needed no new export-side knob.
+- `ui/tool_button.gd`: new `Glyph.RESIZE` (nested frame + corner diagonal).
+- `ui/toolbar.gd`: new momentary "Size" button (same `toggle_mode = false`, kept-out-of-`_group`
+  shape as the gear/Settings button) next to the gear; `canvas_size_requested(global_rect)` signal.
+- `ui/canvas_size_popup.gd` (new): mirrors `ShapePickerPopup` — small button row, but listing
+  `CanvasResize.neighbors(doc.canvas_cells)` as plain size labels instead of shape glyphs.
+- `main/editor_shell.gd`: `_on_canvas_size_chosen` wraps `CanvasResize.apply` in
+  `_ctx.begin_change()`/`end_change()` (one undo step, same shape as `_toggle_mirror`'s symmetrize),
+  then the same post-resize refresh `_on_grid_cells_changed` already does (redraw, status, preview,
+  `_fit_window_to_canvas`) — minus persisting a new `Settings` default, since this is a one-off
+  content edit, not "change my default for new docs".
+- Tests: `tests/unit/canvas_resize_test.gd` (neighbors adjacency/fallback, scale up/down + rounding,
+  curve-offset/gradient-axis/reference-rect scaling, same-size no-op).
+
 ## 2026-07-02 (5) — BordersPanel row redesign: no name, hover trash, dblclick-edit
 
 Denser Borders dock row: style names were dead weight nobody read, and the always-visible ✎/✕
