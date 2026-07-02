@@ -5,6 +5,59 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-02 — Gradient painting on faces (linear + radial)
+
+Added gradient fills for faces (N-stop linear/radial), painted with a new brush alongside flat
+color, with on-canvas draggable axis handles (Illustrator-style) instead of numeric fields — see
+`CLAUDE.md` "Gradient fills" for the full design rationale. Built in six ordered milestones, each
+parse-clean + green-tests before the next:
+
+1. **Data model** — `documents/face_gradient.gd` (new): `FaceGradient` (`Kind.LINEAR/RADIAL`,
+   ordered `Stop{offset,color}` list kept sorted, absolute fractional `p0`/`p1` axis points,
+   `to_gradient()` → Godot `Gradient`, `uv_for()` projects a world point to a clamped 0..1 UV,
+   `make_default(kind, template_stops, bbox)` fits a fresh gradient to a face's bbox). `FaceData`
+   gets a nullable `gradient` field (omitted from JSON when null — zero migration) and keeps `fill`
+   synced to the gradient's first stop for code that reads it directly (ghost-copy preview,
+   texture-marker matching). `FaceStore.set_gradient`/`clear_gradient`/`has_gradient`;
+   `set_fill` now also clears any gradient. `AssetDocument.FORMAT_VERSION` 7 → 8.
+2. **Rendering read-path** — `features/gradient_baker.gd` (new): `GradientBaker` builds/caches a
+   `GradientTexture2D` per face-id, keyed by content hash — no shader/SubViewport pipeline needed
+   (`GradientTexture2D` builds its own image). `ui/canvas_view.gd`: `_draw_face_fill` draws the
+   baked texture (gradient wins over a texture-marker match if a face somehow has both);
+   `set_gradient_handles`/`_draw_gradient_handles` overlay the axis guide line + endpoint dots
+   (+ a radius circle for RADIAL), mirroring the existing curve-handle overlay.
+3. **Export** — `documents/svg_exporter.gd`: `_gradient_defs` emits one `<linearGradient>`/
+   `<radialGradient>` per gradient face in a single `<defs>` block (`userSpaceOnUse`, coords scaled
+   by `px_per_cell` like everything else), `_face_svg`/`_curved_face_svg` swap to
+   `fill="url(#gradN)"` (omitting `fill-opacity` — the per-stop `stop-opacity` already carries
+   alpha). Omitted entirely with no gradients (byte-identical export for untouched documents).
+   Verified thorvg accepts the output (`img.load_svg_from_string` round-trip test).
+4. **Picker + PaintTool write-path** — `features/picker.gd`: `nearest_gradient_handle` (scoped to
+   one face, unlike the multi-edge-scoped `nearest_curve_handle`). `features/paint_tool.gd`:
+   `PaintMode.FLAT/GRADIENT`; a gradient-mode click either restyles an existing same-kind gradient
+   in place (keeps geometry, replaces stops) or builds a fresh bbox-fit default; owns the handle
+   grab/drag (lazy-undo), mirroring `EditTool`'s Curve-mode handle state — chosen over a 6th
+   `EditTool` mode since a gradient axis is a paint concern, not a topology one.
+5. **UI wiring** — `ui/color_panel.gd`: Flat/Gradient toggle (+ Linear/Radial + "Edit gradient…"
+   when Gradient is active). `ui/color_edit_popup.gd`: third `edit_gradient(kind, stops)` mode —
+   kind dropdown + per-stop rows (offset slider/color swatch/delete), reusing the existing shared
+   color picker for whichever stop is selected; resolves to `gradient_committed`/
+   `gradient_cancelled`. `features/gradient_edit_session.gd` (new): `GradientEditSession` mirrors
+   `RecolorSession`'s live-preview/commit/cancel shape for a face's stops/kind (axis geometry stays
+   on-canvas). `main/editor_shell.gd`: GG on a gradient face opens the stop editor via
+   `GradientEditSession`; the dock's own "Edit gradient…" edits the reusable `ctx.gradient`
+   template instead (not undo-tracked, same as the flat paint-color swatch).
+6. **Docs** — this entry; `CLAUDE.md` "Gradient fills" standing decision; `TODO.md` deferred
+   edge-stroke gradients + paint-template persistence.
+
+**New files:** `documents/face_gradient.gd`, `features/gradient_baker.gd`,
+`features/gradient_edit_session.gd` + one `tests/unit/*_test.gd` per new/touched source file.
+
+**Verified:** parse clean · full suite green after each milestone (485 tests) · EXE rebuilt after
+each milestone.
+
+---
+
 ## 2026-06-30 (3) — FileSystem dock (ProjectBrowser + FileSystemPanel)
 
 Added a projects-dir browser dock that lives between the toolbar and canvas, giving persistent

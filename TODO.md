@@ -7,6 +7,11 @@ Not started until explicitly discussed and planned. See `CLAUDE.md` for standing
 - **Sub-cell / decimal vertex coordinates** — vertices stay integer grid cells only (curve control
   handles are already fractional — see `CLAUDE.md` "Curved edges").
 - **Raster brush layers** — paint is vector fill/stroke only (no bitmap painting).
+- **Edge-stroke gradients** — gradient painting (v1) is faces-only; a gradient stroke along a
+  (possibly curved) edge path needs its own geometry-mapping and export work, deferred.
+- **"Current gradient" paint template persistence** — unlike the flat paint color, `ctx.gradient`
+  (the template new gradient-brush strokes start from) isn't `Settings`-persisted across restarts;
+  re-seeds to a fixed default each launch. Needs a small `ConfigFile` schema for an N-stop list.
 
 ## Editing — deferred addon features worth revisiting (from polygon_2d_plus)
 - Vertex pairing / locking.
