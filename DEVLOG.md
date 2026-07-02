@@ -5,6 +5,45 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-02 (2) — On-canvas gradient stop editing (Figma-style), replacing the popup stop-list
+
+Follow-up to the same-day entry below: the popup's stop-list editor (offset slider/color swatch/
+delete row per stop, "Add stop" button, Linear/Radial dropdown) was clunky next to direct
+manipulation, so stop add/move/remove moved entirely onto the canvas. Only a stop's actual RGBA
+color still needs a popup — the existing plain `ColorEditPopup.edit(color)` mode, unmodified.
+
+1. **Projection math** — `documents/face_gradient.gd`: `uv_for` refactored to extract its per-kind
+   parameter projection into `axis_t(world)` (shared with the new interaction code); added
+   `point_at(t)` and `stop_points()`.
+2. **Picker + rendering** — `features/picker.gd`: `gradient_stop_screen_points` (nudges each stop
+   `GRADIENT_STOP_OFFSET_PX` perpendicular off the raw axis, so a stop at the common default offset
+   0.0/1.0 never hit-test-collides with the `p0`/`p1` axis handle), `nearest_gradient_stop`,
+   `gradient_axis_hit` (click-on-the-line detection for adding a stop). `ui/canvas_view.gd`:
+   `_draw_gradient_handles` now also draws each stop as an opaque color-swatch circle at its
+   nudged position with a thin tick back to its true point on the line.
+3. **PaintTool write-path** — `features/paint_tool.gd` grows a third state (`STOP`) alongside the
+   existing axis-handle `HANDLE` state: dragging an existing stop marker changes its offset;
+   grabbing one with zero movement instead emits `stop_color_edit_requested`; clicking empty space
+   on the axis inserts a stop (color interpolated via `Gradient.sample`) and immediately starts
+   dragging it, one undo step regardless of further movement (mirrors `EditTool`'s vertex-on-edge
+   insert gesture); right-click removes a stop. `ToolController.paint_tool()` accessor added so the
+   shell can wire the new signal. Click-vs-drag is disambiguated by comparing the press cell to the
+   current cell (like `EditTool`'s own MOVE-state threshold), not a pixel distance, since
+   `CanvasView.pointer_dragged` fires on every motion event regardless of whether the cell changed.
+4. **Popup/panel cleanup** — `ui/color_edit_popup.gd` loses `edit_gradient()` and all its private
+   stop-row/kind-dropdown machinery, back to its plain/border two-mode shape. `ui/color_panel.gd`
+   loses the "Edit gradient…" button (nothing left for it to open). `main/editor_shell.gd`: GG on a
+   gradient face is now a guarded no-op (protects the gradient from the flat-recolor fallback,
+   nothing left for it to open otherwise); new `_on_stop_color_edit_requested` opens the plain
+   popup for one stop, routed through the existing (unchanged) `GradientEditSession` via a new
+   `_editing_gradient_stop_idx` field. The "current gradient" paint template has no popup either
+   now — it always starts from the coded default and gets customized on-canvas per-face.
+
+**Verified:** parse clean · full suite green after each of the 4 code milestones (499 tests after
+cleanup) · EXE rebuilt after each.
+
+---
+
 ## 2026-07-02 — Gradient painting on faces (linear + radial)
 
 Added gradient fills for faces (N-stop linear/radial), painted with a new brush alongside flat
