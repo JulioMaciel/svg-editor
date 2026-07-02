@@ -5,6 +5,15 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-02 (7) — Fix: window fit only grew width, never height, so a tall canvas got cut off
+
+`_fit_window_to_canvas` (`main/editor_shell.gd`) only ever adjusted `win.size.x` — height was
+whatever the restored/default window happened to be, unrelated to `canvas_cells`. Growing the
+canvas (via the new Size toolbar button, or opening a document with a bigger `canvas_cells` than
+the window was last sized for) left the bottom of the grid clipped, needing a manual window resize
+or pan/zoom to see. Now resizes both axes with the same delta-based trick (`desired - _canvas.size`)
+so the canvas panel never renders smaller than the grid, at startup and on every resize.
+
 ## 2026-07-02 (6) — Canvas size toolbar button: rescales content to fit
 
 A `SettingsDialog` grid-cells change already existed but only changed the drawn grid extent —
