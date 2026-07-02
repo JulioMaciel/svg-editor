@@ -130,7 +130,10 @@ func on_secondary(_cell: Vector2i) -> void:
 
 ## Applies the gradient brush to face `id`: if it already has a gradient of the same kind as the
 ## current template, keeps its geometry and only replaces the stops; otherwise builds a fresh
-## default gradient fit to the face's own bounding box.
+## default gradient fit to the face's own bounding box. Selects the face afterward — its axis
+## handle(s) often sit outside the polygon itself (e.g. any non-rectangular shape), so without a
+## selection the "handles disappear the instant the cursor leaves the face to reach them" gap in
+## _gradient_handle_target's hover-only fallback would make them ungrabbable in practice.
 func _paint_gradient(id: int) -> void:
 	var f := ctx.doc.faces.get_face(id)
 	if f == null:
@@ -145,6 +148,7 @@ func _paint_gradient(id: int) -> void:
 	else:
 		ctx.doc.faces.set_gradient(id, FaceGradient.make_default(ctx.gradient.kind, ctx.gradient.stops, _face_bbox(id)))
 	ctx.end_change()
+	ctx.selection.select_only(SelectionModel.Kind.FACE, id)
 	DebugLog.line("[paint] gradient face f%d" % id)
 
 

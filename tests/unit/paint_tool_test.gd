@@ -79,6 +79,43 @@ func test_gradient_paint_creates_gradient_from_template_and_bbox() -> void:
 	assert_eq(g.p1, Vector2(4, 2))
 
 
+## Regression: without this, a gradient face's axis handle(s) can become permanently ungrabbable
+## whenever they sit outside the polygon (any non-rectangular shape, or after a manual drag) --
+## _gradient_handle_target's hover-based visibility alone isn't enough since the cursor has to
+## leave the polygon to reach a handle sitting outside it; the selection fallback needs a selection.
+func test_gradient_paint_selects_the_face() -> void:
+	var s := _setup()
+	var paint: PaintTool = s["paint"]
+	var doc: AssetDocument = s["doc"]
+	var ctx: ToolContext = s["ctx"]
+	var canvas: CanvasView = s["canvas"]
+	var f := _triangle_face(doc)
+	ctx.paint_mode = PaintTool.PaintMode.GRADIENT
+	canvas.set_cursor_for_test(Vector2(132, 84))
+	paint.on_pressed(Vector2i(3, 1), false)
+	assert_true(ctx.selection.has(SelectionModel.Kind.FACE, f))
+
+
+## Real-usage regression (not the set_gradient_handles(f) test-only shortcut other tests use):
+## the default LINEAR axis for this triangle puts p0 at world (0,2), which sits OUTSIDE the
+## triangle's own polygon -- hovering there must still reveal the handles via the now-populated
+## selection, or the axis handle would be undiscoverable/ungrabbable in the real app.
+func test_hover_outside_polygon_still_shows_handles_once_face_selected() -> void:
+	var s := _setup()
+	var paint: PaintTool = s["paint"]
+	var doc: AssetDocument = s["doc"]
+	var ctx: ToolContext = s["ctx"]
+	var canvas: CanvasView = s["canvas"]
+	var f := _triangle_face(doc)
+	ctx.paint_mode = PaintTool.PaintMode.GRADIENT
+	canvas.set_cursor_for_test(Vector2(132, 84))  # inside the triangle
+	paint.on_pressed(Vector2i(3, 1), false)  # paints + selects f; default axis p0=(0,2), p1=(4,2)
+	var p0_screen := GridSnapper.world_to_screen(Vector2(0, 2), Vector2(60, 60), 1.0, 24.0)
+	canvas.set_cursor_for_test(p0_screen)  # outside the triangle's polygon
+	paint.on_hover(Vector2i(0, 2))
+	assert_eq(canvas.gradient_handle_face_id(), f)
+
+
 func test_gradient_paint_is_one_undo_step() -> void:
 	var s := _setup()
 	var paint: PaintTool = s["paint"]
