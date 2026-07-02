@@ -33,10 +33,31 @@ func remove(id: int) -> void:
 	_faces.erase(id)
 
 
+## Sets a flat fill, replacing any gradient — flat paint always fully replaces a gradient.
 func set_fill(id: int, c: Color) -> void:
 	var f := get_face(id)
 	if f != null:
 		f.fill = c
+		f.gradient = null
+
+
+func set_gradient(id: int, g: FaceGradient) -> void:
+	var f := get_face(id)
+	if f != null:
+		f.gradient = g
+		if g != null and not g.stops.is_empty():
+			f.fill = g.stops[0].color
+
+
+func clear_gradient(id: int) -> void:
+	var f := get_face(id)
+	if f != null:
+		f.gradient = null
+
+
+func has_gradient(id: int) -> bool:
+	var f := get_face(id)
+	return f != null and f.gradient != null
 
 
 func ids() -> Array[int]:

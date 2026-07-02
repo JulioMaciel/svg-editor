@@ -7,7 +7,7 @@ extends RefCounted
 
 signal changed
 
-const FORMAT_VERSION := 7
+const FORMAT_VERSION := 8  # 8: FaceData nullable gradient field
 
 var name: String = "untitled"
 var canvas_cells: int = SettingsKeys.DEFAULT_GRID_CELLS

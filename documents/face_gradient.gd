@@ -1,0 +1,167 @@
+class_name FaceGradient
+extends RefCounted
+## A face's gradient fill: an ordered list of color stops plus geometry (two points defining a
+## linear axis, or a center + edge point defining a radial center+radius). Points are absolute
+## fractional grid-cell coordinates — unlike EdgeData's cp1/cp2 (vertex-relative offsets), a fill
+## gradient has no natural anchor vertex, so it behaves like ReferenceImage.rect: a guide placed
+## on top of the shape, not vertex-relative art geometry. Dragging the face's vertices does not
+## re-fit the axis (Illustrator-like).
+
+enum Kind { LINEAR, RADIAL }
+
+class Stop extends RefCounted:
+	var offset: float
+	var color: Color
+
+	func _init(p_offset: float = 0.0, p_color: Color = Color.WHITE) -> void:
+		offset = p_offset
+		color = p_color
+
+	func clone() -> Stop:
+		return Stop.new(offset, color)
+
+	func to_json() -> Dictionary:
+		return {"offset": offset, "color": color.to_html(true)}
+
+	static func from_json(d: Dictionary) -> Stop:
+		return Stop.new(float(d.get("offset", 0.0)), Color.html(String(d.get("color", "ffffffff"))))
+
+
+var kind: int = Kind.LINEAR
+var stops: Array[Stop] = []
+var p0: Vector2 = Vector2.ZERO  # LINEAR: axis start | RADIAL: center
+var p1: Vector2 = Vector2(1, 0)  # LINEAR: axis end   | RADIAL: edge point (radius = p0.distance_to(p1))
+
+
+## Appends a stop (offset clamped 0..1), re-sorts, and returns its post-sort index.
+func add_stop(offset: float, color: Color) -> int:
+	var s := Stop.new(clampf(offset, 0.0, 1.0), color)
+	stops.append(s)
+	_sort_stops()
+	return stops.find(s)
+
+
+## No-op below 2 stops — a gradient always needs at least a start and an end.
+func remove_stop(index: int) -> void:
+	if stops.size() <= 2:
+		return
+	if index >= 0 and index < stops.size():
+		stops.remove_at(index)
+
+
+func set_stop(index: int, offset: float, color: Color) -> void:
+	if index < 0 or index >= stops.size():
+		return
+	stops[index].offset = clampf(offset, 0.0, 1.0)
+	stops[index].color = color
+	_sort_stops()
+
+
+## Repositions handle `idx` (0 -> p0, 1 -> p1) to an absolute world position.
+func move_point(idx: int, world: Vector2) -> void:
+	if idx == 0:
+		p0 = world
+	else:
+		p1 = world
+
+
+func handle_points() -> PackedVector2Array:
+	return PackedVector2Array([p0, p1])
+
+
+## A Godot Gradient built from `stops` (offsets/colors arrays) for GradientTexture2D to sample.
+func to_gradient() -> Gradient:
+	var g := Gradient.new()
+	if stops.size() < 2:
+		return g
+	var offs := PackedFloat32Array()
+	var cols := PackedColorArray()
+	for s in stops:
+		offs.append(s.offset)
+		cols.append(s.color)
+	g.offsets = offs
+	g.colors = cols
+	return g
+
+
+## Projects a world (grid-cell) position to a 0..1 gradient UV, clamped so it never leaves
+## [0,1]^2 regardless of CanvasView's tiling-driven TEXTURE_REPEAT_ENABLED setting.
+func uv_for(world: Vector2) -> Vector2:
+	if kind == Kind.RADIAL:
+		var radius := maxf(p0.distance_to(p1), 0.0001)
+		var t := clampf(world.distance_to(p0) / radius, 0.0, 1.0)
+		return Vector2(0.5, 0.5) + Vector2(1, 0) * t * 0.5
+	var axis := p1 - p0
+	var len2 := axis.length_squared()
+	if len2 < 0.0000001:
+		return Vector2(0.0, 0.5)
+	var t := clampf((world - p0).dot(axis) / len2, 0.0, 1.0)
+	return Vector2(t, 0.5)
+
+
+func clone() -> FaceGradient:
+	var fg := FaceGradient.new()
+	fg.kind = kind
+	var out: Array[Stop] = []
+	for s in stops:
+		out.append(s.clone())
+	fg.stops = out
+	fg.p0 = p0
+	fg.p1 = p1
+	return fg
+
+
+func to_json() -> Dictionary:
+	var stop_arr: Array = []
+	for s in stops:
+		stop_arr.append(s.to_json())
+	return {"kind": kind, "stops": stop_arr, "p0": [p0.x, p0.y], "p1": [p1.x, p1.y]}
+
+
+static func from_json(d: Dictionary) -> FaceGradient:
+	var fg := FaceGradient.new()
+	fg.kind = int(d.get("kind", Kind.LINEAR))
+	var raw: Array = d.get("stops", [])
+	var out: Array[Stop] = []
+	for item: Dictionary in raw:
+		out.append(Stop.from_json(item))
+	fg.stops = out
+	fg._sort_stops()
+	var p0_arr: Array = d.get("p0", [0.0, 0.0])
+	var p1_arr: Array = d.get("p1", [1.0, 0.0])
+	fg.p0 = Vector2(float(p0_arr[0]), float(p0_arr[1]))
+	fg.p1 = Vector2(float(p1_arr[0]), float(p1_arr[1]))
+	return fg
+
+
+## A default gradient for `bbox` (a face's vertex bounding box, in grid cells): LINEAR spans the
+## bbox left-to-right through its vertical center; RADIAL centers on the bbox with radius = half
+## its width. `template_stops` seeds the stop list (cloned); an empty template falls back to
+## white -> transparent white.
+static func make_default(kind: int, template_stops: Array[Stop], bbox: Rect2) -> FaceGradient:
+	var fg := FaceGradient.new()
+	fg.kind = kind
+	var out: Array[Stop] = []
+	if template_stops.is_empty():
+		out.append(Stop.new(0.0, Color.WHITE))
+		out.append(Stop.new(1.0, Color(1.0, 1.0, 1.0, 0.0)))
+	else:
+		for s in template_stops:
+			out.append(s.clone())
+	fg.stops = out
+	fg._sort_stops()
+	var has_size := bbox.size.x > 0.0001 and bbox.size.y > 0.0001
+	var size := bbox.size if has_size else Vector2(1, 1)
+	var center := bbox.position + size * 0.5 if has_size else Vector2(0.5, 0.5)
+	match kind:
+		Kind.RADIAL:
+			fg.p0 = center
+			fg.p1 = center + Vector2(size.x * 0.5, 0.0)
+		_:
+			fg.p0 = center - Vector2(size.x * 0.5, 0.0)
+			fg.p1 = center + Vector2(size.x * 0.5, 0.0)
+	return fg
+
+
+func _sort_stops() -> void:
+	stops.sort_custom(func(a: Stop, b: Stop) -> bool: return a.offset < b.offset)

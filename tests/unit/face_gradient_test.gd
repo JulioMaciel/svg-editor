@@ -1,0 +1,154 @@
+extends "res://tests/framework/test_case.gd"
+## FaceGradient: stop add/remove/set (sort + clamp), JSON round-trip, to_gradient, uv_for
+## linear/radial + t-clamping, make_default geometry, handle_points, clone independence.
+
+
+func test_add_stop_sorts_by_offset() -> void:
+	var fg := FaceGradient.new()
+	fg.stops.clear()
+	fg.add_stop(1.0, Color.BLACK)
+	fg.add_stop(0.0, Color.WHITE)
+	fg.add_stop(0.5, Color.RED)
+	assert_eq(fg.stops[0].offset, 0.0)
+	assert_eq(fg.stops[1].offset, 0.5)
+	assert_eq(fg.stops[2].offset, 1.0)
+
+
+func test_add_stop_clamps_offset() -> void:
+	var fg := FaceGradient.new()
+	fg.stops.clear()
+	var idx := fg.add_stop(2.0, Color.RED)
+	assert_eq(fg.stops[idx].offset, 1.0)
+	idx = fg.add_stop(-1.0, Color.BLUE)
+	assert_eq(fg.stops[idx].offset, 0.0)
+
+
+func test_remove_stop_below_two_is_noop() -> void:
+	var fg := FaceGradient.new()
+	fg.stops.clear()
+	fg.add_stop(0.0, Color.WHITE)
+	fg.add_stop(1.0, Color.BLACK)
+	fg.remove_stop(0)
+	assert_eq(fg.stops.size(), 2)
+
+
+func test_remove_stop_above_two_removes() -> void:
+	var fg := FaceGradient.new()
+	fg.stops.clear()
+	fg.add_stop(0.0, Color.WHITE)
+	fg.add_stop(0.5, Color.RED)
+	fg.add_stop(1.0, Color.BLACK)
+	fg.remove_stop(1)
+	assert_eq(fg.stops.size(), 2)
+	assert_eq(fg.stops[0].offset, 0.0)
+	assert_eq(fg.stops[1].offset, 1.0)
+
+
+func test_set_stop_reclamps_and_resorts() -> void:
+	var fg := FaceGradient.new()
+	fg.stops.clear()
+	fg.add_stop(0.0, Color.WHITE)
+	fg.add_stop(0.5, Color.BLACK)
+	fg.set_stop(0, 2.0, Color.RED)  # clamps to 1.0, unambiguous new max
+	assert_eq(fg.stops[fg.stops.size() - 1].offset, 1.0)
+	assert_eq(fg.stops[fg.stops.size() - 1].color, Color.RED)
+
+
+func test_move_point_sets_p0_or_p1() -> void:
+	var fg := FaceGradient.new()
+	fg.move_point(0, Vector2(3, 4))
+	fg.move_point(1, Vector2(5, 6))
+	assert_eq(fg.p0, Vector2(3, 4))
+	assert_eq(fg.p1, Vector2(5, 6))
+
+
+func test_handle_points_returns_p0_p1() -> void:
+	var fg := FaceGradient.new()
+	fg.p0 = Vector2(1, 1)
+	fg.p1 = Vector2(2, 2)
+	assert_eq(fg.handle_points(), PackedVector2Array([Vector2(1, 1), Vector2(2, 2)]))
+
+
+func test_to_gradient_builds_offsets_and_colors() -> void:
+	var fg := FaceGradient.new()
+	fg.stops.clear()
+	fg.add_stop(0.0, Color.RED)
+	fg.add_stop(1.0, Color.BLUE)
+	var g := fg.to_gradient()
+	assert_eq(g.offsets, PackedFloat32Array([0.0, 1.0]))
+	assert_eq(g.colors[0], Color.RED)
+	assert_eq(g.colors[1], Color.BLUE)
+
+
+func test_uv_for_linear_projects_and_clamps() -> void:
+	var fg := FaceGradient.new()
+	fg.kind = FaceGradient.Kind.LINEAR
+	fg.p0 = Vector2(0, 0)
+	fg.p1 = Vector2(10, 0)
+	assert_eq(fg.uv_for(Vector2(5, 0)).x, 0.5)
+	assert_eq(fg.uv_for(Vector2(-5, 0)).x, 0.0)  # clamped
+	assert_eq(fg.uv_for(Vector2(20, 0)).x, 1.0)  # clamped
+
+
+func test_uv_for_radial_stays_in_unit_range() -> void:
+	var fg := FaceGradient.new()
+	fg.kind = FaceGradient.Kind.RADIAL
+	fg.p0 = Vector2(0, 0)
+	fg.p1 = Vector2(5, 0)
+	var far := fg.uv_for(Vector2(100, 0))
+	assert_true(far.x >= 0.0 and far.x <= 1.0)
+	assert_true(far.y >= 0.0 and far.y <= 1.0)
+
+
+func test_json_round_trip() -> void:
+	var fg := FaceGradient.new()
+	fg.kind = FaceGradient.Kind.RADIAL
+	fg.stops.clear()
+	fg.add_stop(0.0, Color.RED)
+	fg.add_stop(1.0, Color.BLUE)
+	fg.p0 = Vector2(1, 2)
+	fg.p1 = Vector2(3, 4)
+	var d := fg.to_json()
+	var fg2 := FaceGradient.from_json(d)
+	assert_eq(fg2.kind, FaceGradient.Kind.RADIAL)
+	assert_eq(fg2.stops.size(), 2)
+	assert_eq(fg2.stops[0].color, Color.RED)
+	assert_eq(fg2.stops[1].color, Color.BLUE)
+	assert_eq(fg2.p0, Vector2(1, 2))
+	assert_eq(fg2.p1, Vector2(3, 4))
+
+
+func test_clone_is_independent() -> void:
+	var fg := FaceGradient.new()
+	fg.stops.clear()
+	fg.add_stop(0.0, Color.WHITE)
+	fg.add_stop(1.0, Color.BLACK)
+	var fg2 := fg.clone()
+	fg2.stops[0].color = Color.RED
+	fg2.p0 = Vector2(9, 9)
+	assert_eq(fg.stops[0].color, Color.WHITE)
+	assert_ne(fg.p0, fg2.p0)
+
+
+func test_make_default_linear_spans_bbox_horizontally() -> void:
+	var bbox := Rect2(Vector2(0, 0), Vector2(4, 2))
+	var fg := FaceGradient.make_default(FaceGradient.Kind.LINEAR, [], bbox)
+	assert_eq(fg.p0, Vector2(0, 1))
+	assert_eq(fg.p1, Vector2(4, 1))
+	assert_eq(fg.stops.size(), 2)
+
+
+func test_make_default_radial_centers_with_half_width_radius() -> void:
+	var bbox := Rect2(Vector2(0, 0), Vector2(4, 2))
+	var fg := FaceGradient.make_default(FaceGradient.Kind.RADIAL, [], bbox)
+	assert_eq(fg.p0, Vector2(2, 1))
+	assert_eq(fg.p1, Vector2(4, 1))
+
+
+func test_make_default_clones_template_stops() -> void:
+	var template: Array[FaceGradient.Stop] = [FaceGradient.Stop.new(0.0, Color.GREEN), FaceGradient.Stop.new(1.0, Color.YELLOW)]
+	var fg := FaceGradient.make_default(FaceGradient.Kind.LINEAR, template, Rect2(Vector2.ZERO, Vector2(2, 2)))
+	assert_eq(fg.stops.size(), 2)
+	assert_eq(fg.stops[0].color, Color.GREEN)
+	fg.stops[0].color = Color.RED
+	assert_eq(template[0].color, Color.GREEN)

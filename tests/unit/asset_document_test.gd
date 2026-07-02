@@ -56,6 +56,36 @@ func test_v1_json_without_reference_key_loads_empty() -> void:
 	assert_true(doc2.reference.is_empty())
 
 
+func test_format_version_is_8() -> void:
+	assert_eq(AssetDocument.FORMAT_VERSION, 8)
+
+
+func test_v7_json_without_gradient_keys_loads_null_gradients() -> void:
+	var doc := AssetDocument.new()
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(2, 0))
+	var v3 := doc.vertices.add(Vector2i(2, 2))
+	doc.faces.add(PackedInt32Array([v1, v2, v3]), 0, Color.RED)
+	var doc2 := AssetDocument.new()
+	doc2.from_json(doc.to_json())  # v8 output has no gradient keys anyway (all faces flat)
+	var fid := doc2.faces.ids()[0]
+	assert_null(doc2.faces.get_face(fid).gradient)
+
+
+func test_gradient_face_survives_snapshot_restore() -> void:
+	var doc := AssetDocument.new()
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(2, 0))
+	var v3 := doc.vertices.add(Vector2i(2, 2))
+	var fid := doc.faces.add(PackedInt32Array([v1, v2, v3]), 0, Color.WHITE)
+	doc.faces.set_gradient(fid, FaceGradient.make_default(FaceGradient.Kind.LINEAR, [], Rect2(Vector2.ZERO, Vector2(2, 2))))
+	var snap := doc.snapshot()
+	doc.faces.clear_gradient(fid)
+	assert_false(doc.faces.has_gradient(fid))
+	doc.restore(snap)
+	assert_true(doc.faces.has_gradient(fid))
+
+
 func test_v2_json_without_curve_data_loads_straight_edges_and_flat_faces() -> void:
 	var doc := AssetDocument.new()
 	var v1 := doc.vertices.add(Vector2i(0, 0))
