@@ -12,6 +12,11 @@ Not started until explicitly discussed and planned. See `CLAUDE.md` for standing
 - **"Current gradient" paint template persistence** — unlike the flat paint color, `ctx.gradient`
   (the template new gradient-brush strokes start from) isn't `Settings`-persisted across restarts;
   re-seeds to a fixed default each launch. Needs a small `ConfigFile` schema for an N-stop list.
+- **Docked Figma-style gradient panel** (kind dropdown + inline gradient bar with draggable stops +
+  stop rows with hex/alpha fields, kept in sync with the on-canvas handles) — considered when asked
+  to mimic Figma's own gradient UI; chose canvas-only handle polish instead to keep the "everything
+  on-canvas, no popup" direction from the same session. Revisit if on-canvas editing alone proves
+  insufficient for precise numeric stop entry.
 
 ## Editing — deferred addon features worth revisiting (from polygon_2d_plus)
 - Vertex pairing / locking.

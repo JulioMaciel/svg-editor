@@ -5,6 +5,58 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-02 (3) — Gradient UX fixes: dedicated tool, radial render bug, bigger handles
+
+User feedback after using on-canvas gradient editing: handles were fiddly to grab, Paint showed
+shape vertices (wrong — Face mode already hides them), gradient painting wanted its own toolbar
+button separate from flat Paint so its handles stay reliably reachable, and radial gradients
+looked broken. All four addressed:
+
+1. **Radial gradient render bug (the real find)** — `documents/face_gradient.gd:uv_for`'s RADIAL
+   branch collapsed direction to a fixed ray (`axis_t`'s distance *ratio* only, never an angle).
+   `ui/canvas_view.gd:_gradient_uvs` computes this UV only at each polygon vertex, and
+   `draw_colored_polygon` linearly interpolates UV across triangle interiors — but distance-ratio
+   is nonlinear in world position, so per-vertex interpolation never reconstructed it away from the
+   vertices. Since `make_default`'s default radius (half the bbox width) is smaller than most
+   shapes' corner distance, every vertex clamped to the same outer-stop color and the whole face
+   rendered as a flat fill with the true center color never appearing anywhere on screen. Fixed by
+   preserving the full 2D offset direction — within the radius this is a genuine affine function of
+   world position (scale + translate), so per-vertex linear interpolation reconstructs it exactly,
+   and the GPU's per-pixel sample of the already-correct 2D radially-symmetric baked texture gives a
+   real circular falloff. Zero changes needed to `GradientBaker`/`SvgExporter`/`CanvasView` itself.
+   `axis_t` (a genuinely 1D concept, used only for scalar stop placement) is untouched.
+2. **Dedicated Gradient toolbar tool** — new `ToolBar.Btn.GRADIENT`/`ToolButton.Glyph.GRADIENT`
+   (default key `U`), routed through `ToolController.Id.GRADIENT` to the *same* `PaintTool`
+   instance as flat Paint (`Id.PAINT`) — gradient-vs-flat was already `ToolContext.paint_mode`, not
+   a separate tool class, so `set_active` just forces the right one before activating. All gradient
+   handle/stop interaction in `PaintTool` is now gated on `paint_mode == GRADIENT`: the flat tool
+   never shows/grabs a gradient face's handles at all, even one it's clicking, full separation. New
+   `PaintTool.activate()` shows handles immediately on switching to the Gradient tool over an
+   already-selected gradient face, not waiting for a hover event. Fixed a latent bug surfaced by
+   more frequent tool-switching: `deactivate()` wasn't calling `ctx.end_change()` for an open
+   change, silently dropping the last dragged position's redraw/autosave-dirty notification.
+   `ColorPanel` drops its now-redundant Flat/Gradient toggle; Linear/Radial stays, always visible.
+   Also fixed vertices staying visible while painting (`editor_shell._refresh_tool_ui`'s
+   vertex-hiding check broadened from Face-edit-mode-only to include Paint/Gradient).
+3. **Bigger, shape-differentiated handles** — gradient interactions get their own, more generous
+   pick tolerance (`CanvasView.GRADIENT_PICK_TOL`, 14px vs. the shared 9px `PICK_TOL`). `p0` draws
+   as a circle ("move the whole axis"), `p1` as a square ("resize/rotate"), stops as diamonds — all
+   bigger, mirroring how Figma's own on-canvas gradient handles differentiate the roles; the stop
+   nearest the cursor gets an accent-colored outline as a hover cue. `Picker.GRADIENT_STOP_OFFSET_PX`
+   bumped 10→20px to stay clear of the larger pick tolerance (otherwise a stop's nudged hit-test
+   circle reaches back and swallows clicks meant for the raw axis point, breaking the
+   stop-vs-axis-handle disambiguation — caught by a full-suite run after the tolerance bump).
+
+Considered and explicitly deferred: a docked Figma-style gradient panel (kind dropdown + inline
+gradient bar + stop rows with hex/alpha fields), reusing the reference screenshot the user
+attached — kept the scope to canvas-only polish instead, preserving the "everything on-canvas, no
+popup" direction from the same-day entry above. See `TODO.md`.
+
+**Verified:** parse clean · full suite green after each of the 3 code milestones (505 tests) · EXE
+rebuilt after each.
+
+---
+
 ## 2026-07-02 (2) — On-canvas gradient stop editing (Figma-style), replacing the popup stop-list
 
 Follow-up to the same-day entry below: the popup's stop-list editor (offset slider/color swatch/
