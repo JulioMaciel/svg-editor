@@ -28,11 +28,15 @@ var _mirror_on := false  # live Mirror mode: the slave half is rebuilt as a mirr
 
 var _recolor: RecolorSession
 var _border_apply: BorderApplySession
+var _gradient_edit: GradientEditSession
+var _gradient_baker: GradientBaker
+var _editing_gradient_face_id := -1  # -1: editing ctx.gradient's "current gradient" template
 
 var _shortcuts := ShortcutMap.new()
 var _dispatch: Dictionary[StringName, Callable] = {}
 
 var _canvas: CanvasView
+var _canvas_cell_px: int = 0  # tracks current base_cell_px for window-fit math
 var _status: StatusBar
 var _toolbar: ToolBar
 var _filesystem: FileSystemPanel
@@ -81,6 +85,7 @@ func _ready() -> void:
 	_dispatch = _build_dispatch()
 	_setup_textures()
 	_setup_borders()
+	_gradient_baker = GradientBaker.new()
 	_setup_preview()
 	_build_ui()
 	_setup_tools()
@@ -113,6 +118,7 @@ func _restore_window_state() -> void:
 	var position := Settings.get_vector2i(SettingsKeys.SECTION_UI, SettingsKeys.UI_WINDOW_POSITION, Vector2i(-1, -1))
 	if position.x >= 0 and position.y >= 0:
 		win.position = position
+	_fit_window_to_canvas()
 
 
 ## Persists current window geometry so the next session reopens at the same size/position.
@@ -125,6 +131,19 @@ func _save_window_state() -> void:
 	if not maximized:
 		Settings.set_vector2i(SettingsKeys.SECTION_UI, SettingsKeys.UI_WINDOW_SIZE, win.size)
 		Settings.set_vector2i(SettingsKeys.SECTION_UI, SettingsKeys.UI_WINDOW_POSITION, win.position)
+
+
+## Resizes window width so the canvas area exactly fits the grid at 1:1 scale (zoom=1).
+## Deferred one frame so the layout is settled before sampling _canvas.size.x.
+## No-ops when the window is maximized or fullscreen.
+func _fit_window_to_canvas() -> void:
+	var win := get_window()
+	if win.mode == Window.MODE_MAXIMIZED or win.mode == Window.MODE_FULLSCREEN:
+		return
+	await get_tree().process_frame
+	var desired_w := float(_doc.canvas_cells * _canvas_cell_px)
+	var delta := desired_w - _canvas.size.x
+	win.size.x = maxi(win.size.x + roundi(delta), 400)
 
 
 func _build_ui() -> void:
@@ -161,6 +180,9 @@ func _build_ui() -> void:
 	_color_popup.sketch_previewed.connect(_on_popup_sketch_preview)
 	_color_popup.border_committed.connect(_on_border_committed)
 	_color_popup.border_cancelled.connect(_on_border_cancelled)
+	_color_popup.gradient_stop_previewed.connect(_on_gradient_stop_preview)
+	_color_popup.gradient_committed.connect(_on_gradient_committed)
+	_color_popup.gradient_cancelled.connect(_on_gradient_cancelled)
 
 	_shape_picker = ShapePickerPopup.new()
 	add_child(_shape_picker)
@@ -197,6 +219,9 @@ func _build_ui() -> void:
 		Settings.get_color(SettingsKeys.SECTION_UI, SettingsKeys.UI_PAINT_COLOR, SettingsKeys.DEFAULT_PAINT_COLOR))
 	_refresh_color_warning(_colors.get_color())
 	_colors.color_changed.connect(_on_color_changed)
+	_colors.paint_mode_changed.connect(_on_paint_mode_changed)
+	_colors.gradient_type_changed.connect(_on_gradient_type_changed)
+	_colors.edit_gradient_requested.connect(_on_edit_gradient_requested)
 	_borders.refresh(_border_library)
 	_borders.style_selected.connect(_on_border_style_selected)
 	_borders.style_edit_requested.connect(_open_border_style_editor)
@@ -275,8 +300,10 @@ func _build_draw_view() -> HBoxContainer:
 	_canvas = CanvasView.new()
 	_canvas.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	canvas_host.add_child(_canvas)
-	_canvas.set_base_cell_px(Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_CANVAS_CELL_PX, SettingsKeys.DEFAULT_CANVAS_CELL_PX))
+	_canvas_cell_px = Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_CANVAS_CELL_PX, SettingsKeys.DEFAULT_CANVAS_CELL_PX)
+	_canvas.set_base_cell_px(float(_canvas_cell_px))
 	_canvas.set_texture_resolver(_texture_library, _texture_baker)
+	_canvas.set_gradient_baker(_gradient_baker)
 
 	var right := PanelContainer.new()
 	right.custom_minimum_size = Vector2(250, 0)
@@ -432,6 +459,7 @@ func _setup_tools() -> void:
 	_ctx.model_changed.connect(_after_model_change)
 	_recolor = RecolorSession.new(_ctx)
 	_border_apply = BorderApplySession.new(_ctx)
+	_gradient_edit = GradientEditSession.new(_ctx)
 	var active_style := Settings.get_int(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_BORDER_STYLE, -1)
 	if active_style != -1 and not _border_library.has(active_style):
 		active_style = -1
@@ -537,6 +565,7 @@ func _new_document() -> void:
 # --- File actions -----------------------------------------------------------
 func _new() -> void:
 	_new_document()
+	_fit_window_to_canvas()
 
 
 func _open() -> void:
@@ -646,6 +675,7 @@ func _do_open(path: String) -> void:
 	_request_preview()
 	Settings.set_string(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_LAST_DOCUMENT, path)
 	_refresh_filesystem()
+	_fit_window_to_canvas()
 	DebugLog.line("[io] opened %s" % path)
 
 
@@ -737,6 +767,7 @@ func _on_grid_cells_changed(v: int) -> void:
 	_canvas.queue_redraw()
 	_refresh_status()
 	_request_preview()
+	_fit_window_to_canvas()
 
 
 func _on_px_per_cell_changed(v: int) -> void:
@@ -750,7 +781,9 @@ func _on_px_per_cell_changed(v: int) -> void:
 
 func _on_canvas_px_changed(v: int) -> void:
 	Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_CANVAS_CELL_PX, v)
+	_canvas_cell_px = v
 	_canvas.set_base_cell_px(float(v))
+	_fit_window_to_canvas()
 
 
 func _on_target_dir_changed(dir: String) -> void:
@@ -994,6 +1027,12 @@ func _open_color_picker() -> void:
 			_open_border_style_editor(e.style)
 			DebugLog.line("[border] edit style #%d (GG)" % e.style)
 			return
+	if edges.is_empty() and faces.size() == 1:
+		var f := _doc.faces.get_face(faces[0])
+		if f != null and f.gradient != null:
+			_open_gradient_editor(faces[0])
+			DebugLog.line("[gradient] edit face f%d (GG)" % faces[0])
+			return
 	if _recolor.begin(faces, edges):
 		_color_popup.edit(_recolor.seed_color())
 		DebugLog.line("[recolor] begin (%d faces, %d edges)" % [faces.size(), edges.size()])
@@ -1044,6 +1083,60 @@ func _on_recolor_commit(c: Color) -> void:
 
 func _on_recolor_cancel() -> void:
 	_recolor.cancel()
+
+
+func _on_paint_mode_changed(mode: int) -> void:
+	_ctx.paint_mode = mode
+
+
+func _on_gradient_type_changed(kind: int) -> void:
+	_ctx.gradient.kind = kind
+
+
+## "Edit gradient…" in the Color dock — edits the "current gradient" paint template (ctx.gradient),
+## not any particular face. Not undo-tracked, same as adjusting the flat paint-color swatch.
+func _on_edit_gradient_requested() -> void:
+	_editing_gradient_face_id = -1
+	_color_popup.edit_gradient(_ctx.gradient.kind, _ctx.gradient.stops)
+
+
+## GG on a gradient-filled face — edits that face's own gradient stops/kind live via
+## GradientEditSession (axis geometry stays on-canvas, handled by PaintTool's handle drag).
+func _open_gradient_editor(face_id: int) -> void:
+	if not _gradient_edit.begin(face_id):
+		return
+	_editing_gradient_face_id = face_id
+	_color_popup.edit_gradient(_gradient_edit.seed_kind(), _gradient_edit.seed_stops())
+
+
+func _on_gradient_stop_preview(kind: int, stops: Array[FaceGradient.Stop]) -> void:
+	if _editing_gradient_face_id == -1:
+		_ctx.gradient.kind = kind
+		_ctx.gradient.stops = _clone_gradient_stops(stops)
+		return
+	_gradient_edit.preview(kind, stops)
+
+
+func _on_gradient_committed(kind: int, stops: Array[FaceGradient.Stop]) -> void:
+	if _editing_gradient_face_id == -1:
+		_ctx.gradient.kind = kind
+		_ctx.gradient.stops = _clone_gradient_stops(stops)
+		return
+	_gradient_edit.commit(kind, stops)
+	_editing_gradient_face_id = -1
+
+
+func _on_gradient_cancelled() -> void:
+	if _editing_gradient_face_id != -1:
+		_gradient_edit.cancel()
+	_editing_gradient_face_id = -1
+
+
+func _clone_gradient_stops(stops: Array[FaceGradient.Stop]) -> Array[FaceGradient.Stop]:
+	var out: Array[FaceGradient.Stop] = []
+	for s in stops:
+		out.append(s.clone())
+	return out
 
 
 ## Opens the GG popup in border-style mode for `id` — snapshots the original so Esc can roll back,
