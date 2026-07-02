@@ -207,6 +207,7 @@ func _build_ui() -> void:
 	_canvas.set_selection(_selection)
 	_canvas.cursor_moved.connect(_on_cursor_moved)
 	_canvas.view_changed.connect(_on_view_changed)
+	_canvas.middle_clicked.connect(_on_canvas_middle_clicked)
 	_selection.changed.connect(_on_selection_changed)
 
 	_toolbar.action_selected.connect(_on_toolbar)
@@ -1000,47 +1001,57 @@ func _add_key(allow_double: bool) -> void:
 	_on_toolbar(ToolBar.Btn.ADD)
 
 
-## Any Paint binding (default G or B) activates Paint; pressing it twice within DOUBLE_PRESS_MS pops
-## the color picker. The first press already switched to Paint, so a double-tap = Paint + picker.
+## Any Paint binding (default G or B) activates Paint; pressing it twice within DOUBLE_PRESS_MS
+## jumps on to Gradient instead (same as pressing U) -- the first press already switched to
+## Paint, so a double-tap reads as "Paint, then Gradient". Opening the color popup is now a
+## middle-click gesture (see _on_canvas_middle_clicked), not a keyboard one.
 func _paint_key(allow_double: bool) -> void:
 	if allow_double:
 		var now := Time.get_ticks_msec()
 		if now - _last_g_ms <= DOUBLE_PRESS_MS:
 			_last_g_ms = -100000  # consume, so a third G doesn't immediately re-trigger
-			_open_color_picker()
+			_on_toolbar(ToolBar.Btn.GRADIENT)
 			return
 		_last_g_ms = now
 	_on_toolbar(ToolBar.Btn.PAINT)
 
 
-## GG: an edge linked to a border style edits that style live (see _open_border_style_editor) —
-## editing it propagates to every other edge sharing the style. A face, or an edge with no linked
-## style (e.g. loaded from an older document), falls back to the plain fill/stroke color recolor
-## (preview-on-drag, commit on Enter/click-out, rollback on Esc). With nothing recolorable
-## selected, fall back further to editing the current paint color.
-func _open_color_picker() -> void:
-	var faces := _selection.of_kind(SelectionModel.Kind.FACE)
-	var edges := _selection.of_kind(SelectionModel.Kind.EDGE)
-	if not edges.is_empty():
-		var e := _doc.edges.get_edge(edges[0])
-		if e != null and e.style != -1:
-			_open_border_style_editor(e.style)
-			DebugLog.line("[border] edit style #%d (GG)" % e.style)
-			return
-	if edges.is_empty() and faces.size() == 1:
-		var f := _doc.faces.get_face(faces[0])
+## Middle-click on the canvas: opens the color popup for whatever's directly under the cursor,
+## anchored at the click. An edge linked to a border style edits that style live (see
+## _open_border_style_editor) -- editing it propagates to every other edge sharing the style. A
+## gradient face's body/axis is left alone (its stops are handled by the branch above -- clicking
+## its body would otherwise clear the gradient via FaceStore.set_fill). Anything else recolorable
+## opens a plain single-entity RecolorSession; nothing under the cursor falls back to editing the
+## current paint color.
+func _on_canvas_middle_clicked(at: Vector2) -> void:
+	var hit := _canvas.pick_at_cursor()
+	if hit["kind"] == SelectionModel.Kind.FACE:
+		var fid: int = hit["id"]
+		var f := _doc.faces.get_face(fid)
 		if f != null and f.gradient != null:
-			# Stop editing (add/remove/move/color) lives entirely on-canvas now (PaintTool) --
-			# GG's only remaining job here is protecting the gradient from the flat-recolor
-			# fallback below, which would otherwise clear it via FaceStore.set_fill.
-			DebugLog.line("[gradient] GG no-op on gradient face f%d -- edit stops on-canvas" % faces[0])
+			var stop := _canvas.pick_gradient_stop_at_cursor(fid)
+			if stop["stop_idx"] != -1:
+				_begin_stop_color_edit(fid, stop["stop_idx"], at)
+			else:
+				DebugLog.line("[gradient] middle-click no-op on gradient face f%d -- edit stops on-canvas" % fid)
 			return
-	if _recolor.begin(faces, edges):
-		_color_popup.edit(_recolor.seed_color())
-		DebugLog.line("[recolor] begin (%d faces, %d edges)" % [faces.size(), edges.size()])
-	else:
-		_colors.open_picker()
-		DebugLog.line("[paint] color picker (GG)")
+		if _recolor.begin([fid], []):
+			_color_popup.edit(_recolor.seed_color(), at)
+			DebugLog.line("[recolor] begin (face f%d, middle-click)" % fid)
+		return
+	if hit["kind"] == SelectionModel.Kind.EDGE:
+		var eid: int = hit["id"]
+		var e := _doc.edges.get_edge(eid)
+		if e != null and e.style != -1:
+			_open_border_style_editor(e.style, at)
+			DebugLog.line("[border] edit style #%d (middle-click)" % e.style)
+			return
+		if _recolor.begin([], [eid]):
+			_color_popup.edit(_recolor.seed_color(), at)
+			DebugLog.line("[recolor] begin (edge e%d, middle-click)" % eid)
+		return
+	_colors.open_picker()
+	DebugLog.line("[paint] color picker (middle-click, nothing under cursor)")
 
 
 ## Live-applies a color tweak to the style being edited and re-resolves it onto every linked edge
@@ -1111,15 +1122,22 @@ func _on_gradient_type_changed(kind: int) -> void:
 
 
 ## PaintTool.stop_color_edit_requested (a click-without-drag on an existing gradient stop marker,
-## on-canvas) — opens the plain color popup seeded with just that stop's color; commit/cancel
-## route through GradientEditSession via _editing_gradient_stop_idx (see _on_popup_color_preview /
-## _on_recolor_commit / _on_recolor_cancel).
+## on-canvas) — opens the plain color popup seeded with just that stop's color, anchored at the
+## current cursor position (the signal carries no screen position of its own).
 func _on_stop_color_edit_requested(face_id: int, idx: int) -> void:
+	_begin_stop_color_edit(face_id, idx, _canvas.get_global_mouse_position())
+
+
+## Shared by _on_stop_color_edit_requested (left-click-no-drag on a stop) and
+## _on_canvas_middle_clicked (middle-click on a stop) — opens the plain color popup for just that
+## stop's color, anchored at `at`; commit/cancel route through GradientEditSession via
+## _editing_gradient_stop_idx (see _on_popup_color_preview / _on_recolor_commit / _on_recolor_cancel).
+func _begin_stop_color_edit(face_id: int, idx: int, at: Vector2) -> void:
 	if not _gradient_edit.begin(face_id):
 		return
 	_editing_gradient_face_id = face_id
 	_editing_gradient_stop_idx = idx
-	_color_popup.edit(_gradient_edit.seed_stops()[idx].color)
+	_color_popup.edit(_gradient_edit.seed_stops()[idx].color, at)
 
 
 func _clone_gradient_stops(stops: Array[FaceGradient.Stop]) -> Array[FaceGradient.Stop]:
@@ -1129,17 +1147,17 @@ func _clone_gradient_stops(stops: Array[FaceGradient.Stop]) -> Array[FaceGradien
 	return out
 
 
-## Opens the GG popup in border-style mode for `id` — snapshots the original so Esc can roll back,
-## then every preview tick re-resolves the style's color/width onto every edge that links to it
-## (live, no document undo — see _resolve_style_to_edges).
-func _open_border_style_editor(id: int) -> void:
+## Opens the border-style popup for `id`, anchored at `at` — snapshots the original so Esc can
+## roll back, then every preview tick re-resolves the style's color/width onto every edge that
+## links to it (live, no document undo — see _resolve_style_to_edges).
+func _open_border_style_editor(id: int, at: Vector2 = Vector2(-1, -1)) -> void:
 	var s := _border_library.get_style(id)
 	if s == null:
 		return
 	_editing_border_id = id
 	_border_edit_original = {"name": s.name, "color": s.color, "width": s.width,
 		"roughness": s.roughness, "bowing": s.bowing, "sketch_passes": s.sketch_passes}
-	_color_popup.edit_border(s.name, s.color, s.width, s.roughness, s.bowing, s.sketch_passes)
+	_color_popup.edit_border(s.name, s.color, s.width, s.roughness, s.bowing, s.sketch_passes, at)
 
 
 ## Lands the style edit: finalizes name/color/width, re-resolves every linked edge, marks both the

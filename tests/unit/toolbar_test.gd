@@ -41,6 +41,6 @@ func test_mode_buttons_advertise_number_and_paint_shortcuts() -> void:
 	assert_eq((tb._buttons[ToolBar.Btn.EDGE] as Button).tooltip_text, "Edge (2)")
 	assert_eq((tb._buttons[ToolBar.Btn.FACE] as Button).tooltip_text, "Face (3)")
 	assert_eq((tb._buttons[ToolBar.Btn.CURVE] as Button).tooltip_text, "Curve (5) · cycle kind (C)")
-	# Paint advertises both G (activate) and GG (open the color picker).
-	assert_eq((tb._buttons[ToolBar.Btn.PAINT] as Button).tooltip_text, "Paint (G) · color picker (GG)")
+	# Paint advertises G (activate) and GG (jump on to Gradient); the color popup is middle-click now.
+	assert_eq((tb._buttons[ToolBar.Btn.PAINT] as Button).tooltip_text, "Paint (G) · double-tap for Gradient (GG) · middle-click to recolor")
 	assert_eq((tb._buttons[ToolBar.Btn.GRADIENT] as Button).tooltip_text, "Gradient (U) · click a face to paint/edit its gradient, drag the axis/stop handles on-canvas")

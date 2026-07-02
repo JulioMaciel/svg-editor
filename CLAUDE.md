@@ -182,15 +182,31 @@ with `Q`/`C` commands).
   and its border (`TopologyOps.boundary_edge_ids` maps a face → its edges). Applying a style to a
   selection (`BorderApplySession`, mirrors `RecolorSession`) sets `style` and copies all of the
   style's resolved fields onto every targeted edge as one undo step. Editing a style itself
-  (`ColorEditPopup.edit_border`, opened via the Borders dock's ✎ or GG on a styled edge) is
-  library-level, not a document undo step (same as a texture recipe re-bake) — it re-resolves the
-  new fields onto every edge linking to that style (`EditorShell._resolve_style_to_edges`), live
-  during the popup's drag-preview and landed on commit. An edge with `style == -1` (e.g. loaded
-  from a pre-this-feature document) falls back to the old plain color-only recolor on GG — there's
-  no style definition to live-edit. The library is **game-wide**, not per-document
+  (`ColorEditPopup.edit_border`, opened via the Borders dock's ✎ or middle-clicking a styled edge)
+  is library-level, not a document undo step (same as a texture recipe re-bake) — it re-resolves
+  the new fields onto every edge linking to that style (`EditorShell._resolve_style_to_edges`),
+  live during the popup's drag-preview and landed on commit. An edge with `style == -1` (e.g.
+  loaded from a pre-this-feature document) falls back to the old plain color-only recolor on
+  middle-click — there's no style definition to live-edit. The library is **game-wide**, not per-document
   (`BorderStyleLibraryIO`'s own `border_styles.json`, Settings-configured path), and always seeds
   one default style (`seed_default_if_empty`) so there's something to paint with. See `DEVLOG.md`
   2026-06-29. Deferred (see `TODO.md`): edge-stroke *textures* (the marker/shader kind).
+- **Color popup = middle-click, anchored at the click — not a keyboard gesture, not screen-
+  centered.** Reversed the original "double-tap G opens the color picker" (GG) design: middle-click
+  is a direct, tool-independent gesture (`CanvasView.middle_clicked(at)`, `ui/canvas_view.gd` —
+  middle button press+release with movement under `MIDDLE_CLICK_MOVE_TOL` counts as a click, over
+  it counts as the existing pan-drag; no change to panning itself) routed by `EditorShell
+  ._on_canvas_middle_clicked` to whichever popup fits what's directly under the cursor (click-
+  target, not the current selection — works the same in every tool, not just Paint/Gradient): a
+  gradient stop opens its single-RGBA popup, a border-styled edge opens the border-style editor, any
+  other face/edge opens a single-entity `RecolorSession`, and empty space falls back to the current
+  paint color (`ColorPanel.open_picker`). `ColorEditPopup.edit`/`edit_border` both take an optional
+  `at: Vector2` (default sentinel `(-1,-1)` = old centered behavior, still used by the non-canvas
+  triggers — Borders dock's ✎, "New style…") and anchor the popup there instead
+  (`_popup_sized`), clamped to the screen. GG itself isn't gone — the same double-tap-Paint idiom
+  now lands on **Gradient** instead (`_paint_key`'s double-tap branch calls `_on_toolbar
+  (ToolBar.Btn.GRADIENT)`, identical to pressing `U`) rather than opening a picker. See `DEVLOG.md`
+  2026-07-02.
 - **Gradient fills = per-face inline `FaceGradient`, no shared library — unlike Border styles/
   Texturized colors.** Faces-only (v1); geometry is inherently per-shape, so there's nothing to
   usefully share across faces the way a named `BorderStyle`/`TextureRecipe` is (edge-stroke
@@ -232,8 +248,11 @@ with `Q`/`C` commands).
   draws as a circle, `p1` (direction+radius) as a square, mirroring how Figma's own on-canvas
   gradient handles differentiate the two roles; dragging an existing stop marker (drawn as a
   diamond, the nearest one to the cursor gets an accent outline as a hover cue) changes its offset
-  along the axis; clicking a stop with **no** drag emits `PaintTool.stop_color_edit_requested` for
-  the shell to open a bare `ColorEditPopup.edit` popup for just that one stop's RGBA (routed through
+  along the axis; clicking a stop with **no** drag, or middle-clicking it (`EditorShell
+  ._on_canvas_middle_clicked` hit-testing the stop directly, tool-independent — see "Color popup =
+  middle-click" below), emits `PaintTool.stop_color_edit_requested`/routes straight to
+  `_begin_stop_color_edit` for the shell to open a `ColorEditPopup.edit` popup anchored at the
+  click for just that one stop's RGBA (routed through
   `GradientEditSession`, mirroring `RecolorSession`'s live-preview/commit/cancel shape, but touching
   only that stop's color — axis geometry is never part of a popup session); clicking empty space on
   the axis line inserts a stop there (color interpolated via `Gradient.sample(t)`) and immediately

@@ -5,6 +5,34 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-02 (4) — Color popup: middle-click instead of GG, GG repurposed to Gradient
+
+Replaced the keyboard-only "double-tap G opens the color picker" gesture with a direct mouse one:
+middle-click whatever you want to recolor (face, edge, gradient stop) and the popup opens right
+there, in any tool — not just Paint, and not tied to the current selection like GG was.
+
+- `CanvasView`: middle button press/release with movement under `MIDDLE_CLICK_MOVE_TOL` (4px) now
+  emits `middle_clicked(at: Vector2)` (global screen pos) instead of only panning; panning itself
+  is unchanged, this only adds a click/drag distinction on top of it.
+- `EditorShell._on_canvas_middle_clicked`: hit-tests directly under the cursor
+  (`CanvasView.pick_at_cursor`) and routes to whichever popup fits — a gradient stop
+  (`_begin_stop_color_edit`, also now shared with the existing left-click-no-drag-on-a-stop path),
+  a border-styled edge (`_open_border_style_editor`), or a plain single face/edge
+  (`RecolorSession.begin` with just that one id). Nothing under the cursor falls back to
+  `ColorPanel.open_picker()` (the current paint color). Replaces the old selection-based
+  `_open_color_picker()`, which is deleted.
+- `ColorEditPopup.edit`/`edit_border` gained an optional `at: Vector2` anchor (sentinel `(-1,-1)`
+  keeps the old centered behavior, still used by the Borders dock's ✎ and "New style…", which have
+  no click position to anchor to) — `_popup_sized` now opens a `Rect2i` at `at` (clamped to the
+  screen) instead of always `popup_centered`.
+- `_paint_key`'s double-tap branch (GG) no longer opens the picker — it now calls `_on_toolbar
+  (ToolBar.Btn.GRADIENT)`, identical to pressing `U`. First press already switches to Paint, so GG
+  reads as "Paint, then Gradient."
+
+See `CLAUDE.md` "Color popup = middle-click" for the standing rule.
+
+---
+
 ## 2026-07-02 (3) — Gradient UX fixes: dedicated tool, radial render bug, bigger handles
 
 User feedback after using on-canvas gradient editing: handles were fiddly to grab, Paint showed

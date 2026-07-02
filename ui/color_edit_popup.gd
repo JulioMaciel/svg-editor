@@ -93,22 +93,25 @@ func _labeled_row(text: String, control: Control) -> Control:
 	return row
 
 
-## Opens the editor seeded with `start`, centered and clamped to the screen — plain fill/stroke
-## color recolor (no width/name fields). Also reused to edit a single gradient stop's color.
-func edit(start: Color) -> void:
+## Opens the editor seeded with `start`, anchored at `at` (a global screen position — the
+## middle-click/stop-click that triggered this) and clamped to the screen; `at` left at its
+## sentinel default centers the popup instead. Plain fill/stroke color recolor (no width/name
+## fields). Also reused to edit a single gradient stop's color.
+func edit(start: Color, at: Vector2 = Vector2(-1, -1)) -> void:
 	_border_mode = false
 	_name.visible = false
 	_width_row.visible = false
 	_sketch_box.visible = false
 	_result = PENDING
 	_picker.color = start
-	_popup_sized()
+	_popup_sized(at)
 
 
 ## Opens the editor in border-style mode: name/width fields and the hand-drawn roughness/bowing/
-## passes controls shown alongside the color picker.
+## passes controls shown alongside the color picker. `at` — see edit().
 func edit_border(start_name: String, start_color: Color, start_width: int,
-		start_roughness: float, start_bowing: float, start_passes: int) -> void:
+		start_roughness: float, start_bowing: float, start_passes: int,
+		at: Vector2 = Vector2(-1, -1)) -> void:
 	_border_mode = true
 	_name.visible = true
 	_width_row.visible = true
@@ -120,13 +123,20 @@ func edit_border(start_name: String, start_color: Color, start_width: int,
 	_roughness.set_value_no_signal(start_roughness)
 	_bowing.set_value_no_signal(start_bowing)
 	_passes.set_value_no_signal(start_passes)
-	_popup_sized()
+	_popup_sized(at)
 
 
-func _popup_sized() -> void:
+func _popup_sized(at: Vector2) -> void:
 	var want := Vector2i(320, 560)
 	var room := get_tree().root.size
-	popup_centered(Vector2i(mini(want.x, room.x), mini(want.y, room.y)))
+	var size := Vector2i(mini(want.x, room.x), mini(want.y, room.y))
+	if at.x < 0.0 and at.y < 0.0:
+		popup_centered(size)
+		return
+	var pos := Vector2i(at) + Vector2i(16, 16)
+	pos.x = clampi(pos.x, 0, maxi(0, room.x - size.x))
+	pos.y = clampi(pos.y, 0, maxi(0, room.y - size.y))
+	popup(Rect2i(pos, size))
 
 
 func current() -> Color:

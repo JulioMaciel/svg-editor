@@ -13,6 +13,7 @@ signal pointer_dragged(cell: Vector2i)
 signal pointer_released(cell: Vector2i)
 signal pointer_hovered(cell: Vector2i)     # per-motion: fires on every move so proximity hover re-picks continuously
 signal secondary_pressed(cell: Vector2i)
+signal middle_clicked(at: Vector2)         # middle button pressed+released with no pan drag; at = global screen pos
 
 const BASE_CELL_PX := 24.0  # default on-screen px per cell; overridable via set_base_cell_px()
 const MIN_ZOOM := 0.2
@@ -23,6 +24,7 @@ const GRADIENT_HANDLE_RADIUS := 6.0  # p0 (circle) / p1 (square) axis handles
 const GRADIENT_STOP_MARKER_RADIUS := 7.0  # diamond stop pins — bigger + shape-distinct from the axis handles
 const PICK_TOL := 9.0
 const GRADIENT_PICK_TOL := 14.0  # bigger than PICK_TOL — gradient handles/stops are otherwise fiddly to land a click on
+const MIDDLE_CLICK_MOVE_TOL := 4.0  # px moved during a middle-button press before it counts as a pan drag, not a click
 const HOVER_EDGE_WIDTH := 6.0  # floor for a hovered edge's on-screen width — markedly thicker than its own stroke width
 const TILING_GHOST_ALPHA := 0.28  # opacity of the 8 wrapped tile copies in seamless-tiling preview
 
@@ -38,6 +40,8 @@ var _cursor_cell := Vector2i.ZERO
 var _cursor_screen := Vector2.ZERO
 var _panning := false
 var _dragging := false
+var _middle_press_screen := Vector2.ZERO
+var _middle_moved := false
 
 # Hover + mode (set by the active tool / shell; drive highlight drawing).
 var _hover_kind := Picker.NONE
@@ -451,7 +455,14 @@ func _gui_input(event: InputEvent) -> void:
 func _handle_button(mb: InputEventMouseButton) -> void:
 	_cursor_screen = mb.position
 	if mb.button_index == MOUSE_BUTTON_MIDDLE:
-		_panning = mb.pressed
+		if mb.pressed:
+			_panning = true
+			_middle_press_screen = mb.position
+			_middle_moved = false
+		else:
+			_panning = false
+			if not _middle_moved:
+				middle_clicked.emit(get_global_mouse_position())
 		accept_event()
 		return
 	if mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
@@ -481,6 +492,8 @@ func _handle_motion(mm: InputEventMouseMotion) -> void:
 	_cursor_screen = mm.position
 	if _panning:
 		_pan += mm.relative
+		if mm.position.distance_to(_middle_press_screen) > MIDDLE_CLICK_MOVE_TOL:
+			_middle_moved = true
 		queue_redraw()
 		view_changed.emit()
 		return
