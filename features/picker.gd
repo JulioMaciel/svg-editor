@@ -17,8 +17,10 @@ const MODE_SHAPE := 3
 const MODE_CURVE := 4
 
 const CURVE_PICK_STEPS := 24  # polyline resolution used to hit-test a curved edge
-const GRADIENT_STOP_OFFSET_PX := 10.0  # perpendicular nudge so a stop at offset 0/1 never
-	# coincides on-screen with the p0/p1 axis handle (which would otherwise be ungrabbable)
+const GRADIENT_STOP_OFFSET_PX := 20.0  # perpendicular nudge so a stop at offset 0/1 never
+	# coincides on-screen with the p0/p1 axis handle (which would otherwise be ungrabbable) --
+	# must stay comfortably bigger than CanvasView.GRADIENT_PICK_TOL (14px) or the nudged stop
+	# marker's own hit-test circle would reach back and swallow clicks meant for the raw axis point
 
 
 static func pick(doc: AssetDocument, screen: Vector2, pan: Vector2, zoom: float, cell_px: float, tol: float) -> Dictionary:

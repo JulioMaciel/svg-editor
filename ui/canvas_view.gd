@@ -19,7 +19,10 @@ const MIN_ZOOM := 0.2
 const MAX_ZOOM := 8.0
 const VERTEX_RADIUS := 3.5
 const VERTEX_RADIUS_SELECTED := 5.0
+const GRADIENT_HANDLE_RADIUS := 6.0  # p0 (circle) / p1 (square) axis handles
+const GRADIENT_STOP_MARKER_RADIUS := 7.0  # diamond stop pins — bigger + shape-distinct from the axis handles
 const PICK_TOL := 9.0
+const GRADIENT_PICK_TOL := 14.0  # bigger than PICK_TOL — gradient handles/stops are otherwise fiddly to land a click on
 const HOVER_EDGE_WIDTH := 6.0  # floor for a hovered edge's on-screen width — markedly thicker than its own stroke width
 const TILING_GHOST_ALPHA := 0.28  # opacity of the 8 wrapped tile copies in seamless-tiling preview
 
@@ -192,7 +195,7 @@ func pick_curve_handle_at_cursor(scope_edge_ids: Array[int]) -> Dictionary:
 func pick_gradient_handle_at_cursor(face_id: int) -> Dictionary:
 	if _doc == null:
 		return {"handle_idx": -1}
-	return Picker.nearest_gradient_handle(_doc, _cursor_screen, _pan, _zoom, _base_cell_px, PICK_TOL, face_id)
+	return Picker.nearest_gradient_handle(_doc, _cursor_screen, _pan, _zoom, _base_cell_px, GRADIENT_PICK_TOL, face_id)
 
 
 ## Hit-tests the last cursor position against `face_id`'s gradient stop markers only.
@@ -200,7 +203,7 @@ func pick_gradient_handle_at_cursor(face_id: int) -> Dictionary:
 func pick_gradient_stop_at_cursor(face_id: int) -> Dictionary:
 	if _doc == null:
 		return {"stop_idx": -1}
-	return Picker.nearest_gradient_stop(_doc, _cursor_screen, _pan, _zoom, _base_cell_px, PICK_TOL, face_id)
+	return Picker.nearest_gradient_stop(_doc, _cursor_screen, _pan, _zoom, _base_cell_px, GRADIENT_PICK_TOL, face_id)
 
 
 ## Hit-tests the last cursor position against `face_id`'s gradient axis line (for on-canvas
@@ -208,7 +211,7 @@ func pick_gradient_stop_at_cursor(face_id: int) -> Dictionary:
 func pick_gradient_axis_at_cursor(face_id: int) -> Dictionary:
 	if _doc == null:
 		return {"hit": false, "t": 0.0}
-	return Picker.gradient_axis_hit(_doc, _cursor_screen, _pan, _zoom, _base_cell_px, PICK_TOL, face_id)
+	return Picker.gradient_axis_hit(_doc, _cursor_screen, _pan, _zoom, _base_cell_px, GRADIENT_PICK_TOL, face_id)
 
 
 ## Test seam: position the cursor (screen px) so pick_at_cursor* can be driven headlessly.
@@ -781,18 +784,36 @@ func _draw_gradient_handles() -> void:
 	var fg := f.gradient
 	var p0_screen := _world_screen(fg.p0)
 	var p1_screen := _world_screen(fg.p1)
-	draw_line(p0_screen, p1_screen, ThemeProvider.COLOR_GRADIENT_HANDLE_LINE, 1.0)
+	draw_line(p0_screen, p1_screen, ThemeProvider.COLOR_GRADIENT_HANDLE_LINE, 1.5)
 	if fg.kind == FaceGradient.Kind.RADIAL:
 		draw_arc(p0_screen, p0_screen.distance_to(p1_screen), 0.0, TAU, 32, ThemeProvider.COLOR_GRADIENT_RADIUS_GUIDE, 1.0)
-	for p in fg.handle_points():
-		draw_circle(_world_screen(p), 4.0, ThemeProvider.COLOR_GRADIENT_HANDLE)
+	# p0 (origin — "move the whole axis") is a circle; p1 (direction + radius — "resize/rotate") is
+	# a square, mirroring how Figma's own on-canvas gradient handles differentiate the two roles.
+	draw_circle(p0_screen, GRADIENT_HANDLE_RADIUS, ThemeProvider.COLOR_GRADIENT_HANDLE)
+	draw_rect(Rect2(p1_screen - Vector2(GRADIENT_HANDLE_RADIUS, GRADIENT_HANDLE_RADIUS), Vector2(GRADIENT_HANDLE_RADIUS, GRADIENT_HANDLE_RADIUS) * 2.0), ThemeProvider.COLOR_GRADIENT_HANDLE, true)
+	var nearest_stop := Picker.nearest_gradient_stop(_doc, _cursor_screen, _pan, _zoom, _base_cell_px, GRADIENT_PICK_TOL, _gradient_handle_face_id)
 	var stop_screens := Picker.gradient_stop_screen_points(_doc, _pan, _zoom, _base_cell_px, _gradient_handle_face_id)
 	for i in fg.stops.size():
 		var on_line := _world_screen(fg.point_at(fg.stops[i].offset))
 		draw_line(on_line, stop_screens[i], ThemeProvider.COLOR_GRADIENT_HANDLE_LINE, 1.0)
 		var stop_color := fg.stops[i].color
-		draw_circle(stop_screens[i], 5.0, Color(stop_color.r, stop_color.g, stop_color.b, 1.0))
-		draw_arc(stop_screens[i], 5.0, 0.0, TAU, 16, ThemeProvider.COLOR_GRADIENT_STOP_OUTLINE, 1.5)
+		var outline := ThemeProvider.COLOR_GRADIENT_STOP_HOVER if nearest_stop["stop_idx"] == i else ThemeProvider.COLOR_GRADIENT_STOP_OUTLINE
+		_draw_gradient_stop_marker(stop_screens[i], Color(stop_color.r, stop_color.g, stop_color.b, 1.0), outline)
+
+
+## A diamond-shaped stop pin (Figma-style) — a distinct shape from the circular/square axis
+## handles so all three roles read as visually distinct at a glance. `outline` is the accent color
+## when this is the nearest stop to the cursor (a hover cue that it's grabbable right here), else
+## the neutral outline.
+func _draw_gradient_stop_marker(center: Vector2, fill: Color, outline: Color) -> void:
+	var r := GRADIENT_STOP_MARKER_RADIUS
+	var pts := PackedVector2Array([
+		center + Vector2(0.0, -r), center + Vector2(r, 0.0), center + Vector2(0.0, r), center + Vector2(-r, 0.0),
+	])
+	draw_colored_polygon(pts, fill)
+	var closed := pts.duplicate()
+	closed.append(pts[0])
+	draw_polyline(closed, outline, 2.0)
 
 
 ## A hollow ghost handle with a "+" at the cell where a press would drop a new vertex — shown while

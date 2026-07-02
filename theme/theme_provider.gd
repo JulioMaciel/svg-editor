@@ -30,6 +30,7 @@ const COLOR_GRADIENT_HANDLE := Color("c792ea")       # gradient axis endpoint ha
 const COLOR_GRADIENT_HANDLE_LINE := Color(0.78, 0.57, 0.92, 0.55)  # p0->p1 axis guide line
 const COLOR_GRADIENT_RADIUS_GUIDE := Color(0.78, 0.57, 0.92, 0.3)  # radial-gradient radius circle
 const COLOR_GRADIENT_STOP_OUTLINE := Color(0.0, 0.0, 0.0, 0.85)  # ring around a stop's color swatch
+const COLOR_GRADIENT_STOP_HOVER := Color("8ab4f8")  # accent outline on the stop nearest the cursor
 const COLOR_PANEL_BG := Color("232428")
 const COLOR_TEXT := Color("c8ccd4")
 const COLOR_TEXT_BRIGHT := Color("eceef2")
