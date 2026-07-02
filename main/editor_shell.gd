@@ -223,7 +223,6 @@ func _build_ui() -> void:
 	_borders.style_selected.connect(_on_border_style_selected)
 	_borders.style_edit_requested.connect(_open_border_style_editor)
 	_borders.style_delete_requested.connect(_on_border_style_delete_requested)
-	_borders.style_rename_requested.connect(_on_border_style_rename)
 	_borders.new_style_requested.connect(_new_border_style)
 	_textures.set_baker(_texture_baker)
 	_textures.refresh(_texture_library)
@@ -1268,11 +1267,11 @@ func _refresh_tool_ui() -> void:
 		_toolbar.clear_active()
 	else:
 		_toolbar.set_active(btn)
-	# Vertices stay hidden in Face edit-mode (existing convention) and now also in Paint/Gradient --
-	# neither tool is a topology-editing concern, so shape vertices are just clutter for them.
-	var hide_vertices := (_tools.active_id() == ToolController.Id.EDIT and _tools.edit_mode() == EditTool.Mode.FACE) \
-		or _tools.active_id() == ToolController.Id.PAINT or _tools.active_id() == ToolController.Id.GRADIENT
-	_canvas.set_show_vertices(not hide_vertices)
+	# Vertices only make sense as a topology-editing affordance -- show them solely in Edit
+	# tool's Vertex mode; every other mode/tool (Edge/Face/Shape/Curve, Paint/Gradient, Add,
+	# Line, Reference) just clutters the canvas with them.
+	var show_vertices := _tools.active_id() == ToolController.Id.EDIT and _tools.edit_mode() == EditTool.Mode.VERTEX
+	_canvas.set_show_vertices(show_vertices)
 	_canvas.clear_hover()
 
 
@@ -1377,18 +1376,6 @@ func _on_border_style_delete_requested(id: int) -> void:
 	_save_border_library()
 	_borders.refresh(_border_library)
 	_borders.set_active(_ctx.border_style)
-
-
-## Double-click rename on a Borders dock row — independent of the GG style editor's own name field.
-func _on_border_style_rename(id: int, new_name: String) -> void:
-	var s := _border_library.get_style(id)
-	if s == null:
-		return
-	s.name = new_name
-	_mark_border_dirty()
-	_borders.refresh(_border_library)
-	_borders.set_active(_ctx.border_style)
-	DebugLog.line("[border] style #%d renamed -> %s" % [id, new_name])
 
 
 func _mark_border_dirty() -> void:

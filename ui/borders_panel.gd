@@ -1,10 +1,11 @@
 class_name BordersPanel
 extends VBoxContainer
 ## Named border-style list (see CLAUDE.md "Border styles" / mirrors ui/texture_panel.gd). A row
-## click sets the active style — used for new shapes (AddShapeTool) and "apply to selection" — its
-## ✎ opens the style editor (ColorEditPopup.edit_border), its ✕ deletes it. "New style…" creates a
-## blank draft and loads it for editing. Each row shows a small line preview at the style's actual
-## color/width rather than a flat swatch.
+## click sets the active style — used for new shapes (AddShapeTool) and "apply to selection" —
+## double-click opens the style editor (ColorEditPopup.edit_border). "New style…" creates a blank
+## draft and loads it for editing. Each row is a full-width line preview at the style's actual
+## color/width rather than a flat swatch + name; a ✕ floats in on hover to delete (two clicks to
+## confirm — see _Row).
 ##
 ## Collapsible like an accordion section, starting collapsed: only the header is visible until
 ## clicked, so it doesn't compete with LayersPanel for vertical space in the docked column. Expanded,
@@ -13,7 +14,6 @@ extends VBoxContainer
 signal style_selected(id: int)
 signal style_edit_requested(id: int)
 signal style_delete_requested(id: int)
-signal style_rename_requested(id: int, new_name: String)
 signal new_style_requested
 
 var _list := VBoxContainer.new()
@@ -59,7 +59,6 @@ func refresh(library: BorderStyleLibrary) -> void:
 		row.selected.connect(_on_row_selected)
 		row.edit_pressed.connect(_on_row_edit)
 		row.delete_pressed.connect(_on_row_delete)
-		row.name_committed.connect(_on_row_renamed)
 		_list.add_child(row)
 		_rows_by_id[s.id] = row
 	_apply_active_highlight()
@@ -102,10 +101,6 @@ func _on_row_delete(id: int) -> void:
 	style_delete_requested.emit(id)
 
 
-func _on_row_renamed(id: int, new_name: String) -> void:
-	style_rename_requested.emit(id, new_name)
-
-
 func _apply_active_highlight() -> void:
 	for child in _list.get_children():
 		var sid := int(child.get("style_id"))
@@ -121,10 +116,12 @@ class _NoneRow extends HBoxContainer:
 		var prev := _Preview.new()
 		prev.color = Color(1.0, 1.0, 1.0, 0.15)
 		prev.width = 1
+		prev.custom_minimum_size = Vector2(48, 32)
 		add_child(prev)
 		var lbl := Label.new()
 		lbl.text = "None"
 		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(lbl)
 
@@ -158,93 +155,87 @@ class _Preview extends Control:
 			draw_polyline(pts, color, float(width))
 
 
-## One style row: a line preview, its name, an edit button, and a delete button. Owns its own click
-## handling (rather than relying on container input bubbling) — mirrors TexturePanel._Row.
-## Double-clicking the name swaps it for a LineEdit (same inline-rename idiom as LayersPanel._Row).
-class _Row extends HBoxContainer:
+## One style row: a full-width line preview (its color/width sample) with a floating delete button
+## that only appears on hover, so the sample gets the whole row instead of sharing it with a name
+## label. Owns its own click handling (rather than relying on container input bubbling) — mirrors
+## TexturePanel._Row. Click selects; double-click opens the style editor (no separate ✎ button).
+class _Row extends Control:
 	signal selected(id: int)
 	signal edit_pressed(id: int)
 	signal delete_pressed(id: int)
-	signal name_committed(id: int, new_name: String)
+
+	const ROW_H := 32.0
+	const DEL_W := 22.0
+	const DEL_MARGIN := 4.0
+	const COLOR_DANGER := Color("e57373")
+
 	var style_id: int = -1
+	var _name := ""
 	var _preview := _Preview.new()
-	var _label := Label.new()
-	var _edit := LineEdit.new()
-	var _renaming := false
-	var _rename_cancelled := false
+	var _delete_btn := Button.new()
+	var _armed := false
 
 	func _init(s: BorderStyle) -> void:
 		style_id = s.id
+		_name = s.name
+		custom_minimum_size = Vector2(0.0, ROW_H)
+		size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		mouse_filter = Control.MOUSE_FILTER_STOP
+		mouse_entered.connect(_on_mouse_entered)
+		mouse_exited.connect(_on_mouse_exited)
+
 		_preview.color = s.color
 		_preview.width = s.width
 		_preview.roughness = s.roughness
 		_preview.bowing = s.bowing
 		_preview.sketch_passes = s.sketch_passes
 		_preview.seed_id = s.id
+		_preview.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		add_child(_preview)
-		_label.text = s.name
-		_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		add_child(_label)
-		_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_edit.visible = false
-		_edit.text_submitted.connect(_on_rename_submitted)
-		_edit.focus_exited.connect(_on_rename_blur)
-		_edit.gui_input.connect(_on_rename_input)
-		add_child(_edit)
-		var edit_btn := Button.new()
-		edit_btn.text = "✎"
-		edit_btn.focus_mode = Control.FOCUS_NONE
-		edit_btn.pressed.connect(func() -> void: edit_pressed.emit(style_id))
-		add_child(edit_btn)
-		var del := Button.new()
-		del.text = "✕"
-		del.focus_mode = Control.FOCUS_NONE
-		del.pressed.connect(func() -> void: delete_pressed.emit(style_id))
-		add_child(del)
+
+		_delete_btn.text = "✕"
+		_delete_btn.focus_mode = Control.FOCUS_NONE
+		_delete_btn.visible = false
+		_delete_btn.anchor_left = 1.0
+		_delete_btn.anchor_right = 1.0
+		_delete_btn.anchor_top = 0.5
+		_delete_btn.anchor_bottom = 0.5
+		_delete_btn.offset_left = -DEL_W - DEL_MARGIN
+		_delete_btn.offset_right = -DEL_MARGIN
+		_delete_btn.offset_top = -(ROW_H - 4.0) * 0.5
+		_delete_btn.offset_bottom = (ROW_H - 4.0) * 0.5
+		_delete_btn.pressed.connect(_on_delete_pressed)
+		add_child(_delete_btn)
 
 	func style_name() -> String:
-		return _label.text
+		return _name
+
+	func _on_mouse_entered() -> void:
+		_delete_btn.visible = true
+
+	func _on_mouse_exited() -> void:
+		_delete_btn.visible = false
+		_disarm()
+
+	func _on_delete_pressed() -> void:
+		if _armed:
+			delete_pressed.emit(style_id)
+			_disarm()
+		else:
+			_armed = true
+			_delete_btn.add_theme_color_override("font_color", COLOR_DANGER)
+			_delete_btn.add_theme_color_override("font_hover_color", COLOR_DANGER)
+
+	func _disarm() -> void:
+		if not _armed:
+			return
+		_armed = false
+		_delete_btn.remove_theme_color_override("font_color")
+		_delete_btn.remove_theme_color_override("font_hover_color")
 
 	func _gui_input(event: InputEvent) -> void:
 		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 			if event.double_click:
-				_begin_rename()
+				edit_pressed.emit(style_id)
 				return
 			selected.emit(style_id)
-
-	func _begin_rename() -> void:
-		if _renaming:
-			return
-		_renaming = true
-		_rename_cancelled = false
-		_edit.text = _label.text
-		_label.visible = false
-		_edit.visible = true
-		_edit.grab_focus()
-		_edit.select_all()
-
-	func _on_rename_input(event: InputEvent) -> void:
-		if event is InputEventKey:
-			var k := event as InputEventKey
-			if k.pressed and k.keycode == KEY_ESCAPE:
-				_rename_cancelled = true
-				_edit.release_focus()
-
-	func _on_rename_submitted(t: String) -> void:
-		_end_rename(t, false)
-
-	func _on_rename_blur() -> void:
-		_end_rename(_edit.text, _rename_cancelled)
-
-	func _end_rename(t: String, cancelled: bool) -> void:
-		if not _renaming:
-			return
-		_renaming = false
-		_edit.visible = false
-		_label.visible = true
-		if not cancelled:
-			var trimmed := t.strip_edges()
-			if not trimmed.is_empty() and trimmed != _label.text:
-				_label.text = trimmed
-				name_committed.emit(style_id, trimmed)

@@ -5,6 +5,24 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-02 (5) — BordersPanel row redesign: no name, hover trash, dblclick-edit
+
+Denser Borders dock row: style names were dead weight nobody read, and the always-visible ✎/✕
+buttons ate width the color/width preview line could use instead.
+
+- `ui/borders_panel.gd` `_Row`: `HBoxContainer` → plain `Control` so the preview can fill the full
+  row (`PRESET_FULL_RECT`) while the delete button floats on top instead of sharing a layout slot.
+  Dropped the name `Label`, the inline-rename `LineEdit`, and the `name_committed`/
+  `style_rename_requested` signal chain — a style's name is still editable, just from inside
+  `ColorEditPopup.edit_border`'s own name field, not the row.
+- Dropped the separate ✎ button; **double-click the row** now emits `edit_pressed` directly.
+- ✕ is a `_delete_btn` anchored top-right, `visible = false` until `mouse_entered`/`mouse_exited`
+  toggle it (mirrors `LayersPanel._Row`'s hover-reveal trash). First press arms it (font recolors
+  to a warning red, no signal yet); second press while still armed emits `delete_pressed` and
+  resets. `mouse_exited` disarms too — no timers, matches the row's own hover lifecycle.
+- `main/editor_shell.gd`: removed the now-dead `style_rename_requested` connection and
+  `_on_border_style_rename` handler.
+
 ## 2026-07-02 (4) — Color popup: middle-click instead of GG, GG repurposed to Gradient
 
 Replaced the keyboard-only "double-tap G opens the color picker" gesture with a direct mouse one:
