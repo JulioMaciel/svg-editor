@@ -5,6 +5,28 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-02 (12) — Revert (11)'s literal fixed-size Control; keep only the zoom-fit part
+
+(11)'s `SIZE_SHRINK_CENTER` + fixed `custom_minimum_size` on `_canvas_host` broke badly on a real
+window: the persisted session window was 2690×1796 (grown huge by the pre-fix runaway
+canvas_cells-driven resizing from earlier in this thread), and a 768×768 fixed-size canvas
+centered inside a 1796-tall row leaves roughly 500px of blank, unpainted space *above and below*
+the actual canvas — which is exactly what the reported screenshot showed (a big flat-gray gap,
+then the real dark canvas content further down). Window-fit is grow-only and never shrinks an
+already-oversized persisted window back down, so this would've bitten on any window taller than
+the fixed reference, not just an edge case.
+
+Reverted `_canvas_host` back to `SIZE_EXPAND_FILL` (its original, always-safe behavior — fills
+whatever space the docks leave it, exactly like every other dock). Dropped the now-unused
+`_panel_reference_px()`/`_refresh_canvas_panel_size()`/`custom_minimum_size` machinery. Kept
+everything from (11) that doesn't touch layout: `_fit_zoom_to_canvas()` (zoom = reference cells /
+doc.canvas_cells) and the fully doc-independent `_ensure_window_fits_ui()`. The load-bearing
+insight survives — `CanvasView._draw_grid`'s rendering is driven by `_pan`/`_zoom`/`canvas_cells`,
+never by the host Control's actual size — so the grid still renders at a constant on-screen
+footprint no matter what `canvas_cells` is or how big the surrounding panel happens to be; the
+panel itself just goes back to naturally following the window like every other dock, instead of
+fighting it.
+
 ## 2026-07-02 (11) — Canvas panel is now truly fixed-size; window never sizes off canvas_cells
 
 (10) only stopped the Size-button path from resizing the window — startup/New/Open still called

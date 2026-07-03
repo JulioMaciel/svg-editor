@@ -37,7 +37,7 @@ var _shortcuts := ShortcutMap.new()
 var _dispatch: Dictionary[StringName, Callable] = {}
 
 var _canvas: CanvasView
-var _canvas_host: Control  # fixed-size host around _canvas — see _panel_reference_px()
+var _canvas_host: Control  # expand-fill host around _canvas, same as any other dock
 var _canvas_cell_px: int = 0  # tracks current base_cell_px for window-fit math
 var _root_ui: VBoxContainer  # whole-UI container; its combined min size floors window-fit
 var _status: StatusBar
@@ -144,20 +144,6 @@ func _panel_reference_cells() -> int:
 	return Settings.get_int(SettingsKeys.SECTION_GRID, SettingsKeys.GRID_DEFAULT_CELLS, SettingsKeys.DEFAULT_GRID_CELLS)
 
 
-## The canvas panel's fixed on-screen size in pixels: the reference cell count at 1:1 zoom.
-func _panel_reference_px() -> float:
-	return float(_panel_reference_cells() * _canvas_cell_px)
-
-
-## Resizes the fixed canvas-panel host to match the current reference cells/px-per-cell (only
-## changes when the user edits the "default cells" or "canvas zoom base" Settings, never when a
-## document's own canvas_cells changes), then makes sure the window is still big enough for it.
-func _refresh_canvas_panel_size() -> void:
-	var px := _panel_reference_px()
-	_canvas_host.custom_minimum_size = Vector2(px, px)
-	_ensure_window_fits_ui()
-
-
 ## Fits CanvasView's zoom so the document's actual grid (whatever size it is) renders at exactly
 ## the same physical footprint as the reference cell count at 1:1 — i.e. the canvas panel always
 ## *looks* like a `_panel_reference_cells()`-cell grid, however many cells the doc really has.
@@ -169,10 +155,10 @@ func _fit_zoom_to_canvas() -> void:
 
 
 ## Grows the window (never shrinks it) so it's at least big enough for the whole UI's own combined
-## minimum size (toolbar/docks/the fixed-size canvas panel) — NEVER based on the document's
-## canvas_cells, which only ever changes CanvasView's zoom (_fit_zoom_to_canvas), not any panel/
-## window size. No-ops when maximized or fullscreen, since those already give the UI all the
-## screen has to offer. Deferred one frame so layout has settled before sampling the minimum size.
+## minimum size (toolbar/docks/etc) — NEVER based on the document's canvas_cells, which only ever
+## changes CanvasView's zoom (_fit_zoom_to_canvas), not any panel/window size. No-ops when
+## maximized or fullscreen, since those already give the UI all the screen has to offer. Deferred
+## one frame so layout has settled before sampling the minimum size.
 func _ensure_window_fits_ui() -> void:
 	var win := get_window()
 	if win.mode == Window.MODE_MAXIMIZED or win.mode == Window.MODE_FULLSCREEN:
@@ -328,13 +314,17 @@ func _build_draw_view() -> HBoxContainer:
 	_toolbar.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	view.add_child(_toolbar)
 
-	# The canvas panel has a FIXED size (the default grid-cells count at 1:1 zoom) — it never grows
-	# or shrinks with the document's actual canvas_cells; CanvasResize/_on_grid_cells_changed instead
-	# compensate CanvasView's zoom so the (possibly bigger/smaller) grid still fits this same panel.
-	# SIZE_SHRINK_CENTER (not EXPAND_FILL) keeps it from stretching to fill extra window space.
+	# The canvas fills a host Control between the left and right docks, same as every other dock —
+	# its Control size still follows the window like it always has. What's fixed is the RENDERED
+	# grid: _fit_zoom_to_canvas keeps it at a constant on-screen footprint (the reference cell count
+	# at 1:1) no matter the document's actual canvas_cells, so a resize never needs the panel itself
+	# to grow/shrink. (A literal fixed-pixel Control size was tried and reverted — it doesn't adapt
+	# to the window/screen actually having room for it, e.g. a short display or a maximized window
+	# smaller than the fixed reference, and overflowed/clipped instead of just showing more/less
+	# blank grid margin.)
 	_canvas_host = Control.new()
-	_canvas_host.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	_canvas_host.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_canvas_host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_canvas_host.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_canvas_host.clip_contents = true
 	view.add_child(_canvas_host)
 
@@ -343,7 +333,6 @@ func _build_draw_view() -> HBoxContainer:
 	_canvas_host.add_child(_canvas)
 	_canvas_cell_px = Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_CANVAS_CELL_PX, SettingsKeys.DEFAULT_CANVAS_CELL_PX)
 	_canvas.set_base_cell_px(float(_canvas_cell_px))
-	_refresh_canvas_panel_size()
 	_canvas.set_texture_resolver(_texture_library, _texture_baker)
 	_canvas.set_gradient_baker(_gradient_baker)
 
@@ -811,7 +800,6 @@ func _on_grid_cells_changed(v: int) -> void:
 	_dirty = true
 	_schedule_autosave()
 	_fit_zoom_to_canvas()  # ref == v == doc.canvas_cells now, so this resets zoom to 1
-	_refresh_canvas_panel_size()  # the reference cell count just changed, so the fixed panel must too
 	_refresh_status()
 	_request_preview()
 
@@ -829,7 +817,7 @@ func _on_canvas_px_changed(v: int) -> void:
 	Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_CANVAS_CELL_PX, v)
 	_canvas_cell_px = v
 	_canvas.set_base_cell_px(float(v))
-	_refresh_canvas_panel_size()  # the panel's fixed px-per-reference-cell just changed
+	_ensure_window_fits_ui()
 
 
 func _on_target_dir_changed(dir: String) -> void:
