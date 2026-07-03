@@ -6,6 +6,7 @@ extends Control
 
 const DOUBLE_PRESS_MS := 350  # window for a quick double-tap (GG) to register
 const AUTOSAVE_DELAY_SEC := 1.0  # idle time after the last edit before the debounced write fires
+const CANVAS_PANEL_PX := 800.0  # fixed on-screen size of the canvas panel — never expands/shrinks
 
 # Fixed palette tried in order for a freshly-created recipe's starting marker color — `add()`
 # needs *some* color and the user can immediately repick via the field row anyway.
@@ -37,8 +38,8 @@ var _shortcuts := ShortcutMap.new()
 var _dispatch: Dictionary[StringName, Callable] = {}
 
 var _canvas: CanvasView
-var _canvas_host: Control  # expand-fill host around _canvas, same as any other dock
-var _canvas_cell_px: int = 0  # tracks current base_cell_px for window-fit math
+var _canvas_host: Control  # fixed CANVAS_PANEL_PX x CANVAS_PANEL_PX host around _canvas — never resizes
+var _canvas_cell_px: int = 0  # tracks current base_cell_px for the zoom-fit math
 var _root_ui: VBoxContainer  # whole-UI container; its combined min size floors window-fit
 var _status: StatusBar
 var _toolbar: ToolBar
@@ -137,21 +138,13 @@ func _save_window_state() -> void:
 		Settings.set_vector2i(SettingsKeys.SECTION_UI, SettingsKeys.UI_WINDOW_POSITION, win.position)
 
 
-## The canvas panel's reference cell count: the Settings-configured "default new-doc size" (32 out
-## of the box) — NOT the currently open document's own canvas_cells, which must never drive the
-## panel's size (see _fit_zoom_to_canvas).
-func _panel_reference_cells() -> int:
-	return Settings.get_int(SettingsKeys.SECTION_GRID, SettingsKeys.GRID_DEFAULT_CELLS, SettingsKeys.DEFAULT_GRID_CELLS)
-
-
-## Fits CanvasView's zoom so the document's actual grid (whatever size it is) renders at exactly
-## the same physical footprint as the reference cell count at 1:1 — i.e. the canvas panel always
-## *looks* like a `_panel_reference_cells()`-cell grid, however many cells the doc really has.
-## This is what keeps the fixed-size panel showing the whole grid: never resize the panel/window
-## for a canvas-size change, only compensate zoom.
+## Fits CanvasView's zoom so the document's whole grid — however many cells it has, at whatever
+## on-screen px-per-cell the user has set — renders at exactly CANVAS_PANEL_PX, i.e. exactly fills
+## the fixed canvas panel, centered. Called every time canvas_cells (or the px-per-cell setting)
+## changes; the panel Control itself (_canvas_host) never resizes, only this zoom does.
 func _fit_zoom_to_canvas() -> void:
-	if _doc.canvas_cells > 0:
-		_canvas.set_zoom(float(_panel_reference_cells()) / float(_doc.canvas_cells))
+	if _doc.canvas_cells > 0 and _canvas_cell_px > 0:
+		_canvas.set_zoom(CANVAS_PANEL_PX / float(_doc.canvas_cells * _canvas_cell_px))
 
 
 ## Grows the window (never shrinks it) so it's at least big enough for the whole UI's own combined
@@ -314,17 +307,14 @@ func _build_draw_view() -> HBoxContainer:
 	_toolbar.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	view.add_child(_toolbar)
 
-	# The canvas fills a host Control between the left and right docks, same as every other dock —
-	# its Control size still follows the window like it always has. What's fixed is the RENDERED
-	# grid: _fit_zoom_to_canvas keeps it at a constant on-screen footprint (the reference cell count
-	# at 1:1) no matter the document's actual canvas_cells, so a resize never needs the panel itself
-	# to grow/shrink. (A literal fixed-pixel Control size was tried and reverted — it doesn't adapt
-	# to the window/screen actually having room for it, e.g. a short display or a maximized window
-	# smaller than the fixed reference, and overflowed/clipped instead of just showing more/less
-	# blank grid margin.)
+	# The canvas panel is a hard-fixed CANVAS_PANEL_PX square, centered between the left and right
+	# docks — it never expands to fill leftover window space and never resizes for any reason
+	# (canvas-size change, doc open, window resize). _fit_zoom_to_canvas keeps the document's grid,
+	# whatever canvas_cells it has, rendered at exactly this same footprint.
 	_canvas_host = Control.new()
-	_canvas_host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_canvas_host.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_canvas_host.custom_minimum_size = Vector2(CANVAS_PANEL_PX, CANVAS_PANEL_PX)
+	_canvas_host.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_canvas_host.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_canvas_host.clip_contents = true
 	view.add_child(_canvas_host)
 
@@ -799,7 +789,7 @@ func _on_grid_cells_changed(v: int) -> void:
 	_doc.canvas_cells = v
 	_dirty = true
 	_schedule_autosave()
-	_fit_zoom_to_canvas()  # ref == v == doc.canvas_cells now, so this resets zoom to 1
+	_fit_zoom_to_canvas()
 	_refresh_status()
 	_request_preview()
 
@@ -817,7 +807,7 @@ func _on_canvas_px_changed(v: int) -> void:
 	Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_CANVAS_CELL_PX, v)
 	_canvas_cell_px = v
 	_canvas.set_base_cell_px(float(v))
-	_ensure_window_fits_ui()
+	_fit_zoom_to_canvas()
 
 
 func _on_target_dir_changed(dir: String) -> void:
@@ -1000,8 +990,8 @@ func _open_canvas_size_popup(global_rect: Rect2) -> void:
 
 ## A pick from the canvas-size picker rescales the whole document to fit the new size, as one undo
 ## step (same shape as _toggle_mirror's symmetrize). Deliberately does NOT resize the window/panel
-## — the panel is fixed-size (see _panel_reference_cells); _fit_zoom_to_canvas compensates zoom so
-## the (now bigger/smaller) grid still renders at the same reference-cells footprint it always does.
+## — the panel is fixed-size (CANVAS_PANEL_PX); _fit_zoom_to_canvas compensates zoom so the (now
+## bigger/smaller) grid still renders at exactly that same fixed footprint it always does.
 func _on_canvas_size_chosen(cells: int) -> void:
 	_ctx.begin_change()
 	CanvasResize.apply(_doc, cells)

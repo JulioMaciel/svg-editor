@@ -5,6 +5,28 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-02 (13) — Canvas panel is a hard-fixed 800x800px square; corrupted window size reset
+
+(12)'s revert to `SIZE_EXPAND_FILL` was the wrong call — user explicitly wants the panel to never
+expand, full stop, not "expand but zoom keeps the grid at a constant apparent size." Went back to
+a fixed-size host, this time with a plain constant instead of a Settings-derived reference (simpler,
+and doesn't quietly go stale if the user later changes the "default cells" Settings value):
+
+- `CANVAS_PANEL_PX := 800.0` (new const). `_canvas_host` is `SIZE_SHRINK_CENTER` (both axes) with
+  `custom_minimum_size = Vector2(CANVAS_PANEL_PX, CANVAS_PANEL_PX)`, set once at build time and
+  never touched again — no more per-setting resize helper.
+- `_fit_zoom_to_canvas()` simplified to a direct pixel formula:
+  `zoom = CANVAS_PANEL_PX / (doc.canvas_cells * _canvas_cell_px)` — this fits the grid to the fixed
+  800px square regardless of `canvas_cells` *and* regardless of the "canvas zoom base" px-per-cell
+  setting, so `_on_canvas_px_changed` now also just re-fits zoom instead of touching any panel size
+  (that Settings control's effect is now purely "how finely zoomed the grid looks", not "how big
+  the panel is" — the panel was never what it was resizing anyway once this landed).
+- Also separately fixed the actual symptom in the user's live session: `settings.cfg`'s
+  `[ui] window_size` was stuck at `2690, 1796` (grown huge by the pre-(9) runaway-resize bug,
+  never shrinks since window-fit is grow-only) — a fixed 800px panel centered inside that would
+  reproduce the exact same huge-blank-margins complaint regardless of the panel/window code being
+  correct now. Reset to `1600, 900` directly in the user's persisted config.
+
 ## 2026-07-02 (12) — Revert (11)'s literal fixed-size Control; keep only the zoom-fit part
 
 (11)'s `SIZE_SHRINK_CENTER` + fixed `custom_minimum_size` on `_canvas_host` broke badly on a real
