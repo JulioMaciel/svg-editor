@@ -260,9 +260,10 @@ func _build_ui() -> void:
 	_filesystem.delete_requested.connect(_on_fs_delete)
 
 
-## The SVG drawing workspace, four columns: Files browser | tool column | canvas | one right dock
-## of collapsible sections (Layers / Paint / Borders / Reference / Textures / Preview — see
-## DockSection). The old standalone Textures and Preview columns folded into the right dock.
+## The SVG drawing workspace: Files browser | tool column | canvas | right dock of collapsible
+## sections (Layers / Paint / Borders / Reference — see DockSection) | Textures column | Preview
+## column. Textures/Preview keep dedicated columns for width, but each is itself a DockSection so
+## a click minimizes the whole column to its header strip.
 func _build_draw_view() -> HBoxContainer:
 	var view := HBoxContainer.new()
 	view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -308,9 +309,8 @@ func _build_draw_view() -> HBoxContainer:
 	_canvas.set_texture_resolver(_tex_ws.library, _tex_ws.baker)
 	_canvas.set_gradient_baker(_gradient_baker)
 
-	# Single right dock: every panel is a collapsible DockSection (BordersPanel keeps its own
-	# accordion header — it shows the active style name there). Rarely-used sections default
-	# collapsed so the column stays compact; each remembers its state via Settings.
+	# Right dock: collapsible DockSections (BordersPanel keeps its own accordion header — it shows
+	# the active style name there). Each section remembers its state via Settings.
 	var right := PanelContainer.new()
 	right.custom_minimum_size = Vector2(250, 0)
 	view.add_child(right)
@@ -325,16 +325,26 @@ func _build_draw_view() -> HBoxContainer:
 	right_vb.add_child(_borders)
 	_reference = ReferencePanel.new()
 	right_vb.add_child(DockSection.new("Reference image", _reference, false))
+
+	# Textures and Preview keep their own dock columns (they want the width for thumbnails/frames),
+	# but each is a DockSection so the whole column minimizes to its header strip when collapsed.
+	var textures_dock := PanelContainer.new()
+	view.add_child(textures_dock)
 	_textures = TexturePanel.new()
 	_textures.embedded = true
-	right_vb.add_child(DockSection.new("Textures", _textures, false, true))
+	_textures.custom_minimum_size = Vector2(160, 0)  # floor only — width otherwise auto-fits content
+	textures_dock.add_child(DockSection.new("Textures", _textures, true, true, "textures_column"))
+
+	var preview_dock := PanelContainer.new()
+	view.add_child(preview_dock)
 	_preview = PreviewDock.new()
-	var preview_section := DockSection.new("Preview", _preview, false)
+	_preview.custom_minimum_size = Vector2(160, 0)  # floor only — width otherwise auto-fits content
+	var preview_section := DockSection.new("Preview", _preview, true, false, "preview_column")
 	# The offscreen preview render is skipped while this section is hidden — catch up on expand.
 	preview_section.toggled.connect(func(on: bool) -> void:
 		if on:
 			_request_preview())
-	right_vb.add_child(preview_section)
+	preview_dock.add_child(preview_section)
 
 	return view
 

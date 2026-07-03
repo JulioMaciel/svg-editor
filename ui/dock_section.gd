@@ -15,11 +15,15 @@ var _key := &""
 var _expanded := true
 
 
-func _init(title: String, content: Control, default_expanded: bool, expand_when_open := false) -> void:
+## `settings_slug` overrides the persisted-state key derived from the title — pass a distinct slug
+## when the same panel/title can appear in different homes (e.g. a whole-column section) so their
+## remembered states don't collide.
+func _init(title: String, content: Control, default_expanded: bool, expand_when_open := false, settings_slug := "") -> void:
 	_title = title
 	_content = content
 	_expand_when_open = expand_when_open
-	_key = StringName(SettingsKeys.UI_DOCK_EXPANDED_PREFIX + title.to_lower().replace(" ", "_"))
+	var slug := settings_slug if settings_slug != "" else title.to_lower().replace(" ", "_")
+	_key = StringName(SettingsKeys.UI_DOCK_EXPANDED_PREFIX + slug)
 	add_child(ThemeProvider.make_divider())
 	_header.flat = true
 	_header.alignment = HORIZONTAL_ALIGNMENT_LEFT

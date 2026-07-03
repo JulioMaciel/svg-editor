@@ -5,6 +5,18 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-03 — Textures/Preview back to dedicated columns, now DockSection-minimizable
+
+User revision-tested (15): the fold-everything-into-one-right-dock layout left a huge dark
+surround around the (deliberately hard-fixed 800×800) canvas panel — the two removed columns'
+width all went to `canvas_wrap`'s leftover-space fill — and they wanted Textures + Preview back
+as their own columns anyway, just collapsible. So `_build_draw_view` gives each its own
+`PanelContainer` column again (min-width floor now on the panel, not the column, so collapsing
+isn't floored) with the whole column wrapped in a `DockSection` — a click minimizes it to its
+header strip. Right dock keeps the Layers/Paint/Borders/Reference sections. Same Settings keys, so
+the 2026-07-02 build's persisted collapsed state carries over (both start collapsed for anyone who
+ran that build; expand once and it sticks). Standing decision reworded in `CLAUDE.md`.
+
 ## 2026-07-02 (15) — Main-UI simplification: shell split into coordinators, dedupe, 4-column layout
 
 User judged the main UI overengineered; a six-commit simplification pass (each committed green:
