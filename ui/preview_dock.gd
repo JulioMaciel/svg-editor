@@ -18,8 +18,6 @@ var _tex_by_scale: Dictionary[int, Dictionary] = {}  # scale -> {tex: ImageTextu
 
 
 func _ready() -> void:
-	add_child(ThemeProvider.make_divider())
-	add_child(ThemeProvider.make_header("Preview"))
 	add_child(_rows_container)
 	_add_btn.text = "Add preview…"
 	_add_btn.focus_mode = Control.FOCUS_NONE

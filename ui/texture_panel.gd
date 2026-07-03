@@ -43,6 +43,10 @@ const SIZE_LABELS: Dictionary[int, String] = {
 	Size.XLARGE: "XLarge",
 }
 
+## Set before adding to the tree: true when hosted inside a DockSection (Draw view's right dock),
+## which already provides the divider + "Textures" title this panel otherwise draws itself.
+var embedded := false
+
 var _list := VBoxContainer.new()
 var _grid := GridContainer.new()
 var _scroll := ScrollContainer.new()
@@ -58,12 +62,20 @@ var _size_option := OptionButton.new()
 
 func _ready() -> void:
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
-	add_child(ThemeProvider.make_divider())
+	if not embedded:
+		add_child(ThemeProvider.make_divider())
 
 	var header := HBoxContainer.new()
-	var title := ThemeProvider.make_header("Textures")
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	header.add_child(title)
+	if embedded:
+		# A DockSection already provides the divider + "Textures" title — keep only the
+		# display-mode dropdowns, pushed right.
+		var spacer := Control.new()
+		spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		header.add_child(spacer)
+	else:
+		var title := ThemeProvider.make_header("Textures")
+		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		header.add_child(title)
 
 	for c in COLUMN_OPTIONS:
 		_columns_option.add_item(str(c), c)

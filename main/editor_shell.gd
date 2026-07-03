@@ -260,10 +260,9 @@ func _build_ui() -> void:
 	_filesystem.delete_requested.connect(_on_fs_delete)
 
 
-## The SVG drawing workspace: left tool column, central canvas, right dock (Layers/Color/
-## Reference), and its own Textures dock — everything the app showed before the Textures workspace
-## existed, plus a dedicated column for the recipe list (it wants more room for thumbnails than the
-## shared dock has to spare).
+## The SVG drawing workspace, four columns: Files browser | tool column | canvas | one right dock
+## of collapsible sections (Layers / Paint / Borders / Reference / Textures / Preview — see
+## DockSection). The old standalone Textures and Preview columns folded into the right dock.
 func _build_draw_view() -> HBoxContainer:
 	var view := HBoxContainer.new()
 	view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -309,6 +308,9 @@ func _build_draw_view() -> HBoxContainer:
 	_canvas.set_texture_resolver(_tex_ws.library, _tex_ws.baker)
 	_canvas.set_gradient_baker(_gradient_baker)
 
+	# Single right dock: every panel is a collapsible DockSection (BordersPanel keeps its own
+	# accordion header — it shows the active style name there). Rarely-used sections default
+	# collapsed so the column stays compact; each remembers its state via Settings.
 	var right := PanelContainer.new()
 	right.custom_minimum_size = Vector2(250, 0)
 	view.add_child(right)
@@ -316,25 +318,23 @@ func _build_draw_view() -> HBoxContainer:
 	right.add_child(right_vb)
 	_layers = LayersPanel.new()
 	_layers.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	right_vb.add_child(_layers)
+	right_vb.add_child(DockSection.new("Layers", _layers, true, true))
 	_colors = ColorPanel.new()
-	right_vb.add_child(_colors)
+	right_vb.add_child(DockSection.new("Paint", _colors, true))
 	_borders = BordersPanel.new()
 	right_vb.add_child(_borders)
 	_reference = ReferencePanel.new()
-	right_vb.add_child(_reference)
-
-	var textures_dock := PanelContainer.new()
-	textures_dock.custom_minimum_size = Vector2(160, 0)  # floor only — width otherwise auto-fits content
-	view.add_child(textures_dock)
+	right_vb.add_child(DockSection.new("Reference image", _reference, false))
 	_textures = TexturePanel.new()
-	textures_dock.add_child(_textures)
-
-	var preview_dock := PanelContainer.new()
-	preview_dock.custom_minimum_size = Vector2(160, 0)  # floor only — width otherwise auto-fits content
-	view.add_child(preview_dock)
+	_textures.embedded = true
+	right_vb.add_child(DockSection.new("Textures", _textures, false, true))
 	_preview = PreviewDock.new()
-	preview_dock.add_child(_preview)
+	var preview_section := DockSection.new("Preview", _preview, false)
+	# The offscreen preview render is skipped while this section is hidden — catch up on expand.
+	preview_section.toggled.connect(func(on: bool) -> void:
+		if on:
+			_request_preview())
+	right_vb.add_child(preview_section)
 
 	return view
 
@@ -509,11 +509,11 @@ func _setup_preview() -> void:
 	_preview_renderer.rendered.connect(_on_preview_rendered)
 
 
-## Re-renders the game-faithful Preview dock — no-op while the Textures workspace is active (its
-## Draw canvas isn't visible, so a render would be wasted; _set_view catches up when it returns).
-## Renders one image per distinct resolution scale any open Preview row has picked.
+## Re-renders the game-faithful Preview dock — no-op while it can't be seen (Textures workspace
+## active, or the Preview dock section collapsed); _set_view / the section's expand toggle catch
+## up when it comes back. Renders one image per distinct resolution scale any open row has picked.
 func _request_preview() -> void:
-	if _textures_view.visible:
+	if _textures_view.visible or not _preview.is_visible_in_tree():
 		return
 	_preview_renderer.request(_doc, _tex_ws.library, _preview.get_render_scales())
 

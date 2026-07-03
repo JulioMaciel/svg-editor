@@ -1,0 +1,45 @@
+class_name DockSection
+extends VBoxContainer
+## Collapsible titled wrapper for one docked panel — divider + a ▸/▾ header button (same look as
+## BordersPanel's own accordion header) over a single content Control whose visibility it toggles.
+## Lets several panels share one dock column: collapsed sections cost one header row. Expanded
+## state persists per section title via Settings so the column reopens the way it was left.
+
+signal toggled(expanded: bool)
+
+var _header := Button.new()
+var _content: Control
+var _title := ""
+var _expand_when_open := false  # section takes leftover column height while expanded (e.g. Layers)
+var _key := &""
+var _expanded := true
+
+
+func _init(title: String, content: Control, default_expanded: bool, expand_when_open := false) -> void:
+	_title = title
+	_content = content
+	_expand_when_open = expand_when_open
+	_key = StringName(SettingsKeys.UI_DOCK_EXPANDED_PREFIX + title.to_lower().replace(" ", "_"))
+	add_child(ThemeProvider.make_divider())
+	_header.flat = true
+	_header.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_header.focus_mode = Control.FOCUS_NONE
+	_header.add_theme_color_override("font_color", ThemeProvider.COLOR_TEXT_BRIGHT)
+	_header.add_theme_font_size_override("font_size", 15)
+	_header.pressed.connect(func() -> void: set_expanded(not _expanded))
+	add_child(_header)
+	add_child(content)
+	set_expanded(Settings.get_bool(SettingsKeys.SECTION_UI, _key, default_expanded))
+
+
+func is_expanded() -> bool:
+	return _expanded
+
+
+func set_expanded(expanded: bool) -> void:
+	_expanded = expanded
+	_content.visible = expanded
+	_header.text = "%s %s" % ["▾" if expanded else "▸", _title]
+	size_flags_vertical = Control.SIZE_EXPAND_FILL if expanded and _expand_when_open else Control.SIZE_SHRINK_BEGIN
+	Settings.set_bool(SettingsKeys.SECTION_UI, _key, expanded)
+	toggled.emit(expanded)

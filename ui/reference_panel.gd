@@ -14,9 +14,6 @@ var _clear := Button.new()
 
 
 func _ready() -> void:
-	add_child(ThemeProvider.make_divider())
-	add_child(ThemeProvider.make_header("Reference image"))
-
 	_show.text = "Show reference"
 	_show.toggled.connect(_on_toggled)
 	add_child(_show)
