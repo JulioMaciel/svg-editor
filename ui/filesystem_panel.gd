@@ -122,40 +122,21 @@ func _on_popup_action(id: int) -> void:
 			delete_requested.emit(_ctx_path)
 
 
-## One file/folder row: custom-drawn glyph + name + hover trash, double-click inline rename,
-## right-click context, expand/collapse for directories.
-class _Row extends Control:
+## One file/folder row: custom-drawn glyph + expand/collapse chevron + right-click context on top
+## of the shared PanelRow idiom (hover/active painting, hover-only trash, inline rename).
+class _Row extends PanelRow:
 	signal pressed
-	signal rename_committed(new_name: String)
-	signal delete_pressed
 	signal context_requested(screen_pos: Vector2)
 
-	const ROW_H := 26.0
 	const INDENT := 14.0
 	const GLYPH_W := 16.0
 	const GLYPH_PAD := 4.0
-	const TRASH_W := 20.0
-	const TRASH_MARGIN := 4.0
 
 	var _path := ""
-	var _name := ""
 	var _is_dir := false
 	var _depth := 0
 	var _has_children := false
 	var _expanded := false
-	var _is_active := false
-	var _hovered := false
-	var _renaming := false
-	var _rename_cancelled := false
-	var _edit: LineEdit
-
-
-	func _init() -> void:
-		custom_minimum_size = Vector2(0.0, ROW_H)
-		size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		mouse_filter = Control.MOUSE_FILTER_STOP
-		mouse_entered.connect(func() -> void: _hovered = true; queue_redraw())
-		mouse_exited.connect(func() -> void: _hovered = false; queue_redraw())
 
 
 	func setup(path: String, name: String, is_dir: bool, depth: int, has_children: bool, expanded: bool, active: bool) -> void:
@@ -176,38 +157,19 @@ class _Row extends Control:
 		return _glyph_x() + GLYPH_W + GLYPH_PAD
 
 
-	func _trash_rect() -> Rect2:
-		return Rect2(size.x - TRASH_MARGIN - TRASH_W, 0.0, TRASH_W, size.y)
+	## Directories rename via the context menu only — double-click toggles expand instead.
+	func _rename_enabled() -> bool:
+		return not _is_dir
 
 
-	func _draw() -> void:
-		if _is_active:
-			var bg := ThemeProvider.COLOR_ACCENT
-			draw_rect(Rect2(Vector2.ZERO, size), Color(bg.r, bg.g, bg.b, 0.16), true)
-			draw_rect(Rect2(0.0, 0.0, 3.0, size.y), ThemeProvider.COLOR_ACCENT, true)
-		elif _hovered:
-			draw_rect(Rect2(Vector2.ZERO, size), Color(1.0, 1.0, 1.0, 0.05), true)
-
-		var mid_y := size.y * 0.5
+	func _draw_content(mid_y: float) -> void:
 		var gc := Vector2(_glyph_x() + GLYPH_W * 0.5, mid_y)
-
 		if _is_dir:
 			_draw_folder(gc, 6.0)
 			if _has_children:
 				_draw_chevron(Vector2(_glyph_x() + 1.0, mid_y), 3.0, _expanded)
 		else:
 			_draw_doc(gc, 6.0)
-
-		if _hovered:
-			_draw_trash(Vector2(size.x - TRASH_MARGIN - TRASH_W * 0.5, mid_y), 6.0)
-
-		if not _renaming:
-			var col := ThemeProvider.COLOR_TEXT_BRIGHT if _is_active else ThemeProvider.COLOR_TEXT
-			var font := get_theme_default_font()
-			if font != null:
-				var avail := size.x - _name_x() - TRASH_W - TRASH_MARGIN - 4.0
-				draw_string(font, Vector2(_name_x(), mid_y + 5.0), _name,
-					HORIZONTAL_ALIGNMENT_LEFT, avail, 13, col)
 
 
 	func _draw_folder(c: Vector2, r: float) -> void:
@@ -253,91 +215,13 @@ class _Row extends Control:
 		draw_line(Vector2(ri - ear, t + ear), Vector2(ri, t + ear), col, 1.2)
 
 
-	func _draw_trash(c: Vector2, r: float) -> void:
-		var col := ThemeProvider.COLOR_TEXT
-		var bw := r * 1.1
-		var bh := r * 1.1
-		var body := Rect2(c.x - bw * 0.5, c.y - bh * 0.25, bw, bh)
-		draw_rect(body, col, false, 1.2)
-		draw_line(Vector2(body.position.x - 2.0, body.position.y),
-			Vector2(body.position.x + bw + 2.0, body.position.y), col, 1.2)
-		draw_line(Vector2(c.x - 2.0, body.position.y - 2.5),
-			Vector2(c.x + 2.0, body.position.y - 2.5), col, 1.2)
-
-
-	func _gui_input(event: InputEvent) -> void:
-		if not (event is InputEventMouseButton):
-			return
-		var mb := event as InputEventMouseButton
-		if not mb.pressed:
-			return
+	## Right-click opens the context menu wherever it lands on the row.
+	func _pre_input(mb: InputEventMouseButton) -> bool:
 		if mb.button_index == MOUSE_BUTTON_RIGHT:
 			context_requested.emit(get_screen_position() + mb.position)
-			accept_event()
-			return
-		if mb.button_index != MOUSE_BUTTON_LEFT:
-			return
-		if _trash_rect().has_point(mb.position):
-			delete_pressed.emit()
-			accept_event()
-			return
-		if mb.double_click and not _is_dir:
-			_begin_rename()
-			accept_event()
-			return
+			return true
+		return false
+
+
+	func _on_row_pressed() -> void:
 		pressed.emit()
-		accept_event()
-
-
-	func begin_rename() -> void:
-		_begin_rename()
-
-
-	func _begin_rename() -> void:
-		if _renaming:
-			return
-		_renaming = true
-		_rename_cancelled = false
-		if _edit == null:
-			_edit = LineEdit.new()
-			_edit.text_submitted.connect(_on_rename_submitted)
-			_edit.focus_exited.connect(_on_rename_blur)
-			_edit.gui_input.connect(_on_rename_input)
-			add_child(_edit)
-		var nx := _name_x() - 4.0
-		_edit.position = Vector2(nx, 1.0)
-		_edit.size = Vector2(size.x - nx - TRASH_W - TRASH_MARGIN, size.y - 2.0)
-		_edit.text = _name
-		_edit.visible = true
-		queue_redraw()
-		_edit.grab_focus()
-		_edit.select_all()
-
-
-	func _on_rename_input(event: InputEvent) -> void:
-		if event is InputEventKey:
-			var k := event as InputEventKey
-			if k.pressed and k.keycode == KEY_ESCAPE:
-				_rename_cancelled = true
-				_edit.release_focus()
-
-
-	func _on_rename_submitted(t: String) -> void:
-		_end_rename(t, false)
-
-
-	func _on_rename_blur() -> void:
-		_end_rename(_edit.text, _rename_cancelled)
-
-
-	func _end_rename(t: String, cancelled: bool) -> void:
-		if not _renaming:
-			return
-		_renaming = false
-		_edit.visible = false
-		if not cancelled:
-			var trimmed := t.strip_edges()
-			if not trimmed.is_empty() and trimmed != _name:
-				_name = trimmed
-				rename_committed.emit(trimmed)
-		queue_redraw()

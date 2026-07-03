@@ -92,7 +92,7 @@ func test_rename_commit_emits_rename_requested() -> void:
 	var got: Array = []
 	panel.rename_requested.connect(func(lid: int, name: String) -> void: got.append([lid, name]))
 	var row: LayersPanel._Row = panel._list.get_child(0)
-	row._begin_rename()
+	row.begin_rename()
 	row._on_rename_submitted("Outline")
 	assert_eq(got, [[id, "Outline"]])
 
@@ -106,7 +106,7 @@ func test_rename_esc_cancels_without_emitting() -> void:
 	var emitted := false
 	panel.rename_requested.connect(func(_lid: int, _name: String) -> void: emitted = true)
 	var row: LayersPanel._Row = panel._list.get_child(0)
-	row._begin_rename()
+	row.begin_rename()
 	var esc := InputEventKey.new()
 	esc.keycode = KEY_ESCAPE
 	esc.pressed = true

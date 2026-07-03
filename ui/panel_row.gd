@@ -1,0 +1,184 @@
+class_name PanelRow
+extends Control
+## Shared base for the custom-drawn dock-list rows (LayersPanel, FileSystemPanel): hover tracking,
+## active/hover background painting, the hover-only trash glyph + its hit-test, name drawing, and
+## the inline-rename LineEdit machinery (double-click to edit, Enter/blur commits, Esc cancels).
+## Subclasses draw their own glyphs in _draw_content, grab their extra hit-rects/buttons first via
+## _pre_input, and say what a plain press means via _on_row_pressed.
+
+signal delete_pressed
+signal rename_committed(new_name: String)
+
+const ROW_H := 26.0
+const TRASH_W := 20.0
+const TRASH_MARGIN := 4.0
+
+var _name := ""
+var _is_active := false
+var _hovered := false
+var _renaming := false
+var _rename_cancelled := false
+var _edit: LineEdit
+
+
+func _init() -> void:
+	custom_minimum_size = Vector2(0.0, ROW_H)
+	size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	mouse_entered.connect(_on_mouse_entered)
+	mouse_exited.connect(_on_mouse_exited)
+
+
+# --- Subclass hooks -----------------------------------------------------------
+## Left x of the name text (and the rename LineEdit) — glyph columns live left of it.
+func _name_x() -> float:
+	return 24.0
+
+
+## Radius of the trash glyph.
+func _trash_glyph_r() -> float:
+	return 6.0
+
+
+## Whether double-click starts an inline rename (e.g. directories don't rename in place).
+func _rename_enabled() -> bool:
+	return true
+
+
+## First shot at any pressed mouse button — return true to consume it (own glyph rects,
+## right-click context menus). Runs before the trash/double-click/press handling.
+func _pre_input(_mb: InputEventMouseButton) -> bool:
+	return false
+
+
+## A plain left press that hit nothing else — the row's select/open action.
+func _on_row_pressed() -> void:
+	pass
+
+
+## The row's own glyphs (and any overlays); background/trash/name are already handled.
+func _draw_content(_mid_y: float) -> void:
+	pass
+
+
+# --- Hover + drawing ----------------------------------------------------------
+func _on_mouse_entered() -> void:
+	_hovered = true
+	queue_redraw()
+
+
+func _on_mouse_exited() -> void:
+	_hovered = false
+	queue_redraw()
+
+
+func _draw() -> void:
+	if _is_active:
+		var bg := ThemeProvider.COLOR_ACCENT
+		draw_rect(Rect2(Vector2.ZERO, size), Color(bg.r, bg.g, bg.b, 0.16), true)
+		draw_rect(Rect2(0.0, 0.0, 3.0, size.y), ThemeProvider.COLOR_ACCENT, true)
+	elif _hovered:
+		draw_rect(Rect2(Vector2.ZERO, size), Color(1.0, 1.0, 1.0, 0.05), true)
+
+	var mid_y := size.y * 0.5
+	_draw_content(mid_y)
+	if _hovered:
+		_draw_trash(Vector2(size.x - TRASH_MARGIN - TRASH_W * 0.5, mid_y), _trash_glyph_r())
+	if not _renaming:
+		var col := ThemeProvider.COLOR_TEXT_BRIGHT if _is_active else ThemeProvider.COLOR_TEXT
+		var font := get_theme_default_font()
+		if font != null:
+			var avail := size.x - _name_x() - TRASH_W - TRASH_MARGIN - 4.0
+			draw_string(font, Vector2(_name_x(), mid_y + 5.0), _name,
+				HORIZONTAL_ALIGNMENT_LEFT, avail, 13, col)
+
+
+func _draw_trash(c: Vector2, r: float) -> void:
+	var col := ThemeProvider.COLOR_TEXT
+	var bw := r * 1.1
+	var bh := r * 1.1
+	var body := Rect2(c.x - bw * 0.5, c.y - bh * 0.25, bw, bh)
+	draw_rect(body, col, false, 1.2)
+	draw_line(Vector2(body.position.x - 2.0, body.position.y),
+		Vector2(body.position.x + bw + 2.0, body.position.y), col, 1.2)
+	draw_line(Vector2(c.x - 2.0, body.position.y - 2.5),
+		Vector2(c.x + 2.0, body.position.y - 2.5), col, 1.2)
+
+
+func _trash_rect() -> Rect2:
+	return Rect2(size.x - TRASH_MARGIN - TRASH_W, 0.0, TRASH_W, size.y)
+
+
+# --- Input ----------------------------------------------------------------------
+func _gui_input(event: InputEvent) -> void:
+	if not (event is InputEventMouseButton):
+		return
+	var mb := event as InputEventMouseButton
+	if not mb.pressed:
+		return
+	if _pre_input(mb):
+		accept_event()
+		return
+	if mb.button_index != MOUSE_BUTTON_LEFT:
+		return
+	if _trash_rect().has_point(mb.position):
+		delete_pressed.emit()
+		accept_event()
+		return
+	if mb.double_click and _rename_enabled():
+		begin_rename()
+		accept_event()
+		return
+	_on_row_pressed()
+	accept_event()
+
+
+# --- Inline rename --------------------------------------------------------------
+func begin_rename() -> void:
+	if _renaming:
+		return
+	_renaming = true
+	_rename_cancelled = false
+	if _edit == null:
+		_edit = LineEdit.new()
+		_edit.text_submitted.connect(_on_rename_submitted)
+		_edit.focus_exited.connect(_on_rename_blur)
+		_edit.gui_input.connect(_on_rename_input)
+		add_child(_edit)
+	var nx := _name_x() - 4.0
+	_edit.position = Vector2(nx, 1.0)
+	_edit.size = Vector2(size.x - nx - TRASH_W - TRASH_MARGIN, size.y - 2.0)
+	_edit.text = _name
+	_edit.visible = true
+	queue_redraw()
+	_edit.grab_focus()
+	_edit.select_all()
+
+
+func _on_rename_input(event: InputEvent) -> void:
+	if event is InputEventKey:
+		var k := event as InputEventKey
+		if k.pressed and k.keycode == KEY_ESCAPE:
+			_rename_cancelled = true
+			_edit.release_focus()
+
+
+func _on_rename_submitted(t: String) -> void:
+	_end_rename(t, false)
+
+
+func _on_rename_blur() -> void:
+	_end_rename(_edit.text, _rename_cancelled)
+
+
+func _end_rename(t: String, cancelled: bool) -> void:
+	if not _renaming:
+		return
+	_renaming = false
+	_edit.visible = false
+	if not cancelled:
+		var trimmed := t.strip_edges()
+		if not trimmed.is_empty() and trimmed != _name:
+			_name = trimmed
+			rename_committed.emit(trimmed)
+	queue_redraw()
