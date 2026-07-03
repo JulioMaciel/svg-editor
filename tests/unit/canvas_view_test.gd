@@ -36,6 +36,38 @@ func test_set_zoom_is_direct_and_clamped() -> void:
 	assert_eq(c.get_zoom(), 0.2)  # MIN_ZOOM
 
 
+func test_center_pan_centers_grid_in_host_size() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	doc.canvas_cells = 32
+	c.set_document(doc)
+	c.set_base_cell_px(24.0)
+	c.set_zoom(0.5)  # grid_px = 32 * 24 * 0.5 = 384
+	c.center_pan(Vector2(784, 984))  # (784-384)/2=200, (984-384)/2=300
+	assert_eq(c.view_cell_to_screen(Vector2i.ZERO), Vector2(200, 300))
+
+
+func test_resize_self_heals_fit_without_a_signal() -> void:
+	# Regression: fitting used to be driven by the HOST's `resized` signal, which could fire
+	# before this control's own anchor-propagated resize had landed — a stale `size` read there
+	# desynced pan from zoom badly enough to park the grid off-screen. Reacting to this control's
+	# OWN NOTIFICATION_RESIZED has no such race: `size` is already current by the time it fires.
+	var host := Control.new()
+	host.size = Vector2(100, 100)
+	_mount(host)
+	var c := CanvasView.new()
+	c.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	host.add_child(c)
+	var doc := AssetDocument.new()
+	doc.canvas_cells = 32
+	c.set_document(doc)
+	c.set_base_cell_px(24.0)
+	host.size = Vector2(784, 984)  # resizes c via its full-rect anchors -> NOTIFICATION_RESIZED
+	assert_eq(c.get_zoom(), 784.0 / (32.0 * 24.0))
+	assert_eq(c.view_cell_to_screen(Vector2i.ZERO), Vector2(0, 100))  # (784-784)/2=0, (984-784)/2=100
+
+
 func test_hover_re_picks_on_sub_cell_motion() -> void:
 	# Regression: proximity hover must re-pick on every motion, not only when the snapped cell
 	# changes — the pick tolerance is finer than a cell, so within-cell movement toward an edge

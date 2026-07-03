@@ -101,6 +101,7 @@ func _ready() -> void:
 	_restore_last_document()
 	_restore_window_state()
 	get_tree().set_auto_accept_quit(false)
+	_schedule_startup_refit()
 
 
 func _notification(what: int) -> void:
@@ -142,16 +143,28 @@ func _save_window_state() -> void:
 
 ## Fits CanvasView's zoom so the document's whole grid — however many cells it has, at whatever
 ## on-screen px-per-cell the user has set — exactly fills the canvas host's current on-screen size
-## (the square-est it can be: the smaller of the host's width/height). Called whenever canvas_cells,
-## the px-per-cell setting, OR the host's own size changes (see _canvas_host.resized in
-## _build_draw_view) — the panel grows/shrinks with leftover window space, zoom compensates.
+## (the square-est it can be: the smaller of the host's width/height), and centers it. Called
+## whenever canvas_cells or the px-per-cell setting changes (neither resizes _canvas_host, so
+## CanvasView's own self-healing NOTIFICATION_RESIZED — see canvas_view.gd — never fires for these).
+## The host's own resize is instead handled by CanvasView itself now: it used to be wired here via
+## _canvas_host.resized, but that signal could fire mid-settle (a DockSection resolving its
+## persisted collapse state, a multi-step OS window resize) before _canvas's own anchor-propagated
+## resize had landed — reading a stale _canvas_host.size at that instant desynced pan from zoom
+## badly enough to park the grid off-screen. CanvasView reacting to its own NOTIFICATION_RESIZED
+## has no such race (see fit_to_available/_notification there).
 func _fit_zoom_to_canvas() -> void:
-	if _doc.canvas_cells <= 0 or _canvas_cell_px <= 0:
-		return
-	var available := minf(_canvas_host.size.x, _canvas_host.size.y)
-	if available <= 0.0:
-		return
-	_canvas.set_zoom(available / float(_doc.canvas_cells * _canvas_cell_px))
+	_canvas.fit_to_available(_canvas_host.size)
+
+
+## Belt-and-braces: forces one more authoritative fit a couple of idle frames after _ready(),
+## once startup's window-restore/layout dust has fully settled — regardless of whether
+## CanvasView's own self-healing NOTIFICATION_RESIZED already caught up. Cheap and idempotent, and
+## covers cases that skip normal resize handling entirely (e.g. a maximized-window restore returns
+## early out of _restore_window_state before even calling _ensure_window_fits_ui).
+func _schedule_startup_refit() -> void:
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_fit_zoom_to_canvas()
 
 
 ## Grows the window (never shrinks it) so it's at least big enough for the whole UI's own combined
@@ -159,14 +172,27 @@ func _fit_zoom_to_canvas() -> void:
 ## changes CanvasView's zoom (_fit_zoom_to_canvas), not any panel/window size. No-ops when
 ## maximized or fullscreen, since those already give the UI all the screen has to offer. Deferred
 ## one frame so layout has settled before sampling the minimum size.
+##
+## Clamped to the current screen's usable area (excludes the taskbar): the Textures/Preview docks
+## have no ScrollContainer, so their natural minimum height grows unbounded with content (many
+## texture recipes, several preview thumbnail groups) — confirmed via a real rendered screenshot
+## (get_viewport().get_texture().get_image().save_png(...), see CLAUDE.md gotchas) that a library
+## built up over normal use had driven the combined UI minimum to 1923x3457, well past any real
+## monitor. Uncapped, the OS still only gives the window the screen's actual size, so the canvas —
+## sized off the *requested* height, not what was actually granted — ended up a tall sliver mostly
+## off-screen, reported as "grid appears way down" / a blank canvas. Clamping here means a window
+## that's still too small for the full UI just clips/overflows visibly (same as any other
+## undersized-window layout), which is a far smaller problem than the window silently growing off
+## the desktop.
 func _ensure_window_fits_ui() -> void:
 	var win := get_window()
 	if win.mode == Window.MODE_MAXIMIZED or win.mode == Window.MODE_FULLSCREEN:
 		return
 	await get_tree().process_frame
 	var min_ui := _root_ui.get_combined_minimum_size()
-	win.size.x = maxi(win.size.x, maxi(400, roundi(min_ui.x)))
-	win.size.y = maxi(win.size.y, maxi(400, roundi(min_ui.y)))
+	var screen_size := DisplayServer.screen_get_usable_rect(win.current_screen).size
+	win.size.x = clampi(maxi(win.size.x, roundi(min_ui.x)), 400, maxi(400, screen_size.x))
+	win.size.y = clampi(maxi(win.size.y, roundi(min_ui.y)), 400, maxi(400, screen_size.y))
 
 
 func _build_ui() -> void:
@@ -288,9 +314,8 @@ func _build_draw_view() -> HBoxContainer:
 	# The canvas panel fills whatever leftover space sits between the left and right docks — it
 	# grows/shrinks with the window and with docked columns collapsing/expanding. CanvasView paints
 	# its own full-rect background (COLOR_CANVAS_BG), so no themed wrapper Control is needed.
-	# _fit_zoom_to_canvas (called on _canvas_host.resized, below) keeps the document's whole grid,
-	# however many cells it has, fit to the host's current size — the grid panel is always as big
-	# as the window has room for, never a hard-coded pixel size.
+	# CanvasView re-fits+centers itself on its own resize (see canvas_view.gd) — the grid panel is
+	# always as big as the window has room for, never a hard-coded pixel size.
 	_canvas_host = Control.new()
 	_canvas_host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_canvas_host.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -300,8 +325,11 @@ func _build_draw_view() -> HBoxContainer:
 	_canvas = CanvasView.new()
 	_canvas.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_canvas_host.add_child(_canvas)
-	_canvas_host.resized.connect(_fit_zoom_to_canvas)
-	_canvas_cell_px = Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_CANVAS_CELL_PX, SettingsKeys.DEFAULT_CANVAS_CELL_PX)
+	# No _canvas_host.resized wiring needed — CanvasView re-fits itself on its own resize (see
+	# canvas_view.gd's _notification/fit_to_available), which happens automatically whenever the
+	# host resizes it via its full-rect anchors.
+	var saved_cell_px := Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_CANVAS_CELL_PX, SettingsKeys.DEFAULT_CANVAS_CELL_PX)
+	_canvas_cell_px = saved_cell_px if saved_cell_px > 0 else SettingsKeys.DEFAULT_CANVAS_CELL_PX
 	_canvas.set_base_cell_px(float(_canvas_cell_px))
 	_canvas.set_texture_resolver(_tex_ws.library, _tex_ws.baker)
 	_canvas.set_gradient_baker(_gradient_baker)

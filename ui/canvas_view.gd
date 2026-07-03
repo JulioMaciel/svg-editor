@@ -156,6 +156,45 @@ func set_zoom(z: float) -> void:
 	view_changed.emit()
 
 
+## Centers the grid within `host_size` — pan was a fixed Vector2(60, 60) before, leaving a dead gap
+## on any side where the host wasn't exactly grid-sized. Public (not just called from
+## fit_to_available below) since the shell also needs it after a non-geometric change (a new
+## canvas_cells/px-per-cell setting), where this control's own size hasn't changed so
+## NOTIFICATION_RESIZED never fires.
+func center_pan(host_size: Vector2) -> void:
+	if _doc == null:
+		return
+	var grid_px := float(_doc.canvas_cells) * _base_cell_px * _zoom
+	_pan = (host_size - Vector2(grid_px, grid_px)) * 0.5
+	queue_redraw()
+
+
+## Fits zoom to `host_size` (the square-est the grid can be: the smaller of width/height) and
+## centers pan within it — the combined "make the grid fill whatever space is available" step,
+## also used standalone by _notification below.
+func fit_to_available(host_size: Vector2) -> void:
+	if _doc == null or _doc.canvas_cells <= 0 or _base_cell_px <= 0.0:
+		return
+	var available := minf(host_size.x, host_size.y)
+	if available <= 0.0:
+		return
+	set_zoom(available / float(_doc.canvas_cells * _base_cell_px))
+	center_pan(host_size)
+
+
+## Self-heals zoom/pan whenever this control's OWN rect changes size — not wired through the
+## host's `resized` signal, which was racy: a parent/sibling layout pass (a DockSection resolving
+## its persisted expand/collapse state, a multi-step OS window resize) could fire that signal
+## before this control's own anchor-propagated resize had actually landed, so `size` read there
+## was sometimes still the stale pre-resize value, badly desyncing pan from the zoom just computed
+## off the host's already-current size — reported as the grid rendering blank, or parked in a far
+## corner. NOTIFICATION_RESIZED has no such race: it fires on THIS control exactly when ITS OWN
+## `size` has already been updated, so reading `size` here is always authoritative.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_RESIZED:
+		fit_to_available(size)
+
+
 func cursor_cell() -> Vector2i:
 	return _cursor_cell
 

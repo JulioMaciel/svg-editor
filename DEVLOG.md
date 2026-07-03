@@ -5,6 +5,42 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-03 (3) — Canvas panel "vertically broken": unbounded window growth, not a layout race
+
+User reported the canvas rendering blank, then rendering as a tiny sliver pinned near the bottom
+of the panel, across several rebuilds. First two attempts (see below) chased a suspected
+`_canvas_host.resized`-signal timing race — plausible given Godot's Container `queue_sort()` is
+deferred — but a headless repro test of that exact race passed cleanly, and the user's own
+Settings weren't reproducing it either. Per their ask, wrote a throwaway debug scene
+(`debug_probe.gd`/`.tscn`, deleted after use — not committed) that instantiates the real
+`editor_shell.tscn`, lets it run for real frames (not `--headless`, which uses a dummy renderer
+that can't produce real pixels), and dumps `get_window().size` / `_canvas_host.size` /
+`CanvasView`'s resolved zoom+pan alongside a `get_viewport().get_texture().get_image().save_png()`
+snapshot (the CLAUDE.md gotchas' own documented technique) — letting Claude verify a UI fix
+visually without depending on the user to paste a screenshot.
+
+The dump showed the real cause: `get_window().size` was `(1923, 3457)` — `_ensure_window_fits_ui`
+(main/editor_shell.gd) grows the window to fit the whole UI's combined minimum size with **no
+upper bound**, and this session's Textures/Preview docks (a couple dozen texture recipes, several
+preview thumbnail groups — both `GridContainer`/`VBoxContainer` with no `ScrollContainer`) drove
+that combined minimum past any real monitor. The OS still only grants the screen's actual size, so
+`_canvas_host`'s `EXPAND_FILL` share of the *requested* 3457px height rendered as a tall sliver,
+almost entirely scrolled off the visible window — exactly the "way down" / blank symptom reported,
+and unrelated to any signal ordering.
+
+Fix: `_ensure_window_fits_ui` clamps window growth to
+`DisplayServer.screen_get_usable_rect(win.current_screen).size`. Reran the same debug-probe
+screenshot after the fix — window now settles at `(1923, 1440)` (the real screen), canvas
+properly centered and fully visible. An undersized-for-content window now just clips/overflows
+visibly, same as any other tight layout, rather than silently growing off the desktop.
+
+The two earlier (superseded, but kept — still correct fixes for the race they targeted) attempts:
+`CanvasView.center_pan`/`fit_to_available` now read the *host's* size instead of a stale self
+`size`, and `CanvasView` self-heals its own zoom/pan on its own `NOTIFICATION_RESIZED` (racy
+against a sibling/parent's `resized` signal; never racy against its own) instead of depending on
+`_canvas_host.resized` wiring in the shell at all. Neither was the actual bug here, but both are
+strictly more robust than the original fixed-`Vector2(60, 60)`-pan design and stay.
+
 ## 2026-07-03 (2) — Canvas panel grows to fill leftover space again; hard-fixed size reversed
 
 User explicitly asked to reverse the 800×800-hard-fixed decision ((13)/(14) below) after restoring
