@@ -300,8 +300,7 @@ func _build_draw_view() -> HBoxContainer:
 	view.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	view.add_theme_constant_override(&"separation", 0)
 
-	var files_dock := PanelContainer.new()
-	files_dock.custom_minimum_size = Vector2(200, 0)
+	var files_dock := _build_dock_column(200)
 	_filesystem = FileSystemPanel.new()
 	_filesystem.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	files_dock.add_child(_filesystem)
@@ -336,8 +335,7 @@ func _build_draw_view() -> HBoxContainer:
 
 	# Right dock: collapsible DockSections (BordersPanel keeps its own accordion header — it shows
 	# the active style name there). Each section remembers its state via Settings.
-	var right := PanelContainer.new()
-	right.custom_minimum_size = Vector2(250, 0)
+	var right := _build_dock_column(250)
 	view.add_child(right)
 	var right_vb := VBoxContainer.new()
 	right.add_child(right_vb)
@@ -353,34 +351,24 @@ func _build_draw_view() -> HBoxContainer:
 
 	# Textures and Preview keep their own dock columns (they want the width for thumbnails/frames),
 	# but each is a DockSection so the whole column minimizes to its header strip when collapsed.
-	var textures_dock := PanelContainer.new()
+	var textures_dock := _build_dock_column(160)  # floor only — width otherwise auto-fits content
 	view.add_child(textures_dock)
 	_textures = TexturePanel.new()
 	_textures.embedded = true
-	_textures.custom_minimum_size = Vector2(160, 0)  # floor only — width otherwise auto-fits content
 	textures_dock.add_child(DockSection.new("Textures", _textures, true, true, "textures_column"))
 
-	var preview_dock := PanelContainer.new()
+	var preview_dock := _build_dock_column(160)  # floor only — width otherwise auto-fits content
 	view.add_child(preview_dock)
 	_preview = PreviewDock.new()
-	_preview.custom_minimum_size = Vector2(160, 0)  # floor only — width otherwise auto-fits content
-	# PreviewDock stacks one uncapped-height row per open resolution (see its own docstring) — with
-	# several rows open (a document can persist more than one) its combined minimum height easily
-	# passes 1000px+, which used to force the *whole* window layout to overflow past the screen's
-	# bottom edge (Godot containers never render below their own computed minimum size, even when
-	# that's taller than the window) — reported as the canvas grid rendering "way down"/off-screen
-	# on documents with several preview rows open. A vertical-only ScrollContainer (horizontal
-	# disabled so the true content width — the widest row — still propagates up for column sizing,
-	# same trick TexturePanel already uses for its own row list) caps the reported minimum height
-	# instead of forcing overflow; excess rows scroll instead of blowing out the window.
-	var preview_scroll := ScrollContainer.new()
-	preview_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	preview_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	preview_scroll.add_child(_preview)
-	# expand_when_open=true (like Textures' own DockSection below) so the section actually claims
-	# leftover column height for the ScrollContainer's viewport — without it the section shrinks to
-	# its natural (near-zero, now that content scrolls instead of dictating height) minimum size.
-	var preview_section := DockSection.new("Preview", preview_scroll, true, true, "preview_column")
+	# PreviewDock caps its own combined minimum height with an internal ScrollContainer (see its own
+	# docstring) — without it, several open rows (a document can persist more than one) easily pass
+	# 1000px+ combined minimum height, which used to force the *whole* window layout to overflow past
+	# the screen's bottom edge (Godot containers never render below their own computed minimum size,
+	# even when that's taller than the window) — reported as the canvas grid rendering "way down"/
+	# off-screen on documents with several preview rows open.
+	# expand_when_open=true (like Textures' own DockSection above) so the section actually claims
+	# leftover column height for PreviewDock's internal ScrollContainer viewport.
+	var preview_section := DockSection.new("Preview", _preview, true, true, "preview_column")
 	# The offscreen preview render is skipped while this section is hidden — catch up on expand.
 	preview_section.toggled.connect(func(on: bool) -> void:
 		if on:
@@ -388,6 +376,16 @@ func _build_draw_view() -> HBoxContainer:
 	preview_dock.add_child(preview_section)
 
 	return view
+
+
+## One dock column's outer panel: a width floor (columns auto-fit content beyond it) and
+## full-row-height stretch, shared by Files/right/Textures/Preview (and the Textures workspace's own
+## right dock) so every column follows the same construction instead of ad hoc literals per site.
+func _build_dock_column(min_width: float) -> PanelContainer:
+	var col := PanelContainer.new()
+	col.custom_minimum_size = Vector2(min_width, 0)
+	col.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	return col
 
 
 ## The Textures workspace (ribbon-toggled): a node-graph editor for the active recipe, plus its
@@ -403,8 +401,7 @@ func _build_textures_view() -> HBoxContainer:
 	_texture_graph = TextureGraphEditor.new()
 	view.add_child(_texture_graph)
 
-	var right := PanelContainer.new()
-	right.custom_minimum_size = Vector2(250, 0)
+	var right := _build_dock_column(250)
 	view.add_child(right)
 	var right_vb := VBoxContainer.new()
 	right.add_child(right_vb)

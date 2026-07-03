@@ -6,20 +6,27 @@ extends VBoxContainer
 ## set_texture_for_scale(); rows are routed by get_render_scale() and a per-scale cache lets a row
 ## switching back to an already-rendered scale show it instantly instead of waiting on a fresh
 ## render. Persists each row's zoom/rings/scale via states_changed(). No cap on any individual
-## row's own size (see PreviewPanel) — auto-width to whatever the widest row needs — but the shell
-## wraps this whole dock in a vertical-only ScrollContainer, so several open rows scroll instead of
-## forcing the window layout to overflow past the screen (see editor_shell._build_draw_view).
+## row's own size (see PreviewPanel) — auto-width to whatever the widest row needs. Rows scroll
+## (vertical-only, so the widest row's width still propagates up for column sizing — same trick
+## TexturePanel's own row list uses) with "Add preview…" glued as a sibling after the scroll, so it
+## always sits flush with the column's bottom edge regardless of how many rows are open, matching
+## FileSystemPanel/LayersPanel/TexturePanel's own scroll+footer idiom.
 
 signal states_changed(states: Array[Dictionary])
 
 var _rows_container := VBoxContainer.new()
+var _scroll := ScrollContainer.new()
 var _add_btn := Button.new()
 var _rows: Array[PreviewPanel] = []
 var _tex_by_scale: Dictionary[int, Dictionary] = {}  # scale -> {tex: ImageTexture, frame_px: int}
 
 
 func _ready() -> void:
-	add_child(_rows_container)
+	size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_scroll.add_child(_rows_container)
+	add_child(_scroll)
 	_add_btn.text = "Add preview…"
 	_add_btn.focus_mode = Control.FOCUS_NONE
 	_add_btn.pressed.connect(_on_add_pressed)

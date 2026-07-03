@@ -5,6 +5,32 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-03 (6) — PreviewDock's bottom edge glued to column bottom; shared dock-column helper
+
+Screenshot showed the Preview column's "Add preview…" button sitting well above the column's true
+bottom edge — every other dock column's trailing control (Files' "+ New", ToolBar's Size/Keys,
+Textures' "New texture…") sat flush with the row bottom instead. Root cause: `FileSystemPanel`/
+`LayersPanel`/`TexturePanel` all share one idiom — an internal vertical-only `ScrollContainer`
+(h-scroll disabled so the widest row's width still propagates up) around the scrollable list, with
+the trailing button added as a **sibling after** the scroll. `PreviewDock` never had this; its rows
++ "Add preview…" were both plain children with no scroll, and the height cap instead lived outside
+the class (`editor_shell._build_draw_view` wrapping the *whole* `PreviewDock` in an external
+`ScrollContainer`, from (4) below) — which caps the reported minimum height fine, but a
+`ScrollContainer` doesn't stretch its child to fill leftover viewport space, so with few rows open
+the button never reached the true bottom.
+
+Fix: moved the `ScrollContainer` inside `PreviewDock` itself (wraps `_rows_container`, `_add_btn`
+glued after as a sibling — same shape as `TexturePanel`'s own `_scroll`), `size_flags_vertical =
+EXPAND_FILL` on `PreviewDock` itself, and dropped the shell's external wrapper — `editor_shell.gd`
+now hands `_preview` straight to `DockSection.new("Preview", _preview, ...)`, mirroring the Textures
+column's own `DockSection.new("Textures", _textures, ...)` exactly.
+
+Also extracted `editor_shell._build_dock_column(min_width)` (a `PanelContainer` with
+`custom_minimum_size`/`size_flags_vertical=EXPAND_FILL`) — the 4 dock columns (Files/right/Textures/
+Preview) each built this ad hoc before, with the same two lines repeated 5 times (right dock built
+twice, once per workspace) at slightly different literal widths (200/250/160/160). No behavior
+change — same width floors, just one construction path instead of five.
+
 ## 2026-07-03 (5) — Default preview rows' Zoom now adapts to canvas_cells
 
 The 3 default Preview-dock rows (scale 1×/2×/4×) had a hardcoded Zoom {4,2,1} baked into
