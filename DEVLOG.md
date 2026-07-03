@@ -5,6 +5,18 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-02 (9) — Window-fit also floors at the whole UI's own minimum size
+
+(8)'s grow-only fit still wasn't enough: it only grows the window relative to the *canvas*'s
+needed pixel size, with no awareness of the toolbar/docks' own minimum height — so a small
+canvas (or a bad `UI_WINDOW_SIZE` persisted from a session while the window was still clipped by
+(7)'s bug) left the window shorter than the UI actually needs, still clipping the bottom toolbar
+buttons. `_build_ui`'s root `VBoxContainer` (holds the file bar, the body row with the toolbar/
+docks/canvas, and the status bar) is now kept as `_root_ui`; `_fit_window_to_canvas` additionally
+floors both `win.size` axes at `_root_ui.get_combined_minimum_size()`, which recursively rolls up
+every visible child's minimum size — so the window is guaranteed at least big enough for the full
+UI regardless of canvas size or whatever was last persisted.
+
 ## 2026-07-02 (8) — Fix regression from (7): height-fit shrank the window and clipped the toolbar
 
 (7)'s exact-fit-both-axes made `_fit_window_to_canvas` shrink `win.size.y` down to match a small

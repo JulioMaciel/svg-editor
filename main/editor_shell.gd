@@ -38,6 +38,7 @@ var _dispatch: Dictionary[StringName, Callable] = {}
 
 var _canvas: CanvasView
 var _canvas_cell_px: int = 0  # tracks current base_cell_px for window-fit math
+var _root_ui: VBoxContainer  # whole-UI container; its combined min size floors window-fit
 var _status: StatusBar
 var _toolbar: ToolBar
 var _filesystem: FileSystemPanel
@@ -136,20 +137,22 @@ func _save_window_state() -> void:
 
 
 ## Grows the window (never shrinks it) so the canvas area is at least big enough to fit the grid
-## at 1:1 scale (zoom=1) in both axes — the canvas panel must never render smaller than the grid
-## itself. Grow-only is deliberate: the left toolbar column has its own fixed minimum height (its
-## stack of buttons + gear/size), taller than a small canvas needs — shrinking the window to
-## exactly match a small grid would clip the toolbar instead. Deferred one frame so the layout is
-## settled before sampling _canvas.size. No-ops when maximized or fullscreen, since those already
-## give the canvas all the screen has to offer.
+## at 1:1 scale (zoom=1) in both axes, AND the window is never smaller than the whole UI's own
+## combined minimum size (toolbar/docks/panels) — a small canvas alone isn't enough headroom for
+## a tall dock stack. Grow-only on the canvas-driven part is deliberate: the left toolbar column
+## has its own fixed minimum height (its stack of buttons + gear/size), taller than a small canvas
+## needs — shrinking the window to exactly match a small grid would clip the toolbar instead.
+## Deferred one frame so the layout is settled before sampling sizes. No-ops when maximized or
+## fullscreen, since those already give the canvas all the screen has to offer.
 func _fit_window_to_canvas() -> void:
 	var win := get_window()
 	if win.mode == Window.MODE_MAXIMIZED or win.mode == Window.MODE_FULLSCREEN:
 		return
 	await get_tree().process_frame
 	var desired := float(_doc.canvas_cells * _canvas_cell_px)
-	win.size.x = maxi(win.size.x + roundi(maxf(desired - _canvas.size.x, 0.0)), 400)
-	win.size.y = maxi(win.size.y + roundi(maxf(desired - _canvas.size.y, 0.0)), 400)
+	var min_ui := _root_ui.get_combined_minimum_size()
+	win.size.x = maxi(win.size.x + roundi(maxf(desired - _canvas.size.x, 0.0)), maxi(400, roundi(min_ui.x)))
+	win.size.y = maxi(win.size.y + roundi(maxf(desired - _canvas.size.y, 0.0)), maxi(400, roundi(min_ui.y)))
 
 
 func _build_ui() -> void:
@@ -157,6 +160,7 @@ func _build_ui() -> void:
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.add_theme_constant_override(&"separation", 0)
 	add_child(root)
+	_root_ui = root
 
 	root.add_child(_build_file_bar())
 
