@@ -337,6 +337,7 @@ static func mirror_across_axis(doc: AssetDocument, axis_vertical: bool, axis: in
 		if ma == e.a and mb == e.b:
 			continue
 		var new_id := connect_vertices(doc, ma, mb, e.layer, e.stroke, e.width, e.style, e.roughness, e.bowing, e.sketch_passes)
+		doc.edges.get_edge(new_id).mirror_of = eid
 		if e.is_curved():
 			var ne := doc.edges.get_edge(new_id)
 			ne.curve = e.curve

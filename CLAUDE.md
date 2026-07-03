@@ -159,7 +159,15 @@ with `Q`/`C` commands).
   still be dragged by its master end. Curve handles (`cp1`/`cp2`) are exempt from the clamp — they're
   free-vector offsets, legitimately allowed to bow across the axis. **Not mirrored**: `FaceGradient`
   axis/stop geometry — `mirror_across_axis` only ever copies a face's flat `fill` to its slave twin,
-  so a gradient's on-canvas handles stay purely master-side (candidate follow-up, see `TODO.md`).
+  so a gradient's on-canvas handles stay purely master-side (candidate follow-up, see `TODO.md`); nor
+  can a texture-marker face's *pattern* visually flip — `ShaderCodegen`'s UV is absolute world/pixel
+  position, not shape-relative, so a mirrored marker face just continues the pattern (this is
+  inherent to the shared-shader architecture, not something an editor-side raster trick could fix
+  without also diverging from the real in-game render — investigated and rejected, see `DEVLOG.md`
+  2026-07-03 (8)). **Is mirrored exactly**: a slave edge's hand-drawn sketchy wobble
+  (`EdgeData.mirror_of` links it to its master edge; `CanvasView`/`SvgExporter` render/export its
+  wobble as the master's own computed stroke points, reflected, rather than an independently-seeded
+  one — see "Hand-drawn (sketchy) border lines" below).
 - **Curved edges (quadratic/cubic bezier) — bending is Curve mode's job only, never Edge mode's.** Reverses the old "straight lines only" deferral. An edge's `cp1`/`cp2` are fractional **offsets** (not positions) so a curve rides along for free when its vertices move/mirror — see Domain model above. **Curve mode** (toolbar/`5`) is the sole interaction path: shows the hovered/selected edge's handle(s) (a single chord-midpoint handle for QUAD, both endpoint-anchored handles for CUBIC — a fresh edge's offset is zero, so it's invisible until dragged), press-on-handle bends/drags it (lazy-undo, `EditTool._drag_handle`/`_try_grab_handle`), press elsewhere on the chord selects without moving the body, right-click straightens (`curve = STRAIGHT`, data kept in case you cycle back), and `C` cycles STRAIGHT→QUAD→CUBIC on the lone selected edge (`EditTool.cycle_curve_kind`). **Edge mode never shows or grabs a handle** — pressing anywhere on an edge there, including the old handle's exact spot, just selects/moves the edge body like any other point on the chord; switch to Curve mode to bend it. One Settings-backed grid-snap toggle (`ToolContext.curve_snap`) applies to the handle drag. Faces bow their fill to match a curved boundary (`AssetDocument.curved_faces`, Settings-seeded default + per-doc override, SettingsDialog checkbox) — **on by default** so a bowed edge never looks clipped by a flat fill; toggle off for the old flat-polygon-fill behavior.
 - **Add tool's shape switches by double-press-`A` (cycle) or right-click on the Add button (`ShapePickerPopup`).** Mirrors Paint's GG-double-press pattern (`editor_shell._add_key`/`_last_a_ms`). `AddShapeTool` stays a pure tool (no `Settings` access, like `ColorPanel`) — the shell persists the active shape (`SettingsKeys.EDITOR_ADD_SHAPE`) and morphs the toolbar glyph on `shape_type_changed`.
 - **Project file = source of truth; SVG = export artifact.** `.svgart` (JSON) preserves exact topology + layers for lossless re-edit; `SvgExporter` writes flat `.svg`/curved `<path>` for game. `AssetDocument.FORMAT_VERSION` is 9 (curve fields + `curved_faces` + edge `style` + multi-preview states + `FaceData.gradient` + `mirror_on`); loading an older file is automatic — missing keys default to straight/flat/unlinked/null via plain `.get(...)` fallbacks, no explicit migration code needed.
@@ -314,7 +322,10 @@ with `Q`/`C` commands).
   `_edge_world_points`-style helper) so on-screen preview and the exported `<path>` (multi-subpath,
   one per pass) match exactly; because it's plain perturbed geometry rather than SVG metadata, it
   survives Godot's thorvg rasterization into the game texture like any other stroke. Face *fills*
-  stay smooth — only edge strokes go sketchy. See `DEVLOG.md` 2026-06-29.
+  stay smooth — only edge strokes go sketchy. See `DEVLOG.md` 2026-06-29. **Mirror mode's slave edge
+  is the exception to "seeded by edge id"**: `EdgeData.mirror_of` (see Standing decisions "Mirror
+  mode") makes it render the master's own computed wobble, reflected, instead of an independently
+  seeded one — see `DEVLOG.md` 2026-07-03 (8).
 - **Every docked panel is collapsible (`DockSection`); Textures and Preview keep dedicated
   columns.** Draw workspace columns: Files | tool column | canvas | right dock (Layers / Paint /
   Borders / Reference sections) | Textures | Preview. A first cut (2026-07-02) folded Textures +

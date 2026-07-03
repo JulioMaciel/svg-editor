@@ -31,6 +31,26 @@ func test_from_json_defaults_style_to_unlinked() -> void:
 	assert_eq(e.style, -1)
 
 
+func test_mirror_of_defaults_to_unlinked_and_is_omitted_from_json() -> void:
+	var e := EdgeData.new(1, 2, 0, Color.RED, 1)
+	assert_eq(e.mirror_of, -1)
+	assert_false(e.to_json().has("mirror_of"))
+
+
+func test_mirror_of_round_trips() -> void:
+	var e := EdgeData.new(1, 2, 0, Color.RED, 1)
+	e.mirror_of = 7
+	var d := e.to_json()
+	assert_eq(d["mirror_of"], 7)
+	var e2 := EdgeData.from_json(d)
+	assert_eq(e2.mirror_of, 7)
+
+
+func test_from_json_defaults_mirror_of_to_unlinked() -> void:
+	var e := EdgeData.from_json({"a": 1, "b": 2})
+	assert_eq(e.mirror_of, -1)
+
+
 func test_sketch_fields_default_to_solid_and_omitted_from_json() -> void:
 	var e := EdgeData.new(1, 2, 0, Color.RED, 1)
 	assert_eq(e.roughness, 0.0)

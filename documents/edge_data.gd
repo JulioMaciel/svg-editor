@@ -25,6 +25,7 @@ var sketch_passes: int = 1  # resolved cache of the linked style's stroke-pass c
 var curve: int = CurveKind.STRAIGHT
 var cp1: Vector2 = Vector2.ZERO
 var cp2: Vector2 = Vector2.ZERO
+var mirror_of: int = -1  # Mirror mode: master edge id this is a live slave copy of, or -1
 
 
 func _init(p_a: int = 0, p_b: int = 0, p_layer: int = 0, p_stroke: Color = Color.WHITE, p_width: int = 1,
@@ -72,6 +73,8 @@ func to_json() -> Dictionary:
 		d["curve"] = curve
 		d["cp1"] = [cp1.x, cp1.y]
 		d["cp2"] = [cp2.x, cp2.y]
+	if mirror_of != -1:
+		d["mirror_of"] = mirror_of
 	return d
 
 
@@ -91,6 +94,7 @@ static func from_json(d: Dictionary) -> EdgeData:
 	var cp2_arr: Array = d.get("cp2", [0.0, 0.0])
 	e.cp1 = Vector2(float(cp1_arr[0]), float(cp1_arr[1]))
 	e.cp2 = Vector2(float(cp2_arr[0]), float(cp2_arr[1]))
+	e.mirror_of = int(d.get("mirror_of", -1))
 	return e
 
 

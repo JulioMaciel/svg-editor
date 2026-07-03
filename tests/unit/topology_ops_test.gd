@@ -552,6 +552,22 @@ func test_live_mirror_tracks_repeated_master_moves() -> void:
 	assert_ne(doc.vertices.find_at(Vector2i(31, 4)), -1)   # mirror of (1,4) across x=16
 
 
+func test_mirror_stamps_mirror_of_on_slave_edge() -> void:
+	var doc := AssetDocument.new()
+	doc.canvas_cells = 32
+	var layer := doc.layers.order()[0]
+	var v0 := doc.vertices.add(Vector2i(4, 4))
+	var v1 := doc.vertices.add(Vector2i(8, 4))
+	var eid := doc.edges.add(v0, v1, layer, Color.BLACK, 1)
+	TopologyOps.mirror_across_axis(doc, true, 16)
+	var mv0 := doc.vertices.find_at(Vector2i(28, 4))
+	var mv1 := doc.vertices.find_at(Vector2i(24, 4))
+	var slave_eid := doc.edges.find_between(mv0, mv1)
+	assert_ne(slave_eid, -1)
+	assert_eq(doc.edges.get_edge(slave_eid).mirror_of, eid)
+	assert_eq(doc.edges.get_edge(eid).mirror_of, -1)   # the master itself is untouched
+
+
 func test_delete_layer_removes_its_entities() -> void:
 	var doc := AssetDocument.new()
 	var base := doc.layers.order()[0]

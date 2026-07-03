@@ -5,6 +5,46 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-03 (8) — Mirror mode: sketchy border wobble now mirrors exactly (raster-mirror idea investigated, rejected)
+
+User asked whether Mirror mode's slave half should instead be rendered as a flipped **raster image**
+of the master, reasoning it'd handle complex parts (textures, sketchy borders) better than
+duplicating vector geometry (entry (7) below). Investigated and rejected as a wholesale approach:
+
+- **Textures can't visually flip either way.** `ShaderCodegen`'s UV convention (and
+  `CanvasView._face_uvs`) samples by absolute world/pixel position, not shape-relative — a texture
+  pattern just continues across the mirror axis today, vector or raster. The real in-game asset is
+  thorvg-rasterized from the exported **vector** `.svg` using that same absolute-position shared
+  shader; an editor-only raster-mirror preview would show something the shipped asset never does — a
+  preview/export mismatch, not a fix. `SvgExporter`/`SvgWriter` have zero raster path and must stay
+  vector (`editor never produces raster`).
+- **Sketchy (hand-drawn) borders WERE a real, narrower bug**, fixed here with no raster/architecture
+  change: `SketchStroke` seeds its wobble off the edge's own integer id, and `mirror_across_axis`
+  creates the slave edge with a brand-new id — so the slave's hand-drawn wobble was independently
+  random, not a mirror of the master's.
+
+**Design note:** the first idea discussed (just reuse the *same* RNG seed on both edges) turns out
+to not reliably look mirrored — the bowing term's perpendicular `normal` is derived from each edge's
+own span direction, and a mirrored span's normal isn't simply the master's normal reflected (e.g. a
+horizontal edge's bow would flip the *wrong* way under same-seed reuse). The actual fix: render the
+slave's wobble as the **master's own computed stroke points, geometrically reflected** — exact by
+construction, not approximate.
+
+Implementation: `EdgeData.mirror_of: int = -1` — "this edge is Mirror mode's slave copy of edge N" —
+stamped only by `TopologyOps.mirror_across_axis` when it creates a slave edge (it already has the
+master's own id in hand there); persists via the same conditional-omit JSON pattern as `style`, no
+`FORMAT_VERSION` bump. `CanvasView._draw_sketchy_edge` and `SvgExporter._sketchy_edge_svg` both check
+it: if set and mirror is currently on, compute the wobble from the master's own base points + own id,
+then reflect every output point across the axis before drawing/emitting, instead of running
+`SketchStroke` independently on the slave's own (already-mirrored) geometry. No cross-layer
+dependency needed — the field lives on `EdgeData` (`documents/`), so `SvgExporter` never has to call
+into `TopologyOps` (`features/`); `CanvasView` (already depending on `features/`) uses the same
+pattern for the on-screen preview. A degenerate self-reference guard (an edge whose own mirror
+resolves back to itself) was drafted but proved unreachable given the master/slave axis partition —
+any master-side edge whose reflection would dedupe onto itself must have both endpoints exactly on
+the axis, which the existing "lying entirely on the axis" early-exit already catches first — so it
+was dropped rather than kept as untested dead code.
+
 ## 2026-07-03 (7) — Mirror mode: live drag, read-only slave half, axis clamp, persistence, toolbar button
 
 Brought Mirror mode up to parity with the polygon_2d_plus addon it was modeled on — the existing

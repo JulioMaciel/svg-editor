@@ -99,6 +99,57 @@ func test_sketchy_edge_parses_in_godot() -> void:
 	assert_gt(img.get_width(), 0)
 
 
+func _path_d_after(svg: String, starts_with: String) -> String:
+	var marker := '<path d="'
+	var idx := svg.find(marker + starts_with)
+	if idx == -1:
+		return ""
+	var d_start := idx + marker.length()
+	var d_end := svg.find('"', d_start)
+	return svg.substr(d_start, d_end - d_start)
+
+
+func _extract_points(d: String) -> Array[Vector2]:
+	var pts: Array[Vector2] = []
+	for tok in d.split(" "):
+		if tok == "M" or tok == "L":
+			continue
+		var parts := tok.split(",")
+		if parts.size() == 2:
+			pts.append(Vector2(float(parts[0]), float(parts[1])))
+	return pts
+
+
+## Regression: a Mirror-mode slave edge's sketchy wobble must be the master's own computed points,
+## reflected — not an independently-seeded wobble on its own (already-mirrored) geometry.
+func test_sketchy_slave_edge_mirrors_master_wobble_exactly() -> void:
+	var doc := _square_doc()
+	doc.canvas_cells = 32
+	doc.mirror_on = true
+	var v1 := doc.vertices.add(Vector2i(2, 4))
+	var v2 := doc.vertices.add(Vector2i(6, 4))
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 2, -1, 0.3, 0.1, 1)
+	TopologyOps.mirror_across_axis(doc, true, 16)
+	var slave_a := doc.vertices.find_at(Vector2i(30, 4))
+	var slave_b := doc.vertices.find_at(Vector2i(26, 4))
+	var slave_eid := doc.edges.find_between(slave_a, slave_b)
+	assert_ne(slave_eid, -1)
+	assert_eq(doc.edges.get_edge(slave_eid).mirror_of, eid)
+
+	var svg := SvgExporter.to_svg(doc)
+	var master_d := _path_d_after(svg, "M 20,40")
+	var slave_d := _path_d_after(svg, "M 300,40")
+	assert_false(master_d.is_empty())
+	assert_false(slave_d.is_empty())
+	var master_pts := _extract_points(master_d)
+	var slave_pts := _extract_points(slave_d)
+	assert_eq(master_pts.size(), slave_pts.size())
+	var axis_px := 16.0 * doc.px_per_cell
+	for i in master_pts.size():
+		assert_true(is_equal_approx(slave_pts[i].x, 2.0 * axis_px - master_pts[i].x))
+		assert_true(is_equal_approx(slave_pts[i].y, master_pts[i].y))
+
+
 func test_curved_faces_flag_emits_path_walking_boundary() -> void:
 	var doc := _square_doc()
 	doc.curved_faces = true

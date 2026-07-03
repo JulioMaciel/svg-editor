@@ -1099,12 +1099,44 @@ func _curve_screen_points(e: EdgeData, screen_len: float) -> PackedVector2Array:
 ## Hand-drawn variant of edge rendering: builds the same base world-space points the solid path
 ## would use, perturbs them via SketchStroke (seeded by `eid` so the wobble doesn't shift between
 ## redraws), and draws each returned pass as its own polyline — `sketch_passes > 1` reads as a
-## doubled, sketchy stroke.
+## doubled, sketchy stroke. Mirror mode: a slave edge (`e.mirror_of != -1`) doesn't wobble
+## independently — it renders the master's own computed wobble, reflected across the axis, so the
+## hand-drawn look is an exact mirror instead of an independently-random one.
 func _draw_sketchy_edge(e: EdgeData, eid: int, a: Vector2, b: Vector2, color: Color, width: float) -> void:
-	var base := _edge_world_points(e, a.distance_to(b))
-	for pass_pts in SketchStroke.passes(base, e.roughness, e.bowing, e.sketch_passes, eid):
+	var source_e := e
+	var source_id := eid
+	var reflect := false
+	if _mirror_axis and e.mirror_of != -1:
+		var master := _doc.edges.get_edge(e.mirror_of)
+		if master != null:
+			source_e = master
+			source_id = e.mirror_of
+			reflect = true
+	var base := _edge_world_points(source_e, a.distance_to(b))
+	for pass_pts in SketchStroke.passes(base, source_e.roughness, source_e.bowing, source_e.sketch_passes, source_id):
 		var screen_pts := PackedVector2Array()
 		screen_pts.resize(pass_pts.size())
 		for i in pass_pts.size():
-			screen_pts[i] = _world_screen(pass_pts[i])
+			var p := pass_pts[i]
+			if reflect:
+				p = _reflect_mirror_point(p)
+			screen_pts[i] = _world_screen(p)
 		draw_polyline(screen_pts, color, width)
+
+
+## World-space point `p` reflected across the current Mirror-mode axis.
+func _reflect_mirror_point(p: Vector2) -> Vector2:
+	if _mirror_vertical:
+		return Vector2(2.0 * float(_mirror_axis_cell) - p.x, p.y)
+	return Vector2(p.x, 2.0 * float(_mirror_axis_cell) - p.y)
+
+
+## Test seam: the edge id that would supply `eid`'s sketchy-wobble geometry right now — itself,
+## unless Mirror mode is on and `eid` is a live slave copy of another edge (see `EdgeData.mirror_of`).
+func view_sketchy_source(eid: int) -> int:
+	if not _mirror_axis or _doc == null:
+		return eid
+	var e := _doc.edges.get_edge(eid)
+	if e == null or e.mirror_of == -1 or _doc.edges.get_edge(e.mirror_of) == null:
+		return eid
+	return e.mirror_of

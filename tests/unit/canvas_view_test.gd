@@ -137,6 +137,25 @@ func test_view_is_slave_classification() -> void:
 	assert_true(c.view_is_slave(SelectionModel.Kind.VERTEX, slave))
 
 
+func test_view_sketchy_source_uses_master_when_mirror_on() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	doc.canvas_cells = 32
+	c.set_document(doc)
+	var v0 := doc.vertices.add(Vector2i(4, 4))
+	var v1 := doc.vertices.add(Vector2i(8, 4))
+	var master_eid := doc.edges.add(v0, v1, doc.layers.order()[0], Color.BLACK, 1)
+	var mv0 := doc.vertices.add(Vector2i(28, 4))
+	var mv1 := doc.vertices.add(Vector2i(24, 4))
+	var slave_eid := doc.edges.add(mv0, mv1, doc.layers.order()[0], Color.BLACK, 1)
+	doc.edges.get_edge(slave_eid).mirror_of = master_eid
+	assert_eq(c.view_sketchy_source(slave_eid), slave_eid)   # mirror off -> renders independently
+	c.set_mirror_axis(true, true, 16)
+	assert_eq(c.view_sketchy_source(slave_eid), master_eid)  # mirror on -> substitutes the master
+	assert_eq(c.view_sketchy_source(master_eid), master_eid) # a non-slave edge is always itself
+
+
 func test_tile_grid_toggles() -> void:
 	var c := CanvasView.new()
 	_mount(c)

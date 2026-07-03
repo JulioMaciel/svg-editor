@@ -121,21 +121,40 @@ static func _edge_svg(doc: AssetDocument, eid: int, e: EdgeData) -> String:
 ## perturbs them via SketchStroke, and emits one multi-subpath `<path>` (one "M…L…" run per pass —
 ## `sketch_passes > 1` reads as a doubled, sketchy stroke). Seeded by `eid` so the export matches
 ## CanvasView's on-screen preview exactly; this is plain geometry, so it survives Godot's thorvg
-## rasterization into the game texture same as any other stroke.
+## rasterization into the game texture same as any other stroke. Mirror mode: a slave edge
+## (`e.mirror_of != -1`) emits the master's own computed wobble, reflected across the axis, instead
+## of an independently-random one — see CanvasView._draw_sketchy_edge, which mirrors this exactly.
 static func _sketchy_edge_svg(doc: AssetDocument, eid: int, e: EdgeData, pa: Vector2, pb: Vector2) -> String:
 	var scale := float(doc.px_per_cell)
+	var source_e := e
+	var source_id := eid
+	var source_pa := pa
+	var source_pb := pb
+	var reflect := false
+	if doc.mirror_on and e.mirror_of != -1:
+		var master := doc.edges.get_edge(e.mirror_of)
+		if master != null:
+			source_e = master
+			source_id = e.mirror_of
+			source_pa = Vector2(doc.vertices.get_pos(master.a))
+			source_pb = Vector2(doc.vertices.get_pos(master.b))
+			reflect = true
 	var base: PackedVector2Array
-	if e.is_curved():
-		var steps := clampi(int(pa.distance_to(pb) * scale / 6.0), 8, 64)
-		base = e.sample(pa, pb, steps)
+	if source_e.is_curved():
+		var steps := clampi(int(source_pa.distance_to(source_pb) * scale / 6.0), 8, 64)
+		base = source_e.sample(source_pa, source_pb, steps)
 	else:
-		base = PackedVector2Array([pa, pb])
+		base = PackedVector2Array([source_pa, source_pb])
+	var axis := float(doc.canvas_cells / 2)
 	var subpaths: Array[String] = []
-	for pass_pts in SketchStroke.passes(base, e.roughness, e.bowing, e.sketch_passes, eid):
+	for pass_pts in SketchStroke.passes(base, source_e.roughness, source_e.bowing, source_e.sketch_passes, source_id):
 		var parts: Array[String] = []
 		for i in pass_pts.size():
+			var p := pass_pts[i]
+			if reflect:
+				p = Vector2(2.0 * axis - p.x, p.y)
 			var cmd := "M" if i == 0 else "L"
-			parts.append("%s %s" % [cmd, _fmt_point(pass_pts[i] * scale)])
+			parts.append("%s %s" % [cmd, _fmt_point(p * scale)])
 		subpaths.append(" ".join(parts))
 	return '    <path d="%s" fill="none" stroke="%s" stroke-opacity="%s" stroke-width="%d" stroke-linecap="round" stroke-linejoin="round" />' % [
 		" ".join(subpaths), _rgb(e.stroke), _alpha(e.stroke), e.width]
