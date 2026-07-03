@@ -5,6 +5,40 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-02 (11) — Canvas panel is now truly fixed-size; window never sizes off canvas_cells
+
+(10) only stopped the Size-button path from resizing the window — startup/New/Open still called
+the old `_fit_window_to_canvas`, which sized the window off `doc.canvas_cells` (still using
+whatever zoom `CanvasView` happened to have, unreset across doc switches). Reopening a doc whose
+`canvas_cells` differed from what the window/zoom were last set for reproduced the exact same
+clipped/cut-off panel the whole thread had been chasing. Root fix: make the canvas panel
+genuinely fixed-size, and route every `canvas_cells`-changing path through one zoom-fit helper
+instead of ever touching the window.
+
+- `main/editor_shell.gd`: the canvas's host `Control` (`_canvas_host`, promoted from a local var)
+  is now `SIZE_SHRINK_CENTER` (was `SIZE_EXPAND_FILL`) with a `custom_minimum_size` of
+  `_panel_reference_cells() * _canvas_cell_px` pixels — `_panel_reference_cells()` reads the
+  Settings "default grid cells" (32 out of the box), **never** the open document's own
+  `canvas_cells`. The panel no longer stretches to fill leftover window space or grows for a big
+  grid; it's a fixed square, centered in its column.
+- New `_fit_zoom_to_canvas()`: `CanvasView.set_zoom(reference_cells / doc.canvas_cells)` —
+  absolute, not relative to whatever zoom was already set, so the grid always renders at exactly
+  the reference-cells footprint regardless of the actual `canvas_cells`. Called from
+  `_new_document()`, `_do_open()`, `_on_grid_cells_changed()`, and `_on_canvas_size_chosen()` — every
+  place `doc.canvas_cells` can change. Replaces (10)'s relative `old_cells/new_cells` zoom multiply
+  in `_on_canvas_size_chosen` for the same reason (deterministic > compounding across repeated
+  resizes).
+- New `_refresh_canvas_panel_size()`: updates `_canvas_host`'s fixed pixel size (reference cells ×
+  `_canvas_cell_px`) — called only when the *reference* itself changes: `_on_grid_cells_changed`
+  (the Settings "default cells" spinbox, which now legitimately resizes the panel since it's
+  changing what "default" means) and `_on_canvas_px_changed` (the on-screen zoom-base spinbox).
+- `_fit_window_to_canvas` renamed `_ensure_window_fits_ui`: strips all `canvas_cells`/`_canvas.size`
+  math, purely floors the window at `_root_ui.get_combined_minimum_size()` (still grow-only, still
+  a no-op maximized/fullscreen) — window sizing is now 100% independent of document content.
+- Net effect: the canvas panel's on-screen pixel size never changes for any `canvas_cells` reason
+  (Size-button resize, opening a doc with a different size, or the legacy grid-cells setting review
+  above) — only its zoom does, and the window only ever grows to fit the fixed UI, never the grid.
+
 ## 2026-07-02 (10) — Canvas-size resize no longer touches the window — zoom compensates instead
 
 (6)-(9) all grew the window to keep the resized grid visible at 1:1, but that's not what a canvas
