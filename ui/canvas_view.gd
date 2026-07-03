@@ -847,13 +847,13 @@ func _draw_vertices() -> void:
 	if not _show_vertices:
 		return
 	for vid in _doc.vertices.ids():
+		if view_is_slave(SelectionModel.Kind.VERTEX, vid):
+			continue  # read-only slave half: no grabbable-looking handle, unlike dimmed edges/faces
 		var p := _cell_screen(_doc.vertices.get_pos(vid))
 		var selected := _selection != null and _selection.has(SelectionModel.Kind.VERTEX, vid)
 		var hovered := _hover_kind == SelectionModel.Kind.VERTEX and _hover_id == vid
 		var r := VERTEX_RADIUS_SELECTED if selected else VERTEX_RADIUS
 		var color := ThemeProvider.COLOR_VERTEX_SELECTED if selected else ThemeProvider.COLOR_VERTEX
-		if view_is_slave(SelectionModel.Kind.VERTEX, vid):
-			color = Color(color.r, color.g, color.b, color.a * MIRROR_SLAVE_DIM)
 		if hovered:
 			draw_circle(p, r + 6.0, ThemeProvider.COLOR_VERTEX_HOVER_GLOW)
 			draw_arc(p, r + 4.0, 0.0, TAU, 28, ThemeProvider.COLOR_VERTEX_HOVER, 2.0)

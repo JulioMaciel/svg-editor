@@ -152,7 +152,9 @@ with `Q`/`C` commands).
   vertices strictly past the axis — one touching it stays interactive, since its own mirror position
   is itself); `Picker`'s 5 entry points take a trailing `mirror_axis` and skip slave hits, `EditTool`
   box-select filters the same way, and `CanvasView` dims slave draws by `MIRROR_SLAVE_DIM` (0.45×
-  alpha). **Master drags are clamped to the axis** (`TopologyOps.clamp_delta_to_master`, used by
+  alpha) — except **vertices**, which are skipped entirely (`_draw_vertices`), not dimmed: a point
+  handle always reads as grabbable regardless of alpha, so a ghost dot there is just misleading.
+  **Master drags are clamped to the axis** (`TopologyOps.clamp_delta_to_master`, used by
   `EditTool`'s MOVE drag and `editor_shell._nudge`) so a dragged vertex can't cross into slave
   territory mid-gesture and get wiped by its own live re-mirror; landing exactly on the axis is
   allowed, and slave-side origins in a multi-vertex move are ignored so an axis-straddling edge can
