@@ -8,13 +8,6 @@ const DOUBLE_PRESS_MS := 350  # window for a quick double-tap (GG) to register
 const AUTOSAVE_DELAY_SEC := 1.0  # idle time after the last edit before the debounced write fires
 const CANVAS_PANEL_PX := 800.0  # fixed on-screen size of the canvas panel — never expands/shrinks
 
-# Fixed palette tried in order for a freshly-created recipe's starting marker color — `add()`
-# needs *some* color and the user can immediately repick via the field row anyway.
-const _NEW_RECIPE_PALETTE: Array[Color] = [
-	Color(0.5, 0.5, 0.5), Color(0.8, 0.2, 0.2), Color(0.2, 0.8, 0.2), Color(0.2, 0.2, 0.8),
-	Color(0.8, 0.8, 0.2), Color(0.8, 0.2, 0.8), Color(0.2, 0.8, 0.8), Color(0.6, 0.4, 0.2),
-]
-
 # Toolbar button -> what it activates, one table per kind (a standalone tool vs an Edit-tool mode).
 # _on_toolbar walks them forward; _current_btn inverts them via find_key.
 const _BTN_TO_TOOL: Dictionary[int, int] = {
@@ -67,8 +60,7 @@ var _textures: TexturePanel
 var _reference: ReferencePanel
 var _preview: PreviewDock
 var _preview_renderer: GamePreviewRenderer
-var _texture_baker: TextureBaker
-var _texture_library: TextureLibrary
+var _tex_ws: TextureWorkspace  # owns the texture library/baker/graph-editing + both recipe docks
 var _border_library: BorderStyleLibrary
 var _editing_border_id := -1
 var _border_edit_original: Dictionary = {}
@@ -82,10 +74,9 @@ var _save_dialog: FileDialog
 var _open_dialog: FileDialog
 var _export_dialog: FileDialog
 
-# Debounced dirty-tracking writers (see Autosaver) — one per persisted thing: the document, the
-# game-wide texture library, and the game-wide border-style library.
+# Debounced dirty-tracking writers (see Autosaver) — the document and the game-wide border-style
+# library (the texture library's lives inside TextureWorkspace).
 var _doc_saver: Autosaver
-var _texture_saver: Autosaver
 var _border_saver: Autosaver
 
 # Ribbon-toggled workspaces — see CLAUDE.md "Texturized colors" / the Draw <-> Textures switch.
@@ -95,7 +86,6 @@ var _textures_view: Control
 var _tex_btn: Button
 var _texture_graph: TextureGraphEditor
 var _textures_dock: TexturePanel
-var _editing_recipe_id := -1
 
 
 func _ready() -> void:
@@ -122,7 +112,7 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
 		_save_window_state()
 		_doc_saver.flush()
-		_texture_saver.flush()
+		_tex_ws.flush()
 		_border_saver.flush()
 		get_tree().quit()
 
@@ -262,29 +252,7 @@ func _build_ui() -> void:
 	_borders.style_edit_requested.connect(_open_border_style_editor)
 	_borders.style_delete_requested.connect(_on_border_style_delete_requested)
 	_borders.new_style_requested.connect(_new_border_style)
-	_textures.set_baker(_texture_baker)
-	_textures.refresh(_texture_library)
-	_textures.set_active(Settings.get_int(SettingsKeys.SECTION_TEXTURE, SettingsKeys.TEXTURE_ACTIVE_RECIPE, -1))
-	_textures.recipe_selected.connect(_on_texture_recipe_selected)
-	_textures.recipe_edit_requested.connect(_edit_texture)
-	_textures.recipe_delete_requested.connect(_on_texture_recipe_delete_requested)
-	_textures.recipe_rename_requested.connect(_on_texture_recipe_rename)
-	_textures.new_texture_requested.connect(_new_texture)
-	_textures_dock.set_baker(_texture_baker)
-	_textures_dock.refresh(_texture_library)
-	_textures_dock.recipe_selected.connect(_edit_texture)
-	_textures_dock.recipe_edit_requested.connect(_edit_texture)
-	_textures_dock.recipe_delete_requested.connect(_on_texture_recipe_delete_requested)
-	_textures_dock.recipe_rename_requested.connect(_on_texture_recipe_rename)
-	_textures_dock.new_texture_requested.connect(_new_texture)
-	var texture_panel_columns := Settings.get_int(SettingsKeys.SECTION_TEXTURE, SettingsKeys.TEXTURE_PANEL_COLUMNS, SettingsKeys.DEFAULT_TEXTURE_PANEL_COLUMNS)
-	var texture_panel_size := Settings.get_int(SettingsKeys.SECTION_TEXTURE, SettingsKeys.TEXTURE_PANEL_SIZE, SettingsKeys.DEFAULT_TEXTURE_PANEL_SIZE)
-	_textures.set_display_settings(texture_panel_columns, texture_panel_size)
-	_textures_dock.set_display_settings(texture_panel_columns, texture_panel_size)
-	_textures.display_settings_changed.connect(_on_texture_panel_display_settings_changed)
-	_textures_dock.display_settings_changed.connect(_on_texture_panel_display_settings_changed)
-	_texture_graph.changed.connect(_on_texture_graph_changed)
-	_texture_graph.layout_changed.connect(_on_texture_layout_changed)
+	_tex_ws.attach_ui(_textures, _textures_dock, _texture_graph)
 	_reference.reference_visibility_changed.connect(_on_ref_visibility)
 	_reference.opacity_changed.connect(_on_ref_opacity)
 	_reference.clear_requested.connect(_on_ref_clear)
@@ -349,7 +317,7 @@ func _build_draw_view() -> HBoxContainer:
 	_canvas_host.add_child(_canvas)
 	_canvas_cell_px = Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_CANVAS_CELL_PX, SettingsKeys.DEFAULT_CANVAS_CELL_PX)
 	_canvas.set_base_cell_px(float(_canvas_cell_px))
-	_canvas.set_texture_resolver(_texture_library, _texture_baker)
+	_canvas.set_texture_resolver(_tex_ws.library, _tex_ws.baker)
 	_canvas.set_gradient_baker(_gradient_baker)
 
 	var right := PanelContainer.new()
@@ -468,8 +436,8 @@ func _set_view(textures: bool) -> void:
 	_textures_view.visible = textures
 	_draw_btn.button_pressed = not textures
 	_tex_btn.button_pressed = textures
-	if textures and _editing_recipe_id == -1 and _texture_library.size() > 0:
-		_edit_texture(_texture_library.ids()[0])
+	if textures and not _tex_ws.has_open_recipe() and _tex_ws.library.size() > 0:
+		_tex_ws.edit_recipe(_tex_ws.library.ids()[0])
 	if not textures:
 		_request_preview()  # catch up on any texture edits made while the Draw view was hidden
 
@@ -521,12 +489,21 @@ func _setup_tools() -> void:
 	_refresh_tool_ui()
 
 
-## Loads the (game-wide, not per-document) texture library and starts the offscreen baker that
-## renders each recipe's live canvas preview — see CLAUDE.md "Texturized colors".
+## Creates the TextureWorkspace coordinator — it loads the (game-wide, not per-document) texture
+## library, starts the offscreen baker, and later (attach_ui) wires both recipe docks + the graph
+## editor. See CLAUDE.md "Texturized colors".
 func _setup_textures() -> void:
-	_texture_baker = TextureBaker.new()
-	add_child(_texture_baker)
-	_texture_library = TextureLibraryIO.open(_texture_library_path())
+	_tex_ws = TextureWorkspace.new(AUTOSAVE_DELAY_SEC)
+	add_child(_tex_ws)
+	_tex_ws.repaint_needed.connect(_on_texture_repaint)
+	_tex_ws.open_requested.connect(func() -> void: _set_view(true))
+	_tex_ws.paint_color_selected.connect(func(c: Color) -> void: _ctx.color = c)
+
+
+## A recipe's pixels or the marker registry changed — repaint canvas faces using it + the preview.
+func _on_texture_repaint() -> void:
+	_canvas.queue_redraw()
+	_request_preview()
 
 
 ## Loads the (game-wide, not per-document) border style library — see CLAUDE.md "Border styles".
@@ -551,7 +528,7 @@ func _setup_preview() -> void:
 func _request_preview() -> void:
 	if _textures_view.visible:
 		return
-	_preview_renderer.request(_doc, _texture_library, _preview.get_render_scales())
+	_preview_renderer.request(_doc, _tex_ws.library, _preview.get_render_scales())
 
 
 func _on_preview_rendered(scale: int, tex: ImageTexture) -> void:
@@ -567,8 +544,6 @@ func _on_preview_states_changed(states: Array[Dictionary]) -> void:
 func _setup_autosave() -> void:
 	_doc_saver = Autosaver.new(_write_current, AUTOSAVE_DELAY_SEC)
 	add_child(_doc_saver)
-	_texture_saver = Autosaver.new(_save_texture_library, AUTOSAVE_DELAY_SEC)
-	add_child(_texture_saver)
 	_border_saver = Autosaver.new(_save_border_library, AUTOSAVE_DELAY_SEC)
 	add_child(_border_saver)
 
@@ -668,7 +643,7 @@ func _on_export_path(path: String) -> void:
 ## per-document — see CLAUDE.md "Texturized colors".
 func _export_textures() -> void:
 	var dir := _target_dir().path_join("textures")
-	var err := TextureExport.write(_texture_library, dir)
+	var err := TextureExport.write(_tex_ws.library, dir)
 	if err == OK:
 		DebugLog.line("[export] textures -> %s" % dir)
 	else:
@@ -1324,7 +1299,7 @@ func _on_color_changed(c: Color) -> void:
 ## Warns (non-blocking) when the paint color matches a registered texture marker within the same
 ## epsilon the game shader matches on — painting with it renders textured, not flat.
 func _refresh_color_warning(c: Color) -> void:
-	var hit: TextureRecipe = _texture_library.recipe_for_color(c)
+	var hit: TextureRecipe = _tex_ws.library.recipe_for_color(c)
 	_colors.set_warning("" if hit == null else
 		"Matches texture “%s” — faces painted with it render textured." % hit.name)
 
@@ -1396,122 +1371,6 @@ func _save_border_library() -> bool:
 
 func _border_library_path() -> String:
 	return Settings.get_string(SettingsKeys.SECTION_BORDER, SettingsKeys.BORDER_LIBRARY_PATH, SettingsKeys.DEFAULT_BORDER_LIBRARY_PATH)
-
-
-## Selecting a recipe just writes its marker color into the current paint color — PaintTool and
-## AddShapeTool already paint with `ctx.color` unmodified, so no tool-side change was needed.
-## Both TexturePanel docks share one display mode — persist it and sync the sibling panel.
-func _on_texture_panel_display_settings_changed(columns: int, size: int) -> void:
-	Settings.set_int(SettingsKeys.SECTION_TEXTURE, SettingsKeys.TEXTURE_PANEL_COLUMNS, columns)
-	Settings.set_int(SettingsKeys.SECTION_TEXTURE, SettingsKeys.TEXTURE_PANEL_SIZE, size)
-	_textures.set_display_settings(columns, size)
-	_textures_dock.set_display_settings(columns, size)
-
-
-func _on_texture_recipe_selected(id: int) -> void:
-	var r := _texture_library.get_recipe(id)
-	if r == null:
-		return
-	_ctx.color = r.marker_color
-	_textures.set_active(id)
-	Settings.set_int(SettingsKeys.SECTION_TEXTURE, SettingsKeys.TEXTURE_ACTIVE_RECIPE, id)
-	DebugLog.line("[texture] active recipe -> %s" % r.name)
-
-
-## ✕ on a recipe row deletes it outright — always saved immediately (not debounced), like the
-## old Save-gated flow did. If the deleted recipe is the one open in the graph editor, the editor
-## drops back to its empty state rather than going on editing an orphaned object.
-func _on_texture_recipe_delete_requested(id: int) -> void:
-	_texture_library.remove(id)
-	_texture_baker.invalidate(id)
-	if _editing_recipe_id == id:
-		_editing_recipe_id = -1
-		_texture_graph.clear()
-	_texture_saver.mark_dirty()
-	_texture_saver.flush()
-	_textures.refresh(_texture_library)
-	_textures_dock.refresh(_texture_library)
-	_canvas.queue_redraw()
-	_request_preview()
-
-
-## "New texture…" (from either dock): adds a blank draft straight into the (game-wide) library —
-## a bare UV -> Output skeleton — and switches to the Textures workspace to edit it. No clone/Save
-## step now; the recipe is live in the library from the moment it's created.
-func _new_texture() -> void:
-	var id := _texture_library.add("New texture", _free_marker_color(), 32.0)
-	var r := _texture_library.get_recipe(id)
-	r.graph.add_node(TextureNodeTypes.TYPE_UV, {}, Vector2(60, 160))
-	r.graph.add_node(TextureNodeTypes.TYPE_OUTPUT, {}, Vector2(380, 160))
-	_texture_saver.mark_dirty()
-	_textures.refresh(_texture_library)
-	_textures_dock.refresh(_texture_library)
-	_edit_texture(id)
-	DebugLog.line("[texture] new recipe #%d" % id)
-
-
-func _free_marker_color() -> Color:
-	for c in _NEW_RECIPE_PALETTE:
-		if _texture_library.is_marker_available(c):
-			return c
-	var c := Color(randf(), randf(), randf())  # palette exhausted (unlikely) — hunt for a free spot
-	while not _texture_library.is_marker_available(c):
-		c = Color(randf(), randf(), randf())
-	return c
-
-
-## Loads `id` into the embedded graph editor and switches to the Textures workspace — used by both
-## docks' row-click/✎ and by "New texture…".
-func _edit_texture(id: int) -> void:
-	var r := _texture_library.get_recipe(id)
-	if r == null:
-		return
-	_editing_recipe_id = id
-	_texture_graph.load_recipe(r, _texture_library, _texture_baker)
-	_textures_dock.set_active(id)
-	_set_view(true)
-
-
-## TextureGraphEditor.changed: a node/param/field edit landed on the live library recipe — re-bake,
-## refresh both recipe docks (name/marker swatch may have changed), repaint any canvas face using
-## this marker, and schedule the debounced library write.
-func _on_texture_graph_changed(id: int) -> void:
-	_texture_baker.invalidate(id)
-	_textures.refresh(_texture_library)
-	_textures_dock.refresh(_texture_library)
-	_canvas.queue_redraw()
-	_texture_saver.mark_dirty()
-	_request_preview()
-
-
-## TextureGraphEditor.layout_changed: only node positions moved — no pixel-visible change, so just
-## debounce-autosave (unlike _on_texture_graph_changed, skip the bake-invalidate/dock-refresh/redraw).
-func _on_texture_layout_changed(_id: int) -> void:
-	_texture_saver.mark_dirty()
-
-
-## Double-click rename on either Textures dock row — also nudges the graph editor's own name field
-## if the renamed recipe happens to be the one currently loaded there.
-func _on_texture_recipe_rename(id: int, new_name: String) -> void:
-	var r := _texture_library.get_recipe(id)
-	if r == null:
-		return
-	r.name = new_name
-	_texture_saver.mark_dirty()
-	_textures.refresh(_texture_library)
-	_textures_dock.refresh(_texture_library)
-	if _editing_recipe_id == id:
-		_texture_graph.load_recipe(r, _texture_library, _texture_baker)
-	DebugLog.line("[texture] recipe #%d renamed -> %s" % [id, new_name])
-
-
-## _texture_saver's flush action.
-func _save_texture_library() -> bool:
-	return TextureLibraryIO.save(_texture_library, _texture_library_path()) == OK
-
-
-func _texture_library_path() -> String:
-	return Settings.get_string(SettingsKeys.SECTION_TEXTURE, SettingsKeys.TEXTURE_LIBRARY_PATH, SettingsKeys.DEFAULT_TEXTURE_LIBRARY_PATH)
 
 
 func _on_layer_add() -> void:
