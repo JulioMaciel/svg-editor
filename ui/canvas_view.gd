@@ -54,6 +54,11 @@ var _mirror_axis := false
 var _mirror_vertical := true
 var _mirror_axis_cell := 0
 
+# Tile Grid overlay: bold guide lines at every _tile_grid_scale cells (default off — a view
+# preference, not document data; independent of the seamless-tiling preview above).
+var _tile_grid_on := false
+var _tile_grid_scale := SettingsKeys.DEFAULT_TILE_GRID_SCALE
+
 # Tool-driven overlays (set by the active tool; drawn here).
 var _box_active := false
 var _box_a := Vector2i.ZERO
@@ -469,6 +474,25 @@ func is_mirror_axis() -> bool:
 	return _mirror_axis
 
 
+## Tile Grid overlay: bold guide lines at every `tile_cells`-cell interval across the whole
+## canvas, so art drawn bigger than one in-game tile shows exactly where it spills past the
+## boundary. View-only state, off by default, persists across docs (mirrors set_tiling_preview).
+func set_tile_grid(on: bool, tile_cells: int) -> void:
+	if on == _tile_grid_on and tile_cells == _tile_grid_scale:
+		return
+	_tile_grid_on = on
+	_tile_grid_scale = tile_cells
+	queue_redraw()
+
+
+func is_tile_grid() -> bool:
+	return _tile_grid_on
+
+
+func tile_grid_scale() -> int:
+	return _tile_grid_scale
+
+
 func set_select_box(a: Vector2i, b: Vector2i) -> void:
 	_box_active = true
 	_box_a = a
@@ -619,6 +643,7 @@ func _draw() -> void:
 	_draw_line_preview()
 	_draw_select_box()
 	_draw_mirror_axis()
+	_draw_tile_grid()
 	_draw_reference_handles()
 
 
@@ -949,6 +974,23 @@ func _draw_mirror_axis() -> void:
 	else:
 		var y := _cell_screen(Vector2i(0, _mirror_axis_cell)).y
 		draw_line(Vector2(origin.x, y), Vector2(far.x, y), ThemeProvider.COLOR_MIRROR_AXIS, 2.0)
+
+
+## Bold subdivision lines at every _tile_grid_scale cells (skips 0/n -- those already coincide
+## with the existing axis border lines), so every in-game tile boundary is visible on the canvas.
+func _draw_tile_grid() -> void:
+	if not _tile_grid_on or _tile_grid_scale <= 0:
+		return
+	var n := _doc.canvas_cells
+	var i := _tile_grid_scale
+	while i < n:
+		var top := _cell_screen(Vector2i(i, 0))
+		var bottom := _cell_screen(Vector2i(i, n))
+		draw_line(top, bottom, ThemeProvider.COLOR_TILE_GRID, 2.0)
+		var left := _cell_screen(Vector2i(0, i))
+		var right := _cell_screen(Vector2i(n, i))
+		draw_line(left, right, ThemeProvider.COLOR_TILE_GRID, 2.0)
+		i += _tile_grid_scale
 
 
 func _draw_select_box() -> void:

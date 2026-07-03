@@ -23,6 +23,7 @@ const COLOR_SELECT_BOX := Color(0.54, 0.71, 0.97, 0.18)
 const COLOR_SELECT_BOX_BORDER := Color("8ab4f8")
 const COLOR_PEN_PREVIEW := Color("8ab4f8")
 const COLOR_MIRROR_AXIS := Color(1.0, 0.42, 0.85, 0.85)  # magenta symmetry-axis guide (Mirror mode)
+const COLOR_TILE_GRID := Color("5cf28c")  # lime-green tile-boundary guide (Tile Grid overlay)
 const COLOR_CURVE_HANDLE := Color("ffe066")          # bezier control-point handle (Edge/Curve mode)
 const COLOR_CURVE_HANDLE_HOVER := Color("fff3b0")
 const COLOR_CURVE_HANDLE_LINE := Color(1.0, 0.878, 0.4, 0.55)  # anchor->handle guide line

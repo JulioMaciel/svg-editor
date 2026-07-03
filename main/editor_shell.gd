@@ -63,6 +63,7 @@ var _border_ctl: BorderStylesController  # owns the border-style library/editing
 var _color_popup: ColorEditPopup
 var _shape_picker: ShapePickerPopup
 var _canvas_size_popup: CanvasSizePopup
+var _tile_grid_popup: TileGridScalePopup
 var _shortcuts_dialog: ShortcutsDialog
 var _settings_dialog: SettingsDialog
 var _name_label := Label.new()
@@ -237,6 +238,10 @@ func _build_ui() -> void:
 	add_child(_canvas_size_popup)
 	_canvas_size_popup.size_chosen.connect(_on_canvas_size_chosen)
 
+	_tile_grid_popup = TileGridScalePopup.new()
+	add_child(_tile_grid_popup)
+	_tile_grid_popup.scale_chosen.connect(_on_tile_grid_scale_chosen)
+
 	_shortcuts_dialog = ShortcutsDialog.new()
 	add_child(_shortcuts_dialog)
 	_shortcuts_dialog.setup(_shortcuts)
@@ -265,6 +270,8 @@ func _build_ui() -> void:
 	_toolbar.settings_requested.connect(_open_settings)
 	_toolbar.add_options_requested.connect(_open_shape_picker)
 	_toolbar.canvas_size_requested.connect(_open_canvas_size_popup)
+	_toolbar.tile_grid_toggled.connect(_on_tile_grid_toggled)
+	_toolbar.tile_grid_scale_requested.connect(_open_tile_grid_popup)
 	_toolbar.refresh_keycaps(_shortcuts)
 	_colors.set_defaults(
 		Settings.get_color(SettingsKeys.SECTION_UI, SettingsKeys.UI_PAINT_COLOR, SettingsKeys.DEFAULT_PAINT_COLOR))
@@ -332,6 +339,10 @@ func _build_draw_view() -> HBoxContainer:
 	_canvas.set_base_cell_px(float(_canvas_cell_px))
 	_canvas.set_texture_resolver(_tex_ws.library, _tex_ws.baker)
 	_canvas.set_gradient_baker(_gradient_baker)
+	var tile_grid_on := Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_TILE_GRID_ENABLED, SettingsKeys.DEFAULT_TILE_GRID_ENABLED)
+	var tile_grid_scale := Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_TILE_GRID_SCALE, SettingsKeys.DEFAULT_TILE_GRID_SCALE)
+	_canvas.set_tile_grid(tile_grid_on, tile_grid_scale)
+	_toolbar.set_tile_grid_active(tile_grid_on)
 
 	# Right dock: collapsible DockSections (BordersPanel keeps its own accordion header — it shows
 	# the active style name there). Each section remembers its state via Settings.
@@ -1008,6 +1019,26 @@ func _on_canvas_size_chosen(cells: int) -> void:
 	_doc_saver.mark_dirty()
 	_refresh_status()
 	_request_preview()
+
+
+## Right-click on the Tile Grid button: pop the fixed-scale picker next to it.
+func _open_tile_grid_popup(global_rect: Rect2) -> void:
+	_tile_grid_popup.open_near(global_rect)
+
+
+## Click on the Tile Grid button: toggle the overlay on/off at its current scale.
+func _on_tile_grid_toggled(on: bool) -> void:
+	Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_TILE_GRID_ENABLED, on)
+	_canvas.set_tile_grid(on, _canvas.tile_grid_scale())
+	DebugLog.line("[view] tile grid %s" % ("on" if on else "off"))
+
+
+## A pick from the tile-grid scale picker sets the highlighted size and turns the overlay on.
+func _on_tile_grid_scale_chosen(cells: int) -> void:
+	Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_TILE_GRID_SCALE, cells)
+	Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_TILE_GRID_ENABLED, true)
+	_toolbar.set_tile_grid_active(true)
+	_canvas.set_tile_grid(true, cells)
 
 
 ## AddShapeTool changed shape (cycled or picked) — persist it and morph the toolbar glyph.

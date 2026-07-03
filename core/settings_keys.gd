@@ -35,6 +35,8 @@ const UI_WINDOW_SIZE := &"window_size"           # Vector2i — main window size
 const UI_WINDOW_POSITION := &"window_position"   # Vector2i — main window position (windowed mode)
 const UI_WINDOW_MAXIMIZED := &"window_maximized" # bool — main window was maximized at last close
 const UI_DOCK_EXPANDED_PREFIX := "dock_expanded_" # + section slug — bool per collapsible DockSection
+const UI_TILE_GRID_ENABLED := &"tile_grid_enabled"  # bool — show the Tile Grid boundary overlay
+const UI_TILE_GRID_SCALE := &"tile_grid_scale"      # int — highlighted tile size in cells (TileGrid.SCALES)
 
 # --- debug ------------------------------------------------------------------
 const DEBUG_LOG_ENABLED := &"log_enabled"        # bool — auto-logging on/off
@@ -57,6 +59,8 @@ const DEFAULT_PAINT_COLOR := Color(0.55, 0.7, 0.9, 1.0)
 const DEFAULT_CANVAS_CELL_PX := 24
 const DEFAULT_CURVE_SNAP := false
 const DEFAULT_CURVED_FACES := true
+const DEFAULT_TILE_GRID_ENABLED := false
+const DEFAULT_TILE_GRID_SCALE := 16
 const DEFAULT_TEXTURE_LIBRARY_PATH := "C:/Users/User/Documents/Godot/stronghold/assets/textures/texture_library.json"
 const DEFAULT_BORDER_LIBRARY_PATH := "C:/Users/User/Documents/Godot/stronghold/assets/textures/border_styles.json"
 const DEFAULT_PREVIEW_ZOOM := 1

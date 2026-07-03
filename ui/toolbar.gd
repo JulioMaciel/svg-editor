@@ -10,6 +10,8 @@ signal action_selected(btn: int)
 signal settings_requested
 signal add_options_requested(global_rect: Rect2)  ## right-click on Add -> open the shape picker
 signal canvas_size_requested(global_rect: Rect2)  ## click on Canvas Size -> open the size picker
+signal tile_grid_toggled(on: bool)                ## click on Tile Grid -> overlay on/off
+signal tile_grid_scale_requested(global_rect: Rect2)  ## right-click on Tile Grid -> open the scale picker
 
 enum Btn { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT, REFERENCE, LINE }
 
@@ -29,6 +31,7 @@ const BTN_ACTION := {
 
 var _group := ButtonGroup.new()
 var _buttons: Dictionary[int, Button] = {}
+var _tile_grid_btn: ToolButton
 
 
 func _ready() -> void:
@@ -52,6 +55,15 @@ func _ready() -> void:
 	_add(vb, Btn.GRADIENT, ToolButton.Glyph.GRADIENT, "Gradient", PackedStringArray(["U"]), "Gradient (U) · click a face to paint/edit its gradient, drag the axis/stop handles on-canvas")
 	vb.add_child(HSeparator.new())
 	_add(vb, Btn.REFERENCE, ToolButton.Glyph.REFERENCE, "Ref", PackedStringArray(["R"]), "Reference image (R) · Ctrl+V to paste")
+	vb.add_child(HSeparator.new())
+	var tile_grid := ToolButton.new()
+	tile_grid.setup(ToolButton.Glyph.TILE_GRID, "Tile", PackedStringArray(),
+		"Highlight game-tile boundaries on the grid (off by default) · right-click to pick tile size")
+	tile_grid.toggle_mode = true  # persistent on/off overlay, unlike Size/Keys' momentary actions
+	tile_grid.pressed.connect(func() -> void: tile_grid_toggled.emit(tile_grid.button_pressed))
+	tile_grid.secondary_pressed.connect(func() -> void: tile_grid_scale_requested.emit(tile_grid.get_global_rect()))
+	vb.add_child(tile_grid)
+	_tile_grid_btn = tile_grid
 
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -82,6 +94,13 @@ func clear_active() -> void:
 	var pressed := _group.get_pressed_button()
 	if pressed != null:
 		pressed.button_pressed = false
+
+
+## Syncs the Tile Grid button's pressed look with state set elsewhere (e.g. loaded from Settings
+## at boot, or after picking a scale from the popup).
+func set_tile_grid_active(on: bool) -> void:
+	if _tile_grid_btn != null:
+		_tile_grid_btn.button_pressed = on
 
 
 ## Morphs the Add button's glyph to the shape (ShapeTypes.Type) that's about to be dropped.

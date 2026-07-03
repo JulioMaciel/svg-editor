@@ -112,6 +112,18 @@ func test_mirror_axis_visibility_toggles() -> void:
 	assert_false(c.is_mirror_axis())
 
 
+func test_tile_grid_toggles() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())
+	assert_false(c.is_tile_grid())
+	c.set_tile_grid(true, 16)
+	assert_true(c.is_tile_grid())
+	assert_eq(c.tile_grid_scale(), 16)
+	c.set_tile_grid(false, 16)
+	assert_false(c.is_tile_grid())
+
+
 func test_line_preview_set_and_clear() -> void:
 	var c := CanvasView.new()
 	_mount(c)
