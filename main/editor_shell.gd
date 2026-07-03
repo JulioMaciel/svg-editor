@@ -15,6 +15,23 @@ const _NEW_RECIPE_PALETTE: Array[Color] = [
 	Color(0.8, 0.8, 0.2), Color(0.8, 0.2, 0.8), Color(0.2, 0.8, 0.8), Color(0.6, 0.4, 0.2),
 ]
 
+# Toolbar button -> what it activates, one table per kind (a standalone tool vs an Edit-tool mode).
+# _on_toolbar walks them forward; _current_btn inverts them via find_key.
+const _BTN_TO_TOOL: Dictionary[int, int] = {
+	ToolBar.Btn.ADD: ToolController.Id.ADD,
+	ToolBar.Btn.PAINT: ToolController.Id.PAINT,
+	ToolBar.Btn.GRADIENT: ToolController.Id.GRADIENT,
+	ToolBar.Btn.REFERENCE: ToolController.Id.REFERENCE,
+	ToolBar.Btn.LINE: ToolController.Id.LINE,
+}
+const _BTN_TO_MODE: Dictionary[int, int] = {
+	ToolBar.Btn.VERTEX: EditTool.Mode.VERTEX,
+	ToolBar.Btn.EDGE: EditTool.Mode.EDGE,
+	ToolBar.Btn.FACE: EditTool.Mode.FACE,
+	ToolBar.Btn.SHAPE: EditTool.Mode.SHAPE,
+	ToolBar.Btn.CURVE: EditTool.Mode.CURVE,
+}
+
 var _doc: AssetDocument
 var _selection := SelectionModel.new()
 var _history := History.new()
@@ -557,29 +574,39 @@ func _setup_autosave() -> void:
 
 
 func _new_document() -> void:
+	_save()  # flush first — the outgoing doc may itself be an unwritten untitled that _unique_new_path must see
+	var doc := AssetDocument.new()
+	doc.canvas_cells = Settings.get_int(SettingsKeys.SECTION_GRID, SettingsKeys.GRID_DEFAULT_CELLS, SettingsKeys.DEFAULT_GRID_CELLS)
+	doc.px_per_cell = Settings.get_int(SettingsKeys.SECTION_GRID, SettingsKeys.GRID_PX_PER_CELL, SettingsKeys.DEFAULT_PX_PER_CELL)
+	doc.curved_faces = Settings.get_bool(SettingsKeys.SECTION_EXPORT, SettingsKeys.EXPORT_CURVED_FACES, SettingsKeys.DEFAULT_CURVED_FACES)
+	var path := _unique_new_path()
+	doc.name = path.get_file().get_basename()
+	_adopt_document(doc, path)
+	DebugLog.line("[doc] new (%d cells, %d px/cell)" % [_doc.canvas_cells, _doc.px_per_cell])
+
+
+## Swaps the incoming document in as the active one — the shared reset used by _new_document and
+## _do_open: flushes the outgoing doc's pending autosave first, then rebinds ctx/canvas and re-syncs
+## history/selection/mirror and every panel.
+func _adopt_document(doc: AssetDocument, path: String) -> void:
 	_save()  # flush any pending autosave for the outgoing doc before it's replaced
-	_doc = AssetDocument.new()
-	_doc.canvas_cells = Settings.get_int(SettingsKeys.SECTION_GRID, SettingsKeys.GRID_DEFAULT_CELLS, SettingsKeys.DEFAULT_GRID_CELLS)
-	_doc.px_per_cell = Settings.get_int(SettingsKeys.SECTION_GRID, SettingsKeys.GRID_PX_PER_CELL, SettingsKeys.DEFAULT_PX_PER_CELL)
-	_doc.curved_faces = Settings.get_bool(SettingsKeys.SECTION_EXPORT, SettingsKeys.EXPORT_CURVED_FACES, SettingsKeys.DEFAULT_CURVED_FACES)
-	_current_path = _unique_new_path()
-	_doc.name = _current_path.get_file().get_basename()
-	_ctx.doc = _doc
+	_doc = doc
+	_ctx.doc = doc
 	_history.clear()
 	_selection.clear()
+	_current_path = path
 	_doc_saver.dirty = false
 	_set_mirror_off()
 	_set_active_layer(_top_layer())
-	_canvas.set_document(_doc)
+	_canvas.set_document(doc)
 	_fit_zoom_to_canvas()
 	_refresh_layers()
 	_refresh_status()
 	_refresh_reference()
 	_update_title()
-	_preview.set_states(_doc.preview_states)
+	_preview.set_states(doc.preview_states)
 	_request_preview()
 	_refresh_filesystem()
-	DebugLog.line("[doc] new (%d cells, %d px/cell)" % [_doc.canvas_cells, _doc.px_per_cell])
 
 
 # --- File actions -----------------------------------------------------------
@@ -667,29 +694,13 @@ func _write_current() -> bool:
 
 
 func _do_open(path: String) -> void:
-	_save()  # flush any pending autosave for the outgoing doc before it's replaced
+	_save()  # flush first — `path` may be the currently open file, which must be read post-write
 	var loaded := DocumentIO.open(path)
 	if loaded == null:
 		DebugLog.line("[io] open FAILED %s" % path)
 		return
-	_doc = loaded
-	_ctx.doc = _doc
-	_history.clear()
-	_selection.clear()
-	_current_path = path
-	_doc_saver.dirty = false
-	_set_mirror_off()
-	_set_active_layer(_top_layer())
-	_canvas.set_document(_doc)
-	_fit_zoom_to_canvas()
-	_refresh_layers()
-	_refresh_status()
-	_refresh_reference()
-	_update_title()
-	_preview.set_states(_doc.preview_states)
-	_request_preview()
+	_adopt_document(loaded, path)
 	Settings.set_string(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_LAST_DOCUMENT, path)
-	_refresh_filesystem()
 	_ensure_window_fits_ui()
 	DebugLog.line("[io] opened %s" % path)
 
@@ -997,27 +1008,10 @@ func _on_add_shape_type_changed(t: int) -> void:
 
 
 func _on_toolbar(btn: int) -> void:
-	match btn:
-		ToolBar.Btn.ADD:
-			_tools.set_active(ToolController.Id.ADD)
-		ToolBar.Btn.VERTEX:
-			_tools.set_edit_mode(EditTool.Mode.VERTEX)
-		ToolBar.Btn.EDGE:
-			_tools.set_edit_mode(EditTool.Mode.EDGE)
-		ToolBar.Btn.FACE:
-			_tools.set_edit_mode(EditTool.Mode.FACE)
-		ToolBar.Btn.SHAPE:
-			_tools.set_edit_mode(EditTool.Mode.SHAPE)
-		ToolBar.Btn.CURVE:
-			_tools.set_edit_mode(EditTool.Mode.CURVE)
-		ToolBar.Btn.PAINT:
-			_tools.set_active(ToolController.Id.PAINT)
-		ToolBar.Btn.GRADIENT:
-			_tools.set_active(ToolController.Id.GRADIENT)
-		ToolBar.Btn.REFERENCE:
-			_tools.set_active(ToolController.Id.REFERENCE)
-		ToolBar.Btn.LINE:
-			_tools.set_active(ToolController.Id.LINE)
+	if _BTN_TO_TOOL.has(btn):
+		_tools.set_active(_BTN_TO_TOOL[btn])
+	elif _BTN_TO_MODE.has(btn):
+		_tools.set_edit_mode(_BTN_TO_MODE[btn])
 
 
 ## Pressing A activates Add; pressing it twice within DOUBLE_PRESS_MS cycles to the next shape
@@ -1308,31 +1302,17 @@ func _refresh_tool_ui() -> void:
 	_canvas.clear_hover()
 
 
+## Inverse of _on_toolbar's tables: which toolbar button represents the active tool (or, for the
+## Edit tool, its active mode). Both tables cover their whole enum, so find_key can't miss.
 func _current_btn() -> int:
 	var id := _tools.active_id()
 	if id == -1:
 		return -1
-	if id == ToolController.Id.ADD:
-		return ToolBar.Btn.ADD
-	if id == ToolController.Id.PAINT:
-		return ToolBar.Btn.PAINT
-	if id == ToolController.Id.GRADIENT:
-		return ToolBar.Btn.GRADIENT
-	if id == ToolController.Id.REFERENCE:
-		return ToolBar.Btn.REFERENCE
-	if id == ToolController.Id.LINE:
-		return ToolBar.Btn.LINE
-	match _tools.edit_mode():
-		EditTool.Mode.VERTEX:
-			return ToolBar.Btn.VERTEX
-		EditTool.Mode.EDGE:
-			return ToolBar.Btn.EDGE
-		EditTool.Mode.FACE:
-			return ToolBar.Btn.FACE
-		EditTool.Mode.CURVE:
-			return ToolBar.Btn.CURVE
-		_:
-			return ToolBar.Btn.SHAPE
+	if id == ToolController.Id.EDIT:
+		var mode_btn: int = _BTN_TO_MODE.find_key(_tools.edit_mode())
+		return mode_btn
+	var tool_btn: int = _BTN_TO_TOOL.find_key(id)
+	return tool_btn
 
 
 func _on_color_changed(c: Color) -> void:
