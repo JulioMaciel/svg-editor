@@ -5,6 +5,51 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-02 (15) — Main-UI simplification: shell split into coordinators, dedupe, 4-column layout
+
+User judged the main UI overengineered; a six-commit simplification pass (each committed green:
+parse check → suite → next phase) took `editor_shell.gd` from 1763 to ~1200 lines and the Draw
+workspace from six dock columns to four. What changed, in order:
+
+1. **`core/autosaver.gd`** — the document, texture-library, and border-library autosaves each
+   duplicated a `Timer` + dirty flag + mark/flush/save trio in the shell. `Autosaver` is one
+   debounced dirty-flag writer (flush action returns `false` → stays dirty, retried on the next
+   edit/flush); the shell keeps one instance for the document, the two libraries' live inside
+   their coordinators (below). Unit-tested (`autosaver_test.gd`).
+2. **Table-driven toolbar mapping + `_adopt_document`** — `_on_toolbar`'s 22-line `match` and
+   `_current_btn`'s if-chain collapsed into two const `Btn -> ToolController.Id / EditTool.Mode`
+   dicts walked forward and inverted via `find_key`; `_new_document`/`_do_open`'s duplicated
+   15-line reset tail merged into `_adopt_document(doc, path)` (both still flush the outgoing doc
+   *before* path-pick/file-read — ordering matters for re-opening the current file and for
+   `_unique_new_path` seeing a pending untitled write).
+3. **`ui/panel_row.gd`** — `LayersPanel._Row` and `FileSystemPanel._Row` hand-rolled identical
+   hover tracking, active/hover background painting, hover-only trash glyph, and inline-rename
+   LineEdit machinery. `PanelRow` owns the idiom; subclasses keep only their own glyphs via
+   `_draw_content` / `_pre_input` / `_on_row_pressed` hooks. `BordersPanel._Row` (child-widget ✕,
+   no rename) and `TexturePanel._Row` (HBoxContainer of real widgets) are structurally different
+   and deliberately stay independent.
+4. **`main/texture_workspace.gd`** — everything texture-recipe-shaped moved out of the shell:
+   library + baker + its Autosaver + the recipe open in the graph editor, and the wiring of BOTH
+   `TexturePanel` docks in one place (`_refresh_docks()` replaced every hand-paired double call).
+   Upward signals only: `repaint_needed`, `open_requested`, `paint_color_selected`.
+5. **`main/border_styles_controller.gd`** — same treatment for border styles: library + Autosaver
+   + active-style resolution into `ToolContext` + apply-to-selection + live style editing. Key
+   simplification: it owns its OWN `ColorEditPopup` instance (only ever `edit_border` mode), so
+   the shell's shared popup handles just recolors + gradient stops and every `_editing_border_id`
+   demux branch in the preview/commit/cancel handlers vanished.
+6. **`ui/dock_section.gd` + the 4-column layout** — the standalone Textures and Preview columns
+   folded into the right dock as collapsible `DockSection`s (divider + ▸/▾ header button, same
+   look as BordersPanel's own accordion, expanded-state persisted per section via Settings).
+   Right dock top-to-bottom: Layers (expanded, takes leftover height) / Paint / Borders (its own
+   accordion — its header shows the active style name) / Reference image / Textures / Preview,
+   the last three collapsed by default. Panels dropped their self-headers; `TexturePanel` gained
+   an `embedded` flag (its header row also hosts the Columns/Size dropdowns, which stay).
+   `_request_preview` now also no-ops while the Preview section is collapsed (the section's
+   `toggled` signal catches up on expand) — same idea as the existing Textures-workspace guard.
+
+Also unified in passing: `PanelRow._end_rename` emits only when the trimmed name is non-empty AND
+actually changed (FileSystemPanel's behavior; LayersPanel previously re-emitted unchanged names).
+
 ## 2026-07-02 (14) — Fix: fixed canvas panel had an unpainted gray "hole" around it
 
 (13)'s `SIZE_SHRINK_CENTER` correctly sized/centered `_canvas_host` (verified with an isolated
