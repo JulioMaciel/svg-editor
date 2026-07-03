@@ -27,14 +27,16 @@ func _ready() -> void:
 
 
 ## Seeds the row list from persisted per-document state (zoom/rings/scale per row); always ends up
-## with at least one row. Does not emit states_changed — this is boot-time seeding, not a user edit.
-func set_states(states: Array[Dictionary]) -> void:
+## with at least one row. `canvas_cells` only matters if `states` is empty (falls back to
+## PreviewDefaults, scaled to that document's canvas size). Does not emit states_changed — this is
+## boot-time seeding, not a user edit.
+func set_states(states: Array[Dictionary], canvas_cells: int = SettingsKeys.DEFAULT_GRID_CELLS) -> void:
 	for row in _rows:
 		row.queue_free()
 	_rows.clear()
 	var seed_states: Array[Dictionary] = states
 	if seed_states.is_empty():
-		seed_states = SettingsKeys.DEFAULT_PREVIEW_STATES.duplicate(true)
+		seed_states = PreviewDefaults.states_for(canvas_cells)
 	for s in seed_states:
 		_add_row(int(s.get("zoom", SettingsKeys.DEFAULT_PREVIEW_ZOOM)),
 			int(s.get("rings", SettingsKeys.DEFAULT_PREVIEW_RINGS)),

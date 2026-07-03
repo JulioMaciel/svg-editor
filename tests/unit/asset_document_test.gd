@@ -114,7 +114,7 @@ func test_pre_preview_json_defaults_to_default_preview_states() -> void:
 	snap.erase("preview_states")  # simulates a file saved before any preview state existed
 	var doc2 := AssetDocument.new()
 	doc2.from_json(snap)
-	assert_eq(doc2.preview_states, SettingsKeys.DEFAULT_PREVIEW_STATES)
+	assert_eq(doc2.preview_states, PreviewDefaults.states_for(doc2.canvas_cells))
 
 
 func test_legacy_single_preview_json_loads_into_one_state() -> void:

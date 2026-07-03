@@ -590,6 +590,7 @@ func _new_document() -> void:
 	doc.canvas_cells = Settings.get_int(SettingsKeys.SECTION_GRID, SettingsKeys.GRID_DEFAULT_CELLS, SettingsKeys.DEFAULT_GRID_CELLS)
 	doc.px_per_cell = Settings.get_int(SettingsKeys.SECTION_GRID, SettingsKeys.GRID_PX_PER_CELL, SettingsKeys.DEFAULT_PX_PER_CELL)
 	doc.curved_faces = Settings.get_bool(SettingsKeys.SECTION_EXPORT, SettingsKeys.EXPORT_CURVED_FACES, SettingsKeys.DEFAULT_CURVED_FACES)
+	doc.preview_states = PreviewDefaults.states_for(doc.canvas_cells)
 	var path := _unique_new_path()
 	doc.name = path.get_file().get_basename()
 	_adopt_document(doc, path)
@@ -615,7 +616,7 @@ func _adopt_document(doc: AssetDocument, path: String) -> void:
 	_refresh_status()
 	_refresh_reference()
 	_update_title()
-	_preview.set_states(doc.preview_states)
+	_preview.set_states(doc.preview_states, doc.canvas_cells)
 	_request_preview()
 	_refresh_filesystem()
 

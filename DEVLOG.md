@@ -5,6 +5,25 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-03 (5) — Default preview rows' Zoom now adapts to canvas_cells
+
+The 3 default Preview-dock rows (scale 1×/2×/4×) had a hardcoded Zoom {4,2,1} baked into
+`SettingsKeys.DEFAULT_PREVIEW_STATES`, so a document's on-screen preview size scaled directly with
+its own canvas_cells — the user's `32x32 draft` and `64x64 draft` test files rendered at visibly
+different on-screen sizes for what should be the same "default 3-sample" view.
+
+Fix: new pure `features/preview_defaults.gd` (`PreviewDefaults.states_for(canvas_cells)`) computes
+each row's Zoom so all 3 land on the same 256px on-screen target regardless of canvas_cells (a
+32-cell canvas gets {8,4,2}, a 64-cell canvas gets {4,2,1} — matches what the user's own two test
+files already showed), snapped to the nearest power-of-two `PreviewPanel` actually offers (1..16).
+Wired into every seeding path: `AssetDocument`'s field default and both `from_json` fallbacks (now
+canvas_cells-aware instead of a flat constant), `PreviewDock.set_states`'s empty-array fallback
+(new optional `canvas_cells` param), and `editor_shell._new_document` sets `doc.preview_states`
+explicitly right after `doc.canvas_cells` is resolved from Settings (the field initializer alone
+can't know that value yet, since `AssetDocument.new()` runs before `_new_document` overrides
+canvas_cells from the user's grid-default-cells setting). `SettingsKeys.DEFAULT_PREVIEW_STATES`
+removed — nothing computes a canvas-agnostic default anymore.
+
 ## 2026-07-03 (4) — Preview dock's uncapped row stack, the real "vertically broken" culprit
 
 (3)'s window-growth clamp fixed the general case but the user hit it again reliably: opening any

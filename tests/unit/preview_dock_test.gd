@@ -17,9 +17,20 @@ func test_set_states_seeds_one_row_per_entry() -> void:
 
 func test_set_states_with_empty_array_seeds_default_rows() -> void:
 	var d := _dock()
-	d.set_states([])
-	assert_eq(d._rows.size(), SettingsKeys.DEFAULT_PREVIEW_STATES.size())
-	assert_eq(d.get_states(), SettingsKeys.DEFAULT_PREVIEW_STATES)
+	d.set_states([], 32)
+	var expected := PreviewDefaults.states_for(32)
+	assert_eq(d._rows.size(), expected.size())
+	assert_eq(d.get_states(), expected)
+
+
+func test_set_states_with_empty_array_adapts_zoom_to_canvas_cells() -> void:
+	var d := _dock()
+	d.set_states([], 64)
+	assert_eq(d.get_states(), [
+		{"zoom": 4, "rings": 0, "scale": 1},
+		{"zoom": 2, "rings": 0, "scale": 2},
+		{"zoom": 1, "rings": 0, "scale": 4},
+	])
 
 
 func test_set_states_with_missing_scale_key_defaults_to_one() -> void:
