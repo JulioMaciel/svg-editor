@@ -1,0 +1,79 @@
+extends "res://tests/framework/node_test_case.gd"
+## Autosaver: dirty tracking, debounced write-once-per-burst, forced flush, and the failed-write
+## retry contract (a flush action returning false keeps the dirty flag).
+
+
+var _writes := 0
+var _write_ok := true
+
+
+func before_test() -> void:
+	_writes = 0
+	_write_ok = true
+
+
+func _saver(delay_sec := 0.05) -> Autosaver:
+	var s := Autosaver.new(_flush_action, delay_sec)
+	_mount(s)
+	return s
+
+
+func _flush_action() -> bool:
+	_writes += 1
+	return _write_ok
+
+
+func test_starts_clean_and_flush_is_a_no_op() -> void:
+	var s := _saver()
+	assert_false(s.dirty)
+	s.flush()
+	assert_eq(_writes, 0)
+
+
+func test_mark_dirty_sets_flag_without_writing_immediately() -> void:
+	var s := _saver()
+	s.mark_dirty()
+	assert_true(s.dirty)
+	assert_eq(_writes, 0)
+
+
+func test_flush_writes_once_and_clears_dirty() -> void:
+	var s := _saver()
+	s.mark_dirty()
+	s.flush()
+	assert_eq(_writes, 1)
+	assert_false(s.dirty)
+	s.flush()  # already clean — no second write
+	assert_eq(_writes, 1)
+
+
+func test_debounce_fires_the_write_on_its_own() -> void:
+	var s := _saver()
+	s.mark_dirty()
+	var wrote := await _await_until(func() -> bool: return _writes > 0)
+	assert_true(wrote)
+	assert_eq(_writes, 1)
+	assert_false(s.dirty)
+
+
+func test_burst_of_edits_writes_once() -> void:
+	var s := _saver()
+	s.mark_dirty()
+	s.mark_dirty()
+	s.mark_dirty()
+	await _await_until(func() -> bool: return _writes > 0)
+	await _await_frames(3)  # give a would-be duplicate timeout time to fire
+	assert_eq(_writes, 1)
+
+
+func test_failed_write_keeps_dirty_for_retry() -> void:
+	var s := _saver()
+	_write_ok = false
+	s.mark_dirty()
+	s.flush()
+	assert_eq(_writes, 1)
+	assert_true(s.dirty)
+	_write_ok = true
+	s.flush()
+	assert_eq(_writes, 2)
+	assert_false(s.dirty)

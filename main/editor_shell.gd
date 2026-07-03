@@ -22,7 +22,6 @@ var _ctx := ToolContext.new()
 var _tools: ToolController
 var _active_layer: int = 0
 var _current_path := ""
-var _dirty := false
 var _last_g_ms := -100000
 var _last_a_ms := -100000
 var _mirror_on := false  # live Mirror mode: the slave half is rebuilt as a mirror of the master half
@@ -56,8 +55,6 @@ var _texture_library: TextureLibrary
 var _border_library: BorderStyleLibrary
 var _editing_border_id := -1
 var _border_edit_original: Dictionary = {}
-var _border_lib_dirty := false
-var _border_autosave_timer: Timer
 var _color_popup: ColorEditPopup
 var _shape_picker: ShapePickerPopup
 var _canvas_size_popup: CanvasSizePopup
@@ -67,7 +64,12 @@ var _name_label := Label.new()
 var _save_dialog: FileDialog
 var _open_dialog: FileDialog
 var _export_dialog: FileDialog
-var _autosave_timer: Timer
+
+# Debounced dirty-tracking writers (see Autosaver) — one per persisted thing: the document, the
+# game-wide texture library, and the game-wide border-style library.
+var _doc_saver: Autosaver
+var _texture_saver: Autosaver
+var _border_saver: Autosaver
 
 # Ribbon-toggled workspaces — see CLAUDE.md "Texturized colors" / the Draw <-> Textures switch.
 var _draw_view: Control
@@ -77,8 +79,6 @@ var _tex_btn: Button
 var _texture_graph: TextureGraphEditor
 var _textures_dock: TexturePanel
 var _editing_recipe_id := -1
-var _texture_lib_dirty := false
-var _texture_autosave_timer: Timer
 
 
 func _ready() -> void:
@@ -88,13 +88,13 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_shortcuts.load()
 	_dispatch = _build_dispatch()
+	_setup_autosave()
 	_setup_textures()
 	_setup_borders()
 	_gradient_baker = GradientBaker.new()
 	_setup_preview()
 	_build_ui()
 	_setup_tools()
-	_setup_autosave()
 	_new_document()
 	_restore_last_document()
 	_restore_window_state()
@@ -104,9 +104,9 @@ func _ready() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
 		_save_window_state()
-		_flush_autosave()
-		_flush_texture_autosave()
-		_flush_border_autosave()
+		_doc_saver.flush()
+		_texture_saver.flush()
+		_border_saver.flush()
 		get_tree().quit()
 
 
@@ -543,29 +543,17 @@ func _on_preview_rendered(scale: int, tex: ImageTexture) -> void:
 
 func _on_preview_states_changed(states: Array[Dictionary]) -> void:
 	_doc.preview_states = states
-	_dirty = true
-	_schedule_autosave()
+	_doc_saver.mark_dirty()
 	_request_preview()  # a row may have switched to a resolution scale not yet rendered
 
 
 func _setup_autosave() -> void:
-	_autosave_timer = Timer.new()
-	_autosave_timer.one_shot = true
-	_autosave_timer.wait_time = AUTOSAVE_DELAY_SEC
-	add_child(_autosave_timer)
-	_autosave_timer.timeout.connect(_flush_autosave)
-
-	_texture_autosave_timer = Timer.new()
-	_texture_autosave_timer.one_shot = true
-	_texture_autosave_timer.wait_time = AUTOSAVE_DELAY_SEC
-	add_child(_texture_autosave_timer)
-	_texture_autosave_timer.timeout.connect(_flush_texture_autosave)
-
-	_border_autosave_timer = Timer.new()
-	_border_autosave_timer.one_shot = true
-	_border_autosave_timer.wait_time = AUTOSAVE_DELAY_SEC
-	add_child(_border_autosave_timer)
-	_border_autosave_timer.timeout.connect(_flush_border_autosave)
+	_doc_saver = Autosaver.new(_write_current, AUTOSAVE_DELAY_SEC)
+	add_child(_doc_saver)
+	_texture_saver = Autosaver.new(_save_texture_library, AUTOSAVE_DELAY_SEC)
+	add_child(_texture_saver)
+	_border_saver = Autosaver.new(_save_border_library, AUTOSAVE_DELAY_SEC)
+	add_child(_border_saver)
 
 
 func _new_document() -> void:
@@ -579,7 +567,7 @@ func _new_document() -> void:
 	_ctx.doc = _doc
 	_history.clear()
 	_selection.clear()
-	_dirty = false
+	_doc_saver.dirty = false
 	_set_mirror_off()
 	_set_active_layer(_top_layer())
 	_canvas.set_document(_doc)
@@ -608,8 +596,7 @@ func _open() -> void:
 ## Ctrl+S: not exposed as a button (the app autosaves), but forces the pending debounced write to
 ## happen right now instead of waiting out AUTOSAVE_DELAY_SEC.
 func _save() -> void:
-	_autosave_timer.stop()
-	_flush_autosave()
+	_doc_saver.flush()
 
 
 func _save_as() -> void:
@@ -661,27 +648,22 @@ func _export_textures() -> void:
 		DebugLog.line("[export] textures FAILED (%d) %s" % [err, dir])
 
 
-func _write_project(path: String) -> void:
+func _write_project(path: String) -> bool:
 	var err := DocumentIO.save(_doc, path)
 	if err == OK:
-		_dirty = false
+		_doc_saver.dirty = false
 		Settings.set_string(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_LAST_DOCUMENT, path)
 		_update_title()
 		DebugLog.line("[io] saved %s" % path)
 	else:
 		DebugLog.line("[io] save FAILED (%d) %s" % [err, path])
+	return err == OK
 
 
-## (Re)starts the debounce window — called on every edit so a burst of changes (e.g. a drag) writes
-## once, AUTOSAVE_DELAY_SEC after the last one, instead of on every single mutation.
-func _schedule_autosave() -> void:
-	_autosave_timer.start()
-
-
-func _flush_autosave() -> void:
-	if _dirty:
-		_ensure_dir(_current_path.get_base_dir())
-		_write_project(_current_path)
+## _doc_saver's flush action — writes the document to its current path.
+func _write_current() -> bool:
+	_ensure_dir(_current_path.get_base_dir())
+	return _write_project(_current_path)
 
 
 func _do_open(path: String) -> void:
@@ -695,7 +677,7 @@ func _do_open(path: String) -> void:
 	_history.clear()
 	_selection.clear()
 	_current_path = path
-	_dirty = false
+	_doc_saver.dirty = false
 	_set_mirror_off()
 	_set_active_layer(_top_layer())
 	_canvas.set_document(_doc)
@@ -796,8 +778,7 @@ func _open_settings() -> void:
 func _on_grid_cells_changed(v: int) -> void:
 	Settings.set_int(SettingsKeys.SECTION_GRID, SettingsKeys.GRID_DEFAULT_CELLS, v)
 	_doc.canvas_cells = v
-	_dirty = true
-	_schedule_autosave()
+	_doc_saver.mark_dirty()
 	_fit_zoom_to_canvas()
 	_refresh_status()
 	_request_preview()
@@ -806,8 +787,7 @@ func _on_grid_cells_changed(v: int) -> void:
 func _on_px_per_cell_changed(v: int) -> void:
 	Settings.set_int(SettingsKeys.SECTION_GRID, SettingsKeys.GRID_PX_PER_CELL, v)
 	_doc.px_per_cell = v
-	_dirty = true
-	_schedule_autosave()
+	_doc_saver.mark_dirty()
 	_refresh_status()
 	_request_preview()
 
@@ -838,8 +818,7 @@ func _on_curve_snap_changed(on: bool) -> void:
 func _on_curved_faces_changed(on: bool) -> void:
 	Settings.set_bool(SettingsKeys.SECTION_EXPORT, SettingsKeys.EXPORT_CURVED_FACES, on)
 	_doc.curved_faces = on
-	_dirty = true
-	_schedule_autosave()
+	_doc_saver.mark_dirty()
 	_canvas.queue_redraw()
 
 
@@ -1006,8 +985,7 @@ func _on_canvas_size_chosen(cells: int) -> void:
 	CanvasResize.apply(_doc, cells)
 	_ctx.end_change()
 	_fit_zoom_to_canvas()
-	_dirty = true
-	_schedule_autosave()
+	_doc_saver.mark_dirty()
 	_refresh_status()
 	_request_preview()
 
@@ -1231,9 +1209,8 @@ func _on_border_committed(name: String, c: Color, w: int, roughness: float, bowi
 	s.bowing = bowing
 	s.sketch_passes = passes
 	_resolve_style_to_edges(id)
-	_dirty = true
-	_schedule_autosave()
-	_mark_border_dirty()
+	_doc_saver.mark_dirty()
+	_border_saver.mark_dirty()
 	_borders.refresh(_border_library)
 	_borders.set_active(_ctx.border_style)
 	DebugLog.line("[border] style #%d updated" % id)
@@ -1407,7 +1384,7 @@ func _set_active_border_style(id: int) -> void:
 ## in the GG-style editor — mirrors _new_texture's no-clone/no-Save-step flow.
 func _new_border_style() -> void:
 	var id := _border_library.add("New style", SettingsKeys.DEFAULT_PAINT_COLOR.darkened(0.35), 2)
-	_mark_border_dirty()
+	_border_saver.mark_dirty()
 	_borders.refresh(_border_library)
 	_open_border_style_editor(id)
 	DebugLog.line("[border] new style #%d" % id)
@@ -1422,31 +1399,19 @@ func _on_border_style_delete_requested(id: int) -> void:
 		if e.style == id:
 			e.style = -1
 	_border_library.remove(id)
-	_dirty = true
-	_schedule_autosave()
+	_doc_saver.mark_dirty()
 	_doc.emit_changed()
 	if _ctx.border_style == id:
 		_set_active_border_style(-1)
-	_border_autosave_timer.stop()
-	_border_lib_dirty = false
-	_save_border_library()
+	_border_saver.mark_dirty()
+	_border_saver.flush()
 	_borders.refresh(_border_library)
 	_borders.set_active(_ctx.border_style)
 
 
-func _mark_border_dirty() -> void:
-	_border_lib_dirty = true
-	_border_autosave_timer.start()
-
-
-func _flush_border_autosave() -> void:
-	if _border_lib_dirty:
-		_save_border_library()
-		_border_lib_dirty = false
-
-
-func _save_border_library() -> void:
-	BorderStyleLibraryIO.save(_border_library, _border_library_path())
+## _border_saver's flush action.
+func _save_border_library() -> bool:
+	return BorderStyleLibraryIO.save(_border_library, _border_library_path()) == OK
 
 
 func _border_library_path() -> String:
@@ -1482,9 +1447,8 @@ func _on_texture_recipe_delete_requested(id: int) -> void:
 	if _editing_recipe_id == id:
 		_editing_recipe_id = -1
 		_texture_graph.clear()
-	_texture_autosave_timer.stop()
-	_texture_lib_dirty = false
-	_save_texture_library()
+	_texture_saver.mark_dirty()
+	_texture_saver.flush()
 	_textures.refresh(_texture_library)
 	_textures_dock.refresh(_texture_library)
 	_canvas.queue_redraw()
@@ -1499,7 +1463,7 @@ func _new_texture() -> void:
 	var r := _texture_library.get_recipe(id)
 	r.graph.add_node(TextureNodeTypes.TYPE_UV, {}, Vector2(60, 160))
 	r.graph.add_node(TextureNodeTypes.TYPE_OUTPUT, {}, Vector2(380, 160))
-	_mark_texture_dirty()
+	_texture_saver.mark_dirty()
 	_textures.refresh(_texture_library)
 	_textures_dock.refresh(_texture_library)
 	_edit_texture(id)
@@ -1536,14 +1500,14 @@ func _on_texture_graph_changed(id: int) -> void:
 	_textures.refresh(_texture_library)
 	_textures_dock.refresh(_texture_library)
 	_canvas.queue_redraw()
-	_mark_texture_dirty()
+	_texture_saver.mark_dirty()
 	_request_preview()
 
 
 ## TextureGraphEditor.layout_changed: only node positions moved — no pixel-visible change, so just
 ## debounce-autosave (unlike _on_texture_graph_changed, skip the bake-invalidate/dock-refresh/redraw).
 func _on_texture_layout_changed(_id: int) -> void:
-	_mark_texture_dirty()
+	_texture_saver.mark_dirty()
 
 
 ## Double-click rename on either Textures dock row — also nudges the graph editor's own name field
@@ -1553,7 +1517,7 @@ func _on_texture_recipe_rename(id: int, new_name: String) -> void:
 	if r == null:
 		return
 	r.name = new_name
-	_mark_texture_dirty()
+	_texture_saver.mark_dirty()
 	_textures.refresh(_texture_library)
 	_textures_dock.refresh(_texture_library)
 	if _editing_recipe_id == id:
@@ -1561,19 +1525,9 @@ func _on_texture_recipe_rename(id: int, new_name: String) -> void:
 	DebugLog.line("[texture] recipe #%d renamed -> %s" % [id, new_name])
 
 
-func _mark_texture_dirty() -> void:
-	_texture_lib_dirty = true
-	_texture_autosave_timer.start()
-
-
-func _flush_texture_autosave() -> void:
-	if _texture_lib_dirty:
-		_save_texture_library()
-		_texture_lib_dirty = false
-
-
-func _save_texture_library() -> void:
-	TextureLibraryIO.save(_texture_library, _texture_library_path())
+## _texture_saver's flush action.
+func _save_texture_library() -> bool:
+	return TextureLibraryIO.save(_texture_library, _texture_library_path()) == OK
 
 
 func _texture_library_path() -> String:
@@ -1632,8 +1586,7 @@ func _on_layer_rename(id: int, new_name: String) -> void:
 # --- Helpers ----------------------------------------------------------------
 func _after_model_change() -> void:
 	_apply_mirror_if_on()
-	_dirty = true
-	_schedule_autosave()
+	_doc_saver.mark_dirty()
 	if not _doc.layers.has(_active_layer):
 		_set_active_layer(_top_layer())
 	_refresh_layers()
@@ -1685,7 +1638,7 @@ func _refresh_status() -> void:
 
 
 func _update_title() -> void:
-	var mark := "*" if _dirty else ""
+	var mark := "*" if _doc_saver.dirty else ""
 	var label := "%s%s" % [_doc.name, mark]
 	_name_label.text = label
 	var win := get_window()
