@@ -5,6 +5,23 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-02 (10) — Canvas-size resize no longer touches the window — zoom compensates instead
+
+(6)-(9) all grew the window to keep the resized grid visible at 1:1, but that's not what a canvas
+resize should feel like — the panel/window shouldn't move at all, only the grid + zoom. Since
+`CanvasResize.apply` already rescales every vertex/curve-offset/gradient-axis position by
+`new_cells/old_cells`, compensating `CanvasView`'s zoom by the *inverse* ratio
+(`old_cells/new_cells`) with pan left untouched reproduces the exact same on-screen pixels the
+panel already had — `screen = pan + world_pos * (base_cell_px * zoom)`, and since
+`world_pos_new = world_pos_old * k` and `zoom_new = zoom_old / k`, the product is unchanged.
+- `ui/canvas_view.gd`: new `set_zoom(z)` — a direct, non-pivoting setter (unlike `zoom_at`'s
+  mouse-wheel screen-anchor pivot), just clamps + redraws + emits `view_changed`.
+- `main/editor_shell.gd` `_on_canvas_size_chosen`: captures `old_cells` before `CanvasResize.apply`,
+  calls `_canvas.set_zoom(_canvas.get_zoom() * old_cells / cells)` after, and no longer calls
+  `_fit_window_to_canvas()` — the window-fit path stays exactly as (9) left it for startup/new/open,
+  just no longer invoked from a canvas-size change.
+- Test: `tests/unit/canvas_view_test.gd` `test_set_zoom_is_direct_and_clamped`.
+
 ## 2026-07-02 (9) — Window-fit also floors at the whole UI's own minimum size
 
 (8)'s grow-only fit still wasn't enough: it only grows the window relative to the *canvas*'s

@@ -977,19 +977,23 @@ func _open_canvas_size_popup(global_rect: Rect2) -> void:
 
 
 ## A pick from the canvas-size picker rescales the whole document to fit the new size, as one undo
-## step (same shape as _toggle_mirror's symmetrize), then the same aftermath _on_grid_cells_changed
-## uses for a plain grid-size change — minus persisting a new global default, since this is a one-off
-## content edit, not "change my default for new docs".
+## step (same shape as _toggle_mirror's symmetrize). Unlike a plain grid-cells change
+## (_on_grid_cells_changed), this deliberately does NOT resize the window/panel — the content was
+## just rescaled by the same ratio CanvasResize used, so compensating zoom by the inverse ratio
+## (old_cells/new_cells) with pan left untouched reproduces the exact same on-screen pixels the
+## panel already had; the UI's shape/size never changes, only the zoom level.
 func _on_canvas_size_chosen(cells: int) -> void:
+	var old_cells := _doc.canvas_cells
 	_ctx.begin_change()
 	CanvasResize.apply(_doc, cells)
 	_ctx.end_change()
+	if old_cells > 0:
+		_canvas.set_zoom(_canvas.get_zoom() * float(old_cells) / float(cells))
 	_dirty = true
 	_schedule_autosave()
 	_canvas.queue_redraw()
 	_refresh_status()
 	_request_preview()
-	_fit_window_to_canvas()
 
 
 ## AddShapeTool changed shape (cycled or picked) — persist it and morph the toolbar glyph.

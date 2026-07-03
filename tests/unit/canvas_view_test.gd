@@ -24,6 +24,18 @@ func test_zoom_out_clamps_to_min() -> void:
 	assert_gt(c.get_zoom(), 0.19)  # MIN_ZOOM
 
 
+func test_set_zoom_is_direct_and_clamped() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())
+	c.set_zoom(0.5)
+	assert_eq(c.get_zoom(), 0.5)
+	c.set_zoom(100.0)
+	assert_eq(c.get_zoom(), 8.0)  # MAX_ZOOM
+	c.set_zoom(0.001)
+	assert_eq(c.get_zoom(), 0.2)  # MIN_ZOOM
+
+
 func test_hover_re_picks_on_sub_cell_motion() -> void:
 	# Regression: proximity hover must re-pick on every motion, not only when the snapped cell
 	# changes — the pick tolerance is finer than a cell, so within-cell movement toward an edge

@@ -146,6 +146,16 @@ func get_zoom() -> float:
 	return _zoom
 
 
+## Sets zoom directly, with no screen-anchor pivot (pan is left exactly as-is) — unlike
+## `zoom_at`'s mouse-wheel pivot-and-reflow. Used when the canvas grid itself is resized: the
+## document's content was already rescaled by the same ratio (see CanvasResize), so keeping pan
+## unchanged and just compensating zoom preserves the on-screen appearance/panel size exactly.
+func set_zoom(z: float) -> void:
+	_zoom = clampf(z, MIN_ZOOM, MAX_ZOOM)
+	queue_redraw()
+	view_changed.emit()
+
+
 func cursor_cell() -> Vector2i:
 	return _cursor_cell
 
