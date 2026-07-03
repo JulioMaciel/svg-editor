@@ -37,7 +37,6 @@ var _last_a_ms := -100000
 var _mirror_on := false  # live Mirror mode: the slave half is rebuilt as a mirror of the master half
 
 var _recolor: RecolorSession
-var _border_apply: BorderApplySession
 var _gradient_edit: GradientEditSession
 var _gradient_baker: GradientBaker
 var _editing_gradient_face_id := -1  # face whose gradient a popup session (below) is editing
@@ -61,9 +60,7 @@ var _reference: ReferencePanel
 var _preview: PreviewDock
 var _preview_renderer: GamePreviewRenderer
 var _tex_ws: TextureWorkspace  # owns the texture library/baker/graph-editing + both recipe docks
-var _border_library: BorderStyleLibrary
-var _editing_border_id := -1
-var _border_edit_original: Dictionary = {}
+var _border_ctl: BorderStylesController  # owns the border-style library/editing + the Borders dock
 var _color_popup: ColorEditPopup
 var _shape_picker: ShapePickerPopup
 var _canvas_size_popup: CanvasSizePopup
@@ -74,10 +71,9 @@ var _save_dialog: FileDialog
 var _open_dialog: FileDialog
 var _export_dialog: FileDialog
 
-# Debounced dirty-tracking writers (see Autosaver) — the document and the game-wide border-style
-# library (the texture library's lives inside TextureWorkspace).
+# Debounced dirty-tracking writer (see Autosaver) for the document — the game-wide libraries'
+# equivalents live inside TextureWorkspace / BorderStylesController.
 var _doc_saver: Autosaver
-var _border_saver: Autosaver
 
 # Ribbon-toggled workspaces — see CLAUDE.md "Texturized colors" / the Draw <-> Textures switch.
 var _draw_view: Control
@@ -113,7 +109,7 @@ func _notification(what: int) -> void:
 		_save_window_state()
 		_doc_saver.flush()
 		_tex_ws.flush()
-		_border_saver.flush()
+		_border_ctl.flush()
 		get_tree().quit()
 
 
@@ -195,15 +191,13 @@ func _build_ui() -> void:
 
 	_build_dialogs()
 
+	# Shared recolor/gradient-stop popup — border-style editing has its own popup instance inside
+	# BorderStylesController, so no border signals are wired here.
 	_color_popup = ColorEditPopup.new()
 	add_child(_color_popup)
 	_color_popup.color_previewed.connect(_on_popup_color_preview)
 	_color_popup.color_committed.connect(_on_recolor_commit)
 	_color_popup.edit_cancelled.connect(_on_recolor_cancel)
-	_color_popup.width_previewed.connect(_on_popup_width_preview)
-	_color_popup.sketch_previewed.connect(_on_popup_sketch_preview)
-	_color_popup.border_committed.connect(_on_border_committed)
-	_color_popup.border_cancelled.connect(_on_border_cancelled)
 
 	_shape_picker = ShapePickerPopup.new()
 	add_child(_shape_picker)
@@ -247,11 +241,6 @@ func _build_ui() -> void:
 	_refresh_color_warning(_colors.get_color())
 	_colors.color_changed.connect(_on_color_changed)
 	_colors.gradient_type_changed.connect(_on_gradient_type_changed)
-	_borders.refresh(_border_library)
-	_borders.style_selected.connect(_on_border_style_selected)
-	_borders.style_edit_requested.connect(_open_border_style_editor)
-	_borders.style_delete_requested.connect(_on_border_style_delete_requested)
-	_borders.new_style_requested.connect(_new_border_style)
 	_tex_ws.attach_ui(_textures, _textures_dock, _texture_graph)
 	_reference.reference_visibility_changed.connect(_on_ref_visibility)
 	_reference.opacity_changed.connect(_on_ref_opacity)
@@ -473,12 +462,8 @@ func _setup_tools() -> void:
 	_ctx.curve_snap = Settings.get_bool(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_CURVE_SNAP, SettingsKeys.DEFAULT_CURVE_SNAP)
 	_ctx.model_changed.connect(_after_model_change)
 	_recolor = RecolorSession.new(_ctx)
-	_border_apply = BorderApplySession.new(_ctx)
 	_gradient_edit = GradientEditSession.new(_ctx)
-	var active_style := Settings.get_int(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_BORDER_STYLE, -1)
-	if active_style != -1 and not _border_library.has(active_style):
-		active_style = -1
-	_set_active_border_style(active_style)
+	_border_ctl.setup(_ctx, _borders, self)
 	_tools = ToolController.new(_ctx)
 	_tools.connect_canvas(_canvas)
 	_tools.changed.connect(_refresh_tool_ui)
@@ -506,11 +491,13 @@ func _on_texture_repaint() -> void:
 	_request_preview()
 
 
-## Loads the (game-wide, not per-document) border style library — see CLAUDE.md "Border styles".
-## Seeds one default style if the file is missing/empty so there's always something to paint with.
+## Creates the BorderStylesController — it loads the (game-wide, not per-document) border style
+## library (seeding one default style) and later (setup) wires the Borders dock + its own style
+## editor popup. See CLAUDE.md "Border styles".
 func _setup_borders() -> void:
-	_border_library = BorderStyleLibraryIO.open(_border_library_path())
-	_border_library.seed_default_if_empty()
+	_border_ctl = BorderStylesController.new(AUTOSAVE_DELAY_SEC)
+	add_child(_border_ctl)
+	_border_ctl.document_dirtied.connect(func() -> void: _doc_saver.mark_dirty())
 
 
 ## Starts the offscreen game-faithful preview renderer (see GamePreviewRenderer) that backs the
@@ -544,8 +531,6 @@ func _on_preview_states_changed(states: Array[Dictionary]) -> void:
 func _setup_autosave() -> void:
 	_doc_saver = Autosaver.new(_write_current, AUTOSAVE_DELAY_SEC)
 	add_child(_doc_saver)
-	_border_saver = Autosaver.new(_save_border_library, AUTOSAVE_DELAY_SEC)
-	add_child(_border_saver)
 
 
 func _new_document() -> void:
@@ -1020,7 +1005,7 @@ func _paint_key(allow_double: bool) -> void:
 
 ## Middle-click on the canvas: opens the color popup for whatever's directly under the cursor,
 ## anchored at the click. An edge linked to a border style edits that style live (see
-## _open_border_style_editor) -- editing it propagates to every other edge sharing the style. A
+## BorderStylesController.open_editor) -- editing it propagates to every edge sharing the style. A
 ## gradient face's body/axis is left alone (its stops are handled by the branch above -- clicking
 ## its body would otherwise clear the gradient via FaceStore.set_fill). Anything else recolorable
 ## opens a plain single-entity RecolorSession; nothing under the cursor falls back to editing the
@@ -1045,7 +1030,7 @@ func _on_canvas_middle_clicked(at: Vector2) -> void:
 		var eid: int = hit["id"]
 		var e := _doc.edges.get_edge(eid)
 		if e != null and e.style != -1:
-			_open_border_style_editor(e.style, at)
+			_border_ctl.open_editor(e.style, at)
 			DebugLog.line("[border] edit style #%d (middle-click)" % e.style)
 			return
 		if _recolor.begin([], [eid]):
@@ -1056,47 +1041,15 @@ func _on_canvas_middle_clicked(at: Vector2) -> void:
 	DebugLog.line("[paint] color picker (middle-click, nothing under cursor)")
 
 
-## Live-applies a color tweak to the style being edited and re-resolves it onto every linked edge
-## — no history, mirrors RecolorSession.preview. Editing a single gradient stop's color (opened via
-## PaintTool's on-canvas click) previews through GradientEditSession instead. Outside both of
-## those, recolors the selection.
+## Editing a single gradient stop's color (opened via PaintTool's on-canvas click) previews through
+## GradientEditSession; otherwise recolors the selection — no history until commit, either way.
 func _on_popup_color_preview(c: Color) -> void:
 	if _editing_gradient_stop_idx != -1:
 		var stops := _clone_gradient_stops(_gradient_edit.seed_stops())
 		stops[_editing_gradient_stop_idx].color = c
 		_gradient_edit.preview(_gradient_edit.seed_kind(), stops)
 		return
-	if _editing_border_id == -1:
-		_recolor.preview(c)
-		return
-	var s := _border_library.get_style(_editing_border_id)
-	if s != null:
-		s.color = c
-		_resolve_style_to_edges(_editing_border_id)
-
-
-## Live-applies a width tweak to the style being edited (border-style mode only — the plain
-## fill/stroke recolor popup has no width field).
-func _on_popup_width_preview(w: int) -> void:
-	if _editing_border_id == -1:
-		return
-	var s := _border_library.get_style(_editing_border_id)
-	if s != null:
-		s.width = w
-		_resolve_style_to_edges(_editing_border_id)
-
-
-## Live-applies a roughness/bowing/passes tweak to the style being edited — same shape as
-## _on_popup_width_preview, border-style mode only.
-func _on_popup_sketch_preview(roughness: float, bowing: float, passes: int) -> void:
-	if _editing_border_id == -1:
-		return
-	var s := _border_library.get_style(_editing_border_id)
-	if s != null:
-		s.roughness = roughness
-		s.bowing = bowing
-		s.sketch_passes = passes
-		_resolve_style_to_edges(_editing_border_id)
+	_recolor.preview(c)
 
 
 func _on_recolor_commit(c: Color) -> void:
@@ -1147,82 +1100,6 @@ func _clone_gradient_stops(stops: Array[FaceGradient.Stop]) -> Array[FaceGradien
 	for s in stops:
 		out.append(s.clone())
 	return out
-
-
-## Opens the border-style popup for `id`, anchored at `at` — snapshots the original so Esc can
-## roll back, then every preview tick re-resolves the style's color/width onto every edge that
-## links to it (live, no document undo — see _resolve_style_to_edges).
-func _open_border_style_editor(id: int, at: Vector2 = Vector2(-1, -1)) -> void:
-	var s := _border_library.get_style(id)
-	if s == null:
-		return
-	_editing_border_id = id
-	_border_edit_original = {"name": s.name, "color": s.color, "width": s.width,
-		"roughness": s.roughness, "bowing": s.bowing, "sketch_passes": s.sketch_passes}
-	_color_popup.edit_border(s.name, s.color, s.width, s.roughness, s.bowing, s.sketch_passes, at)
-
-
-## Lands the style edit: finalizes name/color/width, re-resolves every linked edge, marks both the
-## document (cached stroke/width changed) and the border library dirty. Style edits aren't pushed
-## onto the document's undo stack — same as a texture recipe re-bake.
-func _on_border_committed(name: String, c: Color, w: int, roughness: float, bowing: float, passes: int) -> void:
-	var id := _editing_border_id
-	_editing_border_id = -1
-	var s := _border_library.get_style(id)
-	if s == null:
-		return
-	s.name = name
-	s.color = c
-	s.width = w
-	s.roughness = roughness
-	s.bowing = bowing
-	s.sketch_passes = passes
-	_resolve_style_to_edges(id)
-	_doc_saver.mark_dirty()
-	_border_saver.mark_dirty()
-	_borders.refresh(_border_library)
-	_borders.set_active(_ctx.border_style)
-	DebugLog.line("[border] style #%d updated" % id)
-
-
-## Esc: rolls the style back to its pre-edit snapshot and re-resolves linked edges back.
-func _on_border_cancelled() -> void:
-	var id := _editing_border_id
-	_editing_border_id = -1
-	var s := _border_library.get_style(id)
-	if s != null and not _border_edit_original.is_empty():
-		s.name = _border_edit_original["name"]
-		s.color = _border_edit_original["color"]
-		s.width = _border_edit_original["width"]
-		s.roughness = _border_edit_original["roughness"]
-		s.bowing = _border_edit_original["bowing"]
-		s.sketch_passes = _border_edit_original["sketch_passes"]
-		_resolve_style_to_edges(id)
-	_borders.refresh(_border_library)
-	_borders.set_active(_ctx.border_style)
-
-
-## Copies style `id`'s current color/width onto every edge linking to it and redraws — the live
-## link that makes editing a style update everywhere it's used.
-func _resolve_style_to_edges(id: int) -> void:
-	var s := _border_library.get_style(id)
-	if s == null:
-		return
-	for eid in _doc.edges.ids():
-		var e := _doc.edges.get_edge(eid)
-		if e.style == id:
-			e.stroke = s.color
-			e.width = s.width
-			e.roughness = s.roughness
-			e.bowing = s.bowing
-			e.sketch_passes = s.sketch_passes
-	_doc.emit_changed()
-	if _ctx.border_style == id:
-		_ctx.stroke_color = s.color
-		_ctx.width = s.width
-		_ctx.roughness = s.roughness
-		_ctx.bowing = s.bowing
-		_ctx.sketch_passes = s.sketch_passes
 
 
 ## Ctrl+V: adopts the clipboard image as the tracing reference (replaces any existing one). A no-op
@@ -1302,75 +1179,6 @@ func _refresh_color_warning(c: Color) -> void:
 	var hit: TextureRecipe = _tex_ws.library.recipe_for_color(c)
 	_colors.set_warning("" if hit == null else
 		"Matches texture “%s” — faces painted with it render textured." % hit.name)
-
-
-## Sets `id` as the active border style (used by AddShapeTool for new shapes) and, if anything
-## recolorable is selected, applies it immediately as one undo step (BorderApplySession — faces
-## expand to their boundary edges).
-func _on_border_style_selected(id: int) -> void:
-	_set_active_border_style(id)
-	var faces := _selection.of_kind(SelectionModel.Kind.FACE)
-	var edges := _selection.of_kind(SelectionModel.Kind.EDGE)
-	if _border_apply.begin(faces, edges, _border_library):
-		_border_apply.commit(id)
-		DebugLog.line("[border] applied style #%d to selection (%d faces, %d edges)" % [id, faces.size(), edges.size()])
-
-
-func _set_active_border_style(id: int) -> void:
-	_ctx.border_style = id
-	var s := _border_library.get_style(id)
-	if s != null:
-		_ctx.stroke_color = s.color
-		_ctx.width = s.width
-		_ctx.roughness = s.roughness
-		_ctx.bowing = s.bowing
-		_ctx.sketch_passes = s.sketch_passes
-	else:
-		_ctx.stroke_color = Color.TRANSPARENT
-		_ctx.width = 1
-		_ctx.roughness = 0.0
-		_ctx.bowing = 0.0
-		_ctx.sketch_passes = 1
-	_borders.set_active(id)
-	Settings.set_int(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_BORDER_STYLE, id)
-
-
-## "New style…": adds a default-colored style straight into the (game-wide) library and opens it
-## in the GG-style editor — mirrors _new_texture's no-clone/no-Save-step flow.
-func _new_border_style() -> void:
-	var id := _border_library.add("New style", SettingsKeys.DEFAULT_PAINT_COLOR.darkened(0.35), 2)
-	_border_saver.mark_dirty()
-	_borders.refresh(_border_library)
-	_open_border_style_editor(id)
-	DebugLog.line("[border] new style #%d" % id)
-
-
-## ✕ on a style row: detaches every edge linking to it (keeps their last resolved stroke/width —
-## nothing visually jumps) and removes it from the library, always saved immediately (not
-## debounced), like the texture recipe delete flow. Falls back the active style if it was deleted.
-func _on_border_style_delete_requested(id: int) -> void:
-	for eid in _doc.edges.ids():
-		var e := _doc.edges.get_edge(eid)
-		if e.style == id:
-			e.style = -1
-	_border_library.remove(id)
-	_doc_saver.mark_dirty()
-	_doc.emit_changed()
-	if _ctx.border_style == id:
-		_set_active_border_style(-1)
-	_border_saver.mark_dirty()
-	_border_saver.flush()
-	_borders.refresh(_border_library)
-	_borders.set_active(_ctx.border_style)
-
-
-## _border_saver's flush action.
-func _save_border_library() -> bool:
-	return BorderStyleLibraryIO.save(_border_library, _border_library_path()) == OK
-
-
-func _border_library_path() -> String:
-	return Settings.get_string(SettingsKeys.SECTION_BORDER, SettingsKeys.BORDER_LIBRARY_PATH, SettingsKeys.DEFAULT_BORDER_LIBRARY_PATH)
 
 
 func _on_layer_add() -> void:
