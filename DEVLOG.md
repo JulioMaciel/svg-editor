@@ -5,6 +5,35 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-03 (4) — Preview dock's uncapped row stack, the real "vertically broken" culprit
+
+(3)'s window-growth clamp fixed the general case but the user hit it again reliably: opening any
+document with a 64×64-or-bigger canvas (their real "64x64 draft" / "32x32 draft" files) still broke
+the layout. Re-ran the same debug-probe-screenshot technique from (3), this time loading the user's
+actual last-session document instead of a fresh blank one — `_root_ui.get_combined_minimum_size()`
+was `(1398, 1804)` against a window clamped to `1440` tall, so the `view` HBoxContainer (and
+everything in it, including `_canvas_host`) still rendered at its own computed minimum height
+(Godot containers never shrink below that, regardless of the parent window being smaller) and
+overflowed ~360px past the visible window bottom — window-size clamping alone can't stop this,
+since it bounds the window request, not the content's own minimum-size demand.
+
+Root cause: `PreviewDock` stacks one uncapped-height `PreviewPanel` row per open resolution with
+**no** `ScrollContainer` (was even documented as deliberate: "canvas shrinks to make room, the
+window itself doesn't resize" — untrue in practice, since `view`'s own min-height is the max of
+its children's, so a tall Preview column forces the whole row to that height regardless of
+`_canvas_host`'s `EXPAND_FILL`). The user's `64x64 draft` document had 3 preview rows open
+(64×64/128×128/256×256), each a few hundred px tall. `TexturePanel` already avoided this exact trap
+with its own internal `ScrollContainer` (vertical-only — horizontal disabled so true content width
+still propagates for column sizing); `PreviewDock` had no equivalent.
+
+Fix: `editor_shell._build_draw_view` now wraps `_preview` in a vertical-only `ScrollContainer`
+before handing it to `DockSection`, same trick. Also had to flip that `DockSection`'s
+`expand_when_open` from `false` to `true` (matching Textures' own) — otherwise the section shrinks
+to its new (now near-zero, since content no longer dictates height) natural minimum instead of
+claiming the column's leftover height, which briefly regressed to an empty-looking Preview column
+mid-fix. Confirmed via the same screenshot technique: `min_ui` dropped to `(1398, 814)`, comfortably
+under the window, with the extra rows now scrolling inside the column instead of forcing overflow.
+
 ## 2026-07-03 (3) — Canvas panel "vertically broken": unbounded window growth, not a layout race
 
 User reported the canvas rendering blank, then rendering as a tiny sliver pinned near the bottom

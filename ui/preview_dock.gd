@@ -5,9 +5,10 @@ extends VBoxContainer
 ## render-resolution any row has picked (see PreviewPanel's Resolution control) and feeds each via
 ## set_texture_for_scale(); rows are routed by get_render_scale() and a per-scale cache lets a row
 ## switching back to an already-rendered scale show it instantly instead of waiting on a fresh
-## render. Persists each row's zoom/rings/scale via states_changed(). No scroll/cap on any row (see
-## PreviewPanel) — this dock, and the docked column it sits in, auto-width to whatever the widest
-## row needs (CLAUDE.md: canvas shrinks to make room, the window itself doesn't resize).
+## render. Persists each row's zoom/rings/scale via states_changed(). No cap on any individual
+## row's own size (see PreviewPanel) — auto-width to whatever the widest row needs — but the shell
+## wraps this whole dock in a vertical-only ScrollContainer, so several open rows scroll instead of
+## forcing the window layout to overflow past the screen (see editor_shell._build_draw_view).
 
 signal states_changed(states: Array[Dictionary])
 

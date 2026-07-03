@@ -364,7 +364,23 @@ func _build_draw_view() -> HBoxContainer:
 	view.add_child(preview_dock)
 	_preview = PreviewDock.new()
 	_preview.custom_minimum_size = Vector2(160, 0)  # floor only — width otherwise auto-fits content
-	var preview_section := DockSection.new("Preview", _preview, true, false, "preview_column")
+	# PreviewDock stacks one uncapped-height row per open resolution (see its own docstring) — with
+	# several rows open (a document can persist more than one) its combined minimum height easily
+	# passes 1000px+, which used to force the *whole* window layout to overflow past the screen's
+	# bottom edge (Godot containers never render below their own computed minimum size, even when
+	# that's taller than the window) — reported as the canvas grid rendering "way down"/off-screen
+	# on documents with several preview rows open. A vertical-only ScrollContainer (horizontal
+	# disabled so the true content width — the widest row — still propagates up for column sizing,
+	# same trick TexturePanel already uses for its own row list) caps the reported minimum height
+	# instead of forcing overflow; excess rows scroll instead of blowing out the window.
+	var preview_scroll := ScrollContainer.new()
+	preview_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	preview_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	preview_scroll.add_child(_preview)
+	# expand_when_open=true (like Textures' own DockSection below) so the section actually claims
+	# leftover column height for the ScrollContainer's viewport — without it the section shrinks to
+	# its natural (near-zero, now that content scrolls instead of dictating height) minimum size.
+	var preview_section := DockSection.new("Preview", preview_scroll, true, true, "preview_column")
 	# The offscreen preview render is skipped while this section is hidden — catch up on expand.
 	preview_section.toggled.connect(func(on: bool) -> void:
 		if on:
