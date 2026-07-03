@@ -12,6 +12,7 @@ signal add_options_requested(global_rect: Rect2)  ## right-click on Add -> open 
 signal canvas_size_requested(global_rect: Rect2)  ## click on Canvas Size -> open the size picker
 signal tile_grid_toggled(on: bool)                ## click on Tile Grid -> overlay on/off
 signal tile_grid_scale_requested(global_rect: Rect2)  ## right-click on Tile Grid -> open the scale picker
+signal mirror_toggled(on: bool)                   ## click on Mirror -> live symmetry mode on/off
 
 enum Btn { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT, REFERENCE, LINE }
 
@@ -32,6 +33,7 @@ const BTN_ACTION := {
 var _group := ButtonGroup.new()
 var _buttons: Dictionary[int, Button] = {}
 var _tile_grid_btn: ToolButton
+var _mirror_btn: ToolButton
 
 
 func _ready() -> void:
@@ -64,6 +66,14 @@ func _ready() -> void:
 	tile_grid.secondary_pressed.connect(func() -> void: tile_grid_scale_requested.emit(tile_grid.get_global_rect()))
 	vb.add_child(tile_grid)
 	_tile_grid_btn = tile_grid
+
+	var mirror := ToolButton.new()
+	mirror.setup(ToolButton.Glyph.MIRROR, "Mirror", PackedStringArray(),
+		"Live Mirror mode (M) · edit the left half, the right follows; right half is read-only")
+	mirror.toggle_mode = true  # persistent mode toggle, like Tile Grid -- not in the tool ButtonGroup
+	mirror.pressed.connect(func() -> void: mirror_toggled.emit(mirror.button_pressed))
+	vb.add_child(mirror)
+	_mirror_btn = mirror
 
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -103,6 +113,12 @@ func set_tile_grid_active(on: bool) -> void:
 		_tile_grid_btn.button_pressed = on
 
 
+## Syncs the Mirror button's pressed look with state set elsewhere (M key, undo/redo, doc load).
+func set_mirror_active(on: bool) -> void:
+	if _mirror_btn != null:
+		_mirror_btn.button_pressed = on
+
+
 ## Morphs the Add button's glyph to the shape (ShapeTypes.Type) that's about to be dropped.
 func set_add_shape_glyph(shape_type: int) -> void:
 	if _buttons.has(Btn.ADD):
@@ -115,6 +131,8 @@ func refresh_keycaps(shortcuts: ShortcutMap) -> void:
 		if _buttons.has(btn):
 			var tb := _buttons[btn] as ToolButton
 			tb.set_keys(shortcuts.display_strings(BTN_ACTION[btn]))
+	if _mirror_btn != null:
+		_mirror_btn.set_keys(shortcuts.display_strings(ShortcutActions.VIEW_MIRROR))
 
 
 func _add(vb: VBoxContainer, btn: int, glyph: int, label: String, keys: PackedStringArray, tip: String) -> void:

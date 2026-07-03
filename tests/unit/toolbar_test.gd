@@ -33,6 +33,19 @@ func test_press_emits_action_selected() -> void:
 	assert_eq(got, [ToolBar.Btn.FACE])
 
 
+func test_mirror_button_emits_toggle_and_syncs() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	var got: Array[bool] = []
+	tb.mirror_toggled.connect(func(on: bool) -> void: got.append(on))
+	tb._mirror_btn.button_pressed = true
+	tb._mirror_btn.pressed.emit()
+	assert_eq(got, [true])
+	tb.set_mirror_active(false)
+	assert_false(tb._mirror_btn.button_pressed)
+	assert_eq(got, [true])   # set_mirror_active syncs the look without re-emitting the signal
+
+
 func test_mode_buttons_advertise_number_and_paint_shortcuts() -> void:
 	var tb := ToolBar.new()
 	_mount(tb)

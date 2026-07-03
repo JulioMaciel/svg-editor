@@ -56,8 +56,26 @@ func test_v1_json_without_reference_key_loads_empty() -> void:
 	assert_true(doc2.reference.is_empty())
 
 
-func test_format_version_is_8() -> void:
-	assert_eq(AssetDocument.FORMAT_VERSION, 8)
+func test_format_version_is_9() -> void:
+	assert_eq(AssetDocument.FORMAT_VERSION, 9)
+
+
+func test_mirror_flag_round_trips_json() -> void:
+	var doc := AssetDocument.new()
+	doc.mirror_on = true
+	var doc2 := AssetDocument.new()
+	doc2.from_json(doc.to_json())
+	assert_true(doc2.mirror_on)
+
+
+func test_missing_mirror_key_defaults_off() -> void:
+	var doc := AssetDocument.new()
+	var snap := doc.to_json()
+	snap.erase("mirror_on")  # simulates a pre-mirror-persistence (v8) file
+	var doc2 := AssetDocument.new()
+	doc2.mirror_on = true  # prove from_json actually resets it, not just leaves the default
+	doc2.from_json(snap)
+	assert_false(doc2.mirror_on)
 
 
 func test_v7_json_without_gradient_keys_loads_null_gradients() -> void:

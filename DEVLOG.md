@@ -5,6 +5,43 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-03 (7) — Mirror mode: live drag, read-only slave half, axis clamp, persistence, toolbar button
+
+Brought Mirror mode up to parity with the polygon_2d_plus addon it was modeled on — the existing
+live-symmetry core (`TopologyOps.mirror_across_axis`, key `M`) only re-symmetrized on commit and had
+no persistence, no read-only slave half, and no toolbar affordance. Five gaps closed:
+
+1. **Live drag.** `ToolContext.emit_live_change()` — the mid-drag counterpart of `end_change()` —
+   re-runs the idempotent `mirror_across_axis` before `doc.emit_changed()`. `EditTool`'s MOVE/handle/
+   insert-on-edge paths call it instead of a bare `emit_changed()`, so the slave half tracks a drag
+   in real time instead of only catching up on release. Went through a ToolContext hook rather than a
+   `doc.changed` listener specifically to avoid a reentrancy guard — the hook only ever runs once per
+   motion event, by construction.
+2. **Read-only, dimmed slave half.** New pure classifiers `TopologyOps.is_slave_vertex/_edge/_face`
+   (edge/face slave requires **ALL** vertices strictly slave — one touching the axis stays
+   interactive, since its own mirror position is itself). `Picker`'s 5 entry points take a trailing
+   `mirror_axis: int = -1` and skip slave hits; `CanvasView` passes its axis state through and dims
+   slave draws by `MIRROR_SLAVE_DIM` (0.45× alpha) in `_draw_faces`/`_draw_edges`/`_draw_vertices`.
+   `EditTool`'s box-select (`_box_vertices/_box_edges/_box_faces/_box_shapes`) filters the same way.
+3. **Axis-cross clamp.** `TopologyOps.clamp_delta_to_master(origs, delta, axis_vertical, axis)` caps
+   a rigid move so no master-side origin crosses the axis (landing exactly on it is fine); slave-side
+   origins in the set are ignored so an axis-straddling edge can still be dragged by its master end.
+   Wired into `EditTool`'s MOVE drag and `editor_shell._nudge`. Curve handles are exempt — `cp1`/`cp2`
+   are free-vector offsets, legitimately allowed to bow across the axis.
+4. **Persistence.** The flag moved from a shell-local bool into `AssetDocument.mirror_on`
+   (`FORMAT_VERSION` 8 → 9, `.get("mirror_on", false)` fallback for older files) — it now survives
+   save/reopen, and rides undo/redo for free since snapshots reuse `to_json()`.
+5. **Toolbar button.** A `ToolButton.Glyph.MIRROR` (dashed axis, filled-left/hollow-right triangle)
+   toggle next to Tile Grid, wired both ways: press emits `ToolBar.mirror_toggled`, and
+   `editor_shell._sync_mirror_ui()` (new single sync point — pushes the doc flag to `ctx.mirror_axis`,
+   the canvas guide/dimming, the status hint, and the button) keeps it honest after the `M` key, undo/
+   redo, doc load, and canvas-cells changes (the axis cell moves with `canvas_cells / 2`).
+
+Known limitation, not closed here: gradient axis/stop geometry (`FaceGradient.p0/p1`) is never
+mirrored or clamped — `mirror_across_axis` only ever copies a face's flat `fill` to its slave twin,
+so a gradient's on-canvas handles stay a purely master-side concern. Candidate follow-up in
+`TODO.md`.
+
 ## 2026-07-03 (6) — PreviewDock's bottom edge glued to column bottom; shared dock-column helper
 
 Screenshot showed the Preview column's "Add preview…" button sitting well above the column's true

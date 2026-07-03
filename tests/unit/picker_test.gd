@@ -216,6 +216,41 @@ func test_nearest_gradient_handle_no_gradient_returns_minus_one() -> void:
 	assert_eq(hit["handle_idx"], -1)
 
 
+func test_pick_skips_slave_vertex_when_mirror_on() -> void:
+	var doc := AssetDocument.new()
+	doc.vertices.add(Vector2i(6, 0))   # slave side of axis=4, screen (144, 0)
+	var hit := Picker.pick(doc, Vector2(144, 0), Vector2.ZERO, 1.0, 24.0, 9.0, 4)
+	assert_eq(hit["kind"], Picker.NONE)
+
+
+func test_pick_skips_slave_edge_and_face_when_mirror_on() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := doc.vertices.add(Vector2i(6, 0))
+	var b := doc.vertices.add(Vector2i(10, 0))
+	var c := doc.vertices.add(Vector2i(10, 4))
+	doc.edges.add(a, b, layer, Color.WHITE, 1)
+	doc.faces.add(PackedInt32Array([a, b, c]), layer, Color.GREEN)
+	var edge_hit := Picker.pick(doc, Vector2(192, 0), Vector2.ZERO, 1.0, 24.0, 9.0, 4)  # edge midpoint
+	assert_eq(edge_hit["kind"], Picker.NONE)
+	var face_hit := Picker.pick(doc, Vector2(220, 50), Vector2.ZERO, 1.0, 24.0, 9.0, 4)  # inside triangle
+	assert_eq(face_hit["kind"], Picker.NONE)
+
+
+func test_on_axis_vertex_pickable_with_mirror_on() -> void:
+	var doc := AssetDocument.new()
+	doc.vertices.add(Vector2i(4, 0))  # exactly on axis=4, screen (96, 0)
+	var hit := Picker.pick(doc, Vector2(96, 0), Vector2.ZERO, 1.0, 24.0, 9.0, 4)
+	assert_eq(hit["kind"], SelectionModel.Kind.VERTEX)
+
+
+func test_mirror_axis_default_off_picks_slave() -> void:
+	var doc := AssetDocument.new()
+	doc.vertices.add(Vector2i(6, 0))   # would be slave-side of axis=4, but mirror_axis defaults -1
+	var hit := Picker.pick(doc, Vector2(144, 0), Vector2.ZERO, 1.0, 24.0, 9.0)
+	assert_eq(hit["kind"], SelectionModel.Kind.VERTEX)
+
+
 func test_nearest_curve_handle_cubic_returns_both_endpoint_anchored_handles() -> void:
 	var doc := AssetDocument.new()
 	var a := doc.vertices.add(Vector2i(0, 0))

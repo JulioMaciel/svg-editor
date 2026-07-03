@@ -26,6 +26,7 @@ var roughness: float = 0.0  # resolved from border_style; kept in sync by the sh
 var bowing: float = 0.0  # resolved from border_style; kept in sync by the shell
 var sketch_passes: int = 1  # resolved from border_style; kept in sync by the shell
 var curve_snap: bool = false  # while dragging a bezier handle, round its position to the grid
+var mirror_axis: int = -1  # vertical Mirror-mode axis cell (-1: off); kept in sync by the shell
 
 
 ## Push a pre-change undo snapshot. Call once, before the first mutation of an action.
@@ -39,3 +40,14 @@ func end_change() -> void:
 	if doc != null:
 		doc.emit_changed()
 	model_changed.emit()
+
+
+## Mid-drag equivalent of end_change() for tools that emit doc.changed on every motion event
+## instead of once on release. While Mirror mode is on, re-symmetrizes (idempotent) before
+## redrawing, so the slave half tracks the drag live instead of only catching up at commit.
+func emit_live_change() -> void:
+	if doc == null:
+		return
+	if mirror_axis >= 0:
+		TopologyOps.mirror_across_axis(doc, true, mirror_axis)
+	doc.emit_changed()

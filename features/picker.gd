@@ -6,6 +6,8 @@ extends RefCounted
 ## edges/faces; vertices are shared/layer-agnostic so always pickable. Locked layers are skipped the
 ## same way hidden ones are — vertices stay pickable since a shared vertex can belong to other,
 ## unlocked shapes too. View params (pan/zoom/cell_px) are passed in so it stays pure and testable.
+## `mirror_axis` (default -1: mirror off) skips slave-side entities (see TopologyOps.is_slave_*) so
+## the read-only regenerated half of a Mirror-mode document is never hovered/clicked/selected.
 
 const NONE := -1
 
@@ -23,45 +25,47 @@ const GRADIENT_STOP_OFFSET_PX := 20.0  # perpendicular nudge so a stop at offset
 	# marker's own hit-test circle would reach back and swallow clicks meant for the raw axis point
 
 
-static func pick(doc: AssetDocument, screen: Vector2, pan: Vector2, zoom: float, cell_px: float, tol: float) -> Dictionary:
-	var v := nearest_vertex(doc, screen, pan, zoom, cell_px, tol)
+static func pick(doc: AssetDocument, screen: Vector2, pan: Vector2, zoom: float, cell_px: float, tol: float, mirror_axis: int = -1) -> Dictionary:
+	var v := nearest_vertex(doc, screen, pan, zoom, cell_px, tol, mirror_axis)
 	if v != -1:
 		return {"kind": SelectionModel.Kind.VERTEX, "id": v}
-	var e := nearest_edge(doc, screen, pan, zoom, cell_px, tol)
+	var e := nearest_edge(doc, screen, pan, zoom, cell_px, tol, mirror_axis)
 	if e != -1:
 		return {"kind": SelectionModel.Kind.EDGE, "id": e}
-	var f := topmost_face(doc, screen, pan, zoom, cell_px)
+	var f := topmost_face(doc, screen, pan, zoom, cell_px, mirror_axis)
 	if f != -1:
 		return {"kind": SelectionModel.Kind.FACE, "id": f}
 	return {"kind": NONE, "id": -1}
 
 
-static func pick_for_mode(doc: AssetDocument, screen: Vector2, pan: Vector2, zoom: float, cell_px: float, tol: float, mode: int) -> Dictionary:
+static func pick_for_mode(doc: AssetDocument, screen: Vector2, pan: Vector2, zoom: float, cell_px: float, tol: float, mode: int, mirror_axis: int = -1) -> Dictionary:
 	if mode == MODE_VERTEX:
-		var v := nearest_vertex(doc, screen, pan, zoom, cell_px, tol)
+		var v := nearest_vertex(doc, screen, pan, zoom, cell_px, tol, mirror_axis)
 		if v != -1:
 			return {"kind": SelectionModel.Kind.VERTEX, "id": v}
-		var e := nearest_edge(doc, screen, pan, zoom, cell_px, tol)
+		var e := nearest_edge(doc, screen, pan, zoom, cell_px, tol, mirror_axis)
 		if e != -1:
 			return {"kind": SelectionModel.Kind.EDGE, "id": e}
 		return {"kind": NONE, "id": -1}
 	if mode == MODE_EDGE or mode == MODE_CURVE:
-		var e := nearest_edge(doc, screen, pan, zoom, cell_px, tol)
+		var e := nearest_edge(doc, screen, pan, zoom, cell_px, tol, mirror_axis)
 		if e != -1:
 			return {"kind": SelectionModel.Kind.EDGE, "id": e}
 		return {"kind": NONE, "id": -1}
 	if mode == MODE_FACE:
-		var f := topmost_face(doc, screen, pan, zoom, cell_px)
+		var f := topmost_face(doc, screen, pan, zoom, cell_px, mirror_axis)
 		if f != -1:
 			return {"kind": SelectionModel.Kind.FACE, "id": f}
 		return {"kind": NONE, "id": -1}
-	return pick(doc, screen, pan, zoom, cell_px, tol)  # SHAPE: any
+	return pick(doc, screen, pan, zoom, cell_px, tol, mirror_axis)  # SHAPE: any
 
 
-static func nearest_vertex(doc: AssetDocument, screen: Vector2, pan: Vector2, zoom: float, cell_px: float, tol: float) -> int:
+static func nearest_vertex(doc: AssetDocument, screen: Vector2, pan: Vector2, zoom: float, cell_px: float, tol: float, mirror_axis: int = -1) -> int:
 	var best := -1
 	var best_d := tol
 	for vid in doc.vertices.ids():
+		if mirror_axis >= 0 and TopologyOps.is_slave_vertex(doc, vid, true, mirror_axis):
+			continue
 		var p := GridSnapper.cell_to_screen(doc.vertices.get_pos(vid), pan, zoom, cell_px)
 		var d := p.distance_to(screen)
 		if d <= best_d:
@@ -70,13 +74,15 @@ static func nearest_vertex(doc: AssetDocument, screen: Vector2, pan: Vector2, zo
 	return best
 
 
-static func nearest_edge(doc: AssetDocument, screen: Vector2, pan: Vector2, zoom: float, cell_px: float, tol: float) -> int:
+static func nearest_edge(doc: AssetDocument, screen: Vector2, pan: Vector2, zoom: float, cell_px: float, tol: float, mirror_axis: int = -1) -> int:
 	var best := -1
 	var best_d := tol
 	for layer_id in doc.layers.order():
 		if not doc.layers.is_visible(layer_id) or doc.layers.is_locked(layer_id):
 			continue
 		for eid in doc.edges.ids_in_layer(layer_id):
+			if mirror_axis >= 0 and TopologyOps.is_slave_edge(doc, eid, true, mirror_axis):
+				continue
 			var d := _dist_to_edge(doc, doc.edges.get_edge(eid), screen, pan, zoom, cell_px)
 			if d <= best_d:
 				best_d = d
@@ -198,12 +204,14 @@ static func gradient_axis_hit(doc: AssetDocument, screen: Vector2, pan: Vector2,
 	return {"hit": true, "t": t}
 
 
-static func topmost_face(doc: AssetDocument, screen: Vector2, pan: Vector2, zoom: float, cell_px: float) -> int:
+static func topmost_face(doc: AssetDocument, screen: Vector2, pan: Vector2, zoom: float, cell_px: float, mirror_axis: int = -1) -> int:
 	var hit := -1
 	for layer_id in doc.layers.order():
 		if not doc.layers.is_visible(layer_id) or doc.layers.is_locked(layer_id):
 			continue
 		for fid in doc.faces.ids_in_layer(layer_id):
+			if mirror_axis >= 0 and TopologyOps.is_slave_face(doc, fid, true, mirror_axis):
+				continue
 			if _point_in_face(doc, doc.faces.get_face(fid), screen, pan, zoom, cell_px):
 				hit = fid  # later layers are higher z -> topmost wins
 	return hit

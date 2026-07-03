@@ -384,6 +384,55 @@ func test_curve_mode_right_click_straightens_bowed_edge() -> void:
 	assert_false(doc.edges.get_edge(eid).is_curved())
 
 
+func test_drag_clamps_master_vertex_to_axis() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	var ctx: ToolContext = s["ctx"]
+	var v := doc.vertices.add(Vector2i(14, 4))
+	ctx.mirror_axis = 16
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(14, 4)))
+	edit.on_pressed(Vector2i(14, 4), false)
+	edit.on_dragged(Vector2i(20, 4))
+	edit.on_released(Vector2i(20, 4))
+	assert_eq(doc.vertices.get_pos(v), Vector2i(16, 4))   # clamped to landing exactly on the axis
+
+
+func test_drag_updates_slave_live() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	var ctx: ToolContext = s["ctx"]
+	var v := doc.vertices.add(Vector2i(10, 4))
+	ctx.mirror_axis = 16
+	TopologyOps.mirror_across_axis(doc, true, 16)   # seed the initial mirrored counterpart
+	assert_ne(doc.vertices.find_at(Vector2i(22, 4)), -1)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(10, 4)))
+	edit.on_pressed(Vector2i(10, 4), false)
+	edit.on_dragged(Vector2i(8, 4))   # still mid-drag, no release yet
+	assert_eq(doc.vertices.get_pos(v), Vector2i(8, 4))
+	assert_ne(doc.vertices.find_at(Vector2i(24, 4)), -1)   # mirror of (8,4) already live, pre-release
+
+
+func test_box_select_skips_slave_entities_when_mirror_on() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	var canvas: CanvasView = s["canvas"]
+	var ctx: ToolContext = s["ctx"]
+	ctx.mirror_axis = 16
+	doc.vertices.add(Vector2i(10, 4))   # master
+	doc.vertices.add(Vector2i(22, 4))   # slave
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(0, 0)))
+	edit.on_pressed(Vector2i(0, 0), false)
+	edit.on_dragged(Vector2i(30, 10))
+	edit.on_released(Vector2i(30, 10))
+	assert_size(sel.of_kind(SelectionModel.Kind.VERTEX), 1)   # only the master vertex boxed
+
+
 func test_right_click_dissolves_vertex() -> void:
 	var s := _setup()
 	var edit: EditTool = s["edit"]

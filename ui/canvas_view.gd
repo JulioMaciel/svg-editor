@@ -27,6 +27,7 @@ const GRADIENT_PICK_TOL := 14.0  # bigger than PICK_TOL — gradient handles/sto
 const MIDDLE_CLICK_MOVE_TOL := 4.0  # px moved during a middle-button press before it counts as a pan drag, not a click
 const HOVER_EDGE_WIDTH := 6.0  # floor for a hovered edge's on-screen width — markedly thicker than its own stroke width
 const TILING_GHOST_ALPHA := 0.28  # opacity of the 8 wrapped tile copies in seamless-tiling preview
+const MIRROR_SLAVE_DIM := 0.45  # alpha multiplier for Mirror mode's read-only regenerated half
 
 var _doc: AssetDocument
 var _selection: SelectionModel
@@ -229,7 +230,7 @@ func world_pick_tol() -> float:
 func pick_at_cursor() -> Dictionary:
 	if _doc == null:
 		return {"kind": Picker.NONE, "id": -1}
-	return Picker.pick(_doc, _cursor_screen, _pan, _zoom, _base_cell_px, PICK_TOL)
+	return Picker.pick(_doc, _cursor_screen, _pan, _zoom, _base_cell_px, PICK_TOL, _mirror_pick_axis())
 
 
 ## Mode-aware variant (mode = EditTool.Mode / Picker.MODE_*). Tools call this so picking matches
@@ -237,7 +238,12 @@ func pick_at_cursor() -> Dictionary:
 func pick_at_cursor_mode(mode: int) -> Dictionary:
 	if _doc == null:
 		return {"kind": Picker.NONE, "id": -1}
-	return Picker.pick_for_mode(_doc, _cursor_screen, _pan, _zoom, _base_cell_px, PICK_TOL, mode)
+	return Picker.pick_for_mode(_doc, _cursor_screen, _pan, _zoom, _base_cell_px, PICK_TOL, mode, _mirror_pick_axis())
+
+
+## The axis cell to pass to Picker (-1 when Mirror mode is off) so slave-side entities are skipped.
+func _mirror_pick_axis() -> int:
+	return _mirror_axis_cell if _mirror_axis else -1
 
 
 ## Hit-tests the last cursor position against the bezier handle(s) of `scope_edge_ids` only.
@@ -472,6 +478,22 @@ func set_mirror_axis(on: bool, vertical: bool, axis_cell: int) -> void:
 
 func is_mirror_axis() -> bool:
 	return _mirror_axis
+
+
+## Test seam: whether `kind`/`id` (SelectionModel.Kind) is on the read-only slave side of the
+## current Mirror axis (always false when mirror is off) — the same classification `_draw_faces`/
+## `_draw_edges`/`_draw_vertices` use to dim it.
+func view_is_slave(kind: int, id: int) -> bool:
+	if not _mirror_axis or _doc == null:
+		return false
+	match kind:
+		SelectionModel.Kind.VERTEX:
+			return TopologyOps.is_slave_vertex(_doc, id, _mirror_vertical, _mirror_axis_cell)
+		SelectionModel.Kind.EDGE:
+			return TopologyOps.is_slave_edge(_doc, id, _mirror_vertical, _mirror_axis_cell)
+		SelectionModel.Kind.FACE:
+			return TopologyOps.is_slave_face(_doc, id, _mirror_vertical, _mirror_axis_cell)
+	return false
 
 
 ## Tile Grid overlay: bold guide lines at every `tile_cells`-cell interval across the whole
@@ -737,7 +759,8 @@ func _draw_faces() -> void:
 			var pts := _face_points(f)
 			if pts.size() < 3:
 				continue
-			_draw_face_fill(f, pts, fid)
+			var dim := MIRROR_SLAVE_DIM if view_is_slave(SelectionModel.Kind.FACE, fid) else 1.0
+			_draw_face_fill(f, pts, fid, dim)
 			if _hover_kind == SelectionModel.Kind.FACE and _hover_id == fid:
 				draw_colored_polygon(pts, ThemeProvider.COLOR_FACE_HOVER)
 				var hovered_loop: PackedVector2Array = pts.duplicate()
@@ -753,20 +776,20 @@ func _draw_faces() -> void:
 ## matches a registered TextureLibrary marker color — the recipe's baked procedural pattern
 ## (falls back to the flat marker color while that recipe's first bake is still in flight; see
 ## TextureBaker). Gradient and texture-marker are mutually exclusive — gradient wins.
-func _draw_face_fill(f: FaceData, pts: PackedVector2Array, fid: int) -> void:
+func _draw_face_fill(f: FaceData, pts: PackedVector2Array, fid: int, dim: float = 1.0) -> void:
 	if f.gradient != null and _gradient_baker != null:
 		var gtex := _gradient_baker.get_texture(fid, f.gradient)
-		draw_colored_polygon(pts, Color.WHITE, _gradient_uvs(pts, f.gradient), gtex)
+		draw_colored_polygon(pts, Color(1.0, 1.0, 1.0, dim), _gradient_uvs(pts, f.gradient), gtex)
 		return
 	var recipe: TextureRecipe = _texture_library.recipe_for_color(f.fill) if _texture_library != null else null
 	if recipe == null or _texture_baker == null:
-		draw_colored_polygon(pts, f.fill)
+		draw_colored_polygon(pts, Color(f.fill.r, f.fill.g, f.fill.b, f.fill.a * dim))
 		return
 	var tex := _texture_baker.get_texture(recipe)
 	if tex == null:
-		draw_colored_polygon(pts, f.fill)
+		draw_colored_polygon(pts, Color(f.fill.r, f.fill.g, f.fill.b, f.fill.a * dim))
 		return
-	draw_colored_polygon(pts, Color.WHITE, _face_uvs(pts, recipe), tex)
+	draw_colored_polygon(pts, Color(1.0, 1.0, 1.0, dim), _face_uvs(pts, recipe), tex)
 
 
 ## UV per boundary point, in source-pixel units divided by the recipe's tiling period — matches
@@ -803,6 +826,8 @@ func _draw_edges() -> void:
 			# Hover (when not selected) recolors vivid and goes markedly thicker than anything else —
 			# a bold, unmistakable selection preview. Selection keeps its own (orange) treatment.
 			var color := e.stroke
+			if view_is_slave(SelectionModel.Kind.EDGE, eid):
+				color = Color(color.r, color.g, color.b, color.a * MIRROR_SLAVE_DIM)
 			var width := maxf(1.0, float(e.width) * _zoom)
 			if selected:
 				color = ThemeProvider.COLOR_EDGE_SELECTED
@@ -827,6 +852,8 @@ func _draw_vertices() -> void:
 		var hovered := _hover_kind == SelectionModel.Kind.VERTEX and _hover_id == vid
 		var r := VERTEX_RADIUS_SELECTED if selected else VERTEX_RADIUS
 		var color := ThemeProvider.COLOR_VERTEX_SELECTED if selected else ThemeProvider.COLOR_VERTEX
+		if view_is_slave(SelectionModel.Kind.VERTEX, vid):
+			color = Color(color.r, color.g, color.b, color.a * MIRROR_SLAVE_DIM)
 		if hovered:
 			draw_circle(p, r + 6.0, ThemeProvider.COLOR_VERTEX_HOVER_GLOW)
 			draw_arc(p, r + 4.0, 0.0, TAU, 28, ThemeProvider.COLOR_VERTEX_HOVER, 2.0)

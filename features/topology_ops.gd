@@ -375,6 +375,50 @@ static func _is_slave(p: Vector2i, axis_vertical: bool, axis: int) -> bool:
 	return (p.x > axis) if axis_vertical else (p.y > axis)
 
 
+## Public form of `_is_slave` for a raw cell — used by callers classifying pick/drag targets.
+static func is_slave_cell(p: Vector2i, axis_vertical: bool, axis: int) -> bool:
+	return _is_slave(p, axis_vertical, axis)
+
+
+static func is_slave_vertex(doc: AssetDocument, vid: int, axis_vertical: bool, axis: int) -> bool:
+	return _is_slave(doc.vertices.get_pos(vid), axis_vertical, axis)
+
+
+## An edge is slave only when BOTH its vertices are strictly slave — one touching the axis or the
+## master side stays interactive (its mirror position is itself, so editing it is legitimate).
+static func is_slave_edge(doc: AssetDocument, eid: int, axis_vertical: bool, axis: int) -> bool:
+	var e := doc.edges.get_edge(eid)
+	if e == null:
+		return false
+	return is_slave_vertex(doc, e.a, axis_vertical, axis) and is_slave_vertex(doc, e.b, axis_vertical, axis)
+
+
+## A face is slave only when ALL its loop vertices are strictly slave.
+static func is_slave_face(doc: AssetDocument, fid: int, axis_vertical: bool, axis: int) -> bool:
+	var f := doc.faces.get_face(fid)
+	if f == null:
+		return false
+	for v in f.loop:
+		if not is_slave_vertex(doc, int(v), axis_vertical, axis):
+			return false
+	return true
+
+
+## Clamps a rigid move `delta` so no MASTER-side vertex in `origs` crosses the axis (landing exactly
+## on it is allowed). Slave-side origins are ignored — including them would forbid moving an
+## axis-straddling edge at all, since its slave endpoint snaps back on the next re-mirror anyway.
+static func clamp_delta_to_master(origs: Array[Vector2i], delta: Vector2i, axis_vertical: bool, axis: int) -> Vector2i:
+	var clamped := delta
+	for orig in origs:
+		if _is_slave(orig, axis_vertical, axis):
+			continue
+		if axis_vertical:
+			clamped.x = mini(clamped.x, axis - orig.x)
+		else:
+			clamped.y = mini(clamped.y, axis - orig.y)
+	return clamped
+
+
 ## Shoelace signed area of a polygon (screen Y-down: clockwise loops are positive).
 static func _signed_area(poly: PackedVector2Array) -> float:
 	var s := 0.0

@@ -7,12 +7,15 @@ extends RefCounted
 
 signal changed
 
-const FORMAT_VERSION := 8  # 8: FaceData nullable gradient field
+const FORMAT_VERSION := 9  # 9: mirror_on flag
 
 var name: String = "untitled"
 var canvas_cells: int = SettingsKeys.DEFAULT_GRID_CELLS
 var px_per_cell: int = SettingsKeys.DEFAULT_PX_PER_CELL
 var curved_faces: bool = SettingsKeys.DEFAULT_CURVED_FACES
+## Live Mirror mode: while true, the document is kept symmetric across a vertical axis at
+## canvas_cells / 2 (TopologyOps.mirror_across_axis) — see CLAUDE.md "Mirror mode".
+var mirror_on: bool = false
 ## One {zoom:int, rings:int} entry per open Preview-dock row — see ui/preview_dock.gd. Always at
 ## least one entry; from_json seeds a single legacy entry from older single-preview files.
 var preview_states: Array[Dictionary] = PreviewDefaults.states_for(SettingsKeys.DEFAULT_GRID_CELLS)
@@ -40,6 +43,7 @@ func to_json() -> Dictionary:
 		"canvas_cells": canvas_cells,
 		"px_per_cell": px_per_cell,
 		"curved_faces": curved_faces,
+		"mirror_on": mirror_on,
 		"preview_states": preview_states,
 		"vertices": vertices.to_json(),
 		"edges": edges.to_json(),
@@ -54,6 +58,7 @@ func from_json(d: Dictionary) -> void:
 	canvas_cells = int(d.get("canvas_cells", SettingsKeys.DEFAULT_GRID_CELLS))
 	px_per_cell = int(d.get("px_per_cell", SettingsKeys.DEFAULT_PX_PER_CELL))
 	curved_faces = bool(d.get("curved_faces", false))  # pre-curve files never bowed their fill
+	mirror_on = bool(d.get("mirror_on", false))  # pre-mirror-persistence files always start off
 	if d.has("preview_states"):
 		var raw_states: Array = d.get("preview_states", [])
 		var loaded_states: Array[Dictionary] = []

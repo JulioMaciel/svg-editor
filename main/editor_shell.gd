@@ -33,7 +33,6 @@ var _active_layer: int = 0
 var _current_path := ""
 var _last_g_ms := -100000
 var _last_a_ms := -100000
-var _mirror_on := false  # live Mirror mode: the slave half is rebuilt as a mirror of the master half
 
 var _recolor: RecolorSession
 var _gradient_edit: GradientEditSession
@@ -272,6 +271,7 @@ func _build_ui() -> void:
 	_toolbar.canvas_size_requested.connect(_open_canvas_size_popup)
 	_toolbar.tile_grid_toggled.connect(_on_tile_grid_toggled)
 	_toolbar.tile_grid_scale_requested.connect(_open_tile_grid_popup)
+	_toolbar.mirror_toggled.connect(_set_mirror)
 	_toolbar.refresh_keycaps(_shortcuts)
 	_colors.set_defaults(
 		Settings.get_color(SettingsKeys.SECTION_UI, SettingsKeys.UI_PAINT_COLOR, SettingsKeys.DEFAULT_PAINT_COLOR))
@@ -616,7 +616,7 @@ func _adopt_document(doc: AssetDocument, path: String) -> void:
 	_selection.clear()
 	_current_path = path
 	_doc_saver.dirty = false
-	_set_mirror_off()
+	_sync_mirror_ui()
 	_set_active_layer(_top_layer())
 	_canvas.set_document(doc)
 	_fit_zoom_to_canvas()
@@ -810,6 +810,7 @@ func _on_grid_cells_changed(v: int) -> void:
 	Settings.set_int(SettingsKeys.SECTION_GRID, SettingsKeys.GRID_DEFAULT_CELLS, v)
 	_doc.canvas_cells = v
 	_doc_saver.mark_dirty()
+	_sync_mirror_ui()  # the axis cell (canvas_cells / 2) just moved
 	_fit_zoom_to_canvas()
 	_refresh_status()
 	_request_preview()
@@ -886,19 +887,33 @@ func _toggle_tiling() -> void:
 	DebugLog.line("[view] tiling preview %s" % ("on" if on else "off"))
 
 
-## M toggles live Mirror mode: a vertical symmetry axis through the canvas center. While on, the
-## right (slave) half is rebuilt as a mirror of the left after every edit — you author the left and
-## the right follows. Turning it on symmetrizes the current art (one undo step); turning it off just
-## stops enforcing and leaves the baked, symmetric geometry. (To undo the initial symmetrize, toggle
-## off — undo can't make the art asymmetric while the mode is enforcing it.)
+## M / toolbar toggles live Mirror mode: a vertical symmetry axis through the canvas center. While
+## on, the right (slave) half is rebuilt as a mirror of the left after every edit — live during
+## drags too (ToolContext.emit_live_change), not just on commit — you author the left and the right
+## follows, read-only and dimmed. Turning it on symmetrizes the current art (one undo step); turning
+## it off just stops enforcing and leaves the baked, symmetric geometry. (To undo the initial
+## symmetrize, toggle off — undo can't make the art asymmetric while the mode is enforcing it.)
+## The flag lives on the document (AssetDocument.mirror_on) so it persists to disk and rides undo
+## snapshots.
 func _toggle_mirror() -> void:
-	_mirror_on = not _mirror_on
-	_canvas.set_mirror_axis(_mirror_on, true, _mirror_axis_cell())
-	_status.set_mirror(_mirror_on)
-	if _mirror_on:
+	_set_mirror(not _doc.mirror_on)
+
+
+func _set_mirror(on: bool) -> void:
+	if on == _doc.mirror_on:
+		return
+	if on:
+		_selection.clear()  # the symmetrize below wipes/regenerates slave-side ids
 		_ctx.begin_change()
+		_doc.mirror_on = true
+		_sync_mirror_ui()
 		_ctx.end_change()  # the model_changed chain symmetrizes the current art as one undo step
-	DebugLog.line("[mirror] %s (axis x=%d)" % ["on" if _mirror_on else "off", _mirror_axis_cell()])
+	else:
+		_doc.mirror_on = false
+		_sync_mirror_ui()
+		_doc_saver.mark_dirty()
+		_doc.emit_changed()
+	DebugLog.line("[mirror] %s (axis x=%d)" % ["on" if _doc.mirror_on else "off", _mirror_axis_cell()])
 
 
 func _mirror_axis_cell() -> int:
@@ -908,16 +923,21 @@ func _mirror_axis_cell() -> int:
 ## While Mirror mode is on, rebuild the slave half from the master after a model change (idempotent,
 ## so it's safe on every edit and on undo/redo). Runs before the UI refreshes so they see the result.
 func _apply_mirror_if_on() -> void:
-	if not _mirror_on:
+	if not _doc.mirror_on:
 		return
 	TopologyOps.mirror_across_axis(_doc, true, _mirror_axis_cell())
 	_doc.emit_changed()
 
 
-func _set_mirror_off() -> void:
-	_mirror_on = false
-	_canvas.set_mirror_axis(false, true, _mirror_axis_cell())
-	_status.set_mirror(false)
+## Pushes the document's mirror flag out to every consumer: ctx (tools' live-drag/clamp hook),
+## canvas guide+dimming, status bar, toolbar toggle. Cheap + idempotent — called from _adopt_document,
+## _after_model_change (undo/redo can flip the flag), and the grid-cells setting change (axis moves).
+func _sync_mirror_ui() -> void:
+	var on := _doc.mirror_on
+	_ctx.mirror_axis = _mirror_axis_cell() if on else -1
+	_canvas.set_mirror_axis(on, true, _mirror_axis_cell())
+	_status.set_mirror(on)
+	_toolbar.set_mirror_active(on)
 
 
 func _undo() -> void:
@@ -970,6 +990,13 @@ func _nudge(delta: Vector2i) -> void:
 	var vset := _selected_vertex_set()
 	if vset.is_empty():
 		return
+	if _doc.mirror_on:
+		var origs: Array[Vector2i] = []
+		for vid in vset:
+			origs.append(_doc.vertices.get_pos(int(vid)))
+		delta = TopologyOps.clamp_delta_to_master(origs, delta, true, _mirror_axis_cell())
+		if delta == Vector2i.ZERO:
+			return
 	_ctx.begin_change()
 	for vid in vset:
 		var id := int(vid)
@@ -1312,6 +1339,7 @@ func _on_layer_rename(id: int, new_name: String) -> void:
 
 # --- Helpers ----------------------------------------------------------------
 func _after_model_change() -> void:
+	_sync_mirror_ui()
 	_apply_mirror_if_on()
 	_doc_saver.mark_dirty()
 	if not _doc.layers.has(_active_layer):

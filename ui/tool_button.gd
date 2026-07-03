@@ -5,7 +5,7 @@ extends Button
 ## polygon_2d_plus addon's icon-on-top mode buttons (we draw glyphs instead of pulling EditorIcons).
 ## Drawing lives in a mouse-ignoring child Control so the glyph always paints above the button bg.
 
-enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT, REFERENCE, SETTINGS, LINE, RESIZE, TILE_GRID }
+enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT, REFERENCE, SETTINGS, LINE, RESIZE, TILE_GRID, MIRROR }
 
 const BTN_SIZE := Vector2(96, 52)
 
@@ -168,6 +168,21 @@ class _Glyph extends Control:
 				draw_rect(Rect2(c - Vector2(r, r), Vector2(r * 2.0, r * 2.0)), col, false, 2.0)
 				draw_line(c + Vector2(-r, 0.0), c + Vector2(r, 0.0), col, 2.0)
 				draw_line(c + Vector2(0.0, -r), c + Vector2(0.0, r), col, 2.0)
+			ToolButton.Glyph.MIRROR:
+				# A dashed symmetry axis with a filled (authored) triangle on the left and its hollow
+				# (generated) reflection on the right — reads as "left is real, right follows".
+				var dash_y := -r
+				while dash_y < r:
+					draw_line(c + Vector2(0.0, dash_y), c + Vector2(0.0, minf(dash_y + 3.0, r)), col, 2.0)
+					dash_y += 5.0
+				var left := PackedVector2Array([
+					c + Vector2(-r * 0.3, -r * 0.7), c + Vector2(-r * 0.3, r * 0.7), c + Vector2(-r * 0.95, 0.0),
+				])
+				draw_colored_polygon(left, col)
+				var right := PackedVector2Array([
+					c + Vector2(r * 0.3, -r * 0.7), c + Vector2(r * 0.3, r * 0.7), c + Vector2(r * 0.95, 0.0), c + Vector2(r * 0.3, -r * 0.7),
+				])
+				draw_polyline(right, col, 2.0)
 
 		var font := get_theme_default_font()
 		if font != null:

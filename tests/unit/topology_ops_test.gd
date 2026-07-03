@@ -493,6 +493,65 @@ func test_mirror_replaces_authored_slave_geometry() -> void:
 	assert_eq(doc.vertices.size(), 6)                        # only the mirrored triangle remains
 
 
+func test_clamp_delta_to_master_blocks_axis_cross() -> void:
+	var origs: Array[Vector2i] = [Vector2i(14, 4), Vector2i(10, 4)]
+	var clamped := TopologyOps.clamp_delta_to_master(origs, Vector2i(5, 0), true, 16)
+	assert_eq(clamped, Vector2i(2, 0))
+
+
+func test_clamp_delta_allows_landing_on_axis() -> void:
+	var origs: Array[Vector2i] = [Vector2i(15, 4)]
+	var clamped := TopologyOps.clamp_delta_to_master(origs, Vector2i(1, 0), true, 16)
+	assert_eq(clamped, Vector2i(1, 0))
+
+
+func test_clamp_delta_ignores_slave_side_origs() -> void:
+	var origs: Array[Vector2i] = [Vector2i(10, 4), Vector2i(20, 4)]   # 20 is slave-side, ignored
+	var clamped := TopologyOps.clamp_delta_to_master(origs, Vector2i(4, 0), true, 16)
+	assert_eq(clamped, Vector2i(4, 0))
+
+
+func test_is_slave_edge_requires_both_vertices_strictly_slave() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var on_axis := doc.vertices.add(Vector2i(16, 4))
+	var slave := doc.vertices.add(Vector2i(20, 4))
+	var slave2 := doc.vertices.add(Vector2i(24, 4))
+	var straddling := doc.edges.add(on_axis, slave, layer, Color.BLACK, 1)
+	var both_slave := doc.edges.add(slave, slave2, layer, Color.BLACK, 1)
+	assert_false(TopologyOps.is_slave_edge(doc, straddling, true, 16))
+	assert_true(TopologyOps.is_slave_edge(doc, both_slave, true, 16))
+
+
+func test_is_slave_face_with_on_axis_vertex_is_master_side() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := doc.vertices.add(Vector2i(16, 4))   # on axis
+	var b := doc.vertices.add(Vector2i(20, 4))
+	var c := doc.vertices.add(Vector2i(20, 8))
+	var fid := doc.faces.add(PackedInt32Array([a, b, c]), layer, Color.RED)
+	assert_false(TopologyOps.is_slave_face(doc, fid, true, 16))
+
+
+func test_live_mirror_tracks_repeated_master_moves() -> void:
+	# Simulates a drag: move the master vertex, re-mirror, move again, re-mirror -- final state
+	# must equal a single move + one mirror pass (no id-churn artifacts from the repeated wipes).
+	var doc := AssetDocument.new()
+	doc.canvas_cells = 32
+	var layer := doc.layers.order()[0]
+	_left_triangle(doc, layer)
+	var v0 := doc.vertices.find_at(Vector2i(4, 4))
+	TopologyOps.mirror_across_axis(doc, true, 16)
+	doc.vertices.set_pos(v0, Vector2i(2, 4))
+	TopologyOps.mirror_across_axis(doc, true, 16)
+	doc.vertices.set_pos(v0, Vector2i(1, 4))
+	TopologyOps.mirror_across_axis(doc, true, 16)
+	assert_eq(doc.vertices.size(), 6)
+	assert_eq(doc.edges.size(), 6)
+	assert_eq(doc.faces.size(), 2)
+	assert_ne(doc.vertices.find_at(Vector2i(31, 4)), -1)   # mirror of (1,4) across x=16
+
+
 func test_delete_layer_removes_its_entities() -> void:
 	var doc := AssetDocument.new()
 	var base := doc.layers.order()[0]

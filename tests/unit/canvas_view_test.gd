@@ -112,6 +112,31 @@ func test_mirror_axis_visibility_toggles() -> void:
 	assert_false(c.is_mirror_axis())
 
 
+func test_pick_at_cursor_skips_slave_after_set_mirror_axis() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	doc.vertices.add(Vector2i(6, 0))   # slave side of axis=4 once mirror is on
+	c.set_cursor_for_test(c.view_cell_to_screen(Vector2i(6, 0)))
+	assert_eq(c.pick_at_cursor()["kind"], SelectionModel.Kind.VERTEX)   # mirror off -> pickable
+	c.set_mirror_axis(true, true, 4)
+	assert_eq(c.pick_at_cursor()["kind"], Picker.NONE)   # mirror on -> slave-side skipped
+
+
+func test_view_is_slave_classification() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	var master := doc.vertices.add(Vector2i(2, 0))
+	var slave := doc.vertices.add(Vector2i(6, 0))
+	assert_false(c.view_is_slave(SelectionModel.Kind.VERTEX, slave))   # mirror off -> nothing is slave
+	c.set_mirror_axis(true, true, 4)
+	assert_false(c.view_is_slave(SelectionModel.Kind.VERTEX, master))
+	assert_true(c.view_is_slave(SelectionModel.Kind.VERTEX, slave))
+
+
 func test_tile_grid_toggles() -> void:
 	var c := CanvasView.new()
 	_mount(c)
