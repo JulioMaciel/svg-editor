@@ -165,9 +165,6 @@ class _TiledPreview extends Control:
 	var _zoom := 1
 	var _rings := 0
 
-	func _init() -> void:
-		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-
 	func set_texture(tex: ImageTexture, frame_px: int) -> void:
 		_tex = tex
 		_frame_px = frame_px

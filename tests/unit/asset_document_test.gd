@@ -108,13 +108,13 @@ func test_preview_states_round_trip_per_document() -> void:
 	assert_eq(doc2.preview_states, [{"zoom": 3, "rings": 2}, {"zoom": 8, "rings": 0}])
 
 
-func test_pre_preview_json_defaults_to_single_zoom_1_rings_0_state() -> void:
+func test_pre_preview_json_defaults_to_default_preview_states() -> void:
 	var doc := AssetDocument.new()
 	var snap := doc.to_json()
 	snap.erase("preview_states")  # simulates a file saved before any preview state existed
 	var doc2 := AssetDocument.new()
 	doc2.from_json(snap)
-	assert_eq(doc2.preview_states, [{"zoom": 1, "rings": 0}])
+	assert_eq(doc2.preview_states, SettingsKeys.DEFAULT_PREVIEW_STATES)
 
 
 func test_legacy_single_preview_json_loads_into_one_state() -> void:

@@ -15,7 +15,7 @@ var px_per_cell: int = SettingsKeys.DEFAULT_PX_PER_CELL
 var curved_faces: bool = SettingsKeys.DEFAULT_CURVED_FACES
 ## One {zoom:int, rings:int} entry per open Preview-dock row — see ui/preview_dock.gd. Always at
 ## least one entry; from_json seeds a single legacy entry from older single-preview files.
-var preview_states: Array[Dictionary] = [{"zoom": SettingsKeys.DEFAULT_PREVIEW_ZOOM, "rings": SettingsKeys.DEFAULT_PREVIEW_RINGS}]
+var preview_states: Array[Dictionary] = SettingsKeys.DEFAULT_PREVIEW_STATES.duplicate(true)
 
 var vertices := VertexStore.new()
 var edges := EdgeStore.new()
@@ -59,7 +59,7 @@ func from_json(d: Dictionary) -> void:
 		var loaded_states: Array[Dictionary] = []
 		for s: Dictionary in raw_states:
 			loaded_states.append(s)
-		preview_states = loaded_states if loaded_states.size() > 0 else [{"zoom": SettingsKeys.DEFAULT_PREVIEW_ZOOM, "rings": SettingsKeys.DEFAULT_PREVIEW_RINGS}]
+		preview_states = loaded_states if loaded_states.size() > 0 else SettingsKeys.DEFAULT_PREVIEW_STATES.duplicate(true)
 	elif d.has("preview_zoom") or d.has("preview_rings"):
 		# pre-multi-preview files (FORMAT_VERSION < 7) had a single scalar zoom/rings pair
 		preview_states = [{
@@ -67,7 +67,7 @@ func from_json(d: Dictionary) -> void:
 			"rings": int(d.get("preview_rings", SettingsKeys.DEFAULT_PREVIEW_RINGS)),
 		}]
 	else:
-		preview_states = [{"zoom": SettingsKeys.DEFAULT_PREVIEW_ZOOM, "rings": SettingsKeys.DEFAULT_PREVIEW_RINGS}]
+		preview_states = SettingsKeys.DEFAULT_PREVIEW_STATES.duplicate(true)
 	var vj: Dictionary = d.get("vertices", {})
 	var ej: Dictionary = d.get("edges", {})
 	var fj: Dictionary = d.get("faces", {})

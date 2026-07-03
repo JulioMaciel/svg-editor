@@ -35,7 +35,7 @@ func set_states(states: Array[Dictionary]) -> void:
 	_rows.clear()
 	var seed_states: Array[Dictionary] = states
 	if seed_states.is_empty():
-		seed_states = [{"zoom": SettingsKeys.DEFAULT_PREVIEW_ZOOM, "rings": SettingsKeys.DEFAULT_PREVIEW_RINGS, "scale": SettingsKeys.DEFAULT_PREVIEW_SCALE}]
+		seed_states = SettingsKeys.DEFAULT_PREVIEW_STATES.duplicate(true)
 	for s in seed_states:
 		_add_row(int(s.get("zoom", SettingsKeys.DEFAULT_PREVIEW_ZOOM)),
 			int(s.get("rings", SettingsKeys.DEFAULT_PREVIEW_RINGS)),

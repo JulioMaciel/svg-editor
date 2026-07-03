@@ -15,11 +15,11 @@ func test_set_states_seeds_one_row_per_entry() -> void:
 	assert_eq(d.get_states(), [{"zoom": 2, "rings": 1, "scale": 1}, {"zoom": 8, "rings": 0, "scale": 4}])
 
 
-func test_set_states_with_empty_array_seeds_one_default_row() -> void:
+func test_set_states_with_empty_array_seeds_default_rows() -> void:
 	var d := _dock()
 	d.set_states([])
-	assert_eq(d._rows.size(), 1)
-	assert_eq(d.get_states(), [{"zoom": SettingsKeys.DEFAULT_PREVIEW_ZOOM, "rings": SettingsKeys.DEFAULT_PREVIEW_RINGS, "scale": SettingsKeys.DEFAULT_PREVIEW_SCALE}])
+	assert_eq(d._rows.size(), SettingsKeys.DEFAULT_PREVIEW_STATES.size())
+	assert_eq(d.get_states(), SettingsKeys.DEFAULT_PREVIEW_STATES)
 
 
 func test_set_states_with_missing_scale_key_defaults_to_one() -> void:

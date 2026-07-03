@@ -61,5 +61,11 @@ const DEFAULT_BORDER_LIBRARY_PATH := "C:/Users/User/Documents/Godot/stronghold/a
 const DEFAULT_PREVIEW_ZOOM := 1
 const DEFAULT_PREVIEW_RINGS := 0
 const DEFAULT_PREVIEW_SCALE := 1
+## A fresh document's starting preview rows: 1×/zoom4, 2×/zoom2, 4×/zoom1 (same on-screen size).
+const DEFAULT_PREVIEW_STATES: Array[Dictionary] = [
+	{"zoom": 4, "rings": 0, "scale": 1},
+	{"zoom": 2, "rings": 0, "scale": 2},
+	{"zoom": 1, "rings": 0, "scale": 4},
+]
 const DEFAULT_TEXTURE_PANEL_COLUMNS := 1          # list view
 const DEFAULT_TEXTURE_PANEL_SIZE := 2             # TexturePanel.Size.LARGE
