@@ -5,6 +5,20 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-03 (2) — Canvas panel grows to fill leftover space again; hard-fixed size reversed
+
+User explicitly asked to reverse the 800×800-hard-fixed decision ((13)/(14) below) after restoring
+the Textures/Preview columns left visible dark padding around the canvas at typical window sizes.
+`_canvas_host` is `SIZE_EXPAND_FILL` again (no `CenterContainer`, no fixed `custom_minimum_size`,
+no separate `canvas_wrap` — `CanvasView._draw` already paints its own full-rect `COLOR_CANVAS_BG`
+background, so a themed wrapper Control was never actually needed for the "no gray hole" fix; the
+real cause of (14)'s hole was the *fixed* host leaving unpainted margin, not the missing wrapper
+per se). `_fit_zoom_to_canvas` now reads `_canvas_host.size` (the smaller of width/height) instead
+of a `CANVAS_PANEL_PX` constant, and `_canvas_host.resized` calls it — so the rendered grid always
+fills whatever room the window/docks leave it, growing/shrinking live as columns collapse/expand
+or the window resizes, instead of staying at one constant pixel footprint. Guards on `size <= 0`
+for the pre-layout frame before the first `resized` signal fires.
+
 ## 2026-07-03 — Textures/Preview back to dedicated columns, now DockSection-minimizable
 
 User revision-tested (15): the fold-everything-into-one-right-dock layout left a huge dark
