@@ -8,8 +8,9 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 ## 2026-07-02 (15) — Main-UI simplification: shell split into coordinators, dedupe, 4-column layout
 
 User judged the main UI overengineered; a six-commit simplification pass (each committed green:
-parse check → suite → next phase) took `editor_shell.gd` from 1763 to ~1200 lines and the Draw
-workspace from six dock columns to four. What changed, in order:
+parse check → suite → next phase) took `editor_shell.gd` from 1763 to ~1360 lines (with ~490 of
+the moved logic now in four small, unit-testable classes) and the Draw workspace from six dock
+columns to four. What changed, in order:
 
 1. **`core/autosaver.gd`** — the document, texture-library, and border-library autosaves each
    duplicated a `Timer` + dirty flag + mark/flush/save trio in the shell. `Autosaver` is one
