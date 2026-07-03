@@ -310,13 +310,22 @@ func _build_draw_view() -> HBoxContainer:
 	# The canvas panel is a hard-fixed CANVAS_PANEL_PX square, centered between the left and right
 	# docks — it never expands to fill leftover window space and never resizes for any reason
 	# (canvas-size change, doc open, window resize). _fit_zoom_to_canvas keeps the document's grid,
-	# whatever canvas_cells it has, rendered at exactly this same footprint.
+	# whatever canvas_cells it has, rendered at exactly this same footprint. canvas_wrap is a
+	# PanelContainer (themed dark background, same as every other dock) that fills the leftover
+	# space; CenterContainer centers the fixed-size _canvas_host inside it — so the padding around
+	# the fixed square reads as an intentional dark backdrop, not a raw unpainted gray hole.
+	var canvas_wrap := PanelContainer.new()
+	canvas_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	canvas_wrap.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	view.add_child(canvas_wrap)
+
+	var canvas_center := CenterContainer.new()
+	canvas_wrap.add_child(canvas_center)
+
 	_canvas_host = Control.new()
 	_canvas_host.custom_minimum_size = Vector2(CANVAS_PANEL_PX, CANVAS_PANEL_PX)
-	_canvas_host.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	_canvas_host.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_canvas_host.clip_contents = true
-	view.add_child(_canvas_host)
+	canvas_center.add_child(_canvas_host)
 
 	_canvas = CanvasView.new()
 	_canvas.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)

@@ -5,6 +5,27 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-02 (14) — Fix: fixed canvas panel had an unpainted gray "hole" around it
+
+(13)'s `SIZE_SHRINK_CENTER` correctly sized/centered `_canvas_host` (verified with an isolated
+throwaway probe scene — plain Controls/Containers in the same shape as `_build_draw_view`,
+dumping computed rects to a file since the real app hangs headless with `--headless` non-editor
+mode, apparently from `TextureBaker`'s SubViewport bake never completing without a GPU). The
+geometry was right; what wasn't was the *paint*. Every other dock (`files_dock`, `right`,
+`textures_dock`, `preview_dock`) is a `PanelContainer`, which gets a themed dark background for
+free (`ThemeProvider` registers a `PanelContainer` stylebox). `_canvas_host` was a bare `Control`
+with no background at all — so any padding between the fixed 800×800 square and the window edge
+(inevitable any time the window is bigger than exactly chrome+800px, which is the common case) showed
+raw unpainted viewport clear-color: a flat, undecorated gray patch against the rest of the dark
+theme. That's what read as "broken."
+
+Fix: wrap `_canvas_host` in a `PanelContainer` (`canvas_wrap`, `SIZE_EXPAND_FILL`, themed like
+every sibling dock) + a `CenterContainer` (`canvas_center`) that centers the fixed-size host inside
+it — `CenterContainer` is the idiomatic Godot tool for "center a child at its minimum size, ignore
+extra space," replacing the manual `SIZE_SHRINK_CENTER` flag combo with the purpose-built
+container. Reprobed the exact same isolated scene with this structure before touching the real
+file — `canvas_wrap` filled the row, `canvas_host` centered inside at exactly 800×800, both axes.
+
 ## 2026-07-02 (13) — Canvas panel is a hard-fixed 800x800px square; corrupted window size reset
 
 (12)'s revert to `SIZE_EXPAND_FILL` was the wrong call — user explicitly wants the panel to never
