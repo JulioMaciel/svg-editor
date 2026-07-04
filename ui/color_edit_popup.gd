@@ -15,7 +15,11 @@ extends PopupPanel
 ## popup or pressing Enter commits — `edit()` sessions emit `color_committed`, `edit_border()`
 ## sessions emit `border_committed` instead; Esc cancels (`edit_cancelled` / `border_cancelled`, the
 ## caller rolls back). Exactly one committed/cancelled signal fires per session, matching the mode
-## it was opened in.
+## it was opened in. `edit_border()` mode also shows a "Delete style" button (`border_delete_requested`)
+## — moved here off BordersPanel's row itself (see CLAUDE.md "Border styles"), since a real Button
+## overlapping a hover-toggled row was a recurring Godot hover-recompute flicker/click bug.
+## Solid opaque panel background (see `_ready`) — a PopupPanel over the canvas otherwise inherits
+## the engine's semi-transparent default panel style, unreadable against art underneath.
 
 signal color_previewed(c: Color)
 signal color_committed(c: Color)
@@ -29,11 +33,13 @@ signal lines_previewed(line_count: int, line_gap: float)
 signal border_committed(name: String, c: Color, w: int, roughness: float, bowing: float, passes: int,
 	dash_length: float, dash_gap: float, cap: int, join: int, line_count: int, line_gap: float)
 signal border_cancelled
+signal border_delete_requested
 
-enum { PENDING, CONFIRM, CANCEL }
+enum { PENDING, CONFIRM, CANCEL, DELETE }
 
 const SWATCH := 28
 const _NONE_COLOR := Color(0.2, 0.2, 0.2, 1.0)
+const _COLOR_DANGER := Color("e57373")
 const _DASH_SOLID := 0
 const _DASH_DASHED := 1
 const _DASH_DOTTED := 2
@@ -69,11 +75,23 @@ var _none_button: Button
 var _style_preview := _StylePreview.new()
 var _texture_library: TextureLibrary
 var _texture_baker: TextureBaker
+var _delete_btn := Button.new()
 var _result: int = PENDING
 var _border_mode := false
 
 
 func _ready() -> void:
+	# Solid opaque background — a PopupPanel over the canvas otherwise picks up the engine's
+	# default (semi-transparent) panel style, making the controls hard to read against art.
+	var bg := StyleBoxFlat.new()
+	bg.bg_color = ThemeProvider.COLOR_PANEL_BG
+	bg.set_corner_radius_all(4)
+	bg.content_margin_left = 8.0
+	bg.content_margin_right = 8.0
+	bg.content_margin_top = 8.0
+	bg.content_margin_bottom = 8.0
+	add_theme_stylebox_override("panel", bg)
+
 	# Gotcha (carried from the IDE): a ColorPicker can stretch a wrap_controls window off-screen.
 	# Keep wrap_controls off, host the contents in a ScrollContainer, and size the popup explicitly.
 	wrap_controls = false
@@ -84,6 +102,13 @@ func _ready() -> void:
 	_name.placeholder_text = "Style name"
 	_name.visible = false
 	box.add_child(_name)
+	_delete_btn.text = "Delete style"
+	_delete_btn.focus_mode = Control.FOCUS_NONE
+	_delete_btn.visible = false
+	_delete_btn.add_theme_color_override("font_color", _COLOR_DANGER)
+	_delete_btn.add_theme_color_override("font_hover_color", _COLOR_DANGER)
+	_delete_btn.pressed.connect(_on_delete_pressed)
+	box.add_child(_delete_btn)
 	var width_row := HBoxContainer.new()
 	var width_label := Label.new()
 	width_label.text = "Width (px)"
@@ -306,6 +331,7 @@ func _update_texture_swatch_highlight() -> void:
 func edit(start: Color, at: Vector2 = Vector2(-1, -1)) -> void:
 	_border_mode = false
 	_name.visible = false
+	_delete_btn.visible = false
 	_width_row.visible = false
 	_sketch_box.visible = false
 	_cap_row.visible = false
@@ -329,6 +355,7 @@ func edit_border(start_name: String, start_color: Color, start_width: int,
 		start_line_count: int, start_line_gap: float, at: Vector2 = Vector2(-1, -1)) -> void:
 	_border_mode = true
 	_name.visible = true
+	_delete_btn.visible = true
 	_width_row.visible = true
 	_sketch_box.visible = true
 	_cap_row.visible = true
@@ -499,11 +526,18 @@ func _on_window_input(event: InputEvent) -> void:
 		hide()
 
 
+func _on_delete_pressed() -> void:
+	_result = DELETE
+	hide()
+
+
 func _on_hide() -> void:
 	var r := _result
 	_result = PENDING
 	if _border_mode:
-		if r == CANCEL:
+		if r == DELETE:
+			border_delete_requested.emit()
+		elif r == CANCEL:
 			border_cancelled.emit()
 		else:
 			border_committed.emit(_name.text, _picker.color, int(_width.value),

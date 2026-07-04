@@ -204,6 +204,38 @@ func test_set_texture_resolver_is_safe_with_null_args() -> void:
 	assert_true(true)
 
 
+func test_delete_button_hidden_in_plain_edit_mode() -> void:
+	var p := ColorEditPopup.new()
+	_mount(p)
+	p.edit(Color.RED)
+	assert_false(p._delete_btn.visible)
+
+
+func test_delete_button_visible_in_border_mode() -> void:
+	var p := ColorEditPopup.new()
+	_mount(p)
+	_open_border(p)
+	assert_true(p._delete_btn.visible)
+
+
+func test_delete_button_emits_border_delete_requested_not_committed_or_cancelled() -> void:
+	var p := ColorEditPopup.new()
+	_mount(p)
+	var deleted := [false]
+	var committed := [false]
+	var cancelled := [false]
+	p.border_delete_requested.connect(func() -> void: deleted[0] = true)
+	p.border_committed.connect(func(_n: String, _c: Color, _w: int, _r: float, _b: float, _passes: int,
+			_dash_length: float, _dash_gap: float, _cap: int, _join: int, _line_count: int, _line_gap: float) -> void:
+		committed[0] = true)
+	p.border_cancelled.connect(func() -> void: cancelled[0] = true)
+	_open_border(p)
+	p._on_delete_pressed()
+	assert_true(deleted[0])
+	assert_false(committed[0])
+	assert_false(cancelled[0])
+
+
 func test_plain_edit_after_border_session_emits_color_committed_not_border() -> void:
 	var p := ColorEditPopup.new()
 	_mount(p)

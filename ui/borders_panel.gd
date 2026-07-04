@@ -4,8 +4,8 @@ extends VBoxContainer
 ## click sets the active style — used for new shapes (AddShapeTool) and "apply to selection" —
 ## double-click opens the style editor (ColorEditPopup.edit_border). "New style…" creates a blank
 ## draft and loads it for editing. Each row is a full-width line preview at the style's actual
-## color/width rather than a flat swatch + name; a ✕ floats in on hover to delete (two clicks to
-## confirm — see _Row).
+## color/width rather than a flat swatch + name. Delete lives in the style editor popup itself
+## (`ColorEditPopup`'s "Delete style" button), not on the row — see CLAUDE.md "Border styles".
 ##
 ## Collapsible like an accordion section, starting collapsed: only the header is visible until
 ## clicked, so it doesn't compete with LayersPanel for vertical space in the docked column. Expanded,
@@ -13,7 +13,6 @@ extends VBoxContainer
 
 signal style_selected(id: int)
 signal style_edit_requested(id: int)
-signal style_delete_requested(id: int)
 signal new_style_requested
 
 var _list := VBoxContainer.new()
@@ -76,7 +75,6 @@ func refresh(library: BorderStyleLibrary) -> void:
 		var row := _Row.new(s, _texture_library, _texture_baker)
 		row.selected.connect(_on_row_selected)
 		row.edit_pressed.connect(_on_row_edit)
-		row.delete_pressed.connect(_on_row_delete)
 		_list.add_child(row)
 		_rows_by_id[s.id] = row
 	_apply_active_highlight()
@@ -113,10 +111,6 @@ func _on_row_selected(id: int) -> void:
 
 func _on_row_edit(id: int) -> void:
 	style_edit_requested.emit(id)
-
-
-func _on_row_delete(id: int) -> void:
-	style_delete_requested.emit(id)
 
 
 func _apply_active_highlight() -> void:
@@ -210,25 +204,19 @@ class _Preview extends Control:
 						draw_polyline(seg, color, float(width))
 
 
-## One style row: a full-width line preview (its color/width sample) with a floating delete button
-## that only appears on hover, so the sample gets the whole row instead of sharing it with a name
-## label. Owns its own click handling (rather than relying on container input bubbling) — mirrors
-## TexturePanel._Row. Click selects; double-click opens the style editor (no separate ✎ button).
+## One style row: a full-width line preview (its color/width sample), no separate name/delete
+## controls. Owns its own click handling (rather than relying on container input bubbling) —
+## mirrors TexturePanel._Row. Click selects; double-click opens the style editor, which is also
+## where delete now lives (`ColorEditPopup`'s "Delete style" button).
 class _Row extends Control:
 	signal selected(id: int)
 	signal edit_pressed(id: int)
-	signal delete_pressed(id: int)
 
 	const ROW_H := 32.0
-	const DEL_W := 22.0
-	const DEL_MARGIN := 4.0
-	const COLOR_DANGER := Color("e57373")
 
 	var style_id: int = -1
 	var _name := ""
 	var _preview := _Preview.new()
-	var _delete_btn := Button.new()
-	var _armed := false
 
 	func _init(s: BorderStyle, texture_library: TextureLibrary = null, texture_baker: TextureBaker = null) -> void:
 		style_id = s.id
@@ -236,8 +224,6 @@ class _Row extends Control:
 		custom_minimum_size = Vector2(0.0, ROW_H)
 		size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		mouse_filter = Control.MOUSE_FILTER_STOP
-		mouse_entered.connect(_on_mouse_entered)
-		mouse_exited.connect(_on_mouse_exited)
 
 		_preview.color = s.color
 		_preview.width = s.width
@@ -256,48 +242,11 @@ class _Row extends Control:
 		_preview.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		add_child(_preview)
 
-		_delete_btn.text = "✕"
-		_delete_btn.focus_mode = Control.FOCUS_NONE
-		_delete_btn.modulate.a = 0.0
-		_delete_btn.anchor_left = 1.0
-		_delete_btn.anchor_right = 1.0
-		_delete_btn.anchor_top = 0.5
-		_delete_btn.anchor_bottom = 0.5
-		_delete_btn.offset_left = -DEL_W - DEL_MARGIN
-		_delete_btn.offset_right = -DEL_MARGIN
-		_delete_btn.offset_top = -(ROW_H - 4.0) * 0.5
-		_delete_btn.offset_bottom = (ROW_H - 4.0) * 0.5
-		_delete_btn.pressed.connect(_on_delete_pressed)
-		add_child(_delete_btn)
-
 	func style_name() -> String:
 		return _name
 
 	func queue_preview_redraw() -> void:
 		_preview.queue_redraw()
-
-	func _on_mouse_entered() -> void:
-		_delete_btn.modulate.a = 1.0
-
-	func _on_mouse_exited() -> void:
-		_delete_btn.modulate.a = 0.0
-		_disarm()
-
-	func _on_delete_pressed() -> void:
-		if _armed:
-			delete_pressed.emit(style_id)
-			_disarm()
-		else:
-			_armed = true
-			_delete_btn.add_theme_color_override("font_color", COLOR_DANGER)
-			_delete_btn.add_theme_color_override("font_hover_color", COLOR_DANGER)
-
-	func _disarm() -> void:
-		if not _armed:
-			return
-		_armed = false
-		_delete_btn.remove_theme_color_override("font_color")
-		_delete_btn.remove_theme_color_override("font_hover_color")
 
 	func _gui_input(event: InputEvent) -> void:
 		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:

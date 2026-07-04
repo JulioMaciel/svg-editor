@@ -1,6 +1,7 @@
 extends "res://tests/framework/node_test_case.gd"
-## BordersPanel: refresh builds one row per style; row click selects, double-click edits, hover
-## trash needs two clicks to confirm delete, "New style…" emits new_style_requested.
+## BordersPanel: refresh builds one row per style; row click selects, double-click edits,
+## "New style…" emits new_style_requested. Delete lives in ColorEditPopup now, not this panel —
+## see color_edit_popup_test.gd.
 
 
 func _click(pos: Vector2, double: bool = false) -> InputEventMouseButton:
@@ -46,59 +47,6 @@ func test_double_click_emits_style_edit_requested() -> void:
 	var row: BordersPanel._Row = panel._list.get_child(1)  # 0 = None row
 	row._gui_input(_click(Vector2(50, 8), true))
 	assert_eq(got, [id])
-
-
-func test_delete_requires_two_clicks_to_confirm() -> void:
-	var panel := BordersPanel.new()
-	_mount(panel)
-	var lib := BorderStyleLibrary.new()
-	var id := lib.add("Outline", Color.BLACK, 2)
-	panel.refresh(lib)
-	var got: Array = []
-	panel.style_delete_requested.connect(func(sid: int) -> void: got.append(sid))
-	var row: BordersPanel._Row = panel._list.get_child(1)  # 0 = None row
-	var del: Button = row.get_child(row.get_child_count() - 1)
-	del.pressed.emit()  # arms, doesn't delete yet
-	assert_empty(got)
-	assert_true(row._armed)
-	del.pressed.emit()  # confirms
-	assert_eq(got, [id])
-	assert_false(row._armed)
-
-
-func test_mouse_exit_disarms_delete() -> void:
-	var panel := BordersPanel.new()
-	_mount(panel)
-	var lib := BorderStyleLibrary.new()
-	var id := lib.add("Outline", Color.BLACK, 2)
-	panel.refresh(lib)
-	var got: Array = []
-	panel.style_delete_requested.connect(func(sid: int) -> void: got.append(sid))
-	var row: BordersPanel._Row = panel._list.get_child(1)  # 0 = None row
-	var del: Button = row.get_child(row.get_child_count() - 1)
-	del.pressed.emit()  # arms
-	row._on_mouse_exited()
-	assert_false(row._armed)
-	del.pressed.emit()  # re-arms rather than deleting
-	assert_empty(got)
-	assert_true(row._armed)
-	del.pressed.emit()  # now confirms
-	assert_eq(got, [id])
-
-
-func test_delete_button_hidden_until_hover() -> void:
-	var panel := BordersPanel.new()
-	_mount(panel)
-	var lib := BorderStyleLibrary.new()
-	lib.add("Outline", Color.BLACK, 2)
-	panel.refresh(lib)
-	var row: BordersPanel._Row = panel._list.get_child(1)  # 0 = None row
-	var del: Button = row.get_child(row.get_child_count() - 1)
-	assert_eq(del.modulate.a, 0.0)
-	row._on_mouse_entered()
-	assert_eq(del.modulate.a, 1.0)
-	row._on_mouse_exited()
-	assert_eq(del.modulate.a, 0.0)
 
 
 func test_new_style_button_emits_signal() -> void:

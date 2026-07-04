@@ -5,6 +5,37 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-04 (4) — Fix: Borders dock delete button flicker; moved delete into the style editor popup
+
+User reported the Borders dock's row-level ✕ (hover-reveal delete) flickered on hover and its click
+didn't register. Root cause: `BordersPanel._Row` toggled `.visible` on the overlapping `_delete_btn`
+from the row's own `mouse_entered`/`mouse_exited`. Godot recomputes which control is topmost under
+the cursor whenever an occluding child's visibility changes; showing the button occludes the row,
+which fires the row's `mouse_exited`, which hides the button again, which un-occludes the row,
+which fires `mouse_entered` again — an infinite loop, hence the flicker, and the click landing
+mid-flip never reliably hit the button.
+
+First fix: swap `.visible` toggling for `modulate.a` fading (alpha doesn't participate in Godot's
+mouse-picking, so no hover-recompute loop). Tests passed and the flicker was confirmed gone — but
+the user tried it again and said it still wasn't working reliably, so rather than keep debugging an
+overlapping-Button-on-a-hover-toggled-row design, the button was removed from the row entirely.
+
+Delete now lives inside `ColorEditPopup`'s `edit_border` mode as a "Delete style" button
+(`border_delete_requested` signal → `BorderStylesController._on_delete_from_popup` → the existing
+`_on_delete_requested` unlink-then-remove-from-library logic, unchanged). No arm/confirm dance
+needed there since opening the popup is already a deliberate double-click. `BordersPanel._Row` lost
+`_delete_btn`/`_armed`/`delete_pressed` entirely — just the line-preview + click/double-click.
+
+Also fixed while in there: `ColorEditPopup` (a `PopupPanel`) had no explicit theme override, so it
+inherited the engine's default (semi-transparent) panel style — hard to read over canvas art. Added
+a solid `StyleBoxFlat` (`ThemeProvider.COLOR_PANEL_BG`) via `add_theme_stylebox_override("panel", …)`
+in `_ready()`.
+
+See CLAUDE.md "Border styles" for the standing note on why a future row-hover-delete should copy
+`PanelRow`'s hand-drawn-glyph pattern instead of an overlapping `Button`.
+
+---
+
 ## 2026-07-04 (3) — Textured Borders: procedural texture patterns + dash/cap/join/multi-line strokes
 
 User asked to expand Border styles' capabilities, UI, and UX, drawing on how comparable game-art/

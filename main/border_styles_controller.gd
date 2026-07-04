@@ -50,12 +50,12 @@ func setup(ctx: ToolContext, panel: BordersPanel, popup_host: Node,
 	_popup.lines_previewed.connect(_on_lines_preview)
 	_popup.border_committed.connect(_on_committed)
 	_popup.border_cancelled.connect(_on_cancelled)
+	_popup.border_delete_requested.connect(_on_delete_from_popup)
 	_popup.set_texture_resolver(_texture_library, _texture_baker)
 	_panel.set_texture_resolver(_texture_library, _texture_baker)
 	panel.refresh(library)
 	panel.style_selected.connect(_on_style_selected)
 	panel.style_edit_requested.connect(open_editor)
-	panel.style_delete_requested.connect(_on_delete_requested)
 	panel.new_style_requested.connect(_new_style)
 	var active := Settings.get_int(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_BORDER_STYLE, -1)
 	if active != -1 and not library.has(active):
@@ -138,9 +138,16 @@ func _new_style() -> void:
 	DebugLog.line("[border] new style #%d" % id)
 
 
-## ✕ on a style row: detaches every edge linking to it (keeps their last resolved stroke/width —
-## nothing visually jumps) and removes it from the library, always saved immediately (not
-## debounced). Falls back the active style if it was deleted.
+## "Delete style" in the editor popup — resolves the id being edited, then deletes it.
+func _on_delete_from_popup() -> void:
+	var id := _editing_id
+	_editing_id = -1
+	_on_delete_requested(id)
+
+
+## Detaches every edge linking to `id` (keeps their last resolved stroke/width — nothing visually
+## jumps) and removes it from the library, always saved immediately (not debounced). Falls back to
+## the active style if it was deleted.
 func _on_delete_requested(id: int) -> void:
 	for eid in _ctx.doc.edges.ids():
 		var e := _ctx.doc.edges.get_edge(eid)
