@@ -5,6 +5,46 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-04 — Texture Graph Editor: UE-Blueprint-style graph UX (alt-click break, drag-to-search-create, right-click menus)
+
+User asked how graph links were disconnected (only via GraphEdit's built-in drag-wire-off-pin
+gesture) and asked for Unreal-Blueprint-style UX on top. Added four gestures, all in
+`TextureGraphEditor` (`ui/texture_graph_editor.gd`) — `TextureNodeUI`/`GraphNode` itself is
+untouched, deliberately, since overriding `_gui_input` on a `GraphNode` risked racing the engine's
+own native title-drag/port-drag-to-connect handling:
+
+- **Alt+click a pin breaks its link(s) instantly.** Hooked at `connection_drag_started` (fires at
+  mouse-down on any pin, before a drag even begins) — checks `Input.is_key_pressed(KEY_ALT)`, then
+  calls the new pure mutation `_break_link_at_pin`. Split the Input-key check out of the mutation
+  itself so the mutation stays unit-testable without faking OS key state.
+- **Drag a pin to empty canvas → searchable node-creation popup, filtered by compatible port type,
+  auto-wired.** `connection_to_empty`/`connection_from_empty` each stash what's needed (source/target
+  id+port, spawn position) in a `_pending` dict and open the new `NodeSearchPopup`, filtered to node
+  types with a matching input (dragged-from-output case) or matching output (dragged-from-input
+  case). Picking a type in `_on_search_type_selected` creates the node and completes the wire.
+- **Right-click empty canvas → same unfiltered search popup; right-click a node → context menu**
+  (Delete / Duplicate / Break All Links) — one shared `popup_request` handler hit-tests each
+  `TextureNodeUI`'s live `.position`/`.size` rect against the click point to pick which.
+
+New reusable `ui/node_search_popup.gd` (`NodeSearchPopup extends PopupPanel`): a `LineEdit` filter
+box + `ItemList`, up/down arrows browse results while the box keeps focus, Enter/double-click/click
+all confirm through one `_confirm(index)` path, emitting `type_selected`.
+
+Model: `TextureGraph.remove_node`'s existing "scrub every other node's dangling input" loop was
+extracted into a standalone `disconnect_output(source_id)` (removes links leaving a node's output
+without touching the node itself or its own inputs) — reused by the alt-click-output-pin case and by
+the node context menu's "Break All Links" (which also clears the node's own `inputs` for the other
+direction).
+
+577 tests pass (32 new/changed across `texture_graph_test.gd`, `texture_graph_editor_test.gd`, and
+the new `node_search_popup_test.gd`); EXE builds clean. The actual mouse gestures (Alt+drag,
+drag-to-empty, right-click) aren't exercisable headlessly — flagged for the user to manually verify
+in the built EXE, since exact `GraphEdit` signal coordinate-space semantics (`release_position`,
+`popup_request`'s position) were reasoned from documentation/memory, not confirmed against a local
+API reference.
+
+---
+
 ## 2026-07-03 (8) — Mirror mode: sketchy border wobble now mirrors exactly (raster-mirror idea investigated, rejected)
 
 User asked whether Mirror mode's slave half should instead be rendered as a flipped **raster image**
