@@ -66,3 +66,38 @@ func test_preview_shader_renders_recipe_directly_over_uv() -> void:
 	assert_contains(code, "shader_type canvas_item;")
 	assert_contains(code, "vec4 recipe_7(vec2 uv) {")
 	assert_contains(code, "COLOR = recipe_7(UV);")
+
+
+func test_node_preview_shader_on_intermediate_vec4_node() -> void:
+	var r := _checker_recipe(3, Color.GREEN)
+	var checker_id := r.graph.find_by_type(TextureNodeTypes.TYPE_CHECKER)
+	var code := ShaderCodegen.node_preview_shader(r, checker_id)
+	assert_contains(code, "shader_type canvas_item;")
+	assert_contains(code, "vec4 preview_%d(vec2 uv) {" % checker_id)
+	assert_contains(code, "COLOR = preview_%d(UV);" % checker_id)
+	assert_contains(code, "return n%d;" % checker_id)  # checker's own VEC4 output, no cast needed
+
+
+func test_node_preview_shader_on_intermediate_float_node_casts_to_vec4() -> void:
+	var r := TextureRecipe.new(9, "Test", Color.WHITE)
+	var uv := r.graph.add_node(TextureNodeTypes.TYPE_UV)
+	var noise := r.graph.add_node(TextureNodeTypes.TYPE_VALUE_NOISE)
+	r.graph.connect_input(noise, &"uv", uv)
+	var code := ShaderCodegen.node_preview_shader(r, noise)
+	assert_contains(code, "return vec4(vec3(n%d), 1.0);" % noise)
+
+
+func test_node_preview_shader_missing_node_is_magenta_fallback() -> void:
+	var r := TextureRecipe.new(1, "Test", Color.WHITE)
+	var code := ShaderCodegen.node_preview_shader(r, 999)
+	assert_contains(code, "vec4(1.0, 0.0, 1.0, 1.0)")
+
+
+func test_node_preview_shader_cycle_is_magenta_fallback() -> void:
+	var r := TextureRecipe.new(1, "Cyclic", Color.WHITE)
+	var mix := r.graph.add_node(TextureNodeTypes.TYPE_MIX)
+	var add := r.graph.add_node(TextureNodeTypes.TYPE_ADD)
+	r.graph.connect_input(mix, &"a", add)
+	r.graph.connect_input(add, &"a", mix)
+	var code := ShaderCodegen.node_preview_shader(r, mix)
+	assert_contains(code, "vec4(1.0, 0.0, 1.0, 1.0)")

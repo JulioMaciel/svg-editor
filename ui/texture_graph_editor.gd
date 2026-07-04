@@ -18,6 +18,10 @@ var _node_uis: Dictionary[int, TextureNodeUI] = {}
 var _reverting_marker := false
 var _needs_center := false  # recenter the graph view on its nodes once it has a real size (see _process)
 
+const _PREVIEW_DEBOUNCE_SEC := 0.15
+
+var _preview_debounce_timer := Timer.new()
+
 var _content := VBoxContainer.new()
 var _empty_label := Label.new()
 var _name_edit := LineEdit.new()
@@ -94,6 +98,13 @@ func _ready() -> void:
 	_node_context_menu.add_item("Break All Links", _NodeMenuItem.BREAK_ALL_LINKS)
 	_node_context_menu.id_pressed.connect(_on_node_context_item_pressed)
 	add_child(_node_context_menu)
+
+	# Debounces preview re-bakes: an HSlider param widget fires value_changed continuously while
+	# dragging, and every change would otherwise re-queue a whole-graph bake plus one per node.
+	_preview_debounce_timer.wait_time = _PREVIEW_DEBOUNCE_SEC
+	_preview_debounce_timer.one_shot = true
+	_preview_debounce_timer.timeout.connect(_flush_preview_refresh)
+	add_child(_preview_debounce_timer)
 
 
 ## A fixed-height bar (in a panel, so it reads as a distinct toolbar): name, marker swatch, tiling,
@@ -266,6 +277,9 @@ func _rebuild_graph_edit() -> void:
 			# lives on its own slot but is output port 0, and the first input is input port 0 (even
 			# though it sits on row 1, below the output row). So input port index == input_idx.
 			_graph_edit.connect_node("n%d" % src_id, 0, "n%d" % id, input_idx)
+	if _baker != null and _recipe != null:
+		_baker.invalidate_all_nodes(_recipe.id)
+	_refresh_node_previews()
 
 
 static func _input_index(def: TextureNodeTypes.NodeTypeDef, port_name: StringName) -> int:
@@ -521,8 +535,13 @@ func _on_tiling_changed(v: float) -> void:
 
 
 func _emit_changed() -> void:
-	_refresh_preview()
+	_preview_debounce_timer.start()
 	changed.emit(_recipe.id)
+
+
+func _flush_preview_refresh() -> void:
+	_refresh_preview()
+	_refresh_node_previews()
 
 
 func _refresh_preview() -> void:
@@ -537,3 +556,24 @@ func _refresh_preview() -> void:
 func _on_baked(recipe_id: int) -> void:
 	if _baker != null and _recipe != null and recipe_id == _recipe.id:
 		_preview.texture = _baker.get_texture(_recipe)
+
+
+## Requests (and applies, once ready) a fresh per-node preview thumbnail for every live node UI —
+## same lazily-queued/cached shape as the whole-graph preview above, just fanned out per node.
+func _refresh_node_previews() -> void:
+	if _baker == null or _recipe == null:
+		return
+	if not _baker.node_baked.is_connected(_on_node_baked):
+		_baker.node_baked.connect(_on_node_baked)
+	for id in _node_uis:
+		var tex := _baker.get_node_texture(_recipe, id)
+		if tex != null:
+			_node_uis[id].set_preview(tex)
+
+
+func _on_node_baked(recipe_id: int, node_id: int) -> void:
+	if _baker == null or _recipe == null or recipe_id != _recipe.id:
+		return
+	var ui: TextureNodeUI = _node_uis.get(node_id)
+	if ui != null:
+		ui.set_preview(_baker.get_node_texture(_recipe, node_id))

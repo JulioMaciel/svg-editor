@@ -57,3 +57,23 @@ func test_voronoi_glsl_is_tiling_safe_and_assigns_output() -> void:
 	var code: String = def.glsl.call({&"uv": "uv"}, {&"scale": 8.0, &"seed": 0.0}, "n1")
 	assert_contains(code, "mod(")
 	assert_contains(code, "float n1 =")
+
+
+func test_every_node_type_has_a_description() -> void:
+	for type_id in TextureNodeTypes.ids():
+		var def := TextureNodeTypes.get_def(type_id)
+		assert_not_empty(def.description, "node type %s is missing a description" % type_id)
+
+
+func test_every_float_param_has_a_sane_range_and_description() -> void:
+	for type_id in TextureNodeTypes.ids():
+		var def := TextureNodeTypes.get_def(type_id)
+		for pd in def.params:
+			if pd.param_type != TextureNodeTypes.PortType.FLOAT:
+				continue
+			assert_gt(pd.max_value, pd.min_value,
+				"%s.%s: max_value must be greater than min_value" % [type_id, pd.name])
+			assert_gt(pd.step, 0.0, "%s.%s: step must be positive" % [type_id, pd.name])
+			assert_true(pd.default >= pd.min_value and pd.default <= pd.max_value,
+				"%s.%s: default %s outside [%s, %s]" % [type_id, pd.name, pd.default, pd.min_value, pd.max_value])
+			assert_not_empty(pd.description, "%s.%s is missing a description" % [type_id, pd.name])

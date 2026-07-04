@@ -5,6 +5,53 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-04 (2) — Texture Graph Editor: per-node preview thumbnails, slider params, tooltips
+
+User asked how to make the texture graph friendlier to newcomers unfamiliar with shaders, calling
+out live previews between nodes and sensible slider ranges as concrete examples. Three additions:
+
+- **Per-node preview thumbnails.** `TextureGraph.topo_sort_from(root_id)` (`texture_graph.gd:118`)
+  was already root-agnostic, not Output-node-specific, so `ShaderCodegen.recipe_function`'s
+  node-emission loop was factored out into a shared `_emit_nodes`, reused by a new
+  `ShaderCodegen.node_preview_shader(recipe, node_id)` — builds a standalone
+  `vec4 preview_<id>(vec2 uv)` rooted at any node, casting FLOAT/VEC2 outputs to vec4 (magenta
+  fallback for a missing node or a cycle, mirroring `recipe_function`'s own). `TextureBaker` grew a
+  parallel node-scoped bake path (`get_node_texture`/`invalidate_node`/`invalidate_all_nodes`, keyed
+  by `Vector2i(recipe.id, node_id)`, `node_baked` signal) reusing the same offscreen
+  `SubViewport`/serialized queue. `TexturePanel`'s inline `_Thumb` (2×2-tiled swatch draw) was
+  lifted out to standalone `ui/tiled_preview_rect.gd` (`TiledPreviewRect`) so both the recipe-list
+  dock and the new per-node thumbnail share one draw path. The thumbnail lives *inside*
+  `TextureNodeUI`'s existing output row (wrapped in an `HBoxContainer` with the "out" label) rather
+  than as a new row above it — keeps row-index == slot-index intact, so no other `set_slot` call
+  needed renumbering. `TextureGraphEditor` requests a preview for every `_node_uis` entry after
+  `_rebuild_graph_edit()` and on a debounce timer (`_preview_debounce_timer`, 0.15s) off
+  `_emit_changed()` — needed because the new slider (below) fires `value_changed` continuously
+  while dragging, and undebounced would've queued a whole-graph bake plus one per node on every
+  motion event.
+- **Slider + spinbox param widgets with per-param ranges.** `TextureNodeTypes.ParamDef` gained
+  `min_value`/`max_value`/`step` (previously every numeric param used one hardcoded
+  `SpinBox(-1000..1000, step 0.01)` regardless of meaning). Ranges set per how each param is
+  actually used in its `_glsl_*` generator: `scale` (tile-count params) `1..64 step 1`, `seed`
+  `-100..100 step 1`, and the normalized 0-1 signal params (`clamp`/`remap`/`smoothstep`'s
+  min/max/edge/in/out) `0..1 step 0.01`. `TextureNodeUI._make_param_row` now builds an `HSlider` +
+  small `SpinBox` pair sharing those bounds, synced both ways. Hit a real GDScript gotcha getting
+  the sync guard right: **lambdas capture enclosing locals by value, not by reference** — a bare
+  `var syncing := false` gave the slider's and spinbox's closures each their own private copy, so
+  the re-entrancy guard never actually blocked the second signal and every edit double-emitted
+  `param_changed`. Fixed by boxing the flag in a one-element `Array` (a reference type, so both
+  closures see the same mutation).
+- **Tooltips.** `NodeTypeDef`/`ParamDef` gained a `description: String`, shown as `tooltip_text` on
+  the node title bar and each param row's label — one short sentence per node type/param naming
+  what it does in plain terms (e.g. Voronoi: "Cellular noise — distance to the nearest random point
+  per tile").
+
+592 tests pass (26 new/changed across `texture_node_types_test.gd`, `shader_codegen_test.gd`,
+`texture_baker_test.gd`, `texture_node_ui_test.gd`, `texture_graph_editor_test.gd`); EXE builds
+clean. Actual per-node bake rendering isn't exercisable headlessly (same GPU-rendering constraint as
+the existing whole-graph preview bake) — flagged for the user to eyeball in the built EXE.
+
+---
+
 ## 2026-07-04 — Texture Graph Editor: UE-Blueprint-style graph UX (alt-click break, drag-to-search-create, right-click menus)
 
 User asked how graph links were disconnected (only via GraphEdit's built-in drag-wire-off-pin

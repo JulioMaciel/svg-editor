@@ -34,10 +34,19 @@ class ParamDef:
 	var name: StringName
 	var param_type: int      # PortType.FLOAT or PortType.VEC4 (color)
 	var default: Variant
-	func _init(p_name: StringName, p_type: int, p_default: Variant) -> void:
+	var min_value: float     # FLOAT params only — slider/spinbox range
+	var max_value: float
+	var step: float
+	var description: String  # short tooltip text, shown on the param row's label
+	func _init(p_name: StringName, p_type: int, p_default: Variant, p_min: float = 0.0,
+			p_max: float = 1.0, p_step: float = 0.01, p_description: String = "") -> void:
 		name = p_name
 		param_type = p_type
 		default = p_default
+		min_value = p_min
+		max_value = p_max
+		step = p_step
+		description = p_description
 
 class NodeTypeDef:
 	var id: StringName
@@ -46,15 +55,17 @@ class NodeTypeDef:
 	var output_type: int             # the single output port "out"'s type
 	var params: Array[ParamDef] = []
 	var glsl: Callable                # (ins: Dictionary, params: Dictionary, out_var: String) -> String
+	var description: String          # short tooltip text, shown on the node's title bar
 
 	func _init(p_id: StringName, p_label: String, p_inputs: Array[PortDef], p_output_type: int,
-			p_params: Array[ParamDef], p_glsl: Callable) -> void:
+			p_params: Array[ParamDef], p_glsl: Callable, p_description: String = "") -> void:
 		id = p_id
 		label = p_label
 		inputs = p_inputs
 		output_type = p_output_type
 		params = p_params
 		glsl = p_glsl
+		description = p_description
 
 
 static func glsl_type(port_type: int) -> String:
@@ -88,61 +99,86 @@ static func _ensure_built() -> void:
 	if not _defs.is_empty():
 		return
 	_defs[TYPE_UV] = NodeTypeDef.new(TYPE_UV, "UV", [], PortType.VEC2, [],
-		Callable(TextureNodeTypes, &"_glsl_uv"))
+		Callable(TextureNodeTypes, &"_glsl_uv"),
+		"The pixel's own tile-space position. Feed this into scale/pattern nodes.")
 	_defs[TYPE_COLOR_CONSTANT] = NodeTypeDef.new(TYPE_COLOR_CONSTANT, "Color", [], PortType.VEC4,
-		[ParamDef.new(&"color", PortType.VEC4, Color.WHITE)],
-		Callable(TextureNodeTypes, &"_glsl_color_constant"))
+		[ParamDef.new(&"color", PortType.VEC4, Color.WHITE, 0.0, 1.0, 0.01, "The constant color")],
+		Callable(TextureNodeTypes, &"_glsl_color_constant"),
+		"A flat, unchanging color.")
 	_defs[TYPE_GRADIENT] = NodeTypeDef.new(TYPE_GRADIENT, "Gradient",
 		[PortDef.new(&"t", PortType.FLOAT)], PortType.VEC4,
-		[ParamDef.new(&"color_a", PortType.VEC4, Color.BLACK), ParamDef.new(&"color_b", PortType.VEC4, Color.WHITE)],
-		Callable(TextureNodeTypes, &"_glsl_gradient"))
+		[ParamDef.new(&"color_a", PortType.VEC4, Color.BLACK, 0.0, 1.0, 0.01, "Color at t = 0"),
+			ParamDef.new(&"color_b", PortType.VEC4, Color.WHITE, 0.0, 1.0, 0.01, "Color at t = 1")],
+		Callable(TextureNodeTypes, &"_glsl_gradient"),
+		"Blends between two colors by the incoming t value (0-1).")
 	_defs[TYPE_CHECKER] = NodeTypeDef.new(TYPE_CHECKER, "Checker",
 		[PortDef.new(&"uv", PortType.VEC2)], PortType.VEC4,
-		[ParamDef.new(&"scale", PortType.FLOAT, 8.0), ParamDef.new(&"color_a", PortType.VEC4, Color.BLACK),
-			ParamDef.new(&"color_b", PortType.VEC4, Color.WHITE)],
-		Callable(TextureNodeTypes, &"_glsl_checker"))
+		[ParamDef.new(&"scale", PortType.FLOAT, 8.0, 1.0, 64.0, 1.0, "Tile repeat count across the pattern"),
+			ParamDef.new(&"color_a", PortType.VEC4, Color.BLACK, 0.0, 1.0, 0.01, "First square color"),
+			ParamDef.new(&"color_b", PortType.VEC4, Color.WHITE, 0.0, 1.0, 0.01, "Second square color")],
+		Callable(TextureNodeTypes, &"_glsl_checker"),
+		"Classic two-color checkerboard pattern.")
 	_defs[TYPE_STRIPES] = NodeTypeDef.new(TYPE_STRIPES, "Stripes",
 		[PortDef.new(&"uv", PortType.VEC2)], PortType.VEC4,
-		[ParamDef.new(&"scale", PortType.FLOAT, 8.0), ParamDef.new(&"color_a", PortType.VEC4, Color.BLACK),
-			ParamDef.new(&"color_b", PortType.VEC4, Color.WHITE)],
-		Callable(TextureNodeTypes, &"_glsl_stripes"))
+		[ParamDef.new(&"scale", PortType.FLOAT, 8.0, 1.0, 64.0, 1.0, "Tile repeat count across the pattern"),
+			ParamDef.new(&"color_a", PortType.VEC4, Color.BLACK, 0.0, 1.0, 0.01, "First stripe color"),
+			ParamDef.new(&"color_b", PortType.VEC4, Color.WHITE, 0.0, 1.0, 0.01, "Second stripe color")],
+		Callable(TextureNodeTypes, &"_glsl_stripes"),
+		"Alternating vertical stripes.")
 	_defs[TYPE_VALUE_NOISE] = NodeTypeDef.new(TYPE_VALUE_NOISE, "Value Noise",
 		[PortDef.new(&"uv", PortType.VEC2)], PortType.FLOAT,
-		[ParamDef.new(&"scale", PortType.FLOAT, 8.0), ParamDef.new(&"seed", PortType.FLOAT, 0.0)],
-		Callable(TextureNodeTypes, &"_glsl_value_noise"))
+		[ParamDef.new(&"scale", PortType.FLOAT, 8.0, 1.0, 64.0, 1.0, "Tile repeat count across the pattern"),
+			ParamDef.new(&"seed", PortType.FLOAT, 0.0, -100.0, 100.0, 1.0, "Changes which random pattern is generated")],
+		Callable(TextureNodeTypes, &"_glsl_value_noise"),
+		"Blocky random noise (0-1), smoothly interpolated between grid cells.")
 	_defs[TYPE_PERLIN] = NodeTypeDef.new(TYPE_PERLIN, "Perlin",
 		[PortDef.new(&"uv", PortType.VEC2)], PortType.FLOAT,
-		[ParamDef.new(&"scale", PortType.FLOAT, 8.0), ParamDef.new(&"seed", PortType.FLOAT, 0.0)],
-		Callable(TextureNodeTypes, &"_glsl_perlin"))
+		[ParamDef.new(&"scale", PortType.FLOAT, 8.0, 1.0, 64.0, 1.0, "Tile repeat count across the pattern"),
+			ParamDef.new(&"seed", PortType.FLOAT, 0.0, -100.0, 100.0, 1.0, "Changes which random pattern is generated")],
+		Callable(TextureNodeTypes, &"_glsl_perlin"),
+		"Smooth, organic gradient noise (0-1) — less blocky than Value Noise.")
 	_defs[TYPE_VORONOI] = NodeTypeDef.new(TYPE_VORONOI, "Voronoi",
 		[PortDef.new(&"uv", PortType.VEC2)], PortType.FLOAT,
-		[ParamDef.new(&"scale", PortType.FLOAT, 8.0), ParamDef.new(&"seed", PortType.FLOAT, 0.0)],
-		Callable(TextureNodeTypes, &"_glsl_voronoi"))
+		[ParamDef.new(&"scale", PortType.FLOAT, 8.0, 1.0, 64.0, 1.0, "Tile repeat count across the pattern"),
+			ParamDef.new(&"seed", PortType.FLOAT, 0.0, -100.0, 100.0, 1.0, "Changes which random pattern is generated")],
+		Callable(TextureNodeTypes, &"_glsl_voronoi"),
+		"Cellular noise — distance (0-1) to the nearest random point per tile.")
 	_defs[TYPE_MIX] = NodeTypeDef.new(TYPE_MIX, "Mix",
 		[PortDef.new(&"a", PortType.VEC4), PortDef.new(&"b", PortType.VEC4), PortDef.new(&"t", PortType.FLOAT)],
-		PortType.VEC4, [], Callable(TextureNodeTypes, &"_glsl_mix"))
+		PortType.VEC4, [], Callable(TextureNodeTypes, &"_glsl_mix"),
+		"Blends colors a and b by t (0 = all a, 1 = all b).")
 	_defs[TYPE_ADD] = NodeTypeDef.new(TYPE_ADD, "Add",
 		[PortDef.new(&"a", PortType.VEC4), PortDef.new(&"b", PortType.VEC4)], PortType.VEC4, [],
-		Callable(TextureNodeTypes, &"_glsl_add"))
+		Callable(TextureNodeTypes, &"_glsl_add"),
+		"Adds two colors together (channel-wise).")
 	_defs[TYPE_MULTIPLY] = NodeTypeDef.new(TYPE_MULTIPLY, "Multiply",
 		[PortDef.new(&"a", PortType.VEC4), PortDef.new(&"b", PortType.VEC4)], PortType.VEC4, [],
-		Callable(TextureNodeTypes, &"_glsl_multiply"))
+		Callable(TextureNodeTypes, &"_glsl_multiply"),
+		"Multiplies two colors together (channel-wise) — darkens/tints.")
 	_defs[TYPE_CLAMP] = NodeTypeDef.new(TYPE_CLAMP, "Clamp",
 		[PortDef.new(&"value", PortType.FLOAT)], PortType.FLOAT,
-		[ParamDef.new(&"min", PortType.FLOAT, 0.0), ParamDef.new(&"max", PortType.FLOAT, 1.0)],
-		Callable(TextureNodeTypes, &"_glsl_clamp"))
+		[ParamDef.new(&"min", PortType.FLOAT, 0.0, 0.0, 1.0, 0.01, "Lowest allowed value"),
+			ParamDef.new(&"max", PortType.FLOAT, 1.0, 0.0, 1.0, 0.01, "Highest allowed value")],
+		Callable(TextureNodeTypes, &"_glsl_clamp"),
+		"Restricts a value to the min/max range.")
 	_defs[TYPE_REMAP] = NodeTypeDef.new(TYPE_REMAP, "Remap",
 		[PortDef.new(&"value", PortType.FLOAT)], PortType.FLOAT,
-		[ParamDef.new(&"in_min", PortType.FLOAT, 0.0), ParamDef.new(&"in_max", PortType.FLOAT, 1.0),
-			ParamDef.new(&"out_min", PortType.FLOAT, 0.0), ParamDef.new(&"out_max", PortType.FLOAT, 1.0)],
-		Callable(TextureNodeTypes, &"_glsl_remap"))
+		[ParamDef.new(&"in_min", PortType.FLOAT, 0.0, 0.0, 1.0, 0.01, "Lower bound of the input range"),
+			ParamDef.new(&"in_max", PortType.FLOAT, 1.0, 0.0, 1.0, 0.01, "Upper bound of the input range"),
+			ParamDef.new(&"out_min", PortType.FLOAT, 0.0, 0.0, 1.0, 0.01, "Lower bound of the output range"),
+			ParamDef.new(&"out_max", PortType.FLOAT, 1.0, 0.0, 1.0, 0.01, "Upper bound of the output range")],
+		Callable(TextureNodeTypes, &"_glsl_remap"),
+		"Rescales a value from one range to another.")
 	_defs[TYPE_SMOOTHSTEP] = NodeTypeDef.new(TYPE_SMOOTHSTEP, "Smoothstep",
 		[PortDef.new(&"value", PortType.FLOAT)], PortType.FLOAT,
-		[ParamDef.new(&"edge0", PortType.FLOAT, 0.0), ParamDef.new(&"edge1", PortType.FLOAT, 1.0)],
-		Callable(TextureNodeTypes, &"_glsl_smoothstep"))
+		[ParamDef.new(&"edge0", PortType.FLOAT, 0.0, 0.0, 1.0, 0.01, "Value below which the result is 0"),
+			ParamDef.new(&"edge1", PortType.FLOAT, 1.0, 0.0, 1.0, 0.01, "Value above which the result is 1")],
+		Callable(TextureNodeTypes, &"_glsl_smoothstep"),
+		"Smoothly curves a value from 0 to 1 between edge0 and edge1 — softens hard transitions.")
 	_defs[TYPE_OUTPUT] = NodeTypeDef.new(TYPE_OUTPUT, "Output",
 		[PortDef.new(&"color", PortType.VEC4)], PortType.VEC4, [],
-		Callable(TextureNodeTypes, &"_glsl_output"))
+		Callable(TextureNodeTypes, &"_glsl_output"),
+		"The final color painted onto the texture. Every recipe needs exactly one of these.")
 
 
 # --- GLSL generators (one per node type) -------------------------------------

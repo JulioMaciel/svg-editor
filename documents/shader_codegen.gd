@@ -25,9 +25,55 @@ static func recipe_function(recipe: TextureRecipe) -> String:
 		lines.append("    return vec4(1.0, 0.0, 1.0, 1.0);")  # cycle — same error color
 		lines.append("}")
 		return "\n".join(lines)
+	var var_names := _var_names(order)
+	lines.append_array(_emit_nodes(graph, order, var_names))
+	lines.append("    return %s;" % var_names[root])
+	lines.append("}")
+	return "\n".join(lines)
+
+
+## One arbitrary node's own output, standalone, cast to vec4 regardless of its native GLSL type —
+## used by TextureBaker for the graph editor's per-node preview thumbnails (Substance/Blender-style
+## "see what this node alone produces"). Reuses the same topo-sort-from-any-root + node-emission
+## machinery as `recipe_function`, just rooted at `node_id` instead of always the Output node.
+static func node_preview_shader(recipe: TextureRecipe, node_id: int) -> String:
+	var graph := recipe.graph
+	var fn_name := "preview_%d" % node_id
+	var lines := PackedStringArray()
+	lines.append("shader_type canvas_item;")
+	lines.append("")
+	lines.append("vec4 %s(vec2 uv) {" % fn_name)
+	var n: TextureGraph.NodeEntry = graph.get_node(node_id)
+	var order: Array[int] = []
+	if n != null:
+		order = graph.topo_sort_from(node_id)
+	if n == null or order.is_empty():
+		lines.append("    return vec4(1.0, 0.0, 1.0, 1.0);")  # missing node or cycle — magenta error color
+		lines.append("}")
+	else:
+		var var_names := _var_names(order)
+		lines.append_array(_emit_nodes(graph, order, var_names))
+		var def := TextureNodeTypes.get_def(n.type)
+		lines.append("    return %s;" % _cast_to_vec4(var_names[node_id], def.output_type))
+		lines.append("}")
+	lines.append("")
+	lines.append("void fragment() {")
+	lines.append("    COLOR = %s(UV);" % fn_name)
+	lines.append("}")
+	return "\n".join(lines)
+
+
+static func _var_names(order: Array[int]) -> Dictionary:
 	var var_names: Dictionary = {}
 	for id in order:
 		var_names[id] = "n%d" % id
+	return var_names
+
+
+## Emits one GLSL line-group per node in `order` (dependencies first), reading each node's inputs
+## from `var_names` (falling back to a zero literal for an unconnected port).
+static func _emit_nodes(graph: TextureGraph, order: Array[int], var_names: Dictionary) -> PackedStringArray:
+	var lines := PackedStringArray()
 	for id in order:
 		var n: TextureGraph.NodeEntry = graph.get_node(id)
 		var def := TextureNodeTypes.get_def(n.type)
@@ -40,9 +86,17 @@ static func recipe_function(recipe: TextureRecipe) -> String:
 		var body: String = def.glsl.call(ins, n.params, var_names[id])
 		for body_line in body.split("\n"):
 			lines.append("    " + body_line)
-	lines.append("    return %s;" % var_names[root])
-	lines.append("}")
-	return "\n".join(lines)
+	return lines
+
+
+static func _cast_to_vec4(var_name: String, port_type: int) -> String:
+	match port_type:
+		TextureNodeTypes.PortType.FLOAT:
+			return "vec4(vec3(%s), 1.0)" % var_name
+		TextureNodeTypes.PortType.VEC2:
+			return "vec4(%s, 0.0, 1.0)" % var_name
+		_:
+			return var_name
 
 
 ## The full `textures.gdshader` source for every recipe in `library` — one canvas_item shader

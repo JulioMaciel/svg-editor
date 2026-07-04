@@ -26,7 +26,7 @@ signal display_settings_changed(columns: int, size: int)
 
 enum Size { SMALL, MEDIUM, LARGE, XLARGE }
 
-const THUMB := 64  # _Thumb's own fallback default, kept independent of Size's LARGE entry below
+const THUMB := 64  # TiledPreviewRect's own fallback default, kept independent of Size's LARGE entry below
 
 const COLUMN_OPTIONS: Array[int] = [1, 2, 3, 4, 5, 6]
 const SIZE_OPTIONS: Array[int] = [Size.SMALL, Size.MEDIUM, Size.LARGE, Size.XLARGE]
@@ -225,31 +225,8 @@ func _apply_active_highlight() -> void:
 		row.modulate = ThemeProvider.COLOR_ACCENT if row.recipe_id == _active_id else Color.WHITE
 
 
-## A swatch showing a recipe's baked pattern tiled 2×2 (so the seamless repeat reads clearly at
-## thumbnail size) — falls back to a flat marker-color fill until the first bake lands.
-class _Thumb extends Control:
-	var texture: Texture2D
-	var fallback := Color.BLACK
-
-	func _init(thumb_size: int = THUMB) -> void:
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-		custom_minimum_size = Vector2(thumb_size, thumb_size)
-
-	func set_texture(t: Texture2D) -> void:
-		texture = t
-		queue_redraw()
-
-	func _draw() -> void:
-		if texture == null:
-			draw_rect(Rect2(Vector2.ZERO, size), fallback)
-			return
-		var half := size / 2.0
-		for j in 2:
-			for i in 2:
-				draw_texture_rect(texture, Rect2(Vector2(i, j) * half, half), false)
-
-
-## One recipe row: a baked-pattern thumbnail, and — unless `show_label` is false (Grid modes) —
+## One recipe row: a baked-pattern thumbnail (TiledPreviewRect — falls back to a flat marker-color
+## fill until the first bake lands), and — unless `show_label` is false (Grid modes) —
 ## its name, an edit button, and a delete button. Grid-mode rows hide all three (tooltip_text shows
 ## the name on hover instead) and rely on a right-click PopupMenu (Edit/Delete), mirroring
 ## PreviewPanel's right-click settings menu, so the same actions stay reachable in every mode. Owns
@@ -264,7 +241,7 @@ class _Row extends HBoxContainer:
 	const MENU_EDIT := 0
 	const MENU_DELETE := 1
 	var recipe_id: int = -1
-	var _thumb: _Thumb
+	var _thumb: TiledPreviewRect
 	var _label := Label.new()
 	var _edit := LineEdit.new()
 	var _menu := PopupMenu.new()
@@ -275,7 +252,7 @@ class _Row extends HBoxContainer:
 	func _init(r: TextureRecipe, thumb_size: int = THUMB, show_label: bool = true) -> void:
 		recipe_id = r.id
 		_show_label = show_label
-		_thumb = _Thumb.new(thumb_size)
+		_thumb = TiledPreviewRect.new(thumb_size)
 		_thumb.fallback = r.marker_color
 		add_child(_thumb)
 		_label.text = r.name

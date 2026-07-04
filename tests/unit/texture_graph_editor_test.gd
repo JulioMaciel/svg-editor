@@ -350,6 +350,33 @@ func test_end_node_move_writes_position_back_and_emits_layout_changed() -> void:
 	assert_eq(got, [1])
 
 
+func test_param_change_starts_the_preview_debounce_timer() -> void:
+	# An HSlider param widget fires value_changed continuously while dragging; _emit_changed must
+	# restart a debounce timer rather than re-baking synchronously on every tick.
+	var ed := TextureGraphEditor.new()
+	_mount(ed)
+	var recipe := _blank_recipe(1)
+	ed.load_recipe(recipe, TextureLibrary.new(), null)
+	ed._on_add_node(TextureNodeTypes.TYPE_UV)
+	var uv_id := recipe.graph.find_by_type(TextureNodeTypes.TYPE_UV)
+	ed._preview_debounce_timer.stop()  # clear any timer left running by load_recipe's own field-seeding
+	ed._on_param_changed(uv_id, &"anything", 1.0)
+	assert_gt(ed._preview_debounce_timer.time_left, 0.0)
+
+
+func test_rebuild_and_param_change_stay_no_ops_when_no_baker_is_wired() -> void:
+	# Regression guard: _rebuild_graph_edit/_flush_preview_refresh now also drive the per-node
+	# preview refresh added alongside the whole-graph one — both must still tolerate a null baker
+	# (the convention every other test in this file relies on) without erroring.
+	var ed := TextureGraphEditor.new()
+	_mount(ed)
+	var recipe := _blank_recipe(1)
+	ed.load_recipe(recipe, TextureLibrary.new(), null)
+	ed._on_add_node(TextureNodeTypes.TYPE_CHECKER)
+	ed._flush_preview_refresh()
+	assert_eq(recipe.graph.nodes.size(), 1)
+
+
 func test_clear_returns_to_empty_state() -> void:
 	var ed := TextureGraphEditor.new()
 	_mount(ed)
