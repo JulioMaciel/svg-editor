@@ -7,7 +7,11 @@ extends RefCounted
 ## <g inkscape:label>. No file IO here — a caller writes the string (see SvgWriter). Faces emit
 ## before edges within a layer so strokes paint over fills.
 
-static func to_svg(doc: AssetDocument) -> String:
+## `texture_library` (the game-wide Texturized-colors library, null by default) lets a border whose
+## resolved stroke color matches a registered marker export as a filled ribbon polygon instead of a
+## stroked line — see `_ribbon_edge_svg`. Omitted (null), export is byte-identical to before this
+## parameter existed.
+static func to_svg(doc: AssetDocument, texture_library: TextureLibrary = null) -> String:
 	var size_px := doc.canvas_cells * doc.px_per_cell
 	var lines: Array[String] = []
 	lines.append('<?xml version="1.0" encoding="UTF-8"?>')
@@ -23,7 +27,7 @@ static func to_svg(doc: AssetDocument) -> String:
 		for fid in doc.faces.ids_in_layer(layer_id):
 			lines.append(_face_svg(doc, doc.faces.get_face(fid), fid))
 		for eid in doc.edges.ids_in_layer(layer_id):
-			lines.append(_edge_svg(doc, eid, doc.edges.get_edge(eid)))
+			lines.append(_edge_svg(doc, eid, doc.edges.get_edge(eid), texture_library))
 		lines.append('  </g>')
 	lines.append('</svg>')
 	return "\n".join(lines) + "\n"
@@ -100,20 +104,23 @@ static func _curved_face_svg(doc: AssetDocument, f: FaceData, fid: int) -> Strin
 	return '    <path d="%s" fill="%s" fill-opacity="%s" />' % [" ".join(parts), _rgb(f.fill), _alpha(f.fill)]
 
 
-static func _edge_svg(doc: AssetDocument, eid: int, e: EdgeData) -> String:
+static func _edge_svg(doc: AssetDocument, eid: int, e: EdgeData, texture_library: TextureLibrary) -> String:
 	var a := doc.vertices.get_pos(e.a)
 	var b := doc.vertices.get_pos(e.b)
+	var recipe: TextureRecipe = texture_library.recipe_for_color(e.stroke) if texture_library != null else null
+	if e.is_dashed() or e.is_multi_line() or recipe != null:
+		return _ribbon_edge_svg(doc, eid, e, Vector2(a), Vector2(b), recipe)
 	if e.is_sketchy():
 		return _sketchy_edge_svg(doc, eid, e, Vector2(a), Vector2(b))
 	if e.is_curved():
 		var tail := e.svg_tail(Vector2(a), Vector2(b), float(doc.px_per_cell))
-		return '    <path d="M %d,%d %s" fill="none" stroke="%s" stroke-opacity="%s" stroke-width="%d" stroke-linecap="round" />' % [
+		return '    <path d="M %d,%d %s" fill="none" stroke="%s" stroke-opacity="%s" stroke-width="%d" stroke-linecap="%s" />' % [
 			a.x * doc.px_per_cell, a.y * doc.px_per_cell, tail,
-			_rgb(e.stroke), _alpha(e.stroke), e.width]
-	return '    <line x1="%d" y1="%d" x2="%d" y2="%d" stroke="%s" stroke-opacity="%s" stroke-width="%d" stroke-linecap="round" />' % [
+			_rgb(e.stroke), _alpha(e.stroke), e.width, _cap_str(e.cap)]
+	return '    <line x1="%d" y1="%d" x2="%d" y2="%d" stroke="%s" stroke-opacity="%s" stroke-width="%d" stroke-linecap="%s" />' % [
 		a.x * doc.px_per_cell, a.y * doc.px_per_cell,
 		b.x * doc.px_per_cell, b.y * doc.px_per_cell,
-		_rgb(e.stroke), _alpha(e.stroke), e.width]
+		_rgb(e.stroke), _alpha(e.stroke), e.width, _cap_str(e.cap)]
 
 
 ## Hand-drawn variant: builds the same base grid-cell points the smooth path would use (straight
@@ -156,8 +163,98 @@ static func _sketchy_edge_svg(doc: AssetDocument, eid: int, e: EdgeData, pa: Vec
 			var cmd := "M" if i == 0 else "L"
 			parts.append("%s %s" % [cmd, _fmt_point(p * scale)])
 		subpaths.append(" ".join(parts))
-	return '    <path d="%s" fill="none" stroke="%s" stroke-opacity="%s" stroke-width="%d" stroke-linecap="round" stroke-linejoin="round" />' % [
-		" ".join(subpaths), _rgb(e.stroke), _alpha(e.stroke), e.width]
+	return '    <path d="%s" fill="none" stroke="%s" stroke-opacity="%s" stroke-width="%d" stroke-linecap="%s" stroke-linejoin="%s" />' % [
+		" ".join(subpaths), _rgb(e.stroke), _alpha(e.stroke), e.width, _cap_str(e.cap), _join_str(e.join)]
+
+
+## Dashed / multi-line / marker-textured stroke export: same base-points pipeline as
+## `_sketchy_edge_svg` (sketch-perturbed if applicable, same mirror-reflection handling), then per
+## pass: `line_count` centered parallel offsets (StrokeRibbon.offset), each dash-split
+## (DashSplitter.split), each resulting "on" segment emitted either as a plain stroked `<path>` or —
+## when `recipe` is non-null (the resolved stroke color matches a registered texture marker) — a
+## filled `<polygon>` whose fill is that literal marker color, mirroring `_face_svg`'s own
+## literal-marker-fill pattern exactly: no shader/export-contract code is needed here, since the
+## already-shipped `textures.gdshader` matches by rasterized pixel color regardless of whether that
+## pixel came from a face or a border ribbon.
+static func _ribbon_edge_svg(doc: AssetDocument, eid: int, e: EdgeData, pa: Vector2, pb: Vector2, recipe: TextureRecipe) -> String:
+	var scale := float(doc.px_per_cell)
+	var source_e := e
+	var source_id := eid
+	var source_pa := pa
+	var source_pb := pb
+	var reflect := false
+	if doc.mirror_on and e.mirror_of != -1:
+		var master := doc.edges.get_edge(e.mirror_of)
+		if master != null:
+			source_e = master
+			source_id = e.mirror_of
+			source_pa = Vector2(doc.vertices.get_pos(master.a))
+			source_pb = Vector2(doc.vertices.get_pos(master.b))
+			reflect = true
+	var base: PackedVector2Array
+	if source_e.is_curved():
+		var steps := clampi(int(source_pa.distance_to(source_pb) * scale / 6.0), 8, 64)
+		base = source_e.sample(source_pa, source_pb, steps)
+	else:
+		base = PackedVector2Array([source_pa, source_pb])
+	var axis := float(doc.canvas_cells / 2)
+	var line_count := maxi(1, e.line_count)
+	var parts: Array[String] = []
+	for pass_pts in SketchStroke.passes(base, source_e.roughness, source_e.bowing, source_e.sketch_passes, source_id):
+		var px_pts := PackedVector2Array()
+		px_pts.resize(pass_pts.size())
+		for i in pass_pts.size():
+			var p := pass_pts[i]
+			if reflect:
+				p = Vector2(2.0 * axis - p.x, p.y)
+			px_pts[i] = p * scale
+		for k in line_count:
+			var offset_dist := (float(k) - float(line_count - 1) * 0.5) * e.line_gap
+			var offset_pts := StrokeRibbon.offset(px_pts, offset_dist)
+			for seg in DashSplitter.split(offset_pts, e.dash_length, e.dash_gap):
+				if recipe != null:
+					var poly := StrokeRibbon.build_polygon(seg, float(e.width), e.cap, e.join)
+					if poly.size() >= 3:
+						parts.append(_polygon_svg(poly, e.stroke))
+				else:
+					parts.append(_polyline_stroke_svg(seg, e))
+	return "\n".join(parts)
+
+
+static func _polygon_svg(poly: PackedVector2Array, color: Color) -> String:
+	var pts: Array[String] = []
+	for p in poly:
+		pts.append(_fmt_point(p))
+	return '    <polygon points="%s" fill="%s" fill-opacity="%s" />' % [" ".join(pts), _rgb(color), _alpha(color)]
+
+
+static func _polyline_stroke_svg(pts: PackedVector2Array, e: EdgeData) -> String:
+	var parts: Array[String] = []
+	for i in pts.size():
+		var cmd := "M" if i == 0 else "L"
+		parts.append("%s %s" % [cmd, _fmt_point(pts[i])])
+	return '    <path d="%s" fill="none" stroke="%s" stroke-opacity="%s" stroke-width="%d" stroke-linecap="%s" />' % [
+		" ".join(parts), _rgb(e.stroke), _alpha(e.stroke), e.width, _cap_str(e.cap)]
+
+
+static func _cap_str(cap: int) -> String:
+	match cap:
+		StrokeRibbon.Cap.BUTT:
+			return "butt"
+		StrokeRibbon.Cap.SQUARE:
+			return "square"
+		_:
+			return "round"
+
+
+static func _join_str(join: int) -> String:
+	match join:
+		StrokeRibbon.Join.MITER:
+			return "miter"
+		StrokeRibbon.Join.BEVEL:
+			return "bevel"
+		_:
+			return "round"
 
 
 static func _fmt_point(p: Vector2) -> String:

@@ -22,6 +22,8 @@ var _new_btn := Button.new()
 var _active_id := -1
 var _collapsed := true
 var _rows_by_id: Dictionary[int, _Row] = {}
+var _texture_library: TextureLibrary
+var _texture_baker: TextureBaker
 
 
 func _ready() -> void:
@@ -46,6 +48,22 @@ func _ready() -> void:
 	_set_collapsed(true)
 
 
+## Wires the game-wide TextureLibrary/TextureBaker so a row whose color matches a registered
+## texture marker previews the recipe's baked pattern instead of a flat line.
+func set_texture_resolver(library: TextureLibrary, baker: TextureBaker) -> void:
+	if _texture_baker != null and _texture_baker.baked.is_connected(_on_texture_baked):
+		_texture_baker.baked.disconnect(_on_texture_baked)
+	_texture_library = library
+	_texture_baker = baker
+	if _texture_baker != null:
+		_texture_baker.baked.connect(_on_texture_baked)
+
+
+func _on_texture_baked(_recipe_id: int) -> void:
+	for row: _Row in _rows_by_id.values():
+		row.queue_preview_redraw()
+
+
 ## Rebuilds the style list from `library` (call after any add/remove/edit).
 func refresh(library: BorderStyleLibrary) -> void:
 	for c in _list.get_children():
@@ -55,7 +73,7 @@ func refresh(library: BorderStyleLibrary) -> void:
 	none_row.selected.connect(_on_row_selected)
 	_list.add_child(none_row)
 	for s in library.styles():
-		var row := _Row.new(s)
+		var row := _Row.new(s, _texture_library, _texture_baker)
 		row.selected.connect(_on_row_selected)
 		row.edit_pressed.connect(_on_row_edit)
 		row.delete_pressed.connect(_on_row_delete)
@@ -145,7 +163,15 @@ class _Preview extends Control:
 	var roughness := 0.0
 	var bowing := 0.0
 	var sketch_passes := 1
+	var dash_length := 0.0
+	var dash_gap := 0.0
+	var cap := StrokeRibbon.Cap.ROUND
+	var join := StrokeRibbon.Join.ROUND
+	var line_count := 1
+	var line_gap := 0.0
 	var seed_id := 0
+	var library: TextureLibrary
+	var baker: TextureBaker
 
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -153,17 +179,35 @@ class _Preview extends Control:
 
 	func _draw() -> void:
 		var y := size.y * 0.5
-		if roughness <= 0.0 and bowing <= 0.0:
+		var recipe: TextureRecipe = library.recipe_for_color(color) if library != null else null
+		if recipe == null and roughness <= 0.0 and bowing <= 0.0 and dash_length <= 0.0 and line_count <= 1:
 			draw_line(Vector2(4, y), Vector2(size.x - 4, y), color, float(width))
 			return
 		var span_cells := (size.x - 8.0) / CELL_PX
 		var base := PackedVector2Array([Vector2.ZERO, Vector2(span_cells, 0.0)])
+		var lc := maxi(1, line_count)
 		for pts in SketchStroke.passes(base, roughness, bowing, sketch_passes, seed_id):
 			var screen_pts := PackedVector2Array()
 			screen_pts.resize(pts.size())
 			for i in pts.size():
 				screen_pts[i] = Vector2(4.0 + pts[i].x * CELL_PX, y + pts[i].y * CELL_PX)
-			draw_polyline(screen_pts, color, float(width))
+			for k in lc:
+				var offset_dist := (float(k) - float(lc - 1) * 0.5) * line_gap
+				var offset_pts := StrokeRibbon.offset(screen_pts, offset_dist)
+				for seg in DashSplitter.split(offset_pts, dash_length, dash_gap):
+					if recipe != null:
+						var poly := StrokeRibbon.build_polygon(seg, float(width), cap, join)
+						if poly.size() >= 3:
+							var tex := baker.get_texture(recipe) if baker != null else null
+							if tex != null:
+								var uvs := PackedVector2Array()
+								for p in poly:
+									uvs.append(p / maxf(recipe.tiling, 0.0001))
+								draw_colored_polygon(poly, Color.WHITE, uvs, tex)
+							else:
+								draw_colored_polygon(poly, color)
+					else:
+						draw_polyline(seg, color, float(width))
 
 
 ## One style row: a full-width line preview (its color/width sample) with a floating delete button
@@ -186,7 +230,7 @@ class _Row extends Control:
 	var _delete_btn := Button.new()
 	var _armed := false
 
-	func _init(s: BorderStyle) -> void:
+	func _init(s: BorderStyle, texture_library: TextureLibrary = null, texture_baker: TextureBaker = null) -> void:
 		style_id = s.id
 		_name = s.name
 		custom_minimum_size = Vector2(0.0, ROW_H)
@@ -200,7 +244,15 @@ class _Row extends Control:
 		_preview.roughness = s.roughness
 		_preview.bowing = s.bowing
 		_preview.sketch_passes = s.sketch_passes
+		_preview.dash_length = s.dash_length
+		_preview.dash_gap = s.dash_gap
+		_preview.cap = s.cap
+		_preview.join = s.join
+		_preview.line_count = s.line_count
+		_preview.line_gap = s.line_gap
 		_preview.seed_id = s.id
+		_preview.library = texture_library
+		_preview.baker = texture_baker
 		_preview.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		add_child(_preview)
 
@@ -220,6 +272,9 @@ class _Row extends Control:
 
 	func style_name() -> String:
 		return _name
+
+	func queue_preview_redraw() -> void:
+		_preview.queue_redraw()
 
 	func _on_mouse_entered() -> void:
 		_delete_btn.visible = true

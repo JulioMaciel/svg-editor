@@ -58,7 +58,7 @@ func _on_timeout() -> void:
 ## raster already *is* the game frame, no GPU round trip needed. A library with recipes needs one
 ## GPU pass through the shared marker-substitution shader, same as the game's import-time shader.
 func _render(doc: AssetDocument, library: TextureLibrary, scale: int = 1) -> void:
-	var svg := SvgExporter.to_svg(doc)
+	var svg := SvgExporter.to_svg(doc, library)
 	var shader_src := ShaderCodegen.library_shader(library) if library.size() > 0 else ""
 	var h := _content_hash(svg, shader_src, scale)
 	if _last_hash.get(scale, 0) == h:

@@ -1,0 +1,99 @@
+extends "res://tests/framework/test_case.gd"
+## StrokeRibbon: offset translation, polygon shape for straight/bent bases, cap/join point counts.
+
+
+func test_offset_zero_distance_returns_unchanged() -> void:
+	var base := PackedVector2Array([Vector2(0, 0), Vector2(10, 0)])
+	var out := StrokeRibbon.offset(base, 0.0)
+	assert_eq(out[0], base[0])
+	assert_eq(out[1], base[1])
+
+
+func test_offset_straight_base_is_parallel_translation() -> void:
+	var base := PackedVector2Array([Vector2(0, 0), Vector2(10, 0)])
+	var out := StrokeRibbon.offset(base, 2.0)
+	assert_eq(out[0], Vector2(0, 2))
+	assert_eq(out[1], Vector2(10, 2))
+
+
+func test_build_polygon_straight_butt_is_rectangle() -> void:
+	var base := PackedVector2Array([Vector2(0, 0), Vector2(10, 0)])
+	var poly := StrokeRibbon.build_polygon(base, 4.0, StrokeRibbon.Cap.BUTT, StrokeRibbon.Join.BEVEL)
+	assert_size(poly, 4)
+	var min_y := INF
+	var max_y := -INF
+	for p in poly:
+		min_y = minf(min_y, p.y)
+		max_y = maxf(max_y, p.y)
+	assert_eq(max_y - min_y, 4.0)
+
+
+func test_build_polygon_square_cap_extends_beyond_endpoints() -> void:
+	var base := PackedVector2Array([Vector2(0, 0), Vector2(10, 0)])
+	var poly := StrokeRibbon.build_polygon(base, 4.0, StrokeRibbon.Cap.SQUARE, StrokeRibbon.Join.BEVEL)
+	var max_x := -INF
+	var min_x := INF
+	for p in poly:
+		max_x = maxf(max_x, p.x)
+		min_x = minf(min_x, p.x)
+	assert_eq(max_x, 12.0)  # extends half-width (2.0) past the endpoint at x=10
+	assert_eq(min_x, -2.0)  # extends half-width past the start at x=0
+
+
+func test_build_polygon_butt_cap_does_not_extend_past_endpoints() -> void:
+	var base := PackedVector2Array([Vector2(0, 0), Vector2(10, 0)])
+	var poly := StrokeRibbon.build_polygon(base, 4.0, StrokeRibbon.Cap.BUTT, StrokeRibbon.Join.BEVEL)
+	var max_x := -INF
+	var min_x := INF
+	for p in poly:
+		max_x = maxf(max_x, p.x)
+		min_x = minf(min_x, p.x)
+	assert_eq(max_x, 10.0)
+	assert_eq(min_x, 0.0)
+
+
+func test_build_polygon_round_cap_adds_arc_points() -> void:
+	var base := PackedVector2Array([Vector2(0, 0), Vector2(10, 0)])
+	var butt := StrokeRibbon.build_polygon(base, 4.0, StrokeRibbon.Cap.BUTT, StrokeRibbon.Join.BEVEL)
+	var round_poly := StrokeRibbon.build_polygon(base, 4.0, StrokeRibbon.Cap.ROUND, StrokeRibbon.Join.BEVEL)
+	assert_gt(round_poly.size(), butt.size())
+
+
+func test_build_polygon_degenerate_base_is_empty() -> void:
+	var base := PackedVector2Array([Vector2(0, 0)])
+	var poly := StrokeRibbon.build_polygon(base, 4.0, StrokeRibbon.Cap.BUTT, StrokeRibbon.Join.ROUND)
+	assert_empty(poly)
+
+
+func test_build_polygon_zero_width_is_empty() -> void:
+	var base := PackedVector2Array([Vector2(0, 0), Vector2(10, 0)])
+	var poly := StrokeRibbon.build_polygon(base, 0.0, StrokeRibbon.Cap.BUTT, StrokeRibbon.Join.ROUND)
+	assert_empty(poly)
+
+
+func test_bevel_join_adds_two_points_at_bend() -> void:
+	var base := PackedVector2Array([Vector2(0, 0), Vector2(10, 0), Vector2(10, 10)])
+	var poly := StrokeRibbon.build_polygon(base, 4.0, StrokeRibbon.Cap.BUTT, StrokeRibbon.Join.BEVEL)
+	assert_size(poly, 8)  # 3 base points/rail, +1 extra per rail from the bevel's 2-point bend
+
+
+func test_miter_join_uses_fewer_points_than_bevel_within_limit() -> void:
+	var base := PackedVector2Array([Vector2(0, 0), Vector2(10, 0), Vector2(10, 10)])
+	var miter_poly := StrokeRibbon.build_polygon(base, 4.0, StrokeRibbon.Cap.BUTT, StrokeRibbon.Join.MITER)
+	var bevel_poly := StrokeRibbon.build_polygon(base, 4.0, StrokeRibbon.Cap.BUTT, StrokeRibbon.Join.BEVEL)
+	assert_lt(miter_poly.size(), bevel_poly.size())
+
+
+func test_miter_join_falls_back_to_bevel_past_miter_limit() -> void:
+	var dir_next := Vector2(1, 0).rotated(deg_to_rad(170))
+	var base := PackedVector2Array([Vector2(0, 0), Vector2(10, 0), Vector2(10, 0) + dir_next * 10])
+	var miter_poly := StrokeRibbon.build_polygon(base, 4.0, StrokeRibbon.Cap.BUTT, StrokeRibbon.Join.MITER)
+	var bevel_poly := StrokeRibbon.build_polygon(base, 4.0, StrokeRibbon.Cap.BUTT, StrokeRibbon.Join.BEVEL)
+	assert_eq(miter_poly.size(), bevel_poly.size())
+
+
+func test_straight_two_point_base_ignores_join() -> void:
+	var base := PackedVector2Array([Vector2(0, 0), Vector2(10, 0)])
+	var miter_poly := StrokeRibbon.build_polygon(base, 4.0, StrokeRibbon.Cap.BUTT, StrokeRibbon.Join.MITER)
+	var round_poly := StrokeRibbon.build_polygon(base, 4.0, StrokeRibbon.Cap.BUTT, StrokeRibbon.Join.ROUND)
+	assert_eq(miter_poly.size(), round_poly.size())  # no interior bend to join either way

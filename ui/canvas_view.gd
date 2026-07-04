@@ -835,7 +835,9 @@ func _draw_edges() -> void:
 			elif hovered:
 				color = ThemeProvider.COLOR_EDGE_HOVER
 				width = maxf(width + 1.0, HOVER_EDGE_WIDTH)
-			if e.is_sketchy():
+			if _edge_needs_ribbon(e):
+				_draw_ribbon_edge(e, eid, a, b, color, width)
+			elif e.is_sketchy():
 				_draw_sketchy_edge(e, eid, a, b, color, width)
 			elif e.is_curved():
 				draw_polyline(_curve_screen_points(e, a.distance_to(b)), color, width)
@@ -1124,6 +1126,53 @@ func _draw_sketchy_edge(e: EdgeData, eid: int, a: Vector2, b: Vector2, color: Co
 		draw_polyline(screen_pts, color, width)
 
 
+## True when `e` needs the (more expensive) ribbon-polygon draw path — dashed, multi-line, or its
+## resolved stroke color matches a registered texture marker — rather than the plain draw_line/
+## draw_polyline/sketchy fast path every other (i.e. every pre-existing) edge still takes.
+func _edge_needs_ribbon(e: EdgeData) -> bool:
+	return e.is_dashed() or e.is_multi_line() or (_texture_library != null and _texture_library.recipe_for_color(e.stroke) != null)
+
+
+## Textured/dashed/multi-line stroke rendering: same base-points pipeline as `_draw_sketchy_edge`
+## (sketch-perturbed if applicable), then per pass: `line_count` centered parallel offsets
+## (StrokeRibbon.offset), each dash-split (DashSplitter.split), each resulting "on" segment drawn
+## either as a flat polyline or — when the resolved stroke color matches a registered texture
+## marker and a bake is ready — a filled ribbon polygon UV-mapped via `_face_uvs` (unchanged; it's
+## already a pure function of screen-space points, world-anchored exactly like a textured face).
+func _draw_ribbon_edge(e: EdgeData, eid: int, a: Vector2, b: Vector2, color: Color, width: float) -> void:
+	var source_e := e
+	var source_id := eid
+	var reflect := false
+	if _mirror_axis and e.mirror_of != -1:
+		var master := _doc.edges.get_edge(e.mirror_of)
+		if master != null:
+			source_e = master
+			source_id = e.mirror_of
+			reflect = true
+	var base := _edge_world_points(source_e, a.distance_to(b))
+	var recipe: TextureRecipe = _texture_library.recipe_for_color(e.stroke) if _texture_library != null else null
+	var tex: Texture2D = _texture_baker.get_texture(recipe) if recipe != null and _texture_baker != null else null
+	var line_count := maxi(1, e.line_count)
+	for pass_pts in SketchStroke.passes(base, source_e.roughness, source_e.bowing, source_e.sketch_passes, source_id):
+		var screen_pts := PackedVector2Array()
+		screen_pts.resize(pass_pts.size())
+		for i in pass_pts.size():
+			var p := pass_pts[i]
+			if reflect:
+				p = _reflect_mirror_point(p)
+			screen_pts[i] = _world_screen(p)
+		for k in line_count:
+			var offset_dist := (float(k) - float(line_count - 1) * 0.5) * e.line_gap * _zoom
+			var offset_pts := StrokeRibbon.offset(screen_pts, offset_dist)
+			for seg in DashSplitter.split(offset_pts, e.dash_length * _zoom, e.dash_gap * _zoom):
+				if recipe != null and tex != null:
+					var poly := StrokeRibbon.build_polygon(seg, width, e.cap, e.join)
+					if poly.size() >= 3:
+						draw_colored_polygon(poly, Color.WHITE, _face_uvs(poly, recipe), tex)
+				else:
+					draw_polyline(seg, color, width)
+
+
 ## World-space point `p` reflected across the current Mirror-mode axis.
 func _reflect_mirror_point(p: Vector2) -> Vector2:
 	if _mirror_vertical:
@@ -1140,3 +1189,9 @@ func view_sketchy_source(eid: int) -> int:
 	if e == null or e.mirror_of == -1 or _doc.edges.get_edge(e.mirror_of) == null:
 		return eid
 	return e.mirror_of
+
+
+## Test seam: whether edge `eid` would take the ribbon-polygon draw path right now.
+func view_edge_needs_ribbon(eid: int) -> bool:
+	var e := _doc.edges.get_edge(eid)
+	return e != null and _edge_needs_ribbon(e)

@@ -16,13 +16,16 @@ static func vertex_at_or_create(doc: AssetDocument, cell: Vector2i) -> int:
 ## Connects two vertices with an edge on `layer`. Rejects a self-edge (a == b → -1) and reuses an
 ## existing a–b edge instead of duplicating it. Returns the edge id.
 static func connect_vertices(doc: AssetDocument, a: int, b: int, layer: int, stroke: Color, width: int, style: int = -1,
-		roughness: float = 0.0, bowing: float = 0.0, sketch_passes: int = 1) -> int:
+		roughness: float = 0.0, bowing: float = 0.0, sketch_passes: int = 1,
+		dash_length: float = 0.0, dash_gap: float = 0.0, cap: int = StrokeRibbon.Cap.ROUND,
+		join: int = StrokeRibbon.Join.ROUND, line_count: int = 1, line_gap: float = 0.0) -> int:
 	if a == b:
 		return -1
 	var existing := doc.edges.find_between(a, b)
 	if existing != -1:
 		return existing
-	return doc.edges.add(a, b, layer, stroke, width, style, roughness, bowing, sketch_passes)
+	return doc.edges.add(a, b, layer, stroke, width, style, roughness, bowing, sketch_passes,
+		dash_length, dash_gap, cap, join, line_count, line_gap)
 
 
 ## Creates a face from an ordered loop of vertex ids (>= 3) on `layer`. Returns the face id, or -1
@@ -88,9 +91,11 @@ static func default_shape_corners(canvas_cells: int, center: Vector2i, half: int
 ## Drops a ready-made square shape centered on `center` (a face + its 4 boundary edges, all sharing
 ## the 4 corner vertices), clamped to the canvas. The primary creation gesture. Returns the face id.
 static func add_default_shape(doc: AssetDocument, center: Vector2i, half: int, layer: int, fill: Color, stroke: Color, width: int, style: int = -1,
-		roughness: float = 0.0, bowing: float = 0.0, sketch_passes: int = 1) -> int:
+		roughness: float = 0.0, bowing: float = 0.0, sketch_passes: int = 1,
+		dash_length: float = 0.0, dash_gap: float = 0.0, cap: int = StrokeRibbon.Cap.ROUND,
+		join: int = StrokeRibbon.Join.ROUND, line_count: int = 1, line_gap: float = 0.0) -> int:
 	return add_polygon_shape(doc, default_shape_corners(doc.canvas_cells, center, half), layer, fill, stroke, width, style,
-		roughness, bowing, sketch_passes)
+		roughness, bowing, sketch_passes, dash_length, dash_gap, cap, join, line_count, line_gap)
 
 
 ## Drops a closed polygon shape from an explicit corner loop (a face + one boundary edge per side,
@@ -98,12 +103,15 @@ static func add_default_shape(doc: AssetDocument, center: Vector2i, half: int, l
 ## triangle, hexagon, ...) — see ShapeTypes for the corner geometry. `style` links every boundary
 ## edge to a BorderStyle id (-1 for none). Returns the face id.
 static func add_polygon_shape(doc: AssetDocument, corners: Array[Vector2i], layer: int, fill: Color, stroke: Color, width: int, style: int = -1,
-		roughness: float = 0.0, bowing: float = 0.0, sketch_passes: int = 1) -> int:
+		roughness: float = 0.0, bowing: float = 0.0, sketch_passes: int = 1,
+		dash_length: float = 0.0, dash_gap: float = 0.0, cap: int = StrokeRibbon.Cap.ROUND,
+		join: int = StrokeRibbon.Join.ROUND, line_count: int = 1, line_gap: float = 0.0) -> int:
 	var ids := PackedInt32Array()
 	for c in corners:
 		ids.append(doc.vertices.add(c))
 	for i in ids.size():
-		doc.edges.add(ids[i], ids[(i + 1) % ids.size()], layer, stroke, width, style, roughness, bowing, sketch_passes)
+		doc.edges.add(ids[i], ids[(i + 1) % ids.size()], layer, stroke, width, style, roughness, bowing, sketch_passes,
+			dash_length, dash_gap, cap, join, line_count, line_gap)
 	return doc.faces.add(ids, layer, fill)
 
 
@@ -112,12 +120,15 @@ static func add_polygon_shape(doc: AssetDocument, corners: Array[Vector2i], laye
 ## self-edges via connect_vertices (so a repeated/coincident cell is a no-op, not a crash). `style`
 ## links every segment to a BorderStyle id (-1 for none). Returns the vertex id chain.
 static func add_open_polyline(doc: AssetDocument, cells: Array[Vector2i], layer: int, stroke: Color, width: int, style: int = -1,
-		roughness: float = 0.0, bowing: float = 0.0, sketch_passes: int = 1) -> PackedInt32Array:
+		roughness: float = 0.0, bowing: float = 0.0, sketch_passes: int = 1,
+		dash_length: float = 0.0, dash_gap: float = 0.0, cap: int = StrokeRibbon.Cap.ROUND,
+		join: int = StrokeRibbon.Join.ROUND, line_count: int = 1, line_gap: float = 0.0) -> PackedInt32Array:
 	var ids := PackedInt32Array()
 	for c in cells:
 		ids.append(vertex_at_or_create(doc, c))
 	for i in ids.size() - 1:
-		connect_vertices(doc, ids[i], ids[i + 1], layer, stroke, width, style, roughness, bowing, sketch_passes)
+		connect_vertices(doc, ids[i], ids[i + 1], layer, stroke, width, style, roughness, bowing, sketch_passes,
+			dash_length, dash_gap, cap, join, line_count, line_gap)
 	return ids
 
 
@@ -140,6 +151,12 @@ static func insert_vertex_on_edge(doc: AssetDocument, edge_id: int, cell: Vector
 	var roughness := e.roughness
 	var bowing := e.bowing
 	var sketch_passes := e.sketch_passes
+	var dash_length := e.dash_length
+	var dash_gap := e.dash_gap
+	var cap := e.cap
+	var join := e.join
+	var line_count := e.line_count
+	var line_gap := e.line_gap
 	var was_curved := e.is_curved()
 	var halves: Dictionary = {}
 	if was_curved:
@@ -148,8 +165,10 @@ static func insert_vertex_on_edge(doc: AssetDocument, edge_id: int, cell: Vector
 		halves = e.subdivide(pa, pb, e.nearest_t(pa, pb, Vector2(cell)))
 	var v := doc.vertices.add(cell)
 	doc.edges.remove(edge_id)
-	var e1 := doc.edges.add(a, v, layer, stroke, width, style, roughness, bowing, sketch_passes)
-	var e2 := doc.edges.add(v, b, layer, stroke, width, style, roughness, bowing, sketch_passes)
+	var e1 := doc.edges.add(a, v, layer, stroke, width, style, roughness, bowing, sketch_passes,
+		dash_length, dash_gap, cap, join, line_count, line_gap)
+	var e2 := doc.edges.add(v, b, layer, stroke, width, style, roughness, bowing, sketch_passes,
+		dash_length, dash_gap, cap, join, line_count, line_gap)
 	if was_curved:
 		_apply_curve(doc.edges.get_edge(e1), halves["curve_a"])
 		_apply_curve(doc.edges.get_edge(e2), halves["curve_b"])
@@ -184,10 +203,17 @@ static func dissolve_vertex(doc: AssetDocument, vid: int) -> void:
 	var roughness := e0.roughness
 	var bowing := e0.bowing
 	var sketch_passes := e0.sketch_passes
+	var dash_length := e0.dash_length
+	var dash_gap := e0.dash_gap
+	var cap := e0.cap
+	var join := e0.join
+	var line_count := e0.line_count
+	var line_gap := e0.line_gap
 	doc.edges.remove(inc[0])
 	doc.edges.remove(inc[1])
 	if a != b and doc.edges.find_between(a, b) == -1:
-		doc.edges.add(a, b, layer, stroke, width, style, roughness, bowing, sketch_passes)
+		doc.edges.add(a, b, layer, stroke, width, style, roughness, bowing, sketch_passes,
+			dash_length, dash_gap, cap, join, line_count, line_gap)
 	for fid in doc.faces.ids():
 		var f := doc.faces.get_face(fid)
 		if not f.loop.has(vid):
@@ -336,7 +362,8 @@ static func mirror_across_axis(doc: AssetDocument, axis_vertical: bool, axis: in
 		var mb := int(mir[e.b])
 		if ma == e.a and mb == e.b:
 			continue
-		var new_id := connect_vertices(doc, ma, mb, e.layer, e.stroke, e.width, e.style, e.roughness, e.bowing, e.sketch_passes)
+		var new_id := connect_vertices(doc, ma, mb, e.layer, e.stroke, e.width, e.style, e.roughness, e.bowing, e.sketch_passes,
+			e.dash_length, e.dash_gap, e.cap, e.join, e.line_count, e.line_gap)
 		doc.edges.get_edge(new_id).mirror_of = eid
 		if e.is_curved():
 			var ne := doc.edges.get_edge(new_id)

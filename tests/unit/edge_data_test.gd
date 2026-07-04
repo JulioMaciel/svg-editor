@@ -63,6 +63,48 @@ func test_sketch_fields_default_to_solid_and_omitted_from_json() -> void:
 	assert_false(d.has("sketch_passes"))
 
 
+func test_border_extras_default_and_omitted_from_json() -> void:
+	var e := EdgeData.new(1, 2, 0, Color.RED, 1)
+	assert_eq(e.dash_length, 0.0)
+	assert_eq(e.dash_gap, 0.0)
+	assert_eq(e.cap, StrokeRibbon.Cap.ROUND)
+	assert_eq(e.join, StrokeRibbon.Join.ROUND)
+	assert_eq(e.line_count, 1)
+	assert_eq(e.line_gap, 0.0)
+	assert_false(e.is_dashed())
+	assert_false(e.is_multi_line())
+	var d := e.to_json()
+	assert_false(d.has("dash_length"))
+	assert_false(d.has("dash_gap"))
+	assert_false(d.has("cap"))
+	assert_false(d.has("join"))
+	assert_false(d.has("line_count"))
+	assert_false(d.has("line_gap"))
+	# regression: an edge with only style/no new fields set exports byte-identical to before
+	assert_eq(d, {"a": 1, "b": 2, "layer": 0, "stroke": Color.RED.to_html(true), "width": 1})
+
+
+func test_border_extras_round_trip() -> void:
+	var e := EdgeData.new(1, 2, 0, Color.RED, 1, -1, 0.0, 0.0, 1,
+		4.0, 2.0, StrokeRibbon.Cap.SQUARE, StrokeRibbon.Join.MITER, 2, 3.0)
+	assert_true(e.is_dashed())
+	assert_true(e.is_multi_line())
+	var d := e.to_json()
+	assert_eq(d["dash_length"], 4.0)
+	assert_eq(d["dash_gap"], 2.0)
+	assert_eq(d["cap"], StrokeRibbon.Cap.SQUARE)
+	assert_eq(d["join"], StrokeRibbon.Join.MITER)
+	assert_eq(d["line_count"], 2)
+	assert_eq(d["line_gap"], 3.0)
+	var e2 := EdgeData.from_json(d)
+	assert_eq(e2.dash_length, 4.0)
+	assert_eq(e2.dash_gap, 2.0)
+	assert_eq(e2.cap, StrokeRibbon.Cap.SQUARE)
+	assert_eq(e2.join, StrokeRibbon.Join.MITER)
+	assert_eq(e2.line_count, 2)
+	assert_eq(e2.line_gap, 3.0)
+
+
 func test_sketch_fields_round_trip() -> void:
 	var e := EdgeData.new(1, 2, 0, Color.RED, 1, -1, 0.3, 0.1, 2)
 	assert_true(e.is_sketchy())

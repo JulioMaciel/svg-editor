@@ -28,6 +28,19 @@ func test_ids_in_layer() -> void:
 	assert_eq(s.ids_in_layer(7), [e])
 
 
+func test_add_forwards_border_extras() -> void:
+	var s := EdgeStore.new()
+	var id := s.add(1, 2, 0, Color.RED, 1, -1, 0.0, 0.0, 1,
+		4.0, 2.0, StrokeRibbon.Cap.SQUARE, StrokeRibbon.Join.MITER, 2, 3.0)
+	var e := s.get_edge(id)
+	assert_eq(e.dash_length, 4.0)
+	assert_eq(e.dash_gap, 2.0)
+	assert_eq(e.cap, StrokeRibbon.Cap.SQUARE)
+	assert_eq(e.join, StrokeRibbon.Join.MITER)
+	assert_eq(e.line_count, 2)
+	assert_eq(e.line_gap, 3.0)
+
+
 func test_json_round_trip_preserves_endpoints() -> void:
 	var s := EdgeStore.new()
 	s.add(7, 9, 1, Color(0.1, 0.2, 0.3, 1.0), 2)

@@ -25,6 +25,12 @@ var width: int = 2  # resolved from border_style; kept in sync by the shell
 var roughness: float = 0.0  # resolved from border_style; kept in sync by the shell
 var bowing: float = 0.0  # resolved from border_style; kept in sync by the shell
 var sketch_passes: int = 1  # resolved from border_style; kept in sync by the shell
+var dash_length: float = 0.0  # resolved from border_style; kept in sync by the shell
+var dash_gap: float = 0.0  # resolved from border_style; kept in sync by the shell
+var cap: int = StrokeRibbon.Cap.ROUND  # resolved from border_style; kept in sync by the shell
+var join: int = StrokeRibbon.Join.ROUND  # resolved from border_style; kept in sync by the shell
+var line_count: int = 1  # resolved from border_style; kept in sync by the shell
+var line_gap: float = 0.0  # resolved from border_style; kept in sync by the shell
 var curve_snap: bool = false  # while dragging a bezier handle, round its position to the grid
 var mirror_axis: int = -1  # vertical Mirror-mode axis cell (-1: off); kept in sync by the shell
 

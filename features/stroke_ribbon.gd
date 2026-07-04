@@ -1,0 +1,136 @@
+class_name StrokeRibbon
+extends RefCounted
+## Turns a centerline polyline into stroke geometry with cap/join control. Pure; no UI/Settings/
+## domain-class access, same independence as SketchStroke/DashSplitter. Two entry points:
+## - `offset()`: a cheap per-point-normal-translated copy of `base`, no join/cap geometry — used
+##   directly for the non-textured multi-line/double-stroke draw path (N parallel copies fed
+##   straight into draw_line/draw_polyline, so exact join fidelity doesn't matter there).
+## - `build_polygon()`: a fillable closed ribbon polygon (two offset side rails + join geometry at
+##   interior bends + cap geometry at both ends) — needed wherever a stroke must go through
+##   draw_colored_polygon/`<polygon>` instead of draw_line/`<line>`: today that's only the
+##   marker-texture render/export path (a flat line has no polygon to UV-map), reused for both
+##   flat-color ribbon drawing where a cap/join look matters and the textured case.
+##
+## Join geometry is only ever meaningful at an interior point of ONE edge's own base polyline
+## (a curved or sketchy edge) — two separate EdgeData records meeting at a shared vertex are never
+## fused into one ribbon, so a plain straight 2-point edge produces no join geometry at all
+## regardless of the requested `join` (nothing to join).
+
+enum Cap { BUTT, ROUND, SQUARE }
+enum Join { MITER, ROUND, BEVEL }
+
+const MITER_LIMIT := 4.0
+const _ROUND_STEPS := 8
+
+
+## Per-point local-normal offset of `base` by `distance` (positive = left/CCW side of travel,
+## negative = right side) — interior points average their two adjacent segment normals. No join
+## geometry is inserted (cheap, approximate at sharp bends — acceptable for the flat-line multi-
+## line path this feeds). `distance == 0.0` (or `base.size() < 2`) returns an unchanged copy.
+static func offset(base: PackedVector2Array, distance: float) -> PackedVector2Array:
+	var n := base.size()
+	if n < 2 or is_zero_approx(distance):
+		return base.duplicate()
+	var out := PackedVector2Array()
+	for i in n:
+		var normal: Vector2
+		if i == 0:
+			normal = _seg_normal(base[0], base[1])
+		elif i == n - 1:
+			normal = _seg_normal(base[n - 2], base[n - 1])
+		else:
+			var np := _seg_normal(base[i - 1], base[i])
+			var nn := _seg_normal(base[i], base[i + 1])
+			var s := np + nn
+			normal = s.normalized() if s.length_squared() > 0.00000001 else np
+		out.append(base[i] + normal * distance)
+	return out
+
+
+## Closed ribbon polygon of `base` widened to `width`, with `cap` at both ends and `join` at any
+## interior bend. Empty for a degenerate `base` (<2 points) or non-positive `width`.
+static func build_polygon(base: PackedVector2Array, width: float, cap: int, join: int) -> PackedVector2Array:
+	var poly := PackedVector2Array()
+	var n := base.size()
+	if n < 2 or width <= 0.0:
+		return poly
+	var half := width * 0.5
+	var right := _rail(base, -half, join)
+	var left := _rail(base, half, join)
+	var end_tangent := base[n - 1] - base[n - 2]
+	if end_tangent.length_squared() > 0.0:
+		end_tangent = end_tangent.normalized()
+	var start_tangent := base[0] - base[1]
+	if start_tangent.length_squared() > 0.0:
+		start_tangent = start_tangent.normalized()
+	poly.append_array(right)
+	poly.append_array(_cap_extra(base[n - 1], right[right.size() - 1], left[left.size() - 1], end_tangent, half, cap))
+	for i in range(left.size() - 1, -1, -1):
+		poly.append(left[i])
+	poly.append_array(_cap_extra(base[0], left[0], right[0], start_tangent, half, cap))
+	return poly
+
+
+## One offset rail (start to end), with `join` geometry inserted at each interior bend.
+static func _rail(base: PackedVector2Array, signed_offset: float, join: int) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	var n := base.size()
+	out.append(base[0] + _seg_normal(base[0], base[1]) * signed_offset)
+	for i in range(1, n - 1):
+		var normal_prev := _seg_normal(base[i - 1], base[i])
+		var normal_next := _seg_normal(base[i], base[i + 1])
+		for p in _bend_points(base[i], normal_prev, normal_next, signed_offset, join):
+			out.append(p)
+	out.append(base[n - 1] + _seg_normal(base[n - 2], base[n - 1]) * signed_offset)
+	return out
+
+
+## Join geometry at one interior bend: one miter point (falling back to bevel past
+## `MITER_LIMIT` or on a near-180-degree reversal), two bevel points, or a small round arc fan.
+static func _bend_points(p: Vector2, normal_prev: Vector2, normal_next: Vector2, signed_offset: float, join: int) -> Array:
+	var sum := normal_prev + normal_next
+	if sum.length_squared() < 0.00000001:
+		return [p + normal_prev * signed_offset, p + normal_next * signed_offset]
+	if join == Join.MITER:
+		var miter_dir := sum.normalized()
+		var cos_half := miter_dir.dot(normal_prev)
+		if absf(cos_half) > 0.0001 and (1.0 / absf(cos_half)) <= MITER_LIMIT:
+			return [p + miter_dir * (signed_offset / cos_half)]
+		return [p + normal_prev * signed_offset, p + normal_next * signed_offset]
+	if join == Join.ROUND:
+		var start_dir := normal_prev
+		var sweep := start_dir.angle_to(normal_next)
+		var pts: Array = []
+		for s in range(1, _ROUND_STEPS):
+			var t := float(s) / float(_ROUND_STEPS)
+			pts.append(p + start_dir.rotated(sweep * t) * signed_offset)
+		return pts
+	return [p + normal_prev * signed_offset, p + normal_next * signed_offset]  # BEVEL
+
+
+## Extra points between the two rails' end/start points at one cap: empty for BUTT (the rails'
+## own points already form a flat closer), two extended points for SQUARE, or a round arc fan.
+static func _cap_extra(center: Vector2, from_pt: Vector2, to_pt: Vector2, tangent: Vector2, half: float, cap: int) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	if cap == Cap.SQUARE:
+		pts.append(from_pt + tangent * half)
+		pts.append(to_pt + tangent * half)
+		return pts
+	if cap == Cap.ROUND:
+		var start_dir := (from_pt - center)
+		if start_dir.length_squared() < 0.00000001:
+			return pts
+		start_dir = start_dir.normalized()
+		var sign := 1.0 if start_dir.cross(tangent) >= 0.0 else -1.0
+		for s in range(1, _ROUND_STEPS):
+			var t := float(s) / float(_ROUND_STEPS)
+			pts.append(center + start_dir.rotated(PI * t * sign) * half)
+		return pts
+	return pts  # BUTT
+
+
+static func _seg_normal(a: Vector2, b: Vector2) -> Vector2:
+	var dir := b - a
+	if dir.length_squared() < 0.00000001:
+		return Vector2.ZERO
+	return Vector2(-dir.y, dir.x).normalized()

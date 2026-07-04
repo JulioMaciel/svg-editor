@@ -21,6 +21,14 @@ func test_from_json_defaults_on_missing_fields() -> void:
 	assert_eq(s.bowing, 0.0)
 	assert_eq(s.sketch_passes, 1)
 	assert_false(s.is_sketchy())
+	assert_eq(s.dash_length, 0.0)
+	assert_eq(s.dash_gap, 0.0)
+	assert_eq(s.cap, StrokeRibbon.Cap.ROUND)
+	assert_eq(s.join, StrokeRibbon.Join.ROUND)
+	assert_eq(s.line_count, 1)
+	assert_eq(s.line_gap, 0.0)
+	assert_false(s.is_dashed())
+	assert_false(s.is_multi_line())
 
 
 func test_sketch_fields_round_trip() -> void:
@@ -39,3 +47,30 @@ func test_default_sketch_fields_omitted_from_json() -> void:
 	assert_false(d.has("roughness"))
 	assert_false(d.has("bowing"))
 	assert_false(d.has("sketch_passes"))
+	assert_false(d.has("dash_length"))
+	assert_false(d.has("dash_gap"))
+	assert_false(d.has("cap"))
+	assert_false(d.has("join"))
+	assert_false(d.has("line_count"))
+	assert_false(d.has("line_gap"))
+
+
+func test_dash_cap_join_lines_round_trip() -> void:
+	var s := BorderStyle.new(3, "Fence", Color.BLACK, 2, 0.0, 0.0, 1,
+		4.0, 2.0, StrokeRibbon.Cap.SQUARE, StrokeRibbon.Join.MITER, 2, 3.0)
+	assert_true(s.is_dashed())
+	assert_true(s.is_multi_line())
+	var d := s.to_json()
+	assert_eq(d["dash_length"], 4.0)
+	assert_eq(d["dash_gap"], 2.0)
+	assert_eq(d["cap"], StrokeRibbon.Cap.SQUARE)
+	assert_eq(d["join"], StrokeRibbon.Join.MITER)
+	assert_eq(d["line_count"], 2)
+	assert_eq(d["line_gap"], 3.0)
+	var s2 := BorderStyle.from_json(d)
+	assert_eq(s2.dash_length, 4.0)
+	assert_eq(s2.dash_gap, 2.0)
+	assert_eq(s2.cap, StrokeRibbon.Cap.SQUARE)
+	assert_eq(s2.join, StrokeRibbon.Join.MITER)
+	assert_eq(s2.line_count, 2)
+	assert_eq(s2.line_gap, 3.0)

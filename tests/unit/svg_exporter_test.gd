@@ -150,6 +150,93 @@ func test_sketchy_slave_edge_mirrors_master_wobble_exactly() -> void:
 		assert_true(is_equal_approx(slave_pts[i].y, master_pts[i].y))
 
 
+func test_plain_edge_cap_defaults_to_round() -> void:
+	var doc := _square_doc()
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(3, 1))
+	doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 2)
+	var svg := SvgExporter.to_svg(doc)
+	assert_contains(svg, 'stroke-linecap="round"')
+
+
+func test_plain_edge_cap_parametrized_from_style() -> void:
+	var doc := _square_doc()
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(3, 1))
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 2)
+	doc.edges.get_edge(eid).cap = StrokeRibbon.Cap.SQUARE
+	var svg := SvgExporter.to_svg(doc)
+	assert_contains(svg, 'stroke-linecap="square"')
+
+
+func test_sketchy_edge_join_parametrized_from_style() -> void:
+	var doc := _square_doc()
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 0))
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 2, -1, 0.3, 0.0, 1)
+	doc.edges.get_edge(eid).join = StrokeRibbon.Join.BEVEL
+	var svg := SvgExporter.to_svg(doc)
+	assert_contains(svg, 'stroke-linejoin="bevel"')
+
+
+func test_dashed_edge_emits_multiple_path_segments_no_line() -> void:
+	var doc := _square_doc()
+	doc.px_per_cell = 10
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(10, 0))  # 100px chord
+	doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 2, -1, 0.0, 0.0, 1, 20.0, 20.0)
+	var svg := SvgExporter.to_svg(doc)
+	assert_false(svg.contains("<line"))
+	assert_eq(svg.count("<path"), 3)  # 100px / (20 on + 20 off) -> 3 "on" runs (0-20, 40-60, 80-100)
+
+
+func test_non_dashed_edge_unaffected_by_new_fields() -> void:
+	var doc := _square_doc()
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(3, 1))
+	doc.edges.add(v1, v2, doc.layers.order()[0], Color(0, 0, 0, 1), 2)
+	var svg := SvgExporter.to_svg(doc)
+	assert_contains(svg, "<line")
+	assert_false(svg.contains("<polygon"))
+
+
+func test_multi_line_edge_emits_two_parallel_paths() -> void:
+	var doc := _square_doc()
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 0))
+	doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 2, -1, 0.0, 0.0, 1,
+		0.0, 0.0, StrokeRibbon.Cap.ROUND, StrokeRibbon.Join.ROUND, 2, 3.0)
+	var svg := SvgExporter.to_svg(doc)
+	assert_false(svg.contains("<line"))
+	assert_eq(svg.count("<path"), 2)
+
+
+func test_textured_edge_exports_filled_polygon_with_marker_color() -> void:
+	var doc := _square_doc()
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 0))
+	var marker := Color(0.3, 0.5, 0.7, 1.0)
+	doc.edges.add(v1, v2, doc.layers.order()[0], marker, 2)
+	var library := TextureLibrary.new()
+	library.add("Fence", marker)
+	var svg := SvgExporter.to_svg(doc, library)
+	assert_false(svg.contains("<line"))
+	assert_contains(svg, "<polygon")
+	assert_contains(svg, 'fill="%s"' % ("#" + marker.to_html(false)))
+
+
+func test_non_matching_texture_library_leaves_edge_as_line() -> void:
+	var doc := _square_doc()
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 0))
+	doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 2)
+	var library := TextureLibrary.new()
+	library.add("Fence", Color(0.3, 0.5, 0.7, 1.0))  # doesn't match Color.BLACK
+	var svg := SvgExporter.to_svg(doc, library)
+	assert_contains(svg, "<line")
+	assert_false(svg.contains("<polygon"))
+
+
 func test_curved_faces_flag_emits_path_walking_boundary() -> void:
 	var doc := _square_doc()
 	doc.curved_faces = true

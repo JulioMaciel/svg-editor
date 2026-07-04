@@ -113,6 +113,63 @@ func test_preview_copies_sketch_fields_onto_edge() -> void:
 	assert_eq(e.sketch_passes, 2)
 
 
+func test_preview_copies_border_extras_onto_edge() -> void:
+	var s := _make()
+	var doc: AssetDocument = s["doc"]
+	var bas: BorderApplySession = s["bas"]
+	var lib: BorderStyleLibrary = s["lib"]
+	var fancy_id := lib.add("Fence", Color.BLUE, 3, 0.0, 0.0, 1,
+		4.0, 2.0, StrokeRibbon.Cap.SQUARE, StrokeRibbon.Join.MITER, 2, 3.0)
+	var eid := doc.edges.ids()[0]
+	bas.begin([] as Array[int], [eid] as Array[int], lib)
+	bas.preview(fancy_id)
+	var e := doc.edges.get_edge(eid)
+	assert_eq(e.dash_length, 4.0)
+	assert_eq(e.dash_gap, 2.0)
+	assert_eq(e.cap, StrokeRibbon.Cap.SQUARE)
+	assert_eq(e.join, StrokeRibbon.Join.MITER)
+	assert_eq(e.line_count, 2)
+	assert_eq(e.line_gap, 3.0)
+
+
+func test_cancel_restores_original_border_extras() -> void:
+	var s := _make()
+	var doc: AssetDocument = s["doc"]
+	var bas: BorderApplySession = s["bas"]
+	var lib: BorderStyleLibrary = s["lib"]
+	var fancy_id := lib.add("Fence", Color.BLUE, 3, 0.0, 0.0, 1,
+		4.0, 2.0, StrokeRibbon.Cap.SQUARE, StrokeRibbon.Join.MITER, 2, 3.0)
+	var eid := doc.edges.ids()[0]
+	bas.begin([] as Array[int], [eid] as Array[int], lib)
+	bas.preview(fancy_id)
+	bas.cancel()
+	var e := doc.edges.get_edge(eid)
+	assert_eq(e.dash_length, 0.0)
+	assert_eq(e.dash_gap, 0.0)
+	assert_eq(e.cap, StrokeRibbon.Cap.ROUND)
+	assert_eq(e.join, StrokeRibbon.Join.ROUND)
+	assert_eq(e.line_count, 1)
+	assert_eq(e.line_gap, 0.0)
+
+
+func test_commit_minus_one_resets_border_extras() -> void:
+	var s := _make()
+	var doc: AssetDocument = s["doc"]
+	var bas: BorderApplySession = s["bas"]
+	var lib: BorderStyleLibrary = s["lib"]
+	var fancy_id := lib.add("Fence", Color.BLUE, 3, 0.0, 0.0, 1,
+		4.0, 2.0, StrokeRibbon.Cap.SQUARE, StrokeRibbon.Join.MITER, 2, 3.0)
+	var eid := doc.edges.ids()[0]
+	bas.begin([] as Array[int], [eid] as Array[int], lib)
+	bas.commit(fancy_id)
+	bas.begin([] as Array[int], [eid] as Array[int], lib)
+	bas.commit(-1)
+	var e := doc.edges.get_edge(eid)
+	assert_eq(e.dash_length, 0.0)
+	assert_eq(e.cap, StrokeRibbon.Cap.ROUND)
+	assert_eq(e.line_count, 1)
+
+
 func test_commit_minus_one_clears_stroke_to_transparent() -> void:
 	var s := _make()
 	var doc: AssetDocument = s["doc"]

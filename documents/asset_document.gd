@@ -7,7 +7,7 @@ extends RefCounted
 
 signal changed
 
-const FORMAT_VERSION := 9  # 9: mirror_on flag
+const FORMAT_VERSION := 10  # 10: border dash/cap/join/multi-line fields
 
 var name: String = "untitled"
 var canvas_cells: int = SettingsKeys.DEFAULT_GRID_CELLS

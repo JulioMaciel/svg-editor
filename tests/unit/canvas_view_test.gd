@@ -253,6 +253,55 @@ func test_pick_gradient_stop_and_axis_at_cursor_are_safe_to_call() -> void:
 	assert_false(c.pick_gradient_axis_at_cursor(f)["hit"])
 
 
+func test_edge_needs_ribbon_false_for_plain_edge() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 0))
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 1)
+	assert_false(c.view_edge_needs_ribbon(eid))
+
+
+func test_edge_needs_ribbon_true_when_dashed() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 0))
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 1, -1, 0.0, 0.0, 1, 4.0, 2.0)
+	assert_true(c.view_edge_needs_ribbon(eid))
+
+
+func test_edge_needs_ribbon_true_when_multi_line() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 0))
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 1, -1, 0.0, 0.0, 1,
+		0.0, 0.0, StrokeRibbon.Cap.ROUND, StrokeRibbon.Join.ROUND, 2, 3.0)
+	assert_true(c.view_edge_needs_ribbon(eid))
+
+
+func test_edge_needs_ribbon_true_when_stroke_matches_texture_marker() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	var library := TextureLibrary.new()
+	var marker := Color(0.4, 0.6, 0.2, 1.0)
+	library.add("Fence", marker)
+	c.set_texture_resolver(library, null)
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 0))
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], marker, 1)
+	assert_true(c.view_edge_needs_ribbon(eid))
+
+
 func test_curved_faces_off_uses_straight_corners() -> void:
 	var c := CanvasView.new()
 	_mount(c)

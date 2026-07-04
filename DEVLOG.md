@@ -5,6 +5,95 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-04 (3) — Textured Borders: procedural texture patterns + dash/cap/join/multi-line strokes
+
+User asked to expand Border styles' capabilities, UI, and UX, drawing on how comparable game-art/
+vector tools (Figma, Illustrator, Photoshop stroke panels) treat dash/cap/join/multi-line as
+baseline stroke capability. This closes the two things `BorderStyle` was explicitly left
+extensible for but never built (see the 2026-06-29 "Border styles" and "Handmade-like lines"
+entries): edge-stroke *textures* and dashed/dotted strokes.
+
+**Key design call, made with the user up front**: texture orientation is **world-anchored**
+(absolute world/pixel-position UV) rather than path-flowing/arc-length. Tradeoff: the pattern
+won't rotate to follow a bent/diagonal edge (same known limitation a mirrored textured face
+already has). Payoff: a textured border rasterizes pixel-for-pixel like a textured face, so the
+*entire* existing Texturized-colors pipeline (`TextureLibrary.recipe_for_color`,
+`ShaderCodegen.library_shader`, `TextureBaker`, `TextureExport`) needed **zero changes** — a
+border becomes texturable purely because its resolved stroke color matches a registered marker,
+exactly like a face's fill. Confirmed by reading `SvgExporter._face_svg`: a face already exports
+as a flat marker-colored fill with no texture-specific code at all, since the game's shared
+`textures.gdshader` matches by *rasterized pixel color*, blind to whether that pixel came from a
+face or a border. The only genuinely new code needed was turning a stroke's centerline into a
+fillable polygon — a line has no polygon to fill/UV-map, unlike a face's loop.
+
+**New pure geometry** (`features/dash_splitter.gd`, `features/stroke_ribbon.gd` — same
+zero-dependency style as `SketchStroke`): `DashSplitter.split(base, dash_length, dash_gap)` walks
+a polyline by cumulative arc length into "on"/"off" runs (0/0 = solid, unchanged fast path).
+`StrokeRibbon.offset(base, distance)` is a cheap per-point-normal translated copy (used directly
+for the non-textured multi-line/double-stroke path); `StrokeRibbon.build_polygon(base, width, cap,
+join)` builds a real closed ribbon polygon — two offset side rails with join geometry at interior
+bends (miter, falling back to bevel past `MITER_LIMIT` or on a near-180° reversal; round; bevel)
+and cap geometry at both ends (butt/round/square).
+
+**Model**: `BorderStyle`/`EdgeData` both gained `dash_length`/`dash_gap`/`cap`/`join`/
+`line_count`/`line_gap`, defaults chosen to reproduce today's hardcoded export literals exactly
+(`Cap.ROUND`/`Join.ROUND`, matching the old hardcoded `"round"`), so every pre-existing document/
+style is byte-identical on load/export. `AssetDocument.FORMAT_VERSION` bumped 9→10 — documentation
+only, confirmed by reading `EdgeData.from_json`, which never branches on the stored version, only
+`.get(key, default)` per field.
+
+**Rendering** (`CanvasView`): a new `_edge_needs_ribbon(e)` predicate (dashed, or multi-line, or
+resolved stroke matches a texture marker) gates a new, more expensive `_draw_ribbon_edge` path —
+every edge that doesn't use any of these new capabilities takes the *exact* pre-existing fast path
+(`draw_line`/`draw_polyline`/sketchy loop), zero behavior change for every document that exists
+today. The ribbon path's pipeline: `SketchStroke.passes` (unchanged) → `StrokeRibbon.offset` ×
+`line_count` (centered parallel copies) → `DashSplitter.split` per copy → each "on" segment either
+a flat `draw_polyline`/`draw_polygon`, or — when textured and baked — `draw_colored_polygon` with
+UVs from `_face_uvs` **completely unchanged**, since it was already a pure function of screen-space
+points, not face-specific.
+
+**Export** (`SvgExporter`): the identical pipeline in export-px, emitting a filled
+`<polygon fill="#markerhex">` for the textured case (mirrors `_face_svg`'s own literal-marker-fill
+pattern exactly — no new export-contract code needed) or plain `<path>`/`<line>` elements with
+`stroke-dasharray`/parametrized `stroke-linecap`/`stroke-linejoin` for the non-textured
+dashed/capped/joined/multi-line case. Deliberately did NOT use native SVG `stroke-dasharray` for
+the *textured* case (a dashed stroke would likely also rasterize correctly) — guarantees
+pixel-parity with the already-proven face-fill texture path rather than betting on
+stroke-vs-fill rasterization equivalence in thorvg, the same risk-averse call this project already
+made once (rejecting an editor-side raster trick for mirrored textured faces, see 2026-07-03 (8)).
+`to_svg`/`SvgWriter.write` grew an optional trailing `texture_library` param (default `null`,
+every existing call site/test unchanged); `GamePreviewRenderer` now passes its own `library`
+through, so the in-app game-preview panel shows textured borders correctly with no other change —
+strongly validating the "falls out almost for free" framing.
+
+**UI**: `ColorEditPopup.edit_border` gained cap/join segmented-button rows, a dash-preset dropdown
+(Solid/Dashed/Dotted/Custom, driving length/gap spinboxes), a line-count/gap row, and a
+texture-recipe swatch picker (baked thumbnails via the existing `TiledPreviewRect`) — clicking a
+swatch just sets the color picker to that recipe's marker color, riding the *existing*
+`color_previewed` wiring with no new signal. A new `_StylePreview` inner widget draws a synthetic
+bent sample through the same ribbon/dash pipeline live while editing, so cap/join is visible even
+though a real straight 2-point edge has nothing for "join" to act on. `BordersPanel`'s row preview
+got the same treatment (`set_texture_resolver`). Two real bugs caught only by the test suite:
+seeding the cap/join toggle buttons via `.button_pressed = true` fired the outward preview signal
+during seeding (fixed with `set_pressed_no_signal`, `BaseButton`'s no-signal setter, same idea as
+`SpinBox.set_value_no_signal` the file already used); and setting `ColorPicker.color = x` directly
+does *not* emit `color_changed` in this engine version, so a texture-swatch click silently did
+nothing until the handler explicitly called `_on_picker_changed` too.
+
+**Deferred** (flagged in code + here, not silently swallowed): true arbitrary-angle miter joins
+fall back to bevel past `MITER_LIMIT`, by design; cross-edge corner joins (two separate `EdgeData`
+records meeting at a shared vertex) are out of scope, same independent-draw behavior as before; a
+solid (non-dashed/non-multi-line/non-textured) curved/sketchy edge with a non-default `join`
+exports correctly but won't change the live canvas preview (ribbon path isn't triggered for join
+alone); only a 2-number `(dash_length, dash_gap)` pair is modeled, not SVG's full dash-array
+generality.
+
+647 tests pass (2 new suites — `dash_splitter_test.gd`, `stroke_ribbon_test.gd`,
+`border_styles_controller_test.gd` [no prior dedicated suite for that coordinator] — plus every
+touched file's suite extended); parse clean; EXE builds.
+
+---
+
 ## 2026-07-04 (2) — Texture Graph Editor: per-node preview thumbnails, slider params, tooltips
 
 User asked how to make the texture graph friendlier to newcomers unfamiliar with shaders, calling

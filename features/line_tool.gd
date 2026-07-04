@@ -55,7 +55,8 @@ func _finish() -> void:
 	if _cells.size() >= 2:
 		ctx.begin_change()
 		TopologyOps.add_open_polyline(ctx.doc, _cells, ctx.active_layer, ctx.stroke_color, ctx.width,
-			ctx.border_style, ctx.roughness, ctx.bowing, ctx.sketch_passes)
+			ctx.border_style, ctx.roughness, ctx.bowing, ctx.sketch_passes,
+			ctx.dash_length, ctx.dash_gap, ctx.cap, ctx.join, ctx.line_count, ctx.line_gap)
 		ctx.end_change()
 		DebugLog.line("[line] open polyline (%d pts)" % _cells.size())
 	_cells.clear()

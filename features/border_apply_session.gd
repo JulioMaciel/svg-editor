@@ -37,7 +37,9 @@ func begin(faces: Array[int], edges: Array[int], library: BorderStyleLibrary) ->
 		var e := _ctx.doc.edges.get_edge(eid)
 		if e != null:
 			_edges[eid] = {"style": e.style, "stroke": e.stroke, "width": e.width,
-				"roughness": e.roughness, "bowing": e.bowing, "sketch_passes": e.sketch_passes}
+				"roughness": e.roughness, "bowing": e.bowing, "sketch_passes": e.sketch_passes,
+				"dash_length": e.dash_length, "dash_gap": e.dash_gap, "cap": e.cap, "join": e.join,
+				"line_count": e.line_count, "line_gap": e.line_gap}
 	_active = not _edges.is_empty()
 	return _active
 
@@ -89,12 +91,24 @@ func _apply(style_id: int) -> void:
 			e.roughness = s.roughness
 			e.bowing = s.bowing
 			e.sketch_passes = s.sketch_passes
+			e.dash_length = s.dash_length
+			e.dash_gap = s.dash_gap
+			e.cap = s.cap
+			e.join = s.join
+			e.line_count = s.line_count
+			e.line_gap = s.line_gap
 		elif style_id == -1:
 			e.stroke = Color.TRANSPARENT
 			e.width = 1
 			e.roughness = 0.0
 			e.bowing = 0.0
 			e.sketch_passes = 1
+			e.dash_length = 0.0
+			e.dash_gap = 0.0
+			e.cap = StrokeRibbon.Cap.ROUND
+			e.join = StrokeRibbon.Join.ROUND
+			e.line_count = 1
+			e.line_gap = 0.0
 
 
 func _restore() -> void:
@@ -109,3 +123,9 @@ func _restore() -> void:
 		e.roughness = float(orig["roughness"])
 		e.bowing = float(orig["bowing"])
 		e.sketch_passes = int(orig["sketch_passes"])
+		e.dash_length = float(orig["dash_length"])
+		e.dash_gap = float(orig["dash_gap"])
+		e.cap = int(orig["cap"])
+		e.join = int(orig["join"])
+		e.line_count = int(orig["line_count"])
+		e.line_gap = float(orig["line_gap"])

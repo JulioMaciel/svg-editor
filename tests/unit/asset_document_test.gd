@@ -56,8 +56,8 @@ func test_v1_json_without_reference_key_loads_empty() -> void:
 	assert_true(doc2.reference.is_empty())
 
 
-func test_format_version_is_9() -> void:
-	assert_eq(AssetDocument.FORMAT_VERSION, 9)
+func test_format_version_is_10() -> void:
+	assert_eq(AssetDocument.FORMAT_VERSION, 10)
 
 
 func test_mirror_flag_round_trips_json() -> void:

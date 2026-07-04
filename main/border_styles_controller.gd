@@ -17,6 +17,8 @@ var _popup: ColorEditPopup
 var _apply: BorderApplySession
 var _editing_id := -1
 var _edit_original: Dictionary = {}  # pre-edit snapshot so Esc can roll the style back
+var _texture_library: TextureLibrary
+var _texture_baker: TextureBaker
 
 
 func _init(autosave_delay_sec: float) -> void:
@@ -28,17 +30,28 @@ func _init(autosave_delay_sec: float) -> void:
 
 ## Wires the Borders dock + the controller's own popup (parented under `popup_host`), then restores
 ## the persisted active style. Call once ctx carries the doc/selection and the dock exists.
-func setup(ctx: ToolContext, panel: BordersPanel, popup_host: Node) -> void:
+## `texture_library`/`texture_baker` (the game-wide Texturized-colors resources) let the popup show
+## a texture-recipe swatch picker and the dock preview bake a matched recipe's pattern.
+func setup(ctx: ToolContext, panel: BordersPanel, popup_host: Node,
+		texture_library: TextureLibrary = null, texture_baker: TextureBaker = null) -> void:
 	_ctx = ctx
 	_apply = BorderApplySession.new(ctx)
 	_panel = panel
+	_texture_library = texture_library
+	_texture_baker = texture_baker
 	_popup = ColorEditPopup.new()
 	popup_host.add_child(_popup)
 	_popup.color_previewed.connect(_on_color_preview)
 	_popup.width_previewed.connect(_on_width_preview)
 	_popup.sketch_previewed.connect(_on_sketch_preview)
+	_popup.cap_previewed.connect(_on_cap_preview)
+	_popup.join_previewed.connect(_on_join_preview)
+	_popup.dash_previewed.connect(_on_dash_preview)
+	_popup.lines_previewed.connect(_on_lines_preview)
 	_popup.border_committed.connect(_on_committed)
 	_popup.border_cancelled.connect(_on_cancelled)
+	_popup.set_texture_resolver(_texture_library, _texture_baker)
+	_panel.set_texture_resolver(_texture_library, _texture_baker)
 	panel.refresh(library)
 	panel.style_selected.connect(_on_style_selected)
 	panel.style_edit_requested.connect(open_editor)
@@ -66,12 +79,24 @@ func set_active_style(id: int) -> void:
 		_ctx.roughness = s.roughness
 		_ctx.bowing = s.bowing
 		_ctx.sketch_passes = s.sketch_passes
+		_ctx.dash_length = s.dash_length
+		_ctx.dash_gap = s.dash_gap
+		_ctx.cap = s.cap
+		_ctx.join = s.join
+		_ctx.line_count = s.line_count
+		_ctx.line_gap = s.line_gap
 	else:
 		_ctx.stroke_color = Color.TRANSPARENT
 		_ctx.width = 1
 		_ctx.roughness = 0.0
 		_ctx.bowing = 0.0
 		_ctx.sketch_passes = 1
+		_ctx.dash_length = 0.0
+		_ctx.dash_gap = 0.0
+		_ctx.cap = StrokeRibbon.Cap.ROUND
+		_ctx.join = StrokeRibbon.Join.ROUND
+		_ctx.line_count = 1
+		_ctx.line_gap = 0.0
 	_panel.set_active(id)
 	Settings.set_int(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_BORDER_STYLE, id)
 
@@ -85,8 +110,11 @@ func open_editor(id: int, at: Vector2 = Vector2(-1, -1)) -> void:
 		return
 	_editing_id = id
 	_edit_original = {"name": s.name, "color": s.color, "width": s.width,
-		"roughness": s.roughness, "bowing": s.bowing, "sketch_passes": s.sketch_passes}
-	_popup.edit_border(s.name, s.color, s.width, s.roughness, s.bowing, s.sketch_passes, at)
+		"roughness": s.roughness, "bowing": s.bowing, "sketch_passes": s.sketch_passes,
+		"dash_length": s.dash_length, "dash_gap": s.dash_gap, "cap": s.cap, "join": s.join,
+		"line_count": s.line_count, "line_gap": s.line_gap}
+	_popup.edit_border(s.name, s.color, s.width, s.roughness, s.bowing, s.sketch_passes,
+		s.dash_length, s.dash_gap, s.cap, s.join, s.line_count, s.line_gap, at)
 
 
 ## A row click sets the active style AND applies it to the current selection in one undo step
@@ -154,10 +182,41 @@ func _on_sketch_preview(roughness: float, bowing: float, passes: int) -> void:
 		_resolve_to_edges(_editing_id)
 
 
-## Lands the style edit: finalizes name/color/width/sketch, re-resolves every linked edge, marks
-## both the document (cached stroke/width changed) and the library dirty. Style edits aren't
-## pushed onto the document's undo stack — same as a texture recipe re-bake.
-func _on_committed(name: String, c: Color, w: int, roughness: float, bowing: float, passes: int) -> void:
+func _on_cap_preview(cap: int) -> void:
+	var s := library.get_style(_editing_id)
+	if s != null:
+		s.cap = cap
+		_resolve_to_edges(_editing_id)
+
+
+func _on_join_preview(join: int) -> void:
+	var s := library.get_style(_editing_id)
+	if s != null:
+		s.join = join
+		_resolve_to_edges(_editing_id)
+
+
+func _on_dash_preview(dash_length: float, dash_gap: float) -> void:
+	var s := library.get_style(_editing_id)
+	if s != null:
+		s.dash_length = dash_length
+		s.dash_gap = dash_gap
+		_resolve_to_edges(_editing_id)
+
+
+func _on_lines_preview(line_count: int, line_gap: float) -> void:
+	var s := library.get_style(_editing_id)
+	if s != null:
+		s.line_count = line_count
+		s.line_gap = line_gap
+		_resolve_to_edges(_editing_id)
+
+
+## Lands the style edit: finalizes name/color/width/sketch/dash/cap/join/lines, re-resolves every
+## linked edge, marks both the document (cached stroke/width changed) and the library dirty. Style
+## edits aren't pushed onto the document's undo stack — same as a texture recipe re-bake.
+func _on_committed(name: String, c: Color, w: int, roughness: float, bowing: float, passes: int,
+		dash_length: float, dash_gap: float, cap: int, join: int, line_count: int, line_gap: float) -> void:
 	var id := _editing_id
 	_editing_id = -1
 	var s := library.get_style(id)
@@ -169,6 +228,12 @@ func _on_committed(name: String, c: Color, w: int, roughness: float, bowing: flo
 	s.roughness = roughness
 	s.bowing = bowing
 	s.sketch_passes = passes
+	s.dash_length = dash_length
+	s.dash_gap = dash_gap
+	s.cap = cap
+	s.join = join
+	s.line_count = line_count
+	s.line_gap = line_gap
 	_resolve_to_edges(id)
 	document_dirtied.emit()
 	_saver.mark_dirty()
@@ -189,6 +254,12 @@ func _on_cancelled() -> void:
 		s.roughness = _edit_original["roughness"]
 		s.bowing = _edit_original["bowing"]
 		s.sketch_passes = _edit_original["sketch_passes"]
+		s.dash_length = _edit_original["dash_length"]
+		s.dash_gap = _edit_original["dash_gap"]
+		s.cap = _edit_original["cap"]
+		s.join = _edit_original["join"]
+		s.line_count = _edit_original["line_count"]
+		s.line_gap = _edit_original["line_gap"]
 		_resolve_to_edges(id)
 	_panel.refresh(library)
 	_panel.set_active(_ctx.border_style)
@@ -208,6 +279,12 @@ func _resolve_to_edges(id: int) -> void:
 			e.roughness = s.roughness
 			e.bowing = s.bowing
 			e.sketch_passes = s.sketch_passes
+			e.dash_length = s.dash_length
+			e.dash_gap = s.dash_gap
+			e.cap = s.cap
+			e.join = s.join
+			e.line_count = s.line_count
+			e.line_gap = s.line_gap
 	_ctx.doc.emit_changed()
 	if _ctx.border_style == id:
 		_ctx.stroke_color = s.color
@@ -215,6 +292,12 @@ func _resolve_to_edges(id: int) -> void:
 		_ctx.roughness = s.roughness
 		_ctx.bowing = s.bowing
 		_ctx.sketch_passes = s.sketch_passes
+		_ctx.dash_length = s.dash_length
+		_ctx.dash_gap = s.dash_gap
+		_ctx.cap = s.cap
+		_ctx.join = s.join
+		_ctx.line_count = s.line_count
+		_ctx.line_gap = s.line_gap
 
 
 ## _saver's flush action.

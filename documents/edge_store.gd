@@ -9,10 +9,13 @@ var _next_id: int = 1
 
 
 func add(a: int, b: int, layer: int, stroke: Color, width: int, style: int = -1,
-		roughness: float = 0.0, bowing: float = 0.0, sketch_passes: int = 1) -> int:
+		roughness: float = 0.0, bowing: float = 0.0, sketch_passes: int = 1,
+		dash_length: float = 0.0, dash_gap: float = 0.0, cap: int = StrokeRibbon.Cap.ROUND,
+		join: int = StrokeRibbon.Join.ROUND, line_count: int = 1, line_gap: float = 0.0) -> int:
 	var id := _next_id
 	_next_id += 1
-	_edges[id] = EdgeData.new(a, b, layer, stroke, width, style, roughness, bowing, sketch_passes)
+	_edges[id] = EdgeData.new(a, b, layer, stroke, width, style, roughness, bowing, sketch_passes,
+		dash_length, dash_gap, cap, join, line_count, line_gap)
 	return id
 
 

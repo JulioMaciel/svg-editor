@@ -2,8 +2,8 @@ extends "res://tests/framework/node_test_case.gd"
 ## ColorEditPopup: resolves each session to exactly one outcome — Esc -> edit_cancelled, Enter ->
 ## color_committed, clicking outside (plain hide) -> color_committed; and relays picker changes as
 ## color_previewed. edit_border() sessions resolve to border_committed/border_cancelled instead,
-## with a width field alongside the color. (Actual popup rendering/input routing is exercised by
-## running the EXE.)
+## with width/sketch/dash/cap/join/lines fields alongside the color, and a texture-recipe swatch
+## picker. (Actual popup rendering/input routing is exercised by running the EXE.)
 
 
 func _key(code: int) -> InputEventKey:
@@ -11,6 +11,10 @@ func _key(code: int) -> InputEventKey:
 	k.keycode = code
 	k.pressed = true
 	return k
+
+
+func _open_border(p: ColorEditPopup) -> void:
+	p.edit_border("Outline", Color.RED, 4, 0.0, 0.0, 1, 0.0, 0.0, StrokeRibbon.Cap.ROUND, StrokeRibbon.Join.ROUND, 1, 0.0)
 
 
 func test_esc_cancels() -> void:
@@ -61,13 +65,19 @@ func test_picker_change_relays_as_preview() -> void:
 func test_edit_border_seeds_name_color_width_and_sketch_fields() -> void:
 	var p := ColorEditPopup.new()
 	_mount(p)
-	p.edit_border("Outline", Color.RED, 4, 0.3, 0.1, 2)
+	p.edit_border("Outline", Color.RED, 4, 0.3, 0.1, 2, 5.0, 3.0, StrokeRibbon.Cap.SQUARE, StrokeRibbon.Join.BEVEL, 2, 4.0)
 	assert_eq(p._name.text, "Outline")
 	assert_eq(p.current(), Color.RED)
 	assert_eq(int(p._width.value), 4)
 	assert_eq(p._roughness.value, 0.3)
 	assert_eq(p._bowing.value, 0.1)
 	assert_eq(int(p._passes.value), 2)
+	assert_eq(p._dash_length.value, 5.0)
+	assert_eq(p._dash_gap.value, 3.0)
+	assert_eq(int(p._line_count.value), 2)
+	assert_eq(p._line_gap.value, 4.0)
+	assert_true(p._cap_buttons[StrokeRibbon.Cap.SQUARE].button_pressed)
+	assert_true(p._join_buttons[StrokeRibbon.Join.BEVEL].button_pressed)
 
 
 func test_edit_border_enter_commits_as_border_committed_not_color_committed() -> void:
@@ -75,13 +85,15 @@ func test_edit_border_enter_commits_as_border_committed_not_color_committed() ->
 	_mount(p)
 	var border_got: Array = []
 	var color_committed := [false]
-	p.border_committed.connect(func(n: String, c: Color, w: int, r: float, b: float, passes: int) -> void:
-		border_got.append([n, c, w, r, b, passes]))
+	p.border_committed.connect(func(n: String, c: Color, w: int, r: float, b: float, passes: int,
+			dash_length: float, dash_gap: float, cap: int, join: int, line_count: int, line_gap: float) -> void:
+		border_got.append([n, c, w, r, b, passes, dash_length, dash_gap, cap, join, line_count, line_gap]))
 	p.color_committed.connect(func(_c: Color) -> void: color_committed[0] = true)
-	p.edit_border("Outline", Color.RED, 4, 0.0, 0.0, 1)
+	_open_border(p)
 	p._name.text = "Thick Outline"
 	p._on_window_input(_key(KEY_ENTER))
-	assert_eq(border_got, [["Thick Outline", Color.RED, 4, 0.0, 0.0, 1]])
+	assert_eq(border_got, [["Thick Outline", Color.RED, 4, 0.0, 0.0, 1, 0.0, 0.0,
+		StrokeRibbon.Cap.ROUND, StrokeRibbon.Join.ROUND, 1, 0.0]])
 	assert_false(color_committed[0])
 
 
@@ -92,7 +104,7 @@ func test_edit_border_esc_cancels_as_border_cancelled() -> void:
 	var edit_cancelled := [false]
 	p.border_cancelled.connect(func() -> void: border_cancelled[0] = true)
 	p.edit_cancelled.connect(func() -> void: edit_cancelled[0] = true)
-	p.edit_border("Outline", Color.RED, 4, 0.0, 0.0, 1)
+	_open_border(p)
 	p._on_window_input(_key(KEY_ESCAPE))
 	assert_true(border_cancelled[0])
 	assert_false(edit_cancelled[0])
@@ -103,7 +115,7 @@ func test_width_spinbox_change_relays_as_width_previewed() -> void:
 	_mount(p)
 	var got: Array[int] = []
 	p.width_previewed.connect(func(w: int) -> void: got.append(w))
-	p.edit_border("Outline", Color.RED, 4, 0.0, 0.0, 1)
+	_open_border(p)
 	p._on_width_changed(9.0)
 	assert_eq(got, [9])
 
@@ -113,9 +125,83 @@ func test_roughness_slider_change_relays_as_sketch_previewed() -> void:
 	_mount(p)
 	var got: Array = []
 	p.sketch_previewed.connect(func(r: float, b: float, passes: int) -> void: got.append([r, b, passes]))
-	p.edit_border("Outline", Color.RED, 4, 0.0, 0.0, 1)
+	_open_border(p)
 	p._roughness.value = 0.5
 	assert_eq(got, [[0.5, 0.0, 1]])
+
+
+func test_cap_button_toggle_relays_as_cap_previewed() -> void:
+	var p := ColorEditPopup.new()
+	_mount(p)
+	var got: Array[int] = []
+	p.cap_previewed.connect(func(cap: int) -> void: got.append(cap))
+	_open_border(p)
+	p._cap_buttons[StrokeRibbon.Cap.SQUARE].button_pressed = true
+	assert_eq(got, [StrokeRibbon.Cap.SQUARE])
+
+
+func test_join_button_toggle_relays_as_join_previewed() -> void:
+	var p := ColorEditPopup.new()
+	_mount(p)
+	var got: Array[int] = []
+	p.join_previewed.connect(func(join: int) -> void: got.append(join))
+	_open_border(p)
+	p._join_buttons[StrokeRibbon.Join.MITER].button_pressed = true
+	assert_eq(got, [StrokeRibbon.Join.MITER])
+
+
+func test_dash_spinbox_change_relays_as_dash_previewed() -> void:
+	var p := ColorEditPopup.new()
+	_mount(p)
+	var got: Array = []
+	p.dash_previewed.connect(func(dash_length: float, dash_gap: float) -> void: got.append([dash_length, dash_gap]))
+	_open_border(p)
+	p._dash_length.value = 6.0
+	assert_eq(got, [[6.0, 0.0]])
+
+
+func test_lines_spinbox_change_relays_as_lines_previewed() -> void:
+	var p := ColorEditPopup.new()
+	_mount(p)
+	var got: Array = []
+	p.lines_previewed.connect(func(line_count: int, line_gap: float) -> void: got.append([line_count, line_gap]))
+	_open_border(p)
+	p._line_count.value = 3
+	assert_eq(got, [[3, 0.0]])
+
+
+func test_dash_preset_dashed_seeds_length_and_gap_from_width() -> void:
+	var p := ColorEditPopup.new()
+	_mount(p)
+	_open_border(p)
+	p._on_dash_preset_selected(1)  # Dashed
+	assert_eq(p._dash_length.value, 12.0)  # width(4) * 3
+	assert_eq(p._dash_gap.value, 8.0)  # width(4) * 2
+
+
+func test_texture_swatch_click_sets_picker_color_to_marker() -> void:
+	var p := ColorEditPopup.new()
+	_mount(p)
+	var library := TextureLibrary.new()
+	var marker := Color(0.4, 0.6, 0.2, 1.0)
+	library.add("Fence", marker)
+	p.set_texture_resolver(library, null)
+	var got: Array[Color] = []
+	p.color_previewed.connect(func(c: Color) -> void: got.append(c))
+	_open_border(p)
+	# Swatch order: "None" first, then one per recipe.
+	var swatch: Button = p._texture_row.get_child(1)
+	swatch.pressed.emit()
+	assert_eq(p.current(), marker)
+	assert_eq(got, [marker] as Array[Color])
+
+
+func test_set_texture_resolver_is_safe_with_null_args() -> void:
+	var p := ColorEditPopup.new()
+	_mount(p)
+	p.set_texture_resolver(null, null)
+	_open_border(p)
+	assert_true(true)
 
 
 func test_plain_edit_after_border_session_emits_color_committed_not_border() -> void:
@@ -123,7 +209,9 @@ func test_plain_edit_after_border_session_emits_color_committed_not_border() -> 
 	_mount(p)
 	var border_got := [false]
 	var color_got: Array[Color] = []
-	p.border_committed.connect(func(_n: String, _c: Color, _w: int, _r: float, _b: float, _passes: int) -> void: border_got[0] = true)
+	p.border_committed.connect(func(_n: String, _c: Color, _w: int, _r: float, _b: float, _passes: int,
+			_dash_length: float, _dash_gap: float, _cap: int, _join: int, _line_count: int, _line_gap: float) -> void:
+		border_got[0] = true)
 	p.color_committed.connect(func(c: Color) -> void: color_got.append(c))
 	p.edit(Color.BLUE)  # back to plain fill-recolor mode after a previous edit_border() call
 	p._on_window_input(_key(KEY_ENTER))

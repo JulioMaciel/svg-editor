@@ -22,6 +22,12 @@ var style: int = -1  # BorderStyle id this edge is linked to, or -1 for an unlin
 var roughness: float = 0.0  # resolved cache of the linked style's hand-drawn jitter (0 = solid)
 var bowing: float = 0.0  # resolved cache of the linked style's bend amount
 var sketch_passes: int = 1  # resolved cache of the linked style's stroke-pass count
+var dash_length: float = 0.0  # resolved cache of the linked style's dash length (px), 0 = solid
+var dash_gap: float = 0.0  # resolved cache of the linked style's dash gap (px)
+var cap: int = StrokeRibbon.Cap.ROUND  # resolved cache of the linked style's stroke cap
+var join: int = StrokeRibbon.Join.ROUND  # resolved cache of the linked style's stroke join
+var line_count: int = 1  # resolved cache of the linked style's parallel-line count
+var line_gap: float = 0.0  # resolved cache of the linked style's parallel-line gap (px)
 var curve: int = CurveKind.STRAIGHT
 var cp1: Vector2 = Vector2.ZERO
 var cp2: Vector2 = Vector2.ZERO
@@ -29,7 +35,9 @@ var mirror_of: int = -1  # Mirror mode: master edge id this is a live slave copy
 
 
 func _init(p_a: int = 0, p_b: int = 0, p_layer: int = 0, p_stroke: Color = Color.WHITE, p_width: int = 1,
-		p_style: int = -1, p_roughness: float = 0.0, p_bowing: float = 0.0, p_sketch_passes: int = 1) -> void:
+		p_style: int = -1, p_roughness: float = 0.0, p_bowing: float = 0.0, p_sketch_passes: int = 1,
+		p_dash_length: float = 0.0, p_dash_gap: float = 0.0, p_cap: int = StrokeRibbon.Cap.ROUND,
+		p_join: int = StrokeRibbon.Join.ROUND, p_line_count: int = 1, p_line_gap: float = 0.0) -> void:
 	a = p_a
 	b = p_b
 	layer = p_layer
@@ -39,6 +47,12 @@ func _init(p_a: int = 0, p_b: int = 0, p_layer: int = 0, p_stroke: Color = Color
 	roughness = p_roughness
 	bowing = p_bowing
 	sketch_passes = p_sketch_passes
+	dash_length = p_dash_length
+	dash_gap = p_dash_gap
+	cap = p_cap
+	join = p_join
+	line_count = p_line_count
+	line_gap = p_line_gap
 
 
 func has_vertex(v: int) -> bool:
@@ -51,6 +65,14 @@ func is_curved() -> bool:
 
 func is_sketchy() -> bool:
 	return roughness > 0.0 or bowing > 0.0
+
+
+func is_dashed() -> bool:
+	return dash_length > 0.0 and dash_gap > 0.0
+
+
+func is_multi_line() -> bool:
+	return line_count > 1
 
 
 ## Cycles STRAIGHT -> QUAD -> CUBIC -> STRAIGHT. Leaves cp1/cp2 untouched — a fresh edge's are
@@ -69,6 +91,17 @@ func to_json() -> Dictionary:
 		d["bowing"] = bowing
 	if sketch_passes != 1:
 		d["sketch_passes"] = sketch_passes
+	if dash_length != 0.0 or dash_gap != 0.0:
+		d["dash_length"] = dash_length
+		d["dash_gap"] = dash_gap
+	if cap != StrokeRibbon.Cap.ROUND:
+		d["cap"] = cap
+	if join != StrokeRibbon.Join.ROUND:
+		d["join"] = join
+	if line_count != 1:
+		d["line_count"] = line_count
+	if line_gap != 0.0:
+		d["line_gap"] = line_gap
 	if curve != CurveKind.STRAIGHT:
 		d["curve"] = curve
 		d["cp1"] = [cp1.x, cp1.y]
@@ -88,7 +121,13 @@ static func from_json(d: Dictionary) -> EdgeData:
 		int(d.get("style", -1)),
 		float(d.get("roughness", 0.0)),
 		float(d.get("bowing", 0.0)),
-		int(d.get("sketch_passes", 1)))
+		int(d.get("sketch_passes", 1)),
+		float(d.get("dash_length", 0.0)),
+		float(d.get("dash_gap", 0.0)),
+		int(d.get("cap", StrokeRibbon.Cap.ROUND)),
+		int(d.get("join", StrokeRibbon.Join.ROUND)),
+		int(d.get("line_count", 1)),
+		float(d.get("line_gap", 0.0)))
 	e.curve = int(d.get("curve", CurveKind.STRAIGHT))
 	var cp1_arr: Array = d.get("cp1", [0.0, 0.0])
 	var cp2_arr: Array = d.get("cp2", [0.0, 0.0])
