@@ -1126,19 +1126,20 @@ func _draw_sketchy_edge(e: EdgeData, eid: int, a: Vector2, b: Vector2, color: Co
 		draw_polyline(screen_pts, color, width)
 
 
-## True when `e` needs the (more expensive) ribbon-polygon draw path — dashed, multi-line, or its
-## resolved stroke color matches a registered texture marker — rather than the plain draw_line/
-## draw_polyline/sketchy fast path every other (i.e. every pre-existing) edge still takes.
+## True when `e` needs the (more expensive) ribbon-polygon draw path — dashed or multi-line —
+## rather than the plain draw_line/draw_polyline/sketchy fast path every other (i.e. every
+## pre-existing) edge still takes. Borders no longer support texture patterns (removed — see
+## CLAUDE.md "Border styles"); textured faces are unrelated and still use `_texture_library`/
+## `_texture_baker` (see `_draw_face_fill`).
 func _edge_needs_ribbon(e: EdgeData) -> bool:
-	return e.is_dashed() or e.is_multi_line() or (_texture_library != null and _texture_library.recipe_for_color(e.stroke) != null)
+	return e.is_dashed() or e.is_multi_line()
 
 
-## Textured/dashed/multi-line stroke rendering: same base-points pipeline as `_draw_sketchy_edge`
+## Dashed/multi-line stroke rendering: same base-points pipeline as `_draw_sketchy_edge`
 ## (sketch-perturbed if applicable), then per pass: `line_count` centered parallel offsets
-## (StrokeRibbon.offset), each dash-split (DashSplitter.split), each resulting "on" segment drawn
-## either as a flat polyline or — when the resolved stroke color matches a registered texture
-## marker and a bake is ready — a filled ribbon polygon UV-mapped via `_face_uvs` (unchanged; it's
-## already a pure function of screen-space points, world-anchored exactly like a textured face).
+## (StrokeRibbon.offset), each dash-split (DashSplitter.split), each resulting "on" segment filled
+## as a cap/join-aware ribbon polygon (StrokeRibbon.build_polygon) — not a plain draw_polyline,
+## since Godot's polyline draw has no cap/join control, and cap/join are this style's whole point.
 func _draw_ribbon_edge(e: EdgeData, eid: int, a: Vector2, b: Vector2, color: Color, width: float) -> void:
 	var source_e := e
 	var source_id := eid
@@ -1150,8 +1151,6 @@ func _draw_ribbon_edge(e: EdgeData, eid: int, a: Vector2, b: Vector2, color: Col
 			source_id = e.mirror_of
 			reflect = true
 	var base := _edge_world_points(source_e, a.distance_to(b))
-	var recipe: TextureRecipe = _texture_library.recipe_for_color(e.stroke) if _texture_library != null else null
-	var tex: Texture2D = _texture_baker.get_texture(recipe) if recipe != null and _texture_baker != null else null
 	var line_count := maxi(1, e.line_count)
 	for pass_pts in SketchStroke.passes(base, source_e.roughness, source_e.bowing, source_e.sketch_passes, source_id):
 		var screen_pts := PackedVector2Array()
@@ -1165,10 +1164,9 @@ func _draw_ribbon_edge(e: EdgeData, eid: int, a: Vector2, b: Vector2, color: Col
 			var offset_dist := (float(k) - float(line_count - 1) * 0.5) * e.line_gap * _zoom
 			var offset_pts := StrokeRibbon.offset(screen_pts, offset_dist)
 			for seg in DashSplitter.split(offset_pts, e.dash_length * _zoom, e.dash_gap * _zoom):
-				if recipe != null and tex != null:
-					var poly := StrokeRibbon.build_polygon(seg, width, e.cap, e.join)
-					if poly.size() >= 3:
-						draw_colored_polygon(poly, Color.WHITE, _face_uvs(poly, recipe), tex)
+				var poly := StrokeRibbon.build_polygon(seg, width, e.cap, e.join)
+				if poly.size() >= 3:
+					draw_colored_polygon(poly, color)
 				else:
 					draw_polyline(seg, color, width)
 

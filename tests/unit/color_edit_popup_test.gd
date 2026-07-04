@@ -2,8 +2,8 @@ extends "res://tests/framework/node_test_case.gd"
 ## ColorEditPopup: resolves each session to exactly one outcome — Esc -> edit_cancelled, Enter ->
 ## color_committed, clicking outside (plain hide) -> color_committed; and relays picker changes as
 ## color_previewed. edit_border() sessions resolve to border_committed/border_cancelled instead,
-## with width/sketch/dash/cap/join/lines fields alongside the color, and a texture-recipe swatch
-## picker. (Actual popup rendering/input routing is exercised by running the EXE.)
+## with width/sketch/dash/cap/join/lines fields alongside the color, plus a "Delete style" button
+## (border_delete_requested). (Actual popup rendering/input routing is exercised by running the EXE.)
 
 
 func _key(code: int) -> InputEventKey:
@@ -177,31 +177,6 @@ func test_dash_preset_dashed_seeds_length_and_gap_from_width() -> void:
 	p._on_dash_preset_selected(1)  # Dashed
 	assert_eq(p._dash_length.value, 12.0)  # width(4) * 3
 	assert_eq(p._dash_gap.value, 8.0)  # width(4) * 2
-
-
-func test_texture_swatch_click_sets_picker_color_to_marker() -> void:
-	var p := ColorEditPopup.new()
-	_mount(p)
-	var library := TextureLibrary.new()
-	var marker := Color(0.4, 0.6, 0.2, 1.0)
-	library.add("Fence", marker)
-	p.set_texture_resolver(library, null)
-	var got: Array[Color] = []
-	p.color_previewed.connect(func(c: Color) -> void: got.append(c))
-	_open_border(p)
-	# Swatch order: "None" first, then one per recipe.
-	var swatch: Button = p._texture_row.get_child(1)
-	swatch.pressed.emit()
-	assert_eq(p.current(), marker)
-	assert_eq(got, [marker] as Array[Color])
-
-
-func test_set_texture_resolver_is_safe_with_null_args() -> void:
-	var p := ColorEditPopup.new()
-	_mount(p)
-	p.set_texture_resolver(null, null)
-	_open_border(p)
-	assert_true(true)
 
 
 func test_delete_button_hidden_in_plain_edit_mode() -> void:

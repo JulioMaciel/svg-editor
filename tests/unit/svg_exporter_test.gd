@@ -211,32 +211,6 @@ func test_multi_line_edge_emits_two_parallel_paths() -> void:
 	assert_eq(svg.count("<path"), 2)
 
 
-func test_textured_edge_exports_filled_polygon_with_marker_color() -> void:
-	var doc := _square_doc()
-	var v1 := doc.vertices.add(Vector2i(0, 0))
-	var v2 := doc.vertices.add(Vector2i(4, 0))
-	var marker := Color(0.3, 0.5, 0.7, 1.0)
-	doc.edges.add(v1, v2, doc.layers.order()[0], marker, 2)
-	var library := TextureLibrary.new()
-	library.add("Fence", marker)
-	var svg := SvgExporter.to_svg(doc, library)
-	assert_false(svg.contains("<line"))
-	assert_contains(svg, "<polygon")
-	assert_contains(svg, 'fill="%s"' % ("#" + marker.to_html(false)))
-
-
-func test_non_matching_texture_library_leaves_edge_as_line() -> void:
-	var doc := _square_doc()
-	var v1 := doc.vertices.add(Vector2i(0, 0))
-	var v2 := doc.vertices.add(Vector2i(4, 0))
-	doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 2)
-	var library := TextureLibrary.new()
-	library.add("Fence", Color(0.3, 0.5, 0.7, 1.0))  # doesn't match Color.BLACK
-	var svg := SvgExporter.to_svg(doc, library)
-	assert_contains(svg, "<line")
-	assert_false(svg.contains("<polygon"))
-
-
 func test_curved_faces_flag_emits_path_walking_boundary() -> void:
 	var doc := _square_doc()
 	doc.curved_faces = true

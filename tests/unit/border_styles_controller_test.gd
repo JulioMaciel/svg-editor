@@ -1,9 +1,8 @@
 extends "res://tests/framework/node_test_case.gd"
-## BorderStylesController: preview/commit/cancel round-trips carry the new dash/cap/join/lines
-## fields through to linked edges exactly like the pre-existing sketch fields; setup() is safe to
-## call with texture_library/texture_baker both null (mirrors CanvasView.set_texture_resolver's own
-## null-safety convention). Uses an isolated Settings config (node_test_case) AND a throwaway
-## library path (never the real stronghold border_styles.json).
+## BorderStylesController: preview/commit/cancel round-trips carry the dash/cap/join/lines fields
+## through to linked edges exactly like the pre-existing sketch fields. Uses an isolated Settings
+## config (node_test_case) AND a throwaway library path (never the real stronghold
+## border_styles.json).
 
 const _TEST_LIB_PATH := "user://test_border_styles_controller_library.json"
 
@@ -33,7 +32,7 @@ func _make() -> Dictionary:
 	return {"ctx": ctx, "doc": doc, "eid": eid, "ctl": ctl}
 
 
-func test_setup_is_safe_with_null_texture_resolver() -> void:
+func test_setup_populates_library() -> void:
 	var s := _make()
 	var ctl: BorderStylesController = s["ctl"]
 	assert_not_null(ctl.library)

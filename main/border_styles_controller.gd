@@ -17,8 +17,6 @@ var _popup: ColorEditPopup
 var _apply: BorderApplySession
 var _editing_id := -1
 var _edit_original: Dictionary = {}  # pre-edit snapshot so Esc can roll the style back
-var _texture_library: TextureLibrary
-var _texture_baker: TextureBaker
 
 
 func _init(autosave_delay_sec: float) -> void:
@@ -30,15 +28,10 @@ func _init(autosave_delay_sec: float) -> void:
 
 ## Wires the Borders dock + the controller's own popup (parented under `popup_host`), then restores
 ## the persisted active style. Call once ctx carries the doc/selection and the dock exists.
-## `texture_library`/`texture_baker` (the game-wide Texturized-colors resources) let the popup show
-## a texture-recipe swatch picker and the dock preview bake a matched recipe's pattern.
-func setup(ctx: ToolContext, panel: BordersPanel, popup_host: Node,
-		texture_library: TextureLibrary = null, texture_baker: TextureBaker = null) -> void:
+func setup(ctx: ToolContext, panel: BordersPanel, popup_host: Node) -> void:
 	_ctx = ctx
 	_apply = BorderApplySession.new(ctx)
 	_panel = panel
-	_texture_library = texture_library
-	_texture_baker = texture_baker
 	_popup = ColorEditPopup.new()
 	popup_host.add_child(_popup)
 	_popup.color_previewed.connect(_on_color_preview)
@@ -51,8 +44,6 @@ func setup(ctx: ToolContext, panel: BordersPanel, popup_host: Node,
 	_popup.border_committed.connect(_on_committed)
 	_popup.border_cancelled.connect(_on_cancelled)
 	_popup.border_delete_requested.connect(_on_delete_from_popup)
-	_popup.set_texture_resolver(_texture_library, _texture_baker)
-	_panel.set_texture_resolver(_texture_library, _texture_baker)
 	panel.refresh(library)
 	panel.style_selected.connect(_on_style_selected)
 	panel.style_edit_requested.connect(open_editor)

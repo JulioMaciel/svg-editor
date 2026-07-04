@@ -5,6 +5,42 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-04 (5) — Fix: border style editor's double scrollbar; removed border texture-swatch picker
+
+User reported the border style editor popup (`ColorEditPopup.edit_border`) still looked broken —
+both a vertical *and* horizontal scrollbar. Root cause: its `ScrollContainer` defaulted to
+`SCROLL_MODE_AUTO` on both axes, and the texture-recipe swatch row (one fixed-size `Button` per
+registered texture, unwrapped `HBoxContainer`) grew wider than the popup's fixed 320px width once a
+library had more than a handful of recipes, triggering the horizontal bar. Fixed the container
+directly (`scroll.horizontal_scroll_mode = SCROLL_MODE_DISABLED`, same fix `TexturePanel` already
+uses for the identical reason) — vertical-only, content stretches to the popup's width instead.
+
+User also asked to drop the ability to put a procedural texture pattern on a border at all (the
+swatch-picker row was the single biggest source of the overflow, and nobody had asked for the
+feature since it shipped earlier today — see 2026-07-04 (3)). Removed end to end:
+- `ColorEditPopup`: deleted the texture-swatch row, `set_texture_resolver`, `_refresh_texture_
+  swatches`, `_update_texture_swatch_highlight`, `_on_texture_baked`, and `_StylePreview`'s
+  `recipe`/`texture`/`tiling` fields.
+- `BordersPanel`: deleted `set_texture_resolver`/`_on_texture_baked` and `_Preview`'s
+  `library`/`baker` fields — a row's line-preview is always a flat/sketchy/dashed line now.
+- `BorderStylesController.setup()` dropped its `texture_library`/`texture_baker` params entirely.
+- `CanvasView._edge_needs_ribbon`/`_draw_ribbon_edge` no longer check `_texture_library` for edges
+  (faces are unaffected — `_draw_face_fill` still does). `SvgExporter._edge_svg`/`_ribbon_edge_svg`
+  dropped their `texture_library`/`recipe` params and the marker-color `<polygon>` branch entirely;
+  `SvgExporter.to_svg`/`SvgWriter.write` lost their now-fully-dead `texture_library` param.
+
+Bug found while doing that cleanup: with the texture branch gone, `_draw_ribbon_edge` (and its
+`BordersPanel`/`ColorEditPopup` preview twins) fell back to a plain `draw_polyline` for the
+non-textured case — which never applied `cap`/`join` at all (Godot's polyline draw has no cap/join
+concept). That meant Cap/Join were already *dead controls* before today: the only path that ever
+rendered them via `StrokeRibbon.build_polygon` (the one geometry actually cap/join-aware) was gated
+behind "and a texture is picked." Fixed by always building the ribbon polygon once in the
+dashed/multi-line path, dropping the texture condition — cap/join now render in canvas preview, the
+Borders dock row preview, and the style editor's live preview, matching what already exported
+correctly to SVG.
+
+---
+
 ## 2026-07-04 (4) — Fix: Borders dock delete button flicker; moved delete into the style editor popup
 
 User reported the Borders dock's row-level ✕ (hover-reveal delete) flickered on hover and its click

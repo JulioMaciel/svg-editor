@@ -9,9 +9,7 @@ extends PopupPanel
 ## Dragging the picker emits `color_previewed`; dragging the width spinbox emits `width_previewed`;
 ## dragging the roughness/bowing sliders or the passes spinbox emits `sketch_previewed`; picking a
 ## cap/join/dash-preset/line-count emits `cap_previewed`/`join_previewed`/`dash_previewed`/
-## `lines_previewed` (the caller live-applies all of these, no undo); clicking a texture-recipe
-## swatch just sets the color picker to that recipe's marker color, riding the existing
-## `color_previewed` wiring unchanged — see CLAUDE.md "Textured Borders". Clicking outside the
+## `lines_previewed` (the caller live-applies all of these, no undo). Clicking outside the
 ## popup or pressing Enter commits — `edit()` sessions emit `color_committed`, `edit_border()`
 ## sessions emit `border_committed` instead; Esc cancels (`edit_cancelled` / `border_cancelled`, the
 ## caller rolls back). Exactly one committed/cancelled signal fires per session, matching the mode
@@ -37,8 +35,6 @@ signal border_delete_requested
 
 enum { PENDING, CONFIRM, CANCEL, DELETE }
 
-const SWATCH := 28
-const _NONE_COLOR := Color(0.2, 0.2, 0.2, 1.0)
 const _COLOR_DANGER := Color("e57373")
 const _DASH_SOLID := 0
 const _DASH_DASHED := 1
@@ -68,13 +64,7 @@ var _line_count := SpinBox.new()
 var _line_gap := HSlider.new()
 var _lines_row: Control
 var _line_gap_row: Control
-var _texture_row := HBoxContainer.new()
-var _texture_row_container: Control
-var _texture_buttons: Dictionary[int, Button] = {}
-var _none_button: Button
 var _style_preview := _StylePreview.new()
-var _texture_library: TextureLibrary
-var _texture_baker: TextureBaker
 var _delete_btn := Button.new()
 var _result: int = PENDING
 var _border_mode := false
@@ -97,6 +87,10 @@ func _ready() -> void:
 	wrap_controls = false
 	var scroll := ScrollContainer.new()
 	scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	# Vertical-only — otherwise a wide child (the style preview) triggers a spurious horizontal
+	# scrollbar alongside the (expected, content-driven) vertical one. Mirrors TexturePanel's own
+	# ScrollContainer, same reasoning.
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	var box := VBoxContainer.new()
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_name.placeholder_text = "Style name"
@@ -212,15 +206,6 @@ func _ready() -> void:
 	box.add_child(line_gap_row)
 	_line_gap_row = line_gap_row
 
-	var texture_container := VBoxContainer.new()
-	var texture_label := Label.new()
-	texture_label.text = "Texture"
-	texture_container.add_child(texture_label)
-	texture_container.add_child(_texture_row)
-	texture_container.visible = false
-	box.add_child(texture_container)
-	_texture_row_container = texture_container
-
 	_style_preview.visible = false
 	box.add_child(_style_preview)
 
@@ -252,78 +237,6 @@ func _labeled_row(text: String, control: Control) -> Control:
 	return row
 
 
-## Wires the game-wide TextureLibrary/TextureBaker so the border editor can show a texture-recipe
-## swatch picker — clicking a swatch sets the color picker to that recipe's marker color (mirrors
-## how a face's fill becomes texturized purely by color match; no separate "linked" field exists).
-func set_texture_resolver(library: TextureLibrary, baker: TextureBaker) -> void:
-	if _texture_baker != null and _texture_baker.baked.is_connected(_on_texture_baked):
-		_texture_baker.baked.disconnect(_on_texture_baked)
-	_texture_library = library
-	_texture_baker = baker
-	if _texture_baker != null:
-		_texture_baker.baked.connect(_on_texture_baked)
-
-
-func _on_texture_baked(recipe_id: int) -> void:
-	var thumb: TiledPreviewRect = _texture_buttons[recipe_id].get_child(0) if _texture_buttons.has(recipe_id) else null
-	if thumb != null and _texture_library != null:
-		var r := _texture_library.get_recipe(recipe_id)
-		if r != null:
-			thumb.set_texture(_texture_baker.get_texture(r))
-	_sync_preview()
-
-
-func _refresh_texture_swatches() -> void:
-	for c in _texture_row.get_children():
-		c.queue_free()
-	_texture_buttons.clear()
-	_none_button = null
-	if _texture_library == null:
-		_texture_row_container.visible = false
-		return
-	_texture_row_container.visible = true
-	var none_btn := Button.new()
-	none_btn.text = "None"
-	none_btn.focus_mode = Control.FOCUS_NONE
-	none_btn.custom_minimum_size = Vector2(SWATCH * 2, SWATCH)
-	none_btn.pressed.connect(func() -> void:
-		_picker.color = _NONE_COLOR
-		_on_picker_changed(_NONE_COLOR))
-	_texture_row.add_child(none_btn)
-	_none_button = none_btn
-	for r in _texture_library.recipes():
-		var btn := Button.new()
-		btn.flat = true
-		btn.focus_mode = Control.FOCUS_NONE
-		btn.custom_minimum_size = Vector2(SWATCH, SWATCH)
-		btn.tooltip_text = r.name
-		var thumb := TiledPreviewRect.new(SWATCH)
-		thumb.fallback = r.marker_color
-		if _texture_baker != null:
-			var tex := _texture_baker.get_texture(r)
-			if tex != null:
-				thumb.set_texture(tex)
-		thumb.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		btn.add_child(thumb)
-		var marker := r.marker_color
-		btn.pressed.connect(func() -> void:
-			_picker.color = marker
-			_on_picker_changed(marker))
-		_texture_row.add_child(btn)
-		_texture_buttons[r.id] = btn
-	_update_texture_swatch_highlight()
-
-
-func _update_texture_swatch_highlight() -> void:
-	if _texture_library == null:
-		return
-	var recipe := _texture_library.recipe_for_color(_picker.color)
-	for rid in _texture_buttons:
-		_texture_buttons[rid].modulate = ThemeProvider.COLOR_ACCENT if (recipe != null and recipe.id == rid) else Color.WHITE
-	if _none_button != null:
-		_none_button.modulate = ThemeProvider.COLOR_ACCENT if recipe == null else Color.WHITE
-
-
 ## Opens the editor seeded with `start`, anchored at `at` (a global screen position — the
 ## middle-click/stop-click that triggered this) and clamped to the screen; `at` left at its
 ## sentinel default centers the popup instead. Plain fill/stroke color recolor (no width/name/
@@ -340,15 +253,14 @@ func edit(start: Color, at: Vector2 = Vector2(-1, -1)) -> void:
 	_dash_custom_row.visible = false
 	_lines_row.visible = false
 	_line_gap_row.visible = false
-	_texture_row_container.visible = false
 	_style_preview.visible = false
 	_result = PENDING
 	_picker.color = start
 	_popup_sized(at)
 
 
-## Opens the editor in border-style mode: name/width/sketch/cap/join/dash/lines/texture controls
-## shown alongside the color picker and a live style-sample preview.
+## Opens the editor in border-style mode: name/width/sketch/cap/join/dash/lines controls shown
+## alongside the color picker and a live style-sample preview.
 func edit_border(start_name: String, start_color: Color, start_width: int,
 		start_roughness: float, start_bowing: float, start_passes: int,
 		start_dash_length: float, start_dash_gap: float, start_cap: int, start_join: int,
@@ -362,7 +274,6 @@ func edit_border(start_name: String, start_color: Color, start_width: int,
 	_join_row.visible = true
 	_dash_row.visible = true
 	_lines_row.visible = true
-	_texture_row_container.visible = _texture_library != null
 	_style_preview.visible = true
 	_result = PENDING
 	_name.text = start_name
@@ -385,7 +296,6 @@ func edit_border(start_name: String, start_color: Color, start_width: int,
 	_line_count.set_value_no_signal(start_line_count)
 	_line_gap.set_value_no_signal(start_line_gap)
 	_line_gap_row.visible = start_line_count > 1
-	_refresh_texture_swatches()
 	_sync_preview()
 	_popup_sized(at)
 
@@ -409,7 +319,6 @@ func current() -> Color:
 
 func _on_picker_changed(c: Color) -> void:
 	color_previewed.emit(c)
-	_update_texture_swatch_highlight()
 	_sync_preview()
 
 
@@ -483,9 +392,9 @@ func _current_join() -> int:
 	return StrokeRibbon.Join.ROUND
 
 
-## Keeps the live style-sample preview (a synthetic bent stroke exercising cap/join/dash/lines/
-## texture together — a straight edge in this app never has an interior bend to show join on, so
-## this widget draws one on demand) in sync with every control's current value.
+## Keeps the live style-sample preview (a synthetic bent stroke exercising cap/join/dash/lines
+## together — a straight edge in this app never has an interior bend to show join on, so this
+## widget draws one on demand) in sync with every control's current value.
 func _sync_preview() -> void:
 	if not _border_mode:
 		return
@@ -500,14 +409,6 @@ func _sync_preview() -> void:
 	_style_preview.join = _current_join()
 	_style_preview.line_count = int(_line_count.value)
 	_style_preview.line_gap = _line_gap.value
-	if _texture_library != null:
-		var recipe := _texture_library.recipe_for_color(_picker.color)
-		_style_preview.recipe = recipe
-		_style_preview.tiling = recipe.tiling if recipe != null else 32.0
-		_style_preview.texture = _texture_baker.get_texture(recipe) if (recipe != null and _texture_baker != null) else null
-	else:
-		_style_preview.recipe = null
-		_style_preview.texture = null
 	_style_preview.queue_redraw()
 
 
@@ -550,10 +451,10 @@ func _on_hide() -> void:
 		color_committed.emit(_picker.color)  # CONFIRM (Enter) or PENDING (clicked outside)
 
 
-## Synthetic bent (L-shaped) sample stroke run through the exact same offset/dash/ribbon pipeline
-## as CanvasView._draw_ribbon_edge, so cap/join/dash/multi-line/texture are all visible together —
-## a real edge in this app is often a straight 2-point chord with nothing for "join" to act on, so
-## this widget deliberately draws a bend to make that control visible while authoring a style.
+## Synthetic bent (L-shaped) sample stroke run through the exact same offset/dash pipeline as
+## CanvasView._draw_ribbon_edge, so cap/join/dash/multi-line are all visible together — a real edge
+## in this app is often a straight 2-point chord with nothing for "join" to act on, so this widget
+## deliberately draws a bend to make that control visible while authoring a style.
 class _StylePreview extends Control:
 	var color := Color.WHITE
 	var width := 2
@@ -566,9 +467,6 @@ class _StylePreview extends Control:
 	var join := StrokeRibbon.Join.ROUND
 	var line_count := 1
 	var line_gap := 0.0
-	var recipe: TextureRecipe
-	var texture: Texture2D
-	var tiling := 32.0
 
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -584,15 +482,8 @@ class _StylePreview extends Control:
 				var offset_dist := (float(k) - float(lc - 1) * 0.5) * line_gap
 				var offset_pts := StrokeRibbon.offset(pass_pts, offset_dist)
 				for seg in DashSplitter.split(offset_pts, dash_length, dash_gap):
-					if recipe != null:
-						var poly := StrokeRibbon.build_polygon(seg, float(width), cap, join)
-						if poly.size() >= 3:
-							if texture != null:
-								var uvs := PackedVector2Array()
-								for p in poly:
-									uvs.append(p / maxf(tiling, 0.0001))
-								draw_colored_polygon(poly, Color.WHITE, uvs, texture)
-							else:
-								draw_colored_polygon(poly, color)
+					var poly := StrokeRibbon.build_polygon(seg, float(width), cap, join)
+					if poly.size() >= 3:
+						draw_colored_polygon(poly, color)
 					else:
 						draw_polyline(seg, color, float(width))

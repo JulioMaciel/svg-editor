@@ -522,7 +522,7 @@ func _setup_tools() -> void:
 	_ctx.model_changed.connect(_after_model_change)
 	_recolor = RecolorSession.new(_ctx)
 	_gradient_edit = GradientEditSession.new(_ctx)
-	_border_ctl.setup(_ctx, _borders, self, _tex_ws.library, _tex_ws.baker)
+	_border_ctl.setup(_ctx, _borders, self)
 	_tools = ToolController.new(_ctx)
 	_tools.connect_canvas(_canvas)
 	_tools.changed.connect(_refresh_tool_ui)
@@ -673,7 +673,7 @@ func _on_open_path(path: String) -> void:
 
 
 func _on_export_path(path: String) -> void:
-	var err := SvgWriter.write(_doc, path, _tex_ws.library)
+	var err := SvgWriter.write(_doc, path)
 	if err == OK:
 		Settings.set_string(SettingsKeys.SECTION_EXPORT, SettingsKeys.EXPORT_LAST_SUBFOLDER, path.get_base_dir())
 		DebugLog.line("[export] wrote %s" % path)
