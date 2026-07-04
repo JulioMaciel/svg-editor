@@ -36,6 +36,19 @@ func test_remove_node_clears_dangling_connections() -> void:
 	assert_null(g.get_node(uv))
 
 
+func test_disconnect_output_clears_downstream_inputs_only() -> void:
+	var g := TextureGraph.new()
+	var uv := g.add_node(TextureNodeTypes.TYPE_UV)
+	var checker_a := g.add_node(TextureNodeTypes.TYPE_CHECKER)
+	var checker_b := g.add_node(TextureNodeTypes.TYPE_STRIPES)
+	g.connect_input(checker_a, &"uv", uv)
+	g.connect_input(checker_b, &"uv", uv)
+	g.disconnect_output(uv)
+	assert_false(g.get_node(checker_a).inputs.has(&"uv"))
+	assert_false(g.get_node(checker_b).inputs.has(&"uv"))
+	assert_not_null(g.get_node(uv))  # node itself survives, unlike remove_node
+
+
 func test_topo_sort_orders_dependencies_first() -> void:
 	var g := TextureGraph.new()
 	var uv := g.add_node(TextureNodeTypes.TYPE_UV)

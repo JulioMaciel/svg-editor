@@ -75,11 +75,17 @@ func add_node(type: StringName, params: Dictionary = {}, position: Vector2 = Vec
 
 ## Removes a node and any connections that referenced it as a source.
 func remove_node(id: int) -> void:
+	disconnect_output(id)
 	nodes.erase(id)
+
+
+## Clears every other node's input that points at `source_id`, without touching `source_id`'s own
+## inputs or removing it (used standalone by "break all links leaving this pin/node").
+func disconnect_output(source_id: int) -> void:
 	for other_id in nodes:
 		var n: NodeEntry = nodes[other_id]
 		for port in n.inputs.keys().duplicate():
-			if n.inputs[port] == id:
+			if n.inputs[port] == source_id:
 				n.inputs.erase(port)
 
 

@@ -130,6 +130,148 @@ func test_switching_recipes_rewires_connections() -> void:
 	assert_eq(ed._graph_edit.get_connection_list().size(), 2, "A re-wired after switching back")
 
 
+func test_break_link_at_pin_input_disconnects_single_input() -> void:
+	var ed := TextureGraphEditor.new()
+	_mount(ed)
+	var recipe := _blank_recipe(1)
+	ed.load_recipe(recipe, TextureLibrary.new(), null)
+	ed._on_add_node(TextureNodeTypes.TYPE_UV)
+	ed._on_add_node(TextureNodeTypes.TYPE_CHECKER)
+	var graph := recipe.graph
+	var uv_id := graph.find_by_type(TextureNodeTypes.TYPE_UV)
+	var checker_id := graph.find_by_type(TextureNodeTypes.TYPE_CHECKER)
+	ed._on_connection_request("n%d" % uv_id, 0, "n%d" % checker_id, 0)
+	ed._break_link_at_pin("n%d" % checker_id, 0, false)  # checker's "uv" input, port index 0
+	assert_false(graph.get_node(checker_id).inputs.has(&"uv"))
+
+
+func test_break_link_at_pin_output_disconnects_every_downstream_consumer() -> void:
+	var ed := TextureGraphEditor.new()
+	_mount(ed)
+	var recipe := _blank_recipe(1)
+	ed.load_recipe(recipe, TextureLibrary.new(), null)
+	ed._on_add_node(TextureNodeTypes.TYPE_UV)
+	ed._on_add_node(TextureNodeTypes.TYPE_CHECKER)
+	ed._on_add_node(TextureNodeTypes.TYPE_STRIPES)
+	var graph := recipe.graph
+	var uv_id := graph.find_by_type(TextureNodeTypes.TYPE_UV)
+	var checker_id := graph.find_by_type(TextureNodeTypes.TYPE_CHECKER)
+	var stripes_id := graph.find_by_type(TextureNodeTypes.TYPE_STRIPES)
+	ed._on_connection_request("n%d" % uv_id, 0, "n%d" % checker_id, 0)
+	ed._on_connection_request("n%d" % uv_id, 0, "n%d" % stripes_id, 0)
+	ed._break_link_at_pin("n%d" % uv_id, 0, true)  # uv's lone output
+	assert_false(graph.get_node(checker_id).inputs.has(&"uv"))
+	assert_false(graph.get_node(stripes_id).inputs.has(&"uv"))
+
+
+func test_graph_popup_request_on_node_opens_its_context_menu() -> void:
+	var ed := TextureGraphEditor.new()
+	_mount(ed)
+	ed._graph_edit.size = Vector2(800, 600)  # GraphNode.position only syncs from position_offset once laid out
+	var recipe := _blank_recipe(1)
+	ed.load_recipe(recipe, TextureLibrary.new(), null)
+	ed._on_add_node(TextureNodeTypes.TYPE_UV)
+	var uv_id := recipe.graph.find_by_type(TextureNodeTypes.TYPE_UV)
+	var ui: TextureNodeUI = ed._node_uis[uv_id]
+	await _await_frames(3)
+	ed._on_graph_popup_request(ui.position + Vector2(2, 2))
+	assert_eq(ed._context_node_id, uv_id)
+
+
+func test_graph_popup_request_on_empty_space_opens_search_popup_unfiltered() -> void:
+	var ed := TextureGraphEditor.new()
+	_mount(ed)
+	var recipe := _blank_recipe(1)
+	ed.load_recipe(recipe, TextureLibrary.new(), null)
+	ed._on_graph_popup_request(Vector2(5000, 5000))  # far from any node
+	assert_eq(ed._pending.get("mode", ""), "")
+	assert_true(ed._search_popup.visible)
+
+
+func test_node_context_delete_removes_node() -> void:
+	var ed := TextureGraphEditor.new()
+	_mount(ed)
+	var recipe := _blank_recipe(1)
+	ed.load_recipe(recipe, TextureLibrary.new(), null)
+	ed._on_add_node(TextureNodeTypes.TYPE_UV)
+	var uv_id := recipe.graph.find_by_type(TextureNodeTypes.TYPE_UV)
+	ed._context_node_id = uv_id
+	ed._on_node_context_item_pressed(ed._NodeMenuItem.DELETE)
+	assert_eq(recipe.graph.nodes.size(), 0)
+
+
+func test_node_context_duplicate_copies_type_and_params_without_wiring() -> void:
+	var ed := TextureGraphEditor.new()
+	_mount(ed)
+	var recipe := _blank_recipe(1)
+	ed.load_recipe(recipe, TextureLibrary.new(), null)
+	ed._on_add_node(TextureNodeTypes.TYPE_UV)
+	ed._on_add_node(TextureNodeTypes.TYPE_CHECKER)
+	var graph := recipe.graph
+	var uv_id := graph.find_by_type(TextureNodeTypes.TYPE_UV)
+	var checker_id := graph.find_by_type(TextureNodeTypes.TYPE_CHECKER)
+	ed._on_connection_request("n%d" % uv_id, 0, "n%d" % checker_id, 0)
+	ed._context_node_id = checker_id
+	ed._on_node_context_item_pressed(ed._NodeMenuItem.DUPLICATE)
+	assert_eq(graph.nodes.size(), 3)
+	var dup_id := -1
+	for id in graph.nodes:
+		if id != uv_id and id != checker_id:
+			dup_id = id
+	assert_eq(graph.get_node(dup_id).type, TextureNodeTypes.TYPE_CHECKER)
+	assert_false(graph.get_node(dup_id).inputs.has(&"uv"))  # duplicate never copies wiring
+
+
+func test_node_context_break_all_links_clears_both_directions() -> void:
+	var ed := TextureGraphEditor.new()
+	_mount(ed)
+	var recipe := _blank_recipe(1)
+	ed.load_recipe(recipe, TextureLibrary.new(), null)
+	ed._on_add_node(TextureNodeTypes.TYPE_UV)
+	ed._on_add_node(TextureNodeTypes.TYPE_CHECKER)
+	ed._on_add_node(TextureNodeTypes.TYPE_OUTPUT)
+	var graph := recipe.graph
+	var uv_id := graph.find_by_type(TextureNodeTypes.TYPE_UV)
+	var checker_id := graph.find_by_type(TextureNodeTypes.TYPE_CHECKER)
+	var output_id := graph.find_by_type(TextureNodeTypes.TYPE_OUTPUT)
+	ed._on_connection_request("n%d" % uv_id, 0, "n%d" % checker_id, 0)  # into checker (checker's own input)
+	ed._on_connection_request("n%d" % checker_id, 0, "n%d" % output_id, 0)  # out of checker
+	ed._context_node_id = checker_id
+	ed._on_node_context_item_pressed(ed._NodeMenuItem.BREAK_ALL_LINKS)
+	assert_false(graph.get_node(checker_id).inputs.has(&"uv"))
+	assert_false(graph.get_node(output_id).inputs.has(&"color"))
+
+
+func test_connection_to_empty_opens_popup_then_creates_and_wires_matching_input() -> void:
+	var ed := TextureGraphEditor.new()
+	_mount(ed)
+	var recipe := _blank_recipe(1)
+	ed.load_recipe(recipe, TextureLibrary.new(), null)
+	ed._on_add_node(TextureNodeTypes.TYPE_UV)
+	var graph := recipe.graph
+	var uv_id := graph.find_by_type(TextureNodeTypes.TYPE_UV)
+	ed._on_connection_to_empty("n%d" % uv_id, 0, Vector2(400, 300))
+	assert_eq(ed._pending["mode"], "to_empty")
+	ed._on_search_type_selected(TextureNodeTypes.TYPE_CHECKER)
+	var checker_id := graph.find_by_type(TextureNodeTypes.TYPE_CHECKER)
+	assert_eq(graph.get_node(checker_id).inputs.get(&"uv"), uv_id)
+
+
+func test_connection_from_empty_opens_popup_then_creates_and_wires_matching_output() -> void:
+	var ed := TextureGraphEditor.new()
+	_mount(ed)
+	var recipe := _blank_recipe(1)
+	ed.load_recipe(recipe, TextureLibrary.new(), null)
+	ed._on_add_node(TextureNodeTypes.TYPE_CHECKER)
+	var graph := recipe.graph
+	var checker_id := graph.find_by_type(TextureNodeTypes.TYPE_CHECKER)
+	ed._on_connection_from_empty("n%d" % checker_id, 0, Vector2(400, 300))  # checker's "uv" input, port 0
+	assert_eq(ed._pending["mode"], "from_empty")
+	ed._on_search_type_selected(TextureNodeTypes.TYPE_UV)
+	var uv_id := graph.find_by_type(TextureNodeTypes.TYPE_UV)
+	assert_eq(graph.get_node(checker_id).inputs.get(&"uv"), uv_id)
+
+
 func test_delete_nodes_request_removes_from_graph() -> void:
 	var ed := TextureGraphEditor.new()
 	_mount(ed)

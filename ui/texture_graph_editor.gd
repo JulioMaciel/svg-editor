@@ -26,6 +26,12 @@ var _tiling_spin := SpinBox.new()
 var _warning := Label.new()
 var _preview := TextureRect.new()
 var _graph_edit := GraphEdit.new()
+var _search_popup := NodeSearchPopup.new()
+var _node_context_menu := PopupMenu.new()
+var _pending: Dictionary = {}
+var _context_node_id: int = -1
+
+enum _NodeMenuItem { DELETE, DUPLICATE, BREAK_ALL_LINKS }
 
 
 ## New nodes spawn here (graph-space) — kept clear of GraphEdit's built-in top-left zoom toolbar so
@@ -70,7 +76,24 @@ func _ready() -> void:
 	_graph_edit.disconnection_request.connect(_on_disconnection_request)
 	_graph_edit.delete_nodes_request.connect(_on_delete_nodes_request)
 	_graph_edit.end_node_move.connect(_on_end_node_move)
+	# UE-Blueprint-style gestures: Alt+click a pin (break its links), drag a pin to empty canvas
+	# (spawn a filtered node-search popup, auto-wired), right-click empty canvas/a node (search
+	# popup / node context menu) — see CLAUDE.md-adjacent plan, all four routed through this editor
+	# rather than TextureNodeUI, so the GraphNode subclass never overrides _gui_input.
+	_graph_edit.connection_drag_started.connect(_on_connection_drag_started)
+	_graph_edit.connection_to_empty.connect(_on_connection_to_empty)
+	_graph_edit.connection_from_empty.connect(_on_connection_from_empty)
+	_graph_edit.popup_request.connect(_on_graph_popup_request)
 	_content.add_child(_graph_edit)
+
+	_search_popup.type_selected.connect(_on_search_type_selected)
+	add_child(_search_popup)
+
+	_node_context_menu.add_item("Delete", _NodeMenuItem.DELETE)
+	_node_context_menu.add_item("Duplicate", _NodeMenuItem.DUPLICATE)
+	_node_context_menu.add_item("Break All Links", _NodeMenuItem.BREAK_ALL_LINKS)
+	_node_context_menu.id_pressed.connect(_on_node_context_item_pressed)
+	add_child(_node_context_menu)
 
 
 ## A fixed-height bar (in a panel, so it reads as a distinct toolbar): name, marker swatch, tiling,
@@ -305,6 +328,138 @@ func _on_disconnection_request(from_node: StringName, from_port: int, to_node: S
 	_recipe.graph.disconnect_input(to_id, def.inputs[input_idx].name)
 	_graph_edit.disconnect_node(from_node, from_port, to_node, to_port)
 	_emit_changed()
+
+
+## GraphEdit fires this at mouse-down on any pin, before a drag even starts moving — Alt+click a
+## pin breaks its link(s) instantly. The Input-key check stays out of `_break_link_at_pin` so the
+## mutation itself is testable without faking OS key state.
+func _on_connection_drag_started(from_node: StringName, from_port: int, is_output: bool) -> void:
+	if Input.is_key_pressed(KEY_ALT):
+		_break_link_at_pin(from_node, from_port, is_output)
+
+
+## `port` is an output-side index (always 0, single output) when `is_output`, else the input-side
+## port index (== the input's row-within-inputs, per `_on_connection_request`'s convention).
+func _break_link_at_pin(node_name: StringName, port: int, is_output: bool) -> void:
+	if _recipe == null:
+		return
+	var id := _parse_id(node_name)
+	if is_output:
+		_recipe.graph.disconnect_output(id)
+	else:
+		var target := _recipe.graph.get_node(id)
+		var def := TextureNodeTypes.get_def(target.type) if target != null else null
+		if def != null and port >= 0 and port < def.inputs.size():
+			_recipe.graph.disconnect_input(id, def.inputs[port].name)
+	_rebuild_graph_edit()
+	_emit_changed()
+
+
+## Dragged FROM an output pin and released on empty canvas: the new node needs a matching INPUT,
+## wired from_node.out -> new_node.<matching input>.
+func _on_connection_to_empty(from_node: StringName, from_port: int, release_position: Vector2) -> void:
+	if _recipe == null:
+		return
+	var src_id := _parse_id(from_node)
+	var src := _recipe.graph.get_node(src_id)
+	if src == null:
+		return
+	var src_def := TextureNodeTypes.get_def(src.type)
+	if src_def == null:
+		return
+	var out_type := src_def.output_type
+	_pending = {"mode": "to_empty", "pos": _graph_edit.scroll_offset + release_position,
+		"source_id": src_id, "filter_type": out_type}
+	_search_popup.open_filtered(get_global_mouse_position(), func(type_id: StringName) -> bool:
+		return _first_input_of_type(TextureNodeTypes.get_def(type_id), out_type) != &"")
+
+
+## Dragged FROM an input pin and released on empty canvas: the new node needs a matching OUTPUT,
+## wired new_node.out -> to_node.<that input>.
+func _on_connection_from_empty(to_node: StringName, to_port: int, release_position: Vector2) -> void:
+	if _recipe == null:
+		return
+	var to_id := _parse_id(to_node)
+	var target := _recipe.graph.get_node(to_id)
+	if target == null:
+		return
+	var def := TextureNodeTypes.get_def(target.type)
+	if def == null or to_port < 0 or to_port >= def.inputs.size():
+		return
+	var port_def := def.inputs[to_port]
+	_pending = {"mode": "from_empty", "pos": _graph_edit.scroll_offset + release_position,
+		"target_id": to_id, "target_port": port_def.name}
+	_search_popup.open_filtered(get_global_mouse_position(), func(type_id: StringName) -> bool:
+		var d := TextureNodeTypes.get_def(type_id)
+		return d != null and d.output_type == port_def.port_type)
+
+
+## Right-click anywhere in the graph: on a node opens its context menu, on empty canvas opens the
+## unfiltered "Add Node" search popup. Hit-tests each TextureNodeUI's live rendered rect rather than
+## re-deriving GraphEdit's zoom/pan math — both it and `at_position` are already GraphEdit-local.
+func _on_graph_popup_request(at_position: Vector2) -> void:
+	if _recipe == null:
+		return
+	for ui in _node_uis.values():
+		if Rect2(ui.position, ui.size).has_point(at_position):
+			_open_node_context_menu(ui.node_id, get_global_mouse_position())
+			return
+	_pending = {"mode": "", "pos": _graph_edit.scroll_offset + at_position}
+	_search_popup.open_filtered(get_global_mouse_position(), Callable())
+
+
+func _open_node_context_menu(node_id: int, at: Vector2) -> void:
+	_context_node_id = node_id
+	_node_context_menu.popup(Rect2i(Vector2i(at), _node_context_menu.size))
+
+
+func _on_node_context_item_pressed(id: int) -> void:
+	if _recipe == null or _context_node_id == -1:
+		return
+	match id:
+		_NodeMenuItem.DELETE:
+			_on_delete_nodes_request(["n%d" % _context_node_id])
+		_NodeMenuItem.DUPLICATE:
+			var entry := _recipe.graph.get_node(_context_node_id)
+			if entry != null:
+				_recipe.graph.add_node(entry.type, entry.params, entry.position + _SPAWN_CASCADE)
+				_rebuild_graph_edit()
+				_emit_changed()
+		_NodeMenuItem.BREAK_ALL_LINKS:
+			var n := _recipe.graph.get_node(_context_node_id)
+			if n != null:
+				n.inputs.clear()
+			_recipe.graph.disconnect_output(_context_node_id)
+			_rebuild_graph_edit()
+			_emit_changed()
+	_context_node_id = -1
+
+
+## Confirms a node-search popup pick from either drag-to-empty gesture or the plain "Add Node"
+## popup (`_pending.mode == ""`, no auto-wire).
+func _on_search_type_selected(type_id: StringName) -> void:
+	if _recipe == null:
+		return
+	var new_id := _recipe.graph.add_node(type_id, {}, _pending.get("pos", Vector2.ZERO))
+	match _pending.get("mode", ""):
+		"to_empty":
+			var def := TextureNodeTypes.get_def(type_id)
+			var port_name := _first_input_of_type(def, _pending["filter_type"])
+			if port_name != &"":
+				_recipe.graph.connect_input(new_id, port_name, _pending["source_id"])
+		"from_empty":
+			_recipe.graph.connect_input(_pending["target_id"], _pending["target_port"], new_id)
+	_rebuild_graph_edit()
+	_emit_changed()
+
+
+static func _first_input_of_type(def: TextureNodeTypes.NodeTypeDef, port_type: int) -> StringName:
+	if def == null:
+		return &""
+	for pd in def.inputs:
+		if pd.port_type == port_type:
+			return pd.name
+	return &""
 
 
 func _on_delete_nodes_request(nodes: Array) -> void:
