@@ -94,11 +94,11 @@ func test_delete_button_hidden_until_hover() -> void:
 	panel.refresh(lib)
 	var row: BordersPanel._Row = panel._list.get_child(1)  # 0 = None row
 	var del: Button = row.get_child(row.get_child_count() - 1)
-	assert_false(del.visible)
+	assert_eq(del.modulate.a, 0.0)
 	row._on_mouse_entered()
-	assert_true(del.visible)
+	assert_eq(del.modulate.a, 1.0)
 	row._on_mouse_exited()
-	assert_false(del.visible)
+	assert_eq(del.modulate.a, 0.0)
 
 
 func test_new_style_button_emits_signal() -> void:

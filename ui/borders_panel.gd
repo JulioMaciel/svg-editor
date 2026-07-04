@@ -258,7 +258,7 @@ class _Row extends Control:
 
 		_delete_btn.text = "✕"
 		_delete_btn.focus_mode = Control.FOCUS_NONE
-		_delete_btn.visible = false
+		_delete_btn.modulate.a = 0.0
 		_delete_btn.anchor_left = 1.0
 		_delete_btn.anchor_right = 1.0
 		_delete_btn.anchor_top = 0.5
@@ -277,10 +277,10 @@ class _Row extends Control:
 		_preview.queue_redraw()
 
 	func _on_mouse_entered() -> void:
-		_delete_btn.visible = true
+		_delete_btn.modulate.a = 1.0
 
 	func _on_mouse_exited() -> void:
-		_delete_btn.visible = false
+		_delete_btn.modulate.a = 0.0
 		_disarm()
 
 	func _on_delete_pressed() -> void:
