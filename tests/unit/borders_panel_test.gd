@@ -54,7 +54,7 @@ func test_new_style_button_emits_signal() -> void:
 	_mount(panel)
 	var got: Array = []
 	panel.new_style_requested.connect(func() -> void: got.append(1))
-	# the "New style…" button is the panel's last child (after the header/divider/list)
+	# the "New style…" button is the panel's last child (after the list)
 	var new_btn: Button = panel.get_child(panel.get_child_count() - 1)
 	new_btn.pressed.emit()
 	assert_eq(got, [1])
@@ -68,7 +68,20 @@ func test_set_active_highlights_matching_row() -> void:
 	panel.refresh(lib)
 	panel.set_active(id)
 	var row: BordersPanel._Row = panel._list.get_child(1)  # 0 = None row
-	assert_eq(row.modulate, ThemeProvider.COLOR_ACCENT)
+	assert_true(row._is_active)
+
+
+func test_active_name_changed_emits_style_name_and_none() -> void:
+	var panel := BordersPanel.new()
+	_mount(panel)
+	var lib := BorderStyleLibrary.new()
+	var id := lib.add("Outline", Color.BLACK, 2)
+	panel.refresh(lib)
+	var got: Array[String] = []
+	panel.active_name_changed.connect(func(name: String) -> void: got.append(name))
+	panel.set_active(id)
+	panel.set_active(-1)
+	assert_eq(got, ["Outline", "None"] as Array[String])
 
 
 func test_row_preview_matches_style_color_and_width() -> void:
@@ -103,6 +116,6 @@ func test_set_active_minus_one_highlights_none_row() -> void:
 	panel.refresh(lib)
 	panel.set_active(-1)
 	var none_row: Node = panel._list.get_child(0)
-	assert_eq(none_row.modulate, ThemeProvider.COLOR_ACCENT)
+	assert_true(bool(none_row.get("_is_active")))
 	var style_row: BordersPanel._Row = panel._list.get_child(1)
-	assert_eq(style_row.modulate, Color.WHITE)
+	assert_false(style_row._is_active)

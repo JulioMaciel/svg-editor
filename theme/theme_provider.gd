@@ -40,6 +40,10 @@ const COLOR_ISLAND_BG := Color(0.13, 0.13, 0.16, 0.92)
 const COLOR_ISLAND_BORDER := Color(0.0, 0.0, 0.0, 0.85)
 const COLOR_KEYCAP_BG := Color(0.0, 0.0, 0.0, 0.38)   # small shortcut badge on tool buttons
 const COLOR_KEYCAP_TEXT := Color("9aa0aa")
+const COLOR_WARNING := Color(1.0, 0.4, 0.4)
+
+const ROW_HOVER_ALPHA := 0.05  # dock-list row background wash on hover
+const ROW_ACTIVE_ALPHA := 0.16  # dock-list row background wash + left stripe when active/selected
 
 
 static func make_theme() -> Theme:
@@ -89,6 +93,18 @@ static func make_header(text: String) -> Label:
 	lbl.add_theme_color_override("font_color", COLOR_TEXT_BRIGHT)
 	lbl.add_theme_font_size_override("font_size", 15)
 	return lbl
+
+
+## Shared dock-list row background: an accent wash + left stripe when `is_active`, else a plain
+## white wash on `is_hovered`, else nothing. `node` must be mid-`_draw()` (this just factors out
+## the `draw_rect` calls so every row type paints identically) and `rect` is its local draw rect.
+static func draw_row_state_bg(node: CanvasItem, rect: Rect2, is_active: bool, is_hovered: bool) -> void:
+	if is_active:
+		var bg := COLOR_ACCENT
+		node.draw_rect(rect, Color(bg.r, bg.g, bg.b, ROW_ACTIVE_ALPHA), true)
+		node.draw_rect(Rect2(rect.position, Vector2(3.0, rect.size.y)), COLOR_ACCENT, true)
+	elif is_hovered:
+		node.draw_rect(rect, Color(1.0, 1.0, 1.0, ROW_HOVER_ALPHA), true)
 
 
 ## Thin horizontal rule between dock sections.

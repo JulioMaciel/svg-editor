@@ -40,7 +40,7 @@ func _ready() -> void:
 	kind_row.add_child(_radial_btn)
 	add_child(kind_row)
 
-	_warning.add_theme_color_override(&"font_color", Color(1.0, 0.4, 0.4))
+	_warning.add_theme_color_override(&"font_color", ThemeProvider.COLOR_WARNING)
 	_warning.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_warning.visible = false
 	add_child(_warning)

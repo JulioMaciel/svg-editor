@@ -383,9 +383,14 @@ with `Q`/`C` commands).
   Preview into the right dock too; user preferred them as their own columns (they want the width
   for thumbnails/preview frames) — so each is a whole-column `DockSection` that minimizes to its
   header strip instead (2026-07-03). `DockSection` = divider + ▸/▾ header, expanded state
-  Settings-persisted per section title; Reference defaults collapsed. `BordersPanel` keeps its own
-  accordion header (it shows the active style name there). Offscreen work backing a hidden section
-  is skipped and caught up on expand (`_request_preview` guards on `is_visible_in_tree`).
+  Settings-persisted per section title; Reference and Borders default collapsed. `DockSection
+  .set_subtitle(text)` appends "— text" to the header without touching collapse state — Borders'
+  section uses it to show the active style name (`BordersPanel.active_name_changed`, wired in
+  `editor_shell._build_draw_view`); `BordersPanel` used to hand-roll its own accordion header for
+  this exact purpose before `set_subtitle` existed, which is what motivated adding it — every
+  right-dock section is now a plain content Control wrapped in `DockSection`, no exceptions.
+  Offscreen work backing a hidden section is skipped and caught up on expand (`_request_preview`
+  guards on `is_visible_in_tree`).
 - **The shell delegates whole feature clusters to coordinator Nodes it holds** (`TextureWorkspace`,
   `BorderStylesController`) rather than absorbing their handlers — same downward-calls/upward-signals
   rule as tools/panels. Each coordinator owns its game-wide library, its `Autosaver`, and its UI

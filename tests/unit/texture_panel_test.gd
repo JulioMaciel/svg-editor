@@ -114,7 +114,19 @@ func test_set_active_highlights_matching_row() -> void:
 	panel.refresh(lib)
 	panel.set_active(id)
 	var row: TexturePanel._Row = panel._list.get_child(0)
-	assert_eq(row.modulate, ThemeProvider.COLOR_ACCENT)
+	assert_true(row._is_active)
+
+
+func test_set_active_highlights_matching_grid_tile_via_modulate() -> void:
+	var panel := TexturePanel.new()
+	_mount(panel)
+	panel.set_display_settings(2, panel._size)  # grid mode (columns > 1)
+	var lib := TextureLibrary.new()
+	var id := lib.add("Grass", Color.GREEN)
+	panel.refresh(lib)
+	panel.set_active(id)
+	var tile: TexturePanel._Row = panel._grid.get_child(0)
+	assert_eq(tile.modulate, ThemeProvider.COLOR_ACCENT)
 
 
 ## Without a baker wired, a row's thumbnail falls back to a flat marker-color fill (no GPU bake

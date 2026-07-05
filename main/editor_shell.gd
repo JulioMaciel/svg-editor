@@ -344,8 +344,9 @@ func _build_draw_view() -> HBoxContainer:
 	_canvas.set_tile_grid(tile_grid_on, tile_grid_scale)
 	_toolbar.set_tile_grid_active(tile_grid_on)
 
-	# Right dock: collapsible DockSections (BordersPanel keeps its own accordion header — it shows
-	# the active style name there). Each section remembers its state via Settings.
+	# Right dock: collapsible DockSections, each remembering its state via Settings. Borders'
+	# section shows the active style name via DockSection.set_subtitle, wired to
+	# BordersPanel.active_name_changed right below.
 	var right := _build_dock_column(250)
 	view.add_child(right)
 	var right_vb := VBoxContainer.new()
@@ -356,7 +357,9 @@ func _build_draw_view() -> HBoxContainer:
 	_colors = ColorPanel.new()
 	right_vb.add_child(DockSection.new("Paint", _colors, true))
 	_borders = BordersPanel.new()
-	right_vb.add_child(_borders)
+	var borders_section := DockSection.new("Borders", _borders, false)
+	_borders.active_name_changed.connect(borders_section.set_subtitle)
+	right_vb.add_child(borders_section)
 	_reference = ReferencePanel.new()
 	right_vb.add_child(DockSection.new("Reference image", _reference, false))
 

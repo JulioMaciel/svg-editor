@@ -57,3 +57,12 @@ func test_toggled_emitted_on_header_press() -> void:
 	s.toggled.connect(func(on: bool) -> void: got.append(on))
 	s._header.pressed.emit()
 	assert_eq(got, [false])
+
+
+func test_set_subtitle_appends_to_header_and_clears() -> void:
+	var s := _section("Borders")
+	s.set_subtitle("Outline")
+	assert_contains(s._header.text, "Borders — Outline")
+	s.set_subtitle("")
+	assert_false(s._header.text.contains("—"))
+	assert_contains(s._header.text, "Borders")

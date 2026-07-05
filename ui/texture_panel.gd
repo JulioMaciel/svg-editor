@@ -98,7 +98,10 @@ func _ready() -> void:
 	# the whole dock collapses to a sliver and every name gets clipped.
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_list.add_theme_constant_override("separation", 1)
 	_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_grid.add_theme_constant_override("v_separation", 1)
+	_grid.add_theme_constant_override("h_separation", 1)
 	_scroll.add_child(_list)
 	add_child(_scroll)
 
@@ -222,7 +225,7 @@ func _on_baked(id: int) -> void:
 
 func _apply_active_highlight() -> void:
 	for row: _Row in _rows_by_id.values():
-		row.modulate = ThemeProvider.COLOR_ACCENT if row.recipe_id == _active_id else Color.WHITE
+		row.set_row_active(row.recipe_id == _active_id)
 
 
 ## One recipe row: a baked-pattern thumbnail (TiledPreviewRect — falls back to a flat marker-color
@@ -248,10 +251,17 @@ class _Row extends HBoxContainer:
 	var _show_label := true
 	var _renaming := false
 	var _rename_cancelled := false
+	var _is_active := false
+	var _hovered := false
 
 	func _init(r: TextureRecipe, thumb_size: int = THUMB, show_label: bool = true) -> void:
 		recipe_id = r.id
 		_show_label = show_label
+		if show_label:
+			# Hover feedback only in list mode (rows) — grid-mode tiles keep the plain
+			# modulate-tint-on-active look, a reasonable icon-grid convention.
+			mouse_entered.connect(func() -> void: _hovered = true; queue_redraw())
+			mouse_exited.connect(func() -> void: _hovered = false; queue_redraw())
 		_thumb = TiledPreviewRect.new(thumb_size)
 		_thumb.fallback = r.marker_color
 		add_child(_thumb)
@@ -287,6 +297,19 @@ class _Row extends HBoxContainer:
 
 	func set_texture(t: Texture2D) -> void:
 		_thumb.set_texture(t)
+
+	## List mode: accent wash + left stripe (matches PanelRow/BordersPanel). Grid mode: unchanged
+	## full-tile `modulate` tint — its tiles have no room for a background wash to read against.
+	func set_row_active(active: bool) -> void:
+		if _show_label:
+			_is_active = active
+			queue_redraw()
+		else:
+			modulate = ThemeProvider.COLOR_ACCENT if active else Color.WHITE
+
+	func _draw() -> void:
+		if _show_label:
+			ThemeProvider.draw_row_state_bg(self, Rect2(Vector2.ZERO, size), _is_active, _hovered)
 
 	func _gui_input(event: InputEvent) -> void:
 		if event is InputEventMouseButton and event.pressed:

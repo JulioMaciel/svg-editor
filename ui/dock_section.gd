@@ -1,15 +1,17 @@
 class_name DockSection
 extends VBoxContainer
-## Collapsible titled wrapper for one docked panel — divider + a ▸/▾ header button (same look as
-## BordersPanel's own accordion header) over a single content Control whose visibility it toggles.
-## Lets several panels share one dock column: collapsed sections cost one header row. Expanded
-## state persists per section title via Settings so the column reopens the way it was left.
+## Collapsible titled wrapper for one docked panel — divider + a ▸/▾ header button over a single
+## content Control whose visibility it toggles. Lets several panels share one dock column:
+## collapsed sections cost one header row. Expanded state persists per section title via Settings
+## so the column reopens the way it was left. `set_subtitle` appends "— <text>" to the header
+## (e.g. BordersPanel showing its active style name) without affecting collapse state/persistence.
 
 signal toggled(expanded: bool)
 
 var _header := Button.new()
 var _content: Control
 var _title := ""
+var _subtitle := ""
 var _expand_when_open := false  # section takes leftover column height while expanded (e.g. Layers)
 var _key := &""
 var _expanded := true
@@ -43,7 +45,22 @@ func is_expanded() -> bool:
 func set_expanded(expanded: bool) -> void:
 	_expanded = expanded
 	_content.visible = expanded
-	_header.text = "%s %s" % ["▾" if expanded else "▸", _title]
+	_update_header_text()
 	size_flags_vertical = Control.SIZE_EXPAND_FILL if expanded and _expand_when_open else Control.SIZE_SHRINK_BEGIN
 	Settings.set_bool(SettingsKeys.SECTION_UI, _key, expanded)
 	toggled.emit(expanded)
+
+
+## Appends " — <text>" to the header (e.g. BordersPanel's active style name) without touching
+## collapse state. Pass "" to clear it back to a bare title.
+func set_subtitle(text: String) -> void:
+	_subtitle = text
+	_update_header_text()
+
+
+func _update_header_text() -> void:
+	var arrow := "▾" if _expanded else "▸"
+	if _subtitle.is_empty():
+		_header.text = "%s %s" % [arrow, _title]
+	else:
+		_header.text = "%s %s — %s" % [arrow, _title, _subtitle]

@@ -5,6 +5,52 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-04 (6) — Dock panel UX audit: BordersPanel joins DockSection, shared row hover/active paint
+
+User asked for a wider pass: audit all dock panel components for consistency, consider
+layout/grouping changes, and hunt for other hover/click bugs like the Borders flicker fixed
+earlier today. Went through Plan mode with 3 Explore agents first (consistency survey, footgun
+hunt, layout/column survey) before touching anything — see the plan file this session for the
+full writeup. Findings and fixes:
+
+- **Footgun audit: clean.** No other instance of the Borders-flicker bug class (an overlapping
+  `Control` toggling `.visible` from a parent's `mouse_entered`/`mouse_exited`) exists anywhere in
+  the UI code — `PanelRow`'s hand-drawn-glyph + manual-hit-test idiom is the only hover-reveal
+  pattern in use elsewhere, and it's safe by construction. Added `accept_event()` to
+  `BordersPanel._Row`/`_NoneRow._gui_input` while in the file anyway, matching every other row
+  type's convention (low risk today — no global click-away listener exists — but future-proofing).
+- **Layout/grouping: confirmed no change needed there.** Folding Textures/Preview into the right
+  dock was already tried and reverted (2026-07-02 (15) → 2026-07-03) after user testing showed dead
+  space around the canvas; now a `CLAUDE.md` standing decision, not revisited. The one real
+  structural outlier was `BordersPanel` being the only right-dock section NOT wrapped in a
+  `DockSection` — it hand-rolled its own accordion header/collapse state, duplicating
+  `DockSection`'s exact header styling. Fixed: `DockSection` gained `set_subtitle(text)` (appends
+  "— text" to the header without touching collapse state/persistence); `BordersPanel` dropped
+  `_header_btn`/`_collapsed`/`_set_collapsed`/`_update_header_text` entirely and gained
+  `active_name_changed(name)`, emitted from `refresh()`/`set_active()`; `editor_shell
+  ._build_draw_view()` now wraps it in `DockSection.new("Borders", _borders, false)` and wires
+  `_borders.active_name_changed.connect(section.set_subtitle)` — same active-style-name-in-header
+  behavior as before, but every right-dock section is now uniformly a plain content Control inside
+  a `DockSection`, no exceptions.
+- **Consistency: closed the biggest gap — Borders/Texture-list rows had no hover feedback at all**
+  and used a full-row `modulate` tint for "active" instead of `PanelRow`'s accent-wash-background +
+  left-stripe convention (used by Layers/FileSystem). Added `ThemeProvider.draw_row_state_bg(node,
+  rect, is_active, is_hovered)` (lifted verbatim from `panel_row.gd`'s old inline paint code, now
+  named constants `ROW_HOVER_ALPHA`/`ROW_ACTIVE_ALPHA`) and pointed `PanelRow`, `BordersPanel._Row`/
+  `_NoneRow`, and `TexturePanel._Row` (list mode only — grid-mode thumbnail tiles keep their
+  existing modulate-only tint, a reasonable icon-grid convention, not part of this fix) at the same
+  helper. Also added matching `add_theme_constant_override("separation", …)` to Borders'/Texture's
+  list containers (Layers/FileSystem already had it) and a `ThemeProvider.COLOR_WARNING` constant
+  replacing `ColorPanel`'s inline warning-red literal.
+- **Deliberately left alone**: forcing `BordersPanel`/`TexturePanel` rows to literally
+  `extends PanelRow` (their content is a full-bleed line-preview/thumbnail Control, not
+  `PanelRow`'s "icon glyphs at a fixed x" shape — sharing just the paint helper gets the visual
+  consistency without a forced inheritance change); `ReferencePanel`'s bare label vs. `ColorPanel`'s
+  header-styled one, and `LayersPanel`'s ad-hoc dim-alpha vs. `ReferencePanel`'s native `.disabled`
+  — different widget roles/mechanisms, not a clean unification.
+
+---
+
 ## 2026-07-04 (5) — Fix: border style editor's double scrollbar; removed border texture-swatch picker
 
 User reported the border style editor popup (`ColorEditPopup.edit_border`) still looked broken —

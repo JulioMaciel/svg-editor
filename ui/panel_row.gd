@@ -73,12 +73,7 @@ func _on_mouse_exited() -> void:
 
 
 func _draw() -> void:
-	if _is_active:
-		var bg := ThemeProvider.COLOR_ACCENT
-		draw_rect(Rect2(Vector2.ZERO, size), Color(bg.r, bg.g, bg.b, 0.16), true)
-		draw_rect(Rect2(0.0, 0.0, 3.0, size.y), ThemeProvider.COLOR_ACCENT, true)
-	elif _hovered:
-		draw_rect(Rect2(Vector2.ZERO, size), Color(1.0, 1.0, 1.0, 0.05), true)
+	ThemeProvider.draw_row_state_bg(self, Rect2(Vector2.ZERO, size), _is_active, _hovered)
 
 	var mid_y := size.y * 0.5
 	_draw_content(mid_y)

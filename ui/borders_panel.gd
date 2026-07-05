@@ -7,42 +7,32 @@ extends VBoxContainer
 ## color/width rather than a flat swatch + name. Delete lives in the style editor popup itself
 ## (`ColorEditPopup`'s "Delete style" button), not on the row — see CLAUDE.md "Border styles".
 ##
-## Collapsible like an accordion section, starting collapsed: only the header is visible until
-## clicked, so it doesn't compete with LayersPanel for vertical space in the docked column. Expanded,
-## the list isn't wrapped in a ScrollContainer — it sizes to its full content height (no scrollbar).
+## Plain content Control, no header/collapse of its own — the shell wraps it in a `DockSection`
+## like every sibling right-dock section (Layers/Paint/Reference); `active_name_changed` lets that
+## wrapper show the active style name via `DockSection.set_subtitle`, mirroring what this panel
+## used to draw into its own hand-rolled header. The list isn't wrapped in a ScrollContainer — it
+## sizes to its full content height (no scrollbar).
 
 signal style_selected(id: int)
 signal style_edit_requested(id: int)
 signal new_style_requested
+signal active_name_changed(name: String)
 
 var _list := VBoxContainer.new()
-var _header_btn := Button.new()
 var _new_btn := Button.new()
 var _active_id := -1
-var _collapsed := true
 var _rows_by_id: Dictionary[int, _Row] = {}
 
 
 func _ready() -> void:
-	add_child(ThemeProvider.make_divider())
-
-	_header_btn.flat = true
-	_header_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	_header_btn.focus_mode = Control.FOCUS_NONE
-	_header_btn.add_theme_color_override("font_color", ThemeProvider.COLOR_TEXT_BRIGHT)
-	_header_btn.add_theme_font_size_override("font_size", 15)
-	_header_btn.pressed.connect(func() -> void: _set_collapsed(not _collapsed))
-	add_child(_header_btn)
-
 	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_list.add_theme_constant_override("separation", 1)
 	add_child(_list)
 
 	_new_btn.text = "New style…"
 	_new_btn.focus_mode = Control.FOCUS_NONE
 	_new_btn.pressed.connect(func() -> void: new_style_requested.emit())
 	add_child(_new_btn)
-
-	_set_collapsed(true)
 
 
 ## Rebuilds the style list from `library` (call after any add/remove/edit).
@@ -60,31 +50,22 @@ func refresh(library: BorderStyleLibrary) -> void:
 		_list.add_child(row)
 		_rows_by_id[s.id] = row
 	_apply_active_highlight()
-	_update_header_text()
+	active_name_changed.emit(_active_name())
 
 
 ## Highlights `id` as the active style (-1 for none) without re-emitting selection.
 func set_active(id: int) -> void:
 	_active_id = id
 	_apply_active_highlight()
-	_update_header_text()
+	active_name_changed.emit(_active_name())
 
 
-func _set_collapsed(collapsed: bool) -> void:
-	_collapsed = collapsed
-	_list.visible = not collapsed
-	_new_btn.visible = not collapsed
-	_update_header_text()
-
-
-func _update_header_text() -> void:
-	var arrow := "▸" if _collapsed else "▾"
-	var active_name := "None"
+func _active_name() -> String:
 	if _active_id != -1:
 		var row: _Row = _rows_by_id.get(_active_id)
 		if row != null:
-			active_name = row.style_name()
-	_header_btn.text = "%s Borders — %s" % [arrow, active_name]
+			return row.style_name()
+	return "None"
 
 
 func _on_row_selected(id: int) -> void:
@@ -98,15 +79,20 @@ func _on_row_edit(id: int) -> void:
 func _apply_active_highlight() -> void:
 	for child in _list.get_children():
 		var sid := int(child.get("style_id"))
-		child.modulate = ThemeProvider.COLOR_ACCENT if sid == _active_id else Color.WHITE
+		child.call("set_row_active", sid == _active_id)
 
 
 ## Permanent first row representing "no border" (style id -1). No edit/delete buttons.
 class _NoneRow extends HBoxContainer:
 	signal selected(id: int)
 	var style_id: int = -1
+	var _is_active := false
+	var _hovered := false
 
 	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_STOP
+		mouse_entered.connect(func() -> void: _hovered = true; queue_redraw())
+		mouse_exited.connect(func() -> void: _hovered = false; queue_redraw())
 		var prev := _Preview.new()
 		prev.color = Color(1.0, 1.0, 1.0, 0.15)
 		prev.width = 1
@@ -119,10 +105,18 @@ class _NoneRow extends HBoxContainer:
 		lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(lbl)
 
+	func set_row_active(active: bool) -> void:
+		_is_active = active
+		queue_redraw()
+
+	func _draw() -> void:
+		ThemeProvider.draw_row_state_bg(self, Rect2(Vector2.ZERO, size), _is_active, _hovered)
+
 	func _gui_input(event: InputEvent) -> void:
 		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 			if not event.double_click:
 				selected.emit(-1)
+			accept_event()
 
 
 ## A small horizontal line drawn at the style's own color/width, so the row preview matches what
@@ -188,6 +182,8 @@ class _Row extends Control:
 	var style_id: int = -1
 	var _name := ""
 	var _preview := _Preview.new()
+	var _is_active := false
+	var _hovered := false
 
 	func _init(s: BorderStyle) -> void:
 		style_id = s.id
@@ -195,6 +191,8 @@ class _Row extends Control:
 		custom_minimum_size = Vector2(0.0, ROW_H)
 		size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		mouse_filter = Control.MOUSE_FILTER_STOP
+		mouse_entered.connect(func() -> void: _hovered = true; queue_redraw())
+		mouse_exited.connect(func() -> void: _hovered = false; queue_redraw())
 
 		_preview.color = s.color
 		_preview.width = s.width
@@ -214,9 +212,17 @@ class _Row extends Control:
 	func style_name() -> String:
 		return _name
 
+	func set_row_active(active: bool) -> void:
+		_is_active = active
+		queue_redraw()
+
+	func _draw() -> void:
+		ThemeProvider.draw_row_state_bg(self, Rect2(Vector2.ZERO, size), _is_active, _hovered)
+
 	func _gui_input(event: InputEvent) -> void:
 		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 			if event.double_click:
 				edit_pressed.emit(style_id)
-				return
-			selected.emit(style_id)
+			else:
+				selected.emit(style_id)
+			accept_event()
