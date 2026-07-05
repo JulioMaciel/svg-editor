@@ -86,6 +86,12 @@ func ids_in_layer(layer: int) -> Array[int]:
 	return out
 
 
+func set_layer(id: int, layer: int) -> void:
+	var f := get_face(id)
+	if f != null:
+		f.layer = layer
+
+
 func size() -> int:
 	return _faces.size()
 

@@ -13,6 +13,14 @@ func _click(pos: Vector2, double: bool = false) -> InputEventMouseButton:
 	return mb
 
 
+func _right_click(pos: Vector2) -> InputEventMouseButton:
+	var mb := InputEventMouseButton.new()
+	mb.button_index = MOUSE_BUTTON_RIGHT
+	mb.pressed = true
+	mb.position = pos
+	return mb
+
+
 func test_refresh_builds_rows_top_first() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
@@ -150,3 +158,173 @@ func test_drop_after_middle_layer_emits_matching_store_index() -> void:
 	# drop "c" onto the middle row, in its lower half -> c ends up just under b (store index 1)
 	mid_row._drop_data(Vector2(10.0, 24.0), {"layer_row_id": c})
 	assert_eq(got, [[c, 1]])
+
+
+func test_row_right_click_emits_context_requested() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_right_click(Vector2(60.0, 13.0)))
+	assert_eq(panel._ctx_row, row)
+
+
+func test_select_all_context_item_emits_signal() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_right_click(Vector2(60.0, 13.0)))
+	var got: Array[int] = []
+	panel.select_all_requested.connect(func(lid: int) -> void: got.append(lid))
+	panel._on_popup_action(LayersPanel._MenuId.SELECT_ALL)
+	assert_eq(got, [id])
+
+
+func test_duplicate_context_item_emits_signal() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_right_click(Vector2(60.0, 13.0)))
+	var got: Array[int] = []
+	panel.duplicate_requested.connect(func(lid: int) -> void: got.append(lid))
+	panel._on_popup_action(LayersPanel._MenuId.DUPLICATE)
+	assert_eq(got, [id])
+
+
+func test_merge_down_context_item_emits_signal() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var bottom := doc.layers.order()[0]
+	doc.layers.add("Top")
+	panel.refresh(doc, bottom)
+	var row: LayersPanel._Row = panel._list.get_child(1)  # bottom shown last (top-first list)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_right_click(Vector2(60.0, 13.0)))
+	var got: Array[int] = []
+	panel.merge_down_requested.connect(func(lid: int) -> void: got.append(lid))
+	panel._on_popup_action(LayersPanel._MenuId.MERGE_DOWN)
+	assert_eq(got, [bottom])
+
+
+func test_move_selection_context_item_emits_signal() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_right_click(Vector2(60.0, 13.0)))
+	var got: Array[int] = []
+	panel.move_selection_requested.connect(func(lid: int) -> void: got.append(lid))
+	panel._on_popup_action(LayersPanel._MenuId.MOVE_SELECTION)
+	assert_eq(got, [id])
+
+
+func test_opacity_context_item_emits_signal_with_click_pos() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_right_click(Vector2(60.0, 13.0)))
+	var got: Array = []
+	panel.opacity_requested.connect(func(lid: int, at: Vector2) -> void: got.append([lid, at]))
+	panel._on_popup_action(LayersPanel._MenuId.OPACITY)
+	assert_eq(got.size(), 1)
+	assert_eq(got[0][0], id)
+
+
+func test_color_tag_context_item_emits_signal_with_click_pos() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_right_click(Vector2(60.0, 13.0)))
+	var got: Array = []
+	panel.color_tag_requested.connect(func(lid: int, at: Vector2) -> void: got.append([lid, at]))
+	panel._on_popup_action(LayersPanel._MenuId.COLOR_TAG)
+	assert_eq(got.size(), 1)
+	assert_eq(got[0][0], id)
+
+
+func test_clear_tag_context_item_emits_signal() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_right_click(Vector2(60.0, 13.0)))
+	var got: Array[int] = []
+	panel.color_tag_cleared.connect(func(lid: int) -> void: got.append(lid))
+	panel._on_popup_action(LayersPanel._MenuId.CLEAR_TAG)
+	assert_eq(got, [id])
+
+
+func test_merge_down_disabled_when_bottom_most_layer() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_right_click(Vector2(60.0, 13.0)))
+	assert_true(panel._popup.is_item_disabled(panel._popup.get_item_index(LayersPanel._MenuId.MERGE_DOWN)))
+
+
+func test_merge_down_enabled_when_layer_below_exists() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var bottom := doc.layers.order()[0]
+	doc.layers.add("Top")
+	panel.refresh(doc, bottom)
+	var top_row: LayersPanel._Row = panel._list.get_child(0)  # top shown first
+	top_row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	top_row._gui_input(_right_click(Vector2(60.0, 13.0)))
+	assert_false(panel._popup.is_item_disabled(panel._popup.get_item_index(LayersPanel._MenuId.MERGE_DOWN)))
+
+
+func test_clear_tag_disabled_when_no_tag_set() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_right_click(Vector2(60.0, 13.0)))
+	assert_true(panel._popup.is_item_disabled(panel._popup.get_item_index(LayersPanel._MenuId.CLEAR_TAG)))
+
+
+func test_clear_tag_enabled_when_tag_set() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	doc.layers.set_color_tag(id, Color.RED)
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_right_click(Vector2(60.0, 13.0)))
+	assert_false(panel._popup.is_item_disabled(panel._popup.get_item_index(LayersPanel._MenuId.CLEAR_TAG)))

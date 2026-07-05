@@ -19,7 +19,8 @@ static func to_svg(doc: AssetDocument) -> String:
 		var layer := doc.layers.get_layer(layer_id)
 		if layer == null or not layer.visible:
 			continue
-		lines.append('  <g inkscape:groupmode="layer" id="layer%d" inkscape:label="%s">' % [layer_id, _escape(layer.name)])
+		var opacity_attr := "" if is_equal_approx(layer.opacity, 1.0) else ' opacity="%s"' % String.num(layer.opacity, 3)
+		lines.append('  <g inkscape:groupmode="layer" id="layer%d" inkscape:label="%s"%s>' % [layer_id, _escape(layer.name), opacity_attr])
 		for fid in doc.faces.ids_in_layer(layer_id):
 			lines.append(_face_svg(doc, doc.faces.get_face(fid), fid))
 		for eid in doc.edges.ids_in_layer(layer_id):

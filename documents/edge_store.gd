@@ -74,6 +74,12 @@ func ids_in_layer(layer: int) -> Array[int]:
 	return out
 
 
+func set_layer(id: int, layer: int) -> void:
+	var e := get_edge(id)
+	if e != null:
+		e.layer = layer
+
+
 func size() -> int:
 	return _edges.size()
 

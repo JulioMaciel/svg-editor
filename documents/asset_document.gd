@@ -7,7 +7,7 @@ extends RefCounted
 
 signal changed
 
-const FORMAT_VERSION := 10  # 10: border dash/cap/join/multi-line fields
+const FORMAT_VERSION := 11  # 11: layer opacity + color tag
 
 var name: String = "untitled"
 var canvas_cells: int = SettingsKeys.DEFAULT_GRID_CELLS

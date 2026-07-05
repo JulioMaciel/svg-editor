@@ -68,6 +68,78 @@ static func delete_layer(doc: AssetDocument, layer_id: int) -> void:
 	doc.layers.remove(layer_id)
 
 
+## Duplicates `layer_id` into a new layer directly above it: clones every vertex used by that
+## layer's edges/faces (so the copy is fully independent, not sharing points with the original),
+## then clones the edges/faces onto the new layer. Returns the new layer id, or -1 if `layer_id`
+## doesn't exist.
+static func duplicate_layer(doc: AssetDocument, layer_id: int) -> int:
+	if not doc.layers.has(layer_id):
+		return -1
+	var src := doc.layers.get_layer(layer_id)
+	var new_id := doc.layers.add(src.name + " copy")
+	doc.layers.reorder(new_id, doc.layers.index_of(layer_id) + 1)
+	var nl := doc.layers.get_layer(new_id)
+	nl.visible = src.visible
+	nl.opacity = src.opacity
+	var vmap: Dictionary[int, int] = {}
+	for eid in doc.edges.ids_in_layer(layer_id):
+		var e := doc.edges.get_edge(eid)
+		var na := _dup_vertex(doc, vmap, e.a)
+		var nb := _dup_vertex(doc, vmap, e.b)
+		var neid := doc.edges.add(na, nb, new_id, e.stroke, e.width, e.style, e.roughness, e.bowing,
+			e.sketch_passes, e.dash_length, e.dash_gap, e.cap, e.join, e.line_count, e.line_gap)
+		var ne := doc.edges.get_edge(neid)
+		ne.curve = e.curve
+		ne.cp1 = e.cp1
+		ne.cp2 = e.cp2
+	for fid in doc.faces.ids_in_layer(layer_id):
+		var f := doc.faces.get_face(fid)
+		var new_loop := PackedInt32Array()
+		for v in f.loop:
+			new_loop.append(_dup_vertex(doc, vmap, int(v)))
+		var nfid := doc.faces.add(new_loop, new_id, f.fill)
+		if f.gradient != null:
+			doc.faces.set_gradient(nfid, f.gradient.clone())
+	return new_id
+
+
+## Vertex clone helper for `duplicate_layer`: returns `vid`'s clone in `map`, creating one (at the
+## same position) on first use so shared vertices within the layer stay shared in the copy too.
+static func _dup_vertex(doc: AssetDocument, map: Dictionary, vid: int) -> int:
+	if map.has(vid):
+		return int(map[vid])
+	var nv := doc.vertices.add(doc.vertices.get_pos(vid))
+	map[vid] = nv
+	return nv
+
+
+## Reassigns every edge/face in `layer_id` to the layer immediately below it, then removes the
+## now-empty source layer (plain remove, not delete_layer — the entities already moved out).
+## Returns false (no-op) if `layer_id` is already bottom-most or unknown.
+static func merge_layer_down(doc: AssetDocument, layer_id: int) -> bool:
+	var order := doc.layers.order()
+	var idx := order.find(layer_id)
+	if idx <= 0:
+		return false
+	var target := order[idx - 1]
+	for eid in doc.edges.ids_in_layer(layer_id):
+		doc.edges.set_layer(eid, target)
+	for fid in doc.faces.ids_in_layer(layer_id):
+		doc.faces.set_layer(fid, target)
+	doc.layers.remove(layer_id)
+	return true
+
+
+## Reassigns the selection's edges/faces to `target_layer`. Vertices are layer-agnostic and skipped.
+static func move_selection_to_layer(doc: AssetDocument, selection: SelectionModel, target_layer: int) -> void:
+	if not doc.layers.has(target_layer):
+		return
+	for eid in selection.of_kind(SelectionModel.Kind.EDGE):
+		doc.edges.set_layer(eid, target_layer)
+	for fid in selection.of_kind(SelectionModel.Kind.FACE):
+		doc.faces.set_layer(fid, target_layer)
+
+
 ## The 4 corner cells (CW from top-left) of the default square centered on `center`, clamped to the
 ## canvas. Pure geometry — shared by `add_default_shape` (what's created) and the add-tool ghost
 ## preview (what's shown), so the preview always matches the real placement.

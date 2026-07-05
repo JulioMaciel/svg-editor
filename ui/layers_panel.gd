@@ -12,10 +12,22 @@ signal visibility_set(id: int, visible: bool)
 signal lock_set(id: int, locked: bool)
 signal rename_requested(id: int, new_name: String)
 signal reorder_requested(id: int, to_index: int)  # to_index is a LayerStore index (bottom-first)
+signal select_all_requested(id: int)
+signal duplicate_requested(id: int)
+signal merge_down_requested(id: int)
+signal move_selection_requested(id: int)
+signal opacity_requested(id: int, at: Vector2)
+signal color_tag_requested(id: int, at: Vector2)
+signal color_tag_cleared(id: int)
+
+enum _MenuId { SELECT_ALL, DUPLICATE, MERGE_DOWN, MOVE_SELECTION, OPACITY, COLOR_TAG, CLEAR_TAG }
 
 var _list := VBoxContainer.new()
 var _active_id := -1
 var _ui_order: Array[int] = []  # top-first ids from the last refresh, cached for drop-index math
+var _popup: PopupMenu
+var _ctx_row: _Row
+var _ctx_pos: Vector2
 
 
 func _ready() -> void:
@@ -33,6 +45,10 @@ func _ready() -> void:
 	add_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	add_btn.pressed.connect(func() -> void: add_requested.emit())
 	add_child(add_btn)
+
+	_popup = PopupMenu.new()
+	_popup.id_pressed.connect(_on_popup_action)
+	add_child(_popup)
 
 
 ## Rebuilds the list from `doc`, highlighting `active_id`. Rows are top-first (top z at the top).
@@ -52,14 +68,56 @@ func refresh(doc: AssetDocument, active_id: int) -> void:
 
 func _make_row(layer_id: int, l: LayerData, is_active: bool) -> _Row:
 	var row := _Row.new()
-	row.setup(layer_id, l.name, l.visible, l.locked, is_active)
+	row.setup(layer_id, l.name, l.visible, l.locked, is_active, l.color_tag)
 	row.selected.connect(func() -> void: select_requested.emit(layer_id))
 	row.toggled_visible.connect(func(on: bool) -> void: visibility_set.emit(layer_id, on))
 	row.toggled_lock.connect(func(on: bool) -> void: lock_set.emit(layer_id, on))
 	row.rename_committed.connect(func(t: String) -> void: rename_requested.emit(layer_id, t))
 	row.delete_pressed.connect(func() -> void: delete_requested.emit(layer_id))
 	row.reorder_drop.connect(_on_row_drop)
+	row.context_requested.connect(func(screen_pos: Vector2) -> void: _on_context(row, screen_pos))
 	return row
+
+
+## Right-click on a row: builds the layer actions menu at `screen_pos`. Merge Down is disabled when
+## `row` is already the bottom-most layer (nothing below to merge into); Clear Tag is disabled when
+## the layer has no color tag set.
+func _on_context(row: _Row, screen_pos: Vector2) -> void:
+	_ctx_row = row
+	_ctx_pos = screen_pos
+	_popup.clear()
+	_popup.add_item("Select All on Layer", _MenuId.SELECT_ALL)
+	_popup.add_item("Duplicate Layer", _MenuId.DUPLICATE)
+	_popup.add_item("Merge Down", _MenuId.MERGE_DOWN)
+	var bottom_most := not _ui_order.is_empty() and row.layer_id == _ui_order[_ui_order.size() - 1]
+	_popup.set_item_disabled(_popup.get_item_index(_MenuId.MERGE_DOWN), bottom_most)
+	_popup.add_item("Move Selection Here", _MenuId.MOVE_SELECTION)
+	_popup.add_separator()
+	_popup.add_item("Opacity…", _MenuId.OPACITY)
+	_popup.add_item("Color Tag…", _MenuId.COLOR_TAG)
+	_popup.add_item("Clear Tag", _MenuId.CLEAR_TAG)
+	_popup.set_item_disabled(_popup.get_item_index(_MenuId.CLEAR_TAG), row._color_tag.a <= 0.0)
+	_popup.position = Vector2i(screen_pos)
+	_popup.popup()
+
+
+func _on_popup_action(id: int) -> void:
+	var lid := _ctx_row.layer_id
+	match id:
+		_MenuId.SELECT_ALL:
+			select_all_requested.emit(lid)
+		_MenuId.DUPLICATE:
+			duplicate_requested.emit(lid)
+		_MenuId.MERGE_DOWN:
+			merge_down_requested.emit(lid)
+		_MenuId.MOVE_SELECTION:
+			move_selection_requested.emit(lid)
+		_MenuId.OPACITY:
+			opacity_requested.emit(lid, _ctx_pos)
+		_MenuId.COLOR_TAG:
+			color_tag_requested.emit(lid, _ctx_pos)
+		_MenuId.CLEAR_TAG:
+			color_tag_cleared.emit(lid)
 
 
 ## A row was dropped onto `target_id`: `dragged_id` moves to just before/after it in the top-first
@@ -82,6 +140,7 @@ class _Row extends PanelRow:
 	signal toggled_visible(on: bool)
 	signal toggled_lock(on: bool)
 	signal reorder_drop(dragged_id: int, target_id: int, before: bool)
+	signal context_requested(screen_pos: Vector2)
 
 	const EYE_X := 4.0
 	const EYE_W := 18.0
@@ -94,14 +153,16 @@ class _Row extends PanelRow:
 	var _visible_on := true
 	var _locked := false
 	var _drag_marker := DROP_NONE
+	var _color_tag := Color(0, 0, 0, 0)
 
 
-	func setup(id: int, l_name: String, vis: bool, locked: bool, active: bool) -> void:
+	func setup(id: int, l_name: String, vis: bool, locked: bool, active: bool, color_tag: Color = Color(0, 0, 0, 0)) -> void:
 		layer_id = id
 		_name = l_name
 		_visible_on = vis
 		_locked = locked
 		_is_active = active
+		_color_tag = color_tag
 
 
 	func _name_x() -> float:
@@ -126,6 +187,9 @@ class _Row extends PanelRow:
 	func _draw_content(mid_y: float) -> void:
 		_draw_eye(Vector2(EYE_X + EYE_W * 0.5, mid_y), 7.0)
 		_draw_lock(Vector2(LOCK_X + LOCK_W * 0.5, mid_y), 7.0)
+		if not _hovered and _color_tag.a > 0.001:
+			draw_circle(Vector2(size.x - TRASH_MARGIN - TRASH_W * 0.5, mid_y), 6.0, _color_tag)
+			draw_arc(Vector2(size.x - TRASH_MARGIN - TRASH_W * 0.5, mid_y), 6.0, 0.0, TAU, 16, Color(0.0, 0.0, 0.0, 0.55), 1.2)
 		if _drag_marker != DROP_NONE:
 			var y := 0.0 if _drag_marker == DROP_BEFORE else size.y - 2.0
 			draw_rect(Rect2(NAME_X - 4.0, y, size.x - NAME_X, 2.0), ThemeProvider.COLOR_ACCENT, true)
@@ -167,8 +231,13 @@ class _Row extends PanelRow:
 		return Rect2(LOCK_X, 0.0, LOCK_W, size.y)
 
 
-	## Eye/lock hit-rects get first shot so toggling them doesn't also select/drag the row.
+	## Eye/lock hit-rects get first shot so toggling them doesn't also select/drag the row. A
+	## right-click opens the layer actions context menu instead (checked before the left-button-only
+	## eye/lock logic below).
 	func _pre_input(mb: InputEventMouseButton) -> bool:
+		if mb.button_index == MOUSE_BUTTON_RIGHT:
+			context_requested.emit(get_screen_position() + mb.position)
+			return true
 		if mb.button_index != MOUSE_BUTTON_LEFT:
 			return false
 		if _eye_rect().has_point(mb.position):

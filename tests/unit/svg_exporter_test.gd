@@ -378,3 +378,16 @@ func test_hidden_layer_skipped() -> void:
 	doc.layers.set_visible(layer, false)
 	var svg := SvgExporter.to_svg(doc)
 	assert_false(svg.contains("<polygon"))
+
+
+func test_layer_opacity_omitted_at_default() -> void:
+	var doc := _square_doc()
+	var svg := SvgExporter.to_svg(doc)
+	assert_false(svg.contains("opacity="))
+
+
+func test_layer_opacity_attribute_when_less_than_one() -> void:
+	var doc := _square_doc()
+	doc.layers.set_opacity(doc.layers.order()[0], 0.5)
+	var svg := SvgExporter.to_svg(doc)
+	assert_contains(svg, 'opacity="0.5"')

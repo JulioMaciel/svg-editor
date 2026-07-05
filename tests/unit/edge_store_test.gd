@@ -41,6 +41,14 @@ func test_add_forwards_border_extras() -> void:
 	assert_eq(e.line_gap, 3.0)
 
 
+func test_set_layer_reassigns() -> void:
+	var s := EdgeStore.new()
+	var e := s.add(1, 2, 0, Color.RED, 1)
+	s.set_layer(e, 5)
+	assert_eq(s.ids_in_layer(0), [])
+	assert_eq(s.ids_in_layer(5), [e])
+
+
 func test_json_round_trip_preserves_endpoints() -> void:
 	var s := EdgeStore.new()
 	s.add(7, 9, 1, Color(0.1, 0.2, 0.3, 1.0), 2)

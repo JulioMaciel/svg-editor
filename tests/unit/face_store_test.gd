@@ -44,6 +44,14 @@ func test_set_fill_clears_existing_gradient() -> void:
 	assert_eq(s.get_face(f).fill, Color.BLUE)
 
 
+func test_set_layer_reassigns() -> void:
+	var s := FaceStore.new()
+	var f := s.add(PackedInt32Array([1, 2, 3]), 0, Color.WHITE)
+	s.set_layer(f, 5)
+	assert_eq(s.ids_in_layer(0), [])
+	assert_eq(s.ids_in_layer(5), [f])
+
+
 func test_json_round_trip() -> void:
 	var s := FaceStore.new()
 	s.add(PackedInt32Array([1, 2, 3, 4]), 2, Color(0.5, 0.5, 0.5, 1.0))

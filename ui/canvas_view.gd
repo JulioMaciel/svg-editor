@@ -760,6 +760,7 @@ func _draw_faces() -> void:
 			if pts.size() < 3:
 				continue
 			var dim := MIRROR_SLAVE_DIM if view_is_slave(SelectionModel.Kind.FACE, fid) else 1.0
+			dim *= _doc.layers.get_opacity(layer_id)
 			_draw_face_fill(f, pts, fid, dim)
 			if _hover_kind == SelectionModel.Kind.FACE and _hover_id == fid:
 				draw_colored_polygon(pts, ThemeProvider.COLOR_FACE_HOVER)
@@ -817,6 +818,7 @@ func _draw_edges() -> void:
 	for layer_id in _doc.layers.order():
 		if not _doc.layers.is_visible(layer_id):
 			continue
+		var layer_opacity := _doc.layers.get_opacity(layer_id)
 		for eid in _doc.edges.ids_in_layer(layer_id):
 			var e := _doc.edges.get_edge(eid)
 			var a := _cell_screen(_doc.vertices.get_pos(e.a))
@@ -826,6 +828,7 @@ func _draw_edges() -> void:
 			# Hover (when not selected) recolors vivid and goes markedly thicker than anything else —
 			# a bold, unmistakable selection preview. Selection keeps its own (orange) treatment.
 			var color := e.stroke
+			color = Color(color.r, color.g, color.b, color.a * layer_opacity)
 			if view_is_slave(SelectionModel.Kind.EDGE, eid):
 				color = Color(color.r, color.g, color.b, color.a * MIRROR_SLAVE_DIM)
 			var width := maxf(1.0, float(e.width) * _zoom)

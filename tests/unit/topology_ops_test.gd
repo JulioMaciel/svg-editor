@@ -672,3 +672,85 @@ func test_delete_layer_removes_its_entities() -> void:
 	assert_false(doc.layers.has(extra))
 	assert_eq(doc.edges.ids_in_layer(extra).size(), 0)
 	assert_eq(doc.edges.ids_in_layer(base).size(), 1)
+
+
+func test_duplicate_layer_places_new_layer_directly_above_source() -> void:
+	var doc := AssetDocument.new()
+	var base := doc.layers.order()[0]
+	var top := doc.layers.add("Top")
+	var new_id := TopologyOps.duplicate_layer(doc, base)
+	assert_ne(new_id, -1)
+	assert_eq(doc.layers.order(), [base, new_id, top])
+	assert_eq(doc.layers.get_layer(new_id).name, doc.layers.get_layer(base).name + " copy")
+
+
+func test_duplicate_layer_clones_vertices_independently() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLACK, 2)
+	var new_id := TopologyOps.duplicate_layer(doc, layer)
+	var orig_loop := doc.faces.get_face(fid).loop
+	var new_fid := doc.faces.ids_in_layer(new_id)[0]
+	var new_loop := doc.faces.get_face(new_fid).loop
+	assert_eq(new_loop.size(), orig_loop.size())
+	for i in orig_loop.size():
+		assert_ne(int(orig_loop[i]), int(new_loop[i]))  # cloned vertices, not shared
+	TopologyOps.move_vertex(doc, int(new_loop[0]), Vector2i(31, 31))
+	assert_ne(doc.vertices.get_pos(int(new_loop[0])), doc.vertices.get_pos(int(orig_loop[0])))
+
+
+func test_duplicate_layer_deep_copies_gradient() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLACK, 2)
+	var g := FaceGradient.make_default(FaceGradient.Kind.LINEAR, [], Rect2(Vector2.ZERO, Vector2(2, 2)))
+	doc.faces.set_gradient(fid, g)
+	var new_id := TopologyOps.duplicate_layer(doc, layer)
+	var new_fid := doc.faces.ids_in_layer(new_id)[0]
+	var new_gradient := doc.faces.get_face(new_fid).gradient
+	assert_not_null(new_gradient)
+	new_gradient.stops[0].color = Color.BLUE
+	assert_ne(doc.faces.get_face(fid).gradient.stops[0].color, Color.BLUE)
+
+
+func test_duplicate_layer_missing_returns_negative_one() -> void:
+	var doc := AssetDocument.new()
+	assert_eq(TopologyOps.duplicate_layer(doc, 999), -1)
+
+
+func test_merge_layer_down_reassigns_and_removes_source() -> void:
+	var doc := AssetDocument.new()
+	var base := doc.layers.order()[0]
+	var top := doc.layers.add("Top")
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(1, 0))
+	var eid := doc.edges.add(v1, v2, top, Color.RED, 1)
+	var fid := doc.faces.add(PackedInt32Array([v1, v2]), top, Color.GREEN)
+	assert_true(TopologyOps.merge_layer_down(doc, top))
+	assert_false(doc.layers.has(top))
+	assert_eq(doc.edges.get_edge(eid).layer, base)
+	assert_eq(doc.faces.get_face(fid).layer, base)
+
+
+func test_merge_layer_down_noop_on_bottom_layer() -> void:
+	var doc := AssetDocument.new()
+	var base := doc.layers.order()[0]
+	assert_false(TopologyOps.merge_layer_down(doc, base))
+	assert_true(doc.layers.has(base))
+
+
+func test_move_selection_to_layer_reassigns_edges_and_faces_and_skips_vertices() -> void:
+	var doc := AssetDocument.new()
+	var base := doc.layers.order()[0]
+	var target := doc.layers.add("Target")
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(1, 0))
+	var eid := doc.edges.add(v1, v2, base, Color.RED, 1)
+	var fid := doc.faces.add(PackedInt32Array([v1, v2]), base, Color.GREEN)
+	var sel := SelectionModel.new()
+	sel.add(SelectionModel.Kind.EDGE, eid)
+	sel.add(SelectionModel.Kind.FACE, fid)
+	sel.add(SelectionModel.Kind.VERTEX, v1)
+	TopologyOps.move_selection_to_layer(doc, sel, target)
+	assert_eq(doc.edges.get_edge(eid).layer, target)
+	assert_eq(doc.faces.get_face(fid).layer, target)

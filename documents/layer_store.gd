@@ -74,6 +74,32 @@ func is_locked(id: int) -> bool:
 	return l != null and l.locked
 
 
+func set_opacity(id: int, v: float) -> void:
+	var l := get_layer(id)
+	if l != null:
+		l.opacity = clampf(v, 0.0, 1.0)
+
+
+func get_opacity(id: int) -> float:
+	var l := get_layer(id)
+	return l.opacity if l != null else 1.0
+
+
+func set_color_tag(id: int, c: Color) -> void:
+	var l := get_layer(id)
+	if l != null:
+		l.color_tag = c
+
+
+func get_color_tag(id: int) -> Color:
+	var l := get_layer(id)
+	return l.color_tag if l != null else Color(0, 0, 0, 0)
+
+
+func has_color_tag(id: int) -> bool:
+	return get_color_tag(id).a > 0.0
+
+
 ## Moves layer `id` to position `to_index` in the z-order (clamped).
 func reorder(id: int, to_index: int) -> void:
 	if not _order.has(id):

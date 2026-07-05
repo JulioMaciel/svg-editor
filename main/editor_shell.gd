@@ -39,6 +39,11 @@ var _gradient_edit: GradientEditSession
 var _gradient_baker: GradientBaker
 var _editing_gradient_face_id := -1  # face whose gradient a popup session (below) is editing
 var _editing_gradient_stop_idx := -1  # -1: no popup-driven single-stop color edit in progress
+var _editing_layer_tag_id := -1  # -1: no popup-driven layer-color-tag edit in progress
+
+var _opacity_popup: LayerOpacityPopup
+var _editing_opacity_layer_id := -1
+var _opacity_orig := 1.0
 
 var _shortcuts := ShortcutMap.new()
 var _dispatch: Dictionary[StringName, Callable] = {}
@@ -229,6 +234,12 @@ func _build_ui() -> void:
 	_color_popup.color_committed.connect(_on_recolor_commit)
 	_color_popup.edit_cancelled.connect(_on_recolor_cancel)
 
+	_opacity_popup = LayerOpacityPopup.new()
+	add_child(_opacity_popup)
+	_opacity_popup.opacity_previewed.connect(_on_layer_opacity_previewed)
+	_opacity_popup.opacity_committed.connect(_on_layer_opacity_committed)
+	_opacity_popup.opacity_cancelled.connect(_on_layer_opacity_cancelled)
+
 	_shape_picker = ShapePickerPopup.new()
 	add_child(_shape_picker)
 	_shape_picker.shape_chosen.connect(_on_shape_chosen)
@@ -290,6 +301,13 @@ func _build_ui() -> void:
 	_layers.lock_set.connect(_on_layer_lock)
 	_layers.rename_requested.connect(_on_layer_rename)
 	_layers.reorder_requested.connect(_on_layer_reorder)
+	_layers.select_all_requested.connect(_on_layer_select_all)
+	_layers.duplicate_requested.connect(_on_layer_duplicate)
+	_layers.merge_down_requested.connect(_on_layer_merge_down)
+	_layers.move_selection_requested.connect(_on_layer_move_selection)
+	_layers.opacity_requested.connect(_on_layer_opacity_requested)
+	_layers.color_tag_requested.connect(_on_layer_color_tag_requested)
+	_layers.color_tag_cleared.connect(_on_layer_color_tag_cleared)
 	_filesystem.open_requested.connect(_do_open)
 	_filesystem.new_requested.connect(_new)
 	_filesystem.refresh_requested.connect(_refresh_filesystem)
@@ -1154,6 +1172,8 @@ func _on_canvas_middle_clicked(at: Vector2) -> void:
 ## Editing a single gradient stop's color (opened via PaintTool's on-canvas click) previews through
 ## GradientEditSession; otherwise recolors the selection — no history until commit, either way.
 func _on_popup_color_preview(c: Color) -> void:
+	if _editing_layer_tag_id != -1:
+		return  # a color tag has no live canvas effect — nothing to preview
 	if _editing_gradient_stop_idx != -1:
 		var stops := _clone_gradient_stops(_gradient_edit.seed_stops())
 		stops[_editing_gradient_stop_idx].color = c
@@ -1163,6 +1183,11 @@ func _on_popup_color_preview(c: Color) -> void:
 
 
 func _on_recolor_commit(c: Color) -> void:
+	if _editing_layer_tag_id != -1:
+		_doc.layers.set_color_tag(_editing_layer_tag_id, Color(c.r, c.g, c.b, 1.0))
+		_editing_layer_tag_id = -1
+		_refresh_layers()
+		return
 	if _editing_gradient_stop_idx != -1:
 		var stops := _clone_gradient_stops(_gradient_edit.seed_stops())
 		stops[_editing_gradient_stop_idx].color = c
@@ -1174,6 +1199,9 @@ func _on_recolor_commit(c: Color) -> void:
 
 
 func _on_recolor_cancel() -> void:
+	if _editing_layer_tag_id != -1:
+		_editing_layer_tag_id = -1
+		return
 	if _editing_gradient_stop_idx != -1:
 		_gradient_edit.cancel()
 		_editing_gradient_face_id = -1
@@ -1337,6 +1365,78 @@ func _on_layer_rename(id: int, new_name: String) -> void:
 	if new_name.strip_edges().is_empty():
 		return
 	_doc.layers.rename(id, new_name)
+	_refresh_layers()
+
+
+func _on_layer_select_all(id: int) -> void:
+	_selection.clear()
+	for eid in _doc.edges.ids_in_layer(id):
+		_selection.add(SelectionModel.Kind.EDGE, eid)
+	for fid in _doc.faces.ids_in_layer(id):
+		_selection.add(SelectionModel.Kind.FACE, fid)
+
+
+func _on_layer_duplicate(id: int) -> void:
+	_ctx.begin_change()
+	var new_id := TopologyOps.duplicate_layer(_doc, id)
+	_ctx.end_change()
+	if new_id != -1:
+		_set_active_layer(new_id)
+	_refresh_layers()
+
+
+func _on_layer_merge_down(id: int) -> void:
+	if _doc.layers.index_of(id) <= 0:
+		return  # bottom-most (or unknown) — nothing below to merge into
+	_ctx.begin_change()
+	TopologyOps.merge_layer_down(_doc, id)
+	_ctx.end_change()
+	if not _doc.layers.has(_active_layer):
+		_set_active_layer(_top_layer())
+	_refresh_layers()
+
+
+func _on_layer_move_selection(id: int) -> void:
+	if _selection.is_empty():
+		DebugLog.line("[layers] move selection to L%d: nothing selected" % id)
+		return
+	_ctx.begin_change()
+	TopologyOps.move_selection_to_layer(_doc, _selection, id)
+	_ctx.end_change()
+	_refresh_layers()
+
+
+func _on_layer_opacity_requested(id: int, at: Vector2) -> void:
+	_editing_opacity_layer_id = id
+	_opacity_orig = _doc.layers.get_opacity(id)
+	_opacity_popup.edit(_opacity_orig, at)
+
+
+func _on_layer_opacity_previewed(v: float) -> void:
+	_doc.layers.set_opacity(_editing_opacity_layer_id, v)
+	_doc.emit_changed()
+
+
+func _on_layer_opacity_committed(v: float) -> void:
+	_doc.layers.set_opacity(_editing_opacity_layer_id, v)
+	_doc.emit_changed()
+	_editing_opacity_layer_id = -1
+
+
+func _on_layer_opacity_cancelled() -> void:
+	_doc.layers.set_opacity(_editing_opacity_layer_id, _opacity_orig)
+	_doc.emit_changed()
+	_editing_opacity_layer_id = -1
+
+
+func _on_layer_color_tag_requested(id: int, at: Vector2) -> void:
+	var current := _doc.layers.get_color_tag(id)
+	_editing_layer_tag_id = id
+	_color_popup.edit(current if current.a > 0.0 else Color.WHITE, at)
+
+
+func _on_layer_color_tag_cleared(id: int) -> void:
+	_doc.layers.set_color_tag(id, Color(0, 0, 0, 0))
 	_refresh_layers()
 
 
