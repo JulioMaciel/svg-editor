@@ -16,8 +16,8 @@ extends PopupPanel
 ## it was opened in. `edit_border()` mode also shows a "Delete style" button (`border_delete_requested`)
 ## — moved here off BordersPanel's row itself (see CLAUDE.md "Border styles"), since a real Button
 ## overlapping a hover-toggled row was a recurring Godot hover-recompute flicker/click bug.
-## Solid opaque panel background (see `_ready`) — a PopupPanel over the canvas otherwise inherits
-## the engine's semi-transparent default panel style, unreadable against art underneath.
+## Solid opaque panel background comes from `ThemeProvider.make_theme()`'s shared `PopupPanel`
+## stylebox override (every popup in the app gets it, not just this one).
 
 signal color_previewed(c: Color)
 signal color_committed(c: Color)
@@ -71,16 +71,8 @@ var _border_mode := false
 
 
 func _ready() -> void:
-	# Solid opaque background — a PopupPanel over the canvas otherwise picks up the engine's
-	# default (semi-transparent) panel style, making the controls hard to read against art.
-	var bg := StyleBoxFlat.new()
-	bg.bg_color = ThemeProvider.COLOR_PANEL_BG
-	bg.set_corner_radius_all(4)
-	bg.content_margin_left = 8.0
-	bg.content_margin_right = 8.0
-	bg.content_margin_top = 8.0
-	bg.content_margin_bottom = 8.0
-	add_theme_stylebox_override("panel", bg)
+	# Solid opaque background comes from ThemeProvider.make_theme()'s PopupPanel stylebox override
+	# now (shared by every popup in the app) — no per-instance override needed here anymore.
 
 	# Gotcha (carried from the IDE): a ColorPicker can stretch a wrap_controls window off-screen.
 	# Keep wrap_controls off, host the contents in a ScrollContainer, and size the popup explicitly.

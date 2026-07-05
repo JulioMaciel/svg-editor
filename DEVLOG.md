@@ -5,6 +5,20 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-05 — Fix: opaque PopupPanel background centralized in ThemeProvider
+
+Follow-up to the dock panel UX audit. Checked whether other popups share the translucent-background
+bug `ColorEditPopup` had before its fix (2026-07-04 (5)): all 7 `PopupPanel` subclasses
+(`ColorEditPopup`, `SettingsDialog`, `ShortcutsDialog`, `ShapePickerPopup`, `CanvasSizePopup`,
+`TileGridScalePopup`, `NodeSearchPopup`) confirmed affected — none overrode the panel stylebox, and
+`ThemeProvider.make_theme()`'s existing stylebox only targeted `PanelContainer`, not `PopupPanel`.
+Fixed once, centrally: `make_theme()` now also sets a solid `StyleBoxFlat` for `"panel"`/
+`"PopupPanel"`, inherited by every popup in the app via the theme `editor_shell` already assigns
+itself. Removed `ColorEditPopup`'s now-redundant per-instance override (added just yesterday) —
+one shared fix instead of six more one-off copies.
+
+---
+
 ## 2026-07-04 (6) — Dock panel UX audit: BordersPanel joins DockSection, shared row hover/active paint
 
 User asked for a wider pass: audit all dock panel components for consistency, consider
