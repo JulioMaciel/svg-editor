@@ -2,8 +2,9 @@ class_name FileSystemPanel
 extends VBoxContainer
 ## Projects-dir browser dock: lists .svgart files and subfolders as custom-drawn rows with
 ## expand/collapse, active-doc highlight, hover-trash delete, double-click inline rename, and a
-## right-click context menu (Open / Rename / Delete). Pure view — emits intent signals; the shell
-## mutates the filesystem and calls refresh().
+## right-click context menu (Open / Rename / Delete / Show in Explorer). Pure view — emits intent
+## signals; the shell mutates the filesystem and calls refresh(). "Show in Explorer" is a direct OS
+## action (no model coupling), handled entirely in-panel via OS.shell_show_in_file_manager.
 
 signal open_requested(path: String)
 signal new_requested
@@ -19,7 +20,7 @@ var _root := ""
 var _ctx_row: _Row
 var _ctx_path := ""
 
-enum _MenuId { OPEN = 0, RENAME = 1, DELETE = 2 }
+enum _MenuId { OPEN = 0, RENAME = 1, DELETE = 2, SHOW_IN_EXPLORER = 3 }
 
 
 func _ready() -> void:
@@ -107,6 +108,8 @@ func _on_context(row: _Row, screen_pos: Vector2) -> void:
 		_popup.add_item("Open", _MenuId.OPEN)
 	_popup.add_item("Rename", _MenuId.RENAME)
 	_popup.add_item("Delete", _MenuId.DELETE)
+	_popup.add_separator()
+	_popup.add_item("Show in Explorer", _MenuId.SHOW_IN_EXPLORER)
 	_popup.position = Vector2i(screen_pos)
 	_popup.popup()
 
@@ -120,6 +123,8 @@ func _on_popup_action(id: int) -> void:
 				_ctx_row.begin_rename()
 		_MenuId.DELETE:
 			delete_requested.emit(_ctx_path)
+		_MenuId.SHOW_IN_EXPLORER:
+			OS.shell_show_in_file_manager(ProjectSettings.globalize_path(_ctx_path))
 
 
 ## One file/folder row: custom-drawn glyph + expand/collapse chevron + right-click context on top
@@ -163,6 +168,8 @@ class _Row extends PanelRow:
 
 
 	func _draw_content(mid_y: float) -> void:
+		if _is_dir:
+			tooltip_text = _name + "/"  # trailing slash cues "this is a folder" even before hovering the glyph
 		var gc := Vector2(_glyph_x() + GLYPH_W * 0.5, mid_y)
 		if _is_dir:
 			_draw_folder(gc, 6.0)
@@ -172,14 +179,18 @@ class _Row extends PanelRow:
 			_draw_doc(gc, 6.0)
 
 
+	## Filled (not just outlined) and tinted a distinct warm tan — a folder needs to read as a
+	## solid shape at a glance, not just a thin-line silhouette easily confused with a document's own
+	## thin-line dog-ear outline (`_draw_doc`) at this size.
 	func _draw_folder(c: Vector2, r: float) -> void:
-		var col := ThemeProvider.COLOR_TEXT
-		var w := r * 1.6
-		var h := r * 1.2
+		var col := ThemeProvider.COLOR_FOLDER
+		var w := r * 1.7
+		var h := r * 1.3
+		var body := Rect2(c.x - w * 0.5, c.y - h * 0.5, w, h)
 		# tab nub top-left
-		draw_rect(Rect2(c.x - w * 0.5, c.y - h * 0.5 - 2.5, w * 0.45, 2.5), col, true)
-		# body outline
-		draw_rect(Rect2(c.x - w * 0.5, c.y - h * 0.5, w, h), col, false, 1.3)
+		draw_rect(Rect2(body.position.x, body.position.y - 2.5, w * 0.45, 2.5), col, true)
+		draw_rect(body, Color(col.r, col.g, col.b, 0.35), true)
+		draw_rect(body, col, false, 1.3)
 
 
 	func _draw_chevron(origin: Vector2, r: float, is_expanded: bool) -> void:
