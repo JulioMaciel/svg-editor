@@ -52,8 +52,8 @@ func test_reference_image_round_trips_through_json() -> void:
 	assert_eq(doc2.reference.rect, doc.reference.rect)
 
 
-func test_format_version_is_14() -> void:
-	assert_eq(AssetDocument.FORMAT_VERSION, 14)
+func test_format_version_is_15() -> void:
+	assert_eq(AssetDocument.FORMAT_VERSION, 15)
 
 
 func test_new_document_has_one_canvas_active_zero() -> void:
@@ -256,5 +256,49 @@ func test_palette_round_trips_json() -> void:
 	doc2.from_json(doc.to_json())
 	assert_eq(doc2.palette.colors.size(), 1)
 	assert_eq(doc2.palette.colors[0].name, "wood")
+
+
+func test_strip_tag_key_removes_across_every_canvas() -> void:
+	var doc := AssetDocument.new()
+	doc.canvases[0].tags["facing"] = "north"
+	var second := doc.add_canvas("east")
+	second.tags["facing"] = "east"
+	second.tags["equip"] = "sword"
+	doc.strip_tag_key("facing")
+	assert_empty(doc.canvases[0].tags)
+	assert_false(second.tags.has("facing"))
+	assert_eq(second.tags["equip"], "sword")
+
+
+func test_strip_tag_value_only_removes_matching_value() -> void:
+	var doc := AssetDocument.new()
+	doc.canvases[0].tags["facing"] = "north"
+	var second := doc.add_canvas("east")
+	second.tags["facing"] = "east"
+	doc.strip_tag_value("facing", "north")
+	assert_false(doc.canvases[0].tags.has("facing"))
+	assert_eq(second.tags["facing"], "east")  # a different value for the same key is untouched
+
+
+func test_rename_tag_key_migrates_across_every_canvas() -> void:
+	var doc := AssetDocument.new()
+	doc.canvases[0].tags["facing"] = "north"
+	var second := doc.add_canvas("east")
+	second.tags["facing"] = "east"
+	doc.rename_tag_key("facing", "direction")
+	assert_false(doc.canvases[0].tags.has("facing"))
+	assert_eq(doc.canvases[0].tags["direction"], "north")
+	assert_eq(second.tags["direction"], "east")
+
+
+func test_tags_round_trip_through_document_json() -> void:
+	var doc := AssetDocument.new()
+	doc.canvases[0].tags["facing"] = "north"
+	var second := doc.add_canvas("east")
+	second.tags["facing"] = "east"
+	var doc2 := AssetDocument.new()
+	doc2.from_json(doc.to_json())
+	assert_eq(doc2.get_canvas(0).tags["facing"], "north")
+	assert_eq(doc2.get_canvas(second.id).tags["facing"], "east")
 
 

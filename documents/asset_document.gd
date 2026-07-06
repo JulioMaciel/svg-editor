@@ -19,7 +19,7 @@ extends RefCounted
 
 signal changed
 
-const FORMAT_VERSION := 14  # 14: dropped ExportOutput (canvas name IS the export identity now)
+const FORMAT_VERSION := 15  # 15: DocumentCanvas.tags (String->String variant tags, see CLAUDE.md "Variant tags")
 
 var name: String = "untitled"
 var canvases: Array[DocumentCanvas] = [DocumentCanvas.new()]
@@ -169,6 +169,31 @@ func remove_palette_color(id: int) -> void:
 			if f.palette_color_id == id:
 				c.faces.unlink_palette_color(fid)
 	palette.remove_color(id)
+
+
+## Removes `key` from every canvas's tags — called when a TagSchema key is deleted, since the
+## schema (not the document) owns tag-key identity. Mirrors set_palette_color/remove_palette_color's
+## cross-canvas walk.
+func strip_tag_key(key: String) -> void:
+	for c in canvases:
+		c.tags.erase(key)
+
+
+## Removes `key` from any canvas whose tags value for it currently equals `value` — called when a
+## TagSchema value is deleted (other canvases using a different value for the same key are untouched).
+func strip_tag_value(key: String, value: String) -> void:
+	for c in canvases:
+		if c.tags.get(key, "") == value:
+			c.tags.erase(key)
+
+
+## Migrates `old_key` to `new_key` across every canvas's tags — called when a TagSchema key is
+## renamed, so existing assignments follow the rename instead of silently orphaning.
+func rename_tag_key(old_key: String, new_key: String) -> void:
+	for c in canvases:
+		if c.tags.has(old_key):
+			c.tags[new_key] = c.tags[old_key]
+			c.tags.erase(old_key)
 
 
 func to_json() -> Dictionary:

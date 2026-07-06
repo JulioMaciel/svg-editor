@@ -60,3 +60,21 @@ func test_rename_commit_emits_rename_requested() -> void:
 	row.begin_rename()
 	row._on_rename_submitted("east")
 	assert_eq(got, [[id, "east"]])
+
+
+func test_tag_icon_click_emits_tags_requested_not_select() -> void:
+	var panel := VariantsPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.canvases[0].id
+	panel.refresh(doc, id)
+	var tag_got: Array[int] = []
+	var select_got: Array[int] = []
+	panel.tags_requested.connect(func(cid: int, _at: Vector2) -> void: tag_got.append(cid))
+	panel.select_requested.connect(func(cid: int) -> void: select_got.append(cid))
+	var row: VariantsPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, PanelRow.ROW_H)
+	var tag_rect := row._tag_rect()
+	row._gui_input(_click(tag_rect.get_center()))
+	assert_eq(tag_got, [id])
+	assert_empty(select_got)

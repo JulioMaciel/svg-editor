@@ -8,12 +8,17 @@ extends VBoxContainer
 ## signals and the shell mutates the document, then calls refresh(). Modeled directly on
 ## LayersPanel/FileSystemPanel's row-list shape. ("Variant" is the user-facing term for what the
 ## domain model still calls DocumentCanvas — see CLAUDE.md "Multi-canvas assets".)
+##
+## Each row also carries a small tag-glyph hit-rect (see CLAUDE.md "Variant tags") — clicking it
+## opens TagAssignPopup for that variant's DocumentCanvas.tags; the row's tooltip lists the current
+## assignment. Tags never fold into `_name`/rename (that would corrupt the variant's actual name).
 
 signal add_requested
 signal delete_requested(id: int)
 signal select_requested(id: int)
 signal rename_requested(id: int, new_name: String)
 signal export_all_requested
+signal tags_requested(id: int, at: Vector2)
 
 var _list := VBoxContainer.new()
 var _active_id := -1
@@ -55,30 +60,57 @@ func refresh(doc: AssetDocument, active_id: int) -> void:
 
 func _make_row(c: DocumentCanvas) -> _Row:
 	var row := _Row.new()
-	row.setup(c.id, c.name if not c.name.is_empty() else "Variant %d" % (c.id + 1), c.id == _active_id)
+	row.setup(c.id, c.name if not c.name.is_empty() else "Variant %d" % (c.id + 1), c.id == _active_id, c.tags)
 	row.pressed.connect(func() -> void: select_requested.emit(c.id))
 	row.rename_committed.connect(func(t: String) -> void: rename_requested.emit(c.id, t))
 	row.delete_pressed.connect(func() -> void: delete_requested.emit(c.id))
+	row.tag_pressed.connect(func(at: Vector2) -> void: tags_requested.emit(c.id, at))
 	return row
 
 
-## One variant row: a simple frame glyph + name on top of the shared PanelRow idiom.
+## One variant row: a simple frame glyph + name on top of the shared PanelRow idiom, plus a small
+## tag-glyph hit-rect immediately left of the trash column.
 class _Row extends PanelRow:
 	signal pressed
+	signal tag_pressed(at: Vector2)
+
+	const TAG_ICON_W := 20.0
 
 	var canvas_id := -1
+	var _tags: Dictionary = {}
 
 
-	func setup(id: int, variant_name: String, active: bool) -> void:
+	func setup(id: int, variant_name: String, active: bool, tags: Dictionary) -> void:
 		canvas_id = id
 		_name = variant_name
 		_is_active = active
+		_tags = tags
 
 
 	func _draw_content(mid_y: float) -> void:
 		var col := ThemeProvider.COLOR_TEXT
 		var r := 6.0
 		draw_rect(Rect2(8.0 - r * 0.9, mid_y - r * 0.7, r * 1.8, r * 1.4), col, false, 1.2)
+		if not _tags.is_empty():
+			var parts := PackedStringArray()
+			for key in _tags:
+				parts.append("%s:%s" % [key, _tags[key]])
+			tooltip_text = "%s\n%s" % [_name, ", ".join(parts)]
+			var tc := Vector2(size.x - TRASH_W - TRASH_MARGIN - TAG_ICON_W * 0.5, mid_y)
+			draw_arc(tc, 3.5, 0.0, TAU, 12, ThemeProvider.COLOR_ACCENT, 2.0)
+
+
+	func _tag_rect() -> Rect2:
+		return Rect2(size.x - TRASH_W - TRASH_MARGIN - TAG_ICON_W, 0.0, TAG_ICON_W, size.y)
+
+
+	func _pre_input(mb: InputEventMouseButton) -> bool:
+		if mb.button_index != MOUSE_BUTTON_LEFT:
+			return false
+		if _tag_rect().has_point(mb.position):
+			tag_pressed.emit(get_screen_position() + mb.position)
+			return true
+		return false
 
 
 	func _on_row_pressed() -> void:

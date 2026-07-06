@@ -12,6 +12,7 @@ const SECTION_DEBUG := &"debug"
 const SECTION_INPUT := &"input"               # keyboard bindings; keys are ShortcutActions ids (dynamic)
 const SECTION_TEXTURE := &"texture"
 const SECTION_BORDER := &"border"
+const SECTION_TAGS := &"tags"
 
 # --- editor -----------------------------------------------------------------
 const EDITOR_LAST_DOCUMENT := &"last_document"   # String — path of the last opened .svgart
@@ -51,6 +52,9 @@ const TEXTURE_PANEL_SIZE := &"panel_size"        # int (TexturePanel.Size) — s
 # --- border -------------------------------------------------------------------
 const BORDER_LIBRARY_PATH := &"library_path"     # String — path to the border_styles.json
 
+# --- tags ---------------------------------------------------------------------
+const TAG_SCHEMA_PATH := &"schema_path"          # String — path to the tag_schema.json
+
 # --- Project defaults (not keys; convenience for getters) -------------------
 const DEFAULT_TARGET_DIR := "C:/Users/User/Documents/Godot/stronghold/assets"
 const DEFAULT_PROJECTS_DIR := "C:/Users/User/Documents/Godot/svg-editor/projects"
@@ -64,6 +68,7 @@ const DEFAULT_TILE_GRID_ENABLED := false
 const DEFAULT_TILE_GRID_SCALE := 16
 const DEFAULT_TEXTURE_LIBRARY_PATH := "C:/Users/User/Documents/Godot/stronghold/assets/textures/texture_library.json"
 const DEFAULT_BORDER_LIBRARY_PATH := "C:/Users/User/Documents/Godot/stronghold/assets/textures/border_styles.json"
+const DEFAULT_TAG_SCHEMA_PATH := "C:/Users/User/Documents/Godot/stronghold/assets/textures/tag_schema.json"
 const DEFAULT_PREVIEW_ZOOM := 1
 const DEFAULT_PREVIEW_RINGS := 0
 const DEFAULT_PREVIEW_SCALE := 1

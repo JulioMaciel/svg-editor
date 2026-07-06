@@ -5,6 +5,45 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-06 — Variant tags: project-wide key/value vocabulary for exported SVG lookup
+
+New feature: tag each Variant (`DocumentCanvas`) with key/value pairs (facing: north, equip:
+sword, ...) so the stronghold game can pick the right exported SVG by entity state instead of
+guessing from filenames. User explicitly wanted the vocabulary itself **project-wide** — one
+shared set of keys/values reused across every `.svgart` asset — not per-entity like `Palette`, so
+it's modeled as a third game-wide library alongside Textures/Border styles rather than living on
+`AssetDocument`.
+
+Shipped: `documents/tag_schema.gd` (`TagSchema` — key is its own identity, no numeric id, since it
+travels verbatim into the export manifest) + `documents/tag_schema_io.gd` (own `tag_schema.json`,
+mirrors `BorderStyleLibraryIO`) + `main/tag_schema_controller.gd` (`TagSchemaController`, its own
+`Autosaver` + the `TagsPanel` dock + `TagKeyEditPopup`) + `DocumentCanvas.tags` (the per-variant
+assignment, `FORMAT_VERSION` 14->15) + `documents/variant_manifest.gd` (`VariantManifest.write` —
+the `variants.json` manifest `CanvasExporter.export_all` now writes alongside the SVGs, skipped
+entirely when no canvas has any tags) + `ui/tag_assign_popup.gd` (`TagAssignPopup`, opened from a
+small tag-glyph on a `VariantsPanel` row). Full design rationale in CLAUDE.md's new "Variant tags"
+Standing decision.
+
+One addition beyond the original plan: `TagSchema.rename_key`/`AssetDocument.rename_tag_key` — a
+tag key has no separate id to rename around (unlike a `BorderStyle`), so without a rename path a
+typo at creation time would be permanent (delete+recreate only). Rename lives on `TagsPanel`'s row
+itself via the inherited `PanelRow` inline-rename idiom, not a popup field.
+
+Gotcha hit while wiring autosave: `AssetDocument.changed` is connected *only* to `CanvasView`'s
+`queue_redraw` — it does not mark the document dirty for autosave. Every new tag-mutation handler
+in `editor_shell.gd` calls `_doc_saver.mark_dirty()` explicitly, same pattern as
+`_on_grid_cells_changed`/`_on_curved_faces_changed` for other non-undo document-field edits. Worth
+remembering for any future per-canvas metadata field — `doc.emit_changed()` alone is not enough to
+get it saved.
+
+Also caught a GDScript lambda gotcha while writing `tags_panel_test.gd`: a lambda closure captures
+outer *local* variables by value at creation time, not by reference — `var got := 0; ...connect(func(): got += 1)`
+never updates the outer `got` (int is a value type). The rest of the test suite dodges this by
+accumulating into an `Array`/`Dictionary` instead (mutating shared reference-type data works fine
+under the same by-value capture). Fixed by matching that existing convention.
+
+---
+
 ## 2026-07-06 — Rename "Canvases" dock to "Variants"
 
 Naming feedback on the same-day multi-canvas work: "Canvases" read wrong for the user-facing

@@ -62,6 +62,10 @@ var _palette: PalettePanel
 var _editing_palette_color_id := -1
 var _editing_palette_color_original := Color.WHITE
 var _borders: BordersPanel
+var _tags: TagsPanel
+var _tag_ctl: TagSchemaController  # owns the game-wide TagSchema/its dock + popup — see CLAUDE.md "Variant tags"
+var _tag_assign_popup: TagAssignPopup
+var _editing_tags_canvas_id := -1
 var _textures: TexturePanel
 var _reference: ReferencePanel
 var _preview: PreviewDock
@@ -103,6 +107,7 @@ func _ready() -> void:
 	_setup_autosave()
 	_setup_textures()
 	_setup_borders()
+	_setup_tags()
 	_gradient_baker = GradientBaker.new()
 	_setup_preview()
 	_build_ui()
@@ -120,6 +125,7 @@ func _notification(what: int) -> void:
 		_doc_saver.flush()
 		_tex_ws.flush()
 		_border_ctl.flush()
+		_tag_ctl.flush()
 		get_tree().quit()
 
 
@@ -245,6 +251,10 @@ func _build_ui() -> void:
 	_opacity_popup.opacity_committed.connect(_on_layer_opacity_committed)
 	_opacity_popup.opacity_cancelled.connect(_on_layer_opacity_cancelled)
 
+	_tag_assign_popup = TagAssignPopup.new()
+	add_child(_tag_assign_popup)
+	_tag_assign_popup.value_assigned.connect(_on_tag_value_assigned)
+
 	_shape_picker = ShapePickerPopup.new()
 	add_child(_shape_picker)
 	_shape_picker.shape_chosen.connect(_on_shape_chosen)
@@ -303,6 +313,7 @@ func _build_ui() -> void:
 	_variants.select_requested.connect(_on_canvas_select)
 	_variants.rename_requested.connect(_on_canvas_rename)
 	_variants.export_all_requested.connect(_export_all_canvases)
+	_variants.tags_requested.connect(_on_variant_tags_requested)
 	_palette.color_selected.connect(_on_palette_color_selected)
 	_palette.swatch_edit_requested.connect(_on_palette_swatch_edit_requested)
 	_palette.rename_requested.connect(_on_palette_rename_requested)
@@ -406,6 +417,8 @@ func _build_draw_view() -> HBoxContainer:
 	var borders_section := DockSection.new("Borders", _borders, false)
 	_borders.active_name_changed.connect(borders_section.set_subtitle)
 	textures_vb.add_child(borders_section)
+	_tags = TagsPanel.new()
+	textures_vb.add_child(DockSection.new("Tags", _tags, false))
 	_palette = PalettePanel.new()
 	textures_vb.add_child(DockSection.new("Palette", _palette, false))
 
@@ -577,6 +590,10 @@ func _setup_tools() -> void:
 	_recolor = RecolorSession.new(_ctx)
 	_gradient_edit = GradientEditSession.new(_ctx)
 	_border_ctl.setup(_ctx, _borders, self)
+	_tag_ctl.setup(_tags, self)
+	_tag_ctl.key_removed.connect(_on_tag_key_removed)
+	_tag_ctl.key_renamed.connect(_on_tag_key_renamed)
+	_tag_ctl.value_removed.connect(_on_tag_value_removed)
 	_tools = ToolController.new(_ctx)
 	_tools.connect_canvas(_canvas)
 	_tools.changed.connect(_refresh_tool_ui)
@@ -611,6 +628,13 @@ func _setup_borders() -> void:
 	_border_ctl = BorderStylesController.new(AUTOSAVE_DELAY_SEC)
 	add_child(_border_ctl)
 	_border_ctl.document_dirtied.connect(func() -> void: _doc_saver.mark_dirty())
+
+
+## Creates the TagSchemaController — it loads the (game-wide, not per-document) tag vocabulary and
+## later (setup) wires the Tags dock + its own value-editor popup. See CLAUDE.md "Variant tags".
+func _setup_tags() -> void:
+	_tag_ctl = TagSchemaController.new(AUTOSAVE_DELAY_SEC)
+	add_child(_tag_ctl)
 
 
 ## Starts the offscreen game-faithful preview renderer (see GamePreviewRenderer) that backs the
@@ -1458,10 +1482,57 @@ func _export_all_canvases() -> void:
 	var results := CanvasExporter.export_all(_doc, target)
 	for canvas_name in results:
 		var err: Error = results[canvas_name]
+		var label: String = canvas_name if canvas_name == VariantManifest.FILENAME else "%s.svg" % canvas_name
 		if err == OK:
-			DebugLog.line("[export] wrote %s.svg" % canvas_name)
+			DebugLog.line("[export] wrote %s" % label)
 		else:
-			DebugLog.line("[export] FAILED (%d) %s.svg" % [err, canvas_name])
+			DebugLog.line("[export] FAILED (%d) %s" % [err, label])
+
+
+## Opens TagAssignPopup for `id`'s DocumentCanvas.tags, anchored at `at` — see CLAUDE.md
+## "Variant tags".
+func _on_variant_tags_requested(id: int, at: Vector2) -> void:
+	var c := _doc.get_canvas(id)
+	if c == null:
+		return
+	_editing_tags_canvas_id = id
+	_tag_assign_popup.edit(_tag_ctl.schema, c.tags, at)
+
+
+## A tag-assign dropdown changed — commits immediately to the canvas's tags dict. Metadata edit,
+## not an undo step (same treatment as canvas rename/layer visibility) — mark_dirty() explicitly
+## since AssetDocument.changed only triggers CanvasView's redraw, not autosave.
+func _on_tag_value_assigned(key: String, value: String) -> void:
+	var c := _doc.get_canvas(_editing_tags_canvas_id)
+	if c == null:
+		return
+	if value.is_empty():
+		c.tags.erase(key)
+	else:
+		c.tags[key] = value
+	_doc_saver.mark_dirty()
+	_refresh_canvases()
+
+
+## A TagSchema key was deleted — strip it from every canvas's tags so nothing dangles.
+func _on_tag_key_removed(key: String) -> void:
+	_doc.strip_tag_key(key)
+	_doc_saver.mark_dirty()
+	_refresh_canvases()
+
+
+## A TagSchema key was renamed — migrate the assignment on every canvas that used it.
+func _on_tag_key_renamed(old_key: String, new_key: String) -> void:
+	_doc.rename_tag_key(old_key, new_key)
+	_doc_saver.mark_dirty()
+	_refresh_canvases()
+
+
+## A TagSchema value was deleted — clear it from any canvas currently assigned that value.
+func _on_tag_value_removed(key: String, value: String) -> void:
+	_doc.strip_tag_value(key, value)
+	_doc_saver.mark_dirty()
+	_refresh_canvases()
 
 
 ## A row click sets the active palette color AND applies it to the current face selection in one

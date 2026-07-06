@@ -98,3 +98,24 @@ func test_legacy_single_preview_json_loads_into_one_state() -> void:
 	var c2 := DocumentCanvas.new()
 	c2.from_json(snap)
 	assert_eq(c2.preview_states, [{"zoom": 4, "rings": 1}])
+
+
+func test_tags_round_trip_json() -> void:
+	var c := DocumentCanvas.new()
+	c.tags["facing"] = "north"
+	c.tags["equip"] = "sword"
+	var c2 := DocumentCanvas.new()
+	c2.from_json(c.to_json())
+	assert_eq(c2.tags["facing"], "north")
+	assert_eq(c2.tags["equip"], "sword")
+
+
+func test_missing_tags_key_defaults_empty() -> void:
+	var c := DocumentCanvas.new()
+	c.tags["facing"] = "north"
+	var snap := c.to_json()
+	snap.erase("tags")
+	var c2 := DocumentCanvas.new()
+	c2.tags["stale"] = "value"  # prove from_json actually resets it, not just leaves the default
+	c2.from_json(snap)
+	assert_empty(c2.tags)

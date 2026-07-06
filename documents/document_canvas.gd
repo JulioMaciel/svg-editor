@@ -18,6 +18,9 @@ var mirror_on: bool = false
 ## One {zoom:int, rings:int} entry per open Preview-dock row — see ui/preview_dock.gd. Always at
 ## least one entry; from_json seeds a single legacy entry from older single-preview files.
 var preview_states: Array[Dictionary] = PreviewDefaults.states_for(SettingsKeys.DEFAULT_GRID_CELLS)
+## This variant's assigned tags, keyed into the game-wide TagSchema vocabulary (e.g. facing:north)
+## — see CLAUDE.md "Variant tags". Keys not present in the schema are simply ignored by the UI.
+var tags: Dictionary[String, String] = {}
 
 var vertices := VertexStore.new()
 var edges := EdgeStore.new()
@@ -42,6 +45,7 @@ func to_json() -> Dictionary:
 		"curved_faces": curved_faces,
 		"mirror_on": mirror_on,
 		"preview_states": preview_states,
+		"tags": tags,
 		"vertices": vertices.to_json(),
 		"edges": edges.to_json(),
 		"faces": faces.to_json(),
@@ -74,6 +78,11 @@ func from_json(d: Dictionary) -> void:
 		}]
 	else:
 		preview_states = PreviewDefaults.states_for(canvas_cells)
+	var raw_tags: Dictionary = d.get("tags", {})
+	var loaded_tags: Dictionary[String, String] = {}
+	for key in raw_tags:
+		loaded_tags[String(key)] = String(raw_tags[key])
+	tags = loaded_tags
 	var vj: Dictionary = d.get("vertices", {})
 	var ej: Dictionary = d.get("edges", {})
 	var fj: Dictionary = d.get("faces", {})
