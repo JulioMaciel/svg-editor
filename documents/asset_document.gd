@@ -1,27 +1,31 @@
 class_name AssetDocument
 extends RefCounted
 ## The editable asset model: a collection of DocumentCanvas "parts"/variants (each its own
-## vertices/edges/faces/layers topology) + a collection of ExportOutput definitions (which
-## canvases, transformed/composited how, become which exported .svg) + shared metadata. Emits
-## `changed` so the canvas and panels refresh. The JSON form here is reused for BOTH file IO
-## (DocumentIO) and undo snapshots — one serialization path; assets are small so deep-copying via
-## JSON is cheap.
+## vertices/edges/faces/layers topology — a complete, independently-authored drawing, e.g. a
+## facing, an orientation, an equip state; never derived or merged from another) + a per-entity
+## Palette (named colors + a curated texture/border-style shortlist, shared across every canvas) +
+## shared metadata. Emits `changed` so the canvas and panels refresh. The JSON form here is reused
+## for BOTH file IO (DocumentIO) and undo snapshots — one serialization path; assets are small so
+## deep-copying via JSON is cheap.
 ##
 ## `vertices`/`edges`/`faces`/`layers`/`reference`/`canvas_cells`/`px_per_cell`/`curved_faces`/
 ## `mirror_on`/`preview_states` are computed properties forwarding to whichever DocumentCanvas is
 ## currently active (`active_canvas_id`) — every pre-existing caller of these fields keeps working
 ## unchanged, editing whichever canvas is active, exactly as if there were still only one.
+##
+## Export is a direct 1:1 mapping — each canvas becomes its own `<canvas.name>.svg` (see
+## CanvasExporter) — no separate Output/Transform indirection layer; canvas name IS the export
+## identity.
 
 signal changed
 
-const FORMAT_VERSION := 12  # 12: multiple DocumentCanvas "parts"/variants + ExportOutput defs
+const FORMAT_VERSION := 14  # 14: dropped ExportOutput (canvas name IS the export identity now)
 
 var name: String = "untitled"
 var canvases: Array[DocumentCanvas] = [DocumentCanvas.new()]
 var active_canvas_id: int = 0
 var next_canvas_id: int = 1
-var outputs: Array[ExportOutput] = []
-var next_output_id: int = 1
+var palette := Palette.new()
 
 var canvas_cells: int:
 	get:
@@ -78,8 +82,8 @@ func emit_changed() -> void:
 	changed.emit()
 
 
-## Wraps a standalone DocumentCanvas (e.g. a CanvasTransform/CompositeBuilder result) in a
-## throwaway AssetDocument so it can be fed to SvgExporter/SvgWriter unchanged.
+## Wraps a standalone DocumentCanvas in a throwaway AssetDocument so it can be fed to
+## SvgExporter/SvgWriter unchanged (see CanvasExporter).
 static func wrap_canvas(canvas: DocumentCanvas) -> AssetDocument:
 	var doc := AssetDocument.new()
 	doc.canvases = [canvas]
@@ -143,55 +147,41 @@ func rename_canvas(id: int, new_name: String) -> void:
 		c.name = new_name
 
 
-func get_output(id: int) -> ExportOutput:
-	for o in outputs:
-		if o.id == id:
-			return o
-	return null
+## Updates palette entry `id`'s color, then re-resolves it onto every face — across every
+## canvas, not just the active one — currently linked to it (FaceData.palette_color_id == id).
+## This cross-canvas propagation is the whole point of a per-entity palette: editing it updates
+## every variant that uses it at once.
+func set_palette_color(id: int, color: Color) -> void:
+	palette.set_color(id, color)
+	for c in canvases:
+		for fid in c.faces.ids():
+			var f := c.faces.get_face(fid)
+			if f.palette_color_id == id:
+				c.faces.link_palette_color(fid, id, color)
 
 
-## Adds a new Output seeded with a single Direct (untransformed) layer over the current active
-## canvas — the common starting point users then edit into a Transformed/Composite shape.
-func add_output(output_name: String = "") -> ExportOutput:
-	var o := ExportOutput.new()
-	o.id = next_output_id
-	next_output_id += 1
-	o.output_name = output_name if not output_name.is_empty() else "output_%d" % (o.id + 1)
-	var l := ExportOutput.Layer.new()
-	l.canvas_id = active_canvas_id
-	o.layers = [l]
-	outputs.append(o)
-	return o
-
-
-func remove_output(id: int) -> void:
-	for i in outputs.size():
-		if outputs[i].id == id:
-			outputs.remove_at(i)
-			return
-
-
-func rename_output(id: int, new_name: String) -> void:
-	var o := get_output(id)
-	if o != null:
-		o.output_name = new_name
+## Removes palette entry `id`, first unlinking (not deleting) every face across every canvas that
+## referenced it — mirrors BorderStylesController's detach-then-remove order for a deleted style.
+func remove_palette_color(id: int) -> void:
+	for c in canvases:
+		for fid in c.faces.ids():
+			var f := c.faces.get_face(fid)
+			if f.palette_color_id == id:
+				c.faces.unlink_palette_color(fid)
+	palette.remove_color(id)
 
 
 func to_json() -> Dictionary:
 	var canvases_json: Array = []
 	for c in canvases:
 		canvases_json.append(c.to_json())
-	var outputs_json: Array = []
-	for o in outputs:
-		outputs_json.append(o.to_json())
 	return {
 		"version": FORMAT_VERSION,
 		"name": name,
 		"canvases": canvases_json,
 		"active_canvas_id": active_canvas_id,
 		"next_canvas_id": next_canvas_id,
-		"outputs": outputs_json,
-		"next_output_id": next_output_id,
+		"palette": palette.to_json(),
 	}
 
 
@@ -214,13 +204,11 @@ func from_json(d: Dictionary) -> void:
 		canvases = [legacy]
 		active_canvas_id = legacy.id
 		next_canvas_id = legacy.id + 1
-	var loaded_outputs: Array[ExportOutput] = []
-	for od: Dictionary in d.get("outputs", []):
-		var o := ExportOutput.new()
-		o.from_json(od)
-		loaded_outputs.append(o)
-	outputs = loaded_outputs
-	next_output_id = int(d.get("next_output_id", 1))
+	# "outputs"/"next_output_id" (FORMAT_VERSION 12-13) are silently ignored if present — the
+	# Output/Transform layer they described is gone; canvas name is the export identity now.
+	var new_palette := Palette.new()
+	new_palette.from_json(d.get("palette", {}))
+	palette = new_palette
 
 
 ## Deep snapshot for undo/redo (reuses the JSON form — simplest correct path for small assets).

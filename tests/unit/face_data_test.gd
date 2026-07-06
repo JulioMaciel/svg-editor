@@ -26,3 +26,20 @@ func test_gradient_round_trips() -> void:
 func test_legacy_dict_without_gradient_key_loads_null() -> void:
 	var f2 := FaceData.from_json({"loop": [1, 2, 3], "layer": 0, "fill": "ff0000ff"})
 	assert_null(f2.gradient)
+
+
+func test_unlinked_palette_color_omitted_from_json() -> void:
+	var f := FaceData.new(PackedInt32Array([1, 2, 3]), 0, Color.RED)
+	assert_false(f.to_json().has("palette_color_id"))
+
+
+func test_palette_color_id_round_trips() -> void:
+	var f := FaceData.new(PackedInt32Array([1, 2, 3]), 0, Color.RED)
+	f.palette_color_id = 4
+	var f2 := FaceData.from_json(f.to_json())
+	assert_eq(f2.palette_color_id, 4)
+
+
+func test_legacy_dict_without_palette_color_id_key_defaults_minus_one() -> void:
+	var f2 := FaceData.from_json({"loop": [1, 2, 3], "layer": 0, "fill": "ff0000ff"})
+	assert_eq(f2.palette_color_id, -1)

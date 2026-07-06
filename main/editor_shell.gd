@@ -56,11 +56,11 @@ var _root_ui: VBoxContainer  # whole-UI container; its combined min size floors 
 var _status: StatusBar
 var _toolbar: ToolBar
 var _filesystem: FileSystemPanel
-var _canvases: CanvasesPanel
-var _outputs: OutputsPanel
-var _output_edit_popup: OutputEditPopup
-var _editing_output_id := -1
+var _variants: VariantsPanel
 var _layers: LayersPanel
+var _palette: PalettePanel
+var _editing_palette_color_id := -1
+var _editing_palette_color_original := Color.WHITE
 var _borders: BordersPanel
 var _textures: TexturePanel
 var _reference: ReferencePanel
@@ -249,11 +249,6 @@ func _build_ui() -> void:
 	add_child(_shape_picker)
 	_shape_picker.shape_chosen.connect(_on_shape_chosen)
 
-	_output_edit_popup = OutputEditPopup.new()
-	add_child(_output_edit_popup)
-	_output_edit_popup.committed.connect(_on_output_edit_committed)
-	_output_edit_popup.cancelled.connect(_on_output_edit_cancelled)
-
 	_canvas_size_popup = CanvasSizePopup.new()
 	add_child(_canvas_size_popup)
 	_canvas_size_popup.size_chosen.connect(_on_canvas_size_chosen)
@@ -303,15 +298,16 @@ func _build_ui() -> void:
 	_reference.opacity_changed.connect(_on_ref_opacity)
 	_reference.clear_requested.connect(_on_ref_clear)
 	_preview.states_changed.connect(_on_preview_states_changed)
-	_canvases.add_requested.connect(_on_canvas_add)
-	_canvases.delete_requested.connect(_on_canvas_delete)
-	_canvases.select_requested.connect(_on_canvas_select)
-	_canvases.rename_requested.connect(_on_canvas_rename)
-	_outputs.add_requested.connect(_on_output_add)
-	_outputs.delete_requested.connect(_on_output_delete)
-	_outputs.rename_requested.connect(_on_output_rename)
-	_outputs.edit_requested.connect(_on_output_edit)
-	_outputs.export_all_requested.connect(_export_all_outputs)
+	_variants.add_requested.connect(_on_canvas_add)
+	_variants.delete_requested.connect(_on_canvas_delete)
+	_variants.select_requested.connect(_on_canvas_select)
+	_variants.rename_requested.connect(_on_canvas_rename)
+	_variants.export_all_requested.connect(_export_all_canvases)
+	_palette.color_selected.connect(_on_palette_color_selected)
+	_palette.swatch_edit_requested.connect(_on_palette_swatch_edit_requested)
+	_palette.rename_requested.connect(_on_palette_rename_requested)
+	_palette.delete_requested.connect(_on_palette_delete_requested)
+	_palette.add_requested.connect(_on_palette_add_requested)
 	_layers.add_requested.connect(_on_layer_add)
 	_layers.delete_requested.connect(_on_layer_delete)
 	_layers.select_requested.connect(_on_layer_select)
@@ -386,12 +382,9 @@ func _build_draw_view() -> HBoxContainer:
 	view.add_child(right)
 	var right_vb := VBoxContainer.new()
 	right.add_child(right_vb)
-	_canvases = CanvasesPanel.new()
-	_canvases.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	right_vb.add_child(DockSection.new("Canvases", _canvases, false, true))
-	_outputs = OutputsPanel.new()
-	_outputs.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	right_vb.add_child(DockSection.new("Outputs", _outputs, false, true))
+	_variants = VariantsPanel.new()
+	_variants.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right_vb.add_child(DockSection.new("Variants", _variants, false, true))
 	_layers = LayersPanel.new()
 	_layers.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right_vb.add_child(DockSection.new("Layers", _layers, true, true))
@@ -413,6 +406,8 @@ func _build_draw_view() -> HBoxContainer:
 	var borders_section := DockSection.new("Borders", _borders, false)
 	_borders.active_name_changed.connect(borders_section.set_subtitle)
 	textures_vb.add_child(borders_section)
+	_palette = PalettePanel.new()
+	textures_vb.add_child(DockSection.new("Palette", _palette, false))
 
 	var preview_dock := _build_dock_column(160)  # floor only — width otherwise auto-fits content
 	view.add_child(preview_dock)
@@ -701,7 +696,7 @@ func _refresh_for_active_canvas() -> void:
 	_fit_zoom_to_canvas()
 	_refresh_layers()
 	_refresh_canvases()
-	_refresh_outputs()
+	_refresh_palette()
 	_refresh_status()
 	_refresh_reference()
 	_update_title()
@@ -1259,6 +1254,12 @@ func _on_canvas_middle_clicked(at: Vector2) -> void:
 func _on_popup_color_preview(c: Color) -> void:
 	if _editing_layer_tag_id != -1:
 		return  # a color tag has no live canvas effect — nothing to preview
+	if _editing_palette_color_id != -1:
+		_doc.set_palette_color(_editing_palette_color_id, c)
+		if _ctx.palette_color == _editing_palette_color_id:
+			_ctx.color = c
+		_doc.emit_changed()
+		return
 	if _editing_gradient_stop_idx != -1:
 		var stops := _clone_gradient_stops(_gradient_edit.seed_stops())
 		stops[_editing_gradient_stop_idx].color = c
@@ -1273,6 +1274,15 @@ func _on_recolor_commit(c: Color) -> void:
 		_editing_layer_tag_id = -1
 		_refresh_layers()
 		return
+	if _editing_palette_color_id != -1:
+		_doc.set_palette_color(_editing_palette_color_id, c)
+		if _ctx.palette_color == _editing_palette_color_id:
+			_ctx.color = c
+		_editing_palette_color_id = -1
+		_doc_saver.mark_dirty()
+		_doc.emit_changed()
+		_refresh_palette()
+		return
 	if _editing_gradient_stop_idx != -1:
 		var stops := _clone_gradient_stops(_gradient_edit.seed_stops())
 		stops[_editing_gradient_stop_idx].color = c
@@ -1286,6 +1296,14 @@ func _on_recolor_commit(c: Color) -> void:
 func _on_recolor_cancel() -> void:
 	if _editing_layer_tag_id != -1:
 		_editing_layer_tag_id = -1
+		return
+	if _editing_palette_color_id != -1:
+		_doc.set_palette_color(_editing_palette_color_id, _editing_palette_color_original)
+		if _ctx.palette_color == _editing_palette_color_id:
+			_ctx.color = _editing_palette_color_original
+		_editing_palette_color_id = -1
+		_doc.emit_changed()
+		_refresh_palette()
 		return
 	if _editing_gradient_stop_idx != -1:
 		_gradient_edit.cancel()
@@ -1391,6 +1409,8 @@ func _current_btn() -> int:
 
 func _on_color_changed(c: Color) -> void:
 	_ctx.color = c
+	_ctx.palette_color = -1  # a manually-picked raw color severs the "paint with this palette entry" link
+	_palette.set_active(-1)
 	Settings.set_color(SettingsKeys.SECTION_UI, SettingsKeys.UI_PAINT_COLOR, c)
 	_refresh_color_warning(c)
 
@@ -1430,63 +1450,68 @@ func _on_canvas_rename(id: int, new_name: String) -> void:
 	_refresh_canvases()
 
 
-func _on_output_add() -> void:
-	_ctx.begin_change()
-	var o := _doc.add_output()
-	_ctx.end_change()
-	_open_output_editor(o.id)
-
-
-func _on_output_delete(id: int) -> void:
-	_ctx.begin_change()
-	_doc.remove_output(id)
-	_ctx.end_change()
-
-
-func _on_output_rename(id: int, new_name: String) -> void:
-	if new_name.strip_edges().is_empty():
-		return
-	_doc.rename_output(id, new_name)
-	_refresh_outputs()
-
-
-func _on_output_edit(id: int) -> void:
-	_open_output_editor(id)
-
-
-func _open_output_editor(id: int) -> void:
-	var o := _doc.get_output(id)
-	if o == null:
-		return
-	_editing_output_id = id
-	_output_edit_popup.edit(o, _doc.canvases)
-
-
-func _on_output_edit_committed(output_name: String, layers: Array[ExportOutput.Layer]) -> void:
-	var o := _doc.get_output(_editing_output_id)
-	_editing_output_id = -1
-	if o == null:
-		return
-	_ctx.begin_change()
-	o.output_name = output_name
-	o.layers = layers
-	_ctx.end_change()
-
-
-func _on_output_edit_cancelled() -> void:
-	_editing_output_id = -1
-
-
-func _export_all_outputs() -> void:
+## Writes every canvas as its own "<canvas.name>.svg" (see CanvasExporter) — a canvas IS the export
+## unit now, no separate Output/Transform layer.
+func _export_all_canvases() -> void:
 	var target := _target_dir()
 	_ensure_dir(target)
-	var results := OutputExporter.export_all(_doc, target)
-	for output_name in results:
-		var err: Error = results[output_name]
+	var results := CanvasExporter.export_all(_doc, target)
+	for canvas_name in results:
+		var err: Error = results[canvas_name]
 		if err == OK:
-			DebugLog.line("[export] wrote %s.svg" % output_name)
+			DebugLog.line("[export] wrote %s.svg" % canvas_name)
 		else:
-			DebugLog.line("[export] FAILED (%d) %s.svg" % [err, output_name])
+			DebugLog.line("[export] FAILED (%d) %s.svg" % [err, canvas_name])
+
+
+## A row click sets the active palette color AND applies it to the current face selection in one
+## undo step (mirrors BorderStylesController._on_style_selected, simpler — no BorderApplySession
+## needed, just FaceStore.link_palette_color on every selected face).
+func _on_palette_color_selected(id: int) -> void:
+	_ctx.palette_color = id
+	var e := _doc.palette.get_color(id)
+	if e != null:
+		_ctx.color = e.color
+		_toolbar.set_paint_color(e.color)
+	var faces := _selection.of_kind(SelectionModel.Kind.FACE)
+	if not faces.is_empty() and e != null:
+		_ctx.begin_change()
+		for fid in faces:
+			_doc.faces.link_palette_color(fid, id, e.color)
+		_ctx.end_change()
+	_palette.set_active(id)
+
+
+func _on_palette_swatch_edit_requested(id: int, at: Vector2) -> void:
+	var e := _doc.palette.get_color(id)
+	if e == null:
+		return
+	_editing_palette_color_id = id
+	_editing_palette_color_original = e.color
+	_color_popup.edit(e.color, at)
+
+
+func _on_palette_add_requested() -> void:
+	_ctx.begin_change()
+	_doc.palette.add_color("", _ctx.color)
+	_ctx.end_change()
+	_refresh_palette()
+
+
+func _on_palette_rename_requested(id: int, new_name: String) -> void:
+	if new_name.strip_edges().is_empty():
+		return
+	_doc.palette.rename_color(id, new_name)
+	_refresh_palette()
+
+
+func _on_palette_delete_requested(id: int) -> void:
+	_ctx.begin_change()
+	_doc.remove_palette_color(id)
+	_ctx.end_change()
+	if _ctx.palette_color == id:
+		_ctx.palette_color = -1
+	_refresh_palette()
 
 
 func _on_layer_add() -> void:
@@ -1619,7 +1644,7 @@ func _after_model_change() -> void:
 		_set_active_layer(_top_layer())
 	_refresh_layers()
 	_refresh_canvases()
-	_refresh_outputs()
+	_refresh_palette()
 	_refresh_status()
 	_refresh_reference()
 	_update_title()
@@ -1660,11 +1685,11 @@ func _refresh_layers() -> void:
 
 
 func _refresh_canvases() -> void:
-	_canvases.refresh(_doc, _doc.active_canvas_id)
+	_variants.refresh(_doc, _doc.active_canvas_id)
 
 
-func _refresh_outputs() -> void:
-	_outputs.refresh(_doc)
+func _refresh_palette() -> void:
+	_palette.refresh(_doc.palette, _ctx.palette_color)
 
 
 func _refresh_status() -> void:

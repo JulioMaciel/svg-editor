@@ -1,5 +1,5 @@
 extends "res://tests/framework/node_test_case.gd"
-## CanvasesPanel: refresh builds one row per DocumentCanvas; a row click emits select_requested,
+## VariantsPanel: refresh builds one row per DocumentCanvas; a row click emits select_requested,
 ## trash emits delete_requested, rename commits emit rename_requested.
 
 
@@ -12,7 +12,7 @@ func _click(pos: Vector2) -> InputEventMouseButton:
 
 
 func test_refresh_builds_one_row_per_canvas() -> void:
-	var panel := CanvasesPanel.new()
+	var panel := VariantsPanel.new()
 	_mount(panel)
 	var doc := AssetDocument.new()
 	doc.add_canvas("north")
@@ -21,42 +21,42 @@ func test_refresh_builds_one_row_per_canvas() -> void:
 
 
 func test_row_click_emits_select_requested() -> void:
-	var panel := CanvasesPanel.new()
+	var panel := VariantsPanel.new()
 	_mount(panel)
 	var doc := AssetDocument.new()
 	var c2 := doc.add_canvas("north")
 	panel.refresh(doc, doc.active_canvas_id)
 	var got: Array[int] = []
 	panel.select_requested.connect(func(id: int) -> void: got.append(id))
-	var row: CanvasesPanel._Row = panel._list.get_child(1)
+	var row: VariantsPanel._Row = panel._list.get_child(1)
 	row.size = Vector2(200.0, PanelRow.ROW_H)
 	row._gui_input(_click(Vector2(30.0, 13.0)))
 	assert_eq(got, [c2.id])
 
 
 func test_trash_click_emits_delete_requested() -> void:
-	var panel := CanvasesPanel.new()
+	var panel := VariantsPanel.new()
 	_mount(panel)
 	var doc := AssetDocument.new()
 	var id := doc.canvases[0].id
 	panel.refresh(doc, id)
 	var got: Array[int] = []
 	panel.delete_requested.connect(func(cid: int) -> void: got.append(cid))
-	var row: CanvasesPanel._Row = panel._list.get_child(0)
+	var row: VariantsPanel._Row = panel._list.get_child(0)
 	row.size = Vector2(200.0, PanelRow.ROW_H)
 	row._gui_input(_click(Vector2(row.size.x - 8.0, 13.0)))
 	assert_eq(got, [id])
 
 
 func test_rename_commit_emits_rename_requested() -> void:
-	var panel := CanvasesPanel.new()
+	var panel := VariantsPanel.new()
 	_mount(panel)
 	var doc := AssetDocument.new()
 	var id := doc.canvases[0].id
 	panel.refresh(doc, id)
 	var got: Array = []
 	panel.rename_requested.connect(func(cid: int, new_name: String) -> void: got.append([cid, new_name]))
-	var row: CanvasesPanel._Row = panel._list.get_child(0)
+	var row: VariantsPanel._Row = panel._list.get_child(0)
 	row.begin_rename()
 	row._on_rename_submitted("east")
 	assert_eq(got, [[id, "east"]])

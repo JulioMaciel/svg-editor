@@ -52,8 +52,8 @@ func test_reference_image_round_trips_through_json() -> void:
 	assert_eq(doc2.reference.rect, doc.reference.rect)
 
 
-func test_format_version_is_12() -> void:
-	assert_eq(AssetDocument.FORMAT_VERSION, 12)
+func test_format_version_is_14() -> void:
+	assert_eq(AssetDocument.FORMAT_VERSION, 14)
 
 
 func test_new_document_has_one_canvas_active_zero() -> void:
@@ -114,24 +114,20 @@ func test_rename_canvas() -> void:
 	assert_eq(doc.get_canvas(id).name, "east")
 
 
-func test_canvases_and_outputs_round_trip_json() -> void:
+func test_canvases_round_trip_json() -> void:
 	var doc := AssetDocument.new()
 	doc.add_canvas("north")
-	var o := doc.add_output("chair_north")
 	var snap := doc.to_json()
 	var doc2 := AssetDocument.new()
 	doc2.from_json(snap)
 	assert_eq(doc2.canvases.size(), 2)
 	assert_eq(doc2.get_canvas(1).name, "north")
-	assert_eq(doc2.outputs.size(), 1)
-	assert_eq(doc2.outputs[0].output_name, "chair_north")
-	assert_eq(doc2.outputs[0].id, o.id)
 
 
 ## A pre-FORMAT_VERSION-12 file's top-level dict was flat — exactly DocumentCanvas's own shape
 ## plus "name"/"version" at the same level (no "canvases" wrapper). Build that shape directly
 ## rather than erasing keys from AssetDocument.to_json()'s (now-nested) output.
-func test_pre_multicanvas_json_loads_as_one_canvas_and_no_outputs() -> void:
+func test_pre_multicanvas_json_loads_as_one_canvas() -> void:
 	var legacy_canvas := DocumentCanvas.new()
 	legacy_canvas.vertices.add(Vector2i(0, 0))
 	var snap := legacy_canvas.to_json()
@@ -143,8 +139,20 @@ func test_pre_multicanvas_json_loads_as_one_canvas_and_no_outputs() -> void:
 	assert_eq(doc2.name, "legacy_chair")
 	assert_eq(doc2.canvases.size(), 1)
 	assert_eq(doc2.vertices.size(), 1)
-	assert_eq(doc2.outputs.size(), 0)
 	assert_eq(doc2.active_canvas_id, doc2.canvases[0].id)
+	assert_eq(doc2.palette.colors.size(), 0)  # pre-v13 files never had a palette either
+
+
+## A v12/v13 file's now-dropped "outputs"/"next_output_id" keys are silently ignored, not migrated
+## — the Output/Transform layer they described is gone; canvas name is the export identity now.
+func test_v13_outputs_key_is_silently_ignored() -> void:
+	var doc := AssetDocument.new()
+	var snap := doc.to_json()
+	snap["outputs"] = [{"id": 1, "output_name": "chair_north", "canvas_id": 0, "transform": 0}]
+	snap["next_output_id"] = 2
+	var doc2 := AssetDocument.new()
+	doc2.from_json(snap)  # must not crash despite the unread legacy keys
+	assert_eq(doc2.canvases.size(), 1)
 
 
 func test_mirror_flag_round_trips_json() -> void:
@@ -187,5 +195,66 @@ func test_preview_states_round_trip_per_document() -> void:
 	var doc2 := AssetDocument.new()
 	doc2.from_json(doc.to_json())
 	assert_eq(doc2.preview_states, [{"zoom": 3, "rings": 2}, {"zoom": 8, "rings": 0}])
+
+
+## The one genuinely new behavior a per-entity palette needs: editing a color re-resolves every
+## face linked to it across EVERY canvas, not just the active one.
+func test_set_palette_color_resolves_linked_faces_across_multiple_canvases() -> void:
+	var doc := AssetDocument.new()
+	var wood := doc.palette.add_color("wood", Color.RED)
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(2, 0))
+	var v3 := doc.vertices.add(Vector2i(2, 2))
+	var f1 := doc.faces.add(PackedInt32Array([v1, v2, v3]), doc.layers.order()[0], Color.RED)
+	doc.faces.link_palette_color(f1, wood.id, Color.RED)
+
+	var second := doc.add_canvas("east")
+	doc.active_canvas_id = second.id
+	var w1 := doc.vertices.add(Vector2i(0, 0))
+	var w2 := doc.vertices.add(Vector2i(2, 0))
+	var w3 := doc.vertices.add(Vector2i(2, 2))
+	var f2 := doc.faces.add(PackedInt32Array([w1, w2, w3]), doc.layers.order()[0], Color.RED)
+	doc.faces.link_palette_color(f2, wood.id, Color.RED)
+	doc.active_canvas_id = 0
+
+	doc.set_palette_color(wood.id, Color.GREEN)
+	assert_eq(doc.palette.get_color(wood.id).color, Color.GREEN)
+	assert_eq(doc.get_canvas(0).faces.get_face(f1).fill, Color.GREEN)
+	assert_eq(doc.get_canvas(second.id).faces.get_face(f2).fill, Color.GREEN)
+
+
+func test_set_palette_color_does_not_touch_unlinked_faces() -> void:
+	var doc := AssetDocument.new()
+	var wood := doc.palette.add_color("wood", Color.RED)
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(2, 0))
+	var v3 := doc.vertices.add(Vector2i(2, 2))
+	var f := doc.faces.add(PackedInt32Array([v1, v2, v3]), doc.layers.order()[0], Color.BLUE)
+	doc.set_palette_color(wood.id, Color.GREEN)
+	assert_eq(doc.faces.get_face(f).fill, Color.BLUE)
+
+
+func test_remove_palette_color_unlinks_faces_instead_of_deleting_them() -> void:
+	var doc := AssetDocument.new()
+	var wood := doc.palette.add_color("wood", Color.RED)
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(2, 0))
+	var v3 := doc.vertices.add(Vector2i(2, 2))
+	var f := doc.faces.add(PackedInt32Array([v1, v2, v3]), doc.layers.order()[0], Color.RED)
+	doc.faces.link_palette_color(f, wood.id, Color.RED)
+	doc.remove_palette_color(wood.id)
+	assert_null(doc.palette.get_color(wood.id))
+	assert_not_null(doc.faces.get_face(f))
+	assert_eq(doc.faces.get_face(f).palette_color_id, -1)
+	assert_eq(doc.faces.get_face(f).fill, Color.RED)  # last resolved color kept
+
+
+func test_palette_round_trips_json() -> void:
+	var doc := AssetDocument.new()
+	doc.palette.add_color("wood", Color(0.4, 0.2, 0.1, 1.0))
+	var doc2 := AssetDocument.new()
+	doc2.from_json(doc.to_json())
+	assert_eq(doc2.palette.colors.size(), 1)
+	assert_eq(doc2.palette.colors[0].name, "wood")
 
 

@@ -5,6 +5,110 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-06 — Rename "Canvases" dock to "Variants"
+
+Naming feedback on the same-day multi-canvas work: "Canvases" read wrong for the user-facing
+concept (a creature's facings, a furniture orientation, an equip state). Renamed the presentation
+layer only — `ui/canvases_panel.gd` → `ui/variants_panel.gd` (`CanvasesPanel` → `VariantsPanel`),
+dock title "Canvases" → "Variants", "+ Add Canvas" → "+ Add Variant", default row label
+"Canvas %d" → "Variant %d". Left the domain model's own naming alone (`DocumentCanvas`,
+`AssetDocument.canvases`, `add_canvas`/`remove_canvas`/`rename_canvas`, `editor_shell.gd`'s
+`_switch_canvas`/`_refresh_canvases`/`_on_canvas_*` handlers) — "canvas" is still exactly right
+there (a real topology/drawing surface); "Variant" is specifically the *label* for what that
+canvas represents to the artist, not a rename of the underlying concept.
+
+---
+
+## 2026-07-06 — Cut ExportOutput/CanvasTransform entirely: canvas name IS the export identity
+
+Same day, third pass at the multi-canvas feature. After cutting Composite (previous entry, same
+day), the user pushed back on what remained too: the `ExportOutput`/`CanvasTransform` layer (one
+canvas exporting as several rotated/flipped variants) still didn't match their model. Their point:
+"it will NEVER be the case that a simple TRANSFORM change would be enough — the artist would
+always need to draw new forms, and maybe reuse same palette variables." Confirmed and agreed —
+there's no scenario where an artist wants a mechanically-derived variant instead of drawing the
+real thing, so an Output-as-distinct-from-Canvas indirection layer never earns its complexity.
+Collapsed the two concepts: a `DocumentCanvas`'s own `name` field is now its export identity,
+period.
+
+Deleted `documents/export_output.gd`, `documents/output_exporter.gd`, `features/canvas_transform
+.gd`, `ui/output_edit_popup.gd`, `ui/outputs_panel.gd` + their tests. Added
+`documents/canvas_exporter.gd` (`CanvasExporter.export_all(doc, target_dir)` — one
+`<canvas.name>.svg` per canvas; a single unnamed canvas exports as the document's own name, so the
+common non-variant case behaves exactly as before). `AssetDocument` dropped `outputs`/
+`next_output_id`/`add_output`/`remove_output`/`rename_output`/`get_output` entirely — `outputs`/
+`next_output_id` in an old file are now just silently unread, no migration needed (removing an
+unused key is inherently backward-safe, unlike the flat-vs-nested `canvases` shape change, which is
+still the one real migration branch). `FORMAT_VERSION` 13 → 14. `CanvasesPanel` gained the
+"Export All" button that used to live on the now-deleted `OutputsPanel` — renaming a canvas row
+renames its export file. `Palette` (previous entry) is entirely unaffected — it was never coupled
+to Output/Transform, living on `AssetDocument` itself and shared across canvases regardless of how
+each one gets exported.
+
+Regenerated `projects/sample_variant_demo.svgart` (`tools/seed_sample_variant_demo.gd`) once more:
+two independently hand-drawn canvases, `chair_north` and `chair_east` (the corner coordinates for
+the second are computed inline in the seed script for a legible mirrored demo, but that's a
+one-off authoring convenience in a throwaway generator script, not a reusable in-app feature —
+CanvasTransform itself is gone), both linking the same "wood" palette color. 738 tests green.
+
+---
+
+## 2026-07-06 — Cut Composite outputs; add a per-entity named Palette
+
+Real-world feedback on the multi-canvas/variant-outputs feature (shipped earlier the same day)
+after the user actually tried it: the Composite case — baking 2+ canvases into one output, demoed
+as a "chair" + "cushion" glued together — didn't match the real need. Restated: one entity, several
+visual variants driven by real-time game status (facing, damage state, equip state); each variant
+is its own complete drawing, never assembled from separate glued-together parts. What should carry
+over between variants isn't merged geometry, it's shared paint — the user specifically named
+Colors, Textures, and Borders. Textures/Borders already had this property (game-wide libraries + an
+id link with a resolved-cache convention); the gap was Colors.
+
+**Cut Composite**: `ExportOutput` flattened from `{id, output_name, layers:[{canvas_id,transform}]}`
+to `{id, output_name, canvas_id, transform}` — every Output is Direct or Transformed, one canvas,
+no merging. Deleted `features/composite_builder.gd` + its test. `OutputExporter.resolve()`
+simplified to a single `CanvasTransform.apply` + `wrap_canvas`, no composite branch.
+`ui/output_edit_popup.gd` dropped its multi-row layer list for one canvas picker + one transform
+picker. `ExportOutput.from_json` tolerates the old nested shape (takes `layers[0]`) since real
+files — including the user's own sample — were already saved in it.
+
+**Added `documents/palette.gd`** (`Palette`, mirrors `BorderStyleLibrary`'s id-keyed-collection
+idiom but lives on `AssetDocument` itself, per-entity): named `ColorEntry{id,name,color}` slots +
+`texture_recipe_ids`/`border_style_ids` (a curated shortlist into the existing game-wide libraries
+— UI for that shortlist deferred, see `TODO.md`). `FaceData.palette_color_id` (-1: unlinked) links
+a face's fill to an entry, same resolved-cache convention as `EdgeData.style`.
+`FaceStore.link_palette_color`/`unlink_palette_color` mirror `set_fill`/`clear_gradient`.
+`AssetDocument.set_palette_color(id, color)` is the one genuinely new behavior: walks *every*
+canvas re-resolving `fill` on every linked face — editing the palette once updates every variant.
+`ToolContext.palette_color` + a branch in `PaintTool`'s flat-fill path; picking a raw toolbar color
+clears it back to -1. New `ui/palette_panel.gd` (`PalettePanel`, mirrors `BordersPanel`'s row-list
+shape, lives in the Textures/Borders dock column) + a third `_editing_palette_color_id` sentinel in
+`editor_shell.gd` demuxing the shared `ColorEditPopup`'s commit/cancel signals (live-preview
+re-resolves cross-canvas on every drag tick).
+
+`FORMAT_VERSION` 12 → 13. Regenerated `projects/sample_variant_demo.svgart` (`tools/
+seed_sample_variant_demo.gd`): dropped the "cushion" canvas/`chair_with_cushion` output, kept
+`chair_north` (Direct) + `chair_east` (Transformed), added a "wood" palette color linked to the
+chair's face. Verified headlessly (throwaway script, not committed): editing "wood" and
+re-exporting changes the fill in both `chair_north.svg` and `chair_east.svg` consistently — the
+concrete behavior the whole feature exists for. 764 tests green (new: `palette_test.gd`; extended:
+`asset_document_test.gd`, `face_data_test.gd`, `face_store_test.gd`, `paint_tool_test.gd`,
+`export_output_test.gd`, `output_exporter_test.gd`, `output_edit_popup_test.gd`; new
+`palette_panel_test.gd`; deleted `composite_builder_test.gd`).
+
+Also fixed a real bug from the earlier entry the same day: the Canvases/Outputs `DockSection`s were
+created without `expand_when_open=true` (unlike Layers, which has it) — their row lists existed
+correctly in the tree (confirmed by the first, insufficient headless check, which only asserted
+`get_child_count()`) but were laid out at ~zero height, so nothing rendered. Root-caused by
+re-running the actual exported EXE headlessly (not just source) with the user's own real
+`settings.cfg` (confirms session-restore reopens the exact file) and printing row *sizes*, not just
+counts — `size (238, 35)` before the fix vs `(238, 222)` after. Also improved the FileSystem dock
+per user feedback: a filled/tinted (`ThemeProvider.COLOR_FOLDER`) folder glyph instead of a
+thin outline indistinguishable from a file's, plus `PanelRow._ellipsized` (shared by every dock
+row) so a truncated name gets a trailing "…" and a hover tooltip instead of a hard mid-glyph clip.
+
+---
+
 ## 2026-07-06 — Multi-canvas assets + variant outputs (rotation/facing/baked equip combos)
 
 Built to hold everything needed for a family of near-identical assets — furniture rotations,

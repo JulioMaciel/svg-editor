@@ -1,15 +1,19 @@
-class_name CanvasesPanel
+class_name VariantsPanel
 extends VBoxContainer
-## Canvases dock: lists a document's DocumentCanvas "parts"/variants (e.g. a creature's facings, a
-## furniture orientation, an equip part) as custom-drawn rows on the shared PanelRow idiom (hover/
-## active painting, hover-only trash, double-click inline rename) plus a full-width "Add Canvas"
-## row beneath the list. Pure view — it emits intent signals and the shell mutates the document,
-## then calls refresh(). Modeled directly on LayersPanel/FileSystemPanel's row-list shape.
+## Variants dock: lists a document's DocumentCanvas "parts" (e.g. a creature's facings, a furniture
+## orientation, an equip part) as custom-drawn rows on the shared PanelRow idiom (hover/active
+## painting, hover-only trash, double-click inline rename). A variant's name IS the export identity
+## (see CanvasExporter) — renaming a row renames its exported file. Footer holds "+ Add Variant" and
+## "Export All" (writes every variant's `<name>.svg` in one action). Pure view — it emits intent
+## signals and the shell mutates the document, then calls refresh(). Modeled directly on
+## LayersPanel/FileSystemPanel's row-list shape. ("Variant" is the user-facing term for what the
+## domain model still calls DocumentCanvas — see CLAUDE.md "Multi-canvas assets".)
 
 signal add_requested
 signal delete_requested(id: int)
 signal select_requested(id: int)
 signal rename_requested(id: int, new_name: String)
+signal export_all_requested
 
 var _list := VBoxContainer.new()
 var _active_id := -1
@@ -24,12 +28,20 @@ func _ready() -> void:
 	_list.add_theme_constant_override(&"separation", 1)
 	scroll.add_child(_list)
 
+	var footer := HBoxContainer.new()
+	footer.add_theme_constant_override(&"separation", 2)
 	var add_btn := Button.new()
-	add_btn.text = "+  Add Canvas"
+	add_btn.text = "+  Add Variant"
 	add_btn.focus_mode = Control.FOCUS_NONE
 	add_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	add_btn.pressed.connect(func() -> void: add_requested.emit())
-	add_child(add_btn)
+	footer.add_child(add_btn)
+	var export_btn := Button.new()
+	export_btn.text = "Export All"
+	export_btn.focus_mode = Control.FOCUS_NONE
+	export_btn.pressed.connect(func() -> void: export_all_requested.emit())
+	footer.add_child(export_btn)
+	add_child(footer)
 
 
 ## Rebuilds the list from `doc`, highlighting `active_id`.
@@ -43,23 +55,23 @@ func refresh(doc: AssetDocument, active_id: int) -> void:
 
 func _make_row(c: DocumentCanvas) -> _Row:
 	var row := _Row.new()
-	row.setup(c.id, c.name if not c.name.is_empty() else "Canvas %d" % (c.id + 1), c.id == _active_id)
+	row.setup(c.id, c.name if not c.name.is_empty() else "Variant %d" % (c.id + 1), c.id == _active_id)
 	row.pressed.connect(func() -> void: select_requested.emit(c.id))
 	row.rename_committed.connect(func(t: String) -> void: rename_requested.emit(c.id, t))
 	row.delete_pressed.connect(func() -> void: delete_requested.emit(c.id))
 	return row
 
 
-## One canvas row: a simple frame glyph + name on top of the shared PanelRow idiom.
+## One variant row: a simple frame glyph + name on top of the shared PanelRow idiom.
 class _Row extends PanelRow:
 	signal pressed
 
 	var canvas_id := -1
 
 
-	func setup(id: int, canvas_name: String, active: bool) -> void:
+	func setup(id: int, variant_name: String, active: bool) -> void:
 		canvas_id = id
-		_name = canvas_name
+		_name = variant_name
 		_is_active = active
 
 

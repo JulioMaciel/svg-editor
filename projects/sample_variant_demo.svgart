@@ -63,7 +63,8 @@
 							4,
 							5,
 							6
-						]
+						],
+						"palette_color_id": 0
 					}
 				},
 				"next_id": 2
@@ -83,7 +84,7 @@
 				]
 			},
 			"mirror_on": false,
-			"name": "north",
+			"name": "chair_north",
 			"preview_states": [
 				{
 					"rings": 0,
@@ -144,44 +145,61 @@
 						"a": 1,
 						"b": 2,
 						"layer": 0,
-						"stroke": "660d0dff",
-						"width": 1
+						"stroke": "402614ff",
+						"width": 2
 					},
 					"2": {
 						"a": 2,
 						"b": 3,
 						"layer": 0,
-						"stroke": "660d0dff",
-						"width": 1
+						"stroke": "402614ff",
+						"width": 2
 					},
 					"3": {
 						"a": 3,
 						"b": 4,
 						"layer": 0,
-						"stroke": "660d0dff",
-						"width": 1
+						"stroke": "402614ff",
+						"width": 2
 					},
 					"4": {
 						"a": 4,
+						"b": 5,
+						"layer": 0,
+						"stroke": "402614ff",
+						"width": 2
+					},
+					"5": {
+						"a": 5,
+						"b": 6,
+						"layer": 0,
+						"stroke": "402614ff",
+						"width": 2
+					},
+					"6": {
+						"a": 6,
 						"b": 1,
 						"layer": 0,
-						"stroke": "660d0dff",
-						"width": 1
+						"stroke": "402614ff",
+						"width": 2
 					}
 				},
-				"next_id": 5
+				"next_id": 7
 			},
 			"faces": {
 				"items": {
 					"1": {
-						"fill": "cc2626ff",
+						"fill": "8c5933ff",
 						"layer": 0,
 						"loop": [
 							1,
 							2,
 							3,
-							4
-						]
+							4,
+							5,
+							6
+						],
+						"palette_color_id": 0
 					}
 				},
 				"next_id": 2
@@ -201,7 +219,7 @@
 				]
 			},
 			"mirror_on": false,
-			"name": "cushion",
+			"name": "chair_east",
 			"preview_states": [
 				{
 					"rings": 0,
@@ -226,64 +244,47 @@
 			"vertices": {
 				"items": {
 					"1": [
-						4,
-						4
+						14,
+						2
 					],
 					"2": [
-						8,
-						4
+						6,
+						2
 					],
 					"3": [
-						8,
-						8
+						6,
+						6
 					],
 					"4": [
-						4,
-						8
+						10,
+						6
+					],
+					"5": [
+						10,
+						10
+					],
+					"6": [
+						14,
+						10
 					]
 				},
-				"next_id": 5
+				"next_id": 7
 			}
 		}
 	],
 	"name": "sample_variant_demo",
 	"next_canvas_id": 2,
-	"next_output_id": 4,
-	"outputs": [
-		{
-			"id": 1,
-			"layers": [
-				{
-					"canvas_id": 0,
-					"transform": 0
-				}
-			],
-			"output_name": "chair_north"
-		},
-		{
-			"id": 2,
-			"layers": [
-				{
-					"canvas_id": 0,
-					"transform": 1
-				}
-			],
-			"output_name": "chair_east"
-		},
-		{
-			"id": 3,
-			"layers": [
-				{
-					"canvas_id": 0,
-					"transform": 0
-				},
-				{
-					"canvas_id": 1,
-					"transform": 0
-				}
-			],
-			"output_name": "chair_with_cushion"
-		}
-	],
-	"version": 12
+	"palette": {
+		"border_style_ids": [],
+		"colors": [
+			{
+				"color": "8c5933ff",
+				"id": 0,
+				"name": "wood"
+			}
+		],
+		"next_color_id": 1,
+		"texture_recipe_ids": []
+	},
+	"version": 14
 }
