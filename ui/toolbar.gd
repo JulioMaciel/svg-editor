@@ -43,6 +43,8 @@ var _mirror_btn: ToolButton
 var _more_menu := PopupMenu.new()
 var _more_anchor_rect := Rect2()
 var _swatch := ColorPickerButton.new()
+var _linear_preview := TextureRect.new()
+var _radial_preview := TextureRect.new()
 
 
 func _ready() -> void:
@@ -71,8 +73,22 @@ func _ready() -> void:
 	_swatch.color_changed.connect(_on_swatch_color)
 	paint_row.add_child(_swatch)
 	vb.add_child(paint_row)
-	_add(vb, Btn.GRADIENT_LINEAR, ToolButton.Glyph.GRADIENT_LINEAR, "Linear", PackedStringArray(["U"]), "Gradient Linear (U) · click a face to paint/edit its gradient, drag the axis/stop handles on-canvas")
-	_add(vb, Btn.GRADIENT_RADIAL, ToolButton.Glyph.GRADIENT_RADIAL, "Radial", PackedStringArray(["Shift+U"]), "Gradient Radial (Shift+U) · click a face to paint/edit its gradient, drag the axis/stop handles on-canvas")
+	var linear_row := HBoxContainer.new()
+	linear_row.add_theme_constant_override(&"separation", 4)
+	_add(linear_row, Btn.GRADIENT_LINEAR, ToolButton.Glyph.GRADIENT_LINEAR, "Linear", PackedStringArray(["U"]), "Gradient Linear (U) · click a face to paint/edit its gradient, drag the axis/stop handles on-canvas")
+	_linear_preview.custom_minimum_size = Vector2(18, ToolButton.BTN_SIZE.y)
+	_linear_preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_linear_preview.stretch_mode = TextureRect.STRETCH_SCALE
+	linear_row.add_child(_linear_preview)
+	vb.add_child(linear_row)
+	var radial_row := HBoxContainer.new()
+	radial_row.add_theme_constant_override(&"separation", 4)
+	_add(radial_row, Btn.GRADIENT_RADIAL, ToolButton.Glyph.GRADIENT_RADIAL, "Radial", PackedStringArray(["Shift+U"]), "Gradient Radial (Shift+U) · click a face to paint/edit its gradient, drag the axis/stop handles on-canvas")
+	_radial_preview.custom_minimum_size = Vector2(18, ToolButton.BTN_SIZE.y)
+	_radial_preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_radial_preview.stretch_mode = TextureRect.STRETCH_SCALE
+	radial_row.add_child(_radial_preview)
+	vb.add_child(radial_row)
 	vb.add_child(HSeparator.new())
 	_add(vb, Btn.REFERENCE, ToolButton.Glyph.REFERENCE, "Ref", PackedStringArray(["R"]), "Reference image (R) · Ctrl+V to paste")
 	vb.add_child(HSeparator.new())
@@ -177,6 +193,14 @@ func set_color_warning(text: String) -> void:
 
 func _on_swatch_color(c: Color) -> void:
 	color_changed.emit(c)
+
+
+## Pushes freshly-baked gradient preview textures onto the Linear/Radial swatches. Read-only --
+## no click interaction, unlike the flat-color swatch (a gradient has multiple stops, so a single
+## click-to-edit gesture doesn't fit the way it does for one color).
+func set_gradient_preview(linear_tex: Texture2D, radial_tex: Texture2D) -> void:
+	_linear_preview.texture = linear_tex
+	_radial_preview.texture = radial_tex
 
 
 ## Repaint each tool button's shortcut keycaps from the live bindings (after a rebind).

@@ -549,6 +549,11 @@ func _setup_tools() -> void:
 	_ctx.history = _history
 	_ctx.color = _toolbar.get_paint_color()
 	_ctx.curve_snap = Settings.get_bool(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_CURVE_SNAP, SettingsKeys.DEFAULT_CURVE_SNAP)
+	var saved_gradient := Settings.get_dictionary(SettingsKeys.SECTION_UI, SettingsKeys.UI_GRADIENT_TEMPLATE, {})
+	if not saved_gradient.is_empty():
+		_ctx.gradient = FaceGradient.from_json(saved_gradient)
+	_ctx.gradient_template_changed.connect(_on_gradient_template_changed)
+	_refresh_gradient_preview()
 	_ctx.model_changed.connect(_after_model_change)
 	_recolor = RecolorSession.new(_ctx)
 	_gradient_edit = GradientEditSession.new(_ctx)
@@ -1108,10 +1113,26 @@ func _on_add_shape_type_changed(t: int) -> void:
 func _on_toolbar(btn: int) -> void:
 	if btn == ToolBar.Btn.GRADIENT_LINEAR or btn == ToolBar.Btn.GRADIENT_RADIAL:
 		_ctx.gradient.kind = FaceGradient.Kind.RADIAL if btn == ToolBar.Btn.GRADIENT_RADIAL else FaceGradient.Kind.LINEAR
+		_on_gradient_template_changed()  # kind-only change -- no face to sync from, but still persist+refresh
 	if _BTN_TO_TOOL.has(btn):
 		_tools.set_active(_BTN_TO_TOOL[btn])
 	elif _BTN_TO_MODE.has(btn):
 		_tools.set_edit_mode(_BTN_TO_MODE[btn])
+
+
+## Rebakes the Linear/Radial toolbar swatches from the current "paint next" gradient template.
+func _refresh_gradient_preview() -> void:
+	var linear_tex := _gradient_baker.get_preview_texture(_ctx.gradient, FaceGradient.Kind.LINEAR)
+	var radial_tex := _gradient_baker.get_preview_texture(_ctx.gradient, FaceGradient.Kind.RADIAL)
+	_toolbar.set_gradient_preview(linear_tex, radial_tex)
+
+
+## ToolContext.gradient_template_changed -- the gradient template's kind/stops actually changed
+## (a paint or on-canvas stop edit synced it, or the toolbar kind buttons were clicked). Persists
+## it so the gradient brush picks up where you left off next session, and refreshes the swatches.
+func _on_gradient_template_changed() -> void:
+	Settings.set_dictionary(SettingsKeys.SECTION_UI, SettingsKeys.UI_GRADIENT_TEMPLATE, _ctx.gradient.to_json())
+	_refresh_gradient_preview()
 
 
 ## Which Gradient toolbar button matches the current gradient-template kind — shared by

@@ -57,6 +57,9 @@ func commit(kind: int, stops: Array[FaceGradient.Stop]) -> void:
 	_ctx.begin_change()
 	_apply(kind, stops)
 	_ctx.end_change()
+	var f := _ctx.doc.faces.get_face(_face_id)
+	if f != null and f.gradient != null:
+		_ctx.sync_gradient_template(f.gradient)
 
 
 func cancel() -> void:

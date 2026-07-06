@@ -110,3 +110,13 @@ func test_color_warning_sets_and_clears_tooltip() -> void:
 	assert_eq(tb._swatch.tooltip_text, "Matches texture “Grass Patch”.")
 	tb.set_color_warning("")
 	assert_eq(tb._swatch.tooltip_text, "")
+
+
+func test_set_gradient_preview_assigns_textures() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	var linear_tex := GradientTexture2D.new()
+	var radial_tex := GradientTexture2D.new()
+	tb.set_gradient_preview(linear_tex, radial_tex)
+	assert_eq(tb._linear_preview.texture, linear_tex)
+	assert_eq(tb._radial_preview.texture, radial_tex)

@@ -119,6 +119,9 @@ func on_released(_cell: Vector2i) -> void:
 	elif _state == STOP:
 		if _change_open:
 			ctx.end_change()
+			var dragged_f := ctx.doc.faces.get_face(_stop_face_id)
+			if dragged_f != null and dragged_f.gradient != null:
+				ctx.sync_gradient_template(dragged_f.gradient)
 		else:
 			# Never actually dragged (pointer_dragged never fired) -- a plain click on an
 			# existing stop, so hand off to the shell to open a color-only popup for it.
@@ -148,6 +151,7 @@ func on_secondary(_cell: Vector2i) -> void:
 	ctx.begin_change()
 	f.gradient.remove_stop(hit["stop_idx"])
 	ctx.end_change()
+	ctx.sync_gradient_template(f.gradient)
 	DebugLog.line("[paint] remove gradient stop %d on f%d" % [hit["stop_idx"], fid])
 
 

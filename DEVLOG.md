@@ -5,6 +5,41 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-06 — Live gradient preview swatches on the toolbar
+
+Extended yesterday's flat-color swatch treatment to the Linear/Radial toolbar buttons: each now
+shows a real rendered gradient preview (`ToolBar.set_gradient_preview`, two read-only `TextureRect`s
+beside the buttons) instead of `ToolButton`'s static hand-drawn fade-rect/ring glyphs.
+
+Discovered along the way that `ToolContext.gradient` (the "paint next" template) was write-once —
+only `.kind` ever changed, via the toolbar buttons; `.stops` stayed frozen at the coded white→
+transparent default forever, since every on-canvas gradient edit (`PaintTool`'s stop drag/insert/
+remove, `GradientEditSession`'s popup commit) mutated only the specific face's own gradient, never
+the shared template. A preview swatch would have been static and useless without fixing that, so
+added `ToolContext.sync_gradient_template(fg)` (clones kind+stops, emits new
+`gradient_template_changed` signal) called from the three commit points where a face's stops
+actually change: `PaintTool.on_secondary` (remove), `PaintTool.on_released`'s `STOP` branch (drag/
+insert), `GradientEditSession.commit()`. Axis-only handle drags don't touch stops, so they're
+excluded — same carve-out `_paint_gradient`'s same-kind restyle already uses.
+
+The template's kind+stops now persist across restarts too (`SettingsKeys.UI_GRADIENT_TEMPLATE`,
+new `Settings.get_dictionary`/`set_dictionary` pair mirroring the existing `get_string_array`/
+`set_string_array` shape) — same treatment as `UI_PAINT_COLOR`. Persisting/rebaking is driven by
+the dedicated `gradient_template_changed` signal (plus a direct call from the toolbar's kind-click
+branch, which has no face to sync from), not the generic `_after_model_change()` — that fires on
+every edit app-wide, which would mean a disk write on totally unrelated edits.
+
+`GradientBaker.get_texture()`'s bake body was extracted into a shared `_bake(fg, kind_override,
+size)`, reused by a new `get_preview_texture(fg, kind_override)` — cached per kind (not per face id,
+since there's only ever one template) so the Linear and Radial swatches can each preview the same
+current stops in their own fill mode regardless of which one is presently active.
+
+Preview is deliberately read-only, no click interaction — unlike the flat swatch's
+`ColorPickerButton`, a gradient has multiple stops, and this codebase already rejected a popup-based
+stop-list editor in favor of on-canvas direct manipulation (see "Gradient fills" below).
+
+---
+
 ## 2026-07-05 — Fold Paint dock into the toolbar
 
 Removed the right dock's "Paint" `DockSection`/`ColorPanel` (a flat-color swatch + a Linear/Radial

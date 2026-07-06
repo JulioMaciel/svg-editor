@@ -7,6 +7,7 @@ extends RefCounted
 ## knowing about UI.
 
 signal model_changed
+signal gradient_template_changed  ## "paint next" gradient template's kind/stops changed
 
 var doc: AssetDocument
 var selection: SelectionModel
@@ -46,6 +47,19 @@ func end_change() -> void:
 	if doc != null:
 		doc.emit_changed()
 	model_changed.emit()
+
+
+## Refreshes the "paint next" gradient template's kind/stops from a just-committed face gradient,
+## so the toolbar preview (and the next painted face) reflects whatever gradient content the user
+## most recently touched, on-canvas edits included -- geometry (p0/p1) stays the template's own,
+## since it's unused until applied to a face.
+func sync_gradient_template(fg: FaceGradient) -> void:
+	gradient.kind = fg.kind
+	var out: Array[FaceGradient.Stop] = []
+	for s in fg.stops:
+		out.append(s.clone())
+	gradient.stops = out
+	gradient_template_changed.emit()
 
 
 ## Mid-drag equivalent of end_change() for tools that emit doc.changed on every motion event

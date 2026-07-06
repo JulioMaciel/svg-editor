@@ -524,6 +524,44 @@ func test_deactivate_mid_stop_drag_ends_the_change() -> void:
 	assert_true(model_changed_fired[0])  # end_change() ran -- shell gets notified
 
 
+## Regression: the "paint next" gradient template should track whatever stops the user last
+## touched on-canvas, so the toolbar preview (and the next painted face) reflects it -- not just
+## the coded default forever.
+func test_stop_drag_commit_syncs_gradient_template() -> void:
+	var s := _setup()
+	var paint: PaintTool = s["paint"]
+	var doc: AssetDocument = s["doc"]
+	var ctx: ToolContext = s["ctx"]
+	var canvas: CanvasView = s["canvas"]
+	ctx.paint_mode = PaintTool.PaintMode.GRADIENT
+	var f := _gradient_triangle_face(doc, Vector2(0, 2), Vector2(4, 2))
+	canvas.set_gradient_handles(f)
+	var stop0_screen := Picker.gradient_stop_screen_points(doc, Vector2(60, 60), 1.0, 24.0, f)[0]
+	canvas.set_cursor_for_test(stop0_screen)
+	paint.on_pressed(Vector2i(0, 2), false)
+	canvas.set_cursor_for_test(stop0_screen + Vector2(48, 0))
+	paint.on_dragged(Vector2i(2, 2))
+	paint.on_released(Vector2i(2, 2))
+	var fg := doc.faces.get_face(f).gradient
+	assert_eq(ctx.gradient.stops.size(), fg.stops.size())
+	assert_eq(ctx.gradient.stops[0].offset, fg.stops[0].offset)
+
+
+func test_remove_stop_syncs_gradient_template() -> void:
+	var s := _setup()
+	var paint: PaintTool = s["paint"]
+	var doc: AssetDocument = s["doc"]
+	var ctx: ToolContext = s["ctx"]
+	var canvas: CanvasView = s["canvas"]
+	ctx.paint_mode = PaintTool.PaintMode.GRADIENT
+	var f := _gradient_triangle_face(doc, Vector2(0, 2), Vector2(4, 2), [[0.0, Color.RED], [0.5, Color.GREEN], [1.0, Color.BLUE]])
+	canvas.set_gradient_handles(f)
+	var mid_stop_screen := Picker.gradient_stop_screen_points(doc, Vector2(60, 60), 1.0, 24.0, f)[1]
+	canvas.set_cursor_for_test(mid_stop_screen)
+	paint.on_secondary(Vector2i(2, 2))
+	assert_eq(ctx.gradient.stops.size(), 2)
+
+
 func test_edge_paint_stays_flat_regardless_of_paint_mode() -> void:
 	var s := _setup()
 	var paint: PaintTool = s["paint"]

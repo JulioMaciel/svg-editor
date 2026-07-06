@@ -88,6 +88,24 @@ func test_commit_lands_single_undo_step() -> void:
 	assert_eq(doc.faces.get_face(fid).gradient.stops[0].color, Color.RED)
 
 
+## Regression: committing a stop-color edit should also refresh the "paint next" gradient template
+## (ToolContext.gradient), so the toolbar preview reflects it -- not just the coded default.
+func test_commit_syncs_gradient_template() -> void:
+	var s := _make()
+	var ctx: ToolContext = s["ctx"]
+	var ges: GradientEditSession = s["ges"]
+	var fid := int(s["fid"])
+	ges.begin(fid)
+	var new_stops: Array[FaceGradient.Stop] = [FaceGradient.Stop.new(0.0, Color.GREEN), FaceGradient.Stop.new(1.0, Color.YELLOW)]
+	ges.preview(FaceGradient.Kind.RADIAL, new_stops)
+	var got_signal := [false]
+	ctx.gradient_template_changed.connect(func() -> void: got_signal[0] = true)
+	ges.commit(FaceGradient.Kind.RADIAL, new_stops)
+	assert_true(got_signal[0])
+	assert_eq(ctx.gradient.kind, FaceGradient.Kind.RADIAL)
+	assert_eq(ctx.gradient.stops[0].color, Color.GREEN)
+
+
 func test_cancel_restores_original_no_history() -> void:
 	var s := _make()
 	var doc: AssetDocument = s["doc"]
