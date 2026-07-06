@@ -61,6 +61,8 @@ var _borders: BordersPanel
 var _textures: TexturePanel
 var _reference: ReferencePanel
 var _preview: PreviewDock
+var _preview_overlay: PanelContainer  # floats over the canvas — see _set_preview_overlay_visible
+var _preview_pill: Button  # always-visible corner toggle for the overlay above
 var _preview_renderer: GamePreviewRenderer
 var _tex_ws: TextureWorkspace  # owns the texture library/baker/graph-editing + both recipe docks
 var _border_ctl: BorderStylesController  # owns the border-style library/editing + the Borders dock
@@ -179,9 +181,9 @@ func _schedule_startup_refit() -> void:
 ## maximized or fullscreen, since those already give the UI all the screen has to offer. Deferred
 ## one frame so layout has settled before sampling the minimum size.
 ##
-## Clamped to the current screen's usable area (excludes the taskbar): the Textures/Preview docks
-## have no ScrollContainer, so their natural minimum height grows unbounded with content (many
-## texture recipes, several preview thumbnail groups) — confirmed via a real rendered screenshot
+## Clamped to the current screen's usable area (excludes the taskbar): the Textures dock has no
+## ScrollContainer, so its natural minimum height grows unbounded with content (many texture
+## recipes) — confirmed via a real rendered screenshot
 ## (get_viewport().get_texture().get_image().save_png(...), see CLAUDE.md gotchas) that a library
 ## built up over normal use had driven the combined UI minimum to 1923x3457, well past any real
 ## monitor. Uncapped, the OS still only gives the window the screen's actual size, so the canvas —
@@ -316,10 +318,11 @@ func _build_ui() -> void:
 	_filesystem.delete_requested.connect(_on_fs_delete)
 
 
-## The SVG drawing workspace: Files browser | tool column | canvas | right dock of collapsible
-## sections (Layers / Paint / Borders / Reference — see DockSection) | Textures column | Preview
-## column. Textures/Preview keep dedicated columns for width, but each is itself a DockSection so
-## a click minimizes the whole column to its header strip.
+## The SVG drawing workspace: Files browser | tool column | canvas (with the Preview overlay
+## floating over it, on-demand — see F1) | right dock of collapsible sections (Layers / Paint /
+## Borders / Reference — see DockSection) | Textures column. Textures keeps its own dedicated
+## column for width, but is itself a DockSection so a click minimizes the whole column to its
+## header strip.
 func _build_draw_view() -> HBoxContainer:
 	var view := HBoxContainer.new()
 	view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -336,16 +339,22 @@ func _build_draw_view() -> HBoxContainer:
 	_toolbar.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	view.add_child(_toolbar)
 
-	# The canvas panel fills whatever leftover space sits between the left and right docks — it
-	# grows/shrinks with the window and with docked columns collapsing/expanding. CanvasView paints
-	# its own full-rect background (COLOR_CANVAS_BG), so no themed wrapper Control is needed.
-	# CanvasView re-fits+centers itself on its own resize (see canvas_view.gd) — the grid panel is
-	# always as big as the window has room for, never a hard-coded pixel size.
+	# The canvas area fills whatever leftover space sits between the left and right docks — it
+	# grows/shrinks with the window and with docked columns collapsing/expanding. It's a plain
+	# Control (not part of any box layout) so the Preview overlay can float over _canvas_host as an
+	# absolutely-positioned sibling, added after it so it draws on top.
+	var canvas_area := Control.new()
+	canvas_area.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	canvas_area.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	view.add_child(canvas_area)
+
+	# CanvasView paints its own full-rect background (COLOR_CANVAS_BG), so no themed wrapper Control
+	# is needed. CanvasView re-fits+centers itself on its own resize (see canvas_view.gd) — the grid
+	# panel is always as big as the window has room for, never a hard-coded pixel size.
 	_canvas_host = Control.new()
-	_canvas_host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_canvas_host.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_canvas_host.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_canvas_host.clip_contents = true
-	view.add_child(_canvas_host)
+	canvas_area.add_child(_canvas_host)
 
 	_canvas = CanvasView.new()
 	_canvas.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -382,31 +391,51 @@ func _build_draw_view() -> HBoxContainer:
 	_reference = ReferencePanel.new()
 	right_vb.add_child(DockSection.new("Reference image", _reference, false))
 
-	# Textures and Preview keep their own dock columns (they want the width for thumbnails/frames),
-	# but each is a DockSection so the whole column minimizes to its header strip when collapsed.
+	# Textures keeps its own dock column (it wants the width for thumbnails), but is a DockSection
+	# so the whole column minimizes to its header strip when collapsed.
 	var textures_dock := _build_dock_column(160)  # floor only — width otherwise auto-fits content
 	view.add_child(textures_dock)
 	_textures = TexturePanel.new()
 	_textures.embedded = true
 	textures_dock.add_child(DockSection.new("Textures", _textures, true, true, "textures_column"))
 
-	var preview_dock := _build_dock_column(160)  # floor only — width otherwise auto-fits content
-	view.add_child(preview_dock)
+	# Preview is an on-demand overlay floating over the canvas (F1), not a permanent column — it used
+	# to cost ~20% of the window's width at all times for something only glanced at occasionally.
+	# A corner pill (always visible, so the feature stays discoverable without the keybind) and the
+	# P key both toggle it via _set_preview_overlay_visible. Hugs the canvas area's right edge, full
+	# height minus margins, so PreviewDock's own internal ScrollContainer (see its docstring — caps
+	# combined minimum height so several open rows can't push the *whole* window layout off-screen,
+	# same concern this used to solve as a column) has room to scroll instead of overflow.
+	_preview_overlay = PanelContainer.new()
+	_preview_overlay.set_anchors_preset(Control.PRESET_RIGHT_WIDE)
+	_preview_overlay.offset_left = -308.0
+	_preview_overlay.offset_right = -12.0
+	_preview_overlay.offset_top = 12.0
+	_preview_overlay.offset_bottom = -44.0
+	canvas_area.add_child(_preview_overlay)
 	_preview = PreviewDock.new()
-	# PreviewDock caps its own combined minimum height with an internal ScrollContainer (see its own
-	# docstring) — without it, several open rows (a document can persist more than one) easily pass
-	# 1000px+ combined minimum height, which used to force the *whole* window layout to overflow past
-	# the screen's bottom edge (Godot containers never render below their own computed minimum size,
-	# even when that's taller than the window) — reported as the canvas grid rendering "way down"/
-	# off-screen on documents with several preview rows open.
-	# expand_when_open=true (like Textures' own DockSection above) so the section actually claims
-	# leftover column height for PreviewDock's internal ScrollContainer viewport.
-	var preview_section := DockSection.new("Preview", _preview, true, true, "preview_column")
-	# The offscreen preview render is skipped while this section is hidden — catch up on expand.
-	preview_section.toggled.connect(func(on: bool) -> void:
-		if on:
-			_request_preview())
-	preview_dock.add_child(preview_section)
+	_preview_overlay.add_child(_preview)
+
+	_preview_pill = Button.new()
+	_preview_pill.text = "⊞ Preview"
+	_preview_pill.toggle_mode = true
+	_preview_pill.focus_mode = Control.FOCUS_NONE
+	_preview_pill.tooltip_text = "Toggle the game-faithful preview overlay (P)"
+	_preview_pill.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	_preview_pill.offset_left = -110.0
+	_preview_pill.offset_right = -12.0
+	_preview_pill.offset_top = -32.0
+	_preview_pill.offset_bottom = -12.0
+	canvas_area.add_child(_preview_pill)
+
+	# Seed the restored state directly (not through _set_preview_overlay_visible/toggled) — _doc isn't
+	# built yet at this point in _ready(), so calling _request_preview() here would hit it while null.
+	# _new_document()/_adopt_document's own _preview.set_states(...) + _request_preview() call
+	# (already guarded on is_visible_in_tree) covers the initial render once a document exists.
+	var preview_overlay_on := Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_PREVIEW_OVERLAY_VISIBLE, SettingsKeys.DEFAULT_PREVIEW_OVERLAY_VISIBLE)
+	_preview_pill.button_pressed = preview_overlay_on
+	_preview_overlay.visible = preview_overlay_on
+	_preview_pill.toggled.connect(_set_preview_overlay_visible)
 
 	return view
 
@@ -803,6 +832,7 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.TOOL_LINE] = func() -> void: _on_toolbar(ToolBar.Btn.LINE)
 	d[ShortcutActions.VIEW_TILING] = _toggle_tiling
 	d[ShortcutActions.VIEW_MIRROR] = _toggle_mirror
+	d[ShortcutActions.VIEW_PREVIEW] = _toggle_preview_overlay
 	d[ShortcutActions.GESTURE_CANCEL] = _on_escape
 	d[ShortcutActions.GESTURE_CONFIRM] = func() -> void: _tools.confirm_active()
 	d[ShortcutActions.NUDGE_LEFT] = func() -> void: _nudge(Vector2i(-1, 0))
@@ -908,6 +938,21 @@ func _apply_shortcut_change() -> void:
 	_shortcuts.save()
 	_toolbar.refresh_keycaps(_shortcuts)
 	_shortcuts_dialog.refresh()
+
+
+## P / the corner pill toggles the on-demand Preview overlay (F1) — persisted so it reopens the way
+## it was left. The offscreen bake is skipped while hidden (_request_preview's own guard) and caught
+## up here on reveal, mirroring the old DockSection's toggled-driven catch-up.
+func _set_preview_overlay_visible(on: bool) -> void:
+	_preview_overlay.visible = on
+	_preview_pill.button_pressed = on
+	Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_PREVIEW_OVERLAY_VISIBLE, on)
+	if on:
+		_request_preview()
+
+
+func _toggle_preview_overlay() -> void:
+	_set_preview_overlay_visible(not _preview_overlay.visible)
 
 
 ## T toggles the seamless-tiling preview (8 faint wrapped copies of the art around the tile).

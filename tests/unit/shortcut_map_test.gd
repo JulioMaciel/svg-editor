@@ -89,5 +89,7 @@ func test_shell_dispatch_covers_every_action() -> void:
 	for action in ShortcutActions.order():
 		assert_true(dispatch.has(action), "no dispatch handler for %s" % action)
 	assert_eq(dispatch.size(), ShortcutActions.order().size())
-	shell._name_label.free()  # an orphan member Label (never added to a tree without _ready)
+	# Orphan member Labels (never added to a tree without _ready) — free explicitly.
+	shell._name_label.free()
+	shell._size_label.free()
 	shell.free()

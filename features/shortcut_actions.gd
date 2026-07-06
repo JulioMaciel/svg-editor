@@ -28,6 +28,7 @@ const TOOL_REFERENCE := &"tool_reference"
 const TOOL_LINE := &"tool_line"
 const VIEW_TILING := &"view_tiling"
 const VIEW_MIRROR := &"view_mirror"
+const VIEW_PREVIEW := &"view_preview"
 const SEL_DELETE := &"sel_delete"
 const GESTURE_CANCEL := &"gesture_cancel"
 const GESTURE_CONFIRM := &"gesture_confirm"
@@ -43,7 +44,7 @@ static func order() -> Array[StringName]:
 		FILE_NEW, FILE_OPEN, FILE_SAVE, FILE_SAVE_AS, FILE_EXPORT,
 		EDIT_UNDO, EDIT_REDO, REF_PASTE, SEL_DELETE,
 		TOOL_ADD, MODE_VERTEX, MODE_EDGE, MODE_FACE, MODE_SHAPE, MODE_CURVE, CURVE_CYCLE_KIND, TOOL_PAINT, TOOL_GRADIENT, TOOL_REFERENCE, TOOL_LINE,
-		VIEW_TILING, VIEW_MIRROR,
+		VIEW_TILING, VIEW_MIRROR, VIEW_PREVIEW,
 		GESTURE_CANCEL, GESTURE_CONFIRM, NUDGE_LEFT, NUDGE_RIGHT, NUDGE_UP, NUDGE_DOWN,
 	]
 
@@ -73,6 +74,7 @@ static func defaults() -> Dictionary[StringName, PackedInt32Array]:
 	d[TOOL_LINE] = PackedInt32Array([KEY_L])
 	d[VIEW_TILING] = PackedInt32Array([KEY_T])
 	d[VIEW_MIRROR] = PackedInt32Array([KEY_M])
+	d[VIEW_PREVIEW] = PackedInt32Array([KEY_P])
 	d[SEL_DELETE] = PackedInt32Array([KEY_DELETE, KEY_BACKSPACE])
 	d[GESTURE_CANCEL] = PackedInt32Array([KEY_ESCAPE])
 	d[GESTURE_CONFIRM] = PackedInt32Array([KEY_ENTER])
@@ -107,6 +109,7 @@ static func label(action: StringName) -> String:
 		TOOL_LINE: return "Line (pen) tool"
 		VIEW_TILING: return "Toggle tiling preview"
 		VIEW_MIRROR: return "Toggle mirror mode"
+		VIEW_PREVIEW: return "Toggle preview overlay"
 		GESTURE_CANCEL: return "Cancel gesture"
 		GESTURE_CONFIRM: return "Confirm gesture"
 		NUDGE_LEFT: return "Nudge left"
@@ -124,6 +127,6 @@ static func category(action: StringName) -> String:
 			return "Edit"
 		TOOL_ADD, MODE_VERTEX, MODE_EDGE, MODE_FACE, MODE_SHAPE, MODE_CURVE, CURVE_CYCLE_KIND, TOOL_PAINT, TOOL_GRADIENT, TOOL_REFERENCE, TOOL_LINE:
 			return "Tools"
-		VIEW_TILING, VIEW_MIRROR:
+		VIEW_TILING, VIEW_MIRROR, VIEW_PREVIEW:
 			return "View"
 	return "Selection"
