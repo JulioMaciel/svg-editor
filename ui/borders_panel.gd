@@ -4,8 +4,9 @@ extends VBoxContainer
 ## click sets the active style — used for new shapes (AddShapeTool) and "apply to selection" —
 ## double-click opens the style editor (ColorEditPopup.edit_border). "New style…" creates a blank
 ## draft and loads it for editing. Each row is a full-width line preview at the style's actual
-## color/width rather than a flat swatch + name. Delete lives in the style editor popup itself
-## (`ColorEditPopup`'s "Delete style" button), not on the row — see CLAUDE.md "Border styles".
+## color/width rather than a flat swatch + name. Delete is a hover-reveal trash glyph via the shared
+## `PanelRow` idiom (matching Layers/Files — F10), same as `ColorEditPopup`'s own "Delete style"
+## button inside the editor popup — see CLAUDE.md "Border styles".
 ##
 ## Plain content Control, no header/collapse of its own — the shell wraps it in a `DockSection`
 ## like every sibling right-dock section (Layers/Paint/Reference); `active_name_changed` lets that
@@ -15,6 +16,7 @@ extends VBoxContainer
 
 signal style_selected(id: int)
 signal style_edit_requested(id: int)
+signal style_delete_requested(id: int)
 signal new_style_requested
 signal active_name_changed(name: String)
 
@@ -47,6 +49,7 @@ func refresh(library: BorderStyleLibrary) -> void:
 		var row := _Row.new(s)
 		row.selected.connect(_on_row_selected)
 		row.edit_pressed.connect(_on_row_edit)
+		row.delete_pressed.connect(func() -> void: style_delete_requested.emit(s.id))
 		_list.add_child(row)
 		_rows_by_id[s.id] = row
 	_apply_active_highlight()
@@ -169,30 +172,27 @@ class _Preview extends Control:
 						draw_polyline(seg, color, float(width))
 
 
-## One style row: a full-width line preview (its color/width sample), no separate name/delete
-## controls. Owns its own click handling (rather than relying on container input bubbling) —
-## mirrors TexturePanel._Row. Click selects; double-click opens the style editor, which is also
-## where delete now lives (`ColorEditPopup`'s "Delete style" button).
-class _Row extends Control:
+## One style row: a full-width line preview (its color/width sample) layered on the shared
+## `PanelRow` idiom (hover/active painting, hover-only trash) — mirrors `LayersPanel._Row`. Click
+## selects; double-click opens the style editor instead of PanelRow's inline rename (a style's name
+## is edited in that popup, not on the row). No name text is drawn on the row itself, by design —
+## `style_name()` still reports it (for the dock section's subtitle) via a private field so it never
+## collides with PanelRow's own `_name`/rename machinery.
+class _Row extends PanelRow:
 	signal selected(id: int)
 	signal edit_pressed(id: int)
 
-	const ROW_H := 32.0
+	const STYLE_ROW_H := 32.0  # taller than PanelRow's default ROW_H — the line preview wants room
 
 	var style_id: int = -1
-	var _name := ""
+	var _style_name := ""
 	var _preview := _Preview.new()
-	var _is_active := false
-	var _hovered := false
 
 	func _init(s: BorderStyle) -> void:
+		super()
 		style_id = s.id
-		_name = s.name
-		custom_minimum_size = Vector2(0.0, ROW_H)
-		size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		mouse_filter = Control.MOUSE_FILTER_STOP
-		mouse_entered.connect(func() -> void: _hovered = true; queue_redraw())
-		mouse_exited.connect(func() -> void: _hovered = false; queue_redraw())
+		_style_name = s.name
+		custom_minimum_size = Vector2(0.0, STYLE_ROW_H)
 
 		_preview.color = s.color
 		_preview.width = s.width
@@ -207,22 +207,23 @@ class _Row extends Control:
 		_preview.line_gap = s.line_gap
 		_preview.seed_id = s.id
 		_preview.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_preview.offset_right = -(TRASH_W + TRASH_MARGIN)  # leave room for the hover trash glyph
 		add_child(_preview)
 
 	func style_name() -> String:
-		return _name
+		return _style_name
 
 	func set_row_active(active: bool) -> void:
 		_is_active = active
 		queue_redraw()
 
-	func _draw() -> void:
-		ThemeProvider.draw_row_state_bg(self, Rect2(Vector2.ZERO, size), _is_active, _hovered)
+	## Double-click opens the style editor rather than PanelRow's inline rename — caught here,
+	## before the base class's rename branch would otherwise trigger.
+	func _pre_input(mb: InputEventMouseButton) -> bool:
+		if mb.double_click and mb.button_index == MOUSE_BUTTON_LEFT:
+			edit_pressed.emit(style_id)
+			return true
+		return false
 
-	func _gui_input(event: InputEvent) -> void:
-		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-			if event.double_click:
-				edit_pressed.emit(style_id)
-			else:
-				selected.emit(style_id)
-			accept_event()
+	func _on_row_pressed() -> void:
+		selected.emit(style_id)

@@ -231,11 +231,12 @@ func _apply_active_highlight() -> void:
 
 
 ## One recipe row: a baked-pattern thumbnail (TiledPreviewRect — falls back to a flat marker-color
-## fill until the first bake lands), and — unless `show_label` is false (Grid modes) —
-## its name, an edit button, and a delete button. Grid-mode rows hide all three (tooltip_text shows
-## the name on hover instead) and rely on a right-click PopupMenu (Edit/Delete), mirroring
-## PreviewPanel's right-click settings menu, so the same actions stay reachable in every mode. Owns
-## its own click handling (rather than relying on container input bubbling) — mirrors LayersPanel._Row.
+## fill until the first bake lands), and — unless `show_label` is false (Grid modes) — its name and
+## a hover-reveal edit/delete button pair (matching Layers/Files/Borders' hover-trash idiom — F10;
+## always-visible until this pass). Grid-mode rows hide all three (tooltip_text shows the name on
+## hover instead) and rely on a right-click PopupMenu (Edit/Delete), mirroring PreviewPanel's
+## right-click settings menu, so the same actions stay reachable in every mode. Owns its own click
+## handling (rather than relying on container input bubbling) — mirrors LayersPanel._Row.
 ## Double-clicking the name (Rows/Compact only) swaps it for a LineEdit (same inline-rename idiom
 ## as LayersPanel._Row); Grid mode reaches rename via the right-click Edit action instead.
 class _Row extends HBoxContainer:
@@ -249,6 +250,8 @@ class _Row extends HBoxContainer:
 	var _thumb: TiledPreviewRect
 	var _label := Label.new()
 	var _edit := LineEdit.new()
+	var _edit_btn := Button.new()
+	var _del_btn := Button.new()
 	var _menu := PopupMenu.new()
 	var _show_label := true
 	var _renaming := false
@@ -261,9 +264,10 @@ class _Row extends HBoxContainer:
 		_show_label = show_label
 		if show_label:
 			# Hover feedback only in list mode (rows) — grid-mode tiles keep the plain
-			# modulate-tint-on-active look, a reasonable icon-grid convention.
-			mouse_entered.connect(func() -> void: _hovered = true; queue_redraw())
-			mouse_exited.connect(func() -> void: _hovered = false; queue_redraw())
+			# modulate-tint-on-active look, a reasonable icon-grid convention. Edit/delete buttons
+			# are hover-reveal here too (F10), matching Layers/Files/Borders instead of always-on.
+			mouse_entered.connect(func() -> void: _hovered = true; _edit_btn.visible = true; _del_btn.visible = true; queue_redraw())
+			mouse_exited.connect(func() -> void: _hovered = false; _edit_btn.visible = false; _del_btn.visible = false; queue_redraw())
 		_thumb = TiledPreviewRect.new(thumb_size)
 		_thumb.fallback = r.marker_color
 		add_child(_thumb)
@@ -278,18 +282,16 @@ class _Row extends HBoxContainer:
 		_edit.focus_exited.connect(_on_rename_blur)
 		_edit.gui_input.connect(_on_rename_input)
 		add_child(_edit)
-		var edit_btn := Button.new()
-		edit_btn.text = "✎"
-		edit_btn.focus_mode = Control.FOCUS_NONE
-		edit_btn.visible = show_label
-		edit_btn.pressed.connect(func() -> void: edit_pressed.emit(recipe_id))
-		add_child(edit_btn)
-		var del := Button.new()
-		del.text = "✕"
-		del.focus_mode = Control.FOCUS_NONE
-		del.visible = show_label
-		del.pressed.connect(func() -> void: delete_pressed.emit(recipe_id))
-		add_child(del)
+		_edit_btn.text = "✎"
+		_edit_btn.focus_mode = Control.FOCUS_NONE
+		_edit_btn.visible = false  # hover-reveal in list mode, never shown in grid mode
+		_edit_btn.pressed.connect(func() -> void: edit_pressed.emit(recipe_id))
+		add_child(_edit_btn)
+		_del_btn.text = "✕"
+		_del_btn.focus_mode = Control.FOCUS_NONE
+		_del_btn.visible = false  # hover-reveal in list mode, never shown in grid mode
+		_del_btn.pressed.connect(func() -> void: delete_pressed.emit(recipe_id))
+		add_child(_del_btn)
 		if not show_label:
 			tooltip_text = r.name
 		_menu.add_item("Edit", MENU_EDIT)

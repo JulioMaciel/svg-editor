@@ -47,6 +47,7 @@ func setup(ctx: ToolContext, panel: BordersPanel, popup_host: Node) -> void:
 	panel.refresh(library)
 	panel.style_selected.connect(_on_style_selected)
 	panel.style_edit_requested.connect(open_editor)
+	panel.style_delete_requested.connect(_on_delete_requested)
 	panel.new_style_requested.connect(_new_style)
 	var active := Settings.get_int(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_BORDER_STYLE, -1)
 	if active != -1 and not library.has(active):
@@ -138,7 +139,8 @@ func _on_delete_from_popup() -> void:
 
 ## Detaches every edge linking to `id` (keeps their last resolved stroke/width — nothing visually
 ## jumps) and removes it from the library, always saved immediately (not debounced). Falls back to
-## the active style if it was deleted.
+## the active style if it was deleted. Two triggers land here: the popup's "Delete style" button
+## (via `_on_delete_from_popup`) and the dock row's own hover-reveal trash glyph (F10).
 func _on_delete_requested(id: int) -> void:
 	for eid in _ctx.doc.edges.ids():
 		var e := _ctx.doc.edges.get_edge(eid)

@@ -34,6 +34,23 @@ func test_row_click_emits_recipe_selected() -> void:
 	assert_eq(got, [id])
 
 
+func test_edit_and_delete_buttons_are_hover_reveal_in_list_mode() -> void:
+	var panel := TexturePanel.new()
+	_mount(panel)
+	var lib := TextureLibrary.new()
+	lib.add("Grass", Color.GREEN)
+	panel.refresh(lib)
+	var row: TexturePanel._Row = panel._list.get_child(0)
+	assert_false(row._edit_btn.visible)
+	assert_false(row._del_btn.visible)
+	row.mouse_entered.emit()
+	assert_true(row._edit_btn.visible)
+	assert_true(row._del_btn.visible)
+	row.mouse_exited.emit()
+	assert_false(row._edit_btn.visible)
+	assert_false(row._del_btn.visible)
+
+
 func test_edit_button_emits_recipe_edit_requested() -> void:
 	var panel := TexturePanel.new()
 	_mount(panel)

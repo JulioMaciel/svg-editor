@@ -1,7 +1,7 @@
 extends "res://tests/framework/node_test_case.gd"
 ## BordersPanel: refresh builds one row per style; row click selects, double-click edits,
-## "New style…" emits new_style_requested. Delete lives in ColorEditPopup now, not this panel —
-## see color_edit_popup_test.gd.
+## "New style…" emits new_style_requested. Delete is a PanelRow hover-reveal trash glyph on the row
+## itself (F10) — see also ColorEditPopup's own "Delete style" button (color_edit_popup_test.gd).
 
 
 func _click(pos: Vector2, double: bool = false) -> InputEventMouseButton:
@@ -84,6 +84,19 @@ func test_active_name_changed_emits_style_name_and_empty_for_none() -> void:
 	# "" (not "None") so DockSection.set_subtitle clears back to a bare "Borders" title instead of
 	# rendering "Borders — None" above the row list's own "None" entry (double negative — F12).
 	assert_eq(got, ["Outline", ""] as Array[String])
+
+
+func test_row_delete_pressed_emits_style_delete_requested() -> void:
+	var panel := BordersPanel.new()
+	_mount(panel)
+	var lib := BorderStyleLibrary.new()
+	var id := lib.add("Outline", Color.BLACK, 2)
+	panel.refresh(lib)
+	var got: Array = []
+	panel.style_delete_requested.connect(func(sid: int) -> void: got.append(sid))
+	var row: BordersPanel._Row = panel._list.get_child(1)  # 0 = None row
+	row.delete_pressed.emit()
+	assert_eq(got, [id])
 
 
 func test_row_preview_matches_style_color_and_width() -> void:
