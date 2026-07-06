@@ -1,13 +1,12 @@
 class_name ToolBar
 extends PanelContainer
-## Docked left tool column (matches the right dock's flat panel look), grouped into labeled clusters:
-## Create (Add/Line) | Edit (Vertex/Edge/Face/Shape/Curve, nested in their own bordered box since
-## they're modes of one tool, not peers) | Paint (Paint/Gradient) | Reference | Guides (Tile/Mirror)
-## — one active tool button at a time, as tall glyph+label toggle buttons. Canvas size + keyboard
-## shortcuts are app actions, not tools, so they're collapsed into one gear "More" menu at the foot
-## of the column rather than sitting as two more flat peer buttons. Emits action_selected(btn) on
-## click; set_active(btn) reflects a change made elsewhere (keyboard / auto-switch after Add) without
-## re-emitting. Tool order refined from polygon_2d_plus's left island.
+## Docked left tool column (matches the right dock's flat panel look): Add / Line (create) | Vertex /
+## Edge / Face / Shape / Curve (edit modes) | Paint (recolor) / Gradient (gradient fill) | Reference —
+## one active at a time, as tall glyph+label toggle buttons. Canvas size + keyboard shortcuts are app
+## actions, not tools, so they're collapsed into one gear "More" menu at the foot of the column rather
+## than sitting as two more flat peer buttons. Emits action_selected(btn) on click; set_active(btn)
+## reflects a change made elsewhere (keyboard / auto-switch after Add) without re-emitting. Tool order
+## refined from polygon_2d_plus's left island.
 
 signal action_selected(btn: int)
 signal settings_requested
@@ -50,31 +49,21 @@ func _ready() -> void:
 	vb.add_theme_constant_override(&"separation", 6)
 	add_child(vb)
 
-	_add_group_label(vb, "Create")
 	_add(vb, Btn.ADD, ToolButton.Glyph.ADD, "Add", PackedStringArray(["A"]), "Add (A) · cycle shape (AA) · right-click for shape picker")
 	(_buttons[Btn.ADD] as ToolButton).secondary_pressed.connect(func() -> void: add_options_requested.emit((_buttons[Btn.ADD] as ToolButton).get_global_rect()))
 	_add(vb, Btn.LINE, ToolButton.Glyph.LINE, "Line", PackedStringArray(["L"]), "Line (L) · click to place points, click the last point/Enter to finish, right-click undoes a point, Esc cancels")
 	vb.add_child(HSeparator.new())
-	_add_group_label(vb, "Edit")
-	var edit_cluster := PanelContainer.new()
-	edit_cluster.add_theme_stylebox_override("panel", ThemeProvider.make_nested_group_style())
-	var edit_vb := VBoxContainer.new()
-	edit_vb.add_theme_constant_override(&"separation", 6)
-	edit_cluster.add_child(edit_vb)
-	vb.add_child(edit_cluster)
-	_add(edit_vb, Btn.VERTEX, ToolButton.Glyph.VERTEX, "Vertex", PackedStringArray(["1"]), "Vertex (1)")
-	_add(edit_vb, Btn.EDGE, ToolButton.Glyph.EDGE, "Edge", PackedStringArray(["2"]), "Edge (2)")
-	_add(edit_vb, Btn.FACE, ToolButton.Glyph.FACE, "Face", PackedStringArray(["3"]), "Face (3)")
-	_add(edit_vb, Btn.SHAPE, ToolButton.Glyph.SHAPE, "Shape", PackedStringArray(["4"]), "Shape (4)")
-	_add(edit_vb, Btn.CURVE, ToolButton.Glyph.CURVE, "Curve", PackedStringArray(["5"]), "Curve (5) · cycle kind (C)")
+	_add(vb, Btn.VERTEX, ToolButton.Glyph.VERTEX, "Vertex", PackedStringArray(["1"]), "Vertex (1)")
+	_add(vb, Btn.EDGE, ToolButton.Glyph.EDGE, "Edge", PackedStringArray(["2"]), "Edge (2)")
+	_add(vb, Btn.FACE, ToolButton.Glyph.FACE, "Face", PackedStringArray(["3"]), "Face (3)")
+	_add(vb, Btn.SHAPE, ToolButton.Glyph.SHAPE, "Shape", PackedStringArray(["4"]), "Shape (4)")
+	_add(vb, Btn.CURVE, ToolButton.Glyph.CURVE, "Curve", PackedStringArray(["5"]), "Curve (5) · cycle kind (C)")
 	vb.add_child(HSeparator.new())
-	_add_group_label(vb, "Paint")
 	_add(vb, Btn.PAINT, ToolButton.Glyph.PAINT, "Paint", PackedStringArray(["G", "GG"]), "Paint (G) · double-tap for Gradient (GG) · middle-click to recolor")
 	_add(vb, Btn.GRADIENT, ToolButton.Glyph.GRADIENT, "Gradient", PackedStringArray(["U"]), "Gradient (U) · click a face to paint/edit its gradient, drag the axis/stop handles on-canvas")
 	vb.add_child(HSeparator.new())
 	_add(vb, Btn.REFERENCE, ToolButton.Glyph.REFERENCE, "Ref", PackedStringArray(["R"]), "Reference image (R) · Ctrl+V to paste")
 	vb.add_child(HSeparator.new())
-	_add_group_label(vb, "Guides")
 	var tile_grid := ToolButton.new()
 	tile_grid.setup(ToolButton.Glyph.TILE_GRID, "Tile", PackedStringArray(),
 		"Highlight game-tile boundaries on the grid (off by default) · right-click to pick tile size")
@@ -165,18 +154,6 @@ func _on_more_menu_id_pressed(id: int) -> void:
 			canvas_size_requested.emit(_more_anchor_rect)
 		MoreMenu.SHORTCUTS:
 			settings_requested.emit()
-
-
-## A quiet uppercase group label above a cluster of buttons (Create/Edit/Paint/Guides) — the tool
-## column used to separate these with a bare HSeparator only, so the grouping lived purely in the
-## user's memory rather than the UI.
-func _add_group_label(vb: VBoxContainer, text: String) -> void:
-	var lbl := Label.new()
-	lbl.text = text.to_upper()
-	lbl.add_theme_color_override("font_color", ThemeProvider.COLOR_KEYCAP_TEXT)
-	lbl.add_theme_font_size_override("font_size", 10)
-	lbl.add_theme_constant_override("outline_size", 0)
-	vb.add_child(lbl)
 
 
 func _add(vb: VBoxContainer, btn: int, glyph: int, label: String, keys: PackedStringArray, tip: String) -> void:
