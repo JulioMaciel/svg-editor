@@ -71,6 +71,7 @@ var _tile_grid_popup: TileGridScalePopup
 var _shortcuts_dialog: ShortcutsDialog
 var _settings_dialog: SettingsDialog
 var _name_label := Label.new()
+var _size_label := Label.new()
 var _save_dialog: FileDialog
 var _open_dialog: FileDialog
 var _export_dialog: FileDialog
@@ -471,9 +472,17 @@ func _build_file_bar() -> PanelContainer:
 	hb.add_child(_file_button("Save As", _save_as))
 	hb.add_child(VSeparator.new())
 	hb.add_child(_file_button("Export SVG →", _export))
-	_name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	hb.add_child(_name_label)
+
+	# Name + size sit together at the far right — the size chip reads the document's actual
+	# canvas_cells (see _update_title), never the filename, so the two can't silently disagree (F3).
+	var name_box := HBoxContainer.new()
+	name_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	name_box.alignment = BoxContainer.ALIGNMENT_END
+	name_box.add_theme_constant_override(&"separation", 8)
+	_size_label.add_theme_color_override("font_color", ThemeProvider.COLOR_TEXT)
+	name_box.add_child(_size_label)
+	name_box.add_child(_name_label)
+	hb.add_child(name_box)
 	return bar
 
 
@@ -1499,6 +1508,7 @@ func _update_title() -> void:
 	var mark := "*" if _doc_saver.dirty else ""
 	var label := "%s%s" % [_doc.name, mark]
 	_name_label.text = label
+	_size_label.text = "%d × %d" % [_doc.canvas_cells, _doc.canvas_cells]
 	var win := get_window()
 	if win != null:
 		win.title = "SVG Editor — " + label

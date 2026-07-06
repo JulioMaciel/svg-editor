@@ -65,7 +65,7 @@ func _active_name() -> String:
 		var row: _Row = _rows_by_id.get(_active_id)
 		if row != null:
 			return row.style_name()
-	return "None"
+	return ""
 
 
 func _on_row_selected(id: int) -> void:

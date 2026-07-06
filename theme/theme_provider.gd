@@ -9,8 +9,8 @@ const COLOR_GRID_MAJOR := Color("3a3d44")
 const COLOR_GRID_AXIS := Color("50545d")
 const COLOR_VERTEX := Color("c8ccd4")
 const COLOR_VERTEX_SELECTED := Color("ffb454")
-const COLOR_VERTEX_HOVER := Color("8ab4f8")
-const COLOR_VERTEX_HOVER_GLOW := Color(0.54, 0.71, 0.97, 0.28)
+const COLOR_VERTEX_HOVER := Color("33e1ff")  # cyan — one hover meaning across the whole canvas
+const COLOR_VERTEX_HOVER_GLOW := Color(0.20, 0.882, 1.0, 0.28)
 const COLOR_EDGE := Color("9aa0aa")
 const COLOR_EDGE_SELECTED := Color("ffb454")
 const COLOR_EDGE_HOVER := Color("33e1ff")  # vivid cyan — bold, distinct from strokes & orange selection
@@ -32,7 +32,8 @@ const COLOR_GRADIENT_HANDLE_LINE := Color(0.78, 0.57, 0.92, 0.55)  # p0->p1 axis
 const COLOR_GRADIENT_RADIUS_GUIDE := Color(0.78, 0.57, 0.92, 0.3)  # radial-gradient radius circle
 const COLOR_GRADIENT_STOP_OUTLINE := Color(0.0, 0.0, 0.0, 0.85)  # ring around a stop's color swatch
 const COLOR_GRADIENT_STOP_HOVER := Color("8ab4f8")  # accent outline on the stop nearest the cursor
-const COLOR_PANEL_BG := Color("232428")
+const COLOR_PANEL_BG := Color("26282d")
+const COLOR_PANEL_TOP_HIGHLIGHT := Color(1.0, 1.0, 1.0, 0.08)
 const COLOR_TEXT := Color("c8ccd4")
 const COLOR_TEXT_BRIGHT := Color("eceef2")
 const COLOR_ACCENT := Color("8ab4f8")
@@ -51,6 +52,8 @@ static func make_theme() -> Theme:
 	theme.set_color("font_color", "Label", COLOR_TEXT)
 	var panel := StyleBoxFlat.new()
 	panel.bg_color = COLOR_PANEL_BG
+	panel.border_width_top = 1
+	panel.border_color = COLOR_PANEL_TOP_HIGHLIGHT
 	panel.content_margin_left = 6.0
 	panel.content_margin_right = 6.0
 	panel.content_margin_top = 4.0
@@ -103,7 +106,17 @@ static func make_header(text: String) -> Label:
 	var lbl := Label.new()
 	lbl.text = text
 	lbl.add_theme_color_override("font_color", COLOR_TEXT_BRIGHT)
-	lbl.add_theme_font_size_override("font_size", 15)
+	lbl.add_theme_font_size_override("font_size", 19)
+	return lbl
+
+
+## A small muted inline label for an otherwise-unlabeled control (e.g. a header dropdown) —
+## distinct from make_header's bigger section title.
+static func make_field_label(text: String) -> Label:
+	var lbl := Label.new()
+	lbl.text = text
+	lbl.add_theme_color_override("font_color", COLOR_TEXT)
+	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	return lbl
 
 

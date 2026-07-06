@@ -71,7 +71,7 @@ func test_set_active_highlights_matching_row() -> void:
 	assert_true(row._is_active)
 
 
-func test_active_name_changed_emits_style_name_and_none() -> void:
+func test_active_name_changed_emits_style_name_and_empty_for_none() -> void:
 	var panel := BordersPanel.new()
 	_mount(panel)
 	var lib := BorderStyleLibrary.new()
@@ -81,7 +81,9 @@ func test_active_name_changed_emits_style_name_and_none() -> void:
 	panel.active_name_changed.connect(func(name: String) -> void: got.append(name))
 	panel.set_active(id)
 	panel.set_active(-1)
-	assert_eq(got, ["Outline", "None"] as Array[String])
+	# "" (not "None") so DockSection.set_subtitle clears back to a bare "Borders" title instead of
+	# rendering "Borders — None" above the row list's own "None" entry (double negative — F12).
+	assert_eq(got, ["Outline", ""] as Array[String])
 
 
 func test_row_preview_matches_style_color_and_width() -> void:

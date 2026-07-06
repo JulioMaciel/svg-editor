@@ -82,6 +82,7 @@ func _ready() -> void:
 	_columns_option.tooltip_text = "Columns (1 = list)"
 	_columns_option.select(_columns_option.get_item_index(_columns))
 	_columns_option.item_selected.connect(_on_columns_selected)
+	header.add_child(ThemeProvider.make_field_label("Cols"))
 	header.add_child(_columns_option)
 
 	for s in SIZE_OPTIONS:
@@ -89,6 +90,7 @@ func _ready() -> void:
 	_size_option.tooltip_text = "Thumbnail size"
 	_size_option.select(_size_option.get_item_index(_size))
 	_size_option.item_selected.connect(_on_size_selected)
+	header.add_child(ThemeProvider.make_field_label("Size"))
 	header.add_child(_size_option)
 	add_child(header)
 

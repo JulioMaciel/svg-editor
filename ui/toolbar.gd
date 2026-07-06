@@ -43,21 +43,25 @@ func _ready() -> void:
 	vb.add_theme_constant_override(&"separation", 6)
 	add_child(vb)
 
+	_add_group_label(vb, "Create")
 	_add(vb, Btn.ADD, ToolButton.Glyph.ADD, "Add", PackedStringArray(["A"]), "Add (A) · cycle shape (AA) · right-click for shape picker")
 	(_buttons[Btn.ADD] as ToolButton).secondary_pressed.connect(func() -> void: add_options_requested.emit((_buttons[Btn.ADD] as ToolButton).get_global_rect()))
 	_add(vb, Btn.LINE, ToolButton.Glyph.LINE, "Line", PackedStringArray(["L"]), "Line (L) · click to place points, click the last point/Enter to finish, right-click undoes a point, Esc cancels")
 	vb.add_child(HSeparator.new())
+	_add_group_label(vb, "Edit")
 	_add(vb, Btn.VERTEX, ToolButton.Glyph.VERTEX, "Vertex", PackedStringArray(["1"]), "Vertex (1)")
 	_add(vb, Btn.EDGE, ToolButton.Glyph.EDGE, "Edge", PackedStringArray(["2"]), "Edge (2)")
 	_add(vb, Btn.FACE, ToolButton.Glyph.FACE, "Face", PackedStringArray(["3"]), "Face (3)")
 	_add(vb, Btn.SHAPE, ToolButton.Glyph.SHAPE, "Shape", PackedStringArray(["4"]), "Shape (4)")
 	_add(vb, Btn.CURVE, ToolButton.Glyph.CURVE, "Curve", PackedStringArray(["5"]), "Curve (5) · cycle kind (C)")
 	vb.add_child(HSeparator.new())
+	_add_group_label(vb, "Paint")
 	_add(vb, Btn.PAINT, ToolButton.Glyph.PAINT, "Paint", PackedStringArray(["G", "GG"]), "Paint (G) · double-tap for Gradient (GG) · middle-click to recolor")
 	_add(vb, Btn.GRADIENT, ToolButton.Glyph.GRADIENT, "Gradient", PackedStringArray(["U"]), "Gradient (U) · click a face to paint/edit its gradient, drag the axis/stop handles on-canvas")
 	vb.add_child(HSeparator.new())
 	_add(vb, Btn.REFERENCE, ToolButton.Glyph.REFERENCE, "Ref", PackedStringArray(["R"]), "Reference image (R) · Ctrl+V to paste")
 	vb.add_child(HSeparator.new())
+	_add_group_label(vb, "Guides")
 	var tile_grid := ToolButton.new()
 	tile_grid.setup(ToolButton.Glyph.TILE_GRID, "Tile", PackedStringArray(),
 		"Highlight game-tile boundaries on the grid (off by default) · right-click to pick tile size")
@@ -133,6 +137,18 @@ func refresh_keycaps(shortcuts: ShortcutMap) -> void:
 			tb.set_keys(shortcuts.display_strings(BTN_ACTION[btn]))
 	if _mirror_btn != null:
 		_mirror_btn.set_keys(shortcuts.display_strings(ShortcutActions.VIEW_MIRROR))
+
+
+## A quiet uppercase group label above a cluster of buttons (Create/Edit/Paint/Guides) — the tool
+## column used to separate these with a bare HSeparator only, so the grouping lived purely in the
+## user's memory rather than the UI.
+func _add_group_label(vb: VBoxContainer, text: String) -> void:
+	var lbl := Label.new()
+	lbl.text = text.to_upper()
+	lbl.add_theme_color_override("font_color", ThemeProvider.COLOR_KEYCAP_TEXT)
+	lbl.add_theme_font_size_override("font_size", 10)
+	lbl.add_theme_constant_override("outline_size", 0)
+	vb.add_child(lbl)
 
 
 func _add(vb: VBoxContainer, btn: int, glyph: int, label: String, keys: PackedStringArray, tip: String) -> void:

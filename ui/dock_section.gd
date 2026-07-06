@@ -31,7 +31,7 @@ func _init(title: String, content: Control, default_expanded: bool, expand_when_
 	_header.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_header.focus_mode = Control.FOCUS_NONE
 	_header.add_theme_color_override("font_color", ThemeProvider.COLOR_TEXT_BRIGHT)
-	_header.add_theme_font_size_override("font_size", 15)
+	_header.add_theme_font_size_override("font_size", 19)
 	_header.pressed.connect(func() -> void: set_expanded(not _expanded))
 	add_child(_header)
 	add_child(content)
