@@ -5,6 +5,61 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-06 — Multi-canvas assets + variant outputs (rotation/facing/baked equip combos)
+
+Built to hold everything needed for a family of near-identical assets — furniture rotations,
+creature facings, baked equip combos — in one project file instead of a separate `.svgart`/`.svg`
+pair per variant. See `CLAUDE.md` "Multi-canvas assets + variant outputs" for the full design;
+summary of what landed:
+
+- New `documents/document_canvas.gd` (`DocumentCanvas`): one independent topology (the four
+  SRP stores + `canvas_cells`/`px_per_cell`/`curved_faces`/`mirror_on`/`preview_states`/
+  `reference`) — exactly the shape `AssetDocument` itself used to be.
+- `AssetDocument` restructured to own `canvases: Array[DocumentCanvas]` + `active_canvas_id` +
+  `outputs: Array[ExportOutput]`, with its old fields (`vertices`/`edges`/`faces`/`layers`/etc.)
+  turned into computed properties forwarding to the active canvas — confirmed via grep that no
+  call site anywhere reassigns those fields directly (only scalars like `canvas_cells` are ever
+  reassigned, always via `doc.<field> = value`), so this needed zero edits to the ~290 existing
+  call sites in `features/`/`ui/`/`main/`. `FORMAT_VERSION` bumped 11 → 12; `from_json` gained
+  exactly one real conditional (`d.has("canvases")`) to migrate a legacy flat file into canvas id 0.
+- New `documents/export_output.gd` (`ExportOutput` + nested `Layer`): an ordered
+  `(canvas_id, CanvasTransform.Kind)` stack — 1 entry/no transform = Direct, 1 entry/a transform =
+  Transformed, 2+ entries = Composite, one shape instead of a `kind` enum with three branches.
+- New `features/canvas_transform.gd` (`CanvasTransform`): pure rotate/flip of a whole
+  `DocumentCanvas` (vertex positions as points, edge `cp1`/`cp2`/gradient `p0`/`p1` handled as
+  vectors vs. points respectively) — exact-integer, no rounding, since a square grid rotated/
+  flipped around its own center always lands back on the lattice.
+- New `features/composite_builder.gd` (`CompositeBuilder`): pure merge of several canvases —
+  remaps vertex/edge/face/layer ids per source (the one genuinely new piece of logic, no existing
+  precedent to lean on) so same-numbered ids across canvases never collide; layers append
+  bottom-to-top in the caller's list order.
+- New `documents/output_exporter.gd` (`OutputExporter`): `resolve()`/`export_all()`, wraps a
+  transformed/merged canvas in a throwaway `AssetDocument` via new `AssetDocument.wrap_canvas` —
+  `SvgExporter`/`SvgWriter` needed **zero** changes, confirmed by `tests/unit/svg_exporter_test.gd`
+  needing no edits at all. Empty `doc.outputs` falls back to one synthesized (never-persisted)
+  Direct export named after the document, so a plain single-asset project's export behaves exactly
+  like before.
+- New minimal UI: `ui/canvases_panel.gd`, `ui/outputs_panel.gd`, `ui/output_edit_popup.gd` (a
+  Save/Cancel form, not click-outside-commits like `ColorEditPopup`, since it edits several
+  structural fields — name + an ordered canvas/transform list — at once). `editor_shell.gd` gained
+  `_switch_canvas`/`_refresh_for_active_canvas` (factored out of `_adopt_document`'s existing tail)
+  and `_export_all_outputs`.
+- 740 tests green (add: `document_canvas_test`, `canvas_transform_test`,
+  `composite_builder_test`, `export_output_test`, `output_exporter_test`, `canvases_panel_test`,
+  `outputs_panel_test`, `output_edit_popup_test`; extended `asset_document_test`). A handful of
+  pre-existing `asset_document_test.gd` cases tested sub-canvas-level JSON-shape fallback
+  tolerance (legacy missing `mirror_on`/`reference`/`curved_faces`/`preview_states` keys) by
+  erasing top-level keys from `AssetDocument.to_json()` — now nested under `canvases`, those
+  erasures were no-ops, silently weakening (or in three cases, breaking) the tests. Moved that
+  coverage into `document_canvas_test.gd` operating directly on `DocumentCanvas.to_json()`'s own
+  (still-flat) shape, since that's genuinely where the fallback logic lives now.
+- Known v1 gap, not solved: a source canvas with `mirror_on = true` **and** sketchy/dashed strokes
+  reflects its slave-edge wobble across an axis computed at `SvgExporter` render time from
+  `canvas_cells`/`EdgeData.mirror_of`, not from (rotated) vertex positions — a 90°/270°-rotated
+  Transformed output of such a canvas may render that wobble slightly off.
+
+---
+
 ## 2026-07-06 — Live gradient preview swatches on the toolbar
 
 Extended yesterday's flat-color swatch treatment to the Linear/Radial toolbar buttons: each now

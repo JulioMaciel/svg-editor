@@ -56,6 +56,10 @@ var _root_ui: VBoxContainer  # whole-UI container; its combined min size floors 
 var _status: StatusBar
 var _toolbar: ToolBar
 var _filesystem: FileSystemPanel
+var _canvases: CanvasesPanel
+var _outputs: OutputsPanel
+var _output_edit_popup: OutputEditPopup
+var _editing_output_id := -1
 var _layers: LayersPanel
 var _borders: BordersPanel
 var _textures: TexturePanel
@@ -245,6 +249,11 @@ func _build_ui() -> void:
 	add_child(_shape_picker)
 	_shape_picker.shape_chosen.connect(_on_shape_chosen)
 
+	_output_edit_popup = OutputEditPopup.new()
+	add_child(_output_edit_popup)
+	_output_edit_popup.committed.connect(_on_output_edit_committed)
+	_output_edit_popup.cancelled.connect(_on_output_edit_cancelled)
+
 	_canvas_size_popup = CanvasSizePopup.new()
 	add_child(_canvas_size_popup)
 	_canvas_size_popup.size_chosen.connect(_on_canvas_size_chosen)
@@ -294,6 +303,15 @@ func _build_ui() -> void:
 	_reference.opacity_changed.connect(_on_ref_opacity)
 	_reference.clear_requested.connect(_on_ref_clear)
 	_preview.states_changed.connect(_on_preview_states_changed)
+	_canvases.add_requested.connect(_on_canvas_add)
+	_canvases.delete_requested.connect(_on_canvas_delete)
+	_canvases.select_requested.connect(_on_canvas_select)
+	_canvases.rename_requested.connect(_on_canvas_rename)
+	_outputs.add_requested.connect(_on_output_add)
+	_outputs.delete_requested.connect(_on_output_delete)
+	_outputs.rename_requested.connect(_on_output_rename)
+	_outputs.edit_requested.connect(_on_output_edit)
+	_outputs.export_all_requested.connect(_export_all_outputs)
 	_layers.add_requested.connect(_on_layer_add)
 	_layers.delete_requested.connect(_on_layer_delete)
 	_layers.select_requested.connect(_on_layer_select)
@@ -368,6 +386,10 @@ func _build_draw_view() -> HBoxContainer:
 	view.add_child(right)
 	var right_vb := VBoxContainer.new()
 	right.add_child(right_vb)
+	_canvases = CanvasesPanel.new()
+	right_vb.add_child(DockSection.new("Canvases", _canvases, false))
+	_outputs = OutputsPanel.new()
+	right_vb.add_child(DockSection.new("Outputs", _outputs, false))
 	_layers = LayersPanel.new()
 	_layers.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right_vb.add_child(DockSection.new("Layers", _layers, true, true))
@@ -651,17 +673,38 @@ func _adopt_document(doc: AssetDocument, path: String) -> void:
 	_selection.clear()
 	_current_path = path
 	_doc_saver.dirty = false
+	_refresh_for_active_canvas()
+	_refresh_filesystem()
+
+
+## Switches which DocumentCanvas is being edited. No CanvasView/tool/panel changes are needed for
+## this — they all read through AssetDocument's forwarding properties (vertices/edges/faces/
+## layers/etc.), which already follow active_canvas_id. Abandons any in-flight drag/line-chain
+## first, since its vertex ids belong to the canvas being left.
+func _switch_canvas(id: int) -> void:
+	if id == _doc.active_canvas_id or not _doc.has_canvas(id):
+		return
+	_selection.clear()
+	_tools.cancel_active()
+	_doc.active_canvas_id = id
+	_refresh_for_active_canvas()
+
+
+## The shared per-canvas UI refresh — run both when a whole new document is adopted and when the
+## active canvas is switched within the same document (see _adopt_document / _switch_canvas).
+func _refresh_for_active_canvas() -> void:
 	_sync_mirror_ui()
 	_set_active_layer(_top_layer())
-	_canvas.set_document(doc)
+	_canvas.set_document(_doc)
 	_fit_zoom_to_canvas()
 	_refresh_layers()
+	_refresh_canvases()
+	_refresh_outputs()
 	_refresh_status()
 	_refresh_reference()
 	_update_title()
-	_preview.set_states(doc.preview_states, doc.canvas_cells)
+	_preview.set_states(_doc.preview_states, _doc.canvas_cells)
 	_request_preview()
-	_refresh_filesystem()
 
 
 # --- File actions -----------------------------------------------------------
@@ -1358,6 +1401,92 @@ func _refresh_color_warning(c: Color) -> void:
 		"Matches texture “%s” — faces painted with it render textured." % hit.name)
 
 
+func _on_canvas_add() -> void:
+	_ctx.begin_change()
+	var c := _doc.add_canvas()
+	_ctx.end_change()
+	_switch_canvas(c.id)
+
+
+func _on_canvas_delete(id: int) -> void:
+	if _doc.canvases.size() <= 1:
+		return
+	_ctx.begin_change()
+	_doc.remove_canvas(id)
+	_ctx.end_change()
+	_refresh_for_active_canvas()
+
+
+func _on_canvas_select(id: int) -> void:
+	_switch_canvas(id)
+
+
+func _on_canvas_rename(id: int, new_name: String) -> void:
+	if new_name.strip_edges().is_empty():
+		return
+	_doc.rename_canvas(id, new_name)
+	_refresh_canvases()
+
+
+func _on_output_add() -> void:
+	_ctx.begin_change()
+	var o := _doc.add_output()
+	_ctx.end_change()
+	_open_output_editor(o.id)
+
+
+func _on_output_delete(id: int) -> void:
+	_ctx.begin_change()
+	_doc.remove_output(id)
+	_ctx.end_change()
+
+
+func _on_output_rename(id: int, new_name: String) -> void:
+	if new_name.strip_edges().is_empty():
+		return
+	_doc.rename_output(id, new_name)
+	_refresh_outputs()
+
+
+func _on_output_edit(id: int) -> void:
+	_open_output_editor(id)
+
+
+func _open_output_editor(id: int) -> void:
+	var o := _doc.get_output(id)
+	if o == null:
+		return
+	_editing_output_id = id
+	_output_edit_popup.edit(o, _doc.canvases)
+
+
+func _on_output_edit_committed(output_name: String, layers: Array[ExportOutput.Layer]) -> void:
+	var o := _doc.get_output(_editing_output_id)
+	_editing_output_id = -1
+	if o == null:
+		return
+	_ctx.begin_change()
+	o.output_name = output_name
+	o.layers = layers
+	_ctx.end_change()
+
+
+func _on_output_edit_cancelled() -> void:
+	_editing_output_id = -1
+
+
+func _export_all_outputs() -> void:
+	var target := _target_dir()
+	_ensure_dir(target)
+	var results := OutputExporter.export_all(_doc, target)
+	for output_name in results:
+		var err: Error = results[output_name]
+		if err == OK:
+			DebugLog.line("[export] wrote %s.svg" % output_name)
+		else:
+			DebugLog.line("[export] FAILED (%d) %s.svg" % [err, output_name])
+
+
 func _on_layer_add() -> void:
 	_ctx.begin_change()
 	var id := _doc.layers.add()
@@ -1487,6 +1616,8 @@ func _after_model_change() -> void:
 	if not _doc.layers.has(_active_layer):
 		_set_active_layer(_top_layer())
 	_refresh_layers()
+	_refresh_canvases()
+	_refresh_outputs()
 	_refresh_status()
 	_refresh_reference()
 	_update_title()
@@ -1524,6 +1655,14 @@ func _top_layer() -> int:
 
 func _refresh_layers() -> void:
 	_layers.refresh(_doc, _active_layer)
+
+
+func _refresh_canvases() -> void:
+	_canvases.refresh(_doc, _doc.active_canvas_id)
+
+
+func _refresh_outputs() -> void:
+	_outputs.refresh(_doc)
 
 
 func _refresh_status() -> void:

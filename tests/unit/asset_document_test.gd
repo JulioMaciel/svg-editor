@@ -1,5 +1,10 @@
 extends "res://tests/framework/test_case.gd"
-## AssetDocument: starts with a layer, JSON round-trip, and snapshot/restore (undo path).
+## AssetDocument: starts with a layer, JSON round-trip, snapshot/restore (undo path), and the
+## multi-canvas/output model (add/remove/rename canvas, forwarding to the active canvas, the one
+## "canvases" key migration branch). Sub-canvas-shape fallback tolerance (legacy missing
+## mirror_on/reference/curved_faces/preview_states keys) now lives in document_canvas_test.gd,
+## since that logic is DocumentCanvas.from_json's, not AssetDocument's own — AssetDocument's
+## from_json only has the one "canvases" key present/absent branch.
 
 
 func test_starts_with_one_layer() -> void:
@@ -47,17 +52,99 @@ func test_reference_image_round_trips_through_json() -> void:
 	assert_eq(doc2.reference.rect, doc.reference.rect)
 
 
-func test_v1_json_without_reference_key_loads_empty() -> void:
+func test_format_version_is_12() -> void:
+	assert_eq(AssetDocument.FORMAT_VERSION, 12)
+
+
+func test_new_document_has_one_canvas_active_zero() -> void:
 	var doc := AssetDocument.new()
+	assert_eq(doc.canvases.size(), 1)
+	assert_eq(doc.active_canvas_id, 0)
+
+
+func test_editing_forwards_to_active_canvas_store() -> void:
+	var doc := AssetDocument.new()
+	doc.vertices.add(Vector2i(1, 1))
+	assert_eq(doc.get_canvas(doc.active_canvas_id).vertices.size(), 1)
+
+
+func test_switching_active_canvas_changes_forwarded_store() -> void:
+	var doc := AssetDocument.new()
+	doc.vertices.add(Vector2i(1, 1))  # one vertex on canvas 0
+	var c2 := doc.add_canvas("north")
+	doc.active_canvas_id = c2.id
+	assert_eq(doc.vertices.size(), 0)  # a fresh canvas starts empty
+	doc.vertices.add(Vector2i(2, 2))
+	assert_eq(doc.vertices.size(), 1)
+	assert_eq(doc.get_canvas(0).vertices.size(), 1)  # canvas 0's own vertex untouched
+
+
+func test_add_canvas_seeds_size_from_active_canvas_not_settings() -> void:
+	var doc := AssetDocument.new()
+	doc.canvas_cells = 64
+	doc.px_per_cell = 4
+	doc.curved_faces = true
+	var c2 := doc.add_canvas()
+	assert_eq(c2.canvas_cells, 64)
+	assert_eq(c2.px_per_cell, 4)
+	assert_true(c2.curved_faces)
+
+
+func test_remove_canvas_refuses_to_remove_last() -> void:
+	var doc := AssetDocument.new()
+	var only_id := doc.canvases[0].id
+	doc.remove_canvas(only_id)
+	assert_eq(doc.canvases.size(), 1)
+
+
+func test_remove_active_canvas_reassigns_active_id() -> void:
+	var doc := AssetDocument.new()
+	var first_id := doc.active_canvas_id
+	var c2 := doc.add_canvas()
+	doc.active_canvas_id = c2.id
+	doc.remove_canvas(c2.id)
+	assert_eq(doc.canvases.size(), 1)
+	assert_eq(doc.active_canvas_id, first_id)
+
+
+func test_rename_canvas() -> void:
+	var doc := AssetDocument.new()
+	var id := doc.canvases[0].id
+	doc.rename_canvas(id, "east")
+	assert_eq(doc.get_canvas(id).name, "east")
+
+
+func test_canvases_and_outputs_round_trip_json() -> void:
+	var doc := AssetDocument.new()
+	doc.add_canvas("north")
+	var o := doc.add_output("chair_north")
 	var snap := doc.to_json()
-	snap.erase("reference")  # simulates a file saved before the reference feature existed
 	var doc2 := AssetDocument.new()
 	doc2.from_json(snap)
-	assert_true(doc2.reference.is_empty())
+	assert_eq(doc2.canvases.size(), 2)
+	assert_eq(doc2.get_canvas(1).name, "north")
+	assert_eq(doc2.outputs.size(), 1)
+	assert_eq(doc2.outputs[0].output_name, "chair_north")
+	assert_eq(doc2.outputs[0].id, o.id)
 
 
-func test_format_version_is_11() -> void:
-	assert_eq(AssetDocument.FORMAT_VERSION, 11)
+## A pre-FORMAT_VERSION-12 file's top-level dict was flat — exactly DocumentCanvas's own shape
+## plus "name"/"version" at the same level (no "canvases" wrapper). Build that shape directly
+## rather than erasing keys from AssetDocument.to_json()'s (now-nested) output.
+func test_pre_multicanvas_json_loads_as_one_canvas_and_no_outputs() -> void:
+	var legacy_canvas := DocumentCanvas.new()
+	legacy_canvas.vertices.add(Vector2i(0, 0))
+	var snap := legacy_canvas.to_json()
+	snap.erase("id")
+	snap["version"] = 11
+	snap["name"] = "legacy_chair"
+	var doc2 := AssetDocument.new()
+	doc2.from_json(snap)
+	assert_eq(doc2.name, "legacy_chair")
+	assert_eq(doc2.canvases.size(), 1)
+	assert_eq(doc2.vertices.size(), 1)
+	assert_eq(doc2.outputs.size(), 0)
+	assert_eq(doc2.active_canvas_id, doc2.canvases[0].id)
 
 
 func test_mirror_flag_round_trips_json() -> void:
@@ -66,16 +153,6 @@ func test_mirror_flag_round_trips_json() -> void:
 	var doc2 := AssetDocument.new()
 	doc2.from_json(doc.to_json())
 	assert_true(doc2.mirror_on)
-
-
-func test_missing_mirror_key_defaults_off() -> void:
-	var doc := AssetDocument.new()
-	var snap := doc.to_json()
-	snap.erase("mirror_on")  # simulates a pre-mirror-persistence (v8) file
-	var doc2 := AssetDocument.new()
-	doc2.mirror_on = true  # prove from_json actually resets it, not just leaves the default
-	doc2.from_json(snap)
-	assert_false(doc2.mirror_on)
 
 
 func test_v7_json_without_gradient_keys_loads_null_gradients() -> void:
@@ -104,20 +181,6 @@ func test_gradient_face_survives_snapshot_restore() -> void:
 	assert_true(doc.faces.has_gradient(fid))
 
 
-func test_v2_json_without_curve_data_loads_straight_edges_and_flat_faces() -> void:
-	var doc := AssetDocument.new()
-	var v1 := doc.vertices.add(Vector2i(0, 0))
-	var v2 := doc.vertices.add(Vector2i(2, 0))
-	TopologyOps.connect_vertices(doc, v1, v2, 0, Color.RED, 1)
-	var snap := doc.to_json()
-	snap.erase("curved_faces")  # simulates a v2 file saved before curves existed
-	var doc2 := AssetDocument.new()
-	doc2.from_json(snap)
-	assert_false(doc2.curved_faces)
-	var e := doc2.edges.get_edge(doc2.edges.ids()[0])
-	assert_false(e.is_curved())
-
-
 func test_preview_states_round_trip_per_document() -> void:
 	var doc := AssetDocument.new()
 	doc.preview_states = [{"zoom": 3, "rings": 2}, {"zoom": 8, "rings": 0}]
@@ -126,21 +189,3 @@ func test_preview_states_round_trip_per_document() -> void:
 	assert_eq(doc2.preview_states, [{"zoom": 3, "rings": 2}, {"zoom": 8, "rings": 0}])
 
 
-func test_pre_preview_json_defaults_to_default_preview_states() -> void:
-	var doc := AssetDocument.new()
-	var snap := doc.to_json()
-	snap.erase("preview_states")  # simulates a file saved before any preview state existed
-	var doc2 := AssetDocument.new()
-	doc2.from_json(snap)
-	assert_eq(doc2.preview_states, PreviewDefaults.states_for(doc2.canvas_cells))
-
-
-func test_legacy_single_preview_json_loads_into_one_state() -> void:
-	var doc := AssetDocument.new()
-	var snap := doc.to_json()
-	snap.erase("preview_states")
-	snap["preview_zoom"] = 4  # simulates a FORMAT_VERSION < 7 file (scalar zoom/rings, no array)
-	snap["preview_rings"] = 1
-	var doc2 := AssetDocument.new()
-	doc2.from_json(snap)
-	assert_eq(doc2.preview_states, [{"zoom": 4, "rings": 1}])
