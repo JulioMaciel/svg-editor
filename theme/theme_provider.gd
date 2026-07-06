@@ -7,29 +7,36 @@ const COLOR_CANVAS_BG := Color("1e1f22")
 const COLOR_GRID := Color("2c2e33")
 const COLOR_GRID_MAJOR := Color("3a3d44")
 const COLOR_GRID_AXIS := Color("50545d")
+## Single source of truth for "selection orange" — VERTEX/EDGE/FACE_SELECTED* below all point here
+## rather than each hard-coding the same literal (one hue, one meaning).
+const COLOR_SELECTED := Color("ffb454")
+
 const COLOR_VERTEX := Color("c8ccd4")
-const COLOR_VERTEX_SELECTED := Color("ffb454")
+const COLOR_VERTEX_SELECTED := COLOR_SELECTED
 const COLOR_VERTEX_HOVER := Color("33e1ff")  # cyan — one hover meaning across the whole canvas
 const COLOR_VERTEX_HOVER_GLOW := Color(0.20, 0.882, 1.0, 0.28)
 const COLOR_EDGE := Color("9aa0aa")
-const COLOR_EDGE_SELECTED := Color("ffb454")
+const COLOR_EDGE_SELECTED := COLOR_SELECTED
 const COLOR_EDGE_HOVER := Color("33e1ff")  # vivid cyan — bold, distinct from strokes & orange selection
 const COLOR_FACE_HOVER := Color(0.20, 0.882, 1.0, 0.22)        # vivid cyan, matching the edge hover language
 const COLOR_FACE_HOVER_OUTLINE := Color(0.20, 0.882, 1.0, 0.90)
-const COLOR_FACE_SELECTED_OUTLINE := Color("ffb454")
+const COLOR_FACE_SELECTED_OUTLINE := COLOR_SELECTED
 const COLOR_SHAPE_PREVIEW_FILL := Color(0.54, 0.71, 0.97, 0.12)  # ghost of the square the Add tool will drop
 const COLOR_SHAPE_PREVIEW_LINE := Color("8ab4f8")
 const COLOR_SELECT_BOX := Color(0.54, 0.71, 0.97, 0.18)
 const COLOR_SELECT_BOX_BORDER := Color("8ab4f8")
 const COLOR_PEN_PREVIEW := Color("8ab4f8")
-const COLOR_MIRROR_AXIS := Color(1.0, 0.42, 0.85, 0.85)  # magenta symmetry-axis guide (Mirror mode)
-const COLOR_TILE_GRID := Color("5cf28c")  # lime-green tile-boundary guide (Tile Grid overlay)
-const COLOR_CURVE_HANDLE := Color("ffe066")          # bezier control-point handle (Edge/Curve mode)
+const COLOR_MIRROR_AXIS := Color("9a6f92", 0.85)  # muted magenta symmetry-axis guide — desaturated so the art wins
+const COLOR_TILE_GRID := Color("6f9a7e")  # muted green tile-boundary guide — desaturated so the art wins
+## Single source of truth for "handle yellow" — curve and gradient handles are two independent draw
+## functions, but both read this so they land on one meaning (one hue, one meaning).
+const COLOR_HANDLE := Color("ffe066")
+const COLOR_CURVE_HANDLE := COLOR_HANDLE          # bezier control-point handle (Edge/Curve mode)
 const COLOR_CURVE_HANDLE_HOVER := Color("fff3b0")
 const COLOR_CURVE_HANDLE_LINE := Color(1.0, 0.878, 0.4, 0.55)  # anchor->handle guide line
-const COLOR_GRADIENT_HANDLE := Color("c792ea")       # gradient axis endpoint handle (Paint tool)
-const COLOR_GRADIENT_HANDLE_LINE := Color(0.78, 0.57, 0.92, 0.55)  # p0->p1 axis guide line
-const COLOR_GRADIENT_RADIUS_GUIDE := Color(0.78, 0.57, 0.92, 0.3)  # radial-gradient radius circle
+const COLOR_GRADIENT_HANDLE := COLOR_HANDLE       # gradient axis endpoint handle (Paint tool)
+const COLOR_GRADIENT_HANDLE_LINE := Color(1.0, 0.878, 0.4, 0.55)  # p0->p1 axis guide line
+const COLOR_GRADIENT_RADIUS_GUIDE := Color(1.0, 0.878, 0.4, 0.3)  # radial-gradient radius circle
 const COLOR_GRADIENT_STOP_OUTLINE := Color(0.0, 0.0, 0.0, 0.85)  # ring around a stop's color swatch
 const COLOR_GRADIENT_STOP_HOVER := Color("8ab4f8")  # accent outline on the stop nearest the cursor
 const COLOR_PANEL_BG := Color("26282d")
