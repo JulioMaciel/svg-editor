@@ -11,8 +11,10 @@ extends VBoxContainer
 ## picked. Resolution/Zoom/Tiling are no longer inline button rows — right-clicking anywhere on the
 ## row opens a PopupMenu with one radio-checkable submenu per setting (the preview tile itself is a
 ## mouse_filter = IGNORE draw-only overlay so the right-click reaches this row's own gui_input
-## rather than being swallowed). The ✕ button (hidden when this is the only row — see set_closable)
-## asks the owning PreviewDock to remove this row.
+## rather than being swallowed). Each of the three header labels (Resolution/Zoom/Tiling) also
+## scroll-wheel-cycles its own value in place, clamped at the option list's ends. The ✕ button
+## (hidden when this is the only row — see set_closable) asks the owning PreviewDock to remove
+## this row.
 
 signal view_changed(zoom: int, rings: int, render_scale: int)
 signal close_requested
@@ -21,7 +23,9 @@ const ZOOM_OPTIONS: Array[int] = [1, 2, 4, 8, 16]
 const RING_OPTIONS: Array[int] = [0, 1, 2, 3, 4]
 const RESOLUTION_OPTIONS: Array[int] = [1, 2, 4, 8]
 
-var _size_label := Label.new()
+var _res_label := Label.new()
+var _zoom_label := Label.new()
+var _tiles_label := Label.new()
 var _close_btn := Button.new()
 var _tiled := _TiledPreview.new()
 var _menu := PopupMenu.new()
@@ -36,8 +40,20 @@ var _frame_px := 0
 
 func _ready() -> void:
 	var header := HBoxContainer.new()
-	_size_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	header.add_child(_size_label)
+	_res_label.mouse_filter = Control.MOUSE_FILTER_STOP
+	_zoom_label.mouse_filter = Control.MOUSE_FILTER_STOP
+	_tiles_label.mouse_filter = Control.MOUSE_FILTER_STOP
+	_res_label.gui_input.connect(_on_res_label_input)
+	_zoom_label.gui_input.connect(_on_zoom_label_input)
+	_tiles_label.gui_input.connect(_on_tiles_label_input)
+	header.add_child(_res_label)
+	header.add_child(_sep_label())
+	header.add_child(_zoom_label)
+	header.add_child(_sep_label())
+	header.add_child(_tiles_label)
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(spacer)
 	_close_btn.text = "✕"
 	_close_btn.focus_mode = Control.FOCUS_NONE
 	_close_btn.visible = false
@@ -65,6 +81,12 @@ func _ready() -> void:
 	set_view(1, 0, 1)
 
 
+func _sep_label() -> Label:
+	var l := Label.new()
+	l.text = " · "
+	return l
+
+
 ## Item id == the setting's actual value (1, 2, 4, ...) since every option list is unique ints —
 ## skips a separate id-to-value lookup table.
 func _build_submenu(menu: PopupMenu, options: Array[int], fmt: Callable) -> void:
@@ -78,6 +100,46 @@ func _on_gui_input(event: InputEvent) -> void:
 		if mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
 			_menu.position = Vector2i(get_global_mouse_position())
 			_menu.popup()
+			accept_event()
+
+
+## Steps `current` to its neighbor in `options` (clamped at either end) — the shared cycling rule
+## behind scroll-wheel on each header label.
+func _stepped_option(options: Array[int], current: int, delta: int) -> int:
+	var idx := options.find(current)
+	idx = clampi(idx + delta, 0, options.size() - 1)
+	return options[idx]
+
+
+func _wheel_delta(mb: InputEventMouseButton) -> int:
+	if mb.button_index == MOUSE_BUTTON_WHEEL_UP:
+		return 1
+	if mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+		return -1
+	return 0
+
+
+func _on_res_label_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed:
+		var delta := _wheel_delta(event as InputEventMouseButton)
+		if delta != 0:
+			_on_resolution_id_pressed(_stepped_option(RESOLUTION_OPTIONS, _render_scale, delta))
+			accept_event()
+
+
+func _on_zoom_label_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed:
+		var delta := _wheel_delta(event as InputEventMouseButton)
+		if delta != 0:
+			_on_zoom_id_pressed(_stepped_option(ZOOM_OPTIONS, _zoom, delta))
+			accept_event()
+
+
+func _on_tiles_label_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed:
+		var delta := _wheel_delta(event as InputEventMouseButton)
+		if delta != 0:
+			_on_rings_id_pressed(_stepped_option(RING_OPTIONS, _rings, delta))
 			accept_event()
 
 
@@ -152,10 +214,14 @@ func _check_menu(menu: PopupMenu, value: int) -> void:
 
 func _update_label() -> void:
 	if _frame_px <= 0:
-		_size_label.text = ""
+		_res_label.text = ""
+		_zoom_label.text = ""
+		_tiles_label.text = ""
 		return
 	var n := 2 * _rings + 1
-	_size_label.text = "%d × %d px · %d× zoom · %d×%d tiles" % [_frame_px, _frame_px, _zoom, n, n]
+	_res_label.text = "%d × %d px" % [_frame_px, _frame_px]
+	_zoom_label.text = "%d× zoom" % _zoom
+	_tiles_label.text = "%d×%d tiles" % [n, n]
 
 
 ## Draws `_tex` tiled (2*rings+1)² times at `zoom`× the native frame size.

@@ -12,7 +12,8 @@ const AUTOSAVE_DELAY_SEC := 1.0  # idle time after the last edit before the debo
 const _BTN_TO_TOOL: Dictionary[int, int] = {
 	ToolBar.Btn.ADD: ToolController.Id.ADD,
 	ToolBar.Btn.PAINT: ToolController.Id.PAINT,
-	ToolBar.Btn.GRADIENT: ToolController.Id.GRADIENT,
+	ToolBar.Btn.GRADIENT_LINEAR: ToolController.Id.GRADIENT,
+	ToolBar.Btn.GRADIENT_RADIAL: ToolController.Id.GRADIENT,
 	ToolBar.Btn.REFERENCE: ToolController.Id.REFERENCE,
 	ToolBar.Btn.LINE: ToolController.Id.LINE,
 }
@@ -56,13 +57,10 @@ var _status: StatusBar
 var _toolbar: ToolBar
 var _filesystem: FileSystemPanel
 var _layers: LayersPanel
-var _colors: ColorPanel
 var _borders: BordersPanel
 var _textures: TexturePanel
 var _reference: ReferencePanel
 var _preview: PreviewDock
-var _preview_overlay: PanelContainer  # floats over the canvas — see _set_preview_overlay_visible
-var _preview_pill: Button  # always-visible corner toggle for the overlay above
 var _preview_renderer: GamePreviewRenderer
 var _tex_ws: TextureWorkspace  # owns the texture library/baker/graph-editing + both recipe docks
 var _border_ctl: BorderStylesController  # owns the border-style library/editing + the Borders dock
@@ -287,11 +285,10 @@ func _build_ui() -> void:
 	_toolbar.tile_grid_scale_requested.connect(_open_tile_grid_popup)
 	_toolbar.mirror_toggled.connect(_set_mirror)
 	_toolbar.refresh_keycaps(_shortcuts)
-	_colors.set_defaults(
+	_toolbar.set_paint_color(
 		Settings.get_color(SettingsKeys.SECTION_UI, SettingsKeys.UI_PAINT_COLOR, SettingsKeys.DEFAULT_PAINT_COLOR))
-	_refresh_color_warning(_colors.get_color())
-	_colors.color_changed.connect(_on_color_changed)
-	_colors.gradient_type_changed.connect(_on_gradient_type_changed)
+	_refresh_color_warning(_toolbar.get_paint_color())
+	_toolbar.color_changed.connect(_on_color_changed)
 	_tex_ws.attach_ui(_textures, _textures_dock, _texture_graph)
 	_reference.reference_visibility_changed.connect(_on_ref_visibility)
 	_reference.opacity_changed.connect(_on_ref_opacity)
@@ -318,11 +315,11 @@ func _build_ui() -> void:
 	_filesystem.delete_requested.connect(_on_fs_delete)
 
 
-## The SVG drawing workspace: Files browser | tool column | canvas (with the Preview overlay
-## floating over it, on-demand — see F1) | right dock of collapsible sections (Layers / Paint /
-## Borders / Reference — see DockSection) | Textures column. Textures keeps its own dedicated
-## column for width, but is itself a DockSection so a click minimizes the whole column to its
-## header strip.
+## The SVG drawing workspace: Files browser | tool column (paint swatch + Gradient Linear/Radial
+## live there now, see ToolBar) | canvas | right dock of collapsible sections (Layers /
+## Reference — see DockSection) | Textures column (Textures panel + Borders, stacked) | Preview
+## column. Textures/Preview keep dedicated columns for width, but each is itself a DockSection so a
+## click minimizes the whole column to its header strip.
 func _build_draw_view() -> HBoxContainer:
 	var view := HBoxContainer.new()
 	view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -339,22 +336,16 @@ func _build_draw_view() -> HBoxContainer:
 	_toolbar.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	view.add_child(_toolbar)
 
-	# The canvas area fills whatever leftover space sits between the left and right docks — it
-	# grows/shrinks with the window and with docked columns collapsing/expanding. It's a plain
-	# Control (not part of any box layout) so the Preview overlay can float over _canvas_host as an
-	# absolutely-positioned sibling, added after it so it draws on top.
-	var canvas_area := Control.new()
-	canvas_area.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	canvas_area.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	view.add_child(canvas_area)
-
-	# CanvasView paints its own full-rect background (COLOR_CANVAS_BG), so no themed wrapper Control
-	# is needed. CanvasView re-fits+centers itself on its own resize (see canvas_view.gd) — the grid
-	# panel is always as big as the window has room for, never a hard-coded pixel size.
+	# The canvas panel fills whatever leftover space sits between the left and right docks — it
+	# grows/shrinks with the window and with docked columns collapsing/expanding. CanvasView paints
+	# its own full-rect background (COLOR_CANVAS_BG), so no themed wrapper Control is needed.
+	# CanvasView re-fits+centers itself on its own resize (see canvas_view.gd) — the grid panel is
+	# always as big as the window has room for, never a hard-coded pixel size.
 	_canvas_host = Control.new()
-	_canvas_host.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_canvas_host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_canvas_host.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_canvas_host.clip_contents = true
-	canvas_area.add_child(_canvas_host)
+	view.add_child(_canvas_host)
 
 	_canvas = CanvasView.new()
 	_canvas.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -372,9 +363,7 @@ func _build_draw_view() -> HBoxContainer:
 	_canvas.set_tile_grid(tile_grid_on, tile_grid_scale)
 	_toolbar.set_tile_grid_active(tile_grid_on)
 
-	# Right dock: collapsible DockSections, each remembering its state via Settings. Borders'
-	# section shows the active style name via DockSection.set_subtitle, wired to
-	# BordersPanel.active_name_changed right below.
+	# Right dock: collapsible DockSections, each remembering its state via Settings.
 	var right := _build_dock_column(250)
 	view.add_child(right)
 	var right_vb := VBoxContainer.new()
@@ -382,60 +371,42 @@ func _build_draw_view() -> HBoxContainer:
 	_layers = LayersPanel.new()
 	_layers.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right_vb.add_child(DockSection.new("Layers", _layers, true, true))
-	_colors = ColorPanel.new()
-	right_vb.add_child(DockSection.new("Paint", _colors, true))
-	_borders = BordersPanel.new()
-	var borders_section := DockSection.new("Borders", _borders, false)
-	_borders.active_name_changed.connect(borders_section.set_subtitle)
-	right_vb.add_child(borders_section)
 	_reference = ReferencePanel.new()
 	right_vb.add_child(DockSection.new("Reference image", _reference, false))
 
 	# Textures keeps its own dock column (it wants the width for thumbnails), but is a DockSection
-	# so the whole column minimizes to its header strip when collapsed.
+	# so the whole column minimizes to its header strip when collapsed. Borders lives at the bottom
+	# of this same column now (moved off the right dock) — its section shows the active style name
+	# via DockSection.set_subtitle, wired to BordersPanel.active_name_changed right below.
 	var textures_dock := _build_dock_column(160)  # floor only — width otherwise auto-fits content
 	view.add_child(textures_dock)
+	var textures_vb := VBoxContainer.new()
+	textures_dock.add_child(textures_vb)
 	_textures = TexturePanel.new()
 	_textures.embedded = true
-	textures_dock.add_child(DockSection.new("Textures", _textures, true, true, "textures_column"))
+	textures_vb.add_child(DockSection.new("Textures", _textures, true, true, "textures_column"))
+	_borders = BordersPanel.new()
+	var borders_section := DockSection.new("Borders", _borders, false)
+	_borders.active_name_changed.connect(borders_section.set_subtitle)
+	textures_vb.add_child(borders_section)
 
-	# Preview is an on-demand overlay floating over the canvas (F1), not a permanent column — it used
-	# to cost ~20% of the window's width at all times for something only glanced at occasionally.
-	# A corner pill (always visible, so the feature stays discoverable without the keybind) and the
-	# P key both toggle it via _set_preview_overlay_visible. Hugs the canvas area's right edge, full
-	# height minus margins, so PreviewDock's own internal ScrollContainer (see its docstring — caps
-	# combined minimum height so several open rows can't push the *whole* window layout off-screen,
-	# same concern this used to solve as a column) has room to scroll instead of overflow.
-	_preview_overlay = PanelContainer.new()
-	_preview_overlay.set_anchors_preset(Control.PRESET_RIGHT_WIDE)
-	_preview_overlay.offset_left = -308.0
-	_preview_overlay.offset_right = -12.0
-	_preview_overlay.offset_top = 12.0
-	_preview_overlay.offset_bottom = -44.0
-	canvas_area.add_child(_preview_overlay)
+	var preview_dock := _build_dock_column(160)  # floor only — width otherwise auto-fits content
+	view.add_child(preview_dock)
 	_preview = PreviewDock.new()
-	_preview_overlay.add_child(_preview)
-
-	_preview_pill = Button.new()
-	_preview_pill.text = "⊞ Preview"
-	_preview_pill.toggle_mode = true
-	_preview_pill.focus_mode = Control.FOCUS_NONE
-	_preview_pill.tooltip_text = "Toggle the game-faithful preview overlay (P)"
-	_preview_pill.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	_preview_pill.offset_left = -110.0
-	_preview_pill.offset_right = -12.0
-	_preview_pill.offset_top = -32.0
-	_preview_pill.offset_bottom = -12.0
-	canvas_area.add_child(_preview_pill)
-
-	# Seed the restored state directly (not through _set_preview_overlay_visible/toggled) — _doc isn't
-	# built yet at this point in _ready(), so calling _request_preview() here would hit it while null.
-	# _new_document()/_adopt_document's own _preview.set_states(...) + _request_preview() call
-	# (already guarded on is_visible_in_tree) covers the initial render once a document exists.
-	var preview_overlay_on := Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_PREVIEW_OVERLAY_VISIBLE, SettingsKeys.DEFAULT_PREVIEW_OVERLAY_VISIBLE)
-	_preview_pill.button_pressed = preview_overlay_on
-	_preview_overlay.visible = preview_overlay_on
-	_preview_pill.toggled.connect(_set_preview_overlay_visible)
+	# PreviewDock caps its own combined minimum height with an internal ScrollContainer (see its own
+	# docstring) — without it, several open rows (a document can persist more than one) easily pass
+	# 1000px+ combined minimum height, which used to force the *whole* window layout to overflow past
+	# the screen's bottom edge (Godot containers never render below their own computed minimum size,
+	# even when that's taller than the window) — reported as the canvas grid rendering "way down"/
+	# off-screen on documents with several preview rows open.
+	# expand_when_open=true (like Textures' own DockSection above) so the section actually claims
+	# leftover column height for PreviewDock's internal ScrollContainer viewport.
+	var preview_section := DockSection.new("Preview", _preview, true, true, "preview_column")
+	# The offscreen preview render is skipped while this section is hidden — catch up on expand.
+	preview_section.toggled.connect(func(on: bool) -> void:
+		if on:
+			_request_preview())
+	preview_dock.add_child(preview_section)
 
 	return view
 
@@ -576,7 +547,7 @@ func _setup_tools() -> void:
 	_ctx.selection = _selection
 	_ctx.canvas = _canvas
 	_ctx.history = _history
-	_ctx.color = _colors.get_color()
+	_ctx.color = _toolbar.get_paint_color()
 	_ctx.curve_snap = Settings.get_bool(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_CURVE_SNAP, SettingsKeys.DEFAULT_CURVE_SNAP)
 	_ctx.model_changed.connect(_after_model_change)
 	_recolor = RecolorSession.new(_ctx)
@@ -827,12 +798,12 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.MODE_CURVE] = func() -> void: _on_toolbar(ToolBar.Btn.CURVE)
 	d[ShortcutActions.CURVE_CYCLE_KIND] = func() -> void: _tools.edit_tool().cycle_curve_kind()
 	d[ShortcutActions.TOOL_PAINT] = func() -> void: _paint_key(true)  # double-tap opens the picker
-	d[ShortcutActions.TOOL_GRADIENT] = func() -> void: _on_toolbar(ToolBar.Btn.GRADIENT)
+	d[ShortcutActions.TOOL_GRADIENT_LINEAR] = func() -> void: _on_toolbar(ToolBar.Btn.GRADIENT_LINEAR)
+	d[ShortcutActions.TOOL_GRADIENT_RADIAL] = func() -> void: _on_toolbar(ToolBar.Btn.GRADIENT_RADIAL)
 	d[ShortcutActions.TOOL_REFERENCE] = func() -> void: _on_toolbar(ToolBar.Btn.REFERENCE)
 	d[ShortcutActions.TOOL_LINE] = func() -> void: _on_toolbar(ToolBar.Btn.LINE)
 	d[ShortcutActions.VIEW_TILING] = _toggle_tiling
 	d[ShortcutActions.VIEW_MIRROR] = _toggle_mirror
-	d[ShortcutActions.VIEW_PREVIEW] = _toggle_preview_overlay
 	d[ShortcutActions.GESTURE_CANCEL] = _on_escape
 	d[ShortcutActions.GESTURE_CONFIRM] = func() -> void: _tools.confirm_active()
 	d[ShortcutActions.NUDGE_LEFT] = func() -> void: _nudge(Vector2i(-1, 0))
@@ -938,21 +909,6 @@ func _apply_shortcut_change() -> void:
 	_shortcuts.save()
 	_toolbar.refresh_keycaps(_shortcuts)
 	_shortcuts_dialog.refresh()
-
-
-## P / the corner pill toggles the on-demand Preview overlay (F1) — persisted so it reopens the way
-## it was left. The offscreen bake is skipped while hidden (_request_preview's own guard) and caught
-## up here on reveal, mirroring the old DockSection's toggled-driven catch-up.
-func _set_preview_overlay_visible(on: bool) -> void:
-	_preview_overlay.visible = on
-	_preview_pill.button_pressed = on
-	Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_PREVIEW_OVERLAY_VISIBLE, on)
-	if on:
-		_request_preview()
-
-
-func _toggle_preview_overlay() -> void:
-	_set_preview_overlay_visible(not _preview_overlay.visible)
 
 
 ## T toggles the seamless-tiling preview (8 faint wrapped copies of the art around the tile).
@@ -1150,10 +1106,19 @@ func _on_add_shape_type_changed(t: int) -> void:
 
 
 func _on_toolbar(btn: int) -> void:
+	if btn == ToolBar.Btn.GRADIENT_LINEAR or btn == ToolBar.Btn.GRADIENT_RADIAL:
+		_ctx.gradient.kind = FaceGradient.Kind.RADIAL if btn == ToolBar.Btn.GRADIENT_RADIAL else FaceGradient.Kind.LINEAR
 	if _BTN_TO_TOOL.has(btn):
 		_tools.set_active(_BTN_TO_TOOL[btn])
 	elif _BTN_TO_MODE.has(btn):
 		_tools.set_edit_mode(_BTN_TO_MODE[btn])
+
+
+## Which Gradient toolbar button matches the current gradient-template kind — shared by
+## _current_btn (reflect active state) and the GG/keyboard jumps below (don't silently reset an
+## already-chosen kind back to Linear).
+func _gradient_btn_for_kind() -> int:
+	return ToolBar.Btn.GRADIENT_RADIAL if _ctx.gradient.kind == FaceGradient.Kind.RADIAL else ToolBar.Btn.GRADIENT_LINEAR
 
 
 ## Pressing A activates Add; pressing it twice within DOUBLE_PRESS_MS cycles to the next shape
@@ -1171,15 +1136,15 @@ func _add_key(allow_double: bool) -> void:
 
 
 ## Any Paint binding (default G or B) activates Paint; pressing it twice within DOUBLE_PRESS_MS
-## jumps on to Gradient instead (same as pressing U) -- the first press already switched to
-## Paint, so a double-tap reads as "Paint, then Gradient". Opening the color popup is now a
-## middle-click gesture (see _on_canvas_middle_clicked), not a keyboard one.
+## jumps on to Gradient instead, landing on whichever kind (Linear/Radial) was last used -- the
+## first press already switched to Paint, so a double-tap reads as "Paint, then Gradient". Opening
+## the color popup is now a middle-click gesture (see _on_canvas_middle_clicked), not a keyboard one.
 func _paint_key(allow_double: bool) -> void:
 	if allow_double:
 		var now := Time.get_ticks_msec()
 		if now - _last_g_ms <= DOUBLE_PRESS_MS:
 			_last_g_ms = -100000  # consume, so a third G doesn't immediately re-trigger
-			_on_toolbar(ToolBar.Btn.GRADIENT)
+			_on_toolbar(_gradient_btn_for_kind())
 			return
 		_last_g_ms = now
 	_on_toolbar(ToolBar.Btn.PAINT)
@@ -1219,7 +1184,7 @@ func _on_canvas_middle_clicked(at: Vector2) -> void:
 			_color_popup.edit(_recolor.seed_color(), at)
 			DebugLog.line("[recolor] begin (edge e%d, middle-click)" % eid)
 		return
-	_colors.open_picker()
+	_toolbar.open_color_picker()
 	DebugLog.line("[paint] color picker (middle-click, nothing under cursor)")
 
 
@@ -1262,10 +1227,6 @@ func _on_recolor_cancel() -> void:
 		_editing_gradient_stop_idx = -1
 		return
 	_recolor.cancel()
-
-
-func _on_gradient_type_changed(kind: int) -> void:
-	_ctx.gradient.kind = kind
 
 
 ## PaintTool.stop_color_edit_requested (a click-without-drag on an existing gradient stop marker,
@@ -1347,7 +1308,8 @@ func _refresh_tool_ui() -> void:
 
 
 ## Inverse of _on_toolbar's tables: which toolbar button represents the active tool (or, for the
-## Edit tool, its active mode). Both tables cover their whole enum, so find_key can't miss.
+## Edit tool, its active mode; for Gradient, its current kind -- _BTN_TO_TOOL maps two buttons onto
+## Id.GRADIENT, so find_key alone can't disambiguate which one is actually showing).
 func _current_btn() -> int:
 	var id := _tools.active_id()
 	if id == -1:
@@ -1355,6 +1317,8 @@ func _current_btn() -> int:
 	if id == ToolController.Id.EDIT:
 		var mode_btn: int = _BTN_TO_MODE.find_key(_tools.edit_mode())
 		return mode_btn
+	if id == ToolController.Id.GRADIENT:
+		return _gradient_btn_for_kind()
 	var tool_btn: int = _BTN_TO_TOOL.find_key(id)
 	return tool_btn
 
@@ -1369,7 +1333,7 @@ func _on_color_changed(c: Color) -> void:
 ## epsilon the game shader matches on — painting with it renders textured, not flat.
 func _refresh_color_warning(c: Color) -> void:
 	var hit: TextureRecipe = _tex_ws.library.recipe_for_color(c)
-	_colors.set_warning("" if hit == null else
+	_toolbar.set_color_warning("" if hit == null else
 		"Matches texture “%s” — faces painted with it render textured." % hit.name)
 
 

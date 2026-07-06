@@ -5,6 +5,34 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-05 — Fold Paint dock into the toolbar
+
+Removed the right dock's "Paint" `DockSection`/`ColorPanel` (a flat-color swatch + a Linear/Radial
+"Gradient kind" toggle) entirely — redundant floor space now that which brush is active (flat vs.
+gradient) already lives on the toolbar. Both controls moved directly into `ToolBar`:
+
+- A thin `ColorPickerButton` swatch (`ToolBar._swatch`, 18px wide × full button height) sits beside
+  the Paint button in its own row. `set_paint_color`/`get_paint_color`/`open_color_picker` mirror
+  `ColorPanel`'s old API; `color_changed` replaces its signal of the same name. The texture-marker
+  collision warning (previously a label under the swatch) is now a tooltip + warning-colored border
+  outline on the swatch itself (`set_color_warning`).
+- The single Gradient button split into two — **Gradient Linear** and **Gradient Radial**
+  (`Btn.GRADIENT_LINEAR`/`GRADIENT_RADIAL`, `Glyph.GRADIENT_LINEAR` keeps the old fade-rect glyph,
+  `GRADIENT_RADIAL` is new concentric-ring fade) — each with its own rebindable shortcut
+  (`ShortcutActions.TOOL_GRADIENT_LINEAR` default `U`, `TOOL_GRADIENT_RADIAL` default `Shift+U`,
+  replacing the single `TOOL_GRADIENT`). Both still route to `ToolController.Id.GRADIENT`/the same
+  `PaintTool` instance and stay in the toolbar's single `ButtonGroup`; `editor_shell._on_toolbar`
+  sets `ctx.gradient.kind` from which one was pressed. Since two `Btn` values now map to the same
+  `ToolController.Id`, `_current_btn()`/the GG-double-tap/`U` keyboard jump can no longer use a
+  blind `_BTN_TO_TOOL.find_key(id)` — added `_gradient_btn_for_kind()` (mirrors the existing
+  `Id.EDIT` special case) so the toolbar highlight and keyboard shortcuts land on whichever kind is
+  actually current, instead of always resetting to Linear.
+
+Kept the toolbar flat, no new grouping box/label around the swatch or the two Gradient buttons —
+per the same-day revert of tool-column grouping labels.
+
+---
+
 ## 2026-07-05 — Fix: opaque PopupPanel background centralized in ThemeProvider
 
 Follow-up to the dock panel UX audit. Checked whether other popups share the translucent-background

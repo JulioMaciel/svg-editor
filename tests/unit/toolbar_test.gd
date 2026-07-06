@@ -6,9 +6,10 @@ extends "res://tests/framework/node_test_case.gd"
 func test_has_one_button_per_action() -> void:
 	var tb := ToolBar.new()
 	_mount(tb)
-	assert_eq(tb._buttons.size(), 10)
+	assert_eq(tb._buttons.size(), 11)
 	for btn in [ToolBar.Btn.ADD, ToolBar.Btn.VERTEX, ToolBar.Btn.EDGE,
-			ToolBar.Btn.FACE, ToolBar.Btn.SHAPE, ToolBar.Btn.CURVE, ToolBar.Btn.PAINT, ToolBar.Btn.GRADIENT, ToolBar.Btn.REFERENCE, ToolBar.Btn.LINE]:
+			ToolBar.Btn.FACE, ToolBar.Btn.SHAPE, ToolBar.Btn.CURVE, ToolBar.Btn.PAINT,
+			ToolBar.Btn.GRADIENT_LINEAR, ToolBar.Btn.GRADIENT_RADIAL, ToolBar.Btn.REFERENCE, ToolBar.Btn.LINE]:
 		assert_true(tb._buttons.has(btn))
 
 
@@ -69,4 +70,43 @@ func test_mode_buttons_advertise_number_and_paint_shortcuts() -> void:
 	assert_eq((tb._buttons[ToolBar.Btn.CURVE] as Button).tooltip_text, "Curve (5) · cycle kind (C)")
 	# Paint advertises G (activate) and GG (jump on to Gradient); the color popup is middle-click now.
 	assert_eq((tb._buttons[ToolBar.Btn.PAINT] as Button).tooltip_text, "Paint (G) · double-tap for Gradient (GG) · middle-click to recolor")
-	assert_eq((tb._buttons[ToolBar.Btn.GRADIENT] as Button).tooltip_text, "Gradient (U) · click a face to paint/edit its gradient, drag the axis/stop handles on-canvas")
+	assert_eq((tb._buttons[ToolBar.Btn.GRADIENT_LINEAR] as Button).tooltip_text, "Gradient Linear (U) · click a face to paint/edit its gradient, drag the axis/stop handles on-canvas")
+	assert_eq((tb._buttons[ToolBar.Btn.GRADIENT_RADIAL] as Button).tooltip_text, "Gradient Radial (Shift+U) · click a face to paint/edit its gradient, drag the axis/stop handles on-canvas")
+
+
+func test_gradient_linear_and_radial_share_group_with_other_tools() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	var group := (tb._buttons[ToolBar.Btn.PAINT] as Button).button_group
+	assert_eq((tb._buttons[ToolBar.Btn.GRADIENT_LINEAR] as Button).button_group, group)
+	assert_eq((tb._buttons[ToolBar.Btn.GRADIENT_RADIAL] as Button).button_group, group)
+
+
+func test_paint_color_round_trips_and_emits() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	tb.set_paint_color(Color(0.1, 0.2, 0.3, 1.0))
+	assert_eq(tb.get_paint_color(), Color(0.1, 0.2, 0.3, 1.0))
+	var got: Array[Color] = []
+	tb.color_changed.connect(func(c: Color) -> void: got.append(c))
+	tb._swatch.color = Color(0.4, 0.5, 0.6, 1.0)
+	tb._swatch.color_changed.emit(Color(0.4, 0.5, 0.6, 1.0))
+	assert_eq(got, [Color(0.4, 0.5, 0.6, 1.0)])
+
+
+func test_set_paint_color_does_not_emit() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	var emitted := false
+	tb.color_changed.connect(func(_c: Color) -> void: emitted = true)
+	tb.set_paint_color(Color(0.7, 0.8, 0.9, 1.0))
+	assert_false(emitted)
+
+
+func test_color_warning_sets_and_clears_tooltip() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	tb.set_color_warning("Matches texture “Grass Patch”.")
+	assert_eq(tb._swatch.tooltip_text, "Matches texture “Grass Patch”.")
+	tb.set_color_warning("")
+	assert_eq(tb._swatch.tooltip_text, "")

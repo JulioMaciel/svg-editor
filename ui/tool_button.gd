@@ -5,7 +5,7 @@ extends Button
 ## polygon_2d_plus addon's icon-on-top mode buttons (we draw glyphs instead of pulling EditorIcons).
 ## Drawing lives in a mouse-ignoring child Control so the glyph always paints above the button bg.
 
-enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT, REFERENCE, SETTINGS, LINE, RESIZE, TILE_GRID, MIRROR }
+enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT_LINEAR, GRADIENT_RADIAL, REFERENCE, SETTINGS, LINE, RESIZE, TILE_GRID, MIRROR }
 
 const BTN_SIZE := Vector2(96, 52)
 
@@ -132,7 +132,7 @@ class _Glyph extends Control:
 			ToolButton.Glyph.PAINT:
 				draw_rect(Rect2(c - Vector2(r, r * 0.5), Vector2(r * 2.0, r)), col, true)
 				draw_line(c + Vector2(r, 0.0), c + Vector2(r + 4.0, 0.0), col, 2.0)
-			ToolButton.Glyph.GRADIENT:
+			ToolButton.Glyph.GRADIENT_LINEAR:
 				# A small swatch with per-vertex colors (GPU-interpolated) so it actually reads as a
 				# gradient, not a flat rect like PAINT's — distinct glyph for a distinct tool.
 				var rect := Rect2(c - Vector2(r, r * 0.5), Vector2(r * 2.0, r))
@@ -142,6 +142,14 @@ class _Glyph extends Control:
 				])
 				var fade := Color(col.r, col.g, col.b, 0.15)
 				draw_polygon(pts, PackedColorArray([fade, col, col, fade]))
+			ToolButton.Glyph.GRADIENT_RADIAL:
+				# Concentric rings fading outward from the center — reads as a radial gradient,
+				# distinct from GRADIENT_LINEAR's horizontal fade.
+				var steps := 3
+				for i in steps:
+					var t := float(i) / float(steps)
+					var ring_col := Color(col.r, col.g, col.b, 0.15 + t * 0.85)
+					draw_circle(c, r * (1.0 - t * 0.6), ring_col)
 			ToolButton.Glyph.REFERENCE:
 				draw_rect(Rect2(c - Vector2(r, r * 0.8), Vector2(r * 2.0, r * 1.6)), col, false, 2.0)
 				var tri := PackedVector2Array([

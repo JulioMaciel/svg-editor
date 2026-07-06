@@ -15,8 +15,9 @@ signal canvas_size_requested(global_rect: Rect2)  ## click on Canvas Size -> ope
 signal tile_grid_toggled(on: bool)                ## click on Tile Grid -> overlay on/off
 signal tile_grid_scale_requested(global_rect: Rect2)  ## right-click on Tile Grid -> open the scale picker
 signal mirror_toggled(on: bool)                   ## click on Mirror -> live symmetry mode on/off
+signal color_changed(c: Color)                    ## swatch beside Paint edited
 
-enum Btn { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT, REFERENCE, LINE }
+enum Btn { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT_LINEAR, GRADIENT_RADIAL, REFERENCE, LINE }
 
 # Which ShortcutActions id drives each button's keycaps (so a rebind refreshes the right badge).
 const BTN_ACTION := {
@@ -27,7 +28,8 @@ const BTN_ACTION := {
 	Btn.SHAPE: ShortcutActions.MODE_SHAPE,
 	Btn.CURVE: ShortcutActions.MODE_CURVE,
 	Btn.PAINT: ShortcutActions.TOOL_PAINT,
-	Btn.GRADIENT: ShortcutActions.TOOL_GRADIENT,
+	Btn.GRADIENT_LINEAR: ShortcutActions.TOOL_GRADIENT_LINEAR,
+	Btn.GRADIENT_RADIAL: ShortcutActions.TOOL_GRADIENT_RADIAL,
 	Btn.REFERENCE: ShortcutActions.TOOL_REFERENCE,
 	Btn.LINE: ShortcutActions.TOOL_LINE,
 }
@@ -40,6 +42,7 @@ var _tile_grid_btn: ToolButton
 var _mirror_btn: ToolButton
 var _more_menu := PopupMenu.new()
 var _more_anchor_rect := Rect2()
+var _swatch := ColorPickerButton.new()
 
 
 func _ready() -> void:
@@ -59,8 +62,17 @@ func _ready() -> void:
 	_add(vb, Btn.SHAPE, ToolButton.Glyph.SHAPE, "Shape", PackedStringArray(["4"]), "Shape (4)")
 	_add(vb, Btn.CURVE, ToolButton.Glyph.CURVE, "Curve", PackedStringArray(["5"]), "Curve (5) · cycle kind (C)")
 	vb.add_child(HSeparator.new())
-	_add(vb, Btn.PAINT, ToolButton.Glyph.PAINT, "Paint", PackedStringArray(["G", "GG"]), "Paint (G) · double-tap for Gradient (GG) · middle-click to recolor")
-	_add(vb, Btn.GRADIENT, ToolButton.Glyph.GRADIENT, "Gradient", PackedStringArray(["U"]), "Gradient (U) · click a face to paint/edit its gradient, drag the axis/stop handles on-canvas")
+	var paint_row := HBoxContainer.new()
+	paint_row.add_theme_constant_override(&"separation", 4)
+	_add(paint_row, Btn.PAINT, ToolButton.Glyph.PAINT, "Paint", PackedStringArray(["G", "GG"]), "Paint (G) · double-tap for Gradient (GG) · middle-click to recolor")
+	_swatch.custom_minimum_size = Vector2(18, ToolButton.BTN_SIZE.y)
+	_swatch.color = SettingsKeys.DEFAULT_PAINT_COLOR
+	_swatch.edit_alpha = true
+	_swatch.color_changed.connect(_on_swatch_color)
+	paint_row.add_child(_swatch)
+	vb.add_child(paint_row)
+	_add(vb, Btn.GRADIENT_LINEAR, ToolButton.Glyph.GRADIENT_LINEAR, "Linear", PackedStringArray(["U"]), "Gradient Linear (U) · click a face to paint/edit its gradient, drag the axis/stop handles on-canvas")
+	_add(vb, Btn.GRADIENT_RADIAL, ToolButton.Glyph.GRADIENT_RADIAL, "Radial", PackedStringArray(["Shift+U"]), "Gradient Radial (Shift+U) · click a face to paint/edit its gradient, drag the axis/stop handles on-canvas")
 	vb.add_child(HSeparator.new())
 	_add(vb, Btn.REFERENCE, ToolButton.Glyph.REFERENCE, "Ref", PackedStringArray(["R"]), "Reference image (R) · Ctrl+V to paste")
 	vb.add_child(HSeparator.new())
@@ -129,6 +141,44 @@ func set_add_shape_glyph(shape_type: int) -> void:
 		(_buttons[Btn.ADD] as ToolButton).set_shape_glyph(shape_type)
 
 
+## Seeds the swatch without emitting (shell calls this once at startup, from Settings).
+func set_paint_color(c: Color) -> void:
+	_swatch.color_changed.disconnect(_on_swatch_color)
+	_swatch.color = c
+	_swatch.color_changed.connect(_on_swatch_color)
+
+
+func get_paint_color() -> Color:
+	return _swatch.color
+
+
+## Pops the swatch's built-in color picker (used by the GG shortcut / empty-space middle-click).
+func open_color_picker() -> void:
+	var popup := _swatch.get_popup()
+	if popup != null:
+		popup.popup_centered()
+
+
+## Shows/hides a warning outline + tooltip on the swatch (e.g. the current color collides with a
+## registered texture marker, so painting with it would render textured instead of flat). Empty
+## text clears the warning.
+func set_color_warning(text: String) -> void:
+	if text == "":
+		_swatch.tooltip_text = ""
+		_swatch.remove_theme_stylebox_override(&"normal")
+		return
+	_swatch.tooltip_text = text
+	var style := StyleBoxFlat.new()
+	style.draw_center = false
+	style.border_color = ThemeProvider.COLOR_WARNING
+	style.set_border_width_all(2)
+	_swatch.add_theme_stylebox_override(&"normal", style)
+
+
+func _on_swatch_color(c: Color) -> void:
+	color_changed.emit(c)
+
+
 ## Repaint each tool button's shortcut keycaps from the live bindings (after a rebind).
 func refresh_keycaps(shortcuts: ShortcutMap) -> void:
 	for btn in BTN_ACTION:
@@ -156,7 +206,7 @@ func _on_more_menu_id_pressed(id: int) -> void:
 			settings_requested.emit()
 
 
-func _add(vb: VBoxContainer, btn: int, glyph: int, label: String, keys: PackedStringArray, tip: String) -> void:
+func _add(vb: Node, btn: int, glyph: int, label: String, keys: PackedStringArray, tip: String) -> void:
 	var b := ToolButton.new()
 	b.button_group = _group
 	b.setup(glyph, label, keys, tip)
