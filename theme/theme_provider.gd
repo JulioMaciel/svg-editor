@@ -101,6 +101,21 @@ static func make_tool_active_style() -> StyleBoxFlat:
 	return sb
 
 
+## Subtle bordered box around a cluster of buttons that are modes of one tool (ToolBar's Edit
+## cluster: Vertex/Edge/Face/Shape/Curve) rather than peer tools, so the nesting reads visually.
+static func make_nested_group_style() -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.0, 0.0, 0.0, 0.12)
+	sb.border_color = COLOR_GRID_MAJOR
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(6)
+	sb.content_margin_left = 5.0
+	sb.content_margin_right = 5.0
+	sb.content_margin_top = 5.0
+	sb.content_margin_bottom = 5.0
+	return sb
+
+
 ## A bright, slightly-larger section title for a dock panel (Layers / Paint color / Reference image).
 static func make_header(text: String) -> Label:
 	var lbl := Label.new()

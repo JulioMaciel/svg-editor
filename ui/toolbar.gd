@@ -1,10 +1,13 @@
 class_name ToolBar
 extends PanelContainer
-## Docked left tool column (matches the right dock's flat panel look): Add / Line (create) | Vertex /
-## Edge / Face / Shape / Curve (edit modes) | Paint (recolor) / Gradient (gradient fill) | Reference — one active at a time, as
-## tall glyph+label toggle buttons. Emits action_selected(btn) on click; set_active(btn) reflects a
-## change made elsewhere (keyboard / auto-switch after Add) without re-emitting. Tool order refined
-## from polygon_2d_plus's left island.
+## Docked left tool column (matches the right dock's flat panel look), grouped into labeled clusters:
+## Create (Add/Line) | Edit (Vertex/Edge/Face/Shape/Curve, nested in their own bordered box since
+## they're modes of one tool, not peers) | Paint (Paint/Gradient) | Reference | Guides (Tile/Mirror)
+## — one active tool button at a time, as tall glyph+label toggle buttons. Canvas size + keyboard
+## shortcuts are app actions, not tools, so they're collapsed into one gear "More" menu at the foot
+## of the column rather than sitting as two more flat peer buttons. Emits action_selected(btn) on
+## click; set_active(btn) reflects a change made elsewhere (keyboard / auto-switch after Add) without
+## re-emitting. Tool order refined from polygon_2d_plus's left island.
 
 signal action_selected(btn: int)
 signal settings_requested
@@ -30,10 +33,14 @@ const BTN_ACTION := {
 	Btn.LINE: ShortcutActions.TOOL_LINE,
 }
 
+enum MoreMenu { CANVAS_SIZE, SHORTCUTS }
+
 var _group := ButtonGroup.new()
 var _buttons: Dictionary[int, Button] = {}
 var _tile_grid_btn: ToolButton
 var _mirror_btn: ToolButton
+var _more_menu := PopupMenu.new()
+var _more_anchor_rect := Rect2()
 
 
 func _ready() -> void:
@@ -49,11 +56,17 @@ func _ready() -> void:
 	_add(vb, Btn.LINE, ToolButton.Glyph.LINE, "Line", PackedStringArray(["L"]), "Line (L) · click to place points, click the last point/Enter to finish, right-click undoes a point, Esc cancels")
 	vb.add_child(HSeparator.new())
 	_add_group_label(vb, "Edit")
-	_add(vb, Btn.VERTEX, ToolButton.Glyph.VERTEX, "Vertex", PackedStringArray(["1"]), "Vertex (1)")
-	_add(vb, Btn.EDGE, ToolButton.Glyph.EDGE, "Edge", PackedStringArray(["2"]), "Edge (2)")
-	_add(vb, Btn.FACE, ToolButton.Glyph.FACE, "Face", PackedStringArray(["3"]), "Face (3)")
-	_add(vb, Btn.SHAPE, ToolButton.Glyph.SHAPE, "Shape", PackedStringArray(["4"]), "Shape (4)")
-	_add(vb, Btn.CURVE, ToolButton.Glyph.CURVE, "Curve", PackedStringArray(["5"]), "Curve (5) · cycle kind (C)")
+	var edit_cluster := PanelContainer.new()
+	edit_cluster.add_theme_stylebox_override("panel", ThemeProvider.make_nested_group_style())
+	var edit_vb := VBoxContainer.new()
+	edit_vb.add_theme_constant_override(&"separation", 6)
+	edit_cluster.add_child(edit_vb)
+	vb.add_child(edit_cluster)
+	_add(edit_vb, Btn.VERTEX, ToolButton.Glyph.VERTEX, "Vertex", PackedStringArray(["1"]), "Vertex (1)")
+	_add(edit_vb, Btn.EDGE, ToolButton.Glyph.EDGE, "Edge", PackedStringArray(["2"]), "Edge (2)")
+	_add(edit_vb, Btn.FACE, ToolButton.Glyph.FACE, "Face", PackedStringArray(["3"]), "Face (3)")
+	_add(edit_vb, Btn.SHAPE, ToolButton.Glyph.SHAPE, "Shape", PackedStringArray(["4"]), "Shape (4)")
+	_add(edit_vb, Btn.CURVE, ToolButton.Glyph.CURVE, "Curve", PackedStringArray(["5"]), "Curve (5) · cycle kind (C)")
 	vb.add_child(HSeparator.new())
 	_add_group_label(vb, "Paint")
 	_add(vb, Btn.PAINT, ToolButton.Glyph.PAINT, "Paint", PackedStringArray(["G", "GG"]), "Paint (G) · double-tap for Gradient (GG) · middle-click to recolor")
@@ -84,17 +97,15 @@ func _ready() -> void:
 	vb.add_child(spacer)
 
 	vb.add_child(HSeparator.new())
-	var resize := ToolButton.new()
-	resize.setup(ToolButton.Glyph.RESIZE, "Size", PackedStringArray(), "Change canvas size (rescales content to fit)")
-	resize.toggle_mode = false  # momentary action, not a tool toggle (kept out of the ButtonGroup)
-	resize.pressed.connect(func() -> void: canvas_size_requested.emit(resize.get_global_rect()))
-	vb.add_child(resize)
-
 	var gear := ToolButton.new()
-	gear.setup(ToolButton.Glyph.SETTINGS, "Keys", PackedStringArray(), "Edit keyboard shortcuts")
+	gear.setup(ToolButton.Glyph.SETTINGS, "More", PackedStringArray(), "Canvas size · keyboard shortcuts")
 	gear.toggle_mode = false  # momentary action, not a tool toggle (kept out of the ButtonGroup)
-	gear.pressed.connect(func() -> void: settings_requested.emit())
+	gear.pressed.connect(func() -> void: _open_more_menu(gear))
 	vb.add_child(gear)
+	_more_menu.add_item("Change canvas size…", MoreMenu.CANVAS_SIZE)
+	_more_menu.add_item("Keyboard shortcuts…", MoreMenu.SHORTCUTS)
+	_more_menu.id_pressed.connect(_on_more_menu_id_pressed)
+	add_child(_more_menu)
 
 	set_active(Btn.VERTEX)
 
@@ -137,6 +148,23 @@ func refresh_keycaps(shortcuts: ShortcutMap) -> void:
 			tb.set_keys(shortcuts.display_strings(BTN_ACTION[btn]))
 	if _mirror_btn != null:
 		_mirror_btn.set_keys(shortcuts.display_strings(ShortcutActions.VIEW_MIRROR))
+
+
+## Canvas size and keyboard shortcuts are app actions, not tools — collapsed into one gear-triggered
+## menu (F5) instead of two flat momentary buttons sitting as peers of the tool toggles above them.
+func _open_more_menu(anchor: ToolButton) -> void:
+	_more_anchor_rect = anchor.get_global_rect()
+	var rect := _more_anchor_rect
+	_more_menu.position = Vector2i(rect.position.x + rect.size.x, rect.position.y)
+	_more_menu.popup()
+
+
+func _on_more_menu_id_pressed(id: int) -> void:
+	match id:
+		MoreMenu.CANVAS_SIZE:
+			canvas_size_requested.emit(_more_anchor_rect)
+		MoreMenu.SHORTCUTS:
+			settings_requested.emit()
 
 
 ## A quiet uppercase group label above a cluster of buttons (Create/Edit/Paint/Guides) — the tool

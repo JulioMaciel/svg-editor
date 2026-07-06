@@ -46,6 +46,19 @@ func test_mirror_button_emits_toggle_and_syncs() -> void:
 	assert_eq(got, [true])   # set_mirror_active syncs the look without re-emitting the signal
 
 
+func test_more_menu_items_emit_canvas_size_and_settings_requested() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	var size_hits: Array[Rect2] = []
+	var settings_hits: Array[bool] = []
+	tb.canvas_size_requested.connect(func(r: Rect2) -> void: size_hits.append(r))
+	tb.settings_requested.connect(func() -> void: settings_hits.append(true))
+	tb._more_menu.id_pressed.emit(ToolBar.MoreMenu.CANVAS_SIZE)
+	tb._more_menu.id_pressed.emit(ToolBar.MoreMenu.SHORTCUTS)
+	assert_eq(size_hits.size(), 1)
+	assert_eq(settings_hits.size(), 1)
+
+
 func test_mode_buttons_advertise_number_and_paint_shortcuts() -> void:
 	var tb := ToolBar.new()
 	_mount(tb)
