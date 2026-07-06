@@ -49,6 +49,7 @@ const COLOR_ISLAND_BORDER := Color(0.0, 0.0, 0.0, 0.85)
 const COLOR_KEYCAP_BG := Color(0.0, 0.0, 0.0, 0.38)   # small shortcut badge on tool buttons
 const COLOR_KEYCAP_TEXT := Color("9aa0aa")
 const COLOR_WARNING := Color(1.0, 0.4, 0.4)
+const COLOR_FOLDER := Color("caa06c")  # muted tan — FileSystemPanel folder glyph, distinct from a file's neutral outline
 
 const ROW_HOVER_ALPHA := 0.05  # dock-list row background wash on hover
 const ROW_ACTIVE_ALPHA := 0.16  # dock-list row background wash + left stripe when active/selected

@@ -73,6 +73,7 @@ func _on_mouse_exited() -> void:
 
 
 func _draw() -> void:
+	tooltip_text = _name  # full (untruncated) name on hover; _draw_content may override with more detail
 	ThemeProvider.draw_row_state_bg(self, Rect2(Vector2.ZERO, size), _is_active, _hovered)
 
 	var mid_y := size.y * 0.5
@@ -84,8 +85,28 @@ func _draw() -> void:
 		var font := get_theme_default_font()
 		if font != null:
 			var avail := size.x - _name_x() - TRASH_W - TRASH_MARGIN - 4.0
-			draw_string(font, Vector2(_name_x(), mid_y + 5.0), _name,
+			draw_string(font, Vector2(_name_x(), mid_y + 5.0), _ellipsized(font, _name, avail, 13),
 				HORIZONTAL_ALIGNMENT_LEFT, avail, 13, col)
+
+
+## Longest prefix of `text` (+ "…") that fits `avail` px at `font_size` — a plain width-clamped
+## draw_string just hard-clips mid-glyph with no visual cue there's more, which is exactly what
+## made a truncated file and a truncated folder name unreadable-identical in the FileSystem dock.
+func _ellipsized(font: Font, text: String, avail: float, font_size: int) -> String:
+	if avail <= 0.0:
+		return ""
+	if font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x <= avail:
+		return text
+	const ELLIPSIS := "…"
+	var lo := 0
+	var hi := text.length()
+	while lo < hi:
+		var mid := (lo + hi + 1) / 2
+		if font.get_string_size(text.substr(0, mid) + ELLIPSIS, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x <= avail:
+			lo = mid
+		else:
+			hi = mid - 1
+	return text.substr(0, lo) + ELLIPSIS if lo > 0 else ELLIPSIS
 
 
 func _draw_trash(c: Vector2, r: float) -> void:

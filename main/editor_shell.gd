@@ -387,9 +387,11 @@ func _build_draw_view() -> HBoxContainer:
 	var right_vb := VBoxContainer.new()
 	right.add_child(right_vb)
 	_canvases = CanvasesPanel.new()
-	right_vb.add_child(DockSection.new("Canvases", _canvases, false))
+	_canvases.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right_vb.add_child(DockSection.new("Canvases", _canvases, false, true))
 	_outputs = OutputsPanel.new()
-	right_vb.add_child(DockSection.new("Outputs", _outputs, false))
+	_outputs.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right_vb.add_child(DockSection.new("Outputs", _outputs, false, true))
 	_layers = LayersPanel.new()
 	_layers.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right_vb.add_child(DockSection.new("Layers", _layers, true, true))
