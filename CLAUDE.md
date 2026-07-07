@@ -506,8 +506,10 @@ complete, independently-authored drawing, never derived or assembled from anothe
   clarified their original ask already meant both levels — "set to each file art and optionally to
   each variant." `TagAssignPopup` (`ui/tag_assign_popup.gd`) is reused for both: opened from a
   `VariantsPanel` row's tag glyph for one canvas's own tags (passed the file's `AssetDocument.tags`
-  as `inherited_tags`, so an unset key's "(none)" option instead reads "(inherit: <value>)"), or
-  from the Variants dock's "File Tags…" footer button for `AssetDocument.tags` itself (no
+  as `inherited_tags`, so an unset key's value pill shows what's inherited instead of nothing being
+  selected — see the "Tags Redesign direction 1a" addendum below for the pill-picker mechanics), or
+  from a pinned "File" row at the top of the Variants list (same `_Row` control as a variant row,
+  just no rename/delete — see `PanelRow._show_trash()`) for `AssetDocument.tags` itself (no
   `inherited_tags` — nothing sits above the file level). `AssetDocument.FORMAT_VERSION` bumped
   14->15 for the per-variant field, then 15->16 for the file-wide one, both plain `.get()`-fallback
   defaults `{}`, no migration needed. Removing/renaming a schema key or value doesn't touch the
@@ -573,6 +575,25 @@ complete, independently-authored drawing, never derived or assembled from anothe
   inline double-click-to-rename on `TagKeyEditPopup`'s value rows (mirrors `PanelRow
   .begin_rename`'s Enter/blur-commits, Escape-cancels contract, even though those rows are plain
   `HBoxContainer`s, not `PanelRow` itself).
+  **Tags Redesign direction "1a" (2026-07-07, same day)**: sourced from a claude.ai/design
+  brainstorm doc (`Tags Redesign.dc.html`) sketching three unpicked directions on top of the UX
+  redesign above; user picked "1a — Polished." Two more changes, both still UI-only: (1) the
+  separate `VariantsPanel` footer "File Tags…" button is gone — the file's own tags are now a
+  pinned row at the top of the Variants list, the same `_Row` control as a variant row (`PanelRow`
+  gained `_show_trash()`, mirroring `_rename_enabled()`, so this one row can opt out of both).
+  (2) `TagAssignPopup` dropped its per-key `OptionButton` for an `HFlowContainer` of flat `Button`
+  pills — click a value to assign it, click the assigned one again to clear (replaces the old
+  "(none)" entry), a "↺ inherit" link next to any key holding its own override, reusing
+  `VariantsPanel`'s own ●/○ marker-glyph idiom for own/inherited pill state. The existing inline
+  "+ New value…" bridge moved from an `OptionButton` sentinel to a trailing "+" pill; a new
+  "+ New tag type…" row at the bottom (two inline `LineEdit`s: key + optional first value) lets a
+  brand-new key be created without leaving the popup (`new_key_requested` →
+  `TagSchemaController.add_key_with_value`, mirrors `add_value_for_key`'s shape). Popup content now
+  scrolls (`ScrollContainer`, matching the design doc's own `overflow:auto`) since pill rows can
+  wrap to more than one line. Directions 1b (merge Tag Types vocabulary into the same panel, with
+  per-key usage dots) and 1c (kill the popup, inline accordion per row) were sketched but not
+  picked — `TagsPanel` needed no changes for 1a, its value-badge/inline-rename shape already
+  matched. See `DEVLOG.md` 2026-07-07 for the full writeup.
 - **`SettingsDialog` is the single place preferences are edited** (gear button). Grid default cells / export px-per-cell / canvas zoom base (`CanvasView.set_base_cell_px`, on-screen only — independent of export `px_per_cell`) / export target dir / debug-log toggle / curve-handle grid-snap / curved-faces, plus paint color (seeded into the toolbar's swatch at boot via `ToolBar.set_paint_color`, saved on change) all persist via `Settings`. Grid-cell/px-per-cell/curved-faces edits apply to the **currently open** document too, not just future new docs. Theme/palette colors (`ThemeProvider`) are NOT yet Settings-driven — deferred, see `TODO.md`. Stroke width is no longer a `SettingsDialog` concern — it's a `BorderStyle` property, managed via the Borders dock.
 - **Atlas Export — bakes selected Variants across many `.svgart` files into shared atlas pages + a JSON manifest, so the game can render with far fewer drawcalls than one texture per sprite.** Additive, not a replacement for the existing per-canvas `CanvasExporter`/`SvgExporter` SVG export or the runtime `ShaderCodegen.library_shader` marker-substitution shader — both stay exactly as they are for whatever already depends on them. The insight that unblocked the design: the runtime shader and the atlas solve two *orthogonal* problems (procedural-pattern substitution vs. drawcall batching via a shared texture+material), not sequential steps of one pipeline — so Atlas Export instead **bakes every selected canvas fully to real pixels at export time** (`features/canvas_baker.gd` `CanvasBaker`, reusing `GamePreviewRenderer`'s offscreen SubViewport/ShaderMaterial marker-substitution pass, but at the canvas's actual `canvas_cells * px_per_cell` export resolution rather than that renderer's own low-resolution preview-scale convention), so the shipped atlas needs **zero runtime shader** — gradients/borders were already baked via plain SVG rasterization, only Texturized-colors' procedural fills needed this treatment. Packing is a pure shelf/row bin packer (`documents/atlas_packer.gd` `AtlasPacker` — `Item`/`Placement`/`Result`, descending-height sort, each item's own pixel content inset by a small padding+edge-extend gutter to guard against texture-filter bleed at region edges) across one or more **size-capped** pages rather than one monolithic atlas (GPU max texture dimension is a real ceiling — a naive "whole game, one drawcall" reading of "atlas" overclaims; realistically it is one drawcall **per page/material**, still a large win over per-sprite drawcalls). `documents/atlas_writer.gd` `AtlasWriter` composes baked Images into page Images (pure CPU blit) and writes them as PNGs; `documents/atlas_manifest.gd` `AtlasManifest` writes `atlas_manifest.json` — a JSON manifest (not a generated `.gd` script, matching `VariantManifest`/`TextureExport`'s existing JSON precedent), nesting `VariantManifest`'s `{filename: tags}` shape one level deeper (`assets.<name>.variants.<variant>.{tags,page,rect}`) since this spans multiple source files, not one document's own canvases. Two collision guards: an asset-name collision (two different source files resolving to the same name) auto-suffixes and logs rather than silently overwriting; an item whose reserved footprint cannot fit any page at all is skipped (never clipped/overflowed) and reported. `main/atlas_export_coordinator.gd` `AtlasExportCoordinator` is the batch pipeline coordinator (same downward-calls/upward-signals shape as `TextureWorkspace`/`BorderStylesController`) — the **first feature to load multiple `AssetDocument`s at once** (`DocumentIO.open` fresh per selected file, discarded after use), deliberately never touching the shell's active document; `_open_atlas_export()` flushes the pending autosave first in case the active document is among the selection. `ui/atlas_export_dialog.gd` `AtlasExportDialog` is the selection UI (flat file checklist, lazy per-file load only on check, optional per-tag-key filter row, page-size/target-dir footer with a cheap size-only pack estimate) — deliberately minimal-viable, same stance as `VariantsPanel`/`TagAssignPopup`. Reachable via the toolbar's gear "More" menu (`ToolBar.MoreMenu.ATLAS_EXPORT`), alongside Canvas Size and Keyboard Shortcuts.
 

@@ -5,6 +5,42 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-07 — Tags Redesign direction "1a": pinned File row, pill-picker assign popup
+
+Sourced from a claude.ai/design brainstorm doc (`Tags Redesign.dc.html`, project
+`ea29e83f-edba-42b5-88a2-1277e2c4ea2c`) sketching three unpicked directions for the same-day UX
+redesign above; user picked **1a — Polished**. Two changes on top of that redesign, both UI-only —
+`documents/tag_schema.gd`/`AssetDocument` tag storage/merge is untouched:
+
+1. **File row joins the Variants list.** The separate `VariantsPanel` footer "File Tags…" button
+   is gone; the file's own `AssetDocument.tags` now get a pinned row at the top of the variant
+   list, built from the exact same `_Row` control as a variant row (same dot/chip drawing, same
+   `TagAssignPopup`). `PanelRow` gained one hook, `_show_trash()` (mirrors `_rename_enabled()`),
+   so the file row can opt out of both rename and delete without duplicating `_gui_input`.
+2. **`TagAssignPopup` becomes a pill-picker.** Dropped the per-key `OptionButton` for an
+   `HFlowContainer` of flat `Button` pills — click a value to assign it, click the already-assigned
+   one again to clear (replaces the old "(none)" dropdown entry), with a "↺ inherit" link next to
+   any key holding its own override. Reused `VariantsPanel`'s own ●/○ marker-glyph idiom for
+   own/inherited pill state instead of inventing new iconography. The existing inline "+ New
+   value…" bridge (2026-07-07 above) moved from an `OptionButton` sentinel to a trailing "+" pill;
+   a new "+ New tag type…" row at the bottom of the popup (two inline `LineEdit`s: key + optional
+   first value) lets a brand-new key be created without ever leaving the popup or opening the Tags
+   dock (`TagAssignPopup.new_key_requested` → `TagSchemaController.add_key_with_value`, mirrors
+   `add_value_for_key`'s shape exactly). Content now scrolls (`ScrollContainer`, matching the
+   design doc's own `overflow:auto`) since pill rows can wrap to more than one line — the old
+   fixed-height popup estimate couldn't have absorbed that safely.
+
+Direction 1b (merge Tag Types vocabulary into the same panel, with per-key usage dots showing which
+variants set it) and 1c (kill the popup entirely, inline accordion expansion per row) were sketched
+in the same doc but not picked — `ui/tags_panel.gd` (the "Tag Types" dock) needed no changes at all
+for 1a, since its value-badge/inline-rename shape already matched the design almost exactly.
+
+**Gate**: parse check clean · full suite 832/832 green (added/updated coverage in
+`tag_assign_popup_test.gd`, `variants_panel_test.gd`, `tag_schema_controller_test.gd`,
+`panel_row_test.gd`) · EXE rebuilt (~100 MB).
+
+---
+
 ## 2026-07-07 — Variant Tags UX redesign: discoverability, assignment speed, visibility
 
 Discussed and planned with the user before implementation, targeting three concrete gaps found by
