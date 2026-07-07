@@ -52,8 +52,8 @@ func test_reference_image_round_trips_through_json() -> void:
 	assert_eq(doc2.reference.rect, doc.reference.rect)
 
 
-func test_format_version_is_15() -> void:
-	assert_eq(AssetDocument.FORMAT_VERSION, 15)
+func test_format_version_is_16() -> void:
+	assert_eq(AssetDocument.FORMAT_VERSION, 16)
 
 
 func test_new_document_has_one_canvas_active_zero() -> void:
@@ -300,5 +300,50 @@ func test_tags_round_trip_through_document_json() -> void:
 	doc2.from_json(doc.to_json())
 	assert_eq(doc2.get_canvas(0).tags["facing"], "north")
 	assert_eq(doc2.get_canvas(second.id).tags["facing"], "east")
+
+
+func test_file_level_tags_round_trip_through_json() -> void:
+	var doc := AssetDocument.new()
+	doc.tags["category"] = "creature"
+	var doc2 := AssetDocument.new()
+	doc2.from_json(doc.to_json())
+	assert_eq(doc2.tags["category"], "creature")
+
+
+func test_missing_top_level_tags_key_defaults_empty() -> void:
+	var doc := AssetDocument.new()
+	doc.tags["category"] = "creature"
+	var snap := doc.to_json()
+	snap.erase("tags")
+	var doc2 := AssetDocument.new()
+	doc2.tags["stale"] = "value"  # prove from_json actually resets it, not just leaves the default
+	doc2.from_json(snap)
+	assert_empty(doc2.tags)
+
+
+func test_strip_tag_key_also_removes_file_level_tag() -> void:
+	var doc := AssetDocument.new()
+	doc.tags["facing"] = "north"
+	doc.canvases[0].tags["facing"] = "east"
+	doc.strip_tag_key("facing")
+	assert_false(doc.tags.has("facing"))
+	assert_false(doc.canvases[0].tags.has("facing"))
+
+
+func test_strip_tag_value_only_strips_file_level_tag_on_matching_value() -> void:
+	var doc := AssetDocument.new()
+	doc.tags["facing"] = "north"
+	doc.strip_tag_value("facing", "south")
+	assert_eq(doc.tags["facing"], "north")  # different value untouched
+	doc.strip_tag_value("facing", "north")
+	assert_false(doc.tags.has("facing"))
+
+
+func test_rename_tag_key_also_migrates_file_level_tag() -> void:
+	var doc := AssetDocument.new()
+	doc.tags["facing"] = "north"
+	doc.rename_tag_key("facing", "direction")
+	assert_false(doc.tags.has("facing"))
+	assert_eq(doc.tags["direction"], "north")
 
 

@@ -1,7 +1,9 @@
 extends "res://tests/framework/temp_dir_test_case.gd"
 ## CanvasExporter: writes "<canvas.name>.svg" per canvas, plus a variants.json manifest (see
-## VariantManifest / CLAUDE.md "Variant tags") whenever at least one canvas has tags — entirely
-## skipped for an untagged document, so an untagged project's export is unaffected by this feature.
+## VariantManifest / CLAUDE.md "Variant tags") whenever the merge of AssetDocument.tags (file-wide
+## defaults) and a canvas's own DocumentCanvas.tags (which overrides the file-wide value on a
+## shared key) is non-empty for at least one canvas — entirely skipped for an untagged document, so
+## an untagged project's export is unaffected by this feature.
 
 
 func test_untagged_export_writes_no_manifest() -> void:
@@ -57,6 +59,34 @@ func test_manifest_write_result_reported_via_results_dict() -> void:
 	var dir := ROOT + "/results"
 	var results := CanvasExporter.export_all(doc, dir)
 	assert_eq(results[VariantManifest.FILENAME], OK)
+
+
+func test_file_level_tag_applies_to_every_canvas_by_default() -> void:
+	var doc := AssetDocument.new()
+	doc.tags["category"] = "creature"
+	doc.canvases[0].name = "north"
+	var second := doc.add_canvas("south")
+	var dir := ROOT + "/file_level"
+	CanvasExporter.export_all(doc, dir)
+	var f := FileAccess.open(dir.path_join(VariantManifest.FILENAME), FileAccess.READ)
+	var parsed: Dictionary = JSON.parse_string(f.get_as_text())
+	f.close()
+	var variants: Dictionary = parsed["variants"]
+	assert_eq(String(variants["north.svg"]["category"]), "creature")
+	assert_eq(String(variants["%s.svg" % second.name]["category"]), "creature")
+
+
+func test_canvas_tag_overrides_file_level_tag_on_same_key() -> void:
+	var doc := AssetDocument.new()
+	doc.tags["facing"] = "north"
+	doc.canvases[0].name = "override"
+	doc.canvases[0].tags["facing"] = "south"
+	var dir := ROOT + "/override"
+	CanvasExporter.export_all(doc, dir)
+	var f := FileAccess.open(dir.path_join(VariantManifest.FILENAME), FileAccess.READ)
+	var parsed: Dictionary = JSON.parse_string(f.get_as_text())
+	f.close()
+	assert_eq(String(parsed["variants"]["override.svg"]["facing"]), "south")
 
 
 func test_export_name_uses_own_name_when_set() -> void:

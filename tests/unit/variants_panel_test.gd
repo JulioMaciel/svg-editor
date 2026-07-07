@@ -78,3 +78,13 @@ func test_tag_icon_click_emits_tags_requested_not_select() -> void:
 	row._gui_input(_click(tag_rect.get_center()))
 	assert_eq(tag_got, [id])
 	assert_empty(select_got)
+
+
+func test_file_tags_button_emits_file_tags_requested() -> void:
+	var panel := VariantsPanel.new()
+	_mount(panel)
+	var got: Array = []
+	panel.file_tags_requested.connect(func(_at: Vector2) -> void: got.append(1))
+	var file_tags_btn: Button = panel.get_child(panel.get_child_count() - 1)
+	file_tags_btn.pressed.emit()
+	assert_eq(got, [1])

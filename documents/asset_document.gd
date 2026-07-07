@@ -19,13 +19,17 @@ extends RefCounted
 
 signal changed
 
-const FORMAT_VERSION := 15  # 15: DocumentCanvas.tags (String->String variant tags, see CLAUDE.md "Variant tags")
+const FORMAT_VERSION := 16  # 16: AssetDocument.tags (file-wide defaults a canvas's own tags override, see CLAUDE.md "Variant tags")
 
 var name: String = "untitled"
 var canvases: Array[DocumentCanvas] = [DocumentCanvas.new()]
 var active_canvas_id: int = 0
 var next_canvas_id: int = 1
 var palette := Palette.new()
+## File-wide tags (String->String) shared by every canvas — a canvas's own DocumentCanvas.tags
+## overrides a key it also sets; a canvas that doesn't set a key inherits this value at export
+## (see CanvasExporter.export_all's merge). See CLAUDE.md "Variant tags".
+var tags: Dictionary[String, String] = {}
 
 var canvas_cells: int:
 	get:
@@ -171,25 +175,32 @@ func remove_palette_color(id: int) -> void:
 	palette.remove_color(id)
 
 
-## Removes `key` from every canvas's tags — called when a TagSchema key is deleted, since the
-## schema (not the document) owns tag-key identity. Mirrors set_palette_color/remove_palette_color's
-## cross-canvas walk.
+## Removes `key` from the file-wide tags AND every canvas's own tags — called when a TagSchema key
+## is deleted, since the schema (not the document) owns tag-key identity. Mirrors
+## set_palette_color/remove_palette_color's cross-canvas walk.
 func strip_tag_key(key: String) -> void:
+	tags.erase(key)
 	for c in canvases:
 		c.tags.erase(key)
 
 
-## Removes `key` from any canvas whose tags value for it currently equals `value` — called when a
-## TagSchema value is deleted (other canvases using a different value for the same key are untouched).
+## Removes `key` from the file-wide tags and any canvas whose tags value for it currently equals
+## `value` — called when a TagSchema value is deleted (a different value for the same key,
+## file-wide or on another canvas, is untouched).
 func strip_tag_value(key: String, value: String) -> void:
+	if tags.get(key, "") == value:
+		tags.erase(key)
 	for c in canvases:
 		if c.tags.get(key, "") == value:
 			c.tags.erase(key)
 
 
-## Migrates `old_key` to `new_key` across every canvas's tags — called when a TagSchema key is
-## renamed, so existing assignments follow the rename instead of silently orphaning.
+## Migrates `old_key` to `new_key` across the file-wide tags and every canvas's tags — called when
+## a TagSchema key is renamed, so existing assignments follow the rename instead of orphaning.
 func rename_tag_key(old_key: String, new_key: String) -> void:
+	if tags.has(old_key):
+		tags[new_key] = tags[old_key]
+		tags.erase(old_key)
 	for c in canvases:
 		if c.tags.has(old_key):
 			c.tags[new_key] = c.tags[old_key]
@@ -203,6 +214,7 @@ func to_json() -> Dictionary:
 	return {
 		"version": FORMAT_VERSION,
 		"name": name,
+		"tags": tags,
 		"canvases": canvases_json,
 		"active_canvas_id": active_canvas_id,
 		"next_canvas_id": next_canvas_id,
@@ -212,6 +224,11 @@ func to_json() -> Dictionary:
 
 func from_json(d: Dictionary) -> void:
 	name = String(d.get("name", "untitled"))
+	var raw_tags: Dictionary = d.get("tags", {})
+	var loaded_tags: Dictionary[String, String] = {}
+	for key in raw_tags:
+		loaded_tags[String(key)] = String(raw_tags[key])
+	tags = loaded_tags
 	if d.has("canvases"):
 		var raw: Array = d.get("canvases", [])
 		var loaded: Array[DocumentCanvas] = []

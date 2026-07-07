@@ -12,6 +12,8 @@ extends VBoxContainer
 ## Each row also carries a small tag-glyph hit-rect (see CLAUDE.md "Variant tags") — clicking it
 ## opens TagAssignPopup for that variant's DocumentCanvas.tags; the row's tooltip lists the current
 ## assignment. Tags never fold into `_name`/rename (that would corrupt the variant's actual name).
+## The footer's "File Tags…" button opens the same popup for the whole file's AssetDocument.tags —
+## file-wide defaults every variant inherits unless it sets its own value for the same key.
 
 signal add_requested
 signal delete_requested(id: int)
@@ -19,6 +21,7 @@ signal select_requested(id: int)
 signal rename_requested(id: int, new_name: String)
 signal export_all_requested
 signal tags_requested(id: int, at: Vector2)
+signal file_tags_requested(at: Vector2)
 
 var _list := VBoxContainer.new()
 var _active_id := -1
@@ -47,6 +50,13 @@ func _ready() -> void:
 	export_btn.pressed.connect(func() -> void: export_all_requested.emit())
 	footer.add_child(export_btn)
 	add_child(footer)
+
+	var file_tags_btn := Button.new()
+	file_tags_btn.text = "File Tags…"
+	file_tags_btn.focus_mode = Control.FOCUS_NONE
+	file_tags_btn.pressed.connect(func() -> void:
+		file_tags_requested.emit(file_tags_btn.get_screen_position() + Vector2(0.0, file_tags_btn.size.y)))
+	add_child(file_tags_btn)
 
 
 ## Rebuilds the list from `doc`, highlighting `active_id`.

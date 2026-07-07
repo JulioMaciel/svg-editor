@@ -66,6 +66,7 @@ var _tags: TagsPanel
 var _tag_ctl: TagSchemaController  # owns the game-wide TagSchema/its dock + popup — see CLAUDE.md "Variant tags"
 var _tag_assign_popup: TagAssignPopup
 var _editing_tags_canvas_id := -1
+var _editing_doc_tags := false  # true while TagAssignPopup is open for the file's own tags, not a variant's
 var _textures: TexturePanel
 var _reference: ReferencePanel
 var _preview: PreviewDock
@@ -322,6 +323,7 @@ func _build_ui() -> void:
 	_variants.rename_requested.connect(_on_canvas_rename)
 	_variants.export_all_requested.connect(_export_all_canvases)
 	_variants.tags_requested.connect(_on_variant_tags_requested)
+	_variants.file_tags_requested.connect(_on_document_tags_requested)
 	_palette.color_selected.connect(_on_palette_color_selected)
 	_palette.swatch_edit_requested.connect(_on_palette_swatch_edit_requested)
 	_palette.rename_requested.connect(_on_palette_rename_requested)
@@ -1513,26 +1515,42 @@ func _export_all_canvases() -> void:
 
 
 ## Opens TagAssignPopup for `id`'s DocumentCanvas.tags, anchored at `at` — see CLAUDE.md
-## "Variant tags".
+## "Variant tags". Passes the file-wide tags as `inherited_tags` so an unset key shows what this
+## variant would inherit by default instead of a bare "(none)".
 func _on_variant_tags_requested(id: int, at: Vector2) -> void:
 	var c := _doc.get_canvas(id)
 	if c == null:
 		return
+	_editing_doc_tags = false
 	_editing_tags_canvas_id = id
-	_tag_assign_popup.edit(_tag_ctl.schema, c.tags, at)
+	_tag_assign_popup.edit(_tag_ctl.schema, c.tags, at, _doc.tags)
 
 
-## A tag-assign dropdown changed — commits immediately to the canvas's tags dict. Metadata edit,
-## not an undo step (same treatment as canvas rename/layer visibility) — mark_dirty() explicitly
-## since AssetDocument.changed only triggers CanvasView's redraw, not autosave.
+## Opens TagAssignPopup for the whole file's AssetDocument.tags — the defaults every variant
+## inherits unless it sets its own value for the same key. See CLAUDE.md "Variant tags".
+func _on_document_tags_requested(at: Vector2) -> void:
+	_editing_doc_tags = true
+	_editing_tags_canvas_id = -1
+	_tag_assign_popup.edit(_tag_ctl.schema, _doc.tags, at)
+
+
+## A tag-assign dropdown changed — commits immediately to whichever tags dict TagAssignPopup was
+## last opened for (the file's own, or one variant's — see _editing_doc_tags). Metadata edit, not
+## an undo step (same treatment as canvas rename/layer visibility) — mark_dirty() explicitly since
+## AssetDocument.changed only triggers CanvasView's redraw, not autosave.
 func _on_tag_value_assigned(key: String, value: String) -> void:
-	var c := _doc.get_canvas(_editing_tags_canvas_id)
-	if c == null:
-		return
-	if value.is_empty():
-		c.tags.erase(key)
+	var target: Dictionary
+	if _editing_doc_tags:
+		target = _doc.tags
 	else:
-		c.tags[key] = value
+		var c := _doc.get_canvas(_editing_tags_canvas_id)
+		if c == null:
+			return
+		target = c.tags
+	if value.is_empty():
+		target.erase(key)
+	else:
+		target[key] = value
 	_doc_saver.mark_dirty()
 	_refresh_canvases()
 

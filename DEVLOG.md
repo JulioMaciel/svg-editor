@@ -65,6 +65,31 @@ dialog/panel here (`SettingsDialog`, `TagAssignPopup`, `FileSystemPanel`, ...) i
 
 ---
 
+## 2026-07-06 — Variant tags follow-up: add file-level tags, canvas overrides on conflict
+
+Same day, right after Variant tags shipped (next entry down) the user said it "wasn't working" —
+turned out to be a design gap, not a bug: their original ask was tags settable at **two** levels,
+"set to each file art and optionally to each variant," but the first cut only implemented the
+per-variant half. Added `AssetDocument.tags` (file-wide defaults, `FORMAT_VERSION` 15->16) —
+`CanvasExporter.export_all` now merges `doc.tags` with each canvas's own `tags`
+(`Dictionary.merge(c.tags, true)`, canvas value wins on a shared key) into the `variants.json`
+manifest, so a canvas with zero tags of its own can still show up there via file-wide inheritance —
+untagged-at-either-level canvases are still excluded, so a fully untagged project is unaffected.
+
+UI: `VariantsPanel` grew a "File Tags…" footer button opening the same `TagAssignPopup` used for
+per-variant assignment, just targeting `AssetDocument.tags` instead of one canvas's. Extended
+`TagAssignPopup.edit()` with an optional `inherited_tags` param — when editing a canvas's own tags,
+its unset keys' "(none)" option now reads "(inherit: <file value>)" instead, so it's visible
+in-popup that a variant is following the file default rather than having no tag at all. `editor_shell`
+tracks which of the two the popup is currently open for via a small `_editing_doc_tags` bool
+alongside the existing `_editing_tags_canvas_id` sentinel.
+
+`AssetDocument.strip_tag_key`/`strip_tag_value`/`rename_tag_key` (the schema-removal cascades) were
+extended to also touch the file-wide `tags` dict, not just each canvas's — a schema key deletion
+now genuinely removes it everywhere it could be set.
+
+---
+
 ## 2026-07-06 — Variant tags: project-wide key/value vocabulary for exported SVG lookup
 
 New feature: tag each Variant (`DocumentCanvas`) with key/value pairs (facing: north, equip:
