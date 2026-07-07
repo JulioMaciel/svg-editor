@@ -124,6 +124,32 @@ func test_add_value_for_key_rejects_duplicate_without_side_effects() -> void:
 	assert_eq(ctl.schema.values_for("facing").size(), 1)
 
 
+func test_add_key_with_value_creates_key_and_value_and_refreshes_panel() -> void:
+	var s := _make()
+	var ctl: TagSchemaController = s["ctl"]
+	var panel: TagsPanel = s["panel"]
+	assert_true(ctl.add_key_with_value("equip", "sword"))
+	assert_has(Array(ctl.schema.keys()), "equip")
+	assert_has(Array(ctl.schema.values_for("equip")), "sword")
+	assert_eq(panel._list.get_child_count(), 1)  # panel.refresh() ran
+
+
+func test_add_key_with_value_allows_empty_value() -> void:
+	var s := _make()
+	var ctl: TagSchemaController = s["ctl"]
+	assert_true(ctl.add_key_with_value("equip", ""))
+	assert_has(Array(ctl.schema.keys()), "equip")
+	assert_empty(ctl.schema.values_for("equip"))
+
+
+func test_add_key_with_value_rejects_duplicate_key_without_side_effects() -> void:
+	var s := _make()
+	var ctl: TagSchemaController = s["ctl"]
+	ctl.schema.add_key("equip")
+	assert_false(ctl.add_key_with_value("equip", "sword"))
+	assert_empty(ctl.schema.values_for("equip"))
+
+
 func test_value_rename_requested_emits_signal_and_flushes_immediately() -> void:
 	var s := _make()
 	var ctl: TagSchemaController = s["ctl"]

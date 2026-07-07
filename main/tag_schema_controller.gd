@@ -113,6 +113,19 @@ func add_value_for_key(key: String, value: String) -> bool:
 	return true
 
 
+## Adds a brand-new key (+ optional first value) directly — the bridge from TagAssignPopup's own
+## "+ New tag type…" row, so creating a type never requires leaving that popup or opening the Tags
+## dock. False (no-op) if `key` is empty/already taken (TagSchema.add_key's own contract).
+func add_key_with_value(key: String, value: String) -> bool:
+	if not schema.add_key(key):
+		return false
+	if not value.is_empty():
+		schema.add_value(key, value)
+	_saver.mark_dirty()
+	_panel.refresh(schema)
+	return true
+
+
 func _on_value_rename_requested(old_value: String, new_value: String) -> void:
 	if schema.rename_value(_editing_key, old_value, new_value):
 		_saver.mark_dirty()

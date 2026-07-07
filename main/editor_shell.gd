@@ -259,6 +259,7 @@ func _build_ui() -> void:
 	add_child(_tag_assign_popup)
 	_tag_assign_popup.value_assigned.connect(_on_tag_value_assigned)
 	_tag_assign_popup.new_value_requested.connect(_on_tag_new_value_requested)
+	_tag_assign_popup.new_key_requested.connect(_on_tag_new_key_requested)
 
 	_shape_picker = ShapePickerPopup.new()
 	add_child(_shape_picker)
@@ -1588,6 +1589,16 @@ func _on_tag_value_removed(key: String, value: String) -> void:
 func _on_tag_new_value_requested(key: String, value: String) -> void:
 	if not _tag_ctl.add_value_for_key(key, value):
 		return  # duplicate/empty — TagSchema.add_value's own contract, silently ignored
+	_on_tag_value_assigned(key, value)
+	_tag_assign_popup.refresh()
+
+
+## TagAssignPopup's inline "+ New tag type…" bridge — creates a brand-new schema key (+ optional
+## first value), then commits that value as the current assignment exactly like a normal pill pick,
+## and refreshes the popup in place. See CLAUDE.md "Variant tags".
+func _on_tag_new_key_requested(key: String, value: String) -> void:
+	if not _tag_ctl.add_key_with_value(key, value):
+		return  # empty/duplicate key — TagSchema.add_key's own contract, silently ignored
 	_on_tag_value_assigned(key, value)
 	_tag_assign_popup.refresh()
 

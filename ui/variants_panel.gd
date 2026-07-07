@@ -15,9 +15,9 @@ extends VBoxContainer
 ## so the click target reads as an affordance even on an untagged row; when tagged, a compact
 ## "key:value, key:value" chip sits immediately left of it, with the full untruncated list still in
 ## the row's tooltip. Tags never fold into `_name`/rename (that would corrupt the variant's actual
-## name). The footer's "File Tags…" button opens the same popup for the whole file's
-## AssetDocument.tags — file-wide defaults every variant inherits unless it sets its own value for
-## the same key.
+## name). A pinned "File" row sits above the variant rows — same _Row control, no rename/delete —
+## for the whole file's AssetDocument.tags: file-wide defaults every variant inherits unless it
+## sets its own value for the same key.
 
 signal add_requested
 signal delete_requested(id: int)
@@ -55,21 +55,23 @@ func _ready() -> void:
 	footer.add_child(export_btn)
 	add_child(footer)
 
-	var file_tags_btn := Button.new()
-	file_tags_btn.text = "File Tags…"
-	file_tags_btn.focus_mode = Control.FOCUS_NONE
-	file_tags_btn.pressed.connect(func() -> void:
-		file_tags_requested.emit(file_tags_btn.get_screen_position() + Vector2(0.0, file_tags_btn.size.y)))
-	add_child(file_tags_btn)
 
-
-## Rebuilds the list from `doc`, highlighting `active_id`.
+## Rebuilds the list from `doc`, highlighting `active_id`. The file's own tags get a pinned row
+## above the variant rows (see class doc).
 func refresh(doc: AssetDocument, active_id: int) -> void:
 	_active_id = active_id
 	for child in _list.get_children():
 		child.queue_free()
+	_list.add_child(_make_file_row(doc.tags))
 	for c in doc.canvases:
 		_list.add_child(_make_row(c))
+
+
+func _make_file_row(tags: Dictionary) -> _Row:
+	var row := _Row.new()
+	row.setup_file(tags)
+	row.tag_pressed.connect(func(at: Vector2) -> void: file_tags_requested.emit(at))
+	return row
 
 
 func _make_row(c: DocumentCanvas) -> _Row:
@@ -96,6 +98,7 @@ class _Row extends PanelRow:
 
 	var canvas_id := -1
 	var _tags: Dictionary = {}
+	var _is_file := false
 
 
 	func setup(id: int, variant_name: String, active: bool, tags: Dictionary) -> void:
@@ -105,10 +108,29 @@ class _Row extends PanelRow:
 		_tags = tags
 
 
+	## The pinned "File" row — the whole file's AssetDocument.tags, not one variant's. No rename, no
+	## delete: there's no underlying canvas to remove or rename here.
+	func setup_file(tags: Dictionary) -> void:
+		canvas_id = -1
+		_name = "File"
+		_is_active = false
+		_tags = tags
+		_is_file = true
+
+
+	func _rename_enabled() -> bool:
+		return not _is_file
+
+
+	func _show_trash() -> bool:
+		return not _is_file
+
+
 	func _draw_content(mid_y: float) -> void:
-		var col := ThemeProvider.COLOR_TEXT
-		var r := 6.0
-		draw_rect(Rect2(8.0 - r * 0.9, mid_y - r * 0.7, r * 1.8, r * 1.4), col, false, 1.2)
+		if not _is_file:
+			var col := ThemeProvider.COLOR_TEXT
+			var r := 6.0
+			draw_rect(Rect2(8.0 - r * 0.9, mid_y - r * 0.7, r * 1.8, r * 1.4), col, false, 1.2)
 
 		var dot_c := Vector2(size.x - TRASH_W - TRASH_MARGIN - TAG_ICON_W * 0.5, mid_y)
 		if _tags.is_empty():

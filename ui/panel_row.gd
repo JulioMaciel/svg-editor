@@ -51,6 +51,12 @@ func _rename_enabled() -> bool:
 	return true
 
 
+## Whether this row can be deleted at all (gates both the hover-draw of the trash glyph and its
+## hit-test) — e.g. a pinned row with no underlying entity to remove.
+func _show_trash() -> bool:
+	return true
+
+
 ## First shot at any pressed mouse button — return true to consume it (own glyph rects,
 ## right-click context menus). Runs before the trash/double-click/press handling.
 func _pre_input(_mb: InputEventMouseButton) -> bool:
@@ -84,7 +90,7 @@ func _draw() -> void:
 
 	var mid_y := size.y * 0.5
 	_draw_content(mid_y)
-	if _hovered:
+	if _hovered and _show_trash():
 		_draw_trash(Vector2(size.x - TRASH_MARGIN - TRASH_W * 0.5, mid_y), _trash_glyph_r())
 	if not _renaming:
 		var col := ThemeProvider.COLOR_TEXT_BRIGHT if _is_active else ThemeProvider.COLOR_TEXT
@@ -143,7 +149,7 @@ func _gui_input(event: InputEvent) -> void:
 		return
 	if mb.button_index != MOUSE_BUTTON_LEFT:
 		return
-	if _trash_rect().has_point(mb.position):
+	if _show_trash() and _trash_rect().has_point(mb.position):
 		delete_pressed.emit()
 		accept_event()
 		return

@@ -33,3 +33,22 @@ func test_right_reserved_w_defaults_to_zero() -> void:
 	var row := PanelRow.new()
 	_mount(row)
 	assert_eq(row._right_reserved_w(), 0.0)
+
+
+func _click(pos: Vector2) -> InputEventMouseButton:
+	var mb := InputEventMouseButton.new()
+	mb.button_index = MOUSE_BUTTON_LEFT
+	mb.pressed = true
+	mb.position = pos
+	return mb
+
+
+func test_show_trash_defaults_true_and_trash_click_emits_delete() -> void:
+	var row := PanelRow.new()
+	_mount(row)
+	row.size = Vector2(200.0, PanelRow.ROW_H)
+	assert_true(row._show_trash())
+	var got: Array = []
+	row.delete_pressed.connect(func() -> void: got.append(1))
+	row._gui_input(_click(Vector2(row.size.x - 8.0, row.size.y * 0.5)))
+	assert_eq(got, [1])
