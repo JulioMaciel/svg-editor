@@ -57,6 +57,32 @@ static func _walk(dir_path: String, expanded: Dictionary, depth: int, result: Ar
 		})
 
 
+## Every .svgart file under `root`, recursively, regardless of any UI expansion state (unlike
+## `list_tree`, which only descends into folders the caller marks expanded). Used by Atlas Export
+## to enumerate every selectable project file up front.
+static func list_all_files(root: String) -> PackedStringArray:
+	var result := PackedStringArray()
+	_walk_all(root, result)
+	return result
+
+
+static func _walk_all(dir_path: String, result: PackedStringArray) -> void:
+	var dir := DirAccess.open(dir_path)
+	if dir == null:
+		return
+	dir.list_dir_begin()
+	var entry := dir.get_next()
+	while entry != "":
+		if not entry.begins_with("."):
+			var full := dir_path.path_join(entry)
+			if DirAccess.dir_exists_absolute(full):
+				_walk_all(full, result)
+			elif entry.get_extension() == DocumentIO.EXTENSION:
+				result.append(full)
+		entry = dir.get_next()
+	dir.list_dir_end()
+
+
 ## True if `dir_path` contains at least one .svgart file or non-dot subdirectory.
 static func _has_children(dir_path: String) -> bool:
 	var d := DirAccess.open(dir_path)

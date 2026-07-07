@@ -10,6 +10,7 @@ extends PanelContainer
 
 signal action_selected(btn: int)
 signal settings_requested
+signal atlas_export_requested
 signal add_options_requested(global_rect: Rect2)  ## right-click on Add -> open the shape picker
 signal canvas_size_requested(global_rect: Rect2)  ## click on Canvas Size -> open the size picker
 signal tile_grid_toggled(on: bool)                ## click on Tile Grid -> overlay on/off
@@ -34,7 +35,7 @@ const BTN_ACTION := {
 	Btn.LINE: ShortcutActions.TOOL_LINE,
 }
 
-enum MoreMenu { CANVAS_SIZE, SHORTCUTS }
+enum MoreMenu { CANVAS_SIZE, SHORTCUTS, ATLAS_EXPORT }
 
 var _group := ButtonGroup.new()
 var _buttons: Dictionary[int, Button] = {}
@@ -115,12 +116,13 @@ func _ready() -> void:
 
 	vb.add_child(HSeparator.new())
 	var gear := ToolButton.new()
-	gear.setup(ToolButton.Glyph.SETTINGS, "More", PackedStringArray(), "Canvas size · keyboard shortcuts")
+	gear.setup(ToolButton.Glyph.SETTINGS, "More", PackedStringArray(), "Canvas size · keyboard shortcuts · Atlas Export")
 	gear.toggle_mode = false  # momentary action, not a tool toggle (kept out of the ButtonGroup)
 	gear.pressed.connect(func() -> void: _open_more_menu(gear))
 	vb.add_child(gear)
 	_more_menu.add_item("Change canvas size…", MoreMenu.CANVAS_SIZE)
 	_more_menu.add_item("Keyboard shortcuts…", MoreMenu.SHORTCUTS)
+	_more_menu.add_item("Atlas Export…", MoreMenu.ATLAS_EXPORT)
 	_more_menu.id_pressed.connect(_on_more_menu_id_pressed)
 	add_child(_more_menu)
 
@@ -228,6 +230,8 @@ func _on_more_menu_id_pressed(id: int) -> void:
 			canvas_size_requested.emit(_more_anchor_rect)
 		MoreMenu.SHORTCUTS:
 			settings_requested.emit()
+		MoreMenu.ATLAS_EXPORT:
+			atlas_export_requested.emit()
 
 
 func _add(vb: Node, btn: int, glyph: int, label: String, keys: PackedStringArray, tip: String) -> void:

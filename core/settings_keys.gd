@@ -13,6 +13,7 @@ const SECTION_INPUT := &"input"               # keyboard bindings; keys are Shor
 const SECTION_TEXTURE := &"texture"
 const SECTION_BORDER := &"border"
 const SECTION_TAGS := &"tags"
+const SECTION_ATLAS := &"atlas"
 
 # --- editor -----------------------------------------------------------------
 const EDITOR_LAST_DOCUMENT := &"last_document"   # String — path of the last opened .svgart
@@ -55,6 +56,10 @@ const BORDER_LIBRARY_PATH := &"library_path"     # String — path to the border
 # --- tags ---------------------------------------------------------------------
 const TAG_SCHEMA_PATH := &"schema_path"          # String — path to the tag_schema.json
 
+# --- atlas ----------------------------------------------------------------------
+const ATLAS_TARGET_DIR := &"target_dir"          # String — output dir for atlas pages + manifest
+const ATLAS_PAGE_SIZE := &"page_size"            # int — max square atlas page dimension, px
+
 # --- Project defaults (not keys; convenience for getters) -------------------
 const DEFAULT_TARGET_DIR := "C:/Users/User/Documents/Godot/stronghold/assets"
 const DEFAULT_PROJECTS_DIR := "C:/Users/User/Documents/Godot/svg-editor/projects"
@@ -74,3 +79,5 @@ const DEFAULT_PREVIEW_RINGS := 0
 const DEFAULT_PREVIEW_SCALE := 1
 const DEFAULT_TEXTURE_PANEL_COLUMNS := 1          # list view
 const DEFAULT_TEXTURE_PANEL_SIZE := 2             # TexturePanel.Size.LARGE
+const DEFAULT_ATLAS_TARGET_DIR := "C:/Users/User/Documents/Godot/stronghold/assets/atlas"
+const DEFAULT_ATLAS_PAGE_SIZE := 4096

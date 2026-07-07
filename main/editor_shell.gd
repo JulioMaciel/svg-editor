@@ -72,6 +72,8 @@ var _preview: PreviewDock
 var _preview_renderer: GamePreviewRenderer
 var _tex_ws: TextureWorkspace  # owns the texture library/baker/graph-editing + both recipe docks
 var _border_ctl: BorderStylesController  # owns the border-style library/editing + the Borders dock
+var _atlas_export: AtlasExportCoordinator  # owns the Atlas Export batch pipeline + its dialog
+var _atlas_export_dialog: AtlasExportDialog
 var _color_popup: ColorEditPopup
 var _shape_picker: ShapePickerPopup
 var _canvas_size_popup: CanvasSizePopup
@@ -108,6 +110,7 @@ func _ready() -> void:
 	_setup_textures()
 	_setup_borders()
 	_setup_tags()
+	_setup_atlas_export()
 	_gradient_baker = GradientBaker.new()
 	_setup_preview()
 	_build_ui()
@@ -285,6 +288,10 @@ func _build_ui() -> void:
 	_settings_dialog.curved_faces_changed.connect(_on_curved_faces_changed)
 	_settings_dialog.shortcuts_requested.connect(_open_shortcuts)
 
+	_atlas_export_dialog = AtlasExportDialog.new()
+	add_child(_atlas_export_dialog)
+	_atlas_export.setup(_atlas_export_dialog, _tex_ws.library, _tag_ctl.schema)
+
 	_canvas.set_selection(_selection)
 	_canvas.cursor_moved.connect(_on_cursor_moved)
 	_canvas.view_changed.connect(_on_view_changed)
@@ -293,6 +300,7 @@ func _build_ui() -> void:
 
 	_toolbar.action_selected.connect(_on_toolbar)
 	_toolbar.settings_requested.connect(_open_settings)
+	_toolbar.atlas_export_requested.connect(_open_atlas_export)
 	_toolbar.add_options_requested.connect(_open_shape_picker)
 	_toolbar.canvas_size_requested.connect(_open_canvas_size_popup)
 	_toolbar.tile_grid_toggled.connect(_on_tile_grid_toggled)
@@ -637,6 +645,13 @@ func _setup_tags() -> void:
 	add_child(_tag_ctl)
 
 
+## Creates the AtlasExportCoordinator — full wiring (the dialog, built by _build_ui) happens later
+## via setup(). See CLAUDE.md "Atlas Export".
+func _setup_atlas_export() -> void:
+	_atlas_export = AtlasExportCoordinator.new()
+	add_child(_atlas_export)
+
+
 ## Starts the offscreen game-faithful preview renderer (see GamePreviewRenderer) that backs the
 ## Preview dock — built before _build_ui() so the dock's PreviewDock can wire its `rendered`
 ## signal as soon as it exists.
@@ -904,6 +919,14 @@ func _open_settings() -> void:
 		Settings.get_bool(SettingsKeys.SECTION_DEBUG, SettingsKeys.DEBUG_LOG_ENABLED, true),
 		_ctx.curve_snap,
 		_doc.curved_faces)
+
+
+## Atlas Export always re-reads every selected file fresh from disk via DocumentIO — flush any
+## pending autosave first, in case the active document is among the selection and has an edit
+## still sitting in the debounce window.
+func _open_atlas_export() -> void:
+	_save()
+	_atlas_export.open_dialog(_projects_dir())
 
 
 func _on_grid_cells_changed(v: int) -> void:

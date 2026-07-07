@@ -5,6 +5,66 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-06 — Atlas Export: multi-file variant baking into shared atlas pages + manifest
+
+New feature, discussed and planned with the user before implementation. Origin question: "why
+export both a final rendered atlas image AND a Godot shader — wasn't the shader just there to
+render Textures at runtime?" The resolution that unblocked the whole design: the runtime
+`ShaderCodegen.library_shader` marker-substitution shader and a texture atlas solve two
+*orthogonal* problems — procedural-pattern substitution vs. drawcall batching via a shared
+texture+material — not two steps of one pipeline. Once separated, the answer became: bake the
+procedural patterns into real pixels at export time (so the shipped atlas needs zero runtime
+shader) and pack everything into shared atlas pages (so the game can batch many sprites into far
+fewer drawcalls). Additive — the existing per-canvas `CanvasExporter`/`SvgExporter` SVG export and
+the runtime shader mechanism are untouched.
+
+Key precedent found and reused rather than reinvented: `features/game_preview_renderer.gd`
+(`GamePreviewRenderer._render`) already rasterizes a canvas via `Image.load_svg_from_string` and,
+when the texture library has recipes, re-runs the raster through `ShaderCodegen.library_shader` via
+an offscreen SubViewport/ShaderMaterial — 90% of "bake one canvas to final pixels" already existed.
+`features/canvas_baker.gd` (`CanvasBaker`) adapts that exact shape at the canvas's actual export
+resolution (`canvas_cells * px_per_cell`, not that renderer's own low-resolution preview-scale
+convention).
+
+Shipped: `documents/atlas_packer.gd` (`AtlasPacker` — pure shelf/row bin packer, `Item`/
+`Placement`/`Result`, descending-height sort, padding+edge-extend gutter per item to guard against
+texture-filter bleed, oversized items skipped rather than clipped) + `documents/atlas_writer.gd`
+(`AtlasWriter` — pure CPU `Image.blit_rect` page composition + PNG writing) +
+`documents/atlas_manifest.gd` (`AtlasManifest` — `atlas_manifest.json`, nests `VariantManifest`'s
+`{filename: tags}` shape one level deeper for multi-asset scope) + `main/atlas_export_coordinator.gd`
+(`AtlasExportCoordinator` — the first coordinator to load multiple `AssetDocument`s at once via
+`DocumentIO.open`, one per selected file, never touching the shell's own active document) +
+`ui/atlas_export_dialog.gd` (`AtlasExportDialog` — minimal-viable file/variant checklist + optional
+tag filter + page-size/target-dir footer). Small supporting extractions: `CanvasExporter
+.export_name` (factored out of `export_all` so both export paths share identical naming) and
+`ProjectBrowser.list_all_files` (a recursive-all sibling to the UI-scoped `list_tree`). Reachable
+via the toolbar's gear "More" menu (`ToolBar.MoreMenu.ATLAS_EXPORT`), alongside Canvas Size and
+Keyboard Shortcuts. Full design rationale in CLAUDE.md's new "Atlas Export" Standing decision.
+
+Two locked-in-advance decisions worth remembering: multiple size-capped atlas pages rather than one
+monolithic atlas (a naive "whole game, one drawcall" reading of "atlas" overclaims — GPU max
+texture dimension is a real ceiling; realistically it's one drawcall per page/material), and a JSON
+manifest rather than a generated `.gd` script (matches `VariantManifest`/`TextureExport`'s existing
+precedent — data stays data, inspectable and hot-reloadable).
+
+Test-writing gotcha hit (worth remembering for any future test touching a typed `Array` of a
+nested/inner class, e.g. `Array[AtlasPacker.Placement]`): `test_case.gd`'s `assert_empty`/
+`assert_not_empty` unconditionally stringify the container for their fallback failure message
+(`_s(container)` runs even when the assertion passes, since the message argument is built eagerly).
+`var_to_str` on an empty typed array whose element type is a nested class (declared via `class X
+extends RefCounted` inside another script, so it has no on-disk resource path of its own) throws
+"Failed to encode a path to a custom script for an array type" as a logged engine ERROR — the test
+still passes, but stderr is no longer clean. Fix: use `assert_size(container, 0)` instead of
+`assert_empty(container)` for any such typed-array container; `assert_size` only stringifies the
+int sizes, never the container itself.
+
+Also corrected a stale CLAUDE.md rule while writing `AtlasExportDialog`: "pre-build UI in `.tscn`
+scenes" was never actually followed — there are only two `.tscn` files in the whole project. Every
+dialog/panel here (`SettingsDialog`, `TagAssignPopup`, `FileSystemPanel`, ...) is code-built in
+`_ready()`. Rule text updated to match actual practice rather than aspiration.
+
+---
+
 ## 2026-07-06 — Variant tags: project-wide key/value vocabulary for exported SVG lookup
 
 New feature: tag each Variant (`DocumentCanvas`) with key/value pairs (facing: north, equip:

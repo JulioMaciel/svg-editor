@@ -9,16 +9,21 @@ extends RefCounted
 ## skipped entirely if no canvas in the document has any tags, so an untagged project exports
 ## identically to before this feature existed.
 
+## A canvas's export name: its own name if set, else — a single unnamed canvas being the common
+## non-variant case — the document's own name, else a generic "canvas_N" placeholder. Shared with
+## Atlas Export (AtlasExportCoordinator) so both export paths can never drift apart on naming.
+static func export_name(doc: AssetDocument, canvas: DocumentCanvas) -> String:
+	if not canvas.name.is_empty():
+		return canvas.name
+	var single := doc.canvases.size() == 1
+	return doc.name if single else ("canvas_%d" % (canvas.id + 1))
+
+
 static func export_all(doc: AssetDocument, target_dir: String) -> Dictionary:
 	var results: Dictionary = {}
 	var manifest: Dictionary = {}
-	var single := doc.canvases.size() == 1
 	for c in doc.canvases:
-		var name := c.name
-		if name.is_empty():
-			# A single unnamed canvas is the common non-variant case — keep the old single-asset
-			# behavior of exporting as the document's own name, not a generic placeholder.
-			name = doc.name if single else ("canvas_%d" % (c.id + 1))
+		var name := export_name(doc, c)
 		var wrapped := AssetDocument.wrap_canvas(c)
 		var path := target_dir.path_join(name + ".svg")
 		results[name] = SvgWriter.write(wrapped, path)

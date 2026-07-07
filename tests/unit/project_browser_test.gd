@@ -82,6 +82,32 @@ func test_list_tree_missing_dir() -> void:
 	assert_empty(rows)
 
 
+func test_list_all_files_finds_every_svgart_regardless_of_expansion() -> void:
+	_make_tree()
+	var files := ProjectBrowser.list_all_files(ROOT)
+	assert_size(files, 3)
+	assert_has(files, ROOT + "/a/x.svgart")
+	assert_has(files, ROOT + "/a/sub/deep.svgart")
+	assert_has(files, ROOT + "/b.svgart")
+
+
+func test_list_all_files_filters_non_svgart_and_dotfiles() -> void:
+	_make_tree()
+	var files := ProjectBrowser.list_all_files(ROOT)
+	for f: String in files:
+		assert_eq(f.get_extension(), "svgart")
+
+
+func test_list_all_files_empty_dir() -> void:
+	var files := ProjectBrowser.list_all_files(ROOT)
+	assert_size(files, 0)
+
+
+func test_list_all_files_missing_dir() -> void:
+	var files := ProjectBrowser.list_all_files("user://nonexistent_dir_xyz")
+	assert_size(files, 0)
+
+
 func test_rename_file() -> void:
 	_write(ROOT + "/old.svgart", "{}")
 	var new_path := ProjectBrowser.rename(ROOT + "/old.svgart", "new")
