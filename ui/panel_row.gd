@@ -40,6 +40,12 @@ func _trash_glyph_r() -> float:
 	return 6.0
 
 
+## Extra width reserved right of the trash column for a subclass's own right-side glyphs/badges
+## (e.g. VariantsPanel's tag chip+dot, TagsPanel's value badges) — 0.0 by default (no reservation).
+func _right_reserved_w() -> float:
+	return 0.0
+
+
 ## Whether double-click starts an inline rename (e.g. directories don't rename in place).
 func _rename_enabled() -> bool:
 	return true
@@ -84,7 +90,7 @@ func _draw() -> void:
 		var col := ThemeProvider.COLOR_TEXT_BRIGHT if _is_active else ThemeProvider.COLOR_TEXT
 		var font := get_theme_default_font()
 		if font != null:
-			var avail := size.x - _name_x() - TRASH_W - TRASH_MARGIN - 4.0
+			var avail := size.x - _name_x() - TRASH_W - TRASH_MARGIN - _right_reserved_w() - 4.0
 			draw_string(font, Vector2(_name_x(), mid_y + 5.0), _ellipsized(font, _name, avail, 13),
 				HORIZONTAL_ALIGNMENT_LEFT, avail, 13, col)
 
@@ -163,7 +169,7 @@ func begin_rename() -> void:
 		add_child(_edit)
 	var nx := _name_x() - 4.0
 	_edit.position = Vector2(nx, 1.0)
-	_edit.size = Vector2(size.x - nx - TRASH_W - TRASH_MARGIN, size.y - 2.0)
+	_edit.size = Vector2(size.x - nx - TRASH_W - TRASH_MARGIN - _right_reserved_w(), size.y - 2.0)
 	_edit.text = _name
 	_edit.visible = true
 	queue_redraw()

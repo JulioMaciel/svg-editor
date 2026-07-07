@@ -67,6 +67,28 @@ func test_values_for_unknown_key_is_empty() -> void:
 	assert_empty(s.values_for("missing"))
 
 
+func test_rename_value_updates_in_place() -> void:
+	var s := TagSchema.new()
+	s.add_key("facing")
+	s.add_value("facing", "north")
+	s.add_value("facing", "south")
+	assert_true(s.rename_value("facing", "north", "up"))
+	var values := Array(s.values_for("facing"))
+	assert_eq(values, ["up", "south"])
+
+
+func test_rename_value_rejects_missing_key_value_empty_or_duplicate() -> void:
+	var s := TagSchema.new()
+	s.add_key("facing")
+	s.add_value("facing", "north")
+	s.add_value("facing", "south")
+	assert_false(s.rename_value("missing", "north", "up"))
+	assert_false(s.rename_value("facing", "missing", "up"))
+	assert_false(s.rename_value("facing", "north", ""))
+	assert_false(s.rename_value("facing", "north", "south"))
+	assert_has(Array(s.values_for("facing")), "north")
+
+
 func test_json_round_trip() -> void:
 	var s := TagSchema.new()
 	s.add_key("facing")

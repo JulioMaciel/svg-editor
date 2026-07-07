@@ -15,3 +15,13 @@ Not started until explicitly discussed and planned. See `CLAUDE.md` for standing
   checklist popup toggling membership, plus an optional filter param on `TexturePanel.refresh`/
   `BordersPanel.refresh` for the Draw workspace (the Textures *workspace*'s node-graph editor should
   keep showing everything, since recipe authoring is still game-wide).
+- **Bulk/multi-canvas tag assignment.** Deferred during the 2026-07-07 Tags UX redesign (see
+  `CLAUDE.md` "Variant tags") — `VariantsPanel` has no multi-select machinery at all today (single
+  `_active_id`, no ctrl/shift range/toggle selection), and building real multi-select is a
+  substantial, orthogonal feature (mixed-value display when selected rows disagree, redefining what
+  delete/rename mean under multi-select). The inline "+ New value…" bridge added in that redesign
+  already closes the dominant real pain (a never-before-used value requiring a multi-popup round
+  trip); this would only help the smaller remaining case of assigning an *already-existing* value to
+  many variants at once. Future shape: multi-select emits an id array, `VariantsPanel.tags_requested`
+  opens `TagAssignPopup` in a "mixed" mode, and committing writes the key:value to every selected
+  canvas.

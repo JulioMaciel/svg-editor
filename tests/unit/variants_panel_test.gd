@@ -88,3 +88,19 @@ func test_file_tags_button_emits_file_tags_requested() -> void:
 	var file_tags_btn: Button = panel.get_child(panel.get_child_count() - 1)
 	file_tags_btn.pressed.emit()
 	assert_eq(got, [1])
+
+
+func test_right_reserved_w_grows_only_once_tagged() -> void:
+	var panel := VariantsPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.canvases[0].id
+	panel.refresh(doc, id)
+	var row: VariantsPanel._Row = panel._list.get_child(0)
+	var untagged_w := row._right_reserved_w()
+	assert_eq(untagged_w, VariantsPanel._Row.TAG_ICON_W)
+	doc.canvases[0].tags["facing"] = "north"
+	panel.refresh(doc, id)
+	await _await_frames()  # let the stale (queue_free()'d) row actually clear before re-fetching
+	row = panel._list.get_child(0)
+	assert_gt(row._right_reserved_w(), untagged_w)

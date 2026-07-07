@@ -27,3 +27,9 @@ func test_ellipsized_zero_avail_returns_empty() -> void:
 	_mount(row)
 	var font := row.get_theme_default_font()
 	assert_eq(row._ellipsized(font, "anything", 0.0, 13), "")
+
+
+func test_right_reserved_w_defaults_to_zero() -> void:
+	var row := PanelRow.new()
+	_mount(row)
+	assert_eq(row._right_reserved_w(), 0.0)

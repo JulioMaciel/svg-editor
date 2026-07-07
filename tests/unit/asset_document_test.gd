@@ -347,3 +347,15 @@ func test_rename_tag_key_also_migrates_file_level_tag() -> void:
 	assert_eq(doc.tags["direction"], "north")
 
 
+func test_rename_tag_value_migrates_matching_canvases_and_file_level_tag() -> void:
+	var doc := AssetDocument.new()
+	doc.tags["facing"] = "north"
+	doc.canvases[0].tags["facing"] = "north"
+	var second := doc.add_canvas("east")
+	second.tags["facing"] = "east"  # different value — must be left untouched
+	doc.rename_tag_value("facing", "north", "up")
+	assert_eq(doc.tags["facing"], "up")
+	assert_eq(doc.canvases[0].tags["facing"], "up")
+	assert_eq(second.tags["facing"], "east")
+
+

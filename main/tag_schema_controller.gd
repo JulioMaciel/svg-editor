@@ -11,6 +11,7 @@ extends Node
 signal key_removed(key: String)
 signal key_renamed(old_key: String, new_key: String)
 signal value_removed(key: String, value: String)
+signal value_renamed(key: String, old_value: String, new_value: String)
 
 var schema: TagSchema
 
@@ -34,6 +35,7 @@ func setup(panel: TagsPanel, popup_host: Node) -> void:
 	popup_host.add_child(_popup)
 	_popup.value_add_requested.connect(_on_value_add_requested)
 	_popup.value_delete_requested.connect(_on_value_delete_requested)
+	_popup.value_rename_requested.connect(_on_value_rename_requested)
 	panel.refresh(schema)
 	panel.key_edit_requested.connect(open_editor)
 	panel.key_delete_requested.connect(_on_key_delete_requested)
@@ -95,6 +97,29 @@ func _on_value_delete_requested(value: String) -> void:
 	_popup.refresh_values(schema.values_for(_editing_key))
 	_panel.refresh(schema)
 	value_removed.emit(_editing_key, value)
+
+
+## Adds `value` to `key`'s allowed values directly — the fast bridge from TagAssignPopup's own
+## inline "+ New value…" row, so assigning a brand-new value never requires leaving that popup.
+## Doesn't touch _editing_key — TagKeyEditPopup may not even be open right now — but keeps it in
+## sync if it happens to already be open on this same key.
+func add_value_for_key(key: String, value: String) -> bool:
+	if not schema.add_value(key, value):
+		return false
+	_saver.mark_dirty()
+	_panel.refresh(schema)
+	if _editing_key == key:
+		_popup.refresh_values(schema.values_for(key))
+	return true
+
+
+func _on_value_rename_requested(old_value: String, new_value: String) -> void:
+	if schema.rename_value(_editing_key, old_value, new_value):
+		_saver.mark_dirty()
+		_saver.flush()
+		value_renamed.emit(_editing_key, old_value, new_value)
+	_popup.refresh_values(schema.values_for(_editing_key))  # rolls back optimistic display on failure
+	_panel.refresh(schema)
 
 
 func _save_schema() -> bool:

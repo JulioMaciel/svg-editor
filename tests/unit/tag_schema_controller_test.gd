@@ -103,3 +103,50 @@ func test_delete_value_emits_signal_and_flushes_immediately() -> void:
 	assert_false(ctl.schema.values_for("facing").has("north"))
 	assert_eq(seen, [["facing", "north"]])
 	assert_true(FileAccess.file_exists(_TEST_PATH))
+
+
+func test_add_value_for_key_reflects_in_schema_and_refreshes_panel() -> void:
+	var s := _make()
+	var ctl: TagSchemaController = s["ctl"]
+	var panel: TagsPanel = s["panel"]
+	ctl.schema.add_key("facing")
+	assert_true(ctl.add_value_for_key("facing", "north"))
+	assert_has(Array(ctl.schema.values_for("facing")), "north")
+	assert_eq(panel._list.get_child_count(), 1)  # panel.refresh() ran
+
+
+func test_add_value_for_key_rejects_duplicate_without_side_effects() -> void:
+	var s := _make()
+	var ctl: TagSchemaController = s["ctl"]
+	ctl.schema.add_key("facing")
+	ctl.schema.add_value("facing", "north")
+	assert_false(ctl.add_value_for_key("facing", "north"))
+	assert_eq(ctl.schema.values_for("facing").size(), 1)
+
+
+func test_value_rename_requested_emits_signal_and_flushes_immediately() -> void:
+	var s := _make()
+	var ctl: TagSchemaController = s["ctl"]
+	ctl.schema.add_key("facing")
+	ctl.schema.add_value("facing", "north")
+	ctl.open_editor("facing")
+	var seen: Array = []
+	ctl.value_renamed.connect(func(key: String, old_value: String, new_value: String) -> void: seen.append([key, old_value, new_value]))
+	ctl._on_value_rename_requested("north", "up")
+	assert_has(Array(ctl.schema.values_for("facing")), "up")
+	assert_eq(seen, [["facing", "north", "up"]])
+	assert_true(FileAccess.file_exists(_TEST_PATH))
+
+
+func test_value_rename_requested_rejecting_duplicate_does_not_emit() -> void:
+	var s := _make()
+	var ctl: TagSchemaController = s["ctl"]
+	ctl.schema.add_key("facing")
+	ctl.schema.add_value("facing", "north")
+	ctl.schema.add_value("facing", "south")
+	ctl.open_editor("facing")
+	var seen: Array = []
+	ctl.value_renamed.connect(func(_k: String, _o: String, _n: String) -> void: seen.append(true))
+	ctl._on_value_rename_requested("north", "south")
+	assert_has(Array(ctl.schema.values_for("facing")), "north")
+	assert_empty(seen)

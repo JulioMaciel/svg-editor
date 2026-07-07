@@ -69,3 +69,18 @@ func test_new_key_button_emits_signal() -> void:
 	var new_btn: Button = panel.get_child(panel.get_child_count() - 1)
 	new_btn.pressed.emit()
 	assert_eq(got, [1])
+
+
+func test_right_reserved_w_reserves_space_for_placeholder_and_real_badges() -> void:
+	var panel := TagsPanel.new()
+	_mount(panel)
+	var schema := TagSchema.new()
+	schema.add_key("facing")
+	panel.refresh(schema)
+	var row: TagsPanel._Row = panel._list.get_child(0)
+	assert_gt(row._right_reserved_w(), 0.0)  # "no values" placeholder badge still reserves width
+	schema.add_value("facing", "north")
+	panel.refresh(schema)
+	await _await_frames()  # let the stale (queue_free()'d) row actually clear before re-fetching
+	row = panel._list.get_child(0)
+	assert_gt(row._right_reserved_w(), 0.0)

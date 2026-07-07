@@ -258,6 +258,7 @@ func _build_ui() -> void:
 	_tag_assign_popup = TagAssignPopup.new()
 	add_child(_tag_assign_popup)
 	_tag_assign_popup.value_assigned.connect(_on_tag_value_assigned)
+	_tag_assign_popup.new_value_requested.connect(_on_tag_new_value_requested)
 
 	_shape_picker = ShapePickerPopup.new()
 	add_child(_shape_picker)
@@ -406,6 +407,12 @@ func _build_draw_view() -> HBoxContainer:
 	_variants = VariantsPanel.new()
 	_variants.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right_vb.add_child(DockSection.new("Variants", _variants, false, true))
+	# Tags sits directly under Variants (not in the Textures column, where TagsPanel used to live) —
+	# tag assignment happens via a glyph on a Variants row, so the schema-management panel now lives
+	# right next to where that assignment actually happens. Expanded by default (was collapsed) —
+	# it's now central to the Variants workflow, not a secondary Textures-adjacent panel.
+	_tags = TagsPanel.new()
+	right_vb.add_child(DockSection.new("Tags", _tags, true))
 	_layers = LayersPanel.new()
 	_layers.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right_vb.add_child(DockSection.new("Layers", _layers, true, true))
@@ -427,8 +434,6 @@ func _build_draw_view() -> HBoxContainer:
 	var borders_section := DockSection.new("Borders", _borders, false)
 	_borders.active_name_changed.connect(borders_section.set_subtitle)
 	textures_vb.add_child(borders_section)
-	_tags = TagsPanel.new()
-	textures_vb.add_child(DockSection.new("Tags", _tags, false))
 	_palette = PalettePanel.new()
 	textures_vb.add_child(DockSection.new("Palette", _palette, false))
 
@@ -604,6 +609,7 @@ func _setup_tools() -> void:
 	_tag_ctl.key_removed.connect(_on_tag_key_removed)
 	_tag_ctl.key_renamed.connect(_on_tag_key_renamed)
 	_tag_ctl.value_removed.connect(_on_tag_value_removed)
+	_tag_ctl.value_renamed.connect(_on_tag_value_renamed)
 	_tools = ToolController.new(_ctx)
 	_tools.connect_canvas(_canvas)
 	_tools.changed.connect(_refresh_tool_ui)
@@ -1572,6 +1578,24 @@ func _on_tag_key_renamed(old_key: String, new_key: String) -> void:
 ## A TagSchema value was deleted — clear it from any canvas currently assigned that value.
 func _on_tag_value_removed(key: String, value: String) -> void:
 	_doc.strip_tag_value(key, value)
+	_doc_saver.mark_dirty()
+	_refresh_canvases()
+
+
+## TagAssignPopup's inline "+ New value…" bridge — adds `value` to `key`'s schema, then commits it
+## as the current assignment exactly like a normal dropdown pick, and refreshes the popup in place
+## (no repositioning) so the user never has to leave it. See CLAUDE.md "Variant tags".
+func _on_tag_new_value_requested(key: String, value: String) -> void:
+	if not _tag_ctl.add_value_for_key(key, value):
+		return  # duplicate/empty — TagSchema.add_value's own contract, silently ignored
+	_on_tag_value_assigned(key, value)
+	_tag_assign_popup.refresh()
+
+
+## A TagSchema value was renamed — migrate the assignment on every canvas/file using it (unlike
+## deleting a value, a rename must not orphan existing assignments).
+func _on_tag_value_renamed(key: String, old_value: String, new_value: String) -> void:
+	_doc.rename_tag_value(key, old_value, new_value)
 	_doc_saver.mark_dirty()
 	_refresh_canvases()
 

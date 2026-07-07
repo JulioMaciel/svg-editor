@@ -207,6 +207,18 @@ func rename_tag_key(old_key: String, new_key: String) -> void:
 			c.tags.erase(old_key)
 
 
+## Migrates `old_value` to `new_value` for `key` across the file-wide tags and every canvas's own
+## tags whose current value for `key` equals `old_value` — called when a TagSchema value is
+## renamed, so existing assignments follow the rename instead of being silently stripped (unlike
+## strip_tag_value, the previous only path for a value change, which deletes the assignment).
+func rename_tag_value(key: String, old_value: String, new_value: String) -> void:
+	if tags.get(key, "") == old_value:
+		tags[key] = new_value
+	for c in canvases:
+		if c.tags.get(key, "") == old_value:
+			c.tags[key] = new_value
+
+
 func to_json() -> Dictionary:
 	var canvases_json: Array = []
 	for c in canvases:

@@ -5,6 +5,47 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-07 — Variant Tags UX redesign: discoverability, assignment speed, visibility
+
+Discussed and planned with the user before implementation, targeting three concrete gaps found by
+re-reading the whole Tags feature end to end (see `CLAUDE.md` "Variant tags" for the full writeup):
+
+1. **Discoverability.** `TagsPanel`'s dock lived in the Textures column, collapsed by default — a
+   different screen region entirely from where assignment happens (`VariantsPanel` row glyph, in
+   `right_vb`). Moved `TagsPanel` into `right_vb`, directly under Variants, defaulting expanded.
+   Also: `VariantsPanel._Row`'s tag-glyph dot only drew when a canvas already had tags, leaving an
+   untagged row's live click target completely invisible — now always drawn (hollow when untagged,
+   filled once tagged).
+2. **Assignment speed.** Assigning a brand-new value required leaving `TagAssignPopup`, finding the
+   (collapsed, wrong-column) schema dock, adding the value there, then reopening the assign popup —
+   a 4-popup round trip for the single most common case. Added an inline "+ New value…" sentinel to
+   each key's dropdown that swaps to a `LineEdit` in place; committing calls the new
+   `TagSchemaController.add_value_for_key` and `TagAssignPopup.refresh()` (rebuilds rows without
+   repositioning the popup). Deliberately did *not* merge schema management into the assign popup —
+   kept the existing surface separation (same grounds as the Textured-Borders
+   texture-swatch-in-popup experiment cut 2026-07-04). Bulk/multi-canvas assignment stayed out of
+   scope — no multi-select machinery exists on `VariantsPanel` to build on, and this bridge already
+   kills the dominant real pain point; deferred shape logged in `TODO.md`.
+3. **Visibility.** Both `VariantsPanel` and `TagsPanel` rows were tooltip-only for their assigned
+   tags/allowed values. Added always-visible inline summaries reusing the existing
+   `ThemeProvider.COLOR_KEYCAP_BG`/`COLOR_KEYCAP_TEXT` keycap-badge idiom (no new theme colors): a
+   capped `key:value, key:value` chip on `VariantsPanel` rows, and up to 3 value badges + "+N"
+   overflow (or a dim "no values yet" placeholder) on `TagsPanel` rows. Added
+   `PanelRow._right_reserved_w()` so the shared name-ellipsis width calculation accounts for a
+   subclass's own right-side glyphs — this also fixed a pre-existing bug where `VariantsPanel`'s
+   20px tag-glyph column was never subtracted from the available name width.
+
+Also fixed a data-loss trap found while tracing the delete/rename cascades: renaming a tag *value*
+was delete-then-re-add only (`TagKeyEditPopup` had add+delete, no rename), and
+`AssetDocument.strip_tag_value` unconditionally erases the assignment everywhere it's used — so a
+value typo fix silently unassigned every variant using it, project-wide. Added a real migrating
+path mirroring key rename exactly: `TagSchema.rename_value`, `AssetDocument.rename_tag_value`,
+`TagSchemaController.value_renamed`/`_on_value_rename_requested`, and inline double-click-to-rename
+on `TagKeyEditPopup`'s value rows (Enter/blur commits, Escape cancels — mirrors `PanelRow
+.begin_rename`'s contract even though those rows are plain `HBoxContainer`s).
+
+---
+
 ## 2026-07-06 — Atlas Export: multi-file variant baking into shared atlas pages + manifest
 
 New feature, discussed and planned with the user before implementation. Origin question: "why

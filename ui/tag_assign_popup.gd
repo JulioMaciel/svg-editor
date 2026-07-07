@@ -7,16 +7,26 @@ extends PopupPanel
 ## "(none)" — picking it back just clears the canvas's own override, it doesn't delete the file-wide
 ## default); or opened for the file itself (`AssetDocument.tags`, no `inherited_tags` — nothing sits
 ## above the file level, so it's always a bare "(none)"). Read-only over the schema — no add/remove
-## key/value here, that's TagsPanel/TagKeyEditPopup's job. Every dropdown change commits
-## immediately — picking from a fixed enumeration needs no drag-preview/commit/cancel machinery,
-## unlike ColorEditPopup/LayerOpacityPopup. Solid opaque background comes from ThemeProvider
+## key/value here, that's TagsPanel/TagKeyEditPopup's job — with one narrow bridge: each key's
+## dropdown carries a trailing "+ New value…" sentinel item. Picking it swaps that row's dropdown
+## for a LineEdit in place; submitting emits new_value_requested instead of value_assigned, so the
+## shell can add the value to the schema and commit the assignment without this popup ever closing
+## — this only ever adds a *value* to an *existing* key, never a new key, keeping key creation
+## exclusively TagsPanel's job. Every dropdown change (bar the sentinel) commits immediately —
+## picking from a fixed enumeration needs no drag-preview/commit/cancel machinery, unlike
+## ColorEditPopup/LayerOpacityPopup. Solid opaque background comes from ThemeProvider
 ## .make_theme()'s shared PopupPanel stylebox.
 
 signal value_assigned(key: String, value: String)  # value == "" means "(none)"/"(inherit)" was picked
+signal new_value_requested(key: String, value: String)
 
 const NONE_LABEL := "(none)"
+const ADD_VALUE_LABEL := "+ New value…"
 
 var _list := VBoxContainer.new()
+var _schema: TagSchema
+var _current_tags: Dictionary = {}
+var _inherited_tags: Dictionary = {}
 
 
 func _ready() -> void:
@@ -34,9 +44,24 @@ func _ready() -> void:
 ## option as "(inherit: <value>)" instead — pass the document's file-wide tags when editing a
 ## canvas's own tags; leave empty when editing the file-wide tags themselves.
 func edit(schema: TagSchema, current_tags: Dictionary, at: Vector2 = Vector2(-1, -1), inherited_tags: Dictionary = {}) -> void:
+	_schema = schema
+	_current_tags = current_tags
+	_inherited_tags = inherited_tags
+	_rebuild_rows()
+	_popup_sized(at, _schema.keys().size())
+
+
+## Rebuilds the row list from the current schema/tags in place, without repositioning or resizing
+## the popup — called after the inline "+ New value…" bridge adds a value, so the popup doesn't
+## jump while the user is mid-assignment. `edit()` itself repositions; this doesn't.
+func refresh() -> void:
+	_rebuild_rows()
+
+
+func _rebuild_rows() -> void:
 	for c in _list.get_children():
 		c.queue_free()
-	var keys := schema.keys()
+	var keys := _schema.keys()
 	if keys.is_empty():
 		var lbl := Label.new()
 		lbl.text = "No tag keys defined yet — add one in the Tags panel."
@@ -45,10 +70,9 @@ func edit(schema: TagSchema, current_tags: Dictionary, at: Vector2 = Vector2(-1,
 	else:
 		for key in keys:
 			var none_label := NONE_LABEL
-			if inherited_tags.has(key):
-				none_label = "(inherit: %s)" % String(inherited_tags[key])
-			_list.add_child(_make_row(key, schema.values_for(key), String(current_tags.get(key, "")), none_label))
-	_popup_sized(at, keys.size())
+			if _inherited_tags.has(key):
+				none_label = "(inherit: %s)" % String(_inherited_tags[key])
+			_list.add_child(_make_row(key, _schema.values_for(key), String(_current_tags.get(key, "")), none_label))
 
 
 func _make_row(key: String, values: PackedStringArray, current: String, none_label: String) -> HBoxContainer:
@@ -68,12 +92,51 @@ func _make_row(key: String, values: PackedStringArray, current: String, none_lab
 		opt.set_item_metadata(idx, value)
 		if value == current:
 			selected_idx = idx
+	opt.add_item(ADD_VALUE_LABEL)
+	var add_idx := opt.item_count - 1
 	opt.select(selected_idx)
-	opt.item_selected.connect(func(_idx: int) -> void:
-		value_assigned.emit(key, String(opt.get_item_metadata(opt.selected))))
+	opt.item_selected.connect(func(idx: int) -> void:
+		if idx == add_idx:
+			_begin_inline_add(row, opt, key, selected_idx)
+		else:
+			value_assigned.emit(key, String(opt.get_item_metadata(opt.selected))))
 	opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(opt)
 	return row
+
+
+## Swaps `opt` for an inline LineEdit so a brand-new value can be added without leaving this popup
+## (see class doc). Submitting emits new_value_requested; empty submit/blur/Escape restores `opt`
+## to `revert_idx` (its selection before "+ New value…" was picked) — a plain cancel.
+func _begin_inline_add(row: HBoxContainer, opt: OptionButton, key: String, revert_idx: int) -> void:
+	opt.visible = false
+	var edit := LineEdit.new()
+	edit.placeholder_text = "New value…"
+	edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var cancelled := false
+	var done := false
+	var end_add := func(t: String) -> void:
+		if done or not is_instance_valid(edit):
+			return
+		done = true
+		var trimmed := t.strip_edges()
+		if not cancelled and not trimmed.is_empty():
+			new_value_requested.emit(key, trimmed)  # success rebuilds the whole list via refresh()
+		else:
+			edit.queue_free()
+			if is_instance_valid(opt):  # sibling may already be torn down if this fires during a cascading free
+				opt.select(revert_idx)
+				opt.visible = true
+	edit.text_submitted.connect(func(t: String) -> void: end_add.call(t))
+	edit.focus_exited.connect(func() -> void: end_add.call(edit.text))
+	edit.gui_input.connect(func(e: InputEvent) -> void:
+		if e is InputEventKey:
+			var k := e as InputEventKey
+			if k.pressed and k.keycode == KEY_ESCAPE:
+				cancelled = true
+				edit.release_focus())
+	row.add_child(edit)
+	edit.grab_focus()
 
 
 func _popup_sized(at: Vector2, row_count: int) -> void:

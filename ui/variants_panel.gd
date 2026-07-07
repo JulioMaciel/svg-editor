@@ -10,10 +10,14 @@ extends VBoxContainer
 ## domain model still calls DocumentCanvas — see CLAUDE.md "Multi-canvas assets".)
 ##
 ## Each row also carries a small tag-glyph hit-rect (see CLAUDE.md "Variant tags") — clicking it
-## opens TagAssignPopup for that variant's DocumentCanvas.tags; the row's tooltip lists the current
-## assignment. Tags never fold into `_name`/rename (that would corrupt the variant's actual name).
-## The footer's "File Tags…" button opens the same popup for the whole file's AssetDocument.tags —
-## file-wide defaults every variant inherits unless it sets its own value for the same key.
+## opens TagAssignPopup for that variant's DocumentCanvas.tags. The dot is always drawn (hollow when
+## untagged, filled once tagged — same "always draw, vary the fill" idiom as PalettePanel's swatch)
+## so the click target reads as an affordance even on an untagged row; when tagged, a compact
+## "key:value, key:value" chip sits immediately left of it, with the full untruncated list still in
+## the row's tooltip. Tags never fold into `_name`/rename (that would corrupt the variant's actual
+## name). The footer's "File Tags…" button opens the same popup for the whole file's
+## AssetDocument.tags — file-wide defaults every variant inherits unless it sets its own value for
+## the same key.
 
 signal add_requested
 signal delete_requested(id: int)
@@ -85,6 +89,10 @@ class _Row extends PanelRow:
 	signal tag_pressed(at: Vector2)
 
 	const TAG_ICON_W := 20.0
+	const CHIP_MAX_W := 96.0
+	const CHIP_PAD := 6.0
+	const CHIP_GAP := 4.0
+	const CHIP_FONT_SIZE := 10
 
 	var canvas_id := -1
 	var _tags: Dictionary = {}
@@ -101,13 +109,45 @@ class _Row extends PanelRow:
 		var col := ThemeProvider.COLOR_TEXT
 		var r := 6.0
 		draw_rect(Rect2(8.0 - r * 0.9, mid_y - r * 0.7, r * 1.8, r * 1.4), col, false, 1.2)
-		if not _tags.is_empty():
-			var parts := PackedStringArray()
-			for key in _tags:
-				parts.append("%s:%s" % [key, _tags[key]])
-			tooltip_text = "%s\n%s" % [_name, ", ".join(parts)]
-			var tc := Vector2(size.x - TRASH_W - TRASH_MARGIN - TAG_ICON_W * 0.5, mid_y)
-			draw_arc(tc, 3.5, 0.0, TAU, 12, ThemeProvider.COLOR_ACCENT, 2.0)
+
+		var dot_c := Vector2(size.x - TRASH_W - TRASH_MARGIN - TAG_ICON_W * 0.5, mid_y)
+		if _tags.is_empty():
+			draw_arc(dot_c, 3.5, 0.0, TAU, 12, ThemeProvider.COLOR_TEXT, 1.2)
+			return
+		tooltip_text = "%s\n%s" % [_name, _tag_summary()]
+		draw_circle(dot_c, 3.5, ThemeProvider.COLOR_ACCENT)
+		var font := get_theme_default_font()
+		if font == null:
+			return
+		var w := _chip_width(font)
+		var fit := _ellipsized(font, _tag_summary(), CHIP_MAX_W - CHIP_PAD * 2.0, CHIP_FONT_SIZE)
+		var rect := Rect2(dot_c.x - TAG_ICON_W * 0.5 - CHIP_GAP - w, mid_y - 9.0, w, 18.0)
+		draw_rect(rect, ThemeProvider.COLOR_KEYCAP_BG, true)
+		draw_string(font, Vector2(rect.position.x + CHIP_PAD, mid_y + 4.0), fit,
+			HORIZONTAL_ALIGNMENT_LEFT, -1, CHIP_FONT_SIZE, ThemeProvider.COLOR_KEYCAP_TEXT)
+
+
+	func _tag_summary() -> String:
+		if _tags.is_empty():
+			return ""
+		var parts := PackedStringArray()
+		for key in _tags:
+			parts.append("%s:%s" % [key, _tags[key]])
+		return ", ".join(parts)
+
+
+	## Measured+padded pixel width of the tag chip, capped at CHIP_MAX_W — 0.0 when untagged.
+	func _chip_width(font: Font) -> float:
+		if _tags.is_empty() or font == null:
+			return 0.0
+		var fit := _ellipsized(font, _tag_summary(), CHIP_MAX_W - CHIP_PAD * 2.0, CHIP_FONT_SIZE)
+		return font.get_string_size(fit, HORIZONTAL_ALIGNMENT_LEFT, -1, CHIP_FONT_SIZE).x + CHIP_PAD * 2.0
+
+
+	func _right_reserved_w() -> float:
+		if _tags.is_empty():
+			return TAG_ICON_W
+		return TAG_ICON_W + CHIP_GAP + _chip_width(get_theme_default_font())
 
 
 	func _tag_rect() -> Rect2:

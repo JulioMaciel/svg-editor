@@ -31,6 +31,20 @@ func rename_key(old_key: String, new_key: String) -> bool:
 	return true
 
 
+## Renames `key`'s allowed value `old_value` to `new_value`, keeping its position. False (no-op) if
+## `key`/`old_value` doesn't exist, or `new_value` is empty/already an allowed value for `key`.
+func rename_value(key: String, old_value: String, new_value: String) -> bool:
+	if not _keys.has(key) or new_value.is_empty() or new_value == old_value:
+		return false
+	var values := _keys[key]
+	var idx := values.find(old_value)
+	if idx == -1 or values.has(new_value):
+		return false
+	values[idx] = new_value
+	_keys[key] = values
+	return true
+
+
 func has_key(key: String) -> bool:
 	return _keys.has(key)
 
