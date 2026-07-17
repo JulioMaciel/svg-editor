@@ -1,13 +1,13 @@
-class_name MosaicGrid
+class_name ShaderTileGrid
 extends RefCounted
-## A small tileable chunk of MosaicCells (see CLAUDE.md "Mosaic Tiles" plan) — the game's TileMap
+## A small tileable chunk of ShaderTileCells (see CLAUDE.md "Shader Tiles" plan) — the game's TileMap
 ## repeats this chunk across the world, so neighbor lookups wrap (`wrapped_cell`) rather than
 ## clamp: a shape near one edge must blend seamlessly with the shape near the opposite edge.
 ## Row-major flat storage; cells default to `Shape.NONE` (empty).
 
 var width: int
 var height: int
-var _cells: Array[MosaicCell] = []
+var _cells: Array[ShaderTileCell] = []
 
 
 func _init(p_width: int = 8, p_height: int = 8) -> void:
@@ -15,7 +15,7 @@ func _init(p_width: int = 8, p_height: int = 8) -> void:
 	height = maxi(1, p_height)
 	_cells.resize(width * height)
 	for i in _cells.size():
-		_cells[i] = MosaicCell.new()
+		_cells[i] = ShaderTileCell.new()
 
 
 func _index(x: int, y: int) -> int:
@@ -26,24 +26,24 @@ func in_bounds(x: int, y: int) -> bool:
 	return x >= 0 and x < width and y >= 0 and y < height
 
 
-func cell(x: int, y: int) -> MosaicCell:
+func cell(x: int, y: int) -> ShaderTileCell:
 	return _cells[_index(x, y)]
 
 
-func set_cell(x: int, y: int, c: MosaicCell) -> void:
+func set_cell(x: int, y: int, c: ShaderTileCell) -> void:
 	_cells[_index(x, y)] = c
 
 
 ## Wraps (x, y) into the grid before reading — used for neighbor sampling so a blob shape reads as
 ## seamless when the chunk repeats edge-to-edge.
-func wrapped_cell(x: int, y: int) -> MosaicCell:
+func wrapped_cell(x: int, y: int) -> ShaderTileCell:
 	var wx := ((x % width) + width) % width
 	var wy := ((y % height) + height) % height
 	return _cells[_index(wx, wy)]
 
 
-## Encodes every cell's shape texel (see MosaicCell) into a `width`x`height` RGBA8 Image — the
-## control texture MosaicBaker/MosaicExport feed into MosaicShaderCodegen's shader as `shape_tex`.
+## Encodes every cell's shape texel (see ShaderTileCell) into a `width`x`height` RGBA8 Image — the
+## control texture ShaderTileBaker/ShaderTileExport feed into ShaderTileCodegen's shader as `shape_tex`.
 func to_shape_image() -> Image:
 	var img := Image.create(width, height, false, Image.FORMAT_RGBA8)
 	for y in height:
@@ -68,11 +68,11 @@ func to_json() -> Dictionary:
 	return {"version": 1, "width": width, "height": height, "cells": items}
 
 
-static func from_json(d: Dictionary) -> MosaicGrid:
+static func from_json(d: Dictionary) -> ShaderTileGrid:
 	var w := int(d.get("width", 8))
 	var h := int(d.get("height", 8))
-	var grid := MosaicGrid.new(w, h)
+	var grid := ShaderTileGrid.new(w, h)
 	var items: Array = d.get("cells", [])
 	for i in mini(items.size(), grid._cells.size()):
-		grid._cells[i] = MosaicCell.from_json(items[i])
+		grid._cells[i] = ShaderTileCell.from_json(items[i])
 	return grid

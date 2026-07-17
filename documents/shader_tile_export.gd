@@ -1,27 +1,27 @@
-class_name MosaicExport
+class_name ShaderTileExport
 extends RefCounted
-## Writes the game-side Mosaic Tiles contract to `dir` (see CLAUDE.md "Mosaic Tiles" plan): one
-## shared `mosaic.gdshader` (MosaicShaderCodegen.mosaic_shader) plus one shape/color control-texture
-## PNG pair per authored MosaicAsset, plus `mosaic_registry.json` — the schema doc the game's own
+## Writes the game-side Shader Tiles contract to `dir` (see CLAUDE.md "Shader Tiles" plan): one
+## shared `shader_tile.gdshader` (ShaderTileCodegen.tile_shader) plus one shape/color control-texture
+## PNG pair per authored ShaderTileAsset, plus `shader_tile_registry.json` — the schema doc the game's own
 ## runtime-mutation code must stay byte-compatible with (channel meanings, quantization,
 ## MAX_RADIUS_CELLS, per-asset filenames/dims). Mirrors TextureExport's shader+registry pairing;
-## pure string/image building lives in MosaicShaderCodegen/MosaicGrid, this is the only file-IO
+## pure string/image building lives in ShaderTileCodegen/ShaderTileGrid, this is the only file-IO
 ## part.
 
-const SHADER_FILENAME := "mosaic.gdshader"
-const REGISTRY_FILENAME := "mosaic_registry.json"
+const SHADER_FILENAME := "shader_tile.gdshader"
+const REGISTRY_FILENAME := "shader_tile_registry.json"
 
 
-static func write(mosaic_library: MosaicLibrary, texture_library: TextureLibrary, dir: String) -> Error:
+static func write(shader_tile_library: ShaderTileLibrary, texture_library: TextureLibrary, dir: String) -> Error:
 	if not dir.is_empty() and not DirAccess.dir_exists_absolute(dir):
 		var mk_err := DirAccess.make_dir_recursive_absolute(dir)
 		if mk_err != OK:
 			return mk_err
-	var shader_err := _write_text(dir.path_join(SHADER_FILENAME), MosaicShaderCodegen.mosaic_shader(texture_library))
+	var shader_err := _write_text(dir.path_join(SHADER_FILENAME), ShaderTileCodegen.tile_shader(texture_library))
 	if shader_err != OK:
 		return shader_err
 	var assets_json: Array = []
-	for asset in mosaic_library.assets():
+	for asset in shader_tile_library.assets():
 		var slug := _slug(asset.name)
 		var shape_file := "%d_%s_shape.png" % [asset.id, slug]
 		var color_file := "%d_%s_color.png" % [asset.id, slug]
@@ -47,11 +47,11 @@ static func _registry_json(assets_json: Array) -> Dictionary:
 		"version": 1,
 		"shader": SHADER_FILENAME,
 		"assets": assets_json,
-		# Byte-for-byte contract MosaicCell.encode_shape_texel/encode_color_texel implement — a
+		# Byte-for-byte contract ShaderTileCell.encode_shape_texel/encode_color_texel implement — a
 		# runtime write into shape_tex/color_tex must follow this exactly to stay in sync with what
-		# mosaic.gdshader decodes.
+		# shader_tile.gdshader decodes.
 		"encoding": {
-			"max_radius_cells": MosaicCell.MAX_RADIUS_CELLS,
+			"max_radius_cells": ShaderTileCell.MAX_RADIUS_CELLS,
 			"shape_texel": {
 				"r": "shape_id / 255.0 (0=none, 1=square, 2=rect, 3=circle)",
 				"g": "size_x, 0..1 (radius_x = size_x * max_radius_cells, in grid cells)",

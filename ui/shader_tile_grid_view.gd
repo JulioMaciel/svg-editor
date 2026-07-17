@@ -1,11 +1,11 @@
-class_name MosaicGridView
+class_name ShaderTileGridView
 extends VBoxContainer
-## Authoring surface for one MosaicAsset (see CLAUDE.md "Mosaic Tiles" plan): a brush row (shape/
+## Authoring surface for one ShaderTileAsset (see CLAUDE.md "Shader Tiles" plan): a brush row (shape/
 ## size/rotation/color-or-recipe) over a paint area that shows the *actual shader-rendered* live
-## preview (pushed in by MosaicWorkspace via `set_preview_texture` once MosaicBaker finishes an
+## preview (pushed in by ShaderTileWorkspace via `set_preview_texture` once ShaderTileBaker finishes an
 ## offscreen bake) with a thin grid-line overlay so cells stay clickable — never raw unrendered cell
 ## data, so what you paint always matches what the shader will draw. Pure UI: owns no
-## MosaicBaker/library/History itself, just the live `_asset.grid` object it mutates in place
+## ShaderTileBaker/library/History itself, just the live `_asset.grid` object it mutates in place
 ## (mirrors TextureGraphEditor mutating the live TextureRecipe with no clone/Save step). Emits
 ## `about_to_change` synchronously right before each mutation (so a listener can snapshot the
 ## pre-edit grid for undo — mirrors `ToolContext.begin_change()`'s "push before mutating" contract,
@@ -17,7 +17,7 @@ signal changed(asset_id: int)
 
 const CELL_PX := 32
 
-var _asset: MosaicAsset
+var _asset: ShaderTileAsset
 var _paint_area: _PaintArea
 var _shape_option := OptionButton.new()
 var _size_x_spin := SpinBox.new()
@@ -26,7 +26,7 @@ var _rotation_spin := SpinBox.new()
 var _color_btn := ColorPickerButton.new()
 var _recipe_option := OptionButton.new()
 
-var _brush_shape: int = MosaicCell.Shape.SQUARE
+var _brush_shape: int = ShaderTileCell.Shape.SQUARE
 var _brush_color: Color = Color.WHITE
 var _brush_recipe_id: int = -1
 
@@ -37,8 +37,8 @@ func _ready() -> void:
 	var brush_row := HBoxContainer.new()
 	brush_row.add_theme_constant_override("separation", 6)
 
-	for s in [["None", MosaicCell.Shape.NONE], ["Square", MosaicCell.Shape.SQUARE],
-			["Rect", MosaicCell.Shape.RECT], ["Circle", MosaicCell.Shape.CIRCLE]]:
+	for s in [["None", ShaderTileCell.Shape.NONE], ["Square", ShaderTileCell.Shape.SQUARE],
+			["Rect", ShaderTileCell.Shape.RECT], ["Circle", ShaderTileCell.Shape.CIRCLE]]:
 		_shape_option.add_item(s[0], s[1])
 	_shape_option.select(_shape_option.get_item_index(_brush_shape))
 	_shape_option.item_selected.connect(func(_i: int) -> void: _brush_shape = _shape_option.get_selected_id())
@@ -91,7 +91,7 @@ func _setup_unit_spin(spin: SpinBox, default: float) -> void:
 
 ## Loads `asset` for editing — the view mutates its grid live (see class doc). Preview stays blank
 ## until the workspace's first bake lands via `set_preview_texture`.
-func load_asset(asset: MosaicAsset) -> void:
+func load_asset(asset: ShaderTileAsset) -> void:
 	_asset = asset
 	_paint_area.set_dims(asset.grid.width, asset.grid.height)
 	_paint_area.set_texture(null)
@@ -118,7 +118,7 @@ func set_texture_library(library: TextureLibrary) -> void:
 	_brush_recipe_id = _recipe_option.get_selected_id()
 
 
-## Pushes a freshly baked preview texture in (MosaicWorkspace, once MosaicBaker finishes).
+## Pushes a freshly baked preview texture in (ShaderTileWorkspace, once ShaderTileBaker finishes).
 func set_preview_texture(t: Texture2D) -> void:
 	_paint_area.set_texture(t)
 
@@ -127,7 +127,7 @@ func _on_cell_clicked(x: int, y: int) -> void:
 	if _asset == null:
 		return
 	about_to_change.emit(_asset.id)
-	var cell := MosaicCell.new(_brush_shape, _size_x_spin.value, _size_y_spin.value,
+	var cell := ShaderTileCell.new(_brush_shape, _size_x_spin.value, _size_y_spin.value,
 		_rotation_spin.value, _brush_color, _brush_recipe_id)
 	_asset.grid.set_cell(x, y, cell)
 	changed.emit(_asset.id)
@@ -137,7 +137,7 @@ func _on_cell_right_clicked(x: int, y: int) -> void:
 	if _asset == null:
 		return
 	about_to_change.emit(_asset.id)
-	_asset.grid.set_cell(x, y, MosaicCell.new())  # NONE — quick erase without swapping the brush
+	_asset.grid.set_cell(x, y, ShaderTileCell.new())  # NONE — quick erase without swapping the brush
 	changed.emit(_asset.id)
 
 

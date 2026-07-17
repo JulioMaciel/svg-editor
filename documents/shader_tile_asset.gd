@@ -1,25 +1,25 @@
-class_name MosaicAsset
+class_name ShaderTileAsset
 extends RefCounted
-## One named, authored Mosaic Tiles chunk (see CLAUDE.md "Mosaic Tiles"): a stable int id, display
-## name, and its MosaicGrid. Mirrors TextureRecipe's shape (id/name + one payload object). Plain
+## One named, authored Shader Tiles chunk (see CLAUDE.md "Shader Tiles"): a stable int id, display
+## name, and its ShaderTileGrid. Mirrors TextureRecipe's shape (id/name + one payload object). Plain
 ## data + JSON.
 
 var id: int
 var name: String
-var grid: MosaicGrid
+var grid: ShaderTileGrid
 
 
-func _init(p_id: int = 0, p_name: String = "", p_grid: MosaicGrid = null) -> void:
+func _init(p_id: int = 0, p_name: String = "", p_grid: ShaderTileGrid = null) -> void:
 	id = p_id
 	name = p_name
-	grid = p_grid if p_grid != null else MosaicGrid.new()
+	grid = p_grid if p_grid != null else ShaderTileGrid.new()
 
 
 func to_json() -> Dictionary:
 	return {"id": id, "name": name, "grid": grid.to_json()}
 
 
-static func from_json(d: Dictionary) -> MosaicAsset:
-	var a := MosaicAsset.new(int(d.get("id", 0)), String(d.get("name", "")))
-	a.grid = MosaicGrid.from_json(d.get("grid", {}))
+static func from_json(d: Dictionary) -> ShaderTileAsset:
+	var a := ShaderTileAsset.new(int(d.get("id", 0)), String(d.get("name", "")))
+	a.grid = ShaderTileGrid.from_json(d.get("grid", {}))
 	return a

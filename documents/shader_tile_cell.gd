@@ -1,13 +1,13 @@
-class_name MosaicCell
+class_name ShaderTileCell
 extends RefCounted
-## One cell of a MosaicGrid: a shape id, an independent x/y size (fraction of MAX_RADIUS_CELLS,
+## One cell of a ShaderTileGrid: a shape id, an independent x/y size (fraction of MAX_RADIUS_CELLS,
 ## so a circle/square use size_x as their radius and a rect uses size_x/size_y as half-extents),
 ## a rotation (0..1 turns), and either a flat color or a linked TextureLibrary recipe id (-1:
 ## unlinked/flat, mirrors EdgeData.style / FaceData.palette_color_id's resolved-cache convention).
-## See CLAUDE.md "Mosaic Tiles" plan for the full design. Plain data + RGBA-texel encode/decode —
-## MosaicShaderCodegen's shader decodes the exact same layout from the exported control texture.
+## See CLAUDE.md "Shader Tiles" plan for the full design. Plain data + RGBA-texel encode/decode —
+## ShaderTileCodegen's shader decodes the exact same layout from the exported control texture.
 ##
-## Encoding is two texels per cell (kept as two Colors here; MosaicGrid packs them into the actual
+## Encoding is two texels per cell (kept as two Colors here; ShaderTileGrid packs them into the actual
 ## control-texture Image): the "shape" texel is {r: shape_id/255, g: size_x, b: size_y,
 ## a: rotation}; the "color" texel is {r,g,b: flat color, a: 0} when unlinked, or
 ## {r: recipe_id/255, g:0, b:0, a: 1} when linked to a recipe — the color texel's alpha is the
@@ -18,7 +18,7 @@ extends RefCounted
 
 enum Shape { NONE, SQUARE, RECT, CIRCLE }
 
-## Perf guardrail (see CLAUDE.md "Mosaic Tiles" — keeps a 3x3 neighbor sample sufficient for any
+## Perf guardrail (see CLAUDE.md "Shader Tiles" — keeps a 3x3 neighbor sample sufficient for any
 ## shape's blob radius): size_x/size_y of 1.0 decodes to this many grid cells.
 const MAX_RADIUS_CELLS := 1.5
 
@@ -54,8 +54,8 @@ func encode_color_texel() -> Color:
 	return Color(_quantize(float(recipe_id) / 255.0), 0.0, 0.0, 1.0)
 
 
-static func decode(shape_texel: Color, color_texel: Color) -> MosaicCell:
-	var cell := MosaicCell.new()
+static func decode(shape_texel: Color, color_texel: Color) -> ShaderTileCell:
+	var cell := ShaderTileCell.new()
 	cell.shape = roundi(shape_texel.r * 255.0)
 	cell.size_x = shape_texel.g
 	cell.size_y = shape_texel.b
@@ -86,8 +86,8 @@ func to_json() -> Dictionary:
 	return d
 
 
-static func from_json(d: Dictionary) -> MosaicCell:
-	var cell := MosaicCell.new(
+static func from_json(d: Dictionary) -> ShaderTileCell:
+	var cell := ShaderTileCell.new(
 		int(d.get("shape", Shape.NONE)),
 		float(d.get("size_x", 0.5)),
 		float(d.get("size_y", 0.5)),

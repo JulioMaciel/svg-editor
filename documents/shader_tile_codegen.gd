@@ -1,29 +1,29 @@
-class_name MosaicShaderCodegen
+class_name ShaderTileCodegen
 extends RefCounted
-## Pure GLSL generator for Mosaic Tiles (see CLAUDE.md "Mosaic Tiles" plan) — one shared
-## `canvas_item` shader (`mosaic_shader`) that turns a small per-chunk pair of control textures
-## (MosaicGrid.to_json's two-texel-per-cell encoding — see MosaicCell) into real deformed
+## Pure GLSL generator for Shader Tiles (see CLAUDE.md "Shader Tiles" plan) — one shared
+## `canvas_item` shader (`tile_shader`) that turns a small per-chunk pair of control textures
+## (ShaderTileGrid.to_json's two-texel-per-cell encoding — see ShaderTileCell) into real deformed
 ## square/rect/circle shapes at render time, magnified far beyond the control texture's own pixel
 ## size. Reuses `ShaderCodegen.recipe_function` unchanged for a cell linked to a TextureLibrary
 ## recipe (same "one procedural function per recipe" convention as the marker-match shader), rather
 ## than duplicating graph->GLSL emission.
 ##
 ## Every formula here (`sdf_rect`/`sdf_circle`/`_rotate`/`smooth_union`) is a direct GLSL port of
-## `MosaicSdf`'s GDScript reference implementation, kept line-for-line equivalent on purpose so a
+## `ShaderTileSdf`'s GDScript reference implementation, kept line-for-line equivalent on purpose so a
 ## mismatch between the two is a copy-paste bug, not two independently-derived formulas drifting
-## apart. `MosaicCell.MAX_RADIUS_CELLS` is inlined as a GLSL literal for the same reason.
+## apart. `ShaderTileCell.MAX_RADIUS_CELLS` is inlined as a GLSL literal for the same reason.
 ##
-## Neighbor sampling is a fixed 3x3 window (matches `MosaicSdf`'s own reference usage) with integer
+## Neighbor sampling is a fixed 3x3 window (matches `ShaderTileSdf`'s own reference usage) with integer
 ## cell-index wraparound (`mod`), so a chunk tiles seamlessly when the game's TileMap repeats it —
-## see MosaicGrid.wrapped_cell for the GDScript-side equivalent.
+## see ShaderTileGrid.wrapped_cell for the GDScript-side equivalent.
 
 const _AA := 0.06  # antialiased edge width, in grid-cell units either side of the surface
 
 
-## The full shared shader source. `library` supplies every recipe a mosaic cell might link to (same
+## The full shared shader source. `library` supplies every recipe a shader-tile cell might link to (same
 ## unconditional "emit every recipe" convention as ShaderCodegen.library_shader) plus the
 ## `blend_smoothing` uniform controlling how soft the blob union reads.
-static func mosaic_shader(library: TextureLibrary) -> String:
+static func tile_shader(library: TextureLibrary) -> String:
 	var lines := PackedStringArray()
 	lines.append("shader_type canvas_item;")
 	lines.append("")
@@ -32,7 +32,7 @@ static func mosaic_shader(library: TextureLibrary) -> String:
 	lines.append("uniform float pattern_scale = 1.0;")
 	lines.append("uniform float blend_smoothing = 0.12;")
 	lines.append("")
-	lines.append("const float MAX_RADIUS_CELLS = %s;" % _n(MosaicCell.MAX_RADIUS_CELLS))
+	lines.append("const float MAX_RADIUS_CELLS = %s;" % _n(ShaderTileCell.MAX_RADIUS_CELLS))
 	lines.append("const float AA = %s;" % _n(_AA))
 	lines.append("const float NO_SHAPE = 1e20;")
 	lines.append("")

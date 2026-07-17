@@ -14,7 +14,7 @@ const SECTION_TEXTURE := &"texture"
 const SECTION_BORDER := &"border"
 const SECTION_TAGS := &"tags"
 const SECTION_ATLAS := &"atlas"
-const SECTION_MOSAIC := &"mosaic"
+const SECTION_SHADER_TILE := &"shader_tile"
 
 # --- editor -----------------------------------------------------------------
 const EDITOR_LAST_DOCUMENT := &"last_document"   # String — path of the last opened .svgart
@@ -61,8 +61,8 @@ const TAG_SCHEMA_PATH := &"schema_path"          # String — path to the tag_sc
 const ATLAS_TARGET_DIR := &"target_dir"          # String — output dir for atlas pages + manifest
 const ATLAS_PAGE_SIZE := &"page_size"            # int — max square atlas page dimension, px
 
-# --- mosaic -----------------------------------------------------------------
-const MOSAIC_LIBRARY_PATH := &"library_path"     # String — path to the mosaic_library.json
+# --- shader tile --------------------------------------------------------------
+const SHADER_TILE_LIBRARY_PATH := &"library_path"     # String — path to the shader_tile_library.json
 
 # --- Project defaults (not keys; convenience for getters) -------------------
 const DEFAULT_TARGET_DIR := "C:/Users/User/Documents/Godot/stronghold/assets"
@@ -85,4 +85,4 @@ const DEFAULT_TEXTURE_PANEL_COLUMNS := 1          # list view
 const DEFAULT_TEXTURE_PANEL_SIZE := 2             # TexturePanel.Size.LARGE
 const DEFAULT_ATLAS_TARGET_DIR := "C:/Users/User/Documents/Godot/stronghold/assets/atlas"
 const DEFAULT_ATLAS_PAGE_SIZE := 4096
-const DEFAULT_MOSAIC_LIBRARY_PATH := "C:/Users/User/Documents/Godot/stronghold/assets/textures/mosaic_library.json"
+const DEFAULT_SHADER_TILE_LIBRARY_PATH := "C:/Users/User/Documents/Godot/stronghold/assets/textures/shader_tile_library.json"

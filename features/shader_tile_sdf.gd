@@ -1,12 +1,12 @@
-class_name MosaicSdf
+class_name ShaderTileSdf
 extends RefCounted
-## Pure signed-distance-field math for Mosaic Tiles (see CLAUDE.md "Mosaic Tiles" plan) — a
+## Pure signed-distance-field math for Shader Tiles (see CLAUDE.md "Shader Tiles" plan) — a
 ## reference GDScript implementation validated by unit tests before the same formulas are
-## reproduced in GLSL by MosaicShaderCodegen, so a shader bug is distinguishable from a math bug.
+## reproduced in GLSL by ShaderTileCodegen, so a shader bug is distinguishable from a math bug.
 ## `local` is always in the cell's own unrotated grid-cell space (already offset by the neighbor
 ## cell's center); zero-dependency, no Node/Settings access.
 
-const NO_SHAPE := 1e20  # stand-in for "infinitely far" — MosaicCell.Shape.NONE contributes this
+const NO_SHAPE := 1e20  # stand-in for "infinitely far" — ShaderTileCell.Shape.NONE contributes this
 
 
 ## Axis-aligned box SDF, negative inside. `half_extents` per-axis (a uniform square passes equal
@@ -29,16 +29,16 @@ static func sdf_circle(local: Vector2, radius: float) -> float:
 ## Evaluates `cell`'s shape SDF at `local` (cell-local space, already offset by the cell's grid
 ## position) — rotates into the shape's own unrotated frame first. Returns `NO_SHAPE` for
 ## `Shape.NONE` so it never wins a union/nearest pick.
-static func sdf_for_cell(cell: MosaicCell, local: Vector2) -> float:
-	if cell.shape == MosaicCell.Shape.NONE:
+static func sdf_for_cell(cell: ShaderTileCell, local: Vector2) -> float:
+	if cell.shape == ShaderTileCell.Shape.NONE:
 		return NO_SHAPE
 	var rotated := local.rotated(-cell.rotation * TAU)
 	match cell.shape:
-		MosaicCell.Shape.SQUARE:
+		ShaderTileCell.Shape.SQUARE:
 			return sdf_square(rotated, cell.radius_x())
-		MosaicCell.Shape.RECT:
+		ShaderTileCell.Shape.RECT:
 			return sdf_rect(rotated, Vector2(cell.radius_x(), cell.radius_y()))
-		MosaicCell.Shape.CIRCLE:
+		ShaderTileCell.Shape.CIRCLE:
 			return sdf_circle(rotated, cell.radius_x())
 		_:
 			return NO_SHAPE

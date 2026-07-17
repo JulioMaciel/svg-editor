@@ -1,8 +1,8 @@
-class_name MosaicBaker
+class_name ShaderTileBaker
 extends Node
-## Bakes a MosaicAsset's live grid to a real deformed-shape Image by rendering
-## MosaicShaderCodegen's shader through an offscreen SubViewport — same idiom as TextureBaker,
-## so MosaicGridView can show a live authoring preview without a per-view ShaderMaterial. The
+## Bakes a ShaderTileAsset's live grid to a real deformed-shape Image by rendering
+## ShaderTileCodegen's shader through an offscreen SubViewport — same idiom as TextureBaker,
+## so ShaderTileGridView can show a live authoring preview without a per-view ShaderMaterial. The
 ## compiled Shader only depends on the TextureLibrary (which recipes exist), not on any one grid's
 ## content, so it's rebuilt only when the library's content hash changes (`_ensure_shader`) —
 ## a grid edit just swaps the two control-texture uniforms, no shader recompile. Baking is
@@ -35,7 +35,7 @@ func _ready() -> void:
 
 ## The cached bake for `asset`, or null if none is ready yet (a fresh bake is queued the first time,
 ## or whenever the grid's content or the library changes since the last one).
-func get_texture(asset: MosaicAsset, library: TextureLibrary, px_per_cell: int = DEFAULT_PX_PER_CELL) -> ImageTexture:
+func get_texture(asset: ShaderTileAsset, library: TextureLibrary, px_per_cell: int = DEFAULT_PX_PER_CELL) -> ImageTexture:
 	var h := _asset_hash(asset, library, px_per_cell)
 	var entry: Dictionary = _cache.get(asset.id, {})
 	if entry.get("hash", -1) == h:
@@ -60,7 +60,7 @@ func _drain_queue() -> void:
 	_bake(item["asset"], item["library"], item["px_per_cell"], item["hash"])
 
 
-func _bake(asset: MosaicAsset, library: TextureLibrary, px_per_cell: int, h: int) -> void:
+func _bake(asset: ShaderTileAsset, library: TextureLibrary, px_per_cell: int, h: int) -> void:
 	_ensure_shader(library)
 	var mat := ShaderMaterial.new()
 	mat.shader = _shader
@@ -86,7 +86,7 @@ func _ensure_shader(library: TextureLibrary) -> void:
 	if _shader != null and lib_hash == _shader_library_hash:
 		return
 	_shader = Shader.new()
-	_shader.code = MosaicShaderCodegen.mosaic_shader(library)
+	_shader.code = ShaderTileCodegen.tile_shader(library)
 	_shader_library_hash = lib_hash
 
 
@@ -94,5 +94,5 @@ static func _library_hash(library: TextureLibrary) -> int:
 	return hash(JSON.stringify(library.to_json()))
 
 
-static func _asset_hash(asset: MosaicAsset, library: TextureLibrary, px_per_cell: int) -> int:
+static func _asset_hash(asset: ShaderTileAsset, library: TextureLibrary, px_per_cell: int) -> int:
 	return hash([JSON.stringify(asset.grid.to_json()), _library_hash(library), px_per_cell])

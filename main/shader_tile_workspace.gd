@@ -1,8 +1,8 @@
-class_name MosaicWorkspace
+class_name ShaderTileWorkspace
 extends Node
-## Owns everything Mosaic-Tiles-shaped on behalf of the shell (same SRP split as TextureWorkspace/
-## BorderStylesController): the game-wide MosaicLibrary + its debounced autosave, the MosaicBaker,
-## and the wiring of the MosaicPanel dock + the MosaicGridView paint surface. Takes the shell's
+## Owns everything Shader-Tile-shaped on behalf of the shell (same SRP split as TextureWorkspace/
+## BorderStylesController): the game-wide ShaderTileLibrary + its debounced autosave, the ShaderTileBaker,
+## and the wiring of the ShaderTilePanel dock + the ShaderTileGridView paint surface. Takes the shell's
 ## existing TextureLibrary by reference (not its own copy) purely so a cell can link a recipe —
 ## mirrors how BorderStylesController.setup() takes the shell's TextureWorkspace.library/.baker for
 ## its own swatch picker. Downward calls into the panel/view, upward signals only.
@@ -11,31 +11,31 @@ extends Node
 ## per-cell paint strokes get their own undo/redo: a plain `History` (whole-grid JSON snapshots,
 ## same snapshot-diff-free approach `AssetDocument` uses — a chunk's grid is tiny) scoped to
 ## whichever chunk is currently open, cleared on switching to a different one so undo never jumps
-## across chunks. `MosaicGridView.about_to_change` fires synchronously right before a cell mutation
+## across chunks. `ShaderTileGridView.about_to_change` fires synchronously right before a cell mutation
 ## (the view owns no History reference itself, mirrors `ToolContext.begin_change()`'s shape without
 ## the coupling), so the snapshot pushed here is always the true pre-edit state.
 
-var library: MosaicLibrary
-var baker: MosaicBaker
+var library: ShaderTileLibrary
+var baker: ShaderTileBaker
 
 var _saver: Autosaver
-var _panel: MosaicPanel
-var _view: MosaicGridView
+var _panel: ShaderTilePanel
+var _view: ShaderTileGridView
 var _texture_library: TextureLibrary
 var _editing_id := -1
 var _history := History.new()
 
 
 func _init(autosave_delay_sec: float) -> void:
-	baker = MosaicBaker.new()
+	baker = ShaderTileBaker.new()
 	add_child(baker)
-	library = MosaicLibraryIO.open(_library_path())
+	library = ShaderTileLibraryIO.open(_library_path())
 	_saver = Autosaver.new(_save_library, autosave_delay_sec)
 	add_child(_saver)
 
 
 ## Wires the dock + paint view (created by the shell's UI build) to this workspace.
-func attach_ui(panel: MosaicPanel, view: MosaicGridView, texture_library: TextureLibrary) -> void:
+func attach_ui(panel: ShaderTilePanel, view: ShaderTileGridView, texture_library: TextureLibrary) -> void:
 	_panel = panel
 	_view = view
 	_texture_library = texture_library
@@ -83,7 +83,7 @@ func can_redo() -> bool:
 	return _history.can_redo()
 
 
-## Ctrl+Z while the Mosaic workspace is active (routed by the shell) — restores the open chunk's
+## Ctrl+Z while the Shader Tile workspace is active (routed by the shell) — restores the open chunk's
 ## grid to its state before the last painted cell.
 func undo() -> void:
 	if _editing_id == -1 or not _history.can_undo():
@@ -94,7 +94,7 @@ func undo() -> void:
 	var snap := _history.undo(a.grid.to_json())
 	if snap.is_empty():
 		return
-	a.grid = MosaicGrid.from_json(snap)
+	a.grid = ShaderTileGrid.from_json(snap)
 	_after_history_restore(a)
 
 
@@ -107,11 +107,11 @@ func redo() -> void:
 	var snap := _history.redo(a.grid.to_json())
 	if snap.is_empty():
 		return
-	a.grid = MosaicGrid.from_json(snap)
+	a.grid = ShaderTileGrid.from_json(snap)
 	_after_history_restore(a)
 
 
-func _after_history_restore(a: MosaicAsset) -> void:
+func _after_history_restore(a: ShaderTileAsset) -> void:
 	baker.invalidate(a.id)
 	_saver.mark_dirty()
 	_refresh_preview(a.id)
@@ -125,10 +125,10 @@ func new_asset() -> void:
 	_saver.mark_dirty()
 	_refresh_panel()
 	edit_asset(id)
-	DebugLog.line("[mosaic] new chunk #%d" % id)
+	DebugLog.line("[shader_tile] new chunk #%d" % id)
 
 
-## MosaicGridView.about_to_change: fires synchronously right before a cell mutation — push the
+## ShaderTileGridView.about_to_change: fires synchronously right before a cell mutation — push the
 ## still-unmutated grid as the pre-edit undo snapshot.
 func _on_view_about_to_change(id: int) -> void:
 	var a := library.get_asset(id)
@@ -137,7 +137,7 @@ func _on_view_about_to_change(id: int) -> void:
 	_history.push(a.grid.to_json())
 
 
-## MosaicGridView.changed: a cell was painted/erased — invalidate the stale bake, re-bake, and
+## ShaderTileGridView.changed: a cell was painted/erased — invalidate the stale bake, re-bake, and
 ## debounce-autosave.
 func _on_view_changed(id: int) -> void:
 	baker.invalidate(id)
@@ -153,7 +153,7 @@ func _on_rename(id: int, new_name: String) -> void:
 	a.name = new_name
 	_saver.mark_dirty()
 	_refresh_panel()
-	DebugLog.line("[mosaic] chunk #%d renamed -> %s" % [id, new_name])
+	DebugLog.line("[shader_tile] chunk #%d renamed -> %s" % [id, new_name])
 
 
 ## ✕ on a chunk row deletes it outright — always saved immediately (not debounced). If the deleted
@@ -170,7 +170,7 @@ func _on_delete_requested(id: int) -> void:
 	_refresh_panel()
 
 
-## MosaicBaker.baked: push the freshly baked preview into the paint view if it's the one open.
+## ShaderTileBaker.baked: push the freshly baked preview into the paint view if it's the one open.
 func _on_baked(id: int) -> void:
 	_refresh_preview(id)
 
@@ -192,8 +192,8 @@ func _refresh_panel() -> void:
 
 ## _saver's flush action.
 func _save_library() -> bool:
-	return MosaicLibraryIO.save(library, _library_path()) == OK
+	return ShaderTileLibraryIO.save(library, _library_path()) == OK
 
 
 func _library_path() -> String:
-	return Settings.get_string(SettingsKeys.SECTION_MOSAIC, SettingsKeys.MOSAIC_LIBRARY_PATH, SettingsKeys.DEFAULT_MOSAIC_LIBRARY_PATH)
+	return Settings.get_string(SettingsKeys.SECTION_SHADER_TILE, SettingsKeys.SHADER_TILE_LIBRARY_PATH, SettingsKeys.DEFAULT_SHADER_TILE_LIBRARY_PATH)

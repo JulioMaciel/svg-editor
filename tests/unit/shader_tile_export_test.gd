@@ -1,19 +1,19 @@
 extends "res://tests/framework/temp_dir_test_case.gd"
-## MosaicExport: writes mosaic.gdshader + per-chunk control-texture PNGs + mosaic_registry.json,
+## ShaderTileExport: writes shader_tile.gdshader + per-chunk control-texture PNGs + shader_tile_registry.json,
 ## creating missing dirs. Mirrors texture_export_test.gd.
 
 
 func test_writes_shader_pngs_and_registry_creating_dirs() -> void:
-	var mosaic_lib := MosaicLibrary.new()
-	var id := mosaic_lib.add("Rubble Wall", 2, 2)
-	mosaic_lib.get_asset(id).grid.set_cell(0, 0, MosaicCell.new(MosaicCell.Shape.SQUARE, 0.5, 0.5))
+	var shader_tile_lib := ShaderTileLibrary.new()
+	var id := shader_tile_lib.add("Rubble Wall", 2, 2)
+	shader_tile_lib.get_asset(id).grid.set_cell(0, 0, ShaderTileCell.new(ShaderTileCell.Shape.SQUARE, 0.5, 0.5))
 	var texture_lib := TextureLibrary.new()
 	var dir := ROOT + "/sub/dir"
 
-	assert_eq(MosaicExport.write(mosaic_lib, texture_lib, dir), OK)
+	assert_eq(ShaderTileExport.write(shader_tile_lib, texture_lib, dir), OK)
 
-	var shader_path := dir.path_join(MosaicExport.SHADER_FILENAME)
-	var registry_path := dir.path_join(MosaicExport.REGISTRY_FILENAME)
+	var shader_path := dir.path_join(ShaderTileExport.SHADER_FILENAME)
+	var registry_path := dir.path_join(ShaderTileExport.REGISTRY_FILENAME)
 	assert_true(FileAccess.file_exists(shader_path))
 	assert_true(FileAccess.file_exists(registry_path))
 
@@ -40,12 +40,12 @@ func test_writes_shader_pngs_and_registry_creating_dirs() -> void:
 
 
 func test_shape_texture_pixel_matches_cell_encoding() -> void:
-	var mosaic_lib := MosaicLibrary.new()
-	var id := mosaic_lib.add("Test", 1, 1)
-	var cell := MosaicCell.new(MosaicCell.Shape.CIRCLE, 0.5, 0.5, 0.0)
-	mosaic_lib.get_asset(id).grid.set_cell(0, 0, cell)
+	var shader_tile_lib := ShaderTileLibrary.new()
+	var id := shader_tile_lib.add("Test", 1, 1)
+	var cell := ShaderTileCell.new(ShaderTileCell.Shape.CIRCLE, 0.5, 0.5, 0.0)
+	shader_tile_lib.get_asset(id).grid.set_cell(0, 0, cell)
 	var dir := ROOT + "/pixels"
-	MosaicExport.write(mosaic_lib, TextureLibrary.new(), dir)
-	var entry: Dictionary = JSON.parse_string(FileAccess.open(dir.path_join(MosaicExport.REGISTRY_FILENAME), FileAccess.READ).get_as_text())["assets"][0]
+	ShaderTileExport.write(shader_tile_lib, TextureLibrary.new(), dir)
+	var entry: Dictionary = JSON.parse_string(FileAccess.open(dir.path_join(ShaderTileExport.REGISTRY_FILENAME), FileAccess.READ).get_as_text())["assets"][0]
 	var img := Image.load_from_file(dir.path_join(String(entry["shape_texture"])))
 	assert_eq(img.get_pixel(0, 0), cell.encode_shape_texel())

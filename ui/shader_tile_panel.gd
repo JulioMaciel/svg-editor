@@ -1,10 +1,10 @@
-class_name MosaicPanel
+class_name ShaderTilePanel
 extends VBoxContainer
-## Docked list of authored Mosaic Tiles chunks (see CLAUDE.md "Mosaic Tiles" plan) — mirrors
+## Docked list of authored Shader Tiles chunks (see CLAUDE.md "Shader Tiles" plan) — mirrors
 ## TexturePanel's list-mode row shape (baked-thumbnail + name + hover edit/delete + inline rename),
 ## trimmed to a single list (no columns/grid-size display modes, unlike TexturePanel — one game-wide
-## Mosaic library is authored far less densely than a texture-recipe set). A row click loads that
-## chunk into the MosaicGridView for editing; "+ New Chunk" adds a blank grid and opens it.
+## Shader Tile library is authored far less densely than a texture-recipe set). A row click loads that
+## chunk into the ShaderTileGridView for editing; "+ New Chunk" adds a blank grid and opens it.
 
 signal asset_selected(id: int)
 signal asset_edit_requested(id: int)
@@ -17,8 +17,8 @@ const THUMB := 64
 var _list := VBoxContainer.new()
 var _scroll := ScrollContainer.new()
 var _active_id := -1
-var _baker: MosaicBaker
-var _library: MosaicLibrary
+var _baker: ShaderTileBaker
+var _library: ShaderTileLibrary
 var _texture_library: TextureLibrary
 var _rows_by_id: Dictionary[int, _Row] = {}
 
@@ -26,7 +26,7 @@ var _rows_by_id: Dictionary[int, _Row] = {}
 func _ready() -> void:
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(ThemeProvider.make_divider())
-	var title := ThemeProvider.make_header("Mosaic")
+	var title := ThemeProvider.make_header("Shader Tiles")
 	add_child(title)
 
 	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -43,7 +43,7 @@ func _ready() -> void:
 	add_child(new_btn)
 
 
-func set_baker(baker: MosaicBaker) -> void:
+func set_baker(baker: ShaderTileBaker) -> void:
 	if _baker != null and _baker.baked.is_connected(_on_baked):
 		_baker.baked.disconnect(_on_baked)
 	_baker = baker
@@ -54,7 +54,7 @@ func set_baker(baker: MosaicBaker) -> void:
 ## Rebuilds the chunk list from `library` (call after any add/remove/external change). Needs a
 ## `TextureLibrary` too, purely to ask the baker for each row's live thumbnail (a cell may link a
 ## recipe).
-func refresh(library: MosaicLibrary, texture_library: TextureLibrary) -> void:
+func refresh(library: ShaderTileLibrary, texture_library: TextureLibrary) -> void:
 	_library = library
 	_texture_library = texture_library
 	for c in _list.get_children():
@@ -129,7 +129,7 @@ class _Row extends HBoxContainer:
 	var _is_active := false
 	var _hovered := false
 
-	func _init(a: MosaicAsset) -> void:
+	func _init(a: ShaderTileAsset) -> void:
 		asset_id = a.id
 		mouse_entered.connect(func() -> void: _hovered = true; _edit_btn.visible = true; _del_btn.visible = true; queue_redraw())
 		mouse_exited.connect(func() -> void: _hovered = false; _edit_btn.visible = false; _del_btn.visible = false; queue_redraw())

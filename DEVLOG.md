@@ -5,7 +5,7 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
-## 2026-07-17 (2) — Mosaic Tiles: per-chunk undo/redo
+## 2026-07-17 (2) — Shader Tiles: per-chunk undo/redo
 
 User asked for it directly after trying the feature. Every other game-wide library here (Textures,
 Border styles) deliberately has no undo — editing a recipe/style is library-level, rare, and
@@ -14,17 +14,17 @@ cells is direct-manipulation click-work, the same category `EditTool`'s vertex d
 where misclicks are routine and undo is the expected safety net.
 
 Added a plain `History` (whole-grid JSON snapshot per edit — a chunk's grid is a handful of cells,
-so a diff/patch stack wasn't worth building) owned by `MosaicWorkspace`, scoped to whichever chunk
+so a diff/patch stack wasn't worth building) owned by `ShaderTileWorkspace`, scoped to whichever chunk
 is currently open and cleared on switching to a different one (`edit_asset` clears when `id !=
-_editing_id`) so undo can't jump across chunks. `MosaicGridView` stays a pure tool with zero
+_editing_id`) so undo can't jump across chunks. `ShaderTileGridView` stays a pure tool with zero
 `History`/Settings coupling — it gained one new signal, `about_to_change(asset_id)`, emitted
 synchronously right before `_on_cell_clicked`/`_on_cell_right_clicked` mutate the grid (mirrors
 `ToolContext.begin_change()`'s "push before mutating" shape without the direct dependency);
-`MosaicWorkspace._on_view_about_to_change` is the one listener that actually snapshots
+`ShaderTileWorkspace._on_view_about_to_change` is the one listener that actually snapshots
 `asset.grid.to_json()` at that instant, guaranteed pre-mutation since GDScript signal dispatch is
-synchronous. `MosaicWorkspace.undo()`/`redo()` restore `asset.grid` from the popped snapshot,
+synchronous. `ShaderTileWorkspace.undo()`/`redo()` restore `asset.grid` from the popped snapshot,
 invalidate the baker, re-bake, and refresh the panel/view exactly like a normal edit does.
-`EditorShell._undo()`/`_redo()` (the existing Ctrl+Z/Ctrl+Y dispatch) branch on `_mosaic_view.visible`
+`EditorShell._undo()`/`_redo()` (the existing Ctrl+Z/Ctrl+Y dispatch) branch on `_shader_tile_view.visible`
 — one physical shortcut routes to whichever workspace's own history is active, Draw's document
 `History` otherwise unchanged.
 
@@ -35,18 +35,18 @@ into an `Array` and `.append()` instead (a reference type), same trick `test_cli
 with_the_assets_id` already used one test up — worth remembering next time a test wants to observe a
 signal's payload from outside.
 
-**Gate**: parse check clean · full suite 902/902 green (8 new: `mosaic_grid_view_test.gd`'s two
-`about_to_change`-ordering tests + new `mosaic_workspace_test.gd`, 6 tests covering undo/redo/
+**Gate**: parse check clean · full suite 902/902 green (8 new: `shader_tile_grid_view_test.gd`'s two
+`about_to_change`-ordering tests + new `shader_tile_workspace_test.gd`, 6 tests covering undo/redo/
 history-clear-on-switch) · EXE rebuilt (~100 MB).
 
 ---
 
-## 2026-07-17 — Mosaic Tiles: runtime-shader-rendered chunks (new asset class, end to end)
+## 2026-07-17 — Shader Tiles: runtime-shader-rendered chunks (new asset class, end to end)
 
 New feature cluster, built in one pass after a design discussion (recorded as a plan doc, not
-DEVLOG — the design reasoning itself lives in CLAUDE.md's "Mosaic Tiles" standing decision, this
+DEVLOG — the design reasoning itself lives in CLAUDE.md's "Shader Tiles" standing decision, this
 entry just tracks what shipped). Every existing shader in this app only recolors pixels already
-shaped by SVG rasterization (`ShaderCodegen.library_shader`'s marker-color match); Mosaic Tiles is
+shaped by SVG rasterization (`ShaderCodegen.library_shader`'s marker-color match); Shader Tiles is
 the first render family where the shader *generates the shape* from a small authored control-data
 grid, so a game tile's rocks/rubble/foliage can deform (size/rotation/shape) and blend across cell
 boundaries (metaball-style) purely at render time.
@@ -61,33 +61,33 @@ library here).
 
 Built bottom-up in one continuous pass, each layer's tests green before the next:
 
-1. **Data + math** — `documents/mosaic_cell.gd` (`MosaicCell`: shape/size_x/size_y/rotation/
+1. **Data + math** — `documents/shader_tile_cell.gd` (`ShaderTileCell`: shape/size_x/size_y/rotation/
    color-or-recipe-id, two-RGBA8-texel encode/decode, quantized to the 1/255 grid a real PNG would
-   store), `documents/mosaic_grid.gd` (`MosaicGrid`: cell storage + `wrapped_cell` seamless-tiling
-   neighbor lookup + `to_shape_image`/`to_color_image`), `features/mosaic_sdf.gd` (`MosaicSdf`: pure
+   store), `documents/shader_tile_grid.gd` (`ShaderTileGrid`: cell storage + `wrapped_cell` seamless-tiling
+   neighbor lookup + `to_shape_image`/`to_color_image`), `features/shader_tile_sdf.gd` (`ShaderTileSdf`: pure
    square/rect/circle SDF + polynomial `smooth_union`, a GDScript reference validated by its own
    tests — including a rotation-consistency test checking a geometric invariant rather than
    re-deriving the rotation formula — before the GLSL port had to match it).
-2. **Shader + offscreen bake** — `documents/mosaic_shader_codegen.gd` (`MosaicShaderCodegen`: the
-   shared runtime shader, a line-for-line GLSL port of `MosaicSdf`'s formulas, 3x3 neighbor sample +
+2. **Shader + offscreen bake** — `documents/shader_tile_codegen.gd` (`ShaderTileCodegen`: the
+   shared runtime shader, a line-for-line GLSL port of `ShaderTileSdf`'s formulas, 3x3 neighbor sample +
    smooth-union blend + hard-nearest color pick, reusing `ShaderCodegen.recipe_function` unchanged
-   for a cell linked to a texture recipe), `features/mosaic_baker.gd` (`MosaicBaker`: mirrors
+   for a cell linked to a texture recipe), `features/shader_tile_baker.gd` (`ShaderTileBaker`: mirrors
    `TextureBaker`'s offscreen-SubViewport/cached-by-hash idiom, but splits shader recompile
    (library-hash-keyed) from texture-uniform swap (grid-hash-keyed) since a paint edit never needs
    the former).
-3. **Library + authoring UI** — `documents/mosaic_asset.gd`/`mosaic_library.gd`/`mosaic_library_io.gd`
-   (id/name/grid, game-wide collection + its own `mosaic_library.json`, straight `BorderStyleLibrary`
-   mirror), `ui/mosaic_panel.gd` (`MosaicPanel`: docked chunk list, `TexturePanel`'s list-row shape
-   trimmed to one mode), `ui/mosaic_grid_view.gd` (`MosaicGridView`: brush row + click-to-paint
+3. **Library + authoring UI** — `documents/shader_tile_asset.gd`/`shader_tile_library.gd`/`shader_tile_library_io.gd`
+   (id/name/grid, game-wide collection + its own `shader_tile_library.json`, straight `BorderStyleLibrary`
+   mirror), `ui/shader_tile_panel.gd` (`ShaderTilePanel`: docked chunk list, `TexturePanel`'s list-row shape
+   trimmed to one mode), `ui/shader_tile_grid_view.gd` (`ShaderTileGridView`: brush row + click-to-paint
    canvas that always shows the actual shader-rendered live preview, never raw cell data; mutates
-   the live `MosaicAsset.grid` in place, no clone/Save, same contract as `TextureGraphEditor`),
-   `main/mosaic_workspace.gd` (`MosaicWorkspace`: the coordinator, borrows the shell's
+   the live `ShaderTileAsset.grid` in place, no clone/Save, same contract as `TextureGraphEditor`),
+   `main/shader_tile_workspace.gd` (`ShaderTileWorkspace`: the coordinator, borrows the shell's
    `TextureWorkspace.library` by reference for recipe-linking, same pattern
    `BorderStylesController.setup()` already uses). Wired into `editor_shell.gd` as a third ribbon
-   workspace (`View.MOSAIC`, alongside `DRAW`/`TEXTURES` — `_set_view` generalized from a bool to an
+   workspace (`View.SHADER_TILE`, alongside `DRAW`/`TEXTURES` — `_set_view` generalized from a bool to an
    enum).
-4. **Export** — `documents/mosaic_export.gd` (`MosaicExport`: `mosaic.gdshader` + one shape/color
-   control-texture PNG pair per chunk + `mosaic_registry.json`, the last carrying an explicit
+4. **Export** — `documents/shader_tile_export.gd` (`ShaderTileExport`: `shader_tile.gdshader` + one shape/color
+   control-texture PNG pair per chunk + `shader_tile_registry.json`, the last carrying an explicit
    `encoding` block documenting the exact channel/quantization contract so the game's own
    runtime-mutation code can write into the control texture without drifting out of sync — mirrors
    `TextureExport`'s shader+registry pairing), hooked into the shell's existing `_on_export_path`
@@ -95,13 +95,13 @@ Built bottom-up in one continuous pass, each layer's tests green before the next
 
 Deliberately deferred (v1 is minimal-viable, same stance as `VariantsPanel`/`AtlasExportDialog`):
 in-app chunk resize (fixed at creation), and node-graph-authored shapes (fixed square/rect/circle
-SDF primitives only — combining Mosaic with `TextureNodeTypes`' node graph would need a new
+SDF primitives only — combining Shader Tiles with `TextureNodeTypes`' node graph would need a new
 sampler2D `PortType` + a uniform-declaration mechanism that doesn't exist yet). See `TODO.md`.
 
-**Gate**: parse check clean · full suite 894/894 green (62 new: `mosaic_cell_test.gd`,
-`mosaic_grid_test.gd`, `mosaic_sdf_test.gd`, `mosaic_asset_test.gd`, `mosaic_library_test.gd`,
-`mosaic_library_io_test.gd`, `mosaic_shader_codegen_test.gd`, `mosaic_baker_test.gd`,
-`mosaic_export_test.gd`, `mosaic_grid_view_test.gd`) · EXE rebuilt (~100 MB).
+**Gate**: parse check clean · full suite 894/894 green (62 new: `shader_tile_cell_test.gd`,
+`shader_tile_grid_test.gd`, `shader_tile_sdf_test.gd`, `shader_tile_asset_test.gd`, `shader_tile_library_test.gd`,
+`shader_tile_library_io_test.gd`, `shader_tile_codegen_test.gd`, `shader_tile_baker_test.gd`,
+`shader_tile_export_test.gd`, `shader_tile_grid_view_test.gd`) · EXE rebuilt (~100 MB).
 
 ---
 
