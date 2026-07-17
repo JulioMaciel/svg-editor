@@ -1,5 +1,5 @@
 {
-	"active_canvas_id": 0,
+	"active_canvas_id": 1,
 	"canvases": [
 		{
 			"canvas_cells": 16,
@@ -87,23 +87,26 @@
 			"name": "chair_north",
 			"preview_states": [
 				{
-					"rings": 0,
-					"scale": 1,
-					"zoom": 8
+					"rings": 0.0,
+					"scale": 1.0,
+					"zoom": 8.0
 				},
 				{
-					"rings": 0,
-					"scale": 2,
-					"zoom": 4
+					"rings": 0.0,
+					"scale": 2.0,
+					"zoom": 4.0
 				},
 				{
-					"rings": 0,
-					"scale": 4,
-					"zoom": 2
+					"rings": 0.0,
+					"scale": 4.0,
+					"zoom": 2.0
 				}
 			],
 			"px_per_cell": 16,
 			"reference": {
+
+			},
+			"tags": {
 
 			},
 			"vertices": {
@@ -222,23 +225,26 @@
 			"name": "chair_east",
 			"preview_states": [
 				{
-					"rings": 0,
-					"scale": 1,
-					"zoom": 16
+					"rings": 0.0,
+					"scale": 1.0,
+					"zoom": 16.0
 				},
 				{
-					"rings": 0,
-					"scale": 2,
-					"zoom": 8
+					"rings": 0.0,
+					"scale": 2.0,
+					"zoom": 8.0
 				},
 				{
-					"rings": 0,
-					"scale": 4,
-					"zoom": 4
+					"rings": 0.0,
+					"scale": 4.0,
+					"zoom": 4.0
 				}
 			],
 			"px_per_cell": 16,
 			"reference": {
+
+			},
+			"tags": {
 
 			},
 			"vertices": {
@@ -286,5 +292,8 @@
 		"next_color_id": 1,
 		"texture_recipe_ids": []
 	},
-	"version": 14
+	"tags": {
+
+	},
+	"version": 16
 }

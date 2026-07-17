@@ -1,7 +1,7 @@
 # Shader Tiles — runtime-shader-rendered chunks
 
-Per-feature deep-dive doc (see `CLAUDE.md`'s "Knowledge base layout" — **read on demand**, only when
-working on this feature; `CLAUDE.md` itself keeps just a one-line pointer, in its Architecture map
+Per-feature deep-dive doc (see `../../CLAUDE.md`'s "Knowledge base layout" — **read on demand**, only when
+working on this feature; `../../CLAUDE.md` itself keeps just a one-line pointer, in its Architecture map
 and Standing decisions sections). Everything about this feature's design, scope, and status lives
 here — treat this as the durable memory for Shader Tiles specifically.
 
@@ -100,7 +100,7 @@ material — no shader recompile per keystroke.
 ## Undo/redo — the one place this deliberately breaks from Textures/Border-styles precedent
 
 Every other game-wide library here (Textures, Border styles) has **no** undo — editing a
-recipe/style is library-level, rare, and deliberate (see `CLAUDE.md` "Border styles"). That reasoning
+recipe/style is library-level, rare, and deliberate (see `../../CLAUDE.md` "Border styles"). That reasoning
 doesn't transfer to Shader Tiles: painting a grid is direct-manipulation click-work, the same category
 `EditTool`'s vertex drags are already in, where misclicks are routine and undo is expected (added
 because the user asked for it right after trying the feature).
@@ -134,7 +134,7 @@ Same stance as `VariantsPanel`/`AtlasExportDialog`. **Shipped**:
 - Live shader-rendered authoring preview.
 - Export: shared shader + per-chunk control-texture PNG pair + registry JSON.
 
-**Deferred, not built** (candidates for `TODO.md`, not rejected):
+**Deferred, not built** (candidates for `../../TODO.md`, not rejected):
 
 - **In-app chunk resize.** No UI to change a chunk's width/height after creation.
 - **Node-graph-authored shapes.** Combining Shader Tiles with `TextureNodeTypes`' node graph (so a *shape*,
@@ -209,19 +209,19 @@ Tests (`tests/unit/`): `shader_tile_cell_test.gd`, `shader_tile_grid_test.gd`, `
 
 ## Related precedent this feature borrows from (read there for the "why" behind the pattern)
 
-- `CLAUDE.md` "Texturized colors" — the marker-color-match shader idiom `ShaderTileCodegen` reuses
+- `../../CLAUDE.md` "Texturized colors" — the marker-color-match shader idiom `ShaderTileCodegen` reuses
   (`ShaderCodegen.recipe_function`) and the offscreen-SubViewport bake idiom `ShaderTileBaker` mirrors.
-- `CLAUDE.md` "Border styles" — the game-wide-library + id-link + resolved-cache convention
+- `../../CLAUDE.md` "Border styles" — the game-wide-library + id-link + resolved-cache convention
   `ShaderTileLibrary`/recipe-linking follows; also the "library edit, no undo" precedent Shader Tiles' own
   undo/redo deliberately departs from (see Undo/redo above).
-- `CLAUDE.md` "Atlas Export" — the orthogonal-problems framing (procedural substitution vs. drawcall
+- `../../CLAUDE.md` "Atlas Export" — the orthogonal-problems framing (procedural substitution vs. drawcall
   batching) that motivated *not* reusing Atlas Export's baking approach here; Shader Tiles solves batching
   a different way (one small shared control texture + shader, not a baked pixel atlas).
 
 ## Build history
 
-- `DEVLOG.md` **2026-07-17** — "Shader Tiles: runtime-shader-rendered chunks (new asset class, end
+- `../../DEVLOG.md` **2026-07-17** — "Shader Tiles: runtime-shader-rendered chunks (new asset class, end
   to end)": full build, stages 1-4 (data+math → shader+bake → library+UI → export). Gate: full suite
   894/894.
-- `DEVLOG.md` **2026-07-17 (2)** — "Shader Tiles: per-chunk undo/redo": added after this doc's
+- `../../DEVLOG.md` **2026-07-17 (2)** — "Shader Tiles: per-chunk undo/redo": added after this doc's
   feature shipped, same day, on direct user request. Gate: full suite 902/902.
