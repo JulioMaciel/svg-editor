@@ -330,6 +330,9 @@ func _build_ui() -> void:
 	_toolbar.color_changed.connect(_on_color_changed)
 	_tex_ws.attach_ui(_textures, _textures_dock, _texture_graph)
 	_shader_tile_ws.attach_ui(_shader_tile_panel, _shader_tile_grid_view, _tex_ws.library)
+	_shader_tile_ws.active_chunk_changed.connect(_status.set_chunk_name.unbind(2))
+	_shader_tile_ws.active_chunk_changed.connect(func(_n: String, w: int, h: int) -> void: _status.set_grid_size(w, h))
+	_shader_tile_grid_view.cell_hovered.connect(func(x: int, y: int) -> void: _status.set_cursor_cell(Vector2i(x, y)))
 	_reference.reference_visibility_changed.connect(_on_ref_visibility)
 	_reference.opacity_changed.connect(_on_ref_opacity)
 	_reference.clear_requested.connect(_on_ref_clear)
@@ -534,9 +537,12 @@ func _build_shader_tile_view() -> HBoxContainer:
 
 	var right := _build_dock_column(250)
 	view.add_child(right)
+	var right_vb := VBoxContainer.new()
+	right.add_child(right_vb)
 	_shader_tile_panel = ShaderTilePanel.new()
+	_shader_tile_panel.embedded = true
 	_shader_tile_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	right.add_child(_shader_tile_panel)
+	right_vb.add_child(DockSection.new("Shader Tiles", _shader_tile_panel, true, true, "shader_tiles_column"))
 
 	return view
 
@@ -606,6 +612,7 @@ func _set_view(view: int) -> void:
 	_draw_btn.button_pressed = view == View.DRAW
 	_tex_btn.button_pressed = view == View.TEXTURES
 	_shader_tile_btn.button_pressed = view == View.SHADER_TILE
+	_status.set_shader_tile_context(view == View.SHADER_TILE)
 	if view == View.TEXTURES and not _tex_ws.has_open_recipe() and _tex_ws.library.size() > 0:
 		_tex_ws.edit_recipe(_tex_ws.library.ids()[0])
 	if view == View.SHADER_TILE and not _shader_tile_ws.has_open_asset() and _shader_tile_ws.library.size() > 0:

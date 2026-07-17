@@ -5,6 +5,37 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-17 (3) — Shader Tiles: workspace chrome matched to Draw
+
+UI-only pass, no data model change. Shader Tiles v1 shipped with plain default-Godot chrome that
+diverged from every other workspace's polish. Brought into line:
+
+- `ShaderTilePanel` gained an `embedded` flag (mirrors `TexturePanel`'s) and is now wrapped in a
+  `DockSection` in `EditorShell._build_shader_tile_view()` — collapsible, consistent header, like
+  Layers/Borders/Textures.
+- `ShaderTileGridView`'s brush controls (Shape/Size X/Size Y/Rotation/Color/Fill) moved out of a
+  horizontal stock-Godot row above the canvas into a left-docked vertical tool column (`extends
+  HBoxContainer` now, not `VBoxContainer`) — visually mirrors `ToolBar` sitting left of `CanvasView`
+  in Draw, same `PanelContainer` chrome (free via the app's global `PanelContainer` stylebox). The
+  Shape `OptionButton` became 4 icon toggle buttons (None/Square/Rect/Circle, `ButtonGroup`,
+  hand-drawn glyphs following `ShapePickerPopup`'s precedent) with `ThemeProvider
+  .make_tool_active_style()` as the pressed look — same accent-tinted "this is active" language
+  every tool toggle in the app uses. All existing brush-state field names (`_brush_shape`,
+  `_size_x_spin`, `_size_y_spin`, `_rotation_spin`, `_brush_color`, `_recipe_option`) were kept
+  unchanged so `shader_tile_grid_view_test.gd` needed zero edits.
+- `_PaintArea` swapped its hardcoded placeholder/grid colors for `ThemeProvider.COLOR_CANVAS_BG`/
+  `COLOR_GRID`, and gained a hover-cell highlight (`COLOR_VERTEX_HOVER`, the app's dedicated cyan
+  hover hue — never the accent-blue selection color) via `InputEventMouseMotion` in `_gui_input`.
+- The shared `StatusBar` (visible under every ribbon view, previously never updated for Shader
+  Tile — it kept showing stale Draw fields) gained `set_chunk_name`/`set_grid_size` and a
+  `set_shader_tile_context(on)` toggle that hides the Draw-only fields (zoom/selection/layer/
+  canvas-size) while Shader Tile is active and restores them on switching back; `cursor cell` stays
+  shared (reused for the hovered paint-grid cell). `ShaderTileWorkspace` gained one new signal,
+  `active_chunk_changed(name, w, h)`, fired from `edit_asset`/`_on_rename`/the delete-while-open
+  path — the shell wires it straight to the two new StatusBar setters.
+
+Gate: full suite 902/902, zero test edits.
+
 ## 2026-07-17 (2) — Shader Tiles: per-chunk undo/redo
 
 User asked for it directly after trying the feature. Every other game-wide library here (Textures,

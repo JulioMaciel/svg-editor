@@ -15,6 +15,10 @@ extends Node
 ## (the view owns no History reference itself, mirrors `ToolContext.begin_change()`'s shape without
 ## the coupling), so the snapshot pushed here is always the true pre-edit state.
 
+## Fires whenever the chunk open in the paint view changes (loaded, renamed, or dropped back to
+## none via delete) — the shell wires this to StatusBar's chunk-name/grid-size fields.
+signal active_chunk_changed(chunk_name: String, width: int, height: int)
+
 var library: ShaderTileLibrary
 var baker: ShaderTileBaker
 
@@ -73,6 +77,7 @@ func edit_asset(id: int) -> void:
 	_view.load_asset(a)
 	_panel.set_active(id)
 	_refresh_preview(id)
+	active_chunk_changed.emit(a.name, a.grid.width, a.grid.height)
 
 
 func can_undo() -> bool:
@@ -153,6 +158,8 @@ func _on_rename(id: int, new_name: String) -> void:
 	a.name = new_name
 	_saver.mark_dirty()
 	_refresh_panel()
+	if id == _editing_id:
+		active_chunk_changed.emit(a.name, a.grid.width, a.grid.height)
 	DebugLog.line("[shader_tile] chunk #%d renamed -> %s" % [id, new_name])
 
 
@@ -165,6 +172,7 @@ func _on_delete_requested(id: int) -> void:
 		_editing_id = -1
 		_history.clear()
 		_view.clear()
+		active_chunk_changed.emit("", 0, 0)
 	_saver.mark_dirty()
 	_saver.flush()
 	_refresh_panel()

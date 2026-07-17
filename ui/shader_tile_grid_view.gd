@@ -1,25 +1,37 @@
 class_name ShaderTileGridView
-extends VBoxContainer
-## Authoring surface for one ShaderTileAsset (see CLAUDE.md "Shader Tiles" plan): a brush row (shape/
-## size/rotation/color-or-recipe) over a paint area that shows the *actual shader-rendered* live
-## preview (pushed in by ShaderTileWorkspace via `set_preview_texture` once ShaderTileBaker finishes an
-## offscreen bake) with a thin grid-line overlay so cells stay clickable — never raw unrendered cell
-## data, so what you paint always matches what the shader will draw. Pure UI: owns no
-## ShaderTileBaker/library/History itself, just the live `_asset.grid` object it mutates in place
-## (mirrors TextureGraphEditor mutating the live TextureRecipe with no clone/Save step). Emits
-## `about_to_change` synchronously right before each mutation (so a listener can snapshot the
-## pre-edit grid for undo — mirrors `ToolContext.begin_change()`'s "push before mutating" contract,
-## just without owning a History reference directly) followed by `changed` after, so the workspace
-## can re-bake/refresh/autosave.
+extends HBoxContainer
+## Authoring surface for one ShaderTileAsset (see CLAUDE.md "Shader Tiles" plan): a left-docked
+## brush tool column (shape/size/rotation/color-or-recipe) — visually mirroring ToolBar's column
+## left of CanvasView in the Draw workspace — beside a paint area that shows the *actual
+## shader-rendered* live preview (pushed in by ShaderTileWorkspace via `set_preview_texture` once
+## ShaderTileBaker finishes an offscreen bake) with a thin grid-line overlay so cells stay clickable
+## — never raw unrendered cell data, so what you paint always matches what the shader will draw.
+## Pure UI: owns no ShaderTileBaker/library/History itself, just the live `_asset.grid` object it
+## mutates in place (mirrors TextureGraphEditor mutating the live TextureRecipe with no clone/Save
+## step). Emits `about_to_change` synchronously right before each mutation (so a listener can
+## snapshot the pre-edit grid for undo — mirrors `ToolContext.begin_change()`'s "push before
+## mutating" contract, just without owning a History reference directly) followed by `changed`
+## after, so the workspace can re-bake/refresh/autosave.
 
 signal about_to_change(asset_id: int)
 signal changed(asset_id: int)
+signal cell_hovered(x: int, y: int)
+signal hover_cleared
 
 const CELL_PX := 32
+const SHAPE_BTN_SIZE := Vector2(28, 28)
+
+const SHAPE_NAMES := {
+	ShaderTileCell.Shape.NONE: "None",
+	ShaderTileCell.Shape.SQUARE: "Square",
+	ShaderTileCell.Shape.RECT: "Rect",
+	ShaderTileCell.Shape.CIRCLE: "Circle",
+}
 
 var _asset: ShaderTileAsset
+var _tool_column: PanelContainer
 var _paint_area: _PaintArea
-var _shape_option := OptionButton.new()
+var _shape_group := ButtonGroup.new()
 var _size_x_spin := SpinBox.new()
 var _size_y_spin := SpinBox.new()
 var _rotation_spin := SpinBox.new()
@@ -33,43 +45,46 @@ var _brush_recipe_id: int = -1
 
 func _ready() -> void:
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
+	add_theme_constant_override(&"separation", 0)
 
-	var brush_row := HBoxContainer.new()
-	brush_row.add_theme_constant_override("separation", 6)
+	_tool_column = PanelContainer.new()
+	_tool_column.custom_minimum_size = Vector2(140, 0)
+	_tool_column.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var vb := VBoxContainer.new()
+	vb.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vb.add_theme_constant_override(&"separation", 6)
+	_tool_column.add_child(vb)
 
-	for s in [["None", ShaderTileCell.Shape.NONE], ["Square", ShaderTileCell.Shape.SQUARE],
-			["Rect", ShaderTileCell.Shape.RECT], ["Circle", ShaderTileCell.Shape.CIRCLE]]:
-		_shape_option.add_item(s[0], s[1])
-	_shape_option.select(_shape_option.get_item_index(_brush_shape))
-	_shape_option.item_selected.connect(func(_i: int) -> void: _brush_shape = _shape_option.get_selected_id())
-	brush_row.add_child(ThemeProvider.make_field_label("Shape"))
-	brush_row.add_child(_shape_option)
+	vb.add_child(ThemeProvider.make_field_label("Shape"))
+	var shape_row := HBoxContainer.new()
+	shape_row.add_theme_constant_override(&"separation", 4)
+	for shape_id in SHAPE_NAMES.keys():
+		shape_row.add_child(_make_shape_button(shape_id))
+	vb.add_child(shape_row)
+	vb.add_child(HSeparator.new())
 
 	_setup_unit_spin(_size_x_spin, 0.5)
-	brush_row.add_child(ThemeProvider.make_field_label("Size X"))
-	brush_row.add_child(_size_x_spin)
+	_add_field_row(vb, "Size X", _size_x_spin)
 
 	_setup_unit_spin(_size_y_spin, 0.5)
-	brush_row.add_child(ThemeProvider.make_field_label("Size Y"))
-	brush_row.add_child(_size_y_spin)
+	_add_field_row(vb, "Size Y", _size_y_spin)
 
 	_setup_unit_spin(_rotation_spin, 0.0)
-	brush_row.add_child(ThemeProvider.make_field_label("Rotation"))
-	brush_row.add_child(_rotation_spin)
+	_add_field_row(vb, "Rotation", _rotation_spin)
+	vb.add_child(HSeparator.new())
 
 	_color_btn.color = _brush_color
-	_color_btn.custom_minimum_size = Vector2(32, 0)
+	_color_btn.custom_minimum_size = Vector2(0, 24)
+	_color_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_color_btn.color_changed.connect(func(c: Color) -> void: _brush_color = c)
-	brush_row.add_child(ThemeProvider.make_field_label("Color"))
-	brush_row.add_child(_color_btn)
+	_add_field_row(vb, "Color", _color_btn)
 
 	_recipe_option.add_item("Flat color", -1)
+	_recipe_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_recipe_option.item_selected.connect(func(_i: int) -> void: _brush_recipe_id = _recipe_option.get_selected_id())
-	brush_row.add_child(ThemeProvider.make_field_label("Fill"))
-	brush_row.add_child(_recipe_option)
+	_add_field_row(vb, "Fill", _recipe_option)
 
-	add_child(brush_row)
-	add_child(ThemeProvider.make_divider())
+	add_child(_tool_column)
 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -77,8 +92,46 @@ func _ready() -> void:
 	_paint_area = _PaintArea.new(CELL_PX)
 	_paint_area.cell_clicked.connect(_on_cell_clicked)
 	_paint_area.cell_right_clicked.connect(_on_cell_right_clicked)
+	_paint_area.cell_hovered.connect(func(x: int, y: int) -> void: cell_hovered.emit(x, y))
+	_paint_area.hover_cleared.connect(func() -> void: hover_cleared.emit())
 	scroll.add_child(_paint_area)
 	add_child(scroll)
+
+
+## A small toggle button in the Shape row: a plain Button + mouse-ignoring glyph overlay (mirrors
+## ShapePickerPopup's icon-button pattern), accent-highlighted when pressed via the same
+## ThemeProvider.make_tool_active_style() every other "active tool" affordance in the app uses.
+func _make_shape_button(shape_id: int) -> Button:
+	var b := Button.new()
+	b.custom_minimum_size = SHAPE_BTN_SIZE
+	b.toggle_mode = true
+	b.button_group = _shape_group
+	b.focus_mode = Control.FOCUS_NONE
+	b.tooltip_text = SHAPE_NAMES[shape_id]
+	b.add_theme_stylebox_override(&"pressed", ThemeProvider.make_tool_active_style())
+	b.add_theme_stylebox_override(&"hover_pressed", ThemeProvider.make_tool_active_style())
+	b.button_pressed = shape_id == _brush_shape
+	b.toggled.connect(func(on: bool) -> void:
+		if on:
+			_brush_shape = shape_id)
+	var glyph := _ShapeGlyph.new()
+	glyph.shape_id = shape_id
+	glyph.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	glyph.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	b.add_child(glyph)
+	return b
+
+
+## One labeled row (field label + control), stacked in the tool column — same idiom ToolBar uses
+## for its paint/gradient swatch rows.
+func _add_field_row(parent: VBoxContainer, label_text: String, control: Control) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override(&"separation", 6)
+	var lbl := ThemeProvider.make_field_label(label_text)
+	lbl.custom_minimum_size = Vector2(52, 0)
+	row.add_child(lbl)
+	row.add_child(control)
+	parent.add_child(row)
 
 
 func _setup_unit_spin(spin: SpinBox, default: float) -> void:
@@ -86,7 +139,7 @@ func _setup_unit_spin(spin: SpinBox, default: float) -> void:
 	spin.max_value = 1.0
 	spin.step = 0.05
 	spin.value = default
-	spin.custom_minimum_size = Vector2(64, 0)
+	spin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 
 ## Loads `asset` for editing — the view mutates its grid live (see class doc). Preview stays blank
@@ -141,19 +194,46 @@ func _on_cell_right_clicked(x: int, y: int) -> void:
 	changed.emit(_asset.id)
 
 
-## The clickable canvas: draws the live baked preview (or a flat placeholder before the first bake)
-## plus a thin per-cell grid overlay, and turns a click into a (cell_x, cell_y) signal.
+## Draw-only outline of a ShaderTileCell.Shape, centered in its button — mirrors
+## ShapePickerPopup._ShapeGlyph's convention (plain polyline/arc, ThemeProvider.COLOR_TEXT).
+class _ShapeGlyph extends Control:
+	var shape_id: int = ShaderTileCell.Shape.SQUARE
+
+	func _draw() -> void:
+		var c := size * 0.5
+		var r := minf(size.x, size.y) * 0.32
+		match shape_id:
+			ShaderTileCell.Shape.NONE:
+				draw_line(c + Vector2(-r, -r), c + Vector2(r, r), ThemeProvider.COLOR_TEXT, 2.0)
+				draw_line(c + Vector2(-r, r), c + Vector2(r, -r), ThemeProvider.COLOR_TEXT, 2.0)
+			ShaderTileCell.Shape.SQUARE:
+				draw_rect(Rect2(c - Vector2(r, r), Vector2(r, r) * 2.0), ThemeProvider.COLOR_TEXT, false, 2.0)
+			ShaderTileCell.Shape.RECT:
+				draw_rect(Rect2(c - Vector2(r, r * 0.6), Vector2(r * 2.0, r * 1.2)), ThemeProvider.COLOR_TEXT, false, 2.0)
+			ShaderTileCell.Shape.CIRCLE:
+				draw_arc(c, r, 0.0, TAU, 24, ThemeProvider.COLOR_TEXT, 2.0)
+
+
+## The clickable canvas: draws the live baked preview (or a themed placeholder before the first
+## bake) plus a thin per-cell grid overlay in ThemeProvider's grid color, a hover highlight on the
+## cell under the cursor (COLOR_VERTEX_HOVER — the app's dedicated hover hue, never the accent-blue
+## selection color), and turns a click into a (cell_x, cell_y) signal.
 class _PaintArea extends Control:
 	signal cell_clicked(x: int, y: int)
 	signal cell_right_clicked(x: int, y: int)
+	signal cell_hovered(x: int, y: int)
+	signal hover_cleared
 	var _cell_px: int
 	var _grid_w := 8
 	var _grid_h := 8
 	var _texture: Texture2D
+	var _hover_x := -1
+	var _hover_y := -1
 
 	func _init(cell_px: int) -> void:
 		_cell_px = cell_px
 		mouse_filter = Control.MOUSE_FILTER_STOP
+		mouse_exited.connect(_clear_hover)
 
 	func set_dims(w: int, h: int) -> void:
 		_grid_w = w
@@ -170,12 +250,14 @@ class _PaintArea extends Control:
 		if _texture != null:
 			draw_texture_rect(_texture, full, false)
 		else:
-			draw_rect(full, Color(0.15, 0.15, 0.15, 1.0))
-		var grid_col := Color(1.0, 1.0, 1.0, 0.08)
+			draw_rect(full, ThemeProvider.COLOR_CANVAS_BG)
 		for x in range(_grid_w + 1):
-			draw_line(Vector2(x * _cell_px, 0.0), Vector2(x * _cell_px, full.size.y), grid_col)
+			draw_line(Vector2(x * _cell_px, 0.0), Vector2(x * _cell_px, full.size.y), ThemeProvider.COLOR_GRID)
 		for y in range(_grid_h + 1):
-			draw_line(Vector2(0.0, y * _cell_px), Vector2(full.size.x, y * _cell_px), grid_col)
+			draw_line(Vector2(0.0, y * _cell_px), Vector2(full.size.x, y * _cell_px), ThemeProvider.COLOR_GRID)
+		if _hover_x >= 0 and _hover_y >= 0:
+			var cell_rect := Rect2(Vector2(_hover_x * _cell_px, _hover_y * _cell_px), Vector2(_cell_px, _cell_px))
+			draw_rect(cell_rect, ThemeProvider.COLOR_VERTEX_HOVER, false, 2.0)
 
 	func _gui_input(event: InputEvent) -> void:
 		if event is InputEventMouseButton and event.pressed:
@@ -187,3 +269,20 @@ class _PaintArea extends Control:
 			elif mb.button_index == MOUSE_BUTTON_RIGHT:
 				cell_right_clicked.emit(x, y)
 				accept_event()
+		elif event is InputEventMouseMotion and _grid_w > 0 and _grid_h > 0:
+			var mm := event as InputEventMouseMotion
+			var x := clampi(int(mm.position.x / _cell_px), 0, _grid_w - 1)
+			var y := clampi(int(mm.position.y / _cell_px), 0, _grid_h - 1)
+			if x != _hover_x or y != _hover_y:
+				_hover_x = x
+				_hover_y = y
+				queue_redraw()
+				cell_hovered.emit(x, y)
+
+	func _clear_hover() -> void:
+		if _hover_x == -1 and _hover_y == -1:
+			return
+		_hover_x = -1
+		_hover_y = -1
+		queue_redraw()
+		hover_cleared.emit()

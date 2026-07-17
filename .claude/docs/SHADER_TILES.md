@@ -147,14 +147,16 @@ Same stance as `VariantsPanel`/`AtlasExportDialog`. **Shipped**:
 ## How to use (in-editor workflow)
 
 1. Top ribbon: click the **Shader** tab (next to Draw/Textures).
-2. Right dock: **+ New Chunk** → creates an 8×8 grid, opens it for editing.
-3. Brush row (top of the paint view): **Shape** (None/Square/Rect/Circle), **Size X/Y**, **Rotation**,
-   **Color**, **Fill** (Flat color, or a linked texture recipe — recipes are authored in the Textures
-   workspace first, then picked here).
+2. Right dock (collapsible `DockSection`, like Layers/Borders/Textures): **+ New Chunk** → creates
+   an 8×8 grid, opens it for editing.
+3. Left tool column (mirrors Draw's `ToolBar` sitting left of the canvas): **Shape** as icon toggle
+   buttons (None/Square/Rect/Circle), **Size X/Y**, **Rotation**, **Color**, **Fill** (Flat color, or
+   a linked texture recipe — recipes are authored in the Textures workspace first, then picked here).
 4. **Left-click** a cell → paints the current brush there. **Right-click** → erases (sets to None).
+   Hovering highlights the cell under the cursor.
 5. The canvas shows the real shader-rendered blended preview (brief async re-bake after each stroke —
    `ShaderTileBaker` renders through an offscreen SubViewport, same one-GPU-frame latency `TextureBaker`
-   already has).
+   already has). Status bar shows the open chunk's name/grid size and hovered cell.
 6. **Ctrl+Z / Ctrl+Y** — undo/redo, scoped to the currently open chunk.
 7. Autosaves (`shader_tile_library.json`, debounced — same `Autosaver` pattern as Textures/Borders).
 8. Rename/delete a chunk: hover its dock row (✎/✕ appear), double-click the name to rename inline.
@@ -186,10 +188,12 @@ Feature/algorithm (`features/`):
 UI (`ui/`):
 - `shader_tile_panel.gd` (`ShaderTilePanel`) — docked chunk list, mirrors `TexturePanel`'s list-mode row
   (baked-thumbnail + name + hover edit/delete + inline rename), trimmed to one mode (no
-  columns/grid-size display settings).
-- `shader_tile_grid_view.gd` (`ShaderTileGridView`) — brush row + click-to-paint canvas; pure UI, mutates the
-  live `ShaderTileAsset.grid` in place (no clone/Save step, same contract as `TextureGraphEditor`); emits
-  `about_to_change`/`changed` (see Undo/redo above).
+  columns/grid-size display settings). `embedded` flag (mirrors `TexturePanel`'s) skips its own
+  header when hosted in a `DockSection`, which is how the shell always hosts it now.
+- `shader_tile_grid_view.gd` (`ShaderTileGridView`) — left-docked brush tool column (visually mirrors
+  `ToolBar`) + click-to-paint canvas; pure UI, mutates the live `ShaderTileAsset.grid` in place (no
+  clone/Save step, same contract as `TextureGraphEditor`); emits `about_to_change`/`changed` (see
+  Undo/redo above) plus `cell_hovered`/`hover_cleared` for the status-bar hover readout.
 
 Coordinator (`main/`):
 - `shader_tile_workspace.gd` (`ShaderTileWorkspace`) — owns the library + baker + `Autosaver` + `History` +
@@ -225,3 +229,6 @@ Tests (`tests/unit/`): `shader_tile_cell_test.gd`, `shader_tile_grid_test.gd`, `
   894/894.
 - `../../DEVLOG.md` **2026-07-17 (2)** — "Shader Tiles: per-chunk undo/redo": added after this doc's
   feature shipped, same day, on direct user request. Gate: full suite 902/902.
+- `../../DEVLOG.md` **2026-07-17 (3)** — "Shader Tiles: workspace chrome matched to Draw": UI-only
+  pass reworking the panel/tool-column/canvas/status-bar chrome to match Draw's conventions, no
+  data-model change. Gate: full suite 902/902.

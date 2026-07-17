@@ -14,6 +14,10 @@ signal new_asset_requested
 
 const THUMB := 64
 
+## Set before adding to the tree: true when hosted inside a DockSection (Shader Tile view's right
+## dock), which already provides the divider + "Shader Tiles" title this panel otherwise draws itself.
+var embedded := false
+
 var _list := VBoxContainer.new()
 var _scroll := ScrollContainer.new()
 var _active_id := -1
@@ -25,9 +29,9 @@ var _rows_by_id: Dictionary[int, _Row] = {}
 
 func _ready() -> void:
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
-	add_child(ThemeProvider.make_divider())
-	var title := ThemeProvider.make_header("Shader Tiles")
-	add_child(title)
+	if not embedded:
+		add_child(ThemeProvider.make_divider())
+		add_child(ThemeProvider.make_header("Shader Tiles"))
 
 	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
