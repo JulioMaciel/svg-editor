@@ -6,6 +6,14 @@ extends Node
 ## existing TextureLibrary by reference (not its own copy) purely so a cell can link a recipe —
 ## mirrors how BorderStylesController.setup() takes the shell's TextureWorkspace.library/.baker for
 ## its own swatch picker. Downward calls into the panel/view, upward signals only.
+##
+## Unlike Textures/Border styles (library-level edits, no undo — see CLAUDE.md "Border styles"),
+## per-cell paint strokes get their own undo/redo: a plain `History` (whole-grid JSON snapshots,
+## same snapshot-diff-free approach `AssetDocument` uses — a chunk's grid is tiny) scoped to
+## whichever chunk is currently open, cleared on switching to a different one so undo never jumps
+## across chunks. `MosaicGridView.about_to_change` fires synchronously right before a cell mutation
+## (the view owns no History reference itself, mirrors `ToolContext.begin_change()`'s shape without
+## the coupling), so the snapshot pushed here is always the true pre-edit state.
 
 var library: MosaicLibrary
 var baker: MosaicBaker
@@ -15,6 +23,7 @@ var _panel: MosaicPanel
 var _view: MosaicGridView
 var _texture_library: TextureLibrary
 var _editing_id := -1
+var _history := History.new()
 
 
 func _init(autosave_delay_sec: float) -> void:
@@ -38,6 +47,7 @@ func attach_ui(panel: MosaicPanel, view: MosaicGridView, texture_library: Textur
 	panel.asset_rename_requested.connect(_on_rename)
 	panel.new_asset_requested.connect(new_asset)
 	view.set_texture_library(texture_library)
+	view.about_to_change.connect(_on_view_about_to_change)
 	view.changed.connect(_on_view_changed)
 	baker.baked.connect(_on_baked)
 
@@ -51,15 +61,61 @@ func flush() -> void:
 	_saver.flush()
 
 
-## Loads `id` into the paint view — used by the dock's row-click/✎ and by new_asset.
+## Loads `id` into the paint view — used by the dock's row-click/✎ and by new_asset. Undo history
+## is per-chunk, not global — switching to a different chunk clears it.
 func edit_asset(id: int) -> void:
 	var a := library.get_asset(id)
 	if a == null:
 		return
+	if id != _editing_id:
+		_history.clear()
 	_editing_id = id
 	_view.load_asset(a)
 	_panel.set_active(id)
 	_refresh_preview(id)
+
+
+func can_undo() -> bool:
+	return _history.can_undo()
+
+
+func can_redo() -> bool:
+	return _history.can_redo()
+
+
+## Ctrl+Z while the Mosaic workspace is active (routed by the shell) — restores the open chunk's
+## grid to its state before the last painted cell.
+func undo() -> void:
+	if _editing_id == -1 or not _history.can_undo():
+		return
+	var a := library.get_asset(_editing_id)
+	if a == null:
+		return
+	var snap := _history.undo(a.grid.to_json())
+	if snap.is_empty():
+		return
+	a.grid = MosaicGrid.from_json(snap)
+	_after_history_restore(a)
+
+
+func redo() -> void:
+	if _editing_id == -1 or not _history.can_redo():
+		return
+	var a := library.get_asset(_editing_id)
+	if a == null:
+		return
+	var snap := _history.redo(a.grid.to_json())
+	if snap.is_empty():
+		return
+	a.grid = MosaicGrid.from_json(snap)
+	_after_history_restore(a)
+
+
+func _after_history_restore(a: MosaicAsset) -> void:
+	baker.invalidate(a.id)
+	_saver.mark_dirty()
+	_refresh_preview(a.id)
+	_refresh_panel()
 
 
 ## "+ New Chunk" — adds a blank grid straight into the (game-wide) library and opens it, same
@@ -70,6 +126,15 @@ func new_asset() -> void:
 	_refresh_panel()
 	edit_asset(id)
 	DebugLog.line("[mosaic] new chunk #%d" % id)
+
+
+## MosaicGridView.about_to_change: fires synchronously right before a cell mutation — push the
+## still-unmutated grid as the pre-edit undo snapshot.
+func _on_view_about_to_change(id: int) -> void:
+	var a := library.get_asset(id)
+	if a == null:
+		return
+	_history.push(a.grid.to_json())
 
 
 ## MosaicGridView.changed: a cell was painted/erased — invalidate the stale bake, re-bake, and
@@ -98,6 +163,7 @@ func _on_delete_requested(id: int) -> void:
 	baker.invalidate(id)
 	if _editing_id == id:
 		_editing_id = -1
+		_history.clear()
 		_view.clear()
 	_saver.mark_dirty()
 	_saver.flush()

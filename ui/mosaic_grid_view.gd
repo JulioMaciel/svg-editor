@@ -5,10 +5,14 @@ extends VBoxContainer
 ## preview (pushed in by MosaicWorkspace via `set_preview_texture` once MosaicBaker finishes an
 ## offscreen bake) with a thin grid-line overlay so cells stay clickable — never raw unrendered cell
 ## data, so what you paint always matches what the shader will draw. Pure UI: owns no
-## MosaicBaker/library itself, just the live `_asset.grid` object it mutates in place (mirrors
-## TextureGraphEditor mutating the live TextureRecipe with no clone/Save step) and a bare
-## `changed(asset_id)` signal so the workspace can re-bake/refresh/autosave.
+## MosaicBaker/library/History itself, just the live `_asset.grid` object it mutates in place
+## (mirrors TextureGraphEditor mutating the live TextureRecipe with no clone/Save step). Emits
+## `about_to_change` synchronously right before each mutation (so a listener can snapshot the
+## pre-edit grid for undo — mirrors `ToolContext.begin_change()`'s "push before mutating" contract,
+## just without owning a History reference directly) followed by `changed` after, so the workspace
+## can re-bake/refresh/autosave.
 
+signal about_to_change(asset_id: int)
 signal changed(asset_id: int)
 
 const CELL_PX := 32
@@ -122,6 +126,7 @@ func set_preview_texture(t: Texture2D) -> void:
 func _on_cell_clicked(x: int, y: int) -> void:
 	if _asset == null:
 		return
+	about_to_change.emit(_asset.id)
 	var cell := MosaicCell.new(_brush_shape, _size_x_spin.value, _size_y_spin.value,
 		_rotation_spin.value, _brush_color, _brush_recipe_id)
 	_asset.grid.set_cell(x, y, cell)
@@ -131,6 +136,7 @@ func _on_cell_clicked(x: int, y: int) -> void:
 func _on_cell_right_clicked(x: int, y: int) -> void:
 	if _asset == null:
 		return
+	about_to_change.emit(_asset.id)
 	_asset.grid.set_cell(x, y, MosaicCell.new())  # NONE — quick erase without swapping the brush
 	changed.emit(_asset.id)
 

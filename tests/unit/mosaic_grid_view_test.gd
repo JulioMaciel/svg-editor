@@ -67,6 +67,27 @@ func test_clear_drops_the_loaded_asset_so_clicks_are_a_no_op() -> void:
 	view._on_cell_clicked(0, 0)  # must not crash with no asset loaded
 
 
+func test_click_emits_about_to_change_before_mutating_the_cell() -> void:
+	var d := _view_with_asset()
+	var view: MosaicGridView = d["view"]
+	var asset: MosaicAsset = d["asset"]
+	var shape_at_signal_time: Array = []  # Array (reference type) so the lambda's write is visible here
+	view.about_to_change.connect(func(_id: int) -> void: shape_at_signal_time.append(asset.grid.cell(0, 0).shape))
+	view._on_cell_clicked(0, 0)
+	assert_eq(shape_at_signal_time, [MosaicCell.Shape.NONE])  # still unmutated when the signal fired
+	assert_ne(asset.grid.cell(0, 0).shape, MosaicCell.Shape.NONE)  # mutated by the time the call returns
+
+
+func test_right_click_also_emits_about_to_change_first() -> void:
+	var d := _view_with_asset()
+	var view: MosaicGridView = d["view"]
+	var order: Array = []
+	view.about_to_change.connect(func(_id: int) -> void: order.append("about_to_change"))
+	view.changed.connect(func(_id: int) -> void: order.append("changed"))
+	view._on_cell_right_clicked(0, 0)
+	assert_eq(order, ["about_to_change", "changed"])
+
+
 func test_set_texture_library_populates_fill_dropdown() -> void:
 	var d := _view_with_asset()
 	var view: MosaicGridView = d["view"]

@@ -5,7 +5,43 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
-## 2026-07-16 — Mosaic Tiles: runtime-shader-rendered chunks (new asset class, end to end)
+## 2026-07-17 (2) — Mosaic Tiles: per-chunk undo/redo
+
+User asked for it directly after trying the feature. Every other game-wide library here (Textures,
+Border styles) deliberately has no undo — editing a recipe/style is library-level, rare, and
+deliberate (see CLAUDE.md "Border styles"). That reasoning doesn't hold for a paint grid: clicking
+cells is direct-manipulation click-work, the same category `EditTool`'s vertex drags are already in,
+where misclicks are routine and undo is the expected safety net.
+
+Added a plain `History` (whole-grid JSON snapshot per edit — a chunk's grid is a handful of cells,
+so a diff/patch stack wasn't worth building) owned by `MosaicWorkspace`, scoped to whichever chunk
+is currently open and cleared on switching to a different one (`edit_asset` clears when `id !=
+_editing_id`) so undo can't jump across chunks. `MosaicGridView` stays a pure tool with zero
+`History`/Settings coupling — it gained one new signal, `about_to_change(asset_id)`, emitted
+synchronously right before `_on_cell_clicked`/`_on_cell_right_clicked` mutate the grid (mirrors
+`ToolContext.begin_change()`'s "push before mutating" shape without the direct dependency);
+`MosaicWorkspace._on_view_about_to_change` is the one listener that actually snapshots
+`asset.grid.to_json()` at that instant, guaranteed pre-mutation since GDScript signal dispatch is
+synchronous. `MosaicWorkspace.undo()`/`redo()` restore `asset.grid` from the popped snapshot,
+invalidate the baker, re-bake, and refresh the panel/view exactly like a normal edit does.
+`EditorShell._undo()`/`_redo()` (the existing Ctrl+Z/Ctrl+Y dispatch) branch on `_mosaic_view.visible`
+— one physical shortcut routes to whichever workspace's own history is active, Draw's document
+`History` otherwise unchanged.
+
+Caught one GDScript gotcha writing the test for the pre-mutation signal ordering: a lambda closure
+here captures a local variable *by value*, not by reference — assigning to it from inside the lambda
+does not propagate back to the enclosing test function (unlike Python/JS closures). Had to capture
+into an `Array` and `.append()` instead (a reference type), same trick `test_click_emits_changed_
+with_the_assets_id` already used one test up — worth remembering next time a test wants to observe a
+signal's payload from outside.
+
+**Gate**: parse check clean · full suite 902/902 green (8 new: `mosaic_grid_view_test.gd`'s two
+`about_to_change`-ordering tests + new `mosaic_workspace_test.gd`, 6 tests covering undo/redo/
+history-clear-on-switch) · EXE rebuilt (~100 MB).
+
+---
+
+## 2026-07-17 — Mosaic Tiles: runtime-shader-rendered chunks (new asset class, end to end)
 
 New feature cluster, built in one pass after a design discussion (recorded as a plan doc, not
 DEVLOG — the design reasoning itself lives in CLAUDE.md's "Mosaic Tiles" standing decision, this

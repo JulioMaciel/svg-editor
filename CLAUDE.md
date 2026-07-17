@@ -606,6 +606,22 @@ complete, independently-authored drawing, never derived or assembled from anothe
 
   **v1 is deliberately minimal-viable, same stance as `VariantsPanel`/`AtlasExportDialog`**: fixed chunk dimensions at creation (no in-app resize UI yet — a candidate follow-up, see `TODO.md`), fixed square/rect/circle SDF primitives rather than the full `TextureNodeTypes` node-graph (that combination — a node-graph-authored *shape*, not just fill — would need a new sampler2D `PortType` + a uniform-declaration mechanism neither `NodeTypeDef` nor its `glsl: Callable` has today; deferred, not rejected). `MosaicWorkspace`/`MosaicPanel`/`MosaicGridView` mirror `TextureWorkspace`/`TexturePanel`/`TextureGraphEditor`'s shapes exactly (game-wide library + `Autosaver`, live-mutate-in-place with no clone/Save step, a third ribbon workspace toggle) — see `main/`/`ui/` above. Export (`MosaicExport`, reachable automatically alongside `_export_textures()` whenever the SVG export runs, same "cheap and idempotent" treatment) writes one shared `mosaic.gdshader` + one shape/color control-texture PNG pair per authored chunk + `mosaic_registry.json`.
 
+  **Per-cell paint strokes get real undo/redo — the one place this feature deliberately breaks from
+  the Textures/Border-styles "library edit, no undo" precedent** (see "Border styles" above: editing
+  a style is library-level, not a document undo step). The reasoning doesn't transfer: a border style
+  or texture recipe is tuned rarely and deliberately, but painting a grid is direct-manipulation
+  click-work — the same category as `EditTool`'s vertex drags, where a misclick is common and
+  undo is expected. `MosaicWorkspace` owns a plain `History` (whole-grid JSON snapshots — a chunk's
+  grid is tiny, so no diffing is worth building) scoped to whichever chunk is currently open, cleared
+  on switching to a different chunk so undo never jumps across chunks (mirrors how the Draw
+  workspace's own `_history` is document-scoped, not global). `MosaicGridView` stays a pure tool with
+  no `History` reference of its own — it emits `about_to_change(asset_id)` synchronously right before
+  each cell mutation (mirrors `ToolContext.begin_change()`'s "push before mutating" contract without
+  the coupling), which `MosaicWorkspace` listens to and snapshots. `EditorShell._undo()`/`_redo()`
+  (Ctrl+Z/Ctrl+Y) route to `MosaicWorkspace.undo()`/`redo()` while the Mosaic ribbon workspace is
+  active, and to the document's own history otherwise — one physical shortcut, dispatched by which
+  workspace is visible.
+
 ---
 
 # Gotchas & hard-won lessons (carried from the IDE; verify as we hit them)

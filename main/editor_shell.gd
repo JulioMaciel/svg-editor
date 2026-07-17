@@ -1142,7 +1142,12 @@ func _sync_mirror_ui() -> void:
 	_toolbar.set_mirror_active(on)
 
 
+## Ctrl+Z — routed to whichever workspace is active. The Mosaic workspace owns its own per-chunk
+## History (see MosaicWorkspace); every other workspace shares the document's.
 func _undo() -> void:
+	if _mosaic_view.visible:
+		_mosaic_ws.undo()
+		return
 	if not _history.can_undo():
 		return
 	var snap := _history.undo(_doc.snapshot())
@@ -1156,6 +1161,9 @@ func _undo() -> void:
 
 
 func _redo() -> void:
+	if _mosaic_view.visible:
+		_mosaic_ws.redo()
+		return
 	if not _history.can_redo():
 		return
 	var snap := _history.redo(_doc.snapshot())
