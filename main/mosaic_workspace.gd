@@ -1,0 +1,133 @@
+class_name MosaicWorkspace
+extends Node
+## Owns everything Mosaic-Tiles-shaped on behalf of the shell (same SRP split as TextureWorkspace/
+## BorderStylesController): the game-wide MosaicLibrary + its debounced autosave, the MosaicBaker,
+## and the wiring of the MosaicPanel dock + the MosaicGridView paint surface. Takes the shell's
+## existing TextureLibrary by reference (not its own copy) purely so a cell can link a recipe —
+## mirrors how BorderStylesController.setup() takes the shell's TextureWorkspace.library/.baker for
+## its own swatch picker. Downward calls into the panel/view, upward signals only.
+
+var library: MosaicLibrary
+var baker: MosaicBaker
+
+var _saver: Autosaver
+var _panel: MosaicPanel
+var _view: MosaicGridView
+var _texture_library: TextureLibrary
+var _editing_id := -1
+
+
+func _init(autosave_delay_sec: float) -> void:
+	baker = MosaicBaker.new()
+	add_child(baker)
+	library = MosaicLibraryIO.open(_library_path())
+	_saver = Autosaver.new(_save_library, autosave_delay_sec)
+	add_child(_saver)
+
+
+## Wires the dock + paint view (created by the shell's UI build) to this workspace.
+func attach_ui(panel: MosaicPanel, view: MosaicGridView, texture_library: TextureLibrary) -> void:
+	_panel = panel
+	_view = view
+	_texture_library = texture_library
+	panel.set_baker(baker)
+	panel.refresh(library, texture_library)
+	panel.asset_selected.connect(edit_asset)
+	panel.asset_edit_requested.connect(edit_asset)
+	panel.asset_delete_requested.connect(_on_delete_requested)
+	panel.asset_rename_requested.connect(_on_rename)
+	panel.new_asset_requested.connect(new_asset)
+	view.set_texture_library(texture_library)
+	view.changed.connect(_on_view_changed)
+	baker.baked.connect(_on_baked)
+
+
+func has_open_asset() -> bool:
+	return _editing_id != -1
+
+
+## Force any pending debounced library write now (window close).
+func flush() -> void:
+	_saver.flush()
+
+
+## Loads `id` into the paint view — used by the dock's row-click/✎ and by new_asset.
+func edit_asset(id: int) -> void:
+	var a := library.get_asset(id)
+	if a == null:
+		return
+	_editing_id = id
+	_view.load_asset(a)
+	_panel.set_active(id)
+	_refresh_preview(id)
+
+
+## "+ New Chunk" — adds a blank grid straight into the (game-wide) library and opens it, same
+## no-clone/no-Save shape as TextureWorkspace.new_recipe.
+func new_asset() -> void:
+	var id := library.add("New chunk")
+	_saver.mark_dirty()
+	_refresh_panel()
+	edit_asset(id)
+	DebugLog.line("[mosaic] new chunk #%d" % id)
+
+
+## MosaicGridView.changed: a cell was painted/erased — invalidate the stale bake, re-bake, and
+## debounce-autosave.
+func _on_view_changed(id: int) -> void:
+	baker.invalidate(id)
+	_saver.mark_dirty()
+	_refresh_preview(id)
+	_refresh_panel()
+
+
+func _on_rename(id: int, new_name: String) -> void:
+	var a := library.get_asset(id)
+	if a == null:
+		return
+	a.name = new_name
+	_saver.mark_dirty()
+	_refresh_panel()
+	DebugLog.line("[mosaic] chunk #%d renamed -> %s" % [id, new_name])
+
+
+## ✕ on a chunk row deletes it outright — always saved immediately (not debounced). If the deleted
+## chunk is the one open in the paint view, the view drops back to its empty state.
+func _on_delete_requested(id: int) -> void:
+	library.remove(id)
+	baker.invalidate(id)
+	if _editing_id == id:
+		_editing_id = -1
+		_view.clear()
+	_saver.mark_dirty()
+	_saver.flush()
+	_refresh_panel()
+
+
+## MosaicBaker.baked: push the freshly baked preview into the paint view if it's the one open.
+func _on_baked(id: int) -> void:
+	_refresh_preview(id)
+
+
+func _refresh_preview(id: int) -> void:
+	if id != _editing_id:
+		return
+	var a := library.get_asset(id)
+	if a == null:
+		return
+	var tex := baker.get_texture(a, _texture_library)
+	if tex != null:
+		_view.set_preview_texture(tex)
+
+
+func _refresh_panel() -> void:
+	_panel.refresh(library, _texture_library)
+
+
+## _saver's flush action.
+func _save_library() -> bool:
+	return MosaicLibraryIO.save(library, _library_path()) == OK
+
+
+func _library_path() -> String:
+	return Settings.get_string(SettingsKeys.SECTION_MOSAIC, SettingsKeys.MOSAIC_LIBRARY_PATH, SettingsKeys.DEFAULT_MOSAIC_LIBRARY_PATH)

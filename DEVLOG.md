@@ -5,6 +5,70 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-16 — Mosaic Tiles: runtime-shader-rendered chunks (new asset class, end to end)
+
+New feature cluster, built in one pass after a design discussion (recorded as a plan doc, not
+DEVLOG — the design reasoning itself lives in CLAUDE.md's "Mosaic Tiles" standing decision, this
+entry just tracks what shipped). Every existing shader in this app only recolors pixels already
+shaped by SVG rasterization (`ShaderCodegen.library_shader`'s marker-color match); Mosaic Tiles is
+the first render family where the shader *generates the shape* from a small authored control-data
+grid, so a game tile's rocks/rubble/foliage can deform (size/rotation/shape) and blend across cell
+boundaries (metaball-style) purely at render time.
+
+Scope, settled via user Q&A before writing any code: a **repeating tileable chunk** (not a
+whole-map canvas — the game's TileMap repeats it, keeping this app's "isolated piece, game
+assembles the world" split intact), **cross-cell blob overlap** (not clipped to one cell),
+per-pixel params **encoded in the control texture's own color channels** (not baked shader
+constants), and **runtime-mutable** (the game rewrites cells live for damage/growth — this app only
+authors the initial content + shader + a documented encoding schema, same as every other game-wide
+library here).
+
+Built bottom-up in one continuous pass, each layer's tests green before the next:
+
+1. **Data + math** — `documents/mosaic_cell.gd` (`MosaicCell`: shape/size_x/size_y/rotation/
+   color-or-recipe-id, two-RGBA8-texel encode/decode, quantized to the 1/255 grid a real PNG would
+   store), `documents/mosaic_grid.gd` (`MosaicGrid`: cell storage + `wrapped_cell` seamless-tiling
+   neighbor lookup + `to_shape_image`/`to_color_image`), `features/mosaic_sdf.gd` (`MosaicSdf`: pure
+   square/rect/circle SDF + polynomial `smooth_union`, a GDScript reference validated by its own
+   tests — including a rotation-consistency test checking a geometric invariant rather than
+   re-deriving the rotation formula — before the GLSL port had to match it).
+2. **Shader + offscreen bake** — `documents/mosaic_shader_codegen.gd` (`MosaicShaderCodegen`: the
+   shared runtime shader, a line-for-line GLSL port of `MosaicSdf`'s formulas, 3x3 neighbor sample +
+   smooth-union blend + hard-nearest color pick, reusing `ShaderCodegen.recipe_function` unchanged
+   for a cell linked to a texture recipe), `features/mosaic_baker.gd` (`MosaicBaker`: mirrors
+   `TextureBaker`'s offscreen-SubViewport/cached-by-hash idiom, but splits shader recompile
+   (library-hash-keyed) from texture-uniform swap (grid-hash-keyed) since a paint edit never needs
+   the former).
+3. **Library + authoring UI** — `documents/mosaic_asset.gd`/`mosaic_library.gd`/`mosaic_library_io.gd`
+   (id/name/grid, game-wide collection + its own `mosaic_library.json`, straight `BorderStyleLibrary`
+   mirror), `ui/mosaic_panel.gd` (`MosaicPanel`: docked chunk list, `TexturePanel`'s list-row shape
+   trimmed to one mode), `ui/mosaic_grid_view.gd` (`MosaicGridView`: brush row + click-to-paint
+   canvas that always shows the actual shader-rendered live preview, never raw cell data; mutates
+   the live `MosaicAsset.grid` in place, no clone/Save, same contract as `TextureGraphEditor`),
+   `main/mosaic_workspace.gd` (`MosaicWorkspace`: the coordinator, borrows the shell's
+   `TextureWorkspace.library` by reference for recipe-linking, same pattern
+   `BorderStylesController.setup()` already uses). Wired into `editor_shell.gd` as a third ribbon
+   workspace (`View.MOSAIC`, alongside `DRAW`/`TEXTURES` — `_set_view` generalized from a bool to an
+   enum).
+4. **Export** — `documents/mosaic_export.gd` (`MosaicExport`: `mosaic.gdshader` + one shape/color
+   control-texture PNG pair per chunk + `mosaic_registry.json`, the last carrying an explicit
+   `encoding` block documenting the exact channel/quantization contract so the game's own
+   runtime-mutation code can write into the control texture without drifting out of sync — mirrors
+   `TextureExport`'s shader+registry pairing), hooked into the shell's existing `_on_export_path`
+   right alongside `_export_textures()`.
+
+Deliberately deferred (v1 is minimal-viable, same stance as `VariantsPanel`/`AtlasExportDialog`):
+in-app chunk resize (fixed at creation), and node-graph-authored shapes (fixed square/rect/circle
+SDF primitives only — combining Mosaic with `TextureNodeTypes`' node graph would need a new
+sampler2D `PortType` + a uniform-declaration mechanism that doesn't exist yet). See `TODO.md`.
+
+**Gate**: parse check clean · full suite 894/894 green (62 new: `mosaic_cell_test.gd`,
+`mosaic_grid_test.gd`, `mosaic_sdf_test.gd`, `mosaic_asset_test.gd`, `mosaic_library_test.gd`,
+`mosaic_library_io_test.gd`, `mosaic_shader_codegen_test.gd`, `mosaic_baker_test.gd`,
+`mosaic_export_test.gd`, `mosaic_grid_view_test.gd`) · EXE rebuilt (~100 MB).
+
+---
+
 ## 2026-07-07 — Tags Redesign direction "1a": pinned File row, pill-picker assign popup
 
 Sourced from a claude.ai/design brainstorm doc (`Tags Redesign.dc.html`, project
