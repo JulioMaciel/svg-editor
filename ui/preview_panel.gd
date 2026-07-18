@@ -255,8 +255,10 @@ class _TiledPreview extends Control:
 	## are simply invisible under Crisp for now, rather than falling back to their old look; that's
 	## an accepted, documented gap, not a silent bug.
 	##
-	## The GLSL itself lives on GamePreviewRenderer.CRISP_EDGE_SHADER_SRC now, not a local copy — the
-	## game-facing export (CrispEdgeExport) ships the exact same shader text, so the two can't drift.
+	## The GLSL itself lives on GamePreviewRenderer.CRISP_EDGE_SHADER_SRC now, not a local copy —
+	## single-sprite only (UV 0..1 = the whole texture); the game-facing atlas export ships a
+	## different, MultiMesh-aware variant (CRISP_EDGE_ATLAS_SHADER_SRC) via AtlasExportCoordinator,
+	## since a shared atlas needs per-instance UV remapping this single-sprite shader doesn't do.
 
 	var _tex: ImageTexture
 	var _sdf_tex: ImageTexture

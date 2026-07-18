@@ -26,8 +26,7 @@ const GRID_DEFAULT_CELLS := &"default_cells"     # int — new-canvas size in ce
 const GRID_PX_PER_CELL := &"px_per_cell"         # int — exported pixels per grid cell
 
 # --- export -----------------------------------------------------------------
-const EXPORT_TARGET_DIR := &"target_dir"         # String — base folder for SVG export
-const EXPORT_LAST_SUBFOLDER := &"last_subfolder" # String — last chosen asset subfolder
+const EXPORT_TARGET_DIR := &"target_dir"         # String — base folder for game asset export
 const EXPORT_CURVED_FACES := &"curved_faces"     # bool — default for new docs: faces follow curved edges
 
 # --- ui ---------------------------------------------------------------------

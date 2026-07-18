@@ -23,13 +23,15 @@ Not started until explicitly discussed and planned. See `CLAUDE.md` for standing
   tight one, see (11)). Would need a width-aware per-edge distance (distance-to-centerline vs.
   `edge.width/2`, not just inside/outside a closed loop) composited with the face SDF, not just a
   straight extension of the current point-in-polygon math.
-- **Combine Crisp-edges SDF export with Atlas Export.** `CrispEdgeExport` (see `.claude/docs/
-  PREVIEW_CRISP_EDGES.md`) ships one standalone SDF/color control-texture pair per canvas; Atlas
-  Export's `AtlasPacker`/`AtlasWriter`/`AtlasManifest` are strictly one-texture-per-item today, no
-  path for a companion texture. Combining would need packing 2-3 textures per item with matching UV
-  rects, and `AtlasWriter._edge_extend`'s padding/edge-extension applied to *all* of them (not just
-  the color page) so the SDF's own `fwidth`-based reconstruction doesn't bleed across a packed
-  item's boundary at the atlas seam.
+- **Source Crisp-atlas `color_tex` from a real raster bake instead of a flat per-face swatch.**
+  `PolygonSdf.bake_color` (see `.claude/docs/PREVIEW_CRISP_EDGES.md`) stores one flat representative
+  color per face — a gradient or texture-recipe (procedural marker) fill degrades to that single
+  swatch under both the Preview dock's Crisp toggle and the shipped Atlas Export pipeline, since the
+  old flat-baked `CanvasBaker` (which rendered those correctly) was retired in favor of the SDF
+  atlas (DEVLOG 2026-07-17 (16)). Would need `color_tex` sourced from an actual high-resolution
+  raster bake (reusing `SvgExporter`/`ShaderCodegen`'s recipe shader, similar to the old
+  `CanvasBaker`) instead of `bake_color`'s flat swatch, nearest-sampled carefully to avoid
+  reintroducing the dark-fringe bug (DEVLOG (10)) — real, non-trivial work, not a small tweak.
 - **Bulk/multi-canvas tag assignment.** Deferred during the 2026-07-07 Tags UX redesign (see
   `CLAUDE.md` "Variant tags") — `VariantsPanel` has no multi-select machinery at all today (single
   `_active_id`, no ctrl/shift range/toggle selection), and building real multi-select is a

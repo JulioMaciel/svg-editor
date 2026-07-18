@@ -39,11 +39,13 @@ restructured from owning exactly one topology to owning a collection of `Documen
 (`active_canvas_id`) — every one of the ~290 pre-existing call sites across `features/`/`ui/`/
 `main/` keeps compiling and editing exactly as if there were still only one canvas. Canvases are
 referenced **by stable id, never array index** (same reason `LayerStore` separates id from
-z-order). `CanvasExporter.export_all()` wraps each canvas via `AssetDocument.wrap_canvas` —
-**`SvgExporter`/`SvgWriter` needed zero changes**, since the wrapped canvas presents exactly the
-interface they already read; a single unnamed canvas (the common non-variant case) exports as the
-*document's* own name, not a placeholder, so a plain single-asset project behaves exactly like the
-old one-document-one-`.svg` export with zero authoring required. Migration: `AssetDocument
+z-order). `AtlasExportCoordinator` (the one export path now, see `ATLAS_EXPORT.md`/
+`PREVIEW_CRISP_EDGES.md`) wraps each selected canvas via `AssetDocument.wrap_canvas` before baking
+it — `FaceBoundarySampler`/`PolygonSdf` present exactly the interface a wrapped single-canvas
+document already provides, zero changes needed there either; `CanvasExporter.export_name` (a single
+unnamed canvas, the common non-variant case, exports as the *document's* own name, not a
+placeholder) is the one piece of that old per-canvas export machinery still shared, now just for
+naming. Migration: `AssetDocument
 .from_json` has exactly **one** real conditional (`d.has("canvases")`) — the one deliberate
 exception to the "no explicit migration code, just `.get()` fallbacks" rule, since a
 flat-vs-nested shape change genuinely isn't expressible as a per-key default; a legacy flat file
@@ -99,8 +101,9 @@ and each `DocumentCanvas`'s own `tags` (per-variant specifics driven by runtime 
 facing is `facing:north`"), both `Dictionary` (String -> String) — a key links to the schema by
 plain string match, not id — the vocabulary is small/human-curated, and the key needs to travel
 verbatim into the export manifest anyway. A canvas's own tag value overrides the file-wide one on
-a shared key (`CanvasExporter.export_all`'s merge, `doc.tags.duplicate(); merge(c.tags, true)`); a
-canvas that never sets a key simply inherits the file-wide value. This two-level split (not just
+a shared key (`AtlasExportCoordinator._on_export_requested`'s merge, `doc.tags.duplicate();
+merge(canvas.tags, true)`); a canvas that never sets a key simply inherits the file-wide value.
+This two-level split (not just
 per-variant) was added same-day after the first cut shipped variant-only tags and the user
 clarified their original ask already meant both levels — "set to each file art and optionally to
 each variant." `TagAssignPopup` (`ui/tag_assign_popup.gd`) is reused for both: opened from a
@@ -131,12 +134,12 @@ feature needs. A `VariantsPanel` row's tag summary is never folded into `_name`/
 directly and folding a tag summary into it would corrupt the actual name on the next rename; the
 full summary is still in the row's tooltip, alongside an always-visible inline
 `key:value, key:value` chip (see the UX-redesign paragraph below for why tooltip-only wasn't
-enough). Export: `CanvasExporter.export_all` writes a `variants.json`
-(`documents/variant_manifest.gd`, `{"version":1,"variants":{"<name>.svg": {...effective tags}}}`)
-directly inside its existing per-canvas loop (reuses the filename it already computed, no
-separate pass), one entry per canvas whose *merged* (file-wide + own) tags are non-empty —
-entirely skipped when that merge is empty for every canvas, zero behavior change for untagged
-projects. Tag
+enough). Export: `AtlasExportCoordinator` carries each canvas's *merged* (file-wide + own) tags
+straight into that variant's `AtlasManifest.Entry.tags`, folded into `atlas_manifest.json` alongside
+its `page`/`rect` — no separate `variants.json` pass anymore (the old `VariantManifest`/
+`documents/variant_manifest.gd` was removed once Atlas Export became the only export path, see
+`ATLAS_EXPORT.md`/`PREVIEW_CRISP_EDGES.md`; nothing is lost, the tag data just lives one place now).
+Tag
 assignment/removal-cascade are metadata edits, not undo steps — same treatment as canvas rename/
 layer visibility — but do explicitly mark the document's `Autosaver` dirty directly
 (`_doc_saver.mark_dirty()`), the same way `_on_grid_cells_changed`/`_on_curved_faces_changed` do
@@ -199,14 +202,13 @@ matched. See `../../DEVLOG.md` 2026-07-07 for the full writeup.
 Data (`documents/`):
 - `DocumentCanvas` — one independent topology/"part"; a collection of these, held by
   `AssetDocument`, replaces the old single-topology model (see `../../CLAUDE.md` "Domain model").
-- `CanvasExporter` — `export_all()`, one `<canvas.name>.svg` per canvas, direct 1:1, no
-  Output/Transform indirection; wraps each via `AssetDocument.wrap_canvas`.
+- `CanvasExporter` — just `export_name(doc, canvas)` now, the shared per-canvas naming rule Atlas
+  Export keys off of; the old `export_all()` (flat `<canvas.name>.svg` disk write) is gone, see
+  `ATLAS_EXPORT.md`/`PREVIEW_CRISP_EDGES.md` for the one export path that replaced it.
 - `Palette` — per-entity named colors + curated texture/border-style shortlist.
   `AssetDocument.palette`, `FaceData.palette_color_id`.
 - `TagSchema` — key -> allowed values vocabulary, key is its own identity. `TagSchemaIO` — editor's
   own `tag_schema.json`. Game-wide, unlike `AssetDocument.tags`/`DocumentCanvas.tags`/`Palette`.
-- `VariantManifest` — `write()`, the `variants.json` manifest `CanvasExporter.export_all` writes
-  alongside the SVGs, mapping each tagged canvas's exported filename to its effective tags.
 
 UI (`ui/`):
 - `VariantsPanel` (dock title "Variants" — the user-facing term for `DocumentCanvas`) — one row

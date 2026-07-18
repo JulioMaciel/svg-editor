@@ -222,6 +222,9 @@ func _matches_filters(tags: Dictionary) -> bool:
 
 
 ## Cheap size-only pack estimate (no baking) so the user knows roughly what they're about to run.
+## Item size matches AtlasExportCoordinator's actual SDF/color bake size
+## (GamePreviewRenderer.sdf_bake_dims), not canvas_cells * px_per_cell — that was the old flat
+## CanvasBaker output's resolution, much larger than what's actually packed now.
 func _update_estimate() -> void:
 	var items: Array[AtlasPacker.Item] = []
 	var count := 0
@@ -232,7 +235,7 @@ func _update_estimate() -> void:
 		for canvas in entry.doc.canvases:
 			if entry.variant_checks.has(canvas.id) and entry.variant_checks[canvas.id].button_pressed:
 				count += 1
-				var side := canvas.canvas_cells * canvas.px_per_cell
+				var side: int = GamePreviewRenderer.sdf_bake_dims(canvas.canvas_cells)["bake_cells"]
 				items.append(AtlasPacker.Item.new("%s#%d" % [path, canvas.id], side, side))
 	if count == 0:
 		_estimate_label.text = "No variants selected"

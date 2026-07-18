@@ -4,9 +4,10 @@ extends SceneTree
 ## — "chair_north" and "chair_east", each an independently hand-drawn L-shape (never derived by
 ## rotating one image — every variant is its own complete drawing) — sharing a "wood" Palette
 ## color linked on both faces, demonstrating that editing the entity's palette updates every
-## variant's export at once. A canvas's own name IS its export identity (see CanvasExporter), so
-## exporting writes chair_north.svg / chair_east.svg directly, no separate Output mapping. Saves
-## the .svgart and exports both canvases. Run once via:
+## variant's export at once. A canvas's own name IS its export identity (see
+## CanvasExporter.export_name). Just saves the .svgart — actual export (atlas + shader + registry)
+## is Atlas Export's job now (AtlasExportCoordinator), a UI-driven batch action this headless seed
+## script doesn't need to exercise. Run once via:
 ##   Godot_v4.6.1-stable_win64.exe --headless --script res://tools/seed_sample_variant_demo.gd
 
 
@@ -48,11 +49,5 @@ func _initialize() -> void:
 	var svgart_path := projects_dir.path_join("sample_variant_demo.svgart")
 	var save_err := DocumentIO.save(doc, svgart_path)
 	print("saved .svgart (%s): %s" % [error_string(save_err), svgart_path])
-
-	var export_dir := projects_dir.path_join("sample_variant_demo_exports")
-	var results := CanvasExporter.export_all(doc, export_dir)
-	for canvas_name in results:
-		var err: Error = results[canvas_name]
-		print("exported %s.svg (%s) -> %s" % [canvas_name, error_string(err), export_dir])
 
 	quit()

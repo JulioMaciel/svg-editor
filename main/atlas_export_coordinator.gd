@@ -3,25 +3,30 @@ extends Node
 ## Owns the Atlas Export batch pipeline (SRP, same downward-calls/upward-signals shape as
 ## TextureWorkspace/BorderStylesController): given a dialog's selection (file path -> selected
 ## canvas ids), loads each file fresh via DocumentIO — never touching the shell's active document —
-## bakes every selected canvas via CanvasBaker (fully resolving procedural texture-marker fills to
-## real pixels, see CLAUDE.md "Atlas Export"), packs the results with AtlasPacker, composes/writes
-## atlas pages via AtlasWriter, and writes atlas_manifest.json via AtlasManifest.
+## bakes every selected canvas's face geometry into an SDF + color control-texture pair
+## (FaceBoundarySampler/PolygonSdf, the same analytic technique the Preview dock's Crisp toggle
+## uses — see .claude/docs/PREVIEW_CRISP_EDGES.md), packs the results ONCE with AtlasPacker (pure
+## geometry — both textures in a pair are always the same size, so one packing pass places both),
+## composes/writes TWO parallel atlas page sets via AtlasWriter (sdf pages + color pages, same
+## placements, so they can never drift out of alignment), writes the shared
+## crisp_edges_atlas.gdshader once, and writes atlas_manifest.json via AtlasManifest. This is now
+## the ONE export path — see CLAUDE.md "Preview dock Crisp edges" for why the old flat-baked
+## CanvasBaker/per-canvas SvgExporter export was retired in favor of this.
 
 const PADDING_PX := 2
-const PAGE_BASE_NAME := "atlas"
+const SDF_PAGE_BASE_NAME := "atlas_sdf"
+const COLOR_PAGE_BASE_NAME := "atlas_color"
+const SHADER_FILENAME := "crisp_edges_atlas.gdshader"
 
 var _dialog: AtlasExportDialog
 var _library: TextureLibrary
 var _schema: TagSchema
-var _baker: CanvasBaker
 
 
 func setup(dialog: AtlasExportDialog, library: TextureLibrary, schema: TagSchema) -> void:
 	_dialog = dialog
 	_library = library
 	_schema = schema
-	_baker = CanvasBaker.new()
-	add_child(_baker)
 	_dialog.export_requested.connect(_on_export_requested)
 
 
@@ -36,10 +41,10 @@ func _on_export_requested(selection: Dictionary, page_size: int, target_dir: Str
 	Settings.set_string(SettingsKeys.SECTION_ATLAS, SettingsKeys.ATLAS_TARGET_DIR, target_dir)
 
 	var items: Array[AtlasPacker.Item] = []
-	var images: Dictionary = {}  # key -> Image
+	var sdf_images: Dictionary = {}    # key -> Image
+	var color_images: Dictionary = {}  # key -> Image
 	var entries: Dictionary[String, AtlasManifest.Entry] = {}
 	var used_names: Dictionary = {}  # asset name -> times seen, for collision auto-suffix
-	var bake_failures: Array[String] = []
 
 	for path in selection:
 		var doc: AssetDocument = DocumentIO.open(path)
@@ -54,13 +59,24 @@ func _on_export_requested(selection: Dictionary, page_size: int, target_dir: Str
 				continue
 			var variant_name := CanvasExporter.export_name(doc, canvas)
 			var key := "%s/%s" % [asset_name, variant_name]
-			var img: Image = await _baker.bake(canvas, _library)
-			if img == null:
-				bake_failures.append(key)
-				continue
-			images[key] = img
-			items.append(AtlasPacker.Item.new(key, img.get_width(), img.get_height()))
-			entries[key] = AtlasManifest.Entry.new(asset_name, path, variant_name, canvas.tags.duplicate(), 0, Rect2i())
+			var wrapped := AssetDocument.wrap_canvas(canvas)
+			var polygons := FaceBoundarySampler.polygons(wrapped)
+			var colors := FaceBoundarySampler.fill_colors(wrapped)
+			var dims := GamePreviewRenderer.sdf_bake_dims(wrapped.canvas_cells)
+			var bake_cells: int = dims["bake_cells"]
+			var cell_size: float = dims["cell_size"]
+			var sdf_img := PolygonSdf.bake(polygons, bake_cells, bake_cells, GamePreviewRenderer.SDF_SPREAD_CELLS, cell_size)
+			var color_img := PolygonSdf.bake_color(polygons, colors, bake_cells, bake_cells, cell_size)
+			sdf_images[key] = sdf_img
+			color_images[key] = color_img
+			items.append(AtlasPacker.Item.new(key, bake_cells, bake_cells))
+			# File-level doc.tags are the default every canvas inherits unless it sets its own value
+			# for the same key (canvas wins on a shared key) — same merge CanvasExporter.export_all
+			# used to do for variants.json, now the only place that inheritance survives since this
+			# is the sole export path.
+			var effective_tags: Dictionary = doc.tags.duplicate()
+			effective_tags.merge(canvas.tags, true)
+			entries[key] = AtlasManifest.Entry.new(asset_name, path, variant_name, effective_tags, 0, Rect2i())
 
 	var packed := AtlasPacker.pack(items, page_size, PADDING_PX)
 	var page_count := 0
@@ -72,15 +88,34 @@ func _on_export_requested(selection: Dictionary, page_size: int, target_dir: Str
 		entry.rect = placement.rect
 		final_entries.append(entry)
 
-	var pages := AtlasWriter.compose_pages(packed.placements, images, page_count, page_size, PADDING_PX)
-	var page_files := AtlasWriter.write_pages(pages, target_dir, PAGE_BASE_NAME)
-	var manifest_path := target_dir.path_join("atlas_manifest.json")
-	AtlasManifest.write(final_entries, page_files, page_size, manifest_path)
+	var sdf_pages := AtlasWriter.compose_pages(packed.placements, sdf_images, page_count, page_size, PADDING_PX)
+	var color_pages := AtlasWriter.compose_pages(packed.placements, color_images, page_count, page_size, PADDING_PX)
+	var sdf_page_files := AtlasWriter.write_pages(sdf_pages, target_dir, SDF_PAGE_BASE_NAME)
+	var color_page_files := AtlasWriter.write_pages(color_pages, target_dir, COLOR_PAGE_BASE_NAME)
 
-	var skipped_count := packed.skipped.size() + bake_failures.size()
+	var shader_err := _write_text(target_dir.path_join(SHADER_FILENAME), GamePreviewRenderer.CRISP_EDGE_ATLAS_SHADER_SRC)
+	if shader_err != OK:
+		DebugLog.line("[atlas] shader write FAILED (%d)" % shader_err)
+
+	var manifest_path := target_dir.path_join("atlas_manifest.json")
+	AtlasManifest.write(final_entries, sdf_page_files, color_page_files, page_size,
+		SHADER_FILENAME, GamePreviewRenderer.SDF_SPREAD_CELLS, manifest_path)
+
+	# Re-exports the marker-color shader + registry alongside the atlas — cheap, idempotent, so the
+	# game always has the current texture contract too. This is now the ONE export action, so it
+	# folds in what editor_shell._export_textures() used to do on its own trigger (see
+	# .claude/docs/PREVIEW_CRISP_EDGES.md).
+	var textures_dir := target_dir.path_join("textures")
+	var textures_err := TextureExport.write(_library, textures_dir)
+	if textures_err == OK:
+		DebugLog.line("[atlas] textures -> %s" % textures_dir)
+	else:
+		DebugLog.line("[atlas] textures FAILED (%d) %s" % [textures_err, textures_dir])
+
+	var skipped_count := packed.skipped.size()
 	DebugLog.line("[atlas] exported %d variant(s) across %d page(s) -> %s%s" % [
 		final_entries.size(), page_count, target_dir,
-		(" (%d skipped: too large or failed to bake)" % skipped_count) if skipped_count > 0 else ""])
+		(" (%d skipped: too large)" % skipped_count) if skipped_count > 0 else ""])
 
 
 ## Auto-suffixes on asset-name collision (two different source files resolving to the same name)
@@ -95,3 +130,12 @@ func _unique_asset_name(name: String, used_names: Dictionary) -> String:
 	var suffixed := "%s_%d" % [base, n]
 	DebugLog.line("[atlas] asset name collision: '%s' -> '%s'" % [base, suffixed])
 	return suffixed
+
+
+static func _write_text(path: String, text: String) -> Error:
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	if f == null:
+		return FileAccess.get_open_error()
+	f.store_string(text)
+	f.close()
+	return OK

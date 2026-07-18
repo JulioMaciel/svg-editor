@@ -5,6 +5,66 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-17 (16) — Replace per-canvas Crisp export with a shared SDF/color atlas + MultiMesh2D
+
+User rejected (15) outright: "significant implementation error." (15) shipped one texture pair per
+canvas, one `Sprite2D`+`ShaderMaterial` per sprite — the actual goal was one shared atlas, one
+shader, and the whole exported world rendering through a handful of `MultiMesh2D` drawcalls (one per
+atlas page), with a per-sprite atlas-position lookup, not separate files per sprite. User also
+confirmed two aggressive follow-ups: replace the old flat-baked Atlas Export/plain-SVG export
+outright rather than keep both, and build a real `MultiMeshInstance2D` reference implementation in
+`stronghold` this time (reversing the earlier "editor-only" scoping) to actually prove the pipeline.
+
+Researched the existing Atlas Export pipeline in depth first (`AtlasExportCoordinator`/
+`AtlasPacker`/`AtlasWriter`/`AtlasManifest`/`CanvasBaker`/`AtlasExportDialog`) rather than building a
+fourth from-scratch exporter — `AtlasPacker`'s packing is pure geometry (doesn't care what an item's
+image contains), so composing the SAME `placements` twice (once against SDF images, once against
+color images) via `AtlasWriter.compose_pages` produces two parallel, geometrically-identical atlas
+page sets essentially for free.
+
+**Real tradeoff surfaced during design, flagged to the user before implementing**: `PolygonSdf
+.bake_color` only stores a flat per-face representative color — a gradient or texture-recipe fill
+degrades to that single swatch once the old flat-baked `CanvasBaker` (which rendered those
+correctly) is gone. Accepted as a known gap for this pass (added to `TODO.md`), not solved now.
+
+- `documents/atlas_manifest.gd` — v2 shape: `sdf_page_files`/`color_page_files` (two parallel lists,
+  replacing one `page_files`) plus `shader`/`spread_cells` top-level fields.
+- `features/game_preview_renderer.gd` — new `CRISP_EDGE_ATLAS_SHADER_SRC`, the MultiMesh-aware
+  sibling of `CRISP_EDGE_SHADER_SRC`: same fragment reconstruction math, plus a `vertex()` that reads
+  `INSTANCE_CUSTOM` (Godot's per-instance custom-data vec4, set via `MultiMesh
+  .set_instance_custom_data`) to remap `UV` into that instance's own rect within the shared atlas.
+- `main/atlas_export_coordinator.gd` — bakes SDF+color pairs per canvas (via
+  `FaceBoundarySampler`/`PolygonSdf`/`GamePreviewRenderer.sdf_bake_dims`, pure CPU, no more
+  `CanvasBaker`/SubViewport dependency) instead of one flat image; packs once, composes/writes pages
+  twice, writes the shared shader once. Also folds in `TextureExport.write` (what
+  `editor_shell._export_textures()` used to do on its own trigger) and fixes a real bug found along
+  the way: entries only ever carried `canvas.tags`, never merged with file-level `doc.tags` the way
+  the old `CanvasExporter.export_all` did — now merged, so that inheritance isn't lost now that Atlas
+  Export is the only export path.
+- Removed entirely (no longer kept alongside, per user's explicit "replace it now"):
+  `documents/crisp_edge_export.gd` (this session's own (15) work), `features/canvas_baker.gd`,
+  `documents/variant_manifest.gd`, `CanvasExporter.export_all` (trimmed to just the still-shared
+  `export_name`), and every editor_shell.gd entry point that drove them (`_export()`/
+  `_on_export_path()`/`_export_dialog`, `_export_all_canvases()`, `_export_textures()`,
+  `_export_crisp_edges()`) — all three former export triggers (toolbar "Export SVG →", the Variants
+  dock's "Export All", the `FILE_EXPORT` shortcut) now open the one `AtlasExportDialog`.
+  `tools/seed_sample_variant_demo.gd` trimmed to just save the `.svgart` (its export step is gone).
+- `ui/atlas_export_dialog.gd`'s live page-count estimate updated to size items via
+  `GamePreviewRenderer.sdf_bake_dims` instead of the old flat `canvas_cells * px_per_cell` — the old
+  formula would have wildly overstated page counts against what's actually packed now.
+- `stronghold` (separate, previously-untouched project — see (15)'s own greenfield confirmation):
+  first real scene, a minimal `MultiMeshInstance2D` proof loading the *actual exported*
+  `crisp_edges_atlas.gdshader`/atlas PNGs/manifest and rendering many instances in one drawcall per
+  page.
+
+Gate: full suite 867/867 (down from 881 — net effect of deleting `crisp_edge_export_test.gd`,
+`canvas_baker_test.gd`, `variant_manifest_test.gd`, and trimming `canvas_exporter_test.gd` to just
+`export_name`, versus updating `atlas_manifest_test.gd` for the v2 shape). The atlas shader's actual
+on-screen sharpness/batching is EXE-only + the `stronghold` proof scene to verify, same as every
+shader-visual claim in this feature's whole history.
+
+---
+
 ## 2026-07-17 (15) — Export the Crisp-edges SDF technique to the game
 
 User asked whether "same preview result at every canvas size" meant a smaller export could save

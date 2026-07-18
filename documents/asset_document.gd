@@ -28,7 +28,7 @@ var next_canvas_id: int = 1
 var palette := Palette.new()
 ## File-wide tags (String->String) shared by every canvas — a canvas's own DocumentCanvas.tags
 ## overrides a key it also sets; a canvas that doesn't set a key inherits this value at export
-## (see CanvasExporter.export_all's merge). See CLAUDE.md "Variant tags".
+## (see AtlasExportCoordinator's merge). See CLAUDE.md "Variant tags".
 var tags: Dictionary[String, String] = {}
 
 var canvas_cells: int:

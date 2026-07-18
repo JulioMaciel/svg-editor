@@ -3,9 +3,10 @@ extends VBoxContainer
 ## Variants dock: lists a document's DocumentCanvas "parts" (e.g. a creature's facings, a furniture
 ## orientation, an equip part) as custom-drawn rows on the shared PanelRow idiom (hover/active
 ## painting, hover-only trash, double-click inline rename). A variant's name IS the export identity
-## (see CanvasExporter) — renaming a row renames its exported file. Footer holds "+ Add Variant" and
-## "Export All" (writes every variant's `<name>.svg` in one action). Pure view — it emits intent
-## signals and the shell mutates the document, then calls refresh(). Modeled directly on
+## (see CanvasExporter.export_name) — renaming a row renames its packed-atlas variant name. Footer
+## holds "+ Add Variant" and "Export All" (opens AtlasExportDialog, the one export path — see
+## .claude/docs/PREVIEW_CRISP_EDGES.md). Pure view — it emits intent signals and the shell mutates
+## the document, then calls refresh(). Modeled directly on
 ## LayersPanel/FileSystemPanel's row-list shape. ("Variant" is the user-facing term for what the
 ## domain model still calls DocumentCanvas — see CLAUDE.md "Multi-canvas assets".)
 ##

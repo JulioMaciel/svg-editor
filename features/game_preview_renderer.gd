@@ -49,13 +49,16 @@ const SDF_BAKE_SUPERSAMPLE := 8
 const SDF_BAKE_MAX_CELLS := 256
 
 ## The live SDF-reconstruction shader — canonical copy, so the Preview dock's live draw
-## (PreviewPanel._TiledPreview) and the game-facing export (CrispEdgeExport) can never silently
-## drift apart. Samples `color_tex` (hard nearest-neighbor fill color — see PolygonSdf.bake_color's
-## own doc for why it must never blend toward a transparent texel's black, DEVLOG 2026-07-17 (10))
-## and `sdf_tex` (smooth analytic distance — PolygonSdf.bake), reconstructing coverage via a
-## screen-space `fwidth`-derived antialiasing band, deliberately narrowed (DEVLOG (13)/(14)) for a
-## visibly sharper edge at the same per-fragment cost. See .claude/docs/PREVIEW_CRISP_EDGES.md for
-## the full history of what was tried and rejected before this.
+## (PreviewPanel._TiledPreview) matches the game-facing atlas shader's own reconstruction math
+## exactly (CRISP_EDGE_ATLAS_SHADER_SRC below reuses the same fragment logic, just with an added
+## per-instance UV remap — see its own doc). Samples `color_tex` (hard nearest-neighbor fill color —
+## see PolygonSdf.bake_color's own doc for why it must never blend toward a transparent texel's
+## black, DEVLOG 2026-07-17 (10)) and `sdf_tex` (smooth analytic distance — PolygonSdf.bake),
+## reconstructing coverage via a screen-space `fwidth`-derived antialiasing band, deliberately
+## narrowed (DEVLOG (13)/(14)) for a visibly sharper edge at the same per-fragment cost. See
+## .claude/docs/PREVIEW_CRISP_EDGES.md for the full history of what was tried and rejected before
+## this. Single-sprite only (UV 0..1 = the whole texture) — NOT what ships to the game; see
+## CRISP_EDGE_ATLAS_SHADER_SRC for the atlas/MultiMesh2D version that actually exports.
 const CRISP_EDGE_SHADER_SRC := """
 shader_type canvas_item;
 
@@ -74,6 +77,41 @@ void fragment() {
 	// step (a literal 0 would reintroduce true aliasing/shimmer on a live, moving/zooming game
 	// view). Never a hard cutoff regardless — that already failed once (broken-jaggy look, see
 	// DEVLOG 2026-07-17 (11)); this stays a gradient, just a much snugger one.
+	float aa = max(fwidth(d) * 0.25, 0.0001);
+	float face_coverage = 1.0 - smoothstep(-aa, aa, d);
+	COLOR = vec4(fill.rgb, face_coverage);
+}
+"""
+
+## The GAME-FACING shader — what Atlas Export actually ships (AtlasExportCoordinator writes this
+## verbatim as `crisp_edges_atlas.gdshader`). Same reconstruction math as CRISP_EDGE_SHADER_SRC
+## above, plus a per-instance UV remap into a shared atlas: every packed sprite lives at its own
+## rect within one shared `sdf_atlas`/`color_atlas` page pair (AtlasManifest v2 — one `page`/`rect`
+## covers both, since both are packed from the same AtlasPacker.pack() call), so many sprites can
+## batch into a single MultiMeshInstance2D drawcall per atlas page. `INSTANCE_CUSTOM` (Godot's
+## per-instance custom-data vec4, set via `MultiMesh.set_instance_custom_data`) carries that
+## instance's own atlas rect in UV space (xy = origin, zw = size) — this is MultiMesh-only by
+## design; `INSTANCE_CUSTOM` isn't meaningful on a plain Sprite2D, so this shader is NOT a drop-in
+## replacement for CRISP_EDGE_SHADER_SRC's single-sprite use. See .claude/docs/
+## PREVIEW_CRISP_EDGES.md's "Recommended in-game usage pattern" for the full MultiMesh2D setup.
+const CRISP_EDGE_ATLAS_SHADER_SRC := """
+shader_type canvas_item;
+
+uniform sampler2D sdf_atlas : filter_linear;
+uniform sampler2D color_atlas : filter_nearest;
+uniform float spread_cells;
+
+varying vec4 atlas_rect;
+
+void vertex() {
+	atlas_rect = INSTANCE_CUSTOM;
+	UV = atlas_rect.xy + UV * atlas_rect.zw;
+}
+
+void fragment() {
+	vec4 fill = texture(color_atlas, UV);
+	float enc = texture(sdf_atlas, UV).r;
+	float d = (enc - 0.5) * 2.0 * spread_cells;
 	float aa = max(fwidth(d) * 0.25, 0.0001);
 	float face_coverage = 1.0 - smoothstep(-aa, aa, d);
 	COLOR = vec4(fill.rgb, face_coverage);
@@ -187,8 +225,8 @@ static func _pattern_scale(px_per_cell: int, scale: int) -> float:
 
 ## The SDF/color control-texture bake dimension for a given `canvas_cells`, and the matching
 ## `cell_size` (PolygonSdf.bake's texel-index -> world-position scale) — shared by this class's own
-## crisp-edges branch and CrispEdgeExport, so the game-exported control textures are baked exactly
-## the same way the Preview dock's own live Crisp toggle already bakes them (see
+## crisp-edges branch and AtlasExportCoordinator, so the game-exported atlas control textures are
+## baked exactly the same way the Preview dock's own live Crisp toggle already bakes them (see
 ## SDF_BAKE_SUPERSAMPLE/SDF_BAKE_MAX_CELLS above for why this isn't just canvas_cells itself).
 static func sdf_bake_dims(canvas_cells: int) -> Dictionary:
 	var cells := maxi(1, canvas_cells)

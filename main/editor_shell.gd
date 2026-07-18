@@ -89,7 +89,6 @@ var _name_label := Label.new()
 var _size_label := Label.new()
 var _save_dialog: FileDialog
 var _open_dialog: FileDialog
-var _export_dialog: FileDialog
 
 # Debounced dirty-tracking writer (see Autosaver) for the document — the game-wide libraries'
 # equivalents live inside TextureWorkspace / BorderStylesController.
@@ -327,7 +326,7 @@ func _build_ui() -> void:
 	_variants.delete_requested.connect(_on_canvas_delete)
 	_variants.select_requested.connect(_on_canvas_select)
 	_variants.rename_requested.connect(_on_canvas_rename)
-	_variants.export_all_requested.connect(_export_all_canvases)
+	_variants.export_all_requested.connect(_open_atlas_export)
 	_variants.tags_requested.connect(_on_variant_tags_requested)
 	_variants.file_tags_requested.connect(_on_document_tags_requested)
 	_palette.color_selected.connect(_on_palette_color_selected)
@@ -561,7 +560,7 @@ func _build_file_bar() -> PanelContainer:
 	hb.add_child(_file_button("Open", _open))
 	hb.add_child(_file_button("Save As", _save_as))
 	hb.add_child(VSeparator.new())
-	hb.add_child(_file_button("Export SVG →", _export))
+	hb.add_child(_file_button("Export →", _open_atlas_export))
 
 	# Name + size sit together at the far right — the size chip reads the document's actual
 	# canvas_cells (see _update_title), never the filename, so the two can't silently disagree (F3).
@@ -612,13 +611,10 @@ func _set_view(view: int) -> void:
 
 func _build_dialogs() -> void:
 	var proj_filter := PackedStringArray(["*.svgart ; SVG Editor project"])
-	var svg_filter := PackedStringArray(["*.svg ; SVG image"])
 	_save_dialog = _make_file_dialog(FileDialog.FILE_MODE_SAVE_FILE, "Save project", proj_filter)
 	_save_dialog.file_selected.connect(_on_save_path)
 	_open_dialog = _make_file_dialog(FileDialog.FILE_MODE_OPEN_FILE, "Open project", proj_filter)
 	_open_dialog.file_selected.connect(_on_open_path)
-	_export_dialog = _make_file_dialog(FileDialog.FILE_MODE_SAVE_FILE, "Export SVG to game assets", svg_filter)
-	_export_dialog.file_selected.connect(_on_export_path)
 
 
 func _make_file_dialog(mode: FileDialog.FileMode, title: String, filters: PackedStringArray) -> FileDialog:
@@ -818,14 +814,6 @@ func _save_as() -> void:
 	_save_dialog.popup_centered()
 
 
-func _export() -> void:
-	var target := _target_dir()
-	_ensure_dir(target)
-	_export_dialog.current_dir = target
-	_export_dialog.current_file = _doc.name + ".svg"
-	_export_dialog.popup_centered()
-
-
 func _on_save_path(path: String) -> void:
 	_current_path = path
 	_doc.name = path.get_file().get_basename()
@@ -835,29 +823,6 @@ func _on_save_path(path: String) -> void:
 
 func _on_open_path(path: String) -> void:
 	_do_open(path)
-
-
-func _on_export_path(path: String) -> void:
-	var err := SvgWriter.write(_doc, path)
-	if err == OK:
-		Settings.set_string(SettingsKeys.SECTION_EXPORT, SettingsKeys.EXPORT_LAST_SUBFOLDER, path.get_base_dir())
-		DebugLog.line("[export] wrote %s" % path)
-		_export_textures()
-	else:
-		DebugLog.line("[export] FAILED (%d) %s" % [err, path])
-
-
-## Re-exports the shared game-facing shader + marker registry alongside the SVG export — cheap and
-## idempotent, so the game always has the contract matching the current texture library. Written
-## under the export target's root (not the per-asset subfolder), since it's game-wide, not
-## per-document — see CLAUDE.md "Texturized colors".
-func _export_textures() -> void:
-	var dir := _target_dir().path_join("textures")
-	var err := TextureExport.write(_tex_ws.library, dir)
-	if err == OK:
-		DebugLog.line("[export] textures -> %s" % dir)
-	else:
-		DebugLog.line("[export] textures FAILED (%d) %s" % [err, dir])
 
 
 func _write_project(path: String) -> bool:
@@ -920,7 +885,7 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.FILE_OPEN] = _open
 	d[ShortcutActions.FILE_SAVE] = _save
 	d[ShortcutActions.FILE_SAVE_AS] = _save_as
-	d[ShortcutActions.FILE_EXPORT] = _export
+	d[ShortcutActions.FILE_EXPORT] = _open_atlas_export
 	d[ShortcutActions.EDIT_UNDO] = _undo
 	d[ShortcutActions.EDIT_REDO] = _redo
 	d[ShortcutActions.REF_PASTE] = _paste_reference
@@ -1548,35 +1513,6 @@ func _on_canvas_rename(id: int, new_name: String) -> void:
 	_refresh_canvases()
 
 
-## Writes every canvas as its own "<canvas.name>.svg" (see CanvasExporter) — a canvas IS the export
-## unit now, no separate Output/Transform layer.
-func _export_all_canvases() -> void:
-	var target := _target_dir()
-	_ensure_dir(target)
-	var results := CanvasExporter.export_all(_doc, target)
-	for canvas_name in results:
-		var err: Error = results[canvas_name]
-		var label: String = canvas_name if canvas_name == VariantManifest.FILENAME else "%s.svg" % canvas_name
-		if err == OK:
-			DebugLog.line("[export] wrote %s" % label)
-		else:
-			DebugLog.line("[export] FAILED (%d) %s" % [err, label])
-	_export_crisp_edges()
-
-
-## Re-exports the game-facing Crisp-edges contract (shared shader + per-canvas SDF/color control
-## textures + registry) alongside the per-canvas SVGs — always on, same stance _export_textures()
-## takes with its own registry: whether a sprite actually uses the crisp shader in-game is a
-## game-side choice, not an export-time gate. See .claude/docs/PREVIEW_CRISP_EDGES.md.
-func _export_crisp_edges() -> void:
-	var dir := _target_dir().path_join("crisp_edges")
-	var results := CrispEdgeExport.write_all(_doc, dir)
-	for artifact_name in results:
-		var err: Error = results[artifact_name]
-		if err == OK:
-			DebugLog.line("[export] crisp_edges -> %s" % dir.path_join(artifact_name))
-		else:
-			DebugLog.line("[export] crisp_edges FAILED (%d) %s" % [err, artifact_name])
 
 
 ## Opens TagAssignPopup for `id`'s DocumentCanvas.tags, anchored at `at` — see CLAUDE.md

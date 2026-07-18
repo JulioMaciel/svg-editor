@@ -1,5 +1,7 @@
 extends "res://tests/framework/temp_dir_test_case.gd"
-## AtlasManifest: builds/writes the {"version":1,"page_size":,"pages":[...],"assets":{...}} shape.
+## AtlasManifest v2: {"version":2,"page_size":,"shader":,"spread_cells":,"sdf_pages":[...],
+## "color_pages":[...],"assets":{...}} — every variant's rect/page applies identically to both page
+## sets, since both are packed from one AtlasPacker.pack() call (see AtlasExportCoordinator).
 
 
 func test_build_shape_multi_asset_nesting() -> void:
@@ -11,11 +13,15 @@ func test_build_shape_multi_asset_nesting() -> void:
 		AtlasManifest.Entry.new("chair", "furniture/chair.svgart", "chair",
 			{}, 1, Rect2i(0, 0, 256, 256)),
 	]
-	var pages := PackedStringArray(["atlas_0.png", "atlas_1.png"])
-	var d := AtlasManifest.build(entries, pages, 4096)
-	assert_eq(int(d["version"]), 1)
+	var sdf_pages := PackedStringArray(["atlas_sdf_0.png", "atlas_sdf_1.png"])
+	var color_pages := PackedStringArray(["atlas_color_0.png", "atlas_color_1.png"])
+	var d := AtlasManifest.build(entries, sdf_pages, color_pages, 4096, "crisp_edges_atlas.gdshader", 1.0)
+	assert_eq(int(d["version"]), 2)
 	assert_eq(int(d["page_size"]), 4096)
-	assert_eq(d["pages"], ["atlas_0.png", "atlas_1.png"])
+	assert_eq(String(d["shader"]), "crisp_edges_atlas.gdshader")
+	assert_eq(float(d["spread_cells"]), 1.0)
+	assert_eq(d["sdf_pages"], ["atlas_sdf_0.png", "atlas_sdf_1.png"])
+	assert_eq(d["color_pages"], ["atlas_color_0.png", "atlas_color_1.png"])
 
 	var assets: Dictionary = d["assets"]
 	assert_eq(assets.size(), 2)
@@ -43,9 +49,10 @@ func test_write_round_trips_through_json() -> void:
 		AtlasManifest.Entry.new("chair", "furniture/chair.svgart", "chair",
 			{}, 0, Rect2i(4, 4, 64, 64)),
 	]
-	var pages := PackedStringArray(["atlas_0.png"])
+	var sdf_pages := PackedStringArray(["atlas_sdf_0.png"])
+	var color_pages := PackedStringArray(["atlas_color_0.png"])
 	var path := ROOT + "/atlas_manifest.json"
-	assert_eq(AtlasManifest.write(entries, pages, 2048, path), OK)
+	assert_eq(AtlasManifest.write(entries, sdf_pages, color_pages, 2048, "crisp_edges_atlas.gdshader", 1.0, path), OK)
 	assert_true(FileAccess.file_exists(path))
 	var f := FileAccess.open(path, FileAccess.READ)
 	var parsed: Variant = JSON.parse_string(f.get_as_text())
@@ -53,5 +60,7 @@ func test_write_round_trips_through_json() -> void:
 	assert_eq(typeof(parsed), TYPE_DICTIONARY)
 	var d: Dictionary = parsed
 	assert_eq(int(d["page_size"]), 2048)
+	assert_eq(d["sdf_pages"], ["atlas_sdf_0.png"])
+	assert_eq(d["color_pages"], ["atlas_color_0.png"])
 	var rect: Dictionary = d["assets"]["chair"]["variants"]["chair"]["rect"]
 	assert_eq(int(rect["w"]), 64)

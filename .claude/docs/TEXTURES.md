@@ -101,6 +101,7 @@ Coordinator (`main/`):
 
 - `BORDER_STYLES.md` "Border styles" — modeled directly on this feature's game-wide library +
   dock + live-link convention.
-- `ATLAS_EXPORT.md` — `CanvasBaker` reuses `GamePreviewRenderer`'s offscreen SubViewport/
-  ShaderMaterial marker-substitution pass (the same idiom `TextureBaker` established) at export
-  resolution, so a shipped atlas needs zero runtime shader.
+- `ATLAS_EXPORT.md` — bakes into an SDF/color control-texture atlas now, not flat marker-recipe
+  pixels (the old `CanvasBaker`, which reused `GamePreviewRenderer`'s offscreen SubViewport/
+  ShaderMaterial marker-substitution pass, was retired — see `PREVIEW_CRISP_EDGES.md`). Textures'
+  own registry (`TextureExport.write`) is still exported unconditionally alongside every atlas.

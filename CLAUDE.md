@@ -143,10 +143,11 @@ with `Q`/`C` commands).
 `AssetDocument` doesn't own a single Vertex/Edge/Face/Layer set directly — it owns a collection of
 `DocumentCanvas` "parts" (one per creature facing/furniture orientation/equip state — each a
 complete, independently-authored drawing, never derived or assembled from another — see
-`.claude/docs/VARIANTS.md`), each exported directly as its own
-`<canvas.name>.svg` (`CanvasExporter`, no separate Output/Transform layer), plus a per-entity
-`Palette` of named colors (+ a curated texture/border-style shortlist) shared across every canvas
-— see `.claude/docs/VARIANTS.md`.
+`.claude/docs/VARIANTS.md`), each its own export unit named via `CanvasExporter.export_name`
+(no separate Output/Transform layer) — packed into the shared game-facing atlas by Atlas Export
+(`AtlasExportCoordinator`, the one export path — see `.claude/docs/PREVIEW_CRISP_EDGES.md`), plus a
+per-entity `Palette` of named colors (+ a curated texture/border-style shortlist) shared across
+every canvas — see `.claude/docs/VARIANTS.md`.
 
 ---
 
@@ -248,8 +249,7 @@ complete, independently-authored drawing, never derived or assembled from anothe
   across those variants, and a two-level (file + per-variant) tag vocabulary so the game can pick
   the right exported SVG for real-time state. Full design in `.claude/docs/VARIANTS.md`.
 - **`SettingsDialog` is the single place preferences are edited** (gear button). Grid default cells / export px-per-cell / canvas zoom base (`CanvasView.set_base_cell_px`, on-screen only — independent of export `px_per_cell`) / export target dir / debug-log toggle / curve-handle grid-snap / curved-faces, plus paint color (seeded into the toolbar's swatch at boot via `ToolBar.set_paint_color`, saved on change) all persist via `Settings`. Grid-cell/px-per-cell/curved-faces edits apply to the **currently open** document too, not just future new docs. Theme/palette colors (`ThemeProvider`) are NOT yet Settings-driven — deferred, see `TODO.md`. Stroke width is no longer a `SettingsDialog` concern — it's a `BorderStyle` property, managed via the Borders dock.
-- **Atlas Export** — bakes selected Variants across many `.svgart` files into shared atlas pages + a JSON manifest, for far fewer game drawcalls than one texture per sprite. Full design in `.claude/docs/ATLAS_EXPORT.md`.
-- **Preview dock "Crisp" edges — live analytic-SDF reconstruction, not baked, not a raster threshold; also exported to the game.** An optional toggle reconstructs a face's edge from the real vector geometry (not thorvg's raster) via a screen-space `fwidth`-based shader that runs at actual display time, in `PreviewPanel` itself — not pre-baked by `GamePreviewRenderer`, which only supplies two small control textures (a smooth analytic SDF + a separate hard-nearest-neighbor fill-color texture, kept apart deliberately). Three earlier approaches (raster alpha-threshold, SDF baked once and blitted, a raster-alpha coverage fallback) were each tried and rejected for specific, non-obvious reasons. `CrispEdgeExport` always writes the shared shader + per-canvas control-texture pair + registry alongside every export (`editor_shell._export_all_canvases()`) — whether a sprite actually uses it in-game is a game-side choice, not an export-time gate; `stronghold` itself is untouched (still greenfield). Read `.claude/docs/PREVIEW_CRISP_EDGES.md` before revisiting this code, so a future pass doesn't re-walk the same dead ends.
+- **Atlas Export is the one game asset export path** (toolbar "Export →", Variants dock "Export All", `FILE_EXPORT` shortcut all open the same `AtlasExportDialog`) **— and it ships a shared SDF/color atlas, not flat baked pixels.** The old flat per-canvas SVG export (`CanvasExporter.export_all`) and the old flat-baked atlas mode (`CanvasBaker`) are both retired. `AtlasExportCoordinator` bakes each selected canvas's face geometry into an analytic-SDF + hard-nearest-color control-texture pair (`PolygonSdf`/`FaceBoundarySampler` — the same technique the Preview dock's "Crisp" toggle previews live, see `.claude/docs/PREVIEW_CRISP_EDGES.md`), packs **once** with `AtlasPacker` (pure geometry), and composes **two** parallel atlas page sets (`AtlasWriter.compose_pages`, same placements, so they can't drift) plus one shared `crisp_edges_atlas.gdshader` + `atlas_manifest.json` (v2: two page lists, not one) — sized so the whole exported world can render through a handful of `MultiMeshInstance2D` drawcalls (one per atlas page) in-game via `INSTANCE_CUSTOM`-driven per-instance UV lookup. Three earlier approaches to the shader itself (raster alpha-threshold, SDF baked once and blitted, a raster-alpha coverage fallback) — and one earlier, rejected export shape (a texture pair per canvas + one `Sprite2D` per sprite) — were each tried and superseded for specific, non-obvious reasons; known accepted gap: gradient/texture-recipe fills degrade to a flat swatch under this pipeline (`TODO.md`). Read `.claude/docs/PREVIEW_CRISP_EDGES.md` before revisiting this code, so a future pass doesn't re-walk the same dead ends.
 
 ---
 
