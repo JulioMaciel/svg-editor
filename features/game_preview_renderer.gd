@@ -9,19 +9,25 @@ extends Node
 ## through ShaderCodegen.library_shader (the same marker-substitution shader the game ships) via an
 ## offscreen SubViewport, mirroring TextureBaker's bake lifecycle.
 ##
-## Optionally (crisp_edges) also bakes a small analytic signed-distance-field texture (PolygonSdf,
-## from the real face-boundary geometry via FaceBoundarySampler — not derived from thorvg's raster)
-## alongside the normal texture. Deliberately NOT reconstructed into a final image here: SDF's whole
-## point — staying crisp at any zoom — only holds if the reconstruction shader runs at the actual
-## *displayed* resolution each frame (fwidth needs the real on-screen derivative), not once at a
-## fixed bake size. An earlier version baked the crisp pass here and it was barely better than plain
-## antialiasing once zoomed (see DEVLOG 2026-07-17 (8)/(9)) — PreviewPanel's live draw is where the
-## SDF shader actually runs now; this class just hands it the small control texture.
+## Optionally (crisp_edges) also bakes two small control textures alongside the normal texture:
+## `sdf_texture` (PolygonSdf.bake — a smooth analytic signed distance to the nearest face boundary,
+## from the real geometry via FaceBoundarySampler, not derived from thorvg's raster) and
+## `color_texture` (PolygonSdf.bake_color — hard nearest-neighbor "whose fill color wins here" per
+## pixel, never blended). Kept apart deliberately, same split the game's own (now-removed) Shader
+## Tiles feature used: a smoothly-antialiased edge needs the SDF, but the fill color must never be
+## sampled from a texel that's blended toward a transparent/background texel's own (usually black)
+## RGB — that produces a dark fringe right at the edge even though the alpha itself is correct (see
+## DEVLOG 2026-07-17 (10)). Neither is reconstructed into a final image here: SDF's whole point —
+## staying crisp at any zoom — only holds if the reconstruction shader runs at the actual *displayed*
+## resolution each frame (fwidth needs the real on-screen derivative), not once at a fixed bake size.
+## An earlier version baked the crisp pass here and it was barely better than plain antialiasing once
+## zoomed (see DEVLOG 2026-07-17 (8)/(9)) — PreviewPanel's live draw is where the SDF shader actually
+## runs now; this class just hands it the small control textures.
 ##
 ## A debounce Timer collapses bursts of document edits into one render pass (one image per requested
 ## scale); `rendered` fires once per scale as each frame lands.
 
-signal rendered(scale: int, texture: ImageTexture, sdf_texture: ImageTexture)
+signal rendered(scale: int, texture: ImageTexture, sdf_texture: ImageTexture, color_texture: ImageTexture)
 
 const DEBOUNCE_SEC := 0.25
 
@@ -74,8 +80,9 @@ func _on_timeout() -> void:
 ## The actual render at one scale. A library with no recipes resolves the base texture
 ## synchronously — the raw raster already *is* the game frame, no GPU round trip needed. A library
 ## with recipes needs one GPU pass through the shared marker-substitution shader (same as the game's
-## import-time shader). crisp_edges additionally bakes a small SDF texture (pure CPU, no GPU pass —
-## see class doc) that the caller reconstructs into a crisp edge at its own display time.
+## import-time shader). crisp_edges additionally bakes the small SDF + color control textures (pure
+## CPU, no GPU pass — see class doc) that the caller reconstructs into a crisp edge at its own
+## display time.
 func _render(doc: AssetDocument, library: TextureLibrary, scale: int = 1, crisp_edges: bool = false) -> void:
 	var svg := SvgExporter.to_svg(doc)
 	var shader_src := ShaderCodegen.library_shader(library) if library.size() > 0 else ""
@@ -91,11 +98,16 @@ func _render(doc: AssetDocument, library: TextureLibrary, scale: int = 1, crisp_
 	if library.size() > 0:
 		img = await _run_shader_pass(img, shader_src, {"pattern_scale": _pattern_scale(doc.px_per_cell, scale)})
 	var sdf_tex: ImageTexture = null
+	var color_tex: ImageTexture = null
 	if crisp_edges:
 		var polygons := FaceBoundarySampler.polygons(doc)
-		var sdf_img := PolygonSdf.bake(polygons, maxi(1, doc.canvas_cells), maxi(1, doc.canvas_cells), SDF_SPREAD_CELLS)
+		var colors := FaceBoundarySampler.fill_colors(doc)
+		var cells := maxi(1, doc.canvas_cells)
+		var sdf_img := PolygonSdf.bake(polygons, cells, cells, SDF_SPREAD_CELLS)
+		var color_img := PolygonSdf.bake_color(polygons, colors, cells, cells)
 		sdf_tex = ImageTexture.create_from_image(sdf_img)
-	rendered.emit(scale, ImageTexture.create_from_image(img), sdf_tex)
+		color_tex = ImageTexture.create_from_image(color_img)
+	rendered.emit(scale, ImageTexture.create_from_image(img), sdf_tex, color_tex)
 
 
 ## Runs `img` through one offscreen shader pass, returning the rendered result. Used for the

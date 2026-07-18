@@ -167,11 +167,11 @@ func _on_resolution_id_pressed(id: int) -> void:
 
 ## Assigns the latest game-faithful render at its native frame size (px) and repaints the grid.
 ## PreviewDock only calls this when `frame_px`'s render was made at this row's current scale.
-## `sdf_tex` (null unless the Crisp toggle is on) is reconstructed into a crisp edge live, at
-## whatever zoom this row is actually drawn at — see _TiledPreview._update_material.
-func set_texture(tex: ImageTexture, frame_px: int, sdf_tex: ImageTexture = null) -> void:
+## `sdf_tex`/`color_tex` (both null unless the Crisp toggle is on) are reconstructed into a crisp
+## edge live, at whatever zoom this row is actually drawn at — see _TiledPreview._update_material.
+func set_texture(tex: ImageTexture, frame_px: int, sdf_tex: ImageTexture = null, color_tex: ImageTexture = null) -> void:
 	_frame_px = frame_px
-	_tiled.set_texture(tex, frame_px, sdf_tex)
+	_tiled.set_texture(tex, frame_px, sdf_tex, color_tex)
 	_update_label()
 
 
@@ -239,33 +239,45 @@ func _update_label() -> void:
 ## whatever zoom this row is currently showing, which only exists at this draw call (see
 ## GamePreviewRenderer's own class doc for why a pre-baked version doesn't work).
 class _TiledPreview extends Control:
+	## `color_tex` is a SEPARATE hard-nearest-neighbor "whose fill color wins here" texture
+	## (PolygonSdf.bake_color), not the same texture as `sdf_tex`/`TEXTURE` — sampling color from a
+	## LINEAR- or even NEAREST-filtered read of the original raster right at the edge picks up
+	## near-black from adjacent transparent texels (they're usually stored as (0,0,0,0)), producing a
+	## dark fringe even though the alpha itself is correctly smooth. `color_tex` never blends toward
+	## that — see DEVLOG 2026-07-17 (10). mix() by face_coverage: deep inside uses the clean fill
+	## color, far outside/on a stroke falls back to the original raster's own color+alpha.
 	const _SDF_SHADER_SRC := """
 shader_type canvas_item;
 
 uniform sampler2D sdf_tex : filter_linear;
+uniform sampler2D color_tex : filter_nearest;
 uniform float spread_cells;
 
 void fragment() {
-	vec4 c = texture(TEXTURE, UV);
+	vec4 raw = texture(TEXTURE, UV);
+	vec4 fill = texture(color_tex, UV);
 	float enc = texture(sdf_tex, UV).r;
 	float d = (enc - 0.5) * 2.0 * spread_cells;
 	float aa = max(fwidth(d), 0.0001);
 	float face_coverage = 1.0 - smoothstep(-aa, aa, d);
-	COLOR = vec4(c.rgb, max(face_coverage, c.a));
+	vec3 rgb = mix(raw.rgb, fill.rgb, face_coverage);
+	COLOR = vec4(rgb, max(face_coverage, raw.a));
 }
 """
 
 	var _tex: ImageTexture
 	var _sdf_tex: ImageTexture
+	var _color_tex: ImageTexture
 	var _frame_px := 0
 	var _zoom := 1
 	var _rings := 0
 	var _sdf_mat: ShaderMaterial
 
-	func set_texture(tex: ImageTexture, frame_px: int, sdf_tex: ImageTexture = null) -> void:
+	func set_texture(tex: ImageTexture, frame_px: int, sdf_tex: ImageTexture = null, color_tex: ImageTexture = null) -> void:
 		_tex = tex
 		_frame_px = frame_px
 		_sdf_tex = sdf_tex
+		_color_tex = color_tex
 		_update_material()
 		_resize()
 		queue_redraw()
@@ -280,6 +292,7 @@ void fragment() {
 			_sdf_mat = ShaderMaterial.new()
 			_sdf_mat.shader = shader
 		_sdf_mat.set_shader_parameter("sdf_tex", _sdf_tex)
+		_sdf_mat.set_shader_parameter("color_tex", _color_tex)
 		_sdf_mat.set_shader_parameter("spread_cells", GamePreviewRenderer.SDF_SPREAD_CELLS)
 		material = _sdf_mat
 

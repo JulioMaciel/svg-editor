@@ -50,3 +50,37 @@ func test_bake_far_outside_pixel_clamps_to_one() -> void:
 	var wide := PolygonSdf.bake([SQUARE], 20, 20, 1.0)
 	var far_enc: float = wide.get_pixel(19, 19).r
 	assert_eq(far_enc, 1.0)
+
+
+func test_nearest_polygon_index_of_empty_list_is_negative_one() -> void:
+	assert_eq(PolygonSdf.nearest_polygon_index(Vector2(2, 2), []), -1)
+
+
+func test_nearest_polygon_index_picks_closest_regardless_of_inside_outside() -> void:
+	var far_square := PackedVector2Array([Vector2(100, 100), Vector2(104, 100), Vector2(104, 104), Vector2(100, 104)])
+	# Point well outside SQUARE but far closer to it than to far_square.
+	assert_eq(PolygonSdf.nearest_polygon_index(Vector2(2, -3), [SQUARE, far_square]), 0)
+	assert_eq(PolygonSdf.nearest_polygon_index(Vector2(102, 102), [SQUARE, far_square]), 1)
+
+
+func test_bake_color_produces_requested_dimensions() -> void:
+	var img := PolygonSdf.bake_color([SQUARE], [Color.RED], 8, 6)
+	assert_eq(img.get_width(), 8)
+	assert_eq(img.get_height(), 6)
+
+
+func test_bake_color_empty_polygons_is_fully_transparent() -> void:
+	var img := PolygonSdf.bake_color([], [], 4, 4)
+	assert_eq(img.get_pixel(0, 0), Color(0, 0, 0, 0))
+
+
+func test_bake_color_picks_nearest_faces_own_color_not_a_blend() -> void:
+	var far_square := PackedVector2Array([Vector2(16, 0), Vector2(20, 0), Vector2(20, 4), Vector2(16, 4)])
+	var img := PolygonSdf.bake_color([SQUARE, far_square], [Color.RED, Color.BLUE], 20, 4)
+	# Deep inside SQUARE -> RED, no blend toward BLUE or toward transparent.
+	assert_eq(img.get_pixel(2, 2), Color(1, 0, 0, 1))
+	# Deep inside far_square -> BLUE.
+	assert_eq(img.get_pixel(18, 2), Color(0, 0, 1, 1))
+	# Just outside SQUARE (closer to it than to far_square) still reads SQUARE's own RED, not
+	# transparent/black — this is the whole point: color never degrades near a boundary.
+	assert_eq(img.get_pixel(5, 2), Color(1, 0, 0, 1))

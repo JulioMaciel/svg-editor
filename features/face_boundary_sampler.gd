@@ -15,12 +15,31 @@ const CURVE_STEPS := 12
 ## SvgExporter._curved_face_svg's own defensive fallback.
 static func polygons(doc: AssetDocument) -> Array[PackedVector2Array]:
 	var out: Array[PackedVector2Array] = []
+	for f in _visible_faces(doc):
+		out.append(_face_polygon(doc, f))
+	return out
+
+
+## Fill colors, same order/indices as polygons() — callers zip the two by index (e.g.
+## PolygonSdf.bake_color's nearest-face color lookup, which needs "polygon i's color" without
+## re-deriving which face i came from).
+static func fill_colors(doc: AssetDocument) -> Array[Color]:
+	var out: Array[Color] = []
+	for f in _visible_faces(doc):
+		out.append(f.fill)
+	return out
+
+
+## Shared iteration order behind polygons()/fill_colors() — every visible face across every visible
+## layer, in document order.
+static func _visible_faces(doc: AssetDocument) -> Array[FaceData]:
+	var out: Array[FaceData] = []
 	for layer_id in doc.layers.order():
 		var layer := doc.layers.get_layer(layer_id)
 		if layer == null or not layer.visible:
 			continue
 		for fid in doc.faces.ids_in_layer(layer_id):
-			out.append(_face_polygon(doc, doc.faces.get_face(fid)))
+			out.append(doc.faces.get_face(fid))
 	return out
 
 

@@ -18,6 +18,42 @@ record (DEVLOG is append-only) — treat anything describing Shader Tiles as dea
 
 ---
 
+## 2026-07-17 (10) — Preview dock: Crisp's dark edge fringe — separate hard-nearest color texture
+
+User tested (9)'s live-shader fix: edges finally read as smooth lines (no more jaggies), but a dark
+halo now hugs the diagonal/curved boundary. Root cause: alpha was fixed (SDF-driven, smooth), but
+`c.rgb` was still `texture(TEXTURE, UV)` — the ORIGINAL raster, sampled right at the edge, where
+texels are either the fill color or fully transparent (RGBA (0,0,0,0), i.e. black). Under linear
+filtering that blends toward black as it approaches the transparent neighbor; even under nearest,
+a texel just past the true geometric boundary reads as flat transparent-black while the SDF still
+assigns it partial coverage — either way, `max(face_coverage, raw.a)` was keeping a non-zero alpha
+at a pixel whose *color* had already gone dark/transparent, showing through as a fringe.
+
+Fix, mirroring the exact split the game's own (now-removed) Shader Tiles feature used — "hard
+nearest neighbor... for which cell's color wins... kept apart so the blob boundary can blend softly
+while the fill still reads as one shape's flat color, never an average of two":
+
+- `features/face_boundary_sampler.gd` — new `fill_colors(doc)`, same order/indices as `polygons()`
+  (both now walk a shared `_visible_faces()` helper so the two can't drift out of sync).
+- `features/polygon_sdf.gd` — new `nearest_polygon_index` (closest polygon by *unsigned* distance,
+  inside/outside doesn't matter) and `bake_color(polygons, colors, w, h)` — a hard nearest-neighbor
+  "whose fill color wins here" control image, deliberately NOT blended/averaged like the smooth SDF.
+- `features/game_preview_renderer.gd` — bakes `color_tex` alongside `sdf_tex` when `crisp_edges` is
+  on; `rendered` signal gains a fourth `color_texture` param.
+- `ui/preview_panel.gd` — `_TiledPreview`'s shader gains a second `color_tex : filter_nearest`
+  uniform, sampled instead of `TEXTURE` for the crisp portion's RGB;
+  `mix(raw.rgb, fill.rgb, face_coverage)` so strokes/open lines (outside the face-only SDF's
+  knowledge — v1 scope) still fall back to the original raster's own look. `set_texture` threaded
+  the new texture through `PreviewDock`/`editor_shell` the same way `sdf_tex` was.
+
+Gate: full suite 869/869 — new `bake_color`/`nearest_polygon_index`/`fill_colors` tests, plus a
+`GamePreviewRenderer` test asserting `color_tex`'s pixel directly (deep inside a RED face reads
+exactly `Color(1,0,0,1)`, not a blend) since that's precisely the class of bug this fixes and it's
+cheap to catch it structurally even without a real render. The on-screen "is the fringe actually
+gone" check is still EXE-only.
+
+---
+
 ## 2026-07-17 (9) — Preview dock: Crisp's SDF reconstruction moved to live display time
 
 User tested (8)'s SDF pass and it still looked jagged/blocky, "way distant" from what was asked.

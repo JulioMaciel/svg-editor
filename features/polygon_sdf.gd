@@ -53,3 +53,35 @@ static func bake(polygons: Array[PackedVector2Array], width: int, height: int, s
 			var enc := clampf(d / spread_cells * 0.5 + 0.5, 0.0, 1.0)
 			img.set_pixel(x, y, Color(enc, enc, enc, 1.0))
 	return img
+
+
+## Index of the polygon whose boundary is CLOSEST to `p` by unsigned distance (inside or outside
+## doesn't matter — proximity only), or -1 if `polygons` is empty. Used to decide "whose fill color
+## wins" at a pixel, independent of `bake`'s smooth signed distance.
+static func nearest_polygon_index(p: Vector2, polygons: Array[PackedVector2Array]) -> int:
+	var best := INF
+	var best_idx := -1
+	for i in polygons.size():
+		var d := absf(polygon_signed_distance(p, polygons[i]))
+		if d < best:
+			best = d
+			best_idx = i
+	return best_idx
+
+
+## Bakes a "which face's flat color wins here" control image — hard nearest-neighbor per pixel
+## (never blended/averaged), same width/height grid as bake(). Deliberately separate from the smooth
+## SDF: GamePreviewRenderer's shader keeps the two apart so the edge can antialias smoothly while the
+## fill still reads as one face's actual color, not a blend toward whatever a transparent/background
+## texel happens to store (the bug this exists to avoid — see DEVLOG 2026-07-17 (10)). Transparent
+## (0,0,0,0) where `polygons` is empty.
+static func bake_color(polygons: Array[PackedVector2Array], colors: Array[Color], width: int, height: int) -> Image:
+	var img := Image.create(width, height, false, Image.FORMAT_RGBA8)
+	if polygons.is_empty():
+		return img
+	for y in height:
+		for x in width:
+			var p := Vector2(x + 0.5, y + 0.5)
+			var idx := nearest_polygon_index(p, polygons)
+			img.set_pixel(x, y, colors[idx])
+	return img

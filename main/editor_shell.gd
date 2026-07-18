@@ -721,8 +721,8 @@ func _request_preview() -> void:
 	_preview_renderer.request(_doc, _tex_ws.library, _preview.get_render_scales(), _preview_crisp)
 
 
-func _on_preview_rendered(scale: int, tex: ImageTexture, sdf_tex: ImageTexture) -> void:
-	_preview.set_texture_for_scale(scale, tex, tex.get_width(), sdf_tex)
+func _on_preview_rendered(scale: int, tex: ImageTexture, sdf_tex: ImageTexture, color_tex: ImageTexture) -> void:
+	_preview.set_texture_for_scale(scale, tex, tex.get_width(), sdf_tex, color_tex)
 
 
 func _on_preview_states_changed(states: Array[Dictionary]) -> void:
