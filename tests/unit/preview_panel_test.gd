@@ -128,6 +128,19 @@ func test_tiled_preview_has_ignore_mouse_filter_so_right_click_reaches_row() -> 
 	assert_eq(p._tiled.mouse_filter, Control.MOUSE_FILTER_IGNORE)
 
 
+func test_set_nearest_filter_true_sets_nearest_texture_filter() -> void:
+	var p := _panel()
+	p.set_nearest_filter(true)
+	assert_eq(p._tiled.texture_filter, CanvasItem.TEXTURE_FILTER_NEAREST)
+
+
+func test_set_nearest_filter_false_sets_linear_texture_filter() -> void:
+	var p := _panel()
+	p.set_nearest_filter(true)
+	p.set_nearest_filter(false)
+	assert_eq(p._tiled.texture_filter, CanvasItem.TEXTURE_FILTER_LINEAR)
+
+
 func _wheel(up: bool) -> InputEventMouseButton:
 	var e := InputEventMouseButton.new()
 	e.button_index = MOUSE_BUTTON_WHEEL_UP if up else MOUSE_BUTTON_WHEEL_DOWN

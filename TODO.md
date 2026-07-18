@@ -15,6 +15,12 @@ Not started until explicitly discussed and planned. See `CLAUDE.md` for standing
   checklist popup toggling membership, plus an optional filter param on `TexturePanel.refresh`/
   `BordersPanel.refresh` for the Draw workspace (the Textures *workspace*'s node-graph editor should
   keep showing everything, since recipe authoring is still game-wide).
+- **Per-pixel shape deformation for Shader Tiles.** Today a cell's shape is one of a fixed set
+  (square/rect/circle SDF primitives). Longer-term idea (stated by the user while discussing the
+  2026-07-17 (4) redesign, explicitly deferred, not scoped): let the user deform a cell's shape
+  beyond those primitives for richer per-asset drawing — would need a new authored-deformation
+  encoding (extra control-texture channels or a second pass) and GLSL support in
+  `ShaderTileCodegen.shape_sdf`, neither of which exist yet.
 - **Bulk/multi-canvas tag assignment.** Deferred during the 2026-07-07 Tags UX redesign (see
   `CLAUDE.md` "Variant tags") — `VariantsPanel` has no multi-select machinery at all today (single
   `_active_id`, no ctrl/shift range/toggle selection), and building real multi-select is a

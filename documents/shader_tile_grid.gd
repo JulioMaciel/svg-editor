@@ -42,6 +42,17 @@ func wrapped_cell(x: int, y: int) -> ShaderTileCell:
 	return _cells[_index(wx, wy)]
 
 
+## GDScript-side parity for the GLSL shader's per-asset tiling gate (see ShaderTileCodegen): wraps
+## via `wrapped_cell` when `tiling`, else returns an empty NONE cell for an out-of-range neighbor
+## instead of wrapping. Reference/test parity only — the real 3x3 blend runs in the GLSL shader.
+func neighbor_cell(x: int, y: int, tiling: bool) -> ShaderTileCell:
+	if tiling:
+		return wrapped_cell(x, y)
+	if in_bounds(x, y):
+		return cell(x, y)
+	return ShaderTileCell.new()
+
+
 ## Encodes every cell's shape texel (see ShaderTileCell) into a `width`x`height` RGBA8 Image — the
 ## control texture ShaderTileBaker/ShaderTileExport feed into ShaderTileCodegen's shader as `shape_tex`.
 func to_shape_image() -> Image:

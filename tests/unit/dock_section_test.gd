@@ -59,6 +59,14 @@ func test_toggled_emitted_on_header_press() -> void:
 	assert_eq(got, [false])
 
 
+func test_add_header_control_appends_to_header_row_without_touching_text() -> void:
+	var s := _section()
+	var extra := CheckBox.new()
+	s.add_header_control(extra)
+	assert_true(extra in s._header_row.get_children())
+	assert_contains(s._header.text, "Layers")
+
+
 func test_set_subtitle_appends_to_header_and_clears() -> void:
 	var s := _section("Borders")
 	s.set_subtitle("Outline")

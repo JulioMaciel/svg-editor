@@ -20,6 +20,15 @@ func test_asset_hash_changes_when_grid_edited() -> void:
 	assert_ne(h1, h2)
 
 
+func test_asset_hash_changes_when_tiling_flag_changes() -> void:
+	var a := _asset(6)
+	var lib := TextureLibrary.new()
+	var h1 := ShaderTileBaker._asset_hash(a, lib, 32)
+	a.tiling = not a.tiling
+	var h2 := ShaderTileBaker._asset_hash(a, lib, 32)
+	assert_ne(h1, h2)
+
+
 func test_asset_hash_changes_when_library_edited() -> void:
 	var a := _asset(2)
 	var lib := TextureLibrary.new()

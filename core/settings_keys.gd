@@ -41,6 +41,8 @@ const UI_WINDOW_MAXIMIZED := &"window_maximized" # bool — main window was maxi
 const UI_DOCK_EXPANDED_PREFIX := "dock_expanded_" # + section slug — bool per collapsible DockSection
 const UI_TILE_GRID_ENABLED := &"tile_grid_enabled"  # bool — show the Tile Grid boundary overlay
 const UI_TILE_GRID_SCALE := &"tile_grid_scale"      # int — highlighted tile size in cells (TileGrid.SCALES)
+const UI_PREVIEW_NEAREST_FILTER := &"preview_nearest_filter" # bool — nearest-neighbor sampling for Preview dock tiles
+const UI_PREVIEW_CRISP_EDGES := &"preview_crisp_edges" # bool — hard alpha-threshold pass for Preview dock tiles
 
 # --- debug ------------------------------------------------------------------
 const DEBUG_LOG_ENABLED := &"log_enabled"        # bool — auto-logging on/off
@@ -75,6 +77,8 @@ const DEFAULT_CURVE_SNAP := false
 const DEFAULT_CURVED_FACES := true
 const DEFAULT_TILE_GRID_ENABLED := false
 const DEFAULT_TILE_GRID_SCALE := 16
+const DEFAULT_PREVIEW_NEAREST_FILTER := false
+const DEFAULT_PREVIEW_CRISP_EDGES := false
 const DEFAULT_TEXTURE_LIBRARY_PATH := "C:/Users/User/Documents/Godot/stronghold/assets/textures/texture_library.json"
 const DEFAULT_BORDER_LIBRARY_PATH := "C:/Users/User/Documents/Godot/stronghold/assets/textures/border_styles.json"
 const DEFAULT_TAG_SCHEMA_PATH := "C:/Users/User/Documents/Godot/stronghold/assets/textures/tag_schema.json"

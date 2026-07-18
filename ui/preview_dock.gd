@@ -19,6 +19,7 @@ var _scroll := ScrollContainer.new()
 var _add_btn := Button.new()
 var _rows: Array[PreviewPanel] = []
 var _tex_by_scale: Dictionary[int, Dictionary] = {}  # scale -> {tex: ImageTexture, frame_px: int}
+var _nearest_filter := false
 
 
 func _ready() -> void:
@@ -82,12 +83,21 @@ func _add_row(zoom: int, rings: int, scale: int) -> void:
 	var row := PreviewPanel.new()
 	_rows_container.add_child(row)
 	row.set_view(zoom, rings, scale)
+	row.set_nearest_filter(_nearest_filter)
 	_refresh_row_texture(row)
 	row.view_changed.connect(func(_z: int, _r: int, _s: int) -> void:
 		_refresh_row_texture(row)
 		states_changed.emit(get_states()))
 	row.close_requested.connect(_on_row_close_requested.bind(row))
 	_rows.append(row)
+
+
+## Nearest-neighbor sampling (crisp pixels) instead of linear (smooth), applied to every open row
+## and remembered for rows added afterward — driven by a checkbox in the Preview DockSection header.
+func set_nearest_filter(on: bool) -> void:
+	_nearest_filter = on
+	for row in _rows:
+		row.set_nearest_filter(on)
 
 
 func _refresh_row_texture(row: PreviewPanel) -> void:

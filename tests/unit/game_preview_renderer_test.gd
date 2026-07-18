@@ -1,7 +1,8 @@
 extends "res://tests/framework/node_test_case.gd"
-## GamePreviewRenderer: only the no-recipe (synchronous) path is exercised here — a library with
-## recipes needs a real GPU SubViewport render, which (like TextureBaker) never completes under
-## the headless dummy renderer; that path is verified by running the EXE instead.
+## GamePreviewRenderer: only the no-recipe, crisp_edges=false (synchronous) path is exercised here —
+## a library with recipes, or crisp_edges=true, both need a real GPU SubViewport render, which (like
+## TextureBaker) never completes under the headless dummy renderer; those paths are verified by
+## running the EXE instead.
 
 
 func _square_doc() -> AssetDocument:
@@ -25,6 +26,12 @@ func test_content_hash_changes_when_svg_changes() -> void:
 func test_content_hash_changes_when_scale_changes() -> void:
 	var h1 := GamePreviewRenderer._content_hash("<svg a/>", "", 1)
 	var h2 := GamePreviewRenderer._content_hash("<svg a/>", "", 2)
+	assert_ne(h1, h2)
+
+
+func test_content_hash_changes_when_crisp_edges_changes() -> void:
+	var h1 := GamePreviewRenderer._content_hash("<svg a/>", "", 1, false)
+	var h2 := GamePreviewRenderer._content_hash("<svg a/>", "", 1, true)
 	assert_ne(h1, h2)
 
 

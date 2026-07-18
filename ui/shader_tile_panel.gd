@@ -1,16 +1,17 @@
 class_name ShaderTilePanel
 extends VBoxContainer
-## Docked list of authored Shader Tiles chunks (see CLAUDE.md "Shader Tiles" plan) — mirrors
+## Docked list of authored Shader Tiles assets (see `.claude/docs/SHADER_TILES.md`) — mirrors
 ## TexturePanel's list-mode row shape (baked-thumbnail + name + hover edit/delete + inline rename),
 ## trimmed to a single list (no columns/grid-size display modes, unlike TexturePanel — one game-wide
 ## Shader Tile library is authored far less densely than a texture-recipe set). A row click loads that
-## chunk into the ShaderTileGridView for editing; "+ New Chunk" adds a blank grid and opens it.
+## asset into the ShaderTileGridView for editing; "+ New Asset…" opens ShaderTileGridSizePopup
+## (grid size + tiling) before creating it.
 
 signal asset_selected(id: int)
 signal asset_edit_requested(id: int)
 signal asset_delete_requested(id: int)
 signal asset_rename_requested(id: int, new_name: String)
-signal new_asset_requested
+signal new_asset_requested(global_rect: Rect2)
 
 const THUMB := 64
 
@@ -41,9 +42,9 @@ func _ready() -> void:
 	add_child(_scroll)
 
 	var new_btn := Button.new()
-	new_btn.text = "+ New Chunk"
+	new_btn.text = "+ New Asset…"
 	new_btn.focus_mode = Control.FOCUS_NONE
-	new_btn.pressed.connect(func() -> void: new_asset_requested.emit())
+	new_btn.pressed.connect(func() -> void: new_asset_requested.emit(new_btn.get_global_rect()))
 	add_child(new_btn)
 
 
@@ -55,7 +56,7 @@ func set_baker(baker: ShaderTileBaker) -> void:
 		_baker.baked.connect(_on_baked)
 
 
-## Rebuilds the chunk list from `library` (call after any add/remove/external change). Needs a
+## Rebuilds the asset list from `library` (call after any add/remove/external change). Needs a
 ## `TextureLibrary` too, purely to ask the baker for each row's live thumbnail (a cell may link a
 ## recipe).
 func refresh(library: ShaderTileLibrary, texture_library: TextureLibrary) -> void:
@@ -114,7 +115,7 @@ func _apply_active_highlight() -> void:
 		row.set_row_active(row.asset_id == _active_id)
 
 
-## One chunk row: a live-baked thumbnail (flat gray fallback until the first bake lands), name, and
+## One asset row: a live-baked thumbnail (flat gray fallback until the first bake lands), name, and
 ## a hover-reveal edit/delete button pair (same idiom as TexturePanel's list-mode row). Double-click
 ## the name to rename inline.
 class _Row extends HBoxContainer:

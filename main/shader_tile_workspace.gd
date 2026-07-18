@@ -15,9 +15,9 @@ extends Node
 ## (the view owns no History reference itself, mirrors `ToolContext.begin_change()`'s shape without
 ## the coupling), so the snapshot pushed here is always the true pre-edit state.
 
-## Fires whenever the chunk open in the paint view changes (loaded, renamed, or dropped back to
-## none via delete) — the shell wires this to StatusBar's chunk-name/grid-size fields.
-signal active_chunk_changed(chunk_name: String, width: int, height: int)
+## Fires whenever the asset open in the paint view changes (loaded, renamed, or dropped back to
+## none via delete) — the shell wires this to StatusBar's asset-name/grid-size fields.
+signal active_asset_changed(asset_name: String, width: int, height: int)
 
 var library: ShaderTileLibrary
 var baker: ShaderTileBaker
@@ -25,6 +25,7 @@ var baker: ShaderTileBaker
 var _saver: Autosaver
 var _panel: ShaderTilePanel
 var _view: ShaderTileGridView
+var _size_popup := ShaderTileGridSizePopup.new()
 var _texture_library: TextureLibrary
 var _editing_id := -1
 var _history := History.new()
@@ -36,6 +37,7 @@ func _init(autosave_delay_sec: float) -> void:
 	library = ShaderTileLibraryIO.open(_library_path())
 	_saver = Autosaver.new(_save_library, autosave_delay_sec)
 	add_child(_saver)
+	add_child(_size_popup)
 
 
 ## Wires the dock + paint view (created by the shell's UI build) to this workspace.
@@ -49,11 +51,14 @@ func attach_ui(panel: ShaderTilePanel, view: ShaderTileGridView, texture_library
 	panel.asset_edit_requested.connect(edit_asset)
 	panel.asset_delete_requested.connect(_on_delete_requested)
 	panel.asset_rename_requested.connect(_on_rename)
-	panel.new_asset_requested.connect(new_asset)
+	panel.new_asset_requested.connect(_open_new_asset_popup)
 	view.set_texture_library(texture_library)
 	view.about_to_change.connect(_on_view_about_to_change)
 	view.changed.connect(_on_view_changed)
+	view.resize_requested.connect(_open_resize_popup)
 	baker.baked.connect(_on_baked)
+	_size_popup.created.connect(new_asset)
+	_size_popup.resized.connect(resize_asset)
 
 
 func has_open_asset() -> bool:
@@ -66,7 +71,7 @@ func flush() -> void:
 
 
 ## Loads `id` into the paint view — used by the dock's row-click/✎ and by new_asset. Undo history
-## is per-chunk, not global — switching to a different chunk clears it.
+## is per-asset, not global — switching to a different asset clears it.
 func edit_asset(id: int) -> void:
 	var a := library.get_asset(id)
 	if a == null:
@@ -77,7 +82,7 @@ func edit_asset(id: int) -> void:
 	_view.load_asset(a)
 	_panel.set_active(id)
 	_refresh_preview(id)
-	active_chunk_changed.emit(a.name, a.grid.width, a.grid.height)
+	active_asset_changed.emit(a.name, a.grid.width, a.grid.height)
 
 
 func can_undo() -> bool:
@@ -123,14 +128,46 @@ func _after_history_restore(a: ShaderTileAsset) -> void:
 	_refresh_panel()
 
 
-## "+ New Chunk" — adds a blank grid straight into the (game-wide) library and opens it, same
-## no-clone/no-Save shape as TextureWorkspace.new_recipe.
-func new_asset() -> void:
-	var id := library.add("New chunk")
+## "+ New Asset…" (via ShaderTileGridSizePopup) — adds a blank grid of the requested size straight
+## into the (game-wide) library and opens it, same no-clone/no-Save shape as TextureWorkspace.new_recipe.
+func new_asset(width: int, height: int, tiling: bool) -> void:
+	var id := library.add("New asset", width, height, tiling)
 	_saver.mark_dirty()
 	_refresh_panel()
 	edit_asset(id)
-	DebugLog.line("[shader_tile] new chunk #%d" % id)
+	DebugLog.line("[shader_tile] new asset #%d (%dx%d, tiling=%s)" % [id, width, height, tiling])
+
+
+## Resizes the currently-open asset's grid (crop/pad top-left anchored, see ShaderTileGridResize) —
+## pushes the pre-resize grid onto the same per-asset undo History cell-paint already uses, so
+## Ctrl+Z undoes a resize exactly like it undoes a painted cell.
+func resize_asset(new_width: int, new_height: int) -> void:
+	if _editing_id == -1:
+		return
+	var a := library.get_asset(_editing_id)
+	if a == null or (new_width == a.grid.width and new_height == a.grid.height):
+		return
+	_history.push(a.grid.to_json())
+	a.grid = ShaderTileGridResize.apply(a.grid, new_width, new_height)
+	baker.invalidate(a.id)
+	_view.load_asset(a)
+	_saver.mark_dirty()
+	_refresh_preview(a.id)
+	_refresh_panel()
+	active_asset_changed.emit(a.name, a.grid.width, a.grid.height)
+
+
+func _open_new_asset_popup(anchor_rect: Rect2) -> void:
+	_size_popup.open_for_creation(anchor_rect)
+
+
+func _open_resize_popup(anchor_rect: Rect2) -> void:
+	if _editing_id == -1:
+		return
+	var a := library.get_asset(_editing_id)
+	if a == null:
+		return
+	_size_popup.open_for_resize(anchor_rect, a.grid.width)
 
 
 ## ShaderTileGridView.about_to_change: fires synchronously right before a cell mutation — push the
@@ -159,12 +196,12 @@ func _on_rename(id: int, new_name: String) -> void:
 	_saver.mark_dirty()
 	_refresh_panel()
 	if id == _editing_id:
-		active_chunk_changed.emit(a.name, a.grid.width, a.grid.height)
-	DebugLog.line("[shader_tile] chunk #%d renamed -> %s" % [id, new_name])
+		active_asset_changed.emit(a.name, a.grid.width, a.grid.height)
+	DebugLog.line("[shader_tile] asset #%d renamed -> %s" % [id, new_name])
 
 
-## ✕ on a chunk row deletes it outright — always saved immediately (not debounced). If the deleted
-## chunk is the one open in the paint view, the view drops back to its empty state.
+## ✕ on an asset row deletes it outright — always saved immediately (not debounced). If the deleted
+## asset is the one open in the paint view, the view drops back to its empty state.
 func _on_delete_requested(id: int) -> void:
 	library.remove(id)
 	baker.invalidate(id)
@@ -172,7 +209,7 @@ func _on_delete_requested(id: int) -> void:
 		_editing_id = -1
 		_history.clear()
 		_view.clear()
-		active_chunk_changed.emit("", 0, 0)
+		active_asset_changed.emit("", 0, 0)
 	_saver.mark_dirty()
 	_saver.flush()
 	_refresh_panel()

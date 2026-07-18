@@ -95,3 +95,55 @@ func test_undo_reediting_the_same_chunk_keeps_history() -> void:
 	view._on_cell_clicked(0, 0)
 	ws.edit_asset(id)  # same chunk again — not a switch, history stays
 	assert_true(ws.can_undo())
+
+
+func test_new_asset_creates_with_requested_dims_and_tiling() -> void:
+	var s := _make()
+	var ws: ShaderTileWorkspace = s["ws"]
+	var got: Array = []
+	ws.active_asset_changed.connect(func(n: String, w: int, h: int) -> void: got.append([n, w, h]))
+	ws.new_asset(16, 16, true)
+	var id := ws.library.ids()[-1]
+	assert_eq(ws.library.get_asset(id).grid.width, 16)
+	assert_eq(ws.library.get_asset(id).grid.height, 16)
+	assert_true(ws.library.get_asset(id).tiling)
+	assert_eq(got[-1], [ws.library.get_asset(id).name, 16, 16])
+
+
+func test_resize_asset_pads_grid_and_pushes_undo_step() -> void:
+	var s := _make()
+	var ws: ShaderTileWorkspace = s["ws"]
+	var id := ws.library.add("A", 2, 2)
+	ws.library.get_asset(id).grid.set_cell(0, 0, ShaderTileCell.new(ShaderTileCell.Shape.SQUARE, 0.5, 0.5))
+	ws.edit_asset(id)
+	ws.resize_asset(4, 4)
+	assert_eq(ws.library.get_asset(id).grid.width, 4)
+	assert_eq(ws.library.get_asset(id).grid.cell(0, 0).shape, ShaderTileCell.Shape.SQUARE)
+	assert_true(ws.can_undo())
+	ws.undo()
+	assert_eq(ws.library.get_asset(id).grid.width, 2)
+
+
+func test_resize_asset_is_a_noop_when_no_asset_open() -> void:
+	var s := _make()
+	var ws: ShaderTileWorkspace = s["ws"]
+	ws.resize_asset(16, 16)  # must not crash with nothing open
+	assert_false(ws.can_undo())  # no history pushed either
+
+
+func test_new_asset_popup_wired_to_panel_request() -> void:
+	var s := _make()
+	var ws: ShaderTileWorkspace = s["ws"]
+	var panel: ShaderTilePanel = ws._panel
+	panel.new_asset_requested.emit(Rect2(10, 10, 40, 20))
+	assert_true(ws._size_popup.visible)
+
+
+func test_resize_popup_wired_to_view_request() -> void:
+	var s := _make()
+	var ws: ShaderTileWorkspace = s["ws"]
+	var view: ShaderTileGridView = s["view"]
+	var id := ws.library.add("A", 8, 8)
+	ws.edit_asset(id)
+	view.resize_requested.emit(Rect2(10, 10, 40, 20))
+	assert_true(ws._size_popup.visible)

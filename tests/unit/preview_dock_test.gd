@@ -129,6 +129,22 @@ func test_get_render_scales_dedupes_across_rows() -> void:
 	assert_eq(d.get_render_scales(), [1, 4])
 
 
+func test_set_nearest_filter_applies_to_existing_rows() -> void:
+	var d := _dock()
+	d.set_states([{"zoom": 1, "rings": 0, "scale": 1}, {"zoom": 2, "rings": 0, "scale": 1}])
+	d.set_nearest_filter(true)
+	for row in d._rows:
+		assert_eq(row._tiled.texture_filter, CanvasItem.TEXTURE_FILTER_NEAREST)
+
+
+func test_set_nearest_filter_applies_to_rows_added_afterward() -> void:
+	var d := _dock()
+	d.set_states([{"zoom": 1, "rings": 0, "scale": 1}])
+	d.set_nearest_filter(true)
+	d._add_btn.pressed.emit()
+	assert_eq(d._rows[1]._tiled.texture_filter, CanvasItem.TEXTURE_FILTER_NEAREST)
+
+
 func test_row_switching_to_cached_scale_shows_it_immediately_without_new_render() -> void:
 	var d := _dock()
 	d.set_states([{"zoom": 1, "rings": 0, "scale": 1}])

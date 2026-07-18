@@ -5,6 +5,110 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-17 (6) — Preview dock: "Crisp" alpha-threshold toggle
+
+User asked (looking at the Shader Tiles preview at 16/32/64px) whether a runtime shader could make
+diagonal edges as crisp as straight ones under nearest-filter zoom. Root cause: `GamePreviewRenderer`
+rasterizes via the same thorvg path (`Image.load_svg_from_string`) Godot's own importer uses at
+game-import time — axis-aligned edges land on whole pixels (crisp by construction), diagonal edges
+get genuine partial-coverage antialiasing that nearest-filter zoom just repeats blocky. Real in-game
+behavior, not a preview artifact.
+
+Added a "Crisp" checkbox next to the existing "Nearest filter" one in the Preview dock header
+(`preview_crisp_cb`, same `Settings`-persisted-bool pattern as `preview_nearest_cb`,
+`editor_shell.gd`). It threads a `crisp_edges` bool through `GamePreviewRenderer.request()`/
+`_render()`, which — when set — runs the rasterized frame through one extra offscreen SubViewport
+pass with a new hard alpha-threshold shader (`_CRISP_SHADER_SRC`: `COLOR = vec4(c.rgb, step(0.5,
+c.a))`), chained after the existing library-recipe shader pass when one also runs. `_content_hash`
+gained a trailing `crisp_edges` param so toggling forces a re-render. The two shader passes now
+share one `_run_shader_pass(img, shader_src, params)` helper instead of duplicating the
+Shader/ShaderMaterial/SubViewport boilerplate.
+
+This is a plain, content-independent Godot `canvas_item` shader — the real fix ships in stronghold
+(this app never builds the game); prototyped here first so the technique is visible before handing
+it off, same GLSL copy-paste-ready either way. Gate: full suite green (new
+`test_content_hash_changes_when_crisp_edges_changes`; the crisp GPU pass itself, like the
+recipe-shader path, isn't exercisable under the headless dummy renderer — verify visually via the
+built EXE).
+
+---
+
+## 2026-07-17 (5) — Shader Tiles: fix magenta "unresolved fill" glitch
+
+User reproduced it right after trying (4)'s new tap-to-inspect gesture: a small solid-magenta patch
+where a plain-colored cell should be. Root cause was a latent bug in the original shipped code,
+only ever *exposed* by the new inspector: `_recipe_option.add_item("Flat color", -1)` passes an
+explicit `-1` expecting it to literally mean "no recipe" (matching `ShaderTileCell.recipe_id == -1`),
+but Godot's `OptionButton` treats an explicit `-1` id as its own "auto-assign" sentinel — verified
+directly with a throwaway probe script (`OptionButton.add_item("x", -1)` → `get_item_id(0)` is
+really `0`, and `get_item_index(-1)` always returns `-1`, "not found"). So every place that did
+`get_item_index(-1)` → `select(maxi(idx, 0))` → `get_selected_id()` silently returned `0` instead of
+`-1`, corrupting `_brush_recipe_id` even though the dropdown still visibly read "Flat color" (index
+0's label). Tapping *any* flat cell via the new `_on_cell_selected` triggered exactly this, so the
+very next painted cell got stamped `recipe_id: 0` — unresolvable in a project with zero texture
+recipes (or any project without a recipe id 0; `TextureLibrary._next_id` starts at 1 so this never
+collides with a real recipe), rendering as `ShaderTileCodegen`'s magenta "no cell won" fallback.
+Confirmed against the user's actual `stronghold/assets/textures/shader_tile_library.json` — exactly
+one stray `"recipe_id": 0` cell per asset, both at the same grid index, matching a
+tap-then-paint testing sequence.
+
+Fix: two small helpers (`_select_recipe_in_dropdown`/`_current_selected_recipe_id`) that key off
+"Flat color" always being index 0 by construction, instead of round-tripping through its real
+(but semantically meaningless to us) item id. All three call sites that used to do the broken
+lookup (`_ready()`'s `item_selected` connection, `set_texture_library`, `_on_cell_selected`) now go
+through them. Regression tests added (`shader_tile_grid_view_test.gd`): selecting a flat cell keeps
+`_brush_recipe_id` at -1, `set_texture_library` doesn't flip it to 0 when nothing was previously
+chosen. Existing corrupted cells in a live project aren't auto-migrated — right-click (erase) or
+repaint fixes them, same as any other stray cell edit.
+
+Gate: full suite 940/940.
+
+## 2026-07-17 (4) — Shader Tiles: fix drift from original vision
+
+Trying the v1 feature surfaced that its scope (a small 8x8 repeating-background-terrain chunk) had
+drifted from what was actually wanted: each grid cell is a pre-encoded shape+size+rotation
+instruction, and a full grid of them is meant to be a whole game visual asset (a creature, an
+object) — the architecture (control-texture + shared runtime shader) already fit that, the UI and
+some defaults didn't.
+
+- **Per-asset `tiling` flag** — `ShaderTileAsset.tiling` (default `false` for new assets, defaults
+  to `true` reading a legacy file with no key, since those were always cross-edge-wrapping). Threaded
+  through `ShaderTileCodegen` (`uniform bool tiling`, gates the 3x3 neighbor fetch on an `in_range`
+  check — an out-of-range non-tiling neighbor decodes as empty rather than wrapping),
+  `ShaderTileBaker` (uniform + hash), `ShaderTileExport` (registry `"tiling"` key + encoding doc), and
+  a GDScript-side `ShaderTileGrid.neighbor_cell(x, y, tiling)` parity method (`wrapped_cell` itself
+  stays dead-code-in-production, same status as before).
+- **Grid resize** — new `ShaderTileGridResize` (mirrors `CanvasResize`: its own preset list `[8, 16,
+  32, 64, 128]`, `neighbors()`/`apply()` crop-pad top-left-anchored, cells cloned not aliased) plus a
+  new `ShaderTileGridSizePopup` (mirrors `CanvasSizePopup`, plus a tiling checkbox shown only when
+  creating). `ShaderTilePanel`'s "+ New Chunk" button (now "+ New Asset…") and a new "Resize Grid…"
+  button in `ShaderTileGridView`'s tool column both open it; `ShaderTileWorkspace.new_asset(w, h,
+  tiling)` and the new `resize_asset(w, h)` (reuses the existing per-asset `History` — a resize is
+  just one more undoable snapshot) wire the popup's two signals through.
+- **Fixed the "size/rotation are useless" complaint** — the toolbar's Size X/Y/Rotation/Shape/
+  Color/Fill fields were write-only brush defaults with no way to see or tweak an already-painted
+  cell's real values. `ShaderTileGridView._PaintArea` now distinguishes a tap (press+release, no
+  drag) from a drag: a tap emits the new `cell_selected(x, y)` (loads the cell's existing values
+  into the toolbar, inspect-only, never mutates) while a drag emits `cell_painted` (renamed from
+  `cell_clicked`, commits a stroke — one emit per newly-entered cell, not per motion event, so
+  dragging in place doesn't spam the undo stack). Painting a never-touched cell now needs a drag
+  instead of a bare click, stated as the deliberate trade-off it is.
+- **SQUARE/CIRCLE ignoring `size_y`** turned out to be by design (only RECT is the two-axis
+  primitive) rather than a dispatch bug — locked in with regression tests
+  (`shader_tile_sdf_test.gd`/`shader_tile_codegen_test.gd`) instead of "fixed," and the toolbar now
+  hides the Size Y row unless RECT is the active shape (`_update_size_y_visibility`, also fires for
+  free when the per-cell inspector above sets the shape button).
+- **Zoom** — `_PaintArea.set_zoom` (a display-only stretch factor; it already sits in a
+  `ScrollContainer` so no panning logic was needed) plus an `HSlider` (0.25x-4x) in the tool column,
+  needed now that grids can be far bigger than 8x8.
+- **Relabeling** — dropped "chunk" from every user-facing string/local var (`StatusBar
+  .set_chunk_name` -> `set_asset_name`, `"+ New Chunk"` -> `"+ New Asset…"`, `ShaderTileWorkspace
+  .active_chunk_changed` -> `active_asset_changed`) without renaming any class (`ShaderTileAsset`/
+  `ShaderTileLibrary`/etc. stay as-is — the shared-library architecture itself wasn't in question,
+  just the "this is a small repeating chunk" framing baked into its labels).
+
+Gate: full suite 937/937.
+
 ## 2026-07-17 (3) — Shader Tiles: workspace chrome matched to Draw
 
 UI-only pass, no data model change. Shader Tiles v1 shipped with plain default-Godot chrome that

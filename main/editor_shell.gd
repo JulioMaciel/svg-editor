@@ -74,6 +74,7 @@ var _textures: TexturePanel
 var _reference: ReferencePanel
 var _preview: PreviewDock
 var _preview_renderer: GamePreviewRenderer
+var _preview_crisp := false  # hard alpha-threshold pass toggle, see preview_crisp_cb
 var _tex_ws: TextureWorkspace  # owns the texture library/baker/graph-editing + both recipe docks
 var _shader_tile_ws: ShaderTileWorkspace  # owns the shader-tile library/baker + the Shader Tile dock + paint view
 var _border_ctl: BorderStylesController  # owns the border-style library/editing + the Borders dock
@@ -330,8 +331,8 @@ func _build_ui() -> void:
 	_toolbar.color_changed.connect(_on_color_changed)
 	_tex_ws.attach_ui(_textures, _textures_dock, _texture_graph)
 	_shader_tile_ws.attach_ui(_shader_tile_panel, _shader_tile_grid_view, _tex_ws.library)
-	_shader_tile_ws.active_chunk_changed.connect(_status.set_chunk_name.unbind(2))
-	_shader_tile_ws.active_chunk_changed.connect(func(_n: String, w: int, h: int) -> void: _status.set_grid_size(w, h))
+	_shader_tile_ws.active_asset_changed.connect(_status.set_asset_name.unbind(2))
+	_shader_tile_ws.active_asset_changed.connect(func(_n: String, w: int, h: int) -> void: _status.set_grid_size(w, h))
 	_shader_tile_grid_view.cell_hovered.connect(func(x: int, y: int) -> void: _status.set_cursor_cell(Vector2i(x, y)))
 	_reference.reference_visibility_changed.connect(_on_ref_visibility)
 	_reference.opacity_changed.connect(_on_ref_opacity)
@@ -474,6 +475,40 @@ func _build_draw_view() -> HBoxContainer:
 			_request_preview())
 	preview_dock.add_child(preview_section)
 
+	# Nearest-neighbor toggle for the preview tiles (default: linear, matching Godot's own filter) —
+	# a display-only preference, not per-document, so it lives in Settings' ui section like
+	# UI_TILE_GRID_ENABLED rather than riding doc.preview_states.
+	var preview_nearest_cb := CheckBox.new()
+	preview_nearest_cb.focus_mode = Control.FOCUS_NONE
+	preview_nearest_cb.tooltip_text = "Nearest-neighbor sampling (crisp pixels) instead of linear (smooth)"
+	preview_nearest_cb.button_pressed = Settings.get_bool(SettingsKeys.SECTION_UI,
+		SettingsKeys.UI_PREVIEW_NEAREST_FILTER, SettingsKeys.DEFAULT_PREVIEW_NEAREST_FILTER)
+	_preview.set_nearest_filter(preview_nearest_cb.button_pressed)
+	preview_nearest_cb.toggled.connect(func(on: bool) -> void:
+		Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_PREVIEW_NEAREST_FILTER, on)
+		_preview.set_nearest_filter(on))
+	preview_section.add_header_control(preview_nearest_cb)
+
+	# Crisp-edges toggle: hard alpha-threshold shader pass (GamePreviewRenderer._CRISP_SHADER_SRC)
+	# so diagonal/curved edges read as a clean binary stair-step instead of thorvg's antialiased blur
+	# under nearest-filter zoom — same crispness class straight edges already have for free. Same
+	# Settings-persisted-bool wiring as preview_nearest_cb above; a plain content-independent shader,
+	# the real fix belongs in stronghold (this app never builds the game) — prototyped here first.
+	# Given text (unlike preview_nearest_cb, which had no text as the sole header control) so the two
+	# checkboxes read distinctly now that there are two.
+	var preview_crisp_cb := CheckBox.new()
+	preview_crisp_cb.focus_mode = Control.FOCUS_NONE
+	preview_crisp_cb.text = "Crisp"
+	preview_crisp_cb.tooltip_text = "Hard alpha-threshold edges (no antialiasing blur) — previews the runtime crisp-edge shader technique"
+	preview_crisp_cb.button_pressed = Settings.get_bool(SettingsKeys.SECTION_UI,
+		SettingsKeys.UI_PREVIEW_CRISP_EDGES, SettingsKeys.DEFAULT_PREVIEW_CRISP_EDGES)
+	_preview_crisp = preview_crisp_cb.button_pressed
+	preview_crisp_cb.toggled.connect(func(on: bool) -> void:
+		Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_PREVIEW_CRISP_EDGES, on)
+		_preview_crisp = on
+		_request_preview())
+	preview_section.add_header_control(preview_crisp_cb)
+
 	return view
 
 
@@ -520,10 +555,10 @@ func _build_textures_view() -> HBoxContainer:
 	return view
 
 
-## The Shader Tile workspace (ribbon-toggled) — see CLAUDE.md "Shader Tiles": a paint view over the
-## active chunk's grid, plus its own chunk-list dock (click a row or its ✎ to load that chunk,
-## "+ New Chunk" creates+loads a blank one). Edits autosave straight into the (game-wide)
-## ShaderTileLibrary — see ShaderTileGridView/ShaderTileWorkspace.
+## The Shader Tile workspace (ribbon-toggled) — see `.claude/docs/SHADER_TILES.md`: a paint view
+## over the active asset's grid, plus its own asset-list dock (click a row or its ✎ to load that
+## asset, "+ New Asset…" opens the size/tiling popup then creates+loads a blank one). Edits autosave
+## straight into the (game-wide) ShaderTileLibrary — see ShaderTileGridView/ShaderTileWorkspace.
 func _build_shader_tile_view() -> HBoxContainer:
 	var view := HBoxContainer.new()
 	view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -740,7 +775,7 @@ func _setup_preview() -> void:
 func _request_preview() -> void:
 	if _textures_view.visible or not _preview.is_visible_in_tree():
 		return
-	_preview_renderer.request(_doc, _tex_ws.library, _preview.get_render_scales())
+	_preview_renderer.request(_doc, _tex_ws.library, _preview.get_render_scales(), _preview_crisp)
 
 
 func _on_preview_rendered(scale: int, tex: ImageTexture) -> void:

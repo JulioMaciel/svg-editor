@@ -51,3 +51,23 @@ func test_color_mode_flag_threshold_present() -> void:
 	var code := ShaderTileCodegen.tile_shader(TextureLibrary.new())
 	assert_contains(code, "if (best_color_texel.a < 0.5) {")
 	assert_contains(code, "int recipe_idx = int(round(best_color_texel.r * 255.0));")
+
+
+## SQUARE/CIRCLE staying single-radius (only sdf_rect(r, vec2(radius_x, radius_x)) for SQUARE,
+## sdf_circle(r, radius_x) for CIRCLE) is by design, not a bug — locked in as a regression test.
+func test_square_and_circle_shape_branches_stay_single_radius() -> void:
+	var code := ShaderTileCodegen.tile_shader(TextureLibrary.new())
+	assert_contains(code, "return sdf_rect(r, vec2(radius_x, radius_x));")
+	assert_contains(code, "return sdf_circle(r, radius_x);")
+
+
+func test_tiling_uniform_declared() -> void:
+	var code := ShaderTileCodegen.tile_shader(TextureLibrary.new())
+	assert_contains(code, "uniform bool tiling = true;")
+
+
+func test_non_tiling_neighbor_is_treated_as_empty_not_wrapped() -> void:
+	var code := ShaderTileCodegen.tile_shader(TextureLibrary.new())
+	assert_contains(code, "bool in_range =")
+	assert_contains(code, "vec4 shape_texel = (tiling || in_range) ? texelFetch(shape_tex, nc, 0) : vec4(0.0);")
+	assert_contains(code, "best_color_texel = (tiling || in_range) ? texelFetch(color_tex, nc, 0) : vec4(0.0);")

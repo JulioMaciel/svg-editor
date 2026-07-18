@@ -56,6 +56,20 @@ func test_sdf_for_cell_rotation_is_consistent_with_point_rotation() -> void:
 	assert_ne(d0, ShaderTileSdf.sdf_for_cell(cell90, p))
 
 
+## By design, SQUARE and CIRCLE are single-radius primitives — only RECT is the two-axis shape.
+## Locked in as a regression test so a future "fix" doesn't quietly average size_x/size_y for these.
+func test_square_ignores_size_y_by_design() -> void:
+	var c := ShaderTileCell.new(ShaderTileCell.Shape.SQUARE, 0.5, 0.9, 0.0)
+	assert_eq(ShaderTileSdf.sdf_for_cell(c, Vector2(1.0, 0.0)),
+		ShaderTileSdf.sdf_square(Vector2(1.0, 0.0), c.radius_x()))
+
+
+func test_circle_ignores_size_y_by_design() -> void:
+	var c := ShaderTileCell.new(ShaderTileCell.Shape.CIRCLE, 0.5, 0.9, 0.0)
+	assert_eq(ShaderTileSdf.sdf_for_cell(c, Vector2(1.0, 0.0)),
+		ShaderTileSdf.sdf_circle(Vector2(1.0, 0.0), c.radius_x()))
+
+
 func test_smooth_union_with_zero_k_is_plain_min() -> void:
 	assert_eq(ShaderTileSdf.smooth_union(1.0, 2.0, 0.0), 1.0)
 	assert_eq(ShaderTileSdf.smooth_union(2.0, 1.0, 0.0), 1.0)

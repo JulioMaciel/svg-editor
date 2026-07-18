@@ -36,6 +36,7 @@ static func write(shader_tile_library: ShaderTileLibrary, texture_library: Textu
 			"name": asset.name,
 			"width": asset.grid.width,
 			"height": asset.grid.height,
+			"tiling": asset.tiling,
 			"shape_texture": shape_file,
 			"color_texture": color_file,
 		})
@@ -52,6 +53,7 @@ static func _registry_json(assets_json: Array) -> Dictionary:
 		# shader_tile.gdshader decodes.
 		"encoding": {
 			"max_radius_cells": ShaderTileCell.MAX_RADIUS_CELLS,
+			"tiling": "per-asset uniform bool on shader_tile.gdshader's ShaderMaterial; also mirrored in each asset's own registry entry above as the authoritative value for that asset. When false, an out-of-range 3x3 neighbor decodes as empty (shape_id=0) instead of wrapping.",
 			"shape_texel": {
 				"r": "shape_id / 255.0 (0=none, 1=square, 2=rect, 3=circle)",
 				"g": "size_x, 0..1 (radius_x = size_x * max_radius_cells, in grid cells)",

@@ -37,6 +37,29 @@ func test_wrapped_cell_wraps_negative_and_overflow_indices() -> void:
 	assert_eq(g.wrapped_cell(-1, -1).shape, g.cell(3, 3).shape)
 
 
+func test_neighbor_cell_wraps_when_tiling() -> void:
+	var g := ShaderTileGrid.new(4, 4)
+	var c := ShaderTileCell.new(ShaderTileCell.Shape.SQUARE, 0.5, 0.5)
+	g.set_cell(0, 0, c)
+	assert_eq(g.neighbor_cell(4, 0, true).shape, ShaderTileCell.Shape.SQUARE)
+	assert_eq(g.neighbor_cell(-1, -1, true).shape, g.cell(3, 3).shape)
+
+
+func test_neighbor_cell_returns_none_out_of_range_when_not_tiling() -> void:
+	var g := ShaderTileGrid.new(4, 4)
+	var c := ShaderTileCell.new(ShaderTileCell.Shape.SQUARE, 0.5, 0.5)
+	g.set_cell(0, 0, c)
+	assert_eq(g.neighbor_cell(4, 0, false).shape, ShaderTileCell.Shape.NONE)
+	assert_eq(g.neighbor_cell(-1, 0, false).shape, ShaderTileCell.Shape.NONE)
+
+
+func test_neighbor_cell_returns_real_cell_in_range_when_not_tiling() -> void:
+	var g := ShaderTileGrid.new(4, 4)
+	var c := ShaderTileCell.new(ShaderTileCell.Shape.CIRCLE, 0.5, 0.5)
+	g.set_cell(2, 2, c)
+	assert_eq(g.neighbor_cell(2, 2, false).shape, ShaderTileCell.Shape.CIRCLE)
+
+
 func test_json_round_trip() -> void:
 	var g := ShaderTileGrid.new(2, 2)
 	g.set_cell(0, 0, ShaderTileCell.new(ShaderTileCell.Shape.CIRCLE, 0.5, 0.5, 0.0, Color.RED))

@@ -19,6 +19,18 @@ func test_get_asset_and_has() -> void:
 	assert_null(lib.get_asset(999))
 
 
+func test_add_defaults_to_non_tiling() -> void:
+	var lib := ShaderTileLibrary.new()
+	var id := lib.add("A")
+	assert_false(lib.get_asset(id).tiling)
+
+
+func test_add_with_tiling_true() -> void:
+	var lib := ShaderTileLibrary.new()
+	var id := lib.add("Grass", 4, 4, true)
+	assert_true(lib.get_asset(id).tiling)
+
+
 func test_remove() -> void:
 	var lib := ShaderTileLibrary.new()
 	var id := lib.add("A")

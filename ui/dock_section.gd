@@ -5,10 +5,13 @@ extends VBoxContainer
 ## collapsed sections cost one header row. Expanded state persists per section title via Settings
 ## so the column reopens the way it was left. `set_subtitle` appends "— <text>" to the header
 ## (e.g. BordersPanel showing its active style name) without affecting collapse state/persistence.
+## `add_header_control` appends an arbitrary Control (e.g. a checkbox) to the same header row,
+## right of the title button, without it triggering expand/collapse.
 
 signal toggled(expanded: bool)
 
 var _header := Button.new()
+var _header_row := HBoxContainer.new()
 var _content: Control
 var _title := ""
 var _subtitle := ""
@@ -33,7 +36,9 @@ func _init(title: String, content: Control, default_expanded: bool, expand_when_
 	_header.add_theme_color_override("font_color", ThemeProvider.COLOR_TEXT_BRIGHT)
 	_header.add_theme_font_size_override("font_size", 19)
 	_header.pressed.connect(func() -> void: set_expanded(not _expanded))
-	add_child(_header)
+	_header.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_header_row.add_child(_header)
+	add_child(_header_row)
 	add_child(content)
 	set_expanded(Settings.get_bool(SettingsKeys.SECTION_UI, _key, default_expanded))
 
@@ -56,6 +61,12 @@ func set_expanded(expanded: bool) -> void:
 func set_subtitle(text: String) -> void:
 	_subtitle = text
 	_update_header_text()
+
+
+## Appends `control` to the header row, right of the ▾/▸ title button — e.g. a per-section toggle
+## that shouldn't itself trigger expand/collapse.
+func add_header_control(control: Control) -> void:
+	_header_row.add_child(control)
 
 
 func _update_header_text() -> void:

@@ -189,6 +189,12 @@ func set_closable(closable: bool) -> void:
 	_close_btn.visible = closable
 
 
+## Nearest-neighbor sampling (crisp pixels) instead of the default linear (smooth) — PreviewDock's
+## header checkbox drives this across every row.
+func set_nearest_filter(on: bool) -> void:
+	_tiled.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST if on else CanvasItem.TEXTURE_FILTER_LINEAR
+
+
 func get_zoom() -> int:
 	return _zoom
 

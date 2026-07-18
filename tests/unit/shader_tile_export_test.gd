@@ -34,9 +34,11 @@ func test_writes_shader_pngs_and_registry_creating_dirs() -> void:
 	assert_eq(String(entry["name"]), "Rubble Wall")
 	assert_eq(int(entry["width"]), 2)
 	assert_eq(int(entry["height"]), 2)
+	assert_eq(bool(entry["tiling"]), shader_tile_lib.get_asset(id).tiling)
 	assert_true(FileAccess.file_exists(dir.path_join(String(entry["shape_texture"]))))
 	assert_true(FileAccess.file_exists(dir.path_join(String(entry["color_texture"]))))
 	assert_true(d.has("encoding"))
+	assert_true(d["encoding"].has("tiling"))
 
 
 func test_shape_texture_pixel_matches_cell_encoding() -> void:

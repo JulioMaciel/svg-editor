@@ -10,7 +10,7 @@ var _layer := Label.new()
 var _canvas := Label.new()
 var _tiling := Label.new()
 var _mirror := Label.new()
-var _chunk := Label.new()
+var _asset_label := Label.new()
 var _grid_size := Label.new()
 
 
@@ -25,7 +25,7 @@ func _ready() -> void:
 	hb.add_child(_canvas)
 	hb.add_child(_tiling)
 	hb.add_child(_mirror)
-	hb.add_child(_chunk)
+	hb.add_child(_asset_label)
 	hb.add_child(_grid_size)
 	set_cursor_cell(Vector2i.ZERO)
 	set_zoom(1.0)
@@ -34,7 +34,7 @@ func _ready() -> void:
 	set_canvas_size(0)
 	set_tiling(false)
 	set_mirror(false)
-	set_chunk_name("")
+	set_asset_name("")
 	set_grid_size(0, 0)
 	set_shader_tile_context(false)
 
@@ -69,13 +69,13 @@ func set_mirror(on: bool) -> void:
 	_mirror.text = "mirror ⇋" if on else ""
 
 
-## Shader Tile workspace: name of the chunk currently open for editing (blank when none).
-func set_chunk_name(name: String) -> void:
-	_chunk.text = "chunk  %s" % name if not name.is_empty() else ""
+## Shader Tile workspace: name of the asset currently open for editing (blank when none).
+func set_asset_name(name: String) -> void:
+	_asset_label.text = "asset  %s" % name if not name.is_empty() else ""
 
 
-## Shader Tile workspace: the open chunk's grid dimensions — a dedicated setter rather than reusing
-## set_canvas_size, since a chunk's width/height are independent fields (unlike the square document
+## Shader Tile workspace: the open asset's grid dimensions — a dedicated setter rather than reusing
+## set_canvas_size, since an asset's width/height are independent fields (unlike the square document
 ## canvas).
 func set_grid_size(w: int, h: int) -> void:
 	_grid_size.text = "grid  %d×%d" % [w, h] if w > 0 and h > 0 else ""
@@ -83,11 +83,11 @@ func set_grid_size(w: int, h: int) -> void:
 
 ## Toggles which fields are relevant: Shader Tile has no zoom/selection/layer/document-canvas-size
 ## concept, so those Draw-only labels are hidden rather than left showing stale values (cursor cell
-## stays shared/visible — "cell x, y" reads fine for either a document or a chunk grid).
+## stays shared/visible — "cell x, y" reads fine for either a document or an asset grid).
 func set_shader_tile_context(on: bool) -> void:
 	_zoom.visible = not on
 	_selection.visible = not on
 	_layer.visible = not on
 	_canvas.visible = not on
-	_chunk.visible = on
+	_asset_label.visible = on
 	_grid_size.visible = on

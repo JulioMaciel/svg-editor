@@ -8,10 +8,10 @@ var _assets: Dictionary[int, ShaderTileAsset] = {}
 var _next_id: int = 1
 
 
-func add(name: String, width: int = 8, height: int = 8) -> int:
+func add(name: String, width: int = 8, height: int = 8, tiling: bool = false) -> int:
 	var id := _next_id
 	_next_id += 1
-	_assets[id] = ShaderTileAsset.new(id, name, ShaderTileGrid.new(width, height))
+	_assets[id] = ShaderTileAsset.new(id, name, ShaderTileGrid.new(width, height), tiling)
 	return id
 
 

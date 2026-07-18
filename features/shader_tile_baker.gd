@@ -67,6 +67,7 @@ func _bake(asset: ShaderTileAsset, library: TextureLibrary, px_per_cell: int, h:
 	mat.set_shader_parameter("shape_tex", ImageTexture.create_from_image(asset.grid.to_shape_image()))
 	mat.set_shader_parameter("color_tex", ImageTexture.create_from_image(asset.grid.to_color_image()))
 	mat.set_shader_parameter("pattern_scale", 1.0)
+	mat.set_shader_parameter("tiling", asset.tiling)
 	_rect.material = mat
 	var px_size := Vector2(asset.grid.width * px_per_cell, asset.grid.height * px_per_cell)
 	_rect.size = px_size
@@ -95,4 +96,4 @@ static func _library_hash(library: TextureLibrary) -> int:
 
 
 static func _asset_hash(asset: ShaderTileAsset, library: TextureLibrary, px_per_cell: int) -> int:
-	return hash([JSON.stringify(asset.grid.to_json()), _library_hash(library), px_per_cell])
+	return hash([JSON.stringify(asset.grid.to_json()), asset.tiling, _library_hash(library), px_per_cell])
