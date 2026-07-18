@@ -462,10 +462,13 @@ func _build_draw_view() -> HBoxContainer:
 
 	# Nearest-neighbor toggle for the preview tiles (default: linear, matching Godot's own filter) —
 	# a display-only preference, not per-document, so it lives in Settings' ui section like
-	# UI_TILE_GRID_ENABLED rather than riding doc.preview_states.
+	# UI_TILE_GRID_ENABLED rather than riding doc.preview_states. Forced on + disabled while Crisp
+	# (below) is enabled — Crisp's alpha-threshold pass is only visible under nearest sampling; under
+	# linear, zooming re-blurs even a perfectly binary edge, so the two aren't meaningfully
+	# independent (see DEVLOG 2026-07-17 (7)).
 	var preview_nearest_cb := CheckBox.new()
 	preview_nearest_cb.focus_mode = Control.FOCUS_NONE
-	preview_nearest_cb.tooltip_text = "Nearest-neighbor sampling (crisp pixels) instead of linear (smooth)"
+	preview_nearest_cb.tooltip_text = "Nearest-neighbor sampling (crisp pixels) instead of linear (smooth) — forced on while Crisp is enabled"
 	preview_nearest_cb.button_pressed = Settings.get_bool(SettingsKeys.SECTION_UI,
 		SettingsKeys.UI_PREVIEW_NEAREST_FILTER, SettingsKeys.DEFAULT_PREVIEW_NEAREST_FILTER)
 	_preview.set_nearest_filter(preview_nearest_cb.button_pressed)
@@ -491,8 +494,21 @@ func _build_draw_view() -> HBoxContainer:
 	preview_crisp_cb.toggled.connect(func(on: bool) -> void:
 		Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_PREVIEW_CRISP_EDGES, on)
 		_preview_crisp = on
+		if on:
+			preview_nearest_cb.disabled = true
+			preview_nearest_cb.button_pressed = true  # emits toggled -> writes Settings + _preview.set_nearest_filter
+		else:
+			preview_nearest_cb.disabled = false
 		_request_preview())
 	preview_section.add_header_control(preview_crisp_cb)
+
+	# Crisp may have been left on from a previous session — apply the same force-nearest-on state
+	# the toggled handler above would, without re-triggering a redundant preview render at boot.
+	if _preview_crisp:
+		preview_nearest_cb.disabled = true
+		preview_nearest_cb.button_pressed = true
+		Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_PREVIEW_NEAREST_FILTER, true)
+		_preview.set_nearest_filter(true)
 
 	return view
 

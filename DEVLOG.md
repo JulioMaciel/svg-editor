@@ -18,6 +18,31 @@ record (DEVLOG is append-only) — treat anything describing Shader Tiles as dea
 
 ---
 
+## 2026-07-17 (7) — Preview dock: Crisp forces Nearest filter on
+
+User tested (6)'s "Crisp" toggle and reported the diagonal edge still looked blurry, with a
+screenshot annotated to show the crisp edge they expected. The screenshot had Crisp checked but
+Nearest filter *unchecked* — Crisp only binarizes the source texture's alpha
+(`GamePreviewRenderer`'s extra shader pass); it says nothing about how `PreviewPanel`'s
+`_TiledPreview` *displays* that texture. Zooming any texture 16× with the default
+`TEXTURE_FILTER_LINEAR` bilinear-blends across texel boundaries — including one Crisp already made
+perfectly binary — so the display still shows a soft gradient band roughly `zoom` px wide. The two
+checkboxes were never meaningfully independent: Crisp's whole effect is only visible under nearest
+sampling, which is also the real in-game condition (pixel-art import) the feature previews.
+
+Fix, purely in `editor_shell.gd`'s header-checkbox wiring: turning Crisp on forces
+`preview_nearest_cb.button_pressed = true` (emits its own `toggled`, so the existing Settings-write +
+`_preview.set_nearest_filter` path runs unchanged, no duplicated logic) and disables the checkbox so
+it can't be unchecked out from under Crisp; turning Crisp off re-enables it, leaving whatever checked
+state it landed on. Same forcing applied at boot if Crisp was left on from a prior session (also
+self-heals a stale `preview_nearest_filter: false` in Settings written before this fix existed).
+No changes to `GamePreviewRenderer`/`PreviewDock`/`PreviewPanel` — both pieces were already correct
+in isolation, this only couples them. Gate: full suite green (no new unit-testable surface — pure UI
+wiring in a `_build_*` method, same untested-by-design category the rest of `editor_shell.gd`'s
+layout code is in).
+
+---
+
 ## 2026-07-17 (6) — Preview dock: "Crisp" alpha-threshold toggle
 
 User asked (looking at the Shader Tiles preview at 16/32/64px) whether a runtime shader could make
