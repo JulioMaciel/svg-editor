@@ -18,6 +18,19 @@ record (DEVLOG is append-only) — treat anything describing Shader Tiles as dea
 
 ---
 
+## 2026-07-17 (14) — Preview dock: Crisp — AA band tightened further (0.6 -> 0.25)
+
+User pushed further on (13): since the multiplier is free perf-wise, make it sharper still. Dropped
+`ui/preview_panel.gd`'s `_SDF_SHADER_SRC` multiplier from 0.6 to 0.25 — close to the floor before a
+literal 0 (a true hard step, which would reintroduce real aliasing/shimmer on a live/moving game
+view; acceptable to flirt with here since this is a static preview, but not worth carrying into the
+shipped shader). Still a true sub-pixel gradient, never a hard cutoff — same "cost" reasoning as
+(13): a constant multiplier, same 2 texture fetches, zero runtime impact regardless of its value.
+Gate: full suite unchanged at 872/872 (pure GLSL constant); sharpness itself stays EXE-only to
+verify by eye.
+
+---
+
 ## 2026-07-17 (13) — Preview dock: Crisp — tighter antialiasing band, still zero runtime cost
 
 User confirmed (12)'s fix works, asked for even sharper without hurting (game) runtime performance.
