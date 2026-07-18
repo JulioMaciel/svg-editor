@@ -1,0 +1,593 @@
+{
+	"active_canvas_id": 0,
+	"canvases": [
+		{
+			"canvas_cells": 16,
+			"curved_faces": true,
+			"edges": {
+				"items": {
+					"1": {
+						"a": 1,
+						"b": 2,
+						"layer": 0,
+						"stroke": "808085ff",
+						"width": 1
+					},
+					"10": {
+						"a": 10,
+						"b": 11,
+						"layer": 0,
+						"stroke": "5c5c61ff",
+						"width": 1
+					},
+					"11": {
+						"a": 11,
+						"b": 12,
+						"layer": 0,
+						"stroke": "5c5c61ff",
+						"width": 1
+					},
+					"12": {
+						"a": 12,
+						"b": 7,
+						"layer": 0,
+						"stroke": "5c5c61ff",
+						"width": 1
+					},
+					"13": {
+						"a": 13,
+						"b": 14,
+						"layer": 0,
+						"stroke": "a6a6adff",
+						"width": 1
+					},
+					"14": {
+						"a": 14,
+						"b": 15,
+						"layer": 0,
+						"stroke": "a6a6adff",
+						"width": 1
+					},
+					"15": {
+						"a": 15,
+						"b": 16,
+						"layer": 0,
+						"stroke": "a6a6adff",
+						"width": 1
+					},
+					"16": {
+						"a": 16,
+						"b": 17,
+						"layer": 0,
+						"stroke": "a6a6adff",
+						"width": 1
+					},
+					"17": {
+						"a": 17,
+						"b": 13,
+						"layer": 0,
+						"stroke": "a6a6adff",
+						"width": 1
+					},
+					"2": {
+						"a": 2,
+						"b": 3,
+						"layer": 0,
+						"stroke": "808085ff",
+						"width": 1
+					},
+					"3": {
+						"a": 3,
+						"b": 4,
+						"layer": 0,
+						"stroke": "808085ff",
+						"width": 1
+					},
+					"4": {
+						"a": 4,
+						"b": 5,
+						"layer": 0,
+						"stroke": "808085ff",
+						"width": 1
+					},
+					"5": {
+						"a": 5,
+						"b": 6,
+						"layer": 0,
+						"stroke": "808085ff",
+						"width": 1
+					},
+					"6": {
+						"a": 6,
+						"b": 1,
+						"layer": 0,
+						"stroke": "808085ff",
+						"width": 1
+					},
+					"7": {
+						"a": 7,
+						"b": 8,
+						"layer": 0,
+						"stroke": "5c5c61ff",
+						"width": 1
+					},
+					"8": {
+						"a": 8,
+						"b": 9,
+						"layer": 0,
+						"stroke": "5c5c61ff",
+						"width": 1
+					},
+					"9": {
+						"a": 9,
+						"b": 10,
+						"layer": 0,
+						"stroke": "5c5c61ff",
+						"width": 1
+					}
+				},
+				"next_id": 18
+			},
+			"faces": {
+				"items": {
+					"1": {
+						"fill": "808085ff",
+						"layer": 0,
+						"loop": [
+							1,
+							2,
+							3,
+							4,
+							5,
+							6
+						]
+					},
+					"2": {
+						"fill": "5c5c61ff",
+						"layer": 0,
+						"loop": [
+							7,
+							8,
+							9,
+							10,
+							11,
+							12
+						]
+					},
+					"3": {
+						"fill": "a6a6adff",
+						"layer": 0,
+						"loop": [
+							13,
+							14,
+							15,
+							16,
+							17
+						]
+					}
+				},
+				"next_id": 4
+			},
+			"id": 0,
+			"layers": {
+				"next_id": 1,
+				"order": [
+					{
+						"color_tag": "00000000",
+						"id": 0,
+						"locked": false,
+						"name": "Layer 1",
+						"opacity": 1.0,
+						"visible": true
+					}
+				]
+			},
+			"mirror_on": false,
+			"name": "small",
+			"preview_states": [
+				{
+					"rings": 0,
+					"scale": 1,
+					"zoom": 8
+				},
+				{
+					"rings": 0,
+					"scale": 2,
+					"zoom": 4
+				},
+				{
+					"rings": 0,
+					"scale": 4,
+					"zoom": 2
+				}
+			],
+			"px_per_cell": 8,
+			"reference": {},
+			"tags": {},
+			"vertices": {
+				"items": {
+					"1": [
+						14,
+						9
+					],
+					"10": [
+						3,
+						11
+					],
+					"11": [
+						4,
+						8
+					],
+					"12": [
+						8,
+						8
+					],
+					"13": [
+						12,
+						6
+					],
+					"14": [
+						11,
+						8
+					],
+					"15": [
+						9,
+						7
+					],
+					"16": [
+						8,
+						5
+					],
+					"17": [
+						11,
+						4
+					],
+					"2": [
+						10,
+						12
+					],
+					"3": [
+						5,
+						14
+					],
+					"4": [
+						3,
+						9
+					],
+					"5": [
+						5,
+						4
+					],
+					"6": [
+						11,
+						4
+					],
+					"7": [
+						10,
+						11
+					],
+					"8": [
+						7,
+						14
+					],
+					"9": [
+						4,
+						14
+					]
+				},
+				"next_id": 18
+			}
+		},
+		{
+			"canvas_cells": 16,
+			"curved_faces": true,
+			"edges": {
+				"items": {
+					"1": {
+						"a": 1,
+						"b": 2,
+						"layer": 0,
+						"stroke": "85858cff",
+						"width": 1
+					},
+					"10": {
+						"a": 10,
+						"b": 11,
+						"layer": 0,
+						"stroke": "595961ff",
+						"width": 1
+					},
+					"11": {
+						"a": 11,
+						"b": 12,
+						"layer": 0,
+						"stroke": "595961ff",
+						"width": 1
+					},
+					"12": {
+						"a": 12,
+						"b": 13,
+						"layer": 0,
+						"stroke": "595961ff",
+						"width": 1
+					},
+					"13": {
+						"a": 13,
+						"b": 8,
+						"layer": 0,
+						"stroke": "595961ff",
+						"width": 1
+					},
+					"14": {
+						"a": 14,
+						"b": 15,
+						"layer": 0,
+						"stroke": "adadb3ff",
+						"width": 1
+					},
+					"15": {
+						"a": 15,
+						"b": 16,
+						"layer": 0,
+						"stroke": "adadb3ff",
+						"width": 1
+					},
+					"16": {
+						"a": 16,
+						"b": 17,
+						"layer": 0,
+						"stroke": "adadb3ff",
+						"width": 1
+					},
+					"17": {
+						"a": 17,
+						"b": 18,
+						"layer": 0,
+						"stroke": "adadb3ff",
+						"width": 1
+					},
+					"18": {
+						"a": 18,
+						"b": 19,
+						"layer": 0,
+						"stroke": "adadb3ff",
+						"width": 1
+					},
+					"19": {
+						"a": 19,
+						"b": 14,
+						"layer": 0,
+						"stroke": "adadb3ff",
+						"width": 1
+					},
+					"2": {
+						"a": 2,
+						"b": 3,
+						"layer": 0,
+						"stroke": "85858cff",
+						"width": 1
+					},
+					"3": {
+						"a": 3,
+						"b": 4,
+						"layer": 0,
+						"stroke": "85858cff",
+						"width": 1
+					},
+					"4": {
+						"a": 4,
+						"b": 5,
+						"layer": 0,
+						"stroke": "85858cff",
+						"width": 1
+					},
+					"5": {
+						"a": 5,
+						"b": 6,
+						"layer": 0,
+						"stroke": "85858cff",
+						"width": 1
+					},
+					"6": {
+						"a": 6,
+						"b": 7,
+						"layer": 0,
+						"stroke": "85858cff",
+						"width": 1
+					},
+					"7": {
+						"a": 7,
+						"b": 1,
+						"layer": 0,
+						"stroke": "85858cff",
+						"width": 1
+					},
+					"8": {
+						"a": 8,
+						"b": 9,
+						"layer": 0,
+						"stroke": "595961ff",
+						"width": 1
+					},
+					"9": {
+						"a": 9,
+						"b": 10,
+						"layer": 0,
+						"stroke": "595961ff",
+						"width": 1
+					}
+				},
+				"next_id": 20
+			},
+			"faces": {
+				"items": {
+					"1": {
+						"fill": "85858cff",
+						"layer": 0,
+						"loop": [
+							1,
+							2,
+							3,
+							4,
+							5,
+							6,
+							7
+						]
+					},
+					"2": {
+						"fill": "595961ff",
+						"layer": 0,
+						"loop": [
+							8,
+							9,
+							10,
+							11,
+							12,
+							13
+						]
+					},
+					"3": {
+						"fill": "adadb3ff",
+						"layer": 0,
+						"loop": [
+							14,
+							15,
+							16,
+							17,
+							18,
+							19
+						]
+					}
+				},
+				"next_id": 4
+			},
+			"id": 1,
+			"layers": {
+				"next_id": 1,
+				"order": [
+					{
+						"color_tag": "00000000",
+						"id": 0,
+						"locked": false,
+						"name": "Layer 1",
+						"opacity": 1.0,
+						"visible": true
+					}
+				]
+			},
+			"mirror_on": false,
+			"name": "large",
+			"preview_states": [
+				{
+					"rings": 0,
+					"scale": 1,
+					"zoom": 16
+				},
+				{
+					"rings": 0,
+					"scale": 2,
+					"zoom": 8
+				},
+				{
+					"rings": 0,
+					"scale": 4,
+					"zoom": 4
+				}
+			],
+			"px_per_cell": 8,
+			"reference": {},
+			"tags": {},
+			"vertices": {
+				"items": {
+					"1": [
+						16,
+						8
+					],
+					"10": [
+						3,
+						14
+					],
+					"11": [
+						1,
+						11
+					],
+					"12": [
+						3,
+						7
+					],
+					"13": [
+						7,
+						8
+					],
+					"14": [
+						14,
+						5
+					],
+					"15": [
+						12,
+						7
+					],
+					"16": [
+						10,
+						7
+					],
+					"17": [
+						8,
+						5
+					],
+					"18": [
+						10,
+						3
+					],
+					"19": [
+						12,
+						3
+					],
+					"2": [
+						11,
+						12
+					],
+					"3": [
+						6,
+						16
+					],
+					"4": [
+						1,
+						11
+					],
+					"5": [
+						1,
+						4
+					],
+					"6": [
+						6,
+						0
+					],
+					"7": [
+						13,
+						1
+					],
+					"8": [
+						9,
+						11
+					],
+					"9": [
+						7,
+						14
+					]
+				},
+				"next_id": 20
+			}
+		}
+	],
+	"name": "rock",
+	"next_canvas_id": 2,
+	"palette": {
+		"border_style_ids": [],
+		"colors": [],
+		"next_color_id": 0,
+		"texture_recipe_ids": []
+	},
+	"tags": {},
+	"version": 16
+}

@@ -1,0 +1,280 @@
+{
+	"active_canvas_id": 0,
+	"canvases": [
+		{
+			"canvas_cells": 16,
+			"curved_faces": true,
+			"edges": {
+				"items": {
+					"1": {
+						"a": 1,
+						"b": 2,
+						"layer": 0,
+						"stroke": "4d8c2eff",
+						"width": 1
+					},
+					"10": {
+						"a": 10,
+						"b": 11,
+						"layer": 0,
+						"stroke": "66a33dff",
+						"width": 1
+					},
+					"11": {
+						"a": 11,
+						"b": 12,
+						"layer": 0,
+						"stroke": "66a33dff",
+						"width": 1
+					},
+					"12": {
+						"a": 12,
+						"b": 10,
+						"layer": 0,
+						"stroke": "66a33dff",
+						"width": 1
+					},
+					"13": {
+						"a": 13,
+						"b": 14,
+						"layer": 0,
+						"stroke": "4d8c2eff",
+						"width": 1
+					},
+					"14": {
+						"a": 14,
+						"b": 15,
+						"layer": 0,
+						"stroke": "4d8c2eff",
+						"width": 1
+					},
+					"15": {
+						"a": 15,
+						"b": 13,
+						"layer": 0,
+						"stroke": "4d8c2eff",
+						"width": 1
+					},
+					"2": {
+						"a": 2,
+						"b": 3,
+						"layer": 0,
+						"stroke": "4d8c2eff",
+						"width": 1
+					},
+					"3": {
+						"a": 3,
+						"b": 1,
+						"layer": 0,
+						"stroke": "4d8c2eff",
+						"width": 1
+					},
+					"4": {
+						"a": 4,
+						"b": 5,
+						"layer": 0,
+						"stroke": "66a33dff",
+						"width": 1
+					},
+					"5": {
+						"a": 5,
+						"b": 6,
+						"layer": 0,
+						"stroke": "66a33dff",
+						"width": 1
+					},
+					"6": {
+						"a": 6,
+						"b": 4,
+						"layer": 0,
+						"stroke": "66a33dff",
+						"width": 1
+					},
+					"7": {
+						"a": 7,
+						"b": 8,
+						"layer": 0,
+						"stroke": "4d8c2eff",
+						"width": 1
+					},
+					"8": {
+						"a": 8,
+						"b": 9,
+						"layer": 0,
+						"stroke": "4d8c2eff",
+						"width": 1
+					},
+					"9": {
+						"a": 9,
+						"b": 7,
+						"layer": 0,
+						"stroke": "4d8c2eff",
+						"width": 1
+					}
+				},
+				"next_id": 16
+			},
+			"faces": {
+				"items": {
+					"1": {
+						"fill": "4d8c2eff",
+						"layer": 0,
+						"loop": [
+							1,
+							2,
+							3
+						]
+					},
+					"2": {
+						"fill": "66a33dff",
+						"layer": 0,
+						"loop": [
+							4,
+							5,
+							6
+						]
+					},
+					"3": {
+						"fill": "4d8c2eff",
+						"layer": 0,
+						"loop": [
+							7,
+							8,
+							9
+						]
+					},
+					"4": {
+						"fill": "66a33dff",
+						"layer": 0,
+						"loop": [
+							10,
+							11,
+							12
+						]
+					},
+					"5": {
+						"fill": "4d8c2eff",
+						"layer": 0,
+						"loop": [
+							13,
+							14,
+							15
+						]
+					}
+				},
+				"next_id": 6
+			},
+			"id": 0,
+			"layers": {
+				"next_id": 1,
+				"order": [
+					{
+						"color_tag": "00000000",
+						"id": 0,
+						"locked": false,
+						"name": "Layer 1",
+						"opacity": 1.0,
+						"visible": true
+					}
+				]
+			},
+			"mirror_on": false,
+			"name": "tuft",
+			"preview_states": [
+				{
+					"rings": 0,
+					"scale": 1,
+					"zoom": 8
+				},
+				{
+					"rings": 0,
+					"scale": 2,
+					"zoom": 4
+				},
+				{
+					"rings": 0,
+					"scale": 4,
+					"zoom": 2
+				}
+			],
+			"px_per_cell": 8,
+			"reference": {},
+			"tags": {},
+			"vertices": {
+				"items": {
+					"1": [
+						9,
+						14
+					],
+					"10": [
+						9,
+						14
+					],
+					"11": [
+						7,
+						14
+					],
+					"12": [
+						10,
+						1
+					],
+					"13": [
+						9,
+						14
+					],
+					"14": [
+						7,
+						14
+					],
+					"15": [
+						12,
+						3
+					],
+					"2": [
+						7,
+						14
+					],
+					"3": [
+						4,
+						3
+					],
+					"4": [
+						9,
+						14
+					],
+					"5": [
+						7,
+						14
+					],
+					"6": [
+						6,
+						1
+					],
+					"7": [
+						9,
+						14
+					],
+					"8": [
+						7,
+						14
+					],
+					"9": [
+						8,
+						0
+					]
+				},
+				"next_id": 16
+			}
+		}
+	],
+	"name": "grass",
+	"next_canvas_id": 1,
+	"palette": {
+		"border_style_ids": [],
+		"colors": [],
+		"next_color_id": 0,
+		"texture_recipe_ids": []
+	},
+	"tags": {},
+	"version": 16
+}
