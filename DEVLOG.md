@@ -5,6 +5,19 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-17 (7) — Removed Shader Tiles feature
+
+Didn't work out — pulled the whole feature back out. Removed all `shader_tile_*` source/test
+files (`documents/`, `features/`, `main/shader_tile_workspace.gd`, `ui/`, `tests/unit/`),
+`.claude/docs/SHADER_TILES.md`, the third ribbon workspace + its wiring in `editor_shell.gd`
+(`View.SHADER_TILE`, `ShaderTileWorkspace`, dock/panel/grid-view, export, undo/redo routing),
+`StatusBar`'s asset-name/grid-size/context fields (were Shader-Tile-only), the
+`SECTION_SHADER_TILE`/`SHADER_TILE_LIBRARY_PATH` settings keys, and cross-references in
+`CLAUDE.md`/`TEXTURES.md`/`ATLAS_EXPORT.md`/`TODO.md`. Older entries below are left as historical
+record (DEVLOG is append-only) — treat anything describing Shader Tiles as dead/removed code.
+
+---
+
 ## 2026-07-17 (6) — Preview dock: "Crisp" alpha-threshold toggle
 
 User asked (looking at the Shader Tiles preview at 16/32/64px) whether a runtime shader could make

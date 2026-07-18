@@ -55,7 +55,7 @@ Data (`documents/`):
 - `TextureLibrary` — recipe collection, `recipe_for_color` marker lookup, marker-uniqueness
   (`MIN_MARKER_DISTANCE`).
 - `ShaderCodegen` — pure graph/library → GLSL (`library_shader` for the game, `preview_shader` for
-  the editor bake; `recipe_function` is reused unchanged by Shader Tiles, see `SHADER_TILES.md`).
+  the editor bake).
 - `TextureLibraryIO` — editor's own `texture_library.json`.
 - `TextureExport` — game-facing `textures.gdshader` + `texture_registry.json`.
 
@@ -101,8 +101,6 @@ Coordinator (`main/`):
 
 - `BORDER_STYLES.md` "Border styles" — modeled directly on this feature's game-wide library +
   dock + live-link convention.
-- `SHADER_TILES.md` "Rendering" — `ShaderTileCodegen` reuses `ShaderCodegen.recipe_function`
-  unchanged for a cell linked to a texture recipe, rather than duplicating graph→GLSL emission.
 - `ATLAS_EXPORT.md` — `CanvasBaker` reuses `GamePreviewRenderer`'s offscreen SubViewport/
   ShaderMaterial marker-substitution pass (the same idiom `TextureBaker` established) at export
   resolution, so a shipped atlas needs zero runtime shader.

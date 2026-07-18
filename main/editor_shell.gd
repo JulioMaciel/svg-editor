@@ -7,8 +7,8 @@ extends Control
 const DOUBLE_PRESS_MS := 350  # window for a quick double-tap (GG) to register
 const AUTOSAVE_DELAY_SEC := 1.0  # idle time after the last edit before the debounced write fires
 
-# Ribbon workspace-switch target — see CLAUDE.md "Shader Tiles" for the third (Shader Tile) workspace.
-enum View { DRAW, TEXTURES, SHADER_TILE }
+# Ribbon workspace-switch target.
+enum View { DRAW, TEXTURES }
 
 # Toolbar button -> what it activates, one table per kind (a standalone tool vs an Edit-tool mode).
 # _on_toolbar walks them forward; _current_btn inverts them via find_key.
@@ -76,7 +76,6 @@ var _preview: PreviewDock
 var _preview_renderer: GamePreviewRenderer
 var _preview_crisp := false  # hard alpha-threshold pass toggle, see preview_crisp_cb
 var _tex_ws: TextureWorkspace  # owns the texture library/baker/graph-editing + both recipe docks
-var _shader_tile_ws: ShaderTileWorkspace  # owns the shader-tile library/baker + the Shader Tile dock + paint view
 var _border_ctl: BorderStylesController  # owns the border-style library/editing + the Borders dock
 var _atlas_export: AtlasExportCoordinator  # owns the Atlas Export batch pipeline + its dialog
 var _atlas_export_dialog: AtlasExportDialog
@@ -103,10 +102,6 @@ var _textures_view: Control
 var _tex_btn: Button
 var _texture_graph: TextureGraphEditor
 var _textures_dock: TexturePanel
-var _shader_tile_view: Control
-var _shader_tile_btn: Button
-var _shader_tile_panel: ShaderTilePanel
-var _shader_tile_grid_view: ShaderTileGridView
 
 
 func _ready() -> void:
@@ -118,7 +113,6 @@ func _ready() -> void:
 	_dispatch = _build_dispatch()
 	_setup_autosave()
 	_setup_textures()
-	_setup_shader_tiles()
 	_setup_borders()
 	_setup_tags()
 	_setup_atlas_export()
@@ -138,7 +132,6 @@ func _notification(what: int) -> void:
 		_save_window_state()
 		_doc_saver.flush()
 		_tex_ws.flush()
-		_shader_tile_ws.flush()
 		_border_ctl.flush()
 		_tag_ctl.flush()
 		get_tree().quit()
@@ -247,10 +240,6 @@ func _build_ui() -> void:
 	_textures_view.visible = false
 	body.add_child(_textures_view)
 
-	_shader_tile_view = _build_shader_tile_view()
-	_shader_tile_view.visible = false
-	body.add_child(_shader_tile_view)
-
 	_status = StatusBar.new()
 	root.add_child(_status)
 
@@ -330,10 +319,6 @@ func _build_ui() -> void:
 	_refresh_color_warning(_toolbar.get_paint_color())
 	_toolbar.color_changed.connect(_on_color_changed)
 	_tex_ws.attach_ui(_textures, _textures_dock, _texture_graph)
-	_shader_tile_ws.attach_ui(_shader_tile_panel, _shader_tile_grid_view, _tex_ws.library)
-	_shader_tile_ws.active_asset_changed.connect(_status.set_asset_name.unbind(2))
-	_shader_tile_ws.active_asset_changed.connect(func(_n: String, w: int, h: int) -> void: _status.set_grid_size(w, h))
-	_shader_tile_grid_view.cell_hovered.connect(func(x: int, y: int) -> void: _status.set_cursor_cell(Vector2i(x, y)))
 	_reference.reference_visibility_changed.connect(_on_ref_visibility)
 	_reference.opacity_changed.connect(_on_ref_opacity)
 	_reference.clear_requested.connect(_on_ref_clear)
@@ -555,33 +540,6 @@ func _build_textures_view() -> HBoxContainer:
 	return view
 
 
-## The Shader Tile workspace (ribbon-toggled) — see `.claude/docs/SHADER_TILES.md`: a paint view
-## over the active asset's grid, plus its own asset-list dock (click a row or its ✎ to load that
-## asset, "+ New Asset…" opens the size/tiling popup then creates+loads a blank one). Edits autosave
-## straight into the (game-wide) ShaderTileLibrary — see ShaderTileGridView/ShaderTileWorkspace.
-func _build_shader_tile_view() -> HBoxContainer:
-	var view := HBoxContainer.new()
-	view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	view.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	view.add_theme_constant_override(&"separation", 0)
-
-	_shader_tile_grid_view = ShaderTileGridView.new()
-	_shader_tile_grid_view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_shader_tile_grid_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	view.add_child(_shader_tile_grid_view)
-
-	var right := _build_dock_column(250)
-	view.add_child(right)
-	var right_vb := VBoxContainer.new()
-	right.add_child(right_vb)
-	_shader_tile_panel = ShaderTilePanel.new()
-	_shader_tile_panel.embedded = true
-	_shader_tile_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	right_vb.add_child(DockSection.new("Shader Tiles", _shader_tile_panel, true, true, "shader_tiles_column"))
-
-	return view
-
-
 func _build_file_bar() -> PanelContainer:
 	var bar := PanelContainer.new()
 	var hb := HBoxContainer.new()
@@ -593,8 +551,6 @@ func _build_file_bar() -> PanelContainer:
 	hb.add_child(_draw_btn)
 	_tex_btn = _view_button("Textures", view_group, func() -> void: _set_view(View.TEXTURES))
 	hb.add_child(_tex_btn)
-	_shader_tile_btn = _view_button("Shader", view_group, func() -> void: _set_view(View.SHADER_TILE))
-	hb.add_child(_shader_tile_btn)
 	hb.add_child(VSeparator.new())
 
 	hb.add_child(_file_button("New", _new))
@@ -637,23 +593,17 @@ func _view_button(text: String, group: ButtonGroup, cb: Callable) -> Button:
 
 
 ## Switches the central+docked area between the Draw workspace (canvas + tool column + Layers/
-## Color/Texture-pick/Reference dock), the Textures workspace (node-graph editor + recipe-list
-## dock), and the Shader Tile workspace (paint view + chunk-list dock — see CLAUDE.md "Shader Tiles").
-## Entering Textures/Shader Tile with nothing loaded yet auto-loads the first library entry, if any.
+## Color/Texture-pick/Reference dock) and the Textures workspace (node-graph editor + recipe-list
+## dock). Entering Textures with nothing loaded yet auto-loads the first library entry, if any.
 func _set_view(view: int) -> void:
 	_draw_view.visible = view == View.DRAW
 	_textures_view.visible = view == View.TEXTURES
-	_shader_tile_view.visible = view == View.SHADER_TILE
 	_draw_btn.button_pressed = view == View.DRAW
 	_tex_btn.button_pressed = view == View.TEXTURES
-	_shader_tile_btn.button_pressed = view == View.SHADER_TILE
-	_status.set_shader_tile_context(view == View.SHADER_TILE)
 	if view == View.TEXTURES and not _tex_ws.has_open_recipe() and _tex_ws.library.size() > 0:
 		_tex_ws.edit_recipe(_tex_ws.library.ids()[0])
-	if view == View.SHADER_TILE and not _shader_tile_ws.has_open_asset() and _shader_tile_ws.library.size() > 0:
-		_shader_tile_ws.edit_asset(_shader_tile_ws.library.ids()[0])
 	if view != View.TEXTURES:
-		_request_preview()  # catch up on any texture edits made while the Draw view was hidden (no-op in Shader Tile, see _request_preview's own guard)
+		_request_preview()  # catch up on any texture edits made while the Draw view was hidden
 
 
 func _build_dialogs() -> void:
@@ -720,21 +670,10 @@ func _setup_textures() -> void:
 	_tex_ws.paint_color_selected.connect(func(c: Color) -> void: _ctx.color = c)
 
 
-## A recipe's pixels or the marker registry changed — repaint canvas faces using it + the preview,
-## and refresh the Shader Tile paint view's "Fill" dropdown (a cell may link a recipe by id/name).
+## A recipe's pixels or the marker registry changed — repaint canvas faces using it + the preview.
 func _on_texture_repaint() -> void:
 	_canvas.queue_redraw()
 	_request_preview()
-	_shader_tile_grid_view.set_texture_library(_tex_ws.library)
-
-
-## Creates the ShaderTileWorkspace coordinator — it loads the (game-wide, not per-document) shader-tile
-## library and starts the offscreen baker; attach_ui (in _build_ui) wires the dock + paint view and
-## takes _tex_ws.library by reference so a cell can link a texture recipe. See CLAUDE.md
-## "Shader Tiles".
-func _setup_shader_tiles() -> void:
-	_shader_tile_ws = ShaderTileWorkspace.new(AUTOSAVE_DELAY_SEC)
-	add_child(_shader_tile_ws)
 
 
 ## Creates the BorderStylesController — it loads the (game-wide, not per-document) border style
@@ -900,7 +839,6 @@ func _on_export_path(path: String) -> void:
 		Settings.set_string(SettingsKeys.SECTION_EXPORT, SettingsKeys.EXPORT_LAST_SUBFOLDER, path.get_base_dir())
 		DebugLog.line("[export] wrote %s" % path)
 		_export_textures()
-		_export_shader_tiles()
 	else:
 		DebugLog.line("[export] FAILED (%d) %s" % [err, path])
 
@@ -916,18 +854,6 @@ func _export_textures() -> void:
 		DebugLog.line("[export] textures -> %s" % dir)
 	else:
 		DebugLog.line("[export] textures FAILED (%d) %s" % [err, dir])
-
-
-## Re-exports the shared Shader Tiles shader + per-chunk control textures + registry alongside the
-## SVG export — same "cheap and idempotent, game-wide not per-document" treatment as
-## _export_textures. See CLAUDE.md "Shader Tiles".
-func _export_shader_tiles() -> void:
-	var dir := _target_dir().path_join("shader_tiles")
-	var err := ShaderTileExport.write(_shader_tile_ws.library, _tex_ws.library, dir)
-	if err == OK:
-		DebugLog.line("[export] shader_tiles -> %s" % dir)
-	else:
-		DebugLog.line("[export] shader_tiles FAILED (%d) %s" % [err, dir])
 
 
 func _write_project(path: String) -> bool:
@@ -1184,12 +1110,7 @@ func _sync_mirror_ui() -> void:
 	_toolbar.set_mirror_active(on)
 
 
-## Ctrl+Z — routed to whichever workspace is active. The Shader Tile workspace owns its own per-chunk
-## History (see ShaderTileWorkspace); every other workspace shares the document's.
 func _undo() -> void:
-	if _shader_tile_view.visible:
-		_shader_tile_ws.undo()
-		return
 	if not _history.can_undo():
 		return
 	var snap := _history.undo(_doc.snapshot())
@@ -1203,9 +1124,6 @@ func _undo() -> void:
 
 
 func _redo() -> void:
-	if _shader_tile_view.visible:
-		_shader_tile_ws.redo()
-		return
 	if not _history.can_redo():
 		return
 	var snap := _history.redo(_doc.snapshot())

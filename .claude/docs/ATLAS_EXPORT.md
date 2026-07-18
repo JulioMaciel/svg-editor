@@ -86,7 +86,5 @@ Coordinator (`main/`):
 
 ## Related precedent this feature borrows from
 
-- `TEXTURES.md` "Texturized colors" — the orthogonal-problems framing (procedural substitution vs.
-  drawcall batching) that motivated *not* reusing this feature's baking approach for Shader Tiles
-  (see `SHADER_TILES.md`); also the offscreen-SubViewport bake idiom `CanvasBaker` reuses.
+- `TEXTURES.md` "Texturized colors" — the offscreen-SubViewport bake idiom `CanvasBaker` reuses.
 - `VARIANTS.md` — `VariantManifest`'s `{filename: tags}` shape, nested one level deeper here.
