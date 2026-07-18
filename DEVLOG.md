@@ -18,6 +18,45 @@ record (DEVLOG is append-only) — treat anything describing Shader Tiles as dea
 
 ---
 
+## 2026-07-17 (9) — Preview dock: Crisp's SDF reconstruction moved to live display time
+
+User tested (8)'s SDF pass and it still looked jagged/blocky, "way distant" from what was asked.
+Real bug, not a checkbox-state issue this time: (8) baked the SDF reconstruction into a fixed
+native-resolution bitmap *once* inside `GamePreviewRenderer`, then that finished bitmap just got
+nearest/linear-zoomed for display like any other texture — throwing away the entire point of an
+SDF. The technique's scale-independence comes from `fwidth` seeing the *actual on-screen*
+derivative, which only exists if the reconstruction shader runs at the real displayed resolution
+each frame — not once at a small fixed bake size. Baked-then-blitted is barely different from plain
+antialiasing, just repackaged; this is why it looked the same as before.
+
+Fix: split what's baked from what's reconstructed.
+
+- `features/game_preview_renderer.gd` — `_run_sdf_pass`/`_SDF_SHADER_SRC` removed entirely. `_render`
+  now only bakes the small SDF control texture (pure CPU, `FaceBoundarySampler`/`PolygonSdf.bake` —
+  no GPU pass at all for this part anymore) and hands it over unreconstructed. `rendered` signal
+  gains a third `sdf_texture: ImageTexture` param (null unless `crisp_edges` is on). `SDF_SPREAD_CELLS`
+  made public (was `_SDF_SPREAD_CELLS`) since the decode now happens elsewhere and needs the same
+  encode constant.
+- `ui/preview_panel.gd` — `_TiledPreview` (the actual `draw_texture_rect` call site, at the row's
+  *real* current zoom) gained the SDF shader + a lazily-built `ShaderMaterial` (`_update_material`,
+  compiled once, texture/uniform swapped per update — same "compile once" split baker/renderer
+  classes already use elsewhere). `material` is set only when an `sdf_tex` is present, so a plain
+  (non-crisp) row draws exactly as before. `set_texture` gained the `sdf_tex` param, threaded through
+  `PreviewDock.set_texture_for_scale`/`_refresh_row_texture`'s cache and `editor_shell
+  ._on_preview_rendered`.
+- `main/editor_shell.gd` — Crisp/Nearest tooltips updated: genuinely independent now (the SDF
+  texture's own sampler is forced `filter_linear` via a per-uniform shader hint regardless of the
+  Nearest checkbox, which now only ever affects the base fill's own sampling).
+
+One upside of the split: crisp_edges' bake no longer touches the GPU/SubViewport at all (only the
+library-recipe pass still does), so it went from "EXE-only to verify" to fully headless-testable —
+added `test_crisp_edges_on_emits_sdf_texture_at_native_cell_resolution` and siblings, plus
+`preview_panel_test.gd` coverage that `_tiled.material` attaches/clears correctly. Gate: full suite
+860/860. The actual on-screen "is it smooth now" check is still EXE-only (headless dummy renderer
+can't run real draw calls) — that's the one thing left to verify by eye.
+
+---
+
 ## 2026-07-17 (8) — Preview dock: Crisp rebuilt as an analytic SDF pass
 
 User tested (7)'s forced-Nearest alpha-threshold approach and rejected it outright: at 16×16 the

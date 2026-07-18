@@ -1,8 +1,10 @@
 extends "res://tests/framework/node_test_case.gd"
-## GamePreviewRenderer: only the no-recipe, crisp_edges=false (synchronous) path is exercised here —
-## a library with recipes, or crisp_edges=true, both need a real GPU SubViewport render, which (like
-## TextureBaker) never completes under the headless dummy renderer; those paths are verified by
-## running the EXE instead.
+## GamePreviewRenderer: everything except the library-recipe GPU pass is headless-testable — a
+## library with recipes needs a real GPU SubViewport render, which (like TextureBaker) never
+## completes under the headless dummy renderer, so that path is verified by running the EXE
+## instead. crisp_edges' SDF bake (FaceBoundarySampler/PolygonSdf, see their own dedicated test
+## files) is pure CPU and needs no GPU pass at all — see game_preview_renderer.gd's own class doc
+## for why the reconstruction shader deliberately lives in PreviewPanel instead, not here.
 
 
 func _square_doc() -> AssetDocument:
@@ -39,7 +41,7 @@ func test_empty_library_renders_synchronously_at_native_frame_size() -> void:
 	var renderer: GamePreviewRenderer = _mount(GamePreviewRenderer.new())
 	var doc := _square_doc()
 	var got: Array = []
-	renderer.rendered.connect(func(s: int, t: ImageTexture) -> void: got.append([s, t]))
+	renderer.rendered.connect(func(s: int, t: ImageTexture, _sdf: ImageTexture) -> void: got.append([s, t]))
 	await renderer._render(doc, TextureLibrary.new())
 	assert_size(got, 1)
 	assert_eq(got[0][0], 1)
@@ -55,7 +57,7 @@ func test_render_at_higher_scale_rerasterizes_at_that_many_times_the_native_fram
 	var renderer: GamePreviewRenderer = _mount(GamePreviewRenderer.new())
 	var doc := _square_doc()
 	var got: Array = []
-	renderer.rendered.connect(func(s: int, t: ImageTexture) -> void: got.append([s, t]))
+	renderer.rendered.connect(func(s: int, t: ImageTexture, _sdf: ImageTexture) -> void: got.append([s, t]))
 	await renderer._render(doc, TextureLibrary.new(), 4)
 	assert_size(got, 1)
 	assert_eq(got[0][0], 4)
@@ -69,7 +71,7 @@ func test_render_skipped_when_content_hash_unchanged() -> void:
 	var doc := _square_doc()
 	var library := TextureLibrary.new()
 	var got: Array = []
-	renderer.rendered.connect(func(_s: int, t: ImageTexture) -> void: got.append(t))
+	renderer.rendered.connect(func(_s: int, t: ImageTexture, _sdf: ImageTexture) -> void: got.append(t))
 	await renderer._render(doc, library)
 	await renderer._render(doc, library)
 	assert_size(got, 1)
@@ -80,7 +82,7 @@ func test_render_at_different_scale_is_not_skipped_by_other_scales_cache() -> vo
 	var doc := _square_doc()
 	var library := TextureLibrary.new()
 	var got: Array = []
-	renderer.rendered.connect(func(s: int, _t: ImageTexture) -> void: got.append(s))
+	renderer.rendered.connect(func(s: int, _t: ImageTexture, _sdf: ImageTexture) -> void: got.append(s))
 	await renderer._render(doc, library, 1)
 	await renderer._render(doc, library, 2)
 	assert_eq(got, [1, 2])
@@ -98,8 +100,46 @@ func test_render_runs_again_after_document_changes() -> void:
 	var doc := _square_doc()
 	var library := TextureLibrary.new()
 	var got: Array = []
-	renderer.rendered.connect(func(_s: int, t: ImageTexture) -> void: got.append(t))
+	renderer.rendered.connect(func(_s: int, t: ImageTexture, _sdf: ImageTexture) -> void: got.append(t))
 	await renderer._render(doc, library)
 	doc.px_per_cell = 20
 	await renderer._render(doc, library)
 	assert_size(got, 2)
+
+
+func test_crisp_edges_off_emits_null_sdf_texture() -> void:
+	var renderer: GamePreviewRenderer = _mount(GamePreviewRenderer.new())
+	var doc := _square_doc()
+	var got: Array = []
+	renderer.rendered.connect(func(_s: int, _t: ImageTexture, sdf: ImageTexture) -> void: got.append(sdf))
+	await renderer._render(doc, TextureLibrary.new(), 1, false)
+	assert_size(got, 1)
+	assert_null(got[0])
+
+
+## crisp_edges' SDF bake is pure CPU (FaceBoundarySampler + PolygonSdf.bake) — needs no GPU pass, so
+## unlike the library-recipe path this is fully exercisable headless.
+func test_crisp_edges_on_emits_sdf_texture_at_native_cell_resolution() -> void:
+	var renderer: GamePreviewRenderer = _mount(GamePreviewRenderer.new())
+	var doc := _square_doc()
+	var got: Array = []
+	renderer.rendered.connect(func(_s: int, _t: ImageTexture, sdf: ImageTexture) -> void: got.append(sdf))
+	await renderer._render(doc, TextureLibrary.new(), 1, true)
+	assert_size(got, 1)
+	assert_not_null(got[0])
+	var sdf_tex: ImageTexture = got[0]
+	# Baked at canvas_cells resolution regardless of preview scale (see class doc) — canvas_cells=4.
+	assert_eq(sdf_tex.get_width(), 4)
+	assert_eq(sdf_tex.get_height(), 4)
+
+
+func test_crisp_edges_on_at_higher_scale_still_bakes_sdf_at_native_cell_resolution() -> void:
+	var renderer: GamePreviewRenderer = _mount(GamePreviewRenderer.new())
+	var doc := _square_doc()
+	var got: Array = []
+	renderer.rendered.connect(func(_s: int, _t: ImageTexture, sdf: ImageTexture) -> void: got.append(sdf))
+	await renderer._render(doc, TextureLibrary.new(), 4, true)
+	assert_size(got, 1)
+	var sdf_tex: ImageTexture = got[0]
+	assert_eq(sdf_tex.get_width(), 4)  # not 16 (canvas_cells * scale) — see class doc
+	assert_eq(sdf_tex.get_height(), 4)

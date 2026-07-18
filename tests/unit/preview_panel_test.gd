@@ -1,7 +1,8 @@
 extends "res://tests/framework/node_test_case.gd"
 ## PreviewPanel: zoom/rings/scale seeding, label/grid-size recompute, right-click context-menu
 ## checks, and view_changed emission on a submenu pick. _TiledPreview's _draw() itself isn't
-## exercised — no visual assertion to make here.
+## exercised — no visual assertion to make here; its crisp-edges _update_material() state (whether
+## the SDF ShaderMaterial gets attached) is a plain state check, though, so that part is covered.
 
 
 func _panel() -> PreviewPanel:
@@ -180,3 +181,23 @@ func test_res_label_wheel_up_cycles_render_scale() -> void:
 	var p := _panel()
 	p._res_label.gui_input.emit(_wheel(true))
 	assert_eq(p.get_render_scale(), 2)
+
+
+func test_set_texture_without_sdf_leaves_tile_material_null() -> void:
+	var p := _panel()
+	p.set_texture(ImageTexture.new(), 40)
+	assert_null(p._tiled.material)
+
+
+func test_set_texture_with_sdf_attaches_shader_material() -> void:
+	var p := _panel()
+	p.set_texture(ImageTexture.new(), 40, ImageTexture.new())
+	assert_not_null(p._tiled.material)
+	assert_true(p._tiled.material is ShaderMaterial)
+
+
+func test_set_texture_dropping_sdf_afterward_clears_material() -> void:
+	var p := _panel()
+	p.set_texture(ImageTexture.new(), 40, ImageTexture.new())
+	p.set_texture(ImageTexture.new(), 40, null)
+	assert_null(p._tiled.material)

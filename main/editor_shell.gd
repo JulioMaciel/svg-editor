@@ -462,11 +462,11 @@ func _build_draw_view() -> HBoxContainer:
 
 	# Nearest-neighbor toggle for the preview tiles (default: linear, matching Godot's own filter) —
 	# a display-only preference, not per-document, so it lives in Settings' ui section like
-	# UI_TILE_GRID_ENABLED rather than riding doc.preview_states. No longer coupled to Crisp (below):
-	# that was true only for the rejected alpha-threshold approach (crisp pixel data still needs
-	# nearest display sampling to actually show as crisp); the SDF-based replacement wants the
-	# opposite — its whole point is a smooth line under LINEAR zoom, so forcing nearest here would
-	# undo it (see DEVLOG 2026-07-17 (8)).
+	# UI_TILE_GRID_ENABLED rather than riding doc.preview_states. Independent of Crisp (below): Crisp
+	# now reconstructs its edge live via a shader material on the tile itself (see
+	# PreviewPanel._TiledPreview), sampling its own SDF texture at an explicit forced-linear filter
+	# regardless of this checkbox — so Nearest here only ever affects the base fill's own sampling
+	# (relevant for texture-recipe/gradient fills), not edge crispness (see DEVLOG 2026-07-17 (9)).
 	var preview_nearest_cb := CheckBox.new()
 	preview_nearest_cb.focus_mode = Control.FOCUS_NONE
 	preview_nearest_cb.tooltip_text = "Nearest-neighbor sampling (crisp pixels) instead of linear (smooth)"
@@ -478,16 +478,17 @@ func _build_draw_view() -> HBoxContainer:
 		_preview.set_nearest_filter(on))
 	preview_section.add_header_control(preview_nearest_cb)
 
-	# Crisp-edges toggle: bakes an analytic face-boundary SDF (PolygonSdf/FaceBoundarySampler) and
-	# reconstructs edges from it in GamePreviewRenderer's shader pass — a smooth, screen-space-
-	# consistent antialiased line at any zoom, not a blur and not a jagged stair-step. Leave "Nearest
-	# filter" OFF (linear) to actually see the smooth-line effect when zoomed — that's this feature's
-	# whole point, unlike the old rejected threshold approach. Given text (unlike preview_nearest_cb,
-	# which had no text as the sole header control) so the two checkboxes read distinctly.
+	# Crisp-edges toggle: GamePreviewRenderer bakes a small analytic face-boundary SDF (PolygonSdf/
+	# FaceBoundarySampler); PreviewPanel's own tile reconstructs the edge from it LIVE, at whatever
+	# zoom is actually on screen (fwidth needs the real on-screen derivative — a fixed-resolution
+	# pre-bake doesn't stay crisp when zoomed, see DEVLOG 2026-07-17 (9)) — a smooth, consistently
+	# ~1-screen-pixel-wide line at any zoom, not a blur and not a jagged stair-step. Given text
+	# (unlike preview_nearest_cb, which had no text as the sole header control) so the two checkboxes
+	# read distinctly.
 	var preview_crisp_cb := CheckBox.new()
 	preview_crisp_cb.focus_mode = Control.FOCUS_NONE
 	preview_crisp_cb.text = "Crisp"
-	preview_crisp_cb.tooltip_text = "Smooth SDF-reconstructed face edges (no blur, no jaggies) — best viewed with Nearest filter OFF"
+	preview_crisp_cb.tooltip_text = "Smooth SDF-reconstructed face edges (no blur, no jaggies), live at any zoom"
 	preview_crisp_cb.button_pressed = Settings.get_bool(SettingsKeys.SECTION_UI,
 		SettingsKeys.UI_PREVIEW_CRISP_EDGES, SettingsKeys.DEFAULT_PREVIEW_CRISP_EDGES)
 	_preview_crisp = preview_crisp_cb.button_pressed
@@ -720,8 +721,8 @@ func _request_preview() -> void:
 	_preview_renderer.request(_doc, _tex_ws.library, _preview.get_render_scales(), _preview_crisp)
 
 
-func _on_preview_rendered(scale: int, tex: ImageTexture) -> void:
-	_preview.set_texture_for_scale(scale, tex, tex.get_width())
+func _on_preview_rendered(scale: int, tex: ImageTexture, sdf_tex: ImageTexture) -> void:
+	_preview.set_texture_for_scale(scale, tex, tex.get_width(), sdf_tex)
 
 
 func _on_preview_states_changed(states: Array[Dictionary]) -> void:

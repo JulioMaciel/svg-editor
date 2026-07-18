@@ -167,9 +167,11 @@ func _on_resolution_id_pressed(id: int) -> void:
 
 ## Assigns the latest game-faithful render at its native frame size (px) and repaints the grid.
 ## PreviewDock only calls this when `frame_px`'s render was made at this row's current scale.
-func set_texture(tex: ImageTexture, frame_px: int) -> void:
+## `sdf_tex` (null unless the Crisp toggle is on) is reconstructed into a crisp edge live, at
+## whatever zoom this row is actually drawn at — see _TiledPreview._update_material.
+func set_texture(tex: ImageTexture, frame_px: int, sdf_tex: ImageTexture = null) -> void:
 	_frame_px = frame_px
-	_tiled.set_texture(tex, frame_px)
+	_tiled.set_texture(tex, frame_px, sdf_tex)
 	_update_label()
 
 
@@ -230,18 +232,56 @@ func _update_label() -> void:
 	_tiles_label.text = "%d×%d tiles" % [n, n]
 
 
-## Draws `_tex` tiled (2*rings+1)² times at `zoom`× the native frame size.
+## Draws `_tex` tiled (2*rings+1)² times at `zoom`× the native frame size. When `_sdf_tex` is set
+## (Crisp toggle on), draws through a live SDF-reconstruction shader instead of `_tex`'s own
+## (possibly blurry) alpha — deliberately done HERE, at actual draw time, not baked ahead of time by
+## GamePreviewRenderer: the shader's fwidth-based antialiasing needs the real on-screen derivative at
+## whatever zoom this row is currently showing, which only exists at this draw call (see
+## GamePreviewRenderer's own class doc for why a pre-baked version doesn't work).
 class _TiledPreview extends Control:
+	const _SDF_SHADER_SRC := """
+shader_type canvas_item;
+
+uniform sampler2D sdf_tex : filter_linear;
+uniform float spread_cells;
+
+void fragment() {
+	vec4 c = texture(TEXTURE, UV);
+	float enc = texture(sdf_tex, UV).r;
+	float d = (enc - 0.5) * 2.0 * spread_cells;
+	float aa = max(fwidth(d), 0.0001);
+	float face_coverage = 1.0 - smoothstep(-aa, aa, d);
+	COLOR = vec4(c.rgb, max(face_coverage, c.a));
+}
+"""
+
 	var _tex: ImageTexture
+	var _sdf_tex: ImageTexture
 	var _frame_px := 0
 	var _zoom := 1
 	var _rings := 0
+	var _sdf_mat: ShaderMaterial
 
-	func set_texture(tex: ImageTexture, frame_px: int) -> void:
+	func set_texture(tex: ImageTexture, frame_px: int, sdf_tex: ImageTexture = null) -> void:
 		_tex = tex
 		_frame_px = frame_px
+		_sdf_tex = sdf_tex
+		_update_material()
 		_resize()
 		queue_redraw()
+
+	func _update_material() -> void:
+		if _sdf_tex == null:
+			material = null
+			return
+		if _sdf_mat == null:
+			var shader := Shader.new()
+			shader.code = _SDF_SHADER_SRC
+			_sdf_mat = ShaderMaterial.new()
+			_sdf_mat.shader = shader
+		_sdf_mat.set_shader_parameter("sdf_tex", _sdf_tex)
+		_sdf_mat.set_shader_parameter("spread_cells", GamePreviewRenderer.SDF_SPREAD_CELLS)
+		material = _sdf_mat
 
 	func set_view(zoom: int, rings: int) -> void:
 		_zoom = zoom
