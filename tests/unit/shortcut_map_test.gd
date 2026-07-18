@@ -17,6 +17,9 @@ func test_resolve_default_keys() -> void:
 	assert_eq(sm.resolve(KEY_G), ShortcutActions.TOOL_PAINT)
 	assert_eq(sm.resolve(KEY_B), ShortcutActions.TOOL_PAINT)   # alias
 	assert_eq(sm.resolve(KEY_1), ShortcutActions.MODE_VERTEX)
+	assert_eq(sm.resolve(KEY_1 | KEY_MASK_ALT), ShortcutActions.VIEW_SHOW_VERTICES)  # Alt distinguishes it from MODE_VERTEX
+	assert_eq(sm.resolve(KEY_2 | KEY_MASK_ALT), ShortcutActions.VIEW_SHOW_EDGES)
+	assert_eq(sm.resolve(KEY_5 | KEY_MASK_ALT), ShortcutActions.VIEW_SHOW_CURVE_HANDLES)
 	assert_eq(sm.resolve(_SAVE), ShortcutActions.FILE_SAVE)
 	assert_eq(sm.resolve(_SAVE_AS), ShortcutActions.FILE_SAVE_AS)  # modifiers distinguish it
 	assert_eq(sm.resolve(KEY_X), &"")  # unbound

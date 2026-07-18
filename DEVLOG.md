@@ -5,6 +5,30 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-18 (24) — Add ALT+1/2/5 shortcuts for the View Options toggles
+
+User asked for keyboard shortcuts on the View Options panel's toggle buttons, reusing each
+button's "related toolbar command" key with an ALT modifier (their example: Vertices -> ALT+1,
+matching Vertex mode's `1`). Edges -> ALT+2 (Edge mode's `2`), Curve handles -> ALT+5 (Curve mode's
+`5`). Grid has no toolbar-tool counterpart to borrow from (asked the user; they chose to skip it —
+stays mouse-only).
+
+Wired through the existing data-driven shortcut system rather than a one-off key check: three new
+`ShortcutActions` ids (`VIEW_SHOW_VERTICES/EDGES/CURVE_HANDLES`, "View" category alongside
+`VIEW_TILING`/`VIEW_MIRROR`) with factory-default combos `KEY_1/2/5 | KEY_MASK_ALT`, dispatched in
+`editor_shell._build_dispatch()` to a new `_toggle_view_pref(option)` helper that flips the pref via
+the same `_on_view_option_toggled` persist+apply path a mouse click uses, then resyncs the panel's
+own button pressed-state via `ViewOptionsPanel.set_state()` (silent, so it doesn't loop back through
+`option_toggled`). Rebindable via ShortcutsDialog for free — it's fully data-driven off
+`ShortcutActions.order()`, no dialog changes needed. Extended `shortcut_map_test.gd`'s existing
+`test_resolve_default_keys` with the three new combos; the file's existing generic
+`test_defaults_present_for_every_action`/`test_shell_dispatch_covers_every_action` loops already
+cover the new ids with no changes needed.
+
+Gate: parse check clean · full suite green (761/761) · EXE rebuilt.
+
+---
+
 ## 2026-07-18 (23) — Fix: View Options panel overlapped the right dock by ~12px
 
 Follow-up to (22): the panel was visible now (correct size), but user reported part of it still

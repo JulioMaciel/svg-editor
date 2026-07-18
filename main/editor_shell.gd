@@ -858,6 +858,9 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.TOOL_LINE] = func() -> void: _on_toolbar(ToolBar.Btn.LINE)
 	d[ShortcutActions.VIEW_TILING] = _toggle_tiling
 	d[ShortcutActions.VIEW_MIRROR] = _toggle_mirror
+	d[ShortcutActions.VIEW_SHOW_VERTICES] = func() -> void: _toggle_view_pref(ViewOptionsPanel.Option.VERTICES)
+	d[ShortcutActions.VIEW_SHOW_EDGES] = func() -> void: _toggle_view_pref(ViewOptionsPanel.Option.EDGES)
+	d[ShortcutActions.VIEW_SHOW_CURVE_HANDLES] = func() -> void: _toggle_view_pref(ViewOptionsPanel.Option.CURVE_HANDLES)
 	d[ShortcutActions.GESTURE_CANCEL] = _on_escape
 	d[ShortcutActions.GESTURE_CONFIRM] = func() -> void: _tools.confirm_active()
 	d[ShortcutActions.NUDGE_LEFT] = func() -> void: _nudge(Vector2i(-1, 0))
@@ -1176,6 +1179,24 @@ func _on_view_option_toggled(option: int, on: bool) -> void:
 		ViewOptionsPanel.Option.CURVE_HANDLES:
 			Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_CURVE_HANDLES, on)
 			_canvas.set_pref_curve_handles(on)
+
+
+## Keyboard-driven counterpart to clicking a View Options button (ALT+1/2/5 -- see ShortcutActions
+## VIEW_SHOW_*): flips the pref via the same persist+apply path as a click, then resyncs the panel's
+## own button state (set_state is silent, so this doesn't re-emit option_toggled and loop back here).
+func _toggle_view_pref(option: int) -> void:
+	_on_view_option_toggled(option, not _current_view_pref(option))
+	_view_options.set_state(_canvas.is_pref_grid(), _canvas.is_pref_edges(),
+		_canvas.is_pref_vertices(), _canvas.is_pref_curve_handles())
+
+
+func _current_view_pref(option: int) -> bool:
+	match option:
+		ViewOptionsPanel.Option.GRID: return _canvas.is_pref_grid()
+		ViewOptionsPanel.Option.EDGES: return _canvas.is_pref_edges()
+		ViewOptionsPanel.Option.VERTICES: return _canvas.is_pref_vertices()
+		ViewOptionsPanel.Option.CURVE_HANDLES: return _canvas.is_pref_curve_handles()
+	return false
 
 
 ## AddShapeTool changed shape (cycled or picked) — persist it and morph the toolbar glyph.
