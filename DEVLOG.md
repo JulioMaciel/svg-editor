@@ -5,6 +5,39 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-18 (20) — Add floating View Options panel (grid/edges/vertices/curve-handle toggles)
+
+User asked for a small floating panel in a canvas corner with toggle buttons for canvas display
+layers — independent of whatever tool is active (e.g. force vertex handles hidden even in Vertex
+mode, or hide grid/edge strokes to see art clearly).
+
+New `ui/view_options_panel.gd` (`ViewOptionsPanel extends PanelContainer`, built in `_ready()` per
+the no-`.tscn` rule): four compact icon-only toggle buttons (Grid/Edges/Vertices/Curve handles),
+same "real Button + mouse-ignoring glyph child Control" idiom as `ToolButton`/`ShapePickerPopup`,
+styled with `ThemeProvider.make_floating_panel_style()` (previously defined but unused anywhere in
+the codebase — exactly the rounded/shadowed "island" look it was written for). Mounted as a sibling
+of `_canvas` inside `_canvas_host`, anchored `PRESET_TOP_RIGHT` with an 8px margin, so it paints on
+top of the canvas in its own corner.
+
+`CanvasView` gained four independent prefs (`_pref_grid`/`_pref_edges`/`_pref_curve_handles`/
+`_pref_vertices`, setters `set_pref_*`/getters `is_pref_*`) gating `_draw_grid`/`_draw_edges`/
+`_draw_curve_handles` outright, all persisted via new `SettingsKeys.UI_VIEW_SHOW_*` (default true
+for grid/edges/curve-handles, since those three were previously unconditional).
+
+Vertices needed a design decision: `_show_vertices` already existed but was **tool-driven**, not a
+user preference — `editor_shell._refresh_tool_ui()` auto-computes it (`true` only in Edit tool's
+Vertex mode). Rather than replace that logic, the new `_pref_vertices` is an **AND-gate** layered on
+top (`vertices_visible() = _show_vertices and _pref_vertices`) — the panel toggle can only suppress
+vertices, never force them to show outside Vertex mode. Confirmed default: `_pref_vertices` starts
+**false**, so on first launch vertices stay hidden everywhere (including Vertex mode) until the user
+flips the panel toggle on once — an intentional one-time discovery step rather than a silent
+behavior change for existing users.
+
+Gate: parse check clean · full suite green (760 passed; added `canvas_view_test.gd` pref/AND-gate
+cases + new `view_options_panel_test.gd`) · EXE rebuilt.
+
+---
+
 ## 2026-07-18 (19) — Fix trunk/canopy color bleed: bake_color picked nearest boundary, not containment
 
 User flagged the tree asset's trunk looked visibly deformed/pinched in the Preview dock (all three

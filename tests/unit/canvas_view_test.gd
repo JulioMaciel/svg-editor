@@ -168,6 +168,40 @@ func test_tile_grid_toggles() -> void:
 	assert_false(c.is_tile_grid())
 
 
+func test_view_option_prefs_toggle() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())
+	assert_true(c.is_pref_grid())
+	assert_true(c.is_pref_edges())
+	assert_true(c.is_pref_curve_handles())
+	assert_false(c.is_pref_vertices())
+	c.set_pref_grid(false)
+	c.set_pref_edges(false)
+	c.set_pref_curve_handles(false)
+	c.set_pref_vertices(true)
+	assert_false(c.is_pref_grid())
+	assert_false(c.is_pref_edges())
+	assert_false(c.is_pref_curve_handles())
+	assert_true(c.is_pref_vertices())
+
+
+func test_vertices_visible_is_and_gated() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())
+	# Default: tool-driven show_vertices is true, but the View Options pref defaults off.
+	assert_false(c.vertices_visible())
+	c.set_pref_vertices(true)
+	assert_true(c.vertices_visible())
+	c.set_show_vertices(false)
+	assert_false(c.vertices_visible())
+	c.set_show_vertices(true)
+	assert_true(c.vertices_visible())
+	c.set_pref_vertices(false)
+	assert_false(c.vertices_visible())
+
+
 func test_line_preview_set_and_clear() -> void:
 	var c := CanvasView.new()
 	_mount(c)

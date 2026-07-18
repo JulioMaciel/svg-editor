@@ -54,6 +54,7 @@ var _dispatch: Dictionary[StringName, Callable] = {}
 
 var _canvas: CanvasView
 var _canvas_host: Control  # expand-fill host around _canvas, same as any other dock
+var _view_options: ViewOptionsPanel  # floating top-right overlay: grid/edges/vertices/curve toggles
 var _canvas_cell_px: int = 0  # tracks current base_cell_px for the zoom-fit math
 var _root_ui: VBoxContainer  # whole-UI container; its combined min size floors window-fit
 var _status: StatusBar
@@ -373,6 +374,21 @@ func _build_draw_view() -> HBoxContainer:
 	var tile_grid_scale := Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_TILE_GRID_SCALE, SettingsKeys.DEFAULT_TILE_GRID_SCALE)
 	_canvas.set_tile_grid(tile_grid_on, tile_grid_scale)
 	_toolbar.set_tile_grid_active(tile_grid_on)
+
+	var view_show_grid := Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_GRID, SettingsKeys.DEFAULT_VIEW_SHOW_GRID)
+	var view_show_edges := Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_EDGES, SettingsKeys.DEFAULT_VIEW_SHOW_EDGES)
+	var view_show_vertices := Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_VERTICES, SettingsKeys.DEFAULT_VIEW_SHOW_VERTICES)
+	var view_show_curve_handles := Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_CURVE_HANDLES, SettingsKeys.DEFAULT_VIEW_SHOW_CURVE_HANDLES)
+	_canvas.set_pref_grid(view_show_grid)
+	_canvas.set_pref_edges(view_show_edges)
+	_canvas.set_pref_vertices(view_show_vertices)
+	_canvas.set_pref_curve_handles(view_show_curve_handles)
+
+	_view_options = ViewOptionsPanel.new()
+	_view_options.set_state(view_show_grid, view_show_edges, view_show_vertices, view_show_curve_handles)
+	_view_options.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_KEEP_SIZE, 8)
+	_view_options.option_toggled.connect(_on_view_option_toggled)
+	_canvas_host.add_child(_view_options)
 
 	# Right dock: collapsible DockSections, each remembering its state via Settings.
 	var right := _build_dock_column(250)
@@ -1137,6 +1153,23 @@ func _on_tile_grid_scale_chosen(cells: int) -> void:
 	Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_TILE_GRID_ENABLED, true)
 	_toolbar.set_tile_grid_active(true)
 	_canvas.set_tile_grid(true, cells)
+
+
+## View Options panel toggle — persists the pref and applies it to the canvas immediately.
+func _on_view_option_toggled(option: int, on: bool) -> void:
+	match option:
+		ViewOptionsPanel.Option.GRID:
+			Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_GRID, on)
+			_canvas.set_pref_grid(on)
+		ViewOptionsPanel.Option.EDGES:
+			Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_EDGES, on)
+			_canvas.set_pref_edges(on)
+		ViewOptionsPanel.Option.VERTICES:
+			Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_VERTICES, on)
+			_canvas.set_pref_vertices(on)
+		ViewOptionsPanel.Option.CURVE_HANDLES:
+			Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_CURVE_HANDLES, on)
+			_canvas.set_pref_curve_handles(on)
 
 
 ## AddShapeTool changed shape (cycled or picked) — persist it and morph the toolbar glyph.

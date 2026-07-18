@@ -40,6 +40,10 @@ const UI_TILE_GRID_ENABLED := &"tile_grid_enabled"  # bool — show the Tile Gri
 const UI_TILE_GRID_SCALE := &"tile_grid_scale"      # int — highlighted tile size in cells (TileGrid.SCALES)
 const UI_PREVIEW_NEAREST_FILTER := &"preview_nearest_filter" # bool — nearest-neighbor sampling for Preview dock tiles
 const UI_PREVIEW_CRISP_EDGES := &"preview_crisp_edges" # bool — hard alpha-threshold pass for Preview dock tiles
+const UI_VIEW_SHOW_GRID := &"view_show_grid"                   # bool — grid lines visible (View Options panel)
+const UI_VIEW_SHOW_EDGES := &"view_show_edges"                 # bool — edge strokes visible (View Options panel)
+const UI_VIEW_SHOW_VERTICES := &"view_show_vertices"           # bool — vertex handles visible; AND-gated with tool-driven auto-show
+const UI_VIEW_SHOW_CURVE_HANDLES := &"view_show_curve_handles" # bool — bezier curve handles visible (View Options panel)
 
 # --- debug ------------------------------------------------------------------
 const DEBUG_LOG_ENABLED := &"log_enabled"        # bool — auto-logging on/off
@@ -70,6 +74,10 @@ const DEFAULT_TILE_GRID_ENABLED := false
 const DEFAULT_TILE_GRID_SCALE := 16
 const DEFAULT_PREVIEW_NEAREST_FILTER := false
 const DEFAULT_PREVIEW_CRISP_EDGES := false
+const DEFAULT_VIEW_SHOW_GRID := true
+const DEFAULT_VIEW_SHOW_EDGES := true
+const DEFAULT_VIEW_SHOW_VERTICES := false
+const DEFAULT_VIEW_SHOW_CURVE_HANDLES := true
 const DEFAULT_TEXTURE_LIBRARY_PATH := "C:/Users/User/Documents/Godot/stronghold/assets/textures/texture_library.json"
 const DEFAULT_BORDER_LIBRARY_PATH := "C:/Users/User/Documents/Godot/stronghold/assets/textures/border_styles.json"
 const DEFAULT_PREVIEW_ZOOM := 1

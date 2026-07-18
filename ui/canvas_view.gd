@@ -93,6 +93,13 @@ var _handle_edge_id := -1
 # right now — set by the Paint tool while hovering/dragging a gradient-filled face.
 var _gradient_handle_face_id := -1
 
+# View Options panel prefs (user display toggles, independent of tool/mode; persisted via Settings
+# in editor_shell — CanvasView itself never touches Settings, same convention as _tile_grid_on).
+var _pref_grid := true
+var _pref_edges := true
+var _pref_curve_handles := true
+var _pref_vertices := false  # AND-gated with the tool-driven _show_vertices above
+
 
 func _ready() -> void:
 	texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED  # so a textured face's UVs (which can run past 1.0) tile
@@ -447,6 +454,57 @@ func set_show_vertices(show_handles: bool) -> void:
 	queue_redraw()
 
 
+## View Options panel prefs — user display toggles, independent of the active tool/mode.
+func set_pref_grid(on: bool) -> void:
+	if on == _pref_grid:
+		return
+	_pref_grid = on
+	queue_redraw()
+
+
+func is_pref_grid() -> bool:
+	return _pref_grid
+
+
+func set_pref_edges(on: bool) -> void:
+	if on == _pref_edges:
+		return
+	_pref_edges = on
+	queue_redraw()
+
+
+func is_pref_edges() -> bool:
+	return _pref_edges
+
+
+func set_pref_curve_handles(on: bool) -> void:
+	if on == _pref_curve_handles:
+		return
+	_pref_curve_handles = on
+	queue_redraw()
+
+
+func is_pref_curve_handles() -> bool:
+	return _pref_curve_handles
+
+
+func set_pref_vertices(on: bool) -> void:
+	if on == _pref_vertices:
+		return
+	_pref_vertices = on
+	queue_redraw()
+
+
+func is_pref_vertices() -> bool:
+	return _pref_vertices
+
+
+## Combines the tool-driven auto-show (_show_vertices) with the user's manual View Options
+## override (AND-gate: the pref can only suppress, never force vertices on outside Vertex mode).
+func vertices_visible() -> bool:
+	return _show_vertices and _pref_vertices
+
+
 ## Seamless-tiling preview: draws 8 faint copies of the art wrapped around the tile (offset by the
 ## canvas size in each direction) so you can check the seams. View-only state, persists across docs.
 func set_tiling_preview(on: bool) -> void:
@@ -670,6 +728,8 @@ func _draw() -> void:
 
 
 func _draw_grid() -> void:
+	if not _pref_grid:
+		return
 	var n := _doc.canvas_cells
 	var unit := _base_cell_px * _zoom
 	var extent := n * unit
@@ -815,6 +875,8 @@ func _gradient_uvs(pts: PackedVector2Array, fg: FaceGradient) -> PackedVector2Ar
 
 
 func _draw_edges() -> void:
+	if not _pref_edges:
+		return
 	for layer_id in _doc.layers.order():
 		if not _doc.layers.is_visible(layer_id):
 			continue
@@ -849,7 +911,7 @@ func _draw_edges() -> void:
 
 
 func _draw_vertices() -> void:
-	if not _show_vertices:
+	if not vertices_visible():
 		return
 	for vid in _doc.vertices.ids():
 		if view_is_slave(SelectionModel.Kind.VERTEX, vid):
@@ -870,6 +932,8 @@ func _draw_vertices() -> void:
 ## from each anchor to its handle, plus a dot at the handle. CUBIC draws both (a→cp1, b→cp2);
 ## STRAIGHT/QUAD draw one from the chord midpoint (their single shared handle/grab point).
 func _draw_curve_handles() -> void:
+	if not _pref_curve_handles:
+		return
 	if _handle_edge_id == -1:
 		return
 	var e := _doc.edges.get_edge(_handle_edge_id)

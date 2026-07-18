@@ -1,0 +1,107 @@
+class_name ViewOptionsPanel
+extends PanelContainer
+## Small floating overlay docked in the canvas's top-right corner: compact icon-only toggle
+## buttons for view-only display prefs (grid / edges / vertices / curve handles) — independent of
+## the active tool, persisted via Settings by the caller (see editor_shell._build_draw_view /
+## _on_view_option_toggled). Built entirely in _ready() (no .tscn), following ShapePickerPopup's
+## glyph-button idiom but as an always-visible PanelContainer rather than a transient PopupPanel.
+
+enum Option { GRID, EDGES, VERTICES, CURVE_HANDLES }
+
+signal option_toggled(option: int, on: bool)  # option is an Option value
+
+const BTN_SIZE := Vector2(28, 28)
+const _ORDER: Array[int] = [Option.GRID, Option.EDGES, Option.VERTICES, Option.CURVE_HANDLES]
+const _TOOLTIP := {
+	Option.GRID: "Show grid",
+	Option.EDGES: "Show edges",
+	Option.VERTICES: "Show vertex handles",
+	Option.CURVE_HANDLES: "Show curve handles",
+}
+
+var _buttons: Dictionary = {}  # Option -> Button
+
+
+func _ready() -> void:
+	add_theme_stylebox_override(&"panel", ThemeProvider.make_floating_panel_style())
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override(&"separation", 4)
+	add_child(hb)
+	for opt in _ORDER:
+		var b := _make_button(opt)
+		_buttons[opt] = b
+		hb.add_child(b)
+
+
+## Seeds initial toggle states (from Settings) without emitting option_toggled.
+func set_state(show_grid: bool, show_edges: bool, show_vertices: bool, show_curve_handles: bool) -> void:
+	_set_pressed_silent(Option.GRID, show_grid)
+	_set_pressed_silent(Option.EDGES, show_edges)
+	_set_pressed_silent(Option.VERTICES, show_vertices)
+	_set_pressed_silent(Option.CURVE_HANDLES, show_curve_handles)
+
+
+func _set_pressed_silent(opt: int, on: bool) -> void:
+	var b: Button = _buttons[opt]
+	b.set_pressed_no_signal(on)
+
+
+## Test seam: the toggle Button for a given Option, so tests can drive/inspect it directly.
+func button_for(opt: int) -> Button:
+	return _buttons[opt]
+
+
+func _make_button(opt: int) -> Button:
+	var b := Button.new()
+	b.toggle_mode = true
+	b.custom_minimum_size = BTN_SIZE
+	b.focus_mode = Control.FOCUS_NONE
+	b.tooltip_text = _TOOLTIP[opt]
+	b.add_theme_stylebox_override(&"pressed", ThemeProvider.make_tool_active_style())
+	b.add_theme_stylebox_override(&"hover_pressed", ThemeProvider.make_tool_active_style())
+	b.toggled.connect(func(on: bool) -> void:
+		option_toggled.emit(opt, on)
+		b.queue_redraw())
+	var glyph := _Glyph.new()
+	glyph.option = opt
+	glyph.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	glyph.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	b.add_child(glyph)
+	return b
+
+
+## Draw-only child: paints the glyph, tinted by the parent button's pressed state. Same idiom as
+## ToolButton._Glyph / ShapePickerPopup._ShapeGlyph, at a smaller radius for this compact size.
+class _Glyph extends Control:
+	var option: int = ViewOptionsPanel.Option.GRID
+
+	func _draw() -> void:
+		var parent := get_parent() as Button
+		var active := parent != null and parent.button_pressed
+		var col := ThemeProvider.COLOR_TEXT_BRIGHT if active else ThemeProvider.COLOR_TEXT
+		var c := size * 0.5
+		var r := 8.0
+		match option:
+			ViewOptionsPanel.Option.GRID:
+				draw_rect(Rect2(c - Vector2(r, r), Vector2(r * 2.0, r * 2.0)), col, false, 1.5)
+				draw_line(c + Vector2(-r, 0.0), c + Vector2(r, 0.0), col, 1.5)
+				draw_line(c + Vector2(0.0, -r), c + Vector2(0.0, r), col, 1.5)
+			ViewOptionsPanel.Option.EDGES:
+				var a := c + Vector2(-r, r * 0.8)
+				var b := c + Vector2(r, -r * 0.8)
+				draw_line(a, b, col, 2.0)
+				draw_circle(a, 2.0, col)
+				draw_circle(b, 2.0, col)
+			ViewOptionsPanel.Option.VERTICES:
+				draw_circle(c, 4.0, col)
+			ViewOptionsPanel.Option.CURVE_HANDLES:
+				var p0 := c + Vector2(-r, r * 0.6)
+				var p2 := c + Vector2(r, r * 0.6)
+				var ctrl := c + Vector2(0.0, -r * 0.8)
+				var pts := PackedVector2Array()
+				var n := 12
+				for i in n + 1:
+					var t := float(i) / float(n)
+					pts.append(p0.lerp(ctrl, t).lerp(ctrl.lerp(p2, t), t))
+				draw_polyline(pts, col, 2.0)
+				draw_circle(ctrl, 2.0, col)
