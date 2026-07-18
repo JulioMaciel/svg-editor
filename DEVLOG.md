@@ -5,6 +5,49 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-18 (23) — Fix: View Options panel overlapped the right dock by ~12px
+
+Follow-up to (22): the panel was visible now (correct size), but user reported part of it still
+hidden — its rightmost sliver sat under the Layers dock.
+
+Traced with a temporary debug print of the real global rects at runtime (canvas_host, the panel,
+the right dock): the panel's right edge landed 4px past `_canvas_host`'s actual right edge (which
+exactly abuts the right dock's left edge), instead of 8px inside it as intended — a 12px error in
+the opposite direction from where it should be.
+
+Root cause, found by dumping the panel's raw `anchor_*`/`offset_*`/`size` properties directly:
+`anchor_top_right()` computed its offsets from `size = get_combined_minimum_size()` (or later, a
+stylebox-based variant), but at the point `editor_shell._build_draw_view()` called it — synchronous,
+during the shell's own off-tree UI construction — that computed size was consistently ~12px short
+in both dimensions (124x28 instead of 136x40: the panel's own `PanelContainer` "panel" stylebox
+override, just set in `_init()`, hadn't yet been folded into any combined-minimum-size calculation
+available at that moment, container or stylebox-resource alike). The four fixed pixel offsets baked
+from that too-small size don't self-correct later even once the real 136x40 size resolves — same
+underlying "geometry queried before the shell's off-tree UI construction has settled" cause as (21)
+and (22), a third symptom of the same root issue, one layer deeper each time.
+
+Real fix this time: stopped trying to make `anchor_top_right()` correct at that inherently-too-early
+call site, and instead deferred the call to `_schedule_startup_refit()` — which already exists in
+this file specifically to wait two frames for layout to settle before trusting any size
+(`_ensure_window_fits_ui`'s docstring already documents this exact class of timing hazard for
+`_root_ui.get_combined_minimum_size()`). `_build_draw_view()` now only constructs+parents the panel;
+`_schedule_startup_refit()` anchors it once real layout has stabilized. Rewrote the regression test
+to match: mounts the panel into a sized host, awaits two frames (`_await_frames`), then asserts the
+resulting position sits exactly `margin` px from the host's edges (the previous test only asserted
+`size > 0`, which happened to pass on both the buggy and fixed code — not a real regression guard).
+
+Lesson generalized in CLAUDE.md's Gotchas: don't just move a geometry-dependent call later once —
+check whether the *whole shell boot sequence* has already established a "wait for settle" point
+(`_schedule_startup_refit`) and hook into that, rather than re-deriving a fresh one-off timing fix
+per call site.
+
+Gate: parse check clean · full suite green (761/761, one test rewritten not just extended) · EXE
+rebuilt · verified via a temporary debug print of the actual runtime rects (removed before commit),
+not just reasoning about the code — this bug survived two rounds of code-only fixes precisely
+because the timing hazard wasn't directly observed until then.
+
+---
+
 ## 2026-07-18 (22) — Fix: View Options panel was rendering at zero size (invisible)
 
 Follow-up to (21): app started fine after that fix, but the panel itself never actually appeared —

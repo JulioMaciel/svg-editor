@@ -178,6 +178,11 @@ func _schedule_startup_refit() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 	_fit_zoom_to_canvas()
+	# Deferred to here (not _build_draw_view, at construction time) deliberately: ViewOptionsPanel's
+	# own combined minimum size (PanelContainer + its just-set stylebox override) isn't reliably
+	# resolved yet at that earlier synchronous point -- same "layout hasn't settled" reason this
+	# whole function already waits two frames before trusting _root_ui's minimum size above.
+	_view_options.anchor_top_right()
 
 
 ## Grows the window (never shrinks it) so it's at least big enough for the whole UI's own combined
@@ -386,9 +391,10 @@ func _build_draw_view() -> HBoxContainer:
 
 	_view_options = ViewOptionsPanel.new()
 	_view_options.set_state(view_show_grid, view_show_edges, view_show_vertices, view_show_curve_handles)
-	_view_options.anchor_top_right()
 	_view_options.option_toggled.connect(_on_view_option_toggled)
 	_canvas_host.add_child(_view_options)
+	# anchor_top_right() is deferred to _schedule_startup_refit (a couple frames later) -- see its
+	# comment there for why calling it this early bakes a wrong position/size.
 
 	# Right dock: collapsible DockSections, each remembering its state via Settings.
 	var right := _build_dock_column(250)

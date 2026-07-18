@@ -15,15 +15,25 @@ func test_set_state_seeds_without_emitting() -> void:
 	assert_false(p.button_for(ViewOptionsPanel.Option.CURVE_HANDLES).button_pressed)
 
 
-## Regression: editor_shell anchors this panel while it's still off-tree (during boot, before
-## _canvas_host.add_child). set_anchors_and_offsets_preset's KEEP_SIZE mode bakes offsets from
-## `size`, which is (0, 0) pre-layout -- anchor_top_right() must set `size` from
-## get_combined_minimum_size() first so the panel doesn't end up an invisible zero-size rect.
-func test_anchor_top_right_sizes_correctly_before_entering_tree() -> void:
+## Regression: anchor_top_right() must be called after the panel is mounted and settled (which is
+## why editor_shell now defers the call to _schedule_startup_refit, a couple frames post-ready,
+## instead of calling it inline at construction time in _build_draw_view) -- called too early, this
+## panel's own combined minimum size (PanelContainer + its just-set stylebox override) isn't
+## reliably resolved yet, silently baking a smaller-than-real size into the offsets and landing the
+## panel ~12px further right than intended (overlapping whatever dock sits to its right). Once
+## mounted and settled, the panel must sit exactly `margin` px inside its parent's top-right corner.
+func test_anchor_top_right_sits_margin_from_parent_edges() -> void:
+	var host := Control.new()
+	host.size = Vector2(400, 300)
+	_mount(host)
 	var p := ViewOptionsPanel.new()
-	p.anchor_top_right()
+	host.add_child(p)
+	await _await_frames(2)
+	p.anchor_top_right(10.0)
 	assert_gt(p.size.x, 0.0)
 	assert_gt(p.size.y, 0.0)
+	assert_eq(p.position.x + p.size.x, host.size.x - 10.0)
+	assert_eq(p.position.y, 10.0)
 
 
 func test_toggling_a_button_relays_option_toggled() -> void:
