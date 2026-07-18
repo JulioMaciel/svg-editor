@@ -52,6 +52,25 @@ func test_bake_far_outside_pixel_clamps_to_one() -> void:
 	assert_eq(far_enc, 1.0)
 
 
+func test_bake_cell_size_scales_texel_to_world_mapping() -> void:
+	# cell_size=0.5 -> texel (0,0)'s center samples world (0.25,0.25) instead of (0.5,0.5); at 8x8
+	# resolution over the same 4x4-unit SQUARE that test_bake_center_pixel_encodes_well_below_half
+	# covers at 4x4/cell_size=1.0, texel (4,4) (center (2.25,2.25)) is the equivalent "just inside"
+	# sample point.
+	var img := PolygonSdf.bake([SQUARE], 8, 8, 1.0, 0.5)
+	var enc: float = img.get_pixel(4, 4).r
+	assert_lt(enc, 0.5)
+
+
+func test_bake_color_cell_size_scales_texel_to_world_mapping() -> void:
+	var far_square := PackedVector2Array([Vector2(16, 0), Vector2(20, 0), Vector2(20, 4), Vector2(16, 4)])
+	# Texel (8,1) at cell_size=1.0 (ignored) would sample world (8.5,1.5) -> closer to SQUARE (RED).
+	# At cell_size=2.0 it samples world (17,3) -> inside far_square instead (BLUE) — a scaling bug
+	# would silently pass RED here, so this (unlike a same-either-way pick) actually catches it.
+	var img := PolygonSdf.bake_color([SQUARE, far_square], [Color.RED, Color.BLUE], 10, 2, 2.0)
+	assert_eq(img.get_pixel(8, 1), Color(0, 0, 1, 1))
+
+
 func test_nearest_polygon_index_of_empty_list_is_negative_one() -> void:
 	assert_eq(PolygonSdf.nearest_polygon_index(Vector2(2, 2), []), -1)
 

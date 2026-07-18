@@ -18,6 +18,36 @@ record (DEVLOG is append-only) — treat anything describing Shader Tiles as dea
 
 ---
 
+## 2026-07-17 (12) — Preview dock: Crisp's rounded corners — supersample the bake
+
+User tested (11)'s fix: the edge finally read as a clean smooth line with no residual jaggies or
+fringe — but flagged the corners as visibly rounded, which they are (correctly, this time): a
+well-known, fundamental limitation of a single-channel SDF baked to a small texture and bilinearly
+reconstructed — a corner's true position lives at sub-texel precision the bake never captured. This
+is exactly why MSDF (multi-channel SDF) exists for crisp text at any scale; not applicable here, but
+the same root cause. Discussed two fixes (bump bake resolution vs. a fully analytic per-fragment
+shader with polygon data as uniforms) — went with the resolution bump: much lower risk this deep
+into the feature, and shrinks the rounding radius to near-invisible at normal zoom levels.
+
+- `features/game_preview_renderer.gd` — new `SDF_BAKE_SUPERSAMPLE` (8) and `SDF_BAKE_MAX_CELLS`
+  (256, an authoring guardrail against a huge canvas making the still-O(pixels × segments) CPU bake
+  slow — same spirit as the removed `ShaderTileCell.MAX_RADIUS_CELLS`). Bake dimension is now
+  `clampi(canvas_cells * SDF_BAKE_SUPERSAMPLE, 1, SDF_BAKE_MAX_CELLS)`, independent of preview scale
+  as before.
+- `features/polygon_sdf.gd` — `bake`/`bake_color` gained a `cell_size: float = 1.0` param (texel
+  index -> world position scale) so a caller can supersample without `PolygonSdf` itself needing to
+  know about canvases/documents; default preserves the exact prior 1:1 behavior, so none of (8)'s
+  original tests needed to change. `SDF_SPREAD_CELLS` stays literal grid cells regardless of
+  `cell_size` — encode/decode both already only cared that bake and shader agree on the same
+  constant, not what unit it nominally represents.
+
+Gate: full suite 872/872 — new `cell_size`-scaling tests deliberately pick texel/scale combinations
+where an unscaled (bugged) read would land in the *other* polygon or *outside* the shape entirely,
+so they actually catch a regression instead of coincidentally passing either way. Corner sharpness
+itself remains an EXE-only visual check, same as every pass in this feature.
+
+---
+
 ## 2026-07-17 (11) — Preview dock: Crisp's residual jagged pixels — drop the alpha max() fallback
 
 User tested (10)'s color fix: the smooth line showed correctly, but jagged/blocky pixels from the

@@ -36,6 +36,18 @@ const DEBOUNCE_SEC := 0.25
 ## (fwidth), computed by whoever reconstructs the edge from this at draw time, not here.
 const SDF_SPREAD_CELLS := 1.0
 
+## Bake the SDF/color control textures at this many texels per grid cell, not 1:1 — a single-channel
+## SDF baked at native resolution and bilinearly reconstructed visibly rounds convex corners (their
+## true position lives at sub-texel precision the bake never captured, well-known SDF/font-rendering
+## limitation — this is why MSDF exists for text, not applicable here). Supersampling shrinks the
+## rounding radius by this factor without changing the shader/architecture at all — UV sampling
+## already works at any bake resolution. See DEVLOG 2026-07-17 (12).
+const SDF_BAKE_SUPERSAMPLE := 8
+## Hard ceiling on the baked dimension (`canvas_cells * SDF_BAKE_SUPERSAMPLE`) regardless of canvas
+## size — an authoring guardrail against a huge canvas making the (still O(pixels × segments), pure
+## CPU) bake noticeably slow, same spirit as ShaderTileCell.MAX_RADIUS_CELLS.
+const SDF_BAKE_MAX_CELLS := 256
+
 var _viewport: SubViewport
 var _rect: TextureRect
 var _timer: Timer
@@ -102,9 +114,11 @@ func _render(doc: AssetDocument, library: TextureLibrary, scale: int = 1, crisp_
 	if crisp_edges:
 		var polygons := FaceBoundarySampler.polygons(doc)
 		var colors := FaceBoundarySampler.fill_colors(doc)
-		var cells := maxi(1, doc.canvas_cells)
-		var sdf_img := PolygonSdf.bake(polygons, cells, cells, SDF_SPREAD_CELLS)
-		var color_img := PolygonSdf.bake_color(polygons, colors, cells, cells)
+		var canvas_cells := maxi(1, doc.canvas_cells)
+		var bake_cells := clampi(canvas_cells * SDF_BAKE_SUPERSAMPLE, 1, SDF_BAKE_MAX_CELLS)
+		var cell_size := float(canvas_cells) / float(bake_cells)
+		var sdf_img := PolygonSdf.bake(polygons, bake_cells, bake_cells, SDF_SPREAD_CELLS, cell_size)
+		var color_img := PolygonSdf.bake_color(polygons, colors, bake_cells, bake_cells, cell_size)
 		sdf_tex = ImageTexture.create_from_image(sdf_img)
 		color_tex = ImageTexture.create_from_image(color_img)
 	rendered.emit(scale, ImageTexture.create_from_image(img), sdf_tex, color_tex)

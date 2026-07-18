@@ -38,17 +38,22 @@ static func union_signed_distance(p: Vector2, polygons: Array[PackedVector2Array
 	return best
 
 
-## Bakes `polygons` (grid-cell space) into a `width`x`height` control image, one texel per cell,
-## sampled at each cell's center. Distance is clamped to +/-`spread_cells` and encoded to 0..1 (0.5
-## = the boundary itself) — GamePreviewRenderer's shader decodes it back to a signed distance in
-## the same cell units and reconstructs a screen-space-consistent antialiased edge via fwidth, so
-## `spread_cells` only needs enough headroom to avoid clipping right at the boundary, not to cover
-## the whole shape.
-static func bake(polygons: Array[PackedVector2Array], width: int, height: int, spread_cells: float) -> Image:
+## Bakes `polygons` (grid-cell space) into a `width`x`height` control image, sampled at each
+## texel's center. `cell_size` (default 1.0, i.e. one texel per grid cell) scales texel index ->
+## world position, so callers can supersample a small canvas into a larger control texture — a
+## single-channel SDF baked 1:1 and bilinearly reconstructed visibly rounds convex corners (their
+## true position lives at sub-texel precision a 1:1 bake never captures); a finer `cell_size` shrinks
+## that rounding radius without changing this function's own math (see GamePreviewRenderer.
+## SDF_BAKE_SUPERSAMPLE, DEVLOG 2026-07-17 (12)). Distance is clamped to +/-`spread_cells` (still in
+## grid-cell units, independent of `cell_size`) and encoded to 0..1 (0.5 = the boundary itself) —
+## GamePreviewRenderer's shader decodes it back to a signed distance and reconstructs a
+## screen-space-consistent antialiased edge via fwidth, so `spread_cells` only needs enough headroom
+## to avoid clipping right at the boundary, not to cover the whole shape.
+static func bake(polygons: Array[PackedVector2Array], width: int, height: int, spread_cells: float, cell_size: float = 1.0) -> Image:
 	var img := Image.create(width, height, false, Image.FORMAT_RGBA8)
 	for y in height:
 		for x in width:
-			var p := Vector2(x + 0.5, y + 0.5)
+			var p := Vector2((x + 0.5) * cell_size, (y + 0.5) * cell_size)
 			var d := union_signed_distance(p, polygons)
 			var enc := clampf(d / spread_cells * 0.5 + 0.5, 0.0, 1.0)
 			img.set_pixel(x, y, Color(enc, enc, enc, 1.0))
@@ -70,18 +75,18 @@ static func nearest_polygon_index(p: Vector2, polygons: Array[PackedVector2Array
 
 
 ## Bakes a "which face's flat color wins here" control image — hard nearest-neighbor per pixel
-## (never blended/averaged), same width/height grid as bake(). Deliberately separate from the smooth
-## SDF: GamePreviewRenderer's shader keeps the two apart so the edge can antialias smoothly while the
-## fill still reads as one face's actual color, not a blend toward whatever a transparent/background
-## texel happens to store (the bug this exists to avoid — see DEVLOG 2026-07-17 (10)). Transparent
-## (0,0,0,0) where `polygons` is empty.
-static func bake_color(polygons: Array[PackedVector2Array], colors: Array[Color], width: int, height: int) -> Image:
+## (never blended/averaged), same width/height/`cell_size` grid as bake(). Deliberately separate
+## from the smooth SDF: GamePreviewRenderer's shader keeps the two apart so the edge can antialias
+## smoothly while the fill still reads as one face's actual color, not a blend toward whatever a
+## transparent/background texel happens to store (the bug this exists to avoid — see DEVLOG
+## 2026-07-17 (10)). Transparent (0,0,0,0) where `polygons` is empty.
+static func bake_color(polygons: Array[PackedVector2Array], colors: Array[Color], width: int, height: int, cell_size: float = 1.0) -> Image:
 	var img := Image.create(width, height, false, Image.FORMAT_RGBA8)
 	if polygons.is_empty():
 		return img
 	for y in height:
 		for x in width:
-			var p := Vector2(x + 0.5, y + 0.5)
+			var p := Vector2((x + 0.5) * cell_size, (y + 0.5) * cell_size)
 			var idx := nearest_polygon_index(p, polygons)
 			img.set_pixel(x, y, colors[idx])
 	return img

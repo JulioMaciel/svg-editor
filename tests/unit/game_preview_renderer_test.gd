@@ -120,7 +120,7 @@ func test_crisp_edges_off_emits_null_sdf_and_color_textures() -> void:
 
 ## crisp_edges' SDF/color bakes are pure CPU (FaceBoundarySampler + PolygonSdf) — need no GPU pass,
 ## so unlike the library-recipe path this is fully exercisable headless.
-func test_crisp_edges_on_emits_sdf_and_color_textures_at_native_cell_resolution() -> void:
+func test_crisp_edges_on_emits_sdf_and_color_textures_at_supersampled_cell_resolution() -> void:
 	var renderer: GamePreviewRenderer = _mount(GamePreviewRenderer.new())
 	var doc := _square_doc()
 	var got: Array = []
@@ -131,17 +131,20 @@ func test_crisp_edges_on_emits_sdf_and_color_textures_at_native_cell_resolution(
 	var color_tex: ImageTexture = got[0][1]
 	assert_not_null(sdf_tex)
 	assert_not_null(color_tex)
-	# Baked at canvas_cells resolution regardless of preview scale (see class doc) — canvas_cells=4.
-	assert_eq(sdf_tex.get_width(), 4)
-	assert_eq(sdf_tex.get_height(), 4)
-	assert_eq(color_tex.get_width(), 4)
-	assert_eq(color_tex.get_height(), 4)
-	# _square_doc's one face is RED, and pixel (0,0) (center (0.5,0.5)) sits deep inside its
-	# triangle — color_tex should read the face's own color, not a blend/transparent default.
-	assert_eq(color_tex.get_image().get_pixel(0, 0), Color(1, 0, 0, 1))
+	# Baked at canvas_cells * SDF_BAKE_SUPERSAMPLE, independent of preview scale (see class doc) —
+	# canvas_cells=4, supersample=8 -> 32 (well under the 256 cap).
+	var expected := 4 * GamePreviewRenderer.SDF_BAKE_SUPERSAMPLE
+	assert_eq(sdf_tex.get_width(), expected)
+	assert_eq(sdf_tex.get_height(), expected)
+	assert_eq(color_tex.get_width(), expected)
+	assert_eq(color_tex.get_height(), expected)
+	# _square_doc's one face is a RED right triangle (0,0)-(2,0)-(2,2); texel (8,2) samples world
+	# (1.0625, 0.3125) at cell_size 4/32 — comfortably inside (y < x, away from every edge) —
+	# color_tex should read the face's own color, not a blend/transparent default.
+	assert_eq(color_tex.get_image().get_pixel(8, 2), Color(1, 0, 0, 1))
 
 
-func test_crisp_edges_on_at_higher_scale_still_bakes_at_native_cell_resolution() -> void:
+func test_crisp_edges_on_at_higher_scale_still_bakes_independent_of_preview_scale() -> void:
 	var renderer: GamePreviewRenderer = _mount(GamePreviewRenderer.new())
 	var doc := _square_doc()
 	var got: Array = []
@@ -150,7 +153,21 @@ func test_crisp_edges_on_at_higher_scale_still_bakes_at_native_cell_resolution()
 	assert_size(got, 1)
 	var sdf_tex: ImageTexture = got[0][0]
 	var color_tex: ImageTexture = got[0][1]
-	assert_eq(sdf_tex.get_width(), 4)  # not 16 (canvas_cells * scale) — see class doc
-	assert_eq(sdf_tex.get_height(), 4)
-	assert_eq(color_tex.get_width(), 4)
-	assert_eq(color_tex.get_height(), 4)
+	var expected := 4 * GamePreviewRenderer.SDF_BAKE_SUPERSAMPLE
+	assert_eq(sdf_tex.get_width(), expected)  # not 16 (canvas_cells * preview scale) — see class doc
+	assert_eq(sdf_tex.get_height(), expected)
+	assert_eq(color_tex.get_width(), expected)
+	assert_eq(color_tex.get_height(), expected)
+
+
+func test_crisp_edges_bake_resolution_caps_for_a_large_canvas() -> void:
+	var renderer: GamePreviewRenderer = _mount(GamePreviewRenderer.new())
+	var doc := _square_doc()
+	doc.canvas_cells = 64  # * SDF_BAKE_SUPERSAMPLE(8) = 512, past SDF_BAKE_MAX_CELLS(256)
+	var got: Array = []
+	renderer.rendered.connect(func(_s: int, _t: ImageTexture, sdf: ImageTexture, _c: ImageTexture) -> void: got.append(sdf))
+	await renderer._render(doc, TextureLibrary.new(), 1, true)
+	assert_size(got, 1)
+	var sdf_tex: ImageTexture = got[0]
+	assert_eq(sdf_tex.get_width(), GamePreviewRenderer.SDF_BAKE_MAX_CELLS)
+	assert_eq(sdf_tex.get_height(), GamePreviewRenderer.SDF_BAKE_MAX_CELLS)
