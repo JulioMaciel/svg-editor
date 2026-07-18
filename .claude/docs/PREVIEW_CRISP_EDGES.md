@@ -2,9 +2,10 @@
 
 Per-feature deep-dive doc (see `../../CLAUDE.md`'s "Knowledge base layout" — **read on demand**, only
 when working on this feature; `../../CLAUDE.md` itself keeps just a one-line pointer). This one
-cluster spans **twelve** DEVLOG entries (2026-07-17 (6) through 2026-07-18 (17)) as the technique
-went through several genuinely wrong attempts before landing — that history is the point of this doc:
-read it before touching this code again, so a future pass doesn't re-walk the same dead ends.
+cluster spans **thirteen** DEVLOG entries (2026-07-17 (6) through 2026-07-18 (17), then (19) — (18)
+in between is the unrelated Variants-feature removal) as the technique went through several
+genuinely wrong attempts before landing — that history is the point of this doc: read it before
+touching this code again, so a future pass doesn't re-walk the same dead ends.
 
 ## What it is
 
@@ -84,6 +85,16 @@ void fragment() {
     `bake_color` only returns a fully transparent image when `polygons` is empty for the *whole*
     bake — any real asset (at least one face) is opaque everywhere in this texture, so linear
     sampling only ever blends between two real face colors, never toward transparency.
+  - **Which face's color wins at a given texel is containment-first, not nearest-boundary-first
+    (DEVLOG (19)).** `PolygonSdf.nearest_polygon_index` used to pick whichever polygon's boundary
+    was geometrically closest, full stop — for a point genuinely inside one face (e.g. the tree
+    asset's trunk) but near a *different*, overlapping face's edge (the canopy blob legitimately
+    covering the trunk's top), that neighbor's boundary was often nearer than the containing face's
+    own, so the pixel baked as the wrong face's color — visibly eating into/deforming the containing
+    face's baked shape. Fixed to check containment first (topmost polygon in document z-order that
+    actually contains the point wins, matching plain painter's-algorithm overlap semantics — same
+    order `FaceBoundarySampler`/`CanvasView` already paint in); nearest-boundary distance is now only
+    the fallback for points outside every polygon (still needed for the outer AA halo).
 - **`fwidth(d)`** is the widest antialiasing band that avoids aliasing; the `* 0.25` multiplier trades
   a little of that safety margin for visible sharpness, at the *exact same* per-fragment cost (still
   2 texture fetches + a few ALU ops) — a tuning constant, not an algorithm change, so it's free for
@@ -184,16 +195,13 @@ recipe:
 ## File map
 
 Data (`documents/`):
-- `atlas_manifest.gd` (`AtlasManifest`) — v2 shape (see "Exporting to the game" above).
-  `build`/`write(entries, sdf_page_files, color_page_files, page_size, shader_filename,
-  spread_cells, ...)`.
+- `atlas_manifest.gd` (`AtlasManifest`) — v3 shape, one entry per `.svgart` file, no per-variant
+  nesting (see "Exporting to the game" above, DEVLOG (18)). `build`/`write(entries, sdf_page_files,
+  color_page_files, page_size, shader_filename, spread_cells, ...)`.
 - `atlas_packer.gd` (`AtlasPacker`) / `atlas_writer.gd` (`AtlasWriter`) — unchanged pure
   geometry/blit-and-edge-extend helpers (see `../../ATLAS_EXPORT.md`... actually
   `.claude/docs/ATLAS_EXPORT.md`); reused as-is, just called with the new (much smaller,
   `sdf_bake_dims`-sized) item dimensions and twice per batch (SDF pass, color pass).
-- `canvas_exporter.gd` (`CanvasExporter`) — trimmed to just `export_name(doc, canvas)`, the shared
-  naming rule `AtlasExportDialog`/`AtlasExportCoordinator` both key off of. The old `export_all`
-  (flat SVG disk write) is gone.
 
 Feature (`features/`):
 - `face_boundary_sampler.gd` (`FaceBoundarySampler`) — pure `AssetDocument` → one closed polygon
@@ -223,7 +231,7 @@ UI (`ui/`):
 Tests (`tests/unit/`): `face_boundary_sampler_test.gd`, `polygon_sdf_test.gd` (both fully headless —
 pure geometry/distance math), `game_preview_renderer_test.gd` (crisp-bake path + `sdf_bake_dims`
 headless too; the library-recipe GPU path stays EXE-only), `preview_panel_test.gd` (material
-attaches/clears correctly), `atlas_manifest_test.gd` (v2 shape + round-trip), `atlas_packer_test.gd`/
+attaches/clears correctly), `atlas_manifest_test.gd` (v3 shape + round-trip), `atlas_packer_test.gd`/
 `atlas_writer_test.gd` (unchanged). **`AtlasExportCoordinator` itself has no test file** — it needs
 `DocumentIO`/`Settings`/dialog wiring, same untested-by-design boundary the rest of this codebase's
 UI-owning coordinators have. **The atlas shader's actual on-screen sharpness/batching has no headless
@@ -263,3 +271,13 @@ test** — verified by building the EXE and by the `stronghold` proof scene (DEV
   `TILE_SPACING`/`DISPLAY_SCALE`/camera-zoom constants, not a pipeline bug — fixed) and blocky
   internal same-asset seams (a real pipeline gap: `color_tex`/`color_atlas` switched
   `filter_nearest` → `filter_linear`, see "Standing decision" above for why that's safe).
+- **(18)** — unrelated: the Variants (multi-canvas) feature was removed project-wide. Atlas Export's
+  manifest bumped to v3 (flat per-file, no per-variant nesting — see `../../CLAUDE.md`), and the
+  tool scripts (17) used (`tools/build_game_assets.gd`/`export_game_assets.gd`) were deleted since
+  they targeted the old multi-canvas API; the real `.svgart` content they produced was kept.
+- **(19)** — found a fourth, distinct baking bug (this one pre-dates (17), just not yet hit by
+  content with real face overlap): `PolygonSdf.nearest_polygon_index` picked whichever polygon's
+  boundary was nearest by unsigned distance, ignoring containment — visibly deformed the tree
+  trunk's baked shape wherever it overlapped the canopy. Fixed to check containment first (topmost
+  polygon in z-order wins), nearest-boundary only as the outside-every-polygon fallback. `tools/
+  export_game_assets.gd` rewritten against the new (18) flat-manifest API and re-run to ship the fix.

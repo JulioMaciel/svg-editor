@@ -5,6 +5,37 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-18 (19) — Fix trunk/canopy color bleed: bake_color picked nearest boundary, not containment
+
+User flagged the tree asset's trunk looked visibly deformed/pinched in the Preview dock (all three
+sizes), compared to its correct rectangular shape on the main editing canvas.
+
+Root cause in `PolygonSdf.nearest_polygon_index` (feeds `bake_color`, the "whose fill color wins at
+this baked texel" pass): it picked whichever polygon's BOUNDARY was geometrically nearest by
+unsigned distance, ignoring containment entirely (its own doc comment even said so: "inside or
+outside doesn't matter"). For a point genuinely inside the trunk rectangle but near the canopy
+blob's edge — trunk and canopy overlap by design, canopy legitimately covering the top of the trunk
+per z-order — the canopy's boundary was often closer than the trunk's OWN boundary, so that trunk-
+interior pixel got baked as canopy green instead of trunk brown. Visually this ate into the trunk's
+shape wherever the two faces' boundaries passed close together — exactly the "pinched" look
+reported, and specific to the *baked* raster path (Preview/atlas), never present on the main canvas
+(which renders each face's actual polygon fill, unaffected by this bake-time color-selection bug).
+
+Fix: `nearest_polygon_index` now checks containment first — if `p` is inside one or more polygons,
+the LAST one in `polygons` (topmost in document z-order, same order `FaceBoundarySampler`/
+`CanvasView` already paint in) wins outright, matching plain painter's-algorithm overlap semantics.
+Nearest-boundary-by-distance is now only a fallback for points outside every polygon (still needed
+so the outer antialiasing halo just past the silhouette resolves to a sensible color, same as
+before). Added 2 regression tests (`polygon_sdf_test.gd`) reproducing the exact trunk/canopy
+geometry that exposed the bug, plus one confirming the topmost-wins overlap rule.
+
+Re-ran `tools/export_game_assets.gd` to rebake the shipped atlas with the fix; the Preview dock
+picks it up live (same `PolygonSdf.bake_color` call, no export step needed to see it there).
+
+Gate: parse check clean · full suite green (regression tests added) · EXE rebuilt.
+
+---
+
 ## 2026-07-18 (18) — Fully removed the Variants feature (multi-canvas + per-entity Palette + tag vocabulary)
 
 The idea (added over 2026-07-02 through 2026-07-07, then the export side folded into Atlas Export

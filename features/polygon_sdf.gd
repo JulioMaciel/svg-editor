@@ -60,10 +60,23 @@ static func bake(polygons: Array[PackedVector2Array], width: int, height: int, s
 	return img
 
 
-## Index of the polygon whose boundary is CLOSEST to `p` by unsigned distance (inside or outside
-## doesn't matter — proximity only), or -1 if `polygons` is empty. Used to decide "whose fill color
-## wins" at a pixel, independent of `bake`'s smooth signed distance.
+## Index of the polygon whose fill "wins" at `p`, or -1 if `polygons` is empty. `polygons` is in
+## document z-order (see FaceBoundarySampler._visible_faces, same order CanvasView paints faces
+## in) — if `p` is actually inside one or more polygons, the LAST (topmost) containing one wins,
+## matching plain painter's-algorithm overlap semantics. Only falls back to nearest-boundary-by-
+## unsigned-distance when `p` is outside every polygon, to still pick a sensible color for the
+## outer antialiasing halo just past the silhouette.
+##
+## Containment must come first: nearest-boundary-only (the original implementation) picks whichever
+## polygon's edge happens to be geometrically closest regardless of whether `p` is inside it, so a
+## point deep inside a large face but near a small, unrelated overlapping face's edge would steal
+## that neighbor's color — visibly deforming/eating into the containing face's shape wherever two
+## faces' boundaries pass close together (e.g. a trunk polygon near a canopy blob's edge). See
+## DEVLOG 2026-07-18 (19).
 static func nearest_polygon_index(p: Vector2, polygons: Array[PackedVector2Array]) -> int:
+	for i in range(polygons.size() - 1, -1, -1):
+		if Geometry2D.is_point_in_polygon(p, polygons[i]):
+			return i
 	var best := INF
 	var best_idx := -1
 	for i in polygons.size():
@@ -74,8 +87,9 @@ static func nearest_polygon_index(p: Vector2, polygons: Array[PackedVector2Array
 	return best_idx
 
 
-## Bakes a "which face's flat color wins here" control image — hard nearest-neighbor *per baked
-## texel* (never blended/averaged at bake time), same width/height/`cell_size` grid as bake().
+## Bakes a "which face's flat color wins here" control image — one face's color hard-wins *per baked
+## texel* (never blended/averaged at bake time; see nearest_polygon_index for the topmost-containing-
+## face-first selection rule), same width/height/`cell_size` grid as bake().
 ## Deliberately separate from the smooth SDF: GamePreviewRenderer's shader keeps the two apart so
 ## the outer edge can antialias smoothly while each face still reads as its own actual color at
 ## bake time, not a blend toward whatever a transparent/background texel happens to store (the bug

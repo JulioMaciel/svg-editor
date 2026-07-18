@@ -75,11 +75,30 @@ func test_nearest_polygon_index_of_empty_list_is_negative_one() -> void:
 	assert_eq(PolygonSdf.nearest_polygon_index(Vector2(2, 2), []), -1)
 
 
-func test_nearest_polygon_index_picks_closest_regardless_of_inside_outside() -> void:
+func test_nearest_polygon_index_nearest_boundary_fallback_when_outside_all() -> void:
 	var far_square := PackedVector2Array([Vector2(100, 100), Vector2(104, 100), Vector2(104, 104), Vector2(100, 104)])
-	# Point well outside SQUARE but far closer to it than to far_square.
+	# Point outside both polygons; nearer to SQUARE's own boundary -> falls back to SQUARE.
 	assert_eq(PolygonSdf.nearest_polygon_index(Vector2(2, -3), [SQUARE, far_square]), 0)
-	assert_eq(PolygonSdf.nearest_polygon_index(Vector2(102, 102), [SQUARE, far_square]), 1)
+
+
+func test_nearest_polygon_index_containment_wins_over_boundary_proximity() -> void:
+	# Regression test (DEVLOG 2026-07-18 (19)): a point genuinely inside a small polygon but near a
+	# large NON-containing neighbor's own boundary must still resolve to the polygon that actually
+	# contains it, not whichever edge happens to be geometrically closer -- the bug that deformed
+	# the tree trunk asset (canopy "stole" trunk-interior pixels near their shared boundary).
+	var trunk := PackedVector2Array([Vector2(0, 0), Vector2(4, 0), Vector2(4, 10), Vector2(0, 10)])
+	var canopy := PackedVector2Array([Vector2(-2, -2), Vector2(10, -2), Vector2(10, 0.5), Vector2(-2, 0.5)])
+	# (2,1) is inside trunk only; canopy's bottom edge (y=0.5) is only 0.5 away -- closer than
+	# trunk's own top edge (y=0, distance 1.0) -- so boundary-proximity-only would wrongly pick canopy.
+	assert_eq(PolygonSdf.nearest_polygon_index(Vector2(2, 1), [trunk, canopy]), 0)
+
+
+func test_nearest_polygon_index_topmost_containing_polygon_wins_on_overlap() -> void:
+	var trunk := PackedVector2Array([Vector2(0, 0), Vector2(4, 0), Vector2(4, 10), Vector2(0, 10)])
+	var canopy := PackedVector2Array([Vector2(-2, -2), Vector2(10, -2), Vector2(10, 0.5), Vector2(-2, 0.5)])
+	# (2,0.25) is inside BOTH -- canopy is later in doc/z-order (painter's algorithm: last-drawn
+	# wins), matching CanvasView/FaceBoundarySampler's own paint order.
+	assert_eq(PolygonSdf.nearest_polygon_index(Vector2(2, 0.25), [trunk, canopy]), 1)
 
 
 func test_bake_color_produces_requested_dimensions() -> void:
