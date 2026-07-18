@@ -386,7 +386,7 @@ func _build_draw_view() -> HBoxContainer:
 
 	_view_options = ViewOptionsPanel.new()
 	_view_options.set_state(view_show_grid, view_show_edges, view_show_vertices, view_show_curve_handles)
-	_view_options.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_KEEP_SIZE, 8)
+	_view_options.anchor_top_right()
 	_view_options.option_toggled.connect(_on_view_option_toggled)
 	_canvas_host.add_child(_view_options)
 

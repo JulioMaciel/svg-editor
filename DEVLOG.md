@@ -5,6 +5,38 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-18 (22) — Fix: View Options panel was rendering at zero size (invisible)
+
+Follow-up to (21): app started fine after that fix, but the panel itself never actually appeared —
+user reported it "not visible, behind other panels."
+
+Root cause: `editor_shell._build_draw_view()` positioned it with `_view_options
+.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_KEEP_SIZE, 8)` right
+after construction. KEEP_SIZE mode bakes its four offsets from the control's *current* `size` at
+call time — but a freshly-constructed, not-yet-in-tree Control's `size` is always `(0, 0)` (no
+layout pass has run), so the panel got anchored as a genuine zero-size rect: present in the tree,
+never invisible-by-z-order as guessed, just literally nothing to draw. Same family of bug as (21)
+(a `_ready()`/layout-dependent call made while the shell's UI is still being assembled off-tree
+during boot), different symptom — null-deref crash there, silent zero-size rect here.
+
+Fix: added `ViewOptionsPanel.anchor_top_right(margin)`, which sets `size = get_combined_minimum_size()`
+*before* calling the preset helper — `get_combined_minimum_size()` is a pure calculation that works
+correctly even off-tree (same reason `ShapePickerPopup.open_near` can size itself from
+`_hb.get_combined_minimum_size()` before ever being shown), unlike the live `size` property. Kept
+the fix inside the class itself (a public `anchor_top_right()` method) rather than as a two-line
+incantation at the call site, so the sizing-before-anchoring requirement can't be forgotten by a
+future caller — same "make the component foolproof, don't trust caller discipline" instinct as
+moving construction to `_init()` in (21). Added a regression test constructing the panel and calling
+`anchor_top_right()` with no `_mount()` (reproducing the exact off-tree condition) asserting
+`size.x`/`size.y` > 0.
+
+Gate: parse check clean · full suite green (761/761, +1 regression test) · EXE rebuilt. Not
+personally re-launched this round — the regression test exercises real Godot layout math
+(`get_combined_minimum_size()`), not a mock, so it's a faithful reproduction of the reported bug;
+asked the user to confirm visually on their end instead of relaunching the app myself.
+
+---
+
 ## 2026-07-18 (21) — Fix: View Options panel crashed the exported EXE on startup
 
 User reported the just-built app wouldn't start at all after (20) below. Headless parse check and

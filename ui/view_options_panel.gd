@@ -35,6 +35,16 @@ func _init() -> void:
 		hb.add_child(b)
 
 
+## Anchors to the parent's top-right corner, `margin` px in from both edges. Sets `size` to the
+## panel's own computed minimum first — `set_anchors_and_offsets_preset`'s KEEP_SIZE mode bakes
+## its offsets from the control's *current* `size`, which is still (0, 0) for a freshly constructed,
+## not-yet-in-tree Control (the caller — editor_shell, during boot — anchors this before it's ever
+## entered the SceneTree), so skipping this would silently produce a zero-size, invisible panel.
+func anchor_top_right(margin: float = 8.0) -> void:
+	size = get_combined_minimum_size()
+	set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_KEEP_SIZE, margin)
+
+
 ## Seeds initial toggle states (from Settings) without emitting option_toggled.
 func set_state(show_grid: bool, show_edges: bool, show_vertices: bool, show_curve_handles: bool) -> void:
 	_set_pressed_silent(Option.GRID, show_grid)
