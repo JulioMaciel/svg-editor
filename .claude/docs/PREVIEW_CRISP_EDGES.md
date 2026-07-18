@@ -2,7 +2,7 @@
 
 Per-feature deep-dive doc (see `../../CLAUDE.md`'s "Knowledge base layout" — **read on demand**, only
 when working on this feature; `../../CLAUDE.md` itself keeps just a one-line pointer). This one
-cluster spans **nine** same-day DEVLOG entries (2026-07-17 (6) through (14)) as the technique went
+cluster spans **ten** same-day DEVLOG entries (2026-07-17 (6) through (15)) as the technique went
 through several genuinely wrong attempts before landing — that history is the point of this doc:
 read it before touching this code again, so a future pass doesn't re-walk the same dead ends.
 
@@ -16,8 +16,8 @@ diagonal/curved edge reads as an ugly wide blur once zoomed — Crisp reconstruc
 real vector geometry instead, so it stays a clean, smooth, consistently-thin line at *any* zoom, the
 same effect font/vector renderers get from a signed distance field (SDF).
 
-**This is prototyped here, not shipped to the game** — the app never builds `stronghold` — but the
-GLSL is written to be copy-paste-portable to a real game shader later.
+**Now also exported to the game** (`CrispEdgeExport`, DEVLOG (15)) — see "Exporting to the game"
+below — but adoption per-sprite is a *game-side* choice; nothing forces any given asset to use it.
 
 ## Standing decision — analytic SDF, hard-nearest color, reconstructed live at display time
 
@@ -40,8 +40,9 @@ is load-bearing for anyone touching this code:
    band poke through outside the SDF's tight one, showing up as ghost jagged pixels around the new
    clean edge. Alpha is `face_coverage` alone now — no raster fallback at all.
 
-**What actually works**, in `ui/preview_panel.gd`'s `_TiledPreview._SDF_SHADER_SRC` (the live shader,
-NOT baked — see attempt 2 above):
+**What actually works**, in `GamePreviewRenderer.CRISP_EDGE_SHADER_SRC` (the live shader, NOT baked
+— see attempt 2 above; the canonical copy moved here from `ui/preview_panel.gd` in (15) so the
+Preview dock's live draw and the game export can never silently drift apart):
 
 ```glsl
 void fragment() {
@@ -94,15 +95,73 @@ void fragment() {
   fallback). Extending this to strokes/open lines is a real, tracked candidate — see `../../TODO.md`
   ("Extend the Preview dock's SDF crisp-edges pass to strokes/open lines"); needs a width-aware
   per-edge distance (vs. `edge.width/2`), not just inside/outside a closed loop.
-- **Preview-only.** Never wired into `SvgExporter`/game export — this is strictly an editor-side
-  visualization aid for judging how a shape *would* look with this technique; the game-side shader
-  is a manual copy-paste job for whoever picks this up later.
+- **Not combined with Atlas Export.** `AtlasPacker`/`AtlasWriter`/`AtlasManifest` are strictly
+  one-texture-per-item today; Crisp's control-texture pair has no atlas-packing path. See "When to
+  use this vs. Atlas Export" below, and the `TODO.md` candidate.
 - **Not mirror-aware in any special way** — but doesn't need to be: `TopologyOps.mirror_across_axis`
   writes real slave-side vertex/edge/face data into the document (see `../../CLAUDE.md` "Mirror
   mode"), so `FaceBoundarySampler` walking `doc.faces` directly already sees mirrored geometry with
   zero extra code.
 
+## Exporting to the game
+
+`documents/crisp_edge_export.gd` (`CrispEdgeExport`) writes the game-facing contract to
+`<export_target>/crisp_edges/`, mirroring `TextureExport`'s shape (shared shader + registry,
+`_write_text` helper) extended with a per-canvas texture pair, mirroring `CanvasExporter`'s
+per-canvas loop (`CanvasExporter.export_name`/`AssetDocument.wrap_canvas`, reused directly):
+
+- `crisp_edges.gdshader` — one shared copy of `GamePreviewRenderer.CRISP_EDGE_SHADER_SRC`,
+  regardless of canvas count.
+- `<canvas>_sdf.png` / `<canvas>_color.png` — one pair per canvas, baked via `PolygonSdf.bake`/
+  `bake_color` through `FaceBoundarySampler`, at `GamePreviewRenderer.sdf_bake_dims(canvas_cells)`'s
+  resolution — the *exact* same resolution the Preview dock's own live Crisp toggle bakes at, so
+  what's shown there is what ships, byte-for-byte.
+- `crisp_edges_registry.json` — `{"version", "shader", "spread_cells", "canvases": {"<name>":
+  {"sdf", "color", "canvas_cells", "bake_cells"}}}`.
+
+Wired into `editor_shell._export_all_canvases()` (`_export_crisp_edges()`, right after the
+`CanvasExporter.export_all` loop) — **always on**, same stance `_export_textures()`'s registry
+already takes: every canvas gets its control-texture pair, and whether a given sprite actually
+*uses* the crisp shader in-game is a game-side choice, not an export-time gate. Not hooked into the
+legacy single-svg `_on_export_path` — matches the existing asymmetry `_export_textures()` itself
+already has there, not a regression introduced by this pass.
+
+## Recommended in-game usage pattern
+
+This answers "how do I actually use the exported files well" — none of this is built (stronghold is
+untouched, see `../../CLAUDE.md`'s "editor never builds game"), it's guidance for whoever wires it up:
+
+- **Sizing.** Set `sprite.texture = color_tex` (it doubles as both the shader's color input *and* the
+  quad-size reference — no separate texture needed just for geometry) and `sprite.scale =
+  target_px_size / color_tex.get_size()` to render at the intended game tile size while staying crisp
+  at *any* camera zoom. This is the actual mechanism behind "ship less data, same quality at any
+  zoom" — the bake resolution (capped at 256px) is decoupled from how large the sprite ever appears
+  on screen.
+- **Material.** One `ShaderMaterial` per sprite (`crisp_edges.gdshader`), with `sdf_tex`/`color_tex`/
+  `spread_cells` shader params set from the registry's per-canvas entry.
+- **When to use this vs. Atlas Export.** Standalone, "hero," or frequently-scaled sprites (a player
+  character, a large creature) → Crisp shader. Numerous small background/clutter tiles → flat
+  Atlas-baked (`.claude/docs/ATLAS_EXPORT.md`). Same orthogonal-strategies framing that doc already
+  uses for Textures vs. Atlas Export — Crisp and Atlas Export are not meant to be combined as-is.
+- **TileMap caveat.** Not a drop-in fit: a `TileMap` layer shares one material/atlas source, so
+  per-cell distinct `sdf_tex`/`color_tex` uniforms aren't natively supported the way one `Sprite2D`'s
+  own `ShaderMaterial` is. Using Crisp-shaded art on a TileMap would need either one shared
+  control-texture atlas across every tile of that layer, or per-cell `Sprite2D`s instead of TileMap
+  cells — real future work, not attempted here.
+- **Batching caveat.** Unique per-sprite textures generally break 2D batching regardless of shader —
+  not a cost this technique introduces, just worth knowing it's not "free" at scale the way a single
+  shared atlas texture is.
+- **Combining with Atlas Export** would need `AtlasPacker`/`AtlasWriter`/`AtlasManifest` to support
+  2-3 companion textures per item with matching UV rects, and padding/edge-extension
+  (`AtlasWriter._edge_extend`) applied to *all* of them, not just the color page — real, tracked
+  future work (`../../TODO.md`), not attempted now.
+
 ## File map
+
+Data (`documents/`):
+- `crisp_edge_export.gd` (`CrispEdgeExport`) — the game-facing export, see "Exporting to the game"
+  above. `write_all(doc, dir) -> Dictionary` (flat `{artifact_name: Error}`, same convention
+  `CanvasExporter.export_all` returns).
 
 Feature (`features/`):
 - `face_boundary_sampler.gd` (`FaceBoundarySampler`) — pure `AssetDocument` → one closed polygon
@@ -123,11 +182,15 @@ Feature (`features/`):
   null unless `crisp_edges`) alongside the normal raster; `rendered(scale, texture, sdf_texture,
   color_texture)`. Pure CPU for the crisp bake (no GPU/SubViewport pass at all for it — only the
   library-recipe raster pass still needs one), so unlike that pass this is fully headless-testable.
+  Also owns the canonical `CRISP_EDGE_SHADER_SRC` (the shader text — moved out of `PreviewPanel` in
+  (15)) and `sdf_bake_dims(canvas_cells) -> Dictionary` (`{bake_cells, cell_size}`, shared by this
+  class's own bake branch and `CrispEdgeExport`), so preview and export can never silently drift.
 
 UI (`ui/`):
 - `preview_panel.gd`'s `_TiledPreview` — the actual `draw_texture_rect` call site, i.e. the row's
-  *real* current on-screen zoom, which is why the reconstruction shader lives here and not in
-  `GamePreviewRenderer` (see attempt 2 above). `_update_material` lazily compiles the SDF shader
+  *real* current on-screen zoom, which is why the reconstruction shader *runs* here and not in
+  `GamePreviewRenderer` (see attempt 2 above) — though the shader *text* itself now lives on
+  `GamePreviewRenderer.CRISP_EDGE_SHADER_SRC` (moved in (15) so it's shared with the export). `_update_material` lazily compiles it
   once, swaps texture uniforms per update (mirrors `TextureBaker`'s own "compile once" split).
   `material = null` when `_sdf_tex` is null, so a plain (non-crisp) row draws exactly as before.
 - `preview_dock.gd` — threads `sdf_tex`/`color_tex` through its per-scale texture cache
@@ -140,8 +203,11 @@ UI (`ui/`):
 
 Tests (`tests/unit/`): `face_boundary_sampler_test.gd`, `polygon_sdf_test.gd` (both fully headless —
 pure geometry/distance math, no Node/GPU needed), `game_preview_renderer_test.gd` (the crisp-bake
-path is headless-testable too, per above; the library-recipe GPU path stays EXE-only),
-`preview_panel_test.gd` (material attaches/clears correctly — state only, not a visual assertion).
+path is headless-testable too, per above, including `sdf_bake_dims`; the library-recipe GPU path
+stays EXE-only), `preview_panel_test.gd` (material attaches/clears correctly — state only, not a
+visual assertion), `crisp_edge_export_test.gd` (`temp_dir_test_case` — real disk round-trip: shader
+file content, registry JSON shape, PNG dimensions/pixel content — fully headless too, since writing
+PNGs/JSON involves no GPU pass at all, unlike the shader's own on-screen appearance).
 **The shader's actual on-screen sharpness/smoothness has no headless test** — every visual claim in
 this doc was verified by building the EXE and looking at the Preview dock, same as the rest of this
 feature's whole history.
@@ -166,3 +232,11 @@ feature's whole history.
   (1.0 → 0.6 → 0.25), a free (zero runtime cost) tuning constant.
 - This doc — all of the above pulled into one place per `../../CLAUDE.md`'s "spin out a per-feature
   doc when several entries turn out to be one isolated cluster" rule.
+- **(15)** — user asked whether the "same result at every preview size" observation meant a smaller
+  export could save disk/atlas space; answer was no as-is (Crisp never shipped to the game), which
+  motivated actually exporting it. Explored this repo's existing export precedent (Textures/Atlas
+  Export) and confirmed `stronghold` is genuinely greenfield first. Deduped the shader text +
+  bake-resolution formula into `GamePreviewRenderer` (`CRISP_EDGE_SHADER_SRC`/`sdf_bake_dims`), added
+  `CrispEdgeExport`, wired it into `_export_all_canvases()`, always-on. See "Exporting to the game"/
+  "Recommended in-game usage pattern" above for the shipped shape and the usage guidance this
+  session's discussion converged on.

@@ -5,6 +5,51 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-17 (15) — Export the Crisp-edges SDF technique to the game
+
+User asked whether "same preview result at every canvas size" meant a smaller export could save
+disk/atlas space — answer was no as-is: Crisp never shipped past this editor's own Preview dock.
+That motivated actually exporting it, plus writing down the "best patterns" discussion so it's
+durable, not just this conversation.
+
+Explored first: this repo's existing "shared shader + registry" export precedent (`TextureExport`/
+`ShaderCodegen` — one `.gdshader` covering every asset, dispatched by marker-color match, plus a
+JSON registry documenting the contract) and confirmed Border styles has no runtime shader at all
+(fully baked to SVG path geometry at export). Also confirmed `stronghold` is genuinely greenfield —
+no scenes, no shaders, no TileMap, no atlas consumption anywhere, not even Textures'/Border styles'
+own exports have landed there yet (only two orphaned JSONs left over from the removed Shader Tiles
+feature). Per explicit user decision: scope stays in `svg-editor` (export + written guidance, no
+`stronghold` code — nothing there to integrate with, matches this repo's own "editor never builds
+game" rule), export is always-on (every canvas gets its control-texture pair; whether a sprite
+actually *uses* the crisp shader in-game is a game-side choice, not an export-time gate).
+
+- `features/game_preview_renderer.gd` — deduped the shader text (`_TiledPreview._SDF_SHADER_SRC` ->
+  public `CRISP_EDGE_SHADER_SRC`) and the bake-resolution formula (new `sdf_bake_dims(canvas_cells)
+  -> {bake_cells, cell_size}`, replacing the inline calc in `_render()`) onto this class, so the live
+  preview and the new export can never silently drift apart — one shared source of truth for both.
+- `documents/crisp_edge_export.gd` (new, `CrispEdgeExport`) — mirrors `TextureExport`'s shape (shared
+  shader + registry, `_write_text` helper) extended with a per-canvas texture pair, mirrors
+  `CanvasExporter`'s per-canvas loop (`export_name`/`wrap_canvas`, reused directly). Writes
+  `crisp_edges/crisp_edges.gdshader` + `<canvas>_sdf.png`/`<canvas>_color.png` per canvas (baked via
+  `PolygonSdf`/`FaceBoundarySampler` at `sdf_bake_dims`'s resolution) + `crisp_edges_registry.json`.
+- `main/editor_shell.gd` — `_export_crisp_edges()` (mirrors `_export_textures()`'s shape), called
+  from `_export_all_canvases()` right after the `CanvasExporter.export_all` loop — not from the
+  legacy single-svg `_on_export_path`, matching `_export_textures()`'s own existing asymmetry there.
+- `.claude/docs/PREVIEW_CRISP_EDGES.md` — new "Exporting to the game" + "Recommended in-game usage
+  pattern" sections: sizing (`sprite.texture = color_tex` doubles as quad-size reference + shader
+  input, `sprite.scale` to the intended tile size — the actual mechanism behind "ship less data, same
+  quality at any zoom"), when to use this vs. Atlas Export (orthogonal strategies, same framing
+  `ATLAS_EXPORT.md` already uses for Textures vs. Atlas), a TileMap caveat (not a drop-in fit — one
+  material/atlas source per layer, no native per-cell control-texture uniforms), a batching caveat,
+  and why it's not combined with Atlas Export yet (`AtlasPacker`/`AtlasWriter`/`AtlasManifest` are
+  strictly one-texture-per-item today — added as a `TODO.md` candidate).
+
+Gate: full suite 881/881 — `crisp_edge_export_test.gd` (new, `temp_dir_test_case`, real disk
+round-trip: shader content, registry shape, PNG dimensions + a known-face-color pixel check) and new
+`sdf_bake_dims` tests are all fully headless, unlike the shader's own on-screen appearance.
+
+---
+
 ## 2026-07-17 (7) — Removed Shader Tiles feature
 
 Didn't work out — pulled the whole feature back out. Removed all `shader_tile_*` source/test

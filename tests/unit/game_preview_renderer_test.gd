@@ -160,6 +160,22 @@ func test_crisp_edges_on_at_higher_scale_still_bakes_independent_of_preview_scal
 	assert_eq(color_tex.get_height(), expected)
 
 
+func test_sdf_bake_dims_supersamples_below_the_cap() -> void:
+	var dims := GamePreviewRenderer.sdf_bake_dims(4)
+	assert_eq(int(dims["bake_cells"]), 4 * GamePreviewRenderer.SDF_BAKE_SUPERSAMPLE)
+	assert_eq(float(dims["cell_size"]), 4.0 / float(4 * GamePreviewRenderer.SDF_BAKE_SUPERSAMPLE))
+
+
+func test_sdf_bake_dims_caps_for_a_large_canvas() -> void:
+	var dims := GamePreviewRenderer.sdf_bake_dims(64)  # * 8 = 512, past the 256 cap
+	assert_eq(int(dims["bake_cells"]), GamePreviewRenderer.SDF_BAKE_MAX_CELLS)
+
+
+func test_sdf_bake_dims_guards_against_zero_canvas_cells() -> void:
+	var dims := GamePreviewRenderer.sdf_bake_dims(0)
+	assert_eq(int(dims["bake_cells"]), GamePreviewRenderer.SDF_BAKE_SUPERSAMPLE)  # treated as 1 cell
+
+
 func test_crisp_edges_bake_resolution_caps_for_a_large_canvas() -> void:
 	var renderer: GamePreviewRenderer = _mount(GamePreviewRenderer.new())
 	var doc := _square_doc()

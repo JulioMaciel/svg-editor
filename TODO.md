@@ -23,6 +23,13 @@ Not started until explicitly discussed and planned. See `CLAUDE.md` for standing
   tight one, see (11)). Would need a width-aware per-edge distance (distance-to-centerline vs.
   `edge.width/2`, not just inside/outside a closed loop) composited with the face SDF, not just a
   straight extension of the current point-in-polygon math.
+- **Combine Crisp-edges SDF export with Atlas Export.** `CrispEdgeExport` (see `.claude/docs/
+  PREVIEW_CRISP_EDGES.md`) ships one standalone SDF/color control-texture pair per canvas; Atlas
+  Export's `AtlasPacker`/`AtlasWriter`/`AtlasManifest` are strictly one-texture-per-item today, no
+  path for a companion texture. Combining would need packing 2-3 textures per item with matching UV
+  rects, and `AtlasWriter._edge_extend`'s padding/edge-extension applied to *all* of them (not just
+  the color page) so the SDF's own `fwidth`-based reconstruction doesn't bleed across a packed
+  item's boundary at the atlas seam.
 - **Bulk/multi-canvas tag assignment.** Deferred during the 2026-07-07 Tags UX redesign (see
   `CLAUDE.md` "Variant tags") — `VariantsPanel` has no multi-select machinery at all today (single
   `_active_id`, no ctrl/shift range/toggle selection), and building real multi-select is a

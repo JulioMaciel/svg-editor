@@ -1561,6 +1561,22 @@ func _export_all_canvases() -> void:
 			DebugLog.line("[export] wrote %s" % label)
 		else:
 			DebugLog.line("[export] FAILED (%d) %s" % [err, label])
+	_export_crisp_edges()
+
+
+## Re-exports the game-facing Crisp-edges contract (shared shader + per-canvas SDF/color control
+## textures + registry) alongside the per-canvas SVGs — always on, same stance _export_textures()
+## takes with its own registry: whether a sprite actually uses the crisp shader in-game is a
+## game-side choice, not an export-time gate. See .claude/docs/PREVIEW_CRISP_EDGES.md.
+func _export_crisp_edges() -> void:
+	var dir := _target_dir().path_join("crisp_edges")
+	var results := CrispEdgeExport.write_all(_doc, dir)
+	for artifact_name in results:
+		var err: Error = results[artifact_name]
+		if err == OK:
+			DebugLog.line("[export] crisp_edges -> %s" % dir.path_join(artifact_name))
+		else:
+			DebugLog.line("[export] crisp_edges FAILED (%d) %s" % [err, artifact_name])
 
 
 ## Opens TagAssignPopup for `id`'s DocumentCanvas.tags, anchored at `at` — see CLAUDE.md

@@ -48,6 +48,38 @@ const SDF_BAKE_SUPERSAMPLE := 8
 ## CPU) bake noticeably slow, same spirit as ShaderTileCell.MAX_RADIUS_CELLS.
 const SDF_BAKE_MAX_CELLS := 256
 
+## The live SDF-reconstruction shader — canonical copy, so the Preview dock's live draw
+## (PreviewPanel._TiledPreview) and the game-facing export (CrispEdgeExport) can never silently
+## drift apart. Samples `color_tex` (hard nearest-neighbor fill color — see PolygonSdf.bake_color's
+## own doc for why it must never blend toward a transparent texel's black, DEVLOG 2026-07-17 (10))
+## and `sdf_tex` (smooth analytic distance — PolygonSdf.bake), reconstructing coverage via a
+## screen-space `fwidth`-derived antialiasing band, deliberately narrowed (DEVLOG (13)/(14)) for a
+## visibly sharper edge at the same per-fragment cost. See .claude/docs/PREVIEW_CRISP_EDGES.md for
+## the full history of what was tried and rejected before this.
+const CRISP_EDGE_SHADER_SRC := """
+shader_type canvas_item;
+
+uniform sampler2D sdf_tex : filter_linear;
+uniform sampler2D color_tex : filter_nearest;
+uniform float spread_cells;
+
+void fragment() {
+	vec4 fill = texture(color_tex, UV);
+	float enc = texture(sdf_tex, UV).r;
+	float d = (enc - 0.5) * 2.0 * spread_cells;
+	// fwidth(d) alone is the widest antialiasing band that avoids aliasing; narrowing it (< 1.0)
+	// trades a little of that safety margin for a visibly sharper edge — same 2 texture fetches
+	// either way, zero runtime cost either way, purely a tuning constant. 0.25 is close to the
+	// floor: thin enough to read as crisp, but still a true sub-pixel gradient rather than a hard
+	// step (a literal 0 would reintroduce true aliasing/shimmer on a live, moving/zooming game
+	// view). Never a hard cutoff regardless — that already failed once (broken-jaggy look, see
+	// DEVLOG 2026-07-17 (11)); this stays a gradient, just a much snugger one.
+	float aa = max(fwidth(d) * 0.25, 0.0001);
+	float face_coverage = 1.0 - smoothstep(-aa, aa, d);
+	COLOR = vec4(fill.rgb, face_coverage);
+}
+"""
+
 var _viewport: SubViewport
 var _rect: TextureRect
 var _timer: Timer
@@ -114,9 +146,9 @@ func _render(doc: AssetDocument, library: TextureLibrary, scale: int = 1, crisp_
 	if crisp_edges:
 		var polygons := FaceBoundarySampler.polygons(doc)
 		var colors := FaceBoundarySampler.fill_colors(doc)
-		var canvas_cells := maxi(1, doc.canvas_cells)
-		var bake_cells := clampi(canvas_cells * SDF_BAKE_SUPERSAMPLE, 1, SDF_BAKE_MAX_CELLS)
-		var cell_size := float(canvas_cells) / float(bake_cells)
+		var dims := sdf_bake_dims(doc.canvas_cells)
+		var bake_cells: int = dims["bake_cells"]
+		var cell_size: float = dims["cell_size"]
 		var sdf_img := PolygonSdf.bake(polygons, bake_cells, bake_cells, SDF_SPREAD_CELLS, cell_size)
 		var color_img := PolygonSdf.bake_color(polygons, colors, bake_cells, bake_cells, cell_size)
 		sdf_tex = ImageTexture.create_from_image(sdf_img)
@@ -151,3 +183,14 @@ static func _content_hash(svg: String, shader_src: String, scale: int = 1, crisp
 ## world-svg-pixel units regardless of which scale the row was rendered at.
 static func _pattern_scale(px_per_cell: int, scale: int) -> float:
 	return float(maxi(1, px_per_cell)) / float(maxi(1, scale))
+
+
+## The SDF/color control-texture bake dimension for a given `canvas_cells`, and the matching
+## `cell_size` (PolygonSdf.bake's texel-index -> world-position scale) — shared by this class's own
+## crisp-edges branch and CrispEdgeExport, so the game-exported control textures are baked exactly
+## the same way the Preview dock's own live Crisp toggle already bakes them (see
+## SDF_BAKE_SUPERSAMPLE/SDF_BAKE_MAX_CELLS above for why this isn't just canvas_cells itself).
+static func sdf_bake_dims(canvas_cells: int) -> Dictionary:
+	var cells := maxi(1, canvas_cells)
+	var bake_cells := clampi(cells * SDF_BAKE_SUPERSAMPLE, 1, SDF_BAKE_MAX_CELLS)
+	return {"bake_cells": bake_cells, "cell_size": float(cells) / float(bake_cells)}

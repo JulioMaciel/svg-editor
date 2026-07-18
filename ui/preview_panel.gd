@@ -254,30 +254,9 @@ class _TiledPreview extends Control:
 	## Consequence: strokes/open lines (not modeled by the face-only SDF — v1 scope, see TODO.md)
 	## are simply invisible under Crisp for now, rather than falling back to their old look; that's
 	## an accepted, documented gap, not a silent bug.
-	const _SDF_SHADER_SRC := """
-shader_type canvas_item;
-
-uniform sampler2D sdf_tex : filter_linear;
-uniform sampler2D color_tex : filter_nearest;
-uniform float spread_cells;
-
-void fragment() {
-	vec4 fill = texture(color_tex, UV);
-	float enc = texture(sdf_tex, UV).r;
-	float d = (enc - 0.5) * 2.0 * spread_cells;
-	// fwidth(d) alone is the widest antialiasing band that avoids aliasing; narrowing it (< 1.0)
-	// trades a little of that safety margin for a visibly sharper edge — same 2 texture fetches
-	// either way, zero runtime cost either way, purely a tuning constant. 0.25 is close to the
-	// floor: thin enough to read as crisp, but still a true sub-pixel gradient rather than a hard
-	// step (a literal 0 would reintroduce true aliasing/shimmer on a live, moving/zooming game
-	// view — acceptable for this static preview, not worth it for the shipped shader). Never a
-	// hard cutoff regardless — that already failed once (broken-jaggy look, see DEVLOG
-	// 2026-07-17 (11)); this stays a gradient, just a much snugger one.
-	float aa = max(fwidth(d) * 0.25, 0.0001);
-	float face_coverage = 1.0 - smoothstep(-aa, aa, d);
-	COLOR = vec4(fill.rgb, face_coverage);
-}
-"""
+	##
+	## The GLSL itself lives on GamePreviewRenderer.CRISP_EDGE_SHADER_SRC now, not a local copy — the
+	## game-facing export (CrispEdgeExport) ships the exact same shader text, so the two can't drift.
 
 	var _tex: ImageTexture
 	var _sdf_tex: ImageTexture
@@ -302,7 +281,7 @@ void fragment() {
 			return
 		if _sdf_mat == null:
 			var shader := Shader.new()
-			shader.code = _SDF_SHADER_SRC
+			shader.code = GamePreviewRenderer.CRISP_EDGE_SHADER_SRC
 			_sdf_mat = ShaderMaterial.new()
 			_sdf_mat.shader = shader
 		_sdf_mat.set_shader_parameter("sdf_tex", _sdf_tex)
