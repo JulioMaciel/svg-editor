@@ -18,6 +18,20 @@ record (DEVLOG is append-only) — treat anything describing Shader Tiles as dea
 
 ---
 
+## 2026-07-17 (13) — Preview dock: Crisp — tighter antialiasing band, still zero runtime cost
+
+User confirmed (12)'s fix works, asked for even sharper without hurting (game) runtime performance.
+`fwidth(d)` alone is the widest antialiasing band that avoids aliasing — narrowing it trades a
+little of that margin for visible sharpness, at exactly the same 2 texture fetches + few ALU ops per
+fragment either way (a tuning constant, not an algorithm change), so it's a genuinely free lever for
+the stated goal. `ui/preview_panel.gd`'s `_SDF_SHADER_SRC`: `aa = max(fwidth(d), 0.0001)` ->
+`max(fwidth(d) * 0.6, 0.0001)`. Still a true smooth gradient (not a hard step/threshold — that
+already failed once, see (11)), just a snugger one. Gate: full suite unchanged at 872/872 (pure GLSL
+constant, no testable surface); visual sharpness itself is, as with every pass in this feature,
+EXE-only to verify.
+
+---
+
 ## 2026-07-17 (12) — Preview dock: Crisp's rounded corners — supersample the bake
 
 User tested (11)'s fix: the edge finally read as a clean smooth line with no residual jaggies or

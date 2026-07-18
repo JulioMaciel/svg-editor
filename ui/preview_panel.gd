@@ -265,7 +265,12 @@ void fragment() {
 	vec4 fill = texture(color_tex, UV);
 	float enc = texture(sdf_tex, UV).r;
 	float d = (enc - 0.5) * 2.0 * spread_cells;
-	float aa = max(fwidth(d), 0.0001);
+	// fwidth(d) alone is the widest antialiasing band that avoids aliasing; narrowing it (< 1.0)
+	// trades a little of that safety margin for a visibly sharper edge — same 2 texture
+	// fetches either way, zero runtime cost either way, purely a tuning constant. 0.6 is snug but
+	// still a true gradient, not a hard cutoff (never reintroduces the broken-jaggy look a
+	// step()/threshold edge had — see DEVLOG 2026-07-17 (11)).
+	float aa = max(fwidth(d) * 0.6, 0.0001);
 	float face_coverage = 1.0 - smoothstep(-aa, aa, d);
 	COLOR = vec4(fill.rgb, face_coverage);
 }
