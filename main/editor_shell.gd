@@ -59,17 +59,8 @@ var _root_ui: VBoxContainer  # whole-UI container; its combined min size floors 
 var _status: StatusBar
 var _toolbar: ToolBar
 var _filesystem: FileSystemPanel
-var _variants: VariantsPanel
 var _layers: LayersPanel
-var _palette: PalettePanel
-var _editing_palette_color_id := -1
-var _editing_palette_color_original := Color.WHITE
 var _borders: BordersPanel
-var _tags: TagsPanel
-var _tag_ctl: TagSchemaController  # owns the game-wide TagSchema/its dock + popup — see CLAUDE.md "Variant tags"
-var _tag_assign_popup: TagAssignPopup
-var _editing_tags_canvas_id := -1
-var _editing_doc_tags := false  # true while TagAssignPopup is open for the file's own tags, not a variant's
 var _textures: TexturePanel
 var _reference: ReferencePanel
 var _preview: PreviewDock
@@ -113,7 +104,6 @@ func _ready() -> void:
 	_setup_autosave()
 	_setup_textures()
 	_setup_borders()
-	_setup_tags()
 	_setup_atlas_export()
 	_gradient_baker = GradientBaker.new()
 	_setup_preview()
@@ -132,7 +122,6 @@ func _notification(what: int) -> void:
 		_doc_saver.flush()
 		_tex_ws.flush()
 		_border_ctl.flush()
-		_tag_ctl.flush()
 		get_tree().quit()
 
 
@@ -258,12 +247,6 @@ func _build_ui() -> void:
 	_opacity_popup.opacity_committed.connect(_on_layer_opacity_committed)
 	_opacity_popup.opacity_cancelled.connect(_on_layer_opacity_cancelled)
 
-	_tag_assign_popup = TagAssignPopup.new()
-	add_child(_tag_assign_popup)
-	_tag_assign_popup.value_assigned.connect(_on_tag_value_assigned)
-	_tag_assign_popup.new_value_requested.connect(_on_tag_new_value_requested)
-	_tag_assign_popup.new_key_requested.connect(_on_tag_new_key_requested)
-
 	_shape_picker = ShapePickerPopup.new()
 	add_child(_shape_picker)
 	_shape_picker.shape_chosen.connect(_on_shape_chosen)
@@ -296,7 +279,7 @@ func _build_ui() -> void:
 
 	_atlas_export_dialog = AtlasExportDialog.new()
 	add_child(_atlas_export_dialog)
-	_atlas_export.setup(_atlas_export_dialog, _tex_ws.library, _tag_ctl.schema)
+	_atlas_export.setup(_atlas_export_dialog, _tex_ws.library)
 
 	_canvas.set_selection(_selection)
 	_canvas.cursor_moved.connect(_on_cursor_moved)
@@ -322,18 +305,6 @@ func _build_ui() -> void:
 	_reference.opacity_changed.connect(_on_ref_opacity)
 	_reference.clear_requested.connect(_on_ref_clear)
 	_preview.states_changed.connect(_on_preview_states_changed)
-	_variants.add_requested.connect(_on_canvas_add)
-	_variants.delete_requested.connect(_on_canvas_delete)
-	_variants.select_requested.connect(_on_canvas_select)
-	_variants.rename_requested.connect(_on_canvas_rename)
-	_variants.export_all_requested.connect(_open_atlas_export)
-	_variants.tags_requested.connect(_on_variant_tags_requested)
-	_variants.file_tags_requested.connect(_on_document_tags_requested)
-	_palette.color_selected.connect(_on_palette_color_selected)
-	_palette.swatch_edit_requested.connect(_on_palette_swatch_edit_requested)
-	_palette.rename_requested.connect(_on_palette_rename_requested)
-	_palette.delete_requested.connect(_on_palette_delete_requested)
-	_palette.add_requested.connect(_on_palette_add_requested)
 	_layers.add_requested.connect(_on_layer_add)
 	_layers.delete_requested.connect(_on_layer_delete)
 	_layers.select_requested.connect(_on_layer_select)
@@ -408,15 +379,6 @@ func _build_draw_view() -> HBoxContainer:
 	view.add_child(right)
 	var right_vb := VBoxContainer.new()
 	right.add_child(right_vb)
-	_variants = VariantsPanel.new()
-	_variants.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	right_vb.add_child(DockSection.new("Variants", _variants, false, true))
-	# Tags sits directly under Variants (not in the Textures column, where TagsPanel used to live) —
-	# tag assignment happens via a glyph on a Variants row, so the schema-management panel now lives
-	# right next to where that assignment actually happens. Expanded by default (was collapsed) —
-	# it's now central to the Variants workflow, not a secondary Textures-adjacent panel.
-	_tags = TagsPanel.new()
-	right_vb.add_child(DockSection.new("Tags", _tags, true))
 	_layers = LayersPanel.new()
 	_layers.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right_vb.add_child(DockSection.new("Layers", _layers, true, true))
@@ -438,8 +400,6 @@ func _build_draw_view() -> HBoxContainer:
 	var borders_section := DockSection.new("Borders", _borders, false)
 	_borders.active_name_changed.connect(borders_section.set_subtitle)
 	textures_vb.add_child(borders_section)
-	_palette = PalettePanel.new()
-	textures_vb.add_child(DockSection.new("Palette", _palette, false))
 
 	var preview_dock := _build_dock_column(160)  # floor only — width otherwise auto-fits content
 	view.add_child(preview_dock)
@@ -644,11 +604,6 @@ func _setup_tools() -> void:
 	_recolor = RecolorSession.new(_ctx)
 	_gradient_edit = GradientEditSession.new(_ctx)
 	_border_ctl.setup(_ctx, _borders, self)
-	_tag_ctl.setup(_tags, self)
-	_tag_ctl.key_removed.connect(_on_tag_key_removed)
-	_tag_ctl.key_renamed.connect(_on_tag_key_renamed)
-	_tag_ctl.value_removed.connect(_on_tag_value_removed)
-	_tag_ctl.value_renamed.connect(_on_tag_value_renamed)
 	_tools = ToolController.new(_ctx)
 	_tools.connect_canvas(_canvas)
 	_tools.changed.connect(_refresh_tool_ui)
@@ -683,13 +638,6 @@ func _setup_borders() -> void:
 	_border_ctl = BorderStylesController.new(AUTOSAVE_DELAY_SEC)
 	add_child(_border_ctl)
 	_border_ctl.document_dirtied.connect(func() -> void: _doc_saver.mark_dirty())
-
-
-## Creates the TagSchemaController — it loads the (game-wide, not per-document) tag vocabulary and
-## later (setup) wires the Tags dock + its own value-editor popup. See CLAUDE.md "Variant tags".
-func _setup_tags() -> void:
-	_tag_ctl = TagSchemaController.new(AUTOSAVE_DELAY_SEC)
-	add_child(_tag_ctl)
 
 
 ## Creates the AtlasExportCoordinator — full wiring (the dialog, built by _build_ui) happens later
@@ -756,33 +704,17 @@ func _adopt_document(doc: AssetDocument, path: String) -> void:
 	_selection.clear()
 	_current_path = path
 	_doc_saver.dirty = false
-	_refresh_for_active_canvas()
+	_refresh_for_document()
 	_refresh_filesystem()
 
 
-## Switches which DocumentCanvas is being edited. No CanvasView/tool/panel changes are needed for
-## this — they all read through AssetDocument's forwarding properties (vertices/edges/faces/
-## layers/etc.), which already follow active_canvas_id. Abandons any in-flight drag/line-chain
-## first, since its vertex ids belong to the canvas being left.
-func _switch_canvas(id: int) -> void:
-	if id == _doc.active_canvas_id or not _doc.has_canvas(id):
-		return
-	_selection.clear()
-	_tools.cancel_active()
-	_doc.active_canvas_id = id
-	_refresh_for_active_canvas()
-
-
-## The shared per-canvas UI refresh — run both when a whole new document is adopted and when the
-## active canvas is switched within the same document (see _adopt_document / _switch_canvas).
-func _refresh_for_active_canvas() -> void:
+## The whole-document UI refresh — run whenever a new document is adopted (see _adopt_document).
+func _refresh_for_document() -> void:
 	_sync_mirror_ui()
 	_set_active_layer(_top_layer())
 	_canvas.set_document(_doc)
 	_fit_zoom_to_canvas()
 	_refresh_layers()
-	_refresh_canvases()
-	_refresh_palette()
 	_refresh_status()
 	_refresh_reference()
 	_update_title()
@@ -1317,12 +1249,6 @@ func _on_canvas_middle_clicked(at: Vector2) -> void:
 func _on_popup_color_preview(c: Color) -> void:
 	if _editing_layer_tag_id != -1:
 		return  # a color tag has no live canvas effect — nothing to preview
-	if _editing_palette_color_id != -1:
-		_doc.set_palette_color(_editing_palette_color_id, c)
-		if _ctx.palette_color == _editing_palette_color_id:
-			_ctx.color = c
-		_doc.emit_changed()
-		return
 	if _editing_gradient_stop_idx != -1:
 		var stops := _clone_gradient_stops(_gradient_edit.seed_stops())
 		stops[_editing_gradient_stop_idx].color = c
@@ -1337,15 +1263,6 @@ func _on_recolor_commit(c: Color) -> void:
 		_editing_layer_tag_id = -1
 		_refresh_layers()
 		return
-	if _editing_palette_color_id != -1:
-		_doc.set_palette_color(_editing_palette_color_id, c)
-		if _ctx.palette_color == _editing_palette_color_id:
-			_ctx.color = c
-		_editing_palette_color_id = -1
-		_doc_saver.mark_dirty()
-		_doc.emit_changed()
-		_refresh_palette()
-		return
 	if _editing_gradient_stop_idx != -1:
 		var stops := _clone_gradient_stops(_gradient_edit.seed_stops())
 		stops[_editing_gradient_stop_idx].color = c
@@ -1359,14 +1276,6 @@ func _on_recolor_commit(c: Color) -> void:
 func _on_recolor_cancel() -> void:
 	if _editing_layer_tag_id != -1:
 		_editing_layer_tag_id = -1
-		return
-	if _editing_palette_color_id != -1:
-		_doc.set_palette_color(_editing_palette_color_id, _editing_palette_color_original)
-		if _ctx.palette_color == _editing_palette_color_id:
-			_ctx.color = _editing_palette_color_original
-		_editing_palette_color_id = -1
-		_doc.emit_changed()
-		_refresh_palette()
 		return
 	if _editing_gradient_stop_idx != -1:
 		_gradient_edit.cancel()
@@ -1472,8 +1381,6 @@ func _current_btn() -> int:
 
 func _on_color_changed(c: Color) -> void:
 	_ctx.color = c
-	_ctx.palette_color = -1  # a manually-picked raw color severs the "paint with this palette entry" link
-	_palette.set_active(-1)
 	Settings.set_color(SettingsKeys.SECTION_UI, SettingsKeys.UI_PAINT_COLOR, c)
 	_refresh_color_warning(c)
 
@@ -1484,175 +1391,6 @@ func _refresh_color_warning(c: Color) -> void:
 	var hit: TextureRecipe = _tex_ws.library.recipe_for_color(c)
 	_toolbar.set_color_warning("" if hit == null else
 		"Matches texture “%s” — faces painted with it render textured." % hit.name)
-
-
-func _on_canvas_add() -> void:
-	_ctx.begin_change()
-	var c := _doc.add_canvas()
-	_ctx.end_change()
-	_switch_canvas(c.id)
-
-
-func _on_canvas_delete(id: int) -> void:
-	if _doc.canvases.size() <= 1:
-		return
-	_ctx.begin_change()
-	_doc.remove_canvas(id)
-	_ctx.end_change()
-	_refresh_for_active_canvas()
-
-
-func _on_canvas_select(id: int) -> void:
-	_switch_canvas(id)
-
-
-func _on_canvas_rename(id: int, new_name: String) -> void:
-	if new_name.strip_edges().is_empty():
-		return
-	_doc.rename_canvas(id, new_name)
-	_refresh_canvases()
-
-
-
-
-## Opens TagAssignPopup for `id`'s DocumentCanvas.tags, anchored at `at` — see CLAUDE.md
-## "Variant tags". Passes the file-wide tags as `inherited_tags` so an unset key shows what this
-## variant would inherit by default instead of a bare "(none)".
-func _on_variant_tags_requested(id: int, at: Vector2) -> void:
-	var c := _doc.get_canvas(id)
-	if c == null:
-		return
-	_editing_doc_tags = false
-	_editing_tags_canvas_id = id
-	_tag_assign_popup.edit(_tag_ctl.schema, c.tags, at, _doc.tags)
-
-
-## Opens TagAssignPopup for the whole file's AssetDocument.tags — the defaults every variant
-## inherits unless it sets its own value for the same key. See CLAUDE.md "Variant tags".
-func _on_document_tags_requested(at: Vector2) -> void:
-	_editing_doc_tags = true
-	_editing_tags_canvas_id = -1
-	_tag_assign_popup.edit(_tag_ctl.schema, _doc.tags, at)
-
-
-## A tag-assign dropdown changed — commits immediately to whichever tags dict TagAssignPopup was
-## last opened for (the file's own, or one variant's — see _editing_doc_tags). Metadata edit, not
-## an undo step (same treatment as canvas rename/layer visibility) — mark_dirty() explicitly since
-## AssetDocument.changed only triggers CanvasView's redraw, not autosave.
-func _on_tag_value_assigned(key: String, value: String) -> void:
-	var target: Dictionary
-	if _editing_doc_tags:
-		target = _doc.tags
-	else:
-		var c := _doc.get_canvas(_editing_tags_canvas_id)
-		if c == null:
-			return
-		target = c.tags
-	if value.is_empty():
-		target.erase(key)
-	else:
-		target[key] = value
-	_doc_saver.mark_dirty()
-	_refresh_canvases()
-
-
-## A TagSchema key was deleted — strip it from every canvas's tags so nothing dangles.
-func _on_tag_key_removed(key: String) -> void:
-	_doc.strip_tag_key(key)
-	_doc_saver.mark_dirty()
-	_refresh_canvases()
-
-
-## A TagSchema key was renamed — migrate the assignment on every canvas that used it.
-func _on_tag_key_renamed(old_key: String, new_key: String) -> void:
-	_doc.rename_tag_key(old_key, new_key)
-	_doc_saver.mark_dirty()
-	_refresh_canvases()
-
-
-## A TagSchema value was deleted — clear it from any canvas currently assigned that value.
-func _on_tag_value_removed(key: String, value: String) -> void:
-	_doc.strip_tag_value(key, value)
-	_doc_saver.mark_dirty()
-	_refresh_canvases()
-
-
-## TagAssignPopup's inline "+ New value…" bridge — adds `value` to `key`'s schema, then commits it
-## as the current assignment exactly like a normal dropdown pick, and refreshes the popup in place
-## (no repositioning) so the user never has to leave it. See CLAUDE.md "Variant tags".
-func _on_tag_new_value_requested(key: String, value: String) -> void:
-	if not _tag_ctl.add_value_for_key(key, value):
-		return  # duplicate/empty — TagSchema.add_value's own contract, silently ignored
-	_on_tag_value_assigned(key, value)
-	_tag_assign_popup.refresh()
-
-
-## TagAssignPopup's inline "+ New tag type…" bridge — creates a brand-new schema key (+ optional
-## first value), then commits that value as the current assignment exactly like a normal pill pick,
-## and refreshes the popup in place. See CLAUDE.md "Variant tags".
-func _on_tag_new_key_requested(key: String, value: String) -> void:
-	if not _tag_ctl.add_key_with_value(key, value):
-		return  # empty/duplicate key — TagSchema.add_key's own contract, silently ignored
-	_on_tag_value_assigned(key, value)
-	_tag_assign_popup.refresh()
-
-
-## A TagSchema value was renamed — migrate the assignment on every canvas/file using it (unlike
-## deleting a value, a rename must not orphan existing assignments).
-func _on_tag_value_renamed(key: String, old_value: String, new_value: String) -> void:
-	_doc.rename_tag_value(key, old_value, new_value)
-	_doc_saver.mark_dirty()
-	_refresh_canvases()
-
-
-## A row click sets the active palette color AND applies it to the current face selection in one
-## undo step (mirrors BorderStylesController._on_style_selected, simpler — no BorderApplySession
-## needed, just FaceStore.link_palette_color on every selected face).
-func _on_palette_color_selected(id: int) -> void:
-	_ctx.palette_color = id
-	var e := _doc.palette.get_color(id)
-	if e != null:
-		_ctx.color = e.color
-		_toolbar.set_paint_color(e.color)
-	var faces := _selection.of_kind(SelectionModel.Kind.FACE)
-	if not faces.is_empty() and e != null:
-		_ctx.begin_change()
-		for fid in faces:
-			_doc.faces.link_palette_color(fid, id, e.color)
-		_ctx.end_change()
-	_palette.set_active(id)
-
-
-func _on_palette_swatch_edit_requested(id: int, at: Vector2) -> void:
-	var e := _doc.palette.get_color(id)
-	if e == null:
-		return
-	_editing_palette_color_id = id
-	_editing_palette_color_original = e.color
-	_color_popup.edit(e.color, at)
-
-
-func _on_palette_add_requested() -> void:
-	_ctx.begin_change()
-	_doc.palette.add_color("", _ctx.color)
-	_ctx.end_change()
-	_refresh_palette()
-
-
-func _on_palette_rename_requested(id: int, new_name: String) -> void:
-	if new_name.strip_edges().is_empty():
-		return
-	_doc.palette.rename_color(id, new_name)
-	_refresh_palette()
-
-
-func _on_palette_delete_requested(id: int) -> void:
-	_ctx.begin_change()
-	_doc.remove_palette_color(id)
-	_ctx.end_change()
-	if _ctx.palette_color == id:
-		_ctx.palette_color = -1
-	_refresh_palette()
 
 
 func _on_layer_add() -> void:
@@ -1784,8 +1522,6 @@ func _after_model_change() -> void:
 	if not _doc.layers.has(_active_layer):
 		_set_active_layer(_top_layer())
 	_refresh_layers()
-	_refresh_canvases()
-	_refresh_palette()
 	_refresh_status()
 	_refresh_reference()
 	_update_title()
@@ -1823,14 +1559,6 @@ func _top_layer() -> int:
 
 func _refresh_layers() -> void:
 	_layers.refresh(_doc, _active_layer)
-
-
-func _refresh_canvases() -> void:
-	_variants.refresh(_doc, _doc.active_canvas_id)
-
-
-func _refresh_palette() -> void:
-	_palette.refresh(_doc.palette, _ctx.palette_color)
 
 
 func _refresh_status() -> void:

@@ -43,32 +43,6 @@ func test_flat_paint_sets_fill() -> void:
 	assert_eq(doc.faces.get_face(f).fill, Color.GREEN)
 
 
-func test_flat_paint_links_palette_color_when_active() -> void:
-	var s := _setup()
-	var paint: PaintTool = s["paint"]
-	var doc: AssetDocument = s["doc"]
-	var ctx: ToolContext = s["ctx"]
-	var canvas: CanvasView = s["canvas"]
-	var f := _triangle_face(doc)
-	var wood := doc.palette.add_color("wood", Color.GREEN)
-	ctx.palette_color = wood.id
-	canvas.set_cursor_for_test(Vector2(132, 84))
-	paint.on_pressed(Vector2i(3, 1), false)
-	assert_eq(doc.faces.get_face(f).palette_color_id, wood.id)
-	assert_eq(doc.faces.get_face(f).fill, Color.GREEN)
-
-
-func test_flat_paint_unaffected_when_no_palette_color_active() -> void:
-	var s := _setup()
-	var paint: PaintTool = s["paint"]
-	var doc: AssetDocument = s["doc"]
-	var canvas: CanvasView = s["canvas"]
-	var f := _triangle_face(doc)
-	canvas.set_cursor_for_test(Vector2(132, 84))
-	paint.on_pressed(Vector2i(3, 1), false)
-	assert_eq(doc.faces.get_face(f).palette_color_id, -1)
-
-
 func test_flat_paint_clears_existing_gradient() -> void:
 	var s := _setup()
 	var paint: PaintTool = s["paint"]

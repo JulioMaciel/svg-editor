@@ -40,8 +40,8 @@ func _trash_glyph_r() -> float:
 	return 6.0
 
 
-## Extra width reserved right of the trash column for a subclass's own right-side glyphs/badges
-## (e.g. VariantsPanel's tag chip+dot, TagsPanel's value badges) — 0.0 by default (no reservation).
+## Extra width reserved right of the trash column for a subclass's own right-side glyphs/badges —
+## 0.0 by default (no reservation).
 func _right_reserved_w() -> float:
 	return 0.0
 

@@ -44,34 +44,6 @@ func test_set_fill_clears_existing_gradient() -> void:
 	assert_eq(s.get_face(f).fill, Color.BLUE)
 
 
-func test_set_fill_clears_palette_link() -> void:
-	var s := FaceStore.new()
-	var f := s.add(PackedInt32Array([1, 2, 3]), 0, Color.WHITE)
-	s.link_palette_color(f, 7, Color.RED)
-	s.set_fill(f, Color.BLUE)
-	assert_eq(s.get_face(f).palette_color_id, -1)
-	assert_eq(s.get_face(f).fill, Color.BLUE)
-
-
-func test_link_palette_color_resolves_fill_and_clears_gradient() -> void:
-	var s := FaceStore.new()
-	var f := s.add(PackedInt32Array([1, 2, 3]), 0, Color.WHITE)
-	s.set_gradient(f, FaceGradient.make_default(FaceGradient.Kind.LINEAR, [], Rect2(Vector2.ZERO, Vector2(2, 2))))
-	s.link_palette_color(f, 3, Color.GREEN)
-	assert_eq(s.get_face(f).palette_color_id, 3)
-	assert_eq(s.get_face(f).fill, Color.GREEN)
-	assert_false(s.has_gradient(f))
-
-
-func test_unlink_palette_color_keeps_last_resolved_fill() -> void:
-	var s := FaceStore.new()
-	var f := s.add(PackedInt32Array([1, 2, 3]), 0, Color.WHITE)
-	s.link_palette_color(f, 3, Color.GREEN)
-	s.unlink_palette_color(f)
-	assert_eq(s.get_face(f).palette_color_id, -1)
-	assert_eq(s.get_face(f).fill, Color.GREEN)
-
-
 func test_set_layer_reassigns() -> void:
 	var s := FaceStore.new()
 	var f := s.add(PackedInt32Array([1, 2, 3]), 0, Color.WHITE)

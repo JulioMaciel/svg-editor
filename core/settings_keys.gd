@@ -12,7 +12,6 @@ const SECTION_DEBUG := &"debug"
 const SECTION_INPUT := &"input"               # keyboard bindings; keys are ShortcutActions ids (dynamic)
 const SECTION_TEXTURE := &"texture"
 const SECTION_BORDER := &"border"
-const SECTION_TAGS := &"tags"
 const SECTION_ATLAS := &"atlas"
 
 # --- editor -----------------------------------------------------------------
@@ -54,9 +53,6 @@ const TEXTURE_PANEL_SIZE := &"panel_size"        # int (TexturePanel.Size) — s
 # --- border -------------------------------------------------------------------
 const BORDER_LIBRARY_PATH := &"library_path"     # String — path to the border_styles.json
 
-# --- tags ---------------------------------------------------------------------
-const TAG_SCHEMA_PATH := &"schema_path"          # String — path to the tag_schema.json
-
 # --- atlas ----------------------------------------------------------------------
 const ATLAS_TARGET_DIR := &"target_dir"          # String — output dir for atlas pages + manifest
 const ATLAS_PAGE_SIZE := &"page_size"            # int — max square atlas page dimension, px
@@ -76,7 +72,6 @@ const DEFAULT_PREVIEW_NEAREST_FILTER := false
 const DEFAULT_PREVIEW_CRISP_EDGES := false
 const DEFAULT_TEXTURE_LIBRARY_PATH := "C:/Users/User/Documents/Godot/stronghold/assets/textures/texture_library.json"
 const DEFAULT_BORDER_LIBRARY_PATH := "C:/Users/User/Documents/Godot/stronghold/assets/textures/border_styles.json"
-const DEFAULT_TAG_SCHEMA_PATH := "C:/Users/User/Documents/Godot/stronghold/assets/textures/tag_schema.json"
 const DEFAULT_PREVIEW_ZOOM := 1
 const DEFAULT_PREVIEW_RINGS := 0
 const DEFAULT_PREVIEW_SCALE := 1

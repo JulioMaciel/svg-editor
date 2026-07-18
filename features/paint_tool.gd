@@ -91,11 +91,6 @@ func on_pressed(cell: Vector2i, _additive: bool) -> void:
 	if kind == SelectionModel.Kind.FACE:
 		if ctx.paint_mode == PaintMode.GRADIENT:
 			_paint_gradient(id)
-		elif ctx.palette_color != -1:
-			ctx.begin_change()
-			ctx.doc.faces.link_palette_color(id, ctx.palette_color, ctx.color)
-			ctx.end_change()
-			DebugLog.line("[paint] face f%d linked to palette color %d" % [id, ctx.palette_color])
 		else:
 			ctx.begin_change()
 			ctx.doc.faces.set_fill(id, ctx.color)

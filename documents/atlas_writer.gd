@@ -2,7 +2,7 @@ class_name AtlasWriter
 extends RefCounted
 ## Composes baked per-canvas Images into atlas page Images (pure CPU blit, no RenderingServer
 ## dependency — headless-testable with fabricated stand-in images), then writes them to disk as
-## PNGs. Two separate seams per CanvasExporter/SvgWriter's "pure builder + thin file-IO" split.
+## PNGs. Two separate seams per SvgWriter's "pure builder + thin file-IO" split.
 
 ## Blits each `images[placement.key]` into its packed `placement.rect` on the correct page, then
 ## edge-extends a `padding`px border around it (duplicating the nearest edge pixel outward) so

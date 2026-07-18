@@ -5,6 +5,55 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-18 (18) — Fully removed the Variants feature (multi-canvas + per-entity Palette + tag vocabulary)
+
+The idea (added over 2026-07-02 through 2026-07-07, then the export side folded into Atlas Export
+on 2026-07-06/07) didn't earn its complexity: one project file holding every hand-drawn variant of
+an entity (facing/orientation/equip state), a shared per-entity `Palette`, and a two-level tag
+vocabulary, all just to let the game pick the right exported asset. User's call: the same outcome
+is simpler as separate `.svgart` files sharing a filename prefix (`rock.svgart`/`rock_large.svgart`)
+— no in-app machinery needed at all.
+
+Removed entirely: `documents/document_canvas.gd` (`DocumentCanvas`), `documents/palette.gd`
+(`Palette`), `documents/tag_schema.gd`/`tag_schema_io.gd` (`TagSchema`), `main/tag_schema_controller
+.gd`, `ui/variants_panel.gd`, `ui/palette_panel.gd`, `ui/tags_panel.gd`, `ui/tag_assign_popup.gd`,
+`ui/tag_key_edit_popup.gd`, `documents/canvas_exporter.gd` (`CanvasExporter` — its one surviving
+method, `export_name`, has no meaning once a document is back to exactly one drawing), plus every
+dedicated test file for the above and the one-shot tools that seeded/exported demo variant content
+(`tools/seed_sample_variant_demo.gd`, `tools/export_sample_atlas.gd`, `tools/build_game_assets.gd`,
+`tools/export_game_assets.gd` — their job was done; the real assets they produced, `rock`/`tree`/
+`grass`/`terrain.svgart`, stay).
+
+`AssetDocument` reverted to owning its four SRP stores (`vertices`/`edges`/`faces`/`layers`) plus
+metadata directly — no more `canvases` array/`active_canvas_id`/`add_canvas`/`remove_canvas`/
+`rename_canvas`/`get_canvas`/`wrap_canvas`, no `palette`/`tags` fields, no `set_palette_color`/
+`remove_palette_color`/`strip_tag_key`/`strip_tag_value`/`rename_tag_key`/`rename_tag_value`.
+`FaceData.palette_color_id` and `FaceStore.link_palette_color`/`unlink_palette_color` are gone;
+`FaceStore.set_fill` just clears `gradient` now. `FORMAT_VERSION` bumped to 17. Loading an old file
+is still automatic: `AssetDocument.from_json` keeps one conditional (`d.has("canvases")`) that
+flattens canvas 0 of a FORMAT_VERSION 12-16 file and silently drops any further canvases plus any
+`tags`/`palette` keys (top-level or per-canvas) — per user's explicit choice, no attempt to
+auto-split multi-canvas files into siblings on load. `rock.svgart`/`terrain.svgart` (2 real canvases
+each: small/large, grass/dirt) will lose their second canvas the next time they're opened+saved;
+`sample_variant_demo.svgart` (pure demo content for the now-deleted seed script) was deleted outright
+instead.
+
+Atlas Export followed the same simplification: `AtlasExportDialog` is now a flat per-file checkbox
+list (no per-canvas sub-checkboxes, no tag-filter row); `AtlasExportCoordinator` takes a flat list of
+paths and bakes one SDF+color pair per file, no `TagSchema` dependency; `AtlasManifest` bumped to v3
+— `Entry` dropped `tags`/`variant_name`, and `assets[name]` is now `{source_path, page, rect}`
+directly instead of nesting a `variants` dict (there's only ever one drawing per file now, so the
+extra nesting layer was dead weight). `editor_shell.gd` lost `_switch_canvas`/`_refresh_for_active
+_canvas` (renamed to `_refresh_for_document`, single caller now), the Variants/Tags/Palette dock
+sections, and every handler wiring them.
+
+Updated `CLAUDE.md` (Knowledge base layout, `documents`/`ui`/`main` architecture bullets, Domain
+model's Face/canvas description, the Multi-canvas standing decision reworded into this removal
+note, Atlas Export standing decision, FORMAT_VERSION bullet) and deleted `.claude/docs/VARIANTS.md`
+outright. Trimmed stale `Variants`/`Palette`/tag references out of `ATLAS_EXPORT.md`,
+`PREVIEW_CRISP_EDGES.md`, and two now-dead `TODO.md` entries (curated texture/border shortlist UI,
+bulk multi-canvas tag assignment) whose subjects no longer exist.
+
 ## 2026-07-18 (17) — Fix real-game test: oversized demo instances + unantialiased internal seams
 
 User built refined game-art content (`tools/build_game_assets.gd`: `terrain`/`grass`/`tree`/`rock`,

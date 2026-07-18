@@ -20,7 +20,6 @@ var gradient: FaceGradient = FaceGradient.make_default(FaceGradient.Kind.LINEAR,
 	FaceGradient.Stop.new(0.0, SettingsKeys.DEFAULT_PAINT_COLOR),
 	FaceGradient.Stop.new(1.0, Color(SettingsKeys.DEFAULT_PAINT_COLOR.r, SettingsKeys.DEFAULT_PAINT_COLOR.g, SettingsKeys.DEFAULT_PAINT_COLOR.b, 0.0)),
 ], Rect2())  # "current gradient" template — geometry unused until applied to a face; kind+stops only
-var palette_color: int = -1  # entity Palette.ColorEntry id flat face paints link to (-1: plain color, no link)
 var border_style: int = -1  # BorderStyleLibrary id new edges link to (-1: none)
 var stroke_color: Color = Color.WHITE  # resolved from border_style; kept in sync by the shell
 var width: int = 2  # resolved from border_style; kept in sync by the shell

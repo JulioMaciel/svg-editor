@@ -18,8 +18,8 @@ Two things, sharing the same math:
    clean, smooth, consistently-thin line at *any* zoom, the same effect font/vector renderers get
    from a signed distance field (SDF).
 2. **Atlas Export** (`AtlasExportCoordinator`, DEVLOG (16)) — the *only* game asset export path now
-   (the old flat per-canvas SVG export and flat-baked atlas mode were both retired in favor of this,
-   see "Standing decision" in `../../CLAUDE.md`). Every batch-exported variant gets packed into one
+   (the old flat per-file SVG export and flat-baked atlas mode were both retired in favor of this,
+   see "Standing decision" in `../../CLAUDE.md`). Every batch-exported file gets packed into one
    **shared SDF atlas + one shared color atlas** (not a texture pair per sprite), plus one shared
    `crisp_edges_atlas.gdshader` and one `atlas_manifest.json` — sized so the whole exported world can
    render through a handful of `MultiMeshInstance2D` drawcalls (one per atlas page), not one per
@@ -106,27 +106,27 @@ void fragment() {
 ## Exporting to the game — one shared atlas, one shader, MultiMesh2D-ready
 
 Atlas Export (`main/atlas_export_coordinator.gd`, `AtlasExportCoordinator`) is now the **one** export
-path (DEVLOG (16)) — the old per-canvas flat `SvgExporter`/`CanvasExporter.export_all` disk write and
-the old flat-baked atlas mode (`CanvasBaker`) are both gone. Opened via the toolbar's "Export →"
-button, the Variants dock's "Export All" button, or `Ctrl`+whatever `FILE_EXPORT` is bound to — all
-three now open the same `AtlasExportDialog` (pick files/canvases/tags, page size, target dir).
+path (DEVLOG (16)) — the old per-file flat `SvgExporter` disk write and the old flat-baked atlas mode
+(`CanvasBaker`) are both gone. Opened via the toolbar's "Export →" button or `Ctrl`+whatever
+`FILE_EXPORT` is bound to — both open the same `AtlasExportDialog` (pick files, page size, target dir
+— no per-file sub-selection, one drawing per `.svgart` file).
 
-Per selected canvas: `FaceBoundarySampler.polygons`/`.fill_colors` → `PolygonSdf.bake`/`bake_color`
+Per selected file: `FaceBoundarySampler.polygons`/`.fill_colors` → `PolygonSdf.bake`/`bake_color`
 at `GamePreviewRenderer.sdf_bake_dims(canvas_cells)`'s resolution (the *exact* same resolution the
 Preview dock's own live Crisp toggle bakes at) → one SDF image + one color image, both the same
 size. `AtlasPacker.pack()` runs **once** (pure geometry — it doesn't care what the images contain) to
-place every variant; `AtlasWriter.compose_pages()` runs **twice** against the *same* placements —
+place every asset; `AtlasWriter.compose_pages()` runs **twice** against the *same* placements —
 once for the SDF images, once for the color images — so the two page sets can never drift out of
 geometric alignment with each other. Written to the target dir:
 
 - `atlas_sdf_<n>.png` / `atlas_color_<n>.png` — one pair per page (usually just page 0, unless the
   batch doesn't fit on one page at the chosen page size).
 - `crisp_edges_atlas.gdshader` — one shared copy of `GamePreviewRenderer.CRISP_EDGE_ATLAS_SHADER_SRC`.
-- `atlas_manifest.json` (v2) — `{"version":2, "page_size", "shader", "spread_cells", "sdf_pages":
-  [...], "color_pages": [...], "assets": {"<asset>": {"source_path", "variants": {"<variant>":
-  {"tags", "page", "rect":{"x","y","w","h"}}}}}}`. One `page`/`rect` per variant applies identically
-  to both page sets (see above — same placements). `AtlasManifest.build`/`write` take two parallel
-  `PackedStringArray`s (`sdf_page_files`, `color_page_files`) instead of the old single `page_files`.
+- `atlas_manifest.json` (v3) — `{"version":3, "page_size", "shader", "spread_cells", "sdf_pages":
+  [...], "color_pages": [...], "assets": {"<asset>": {"source_path", "page", "rect":
+  {"x","y","w","h"}}}}`. One `page`/`rect` per asset applies identically to both page sets (see
+  above — same placements). `AtlasManifest.build`/`write` take two parallel `PackedStringArray`s
+  (`sdf_page_files`, `color_page_files`) instead of the old single `page_files`.
 - `textures/textures.gdshader` + `texture_registry.json` — folded in too (what
   `editor_shell._export_textures()` used to do on its own trigger; that trigger is gone, this is the
   one export action now).
@@ -152,7 +152,7 @@ recipe:
   regardless, per the "Standing decision" section above).
 - **Atlas lookup**: `multimesh.set_instance_custom_data(i, Color(rect.position.x / page_size,
   rect.position.y / page_size, rect.size.x / page_size, rect.size.y / page_size))` — from the
-  manifest's `page`/`rect` for that variant. The shader's `vertex()` reads this as `INSTANCE_CUSTOM`
+  manifest's `page`/`rect` for that asset. The shader's `vertex()` reads this as `INSTANCE_CUSTOM`
   and remaps `UV` into that sub-rect before the fragment stage samples it.
 - **Material**: one `ShaderMaterial` (`crisp_edges_atlas.gdshader`) shared by the whole
   `MultiMeshInstance2D`, with `sdf_atlas`/`color_atlas` set to that page's two PNGs and

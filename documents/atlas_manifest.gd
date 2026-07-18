@@ -1,13 +1,12 @@
 class_name AtlasManifest
 extends RefCounted
 ## Pure JSON shape builder + thin writer for atlas_manifest.json — the game-facing manifest for
-## Atlas Export, mapping every exported asset's variants to their baked atlas page + pixel region.
-## Mirrors VariantManifest's {"version":1,"variants":{...}} shape, nested one level deeper since
-## this spans multiple source .svgart files rather than one document's own canvases.
+## Atlas Export, mapping every exported asset (one .svgart file each) to its baked atlas page +
+## pixel region.
 ##
-## v2: each variant now bakes to TWO parallel atlas texture sets — an SDF page and a color page
+## v3: each asset now bakes to TWO parallel atlas texture sets — an SDF page and a color page
 ## (see AtlasExportCoordinator/PolygonSdf/FaceBoundarySampler) — sharing the exact same `page`/
-## `rect` per variant, since both are packed from one AtlasPacker.pack() call and composed via two
+## `rect`, since both are packed from one AtlasPacker.pack() call and composed via two
 ## AtlasWriter.compose_pages() calls fed the same placements. `shader`/`spread_cells` document the
 ## game-facing contract for reconstructing the crisp edge from those two pages — see
 ## .claude/docs/PREVIEW_CRISP_EDGES.md.
@@ -15,17 +14,12 @@ extends RefCounted
 class Entry extends RefCounted:
 	var asset_name: String
 	var source_path: String
-	var variant_name: String
-	var tags: Dictionary
 	var page: int
 	var rect: Rect2i
 
-	func _init(p_asset_name: String, p_source_path: String, p_variant_name: String,
-			p_tags: Dictionary, p_page: int, p_rect: Rect2i) -> void:
+	func _init(p_asset_name: String, p_source_path: String, p_page: int, p_rect: Rect2i) -> void:
 		asset_name = p_asset_name
 		source_path = p_source_path
-		variant_name = p_variant_name
-		tags = p_tags
 		page = p_page
 		rect = p_rect
 
@@ -36,11 +30,8 @@ static func build(entries: Array[Entry], sdf_page_files: PackedStringArray, colo
 		page_size: int, shader_filename: String, spread_cells: float) -> Dictionary:
 	var assets: Dictionary = {}
 	for e in entries:
-		if not assets.has(e.asset_name):
-			assets[e.asset_name] = {"source_path": e.source_path, "variants": {}}
-		var variants: Dictionary = assets[e.asset_name]["variants"]
-		variants[e.variant_name] = {
-			"tags": e.tags.duplicate(),
+		assets[e.asset_name] = {
+			"source_path": e.source_path,
 			"page": e.page,
 			"rect": {"x": e.rect.position.x, "y": e.rect.position.y, "w": e.rect.size.x, "h": e.rect.size.y},
 		}
@@ -51,7 +42,7 @@ static func build(entries: Array[Entry], sdf_page_files: PackedStringArray, colo
 	for p in color_page_files:
 		color_pages.append(p)
 	return {
-		"version": 2,
+		"version": 3,
 		"page_size": page_size,
 		"shader": shader_filename,
 		"spread_cells": spread_cells,

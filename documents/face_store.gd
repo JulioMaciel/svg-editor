@@ -33,34 +33,12 @@ func remove(id: int) -> void:
 	_faces.erase(id)
 
 
-## Sets a flat fill, replacing any gradient and severing any palette-color link — flat paint always
-## fully replaces both.
+## Sets a flat fill, replacing any gradient — flat paint always fully replaces it.
 func set_fill(id: int, c: Color) -> void:
 	var f := get_face(id)
 	if f != null:
 		f.fill = c
 		f.gradient = null
-		f.palette_color_id = -1
-
-
-## Links the face's fill to palette entry `palette_id`, resolving `fill` to `color` now (the entity
-## Palette's current value for that entry) and clearing any gradient — same "flat paint fully
-## replaces" rule as set_fill, just with an id attached so future palette edits keep it in sync
-## (see AssetDocument.set_palette_color).
-func link_palette_color(id: int, palette_id: int, color: Color) -> void:
-	var f := get_face(id)
-	if f != null:
-		f.palette_color_id = palette_id
-		f.fill = color
-		f.gradient = null
-
-
-## Detaches the face from its palette entry, keeping the last resolved `fill` in place (mirrors
-## how detaching a BorderStyle leaves an edge's last resolved stroke unchanged).
-func unlink_palette_color(id: int) -> void:
-	var f := get_face(id)
-	if f != null:
-		f.palette_color_id = -1
 
 
 func set_gradient(id: int, g: FaceGradient) -> void:
