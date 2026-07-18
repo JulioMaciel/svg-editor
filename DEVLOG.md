@@ -18,6 +18,32 @@ record (DEVLOG is append-only) — treat anything describing Shader Tiles as dea
 
 ---
 
+## 2026-07-17 (11) — Preview dock: Crisp's residual jagged pixels — drop the alpha max() fallback
+
+User tested (10)'s color fix: the smooth line showed correctly, but jagged/blocky pixels from the
+old rendering were still visible poking out around it. Root cause: `_TiledPreview`'s shader used
+`max(face_coverage, raw.a)` for final alpha — `raw.a` was meant as a stroke/open-line fallback (see
+(9)'s design note), but thorvg's own antialiasing band is much WIDER, in screen pixels once zoomed,
+than the SDF's ~1-screen-pixel one (fwidth-derived, so it doesn't grow with zoom — that's the whole
+feature). Wherever the old wide band extended past the new tight one, `max()` let the old
+blurry/jagged pixels leak through outside the clean new edge — exactly the "ghost" the user saw.
+
+Fix: alpha is `face_coverage` alone now, no fallback to the original raster's own alpha; `TEXTURE`
+(the original raster) is no longer sampled at all in this shader — `color_tex` supplies RGB,
+`sdf_tex` supplies alpha, done. Traded off: strokes/open lines (not modeled by the face-only SDF)
+are now simply invisible under Crisp, rather than falling back to their old (blurry) look — an
+accepted v1 gap, not a silent bug; TODO.md's existing "extend SDF to strokes/open lines" entry
+updated to describe this accurately instead of the no-longer-true fallback behavior.
+
+Gate: full suite 869/869 (no behavior change in the headless-testable bake functions — this fix is
+entirely inside the shader string, which stays EXE-only to verify by eye, same as every pass before
+it). Three real, distinct bugs found and fixed in this one small feature (blur→jaggy stair-step in
+(8), dark color fringe in (10), residual old-render ghosting in (11)) — each only visible in an
+actual GPU frame, never caught by the headless test suite; worth remembering next time something
+in this class of "runtime shader antialiasing" work looks right on paper.
+
+---
+
 ## 2026-07-17 (10) — Preview dock: Crisp's dark edge fringe — separate hard-nearest color texture
 
 User tested (9)'s live-shader fix: edges finally read as smooth lines (no more jaggies), but a dark

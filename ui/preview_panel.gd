@@ -240,12 +240,20 @@ func _update_label() -> void:
 ## GamePreviewRenderer's own class doc for why a pre-baked version doesn't work).
 class _TiledPreview extends Control:
 	## `color_tex` is a SEPARATE hard-nearest-neighbor "whose fill color wins here" texture
-	## (PolygonSdf.bake_color), not the same texture as `sdf_tex`/`TEXTURE` — sampling color from a
-	## LINEAR- or even NEAREST-filtered read of the original raster right at the edge picks up
-	## near-black from adjacent transparent texels (they're usually stored as (0,0,0,0)), producing a
-	## dark fringe even though the alpha itself is correctly smooth. `color_tex` never blends toward
-	## that — see DEVLOG 2026-07-17 (10). mix() by face_coverage: deep inside uses the clean fill
-	## color, far outside/on a stroke falls back to the original raster's own color+alpha.
+	## (PolygonSdf.bake_color), not the original raster — sampling color from a LINEAR- or even
+	## NEAREST-filtered read of the raster right at the edge picks up near-black from adjacent
+	## transparent texels (they're usually stored as (0,0,0,0)), producing a dark fringe even though
+	## the alpha itself is correctly smooth. `color_tex` never blends toward that — see DEVLOG
+	## 2026-07-17 (10).
+	##
+	## Alpha is `face_coverage` alone now — NOT `max(face_coverage, raw.a)` against the original
+	## raster's own alpha. That max() was meant as a stroke/open-line fallback but backfired: thorvg's
+	## own antialiasing band is much WIDER (in screen pixels, once zoomed) than the SDF's ~1-pixel
+	## one, so wherever the old wide band extended past the new tight one, `max()` let the old
+	## blurry/jagged pixels show through outside the clean new edge — see DEVLOG 2026-07-17 (11).
+	## Consequence: strokes/open lines (not modeled by the face-only SDF — v1 scope, see TODO.md)
+	## are simply invisible under Crisp for now, rather than falling back to their old look; that's
+	## an accepted, documented gap, not a silent bug.
 	const _SDF_SHADER_SRC := """
 shader_type canvas_item;
 
@@ -254,14 +262,12 @@ uniform sampler2D color_tex : filter_nearest;
 uniform float spread_cells;
 
 void fragment() {
-	vec4 raw = texture(TEXTURE, UV);
 	vec4 fill = texture(color_tex, UV);
 	float enc = texture(sdf_tex, UV).r;
 	float d = (enc - 0.5) * 2.0 * spread_cells;
 	float aa = max(fwidth(d), 0.0001);
 	float face_coverage = 1.0 - smoothstep(-aa, aa, d);
-	vec3 rgb = mix(raw.rgb, fill.rgb, face_coverage);
-	COLOR = vec4(rgb, max(face_coverage, raw.a));
+	COLOR = vec4(fill.rgb, face_coverage);
 }
 """
 
