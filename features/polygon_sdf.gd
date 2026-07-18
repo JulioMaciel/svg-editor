@@ -74,12 +74,17 @@ static func nearest_polygon_index(p: Vector2, polygons: Array[PackedVector2Array
 	return best_idx
 
 
-## Bakes a "which face's flat color wins here" control image — hard nearest-neighbor per pixel
-## (never blended/averaged), same width/height/`cell_size` grid as bake(). Deliberately separate
-## from the smooth SDF: GamePreviewRenderer's shader keeps the two apart so the edge can antialias
-## smoothly while the fill still reads as one face's actual color, not a blend toward whatever a
-## transparent/background texel happens to store (the bug this exists to avoid — see DEVLOG
-## 2026-07-17 (10)). Transparent (0,0,0,0) where `polygons` is empty.
+## Bakes a "which face's flat color wins here" control image — hard nearest-neighbor *per baked
+## texel* (never blended/averaged at bake time), same width/height/`cell_size` grid as bake().
+## Deliberately separate from the smooth SDF: GamePreviewRenderer's shader keeps the two apart so
+## the outer edge can antialias smoothly while each face still reads as its own actual color at
+## bake time, not a blend toward whatever a transparent/background texel happens to store (the bug
+## this exists to avoid — see DEVLOG 2026-07-17 (10)). Transparent (0,0,0,0) only where `polygons`
+## is empty — any real asset (at least one face) is fully opaque-colored everywhere, even far
+## outside every face, which is what makes it safe for the *consuming shader* to sample this with
+## bilinear filtering (GamePreviewRenderer's `color_tex`/`color_atlas`, `filter_linear` since DEVLOG
+## (17)) — that only ever blends between two real face colors, never toward transparency, so it
+## smooths the boundary *between* faces of the same asset without risking (10)'s bug recurring.
 static func bake_color(polygons: Array[PackedVector2Array], colors: Array[Color], width: int, height: int, cell_size: float = 1.0) -> Image:
 	var img := Image.create(width, height, false, Image.FORMAT_RGBA8)
 	if polygons.is_empty():

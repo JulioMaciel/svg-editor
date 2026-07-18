@@ -55,7 +55,7 @@ Every dialog/panel/popup in this codebase (`SettingsDialog`, `TagAssignPopup`, `
 # Validate after every change (headless parse check)
 
 ```powershell
-C:\Users\User\Documents\Godot\exe\Godot_v4.6.1-stable_win64.exe --headless --editor --quit
+C:\Users\User\Documents\Godot\exe\Godot_v4.7.1-stable_win64.exe --headless --editor --quit
 ```
 
 **GOTCHA: `--editor --quit` can exit 0 _with_ script parse errors — check stderr, not just exit code.** After adding new `class_name`, run also refreshes `.godot/global_script_class_cache.cfg` (needed before any scene/test referencing that class loads). Parse check necessary, not sufficient — pair with test suite.

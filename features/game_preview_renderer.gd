@@ -51,19 +51,26 @@ const SDF_BAKE_MAX_CELLS := 256
 ## The live SDF-reconstruction shader — canonical copy, so the Preview dock's live draw
 ## (PreviewPanel._TiledPreview) matches the game-facing atlas shader's own reconstruction math
 ## exactly (CRISP_EDGE_ATLAS_SHADER_SRC below reuses the same fragment logic, just with an added
-## per-instance UV remap — see its own doc). Samples `color_tex` (hard nearest-neighbor fill color —
-## see PolygonSdf.bake_color's own doc for why it must never blend toward a transparent texel's
-## black, DEVLOG 2026-07-17 (10)) and `sdf_tex` (smooth analytic distance — PolygonSdf.bake),
-## reconstructing coverage via a screen-space `fwidth`-derived antialiasing band, deliberately
-## narrowed (DEVLOG (13)/(14)) for a visibly sharper edge at the same per-fragment cost. See
-## .claude/docs/PREVIEW_CRISP_EDGES.md for the full history of what was tried and rejected before
-## this. Single-sprite only (UV 0..1 = the whole texture) — NOT what ships to the game; see
-## CRISP_EDGE_ATLAS_SHADER_SRC for the atlas/MultiMesh2D version that actually exports.
+## per-instance UV remap — see its own doc). Samples `color_tex` (PolygonSdf.bake_color — "whose
+## fill color wins here," see its own doc) and `sdf_tex` (smooth analytic distance —
+## PolygonSdf.bake), reconstructing coverage via a screen-space `fwidth`-derived antialiasing band,
+## deliberately narrowed (DEVLOG (13)/(14)) for a visibly sharper edge at the same per-fragment
+## cost. `color_tex` is `filter_linear`, not nearest (DEVLOG (17)) — `bake_color` never leaves a
+## transparent texel when the asset has at least one face (unlike the original raw raster, whose
+## dark-fringe bug (DEVLOG (10)) motivated nearest-filtering in the first place — this is a
+## different texture with a different guarantee), so linear-filtering it is safe, and it smooths
+## the boundary *between two different faces of the same asset* (e.g. a terrain tile's texture
+## patches, a tree's layered canopy blobs) — `sdf_tex` only ever smooths the outer silhouette
+## against transparency, never internal same-asset seams, so without this those looked hard/blocky
+## once real multi-face assets were tested. See .claude/docs/PREVIEW_CRISP_EDGES.md for the full
+## history of what was tried and rejected before this. Single-sprite only (UV 0..1 = the whole
+## texture) — NOT what ships to the game; see CRISP_EDGE_ATLAS_SHADER_SRC for the atlas/MultiMesh2D
+## version that actually exports.
 const CRISP_EDGE_SHADER_SRC := """
 shader_type canvas_item;
 
 uniform sampler2D sdf_tex : filter_linear;
-uniform sampler2D color_tex : filter_nearest;
+uniform sampler2D color_tex : filter_linear;
 uniform float spread_cells;
 
 void fragment() {
@@ -98,7 +105,7 @@ const CRISP_EDGE_ATLAS_SHADER_SRC := """
 shader_type canvas_item;
 
 uniform sampler2D sdf_atlas : filter_linear;
-uniform sampler2D color_atlas : filter_nearest;
+uniform sampler2D color_atlas : filter_linear;
 uniform float spread_cells;
 
 varying vec4 atlas_rect;

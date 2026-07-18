@@ -2,8 +2,8 @@
 
 Per-feature deep-dive doc (see `../../CLAUDE.md`'s "Knowledge base layout" — **read on demand**, only
 when working on this feature; `../../CLAUDE.md` itself keeps just a one-line pointer). This one
-cluster spans **eleven** same-day DEVLOG entries (2026-07-17 (6) through (16)) as the technique went
-through several genuinely wrong attempts before landing — that history is the point of this doc:
+cluster spans **twelve** DEVLOG entries (2026-07-17 (6) through 2026-07-18 (17)) as the technique
+went through several genuinely wrong attempts before landing — that history is the point of this doc:
 read it before touching this code again, so a future pass doesn't re-walk the same dead ends.
 
 ## What it is
@@ -52,7 +52,7 @@ sibling that actually ships, see below — same fragment math, plus a per-instan
 
 ```glsl
 void fragment() {
-    vec4 fill = texture(color_tex, UV);       // hard nearest-neighbor face color, never blended
+    vec4 fill = texture(color_tex, UV);       // bilinear-sampled at display time (DEVLOG (17))
     float enc = texture(sdf_tex, UV).r;        // smooth analytic signed distance, bilinear-sampled
     float d = (enc - 0.5) * 2.0 * spread_cells;
     float aa = max(fwidth(d) * 0.25, 0.0001);   // screen-space AA width, tuned snug (DEVLOG (13)/(14))
@@ -66,16 +66,24 @@ void fragment() {
   `doc.faces`/`doc.edges`/`doc.vertices` directly — not derived from thorvg's raster, which would
   just re-bake the same quantization this feature exists to remove). `filter_linear`, since bilinear
   reconstruction of the distance field is what makes the edge continuous.
-- **`color_tex`** (`PolygonSdf.bake_color`) — a *separate*, hard nearest-neighbor "whose fill color
-  wins here" texture, storing one flat per-face representative color. Deliberately never blended:
-  sampling color from a texel that's linearly (or even just adjacently) blended toward a
-  transparent/background texel's own RGB (usually stored as black) produces a dark fringe right at
-  the edge, even though alpha itself is correct — this was a distinct bug (DEVLOG (10)), found and
-  fixed separately. This is the *exact* split the game's own now-removed Shader Tiles feature used
-  for its metaball blending: "kept apart so the blob boundary can blend softly while the fill still
-  reads as one shape's flat color, never an average of two." `filter_nearest`. **Known limitation**:
-  because it's a flat swatch, a gradient or texture-recipe fill degrades to one representative color
-  under Crisp — see "Fill fidelity" below.
+- **`color_tex`** (`PolygonSdf.bake_color`) — a *separate* "whose fill color wins here" texture,
+  storing one flat per-face representative color, hard nearest-neighbor **at bake time** (never
+  blended/averaged when deciding which face's color a given baked texel gets). This is the *exact*
+  split the game's own now-removed Shader Tiles feature used for its metaball blending: "kept apart
+  so the blob boundary can blend softly while the fill still reads as one shape's flat color, never
+  an average of two." **Known limitation**: because it's a flat swatch, a gradient or texture-recipe
+  fill degrades to one representative color under Crisp — see "Fill fidelity" below.
+  - **Display-time sampling is `filter_linear`, not `filter_nearest` (DEVLOG (17)).** Originally
+    nearest, matching the bake's own hard-nearest logic — but that meant `sdf_tex` only ever
+    antialiases an asset's *outer* silhouette (the union of all its faces); every boundary *between
+    two faces of the same asset* (a terrain patch, a tree's layered canopy, a rock's shading blob)
+    only shows up in `color_tex`, and nearest-filtering it rendered those internal seams raw
+    pixel-blocky — the exact problem this feature exists to fix, just relocated. Switching to
+    `filter_linear` fixes it, and is safe against reintroducing (10)'s dark-fringe bug (which was
+    blending toward a genuinely *transparent* background texel in the old raw-raster path):
+    `bake_color` only returns a fully transparent image when `polygons` is empty for the *whole*
+    bake — any real asset (at least one face) is opaque everywhere in this texture, so linear
+    sampling only ever blends between two real face colors, never toward transparency.
 - **`fwidth(d)`** is the widest antialiasing band that avoids aliasing; the `* 0.25` multiplier trades
   a little of that safety margin for visible sharpness, at the *exact same* per-fragment cost (still
   2 texture fetches + a few ALU ops) — a tuning constant, not an algorithm change, so it's free for
@@ -250,3 +258,8 @@ test** — verified by building the EXE and by the `stronghold` proof scene (DEV
   `stronghold` (still otherwise greenfield) confirming it renders correctly and batches.
 - This doc — all of the above pulled into one place per `../../CLAUDE.md`'s "spin out a per-feature
   doc when several entries turn out to be one isolated cluster" rule.
+- **(17)** — user built real game-art content (terrain/grass/tree/rock) and ran the `stronghold`
+  proof scene themselves; screenshot showed oversized/overlapping instances (the demo scene's own
+  `TILE_SPACING`/`DISPLAY_SCALE`/camera-zoom constants, not a pipeline bug — fixed) and blocky
+  internal same-asset seams (a real pipeline gap: `color_tex`/`color_atlas` switched
+  `filter_nearest` → `filter_linear`, see "Standing decision" above for why that's safe).

@@ -5,6 +5,50 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-18 (17) — Fix real-game test: oversized demo instances + unantialiased internal seams
+
+User built refined game-art content (`tools/build_game_assets.gd`: `terrain`/`grass`/`tree`/`rock`,
+via `TopologyOps.add_polygon_shape` + a seeded `_blob()` irregular-polygon helper) and a matching
+batch exporter (`tools/export_game_assets.gd`, generalizing (16)'s single-file `export_sample_atlas
+.gd` to a fixed list packed into one shared atlas), then ran the real `stronghold` demo scene
+themselves. Screenshot showed two bugs: everything rendered "giant" and overlapping, and edges
+looked blocky/pixelated rather than the crisp diagonal lines the whole feature exists for.
+
+**Bug 1 — demo scene's own scale, not the pipeline.** `crisp_atlas_demo.gd`'s `TILE_SPACING`
+(96px) was smaller than the largest baked instance's on-screen size (terrain: 256px native ×
+`DISPLAY_SCALE` 2.0 = 512px) — neighbors overlapped — compounded by `camera.zoom = Vector2(3,3)`
+(Godot 2D convention: zoom > 1 zooms further IN, not out) on top of the already-oversized grid.
+Fixed: `DISPLAY_SCALE` → 1.0, `TILE_SPACING` → 320 (clears the 256px worst case with margin), and
+camera position/zoom now computed from the actual grid extent (`GRID_COLUMNS × rows ×
+TILE_SPACING`, zoom fixed at 0.5 to view the whole thing) instead of hardcoded guesses.
+
+**Bug 2 — real pipeline gap: internal same-asset seams were never antialiased.** `sdf_tex`/
+`sdf_atlas` (the smooth SDF) only encodes distance to an asset's *outer* silhouette boundary — the
+union of all its faces. Every boundary *between two faces of the same asset* (terrain's texture
+patches, the tree's layered canopy blobs, a rock's shading blob) only ever showed up in
+`color_tex`/`color_atlas`, and that texture was hard `filter_nearest` — so those seams rendered raw
+pixel-blocky at any zoom, exactly like the diagonal-line problem this whole feature was built to
+fix, just relocated to face-interior boundaries instead of the outer edge.
+
+Fix: `color_tex`/`color_atlas` in both `CRISP_EDGE_SHADER_SRC` (Preview dock) and
+`CRISP_EDGE_ATLAS_SHADER_SRC` (shipped atlas shader) switched `filter_nearest` → `filter_linear`.
+Verified safe against recreating (10)'s dark-fringe bug (which was blending toward a genuinely
+*transparent* background texel in the old raw-raster path): `PolygonSdf.bake_color` only ever
+returns fully transparent texels when `polygons` is empty for the whole bake — any real asset (at
+least one face) is opaque everywhere in that texture, so linear sampling only ever blends between
+two real face colors, never toward transparency. `bake_color`'s own algorithm is untouched (still
+hard nearest-neighbor per baked texel, one face wins outright) — only the GPU's *display-time*
+sampling filter changed.
+
+Re-ran `tools/export_game_assets.gd` to regenerate `stronghold/assets/atlas/` with the corrected
+shader (baked textures unchanged, they don't encode the filter mode). Headless smoke-checked the
+demo scene (32 instances, 1 page, no errors); real-game confirmation is the user's next step, not
+verifiable headlessly.
+
+Gate: parse check clean · 867 tests pass · EXE rebuilt.
+
+---
+
 ## 2026-07-17 (16) — Replace per-canvas Crisp export with a shared SDF/color atlas + MultiMesh2D
 
 User rejected (15) outright: "significant implementation error." (15) shipped one texture pair per
