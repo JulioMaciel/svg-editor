@@ -1,4 +1,4 @@
-# This Godot Project — `svg-editor`
+﻿# This Godot Project — `svg-editor`
 
 Standalone **vector SVG editor** for **game art assets**, *stronghold* game (`C:/Users/User/Documents/Godot/stronghold`) — rimworld-like, top-down 2D, grid/tile medieval-magic game. Sibling tool to IDE at `C:/Users/User/Documents/Godot/godot-ide`, same architecture + AI-driven workflow.
 
@@ -21,7 +21,8 @@ Project knowledge split across in-repo, version-controlled files:
   when working on that feature. Current ones: `TEXTURES.md` (procedural node-graph marker-color
   shader), `BORDER_STYLES.md` (named stroke library + dash/cap/join + hand-drawn rendering),
   `GRADIENTS.md` (per-face fill gradients), `VARIANTS.md` (multi-canvas assets + per-entity
-  palette + variant tags), `ATLAS_EXPORT.md` (batch atlas baking). Spin a new one out when a
+  palette + variant tags), `ATLAS_EXPORT.md` (batch atlas baking), `PREVIEW_CRISP_EDGES.md`
+  (Preview dock's live analytic-SDF edge reconstruction). Spin a new one out when a
   Standing decisions entry
   for a single feature grows past a few paragraphs, or (per a 2026-07-17 pass) when several already
   -written entries turn out to be one isolated cluster that's easier to read pulled together.
@@ -248,6 +249,7 @@ complete, independently-authored drawing, never derived or assembled from anothe
   the right exported SVG for real-time state. Full design in `.claude/docs/VARIANTS.md`.
 - **`SettingsDialog` is the single place preferences are edited** (gear button). Grid default cells / export px-per-cell / canvas zoom base (`CanvasView.set_base_cell_px`, on-screen only — independent of export `px_per_cell`) / export target dir / debug-log toggle / curve-handle grid-snap / curved-faces, plus paint color (seeded into the toolbar's swatch at boot via `ToolBar.set_paint_color`, saved on change) all persist via `Settings`. Grid-cell/px-per-cell/curved-faces edits apply to the **currently open** document too, not just future new docs. Theme/palette colors (`ThemeProvider`) are NOT yet Settings-driven — deferred, see `TODO.md`. Stroke width is no longer a `SettingsDialog` concern — it's a `BorderStyle` property, managed via the Borders dock.
 - **Atlas Export** — bakes selected Variants across many `.svgart` files into shared atlas pages + a JSON manifest, for far fewer game drawcalls than one texture per sprite. Full design in `.claude/docs/ATLAS_EXPORT.md`.
+- **Preview dock "Crisp" edges — live analytic-SDF reconstruction, not baked, not a raster threshold.** An optional toggle reconstructs a face's edge from the real vector geometry (not thorvg's raster) via a screen-space `fwidth`-based shader that runs at actual display time, in `PreviewPanel` itself — not pre-baked by `GamePreviewRenderer`, which only supplies two small control textures (a smooth analytic SDF + a separate hard-nearest-neighbor fill-color texture, kept apart deliberately). Three earlier approaches (raster alpha-threshold, SDF baked once and blitted, a raster-alpha coverage fallback) were each tried and rejected for specific, non-obvious reasons — read `.claude/docs/PREVIEW_CRISP_EDGES.md` before revisiting this code, so a future pass doesn't re-walk the same dead ends.
 
 ---
 
