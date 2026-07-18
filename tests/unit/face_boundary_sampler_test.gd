@@ -1,0 +1,98 @@
+extends "res://tests/framework/test_case.gd"
+## FaceBoundarySampler: pure AssetDocument -> polygon-points extraction, no Node/GPU needed.
+
+
+func _doc_with_square(edges := false) -> Dictionary:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 0))
+	var v3 := doc.vertices.add(Vector2i(4, 4))
+	var v4 := doc.vertices.add(Vector2i(0, 4))
+	doc.faces.add(PackedInt32Array([v1, v2, v3, v4]), layer, Color.WHITE)
+	if edges:
+		doc.edges.add(v1, v2, layer, Color.BLACK, 1)
+		doc.edges.add(v2, v3, layer, Color.BLACK, 1)
+		doc.edges.add(v3, v4, layer, Color.BLACK, 1)
+		doc.edges.add(v4, v1, layer, Color.BLACK, 1)
+	return {"doc": doc, "layer": layer, "v": [v1, v2, v3, v4]}
+
+
+func test_polygons_empty_when_no_faces() -> void:
+	var doc := AssetDocument.new()
+	assert_size(FaceBoundarySampler.polygons(doc), 0)
+
+
+func test_polygons_skips_hidden_layer() -> void:
+	var setup := _doc_with_square()
+	var doc: AssetDocument = setup["doc"]
+	doc.layers.set_visible(int(setup["layer"]), false)
+	assert_size(FaceBoundarySampler.polygons(doc), 0)
+
+
+func test_square_face_with_no_edges_falls_back_to_straight_segments() -> void:
+	var setup := _doc_with_square()
+	var doc: AssetDocument = setup["doc"]
+	var polys := FaceBoundarySampler.polygons(doc)
+	assert_size(polys, 1)
+	assert_eq(polys[0], PackedVector2Array([Vector2(0, 0), Vector2(4, 0), Vector2(4, 4), Vector2(0, 4)]))
+
+
+func test_square_face_with_straight_edges_matches_vertex_positions() -> void:
+	var setup := _doc_with_square(true)
+	var doc: AssetDocument = setup["doc"]
+	var polys := FaceBoundarySampler.polygons(doc)
+	assert_size(polys, 1)
+	assert_eq(polys[0], PackedVector2Array([Vector2(0, 0), Vector2(4, 0), Vector2(4, 4), Vector2(0, 4)]))
+
+
+func test_no_duplicate_closing_point() -> void:
+	var setup := _doc_with_square()
+	var doc: AssetDocument = setup["doc"]
+	var poly: PackedVector2Array = FaceBoundarySampler.polygons(doc)[0]
+	assert_eq(poly.size(), 4)
+
+
+func test_curved_edge_bulges_the_polygon() -> void:
+	var setup := _doc_with_square(true)
+	var doc: AssetDocument = setup["doc"]
+	var v: Array = setup["v"]
+	var layer: int = setup["layer"]
+	var eid := doc.edges.find_between(v[0], v[1])
+	var e := doc.edges.get_edge(eid)
+	e.curve = EdgeData.CurveKind.QUAD
+	e.cp1 = Vector2(0, -1)  # bows the (0,0)-(4,0) side outward (upward)
+	var poly: PackedVector2Array = FaceBoundarySampler.polygons(doc)[0]
+	# More than the 4 corner points now — the bowed side contributed intermediate samples.
+	assert_gt(poly.size(), 4)
+	# t=0.5 on a QUAD with control (2,-1): De Casteljau gives (2,-0.5), not the raw control point
+	# itself (that's only ON the curve for a degenerate straight control) — should appear among the
+	# samples (CURVE_STEPS=12 divides evenly, so t=0.5 lands exactly on a sample).
+	var found_bulge := false
+	for p in poly:
+		if p.distance_to(Vector2(2, -0.5)) < 0.01:
+			found_bulge = true
+	assert_true(found_bulge)
+
+
+func test_curved_edge_walked_backwards_still_bulges_correctly() -> void:
+	# Same as above, but the curved edge is created b->a while the face loop walks a->b in the
+	# OTHER direction (loop order v4,v3,v2,v1) — exercises the "va != e.a, reverse the sample"
+	# branch instead of the canonical-direction one.
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 0))
+	var v3 := doc.vertices.add(Vector2i(4, 4))
+	var v4 := doc.vertices.add(Vector2i(0, 4))
+	doc.faces.add(PackedInt32Array([v4, v3, v2, v1]), layer, Color.WHITE)
+	var eid := doc.edges.add(v1, v2, layer, Color.BLACK, 1)  # edge's own a=v1, b=v2
+	var e := doc.edges.get_edge(eid)
+	e.curve = EdgeData.CurveKind.QUAD
+	e.cp1 = Vector2(0, -1)
+	var poly: PackedVector2Array = FaceBoundarySampler.polygons(doc)[0]
+	var found_bulge := false
+	for p in poly:
+		if p.distance_to(Vector2(2, -0.5)) < 0.01:
+			found_bulge = true
+	assert_true(found_bulge)

@@ -1,0 +1,55 @@
+class_name PolygonSdf
+extends RefCounted
+## Pure analytic signed-distance-field math over a set of closed polygons (grid-cell space) —
+## negative inside, positive outside, magnitude = distance to the nearest boundary segment. Used to
+## bake a small control texture GamePreviewRenderer's crisp-edges shader pass samples at runtime
+## (same "bake at author/export time, thin generic shader at runtime" split every other
+## GLSL-backed feature here uses — TextureRecipe/BorderStyle/ShaderCodegen). Reuses Godot's own
+## Geometry2D.is_point_in_polygon/get_closest_point_to_segment rather than re-deriving
+## point-in-polygon/point-to-segment math by hand.
+##
+## Analytic (from the real face-boundary geometry, via FaceBoundarySampler) rather than derived
+## from a rasterized coverage mask — a raster-derived field would just re-bake the same pixel-grid
+## quantization the whole feature exists to get rid of.
+
+## Signed distance from `p` to a single closed polygon: negative inside, positive outside,
+## magnitude = distance to the nearest edge segment. `poly` needs >= 2 points; a degenerate
+## (<2-point) polygon can't bound anything, so it contributes no influence (+INF, never wins a min).
+static func polygon_signed_distance(p: Vector2, poly: PackedVector2Array) -> float:
+	var n := poly.size()
+	if n < 2:
+		return INF
+	var best := INF
+	for i in n:
+		var a := poly[i]
+		var b := poly[(i + 1) % n]
+		var closest: Vector2 = Geometry2D.get_closest_point_to_segment(p, a, b)
+		best = minf(best, p.distance_to(closest))
+	var sign := -1.0 if Geometry2D.is_point_in_polygon(p, poly) else 1.0
+	return best * sign
+
+
+## Signed distance to the union of `polygons` — min() over each polygon's own signed distance is
+## the exact union SDF (the "most inside, or least outside" polygon wins at every point).
+static func union_signed_distance(p: Vector2, polygons: Array[PackedVector2Array]) -> float:
+	var best := INF
+	for poly in polygons:
+		best = minf(best, polygon_signed_distance(p, poly))
+	return best
+
+
+## Bakes `polygons` (grid-cell space) into a `width`x`height` control image, one texel per cell,
+## sampled at each cell's center. Distance is clamped to +/-`spread_cells` and encoded to 0..1 (0.5
+## = the boundary itself) — GamePreviewRenderer's shader decodes it back to a signed distance in
+## the same cell units and reconstructs a screen-space-consistent antialiased edge via fwidth, so
+## `spread_cells` only needs enough headroom to avoid clipping right at the boundary, not to cover
+## the whole shape.
+static func bake(polygons: Array[PackedVector2Array], width: int, height: int, spread_cells: float) -> Image:
+	var img := Image.create(width, height, false, Image.FORMAT_RGBA8)
+	for y in height:
+		for x in width:
+			var p := Vector2(x + 0.5, y + 0.5)
+			var d := union_signed_distance(p, polygons)
+			var enc := clampf(d / spread_cells * 0.5 + 0.5, 0.0, 1.0)
+			img.set_pixel(x, y, Color(enc, enc, enc, 1.0))
+	return img

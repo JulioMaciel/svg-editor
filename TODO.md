@@ -15,6 +15,13 @@ Not started until explicitly discussed and planned. See `CLAUDE.md` for standing
   checklist popup toggling membership, plus an optional filter param on `TexturePanel.refresh`/
   `BordersPanel.refresh` for the Draw workspace (the Textures *workspace*'s node-graph editor should
   keep showing everything, since recipe authoring is still game-wide).
+- **Extend the Preview dock's SDF crisp-edges pass to strokes/open lines.** `PolygonSdf`/
+  `FaceBoundarySampler` (see `DEVLOG.md` 2026-07-17 (8)) only model *face fills* — a stroked edge or
+  a standalone open line (Line tool) falls back to its original, unrefined raster alpha
+  (`max(sdf_coverage, original_alpha)` in `GamePreviewRenderer`'s shader). Would need a
+  width-aware per-edge distance (distance-to-centerline vs. `edge.width/2`, not just inside/outside
+  a closed loop) composited with the face SDF, not just a straight extension of the current
+  point-in-polygon math.
 - **Bulk/multi-canvas tag assignment.** Deferred during the 2026-07-07 Tags UX redesign (see
   `CLAUDE.md` "Variant tags") — `VariantsPanel` has no multi-select machinery at all today (single
   `_active_id`, no ctrl/shift range/toggle selection), and building real multi-select is a

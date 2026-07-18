@@ -8,26 +8,41 @@ extends Node
 ## time is inspectable). Each rendered raster — only if the library has any recipes — is re-run
 ## through ShaderCodegen.library_shader (the same marker-substitution shader the game ships) via an
 ## offscreen SubViewport, mirroring TextureBaker's bake lifecycle. Optionally (crisp_edges) a second
-## such pass runs a hard alpha-threshold shader afterward, collapsing thorvg's antialiased edge
-## coverage to binary in/out so diagonal/curved edges read as a clean stair-step instead of a blur
-## under nearest-filter zoom (same crispness class axis-aligned edges already have for free). A
-## debounce Timer collapses bursts of document edits into one render pass (one image per requested
-## scale); `rendered` fires once per scale as each frame lands.
+## such pass reconstructs face-fill edges from an analytic signed-distance field (PolygonSdf, baked
+## from the real boundary geometry via FaceBoundarySampler — not derived from thorvg's raster) so
+## diagonal/curved edges read as a clean, smooth line at any zoom instead of thorvg's blur or a
+## naive alpha-threshold's broken/jagged stair-step (both tried and rejected first, see DEVLOG
+## 2026-07-17 (6)/(8)). A debounce Timer collapses bursts of document edits into one render pass
+## (one image per requested scale); `rendered` fires once per scale as each frame lands.
 
 signal rendered(scale: int, texture: ImageTexture)
 
 const DEBOUNCE_SEC := 0.25
 
-## Hard alpha-threshold post-process: collapses antialiased edge coverage to fully in/out at the 50%
-## line. Plain content-independent canvas_item shader — the real fix belongs in stronghold (this app
-## never builds the game); prototyped here so the Preview dock can show the technique before it's
-## handed off, same GLSL copy-paste-ready either way.
-const _CRISP_SHADER_SRC := """
+## How far (in grid cells) PolygonSdf.bake clamps/encodes distance — only needs headroom around the
+## boundary itself, not the whole shape; the actual antialiasing width is screen-space-derived
+## (fwidth) at runtime, independent of this.
+const _SDF_SPREAD_CELLS := 1.0
+
+## Reconstructs a crisp, smooth edge from an analytic SDF texture (`sdf_tex`, baked by
+## PolygonSdf.bake — 0.5 = the boundary, spread_cells = the encoded distance range). `fwidth(d)`
+## gives the antialiasing width in screen space, so the edge stays exactly ~1 screen pixel wide
+## (never blurry, never jagged) at any zoom — the standard SDF-vector/SDF-font technique. Coverage
+## falls back to max() with the original raster alpha so strokes/open lines (not modeled by the
+## face-only SDF — v1 scope) keep their existing look instead of vanishing under this pass.
+const _SDF_SHADER_SRC := """
 shader_type canvas_item;
+
+uniform sampler2D sdf_tex : filter_linear;
+uniform float spread_cells;
 
 void fragment() {
 	vec4 c = texture(TEXTURE, UV);
-	COLOR = vec4(c.rgb, step(0.5, c.a));
+	float enc = texture(sdf_tex, UV).r;
+	float d = (enc - 0.5) * 2.0 * spread_cells;
+	float aa = max(fwidth(d), 0.0001);
+	float face_coverage = 1.0 - smoothstep(-aa, aa, d);
+	COLOR = vec4(c.rgb, max(face_coverage, c.a));
 }
 """
 
@@ -75,7 +90,7 @@ func _on_timeout() -> void:
 ## The actual render at one scale. A library with no recipes and crisp_edges off resolves
 ## synchronously — the raw raster already *is* the game frame, no GPU round trip needed. Otherwise
 ## one GPU pass runs the marker-substitution shader (same as the game's import-time shader), and/or
-## one more runs the crisp-edges threshold shader, chained in that order.
+## one more reconstructs face edges from a baked SDF, chained in that order.
 func _render(doc: AssetDocument, library: TextureLibrary, scale: int = 1, crisp_edges: bool = false) -> void:
 	var svg := SvgExporter.to_svg(doc)
 	var shader_src := ShaderCodegen.library_shader(library) if library.size() > 0 else ""
@@ -94,8 +109,18 @@ func _render(doc: AssetDocument, library: TextureLibrary, scale: int = 1, crisp_
 	if library.size() > 0:
 		img = await _run_shader_pass(img, shader_src, {"pattern_scale": _pattern_scale(doc.px_per_cell, scale)})
 	if crisp_edges:
-		img = await _run_shader_pass(img, _CRISP_SHADER_SRC, {})
+		img = await _run_sdf_pass(doc, img)
 	rendered.emit(scale, ImageTexture.create_from_image(img))
+
+
+## Bakes the doc's face-boundary SDF (native cell resolution — cheap regardless of preview scale;
+## the shader's bilinear sdf_tex sampling + fwidth reconstruct a clean edge at any zoom from it) and
+## runs the crisp-edges shader pass against it.
+func _run_sdf_pass(doc: AssetDocument, img: Image) -> Image:
+	var polygons := FaceBoundarySampler.polygons(doc)
+	var sdf_img := PolygonSdf.bake(polygons, maxi(1, doc.canvas_cells), maxi(1, doc.canvas_cells), _SDF_SPREAD_CELLS)
+	var sdf_tex := ImageTexture.create_from_image(sdf_img)
+	return await _run_shader_pass(img, _SDF_SHADER_SRC, {"sdf_tex": sdf_tex, "spread_cells": _SDF_SPREAD_CELLS})
 
 
 ## Runs `img` through one offscreen shader pass, returning the rendered result. Shared by the

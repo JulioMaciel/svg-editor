@@ -74,7 +74,7 @@ var _textures: TexturePanel
 var _reference: ReferencePanel
 var _preview: PreviewDock
 var _preview_renderer: GamePreviewRenderer
-var _preview_crisp := false  # hard alpha-threshold pass toggle, see preview_crisp_cb
+var _preview_crisp := false  # SDF-reconstructed crisp-edges pass toggle, see preview_crisp_cb
 var _tex_ws: TextureWorkspace  # owns the texture library/baker/graph-editing + both recipe docks
 var _border_ctl: BorderStylesController  # owns the border-style library/editing + the Borders dock
 var _atlas_export: AtlasExportCoordinator  # owns the Atlas Export batch pipeline + its dialog
@@ -462,13 +462,14 @@ func _build_draw_view() -> HBoxContainer:
 
 	# Nearest-neighbor toggle for the preview tiles (default: linear, matching Godot's own filter) —
 	# a display-only preference, not per-document, so it lives in Settings' ui section like
-	# UI_TILE_GRID_ENABLED rather than riding doc.preview_states. Forced on + disabled while Crisp
-	# (below) is enabled — Crisp's alpha-threshold pass is only visible under nearest sampling; under
-	# linear, zooming re-blurs even a perfectly binary edge, so the two aren't meaningfully
-	# independent (see DEVLOG 2026-07-17 (7)).
+	# UI_TILE_GRID_ENABLED rather than riding doc.preview_states. No longer coupled to Crisp (below):
+	# that was true only for the rejected alpha-threshold approach (crisp pixel data still needs
+	# nearest display sampling to actually show as crisp); the SDF-based replacement wants the
+	# opposite — its whole point is a smooth line under LINEAR zoom, so forcing nearest here would
+	# undo it (see DEVLOG 2026-07-17 (8)).
 	var preview_nearest_cb := CheckBox.new()
 	preview_nearest_cb.focus_mode = Control.FOCUS_NONE
-	preview_nearest_cb.tooltip_text = "Nearest-neighbor sampling (crisp pixels) instead of linear (smooth) — forced on while Crisp is enabled"
+	preview_nearest_cb.tooltip_text = "Nearest-neighbor sampling (crisp pixels) instead of linear (smooth)"
 	preview_nearest_cb.button_pressed = Settings.get_bool(SettingsKeys.SECTION_UI,
 		SettingsKeys.UI_PREVIEW_NEAREST_FILTER, SettingsKeys.DEFAULT_PREVIEW_NEAREST_FILTER)
 	_preview.set_nearest_filter(preview_nearest_cb.button_pressed)
@@ -477,38 +478,24 @@ func _build_draw_view() -> HBoxContainer:
 		_preview.set_nearest_filter(on))
 	preview_section.add_header_control(preview_nearest_cb)
 
-	# Crisp-edges toggle: hard alpha-threshold shader pass (GamePreviewRenderer._CRISP_SHADER_SRC)
-	# so diagonal/curved edges read as a clean binary stair-step instead of thorvg's antialiased blur
-	# under nearest-filter zoom — same crispness class straight edges already have for free. Same
-	# Settings-persisted-bool wiring as preview_nearest_cb above; a plain content-independent shader,
-	# the real fix belongs in stronghold (this app never builds the game) — prototyped here first.
-	# Given text (unlike preview_nearest_cb, which had no text as the sole header control) so the two
-	# checkboxes read distinctly now that there are two.
+	# Crisp-edges toggle: bakes an analytic face-boundary SDF (PolygonSdf/FaceBoundarySampler) and
+	# reconstructs edges from it in GamePreviewRenderer's shader pass — a smooth, screen-space-
+	# consistent antialiased line at any zoom, not a blur and not a jagged stair-step. Leave "Nearest
+	# filter" OFF (linear) to actually see the smooth-line effect when zoomed — that's this feature's
+	# whole point, unlike the old rejected threshold approach. Given text (unlike preview_nearest_cb,
+	# which had no text as the sole header control) so the two checkboxes read distinctly.
 	var preview_crisp_cb := CheckBox.new()
 	preview_crisp_cb.focus_mode = Control.FOCUS_NONE
 	preview_crisp_cb.text = "Crisp"
-	preview_crisp_cb.tooltip_text = "Hard alpha-threshold edges (no antialiasing blur) — previews the runtime crisp-edge shader technique"
+	preview_crisp_cb.tooltip_text = "Smooth SDF-reconstructed face edges (no blur, no jaggies) — best viewed with Nearest filter OFF"
 	preview_crisp_cb.button_pressed = Settings.get_bool(SettingsKeys.SECTION_UI,
 		SettingsKeys.UI_PREVIEW_CRISP_EDGES, SettingsKeys.DEFAULT_PREVIEW_CRISP_EDGES)
 	_preview_crisp = preview_crisp_cb.button_pressed
 	preview_crisp_cb.toggled.connect(func(on: bool) -> void:
 		Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_PREVIEW_CRISP_EDGES, on)
 		_preview_crisp = on
-		if on:
-			preview_nearest_cb.disabled = true
-			preview_nearest_cb.button_pressed = true  # emits toggled -> writes Settings + _preview.set_nearest_filter
-		else:
-			preview_nearest_cb.disabled = false
 		_request_preview())
 	preview_section.add_header_control(preview_crisp_cb)
-
-	# Crisp may have been left on from a previous session — apply the same force-nearest-on state
-	# the toggled handler above would, without re-triggering a redundant preview render at boot.
-	if _preview_crisp:
-		preview_nearest_cb.disabled = true
-		preview_nearest_cb.button_pressed = true
-		Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_PREVIEW_NEAREST_FILTER, true)
-		_preview.set_nearest_filter(true)
 
 	return view
 

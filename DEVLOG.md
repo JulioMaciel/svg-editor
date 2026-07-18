@@ -18,6 +18,58 @@ record (DEVLOG is append-only) — treat anything describing Shader Tiles as dea
 
 ---
 
+## 2026-07-17 (8) — Preview dock: Crisp rebuilt as an analytic SDF pass
+
+User tested (7)'s forced-Nearest alpha-threshold approach and rejected it outright: at 16×16 the
+binarized diagonal came out as a noisy, uneven notch pattern, not a clean line ("real lines, not
+pixels because they break the lines"). Root cause: a naive per-pixel 50%-coverage cutoff can't
+approximate a diagonal well at a handful of source pixels — no threshold tuning fixes that without
+real line-rasterization, and thresholding is fundamentally the wrong tool for "smooth line," not
+just under-tuned.
+
+Rebuilt the crisp-edges pass around the standard SDF-vector/SDF-font technique instead: bake an
+*analytic* signed distance field from the actual face-boundary geometry (not derived from thorvg's
+raster at all, so it doesn't re-inherit the raster's own quantization), then reconstruct the edge in
+the fragment shader via `fwidth`-based `smoothstep` — a screen-space-derivative antialiasing width,
+so the edge stays a clean ~1-screen-pixel-wide line at *any* zoom, never blurry, never jagged.
+
+- `features/face_boundary_sampler.gd` (new, `FaceBoundarySampler`) — pure `AssetDocument` -> one
+  closed polygon (grid-cell space) per visible face, walking each loop side via the same
+  `doc.edges.find_between` + `EdgeData.sample` idiom `SvgExporter._curved_face_svg` uses to build a
+  curved boundary `<path>`, but emitting raw points instead of SVG commands. `EdgeData.sample`
+  always expects canonical a/b order (curve handles are endpoint-anchored), so a loop side walked
+  backwards samples canonically and reverses the point list after — tracing the same curve
+  tail-first is enough for a flat point set, no need to re-derive the backwards curve the way
+  `oriented_svg_tail` does for path-command emission.
+- `features/polygon_sdf.gd` (new, `PolygonSdf`) — analytic signed distance to a polygon (negative
+  inside), built on `Geometry2D.is_point_in_polygon`/`get_closest_point_to_segment` rather than
+  hand-rolled point-in-polygon/point-to-segment math; a union of several faces' own SDFs is just
+  `min()` across each face's *own* signed distance (the exact union SDF, not an approximation).
+  `bake()` rasterizes this into a small control image at the doc's native `canvas_cells` resolution
+  *regardless of requested preview scale* — cheap, and the shader's bilinear `sdf_tex` sampling +
+  `fwidth` reconstruct a clean edge at any zoom from that one small bake, so cost never scales with
+  how far a preview row is zoomed.
+- `features/game_preview_renderer.gd` — `_CRISP_SHADER_SRC` (threshold) replaced by
+  `_SDF_SHADER_SRC` (SDF reconstruction, `uniform sampler2D sdf_tex : filter_linear` — an explicit
+  per-uniform filter override, since `_rect`'s own `texture_filter` is NEAREST for the main
+  `TEXTURE`/raster sampler and SDF reconstruction specifically needs bilinear-filtered distance
+  samples). `_render`'s crisp branch now calls new `_run_sdf_pass` (bakes via
+  `FaceBoundarySampler`/`PolygonSdf`, then runs the shared `_run_shader_pass` helper) instead of
+  passing the raw raster through a threshold. Coverage falls back to `max(sdf_coverage,
+  original_alpha)` so strokes/open lines — not modeled by this face-only SDF, v1 scope, see
+  `TODO.md` candidate — keep their existing (unchanged) look instead of vanishing under the pass.
+- `main/editor_shell.gd` — **reverted** (7)'s force-Nearest-on coupling: that was only true for the
+  now-rejected threshold approach (binary pixel data needs nearest sampling to read as crisp at
+  all). The SDF replacement wants the opposite — its whole value is a smooth line under *linear*
+  zoom, so forcing Nearest on would undo it. The two checkboxes are independent again; tooltips
+  updated to say what each actually does.
+
+Gate: full suite green, `polygon_sdf_test.gd`/`face_boundary_sampler_test.gd` (new, fully
+headless-testable pure geometry) plus the existing hash test; the GPU shader pass itself is, like
+the recipe-shader path before it, EXE-only to verify visually.
+
+---
+
 ## 2026-07-17 (7) — Preview dock: Crisp forces Nearest filter on
 
 User tested (6)'s "Crisp" toggle and reported the diagonal edge still looked blurry, with a

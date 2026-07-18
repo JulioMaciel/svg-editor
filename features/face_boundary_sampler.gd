@@ -1,0 +1,71 @@
+class_name FaceBoundarySampler
+extends RefCounted
+## Pure AssetDocument -> closed polygon polylines, grid-cell space, one per visible face across
+## every visible layer. Mirrors SvgExporter's loop-walking (same doc.edges.find_between +
+## EdgeData.sample idiom used to build the "<path>" boundary for a curved face) but emits raw
+## points instead of an SVG string, for PolygonSdf to run distance math directly against. Mirrored
+## (slave-side) faces need no special handling here — TopologyOps.mirror_across_axis writes real
+## vertex/edge/face data for the slave half, not a render-time reflection, so walking doc.faces
+## directly already sees it.
+
+const CURVE_STEPS := 12
+
+## One polygon per visible face, in document order. A loop side with no matching edge (shouldn't
+## happen for app-authored shapes) falls back to a straight segment, mirroring
+## SvgExporter._curved_face_svg's own defensive fallback.
+static func polygons(doc: AssetDocument) -> Array[PackedVector2Array]:
+	var out: Array[PackedVector2Array] = []
+	for layer_id in doc.layers.order():
+		var layer := doc.layers.get_layer(layer_id)
+		if layer == null or not layer.visible:
+			continue
+		for fid in doc.faces.ids_in_layer(layer_id):
+			out.append(_face_polygon(doc, doc.faces.get_face(fid)))
+	return out
+
+
+static func _face_polygon(doc: AssetDocument, f: FaceData) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	var n := f.loop.size()
+	for i in n:
+		var va := int(f.loop[i])
+		var vb := int(f.loop[(i + 1) % n])
+		var seg := _edge_segment(doc, va, vb)
+		for j in seg.size():
+			if i > 0 and j == 0:
+				continue  # shared with the previous segment's last point
+			pts.append(seg[j])
+	# The final segment's last point closes the loop back onto pts[0] — callers (Geometry2D,
+	# PolygonSdf) already treat the point list as implicitly closed, so drop the duplicate.
+	if pts.size() > 1 and pts[0] == pts[pts.size() - 1]:
+		pts.resize(pts.size() - 1)
+	return pts
+
+
+## Sample of the edge between `va`/`vb`, in loop-walk order. EdgeData.sample always expects its
+## `pa`/`pb` args in the edge's own canonical a/b order (curve handles are anchored per-endpoint) —
+## so this samples canonically and reverses the point list afterward when the loop walks it
+## backwards, rather than trying to re-derive a backwards curve (a plain array reversal traces the
+## exact same geometry, just listed tail-first, which is all a flat point set needs).
+static func _edge_segment(doc: AssetDocument, va: int, vb: int) -> PackedVector2Array:
+	var pa := Vector2(doc.vertices.get_pos(va))
+	var pb := Vector2(doc.vertices.get_pos(vb))
+	var eid := doc.edges.find_between(va, vb)
+	if eid == -1:
+		return PackedVector2Array([pa, pb])
+	var e := doc.edges.get_edge(eid)
+	var e_pa := Vector2(doc.vertices.get_pos(e.a))
+	var e_pb := Vector2(doc.vertices.get_pos(e.b))
+	var seg := e.sample(e_pa, e_pb, CURVE_STEPS)
+	if va != e.a:
+		seg = _reversed(seg)
+	return seg
+
+
+static func _reversed(pts: PackedVector2Array) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	out.resize(pts.size())
+	var n := pts.size()
+	for i in n:
+		out[i] = pts[n - 1 - i]
+	return out
