@@ -5,6 +5,37 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-18 (21) — Fix: View Options panel crashed the exported EXE on startup
+
+User reported the just-built app wouldn't start at all after (20) below. Headless parse check and
+the full test suite (760/760) were both green, which is exactly why this slipped through — neither
+exercises the real boot path where the bug lived.
+
+Root cause: `ViewOptionsPanel` built its buttons in `_ready()`, then `editor_shell._build_draw_view()`
+called `_view_options.set_state(...)` on it synchronously, still during the shell's own off-tree UI
+assembly — the whole `HBoxContainer` subtree `_build_draw_view()`/`_build_ui()` constructs isn't
+attached to the live SceneTree until those methods return, so `_ready()` hadn't fired yet and
+`_buttons` was still empty. `set_state()` indexed the empty Dictionary and threw `SCRIPT ERROR: Out
+of bounds get index`. The debug export template just logs that and keeps going (which is why a
+debug build "worked"); the **release** template turns it into a hard segfault on launch, no stack
+trace. `ToolBar` — built the exact same way, in the exact same off-tree phase — already has to cope
+with this: every one of its `_ready()`-dependent setters (`set_tile_grid_active`, `set_mirror_active`,
+`set_add_shape_glyph`) null/has-guards before touching its buttons. My reflex fix (reorder
+`add_child` before `set_state`) didn't help, because it's not an ordering bug — `_ready()` for the
+*entire* off-tree subtree only fires in one batch, later, when the whole thing finally attaches.
+
+Real fix: moved `ViewOptionsPanel`'s button construction from `_ready()` into `_init()` — same
+pattern `DockSection`/`PanelRow` already use — so `_buttons` exists the instant `.new()` returns,
+independent of tree-attachment timing. Added the general lesson to CLAUDE.md's Gotchas section
+(this class of bug is invisible to headless parse-check and the test suite alike; only actually
+launching the built EXE caught it).
+
+Gate: parse check clean · full suite still green (760/760, unchanged) · EXE rebuilt and this time
+verified by actually launching `svg-editor.console.exe` and confirming it survives past the crash
+point instead of instantly segfaulting.
+
+---
+
 ## 2026-07-18 (20) — Add floating View Options panel (grid/edges/vertices/curve-handle toggles)
 
 User asked for a small floating panel in a canvas corner with toggle buttons for canvas display

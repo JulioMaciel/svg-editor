@@ -3,8 +3,10 @@ extends PanelContainer
 ## Small floating overlay docked in the canvas's top-right corner: compact icon-only toggle
 ## buttons for view-only display prefs (grid / edges / vertices / curve handles) — independent of
 ## the active tool, persisted via Settings by the caller (see editor_shell._build_draw_view /
-## _on_view_option_toggled). Built entirely in _ready() (no .tscn), following ShapePickerPopup's
-## glyph-button idiom but as an always-visible PanelContainer rather than a transient PopupPanel.
+## _on_view_option_toggled). Built entirely in _init() (no .tscn) rather than _ready() — the shell
+## wires set_state() into this panel while it's still part of a detached (not-yet-in-tree) subtree
+## during boot, and _ready() wouldn't have fired yet at that point (same reason ToolBar's analogous
+## setters null-guard their _ready()-built controls; _init() sidesteps the whole class of bug).
 
 enum Option { GRID, EDGES, VERTICES, CURVE_HANDLES }
 
@@ -22,7 +24,7 @@ const _TOOLTIP := {
 var _buttons: Dictionary = {}  # Option -> Button
 
 
-func _ready() -> void:
+func _init() -> void:
 	add_theme_stylebox_override(&"panel", ThemeProvider.make_floating_panel_style())
 	var hb := HBoxContainer.new()
 	hb.add_theme_constant_override(&"separation", 4)
