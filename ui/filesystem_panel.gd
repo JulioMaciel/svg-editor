@@ -25,7 +25,7 @@ enum _MenuId { OPEN = 0, RENAME = 1, DELETE = 2 }
 
 
 func _ready() -> void:
-	add_child(ThemeProvider.make_header("Files"))
+	add_child(ThemeProvider.make_header("Assets"))
 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL

@@ -336,7 +336,7 @@ func _build_ui() -> void:
 	_filesystem.delete_requested.connect(_on_fs_delete)
 
 
-## The SVG drawing workspace: Files browser | tool column (paint swatch + Gradient Linear/Radial
+## The SVG drawing workspace: Assets browser | tool column (paint swatch + Gradient Linear/Radial
 ## live there now, see ToolBar) | canvas | right dock of collapsible sections (Layers /
 ## Reference — see DockSection) | Textures column (Textures panel + Borders, stacked) | Preview
 ## column. Textures/Preview keep dedicated columns for width, but each is itself a DockSection so a
