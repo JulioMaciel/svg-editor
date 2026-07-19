@@ -34,6 +34,7 @@ const UI_WINDOW_SIZE := &"window_size"           # Vector2i — main window size
 const UI_WINDOW_POSITION := &"window_position"   # Vector2i — main window position (windowed mode)
 const UI_WINDOW_MAXIMIZED := &"window_maximized" # bool — main window was maximized at last close
 const UI_DOCK_EXPANDED_PREFIX := "dock_expanded_" # + section slug — bool per collapsible DockSection
+const UI_DOCK_COLUMN_VISIBLE_PREFIX := "dock_column_visible_" # + column slug — bool, whole-column ribbon hide (independent of DockSection's own collapse)
 const UI_TILE_GRID_ENABLED := &"tile_grid_enabled"  # bool — show the Tile Grid boundary overlay
 const UI_TILE_GRID_SCALE := &"tile_grid_scale"      # int — highlighted tile size in cells (TileGrid.SCALES)
 const UI_PREVIEW_NEAREST_FILTER := &"preview_nearest_filter" # bool — nearest-neighbor sampling for Preview dock tiles

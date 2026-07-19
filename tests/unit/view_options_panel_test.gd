@@ -7,12 +7,13 @@ func test_set_state_seeds_without_emitting() -> void:
 	_mount(p)
 	var got: Array[int] = []
 	p.option_toggled.connect(func(opt: int, _on: bool) -> void: got.append(opt))
-	p.set_state(false, true, true, false)
+	p.set_state(false, true, true, false, true)
 	assert_empty(got)
 	assert_false(p.button_for(ViewOptionsPanel.Option.GRID).button_pressed)
 	assert_true(p.button_for(ViewOptionsPanel.Option.EDGES).button_pressed)
 	assert_true(p.button_for(ViewOptionsPanel.Option.VERTICES).button_pressed)
 	assert_false(p.button_for(ViewOptionsPanel.Option.CURVE_HANDLES).button_pressed)
+	assert_true(p.button_for(ViewOptionsPanel.Option.TILE_GRID).button_pressed)
 
 
 ## Regression: anchor_top_right() must be called after the panel is mounted and settled (which is
@@ -45,3 +46,46 @@ func test_toggling_a_button_relays_option_toggled() -> void:
 	assert_eq(got, [[ViewOptionsPanel.Option.VERTICES, true]])
 	p.button_for(ViewOptionsPanel.Option.VERTICES).button_pressed = false
 	assert_eq(got, [[ViewOptionsPanel.Option.VERTICES, true], [ViewOptionsPanel.Option.VERTICES, false]])
+
+
+func test_tile_grid_toggling_relays_option_toggled() -> void:
+	var p := ViewOptionsPanel.new()
+	_mount(p)
+	var got: Array = []
+	p.option_toggled.connect(func(opt: int, on: bool) -> void: got.append([opt, on]))
+	p.button_for(ViewOptionsPanel.Option.TILE_GRID).button_pressed = true
+	assert_eq(got, [[ViewOptionsPanel.Option.TILE_GRID, true]])
+
+
+func test_tile_grid_right_click_emits_scale_requested() -> void:
+	var p := ViewOptionsPanel.new()
+	_mount(p)
+	var got: Array[Rect2] = []
+	p.tile_grid_scale_requested.connect(func(r: Rect2) -> void: got.append(r))
+	var mb := InputEventMouseButton.new()
+	mb.button_index = MOUSE_BUTTON_RIGHT
+	mb.pressed = true
+	p.button_for(ViewOptionsPanel.Option.TILE_GRID).gui_input.emit(mb)
+	assert_eq(got.size(), 1)
+
+
+func test_tile_grid_left_click_does_not_emit_scale_requested() -> void:
+	var p := ViewOptionsPanel.new()
+	_mount(p)
+	var got: Array[Rect2] = []
+	p.tile_grid_scale_requested.connect(func(r: Rect2) -> void: got.append(r))
+	var mb := InputEventMouseButton.new()
+	mb.button_index = MOUSE_BUTTON_LEFT
+	mb.pressed = true
+	p.button_for(ViewOptionsPanel.Option.TILE_GRID).gui_input.emit(mb)
+	assert_empty(got)
+
+
+func test_set_tile_grid_active_seeds_without_emitting() -> void:
+	var p := ViewOptionsPanel.new()
+	_mount(p)
+	var got: Array[int] = []
+	p.option_toggled.connect(func(opt: int, _on: bool) -> void: got.append(opt))
+	p.set_tile_grid_active(true)
+	assert_empty(got)
+	assert_true(p.button_for(ViewOptionsPanel.Option.TILE_GRID).button_pressed)

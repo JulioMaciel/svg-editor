@@ -83,16 +83,33 @@ func test_fit_to_available_no_ops_for_freeform_doc() -> void:
 
 
 ## frame_default_view is the one-time initial-framing counterpart to fit_to_available's continuous
-## resize self-heal — a freeform doc has no "whole extent" to fit, so it just centers world origin
-## at a nominal zoom instead.
-func test_frame_default_view_centers_origin_for_freeform_doc() -> void:
+## resize self-heal — a freeform doc has no "whole extent" to fit, so it centers on the doc's content
+## bounding box (ExportBounds.compute) instead. An empty doc falls back to ExportBounds'
+## Rect2i(0,0,1,1), i.e. content-bbox center (0.5,0.5), not raw origin (0,0).
+func test_frame_default_view_centers_empty_content_bbox_for_freeform_doc() -> void:
 	var c := CanvasView.new()
 	_mount(c)
 	c.set_document(AssetDocument.new())
 	c.set_base_cell_px(24.0)
 	c.frame_default_view(Vector2(784, 984))
 	assert_eq(c.get_zoom(), 784.0 / (CanvasView.DEFAULT_INFINITE_VIEW_CELLS * 24.0))
-	assert_eq(c.view_cell_to_screen(Vector2i.ZERO), Vector2(392, 492))
+	# unit = 24 * (784/768) = 24.5; center cell (0.5,0.5) -> pan offset (12.25,12.25) off host center
+	assert_eq(c.view_cell_to_screen(Vector2i.ZERO), Vector2(379.75, 479.75))
+
+
+## With real geometry, the freeform framing centers on the actual content bbox, not the empty-doc
+## fallback -- an off-origin drawing must open framed on itself, not on empty space around (0,0).
+func test_frame_default_view_centers_real_geometry_bbox_for_freeform_doc() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	c.set_base_cell_px(24.0)
+	doc.vertices.add(Vector2i(10, 10))
+	doc.vertices.add(Vector2i(14, 14))  # ExportBounds pads by 1 cell -> Rect2i(9,9,6,6), center (12,12)
+	c.frame_default_view(Vector2(784, 984))
+	assert_eq(c.get_zoom(), 784.0 / (CanvasView.DEFAULT_INFINITE_VIEW_CELLS * 24.0))
+	assert_eq(c.view_cell_to_screen(Vector2i(12, 12)), Vector2(392, 492))  # content-bbox center at host center
 
 
 ## A bounded (tile_period>0) doc has a real "whole extent" — frame_default_view just delegates to
@@ -107,6 +124,43 @@ func test_frame_default_view_fits_bounded_doc_like_fit_to_available() -> void:
 	c.frame_default_view(Vector2(784, 984))
 	assert_eq(c.get_zoom(), 784.0 / (32.0 * 24.0))
 	assert_eq(c.view_cell_to_screen(Vector2i.ZERO), Vector2(0, 100))
+
+
+## center_on_content is the manual "Center View" toolbar action: pan-only, current zoom untouched.
+func test_center_on_content_recenters_pan_only_keeping_zoom() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	c.set_base_cell_px(24.0)
+	doc.vertices.add(Vector2i(10, 10))
+	doc.vertices.add(Vector2i(14, 14))  # content-bbox center (12,12), see test above
+	c.set_zoom(1.0)
+	c.center_on_content(Vector2(784, 984))
+	assert_eq(c.get_zoom(), 1.0)  # zoom untouched
+	assert_eq(c.view_cell_to_screen(Vector2i(12, 12)), Vector2(392, 492))
+
+
+## For a bounded doc, ExportBounds.compute returns the exact [0,tile_period]^2 square -- so
+## center_on_content must land on the exact same pixel as the existing center_pan/fit_to_available
+## whole-grid centering (empirical equivalence, not just claimed).
+func test_center_on_content_matches_center_pan_for_bounded_doc() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	doc.tile_period = 32
+	c.set_document(doc)
+	c.set_base_cell_px(24.0)
+	c.set_zoom(0.5)
+	c.center_on_content(Vector2(784, 984))
+	assert_eq(c.view_cell_to_screen(Vector2i.ZERO), Vector2(200, 300))  # same as test_center_pan_centers_grid_in_host_size
+
+
+func test_center_on_content_safe_without_document() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.center_on_content(Vector2(784, 984))  # no set_document -- must no-op, not crash
+	assert_true(true)
 
 
 func test_visible_world_rect_matches_pan_zoom() -> void:

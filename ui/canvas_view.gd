@@ -178,12 +178,30 @@ func set_zoom(z: float) -> void:
 ## fit_to_available below) since the shell also needs it after a non-geometric change (a new
 ## tile_period/px-per-cell setting), where this control's own size hasn't changed so
 ## NOTIFICATION_RESIZED never fires. No-ops for a freeform (infinite) doc — there's no "whole grid"
-## to center.
+## to center. Equivalent to (but kept separate from) center_on_content below: ExportBounds.compute
+## returns exactly [0,tile_period]^2 for a bounded doc, the same square this centers on directly.
 func center_pan(host_size: Vector2) -> void:
 	if _doc == null or _doc.is_freeform():
 		return
 	var grid_px := float(_doc.tile_period) * _base_cell_px * _zoom
 	_pan = (host_size - Vector2(grid_px, grid_px)) * 0.5
+	queue_redraw()
+
+
+func _pan_to_bounds_center(host_size: Vector2, bounds: Rect2i) -> void:
+	var center_cell := Vector2(bounds.position) + Vector2(bounds.size) * 0.5
+	var unit := _base_cell_px * _zoom
+	_pan = host_size * 0.5 - center_cell * unit
+
+
+## Recenters pan only (current zoom untouched) on the doc's content bounding box
+## (ExportBounds.compute) — the manual "Center View" toolbar action. Works uniformly for bounded and
+## freeform docs: ExportBounds returns the exact [0,tile_period]^2 square for a bounded doc, matching
+## center_pan's own result there.
+func center_on_content(host_size: Vector2) -> void:
+	if _doc == null:
+		return
+	_pan_to_bounds_center(host_size, ExportBounds.compute(_doc))
 	queue_redraw()
 
 
@@ -208,9 +226,11 @@ const DEFAULT_INFINITE_VIEW_CELLS := 32
 
 ## Establishes the initial pan/zoom for a just-adopted document — the one-time counterpart to
 ## fit_to_available's continuous resize self-heal. A bounded (tile_period>0) doc fits its exact
-## extent exactly as before; a freeform doc has no "whole extent" to fit, so this instead centers
-## the world origin at a nominal zoom. Call once per doc-adopt (_refresh_for_document), never from
-## a resize handler — resizing must never jump a freeform doc's pan/zoom around.
+## extent exactly as before; a freeform doc has no "whole extent" to fit, so this instead centers on
+## the doc's content bounding box (ExportBounds.compute) at a nominal zoom — same target the manual
+## center_on_content button uses, just also picking the initial zoom. Call once per doc-adopt
+## (_refresh_for_document), never from a resize handler — resizing must never jump a freeform doc's
+## pan/zoom around.
 func frame_default_view(host_size: Vector2) -> void:
 	if _doc == null or _base_cell_px <= 0.0:
 		return
@@ -221,7 +241,7 @@ func frame_default_view(host_size: Vector2) -> void:
 	if available <= 0.0:
 		return
 	set_zoom(available / float(DEFAULT_INFINITE_VIEW_CELLS * _base_cell_px))
-	_pan = host_size * 0.5
+	_pan_to_bounds_center(host_size, ExportBounds.compute(_doc))
 	queue_redraw()
 
 

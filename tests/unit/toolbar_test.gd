@@ -104,3 +104,22 @@ func test_set_gradient_preview_assigns_textures() -> void:
 	tb.set_gradient_preview(linear_tex, radial_tex)
 	assert_eq(tb._linear_preview.texture, linear_tex)
 	assert_eq(tb._radial_preview.texture, radial_tex)
+
+
+func test_center_view_press_emits_center_view_pressed() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	var got: Array[bool] = []
+	tb.center_view_pressed.connect(func() -> void: got.append(true))
+	tb._center_view_btn.pressed.emit()
+	assert_eq(got.size(), 1)
+
+
+## Center View is a momentary action, not a mode -- it must sit outside the exclusive ButtonGroup so
+## pressing it never disturbs whichever edit-mode/tool button is currently active.
+func test_center_view_is_not_part_of_the_exclusive_tool_group() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	tb.set_active(ToolBar.Btn.SHAPE)
+	tb._center_view_btn.pressed.emit()
+	assert_true((tb._buttons[ToolBar.Btn.SHAPE] as Button).button_pressed)

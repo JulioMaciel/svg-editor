@@ -5,6 +5,38 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-19 (33) — Center View button, content-bbox doc framing, Tile Grid moved to View Options
+
+Three related requests: a manual "recenter the camera" action, freeform docs opening centered on
+their actual artwork instead of world origin, and moving the Tile Grid toggle out of the main
+toolbar into `ViewOptionsPanel` (now that panel exists specifically for visual-only view prefs).
+
+**Unified camera-centering on `ExportBounds.compute(doc)`.** Confirmed `ExportBounds` already
+returns exactly `Rect2i(0,0,tile_period,tile_period)` for a bounded doc — mathematically identical
+to what `center_pan`/`fit_to_available` already centered on — so no change was needed there. Added
+`CanvasView._pan_to_bounds_center(host_size, bounds)` (shared helper) and a new public
+`center_on_content(host_size)` (pan-only, zoom untouched — the manual button's target). Changed
+`frame_default_view`'s freeform branch from `_pan = host_size * 0.5` (world origin) to the same
+bounds-centering helper, so every doc-adopt (`_refresh_for_document`, already calling
+`frame_default_view` on every open/new/switch) now frames on the artwork itself.
+
+**New "Center View" toolbar button** (`ui/toolbar.gd`) — a momentary (non-toggling) `ToolButton`
+in the slot vacated by Tile Grid, new `ToolButton.Glyph.CENTER_VIEW` (four inward corner brackets +
+center dot), `center_view_pressed` signal wired to `editor_shell._on_center_view_pressed` ->
+`_canvas.center_on_content(_canvas_host.size)`.
+
+**Tile Grid moved from `ToolBar` to `ViewOptionsPanel`** as a 5th `Option.TILE_GRID` toggle. Its
+right-click-for-scale-popup gesture (`TileGridScalePopup`) is preserved via a new
+`tile_grid_scale_requested` signal — `ViewOptionsPanel`'s toggle buttons are plain `Button`s (not
+`ToolButton`, which has a built-in `secondary_pressed`), so the right-click is detected directly via
+`gui_input`. Gave it a distinct glyph (2x2 array of separated small squares) rather than reusing
+`ToolButton.Glyph.TILE_GRID`'s square+crosshair verbatim — that would have looked like a near-twin of
+`Option.GRID`'s own existing square+crosshair icon sitting right next to it. `ToolBar.Btn`/
+`_buttons` never included Tile Grid (it was already a bespoke standalone button outside the
+exclusive-tool `ButtonGroup`), so the move didn't touch tool-switching logic at all.
+`ToolButton.Glyph.TILE_GRID`'s enum member + draw case were left in place as dead code, same
+precedent as the already-orphaned `Glyph.RESIZE`.
+
 ## 2026-07-19 (32) — Fixed frozen rectangle guide + laggy region resize/move
 
 User report: resizing the Mirror region was noticeably delayed, and the rectangle didn't visibly

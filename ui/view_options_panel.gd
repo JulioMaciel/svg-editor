@@ -8,17 +8,19 @@ extends PanelContainer
 ## during boot, and _ready() wouldn't have fired yet at that point (same reason ToolBar's analogous
 ## setters null-guard their _ready()-built controls; _init() sidesteps the whole class of bug).
 
-enum Option { GRID, EDGES, VERTICES, CURVE_HANDLES }
+enum Option { GRID, EDGES, VERTICES, CURVE_HANDLES, TILE_GRID }
 
 signal option_toggled(option: int, on: bool)  # option is an Option value
+signal tile_grid_scale_requested(global_rect: Rect2)  ## right-click on Tile Grid -> open the scale picker
 
 const BTN_SIZE := Vector2(28, 28)
-const _ORDER: Array[int] = [Option.GRID, Option.EDGES, Option.VERTICES, Option.CURVE_HANDLES]
+const _ORDER: Array[int] = [Option.GRID, Option.EDGES, Option.VERTICES, Option.CURVE_HANDLES, Option.TILE_GRID]
 const _TOOLTIP := {
 	Option.GRID: "Show grid",
 	Option.EDGES: "Show edges",
 	Option.VERTICES: "Show vertex handles",
 	Option.CURVE_HANDLES: "Show curve handles",
+	Option.TILE_GRID: "Show tile-boundary guide lines · right-click to pick tile size",
 }
 
 var _buttons: Dictionary = {}  # Option -> Button
@@ -67,11 +69,18 @@ func anchor_top_right(margin: float = 8.0) -> void:
 
 
 ## Seeds initial toggle states (from Settings) without emitting option_toggled.
-func set_state(show_grid: bool, show_edges: bool, show_vertices: bool, show_curve_handles: bool) -> void:
+func set_state(show_grid: bool, show_edges: bool, show_vertices: bool, show_curve_handles: bool, tile_grid_on: bool) -> void:
 	_set_pressed_silent(Option.GRID, show_grid)
 	_set_pressed_silent(Option.EDGES, show_edges)
 	_set_pressed_silent(Option.VERTICES, show_vertices)
 	_set_pressed_silent(Option.CURVE_HANDLES, show_curve_handles)
+	_set_pressed_silent(Option.TILE_GRID, tile_grid_on)
+
+
+## Resyncs just the Tile Grid button's pressed look (e.g. after picking a scale from the popup),
+## without disturbing the other four toggles the way a full set_state call would require restating.
+func set_tile_grid_active(on: bool) -> void:
+	_set_pressed_silent(Option.TILE_GRID, on)
 
 
 func _set_pressed_silent(opt: int, on: bool) -> void:
@@ -95,6 +104,11 @@ func _make_button(opt: int) -> Button:
 	b.toggled.connect(func(on: bool) -> void:
 		option_toggled.emit(opt, on)
 		b.queue_redraw())
+	if opt == Option.TILE_GRID:
+		b.gui_input.connect(func(event: InputEvent) -> void:
+			if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
+				tile_grid_scale_requested.emit(b.get_global_rect())
+				b.accept_event())
 	var glyph := _Glyph.new()
 	glyph.option = opt
 	glyph.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -138,3 +152,12 @@ class _Glyph extends Control:
 					pts.append(p0.lerp(ctrl, t).lerp(ctrl.lerp(p2, t), t))
 				draw_polyline(pts, col, 2.0)
 				draw_circle(ctrl, 2.0, col)
+			ViewOptionsPanel.Option.TILE_GRID:
+				# 2x2 array of separated small squares -- reads as "repeating tiles", structurally
+				# distinct from GRID's single square+crosshair (one cell, not four discrete ones).
+				var s := r * 0.7
+				var gap := 2.0
+				for dx in [-1.0, 1.0]:
+					for dy in [-1.0, 1.0]:
+						var tl := c + Vector2(dx, dy) * (s * 0.5 + gap * 0.5) - Vector2(s, s) * 0.5
+						draw_rect(Rect2(tl, Vector2(s, s)), col, false, 1.5)

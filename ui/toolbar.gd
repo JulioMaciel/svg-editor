@@ -11,8 +11,7 @@ extends PanelContainer
 signal action_selected(btn: int)
 signal settings_requested
 signal add_options_requested(global_rect: Rect2)  ## right-click on Add -> open the shape picker
-signal tile_grid_toggled(on: bool)                ## click on Tile Grid -> overlay on/off
-signal tile_grid_scale_requested(global_rect: Rect2)  ## right-click on Tile Grid -> open the scale picker
+signal center_view_pressed                        ## click on Center -> recenter camera on the artwork
 signal color_changed(c: Color)                    ## swatch beside Paint edited
 
 enum Btn { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT_LINEAR, GRADIENT_RADIAL, REFERENCE, LINE, MIRROR_REGION }
@@ -37,7 +36,7 @@ enum MoreMenu { SHORTCUTS }
 
 var _group := ButtonGroup.new()
 var _buttons: Dictionary[int, Button] = {}
-var _tile_grid_btn: ToolButton
+var _center_view_btn: ToolButton
 var _more_menu := PopupMenu.new()
 var _more_anchor_rect := Rect2()
 var _swatch := ColorPickerButton.new()
@@ -90,14 +89,13 @@ func _ready() -> void:
 	vb.add_child(HSeparator.new())
 	_add(vb, Btn.REFERENCE, ToolButton.Glyph.REFERENCE, "Ref", PackedStringArray(["R"]), "Reference image (R) · Ctrl+V to paste")
 	vb.add_child(HSeparator.new())
-	var tile_grid := ToolButton.new()
-	tile_grid.setup(ToolButton.Glyph.TILE_GRID, "Tile", PackedStringArray(),
-		"Highlight game-tile boundaries on the grid (off by default) · right-click to pick tile size")
-	tile_grid.toggle_mode = true  # persistent on/off overlay, unlike Size/Keys' momentary actions
-	tile_grid.pressed.connect(func() -> void: tile_grid_toggled.emit(tile_grid.button_pressed))
-	tile_grid.secondary_pressed.connect(func() -> void: tile_grid_scale_requested.emit(tile_grid.get_global_rect()))
-	vb.add_child(tile_grid)
-	_tile_grid_btn = tile_grid
+	var center_view := ToolButton.new()
+	center_view.setup(ToolButton.Glyph.CENTER_VIEW, "Center", PackedStringArray(),
+		"Center the view on the artwork (keeps current zoom)")
+	center_view.toggle_mode = false  # momentary action, not a persistent tool/overlay toggle
+	center_view.pressed.connect(func() -> void: center_view_pressed.emit())
+	vb.add_child(center_view)
+	_center_view_btn = center_view
 
 	_add(vb, Btn.MIRROR_REGION, ToolButton.Glyph.MIRROR, "Mirror", PackedStringArray(["M"]),
 		"Mirror (M) · drag to draw a region, drag corner/edge handles to resize, drag the body to move, right-click to clear (clearing turns mirroring off) · only geometry fully inside the region mirrors, left half authored, right half follows")
@@ -128,13 +126,6 @@ func clear_active() -> void:
 	var pressed := _group.get_pressed_button()
 	if pressed != null:
 		pressed.button_pressed = false
-
-
-## Syncs the Tile Grid button's pressed look with state set elsewhere (e.g. loaded from Settings
-## at boot, or after picking a scale from the popup).
-func set_tile_grid_active(on: bool) -> void:
-	if _tile_grid_btn != null:
-		_tile_grid_btn.button_pressed = on
 
 
 ## Morphs the Add button's glyph to the shape (ShapeTypes.Type) that's about to be dropped.

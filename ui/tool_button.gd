@@ -5,7 +5,7 @@ extends Button
 ## polygon_2d_plus addon's icon-on-top mode buttons (we draw glyphs instead of pulling EditorIcons).
 ## Drawing lives in a mouse-ignoring child Control so the glyph always paints above the button bg.
 
-enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT_LINEAR, GRADIENT_RADIAL, REFERENCE, SETTINGS, LINE, RESIZE, TILE_GRID, MIRROR }
+enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT_LINEAR, GRADIENT_RADIAL, REFERENCE, SETTINGS, LINE, RESIZE, TILE_GRID, MIRROR, CENTER_VIEW }
 
 const BTN_SIZE := Vector2(96, 52)
 
@@ -191,6 +191,20 @@ class _Glyph extends Control:
 					c + Vector2(r * 0.3, -r * 0.7), c + Vector2(r * 0.3, r * 0.7), c + Vector2(r * 0.95, 0.0), c + Vector2(r * 0.3, -r * 0.7),
 				])
 				draw_polyline(right, col, 2.0)
+			ToolButton.Glyph.CENTER_VIEW:
+				# Four inward-pointing corner brackets (viewfinder motif) + a center dot -- reads
+				# as "center/focus on the artwork", distinct from TILE_GRID's closed square+
+				# crosshair and RESIZE's nested rectangles (no open corners, no center dot on
+				# either of those).
+				var arm := r * 0.55
+				var corners := [c + Vector2(-r, -r), c + Vector2(r, -r), c + Vector2(r, r), c + Vector2(-r, r)]
+				var sx := [1.0, -1.0, -1.0, 1.0]
+				var sy := [1.0, 1.0, -1.0, -1.0]
+				for i in 4:
+					var corner: Vector2 = corners[i]
+					draw_line(corner, corner + Vector2(arm * sx[i], 0.0), col, 2.0)
+					draw_line(corner, corner + Vector2(0.0, arm * sy[i]), col, 2.0)
+				draw_circle(c, 2.0, col)
 
 		var font := get_theme_default_font()
 		if font != null:

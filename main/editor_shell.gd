@@ -73,6 +73,14 @@ var _borders: BordersPanel
 var _textures: TexturePanel
 var _reference: ReferencePanel
 var _preview: PreviewDock
+# Whole-column ribbon hide/show (distinct from each DockSection's own header collapse — see
+# _wire_dock_column_toggles).
+var _layers_col: PanelContainer
+var _textures_col: PanelContainer
+var _preview_col: PanelContainer
+var _layers_col_btn: Button
+var _textures_col_btn: Button
+var _preview_col_btn: Button
 var _preview_renderer: GamePreviewRenderer
 var _preview_crisp := false  # SDF-reconstructed crisp-edges pass toggle, see preview_crisp_cb
 var _tex_ws: TextureWorkspace  # owns the texture library/baker/graph-editing + both recipe docks
@@ -241,6 +249,7 @@ func _build_ui() -> void:
 
 	_draw_view = _build_draw_view()
 	body.add_child(_draw_view)
+	_wire_dock_column_toggles()
 
 	_textures_view = _build_textures_view()
 	_textures_view.visible = false
@@ -303,8 +312,7 @@ func _build_ui() -> void:
 	_toolbar.action_selected.connect(_on_toolbar)
 	_toolbar.settings_requested.connect(_open_settings)
 	_toolbar.add_options_requested.connect(_open_shape_picker)
-	_toolbar.tile_grid_toggled.connect(_on_tile_grid_toggled)
-	_toolbar.tile_grid_scale_requested.connect(_open_tile_grid_popup)
+	_toolbar.center_view_pressed.connect(_on_center_view_pressed)
 	_toolbar.refresh_keycaps(_shortcuts)
 	_toolbar.set_paint_color(
 		Settings.get_color(SettingsKeys.SECTION_UI, SettingsKeys.UI_PAINT_COLOR, SettingsKeys.DEFAULT_PAINT_COLOR))
@@ -382,7 +390,6 @@ func _build_draw_view() -> HBoxContainer:
 	var tile_grid_on := Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_TILE_GRID_ENABLED, SettingsKeys.DEFAULT_TILE_GRID_ENABLED)
 	var tile_grid_scale := Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_TILE_GRID_SCALE, SettingsKeys.DEFAULT_TILE_GRID_SCALE)
 	_canvas.set_tile_grid(tile_grid_on, tile_grid_scale)
-	_toolbar.set_tile_grid_active(tile_grid_on)
 
 	var view_show_grid := Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_GRID, SettingsKeys.DEFAULT_VIEW_SHOW_GRID)
 	var view_show_edges := Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_EDGES, SettingsKeys.DEFAULT_VIEW_SHOW_EDGES)
@@ -394,17 +401,18 @@ func _build_draw_view() -> HBoxContainer:
 	_canvas.set_pref_curve_handles(view_show_curve_handles)
 
 	_view_options = ViewOptionsPanel.new()
-	_view_options.set_state(view_show_grid, view_show_edges, view_show_vertices, view_show_curve_handles)
+	_view_options.set_state(view_show_grid, view_show_edges, view_show_vertices, view_show_curve_handles, tile_grid_on)
 	_view_options.option_toggled.connect(_on_view_option_toggled)
+	_view_options.tile_grid_scale_requested.connect(_open_tile_grid_popup)
 	_canvas_host.add_child(_view_options)
 	# anchor_top_right() is deferred to _schedule_startup_refit (a couple frames later) -- see its
 	# comment there for why calling it this early bakes a wrong position/size.
 
 	# Right dock: collapsible DockSections, each remembering its state via Settings.
-	var right := _build_dock_column(250)
-	view.add_child(right)
+	_layers_col = _build_dock_column(250)
+	view.add_child(_layers_col)
 	var right_vb := VBoxContainer.new()
-	right.add_child(right_vb)
+	_layers_col.add_child(right_vb)
 	_layers = LayersPanel.new()
 	_layers.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right_vb.add_child(DockSection.new("Layers", _layers, true, true))
@@ -415,10 +423,10 @@ func _build_draw_view() -> HBoxContainer:
 	# so the whole column minimizes to its header strip when collapsed. Borders lives at the bottom
 	# of this same column now (moved off the right dock) — its section shows the active style name
 	# via DockSection.set_subtitle, wired to BordersPanel.active_name_changed right below.
-	var textures_dock := _build_dock_column(160)  # floor only — width otherwise auto-fits content
-	view.add_child(textures_dock)
+	_textures_col = _build_dock_column(160)  # floor only — width otherwise auto-fits content
+	view.add_child(_textures_col)
 	var textures_vb := VBoxContainer.new()
-	textures_dock.add_child(textures_vb)
+	_textures_col.add_child(textures_vb)
 	_textures = TexturePanel.new()
 	_textures.embedded = true
 	textures_vb.add_child(DockSection.new("Textures", _textures, true, true, "textures_column"))
@@ -427,8 +435,8 @@ func _build_draw_view() -> HBoxContainer:
 	_borders.active_name_changed.connect(borders_section.set_subtitle)
 	textures_vb.add_child(borders_section)
 
-	var preview_dock := _build_dock_column(160)  # floor only — width otherwise auto-fits content
-	view.add_child(preview_dock)
+	_preview_col = _build_dock_column(160)  # floor only — width otherwise auto-fits content
+	view.add_child(_preview_col)
 	_preview = PreviewDock.new()
 	# PreviewDock caps its own combined minimum height with an internal ScrollContainer (see its own
 	# docstring) — without it, several open rows (a document can persist more than one) easily pass
@@ -443,7 +451,7 @@ func _build_draw_view() -> HBoxContainer:
 	preview_section.toggled.connect(func(on: bool) -> void:
 		if on:
 			_request_preview())
-	preview_dock.add_child(preview_section)
+	_preview_col.add_child(preview_section)
 
 	# Nearest-neighbor toggle for the preview tiles (default: linear, matching Godot's own filter) —
 	# a display-only preference, not per-document, so it lives in Settings' ui section like
@@ -496,6 +504,45 @@ func _build_dock_column(min_width: float) -> PanelContainer:
 	return col
 
 
+## Applies each column's persisted visibility to itself and its ribbon button. Called once, after
+## _build_draw_view has constructed _layers_col/_textures_col/_preview_col (the ribbon buttons
+## themselves are built earlier, in _build_file_bar, before those columns exist).
+func _wire_dock_column_toggles() -> void:
+	var layers_shown := Settings.get_bool(SettingsKeys.SECTION_UI, StringName(SettingsKeys.UI_DOCK_COLUMN_VISIBLE_PREFIX + "layers"), true)
+	_layers_col.visible = layers_shown
+	_layers_col_btn.button_pressed = layers_shown
+	# Textures/Preview default OFF (Layers stays on) — new-install starting state; any prior choice
+	# a user already made is still respected via Settings.
+	var textures_shown := Settings.get_bool(SettingsKeys.SECTION_UI, StringName(SettingsKeys.UI_DOCK_COLUMN_VISIBLE_PREFIX + "textures"), false)
+	_textures_col.visible = textures_shown
+	_textures_col_btn.button_pressed = textures_shown
+	var preview_shown := Settings.get_bool(SettingsKeys.SECTION_UI, StringName(SettingsKeys.UI_DOCK_COLUMN_VISIBLE_PREFIX + "preview"), false)
+	_preview_col.visible = preview_shown
+	_preview_col_btn.button_pressed = preview_shown
+
+
+func _set_dock_column_visible(col: PanelContainer, shown: bool, slug: String) -> void:
+	col.visible = shown
+	Settings.set_bool(SettingsKeys.SECTION_UI, StringName(SettingsKeys.UI_DOCK_COLUMN_VISIBLE_PREFIX + slug), shown)
+
+
+func _on_layers_col_toggled() -> void:
+	_set_dock_column_visible(_layers_col, _layers_col_btn.button_pressed, "layers")
+
+
+func _on_textures_col_toggled() -> void:
+	_set_dock_column_visible(_textures_col, _textures_col_btn.button_pressed, "textures")
+
+
+## Preview's offscreen bake already no-ops while _preview_col is hidden (_request_preview guards on
+## _preview.is_visible_in_tree()) — only a catch-up render on re-show is needed here.
+func _on_preview_col_toggled() -> void:
+	var shown := _preview_col_btn.button_pressed
+	_set_dock_column_visible(_preview_col, shown, "preview")
+	if shown:
+		_request_preview()
+
+
 ## The Textures workspace (ribbon-toggled): a node-graph editor for the active recipe, plus its
 ## own recipe-list dock (the same TexturePanel component the draw view uses for paint-picking) —
 ## click a row or its ✎ to load that recipe into the graph editor, "New texture…" creates+loads a
@@ -545,6 +592,30 @@ func _build_file_bar() -> PanelContainer:
 	hb.add_child(_file_button("New", _new))
 	hb.add_child(_file_button("Import", _open))
 	hb.add_child(_file_button("Save Copy", _save_as))
+
+	# Whole-column show/hide for the Draw workspace's docks — coarser than each column's own
+	# DockSection collapse (which only shrinks to a header strip, not zero width). An expand-fill
+	# spacer either side of the group (this one, plus name_box's own below) roughly centers it in
+	# the bar. Wired up in _wire_dock_column_toggles once _build_draw_view has built the columns.
+	hb.add_child(VSeparator.new())
+	var col_spacer := Control.new()
+	col_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hb.add_child(col_spacer)
+	# Explicit width floor: the pressed/hover_pressed accent stylebox (_view_button) pads more than
+	# the engine's default normal-state Button stylebox, so a button whose minimum size gets computed
+	# while unpressed (e.g. Textures/Preview, which now default to hidden — see
+	# _wire_dock_column_toggles) can end up a few px too narrow once it switches to the accent style,
+	# clipping the label ("Textures" -> "Textur"). A shared floor wide enough for the longest label
+	# ("Textures") sidesteps the mismatch regardless of which state sized it first.
+	_layers_col_btn = _view_button("Layers", null, _on_layers_col_toggled)
+	_layers_col_btn.custom_minimum_size.x = 92.0
+	hb.add_child(_layers_col_btn)
+	_textures_col_btn = _view_button("Textures", null, _on_textures_col_toggled)
+	_textures_col_btn.custom_minimum_size.x = 92.0
+	hb.add_child(_textures_col_btn)
+	_preview_col_btn = _view_button("Preview", null, _on_preview_col_toggled)
+	_preview_col_btn.custom_minimum_size.x = 92.0
+	hb.add_child(_preview_col_btn)
 
 	# Name + size sit together at the far right — the size chip reads the document's actual
 	# computed export bounds (see _update_title), never the filename, so the two can't silently
@@ -1154,24 +1225,22 @@ func _on_shape_chosen(t: int) -> void:
 	_on_toolbar(ToolBar.Btn.ADD)
 
 
-## Right-click on the Tile Grid button: pop the fixed-scale picker next to it.
+## Right-click on the View Options panel's Tile Grid button: pop the fixed-scale picker next to it.
 func _open_tile_grid_popup(global_rect: Rect2) -> void:
 	_tile_grid_popup.open_near(global_rect)
-
-
-## Click on the Tile Grid button: toggle the overlay on/off at its current scale.
-func _on_tile_grid_toggled(on: bool) -> void:
-	Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_TILE_GRID_ENABLED, on)
-	_canvas.set_tile_grid(on, _canvas.tile_grid_scale())
-	DebugLog.line("[view] tile grid %s" % ("on" if on else "off"))
 
 
 ## A pick from the tile-grid scale picker sets the highlighted size and turns the overlay on.
 func _on_tile_grid_scale_chosen(cells: int) -> void:
 	Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_TILE_GRID_SCALE, cells)
 	Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_TILE_GRID_ENABLED, true)
-	_toolbar.set_tile_grid_active(true)
+	_view_options.set_tile_grid_active(true)
 	_canvas.set_tile_grid(true, cells)
+
+
+## Recenter the camera on the artwork's content bounding box, keeping the current zoom.
+func _on_center_view_pressed() -> void:
+	_canvas.center_on_content(_canvas_host.size)
 
 
 ## View Options panel toggle — persists the pref and applies it to the canvas immediately.
@@ -1189,6 +1258,10 @@ func _on_view_option_toggled(option: int, on: bool) -> void:
 		ViewOptionsPanel.Option.CURVE_HANDLES:
 			Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_CURVE_HANDLES, on)
 			_canvas.set_pref_curve_handles(on)
+		ViewOptionsPanel.Option.TILE_GRID:
+			Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_TILE_GRID_ENABLED, on)
+			_canvas.set_tile_grid(on, _canvas.tile_grid_scale())
+			DebugLog.line("[view] tile grid %s" % ("on" if on else "off"))
 
 
 ## Keyboard-driven counterpart to clicking a View Options button (ALT+1/2/5 -- see ShortcutActions
@@ -1197,7 +1270,7 @@ func _on_view_option_toggled(option: int, on: bool) -> void:
 func _toggle_view_pref(option: int) -> void:
 	_on_view_option_toggled(option, not _current_view_pref(option))
 	_view_options.set_state(_canvas.is_pref_grid(), _canvas.is_pref_edges(),
-		_canvas.is_pref_vertices(), _canvas.is_pref_curve_handles())
+		_canvas.is_pref_vertices(), _canvas.is_pref_curve_handles(), _canvas.is_tile_grid())
 
 
 func _current_view_pref(option: int) -> bool:
@@ -1206,6 +1279,7 @@ func _current_view_pref(option: int) -> bool:
 		ViewOptionsPanel.Option.EDGES: return _canvas.is_pref_edges()
 		ViewOptionsPanel.Option.VERTICES: return _canvas.is_pref_vertices()
 		ViewOptionsPanel.Option.CURVE_HANDLES: return _canvas.is_pref_curve_handles()
+		ViewOptionsPanel.Option.TILE_GRID: return _canvas.is_tile_grid()
 	return false
 
 
