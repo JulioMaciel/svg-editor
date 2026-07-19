@@ -8,7 +8,9 @@ extends RefCounted
 signal changed
 
 const FORMAT_VERSION := 18  # 18: canvas_cells -> tile_period (0 = freeform/infinite canvas, export
-# bbox-derived from geometry; >0 = fixed exact period, byte-identical to the old fixed-canvas export)
+# bbox-derived from geometry; >0 = fixed exact period, byte-identical to the old fixed-canvas
+# export). Deliberately NOT migrated from legacy canvas_cells — every pre-existing file reopens
+# freeform; a real tile asset needs tile_period re-declared once via SettingsDialog.
 
 var name: String = "untitled"
 ## 0 = freeform/infinite canvas — export size is auto-computed from geometry (see ExportBounds).
@@ -70,7 +72,7 @@ func from_json(d: Dictionary) -> void:
 		if raw.size() > 0:
 			src = raw[0]
 	name = String(d.get("name", "untitled"))
-	tile_period = int(src.get("tile_period", src.get("canvas_cells", 0)))
+	tile_period = int(src.get("tile_period", 0))  # legacy canvas_cells is intentionally NOT migrated — every pre-existing file reopens freeform; a real tile asset needs tile_period re-declared once via SettingsDialog
 	px_per_cell = int(src.get("px_per_cell", SettingsKeys.DEFAULT_PX_PER_CELL))
 	curved_faces = bool(src.get("curved_faces", false))  # pre-curve files never bowed their fill
 	mirror_on = bool(src.get("mirror_on", false))  # pre-mirror-persistence files always start off

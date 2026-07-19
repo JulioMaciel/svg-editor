@@ -5,6 +5,30 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-18 (26) — Fix: legacy `canvas_cells` migration left nearly every reopened asset bounded
+
+Follow-up to (25), reported same session: reopening `tree.svgart` (an ordinary sprite, not a tile
+asset) rendered its canvas bounded at 24×24 instead of infinite. Cause: (25)'s migration fallback
+(`tile_period ?? canvas_cells ?? 0`) preserved every pre-existing file's old `canvas_cells` value as
+its `tile_period` — but virtually every old file *had* a `canvas_cells` (it was the only option
+before this change), whether or not it was ever meant as a genuine seamless-tile period. That left
+nearly every reopened legacy asset silently stuck bounded, defeating the whole point of going
+infinite.
+
+Fix: dropped the migration entirely. `AssetDocument.from_json` now always defaults `tile_period` to
+`0` unless an explicit `tile_period` key is present (`documents/asset_document.gd`) — every
+pre-existing file, including the real seamless-tile assets (`terrain.svgart`/`terrain_dirt.svgart`/
+`grass.svgart`), reopens freeform now. A genuine tile asset needs its period re-declared once via
+`SettingsDialog`'s "Tile period" row — a one-time manual step for the 2-3 files that actually need
+it, traded against every other asset (tree/rock/drafts/etc.) working correctly by default. Updated
+`asset_document_test.gd` (`test_legacy_canvas_cells_migrates_to_tile_period` →
+`test_legacy_canvas_cells_key_is_ignored_defaults_freeform`, asserting freeform now; the
+multi-canvas-flatten test's `tile_period` expectation dropped from 16 to 0 for the same reason).
+
+Gate: parse check clean · full suite green · EXE rebuilt.
+
+---
+
 ## 2026-07-18 (25) — Infinite canvas: retired the fixed `canvas_cells` size, export auto-sizes from geometry
 
 User's premise: the Atlas/SDF export technique reconstructs crisp output at any resolution from the

@@ -60,9 +60,11 @@ func test_new_document_defaults_to_freeform() -> void:
 	assert_true(doc.is_freeform())
 
 
-## A legacy flat file (no "tile_period" key) migrates its old "canvas_cells" value automatically —
-## preserving its exact fixed export size without the user having to redeclare anything.
-func test_legacy_canvas_cells_migrates_to_tile_period() -> void:
+## A legacy flat file (no "tile_period" key, only the old "canvas_cells") is deliberately NOT
+## migrated — it reopens freeform. A real tile asset needs its period re-declared once via
+## SettingsDialog rather than every old file (most of which were never actually tile assets)
+## silently staying bounded forever.
+func test_legacy_canvas_cells_key_is_ignored_defaults_freeform() -> void:
 	var doc := AssetDocument.new()
 	doc.vertices.add(Vector2i(0, 0))
 	var snap := doc.to_json()
@@ -70,8 +72,8 @@ func test_legacy_canvas_cells_migrates_to_tile_period() -> void:
 	snap["canvas_cells"] = 24
 	var doc2 := AssetDocument.new()
 	doc2.from_json(snap)
-	assert_eq(doc2.tile_period, 24)
-	assert_false(doc2.is_freeform())
+	assert_eq(doc2.tile_period, 0)
+	assert_true(doc2.is_freeform())
 
 
 func test_to_json_emits_tile_period_not_canvas_cells() -> void:
@@ -114,7 +116,7 @@ func test_multicanvas_json_flattens_to_first_canvas_only() -> void:
 	var doc := AssetDocument.new()
 	doc.from_json(snap)
 	assert_eq(doc.name, "rock")
-	assert_eq(doc.tile_period, 16)
+	assert_eq(doc.tile_period, 0)  # legacy canvas_cells is never migrated — reopens freeform
 	assert_eq(doc.vertices.size(), 1)  # canvas 0's own vertex only — canvas 1 dropped
 
 
