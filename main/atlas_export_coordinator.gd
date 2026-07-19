@@ -75,6 +75,13 @@ func run_export(store: AssetStore) -> bool:
 
 	var sdf_pages := AtlasWriter.compose_pages(packed.placements, sdf_images, page_count, page_size, PADDING_PX)
 	var color_pages := AtlasWriter.compose_pages(packed.placements, color_images, page_count, page_size, PADDING_PX)
+	# Crop each page down to its actual occupied content before writing — page_size stays only the
+	# packing cap, not the shipped pixel size (see CLAUDE.md "Atlas Export").
+	sdf_pages = AtlasWriter.trim_pages(sdf_pages, packed.placements, PADDING_PX)
+	color_pages = AtlasWriter.trim_pages(color_pages, packed.placements, PADDING_PX)
+	var page_dims: Array[Vector2i] = []
+	for page in sdf_pages:
+		page_dims.append(page.get_size())
 	var sdf_page_files := AtlasWriter.write_pages(sdf_pages, target_dir, SDF_PAGE_BASE_NAME)
 	var color_page_files := AtlasWriter.write_pages(color_pages, target_dir, COLOR_PAGE_BASE_NAME)
 
@@ -84,7 +91,7 @@ func run_export(store: AssetStore) -> bool:
 
 	var manifest_path := target_dir.path_join("atlas_manifest.json")
 	var manifest_err := AtlasManifest.write(final_entries, sdf_page_files, color_page_files, page_size,
-		SHADER_FILENAME, GamePreviewRenderer.SDF_SPREAD_CELLS, manifest_path)
+		page_dims, SHADER_FILENAME, GamePreviewRenderer.SDF_SPREAD_CELLS, manifest_path)
 
 	# Re-exports the marker-color shader + registry alongside the atlas — cheap, idempotent, so the
 	# game always has the current texture contract too. This is now the ONE export action, so it

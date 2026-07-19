@@ -10,6 +10,34 @@ func test_vertex_at_or_create_reuses() -> void:
 	assert_eq(doc.vertices.size(), 1)
 
 
+func test_elevate_half_cell_doubles_geometry_and_halves_px_per_cell() -> void:
+	var doc := AssetDocument.new()
+	var v1 := doc.vertices.add(Vector2i(2, 3))
+	var v2 := doc.vertices.add(Vector2i(5, 3))
+	var eid := TopologyOps.connect_vertices(doc, v1, v2, 0, Color.RED, 1)
+	var e := doc.edges.get_edge(eid)
+	e.curve = EdgeData.CurveKind.QUAD
+	e.cp1 = Vector2(0.5, -1.0)
+	doc.mirror_region = Rect2i(1, 1, 4, 4)
+	doc.tile_period = 16
+	doc.px_per_cell = 16
+	TopologyOps.elevate_half_cell(doc)
+	assert_eq(doc.vertices.get_pos(v1), Vector2i(4, 6))
+	assert_eq(doc.vertices.get_pos(v2), Vector2i(10, 6))
+	assert_eq(e.cp1, Vector2(1.0, -2.0))
+	assert_eq(doc.mirror_region, Rect2i(2, 2, 8, 8))
+	assert_eq(doc.tile_period, 32)
+	assert_eq(doc.px_per_cell, 8)
+	assert_true(doc.vertex_elevated)
+
+
+func test_elevate_half_cell_leaves_zero_tile_period_freeform() -> void:
+	var doc := AssetDocument.new()
+	assert_eq(doc.tile_period, 0)
+	TopologyOps.elevate_half_cell(doc)
+	assert_eq(doc.tile_period, 0)
+
+
 func test_connect_dedups_and_rejects_self() -> void:
 	var doc := AssetDocument.new()
 	var v1 := doc.vertices.add(Vector2i(0, 0))

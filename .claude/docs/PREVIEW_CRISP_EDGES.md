@@ -133,13 +133,18 @@ once for the SDF images, once for the color images — so the two page sets can 
 geometric alignment with each other. Written to the target dir:
 
 - `atlas_sdf_<n>.png` / `atlas_color_<n>.png` — one pair per page (usually just page 0, unless the
-  batch doesn't fit on one page at the chosen page size).
+  batch doesn't fit on one page at the chosen page size). **Each page is cropped to its actual
+  occupied content** (`AtlasWriter.trim_pages`, 2026-07-19) before writing — `page_size` is only the
+  cap `AtlasPacker.pack()` used to decide when to open a new page, not the shipped pixel size, so a
+  lightly-populated page ships far smaller than the nominal square.
 - `crisp_edges_atlas.gdshader` — one shared copy of `GamePreviewRenderer.CRISP_EDGE_ATLAS_SHADER_SRC`.
-- `atlas_manifest.json` (v3) — `{"version":3, "page_size", "shader", "spread_cells", "sdf_pages":
-  [...], "color_pages": [...], "assets": {"<asset>": {"source_path", "page", "rect":
-  {"x","y","w","h"}}}}`. One `page`/`rect` per asset applies identically to both page sets (see
-  above — same placements). `AtlasManifest.build`/`write` take two parallel `PackedStringArray`s
-  (`sdf_page_files`, `color_page_files`) instead of the old single `page_files`.
+- `atlas_manifest.json` (v4) — `{"version":4, "page_size", "page_dims": [{"w","h"}, ...], "shader",
+  "spread_cells", "sdf_pages": [...], "color_pages": [...], "assets": {"<asset>": {"source_path",
+  "page", "rect": {"x","y","w","h"}}}}`. One `page`/`rect` per asset applies identically to both page
+  sets (see above — same placements). `page_dims[i]` is page `i`'s **actual** written pixel
+  width/height (post-crop) — a UV lookup must normalize by that, not `page_size` (see "Atlas lookup"
+  below). `AtlasManifest.build`/`write` take two parallel `PackedStringArray`s (`sdf_page_files`,
+  `color_page_files`) instead of the old single `page_files`, plus the new `page_dims` array.
 - `textures/textures.gdshader` + `texture_registry.json` — folded in too (what
   `editor_shell._export_textures()` used to do on its own trigger; that trigger is gone, this is the
   one export action now).
@@ -163,9 +168,12 @@ recipe:
 - **Placement**: `multimesh.set_instance_transform_2d(i, Transform2D(rotation, world_position))` per
   instance (scaled to whatever on-screen size you want — the SDF reconstruction stays crisp
   regardless, per the "Standing decision" section above).
-- **Atlas lookup**: `multimesh.set_instance_custom_data(i, Color(rect.position.x / page_size,
-  rect.position.y / page_size, rect.size.x / page_size, rect.size.y / page_size))` — from the
-  manifest's `page`/`rect` for that asset. The shader's `vertex()` reads this as `INSTANCE_CUSTOM`
+- **Atlas lookup**: `multimesh.set_instance_custom_data(i, Color(rect.position.x / dims.w,
+  rect.position.y / dims.h, rect.size.x / dims.w, rect.size.y / dims.h))` — from the manifest's
+  `page`/`rect` for that asset, where `dims = page_dims[page]` (each page's **actual** cropped
+  pixel size, not the nominal `page_size` — pages are cropped to content, see "Exporting to the
+  game" above, so a page's real width/height can be smaller than `page_size` and even differ page to
+  page). The shader's `vertex()` reads this as `INSTANCE_CUSTOM`
   and remaps `UV` into that sub-rect before the fragment stage samples it. `QuadMesh`'s own default
   UV is V-flipped for 2D use (it's a 3D-oriented `PrimitiveMesh`) — the shader flips it back before
   remapping (DEVLOG (20)), so a plain `QuadMesh` (as recommended below) renders right-side up with
@@ -291,3 +299,8 @@ test** — verified by building the EXE and by the `stronghold` proof scene (DEV
   _ATLAS_SHADER_SRC`'s `vertex()` was remapping it straight into the atlas rect with no correction.
   One-line V-flip before the remap fixed it for every real consumer following the documented
   MultiMesh2D pattern, not just the demo scene.
+- **2026-07-19** — pages were always written at the full `page_size` square regardless of how
+  sparsely packed they were (a project with a handful of small assets still shipped a full 4096×4096
+  PNG). Added `AtlasWriter.trim_pages` (crops each composed page to the union of its own placements'
+  rects, grown by the padding gutter) and bumped the manifest to v4 (`page_dims` per page). See
+  `.claude/docs/ATLAS_EXPORT.md` for the packer/writer side of this change.

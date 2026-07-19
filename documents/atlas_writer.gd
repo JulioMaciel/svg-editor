@@ -54,6 +54,34 @@ static func _edge_extend(page: Image, rect: Rect2i, padding: int) -> void:
 				page.set_pixel(px, by, bottom_color)
 
 
+## Crops each full page down to the union of its own placements' rects (grown by `padding` on every
+## side, clamped to the page's own bounds) — so a sparsely-filled page_size-capped page gets written
+## at its actual occupied size instead of always the full square (see CLAUDE.md "Atlas Export").
+## `sdf_pages`/`color_pages` share the same `placements`, so calling this once per set with the same
+## placements+padding always produces identically-sized pages for both — the alignment invariant
+## AtlasExportCoordinator already relies on for compose_pages carries over here for free.
+static func trim_pages(pages: Array[Image], placements: Array[AtlasPacker.Placement], padding: int) -> Array[Image]:
+	var bounds: Array[Rect2i] = []
+	var has_bounds: Array[bool] = []
+	for page in pages:
+		bounds.append(Rect2i())
+		has_bounds.append(false)
+	for placement in placements:
+		var grown := Rect2i(placement.rect.position - Vector2i(padding, padding),
+			placement.rect.size + Vector2i(padding * 2, padding * 2))
+		var page_rect := Rect2i(Vector2i.ZERO, pages[placement.page].get_size())
+		grown = grown.intersection(page_rect)
+		if has_bounds[placement.page]:
+			bounds[placement.page] = bounds[placement.page].merge(grown)
+		else:
+			bounds[placement.page] = grown
+			has_bounds[placement.page] = true
+	var trimmed: Array[Image] = []
+	for i in pages.size():
+		trimmed.append(pages[i].get_region(bounds[i]) if has_bounds[i] else pages[i])
+	return trimmed
+
+
 ## Writes each page as "<target_dir>/<base_name>_<index>.png", returning just the filenames
 ## (not full paths) in page order — directly usable as AtlasManifest's `page_files`.
 static func write_pages(pages: Array[Image], target_dir: String, base_name: String) -> PackedStringArray:

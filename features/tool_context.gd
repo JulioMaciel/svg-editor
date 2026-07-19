@@ -33,6 +33,7 @@ var join: int = StrokeRibbon.Join.ROUND  # resolved from border_style; kept in s
 var line_count: int = 1  # resolved from border_style; kept in sync by the shell
 var line_gap: float = 0.0  # resolved from border_style; kept in sync by the shell
 var curve_snap: bool = false  # while dragging a bezier handle, round its position to the grid
+var vertex_half_snap: bool = false  # allow a vertex drag to land on a half-cell position (doc must be elevated, see TopologyOps.elevate_half_cell)
 var mirror_region: Rect2i = Rect2i()  # effective Mirror-mode region (empty: off); kept in sync by the shell
 
 

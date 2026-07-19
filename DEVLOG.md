@@ -5,6 +5,66 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-19 (35) — Half-cell vertex snap: toolbar toggle + Ctrl+Wheel shortcut
+
+Follow-on from the atlas evaluation in (34): a discussion of whether sub-cell (0.5) vertex precision
+was worth adding, and how. Full history and the "why integer doubling, not float storage" reasoning
+now lives in `.claude/docs/HALF_CELL_VERTICES.md` — short version: decimal vertex storage was judged
+too invasive (`VertexStore.find_at`'s exact equality, Mirror mode's integer-exact doubled-axis math,
+a format bump), so the feature instead doubles a document's entire coordinate space exactly once,
+opt-in, the first time the toggle is turned on for that document (`TopologyOps.elevate_half_cell` —
+vertices, curve `cp1`/`cp2`, `mirror_region`, `tile_period` all ×2, `px_per_cell` halved to keep the
+exported pixel size unchanged). After that, a half-cell position is just an ordinary odd integer —
+`VertexStore`/`Picker`/Mirror math needed zero changes.
+
+New per-doc `AssetDocument.vertex_elevated` (sticky, never reverts) bumped `FORMAT_VERSION` 20 -> 21.
+New global/session `ToolContext.vertex_half_snap` (Settings-backed, mirrors `curve_snap`'s exact
+shape) controls live drag-snap granularity. `EditTool._snap_cell` turned out to need almost no new
+logic: the existing drag pipeline already rounds to the nearest whole *native* unit, so once a doc is
+elevated that's already half-cell-fine for free — the only new behavior is coarsening back to the
+nearest even integer when an elevated doc has the toggle off, so a drag can't accidentally leave a
+stray half-cell vertex.
+
+New toolbar toggle button ("½ Snap", next to Curve mode, `ui/toolbar.gd`/`ui/tool_button.gd`) — built
+like the existing Center/gear buttons (independent of the exclusive Vertex/Edge/Face/Shape/Curve
+`ButtonGroup`) but left as a real persistent toggle rather than a momentary action. Ctrl+Wheel
+Up/Down (enable/disable, not a flip) confirmed impossible to route through `ShortcutActions`/
+`ShortcutMap` (proven keyboard-`InputEventKey`-only end to end — `_unhandled_key_input` filters out
+non-key events before the shortcut map is ever consulted, and its persistence codec is `Key`-enum-
+only) — hand-wired directly in `CanvasView._handle_button` instead, mirroring the `f63f2ba`
+scroll-to-resize precedent (a boolean-state gate ahead of the existing wheel/zoom branches).
+
+## 2026-07-19 (34) — Atlas pages cropped to content instead of always the full page_size square
+
+User evaluation of the atlas export pipeline surfaced a real waste: `AtlasWriter.compose_pages`
+always allocated `Image.create(page_size, page_size, ...)` and wrote that full square PNG regardless
+of how sparsely a page was actually filled — the default page size is 4096, so a project with only a
+handful of small assets still shipped a full 4096×4096 PNG per page (SDF *and* color, two files).
+Confirmed the two other parts of the same evaluation needed no change: per-asset bake dims already
+come from `ExportBounds.compute(doc)` (content bbox, not a fixed canvas), and `AtlasPacker` already
+shelf-packs tight — the fixed-size-page waste was purely at the write step. Fractional/sub-cell
+vertex coordinates were also evaluated (real cost to VertexStore dedup/Mirror mode's integer-exact
+axis math/GridSnapper UX for narrow payoff since curve handles already cover most "smoother than
+grid" needs) and deliberately not pursued this round.
+
+Added `AtlasWriter.trim_pages(pages, placements, padding)` — crops each composed page to the union
+of its own placements' rects (grown by the padding gutter, clamped to the page), leaving
+`compose_pages` itself untouched so its existing tests didn't need to change. `AtlasExportCoordinator
+.run_export` calls it on both `sdf_pages` and `color_pages` right before `write_pages` — since both
+are always composed from the identical `packed.placements` (the existing "can't drift" invariant),
+trimming each set independently from the same placements still produces identically-sized pages for
+both, no new alignment risk. `page_size` now means only "the cap `AtlasPacker.pack()` used to decide
+page splits," not the shipped pixel size.
+
+`atlas_manifest.json` bumped v3 -> v4: added a `page_dims` array (one `{"w","h"}` per page, the real
+post-crop size) since a UV lookup needs to normalize by each page's actual dimensions now, not the
+nominal `page_size` (a cropped page can be smaller, and different pages can end up different sizes).
+Updated the recommended MultiMesh2D "Atlas lookup" recipe in `.claude/docs/PREVIEW_CRISP_EDGES.md`
+accordingly, plus `.claude/docs/ATLAS_EXPORT.md` and `CLAUDE.md`'s own manifest-shape mentions.
+`tools/export_game_assets.gd` (the standalone one-shot exporter script, mirrors the coordinator's own
+steps rather than calling it) needed the same trim + `page_dims` wiring to keep working against the
+new `AtlasWriter`/`AtlasManifest` signatures.
+
 ## 2026-07-19 (33) — Center View button, content-bbox doc framing, Tile Grid moved to View Options
 
 Three related requests: a manual "recenter the camera" action, freeform docs opening centered on

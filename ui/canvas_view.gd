@@ -15,6 +15,7 @@ signal pointer_hovered(cell: Vector2i)     # per-motion: fires on every move so 
 signal secondary_pressed(cell: Vector2i)
 signal pointer_scrolled(delta: int)        # wheel while has_shape_preview() is true; delta = +1 up / -1 down
 signal middle_clicked(at: Vector2)         # middle button pressed+released with no pan drag; at = global screen pos
+signal vertex_half_snap_requested(on: bool) # Ctrl+Wheel Up/Down; on = true (enable) / false (disable)
 
 const BASE_CELL_PX := 24.0  # default on-screen px per cell; overridable via set_base_cell_px()
 const MIN_ZOOM := 0.2
@@ -700,6 +701,14 @@ func _handle_button(mb: InputEventMouseButton) -> void:
 			_panning = false
 			if not _middle_moved:
 				middle_clicked.emit(get_global_mouse_position())
+		accept_event()
+		return
+	if mb.ctrl_pressed and mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
+		vertex_half_snap_requested.emit(true)
+		accept_event()
+		return
+	if mb.ctrl_pressed and mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
+		vertex_half_snap_requested.emit(false)
 		accept_event()
 		return
 	if mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:

@@ -58,6 +58,11 @@ func _initialize() -> void:
 
 	var sdf_pages := AtlasWriter.compose_pages(packed.placements, sdf_images, page_count, page_size, padding)
 	var color_pages := AtlasWriter.compose_pages(packed.placements, color_images, page_count, page_size, padding)
+	sdf_pages = AtlasWriter.trim_pages(sdf_pages, packed.placements, padding)
+	color_pages = AtlasWriter.trim_pages(color_pages, packed.placements, padding)
+	var page_dims: Array[Vector2i] = []
+	for page in sdf_pages:
+		page_dims.append(page.get_size())
 	var sdf_page_files := AtlasWriter.write_pages(sdf_pages, target_dir, AtlasExportCoordinator.SDF_PAGE_BASE_NAME)
 	var color_page_files := AtlasWriter.write_pages(color_pages, target_dir, AtlasExportCoordinator.COLOR_PAGE_BASE_NAME)
 
@@ -67,7 +72,7 @@ func _initialize() -> void:
 	f.close()
 
 	var manifest_path := target_dir.path_join("atlas_manifest.json")
-	AtlasManifest.write(final_entries, sdf_page_files, color_page_files, page_size,
+	AtlasManifest.write(final_entries, sdf_page_files, color_page_files, page_size, page_dims,
 		AtlasExportCoordinator.SHADER_FILENAME, GamePreviewRenderer.SDF_SPREAD_CELLS, manifest_path)
 
 	print("exported %d asset(s) across %d page(s) -> %s" % [final_entries.size(), page_count, target_dir])

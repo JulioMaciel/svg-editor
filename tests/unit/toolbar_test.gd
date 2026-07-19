@@ -35,6 +35,33 @@ func test_press_emits_action_selected() -> void:
 	assert_eq(got, [ToolBar.Btn.FACE])
 
 
+func test_half_snap_button_is_independent_of_mode_group() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	tb.set_active(ToolBar.Btn.VERTEX)
+	tb._half_snap_btn.button_pressed = true
+	assert_true((tb._buttons[ToolBar.Btn.VERTEX] as Button).button_pressed)  # untouched by the toggle
+
+
+func test_half_snap_button_emits_half_snap_toggled() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	var got: Array[bool] = []
+	tb.half_snap_toggled.connect(func(on: bool) -> void: got.append(on))
+	tb._half_snap_btn.button_pressed = true
+	assert_eq(got, [true])
+
+
+func test_set_half_snap_pressed_is_silent() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	var got: Array[bool] = []
+	tb.half_snap_toggled.connect(func(on: bool) -> void: got.append(on))
+	tb.set_half_snap_pressed(true)
+	assert_true(tb._half_snap_btn.button_pressed)
+	assert_eq(got, [])
+
+
 func test_more_menu_shortcuts_item_emits_settings_requested() -> void:
 	var tb := ToolBar.new()
 	_mount(tb)

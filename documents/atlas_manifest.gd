@@ -10,6 +10,11 @@ extends RefCounted
 ## AtlasWriter.compose_pages() calls fed the same placements. `shader`/`spread_cells` document the
 ## game-facing contract for reconstructing the crisp edge from those two pages — see
 ## .claude/docs/PREVIEW_CRISP_EDGES.md.
+##
+## v4: `page_size` is now only the packing cap (the size AtlasPacker.pack() was capped at) — each
+## written page PNG is cropped to its actual occupied content (AtlasWriter.trim_pages), so a UV
+## lookup must normalize by that page's own `page_dims[page]` w/h, not the nominal `page_size` (see
+## .claude/docs/PREVIEW_CRISP_EDGES.md "Atlas lookup").
 
 class Entry extends RefCounted:
 	var asset_name: String
@@ -27,7 +32,7 @@ class Entry extends RefCounted:
 ## Builds the manifest Dictionary (no disk IO) — kept separate from `write` so the shape itself
 ## is directly assertable in tests without a round-trip through disk/JSON.
 static func build(entries: Array[Entry], sdf_page_files: PackedStringArray, color_page_files: PackedStringArray,
-		page_size: int, shader_filename: String, spread_cells: float) -> Dictionary:
+		page_size: int, page_dims: Array[Vector2i], shader_filename: String, spread_cells: float) -> Dictionary:
 	var assets: Dictionary = {}
 	for e in entries:
 		assets[e.asset_name] = {
@@ -41,9 +46,13 @@ static func build(entries: Array[Entry], sdf_page_files: PackedStringArray, colo
 	var color_pages: Array = []
 	for p in color_page_files:
 		color_pages.append(p)
+	var dims: Array = []
+	for d in page_dims:
+		dims.append({"w": d.x, "h": d.y})
 	return {
-		"version": 3,
+		"version": 4,
 		"page_size": page_size,
+		"page_dims": dims,
 		"shader": shader_filename,
 		"spread_cells": spread_cells,
 		"sdf_pages": sdf_pages,
@@ -53,10 +62,10 @@ static func build(entries: Array[Entry], sdf_page_files: PackedStringArray, colo
 
 
 static func write(entries: Array[Entry], sdf_page_files: PackedStringArray, color_page_files: PackedStringArray,
-		page_size: int, shader_filename: String, spread_cells: float, path: String) -> Error:
+		page_size: int, page_dims: Array[Vector2i], shader_filename: String, spread_cells: float, path: String) -> Error:
 	var f := FileAccess.open(path, FileAccess.WRITE)
 	if f == null:
 		return FileAccess.get_open_error()
-	f.store_string(JSON.stringify(build(entries, sdf_page_files, color_page_files, page_size, shader_filename, spread_cells), "\t"))
+	f.store_string(JSON.stringify(build(entries, sdf_page_files, color_page_files, page_size, page_dims, shader_filename, spread_cells), "\t"))
 	f.close()
 	return OK

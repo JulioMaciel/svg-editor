@@ -307,12 +307,14 @@ func _build_ui() -> void:
 	_canvas.cursor_moved.connect(_on_cursor_moved)
 	_canvas.view_changed.connect(_on_view_changed)
 	_canvas.middle_clicked.connect(_on_canvas_middle_clicked)
+	_canvas.vertex_half_snap_requested.connect(_on_vertex_half_snap_changed)
 	_selection.changed.connect(_on_selection_changed)
 
 	_toolbar.action_selected.connect(_on_toolbar)
 	_toolbar.settings_requested.connect(_open_settings)
 	_toolbar.add_options_requested.connect(_open_shape_picker)
 	_toolbar.center_view_pressed.connect(_on_center_view_pressed)
+	_toolbar.half_snap_toggled.connect(_on_vertex_half_snap_changed)
 	_toolbar.refresh_keycaps(_shortcuts)
 	_toolbar.set_paint_color(
 		Settings.get_color(SettingsKeys.SECTION_UI, SettingsKeys.UI_PAINT_COLOR, SettingsKeys.DEFAULT_PAINT_COLOR))
@@ -691,6 +693,8 @@ func _setup_tools() -> void:
 	_ctx.history = _history
 	_ctx.color = _toolbar.get_paint_color()
 	_ctx.curve_snap = Settings.get_bool(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_CURVE_SNAP, SettingsKeys.DEFAULT_CURVE_SNAP)
+	_ctx.vertex_half_snap = Settings.get_bool(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_VERTEX_HALF_SNAP, SettingsKeys.DEFAULT_VERTEX_HALF_SNAP)
+	_toolbar.set_half_snap_pressed(_ctx.vertex_half_snap)
 	var saved_gradient := Settings.get_dictionary(SettingsKeys.SECTION_UI, SettingsKeys.UI_GRADIENT_TEMPLATE, {})
 	if not saved_gradient.is_empty():
 		_ctx.gradient = FaceGradient.from_json(saved_gradient)
@@ -1066,6 +1070,22 @@ func _on_debug_log_changed(on: bool) -> void:
 func _on_curve_snap_changed(on: bool) -> void:
 	Settings.set_bool(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_CURVE_SNAP, on)
 	_ctx.curve_snap = on
+
+
+## Toolbar toggle + Ctrl+Wheel both land here (see ToolBar.half_snap_toggled/CanvasView
+## .vertex_half_snap_requested) — turning it on elevates the active document to a half-cell-capable
+## coordinate space exactly once (TopologyOps.elevate_half_cell), as a normal undoable step. Turning
+## it off never un-elevates — it only coarsens future drags back to whole-cell positions (see
+## CLAUDE.md "Half-cell vertex snap").
+func _on_vertex_half_snap_changed(on: bool) -> void:
+	Settings.set_bool(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_VERTEX_HALF_SNAP, on)
+	_ctx.vertex_half_snap = on
+	_toolbar.set_half_snap_pressed(on)
+	if on and _doc != null and not _doc.vertex_elevated:
+		_ctx.begin_change()
+		TopologyOps.elevate_half_cell(_doc)
+		_ctx.end_change()
+		_mark_dirty()
 
 
 ## Like grid-cell/px-per-cell edits, this applies to the currently open document too, not just

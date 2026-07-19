@@ -41,6 +41,27 @@ static func move_vertex(doc: AssetDocument, id: int, to_cell: Vector2i) -> void:
 	doc.vertices.set_pos(id, to_cell)
 
 
+## One-time, per-document upgrade to a half-cell-capable coordinate space: doubles every vertex
+## position, every edge's curve control offset, the mirror region, and the tile period (all still
+## plain integers, just twice as fine), and halves px_per_cell so the exported pixel size is
+## unchanged. After this, an ordinary odd integer IS a half-cell position relative to the doc's
+## original scale — VertexStore/Picker/Mirror math need no float support, they're just handed finer
+## integers (see CLAUDE.md "Half-cell vertex snap"). Unconditional — the caller (editor_shell) is
+## responsible for only calling this once, guarded by `doc.vertex_elevated`.
+static func elevate_half_cell(doc: AssetDocument) -> void:
+	for vid in doc.vertices.ids():
+		doc.vertices.set_pos(vid, doc.vertices.get_pos(vid) * 2)
+	for eid in doc.edges.ids():
+		var e := doc.edges.get_edge(eid)
+		e.cp1 *= 2.0
+		e.cp2 *= 2.0
+	doc.mirror_region = Rect2i(doc.mirror_region.position * 2, doc.mirror_region.size * 2)
+	if doc.tile_period > 0:
+		doc.tile_period *= 2
+	doc.px_per_cell = maxi(1, doc.px_per_cell / 2)
+	doc.vertex_elevated = true
+
+
 ## Deletes a vertex and cascades: removes every edge and face that referenced it.
 static func delete_vertex(doc: AssetDocument, id: int) -> void:
 	for eid in doc.edges.using_vertex(id):

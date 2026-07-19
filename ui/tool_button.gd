@@ -5,7 +5,7 @@ extends Button
 ## polygon_2d_plus addon's icon-on-top mode buttons (we draw glyphs instead of pulling EditorIcons).
 ## Drawing lives in a mouse-ignoring child Control so the glyph always paints above the button bg.
 
-enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT_LINEAR, GRADIENT_RADIAL, REFERENCE, SETTINGS, LINE, RESIZE, TILE_GRID, MIRROR, CENTER_VIEW }
+enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT_LINEAR, GRADIENT_RADIAL, REFERENCE, SETTINGS, LINE, RESIZE, TILE_GRID, MIRROR, CENTER_VIEW, HALF_SNAP }
 
 const BTN_SIZE := Vector2(96, 52)
 
@@ -205,6 +205,15 @@ class _Glyph extends Control:
 					draw_line(corner, corner + Vector2(arm * sx[i], 0.0), col, 2.0)
 					draw_line(corner, corner + Vector2(0.0, arm * sy[i]), col, 2.0)
 				draw_circle(c, 2.0, col)
+			ToolButton.Glyph.HALF_SNAP:
+				# A 2x2 grid of whole-cell dots (dim) plus one extra dot dead center between them
+				# (bright, larger) -- reads as "a point between the grid lines", distinct from
+				# VERTEX's single filled dot and TILE_GRID's subdivided square.
+				var dim := Color(col.r, col.g, col.b, 0.4)
+				for gx in [-r * 0.6, r * 0.6]:
+					for gy in [-r * 0.6, r * 0.6]:
+						draw_circle(c + Vector2(gx, gy), 2.0, dim)
+				draw_circle(c, 3.0, col)
 
 		var font := get_theme_default_font()
 		if font != null:

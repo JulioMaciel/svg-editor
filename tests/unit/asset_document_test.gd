@@ -50,8 +50,26 @@ func test_reference_image_round_trips_through_json() -> void:
 	assert_eq(doc2.reference.rect, doc.reference.rect)
 
 
-func test_format_version_is_20() -> void:
-	assert_eq(AssetDocument.FORMAT_VERSION, 20)
+func test_format_version_is_21() -> void:
+	assert_eq(AssetDocument.FORMAT_VERSION, 21)
+
+
+func test_vertex_elevated_defaults_false_and_round_trips_json() -> void:
+	var doc := AssetDocument.new()
+	assert_false(doc.vertex_elevated)
+	doc.vertex_elevated = true
+	var loaded := AssetDocument.new()
+	loaded.from_json(doc.to_json())
+	assert_true(loaded.vertex_elevated)
+
+
+func test_vertex_elevated_defaults_false_on_legacy_json() -> void:
+	var doc := AssetDocument.new()
+	var d := doc.to_json()
+	d.erase("vertex_elevated")
+	var loaded := AssetDocument.new()
+	loaded.from_json(d)
+	assert_false(loaded.vertex_elevated)
 
 
 func test_new_document_defaults_to_freeform() -> void:

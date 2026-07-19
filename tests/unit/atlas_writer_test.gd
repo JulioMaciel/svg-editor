@@ -50,6 +50,42 @@ func test_edge_extend_duplicates_border_pixels_into_padding() -> void:
 	assert_eq(pages[0].get_pixel(0, 0), Color(0, 0, 0, 0))
 
 
+func test_trim_pages_crops_to_single_placement_padded_bounds() -> void:
+	var placements: Array[AtlasPacker.Placement] = [
+		AtlasPacker.Placement.new("red", 0, Rect2i(4, 4, 8, 8)),
+	]
+	var pages := AtlasWriter.compose_pages(placements, {"red": _solid(Color.RED)}, 1, 32, 2)
+	var trimmed := AtlasWriter.trim_pages(pages, placements, 2)
+	assert_size(trimmed, 1)
+	# Padded bounds: (4-2, 4-2) size (8+4, 8+4) = (2,2,12,12).
+	assert_eq(trimmed[0].get_size(), Vector2i(12, 12))
+	# Local (0,0) is global (2,2) — inside the edge-extended gutter, so still red.
+	assert_eq(trimmed[0].get_pixel(0, 0), Color.RED)
+
+
+func test_trim_pages_unions_multiple_placements_on_same_page() -> void:
+	var placements: Array[AtlasPacker.Placement] = [
+		AtlasPacker.Placement.new("red", 0, Rect2i(0, 0, 8, 8)),
+		AtlasPacker.Placement.new("blue", 0, Rect2i(8, 0, 8, 8)),
+	]
+	var pages := AtlasWriter.compose_pages(placements, {"red": _solid(Color.RED), "blue": _solid(Color.BLUE)}, 1, 64)
+	var trimmed := AtlasWriter.trim_pages(pages, placements, 0)
+	assert_size(trimmed, 1)
+	assert_eq(trimmed[0].get_size(), Vector2i(16, 8))
+
+
+func test_trim_pages_trims_each_page_independently() -> void:
+	var placements: Array[AtlasPacker.Placement] = [
+		AtlasPacker.Placement.new("a", 0, Rect2i(0, 0, 8, 8)),
+		AtlasPacker.Placement.new("b", 1, Rect2i(0, 0, 24, 16)),
+	]
+	var pages := AtlasWriter.compose_pages(placements, {"a": _solid(Color.RED), "b": _solid(Color.GREEN, 24, 16)}, 2, 64)
+	var trimmed := AtlasWriter.trim_pages(pages, placements, 0)
+	assert_size(trimmed, 2)
+	assert_eq(trimmed[0].get_size(), Vector2i(8, 8))
+	assert_eq(trimmed[1].get_size(), Vector2i(24, 16))
+
+
 func test_write_pages_round_trips_to_disk() -> void:
 	var img := _solid(Color.GREEN, 16, 16)
 	var pages: Array[Image] = [img]

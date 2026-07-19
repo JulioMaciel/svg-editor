@@ -49,14 +49,18 @@ padding+edge-extend gutter to guard against texture-filter bleed at region edges
 a naive "whole game, one drawcall" reading of "atlas" overclaims; realistically it is one drawcall
 **per page/material**, still a large win over per-sprite drawcalls — and now, with `MultiMesh2D`
 batching per page on the consuming side, genuinely close to that ideal). `documents/atlas_writer.gd`
-`AtlasWriter` composes baked Images into page Images (pure CPU blit) and writes them as PNGs;
-`documents/atlas_manifest.gd` `AtlasManifest` writes `atlas_manifest.json` (v3 — one entry per
+`AtlasWriter` composes baked Images into page Images (pure CPU blit) and writes them as PNGs — each
+page is then **cropped to its actual occupied content** via `AtlasWriter.trim_pages` (2026-07-19,
+union of that page's placements' rects grown by the padding gutter) before writing, so `page_size` is
+only the cap the packer used to decide when to open a new page, not the shipped pixel dimensions.
+`documents/atlas_manifest.gd` `AtlasManifest` writes `atlas_manifest.json` (v4 — one entry per
 exported file, no per-file variant nesting since each file is exactly one drawing now; two parallel
 page lists, `sdf_pages`/`color_pages`, since every packed item now has both, at the identical `page`/
-`rect`; plus top-level `shader`/`spread_cells` fields — see `PREVIEW_CRISP_EDGES.md`). Two collision
-guards: an asset-name collision (two different source files resolving to the same name)
-auto-suffixes and logs rather than silently overwriting; an item whose reserved footprint cannot fit
-any page at all is skipped (never clipped/overflowed) and reported. `main/atlas_export_coordinator
+`rect`; a `page_dims` array giving each page's real post-crop width/height, since it's no longer
+always `page_size`; plus top-level `shader`/`spread_cells` fields — see `PREVIEW_CRISP_EDGES.md`).
+Two collision guards: an asset-name collision (two different source files resolving to the same
+name) auto-suffixes and logs rather than silently overwriting; an item whose reserved footprint
+cannot fit any page at all is skipped (never clipped/overflowed) and reported. `main/atlas_export_coordinator
 .gd` `AtlasExportCoordinator` is the batch pipeline coordinator (same downward-calls/upward-signals
 shape as `TextureWorkspace`/`BorderStylesController`) — the **first feature to load multiple
 `AssetDocument`s at once** (`AssetStore.materialize` fresh per key, discarded after use), deliberately
@@ -71,10 +75,11 @@ every run — the single "export everything the game needs" action, no separate 
 Data (`documents/`):
 - `AtlasPacker` — pure shelf/row bin packing (`Item`/`Placement`/`Result`), unchanged by the SDF
   switch.
-- `AtlasManifest` — v3 multi-asset `atlas_manifest.json` builder/writer (one entry per file, two
-  page lists + shader pointer, see `PREVIEW_CRISP_EDGES.md`).
-- `AtlasWriter` — composes baked per-file Images into padded/edge-extended atlas page Images,
-  writes them as PNGs; called twice per batch now (SDF pass, color pass).
+- `AtlasManifest` — v4 multi-asset `atlas_manifest.json` builder/writer (one entry per file, two
+  page lists + per-page `page_dims` + shader pointer, see `PREVIEW_CRISP_EDGES.md`).
+- `AtlasWriter` — composes baked per-file Images into padded/edge-extended atlas page Images, crops
+  each page to its occupied content (`trim_pages`), writes them as PNGs; called twice per batch now
+  (SDF pass, color pass).
 
 Feature (`features/`):
 - `AssetStore.all_keys`/`materialize` — enumerates every asset and builds a fresh `AssetDocument` per

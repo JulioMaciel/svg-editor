@@ -13,6 +13,7 @@ signal settings_requested
 signal add_options_requested(global_rect: Rect2)  ## right-click on Add -> open the shape picker
 signal center_view_pressed                        ## click on Center -> recenter camera on the artwork
 signal color_changed(c: Color)                    ## swatch beside Paint edited
+signal half_snap_toggled(on: bool)                ## Half-cell snap button toggled
 
 enum Btn { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT_LINEAR, GRADIENT_RADIAL, REFERENCE, LINE, MIRROR_REGION }
 
@@ -37,6 +38,7 @@ enum MoreMenu { SHORTCUTS }
 var _group := ButtonGroup.new()
 var _buttons: Dictionary[int, Button] = {}
 var _center_view_btn: ToolButton
+var _half_snap_btn: ToolButton
 var _more_menu := PopupMenu.new()
 var _more_anchor_rect := Rect2()
 var _swatch := ColorPickerButton.new()
@@ -60,6 +62,12 @@ func _ready() -> void:
 	_add(vb, Btn.FACE, ToolButton.Glyph.FACE, "Face", PackedStringArray(["3"]), "Face (3)")
 	_add(vb, Btn.SHAPE, ToolButton.Glyph.SHAPE, "Shape", PackedStringArray(["4"]), "Shape (4)")
 	_add(vb, Btn.CURVE, ToolButton.Glyph.CURVE, "Curve", PackedStringArray(["5"]), "Curve (5) · cycle kind (C)")
+	var half_snap := ToolButton.new()
+	half_snap.setup(ToolButton.Glyph.HALF_SNAP, "½ Snap", PackedStringArray(),
+		"Half-cell vertex snap · Ctrl+Wheel Up to enable, Ctrl+Wheel Down to disable · lets a vertex drag land between grid lines")
+	half_snap.toggled.connect(func(on: bool) -> void: half_snap_toggled.emit(on))
+	vb.add_child(half_snap)
+	_half_snap_btn = half_snap
 	vb.add_child(HSeparator.new())
 	var paint_row := HBoxContainer.new()
 	paint_row.add_theme_constant_override(&"separation", 4)
@@ -132,6 +140,13 @@ func clear_active() -> void:
 func set_add_shape_glyph(shape_type: int) -> void:
 	if _buttons.has(Btn.ADD):
 		(_buttons[Btn.ADD] as ToolButton).set_shape_glyph(shape_type)
+
+
+## Seeds the half-snap button's pressed state without emitting (shell calls this at startup, and
+## after a Ctrl+Wheel toggle, so the button stays in sync without a signal-loop re-emit).
+func set_half_snap_pressed(on: bool) -> void:
+	if _half_snap_btn != null:
+		_half_snap_btn.set_pressed_no_signal(on)
 
 
 ## Seeds the swatch without emitting (shell calls this once at startup, from Settings).
