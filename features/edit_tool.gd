@@ -124,9 +124,9 @@ func on_dragged(cell: Vector2i) -> void:
 		var delta := cell - _press_cell
 		if Input.is_key_pressed(KEY_SHIFT):
 			delta = _constrain(delta)  # cardinal / 45° lock
-		if ctx.mirror_axis >= 0:
+		if TopologyOps.is_region_valid(ctx.mirror_region):
 			var origs: Array[Vector2i] = _orig_pos.values()
-			delta = TopologyOps.clamp_delta_to_master(origs, delta, true, ctx.mirror_axis)
+			delta = TopologyOps.clamp_delta_to_master(origs, delta, true, ctx.mirror_region)
 		if delta == Vector2i.ZERO:
 			return
 		if not _change_open:
@@ -342,7 +342,7 @@ func _apply_box(end_cell: Vector2i) -> void:
 
 func _box_vertices(end_cell: Vector2i) -> void:
 	for vid in ctx.doc.vertices.ids():
-		if ctx.mirror_axis >= 0 and TopologyOps.is_slave_vertex(ctx.doc, vid, true, ctx.mirror_axis):
+		if TopologyOps.is_region_valid(ctx.mirror_region) and TopologyOps.is_slave_vertex(ctx.doc, vid, true, ctx.mirror_region):
 			continue
 		if _in_rect(ctx.doc.vertices.get_pos(vid), _press_cell, end_cell):
 			ctx.selection.add(SelectionModel.Kind.VERTEX, vid)
@@ -353,7 +353,7 @@ func _box_edges(end_cell: Vector2i) -> void:
 		if not ctx.doc.layers.is_visible(layer_id) or ctx.doc.layers.is_locked(layer_id):
 			continue
 		for eid in ctx.doc.edges.ids_in_layer(layer_id):
-			if ctx.mirror_axis >= 0 and TopologyOps.is_slave_edge(ctx.doc, eid, true, ctx.mirror_axis):
+			if TopologyOps.is_region_valid(ctx.mirror_region) and TopologyOps.is_slave_edge(ctx.doc, eid, true, ctx.mirror_region):
 				continue
 			var e := ctx.doc.edges.get_edge(eid)
 			if _in_rect(ctx.doc.vertices.get_pos(e.a), _press_cell, end_cell) and _in_rect(ctx.doc.vertices.get_pos(e.b), _press_cell, end_cell):
@@ -365,7 +365,7 @@ func _box_faces(end_cell: Vector2i) -> void:
 		if not ctx.doc.layers.is_visible(layer_id) or ctx.doc.layers.is_locked(layer_id):
 			continue
 		for fid in ctx.doc.faces.ids_in_layer(layer_id):
-			if ctx.mirror_axis >= 0 and TopologyOps.is_slave_face(ctx.doc, fid, true, ctx.mirror_axis):
+			if TopologyOps.is_region_valid(ctx.mirror_region) and TopologyOps.is_slave_face(ctx.doc, fid, true, ctx.mirror_region):
 				continue
 			if _loop_in_rect(ctx.doc.faces.get_face(fid).loop, _press_cell, end_cell):
 				ctx.selection.add(SelectionModel.Kind.FACE, fid)
@@ -376,7 +376,7 @@ func _box_faces(end_cell: Vector2i) -> void:
 func _box_shapes(end_cell: Vector2i) -> void:
 	var seen: Dictionary[int, bool] = {}
 	for vid in ctx.doc.vertices.ids():
-		if ctx.mirror_axis >= 0 and TopologyOps.is_slave_vertex(ctx.doc, vid, true, ctx.mirror_axis):
+		if TopologyOps.is_region_valid(ctx.mirror_region) and TopologyOps.is_slave_vertex(ctx.doc, vid, true, ctx.mirror_region):
 			continue
 		if seen.has(vid) or not _in_rect(ctx.doc.vertices.get_pos(vid), _press_cell, end_cell):
 			continue

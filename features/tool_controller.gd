@@ -9,7 +9,7 @@ extends RefCounted
 ## ToolContext.paint_mode, not a separate tool class (mirrors EditTool's own sub-modes) — set_active
 ## forces the right paint_mode before activating so PaintTool.activate() sees it immediately.
 
-enum Id { EDIT, ADD, PAINT, GRADIENT, REFERENCE, LINE }
+enum Id { EDIT, ADD, PAINT, GRADIENT, REFERENCE, LINE, MIRROR_REGION }
 
 signal changed
 
@@ -19,6 +19,7 @@ var _add: AddShapeTool
 var _paint: PaintTool
 var _reference: ReferenceTool
 var _line: LineTool
+var _mirror_region: MirrorRegionTool
 var _active: Tool
 var _active_id := Id.EDIT
 
@@ -30,6 +31,7 @@ func _init(ctx: ToolContext) -> void:
 	_paint = PaintTool.new(ctx)
 	_reference = ReferenceTool.new(ctx)
 	_line = LineTool.new(ctx)
+	_mirror_region = MirrorRegionTool.new(ctx)
 	_active = _edit
 	_add.shape_added.connect(_on_shape_added)
 
@@ -58,6 +60,8 @@ func set_active(id: int) -> void:
 			_active = _reference
 		Id.LINE:
 			_active = _line
+		Id.MIRROR_REGION:
+			_active = _mirror_region
 		_:
 			_active = _edit
 	_active_id = id
@@ -68,7 +72,8 @@ func set_active(id: int) -> void:
 func set_edit_mode(m: int) -> void:
 	_edit.set_mode(m)
 	if _active != _edit:
-		_active.deactivate()
+		if _active != null:
+			_active.deactivate()
 		_active = _edit
 		_active_id = Id.EDIT
 		_edit.activate()

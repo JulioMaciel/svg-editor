@@ -140,7 +140,7 @@ static func _sketchy_edge_svg(doc: AssetDocument, eid: int, e: EdgeData, pa: Vec
 	var source_pa := pa
 	var source_pb := pb
 	var reflect := false
-	if doc.mirror_on and e.mirror_of != -1:
+	if doc.mirror_active() and e.mirror_of != -1:
 		var master := doc.edges.get_edge(e.mirror_of)
 		if master != null:
 			source_e = master
@@ -154,7 +154,7 @@ static func _sketchy_edge_svg(doc: AssetDocument, eid: int, e: EdgeData, pa: Vec
 		base = source_e.sample(source_pa, source_pb, steps)
 	else:
 		base = PackedVector2Array([source_pa, source_pb])
-	var axis := 0.0  # Mirror mode's axis is fixed at world x=0 — see CLAUDE.md "Mirror mode"
+	var axis := float(doc.mirror_region.position.x) + float(doc.mirror_region.size.x) / 2.0  # region midline
 	var subpaths: Array[String] = []
 	for pass_pts in SketchStroke.passes(base, source_e.roughness, source_e.bowing, source_e.sketch_passes, source_id):
 		var parts: Array[String] = []
@@ -180,7 +180,7 @@ static func _ribbon_edge_svg(doc: AssetDocument, eid: int, e: EdgeData, pa: Vect
 	var source_pa := pa
 	var source_pb := pb
 	var reflect := false
-	if doc.mirror_on and e.mirror_of != -1:
+	if doc.mirror_active() and e.mirror_of != -1:
 		var master := doc.edges.get_edge(e.mirror_of)
 		if master != null:
 			source_e = master
@@ -194,7 +194,7 @@ static func _ribbon_edge_svg(doc: AssetDocument, eid: int, e: EdgeData, pa: Vect
 		base = source_e.sample(source_pa, source_pb, steps)
 	else:
 		base = PackedVector2Array([source_pa, source_pb])
-	var axis := 0.0  # Mirror mode's axis is fixed at world x=0 — see CLAUDE.md "Mirror mode"
+	var axis := float(doc.mirror_region.position.x) + float(doc.mirror_region.size.x) / 2.0  # region midline
 	var line_count := maxi(1, e.line_count)
 	var parts: Array[String] = []
 	for pass_pts in SketchStroke.passes(base, source_e.roughness, source_e.bowing, source_e.sketch_passes, source_id):

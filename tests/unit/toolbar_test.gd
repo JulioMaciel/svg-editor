@@ -6,10 +6,11 @@ extends "res://tests/framework/node_test_case.gd"
 func test_has_one_button_per_action() -> void:
 	var tb := ToolBar.new()
 	_mount(tb)
-	assert_eq(tb._buttons.size(), 11)
+	assert_eq(tb._buttons.size(), 12)
 	for btn in [ToolBar.Btn.ADD, ToolBar.Btn.VERTEX, ToolBar.Btn.EDGE,
 			ToolBar.Btn.FACE, ToolBar.Btn.SHAPE, ToolBar.Btn.CURVE, ToolBar.Btn.PAINT,
-			ToolBar.Btn.GRADIENT_LINEAR, ToolBar.Btn.GRADIENT_RADIAL, ToolBar.Btn.REFERENCE, ToolBar.Btn.LINE]:
+			ToolBar.Btn.GRADIENT_LINEAR, ToolBar.Btn.GRADIENT_RADIAL, ToolBar.Btn.REFERENCE, ToolBar.Btn.LINE,
+			ToolBar.Btn.MIRROR_REGION]:
 		assert_true(tb._buttons.has(btn))
 
 
@@ -32,19 +33,6 @@ func test_press_emits_action_selected() -> void:
 	tb.action_selected.connect(func(btn: int) -> void: got.append(btn))
 	(tb._buttons[ToolBar.Btn.FACE] as Button).pressed.emit()
 	assert_eq(got, [ToolBar.Btn.FACE])
-
-
-func test_mirror_button_emits_toggle_and_syncs() -> void:
-	var tb := ToolBar.new()
-	_mount(tb)
-	var got: Array[bool] = []
-	tb.mirror_toggled.connect(func(on: bool) -> void: got.append(on))
-	tb._mirror_btn.button_pressed = true
-	tb._mirror_btn.pressed.emit()
-	assert_eq(got, [true])
-	tb.set_mirror_active(false)
-	assert_false(tb._mirror_btn.button_pressed)
-	assert_eq(got, [true])   # set_mirror_active syncs the look without re-emitting the signal
 
 
 func test_more_menu_shortcuts_item_emits_settings_requested() -> void:

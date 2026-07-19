@@ -33,7 +33,7 @@ var join: int = StrokeRibbon.Join.ROUND  # resolved from border_style; kept in s
 var line_count: int = 1  # resolved from border_style; kept in sync by the shell
 var line_gap: float = 0.0  # resolved from border_style; kept in sync by the shell
 var curve_snap: bool = false  # while dragging a bezier handle, round its position to the grid
-var mirror_axis: int = -1  # vertical Mirror-mode axis cell (-1: off); kept in sync by the shell
+var mirror_region: Rect2i = Rect2i()  # effective Mirror-mode region (empty: off); kept in sync by the shell
 
 
 ## Push a pre-change undo snapshot. Call once, before the first mutation of an action.
@@ -64,10 +64,13 @@ func sync_gradient_template(fg: FaceGradient) -> void:
 
 ## Mid-drag equivalent of end_change() for tools that emit doc.changed on every motion event
 ## instead of once on release. While Mirror mode is on, re-symmetrizes (idempotent) before
-## redrawing, so the slave half tracks the drag live instead of only catching up at commit.
+## redrawing, so the slave half tracks the drag live instead of only catching up at commit. Reads
+## `doc.mirror_region` directly rather than the cached `mirror_region` above — the cache only
+## refreshes on _after_model_change (which doesn't fire mid-drag), so a live region resize/move
+## (MirrorRegionTool) would otherwise re-mirror against stale pre-drag bounds.
 func emit_live_change() -> void:
 	if doc == null:
 		return
-	if mirror_axis >= 0:
-		TopologyOps.mirror_across_axis(doc, true, mirror_axis)
+	if doc.mirror_active():
+		TopologyOps.mirror_across_axis(doc, true, doc.mirror_region)
 	doc.emit_changed()

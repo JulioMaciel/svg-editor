@@ -1,0 +1,216 @@
+class_name MirrorRegionTool
+extends Tool
+## Draws/resizes/moves the Mirror mode region — a rectangle of grid cells; only geometry fully
+## inside it is mirrored (left half authored, right half read-only-follows). Mirror mode is on
+## exactly when this region is non-degenerate (`AssetDocument.mirror_active()`) — no separate on/off
+## flag. Press on empty space (no existing region, or outside its body/handles) drags out a new
+## rectangle (`AssetDocument.mirror_region`), committed on release as one undo step. Once a region
+## exists, pressing one of its 8 handles (4 corners + 4 edge-midpoints) resizes it live from the
+## opposite anchor; pressing inside its body moves the whole rectangle. Right-click clears it —
+## the only way to turn mirroring back off.
+## Modeled on ReferenceTool (lazy undo-open-on-first-move, Esc-ends-in-place cancel) since a mirror
+## region isn't a vertex/edge/face entity Picker or EditTool's box-select machinery already covers.
+
+enum { NONE, DRAW, RESIZE, MOVE }
+
+# Handle indices into _handle_points(): corners + edge-midpoints, clockwise from top-left.
+enum Handle { TL, T, TR, R, BR, B, BL, L }
+
+var _state := NONE
+var _change_open := false
+var _press_cell := Vector2i.ZERO   # DRAW gesture's anchor cell
+var _press_world := Vector2.ZERO   # MOVE gesture's press point (fractional, for a smooth delta)
+var _start_rect := Rect2i()        # RESIZE/MOVE gesture's region at press time
+var _grab := -1                    # Handle.* during RESIZE
+
+
+func activate() -> void:
+	if ctx.canvas != null:
+		ctx.canvas.set_mirror_region_edit(true)
+		ctx.canvas.mouse_default_cursor_shape = Control.CURSOR_CROSS
+
+
+func deactivate() -> void:
+	if ctx.canvas != null:
+		ctx.canvas.set_mirror_region_edit(false)
+		ctx.canvas.clear_mirror_region_preview()
+		ctx.canvas.mouse_default_cursor_shape = Control.CURSOR_ARROW
+	_end_gesture()
+
+
+## Cursor feedback so draw/resize/move read as distinct gestures before you commit to one: a
+## crosshair over empty space (about to draw), resize cursors matching each handle's axis, a move
+## cursor over the body. Mid-gesture the cursor just stays whatever the pre-press hover set, since
+## CanvasView only emits hover while the button is up (see ToolController._on_hover wiring).
+func on_hover(_cell: Vector2i) -> void:
+	if ctx.canvas == null or ctx.doc == null:
+		return
+	var current := ctx.doc.mirror_region
+	if TopologyOps.is_region_valid(current):
+		var world := ctx.canvas.cursor_world()
+		var handle := _pick_handle(current, world, ctx.canvas.world_pick_tol())
+		if handle != -1:
+			ctx.canvas.mouse_default_cursor_shape = _handle_cursor(handle)
+			return
+		if Rect2(Vector2(current.position), Vector2(current.size)).has_point(world):
+			ctx.canvas.mouse_default_cursor_shape = Control.CURSOR_MOVE
+			return
+	ctx.canvas.mouse_default_cursor_shape = Control.CURSOR_CROSS
+
+
+## Esc — end the gesture in place (keep whatever the drag produced so far), like EditTool/
+## ReferenceTool's own drag cancel. A DRAW-in-progress just abandons the preview box (nothing was
+## ever committed to the document). Returns true when there was something to cancel.
+func cancel() -> bool:
+	if _state == DRAW:
+		if ctx.canvas != null:
+			ctx.canvas.clear_mirror_region_preview()
+		_end_gesture()
+		return true
+	var had_change := _change_open
+	if _change_open:
+		ctx.end_change()
+	_end_gesture()
+	return had_change
+
+
+func on_pressed(cell: Vector2i, _additive: bool) -> void:
+	_end_gesture()
+	if ctx.canvas == null or ctx.doc == null:
+		return
+	var current := ctx.doc.mirror_region
+	if TopologyOps.is_region_valid(current):
+		var world := ctx.canvas.cursor_world()
+		var handle := _pick_handle(current, world, ctx.canvas.world_pick_tol())
+		if handle != -1:
+			_grab = handle
+			_start_rect = current
+			_state = RESIZE
+			ctx.canvas.mouse_default_cursor_shape = _handle_cursor(handle)
+			return
+		if Rect2(Vector2(current.position), Vector2(current.size)).has_point(world):
+			_start_rect = current
+			_press_world = world
+			_state = MOVE
+			ctx.canvas.mouse_default_cursor_shape = Control.CURSOR_MOVE
+			return
+	_state = DRAW
+	_press_cell = cell
+	ctx.canvas.mouse_default_cursor_shape = Control.CURSOR_CROSS
+	ctx.canvas.set_mirror_region_preview(cell, cell)
+
+
+func on_dragged(cell: Vector2i) -> void:
+	match _state:
+		DRAW:
+			ctx.canvas.set_mirror_region_preview(_press_cell, cell)
+		RESIZE:
+			_apply_live(_resized_region(_start_rect, _grab, ctx.canvas.cursor_world()))
+		MOVE:
+			var delta := Vector2i((ctx.canvas.cursor_world() - _press_world).round())
+			_apply_live(Rect2i(_start_rect.position + delta, _start_rect.size))
+
+
+func on_released(cell: Vector2i) -> void:
+	if _state == DRAW:
+		ctx.canvas.clear_mirror_region_preview()
+		var lo := Vector2i(mini(_press_cell.x, cell.x), mini(_press_cell.y, cell.y))
+		var hi := Vector2i(maxi(_press_cell.x, cell.x), maxi(_press_cell.y, cell.y))
+		var region := Rect2i(lo, hi - lo)
+		if TopologyOps.is_region_valid(region):  # a plain click (no drag) is a no-op, not a clobber
+			ctx.selection.clear()  # the symmetrize below wipes/regenerates slave-side ids
+			ctx.begin_change()
+			ctx.doc.mirror_region = region
+			ctx.end_change()
+			DebugLog.line("[mirror-region] drew %s, mirror on" % region)
+	elif _change_open:
+		ctx.end_change()
+		DebugLog.line("[mirror-region] %s -> %s" % ["resize" if _grab != -1 else "move", ctx.doc.mirror_region])
+	_end_gesture()
+
+
+## Right-click — clear the region, turning Mirror mode off (the only way to). One undo step. Fast,
+## discoverable reset; a fresh DRAW elsewhere would also replace it, but this needs no redraw.
+func on_secondary(_cell: Vector2i) -> void:
+	if ctx.doc == null or not TopologyOps.is_region_valid(ctx.doc.mirror_region):
+		return
+	ctx.begin_change()
+	ctx.doc.mirror_region = Rect2i()
+	ctx.end_change()
+	DebugLog.line("[mirror-region] cleared")
+
+
+func _end_gesture() -> void:
+	_state = NONE
+	_change_open = false
+	_grab = -1
+
+
+## Writes `region` to the document and re-mirrors live (lazy undo-open on the first actual change,
+## same convention as EditTool's drag/handle gestures — a click that doesn't move costs no undo step).
+func _apply_live(region: Rect2i) -> void:
+	if region == ctx.doc.mirror_region:
+		return
+	if not _change_open:
+		ctx.begin_change()
+		_change_open = true
+	ctx.doc.mirror_region = region
+	ctx.emit_live_change()
+
+
+## The 8 handle points (world/fractional grid space) for `region`, clockwise from top-left —
+## indices match the Handle enum.
+static func _handle_points(region: Rect2i) -> Array[Vector2]:
+	var tl := Vector2(region.position)
+	var tr := tl + Vector2(region.size.x, 0.0)
+	var br := tl + Vector2(region.size)
+	var bl := tl + Vector2(0.0, region.size.y)
+	return [tl, (tl + tr) * 0.5, tr, (tr + br) * 0.5, br, (br + bl) * 0.5, bl, (bl + tl) * 0.5]
+
+
+## -1 (no handle), or the Handle.* index within `tol` of `world`.
+static func _pick_handle(region: Rect2i, world: Vector2, tol: float) -> int:
+	var pts := _handle_points(region)
+	for i in pts.size():
+		if pts[i].distance_to(world) <= tol:
+			return i
+	return -1
+
+
+## The resize cursor matching a handle's drag axis — diagonal for corners, straight for edge-
+## midpoints, so the cursor itself previews which way that handle moves.
+static func _handle_cursor(handle: int) -> Control.CursorShape:
+	match handle:
+		Handle.TL, Handle.BR:
+			return Control.CURSOR_FDIAGSIZE
+		Handle.TR, Handle.BL:
+			return Control.CURSOR_BDIAGSIZE
+		Handle.T, Handle.B:
+			return Control.CURSOR_VSIZE
+		_:
+			return Control.CURSOR_HSIZE
+
+
+## `start` resized by dragging `handle` to `world`, snapped to whole cells, with a continuously
+## enforced 1-cell-per-axis floor: the dragged edge is clamped against its fixed opposite anchor
+## rather than the anchor being pushed, so a resize can never produce a degenerate region.
+static func _resized_region(start: Rect2i, handle: int, world: Vector2) -> Rect2i:
+	var x0 := start.position.x
+	var y0 := start.position.y
+	var x1 := x0 + start.size.x
+	var y1 := y0 + start.size.y
+	var wx := roundi(world.x)
+	var wy := roundi(world.y)
+	var free_left := handle == Handle.TL or handle == Handle.BL or handle == Handle.L
+	var free_right := handle == Handle.TR or handle == Handle.R or handle == Handle.BR
+	var free_top := handle == Handle.TL or handle == Handle.T or handle == Handle.TR
+	var free_bottom := handle == Handle.BR or handle == Handle.B or handle == Handle.BL
+	if free_left:
+		x0 = mini(wx, x1 - 1)
+	elif free_right:
+		x1 = maxi(wx, x0 + 1)
+	if free_top:
+		y0 = mini(wy, y1 - 1)
+	elif free_bottom:
+		y1 = maxi(wy, y0 + 1)
+	return Rect2i(x0, y0, x1 - x0, y1 - y0)

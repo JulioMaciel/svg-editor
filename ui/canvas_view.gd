@@ -50,10 +50,11 @@ var _hover_id := -1
 var _show_vertices := true
 var _tiling_preview := false  # draw 8 faint wrapped copies of the art around the tile (seam check)
 
-# Mirror-mode symmetry axis (drawn as a guide line when live Mirror mode is active).
-var _mirror_axis := false
+# Mirror-mode region (drawn as a guide rectangle + midline when live Mirror mode is active).
+var _mirror_on := false
 var _mirror_vertical := true
-var _mirror_axis_cell := 0
+var _mirror_region := Rect2i()
+var _mirror_region_edit := false  # MirrorRegionTool active: draw the region's resize handles
 
 # Tile Grid overlay: bold guide lines at every _tile_grid_scale cells (default off — a view
 # preference, not document data; independent of the seamless-tiling preview above).
@@ -64,6 +65,9 @@ var _tile_grid_scale := SettingsKeys.DEFAULT_TILE_GRID_SCALE
 var _box_active := false
 var _box_a := Vector2i.ZERO
 var _box_b := Vector2i.ZERO
+var _mirror_region_preview_active := false  # MirrorRegionTool's DRAW gesture -- magenta-tinted,
+var _mirror_region_preview_a := Vector2i.ZERO  # so it reads as "drawing a mirror region," not a
+var _mirror_region_preview_b := Vector2i.ZERO  # plain (blue) box-select
 var _reference_edit := false  # Reference tool active: draw the placement-rect handles
 
 # Insert-point preview: a ghost of the vertex a press would add (Vertex mode hovering an edge).
@@ -263,7 +267,7 @@ func world_pick_tol() -> float:
 func pick_at_cursor() -> Dictionary:
 	if _doc == null:
 		return {"kind": Picker.NONE, "id": -1}
-	return Picker.pick(_doc, _cursor_screen, _pan, _zoom, _base_cell_px, PICK_TOL, _mirror_pick_axis())
+	return Picker.pick(_doc, _cursor_screen, _pan, _zoom, _base_cell_px, PICK_TOL, _mirror_pick_region())
 
 
 ## Mode-aware variant (mode = EditTool.Mode / Picker.MODE_*). Tools call this so picking matches
@@ -271,12 +275,12 @@ func pick_at_cursor() -> Dictionary:
 func pick_at_cursor_mode(mode: int) -> Dictionary:
 	if _doc == null:
 		return {"kind": Picker.NONE, "id": -1}
-	return Picker.pick_for_mode(_doc, _cursor_screen, _pan, _zoom, _base_cell_px, PICK_TOL, mode, _mirror_pick_axis())
+	return Picker.pick_for_mode(_doc, _cursor_screen, _pan, _zoom, _base_cell_px, PICK_TOL, mode, _mirror_pick_region())
 
 
-## The axis cell to pass to Picker (-1 when Mirror mode is off) so slave-side entities are skipped.
-func _mirror_pick_axis() -> int:
-	return _mirror_axis_cell if _mirror_axis else -1
+## The region to pass to Picker (empty when Mirror mode is off) so slave-side entities are skipped.
+func _mirror_pick_region() -> Rect2i:
+	return _mirror_region if _mirror_on else Rect2i()
 
 
 ## Hit-tests the last cursor position against the bezier handle(s) of `scope_edge_ids` only.
@@ -549,34 +553,47 @@ func is_tiling_preview() -> bool:
 	return _tiling_preview
 
 
-## Shows (or hides) the Mirror-mode symmetry axis guide: a line at grid cell `axis_cell`, vertical
-## (x=cell) or horizontal (y=cell). Purely a visual guide — the actual mirroring is done in the model.
-func set_mirror_axis(on: bool, vertical: bool, axis_cell: int) -> void:
-	if on == _mirror_axis and vertical == _mirror_vertical and axis_cell == _mirror_axis_cell:
+## Shows (or hides) the Mirror-mode region guide: a rectangle outline + midline at `region` (grid
+## cells), vertical (left/right split) or horizontal (top/bottom split). Purely a visual guide — the
+## actual mirroring is done in the model.
+func set_mirror_region(on: bool, vertical: bool, region: Rect2i) -> void:
+	if on == _mirror_on and vertical == _mirror_vertical and region == _mirror_region:
 		return
-	_mirror_axis = on
+	_mirror_on = on
 	_mirror_vertical = vertical
-	_mirror_axis_cell = axis_cell
+	_mirror_region = region
 	queue_redraw()
 
 
-func is_mirror_axis() -> bool:
-	return _mirror_axis
+func is_mirror_on() -> bool:
+	return _mirror_on
+
+
+## Whether the Mirror region's resize handles are drawn (MirrorRegionTool active).
+func set_mirror_region_edit(on: bool) -> void:
+	if on == _mirror_region_edit:
+		return
+	_mirror_region_edit = on
+	queue_redraw()
+
+
+func is_mirror_region_edit() -> bool:
+	return _mirror_region_edit
 
 
 ## Test seam: whether `kind`/`id` (SelectionModel.Kind) is on the read-only slave side of the
-## current Mirror axis (always false when mirror is off) — the same classification `_draw_faces`/
+## current Mirror region (always false when mirror is off) — the same classification `_draw_faces`/
 ## `_draw_edges`/`_draw_vertices` use to dim it.
 func view_is_slave(kind: int, id: int) -> bool:
-	if not _mirror_axis or _doc == null:
+	if not _mirror_on or _doc == null:
 		return false
 	match kind:
 		SelectionModel.Kind.VERTEX:
-			return TopologyOps.is_slave_vertex(_doc, id, _mirror_vertical, _mirror_axis_cell)
+			return TopologyOps.is_slave_vertex(_doc, id, _mirror_vertical, _mirror_region)
 		SelectionModel.Kind.EDGE:
-			return TopologyOps.is_slave_edge(_doc, id, _mirror_vertical, _mirror_axis_cell)
+			return TopologyOps.is_slave_edge(_doc, id, _mirror_vertical, _mirror_region)
 		SelectionModel.Kind.FACE:
-			return TopologyOps.is_slave_face(_doc, id, _mirror_vertical, _mirror_axis_cell)
+			return TopologyOps.is_slave_face(_doc, id, _mirror_vertical, _mirror_region)
 	return false
 
 
@@ -608,6 +625,20 @@ func set_select_box(a: Vector2i, b: Vector2i) -> void:
 
 func clear_select_box() -> void:
 	_box_active = false
+	queue_redraw()
+
+
+## Live preview for MirrorRegionTool's DRAW gesture — a magenta-tinted twin of set_select_box, so
+## drawing a mirror region visibly reads as a distinct gesture from an ordinary (blue) box-select.
+func set_mirror_region_preview(a: Vector2i, b: Vector2i) -> void:
+	_mirror_region_preview_active = true
+	_mirror_region_preview_a = a
+	_mirror_region_preview_b = b
+	queue_redraw()
+
+
+func clear_mirror_region_preview() -> void:
+	_mirror_region_preview_active = false
 	queue_redraw()
 
 
@@ -762,9 +793,11 @@ func _draw() -> void:
 	_draw_fill_preview()
 	_draw_line_preview()
 	_draw_select_box()
-	_draw_mirror_axis()
+	_draw_mirror_region_preview()
+	_draw_mirror_region()
 	_draw_tile_grid()
 	_draw_reference_handles()
+	_draw_mirror_region_handles()
 
 
 func _draw_grid() -> void:
@@ -1122,18 +1155,36 @@ func _draw_line_preview() -> void:
 		draw_circle(pts[i], 2.5, ThemeProvider.COLOR_SHAPE_PREVIEW_LINE)
 
 
-## The Mirror-mode symmetry axis: a magenta guide line across the whole visible control at the
-## mirror cell (always world x=0/y=0 in practice — see CLAUDE.md "Mirror mode"). Full-viewport
-## rather than extent-bounded since the canvas itself may be infinite.
-func _draw_mirror_axis() -> void:
-	if not _mirror_axis:
+## The Mirror-mode region: a magenta rectangle outline around `_mirror_region`, plus its midline
+## (the mirror axis) clipped to the rectangle's own span — unlike the old fixed axis, this is a
+## true bounded guide, not a full-viewport line, since only geometry inside the rectangle mirrors.
+func _draw_mirror_region() -> void:
+	if not _mirror_on or not TopologyOps.is_region_valid(_mirror_region):
 		return
+	var tl := _cell_screen(_mirror_region.position)
+	var br := _cell_screen(_mirror_region.position + _mirror_region.size)
+	draw_rect(Rect2(tl, br - tl), ThemeProvider.COLOR_MIRROR_AXIS, false, 1.5)
 	if _mirror_vertical:
-		var x := _cell_screen(Vector2i(_mirror_axis_cell, 0)).x
-		draw_line(Vector2(x, 0.0), Vector2(x, size.y), ThemeProvider.COLOR_MIRROR_AXIS, 2.0)
+		var x := _world_screen(Vector2(float(_mirror_region.position.x) + float(_mirror_region.size.x) * 0.5, 0.0)).x
+		draw_line(Vector2(x, tl.y), Vector2(x, br.y), ThemeProvider.COLOR_MIRROR_AXIS, 2.0)
 	else:
-		var y := _cell_screen(Vector2i(0, _mirror_axis_cell)).y
-		draw_line(Vector2(0.0, y), Vector2(size.x, y), ThemeProvider.COLOR_MIRROR_AXIS, 2.0)
+		var y := _world_screen(Vector2(0.0, float(_mirror_region.position.y) + float(_mirror_region.size.y) * 0.5)).y
+		draw_line(Vector2(tl.x, y), Vector2(br.x, y), ThemeProvider.COLOR_MIRROR_AXIS, 2.0)
+
+
+## The Mirror region's rectangle outline + 8 resize handles (4 corners + 4 edge-midpoints) — shown
+## only while MirrorRegionTool is active, independent of whether Mirror mode is currently paused (so
+## the shape stays adjustable even with the Mirror toggle off).
+func _draw_mirror_region_handles() -> void:
+	if not _mirror_region_edit or not TopologyOps.is_region_valid(_mirror_region):
+		return
+	var tl := _cell_screen(_mirror_region.position)
+	var tr := _cell_screen(_mirror_region.position + Vector2i(_mirror_region.size.x, 0))
+	var br := _cell_screen(_mirror_region.position + _mirror_region.size)
+	var bl := _cell_screen(_mirror_region.position + Vector2i(0, _mirror_region.size.y))
+	var pts: Array[Vector2] = [tl, (tl + tr) * 0.5, tr, (tr + br) * 0.5, br, (br + bl) * 0.5, bl, (bl + tl) * 0.5]
+	for p in pts:
+		draw_rect(Rect2(p - Vector2(5.0, 5.0), Vector2(10.0, 10.0)), ThemeProvider.COLOR_VERTEX_HOVER, true)
 
 
 ## Bold subdivision lines at every _tile_grid_scale cells (skips 0/n -- those already coincide
@@ -1180,6 +1231,16 @@ func _draw_select_box() -> void:
 	var r := Rect2(pa, pb - pa).abs()
 	draw_rect(r, ThemeProvider.COLOR_SELECT_BOX, true)
 	draw_rect(r, ThemeProvider.COLOR_SELECT_BOX_BORDER, false, 1.0)
+
+
+func _draw_mirror_region_preview() -> void:
+	if not _mirror_region_preview_active:
+		return
+	var pa := _cell_screen(_mirror_region_preview_a)
+	var pb := _cell_screen(_mirror_region_preview_b)
+	var r := Rect2(pa, pb - pa).abs()
+	draw_rect(r, Color(ThemeProvider.COLOR_MIRROR_AXIS, 0.18), true)
+	draw_rect(r, ThemeProvider.COLOR_MIRROR_AXIS, false, 2.0)
 
 
 ## Screen-space boundary points for face `f`'s fill/outline: its corners straight, or — when
@@ -1258,7 +1319,7 @@ func _draw_sketchy_edge(e: EdgeData, eid: int, a: Vector2, b: Vector2, color: Co
 	var source_e := e
 	var source_id := eid
 	var reflect := false
-	if _mirror_axis and e.mirror_of != -1:
+	if _mirror_on and e.mirror_of != -1:
 		var master := _doc.edges.get_edge(e.mirror_of)
 		if master != null:
 			source_e = master
@@ -1294,7 +1355,7 @@ func _draw_ribbon_edge(e: EdgeData, eid: int, a: Vector2, b: Vector2, color: Col
 	var source_e := e
 	var source_id := eid
 	var reflect := false
-	if _mirror_axis and e.mirror_of != -1:
+	if _mirror_on and e.mirror_of != -1:
 		var master := _doc.edges.get_edge(e.mirror_of)
 		if master != null:
 			source_e = master
@@ -1321,17 +1382,19 @@ func _draw_ribbon_edge(e: EdgeData, eid: int, a: Vector2, b: Vector2, color: Col
 					draw_polyline(seg, color, width)
 
 
-## World-space point `p` reflected across the current Mirror-mode axis.
+## World-space point `p` reflected across the current Mirror region's midline.
 func _reflect_mirror_point(p: Vector2) -> Vector2:
 	if _mirror_vertical:
-		return Vector2(2.0 * float(_mirror_axis_cell) - p.x, p.y)
-	return Vector2(p.x, 2.0 * float(_mirror_axis_cell) - p.y)
+		var axis_x := float(_mirror_region.position.x) + float(_mirror_region.size.x) * 0.5
+		return Vector2(2.0 * axis_x - p.x, p.y)
+	var axis_y := float(_mirror_region.position.y) + float(_mirror_region.size.y) * 0.5
+	return Vector2(p.x, 2.0 * axis_y - p.y)
 
 
 ## Test seam: the edge id that would supply `eid`'s sketchy-wobble geometry right now — itself,
 ## unless Mirror mode is on and `eid` is a live slave copy of another edge (see `EdgeData.mirror_of`).
 func view_sketchy_source(eid: int) -> int:
-	if not _mirror_axis or _doc == null:
+	if not _mirror_on or _doc == null:
 		return eid
 	var e := _doc.edges.get_edge(eid)
 	if e == null or e.mirror_of == -1 or _doc.edges.get_edge(e.mirror_of) == null:

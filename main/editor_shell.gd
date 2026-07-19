@@ -25,6 +25,7 @@ const _BTN_TO_TOOL: Dictionary[int, int] = {
 	ToolBar.Btn.GRADIENT_RADIAL: ToolController.Id.GRADIENT,
 	ToolBar.Btn.REFERENCE: ToolController.Id.REFERENCE,
 	ToolBar.Btn.LINE: ToolController.Id.LINE,
+	ToolBar.Btn.MIRROR_REGION: ToolController.Id.MIRROR_REGION,
 }
 const _BTN_TO_MODE: Dictionary[int, int] = {
 	ToolBar.Btn.VERTEX: EditTool.Mode.VERTEX,
@@ -304,7 +305,6 @@ func _build_ui() -> void:
 	_toolbar.add_options_requested.connect(_open_shape_picker)
 	_toolbar.tile_grid_toggled.connect(_on_tile_grid_toggled)
 	_toolbar.tile_grid_scale_requested.connect(_open_tile_grid_popup)
-	_toolbar.mirror_toggled.connect(_set_mirror)
 	_toolbar.refresh_keycaps(_shortcuts)
 	_toolbar.set_paint_color(
 		Settings.get_color(SettingsKeys.SECTION_UI, SettingsKeys.UI_PAINT_COLOR, SettingsKeys.DEFAULT_PAINT_COLOR))
@@ -631,6 +631,7 @@ func _setup_tools() -> void:
 	_border_ctl.setup(_ctx, _borders, self)
 	_tools = ToolController.new(_ctx)
 	_tools.connect_canvas(_canvas)
+	_tools.deactivate_all()  # no mode/tool active at boot -- canvas is pan/zoom-only until picked
 	_tools.changed.connect(_refresh_tool_ui)
 	_tools.add_tool().shape_type_changed.connect(_on_add_shape_type_changed)
 	_tools.add_tool().set_shape_type(Settings.get_int(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_ADD_SHAPE, ShapeTypes.Type.SQUARE))
@@ -901,8 +902,8 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.TOOL_GRADIENT_RADIAL] = func() -> void: _on_toolbar(ToolBar.Btn.GRADIENT_RADIAL)
 	d[ShortcutActions.TOOL_REFERENCE] = func() -> void: _on_toolbar(ToolBar.Btn.REFERENCE)
 	d[ShortcutActions.TOOL_LINE] = func() -> void: _on_toolbar(ToolBar.Btn.LINE)
+	d[ShortcutActions.TOOL_MIRROR_REGION] = func() -> void: _on_toolbar(ToolBar.Btn.MIRROR_REGION)
 	d[ShortcutActions.VIEW_TILING] = _toggle_tiling
-	d[ShortcutActions.VIEW_MIRROR] = _toggle_mirror
 	d[ShortcutActions.VIEW_SHOW_VERTICES] = func() -> void: _toggle_view_pref(ViewOptionsPanel.Option.VERTICES)
 	d[ShortcutActions.VIEW_SHOW_EDGES] = func() -> void: _toggle_view_pref(ViewOptionsPanel.Option.EDGES)
 	d[ShortcutActions.VIEW_SHOW_CURVE_HANDLES] = func() -> void: _toggle_view_pref(ViewOptionsPanel.Option.CURVE_HANDLES)
@@ -1038,59 +1039,31 @@ func _toggle_tiling() -> void:
 	DebugLog.line("[view] tiling preview %s" % ("on" if on else "off"))
 
 
-## M / toolbar toggles live Mirror mode: a vertical symmetry axis through the canvas center. While
-## on, the right (slave) half is rebuilt as a mirror of the left after every edit — live during
-## drags too (ToolContext.emit_live_change), not just on commit — you author the left and the right
-## follows, read-only and dimmed. Turning it on symmetrizes the current art (one undo step); turning
-## it off just stops enforcing and leaves the baked, symmetric geometry. (To undo the initial
-## symmetrize, toggle off — undo can't make the art asymmetric while the mode is enforcing it.)
-## The flag lives on the document (AssetDocument.mirror_on) so it persists to disk and rides undo
-## snapshots.
-func _toggle_mirror() -> void:
-	_set_mirror(not _doc.mirror_on)
+## Live Mirror mode: on exactly when the document has a drawn, non-degenerate region (AssetDocument
+## .mirror_region / mirror_active() — see the Mirror tool, key M). While on, the region's right
+## (slave) half is rebuilt as a mirror of its left after every edit — live during drags too
+## (ToolContext.emit_live_change), not just on commit — you author the left and the right follows,
+## read-only and dimmed. There's no separate on/off flag: drawing a region turns mirroring on,
+## right-clicking to clear it is the only way to turn it back off — see CLAUDE.md "Mirror mode".
 
-
-func _set_mirror(on: bool) -> void:
-	if on == _doc.mirror_on:
-		return
-	if on:
-		_selection.clear()  # the symmetrize below wipes/regenerates slave-side ids
-		_ctx.begin_change()
-		_doc.mirror_on = true
-		_sync_mirror_ui()
-		_ctx.end_change()  # the model_changed chain symmetrizes the current art as one undo step
-	else:
-		_doc.mirror_on = false
-		_sync_mirror_ui()
-		_mark_dirty()
-		_doc.emit_changed()
-	DebugLog.line("[mirror] %s (axis x=%d)" % ["on" if _doc.mirror_on else "off", _mirror_axis_cell()])
-
-
-## Mirror mode's axis is a fixed vertical line at world x=0 — master (authored) content lives at
-## x<=0, slave mirrors to x>=0. See CLAUDE.md "Mirror mode".
-func _mirror_axis_cell() -> int:
-	return 0
-
-
-## While Mirror mode is on, rebuild the slave half from the master after a model change (idempotent,
-## so it's safe on every edit and on undo/redo). Runs before the UI refreshes so they see the result.
+## While Mirror mode is effectively active, rebuild the region's slave half from its master after a
+## model change (idempotent, so it's safe on every edit and on undo/redo). Runs before the UI
+## refreshes so they see the result.
 func _apply_mirror_if_on() -> void:
-	if not _doc.mirror_on:
+	if not _doc.mirror_active():
 		return
-	TopologyOps.mirror_across_axis(_doc, true, _mirror_axis_cell())
+	TopologyOps.mirror_across_axis(_doc, true, _doc.mirror_region)
 	_doc.emit_changed()
 
 
-## Pushes the document's mirror flag out to every consumer: ctx (tools' live-drag/clamp hook),
-## canvas guide+dimming, status bar, toolbar toggle. Cheap + idempotent — called from _adopt_document
-## and _after_model_change (undo/redo can flip the flag).
+## Pushes the document's effective mirror state out to every consumer: ctx (tools' live-drag/clamp
+## hook), canvas guide+dimming, status bar. Cheap + idempotent — called from _adopt_document and
+## _after_model_change (undo/redo can move/resize/clear the region).
 func _sync_mirror_ui() -> void:
-	var on := _doc.mirror_on
-	_ctx.mirror_axis = _mirror_axis_cell() if on else -1
-	_canvas.set_mirror_axis(on, true, _mirror_axis_cell())
+	var on := _doc.mirror_active()
+	_ctx.mirror_region = _doc.mirror_region if on else Rect2i()
+	_canvas.set_mirror_region(on, true, _doc.mirror_region)
 	_status.set_mirror(on)
-	_toolbar.set_mirror_active(on)
 
 
 func _undo() -> void:
@@ -1143,11 +1116,11 @@ func _nudge(delta: Vector2i) -> void:
 	var vset := _selected_vertex_set()
 	if vset.is_empty():
 		return
-	if _doc.mirror_on:
+	if _doc.mirror_active():
 		var origs: Array[Vector2i] = []
 		for vid in vset:
 			origs.append(_doc.vertices.get_pos(int(vid)))
-		delta = TopologyOps.clamp_delta_to_master(origs, delta, true, _mirror_axis_cell())
+		delta = TopologyOps.clamp_delta_to_master(origs, delta, true, _doc.mirror_region)
 		if delta == Vector2i.ZERO:
 			return
 	_ctx.begin_change()
@@ -1249,7 +1222,11 @@ func _on_toolbar(btn: int) -> void:
 	if _BTN_TO_TOOL.has(btn):
 		_tools.set_active(_BTN_TO_TOOL[btn])
 	elif _BTN_TO_MODE.has(btn):
-		_tools.set_edit_mode(_BTN_TO_MODE[btn])
+		var mode: int = _BTN_TO_MODE[btn]
+		if _tools.active_id() == ToolController.Id.EDIT and _tools.edit_mode() == mode:
+			_tools.deactivate_all()  # re-clicking the active mode turns editing off, not a no-op
+		else:
+			_tools.set_edit_mode(mode)
 
 
 ## Rebakes the Linear/Radial toolbar swatches from the current "paint next" gradient template.

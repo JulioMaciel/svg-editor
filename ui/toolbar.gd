@@ -13,10 +13,9 @@ signal settings_requested
 signal add_options_requested(global_rect: Rect2)  ## right-click on Add -> open the shape picker
 signal tile_grid_toggled(on: bool)                ## click on Tile Grid -> overlay on/off
 signal tile_grid_scale_requested(global_rect: Rect2)  ## right-click on Tile Grid -> open the scale picker
-signal mirror_toggled(on: bool)                   ## click on Mirror -> live symmetry mode on/off
 signal color_changed(c: Color)                    ## swatch beside Paint edited
 
-enum Btn { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT_LINEAR, GRADIENT_RADIAL, REFERENCE, LINE }
+enum Btn { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT_LINEAR, GRADIENT_RADIAL, REFERENCE, LINE, MIRROR_REGION }
 
 # Which ShortcutActions id drives each button's keycaps (so a rebind refreshes the right badge).
 const BTN_ACTION := {
@@ -31,6 +30,7 @@ const BTN_ACTION := {
 	Btn.GRADIENT_RADIAL: ShortcutActions.TOOL_GRADIENT_RADIAL,
 	Btn.REFERENCE: ShortcutActions.TOOL_REFERENCE,
 	Btn.LINE: ShortcutActions.TOOL_LINE,
+	Btn.MIRROR_REGION: ShortcutActions.TOOL_MIRROR_REGION,
 }
 
 enum MoreMenu { SHORTCUTS }
@@ -38,7 +38,6 @@ enum MoreMenu { SHORTCUTS }
 var _group := ButtonGroup.new()
 var _buttons: Dictionary[int, Button] = {}
 var _tile_grid_btn: ToolButton
-var _mirror_btn: ToolButton
 var _more_menu := PopupMenu.new()
 var _more_anchor_rect := Rect2()
 var _swatch := ColorPickerButton.new()
@@ -100,13 +99,8 @@ func _ready() -> void:
 	vb.add_child(tile_grid)
 	_tile_grid_btn = tile_grid
 
-	var mirror := ToolButton.new()
-	mirror.setup(ToolButton.Glyph.MIRROR, "Mirror", PackedStringArray(),
-		"Live Mirror mode (M) · edit the left half, the right follows; right half is read-only")
-	mirror.toggle_mode = true  # persistent mode toggle, like Tile Grid -- not in the tool ButtonGroup
-	mirror.pressed.connect(func() -> void: mirror_toggled.emit(mirror.button_pressed))
-	vb.add_child(mirror)
-	_mirror_btn = mirror
+	_add(vb, Btn.MIRROR_REGION, ToolButton.Glyph.MIRROR, "Mirror", PackedStringArray(["M"]),
+		"Mirror (M) · drag to draw a region, drag corner/edge handles to resize, drag the body to move, right-click to clear (clearing turns mirroring off) · only geometry fully inside the region mirrors, left half authored, right half follows")
 
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -121,8 +115,8 @@ func _ready() -> void:
 	_more_menu.add_item("Keyboard shortcuts…", MoreMenu.SHORTCUTS)
 	_more_menu.id_pressed.connect(_on_more_menu_id_pressed)
 	add_child(_more_menu)
-
-	set_active(Btn.VERTEX)
+	# No button starts pressed -- editor_shell's own boot sequence (_setup_tools -> deactivate_all
+	# -> _refresh_tool_ui) is the single source of truth for the toolbar's initial pressed state.
 
 
 func set_active(btn: int) -> void:
@@ -141,12 +135,6 @@ func clear_active() -> void:
 func set_tile_grid_active(on: bool) -> void:
 	if _tile_grid_btn != null:
 		_tile_grid_btn.button_pressed = on
-
-
-## Syncs the Mirror button's pressed look with state set elsewhere (M key, undo/redo, doc load).
-func set_mirror_active(on: bool) -> void:
-	if _mirror_btn != null:
-		_mirror_btn.button_pressed = on
 
 
 ## Morphs the Add button's glyph to the shape (ShapeTypes.Type) that's about to be dropped.
@@ -207,8 +195,6 @@ func refresh_keycaps(shortcuts: ShortcutMap) -> void:
 		if _buttons.has(btn):
 			var tb := _buttons[btn] as ToolButton
 			tb.set_keys(shortcuts.display_strings(BTN_ACTION[btn]))
-	if _mirror_btn != null:
-		_mirror_btn.set_keys(shortcuts.display_strings(ShortcutActions.VIEW_MIRROR))
 
 
 ## Keyboard shortcuts is an app action, not a tool — collapsed into one gear-triggered menu instead

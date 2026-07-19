@@ -7,10 +7,13 @@ extends RefCounted
 
 signal changed
 
-const FORMAT_VERSION := 18  # 18: canvas_cells -> tile_period (0 = freeform/infinite canvas, export
-# bbox-derived from geometry; >0 = fixed exact period, byte-identical to the old fixed-canvas
-# export). Deliberately NOT migrated from legacy canvas_cells — every pre-existing file reopens
-# freeform; a real tile asset needs tile_period re-declared once via SettingsDialog.
+const FORMAT_VERSION := 20  # 20: mirror_on removed -- mirror is on exactly when mirror_region is
+# valid, no separate flag (see mirror_active()); an old file's mirror_on key is simply never read
+# again. 19: mirror_region (Rect2i, grid cells) added -- old files default to an empty/undrawn
+# region. 18: canvas_cells -> tile_period (0 = freeform/infinite canvas, export bbox-derived from
+# geometry; >0 = fixed exact period, byte-identical to the old fixed-canvas export). Deliberately NOT
+# migrated from legacy canvas_cells — every pre-existing file reopens freeform; a real tile asset
+# needs tile_period re-declared once via SettingsDialog.
 
 var name: String = "untitled"
 ## 0 = freeform/infinite canvas — export size is auto-computed from geometry (see ExportBounds).
@@ -20,9 +23,11 @@ var name: String = "untitled"
 var tile_period: int = 0
 var px_per_cell: int = SettingsKeys.DEFAULT_PX_PER_CELL
 var curved_faces: bool = SettingsKeys.DEFAULT_CURVED_FACES
-## Live Mirror mode: while true, the document is kept symmetric across a fixed vertical axis at
-## world x=0 (TopologyOps.mirror_across_axis) — see CLAUDE.md "Mirror mode".
-var mirror_on: bool = false
+## The Mirror mode region, in grid cells (empty Rect2i = undrawn). Master = its left half, slave =
+## its right half. Live Mirror mode is on exactly when this is non-degenerate (TopologyOps
+## .mirror_across_axis) — see CLAUDE.md "Mirror mode" and mirror_active(). Drawn/resized/cleared via
+## MirrorRegionTool; clearing it (right-click) is the only way to turn mirroring off.
+var mirror_region: Rect2i = Rect2i()
 ## One {zoom:int, rings:int} entry per open Preview-dock row — see ui/preview_dock.gd. Always at
 ## least one entry; from_json seeds a single legacy entry from older single-preview files.
 var preview_states: Array[Dictionary] = PreviewDefaults.states_for(PreviewDefaults.DEFAULT_FRAME_CELLS)
@@ -50,7 +55,8 @@ func to_json() -> Dictionary:
 		"tile_period": tile_period,
 		"px_per_cell": px_per_cell,
 		"curved_faces": curved_faces,
-		"mirror_on": mirror_on,
+		"mirror_region": {"x": mirror_region.position.x, "y": mirror_region.position.y,
+			"w": mirror_region.size.x, "h": mirror_region.size.y},
 		"preview_states": preview_states,
 		"vertices": vertices.to_json(),
 		"edges": edges.to_json(),
@@ -75,7 +81,8 @@ func from_json(d: Dictionary) -> void:
 	tile_period = int(src.get("tile_period", 0))  # legacy canvas_cells is intentionally NOT migrated — every pre-existing file reopens freeform; a real tile asset needs tile_period re-declared once via SettingsDialog
 	px_per_cell = int(src.get("px_per_cell", SettingsKeys.DEFAULT_PX_PER_CELL))
 	curved_faces = bool(src.get("curved_faces", false))  # pre-curve files never bowed their fill
-	mirror_on = bool(src.get("mirror_on", false))  # pre-mirror-persistence files always start off
+	var mr: Dictionary = src.get("mirror_region", {})  # pre-region files default to an empty/undrawn region
+	mirror_region = Rect2i(int(mr.get("x", 0)), int(mr.get("y", 0)), int(mr.get("w", 0)), int(mr.get("h", 0)))
 	if src.has("preview_states"):
 		var raw_states: Array = src.get("preview_states", [])
 		var loaded_states: Array[Dictionary] = []
@@ -115,3 +122,10 @@ func restore(snap: Dictionary) -> void:
 
 func is_freeform() -> bool:
 	return tile_period <= 0
+
+
+## Whether Mirror mode is actually enforcing right now — exactly when mirror_region is a
+## non-degenerate rectangle. Every visible/behavioral consumer (toolbar, status bar, canvas guide,
+## live re-mirror) should read this rather than checking mirror_region directly.
+func mirror_active() -> bool:
+	return TopologyOps.is_region_valid(mirror_region)

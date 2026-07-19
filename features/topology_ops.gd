@@ -408,38 +408,65 @@ static func face_exists_for_loop(doc: AssetDocument, loop: PackedInt32Array) -> 
 	return false
 
 
-## Makes the document symmetric across a grid axis by rebuilding the "slave" half as a mirror of the
-## "master" half — the engine behind live Mirror mode. Vertical axis (`axis_vertical`) at x=`axis`:
-## master = cells with x ≤ axis, slave = x > axis (wiped, then regenerated). Horizontal axis mirrors
-## in y instead. Vertices exactly on the axis are shared (self-mirrored). Idempotent: running it again
-## reproduces the same slave, so it's safe to call after every edit. Authored slave-side geometry is
-## intentionally replaced — in Mirror mode you edit the master and the other half follows.
-static func mirror_across_axis(doc: AssetDocument, axis_vertical: bool, axis: int) -> void:
-	# 1. Wipe everything touching a strictly-slave vertex (faces, then edges, then the vertices).
+## Makes the document symmetric within a rectangular `region` (grid cells) by rebuilding its "slave"
+## half as a mirror of its "master" half — the engine behind live Mirror mode. Vertical axis
+## (`axis_vertical`) at the region's midline: master = its left half, slave = its right half (wiped,
+## then regenerated). Horizontal mirrors in y instead. Vertices exactly on the midline are shared
+## (self-mirrored). Geometry entirely outside `region`, or an edge/face straddling its boundary (some
+## vertices in, some out), is left untouched — ordinary, unmirrored art; only entities fully inside
+## `region` participate. No-op if `region` is degenerate (see `is_region_valid`). Idempotent: running
+## it again reproduces the same slave, so it's safe to call after every edit.
+static func mirror_across_axis(doc: AssetDocument, axis_vertical: bool, region: Rect2i) -> void:
+	if not is_region_valid(region):
+		return
+	# 1. Wipe only fully-slave faces/edges (ALL/BOTH vertices strictly slave) — straddling geometry
+	#    (some vertices outside `region`) is deliberately left alone, not wiped.
 	for fid in doc.faces.ids():
-		for v in doc.faces.get_face(fid).loop:
-			if _is_slave(doc.vertices.get_pos(int(v)), axis_vertical, axis):
-				doc.faces.remove(fid)
-				break
+		if is_slave_face(doc, fid, axis_vertical, region):
+			doc.faces.remove(fid)
 	for eid in doc.edges.ids():
-		var e := doc.edges.get_edge(eid)
-		if _is_slave(doc.vertices.get_pos(e.a), axis_vertical, axis) or _is_slave(doc.vertices.get_pos(e.b), axis_vertical, axis):
+		if is_slave_edge(doc, eid, axis_vertical, region):
 			doc.edges.remove(eid)
+	# 2. A slave vertex is only removed if nothing survived step 1 still referencing it — a kept
+	#    region-straddling edge/face can point at a fully-in-region-and-slave vertex.
 	for vid in doc.vertices.ids():
-		if _is_slave(doc.vertices.get_pos(vid), axis_vertical, axis):
-			doc.vertices.remove(vid)
-	# 2. Map each surviving (master) vertex to its mirror (on-axis vertices map to themselves).
+		if not _is_slave(doc.vertices.get_pos(vid), axis_vertical, region):
+			continue
+		if not doc.edges.using_vertex(vid).is_empty() or not doc.faces.using_vertex(vid).is_empty():
+			continue
+		doc.vertices.remove(vid)
+	# 3. Clear every surviving edge's mirror_of before regenerating: because `region` can move/shrink
+	#    (the old fixed-axis model never moved), a former slave edge can fall outside `region` on a
+	#    resize and survive step 1 (no longer fully slave) while still carrying a stale link — only a
+	#    freshly (re)created slave copy below should carry a live mirror_of.
+	for eid in doc.edges.ids():
+		doc.edges.get_edge(eid).mirror_of = -1
+	# 4. Lazily maps a vertex to its mirror the first time it's actually needed (memoized in `mir`) —
+	#    NOT eagerly for every in-region survivor. Eagerly mirroring every in-region vertex would
+	#    create a stray, otherwise-unreferenced mirror point for a vertex whose only edge/face is a
+	#    region-straddling one that itself never gets mirrored (step 5/6 below) — that vertex's mirror
+	#    counterpart would exist for nothing. On-axis vertices map to themselves.
 	var mir: Dictionary[int, int] = {}
-	for vid in doc.vertices.ids():
-		var mp := _mirror_cell(doc.vertices.get_pos(vid), axis_vertical, axis)
-		mir[vid] = vid if mp == doc.vertices.get_pos(vid) else vertex_at_or_create(doc, mp)
-	# 3. Mirror authored edges (skip ones lying entirely on the axis — their mirror is themselves).
+	var mirror_of_vertex := func(vid: int) -> int:
+		if mir.has(vid):
+			return mir[vid]
+		var p := doc.vertices.get_pos(vid)
+		var mp := _mirror_cell(p, axis_vertical, region)
+		var result := vid if mp == p else vertex_at_or_create(doc, mp)
+		mir[vid] = result
+		return result
+	# 5. Mirror authored edges fully inside `region` (skip ones lying entirely on the axis — their
+	#    mirror is themselves — and any edge with an endpoint outside `region`, i.e. straddling it).
 	#    A curve's control offsets are vectors, not positions, so they reflect the same way: negate
 	#    the axis component (x for a vertical axis, y for horizontal).
 	for eid in doc.edges.ids():
 		var e := doc.edges.get_edge(eid)
-		var ma := int(mir[e.a])
-		var mb := int(mir[e.b])
+		var pa := doc.vertices.get_pos(e.a)
+		var pb := doc.vertices.get_pos(e.b)
+		if not (_in_region(pa, region) and _in_region(pb, region)):
+			continue
+		var ma: int = mirror_of_vertex.call(e.a)
+		var mb: int = mirror_of_vertex.call(e.b)
 		if ma == e.a and mb == e.b:
 			continue
 		var new_id := connect_vertices(doc, ma, mb, e.layer, e.stroke, e.width, e.style, e.roughness, e.bowing, e.sketch_passes,
@@ -450,26 +477,62 @@ static func mirror_across_axis(doc: AssetDocument, axis_vertical: bool, axis: in
 			ne.curve = e.curve
 			ne.cp1 = _mirror_offset(e.cp1, axis_vertical)
 			ne.cp2 = _mirror_offset(e.cp2, axis_vertical)
-	# 4. Mirror authored faces (loop reversed so the winding flips with the reflection).
+	# 6. Mirror authored faces fully inside `region` (loop reversed so the winding flips).
 	for fid in doc.faces.ids():
 		var f := doc.faces.get_face(fid)
+		var all_in := true
+		for v in f.loop:
+			if not _in_region(doc.vertices.get_pos(int(v)), region):
+				all_in = false
+				break
+		if not all_in:
+			continue
 		var mloop := PackedInt32Array()
 		var same := true
 		for i in range(f.loop.size() - 1, -1, -1):
 			var ov := int(f.loop[i])
-			var mv := int(mir[ov])
+			var mv: int = mirror_of_vertex.call(ov)
 			mloop.append(mv)
 			if mv != ov:
 				same = false
 		if not same:
 			doc.faces.add(mloop, f.layer, f.fill)
+	# 7. A genuinely isolated in-region vertex (no edge, no face at all) is its own whole piece of
+	#    geometry, fully inside `region` by definition — mirror it standalone, same as any other
+	#    fully-inside entity. (A vertex with edges/faces was already handled, or deliberately
+	#    excluded, by steps 5/6 above.)
+	for vid in doc.vertices.ids():
+		if mir.has(vid):
+			continue
+		if not doc.edges.using_vertex(vid).is_empty() or not doc.faces.using_vertex(vid).is_empty():
+			continue
+		var p := doc.vertices.get_pos(vid)
+		if _in_region(p, region):
+			mirror_of_vertex.call(vid)
 
 
-## The cell `p` reflected across the axis (x=axis for vertical, y=axis for horizontal).
-static func _mirror_cell(p: Vector2i, axis_vertical: bool, axis: int) -> Vector2i:
+## True if `region` has at least one cell on each axis — a degenerate (undrawn/zeroed) region makes
+## every mirror operation a no-op.
+static func is_region_valid(region: Rect2i) -> bool:
+	return region.size.x > 0 and region.size.y > 0
+
+
+## `region`'s doubled axis coordinate (2 * midline) — always an integer regardless of whether
+## `region`'s width/height is even or odd, so every reflection below is exact grid-cell math with no
+## float comparisons. x0+x1 for vertical (x1 = x0 + size.x), y0+y1 for horizontal.
+static func _axis2(region: Rect2i, axis_vertical: bool) -> int:
 	if axis_vertical:
-		return Vector2i(2 * axis - p.x, p.y)
-	return Vector2i(p.x, 2 * axis - p.y)
+		return 2 * region.position.x + region.size.x
+	return 2 * region.position.y + region.size.y
+
+
+## The cell `p` reflected across `region`'s midline (x=midline for vertical, y=midline for
+## horizontal). Only meaningful for `p` inside `region` — callers gate on `_in_region` first.
+static func _mirror_cell(p: Vector2i, axis_vertical: bool, region: Rect2i) -> Vector2i:
+	var axis2 := _axis2(region, axis_vertical)
+	if axis_vertical:
+		return Vector2i(axis2 - p.x, p.y)
+	return Vector2i(p.x, axis2 - p.y)
 
 
 ## A curve control offset `v` reflected across the axis. Unlike `_mirror_cell` it has no position
@@ -478,52 +541,84 @@ static func _mirror_offset(v: Vector2, axis_vertical: bool) -> Vector2:
 	return Vector2(-v.x, v.y) if axis_vertical else Vector2(v.x, -v.y)
 
 
-## True if `p` is strictly on the slave side of the axis (the regenerated half).
-static func _is_slave(p: Vector2i, axis_vertical: bool, axis: int) -> bool:
-	return (p.x > axis) if axis_vertical else (p.y > axis)
+## True if `p` is inside `region`, both ends of both axes inclusive — the same idiom as
+## `EditTool._in_rect`, expressed against a `Rect2i`. A point exactly on the boundary counts as
+## inside (no off-by-one gap between "in region" and "just outside").
+static func _in_region(p: Vector2i, region: Rect2i) -> bool:
+	var x0 := region.position.x
+	var y0 := region.position.y
+	var x1 := x0 + region.size.x
+	var y1 := y0 + region.size.y
+	return p.x >= x0 and p.x <= x1 and p.y >= y0 and p.y <= y1
+
+
+## True if `p` is inside `region` AND strictly on its slave (regenerated) side. A point outside
+## `region` entirely is neither master nor slave — ordinary, untouched geometry — which is what
+## makes "master" mean "the left half of the region specifically," not "everything left of a line."
+static func _is_slave(p: Vector2i, axis_vertical: bool, region: Rect2i) -> bool:
+	if not _in_region(p, region):
+		return false
+	var axis2 := _axis2(region, axis_vertical)
+	return (2 * p.x > axis2) if axis_vertical else (2 * p.y > axis2)
 
 
 ## Public form of `_is_slave` for a raw cell — used by callers classifying pick/drag targets.
-static func is_slave_cell(p: Vector2i, axis_vertical: bool, axis: int) -> bool:
-	return _is_slave(p, axis_vertical, axis)
+static func is_slave_cell(p: Vector2i, axis_vertical: bool, region: Rect2i) -> bool:
+	return _is_slave(p, axis_vertical, region)
 
 
-static func is_slave_vertex(doc: AssetDocument, vid: int, axis_vertical: bool, axis: int) -> bool:
-	return _is_slave(doc.vertices.get_pos(vid), axis_vertical, axis)
+static func is_slave_vertex(doc: AssetDocument, vid: int, axis_vertical: bool, region: Rect2i) -> bool:
+	return _is_slave(doc.vertices.get_pos(vid), axis_vertical, region)
 
 
-## An edge is slave only when BOTH its vertices are strictly slave — one touching the axis or the
-## master side stays interactive (its mirror position is itself, so editing it is legitimate).
-static func is_slave_edge(doc: AssetDocument, eid: int, axis_vertical: bool, axis: int) -> bool:
+## An edge is slave only when BOTH its vertices are strictly slave — one touching the axis, outside
+## `region`, or on the master side stays interactive (its mirror position is itself or nonexistent,
+## so editing it is legitimate).
+static func is_slave_edge(doc: AssetDocument, eid: int, axis_vertical: bool, region: Rect2i) -> bool:
 	var e := doc.edges.get_edge(eid)
 	if e == null:
 		return false
-	return is_slave_vertex(doc, e.a, axis_vertical, axis) and is_slave_vertex(doc, e.b, axis_vertical, axis)
+	return is_slave_vertex(doc, e.a, axis_vertical, region) and is_slave_vertex(doc, e.b, axis_vertical, region)
 
 
 ## A face is slave only when ALL its loop vertices are strictly slave.
-static func is_slave_face(doc: AssetDocument, fid: int, axis_vertical: bool, axis: int) -> bool:
+static func is_slave_face(doc: AssetDocument, fid: int, axis_vertical: bool, region: Rect2i) -> bool:
 	var f := doc.faces.get_face(fid)
 	if f == null:
 		return false
 	for v in f.loop:
-		if not is_slave_vertex(doc, int(v), axis_vertical, axis):
+		if not is_slave_vertex(doc, int(v), axis_vertical, region):
 			return false
 	return true
 
 
-## Clamps a rigid move `delta` so no MASTER-side vertex in `origs` crosses the axis (landing exactly
-## on it is allowed). Slave-side origins are ignored — including them would forbid moving an
-## axis-straddling edge at all, since its slave endpoint snaps back on the next re-mirror anyway.
-static func clamp_delta_to_master(origs: Array[Vector2i], delta: Vector2i, axis_vertical: bool, axis: int) -> Vector2i:
+## Clamps a rigid move `delta` so no MASTER-side origin in `origs` leaves its half of `region`: it
+## can't cross the midline (landing exactly on it is allowed), and can't leave `region`'s own outer
+## bound either (its own left/top/bottom edge — "master" is now a bounded half, not an unbounded
+## half-plane). Origins outside `region` entirely are ignored (ungoverned); slave-side origins are
+## also ignored — including them would forbid moving a midline-straddling edge at all, since its
+## slave endpoint snaps back on the next re-mirror anyway.
+static func clamp_delta_to_master(origs: Array[Vector2i], delta: Vector2i, axis_vertical: bool, region: Rect2i) -> Vector2i:
 	var clamped := delta
+	if not is_region_valid(region):
+		return clamped
+	var axis2 := _axis2(region, axis_vertical)
+	var max_mid := floori(float(axis2) / 2.0)
 	for orig in origs:
-		if _is_slave(orig, axis_vertical, axis):
+		if not _in_region(orig, region):
+			continue
+		if _is_slave(orig, axis_vertical, region):
 			continue
 		if axis_vertical:
-			clamped.x = mini(clamped.x, axis - orig.x)
+			clamped.x = mini(clamped.x, max_mid - orig.x)
+			clamped.x = maxi(clamped.x, region.position.x - orig.x)
+			clamped.y = mini(clamped.y, region.position.y + region.size.y - orig.y)
+			clamped.y = maxi(clamped.y, region.position.y - orig.y)
 		else:
-			clamped.y = mini(clamped.y, axis - orig.y)
+			clamped.y = mini(clamped.y, max_mid - orig.y)
+			clamped.y = maxi(clamped.y, region.position.y - orig.y)
+			clamped.x = mini(clamped.x, region.position.x + region.size.x - orig.x)
+			clamped.x = maxi(clamped.x, region.position.x - orig.x)
 	return clamped
 
 

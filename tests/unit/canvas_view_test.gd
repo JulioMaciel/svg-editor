@@ -155,27 +155,38 @@ func test_tiling_preview_toggles() -> void:
 	assert_false(c.is_tiling_preview())
 
 
-func test_mirror_axis_visibility_toggles() -> void:
+func test_mirror_region_visibility_toggles() -> void:
 	var c := CanvasView.new()
 	_mount(c)
 	c.set_document(AssetDocument.new())
-	assert_false(c.is_mirror_axis())
-	c.set_mirror_axis(true, true, 16)
-	assert_true(c.is_mirror_axis())
-	c.set_mirror_axis(false, true, 16)
-	assert_false(c.is_mirror_axis())
+	assert_false(c.is_mirror_on())
+	c.set_mirror_region(true, true, Rect2i(0, 0, 32, 32))
+	assert_true(c.is_mirror_on())
+	c.set_mirror_region(false, true, Rect2i(0, 0, 32, 32))
+	assert_false(c.is_mirror_on())
 
 
-func test_pick_at_cursor_skips_slave_after_set_mirror_axis() -> void:
+func test_pick_at_cursor_skips_slave_after_set_mirror_region() -> void:
 	var c := CanvasView.new()
 	_mount(c)
 	var doc := AssetDocument.new()
 	c.set_document(doc)
-	doc.vertices.add(Vector2i(6, 0))   # slave side of axis=4 once mirror is on
+	doc.vertices.add(Vector2i(6, 0))   # slave side of midline=4 once mirror is on (region [0,8])
 	c.set_cursor_for_test(c.view_cell_to_screen(Vector2i(6, 0)))
 	assert_eq(c.pick_at_cursor()["kind"], SelectionModel.Kind.VERTEX)   # mirror off -> pickable
-	c.set_mirror_axis(true, true, 4)
+	c.set_mirror_region(true, true, Rect2i(0, 0, 8, 8))
 	assert_eq(c.pick_at_cursor()["kind"], Picker.NONE)   # mirror on -> slave-side skipped
+
+
+func test_pick_at_cursor_stays_pickable_outside_region_even_when_mirror_on() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	doc.vertices.add(Vector2i(20, 0))   # outside the region entirely -- neither master nor slave
+	c.set_cursor_for_test(c.view_cell_to_screen(Vector2i(20, 0)))
+	c.set_mirror_region(true, true, Rect2i(0, 0, 8, 8))
+	assert_eq(c.pick_at_cursor()["kind"], SelectionModel.Kind.VERTEX)
 
 
 func test_view_is_slave_classification() -> void:
@@ -186,7 +197,7 @@ func test_view_is_slave_classification() -> void:
 	var master := doc.vertices.add(Vector2i(2, 0))
 	var slave := doc.vertices.add(Vector2i(6, 0))
 	assert_false(c.view_is_slave(SelectionModel.Kind.VERTEX, slave))   # mirror off -> nothing is slave
-	c.set_mirror_axis(true, true, 4)
+	c.set_mirror_region(true, true, Rect2i(0, 0, 8, 8))
 	assert_false(c.view_is_slave(SelectionModel.Kind.VERTEX, master))
 	assert_true(c.view_is_slave(SelectionModel.Kind.VERTEX, slave))
 
@@ -205,7 +216,7 @@ func test_view_sketchy_source_uses_master_when_mirror_on() -> void:
 	var slave_eid := doc.edges.add(mv0, mv1, doc.layers.order()[0], Color.BLACK, 1)
 	doc.edges.get_edge(slave_eid).mirror_of = master_eid
 	assert_eq(c.view_sketchy_source(slave_eid), slave_eid)   # mirror off -> renders independently
-	c.set_mirror_axis(true, true, 16)
+	c.set_mirror_region(true, true, Rect2i(0, 0, 32, 32))
 	assert_eq(c.view_sketchy_source(slave_eid), master_eid)  # mirror on -> substitutes the master
 	assert_eq(c.view_sketchy_source(master_eid), master_eid) # a non-slave edge is always itself
 

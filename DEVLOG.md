@@ -5,6 +5,127 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-19 (31) — Merged the two Mirror toolbar buttons into one; dropped the on/off flag
+
+User feedback on (29)/(30): two separate Mirror controls (a persistent on/off toggle, key `M`; a
+"Region" draw/resize/move tool, key `Shift+M`) were redundant. Asked which of the two visual truths
+("mirror enforcing" vs "region tool active") should survive in a merged single button, and whether
+to keep the "pause without losing the region" capability — both answered with the simpler option:
+the single button behaves exactly like the old Region tool (joins the same exclusive `ButtonGroup`
+as Vertex/Edge/Face/Shape/Curve), and there's no separate on/off flag anymore at all — mirroring is
+on exactly when `AssetDocument.mirror_region` is a valid (non-degenerate) rectangle.
+
+`AssetDocument.mirror_on: bool` is deleted outright — not deprecated, not kept for back-compat, per
+the repo's own no-shims rule. `mirror_active()` collapses to `TopologyOps.is_region_valid
+(mirror_region)`. `MirrorRegionTool`'s DRAW-commit no longer writes a flag (also gained
+`ctx.selection.clear()` before the symmetrize, moved over from the old `editor_shell._set_mirror`'s
+on-branch — it wipes/regenerates slave-side ids, so stale selected ids need clearing right when a
+region first goes live); its right-click clear no longer writes a flag either — clearing the region
+alone already turns `mirror_active()` false. `editor_shell._toggle_mirror`/`_set_mirror` are deleted
+entirely, along with last entry's "redirect into the Region tool" hack (structurally unnecessary now
+— the single button always *is* the region tool, nothing to redirect from).
+`ui/toolbar.gd`'s `_mirror_btn`/`mirror_toggled`/`set_mirror_active` are gone; the surviving
+`Btn.MIRROR_REGION` button switches its glyph back to `ToolButton.Glyph.MIRROR` (more recognizable
+than the generic `RESIZE` frame icon now that it's the only mirror control) and its key from
+`Shift+M` to plain `M` (freed by `ShortcutActions.VIEW_MIRROR`'s removal). `AssetDocument
+.FORMAT_VERSION` → 20.
+
+## 2026-07-19 (30) — Edit-tool mode buttons now toggle off; app boots with no tool active
+
+Follow-up to (29): user reported the new Mirror region tool "did nothing" on drop. Root cause was
+UX, not the mirror logic — clicking the plain Mirror on/off toggle before ever drawing a region
+just flipped a flag with no visible effect, and the Vertex/Edge/Face/Shape/Curve mode buttons had no
+"off" state to contrast against, so it wasn't obvious a *separate* Region tool needed picking first.
+
+Two rounds of fixes. First round (still (29)'s commit): `editor_shell._set_mirror(on)` now redirects
+into the Region tool when no region exists yet instead of silently no-opping; `MirrorRegionTool`
+gained real cursor feedback (crosshair/resize/move `Control.CursorShape`s via `on_hover` +
+`on_pressed`) and its own magenta-tinted draw-preview (`CanvasView.set_mirror_region_preview`,
+twin of `set_select_box` but visually distinct) instead of reusing the plain blue selection box.
+
+Second round (this entry), from direct user feedback: make "no tool active" a properly supported,
+discoverable state so it's obvious when editing is on vs off, and make it mutually exclusive with
+the Region tool. `editor_shell._setup_tools()` now calls `ToolController.deactivate_all()` right
+after construction — the app boots with nothing active (canvas is pan/zoom-only until a mode is
+picked), replacing the old hardcoded `ToolBar._ready()` call to `set_active(Btn.VERTEX)` (removed
+outright; `_refresh_tool_ui()`, which already existed and already handled `active_id() == -1` via
+`ToolBar.clear_active()`, is now the only place the toolbar's pressed state comes from).
+`editor_shell._on_toolbar` special-cases the 5 mode buttons: re-clicking the currently-active one
+now calls `deactivate_all()` instead of re-affirming the same mode — every other toolbar button
+(Add/Reference/Line/Paint/Gradient/Region) deliberately keeps the old "always activate" behavior, so
+scope stayed narrow to what was asked. The Region tool and the 5 mode buttons turned out to already
+be mutually exclusive for free (same `ButtonGroup`, same `ToolController._active`) — no extra wiring
+needed there.
+
+Tracing the off-state through surfaced a real, pre-existing latent bug: `ToolController
+.set_edit_mode` unconditionally called `_active.deactivate()` when switching into a mode, which
+crashes if `_active` is `null` — reachable before this change too (Esc's third-priority "return to
+no tool" step already called `deactivate_all()`), just rarely hit in practice since most post-Esc
+actions happened to route through the already-null-safe `set_active` instead. Now null-guarded. New
+`tests/unit/tool_controller_test.gd` covers this transition plus the Region/mode exclusivity.
+
+## 2026-07-19 (29) — Mirror mode reworked: fixed whole-canvas axis -> user-drawn region
+
+Replaced Mirror mode's original design — a single fixed vertical axis at world x=0, mirroring the
+*entire* infinite canvas — with a flexible, user-placed rectangle: `AssetDocument.mirror_region:
+Rect2i` (grid cells, empty = undrawn), drawn/resized/moved anywhere via a new `MirrorRegionTool`
+(toolbar `Btn.MIRROR_REGION`, key `Shift+M`, glyph reuses the previously-orphaned
+`ToolButton.Glyph.RESIZE`). Only geometry **fully inside** the region participates — its left half is
+master, its right half is slave (wiped + regenerated); geometry entirely outside, or an edge/face
+straddling the region's own boundary (not just the midline), is left alone. `mirror_on: bool` stays
+orthogonal to the region (pausing enforcement doesn't lose the drawn rectangle); `mirror_active()`
+(`mirror_on AND is_region_valid(mirror_region)`) is the new *effective* flag every consumer reads.
+
+`TopologyOps.mirror_across_axis`/`_is_slave`/`is_slave_vertex`/`_edge`/`_face`/
+`clamp_delta_to_master` all swapped their bare `axis: int` param for a `Rect2i region` (kept
+`axis_vertical: bool`, still orientation-agnostic and tested both ways, though every real caller now
+passes `true` — region-mirroring is left/right only). Reflection stays integer-exact at any region
+position/parity via a doubled-axis trick (`2*position + size` is always an integer, so the true
+midline can land on a half-cell without ever needing float comparisons for membership/reflection —
+only the on-canvas guide line uses the float value, purely cosmetic). `clamp_delta_to_master` became
+genuinely 2D: a master vertex is now also bounded by the region's own Y-range and outer X edge, not
+just capped at the midline.
+
+Three non-obvious correctness fixes fell out of tracing "straddling geometry is left alone" through
+the shared-vertex model, none of them visible from the literal requirement alone:
+1. **Dangling-reference guard** — a slave-classified vertex still referenced by a surviving
+   (region-straddling) edge/face must not be wiped, even though it's otherwise eligible.
+2. **Lazy mirror-vertex creation** — building the master→mirror vertex map eagerly for every
+   in-region vertex (as the old algorithm did, safely, since nothing could ever "straddle" an
+   infinite axis) created a stray, unreferenced mirror point for a vertex whose only edge is a
+   straddling one that itself never gets mirrored. Fixed by memoizing mirror lookups in a closure
+   and only calling it from the edge/face loops that already passed the "fully inside" test, plus a
+   separate pass for genuinely isolated (no edge, no face) in-region vertices.
+3. **Stale `mirror_of` after a resize** — impossible under the old fixed axis (it never moved): a
+   former slave edge can fall outside a shrunk/moved region and survive (no longer fully slave) while
+   still carrying its old link. `mirror_across_axis` now clears every surviving edge's `mirror_of`
+   before regenerating each pass.
+
+Also found and fixed during this pass: `documents/svg_exporter.gd`'s `_sketchy_edge_svg` and
+`_ribbon_edge_svg` each independently hardcoded `var axis := 0.0` for the slave-wobble reflection —
+never caught before because every existing test's region happened to be anchored at x=0. Both now
+compute the real region midline; a new svg_exporter_test.gd regression uses a non-origin-anchored
+region specifically so this can't silently regress again.
+
+`Picker`'s five entry points, `EditTool`'s clamp + four box-select filters, and `ToolContext
+.mirror_axis` (`int`, -1 off) all swapped to `Rect2i` (`ToolContext.mirror_region`, empty = off).
+`ToolContext.emit_live_change()` was changed to read `doc.mirror_on`/`doc.mirror_region` directly
+instead of the cached `mirror_region` field — the cache only refreshes on `_after_model_change`
+(doesn't fire mid-drag), so a live region resize/move would otherwise re-mirror against stale
+pre-drag bounds; no precedent for this hazard existed under the old never-moving axis.
+`CanvasView._draw_mirror_axis` (full-viewport line) became `_draw_mirror_region` (a true bounded
+rectangle outline + midline clipped to it) plus a new `_draw_mirror_region_handles` (8 resize
+handles, shown while `MirrorRegionTool` is active). `editor_shell._mirror_axis_cell()` (hardcoded
+`return 0`) is gone outright — there's no fixed axis left to return.
+
+`AssetDocument.FORMAT_VERSION` → 19. **No migration of old `mirror_on:true` files to a derived
+region** — checked the real asset store and found a document with `mirror_on:true` whose vertices
+span x∈[1,31], so nothing would have qualified as "master" under the axis that file was actually
+saved against; any auto-derived region would've been guesswork (same failure pattern that got the
+`canvas_cells`→`tile_period` migration reversed same-day, see (18) below). Old files load with an
+empty region regardless of their saved `mirror_on` value; `mirror_active()` being false neutralizes
+the cosmetic quirk of a stale-looking toggle.
+
 ## 2026-07-19 (28) — Single-file asset store: retired one-.svgart-file-per-asset
 
 Second half of the same conversation that shipped (27) — user's follow-up premise: separate `.svgart`
