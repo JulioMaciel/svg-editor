@@ -118,11 +118,13 @@ void fragment() {
 
 Atlas Export (`main/atlas_export_coordinator.gd`, `AtlasExportCoordinator`) is now the **one** export
 path (DEVLOG (16)) — the old per-file flat `SvgExporter` disk write and the old flat-baked atlas mode
-(`CanvasBaker`) are both gone. Opened via the toolbar's "Export →" button or `Ctrl`+whatever
-`FILE_EXPORT` is bound to — both open the same `AtlasExportDialog` (pick files, page size, target dir
-— no per-file sub-selection, one drawing per `.svgart` file).
+(`CanvasBaker`) are both gone. Runs autonomously off a debounced `editor_shell.gd` `Autosaver`
+(`_export_saver`) on every doc edit — no manual dialog, no per-file selection, always every `.svgart`
+under the projects dir (see `.claude/docs/ATLAS_EXPORT.md` "What it is" for the full reversal from the
+old manual `AtlasExportDialog`). `Ctrl`+whatever `FILE_EXPORT` is bound to force-flushes it
+immediately instead of opening anything.
 
-Per selected file: `FaceBoundarySampler.polygons`/`.fill_colors` → `PolygonSdf.bake`/`bake_color`
+Per file: `FaceBoundarySampler.polygons`/`.fill_colors` → `PolygonSdf.bake`/`bake_color`
 at `GamePreviewRenderer.sdf_bake_dims(canvas_cells)`'s resolution (the *exact* same resolution the
 Preview dock's own live Crisp toggle bakes at) → one SDF image + one color image, both the same
 size. `AtlasPacker.pack()` runs **once** (pure geometry — it doesn't care what the images contain) to
@@ -227,16 +229,15 @@ UI (`ui/`):
 - `preview_panel.gd`'s `_TiledPreview` — the actual `draw_texture_rect` call site, i.e. the row's
   *real* current on-screen zoom, which is why the single-sprite reconstruction shader *runs* here
   (see attempt 2 above), sourced from `GamePreviewRenderer.CRISP_EDGE_SHADER_SRC`.
-- `atlas_export_dialog.gd` (`AtlasExportDialog`) — file/canvas/tag selection, page size, target dir;
-  its live page-count estimate uses `GamePreviewRenderer.sdf_bake_dims` for item sizing, matching
-  what the real export actually packs.
+- `settings_dialog.gd` (`SettingsDialog`) — atlas page size + target dir fields (moved here once the
+  old per-run `AtlasExportDialog` footer was removed, see `.claude/docs/ATLAS_EXPORT.md`).
 
 Tests (`tests/unit/`): `face_boundary_sampler_test.gd`, `polygon_sdf_test.gd` (both fully headless —
 pure geometry/distance math), `game_preview_renderer_test.gd` (crisp-bake path + `sdf_bake_dims`
 headless too; the library-recipe GPU path stays EXE-only), `preview_panel_test.gd` (material
 attaches/clears correctly), `atlas_manifest_test.gd` (v3 shape + round-trip), `atlas_packer_test.gd`/
 `atlas_writer_test.gd` (unchanged). **`AtlasExportCoordinator` itself has no test file** — it needs
-`DocumentIO`/`Settings`/dialog wiring, same untested-by-design boundary the rest of this codebase's
+`DocumentIO`/`Settings` wiring, same untested-by-design boundary the rest of this codebase's
 UI-owning coordinators have. **The atlas shader's actual on-screen sharpness/batching has no headless
 test** — verified by building the EXE and by the `stronghold` proof scene (DEVLOG (16)).
 

@@ -56,15 +56,6 @@ func test_more_menu_shortcuts_item_emits_settings_requested() -> void:
 	assert_eq(settings_hits.size(), 1)
 
 
-func test_more_menu_atlas_export_item_emits_atlas_export_requested() -> void:
-	var tb := ToolBar.new()
-	_mount(tb)
-	var export_hits: Array[bool] = []
-	tb.atlas_export_requested.connect(func() -> void: export_hits.append(true))
-	tb._more_menu.id_pressed.emit(ToolBar.MoreMenu.ATLAS_EXPORT)
-	assert_eq(export_hits.size(), 1)
-
-
 func test_mode_buttons_advertise_number_and_paint_shortcuts() -> void:
 	var tb := ToolBar.new()
 	_mount(tb)

@@ -2,15 +2,14 @@ class_name ToolBar
 extends PanelContainer
 ## Docked left tool column (matches the right dock's flat panel look): Add / Line (create) | Vertex /
 ## Edge / Face / Shape / Curve (edit modes) | Paint (recolor) / Gradient (gradient fill) | Reference —
-## one active at a time, as tall glyph+label toggle buttons. Keyboard shortcuts + Atlas Export are app
-## actions, not tools, so they're collapsed into one gear "More" menu at the foot of the column rather
-## than sitting as more flat peer buttons. Emits action_selected(btn) on click; set_active(btn)
-## reflects a change made elsewhere (keyboard / auto-switch after Add) without re-emitting. Tool order
-## refined from polygon_2d_plus's left island.
+## one active at a time, as tall glyph+label toggle buttons. Keyboard shortcuts are an app action, not
+## a tool, so it's tucked into one gear "More" menu at the foot of the column rather than sitting as
+## another flat peer button. Emits action_selected(btn) on click; set_active(btn) reflects a change
+## made elsewhere (keyboard / auto-switch after Add) without re-emitting. Tool order refined from
+## polygon_2d_plus's left island.
 
 signal action_selected(btn: int)
 signal settings_requested
-signal atlas_export_requested
 signal add_options_requested(global_rect: Rect2)  ## right-click on Add -> open the shape picker
 signal tile_grid_toggled(on: bool)                ## click on Tile Grid -> overlay on/off
 signal tile_grid_scale_requested(global_rect: Rect2)  ## right-click on Tile Grid -> open the scale picker
@@ -34,7 +33,7 @@ const BTN_ACTION := {
 	Btn.LINE: ShortcutActions.TOOL_LINE,
 }
 
-enum MoreMenu { SHORTCUTS, ATLAS_EXPORT }
+enum MoreMenu { SHORTCUTS }
 
 var _group := ButtonGroup.new()
 var _buttons: Dictionary[int, Button] = {}
@@ -115,12 +114,11 @@ func _ready() -> void:
 
 	vb.add_child(HSeparator.new())
 	var gear := ToolButton.new()
-	gear.setup(ToolButton.Glyph.SETTINGS, "More", PackedStringArray(), "Keyboard shortcuts · Atlas Export")
+	gear.setup(ToolButton.Glyph.SETTINGS, "More", PackedStringArray(), "Keyboard shortcuts")
 	gear.toggle_mode = false  # momentary action, not a tool toggle (kept out of the ButtonGroup)
 	gear.pressed.connect(func() -> void: _open_more_menu(gear))
 	vb.add_child(gear)
 	_more_menu.add_item("Keyboard shortcuts…", MoreMenu.SHORTCUTS)
-	_more_menu.add_item("Atlas Export…", MoreMenu.ATLAS_EXPORT)
 	_more_menu.id_pressed.connect(_on_more_menu_id_pressed)
 	add_child(_more_menu)
 
@@ -213,8 +211,8 @@ func refresh_keycaps(shortcuts: ShortcutMap) -> void:
 		_mirror_btn.set_keys(shortcuts.display_strings(ShortcutActions.VIEW_MIRROR))
 
 
-## Keyboard shortcuts and Atlas Export are app actions, not tools — collapsed into one gear-triggered
-## menu (F5) instead of flat momentary buttons sitting as peers of the tool toggles above them.
+## Keyboard shortcuts is an app action, not a tool — collapsed into one gear-triggered menu instead
+## of sitting as another flat momentary button as a peer of the tool toggles above it.
 func _open_more_menu(anchor: ToolButton) -> void:
 	_more_anchor_rect = anchor.get_global_rect()
 	var rect := _more_anchor_rect
@@ -226,8 +224,6 @@ func _on_more_menu_id_pressed(id: int) -> void:
 	match id:
 		MoreMenu.SHORTCUTS:
 			settings_requested.emit()
-		MoreMenu.ATLAS_EXPORT:
-			atlas_export_requested.emit()
 
 
 func _add(vb: Node, btn: int, glyph: int, label: String, keys: PackedStringArray, tip: String) -> void:

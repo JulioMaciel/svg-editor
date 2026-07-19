@@ -3,27 +3,42 @@
 Per-feature deep-dive doc (see `../../CLAUDE.md`'s "Knowledge base layout" — **read on demand**, only
 when working on this feature; `../../CLAUDE.md` itself keeps just short pointers in its Architecture map
 and Standing decisions sections). This doc covers the packing/writing *infrastructure*
-(`AtlasPacker`/`AtlasWriter`/`AtlasManifest`/`AtlasExportCoordinator`/`AtlasExportDialog`) — for the
+(`AtlasPacker`/`AtlasWriter`/`AtlasManifest`/`AtlasExportCoordinator`) — for the
 SDF baking technique itself (what actually gets packed, and why) see `.claude/docs/
 PREVIEW_CRISP_EDGES.md`, which owns that side in depth.
 
 ## What it is
 
-Batch-selects many `.svgart` files (one drawing each — no per-file sub-selection; a project that
-used to be several canvases in one file is now that many sibling files sharing a filename prefix,
-see CLAUDE.md "Variants ... were tried and fully removed") and packs them into shared atlas pages +
-a JSON manifest, so the game renders with far fewer drawcalls than one texture per sprite. **This is
-now the one export path** (DEVLOG 2026-07-17 (16)) — the old flat per-file SVG export and the old
-flat-baked atlas mode (`CanvasBaker`, reusing `GamePreviewRenderer`'s marker-substitution SubViewport
-pass) were both retired in favor of it, a reversal of this doc's original "additive, not a
-replacement" framing. `AtlasExportCoordinator` now bakes each selected file into an analytic-SDF +
-hard-nearest-color control-texture pair (`PolygonSdf`/`FaceBoundarySampler`, see
+Bakes every `.svgart` file under the projects dir (one drawing each — no per-file sub-selection; a
+project that used to be several canvases in one file is now that many sibling files sharing a
+filename prefix, see CLAUDE.md "Variants ... were tried and fully removed") and packs them into
+shared atlas pages + a JSON manifest, so the game renders with far fewer drawcalls than one texture
+per sprite. **This is now the one export path** (DEVLOG 2026-07-17 (16)) — the old flat per-file SVG
+export and the old flat-baked atlas mode (`CanvasBaker`, reusing `GamePreviewRenderer`'s
+marker-substitution SubViewport pass) were both retired in favor of it, a reversal of this doc's
+original "additive, not a replacement" framing. `AtlasExportCoordinator` bakes each file into an
+analytic-SDF + hard-nearest-color control-texture pair (`PolygonSdf`/`FaceBoundarySampler`, see
 `PREVIEW_CRISP_EDGES.md`) instead of one flat baked image — so the shipped atlas *does* need a
 runtime shader now (`crisp_edges_atlas.gdshader`), reversing the original "zero runtime shader"
 framing too. The packing/composing/writing mechanics below are unchanged by that switch —
 `AtlasPacker`'s packing is pure geometry (doesn't care what an item's image contains), so the
 coordinator just calls `AtlasWriter.compose_pages` twice against the same placements (once for SDF
 images, once for color images) instead of once.
+
+**Runs autonomously now, no manual selection dialog** (reversal, see DEVLOG 2026-07-18): the old
+`ui/atlas_export_dialog.gd` (`AtlasExportDialog`, a flat file-checklist picker) is gone.
+`editor_shell.gd` holds a second `Autosaver` (`_export_saver`, `AUTO_EXPORT_DELAY_SEC` — longer than
+the document's own `AUTOSAVE_DELAY_SEC` since baking+packing+PNG-encoding every asset is heavier than
+a JSON write), marked dirty by the same `_mark_dirty()` every doc/library edit already calls
+alongside the document `Autosaver`. Its flush action, `_run_auto_export()`, calls
+`AtlasExportCoordinator.run_export(projects_dir) -> bool` — no selection argument, it always bakes
+every `.svgart` under the projects dir — and reflects the result on `StatusBar.set_export_status(ok)`
+since there's no dialog result to look at anymore. `FILE_EXPORT` (Ctrl+E, relabeled "Export now") no
+longer opens anything; it forces `_export_saver.flush()` immediately, mirroring the existing
+Ctrl+S/`_save()` forced-flush pattern for the document. Page size and target dir — previously only
+ever editable via the dialog's own footer fields — now live in `SettingsDialog` (`SECTION_ATLAS`'s
+`ATLAS_PAGE_SIZE`/`ATLAS_TARGET_DIR`), the single place preferences are edited (see
+`../../CLAUDE.md`).
 
 ## Standing decision
 
@@ -44,16 +59,12 @@ auto-suffixes and logs rather than silently overwriting; an item whose reserved 
 any page at all is skipped (never clipped/overflowed) and reported. `main/atlas_export_coordinator
 .gd` `AtlasExportCoordinator` is the batch pipeline coordinator (same downward-calls/upward-signals
 shape as `TextureWorkspace`/`BorderStylesController`) — the **first feature to load multiple
-`AssetDocument`s at once** (`DocumentIO.open` fresh per selected file, discarded after use),
-deliberately never touching the shell's active document; `_open_atlas_export()` flushes the pending
-autosave first in case the active document is among the selection. Also folds in re-exporting the
-Textures marker-shader registry (`TextureExport.write`) on every run — now the single "export
-everything the game needs" action, no separate trigger. `ui/atlas_export_dialog.gd`
-`AtlasExportDialog` is the selection UI (flat file checklist, one checkbox per `.svgart` file, no
-per-file sub-selection or filtering, page-size/target-dir footer with a cheap size-only pack
-estimate, item-sized via `GamePreviewRenderer.sdf_bake_dims` to match what's actually packed now).
-Reachable via the toolbar's "Export →" button and the `FILE_EXPORT` shortcut — both open this one
-dialog.
+`AssetDocument`s at once** (`DocumentIO.open` fresh per file under the projects dir, discarded after
+use), deliberately never touching the shell's active document — the whole run is re-triggered on a
+debounce instead (see "What it is" above), so there's no single "flush before export" moment to speak
+of anymore; the document's own `Autosaver` just happens to fire first in practice since its delay is
+shorter. Also folds in re-exporting the Textures marker-shader registry (`TextureExport.write`) on
+every run — the single "export everything the game needs" action, no separate trigger.
 
 ## File map
 
@@ -67,19 +78,16 @@ Data (`documents/`):
 
 Feature (`features/`):
 - `ProjectBrowser.list_all_files` — recursive-all variant of `list_tree` with no `expanded` param,
-  enumerating every `.svgart` file for the file picker (the base `ProjectBrowser` is core, see
+  enumerating every `.svgart` file to export (the base `ProjectBrowser` is core, see
   `../../CLAUDE.md`).
 - `PolygonSdf`/`FaceBoundarySampler`/`GamePreviewRenderer.sdf_bake_dims` — what actually gets baked
   per file now; see `PREVIEW_CRISP_EDGES.md` in depth, not duplicated here.
 
-UI (`ui/`):
-- `AtlasExportDialog` — flat file checklist (one checkbox per `.svgart` file) with a
-  page-size/target-dir footer and a cheap size-only pack estimate.
-
 Coordinator (`main/`):
 - `AtlasExportCoordinator` — owns the one export pipeline; the first coordinator to load multiple
-  `AssetDocument`s at once, one per selected file, never touching the shell's own active document.
-  Held by `editor_shell.gd`.
+  `AssetDocument`s at once, one per file under the projects dir, never touching the shell's own
+  active document. Held by `editor_shell.gd`, run off its debounced `_export_saver` (see "What it is"
+  above) instead of a dialog selection.
 
 ## Related precedent this feature borrows from
 

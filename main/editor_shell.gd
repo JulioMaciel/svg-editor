@@ -6,6 +6,8 @@ extends Control
 
 const DOUBLE_PRESS_MS := 350  # window for a quick double-tap (GG) to register
 const AUTOSAVE_DELAY_SEC := 1.0  # idle time after the last edit before the debounced write fires
+const AUTO_EXPORT_DELAY_SEC := 2.5  # idle time before the debounced atlas re-bake fires — longer
+## than AUTOSAVE_DELAY_SEC since baking+packing+PNG-encoding every asset is heavier than a JSON write
 ## Fit size for a pasted reference image on a freeform (tile_period<=0) doc — usually a brand-new
 ## document with no geometry yet (paste-then-trace workflow), so there's no content bbox to center
 ## against; a bounded doc uses its own tile_period instead (see _paste_reference).
@@ -73,8 +75,7 @@ var _preview_renderer: GamePreviewRenderer
 var _preview_crisp := false  # SDF-reconstructed crisp-edges pass toggle, see preview_crisp_cb
 var _tex_ws: TextureWorkspace  # owns the texture library/baker/graph-editing + both recipe docks
 var _border_ctl: BorderStylesController  # owns the border-style library/editing + the Borders dock
-var _atlas_export: AtlasExportCoordinator  # owns the Atlas Export batch pipeline + its dialog
-var _atlas_export_dialog: AtlasExportDialog
+var _atlas_export: AtlasExportCoordinator  # owns the Atlas Export batch pipeline, run autonomously
 var _color_popup: ColorEditPopup
 var _shape_picker: ShapePickerPopup
 var _tile_grid_popup: TileGridScalePopup
@@ -88,6 +89,9 @@ var _open_dialog: FileDialog
 # Debounced dirty-tracking writer (see Autosaver) for the document — the game-wide libraries'
 # equivalents live inside TextureWorkspace / BorderStylesController.
 var _doc_saver: Autosaver
+# Second, independently-debounced Autosaver that re-bakes + writes the atlas export (see
+# AtlasExportCoordinator) on every doc edit — replaces the old manual "Export ->" dialog.
+var _export_saver: Autosaver
 
 # Ribbon-toggled workspaces — see CLAUDE.md "Texturized colors" / the Draw <-> Textures switch.
 var _draw_view: Control
@@ -124,6 +128,7 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
 		_save_window_state()
 		_doc_saver.flush()
+		_export_saver.flush()
 		_tex_ws.flush()
 		_border_ctl.flush()
 		get_tree().quit()
@@ -277,15 +282,14 @@ func _build_ui() -> void:
 	_settings_dialog.tile_period_changed.connect(_on_tile_period_changed)
 	_settings_dialog.px_per_cell_changed.connect(_on_px_per_cell_changed)
 	_settings_dialog.canvas_px_changed.connect(_on_canvas_px_changed)
+	_settings_dialog.page_size_changed.connect(_on_page_size_changed)
 	_settings_dialog.target_dir_changed.connect(_on_target_dir_changed)
 	_settings_dialog.debug_log_changed.connect(_on_debug_log_changed)
 	_settings_dialog.curve_snap_changed.connect(_on_curve_snap_changed)
 	_settings_dialog.curved_faces_changed.connect(_on_curved_faces_changed)
 	_settings_dialog.shortcuts_requested.connect(_open_shortcuts)
 
-	_atlas_export_dialog = AtlasExportDialog.new()
-	add_child(_atlas_export_dialog)
-	_atlas_export.setup(_atlas_export_dialog, _tex_ws.library)
+	_atlas_export.setup(_tex_ws.library)
 
 	_canvas.set_selection(_selection)
 	_canvas.cursor_moved.connect(_on_cursor_moved)
@@ -295,7 +299,6 @@ func _build_ui() -> void:
 
 	_toolbar.action_selected.connect(_on_toolbar)
 	_toolbar.settings_requested.connect(_open_settings)
-	_toolbar.atlas_export_requested.connect(_open_atlas_export)
 	_toolbar.add_options_requested.connect(_open_shape_picker)
 	_toolbar.tile_grid_toggled.connect(_on_tile_grid_toggled)
 	_toolbar.tile_grid_scale_requested.connect(_open_tile_grid_popup)
@@ -540,8 +543,6 @@ func _build_file_bar() -> PanelContainer:
 	hb.add_child(_file_button("New", _new))
 	hb.add_child(_file_button("Open", _open))
 	hb.add_child(_file_button("Save As", _save_as))
-	hb.add_child(VSeparator.new())
-	hb.add_child(_file_button("Export →", _open_atlas_export))
 
 	# Name + size sit together at the far right — the size chip reads the document's actual
 	# computed export bounds (see _update_title), never the filename, so the two can't silently
@@ -659,7 +660,7 @@ func _on_texture_repaint() -> void:
 func _setup_borders() -> void:
 	_border_ctl = BorderStylesController.new(AUTOSAVE_DELAY_SEC)
 	add_child(_border_ctl)
-	_border_ctl.document_dirtied.connect(func() -> void: _doc_saver.mark_dirty())
+	_border_ctl.document_dirtied.connect(func() -> void: _mark_dirty())
 
 
 ## Creates the AtlasExportCoordinator — full wiring (the dialog, built by _build_ui) happens later
@@ -693,13 +694,22 @@ func _on_preview_rendered(scale: int, tex: ImageTexture, sdf_tex: ImageTexture, 
 
 func _on_preview_states_changed(states: Array[Dictionary]) -> void:
 	_doc.preview_states = states
-	_doc_saver.mark_dirty()
+	_mark_dirty()
 	_request_preview()  # a row may have switched to a resolution scale not yet rendered
 
 
 func _setup_autosave() -> void:
 	_doc_saver = Autosaver.new(_write_current, AUTOSAVE_DELAY_SEC)
 	add_child(_doc_saver)
+	_export_saver = Autosaver.new(_run_auto_export, AUTO_EXPORT_DELAY_SEC)
+	add_child(_export_saver)
+
+
+## Marks both the document (fast, ~1s) and the atlas export (slower, ~2.5s) dirty — every doc/
+## library edit needs both a disk save and the game-facing atlas to catch up, on their own debounces.
+func _mark_dirty() -> void:
+	_doc_saver.mark_dirty()
+	_export_saver.mark_dirty()
 
 
 func _new_document() -> void:
@@ -796,6 +806,14 @@ func _write_current() -> bool:
 	return _write_project(_current_path)
 
 
+## _export_saver's flush action — re-bakes + writes the atlas export for every project file, and
+## reflects success/failure on the status bar since there's no dialog result to look at anymore.
+func _run_auto_export() -> bool:
+	var ok := _atlas_export.run_export(_projects_dir())
+	_status.set_export_status(ok)
+	return ok
+
+
 func _do_open(path: String) -> void:
 	_save()  # flush first — `path` may be the currently open file, which must be read post-write
 	var loaded := DocumentIO.open(path)
@@ -838,7 +856,7 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.FILE_OPEN] = _open
 	d[ShortcutActions.FILE_SAVE] = _save
 	d[ShortcutActions.FILE_SAVE_AS] = _save_as
-	d[ShortcutActions.FILE_EXPORT] = _open_atlas_export
+	d[ShortcutActions.FILE_EXPORT] = _export_now
 	d[ShortcutActions.EDIT_UNDO] = _undo
 	d[ShortcutActions.EDIT_REDO] = _redo
 	d[ShortcutActions.REF_PASTE] = _paste_reference
@@ -887,6 +905,7 @@ func _open_settings() -> void:
 		_doc.tile_period,
 		_doc.px_per_cell,
 		Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_CANVAS_CELL_PX, SettingsKeys.DEFAULT_CANVAS_CELL_PX),
+		Settings.get_int(SettingsKeys.SECTION_ATLAS, SettingsKeys.ATLAS_PAGE_SIZE, SettingsKeys.DEFAULT_ATLAS_PAGE_SIZE),
 		_target_dir(),
 		Settings.get_bool(SettingsKeys.SECTION_DEBUG, SettingsKeys.DEBUG_LOG_ENABLED, true),
 		_ctx.curve_snap,
@@ -896,9 +915,11 @@ func _open_settings() -> void:
 ## Atlas Export always re-reads every selected file fresh from disk via DocumentIO — flush any
 ## pending autosave first, in case the active document is among the selection and has an edit
 ## still sitting in the debounce window.
-func _open_atlas_export() -> void:
-	_save()
-	_atlas_export.open_dialog(_projects_dir())
+## Ctrl+E: not exposed as a button (export is autonomous), but forces the pending debounced atlas
+## re-bake to happen right now instead of waiting out AUTO_EXPORT_DELAY_SEC — mirrors _save()/Ctrl+S.
+func _export_now() -> void:
+	_save()  # flush the doc first, in case the active document has an edit still in its own debounce
+	_export_saver.flush()
 
 
 ## tile_period is a per-document, non-destructive export/tiling-preview policy flag (0 = freeform) —
@@ -906,7 +927,7 @@ func _open_atlas_export() -> void:
 ## never persists a global default (new docs always start freeform).
 func _on_tile_period_changed(v: int) -> void:
 	_doc.tile_period = v
-	_doc_saver.mark_dirty()
+	_mark_dirty()
 	_fit_zoom_to_canvas()  # refits when switching TO bounded; no-ops when switching to freeform
 	_refresh_status()
 	_request_preview()
@@ -915,7 +936,7 @@ func _on_tile_period_changed(v: int) -> void:
 func _on_px_per_cell_changed(v: int) -> void:
 	Settings.set_int(SettingsKeys.SECTION_GRID, SettingsKeys.GRID_PX_PER_CELL, v)
 	_doc.px_per_cell = v
-	_doc_saver.mark_dirty()
+	_mark_dirty()
 	_refresh_status()
 	_request_preview()
 
@@ -928,7 +949,13 @@ func _on_canvas_px_changed(v: int) -> void:
 
 
 func _on_target_dir_changed(dir: String) -> void:
-	Settings.set_string(SettingsKeys.SECTION_EXPORT, SettingsKeys.EXPORT_TARGET_DIR, dir)
+	Settings.set_string(SettingsKeys.SECTION_ATLAS, SettingsKeys.ATLAS_TARGET_DIR, dir)
+	_mark_dirty()  # target dir moved — re-export into the new location right away
+
+
+func _on_page_size_changed(v: int) -> void:
+	Settings.set_int(SettingsKeys.SECTION_ATLAS, SettingsKeys.ATLAS_PAGE_SIZE, v)
+	_mark_dirty()
 
 
 func _on_debug_log_changed(on: bool) -> void:
@@ -946,7 +973,7 @@ func _on_curve_snap_changed(on: bool) -> void:
 func _on_curved_faces_changed(on: bool) -> void:
 	Settings.set_bool(SettingsKeys.SECTION_EXPORT, SettingsKeys.EXPORT_CURVED_FACES, on)
 	_doc.curved_faces = on
-	_doc_saver.mark_dirty()
+	_mark_dirty()
 	_canvas.queue_redraw()
 
 
@@ -1007,7 +1034,7 @@ func _set_mirror(on: bool) -> void:
 	else:
 		_doc.mirror_on = false
 		_sync_mirror_ui()
-		_doc_saver.mark_dirty()
+		_mark_dirty()
 		_doc.emit_changed()
 	DebugLog.line("[mirror] %s (axis x=%d)" % ["on" if _doc.mirror_on else "off", _mirror_axis_cell()])
 
@@ -1561,7 +1588,7 @@ func _on_layer_color_tag_cleared(id: int) -> void:
 func _after_model_change() -> void:
 	_sync_mirror_ui()
 	_apply_mirror_if_on()
-	_doc_saver.mark_dirty()
+	_mark_dirty()
 	if not _doc.layers.has(_active_layer):
 		_set_active_layer(_top_layer())
 	_refresh_layers()
@@ -1686,7 +1713,7 @@ func _untitled_path(dir: String, n: int) -> String:
 
 
 func _target_dir() -> String:
-	return Settings.get_string(SettingsKeys.SECTION_EXPORT, SettingsKeys.EXPORT_TARGET_DIR, SettingsKeys.DEFAULT_TARGET_DIR)
+	return Settings.get_string(SettingsKeys.SECTION_ATLAS, SettingsKeys.ATLAS_TARGET_DIR, SettingsKeys.DEFAULT_ATLAS_TARGET_DIR)
 
 
 func _ensure_dir(path: String) -> void:

@@ -10,6 +10,7 @@ var _layer := Label.new()
 var _canvas := Label.new()
 var _tiling := Label.new()
 var _mirror := Label.new()
+var _export := Label.new()
 
 
 func _ready() -> void:
@@ -23,6 +24,7 @@ func _ready() -> void:
 	hb.add_child(_canvas)
 	hb.add_child(_tiling)
 	hb.add_child(_mirror)
+	hb.add_child(_export)
 	set_cursor_cell(Vector2i.ZERO)
 	set_zoom(1.0)
 	set_selection_count(0)
@@ -62,3 +64,14 @@ func set_tiling(on: bool) -> void:
 ## Mirror-mode indicator: a hint when live symmetry is on (M), blank when off.
 func set_mirror(on: bool) -> void:
 	_mirror.text = "mirror ⇋" if on else ""
+
+
+## Autonomous atlas-export result — export now fires on a debounce with no dialog to watch, so a
+## failure (unwritable/unmounted target dir, etc.) needs to surface somewhere persistent.
+func set_export_status(ok: bool) -> void:
+	if ok:
+		_export.remove_theme_color_override(&"font_color")
+		_export.text = "export ✓ %s" % Time.get_time_string_from_system()
+	else:
+		_export.add_theme_color_override(&"font_color", ThemeProvider.COLOR_WARNING)
+		_export.text = "export ✗ FAILED"

@@ -24,7 +24,6 @@ const EDITOR_BORDER_STYLE := &"border_style"     # int — last border style id 
 const GRID_PX_PER_CELL := &"px_per_cell"         # int — exported pixels per grid cell
 
 # --- export -----------------------------------------------------------------
-const EXPORT_TARGET_DIR := &"target_dir"         # String — base folder for game asset export
 const EXPORT_CURVED_FACES := &"curved_faces"     # bool — default for new docs: faces follow curved edges
 
 # --- ui ---------------------------------------------------------------------
@@ -61,7 +60,6 @@ const ATLAS_TARGET_DIR := &"target_dir"          # String — output dir for atl
 const ATLAS_PAGE_SIZE := &"page_size"            # int — max square atlas page dimension, px
 
 # --- Project defaults (not keys; convenience for getters) -------------------
-const DEFAULT_TARGET_DIR := "C:/Users/User/Documents/Godot/stronghold/assets"
 const DEFAULT_PROJECTS_DIR := "C:/Users/User/Documents/Godot/svg-editor/projects"
 const DEFAULT_PX_PER_CELL := 16
 const DEFAULT_PAINT_COLOR := Color(0.55, 0.7, 0.9, 1.0)

@@ -1,42 +1,38 @@
 class_name AtlasExportCoordinator
 extends Node
 ## Owns the Atlas Export batch pipeline (SRP, same downward-calls/upward-signals shape as
-## TextureWorkspace/BorderStylesController): given a dialog's selection (a list of .svgart paths),
-## loads each file fresh via DocumentIO — never touching the shell's active document — bakes each
-## one's face geometry into an SDF + color control-texture pair (FaceBoundarySampler/PolygonSdf,
-## the same analytic technique the Preview dock's Crisp toggle uses — see
-## .claude/docs/PREVIEW_CRISP_EDGES.md), packs the results ONCE with AtlasPacker (pure geometry —
-## both textures in a pair are always the same size, so one packing pass places both), composes/
-## writes TWO parallel atlas page sets via AtlasWriter (sdf pages + color pages, same placements,
-## so they can never drift out of alignment), writes the shared crisp_edges_atlas.gdshader once,
-## and writes atlas_manifest.json via AtlasManifest. This is the ONE export path — see CLAUDE.md
-## "Preview dock Crisp edges" for why the old flat-baked CanvasBaker/per-canvas SvgExporter export
-## was retired in favor of this.
+## TextureWorkspace/BorderStylesController): given every .svgart under the projects dir, loads each
+## file fresh via DocumentIO — never touching the shell's active document — bakes each one's face
+## geometry into an SDF + color control-texture pair (FaceBoundarySampler/PolygonSdf, the same
+## analytic technique the Preview dock's Crisp toggle uses — see .claude/docs/PREVIEW_CRISP_EDGES.md),
+## packs the results ONCE with AtlasPacker (pure geometry — both textures in a pair are always the
+## same size, so one packing pass places both), composes/writes TWO parallel atlas page sets via
+## AtlasWriter (sdf pages + color pages, same placements, so they can never drift out of alignment),
+## writes the shared crisp_edges_atlas.gdshader once, and writes atlas_manifest.json via
+## AtlasManifest. This is the ONE export path — see CLAUDE.md "Atlas Export" for why the old flat-
+## baked CanvasBaker/per-canvas SvgExporter export was retired in favor of this, and "why it now runs
+## autonomously off editor_shell's debounced export trigger instead of a manual selection dialog.
 
 const PADDING_PX := 2
 const SDF_PAGE_BASE_NAME := "atlas_sdf"
 const COLOR_PAGE_BASE_NAME := "atlas_color"
 const SHADER_FILENAME := "crisp_edges_atlas.gdshader"
 
-var _dialog: AtlasExportDialog
 var _library: TextureLibrary
 
 
-func setup(dialog: AtlasExportDialog, library: TextureLibrary) -> void:
-	_dialog = dialog
+func setup(library: TextureLibrary) -> void:
 	_library = library
-	_dialog.export_requested.connect(_on_export_requested)
 
 
-func open_dialog(projects_dir: String) -> void:
+## Bakes + packs + writes every .svgart under `projects_dir` into the atlas target dir. page_size/
+## target_dir are read straight from Settings — SettingsDialog is the only place they're edited now
+## (see CLAUDE.md "Atlas Export"). Called by editor_shell's debounced auto-export trigger on every
+## doc change, or immediately via the FILE_EXPORT shortcut's forced flush. Returns true on success —
+## editor_shell's Autosaver-driven trigger uses this to decide whether to retry.
+func run_export(projects_dir: String) -> bool:
 	var page_size := Settings.get_int(SettingsKeys.SECTION_ATLAS, SettingsKeys.ATLAS_PAGE_SIZE, SettingsKeys.DEFAULT_ATLAS_PAGE_SIZE)
 	var target_dir := Settings.get_string(SettingsKeys.SECTION_ATLAS, SettingsKeys.ATLAS_TARGET_DIR, SettingsKeys.DEFAULT_ATLAS_TARGET_DIR)
-	_dialog.open(projects_dir, page_size, target_dir)
-
-
-func _on_export_requested(paths: PackedStringArray, page_size: int, target_dir: String) -> void:
-	Settings.set_int(SettingsKeys.SECTION_ATLAS, SettingsKeys.ATLAS_PAGE_SIZE, page_size)
-	Settings.set_string(SettingsKeys.SECTION_ATLAS, SettingsKeys.ATLAS_TARGET_DIR, target_dir)
 
 	var items: Array[AtlasPacker.Item] = []
 	var sdf_images: Dictionary = {}    # asset name -> Image
@@ -44,7 +40,7 @@ func _on_export_requested(paths: PackedStringArray, page_size: int, target_dir: 
 	var entries: Dictionary[String, AtlasManifest.Entry] = {}
 	var used_names: Dictionary = {}  # asset name -> times seen, for collision auto-suffix
 
-	for path in paths:
+	for path in ProjectBrowser.list_all_files(projects_dir):
 		var doc: AssetDocument = DocumentIO.open(path)
 		if doc == null:
 			DebugLog.line("[atlas] failed to open %s" % path)
@@ -63,6 +59,9 @@ func _on_export_requested(paths: PackedStringArray, page_size: int, target_dir: 
 		color_images[asset_name] = color_img
 		items.append(AtlasPacker.Item.new(asset_name, bake_w, bake_h))
 		entries[asset_name] = AtlasManifest.Entry.new(asset_name, path, 0, Rect2i())
+
+	if items.is_empty():
+		return true
 
 	var packed := AtlasPacker.pack(items, page_size, PADDING_PX)
 	var page_count := 0
@@ -84,7 +83,7 @@ func _on_export_requested(paths: PackedStringArray, page_size: int, target_dir: 
 		DebugLog.line("[atlas] shader write FAILED (%d)" % shader_err)
 
 	var manifest_path := target_dir.path_join("atlas_manifest.json")
-	AtlasManifest.write(final_entries, sdf_page_files, color_page_files, page_size,
+	var manifest_err := AtlasManifest.write(final_entries, sdf_page_files, color_page_files, page_size,
 		SHADER_FILENAME, GamePreviewRenderer.SDF_SPREAD_CELLS, manifest_path)
 
 	# Re-exports the marker-color shader + registry alongside the atlas — cheap, idempotent, so the
@@ -102,6 +101,8 @@ func _on_export_requested(paths: PackedStringArray, page_size: int, target_dir: 
 	DebugLog.line("[atlas] exported %d asset(s) across %d page(s) -> %s%s" % [
 		final_entries.size(), page_count, target_dir,
 		(" (%d skipped: too large)" % skipped_count) if skipped_count > 0 else ""])
+
+	return shader_err == OK and manifest_err == OK and textures_err == OK
 
 
 ## Auto-suffixes on asset-name collision (two different source files resolving to the same name)

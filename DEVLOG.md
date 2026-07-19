@@ -5,6 +5,55 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-18 (27) — Autonomous atlas export: killed the manual "Export" dialog
+
+User's premise: manually re-opening the Atlas Export dialog and re-picking files every time an asset
+changes doesn't earn its keep — the target dir is already a fixed, user-chosen location (stronghold's
+`assets/atlas`), so export should just happen automatically alongside autosave, same as the document
+itself already does. Explicitly scoped down from a larger ask (a shared single-file asset store
+across the whole editor) to just this piece — see the conversation this shipped from for the fuller
+discussion; the storage-format change is deliberately a separate, later piece of work, not bundled in.
+
+`ui/atlas_export_dialog.gd` (`AtlasExportDialog` — file checklist + page-size/target-dir footer) is
+deleted outright. `main/atlas_export_coordinator.gd`'s `_on_export_requested(paths, page_size,
+target_dir)` became `run_export(projects_dir) -> bool` — no selection argument, it always bakes every
+`.svgart` under the projects dir (`ProjectBrowser.list_all_files`), reading `page_size`/`target_dir`
+straight from `Settings` instead of a dialog's emitted values, and returning success/failure instead
+of firing a completion signal nobody was listening for anymore.
+
+`editor_shell.gd` gained a second debounced `Autosaver`, `_export_saver` (`AUTO_EXPORT_DELAY_SEC =
+2.5s`, vs. the document's own `AUTOSAVE_DELAY_SEC = 1.0s` — baking+packing+PNG-encoding every asset
+is heavier than a JSON write, so it gets a longer idle window before firing). A new `_mark_dirty()`
+helper marks both savers together and replaced every existing `_doc_saver.mark_dirty()` call site, so
+every edit that used to only autosave now also queues a re-export. `_export_saver`'s flush action,
+`_run_auto_export()`, calls `AtlasExportCoordinator.run_export()` and pushes the result onto a new
+`StatusBar.set_export_status(ok)` indicator — the only place a failure (unwritable/unmounted target
+dir) surfaces now that there's no dialog to watch. `NOTIFICATION_WM_CLOSE_REQUEST` flushes it
+alongside the doc/library savers so a pending bake isn't lost on quit.
+
+The toolbar's "Export →" button and the gear menu's "Atlas Export…" item are both gone —
+`ShortcutActions.FILE_EXPORT` (Ctrl+E, relabeled "Export now") now force-flushes `_export_saver`
+immediately instead of opening anything, mirroring the existing Ctrl+S/`_save()` forced-flush
+pattern for the document.
+
+One real gap surfaced while wiring this up: `SettingsDialog`'s existing "Export target dir" field
+turned out to write a *different*, already-dead setting (`SECTION_EXPORT/EXPORT_TARGET_DIR`, a
+leftover from the pre-atlas flat-SVG-export era) than the one Atlas Export actually reads
+(`SECTION_ATLAS/ATLAS_TARGET_DIR`) — the real atlas target dir had *no* Settings-dialog exposure at
+all before this, only ever set via the now-deleted `AtlasExportDialog`'s own footer. Fixed by
+repointing `SettingsDialog`'s field at the atlas keys and deleting the dead `EXPORT_TARGET_DIR`/
+`DEFAULT_TARGET_DIR` constants outright; added a matching atlas page-size field (previously
+dialog-only) right next to it.
+
+Updated: `.claude/docs/ATLAS_EXPORT.md` and `PREVIEW_CRISP_EDGES.md` (both describe the autonomous
+flow now, no more dialog); `tests/unit/toolbar_test.gd` (dropped the dead
+`atlas_export_requested`/`MoreMenu.ATLAS_EXPORT` test); `tests/unit/settings_dialog_test.gd` (new
+`page_size_changed` coverage, `open()`'s new arg).
+
+Gate: parse check clean · full suite green · EXE rebuilt.
+
+---
+
 ## 2026-07-18 (26) — Fix: legacy `canvas_cells` migration left nearly every reopened asset bounded
 
 Follow-up to (25), reported same session: reopening `tree.svgart` (an ordinary sprite, not a tile

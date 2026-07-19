@@ -97,7 +97,7 @@ static func label(action: StringName) -> String:
 		FILE_OPEN: return "Open project"
 		FILE_SAVE: return "Save"
 		FILE_SAVE_AS: return "Save As"
-		FILE_EXPORT: return "Export SVG"
+		FILE_EXPORT: return "Export now"
 		EDIT_UNDO: return "Undo"
 		EDIT_REDO: return "Redo"
 		REF_PASTE: return "Paste reference image"
