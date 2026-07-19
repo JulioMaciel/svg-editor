@@ -4,7 +4,7 @@ extends "res://tests/framework/test_case.gd"
 
 func _square_doc() -> AssetDocument:
 	var doc := AssetDocument.new()
-	doc.canvas_cells = 4
+	doc.tile_period = 4
 	doc.px_per_cell = 10
 	return doc
 
@@ -121,32 +121,32 @@ func _extract_points(d: String) -> Array[Vector2]:
 
 
 ## Regression: a Mirror-mode slave edge's sketchy wobble must be the master's own computed points,
-## reflected — not an independently-seeded wobble on its own (already-mirrored) geometry.
+## reflected — not an independently-seeded wobble on its own (already-mirrored) geometry. Mirror
+## mode's axis is fixed at world x=0 (see CLAUDE.md "Mirror mode") — master lives at x<=0.
 func test_sketchy_slave_edge_mirrors_master_wobble_exactly() -> void:
 	var doc := _square_doc()
-	doc.canvas_cells = 32
+	doc.tile_period = 32
 	doc.mirror_on = true
-	var v1 := doc.vertices.add(Vector2i(2, 4))
-	var v2 := doc.vertices.add(Vector2i(6, 4))
+	var v1 := doc.vertices.add(Vector2i(-6, 4))
+	var v2 := doc.vertices.add(Vector2i(-2, 4))
 	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 2, -1, 0.3, 0.1, 1)
-	TopologyOps.mirror_across_axis(doc, true, 16)
-	var slave_a := doc.vertices.find_at(Vector2i(30, 4))
-	var slave_b := doc.vertices.find_at(Vector2i(26, 4))
+	TopologyOps.mirror_across_axis(doc, true, 0)
+	var slave_a := doc.vertices.find_at(Vector2i(6, 4))
+	var slave_b := doc.vertices.find_at(Vector2i(2, 4))
 	var slave_eid := doc.edges.find_between(slave_a, slave_b)
 	assert_ne(slave_eid, -1)
 	assert_eq(doc.edges.get_edge(slave_eid).mirror_of, eid)
 
 	var svg := SvgExporter.to_svg(doc)
-	var master_d := _path_d_after(svg, "M 20,40")
-	var slave_d := _path_d_after(svg, "M 300,40")
+	var master_d := _path_d_after(svg, "M -60,40")
+	var slave_d := _path_d_after(svg, "M 60,40")
 	assert_false(master_d.is_empty())
 	assert_false(slave_d.is_empty())
 	var master_pts := _extract_points(master_d)
 	var slave_pts := _extract_points(slave_d)
 	assert_eq(master_pts.size(), slave_pts.size())
-	var axis_px := 16.0 * doc.px_per_cell
 	for i in master_pts.size():
-		assert_true(is_equal_approx(slave_pts[i].x, 2.0 * axis_px - master_pts[i].x))
+		assert_true(is_equal_approx(slave_pts[i].x, -master_pts[i].x))
 		assert_true(is_equal_approx(slave_pts[i].y, master_pts[i].y))
 
 
@@ -258,7 +258,7 @@ func test_exported_svg_parses_in_godot() -> void:
 	# The exported SVG must load via Godot's SVG engine (thorvg) — the same path stronghold's
 	# importer uses — so assets actually import into the game.
 	var doc := AssetDocument.new()
-	doc.canvas_cells = 8
+	doc.tile_period = 8
 	doc.px_per_cell = 16
 	var layer := doc.layers.order()[0]
 	var v0 := doc.vertices.add(Vector2i(1, 1))
@@ -280,7 +280,7 @@ func test_reference_image_never_exported() -> void:
 	var doc := _square_doc()
 	var img := Image.create_empty(4, 4, false, Image.FORMAT_RGBA8)
 	img.fill(Color.GREEN)
-	doc.reference.set_from_image(img, doc.canvas_cells)
+	doc.reference.set_from_image(img, doc.tile_period)
 	var svg := SvgExporter.to_svg(doc)
 	assert_false(svg.contains("<image"))
 	assert_false(svg.contains(doc.reference.png_b64))
@@ -391,3 +391,43 @@ func test_layer_opacity_attribute_when_less_than_one() -> void:
 	doc.layers.set_opacity(doc.layers.order()[0], 0.5)
 	var svg := SvgExporter.to_svg(doc)
 	assert_contains(svg, 'opacity="0.5"')
+
+
+## Freeform (tile_period == 0) doc: export bbox is computed from geometry, not a fixed square —
+## bbox = vertex hull [2,2]-[5,5], padded by ExportBounds.SLACK_CELLS (1, no edges so no stroke-width
+## padding) -> [1,1]-[6,6], a 5x5-cell frame with a non-zero origin every point is offset against.
+func test_freeform_doc_export_bbox_from_geometry() -> void:
+	var doc := AssetDocument.new()  # tile_period defaults to 0 (freeform)
+	doc.px_per_cell = 10
+	doc.curved_faces = false
+	var v1 := doc.vertices.add(Vector2i(2, 2))
+	var v2 := doc.vertices.add(Vector2i(5, 2))
+	var v3 := doc.vertices.add(Vector2i(5, 5))
+	doc.faces.add(PackedInt32Array([v1, v2, v3]), doc.layers.order()[0], Color(1, 0, 0, 1))
+	var svg := SvgExporter.to_svg(doc)
+	assert_contains(svg, 'width="50"')
+	assert_contains(svg, 'viewBox="0 0 50 50"')
+	assert_contains(svg, 'points="10,10 40,10 40,40"')
+
+
+## A freeform doc with zero geometry has no bbox to compute — falls back to a deterministic minimal
+## (1x1-cell) frame rather than reusing some historical default canvas size.
+func test_freeform_doc_with_no_geometry_exports_fallback_size() -> void:
+	var doc := AssetDocument.new()
+	doc.px_per_cell = 10
+	var svg := SvgExporter.to_svg(doc)
+	assert_contains(svg, 'width="10"')
+	assert_contains(svg, 'viewBox="0 0 10 10"')
+
+
+## A fixed tile_period doc always exports the exact declared period, regardless of how little of it
+## the actual geometry fills — sanity check that ExportBounds truly bypasses the bbox math here.
+func test_fixed_tile_period_ignores_geometry_extent() -> void:
+	var doc := _square_doc()  # tile_period=4, px_per_cell=10 -> always 40x40
+	var v1 := doc.vertices.add(Vector2i(1, 1))
+	var v2 := doc.vertices.add(Vector2i(2, 1))
+	var v3 := doc.vertices.add(Vector2i(2, 2))
+	doc.faces.add(PackedInt32Array([v1, v2, v3]), doc.layers.order()[0], Color.RED)
+	var svg := SvgExporter.to_svg(doc)
+	assert_contains(svg, 'width="40"')
+	assert_contains(svg, 'viewBox="0 0 40 40"')

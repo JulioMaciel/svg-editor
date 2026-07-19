@@ -4,7 +4,7 @@ extends "res://tests/framework/temp_dir_test_case.gd"
 
 func test_writes_svg_creating_dirs() -> void:
 	var doc := AssetDocument.new()
-	doc.canvas_cells = 4
+	doc.tile_period = 4
 	doc.px_per_cell = 8
 	var path := ROOT + "/sub/dir/asset.svg"
 	assert_eq(SvgWriter.write(doc, path), OK)

@@ -50,16 +50,18 @@ func _on_export_requested(paths: PackedStringArray, page_size: int, target_dir: 
 			DebugLog.line("[atlas] failed to open %s" % path)
 			continue
 		var asset_name := _unique_asset_name(doc.name, used_names)
-		var polygons := FaceBoundarySampler.polygons(doc)
+		var bounds := ExportBounds.compute(doc)
+		var polygons := ExportBounds.translate(FaceBoundarySampler.polygons(doc), -Vector2(bounds.position))
 		var colors := FaceBoundarySampler.fill_colors(doc)
-		var dims := GamePreviewRenderer.sdf_bake_dims(doc.canvas_cells)
-		var bake_cells: int = dims["bake_cells"]
+		var dims := GamePreviewRenderer.sdf_bake_dims(bounds.size.x, bounds.size.y)
+		var bake_w: int = dims["bake_w"]
+		var bake_h: int = dims["bake_h"]
 		var cell_size: float = dims["cell_size"]
-		var sdf_img := PolygonSdf.bake(polygons, bake_cells, bake_cells, GamePreviewRenderer.SDF_SPREAD_CELLS, cell_size)
-		var color_img := PolygonSdf.bake_color(polygons, colors, bake_cells, bake_cells, cell_size)
+		var sdf_img := PolygonSdf.bake(polygons, bake_w, bake_h, GamePreviewRenderer.SDF_SPREAD_CELLS, cell_size)
+		var color_img := PolygonSdf.bake_color(polygons, colors, bake_w, bake_h, cell_size)
 		sdf_images[asset_name] = sdf_img
 		color_images[asset_name] = color_img
-		items.append(AtlasPacker.Item.new(asset_name, bake_cells, bake_cells))
+		items.append(AtlasPacker.Item.new(asset_name, bake_w, bake_h))
 		entries[asset_name] = AtlasManifest.Entry.new(asset_name, path, 0, Rect2i())
 
 	var packed := AtlasPacker.pack(items, page_size, PADDING_PX)

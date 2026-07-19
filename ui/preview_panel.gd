@@ -2,7 +2,7 @@ class_name PreviewPanel
 extends VBoxContainer
 ## A single live "as-in-game" preview row: shows whatever GamePreviewRenderer last rendered, at an
 ## adjustable on-screen zoom, tiled in an N-ring grid so edge-seamlessness is inspectable, and
-## rendered at a chosen export-resolution multiple of the native canvas_cells frame (Resolution —
+## rendered at a chosen export-resolution multiple of the doc's native export frame (Resolution —
 ## a *re-rasterization* of the SVG at that many times the pixel density, not a nearest-neighbor
 ## stretch of Zoom, so curve/antialiasing quality at higher export sizes is inspectable). Pure view
 ## (no Settings/document access) — PreviewDock seeds zoom/rings/scale via set_view() and supplies a

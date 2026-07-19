@@ -31,7 +31,7 @@ func on_hover(cell: Vector2i) -> void:
 
 func on_pressed(cell: Vector2i, _additive: bool) -> void:
 	ctx.begin_change()
-	var corners := ShapeTypes.grid_corners(shape_type, ctx.doc.canvas_cells, cell, DEFAULT_HALF)
+	var corners := ShapeTypes.grid_corners(shape_type, ctx.doc.tile_period, cell, DEFAULT_HALF)
 	var fid := TopologyOps.add_polygon_shape(
 		ctx.doc, corners, ctx.active_layer, ctx.color, ctx.stroke_color, ctx.width, ctx.border_style,
 		ctx.roughness, ctx.bowing, ctx.sketch_passes,
@@ -60,4 +60,4 @@ func cycle_shape_type() -> void:
 func _show_preview(cell: Vector2i) -> void:
 	if ctx.canvas == null or ctx.doc == null:
 		return
-	ctx.canvas.set_shape_preview(ShapeTypes.grid_corners(shape_type, ctx.doc.canvas_cells, cell, DEFAULT_HALF))
+	ctx.canvas.set_shape_preview(ShapeTypes.grid_corners(shape_type, ctx.doc.tile_period, cell, DEFAULT_HALF))

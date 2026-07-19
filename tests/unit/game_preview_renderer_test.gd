@@ -9,7 +9,7 @@ extends "res://tests/framework/node_test_case.gd"
 
 func _square_doc() -> AssetDocument:
 	var doc := AssetDocument.new()
-	doc.canvas_cells = 4
+	doc.tile_period = 4
 	doc.px_per_cell = 10
 	var layer := doc.layers.order()[0]
 	var v1 := doc.vertices.add(Vector2i(0, 0))
@@ -46,7 +46,7 @@ func test_empty_library_renders_synchronously_at_native_frame_size() -> void:
 	assert_size(got, 1)
 	assert_eq(got[0][0], 1)
 	assert_not_null(got[0][1])
-	# native frame (scale 1) = canvas_cells (4), not canvas_cells * px_per_cell (40) — the logical
+	# native frame (scale 1) = tile_period (4), not tile_period * px_per_cell (40) — the logical
 	# game tile size
 	var tex: ImageTexture = got[0][1]
 	assert_eq(tex.get_width(), 4)
@@ -62,7 +62,7 @@ func test_render_at_higher_scale_rerasterizes_at_that_many_times_the_native_fram
 	assert_size(got, 1)
 	assert_eq(got[0][0], 4)
 	var tex: ImageTexture = got[0][1]
-	assert_eq(tex.get_width(), 16)  # canvas_cells(4) * scale(4)
+	assert_eq(tex.get_width(), 16)  # tile_period(4) * scale(4)
 	assert_eq(tex.get_height(), 16)
 
 
@@ -131,8 +131,8 @@ func test_crisp_edges_on_emits_sdf_and_color_textures_at_supersampled_cell_resol
 	var color_tex: ImageTexture = got[0][1]
 	assert_not_null(sdf_tex)
 	assert_not_null(color_tex)
-	# Baked at canvas_cells * SDF_BAKE_SUPERSAMPLE, independent of preview scale (see class doc) —
-	# canvas_cells=4, supersample=8 -> 32 (well under the 256 cap).
+	# Baked at tile_period * SDF_BAKE_SUPERSAMPLE, independent of preview scale (see class doc) —
+	# tile_period=4, supersample=8 -> 32 (well under the 256 cap).
 	var expected := 4 * GamePreviewRenderer.SDF_BAKE_SUPERSAMPLE
 	assert_eq(sdf_tex.get_width(), expected)
 	assert_eq(sdf_tex.get_height(), expected)
@@ -154,32 +154,43 @@ func test_crisp_edges_on_at_higher_scale_still_bakes_independent_of_preview_scal
 	var sdf_tex: ImageTexture = got[0][0]
 	var color_tex: ImageTexture = got[0][1]
 	var expected := 4 * GamePreviewRenderer.SDF_BAKE_SUPERSAMPLE
-	assert_eq(sdf_tex.get_width(), expected)  # not 16 (canvas_cells * preview scale) — see class doc
+	assert_eq(sdf_tex.get_width(), expected)  # not 16 (tile_period * preview scale) — see class doc
 	assert_eq(sdf_tex.get_height(), expected)
 	assert_eq(color_tex.get_width(), expected)
 	assert_eq(color_tex.get_height(), expected)
 
 
 func test_sdf_bake_dims_supersamples_below_the_cap() -> void:
-	var dims := GamePreviewRenderer.sdf_bake_dims(4)
-	assert_eq(int(dims["bake_cells"]), 4 * GamePreviewRenderer.SDF_BAKE_SUPERSAMPLE)
+	var dims := GamePreviewRenderer.sdf_bake_dims(4, 4)
+	assert_eq(int(dims["bake_w"]), 4 * GamePreviewRenderer.SDF_BAKE_SUPERSAMPLE)
+	assert_eq(int(dims["bake_h"]), 4 * GamePreviewRenderer.SDF_BAKE_SUPERSAMPLE)
 	assert_eq(float(dims["cell_size"]), 4.0 / float(4 * GamePreviewRenderer.SDF_BAKE_SUPERSAMPLE))
 
 
-func test_sdf_bake_dims_caps_for_a_large_canvas() -> void:
-	var dims := GamePreviewRenderer.sdf_bake_dims(64)  # * 8 = 512, past the 256 cap
-	assert_eq(int(dims["bake_cells"]), GamePreviewRenderer.SDF_BAKE_MAX_CELLS)
+func test_sdf_bake_dims_caps_for_a_large_frame() -> void:
+	var dims := GamePreviewRenderer.sdf_bake_dims(64, 64)  # * 8 = 512, past the 256 cap
+	assert_eq(int(dims["bake_w"]), GamePreviewRenderer.SDF_BAKE_MAX_CELLS)
+	assert_eq(int(dims["bake_h"]), GamePreviewRenderer.SDF_BAKE_MAX_CELLS)
 
 
-func test_sdf_bake_dims_guards_against_zero_canvas_cells() -> void:
-	var dims := GamePreviewRenderer.sdf_bake_dims(0)
-	assert_eq(int(dims["bake_cells"]), GamePreviewRenderer.SDF_BAKE_SUPERSAMPLE)  # treated as 1 cell
+func test_sdf_bake_dims_guards_against_zero_cells() -> void:
+	var dims := GamePreviewRenderer.sdf_bake_dims(0, 0)
+	assert_eq(int(dims["bake_w"]), GamePreviewRenderer.SDF_BAKE_SUPERSAMPLE)  # treated as 1 cell
+	assert_eq(int(dims["bake_h"]), GamePreviewRenderer.SDF_BAKE_SUPERSAMPLE)
+
+
+## A non-square frame supersamples/caps off its longer side so both axes share one cell_size —
+## texel density stays even rather than each axis being independently capped.
+func test_sdf_bake_dims_non_square_shares_cell_size_from_longest_side() -> void:
+	var dims := GamePreviewRenderer.sdf_bake_dims(8, 4)
+	assert_eq(int(dims["bake_w"]), 8 * GamePreviewRenderer.SDF_BAKE_SUPERSAMPLE)
+	assert_eq(int(dims["bake_h"]), 4 * GamePreviewRenderer.SDF_BAKE_SUPERSAMPLE)
 
 
 func test_crisp_edges_bake_resolution_caps_for_a_large_canvas() -> void:
 	var renderer: GamePreviewRenderer = _mount(GamePreviewRenderer.new())
 	var doc := _square_doc()
-	doc.canvas_cells = 64  # * SDF_BAKE_SUPERSAMPLE(8) = 512, past SDF_BAKE_MAX_CELLS(256)
+	doc.tile_period = 64  # * SDF_BAKE_SUPERSAMPLE(8) = 512, past SDF_BAKE_MAX_CELLS(256)
 	var got: Array = []
 	renderer.rendered.connect(func(_s: int, _t: ImageTexture, sdf: ImageTexture, _c: ImageTexture) -> void: got.append(sdf))
 	await renderer._render(doc, TextureLibrary.new(), 1, true)
@@ -187,3 +198,47 @@ func test_crisp_edges_bake_resolution_caps_for_a_large_canvas() -> void:
 	var sdf_tex: ImageTexture = got[0]
 	assert_eq(sdf_tex.get_width(), GamePreviewRenderer.SDF_BAKE_MAX_CELLS)
 	assert_eq(sdf_tex.get_height(), GamePreviewRenderer.SDF_BAKE_MAX_CELLS)
+
+
+## A freeform (tile_period == 0) doc's native frame is its computed geometry bbox, not a stored
+## field — a non-square triangle bbox produces a non-square native frame.
+func test_freeform_doc_renders_at_bbox_frame_size() -> void:
+	var renderer: GamePreviewRenderer = _mount(GamePreviewRenderer.new())
+	var doc := AssetDocument.new()  # tile_period defaults to 0 (freeform)
+	doc.px_per_cell = 10
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(6, 0))
+	var v3 := doc.vertices.add(Vector2i(6, 2))
+	doc.faces.add(PackedInt32Array([v1, v2, v3]), layer, Color.RED)
+	var got: Array = []
+	renderer.rendered.connect(func(s: int, t: ImageTexture, _sdf: ImageTexture, _c: ImageTexture) -> void: got.append([s, t]))
+	await renderer._render(doc, TextureLibrary.new())
+	assert_size(got, 1)
+	var tex: ImageTexture = got[0][1]
+	# bbox = [0,0]-[6,2] padded by ExportBounds.SLACK_CELLS(1) -> [-1,-1]-[7,3], an 8x4-cell frame
+	assert_eq(tex.get_width(), 8)
+	assert_eq(tex.get_height(), 4)
+
+
+## Same freeform doc's crisp-edges bake: bbox is 8x4 cells (non-square), so bake_w/bake_h differ,
+## sharing one cell_size derived from the longer (8-cell) side.
+func test_crisp_edges_on_freeform_non_square_bbox_bakes_independent_wh() -> void:
+	var renderer: GamePreviewRenderer = _mount(GamePreviewRenderer.new())
+	var doc := AssetDocument.new()
+	doc.px_per_cell = 10
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(6, 0))
+	var v3 := doc.vertices.add(Vector2i(6, 2))
+	doc.faces.add(PackedInt32Array([v1, v2, v3]), layer, Color.RED)
+	var got: Array = []
+	renderer.rendered.connect(func(_s: int, _t: ImageTexture, sdf: ImageTexture, c: ImageTexture) -> void: got.append([sdf, c]))
+	await renderer._render(doc, TextureLibrary.new(), 1, true)
+	assert_size(got, 1)
+	var sdf_tex: ImageTexture = got[0][0]
+	var color_tex: ImageTexture = got[0][1]
+	assert_eq(sdf_tex.get_width(), 64)
+	assert_eq(sdf_tex.get_height(), 32)
+	assert_eq(color_tex.get_width(), 64)
+	assert_eq(color_tex.get_height(), 32)

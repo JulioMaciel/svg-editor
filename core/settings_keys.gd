@@ -21,7 +21,6 @@ const EDITOR_CURVE_SNAP := &"curve_snap"         # bool — snap dragged handles
 const EDITOR_BORDER_STYLE := &"border_style"     # int — last border style id picked as active
 
 # --- grid -------------------------------------------------------------------
-const GRID_DEFAULT_CELLS := &"default_cells"     # int — new-canvas size in cells (square)
 const GRID_PX_PER_CELL := &"px_per_cell"         # int — exported pixels per grid cell
 
 # --- export -----------------------------------------------------------------
@@ -64,7 +63,6 @@ const ATLAS_PAGE_SIZE := &"page_size"            # int — max square atlas page
 # --- Project defaults (not keys; convenience for getters) -------------------
 const DEFAULT_TARGET_DIR := "C:/Users/User/Documents/Godot/stronghold/assets"
 const DEFAULT_PROJECTS_DIR := "C:/Users/User/Documents/Godot/svg-editor/projects"
-const DEFAULT_GRID_CELLS := 32
 const DEFAULT_PX_PER_CELL := 16
 const DEFAULT_PAINT_COLOR := Color(0.55, 0.7, 0.9, 1.0)
 const DEFAULT_CANVAS_CELL_PX := 24

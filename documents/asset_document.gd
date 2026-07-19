@@ -7,18 +7,23 @@ extends RefCounted
 
 signal changed
 
-const FORMAT_VERSION := 17  # 17: Variants feature (multi-canvas + per-entity Palette + tags) removed
+const FORMAT_VERSION := 18  # 18: canvas_cells -> tile_period (0 = freeform/infinite canvas, export
+# bbox-derived from geometry; >0 = fixed exact period, byte-identical to the old fixed-canvas export)
 
 var name: String = "untitled"
-var canvas_cells: int = SettingsKeys.DEFAULT_GRID_CELLS
+## 0 = freeform/infinite canvas — export size is auto-computed from geometry (see ExportBounds).
+## >0 = a fixed exact period in cells, for seamless-tileable assets (floor/wall textures) that need
+## a known, game-aligned repeat size — export/tiling-ghost-preview/shape-drop-clamp all use it
+## exactly like the old fixed canvas_cells did.
+var tile_period: int = 0
 var px_per_cell: int = SettingsKeys.DEFAULT_PX_PER_CELL
 var curved_faces: bool = SettingsKeys.DEFAULT_CURVED_FACES
-## Live Mirror mode: while true, the document is kept symmetric across a vertical axis at
-## canvas_cells / 2 (TopologyOps.mirror_across_axis) — see CLAUDE.md "Mirror mode".
+## Live Mirror mode: while true, the document is kept symmetric across a fixed vertical axis at
+## world x=0 (TopologyOps.mirror_across_axis) — see CLAUDE.md "Mirror mode".
 var mirror_on: bool = false
 ## One {zoom:int, rings:int} entry per open Preview-dock row — see ui/preview_dock.gd. Always at
 ## least one entry; from_json seeds a single legacy entry from older single-preview files.
-var preview_states: Array[Dictionary] = PreviewDefaults.states_for(SettingsKeys.DEFAULT_GRID_CELLS)
+var preview_states: Array[Dictionary] = PreviewDefaults.states_for(PreviewDefaults.DEFAULT_FRAME_CELLS)
 
 var vertices := VertexStore.new()
 var edges := EdgeStore.new()
@@ -40,7 +45,7 @@ func to_json() -> Dictionary:
 	return {
 		"version": FORMAT_VERSION,
 		"name": name,
-		"canvas_cells": canvas_cells,
+		"tile_period": tile_period,
 		"px_per_cell": px_per_cell,
 		"curved_faces": curved_faces,
 		"mirror_on": mirror_on,
@@ -65,7 +70,7 @@ func from_json(d: Dictionary) -> void:
 		if raw.size() > 0:
 			src = raw[0]
 	name = String(d.get("name", "untitled"))
-	canvas_cells = int(src.get("canvas_cells", SettingsKeys.DEFAULT_GRID_CELLS))
+	tile_period = int(src.get("tile_period", src.get("canvas_cells", 0)))
 	px_per_cell = int(src.get("px_per_cell", SettingsKeys.DEFAULT_PX_PER_CELL))
 	curved_faces = bool(src.get("curved_faces", false))  # pre-curve files never bowed their fill
 	mirror_on = bool(src.get("mirror_on", false))  # pre-mirror-persistence files always start off
@@ -74,7 +79,7 @@ func from_json(d: Dictionary) -> void:
 		var loaded_states: Array[Dictionary] = []
 		for s: Dictionary in raw_states:
 			loaded_states.append(s)
-		preview_states = loaded_states if loaded_states.size() > 0 else PreviewDefaults.states_for(canvas_cells)
+		preview_states = loaded_states if loaded_states.size() > 0 else PreviewDefaults.states_for(tile_period if tile_period > 0 else PreviewDefaults.DEFAULT_FRAME_CELLS)
 	elif src.has("preview_zoom") or src.has("preview_rings"):
 		# pre-multi-preview files (FORMAT_VERSION < 7) had a single scalar zoom/rings pair
 		preview_states = [{
@@ -82,7 +87,7 @@ func from_json(d: Dictionary) -> void:
 			"rings": int(src.get("preview_rings", SettingsKeys.DEFAULT_PREVIEW_RINGS)),
 		}]
 	else:
-		preview_states = PreviewDefaults.states_for(canvas_cells)
+		preview_states = PreviewDefaults.states_for(tile_period if tile_period > 0 else PreviewDefaults.DEFAULT_FRAME_CELLS)
 	var vj: Dictionary = src.get("vertices", {})
 	var ej: Dictionary = src.get("edges", {})
 	var fj: Dictionary = src.get("faces", {})
@@ -104,3 +109,7 @@ func snapshot() -> Dictionary:
 
 func restore(snap: Dictionary) -> void:
 	from_json(snap)
+
+
+func is_freeform() -> bool:
+	return tile_period <= 0

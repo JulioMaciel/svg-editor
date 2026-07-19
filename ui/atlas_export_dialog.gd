@@ -125,8 +125,8 @@ func _add_file_row(path: String, root_dir: String) -> void:
 
 
 ## Cheap size-only pack estimate (no baking) so the user knows roughly what they're about to run.
-## Item size matches AtlasExportCoordinator's actual SDF/color bake size
-## (GamePreviewRenderer.sdf_bake_dims), not canvas_cells * px_per_cell — that was the old flat
+## Item size matches AtlasExportCoordinator's actual SDF/color bake size (ExportBounds.compute +
+## GamePreviewRenderer.sdf_bake_dims), not tile_period * px_per_cell — that was the old flat
 ## CanvasBaker output's resolution, much larger than what's actually packed now.
 func _update_estimate() -> void:
 	var items: Array[AtlasPacker.Item] = []
@@ -137,8 +137,9 @@ func _update_estimate() -> void:
 		var doc: AssetDocument = DocumentIO.open(path)
 		if doc == null:
 			continue
-		var side: int = GamePreviewRenderer.sdf_bake_dims(doc.canvas_cells)["bake_cells"]
-		items.append(AtlasPacker.Item.new(path, side, side))
+		var bounds := ExportBounds.compute(doc)
+		var dims := GamePreviewRenderer.sdf_bake_dims(bounds.size.x, bounds.size.y)
+		items.append(AtlasPacker.Item.new(path, int(dims["bake_w"]), int(dims["bake_h"])))
 	if items.is_empty():
 		_estimate_label.text = "No files selected"
 		return

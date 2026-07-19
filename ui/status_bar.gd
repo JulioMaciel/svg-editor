@@ -27,7 +27,7 @@ func _ready() -> void:
 	set_zoom(1.0)
 	set_selection_count(0)
 	set_active_layer("")
-	set_canvas_size(0)
+	set_canvas_size(Vector2i.ZERO)
 	set_tiling(false)
 	set_mirror(false)
 
@@ -48,8 +48,10 @@ func set_active_layer(layer_name: String) -> void:
 	_layer.text = "layer  %s" % layer_name
 
 
-func set_canvas_size(cells: int) -> void:
-	_canvas.text = "canvas  %d×%d" % [cells, cells]
+## `size` is the doc's export frame (ExportBounds.compute) in cells — `auto` marks a freeform
+## (tile_period<=0) doc, whose size is computed from geometry rather than a fixed declared period.
+func set_canvas_size(size: Vector2i, auto: bool = false) -> void:
+	_canvas.text = "canvas  %d×%d%s" % [size.x, size.y, " (auto)" if auto else ""]
 
 
 ## Tiling-preview indicator: a hint when on (T), blank when off.

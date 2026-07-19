@@ -122,7 +122,7 @@ func test_move_vertex_keeps_edges() -> void:
 
 func test_add_default_shape() -> void:
 	var doc := AssetDocument.new()
-	doc.canvas_cells = 32
+	doc.tile_period = 32
 	var layer := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLACK, 2)
 	assert_ne(fid, -1)
@@ -141,7 +141,7 @@ func test_default_shape_corners_centered_and_clamped() -> void:
 	assert_eq(clamped, [Vector2i(0, 0), Vector2i(5, 0), Vector2i(5, 5), Vector2i(0, 5)] as Array[Vector2i])
 	# Matches what add_default_shape actually builds.
 	var doc := AssetDocument.new()
-	doc.canvas_cells = 32
+	doc.tile_period = 32
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED, Color.BLACK, 2)
 	var built := PackedVector2Array()
 	for vid in doc.faces.get_face(fid).loop:
@@ -151,7 +151,7 @@ func test_default_shape_corners_centered_and_clamped() -> void:
 
 func test_add_polygon_shape_triangle() -> void:
 	var doc := AssetDocument.new()
-	doc.canvas_cells = 32
+	doc.tile_period = 32
 	var layer := doc.layers.order()[0]
 	var corners := ShapeTypes.grid_corners(ShapeTypes.Type.TRIANGLE, 32, Vector2i(8, 8), 4)
 	var fid := TopologyOps.add_polygon_shape(doc, corners, layer, Color.RED, Color.BLACK, 2)
@@ -164,7 +164,7 @@ func test_add_polygon_shape_triangle() -> void:
 
 func test_add_polygon_shape_hexagon() -> void:
 	var doc := AssetDocument.new()
-	doc.canvas_cells = 32
+	doc.tile_period = 32
 	var layer := doc.layers.order()[0]
 	var corners := ShapeTypes.grid_corners(ShapeTypes.Type.HEXAGON, 32, Vector2i(16, 16), 6)
 	var fid := TopologyOps.add_polygon_shape(doc, corners, layer, Color.RED, Color.BLACK, 2)
@@ -176,7 +176,7 @@ func test_add_polygon_shape_hexagon() -> void:
 
 func test_add_polygon_shape_links_style_to_every_edge() -> void:
 	var doc := AssetDocument.new()
-	doc.canvas_cells = 32
+	doc.tile_period = 32
 	var layer := doc.layers.order()[0]
 	var corners := ShapeTypes.grid_corners(ShapeTypes.Type.TRIANGLE, 32, Vector2i(8, 8), 4)
 	TopologyOps.add_polygon_shape(doc, corners, layer, Color.RED, Color.BLACK, 2, 9)
@@ -186,7 +186,7 @@ func test_add_polygon_shape_links_style_to_every_edge() -> void:
 
 func test_add_polygon_shape_links_border_extras_to_every_edge() -> void:
 	var doc := AssetDocument.new()
-	doc.canvas_cells = 32
+	doc.tile_period = 32
 	var layer := doc.layers.order()[0]
 	var corners := ShapeTypes.grid_corners(ShapeTypes.Type.TRIANGLE, 32, Vector2i(8, 8), 4)
 	TopologyOps.add_polygon_shape(doc, corners, layer, Color.RED, Color.BLACK, 2, 9, 0.0, 0.0, 1,
@@ -200,7 +200,7 @@ func test_add_polygon_shape_links_border_extras_to_every_edge() -> void:
 
 func test_boundary_edge_ids_returns_loop_edges() -> void:
 	var doc := AssetDocument.new()
-	doc.canvas_cells = 32
+	doc.tile_period = 32
 	var layer := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLACK, 2)
 	var boundary := TopologyOps.boundary_edge_ids(doc, fid)
@@ -345,7 +345,7 @@ func test_dissolve_vertex_between_curved_edges_falls_back_to_straight() -> void:
 
 func test_mirror_reflects_curve_offset_vertical_axis() -> void:
 	var doc := AssetDocument.new()
-	doc.canvas_cells = 32
+	doc.tile_period = 32
 	var layer := doc.layers.order()[0]
 	var v0 := doc.vertices.add(Vector2i(4, 4))
 	var v1 := doc.vertices.add(Vector2i(8, 4))
@@ -365,7 +365,7 @@ func test_mirror_reflects_curve_offset_vertical_axis() -> void:
 
 func test_mirror_reflects_curve_offset_horizontal_axis() -> void:
 	var doc := AssetDocument.new()
-	doc.canvas_cells = 32
+	doc.tile_period = 32
 	var layer := doc.layers.order()[0]
 	var v0 := doc.vertices.add(Vector2i(4, 4))
 	var v1 := doc.vertices.add(Vector2i(4, 8))
@@ -511,7 +511,7 @@ func _left_triangle(doc: AssetDocument, layer: int) -> void:
 
 func test_mirror_duplicates_master_to_slave() -> void:
 	var doc := AssetDocument.new()
-	doc.canvas_cells = 32
+	doc.tile_period = 32
 	var layer := doc.layers.order()[0]
 	_left_triangle(doc, layer)
 	TopologyOps.mirror_across_axis(doc, true, 16)
@@ -526,7 +526,7 @@ func test_mirror_duplicates_master_to_slave() -> void:
 
 func test_mirror_shares_on_axis_vertices() -> void:
 	var doc := AssetDocument.new()
-	doc.canvas_cells = 32
+	doc.tile_period = 32
 	var layer := doc.layers.order()[0]
 	var a := doc.vertices.add(Vector2i(16, 4))   # on the axis
 	var b := doc.vertices.add(Vector2i(8, 4))
@@ -543,7 +543,7 @@ func test_mirror_shares_on_axis_vertices() -> void:
 
 func test_mirror_is_idempotent() -> void:
 	var doc := AssetDocument.new()
-	doc.canvas_cells = 32
+	doc.tile_period = 32
 	var layer := doc.layers.order()[0]
 	_left_triangle(doc, layer)
 	TopologyOps.mirror_across_axis(doc, true, 16)
@@ -555,7 +555,7 @@ func test_mirror_is_idempotent() -> void:
 
 func test_mirror_replaces_authored_slave_geometry() -> void:
 	var doc := AssetDocument.new()
-	doc.canvas_cells = 32
+	doc.tile_period = 32
 	var layer := doc.layers.order()[0]
 	_left_triangle(doc, layer)
 	var s0 := doc.vertices.add(Vector2i(25, 25))   # stray geometry on the slave side
@@ -610,7 +610,7 @@ func test_live_mirror_tracks_repeated_master_moves() -> void:
 	# Simulates a drag: move the master vertex, re-mirror, move again, re-mirror -- final state
 	# must equal a single move + one mirror pass (no id-churn artifacts from the repeated wipes).
 	var doc := AssetDocument.new()
-	doc.canvas_cells = 32
+	doc.tile_period = 32
 	var layer := doc.layers.order()[0]
 	_left_triangle(doc, layer)
 	var v0 := doc.vertices.find_at(Vector2i(4, 4))
@@ -627,7 +627,7 @@ func test_live_mirror_tracks_repeated_master_moves() -> void:
 
 func test_mirror_carries_border_extras_to_slave_edge() -> void:
 	var doc := AssetDocument.new()
-	doc.canvas_cells = 32
+	doc.tile_period = 32
 	var layer := doc.layers.order()[0]
 	var v0 := doc.vertices.add(Vector2i(4, 4))
 	var v1 := doc.vertices.add(Vector2i(8, 4))
@@ -646,7 +646,7 @@ func test_mirror_carries_border_extras_to_slave_edge() -> void:
 
 func test_mirror_stamps_mirror_of_on_slave_edge() -> void:
 	var doc := AssetDocument.new()
-	doc.canvas_cells = 32
+	doc.tile_period = 32
 	var layer := doc.layers.order()[0]
 	var v0 := doc.vertices.add(Vector2i(4, 4))
 	var v1 := doc.vertices.add(Vector2i(8, 4))

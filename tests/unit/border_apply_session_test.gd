@@ -6,7 +6,7 @@ extends "res://tests/framework/test_case.gd"
 
 func _make() -> Dictionary:
 	var doc := AssetDocument.new()
-	doc.canvas_cells = 32
+	doc.tile_period = 32
 	var layer := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLACK, 2)
 	var lib := BorderStyleLibrary.new()

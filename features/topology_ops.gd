@@ -140,12 +140,19 @@ static func move_selection_to_layer(doc: AssetDocument, selection: SelectionMode
 		doc.faces.set_layer(fid, target_layer)
 
 
-## The 4 corner cells (CW from top-left) of the default square centered on `center`, clamped to the
-## canvas. Pure geometry — shared by `add_default_shape` (what's created) and the add-tool ghost
-## preview (what's shown), so the preview always matches the real placement.
-static func default_shape_corners(canvas_cells: int, center: Vector2i, half: int) -> Array[Vector2i]:
-	var n := canvas_cells
+## The 4 corner cells (CW from top-left) of the default square centered on `center`. `tile_period >
+## 0` clamps into `[0, tile_period]` (a fixed-period doc); `tile_period <= 0` (freeform/infinite)
+## leaves corners unclamped. Pure geometry — shared by `add_default_shape` (what's created) and the
+## add-tool ghost preview (what's shown), so the preview always matches the real placement.
+static func default_shape_corners(tile_period: int, center: Vector2i, half: int) -> Array[Vector2i]:
 	half = maxi(1, half)
+	if tile_period <= 0:
+		var ux0 := center.x - half
+		var uy0 := center.y - half
+		var ux1 := center.x + half
+		var uy1 := center.y + half
+		return [Vector2i(ux0, uy0), Vector2i(ux1, uy0), Vector2i(ux1, uy1), Vector2i(ux0, uy1)]
+	var n := tile_period
 	var x0 := clampi(center.x - half, 0, n)
 	var y0 := clampi(center.y - half, 0, n)
 	var x1 := clampi(center.x + half, 0, n)
@@ -161,12 +168,13 @@ static func default_shape_corners(canvas_cells: int, center: Vector2i, half: int
 
 
 ## Drops a ready-made square shape centered on `center` (a face + its 4 boundary edges, all sharing
-## the 4 corner vertices), clamped to the canvas. The primary creation gesture. Returns the face id.
+## the 4 corner vertices) — clamped into the doc's `tile_period` if it has one, else unclamped. The
+## primary creation gesture. Returns the face id.
 static func add_default_shape(doc: AssetDocument, center: Vector2i, half: int, layer: int, fill: Color, stroke: Color, width: int, style: int = -1,
 		roughness: float = 0.0, bowing: float = 0.0, sketch_passes: int = 1,
 		dash_length: float = 0.0, dash_gap: float = 0.0, cap: int = StrokeRibbon.Cap.ROUND,
 		join: int = StrokeRibbon.Join.ROUND, line_count: int = 1, line_gap: float = 0.0) -> int:
-	return add_polygon_shape(doc, default_shape_corners(doc.canvas_cells, center, half), layer, fill, stroke, width, style,
+	return add_polygon_shape(doc, default_shape_corners(doc.tile_period, center, half), layer, fill, stroke, width, style,
 		roughness, bowing, sketch_passes, dash_length, dash_gap, cap, join, line_count, line_gap)
 
 

@@ -9,7 +9,7 @@ func _setup() -> Dictionary:
 	var canvas := CanvasView.new()
 	_mount(canvas)
 	var doc := AssetDocument.new()
-	doc.canvas_cells = 32
+	doc.tile_period = 32
 	var sel := SelectionModel.new()
 	canvas.set_document(doc)
 	canvas.set_selection(sel)
@@ -22,7 +22,7 @@ func _setup() -> Dictionary:
 	# A 32x32 image in a 32-cell canvas aspect-fits to the full canvas: rect = (0,0,32,32).
 	var img := Image.create_empty(32, 32, false, Image.FORMAT_RGBA8)
 	img.fill(Color.RED)
-	doc.reference.set_from_image(img, doc.canvas_cells)
+	doc.reference.set_from_image(img, doc.tile_period)
 	return {"canvas": canvas, "doc": doc, "ctx": ctx, "tool": ReferenceTool.new(ctx)}
 
 

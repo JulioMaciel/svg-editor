@@ -2,10 +2,12 @@ class_name GamePreviewRenderer
 extends Node
 ## Renders the active document exactly as the game would see it: rasterizes the exported SVG via
 ## the same thorvg path Godot's importer uses (Image.load_svg_from_string), at one or more
-## requested resolution multiples of the logical `canvas_cells` frame (scale 1 = canvas_cells ×
-## canvas_cells, the native game tile size; higher scales re-rasterize from the SVG at that many
-## times the resolution — not a nearest-neighbor stretch — so curve/antialiasing quality at export
-## time is inspectable). Each rendered raster — only if the library has any recipes — is re-run
+## requested resolution multiples of the doc's native export frame (see ExportBounds — a
+## tile_period>0 doc's frame is that exact period square; a freeform doc's frame is its computed
+## geometry bbox, possibly non-square; scale 1 = that frame's own pixel size; higher scales
+## re-rasterize from the SVG at that many times the resolution — not a nearest-neighbor stretch —
+## so curve/antialiasing quality at export time is inspectable). Each rendered raster — only if the
+## library has any recipes — is re-run
 ## through ShaderCodegen.library_shader (the same marker-substitution shader the game ships) via an
 ## offscreen SubViewport, mirroring TextureBaker's bake lifecycle.
 ##
@@ -43,8 +45,8 @@ const SDF_SPREAD_CELLS := 1.0
 ## rounding radius by this factor without changing the shader/architecture at all — UV sampling
 ## already works at any bake resolution. See DEVLOG 2026-07-17 (12).
 const SDF_BAKE_SUPERSAMPLE := 8
-## Hard ceiling on the baked dimension (`canvas_cells * SDF_BAKE_SUPERSAMPLE`) regardless of canvas
-## size — an authoring guardrail against a huge canvas making the (still O(pixels × segments), pure
+## Hard ceiling on the baked dimension (`longest_side * SDF_BAKE_SUPERSAMPLE`) regardless of frame
+## size — an authoring guardrail against a huge frame making the (still O(pixels × segments), pure
 ## CPU) bake noticeably slow, same spirit as ShaderTileCell.MAX_RADIUS_CELLS.
 const SDF_BAKE_MAX_CELLS := 256
 
@@ -193,13 +195,15 @@ func _render(doc: AssetDocument, library: TextureLibrary, scale: int = 1, crisp_
 	var sdf_tex: ImageTexture = null
 	var color_tex: ImageTexture = null
 	if crisp_edges:
-		var polygons := FaceBoundarySampler.polygons(doc)
+		var bounds := ExportBounds.compute(doc)
+		var polygons := ExportBounds.translate(FaceBoundarySampler.polygons(doc), -Vector2(bounds.position))
 		var colors := FaceBoundarySampler.fill_colors(doc)
-		var dims := sdf_bake_dims(doc.canvas_cells)
-		var bake_cells: int = dims["bake_cells"]
+		var dims := sdf_bake_dims(bounds.size.x, bounds.size.y)
+		var bake_w: int = dims["bake_w"]
+		var bake_h: int = dims["bake_h"]
 		var cell_size: float = dims["cell_size"]
-		var sdf_img := PolygonSdf.bake(polygons, bake_cells, bake_cells, SDF_SPREAD_CELLS, cell_size)
-		var color_img := PolygonSdf.bake_color(polygons, colors, bake_cells, bake_cells, cell_size)
+		var sdf_img := PolygonSdf.bake(polygons, bake_w, bake_h, SDF_SPREAD_CELLS, cell_size)
+		var color_img := PolygonSdf.bake_color(polygons, colors, bake_w, bake_h, cell_size)
 		sdf_tex = ImageTexture.create_from_image(sdf_img)
 		color_tex = ImageTexture.create_from_image(color_img)
 	rendered.emit(scale, ImageTexture.create_from_image(img), sdf_tex, color_tex)
@@ -234,12 +238,21 @@ static func _pattern_scale(px_per_cell: int, scale: int) -> float:
 	return float(maxi(1, px_per_cell)) / float(maxi(1, scale))
 
 
-## The SDF/color control-texture bake dimension for a given `canvas_cells`, and the matching
-## `cell_size` (PolygonSdf.bake's texel-index -> world-position scale) — shared by this class's own
-## crisp-edges branch and AtlasExportCoordinator, so the game-exported atlas control textures are
-## baked exactly the same way the Preview dock's own live Crisp toggle already bakes them (see
-## SDF_BAKE_SUPERSAMPLE/SDF_BAKE_MAX_CELLS above for why this isn't just canvas_cells itself).
-static func sdf_bake_dims(canvas_cells: int) -> Dictionary:
-	var cells := maxi(1, canvas_cells)
-	var bake_cells := clampi(cells * SDF_BAKE_SUPERSAMPLE, 1, SDF_BAKE_MAX_CELLS)
-	return {"bake_cells": bake_cells, "cell_size": float(cells) / float(bake_cells)}
+## The SDF/color control-texture bake dimensions for a given `cells_w`x`cells_h` export frame (see
+## ExportBounds), and the matching `cell_size` (PolygonSdf.bake's texel-index -> world-position
+## scale, shared by both axes so texels stay square) — shared by this class's own crisp-edges branch
+## and AtlasExportCoordinator (+ its two duplicate call sites), so the game-exported atlas control
+## textures are baked exactly the same way the Preview dock's own live Crisp toggle already bakes
+## them (see SDF_BAKE_SUPERSAMPLE/SDF_BAKE_MAX_CELLS above for why this isn't just the frame size
+## itself). Supersamples/caps off the longer side so a non-square frame's texel density stays even.
+static func sdf_bake_dims(cells_w: int, cells_h: int) -> Dictionary:
+	var w := maxi(1, cells_w)
+	var h := maxi(1, cells_h)
+	var longest := maxi(w, h)
+	var bake_longest := clampi(longest * SDF_BAKE_SUPERSAMPLE, 1, SDF_BAKE_MAX_CELLS)
+	var cell_size := float(longest) / float(bake_longest)
+	return {
+		"bake_w": maxi(1, roundi(float(w) / cell_size)),
+		"bake_h": maxi(1, roundi(float(h) / cell_size)),
+		"cell_size": cell_size,
+	}

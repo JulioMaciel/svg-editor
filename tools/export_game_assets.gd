@@ -29,18 +29,20 @@ func _initialize() -> void:
 		if doc == null:
 			print("skipped (failed to open) %s" % path)
 			continue
-		var polygons := FaceBoundarySampler.polygons(doc)
+		var bounds := ExportBounds.compute(doc)
+		var polygons := ExportBounds.translate(FaceBoundarySampler.polygons(doc), -Vector2(bounds.position))
 		var colors := FaceBoundarySampler.fill_colors(doc)
-		var dims := GamePreviewRenderer.sdf_bake_dims(doc.canvas_cells)
-		var bake_cells: int = dims["bake_cells"]
+		var dims := GamePreviewRenderer.sdf_bake_dims(bounds.size.x, bounds.size.y)
+		var bake_w: int = dims["bake_w"]
+		var bake_h: int = dims["bake_h"]
 		var cell_size: float = dims["cell_size"]
-		var sdf_img := PolygonSdf.bake(polygons, bake_cells, bake_cells, GamePreviewRenderer.SDF_SPREAD_CELLS, cell_size)
-		var color_img := PolygonSdf.bake_color(polygons, colors, bake_cells, bake_cells, cell_size)
+		var sdf_img := PolygonSdf.bake(polygons, bake_w, bake_h, GamePreviewRenderer.SDF_SPREAD_CELLS, cell_size)
+		var color_img := PolygonSdf.bake_color(polygons, colors, bake_w, bake_h, cell_size)
 		sdf_images[doc.name] = sdf_img
 		color_images[doc.name] = color_img
-		items.append(AtlasPacker.Item.new(doc.name, bake_cells, bake_cells))
+		items.append(AtlasPacker.Item.new(doc.name, bake_w, bake_h))
 		entries[doc.name] = AtlasManifest.Entry.new(doc.name, path, 0, Rect2i())
-		print("baked %s: %dx%d (canvas_cells=%d)" % [doc.name, bake_cells, bake_cells, doc.canvas_cells])
+		print("baked %s: %dx%d (tile_period=%d)" % [doc.name, bake_w, bake_h, doc.tile_period])
 
 	var packed := AtlasPacker.pack(items, page_size, padding)
 	var page_count := 0

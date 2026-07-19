@@ -38,15 +38,18 @@ static func unit_corners(t: int) -> PackedVector2Array:
 	return unit_corners(Type.SQUARE)
 
 
-## Grid-cell corners of `t` centered on `center` with half-extent `half`, clamped to the canvas
-## (each corner clamped independently, same approach `default_shape_corners` used for the square).
-static func grid_corners(t: int, canvas_cells: int, center: Vector2i, half: int) -> Array[Vector2i]:
+## Grid-cell corners of `t` centered on `center` with half-extent `half`. `tile_period > 0` clamps
+## each corner independently into `[0, tile_period]` (same approach `default_shape_corners` uses for
+## the square) — a freeform (infinite) doc passes `tile_period <= 0` and gets unclamped corners.
+static func grid_corners(t: int, tile_period: int, center: Vector2i, half: int) -> Array[Vector2i]:
 	half = maxi(1, half)
-	var n := canvas_cells
 	var corners: Array[Vector2i] = []
 	for u in unit_corners(t):
-		var x := clampi(center.x + roundi(u.x * half), 0, n)
-		var y := clampi(center.y + roundi(u.y * half), 0, n)
+		var x := center.x + roundi(u.x * half)
+		var y := center.y + roundi(u.y * half)
+		if tile_period > 0:
+			x = clampi(x, 0, tile_period)
+			y = clampi(y, 0, tile_period)
 		corners.append(Vector2i(x, y))
 	return corners
 

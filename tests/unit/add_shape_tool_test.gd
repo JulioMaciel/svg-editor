@@ -7,7 +7,7 @@ func _setup() -> Dictionary:
 	var canvas := CanvasView.new()
 	_mount(canvas)
 	var doc := AssetDocument.new()
-	doc.canvas_cells = 32
+	doc.tile_period = 32
 	var sel := SelectionModel.new()
 	canvas.set_document(doc)
 	canvas.set_selection(sel)

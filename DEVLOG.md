@@ -5,6 +5,92 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-18 (25) — Infinite canvas: retired the fixed `canvas_cells` size, export auto-sizes from geometry
+
+User's premise: the Atlas/SDF export technique reconstructs crisp output at any resolution from the
+real vector geometry, so a pre-declared fixed canvas size no longer earns its keep for ordinary
+sprites — remove the toolbar's manual canvas-size control and make the canvas a true infinite grid,
+auto-computing the exported asset's pixel size from its actual vertices/curves at export time.
+
+One real exception surfaced during design: floor/wall tile assets (`terrain.svgart`,
+`grass.svgart`, etc.) rely on an exact, known repeat period for the Tile Grid seamless-wrap ghost
+preview and in-game tile alignment — that can't be derived from geometry after the fact. Resolved
+via two clarifying questions to the user: Mirror mode's axis becomes permanently fixed at world
+x=0 (was `canvas_cells / 2`); tileable assets get a small per-doc opt-in, `tile_period: int` (0 =
+freeform/infinite, the new default; >0 = fixed exact period, behaving byte-identical to the old
+fixed-canvas model) — this field *replaces* `canvas_cells` on `AssetDocument` rather than sitting
+alongside it.
+
+**New pure class** `features/export_bounds.gd` (`ExportBounds`) is the one place "what region does
+this doc export as" gets answered: `compute(doc)` short-circuits to `Rect2i(0,0,tile_period,
+tile_period)` when `tile_period > 0`; otherwise walks every vertex plus extra samples along each
+curved edge (`EdgeData.sample`, catching bow overshoot past the straight vertex hull), padded by
+half the doc's widest edge stroke width (converted px→cells) plus a flat slack margin, then rounded
+outward to whole cells — producing a `Rect2i` with a possibly non-zero/negative origin and a
+possibly non-square size. `translate()` shifts `FaceBoundarySampler` polygon output by `-bounds
+.position` so `PolygonSdf.bake`/`bake_color` (which always sample from world (0,0)) don't need a
+new offset parameter threaded through them.
+
+**Threaded through every consumer**: `SvgExporter.to_svg` computes bbox-derived `size_px`/viewBox
+and offsets every emitted coordinate (straight and curved faces/edges, gradients, sketchy/dashed/
+ribbon strokes — mirror reflection still happens in world space *before* the offset subtraction, so
+it composes correctly with the now-fixed axis=0). `GamePreviewRenderer.sdf_bake_dims` changed
+signature from a single `canvas_cells` to `(cells_w, cells_h)`, supersampling/capping off the longer
+side so a non-square frame's texel density stays even (`{"bake_w","bake_h","cell_size"}`).
+`AtlasExportCoordinator` + its two hand-maintained duplicates (`tools/export_game_assets.gd`,
+`ui/atlas_export_dialog.gd`'s pack-size estimate) all got the identical bbox→translated-polygons→
+`sdf_bake_dims` rewrite. `AtlasPacker`/`AtlasWriter`/`AtlasManifest` needed no changes — already
+width/height-agnostic.
+
+**Shape-drop clamp** (`ShapeTypes.grid_corners`, `TopologyOps.default_shape_corners`) now only
+clamps into `[0, tile_period]` when `tile_period > 0`; unclamped for freeform. **Reference-image
+paste** resolves its fit-size as `tile_period` if set, else a flat `REFERENCE_DEFAULT_FIT_CELLS`
+constant (a brand-new freeform doc has no geometry yet to bbox against — paste-then-trace is the
+common case). **Preview dock** zoom-seeding (`PreviewDefaults.states_for`) now takes the computed
+bbox's longer side instead of `canvas_cells`; `PreviewPanel`'s ring-tiling math still assumes one
+square frame size (flagged, not fixed — only bites if a freeform doc manually opts into `rings>0`).
+
+**CanvasView** split every `canvas_cells` read into a bounded/freeform branch: `_draw_grid`/
+`_draw_tile_grid` draw across whatever world-space rect is currently visible (`_visible_world_rect
+()`, from live pan/zoom) instead of a fixed extent when freeform; `_draw_tiling_ghosts` (the
+seamless-wrap preview) is a `tile_period`-only concept now, skipped entirely when freeform;
+`_draw_mirror_axis` simplified unconditionally to a full-viewport guide line, since the axis is
+always 0 and no longer tied to any canvas extent. `fit_to_available`/`center_pan` — previously the
+continuous per-resize self-heal — now no-op for a freeform doc (there's no "whole extent" to
+refit), so a window resize never yanks its pan/zoom around; a new `frame_default_view(host_size)`,
+called once from `_refresh_for_document` on doc-adopt (not from any resize handler), is the one-time
+initial-framing counterpart — centers world origin at a nominal zoom for freeform docs, delegates
+straight to `fit_to_available` for bounded ones.
+
+**Retired outright**: the toolbar's "Change canvas size…" menu item + `canvas_size_requested`
+signal, `CanvasSizePopup`, `CanvasResize` (the rescale-on-resize op), `SettingsKeys.
+GRID_DEFAULT_CELLS`/`DEFAULT_GRID_CELLS`, and `SettingsDialog`'s "Grid default cells" row (no more
+"default canvas size for new docs" concept — new docs always start freeform). A doc that wants a
+fixed period now sets it via a new `SettingsDialog` "Tile period" row instead (current-doc-only,
+same pattern as `px_per_cell`; **non-destructive** — unlike the old `CanvasResize.apply`, changing
+`tile_period` never rescales any geometry, it's purely a policy flag).
+
+**Migration**: `FORMAT_VERSION` 17→18; `AssetDocument.to_json`/`from_json` swap `"canvas_cells"` for
+`"tile_period"`, with `from_json`'s fallback chain (`tile_period ?? canvas_cells ?? 0`) preserving
+every existing file's exact current export size automatically — an old tile asset or an old
+incidental fixed-size sprite both keep behaving identically on reopen, with zero explicit migration
+branch and no need for the user to redeclare anything.
+
+New `tests/unit/export_bounds_test.gd` (short-circuit, straight-hull bbox, curve-bow widening,
+stroke-width padding, empty-doc fallback, negative-origin bbox, `translate()`); reworked
+`asset_document_test.gd` (FORMAT_VERSION 18, migration fallback, fresh-doc-is-freeform),
+`game_preview_renderer_test.gd` (new `sdf_bake_dims` signature/keys, non-square freeform bake),
+`svg_exporter_test.gd` (freeform bbox export, empty-doc fallback, fixed-period-ignores-geometry
+sanity check), `canvas_view_test.gd` (`frame_default_view`/`_visible_world_rect`), `settings_dialog_test.gd`/
+`toolbar_test.gd` (renamed signal/row, dropped canvas-size menu assertion), `shape_types_test.gd`
+(new unclamped-when-freeform case); every other affected suite was a pure `doc.canvas_cells = N` →
+`doc.tile_period = N` fixture rename with zero assertion changes (confirmed the `tile_period>0` path
+is byte-identical to the old fixed-canvas behavior throughout).
+
+Gate: parse check clean · full suite green · EXE rebuilt.
+
+---
+
 ## 2026-07-18 (24) — Add ALT+1/2/5 shortcuts for the View Options toggles
 
 User asked for keyboard shortcuts on the View Options panel's toggle buttons, reusing each

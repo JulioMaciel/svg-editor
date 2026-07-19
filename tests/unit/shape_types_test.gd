@@ -26,6 +26,13 @@ func test_grid_corners_triangle_count() -> void:
 	assert_size(c, 3)
 
 
+## tile_period <= 0 (freeform/infinite doc) — corners are unclamped, even past where a fixed
+## canvas edge would've clamped them.
+func test_grid_corners_unclamped_when_freeform() -> void:
+	var c := ShapeTypes.grid_corners(ShapeTypes.Type.SQUARE, 0, Vector2i(1, 1), 4)
+	assert_eq(c, [Vector2i(-3, -3), Vector2i(5, -3), Vector2i(5, 5), Vector2i(-3, 5)] as Array[Vector2i])
+
+
 func test_next_cycles_and_wraps() -> void:
 	assert_eq(ShapeTypes.next(ShapeTypes.Type.SQUARE), ShapeTypes.Type.TRIANGLE)
 	assert_eq(ShapeTypes.next(ShapeTypes.Type.TRIANGLE), ShapeTypes.Type.DIAMOND)

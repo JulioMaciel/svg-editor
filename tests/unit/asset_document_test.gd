@@ -13,7 +13,7 @@ func test_starts_with_one_layer() -> void:
 func test_json_round_trip() -> void:
 	var doc := AssetDocument.new()
 	doc.name = "creature_human"
-	doc.canvas_cells = 16
+	doc.tile_period = 16
 	var v1 := doc.vertices.add(Vector2i(0, 0))
 	var v2 := doc.vertices.add(Vector2i(2, 0))
 	var v3 := doc.vertices.add(Vector2i(2, 2))
@@ -23,7 +23,7 @@ func test_json_round_trip() -> void:
 	var doc2 := AssetDocument.new()
 	doc2.from_json(snap)
 	assert_eq(doc2.name, "creature_human")
-	assert_eq(doc2.canvas_cells, 16)
+	assert_eq(doc2.tile_period, 16)
 	assert_eq(doc2.vertices.size(), 3)
 	assert_eq(doc2.edges.size(), 1)
 	assert_eq(doc2.faces.size(), 1)
@@ -43,15 +43,43 @@ func test_reference_image_round_trips_through_json() -> void:
 	var doc := AssetDocument.new()
 	var img := Image.create_empty(4, 4, false, Image.FORMAT_RGBA8)
 	img.fill(Color.BLUE)
-	doc.reference.set_from_image(img, doc.canvas_cells)
+	doc.reference.set_from_image(img, 32)
 	var doc2 := AssetDocument.new()
 	doc2.from_json(doc.to_json())
 	assert_false(doc2.reference.is_empty())
 	assert_eq(doc2.reference.rect, doc.reference.rect)
 
 
-func test_format_version_is_17() -> void:
-	assert_eq(AssetDocument.FORMAT_VERSION, 17)
+func test_format_version_is_18() -> void:
+	assert_eq(AssetDocument.FORMAT_VERSION, 18)
+
+
+func test_new_document_defaults_to_freeform() -> void:
+	var doc := AssetDocument.new()
+	assert_eq(doc.tile_period, 0)
+	assert_true(doc.is_freeform())
+
+
+## A legacy flat file (no "tile_period" key) migrates its old "canvas_cells" value automatically —
+## preserving its exact fixed export size without the user having to redeclare anything.
+func test_legacy_canvas_cells_migrates_to_tile_period() -> void:
+	var doc := AssetDocument.new()
+	doc.vertices.add(Vector2i(0, 0))
+	var snap := doc.to_json()
+	snap.erase("tile_period")
+	snap["canvas_cells"] = 24
+	var doc2 := AssetDocument.new()
+	doc2.from_json(snap)
+	assert_eq(doc2.tile_period, 24)
+	assert_false(doc2.is_freeform())
+
+
+func test_to_json_emits_tile_period_not_canvas_cells() -> void:
+	var doc := AssetDocument.new()
+	doc.tile_period = 40
+	var snap := doc.to_json()
+	assert_eq(snap["tile_period"], 40)
+	assert_false(snap.has("canvas_cells"))
 
 
 ## A pre-FORMAT_VERSION-12 file's top-level dict was flat — no "canvases" wrapper at all.
@@ -86,7 +114,7 @@ func test_multicanvas_json_flattens_to_first_canvas_only() -> void:
 	var doc := AssetDocument.new()
 	doc.from_json(snap)
 	assert_eq(doc.name, "rock")
-	assert_eq(doc.canvas_cells, 16)
+	assert_eq(doc.tile_period, 16)
 	assert_eq(doc.vertices.size(), 1)  # canvas 0's own vertex only — canvas 1 dropped
 
 

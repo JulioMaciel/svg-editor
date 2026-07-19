@@ -160,8 +160,8 @@ func get_zoom() -> float:
 
 
 ## Sets zoom directly, with no screen-anchor pivot (pan is left exactly as-is) — unlike
-## `zoom_at`'s mouse-wheel pivot-and-reflow. Used when the canvas grid itself is resized: the
-## document's content was already rescaled by the same ratio (see CanvasResize), so keeping pan
+## `zoom_at`'s mouse-wheel pivot-and-reflow. Used when a bounded (tile_period>0) canvas's grid
+## itself is resized: the document's content was already rescaled by the same ratio, so keeping pan
 ## unchanged and just compensating zoom preserves the on-screen appearance/panel size exactly.
 func set_zoom(z: float) -> void:
 	_zoom = clampf(z, MIN_ZOOM, MAX_ZOOM)
@@ -172,27 +172,53 @@ func set_zoom(z: float) -> void:
 ## Centers the grid within `host_size` — pan was a fixed Vector2(60, 60) before, leaving a dead gap
 ## on any side where the host wasn't exactly grid-sized. Public (not just called from
 ## fit_to_available below) since the shell also needs it after a non-geometric change (a new
-## canvas_cells/px-per-cell setting), where this control's own size hasn't changed so
-## NOTIFICATION_RESIZED never fires.
+## tile_period/px-per-cell setting), where this control's own size hasn't changed so
+## NOTIFICATION_RESIZED never fires. No-ops for a freeform (infinite) doc — there's no "whole grid"
+## to center.
 func center_pan(host_size: Vector2) -> void:
-	if _doc == null:
+	if _doc == null or _doc.is_freeform():
 		return
-	var grid_px := float(_doc.canvas_cells) * _base_cell_px * _zoom
+	var grid_px := float(_doc.tile_period) * _base_cell_px * _zoom
 	_pan = (host_size - Vector2(grid_px, grid_px)) * 0.5
 	queue_redraw()
 
 
 ## Fits zoom to `host_size` (the square-est the grid can be: the smaller of width/height) and
 ## centers pan within it — the combined "make the grid fill whatever space is available" step,
-## also used standalone by _notification below.
+## also used standalone by _notification below. No-ops for a freeform (infinite) doc: there's no
+## "whole extent" to refit, so a window resize must never yank a freeform doc's pan/zoom around
+## (see frame_default_view for that doc's one-time initial framing instead).
 func fit_to_available(host_size: Vector2) -> void:
-	if _doc == null or _doc.canvas_cells <= 0 or _base_cell_px <= 0.0:
+	if _doc == null or _doc.is_freeform() or _base_cell_px <= 0.0:
 		return
 	var available := minf(host_size.x, host_size.y)
 	if available <= 0.0:
 		return
-	set_zoom(available / float(_doc.canvas_cells * _base_cell_px))
+	set_zoom(available / float(_doc.tile_period * _base_cell_px))
 	center_pan(host_size)
+
+
+## Nominal on-screen span (world cells) a freeform doc's initial view frames — purely a starting
+## point, not a bound; the user pans/zooms freely from there.
+const DEFAULT_INFINITE_VIEW_CELLS := 32
+
+## Establishes the initial pan/zoom for a just-adopted document — the one-time counterpart to
+## fit_to_available's continuous resize self-heal. A bounded (tile_period>0) doc fits its exact
+## extent exactly as before; a freeform doc has no "whole extent" to fit, so this instead centers
+## the world origin at a nominal zoom. Call once per doc-adopt (_refresh_for_document), never from
+## a resize handler — resizing must never jump a freeform doc's pan/zoom around.
+func frame_default_view(host_size: Vector2) -> void:
+	if _doc == null or _base_cell_px <= 0.0:
+		return
+	if not _doc.is_freeform():
+		fit_to_available(host_size)
+		return
+	var available := minf(host_size.x, host_size.y)
+	if available <= 0.0:
+		return
+	set_zoom(available / float(DEFAULT_INFINITE_VIEW_CELLS * _base_cell_px))
+	_pan = host_size * 0.5
+	queue_redraw()
 
 
 ## Self-heals zoom/pan whenever this control's OWN rect changes size — not wired through the
@@ -686,6 +712,20 @@ func _screen_to_world(screen: Vector2) -> Vector2:
 	return (screen - _pan) / unit
 
 
+## The world-space (grid cells) rect currently visible in this control — used by the freeform
+## (infinite-canvas) draw branches to know how far to extend grid/tile-grid lines, since there's no
+## fixed extent to bound them to.
+func _visible_world_rect() -> Rect2:
+	var top_left := _screen_to_world(Vector2.ZERO)
+	var bottom_right := _screen_to_world(size)
+	return Rect2(top_left, bottom_right - top_left)
+
+
+## Test seam: the world-space rect currently visible (see _visible_world_rect).
+func view_visible_world_rect() -> Rect2:
+	return _visible_world_rect()
+
+
 ## Sets the on-screen pixels-per-cell at zoom 1.0 (Settings-driven; default BASE_CELL_PX).
 func set_base_cell_px(px: float) -> void:
 	_base_cell_px = px
@@ -730,19 +770,44 @@ func _draw() -> void:
 func _draw_grid() -> void:
 	if not _pref_grid:
 		return
-	var n := _doc.canvas_cells
 	var unit := _base_cell_px * _zoom
-	var extent := n * unit
-	for i in range(n + 1):
-		var color := ThemeProvider.COLOR_GRID
-		if i == 0 or i == n:
-			color = ThemeProvider.COLOR_GRID_AXIS
+	if _doc.tile_period > 0:
+		var n := _doc.tile_period
+		var extent := n * unit
+		for i in range(n + 1):
+			var color := ThemeProvider.COLOR_GRID
+			if i == 0 or i == n:
+				color = ThemeProvider.COLOR_GRID_AXIS
+			elif i % 8 == 0:
+				color = ThemeProvider.COLOR_GRID_MAJOR
+			var x := _pan.x + i * unit
+			var y := _pan.y + i * unit
+			draw_line(Vector2(x, _pan.y), Vector2(x, _pan.y + extent), color, 1.0)
+			draw_line(Vector2(_pan.x, y), Vector2(_pan.x + extent, y), color, 1.0)
+		return
+	# Freeform (infinite) canvas: no fixed extent to bound the grid to — draw only across whatever
+	# world-space rect is currently visible, full-width/height across this control.
+	var rect := _visible_world_rect()
+	var x0 := floori(rect.position.x)
+	var x1 := ceili(rect.position.x + rect.size.x)
+	var y0 := floori(rect.position.y)
+	var y1 := ceili(rect.position.y + rect.size.y)
+	for i in range(x0, x1 + 1):
+		var color_v := ThemeProvider.COLOR_GRID
+		if i == 0:
+			color_v = ThemeProvider.COLOR_GRID_AXIS
 		elif i % 8 == 0:
-			color = ThemeProvider.COLOR_GRID_MAJOR
+			color_v = ThemeProvider.COLOR_GRID_MAJOR
 		var x := _pan.x + i * unit
-		var y := _pan.y + i * unit
-		draw_line(Vector2(x, _pan.y), Vector2(x, _pan.y + extent), color, 1.0)
-		draw_line(Vector2(_pan.x, y), Vector2(_pan.x + extent, y), color, 1.0)
+		draw_line(Vector2(x, 0.0), Vector2(x, size.y), color_v, 1.0)
+	for j in range(y0, y1 + 1):
+		var color_h := ThemeProvider.COLOR_GRID
+		if j == 0:
+			color_h = ThemeProvider.COLOR_GRID_AXIS
+		elif j % 8 == 0:
+			color_h = ThemeProvider.COLOR_GRID_MAJOR
+		var y := _pan.y + j * unit
+		draw_line(Vector2(0.0, y), Vector2(size.x, y), color_h, 1.0)
 
 
 ## The pasted tracing-aid image, scaled/positioned by its fractional-cell rect. Sits above the grid,
@@ -778,9 +843,9 @@ func _draw_reference_handles() -> void:
 
 ## The 8 wrapped tile copies (faint), drawn behind the real art so the tile-edge seams are visible.
 func _draw_tiling_ghosts() -> void:
-	if not _tiling_preview:
-		return
-	var n := _doc.canvas_cells
+	if not _tiling_preview or _doc.is_freeform():
+		return  # seamless-wrap preview only means anything for a fixed tile_period
+	var n := _doc.tile_period
 	for dy in [-1, 0, 1]:
 		for dx in [-1, 0, 1]:
 			if dx == 0 and dy == 0:
@@ -1057,19 +1122,18 @@ func _draw_line_preview() -> void:
 		draw_circle(pts[i], 2.5, ThemeProvider.COLOR_SHAPE_PREVIEW_LINE)
 
 
-## The Mirror-mode symmetry axis: a magenta guide line across the canvas at the mirror cell.
+## The Mirror-mode symmetry axis: a magenta guide line across the whole visible control at the
+## mirror cell (always world x=0/y=0 in practice — see CLAUDE.md "Mirror mode"). Full-viewport
+## rather than extent-bounded since the canvas itself may be infinite.
 func _draw_mirror_axis() -> void:
 	if not _mirror_axis:
 		return
-	var n := _doc.canvas_cells
-	var origin := _cell_screen(Vector2i.ZERO)
-	var far := _cell_screen(Vector2i(n, n))
 	if _mirror_vertical:
 		var x := _cell_screen(Vector2i(_mirror_axis_cell, 0)).x
-		draw_line(Vector2(x, origin.y), Vector2(x, far.y), ThemeProvider.COLOR_MIRROR_AXIS, 2.0)
+		draw_line(Vector2(x, 0.0), Vector2(x, size.y), ThemeProvider.COLOR_MIRROR_AXIS, 2.0)
 	else:
 		var y := _cell_screen(Vector2i(0, _mirror_axis_cell)).y
-		draw_line(Vector2(origin.x, y), Vector2(far.x, y), ThemeProvider.COLOR_MIRROR_AXIS, 2.0)
+		draw_line(Vector2(0.0, y), Vector2(size.x, y), ThemeProvider.COLOR_MIRROR_AXIS, 2.0)
 
 
 ## Bold subdivision lines at every _tile_grid_scale cells (skips 0/n -- those already coincide
@@ -1077,16 +1141,35 @@ func _draw_mirror_axis() -> void:
 func _draw_tile_grid() -> void:
 	if not _tile_grid_on or _tile_grid_scale <= 0:
 		return
-	var n := _doc.canvas_cells
-	var i := _tile_grid_scale
-	while i < n:
-		var top := _cell_screen(Vector2i(i, 0))
-		var bottom := _cell_screen(Vector2i(i, n))
-		draw_line(top, bottom, ThemeProvider.COLOR_TILE_GRID, 2.0)
-		var left := _cell_screen(Vector2i(0, i))
-		var right := _cell_screen(Vector2i(n, i))
-		draw_line(left, right, ThemeProvider.COLOR_TILE_GRID, 2.0)
-		i += _tile_grid_scale
+	if _doc.tile_period > 0:
+		var n := _doc.tile_period
+		var i := _tile_grid_scale
+		while i < n:
+			var top := _cell_screen(Vector2i(i, 0))
+			var bottom := _cell_screen(Vector2i(i, n))
+			draw_line(top, bottom, ThemeProvider.COLOR_TILE_GRID, 2.0)
+			var left := _cell_screen(Vector2i(0, i))
+			var right := _cell_screen(Vector2i(n, i))
+			draw_line(left, right, ThemeProvider.COLOR_TILE_GRID, 2.0)
+			i += _tile_grid_scale
+		return
+	# Freeform: no fixed extent — subdivision lines span whatever's currently visible instead.
+	var unit := _base_cell_px * _zoom
+	var rect := _visible_world_rect()
+	var x0 := floori(rect.position.x / float(_tile_grid_scale)) * _tile_grid_scale
+	var x1 := ceili((rect.position.x + rect.size.x) / float(_tile_grid_scale)) * _tile_grid_scale
+	var y0 := floori(rect.position.y / float(_tile_grid_scale)) * _tile_grid_scale
+	var y1 := ceili((rect.position.y + rect.size.y) / float(_tile_grid_scale)) * _tile_grid_scale
+	var vi := x0
+	while vi <= x1:
+		var x := _pan.x + vi * unit
+		draw_line(Vector2(x, 0.0), Vector2(x, size.y), ThemeProvider.COLOR_TILE_GRID, 2.0)
+		vi += _tile_grid_scale
+	var hj := y0
+	while hj <= y1:
+		var y := _pan.y + hj * unit
+		draw_line(Vector2(0.0, y), Vector2(size.x, y), ThemeProvider.COLOR_TILE_GRID, 2.0)
+		hj += _tile_grid_scale
 
 
 func _draw_select_box() -> void:

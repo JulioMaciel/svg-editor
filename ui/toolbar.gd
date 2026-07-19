@@ -2,9 +2,9 @@ class_name ToolBar
 extends PanelContainer
 ## Docked left tool column (matches the right dock's flat panel look): Add / Line (create) | Vertex /
 ## Edge / Face / Shape / Curve (edit modes) | Paint (recolor) / Gradient (gradient fill) | Reference —
-## one active at a time, as tall glyph+label toggle buttons. Canvas size + keyboard shortcuts are app
+## one active at a time, as tall glyph+label toggle buttons. Keyboard shortcuts + Atlas Export are app
 ## actions, not tools, so they're collapsed into one gear "More" menu at the foot of the column rather
-## than sitting as two more flat peer buttons. Emits action_selected(btn) on click; set_active(btn)
+## than sitting as more flat peer buttons. Emits action_selected(btn) on click; set_active(btn)
 ## reflects a change made elsewhere (keyboard / auto-switch after Add) without re-emitting. Tool order
 ## refined from polygon_2d_plus's left island.
 
@@ -12,7 +12,6 @@ signal action_selected(btn: int)
 signal settings_requested
 signal atlas_export_requested
 signal add_options_requested(global_rect: Rect2)  ## right-click on Add -> open the shape picker
-signal canvas_size_requested(global_rect: Rect2)  ## click on Canvas Size -> open the size picker
 signal tile_grid_toggled(on: bool)                ## click on Tile Grid -> overlay on/off
 signal tile_grid_scale_requested(global_rect: Rect2)  ## right-click on Tile Grid -> open the scale picker
 signal mirror_toggled(on: bool)                   ## click on Mirror -> live symmetry mode on/off
@@ -35,7 +34,7 @@ const BTN_ACTION := {
 	Btn.LINE: ShortcutActions.TOOL_LINE,
 }
 
-enum MoreMenu { CANVAS_SIZE, SHORTCUTS, ATLAS_EXPORT }
+enum MoreMenu { SHORTCUTS, ATLAS_EXPORT }
 
 var _group := ButtonGroup.new()
 var _buttons: Dictionary[int, Button] = {}
@@ -116,11 +115,10 @@ func _ready() -> void:
 
 	vb.add_child(HSeparator.new())
 	var gear := ToolButton.new()
-	gear.setup(ToolButton.Glyph.SETTINGS, "More", PackedStringArray(), "Canvas size · keyboard shortcuts · Atlas Export")
+	gear.setup(ToolButton.Glyph.SETTINGS, "More", PackedStringArray(), "Keyboard shortcuts · Atlas Export")
 	gear.toggle_mode = false  # momentary action, not a tool toggle (kept out of the ButtonGroup)
 	gear.pressed.connect(func() -> void: _open_more_menu(gear))
 	vb.add_child(gear)
-	_more_menu.add_item("Change canvas size…", MoreMenu.CANVAS_SIZE)
 	_more_menu.add_item("Keyboard shortcuts…", MoreMenu.SHORTCUTS)
 	_more_menu.add_item("Atlas Export…", MoreMenu.ATLAS_EXPORT)
 	_more_menu.id_pressed.connect(_on_more_menu_id_pressed)
@@ -215,8 +213,8 @@ func refresh_keycaps(shortcuts: ShortcutMap) -> void:
 		_mirror_btn.set_keys(shortcuts.display_strings(ShortcutActions.VIEW_MIRROR))
 
 
-## Canvas size and keyboard shortcuts are app actions, not tools — collapsed into one gear-triggered
-## menu (F5) instead of two flat momentary buttons sitting as peers of the tool toggles above them.
+## Keyboard shortcuts and Atlas Export are app actions, not tools — collapsed into one gear-triggered
+## menu (F5) instead of flat momentary buttons sitting as peers of the tool toggles above them.
 func _open_more_menu(anchor: ToolButton) -> void:
 	_more_anchor_rect = anchor.get_global_rect()
 	var rect := _more_anchor_rect
@@ -226,8 +224,6 @@ func _open_more_menu(anchor: ToolButton) -> void:
 
 func _on_more_menu_id_pressed(id: int) -> void:
 	match id:
-		MoreMenu.CANVAS_SIZE:
-			canvas_size_requested.emit(_more_anchor_rect)
 		MoreMenu.SHORTCUTS:
 			settings_requested.emit()
 		MoreMenu.ATLAS_EXPORT:

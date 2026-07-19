@@ -40,7 +40,7 @@ func test_center_pan_centers_grid_in_host_size() -> void:
 	var c := CanvasView.new()
 	_mount(c)
 	var doc := AssetDocument.new()
-	doc.canvas_cells = 32
+	doc.tile_period = 32
 	c.set_document(doc)
 	c.set_base_cell_px(24.0)
 	c.set_zoom(0.5)  # grid_px = 32 * 24 * 0.5 = 384
@@ -60,12 +60,66 @@ func test_resize_self_heals_fit_without_a_signal() -> void:
 	c.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	host.add_child(c)
 	var doc := AssetDocument.new()
-	doc.canvas_cells = 32
+	doc.tile_period = 32
 	c.set_document(doc)
 	c.set_base_cell_px(24.0)
 	host.size = Vector2(784, 984)  # resizes c via its full-rect anchors -> NOTIFICATION_RESIZED
 	assert_eq(c.get_zoom(), 784.0 / (32.0 * 24.0))
 	assert_eq(c.view_cell_to_screen(Vector2i.ZERO), Vector2(0, 100))  # (784-784)/2=0, (984-784)/2=100
+
+
+## Regression guard for the infinite-canvas split: fit_to_available used to always refit; now it
+## must no-op for a freeform (tile_period<=0) doc so a window resize never yanks its pan/zoom.
+func test_fit_to_available_no_ops_for_freeform_doc() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())  # tile_period defaults to 0 (freeform)
+	c.set_base_cell_px(24.0)
+	c.set_zoom(0.75)
+	var origin_before := c.view_cell_to_screen(Vector2i.ZERO)
+	c.fit_to_available(Vector2(784, 984))
+	assert_eq(c.get_zoom(), 0.75)
+	assert_eq(c.view_cell_to_screen(Vector2i.ZERO), origin_before)
+
+
+## frame_default_view is the one-time initial-framing counterpart to fit_to_available's continuous
+## resize self-heal — a freeform doc has no "whole extent" to fit, so it just centers world origin
+## at a nominal zoom instead.
+func test_frame_default_view_centers_origin_for_freeform_doc() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())
+	c.set_base_cell_px(24.0)
+	c.frame_default_view(Vector2(784, 984))
+	assert_eq(c.get_zoom(), 784.0 / (CanvasView.DEFAULT_INFINITE_VIEW_CELLS * 24.0))
+	assert_eq(c.view_cell_to_screen(Vector2i.ZERO), Vector2(392, 492))
+
+
+## A bounded (tile_period>0) doc has a real "whole extent" — frame_default_view just delegates to
+## fit_to_available for it, same numbers as the resize self-heal regression above.
+func test_frame_default_view_fits_bounded_doc_like_fit_to_available() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	doc.tile_period = 32
+	c.set_document(doc)
+	c.set_base_cell_px(24.0)
+	c.frame_default_view(Vector2(784, 984))
+	assert_eq(c.get_zoom(), 784.0 / (32.0 * 24.0))
+	assert_eq(c.view_cell_to_screen(Vector2i.ZERO), Vector2(0, 100))
+
+
+func test_visible_world_rect_matches_pan_zoom() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.size = Vector2(240, 240)
+	c.set_document(AssetDocument.new())
+	c.set_base_cell_px(24.0)
+	c.set_zoom(1.0)
+	# pan defaults to (60,60); unit = 24*1 = 24 -> world origin at screen 0 is (0-60)/24 = -2.5
+	var rect := c.view_visible_world_rect()
+	assert_eq(rect.position, Vector2(-2.5, -2.5))
+	assert_eq(rect.size, Vector2(10.0, 10.0))  # 240/24 = 10
 
 
 func test_hover_re_picks_on_sub_cell_motion() -> void:
@@ -141,7 +195,7 @@ func test_view_sketchy_source_uses_master_when_mirror_on() -> void:
 	var c := CanvasView.new()
 	_mount(c)
 	var doc := AssetDocument.new()
-	doc.canvas_cells = 32
+	doc.tile_period = 32
 	c.set_document(doc)
 	var v0 := doc.vertices.add(Vector2i(4, 4))
 	var v1 := doc.vertices.add(Vector2i(8, 4))

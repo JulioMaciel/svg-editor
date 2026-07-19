@@ -1,11 +1,11 @@
 class_name SettingsDialog
 extends PopupPanel
-## Modal editor for app-wide preferences: grid default cells, export px-per-cell, on-screen canvas
-## zoom base, export target dir, and the debug-log toggle. A bottom button opens the existing
+## Modal editor for app-wide/per-document preferences: tile period, export px-per-cell, on-screen
+## canvas zoom base, export target dir, and the debug-log toggle. A bottom button opens the existing
 ## ShortcutsDialog unchanged. Pure view + intent emitter — the shell seeds values via open() and
 ## owns persistence/side-effects; this dialog never touches Settings or the document directly.
 
-signal grid_cells_changed(v: int)
+signal tile_period_changed(v: int)
 signal px_per_cell_changed(v: int)
 signal canvas_px_changed(v: int)
 signal target_dir_changed(dir: String)
@@ -14,7 +14,7 @@ signal curve_snap_changed(on: bool)
 signal curved_faces_changed(on: bool)
 signal shortcuts_requested
 
-var _grid_cells := SpinBox.new()
+var _tile_period := SpinBox.new()
 var _px_per_cell := SpinBox.new()
 var _canvas_px := SpinBox.new()
 var _target_dir := LineEdit.new()
@@ -36,8 +36,8 @@ func _ready() -> void:
 	title.add_theme_color_override(&"font_color", ThemeProvider.COLOR_TEXT_BRIGHT)
 	root.add_child(title)
 
-	root.add_child(_row("Grid default cells (new docs + current)", _grid_cells, 1, 512))
-	_grid_cells.value_changed.connect(_on_grid_cells)
+	root.add_child(_row("Tile period (cells, 0 = freeform)", _tile_period, 0, 512))
+	_tile_period.value_changed.connect(_on_tile_period)
 
 	root.add_child(_row("Export pixels per cell", _px_per_cell, 1, 256))
 	_px_per_cell.value_changed.connect(_on_px_per_cell)
@@ -108,8 +108,8 @@ func _target_dir_row() -> HBoxContainer:
 	return row
 
 
-func _on_grid_cells(v: float) -> void:
-	grid_cells_changed.emit(int(v))
+func _on_tile_period(v: float) -> void:
+	tile_period_changed.emit(int(v))
 
 
 func _on_px_per_cell(v: float) -> void:
@@ -152,8 +152,8 @@ func _on_shortcuts_pressed() -> void:
 
 ## Seeds every control from the live values (Settings + current doc) without re-emitting, then pops
 ## the dialog centered (clamped to the viewport, same as ShortcutsDialog).
-func open(cells: int, px_per_cell: int, canvas_px: int, target_dir: String, log_on: bool, curve_snap_on: bool, curved_faces_on: bool) -> void:
-	_grid_cells.set_value_no_signal(cells)
+func open(tile_period: int, px_per_cell: int, canvas_px: int, target_dir: String, log_on: bool, curve_snap_on: bool, curved_faces_on: bool) -> void:
+	_tile_period.set_value_no_signal(tile_period)
 	_px_per_cell.set_value_no_signal(px_per_cell)
 	_canvas_px.set_value_no_signal(canvas_px)
 	_target_dir.text = target_dir

@@ -6,6 +6,10 @@ extends Control
 
 const DOUBLE_PRESS_MS := 350  # window for a quick double-tap (GG) to register
 const AUTOSAVE_DELAY_SEC := 1.0  # idle time after the last edit before the debounced write fires
+## Fit size for a pasted reference image on a freeform (tile_period<=0) doc — usually a brand-new
+## document with no geometry yet (paste-then-trace workflow), so there's no content bbox to center
+## against; a bounded doc uses its own tile_period instead (see _paste_reference).
+const REFERENCE_DEFAULT_FIT_CELLS := 32
 
 # Ribbon workspace-switch target.
 enum View { DRAW, TEXTURES }
@@ -73,7 +77,6 @@ var _atlas_export: AtlasExportCoordinator  # owns the Atlas Export batch pipelin
 var _atlas_export_dialog: AtlasExportDialog
 var _color_popup: ColorEditPopup
 var _shape_picker: ShapePickerPopup
-var _canvas_size_popup: CanvasSizePopup
 var _tile_grid_popup: TileGridScalePopup
 var _shortcuts_dialog: ShortcutsDialog
 var _settings_dialog: SettingsDialog
@@ -154,10 +157,11 @@ func _save_window_state() -> void:
 		Settings.set_vector2i(SettingsKeys.SECTION_UI, SettingsKeys.UI_WINDOW_POSITION, win.position)
 
 
-## Fits CanvasView's zoom so the document's whole grid — however many cells it has, at whatever
-## on-screen px-per-cell the user has set — exactly fills the canvas host's current on-screen size
-## (the square-est it can be: the smaller of the host's width/height), and centers it. Called
-## whenever canvas_cells or the px-per-cell setting changes (neither resizes _canvas_host, so
+## Fits CanvasView's zoom so a bounded (tile_period>0) document's whole grid — however many cells
+## it has, at whatever on-screen px-per-cell the user has set — exactly fills the canvas host's
+## current on-screen size (the square-est it can be: the smaller of the host's width/height), and
+## centers it. No-ops for a freeform (infinite) document — see CanvasView.fit_to_available. Called
+## whenever tile_period or the px-per-cell setting changes (neither resizes _canvas_host, so
 ## CanvasView's own self-healing NOTIFICATION_RESIZED — see canvas_view.gd — never fires for these).
 ## The host's own resize is instead handled by CanvasView itself now: it used to be wired here via
 ## _canvas_host.resized, but that signal could fire mid-settle (a DockSection resolving its
@@ -186,7 +190,7 @@ func _schedule_startup_refit() -> void:
 
 
 ## Grows the window (never shrinks it) so it's at least big enough for the whole UI's own combined
-## minimum size (toolbar/docks/etc) — NEVER based on the document's canvas_cells, which only ever
+## minimum size (toolbar/docks/etc) — NEVER based on the document's tile_period, which only ever
 ## changes CanvasView's zoom (_fit_zoom_to_canvas), not any panel/window size. No-ops when
 ## maximized or fullscreen, since those already give the UI all the screen has to offer. Deferred
 ## one frame so layout has settled before sampling the minimum size.
@@ -257,10 +261,6 @@ func _build_ui() -> void:
 	add_child(_shape_picker)
 	_shape_picker.shape_chosen.connect(_on_shape_chosen)
 
-	_canvas_size_popup = CanvasSizePopup.new()
-	add_child(_canvas_size_popup)
-	_canvas_size_popup.size_chosen.connect(_on_canvas_size_chosen)
-
 	_tile_grid_popup = TileGridScalePopup.new()
 	add_child(_tile_grid_popup)
 	_tile_grid_popup.scale_chosen.connect(_on_tile_grid_scale_chosen)
@@ -274,7 +274,7 @@ func _build_ui() -> void:
 
 	_settings_dialog = SettingsDialog.new()
 	add_child(_settings_dialog)
-	_settings_dialog.grid_cells_changed.connect(_on_grid_cells_changed)
+	_settings_dialog.tile_period_changed.connect(_on_tile_period_changed)
 	_settings_dialog.px_per_cell_changed.connect(_on_px_per_cell_changed)
 	_settings_dialog.canvas_px_changed.connect(_on_canvas_px_changed)
 	_settings_dialog.target_dir_changed.connect(_on_target_dir_changed)
@@ -297,7 +297,6 @@ func _build_ui() -> void:
 	_toolbar.settings_requested.connect(_open_settings)
 	_toolbar.atlas_export_requested.connect(_open_atlas_export)
 	_toolbar.add_options_requested.connect(_open_shape_picker)
-	_toolbar.canvas_size_requested.connect(_open_canvas_size_popup)
 	_toolbar.tile_grid_toggled.connect(_on_tile_grid_toggled)
 	_toolbar.tile_grid_scale_requested.connect(_open_tile_grid_popup)
 	_toolbar.mirror_toggled.connect(_set_mirror)
@@ -545,7 +544,8 @@ func _build_file_bar() -> PanelContainer:
 	hb.add_child(_file_button("Export →", _open_atlas_export))
 
 	# Name + size sit together at the far right — the size chip reads the document's actual
-	# canvas_cells (see _update_title), never the filename, so the two can't silently disagree (F3).
+	# computed export bounds (see _update_title), never the filename, so the two can't silently
+	# disagree (F3).
 	var name_box := HBoxContainer.new()
 	name_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name_box.alignment = BoxContainer.ALIGNMENT_END
@@ -704,15 +704,13 @@ func _setup_autosave() -> void:
 
 func _new_document() -> void:
 	_save()  # flush first — the outgoing doc may itself be an unwritten untitled that _unique_new_path must see
-	var doc := AssetDocument.new()
-	doc.canvas_cells = Settings.get_int(SettingsKeys.SECTION_GRID, SettingsKeys.GRID_DEFAULT_CELLS, SettingsKeys.DEFAULT_GRID_CELLS)
+	var doc := AssetDocument.new()  # tile_period defaults to 0 (freeform/infinite) — no Settings seed
 	doc.px_per_cell = Settings.get_int(SettingsKeys.SECTION_GRID, SettingsKeys.GRID_PX_PER_CELL, SettingsKeys.DEFAULT_PX_PER_CELL)
 	doc.curved_faces = Settings.get_bool(SettingsKeys.SECTION_EXPORT, SettingsKeys.EXPORT_CURVED_FACES, SettingsKeys.DEFAULT_CURVED_FACES)
-	doc.preview_states = PreviewDefaults.states_for(doc.canvas_cells)
 	var path := _unique_new_path()
 	doc.name = path.get_file().get_basename()
 	_adopt_document(doc, path)
-	DebugLog.line("[doc] new (%d cells, %d px/cell)" % [_doc.canvas_cells, _doc.px_per_cell])
+	DebugLog.line("[doc] new (tile_period=%d, %d px/cell)" % [_doc.tile_period, _doc.px_per_cell])
 
 
 ## Swaps the incoming document in as the active one — the shared reset used by _new_document and
@@ -735,12 +733,13 @@ func _refresh_for_document() -> void:
 	_sync_mirror_ui()
 	_set_active_layer(_top_layer())
 	_canvas.set_document(_doc)
-	_fit_zoom_to_canvas()
+	_canvas.frame_default_view(_canvas_host.size)
 	_refresh_layers()
 	_refresh_status()
 	_refresh_reference()
 	_update_title()
-	_preview.set_states(_doc.preview_states, _doc.canvas_cells)
+	var bounds := ExportBounds.compute(_doc)
+	_preview.set_states(_doc.preview_states, maxi(bounds.size.x, bounds.size.y))
 	_request_preview()
 
 
@@ -885,7 +884,7 @@ func _on_escape() -> void:
 # --- Settings dialog ---------------------------------------------------------
 func _open_settings() -> void:
 	_settings_dialog.open(
-		_doc.canvas_cells,
+		_doc.tile_period,
 		_doc.px_per_cell,
 		Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_CANVAS_CELL_PX, SettingsKeys.DEFAULT_CANVAS_CELL_PX),
 		_target_dir(),
@@ -902,12 +901,13 @@ func _open_atlas_export() -> void:
 	_atlas_export.open_dialog(_projects_dir())
 
 
-func _on_grid_cells_changed(v: int) -> void:
-	Settings.set_int(SettingsKeys.SECTION_GRID, SettingsKeys.GRID_DEFAULT_CELLS, v)
-	_doc.canvas_cells = v
+## tile_period is a per-document, non-destructive export/tiling-preview policy flag (0 = freeform) —
+## unlike the old CanvasResize-driven canvas-size popup, changing it never rescales any geometry and
+## never persists a global default (new docs always start freeform).
+func _on_tile_period_changed(v: int) -> void:
+	_doc.tile_period = v
 	_doc_saver.mark_dirty()
-	_sync_mirror_ui()  # the axis cell (canvas_cells / 2) just moved
-	_fit_zoom_to_canvas()
+	_fit_zoom_to_canvas()  # refits when switching TO bounded; no-ops when switching to freeform
 	_refresh_status()
 	_request_preview()
 
@@ -1012,8 +1012,10 @@ func _set_mirror(on: bool) -> void:
 	DebugLog.line("[mirror] %s (axis x=%d)" % ["on" if _doc.mirror_on else "off", _mirror_axis_cell()])
 
 
+## Mirror mode's axis is a fixed vertical line at world x=0 — master (authored) content lives at
+## x<=0, slave mirrors to x>=0. See CLAUDE.md "Mirror mode".
 func _mirror_axis_cell() -> int:
-	return _doc.canvas_cells / 2
+	return 0
 
 
 ## While Mirror mode is on, rebuild the slave half from the master after a model change (idempotent,
@@ -1026,8 +1028,8 @@ func _apply_mirror_if_on() -> void:
 
 
 ## Pushes the document's mirror flag out to every consumer: ctx (tools' live-drag/clamp hook),
-## canvas guide+dimming, status bar, toolbar toggle. Cheap + idempotent — called from _adopt_document,
-## _after_model_change (undo/redo can flip the flag), and the grid-cells setting change (axis moves).
+## canvas guide+dimming, status bar, toolbar toggle. Cheap + idempotent — called from _adopt_document
+## and _after_model_change (undo/redo can flip the flag).
 func _sync_mirror_ui() -> void:
 	var on := _doc.mirror_on
 	_ctx.mirror_axis = _mirror_axis_cell() if on else -1
@@ -1122,26 +1124,6 @@ func _open_shape_picker(global_rect: Rect2) -> void:
 func _on_shape_chosen(t: int) -> void:
 	_tools.add_tool().set_shape_type(t)
 	_on_toolbar(ToolBar.Btn.ADD)
-
-
-## Click on the Size toolbar button: pop the canvas-size picker, offering only the current size's
-## adjacent CanvasResize.SIZES entries.
-func _open_canvas_size_popup(global_rect: Rect2) -> void:
-	_canvas_size_popup.open_near(global_rect, CanvasResize.neighbors(_doc.canvas_cells))
-
-
-## A pick from the canvas-size picker rescales the whole document to fit the new size, as one undo
-## step (same shape as _toggle_mirror's symmetrize). Deliberately does NOT resize the window/panel
-## — _fit_zoom_to_canvas compensates zoom so the (now bigger/smaller) grid still renders at the
-## same on-screen footprint (the canvas host's current size) it always does.
-func _on_canvas_size_chosen(cells: int) -> void:
-	_ctx.begin_change()
-	CanvasResize.apply(_doc, cells)
-	_ctx.end_change()
-	_fit_zoom_to_canvas()
-	_doc_saver.mark_dirty()
-	_refresh_status()
-	_request_preview()
 
 
 ## Right-click on the Tile Grid button: pop the fixed-scale picker next to it.
@@ -1380,7 +1362,8 @@ func _paste_reference() -> void:
 	if img == null or img.is_empty():
 		return
 	_ctx.begin_change()
-	_doc.reference.set_from_image(img, _doc.canvas_cells)
+	var fit_cells := _doc.tile_period if _doc.tile_period > 0 else REFERENCE_DEFAULT_FIT_CELLS
+	_doc.reference.set_from_image(img, fit_cells)
 	_ctx.end_change()
 	DebugLog.line("[reference] pasted %dx%d image" % [img.get_width(), img.get_height()])
 
@@ -1624,7 +1607,8 @@ func _refresh_layers() -> void:
 func _refresh_status() -> void:
 	_status.set_zoom(_canvas.get_zoom())
 	_status.set_selection_count(_selection.count())
-	_status.set_canvas_size(_doc.canvas_cells)
+	var bounds := ExportBounds.compute(_doc)
+	_status.set_canvas_size(bounds.size, _doc.is_freeform())
 	var l := _doc.layers.get_layer(_active_layer)
 	_status.set_active_layer(l.name if l != null else "")
 
@@ -1633,7 +1617,8 @@ func _update_title() -> void:
 	var mark := "*" if _doc_saver.dirty else ""
 	var label := "%s%s" % [_doc.name, mark]
 	_name_label.text = label
-	_size_label.text = "%d × %d" % [_doc.canvas_cells, _doc.canvas_cells]
+	var bounds := ExportBounds.compute(_doc)
+	_size_label.text = "%d × %d%s" % [bounds.size.x, bounds.size.y, " (auto)" if _doc.is_freeform() else ""]
 	var win := get_window()
 	if win != null:
 		win.title = "SVG Editor — " + label

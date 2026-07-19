@@ -19,12 +19,14 @@ func is_empty() -> bool:
 	return png_b64.is_empty()
 
 
-## Adopts `img` as the reference: aspect-fit centered inside the canvas, opacity reset, visible.
-func set_from_image(img: Image, canvas_cells: int) -> void:
+## Adopts `img` as the reference: aspect-fit centered inside a `fit_cells`-side square, opacity
+## reset, visible. `fit_cells` is just a placement anchor the caller resolves (e.g. the doc's
+## tile_period if it has one) — this class stays doc-agnostic.
+func set_from_image(img: Image, fit_cells: int) -> void:
 	var png: PackedByteArray = img.save_png_to_buffer()
 	png_b64 = Marshalls.raw_to_base64(png)
 	texture = ImageTexture.create_from_image(img)
-	rect = _fit_rect(img.get_width(), img.get_height(), canvas_cells)
+	rect = _fit_rect(img.get_width(), img.get_height(), fit_cells)
 	opacity = DEFAULT_OPACITY
 	visible = true
 
@@ -60,11 +62,11 @@ func from_json(d: Dictionary) -> void:
 		texture = null
 
 
-## Largest rect that fits `w`x`h` inside the `canvas_cells` square without distortion, centered.
-static func _fit_rect(w: int, h: int, canvas_cells: int) -> Rect2:
-	if w <= 0 or h <= 0 or canvas_cells <= 0:
-		return Rect2(Vector2.ZERO, Vector2(canvas_cells, canvas_cells))
-	var scale: float = minf(float(canvas_cells) / float(w), float(canvas_cells) / float(h))
+## Largest rect that fits `w`x`h` inside the `fit_cells` square without distortion, centered.
+static func _fit_rect(w: int, h: int, fit_cells: int) -> Rect2:
+	if w <= 0 or h <= 0 or fit_cells <= 0:
+		return Rect2(Vector2.ZERO, Vector2(fit_cells, fit_cells))
+	var scale: float = minf(float(fit_cells) / float(w), float(fit_cells) / float(h))
 	var size_cells := Vector2(w, h) * scale
-	var pos := (Vector2(canvas_cells, canvas_cells) - size_cells) * 0.5
+	var pos := (Vector2(fit_cells, fit_cells) - size_cells) * 0.5
 	return Rect2(pos, size_cells)

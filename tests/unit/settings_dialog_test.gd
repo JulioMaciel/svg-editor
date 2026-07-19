@@ -7,7 +7,7 @@ func test_open_seeds_controls_without_emitting() -> void:
 	var d := SettingsDialog.new()
 	_mount(d)
 	var emitted := false
-	d.grid_cells_changed.connect(func(_v: int) -> void: emitted = true)
+	d.tile_period_changed.connect(func(_v: int) -> void: emitted = true)
 	d.px_per_cell_changed.connect(func(_v: int) -> void: emitted = true)
 	d.canvas_px_changed.connect(func(_v: int) -> void: emitted = true)
 	d.target_dir_changed.connect(func(_v: String) -> void: emitted = true)
@@ -16,7 +16,7 @@ func test_open_seeds_controls_without_emitting() -> void:
 	d.curved_faces_changed.connect(func(_v: bool) -> void: emitted = true)
 	d.open(48, 20, 32, "C:/some/dir", true, true, true)
 	assert_false(emitted)
-	assert_eq(int(d._grid_cells.value), 48)
+	assert_eq(int(d._tile_period.value), 48)
 	assert_eq(int(d._px_per_cell.value), 20)
 	assert_eq(int(d._canvas_px.value), 32)
 	assert_eq(d._target_dir.text, "C:/some/dir")
@@ -25,12 +25,12 @@ func test_open_seeds_controls_without_emitting() -> void:
 	assert_true(d._curved_faces.button_pressed)
 
 
-func test_grid_cells_change_emits_int() -> void:
+func test_tile_period_change_emits_int() -> void:
 	var d := SettingsDialog.new()
 	_mount(d)
 	var got: Array[int] = []
-	d.grid_cells_changed.connect(func(v: int) -> void: got.append(v))
-	d._on_grid_cells(64.0)
+	d.tile_period_changed.connect(func(v: int) -> void: got.append(v))
+	d._on_tile_period(64.0)
 	assert_eq(got, [64] as Array[int])
 
 
