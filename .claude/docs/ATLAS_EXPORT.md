@@ -9,9 +9,9 @@ PREVIEW_CRISP_EDGES.md`, which owns that side in depth.
 
 ## What it is
 
-Bakes every `.svgart` file under the projects dir (one drawing each — no per-file sub-selection; a
-project that used to be several canvases in one file is now that many sibling files sharing a
-filename prefix, see CLAUDE.md "Variants ... were tried and fully removed") and packs them into
+Bakes every asset in the `AssetStore` (one drawing each — no per-asset sub-selection; a project that
+used to be several canvases in one file now gets that many sibling store entries sharing a key
+prefix, see CLAUDE.md "Variants ... were tried and fully removed") and packs them into
 shared atlas pages + a JSON manifest, so the game renders with far fewer drawcalls than one texture
 per sprite. **This is now the one export path** (DEVLOG 2026-07-17 (16)) — the old flat per-file SVG
 export and the old flat-baked atlas mode (`CanvasBaker`, reusing `GamePreviewRenderer`'s
@@ -31,8 +31,8 @@ images, once for color images) instead of once.
 the document's own `AUTOSAVE_DELAY_SEC` since baking+packing+PNG-encoding every asset is heavier than
 a JSON write), marked dirty by the same `_mark_dirty()` every doc/library edit already calls
 alongside the document `Autosaver`. Its flush action, `_run_auto_export()`, calls
-`AtlasExportCoordinator.run_export(projects_dir) -> bool` — no selection argument, it always bakes
-every `.svgart` under the projects dir — and reflects the result on `StatusBar.set_export_status(ok)`
+`AtlasExportCoordinator.run_export(store) -> bool` — no selection argument, it always bakes every
+asset resident in the `AssetStore` — and reflects the result on `StatusBar.set_export_status(ok)`
 since there's no dialog result to look at anymore. `FILE_EXPORT` (Ctrl+E, relabeled "Export now") no
 longer opens anything; it forces `_export_saver.flush()` immediately, mirroring the existing
 Ctrl+S/`_save()` forced-flush pattern for the document. Page size and target dir — previously only
@@ -59,8 +59,8 @@ auto-suffixes and logs rather than silently overwriting; an item whose reserved 
 any page at all is skipped (never clipped/overflowed) and reported. `main/atlas_export_coordinator
 .gd` `AtlasExportCoordinator` is the batch pipeline coordinator (same downward-calls/upward-signals
 shape as `TextureWorkspace`/`BorderStylesController`) — the **first feature to load multiple
-`AssetDocument`s at once** (`DocumentIO.open` fresh per file under the projects dir, discarded after
-use), deliberately never touching the shell's active document — the whole run is re-triggered on a
+`AssetDocument`s at once** (`AssetStore.materialize` fresh per key, discarded after use), deliberately
+never touching the shell's active document — the whole run is re-triggered on a
 debounce instead (see "What it is" above), so there's no single "flush before export" moment to speak
 of anymore; the document's own `Autosaver` just happens to fire first in practice since its delay is
 shorter. Also folds in re-exporting the Textures marker-shader registry (`TextureExport.write`) on
@@ -77,17 +77,16 @@ Data (`documents/`):
   writes them as PNGs; called twice per batch now (SDF pass, color pass).
 
 Feature (`features/`):
-- `ProjectBrowser.list_all_files` — recursive-all variant of `list_tree` with no `expanded` param,
-  enumerating every `.svgart` file to export (the base `ProjectBrowser` is core, see
-  `../../CLAUDE.md`).
+- `AssetStore.all_keys`/`materialize` — enumerates every asset and builds a fresh `AssetDocument` per
+  key to export (the store itself is core, see `../../CLAUDE.md` "Single-file asset store").
 - `PolygonSdf`/`FaceBoundarySampler`/`GamePreviewRenderer.sdf_bake_dims` — what actually gets baked
   per file now; see `PREVIEW_CRISP_EDGES.md` in depth, not duplicated here.
 
 Coordinator (`main/`):
 - `AtlasExportCoordinator` — owns the one export pipeline; the first coordinator to load multiple
-  `AssetDocument`s at once, one per file under the projects dir, never touching the shell's own
-  active document. Held by `editor_shell.gd`, run off its debounced `_export_saver` (see "What it is"
-  above) instead of a dialog selection.
+  `AssetDocument`s at once, one per `AssetStore` key, never touching the shell's own active document.
+  Held by `editor_shell.gd`, run off its debounced `_export_saver` (see "What it is" above) instead of
+  a dialog selection.
 
 ## Related precedent this feature borrows from
 

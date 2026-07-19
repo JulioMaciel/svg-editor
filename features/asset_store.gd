@@ -1,0 +1,171 @@
+class_name AssetStore
+extends RefCounted
+## In-memory table of every asset in the single-file store (see AssetStoreIO for load/save),
+## replacing one-.svgart-file-per-asset (see CLAUDE.md "Single-file asset store"). Keyed by a
+## virtual "/"-separated path with no extension (e.g. "props/chair") — no folder is ever its own
+## entry; a folder is purely the set of "/" prefixes shared by the keys underneath it, derived on
+## the fly by list_tree. Each entry is a raw AssetDocument.to_json() dict; only the currently-open
+## asset is ever materialized into a live AssetDocument. Pure logic, no Settings/disk access.
+
+var _entries: Dictionary[String, Dictionary] = {}
+
+
+func has(key: String) -> bool:
+	return _entries.has(key)
+
+
+## True if `key` is a folder — i.e. some other key begins with "key/". A key can never be both a
+## stored asset and a folder at once (rename/has_folder both guard against creating that ambiguity).
+func has_folder(key: String) -> bool:
+	var prefix := key + "/"
+	for k in _entries:
+		if (k as String).begins_with(prefix):
+			return true
+	return false
+
+
+## Builds a live AssetDocument from a stored entry. Returns null if `key` isn't known.
+func materialize(key: String) -> AssetDocument:
+	if not _entries.has(key):
+		return null
+	var doc := AssetDocument.new()
+	doc.from_json(_entries[key])
+	return doc
+
+
+## Writes `doc`'s current state back into the store under `key` (creates or overwrites).
+func serialize(key: String, doc: AssetDocument) -> void:
+	_entries[key] = doc.to_json()
+
+
+func all_keys() -> Array[String]:
+	var out: Array[String] = []
+	for k in _entries:
+		out.append(k as String)
+	return out
+
+
+func size() -> int:
+	return _entries.size()
+
+
+## Returns a flat, display-ordered list of visible rows under the virtual root. Each entry:
+## { path:String, name:String, is_dir:bool, depth:int, has_children:bool }. Folders sort before
+## files at each level, both alphabetically. A folder's children only appear when
+## expanded.get(path, false) is true — same shape/contract the old disk-backed ProjectBrowser had.
+func list_tree(expanded: Dictionary) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	_walk("", expanded, -1, result)
+	return result
+
+
+func _walk(prefix: String, expanded: Dictionary, depth: int, result: Array[Dictionary]) -> void:
+	var dirs: Array[String] = []
+	var files: Array[String] = []
+	var seen_dirs: Dictionary = {}
+	for key in _entries:
+		var k := key as String
+		if not k.begins_with(prefix):
+			continue
+		var rest: String = k.substr(prefix.length())
+		var slash := rest.find("/")
+		if slash == -1:
+			files.append(rest)
+		else:
+			var dir_name := rest.substr(0, slash)
+			if not seen_dirs.has(dir_name):
+				seen_dirs[dir_name] = true
+				dirs.append(dir_name)
+	dirs.sort()
+	files.sort()
+	var row_depth := depth + 1
+	for d in dirs:
+		var full := prefix + d
+		result.append({
+			"path": full,
+			"name": d,
+			"is_dir": true,
+			"depth": row_depth,
+			"has_children": true,  # a derived folder always has at least one key under it
+		})
+		if expanded.get(full, false):
+			_walk(full + "/", expanded, row_depth, result)
+	for f in files:
+		result.append({
+			"path": prefix + f,
+			"name": f,
+			"is_dir": false,
+			"depth": row_depth,
+			"has_children": false,
+		})
+
+
+## Renames an asset (basename only, same parent) or, if `old_path` isn't a known key, every asset
+## under that folder prefix. Returns the new key/prefix on success, or "" on failure (name conflict
+## — checked for every affected key before any of them are actually renamed, so a collision never
+## leaves a partial rename behind).
+func rename(old_path: String, new_name: String) -> String:
+	if _entries.has(old_path):
+		var new_key := _join(old_path.get_base_dir(), new_name)
+		if old_path == new_key:
+			return old_path
+		if _entries.has(new_key) or has_folder(new_key):
+			return ""
+		_entries[new_key] = _entries[old_path]
+		_entries.erase(old_path)
+		return new_key
+
+	var prefix := old_path + "/"
+	var to_move: Array[String] = []
+	for k in _entries:
+		if (k as String).begins_with(prefix):
+			to_move.append(k)
+	if to_move.is_empty():
+		return ""  # not a known asset or folder
+
+	var new_prefix := _join(old_path.get_base_dir(), new_name) + "/"
+	if new_prefix == prefix:
+		return old_path
+	var new_folder_key := new_prefix.substr(0, new_prefix.length() - 1)
+	if _entries.has(new_folder_key):
+		return ""  # target folder name collides with an existing plain asset
+
+	var renamed: Dictionary[String, String] = {}
+	for k in to_move:
+		var moved := new_prefix + k.substr(prefix.length())
+		if _entries.has(moved):
+			return ""  # a target key already exists — bail before mutating anything
+		renamed[k] = moved
+	for k in to_move:
+		_entries[renamed[k]] = _entries[k]
+		_entries.erase(k)
+	return new_prefix.substr(0, new_prefix.length() - 1)
+
+
+## Deletes one asset, or (if `key` isn't a known asset) every asset under that folder prefix.
+## Returns true if anything was actually removed.
+func delete(key: String) -> bool:
+	if _entries.has(key):
+		_entries.erase(key)
+		return true
+	var prefix := key + "/"
+	var matched := false
+	for k in _entries.keys():
+		if (k as String).begins_with(prefix):
+			_entries.erase(k)
+			matched = true
+	return matched
+
+
+static func _join(parent: String, name: String) -> String:
+	return name if parent.is_empty() else parent + "/" + name
+
+
+func to_json() -> Dictionary:
+	return _entries.duplicate(true)
+
+
+func from_json(d: Dictionary) -> void:
+	_entries.clear()
+	for k in d:
+		_entries[k as String] = d[k] as Dictionary

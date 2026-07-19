@@ -1,9 +1,9 @@
 class_name AtlasExportCoordinator
 extends Node
 ## Owns the Atlas Export batch pipeline (SRP, same downward-calls/upward-signals shape as
-## TextureWorkspace/BorderStylesController): given every .svgart under the projects dir, loads each
-## file fresh via DocumentIO — never touching the shell's active document — bakes each one's face
-## geometry into an SDF + color control-texture pair (FaceBoundarySampler/PolygonSdf, the same
+## TextureWorkspace/BorderStylesController): given every asset in the in-memory AssetStore,
+## materializes each into a fresh AssetDocument — never touching the shell's own live document —
+## bakes each one's face geometry into an SDF + color control-texture pair (FaceBoundarySampler/PolygonSdf, the same
 ## analytic technique the Preview dock's Crisp toggle uses — see .claude/docs/PREVIEW_CRISP_EDGES.md),
 ## packs the results ONCE with AtlasPacker (pure geometry — both textures in a pair are always the
 ## same size, so one packing pass places both), composes/writes TWO parallel atlas page sets via
@@ -25,12 +25,12 @@ func setup(library: TextureLibrary) -> void:
 	_library = library
 
 
-## Bakes + packs + writes every .svgart under `projects_dir` into the atlas target dir. page_size/
-## target_dir are read straight from Settings — SettingsDialog is the only place they're edited now
-## (see CLAUDE.md "Atlas Export"). Called by editor_shell's debounced auto-export trigger on every
-## doc change, or immediately via the FILE_EXPORT shortcut's forced flush. Returns true on success —
-## editor_shell's Autosaver-driven trigger uses this to decide whether to retry.
-func run_export(projects_dir: String) -> bool:
+## Bakes + packs + writes every asset in `store` into the atlas target dir. page_size/target_dir are
+## read straight from Settings — SettingsDialog is the only place they're edited now (see CLAUDE.md
+## "Atlas Export"). Called by editor_shell's debounced auto-export trigger on every doc change, or
+## immediately via the FILE_EXPORT shortcut's forced flush. Returns true on success — editor_shell's
+## Autosaver-driven trigger uses this to decide whether to retry.
+func run_export(store: AssetStore) -> bool:
 	var page_size := Settings.get_int(SettingsKeys.SECTION_ATLAS, SettingsKeys.ATLAS_PAGE_SIZE, SettingsKeys.DEFAULT_ATLAS_PAGE_SIZE)
 	var target_dir := Settings.get_string(SettingsKeys.SECTION_ATLAS, SettingsKeys.ATLAS_TARGET_DIR, SettingsKeys.DEFAULT_ATLAS_TARGET_DIR)
 
@@ -40,10 +40,10 @@ func run_export(projects_dir: String) -> bool:
 	var entries: Dictionary[String, AtlasManifest.Entry] = {}
 	var used_names: Dictionary = {}  # asset name -> times seen, for collision auto-suffix
 
-	for path in ProjectBrowser.list_all_files(projects_dir):
-		var doc: AssetDocument = DocumentIO.open(path)
+	for key in store.all_keys():
+		var doc: AssetDocument = store.materialize(key)
 		if doc == null:
-			DebugLog.line("[atlas] failed to open %s" % path)
+			DebugLog.line("[atlas] failed to materialize %s" % key)
 			continue
 		var asset_name := _unique_asset_name(doc.name, used_names)
 		var bounds := ExportBounds.compute(doc)
@@ -58,7 +58,7 @@ func run_export(projects_dir: String) -> bool:
 		sdf_images[asset_name] = sdf_img
 		color_images[asset_name] = color_img
 		items.append(AtlasPacker.Item.new(asset_name, bake_w, bake_h))
-		entries[asset_name] = AtlasManifest.Entry.new(asset_name, path, 0, Rect2i())
+		entries[asset_name] = AtlasManifest.Entry.new(asset_name, key, 0, Rect2i())
 
 	if items.is_empty():
 		return true

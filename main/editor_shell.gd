@@ -35,12 +35,13 @@ const _BTN_TO_MODE: Dictionary[int, int] = {
 }
 
 var _doc: AssetDocument
+var _store: AssetStore  # every asset, resident in memory — see AssetStore/AssetStoreIO
 var _selection := SelectionModel.new()
 var _history := History.new()
 var _ctx := ToolContext.new()
 var _tools: ToolController
 var _active_layer: int = 0
-var _current_path := ""
+var _current_key := ""  # virtual key of the active asset in _store, e.g. "props/chair" (no extension)
 var _last_g_ms := -100000
 var _last_a_ms := -100000
 
@@ -109,6 +110,7 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_shortcuts.load()
 	_dispatch = _build_dispatch()
+	_load_store()
 	_setup_autosave()
 	_setup_textures()
 	_setup_borders()
@@ -541,8 +543,8 @@ func _build_file_bar() -> PanelContainer:
 	hb.add_child(VSeparator.new())
 
 	hb.add_child(_file_button("New", _new))
-	hb.add_child(_file_button("Open", _open))
-	hb.add_child(_file_button("Save As", _save_as))
+	hb.add_child(_file_button("Import", _open))
+	hb.add_child(_file_button("Save Copy", _save_as))
 
 	# Name + size sit together at the far right — the size chip reads the document's actual
 	# computed export bounds (see _update_title), never the filename, so the two can't silently
@@ -594,9 +596,9 @@ func _set_view(view: int) -> void:
 
 func _build_dialogs() -> void:
 	var proj_filter := PackedStringArray(["*.svgart ; SVG Editor project"])
-	_save_dialog = _make_file_dialog(FileDialog.FILE_MODE_SAVE_FILE, "Save project", proj_filter)
+	_save_dialog = _make_file_dialog(FileDialog.FILE_MODE_SAVE_FILE, "Save a copy", proj_filter)
 	_save_dialog.file_selected.connect(_on_save_path)
-	_open_dialog = _make_file_dialog(FileDialog.FILE_MODE_OPEN_FILE, "Open project", proj_filter)
+	_open_dialog = _make_file_dialog(FileDialog.FILE_MODE_OPEN_FILE, "Import .svgart file", proj_filter)
 	_open_dialog.file_selected.connect(_on_open_path)
 
 
@@ -698,6 +700,18 @@ func _on_preview_states_changed(states: Array[Dictionary]) -> void:
 	_request_preview()  # a row may have switched to a resolution scale not yet rendered
 
 
+## Loads the single asset store once at boot — every asset lives resident in memory from here on
+## (see AssetStore/AssetStoreIO). A missing file (first run, or before the one-time migration tool
+## has been run against a pre-existing per-file projects dir) is a valid empty store; a genuine
+## parse error just logs and starts empty too — there's nothing else to do this early at boot.
+func _load_store() -> void:
+	var loaded := AssetStoreIO.open(_store_path())
+	if loaded == null:
+		DebugLog.line("[io] asset store FAILED to parse %s -- starting empty" % _store_path())
+		loaded = AssetStore.new()
+	_store = loaded
+
+
 func _setup_autosave() -> void:
 	_doc_saver = Autosaver.new(_write_current, AUTOSAVE_DELAY_SEC)
 	add_child(_doc_saver)
@@ -713,26 +727,26 @@ func _mark_dirty() -> void:
 
 
 func _new_document() -> void:
-	_save()  # flush first — the outgoing doc may itself be an unwritten untitled that _unique_new_path must see
+	_save()  # flush first — the outgoing doc may itself be an unwritten untitled that _unique_key must see
 	var doc := AssetDocument.new()  # tile_period defaults to 0 (freeform/infinite) — no Settings seed
 	doc.px_per_cell = Settings.get_int(SettingsKeys.SECTION_GRID, SettingsKeys.GRID_PX_PER_CELL, SettingsKeys.DEFAULT_PX_PER_CELL)
 	doc.curved_faces = Settings.get_bool(SettingsKeys.SECTION_EXPORT, SettingsKeys.EXPORT_CURVED_FACES, SettingsKeys.DEFAULT_CURVED_FACES)
-	var path := _unique_new_path()
-	doc.name = path.get_file().get_basename()
-	_adopt_document(doc, path)
+	var key := _unique_key("untitled")
+	doc.name = key.get_file()
+	_adopt_document(doc, key)
 	DebugLog.line("[doc] new (tile_period=%d, %d px/cell)" % [_doc.tile_period, _doc.px_per_cell])
 
 
 ## Swaps the incoming document in as the active one — the shared reset used by _new_document and
 ## _do_open: flushes the outgoing doc's pending autosave first, then rebinds ctx/canvas and re-syncs
 ## history/selection/mirror and every panel.
-func _adopt_document(doc: AssetDocument, path: String) -> void:
+func _adopt_document(doc: AssetDocument, key: String) -> void:
 	_save()  # flush any pending autosave for the outgoing doc before it's replaced
 	_doc = doc
 	_ctx.doc = doc
 	_history.clear()
 	_selection.clear()
-	_current_path = path
+	_current_key = key
 	_doc_saver.dirty = false
 	_refresh_for_document()
 	_refresh_filesystem()
@@ -759,6 +773,9 @@ func _new() -> void:
 	_ensure_window_fits_ui()
 
 
+## Ctrl+O: imports an arbitrary standalone .svgart file (e.g. one produced by "Save a copy", or sent
+## by someone else) as a new entry in the store — the store itself has nothing left to "browse to,"
+## since every resident asset already shows in the FileSystem dock.
 func _open() -> void:
 	_open_dialog.current_dir = _projects_dir()
 	_open_dialog.popup_centered()
@@ -770,6 +787,9 @@ func _save() -> void:
 	_doc_saver.flush()
 
 
+## Ctrl+Shift+S: exports a standalone copy of the active asset to an arbitrary external .svgart file
+## — a one-way disk export (e.g. for backup/sharing), not a rename. Renaming the active asset itself
+## is the FileSystem dock's job now (inline rename on its row), same as any other entry.
 func _save_as() -> void:
 	_ensure_dir(_projects_dir())
 	_save_dialog.current_dir = _projects_dir()
@@ -778,57 +798,65 @@ func _save_as() -> void:
 
 
 func _on_save_path(path: String) -> void:
-	_current_path = path
-	_doc.name = path.get_file().get_basename()
-	_write_project(path)
-	_refresh_filesystem()
-
-
-func _on_open_path(path: String) -> void:
-	_do_open(path)
-
-
-func _write_project(path: String) -> bool:
 	var err := DocumentIO.save(_doc, path)
 	if err == OK:
-		_doc_saver.dirty = false
-		Settings.set_string(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_LAST_DOCUMENT, path)
-		_update_title()
-		DebugLog.line("[io] saved %s" % path)
+		DebugLog.line("[io] saved copy -> %s" % path)
 	else:
-		DebugLog.line("[io] save FAILED (%d) %s" % [err, path])
+		DebugLog.line("[io] save copy FAILED (%d) %s" % [err, path])
+
+
+## Imports `path` as a brand-new store entry (never overwrites an existing one) and switches to it.
+func _on_open_path(path: String) -> void:
+	var loaded := DocumentIO.open(path)
+	if loaded == null:
+		DebugLog.line("[io] import FAILED %s" % path)
+		return
+	var key := _unique_key(loaded.name if not loaded.name.is_empty() else "untitled")
+	_store.serialize(key, loaded)  # seed the entry now so it's in the FileSystem dock immediately
+	_adopt_document(loaded, key)
+	_mark_dirty()  # the imported entry still needs to land in the store file for real
+	Settings.set_string(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_LAST_DOCUMENT, key)
+	_ensure_window_fits_ui()
+	DebugLog.line("[io] imported %s -> %s" % [path, key])
+
+
+## _doc_saver's flush action — serializes the active doc into the store and writes the whole store.
+func _write_current() -> bool:
+	_store.serialize(_current_key, _doc)
+	_ensure_dir(_store_path().get_base_dir())
+	var err := AssetStoreIO.save(_store, _store_path())
+	if err == OK:
+		Settings.set_string(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_LAST_DOCUMENT, _current_key)
+		_update_title()
+		DebugLog.line("[io] saved %s" % _current_key)
+	else:
+		DebugLog.line("[io] save FAILED (%d) %s" % [err, _current_key])
 	return err == OK
 
 
-## _doc_saver's flush action — writes the document to its current path.
-func _write_current() -> bool:
-	_ensure_dir(_current_path.get_base_dir())
-	return _write_project(_current_path)
-
-
-## _export_saver's flush action — re-bakes + writes the atlas export for every project file, and
-## reflects success/failure on the status bar since there's no dialog result to look at anymore.
+## _export_saver's flush action — re-bakes + writes the atlas export for every asset in the store,
+## and reflects success/failure on the status bar since there's no dialog result to look at anymore.
 func _run_auto_export() -> bool:
-	var ok := _atlas_export.run_export(_projects_dir())
+	var ok := _atlas_export.run_export(_store)
 	_status.set_export_status(ok)
 	return ok
 
 
-func _do_open(path: String) -> void:
-	_save()  # flush first — `path` may be the currently open file, which must be read post-write
-	var loaded := DocumentIO.open(path)
+func _do_open(key: String) -> void:
+	_save()  # flush first — in case the outgoing doc has an edit still in its own debounce window
+	var loaded := _store.materialize(key)
 	if loaded == null:
-		DebugLog.line("[io] open FAILED %s" % path)
+		DebugLog.line("[io] open FAILED %s" % key)
 		return
-	_adopt_document(loaded, path)
-	Settings.set_string(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_LAST_DOCUMENT, path)
+	_adopt_document(loaded, key)
+	Settings.set_string(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_LAST_DOCUMENT, key)
 	_ensure_window_fits_ui()
-	DebugLog.line("[io] opened %s" % path)
+	DebugLog.line("[io] opened %s" % key)
 
 
 func _restore_last_document() -> void:
 	var last := Settings.get_string(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_LAST_DOCUMENT, "")
-	if not last.is_empty() and FileAccess.file_exists(last):
+	if not last.is_empty() and _store.has(last):
 		_do_open(last)
 
 
@@ -1661,32 +1689,38 @@ func _file_button(text: String, cb: Callable) -> Button:
 
 func _refresh_filesystem() -> void:
 	if _filesystem != null:
-		_filesystem.refresh(_projects_dir(), _current_path)
+		_filesystem.refresh(_store, _current_key)
 
 
 func _on_fs_rename(path: String, new_name: String) -> void:
-	var new_path := ProjectBrowser.rename(path, new_name)
-	if new_path.is_empty():
+	var new_key := _store.rename(path, new_name)
+	if new_key.is_empty():
 		DebugLog.line("[fs] rename FAILED %s -> %s" % [path, new_name])
 		_refresh_filesystem()
 		return
-	if path == _current_path:
-		_current_path = new_path
-		_doc.name = new_path.get_file().get_basename()
-		Settings.set_string(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_LAST_DOCUMENT, new_path)
+	if path == _current_key:
+		_current_key = new_key
+		_doc.name = new_key.get_file()
+		Settings.set_string(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_LAST_DOCUMENT, new_key)
 		_update_title()
-	DebugLog.line("[fs] renamed %s -> %s" % [path, new_path])
+	elif _current_key.begins_with(path + "/"):
+		# a folder containing the active asset was renamed — its key's prefix moved too
+		_current_key = new_key + _current_key.substr(path.length())
+		Settings.set_string(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_LAST_DOCUMENT, _current_key)
+	_mark_dirty()  # store keys changed — persist, and re-export under the new name(s)
+	DebugLog.line("[fs] renamed %s -> %s" % [path, new_key])
 	_refresh_filesystem()
 
 
-func _on_fs_delete(path: String) -> void:
-	var err := ProjectBrowser.delete(path)
-	if err != OK:
-		DebugLog.line("[fs] delete FAILED (%d) %s" % [err, path])
+func _on_fs_delete(key: String) -> void:
+	var deleted := _store.delete(key)
+	if not deleted:
+		DebugLog.line("[fs] delete FAILED %s" % key)
 		_refresh_filesystem()
 		return
-	DebugLog.line("[fs] deleted %s" % path)
-	if path == _current_path:
+	DebugLog.line("[fs] deleted %s" % key)
+	_mark_dirty()
+	if key == _current_key or _current_key.begins_with(key + "/"):
 		_new_document()  # calls _refresh_filesystem() itself
 	else:
 		_refresh_filesystem()
@@ -1696,20 +1730,22 @@ func _projects_dir() -> String:
 	return SettingsKeys.DEFAULT_PROJECTS_DIR
 
 
-## A new document needs a path immediately (autosave has nowhere to write otherwise) — find the first
-## free "untitled[-N].svgart" in the projects dir without touching disk yet (no file written until the
-## first edit actually triggers an autosave).
-func _unique_new_path() -> String:
-	var dir := _projects_dir()
+func _store_path() -> String:
+	return SettingsKeys.DEFAULT_STORE_PATH
+
+
+## A new/imported document needs a key immediately (autosave has nowhere to write otherwise) — find
+## the first free "base[-N]" not already in the store, without inserting an entry yet (nothing
+## persists until the first edit/import actually triggers a write).
+func _unique_key(base: String) -> String:
 	var n := 1
-	while FileAccess.file_exists(_untitled_path(dir, n)):
+	while _store.has(_numbered_key(base, n)) or _store.has_folder(_numbered_key(base, n)):
 		n += 1
-	return _untitled_path(dir, n)
+	return _numbered_key(base, n)
 
 
-func _untitled_path(dir: String, n: int) -> String:
-	var stem := "untitled" if n == 1 else "untitled-%d" % n
-	return dir.path_join(stem + "." + DocumentIO.EXTENSION)
+func _numbered_key(base: String, n: int) -> String:
+	return base if n == 1 else "%s-%d" % [base, n]
 
 
 func _target_dir() -> String:

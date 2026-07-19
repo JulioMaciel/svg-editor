@@ -15,7 +15,7 @@ const SECTION_BORDER := &"border"
 const SECTION_ATLAS := &"atlas"
 
 # --- editor -----------------------------------------------------------------
-const EDITOR_LAST_DOCUMENT := &"last_document"   # String — path of the last opened .svgart
+const EDITOR_LAST_DOCUMENT := &"last_document"   # String — store key of the last opened asset
 const EDITOR_ADD_SHAPE := &"add_shape"           # int (ShapeTypes.Type) — last shape picked for Add
 const EDITOR_CURVE_SNAP := &"curve_snap"         # bool — snap dragged handles to the grid
 const EDITOR_BORDER_STYLE := &"border_style"     # int — last border style id picked as active
@@ -61,6 +61,8 @@ const ATLAS_PAGE_SIZE := &"page_size"            # int — max square atlas page
 
 # --- Project defaults (not keys; convenience for getters) -------------------
 const DEFAULT_PROJECTS_DIR := "C:/Users/User/Documents/Godot/svg-editor/projects"
+## The single asset store file (see AssetStore/AssetStoreIO) — replaced one-.svgart-file-per-asset.
+const DEFAULT_STORE_PATH := "C:/Users/User/Documents/Godot/svg-editor/projects/library.svgartdb"
 const DEFAULT_PX_PER_CELL := 16
 const DEFAULT_PAINT_COLOR := Color(0.55, 0.7, 0.9, 1.0)
 const DEFAULT_CANVAS_CELL_PX := 24

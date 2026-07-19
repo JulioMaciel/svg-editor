@@ -1,0 +1,186 @@
+extends "res://tests/framework/test_case.gd"
+## Tests for AssetStore pure in-memory logic (list_tree, rename, delete, materialize/serialize).
+## No disk involved — see asset_store_io_test.gd for the save/load round-trip.
+
+
+func _make_store() -> AssetStore:
+	# a/
+	#   x
+	#   sub/
+	#     deep
+	# b
+	var s := AssetStore.new()
+	s.from_json({
+		"a/x": {},
+		"a/sub/deep": {},
+		"b": {},
+	})
+	return s
+
+
+func test_list_tree_flat_no_expansion() -> void:
+	var s := _make_store()
+	var rows := s.list_tree({})
+	# Without expansion: folders at depth 0, then files at depth 0; children of 'a' hidden.
+	assert_size(rows, 2)
+	assert_true(rows[0]["is_dir"])
+	assert_eq(rows[0]["name"], "a")
+	assert_eq(rows[0]["depth"], 0)
+	assert_true(rows[0]["has_children"])
+	assert_false(rows[1]["is_dir"])
+	assert_eq(rows[1]["name"], "b")
+	assert_eq(rows[1]["depth"], 0)
+
+
+func test_list_tree_expanded_dir() -> void:
+	var s := _make_store()
+	var rows := s.list_tree({"a": true})
+	# [a/(0), sub/(1), x(1), b(0)]
+	assert_size(rows, 4)
+	assert_eq(rows[0]["name"], "a")
+	assert_eq(rows[1]["name"], "sub")
+	assert_eq(rows[1]["depth"], 1)
+	assert_true(rows[1]["is_dir"])
+	assert_eq(rows[2]["name"], "x")
+	assert_eq(rows[2]["depth"], 1)
+	assert_eq(rows[3]["name"], "b")
+
+
+func test_list_tree_nested_expansion() -> void:
+	var s := _make_store()
+	var rows := s.list_tree({"a": true, "a/sub": true})
+	# [a/(0), sub/(1), deep(2), x(1), b(0)]
+	assert_size(rows, 5)
+	assert_eq(rows[2]["name"], "deep")
+	assert_eq(rows[2]["depth"], 2)
+
+
+func test_list_tree_empty_store() -> void:
+	var s := AssetStore.new()
+	assert_empty(s.list_tree({}))
+
+
+func test_all_keys_finds_every_asset() -> void:
+	var s := _make_store()
+	var keys := s.all_keys()
+	assert_size(keys, 3)
+	assert_has(keys, "a/x")
+	assert_has(keys, "a/sub/deep")
+	assert_has(keys, "b")
+
+
+func test_rename_file() -> void:
+	var s := _make_store()
+	var new_key := s.rename("b", "renamed")
+	assert_eq(new_key, "renamed")
+	assert_true(s.has("renamed"))
+	assert_false(s.has("b"))
+
+
+func test_rename_file_keeps_parent_folder() -> void:
+	var s := _make_store()
+	var new_key := s.rename("a/x", "y")
+	assert_eq(new_key, "a/y")
+	assert_true(s.has("a/y"))
+	assert_false(s.has("a/x"))
+
+
+func test_rename_file_conflict() -> void:
+	var s := AssetStore.new()
+	s.from_json({"a": {}, "b": {}})
+	var result := s.rename("a", "b")
+	assert_eq(result, "")
+	assert_true(s.has("a"))
+
+
+## A rename must never leave one key simultaneously a plain asset and (via another key's prefix) a
+## folder — renaming a file onto an existing folder's name is rejected just like a plain conflict.
+func test_rename_file_onto_existing_folder_name_is_rejected() -> void:
+	var s := _make_store()
+	var result := s.rename("a/x", "sub")  # "a/sub" is already a folder (from "a/sub/deep")
+	assert_eq(result, "")
+	assert_true(s.has("a/x"))
+
+
+## Same guard, the other direction: renaming a folder onto an existing plain asset's name.
+func test_rename_folder_onto_existing_file_name_is_rejected() -> void:
+	var s := AssetStore.new()
+	s.from_json({"a/x": {}, "b": {}})
+	var result := s.rename("a", "b")
+	assert_eq(result, "")
+	assert_true(s.has("a/x"))
+	assert_true(s.has("b"))
+
+
+func test_rename_same_name_noop() -> void:
+	var s := _make_store()
+	var result := s.rename("b", "b")
+	assert_eq(result, "b")
+	assert_true(s.has("b"))
+
+
+func test_rename_folder() -> void:
+	var s := _make_store()
+	var new_prefix := s.rename("a", "renamed")
+	assert_eq(new_prefix, "renamed")
+	assert_true(s.has("renamed/x"))
+	assert_true(s.has("renamed/sub/deep"))
+	assert_false(s.has("a/x"))
+	assert_false(s.has("a/sub/deep"))
+
+
+func test_rename_folder_conflict() -> void:
+	var s := AssetStore.new()
+	s.from_json({"a/x": {}, "b/x": {}})
+	var result := s.rename("a", "b")  # would collide: "b/x" already exists
+	assert_eq(result, "")
+	assert_true(s.has("a/x"))  # untouched — no partial rename
+
+
+func test_rename_unknown_key_returns_empty() -> void:
+	var s := _make_store()
+	assert_eq(s.rename("nope", "whatever"), "")
+
+
+func test_delete_file() -> void:
+	var s := _make_store()
+	assert_true(s.delete("b"))
+	assert_false(s.has("b"))
+
+
+func test_delete_folder_recursive() -> void:
+	var s := _make_store()
+	assert_true(s.delete("a"))
+	assert_false(s.has("a/x"))
+	assert_false(s.has("a/sub/deep"))
+	assert_true(s.has("b"))
+
+
+func test_delete_unknown_returns_false() -> void:
+	var s := _make_store()
+	assert_false(s.delete("nope"))
+
+
+func test_materialize_and_serialize_round_trip() -> void:
+	var s := AssetStore.new()
+	var doc := AssetDocument.new()
+	doc.name = "thing"
+	doc.vertices.add(Vector2i(1, 2))
+	s.serialize("thing", doc)
+	assert_true(s.has("thing"))
+	var loaded := s.materialize("thing")
+	assert_not_null(loaded)
+	assert_eq(loaded.name, "thing")
+	assert_eq(loaded.vertices.size(), 1)
+
+
+func test_materialize_unknown_key_returns_null() -> void:
+	var s := AssetStore.new()
+	assert_null(s.materialize("nope"))
+
+
+func test_size_and_has() -> void:
+	var s := _make_store()
+	assert_eq(s.size(), 3)
+	assert_true(s.has("b"))
+	assert_false(s.has("nope"))

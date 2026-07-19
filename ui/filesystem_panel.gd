@@ -1,10 +1,11 @@
 class_name FileSystemPanel
 extends VBoxContainer
-## Projects-dir browser dock: lists .svgart files and subfolders as custom-drawn rows with
-## expand/collapse, active-doc highlight, hover-trash delete, double-click inline rename, and a
-## right-click context menu (Open / Rename / Delete / Show in Explorer). Pure view — emits intent
-## signals; the shell mutates the filesystem and calls refresh(). "Show in Explorer" is a direct OS
-## action (no model coupling), handled entirely in-panel via OS.shell_show_in_file_manager.
+## Asset store browser dock: lists every asset in the AssetStore as custom-drawn rows (files) plus
+## their derived virtual folders, with expand/collapse, active-doc highlight, hover-trash delete,
+## double-click inline rename, and a right-click context menu (Open / Rename / Delete). Pure view —
+## emits intent signals; the shell mutates the store and calls refresh(). `path` throughout this
+## file is a virtual store key (e.g. "props/chair"), not a real filesystem path — the panel doesn't
+## know or care that there's no file behind it.
 
 signal open_requested(path: String)
 signal new_requested
@@ -14,13 +15,13 @@ signal delete_requested(path: String)
 
 var _list := VBoxContainer.new()
 var _popup: PopupMenu
-var _expanded: Dictionary = {}  # dir path -> true (expanded)
+var _expanded: Dictionary = {}  # folder key -> true (expanded)
 var _active_path := ""
-var _root := ""
+var _store: AssetStore
 var _ctx_row: _Row
 var _ctx_path := ""
 
-enum _MenuId { OPEN = 0, RENAME = 1, DELETE = 2, SHOW_IN_EXPLORER = 3 }
+enum _MenuId { OPEN = 0, RENAME = 1, DELETE = 2 }
 
 
 func _ready() -> void:
@@ -57,13 +58,13 @@ func _ready() -> void:
 	add_child(_popup)
 
 
-## Rebuilds the row list. Call after any filesystem change or active-doc switch.
-func refresh(root: String, active_path: String) -> void:
-	_root = root
+## Rebuilds the row list. Call after any store change or active-doc switch.
+func refresh(store: AssetStore, active_path: String) -> void:
+	_store = store
 	_active_path = active_path
 	for child in _list.get_children():
 		child.queue_free()
-	var entries := ProjectBrowser.list_tree(root, _expanded)
+	var entries := _store.list_tree(_expanded)
 	for e: Dictionary in entries:
 		_list.add_child(_make_row(e))
 
@@ -95,7 +96,7 @@ func _on_row_pressed(row: _Row) -> void:
 			_expanded.erase(path)
 		else:
 			_expanded[path] = true
-		refresh(_root, _active_path)
+		refresh(_store, _active_path)
 	else:
 		open_requested.emit(row._path)
 
@@ -108,8 +109,6 @@ func _on_context(row: _Row, screen_pos: Vector2) -> void:
 		_popup.add_item("Open", _MenuId.OPEN)
 	_popup.add_item("Rename", _MenuId.RENAME)
 	_popup.add_item("Delete", _MenuId.DELETE)
-	_popup.add_separator()
-	_popup.add_item("Show in Explorer", _MenuId.SHOW_IN_EXPLORER)
 	_popup.position = Vector2i(screen_pos)
 	_popup.popup()
 
@@ -123,8 +122,6 @@ func _on_popup_action(id: int) -> void:
 				_ctx_row.begin_rename()
 		_MenuId.DELETE:
 			delete_requested.emit(_ctx_path)
-		_MenuId.SHOW_IN_EXPLORER:
-			OS.shell_show_in_file_manager(ProjectSettings.globalize_path(_ctx_path))
 
 
 ## One file/folder row: custom-drawn glyph + expand/collapse chevron + right-click context on top

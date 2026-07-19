@@ -94,9 +94,9 @@ static func defaults() -> Dictionary[StringName, PackedInt32Array]:
 static func label(action: StringName) -> String:
 	match action:
 		FILE_NEW: return "New document"
-		FILE_OPEN: return "Open project"
+		FILE_OPEN: return "Import .svgart file"
 		FILE_SAVE: return "Save"
-		FILE_SAVE_AS: return "Save As"
+		FILE_SAVE_AS: return "Save a copy"
 		FILE_EXPORT: return "Export now"
 		EDIT_UNDO: return "Undo"
 		EDIT_REDO: return "Redo"

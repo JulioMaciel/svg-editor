@@ -5,6 +5,76 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-19 (28) — Single-file asset store: retired one-.svgart-file-per-asset
+
+Second half of the same conversation that shipped (27) — user's follow-up premise: separate `.svgart`
+files per asset don't earn their keep either, given assets are already edited one at a time through
+the FileSystem dock rather than as loose OS files. Explicitly scoped to **storage format only** after
+discussion: each asset stays a fully independent drawing, no shared palette, no composite/glued
+geometry — deliberately narrower than "Variants" (multi-canvas-per-file + shared palette + composite
+outputs), tried and reverted the same week (DEVLOG 2026-07-18, entries around (18)-(21)) specifically
+because merged/shared geometry across assets was the wrong model. This ships anyway because it's a
+different axis entirely: *where the bytes live on disk*, not *what an asset is allowed to reference*.
+
+New: `features/asset_store.gd` (`AssetStore`) — in-memory `Dictionary[String, Dictionary]` keyed by a
+virtual `/`-separated path with no extension (`"props/chair"`), each entry a raw
+`AssetDocument.to_json()` blob. No folder is ever its own entry — purely derived from `/` prefixes
+shared by the keys underneath, via `list_tree` (same `{path,name,is_dir,depth,has_children}` row
+shape `ProjectBrowser.list_tree` used, so `FileSystemPanel` needed almost no changes beyond its
+`refresh()` signature). `rename`/`delete` take either a real key or a folder prefix (bulk). Both guard
+against a rename creating a key that's simultaneously a plain asset *and* (via another key's prefix)
+a folder — a real ambiguity in a from-scratch derived-tree model, caught and rejected as a conflict
+just like a straight name collision (`has_folder`, exercised in `asset_store_test.gd`).
+`documents/asset_store_io.gd` (`AssetStoreIO`) is the file-IO half, mirroring `DocumentIO`'s
+save/open shape — one JSON container `{format_version, assets}`, `.svgartdb` extension,
+`SettingsKeys.DEFAULT_STORE_PATH`.
+
+`ProjectBrowser` and its test are deleted outright — fully superseded, no dual-path left anywhere.
+`DocumentIO` is **not** retired: every store entry is still exactly the JSON shape a lone `.svgart`
+file always was, and `DocumentIO` is still used by two things — the one-time migration tool
+(`tools/migrate_projects_to_store.gd`, a headless `--script`, mirrors `tools/export_game_assets.gd`'s
+self-contained style rather than depending on `ProjectBrowser`; non-destructive, leaves original files
+on disk, and skips any key already present in the store so it's safe to re-run) — and "Save a copy"
+(below).
+
+`editor_shell.gd`: `_store: AssetStore` loads once at boot (`_load_store`, a missing file is a valid
+empty first-run state). `_current_path` renamed `_current_key` throughout — a virtual key, not a real
+path. `_write_current` (the doc `Autosaver`'s flush action) now serializes the active doc into the
+store and writes the *whole store* via `AssetStoreIO.save`, instead of one `DocumentIO.save` per
+file. `_do_open`/`_adopt_document` no longer read a separate file from disk on switch — the incoming
+asset is already resident in memory; only a genuinely dirty outgoing doc still triggers the normal
+debounced disk write. `_atlas_export.run_export` now takes the `AssetStore` directly instead of a
+projects-dir path, materializing each key fresh (same "never touches the shell's own active doc"
+guarantee as before, just from memory instead of `DocumentIO.open`).
+
+Two file actions got renamed rather than deleted, since their old shape (pick an arbitrary external
+path via `FileDialog`) stopped meaning what it used to the moment identity became a store key instead
+of a path: **"Save As" → "Save a copy"** (`Ctrl+Shift+S` unchanged) — exports the active asset to an
+arbitrary external `.svgart` file via `DocumentIO.save`, but no longer rebases `_current_key` or
+renames anything; renaming the active asset is the FileSystem dock's job now (inline rename on its
+row, same as any other entry). **"Open" → "Import .svgart file…"** (`Ctrl+O` unchanged) — imports an
+arbitrary external `.svgart` file as a brand-new store entry via `DocumentIO.open`, for pulling in a
+stray file (e.g. one produced by "Save a copy", or sent by someone else); there's nothing left to
+"browse to" for opening an *existing* asset, since every resident one already shows in the dock.
+"Show in Explorer" is gone from the dock's context menu — no more per-asset file to reveal.
+
+One real operational consequence, called out explicitly rather than papered over: existing assets
+(`tree.svgart`, `rock.svgart`, `terrain.svgart`, etc.) are invisible to the live app the moment this
+ships, until the migration tool is actually run once against the pre-existing `projects/` dir — ran
+it as part of this same change (see gate below), non-destructively, so the originals are still on
+disk as a backup.
+
+Updated: `CLAUDE.md` (new "Single-file asset store" standing decision, Architecture map's
+`features/`/`documents/` entries, the top-of-file project blurb — also fixed its already-stale "SVG
+export" claim while in there, see (27)), `.claude/docs/ATLAS_EXPORT.md` (asset-store-sourced
+iteration instead of projects-dir enumeration). New tests: `asset_store_test.gd`,
+`asset_store_io_test.gd`. Deleted: `project_browser_test.gd`.
+
+Gate: parse check clean · full suite green · migration tool run against the real projects dir · EXE
+rebuilt.
+
+---
+
 ## 2026-07-18 (27) — Autonomous atlas export: killed the manual "Export" dialog
 
 User's premise: manually re-opening the Atlas Export dialog and re-picking files every time an asset
