@@ -83,6 +83,56 @@ func test_corner_handle_resize_respects_one_cell_floor() -> void:
 	assert_eq(doc.mirror_region, Rect2i(9, 9, 1, 1))   # clamped against the fixed bottom-right anchor
 
 
+func test_resize_updates_canvas_region_preview_live_before_release() -> void:
+	# Regression: the rectangle guide + resize handles are drawn from CanvasView's own cached
+	# region, not doc.mirror_region directly -- a live drag must push to that cache too, or the
+	# guide freezes at the pre-drag position for the whole gesture.
+	var s := _setup()
+	var tool: MirrorRegionTool = s["tool"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	tool.on_pressed(Vector2i(0, 0), false)
+	tool.on_dragged(Vector2i(10, 10))
+	tool.on_released(Vector2i(10, 10))   # region = (0,0,10,10)
+	# In the real app editor_shell._sync_mirror_ui() pushes doc.mirror_region to the canvas cache
+	# on every model_changed -- nothing listens for that signal in this isolated test, so simulate
+	# it once here (same pattern other tests use to simulate the shell's post-commit mirror pass).
+	canvas.set_mirror_region(true, true, doc.mirror_region)
+	canvas.set_cursor_for_test(_screen_for(Vector2(10.0, 10.0)))   # bottom-right corner handle
+	tool.on_pressed(Vector2i(10, 10), false)
+	canvas.set_cursor_for_test(_screen_for(Vector2(14.0, 16.0)))
+	tool.on_dragged(Vector2i(14, 16))   # mid-drag -- no on_released yet
+	assert_eq(doc.mirror_region, Rect2i(0, 0, 14, 16))
+	assert_eq(canvas.view_mirror_region(), Rect2i(0, 0, 14, 16))   # cache already tracks it live
+
+
+func test_resize_defers_topology_recompute_until_release() -> void:
+	# Regression: mirror_across_axis (a full wipe+rebuild, expensive on real documents) must not
+	# rerun on every drag tick -- only the rect/handles/dimming preview is live; the document's
+	# actual slave geometry is only recomputed once, on release.
+	var s := _setup()
+	var tool: MirrorRegionTool = s["tool"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	var layer := doc.layers.order()[0]
+	tool.on_pressed(Vector2i(0, 0), false)
+	tool.on_dragged(Vector2i(4, 4))
+	tool.on_released(Vector2i(4, 4))   # region (0,0,4,4) -- no geometry inside it yet
+	var v0 := doc.vertices.add(Vector2i(2, 8))   # outside the region for now
+	var v1 := doc.vertices.add(Vector2i(2, 6))
+	doc.edges.add(v0, v1, layer, Color.BLACK, 1)
+	var count_before := doc.vertices.size()
+	canvas.set_cursor_for_test(_screen_for(Vector2(4.0, 4.0)))   # bottom-right handle
+	tool.on_pressed(Vector2i(4, 4), false)
+	canvas.set_cursor_for_test(_screen_for(Vector2(10.0, 10.0)))   # grow the region to include v0/v1
+	tool.on_dragged(Vector2i(10, 10))
+	assert_eq(doc.mirror_region, Rect2i(0, 0, 10, 10))
+	assert_eq(doc.vertices.size(), count_before)   # mid-drag -- no re-mirror ran yet
+	tool.on_released(Vector2i(10, 10))
+	TopologyOps.mirror_across_axis(doc, true, doc.mirror_region)   # simulates editor_shell's post-release pass
+	assert_gt(doc.vertices.size(), count_before)   # now the grown region actually picks them up
+
+
 func test_edge_midpoint_handle_resizes_one_axis_only() -> void:
 	var s := _setup()
 	var tool: MirrorRegionTool = s["tool"]

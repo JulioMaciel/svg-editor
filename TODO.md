@@ -3,6 +3,18 @@
 Not started until explicitly discussed and planned. See `CLAUDE.md` for standing decisions and
 `DEVLOG.md` for shipped history.
 
+- **O(1) reverse-index lookups on VertexStore/EdgeStore/FaceStore.** `VertexStore.find_at`,
+  `EdgeStore.using_vertex`/`find_between`, `FaceStore.using_vertex` are all linear scans today — cheap
+  for a single edit, but `TopologyOps.mirror_across_axis` calls them repeatedly per pass and runs on
+  every motion event during a live-mirror drag (`ToolContext.emit_live_change()`), making it
+  O(n²)-ish on real documents. `MirrorRegionTool`'s resize/move drags were changed (2026-07-19 (32))
+  to skip live re-mirroring entirely rather than fix this at the root — ordinary vertex/handle drags
+  under Mirror mode still pay the same per-tick cost and would benefit equally. Would need a
+  `Dictionary[Vector2i, int]` position→id index on `VertexStore` and vertex→touching-ids reverse
+  indices on `EdgeStore`/`FaceStore`, kept in sync in every mutator (`add`/`add_with_id`/`remove`/
+  `set_pos`, plus wherever an edge's `.a`/`.b` gets reassigned after creation) — real but contained
+  work, higher risk than the deferred-recompute workaround since it touches every mutation path
+  across all three stores.
 - **Mirror gradient geometry.** Mirror mode (see `CLAUDE.md` "Mirror mode") never mirrors a face's
   `FaceGradient` axis/stops — `mirror_across_axis` only copies a face's flat `fill` to its slave
   twin, so a gradient painted on a master-side face doesn't reflect onto the slave. Would need

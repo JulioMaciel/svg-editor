@@ -146,8 +146,22 @@ func _end_gesture() -> void:
 	_grab = -1
 
 
-## Writes `region` to the document and re-mirrors live (lazy undo-open on the first actual change,
-## same convention as EditTool's drag/handle gestures — a click that doesn't move costs no undo step).
+## Writes `region` to the document (lazy undo-open on the first actual change, same convention as
+## EditTool's drag/handle gestures — a click that doesn't move costs no undo step) and pushes it
+## straight to the canvas's own cache (same call editor_shell._sync_mirror_ui() makes on commit) so
+## the rectangle guide + resize handles — and every existing entity's slave/master dimming, which
+## reads that same cache — track the drag live.
+##
+## Deliberately does NOT call ctx.emit_live_change() here, unlike EditTool's vertex/handle drags:
+## TopologyOps.mirror_across_axis is a full wipe+rebuild of the region's slave geometry, and its
+## underlying VertexStore/EdgeStore/FaceStore lookups (find_at/using_vertex/find_between) are linear
+## scans — cheap for one drag tick of a small selection, but resizing/moving the region can flip
+## classification for a large swath of the document every single motion event, which measurably
+## lagged on real assets. The slave geometry itself just stays as it was for the duration of the
+## drag (dimming still previews correctly against the live region bounds; existing slave leftovers
+## outside the new bounds may show briefly undimmed until commit) — the one real mirror pass runs
+## once on release, via the normal end_change() -> _after_model_change() -> _apply_mirror_if_on()
+## path, same as every other discrete edit.
 func _apply_live(region: Rect2i) -> void:
 	if region == ctx.doc.mirror_region:
 		return
@@ -155,7 +169,8 @@ func _apply_live(region: Rect2i) -> void:
 		ctx.begin_change()
 		_change_open = true
 	ctx.doc.mirror_region = region
-	ctx.emit_live_change()
+	if ctx.canvas != null:
+		ctx.canvas.set_mirror_region(ctx.doc.mirror_active(), true, ctx.doc.mirror_region)
 
 
 ## The 8 handle points (world/fractional grid space) for `region`, clockwise from top-left —

@@ -245,15 +245,29 @@ the shared game-facing atlas by Atlas Export (`AtlasExportCoordinator`, the one 
   even, so `TopologyOps._mirror_cell`/`_is_slave`/`clamp_delta_to_master` do exact integer-doubled
   comparisons — no float axis, even though the true midline can land on a half-cell (only the on-
   canvas guide line, in `CanvasView._draw_mirror_region`, uses the float midline, purely cosmetic).
-  **Live during drags, not just on commit**: `ToolContext.emit_live_change()` is the mid-drag
-  counterpart of `end_change()` — re-mirrors before `doc.emit_changed()` — so `EditTool`'s vertex/
-  handle drags, insert-on-edge, and `MirrorRegionTool`'s own resize/move drags call it instead of a
+  **Live during vertex/handle drags, but NOT during a region resize/move**: `ToolContext
+  .emit_live_change()` is the mid-drag counterpart of `end_change()` — re-mirrors before
+  `doc.emit_changed()` — so `EditTool`'s vertex/handle drags and insert-on-edge call it instead of a
   bare `emit_changed()`. It reads `doc.mirror_region` **directly**, not a cached `ToolContext
-  .mirror_region`, specifically so a live region resize/move never re-mirrors against stale pre-drag
-  bounds (the cache only refreshes on `_after_model_change`, which doesn't fire mid-drag — a hazard
-  that didn't exist under the old fixed axis, since it never moved). Went through a ToolContext hook
-  rather than a `doc.changed` listener specifically to dodge a reentrancy guard: the hook only ever
-  fires once per motion event, by construction.
+  .mirror_region`, so it never re-mirrors against stale pre-drag bounds. Went through a ToolContext
+  hook rather than a `doc.changed` listener specifically to dodge a reentrancy guard: the hook only
+  ever fires once per motion event, by construction. **`MirrorRegionTool`'s own resize/move drags
+  deliberately do NOT call it** (`_apply_live()` in `features/mirror_region_tool.gd`, 2026-07-19 perf
+  fix) — `mirror_across_axis` is a full wipe+rebuild whose underlying `VertexStore.find_at`/
+  `EdgeStore.using_vertex`/`find_between`/`FaceStore.using_vertex` are all linear scans (no reverse
+  index), and a resize/move can flip classification for a large swath of the document on every single
+  motion event — measurably laggy on real assets (user-reported). Instead, `_apply_live()` only
+  writes `doc.mirror_region` and pushes it to `CanvasView`'s own region cache directly (`canvas
+  .set_mirror_region(...)`, the same call `editor_shell._sync_mirror_ui()` makes on commit) — cheap,
+  since the rectangle guide/handles and every existing entity's slave/master dimming (`view_is_slave`)
+  all read that same cache, so they still preview live against the dragged bounds. The actual slave
+  geometry itself doesn't move/appear/disappear until release, where the normal `end_change()` ->
+  `_after_model_change()` -> `_apply_mirror_if_on()` path runs the one real mirror pass. A narrower,
+  lower-risk fix than adding real O(1) indices to the stores (considered, deferred — would also speed
+  up ordinary vertex-drag live-mirroring, not just this gesture, but touches every mutator across all
+  three stores). See DEVLOG.md 2026-07-19 for the fix; before this, the rectangle guide itself was
+  *also* stale mid-drag — `_apply_live()` didn't push to the canvas cache at all, so the whole region
+  visibly froze at its pre-drag position for the duration of any resize/move (fixed in the same pass).
   **Slave half is read-only and dimmed**: `TopologyOps.is_slave_vertex`/`_edge`/`_face` classify (a
   vertex is slave only if it's *inside the region* **and** strictly past the midline — outside the
   region entirely is neither master nor slave, i.e. ordinary geometry, which is what "master" means

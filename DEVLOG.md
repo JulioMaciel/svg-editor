@@ -5,6 +5,37 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-19 (32) — Fixed frozen rectangle guide + laggy region resize/move
+
+User report: resizing the Mirror region was noticeably delayed, and the rectangle didn't visibly
+track the drag at all. Two separate, real bugs, both in `MirrorRegionTool._apply_live()`:
+
+1. **Frozen guide** — `CanvasView._draw_mirror_region()`/`_draw_mirror_region_handles()` draw from
+   `CanvasView`'s own cached `_mirror_region`, not `doc.mirror_region` directly. That cache is
+   normally refreshed by `editor_shell._sync_mirror_ui()`, itself only called from
+   `_after_model_change()` — which only fires on `ctx.model_changed`, i.e. `end_change()`, not the
+   mid-drag `emit_live_change()`. So every resize/move tick updated the document's region correctly
+   but never told the canvas — the guide + handles sat frozen at the pre-drag position for the whole
+   gesture, only snapping to the real position on release. Fix: `_apply_live()` now also calls
+   `ctx.canvas.set_mirror_region(...)` directly on every tick.
+
+2. **Lag** — traced to `TopologyOps.mirror_across_axis` (called every motion event via
+   `ctx.emit_live_change()`, same as any live drag) doing a full wipe+rebuild of the region's slave
+   geometry, and its underlying store queries (`VertexStore.find_at`, `EdgeStore.using_vertex`/
+   `find_between`, `FaceStore.using_vertex`) all being O(n) linear scans with no reverse index —
+   effectively O(n²)-ish work per motion event on a document with real geometry. Pre-existing in the
+   stores (same cost applies to any live-mirror vertex drag), just newly stressed hard by a gesture
+   whose bounds can flip classification for a big chunk of the document every frame. Presented two
+   fix options: add real O(1) indices to the stores (bigger, fixes it project-wide) or stop
+   recomputing mirror geometry live during resize/move specifically (smaller, lower-risk). User chose
+   the latter. `_apply_live()` no longer calls `emit_live_change()` at all — only the cheap parts
+   stay live (rect guide/handles, and every existing entity's slave/master dimming, since
+   `view_is_slave` reads the same now-live-updated canvas cache); the actual slave-geometry
+   wipe+rebuild runs once, on release, through the normal `end_change()` path. Trade-off: slave
+   geometry doesn't visibly grow/shrink/move mid-drag anymore, only the guide + dimming preview does
+   — accepted explicitly. The store-indexing fix stays a candidate follow-up if live-mirror
+   performance becomes a problem for ordinary vertex drags too, see `TODO.md`.
+
 ## 2026-07-19 (31) — Merged the two Mirror toolbar buttons into one; dropped the on/off flag
 
 User feedback on (29)/(30): two separate Mirror controls (a persistent on/off toggle, key `M`; a
