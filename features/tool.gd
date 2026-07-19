@@ -51,3 +51,9 @@ func on_hover(_cell: Vector2i) -> void:
 ## Right-click (e.g. dissolve a vertex in Vertex mode).
 func on_secondary(_cell: Vector2i) -> void:
 	pass
+
+
+## Mouse wheel while the active tool wants scroll instead of canvas zoom (e.g. AddShapeTool
+## resizing its preview). delta = +1 for wheel up, -1 for wheel down.
+func on_scroll(_delta: int) -> void:
+	pass

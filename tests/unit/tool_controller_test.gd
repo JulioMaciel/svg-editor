@@ -1,4 +1,4 @@
-extends "res://tests/framework/test_case.gd"
+extends "res://tests/framework/node_test_case.gd"
 ## ToolController: set_active/set_edit_mode routing, and specifically that switching back to an
 ## edit mode after deactivate_all() (e.g. the app's off-by-default boot state, or Esc's "return to
 ## no tool" step) doesn't crash on the null _active it leaves behind.
@@ -37,3 +37,33 @@ func test_set_active_switches_between_edit_and_mirror_region() -> void:
 	tc.set_edit_mode(EditTool.Mode.EDGE)  # switching back to a mode leaves Region inactive
 	assert_eq(tc.active_id(), ToolController.Id.EDIT)
 	assert_eq(tc.edit_mode(), EditTool.Mode.EDGE)
+
+
+## connect_canvas wires CanvasView.pointer_scrolled through to the active tool's on_scroll — here
+## AddShapeTool, resizing its preview/placement half-extent (see add_shape_tool_test.gd for the
+## unit-level behavior; this proves the signal actually reaches it through the real routing).
+func test_pointer_scrolled_routes_to_active_tool_via_connect_canvas() -> void:
+	var doc := AssetDocument.new()
+	doc.tile_period = 32
+	var sel := SelectionModel.new()
+	var canvas := CanvasView.new()
+	_mount(canvas)
+	canvas.set_document(doc)
+	canvas.set_selection(sel)
+	var ctx := ToolContext.new()
+	ctx.doc = doc
+	ctx.selection = sel
+	ctx.canvas = canvas
+	ctx.history = History.new()
+	ctx.active_layer = doc.layers.order()[0]
+	var tc := ToolController.new(ctx)
+	tc.connect_canvas(canvas)
+	tc.set_active(ToolController.Id.ADD)
+	canvas.pointer_scrolled.emit(3)  # half 4 -> 7, routed through ToolController._on_scrolled
+	tc.add_tool().on_pressed(Vector2i(8, 8), false)
+	var xs: Array = []
+	for id in doc.vertices.ids():
+		xs.append(doc.vertices.get_pos(id).x)
+	xs.sort()
+	assert_eq(xs[0], 1)
+	assert_eq(xs[xs.size() - 1], 15)

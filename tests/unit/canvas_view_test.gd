@@ -36,6 +36,42 @@ func test_set_zoom_is_direct_and_clamped() -> void:
 	assert_eq(c.get_zoom(), 0.2)  # MIN_ZOOM
 
 
+func test_wheel_zooms_when_no_shape_preview() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())
+	var scrolled := [false]
+	c.pointer_scrolled.connect(func(_d: int) -> void: scrolled[0] = true)
+	var mb := InputEventMouseButton.new()
+	mb.button_index = MOUSE_BUTTON_WHEEL_UP
+	mb.pressed = true
+	mb.position = Vector2(50, 50)
+	var before := c.get_zoom()
+	c._handle_button(mb)
+	assert_gt(c.get_zoom(), before)
+	assert_false(scrolled[0])
+
+
+func test_wheel_emits_pointer_scrolled_when_shape_preview_active() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())
+	c.set_shape_preview([Vector2i(0, 0), Vector2i(1, 0), Vector2i(1, 1), Vector2i(0, 1)])
+	var deltas: Array[int] = []
+	c.pointer_scrolled.connect(func(d: int) -> void: deltas.append(d))
+	var before := c.get_zoom()
+	var up := InputEventMouseButton.new()
+	up.button_index = MOUSE_BUTTON_WHEEL_UP
+	up.pressed = true
+	c._handle_button(up)
+	var down := InputEventMouseButton.new()
+	down.button_index = MOUSE_BUTTON_WHEEL_DOWN
+	down.pressed = true
+	c._handle_button(down)
+	assert_eq(deltas, [1, -1])
+	assert_eq(c.get_zoom(), before)  # zoom untouched while previewing
+
+
 func test_center_pan_centers_grid_in_host_size() -> void:
 	var c := CanvasView.new()
 	_mount(c)

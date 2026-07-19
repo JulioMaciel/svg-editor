@@ -101,3 +101,61 @@ func test_set_shape_type_refreshes_preview() -> void:
 	add.activate()  # square preview at the cursor
 	add.set_shape_type(ShapeTypes.Type.TRIANGLE)
 	assert_true(canvas.has_shape_preview())
+
+
+func _placed_x_extent(doc: AssetDocument) -> Array:
+	var xs: Array = []
+	for id in doc.vertices.ids():
+		xs.append(doc.vertices.get_pos(id).x)
+	xs.sort()
+	return [xs[0], xs[xs.size() - 1]]
+
+
+func test_scroll_resizes_preview_and_placed_shape() -> void:
+	var s := _setup()
+	var add: AddShapeTool = s["add"]
+	var doc: AssetDocument = s["doc"]
+	add.activate()
+	add.on_scroll(3)  # DEFAULT_HALF(4) + 3 = half 7
+	add.on_pressed(Vector2i(8, 8), false)
+	var ext := _placed_x_extent(doc)
+	assert_eq(ext[0], 1)   # 8 - 7
+	assert_eq(ext[1], 15)  # 8 + 7
+
+
+func test_scroll_clamps_to_min_one() -> void:
+	var s := _setup()
+	var add: AddShapeTool = s["add"]
+	var doc: AssetDocument = s["doc"]
+	add.activate()
+	add.on_scroll(-100)
+	add.on_pressed(Vector2i(8, 8), false)
+	var ext := _placed_x_extent(doc)
+	assert_eq(ext[0], 7)  # 8 - 1
+	assert_eq(ext[1], 9)  # 8 + 1
+
+
+func test_scroll_clamps_to_max_half() -> void:
+	var s := _setup()
+	var add: AddShapeTool = s["add"]
+	var doc: AssetDocument = s["doc"]
+	add.activate()
+	add.on_scroll(1000)
+	add.on_pressed(Vector2i(16, 16), false)
+	var ext := _placed_x_extent(doc)
+	assert_eq(ext[0], 0)   # 16 - 64, clamped by tile_period=32 to 0
+	assert_eq(ext[1], 32)  # 16 + 64, clamped to 32
+
+
+func test_deactivate_resets_half_to_default() -> void:
+	var s := _setup()
+	var add: AddShapeTool = s["add"]
+	var doc: AssetDocument = s["doc"]
+	add.activate()
+	add.on_scroll(10)
+	add.deactivate()
+	add.activate()
+	add.on_pressed(Vector2i(8, 8), false)
+	var ext := _placed_x_extent(doc)
+	assert_eq(ext[0], 4)   # back to DEFAULT_HALF=4: 8 - 4
+	assert_eq(ext[1], 12)  # 8 + 4

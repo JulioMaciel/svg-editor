@@ -42,6 +42,7 @@ func connect_canvas(canvas: CanvasView) -> void:
 	canvas.pointer_released.connect(_on_released)
 	canvas.pointer_hovered.connect(_on_hover)
 	canvas.secondary_pressed.connect(_on_secondary)
+	canvas.pointer_scrolled.connect(_on_scrolled)
 
 
 func set_active(id: int) -> void:
@@ -157,3 +158,8 @@ func _on_hover(cell: Vector2i) -> void:
 func _on_secondary(cell: Vector2i) -> void:
 	if _active != null:
 		_active.on_secondary(cell)
+
+
+func _on_scrolled(delta: int) -> void:
+	if _active != null:
+		_active.on_scroll(delta)
