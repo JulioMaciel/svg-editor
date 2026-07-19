@@ -168,6 +168,29 @@ cases + new `view_options_panel_test.gd`) · EXE rebuilt.
 
 ---
 
+## 2026-07-18 (20) — Fix atlas shader rendering every instance upside down
+
+User confirmed (19)'s trunk fix looked correct in Preview, then reported the real `stronghold` game
+render came out upside down — trunk-at-top, canopy-at-bottom, every asset flipped vertically.
+
+Isolated to the MultiMesh/atlas path only — the Preview dock (`CRISP_EDGE_SHADER_SRC`, no
+`QuadMesh` involved) already rendered right-side up, confirming the baked PNGs themselves are fine.
+Root cause: `CRISP_EDGE_ATLAS_SHADER_SRC`'s `vertex()` remaps `QuadMesh`'s own built-in UV directly
+into each instance's atlas rect — but `QuadMesh` is a general-purpose `PrimitiveMesh` whose default
+UV is oriented for 3D (Y-up) use, V-flipped relative to Godot's 2D `CanvasItem` texture convention
+(V=0 at top). Sampling it as-is in a `MultiMeshInstance2D` reads every instance's texture upside
+down. Fixed with a one-line V-flip (`vec2(UV.x, 1.0 - UV.y)`) before the atlas-rect remap, in the
+shared shader source so any real game usage following our own documented `QuadMesh`-based
+MultiMesh2D pattern (`.claude/docs/PREVIEW_CRISP_EDGES.md`) gets it correct, not just the demo scene.
+
+Re-ran `tools/export_game_assets.gd` to ship the corrected `crisp_edges_atlas.gdshader`; headless
+smoke-tested the `stronghold` demo scene (unaffected by a fragment/vertex-only change, but re-ran
+anyway since the shader source changed).
+
+Gate: parse check clean · full suite green · EXE rebuilt.
+
+---
+
 ## 2026-07-18 (19) — Fix trunk/canopy color bleed: bake_color picked nearest boundary, not containment
 
 User flagged the tree asset's trunk looked visibly deformed/pinched in the Preview dock (all three

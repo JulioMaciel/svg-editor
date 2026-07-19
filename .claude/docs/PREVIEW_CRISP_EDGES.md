@@ -2,8 +2,8 @@
 
 Per-feature deep-dive doc (see `../../CLAUDE.md`'s "Knowledge base layout" — **read on demand**, only
 when working on this feature; `../../CLAUDE.md` itself keeps just a one-line pointer). This one
-cluster spans **thirteen** DEVLOG entries (2026-07-17 (6) through 2026-07-18 (17), then (19) — (18)
-in between is the unrelated Variants-feature removal) as the technique went through several
+cluster spans **fourteen** DEVLOG entries (2026-07-17 (6) through 2026-07-18 (17), then (19)-(20) —
+(18) in between is the unrelated Variants-feature removal) as the technique went through several
 genuinely wrong attempts before landing — that history is the point of this doc: read it before
 touching this code again, so a future pass doesn't re-walk the same dead ends.
 
@@ -164,7 +164,10 @@ recipe:
 - **Atlas lookup**: `multimesh.set_instance_custom_data(i, Color(rect.position.x / page_size,
   rect.position.y / page_size, rect.size.x / page_size, rect.size.y / page_size))` — from the
   manifest's `page`/`rect` for that asset. The shader's `vertex()` reads this as `INSTANCE_CUSTOM`
-  and remaps `UV` into that sub-rect before the fragment stage samples it.
+  and remaps `UV` into that sub-rect before the fragment stage samples it. `QuadMesh`'s own default
+  UV is V-flipped for 2D use (it's a 3D-oriented `PrimitiveMesh`) — the shader flips it back before
+  remapping (DEVLOG (20)), so a plain `QuadMesh` (as recommended below) renders right-side up with
+  no caller-side workaround needed.
 - **Material**: one `ShaderMaterial` (`crisp_edges_atlas.gdshader`) shared by the whole
   `MultiMeshInstance2D`, with `sdf_atlas`/`color_atlas` set to that page's two PNGs and
   `spread_cells` from the manifest. `MultiMeshInstance2D.texture` can just be the color atlas page
@@ -281,3 +284,9 @@ test** — verified by building the EXE and by the `stronghold` proof scene (DEV
   trunk's baked shape wherever it overlapped the canopy. Fixed to check containment first (topmost
   polygon in z-order wins), nearest-boundary only as the outside-every-polygon fallback. `tools/
   export_game_assets.gd` rewritten against the new (18) flat-manifest API and re-run to ship the fix.
+- **(20)** — user confirmed (19) fixed the trunk, then reported the real `stronghold` render came
+  out upside down. Isolated to the MultiMesh/atlas path only (Preview dock, no `QuadMesh` involved,
+  already rendered right): `QuadMesh`'s own default UV is V-flipped for 3D use, and `CRISP_EDGE
+  _ATLAS_SHADER_SRC`'s `vertex()` was remapping it straight into the atlas rect with no correction.
+  One-line V-flip before the remap fixed it for every real consumer following the documented
+  MultiMesh2D pattern, not just the demo scene.

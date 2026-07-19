@@ -93,7 +93,7 @@ void fragment() {
 ## The GAME-FACING shader — what Atlas Export actually ships (AtlasExportCoordinator writes this
 ## verbatim as `crisp_edges_atlas.gdshader`). Same reconstruction math as CRISP_EDGE_SHADER_SRC
 ## above, plus a per-instance UV remap into a shared atlas: every packed sprite lives at its own
-## rect within one shared `sdf_atlas`/`color_atlas` page pair (AtlasManifest v2 — one `page`/`rect`
+## rect within one shared `sdf_atlas`/`color_atlas` page pair (AtlasManifest v3 — one `page`/`rect`
 ## covers both, since both are packed from the same AtlasPacker.pack() call), so many sprites can
 ## batch into a single MultiMeshInstance2D drawcall per atlas page. `INSTANCE_CUSTOM` (Godot's
 ## per-instance custom-data vec4, set via `MultiMesh.set_instance_custom_data`) carries that
@@ -112,7 +112,11 @@ varying vec4 atlas_rect;
 
 void vertex() {
 	atlas_rect = INSTANCE_CUSTOM;
-	UV = atlas_rect.xy + UV * atlas_rect.zw;
+	// QuadMesh's own built-in UV is V-flipped relative to Godot's 2D CanvasItem convention (it's
+	// built for 3D Y-up use, not 2D Y-down) -- sampling it as-is renders every instance upside down
+	// in a MultiMeshInstance2D. Flip V back before remapping into this instance's atlas rect.
+	vec2 quad_uv = vec2(UV.x, 1.0 - UV.y);
+	UV = atlas_rect.xy + quad_uv * atlas_rect.zw;
 }
 
 void fragment() {
