@@ -34,7 +34,11 @@ var line_count: int = 1  # resolved from border_style; kept in sync by the shell
 var line_gap: float = 0.0  # resolved from border_style; kept in sync by the shell
 var curve_snap: bool = false  # while dragging a bezier handle, round its position to the grid
 var vertex_half_snap: bool = false  # allow a vertex drag to land on a half-cell position (doc must be elevated, see TopologyOps.elevate_half_cell)
-var mirror_region: Rect2i = Rect2i()  # effective Mirror-mode region (empty: off); kept in sync by the shell
+## The Mirror mode region, in grid cells (empty Rect2i = undrawn). Master = its left half, slave =
+## its right half. Transient session-only state (not AssetDocument's) — never saved, not undo/redo-
+## tracked, survives tool/asset switches within one running session. Drawn/resized/cleared via
+## MirrorRegionTool; clearing it (right-click) is the only way to turn mirroring off.
+var mirror_region: Rect2i = Rect2i()
 
 
 ## Push a pre-change undo snapshot. Call once, before the first mutation of an action.
@@ -65,13 +69,17 @@ func sync_gradient_template(fg: FaceGradient) -> void:
 
 ## Mid-drag equivalent of end_change() for tools that emit doc.changed on every motion event
 ## instead of once on release. While Mirror mode is on, re-symmetrizes (idempotent) before
-## redrawing, so the slave half tracks the drag live instead of only catching up at commit. Reads
-## `doc.mirror_region` directly rather than the cached `mirror_region` above — the cache only
-## refreshes on _after_model_change (which doesn't fire mid-drag), so a live region resize/move
-## (MirrorRegionTool) would otherwise re-mirror against stale pre-drag bounds.
+## redrawing, so the slave half tracks the drag live instead of only catching up at commit.
 func emit_live_change() -> void:
 	if doc == null:
 		return
-	if doc.mirror_active():
-		TopologyOps.mirror_across_axis(doc, true, doc.mirror_region)
+	if mirror_active():
+		TopologyOps.mirror_across_axis(doc, true, mirror_region)
 	doc.emit_changed()
+
+
+## Whether Mirror mode is actually enforcing right now — exactly when mirror_region is a
+## non-degenerate rectangle. Every visible/behavioral consumer (toolbar, status bar, canvas guide,
+## live re-mirror) should read this rather than checking mirror_region directly.
+func mirror_active() -> bool:
+	return TopologyOps.is_region_valid(mirror_region)

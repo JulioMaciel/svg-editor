@@ -5,6 +5,50 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-20 (36) — Mirror region stopped persisting; moved off AssetDocument onto ToolContext
+
+User request: the Mirror mode region rectangle shouldn't ride along in the saved file/session. Since
+`AssetDocument.snapshot()`/`restore()` are literally `to_json()`/`from_json()`, "persisted" meant disk
+*and* undo/redo *and* the in-memory `AssetStore` (switching between open assets and back) all at
+once — so the fix was moving `mirror_region` off `AssetDocument` entirely, onto `ToolContext` (which
+already had a same-named field, previously just a cache refreshed from the doc every
+`_sync_mirror_ui()`; it's now the actual store). `AssetDocument.mirror_active()` moved to
+`ToolContext.mirror_active()` alongside it; `AssetDocument` no longer knows anything about mirroring.
+`FORMAT_VERSION` 21 -> 22 (dropped from `to_json()`/`from_json()`, same "old key just never read
+again" treatment as v20's `mirror_on` removal).
+
+Explicitly decided *against* gating the live-mirroring effect (remirror/dimming/guide/pick-skip/drag-
+clamp) by "Mirror tool currently selected" — considered first, since the region is now tool/session
+state, but rejected: Mirror tool and Edit tool's Vertex/Curve modes are mutually exclusive (one active
+tool at a time, same `ButtonGroup`), and `MirrorRegionTool` has no vertex-dragging of its own —
+authoring master-side points always happens in Vertex/Curve mode. Gating the effect by "Mirror button
+down" would silently turn off live mirroring the instant you switch to actually edit points, defeating
+the feature's whole purpose. So the effect stays exactly as before (on whenever `ctx.mirror_region` is
+non-degenerate, regardless of active tool) — only *persistence* changed, not runtime behavior.
+
+Two accepted regressions, both confirmed with the user first:
+- `SvgExporter`'s hand-drawn sketchy-wobble reflection for slave edges (`_sketchy_edge_svg`/
+  `_ribbon_edge_svg`, both in `documents/svg_exporter.gd`) read `doc.mirror_region`/`doc
+  .mirror_active()` directly and can run standalone/headless via Atlas Export, with no editor session
+  — now that the region is gone from the document, a previously-mirrored slave edge's wobble can't be
+  reflected at export/reload time anymore; it renders with its own independently-seeded wobble
+  instead, same as an ordinary edge (the on-screen live view in `CanvasView` is unaffected — it reads
+  its own pushed cache, which still has a session's live region to work with).
+- A narrow undo edge case: undoing a region draw/resize/move reverts the resulting slave geometry
+  (real doc data, still fully undo-tracked) but not `ctx.mirror_region` itself (not undo-tracked, by
+  design) — so a *subsequent, unrelated* edit will silently re-trigger the wipe/rebuild using the
+  still-active region, unless the user right-clicks to clear it first. `editor_shell._after_model_change()`
+  gained a `reapply_mirror: bool = true` param specifically so `_undo()`/`_redo()` can skip the
+  re-mirror pass (`_after_model_change(false)`) — without this, undoing a region draw would
+  immediately resurrect the very slave geometry it just removed, since the region survives the undo.
+
+`TopologyOps.elevate_half_cell` no longer doubles `mirror_region` (nothing left on `doc` to double);
+`documents/asset_document.gd`, `features/tool_context.gd`, `features/mirror_region_tool.gd`,
+`main/editor_shell.gd`, `features/topology_ops.gd`, `documents/svg_exporter.gd` all touched.
+`features/edit_tool.gd`/`features/picker.gd`/`ui/canvas_view.gd` needed zero changes — they already
+read `ctx.mirror_region` / a threaded parameter / the canvas's own pushed cache, never `doc
+.mirror_region` directly.
+
 ## 2026-07-19 (35) — Half-cell vertex snap: toolbar toggle + Ctrl+Wheel shortcut
 
 Follow-on from the atlas evaluation in (34): a discussion of whether sub-cell (0.5) vertex precision

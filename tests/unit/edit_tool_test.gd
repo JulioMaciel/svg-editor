@@ -477,8 +477,7 @@ func test_drag_updates_slave_live() -> void:
 	var ctx: ToolContext = s["ctx"]
 	var v := doc.vertices.add(Vector2i(10, 4))
 	ctx.mirror_region = Rect2i(0, 0, 32, 32)
-	doc.mirror_region = Rect2i(0, 0, 32, 32)   # emit_live_change reads doc state directly, not ctx's cache
-	TopologyOps.mirror_across_axis(doc, true, doc.mirror_region)   # seed the initial mirrored counterpart
+	TopologyOps.mirror_across_axis(doc, true, ctx.mirror_region)   # seed the initial mirrored counterpart
 	assert_ne(doc.vertices.find_at(Vector2i(22, 4)), -1)
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(10, 4)))
 	edit.on_pressed(Vector2i(10, 4), false)

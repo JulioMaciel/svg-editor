@@ -2,9 +2,12 @@ class_name MirrorRegionTool
 extends Tool
 ## Draws/resizes/moves the Mirror mode region — a rectangle of grid cells; only geometry fully
 ## inside it is mirrored (left half authored, right half read-only-follows). Mirror mode is on
-## exactly when this region is non-degenerate (`AssetDocument.mirror_active()`) — no separate on/off
-## flag. Press on empty space (no existing region, or outside its body/handles) drags out a new
-## rectangle (`AssetDocument.mirror_region`), committed on release as one undo step. Once a region
+## exactly when this region is non-degenerate (`ToolContext.mirror_active()`) — no separate on/off
+## flag. The region itself is transient session state (`ToolContext.mirror_region`), never saved —
+## only the resulting mirrored geometry is real, persisted document data. Press on empty space (no
+## existing region, or outside its body/handles) drags out a new rectangle, committed on release.
+## The resulting slave-geometry rebuild is one undo step (the region value itself isn't undo-
+## tracked, only the geometry it produces). Once a region
 ## exists, pressing one of its 8 handles (4 corners + 4 edge-midpoints) resizes it live from the
 ## opposite anchor; pressing inside its body moves the whole rectangle. Right-click clears it —
 ## the only way to turn mirroring back off.
@@ -45,7 +48,7 @@ func deactivate() -> void:
 func on_hover(_cell: Vector2i) -> void:
 	if ctx.canvas == null or ctx.doc == null:
 		return
-	var current := ctx.doc.mirror_region
+	var current := ctx.mirror_region
 	if TopologyOps.is_region_valid(current):
 		var world := ctx.canvas.cursor_world()
 		var handle := _pick_handle(current, world, ctx.canvas.world_pick_tol())
@@ -78,7 +81,7 @@ func on_pressed(cell: Vector2i, _additive: bool) -> void:
 	_end_gesture()
 	if ctx.canvas == null or ctx.doc == null:
 		return
-	var current := ctx.doc.mirror_region
+	var current := ctx.mirror_region
 	if TopologyOps.is_region_valid(current):
 		var world := ctx.canvas.cursor_world()
 		var handle := _pick_handle(current, world, ctx.canvas.world_pick_tol())
@@ -119,23 +122,23 @@ func on_released(cell: Vector2i) -> void:
 		var region := Rect2i(lo, hi - lo)
 		if TopologyOps.is_region_valid(region):  # a plain click (no drag) is a no-op, not a clobber
 			ctx.selection.clear()  # the symmetrize below wipes/regenerates slave-side ids
+			ctx.mirror_region = region
 			ctx.begin_change()
-			ctx.doc.mirror_region = region
 			ctx.end_change()
 			DebugLog.line("[mirror-region] drew %s, mirror on" % region)
 	elif _change_open:
 		ctx.end_change()
-		DebugLog.line("[mirror-region] %s -> %s" % ["resize" if _grab != -1 else "move", ctx.doc.mirror_region])
+		DebugLog.line("[mirror-region] %s -> %s" % ["resize" if _grab != -1 else "move", ctx.mirror_region])
 	_end_gesture()
 
 
 ## Right-click — clear the region, turning Mirror mode off (the only way to). One undo step. Fast,
 ## discoverable reset; a fresh DRAW elsewhere would also replace it, but this needs no redraw.
 func on_secondary(_cell: Vector2i) -> void:
-	if ctx.doc == null or not TopologyOps.is_region_valid(ctx.doc.mirror_region):
+	if ctx.doc == null or not TopologyOps.is_region_valid(ctx.mirror_region):
 		return
+	ctx.mirror_region = Rect2i()
 	ctx.begin_change()
-	ctx.doc.mirror_region = Rect2i()
 	ctx.end_change()
 	DebugLog.line("[mirror-region] cleared")
 
@@ -163,14 +166,14 @@ func _end_gesture() -> void:
 ## once on release, via the normal end_change() -> _after_model_change() -> _apply_mirror_if_on()
 ## path, same as every other discrete edit.
 func _apply_live(region: Rect2i) -> void:
-	if region == ctx.doc.mirror_region:
+	if region == ctx.mirror_region:
 		return
 	if not _change_open:
 		ctx.begin_change()
 		_change_open = true
-	ctx.doc.mirror_region = region
+	ctx.mirror_region = region
 	if ctx.canvas != null:
-		ctx.canvas.set_mirror_region(ctx.doc.mirror_active(), true, ctx.doc.mirror_region)
+		ctx.canvas.set_mirror_region(ctx.mirror_active(), true, ctx.mirror_region)
 
 
 ## The 8 handle points (world/fractional grid space) for `region`, clockwise from top-left —

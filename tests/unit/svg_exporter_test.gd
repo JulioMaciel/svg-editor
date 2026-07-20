@@ -99,91 +99,12 @@ func test_sketchy_edge_parses_in_godot() -> void:
 	assert_gt(img.get_width(), 0)
 
 
-func _path_d_after(svg: String, starts_with: String) -> String:
-	var marker := '<path d="'
-	var idx := svg.find(marker + starts_with)
-	if idx == -1:
-		return ""
-	var d_start := idx + marker.length()
-	var d_end := svg.find('"', d_start)
-	return svg.substr(d_start, d_end - d_start)
-
-
-func _extract_points(d: String) -> Array[Vector2]:
-	var pts: Array[Vector2] = []
-	for tok in d.split(" "):
-		if tok == "M" or tok == "L":
-			continue
-		var parts := tok.split(",")
-		if parts.size() == 2:
-			pts.append(Vector2(float(parts[0]), float(parts[1])))
-	return pts
-
-
-## Regression: a Mirror-mode slave edge's sketchy wobble must be the master's own computed points,
-## reflected — not an independently-seeded wobble on its own (already-mirrored) geometry. Region
-## midline sits at world x=0 (see CLAUDE.md "Mirror mode") — master lives at x<=0.
-func test_sketchy_slave_edge_mirrors_master_wobble_exactly() -> void:
-	var doc := _square_doc()
-	doc.tile_period = 32
-	doc.mirror_region = Rect2i(-16, -16, 32, 32)   # midline x=0
-	var v1 := doc.vertices.add(Vector2i(-6, 4))
-	var v2 := doc.vertices.add(Vector2i(-2, 4))
-	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 2, -1, 0.3, 0.1, 1)
-	TopologyOps.mirror_across_axis(doc, true, doc.mirror_region)
-	var slave_a := doc.vertices.find_at(Vector2i(6, 4))
-	var slave_b := doc.vertices.find_at(Vector2i(2, 4))
-	var slave_eid := doc.edges.find_between(slave_a, slave_b)
-	assert_ne(slave_eid, -1)
-	assert_eq(doc.edges.get_edge(slave_eid).mirror_of, eid)
-
-	var svg := SvgExporter.to_svg(doc)
-	var master_d := _path_d_after(svg, "M -60,40")
-	var slave_d := _path_d_after(svg, "M 60,40")
-	assert_false(master_d.is_empty())
-	assert_false(slave_d.is_empty())
-	var master_pts := _extract_points(master_d)
-	var slave_pts := _extract_points(slave_d)
-	assert_eq(master_pts.size(), slave_pts.size())
-	for i in master_pts.size():
-		assert_true(is_equal_approx(slave_pts[i].x, -master_pts[i].x))
-		assert_true(is_equal_approx(slave_pts[i].y, master_pts[i].y))
-
-
-## Regression: the reflection must use the Mirror region's own midline, not a hardcoded world x=0 --
-## a region anchored away from the origin is the case the old hardcoded axis:=0.0 in
-## _sketchy_edge_svg/_ribbon_edge_svg silently got wrong (an axis=0-anchored region, like the test
-## above, can't catch that bug since the hardcoded and real values happen to coincide there).
-func test_sketchy_slave_edge_mirrors_non_origin_region_midline() -> void:
-	var doc := _square_doc()
-	doc.tile_period = 40
-	doc.mirror_region = Rect2i(10, 0, 20, 20)   # midline x=20, not anchored at world x=0
-	var v1 := doc.vertices.add(Vector2i(12, 4))
-	var v2 := doc.vertices.add(Vector2i(16, 4))
-	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 2, -1, 0.3, 0.1, 1)
-	TopologyOps.mirror_across_axis(doc, true, doc.mirror_region)
-	var slave_a := doc.vertices.find_at(Vector2i(28, 4))
-	var slave_b := doc.vertices.find_at(Vector2i(24, 4))
-	var slave_eid := doc.edges.find_between(slave_a, slave_b)
-	assert_ne(slave_eid, -1)
-	assert_eq(doc.edges.get_edge(slave_eid).mirror_of, eid)
-
-	var svg := SvgExporter.to_svg(doc)
-	var master_d := _path_d_after(svg, "M 120,40")
-	var slave_d := _path_d_after(svg, "M 280,40")
-	assert_false(master_d.is_empty())
-	assert_false(slave_d.is_empty())
-	var master_pts := _extract_points(master_d)
-	var slave_pts := _extract_points(slave_d)
-	assert_eq(master_pts.size(), slave_pts.size())
-	for i in master_pts.size():
-		# Reflect across the region's midline in pixel space (midline x=20 -> 200px): slave.x =
-		# 2*200 - master.x. A hardcoded axis=0 would instead produce slave.x = -master.x, which is
-		# nowhere near this for any of these (strictly positive-x) points -- a strong regression check.
-		assert_true(is_equal_approx(slave_pts[i].x, 400.0 - master_pts[i].x))
-		assert_true(is_equal_approx(slave_pts[i].y, master_pts[i].y))
-
-
+## Mirror mode's region is transient session state now (ToolContext.mirror_region, never persisted
+## to the document — see CLAUDE.md "Mirror mode"), so SvgExporter can no longer reflect a slave
+## edge's sketchy wobble against its master at export time (that reflection still happens live
+## on-screen in CanvasView, which has a session's live region to work with). A former slave edge
+## just exports its own independently-seeded wobble, like any other edge — confirmed by the plain
+## edge-export tests below, which make no mirror-specific assumption either way.
 func test_plain_edge_cap_defaults_to_round() -> void:
 	var doc := _square_doc()
 	var v1 := doc.vertices.add(Vector2i(0, 0))

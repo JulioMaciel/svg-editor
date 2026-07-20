@@ -1130,30 +1130,30 @@ func _toggle_tiling() -> void:
 	DebugLog.line("[view] tiling preview %s" % ("on" if on else "off"))
 
 
-## Live Mirror mode: on exactly when the document has a drawn, non-degenerate region (AssetDocument
-## .mirror_region / mirror_active() — see the Mirror tool, key M). While on, the region's right
-## (slave) half is rebuilt as a mirror of its left after every edit — live during drags too
-## (ToolContext.emit_live_change), not just on commit — you author the left and the right follows,
-## read-only and dimmed. There's no separate on/off flag: drawing a region turns mirroring on,
-## right-clicking to clear it is the only way to turn it back off — see CLAUDE.md "Mirror mode".
+## Live Mirror mode: on exactly when ctx has a drawn, non-degenerate region (ToolContext
+## .mirror_region / mirror_active() — see the Mirror tool, key M; the region is transient session
+## state, never saved to the document). While on, the region's right (slave) half is rebuilt as a
+## mirror of its left after every edit — live during drags too (ToolContext.emit_live_change), not
+## just on commit — you author the left and the right follows, read-only and dimmed. There's no
+## separate on/off flag: drawing a region turns mirroring on, right-clicking to clear it is the only
+## way to turn it back off — see CLAUDE.md "Mirror mode".
 
 ## While Mirror mode is effectively active, rebuild the region's slave half from its master after a
 ## model change (idempotent, so it's safe on every edit and on undo/redo). Runs before the UI
 ## refreshes so they see the result.
 func _apply_mirror_if_on() -> void:
-	if not _doc.mirror_active():
+	if not _ctx.mirror_active():
 		return
-	TopologyOps.mirror_across_axis(_doc, true, _doc.mirror_region)
+	TopologyOps.mirror_across_axis(_doc, true, _ctx.mirror_region)
 	_doc.emit_changed()
 
 
-## Pushes the document's effective mirror state out to every consumer: ctx (tools' live-drag/clamp
-## hook), canvas guide+dimming, status bar. Cheap + idempotent — called from _adopt_document and
-## _after_model_change (undo/redo can move/resize/clear the region).
+## Pushes ctx's effective mirror state out to every consumer: canvas guide+dimming, status bar.
+## Cheap + idempotent — called from _adopt_document and _after_model_change (undo/redo can move/
+## resize/clear the region, though the region itself is now ctx-only, not doc/undo-tracked).
 func _sync_mirror_ui() -> void:
-	var on := _doc.mirror_active()
-	_ctx.mirror_region = _doc.mirror_region if on else Rect2i()
-	_canvas.set_mirror_region(on, true, _doc.mirror_region)
+	var on := _ctx.mirror_active()
+	_canvas.set_mirror_region(on, true, _ctx.mirror_region)
 	_status.set_mirror(on)
 
 
@@ -1166,7 +1166,7 @@ func _undo() -> void:
 	_doc.from_json(snap)
 	_selection.clear()
 	_doc.emit_changed()
-	_after_model_change()
+	_after_model_change(false)  # mirror_region isn't part of the doc snapshot -- trust the restored geometry as-is, don't re-derive it against today's (possibly stale) region
 	DebugLog.line("[undo]")
 
 
@@ -1179,7 +1179,7 @@ func _redo() -> void:
 	_doc.from_json(snap)
 	_selection.clear()
 	_doc.emit_changed()
-	_after_model_change()
+	_after_model_change(false)  # see _undo()'s comment -- same reasoning
 	DebugLog.line("[redo]")
 
 
@@ -1207,11 +1207,11 @@ func _nudge(delta: Vector2i) -> void:
 	var vset := _selected_vertex_set()
 	if vset.is_empty():
 		return
-	if _doc.mirror_active():
+	if _ctx.mirror_active():
 		var origs: Array[Vector2i] = []
 		for vid in vset:
 			origs.append(_doc.vertices.get_pos(int(vid)))
-		delta = TopologyOps.clamp_delta_to_master(origs, delta, true, _doc.mirror_region)
+		delta = TopologyOps.clamp_delta_to_master(origs, delta, true, _ctx.mirror_region)
 		if delta == Vector2i.ZERO:
 			return
 	_ctx.begin_change()
@@ -1684,9 +1684,10 @@ func _on_layer_color_tag_cleared(id: int) -> void:
 
 
 # --- Helpers ----------------------------------------------------------------
-func _after_model_change() -> void:
+func _after_model_change(reapply_mirror: bool = true) -> void:
 	_sync_mirror_ui()
-	_apply_mirror_if_on()
+	if reapply_mirror:
+		_apply_mirror_if_on()
 	_mark_dirty()
 	if not _doc.layers.has(_active_layer):
 		_set_active_layer(_top_layer())

@@ -130,38 +130,24 @@ static func _edge_svg(doc: AssetDocument, eid: int, e: EdgeData, offset: Vector2
 ## perturbs them via SketchStroke, and emits one multi-subpath `<path>` (one "M…L…" run per pass —
 ## `sketch_passes > 1` reads as a doubled, sketchy stroke). Seeded by `eid` so the export matches
 ## CanvasView's on-screen preview exactly; this is plain geometry, so it survives Godot's thorvg
-## rasterization into the game texture same as any other stroke. Mirror mode: a slave edge
-## (`e.mirror_of != -1`) emits the master's own computed wobble, reflected across the axis, instead
-## of an independently-random one — see CanvasView._draw_sketchy_edge, which mirrors this exactly.
+## rasterization into the game texture same as any other stroke. Mirror mode's region is transient
+## session state (ToolContext.mirror_region), not persisted, so it's unavailable here — a slave edge
+## (`e.mirror_of != -1`) just renders its own independently-seeded wobble, same as any other edge,
+## rather than reflecting its master's (that reflection only happens live on-screen, in
+## CanvasView._draw_sketchy_edge, which still has a session's live mirror region to work with).
 static func _sketchy_edge_svg(doc: AssetDocument, eid: int, e: EdgeData, pa: Vector2, pb: Vector2, offset: Vector2) -> String:
 	var scale := float(doc.px_per_cell)
-	var source_e := e
-	var source_id := eid
-	var source_pa := pa
-	var source_pb := pb
-	var reflect := false
-	if doc.mirror_active() and e.mirror_of != -1:
-		var master := doc.edges.get_edge(e.mirror_of)
-		if master != null:
-			source_e = master
-			source_id = e.mirror_of
-			source_pa = Vector2(doc.vertices.get_pos(master.a))
-			source_pb = Vector2(doc.vertices.get_pos(master.b))
-			reflect = true
 	var base: PackedVector2Array
-	if source_e.is_curved():
-		var steps := clampi(int(source_pa.distance_to(source_pb) * scale / 6.0), 8, 64)
-		base = source_e.sample(source_pa, source_pb, steps)
+	if e.is_curved():
+		var steps := clampi(int(pa.distance_to(pb) * scale / 6.0), 8, 64)
+		base = e.sample(pa, pb, steps)
 	else:
-		base = PackedVector2Array([source_pa, source_pb])
-	var axis := float(doc.mirror_region.position.x) + float(doc.mirror_region.size.x) / 2.0  # region midline
+		base = PackedVector2Array([pa, pb])
 	var subpaths: Array[String] = []
-	for pass_pts in SketchStroke.passes(base, source_e.roughness, source_e.bowing, source_e.sketch_passes, source_id):
+	for pass_pts in SketchStroke.passes(base, e.roughness, e.bowing, e.sketch_passes, eid):
 		var parts: Array[String] = []
 		for i in pass_pts.size():
 			var p := pass_pts[i]
-			if reflect:
-				p = Vector2(2.0 * axis - p.x, p.y)
 			var cmd := "M" if i == 0 else "L"
 			parts.append("%s %s" % [cmd, _fmt_point((p - offset) * scale)])
 		subpaths.append(" ".join(parts))
@@ -169,41 +155,25 @@ static func _sketchy_edge_svg(doc: AssetDocument, eid: int, e: EdgeData, pa: Vec
 		" ".join(subpaths), _rgb(e.stroke), _alpha(e.stroke), e.width, _cap_str(e.cap), _join_str(e.join)]
 
 
-## Dashed/multi-line stroke export: same base-points pipeline as `_sketchy_edge_svg`
-## (sketch-perturbed if applicable, same mirror-reflection handling), then per pass: `line_count`
-## centered parallel offsets (StrokeRibbon.offset), each dash-split (DashSplitter.split), each
-## resulting "on" segment emitted as a plain stroked `<path>`.
+## Dashed/multi-line stroke export: same base-points pipeline as `_sketchy_edge_svg` (sketch-
+## perturbed if applicable — mirror reflection isn't available here either, see that function's
+## comment), then per pass: `line_count` centered parallel offsets (StrokeRibbon.offset), each
+## dash-split (DashSplitter.split), each resulting "on" segment emitted as a plain stroked `<path>`.
 static func _ribbon_edge_svg(doc: AssetDocument, eid: int, e: EdgeData, pa: Vector2, pb: Vector2, offset: Vector2) -> String:
 	var scale := float(doc.px_per_cell)
-	var source_e := e
-	var source_id := eid
-	var source_pa := pa
-	var source_pb := pb
-	var reflect := false
-	if doc.mirror_active() and e.mirror_of != -1:
-		var master := doc.edges.get_edge(e.mirror_of)
-		if master != null:
-			source_e = master
-			source_id = e.mirror_of
-			source_pa = Vector2(doc.vertices.get_pos(master.a))
-			source_pb = Vector2(doc.vertices.get_pos(master.b))
-			reflect = true
 	var base: PackedVector2Array
-	if source_e.is_curved():
-		var steps := clampi(int(source_pa.distance_to(source_pb) * scale / 6.0), 8, 64)
-		base = source_e.sample(source_pa, source_pb, steps)
+	if e.is_curved():
+		var steps := clampi(int(pa.distance_to(pb) * scale / 6.0), 8, 64)
+		base = e.sample(pa, pb, steps)
 	else:
-		base = PackedVector2Array([source_pa, source_pb])
-	var axis := float(doc.mirror_region.position.x) + float(doc.mirror_region.size.x) / 2.0  # region midline
+		base = PackedVector2Array([pa, pb])
 	var line_count := maxi(1, e.line_count)
 	var parts: Array[String] = []
-	for pass_pts in SketchStroke.passes(base, source_e.roughness, source_e.bowing, source_e.sketch_passes, source_id):
+	for pass_pts in SketchStroke.passes(base, e.roughness, e.bowing, e.sketch_passes, eid):
 		var px_pts := PackedVector2Array()
 		px_pts.resize(pass_pts.size())
 		for i in pass_pts.size():
 			var p := pass_pts[i]
-			if reflect:
-				p = Vector2(2.0 * axis - p.x, p.y)
 			px_pts[i] = (p - offset) * scale
 		for k in line_count:
 			var offset_dist := (float(k) - float(line_count - 1) * 0.5) * e.line_gap

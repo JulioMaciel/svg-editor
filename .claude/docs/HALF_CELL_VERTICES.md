@@ -71,9 +71,10 @@ optimizes.
 - `TopologyOps.elevate_half_cell(doc)` (`features/topology_ops.gd`) — one-time, unconditional:
   doubles every vertex position, every edge's `cp1`/`cp2` curve control offset (confirmed in
   `edge_data.gd` these are raw offsets added straight to `pa`/`pb`, not normalized — they must scale
-  alongside the vertices or a curve goes half as bowed), `doc.mirror_region` (position and size), and
-  `doc.tile_period` if set; halves `doc.px_per_cell` so the exported pixel size is unchanged. Sets
-  `doc.vertex_elevated = true`.
+  alongside the vertices or a curve goes half as bowed), and `doc.tile_period` if set; halves
+  `doc.px_per_cell` so the exported pixel size is unchanged. Sets `doc.vertex_elevated = true`. (No
+  longer touches a mirror region — since 2026-07-20 that's transient `ToolContext` state, not the
+  document's; see `../../CLAUDE.md` "Mirror mode".)
 - `AssetDocument.vertex_elevated: bool` — persistent, sticky per-doc fact recording whether
   elevation has happened. Never reverts.
 - `ToolContext.vertex_half_snap: bool` — global/session toggle state (Settings-backed, mirrors

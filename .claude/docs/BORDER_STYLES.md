@@ -100,9 +100,14 @@ style's look is reproducible. `CanvasView._draw_sketchy_edge` and
 one per pass) match exactly; because it's plain perturbed geometry rather than SVG metadata, it
 survives Godot's thorvg rasterization into the game texture like any other stroke. Face *fills*
 stay smooth — only edge strokes go sketchy. See `../../DEVLOG.md` 2026-06-29. **Mirror mode's slave edge
-is the exception to "seeded by edge id"**: `EdgeData.mirror_of` (see `../../CLAUDE.md` "Mirror mode")
-makes it render the master's own computed wobble, reflected, instead of an independently
-seeded one — see `../../DEVLOG.md` 2026-07-03 (8).
+is the exception to "seeded by edge id" — but only live, on-screen**: `EdgeData.mirror_of` (see
+`../../CLAUDE.md` "Mirror mode") makes `CanvasView` render it as the master's own computed wobble,
+reflected, instead of an independently seeded one — see `../../DEVLOG.md` 2026-07-03 (8). Since
+2026-07-20, Mirror mode's region is transient session state (`ToolContext.mirror_region`), no longer
+persisted to the document, so `SvgExporter` — which can run standalone/headless via Atlas Export with
+no editor session — lost the axis it needs to reflect against; a former slave edge now exports its
+own independently-seeded wobble like any ordinary edge (accepted regression, see `../../DEVLOG.md`
+2026-07-20).
 
 ## File map
 

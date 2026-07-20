@@ -219,20 +219,31 @@ the shared game-facing atlas by Atlas Export (`AtlasExportCoordinator`, the one 
   `set_active` path instead); now null-guarded. See `tests/unit/tool_controller_test.gd`.
 - **Mirror mode = live symmetry within a user-drawn region, addon-parity with polygon_2d_plus's
   Mirror Modifier — reworked 2026-07-19 from a fixed whole-canvas axis to a flexible, user-placed
-  rectangle, then merged same-day from two toolbar controls into one.** (The original design mirrored
-  the *entire* infinite canvas across a fixed vertical line at world x=0; a first region-based pass
-  kept a separate `Btn.MIRROR_REGION` "draw the rectangle" tool alongside a persistent on/off toggle
-  button — flagged as redundant and merged into a single button the same day. See DEVLOG.md 2026-07-19
-  for both passes.) `AssetDocument.mirror_region: Rect2i` (grid cells; empty = undrawn) is a true
-  bounded rectangle, drawn/resized/moved via the single Mirror tool (toolbar `Btn.MIRROR_REGION`, key
-  `M`, in the same exclusive `ButtonGroup` as Vertex/Edge/Face/Shape/Curve) — press-drag on empty
-  space draws it, corner/edge-midpoint handles resize it (1-cell-per-axis floor, opposite anchor
-  fixed), a body-press moves it, right-click clears it. **There is no separate on/off flag** —
-  `AssetDocument.mirror_active()` is exactly `TopologyOps.is_region_valid(mirror_region)`; clearing
-  the region (right-click) is the only way to turn mirroring off, redrawing/resizing it back is the
-  only way to turn it back on. (An old file's `mirror_on` JSON key, from either pre-region design, is
-  simply never read again — no migration, same reasoning as the `canvas_cells`→`tile_period`
-  non-migration below.) Only geometry **fully inside** the region participates: its left half is
+  rectangle, then merged same-day from two toolbar controls into one; the region itself moved off
+  the document onto `ToolContext` (transient, never persisted) 2026-07-20.** (The original design
+  mirrored the *entire* infinite canvas across a fixed vertical line at world x=0; a first
+  region-based pass kept a separate `Btn.MIRROR_REGION` "draw the rectangle" tool alongside a
+  persistent on/off toggle button — flagged as redundant and merged into a single button the same
+  day. See DEVLOG.md 2026-07-19 for both passes.) `ToolContext.mirror_region: Rect2i` (grid cells;
+  empty = undrawn) is a true bounded rectangle, drawn/resized/moved via the single Mirror tool
+  (toolbar `Btn.MIRROR_REGION`, key `M`, in the same exclusive `ButtonGroup` as
+  Vertex/Edge/Face/Shape/Curve) — press-drag on empty space draws it, corner/edge-midpoint handles
+  resize it (1-cell-per-axis floor, opposite anchor fixed), a body-press moves it, right-click
+  clears it. **It is transient session state, not `AssetDocument`'s** — never saved to disk, not
+  undo/redo-tracked, survives tool/asset switches within one running session (a document reload
+  always starts blank; `FORMAT_VERSION` 21 -> 22 dropped it from `to_json()`/`from_json()` — see
+  DEVLOG.md 2026-07-20). Only the *resulting mirrored geometry* is real, persisted document data —
+  drawing/resizing/moving/clearing the region isn't itself undo-tracked, but the slave-geometry
+  rebuild it triggers is (one undo step per gesture, same as before). **There is no separate on/off
+  flag** — `ToolContext.mirror_active()` is exactly `TopologyOps.is_region_valid(mirror_region)`;
+  clearing the region (right-click) is the only way to turn mirroring off, redrawing/resizing it
+  back is the only way to turn it back on. The live-mirroring *effect* stays tool-independent exactly
+  as before this change — gating it by "Mirror tool currently selected" was considered and rejected,
+  since authoring master-side points always happens in Vertex/Curve mode, mutually exclusive with
+  the Mirror tool itself; only persistence changed, not runtime behavior. (An old file's `mirror_on`
+  JSON key, from either pre-region design, is simply never read again — no migration, same reasoning
+  as the `canvas_cells`→`tile_period` non-migration below.) Only geometry **fully inside** the region
+  participates: its left half is
   authored ("master"), its right half ("slave") is wiped and regenerated from it after every change
   (`TopologyOps.mirror_across_axis(doc, axis_vertical, region)`, idempotent) — geometry entirely
   outside the region, or an edge/face **straddling** its boundary (some vertices in, some out), is
@@ -252,8 +263,8 @@ the shared game-facing atlas by Atlas Export (`AtlasExportCoordinator`, the one 
   **Live during vertex/handle drags, but NOT during a region resize/move**: `ToolContext
   .emit_live_change()` is the mid-drag counterpart of `end_change()` — re-mirrors before
   `doc.emit_changed()` — so `EditTool`'s vertex/handle drags and insert-on-edge call it instead of a
-  bare `emit_changed()`. It reads `doc.mirror_region` **directly**, not a cached `ToolContext
-  .mirror_region`, so it never re-mirrors against stale pre-drag bounds. Went through a ToolContext
+  bare `emit_changed()`. It reads its own `mirror_region`/`mirror_active()` (the only copy that
+  exists, since 2026-07-20). Went through a ToolContext
   hook rather than a `doc.changed` listener specifically to dodge a reentrancy guard: the hook only
   ever fires once per motion event, by construction. **`MirrorRegionTool`'s own resize/move drags
   deliberately do NOT call it** (`_apply_live()` in `features/mirror_region_tool.gd`, 2026-07-19 perf
@@ -261,7 +272,7 @@ the shared game-facing atlas by Atlas Export (`AtlasExportCoordinator`, the one 
   `EdgeStore.using_vertex`/`find_between`/`FaceStore.using_vertex` are all linear scans (no reverse
   index), and a resize/move can flip classification for a large swath of the document on every single
   motion event — measurably laggy on real assets (user-reported). Instead, `_apply_live()` only
-  writes `doc.mirror_region` and pushes it to `CanvasView`'s own region cache directly (`canvas
+  writes `ctx.mirror_region` and pushes it to `CanvasView`'s own region cache directly (`canvas
   .set_mirror_region(...)`, the same call `editor_shell._sync_mirror_ui()` makes on commit) — cheap,
   since the rectangle guide/handles and every existing entity's slave/master dimming (`view_is_slave`)
   all read that same cache, so they still preview live against the dragged bounds. The actual slave
@@ -306,22 +317,26 @@ the shared game-facing atlas by Atlas Export (`AtlasExportCoordinator`, the one 
   position, not shape-relative, so a mirrored marker face just continues the pattern (this is
   inherent to the shared-shader architecture, not something an editor-side raster trick could fix
   without also diverging from the real in-game render — investigated and rejected, see `DEVLOG.md`
-  2026-07-03 (8)). **Is mirrored exactly**: a slave edge's hand-drawn sketchy wobble
-  (`EdgeData.mirror_of` links it to its master edge; `CanvasView`/`SvgExporter` render/export its
-  wobble as the master's own computed stroke points, reflected across the region's midline — both
-  independently compute that midline from `mirror_region`, not a shared hardcoded constant, after a
-  2026-07-19 regression where `SvgExporter`'s two sketchy/ribbon export paths had hardcoded it to
-  world x=0 — rather than an independently-seeded one — see `.claude/docs/BORDER_STYLES.md`
-  "Hand-drawn (sketchy) border lines").
+  2026-07-03 (8)). **Is mirrored live on-screen, but NOT at export time (since 2026-07-20)**: a
+  slave edge's hand-drawn sketchy wobble (`EdgeData.mirror_of` links it to its master edge)
+  is reflected across the region's midline only in `CanvasView` (which still has a session's live
+  `ctx.mirror_region` to compute that midline from) — `SvgExporter` can run standalone/headless via
+  Atlas Export with no editor session, so once the region stopped being persisted it lost the axis
+  it used to reflect against; a former slave edge now exports its own independently-seeded wobble,
+  same as any ordinary edge (accepted regression, see DEVLOG.md 2026-07-20). Before that change, both
+  `CanvasView` and `SvgExporter` reflected it identically, computing the midline from
+  `AssetDocument.mirror_region` — see `.claude/docs/BORDER_STYLES.md` "Hand-drawn (sketchy) border
+  lines" for that era's independently-seeded-axis regression fix (2026-07-19), now moot for export.
 - **Curved edges (quadratic/cubic bezier) — bending is Curve mode's job only, never Edge mode's.** Reverses the old "straight lines only" deferral. An edge's `cp1`/`cp2` are fractional **offsets** (not positions) so a curve rides along for free when its vertices move/mirror — see Domain model above. **Curve mode** (toolbar/`5`) is the sole interaction path: shows the hovered/selected edge's handle(s) (a single chord-midpoint handle for QUAD, both endpoint-anchored handles for CUBIC — a fresh edge's offset is zero, so it's invisible until dragged), press-on-handle bends/drags it (lazy-undo, `EditTool._drag_handle`/`_try_grab_handle`), press elsewhere on the chord selects without moving the body, right-click straightens (`curve = STRAIGHT`, data kept in case you cycle back), and `C` cycles STRAIGHT→QUAD→CUBIC on the lone selected edge (`EditTool.cycle_curve_kind`). **Edge mode never shows or grabs a handle** — pressing anywhere on an edge there, including the old handle's exact spot, just selects/moves the edge body like any other point on the chord; switch to Curve mode to bend it. One Settings-backed grid-snap toggle (`ToolContext.curve_snap`) applies to the handle drag. Faces bow their fill to match a curved boundary (`AssetDocument.curved_faces`, Settings-seeded default + per-doc override, SettingsDialog checkbox) — **on by default** so a bowed edge never looks clipped by a flat fill; toggle off for the old flat-polygon-fill behavior.
 - **Add tool's shape switches by double-press-`A` (cycle) or right-click on the Add button (`ShapePickerPopup`).** Mirrors Paint's GG-double-press pattern (`editor_shell._add_key`/`_last_a_ms`). `AddShapeTool` stays a pure tool (no `Settings` access) — the shell persists the active shape (`SettingsKeys.EDITOR_ADD_SHAPE`) and morphs the toolbar glyph on `shape_type_changed`.
-- **Project file = source of truth; SVG = export artifact.** `.svgart` (JSON) preserves exact topology + layers for lossless re-edit; `SvgExporter` writes flat `.svg`/curved `<path>` for game. `AssetDocument.FORMAT_VERSION` is 21 (17's curve fields + `curved_faces` + edge `style` + multi-preview states + `FaceData.gradient` + border dash/cap/join/multi-line fields, 18's `canvas_cells` → `tile_period` rename — see Standing decisions "Infinite canvas" — 19's `mirror_region` added alongside the then-still-present `mirror_on`, 20's `mirror_on` removed outright (mirroring is on exactly when `mirror_region` is valid) — see Standing decisions "Mirror mode" — 21's `vertex_elevated` added, see Standing decisions "Vertices stay integer grid coords, always"); loading an older file is automatic — missing keys default to straight/flat/unlinked/null via plain `.get(...)` fallbacks, no explicit migration code needed. One real conditional handles the rest: `AssetDocument.from_json` checks `d.has("canvases")` and, if present, flattens canvas 0 of what was a FORMAT_VERSION 12-16 multi-canvas file (the since-removed "Variants" feature — extra canvases and any `tags`/`palette` keys are just dropped, re-author them as separate files instead); a flat pre-v12 file (no `canvases` wrapper at all) and a v12/v13 file's now-dropped `outputs`/`next_output_id` keys both just fall through untouched.
+- **Project file = source of truth; SVG = export artifact.** `.svgart` (JSON) preserves exact topology + layers for lossless re-edit; `SvgExporter` writes flat `.svg`/curved `<path>` for game. `AssetDocument.FORMAT_VERSION` is 22 (17's curve fields + `curved_faces` + edge `style` + multi-preview states + `FaceData.gradient` + border dash/cap/join/multi-line fields, 18's `canvas_cells` → `tile_period` rename — see Standing decisions "Infinite canvas" — 19's `mirror_region` added alongside the then-still-present `mirror_on`, 20's `mirror_on` removed outright (mirroring is on exactly when `mirror_region` is valid) — see Standing decisions "Mirror mode" — 21's `vertex_elevated` added, see Standing decisions "Vertices stay integer grid coords, always" — 22's `mirror_region` removed outright, moved off the document onto `ToolContext` as transient session state, never persisted — see Standing decisions "Mirror mode"); loading an older file is automatic — missing keys default to straight/flat/unlinked/null via plain `.get(...)` fallbacks, no explicit migration code needed. One real conditional handles the rest: `AssetDocument.from_json` checks `d.has("canvases")` and, if present, flattens canvas 0 of what was a FORMAT_VERSION 12-16 multi-canvas file (the since-removed "Variants" feature — extra canvases and any `tags`/`palette` keys are just dropped, re-author them as separate files instead); a flat pre-v12 file (no `canvases` wrapper at all) and a v12/v13 file's now-dropped `outputs`/`next_output_id` keys both just fall through untouched.
 - **No "Save" button — the app autosaves.** A new/opened doc always has a `_current_key` (a fresh doc gets the first free `untitled[-N]` key via `_unique_key`, not inserted into the store until the first edit). Every model/setting change marks `_dirty` and (re)starts a one-shot debounce `Timer` (`AUTOSAVE_DELAY_SEC`); on timeout `_write_current` serializes the active doc into `AssetStore` and writes the **whole store** via `AssetStoreIO.save` if still dirty. `editor_shell._save()` (Ctrl+S, no button) just forces that pending write now. Swapping the doc (`New`/`Open`/`Import`) flushes the outgoing doc first; `NOTIFICATION_WM_CLOSE_REQUEST` (with `set_auto_accept_quit(false)`) flushes both this and the atlas-export saver before the window actually closes. `Save As`/`Ctrl+Shift+S` is "Save a copy" now, not "Save" or rename — see Standing decisions "Single-file asset store".
 - **Vertices stay integer grid coords, always** — curve control handles are the only genuinely
   fractional data (`cp1`/`cp2` offsets). **Half-cell vertex snap** (toolbar toggle next to Curve
   mode, or Ctrl+Wheel Up/Down) is not an exception to this: a document that opts in gets its entire
   coordinate space doubled once (`TopologyOps.elevate_half_cell` — every vertex, curve offset,
-  `mirror_region`, `tile_period`, with `px_per_cell` halved to compensate), so a "half cell" is just
+  `tile_period`, with `px_per_cell` halved to compensate — no longer `mirror_region` too, since
+  2026-07-20 that's transient `ToolContext` state, not the document's), so a "half cell" is just
   an ordinary odd integer afterward — `VertexStore`, Mirror mode's integer-exact axis math, and
   `Picker` never see a float. Sticky per-document (`AssetDocument.vertex_elevated`, never reverts)
   and strictly opt-in (only elevated the first time the toggle is turned on for that specific

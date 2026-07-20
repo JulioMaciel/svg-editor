@@ -55,7 +55,6 @@ static func elevate_half_cell(doc: AssetDocument) -> void:
 		var e := doc.edges.get_edge(eid)
 		e.cp1 *= 2.0
 		e.cp2 *= 2.0
-	doc.mirror_region = Rect2i(doc.mirror_region.position * 2, doc.mirror_region.size * 2)
 	if doc.tile_period > 0:
 		doc.tile_period *= 2
 	doc.px_per_cell = maxi(1, doc.px_per_cell / 2)

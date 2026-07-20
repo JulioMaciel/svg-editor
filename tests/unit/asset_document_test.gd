@@ -50,8 +50,8 @@ func test_reference_image_round_trips_through_json() -> void:
 	assert_eq(doc2.reference.rect, doc.reference.rect)
 
 
-func test_format_version_is_21() -> void:
-	assert_eq(AssetDocument.FORMAT_VERSION, 21)
+func test_format_version_is_22() -> void:
+	assert_eq(AssetDocument.FORMAT_VERSION, 22)
 
 
 func test_vertex_elevated_defaults_false_and_round_trips_json() -> void:
@@ -151,30 +151,11 @@ func test_v13_outputs_key_is_silently_ignored() -> void:
 	assert_eq(doc2.vertices.size(), 0)
 
 
-func test_mirror_region_round_trips_json() -> void:
+func test_to_json_omits_mirror_region() -> void:
+	# Mirror mode's region is transient session state (ToolContext.mirror_region) now, never part
+	# of the persisted document -- see CLAUDE.md "Mirror mode".
 	var doc := AssetDocument.new()
-	doc.mirror_region = Rect2i(2, 3, 10, 6)
-	var doc2 := AssetDocument.new()
-	doc2.from_json(doc.to_json())
-	assert_eq(doc2.mirror_region, Rect2i(2, 3, 10, 6))
-
-
-func test_mirror_region_defaults_empty_on_legacy_file() -> void:
-	var doc := AssetDocument.new()
-	var snap := doc.to_json()
-	snap.erase("mirror_region")   # a pre-region file never wrote this key
-	var doc2 := AssetDocument.new()
-	doc2.from_json(snap)
-	assert_eq(doc2.mirror_region, Rect2i())
-
-
-func test_mirror_active_reflects_region_validity() -> void:
-	var doc := AssetDocument.new()
-	assert_false(doc.mirror_active())   # no region drawn yet
-	doc.mirror_region = Rect2i(0, 0, 8, 8)
-	assert_true(doc.mirror_active())
-	doc.mirror_region = Rect2i()
-	assert_false(doc.mirror_active())   # cleared -- mirroring is off again
+	assert_false(doc.to_json().has("mirror_region"))
 
 
 func test_v7_json_without_gradient_keys_loads_null_gradients() -> void:

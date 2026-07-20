@@ -592,7 +592,7 @@ func is_mirror_on() -> bool:
 
 
 ## Test seam: the region guide's current cached rect (what _draw_mirror_region/_handles actually
-## draw from) — lets a test confirm a live drag pushed a fresh value, not just doc.mirror_region.
+## draw from) — lets a test confirm a live drag pushed a fresh value, not just ctx.mirror_region.
 func view_mirror_region() -> Rect2i:
 	return _mirror_region
 
