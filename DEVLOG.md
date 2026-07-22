@@ -5,6 +5,36 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-22 (37) — Mirror region: even width, toolbar toggle-off clears it, Esc exempted
+
+Three usability fixes to `MirrorRegionTool` (`features/mirror_region_tool.gd`), all user-reported:
+
+- **Even width enforced.** The mirror midline is `_axis2/2` (`TopologyOps._axis2`); an odd
+  `size.x` lands it on a half-cell (between two vertex columns) instead of a grid line/vertex
+  column. Both the DRAW commit (`on_released`) and `_resized_region` now extend the region by 1
+  cell on whichever side is actually moving (never the fixed anchor) whenever the result would be
+  odd. Height is unconstrained — mirroring is left/right-only. The math in `TopologyOps` already
+  tolerated either parity (integer-doubled axis, no float comparisons) — this is a UX constraint on
+  the drawn rectangle, not a correctness fix.
+- **Toolbar re-click now clears the region.** `Btn.MIRROR_REGION` used to be routed only through
+  `_BTN_TO_TOOL` in `editor_shell._on_toolbar`, which unconditionally re-activated the tool even
+  when already active — unlike the 5 edit-mode buttons (`_BTN_TO_MODE`), which toggle off on
+  re-click. `MirrorRegionTool.on_secondary`'s clear body was factored into a new public
+  `clear_region()` (same undo-tracked one-step clear); `_on_toolbar` now special-cases
+  `Btn.MIRROR_REGION` when it's already active: calls `clear_region()` then `deactivate_all()`.
+  Needed a new `ToolController.mirror_region_tool()` getter (parallel to `edit_tool()`/
+  `paint_tool()`) for the shell to reach it.
+- **Esc no longer deactivates the Mirror tool.** `_on_escape()`'s step 3 (`deactivate_all()` for
+  whatever tool is active) now excludes `ToolController.Id.MIRROR_REGION`. Clearing the region is a
+  real, undo-tracked document change (it un-gates the slave wipe/rebuild) — it should only happen
+  via an explicit action (right-click, or the toolbar re-click above), not as a side effect of the
+  same key every other tool uses to back out. Step 1 (`cancel_active()` — an in-progress drag ends
+  in place) and step 2 (clear selection) are unaffected; only step 3 is exempted.
+
+See `.claude/docs/MIRROR_MODE.md` for the updated standing-decision text.
+
+---
+
 ## 2026-07-20 (36) — Mirror region stopped persisting; moved off AssetDocument onto ToolContext
 
 User request: the Mirror mode region rectangle shouldn't ride along in the saved file/session. Since

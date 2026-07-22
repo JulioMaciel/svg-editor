@@ -28,8 +28,15 @@ document reload always starts blank; `FORMAT_VERSION` 21 -> 22 dropped it from `
 persisted document data — drawing/resizing/moving/clearing the region isn't itself undo-tracked, but
 the slave-geometry rebuild it triggers is (one undo step per gesture, same as before). **There is no
 separate on/off flag** — `ToolContext.mirror_active()` is exactly
-`TopologyOps.is_region_valid(mirror_region)`; clearing the region (right-click) is the only way to
-turn mirroring off, redrawing/resizing it back is the only way to turn it back on. The
+`TopologyOps.is_region_valid(mirror_region)`; clearing the region — right-click, or re-clicking the
+active Mirror toolbar button (both call `MirrorRegionTool.clear_region()`, 2026-07-22) — is the only
+way to turn mirroring off, redrawing/resizing it back is the only way to turn it back on. **Esc
+deliberately does NOT clear it** (`editor_shell._on_escape()` exempts `ToolController.Id
+.MIRROR_REGION` from its step-3 "deactivate active tool" fallback, 2026-07-22): clearing is a real,
+undo-tracked document change (the wipe/rebuild it un-gates), so it should only happen via an
+explicit action, never as a side effect of the same key that backs out of every other tool. An
+in-progress drag still ends in place on Esc as before (`MirrorRegionTool.cancel()`, step 1 of the
+cascade, unaffected). The
 live-mirroring *effect* stays tool-independent exactly as before this change — gating it by "Mirror
 tool currently selected" was considered and rejected, since authoring master-side points always
 happens in Vertex/Curve mode, mutually exclusive with the Mirror tool itself; only persistence
@@ -53,6 +60,14 @@ other now.
 even, so `TopologyOps._mirror_cell`/`_is_slave`/`clamp_delta_to_master` do exact integer-doubled
 comparisons — no float axis, even though the true midline can land on a half-cell (only the on-canvas
 guide line, in `CanvasView._draw_mirror_region`, uses the float midline, purely cosmetic).
+
+**`MirrorRegionTool` always keeps the region's width (`size.x`) even (2026-07-22)**, even though the
+math above tolerates either parity — a UX constraint, not a correctness one: an odd width puts the
+midline on a half-cell (between two vertex columns), so no vertex column can ever land exactly on
+the axis; an even width puts it exactly on a grid line/vertex column. Both the DRAW commit
+(`on_released`) and `_resized_region` extend by 1 cell on whichever side is actually moving (never
+the fixed anchor) whenever the result would be odd — height is unconstrained, since mirroring is
+left/right-only. MOVE only translates the rect, so it can't break the invariant once established.
 
 **Live during vertex/handle drags, but NOT during a region resize/move**: `ToolContext
 .emit_live_change()` is the mid-drag counterpart of `end_change()` — re-mirrors before

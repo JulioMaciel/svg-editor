@@ -45,6 +45,42 @@ func test_draw_commits_region_and_enables_mirror_as_one_undo_step() -> void:
 	assert_false(ctx.history.can_undo())   # exactly one entry for the whole gesture
 
 
+func test_draw_commit_forces_even_width_dragging_right() -> void:
+	var s := _setup()
+	var tool: MirrorRegionTool = s["tool"]
+	var ctx: ToolContext = s["ctx"]
+	tool.on_pressed(Vector2i(0, 0), false)
+	tool.on_dragged(Vector2i(5, 4))
+	tool.on_released(Vector2i(5, 4))   # odd width (5) -- extended away from the press anchor
+	assert_eq(ctx.mirror_region, Rect2i(0, 0, 6, 4))
+
+
+func test_draw_commit_forces_even_width_dragging_left() -> void:
+	var s := _setup()
+	var tool: MirrorRegionTool = s["tool"]
+	var ctx: ToolContext = s["ctx"]
+	tool.on_pressed(Vector2i(10, 4), false)
+	tool.on_dragged(Vector2i(5, 0))
+	tool.on_released(Vector2i(5, 0))   # odd width (5) -- extended away from the press anchor (right side)
+	assert_eq(ctx.mirror_region, Rect2i(4, 0, 6, 4))
+
+
+func test_right_edge_handle_resize_forces_even_width() -> void:
+	var s := _setup()
+	var tool: MirrorRegionTool = s["tool"]
+	var ctx: ToolContext = s["ctx"]
+	var canvas: CanvasView = s["canvas"]
+	tool.on_pressed(Vector2i(0, 0), false)
+	tool.on_dragged(Vector2i(10, 10))
+	tool.on_released(Vector2i(10, 10))   # region = (0,0,10,10)
+	canvas.set_cursor_for_test(_screen_for(Vector2(10.0, 5.0)))   # right-edge midpoint handle
+	tool.on_pressed(Vector2i(10, 5), false)
+	canvas.set_cursor_for_test(_screen_for(Vector2(15.0, 5.0)))
+	tool.on_dragged(Vector2i(15, 5))
+	tool.on_released(Vector2i(15, 5))   # width would be 15 (odd) -- left (anchor) edge untouched
+	assert_eq(ctx.mirror_region, Rect2i(0, 0, 16, 10))
+
+
 func test_degenerate_draw_is_no_op() -> void:
 	var s := _setup()
 	var tool: MirrorRegionTool = s["tool"]
@@ -80,7 +116,9 @@ func test_corner_handle_resize_respects_one_cell_floor() -> void:
 	canvas.set_cursor_for_test(_screen_for(Vector2(20.0, 20.0)))   # dragged past the opposite anchor
 	tool.on_dragged(Vector2i(20, 20))
 	tool.on_released(Vector2i(20, 20))
-	assert_eq(ctx.mirror_region, Rect2i(9, 9, 1, 1))   # clamped against the fixed bottom-right anchor
+	# Clamped against the fixed bottom-right anchor to (9,9,1,1); even-width enforcement then
+	# extends the moving (left) edge by 1 more, to (8,9,2,1) -- height stays odd, only width is forced even.
+	assert_eq(ctx.mirror_region, Rect2i(8, 9, 2, 1))
 
 
 func test_resize_updates_canvas_region_preview_live_before_release() -> void:

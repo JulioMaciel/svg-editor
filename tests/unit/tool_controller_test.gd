@@ -39,6 +39,18 @@ func test_set_active_switches_between_edit_and_mirror_region() -> void:
 	assert_eq(tc.edit_mode(), EditTool.Mode.EDGE)
 
 
+## mirror_region_tool() must return the same instance set_active(MIRROR_REGION) actually drives —
+## editor_shell's toolbar toggle-off (clear_region()) goes through this getter.
+func test_mirror_region_tool_getter_returns_active_instance() -> void:
+	var tc := ToolController.new(_ctx())
+	tc.set_active(ToolController.Id.MIRROR_REGION)
+	var region_tool := tc.mirror_region_tool()
+	region_tool.ctx.mirror_region = Rect2i(0, 0, 4, 4)
+	assert_true(region_tool.ctx.mirror_active())
+	region_tool.clear_region()
+	assert_false(region_tool.ctx.mirror_active())
+
+
 ## connect_canvas wires CanvasView.pointer_scrolled through to the active tool's on_scroll — here
 ## AddShapeTool, resizing its preview/placement half-extent (see add_shape_tool_test.gd for the
 ## unit-level behavior; this proves the signal actually reaches it through the real routing).

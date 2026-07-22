@@ -993,13 +993,16 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 
 # --- Escape cascade ----------------------------------------------------------
 ## ESC priority: (1) cancel in-progress gesture, (2) clear selection, (3) return to Edit tool.
+## Mirror Region is exempt from step 3 -- clearing its region is a real (undo-tracked) document
+## change, so it should only happen via an explicit action (right-click / re-clicking the toolbar
+## button), never as a side effect of Esc.
 func _on_escape() -> void:
 	if _tools.cancel_active():
 		return
 	if not _selection.is_empty():
 		_selection.clear()
 		return
-	if _tools.active_id() != -1:
+	if _tools.active_id() != -1 and _tools.active_id() != ToolController.Id.MIRROR_REGION:
 		_tools.deactivate_all()
 
 
@@ -1313,7 +1316,10 @@ func _on_toolbar(btn: int) -> void:
 	if btn == ToolBar.Btn.GRADIENT_LINEAR or btn == ToolBar.Btn.GRADIENT_RADIAL:
 		_ctx.gradient.kind = FaceGradient.Kind.RADIAL if btn == ToolBar.Btn.GRADIENT_RADIAL else FaceGradient.Kind.LINEAR
 		_on_gradient_template_changed()  # kind-only change -- no face to sync from, but still persist+refresh
-	if _BTN_TO_TOOL.has(btn):
+	if btn == ToolBar.Btn.MIRROR_REGION and _tools.active_id() == ToolController.Id.MIRROR_REGION:
+		_tools.mirror_region_tool().clear_region()
+		_tools.deactivate_all()  # re-clicking the active Mirror button turns it off, same as edit modes
+	elif _BTN_TO_TOOL.has(btn):
 		_tools.set_active(_BTN_TO_TOOL[btn])
 	elif _BTN_TO_MODE.has(btn):
 		var mode: int = _BTN_TO_MODE[btn]

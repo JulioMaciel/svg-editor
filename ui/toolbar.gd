@@ -106,7 +106,7 @@ func _ready() -> void:
 	_center_view_btn = center_view
 
 	_add(vb, Btn.MIRROR_REGION, ToolButton.Glyph.MIRROR, "Mirror", PackedStringArray(["M"]),
-		"Mirror (M) · drag to draw a region, drag corner/edge handles to resize, drag the body to move, right-click to clear (clearing turns mirroring off) · only geometry fully inside the region mirrors, left half authored, right half follows")
+		"Mirror (M) · drag to draw a region, drag corner/edge handles to resize, drag the body to move · right-click or click this button again to clear (clearing turns mirroring off; Esc won't) · only geometry fully inside the region mirrors, left half authored, right half follows")
 
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL

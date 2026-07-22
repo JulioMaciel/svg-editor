@@ -109,6 +109,11 @@ func paint_tool() -> PaintTool:
 	return _paint
 
 
+## The MirrorRegionTool instance, so the shell can clear the region on toolbar toggle-off.
+func mirror_region_tool() -> MirrorRegionTool:
+	return _mirror_region
+
+
 ## Deactivates the current tool and sets active_id to -1 (no tool selected).
 func deactivate_all() -> void:
 	if _active != null:

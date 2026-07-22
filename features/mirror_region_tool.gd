@@ -9,8 +9,10 @@ extends Tool
 ## The resulting slave-geometry rebuild is one undo step (the region value itself isn't undo-
 ## tracked, only the geometry it produces). Once a region
 ## exists, pressing one of its 8 handles (4 corners + 4 edge-midpoints) resizes it live from the
-## opposite anchor; pressing inside its body moves the whole rectangle. Right-click clears it —
-## the only way to turn mirroring back off.
+## opposite anchor; pressing inside its body moves the whole rectangle. Right-click, or re-clicking
+## the active Mirror toolbar button, clears it — the only ways to turn mirroring back off (Esc
+## deliberately does NOT — see editor_shell._on_escape). Drawn/resized width is always kept even, so
+## the mirror midline lands on a grid line/vertex column, never a half-cell.
 ## Modeled on ReferenceTool (lazy undo-open-on-first-move, Esc-ends-in-place cancel) since a mirror
 ## region isn't a vertex/edge/face entity Picker or EditTool's box-select machinery already covers.
 
@@ -120,6 +122,15 @@ func on_released(cell: Vector2i) -> void:
 		var lo := Vector2i(mini(_press_cell.x, cell.x), mini(_press_cell.y, cell.y))
 		var hi := Vector2i(maxi(_press_cell.x, cell.x), maxi(_press_cell.y, cell.y))
 		var region := Rect2i(lo, hi - lo)
+		# Width must be even so the mirror midline (_axis2/2) lands on a grid line/vertex column,
+		# not a half-cell -- extend by 1 on whichever side is actually moving (away from the press
+		# anchor), never the anchor side.
+		if region.size.x % 2 != 0:
+			if cell.x >= _press_cell.x:
+				region.size.x += 1
+			else:
+				region.position.x -= 1
+				region.size.x += 1
 		if TopologyOps.is_region_valid(region):  # a plain click (no drag) is a no-op, not a clobber
 			ctx.selection.clear()  # the symmetrize below wipes/regenerates slave-side ids
 			ctx.mirror_region = region
@@ -132,15 +143,21 @@ func on_released(cell: Vector2i) -> void:
 	_end_gesture()
 
 
-## Right-click — clear the region, turning Mirror mode off (the only way to). One undo step. Fast,
-## discoverable reset; a fresh DRAW elsewhere would also replace it, but this needs no redraw.
-func on_secondary(_cell: Vector2i) -> void:
+## Clears the region, turning Mirror mode off. One undo step. Shared by right-click-to-clear
+## (on_secondary) and editor_shell's toolbar re-click-to-toggle-off.
+func clear_region() -> void:
 	if ctx.doc == null or not TopologyOps.is_region_valid(ctx.mirror_region):
 		return
 	ctx.mirror_region = Rect2i()
 	ctx.begin_change()
 	ctx.end_change()
 	DebugLog.line("[mirror-region] cleared")
+
+
+## Right-click — clear the region. Fast, discoverable reset; a fresh DRAW elsewhere would also
+## replace it, but this needs no redraw.
+func on_secondary(_cell: Vector2i) -> void:
+	clear_region()
 
 
 func _end_gesture() -> void:
@@ -231,4 +248,11 @@ static func _resized_region(start: Rect2i, handle: int, world: Vector2) -> Rect2
 		y0 = mini(wy, y1 - 1)
 	elif free_bottom:
 		y1 = maxi(wy, y0 + 1)
+	# Same even-width rule as the DRAW commit (see on_released) -- extend the moving edge, never
+	# the fixed anchor. T/B-only handles never touch x0/x1, so the pre-existing invariant carries
+	# through untouched.
+	if free_left and (x1 - x0) % 2 != 0:
+		x0 -= 1
+	elif free_right and (x1 - x0) % 2 != 0:
+		x1 += 1
 	return Rect2i(x0, y0, x1 - x0, y1 - y0)
