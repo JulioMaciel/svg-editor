@@ -1,5 +1,6 @@
 extends "res://tests/framework/test_case.gd"
-## EdgeStore: find_between (either direction), using_vertex, JSON round-trip.
+## EdgeStore: find_between (either direction), using_vertex, JSON round-trip, z-order
+## (bring_to_front/send_to_back/bring_forward/send_backward).
 
 
 func test_find_between_either_direction() -> void:
@@ -61,3 +62,53 @@ func test_json_round_trip_preserves_endpoints() -> void:
 	assert_eq(e.a, 7)
 	assert_eq(e.b, 9)
 	assert_eq(e.width, 2)
+
+
+func test_bring_to_front_and_send_to_back() -> void:
+	var s := EdgeStore.new()
+	var a := s.add(1, 2, 0, Color.RED, 1)
+	var b := s.add(2, 3, 0, Color.RED, 1)
+	var c := s.add(3, 4, 0, Color.RED, 1)
+	assert_eq(s.ids_in_layer(0), [a, b, c])
+	s.bring_to_front(a)
+	assert_eq(s.ids_in_layer(0), [b, c, a])
+	s.send_to_back(c)
+	assert_eq(s.ids_in_layer(0), [c, b, a])
+
+
+func test_bring_forward_and_send_backward_step_one() -> void:
+	var s := EdgeStore.new()
+	var a := s.add(1, 2, 0, Color.RED, 1)
+	var b := s.add(2, 3, 0, Color.RED, 1)
+	var c := s.add(3, 4, 0, Color.RED, 1)
+	s.bring_forward(a)
+	assert_eq(s.ids_in_layer(0), [b, a, c])
+	s.send_backward(a)
+	assert_eq(s.ids_in_layer(0), [a, b, c])
+
+
+func test_bring_forward_noop_when_already_frontmost() -> void:
+	var s := EdgeStore.new()
+	var a := s.add(1, 2, 0, Color.RED, 1)
+	var b := s.add(2, 3, 0, Color.RED, 1)
+	s.bring_forward(b)
+	assert_eq(s.ids_in_layer(0), [a, b])
+
+
+func test_send_backward_noop_when_already_backmost() -> void:
+	var s := EdgeStore.new()
+	var a := s.add(1, 2, 0, Color.RED, 1)
+	var b := s.add(2, 3, 0, Color.RED, 1)
+	s.send_backward(a)
+	assert_eq(s.ids_in_layer(0), [a, b])
+
+
+func test_json_round_trip_preserves_order() -> void:
+	var s := EdgeStore.new()
+	var a := s.add(1, 2, 0, Color.RED, 1)
+	var b := s.add(2, 3, 0, Color.RED, 1)
+	s.bring_to_front(a)
+	var d := s.to_json()
+	var s2 := EdgeStore.new()
+	s2.from_json(d)
+	assert_eq(s2.ids_in_layer(0), [b, a])

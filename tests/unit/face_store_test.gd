@@ -1,6 +1,7 @@
 extends "res://tests/framework/test_case.gd"
 ## FaceStore: using_vertex, set_fill, JSON round-trip (loop preserved), gradient set/clear,
-## set_fill clearing an existing gradient.
+## set_fill clearing an existing gradient, z-order (bring_to_front/send_to_back/bring_forward/
+## send_backward).
 
 
 func test_using_vertex() -> void:
@@ -62,3 +63,66 @@ func test_json_round_trip() -> void:
 	var f := s2.get_face(id)
 	assert_eq(f.loop, PackedInt32Array([1, 2, 3, 4]))
 	assert_eq(f.layer, 2)
+
+
+func test_bring_to_front_and_send_to_back() -> void:
+	var s := FaceStore.new()
+	var a := s.add(PackedInt32Array([1, 2, 3]), 0, Color.WHITE)
+	var b := s.add(PackedInt32Array([1, 2, 3]), 0, Color.WHITE)
+	var c := s.add(PackedInt32Array([1, 2, 3]), 0, Color.WHITE)
+	assert_eq(s.ids_in_layer(0), [a, b, c])
+	s.bring_to_front(a)
+	assert_eq(s.ids_in_layer(0), [b, c, a])
+	s.send_to_back(c)
+	assert_eq(s.ids_in_layer(0), [c, b, a])
+
+
+func test_bring_forward_and_send_backward_step_one() -> void:
+	var s := FaceStore.new()
+	var a := s.add(PackedInt32Array([1, 2, 3]), 0, Color.WHITE)
+	var b := s.add(PackedInt32Array([1, 2, 3]), 0, Color.WHITE)
+	var c := s.add(PackedInt32Array([1, 2, 3]), 0, Color.WHITE)
+	s.bring_forward(a)
+	assert_eq(s.ids_in_layer(0), [b, a, c])
+	s.send_backward(a)
+	assert_eq(s.ids_in_layer(0), [a, b, c])
+
+
+func test_bring_forward_noop_when_already_frontmost() -> void:
+	var s := FaceStore.new()
+	var a := s.add(PackedInt32Array([1, 2, 3]), 0, Color.WHITE)
+	var b := s.add(PackedInt32Array([1, 2, 3]), 0, Color.WHITE)
+	s.bring_forward(b)
+	assert_eq(s.ids_in_layer(0), [a, b])
+
+
+func test_send_backward_noop_when_already_backmost() -> void:
+	var s := FaceStore.new()
+	var a := s.add(PackedInt32Array([1, 2, 3]), 0, Color.WHITE)
+	var b := s.add(PackedInt32Array([1, 2, 3]), 0, Color.WHITE)
+	s.send_backward(a)
+	assert_eq(s.ids_in_layer(0), [a, b])
+
+
+## A same-layer swap must not disturb another layer's relative order (other-layer ids interleave
+## in the global _order array between the swapped pair).
+func test_reorder_does_not_disturb_other_layers() -> void:
+	var s := FaceStore.new()
+	var a := s.add(PackedInt32Array([1, 2, 3]), 0, Color.WHITE)
+	var x := s.add(PackedInt32Array([1, 2, 3]), 1, Color.WHITE)
+	var b := s.add(PackedInt32Array([1, 2, 3]), 0, Color.WHITE)
+	var y := s.add(PackedInt32Array([1, 2, 3]), 1, Color.WHITE)
+	s.bring_forward(a)
+	assert_eq(s.ids_in_layer(0), [b, a])
+	assert_eq(s.ids_in_layer(1), [x, y])
+
+
+func test_json_round_trip_preserves_order() -> void:
+	var s := FaceStore.new()
+	var a := s.add(PackedInt32Array([1, 2, 3]), 0, Color.WHITE)
+	var b := s.add(PackedInt32Array([1, 2, 3]), 0, Color.WHITE)
+	s.bring_to_front(a)
+	var d := s.to_json()
+	var s2 := FaceStore.new()
+	s2.from_json(d)
+	assert_eq(s2.ids_in_layer(0), [b, a])

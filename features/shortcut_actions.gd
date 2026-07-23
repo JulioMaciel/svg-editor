@@ -34,6 +34,10 @@ const VIEW_SHOW_VERTICES := &"view_show_vertices"
 const VIEW_SHOW_EDGES := &"view_show_edges"
 const VIEW_SHOW_CURVE_HANDLES := &"view_show_curve_handles"
 const SEL_DELETE := &"sel_delete"
+const SEL_BRING_TO_FRONT := &"sel_bring_to_front"
+const SEL_BRING_FORWARD := &"sel_bring_forward"
+const SEL_SEND_BACKWARD := &"sel_send_backward"
+const SEL_SEND_TO_BACK := &"sel_send_to_back"
 const GESTURE_CANCEL := &"gesture_cancel"
 const GESTURE_CONFIRM := &"gesture_confirm"
 const NUDGE_LEFT := &"nudge_left"
@@ -47,6 +51,7 @@ static func order() -> Array[StringName]:
 	return [
 		FILE_NEW, FILE_OPEN, FILE_SAVE, FILE_SAVE_AS, FILE_EXPORT,
 		EDIT_UNDO, EDIT_REDO, REF_PASTE, SEL_DELETE,
+		SEL_BRING_TO_FRONT, SEL_BRING_FORWARD, SEL_SEND_BACKWARD, SEL_SEND_TO_BACK,
 		TOOL_ADD, MODE_VERTEX, MODE_EDGE, MODE_FACE, MODE_SHAPE, MODE_CURVE, CURVE_CYCLE_KIND, TOOL_PAINT, TOOL_GRADIENT_LINEAR, TOOL_GRADIENT_RADIAL, TOOL_REFERENCE, TOOL_LINE, TOOL_MIRROR_REGION, TOOL_DUP_SCALE,
 		VIEW_TILING, VIEW_SHOW_VERTICES, VIEW_SHOW_EDGES, VIEW_SHOW_CURVE_HANDLES,
 		GESTURE_CANCEL, GESTURE_CONFIRM, NUDGE_LEFT, NUDGE_RIGHT, NUDGE_UP, NUDGE_DOWN,
@@ -84,6 +89,10 @@ static func defaults() -> Dictionary[StringName, PackedInt32Array]:
 	d[VIEW_SHOW_EDGES] = PackedInt32Array([KEY_2 | KEY_MASK_ALT])
 	d[VIEW_SHOW_CURVE_HANDLES] = PackedInt32Array([KEY_5 | KEY_MASK_ALT])
 	d[SEL_DELETE] = PackedInt32Array([KEY_DELETE, KEY_BACKSPACE])
+	d[SEL_BRING_TO_FRONT] = PackedInt32Array([KEY_HOME])
+	d[SEL_BRING_FORWARD] = PackedInt32Array([KEY_PAGEUP])
+	d[SEL_SEND_BACKWARD] = PackedInt32Array([KEY_PAGEDOWN])
+	d[SEL_SEND_TO_BACK] = PackedInt32Array([KEY_END])
 	d[GESTURE_CANCEL] = PackedInt32Array([KEY_ESCAPE])
 	d[GESTURE_CONFIRM] = PackedInt32Array([KEY_ENTER])
 	d[NUDGE_LEFT] = PackedInt32Array([KEY_LEFT])
@@ -104,6 +113,10 @@ static func label(action: StringName) -> String:
 		EDIT_REDO: return "Redo"
 		REF_PASTE: return "Paste reference image"
 		SEL_DELETE: return "Delete selection"
+		SEL_BRING_TO_FRONT: return "Bring to front"
+		SEL_BRING_FORWARD: return "Bring forward"
+		SEL_SEND_BACKWARD: return "Send backward"
+		SEL_SEND_TO_BACK: return "Send to back"
 		TOOL_ADD: return "Add shape"
 		MODE_VERTEX: return "Vertex mode"
 		MODE_EDGE: return "Edge mode"
@@ -137,6 +150,8 @@ static func category(action: StringName) -> String:
 			return "File"
 		EDIT_UNDO, EDIT_REDO, REF_PASTE, SEL_DELETE:
 			return "Edit"
+		SEL_BRING_TO_FRONT, SEL_BRING_FORWARD, SEL_SEND_BACKWARD, SEL_SEND_TO_BACK:
+			return "Arrange"
 		TOOL_ADD, MODE_VERTEX, MODE_EDGE, MODE_FACE, MODE_SHAPE, MODE_CURVE, CURVE_CYCLE_KIND, TOOL_PAINT, TOOL_GRADIENT_LINEAR, TOOL_GRADIENT_RADIAL, TOOL_REFERENCE, TOOL_LINE, TOOL_MIRROR_REGION, TOOL_DUP_SCALE:
 			return "Tools"
 		VIEW_TILING, VIEW_SHOW_VERTICES, VIEW_SHOW_EDGES, VIEW_SHOW_CURVE_HANDLES:

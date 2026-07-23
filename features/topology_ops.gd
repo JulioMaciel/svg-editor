@@ -949,6 +949,42 @@ static func boundary_edge_ids(doc: AssetDocument, face_id: int) -> Array[int]:
 	return out
 
 
+## Z-order ops on a selection (faces + edges) -- a face's boundary edges move with it, so a
+## "shape" (face + its boundary strokes, per the standing shape definition) stays visually intact
+## when reordered, even though FaceStore/EdgeStore keep independent orders. `touched` dedupes an
+## edge that's both a selected face's boundary AND separately selected (e.g. Shape mode's
+## connected_component already selects both).
+static func bring_selection_to_front(doc: AssetDocument, face_ids: Array[int], edge_ids: Array[int]) -> void:
+	_reorder_selection(doc, face_ids, edge_ids, doc.faces.bring_to_front, doc.edges.bring_to_front)
+
+
+static func send_selection_to_back(doc: AssetDocument, face_ids: Array[int], edge_ids: Array[int]) -> void:
+	_reorder_selection(doc, face_ids, edge_ids, doc.faces.send_to_back, doc.edges.send_to_back)
+
+
+static func bring_selection_forward(doc: AssetDocument, face_ids: Array[int], edge_ids: Array[int]) -> void:
+	_reorder_selection(doc, face_ids, edge_ids, doc.faces.bring_forward, doc.edges.bring_forward)
+
+
+static func send_selection_backward(doc: AssetDocument, face_ids: Array[int], edge_ids: Array[int]) -> void:
+	_reorder_selection(doc, face_ids, edge_ids, doc.faces.send_backward, doc.edges.send_backward)
+
+
+static func _reorder_selection(doc: AssetDocument, face_ids: Array[int], edge_ids: Array[int],
+		face_op: Callable, edge_op: Callable) -> void:
+	var touched: Dictionary[int, bool] = {}
+	for fid in face_ids:
+		face_op.call(fid)
+		for eid in boundary_edge_ids(doc, fid):
+			if not touched.has(eid):
+				edge_op.call(eid)
+				touched[eid] = true
+	for eid in edge_ids:
+		if not touched.has(eid):
+			edge_op.call(eid)
+			touched[eid] = true
+
+
 ## Inserts `v` between `a` and `b` in `f`'s loop if they are adjacent (either direction). No-op otherwise.
 static func _insert_into_loop(f: FaceData, a: int, b: int, v: int) -> void:
 	var loop := f.loop

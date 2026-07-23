@@ -35,6 +35,12 @@ const _BTN_TO_MODE: Dictionary[int, int] = {
 	ToolBar.Btn.SHAPE: EditTool.Mode.SHAPE,
 	ToolBar.Btn.CURVE: EditTool.Mode.CURVE,
 }
+## Right-click arrange menu item order (index = PopupMenu item id) -> ShortcutActions id, so the
+## same _dispatch table built for the keyboard drives the menu too.
+const _ARRANGE_MENU_ACTIONS: Array[StringName] = [
+	ShortcutActions.SEL_BRING_TO_FRONT, ShortcutActions.SEL_BRING_FORWARD,
+	ShortcutActions.SEL_SEND_BACKWARD, ShortcutActions.SEL_SEND_TO_BACK,
+]
 
 var _doc: AssetDocument
 var _store: AssetStore  # every asset, resident in memory — see AssetStore/AssetStoreIO
@@ -91,6 +97,7 @@ var _atlas_export: AtlasExportCoordinator  # owns the Atlas Export batch pipelin
 var _color_popup: ColorEditPopup
 var _shape_picker: ShapePickerPopup
 var _tile_grid_popup: TileGridScalePopup
+var _arrange_menu: PopupMenu  # right-click Bring to Front/Forward/Send Backward/to Back on a Face/Shape-mode hit
 var _shortcuts_dialog: ShortcutsDialog
 var _settings_dialog: SettingsDialog
 var _name_label := Label.new()
@@ -284,6 +291,10 @@ func _build_ui() -> void:
 	add_child(_tile_grid_popup)
 	_tile_grid_popup.scale_chosen.connect(_on_tile_grid_scale_chosen)
 
+	_arrange_menu = PopupMenu.new()
+	add_child(_arrange_menu)
+	_arrange_menu.id_pressed.connect(_on_arrange_menu_action)
+
 	_shortcuts_dialog = ShortcutsDialog.new()
 	add_child(_shortcuts_dialog)
 	_shortcuts_dialog.setup(_shortcuts)
@@ -309,6 +320,7 @@ func _build_ui() -> void:
 	_canvas.cursor_moved.connect(_on_cursor_moved)
 	_canvas.view_changed.connect(_on_view_changed)
 	_canvas.middle_clicked.connect(_on_canvas_middle_clicked)
+	_canvas.secondary_pressed.connect(_on_canvas_arrange_menu)
 	_canvas.vertex_half_snap_requested.connect(_on_vertex_half_snap_changed)
 	_selection.changed.connect(_on_selection_changed)
 
@@ -968,6 +980,10 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.EDIT_REDO] = _redo
 	d[ShortcutActions.REF_PASTE] = _paste_reference
 	d[ShortcutActions.SEL_DELETE] = _delete_selected
+	d[ShortcutActions.SEL_BRING_TO_FRONT] = func() -> void: _apply_order_op(TopologyOps.bring_selection_to_front)
+	d[ShortcutActions.SEL_BRING_FORWARD] = func() -> void: _apply_order_op(TopologyOps.bring_selection_forward)
+	d[ShortcutActions.SEL_SEND_BACKWARD] = func() -> void: _apply_order_op(TopologyOps.send_selection_backward)
+	d[ShortcutActions.SEL_SEND_TO_BACK] = func() -> void: _apply_order_op(TopologyOps.send_selection_to_back)
 	d[ShortcutActions.TOOL_ADD] = func() -> void: _add_key(true)
 	d[ShortcutActions.MODE_VERTEX] = func() -> void: _on_toolbar(ToolBar.Btn.VERTEX)
 	d[ShortcutActions.MODE_EDGE] = func() -> void: _on_toolbar(ToolBar.Btn.EDGE)
@@ -1210,6 +1226,19 @@ func _delete_selected() -> void:
 	DebugLog.line("[delete]")
 
 
+## Shared by the keyboard shortcuts and the right-click arrange menu -- `op` is one of
+## TopologyOps' bring/send-selection functions (doc, face_ids, edge_ids). No-ops when nothing
+## orderable (face/edge) is selected.
+func _apply_order_op(op: Callable) -> void:
+	var face_ids := _selection.of_kind(SelectionModel.Kind.FACE)
+	var edge_ids := _selection.of_kind(SelectionModel.Kind.EDGE)
+	if face_ids.is_empty() and edge_ids.is_empty():
+		return
+	_ctx.begin_change()
+	op.call(_doc, face_ids, edge_ids)
+	_ctx.end_change()
+
+
 func _nudge(delta: Vector2i) -> void:
 	var vset := _selected_vertex_set()
 	if vset.is_empty():
@@ -1446,6 +1475,40 @@ func _on_canvas_middle_clicked(at: Vector2) -> void:
 		return
 	_toolbar.open_color_picker()
 	DebugLog.line("[paint] color picker (middle-click, nothing under cursor)")
+
+
+## Right-click arrange menu (Bring to Front/Forward/Send Backward/to Back) -- only in Face/Shape
+## mode, where EditTool.on_secondary is otherwise a no-op (Vertex/Edge/Curve modes already give
+## right-click a different meaning there -- dissolve/insert/straighten -- left untouched). Hitting
+## something not already selected selects it first (Shape mode still expands to the whole
+## connected component via EditTool.ensure_selected), then opens the menu for the resulting
+## face/edge selection.
+func _on_canvas_arrange_menu(_cell: Vector2i) -> void:
+	if _tools.active_id() != ToolController.Id.EDIT:
+		return
+	var mode := _tools.edit_mode()
+	if mode != EditTool.Mode.FACE and mode != EditTool.Mode.SHAPE:
+		return
+	var hit := _canvas.pick_at_cursor_mode(mode)
+	if hit["kind"] == Picker.NONE:
+		return
+	if not _selection.has(hit["kind"], hit["id"]):
+		_tools.edit_tool().ensure_selected(hit["kind"], hit["id"])
+	if _selection.of_kind(SelectionModel.Kind.FACE).is_empty() and _selection.of_kind(SelectionModel.Kind.EDGE).is_empty():
+		return
+	_arrange_menu.clear()
+	for i in _ARRANGE_MENU_ACTIONS.size():
+		var action := _ARRANGE_MENU_ACTIONS[i]
+		var combos := _shortcuts.display_strings(action)
+		var hint := " (%s)" % combos[0] if not combos.is_empty() else ""
+		_arrange_menu.add_item(ShortcutActions.label(action) + hint, i)
+	_arrange_menu.popup(Rect2i(Vector2i(get_global_mouse_position()), Vector2i.ZERO))
+
+
+func _on_arrange_menu_action(id: int) -> void:
+	var action := _ARRANGE_MENU_ACTIONS[id]
+	if _dispatch.has(action):
+		_dispatch[action].call()
 
 
 ## Editing a single gradient stop's color (opened via PaintTool's on-canvas click) previews through

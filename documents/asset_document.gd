@@ -7,7 +7,10 @@ extends RefCounted
 
 signal changed
 
-const FORMAT_VERSION := 22  # 22: mirror_region removed from the persisted format entirely -- Mirror
+const FORMAT_VERSION := 23  # 23: FaceStore/EdgeStore gained an explicit "order" array (paint
+# z-order within a layer, for per-shape bring-to-front/send-to-back/forward/backward) -- an old
+# file has no "order" key, so it falls back to dict insertion order (its de-facto order already).
+# 22: mirror_region removed from the persisted format entirely -- Mirror
 # mode's region is now transient session state (ToolContext.mirror_region), never saved; an old
 # file's mirror_region key is simply never read again (same treatment as v20's mirror_on removal).
 # 21: vertex_elevated added (see CLAUDE.md "Half-cell vertex snap") -- old files default to false,

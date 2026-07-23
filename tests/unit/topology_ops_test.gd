@@ -1021,3 +1021,57 @@ func test_move_selection_to_layer_reassigns_edges_and_faces_and_skips_vertices()
 	TopologyOps.move_selection_to_layer(doc, sel, target)
 	assert_eq(doc.edges.get_edge(eid).layer, target)
 	assert_eq(doc.faces.get_face(fid).layer, target)
+
+
+func test_bring_selection_to_front_carries_boundary_edges() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(1, 0))
+	var v3 := doc.vertices.add(Vector2i(0, 1))
+	var e1 := doc.edges.add(v1, v2, layer, Color.RED, 1)
+	var e2 := doc.edges.add(v2, v3, layer, Color.RED, 1)
+	var e3 := doc.edges.add(v3, v1, layer, Color.RED, 1)
+	var fid := doc.faces.add(PackedInt32Array([v1, v2, v3]), layer, Color.RED)
+	var v4 := doc.vertices.add(Vector2i(9, 9))
+	var v5 := doc.vertices.add(Vector2i(10, 9))
+	var e_other := doc.edges.add(v4, v5, layer, Color.BLUE, 1)  # unrelated edge, added last -- currently frontmost
+	assert_eq(doc.edges.ids_in_layer(layer), [e1, e2, e3, e_other])
+	TopologyOps.bring_selection_to_front(doc, [fid], [])
+	assert_eq(doc.faces.ids_in_layer(layer), [fid])
+	assert_eq(doc.edges.ids_in_layer(layer), [e_other, e1, e2, e3])  # the shape's own edges came along
+
+
+func test_send_selection_backward_on_standalone_edge() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(1, 0))
+	var v3 := doc.vertices.add(Vector2i(2, 0))
+	var e1 := doc.edges.add(v1, v2, layer, Color.RED, 1)
+	var e2 := doc.edges.add(v2, v3, layer, Color.RED, 1)
+	assert_eq(doc.edges.ids_in_layer(layer), [e1, e2])
+	TopologyOps.send_selection_backward(doc, [], [e2])
+	assert_eq(doc.edges.ids_in_layer(layer), [e2, e1])
+
+
+## A degenerate 2-vertex face's boundary_edge_ids returns its one edge twice (both directed loop
+## pairs match the same edge) -- and the caller may also select that same edge directly (e.g.
+## Shape mode's connected_component selects both). Bringing the selection forward must step that
+## edge exactly ONE position, not two or three.
+func test_reorder_selection_dedupes_edge_selected_both_ways() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(1, 0))
+	var e_shape := doc.edges.add(v1, v2, layer, Color.RED, 1)
+	var v3 := doc.vertices.add(Vector2i(9, 9))
+	var v4 := doc.vertices.add(Vector2i(10, 9))
+	var e_mid := doc.edges.add(v3, v4, layer, Color.BLUE, 1)
+	var v5 := doc.vertices.add(Vector2i(19, 19))
+	var v6 := doc.vertices.add(Vector2i(20, 19))
+	var e_front := doc.edges.add(v5, v6, layer, Color.GREEN, 1)
+	var fid := doc.faces.add(PackedInt32Array([v1, v2]), layer, Color.RED)
+	assert_eq(doc.edges.ids_in_layer(layer), [e_shape, e_mid, e_front])
+	TopologyOps.bring_selection_forward(doc, [fid], [e_shape])
+	assert_eq(doc.edges.ids_in_layer(layer), [e_mid, e_shape, e_front])

@@ -198,6 +198,35 @@ func test_face_mode_hover_previews_fill() -> void:
 	assert_false(canvas.has_fill_preview())
 
 
+## ensure_selected is the public wrapper the shell's right-click arrange menu uses -- in Face mode
+## it behaves like a plain click (select_only, just this face).
+func test_ensure_selected_in_face_mode_selects_only_the_face() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	edit.set_mode(EditTool.Mode.FACE)
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED, Color.BLACK, 2)
+	edit.ensure_selected(SelectionModel.Kind.FACE, fid)
+	assert_eq(sel.of_kind(SelectionModel.Kind.FACE), [fid])
+	assert_empty(sel.of_kind(SelectionModel.Kind.EDGE))
+
+
+## In Shape mode, ensure_selected expands to the whole connected component (vertices + edges +
+## face), same as a plain click there -- so the arrange menu operates on the whole shape.
+func test_ensure_selected_in_shape_mode_expands_to_connected_component() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	edit.set_mode(EditTool.Mode.SHAPE)
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED, Color.BLACK, 2)
+	edit.ensure_selected(SelectionModel.Kind.FACE, fid)
+	assert_eq(sel.of_kind(SelectionModel.Kind.FACE), [fid])
+	assert_size(sel.of_kind(SelectionModel.Kind.EDGE), 4)
+	assert_size(sel.of_kind(SelectionModel.Kind.VERTEX), 4)
+
+
 func test_edge_mode_box_selects_only_edges() -> void:
 	var s := _setup()
 	var edit: EditTool = s["edit"]

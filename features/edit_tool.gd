@@ -286,6 +286,13 @@ func _drag_handle() -> void:
 	ctx.emit_live_change()
 
 
+## Public wrapper for the shell's right-click arrange menu: selects `kind`/`id` like a plain click
+## (Shape mode still expands to the whole connected component) without disturbing an existing
+## selection that already contains it -- callers check `ctx.selection.has()` first.
+func ensure_selected(kind: int, id: int) -> void:
+	_select_target(kind, id, false)
+
+
 func _select_target(kind: int, id: int, additive: bool) -> void:
 	if mode == Mode.SHAPE:
 		var comp := TopologyOps.connected_component(ctx.doc, kind, id)

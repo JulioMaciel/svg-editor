@@ -1,8 +1,14 @@
 class_name FaceStore
 extends RefCounted
 ## Stores faces keyed by a stable int id. Pure data + queries; no UI.
+##
+## `_order` is a flat z-order list spanning every layer (position = paint order, index 0 = bottom
+## of its layer) -- mirrors LayerStore's `_order` pattern. Cross-layer relative order is never
+## observed (rendering already iterates per-layer via `ids_in_layer`), so front/back/forward/
+## backward only ever need to reason about same-layer neighbors.
 
 var _faces: Dictionary[int, FaceData] = {}
+var _order: Array[int] = []
 var _next_id: int = 1
 
 
@@ -10,11 +16,14 @@ func add(loop: PackedInt32Array, layer: int, fill: Color) -> int:
 	var id := _next_id
 	_next_id += 1
 	_faces[id] = FaceData.new(loop, layer, fill)
+	_order.append(id)
 	return id
 
 
 func add_with_id(id: int, f: FaceData) -> void:
 	_faces[id] = f
+	if not _order.has(id):
+		_order.append(id)
 	if id >= _next_id:
 		_next_id = id + 1
 
@@ -31,6 +40,7 @@ func has(id: int) -> bool:
 
 func remove(id: int) -> void:
 	_faces.erase(id)
+	_order.erase(id)
 
 
 ## Sets a flat fill, replacing any gradient — flat paint always fully replaces it.
@@ -79,10 +89,10 @@ func using_vertex(v: int) -> Array[int]:
 
 func ids_in_layer(layer: int) -> Array[int]:
 	var out: Array[int] = []
-	for id in _faces:
+	for id in _order:
 		var f: FaceData = _faces[id]
 		if f.layer == layer:
-			out.append(int(id))
+			out.append(id)
 	return out
 
 
@@ -98,7 +108,58 @@ func size() -> int:
 
 func clear() -> void:
 	_faces.clear()
+	_order.clear()
 	_next_id = 1
+
+
+## Moves `id` to the very end of the global order -- trivially also last among its own layer's
+## ids, since nothing after it anywhere means nothing after it in any same-layer subsequence.
+func bring_to_front(id: int) -> void:
+	if not _order.has(id):
+		return
+	_order.erase(id)
+	_order.append(id)
+
+
+## Symmetric with bring_to_front: moves `id` to the very start of the global order.
+func send_to_back(id: int) -> void:
+	if not _order.has(id):
+		return
+	_order.erase(id)
+	_order.insert(0, id)
+
+
+## Swaps `id` with its next same-layer sibling (one step toward the front). No-op if `id` is
+## already frontmost within its own layer.
+func bring_forward(id: int) -> void:
+	var f := get_face(id)
+	if f == null:
+		return
+	var siblings := ids_in_layer(f.layer)
+	var pos := siblings.find(id)
+	if pos == -1 or pos == siblings.size() - 1:
+		return
+	_swap_global(id, siblings[pos + 1])
+
+
+## Swaps `id` with its previous same-layer sibling (one step toward the back). No-op if `id` is
+## already backmost within its own layer.
+func send_backward(id: int) -> void:
+	var f := get_face(id)
+	if f == null:
+		return
+	var siblings := ids_in_layer(f.layer)
+	var pos := siblings.find(id)
+	if pos <= 0:
+		return
+	_swap_global(id, siblings[pos - 1])
+
+
+func _swap_global(a: int, b: int) -> void:
+	var ia := _order.find(a)
+	var ib := _order.find(b)
+	_order[ia] = b
+	_order[ib] = a
 
 
 func to_json() -> Dictionary:
@@ -106,7 +167,10 @@ func to_json() -> Dictionary:
 	for id in _faces:
 		var f: FaceData = _faces[id]
 		items[str(id)] = f.to_json()
-	return {"next_id": _next_id, "items": items}
+	var order: Array = []
+	for id in _order:
+		order.append(id)
+	return {"next_id": _next_id, "items": items, "order": order}
 
 
 func from_json(d: Dictionary) -> void:
@@ -115,3 +179,9 @@ func from_json(d: Dictionary) -> void:
 	var items: Dictionary = d.get("items", {})
 	for key in items:
 		_faces[int(key)] = FaceData.from_json(items[key])
+	if d.has("order"):
+		for id in d["order"]:
+			_order.append(int(id))
+	else:
+		for key in items:
+			_order.append(int(key))

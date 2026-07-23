@@ -50,8 +50,8 @@ func test_reference_image_round_trips_through_json() -> void:
 	assert_eq(doc2.reference.rect, doc.reference.rect)
 
 
-func test_format_version_is_22() -> void:
-	assert_eq(AssetDocument.FORMAT_VERSION, 22)
+func test_format_version_is_23() -> void:
+	assert_eq(AssetDocument.FORMAT_VERSION, 23)
 
 
 func test_vertex_elevated_defaults_false_and_round_trips_json() -> void:
