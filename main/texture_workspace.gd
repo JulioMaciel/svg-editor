@@ -8,7 +8,8 @@ extends Node
 
 signal repaint_needed  # a recipe's pixels/registry changed — canvas faces + preview are stale
 signal open_requested  # a recipe was opened for editing — the shell should show the Textures view
-signal paint_color_selected(color: Color)  # Draw-dock row click: paint with this marker color
+signal paint_color_selected(color: Color)  # Draw-dock row click, Paint mode: paint with this marker color
+signal recipe_deleted(id: int)  # a recipe was removed — the shell should unlink it from the open document's faces
 
 # Fixed palette tried in order for a freshly-created recipe's starting marker color — `add()`
 # needs *some* color and the user can immediately repick via the field row anyway.
@@ -21,10 +22,11 @@ var library: TextureLibrary
 var baker: TextureBaker
 
 var _saver: Autosaver
-var _panel: TexturePanel  # Draw view's dock — row click picks the paint color
+var _panel: TexturePanel  # Draw view's dock — row click picks the paint color (or links a pattern, in Pattern mode)
 var _dock: TexturePanel  # Textures view's dock — row click loads the recipe for editing
 var _graph: TextureGraphEditor
 var _editing_id := -1
+var _ctx: ToolContext  # set via set_context — needed to tell Paint mode from Pattern mode on a Draw-dock row click
 
 
 func _init(autosave_delay_sec: float) -> void:
@@ -57,6 +59,15 @@ func attach_ui(panel: TexturePanel, dock: TexturePanel, graph: TextureGraphEdito
 	dock.set_display_settings(columns, size)
 	graph.changed.connect(_on_graph_changed)
 	graph.layout_changed.connect(_on_layout_changed)
+
+
+## Wires the shared ToolContext so a Draw-dock row click can tell Paint mode ("pick this marker
+## color") from Pattern mode ("link this recipe, tint separately") apart — see _on_recipe_selected.
+## Restores the last-active pattern-link recipe from Settings, mirroring how the toolbar's own
+## swatch/gradient template are seeded at boot.
+func set_context(ctx: ToolContext) -> void:
+	_ctx = ctx
+	_ctx.pattern_recipe = Settings.get_int(SettingsKeys.SECTION_TEXTURE, SettingsKeys.TEXTURE_ACTIVE_PATTERN_RECIPE, -1)
 
 
 func has_open_recipe() -> bool:
@@ -94,11 +105,20 @@ func new_recipe() -> void:
 	DebugLog.line("[texture] new recipe #%d" % id)
 
 
-## Selecting a recipe in the Draw dock just picks its marker color to paint with — PaintTool and
+## Selecting a recipe in the Draw dock means different things depending on the active paint mode:
+## in Pattern mode it links this recipe as the "paint next" hand-painted-texture template, leaving
+## ctx.color (the separately-chosen tint) untouched; otherwise (Paint mode) it just picks the
+## recipe's marker color to paint with, unchanged from before Pattern mode existed — PaintTool and
 ## AddShapeTool already paint with ctx.color unmodified, so no tool-side change was ever needed.
 func _on_recipe_selected(id: int) -> void:
 	var r := library.get_recipe(id)
 	if r == null:
+		return
+	if _ctx != null and _ctx.paint_mode == PaintTool.PaintMode.PATTERN:
+		_ctx.pattern_recipe = id
+		_panel.set_active(id)
+		Settings.set_int(SettingsKeys.SECTION_TEXTURE, SettingsKeys.TEXTURE_ACTIVE_PATTERN_RECIPE, id)
+		DebugLog.line("[texture] active pattern recipe -> %s" % r.name)
 		return
 	paint_color_selected.emit(r.marker_color)
 	_panel.set_active(id)
@@ -148,6 +168,7 @@ func _on_delete_requested(id: int) -> void:
 	_saver.flush()
 	_refresh_docks()
 	repaint_needed.emit()
+	recipe_deleted.emit(id)
 
 
 ## Both docks share one display mode — persist it and sync the sibling panel.

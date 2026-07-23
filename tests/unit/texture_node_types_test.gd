@@ -26,6 +26,12 @@ func test_uv_glsl_assigns_uv_param() -> void:
 	assert_eq(code, "vec2 n1 = uv;")
 
 
+func test_paint_color_glsl_references_uniform() -> void:
+	var def := TextureNodeTypes.get_def(TextureNodeTypes.TYPE_PAINT_COLOR)
+	var code: String = def.glsl.call({}, {}, "n1")
+	assert_eq(code, "vec4 n1 = paint_color;")
+
+
 func test_color_constant_glsl_emits_vec4_literal() -> void:
 	var def := TextureNodeTypes.get_def(TextureNodeTypes.TYPE_COLOR_CONSTANT)
 	var code: String = def.glsl.call({}, {&"color": Color(1.0, 0.0, 0.0, 1.0)}, "n2")

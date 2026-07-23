@@ -66,6 +66,30 @@ func test_preview_shader_renders_recipe_directly_over_uv() -> void:
 	assert_contains(code, "shader_type canvas_item;")
 	assert_contains(code, "vec4 recipe_7(vec2 uv) {")
 	assert_contains(code, "COLOR = recipe_7(UV);")
+	assert_contains(code, "uniform vec4 paint_color = vec4(1.0, 1.0, 1.0, 1.0);")
+
+
+func test_library_shader_declares_paint_color_uniform() -> void:
+	var lib := TextureLibrary.new()
+	var code := ShaderCodegen.library_shader(lib)
+	assert_contains(code, "uniform vec4 paint_color = vec4(1.0, 1.0, 1.0, 1.0);")
+
+
+func test_node_preview_shader_declares_paint_color_uniform() -> void:
+	var r := _checker_recipe(3, Color.GREEN)
+	var checker_id := r.graph.find_by_type(TextureNodeTypes.TYPE_CHECKER)
+	var code := ShaderCodegen.node_preview_shader(r, checker_id)
+	assert_contains(code, "uniform vec4 paint_color = vec4(1.0, 1.0, 1.0, 1.0);")
+
+
+func test_recipe_using_paint_color_node_compiles_reference() -> void:
+	var r := TextureRecipe.new(11, "Hand-painted", Color.WHITE)
+	var paint := r.graph.add_node(TextureNodeTypes.TYPE_PAINT_COLOR)
+	var output := r.graph.add_node(TextureNodeTypes.TYPE_OUTPUT)
+	r.graph.connect_input(output, &"color", paint)
+	var code := ShaderCodegen.preview_shader(r)
+	assert_contains(code, "vec4 n%d = paint_color;" % paint)
+	assert_contains(code, "return n%d;" % output)
 
 
 func test_node_preview_shader_on_intermediate_vec4_node() -> void:

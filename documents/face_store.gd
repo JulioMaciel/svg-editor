@@ -43,18 +43,21 @@ func remove(id: int) -> void:
 	_order.erase(id)
 
 
-## Sets a flat fill, replacing any gradient — flat paint always fully replaces it.
+## Sets a flat fill, replacing any gradient or hand-painted pattern — flat paint always fully
+## replaces either.
 func set_fill(id: int, c: Color) -> void:
 	var f := get_face(id)
 	if f != null:
 		f.fill = c
 		f.gradient = null
+		f.pattern_recipe = -1
 
 
 func set_gradient(id: int, g: FaceGradient) -> void:
 	var f := get_face(id)
 	if f != null:
 		f.gradient = g
+		f.pattern_recipe = -1
 		if g != null and not g.stops.is_empty():
 			f.fill = g.stops[0].color
 
@@ -68,6 +71,29 @@ func clear_gradient(id: int) -> void:
 func has_gradient(id: int) -> bool:
 	var f := get_face(id)
 	return f != null and f.gradient != null
+
+
+## Links `id` to hand-painted-texture recipe `recipe_id`, tinted by `tint` — replaces any gradient
+## (mirrors set_gradient's own "link + resync fill" shape).
+func set_pattern(id: int, recipe_id: int, tint: Color) -> void:
+	var f := get_face(id)
+	if f != null:
+		f.pattern_recipe = recipe_id
+		f.fill = tint
+		f.gradient = null
+
+
+## Unlinks id's hand-painted pattern, if any — leaves `fill` at its last resolved tint (same
+## graceful freeze as clear_gradient).
+func clear_pattern(id: int) -> void:
+	var f := get_face(id)
+	if f != null:
+		f.pattern_recipe = -1
+
+
+func has_pattern(id: int) -> bool:
+	var f := get_face(id)
+	return f != null and f.pattern_recipe != -1
 
 
 func ids() -> Array[int]:

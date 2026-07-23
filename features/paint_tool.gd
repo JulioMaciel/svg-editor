@@ -18,7 +18,7 @@ extends Tool
 
 signal stop_color_edit_requested(face_id: int, stop_idx: int)
 
-enum PaintMode { FLAT, GRADIENT }
+enum PaintMode { FLAT, GRADIENT, PATTERN }
 enum { IDLE, HANDLE, STOP }
 
 var _state := IDLE
@@ -89,13 +89,16 @@ func on_pressed(cell: Vector2i, _additive: bool) -> void:
 	var kind: int = hit["kind"]
 	var id: int = hit["id"]
 	if kind == SelectionModel.Kind.FACE:
-		if ctx.paint_mode == PaintMode.GRADIENT:
-			_paint_gradient(id)
-		else:
-			ctx.begin_change()
-			ctx.doc.faces.set_fill(id, ctx.color)
-			ctx.end_change()
-			DebugLog.line("[paint] face f%d" % id)
+		match ctx.paint_mode:
+			PaintMode.GRADIENT:
+				_paint_gradient(id)
+			PaintMode.PATTERN:
+				_paint_pattern(id)
+			_:
+				ctx.begin_change()
+				ctx.doc.faces.set_fill(id, ctx.color)
+				ctx.end_change()
+				DebugLog.line("[paint] face f%d" % id)
 	elif kind == SelectionModel.Kind.EDGE:
 		ctx.begin_change()
 		var e := ctx.doc.edges.get_edge(id)
@@ -177,6 +180,19 @@ func _paint_gradient(id: int) -> void:
 	ctx.end_change()
 	ctx.selection.select_only(SelectionModel.Kind.FACE, id)
 	DebugLog.line("[paint] gradient face f%d" % id)
+
+
+## Links face `id` to the active hand-painted-texture recipe (ctx.pattern_recipe), tinted by the
+## current paint color — no-op (with a debug line) if no recipe has been picked yet, mirroring how
+## there's simply nothing to paint with.
+func _paint_pattern(id: int) -> void:
+	if ctx.pattern_recipe == -1:
+		DebugLog.line("[paint] pattern mode: no recipe picked yet, ignoring click on f%d" % id)
+		return
+	ctx.begin_change()
+	ctx.doc.faces.set_pattern(id, ctx.pattern_recipe, ctx.color)
+	ctx.end_change()
+	DebugLog.line("[paint] pattern face f%d <- recipe #%d" % [id, ctx.pattern_recipe])
 
 
 func _face_bbox(face_id: int) -> Rect2:

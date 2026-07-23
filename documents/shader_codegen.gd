@@ -42,6 +42,8 @@ static func node_preview_shader(recipe: TextureRecipe, node_id: int) -> String:
 	var lines := PackedStringArray()
 	lines.append("shader_type canvas_item;")
 	lines.append("")
+	lines.append("uniform vec4 paint_color = vec4(1.0, 1.0, 1.0, 1.0);")
+	lines.append("")
 	lines.append("vec4 %s(vec2 uv) {" % fn_name)
 	var n: TextureGraph.NodeEntry = graph.get_node(node_id)
 	var order: Array[int] = []
@@ -106,6 +108,7 @@ static func library_shader(library: TextureLibrary) -> String:
 	lines.append("shader_type canvas_item;")
 	lines.append("")
 	lines.append("uniform float pattern_scale = 1.0;")  # lets a re-rasterized preview match the canvas/native density
+	lines.append("uniform vec4 paint_color = vec4(1.0, 1.0, 1.0, 1.0);")  # unused here — see preview_shader
 	lines.append("")
 	for recipe in library.recipes():
 		lines.append(recipe_function(recipe))
@@ -130,6 +133,8 @@ static func library_shader(library: TextureLibrary) -> String:
 static func preview_shader(recipe: TextureRecipe) -> String:
 	var lines := PackedStringArray()
 	lines.append("shader_type canvas_item;")
+	lines.append("")
+	lines.append("uniform vec4 paint_color = vec4(1.0, 1.0, 1.0, 1.0);")  # hand-painted texture bake tint; white/no-op otherwise
 	lines.append("")
 	lines.append(recipe_function(recipe))
 	lines.append("")

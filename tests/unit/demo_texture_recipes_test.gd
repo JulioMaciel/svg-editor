@@ -50,13 +50,19 @@ func test_library_shader_builds_for_full_set() -> void:
 	assert_contains(code, "COLOR = result;")
 
 
+## Every node type except paint_color -- these demo recipes are painted the marker-match way (a
+## flat click sets a face's fill to the recipe's own marker_color), where paint_color always
+## resolves to its white/no-op default (see CLAUDE.md "Hand-painted texture fill"); using it in a
+## demo recipe here would just show a wrong/white patch where the author intended real color.
 func test_every_node_type_used_at_least_once() -> void:
 	var lib := DemoTextureRecipes.build()
 	var used: Dictionary = {}
 	for recipe in lib.recipes():
 		for id in recipe.graph.nodes:
 			used[recipe.graph.nodes[id].type] = true
-	assert_has_all(used.keys(), TextureNodeTypes.ids())
+	var expected := TextureNodeTypes.ids()
+	expected.erase(TextureNodeTypes.TYPE_PAINT_COLOR)
+	assert_has_all(used.keys(), expected)
 
 
 func test_node_counts_form_a_complexity_ramp() -> void:

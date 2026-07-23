@@ -13,6 +13,9 @@ var _flush_action: Callable
 
 ## `flush_action` MUST return bool: true = written (or nothing to do), false = write failed — a
 ## failure keeps the dirty flag set so the next edit/flush retries instead of dropping the changes.
+## May itself be a coroutine (use `await` internally, e.g. to bake real pixels before writing) —
+## flush() awaits it either way; `await` on an already-resolved (non-suspended) call returns
+## immediately, so a plain synchronous flush_action's timing is completely unaffected.
 func _init(flush_action: Callable, delay_sec: float) -> void:
 	_flush_action = flush_action
 	_timer.one_shot = true
@@ -33,6 +36,6 @@ func flush() -> void:
 	if not dirty:
 		return
 	dirty = false
-	var ok: bool = _flush_action.call()
+	var ok: bool = await _flush_action.call()
 	if not ok:
 		dirty = true

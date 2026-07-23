@@ -5,7 +5,7 @@ extends Button
 ## polygon_2d_plus addon's icon-on-top mode buttons (we draw glyphs instead of pulling EditorIcons).
 ## Drawing lives in a mouse-ignoring child Control so the glyph always paints above the button bg.
 
-enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT_LINEAR, GRADIENT_RADIAL, REFERENCE, SETTINGS, LINE, RESIZE, TILE_GRID, MIRROR, CENTER_VIEW, HALF_SNAP, DUP_SCALE, DUP_SCALE_FREE }
+enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT_LINEAR, GRADIENT_RADIAL, PATTERN, REFERENCE, SETTINGS, LINE, RESIZE, TILE_GRID, MIRROR, CENTER_VIEW, HALF_SNAP, DUP_SCALE, DUP_SCALE_FREE }
 
 const BTN_SIZE := Vector2(96, 52)
 
@@ -150,6 +150,17 @@ class _Glyph extends Control:
 					var t := float(i) / float(steps)
 					var ring_col := Color(col.r, col.g, col.b, 0.15 + t * 0.85)
 					draw_circle(c, r * (1.0 - t * 0.6), ring_col)
+			ToolButton.Glyph.PATTERN:
+				# An outlined swatch scattered with small dots -- reads as "a textured fill", distinct
+				# from PAINT's flat rect+drip and the GRADIENT glyphs' smooth fades/rings.
+				var rect := Rect2(c - Vector2(r, r * 0.5), Vector2(r * 2.0, r))
+				draw_rect(rect, col, false, 2.0)
+				var speckles := [
+					rect.position + Vector2(r * 0.4, r * 0.25), rect.position + Vector2(r * 1.1, r * 0.65),
+					rect.position + Vector2(r * 1.6, r * 0.2), rect.position + Vector2(r * 0.7, r * 0.85),
+				]
+				for s: Vector2 in speckles:
+					draw_circle(s, 1.6, col)
 			ToolButton.Glyph.REFERENCE:
 				draw_rect(Rect2(c - Vector2(r, r * 0.8), Vector2(r * 2.0, r * 1.6)), col, false, 2.0)
 				var tri := PackedVector2Array([

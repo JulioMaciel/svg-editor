@@ -66,6 +66,27 @@ func test_burst_of_edits_writes_once() -> void:
 	assert_eq(_writes, 1)
 
 
+## flush_action may itself be a coroutine (the atlas export's flush action awaits GPU frames to
+## bake a hand-painted-texture face — see AtlasExportCoordinator) — flush() must await it through to
+## completion rather than reading a not-yet-resolved value as the write result.
+var _async_writes := 0
+
+
+func _async_flush_action() -> bool:
+	await tree.process_frame  # a real suspension, unlike the plain _flush_action above
+	_async_writes += 1
+	return true
+
+
+func test_flush_awaits_a_coroutine_flush_action_to_completion() -> void:
+	var s := Autosaver.new(_async_flush_action, 0.05)
+	_mount(s)
+	s.mark_dirty()
+	await s.flush()
+	assert_eq(_async_writes, 1)
+	assert_false(s.dirty)
+
+
 func test_failed_write_keeps_dirty_for_retry() -> void:
 	var s := _saver()
 	_write_ok = false

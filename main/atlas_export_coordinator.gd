@@ -19,6 +19,16 @@ const COLOR_PAGE_BASE_NAME := "atlas_color"
 const SHADER_FILENAME := "crisp_edges_atlas.gdshader"
 
 var _library: TextureLibrary
+## Own TextureBaker instance for hand-painted-texture faces (see CLAUDE.md "Texturized colors" /
+## "Hand-painted texture fill") — deliberately NOT the shell's live-editing TextureWorkspace.baker.
+## Export runs off its own independent debounce and can fire mid-edit; sharing one
+## single-SubViewport/one-bake-at-a-time queue would make live-preview and export bakes
+## stutter/starve each other.
+var _pattern_baker := TextureBaker.new()
+
+
+func _init() -> void:
+	add_child(_pattern_baker)
 
 
 func setup(library: TextureLibrary) -> void:
@@ -30,6 +40,10 @@ func setup(library: TextureLibrary) -> void:
 ## "Atlas Export"). Called by editor_shell's debounced auto-export trigger on every doc change, or
 ## immediately via the FILE_EXPORT shortcut's forced flush. Returns true on success — editor_shell's
 ## Autosaver-driven trigger uses this to decide whether to retry.
+##
+## A coroutine (uses `await` — see _build_pattern_arrays) only when the batch contains at least one
+## hand-painted-texture face; a project with none never actually suspends, so export timing stays
+## exactly as instantaneous as before this feature existed.
 func run_export(store: AssetStore) -> bool:
 	var page_size := Settings.get_int(SettingsKeys.SECTION_ATLAS, SettingsKeys.ATLAS_PAGE_SIZE, SettingsKeys.DEFAULT_ATLAS_PAGE_SIZE)
 	var target_dir := Settings.get_string(SettingsKeys.SECTION_ATLAS, SettingsKeys.ATLAS_TARGET_DIR, SettingsKeys.DEFAULT_ATLAS_TARGET_DIR)
@@ -39,6 +53,7 @@ func run_export(store: AssetStore) -> bool:
 	var color_images: Dictionary = {}  # asset name -> Image
 	var entries: Dictionary[String, AtlasManifest.Entry] = {}
 	var used_names: Dictionary = {}  # asset name -> times seen, for collision auto-suffix
+	var pattern_cache: Dictionary = {}  # "<recipe id>:<tint hex>" -> Image, memoized across this whole run
 
 	for key in store.all_keys():
 		var doc: AssetDocument = store.materialize(key)
@@ -49,12 +64,13 @@ func run_export(store: AssetStore) -> bool:
 		var bounds := ExportBounds.compute(doc)
 		var polygons := ExportBounds.translate(FaceBoundarySampler.polygons(doc), -Vector2(bounds.position))
 		var colors := FaceBoundarySampler.fill_colors(doc)
+		var pattern := await _build_pattern_arrays(doc, colors, pattern_cache)
 		var dims := GamePreviewRenderer.sdf_bake_dims(bounds.size.x, bounds.size.y)
 		var bake_w: int = dims["bake_w"]
 		var bake_h: int = dims["bake_h"]
 		var cell_size: float = dims["cell_size"]
 		var sdf_img := PolygonSdf.bake(polygons, bake_w, bake_h, GamePreviewRenderer.SDF_SPREAD_CELLS, cell_size)
-		var color_img := PolygonSdf.bake_color(polygons, colors, bake_w, bake_h, cell_size)
+		var color_img := PolygonSdf.bake_color(polygons, colors, bake_w, bake_h, cell_size, pattern["images"], pattern["uv_scale"])
 		sdf_images[asset_name] = sdf_img
 		color_images[asset_name] = color_img
 		items.append(AtlasPacker.Item.new(asset_name, bake_w, bake_h))
@@ -110,6 +126,33 @@ func run_export(store: AssetStore) -> bool:
 		(" (%d skipped: too large)" % skipped_count) if skipped_count > 0 else ""])
 
 	return shader_err == OK and manifest_err == OK and textures_err == OK
+
+
+## Builds PolygonSdf.bake_color's `pattern_images`/`pattern_uv_scale` arrays for `doc`, same
+## order/indices as `colors` (== FaceBoundarySampler.fill_colors(doc), the resolved tint for any
+## linked face). `cache` (shared across the whole run_export batch) memoizes one bake per
+## (recipe id, tint) pair — the same recipe+tint combo reused across many faces/files only ever
+## renders once. A face with no link, or a link that no longer resolves (recipe deleted from
+## another session), gets a null image entry — PolygonSdf.bake_color falls back to the flat
+## fill_colors() swatch for those, same graceful degrade CanvasView's own live draw already has.
+func _build_pattern_arrays(doc: AssetDocument, colors: Array[Color], cache: Dictionary) -> Dictionary:
+	var pattern_ids := FaceBoundarySampler.pattern_recipe_ids(doc)
+	var images: Array[Image] = []
+	var uv_scale: Array[float] = []
+	for i in pattern_ids.size():
+		var rid: int = pattern_ids[i]
+		var recipe: TextureRecipe = _library.get_recipe(rid) if rid != -1 and _library != null else null
+		if recipe == null:
+			images.append(null)
+			uv_scale.append(0.0001)
+			continue
+		var tint := colors[i]
+		var cache_key := "%d:%s" % [rid, tint.to_html(true)]
+		if not cache.has(cache_key):
+			cache[cache_key] = await _pattern_baker.bake_now(recipe, tint)
+		images.append(cache[cache_key])
+		uv_scale.append(recipe.tiling / float(maxi(1, doc.px_per_cell)))
+	return {"images": images, "uv_scale": uv_scale}
 
 
 ## Auto-suffixes on asset-name collision (two different source files resolving to the same name)

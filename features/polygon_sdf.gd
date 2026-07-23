@@ -99,7 +99,16 @@ static func nearest_polygon_index(p: Vector2, polygons: Array[PackedVector2Array
 ## bilinear filtering (GamePreviewRenderer's `color_tex`/`color_atlas`, `filter_linear` since DEVLOG
 ## (17)) — that only ever blends between two real face colors, never toward transparency, so it
 ## smooths the boundary *between* faces of the same asset without risking (10)'s bug recurring.
-static func bake_color(polygons: Array[PackedVector2Array], colors: Array[Color], width: int, height: int, cell_size: float = 1.0) -> Image:
+## `pattern_images`/`pattern_uv_scale` (both optional, same length/index as `colors` when given) let
+## a face carry a real baked hand-painted-texture pattern instead of its flat `colors[idx]` swatch:
+## when `pattern_images[idx]` is non-null, the winning texel is nearest-sampled from that image at
+## `p / pattern_uv_scale[idx]` (wrapped into 0..1) instead of using the flat color — the same kind
+## of hard, unblended per-texel pick this function already does for which face wins, just one layer
+## deeper. `pattern_uv_scale = recipe.tiling / px_per_cell` mirrors CanvasView's own UV formula, so
+## the shipped atlas tiles at the identical density the editor preview shows. A missing/empty array,
+## or a null entry, falls back to the flat color exactly as before this parameter existed.
+static func bake_color(polygons: Array[PackedVector2Array], colors: Array[Color], width: int, height: int,
+		cell_size: float = 1.0, pattern_images: Array[Image] = [], pattern_uv_scale: Array[float] = []) -> Image:
 	var img := Image.create(width, height, false, Image.FORMAT_RGBA8)
 	if polygons.is_empty():
 		return img
@@ -107,5 +116,13 @@ static func bake_color(polygons: Array[PackedVector2Array], colors: Array[Color]
 		for x in width:
 			var p := Vector2((x + 0.5) * cell_size, (y + 0.5) * cell_size)
 			var idx := nearest_polygon_index(p, polygons)
-			img.set_pixel(x, y, colors[idx])
+			var pattern: Image = pattern_images[idx] if idx < pattern_images.size() else null
+			if pattern != null:
+				var raw_scale := pattern_uv_scale[idx] if idx < pattern_uv_scale.size() else 0.0001
+				var uv := p / maxf(raw_scale, 0.0001)
+				var px := clampi(int(fposmod(uv.x, 1.0) * pattern.get_width()), 0, pattern.get_width() - 1)
+				var py := clampi(int(fposmod(uv.y, 1.0) * pattern.get_height()), 0, pattern.get_height() - 1)
+				img.set_pixel(x, y, pattern.get_pixel(px, py))
+			else:
+				img.set_pixel(x, y, colors[idx])
 	return img

@@ -43,5 +43,6 @@ Not started until explicitly discussed and planned. See `CLAUDE.md` for standing
 # lighting effect
 not in runtime; can do both: a sun-light for the whole asset, but also do light for specific layers; user position a light node, then paint into a new linked layer how much shoud the light affect and refine it in app realtime. also, we could go further and also be able to define a shadow weight for each light.
 
-# hand-painted texture
-user can set a new handpainted style texture for layers or individual shapes, and then pick a color to be painted over the texture, which would result into a non plain solid color.
+# universal copy & paste
+user should be able to copy shapes and layers working as duplicating on itself or just direct paste on another asset
+

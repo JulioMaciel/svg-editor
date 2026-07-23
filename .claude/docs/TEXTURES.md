@@ -14,6 +14,13 @@ before the game ever sees it, so nothing but pixels survives that step). Recipes
 node graph (`TextureGraph`/`TextureNodeTypes`), compiled to GLSL by `ShaderCodegen`, and baked live
 in-editor via an offscreen SubViewport so the canvas preview matches the game's own render exactly.
 
+**A `TextureRecipe`'s node graph can now be resolved two ways, not just one** — this doc covers the
+original implicit marker-color match below; `.claude/docs/HAND_PAINTED_TEXTURES.md` covers the
+newer explicit per-face id-link + tint (`FaceData.pattern_recipe`), which reuses this feature's
+whole authoring engine (`TextureGraph`/`TextureNodeTypes`/`ShaderCodegen`/`TextureLibrary`/
+`TexturePanel`/`TextureGraphEditor`) but bakes into the exported atlas instead of a runtime shader.
+A single recipe can be used either way at once.
+
 ## Standing decision
 
 **Texturized colors = marker colors, matched by a shared game shader — not SVG metadata.** The

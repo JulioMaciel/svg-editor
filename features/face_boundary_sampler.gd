@@ -30,6 +30,16 @@ static func fill_colors(doc: AssetDocument) -> Array[Color]:
 	return out
 
 
+## Hand-painted-texture recipe links, same order/indices as polygons()/fill_colors() — -1 for a
+## face with no link. Lets a caller (AtlasExportCoordinator) know which faces need a real baked
+## pattern instead of their flat fill_colors() swatch.
+static func pattern_recipe_ids(doc: AssetDocument) -> Array[int]:
+	var out: Array[int] = []
+	for f in _visible_faces(doc):
+		out.append(f.pattern_recipe)
+	return out
+
+
 ## Shared iteration order behind polygons()/fill_colors() — every visible face across every visible
 ## layer, in document order.
 static func _visible_faces(doc: AssetDocument) -> Array[FaceData]:

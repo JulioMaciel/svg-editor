@@ -55,6 +55,53 @@ func test_flat_paint_clears_existing_gradient() -> void:
 	assert_null(doc.faces.get_face(f).gradient)
 
 
+func test_pattern_paint_links_recipe_and_tints_with_current_color() -> void:
+	var s := _setup()
+	var paint: PaintTool = s["paint"]
+	var doc: AssetDocument = s["doc"]
+	var ctx: ToolContext = s["ctx"]
+	var canvas: CanvasView = s["canvas"]
+	var f := _triangle_face(doc)
+	ctx.paint_mode = PaintTool.PaintMode.PATTERN
+	ctx.pattern_recipe = 9
+	canvas.set_cursor_for_test(Vector2(132, 84))
+	paint.on_pressed(Vector2i(3, 1), false)
+	assert_eq(doc.faces.get_face(f).pattern_recipe, 9)
+	assert_eq(doc.faces.get_face(f).fill, Color.GREEN)
+	assert_true(ctx.history.can_undo())
+
+
+func test_pattern_paint_noop_when_no_recipe_picked() -> void:
+	var s := _setup()
+	var paint: PaintTool = s["paint"]
+	var doc: AssetDocument = s["doc"]
+	var ctx: ToolContext = s["ctx"]
+	var canvas: CanvasView = s["canvas"]
+	var f := _triangle_face(doc)
+	ctx.paint_mode = PaintTool.PaintMode.PATTERN
+	ctx.pattern_recipe = -1
+	canvas.set_cursor_for_test(Vector2(132, 84))
+	paint.on_pressed(Vector2i(3, 1), false)
+	assert_eq(doc.faces.get_face(f).pattern_recipe, -1)
+	assert_false(ctx.history.can_undo())
+
+
+func test_pattern_paint_clears_existing_gradient() -> void:
+	var s := _setup()
+	var paint: PaintTool = s["paint"]
+	var doc: AssetDocument = s["doc"]
+	var ctx: ToolContext = s["ctx"]
+	var canvas: CanvasView = s["canvas"]
+	var f := _triangle_face(doc)
+	doc.faces.set_gradient(f, FaceGradient.make_default(FaceGradient.Kind.LINEAR, [], Rect2(Vector2.ZERO, Vector2(4, 4))))
+	ctx.paint_mode = PaintTool.PaintMode.PATTERN
+	ctx.pattern_recipe = 9
+	canvas.set_cursor_for_test(Vector2(132, 84))
+	paint.on_pressed(Vector2i(3, 1), false)
+	assert_null(doc.faces.get_face(f).gradient)
+	assert_eq(doc.faces.get_face(f).pattern_recipe, 9)
+
+
 func test_gradient_paint_creates_gradient_from_template_and_bbox() -> void:
 	var s := _setup()
 	var paint: PaintTool = s["paint"]

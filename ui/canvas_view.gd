@@ -1009,14 +1009,27 @@ func _draw_faces() -> void:
 				draw_polyline(closed, ThemeProvider.COLOR_FACE_SELECTED_OUTLINE, 2.0)
 
 
-## The face's gradient pattern (if `f.gradient` is set), else its flat fill, or — if `f.fill`
-## matches a registered TextureLibrary marker color — the recipe's baked procedural pattern
-## (falls back to the flat marker color while that recipe's first bake is still in flight; see
-## TextureBaker). Gradient and texture-marker are mutually exclusive — gradient wins.
+## The face's gradient pattern (if `f.gradient` is set); else, if `f.pattern_recipe` is linked, the
+## hand-painted-texture recipe's pattern tinted by `f.fill`; else, if `f.fill` matches a registered
+## TextureLibrary marker color, that recipe's baked procedural pattern (implicit, unlinked); else
+## flat `f.fill`. Each pattern branch falls back to the flat fill while its bake is still in
+## flight, or if a linked recipe id no longer resolves (deleted from another session). Gradient
+## always wins outright; an explicit pattern_recipe link wins over the implicit marker-color match
+## below it — an explicit user choice must never be silently reinterpreted by an unrelated color
+## coincidence (see CLAUDE.md "Texturized colors").
 func _draw_face_fill(f: FaceData, pts: PackedVector2Array, fid: int, dim: float = 1.0) -> void:
 	if f.gradient != null and _gradient_baker != null:
 		var gtex := _gradient_baker.get_texture(fid, f.gradient)
 		draw_colored_polygon(pts, Color(1.0, 1.0, 1.0, dim), _gradient_uvs(pts, f.gradient), gtex)
+		return
+	if f.pattern_recipe != -1 and _texture_library != null and _texture_baker != null:
+		var linked: TextureRecipe = _texture_library.get_recipe(f.pattern_recipe)
+		if linked != null:
+			var ltex := _texture_baker.get_texture(linked, f.fill)
+			if ltex != null:
+				draw_colored_polygon(pts, Color(1.0, 1.0, 1.0, dim), _face_uvs(pts, linked), ltex)
+				return
+		draw_colored_polygon(pts, Color(f.fill.r, f.fill.g, f.fill.b, f.fill.a * dim))
 		return
 	var recipe: TextureRecipe = _texture_library.recipe_for_color(f.fill) if _texture_library != null else null
 	if recipe == null or _texture_baker == null:

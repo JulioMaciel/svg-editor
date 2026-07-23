@@ -30,7 +30,7 @@ func test_get_texture_is_a_cache_hit_when_hash_matches() -> void:
 	var baker := TextureBaker.new()
 	_mount(baker)
 	var r := _checker_recipe(2)
-	baker._cache[r.id] = {"hash": TextureBaker._graph_hash(r), "texture": ImageTexture.new()}
+	baker._cache[TextureBaker._key(r.id, Color(1, 1, 1, 1))] = {"hash": TextureBaker._graph_hash(r), "texture": ImageTexture.new()}
 	assert_not_null(baker.get_texture(r))
 
 
@@ -38,9 +38,33 @@ func test_invalidate_forgets_a_cached_entry() -> void:
 	var baker := TextureBaker.new()
 	_mount(baker)
 	var r := _checker_recipe(3)
-	baker._cache[r.id] = {"hash": TextureBaker._graph_hash(r), "texture": ImageTexture.new()}
+	baker._cache[TextureBaker._key(r.id, Color(1, 1, 1, 1))] = {"hash": TextureBaker._graph_hash(r), "texture": ImageTexture.new()}
 	baker.invalidate(r.id)
-	assert_false(baker._cache.has(r.id))
+	assert_false(baker._cache.has(TextureBaker._key(r.id, Color(1, 1, 1, 1))))
+
+
+func test_get_texture_with_different_tints_does_not_collide() -> void:
+	var baker := TextureBaker.new()
+	_mount(baker)
+	var r := _checker_recipe(20)
+	var h := TextureBaker._graph_hash(r)
+	baker._cache[TextureBaker._key(r.id, Color.RED)] = {"hash": h, "texture": ImageTexture.new()}
+	baker._cache[TextureBaker._key(r.id, Color.BLUE)] = {"hash": h, "texture": ImageTexture.new()}
+	assert_not_null(baker.get_texture(r, Color.RED))
+	assert_not_null(baker.get_texture(r, Color.BLUE))
+	assert_ne(baker.get_texture(r, Color.RED), baker.get_texture(r, Color.BLUE))
+
+
+func test_invalidate_sweeps_every_tint_variant_of_a_recipe() -> void:
+	var baker := TextureBaker.new()
+	_mount(baker)
+	var r := _checker_recipe(21)
+	var h := TextureBaker._graph_hash(r)
+	baker._cache[TextureBaker._key(r.id, Color.RED)] = {"hash": h, "texture": ImageTexture.new()}
+	baker._cache[TextureBaker._key(r.id, Color.BLUE)] = {"hash": h, "texture": ImageTexture.new()}
+	baker.invalidate(r.id)
+	assert_false(baker._cache.has(TextureBaker._key(r.id, Color.RED)))
+	assert_false(baker._cache.has(TextureBaker._key(r.id, Color.BLUE)))
 
 
 func test_node_hash_changes_when_that_node_or_any_upstream_param_changes() -> void:

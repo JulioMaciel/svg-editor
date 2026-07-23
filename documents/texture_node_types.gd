@@ -8,6 +8,7 @@ extends RefCounted
 enum PortType { FLOAT, VEC2, VEC4 }
 
 const TYPE_UV := &"uv"
+const TYPE_PAINT_COLOR := &"paint_color"
 const TYPE_COLOR_CONSTANT := &"color_constant"
 const TYPE_VALUE_NOISE := &"value_noise"
 const TYPE_PERLIN := &"perlin"
@@ -101,6 +102,9 @@ static func _ensure_built() -> void:
 	_defs[TYPE_UV] = NodeTypeDef.new(TYPE_UV, "UV", [], PortType.VEC2, [],
 		Callable(TextureNodeTypes, &"_glsl_uv"),
 		"The pixel's own tile-space position. Feed this into scale/pattern nodes.")
+	_defs[TYPE_PAINT_COLOR] = NodeTypeDef.new(TYPE_PAINT_COLOR, "Paint Color", [], PortType.VEC4, [],
+		Callable(TextureNodeTypes, &"_glsl_paint_color"),
+		"The color the user painted this shape with (hand-painted texture fill only — white/no-op elsewhere).")
 	_defs[TYPE_COLOR_CONSTANT] = NodeTypeDef.new(TYPE_COLOR_CONSTANT, "Color", [], PortType.VEC4,
 		[ParamDef.new(&"color", PortType.VEC4, Color.WHITE, 0.0, 1.0, 0.01, "The constant color")],
 		Callable(TextureNodeTypes, &"_glsl_color_constant"),
@@ -184,6 +188,10 @@ static func _ensure_built() -> void:
 # --- GLSL generators (one per node type) -------------------------------------
 static func _glsl_uv(_ins: Dictionary, _params: Dictionary, out_var: String) -> String:
 	return "vec2 %s = uv;" % out_var
+
+
+static func _glsl_paint_color(_ins: Dictionary, _params: Dictionary, out_var: String) -> String:
+	return "vec4 %s = paint_color;" % out_var
 
 
 static func _glsl_color_constant(_ins: Dictionary, params: Dictionary, out_var: String) -> String:

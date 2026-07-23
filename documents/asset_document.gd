@@ -7,7 +7,10 @@ extends RefCounted
 
 signal changed
 
-const FORMAT_VERSION := 23  # 23: FaceStore/EdgeStore gained an explicit "order" array (paint
+const FORMAT_VERSION := 24  # 24: FaceData gained an explicit pattern_recipe id-link (hand-painted
+# texture fill -- an id into the game-wide TextureLibrary, tinted by fill, baked into export; see
+# CLAUDE.md "Texturized colors") -- an old file has no "pattern_recipe" key, so it falls back to
+# -1 (unlinked), same as a freshly-created face. 23: FaceStore/EdgeStore gained an explicit "order" array (paint
 # z-order within a layer, for per-shape bring-to-front/send-to-back/forward/backward) -- an old
 # file has no "order" key, so it falls back to dict insertion order (its de-facto order already).
 # 22: mirror_region removed from the persisted format entirely -- Mirror

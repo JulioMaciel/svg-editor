@@ -45,6 +45,44 @@ func test_set_fill_clears_existing_gradient() -> void:
 	assert_eq(s.get_face(f).fill, Color.BLUE)
 
 
+func test_set_pattern_syncs_fill_and_clears_gradient() -> void:
+	var s := FaceStore.new()
+	var f := s.add(PackedInt32Array([1, 2, 3]), 0, Color.WHITE)
+	s.set_gradient(f, FaceGradient.make_default(FaceGradient.Kind.LINEAR, [], Rect2(Vector2.ZERO, Vector2(2, 2))))
+	s.set_pattern(f, 9, Color.BLUE)
+	assert_true(s.has_pattern(f))
+	assert_false(s.has_gradient(f))
+	assert_eq(s.get_face(f).pattern_recipe, 9)
+	assert_eq(s.get_face(f).fill, Color.BLUE)
+
+
+func test_clear_pattern() -> void:
+	var s := FaceStore.new()
+	var f := s.add(PackedInt32Array([1, 2, 3]), 0, Color.WHITE)
+	s.set_pattern(f, 9, Color.BLUE)
+	s.clear_pattern(f)
+	assert_false(s.has_pattern(f))
+	assert_eq(s.get_face(f).fill, Color.BLUE)  # graceful freeze, mirrors clear_gradient
+
+
+func test_set_fill_clears_existing_pattern() -> void:
+	var s := FaceStore.new()
+	var f := s.add(PackedInt32Array([1, 2, 3]), 0, Color.WHITE)
+	s.set_pattern(f, 9, Color.BLUE)
+	s.set_fill(f, Color.RED)
+	assert_false(s.has_pattern(f))
+	assert_eq(s.get_face(f).fill, Color.RED)
+
+
+func test_set_gradient_clears_existing_pattern() -> void:
+	var s := FaceStore.new()
+	var f := s.add(PackedInt32Array([1, 2, 3]), 0, Color.WHITE)
+	s.set_pattern(f, 9, Color.BLUE)
+	s.set_gradient(f, FaceGradient.make_default(FaceGradient.Kind.LINEAR, [], Rect2(Vector2.ZERO, Vector2(2, 2))))
+	assert_false(s.has_pattern(f))
+	assert_true(s.has_gradient(f))
+
+
 func test_set_layer_reassigns() -> void:
 	var s := FaceStore.new()
 	var f := s.add(PackedInt32Array([1, 2, 3]), 0, Color.WHITE)

@@ -23,6 +23,7 @@ const _BTN_TO_TOOL: Dictionary[int, int] = {
 	ToolBar.Btn.PAINT: ToolController.Id.PAINT,
 	ToolBar.Btn.GRADIENT_LINEAR: ToolController.Id.GRADIENT,
 	ToolBar.Btn.GRADIENT_RADIAL: ToolController.Id.GRADIENT,
+	ToolBar.Btn.PATTERN: ToolController.Id.PATTERN,
 	ToolBar.Btn.REFERENCE: ToolController.Id.REFERENCE,
 	ToolBar.Btn.LINE: ToolController.Id.LINE,
 	ToolBar.Btn.MIRROR_REGION: ToolController.Id.MIRROR_REGION,
@@ -149,9 +150,13 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
 		_save_window_state()
 		_doc_saver.flush()
-		_export_saver.flush()
 		_tex_ws.flush()
 		_border_ctl.flush()
+		# _export_saver's flush is the one that can now await GPU frames (baking a hand-painted-
+		# texture face's pattern) — the other three are always-synchronous JSON writes, so they run
+		# first and aren't held up waiting on it. Awaited here so the app doesn't quit mid-bake and
+		# lose that one export write (source data above is already safe on disk either way).
+		await _export_saver.flush()
 		get_tree().quit()
 
 
@@ -740,12 +745,33 @@ func _setup_textures() -> void:
 	_tex_ws.repaint_needed.connect(_on_texture_repaint)
 	_tex_ws.open_requested.connect(func() -> void: _set_view(View.TEXTURES))
 	_tex_ws.paint_color_selected.connect(func(c: Color) -> void: _ctx.color = c)
+	_tex_ws.recipe_deleted.connect(_on_pattern_recipe_deleted)
+	_tex_ws.set_context(_ctx)
 
 
 ## A recipe's pixels or the marker registry changed — repaint canvas faces using it + the preview.
 func _on_texture_repaint() -> void:
 	_canvas.queue_redraw()
 	_request_preview()
+
+
+## TextureWorkspace.recipe_deleted — unlinks any face in the *currently open* document from the
+## deleted recipe (mirrors BorderStylesController's own edge-unlink-on-delete scope; a document
+## that isn't open right now just degrades gracefully to flat fill next time it's opened/exported,
+## same as a dangling/missing link already does).
+func _on_pattern_recipe_deleted(id: int) -> void:
+	if _doc == null:
+		return
+	var touched := false
+	for fid in _doc.faces.ids():
+		var f := _doc.faces.get_face(fid)
+		if f != null and f.pattern_recipe == id:
+			_doc.faces.clear_pattern(fid)
+			touched = true
+	if _ctx.pattern_recipe == id:
+		_ctx.pattern_recipe = -1
+	if touched:
+		_doc.emit_changed()
 
 
 ## Creates the BorderStylesController — it loads the (game-wide, not per-document) border style
@@ -928,8 +954,11 @@ func _write_current() -> bool:
 
 ## _export_saver's flush action — re-bakes + writes the atlas export for every asset in the store,
 ## and reflects success/failure on the status bar since there's no dialog result to look at anymore.
+## A coroutine now (run_export awaits GPU frames whenever the batch has a hand-painted-texture face
+## to bake — see AtlasExportCoordinator/Autosaver) — Autosaver.flush() awaits its flush_action
+## either way, so this stays correct whether or not run_export actually suspends this time.
 func _run_auto_export() -> bool:
-	var ok := _atlas_export.run_export(_store)
+	var ok: bool = await _atlas_export.run_export(_store)
 	_status.set_export_status(ok)
 	return ok
 
@@ -995,6 +1024,7 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.TOOL_PAINT] = func() -> void: _paint_key(true)  # double-tap opens the picker
 	d[ShortcutActions.TOOL_GRADIENT_LINEAR] = func() -> void: _on_toolbar(ToolBar.Btn.GRADIENT_LINEAR)
 	d[ShortcutActions.TOOL_GRADIENT_RADIAL] = func() -> void: _on_toolbar(ToolBar.Btn.GRADIENT_RADIAL)
+	d[ShortcutActions.TOOL_PATTERN] = func() -> void: _on_toolbar(ToolBar.Btn.PATTERN)
 	d[ShortcutActions.TOOL_REFERENCE] = func() -> void: _on_toolbar(ToolBar.Btn.REFERENCE)
 	d[ShortcutActions.TOOL_LINE] = func() -> void: _on_toolbar(ToolBar.Btn.LINE)
 	d[ShortcutActions.TOOL_MIRROR_REGION] = func() -> void: _on_toolbar(ToolBar.Btn.MIRROR_REGION)

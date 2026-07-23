@@ -5,6 +5,36 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-23 (1) — Hand-painted texture fill: node-graph pattern id-link, baked into export
+
+New per-face fill option: link a face to a `TextureRecipe`'s node graph (the same authoring engine
+Texturized colors uses) and paint it with any tint color, instead of that feature's implicit
+marker-color match. Full design/rationale in the new `.claude/docs/HAND_PAINTED_TEXTURES.md`.
+
+- **New `paint_color` node type** (`TextureNodeTypes`) so a graph can reference the face's own
+  tint; `ShaderCodegen` declares the backing uniform unconditionally in all three shader entry
+  points rather than adding a second codegen path.
+- **`FaceData.pattern_recipe: int = -1`** — an explicit id-link (mirrors `EdgeData.style`'s shape),
+  distinct from Texturized colors' implicit color-match. `CanvasView._draw_face_fill`'s priority:
+  gradient, then the linked pattern (if any), then the marker-match fallback, then flat fill.
+  `FaceStore.set_fill`/`set_gradient`/`set_pattern` keep the three mutually exclusive.
+  `AssetDocument.FORMAT_VERSION` 23 → 24.
+- **`TextureBaker`** now tints per bake — cache/pending keys widened from bare recipe id to
+  `"<id>:<tint hex>"` so one recipe reused with many tints doesn't thrash a single cache entry.
+- **Export baking is the real new piece**: `PolygonSdf.bake_color` gained optional
+  `pattern_images`/`pattern_uv_scale` params so a linked face's real baked pattern lands in the
+  shipped atlas `color_tex` instead of one flat swatch (closing that known gap specifically for
+  this feature). `AtlasExportCoordinator` got its own separate `TextureBaker` instance (not the
+  shell's live-editing one) and now needs to `await` GPU frames — which meant widening
+  `Autosaver.flush()` to `await` its flush action (safe for the other two consumers; a project with
+  no hand-painted-texture faces never actually suspends).
+- New `PaintTool.PaintMode.PATTERN` (third mode alongside `FLAT`/`GRADIENT`, same shared-instance
+  shape), `Btn.PATTERN` toolbar button (key `P`), and `TextureWorkspace.set_context` so a
+  `TexturePanel` row click means "link this recipe" in Pattern mode vs. "pick this marker color" in
+  Paint mode.
+
+---
+
 ## 2026-07-22 (37) — Mirror region: even width, toolbar toggle-off clears it, Esc exempted
 
 Three usability fixes to `MirrorRegionTool` (`features/mirror_region_tool.gd`), all user-reported:

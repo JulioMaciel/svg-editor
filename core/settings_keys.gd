@@ -51,6 +51,7 @@ const DEBUG_LOG_ENABLED := &"log_enabled"        # bool — auto-logging on/off
 # --- texture ------------------------------------------------------------------
 const TEXTURE_LIBRARY_PATH := &"library_path"    # String — path to the texture_library.json
 const TEXTURE_ACTIVE_RECIPE := &"active_recipe"  # int — last recipe id picked for painting
+const TEXTURE_ACTIVE_PATTERN_RECIPE := &"active_pattern_recipe"  # int — last recipe id picked for the hand-painted texture link (independent of TEXTURE_ACTIVE_RECIPE — a user can have one active for each mode)
 const TEXTURE_PANEL_COLUMNS := &"panel_columns"  # int — shared display columns (1 = list)
 const TEXTURE_PANEL_SIZE := &"panel_size"        # int (TexturePanel.Size) — shared thumbnail size
 

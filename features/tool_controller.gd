@@ -12,7 +12,7 @@ extends RefCounted
 ## ToolContext.dup_scale_best_fit picks Snap (independent per-vertex rounding) vs. Free
 ## (center-anchored rounding) — see TopologyOps._snap_positions.
 
-enum Id { EDIT, ADD, PAINT, GRADIENT, REFERENCE, LINE, MIRROR_REGION, DUP_SCALE, DUP_SCALE_FREE }
+enum Id { EDIT, ADD, PAINT, GRADIENT, PATTERN, REFERENCE, LINE, MIRROR_REGION, DUP_SCALE, DUP_SCALE_FREE }
 
 signal changed
 
@@ -62,6 +62,9 @@ func set_active(id: int) -> void:
 		Id.GRADIENT:
 			_active = _paint
 			_ctx.paint_mode = PaintTool.PaintMode.GRADIENT
+		Id.PATTERN:
+			_active = _paint
+			_ctx.paint_mode = PaintTool.PaintMode.PATTERN
 		Id.REFERENCE:
 			_active = _reference
 		Id.LINE:

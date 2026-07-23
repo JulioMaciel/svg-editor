@@ -28,7 +28,9 @@ Project knowledge split across in-repo, version-controlled files:
   `PREVIEW_CRISP_EDGES.md` (Preview dock's live analytic-SDF edge reconstruction),
   `HALF_CELL_VERTICES.md` (per-doc half-cell vertex snap toggle + why it's integer doubling, not
   float storage), `MIRROR_MODE.md` (live symmetry within a user-drawn region), `INFINITE_CANVAS.md`
-  (freeform grid + export-time auto-sizing). Spin a new one
+  (freeform grid + export-time auto-sizing), `HAND_PAINTED_TEXTURES.md` (per-face node-graph pattern
+  id-link + tint, reusing `TEXTURES.md`'s authoring engine but baked into the atlas export instead of
+  a runtime shader). Spin a new one
   out when a Standing decisions entry
   for a single feature grows past a few paragraphs, or (per a 2026-07-17 pass) when several already
   -written entries turn out to be one isolated cluster that's easier to read pulled together.
@@ -127,11 +129,14 @@ Standing decisions "Mirror mode"), `RecolorSession` (live preview-on-drag recolo
   lives on `EdgeData` — canvas, exporter, picker, and topology ops all call into it rather than
   duplicating bezier formulas. `style` is the linked `BorderStyle` id (-1: unlinked) — see
   `.claude/docs/BORDER_STYLES.md`; `stroke`/`width` are always the resolved, render/export-ready values.
-- **Face** — `id → { loop:PackedInt32Array of vertex ids, layer, fill:Color, gradient:FaceGradient }`;
-  a closed loop. Renders/exports as a straight polygon, or — per-document `AssetDocument.curved_faces`
-  — as a path walking each boundary edge (straight or bowed) in the loop's direction. `gradient`
-  (null: none — see `.claude/docs/GRADIENTS.md`) overrides the flat fill; either way `fill` is kept
-  as a resolved-cache color (the gradient's first stop) for code that reads it directly.
+- **Face** — `id → { loop:PackedInt32Array of vertex ids, layer, fill:Color, gradient:FaceGradient,
+  pattern_recipe:int }`; a closed loop. Renders/exports as a straight polygon, or — per-document
+  `AssetDocument.curved_faces` — as a path walking each boundary edge (straight or bowed) in the
+  loop's direction. `gradient` (null: none — see `.claude/docs/GRADIENTS.md`) overrides the flat
+  fill and wins outright if set; `pattern_recipe` (-1: unlinked — a `TextureRecipe` id, see
+  `.claude/docs/HAND_PAINTED_TEXTURES.md`) is the next priority, tinted by `fill`; either way `fill`
+  is kept as a resolved-cache color (the gradient's first stop, or the chosen pattern tint) for code
+  that reads it directly.
 - **Layer** — `id → { name, visible, locked, order }`; z-order = layer order; entities reference layer id.
 
 Vertex coords = integer grid cells (`Vector2i`); curve handles are fractional grid-space `Vector2`.
@@ -242,7 +247,9 @@ the shared game-facing atlas by Atlas Export (`AtlasExportCoordinator`, the one 
   `ShortcutsDialog` shows immediately). `FaceStore`/`EdgeStore.to_json` gained an explicit `"order"`
   array (old files fall back to `items` dict order, their de-facto order already) — see FORMAT_VERSION 23 below.
 - **Add tool's shape switches by double-press-`A` (cycle) or right-click on the Add button (`ShapePickerPopup`).** Mirrors Paint's GG-double-press pattern (`editor_shell._add_key`/`_last_a_ms`). `AddShapeTool` stays a pure tool (no `Settings` access) — the shell persists the active shape (`SettingsKeys.EDITOR_ADD_SHAPE`) and morphs the toolbar glyph on `shape_type_changed`.
-- **Project file = source of truth; SVG = export artifact.** `.svgart` (JSON) preserves exact topology + layers for lossless re-edit; `SvgExporter` writes flat `.svg`/curved `<path>` for game. `AssetDocument.FORMAT_VERSION` is 23 (23's `FaceStore`/`EdgeStore` gained an explicit `"order"`
+- **Project file = source of truth; SVG = export artifact.** `.svgart` (JSON) preserves exact topology + layers for lossless re-edit; `SvgExporter` writes flat `.svg`/curved `<path>` for game. `AssetDocument.FORMAT_VERSION` is 24 (24's `FaceData` gained an explicit `pattern_recipe` id-link
+(hand-painted texture fill, see Standing decisions "Hand-painted texture fill" — an old file has no
+`"pattern_recipe"` key so it falls back to -1/unlinked — 23's `FaceStore`/`EdgeStore` gained an explicit `"order"`
 array for per-shape z-order, see Standing decisions "Per-shape z-order" — an old file has no
 `"order"` key so it falls back to dict order — 17's curve fields + `curved_faces` + edge `style` + multi-preview states + `FaceData.gradient` + border dash/cap/join/multi-line fields, 18's `canvas_cells` → `tile_period` rename — see Standing decisions "Infinite canvas" — 19's `mirror_region` added alongside the then-still-present `mirror_on`, 20's `mirror_on` removed outright (mirroring is on exactly when `mirror_region` is valid) — see Standing decisions "Mirror mode" — 21's `vertex_elevated` added, see Standing decisions "Vertices stay integer grid coords, always" — 22's `mirror_region` removed outright, moved off the document onto `ToolContext` as transient session state, never persisted — see Standing decisions "Mirror mode"); loading an older file is automatic — missing keys default to straight/flat/unlinked/null via plain `.get(...)` fallbacks, no explicit migration code needed. One real conditional handles the rest: `AssetDocument.from_json` checks `d.has("canvases")` and, if present, flattens canvas 0 of what was a FORMAT_VERSION 12-16 multi-canvas file (the since-removed "Variants" feature — extra canvases and any `tags`/`palette` keys are just dropped, re-author them as separate files instead); a flat pre-v12 file (no `canvases` wrapper at all) and a v12/v13 file's now-dropped `outputs`/`next_output_id` keys both just fall through untouched.
 - **No "Save" button — the app autosaves.** A new/opened doc always has a `_current_key` (a fresh doc gets the first free `untitled[-N]` key via `_unique_key`, not inserted into the store until the first edit). Every model/setting change marks `_dirty` and (re)starts a one-shot debounce `Timer` (`AUTOSAVE_DELAY_SEC`); on timeout `_write_current` serializes the active doc into `AssetStore` and writes the **whole store** via `AssetStoreIO.save` if still dirty. `editor_shell._save()` (Ctrl+S, no button) just forces that pending write now. Swapping the doc (`New`/`Open`/`Import`) flushes the outgoing doc first; `NOTIFICATION_WM_CLOSE_REQUEST` (with `set_auto_accept_quit(false)`) flushes both this and the atlas-export saver before the window actually closes. `Save As`/`Ctrl+Shift+S` is "Save a copy" now, not "Save" or rename — see Standing decisions "Single-file asset store".
@@ -267,6 +274,7 @@ array for per-shape z-order, see Standing decisions "Per-shape z-order" — an o
 - **Shortcuts = data-driven `ShortcutMap`, persisted via `Settings`, NOT Godot InputMap.** Every keyboard action is a StringName id in `ShortcutActions` (defaults/labels/order); `ShortcutMap` maps id → list of combos (a combo = `int` keycode `| KEY_MASK_*`, rendered/parsed via `OS.get_keycode_string`/`find_keycode_from_string`). `editor_shell._unhandled_key_input` resolves the key → id → Callable (`_build_dispatch`). User-rebindable in `ShortcutsDialog` (gear button at the foot of the docked tool column); override-only persistence in `SettingsKeys.SECTION_INPUT`. Pure + unit-tested.
 - **Testing = our own in-repo runner** (copied from IDE) — no third-party deps; runs as scene so autoloads live.
 - **Texturized colors** — procedural node-graph marker-color shader system, matched by a shared game shader rather than SVG metadata. Full design in `.claude/docs/TEXTURES.md`.
+- **Hand-painted texture fill** — a per-face explicit link (`FaceData.pattern_recipe`) to a `TextureRecipe`'s node graph, tinted by the face's own `fill` via a new `paint_color` graph node — reuses Texturized colors' whole authoring engine (same `TextureLibrary`/`TexturePanel`/`TextureGraphEditor`, a recipe can be used either way at once) but resolves explicitly (not by color match) and bakes into the Atlas Export pipeline as real pixels (not a runtime shader) — the opposite export shape from Texturized colors, deliberately, since Border styles already tried and reverted the marker-shader approach for a second feature. Full design in `.claude/docs/HAND_PAINTED_TEXTURES.md`.
 - **Border styles + Textured Borders + hand-drawn sketchy lines** — a named stroke library reference-linked from edges, plus dash/cap/join/multi-line ribbon geometry and geometric (non-shader) hand-drawn wobble. Full design in `.claude/docs/BORDER_STYLES.md`.
 - **Color popup = middle-click, anchored at the click — not a keyboard gesture, not screen-
   centered.** Reversed the original "double-tap G opens the color picker" (GG) design: middle-click

@@ -15,7 +15,7 @@ signal center_view_pressed                        ## click on Center -> recenter
 signal color_changed(c: Color)                    ## swatch beside Paint edited
 signal half_snap_toggled(on: bool)                ## Half-cell snap button toggled
 
-enum Btn { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT_LINEAR, GRADIENT_RADIAL, REFERENCE, LINE, MIRROR_REGION, DUP_SCALE, DUP_SCALE_FREE }
+enum Btn { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT_LINEAR, GRADIENT_RADIAL, PATTERN, REFERENCE, LINE, MIRROR_REGION, DUP_SCALE, DUP_SCALE_FREE }
 
 # Which ShortcutActions id drives each button's keycaps (so a rebind refreshes the right badge).
 const BTN_ACTION := {
@@ -28,6 +28,7 @@ const BTN_ACTION := {
 	Btn.PAINT: ShortcutActions.TOOL_PAINT,
 	Btn.GRADIENT_LINEAR: ShortcutActions.TOOL_GRADIENT_LINEAR,
 	Btn.GRADIENT_RADIAL: ShortcutActions.TOOL_GRADIENT_RADIAL,
+	Btn.PATTERN: ShortcutActions.TOOL_PATTERN,
 	Btn.REFERENCE: ShortcutActions.TOOL_REFERENCE,
 	Btn.LINE: ShortcutActions.TOOL_LINE,
 	Btn.MIRROR_REGION: ShortcutActions.TOOL_MIRROR_REGION,
@@ -96,6 +97,7 @@ func _ready() -> void:
 	_radial_preview.stretch_mode = TextureRect.STRETCH_SCALE
 	radial_row.add_child(_radial_preview)
 	vb.add_child(radial_row)
+	_add(vb, Btn.PATTERN, ToolButton.Glyph.PATTERN, "Texture", PackedStringArray(["P"]), "Hand-painted texture (P) · pick a recipe in the Textures dock, then click a face to paint it tinted with the current color")
 	vb.add_child(HSeparator.new())
 	_add(vb, Btn.REFERENCE, ToolButton.Glyph.REFERENCE, "Ref", PackedStringArray(["R"]), "Reference image (R) · Ctrl+V to paste")
 	vb.add_child(HSeparator.new())

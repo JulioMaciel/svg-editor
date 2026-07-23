@@ -112,6 +112,46 @@ func test_bake_color_empty_polygons_is_fully_transparent() -> void:
 	assert_eq(img.get_pixel(0, 0), Color(0, 0, 0, 0))
 
 
+func test_bake_color_with_pattern_image_samples_pattern_not_flat_color() -> void:
+	var pattern := Image.create(2, 2, false, Image.FORMAT_RGBA8)
+	pattern.set_pixel(0, 0, Color.RED)
+	pattern.set_pixel(1, 0, Color.GREEN)
+	pattern.set_pixel(0, 1, Color.BLUE)
+	pattern.set_pixel(1, 1, Color.YELLOW)
+	var patterns: Array[Image] = [pattern]
+	var scales: Array[float] = [2.0]
+	var img := PolygonSdf.bake_color([SQUARE], [Color.WHITE], 4, 4, 1.0, patterns, scales)
+	assert_eq(img.get_pixel(0, 0), Color.RED)
+	assert_eq(img.get_pixel(1, 0), Color.GREEN)
+	assert_eq(img.get_pixel(0, 1), Color.BLUE)
+
+
+func test_bake_color_pattern_uv_wraps_at_tile_boundary() -> void:
+	var pattern := Image.create(2, 2, false, Image.FORMAT_RGBA8)
+	pattern.set_pixel(0, 0, Color.RED)
+	pattern.set_pixel(1, 0, Color.GREEN)
+	pattern.set_pixel(0, 1, Color.BLUE)
+	pattern.set_pixel(1, 1, Color.YELLOW)
+	var patterns: Array[Image] = [pattern]
+	var scales: Array[float] = [2.0]
+	var img := PolygonSdf.bake_color([SQUARE], [Color.WHITE], 4, 4, 1.0, patterns, scales)
+	# Texel (2,0) is one full 2-unit tile past texel (0,0) -- the pattern repeats, so it reads the
+	# same RED corner again instead of running off the 2x2 source image.
+	assert_eq(img.get_pixel(2, 0), Color.RED)
+
+
+func test_bake_color_null_pattern_entry_falls_back_to_flat_color() -> void:
+	var patterns: Array[Image] = [null]
+	var scales: Array[float] = [2.0]
+	var img := PolygonSdf.bake_color([SQUARE], [Color.RED], 4, 4, 1.0, patterns, scales)
+	assert_eq(img.get_pixel(0, 0), Color(1, 0, 0, 1))
+
+
+func test_bake_color_omitted_pattern_args_matches_previous_behavior() -> void:
+	var img := PolygonSdf.bake_color([SQUARE], [Color.RED], 4, 4)
+	assert_eq(img.get_pixel(0, 0), Color(1, 0, 0, 1))
+
+
 func test_bake_color_picks_nearest_faces_own_color_not_a_blend() -> void:
 	var far_square := PackedVector2Array([Vector2(16, 0), Vector2(20, 0), Vector2(20, 4), Vector2(16, 4)])
 	var img := PolygonSdf.bake_color([SQUARE, far_square], [Color.RED, Color.BLUE], 20, 4)

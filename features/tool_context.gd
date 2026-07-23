@@ -15,7 +15,8 @@ var canvas: CanvasView
 var history: History
 var active_layer: int = 0
 var color: Color = Color.WHITE
-var paint_mode: int = PaintTool.PaintMode.FLAT  # FLAT/GRADIENT — which brush PaintTool applies to a face
+var paint_mode: int = PaintTool.PaintMode.FLAT  # FLAT/GRADIENT/PATTERN — which brush PaintTool applies to a face
+var pattern_recipe: int = -1  # hand-painted-texture recipe PATTERN mode links a painted face to (-1: none picked yet)
 var gradient: FaceGradient = FaceGradient.make_default(FaceGradient.Kind.LINEAR, [
 	FaceGradient.Stop.new(0.0, SettingsKeys.DEFAULT_PAINT_COLOR),
 	FaceGradient.Stop.new(1.0, Color(SettingsKeys.DEFAULT_PAINT_COLOR.r, SettingsKeys.DEFAULT_PAINT_COLOR.g, SettingsKeys.DEFAULT_PAINT_COLOR.b, 0.0)),
