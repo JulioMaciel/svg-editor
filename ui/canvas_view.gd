@@ -13,7 +13,7 @@ signal pointer_dragged(cell: Vector2i)
 signal pointer_released(cell: Vector2i)
 signal pointer_hovered(cell: Vector2i)     # per-motion: fires on every move so proximity hover re-picks continuously
 signal secondary_pressed(cell: Vector2i)
-signal pointer_scrolled(delta: int)        # wheel while has_shape_preview() is true; delta = +1 up / -1 down
+signal pointer_scrolled(delta: int)        # wheel while has_shape_preview()/has_dup_scale_preview() is true; delta = +1 up / -1 down
 signal middle_clicked(at: Vector2)         # middle button pressed+released with no pan drag; at = global screen pos
 signal vertex_half_snap_requested(on: bool) # Ctrl+Wheel Up/Down; on = true (enable) / false (disable)
 
@@ -89,6 +89,14 @@ var _fill_loop: Array[Vector2i] = []
 var _line_preview := false
 var _line_cells: Array[Vector2i] = []
 var _line_cursor := Vector2i.ZERO
+
+# Duplicate & Scale preview: the scaled/inset ghost of the selection's connected shape, fed by
+# DuplicateScaleTool as the gesture's shrink amount/mode change. Fractional grid-space (generally
+# non-integer once scaled), unlike the Add tool's integer-cell shape preview above.
+var _dup_scale_preview := false
+var _dup_scale_faces: Array[PackedVector2Array] = []
+var _dup_scale_edges: Array[PackedVector2Array] = []
+var _dup_scale_mode := 0
 
 # Curve handle overlay: the one edge (if any) whose bezier handle(s) are shown/grabbable right
 # now — the hovered edge in Edge/Curve mode, or the lone selected edge so handles stay visible
@@ -417,6 +425,33 @@ func has_shape_preview() -> bool:
 	return _shape_preview
 
 
+## Ghost of DuplicateScaleTool's scaled/inset duplicate — fractional grid-space polygons (one per
+## target face loop) and polylines (one per target edge not already drawn as part of a face outline)
+## — see TopologyOps.preview_scaled_geometry. `mode` (TopologyOps.ScaleMode) picks the outline color
+## so Uniform vs. Inset is visible without extra UI.
+func set_dup_scale_preview(faces: Array[PackedVector2Array], edges: Array[PackedVector2Array], mode: int) -> void:
+	_dup_scale_preview = true
+	_dup_scale_faces = faces
+	_dup_scale_edges = edges
+	_dup_scale_mode = mode
+	queue_redraw()
+
+
+func clear_dup_scale_preview() -> void:
+	if not _dup_scale_preview:
+		return
+	_dup_scale_preview = false
+	_dup_scale_faces = []
+	_dup_scale_edges = []
+	queue_redraw()
+
+
+## Test seam for the Duplicate & Scale preview — also gates wheel routing (see _handle_button),
+## same convention as has_shape_preview().
+func has_dup_scale_preview() -> bool:
+	return _dup_scale_preview
+
+
 ## Ghost fill of the enclosed loop a click would fill (Face mode hovering empty enclosed space); the
 ## tool feeds the loop's corner cells as the cursor moves so the fill region is previewed.
 func set_fill_preview(loop: Array[Vector2i]) -> void:
@@ -712,14 +747,14 @@ func _handle_button(mb: InputEventMouseButton) -> void:
 		accept_event()
 		return
 	if mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
-		if has_shape_preview():
+		if has_shape_preview() or has_dup_scale_preview():
 			pointer_scrolled.emit(1)
 		else:
 			zoom_at(mb.position, 1.1)
 		accept_event()
 		return
 	if mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
-		if has_shape_preview():
+		if has_shape_preview() or has_dup_scale_preview():
 			pointer_scrolled.emit(-1)
 		else:
 			zoom_at(mb.position, 1.0 / 1.1)
@@ -834,6 +869,7 @@ func _draw() -> void:
 	_draw_shape_preview()
 	_draw_fill_preview()
 	_draw_line_preview()
+	_draw_dup_scale_preview()
 	_draw_select_box()
 	_draw_mirror_region_preview()
 	_draw_mirror_region()
@@ -1195,6 +1231,34 @@ func _draw_line_preview() -> void:
 	draw_polyline(pts, ThemeProvider.COLOR_SHAPE_PREVIEW_LINE, 1.5)
 	for i in pts.size() - 1:  # skip the rubber-band tip — only placed points get a dot
 		draw_circle(pts[i], 2.5, ThemeProvider.COLOR_SHAPE_PREVIEW_LINE)
+
+
+## DuplicateScaleTool's scaled/inset duplicate ghost: one filled+outlined polygon per target face
+## loop, one outlined polyline per target edge not already drawn as part of a face — projected
+## through `_world_screen` since scaled positions are generally fractional, unlike every other
+## preview here which stays on integer cells. Outline color flips Uniform vs. Inset so the active
+## scale mode (right-click to toggle) is visible without extra UI.
+func _draw_dup_scale_preview() -> void:
+	if not _dup_scale_preview:
+		return
+	var line_color := ThemeProvider.COLOR_MIRROR_AXIS if _dup_scale_mode == TopologyOps.ScaleMode.INSET else ThemeProvider.COLOR_SHAPE_PREVIEW_LINE
+	for face_pts in _dup_scale_faces:
+		if face_pts.size() < 3:
+			continue
+		var screen_pts := PackedVector2Array()
+		for p in face_pts:
+			screen_pts.append(_world_screen(p))
+		draw_colored_polygon(screen_pts, ThemeProvider.COLOR_SHAPE_PREVIEW_FILL)
+		var closed := screen_pts.duplicate()
+		closed.append(screen_pts[0])
+		draw_polyline(closed, line_color, 1.5)
+	for edge_pts in _dup_scale_edges:
+		if edge_pts.size() < 2:
+			continue
+		var screen_line := PackedVector2Array()
+		for p in edge_pts:
+			screen_line.append(_world_screen(p))
+		draw_polyline(screen_line, line_color, 1.5)
 
 
 ## The Mirror-mode region: a magenta rectangle outline around `_mirror_region`, plus its midline

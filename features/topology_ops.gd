@@ -133,6 +133,222 @@ static func _dup_vertex(doc: AssetDocument, map: Dictionary, vid: int) -> int:
 	return nv
 
 
+## Uniform scale-from-center (every vertex moves proportionally to its distance from center) vs.
+## fixed inward offset (every edge of a face loop moves inward by the same distance — a basic
+## polygon inset, not a general Clipper-grade offset). Duplicate & Scale lets the user toggle
+## between the two mid-gesture (right-click) — see DuplicateScaleTool.
+enum ScaleMode { UNIFORM, INSET }
+
+
+## Average position (center) and the max distance from it to any vertex (radius) for a set of
+## vertex ids — the fixed reference frame Duplicate & Scale computes once per gesture (the original
+## never moves, only the scaled duplicate/preview does). Empty input returns a zeroed center/radius.
+static func centroid_and_radius(doc: AssetDocument, vertex_ids: Array) -> Dictionary:
+	if vertex_ids.is_empty():
+		return {"center": Vector2.ZERO, "radius": 0.0}
+	var sum := Vector2.ZERO
+	for v in vertex_ids:
+		sum += Vector2(doc.vertices.get_pos(int(v)))
+	var center := sum / float(vertex_ids.size())
+	var radius := 0.0
+	for v in vertex_ids:
+		radius = maxf(radius, center.distance_to(Vector2(doc.vertices.get_pos(int(v)))))
+	return {"center": center, "radius": radius}
+
+
+## The uniform scale-from-center factor for shrinking (positive `shrink`) or growing (negative
+## `shrink`) a shape of `radius` grid units — 1.0 (no-op) if `radius` is degenerate (a single point,
+## nothing to scale against). Only floored at 0.0 (never negative/flipped); no ceiling, so growth is
+## unbounded.
+static func _scale_factor(radius: float, shrink: float) -> float:
+	if radius <= 0.0:
+		return 1.0
+	return maxf((radius - shrink) / radius, 0.0)
+
+
+## Each `target` vertex's scaled/inset position (fractional grid-space — final rounding to Vector2i
+## happens only at commit time). Shared math for both the live preview and the actual duplicate-
+## commit below, so they can never drift apart. UNIFORM scales every vertex from `center` by the
+## same factor; INSET overrides that with a true per-face inward offset (`_inset_loop`) for any
+## vertex that's part of at least one face loop in `target` (averaged if shared by more than one —
+## an approximation, see `_inset_loop`'s own doc comment), leaving standalone/open-line vertices on
+## the UNIFORM fallback since "inward" has no meaning for an edge with no face.
+static func _scaled_positions(doc: AssetDocument, target: Dictionary, center: Vector2, radius: float,
+		shrink: float, mode: int) -> Dictionary:
+	var factor := _scale_factor(radius, shrink)
+	var out: Dictionary[int, Vector2] = {}
+	var verts: Array = target.get("vertices", [])
+	for v in verts:
+		var vid := int(v)
+		out[vid] = center + (Vector2(doc.vertices.get_pos(vid)) - center) * factor
+	if mode != ScaleMode.INSET:
+		return out
+	var sums: Dictionary[int, Vector2] = {}
+	var counts: Dictionary[int, int] = {}
+	var faces: Array = target.get("faces", [])
+	for f_id in faces:
+		var f := doc.faces.get_face(int(f_id))
+		if f == null:
+			continue
+		var loop_pts := PackedVector2Array()
+		for v in f.loop:
+			loop_pts.append(Vector2(doc.vertices.get_pos(int(v))))
+		var inset_pts := _inset_loop(loop_pts, shrink)
+		for i in f.loop.size():
+			var vid := int(f.loop[i])
+			var prev_sum: Vector2 = sums.get(vid, Vector2.ZERO)
+			sums[vid] = prev_sum + inset_pts[i]
+			var prev_count: int = counts.get(vid, 0)
+			counts[vid] = prev_count + 1
+	for vid in sums:
+		var s: Vector2 = sums[vid]
+		var cnt: int = counts[vid]
+		out[int(vid)] = s / float(cnt)
+	return out
+
+
+## Preview-only (no doc mutation) fractional geometry for `target` scaled/inset from `center` —
+## the live ghost drawn while Duplicate & Scale's gesture is in progress. Returns
+## `{"faces": Array[PackedVector2Array], "edges": Array[PackedVector2Array]}`: one polygon per face
+## loop, plus one polyline per target edge NOT already covered by one of those face outlines (so a
+## face's own boundary edge isn't drawn twice).
+static func preview_scaled_geometry(doc: AssetDocument, target: Dictionary, center: Vector2, radius: float,
+		shrink: float, mode: int) -> Dictionary:
+	var positions := _scaled_positions(doc, target, center, radius, shrink, mode)
+	var factor := _scale_factor(radius, shrink)
+	var out_faces: Array[PackedVector2Array] = []
+	var covered: Dictionary[int, bool] = {}
+	var faces: Array = target.get("faces", [])
+	for f_id in faces:
+		var fid := int(f_id)
+		var f := doc.faces.get_face(fid)
+		if f == null:
+			continue
+		var pts := PackedVector2Array()
+		for v in f.loop:
+			var p: Vector2 = positions[int(v)]
+			pts.append(p)
+		out_faces.append(pts)
+		for eid in boundary_edge_ids(doc, fid):
+			covered[eid] = true
+	var out_edges: Array[PackedVector2Array] = []
+	var edges: Array = target.get("edges", [])
+	for e_id in edges:
+		var eid := int(e_id)
+		if covered.has(eid):
+			continue
+		var e := doc.edges.get_edge(eid)
+		if e == null:
+			continue
+		var pa: Vector2 = positions[e.a]
+		var pb: Vector2 = positions[e.b]
+		if e.is_curved():
+			var tmp := EdgeData.new()
+			tmp.curve = e.curve
+			tmp.cp1 = e.cp1 * factor
+			tmp.cp2 = e.cp2 * factor
+			out_edges.append(tmp.sample(pa, pb, 24))
+		else:
+			out_edges.append(PackedVector2Array([pa, pb]))
+	return {"faces": out_faces, "edges": out_edges}
+
+
+## Commits `target`'s scaled/inset duplicate into the document: one new vertex per target vertex (at
+## its scaled position, rounded to VertexStore's integer grid), one new edge per target edge (every
+## field cloned — same as `duplicate_layer` — with `cp1`/`cp2` scaled by the uniform factor even in
+## INSET mode, since a curve offset has no well-defined "inward" of its own), one new face per target
+## face (`fill` + `gradient.clone()`, its axis points transformed by the same center/factor so the
+## copy's gradient starts pre-fit to its new size rather than stranded at the original's). Returns
+## the new ids `{"vertices":Array[int],"edges":Array[int],"faces":Array[int]}` for the caller to
+## select. The vertex remap (`vmap`) is shared across edges/faces so a vertex used by several of them
+## (the normal case for a whole connected shape) is only cloned once.
+static func commit_duplicate_scaled(doc: AssetDocument, target: Dictionary, center: Vector2, radius: float,
+		shrink: float, mode: int) -> Dictionary:
+	var positions := _scaled_positions(doc, target, center, radius, shrink, mode)
+	var factor := _scale_factor(radius, shrink)
+	var vmap: Dictionary[int, int] = {}
+	var new_vertices: Array[int] = []
+	var verts: Array = target.get("vertices", [])
+	for v in verts:
+		var vid := int(v)
+		var p: Vector2 = positions[vid]
+		var nv := doc.vertices.add(Vector2i(p.round()))
+		vmap[vid] = nv
+		new_vertices.append(nv)
+	var new_edges: Array[int] = []
+	var edges: Array = target.get("edges", [])
+	for e_id in edges:
+		var e := doc.edges.get_edge(int(e_id))
+		if e == null:
+			continue
+		var neid := doc.edges.add(vmap[e.a], vmap[e.b], e.layer, e.stroke, e.width, e.style, e.roughness, e.bowing,
+			e.sketch_passes, e.dash_length, e.dash_gap, e.cap, e.join, e.line_count, e.line_gap)
+		var ne := doc.edges.get_edge(neid)
+		ne.curve = e.curve
+		ne.cp1 = e.cp1 * factor
+		ne.cp2 = e.cp2 * factor
+		new_edges.append(neid)
+	var new_faces: Array[int] = []
+	var faces: Array = target.get("faces", [])
+	for f_id in faces:
+		var f := doc.faces.get_face(int(f_id))
+		if f == null:
+			continue
+		var new_loop := PackedInt32Array()
+		for v in f.loop:
+			new_loop.append(vmap[int(v)])
+		var nfid := doc.faces.add(new_loop, f.layer, f.fill)
+		if f.gradient != null:
+			var g := f.gradient.clone()
+			g.p0 = center + (g.p0 - center) * factor
+			g.p1 = center + (g.p1 - center) * factor
+			doc.faces.set_gradient(nfid, g)
+		new_faces.append(nfid)
+	return {"vertices": new_vertices, "edges": new_edges, "faces": new_faces}
+
+
+## Insets a closed polygon loop (`pts`, in order) inward by `dist` grid units (negative `dist`
+## offsets outward instead — growing the loop): offsets each edge along its inward normal, then
+## intersects each pair of adjacent offset edges (as infinite lines, not just their own segments)
+## for the new corner position. A basic polygon offset — not a general straight-skeleton/Clipper
+## implementation — so a concave corner sharper than `dist` can produce a self-intersecting result;
+## acceptable for this project's grid-based shapes, not general-purpose. Winding-agnostic: "inward"
+## is whichever side the shoelace signed area says the interior is on.
+static func _inset_loop(pts: PackedVector2Array, dist: float) -> PackedVector2Array:
+	var n := pts.size()
+	if n < 3 or dist == 0.0:
+		return pts.duplicate()
+	var winding := 1.0 if _signed_area(pts) >= 0.0 else -1.0
+	var edge_points := PackedVector2Array()
+	var edge_dirs := PackedVector2Array()
+	edge_points.resize(n)
+	edge_dirs.resize(n)
+	for i in n:
+		var a := pts[i]
+		var b := pts[(i + 1) % n]
+		var dir := (b - a).normalized()
+		var normal := Vector2(-dir.y, dir.x) * winding
+		edge_points[i] = a + normal * dist
+		edge_dirs[i] = dir
+	var out := PackedVector2Array()
+	out.resize(n)
+	for i in n:
+		var prev := (i - 1 + n) % n
+		out[i] = _line_intersection(edge_points[prev], edge_dirs[prev], edge_points[i], edge_dirs[i])
+	return out
+
+
+## Intersection of infinite lines `p1 + t*d1` and `p2 + s*d2` — falls back to `p1` for
+## (near-)parallel lines (a straight run of collinear edges), rather than dividing by ~zero.
+static func _line_intersection(p1: Vector2, d1: Vector2, p2: Vector2, d2: Vector2) -> Vector2:
+	var denom := d1.x * d2.y - d1.y * d2.x
+	if absf(denom) < 0.0001:
+		return p1
+	var diff := p2 - p1
+	var t := (diff.x * d2.y - diff.y * d2.x) / denom
+	return p1 + d1 * t
+
+
 ## Reassigns every edge/face in `layer_id` to the layer immediately below it, then removes the
 ## now-empty source layer (plain remove, not delete_layer — the entities already moved out).
 ## Returns false (no-op) if `layer_id` is already bottom-most or unknown.

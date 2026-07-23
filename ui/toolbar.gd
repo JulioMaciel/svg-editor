@@ -15,7 +15,7 @@ signal center_view_pressed                        ## click on Center -> recenter
 signal color_changed(c: Color)                    ## swatch beside Paint edited
 signal half_snap_toggled(on: bool)                ## Half-cell snap button toggled
 
-enum Btn { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT_LINEAR, GRADIENT_RADIAL, REFERENCE, LINE, MIRROR_REGION }
+enum Btn { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT_LINEAR, GRADIENT_RADIAL, REFERENCE, LINE, MIRROR_REGION, DUP_SCALE }
 
 # Which ShortcutActions id drives each button's keycaps (so a rebind refreshes the right badge).
 const BTN_ACTION := {
@@ -31,6 +31,7 @@ const BTN_ACTION := {
 	Btn.REFERENCE: ShortcutActions.TOOL_REFERENCE,
 	Btn.LINE: ShortcutActions.TOOL_LINE,
 	Btn.MIRROR_REGION: ShortcutActions.TOOL_MIRROR_REGION,
+	Btn.DUP_SCALE: ShortcutActions.TOOL_DUP_SCALE,
 }
 
 enum MoreMenu { SHORTCUTS }
@@ -107,6 +108,8 @@ func _ready() -> void:
 
 	_add(vb, Btn.MIRROR_REGION, ToolButton.Glyph.MIRROR, "Mirror", PackedStringArray(["M"]),
 		"Mirror (M) · drag to draw a region, drag corner/edge handles to resize, drag the body to move · right-click or click this button again to clear (clearing turns mirroring off; Esc won't) · only geometry fully inside the region mirrors, left half authored, right half follows")
+	_add(vb, Btn.DUP_SCALE, ToolButton.Glyph.DUP_SCALE, "Dup+Scale", PackedStringArray(["D"]),
+		"Duplicate & Scale (D) · duplicates the selection's shape around its own center · scroll to shrink, scroll back past 0 to grow bigger (Alt+scroll for decimal steps), right-click toggles Uniform/Inset scaling, Enter or click the grid to commit, Esc cancels")
 
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL

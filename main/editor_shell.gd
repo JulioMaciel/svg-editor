@@ -26,6 +26,7 @@ const _BTN_TO_TOOL: Dictionary[int, int] = {
 	ToolBar.Btn.REFERENCE: ToolController.Id.REFERENCE,
 	ToolBar.Btn.LINE: ToolController.Id.LINE,
 	ToolBar.Btn.MIRROR_REGION: ToolController.Id.MIRROR_REGION,
+	ToolBar.Btn.DUP_SCALE: ToolController.Id.DUP_SCALE,
 }
 const _BTN_TO_MODE: Dictionary[int, int] = {
 	ToolBar.Btn.VERTEX: EditTool.Mode.VERTEX,
@@ -42,6 +43,7 @@ var _history := History.new()
 var _ctx := ToolContext.new()
 var _tools: ToolController
 var _active_layer: int = 0
+var _dup_scale_return_btn := -1  # toolbar button active right before Dup+Scale was picked, restored on commit
 var _current_key := ""  # virtual key of the active asset in _store, e.g. "props/chair" (no extension)
 var _last_g_ms := -100000
 var _last_a_ms := -100000
@@ -712,6 +714,7 @@ func _setup_tools() -> void:
 	_tools.add_tool().set_shape_type(Settings.get_int(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_ADD_SHAPE, ShapeTypes.Type.SQUARE))
 	_toolbar.set_add_shape_glyph(_tools.add_tool().shape_type)
 	_tools.paint_tool().stop_color_edit_requested.connect(_on_stop_color_edit_requested)
+	_tools.dup_scale_tool().duplicated.connect(_on_dup_scale_duplicated)
 	_refresh_tool_ui()
 
 
@@ -978,6 +981,7 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.TOOL_REFERENCE] = func() -> void: _on_toolbar(ToolBar.Btn.REFERENCE)
 	d[ShortcutActions.TOOL_LINE] = func() -> void: _on_toolbar(ToolBar.Btn.LINE)
 	d[ShortcutActions.TOOL_MIRROR_REGION] = func() -> void: _on_toolbar(ToolBar.Btn.MIRROR_REGION)
+	d[ShortcutActions.TOOL_DUP_SCALE] = func() -> void: _on_toolbar(ToolBar.Btn.DUP_SCALE)
 	d[ShortcutActions.VIEW_TILING] = _toggle_tiling
 	d[ShortcutActions.VIEW_SHOW_VERTICES] = func() -> void: _toggle_view_pref(ViewOptionsPanel.Option.VERTICES)
 	d[ShortcutActions.VIEW_SHOW_EDGES] = func() -> void: _toggle_view_pref(ViewOptionsPanel.Option.EDGES)
@@ -1312,7 +1316,33 @@ func _on_add_shape_type_changed(t: int) -> void:
 	Settings.set_int(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_ADD_SHAPE, t)
 
 
+## DuplicateScaleTool committed a duplicate -- select the new geometry and hand back to whatever
+## tool/mode (e.g. Shape or Face) was active before Dup+Scale was picked, so the user lands back
+## where they were rather than always being dropped into Vertex mode.
+func _on_dup_scale_duplicated(ids: Dictionary) -> void:
+	_selection.clear()
+	var verts: Array = ids["vertices"]
+	for v in verts:
+		_selection.add(SelectionModel.Kind.VERTEX, int(v))
+	var edges: Array = ids["edges"]
+	for e in edges:
+		_selection.add(SelectionModel.Kind.EDGE, int(e))
+	var faces: Array = ids["faces"]
+	for f in faces:
+		_selection.add(SelectionModel.Kind.FACE, int(f))
+	var return_btn := _dup_scale_return_btn
+	if return_btn == -1 or return_btn == ToolBar.Btn.DUP_SCALE:
+		return_btn = ToolBar.Btn.VERTEX
+	_on_toolbar(return_btn)
+
+
 func _on_toolbar(btn: int) -> void:
+	if btn == ToolBar.Btn.DUP_SCALE:
+		if _selection.is_empty():
+			return  # nothing selected to duplicate -- ignore the click rather than activate an inert tool
+		var cur := _current_btn()
+		if cur != ToolBar.Btn.DUP_SCALE:
+			_dup_scale_return_btn = cur  # remember what was active so commit can hand back to it
 	if btn == ToolBar.Btn.GRADIENT_LINEAR or btn == ToolBar.Btn.GRADIENT_RADIAL:
 		_ctx.gradient.kind = FaceGradient.Kind.RADIAL if btn == ToolBar.Btn.GRADIENT_RADIAL else FaceGradient.Kind.LINEAR
 		_on_gradient_template_changed()  # kind-only change -- no face to sync from, but still persist+refresh

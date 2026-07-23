@@ -822,6 +822,125 @@ func test_delete_layer_removes_its_entities() -> void:
 	assert_eq(doc.edges.ids_in_layer(base).size(), 1)
 
 
+func test_centroid_and_radius_of_square() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLACK, 2)
+	var cr := TopologyOps.centroid_and_radius(doc, doc.vertices.ids())
+	var center: Vector2 = cr["center"]
+	var radius: float = cr["radius"]
+	assert_lt(center.distance_to(Vector2(8, 8)), 0.001)
+	assert_lt(absf(radius - Vector2(4, 4).length()), 0.001)
+
+
+func test_centroid_and_radius_empty_input() -> void:
+	var doc := AssetDocument.new()
+	var cr := TopologyOps.centroid_and_radius(doc, [])
+	assert_eq(cr["center"], Vector2.ZERO)
+	assert_eq(cr["radius"], 0.0)
+
+
+func test_commit_duplicate_scaled_uniform_scales_positions_and_carries_curve_and_gradient() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLACK, 2)
+	var eid: int = TopologyOps.boundary_edge_ids(doc, fid)[0]
+	var e := doc.edges.get_edge(eid)
+	e.curve = EdgeData.CurveKind.QUAD
+	e.cp1 = Vector2(0.0, -1.0)
+	var g := FaceGradient.make_default(FaceGradient.Kind.LINEAR, [], Rect2(Vector2.ZERO, Vector2(2, 2)))
+	doc.faces.set_gradient(fid, g)
+	var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
+	var cr := TopologyOps.centroid_and_radius(doc, comp["vertices"])
+	var center: Vector2 = cr["center"]
+	var radius: float = cr["radius"]
+	var factor := (radius - 1.0) / radius
+	var new_ids := TopologyOps.commit_duplicate_scaled(doc, comp, center, radius, 1.0, TopologyOps.ScaleMode.UNIFORM)
+	assert_eq(doc.vertices.size(), 8)
+	assert_eq(doc.edges.size(), 8)
+	assert_eq(doc.faces.size(), 2)
+	var new_verts: Array = new_ids["vertices"]
+	assert_size(new_verts, 4)
+	for v in new_verts:
+		var pos := Vector2(doc.vertices.get_pos(int(v)))
+		assert_lt(absf(pos.distance_to(center) - radius * factor), 0.8)  # rounded to the integer grid
+	var new_edges: Array = new_ids["edges"]
+	var found_curved := false
+	for eidx in new_edges:
+		var ne := doc.edges.get_edge(int(eidx))
+		if ne.curve == EdgeData.CurveKind.QUAD:
+			found_curved = true
+			assert_lt(ne.cp1.distance_to(Vector2(0.0, -1.0) * factor), 0.001)
+	assert_true(found_curved)
+	var new_faces: Array = new_ids["faces"]
+	var new_face := doc.faces.get_face(int(new_faces[0]))
+	assert_not_null(new_face.gradient)
+
+
+func test_commit_duplicate_scaled_negative_shrink_grows_bigger_than_original() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLACK, 2)
+	var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
+	var cr := TopologyOps.centroid_and_radius(doc, comp["vertices"])
+	var center: Vector2 = cr["center"]
+	var radius: float = cr["radius"]
+	var factor := (radius - -2.0) / radius  # negative shrink -> factor > 1, grows the duplicate
+	assert_gt(factor, 1.0)
+	var new_ids := TopologyOps.commit_duplicate_scaled(doc, comp, center, radius, -2.0, TopologyOps.ScaleMode.UNIFORM)
+	var new_verts: Array = new_ids["vertices"]
+	for v in new_verts:
+		var pos := Vector2(doc.vertices.get_pos(int(v)))
+		assert_gt(pos.distance_to(center), radius)  # every new vertex is farther out than the original
+
+
+func test_commit_duplicate_scaled_shares_vertices_across_multiple_faces() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v0 := doc.vertices.add(Vector2i(0, 0))
+	var v1 := doc.vertices.add(Vector2i(4, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 4))
+	var v3 := doc.vertices.add(Vector2i(0, 4))
+	var v4 := doc.vertices.add(Vector2i(8, 0))
+	var v5 := doc.vertices.add(Vector2i(8, 4))
+	doc.edges.add(v0, v1, layer, Color.BLACK, 1)
+	doc.edges.add(v1, v2, layer, Color.BLACK, 1)
+	doc.edges.add(v2, v3, layer, Color.BLACK, 1)
+	doc.edges.add(v3, v0, layer, Color.BLACK, 1)
+	var fA := doc.faces.add(PackedInt32Array([v0, v1, v2, v3]), layer, Color.RED)
+	doc.edges.add(v1, v4, layer, Color.BLACK, 1)
+	doc.edges.add(v4, v5, layer, Color.BLACK, 1)
+	doc.edges.add(v5, v2, layer, Color.BLACK, 1)
+	var fB := doc.faces.add(PackedInt32Array([v1, v4, v5, v2]), layer, Color.BLUE)
+	var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fA)
+	var comp_faces: Array = comp["faces"]
+	assert_size(comp["vertices"], 6)
+	assert_size(comp["edges"], 7)
+	assert_has_all(comp_faces, [fA, fB])
+	var cr := TopologyOps.centroid_and_radius(doc, comp["vertices"])
+	var new_ids := TopologyOps.commit_duplicate_scaled(doc, comp, cr["center"], cr["radius"], 1.0, TopologyOps.ScaleMode.UNIFORM)
+	assert_size(new_ids["vertices"], 6)  # not 8 or more -- shared vertices cloned exactly once
+	assert_eq(doc.vertices.size(), 12)
+	assert_eq(doc.edges.size(), 14)
+	assert_eq(doc.faces.size(), 4)
+
+
+func test_preview_scaled_geometry_inset_shrinks_square_by_distance() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLACK, 2)
+	var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
+	var cr := TopologyOps.centroid_and_radius(doc, comp["vertices"])
+	var geo := TopologyOps.preview_scaled_geometry(doc, comp, cr["center"], cr["radius"], 1.0, TopologyOps.ScaleMode.INSET)
+	var faces: Array = geo["faces"]
+	assert_size(faces, 1)
+	var pts: PackedVector2Array = faces[0]
+	assert_eq(pts.size(), 4)
+	var expect: Array[Vector2] = [Vector2(5, 5), Vector2(11, 5), Vector2(11, 11), Vector2(5, 11)]
+	for i in 4:
+		assert_lt(pts[i].distance_to(expect[i]), 0.01)
+
+
 func test_duplicate_layer_places_new_layer_directly_above_source() -> void:
 	var doc := AssetDocument.new()
 	var base := doc.layers.order()[0]

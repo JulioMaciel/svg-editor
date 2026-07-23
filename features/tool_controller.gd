@@ -9,7 +9,7 @@ extends RefCounted
 ## ToolContext.paint_mode, not a separate tool class (mirrors EditTool's own sub-modes) — set_active
 ## forces the right paint_mode before activating so PaintTool.activate() sees it immediately.
 
-enum Id { EDIT, ADD, PAINT, GRADIENT, REFERENCE, LINE, MIRROR_REGION }
+enum Id { EDIT, ADD, PAINT, GRADIENT, REFERENCE, LINE, MIRROR_REGION, DUP_SCALE }
 
 signal changed
 
@@ -20,6 +20,7 @@ var _paint: PaintTool
 var _reference: ReferenceTool
 var _line: LineTool
 var _mirror_region: MirrorRegionTool
+var _dup_scale: DuplicateScaleTool
 var _active: Tool
 var _active_id := Id.EDIT
 
@@ -32,6 +33,7 @@ func _init(ctx: ToolContext) -> void:
 	_reference = ReferenceTool.new(ctx)
 	_line = LineTool.new(ctx)
 	_mirror_region = MirrorRegionTool.new(ctx)
+	_dup_scale = DuplicateScaleTool.new(ctx)
 	_active = _edit
 	_add.shape_added.connect(_on_shape_added)
 
@@ -63,6 +65,8 @@ func set_active(id: int) -> void:
 			_active = _line
 		Id.MIRROR_REGION:
 			_active = _mirror_region
+		Id.DUP_SCALE:
+			_active = _dup_scale
 		_:
 			_active = _edit
 	_active_id = id
@@ -112,6 +116,11 @@ func paint_tool() -> PaintTool:
 ## The MirrorRegionTool instance, so the shell can clear the region on toolbar toggle-off.
 func mirror_region_tool() -> MirrorRegionTool:
 	return _mirror_region
+
+
+## The DuplicateScaleTool instance, so the shell can connect its `duplicated` signal.
+func dup_scale_tool() -> DuplicateScaleTool:
+	return _dup_scale
 
 
 ## Deactivates the current tool and sets active_id to -1 (no tool selected).

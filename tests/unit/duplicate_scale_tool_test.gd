@@ -1,0 +1,151 @@
+extends "res://tests/framework/node_test_case.gd"
+## DuplicateScaleTool: resolves the selected shape's target on activate, previews a scaled/inset
+## duplicate live (scroll adjusts shrink, right-click toggles mode), commits on confirm/press as one
+## undo step, cancels with no doc mutation. Uses a mounted CanvasView (see add_shape_tool_test.gd).
+
+
+func _setup() -> Dictionary:
+	var canvas := CanvasView.new()
+	_mount(canvas)
+	var doc := AssetDocument.new()
+	doc.tile_period = 32
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(16, 16), 4, layer, Color.RED, Color.BLACK, 2)
+	var sel := SelectionModel.new()
+	sel.add(SelectionModel.Kind.FACE, fid)
+	canvas.set_document(doc)
+	canvas.set_selection(sel)
+	var ctx := ToolContext.new()
+	ctx.doc = doc
+	ctx.selection = sel
+	ctx.canvas = canvas
+	ctx.history = History.new()
+	return {"canvas": canvas, "doc": doc, "ctx": ctx, "fid": fid, "tool": DuplicateScaleTool.new(ctx)}
+
+
+func test_activate_with_selection_resolves_target_and_shows_preview() -> void:
+	var s := _setup()
+	var tool: DuplicateScaleTool = s["tool"]
+	var canvas: CanvasView = s["canvas"]
+	assert_false(canvas.has_dup_scale_preview())
+	tool.activate()
+	assert_true(canvas.has_dup_scale_preview())
+
+
+func test_activate_with_no_selection_shows_no_preview() -> void:
+	var canvas := CanvasView.new()
+	_mount(canvas)
+	var doc := AssetDocument.new()
+	var sel := SelectionModel.new()
+	canvas.set_document(doc)
+	canvas.set_selection(sel)
+	var ctx := ToolContext.new()
+	ctx.doc = doc
+	ctx.selection = sel
+	ctx.canvas = canvas
+	ctx.history = History.new()
+	var tool := DuplicateScaleTool.new(ctx)
+	tool.activate()
+	assert_false(canvas.has_dup_scale_preview())
+
+
+func test_scroll_adjusts_shrink() -> void:
+	var s := _setup()
+	var tool: DuplicateScaleTool = s["tool"]
+	tool.activate()
+	assert_eq(tool.current_shrink(), 1.0)
+	tool.on_scroll(1)
+	assert_eq(tool.current_shrink(), 2.0)
+	tool.on_scroll(-1)
+	assert_eq(tool.current_shrink(), 1.0)
+
+
+func test_scroll_allows_growth_and_clamps_shrink_near_radius() -> void:
+	var s := _setup()
+	var tool: DuplicateScaleTool = s["tool"]
+	tool.activate()
+	tool.on_scroll(-5)  # shrink goes negative -- the duplicate grows bigger than the original
+	assert_eq(tool.current_shrink(), -4.0)
+	for i in 20:
+		tool.on_scroll(1)  # shouldn't crash approaching/clamping at the shrink-side radius floor
+	assert_lt(tool.current_shrink(), tool.current_radius())
+	assert_gt(tool.current_shrink(), tool.current_radius() - 1.0)
+
+
+func test_secondary_toggles_scale_mode() -> void:
+	var s := _setup()
+	var tool: DuplicateScaleTool = s["tool"]
+	tool.activate()
+	assert_eq(tool.current_mode(), TopologyOps.ScaleMode.UNIFORM)
+	tool.on_secondary(Vector2i.ZERO)
+	assert_eq(tool.current_mode(), TopologyOps.ScaleMode.INSET)
+	tool.on_secondary(Vector2i.ZERO)
+	assert_eq(tool.current_mode(), TopologyOps.ScaleMode.UNIFORM)
+
+
+func test_confirm_commits_exactly_one_undo_step_and_emits() -> void:
+	var s := _setup()
+	var tool: DuplicateScaleTool = s["tool"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	var ctx: ToolContext = s["ctx"]
+	tool.activate()
+	var before_faces := doc.faces.size()
+	var emitted: Array = []
+	tool.duplicated.connect(func(ids: Dictionary) -> void: emitted.append(ids))
+	assert_false(ctx.history.can_undo())
+	tool.confirm()
+	assert_eq(doc.faces.size(), before_faces + 1)
+	assert_eq(emitted.size(), 1)
+	assert_false(canvas.has_dup_scale_preview())
+	assert_true(ctx.history.can_undo())
+	var snap := ctx.history.undo(doc.snapshot())
+	doc.restore(snap)
+	assert_eq(doc.faces.size(), before_faces)
+	assert_false(ctx.history.can_undo())  # exactly one step -- nothing left after the single undo
+
+
+func test_on_pressed_commits_regardless_of_cell() -> void:
+	var s := _setup()
+	var tool: DuplicateScaleTool = s["tool"]
+	var doc: AssetDocument = s["doc"]
+	tool.activate()
+	var before_faces := doc.faces.size()
+	tool.on_pressed(Vector2i(999, 999), false)  # click location is irrelevant -- always centered
+	assert_eq(doc.faces.size(), before_faces + 1)
+
+
+func test_second_commit_with_no_target_left_is_noop() -> void:
+	var s := _setup()
+	var tool: DuplicateScaleTool = s["tool"]
+	var doc: AssetDocument = s["doc"]
+	tool.activate()
+	tool.confirm()
+	var after_first := doc.faces.size()
+	tool.confirm()
+	assert_eq(doc.faces.size(), after_first)
+
+
+func test_cancel_before_commit_leaves_doc_untouched() -> void:
+	var s := _setup()
+	var tool: DuplicateScaleTool = s["tool"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	tool.activate()
+	var before_verts := doc.vertices.size()
+	var before_faces := doc.faces.size()
+	assert_true(tool.cancel())
+	assert_eq(doc.vertices.size(), before_verts)
+	assert_eq(doc.faces.size(), before_faces)
+	assert_false(canvas.has_dup_scale_preview())
+	assert_false(tool.cancel())  # nothing left to cancel a second time
+
+
+func test_deactivate_clears_preview() -> void:
+	var s := _setup()
+	var tool: DuplicateScaleTool = s["tool"]
+	var canvas: CanvasView = s["canvas"]
+	tool.activate()
+	assert_true(canvas.has_dup_scale_preview())
+	tool.deactivate()
+	assert_false(canvas.has_dup_scale_preview())
