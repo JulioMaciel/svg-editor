@@ -2431,7 +2431,7 @@
 			"faces": {
 				"items": {
 					"1": {
-						"fill": "85858cff",
+						"fill": "4c8040ff",
 						"layer": 0,
 						"loop": [
 							1,
@@ -2441,7 +2441,8 @@
 							5,
 							6,
 							7
-						]
+						],
+						"pattern_recipe": 5
 					},
 					"2": {
 						"fill": "bebebeff",
@@ -2468,7 +2469,7 @@
 						]
 					},
 					"3": {
-						"fill": "adadb3ff",
+						"fill": "4c8040ff",
 						"layer": 0,
 						"loop": [
 							14,
@@ -2477,7 +2478,8 @@
 							17,
 							18,
 							19
-						]
+						],
+						"pattern_recipe": 6
 					}
 				},
 				"next_id": 274,
@@ -2524,7 +2526,7 @@
 
 			},
 			"tile_period": 0,
-			"version": 23,
+			"version": 24,
 			"vertex_elevated": false,
 			"vertices": {
 				"items": {

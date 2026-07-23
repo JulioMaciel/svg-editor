@@ -1689,6 +1689,7 @@ func _on_color_changed(c: Color) -> void:
 	_ctx.color = c
 	Settings.set_color(SettingsKeys.SECTION_UI, SettingsKeys.UI_PAINT_COLOR, c)
 	_refresh_color_warning(c)
+	_toolbar.set_paint_color(c)  # mirrors whichever swatch (Paint row / Pattern row) wasn't just edited
 
 
 ## Warns (non-blocking) when the paint color matches a registered texture marker within the same

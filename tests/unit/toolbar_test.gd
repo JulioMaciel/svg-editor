@@ -105,6 +105,23 @@ func test_paint_color_round_trips_and_emits() -> void:
 	assert_eq(got, [Color(0.4, 0.5, 0.6, 1.0)])
 
 
+func test_set_paint_color_mirrors_pattern_swatch() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	tb.set_paint_color(Color(0.1, 0.2, 0.3, 1.0))
+	assert_eq(tb._pattern_swatch.color, Color(0.1, 0.2, 0.3, 1.0))
+
+
+func test_editing_pattern_swatch_emits_color_changed() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	var got: Array[Color] = []
+	tb.color_changed.connect(func(c: Color) -> void: got.append(c))
+	tb._pattern_swatch.color = Color(0.4, 0.5, 0.6, 1.0)
+	tb._pattern_swatch.color_changed.emit(Color(0.4, 0.5, 0.6, 1.0))
+	assert_eq(got, [Color(0.4, 0.5, 0.6, 1.0)])
+
+
 func test_set_paint_color_does_not_emit() -> void:
 	var tb := ToolBar.new()
 	_mount(tb)

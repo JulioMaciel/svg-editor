@@ -45,6 +45,7 @@ var _half_snap_btn: ToolButton
 var _more_menu := PopupMenu.new()
 var _more_anchor_rect := Rect2()
 var _swatch := ColorPickerButton.new()
+var _pattern_swatch := ColorPickerButton.new()  # mirrors _swatch — same ctx.color, edited from either
 var _linear_preview := TextureRect.new()
 var _radial_preview := TextureRect.new()
 
@@ -97,7 +98,15 @@ func _ready() -> void:
 	_radial_preview.stretch_mode = TextureRect.STRETCH_SCALE
 	radial_row.add_child(_radial_preview)
 	vb.add_child(radial_row)
-	_add(vb, Btn.PATTERN, ToolButton.Glyph.PATTERN, "Texture", PackedStringArray(["P"]), "Hand-painted texture (P) · pick a recipe in the Textures dock, then click a face to paint it tinted with the current color")
+	var pattern_row := HBoxContainer.new()
+	pattern_row.add_theme_constant_override(&"separation", 4)
+	_add(pattern_row, Btn.PATTERN, ToolButton.Glyph.PATTERN, "Texture", PackedStringArray(["P"]), "Hand-painted texture (P) · pick a recipe in the Textures dock, then click a face to paint it tinted with the current color")
+	_pattern_swatch.custom_minimum_size = Vector2(18, ToolButton.BTN_SIZE.y)
+	_pattern_swatch.color = _swatch.color
+	_pattern_swatch.edit_alpha = true
+	_pattern_swatch.color_changed.connect(_on_swatch_color)
+	pattern_row.add_child(_pattern_swatch)
+	vb.add_child(pattern_row)
 	vb.add_child(HSeparator.new())
 	_add(vb, Btn.REFERENCE, ToolButton.Glyph.REFERENCE, "Ref", PackedStringArray(["R"]), "Reference image (R) · Ctrl+V to paste")
 	vb.add_child(HSeparator.new())
@@ -166,11 +175,15 @@ func set_half_snap_pressed(on: bool) -> void:
 		_half_snap_btn.set_pressed_no_signal(on)
 
 
-## Seeds the swatch without emitting (shell calls this once at startup, from Settings).
+## Seeds both swatches (Paint row + Pattern row — same ctx.color) without emitting (shell calls
+## this once at startup, from Settings, and after either swatch's own edit to keep them mirrored).
 func set_paint_color(c: Color) -> void:
 	_swatch.color_changed.disconnect(_on_swatch_color)
 	_swatch.color = c
 	_swatch.color_changed.connect(_on_swatch_color)
+	_pattern_swatch.color_changed.disconnect(_on_swatch_color)
+	_pattern_swatch.color = c
+	_pattern_swatch.color_changed.connect(_on_swatch_color)
 
 
 func get_paint_color() -> Color:
@@ -191,13 +204,17 @@ func set_color_warning(text: String) -> void:
 	if text == "":
 		_swatch.tooltip_text = ""
 		_swatch.remove_theme_stylebox_override(&"normal")
+		_pattern_swatch.tooltip_text = ""
+		_pattern_swatch.remove_theme_stylebox_override(&"normal")
 		return
 	_swatch.tooltip_text = text
+	_pattern_swatch.tooltip_text = text
 	var style := StyleBoxFlat.new()
 	style.draw_center = false
 	style.border_color = ThemeProvider.COLOR_WARNING
 	style.set_border_width_all(2)
 	_swatch.add_theme_stylebox_override(&"normal", style)
+	_pattern_swatch.add_theme_stylebox_override(&"normal", style)
 
 
 func _on_swatch_color(c: Color) -> void:
