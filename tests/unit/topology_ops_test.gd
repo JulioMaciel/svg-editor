@@ -941,6 +941,74 @@ func test_preview_scaled_geometry_inset_shrinks_square_by_distance() -> void:
 		assert_lt(pts[i].distance_to(expect[i]), 0.01)
 
 
+## Snap (independent per-vertex round) and Free (round the shared center once, then round every
+## vertex's offset from it) diverge whenever the center itself isn't already an integer point --
+## every number below is an exact binary fraction (halves/quarters), so there's no floating-point
+## ambiguity in either the setup or the expected results.
+func test_commit_duplicate_scaled_best_fit_rounds_relative_to_shared_center() -> void:
+	var doc := AssetDocument.new()
+	var ids: Array[int] = []
+	for x in [-3, 0, 2, 6]:
+		ids.append(doc.vertices.add(Vector2i(x, 0)))
+	var target := {"vertices": ids, "edges": [], "faces": []}
+	var cr := TopologyOps.centroid_and_radius(doc, ids)
+	var center: Vector2 = cr["center"]
+	var radius: float = cr["radius"]
+	assert_eq(center, Vector2(1.25, 0.0))
+	assert_eq(radius, 4.75)
+	var shrink := -4.75  # factor = (radius - shrink) / radius = 2.0 exactly
+
+	var snap_ids: Array = TopologyOps.commit_duplicate_scaled(doc, target, center, radius, shrink, TopologyOps.ScaleMode.UNIFORM, false)["vertices"]
+	var snap_x: Array = []
+	for nid in snap_ids:
+		snap_x.append(doc.vertices.get_pos(int(nid)).x)
+	assert_eq(snap_x, [-7, -1, 3, 11])
+
+	var free_ids: Array = TopologyOps.commit_duplicate_scaled(doc, target, center, radius, shrink, TopologyOps.ScaleMode.UNIFORM, true)["vertices"]
+	var free_x: Array = []
+	for nid in free_ids:
+		free_x.append(doc.vertices.get_pos(int(nid)).x)
+	assert_eq(free_x, [-8, -2, 3, 11])
+
+
+## The actual motivation for rounding preview points at all: what's shown while scrolling must be
+## exactly what commit will produce, for both the Snap and Free variants.
+func test_preview_scaled_geometry_matches_commit_snap_mode() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLACK, 2)
+	var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
+	var cr := TopologyOps.centroid_and_radius(doc, comp["vertices"])
+	var center: Vector2 = cr["center"]
+	var radius: float = cr["radius"]
+	var geo := TopologyOps.preview_scaled_geometry(doc, comp, center, radius, 1.3, TopologyOps.ScaleMode.UNIFORM, false)
+	var new_ids := TopologyOps.commit_duplicate_scaled(doc, comp, center, radius, 1.3, TopologyOps.ScaleMode.UNIFORM, false)
+	var new_face := doc.faces.get_face(int((new_ids["faces"] as Array)[0]))
+	var preview_pts: PackedVector2Array = (geo["faces"] as Array)[0]
+	assert_eq(preview_pts.size(), new_face.loop.size())
+	for i in preview_pts.size():
+		var committed := Vector2(doc.vertices.get_pos(new_face.loop[i]))
+		assert_eq(preview_pts[i], committed)
+
+
+func test_preview_scaled_geometry_matches_commit_best_fit_mode() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLACK, 2)
+	var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
+	var cr := TopologyOps.centroid_and_radius(doc, comp["vertices"])
+	var center: Vector2 = cr["center"]
+	var radius: float = cr["radius"]
+	var geo := TopologyOps.preview_scaled_geometry(doc, comp, center, radius, 1.3, TopologyOps.ScaleMode.UNIFORM, true)
+	var new_ids := TopologyOps.commit_duplicate_scaled(doc, comp, center, radius, 1.3, TopologyOps.ScaleMode.UNIFORM, true)
+	var new_face := doc.faces.get_face(int((new_ids["faces"] as Array)[0]))
+	var preview_pts: PackedVector2Array = (geo["faces"] as Array)[0]
+	assert_eq(preview_pts.size(), new_face.loop.size())
+	for i in preview_pts.size():
+		var committed := Vector2(doc.vertices.get_pos(new_face.loop[i]))
+		assert_eq(preview_pts[i], committed)
+
+
 func test_duplicate_layer_places_new_layer_directly_above_source() -> void:
 	var doc := AssetDocument.new()
 	var base := doc.layers.order()[0]

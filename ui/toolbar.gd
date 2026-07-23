@@ -15,7 +15,7 @@ signal center_view_pressed                        ## click on Center -> recenter
 signal color_changed(c: Color)                    ## swatch beside Paint edited
 signal half_snap_toggled(on: bool)                ## Half-cell snap button toggled
 
-enum Btn { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT_LINEAR, GRADIENT_RADIAL, REFERENCE, LINE, MIRROR_REGION, DUP_SCALE }
+enum Btn { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT_LINEAR, GRADIENT_RADIAL, REFERENCE, LINE, MIRROR_REGION, DUP_SCALE, DUP_SCALE_FREE }
 
 # Which ShortcutActions id drives each button's keycaps (so a rebind refreshes the right badge).
 const BTN_ACTION := {
@@ -32,6 +32,7 @@ const BTN_ACTION := {
 	Btn.LINE: ShortcutActions.TOOL_LINE,
 	Btn.MIRROR_REGION: ShortcutActions.TOOL_MIRROR_REGION,
 	Btn.DUP_SCALE: ShortcutActions.TOOL_DUP_SCALE,
+	Btn.DUP_SCALE_FREE: ShortcutActions.TOOL_DUP_SCALE_FREE,
 }
 
 enum MoreMenu { SHORTCUTS }
@@ -108,8 +109,10 @@ func _ready() -> void:
 
 	_add(vb, Btn.MIRROR_REGION, ToolButton.Glyph.MIRROR, "Mirror", PackedStringArray(["M"]),
 		"Mirror (M) · drag to draw a region, drag corner/edge handles to resize, drag the body to move · right-click or click this button again to clear (clearing turns mirroring off; Esc won't) · only geometry fully inside the region mirrors, left half authored, right half follows")
-	_add(vb, Btn.DUP_SCALE, ToolButton.Glyph.DUP_SCALE, "Dup+Scale", PackedStringArray(["D"]),
-		"Duplicate & Scale (D) · duplicates the selection's shape around its own center · scroll to shrink, scroll back past 0 to grow bigger (Alt+scroll for decimal steps), right-click toggles Uniform/Inset scaling, Enter or click the grid to commit, Esc cancels")
+	_add(vb, Btn.DUP_SCALE, ToolButton.Glyph.DUP_SCALE, "Snap", PackedStringArray(["D"]),
+		"Duplicate & Scale · Snap (D) · duplicates the selection's shape around its own center, rounding each new vertex independently to the grid · scroll to shrink, scroll back past 0 to grow bigger (Alt+scroll for decimal steps), right-click toggles Uniform/Inset scaling, Enter or click the grid to commit, Esc cancels")
+	_add(vb, Btn.DUP_SCALE_FREE, ToolButton.Glyph.DUP_SCALE_FREE, "Free", PackedStringArray(["Shift+D"]),
+		"Duplicate & Scale · Free (Shift+D) · same gesture as Snap, but rounds the whole shape as one unit around its center instead of each vertex independently -- keeps proportions/symmetry closer to the exact scaled shape · scroll to shrink, scroll back past 0 to grow bigger (Alt+scroll for decimal steps), right-click toggles Uniform/Inset scaling, Enter or click the grid to commit, Esc cancels")
 
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL

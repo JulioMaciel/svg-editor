@@ -5,7 +5,7 @@ extends Button
 ## polygon_2d_plus addon's icon-on-top mode buttons (we draw glyphs instead of pulling EditorIcons).
 ## Drawing lives in a mouse-ignoring child Control so the glyph always paints above the button bg.
 
-enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT_LINEAR, GRADIENT_RADIAL, REFERENCE, SETTINGS, LINE, RESIZE, TILE_GRID, MIRROR, CENTER_VIEW, HALF_SNAP, DUP_SCALE }
+enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT_LINEAR, GRADIENT_RADIAL, REFERENCE, SETTINGS, LINE, RESIZE, TILE_GRID, MIRROR, CENTER_VIEW, HALF_SNAP, DUP_SCALE, DUP_SCALE_FREE }
 
 const BTN_SIZE := Vector2(96, 52)
 
@@ -222,6 +222,16 @@ class _Glyph extends Control:
 					while t < seg_len:
 						draw_line(ia + dir * t, ia + dir * minf(t + 3.0, seg_len), col, 2.0)
 						t += 5.0
+			ToolButton.Glyph.DUP_SCALE_FREE:
+				# Same outer solid square (the original) as DUP_SCALE, but the inner shape is a
+				# solid diamond instead of a dashed square -- distinct silhouette reads as
+				# "free-form/off-grid" vs. DUP_SCALE's grid-aligned dashed square, while the
+				# shared outer square keeps the pair reading as the same tool family.
+				draw_rect(Rect2(c - Vector2(r, r), Vector2(r * 2.0, r * 2.0)), col, false, 2.0)
+				var dr := r * 0.55
+				var diamond := [c + Vector2(0.0, -dr), c + Vector2(dr, 0.0), c + Vector2(0.0, dr), c + Vector2(-dr, 0.0)]
+				for i in 4:
+					draw_line(diamond[i], diamond[(i + 1) % 4], col, 2.0)
 			ToolButton.Glyph.HALF_SNAP:
 				# A 2x2 grid of whole-cell dots (dim) plus one extra dot dead center between them
 				# (bright, larger) -- reads as "a point between the grid lines", distinct from

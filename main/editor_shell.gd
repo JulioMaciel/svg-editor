@@ -27,6 +27,7 @@ const _BTN_TO_TOOL: Dictionary[int, int] = {
 	ToolBar.Btn.LINE: ToolController.Id.LINE,
 	ToolBar.Btn.MIRROR_REGION: ToolController.Id.MIRROR_REGION,
 	ToolBar.Btn.DUP_SCALE: ToolController.Id.DUP_SCALE,
+	ToolBar.Btn.DUP_SCALE_FREE: ToolController.Id.DUP_SCALE_FREE,
 }
 const _BTN_TO_MODE: Dictionary[int, int] = {
 	ToolBar.Btn.VERTEX: EditTool.Mode.VERTEX,
@@ -998,6 +999,7 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.TOOL_LINE] = func() -> void: _on_toolbar(ToolBar.Btn.LINE)
 	d[ShortcutActions.TOOL_MIRROR_REGION] = func() -> void: _on_toolbar(ToolBar.Btn.MIRROR_REGION)
 	d[ShortcutActions.TOOL_DUP_SCALE] = func() -> void: _on_toolbar(ToolBar.Btn.DUP_SCALE)
+	d[ShortcutActions.TOOL_DUP_SCALE_FREE] = func() -> void: _on_toolbar(ToolBar.Btn.DUP_SCALE_FREE)
 	d[ShortcutActions.VIEW_TILING] = _toggle_tiling
 	d[ShortcutActions.VIEW_SHOW_VERTICES] = func() -> void: _toggle_view_pref(ViewOptionsPanel.Option.VERTICES)
 	d[ShortcutActions.VIEW_SHOW_EDGES] = func() -> void: _toggle_view_pref(ViewOptionsPanel.Option.EDGES)
@@ -1360,17 +1362,23 @@ func _on_dup_scale_duplicated(ids: Dictionary) -> void:
 	for f in faces:
 		_selection.add(SelectionModel.Kind.FACE, int(f))
 	var return_btn := _dup_scale_return_btn
-	if return_btn == -1 or return_btn == ToolBar.Btn.DUP_SCALE:
+	if return_btn == -1 or _is_dup_scale_btn(return_btn):
 		return_btn = ToolBar.Btn.VERTEX
 	_on_toolbar(return_btn)
 
 
+## True for either Dup+Scale variant (Snap or Free) -- they share one DuplicateScaleTool instance
+## and both need the same empty-selection guard / return-button bookkeeping.
+func _is_dup_scale_btn(btn: int) -> bool:
+	return btn == ToolBar.Btn.DUP_SCALE or btn == ToolBar.Btn.DUP_SCALE_FREE
+
+
 func _on_toolbar(btn: int) -> void:
-	if btn == ToolBar.Btn.DUP_SCALE:
+	if _is_dup_scale_btn(btn):
 		if _selection.is_empty():
 			return  # nothing selected to duplicate -- ignore the click rather than activate an inert tool
 		var cur := _current_btn()
-		if cur != ToolBar.Btn.DUP_SCALE:
+		if not _is_dup_scale_btn(cur):
 			_dup_scale_return_btn = cur  # remember what was active so commit can hand back to it
 	if btn == ToolBar.Btn.GRADIENT_LINEAR or btn == ToolBar.Btn.GRADIENT_RADIAL:
 		_ctx.gradient.kind = FaceGradient.Kind.RADIAL if btn == ToolBar.Btn.GRADIENT_RADIAL else FaceGradient.Kind.LINEAR

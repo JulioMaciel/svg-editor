@@ -72,6 +72,18 @@ func test_scroll_allows_growth_and_clamps_shrink_near_radius() -> void:
 	assert_gt(tool.current_shrink(), tool.current_radius() - 1.0)
 
 
+## ctx.dup_scale_best_fit is forced by ToolController.set_active (see tool_controller_test.gd),
+## not tool-local state -- the tool just reads it fresh at every preview/commit.
+func test_current_best_fit_reflects_ctx_flag() -> void:
+	var s := _setup()
+	var tool: DuplicateScaleTool = s["tool"]
+	var ctx: ToolContext = s["ctx"]
+	tool.activate()
+	assert_false(tool.current_best_fit())
+	ctx.dup_scale_best_fit = true
+	assert_true(tool.current_best_fit())
+
+
 func test_secondary_toggles_scale_mode() -> void:
 	var s := _setup()
 	var tool: DuplicateScaleTool = s["tool"]

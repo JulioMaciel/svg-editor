@@ -211,10 +211,13 @@ static func _scaled_positions(doc: AssetDocument, target: Dictionary, center: Ve
 ## the live ghost drawn while Duplicate & Scale's gesture is in progress. Returns
 ## `{"faces": Array[PackedVector2Array], "edges": Array[PackedVector2Array]}`: one polygon per face
 ## loop, plus one polyline per target edge NOT already covered by one of those face outlines (so a
-## face's own boundary edge isn't drawn twice).
+## face's own boundary edge isn't drawn twice). Points are rounded to the same integer grid the
+## commit will actually land on (see `_snap_positions`), so the preview never shows a shape the
+## commit can't reproduce exactly.
 static func preview_scaled_geometry(doc: AssetDocument, target: Dictionary, center: Vector2, radius: float,
-		shrink: float, mode: int) -> Dictionary:
+		shrink: float, mode: int, best_fit: bool = false) -> Dictionary:
 	var positions := _scaled_positions(doc, target, center, radius, shrink, mode)
+	var snapped := _snap_positions(positions, center, best_fit)
 	var factor := _scale_factor(radius, shrink)
 	var out_faces: Array[PackedVector2Array] = []
 	var covered: Dictionary[int, bool] = {}
@@ -226,7 +229,7 @@ static func preview_scaled_geometry(doc: AssetDocument, target: Dictionary, cent
 			continue
 		var pts := PackedVector2Array()
 		for v in f.loop:
-			var p: Vector2 = positions[int(v)]
+			var p := Vector2(snapped[int(v)])
 			pts.append(p)
 		out_faces.append(pts)
 		for eid in boundary_edge_ids(doc, fid):
@@ -240,8 +243,8 @@ static func preview_scaled_geometry(doc: AssetDocument, target: Dictionary, cent
 		var e := doc.edges.get_edge(eid)
 		if e == null:
 			continue
-		var pa: Vector2 = positions[e.a]
-		var pb: Vector2 = positions[e.b]
+		var pa := Vector2(snapped[e.a])
+		var pb := Vector2(snapped[e.b])
 		if e.is_curved():
 			var tmp := EdgeData.new()
 			tmp.curve = e.curve
@@ -253,26 +256,49 @@ static func preview_scaled_geometry(doc: AssetDocument, target: Dictionary, cent
 	return {"faces": out_faces, "edges": out_edges}
 
 
+## Rounds every fractional `positions` (Vector2, grid-space) to VertexStore's integer grid.
+## `best_fit == false` (Snap, the default/legacy behavior) rounds each vertex independently —
+## simple, but can nudge a symmetric shape slightly off-symmetric when `center` itself isn't
+## already an integer point (two vertices placed symmetrically opposite each other can round
+## unevenly, since each rounding is oblivious to the other). `best_fit == true` (Free) instead
+## rounds `center` once and rounds every vertex's *offset from that shared center*, so symmetric
+## input stays symmetric — still whole-cell only, no document-wide side effects (contrast with
+## Half-cell vertex elevation, which changes the whole document's coordinate space).
+static func _snap_positions(positions: Dictionary, center: Vector2, best_fit: bool) -> Dictionary:
+	var out: Dictionary[int, Vector2i] = {}
+	if not best_fit:
+		for vid in positions:
+			var p: Vector2 = positions[vid]
+			out[int(vid)] = Vector2i(p.round())
+		return out
+	var center_i := Vector2i(center.round())
+	for vid in positions:
+		var p: Vector2 = positions[vid]
+		out[int(vid)] = center_i + Vector2i((p - center).round())
+	return out
+
+
 ## Commits `target`'s scaled/inset duplicate into the document: one new vertex per target vertex (at
-## its scaled position, rounded to VertexStore's integer grid), one new edge per target edge (every
-## field cloned — same as `duplicate_layer` — with `cp1`/`cp2` scaled by the uniform factor even in
-## INSET mode, since a curve offset has no well-defined "inward" of its own), one new face per target
-## face (`fill` + `gradient.clone()`, its axis points transformed by the same center/factor so the
-## copy's gradient starts pre-fit to its new size rather than stranded at the original's). Returns
-## the new ids `{"vertices":Array[int],"edges":Array[int],"faces":Array[int]}` for the caller to
-## select. The vertex remap (`vmap`) is shared across edges/faces so a vertex used by several of them
-## (the normal case for a whole connected shape) is only cloned once.
+## its scaled position, rounded to VertexStore's integer grid — Snap or Free, see
+## `_snap_positions`), one new edge per target edge (every field cloned — same as `duplicate_layer`
+## — with `cp1`/`cp2` scaled by the uniform factor even in INSET mode, since a curve offset has no
+## well-defined "inward" of its own), one new face per target face (`fill` + `gradient.clone()`, its
+## axis points transformed by the same center/factor so the copy's gradient starts pre-fit to its new
+## size rather than stranded at the original's). Returns the new ids
+## `{"vertices":Array[int],"edges":Array[int],"faces":Array[int]}` for the caller to select. The
+## vertex remap (`vmap`) is shared across edges/faces so a vertex used by several of them (the normal
+## case for a whole connected shape) is only cloned once.
 static func commit_duplicate_scaled(doc: AssetDocument, target: Dictionary, center: Vector2, radius: float,
-		shrink: float, mode: int) -> Dictionary:
+		shrink: float, mode: int, best_fit: bool = false) -> Dictionary:
 	var positions := _scaled_positions(doc, target, center, radius, shrink, mode)
+	var snapped := _snap_positions(positions, center, best_fit)
 	var factor := _scale_factor(radius, shrink)
 	var vmap: Dictionary[int, int] = {}
 	var new_vertices: Array[int] = []
 	var verts: Array = target.get("vertices", [])
 	for v in verts:
 		var vid := int(v)
-		var p: Vector2 = positions[vid]
-		var nv := doc.vertices.add(Vector2i(p.round()))
+		var nv := doc.vertices.add(snapped[vid])
 		vmap[vid] = nv
 		new_vertices.append(nv)
 	var new_edges: Array[int] = []

@@ -8,8 +8,11 @@ extends RefCounted
 ## PAINT and GRADIENT both route to the *same* PaintTool instance — flat-vs-gradient is
 ## ToolContext.paint_mode, not a separate tool class (mirrors EditTool's own sub-modes) — set_active
 ## forces the right paint_mode before activating so PaintTool.activate() sees it immediately.
+## DUP_SCALE and DUP_SCALE_FREE are the same pairing again, this time over DuplicateScaleTool:
+## ToolContext.dup_scale_best_fit picks Snap (independent per-vertex rounding) vs. Free
+## (center-anchored rounding) — see TopologyOps._snap_positions.
 
-enum Id { EDIT, ADD, PAINT, GRADIENT, REFERENCE, LINE, MIRROR_REGION, DUP_SCALE }
+enum Id { EDIT, ADD, PAINT, GRADIENT, REFERENCE, LINE, MIRROR_REGION, DUP_SCALE, DUP_SCALE_FREE }
 
 signal changed
 
@@ -67,6 +70,10 @@ func set_active(id: int) -> void:
 			_active = _mirror_region
 		Id.DUP_SCALE:
 			_active = _dup_scale
+			_ctx.dup_scale_best_fit = false
+		Id.DUP_SCALE_FREE:
+			_active = _dup_scale
+			_ctx.dup_scale_best_fit = true
 		_:
 			_active = _edit
 	_active_id = id
