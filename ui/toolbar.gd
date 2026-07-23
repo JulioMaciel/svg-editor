@@ -111,10 +111,19 @@ func _ready() -> void:
 
 	_add(vb, Btn.MIRROR_REGION, ToolButton.Glyph.MIRROR, "Mirror", PackedStringArray(["M"]),
 		"Mirror (M) · drag to draw a region, drag corner/edge handles to resize, drag the body to move · right-click or click this button again to clear (clearing turns mirroring off; Esc won't) · only geometry fully inside the region mirrors, left half authored, right half follows")
-	_add(vb, Btn.DUP_SCALE, ToolButton.Glyph.DUP_SCALE, "Snap", PackedStringArray(["D"]),
+	var dup_scale_row := HBoxContainer.new()
+	dup_scale_row.add_theme_constant_override(&"separation", 4)
+	_add(dup_scale_row, Btn.DUP_SCALE, ToolButton.Glyph.DUP_SCALE, "Snap", PackedStringArray(["D"]),
 		"Duplicate & Scale · Snap (D) · duplicates the selection's shape around its own center, rounding each new vertex independently to the grid · scroll to shrink, scroll back past 0 to grow bigger (Alt+scroll for decimal steps), right-click toggles Uniform/Inset scaling, Enter or click the grid to commit, Esc cancels")
-	_add(vb, Btn.DUP_SCALE_FREE, ToolButton.Glyph.DUP_SCALE_FREE, "Free", PackedStringArray(["Shift+D"]),
+	_add(dup_scale_row, Btn.DUP_SCALE_FREE, ToolButton.Glyph.DUP_SCALE_FREE, "Free", PackedStringArray(["Shift+D"]),
 		"Duplicate & Scale · Free (Shift+D) · same gesture as Snap, but rounds the whole shape as one unit around its center instead of each vertex independently -- keeps proportions/symmetry closer to the exact scaled shape · scroll to shrink, scroll back past 0 to grow bigger (Alt+scroll for decimal steps), right-click toggles Uniform/Inset scaling, Enter or click the grid to commit, Esc cancels")
+	# Half-width, expand-fill siblings so the pair splits one row instead of stacking -- setup()
+	# otherwise gives every ToolButton a hard 96px-wide minimum.
+	for b in [_buttons[Btn.DUP_SCALE], _buttons[Btn.DUP_SCALE_FREE]]:
+		var tb := b as ToolButton
+		tb.custom_minimum_size.x = ToolButton.BTN_SIZE.x * 0.5 - 2.0
+		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vb.add_child(dup_scale_row)
 
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
