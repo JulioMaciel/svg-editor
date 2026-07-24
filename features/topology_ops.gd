@@ -79,13 +79,18 @@ static func delete_face(doc: AssetDocument, id: int) -> void:
 	doc.faces.remove(id)
 
 
-## Deletes a layer and all edges/faces assigned to it.
+## Deletes a layer and all edges/faces assigned to it. Any light targeting this layer reverts to
+## "whole document" (target_layer -1) rather than silently going inert against an id nothing will
+## ever match again.
 static func delete_layer(doc: AssetDocument, layer_id: int) -> void:
 	for eid in doc.edges.ids_in_layer(layer_id):
 		doc.edges.remove(eid)
 	for fid in doc.faces.ids_in_layer(layer_id):
 		doc.faces.remove(fid)
 	doc.layers.remove(layer_id)
+	for light in doc.lights.list():
+		if light.target_layer == layer_id:
+			light.target_layer = -1
 
 
 ## Duplicates `layer_id` into a new layer directly above it: clones every vertex used by that

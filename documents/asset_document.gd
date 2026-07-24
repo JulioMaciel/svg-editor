@@ -7,7 +7,11 @@ extends RefCounted
 
 signal changed
 
-const FORMAT_VERSION := 24  # 24: FaceData gained an explicit pattern_recipe id-link (hand-painted
+const FORMAT_VERSION := 25  # 25: added `lights` (LightStore) -- a document-level list of Sun/Point
+# authoring-time lights, baked permanently into the exported atlas color channel at export time
+# (never a game-runtime light -- see CLAUDE.md "Lighting" / .claude/docs/LIGHTING.md) -- an old file
+# has no "lights" key, so it falls back to an empty LightStore, same as a freshly created document.
+# 24: FaceData gained an explicit pattern_recipe id-link (hand-painted
 # texture fill -- an id into the game-wide TextureLibrary, tinted by fill, baked into export; see
 # CLAUDE.md "Texturized colors") -- an old file has no "pattern_recipe" key, so it falls back to
 # -1 (unlinked), same as a freshly-created face. 23: FaceStore/EdgeStore gained an explicit "order" array (paint
@@ -44,6 +48,7 @@ var vertices := VertexStore.new()
 var edges := EdgeStore.new()
 var faces := FaceStore.new()
 var layers := LayerStore.new()
+var lights := LightStore.new()
 var reference := ReferenceImage.new()
 
 
@@ -69,6 +74,7 @@ func to_json() -> Dictionary:
 		"edges": edges.to_json(),
 		"faces": faces.to_json(),
 		"layers": layers.to_json(),
+		"lights": lights.to_json(),
 		"reference": reference.to_json(),
 	}
 
@@ -113,6 +119,7 @@ func from_json(d: Dictionary) -> void:
 	layers.from_json(lj)
 	if layers.count() == 0:
 		layers.add()
+	lights.from_json(src.get("lights", {}))
 	reference = ReferenceImage.new()
 	reference.from_json(src.get("reference", {}))
 

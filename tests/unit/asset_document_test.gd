@@ -50,8 +50,41 @@ func test_reference_image_round_trips_through_json() -> void:
 	assert_eq(doc2.reference.rect, doc.reference.rect)
 
 
-func test_format_version_is_24() -> void:
-	assert_eq(AssetDocument.FORMAT_VERSION, 24)
+func test_format_version_is_25() -> void:
+	assert_eq(AssetDocument.FORMAT_VERSION, 25)
+
+
+func test_starts_with_no_lights() -> void:
+	var doc := AssetDocument.new()
+	assert_true(doc.lights.is_empty())
+
+
+func test_lights_round_trip_through_json() -> void:
+	var doc := AssetDocument.new()
+	var lid := doc.lights.add(LightData.Kind.POINT, "Torch")
+	doc.lights.get_light(lid).target_layer = doc.layers.order()[0]
+	var doc2 := AssetDocument.new()
+	doc2.from_json(doc.to_json())
+	assert_eq(doc2.lights.count(), 1)
+	assert_eq(doc2.lights.get_light(doc2.lights.order()[0]).name, "Torch")
+
+
+func test_lights_default_empty_on_legacy_json() -> void:
+	var doc := AssetDocument.new()
+	var d := doc.to_json()
+	d.erase("lights")
+	var loaded := AssetDocument.new()
+	loaded.from_json(d)
+	assert_true(loaded.lights.is_empty())
+
+
+func test_lights_survive_snapshot_restore() -> void:
+	var doc := AssetDocument.new()
+	var snap := doc.snapshot()
+	doc.lights.add(LightData.Kind.SUN)
+	assert_eq(doc.lights.count(), 1)
+	doc.restore(snap)
+	assert_true(doc.lights.is_empty())
 
 
 func test_vertex_elevated_defaults_false_and_round_trips_json() -> void:
