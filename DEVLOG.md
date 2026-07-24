@@ -5,6 +5,40 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-24 — Lighting UX fixes: toolbar-click placement, and live light/shadow on the main canvas
+
+Two follow-ups after user testing of the Lighting feature (below), same day.
+
+**Toolbar button now places a light, not just activates the tool.** The Light button previously
+only activated `LightTool` — with zero lights in the doc and the Lights dock defaulting to
+collapsed, clicking it appeared to do nothing. Clicking it (or pressing `K`) now also drops one new
+light of the last-picked kind at the doc's content-bbox center, auto-selected and ready to drag,
+*unless* the tool is already active (no duplicate on re-click) — `editor_shell._on_toolbar` gained
+an early branch capturing `was_active` before switching. Right-click the button for a Sun/Point
+picker (new `LightKindPickerPopup`, mirrors the Add button's existing `ShapePickerPopup` exactly);
+`ToolButton`/`ToolBar` gained `set_light_kind_glyph` so the button's own icon morphs to match, same
+pattern as the Add button's shape glyph. `_add_light` (the shared creation helper) lost its old
+implicit tool-switch call to avoid a recursion once `_on_toolbar` started calling it directly — the
+Lights-panel's own "+ Add" buttons now switch tools explicitly instead.
+
+**Main canvas now shows the lit/shadowed result live, not just the Preview dock.** Reverses the
+original "canvas stays lighting-free, only Preview dock/export show it" design — user feedback was
+that a light visibly doing nothing where you're actually looking reads as broken, not "check another
+dock." New `CanvasView._LightOverlay` (a second CanvasItem child with `CanvasItemMaterial
+.BLEND_MODE_MUL`) redraws every face's shape a second time, UV-mapped into a debounce-rebaked
+`LightField.bake_multiplier` texture (0.15s debounce off `doc.changed`, redrawn every frame the base
+canvas redraws so pan/zoom stays in sync without re-baking). Full design/tradeoffs (faces-only for
+v1, the multiply also tinting grid/vertices/handles since a child draws after its parent's whole
+`_draw()`) in `.claude/docs/LIGHTING.md`'s new "Live canvas overlay" section.
+
+Tests: `canvas_view_test.gd` gained rebake-dimension/bounds correctness, the MUL-blend material
+assertion, debounce-not-immediate, and null-doc-safety cases. The toolbar/popup wiring lives in
+`editor_shell.gd`/`ToolButton`/`ToolBar`'s visual glyph code, both already-accepted untested-by-design
+categories in this codebase (no `editor_shell_test.gd`; `ToolButton`/`ShapePickerPopup` have no test
+files either) — verified by the full suite staying green plus running the built EXE.
+
+---
+
 ## 2026-07-24 — Lighting: authoring-time Sun/Point lights baked into the exported atlas
 
 New feature, landed as six milestone commits. Full design/file-map in `.claude/docs/LIGHTING.md`;

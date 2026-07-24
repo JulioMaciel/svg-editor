@@ -32,6 +32,7 @@ const TILING_GHOST_ALPHA := 0.28  # opacity of the 8 wrapped tile copies in seam
 const MIRROR_SLAVE_DIM := 0.45  # alpha multiplier for Mirror mode's read-only regenerated half
 const LIGHT_ANCHOR_RADIUS := 5.0
 const LIGHT_PICK_TOL := 12.0  # a little more forgiving than PICK_TOL -- rings/arrow tip are otherwise fiddly to land a click on
+const LIGHT_OVERLAY_DEBOUNCE_SEC := 0.15  # snappier than GamePreviewRenderer's 0.25s -- this is the primary edit view, not a secondary dock
 
 var _doc: AssetDocument
 var _selection: SelectionModel
@@ -123,9 +124,35 @@ var _pref_lights := true
 var _light_edit := false
 var _light_selected_id := -1
 
+# Live light/shadow multiply overlay on the main canvas itself (not just the Preview dock) — a
+# second CanvasItem child (_LightOverlay) redraws every face's own shape a second time, textured
+# with a debounce-rebaked LightField.bake_multiplier() image via a MUL-blend material, so it
+# multiplies into whatever the base _draw() already drew beneath it. Rebaked (not just redrawn) only
+# on doc.changed (_on_doc_changed), debounced LIGHT_OVERLAY_DEBOUNCE_SEC; redrawn (cheap, reuses the
+# cached texture) every time the base canvas itself redraws (_draw() kicks _light_overlay too), so
+# panning/zooming keeps it in sync without a second rebake.
+var _light_overlay: _LightOverlay
+var _light_overlay_timer: Timer
+var _light_overlay_tex: ImageTexture
+var _light_overlay_bounds_offset := Vector2.ZERO
+var _light_overlay_bounds_size := Vector2.ONE  # world-space (grid-cell) span the baked texture covers
+
 
 func _ready() -> void:
 	texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED  # so a textured face's UVs (which can run past 1.0) tile
+
+	_light_overlay = _LightOverlay.new()
+	_light_overlay.owner_canvas = self
+	_light_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var overlay_mat := CanvasItemMaterial.new()
+	overlay_mat.blend_mode = CanvasItemMaterial.BLEND_MODE_MUL
+	_light_overlay.material = overlay_mat
+	add_child(_light_overlay)
+	_light_overlay_timer = Timer.new()
+	_light_overlay_timer.one_shot = true
+	_light_overlay_timer.wait_time = LIGHT_OVERLAY_DEBOUNCE_SEC
+	_light_overlay_timer.timeout.connect(_rebake_light_overlay)
+	add_child(_light_overlay_timer)
 
 
 ## Wires a TextureLibrary + TextureBaker so a painted face whose fill matches a registered marker
@@ -161,12 +188,47 @@ func _on_gradient_baked() -> void:
 
 
 func set_document(doc: AssetDocument) -> void:
-	if _doc != null and _doc.changed.is_connected(queue_redraw):
-		_doc.changed.disconnect(queue_redraw)
+	if _doc != null and _doc.changed.is_connected(_on_doc_changed):
+		_doc.changed.disconnect(_on_doc_changed)
 	_doc = doc
 	if _doc != null:
-		_doc.changed.connect(queue_redraw)
+		_doc.changed.connect(_on_doc_changed)
+	_rebake_light_overlay()  # synchronous, not debounced -- a freshly adopted doc must not show a stale/empty overlay
 	queue_redraw()
+
+
+## doc.changed also means the light overlay may be stale -- debounced rebake, same idiom
+## GamePreviewRenderer.request() already uses for its own live-preview timer.
+func _on_doc_changed() -> void:
+	queue_redraw()
+	if _light_overlay_timer != null:
+		_light_overlay_timer.start()
+
+
+## Rebakes the light/shadow multiply overlay texture (LightField.bake_multiplier, same analytic bake
+## Preview dock/export already use) at the shared SDF-bake grid resolution (GamePreviewRenderer
+## .sdf_bake_dims) -- low-frequency falloff/shadow data doesn't need supersampling the way crisp
+## silhouette edges do, but reusing the same budget keeps this consistent with everything else that
+## bakes off this doc and avoids inventing a second resolution constant.
+func _rebake_light_overlay() -> void:
+	if _doc == null:
+		_light_overlay_tex = null
+		if _light_overlay != null:
+			_light_overlay.queue_redraw()
+		return
+	var bounds := ExportBounds.compute(_doc)
+	var polygons := ExportBounds.translate(FaceBoundarySampler.polygons(_doc), -Vector2(bounds.position))
+	var layer_ids := FaceBoundarySampler.layer_ids(_doc)
+	var dims := GamePreviewRenderer.sdf_bake_dims(bounds.size.x, bounds.size.y)
+	var bake_w: int = dims["bake_w"]
+	var bake_h: int = dims["bake_h"]
+	var cell_size: float = dims["cell_size"]
+	var img := LightField.bake_multiplier(polygons, layer_ids, _doc.lights.list(), bake_w, bake_h, cell_size)
+	_light_overlay_tex = ImageTexture.create_from_image(img)
+	_light_overlay_bounds_offset = Vector2(bounds.position)
+	_light_overlay_bounds_size = Vector2(bake_w, bake_h) * cell_size
+	if _light_overlay != null:
+		_light_overlay.queue_redraw()
 
 
 func set_selection(sel: SelectionModel) -> void:
@@ -923,6 +985,8 @@ func zoom_at(screen: Vector2, factor: float) -> void:
 # --- Rendering --------------------------------------------------------------
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), ThemeProvider.COLOR_CANVAS_BG, true)
+	if _light_overlay != null:
+		_light_overlay.queue_redraw()  # keeps the light/shadow overlay in sync with pan/zoom/every redraw reason, not just doc changes -- see _rebake_light_overlay for the (separately debounced) texture rebake
 	if _doc == null:
 		return
 	_draw_grid()
@@ -1651,3 +1715,33 @@ func view_sketchy_source(eid: int) -> int:
 func view_edge_needs_ribbon(eid: int) -> bool:
 	var e := _doc.edges.get_edge(eid)
 	return e != null and _edge_needs_ribbon(e)
+
+
+## Multiply-blended light/shadow overlay — a separate CanvasItem child so its own
+## CanvasItemMaterial.BLEND_MODE_MUL only affects what THIS class draws, not the rest of CanvasView's
+## _draw() (grid/vertices/handles included, drawn earlier in z-order but still under this child, so
+## they pick up a slight tint too where a light/shadow reaches them — accepted, not fixed, for v1).
+## Redraws every frame the base canvas does (see CanvasView._draw()'s own call to
+## _light_overlay.queue_redraw()); only re-textures on an actual rebake (CanvasView
+## ._rebake_light_overlay(), debounced off doc.changed) — panning/zooming redraws with the same
+## cached texture, no rebake needed.
+class _LightOverlay extends Control:
+	var owner_canvas: CanvasView
+
+	func _draw() -> void:
+		var c := owner_canvas
+		if c == null or c._doc == null or c._light_overlay_tex == null:
+			return
+		for layer_id in c._doc.layers.order():
+			if not c._doc.layers.is_visible(layer_id):
+				continue
+			for fid in c._doc.faces.ids_in_layer(layer_id):
+				var f := c._doc.faces.get_face(fid)
+				var pts := c._face_points(f)
+				if pts.size() < 3:
+					continue
+				var uvs := PackedVector2Array()
+				for p in pts:
+					var world := c._screen_to_world(p)
+					uvs.append((world - c._light_overlay_bounds_offset) / c._light_overlay_bounds_size)
+				draw_colored_polygon(pts, Color.WHITE, uvs, c._light_overlay_tex)

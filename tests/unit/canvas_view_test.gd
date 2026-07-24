@@ -499,6 +499,57 @@ func test_pick_light_anchor_and_at_cursor_are_safe_to_call() -> void:
 	assert_eq(c.pick_light_handle_at_cursor(999), Picker.LightHandle.NONE)  # nonexistent light id
 
 
+func test_light_overlay_uses_multiply_blend_material() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var mat := c._light_overlay.material as CanvasItemMaterial
+	assert_not_null(mat)
+	assert_eq(mat.blend_mode, CanvasItemMaterial.BLEND_MODE_MUL)
+
+
+func test_rebake_light_overlay_computes_bake_bounds_and_texture() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	doc.tile_period = 4
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(2, 0))
+	var v3 := doc.vertices.add(Vector2i(2, 2))
+	doc.faces.add(PackedInt32Array([v1, v2, v3]), layer, Color.RED)
+	doc.lights.add(LightData.Kind.POINT)
+	c.set_document(doc)  # synchronous initial bake -- must not wait on the debounce timer
+	assert_not_null(c._light_overlay_tex)
+	var expected := 4 * GamePreviewRenderer.SDF_BAKE_SUPERSAMPLE
+	assert_eq(c._light_overlay_tex.get_width(), expected)
+	assert_eq(c._light_overlay_tex.get_height(), expected)
+	assert_eq(c._light_overlay_bounds_offset, Vector2(0, 0))
+	assert_eq(c._light_overlay_bounds_size, Vector2(4, 4))  # matches tile_period exactly
+
+
+func test_doc_changed_starts_debounced_rebake_not_immediate() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	var tex_before := c._light_overlay_tex
+	doc.lights.add(LightData.Kind.POINT)
+	doc.emit_changed()
+	# Rebake is debounced -- the cached texture reference must not change synchronously.
+	assert_eq(c._light_overlay_tex, tex_before)
+	assert_false(c._light_overlay_timer.is_stopped())
+
+
+func test_rebake_with_null_document_clears_texture_safely() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	assert_not_null(c._light_overlay_tex)
+	c.set_document(null)
+	assert_null(c._light_overlay_tex)
+
+
 func test_pick_gradient_stop_and_axis_at_cursor_are_safe_to_call() -> void:
 	var c := CanvasView.new()
 	_mount(c)

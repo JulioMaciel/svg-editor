@@ -14,9 +14,10 @@ game. Instead, every light's combined falloff + shadow contribution is baked as 
 brightness multiplier and multiplied directly into the exported atlas's existing color channel at
 export time (`AtlasExportCoordinator`), the same way `PolygonSdf.bake_color` already resolves "whose
 flat color wins here" — lighting just rides the same analytic CPU bake pipeline as one more step,
-with zero new atlas channels/pages and zero game-side shader changes. The Preview dock's live Crisp
-toggle bakes the identical multiplier for its own on-screen shader, so dragging a light's handles
-shows the lit result immediately, on the same debounce every other live edit already uses.
+with zero new atlas channels/pages and zero game-side shader changes. The main canvas itself shows
+the live lit/shadowed result too (`CanvasView._LightOverlay`, a second multiply-blended draw pass —
+see "Live canvas overlay" below), not just the Preview dock (whose own live Crisp-mode shader bakes
+the identical multiplier independently, for its SDF-antialiased reconstruction).
 
 ## Standing decision
 
@@ -64,6 +65,31 @@ sole emitter for v1; other live-drag tools (`PaintTool`'s gradient handle, `Mirr
 deliberately don't emit it, same reasoning `MirrorRegionTool._apply_live`'s own doc comment already
 gives for skipping a full rebuild on every drag tick.
 
+## Live canvas overlay (`CanvasView._LightOverlay`)
+
+**Reversed 2026-07-24 (see `../../DEVLOG.md`):** the main canvas was originally deliberately
+lighting-free — only the Preview dock and export showed the lit result, to keep `CanvasView`'s own
+`_draw()` cheap and free of a live-shaded rendering path. User testing found this confusing (a light
+you just placed visibly does nothing where you're actually looking), so the main canvas now shows
+the live lit/shadowed result too, via a second CanvasItem child (`_LightOverlay`) with its own
+`CanvasItemMaterial.BLEND_MODE_MUL` — it redraws every face's shape a second time, textured with a
+debounce-rebaked `LightField.bake_multiplier()` image, multiplying into whatever the base `_draw()`
+already drew beneath it (flat/gradient/pattern fill, and incidentally the grid/vertices/handles too,
+since a child always draws after its parent's own `_draw()` regardless of what specifically produced
+it — accepted, not isolated further, for v1). Faces only, not edge strokes, for v1.
+
+Two separate cadences, not one: **rebaking** the texture (`CanvasView._rebake_light_overlay`, the
+actual `LightField.bake_multiplier` CPU cost) only happens on `doc.changed`, debounced
+`LIGHT_OVERLAY_DEBOUNCE_SEC` (0.15s — snappier than `GamePreviewRenderer`'s own 0.25s, since this is
+the primary edit view, not a secondary dock); **redrawing** the overlay with whatever texture is
+already cached happens every single time the base canvas redraws for any reason at all (`_draw()`
+unconditionally calls `_light_overlay.queue_redraw()`), so panning/zooming stays in sync without
+ever triggering a rebake. `set_document` bakes synchronously (not debounced) so a freshly adopted
+document never shows a stale/empty overlay for that first frame. Bakes at the same
+`GamePreviewRenderer.sdf_bake_dims` resolution/budget every other bake off this doc already uses —
+light/shadow falloff is low-frequency, doesn't need the SDF/color bakes' supersampling, but reusing
+the same constant avoids inventing a second tuned budget.
+
 ## Blend formula (`LightField.bake_multiplier`)
 
 Per texel `p`, owned by face `owner_idx` (via `PolygonSdf.nearest_polygon_index`, reused as-is — the
@@ -100,9 +126,15 @@ preview time).
 
 ## v1 scope — known, accepted gaps
 
-- **Live lit preview requires Crisp mode.** `light_texture` is only baked inside `GamePreviewRenderer
-  ._render()`'s existing `if crisp_edges:` branch — the non-Crisp raw-raster preview path has no
-  shader at all to sample a light texture into. Disclosed, not a hidden limitation.
+- **Preview dock's own lit reconstruction still requires Crisp mode.** `light_texture` there is only
+  baked inside `GamePreviewRenderer._render()`'s existing `if crisp_edges:` branch — the non-Crisp
+  raw-raster preview path has no shader at all to sample a light texture into. Disclosed, not a
+  hidden limitation. The main canvas overlay (`CanvasView._LightOverlay`) is independent of this —
+  it always shows lighting, with its own separate bake, regardless of the Crisp checkbox.
+- **Canvas overlay is faces only, not edge strokes.** See "Live canvas overlay" above.
+- **Canvas overlay's multiply also tints grid/vertices/handles** wherever they happen to sit under a
+  lit/shadowed area — a child CanvasItem draws after its parent's whole `_draw()`, not scoped to
+  just the face-fill draw calls. See "Live canvas overlay" above.
 - **Single hard-shadow test, not multi-sample soft shadows.** See Standing decision above.
 - **No light-count cap.** See Performance budget above.
 - **Lighting is permanent once exported**, not toggleable by the game at runtime — see Standing
@@ -151,6 +183,8 @@ UI (`ui/`):
   Options `Option.LIGHTS` toggle, default on); the selected light additionally gets full handles
   (rings/arrow) only while `LightTool` is active — mirrors Mirror region's own "guide always
   visible, resize handles only while the tool is active" split.
+- `CanvasView._LightOverlay` / `_rebake_light_overlay` / `_on_doc_changed` — the live lit/shadowed
+  multiply overlay on the main canvas itself — see "Live canvas overlay" above.
 - `GamePreviewRenderer` — bakes `light_texture` alongside `sdf_texture`/`color_texture` inside the
   `crisp_edges` branch; `CRISP_EDGE_SHADER_SRC` (single-sprite, Preview-dock-only) multiplies it into
   `fill.rgb` before the coverage calc. `CRISP_EDGE_ATLAS_SHADER_SRC` (the game-facing shader) is
