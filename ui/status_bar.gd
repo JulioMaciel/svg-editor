@@ -39,29 +39,29 @@ func _ready() -> void:
 	set_mirror(false)
 
 
-## Pill-shaped accent button, shown in place of the "export ✓ <time>" label while changes are
-## queued but not yet baked (see set_export_pending) — click forces the debounced re-bake now.
+## Camouflaged button, shown in place of the "export ✓ <time>" label while changes are queued but
+## not yet baked (see set_export_pending) — click forces the debounced re-bake now. Deliberately
+## blends into the status bar rather than calling attention to itself (a stray click during normal
+## use just triggers the re-bake early, harmless — so it shouldn't beg to be clicked).
 func _setup_export_btn() -> void:
-	_export_btn.text = "export pending — click to export now"
+	_export_btn.text = "changes not exported yet"
 	_export_btn.focus_mode = Control.FOCUS_NONE
 	_export_btn.pressed.connect(func() -> void: export_requested.emit())
 	var normal := StyleBoxFlat.new()
-	normal.bg_color = Color(ThemeProvider.COLOR_ACCENT.r, ThemeProvider.COLOR_ACCENT.g, ThemeProvider.COLOR_ACCENT.b, 0.22)
-	normal.border_color = ThemeProvider.COLOR_ACCENT
-	normal.set_border_width_all(1)
-	normal.set_corner_radius_all(8)
-	normal.content_margin_left = 10.0
-	normal.content_margin_right = 10.0
-	normal.content_margin_top = 2.0
-	normal.content_margin_bottom = 2.0
+	normal.bg_color = Color.TRANSPARENT
+	normal.content_margin_left = 0.0
+	normal.content_margin_right = 0.0
+	normal.content_margin_top = 0.0
+	normal.content_margin_bottom = 0.0
 	var hover: StyleBoxFlat = normal.duplicate()
-	hover.bg_color = Color(ThemeProvider.COLOR_ACCENT.r, ThemeProvider.COLOR_ACCENT.g, ThemeProvider.COLOR_ACCENT.b, 0.38)
+	hover.bg_color = Color(1.0, 1.0, 1.0, 0.06)
+	hover.set_corner_radius_all(4)
 	_export_btn.add_theme_stylebox_override(&"normal", normal)
 	_export_btn.add_theme_stylebox_override(&"hover", hover)
 	_export_btn.add_theme_stylebox_override(&"pressed", hover)
 	_export_btn.add_theme_stylebox_override(&"focus", normal)
-	_export_btn.add_theme_color_override(&"font_color", ThemeProvider.COLOR_TEXT_BRIGHT)
-	_export_btn.add_theme_color_override(&"font_color_hover", ThemeProvider.COLOR_TEXT_BRIGHT)
+	_export_btn.add_theme_color_override(&"font_color", ThemeProvider.COLOR_TEXT)
+	_export_btn.add_theme_color_override(&"font_color_hover", ThemeProvider.COLOR_TEXT)
 	_export_btn.hide()
 
 
