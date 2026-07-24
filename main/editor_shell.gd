@@ -73,6 +73,7 @@ var _dispatch: Dictionary[StringName, Callable] = {}
 var _canvas: CanvasView
 var _canvas_host: Control  # expand-fill host around _canvas, same as any other dock
 var _view_options: ViewOptionsPanel  # floating top-right overlay: grid/edges/vertices/curve toggles
+var _color_bar: ColorBar  # floating bottom-center overlay: paint color + recent-colors history + gradient previews
 var _canvas_cell_px: int = 0  # tracks current base_cell_px for the zoom-fit math
 var _root_ui: VBoxContainer  # whole-UI container; its combined min size floors window-fit
 var _status: StatusBar
@@ -218,6 +219,7 @@ func _schedule_startup_refit() -> void:
 	# resolved yet at that earlier synchronous point -- same "layout hasn't settled" reason this
 	# whole function already waits two frames before trusting _root_ui's minimum size above.
 	_view_options.anchor_top_right()
+	_color_bar.anchor_bottom_center()
 
 
 ## Grows the window (never shrinks it) so it's at least big enough for the whole UI's own combined
@@ -336,10 +338,11 @@ func _build_ui() -> void:
 	_toolbar.center_view_pressed.connect(_on_center_view_pressed)
 	_toolbar.half_snap_toggled.connect(_on_vertex_half_snap_changed)
 	_toolbar.refresh_keycaps(_shortcuts)
-	_toolbar.set_paint_color(
+	_color_bar.set_paint_color(
 		Settings.get_color(SettingsKeys.SECTION_UI, SettingsKeys.UI_PAINT_COLOR, SettingsKeys.DEFAULT_PAINT_COLOR))
-	_refresh_color_warning(_toolbar.get_paint_color())
-	_toolbar.color_changed.connect(_on_color_changed)
+	_color_bar.set_history(Settings.get_string_array(SettingsKeys.SECTION_UI, SettingsKeys.UI_RECENT_COLORS, PackedStringArray()))
+	_refresh_color_warning(_color_bar.get_paint_color())
+	_color_bar.color_changed.connect(_on_color_changed)
 	_tex_ws.attach_ui(_textures, _textures_dock, _texture_graph)
 	_reference.reference_visibility_changed.connect(_on_ref_visibility)
 	_reference.opacity_changed.connect(_on_ref_opacity)
@@ -429,6 +432,10 @@ func _build_draw_view() -> HBoxContainer:
 	_canvas_host.add_child(_view_options)
 	# anchor_top_right() is deferred to _schedule_startup_refit (a couple frames later) -- see its
 	# comment there for why calling it this early bakes a wrong position/size.
+
+	_color_bar = ColorBar.new()
+	_canvas_host.add_child(_color_bar)
+	# anchor_bottom_center() is likewise deferred to _schedule_startup_refit.
 
 	# Right dock: collapsible DockSections, each remembering its state via Settings.
 	_layers_col = _build_dock_column(250)
@@ -711,7 +718,7 @@ func _setup_tools() -> void:
 	_ctx.selection = _selection
 	_ctx.canvas = _canvas
 	_ctx.history = _history
-	_ctx.color = _toolbar.get_paint_color()
+	_ctx.color = _color_bar.get_paint_color()
 	_ctx.curve_snap = Settings.get_bool(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_CURVE_SNAP, SettingsKeys.DEFAULT_CURVE_SNAP)
 	_ctx.vertex_half_snap = Settings.get_bool(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_VERTEX_HALF_SNAP, SettingsKeys.DEFAULT_VERTEX_HALF_SNAP)
 	_toolbar.set_half_snap_pressed(_ctx.vertex_half_snap)
@@ -732,6 +739,7 @@ func _setup_tools() -> void:
 	_tools.add_tool().set_shape_type(Settings.get_int(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_ADD_SHAPE, ShapeTypes.Type.SQUARE))
 	_toolbar.set_add_shape_glyph(_tools.add_tool().shape_type)
 	_tools.paint_tool().stop_color_edit_requested.connect(_on_stop_color_edit_requested)
+	_tools.paint_tool().painted.connect(_on_color_painted)
 	_tools.dup_scale_tool().duplicated.connect(_on_dup_scale_duplicated)
 	_refresh_tool_ui()
 
@@ -1430,7 +1438,7 @@ func _on_toolbar(btn: int) -> void:
 func _refresh_gradient_preview() -> void:
 	var linear_tex := _gradient_baker.get_preview_texture(_ctx.gradient, FaceGradient.Kind.LINEAR)
 	var radial_tex := _gradient_baker.get_preview_texture(_ctx.gradient, FaceGradient.Kind.RADIAL)
-	_toolbar.set_gradient_preview(linear_tex, radial_tex)
+	_color_bar.set_gradient_preview(linear_tex, radial_tex)
 
 
 ## ToolContext.gradient_template_changed -- the gradient template's kind/stops actually changed
@@ -1511,7 +1519,7 @@ func _on_canvas_middle_clicked(at: Vector2) -> void:
 			_color_popup.edit(_recolor.seed_color(), at)
 			DebugLog.line("[recolor] begin (edge e%d, middle-click)" % eid)
 		return
-	_toolbar.open_color_picker()
+	_color_bar.open_color_picker()
 	DebugLog.line("[paint] color picker (middle-click, nothing under cursor)")
 
 
@@ -1689,15 +1697,21 @@ func _on_color_changed(c: Color) -> void:
 	_ctx.color = c
 	Settings.set_color(SettingsKeys.SECTION_UI, SettingsKeys.UI_PAINT_COLOR, c)
 	_refresh_color_warning(c)
-	_toolbar.set_paint_color(c)  # mirrors whichever swatch (Paint row / Pattern row) wasn't just edited
 
 
 ## Warns (non-blocking) when the paint color matches a registered texture marker within the same
 ## epsilon the game shader matches on — painting with it renders textured, not flat.
 func _refresh_color_warning(c: Color) -> void:
 	var hit: TextureRecipe = _tex_ws.library.recipe_for_color(c)
-	_toolbar.set_color_warning("" if hit == null else
+	_color_bar.set_color_warning("" if hit == null else
 		"Matches texture “%s” — faces painted with it render textured." % hit.name)
+
+
+## PaintTool.painted — a color actually landed on the model (flat/pattern fill or edge stroke, not
+## a gradient) — feeds the color bar's recent-colors history and persists it.
+func _on_color_painted(c: Color) -> void:
+	_color_bar.push_history(c)
+	Settings.set_string_array(SettingsKeys.SECTION_UI, SettingsKeys.UI_RECENT_COLORS, _color_bar.history())
 
 
 func _on_layer_add() -> void:

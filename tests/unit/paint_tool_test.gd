@@ -43,6 +43,65 @@ func test_flat_paint_sets_fill() -> void:
 	assert_eq(doc.faces.get_face(f).fill, Color.GREEN)
 
 
+func test_flat_paint_emits_painted() -> void:
+	var s := _setup()
+	var paint: PaintTool = s["paint"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	_triangle_face(doc)
+	var got: Array[Color] = []
+	paint.painted.connect(func(c: Color) -> void: got.append(c))
+	canvas.set_cursor_for_test(Vector2(132, 84))
+	paint.on_pressed(Vector2i(3, 1), false)
+	assert_eq(got, [Color.GREEN])
+
+
+func test_edge_paint_emits_painted() -> void:
+	var s := _setup()
+	var paint: PaintTool = s["paint"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	var a := doc.vertices.add(Vector2i(0, 0))
+	var b := doc.vertices.add(Vector2i(4, 0))
+	doc.edges.add(a, b, doc.layers.order()[0], Color.WHITE, 1)
+	var got: Array[Color] = []
+	paint.painted.connect(func(c: Color) -> void: got.append(c))
+	canvas.set_cursor_for_test(Vector2(108, 62))
+	paint.on_pressed(Vector2i(2, 0), false)
+	assert_eq(got, [Color.GREEN])
+
+
+func test_pattern_paint_emits_painted() -> void:
+	var s := _setup()
+	var paint: PaintTool = s["paint"]
+	var doc: AssetDocument = s["doc"]
+	var ctx: ToolContext = s["ctx"]
+	var canvas: CanvasView = s["canvas"]
+	_triangle_face(doc)
+	ctx.paint_mode = PaintTool.PaintMode.PATTERN
+	ctx.pattern_recipe = 9
+	var got: Array[Color] = []
+	paint.painted.connect(func(c: Color) -> void: got.append(c))
+	canvas.set_cursor_for_test(Vector2(132, 84))
+	paint.on_pressed(Vector2i(3, 1), false)
+	assert_eq(got, [Color.GREEN])
+
+
+func test_gradient_paint_does_not_emit_painted() -> void:
+	var s := _setup()
+	var paint: PaintTool = s["paint"]
+	var doc: AssetDocument = s["doc"]
+	var ctx: ToolContext = s["ctx"]
+	var canvas: CanvasView = s["canvas"]
+	_triangle_face(doc)
+	ctx.paint_mode = PaintTool.PaintMode.GRADIENT
+	var got: Array[Color] = []
+	paint.painted.connect(func(c: Color) -> void: got.append(c))
+	canvas.set_cursor_for_test(Vector2(132, 84))
+	paint.on_pressed(Vector2i(3, 1), false)
+	assert_empty(got)
+
+
 func test_flat_paint_clears_existing_gradient() -> void:
 	var s := _setup()
 	var paint: PaintTool = s["paint"]

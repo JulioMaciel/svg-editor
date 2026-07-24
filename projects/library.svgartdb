@@ -2431,7 +2431,28 @@
 			"faces": {
 				"items": {
 					"1": {
-						"fill": "4c8040ff",
+						"fill": "8cb3e6ff",
+						"gradient": {
+							"kind": 1,
+							"p0": [
+								8.5,
+								8.0
+							],
+							"p1": [
+								14.7083330154419,
+								12.5
+							],
+							"stops": [
+								{
+									"color": "8cb3e6ff",
+									"offset": 0.0
+								},
+								{
+									"color": "8cb3e600",
+									"offset": 1.0
+								}
+							]
+						},
 						"layer": 0,
 						"loop": [
 							1,
@@ -2441,11 +2462,10 @@
 							5,
 							6,
 							7
-						],
-						"pattern_recipe": 5
+						]
 					},
 					"2": {
-						"fill": "bebebeff",
+						"fill": "74fafaff",
 						"layer": 0,
 						"loop": [
 							8,
@@ -2454,10 +2474,32 @@
 							11,
 							12,
 							13
-						]
+						],
+						"pattern_recipe": 6
 					},
 					"273": {
-						"fill": "595961ff",
+						"fill": "8cb3e6ff",
+						"gradient": {
+							"kind": 1,
+							"p0": [
+								5.0,
+								10.5
+							],
+							"p1": [
+								10.625,
+								12.3333330154419
+							],
+							"stops": [
+								{
+									"color": "8cb3e6ff",
+									"offset": 0.0
+								},
+								{
+									"color": "8cb3e600",
+									"offset": 1.0
+								}
+							]
+						},
 						"layer": 0,
 						"loop": [
 							1341,

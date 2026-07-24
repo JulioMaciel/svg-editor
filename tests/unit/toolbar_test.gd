@@ -93,63 +93,6 @@ func test_gradient_linear_and_radial_share_group_with_other_tools() -> void:
 	assert_eq((tb._buttons[ToolBar.Btn.GRADIENT_RADIAL] as Button).button_group, group)
 
 
-func test_paint_color_round_trips_and_emits() -> void:
-	var tb := ToolBar.new()
-	_mount(tb)
-	tb.set_paint_color(Color(0.1, 0.2, 0.3, 1.0))
-	assert_eq(tb.get_paint_color(), Color(0.1, 0.2, 0.3, 1.0))
-	var got: Array[Color] = []
-	tb.color_changed.connect(func(c: Color) -> void: got.append(c))
-	tb._swatch.color = Color(0.4, 0.5, 0.6, 1.0)
-	tb._swatch.color_changed.emit(Color(0.4, 0.5, 0.6, 1.0))
-	assert_eq(got, [Color(0.4, 0.5, 0.6, 1.0)])
-
-
-func test_set_paint_color_mirrors_pattern_swatch() -> void:
-	var tb := ToolBar.new()
-	_mount(tb)
-	tb.set_paint_color(Color(0.1, 0.2, 0.3, 1.0))
-	assert_eq(tb._pattern_swatch.color, Color(0.1, 0.2, 0.3, 1.0))
-
-
-func test_editing_pattern_swatch_emits_color_changed() -> void:
-	var tb := ToolBar.new()
-	_mount(tb)
-	var got: Array[Color] = []
-	tb.color_changed.connect(func(c: Color) -> void: got.append(c))
-	tb._pattern_swatch.color = Color(0.4, 0.5, 0.6, 1.0)
-	tb._pattern_swatch.color_changed.emit(Color(0.4, 0.5, 0.6, 1.0))
-	assert_eq(got, [Color(0.4, 0.5, 0.6, 1.0)])
-
-
-func test_set_paint_color_does_not_emit() -> void:
-	var tb := ToolBar.new()
-	_mount(tb)
-	var emitted := false
-	tb.color_changed.connect(func(_c: Color) -> void: emitted = true)
-	tb.set_paint_color(Color(0.7, 0.8, 0.9, 1.0))
-	assert_false(emitted)
-
-
-func test_color_warning_sets_and_clears_tooltip() -> void:
-	var tb := ToolBar.new()
-	_mount(tb)
-	tb.set_color_warning("Matches texture “Grass Patch”.")
-	assert_eq(tb._swatch.tooltip_text, "Matches texture “Grass Patch”.")
-	tb.set_color_warning("")
-	assert_eq(tb._swatch.tooltip_text, "")
-
-
-func test_set_gradient_preview_assigns_textures() -> void:
-	var tb := ToolBar.new()
-	_mount(tb)
-	var linear_tex := GradientTexture2D.new()
-	var radial_tex := GradientTexture2D.new()
-	tb.set_gradient_preview(linear_tex, radial_tex)
-	assert_eq(tb._linear_preview.texture, linear_tex)
-	assert_eq(tb._radial_preview.texture, radial_tex)
-
-
 func test_center_view_press_emits_center_view_pressed() -> void:
 	var tb := ToolBar.new()
 	_mount(tb)

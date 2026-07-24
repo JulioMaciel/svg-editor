@@ -5,6 +5,39 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-23 (2) — Floating bottom color bar: consolidates Paint/Pattern/Gradient swatches + recent-colors history
+
+New `ui/color_bar.gd` (`ColorBar`) — a floating overlay docked bottom-center in `_canvas_host`,
+built the same `_init()`/`ThemeProvider.make_floating_panel_style()`/hand-computed-anchor way as
+`ViewOptionsPanel` (`anchor_bottom_center()` mirrors `anchor_top_right()`). Replaces `ToolBar`'s old
+per-row `ColorPickerButton`s (one beside Paint, one beside Texture/Pattern mode, added when Pattern
+mode shipped, both mirroring the same `ctx.color`) and the Linear/Radial gradient preview swatches
+with one consolidated bar: a single current-color swatch, a click-to-reselect recent-colors history
+strip, and the relocated gradient previews. `ToolBar` itself goes back to being a plain column of
+buttons with no swatches at all.
+
+- **History push is driven by a new `PaintTool.painted(c: Color)` signal**, not the color picker's
+  own `color_changed` (which fires on every live drag tick) — `PaintTool` emits it at the three
+  places it actually commits a color to the model (flat face fill, pattern face fill, edge stroke),
+  not from `_paint_gradient` (gradients are multi-stop, excluded from history by design).
+  `push_history` dedupes by moving an existing entry to the front instead of duplicating it, caps at
+  `ColorBar.MAX_HISTORY` (8), and persists via a new `SettingsKeys.UI_RECENT_COLORS`
+  (`PackedStringArray`, hex, most-recent-first) using the already-existing `Settings
+  .get_string_array`/`set_string_array`.
+- **Real layout bug hit and fixed while building `anchor_bottom_center()`**: setting the
+  `anchor_left`/`anchor_right`/`offset_left`/`offset_right` properties one at a time, then reading
+  the live `size.x` property a second time mid-sequence to compute the second offset, picked up an
+  already-drifted value (each anchor/offset property setter has a "preserve current on-screen
+  position" side effect) — the two horizontal offsets ended up asymmetric around center instead of
+  mirrored (a test caught it: expected the bar centered on a 400px-wide host, got it off-center by
+  ~17-40px depending on the exact bug). Fixed by computing the target size into a local variable
+  once and using only that local for every offset formula, never reading `size` again afterward.
+- Also removed one now-redundant line: `editor_shell._on_color_changed` used to re-call
+  `_toolbar.set_paint_color(c)` to mirror the OTHER swatch after either one was edited — with only
+  one swatch left, that mirroring has nothing to do anymore.
+
+---
+
 ## 2026-07-23 (1) — Hand-painted texture fill: node-graph pattern id-link, baked into export
 
 New per-face fill option: link a face to a `TextureRecipe`'s node graph (the same authoring engine

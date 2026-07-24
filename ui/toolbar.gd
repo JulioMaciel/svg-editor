@@ -12,7 +12,6 @@ signal action_selected(btn: int)
 signal settings_requested
 signal add_options_requested(global_rect: Rect2)  ## right-click on Add -> open the shape picker
 signal center_view_pressed                        ## click on Center -> recenter camera on the artwork
-signal color_changed(c: Color)                    ## swatch beside Paint edited
 signal half_snap_toggled(on: bool)                ## Half-cell snap button toggled
 
 enum Btn { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT_LINEAR, GRADIENT_RADIAL, PATTERN, REFERENCE, LINE, MIRROR_REGION, DUP_SCALE, DUP_SCALE_FREE }
@@ -44,10 +43,6 @@ var _center_view_btn: ToolButton
 var _half_snap_btn: ToolButton
 var _more_menu := PopupMenu.new()
 var _more_anchor_rect := Rect2()
-var _swatch := ColorPickerButton.new()
-var _pattern_swatch := ColorPickerButton.new()  # mirrors _swatch — same ctx.color, edited from either
-var _linear_preview := TextureRect.new()
-var _radial_preview := TextureRect.new()
 
 
 func _ready() -> void:
@@ -73,40 +68,10 @@ func _ready() -> void:
 	vb.add_child(half_snap)
 	_half_snap_btn = half_snap
 	vb.add_child(HSeparator.new())
-	var paint_row := HBoxContainer.new()
-	paint_row.add_theme_constant_override(&"separation", 4)
-	_add(paint_row, Btn.PAINT, ToolButton.Glyph.PAINT, "Paint", PackedStringArray(["G", "GG"]), "Paint (G) · double-tap for Gradient (GG) · middle-click to recolor")
-	_swatch.custom_minimum_size = Vector2(18, ToolButton.BTN_SIZE.y)
-	_swatch.color = SettingsKeys.DEFAULT_PAINT_COLOR
-	_swatch.edit_alpha = true
-	_swatch.color_changed.connect(_on_swatch_color)
-	paint_row.add_child(_swatch)
-	vb.add_child(paint_row)
-	var linear_row := HBoxContainer.new()
-	linear_row.add_theme_constant_override(&"separation", 4)
-	_add(linear_row, Btn.GRADIENT_LINEAR, ToolButton.Glyph.GRADIENT_LINEAR, "Linear", PackedStringArray(["U"]), "Gradient Linear (U) · click a face to paint/edit its gradient, drag the axis/stop handles on-canvas")
-	_linear_preview.custom_minimum_size = Vector2(18, ToolButton.BTN_SIZE.y)
-	_linear_preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_linear_preview.stretch_mode = TextureRect.STRETCH_SCALE
-	linear_row.add_child(_linear_preview)
-	vb.add_child(linear_row)
-	var radial_row := HBoxContainer.new()
-	radial_row.add_theme_constant_override(&"separation", 4)
-	_add(radial_row, Btn.GRADIENT_RADIAL, ToolButton.Glyph.GRADIENT_RADIAL, "Radial", PackedStringArray(["Shift+U"]), "Gradient Radial (Shift+U) · click a face to paint/edit its gradient, drag the axis/stop handles on-canvas")
-	_radial_preview.custom_minimum_size = Vector2(18, ToolButton.BTN_SIZE.y)
-	_radial_preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_radial_preview.stretch_mode = TextureRect.STRETCH_SCALE
-	radial_row.add_child(_radial_preview)
-	vb.add_child(radial_row)
-	var pattern_row := HBoxContainer.new()
-	pattern_row.add_theme_constant_override(&"separation", 4)
-	_add(pattern_row, Btn.PATTERN, ToolButton.Glyph.PATTERN, "Texture", PackedStringArray(["P"]), "Hand-painted texture (P) · pick a recipe in the Textures dock, then click a face to paint it tinted with the current color")
-	_pattern_swatch.custom_minimum_size = Vector2(18, ToolButton.BTN_SIZE.y)
-	_pattern_swatch.color = _swatch.color
-	_pattern_swatch.edit_alpha = true
-	_pattern_swatch.color_changed.connect(_on_swatch_color)
-	pattern_row.add_child(_pattern_swatch)
-	vb.add_child(pattern_row)
+	_add(vb, Btn.PAINT, ToolButton.Glyph.PAINT, "Paint", PackedStringArray(["G", "GG"]), "Paint (G) · double-tap for Gradient (GG) · middle-click to recolor")
+	_add(vb, Btn.GRADIENT_LINEAR, ToolButton.Glyph.GRADIENT_LINEAR, "Linear", PackedStringArray(["U"]), "Gradient Linear (U) · click a face to paint/edit its gradient, drag the axis/stop handles on-canvas")
+	_add(vb, Btn.GRADIENT_RADIAL, ToolButton.Glyph.GRADIENT_RADIAL, "Radial", PackedStringArray(["Shift+U"]), "Gradient Radial (Shift+U) · click a face to paint/edit its gradient, drag the axis/stop handles on-canvas")
+	_add(vb, Btn.PATTERN, ToolButton.Glyph.PATTERN, "Texture", PackedStringArray(["P"]), "Hand-painted texture (P) · pick a recipe in the Textures dock, then click a face to paint it tinted with the current color")
 	vb.add_child(HSeparator.new())
 	_add(vb, Btn.REFERENCE, ToolButton.Glyph.REFERENCE, "Ref", PackedStringArray(["R"]), "Reference image (R) · Ctrl+V to paste")
 	vb.add_child(HSeparator.new())
@@ -173,60 +138,6 @@ func set_add_shape_glyph(shape_type: int) -> void:
 func set_half_snap_pressed(on: bool) -> void:
 	if _half_snap_btn != null:
 		_half_snap_btn.set_pressed_no_signal(on)
-
-
-## Seeds both swatches (Paint row + Pattern row — same ctx.color) without emitting (shell calls
-## this once at startup, from Settings, and after either swatch's own edit to keep them mirrored).
-func set_paint_color(c: Color) -> void:
-	_swatch.color_changed.disconnect(_on_swatch_color)
-	_swatch.color = c
-	_swatch.color_changed.connect(_on_swatch_color)
-	_pattern_swatch.color_changed.disconnect(_on_swatch_color)
-	_pattern_swatch.color = c
-	_pattern_swatch.color_changed.connect(_on_swatch_color)
-
-
-func get_paint_color() -> Color:
-	return _swatch.color
-
-
-## Pops the swatch's built-in color picker (used by the GG shortcut / empty-space middle-click).
-func open_color_picker() -> void:
-	var popup := _swatch.get_popup()
-	if popup != null:
-		popup.popup_centered()
-
-
-## Shows/hides a warning outline + tooltip on the swatch (e.g. the current color collides with a
-## registered texture marker, so painting with it would render textured instead of flat). Empty
-## text clears the warning.
-func set_color_warning(text: String) -> void:
-	if text == "":
-		_swatch.tooltip_text = ""
-		_swatch.remove_theme_stylebox_override(&"normal")
-		_pattern_swatch.tooltip_text = ""
-		_pattern_swatch.remove_theme_stylebox_override(&"normal")
-		return
-	_swatch.tooltip_text = text
-	_pattern_swatch.tooltip_text = text
-	var style := StyleBoxFlat.new()
-	style.draw_center = false
-	style.border_color = ThemeProvider.COLOR_WARNING
-	style.set_border_width_all(2)
-	_swatch.add_theme_stylebox_override(&"normal", style)
-	_pattern_swatch.add_theme_stylebox_override(&"normal", style)
-
-
-func _on_swatch_color(c: Color) -> void:
-	color_changed.emit(c)
-
-
-## Pushes freshly-baked gradient preview textures onto the Linear/Radial swatches. Read-only --
-## no click interaction, unlike the flat-color swatch (a gradient has multiple stops, so a single
-## click-to-edit gesture doesn't fit the way it does for one color).
-func set_gradient_preview(linear_tex: Texture2D, radial_tex: Texture2D) -> void:
-	_linear_preview.texture = linear_tex
-	_radial_preview.texture = radial_tex
 
 
 ## Repaint each tool button's shortcut keycaps from the live bindings (after a rebind).

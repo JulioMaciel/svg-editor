@@ -17,6 +17,11 @@ extends Tool
 ##   right-click-straighten-curve elsewhere in this app); no-op below 2 stops.
 
 signal stop_color_edit_requested(face_id: int, stop_idx: int)
+## A color was actually committed to the model (flat face fill, pattern face fill, or edge
+## stroke) — NOT gradients, which are multi-stop and don't reduce to one "last used" swatch. The
+## shell uses this to feed the color bar's recent-colors history (see ui/color_bar.gd), instead of
+## wiring history to the color picker's own noisy live-drag color_changed signal.
+signal painted(c: Color)
 
 enum PaintMode { FLAT, GRADIENT, PATTERN }
 enum { IDLE, HANDLE, STOP }
@@ -98,6 +103,7 @@ func on_pressed(cell: Vector2i, _additive: bool) -> void:
 				ctx.begin_change()
 				ctx.doc.faces.set_fill(id, ctx.color)
 				ctx.end_change()
+				painted.emit(ctx.color)
 				DebugLog.line("[paint] face f%d" % id)
 	elif kind == SelectionModel.Kind.EDGE:
 		ctx.begin_change()
@@ -105,6 +111,7 @@ func on_pressed(cell: Vector2i, _additive: bool) -> void:
 		if e != null:
 			e.stroke = ctx.color
 		ctx.end_change()
+		painted.emit(ctx.color)
 		DebugLog.line("[paint] edge e%d" % id)
 
 
@@ -192,6 +199,7 @@ func _paint_pattern(id: int) -> void:
 	ctx.begin_change()
 	ctx.doc.faces.set_pattern(id, ctx.pattern_recipe, ctx.color)
 	ctx.end_change()
+	painted.emit(ctx.color)
 	DebugLog.line("[paint] pattern face f%d <- recipe #%d" % [id, ctx.pattern_recipe])
 
 
