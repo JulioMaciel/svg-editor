@@ -40,6 +40,16 @@ static func pattern_recipe_ids(doc: AssetDocument) -> Array[int]:
 	return out
 
 
+## Layer id each visible face belongs to, same order/indices as polygons()/fill_colors() — lets a
+## caller test "does this texel's owning face sit on light L's target_layer" without re-deriving
+## which face an index came from (see LightField).
+static func layer_ids(doc: AssetDocument) -> Array[int]:
+	var out: Array[int] = []
+	for f in _visible_faces(doc):
+		out.append(f.layer)
+	return out
+
+
 ## Shared iteration order behind polygons()/fill_colors() — every visible face across every visible
 ## layer, in document order.
 static func _visible_faces(doc: AssetDocument) -> Array[FaceData]:
