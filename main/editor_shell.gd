@@ -62,6 +62,7 @@ var _last_a_ms := -100000
 
 var _recolor: RecolorSession
 var _gradient_edit: GradientEditSession
+var _light_edit: LightEditSession
 var _gradient_baker: GradientBaker
 var _editing_gradient_face_id := -1  # face whose gradient a popup session (below) is editing
 var _editing_gradient_stop_idx := -1  # -1: no popup-driven single-stop color edit in progress
@@ -103,6 +104,7 @@ var _tex_ws: TextureWorkspace  # owns the texture library/baker/graph-editing + 
 var _border_ctl: BorderStylesController  # owns the border-style library/editing + the Borders dock
 var _atlas_export: AtlasExportCoordinator  # owns the Atlas Export batch pipeline, run autonomously
 var _color_popup: ColorEditPopup
+var _light_popup: LightEditPopup
 var _shape_picker: ShapePickerPopup
 var _tile_grid_popup: TileGridScalePopup
 var _arrange_menu: PopupMenu  # right-click Bring to Front/Forward/Send Backward/to Back on a Face/Shape-mode hit
@@ -291,6 +293,12 @@ func _build_ui() -> void:
 	_color_popup.color_committed.connect(_on_recolor_commit)
 	_color_popup.edit_cancelled.connect(_on_recolor_cancel)
 
+	_light_popup = LightEditPopup.new()
+	add_child(_light_popup)
+	_light_popup.previewed.connect(_on_light_popup_previewed)
+	_light_popup.committed.connect(_on_light_popup_committed)
+	_light_popup.cancelled.connect(_on_light_popup_cancelled)
+
 	_opacity_popup = LayerOpacityPopup.new()
 	add_child(_opacity_popup)
 	_opacity_popup.opacity_previewed.connect(_on_layer_opacity_previewed)
@@ -375,6 +383,7 @@ func _build_ui() -> void:
 	_lights.delete_requested.connect(_on_light_delete)
 	_lights.rename_requested.connect(_on_light_rename)
 	_lights.enabled_set.connect(_on_light_enabled)
+	_lights.edit_requested.connect(_open_light_edit_popup)
 	_filesystem.open_requested.connect(_do_open)
 	_filesystem.new_requested.connect(_new)
 	_filesystem.refresh_requested.connect(_refresh_filesystem)
@@ -741,6 +750,7 @@ func _setup_tools() -> void:
 	_ctx.model_changed.connect(_after_model_change)
 	_recolor = RecolorSession.new(_ctx)
 	_gradient_edit = GradientEditSession.new(_ctx)
+	_light_edit = LightEditSession.new(_ctx)
 	_border_ctl.setup(_ctx, _borders, self)
 	_tools = ToolController.new(_ctx)
 	_tools.connect_canvas(_canvas)
@@ -1501,6 +1511,13 @@ func _paint_key(allow_double: bool) -> void:
 ## opens a plain single-entity RecolorSession; nothing under the cursor falls back to editing the
 ## current paint color.
 func _on_canvas_middle_clicked(at: Vector2) -> void:
+	if _tools.active_id() == ToolController.Id.LIGHT:
+		var light_id: int = _canvas.pick_light_at_cursor()["light_id"]
+		if light_id != -1:
+			_open_light_edit_popup(light_id, at)
+		else:
+			DebugLog.line("[light] middle-click no-op -- nothing under cursor")
+		return
 	var hit := _canvas.pick_at_cursor()
 	if hit["kind"] == SelectionModel.Kind.FACE:
 		var fid: int = hit["id"]
@@ -1837,6 +1854,26 @@ func _on_light_enabled(id: int, on: bool) -> void:
 	_ctx.begin_change()
 	l.enabled = on
 	_ctx.end_change()
+
+
+func _open_light_edit_popup(id: int, at: Vector2) -> void:
+	if not _light_edit.begin(id):
+		return
+	_light_popup.edit(_light_edit.seed_light(), _doc, at)
+
+
+func _on_light_popup_previewed(values: Dictionary) -> void:
+	_light_edit.preview(values)
+
+
+func _on_light_popup_committed(values: Dictionary) -> void:
+	_light_edit.commit(values)
+	_refresh_lights()
+
+
+func _on_light_popup_cancelled() -> void:
+	_light_edit.cancel()
+	_refresh_lights()
 
 
 func _on_layer_add() -> void:
