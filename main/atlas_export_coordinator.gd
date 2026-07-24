@@ -5,7 +5,9 @@ extends Node
 ## materializes each into a fresh AssetDocument — never touching the shell's own live document —
 ## bakes each one's face geometry into an SDF + color control-texture pair (FaceBoundarySampler/PolygonSdf, the same
 ## analytic technique the Preview dock's Crisp toggle uses — see .claude/docs/PREVIEW_CRISP_EDGES.md),
-## packs the results ONCE with AtlasPacker (pure geometry — both textures in a pair are always the
+## multiplies the doc's own lights/shadows into that color texture (LightField — see CLAUDE.md
+## "Lighting" / .claude/docs/LIGHTING.md; a no-lights doc is a free no-op), packs the results ONCE
+## with AtlasPacker (pure geometry — both textures in a pair are always the
 ## same size, so one packing pass places both), composes/writes TWO parallel atlas page sets via
 ## AtlasWriter (sdf pages + color pages, same placements, so they can never drift out of alignment),
 ## writes the shared crisp_edges_atlas.gdshader once, and writes atlas_manifest.json via
@@ -71,6 +73,8 @@ func run_export(store: AssetStore) -> bool:
 		var cell_size: float = dims["cell_size"]
 		var sdf_img := PolygonSdf.bake(polygons, bake_w, bake_h, GamePreviewRenderer.SDF_SPREAD_CELLS, cell_size)
 		var color_img := PolygonSdf.bake_color(polygons, colors, bake_w, bake_h, cell_size, pattern["images"], pattern["uv_scale"])
+		var layer_ids := FaceBoundarySampler.layer_ids(doc)
+		color_img = LightField.apply_to_color_image(polygons, layer_ids, doc.lights.list(), color_img, cell_size)
 		sdf_images[asset_name] = sdf_img
 		color_images[asset_name] = color_img
 		items.append(AtlasPacker.Item.new(asset_name, bake_w, bake_h))
