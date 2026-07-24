@@ -722,11 +722,7 @@ func _setup_tools() -> void:
 	_ctx.curve_snap = Settings.get_bool(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_CURVE_SNAP, SettingsKeys.DEFAULT_CURVE_SNAP)
 	_ctx.vertex_half_snap = Settings.get_bool(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_VERTEX_HALF_SNAP, SettingsKeys.DEFAULT_VERTEX_HALF_SNAP)
 	_toolbar.set_half_snap_pressed(_ctx.vertex_half_snap)
-	var saved_gradient := Settings.get_dictionary(SettingsKeys.SECTION_UI, SettingsKeys.UI_GRADIENT_TEMPLATE, {})
-	if not saved_gradient.is_empty():
-		_ctx.gradient = FaceGradient.from_json(saved_gradient)
-	_ctx.gradient_template_changed.connect(_on_gradient_template_changed)
-	_refresh_gradient_preview()
+	_ctx.gradient_kind = Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_GRADIENT_KIND, FaceGradient.Kind.LINEAR)
 	_ctx.model_changed.connect(_after_model_change)
 	_recolor = RecolorSession.new(_ctx)
 	_gradient_edit = GradientEditSession.new(_ctx)
@@ -1038,6 +1034,7 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.TOOL_MIRROR_REGION] = func() -> void: _on_toolbar(ToolBar.Btn.MIRROR_REGION)
 	d[ShortcutActions.TOOL_DUP_SCALE] = func() -> void: _on_toolbar(ToolBar.Btn.DUP_SCALE)
 	d[ShortcutActions.TOOL_DUP_SCALE_FREE] = func() -> void: _on_toolbar(ToolBar.Btn.DUP_SCALE_FREE)
+	d[ShortcutActions.TOOL_CHANGE_COLOR] = func() -> void: _color_bar.open_color_picker()
 	d[ShortcutActions.VIEW_TILING] = _toggle_tiling
 	d[ShortcutActions.VIEW_SHOW_VERTICES] = func() -> void: _toggle_view_pref(ViewOptionsPanel.Option.VERTICES)
 	d[ShortcutActions.VIEW_SHOW_EDGES] = func() -> void: _toggle_view_pref(ViewOptionsPanel.Option.EDGES)
@@ -1419,8 +1416,8 @@ func _on_toolbar(btn: int) -> void:
 		if not _is_dup_scale_btn(cur):
 			_dup_scale_return_btn = cur  # remember what was active so commit can hand back to it
 	if btn == ToolBar.Btn.GRADIENT_LINEAR or btn == ToolBar.Btn.GRADIENT_RADIAL:
-		_ctx.gradient.kind = FaceGradient.Kind.RADIAL if btn == ToolBar.Btn.GRADIENT_RADIAL else FaceGradient.Kind.LINEAR
-		_on_gradient_template_changed()  # kind-only change -- no face to sync from, but still persist+refresh
+		_ctx.gradient_kind = FaceGradient.Kind.RADIAL if btn == ToolBar.Btn.GRADIENT_RADIAL else FaceGradient.Kind.LINEAR
+		Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_GRADIENT_KIND, _ctx.gradient_kind)
 	if btn == ToolBar.Btn.MIRROR_REGION and _tools.active_id() == ToolController.Id.MIRROR_REGION:
 		_tools.mirror_region_tool().clear_region()
 		_tools.deactivate_all()  # re-clicking the active Mirror button turns it off, same as edit modes
@@ -1434,26 +1431,11 @@ func _on_toolbar(btn: int) -> void:
 			_tools.set_edit_mode(mode)
 
 
-## Rebakes the Linear/Radial toolbar swatches from the current "paint next" gradient template.
-func _refresh_gradient_preview() -> void:
-	var linear_tex := _gradient_baker.get_preview_texture(_ctx.gradient, FaceGradient.Kind.LINEAR)
-	var radial_tex := _gradient_baker.get_preview_texture(_ctx.gradient, FaceGradient.Kind.RADIAL)
-	_color_bar.set_gradient_preview(linear_tex, radial_tex)
-
-
-## ToolContext.gradient_template_changed -- the gradient template's kind/stops actually changed
-## (a paint or on-canvas stop edit synced it, or the toolbar kind buttons were clicked). Persists
-## it so the gradient brush picks up where you left off next session, and refreshes the swatches.
-func _on_gradient_template_changed() -> void:
-	Settings.set_dictionary(SettingsKeys.SECTION_UI, SettingsKeys.UI_GRADIENT_TEMPLATE, _ctx.gradient.to_json())
-	_refresh_gradient_preview()
-
-
-## Which Gradient toolbar button matches the current gradient-template kind — shared by
-## _current_btn (reflect active state) and the GG/keyboard jumps below (don't silently reset an
-## already-chosen kind back to Linear).
+## Which Gradient toolbar button matches the current gradient kind — shared by _current_btn
+## (reflect active state) and the GG/keyboard jumps below (don't silently reset an already-chosen
+## kind back to Linear).
 func _gradient_btn_for_kind() -> int:
-	return ToolBar.Btn.GRADIENT_RADIAL if _ctx.gradient.kind == FaceGradient.Kind.RADIAL else ToolBar.Btn.GRADIENT_LINEAR
+	return ToolBar.Btn.GRADIENT_RADIAL if _ctx.gradient_kind == FaceGradient.Kind.RADIAL else ToolBar.Btn.GRADIENT_LINEAR
 
 
 ## Pressing A activates Add; pressing it twice within DOUBLE_PRESS_MS cycles to the next shape

@@ -129,9 +129,6 @@ func on_released(_cell: Vector2i) -> void:
 	elif _state == STOP:
 		if _change_open:
 			ctx.end_change()
-			var dragged_f := ctx.doc.faces.get_face(_stop_face_id)
-			if dragged_f != null and dragged_f.gradient != null:
-				ctx.sync_gradient_template(dragged_f.gradient)
 		else:
 			# Never actually dragged (pointer_dragged never fired) -- a plain click on an
 			# existing stop, so hand off to the shell to open a color-only popup for it.
@@ -161,29 +158,32 @@ func on_secondary(_cell: Vector2i) -> void:
 	ctx.begin_change()
 	f.gradient.remove_stop(hit["stop_idx"])
 	ctx.end_change()
-	ctx.sync_gradient_template(f.gradient)
 	DebugLog.line("[paint] remove gradient stop %d on f%d" % [hit["stop_idx"], fid])
 
 
-## Applies the gradient brush to face `id`: if it already has a gradient of the same kind as the
-## current template, keeps its geometry and only replaces the stops; otherwise builds a fresh
-## default gradient fit to the face's own bounding box. Selects the face afterward — its axis
-## handle(s) often sit outside the polygon itself (e.g. any non-rectangular shape), so without a
-## selection the "handles disappear the instant the cursor leaves the face to reach them" gap in
-## _gradient_handle_target's hover-only fallback would make them ungrabbable in practice.
+## Applies the gradient brush to face `id`: always the current paint color fading to solid black —
+## no separate "remembered template," so a gradient paint can never drift from whatever color the
+## color bar is currently showing (and manual on-canvas stop edits on one face never leak into the
+## next face painted elsewhere). If the face already has a gradient of the same kind, keeps its
+## axis geometry and just replaces the stops; otherwise builds a fresh default gradient fit to the
+## face's own bounding box. Selects the face afterward — its axis handle(s) often sit outside the
+## polygon itself (e.g. any non-rectangular shape), so without a selection the "handles disappear
+## the instant the cursor leaves the face to reach them" gap in _gradient_handle_target's
+## hover-only fallback would make them ungrabbable in practice.
 func _paint_gradient(id: int) -> void:
 	var f := ctx.doc.faces.get_face(id)
 	if f == null:
 		return
 	ctx.begin_change()
-	if f.gradient != null and f.gradient.kind == ctx.gradient.kind:
-		var new_stops: Array[FaceGradient.Stop] = []
-		for s in ctx.gradient.stops:
-			new_stops.append(s.clone())
-		f.gradient.stops = new_stops
+	var stops: Array[FaceGradient.Stop] = [
+		FaceGradient.Stop.new(0.0, ctx.color),
+		FaceGradient.Stop.new(1.0, Color.BLACK),
+	]
+	if f.gradient != null and f.gradient.kind == ctx.gradient_kind:
+		f.gradient.stops = stops
 		ctx.doc.faces.set_gradient(id, f.gradient)
 	else:
-		ctx.doc.faces.set_gradient(id, FaceGradient.make_default(ctx.gradient.kind, ctx.gradient.stops, _face_bbox(id)))
+		ctx.doc.faces.set_gradient(id, FaceGradient.make_default(ctx.gradient_kind, stops, _face_bbox(id)))
 	ctx.end_change()
 	ctx.selection.select_only(SelectionModel.Kind.FACE, id)
 	DebugLog.line("[paint] gradient face f%d" % id)

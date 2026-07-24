@@ -1,6 +1,6 @@
 extends "res://tests/framework/node_test_case.gd"
-## ColorBar: current-color swatch round-trip/emit, color-warning outline, gradient preview
-## assignment, bottom-center anchoring, and recent-colors history (push/dedupe/cap/pick).
+## ColorBar: current-color swatch round-trip/emit, color-warning outline, bottom-center anchoring,
+## and recent-colors history (push/dedupe/cap/pick). No gradient state lives here — see paint_tool_test.gd.
 
 
 func test_paint_color_round_trips_and_emits() -> void:
@@ -30,17 +30,7 @@ func test_color_warning_sets_and_clears_tooltip() -> void:
 	cb.set_color_warning("Matches texture “Grass Patch”.")
 	assert_eq(cb._swatch.tooltip_text, "Matches texture “Grass Patch”.")
 	cb.set_color_warning("")
-	assert_eq(cb._swatch.tooltip_text, "Paint color")
-
-
-func test_set_gradient_preview_assigns_textures() -> void:
-	var cb := ColorBar.new()
-	_mount(cb)
-	var linear_tex := GradientTexture2D.new()
-	var radial_tex := GradientTexture2D.new()
-	cb.set_gradient_preview(linear_tex, radial_tex)
-	assert_eq(cb._linear_preview.texture, linear_tex)
-	assert_eq(cb._radial_preview.texture, radial_tex)
+	assert_eq(cb._swatch.tooltip_text, "Paint color (Alt+G)")
 
 
 ## Regression: same "call after mount+settle, not at construction time" hazard as

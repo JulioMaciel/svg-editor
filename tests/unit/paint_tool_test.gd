@@ -1,7 +1,8 @@
 extends "res://tests/framework/node_test_case.gd"
-## PaintTool: flat paint (clears any gradient), gradient brush (creates from template+bbox, one
-## undo step, same-kind repaint keeps geometry/replaces stops, different-kind repaint resets
-## geometry), gradient axis handle grab+drag (lazy undo), non-handle clicks still paint. Also:
+## PaintTool: flat paint (clears any gradient), gradient brush (always current color -> black, fit
+## to the face's bbox, one undo step, same-kind repaint keeps geometry/replaces stops, different-kind
+## repaint resets geometry), gradient axis handle grab+drag (lazy undo), non-handle clicks still
+## paint. Also:
 ## on-canvas stop editing (drag to move offset, click-no-drag to request a color popup, click
 ## empty line to insert+drag, right-click to remove) and its precedence against the axis handle.
 
@@ -161,7 +162,7 @@ func test_pattern_paint_clears_existing_gradient() -> void:
 	assert_eq(doc.faces.get_face(f).pattern_recipe, 9)
 
 
-func test_gradient_paint_creates_gradient_from_template_and_bbox() -> void:
+func test_gradient_paint_creates_gradient_from_current_color_and_black() -> void:
 	var s := _setup()
 	var paint: PaintTool = s["paint"]
 	var doc: AssetDocument = s["doc"]
@@ -169,17 +170,14 @@ func test_gradient_paint_creates_gradient_from_template_and_bbox() -> void:
 	var canvas: CanvasView = s["canvas"]
 	var f := _triangle_face(doc)
 	ctx.paint_mode = PaintTool.PaintMode.GRADIENT
-	ctx.gradient = FaceGradient.new()
-	ctx.gradient.stops.clear()
-	ctx.gradient.add_stop(0.0, Color.RED)
-	ctx.gradient.add_stop(1.0, Color.BLUE)
+	ctx.color = Color.RED
 	canvas.set_cursor_for_test(Vector2(132, 84))
 	paint.on_pressed(Vector2i(3, 1), false)
 	var g := doc.faces.get_face(f).gradient
 	assert_not_null(g)
 	assert_eq(g.stops.size(), 2)
-	assert_eq(g.stops[0].color, Color.RED)
-	assert_eq(g.stops[1].color, Color.BLUE)
+	assert_eq(g.stops[0].color, Color.RED)  # current color...
+	assert_eq(g.stops[1].color, Color.BLACK)  # ...fading to solid black, never a remembered template
 	# geometry fit to the face's own bbox (0,0)-(4,4): LINEAR spans it horizontally through center
 	assert_eq(g.p0, Vector2(0, 2))
 	assert_eq(g.p1, Vector2(4, 2))
@@ -275,14 +273,12 @@ func test_repaint_same_kind_keeps_geometry_replaces_stops() -> void:
 	paint.on_pressed(Vector2i(3, 1), false)  # first paint: default LINEAR geometry
 	var g1 := doc.faces.get_face(f).gradient
 	g1.p0 = Vector2(9, 9)  # simulate a manual handle drag after the first paint
-	ctx.gradient = FaceGradient.new()
-	ctx.gradient.stops.clear()
-	ctx.gradient.add_stop(0.0, Color.PURPLE)
-	ctx.gradient.add_stop(1.0, Color.ORANGE)
+	ctx.color = Color.PURPLE  # a different color picked before the repaint
 	paint.on_pressed(Vector2i(3, 1), false)  # repaint: same LINEAR kind
 	var g2 := doc.faces.get_face(f).gradient
 	assert_eq(g2.p0, Vector2(9, 9))  # geometry kept
-	assert_eq(g2.stops[0].color, Color.PURPLE)  # stops replaced
+	assert_eq(g2.stops[0].color, Color.PURPLE)  # stops replaced with the now-current color...
+	assert_eq(g2.stops[1].color, Color.BLACK)  # ...fading to black, same as any fresh gradient paint
 
 
 func test_repaint_different_kind_resets_geometry() -> void:
@@ -297,7 +293,7 @@ func test_repaint_different_kind_resets_geometry() -> void:
 	paint.on_pressed(Vector2i(3, 1), false)  # LINEAR default
 	var g1 := doc.faces.get_face(f).gradient
 	g1.p0 = Vector2(9, 9)
-	ctx.gradient = FaceGradient.make_default(FaceGradient.Kind.RADIAL, [], Rect2())
+	ctx.gradient_kind = FaceGradient.Kind.RADIAL
 	paint.on_pressed(Vector2i(3, 1), false)
 	var g2 := doc.faces.get_face(f).gradient
 	assert_eq(g2.kind, FaceGradient.Kind.RADIAL)
@@ -628,44 +624,6 @@ func test_deactivate_mid_stop_drag_ends_the_change() -> void:
 	ctx.model_changed.connect(func() -> void: model_changed_fired[0] = true)
 	paint.deactivate()
 	assert_true(model_changed_fired[0])  # end_change() ran -- shell gets notified
-
-
-## Regression: the "paint next" gradient template should track whatever stops the user last
-## touched on-canvas, so the toolbar preview (and the next painted face) reflects it -- not just
-## the coded default forever.
-func test_stop_drag_commit_syncs_gradient_template() -> void:
-	var s := _setup()
-	var paint: PaintTool = s["paint"]
-	var doc: AssetDocument = s["doc"]
-	var ctx: ToolContext = s["ctx"]
-	var canvas: CanvasView = s["canvas"]
-	ctx.paint_mode = PaintTool.PaintMode.GRADIENT
-	var f := _gradient_triangle_face(doc, Vector2(0, 2), Vector2(4, 2))
-	canvas.set_gradient_handles(f)
-	var stop0_screen := Picker.gradient_stop_screen_points(doc, Vector2(60, 60), 1.0, 24.0, f)[0]
-	canvas.set_cursor_for_test(stop0_screen)
-	paint.on_pressed(Vector2i(0, 2), false)
-	canvas.set_cursor_for_test(stop0_screen + Vector2(48, 0))
-	paint.on_dragged(Vector2i(2, 2))
-	paint.on_released(Vector2i(2, 2))
-	var fg := doc.faces.get_face(f).gradient
-	assert_eq(ctx.gradient.stops.size(), fg.stops.size())
-	assert_eq(ctx.gradient.stops[0].offset, fg.stops[0].offset)
-
-
-func test_remove_stop_syncs_gradient_template() -> void:
-	var s := _setup()
-	var paint: PaintTool = s["paint"]
-	var doc: AssetDocument = s["doc"]
-	var ctx: ToolContext = s["ctx"]
-	var canvas: CanvasView = s["canvas"]
-	ctx.paint_mode = PaintTool.PaintMode.GRADIENT
-	var f := _gradient_triangle_face(doc, Vector2(0, 2), Vector2(4, 2), [[0.0, Color.RED], [0.5, Color.GREEN], [1.0, Color.BLUE]])
-	canvas.set_gradient_handles(f)
-	var mid_stop_screen := Picker.gradient_stop_screen_points(doc, Vector2(60, 60), 1.0, 24.0, f)[1]
-	canvas.set_cursor_for_test(mid_stop_screen)
-	paint.on_secondary(Vector2i(2, 2))
-	assert_eq(ctx.gradient.stops.size(), 2)
 
 
 func test_edge_paint_stays_flat_regardless_of_paint_mode() -> void:

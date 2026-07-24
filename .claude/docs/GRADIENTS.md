@@ -23,21 +23,21 @@ Texturized colors.** Faces-only (v1); geometry is inherently per-shape, so there
 usefully share across faces the way a named `BorderStyle`/`TextureRecipe` is (edge-stroke
 gradients deferred, see `../../TODO.md`). Mirrors how flat-color paint already works — the toolbar's
 swatch is just "current color," no named-swatch list — rather than the game-wide-library pattern.
-**The template is live, not a frozen default**: `ToolContext.sync_gradient_template(fg)` clones
-`fg.kind`/`.stops` into `ctx.gradient` and emits `gradient_template_changed`, called from every
-place a gradient face's *stops* actually change post-commit — `PaintTool.on_secondary` (right-
-click remove), `PaintTool.on_released`'s `STOP` branch (drag/insert commit), and
-`GradientEditSession.commit()` (popup-driven stop-color edit) — so the template always reflects
-whatever gradient the user most recently touched, not just the coded white→transparent default.
-Axis-only handle drags are excluded (no stop content changes). `editor_shell` persists it
-(`SettingsKeys.UI_GRADIENT_TEMPLATE`, a `Dictionary` of `FaceGradient.to_json()`) and rebakes two
-small preview textures (`GradientBaker.get_preview_texture(fg, kind_override)` — same bake logic
-as `get_texture`, refactored into a shared `_bake()`, cached per kind instead of per face id)
-pushed to the toolbar's Linear/Radial swatches (`ToolBar.set_gradient_preview`, read-only
-`TextureRect`s beside each button, no click interaction — unlike the flat-color swatch, a
-gradient's multiple stops don't fit a single click-to-edit gesture). Deliberately not hooked into
-the generic `_after_model_change()` (fires on every edit app-wide); the dedicated signal only
-fires when the template itself changed. `p0`/`p1`
+**No remembered template — every gradient paint is always [current color → solid black]**
+(reversed 2026-07-23, see `../../DEVLOG.md`; was previously a live "paint next" template synced
+from whatever stops the user last touched on-canvas, persisted across restarts, with preview
+swatches on the toolbar). `PaintTool._paint_gradient` builds `[Stop(0.0, ctx.color), Stop(1.0,
+Color.BLACK)]` fresh on every single paint — the exact same `ctx.color` the color bar shows (see
+`../../CLAUDE.md`'s `ColorBar` entry), so a gradient paint can never drift from what the color bar
+displays, and there is nothing gradient-specific to show on that bar at all. Manual on-canvas stop
+edits (drag/insert/remove/recolor) still work exactly as before and stay live on that one face —
+they just no longer feed back into what the *next* gradient paint starts from, anywhere:
+`ToolContext.sync_gradient_template`/`gradient_template_changed` and the `UI_GRADIENT_TEMPLATE`
+Settings key are gone outright, not deprecated. The only thing still tracked is **which kind**
+(Linear/Radial) the brush paints next — `ToolContext.gradient_kind`, an `int`, set by whichever of
+the two toolbar buttons was last pressed, persisted via `SettingsKeys.UI_GRADIENT_KIND` (an `int`,
+not a whole gradient) so the GG-double-tap/keyboard jump still lands on whichever kind was last
+used rather than always resetting to Linear. `p0`/`p1`
 are **absolute** fractional grid-space points (like `ReferenceImage.rect` — "a guide, not art
 geometry"), not vertex-relative offsets like `EdgeData.cp1`/`cp2`: a fill gradient's axis has no
 natural anchor vertex, so dragging the face's vertices does not re-fit it (Illustrator-like).
@@ -98,11 +98,10 @@ too fiddly to land a click on), or the nudged stop's own hit-test circle reaches
 swallows clicks meant for the raw axis point. Click-vs-drag on a stop is told apart the same way
 `EditTool` tells a plain click from a vertex move (comparing the press cell to the current cell)
 rather than a pixel-distance threshold, since `CanvasView`'s `pointer_dragged` fires on every
-motion event, not gated on the cell changing. There's no popup for the "current gradient" paint
-template's stops either — a fresh gradient brush always starts from the coded default (white →
-transparent white) and gets customized on-canvas per-face after painting; kind selection is just
-clicking the Linear or Radial toolbar button (not `Settings`-persisted across restarts — see
-`../../TODO.md`) — which brush is active is the Paint/Gradient toolbar buttons' job now.
+motion event, not gated on the cell changing. There's no popup for picking the starting stops
+either — every gradient paint starts from current-color→black and gets customized on-canvas
+per-face afterward; kind selection is just clicking the Linear or Radial toolbar button — which
+brush is active is the Paint/Gradient toolbar buttons' job.
 `FaceStore.set_fill` clears any gradient it overwrites — flat paint always fully replaces one.
 
 **Not mirrored by Mirror mode**: `mirror_across_axis` only ever copies a face's flat `fill` to its
@@ -135,11 +134,10 @@ UI (`ui/`):
 - `ToolBar` — two Gradient buttons, **Linear** (default key `U`) and **Radial** (default key
   `Shift+U`) — distinct `Btn`/`Glyph` pairs (`GRADIENT_LINEAR`/`GRADIENT_RADIAL`), both routed to
   the same shared `PaintTool` instance via `ToolController.Id.GRADIENT`
-  (`editor_shell._on_toolbar` also sets `ctx.gradient.kind` from which of the two was pressed;
+  (`editor_shell._on_toolbar` also sets `ctx.gradient_kind` from which of the two was pressed;
   `_current_btn`/`_gradient_btn_for_kind` reflect it back for the pressed-button highlight and the
-  GG/keyboard jump), each with its own read-only preview `TextureRect` beside it
-  (`ToolBar.set_gradient_preview`, baked by `GradientBaker.get_preview_texture` from the live
-  `ctx.gradient` template).
+  GG/keyboard jump). No preview swatch on either button — see `../../CLAUDE.md`'s `ColorBar` entry
+  for why gradients carry no state there at all.
 - `CanvasView.set_gradient_baker` wires a `GradientBaker` so a face with `gradient != null` draws
   its `GradientTexture2D` pattern instead of a flat fill, mutually exclusive with the marker-
   texture path — gradient wins if both are somehow set; draggable axis-handle overlay via

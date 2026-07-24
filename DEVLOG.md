@@ -5,6 +5,35 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-23 (3) — Gradient brush simplified to always current-color→black; ColorBar loses gradient previews; Alt+G shortcut
+
+Follow-up to (2). Three changes, all user-requested simplifications:
+
+- **`ColorBar` no longer shows the Linear/Radial gradient preview swatches** it inherited from
+  `ToolBar` — removed `_linear_preview`/`_radial_preview`/`set_gradient_preview` outright. The bar
+  is flat-color-only now: current-color swatch + recent-colors history.
+- **Gradient painting no longer has a remembered "template."** `PaintTool._paint_gradient` used to
+  read stops from `ctx.gradient` (a live `FaceGradient` synced from whatever the user last touched
+  on-canvas — `ToolContext.sync_gradient_template`, persisted via `SettingsKeys.UI_GRADIENT_TEMPLATE`,
+  driving the now-removed preview swatches). It now always builds `[Stop(0.0, ctx.color), Stop(1.0,
+  Color.BLACK)]` fresh on every paint — the exact color the color bar shows, fading to solid black.
+  Manual on-canvas stop edits (drag/insert/remove/recolor) still work unchanged on that one face,
+  they just no longer leak into what the *next* gradient paint starts from anywhere else — removed
+  every `sync_gradient_template` call site (`PaintTool.on_released`'s STOP branch,
+  `PaintTool.on_secondary`, `GradientEditSession.commit()`) along with the signal/method themselves.
+  `ToolContext.gradient: FaceGradient` collapsed to `ToolContext.gradient_kind: int` — the one thing
+  still worth remembering (Linear vs Radial, so GG/keyboard-jump still lands on whichever was last
+  used) — persisted via a new, much smaller `SettingsKeys.UI_GRADIENT_KIND` (an int, not a
+  Dictionary of a whole gradient).
+- **New shortcut, Alt+G (`ShortcutActions.TOOL_CHANGE_COLOR`)** — opens the color bar's picker
+  directly (`ColorBar.open_color_picker()`), same popup the middle-click-on-empty-space fallback
+  already used.
+
+Full design in `.claude/docs/GRADIENTS.md` (rewritten) and `.claude/docs/HAND_PAINTED_TEXTURES.md`
+is unaffected (Pattern mode's own tinting was never part of the gradient template).
+
+---
+
 ## 2026-07-23 (2) — Floating bottom color bar: consolidates Paint/Pattern/Gradient swatches + recent-colors history
 
 New `ui/color_bar.gd` (`ColorBar`) — a floating overlay docked bottom-center in `_canvas_host`,

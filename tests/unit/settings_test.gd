@@ -13,8 +13,8 @@ func test_vector2i_returns_default_when_unset() -> void:
 
 
 func test_dictionary_round_trips() -> void:
-	Settings.set_dictionary(&"ui", &"gradient_template", {"kind": 1, "stops": []})
-	var value: Dictionary = Settings.get_dictionary(&"ui", &"gradient_template", {})
+	Settings.set_dictionary(&"ui", &"some_dict_key", {"kind": 1, "stops": []})
+	var value: Dictionary = Settings.get_dictionary(&"ui", &"some_dict_key", {})
 	assert_eq(value, {"kind": 1, "stops": []})
 
 

@@ -30,7 +30,7 @@ const EXPORT_CURVED_FACES := &"curved_faces"     # bool — default for new docs
 # --- ui ---------------------------------------------------------------------
 const UI_PAINT_COLOR := &"paint_color"           # Color — current paint color
 const UI_RECENT_COLORS := &"recent_colors"       # PackedStringArray — recent-colors history (8-char rgba hex, most-recent-first)
-const UI_GRADIENT_TEMPLATE := &"gradient_template" # Dictionary — FaceGradient.to_json() of the "paint next" template
+const UI_GRADIENT_KIND := &"gradient_kind"       # int (FaceGradient.Kind) — which kind (Linear/Radial) the Gradient brush paints next
 const UI_CANVAS_CELL_PX := &"canvas_cell_px"     # int — on-screen px per grid cell (zoom base)
 const UI_WINDOW_SIZE := &"window_size"           # Vector2i — main window size (windowed mode)
 const UI_WINDOW_POSITION := &"window_position"   # Vector2i — main window position (windowed mode)

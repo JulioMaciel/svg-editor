@@ -2,17 +2,19 @@ class_name ColorBar
 extends PanelContainer
 ## Floating overlay docked in the canvas's bottom-center: the one place paint color lives now —
 ## replaces the old per-toolbar-row swatches (ToolBar used to carry a ColorPickerButton beside both
-## Paint and Texture, mirroring the same ctx.color, plus separate Linear/Radial gradient previews).
-## Built entirely in _init() (no .tscn), same reasoning as ViewOptionsPanel: editor_shell wires
-## setters into this panel while it's still part of a detached (not-yet-in-tree) subtree during
-## boot, and _ready() wouldn't have fired yet at that point.
+## Paint and Texture, mirroring the same ctx.color). Built entirely in _init() (no .tscn), same
+## reasoning as ViewOptionsPanel: editor_shell wires setters into this panel while it's still part
+## of a detached (not-yet-in-tree) subtree during boot, and _ready() wouldn't have fired yet at
+## that point.
 ##
 ## Layout, left to right: the current-color swatch (editable) | a recent-colors history strip
-## (click to reselect) | the Linear/Radial gradient template previews (read-only, relocated
-## verbatim from ToolBar). History is pushed by the caller via push_history() — NOT wired to this
+## (click to reselect). History is pushed by the caller via push_history() — NOT wired to this
 ## swatch's own color_changed (that fires on every live drag tick inside the picker; the caller
 ## instead pushes only when a color is actually committed to the model — see PaintTool.painted and
-## CLAUDE.md's color-bar entry).
+## CLAUDE.md's color-bar entry). Deliberately carries nothing gradient-related: the Gradient brush
+## always paints [current color -> solid black], freshly derived from this bar's own current color
+## on every paint rather than any separate remembered template, so there's no gradient state here
+## to show — and manual on-canvas gradient-stop edits never feed back into this bar either way.
 
 signal color_changed(c: Color)  ## the current color changed (edited directly, or a history swatch was picked)
 
@@ -23,8 +25,6 @@ const HISTORY_SWATCH_SIZE := Vector2(22, 22)
 var _swatch := ColorPickerButton.new()
 var _history_row := HBoxContainer.new()
 var _history_hex: PackedStringArray = PackedStringArray()
-var _linear_preview := TextureRect.new()
-var _radial_preview := TextureRect.new()
 var _hb: HBoxContainer
 
 
@@ -38,23 +38,13 @@ func _init() -> void:
 	_swatch.color = SettingsKeys.DEFAULT_PAINT_COLOR
 	_swatch.edit_alpha = true
 	_swatch.color_changed.connect(_on_swatch_color)
-	_swatch.tooltip_text = "Paint color"
+	_swatch.tooltip_text = "Paint color (Alt+G)"
 	_hb.add_child(_swatch)
 
 	_hb.add_child(VSeparator.new())
 
 	_history_row.add_theme_constant_override(&"separation", 3)
 	_hb.add_child(_history_row)
-
-	_hb.add_child(VSeparator.new())
-
-	for preview: TextureRect in [_linear_preview, _radial_preview]:
-		preview.custom_minimum_size = SWATCH_SIZE
-		preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		preview.stretch_mode = TextureRect.STRETCH_SCALE
-		_hb.add_child(preview)
-	_linear_preview.tooltip_text = "Linear gradient (current template)"
-	_radial_preview.tooltip_text = "Radial gradient (current template)"
 
 
 ## Anchors to the parent's bottom-center, `margin` px up from the bottom edge. Same hand-computed
@@ -105,7 +95,7 @@ func open_color_picker() -> void:
 ## flat). Empty text clears the warning.
 func set_color_warning(text: String) -> void:
 	if text == "":
-		_swatch.tooltip_text = "Paint color"
+		_swatch.tooltip_text = "Paint color (Alt+G)"
 		_swatch.remove_theme_stylebox_override(&"normal")
 		return
 	_swatch.tooltip_text = text
@@ -114,14 +104,6 @@ func set_color_warning(text: String) -> void:
 	style.border_color = ThemeProvider.COLOR_WARNING
 	style.set_border_width_all(2)
 	_swatch.add_theme_stylebox_override(&"normal", style)
-
-
-## Pushes freshly-baked gradient preview textures onto the Linear/Radial swatches. Read-only — no
-## click interaction, unlike the flat-color swatch (a gradient has multiple stops, so a single
-## click-to-edit gesture doesn't fit the way it does for one color).
-func set_gradient_preview(linear_tex: Texture2D, radial_tex: Texture2D) -> void:
-	_linear_preview.texture = linear_tex
-	_radial_preview.texture = radial_tex
 
 
 ## The current recent-colors history, most-recent-first, as 8-char rgba hex strings — for Settings

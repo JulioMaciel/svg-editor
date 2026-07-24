@@ -7,7 +7,6 @@ extends RefCounted
 ## knowing about UI.
 
 signal model_changed
-signal gradient_template_changed  ## "paint next" gradient template's kind/stops changed
 
 var doc: AssetDocument
 var selection: SelectionModel
@@ -17,10 +16,7 @@ var active_layer: int = 0
 var color: Color = Color.WHITE
 var paint_mode: int = PaintTool.PaintMode.FLAT  # FLAT/GRADIENT/PATTERN — which brush PaintTool applies to a face
 var pattern_recipe: int = -1  # hand-painted-texture recipe PATTERN mode links a painted face to (-1: none picked yet)
-var gradient: FaceGradient = FaceGradient.make_default(FaceGradient.Kind.LINEAR, [
-	FaceGradient.Stop.new(0.0, SettingsKeys.DEFAULT_PAINT_COLOR),
-	FaceGradient.Stop.new(1.0, Color(SettingsKeys.DEFAULT_PAINT_COLOR.r, SettingsKeys.DEFAULT_PAINT_COLOR.g, SettingsKeys.DEFAULT_PAINT_COLOR.b, 0.0)),
-], Rect2())  # "current gradient" template — geometry unused until applied to a face; kind+stops only
+var gradient_kind: int = FaceGradient.Kind.LINEAR  # which kind (Linear/Radial) the Gradient brush paints next — stops are never templated/remembered, PaintTool always rebuilds them fresh from `color` (start) and black (end) on every paint
 var border_style: int = -1  # BorderStyleLibrary id new edges link to (-1: none)
 var stroke_color: Color = Color.WHITE  # resolved from border_style; kept in sync by the shell
 var width: int = 2  # resolved from border_style; kept in sync by the shell
@@ -54,19 +50,6 @@ func end_change() -> void:
 	if doc != null:
 		doc.emit_changed()
 	model_changed.emit()
-
-
-## Refreshes the "paint next" gradient template's kind/stops from a just-committed face gradient,
-## so the toolbar preview (and the next painted face) reflects whatever gradient content the user
-## most recently touched, on-canvas edits included -- geometry (p0/p1) stays the template's own,
-## since it's unused until applied to a face.
-func sync_gradient_template(fg: FaceGradient) -> void:
-	gradient.kind = fg.kind
-	var out: Array[FaceGradient.Stop] = []
-	for s in fg.stops:
-		out.append(s.clone())
-	gradient.stops = out
-	gradient_template_changed.emit()
 
 
 ## Mid-drag equivalent of end_change() for tools that emit doc.changed on every motion event
