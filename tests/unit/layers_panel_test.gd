@@ -202,6 +202,21 @@ func test_duplicate_context_item_emits_signal() -> void:
 	assert_eq(got, [id])
 
 
+func test_copy_context_item_emits_signal() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_right_click(Vector2(60.0, 13.0)))
+	var got: Array[int] = []
+	panel.copy_requested.connect(func(lid: int) -> void: got.append(lid))
+	panel._on_popup_action(LayersPanel._MenuId.COPY)
+	assert_eq(got, [id])
+
+
 func test_merge_down_context_item_emits_signal() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)

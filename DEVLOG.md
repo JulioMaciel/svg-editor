@@ -5,6 +5,41 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-24 — Universal copy & paste: shape selections + whole layers, same-doc duplicate or cross-asset paste
+
+New `features/clipboard_ops.gd` (`ClipboardOps`) — Ctrl+C/Ctrl+V for shapes now, alongside the
+existing per-layer Duplicate. `copy_selection`/`copy_layer` extract a fully self-contained JSON blob
+(vertex positions + `EdgeData`/`FaceData`'s own `to_json()`, with `a`/`b`/`loop` remapped to a local
+`0..N-1` index) — never a live doc reference, since only one `AssetDocument` is ever resident
+(`editor_shell._doc`) and switching assets discards it. `paste_selection`/`paste_layer` mint entirely
+fresh ids in the destination doc via a `vmap`, same idiom `TopologyOps.duplicate_layer` already uses.
+`style`/`pattern_recipe` are game-wide library ids (`BorderStyleLibrary`/`TextureLibrary`), so they
+resolve identically in any destination doc with zero remapping — only vertex/edge/face ids need it.
+
+- `editor_shell._clipboard: Dictionary` holds the last copy, deliberately untouched by
+  `_adopt_document` — survives an asset switch the same way `ToolContext.mirror_region` does, so
+  copy → switch asset via the FileSystem dock → paste clones geometry across documents.
+- New shortcut `ShortcutActions.SEL_COPY` (Ctrl+C, "Edit" category) — added to `_ARRANGE_MENU_ACTIONS`
+  too, so Face/Shape mode's right-click canvas menu gets a free "Copy" entry.
+- `REF_PASTE` (Ctrl+V) is now unified: `editor_shell._paste()` checks the internal clipboard first
+  (`"selection"` → paste onto the destination doc's active layer, offset `+1,+1` cells so it's
+  visibly distinct from the original and immediately draggable; `"kind":"layer"` → new layer, zero
+  offset, matching `duplicate_layer`'s own no-offset convention) and only falls through to the
+  pre-existing OS-image reference-paste (`_paste_reference`) when the internal clipboard is empty —
+  no new keybind, no conflict.
+- `LayersPanel` gained a "Copy Layer" context-menu item (`copy_requested(id)`) next to the existing
+  "Duplicate Layer" — paste has no separate menu item, Ctrl+V is universal and auto-detects the
+  clipboard's kind.
+- Found and worked around a pre-existing gap while building this: `_on_layer_delete` cascades a
+  layer's edges/faces without pruning `SelectionModel`, so a selection can go stale. `copy_selection`
+  defensively skips any selected id the doc no longer has rather than assuming consistency.
+
+Tests: `tests/unit/clipboard_ops_test.gd` (same-doc round trip, curve/style/gradient field survival,
+stale-id skip, a genuine two-`AssetDocument` cross-doc paste, layer round trip at zero offset) +
+`layers_panel_test.gd`'s new copy-context-menu test.
+
+---
+
 ## 2026-07-23 (3) — Gradient brush simplified to always current-color→black; ColorBar loses gradient previews; Alt+G shortcut
 
 Follow-up to (2). Three changes, all user-requested simplifications:

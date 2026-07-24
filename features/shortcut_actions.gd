@@ -15,6 +15,7 @@ const FILE_EXPORT := &"file_export"
 const EDIT_UNDO := &"edit_undo"
 const EDIT_REDO := &"edit_redo"
 const REF_PASTE := &"ref_paste"
+const SEL_COPY := &"sel_copy"
 const TOOL_ADD := &"tool_add"
 const MODE_VERTEX := &"mode_vertex"
 const MODE_EDGE := &"mode_edge"
@@ -53,7 +54,7 @@ const NUDGE_DOWN := &"nudge_down"
 static func order() -> Array[StringName]:
 	return [
 		FILE_NEW, FILE_OPEN, FILE_SAVE, FILE_SAVE_AS, FILE_EXPORT,
-		EDIT_UNDO, EDIT_REDO, REF_PASTE, SEL_DELETE,
+		EDIT_UNDO, EDIT_REDO, SEL_COPY, REF_PASTE, SEL_DELETE,
 		SEL_BRING_TO_FRONT, SEL_BRING_FORWARD, SEL_SEND_BACKWARD, SEL_SEND_TO_BACK,
 		TOOL_ADD, MODE_VERTEX, MODE_EDGE, MODE_FACE, MODE_SHAPE, MODE_CURVE, CURVE_CYCLE_KIND, TOOL_PAINT, TOOL_GRADIENT_LINEAR, TOOL_GRADIENT_RADIAL, TOOL_PATTERN, TOOL_REFERENCE, TOOL_LINE, TOOL_MIRROR_REGION, TOOL_DUP_SCALE, TOOL_DUP_SCALE_FREE, TOOL_CHANGE_COLOR,
 		VIEW_TILING, VIEW_SHOW_VERTICES, VIEW_SHOW_EDGES, VIEW_SHOW_CURVE_HANDLES,
@@ -73,6 +74,7 @@ static func defaults() -> Dictionary[StringName, PackedInt32Array]:
 	d[EDIT_UNDO] = PackedInt32Array([KEY_Z | KEY_MASK_CTRL])
 	d[EDIT_REDO] = PackedInt32Array([KEY_Z | KEY_MASK_CTRL | KEY_MASK_SHIFT, KEY_Y | KEY_MASK_CTRL])
 	d[REF_PASTE] = PackedInt32Array([KEY_V | KEY_MASK_CTRL])
+	d[SEL_COPY] = PackedInt32Array([KEY_C | KEY_MASK_CTRL])
 	d[TOOL_ADD] = PackedInt32Array([KEY_A])
 	d[MODE_VERTEX] = PackedInt32Array([KEY_1, KEY_V])
 	d[MODE_EDGE] = PackedInt32Array([KEY_2, KEY_E])
@@ -117,7 +119,8 @@ static func label(action: StringName) -> String:
 		FILE_EXPORT: return "Export now"
 		EDIT_UNDO: return "Undo"
 		EDIT_REDO: return "Redo"
-		REF_PASTE: return "Paste reference image"
+		REF_PASTE: return "Paste"
+		SEL_COPY: return "Copy"
 		SEL_DELETE: return "Delete selection"
 		SEL_BRING_TO_FRONT: return "Bring to front"
 		SEL_BRING_FORWARD: return "Bring forward"
@@ -157,7 +160,7 @@ static func category(action: StringName) -> String:
 	match action:
 		FILE_NEW, FILE_OPEN, FILE_SAVE, FILE_SAVE_AS, FILE_EXPORT:
 			return "File"
-		EDIT_UNDO, EDIT_REDO, REF_PASTE, SEL_DELETE:
+		EDIT_UNDO, EDIT_REDO, SEL_COPY, REF_PASTE, SEL_DELETE:
 			return "Edit"
 		SEL_BRING_TO_FRONT, SEL_BRING_FORWARD, SEL_SEND_BACKWARD, SEL_SEND_TO_BACK:
 			return "Arrange"

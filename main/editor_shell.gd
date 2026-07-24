@@ -40,6 +40,7 @@ const _BTN_TO_MODE: Dictionary[int, int] = {
 ## Right-click arrange menu item order (index = PopupMenu item id) -> ShortcutActions id, so the
 ## same _dispatch table built for the keyboard drives the menu too.
 const _ARRANGE_MENU_ACTIONS: Array[StringName] = [
+	ShortcutActions.SEL_COPY,
 	ShortcutActions.SEL_BRING_TO_FRONT, ShortcutActions.SEL_BRING_FORWARD,
 	ShortcutActions.SEL_SEND_BACKWARD, ShortcutActions.SEL_SEND_TO_BACK,
 ]
@@ -53,6 +54,8 @@ var _tools: ToolController
 var _active_layer: int = 0
 var _dup_scale_return_btn := -1  # toolbar button active right before Dup+Scale was picked, restored on commit
 var _current_key := ""  # virtual key of the active asset in _store, e.g. "props/chair" (no extension)
+var _clipboard: Dictionary = {}  # last Ctrl+C payload (a ClipboardOps blob) — never touched by
+# _adopt_document, so it survives an asset switch, same as ToolContext.mirror_region
 var _last_g_ms := -100000
 var _last_a_ms := -100000
 
@@ -358,6 +361,7 @@ func _build_ui() -> void:
 	_layers.reorder_requested.connect(_on_layer_reorder)
 	_layers.select_all_requested.connect(_on_layer_select_all)
 	_layers.duplicate_requested.connect(_on_layer_duplicate)
+	_layers.copy_requested.connect(_on_layer_copy)
 	_layers.merge_down_requested.connect(_on_layer_merge_down)
 	_layers.move_selection_requested.connect(_on_layer_move_selection)
 	_layers.opacity_requested.connect(_on_layer_opacity_requested)
@@ -1020,7 +1024,8 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.FILE_EXPORT] = _export_now
 	d[ShortcutActions.EDIT_UNDO] = _undo
 	d[ShortcutActions.EDIT_REDO] = _redo
-	d[ShortcutActions.REF_PASTE] = _paste_reference
+	d[ShortcutActions.REF_PASTE] = _paste
+	d[ShortcutActions.SEL_COPY] = _copy_selection
 	d[ShortcutActions.SEL_DELETE] = _delete_selected
 	d[ShortcutActions.SEL_BRING_TO_FRONT] = func() -> void: _apply_order_op(TopologyOps.bring_selection_to_front)
 	d[ShortcutActions.SEL_BRING_FORWARD] = func() -> void: _apply_order_op(TopologyOps.bring_selection_forward)
@@ -1615,7 +1620,8 @@ func _clone_gradient_stops(stops: Array[FaceGradient.Stop]) -> Array[FaceGradien
 
 
 ## Ctrl+V: adopts the clipboard image as the tracing reference (replaces any existing one). A no-op
-## if the clipboard holds no image. One undo step.
+## if the clipboard holds no image. One undo step. Only reached by _paste() when the internal
+## shape/layer clipboard is empty — see _paste()'s own doc comment.
 func _paste_reference() -> void:
 	if not DisplayServer.clipboard_has_image():
 		return
@@ -1627,6 +1633,63 @@ func _paste_reference() -> void:
 	_doc.reference.set_from_image(img, fit_cells)
 	_ctx.end_change()
 	DebugLog.line("[reference] pasted %dx%d image" % [img.get_width(), img.get_height()])
+
+
+func _copy_selection() -> void:
+	if _selection.is_empty():
+		return
+	var blob := ClipboardOps.copy_selection(_doc, _selection)
+	if blob.is_empty():
+		return
+	_clipboard = blob
+	DebugLog.line("[clipboard] copied selection (%d edges, %d faces)" % [
+		(blob["edges"] as Array).size(), (blob["faces"] as Array).size()])
+
+
+## Internal shape/layer clipboard always wins over the OS image clipboard. Pastes back into the
+## same open document (offset, so it's visibly distinct from the original) or, after switching
+## assets via the FileSystem dock, into a different one — _clipboard is fully self-contained (see
+## its own field comment). Falls back to the pre-existing OS-image reference paste only when the
+## internal clipboard is empty.
+func _paste() -> void:
+	match _clipboard.get("kind", ""):
+		"selection":
+			_ctx.begin_change()
+			var new_ids := ClipboardOps.paste_selection(_doc, _clipboard, _active_layer)
+			_ctx.end_change()
+			_select_pasted(new_ids)
+			DebugLog.line("[clipboard] pasted selection onto layer %d" % _active_layer)
+		"layer":
+			_ctx.begin_change()
+			var new_id := ClipboardOps.paste_layer(_doc, _clipboard)
+			_ctx.end_change()
+			if new_id != -1:
+				_set_active_layer(new_id)
+			_refresh_layers()
+			DebugLog.line("[clipboard] pasted layer -> L%d" % new_id)
+		_:
+			_paste_reference()
+
+
+## Same {"vertices","edges","faces"} shape ClipboardOps.paste_selection and
+## TopologyOps.commit_duplicate_scaled both return — see _on_dup_scale_duplicated for the existing
+## precedent this mirrors.
+func _select_pasted(ids: Dictionary) -> void:
+	_selection.clear()
+	for v in ids.get("vertices", []):
+		_selection.add(SelectionModel.Kind.VERTEX, int(v))
+	for e in ids.get("edges", []):
+		_selection.add(SelectionModel.Kind.EDGE, int(e))
+	for f in ids.get("faces", []):
+		_selection.add(SelectionModel.Kind.FACE, int(f))
+
+
+func _on_layer_copy(id: int) -> void:
+	var blob := ClipboardOps.copy_layer(_doc, id)
+	if blob.is_empty():
+		return
+	_clipboard = blob
+	DebugLog.line("[clipboard] copied layer %d" % id)
 
 
 ## Visibility/opacity are live view tweaks (like layer visibility) — not their own undo step.

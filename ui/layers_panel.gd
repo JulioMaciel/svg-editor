@@ -14,13 +14,14 @@ signal rename_requested(id: int, new_name: String)
 signal reorder_requested(id: int, to_index: int)  # to_index is a LayerStore index (bottom-first)
 signal select_all_requested(id: int)
 signal duplicate_requested(id: int)
+signal copy_requested(id: int)
 signal merge_down_requested(id: int)
 signal move_selection_requested(id: int)
 signal opacity_requested(id: int, at: Vector2)
 signal color_tag_requested(id: int, at: Vector2)
 signal color_tag_cleared(id: int)
 
-enum _MenuId { SELECT_ALL, DUPLICATE, MERGE_DOWN, MOVE_SELECTION, OPACITY, COLOR_TAG, CLEAR_TAG }
+enum _MenuId { SELECT_ALL, DUPLICATE, COPY, MERGE_DOWN, MOVE_SELECTION, OPACITY, COLOR_TAG, CLEAR_TAG }
 
 var _list := VBoxContainer.new()
 var _active_id := -1
@@ -88,6 +89,7 @@ func _on_context(row: _Row, screen_pos: Vector2) -> void:
 	_popup.clear()
 	_popup.add_item("Select All on Layer", _MenuId.SELECT_ALL)
 	_popup.add_item("Duplicate Layer", _MenuId.DUPLICATE)
+	_popup.add_item("Copy Layer", _MenuId.COPY)
 	_popup.add_item("Merge Down", _MenuId.MERGE_DOWN)
 	var bottom_most := not _ui_order.is_empty() and row.layer_id == _ui_order[_ui_order.size() - 1]
 	_popup.set_item_disabled(_popup.get_item_index(_MenuId.MERGE_DOWN), bottom_most)
@@ -108,6 +110,8 @@ func _on_popup_action(id: int) -> void:
 			select_all_requested.emit(lid)
 		_MenuId.DUPLICATE:
 			duplicate_requested.emit(lid)
+		_MenuId.COPY:
+			copy_requested.emit(lid)
 		_MenuId.MERGE_DOWN:
 			merge_down_requested.emit(lid)
 		_MenuId.MOVE_SELECTION:
