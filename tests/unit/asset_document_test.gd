@@ -61,7 +61,7 @@ func test_starts_with_no_lights() -> void:
 
 func test_lights_round_trip_through_json() -> void:
 	var doc := AssetDocument.new()
-	var lid := doc.lights.add(LightData.Kind.POINT, "Torch")
+	var lid := doc.lights.add("Torch")
 	doc.lights.get_light(lid).target_layer = doc.layers.order()[0]
 	var doc2 := AssetDocument.new()
 	doc2.from_json(doc.to_json())
@@ -81,7 +81,7 @@ func test_lights_default_empty_on_legacy_json() -> void:
 func test_lights_survive_snapshot_restore() -> void:
 	var doc := AssetDocument.new()
 	var snap := doc.snapshot()
-	doc.lights.add(LightData.Kind.SUN)
+	doc.lights.add()
 	assert_eq(doc.lights.count(), 1)
 	doc.restore(snap)
 	assert_true(doc.lights.is_empty())

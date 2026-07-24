@@ -25,8 +25,8 @@ func test_refresh_builds_one_row_per_light() -> void:
 	var panel := LightsPanel.new()
 	_mount(panel)
 	var doc := AssetDocument.new()
-	var a := doc.lights.add(LightData.Kind.SUN, "Sky")
-	var b := doc.lights.add(LightData.Kind.POINT, "Torch")
+	var a := doc.lights.add("Sky")
+	var b := doc.lights.add("Torch")
 	panel.refresh(doc, a)
 	assert_eq(panel._list.get_child_count(), 2)
 	var first: LightsPanel._Row = panel._list.get_child(0)
@@ -39,7 +39,7 @@ func test_enabled_toggle_click_emits_enabled_set() -> void:
 	var panel := LightsPanel.new()
 	_mount(panel)
 	var doc := AssetDocument.new()
-	var id := doc.lights.add(LightData.Kind.POINT)
+	var id := doc.lights.add()
 	panel.refresh(doc, id)
 	var got: Array = []
 	panel.enabled_set.connect(func(lid: int, on: bool) -> void: got.append([lid, on]))
@@ -53,7 +53,7 @@ func test_trash_click_emits_delete_requested() -> void:
 	var panel := LightsPanel.new()
 	_mount(panel)
 	var doc := AssetDocument.new()
-	var id := doc.lights.add(LightData.Kind.POINT)
+	var id := doc.lights.add()
 	panel.refresh(doc, id)
 	var got: Array[int] = []
 	panel.delete_requested.connect(func(lid: int) -> void: got.append(lid))
@@ -67,7 +67,7 @@ func test_name_click_emits_select_requested() -> void:
 	var panel := LightsPanel.new()
 	_mount(panel)
 	var doc := AssetDocument.new()
-	var id := doc.lights.add(LightData.Kind.POINT)
+	var id := doc.lights.add()
 	panel.refresh(doc, id)
 	var got: Array[int] = []
 	panel.select_requested.connect(func(lid: int) -> void: got.append(lid))
@@ -81,7 +81,7 @@ func test_rename_commit_emits_rename_requested() -> void:
 	var panel := LightsPanel.new()
 	_mount(panel)
 	var doc := AssetDocument.new()
-	var id := doc.lights.add(LightData.Kind.POINT)
+	var id := doc.lights.add()
 	panel.refresh(doc, id)
 	var got: Array = []
 	panel.rename_requested.connect(func(lid: int, name: String) -> void: got.append([lid, name]))
@@ -95,7 +95,7 @@ func test_rename_esc_cancels_without_emitting() -> void:
 	var panel := LightsPanel.new()
 	_mount(panel)
 	var doc := AssetDocument.new()
-	var id := doc.lights.add(LightData.Kind.POINT)
+	var id := doc.lights.add()
 	panel.refresh(doc, id)
 	var emitted := false
 	panel.rename_requested.connect(func(_lid: int, _name: String) -> void: emitted = true)
@@ -114,7 +114,7 @@ func test_row_right_click_emits_edit_requested_with_screen_pos() -> void:
 	var panel := LightsPanel.new()
 	_mount(panel)
 	var doc := AssetDocument.new()
-	var id := doc.lights.add(LightData.Kind.POINT)
+	var id := doc.lights.add()
 	panel.refresh(doc, id)
 	var got: Array = []
 	panel.edit_requested.connect(func(lid: int, at: Vector2) -> void: got.append([lid, at]))
@@ -125,24 +125,13 @@ func test_row_right_click_emits_edit_requested_with_screen_pos() -> void:
 	assert_eq(got[0][0], id)
 
 
-func test_add_sun_button_emits_add_sun_requested() -> void:
+func test_add_button_emits_add_requested() -> void:
 	var panel := LightsPanel.new()
 	_mount(panel)
 	var got: Array[bool] = []
-	panel.add_sun_requested.connect(func() -> void: got.append(true))
-	# The "+ Add Sun" button is one of the non-scroll children added in _ready().
+	panel.add_requested.connect(func() -> void: got.append(true))
+	# The "+ Add Light" button is one of the non-scroll children added in _ready().
 	for child in panel.get_children():
-		if child is Button and (child as Button).text.contains("Sun"):
-			(child as Button).pressed.emit()
-	assert_eq(got.size(), 1)
-
-
-func test_add_point_button_emits_add_point_requested() -> void:
-	var panel := LightsPanel.new()
-	_mount(panel)
-	var got: Array[bool] = []
-	panel.add_point_requested.connect(func() -> void: got.append(true))
-	for child in panel.get_children():
-		if child is Button and (child as Button).text.contains("Point"):
+		if child is Button and (child as Button).text.contains("Add Light"):
 			(child as Button).pressed.emit()
 	assert_eq(got.size(), 1)

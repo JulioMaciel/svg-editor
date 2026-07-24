@@ -44,8 +44,6 @@ const COLOR_GRADIENT_STOP_HOVER := Color("8ab4f8")  # accent outline on the stop
 ## curve/gradient handles, magenta mirror, green tile grid).
 const COLOR_LIGHT_HANDLE := Color(1.0, 0.812, 0.42, 0.55)  # dim amber dot for an unselected light
 const COLOR_LIGHT_SELECTED := Color("ffcf6b")  # bright amber — selected light's dot/arrow
-const COLOR_LIGHT_RING_INNER := Color(1.0, 0.812, 0.42, 0.5)
-const COLOR_LIGHT_RING_OUTER := Color(1.0, 0.812, 0.42, 0.25)
 const COLOR_PANEL_BG := Color("26282d")
 const COLOR_PANEL_TOP_HIGHLIGHT := Color(1.0, 1.0, 1.0, 0.08)
 const COLOR_TEXT := Color("c8ccd4")

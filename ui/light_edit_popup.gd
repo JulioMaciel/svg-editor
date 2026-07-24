@@ -9,10 +9,10 @@ extends PopupPanel
 ## the target-layer dropdown, never mutates it; LightEditSession owns the actual snapshot/apply.
 ##
 ## Every signal carries the full field set as one Dictionary (name/color/intensity/shadow_weight/
-## enabled/inner_radius/outer_radius/target_layer/direction) rather than ColorEditPopup's one-typed-
-## signal-per-field style — that granularity exists there because different sessions (recolor vs.
-## border vs. gradient stop) care about different subsets; this popup has exactly one consumer
-## (LightEditSession applying the whole set to one LightData), so one aggregate shape is simpler.
+## enabled/target_layer/direction) rather than ColorEditPopup's one-typed-signal-per-field style —
+## that granularity exists there because different sessions (recolor vs. border vs. gradient stop)
+## care about different subsets; this popup has exactly one consumer (LightEditSession applying the
+## whole set to one LightData), so one aggregate shape is simpler.
 
 signal previewed(values: Dictionary)
 signal committed(values: Dictionary)
@@ -25,9 +25,6 @@ var _enabled := CheckBox.new()
 var _picker := ColorPicker.new()
 var _intensity := SpinBox.new()
 var _shadow_weight := HSlider.new()
-var _radius_box := VBoxContainer.new()
-var _inner_radius := SpinBox.new()
-var _outer_radius := SpinBox.new()
 var _target_layer_row := HBoxContainer.new()
 var _target_layer := OptionButton.new()
 var _direction_row := HBoxContainer.new()
@@ -63,20 +60,6 @@ func _ready() -> void:
 	_shadow_weight.step = 0.01
 	_shadow_weight.value_changed.connect(func(_v: float) -> void: _emit_preview())
 	box.add_child(_labeled_row("Shadow weight", _shadow_weight))
-
-	_inner_radius.min_value = 0.0
-	_inner_radius.max_value = 500.0
-	_inner_radius.step = 0.1
-	_inner_radius.value_changed.connect(_on_inner_radius_changed)
-	_radius_box.add_child(_labeled_row("Inner radius", _inner_radius))
-	_outer_radius.min_value = 0.0  # matches _inner_radius's own min_value -- a nonzero floor here
-		# (e.g. 0.01) would offset Range's step-snap grid off whole numbers (it snaps relative to
-		# min_value), so a seeded 4.0 would silently round-trip as 4.01
-	_outer_radius.max_value = 500.0
-	_outer_radius.step = 0.1
-	_outer_radius.value_changed.connect(_on_outer_radius_changed)
-	_radius_box.add_child(_labeled_row("Outer radius", _outer_radius))
-	box.add_child(_radius_box)
 
 	var target_layer_label := Label.new()
 	target_layer_label.text = "Target layer"
@@ -114,11 +97,9 @@ func _labeled_row(text: String, control: Control) -> Control:
 	return row
 
 
-## Opens the editor seeded from `light` (POINT-only rows — radii/target-layer — or SUN-only —
-## direction — shown per `light.kind`; the other kind's fields stay populated but hidden, harmless
-## per LightData's own "kind-irrelevant fields always present but unused" tolerance), `doc` read only
-## to populate the target-layer dropdown, anchored at `at` (a global screen position) and clamped to
-## the screen; `at` left at its sentinel default centers the popup instead.
+## Opens the editor seeded from `light`, `doc` read only to populate the target-layer dropdown,
+## anchored at `at` (a global screen position) and clamped to the screen; `at` left at its sentinel
+## default centers the popup instead.
 func edit(light: LightData, doc: AssetDocument, at: Vector2 = Vector2(-1, -1)) -> void:
 	_result = PENDING
 	_name.text = light.name
@@ -126,15 +107,8 @@ func edit(light: LightData, doc: AssetDocument, at: Vector2 = Vector2(-1, -1)) -
 	_picker.color = light.color
 	_intensity.set_value_no_signal(light.intensity)
 	_shadow_weight.set_value_no_signal(light.shadow_weight)
-	_inner_radius.set_value_no_signal(light.inner_radius)
-	_outer_radius.set_value_no_signal(light.outer_radius)
 	_direction.set_value_no_signal(rad_to_deg(light.direction))
-	var is_point := light.kind == LightData.Kind.POINT
-	_radius_box.visible = is_point
-	_target_layer_row.visible = is_point
-	_direction_row.visible = not is_point
-	if is_point:
-		_populate_target_layer(doc, light.target_layer)
+	_populate_target_layer(doc, light.target_layer)
 	_popup_sized(at)
 
 
@@ -160,7 +134,7 @@ func _populate_target_layer(doc: AssetDocument, current: int) -> void:
 
 
 func _popup_sized(at: Vector2) -> void:
-	var want := Vector2i(300, 520)
+	var want := Vector2i(300, 460)
 	var room := get_tree().root.size
 	var size := Vector2i(mini(want.x, room.x), mini(want.y, room.y))
 	if at.x < 0.0 and at.y < 0.0:
@@ -172,18 +146,6 @@ func _popup_sized(at: Vector2) -> void:
 	popup(Rect2i(pos, size))
 
 
-func _on_inner_radius_changed(v: float) -> void:
-	if v > _outer_radius.value:
-		_outer_radius.set_value_no_signal(v)
-	_emit_preview()
-
-
-func _on_outer_radius_changed(v: float) -> void:
-	if v < _inner_radius.value:
-		_inner_radius.set_value_no_signal(v)
-	_emit_preview()
-
-
 func _current_values() -> Dictionary:
 	return {
 		"name": _name.text,
@@ -191,8 +153,6 @@ func _current_values() -> Dictionary:
 		"intensity": _intensity.value,
 		"shadow_weight": _shadow_weight.value,
 		"enabled": _enabled.button_pressed,
-		"inner_radius": _inner_radius.value,
-		"outer_radius": _outer_radius.value,
 		"target_layer": _target_layer.get_selected_id(),
 		"direction": deg_to_rad(_direction.value),
 	}

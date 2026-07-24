@@ -7,7 +7,7 @@ extends RefCounted
 
 signal changed
 
-const FORMAT_VERSION := 25  # 25: added `lights` (LightStore) -- a document-level list of Sun/Point
+const FORMAT_VERSION := 25  # 25: added `lights` (LightStore) -- a document-level list of directional
 # authoring-time lights, baked permanently into the exported atlas color channel at export time
 # (never a game-runtime light -- see CLAUDE.md "Lighting" / .claude/docs/LIGHTING.md) -- an old file
 # has no "lights" key, so it falls back to an empty LightStore, same as a freshly created document.

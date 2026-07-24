@@ -1,33 +1,33 @@
 extends "res://tests/framework/test_case.gd"
-## LightStore: add (default naming per kind), remove, rename, list/order, JSON round-trip.
+## LightStore: add (default naming), remove, rename, list/order, JSON round-trip.
 
 
 func test_add_appends_in_order() -> void:
 	var s := LightStore.new()
-	var a := s.add(LightData.Kind.SUN)
-	var b := s.add(LightData.Kind.POINT)
+	var a := s.add()
+	var b := s.add()
 	assert_eq(s.order(), [a, b])
 	assert_eq(s.count(), 2)
 
 
-func test_default_name_per_kind() -> void:
+func test_default_name() -> void:
 	var s := LightStore.new()
-	var sun := s.add(LightData.Kind.SUN)
-	var point := s.add(LightData.Kind.POINT)
-	assert_eq(s.get_light(sun).name, "Sun 1")
-	assert_eq(s.get_light(point).name, "Point Light 2")
+	var a := s.add()
+	var b := s.add()
+	assert_eq(s.get_light(a).name, "Directional Light 1")
+	assert_eq(s.get_light(b).name, "Directional Light 2")
 
 
 func test_explicit_name_overrides_default() -> void:
 	var s := LightStore.new()
-	var a := s.add(LightData.Kind.POINT, "Torch")
+	var a := s.add("Torch")
 	assert_eq(s.get_light(a).name, "Torch")
 
 
 func test_remove() -> void:
 	var s := LightStore.new()
-	var a := s.add(LightData.Kind.SUN)
-	var b := s.add(LightData.Kind.POINT)
+	var a := s.add()
+	var b := s.add()
 	s.remove(a)
 	assert_eq(s.order(), [b])
 	assert_null(s.get_light(a))
@@ -36,7 +36,7 @@ func test_remove() -> void:
 
 func test_rename() -> void:
 	var s := LightStore.new()
-	var a := s.add(LightData.Kind.POINT)
+	var a := s.add()
 	s.rename(a, "Campfire")
 	assert_eq(s.get_light(a).name, "Campfire")
 
@@ -44,14 +44,14 @@ func test_rename() -> void:
 func test_is_empty() -> void:
 	var s := LightStore.new()
 	assert_true(s.is_empty())
-	s.add(LightData.Kind.SUN)
+	s.add()
 	assert_false(s.is_empty())
 
 
 func test_list_returns_full_objects_in_order() -> void:
 	var s := LightStore.new()
-	var a := s.add(LightData.Kind.SUN, "First")
-	var b := s.add(LightData.Kind.POINT, "Second")
+	var a := s.add("First")
+	var b := s.add("Second")
 	var lst := s.list()
 	assert_eq(lst.size(), 2)
 	assert_eq(lst[0].id, a)
@@ -62,8 +62,8 @@ func test_list_returns_full_objects_in_order() -> void:
 
 func test_json_round_trip() -> void:
 	var s := LightStore.new()
-	s.add(LightData.Kind.SUN, "Sky")
-	var a := s.add(LightData.Kind.POINT, "Lamp")
+	s.add("Sky")
+	var a := s.add("Lamp")
 	s.get_light(a).target_layer = 2
 	var d := s.to_json()
 	var s2 := LightStore.new()
@@ -75,7 +75,7 @@ func test_json_round_trip() -> void:
 
 func test_from_json_empty_dict_yields_empty_store() -> void:
 	var s := LightStore.new()
-	s.add(LightData.Kind.SUN)
+	s.add()
 	s.from_json({})
 	assert_true(s.is_empty())
 	assert_eq(s.count(), 0)
@@ -83,7 +83,7 @@ func test_from_json_empty_dict_yields_empty_store() -> void:
 
 func test_clear() -> void:
 	var s := LightStore.new()
-	s.add(LightData.Kind.SUN)
-	s.add(LightData.Kind.POINT)
+	s.add()
+	s.add()
 	s.clear()
 	assert_true(s.is_empty())

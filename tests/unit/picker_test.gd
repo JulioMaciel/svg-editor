@@ -216,88 +216,46 @@ func test_nearest_gradient_handle_no_gradient_returns_minus_one() -> void:
 	assert_eq(hit["handle_idx"], -1)
 
 
-func test_light_anchor_point_returns_stored_position() -> void:
-	var doc := AssetDocument.new()
-	var l := LightData.new(0, "L", LightData.Kind.POINT)
-	l.position = Vector2(3, 5)
-	assert_eq(Picker.light_anchor(doc, l), Vector2(3, 5))
-
-
-## A SUN's anchor is derived (doc content-bbox center via ExportBounds), never stored -- an empty
+## A light's anchor is derived (doc content-bbox center via ExportBounds), never stored -- an empty
 ## doc's fallback bbox is Rect2i(0,0,1,1) (ExportBounds.EMPTY_FALLBACK_CELLS), so the center is (0.5,0.5).
-func test_light_anchor_sun_is_derived_from_empty_doc_bbox() -> void:
+func test_light_anchor_is_derived_from_empty_doc_bbox() -> void:
 	var doc := AssetDocument.new()
-	var l := LightData.new(0, "Sun", LightData.Kind.SUN)
+	var l := LightData.new(0, "L")
 	assert_eq(Picker.light_anchor(doc, l), Vector2(0.5, 0.5))
 
 
-func test_nearest_light_anchor_hits_nearest_light() -> void:
+func test_nearest_light_anchor_hits_a_light() -> void:
 	var doc := AssetDocument.new()
-	var near := LightData.new(0, "Near", LightData.Kind.POINT)
-	near.position = Vector2(1, 1)
-	var far := LightData.new(1, "Far", LightData.Kind.POINT)
-	far.position = Vector2(10, 10)
-	var lights: Array[LightData] = [near, far]
-	var screen := GridSnapper.world_to_screen(Vector2(1, 1), Vector2.ZERO, 1.0, 24.0)
+	var l := LightData.new(0, "L")
+	var lights: Array[LightData] = [l]
+	var screen := GridSnapper.world_to_screen(Picker.light_anchor(doc, l), Vector2.ZERO, 1.0, 24.0)
 	var hit := Picker.nearest_light_anchor(doc, lights, screen, Vector2.ZERO, 1.0, 24.0, 9.0)
 	assert_eq(hit, 0)
 
 
 func test_nearest_light_anchor_miss_returns_minus_one() -> void:
 	var doc := AssetDocument.new()
-	var l := LightData.new(0, "L", LightData.Kind.POINT)
-	l.position = Vector2(1, 1)
+	var l := LightData.new(0, "L")
 	var lights: Array[LightData] = [l]
 	var hit := Picker.nearest_light_anchor(doc, lights, Vector2(500, 500), Vector2.ZERO, 1.0, 24.0, 9.0)
 	assert_eq(hit, -1)
 
 
-func test_nearest_light_handle_point_hits_move_at_anchor() -> void:
+func test_nearest_light_handle_hits_rotate_at_arrow_tip() -> void:
 	var doc := AssetDocument.new()
-	var l := LightData.new(0, "L", LightData.Kind.POINT)
-	l.position = Vector2(2, 2)
-	var screen := GridSnapper.world_to_screen(Vector2(2, 2), Vector2.ZERO, 1.0, 24.0)
-	var hit := Picker.nearest_light_handle(doc, l, screen, Vector2.ZERO, 1.0, 24.0, 9.0)
-	assert_eq(hit, Picker.LightHandle.MOVE)
-
-
-func test_nearest_light_handle_point_hits_outer_then_inner_ring() -> void:
-	var doc := AssetDocument.new()
-	var l := LightData.new(0, "L", LightData.Kind.POINT)
-	l.position = Vector2(0, 0)
-	l.inner_radius = 1.0
-	l.outer_radius = 3.0
-	var outer_screen := GridSnapper.world_to_screen(Vector2(3, 0), Vector2.ZERO, 1.0, 24.0)
-	assert_eq(Picker.nearest_light_handle(doc, l, outer_screen, Vector2.ZERO, 1.0, 24.0, 9.0), Picker.LightHandle.RESIZE_OUTER)
-	var inner_screen := GridSnapper.world_to_screen(Vector2(1, 0), Vector2.ZERO, 1.0, 24.0)
-	assert_eq(Picker.nearest_light_handle(doc, l, inner_screen, Vector2.ZERO, 1.0, 24.0, 9.0), Picker.LightHandle.RESIZE_INNER)
-
-
-func test_nearest_light_handle_point_miss_returns_none() -> void:
-	var doc := AssetDocument.new()
-	var l := LightData.new(0, "L", LightData.Kind.POINT)
-	l.position = Vector2(0, 0)
-	l.inner_radius = 1.0
-	l.outer_radius = 3.0
-	var hit := Picker.nearest_light_handle(doc, l, Vector2(500, 500), Vector2.ZERO, 1.0, 24.0, 9.0)
-	assert_eq(hit, Picker.LightHandle.NONE)
-
-
-func test_nearest_light_handle_sun_hits_rotate_at_arrow_tip() -> void:
-	var doc := AssetDocument.new()
-	var l := LightData.new(0, "Sun", LightData.Kind.SUN)
+	var l := LightData.new(0, "L")
 	l.direction = 0.0
 	var anchor := Picker.light_anchor(doc, l)
-	var tip := anchor + Vector2(Picker.SUN_ARROW_LEN_CELLS, 0.0)
+	var tip := anchor + Vector2(Picker.LIGHT_ARROW_LEN_CELLS, 0.0)
 	var tip_screen := GridSnapper.world_to_screen(tip, Vector2.ZERO, 1.0, 24.0)
 	var hit := Picker.nearest_light_handle(doc, l, tip_screen, Vector2.ZERO, 1.0, 24.0, 9.0)
 	assert_eq(hit, Picker.LightHandle.ROTATE)
 
 
-func test_nearest_light_handle_sun_miss_at_its_own_anchor() -> void:
-	# A SUN has no MOVE handle -- its anchor point itself must not hit-test as anything.
+func test_nearest_light_handle_miss_at_its_own_anchor() -> void:
+	# A directional light has no MOVE handle -- its anchor point itself must not hit-test as anything.
 	var doc := AssetDocument.new()
-	var l := LightData.new(0, "Sun", LightData.Kind.SUN)
+	var l := LightData.new(0, "L")
 	var anchor_screen := GridSnapper.world_to_screen(Picker.light_anchor(doc, l), Vector2.ZERO, 1.0, 24.0)
 	var hit := Picker.nearest_light_handle(doc, l, anchor_screen, Vector2.ZERO, 1.0, 24.0, 9.0)
 	assert_eq(hit, Picker.LightHandle.NONE)

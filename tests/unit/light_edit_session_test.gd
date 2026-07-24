@@ -7,8 +7,7 @@ extends "res://tests/framework/test_case.gd"
 func _values(overrides: Dictionary = {}) -> Dictionary:
 	var base := {
 		"name": "Torch", "color": Color.RED, "intensity": 1.5, "shadow_weight": 0.4,
-		"enabled": true, "inner_radius": 1.0, "outer_radius": 4.0, "target_layer": -1,
-		"direction": 0.0,
+		"enabled": true, "target_layer": -1, "direction": 0.0,
 	}
 	for k in overrides:
 		base[k] = overrides[k]
@@ -17,7 +16,7 @@ func _values(overrides: Dictionary = {}) -> Dictionary:
 
 func _make() -> Dictionary:
 	var doc := AssetDocument.new()
-	var lid := doc.lights.add(LightData.Kind.POINT, "Original")
+	var lid := doc.lights.add("Original")
 	var l := doc.lights.get_light(lid)
 	l.color = Color.WHITE
 	l.intensity = 1.0

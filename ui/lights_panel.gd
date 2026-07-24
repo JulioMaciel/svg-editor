@@ -1,13 +1,11 @@
 class_name LightsPanel
 extends VBoxContainer
-## Per-document Sun/Point lights dock: lists lights as custom-drawn rows (enabled toggle + kind
-## glyph, active/hover highlight, double-click-to-rename, hover-only per-row delete) plus two
-## full-width "Add" rows beneath the list — kind can't change after creation, so two buttons rather
-## than one plus a picker (mirrors how Linear/Radial gradients are two separate toolbar buttons).
-## Pure view — it emits intent signals and the shell mutates the document, then calls refresh().
+## Per-document directional lights dock: lists lights as custom-drawn rows (enabled toggle + glyph,
+## active/hover highlight, double-click-to-rename, hover-only per-row delete) plus one full-width
+## "+ Add Light" row beneath the list. Pure view — it emits intent signals and the shell mutates the
+## document, then calls refresh().
 
-signal add_sun_requested
-signal add_point_requested
+signal add_requested
 signal select_requested(id: int)
 signal delete_requested(id: int)
 signal rename_requested(id: int, new_name: String)
@@ -27,19 +25,12 @@ func _ready() -> void:
 	_list.add_theme_constant_override(&"separation", 1)
 	scroll.add_child(_list)
 
-	var add_sun_btn := Button.new()
-	add_sun_btn.text = "+  Add Sun"
-	add_sun_btn.focus_mode = Control.FOCUS_NONE
-	add_sun_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	add_sun_btn.pressed.connect(func() -> void: add_sun_requested.emit())
-	add_child(add_sun_btn)
-
-	var add_point_btn := Button.new()
-	add_point_btn.text = "+  Add Point Light"
-	add_point_btn.focus_mode = Control.FOCUS_NONE
-	add_point_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	add_point_btn.pressed.connect(func() -> void: add_point_requested.emit())
-	add_child(add_point_btn)
+	var add_btn := Button.new()
+	add_btn.text = "+  Add Light"
+	add_btn.focus_mode = Control.FOCUS_NONE
+	add_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	add_btn.pressed.connect(func() -> void: add_requested.emit())
+	add_child(add_btn)
 
 
 ## Rebuilds the list from `doc`, highlighting `active_id`.
@@ -53,7 +44,7 @@ func refresh(doc: AssetDocument, active_id: int) -> void:
 
 func _make_row(l: LightData, is_active: bool) -> _Row:
 	var row := _Row.new()
-	row.setup(l.id, l.name, l.kind, l.enabled, is_active)
+	row.setup(l.id, l.name, l.enabled, is_active)
 	row.selected.connect(func() -> void: select_requested.emit(l.id))
 	row.toggled_enabled.connect(func(on: bool) -> void: enabled_set.emit(l.id, on))
 	row.rename_committed.connect(func(t: String) -> void: rename_requested.emit(l.id, t))
@@ -62,7 +53,7 @@ func _make_row(l: LightData, is_active: bool) -> _Row:
 	return row
 
 
-## One light row: enabled toggle + kind glyph, layered on the shared PanelRow idiom (hover/active
+## One light row: enabled toggle + glyph, layered on the shared PanelRow idiom (hover/active
 ## painting, hover-only trash, double-click inline rename). Right-click opens the edit popup
 ## directly (no context menu) — lights have no z-order/duplicate/etc. actions layers do.
 class _Row extends PanelRow:
@@ -77,14 +68,12 @@ class _Row extends PanelRow:
 	const NAME_X := 48.0
 
 	var light_id := -1
-	var _kind := LightData.Kind.POINT
 	var _enabled_on := true
 
 
-	func setup(id: int, l_name: String, kind: int, enabled: bool, active: bool) -> void:
+	func setup(id: int, l_name: String, enabled: bool, active: bool) -> void:
 		light_id = id
 		_name = l_name
-		_kind = kind
 		_enabled_on = enabled
 		_is_active = active
 
@@ -106,19 +95,15 @@ class _Row extends PanelRow:
 			draw_circle(c, r * 0.4, col)
 
 
-	## Sun: a small ray-burst. Point: a dot ringed by a faint halo — echoes the on-canvas gizmo
-	## glyphs (ToolButton.Glyph.LIGHT / CanvasView's anchor dot) so the row reads as the same thing.
+	## A small ray-burst — echoes the on-canvas gizmo glyph (ToolButton.Glyph.LIGHT / CanvasView's
+	## anchor dot) so the row reads as the same thing.
 	func _draw_kind(c: Vector2, r: float) -> void:
 		var col := ThemeProvider.COLOR_TEXT
-		if _kind == LightData.Kind.SUN:
-			for i in 8:
-				var ang := float(i) * (PI / 4.0)
-				var dir := Vector2(cos(ang), sin(ang))
-				draw_line(c + dir * (r * 0.55), c + dir * r, col, 1.2)
-			draw_arc(c, r * 0.5, 0.0, TAU, 12, col, 1.2)
-		else:
-			draw_circle(c, r * 0.35, col)
-			draw_arc(c, r * 0.8, 0.0, TAU, 16, Color(col.r, col.g, col.b, 0.5), 1.0)
+		for i in 8:
+			var ang := float(i) * (PI / 4.0)
+			var dir := Vector2(cos(ang), sin(ang))
+			draw_line(c + dir * (r * 0.55), c + dir * r, col, 1.2)
+		draw_arc(c, r * 0.5, 0.0, TAU, 12, col, 1.2)
 
 
 	func _enabled_rect() -> Rect2:

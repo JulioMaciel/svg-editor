@@ -827,7 +827,7 @@ func test_delete_layer_removes_its_entities() -> void:
 func test_delete_layer_reverts_dangling_light_target_layer() -> void:
 	var doc := AssetDocument.new()
 	var extra := doc.layers.add()
-	var lid := doc.lights.add(LightData.Kind.POINT)
+	var lid := doc.lights.add()
 	doc.lights.get_light(lid).target_layer = extra
 	TopologyOps.delete_layer(doc, extra)
 	assert_eq(doc.lights.get_light(lid).target_layer, -1)

@@ -217,11 +217,8 @@ func test_crisp_edges_on_emits_light_texture_at_same_resolution_as_sdf_and_color
 func test_crisp_edges_on_light_texture_reflects_doc_lights() -> void:
 	var renderer: GamePreviewRenderer = _mount(GamePreviewRenderer.new())
 	var doc := _square_doc()
-	var lid := doc.lights.add(LightData.Kind.POINT)
+	var lid := doc.lights.add()
 	var l := doc.lights.get_light(lid)
-	l.position = Vector2(1, 1)  # near the RED triangle's own interior
-	l.inner_radius = 0.0
-	l.outer_radius = 100.0
 	l.intensity = 2.0
 	l.shadow_weight = 0.0
 	var got: Array = []
@@ -230,8 +227,8 @@ func test_crisp_edges_on_light_texture_reflects_doc_lights() -> void:
 	assert_size(got, 1)
 	var light_tex: ImageTexture = got[0]
 	# Same texel (8,2) the sdf/color test above already establishes samples comfortably inside the
-	# face -- close to the light (1,1) at this huge outer_radius, so it should read brighter than
-	# neutral (1.0).
+	# face -- a directional light with shadow_weight 0 is uniform everywhere, so it should read
+	# brighter than neutral (1.0).
 	assert_gt(light_tex.get_image().get_pixel(8, 2).r, 1.0)
 
 

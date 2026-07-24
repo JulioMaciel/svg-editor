@@ -490,12 +490,12 @@ func test_pick_light_anchor_and_at_cursor_are_safe_to_call() -> void:
 	_mount(c)
 	var doc := AssetDocument.new()
 	c.set_document(doc)
-	var id := doc.lights.add(LightData.Kind.POINT)
-	doc.lights.get_light(id).position = Vector2(4, 4)
-	c.set_cursor_for_test(Vector2(60.0, 60.0) + Vector2(4, 4) * CanvasView.BASE_CELL_PX)
+	var id := doc.lights.add()
+	var anchor := Picker.light_anchor(doc, doc.lights.get_light(id))
+	c.set_cursor_for_test(Vector2(60.0, 60.0) + anchor * CanvasView.BASE_CELL_PX)
 	assert_eq(c.pick_light_anchor_at_cursor(), id)
 	assert_eq(c.pick_light_at_cursor(), {"light_id": id})
-	assert_eq(c.pick_light_handle_at_cursor(id), Picker.LightHandle.MOVE)
+	assert_eq(c.pick_light_handle_at_cursor(id), Picker.LightHandle.NONE)  # anchor itself has no handle
 	assert_eq(c.pick_light_handle_at_cursor(999), Picker.LightHandle.NONE)  # nonexistent light id
 
 
@@ -517,7 +517,7 @@ func test_rebake_light_overlay_computes_bake_bounds_and_texture() -> void:
 	var v2 := doc.vertices.add(Vector2i(2, 0))
 	var v3 := doc.vertices.add(Vector2i(2, 2))
 	doc.faces.add(PackedInt32Array([v1, v2, v3]), layer, Color.RED)
-	doc.lights.add(LightData.Kind.POINT)
+	doc.lights.add()
 	c.set_document(doc)  # synchronous initial bake -- must not wait on the debounce timer
 	assert_not_null(c._light_overlay_tex)
 	var expected := 4 * GamePreviewRenderer.SDF_BAKE_SUPERSAMPLE
@@ -533,7 +533,7 @@ func test_doc_changed_starts_debounced_rebake_not_immediate() -> void:
 	var doc := AssetDocument.new()
 	c.set_document(doc)
 	var tex_before := c._light_overlay_tex
-	doc.lights.add(LightData.Kind.POINT)
+	doc.lights.add()
 	doc.emit_changed()
 	# Rebake is debounced -- the cached texture reference must not change synchronously.
 	assert_eq(c._light_overlay_tex, tex_before)

@@ -5,6 +5,54 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-24 — Lighting: renamed SUN to "directional", removed POINT lights entirely
+
+User feedback after using the Lighting feature: the SUN kind was mislabeled ("you actually
+implemented a directional light, not sunlight") and the POINT kind (positioned, inner/outer-radius
+falloff) wasn't wanted at all — "we should only have the directional one." Rather than keep a
+`LightData.Kind` enum with one live branch, removed `kind` entirely: every light is now directional,
+so every POINT-only field/code path came out with it.
+
+**Data**: `LightData` lost `kind`, `position`, `inner_radius`, `outer_radius` — down to
+`id`/`name`/`enabled`/`color`/`intensity`/`shadow_weight`/`target_layer`/`direction`.
+`LightStore.add()` lost its `kind` param, default naming is now `"Directional Light %d"`.
+
+**Bake math**: `LightField` dropped the POINT falloff term and its outer-radius bounding-box edge
+culling (`_candidate_edges`/`_segment_bbox_intersects_circle_bbox`, both point-only, deleted) — every
+light now contributes uniformly wherever `target_layer` allows, same as SUN always did. Renamed
+`SUN_SHADOW_RAY_SLACK_CELLS`/`SUN_EDGE_WARN_THRESHOLD` to drop the now-redundant `SUN_` prefix.
+
+**Interaction**: `Picker.LightHandle` shrank to `{NONE, ROTATE}` (`MOVE`/`RESIZE_INNER`/
+`RESIZE_OUTER` gone) — `light_anchor` is unconditionally the doc's content-bbox center now (it never
+depended on a real per-light position, since only SUN's derived-anchor branch survives). `LightTool`
+dropped its POINT move-on-select branch; selecting a light never starts a drag on its own anymore,
+only grabbing the direction arrow does. `CanvasView._draw_light_icon` draws one shape (the ray-burst)
+instead of branching; the inner/outer radius ring drawing is gone along with `ThemeProvider
+.COLOR_LIGHT_RING_INNER`/`_OUTER`.
+
+**UI**: deleted `ui/light_kind_picker_popup.gd` outright (no more kind to pick) along with
+`ToolBar`'s right-click-for-kind wiring, `ToolButton.light_kind`/`set_light_kind_glyph`, and
+`SettingsKeys.EDITOR_ADD_LIGHT_KIND`. `LightsPanel` collapsed its two "+ Add Sun"/"+ Add Point Light"
+buttons into one "+ Add Light" (`add_requested` signal replaces `add_sun_requested`/
+`add_point_requested`). `LightEditPopup` dropped its radius rows and the `is_point`-driven
+row-visibility toggling — target-layer and direction rows are just always shown now.
+`editor_shell._add_light` lost its `kind` param and POINT-seeding branch (content-bbox-centered
+position/radius); the pending-kind-picker flag from the previous entry's Sun-placement fix is gone
+along with the picker it was compensating for.
+
+Every touched file's test suite was rewritten alongside it (`light_data_test.gd`,
+`light_store_test.gd`, `light_field_test.gd`, `light_tool_test.gd`, `light_edit_popup_test.gd`,
+`light_edit_session_test.gd`, `lights_panel_test.gd`, plus the light-touching cases in
+`picker_test.gd`/`canvas_view_test.gd`/`asset_document_test.gd`/`topology_ops_test.gd`/
+`game_preview_renderer_test.gd`) rather than deleted — occlusion/shadow-weight/target-layer coverage
+carried over onto directional lights, only the POINT-specific falloff/radius-drag cases were dropped
+outright as no-longer-applicable. `FORMAT_VERSION` stays 25 — old files with a `"kind"`/`"position"`/
+`"inner_radius"`/`"outer_radius"` key on a light just have those keys ignored by `LightData
+.from_json` now (same silent-drop precedent the FORMAT_VERSION 12-16 Variants removal already set),
+no migration code needed.
+
+---
+
 ## 2026-07-24 — Lighting UX fixes: toolbar-click placement, and live light/shadow on the main canvas
 
 Two follow-ups after user testing of the Lighting feature (below), same day.

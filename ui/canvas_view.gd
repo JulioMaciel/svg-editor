@@ -1322,10 +1322,10 @@ func _draw_gradient_stop_marker(center: Vector2, fill: Color, outline: Color) ->
 
 
 ## Every light's anchor dot (dim unless selected), gated on _pref_lights; the selected light
-## additionally gets full grab handles -- POINT: inner/outer radius rings; SUN: a direction arrow --
-## drawn only while LightTool is active (_light_edit), mirroring Mirror region's own resize handles
-## (its rectangle guide always draws when Mirror mode is on; the handles only while the tool is
-## active). A light with a target_layer shows a small "> Layer name" tag next to its dot.
+## additionally gets a direction arrow, drawn only while LightTool is active (_light_edit),
+## mirroring Mirror region's own resize handles (its rectangle guide always draws when Mirror mode
+## is on; the handles only while the tool is active). A light with a target_layer shows a small
+## "> Layer name" tag next to its dot.
 func _draw_light_handles() -> void:
 	if not _pref_lights:
 		return
@@ -1334,7 +1334,7 @@ func _draw_light_handles() -> void:
 		var anchor_screen := _world_screen(anchor)
 		var selected := light.id == _light_selected_id
 		var dot_color := ThemeProvider.COLOR_LIGHT_SELECTED if selected else ThemeProvider.COLOR_LIGHT_HANDLE
-		_draw_light_icon(anchor_screen, light.kind, dot_color)
+		_draw_light_icon(anchor_screen, dot_color)
 		if light.target_layer != -1:
 			var lyr := _doc.layers.get_layer(light.target_layer)
 			if lyr != null:
@@ -1344,31 +1344,22 @@ func _draw_light_handles() -> void:
 						HORIZONTAL_ALIGNMENT_LEFT, -1, 12, ThemeProvider.COLOR_TEXT)
 		if not (selected and _light_edit):
 			continue
-		if light.kind == LightData.Kind.POINT:
-			var unit := _base_cell_px * _zoom
-			draw_arc(anchor_screen, light.inner_radius * unit, 0.0, TAU, 32, ThemeProvider.COLOR_LIGHT_RING_INNER, 1.0)
-			draw_arc(anchor_screen, light.outer_radius * unit, 0.0, TAU, 32, ThemeProvider.COLOR_LIGHT_RING_OUTER, 1.0)
-		else:
-			var tip := anchor + Vector2.from_angle(light.direction) * Picker.SUN_ARROW_LEN_CELLS
-			var tip_screen := _world_screen(tip)
-			draw_line(anchor_screen, tip_screen, ThemeProvider.COLOR_LIGHT_SELECTED, 2.0)
-			_draw_arrowhead(tip_screen, (tip_screen - anchor_screen).normalized(), ThemeProvider.COLOR_LIGHT_SELECTED)
+		var tip := anchor + Vector2.from_angle(light.direction) * Picker.LIGHT_ARROW_LEN_CELLS
+		var tip_screen := _world_screen(tip)
+		draw_line(anchor_screen, tip_screen, ThemeProvider.COLOR_LIGHT_SELECTED, 2.0)
+		_draw_arrowhead(tip_screen, (tip_screen - anchor_screen).normalized(), ThemeProvider.COLOR_LIGHT_SELECTED)
 
 
-## A recognizable lamp icon at a light's anchor -- sun ray-burst (SUN) or dot+halo (POINT), the same
-## two shapes ToolButton.Glyph.LIGHT/LightsPanel._Row._draw_kind/LightKindPickerPopup already draw,
-## scaled up from their compact-UI size for on-canvas visibility. Replaces a bare draw_circle dot,
-## which read as just another vertex-like point rather than as a light.
-func _draw_light_icon(center: Vector2, kind: int, col: Color) -> void:
-	if kind == LightData.Kind.POINT:
-		draw_circle(center, LIGHT_ANCHOR_RADIUS * 0.7, col)
-		draw_arc(center, LIGHT_ANCHOR_RADIUS * 1.6, 0.0, TAU, 20, Color(col.r, col.g, col.b, col.a * 0.6), 1.5)
-	else:
-		draw_circle(center, LIGHT_ANCHOR_RADIUS * 0.9, col)
-		for i in 8:
-			var ang := float(i) * (PI / 4.0)
-			var dir := Vector2(cos(ang), sin(ang))
-			draw_line(center + dir * (LIGHT_ANCHOR_RADIUS * 1.3), center + dir * (LIGHT_ANCHOR_RADIUS * 2.0), col, 1.5)
+## A recognizable lamp icon at a light's anchor -- a sun ray-burst, the same shape
+## ToolButton.Glyph.LIGHT/LightsPanel._Row._draw_kind already draw, scaled up from their compact-UI
+## size for on-canvas visibility. Replaces a bare draw_circle dot, which read as just another
+## vertex-like point rather than as a light.
+func _draw_light_icon(center: Vector2, col: Color) -> void:
+	draw_circle(center, LIGHT_ANCHOR_RADIUS * 0.9, col)
+	for i in 8:
+		var ang := float(i) * (PI / 4.0)
+		var dir := Vector2(cos(ang), sin(ang))
+		draw_line(center + dir * (LIGHT_ANCHOR_RADIUS * 1.3), center + dir * (LIGHT_ANCHOR_RADIUS * 2.0), col, 1.5)
 
 
 func _draw_arrowhead(tip: Vector2, dir: Vector2, col: Color) -> void:

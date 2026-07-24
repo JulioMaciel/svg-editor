@@ -11,7 +11,6 @@ extends PanelContainer
 signal action_selected(btn: int)
 signal settings_requested
 signal add_options_requested(global_rect: Rect2)  ## right-click on Add -> open the shape picker
-signal light_options_requested(global_rect: Rect2)  ## right-click on Light -> open the kind picker
 signal center_view_pressed                        ## click on Center -> recenter camera on the artwork
 signal half_snap_toggled(on: bool)                ## Half-cell snap button toggled
 
@@ -76,8 +75,7 @@ func _ready() -> void:
 	_add(vb, Btn.PATTERN, ToolButton.Glyph.PATTERN, "Texture", PackedStringArray(["P"]), "Hand-painted texture (P) · pick a recipe in the Textures dock, then click a face to paint it tinted with the current color")
 	vb.add_child(HSeparator.new())
 	_add(vb, Btn.REFERENCE, ToolButton.Glyph.REFERENCE, "Ref", PackedStringArray(["R"]), "Reference image (R) · Ctrl+V to paste")
-	_add(vb, Btn.LIGHT, ToolButton.Glyph.LIGHT, "Light", PackedStringArray(["K"]), "Light (K) · click to drop a new light, right-click to pick Sun/Point · drag position/radius/direction handles on-canvas · middle-click a light for full properties")
-	(_buttons[Btn.LIGHT] as ToolButton).secondary_pressed.connect(func() -> void: light_options_requested.emit((_buttons[Btn.LIGHT] as ToolButton).get_global_rect()))
+	_add(vb, Btn.LIGHT, ToolButton.Glyph.LIGHT, "Light", PackedStringArray(["K"]), "Light (K) · click to drop a new directional light · drag its direction arrow on-canvas · middle-click a light for full properties")
 	vb.add_child(HSeparator.new())
 	var center_view := ToolButton.new()
 	center_view.setup(ToolButton.Glyph.CENTER_VIEW, "Center", PackedStringArray(),
@@ -135,12 +133,6 @@ func clear_active() -> void:
 func set_add_shape_glyph(shape_type: int) -> void:
 	if _buttons.has(Btn.ADD):
 		(_buttons[Btn.ADD] as ToolButton).set_shape_glyph(shape_type)
-
-
-## Morphs the Light button's glyph to the kind (LightData.Kind) the next click will place.
-func set_light_kind_glyph(kind: int) -> void:
-	if _buttons.has(Btn.LIGHT):
-		(_buttons[Btn.LIGHT] as ToolButton).set_light_kind_glyph(kind)
 
 
 ## Seeds the half-snap button's pressed state without emitting (shell calls this at startup, and

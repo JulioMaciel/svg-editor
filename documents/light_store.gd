@@ -1,6 +1,6 @@
 class_name LightStore
 extends RefCounted
-## Document-level list of Sun/Point lights (see CLAUDE.md "Lighting"). `_order` is just a stable
+## Document-level list of directional lights (see CLAUDE.md "Lighting"). `_order` is just a stable
 ## insertion/UI order — unlike LayerStore's z-order, it has no bake meaning: LightField blends
 ## every enabled light additively, order-independent.
 
@@ -9,13 +9,13 @@ var _order: Array[int] = []
 var _next_id: int = 0
 
 
-func add(kind: int, name: String = "") -> int:
+func add(name: String = "") -> int:
 	var id := _next_id
 	_next_id += 1
 	var display := name
 	if display.is_empty():
-		display = ("Sun %d" if kind == LightData.Kind.SUN else "Point Light %d") % (id + 1)
-	_lights[id] = LightData.new(id, display, kind)
+		display = "Directional Light %d" % (id + 1)
+	_lights[id] = LightData.new(id, display)
 	_order.append(id)
 	return id
 

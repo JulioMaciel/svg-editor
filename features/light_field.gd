@@ -8,24 +8,23 @@ extends RefCounted
 ## against the doc's own edges) is the one genuinely new primitive here — no raycast code existed
 ## anywhere in this codebase before this file. See .claude/docs/LIGHTING.md.
 
-## Extra length (grid cells) past the bake bbox diagonal a SUN light's occlusion ray extends beyond
-## — an honest finite proxy for "infinite distance" (nothing further out than the bake area itself
-## can possibly occlude a SUN ray anyway).
-const SUN_SHADOW_RAY_SLACK_CELLS := 4.0
+## Extra length (grid cells) past the bake bbox diagonal a light's occlusion ray extends beyond —
+## an honest finite proxy for "infinite distance" (nothing further out than the bake area itself
+## can possibly occlude a ray anyway).
+const SHADOW_RAY_SLACK_CELLS := 4.0
 
-## Soft warning threshold (total edge count across every polygon) past which a SUN light's
+## Soft warning threshold (total edge count across every polygon) past which a light's
 ## necessarily-unculled occlusion test may start to feel slow — logged, never silently truncated
 ## (dropping edges would produce wrong shadows, strictly worse than slow ones).
-const SUN_EDGE_WARN_THRESHOLD := 2000
+const EDGE_WARN_THRESHOLD := 2000
 
 
 ## Bakes every enabled light in `lights` into a `width`x`height` multiplier image: neutral white
 ## (1,1,1,1) wherever nothing reaches a texel, brighter/tinted where a light does, darker in shadow.
 ## `polygons`/`layer_ids` are FaceBoundarySampler.polygons(doc)/.layer_ids(doc) (same index order —
 ## already translated into this bake's local coordinate space, same as PolygonSdf.bake's own
-## `polygons` arg); `offset` is added to each POINT light's own (still doc-space) `position` to
-## match, mirroring the -Vector2(bounds.position) translation callers already compute via
-## ExportBounds.translate.
+## `polygons` arg). `offset` is unused by the light math itself (a directional light has no position
+## to translate) but kept for call-shape parity with PolygonSdf.bake's other callers.
 static func bake_multiplier(polygons: Array[PackedVector2Array], layer_ids: Array[int],
 		lights: Array[LightData], width: int, height: int, cell_size: float,
 		offset: Vector2 = Vector2.ZERO) -> Image:
@@ -53,18 +52,14 @@ static func bake_multiplier(polygons: Array[PackedVector2Array], layer_ids: Arra
 			edge_owner.append(pi)
 			edge_a.append(poly[i])
 			edge_b.append(poly[(i + 1) % n])
-	if edge_a.size() > SUN_EDGE_WARN_THRESHOLD:
+	if edge_a.size() > EDGE_WARN_THRESHOLD:
 		for l in enabled:
-			if l.kind == LightData.Kind.SUN and l.shadow_weight > 0.0:
-				DebugLog.line("[light_field] SUN occlusion testing %d edges, unculled -- may be slow" % edge_a.size())
+			if l.shadow_weight > 0.0:
+				DebugLog.line("[light_field] occlusion testing %d edges, unculled -- may be slow" % edge_a.size())
 				break
 
-	var light_edges: Array[PackedInt32Array] = []
-	for l in enabled:
-		light_edges.append(_candidate_edges(l, edge_a, edge_b, offset))
-
 	var bake_diag := Vector2(width, height) * cell_size
-	var sun_ray_len := bake_diag.length() + SUN_SHADOW_RAY_SLACK_CELLS
+	var ray_len := bake_diag.length() + SHADOW_RAY_SLACK_CELLS
 
 	for y in height:
 		for x in width:
@@ -76,27 +71,17 @@ static func bake_multiplier(polygons: Array[PackedVector2Array], layer_ids: Arra
 			var owner_idx := PolygonSdf.nearest_polygon_index(p, polygons)
 			var owner_layer := layer_ids[owner_idx]
 			var total := Color(0, 0, 0, 0)
-			for li in enabled.size():
-				var l := enabled[li]
+			for l in enabled:
 				if l.target_layer != -1 and owner_layer != l.target_layer:
 					continue
-				var f := 1.0
-				if l.kind == LightData.Kind.POINT:
-					var d := p.distance_to(l.position + offset)
-					if d > l.outer_radius:
-						continue
-					var span := maxf(l.outer_radius - l.inner_radius, 0.0001)
-					var t := clampf((d - l.inner_radius) / span, 0.0, 1.0)
-					f = 1.0 - smoothstep(0.0, 1.0, t)
 				var o := 1.0
 				if l.shadow_weight > 0.0:
-					var blocked := _blocked(p, owner_idx, l, edge_owner, edge_a, edge_b, light_edges[li], offset, sun_ray_len)
+					var blocked := _blocked(p, owner_idx, l, edge_owner, edge_a, edge_b, ray_len)
 					if blocked:
 						o = 1.0 - l.shadow_weight
-				var w := f * o
-				if w <= 0.0:
+				if o <= 0.0:
 					continue
-				total += (l.color * l.intensity - Color(1, 1, 1, 1)) * w
+				total += (l.color * l.intensity - Color(1, 1, 1, 1)) * o
 			var final := Color(1, 1, 1, 1) + total
 			final.r = clampf(final.r, 0.0, 2.0)
 			final.g = clampf(final.g, 0.0, 2.0)
@@ -124,50 +109,17 @@ static func apply_to_color_image(polygons: Array[PackedVector2Array], layer_ids:
 	return color_img
 
 
-## Is `p` blocked from `light` by some other face's boundary edge? SUN rays look backward from `p`
-## toward where the sun "is" (a finite `sun_ray_len` proxy for infinite distance); POINT rays go
-## straight to `light.position + offset`. A face never shadows itself (`owner_idx`'s own edges are
-## skipped — the ray starts strictly inside its own boundary, so testing against it would trivially
-## self-intersect at t≈0). Early-exits on the first hit — "is there any occluder" needs no nearest-
-## occluder bookkeeping.
+## Is `p` blocked from `light` by some other face's boundary edge? Rays look backward from `p`
+## toward where the light "is" (a finite `ray_len` proxy for infinite distance). A face never
+## shadows itself (`owner_idx`'s own edges are skipped — the ray starts strictly inside its own
+## boundary, so testing against it would trivially self-intersect at t≈0). Early-exits on the first
+## hit — "is there any occluder" needs no nearest-occluder bookkeeping.
 static func _blocked(p: Vector2, owner_idx: int, light: LightData, edge_owner: Array[int],
-		edge_a: Array[Vector2], edge_b: Array[Vector2], candidate_edges: PackedInt32Array,
-		offset: Vector2, sun_ray_len: float) -> bool:
-	var to: Vector2
-	if light.kind == LightData.Kind.SUN:
-		to = p - Vector2.from_angle(light.direction) * sun_ray_len
-	else:
-		to = light.position + offset
-	for ei in candidate_edges:
+		edge_a: Array[Vector2], edge_b: Array[Vector2], ray_len: float) -> bool:
+	var to := p - Vector2.from_angle(light.direction) * ray_len
+	for ei in edge_a.size():
 		if edge_owner[ei] == owner_idx:
 			continue
 		if Geometry2D.segment_intersects_segment(p, to, edge_a[ei], edge_b[ei]) != null:
 			return true
 	return false
-
-
-## Edge indices worth testing against `light`'s occlusion — a SUN has no radius to cull by (every
-## edge is a candidate); a POINT is bounding-box culled against its own outer_radius circle, so the
-## per-texel `_blocked` inner loop only ever walks edges that could plausibly matter for that light.
-static func _candidate_edges(light: LightData, edge_a: Array[Vector2], edge_b: Array[Vector2],
-		offset: Vector2) -> PackedInt32Array:
-	var idxs := PackedInt32Array()
-	if light.kind == LightData.Kind.SUN:
-		idxs.resize(edge_a.size())
-		for i in edge_a.size():
-			idxs[i] = i
-		return idxs
-	var center := light.position + offset
-	var r := light.outer_radius
-	for i in edge_a.size():
-		if _segment_bbox_intersects_circle_bbox(edge_a[i], edge_b[i], center, r):
-			idxs.append(i)
-	return idxs
-
-
-static func _segment_bbox_intersects_circle_bbox(a: Vector2, b: Vector2, center: Vector2, radius: float) -> bool:
-	var seg_min := Vector2(minf(a.x, b.x), minf(a.y, b.y))
-	var seg_max := Vector2(maxf(a.x, b.x), maxf(a.y, b.y))
-	var circ_min := center - Vector2(radius, radius)
-	var circ_max := center + Vector2(radius, radius)
-	return seg_min.x <= circ_max.x and seg_max.x >= circ_min.x and seg_min.y <= circ_max.y and seg_max.y >= circ_min.y
