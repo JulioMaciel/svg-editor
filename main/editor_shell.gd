@@ -442,13 +442,15 @@ func _build_draw_view() -> HBoxContainer:
 	var view_show_edges := Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_EDGES, SettingsKeys.DEFAULT_VIEW_SHOW_EDGES)
 	var view_show_vertices := Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_VERTICES, SettingsKeys.DEFAULT_VIEW_SHOW_VERTICES)
 	var view_show_curve_handles := Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_CURVE_HANDLES, SettingsKeys.DEFAULT_VIEW_SHOW_CURVE_HANDLES)
+	var view_show_lights := Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_LIGHTS, SettingsKeys.DEFAULT_VIEW_SHOW_LIGHTS)
 	_canvas.set_pref_grid(view_show_grid)
 	_canvas.set_pref_edges(view_show_edges)
 	_canvas.set_pref_vertices(view_show_vertices)
 	_canvas.set_pref_curve_handles(view_show_curve_handles)
+	_canvas.set_pref_lights(view_show_lights)
 
 	_view_options = ViewOptionsPanel.new()
-	_view_options.set_state(view_show_grid, view_show_edges, view_show_vertices, view_show_curve_handles, tile_grid_on)
+	_view_options.set_state(view_show_grid, view_show_edges, view_show_vertices, view_show_curve_handles, view_show_lights, tile_grid_on)
 	_view_options.option_toggled.connect(_on_view_option_toggled)
 	_view_options.tile_grid_scale_requested.connect(_open_tile_grid_popup)
 	_canvas_host.add_child(_view_options)
@@ -1076,6 +1078,7 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.VIEW_SHOW_VERTICES] = func() -> void: _toggle_view_pref(ViewOptionsPanel.Option.VERTICES)
 	d[ShortcutActions.VIEW_SHOW_EDGES] = func() -> void: _toggle_view_pref(ViewOptionsPanel.Option.EDGES)
 	d[ShortcutActions.VIEW_SHOW_CURVE_HANDLES] = func() -> void: _toggle_view_pref(ViewOptionsPanel.Option.CURVE_HANDLES)
+	d[ShortcutActions.VIEW_SHOW_LIGHTS] = func() -> void: _toggle_view_pref(ViewOptionsPanel.Option.LIGHTS)
 	d[ShortcutActions.GESTURE_CANCEL] = _on_escape
 	d[ShortcutActions.GESTURE_CONFIRM] = func() -> void: _tools.confirm_active()
 	d[ShortcutActions.NUDGE_LEFT] = func() -> void: _nudge(Vector2i(-1, 0))
@@ -1388,6 +1391,9 @@ func _on_view_option_toggled(option: int, on: bool) -> void:
 		ViewOptionsPanel.Option.CURVE_HANDLES:
 			Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_CURVE_HANDLES, on)
 			_canvas.set_pref_curve_handles(on)
+		ViewOptionsPanel.Option.LIGHTS:
+			Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_LIGHTS, on)
+			_canvas.set_pref_lights(on)
 		ViewOptionsPanel.Option.TILE_GRID:
 			Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_TILE_GRID_ENABLED, on)
 			_canvas.set_tile_grid(on, _canvas.tile_grid_scale())
@@ -1400,7 +1406,7 @@ func _on_view_option_toggled(option: int, on: bool) -> void:
 func _toggle_view_pref(option: int) -> void:
 	_on_view_option_toggled(option, not _current_view_pref(option))
 	_view_options.set_state(_canvas.is_pref_grid(), _canvas.is_pref_edges(),
-		_canvas.is_pref_vertices(), _canvas.is_pref_curve_handles(), _canvas.is_tile_grid())
+		_canvas.is_pref_vertices(), _canvas.is_pref_curve_handles(), _canvas.is_pref_lights(), _canvas.is_tile_grid())
 
 
 func _current_view_pref(option: int) -> bool:
@@ -1409,6 +1415,7 @@ func _current_view_pref(option: int) -> bool:
 		ViewOptionsPanel.Option.EDGES: return _canvas.is_pref_edges()
 		ViewOptionsPanel.Option.VERTICES: return _canvas.is_pref_vertices()
 		ViewOptionsPanel.Option.CURVE_HANDLES: return _canvas.is_pref_curve_handles()
+		ViewOptionsPanel.Option.LIGHTS: return _canvas.is_pref_lights()
 		ViewOptionsPanel.Option.TILE_GRID: return _canvas.is_tile_grid()
 	return false
 

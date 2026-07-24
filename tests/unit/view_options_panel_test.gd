@@ -7,12 +7,13 @@ func test_set_state_seeds_without_emitting() -> void:
 	_mount(p)
 	var got: Array[int] = []
 	p.option_toggled.connect(func(opt: int, _on: bool) -> void: got.append(opt))
-	p.set_state(false, true, true, false, true)
+	p.set_state(false, true, true, false, false, true)
 	assert_empty(got)
 	assert_false(p.button_for(ViewOptionsPanel.Option.GRID).button_pressed)
 	assert_true(p.button_for(ViewOptionsPanel.Option.EDGES).button_pressed)
 	assert_true(p.button_for(ViewOptionsPanel.Option.VERTICES).button_pressed)
 	assert_false(p.button_for(ViewOptionsPanel.Option.CURVE_HANDLES).button_pressed)
+	assert_false(p.button_for(ViewOptionsPanel.Option.LIGHTS).button_pressed)
 	assert_true(p.button_for(ViewOptionsPanel.Option.TILE_GRID).button_pressed)
 
 
@@ -46,6 +47,16 @@ func test_toggling_a_button_relays_option_toggled() -> void:
 	assert_eq(got, [[ViewOptionsPanel.Option.VERTICES, true]])
 	p.button_for(ViewOptionsPanel.Option.VERTICES).button_pressed = false
 	assert_eq(got, [[ViewOptionsPanel.Option.VERTICES, true], [ViewOptionsPanel.Option.VERTICES, false]])
+
+
+func test_lights_button_toggling_relays_option_toggled() -> void:
+	var p := ViewOptionsPanel.new()
+	_mount(p)
+	var got: Array = []
+	p.option_toggled.connect(func(opt: int, on: bool) -> void: got.append([opt, on]))
+	p.button_for(ViewOptionsPanel.Option.LIGHTS).button_pressed = true
+	p.button_for(ViewOptionsPanel.Option.LIGHTS).button_pressed = false
+	assert_eq(got, [[ViewOptionsPanel.Option.LIGHTS, true], [ViewOptionsPanel.Option.LIGHTS, false]])
 
 
 func test_tile_grid_toggling_relays_option_toggled() -> void:

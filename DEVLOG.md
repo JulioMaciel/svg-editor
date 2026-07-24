@@ -5,6 +5,70 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-24 — Lighting: authoring-time Sun/Point lights baked into the exported atlas
+
+New feature, landed as six milestone commits. Full design/file-map in `.claude/docs/LIGHTING.md`;
+summary here of what shipped and the key decisions made along the way (see that doc for the "why").
+
+Not a game-runtime light — a document-level list of Sun (directional, uniform) and Point (positioned,
+inner/outer-radius falloff, optional per-layer scoping via `target_layer`) lights, each with a
+`shadow_weight` blending real per-texel occlusion shadows in. The combined falloff+shadow result is
+multiplied directly into the exported atlas's existing color channel at export time — no new atlas
+channel/page, no game-side shader changes, matching "never runs at game runtime" exactly.
+
+Three explicit design decisions replaced the original ask's "paint into a linked layer how much
+light affects" framing, confirmed with the user up front since research found no raster-paint
+precedent anywhere in this codebase (everything paintable here is parametric — gradient stops,
+node-graph recipes):
+
+1. **Analytic radius/falloff handles, not a raster brush.** Draggable inner/outer radius rings
+   (`LightTool`, on-canvas) instead of a freehand mask — reuses the `FaceGradient`-handle-drag idiom,
+   no new brush/stroke/undo-per-stroke subsystem.
+2. **True per-texel occlusion**, not a fake/uniform darken — `LightField._blocked` does a genuine
+   segment-intersection raycast (`Geometry2D.segment_intersects_segment`) against the doc's own
+   edges, the first raycast/occlusion code this codebase has ever had.
+3. **"Paint into a linked layer" → `target_layer`** — a point light's contribution is masked to
+   faces on one layer by id, reusing the existing layer-tag model rather than inventing a paintable
+   layer type (`LayerStore` owns zero pixel data, by design, everywhere else in this codebase).
+
+New files: `documents/light_data.gd`/`light_store.gd` (`AssetDocument.lights`, FORMAT_VERSION 25),
+`features/light_field.gd` (the pure bake math — falloff blend + occlusion, sibling to `PolygonSdf`),
+`features/light_tool.gd` + `features/light_edit_session.gd` (selection/drag + popup-driven live
+preview/commit/cancel, mirrors `RecolorSession`/`GradientEditSession`), `ui/lights_panel.gd` +
+`ui/light_edit_popup.gd` (dock + full property editor, one aggregate-Dictionary signal shape rather
+than `ColorEditPopup`'s per-field style, since this popup has exactly one consumer).
+
+- `main/atlas_export_coordinator.gd` gained a 3-line insertion (`LightField.apply_to_color_image`)
+  between `PolygonSdf.bake_color` and packing — `AtlasPacker`/`AtlasWriter`/`AtlasManifest` (v4)
+  untouched.
+- `GamePreviewRenderer` bakes a third `light_texture` alongside `sdf_texture`/`color_texture` inside
+  the existing `crisp_edges` branch; `CRISP_EDGE_SHADER_SRC` (Preview-dock-only) multiplies it in.
+  The game-facing `CRISP_EDGE_ATLAS_SHADER_SRC` is untouched — lighting is already permanently baked
+  into `color_img` by export time, so there's no separate light atlas to ship.
+- New `ToolContext.live_preview_requested` signal — a cheap live-drag hook (calls only
+  `_request_preview()`, skipping the shell's full `model_changed` refresh bundle) so dragging a
+  light's handles shows the lit result in the Preview dock on the same 0.25s debounce every other
+  live edit already rides. `LightTool.on_dragged` is the sole emitter for v1.
+- Two real bugs caught by tests during the build, not by the tests being wrong: (1) `LightTool`'s
+  first-draft local `enum{NONE,MOVE,...}` renumbered differently than `Picker.LightHandle`'s explicit
+  values, so a returned handle silently matched the wrong `match` arm — fixed by having `LightTool`
+  use `Picker.LightHandle` directly. (2) `LightField`'s multiplier image was baked into
+  `FORMAT_RGBA8` (8-bit), which silently clamps/quantizes the >1.0 brighten headroom a bright light
+  legitimately encodes — switched to `FORMAT_RGBAF`.
+- v1 scope, disclosed not hidden: live lit preview requires Crisp mode on; shadows are a single
+  hard line-of-sight test blended by `shadow_weight`, not multi-sample soft shadows; no light-count
+  cap.
+
+Tests: `light_data_test.gd`, `light_store_test.gd`, `light_field_test.gd` (the real math — falloff,
+target_layer filtering, occlusion, shadow_weight blending, SUN vs POINT), `light_tool_test.gd`,
+`light_edit_session_test.gd`, `light_edit_popup_test.gd`, `lights_panel_test.gd`, plus extensions to
+`asset_document_test.gd`, `face_boundary_sampler_test.gd`, `topology_ops_test.gd` (a deleted
+layer's dangling `target_layer` reverts to -1), `picker_test.gd`, `canvas_view_test.gd`,
+`tool_controller_test.gd`, `toolbar_test.gd`, `tool_context_test.gd`, `game_preview_renderer_test.gd`,
+`preview_panel_test.gd`, `preview_dock_test.gd`, `view_options_panel_test.gd`.
+
+---
+
 ## 2026-07-24 — Universal copy & paste: shape selections + whole layers, same-doc duplicate or cross-asset paste
 
 New `features/clipboard_ops.gd` (`ClipboardOps`) — Ctrl+C/Ctrl+V for shapes now, alongside the
