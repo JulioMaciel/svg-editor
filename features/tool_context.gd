@@ -7,6 +7,13 @@ extends RefCounted
 ## knowing about UI.
 
 signal model_changed
+## A cheaper live-drag signal than model_changed -- skips the shell's full layers-panel-rebuild +
+## dirty-mark + status-refresh bundle, triggering only a re-render of the Preview dock (see
+## GamePreviewRenderer's own DEBOUNCE_SEC, which does the actual burst-collapsing). LightTool's
+## on_dragged is the sole emitter for v1 -- other live-drag tools (PaintTool's gradient handle,
+## MirrorRegionTool) deliberately don't emit this, same reasoning MirrorRegionTool._apply_live's own
+## doc comment already gives for skipping a full rebuild on every drag tick.
+signal live_preview_requested
 
 var doc: AssetDocument
 var selection: SelectionModel

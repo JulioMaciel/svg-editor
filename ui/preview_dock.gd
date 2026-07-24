@@ -18,7 +18,7 @@ var _rows_container := VBoxContainer.new()
 var _scroll := ScrollContainer.new()
 var _add_btn := Button.new()
 var _rows: Array[PreviewPanel] = []
-var _tex_by_scale: Dictionary[int, Dictionary] = {}  # scale -> {tex, frame_px, sdf_tex, color_tex}
+var _tex_by_scale: Dictionary[int, Dictionary] = {}  # scale -> {tex, frame_px, sdf_tex, color_tex, light_tex}
 var _nearest_filter := false
 
 
@@ -54,12 +54,13 @@ func set_states(states: Array[Dictionary], frame_cells: int = PreviewDefaults.DE
 
 ## Forwards a freshly rendered frame (rendered at `scale`) to every row currently picking that
 ## scale, and caches it so a row switching to `scale` later shows it without waiting on a render.
-## `sdf_tex`/`color_tex` are null unless the Crisp toggle is on (see GamePreviewRenderer.rendered).
-func set_texture_for_scale(scale: int, tex: ImageTexture, frame_px: int, sdf_tex: ImageTexture = null, color_tex: ImageTexture = null) -> void:
-	_tex_by_scale[scale] = {"tex": tex, "frame_px": frame_px, "sdf_tex": sdf_tex, "color_tex": color_tex}
+## `sdf_tex`/`color_tex`/`light_tex` are null unless the Crisp toggle is on (see
+## GamePreviewRenderer.rendered).
+func set_texture_for_scale(scale: int, tex: ImageTexture, frame_px: int, sdf_tex: ImageTexture = null, color_tex: ImageTexture = null, light_tex: ImageTexture = null) -> void:
+	_tex_by_scale[scale] = {"tex": tex, "frame_px": frame_px, "sdf_tex": sdf_tex, "color_tex": color_tex, "light_tex": light_tex}
 	for row in _rows:
 		if row.get_render_scale() == scale:
-			row.set_texture(tex, frame_px, sdf_tex, color_tex)
+			row.set_texture(tex, frame_px, sdf_tex, color_tex, light_tex)
 
 
 ## The distinct render-resolution scales any open row currently needs — the shell renders one
@@ -104,7 +105,7 @@ func set_nearest_filter(on: bool) -> void:
 func _refresh_row_texture(row: PreviewPanel) -> void:
 	var cached: Dictionary = _tex_by_scale.get(row.get_render_scale(), {})
 	if not cached.is_empty():
-		row.set_texture(cached["tex"], cached["frame_px"], cached.get("sdf_tex"), cached.get("color_tex"))
+		row.set_texture(cached["tex"], cached["frame_px"], cached.get("sdf_tex"), cached.get("color_tex"), cached.get("light_tex"))
 
 
 func _on_add_pressed() -> void:

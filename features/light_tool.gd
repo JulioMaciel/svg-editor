@@ -87,6 +87,7 @@ func on_dragged(_cell: Vector2i) -> void:
 			if delta.length_squared() > 0.0001:
 				l.direction = delta.angle()
 	ctx.emit_live_change()
+	ctx.live_preview_requested.emit()
 
 
 func on_released(_cell: Vector2i) -> void:

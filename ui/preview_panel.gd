@@ -167,11 +167,12 @@ func _on_resolution_id_pressed(id: int) -> void:
 
 ## Assigns the latest game-faithful render at its native frame size (px) and repaints the grid.
 ## PreviewDock only calls this when `frame_px`'s render was made at this row's current scale.
-## `sdf_tex`/`color_tex` (both null unless the Crisp toggle is on) are reconstructed into a crisp
-## edge live, at whatever zoom this row is actually drawn at — see _TiledPreview._update_material.
-func set_texture(tex: ImageTexture, frame_px: int, sdf_tex: ImageTexture = null, color_tex: ImageTexture = null) -> void:
+## `sdf_tex`/`color_tex`/`light_tex` (all null unless the Crisp toggle is on) are reconstructed into
+## a crisp, lit edge live, at whatever zoom this row is actually drawn at — see
+## _TiledPreview._update_material.
+func set_texture(tex: ImageTexture, frame_px: int, sdf_tex: ImageTexture = null, color_tex: ImageTexture = null, light_tex: ImageTexture = null) -> void:
 	_frame_px = frame_px
-	_tiled.set_texture(tex, frame_px, sdf_tex, color_tex)
+	_tiled.set_texture(tex, frame_px, sdf_tex, color_tex, light_tex)
 	_update_label()
 
 
@@ -263,16 +264,18 @@ class _TiledPreview extends Control:
 	var _tex: ImageTexture
 	var _sdf_tex: ImageTexture
 	var _color_tex: ImageTexture
+	var _light_tex: ImageTexture
 	var _frame_px := 0
 	var _zoom := 1
 	var _rings := 0
 	var _sdf_mat: ShaderMaterial
 
-	func set_texture(tex: ImageTexture, frame_px: int, sdf_tex: ImageTexture = null, color_tex: ImageTexture = null) -> void:
+	func set_texture(tex: ImageTexture, frame_px: int, sdf_tex: ImageTexture = null, color_tex: ImageTexture = null, light_tex: ImageTexture = null) -> void:
 		_tex = tex
 		_frame_px = frame_px
 		_sdf_tex = sdf_tex
 		_color_tex = color_tex
+		_light_tex = light_tex
 		_update_material()
 		_resize()
 		queue_redraw()
@@ -288,6 +291,7 @@ class _TiledPreview extends Control:
 			_sdf_mat.shader = shader
 		_sdf_mat.set_shader_parameter("sdf_tex", _sdf_tex)
 		_sdf_mat.set_shader_parameter("color_tex", _color_tex)
+		_sdf_mat.set_shader_parameter("light_tex", _light_tex)
 		_sdf_mat.set_shader_parameter("spread_cells", GamePreviewRenderer.SDF_SPREAD_CELLS)
 		material = _sdf_mat
 

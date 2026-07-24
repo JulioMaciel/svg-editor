@@ -748,6 +748,7 @@ func _setup_tools() -> void:
 	_toolbar.set_half_snap_pressed(_ctx.vertex_half_snap)
 	_ctx.gradient_kind = Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_GRADIENT_KIND, FaceGradient.Kind.LINEAR)
 	_ctx.model_changed.connect(_after_model_change)
+	_ctx.live_preview_requested.connect(_request_preview)
 	_recolor = RecolorSession.new(_ctx)
 	_gradient_edit = GradientEditSession.new(_ctx)
 	_light_edit = LightEditSession.new(_ctx)
@@ -837,8 +838,8 @@ func _request_preview() -> void:
 	_preview_renderer.request(_doc, _tex_ws.library, _preview.get_render_scales(), _preview_crisp)
 
 
-func _on_preview_rendered(scale: int, tex: ImageTexture, sdf_tex: ImageTexture, color_tex: ImageTexture) -> void:
-	_preview.set_texture_for_scale(scale, tex, tex.get_width(), sdf_tex, color_tex)
+func _on_preview_rendered(scale: int, tex: ImageTexture, sdf_tex: ImageTexture, color_tex: ImageTexture, light_tex: ImageTexture) -> void:
+	_preview.set_texture_for_scale(scale, tex, tex.get_width(), sdf_tex, color_tex, light_tex)
 
 
 func _on_preview_states_changed(states: Array[Dictionary]) -> void:

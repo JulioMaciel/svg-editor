@@ -41,7 +41,7 @@ func test_empty_library_renders_synchronously_at_native_frame_size() -> void:
 	var renderer: GamePreviewRenderer = _mount(GamePreviewRenderer.new())
 	var doc := _square_doc()
 	var got: Array = []
-	renderer.rendered.connect(func(s: int, t: ImageTexture, _sdf: ImageTexture, _c: ImageTexture) -> void: got.append([s, t]))
+	renderer.rendered.connect(func(s: int, t: ImageTexture, _sdf: ImageTexture, _c: ImageTexture, _l: ImageTexture) -> void: got.append([s, t]))
 	await renderer._render(doc, TextureLibrary.new())
 	assert_size(got, 1)
 	assert_eq(got[0][0], 1)
@@ -57,7 +57,7 @@ func test_render_at_higher_scale_rerasterizes_at_that_many_times_the_native_fram
 	var renderer: GamePreviewRenderer = _mount(GamePreviewRenderer.new())
 	var doc := _square_doc()
 	var got: Array = []
-	renderer.rendered.connect(func(s: int, t: ImageTexture, _sdf: ImageTexture, _c: ImageTexture) -> void: got.append([s, t]))
+	renderer.rendered.connect(func(s: int, t: ImageTexture, _sdf: ImageTexture, _c: ImageTexture, _l: ImageTexture) -> void: got.append([s, t]))
 	await renderer._render(doc, TextureLibrary.new(), 4)
 	assert_size(got, 1)
 	assert_eq(got[0][0], 4)
@@ -71,7 +71,7 @@ func test_render_skipped_when_content_hash_unchanged() -> void:
 	var doc := _square_doc()
 	var library := TextureLibrary.new()
 	var got: Array = []
-	renderer.rendered.connect(func(_s: int, t: ImageTexture, _sdf: ImageTexture, _c: ImageTexture) -> void: got.append(t))
+	renderer.rendered.connect(func(_s: int, t: ImageTexture, _sdf: ImageTexture, _c: ImageTexture, _l: ImageTexture) -> void: got.append(t))
 	await renderer._render(doc, library)
 	await renderer._render(doc, library)
 	assert_size(got, 1)
@@ -82,7 +82,7 @@ func test_render_at_different_scale_is_not_skipped_by_other_scales_cache() -> vo
 	var doc := _square_doc()
 	var library := TextureLibrary.new()
 	var got: Array = []
-	renderer.rendered.connect(func(s: int, _t: ImageTexture, _sdf: ImageTexture, _c: ImageTexture) -> void: got.append(s))
+	renderer.rendered.connect(func(s: int, _t: ImageTexture, _sdf: ImageTexture, _c: ImageTexture, _l: ImageTexture) -> void: got.append(s))
 	await renderer._render(doc, library, 1)
 	await renderer._render(doc, library, 2)
 	assert_eq(got, [1, 2])
@@ -100,7 +100,7 @@ func test_render_runs_again_after_document_changes() -> void:
 	var doc := _square_doc()
 	var library := TextureLibrary.new()
 	var got: Array = []
-	renderer.rendered.connect(func(_s: int, t: ImageTexture, _sdf: ImageTexture, _c: ImageTexture) -> void: got.append(t))
+	renderer.rendered.connect(func(_s: int, t: ImageTexture, _sdf: ImageTexture, _c: ImageTexture, _l: ImageTexture) -> void: got.append(t))
 	await renderer._render(doc, library)
 	doc.px_per_cell = 20
 	await renderer._render(doc, library)
@@ -111,7 +111,7 @@ func test_crisp_edges_off_emits_null_sdf_and_color_textures() -> void:
 	var renderer: GamePreviewRenderer = _mount(GamePreviewRenderer.new())
 	var doc := _square_doc()
 	var got: Array = []
-	renderer.rendered.connect(func(_s: int, _t: ImageTexture, sdf: ImageTexture, c: ImageTexture) -> void: got.append([sdf, c]))
+	renderer.rendered.connect(func(_s: int, _t: ImageTexture, sdf: ImageTexture, c: ImageTexture, _l: ImageTexture) -> void: got.append([sdf, c]))
 	await renderer._render(doc, TextureLibrary.new(), 1, false)
 	assert_size(got, 1)
 	assert_null(got[0][0])
@@ -124,7 +124,7 @@ func test_crisp_edges_on_emits_sdf_and_color_textures_at_supersampled_cell_resol
 	var renderer: GamePreviewRenderer = _mount(GamePreviewRenderer.new())
 	var doc := _square_doc()
 	var got: Array = []
-	renderer.rendered.connect(func(_s: int, _t: ImageTexture, sdf: ImageTexture, c: ImageTexture) -> void: got.append([sdf, c]))
+	renderer.rendered.connect(func(_s: int, _t: ImageTexture, sdf: ImageTexture, c: ImageTexture, _l: ImageTexture) -> void: got.append([sdf, c]))
 	await renderer._render(doc, TextureLibrary.new(), 1, true)
 	assert_size(got, 1)
 	var sdf_tex: ImageTexture = got[0][0]
@@ -148,7 +148,7 @@ func test_crisp_edges_on_at_higher_scale_still_bakes_independent_of_preview_scal
 	var renderer: GamePreviewRenderer = _mount(GamePreviewRenderer.new())
 	var doc := _square_doc()
 	var got: Array = []
-	renderer.rendered.connect(func(_s: int, _t: ImageTexture, sdf: ImageTexture, c: ImageTexture) -> void: got.append([sdf, c]))
+	renderer.rendered.connect(func(_s: int, _t: ImageTexture, sdf: ImageTexture, c: ImageTexture, _l: ImageTexture) -> void: got.append([sdf, c]))
 	await renderer._render(doc, TextureLibrary.new(), 4, true)
 	assert_size(got, 1)
 	var sdf_tex: ImageTexture = got[0][0]
@@ -187,12 +187,60 @@ func test_sdf_bake_dims_non_square_shares_cell_size_from_longest_side() -> void:
 	assert_eq(int(dims["bake_h"]), 4 * GamePreviewRenderer.SDF_BAKE_SUPERSAMPLE)
 
 
+func test_crisp_edges_off_emits_null_light_texture_too() -> void:
+	var renderer: GamePreviewRenderer = _mount(GamePreviewRenderer.new())
+	var doc := _square_doc()
+	var got: Array = []
+	renderer.rendered.connect(func(_s: int, _t: ImageTexture, _sdf: ImageTexture, _c: ImageTexture, light: ImageTexture) -> void: got.append(light))
+	await renderer._render(doc, TextureLibrary.new(), 1, false)
+	assert_size(got, 1)
+	assert_null(got[0])
+
+
+## light_texture bakes at the same resolution as sdf/color (LightField.bake_multiplier shares the
+## exact bake_w/bake_h/cell_size grid) -- an empty doc.lights is a free no-op, so this only checks
+## dimensions; the next test checks a real light actually shows up in the pixels.
+func test_crisp_edges_on_emits_light_texture_at_same_resolution_as_sdf_and_color() -> void:
+	var renderer: GamePreviewRenderer = _mount(GamePreviewRenderer.new())
+	var doc := _square_doc()
+	var got: Array = []
+	renderer.rendered.connect(func(_s: int, _t: ImageTexture, _sdf: ImageTexture, _c: ImageTexture, light: ImageTexture) -> void: got.append(light))
+	await renderer._render(doc, TextureLibrary.new(), 1, true)
+	assert_size(got, 1)
+	var light_tex: ImageTexture = got[0]
+	assert_not_null(light_tex)
+	var expected := 4 * GamePreviewRenderer.SDF_BAKE_SUPERSAMPLE
+	assert_eq(light_tex.get_width(), expected)
+	assert_eq(light_tex.get_height(), expected)
+
+
+func test_crisp_edges_on_light_texture_reflects_doc_lights() -> void:
+	var renderer: GamePreviewRenderer = _mount(GamePreviewRenderer.new())
+	var doc := _square_doc()
+	var lid := doc.lights.add(LightData.Kind.POINT)
+	var l := doc.lights.get_light(lid)
+	l.position = Vector2(1, 1)  # near the RED triangle's own interior
+	l.inner_radius = 0.0
+	l.outer_radius = 100.0
+	l.intensity = 2.0
+	l.shadow_weight = 0.0
+	var got: Array = []
+	renderer.rendered.connect(func(_s: int, _t: ImageTexture, _sdf: ImageTexture, _c: ImageTexture, light: ImageTexture) -> void: got.append(light))
+	await renderer._render(doc, TextureLibrary.new(), 1, true)
+	assert_size(got, 1)
+	var light_tex: ImageTexture = got[0]
+	# Same texel (8,2) the sdf/color test above already establishes samples comfortably inside the
+	# face -- close to the light (1,1) at this huge outer_radius, so it should read brighter than
+	# neutral (1.0).
+	assert_gt(light_tex.get_image().get_pixel(8, 2).r, 1.0)
+
+
 func test_crisp_edges_bake_resolution_caps_for_a_large_canvas() -> void:
 	var renderer: GamePreviewRenderer = _mount(GamePreviewRenderer.new())
 	var doc := _square_doc()
 	doc.tile_period = 64  # * SDF_BAKE_SUPERSAMPLE(8) = 512, past SDF_BAKE_MAX_CELLS(256)
 	var got: Array = []
-	renderer.rendered.connect(func(_s: int, _t: ImageTexture, sdf: ImageTexture, _c: ImageTexture) -> void: got.append(sdf))
+	renderer.rendered.connect(func(_s: int, _t: ImageTexture, sdf: ImageTexture, _c: ImageTexture, _l: ImageTexture) -> void: got.append(sdf))
 	await renderer._render(doc, TextureLibrary.new(), 1, true)
 	assert_size(got, 1)
 	var sdf_tex: ImageTexture = got[0]
@@ -212,7 +260,7 @@ func test_freeform_doc_renders_at_bbox_frame_size() -> void:
 	var v3 := doc.vertices.add(Vector2i(6, 2))
 	doc.faces.add(PackedInt32Array([v1, v2, v3]), layer, Color.RED)
 	var got: Array = []
-	renderer.rendered.connect(func(s: int, t: ImageTexture, _sdf: ImageTexture, _c: ImageTexture) -> void: got.append([s, t]))
+	renderer.rendered.connect(func(s: int, t: ImageTexture, _sdf: ImageTexture, _c: ImageTexture, _l: ImageTexture) -> void: got.append([s, t]))
 	await renderer._render(doc, TextureLibrary.new())
 	assert_size(got, 1)
 	var tex: ImageTexture = got[0][1]
@@ -233,7 +281,7 @@ func test_crisp_edges_on_freeform_non_square_bbox_bakes_independent_wh() -> void
 	var v3 := doc.vertices.add(Vector2i(6, 2))
 	doc.faces.add(PackedInt32Array([v1, v2, v3]), layer, Color.RED)
 	var got: Array = []
-	renderer.rendered.connect(func(_s: int, _t: ImageTexture, sdf: ImageTexture, c: ImageTexture) -> void: got.append([sdf, c]))
+	renderer.rendered.connect(func(_s: int, _t: ImageTexture, sdf: ImageTexture, c: ImageTexture, _l: ImageTexture) -> void: got.append([sdf, c]))
 	await renderer._render(doc, TextureLibrary.new(), 1, true)
 	assert_size(got, 1)
 	var sdf_tex: ImageTexture = got[0][0]
