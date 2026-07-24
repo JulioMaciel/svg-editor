@@ -30,6 +30,8 @@ const MIDDLE_CLICK_MOVE_TOL := 4.0  # px moved during a middle-button press befo
 const HOVER_EDGE_WIDTH := 6.0  # floor for a hovered edge's on-screen width — markedly thicker than its own stroke width
 const TILING_GHOST_ALPHA := 0.28  # opacity of the 8 wrapped tile copies in seamless-tiling preview
 const MIRROR_SLAVE_DIM := 0.45  # alpha multiplier for Mirror mode's read-only regenerated half
+const LIGHT_ANCHOR_RADIUS := 5.0
+const LIGHT_PICK_TOL := 12.0  # a little more forgiving than PICK_TOL -- rings/arrow tip are otherwise fiddly to land a click on
 
 var _doc: AssetDocument
 var _selection: SelectionModel
@@ -113,6 +115,13 @@ var _pref_grid := true
 var _pref_edges := true
 var _pref_curve_handles := true
 var _pref_vertices := false  # AND-gated with the tool-driven _show_vertices above
+var _pref_lights := true
+
+# Light overlay: every light's anchor dot always draws (gated by _pref_lights); the selected one
+# additionally gets full grab handles while LightTool is active (_light_edit) — mirrors Mirror
+# region's own "guide always visible, resize handles only while the tool is active" split.
+var _light_edit := false
+var _light_selected_id := -1
 
 
 func _ready() -> void:
@@ -345,6 +354,30 @@ func pick_gradient_axis_at_cursor(face_id: int) -> Dictionary:
 	return Picker.gradient_axis_hit(_doc, _cursor_screen, _pan, _zoom, _base_cell_px, GRADIENT_PICK_TOL, face_id)
 
 
+## Nearest light (any kind) whose anchor dot is under the last cursor position, or -1.
+func pick_light_anchor_at_cursor() -> int:
+	if _doc == null:
+		return -1
+	return Picker.nearest_light_anchor(_doc, _doc.lights.list(), _cursor_screen, _pan, _zoom, _base_cell_px, LIGHT_PICK_TOL)
+
+
+## Hit-tests the last cursor position against `light_id`'s own handles only. Returns
+## Picker.LightHandle.* (NONE if none in range, or the light doesn't exist).
+func pick_light_handle_at_cursor(light_id: int) -> int:
+	if _doc == null:
+		return Picker.LightHandle.NONE
+	var l := _doc.lights.get_light(light_id)
+	if l == null:
+		return Picker.LightHandle.NONE
+	return Picker.nearest_light_handle(_doc, l, _cursor_screen, _pan, _zoom, _base_cell_px, LIGHT_PICK_TOL)
+
+
+## Whatever light (if any) is directly under the last cursor position — the middle-click popup
+## trigger's hit-test (see editor_shell._on_canvas_middle_clicked).
+func pick_light_at_cursor() -> Dictionary:
+	return {"light_id": pick_light_anchor_at_cursor()}
+
+
 ## Test seam: position the cursor (screen px) so pick_at_cursor* can be driven headlessly.
 func set_cursor_for_test(screen: Vector2) -> void:
 	_cursor_screen = screen
@@ -531,6 +564,41 @@ func clear_gradient_handles() -> void:
 ## Test seam: which face (if any) currently has its gradient handles shown.
 func gradient_handle_face_id() -> int:
 	return _gradient_handle_face_id
+
+
+## Whether the selected light's full grab handles (rings/arrow) are drawn (LightTool active).
+func set_light_edit(on: bool) -> void:
+	if on == _light_edit:
+		return
+	_light_edit = on
+	queue_redraw()
+
+
+func is_light_edit() -> bool:
+	return _light_edit
+
+
+## Which light (if any) currently shows full handles / is highlighted as selected. -1: none.
+func set_light_selection(id: int) -> void:
+	if id == _light_selected_id:
+		return
+	_light_selected_id = id
+	queue_redraw()
+
+
+func light_selected_id() -> int:
+	return _light_selected_id
+
+
+func set_pref_lights(on: bool) -> void:
+	if on == _pref_lights:
+		return
+	_pref_lights = on
+	queue_redraw()
+
+
+func is_pref_lights() -> bool:
+	return _pref_lights
 
 
 ## Whether vertex handles are drawn (hidden in Face mode to reduce clutter).
@@ -865,6 +933,7 @@ func _draw() -> void:
 	_draw_vertices()
 	_draw_curve_handles()
 	_draw_gradient_handles()
+	_draw_light_handles()
 	_draw_insert_preview()
 	_draw_shape_preview()
 	_draw_fill_preview()
@@ -1186,6 +1255,47 @@ func _draw_gradient_stop_marker(center: Vector2, fill: Color, outline: Color) ->
 	var closed := pts.duplicate()
 	closed.append(pts[0])
 	draw_polyline(closed, outline, 2.0)
+
+
+## Every light's anchor dot (dim unless selected), gated on _pref_lights; the selected light
+## additionally gets full grab handles -- POINT: inner/outer radius rings; SUN: a direction arrow --
+## drawn only while LightTool is active (_light_edit), mirroring Mirror region's own resize handles
+## (its rectangle guide always draws when Mirror mode is on; the handles only while the tool is
+## active). A light with a target_layer shows a small "> Layer name" tag next to its dot.
+func _draw_light_handles() -> void:
+	if not _pref_lights:
+		return
+	for light in _doc.lights.list():
+		var anchor := Picker.light_anchor(_doc, light)
+		var anchor_screen := _world_screen(anchor)
+		var selected := light.id == _light_selected_id
+		var dot_color := ThemeProvider.COLOR_LIGHT_SELECTED if selected else ThemeProvider.COLOR_LIGHT_HANDLE
+		draw_circle(anchor_screen, LIGHT_ANCHOR_RADIUS, dot_color)
+		if light.target_layer != -1:
+			var lyr := _doc.layers.get_layer(light.target_layer)
+			if lyr != null:
+				var font := get_theme_default_font()
+				if font != null:
+					draw_string(font, anchor_screen + Vector2(9.0, -8.0), "› %s" % lyr.name,
+						HORIZONTAL_ALIGNMENT_LEFT, -1, 12, ThemeProvider.COLOR_TEXT)
+		if not (selected and _light_edit):
+			continue
+		if light.kind == LightData.Kind.POINT:
+			var unit := _base_cell_px * _zoom
+			draw_arc(anchor_screen, light.inner_radius * unit, 0.0, TAU, 32, ThemeProvider.COLOR_LIGHT_RING_INNER, 1.0)
+			draw_arc(anchor_screen, light.outer_radius * unit, 0.0, TAU, 32, ThemeProvider.COLOR_LIGHT_RING_OUTER, 1.0)
+		else:
+			var tip := anchor + Vector2.from_angle(light.direction) * Picker.SUN_ARROW_LEN_CELLS
+			var tip_screen := _world_screen(tip)
+			draw_line(anchor_screen, tip_screen, ThemeProvider.COLOR_LIGHT_SELECTED, 2.0)
+			_draw_arrowhead(tip_screen, (tip_screen - anchor_screen).normalized(), ThemeProvider.COLOR_LIGHT_SELECTED)
+
+
+func _draw_arrowhead(tip: Vector2, dir: Vector2, col: Color) -> void:
+	var back := -dir * 8.0
+	var side := Vector2(-dir.y, dir.x) * 4.0
+	var pts := PackedVector2Array([tip, tip + back + side, tip + back - side])
+	draw_colored_polygon(pts, col)
 
 
 ## A hollow ghost handle with a "+" at the cell where a press would drop a new vertex — shown while

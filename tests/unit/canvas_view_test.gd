@@ -462,6 +462,43 @@ func test_gradient_handles_set_and_clear() -> void:
 	assert_eq(c.gradient_handle_face_id(), -1)
 
 
+func test_light_edit_and_selection_setters() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())
+	assert_false(c.is_light_edit())
+	c.set_light_edit(true)
+	assert_true(c.is_light_edit())
+	assert_eq(c.light_selected_id(), -1)
+	c.set_light_selection(5)
+	assert_eq(c.light_selected_id(), 5)
+	c.set_light_selection(-1)
+	assert_eq(c.light_selected_id(), -1)
+
+
+func test_pref_lights_defaults_true_and_is_settable() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())
+	assert_true(c.is_pref_lights())
+	c.set_pref_lights(false)
+	assert_false(c.is_pref_lights())
+
+
+func test_pick_light_anchor_and_at_cursor_are_safe_to_call() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	var id := doc.lights.add(LightData.Kind.POINT)
+	doc.lights.get_light(id).position = Vector2(4, 4)
+	c.set_cursor_for_test(Vector2(60.0, 60.0) + Vector2(4, 4) * CanvasView.BASE_CELL_PX)
+	assert_eq(c.pick_light_anchor_at_cursor(), id)
+	assert_eq(c.pick_light_at_cursor(), {"light_id": id})
+	assert_eq(c.pick_light_handle_at_cursor(id), Picker.LightHandle.MOVE)
+	assert_eq(c.pick_light_handle_at_cursor(999), Picker.LightHandle.NONE)  # nonexistent light id
+
+
 func test_pick_gradient_stop_and_axis_at_cursor_are_safe_to_call() -> void:
 	var c := CanvasView.new()
 	_mount(c)

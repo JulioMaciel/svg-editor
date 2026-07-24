@@ -27,6 +27,7 @@ const _BTN_TO_TOOL: Dictionary[int, int] = {
 	ToolBar.Btn.REFERENCE: ToolController.Id.REFERENCE,
 	ToolBar.Btn.LINE: ToolController.Id.LINE,
 	ToolBar.Btn.MIRROR_REGION: ToolController.Id.MIRROR_REGION,
+	ToolBar.Btn.LIGHT: ToolController.Id.LIGHT,
 	ToolBar.Btn.DUP_SCALE: ToolController.Id.DUP_SCALE,
 	ToolBar.Btn.DUP_SCALE_FREE: ToolController.Id.DUP_SCALE_FREE,
 }
@@ -83,6 +84,7 @@ var _status: StatusBar
 var _toolbar: ToolBar
 var _filesystem: FileSystemPanel
 var _layers: LayersPanel
+var _lights: LightsPanel
 var _borders: BordersPanel
 var _textures: TexturePanel
 var _reference: ReferencePanel
@@ -367,6 +369,12 @@ func _build_ui() -> void:
 	_layers.opacity_requested.connect(_on_layer_opacity_requested)
 	_layers.color_tag_requested.connect(_on_layer_color_tag_requested)
 	_layers.color_tag_cleared.connect(_on_layer_color_tag_cleared)
+	_lights.add_sun_requested.connect(_on_light_add_sun)
+	_lights.add_point_requested.connect(_on_light_add_point)
+	_lights.select_requested.connect(_on_light_select)
+	_lights.delete_requested.connect(_on_light_delete)
+	_lights.rename_requested.connect(_on_light_rename)
+	_lights.enabled_set.connect(_on_light_enabled)
 	_filesystem.open_requested.connect(_do_open)
 	_filesystem.new_requested.connect(_new)
 	_filesystem.refresh_requested.connect(_refresh_filesystem)
@@ -452,6 +460,8 @@ func _build_draw_view() -> HBoxContainer:
 	right_vb.add_child(DockSection.new("Layers", _layers, true, true))
 	_reference = ReferencePanel.new()
 	right_vb.add_child(DockSection.new("Reference image", _reference, false))
+	_lights = LightsPanel.new()
+	right_vb.add_child(DockSection.new("Lights", _lights, false))
 
 	# Textures keeps its own dock column (it wants the width for thumbnails), but is a DockSection
 	# so the whole column minimizes to its header strip when collapsed. Borders lives at the bottom
@@ -887,6 +897,8 @@ func _refresh_for_document() -> void:
 	_canvas.set_document(_doc)
 	_canvas.frame_default_view(_canvas_host.size)
 	_refresh_layers()
+	_canvas.set_light_selection(-1)  # a fresh doc's light ids are unrelated to the outgoing doc's
+	_refresh_lights()
 	_refresh_status()
 	_refresh_reference()
 	_update_title()
@@ -1045,6 +1057,7 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.TOOL_REFERENCE] = func() -> void: _on_toolbar(ToolBar.Btn.REFERENCE)
 	d[ShortcutActions.TOOL_LINE] = func() -> void: _on_toolbar(ToolBar.Btn.LINE)
 	d[ShortcutActions.TOOL_MIRROR_REGION] = func() -> void: _on_toolbar(ToolBar.Btn.MIRROR_REGION)
+	d[ShortcutActions.TOOL_LIGHT] = func() -> void: _on_toolbar(ToolBar.Btn.LIGHT)
 	d[ShortcutActions.TOOL_DUP_SCALE] = func() -> void: _on_toolbar(ToolBar.Btn.DUP_SCALE)
 	d[ShortcutActions.TOOL_DUP_SCALE_FREE] = func() -> void: _on_toolbar(ToolBar.Btn.DUP_SCALE_FREE)
 	d[ShortcutActions.TOOL_CHANGE_COLOR] = func() -> void: _color_bar.open_color_picker()
@@ -1767,6 +1780,65 @@ func _on_color_painted(c: Color) -> void:
 	Settings.set_string_array(SettingsKeys.SECTION_UI, SettingsKeys.UI_RECENT_COLORS, _color_bar.history())
 
 
+func _on_light_add_sun() -> void:
+	_add_light(LightData.Kind.SUN)
+
+
+func _on_light_add_point() -> void:
+	_add_light(LightData.Kind.POINT)
+
+
+## Seeds a fresh light from the doc's own content bbox (POINT: centered, radius scaled to content
+## size; SUN: the LightData default angle) -- auto-selects it and switches to the Light tool so its
+## handles are immediately visible/grabbable, mirroring PaintTool._paint_gradient's own
+## select-after-paint idiom (a light's handles routinely sit well outside any face's own polygon, so
+## without a selection there'd be nothing on-canvas to grab).
+func _add_light(kind: int) -> void:
+	_ctx.begin_change()
+	var id := _doc.lights.add(kind)
+	if kind == LightData.Kind.POINT:
+		var bounds := ExportBounds.compute(_doc)
+		var l := _doc.lights.get_light(id)
+		l.position = Vector2(bounds.position) + Vector2(bounds.size) * 0.5
+		var span := maxf(float(maxi(bounds.size.x, bounds.size.y)), 2.0)
+		l.outer_radius = span * 0.75
+		l.inner_radius = span * 0.25
+	_ctx.end_change()
+	_canvas.set_light_selection(id)
+	_refresh_lights()
+	_on_toolbar(ToolBar.Btn.LIGHT)
+
+
+func _on_light_select(id: int) -> void:
+	_canvas.set_light_selection(id)
+	_refresh_lights()
+
+
+func _on_light_delete(id: int) -> void:
+	_ctx.begin_change()
+	_doc.lights.remove(id)
+	_ctx.end_change()
+	if _canvas.light_selected_id() == id:
+		_canvas.set_light_selection(-1)
+	_refresh_lights()
+
+
+func _on_light_rename(id: int, new_name: String) -> void:
+	if new_name.strip_edges().is_empty():
+		return
+	_doc.lights.rename(id, new_name)
+	_refresh_lights()
+
+
+func _on_light_enabled(id: int, on: bool) -> void:
+	var l := _doc.lights.get_light(id)
+	if l == null:
+		return
+	_ctx.begin_change()
+	l.enabled = on
+	_ctx.end_change()
+
+
 func _on_layer_add() -> void:
 	_ctx.begin_change()
 	var id := _doc.layers.add()
@@ -1897,6 +1969,7 @@ func _after_model_change(reapply_mirror: bool = true) -> void:
 	if not _doc.layers.has(_active_layer):
 		_set_active_layer(_top_layer())
 	_refresh_layers()
+	_refresh_lights()
 	_refresh_status()
 	_refresh_reference()
 	_update_title()
@@ -1934,6 +2007,10 @@ func _top_layer() -> int:
 
 func _refresh_layers() -> void:
 	_layers.refresh(_doc, _active_layer)
+
+
+func _refresh_lights() -> void:
+	_lights.refresh(_doc, _canvas.light_selected_id())
 
 
 func _refresh_status() -> void:

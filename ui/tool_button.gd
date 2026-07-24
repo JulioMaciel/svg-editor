@@ -5,7 +5,7 @@ extends Button
 ## polygon_2d_plus addon's icon-on-top mode buttons (we draw glyphs instead of pulling EditorIcons).
 ## Drawing lives in a mouse-ignoring child Control so the glyph always paints above the button bg.
 
-enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT_LINEAR, GRADIENT_RADIAL, PATTERN, REFERENCE, SETTINGS, LINE, RESIZE, TILE_GRID, MIRROR, CENTER_VIEW, HALF_SNAP, DUP_SCALE, DUP_SCALE_FREE }
+enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT_LINEAR, GRADIENT_RADIAL, PATTERN, REFERENCE, SETTINGS, LINE, RESIZE, TILE_GRID, MIRROR, CENTER_VIEW, HALF_SNAP, DUP_SCALE, DUP_SCALE_FREE, LIGHT }
 
 const BTN_SIZE := Vector2(96, 52)
 
@@ -243,6 +243,14 @@ class _Glyph extends Control:
 				var diamond := [c + Vector2(0.0, -dr), c + Vector2(dr, 0.0), c + Vector2(0.0, dr), c + Vector2(-dr, 0.0)]
 				for i in 4:
 					draw_line(diamond[i], diamond[(i + 1) % 4], col, 2.0)
+			ToolButton.Glyph.LIGHT:
+				# A filled center dot with 8 short radial rays -- a sun glyph, distinct from
+				# VERTEX's bare filled dot (no rays) and HALF_SNAP's 2x2 dim-dot grid below.
+				draw_circle(c, r * 0.45, col)
+				for i in 8:
+					var ang := float(i) * (PI / 4.0)
+					var dir := Vector2(cos(ang), sin(ang))
+					draw_line(c + dir * (r * 0.65), c + dir * r, col, 2.0)
 			ToolButton.Glyph.HALF_SNAP:
 				# A 2x2 grid of whole-cell dots (dim) plus one extra dot dead center between them
 				# (bright, larger) -- reads as "a point between the grid lines", distinct from
