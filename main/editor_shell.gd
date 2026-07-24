@@ -6,7 +6,7 @@ extends Control
 
 const DOUBLE_PRESS_MS := 350  # window for a quick double-tap (GG) to register
 const AUTOSAVE_DELAY_SEC := 1.0  # idle time after the last edit before the debounced write fires
-const AUTO_EXPORT_DELAY_SEC := 2.5  # idle time before the debounced atlas re-bake fires — longer
+const AUTO_EXPORT_DELAY_SEC := 30.0  # idle time before the debounced atlas re-bake fires — longer
 ## than AUTOSAVE_DELAY_SEC since baking+packing+PNG-encoding every asset is heavier than a JSON write
 ## Fit size for a pasted reference image on a freeform (tile_period<=0) doc — usually a brand-new
 ## document with no geometry yet (paste-then-trace workflow), so there's no content bbox to center
@@ -274,6 +274,7 @@ func _build_ui() -> void:
 
 	_status = StatusBar.new()
 	root.add_child(_status)
+	_status.export_requested.connect(_on_export_requested)
 
 	_build_dialogs()
 
@@ -846,6 +847,7 @@ func _setup_autosave() -> void:
 func _mark_dirty() -> void:
 	_doc_saver.mark_dirty()
 	_export_saver.mark_dirty()
+	_status.set_export_pending(true)
 
 
 func _new_document() -> void:
@@ -965,6 +967,12 @@ func _run_auto_export() -> bool:
 	var ok: bool = await _atlas_export.run_export(_store)
 	_status.set_export_status(ok)
 	return ok
+
+
+## StatusBar's pending-export pill was clicked — force the debounced re-bake to happen right now
+## instead of waiting out AUTO_EXPORT_DELAY_SEC, same idea as _save()/Ctrl+S for the doc saver.
+func _on_export_requested() -> void:
+	await _export_saver.flush()
 
 
 func _do_open(key: String) -> void:
