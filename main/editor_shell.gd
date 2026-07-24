@@ -106,6 +106,8 @@ var _atlas_export: AtlasExportCoordinator  # owns the Atlas Export batch pipelin
 var _color_popup: ColorEditPopup
 var _light_popup: LightEditPopup
 var _shape_picker: ShapePickerPopup
+var _light_kind_picker: LightKindPickerPopup
+var _last_light_kind: int = LightData.Kind.POINT
 var _tile_grid_popup: TileGridScalePopup
 var _arrange_menu: PopupMenu  # right-click Bring to Front/Forward/Send Backward/to Back on a Face/Shape-mode hit
 var _shortcuts_dialog: ShortcutsDialog
@@ -309,6 +311,10 @@ func _build_ui() -> void:
 	add_child(_shape_picker)
 	_shape_picker.shape_chosen.connect(_on_shape_chosen)
 
+	_light_kind_picker = LightKindPickerPopup.new()
+	add_child(_light_kind_picker)
+	_light_kind_picker.kind_chosen.connect(_on_light_kind_chosen)
+
 	_tile_grid_popup = TileGridScalePopup.new()
 	add_child(_tile_grid_popup)
 	_tile_grid_popup.scale_chosen.connect(_on_tile_grid_scale_chosen)
@@ -349,6 +355,7 @@ func _build_ui() -> void:
 	_toolbar.action_selected.connect(_on_toolbar)
 	_toolbar.settings_requested.connect(_open_settings)
 	_toolbar.add_options_requested.connect(_open_shape_picker)
+	_toolbar.light_options_requested.connect(_open_light_kind_picker)
 	_toolbar.center_view_pressed.connect(_on_center_view_pressed)
 	_toolbar.half_snap_toggled.connect(_on_vertex_half_snap_changed)
 	_toolbar.refresh_keycaps(_shortcuts)
@@ -762,6 +769,8 @@ func _setup_tools() -> void:
 	_tools.add_tool().shape_type_changed.connect(_on_add_shape_type_changed)
 	_tools.add_tool().set_shape_type(Settings.get_int(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_ADD_SHAPE, ShapeTypes.Type.SQUARE))
 	_toolbar.set_add_shape_glyph(_tools.add_tool().shape_type)
+	_last_light_kind = Settings.get_int(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_ADD_LIGHT_KIND, LightData.Kind.POINT)
+	_toolbar.set_light_kind_glyph(_last_light_kind)
 	_tools.paint_tool().stop_color_edit_requested.connect(_on_stop_color_edit_requested)
 	_tools.paint_tool().painted.connect(_on_color_painted)
 	_tools.dup_scale_tool().duplicated.connect(_on_dup_scale_duplicated)
@@ -1462,7 +1471,15 @@ func _on_toolbar(btn: int) -> void:
 	if btn == ToolBar.Btn.GRADIENT_LINEAR or btn == ToolBar.Btn.GRADIENT_RADIAL:
 		_ctx.gradient_kind = FaceGradient.Kind.RADIAL if btn == ToolBar.Btn.GRADIENT_RADIAL else FaceGradient.Kind.LINEAR
 		Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_GRADIENT_KIND, _ctx.gradient_kind)
-	if btn == ToolBar.Btn.MIRROR_REGION and _tools.active_id() == ToolController.Id.MIRROR_REGION:
+	if btn == ToolBar.Btn.LIGHT:
+		# Clicking (or the K shortcut, which dispatches here too) while not already in the Light
+		# tool both activates it and drops one new light of the last-picked kind, auto-selected and
+		# ready to drag -- clicking again while already active just re-activates, no duplicate.
+		var was_light_active := _tools.active_id() == ToolController.Id.LIGHT
+		_tools.set_active(ToolController.Id.LIGHT)
+		if not was_light_active:
+			_add_light(_last_light_kind)
+	elif btn == ToolBar.Btn.MIRROR_REGION and _tools.active_id() == ToolController.Id.MIRROR_REGION:
 		_tools.mirror_region_tool().clear_region()
 		_tools.deactivate_all()  # re-clicking the active Mirror button turns it off, same as edit modes
 	elif _BTN_TO_TOOL.has(btn):
@@ -1807,17 +1824,33 @@ func _on_color_painted(c: Color) -> void:
 
 func _on_light_add_sun() -> void:
 	_add_light(LightData.Kind.SUN)
+	_tools.set_active(ToolController.Id.LIGHT)
 
 
 func _on_light_add_point() -> void:
 	_add_light(LightData.Kind.POINT)
+	_tools.set_active(ToolController.Id.LIGHT)
+
+
+## Right-click on the Light toolbar button: pop the Sun/Point kind picker next to it.
+func _open_light_kind_picker(global_rect: Rect2) -> void:
+	_light_kind_picker.open_near(global_rect)
+
+
+## A pick from the kind picker sets which kind the toolbar button's own click places next time,
+## persists it, and morphs the toolbar glyph -- mirrors _on_shape_chosen.
+func _on_light_kind_chosen(kind: int) -> void:
+	_last_light_kind = kind
+	Settings.set_int(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_ADD_LIGHT_KIND, kind)
+	_toolbar.set_light_kind_glyph(kind)
 
 
 ## Seeds a fresh light from the doc's own content bbox (POINT: centered, radius scaled to content
-## size; SUN: the LightData default angle) -- auto-selects it and switches to the Light tool so its
-## handles are immediately visible/grabbable, mirroring PaintTool._paint_gradient's own
-## select-after-paint idiom (a light's handles routinely sit well outside any face's own polygon, so
-## without a selection there'd be nothing on-canvas to grab).
+## size; SUN: the LightData default angle) -- auto-selects it, mirroring PaintTool._paint_gradient's
+## own select-after-paint idiom (a light's handles routinely sit well outside any face's own
+## polygon, so without a selection there'd be nothing on-canvas to grab). Pure create+select+refresh
+## -- callers decide separately whether/how to switch the active tool (see _on_toolbar's own
+## Btn.LIGHT branch and _on_light_add_sun/_on_light_add_point above).
 func _add_light(kind: int) -> void:
 	_ctx.begin_change()
 	var id := _doc.lights.add(kind)
@@ -1831,7 +1864,6 @@ func _add_light(kind: int) -> void:
 	_ctx.end_change()
 	_canvas.set_light_selection(id)
 	_refresh_lights()
-	_on_toolbar(ToolBar.Btn.LIGHT)
 
 
 func _on_light_select(id: int) -> void:

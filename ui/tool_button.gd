@@ -49,6 +49,14 @@ func set_shape_glyph(shape_type: int) -> void:
 		_view.queue_redraw()
 
 
+## Morphs the Light button's glyph to reflect which kind (LightData.Kind) the next toolbar click
+## will place -- mirrors set_shape_glyph. Pass -1 to go back to the default sun-ray-burst icon.
+func set_light_kind_glyph(kind: int) -> void:
+	if _view != null:
+		_view.light_kind = kind
+		_view.queue_redraw()
+
+
 ## Right-click doesn't toggle the button (native left-click handling is untouched) — it only signals.
 func _on_gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
@@ -65,6 +73,7 @@ class _Glyph extends Control:
 	var label: String = ""
 	var keys: PackedStringArray = PackedStringArray()
 	var shape_type: int = -1  ## set on the Add button to morph its glyph to the active ShapeTypes shape
+	var light_kind: int = -1  ## set on the Light button to morph its glyph to the next-placed LightData.Kind
 
 	func _draw() -> void:
 		var parent := get_parent() as Button
@@ -244,13 +253,20 @@ class _Glyph extends Control:
 				for i in 4:
 					draw_line(diamond[i], diamond[(i + 1) % 4], col, 2.0)
 			ToolButton.Glyph.LIGHT:
-				# A filled center dot with 8 short radial rays -- a sun glyph, distinct from
-				# VERTEX's bare filled dot (no rays) and HALF_SNAP's 2x2 dim-dot grid below.
-				draw_circle(c, r * 0.45, col)
-				for i in 8:
-					var ang := float(i) * (PI / 4.0)
-					var dir := Vector2(cos(ang), sin(ang))
-					draw_line(c + dir * (r * 0.65), c + dir * r, col, 2.0)
+				# Default (light_kind == -1) or SUN: a filled center dot with 8 short radial rays --
+				# distinct from VERTEX's bare filled dot (no rays) and HALF_SNAP's 2x2 dim-dot grid
+				# below. POINT: a smaller dot ringed by a faint halo instead -- mirrors
+				# LightsPanel._Row._draw_kind's own two shapes, so the toolbar glyph, the Lights
+				# panel row, and LightKindPickerPopup's picker buttons all read as the same icon.
+				if light_kind == LightData.Kind.POINT:
+					draw_circle(c, r * 0.35, col)
+					draw_arc(c, r * 0.8, 0.0, TAU, 16, Color(col.r, col.g, col.b, 0.5), 1.5)
+				else:
+					draw_circle(c, r * 0.45, col)
+					for i in 8:
+						var ang := float(i) * (PI / 4.0)
+						var dir := Vector2(cos(ang), sin(ang))
+						draw_line(c + dir * (r * 0.65), c + dir * r, col, 2.0)
 			ToolButton.Glyph.HALF_SNAP:
 				# A 2x2 grid of whole-cell dots (dim) plus one extra dot dead center between them
 				# (bright, larger) -- reads as "a point between the grid lines", distinct from

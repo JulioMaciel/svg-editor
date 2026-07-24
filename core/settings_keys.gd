@@ -17,6 +17,7 @@ const SECTION_ATLAS := &"atlas"
 # --- editor -----------------------------------------------------------------
 const EDITOR_LAST_DOCUMENT := &"last_document"   # String — store key of the last opened asset
 const EDITOR_ADD_SHAPE := &"add_shape"           # int (ShapeTypes.Type) — last shape picked for Add
+const EDITOR_ADD_LIGHT_KIND := &"add_light_kind" # int (LightData.Kind) — last kind picked for Light
 const EDITOR_CURVE_SNAP := &"curve_snap"         # bool — snap dragged handles to the grid
 const EDITOR_VERTEX_HALF_SNAP := &"vertex_half_snap" # bool — allow vertex drags to land on half-cell positions
 const EDITOR_BORDER_STYLE := &"border_style"     # int — last border style id picked as active
