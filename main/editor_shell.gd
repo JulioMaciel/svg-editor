@@ -108,6 +108,7 @@ var _light_popup: LightEditPopup
 var _shape_picker: ShapePickerPopup
 var _light_kind_picker: LightKindPickerPopup
 var _last_light_kind: int = LightData.Kind.POINT
+var _light_kind_pending_placement := false  # true right after picking a kind via the right-click popup -- forces the *next* Light-button click to place one even if the tool's already active
 var _tile_grid_popup: TileGridScalePopup
 var _arrange_menu: PopupMenu  # right-click Bring to Front/Forward/Send Backward/to Back on a Face/Shape-mode hit
 var _shortcuts_dialog: ShortcutsDialog
@@ -1475,10 +1476,14 @@ func _on_toolbar(btn: int) -> void:
 		# Clicking (or the K shortcut, which dispatches here too) while not already in the Light
 		# tool both activates it and drops one new light of the last-picked kind, auto-selected and
 		# ready to drag -- clicking again while already active just re-activates, no duplicate.
+		# Picking a kind from the right-click popup (_light_kind_pending_placement) forces creation
+		# on the next click regardless -- otherwise switching kind while the tool's already active
+		# (e.g. placed a Point, then right-clicked for Sun) would silently place nothing at all.
 		var was_light_active := _tools.active_id() == ToolController.Id.LIGHT
 		_tools.set_active(ToolController.Id.LIGHT)
-		if not was_light_active:
+		if not was_light_active or _light_kind_pending_placement:
 			_add_light(_last_light_kind)
+			_light_kind_pending_placement = false
 	elif btn == ToolBar.Btn.MIRROR_REGION and _tools.active_id() == ToolController.Id.MIRROR_REGION:
 		_tools.mirror_region_tool().clear_region()
 		_tools.deactivate_all()  # re-clicking the active Mirror button turns it off, same as edit modes
@@ -1843,6 +1848,7 @@ func _on_light_kind_chosen(kind: int) -> void:
 	_last_light_kind = kind
 	Settings.set_int(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_ADD_LIGHT_KIND, kind)
 	_toolbar.set_light_kind_glyph(kind)
+	_light_kind_pending_placement = true
 
 
 ## Seeds a fresh light from the doc's own content bbox (POINT: centered, radius scaled to content
