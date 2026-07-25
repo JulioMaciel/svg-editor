@@ -313,7 +313,18 @@ array for per-shape z-order, see Standing decisions "Per-shape z-order" — an o
   px_per_cell` instead of `int(p.x * px_per_cell)`) got fixed as part of this, harmless before since
   every vertex was whole-integer anyway. `AssetDocument.FORMAT_VERSION` bumped to 27 for the storage
   type widening; old integer-valued JSON parses back identically (`float(5) == 5.0`), no migration
-  needed.
+  needed. **Free-mode geometry is locked against further edits once placed — delete is the only
+  mutation left available.** `TopologyOps.is_off_grid(p)`/`vertex_is_off_grid`/`edge_is_off_grid`
+  (pure predicates, exact-vs-rounded float compare) identify Free-mode vertices/edges; `EditTool`
+  refuses every geometric mutation on one — drag (`_begin_move_from_selection` bails to `IDLE`
+  before populating `_move_vertices`, selection itself untouched), Vertex-mode insert-on-press/
+  right-click dissolve, Edge-mode right-click insert, Curve-mode handle grab/drag and right-click
+  straighten, and `cycle_curve_kind()`. Selection and delete are deliberately NOT gated — a Free-mode
+  shape stays selectable (so the delete-cascade shortcut still reaches it) and deletable, just frozen
+  in place otherwise. Scoped to `EditTool` only: Paint/recolor is untouched (color isn't a grid-
+  alignment concern), and Duplicate & Scale can still target a Free-mode shape as a source to
+  duplicate-and-scale from (that only reads its position to derive a new, separate shape — never
+  mutates the original).
 - **Half-cell vertex snap** (toolbar toggle next to Curve mode, or Ctrl+Wheel Up/Down) still uses its
   own separate mechanism, unchanged by the above: a document that opts in gets its entire coordinate
   space doubled once (`TopologyOps.elevate_half_cell` — every vertex, curve offset, `tile_period`,

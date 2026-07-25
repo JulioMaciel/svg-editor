@@ -101,8 +101,9 @@ func on_pressed(cell: Vector2i, additive: bool) -> void:
 		ctx.canvas.set_select_box(cell, cell)
 		return
 
-	# Vertex mode: pressing an edge inserts a vertex and immediately drags it (one undo).
-	if mode == Mode.VERTEX and kind == SelectionModel.Kind.EDGE:
+	# Vertex mode: pressing an edge inserts a vertex and immediately drags it (one undo) — refused on
+	# a Free-mode (off-grid) edge, see TopologyOps.edge_is_off_grid.
+	if mode == Mode.VERTEX and kind == SelectionModel.Kind.EDGE and not TopologyOps.edge_is_off_grid(ctx.doc, id):
 		ctx.begin_change()
 		_change_open = true
 		var v := TopologyOps.insert_vertex_on_edge(ctx.doc, id, cell)
@@ -159,13 +160,14 @@ func on_released(_cell: Vector2i) -> void:
 
 ## Right-click topology tweak, per mode: Vertex mode dissolves the point under the cursor; Edge mode
 ## inserts a vertex on the edge under the cursor (splitting it) — the Edge-mode counterpart to the
-## Vertex-mode insert-on-press, since pressing an edge in Edge mode selects/moves it instead.
+## Vertex-mode insert-on-press, since pressing an edge in Edge mode selects/moves it instead. Every
+## branch refuses a Free-mode (off-grid) target — see TopologyOps.vertex_is_off_grid/edge_is_off_grid.
 func on_secondary(cell: Vector2i) -> void:
 	if ctx.canvas == null:
 		return
 	if mode == Mode.VERTEX:
 		var hit := ctx.canvas.pick_at_cursor_mode(Mode.VERTEX)
-		if hit["kind"] == SelectionModel.Kind.VERTEX:
+		if hit["kind"] == SelectionModel.Kind.VERTEX and not TopologyOps.vertex_is_off_grid(ctx.doc, hit["id"]):
 			ctx.begin_change()
 			TopologyOps.dissolve_vertex(ctx.doc, hit["id"])
 			ctx.selection.clear()
@@ -173,7 +175,7 @@ func on_secondary(cell: Vector2i) -> void:
 			DebugLog.line("[edit] dissolve v%d" % hit["id"])
 	elif mode == Mode.EDGE:
 		var hit := ctx.canvas.pick_at_cursor_mode(Mode.EDGE)
-		if hit["kind"] == SelectionModel.Kind.EDGE:
+		if hit["kind"] == SelectionModel.Kind.EDGE and not TopologyOps.edge_is_off_grid(ctx.doc, hit["id"]):
 			ctx.begin_change()
 			var v := TopologyOps.insert_vertex_on_edge(ctx.doc, hit["id"], cell)
 			ctx.selection.clear()
@@ -183,7 +185,7 @@ func on_secondary(cell: Vector2i) -> void:
 			DebugLog.line("[edit] insert on e%d -> v%d" % [hit["id"], v])
 	elif mode == Mode.CURVE:
 		var hit := ctx.canvas.pick_at_cursor_mode(Mode.CURVE)
-		if hit["kind"] == SelectionModel.Kind.EDGE:
+		if hit["kind"] == SelectionModel.Kind.EDGE and not TopologyOps.edge_is_off_grid(ctx.doc, hit["id"]):
 			ctx.begin_change()
 			ctx.doc.edges.get_edge(hit["id"]).curve = EdgeData.CurveKind.STRAIGHT
 			ctx.selection.select_only(SelectionModel.Kind.EDGE, hit["id"])
@@ -235,12 +237,14 @@ func _curve_handle_target(hit: Dictionary) -> int:
 
 
 ## Tries to start a HANDLE drag on the edge currently shown by the canvas overlay. Returns true
-## (and switches state) if the press landed on its handle.
+## (and switches state) if the press landed on its handle. Refuses a Free-mode (off-grid) edge.
 func _try_grab_handle() -> bool:
 	if ctx.canvas == null:
 		return false
 	var scope_id := ctx.canvas.curve_handle_edge_id()
 	if scope_id == -1:
+		return false
+	if TopologyOps.edge_is_off_grid(ctx.doc, scope_id):
 		return false
 	var hit := ctx.canvas.pick_curve_handle_at_cursor([scope_id])
 	if hit["edge_id"] == -1:
@@ -252,7 +256,8 @@ func _try_grab_handle() -> bool:
 
 
 ## Curve mode: cycles the lone selected edge's curve kind STRAIGHT -> QUAD -> CUBIC -> STRAIGHT
-## (one undo step). No-op outside Curve mode, or if zero/multiple edges are selected (ambiguous).
+## (one undo step). No-op outside Curve mode, if zero/multiple edges are selected (ambiguous), or on
+## a Free-mode (off-grid) edge.
 func cycle_curve_kind() -> void:
 	if mode != Mode.CURVE:
 		return
@@ -261,6 +266,8 @@ func cycle_curve_kind() -> void:
 		return
 	var e := ctx.doc.edges.get_edge(sel[0])
 	if e == null:
+		return
+	if TopologyOps.edge_is_off_grid(ctx.doc, sel[0]):
 		return
 	ctx.begin_change()
 	e.cycle_kind()
@@ -311,6 +318,10 @@ func _select_target(kind: int, id: int, additive: bool) -> void:
 		ctx.selection.select_only(kind, id)
 
 
+## Builds the drag set from the current selection and enters MOVE -- unless any vertex in it is
+## off-grid (a Free-mode Duplicate & Scale placement), in which case dragging is refused outright:
+## the selection itself is untouched, so it's still deletable, just not movable/deformable. See
+## TopologyOps.vertex_is_off_grid.
 func _begin_move_from_selection() -> void:
 	_move_vertices.clear()
 	_orig_pos.clear()
@@ -327,6 +338,10 @@ func _begin_move_from_selection() -> void:
 		if f != null:
 			for v in f.loop:
 				vset[int(v)] = true
+	for vid in vset:
+		if TopologyOps.vertex_is_off_grid(ctx.doc, int(vid)):
+			_state = IDLE
+			return
 	for vid in vset:
 		var id := int(vid)
 		_move_vertices.append(id)

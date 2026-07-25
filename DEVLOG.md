@@ -66,6 +66,15 @@ of center-anchored rounding, added a `clamp_delta_to_master` fractional-origin c
 `mirror_across_axis` fractional-vertex regression (no crash); `duplicate_scale_tool_test.gd` added
 Free-produces-fractional / Snap-stays-integer commit tests.
 
+**Same-day follow-up**: user asked for defensive safety — a Free-mode shape's off-grid geometry
+should never be edited afterward, only deleted. Added `TopologyOps.is_off_grid(p)`/
+`vertex_is_off_grid`/`edge_is_off_grid` (pure predicates) and gated every geometric mutation in
+`EditTool` on them: drag (`_begin_move_from_selection` bails to `IDLE` without populating
+`_move_vertices`), Vertex-mode insert-on-press and right-click dissolve, Edge-mode right-click
+insert, Curve-mode handle grab and right-click straighten, `cycle_curve_kind()`. Selection stays
+unblocked (so delete still reaches it) and Paint/recolor is untouched (not a grid-alignment
+concern). No new file — this is entirely `EditTool` + two `TopologyOps` predicates.
+
 ## 2026-07-24 — Lighting feature fully removed
 
 Immediately after the SUN→"directional" rename/POINT-removal pass (below), the user asked to drop

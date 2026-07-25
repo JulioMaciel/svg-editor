@@ -10,6 +10,24 @@ func test_vertex_at_or_create_reuses() -> void:
 	assert_eq(doc.vertices.size(), 1)
 
 
+func test_is_off_grid() -> void:
+	assert_false(TopologyOps.is_off_grid(Vector2(4, 5)))
+	assert_false(TopologyOps.is_off_grid(Vector2(-3, 0)))
+	assert_true(TopologyOps.is_off_grid(Vector2(4.5, 5)))
+	assert_true(TopologyOps.is_off_grid(Vector2(4, 5.01)))
+
+
+func test_vertex_and_edge_is_off_grid() -> void:
+	var doc := AssetDocument.new()
+	var a := doc.vertices.add(Vector2(4.5, 4.0))
+	var b := doc.vertices.add(Vector2i(8, 4))
+	var eid := TopologyOps.connect_vertices(doc, a, b, 0, Color.RED, 1)
+	assert_true(TopologyOps.vertex_is_off_grid(doc, a))
+	assert_false(TopologyOps.vertex_is_off_grid(doc, b))
+	assert_true(TopologyOps.edge_is_off_grid(doc, eid))   # locked if EITHER endpoint is off-grid
+	assert_false(TopologyOps.edge_is_off_grid(doc, -1))   # missing edge -- not locked, just absent
+
+
 func test_elevate_half_cell_doubles_geometry_and_halves_px_per_cell() -> void:
 	var doc := AssetDocument.new()
 	var v1 := doc.vertices.add(Vector2i(2, 3))

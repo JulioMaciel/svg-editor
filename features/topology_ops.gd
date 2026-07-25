@@ -5,6 +5,26 @@ extends RefCounted
 ## the delete-cascade that keeps the shared-vertex graph consistent. Callers emit `changed` and
 ## push undo snapshots around these.
 
+## True if `p` sits off the integer grid — only Duplicate & Scale's Free mode ever produces such a
+## position (see `_snap_positions`). `EditTool` uses this to lock Free-mode geometry against further
+## edits (drag/dissolve/insert/curve-bend all refuse an off-grid vertex; delete is unaffected — see
+## CLAUDE.md "Vertices stay integer grid coords, by convention").
+static func is_off_grid(p: Vector2) -> bool:
+	return not (is_equal_approx(p.x, roundf(p.x)) and is_equal_approx(p.y, roundf(p.y)))
+
+
+static func vertex_is_off_grid(doc: AssetDocument, vid: int) -> bool:
+	return is_off_grid(doc.vertices.get_pos(vid))
+
+
+## An edge is locked (see `is_off_grid`) if either endpoint is off-grid.
+static func edge_is_off_grid(doc: AssetDocument, eid: int) -> bool:
+	var e := doc.edges.get_edge(eid)
+	if e == null:
+		return false
+	return vertex_is_off_grid(doc, e.a) or vertex_is_off_grid(doc, e.b)
+
+
 ## Returns the vertex id at `cell`, creating one if none exists (so points are shared/reused). Every
 ## caller passes a whole-integer cell except Mirror mode's `mirror_of_vertex`, which can pass a
 ## fractional position when mirroring a Free-mode duplicate -- `cell: Vector2` (not `Vector2i`) so
