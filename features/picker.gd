@@ -66,7 +66,7 @@ static func nearest_vertex(doc: AssetDocument, screen: Vector2, pan: Vector2, zo
 	for vid in doc.vertices.ids():
 		if TopologyOps.is_region_valid(mirror_region) and TopologyOps.is_slave_vertex(doc, vid, true, mirror_region):
 			continue
-		var p := GridSnapper.cell_to_screen(doc.vertices.get_pos(vid), pan, zoom, cell_px)
+		var p := GridSnapper.world_to_screen(doc.vertices.get_pos(vid), pan, zoom, cell_px)
 		var d := p.distance_to(screen)
 		if d <= best_d:
 			best_d = d
@@ -229,7 +229,7 @@ static func _dist_to_segment(p: Vector2, a: Vector2, b: Vector2) -> float:
 static func _point_in_face(doc: AssetDocument, f: FaceData, screen: Vector2, pan: Vector2, zoom: float, cell_px: float) -> bool:
 	var poly := PackedVector2Array()
 	for vid in f.loop:
-		poly.append(GridSnapper.cell_to_screen(doc.vertices.get_pos(vid), pan, zoom, cell_px))
+		poly.append(GridSnapper.world_to_screen(doc.vertices.get_pos(vid), pan, zoom, cell_px))
 	if poly.size() < 3:
 		return false
 	return Geometry2D.is_point_in_polygon(screen, poly)

@@ -72,16 +72,57 @@ func test_scroll_allows_growth_and_clamps_shrink_near_radius() -> void:
 	assert_gt(tool.current_shrink(), tool.current_radius() - 1.0)
 
 
-## ctx.dup_scale_best_fit is forced by ToolController.set_active (see tool_controller_test.gd),
+## ctx.dup_scale_free is forced by ToolController.set_active (see tool_controller_test.gd),
 ## not tool-local state -- the tool just reads it fresh at every preview/commit.
-func test_current_best_fit_reflects_ctx_flag() -> void:
+func test_current_free_reflects_ctx_flag() -> void:
 	var s := _setup()
 	var tool: DuplicateScaleTool = s["tool"]
 	var ctx: ToolContext = s["ctx"]
 	tool.activate()
-	assert_false(tool.current_best_fit())
-	ctx.dup_scale_best_fit = true
-	assert_true(tool.current_best_fit())
+	assert_false(tool.current_free())
+	ctx.dup_scale_free = true
+	assert_true(tool.current_free())
+
+
+## Free mode commits genuinely off-grid vertices -- the default shrink (1.0) against a square's
+## irrational corner-to-center radius guarantees a fractional scale factor, so at least one new
+## vertex must land off the integer grid.
+func test_free_commit_places_fractional_vertices() -> void:
+	var s := _setup()
+	var tool: DuplicateScaleTool = s["tool"]
+	var doc: AssetDocument = s["doc"]
+	var ctx: ToolContext = s["ctx"]
+	ctx.dup_scale_free = true
+	tool.activate()
+	var emitted: Array = []
+	tool.duplicated.connect(func(ids: Dictionary) -> void: emitted.append(ids))
+	tool.confirm()
+	var new_vertices: Array = (emitted[0] as Dictionary)["vertices"]
+	assert_not_empty(new_vertices)
+	var any_fractional := false
+	for vid in new_vertices:
+		var p := doc.vertices.get_pos(int(vid))
+		if not is_equal_approx(p.x, roundf(p.x)) or not is_equal_approx(p.y, roundf(p.y)):
+			any_fractional = true
+	assert_true(any_fractional)
+
+
+## Snap mode (the default) keeps rounding every new vertex to the integer grid -- same setup as
+## the Free test above, just with the flag left at its default.
+func test_snap_commit_keeps_whole_integer_vertices() -> void:
+	var s := _setup()
+	var tool: DuplicateScaleTool = s["tool"]
+	var doc: AssetDocument = s["doc"]
+	tool.activate()
+	var emitted: Array = []
+	tool.duplicated.connect(func(ids: Dictionary) -> void: emitted.append(ids))
+	tool.confirm()
+	var new_vertices: Array = (emitted[0] as Dictionary)["vertices"]
+	assert_not_empty(new_vertices)
+	for vid in new_vertices:
+		var p := doc.vertices.get_pos(int(vid))
+		assert_true(is_equal_approx(p.x, roundf(p.x)))
+		assert_true(is_equal_approx(p.y, roundf(p.y)))
 
 
 func test_secondary_toggles_scale_mode() -> void:

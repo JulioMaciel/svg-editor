@@ -26,7 +26,7 @@ func test_copy_paste_selection_same_doc_mints_fresh_ids() -> void:
 		var ov := int(orig_loop[i])
 		var nv := int(new_loop[i])
 		assert_ne(nv, ov)  # fresh vertex ids, not shared with the original
-		assert_eq(doc.vertices.get_pos(nv), doc.vertices.get_pos(ov) + ClipboardOps.PASTE_OFFSET)
+		assert_eq(doc.vertices.get_pos(nv), doc.vertices.get_pos(ov) + Vector2(ClipboardOps.PASTE_OFFSET))
 
 
 func test_paste_selection_preserves_edge_curve_and_style_fields() -> void:
@@ -110,7 +110,7 @@ func test_copy_paste_selection_cross_document() -> void:
 	var new_loop := doc_b.faces.get_face(new_ids["faces"][0]).loop
 	for i in orig_loop.size():
 		assert_eq(doc_b.vertices.get_pos(int(new_loop[i])),
-			doc_a.vertices.get_pos(int(orig_loop[i])) + ClipboardOps.PASTE_OFFSET)
+			doc_a.vertices.get_pos(int(orig_loop[i])) + Vector2(ClipboardOps.PASTE_OFFSET))
 	# doc_a is completely untouched
 	assert_eq(doc_a.faces.size(), 1)
 	assert_true(doc_a.faces.has(fid))

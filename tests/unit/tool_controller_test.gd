@@ -52,16 +52,16 @@ func test_mirror_region_tool_getter_returns_active_instance() -> void:
 
 
 ## DUP_SCALE and DUP_SCALE_FREE share one DuplicateScaleTool instance -- set_active forces
-## ctx.dup_scale_best_fit before activating, same as it forces ctx.paint_mode for PAINT/GRADIENT.
-func test_set_active_dup_scale_variants_force_ctx_best_fit_flag() -> void:
+## ctx.dup_scale_free before activating, same as it forces ctx.paint_mode for PAINT/GRADIENT.
+func test_set_active_dup_scale_variants_force_ctx_free_flag() -> void:
 	var ctx := _ctx()
 	var tc := ToolController.new(ctx)
 	tc.set_active(ToolController.Id.DUP_SCALE)
 	assert_eq(tc.active_id(), ToolController.Id.DUP_SCALE)
-	assert_false(ctx.dup_scale_best_fit)
+	assert_false(ctx.dup_scale_free)
 	tc.set_active(ToolController.Id.DUP_SCALE_FREE)
 	assert_eq(tc.active_id(), ToolController.Id.DUP_SCALE_FREE)
-	assert_true(ctx.dup_scale_best_fit)
+	assert_true(ctx.dup_scale_free)
 
 
 ## connect_canvas wires CanvasView.pointer_scrolled through to the active tool's on_scroll — here

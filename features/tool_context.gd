@@ -30,7 +30,7 @@ var join: int = StrokeRibbon.Join.ROUND  # resolved from border_style; kept in s
 var line_count: int = 1  # resolved from border_style; kept in sync by the shell
 var line_gap: float = 0.0  # resolved from border_style; kept in sync by the shell
 var curve_snap: bool = false  # while dragging a bezier handle, round its position to the grid
-var dup_scale_best_fit: bool = false  # forced by ToolController.set_active: Snap (false) vs Free (true) rounding for DuplicateScaleTool
+var dup_scale_free: bool = false  # forced by ToolController.set_active: Snap (false, rounds to grid) vs Free (true, genuinely off-grid) placement for DuplicateScaleTool
 var vertex_half_snap: bool = false  # allow a vertex drag to land on a half-cell position (doc must be elevated, see TopologyOps.elevate_half_cell)
 ## The Mirror mode region, in grid cells (empty Rect2i = undrawn). Master = its left half, slave =
 ## its right half. Transient session-only state (not AssetDocument's) — never saved, not undo/redo-

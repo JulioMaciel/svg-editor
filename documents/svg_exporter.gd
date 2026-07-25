@@ -71,8 +71,8 @@ static func _face_svg(doc: AssetDocument, f: FaceData, fid: int, offset: Vector2
 		return _curved_face_svg(doc, f, fid, offset)
 	var pts: Array[String] = []
 	for vid in f.loop:
-		var p := Vector2(doc.vertices.get_pos(vid)) - offset
-		pts.append("%d,%d" % [int(p.x) * doc.px_per_cell, int(p.y) * doc.px_per_cell])
+		var p := doc.vertices.get_pos(vid) - offset
+		pts.append(_fmt_point(p * doc.px_per_cell))
 	if f.gradient != null:
 		return '    <polygon points="%s" fill="url(#grad%d)" />' % [" ".join(pts), fid]
 	return '    <polygon points="%s" fill="%s" fill-opacity="%s" />' % [" ".join(pts), _rgb(f.fill), _alpha(f.fill)]
@@ -85,19 +85,19 @@ static func _face_svg(doc: AssetDocument, f: FaceData, fid: int, offset: Vector2
 static func _curved_face_svg(doc: AssetDocument, f: FaceData, fid: int, offset: Vector2) -> String:
 	var n := f.loop.size()
 	var scale := float(doc.px_per_cell)
-	var start := Vector2(doc.vertices.get_pos(int(f.loop[0]))) - offset
-	var parts: Array[String] = ["M %d,%d" % [int(start.x * doc.px_per_cell), int(start.y * doc.px_per_cell)]]
+	var start := doc.vertices.get_pos(int(f.loop[0])) - offset
+	var parts: Array[String] = ["M %s" % _fmt_point(start * scale)]
 	for i in n:
 		var va := int(f.loop[i])
 		var vb := int(f.loop[(i + 1) % n])
 		var eid := doc.edges.find_between(va, vb)
 		if eid == -1:
-			var pb := Vector2(doc.vertices.get_pos(vb)) - offset
-			parts.append("L %d,%d" % [int(pb.x * doc.px_per_cell), int(pb.y * doc.px_per_cell)])
+			var pb := doc.vertices.get_pos(vb) - offset
+			parts.append("L %s" % _fmt_point(pb * scale))
 			continue
 		var e := doc.edges.get_edge(eid)
-		var pa_pos := Vector2(doc.vertices.get_pos(e.a)) - offset
-		var pb_pos := Vector2(doc.vertices.get_pos(e.b)) - offset
+		var pa_pos := doc.vertices.get_pos(e.a) - offset
+		var pb_pos := doc.vertices.get_pos(e.b) - offset
 		parts.append(e.oriented_svg_tail(va, pa_pos, pb_pos, scale))
 	parts.append("Z")
 	if f.gradient != null:
@@ -109,19 +109,20 @@ static func _edge_svg(doc: AssetDocument, eid: int, e: EdgeData, offset: Vector2
 	var a := doc.vertices.get_pos(e.a)
 	var b := doc.vertices.get_pos(e.b)
 	if e.is_dashed() or e.is_multi_line():
-		return _ribbon_edge_svg(doc, eid, e, Vector2(a), Vector2(b), offset)
+		return _ribbon_edge_svg(doc, eid, e, a, b, offset)
 	if e.is_sketchy():
-		return _sketchy_edge_svg(doc, eid, e, Vector2(a), Vector2(b), offset)
-	var pa := Vector2(a) - offset
-	var pb := Vector2(b) - offset
+		return _sketchy_edge_svg(doc, eid, e, a, b, offset)
+	var pa := a - offset
+	var pb := b - offset
+	var scale := float(doc.px_per_cell)
 	if e.is_curved():
-		var tail := e.svg_tail(pa, pb, float(doc.px_per_cell))
-		return '    <path d="M %d,%d %s" fill="none" stroke="%s" stroke-opacity="%s" stroke-width="%d" stroke-linecap="%s" />' % [
-			int(pa.x * doc.px_per_cell), int(pa.y * doc.px_per_cell), tail,
+		var tail := e.svg_tail(pa, pb, scale)
+		return '    <path d="M %s %s" fill="none" stroke="%s" stroke-opacity="%s" stroke-width="%d" stroke-linecap="%s" />' % [
+			_fmt_point(pa * scale), tail,
 			_rgb(e.stroke), _alpha(e.stroke), e.width, _cap_str(e.cap)]
-	return '    <line x1="%d" y1="%d" x2="%d" y2="%d" stroke="%s" stroke-opacity="%s" stroke-width="%d" stroke-linecap="%s" />' % [
-		int(pa.x * doc.px_per_cell), int(pa.y * doc.px_per_cell),
-		int(pb.x * doc.px_per_cell), int(pb.y * doc.px_per_cell),
+	return '    <line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-opacity="%s" stroke-width="%d" stroke-linecap="%s" />' % [
+		_fmt_num(pa.x * scale), _fmt_num(pa.y * scale),
+		_fmt_num(pb.x * scale), _fmt_num(pb.y * scale),
 		_rgb(e.stroke), _alpha(e.stroke), e.width, _cap_str(e.cap)]
 
 

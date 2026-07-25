@@ -1,14 +1,18 @@
 class_name VertexStore
 extends RefCounted
-## Stores vertices (points) as integer grid cells, keyed by a stable int id. Pure data + queries;
-## no UI. Edges and faces reference these ids (shared-vertex topology), so moving/deleting a vertex
-## propagates via EdgeStore/FaceStore queries (see TopologyOps).
+## Stores vertices (points) as grid-space float positions, keyed by a stable int id. Pure data +
+## queries; no UI. Edges and faces reference these ids (shared-vertex topology), so moving/deleting
+## a vertex propagates via EdgeStore/FaceStore queries (see TopologyOps).
+##
+## Every tool except Duplicate & Scale's Free mode only ever writes whole-integer values here — the
+## grid is still the norm, this is float storage, not a float *model*. See CLAUDE.md's Domain model
+## and "Vertices stay integer grid coords, always" for the full picture.
 
-var _pos: Dictionary[int, Vector2i] = {}
+var _pos: Dictionary[int, Vector2] = {}
 var _next_id: int = 1
 
 
-func add(p: Vector2i) -> int:
+func add(p: Vector2) -> int:
 	var id := _next_id
 	_next_id += 1
 	_pos[id] = p
@@ -16,7 +20,7 @@ func add(p: Vector2i) -> int:
 
 
 ## Adds with an explicit id (used when loading); bumps _next_id past it.
-func add_with_id(id: int, p: Vector2i) -> void:
+func add_with_id(id: int, p: Vector2) -> void:
 	_pos[id] = p
 	if id >= _next_id:
 		_next_id = id + 1
@@ -26,13 +30,13 @@ func has(id: int) -> bool:
 	return _pos.has(id)
 
 
-func get_pos(id: int) -> Vector2i:
+func get_pos(id: int) -> Vector2:
 	if _pos.has(id):
 		return _pos[id]
-	return Vector2i.ZERO
+	return Vector2.ZERO
 
 
-func set_pos(id: int, p: Vector2i) -> void:
+func set_pos(id: int, p: Vector2) -> void:
 	if _pos.has(id):
 		_pos[id] = p
 
@@ -41,9 +45,11 @@ func remove(id: int) -> void:
 	_pos.erase(id)
 
 
-## Returns the id of a vertex exactly at `p`, or -1 if none (lets the pen tool reuse/snap to
-## existing points instead of stacking duplicates).
-func find_at(p: Vector2i) -> int:
+## Returns the id of a vertex exactly (bit-for-bit) at `p`, or -1 if none (lets the pen tool
+## reuse/snap to existing points instead of stacking duplicates). Every caller today only ever
+## passes whole-integer values, so exact equality is safe; a caller that computes `p` via lossy
+## float math (e.g. a scale factor) should not rely on this matching.
+func find_at(p: Vector2) -> int:
 	for id in _pos:
 		if _pos[id] == p:
 			return int(id)
@@ -69,7 +75,7 @@ func clear() -> void:
 func to_json() -> Dictionary:
 	var items: Dictionary = {}
 	for id in _pos:
-		var v: Vector2i = _pos[id]
+		var v: Vector2 = _pos[id]
 		items[str(id)] = [v.x, v.y]
 	return {"next_id": _next_id, "items": items}
 
@@ -80,4 +86,4 @@ func from_json(d: Dictionary) -> void:
 	var items: Dictionary = d.get("items", {})
 	for key in items:
 		var arr: Array = items[key]
-		_pos[int(key)] = Vector2i(int(arr[0]), int(arr[1]))
+		_pos[int(key)] = Vector2(float(arr[0]), float(arr[1]))

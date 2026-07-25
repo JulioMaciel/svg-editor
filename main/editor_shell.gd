@@ -1294,7 +1294,7 @@ func _nudge(delta: Vector2i) -> void:
 	if vset.is_empty():
 		return
 	if _ctx.mirror_active():
-		var origs: Array[Vector2i] = []
+		var origs: Array[Vector2] = []
 		for vid in vset:
 			origs.append(_doc.vertices.get_pos(int(vid)))
 		delta = TopologyOps.clamp_delta_to_master(origs, delta, true, _ctx.mirror_region)
@@ -1303,7 +1303,7 @@ func _nudge(delta: Vector2i) -> void:
 	_ctx.begin_change()
 	for vid in vset:
 		var id := int(vid)
-		_doc.vertices.set_pos(id, _doc.vertices.get_pos(id) + delta)
+		_doc.vertices.set_pos(id, _doc.vertices.get_pos(id) + Vector2(delta))
 	_ctx.end_change()
 
 

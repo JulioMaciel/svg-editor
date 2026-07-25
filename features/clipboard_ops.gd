@@ -100,7 +100,7 @@ static func paste_selection(dest_doc: AssetDocument, blob: Dictionary, target_la
 	var verts: Array = blob.get("vertices", [])
 	for i in verts.size():
 		var p: Array = verts[i]
-		var nv := dest_doc.vertices.add(Vector2i(int(p[0]), int(p[1])) + offset)
+		var nv := dest_doc.vertices.add(Vector2(float(p[0]), float(p[1])) + Vector2(offset))
 		vmap[i] = nv
 		new_vertices.append(nv)
 	var new_edges: Array[int] = []

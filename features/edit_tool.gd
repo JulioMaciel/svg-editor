@@ -15,7 +15,7 @@ var _state := IDLE
 var _press_cell := Vector2i.ZERO
 var _change_open := false
 var _move_vertices: Array[int] = []
-var _orig_pos: Dictionary[int, Vector2i] = {}
+var _orig_pos: Dictionary[int, Vector2] = {}
 var _handle_edge_id := -1
 var _handle_idx := -1
 
@@ -127,7 +127,7 @@ func on_dragged(cell: Vector2i) -> void:
 		if Input.is_key_pressed(KEY_SHIFT):
 			delta = _constrain(delta)  # cardinal / 45° lock
 		if TopologyOps.is_region_valid(ctx.mirror_region):
-			var origs: Array[Vector2i] = _orig_pos.values()
+			var origs: Array[Vector2] = _orig_pos.values()
 			delta = TopologyOps.clamp_delta_to_master(origs, delta, true, ctx.mirror_region)
 		if delta == Vector2i.ZERO:
 			return
@@ -135,7 +135,7 @@ func on_dragged(cell: Vector2i) -> void:
 			ctx.begin_change()
 			_change_open = true
 		for vid in _move_vertices:
-			ctx.doc.vertices.set_pos(vid, _orig_pos[vid] + delta)
+			ctx.doc.vertices.set_pos(vid, _orig_pos[vid] + Vector2(delta))
 		ctx.emit_live_change()
 	elif _state == BOX:
 		ctx.canvas.set_select_box(_press_cell, cell)
@@ -209,8 +209,8 @@ func _try_fill() -> bool:
 	return true
 
 
-func _loop_cells(loop: PackedInt32Array) -> Array[Vector2i]:
-	var out: Array[Vector2i] = []
+func _loop_cells(loop: PackedInt32Array) -> Array[Vector2]:
+	var out: Array[Vector2] = []
 	for v in loop:
 		out.append(ctx.doc.vertices.get_pos(int(v)))
 	return out
@@ -406,7 +406,7 @@ func _loop_in_rect(loop: PackedInt32Array, a: Vector2i, b: Vector2i) -> bool:
 	return not loop.is_empty()
 
 
-func _in_rect(p: Vector2i, a: Vector2i, b: Vector2i) -> bool:
+func _in_rect(p: Vector2, a: Vector2i, b: Vector2i) -> bool:
 	var lo := Vector2i(mini(a.x, b.x), mini(a.y, b.y))
 	var hi := Vector2i(maxi(a.x, b.x), maxi(a.y, b.y))
 	return p.x >= lo.x and p.x <= hi.x and p.y >= lo.y and p.y <= hi.y

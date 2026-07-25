@@ -111,7 +111,7 @@ Standalone Godot 4.6.1 app; **pure GDScript**; GL Compatibility renderer. SRP-de
 curve control offsets too — see Standing decisions "Mirror mode" for the live-editing gaps built on
 top: `is_slave_vertex`/`_edge`/`_face` classifiers, `is_region_valid`, and `clamp_delta_to_master`
 (now genuinely 2D)), `elevate_half_cell` (one-time per-doc coordinate-space doubling backing Half-cell
-vertex snap — see Standing decisions "Vertices stay integer grid coords, always" and `.claude/docs/
+vertex snap — see Standing decisions "Vertices stay integer grid coords, by convention" and `.claude/docs/
 HALF_CELL_VERTICES.md`), `ExportBounds` (pure doc → export-region math, grid-cell space — see Standing decisions "Infinite canvas" and Domain model below), `SelectionModel`, `History` (snapshot undo/redo), `ClipboardOps` (copy/paste for shape selections and
 whole layers — see Standing decisions "Universal copy & paste"), `Picker` (mode-aware screen-space hit-test incl. curved-edge sampled distance + `nearest_curve_handle` (gradient-specific hit-testing — see `.claude/docs/GRADIENTS.md`); skips hidden AND locked layers — vertices stay pickable regardless, shared/layer-agnostic; a trailing
 `mirror_region` (`Rect2i`) param on its entry points skips Mirror mode's slave-side hits, see
@@ -133,7 +133,9 @@ color-related control into one place); `ToolBar` = **docked left tool column** (
 
 ## Domain model — planar graph (straight or curved edges) with faces
 **Shared-vertex** topology so moving one point updates every edge/face using it:
-- **Vertex** — `int id → Vector2i` grid cell (integers only).
+- **Vertex** — `int id → Vector2` grid-space position, integer-valued by convention everywhere
+  except Duplicate & Scale's Free mode, which can place a vertex genuinely off-grid — see Standing
+  decisions "Vertices stay integer grid coords, by convention".
 - **Edge** — `id → { a, b, layer, stroke:Color, width:int, style:int, roughness:float, bowing:float, sketch_passes:int, dash_length:float, dash_gap:float, cap:int, join:int, line_count:int, line_gap:float, curve:CurveKind, cp1:Vector2, cp2:Vector2 }`.
   `curve` is STRAIGHT (default) / QUAD / CUBIC. `cp1`/`cp2` are fractional **offsets**, not absolute
   positions — QUAD's `cp1` offsets the chord midpoint (only one handle); CUBIC's `cp1`/`cp2` offset
@@ -152,9 +154,10 @@ color-related control into one place); `ToolBar` = **docked left tool column** (
   that reads it directly.
 - **Layer** — `id → { name, visible, locked, order }`; z-order = layer order; entities reference layer id.
 
-Vertex coords = integer grid cells (`Vector2i`); curve handles are fractional grid-space `Vector2`.
-Export scales cells → pixels via `px_per_cell` (straight → `<line>`/`<polygon>`, curved → `<path>`
-with `Q`/`C` commands).
+Vertex coords are whole-number grid cells by convention (stored as `Vector2`, not `Vector2i` — see
+Standing decisions below); curve handles are fractional grid-space `Vector2` offsets. Export scales
+cells → pixels via `px_per_cell` (straight → `<line>`/`<polygon>`, curved → `<path>` with `Q`/`C`
+commands) — losslessly for fractional vertices too, via `SvgExporter._fmt_num`/`_fmt_point`.
 
 The canvas itself has no fixed size — `AssetDocument.tile_period` (0 = freeform/infinite, the
 default) replaced the old `canvas_cells`; see Standing decisions "Infinite canvas" for the full
@@ -275,27 +278,54 @@ the shared game-facing atlas by Atlas Export (`AtlasExportCoordinator`, the one 
   reference paste when the internal clipboard is empty. `LayersPanel`'s right-click menu gained
   "Copy Layer" next to "Duplicate Layer"; paste has no separate menu item since Ctrl+V is universal.
 - **Add tool's shape switches by double-press-`A` (cycle) or right-click on the Add button (`ShapePickerPopup`).** Mirrors Paint's GG-double-press pattern (`editor_shell._add_key`/`_last_a_ms`). `AddShapeTool` stays a pure tool (no `Settings` access) — the shell persists the active shape (`SettingsKeys.EDITOR_ADD_SHAPE`) and morphs the toolbar glyph on `shape_type_changed`.
-- **Project file = source of truth; SVG = export artifact.** `.svgart` (JSON) preserves exact topology + layers for lossless re-edit; `SvgExporter` writes flat `.svg`/curved `<path>` for game. `AssetDocument.FORMAT_VERSION` is 26 (26's the Lighting feature — authoring-time directional lights baked into the exported atlas — was fully removed; the transient 25's `lights` (`LightStore`) field is gone from the document entirely, an old file's `"lights"` key is simply never read again, same treatment mirror_region's own removal got at v22. 24's `FaceData` gained an explicit `pattern_recipe` id-link
+- **Project file = source of truth; SVG = export artifact.** `.svgart` (JSON) preserves exact topology + layers for lossless re-edit; `SvgExporter` writes flat `.svg`/curved `<path>` for game. `AssetDocument.FORMAT_VERSION` is 27 (27's vertex positions became float — `VertexStore`, `Vector2i` -> `Vector2` — for Duplicate & Scale's Free mode, see Standing decisions "Vertices stay integer grid coords, by convention"; old integer-valued JSON parses back identically, no migration code needed. 26's the Lighting feature — authoring-time directional lights baked into the exported atlas — was fully removed; the transient 25's `lights` (`LightStore`) field is gone from the document entirely, an old file's `"lights"` key is simply never read again, same treatment mirror_region's own removal got at v22. 24's `FaceData` gained an explicit `pattern_recipe` id-link
 (hand-painted texture fill, see Standing decisions "Hand-painted texture fill" — an old file has no
 `"pattern_recipe"` key so it falls back to -1/unlinked — 23's `FaceStore`/`EdgeStore` gained an explicit `"order"`
 array for per-shape z-order, see Standing decisions "Per-shape z-order" — an old file has no
 `"order"` key so it falls back to dict order — 17's curve fields + `curved_faces` + edge `style` + multi-preview states + `FaceData.gradient` + border dash/cap/join/multi-line fields, 18's `canvas_cells` → `tile_period` rename — see Standing decisions "Infinite canvas" — 19's `mirror_region` added alongside the then-still-present `mirror_on`, 20's `mirror_on` removed outright (mirroring is on exactly when `mirror_region` is valid) — see Standing decisions "Mirror mode" — 21's `vertex_elevated` added, see Standing decisions "Vertices stay integer grid coords, always" — 22's `mirror_region` removed outright, moved off the document onto `ToolContext` as transient session state, never persisted — see Standing decisions "Mirror mode"); loading an older file is automatic — missing keys default to straight/flat/unlinked/null via plain `.get(...)` fallbacks, no explicit migration code needed. One real conditional handles the rest: `AssetDocument.from_json` checks `d.has("canvases")` and, if present, flattens canvas 0 of what was a FORMAT_VERSION 12-16 multi-canvas file (the since-removed "Variants" feature — extra canvases and any `tags`/`palette` keys are just dropped, re-author them as separate files instead); a flat pre-v12 file (no `canvases` wrapper at all) and a v12/v13 file's now-dropped `outputs`/`next_output_id` keys both just fall through untouched.
 - **No "Save" button — the app autosaves.** A new/opened doc always has a `_current_key` (a fresh doc gets the first free `untitled[-N]` key via `_unique_key`, not inserted into the store until the first edit). Every model/setting change marks `_dirty` and (re)starts a one-shot debounce `Timer` (`AUTOSAVE_DELAY_SEC`); on timeout `_write_current` serializes the active doc into `AssetStore` and writes the **whole store** via `AssetStoreIO.save` if still dirty. `editor_shell._save()` (Ctrl+S, no button) just forces that pending write now. Swapping the doc (`New`/`Open`/`Import`) flushes the outgoing doc first; `NOTIFICATION_WM_CLOSE_REQUEST` (with `set_auto_accept_quit(false)`) flushes both this and the atlas-export saver before the window actually closes. `Save As`/`Ctrl+Shift+S` is "Save a copy" now, not "Save" or rename — see Standing decisions "Single-file asset store".
-- **Vertices stay integer grid coords, always** — curve control handles are the only genuinely
-  fractional data (`cp1`/`cp2` offsets). **Half-cell vertex snap** (toolbar toggle next to Curve
-  mode, or Ctrl+Wheel Up/Down) is not an exception to this: a document that opts in gets its entire
-  coordinate space doubled once (`TopologyOps.elevate_half_cell` — every vertex, curve offset,
-  `tile_period`, with `px_per_cell` halved to compensate — no longer `mirror_region` too, since
-  2026-07-20 that's transient `ToolContext` state, not the document's), so a "half cell" is just
-  an ordinary odd integer afterward — `VertexStore`, Mirror mode's integer-exact axis math, and
-  `Picker` never see a float. Sticky per-document (`AssetDocument.vertex_elevated`, never reverts)
-  and strictly opt-in (only elevated the first time the toggle is turned on for that specific
-  document) so a document that never uses it never pays the SDF-bake atlas-footprint cost a doubled
-  coordinate space carries. Chosen over real fractional vertex storage specifically to avoid touching
-  `VertexStore`'s dedup, the mirror math, or the JSON format — see `.claude/docs/
-  HALF_CELL_VERTICES.md` for the full discussion (including why a runtime-perspective evaluation of
-  the atlas/shader pipeline actually favored true float vertices, and why this project built the
-  integer-doubling version anyway).
+- **Vertices stay integer grid coords, by convention — not enforced by storage anymore.** Reverses
+  the old "Vertices stay integer grid coords, always" rule (2026-07-25): `VertexStore` now stores
+  `Vector2` (float), not `Vector2i`, because Duplicate & Scale's **Free** mode (the "Snap"/"Free"
+  toolbar pair) needed to place genuinely off-grid vertices instead of rounding to the grid like
+  every other tool — the two buttons were indistinguishable before this, since both ultimately
+  rounded (`TopologyOps._snap_positions`; Free used to mean "round the whole shape as one unit
+  anchored on its center," not "don't round at all"). **Scope is deliberately narrow**: only
+  `TopologyOps._snap_positions`'s Free path (`free_placement == true`) ever writes a non-integer
+  position — every other tool (EditTool drag, AddShapeTool, LineTool, pen-tool vertex reuse) still
+  only ever writes whole-integer values, unchanged. Dragging a Free-placed vertex afterward preserves
+  its fractional remainder (a drag delta is always a whole-cell relative move, added to the
+  fractional origin — not a re-snap to the grid). `VertexStore.find_at`'s dedup stays exact-equality
+  (safe, since every non-Free caller only ever produces whole-integer floats); Mirror mode's
+  axis/region math (`TopologyOps._mirror_cell`/`_in_region`/`_is_slave`/`clamp_delta_to_master`) was
+  mechanically widened from `Vector2i` to `Vector2` (its `>=`/`<=` region-containment comparisons
+  degrade to float with zero logic change; `clamp_delta_to_master`'s bound math wraps each bound in
+  `floori`/`ceili` so a fractional master origin still yields an exact-integer clamped drag delta,
+  since dragging itself stays grid-only). **Known accepted tradeoff, not fixed**: Mirror's
+  self-mirror-on-axis test (`mirror_of_vertex`'s `mp == p`, exact equality) can, in a rare combined-
+  feature case, fail to recognize a fractional vertex as sitting exactly on the axis if it arrived
+  there via Duplicate & Scale's lossy `factor = (radius - shrink) / radius` division — worst case a
+  redundant, nearly-coincident extra vertex instead of the vertex mapping to itself; not a crash, not
+  data corruption, manually cleanable, and not worth an epsilon-tolerance rewrite of Mirror's
+  deliberately-exact integer-doubled-axis design for this edge case. `SvgExporter` exports fractional
+  vertices losslessly via its existing `_fmt_num`/`_fmt_point` helpers (already used for
+  gradients/curves) — a real truncation bug in `_face_svg`'s coordinate order (`int(p.x) *
+  px_per_cell` instead of `int(p.x * px_per_cell)`) got fixed as part of this, harmless before since
+  every vertex was whole-integer anyway. `AssetDocument.FORMAT_VERSION` bumped to 27 for the storage
+  type widening; old integer-valued JSON parses back identically (`float(5) == 5.0`), no migration
+  needed.
+- **Half-cell vertex snap** (toolbar toggle next to Curve mode, or Ctrl+Wheel Up/Down) still uses its
+  own separate mechanism, unchanged by the above: a document that opts in gets its entire coordinate
+  space doubled once (`TopologyOps.elevate_half_cell` — every vertex, curve offset, `tile_period`,
+  with `px_per_cell` halved to compensate — no longer `mirror_region` too, since 2026-07-20 that's
+  transient `ToolContext` state, not the document's), so a "half cell" is just an ordinary odd integer
+  afterward. Sticky per-document (`AssetDocument.vertex_elevated`, never reverts) and strictly opt-in
+  (only elevated the first time the toggle is turned on for that specific document) so a document
+  that never uses it never pays the SDF-bake atlas-footprint cost a doubled coordinate space carries.
+  See `.claude/docs/HALF_CELL_VERTICES.md` for the full discussion (including why a runtime-
+  perspective evaluation of the atlas/shader pipeline actually favored true float vertices back then
+  too — the reasoning that later motivated Free mode's genuine float storage above — and why
+  Half-cell snap itself still deliberately stayed with integer-doubling rather than switching over).
 - **Paint = vector fill, not raster.** Paint tool recolors face's fill or edge's stroke from current color. No bitmap layers / brush engine.
 - **Export target = stronghold's assets folder** (configurable via `export/target_dir`, default `stronghold/assets`). Godot auto-imports `.svg` → `CompressedTexture2D`. Editor never builds stronghold.
 - **Reference image = embedded tracing guide, never exported.** `AssetDocument.reference` (pasted via Ctrl+V) is an embedded base64 PNG with a *fractional*-cell placement rect (unlike the integer-grid art) — `SvgExporter` only walks faces/edges so it's excluded by construction.

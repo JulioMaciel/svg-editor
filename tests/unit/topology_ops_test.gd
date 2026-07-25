@@ -21,8 +21,8 @@ func test_elevate_half_cell_doubles_geometry_and_halves_px_per_cell() -> void:
 	doc.tile_period = 16
 	doc.px_per_cell = 16
 	TopologyOps.elevate_half_cell(doc)
-	assert_eq(doc.vertices.get_pos(v1), Vector2i(4, 6))
-	assert_eq(doc.vertices.get_pos(v2), Vector2i(10, 6))
+	assert_eq(doc.vertices.get_pos(v1), Vector2(4, 6))
+	assert_eq(doc.vertices.get_pos(v2), Vector2(10, 6))
 	assert_eq(e.cp1, Vector2(1.0, -2.0))
 	assert_eq(doc.tile_period, 32)
 	assert_eq(doc.px_per_cell, 8)
@@ -142,7 +142,7 @@ func test_move_vertex_keeps_edges() -> void:
 	var v2 := doc.vertices.add(Vector2i(1, 0))
 	var e := TopologyOps.connect_vertices(doc, v1, v2, 0, Color.RED, 1)
 	TopologyOps.move_vertex(doc, v1, Vector2i(5, 5))
-	assert_eq(doc.vertices.get_pos(v1), Vector2i(5, 5))
+	assert_eq(doc.vertices.get_pos(v1), Vector2(5, 5))
 	assert_true(doc.edges.has(e))
 
 
@@ -579,6 +579,22 @@ func test_mirror_is_idempotent() -> void:
 	assert_eq(doc.faces.size(), 2)
 
 
+## Regression: mirroring must not crash when the document already contains a fractional vertex
+## (e.g. a Free-mode Duplicate & Scale placement) inside the master region -- the mirror math was
+## widened from Vector2i to Vector2 specifically to tolerate this.
+func test_mirror_across_axis_tolerates_fractional_master_vertex() -> void:
+	var doc := AssetDocument.new()
+	doc.tile_period = 32
+	var layer := doc.layers.order()[0]
+	var a := doc.vertices.add(Vector2(5.5, 4.0))   # off-grid, master side
+	var b := doc.vertices.add(Vector2i(8, 8))
+	doc.edges.add(a, b, layer, Color.BLACK, 1)
+	TopologyOps.mirror_across_axis(doc, true, Rect2i(0, 0, 32, 32))
+	assert_eq(doc.vertices.size(), 4)   # 2 master + 2 mirrored
+	var mirrored := doc.vertices.find_at(Vector2(26.5, 4.0))   # 32 - 5.5
+	assert_ne(mirrored, -1)
+
+
 func test_mirror_replaces_authored_slave_geometry() -> void:
 	var doc := AssetDocument.new()
 	doc.tile_period = 32
@@ -593,19 +609,19 @@ func test_mirror_replaces_authored_slave_geometry() -> void:
 
 
 func test_clamp_delta_to_master_blocks_axis_cross() -> void:
-	var origs: Array[Vector2i] = [Vector2i(14, 4), Vector2i(10, 4)]
+	var origs: Array[Vector2] = [Vector2(14, 4), Vector2(10, 4)]
 	var clamped := TopologyOps.clamp_delta_to_master(origs, Vector2i(5, 0), true, Rect2i(0, 0, 32, 32))
 	assert_eq(clamped, Vector2i(2, 0))
 
 
 func test_clamp_delta_allows_landing_on_axis() -> void:
-	var origs: Array[Vector2i] = [Vector2i(15, 4)]
+	var origs: Array[Vector2] = [Vector2(15, 4)]
 	var clamped := TopologyOps.clamp_delta_to_master(origs, Vector2i(1, 0), true, Rect2i(0, 0, 32, 32))
 	assert_eq(clamped, Vector2i(1, 0))
 
 
 func test_clamp_delta_ignores_slave_side_origs() -> void:
-	var origs: Array[Vector2i] = [Vector2i(10, 4), Vector2i(20, 4)]   # 20 is slave-side, ignored
+	var origs: Array[Vector2] = [Vector2(10, 4), Vector2(20, 4)]   # 20 is slave-side, ignored
 	var clamped := TopologyOps.clamp_delta_to_master(origs, Vector2i(4, 0), true, Rect2i(0, 0, 32, 32))
 	assert_eq(clamped, Vector2i(4, 0))
 
@@ -613,7 +629,7 @@ func test_clamp_delta_ignores_slave_side_origs() -> void:
 func test_clamp_delta_blocks_leaving_region_y_range() -> void:
 	# A master origin dragged past the region's own bottom edge is clamped to it, same as the
 	# midline clamp on X -- "master" is now a bounded half, not an unbounded half-plane.
-	var origs: Array[Vector2i] = [Vector2i(4, 30)]
+	var origs: Array[Vector2] = [Vector2(4, 30)]
 	var clamped := TopologyOps.clamp_delta_to_master(origs, Vector2i(0, 5), true, Rect2i(0, 0, 32, 32))
 	assert_eq(clamped, Vector2i(0, 2))
 
@@ -621,16 +637,24 @@ func test_clamp_delta_blocks_leaving_region_y_range() -> void:
 func test_clamp_delta_blocks_leaving_region_outer_x_edge() -> void:
 	# A master origin dragged past the region's own left edge is clamped to it -- new in the region
 	# model (the old infinite-strip master had no left bound at all).
-	var origs: Array[Vector2i] = [Vector2i(2, 4)]
+	var origs: Array[Vector2] = [Vector2(2, 4)]
 	var clamped := TopologyOps.clamp_delta_to_master(origs, Vector2i(-5, 0), true, Rect2i(0, 0, 32, 32))
 	assert_eq(clamped, Vector2i(-2, 0))
 
 
 func test_clamp_delta_ignores_origin_outside_region() -> void:
 	# An origin entirely outside the region is ungoverned -- its delta isn't clamped at all.
-	var origs: Array[Vector2i] = [Vector2i(40, 4)]
+	var origs: Array[Vector2] = [Vector2(40, 4)]
 	var clamped := TopologyOps.clamp_delta_to_master(origs, Vector2i(5, 0), true, Rect2i(0, 0, 32, 32))
 	assert_eq(clamped, Vector2i(5, 0))
+
+
+## A fractional master origin (e.g. a Free-mode duplicate later dragged into a mirror region) still
+## produces a correct, safely-rounded integer clamp -- the floori/ceili wrap on each bound.
+func test_clamp_delta_to_master_handles_fractional_origin() -> void:
+	var origs: Array[Vector2] = [Vector2(14.5, 4.0)]  # 0.5 short of the axis-cross test above
+	var clamped := TopologyOps.clamp_delta_to_master(origs, Vector2i(5, 0), true, Rect2i(0, 0, 32, 32))
+	assert_eq(clamped, Vector2i(1, 0))  # max_mid (16) - 14.5 = 1.5, floored to 1 -- can't reach 2
 
 
 func test_is_slave_edge_requires_both_vertices_strictly_slave() -> void:
@@ -941,11 +965,11 @@ func test_preview_scaled_geometry_inset_shrinks_square_by_distance() -> void:
 		assert_lt(pts[i].distance_to(expect[i]), 0.01)
 
 
-## Snap (independent per-vertex round) and Free (round the shared center once, then round every
-## vertex's offset from it) diverge whenever the center itself isn't already an integer point --
-## every number below is an exact binary fraction (halves/quarters), so there's no floating-point
-## ambiguity in either the setup or the expected results.
-func test_commit_duplicate_scaled_best_fit_rounds_relative_to_shared_center() -> void:
+## Snap (rounds every new vertex to the grid) and Free (no rounding at all -- exact fractional
+## position) diverge whenever the scaled position itself isn't already an integer -- every number
+## below is an exact binary fraction (halves/quarters), so there's no floating-point ambiguity in
+## either the setup or the expected results.
+func test_commit_duplicate_scaled_free_places_exact_fractional_positions() -> void:
 	var doc := AssetDocument.new()
 	var ids: Array[int] = []
 	for x in [-3, 0, 2, 6]:
@@ -962,13 +986,13 @@ func test_commit_duplicate_scaled_best_fit_rounds_relative_to_shared_center() ->
 	var snap_x: Array = []
 	for nid in snap_ids:
 		snap_x.append(doc.vertices.get_pos(int(nid)).x)
-	assert_eq(snap_x, [-7, -1, 3, 11])
+	assert_eq(snap_x, [-7.0, -1.0, 3.0, 11.0])
 
 	var free_ids: Array = TopologyOps.commit_duplicate_scaled(doc, target, center, radius, shrink, TopologyOps.ScaleMode.UNIFORM, true)["vertices"]
 	var free_x: Array = []
 	for nid in free_ids:
 		free_x.append(doc.vertices.get_pos(int(nid)).x)
-	assert_eq(free_x, [-8, -2, 3, 11])
+	assert_eq(free_x, [-7.25, -1.25, 2.75, 10.75])
 
 
 ## The actual motivation for rounding preview points at all: what's shown while scrolling must be
@@ -991,7 +1015,7 @@ func test_preview_scaled_geometry_matches_commit_snap_mode() -> void:
 		assert_eq(preview_pts[i], committed)
 
 
-func test_preview_scaled_geometry_matches_commit_best_fit_mode() -> void:
+func test_preview_scaled_geometry_matches_commit_free_mode() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLACK, 2)

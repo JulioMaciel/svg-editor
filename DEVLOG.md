@@ -5,6 +5,67 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-25 — Duplicate & Scale's Free mode places genuinely off-grid vertices
+
+User reported the toolbar's Snap and Free buttons produced the same output. Root cause: both
+ultimately rounded every new vertex to the integer grid (`TopologyOps._snap_positions`) — Snap
+rounded each vertex independently, Free ("best_fit") rounded the whole shape as one unit anchored on
+its center. Different rounding strategy, same "always lands on the grid" outcome, so the two were
+indistinguishable on many shapes. Asked the user whether Free should genuinely place vertices
+off-grid instead (vs. reusing Half-cell elevation, or leaving the current best-fit behavior as-is
+and just documenting it) — they picked true fractional vertices.
+
+This reverses the project's own "Vertices stay integer grid coords, always" rule, deliberately
+chosen when Half-cell vertex snap was built specifically to avoid float vertex storage (see
+`.claude/docs/HALF_CELL_VERTICES.md`). Reversing it now: `VertexStore` (`documents/vertex_store.gd`)
+stores `Vector2` instead of `Vector2i`; `TopologyOps._snap_positions`'s Free path
+(`free_placement == true`, param renamed from `best_fit` since "round the whole shape as a unit"
+no longer describes it) returns the exact scaled position unrounded — no snapping at all — while the
+Snap path is unchanged. Every other tool (EditTool drag, AddShapeTool, LineTool, pen-tool vertex
+reuse) still only ever writes whole-integer positions; only Free-mode duplicates can be fractional.
+
+Renamed `ToolContext.dup_scale_best_fit` -> `dup_scale_free` and
+`DuplicateScaleTool.current_best_fit()` -> `current_free()` throughout (tool_context.gd,
+tool_controller.gd, duplicate_scale_tool.gd, topology_ops.gd, and the affected tests) to match the
+new semantics.
+
+Mechanical fallout from the storage type change, mechanically widening `Vector2i` -> `Vector2`
+wherever it touched a vertex position: `Picker.nearest_vertex`/`_point_in_face` (swapped
+`GridSnapper.cell_to_screen` for the already-existing fractional-point `world_to_screen`);
+`CanvasView`'s vertex/edge/face draw loops (same swap, `_cell_screen` -> `_world_screen`, ~9 sites)
+plus `_fill_loop`/`set_fill_preview` retyped; `EditTool._orig_pos`/`_in_rect`; `editor_shell._nudge`'s
+mirror-clamp `origs` array; `ClipboardOps.paste_selection` (was truncating a copied position via
+`Vector2i(int(p[0]), int(p[1]))` — only mattered once fractional vertices existed to copy).
+
+Mirror mode's axis/region math (`TopologyOps._mirror_cell`/`_in_region`/`_is_slave`/
+`clamp_delta_to_master`) needed real (if small) logic changes, not just retyping: its
+`>=`/`<=` region-containment comparisons degrade to float for free, but `clamp_delta_to_master`'s
+`mini`/`maxi` bound math needed each bound wrapped in `floori`/`ceili` first, since the clamped drag
+delta must stay an exact integer (dragging itself stays grid-only — out of scope) even when the
+master origin it's bounding against is fractional. Left one known accepted tradeoff undone:
+`mirror_of_vertex`'s self-mirror-on-axis test (`mp == p`, exact equality) can in a rare case fail to
+recognize a fractional vertex as sitting exactly on the axis if it arrived there via Duplicate &
+Scale's lossy division — worst case a redundant near-coincident extra vertex, not a crash; not worth
+an epsilon rewrite of Mirror's deliberately-exact design for this edge case.
+
+`SvgExporter` needed both a format-consistency pass (switched `_face_svg`/`_curved_face_svg`/
+`_edge_svg` from ad-hoc `%d`-with-`int()` formatting to the file's own existing `_fmt_num`/
+`_fmt_point` helpers, already used by gradients/curves) and one real bug fix: `_face_svg` was
+truncating the grid coordinate to `int()` *before* multiplying by `px_per_cell`, not after — harmless
+while every vertex was whole-integer, would have silently dropped a fractional vertex's sub-pixel
+component entirely on export.
+
+`AssetDocument.FORMAT_VERSION` bumped 26 -> 27 for the storage type widening. Unlike every prior
+bump (all additive-key, `.get()`-default), this widens an *existing* key's value type — still zero
+migration code needed (`float(5) == 5.0`, old integer JSON parses back identically), just flagged
+explicitly in the version-history comment since it's a different flavor of change.
+
+Added test coverage: `vertex_store_test.gd` fractional add/get_pos/JSON round-trip;
+`topology_ops_test.gd` rewrote the Free-mode rounding test to assert exact fractional output instead
+of center-anchored rounding, added a `clamp_delta_to_master` fractional-origin case and a
+`mirror_across_axis` fractional-vertex regression (no crash); `duplicate_scale_tool_test.gd` added
+Free-produces-fractional / Snap-stays-integer commit tests.
+
 ## 2026-07-24 — Lighting feature fully removed
 
 Immediately after the SUN→"directional" rename/POINT-removal pass (below), the user asked to drop

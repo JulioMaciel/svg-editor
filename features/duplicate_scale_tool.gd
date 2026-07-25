@@ -9,9 +9,9 @@ extends Tool
 ## commits the duplicate as one undo step and emits `duplicated` so the shell can select the new
 ## geometry and restore whatever tool/mode was active before this one was picked. Esc cancels —
 ## nothing is written to the document until commit, so cancelling just drops the preview state.
-## Backs two toolbar buttons (Snap / Free) sharing this one instance — ctx.dup_scale_best_fit,
-## forced by ToolController.set_active, picks whether the commit/preview rounds each vertex
-## independently to the grid (Snap) or rounds the whole shape as one unit anchored on its center
+## Backs two toolbar buttons (Snap / Free) sharing this one instance — ctx.dup_scale_free, forced by
+## ToolController.set_active, picks whether the commit/preview rounds each vertex independently to
+## the grid (Snap) or leaves every vertex at its exact fractional position, genuinely off-grid
 ## (Free) — see TopologyOps._snap_positions for the actual math.
 
 signal duplicated(ids: Dictionary)
@@ -92,7 +92,7 @@ func _commit() -> void:
 	if _target.is_empty():
 		return
 	ctx.begin_change()
-	var new_ids := TopologyOps.commit_duplicate_scaled(ctx.doc, _target, _center, _radius, _shrink, _mode, ctx.dup_scale_best_fit)
+	var new_ids := TopologyOps.commit_duplicate_scaled(ctx.doc, _target, _center, _radius, _shrink, _mode, ctx.dup_scale_free)
 	ctx.end_change()
 	var nv: Array = new_ids["vertices"]
 	var ne: Array = new_ids["edges"]
@@ -109,7 +109,7 @@ func _commit() -> void:
 func _refresh_preview() -> void:
 	if ctx.canvas == null or ctx.doc == null or _target.is_empty():
 		return
-	var geo := TopologyOps.preview_scaled_geometry(ctx.doc, _target, _center, _radius, _shrink, _mode, ctx.dup_scale_best_fit)
+	var geo := TopologyOps.preview_scaled_geometry(ctx.doc, _target, _center, _radius, _shrink, _mode, ctx.dup_scale_free)
 	ctx.canvas.set_dup_scale_preview(geo["faces"], geo["edges"], _mode)
 
 
@@ -128,10 +128,11 @@ func current_radius() -> float:
 	return _radius
 
 
-## Test/introspection seam: whether the next commit rounds Free (center-anchored) instead of
-## Snap (independent per-vertex) — forced by ToolController.set_active, not tool-local state.
-func current_best_fit() -> bool:
-	return ctx.dup_scale_best_fit
+## Test/introspection seam: whether the next commit places vertices Free (exact fractional
+## position, no rounding) instead of Snap (rounded to the grid) — forced by ToolController
+## .set_active, not tool-local state.
+func current_free() -> bool:
+	return ctx.dup_scale_free
 
 
 ## Unions the connected "shape" (TopologyOps.connected_component) reachable from every currently

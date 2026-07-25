@@ -7,9 +7,14 @@ extends RefCounted
 
 signal changed
 
-const FORMAT_VERSION := 26  # 26: the Lighting feature (authoring-time directional lights baked
-# into the exported atlas) was fully removed -- `lights` (LightStore) no longer exists on this
-# document; an old file's "lights" key is simply never read again (same treatment v20's mirror_on
+const FORMAT_VERSION := 27  # 27: vertex positions became float (VertexStore, Vector2i -> Vector2)
+# -- Duplicate & Scale's Free mode can now place genuinely off-grid vertices; every other tool
+# still only ever writes whole-integer values. A type widening of an existing key, not a new one --
+# old integer-valued JSON parses back identically (float(5) == 5.0), no migration code needed, but
+# a real behavior change unlike every other bump below, so flagged explicitly here. See CLAUDE.md
+# "Vertices stay integer grid coords, always". 26: the Lighting feature (authoring-time directional
+# lights baked into the exported atlas) was fully removed -- `lights` (LightStore) no longer exists
+# on this document; an old file's "lights" key is simply never read again (same treatment v20's mirror_on
 # removal and v22's mirror_region removal already got). 25: added `lights` (LightStore) -- a
 # document-level list of directional authoring-time lights (removed again at 26, above).
 # 24: FaceData gained an explicit pattern_recipe id-link (hand-painted

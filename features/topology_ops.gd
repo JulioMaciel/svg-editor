@@ -5,8 +5,11 @@ extends RefCounted
 ## the delete-cascade that keeps the shared-vertex graph consistent. Callers emit `changed` and
 ## push undo snapshots around these.
 
-## Returns the vertex id at `cell`, creating one if none exists (so points are shared/reused).
-static func vertex_at_or_create(doc: AssetDocument, cell: Vector2i) -> int:
+## Returns the vertex id at `cell`, creating one if none exists (so points are shared/reused). Every
+## caller passes a whole-integer cell except Mirror mode's `mirror_of_vertex`, which can pass a
+## fractional position when mirroring a Free-mode duplicate -- `cell: Vector2` (not `Vector2i`) so
+## that case doesn't get silently truncated.
+static func vertex_at_or_create(doc: AssetDocument, cell: Vector2) -> int:
 	var existing := doc.vertices.find_at(cell)
 	if existing != -1:
 		return existing
@@ -166,9 +169,9 @@ static func _scale_factor(radius: float, shrink: float) -> float:
 	return maxf((radius - shrink) / radius, 0.0)
 
 
-## Each `target` vertex's scaled/inset position (fractional grid-space — final rounding to Vector2i
-## happens only at commit time). Shared math for both the live preview and the actual duplicate-
-## commit below, so they can never drift apart. UNIFORM scales every vertex from `center` by the
+## Each `target` vertex's scaled/inset position (fractional grid-space — Snap-mode rounding, if any,
+## happens only at commit time, see `_snap_positions`). Shared math for both the live preview and
+## the actual duplicate-commit below, so they can never drift apart. UNIFORM scales every vertex from `center` by the
 ## same factor; INSET overrides that with a true per-face inward offset (`_inset_loop`) for any
 ## vertex that's part of at least one face loop in `target` (averaged if shared by more than one —
 ## an approximation, see `_inset_loop`'s own doc comment), leaving standalone/open-line vertices on
@@ -211,13 +214,13 @@ static func _scaled_positions(doc: AssetDocument, target: Dictionary, center: Ve
 ## the live ghost drawn while Duplicate & Scale's gesture is in progress. Returns
 ## `{"faces": Array[PackedVector2Array], "edges": Array[PackedVector2Array]}`: one polygon per face
 ## loop, plus one polyline per target edge NOT already covered by one of those face outlines (so a
-## face's own boundary edge isn't drawn twice). Points are rounded to the same integer grid the
-## commit will actually land on (see `_snap_positions`), so the preview never shows a shape the
-## commit can't reproduce exactly.
+## face's own boundary edge isn't drawn twice). Snap mode's points are rounded to the same integer
+## grid the commit will actually land on (see `_snap_positions`); Free mode's are left fractional —
+## either way the preview matches the commit exactly.
 static func preview_scaled_geometry(doc: AssetDocument, target: Dictionary, center: Vector2, radius: float,
-		shrink: float, mode: int, best_fit: bool = false) -> Dictionary:
+		shrink: float, mode: int, free_placement: bool = false) -> Dictionary:
 	var positions := _scaled_positions(doc, target, center, radius, shrink, mode)
-	var snapped := _snap_positions(positions, center, best_fit)
+	var snapped := _snap_positions(positions, free_placement)
 	var factor := _scale_factor(radius, shrink)
 	var out_faces: Array[PackedVector2Array] = []
 	var covered: Dictionary[int, bool] = {}
@@ -229,7 +232,7 @@ static func preview_scaled_geometry(doc: AssetDocument, target: Dictionary, cent
 			continue
 		var pts := PackedVector2Array()
 		for v in f.loop:
-			var p := Vector2(snapped[int(v)])
+			var p: Vector2 = snapped[int(v)]
 			pts.append(p)
 		out_faces.append(pts)
 		for eid in boundary_edge_ids(doc, fid):
@@ -243,8 +246,8 @@ static func preview_scaled_geometry(doc: AssetDocument, target: Dictionary, cent
 		var e := doc.edges.get_edge(eid)
 		if e == null:
 			continue
-		var pa := Vector2(snapped[e.a])
-		var pb := Vector2(snapped[e.b])
+		var pa: Vector2 = snapped[e.a]
+		var pb: Vector2 = snapped[e.b]
 		if e.is_curved():
 			var tmp := EdgeData.new()
 			tmp.curve = e.curve
@@ -256,42 +259,41 @@ static func preview_scaled_geometry(doc: AssetDocument, target: Dictionary, cent
 	return {"faces": out_faces, "edges": out_edges}
 
 
-## Rounds every fractional `positions` (Vector2, grid-space) to VertexStore's integer grid.
-## `best_fit == false` (Snap, the default/legacy behavior) rounds each vertex independently —
-## simple, but can nudge a symmetric shape slightly off-symmetric when `center` itself isn't
+## `positions` (Vector2, grid-space, fractional) -> the positions the commit will actually write.
+## `free_placement == false` (Snap, the default) rounds each vertex independently to VertexStore's
+## grid — simple, but can nudge a symmetric shape slightly off-symmetric when `center` itself isn't
 ## already an integer point (two vertices placed symmetrically opposite each other can round
-## unevenly, since each rounding is oblivious to the other). `best_fit == true` (Free) instead
-## rounds `center` once and rounds every vertex's *offset from that shared center*, so symmetric
-## input stays symmetric — still whole-cell only, no document-wide side effects (contrast with
-## Half-cell vertex elevation, which changes the whole document's coordinate space).
-static func _snap_positions(positions: Dictionary, center: Vector2, best_fit: bool) -> Dictionary:
-	var out: Dictionary[int, Vector2i] = {}
-	if not best_fit:
+## unevenly, since each rounding is oblivious to the other). `free_placement == true` (Free) does
+## NOT round at all — every vertex lands at its exact scaled/inset fractional position, genuinely
+## off-grid (VertexStore stores float positions; every other tool still only ever writes whole
+## integers, so this is the one deliberate exception — see CLAUDE.md "Vertices stay integer grid
+## coords, always").
+static func _snap_positions(positions: Dictionary, free_placement: bool) -> Dictionary:
+	var out: Dictionary[int, Vector2] = {}
+	if free_placement:
 		for vid in positions:
-			var p: Vector2 = positions[vid]
-			out[int(vid)] = Vector2i(p.round())
+			out[int(vid)] = positions[vid]
 		return out
-	var center_i := Vector2i(center.round())
 	for vid in positions:
 		var p: Vector2 = positions[vid]
-		out[int(vid)] = center_i + Vector2i((p - center).round())
+		out[int(vid)] = p.round()
 	return out
 
 
 ## Commits `target`'s scaled/inset duplicate into the document: one new vertex per target vertex (at
-## its scaled position, rounded to VertexStore's integer grid — Snap or Free, see
-## `_snap_positions`), one new edge per target edge (every field cloned — same as `duplicate_layer`
-## — with `cp1`/`cp2` scaled by the uniform factor even in INSET mode, since a curve offset has no
-## well-defined "inward" of its own), one new face per target face (`fill` + `gradient.clone()`, its
-## axis points transformed by the same center/factor so the copy's gradient starts pre-fit to its new
-## size rather than stranded at the original's). Returns the new ids
+## its scaled position — rounded to VertexStore's integer grid for Snap, left fully fractional for
+## Free, see `_snap_positions`), one new edge per target edge (every field cloned — same as
+## `duplicate_layer` — with `cp1`/`cp2` scaled by the uniform factor even in INSET mode, since a
+## curve offset has no well-defined "inward" of its own), one new face per target face (`fill` +
+## `gradient.clone()`, its axis points transformed by the same center/factor so the copy's gradient
+## starts pre-fit to its new size rather than stranded at the original's). Returns the new ids
 ## `{"vertices":Array[int],"edges":Array[int],"faces":Array[int]}` for the caller to select. The
 ## vertex remap (`vmap`) is shared across edges/faces so a vertex used by several of them (the normal
 ## case for a whole connected shape) is only cloned once.
 static func commit_duplicate_scaled(doc: AssetDocument, target: Dictionary, center: Vector2, radius: float,
-		shrink: float, mode: int, best_fit: bool = false) -> Dictionary:
+		shrink: float, mode: int, free_placement: bool = false) -> Dictionary:
 	var positions := _scaled_positions(doc, target, center, radius, shrink, mode)
-	var snapped := _snap_positions(positions, center, best_fit)
+	var snapped := _snap_positions(positions, free_placement)
 	var factor := _scale_factor(radius, shrink)
 	var vmap: Dictionary[int, int] = {}
 	var new_vertices: Array[int] = []
@@ -788,13 +790,14 @@ static func _axis2(region: Rect2i, axis_vertical: bool) -> int:
 	return 2 * region.position.y + region.size.y
 
 
-## The cell `p` reflected across `region`'s midline (x=midline for vertical, y=midline for
+## `p` (a vertex position — integer by convention, but Duplicate & Scale's Free mode can hand this a
+## fractional point) reflected across `region`'s midline (x=midline for vertical, y=midline for
 ## horizontal). Only meaningful for `p` inside `region` — callers gate on `_in_region` first.
-static func _mirror_cell(p: Vector2i, axis_vertical: bool, region: Rect2i) -> Vector2i:
+static func _mirror_cell(p: Vector2, axis_vertical: bool, region: Rect2i) -> Vector2:
 	var axis2 := _axis2(region, axis_vertical)
 	if axis_vertical:
-		return Vector2i(axis2 - p.x, p.y)
-	return Vector2i(p.x, axis2 - p.y)
+		return Vector2(float(axis2) - p.x, p.y)
+	return Vector2(p.x, float(axis2) - p.y)
 
 
 ## A curve control offset `v` reflected across the axis. Unlike `_mirror_cell` it has no position
@@ -806,7 +809,7 @@ static func _mirror_offset(v: Vector2, axis_vertical: bool) -> Vector2:
 ## True if `p` is inside `region`, both ends of both axes inclusive — the same idiom as
 ## `EditTool._in_rect`, expressed against a `Rect2i`. A point exactly on the boundary counts as
 ## inside (no off-by-one gap between "in region" and "just outside").
-static func _in_region(p: Vector2i, region: Rect2i) -> bool:
+static func _in_region(p: Vector2, region: Rect2i) -> bool:
 	var x0 := region.position.x
 	var y0 := region.position.y
 	var x1 := x0 + region.size.x
@@ -817,15 +820,15 @@ static func _in_region(p: Vector2i, region: Rect2i) -> bool:
 ## True if `p` is inside `region` AND strictly on its slave (regenerated) side. A point outside
 ## `region` entirely is neither master nor slave — ordinary, untouched geometry — which is what
 ## makes "master" mean "the left half of the region specifically," not "everything left of a line."
-static func _is_slave(p: Vector2i, axis_vertical: bool, region: Rect2i) -> bool:
+static func _is_slave(p: Vector2, axis_vertical: bool, region: Rect2i) -> bool:
 	if not _in_region(p, region):
 		return false
-	var axis2 := _axis2(region, axis_vertical)
-	return (2 * p.x > axis2) if axis_vertical else (2 * p.y > axis2)
+	var axis2 := float(_axis2(region, axis_vertical))
+	return (2.0 * p.x > axis2) if axis_vertical else (2.0 * p.y > axis2)
 
 
-## Public form of `_is_slave` for a raw cell — used by callers classifying pick/drag targets.
-static func is_slave_cell(p: Vector2i, axis_vertical: bool, region: Rect2i) -> bool:
+## Public form of `_is_slave` for a raw point — used by callers classifying pick/drag targets.
+static func is_slave_cell(p: Vector2, axis_vertical: bool, region: Rect2i) -> bool:
 	return _is_slave(p, axis_vertical, region)
 
 
@@ -859,8 +862,11 @@ static func is_slave_face(doc: AssetDocument, fid: int, axis_vertical: bool, reg
 ## bound either (its own left/top/bottom edge — "master" is now a bounded half, not an unbounded
 ## half-plane). Origins outside `region` entirely are ignored (ungoverned); slave-side origins are
 ## also ignored — including them would forbid moving a midline-straddling edge at all, since its
-## slave endpoint snaps back on the next re-mirror anyway.
-static func clamp_delta_to_master(origs: Array[Vector2i], delta: Vector2i, axis_vertical: bool, region: Rect2i) -> Vector2i:
+## slave endpoint snaps back on the next re-mirror anyway. `delta` is always a whole-cell drag
+## offset (dragging stays grid-only — see CLAUDE.md), but `orig` can be fractional (a Free-mode
+## duplicate later dragged into a mirror region), so each bound is floored/ceiled toward the safe
+## side before clamping `delta`, keeping the return value an exact integer.
+static func clamp_delta_to_master(origs: Array[Vector2], delta: Vector2i, axis_vertical: bool, region: Rect2i) -> Vector2i:
 	var clamped := delta
 	if not is_region_valid(region):
 		return clamped
@@ -872,15 +878,15 @@ static func clamp_delta_to_master(origs: Array[Vector2i], delta: Vector2i, axis_
 		if _is_slave(orig, axis_vertical, region):
 			continue
 		if axis_vertical:
-			clamped.x = mini(clamped.x, max_mid - orig.x)
-			clamped.x = maxi(clamped.x, region.position.x - orig.x)
-			clamped.y = mini(clamped.y, region.position.y + region.size.y - orig.y)
-			clamped.y = maxi(clamped.y, region.position.y - orig.y)
+			clamped.x = mini(clamped.x, floori(float(max_mid) - orig.x))
+			clamped.x = maxi(clamped.x, ceili(float(region.position.x) - orig.x))
+			clamped.y = mini(clamped.y, floori(float(region.position.y + region.size.y) - orig.y))
+			clamped.y = maxi(clamped.y, ceili(float(region.position.y) - orig.y))
 		else:
-			clamped.y = mini(clamped.y, max_mid - orig.y)
-			clamped.y = maxi(clamped.y, region.position.y - orig.y)
-			clamped.x = mini(clamped.x, region.position.x + region.size.x - orig.x)
-			clamped.x = maxi(clamped.x, region.position.x - orig.x)
+			clamped.y = mini(clamped.y, floori(float(max_mid) - orig.y))
+			clamped.y = maxi(clamped.y, ceili(float(region.position.y) - orig.y))
+			clamped.x = mini(clamped.x, floori(float(region.position.x + region.size.x) - orig.x))
+			clamped.x = maxi(clamped.x, ceili(float(region.position.x) - orig.x))
 	return clamped
 
 

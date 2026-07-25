@@ -37,7 +37,7 @@ func test_drag_vertex_moves_it() -> void:
 	edit.on_pressed(corner, false)
 	edit.on_dragged(Vector2i(10, 10))
 	edit.on_released(Vector2i(10, 10))
-	assert_eq(doc.vertices.get_pos(v0), Vector2i(10, 10))
+	assert_eq(doc.vertices.get_pos(v0), Vector2(10, 10))
 
 
 func test_drag_vertex_half_snap_on_non_elevated_doc_is_unaffected() -> void:
@@ -54,7 +54,7 @@ func test_drag_vertex_half_snap_on_non_elevated_doc_is_unaffected() -> void:
 	edit.on_pressed(corner, false)
 	edit.on_dragged(Vector2i(11, 9))
 	edit.on_released(Vector2i(11, 9))
-	assert_eq(doc.vertices.get_pos(v0), Vector2i(11, 9))
+	assert_eq(doc.vertices.get_pos(v0), Vector2(11, 9))
 
 
 func test_drag_vertex_half_snap_on_elevated_doc_lands_on_odd_cell() -> void:
@@ -72,7 +72,7 @@ func test_drag_vertex_half_snap_on_elevated_doc_lands_on_odd_cell() -> void:
 	edit.on_pressed(corner, false)
 	edit.on_dragged(Vector2i(11, 9))
 	edit.on_released(Vector2i(11, 9))
-	assert_eq(doc.vertices.get_pos(v0), Vector2i(11, 9))
+	assert_eq(doc.vertices.get_pos(v0), Vector2(11, 9))
 
 
 func test_drag_vertex_half_snap_off_elevated_doc_coarsens_to_even_cell() -> void:
@@ -90,7 +90,7 @@ func test_drag_vertex_half_snap_off_elevated_doc_coarsens_to_even_cell() -> void
 	edit.on_pressed(corner, false)
 	edit.on_dragged(Vector2i(11, 9))
 	edit.on_released(Vector2i(11, 9))
-	assert_eq(doc.vertices.get_pos(v0), Vector2i(12, 10))
+	assert_eq(doc.vertices.get_pos(v0), Vector2(12, 10))
 
 
 func test_edge_press_inserts_and_drags_one_undo() -> void:
@@ -329,8 +329,8 @@ func test_edge_mode_press_at_former_handle_spot_moves_whole_edge_no_bend() -> vo
 	edit.on_pressed(mid, false)
 	edit.on_dragged(Vector2i(8, 1))
 	edit.on_released(Vector2i(8, 1))
-	assert_eq(doc.vertices.get_pos(e.a), orig_a + Vector2i(0, -3))
-	assert_eq(doc.vertices.get_pos(e.b), orig_b + Vector2i(0, -3))
+	assert_eq(doc.vertices.get_pos(e.a), orig_a + Vector2(0, -3))
+	assert_eq(doc.vertices.get_pos(e.b), orig_b + Vector2(0, -3))
 	assert_false(e.is_curved())
 
 
@@ -478,7 +478,7 @@ func test_drag_clamps_master_vertex_to_axis() -> void:
 	edit.on_pressed(Vector2i(14, 4), false)
 	edit.on_dragged(Vector2i(20, 4))
 	edit.on_released(Vector2i(20, 4))
-	assert_eq(doc.vertices.get_pos(v), Vector2i(16, 4))   # clamped to landing exactly on the axis
+	assert_eq(doc.vertices.get_pos(v), Vector2(16, 4))   # clamped to landing exactly on the axis
 
 
 func test_drag_clamps_master_vertex_to_region_y_range() -> void:
@@ -495,7 +495,7 @@ func test_drag_clamps_master_vertex_to_region_y_range() -> void:
 	edit.on_pressed(Vector2i(4, 4), false)
 	edit.on_dragged(Vector2i(4, 40))
 	edit.on_released(Vector2i(4, 40))
-	assert_eq(doc.vertices.get_pos(v), Vector2i(4, 32))   # clamped to the region's own bottom edge
+	assert_eq(doc.vertices.get_pos(v), Vector2(4, 32))   # clamped to the region's own bottom edge
 
 
 func test_drag_updates_slave_live() -> void:
@@ -511,7 +511,7 @@ func test_drag_updates_slave_live() -> void:
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(10, 4)))
 	edit.on_pressed(Vector2i(10, 4), false)
 	edit.on_dragged(Vector2i(8, 4))   # still mid-drag, no release yet
-	assert_eq(doc.vertices.get_pos(v), Vector2i(8, 4))
+	assert_eq(doc.vertices.get_pos(v), Vector2(8, 4))
 	assert_ne(doc.vertices.find_at(Vector2i(24, 4)), -1)   # mirror of (8,4) already live, pre-release
 
 

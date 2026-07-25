@@ -82,7 +82,7 @@ var _shape_corners: Array[Vector2i] = []
 
 # Fill preview: a ghost of the enclosed loop a click would fill (Face mode over empty enclosed space).
 var _fill_preview := false
-var _fill_loop: Array[Vector2i] = []
+var _fill_loop: Array[Vector2] = []
 
 # Line preview: the pen tool's in-progress open-polyline chain (placed points + a rubber-band
 # segment to the cursor), drawn before the chain is committed.
@@ -454,7 +454,7 @@ func has_dup_scale_preview() -> bool:
 
 ## Ghost fill of the enclosed loop a click would fill (Face mode hovering empty enclosed space); the
 ## tool feeds the loop's corner cells as the cursor moves so the fill region is previewed.
-func set_fill_preview(loop: Array[Vector2i]) -> void:
+func set_fill_preview(loop: Array[Vector2]) -> void:
 	if _fill_preview and loop == _fill_loop:
 		return
 	_fill_preview = true
@@ -965,6 +965,7 @@ func _draw_tiling_ghosts() -> void:
 
 
 func _draw_ghost_copy(offset: Vector2i) -> void:
+	var offset_v := Vector2(offset)
 	for layer_id in _doc.layers.order():
 		if not _doc.layers.is_visible(layer_id):
 			continue
@@ -972,13 +973,13 @@ func _draw_ghost_copy(offset: Vector2i) -> void:
 			var f := _doc.faces.get_face(fid)
 			var pts := PackedVector2Array()
 			for vid in f.loop:
-				pts.append(_cell_screen(_doc.vertices.get_pos(vid) + offset))
+				pts.append(_world_screen(_doc.vertices.get_pos(vid) + offset_v))
 			if pts.size() >= 3:
 				draw_colored_polygon(pts, _ghost(f.fill))
 		for eid in _doc.edges.ids_in_layer(layer_id):
 			var e := _doc.edges.get_edge(eid)
-			var a := _cell_screen(_doc.vertices.get_pos(e.a) + offset)
-			var b := _cell_screen(_doc.vertices.get_pos(e.b) + offset)
+			var a := _world_screen(_doc.vertices.get_pos(e.a) + offset_v)
+			var b := _world_screen(_doc.vertices.get_pos(e.b) + offset_v)
 			draw_line(a, b, _ghost(e.stroke), maxf(1.0, float(e.width) * _zoom))
 
 
@@ -1072,8 +1073,8 @@ func _draw_edges() -> void:
 		var layer_opacity := _doc.layers.get_opacity(layer_id)
 		for eid in _doc.edges.ids_in_layer(layer_id):
 			var e := _doc.edges.get_edge(eid)
-			var a := _cell_screen(_doc.vertices.get_pos(e.a))
-			var b := _cell_screen(_doc.vertices.get_pos(e.b))
+			var a := _world_screen(_doc.vertices.get_pos(e.a))
+			var b := _world_screen(_doc.vertices.get_pos(e.b))
 			var selected := _selection != null and _selection.has(SelectionModel.Kind.EDGE, eid)
 			var hovered := _hover_kind == SelectionModel.Kind.EDGE and _hover_id == eid
 			# Hover (when not selected) recolors vivid and goes markedly thicker than anything else —
@@ -1105,7 +1106,7 @@ func _draw_vertices() -> void:
 	for vid in _doc.vertices.ids():
 		if view_is_slave(SelectionModel.Kind.VERTEX, vid):
 			continue  # read-only slave half: no grabbable-looking handle, unlike dimmed edges/faces
-		var p := _cell_screen(_doc.vertices.get_pos(vid))
+		var p := _world_screen(_doc.vertices.get_pos(vid))
 		var selected := _selection != null and _selection.has(SelectionModel.Kind.VERTEX, vid)
 		var hovered := _hover_kind == SelectionModel.Kind.VERTEX and _hover_id == vid
 		var r := VERTEX_RADIUS_SELECTED if selected else VERTEX_RADIUS
@@ -1225,7 +1226,7 @@ func _draw_fill_preview() -> void:
 		return
 	var pts := PackedVector2Array()
 	for c in _fill_loop:
-		pts.append(_cell_screen(c))
+		pts.append(_world_screen(c))
 	draw_colored_polygon(pts, ThemeProvider.COLOR_SHAPE_PREVIEW_FILL)
 	var loop := pts.duplicate()
 	loop.append(pts[0])
@@ -1370,7 +1371,7 @@ func _face_points(f: FaceData) -> PackedVector2Array:
 		return _curved_face_points(f)
 	var pts := PackedVector2Array()
 	for vid in f.loop:
-		pts.append(_cell_screen(_doc.vertices.get_pos(vid)))
+		pts.append(_world_screen(_doc.vertices.get_pos(vid)))
 	return pts
 
 
@@ -1386,8 +1387,8 @@ func _curved_face_points(f: FaceData) -> PackedVector2Array:
 	for i in n:
 		var va := int(f.loop[i])
 		var vb := int(f.loop[(i + 1) % n])
-		var a_screen := _cell_screen(_doc.vertices.get_pos(va))
-		var b_screen := _cell_screen(_doc.vertices.get_pos(vb))
+		var a_screen := _world_screen(_doc.vertices.get_pos(va))
+		var b_screen := _world_screen(_doc.vertices.get_pos(vb))
 		var eid := _doc.edges.find_between(va, vb)
 		var seg: PackedVector2Array
 		if eid == -1:
