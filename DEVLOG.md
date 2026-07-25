@@ -5,6 +5,49 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-24 — Lighting feature fully removed
+
+Immediately after the SUN→"directional" rename/POINT-removal pass (below), the user asked to drop
+the whole Lighting feature outright rather than keep a trimmed-down single-kind version. Removed
+everything the 6-milestone feature (see the two entries below) and its follow-up UX fixes added:
+
+**Deleted outright**: `documents/light_data.gd`, `documents/light_store.gd`,
+`features/light_field.gd`, `features/light_tool.gd`, `features/light_edit_session.gd`,
+`ui/light_edit_popup.gd`, `ui/lights_panel.gd`, `.claude/docs/LIGHTING.md`, and every
+`tests/unit/light*_test.gd` file — no trimmed-down replacement.
+
+**Stripped from shared files** (each already carried other, unrelated responsibilities, so edited
+rather than deleted): `AssetDocument` lost the `lights: LightStore` field/JSON keys (`FORMAT_VERSION`
+26 — an old file's `"lights"` key is now silently ignored, same treatment `mirror_region`'s own
+removal got at v22); `editor_shell.gd` lost every light handler/wiring block (`_add_light`,
+`_on_light_*`, the Lights dock section, the middle-click light-popup path, the Light toolbar
+branch, `ToolContext.live_preview_requested`'s connection); `canvas_view.gd` lost
+`_draw_light_handles`/`_draw_light_icon`/`_draw_arrowhead`, the `_LightOverlay` multiply-blend
+overlay class and its debounce `Timer`, `pick_light_*`, `set_light_edit`/`set_light_selection`/
+`set_pref_lights` and their getters (`set_document`'s `doc.changed` subscription reverted to its
+pre-Lighting direct `connect(queue_redraw)` form); `picker.gd` lost `light_anchor`/
+`nearest_light_anchor`/`nearest_light_handle`/`LightHandle`/`LIGHT_ARROW_LEN_CELLS`; `toolbar.gd`/
+`tool_button.gd` lost `Btn.LIGHT`/`Glyph.LIGHT` and their draw case; `theme_provider.gd` lost
+`COLOR_LIGHT_HANDLE`/`COLOR_LIGHT_SELECTED`; `tool_controller.gd`/`shortcut_actions.gd` lost
+`Id.LIGHT`/`TOOL_LIGHT`/`VIEW_SHOW_LIGHTS`; `view_options_panel.gd` lost `Option.LIGHTS`;
+`game_preview_renderer.gd`/`preview_panel.gd`/`preview_dock.gd` lost `light_texture`/`light_tex`
+threading through the `rendered` signal and the Crisp-mode shader's `light_tex` uniform;
+`atlas_export_coordinator.gd` lost its `LightField.apply_to_color_image` bake step;
+`face_boundary_sampler.gd` lost `layer_ids()` (it existed solely for the light `target_layer` test —
+nothing else used it); `topology_ops.gd`'s `delete_layer` lost its dangling-`target_layer` revert
+loop; `tool_context.gd` lost the `live_preview_requested` signal (`LightTool.on_dragged` was its only
+emitter).
+
+Every touched test file was updated in place rather than deleted (dropping only the light-specific
+cases: `asset_document_test.gd`, `canvas_view_test.gd`, `picker_test.gd`, `topology_ops_test.gd`,
+`tool_context_test.gd`, `tool_controller_test.gd`, `toolbar_test.gd`, `view_options_panel_test.gd`,
+`game_preview_renderer_test.gd`, `preview_panel_test.gd`, `preview_dock_test.gd`,
+`face_boundary_sampler_test.gd`) — every `renderer.rendered.connect(...)` lambda in
+`game_preview_renderer_test.gd` also needed its trailing `light: ImageTexture` param dropped, since
+Godot requires a connected callable's param count to match what the signal now actually emits.
+Orphaned `.uid` sidecar files for every deleted script were removed too. Full suite: 999 tests → a
+smaller green suite post-removal, no regressions.
+
 ## 2026-07-24 — Lighting: renamed SUN to "directional", removed POINT lights entirely
 
 User feedback after using the Lighting feature: the SUN kind was mislabeled ("you actually

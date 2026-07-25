@@ -23,10 +23,6 @@ const GRADIENT_STOP_OFFSET_PX := 20.0  # perpendicular nudge so a stop at offset
 	# coincides on-screen with the p0/p1 axis handle (which would otherwise be ungrabbable) --
 	# must stay comfortably bigger than CanvasView.GRADIENT_PICK_TOL (14px) or the nudged stop
 	# marker's own hit-test circle would reach back and swallow clicks meant for the raw axis point
-const LIGHT_ARROW_LEN_CELLS := 3.0  # world-space length of a light's direction arrow -- shared
-	# by hit-testing (nearest_light_handle) and CanvasView's drawing, so what's drawn is what's hit
-
-enum LightHandle { NONE = -1, ROTATE = 0 }
 
 
 static func pick(doc: AssetDocument, screen: Vector2, pan: Vector2, zoom: float, cell_px: float, tol: float, mirror_region: Rect2i = Rect2i()) -> Dictionary:
@@ -206,39 +202,6 @@ static func gradient_axis_hit(doc: AssetDocument, screen: Vector2, pan: Vector2,
 	var len2 := ab.length_squared()
 	var t := 0.0 if len2 < 0.0000001 else clampf((screen - a).dot(ab) / len2, 0.0, 1.0)
 	return {"hit": true, "t": t}
-
-
-## World-space position a light's on-canvas anchor sits at: a directional light has no position of
-## its own (infinite distance) -- its anchor is *derived*, the doc's own content-bbox center, purely
-## a "where to draw/grab the direction arrow" concern, never persisted (same "guide, not authored
-## data" idiom as FaceGradient's p0/p1).
-static func light_anchor(doc: AssetDocument, light: LightData) -> Vector2:
-	var b := ExportBounds.compute(doc)
-	return Vector2(b.position) + Vector2(b.size) * 0.5
-
-
-## Nearest light (any kind) whose anchor dot is within `tol` screen px, or -1 -- lets a click
-## reselect a different light than whichever currently has full handles shown.
-static func nearest_light_anchor(doc: AssetDocument, lights: Array[LightData], screen: Vector2, pan: Vector2, zoom: float, cell_px: float, tol: float) -> int:
-	var best := -1
-	var best_d := tol
-	for l in lights:
-		var p := GridSnapper.world_to_screen(light_anchor(doc, l), pan, zoom, cell_px)
-		var d := p.distance_to(screen)
-		if d <= best_d:
-			best_d = d
-			best = l.id
-	return best
-
-
-## Nearest handle on `light`'s own on-canvas gizmo within `tol` screen px, or LightHandle.NONE.
-## Scoped to a single light, like nearest_gradient_handle is scoped to a single face: tests the
-## direction arrow's tip (ROTATE) -- a directional light has no anchor of its own to move.
-static func nearest_light_handle(doc: AssetDocument, light: LightData, screen: Vector2, pan: Vector2, zoom: float, cell_px: float, tol: float) -> int:
-	var anchor := light_anchor(doc, light)
-	var tip := anchor + Vector2.from_angle(light.direction) * LIGHT_ARROW_LEN_CELLS
-	var tip_screen := GridSnapper.world_to_screen(tip, pan, zoom, cell_px)
-	return LightHandle.ROTATE if tip_screen.distance_to(screen) <= tol else LightHandle.NONE
 
 
 static func topmost_face(doc: AssetDocument, screen: Vector2, pan: Vector2, zoom: float, cell_px: float, mirror_region: Rect2i = Rect2i()) -> int:

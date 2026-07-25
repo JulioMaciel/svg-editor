@@ -27,7 +27,6 @@ const _BTN_TO_TOOL: Dictionary[int, int] = {
 	ToolBar.Btn.REFERENCE: ToolController.Id.REFERENCE,
 	ToolBar.Btn.LINE: ToolController.Id.LINE,
 	ToolBar.Btn.MIRROR_REGION: ToolController.Id.MIRROR_REGION,
-	ToolBar.Btn.LIGHT: ToolController.Id.LIGHT,
 	ToolBar.Btn.DUP_SCALE: ToolController.Id.DUP_SCALE,
 	ToolBar.Btn.DUP_SCALE_FREE: ToolController.Id.DUP_SCALE_FREE,
 }
@@ -62,7 +61,6 @@ var _last_a_ms := -100000
 
 var _recolor: RecolorSession
 var _gradient_edit: GradientEditSession
-var _light_edit: LightEditSession
 var _gradient_baker: GradientBaker
 var _editing_gradient_face_id := -1  # face whose gradient a popup session (below) is editing
 var _editing_gradient_stop_idx := -1  # -1: no popup-driven single-stop color edit in progress
@@ -85,7 +83,6 @@ var _status: StatusBar
 var _toolbar: ToolBar
 var _filesystem: FileSystemPanel
 var _layers: LayersPanel
-var _lights: LightsPanel
 var _borders: BordersPanel
 var _textures: TexturePanel
 var _reference: ReferencePanel
@@ -104,7 +101,6 @@ var _tex_ws: TextureWorkspace  # owns the texture library/baker/graph-editing + 
 var _border_ctl: BorderStylesController  # owns the border-style library/editing + the Borders dock
 var _atlas_export: AtlasExportCoordinator  # owns the Atlas Export batch pipeline, run autonomously
 var _color_popup: ColorEditPopup
-var _light_popup: LightEditPopup
 var _shape_picker: ShapePickerPopup
 var _tile_grid_popup: TileGridScalePopup
 var _arrange_menu: PopupMenu  # right-click Bring to Front/Forward/Send Backward/to Back on a Face/Shape-mode hit
@@ -293,12 +289,6 @@ func _build_ui() -> void:
 	_color_popup.color_committed.connect(_on_recolor_commit)
 	_color_popup.edit_cancelled.connect(_on_recolor_cancel)
 
-	_light_popup = LightEditPopup.new()
-	add_child(_light_popup)
-	_light_popup.previewed.connect(_on_light_popup_previewed)
-	_light_popup.committed.connect(_on_light_popup_committed)
-	_light_popup.cancelled.connect(_on_light_popup_cancelled)
-
 	_opacity_popup = LayerOpacityPopup.new()
 	add_child(_opacity_popup)
 	_opacity_popup.opacity_previewed.connect(_on_layer_opacity_previewed)
@@ -377,12 +367,6 @@ func _build_ui() -> void:
 	_layers.opacity_requested.connect(_on_layer_opacity_requested)
 	_layers.color_tag_requested.connect(_on_layer_color_tag_requested)
 	_layers.color_tag_cleared.connect(_on_layer_color_tag_cleared)
-	_lights.add_requested.connect(_on_light_add)
-	_lights.select_requested.connect(_on_light_select)
-	_lights.delete_requested.connect(_on_light_delete)
-	_lights.rename_requested.connect(_on_light_rename)
-	_lights.enabled_set.connect(_on_light_enabled)
-	_lights.edit_requested.connect(_open_light_edit_popup)
 	_filesystem.open_requested.connect(_do_open)
 	_filesystem.new_requested.connect(_new)
 	_filesystem.refresh_requested.connect(_refresh_filesystem)
@@ -441,15 +425,13 @@ func _build_draw_view() -> HBoxContainer:
 	var view_show_edges := Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_EDGES, SettingsKeys.DEFAULT_VIEW_SHOW_EDGES)
 	var view_show_vertices := Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_VERTICES, SettingsKeys.DEFAULT_VIEW_SHOW_VERTICES)
 	var view_show_curve_handles := Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_CURVE_HANDLES, SettingsKeys.DEFAULT_VIEW_SHOW_CURVE_HANDLES)
-	var view_show_lights := Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_LIGHTS, SettingsKeys.DEFAULT_VIEW_SHOW_LIGHTS)
 	_canvas.set_pref_grid(view_show_grid)
 	_canvas.set_pref_edges(view_show_edges)
 	_canvas.set_pref_vertices(view_show_vertices)
 	_canvas.set_pref_curve_handles(view_show_curve_handles)
-	_canvas.set_pref_lights(view_show_lights)
 
 	_view_options = ViewOptionsPanel.new()
-	_view_options.set_state(view_show_grid, view_show_edges, view_show_vertices, view_show_curve_handles, view_show_lights, tile_grid_on)
+	_view_options.set_state(view_show_grid, view_show_edges, view_show_vertices, view_show_curve_handles, tile_grid_on)
 	_view_options.option_toggled.connect(_on_view_option_toggled)
 	_view_options.tile_grid_scale_requested.connect(_open_tile_grid_popup)
 	_canvas_host.add_child(_view_options)
@@ -470,8 +452,6 @@ func _build_draw_view() -> HBoxContainer:
 	right_vb.add_child(DockSection.new("Layers", _layers, true, true))
 	_reference = ReferencePanel.new()
 	right_vb.add_child(DockSection.new("Reference image", _reference, false))
-	_lights = LightsPanel.new()
-	right_vb.add_child(DockSection.new("Lights", _lights, false))
 
 	# Textures keeps its own dock column (it wants the width for thumbnails), but is a DockSection
 	# so the whole column minimizes to its header strip when collapsed. Borders lives at the bottom
@@ -749,10 +729,8 @@ func _setup_tools() -> void:
 	_toolbar.set_half_snap_pressed(_ctx.vertex_half_snap)
 	_ctx.gradient_kind = Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_GRADIENT_KIND, FaceGradient.Kind.LINEAR)
 	_ctx.model_changed.connect(_after_model_change)
-	_ctx.live_preview_requested.connect(_request_preview)
 	_recolor = RecolorSession.new(_ctx)
 	_gradient_edit = GradientEditSession.new(_ctx)
-	_light_edit = LightEditSession.new(_ctx)
 	_border_ctl.setup(_ctx, _borders, self)
 	_tools = ToolController.new(_ctx)
 	_tools.connect_canvas(_canvas)
@@ -839,8 +817,8 @@ func _request_preview() -> void:
 	_preview_renderer.request(_doc, _tex_ws.library, _preview.get_render_scales(), _preview_crisp)
 
 
-func _on_preview_rendered(scale: int, tex: ImageTexture, sdf_tex: ImageTexture, color_tex: ImageTexture, light_tex: ImageTexture) -> void:
-	_preview.set_texture_for_scale(scale, tex, tex.get_width(), sdf_tex, color_tex, light_tex)
+func _on_preview_rendered(scale: int, tex: ImageTexture, sdf_tex: ImageTexture, color_tex: ImageTexture) -> void:
+	_preview.set_texture_for_scale(scale, tex, tex.get_width(), sdf_tex, color_tex)
 
 
 func _on_preview_states_changed(states: Array[Dictionary]) -> void:
@@ -909,8 +887,6 @@ func _refresh_for_document() -> void:
 	_canvas.set_document(_doc)
 	_canvas.frame_default_view(_canvas_host.size)
 	_refresh_layers()
-	_canvas.set_light_selection(-1)  # a fresh doc's light ids are unrelated to the outgoing doc's
-	_refresh_lights()
 	_refresh_status()
 	_refresh_reference()
 	_update_title()
@@ -1069,7 +1045,6 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.TOOL_REFERENCE] = func() -> void: _on_toolbar(ToolBar.Btn.REFERENCE)
 	d[ShortcutActions.TOOL_LINE] = func() -> void: _on_toolbar(ToolBar.Btn.LINE)
 	d[ShortcutActions.TOOL_MIRROR_REGION] = func() -> void: _on_toolbar(ToolBar.Btn.MIRROR_REGION)
-	d[ShortcutActions.TOOL_LIGHT] = func() -> void: _on_toolbar(ToolBar.Btn.LIGHT)
 	d[ShortcutActions.TOOL_DUP_SCALE] = func() -> void: _on_toolbar(ToolBar.Btn.DUP_SCALE)
 	d[ShortcutActions.TOOL_DUP_SCALE_FREE] = func() -> void: _on_toolbar(ToolBar.Btn.DUP_SCALE_FREE)
 	d[ShortcutActions.TOOL_CHANGE_COLOR] = func() -> void: _color_bar.open_color_picker()
@@ -1077,7 +1052,6 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.VIEW_SHOW_VERTICES] = func() -> void: _toggle_view_pref(ViewOptionsPanel.Option.VERTICES)
 	d[ShortcutActions.VIEW_SHOW_EDGES] = func() -> void: _toggle_view_pref(ViewOptionsPanel.Option.EDGES)
 	d[ShortcutActions.VIEW_SHOW_CURVE_HANDLES] = func() -> void: _toggle_view_pref(ViewOptionsPanel.Option.CURVE_HANDLES)
-	d[ShortcutActions.VIEW_SHOW_LIGHTS] = func() -> void: _toggle_view_pref(ViewOptionsPanel.Option.LIGHTS)
 	d[ShortcutActions.GESTURE_CANCEL] = _on_escape
 	d[ShortcutActions.GESTURE_CONFIRM] = func() -> void: _tools.confirm_active()
 	d[ShortcutActions.NUDGE_LEFT] = func() -> void: _nudge(Vector2i(-1, 0))
@@ -1390,9 +1364,6 @@ func _on_view_option_toggled(option: int, on: bool) -> void:
 		ViewOptionsPanel.Option.CURVE_HANDLES:
 			Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_CURVE_HANDLES, on)
 			_canvas.set_pref_curve_handles(on)
-		ViewOptionsPanel.Option.LIGHTS:
-			Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_LIGHTS, on)
-			_canvas.set_pref_lights(on)
 		ViewOptionsPanel.Option.TILE_GRID:
 			Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_TILE_GRID_ENABLED, on)
 			_canvas.set_tile_grid(on, _canvas.tile_grid_scale())
@@ -1405,7 +1376,7 @@ func _on_view_option_toggled(option: int, on: bool) -> void:
 func _toggle_view_pref(option: int) -> void:
 	_on_view_option_toggled(option, not _current_view_pref(option))
 	_view_options.set_state(_canvas.is_pref_grid(), _canvas.is_pref_edges(),
-		_canvas.is_pref_vertices(), _canvas.is_pref_curve_handles(), _canvas.is_pref_lights(), _canvas.is_tile_grid())
+		_canvas.is_pref_vertices(), _canvas.is_pref_curve_handles(), _canvas.is_tile_grid())
 
 
 func _current_view_pref(option: int) -> bool:
@@ -1414,7 +1385,6 @@ func _current_view_pref(option: int) -> bool:
 		ViewOptionsPanel.Option.EDGES: return _canvas.is_pref_edges()
 		ViewOptionsPanel.Option.VERTICES: return _canvas.is_pref_vertices()
 		ViewOptionsPanel.Option.CURVE_HANDLES: return _canvas.is_pref_curve_handles()
-		ViewOptionsPanel.Option.LIGHTS: return _canvas.is_pref_lights()
 		ViewOptionsPanel.Option.TILE_GRID: return _canvas.is_tile_grid()
 	return false
 
@@ -1461,15 +1431,7 @@ func _on_toolbar(btn: int) -> void:
 	if btn == ToolBar.Btn.GRADIENT_LINEAR or btn == ToolBar.Btn.GRADIENT_RADIAL:
 		_ctx.gradient_kind = FaceGradient.Kind.RADIAL if btn == ToolBar.Btn.GRADIENT_RADIAL else FaceGradient.Kind.LINEAR
 		Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_GRADIENT_KIND, _ctx.gradient_kind)
-	if btn == ToolBar.Btn.LIGHT:
-		# Clicking (or the K shortcut, which dispatches here too) while not already in the Light
-		# tool both activates it and drops one new light, auto-selected and ready to drag --
-		# clicking again while already active just re-activates, no duplicate.
-		var was_light_active := _tools.active_id() == ToolController.Id.LIGHT
-		_tools.set_active(ToolController.Id.LIGHT)
-		if not was_light_active:
-			_add_light()
-	elif btn == ToolBar.Btn.MIRROR_REGION and _tools.active_id() == ToolController.Id.MIRROR_REGION:
+	if btn == ToolBar.Btn.MIRROR_REGION and _tools.active_id() == ToolController.Id.MIRROR_REGION:
 		_tools.mirror_region_tool().clear_region()
 		_tools.deactivate_all()  # re-clicking the active Mirror button turns it off, same as edit modes
 	elif _BTN_TO_TOOL.has(btn):
@@ -1526,13 +1488,6 @@ func _paint_key(allow_double: bool) -> void:
 ## opens a plain single-entity RecolorSession; nothing under the cursor falls back to editing the
 ## current paint color.
 func _on_canvas_middle_clicked(at: Vector2) -> void:
-	if _tools.active_id() == ToolController.Id.LIGHT:
-		var light_id: int = _canvas.pick_light_at_cursor()["light_id"]
-		if light_id != -1:
-			_open_light_edit_popup(light_id, at)
-		else:
-			DebugLog.line("[light] middle-click no-op -- nothing under cursor")
-		return
 	var hit := _canvas.pick_at_cursor()
 	if hit["kind"] == SelectionModel.Kind.FACE:
 		var fid: int = hit["id"]
@@ -1812,74 +1767,6 @@ func _on_color_painted(c: Color) -> void:
 	Settings.set_string_array(SettingsKeys.SECTION_UI, SettingsKeys.UI_RECENT_COLORS, _color_bar.history())
 
 
-func _on_light_add() -> void:
-	_add_light()
-	_tools.set_active(ToolController.Id.LIGHT)
-
-
-## Creates a fresh directional light (the LightData default direction/angle) and auto-selects it,
-## mirroring PaintTool._paint_gradient's own select-after-paint idiom (a light's handle routinely
-## sits well outside any face's own polygon, so without a selection there'd be nothing on-canvas to
-## grab). Pure create+select+refresh -- callers decide separately whether/how to switch the active
-## tool (see _on_toolbar's own Btn.LIGHT branch and _on_light_add above).
-func _add_light() -> void:
-	_ctx.begin_change()
-	var id := _doc.lights.add()
-	_ctx.end_change()
-	_canvas.set_light_selection(id)
-	_refresh_lights()
-
-
-func _on_light_select(id: int) -> void:
-	_canvas.set_light_selection(id)
-	_refresh_lights()
-
-
-func _on_light_delete(id: int) -> void:
-	_ctx.begin_change()
-	_doc.lights.remove(id)
-	_ctx.end_change()
-	if _canvas.light_selected_id() == id:
-		_canvas.set_light_selection(-1)
-	_refresh_lights()
-
-
-func _on_light_rename(id: int, new_name: String) -> void:
-	if new_name.strip_edges().is_empty():
-		return
-	_doc.lights.rename(id, new_name)
-	_refresh_lights()
-
-
-func _on_light_enabled(id: int, on: bool) -> void:
-	var l := _doc.lights.get_light(id)
-	if l == null:
-		return
-	_ctx.begin_change()
-	l.enabled = on
-	_ctx.end_change()
-
-
-func _open_light_edit_popup(id: int, at: Vector2) -> void:
-	if not _light_edit.begin(id):
-		return
-	_light_popup.edit(_light_edit.seed_light(), _doc, at)
-
-
-func _on_light_popup_previewed(values: Dictionary) -> void:
-	_light_edit.preview(values)
-
-
-func _on_light_popup_committed(values: Dictionary) -> void:
-	_light_edit.commit(values)
-	_refresh_lights()
-
-
-func _on_light_popup_cancelled() -> void:
-	_light_edit.cancel()
-	_refresh_lights()
-
-
 func _on_layer_add() -> void:
 	_ctx.begin_change()
 	var id := _doc.layers.add()
@@ -2010,7 +1897,6 @@ func _after_model_change(reapply_mirror: bool = true) -> void:
 	if not _doc.layers.has(_active_layer):
 		_set_active_layer(_top_layer())
 	_refresh_layers()
-	_refresh_lights()
 	_refresh_status()
 	_refresh_reference()
 	_update_title()
@@ -2048,10 +1934,6 @@ func _top_layer() -> int:
 
 func _refresh_layers() -> void:
 	_layers.refresh(_doc, _active_layer)
-
-
-func _refresh_lights() -> void:
-	_lights.refresh(_doc, _canvas.light_selected_id())
 
 
 func _refresh_status() -> void:

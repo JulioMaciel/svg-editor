@@ -51,21 +51,6 @@ func test_mirror_region_tool_getter_returns_active_instance() -> void:
 	assert_false(region_tool.ctx.mirror_active())
 
 
-func test_set_active_switches_to_light_tool() -> void:
-	var tc := ToolController.new(_ctx())
-	tc.set_active(ToolController.Id.LIGHT)
-	assert_eq(tc.active_id(), ToolController.Id.LIGHT)
-
-
-## light_tool() must return the same instance set_active(LIGHT) actually drives (mirrors
-## mirror_region_tool_test's own getter-identity check).
-func test_light_tool_getter_returns_active_instance() -> void:
-	var tc := ToolController.new(_ctx())
-	var before := tc.light_tool()
-	tc.set_active(ToolController.Id.LIGHT)
-	assert_eq(tc.light_tool(), before)
-
-
 ## DUP_SCALE and DUP_SCALE_FREE share one DuplicateScaleTool instance -- set_active forces
 ## ctx.dup_scale_best_fit before activating, same as it forces ctx.paint_mode for PAINT/GRADIENT.
 func test_set_active_dup_scale_variants_force_ctx_best_fit_flag() -> void:

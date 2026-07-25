@@ -30,7 +30,6 @@ const TOOL_PATTERN := &"tool_pattern"
 const TOOL_REFERENCE := &"tool_reference"
 const TOOL_LINE := &"tool_line"
 const TOOL_MIRROR_REGION := &"tool_mirror_region"
-const TOOL_LIGHT := &"tool_light"
 const TOOL_DUP_SCALE := &"tool_dup_scale"
 const TOOL_DUP_SCALE_FREE := &"tool_dup_scale_free"
 const TOOL_CHANGE_COLOR := &"tool_change_color"
@@ -38,7 +37,6 @@ const VIEW_TILING := &"view_tiling"
 const VIEW_SHOW_VERTICES := &"view_show_vertices"
 const VIEW_SHOW_EDGES := &"view_show_edges"
 const VIEW_SHOW_CURVE_HANDLES := &"view_show_curve_handles"
-const VIEW_SHOW_LIGHTS := &"view_show_lights"
 const SEL_DELETE := &"sel_delete"
 const SEL_BRING_TO_FRONT := &"sel_bring_to_front"
 const SEL_BRING_FORWARD := &"sel_bring_forward"
@@ -58,8 +56,8 @@ static func order() -> Array[StringName]:
 		FILE_NEW, FILE_OPEN, FILE_SAVE, FILE_SAVE_AS, FILE_EXPORT,
 		EDIT_UNDO, EDIT_REDO, SEL_COPY, REF_PASTE, SEL_DELETE,
 		SEL_BRING_TO_FRONT, SEL_BRING_FORWARD, SEL_SEND_BACKWARD, SEL_SEND_TO_BACK,
-		TOOL_ADD, MODE_VERTEX, MODE_EDGE, MODE_FACE, MODE_SHAPE, MODE_CURVE, CURVE_CYCLE_KIND, TOOL_PAINT, TOOL_GRADIENT_LINEAR, TOOL_GRADIENT_RADIAL, TOOL_PATTERN, TOOL_REFERENCE, TOOL_LINE, TOOL_MIRROR_REGION, TOOL_LIGHT, TOOL_DUP_SCALE, TOOL_DUP_SCALE_FREE, TOOL_CHANGE_COLOR,
-		VIEW_TILING, VIEW_SHOW_VERTICES, VIEW_SHOW_EDGES, VIEW_SHOW_CURVE_HANDLES, VIEW_SHOW_LIGHTS,
+		TOOL_ADD, MODE_VERTEX, MODE_EDGE, MODE_FACE, MODE_SHAPE, MODE_CURVE, CURVE_CYCLE_KIND, TOOL_PAINT, TOOL_GRADIENT_LINEAR, TOOL_GRADIENT_RADIAL, TOOL_PATTERN, TOOL_REFERENCE, TOOL_LINE, TOOL_MIRROR_REGION, TOOL_DUP_SCALE, TOOL_DUP_SCALE_FREE, TOOL_CHANGE_COLOR,
+		VIEW_TILING, VIEW_SHOW_VERTICES, VIEW_SHOW_EDGES, VIEW_SHOW_CURVE_HANDLES,
 		GESTURE_CANCEL, GESTURE_CONFIRM, NUDGE_LEFT, NUDGE_RIGHT, NUDGE_UP, NUDGE_DOWN,
 	]
 
@@ -91,7 +89,6 @@ static func defaults() -> Dictionary[StringName, PackedInt32Array]:
 	d[TOOL_REFERENCE] = PackedInt32Array([KEY_R])
 	d[TOOL_LINE] = PackedInt32Array([KEY_L])
 	d[TOOL_MIRROR_REGION] = PackedInt32Array([KEY_M])
-	d[TOOL_LIGHT] = PackedInt32Array([KEY_K])
 	d[TOOL_DUP_SCALE] = PackedInt32Array([KEY_D])
 	d[TOOL_DUP_SCALE_FREE] = PackedInt32Array([KEY_D | KEY_MASK_SHIFT])
 	d[TOOL_CHANGE_COLOR] = PackedInt32Array([KEY_G | KEY_MASK_ALT])
@@ -99,7 +96,6 @@ static func defaults() -> Dictionary[StringName, PackedInt32Array]:
 	d[VIEW_SHOW_VERTICES] = PackedInt32Array([KEY_1 | KEY_MASK_ALT])
 	d[VIEW_SHOW_EDGES] = PackedInt32Array([KEY_2 | KEY_MASK_ALT])
 	d[VIEW_SHOW_CURVE_HANDLES] = PackedInt32Array([KEY_5 | KEY_MASK_ALT])
-	d[VIEW_SHOW_LIGHTS] = PackedInt32Array([KEY_K | KEY_MASK_ALT])
 	d[SEL_DELETE] = PackedInt32Array([KEY_DELETE, KEY_BACKSPACE])
 	d[SEL_BRING_TO_FRONT] = PackedInt32Array([KEY_HOME])
 	d[SEL_BRING_FORWARD] = PackedInt32Array([KEY_PAGEUP])
@@ -144,7 +140,6 @@ static func label(action: StringName) -> String:
 		TOOL_REFERENCE: return "Reference tool"
 		TOOL_LINE: return "Line (pen) tool"
 		TOOL_MIRROR_REGION: return "Mirror tool"
-		TOOL_LIGHT: return "Light tool"
 		TOOL_DUP_SCALE: return "Duplicate & Scale tool (Snap)"
 		TOOL_DUP_SCALE_FREE: return "Duplicate & Scale tool (Free)"
 		TOOL_CHANGE_COLOR: return "Change paint color"
@@ -152,7 +147,6 @@ static func label(action: StringName) -> String:
 		VIEW_SHOW_VERTICES: return "Show vertex handles"
 		VIEW_SHOW_EDGES: return "Show edges"
 		VIEW_SHOW_CURVE_HANDLES: return "Show curve handles"
-		VIEW_SHOW_LIGHTS: return "Show light handles"
 		GESTURE_CANCEL: return "Cancel gesture"
 		GESTURE_CONFIRM: return "Confirm gesture"
 		NUDGE_LEFT: return "Nudge left"
@@ -170,8 +164,8 @@ static func category(action: StringName) -> String:
 			return "Edit"
 		SEL_BRING_TO_FRONT, SEL_BRING_FORWARD, SEL_SEND_BACKWARD, SEL_SEND_TO_BACK:
 			return "Arrange"
-		TOOL_ADD, MODE_VERTEX, MODE_EDGE, MODE_FACE, MODE_SHAPE, MODE_CURVE, CURVE_CYCLE_KIND, TOOL_PAINT, TOOL_GRADIENT_LINEAR, TOOL_GRADIENT_RADIAL, TOOL_PATTERN, TOOL_REFERENCE, TOOL_LINE, TOOL_MIRROR_REGION, TOOL_LIGHT, TOOL_DUP_SCALE, TOOL_DUP_SCALE_FREE, TOOL_CHANGE_COLOR:
+		TOOL_ADD, MODE_VERTEX, MODE_EDGE, MODE_FACE, MODE_SHAPE, MODE_CURVE, CURVE_CYCLE_KIND, TOOL_PAINT, TOOL_GRADIENT_LINEAR, TOOL_GRADIENT_RADIAL, TOOL_PATTERN, TOOL_REFERENCE, TOOL_LINE, TOOL_MIRROR_REGION, TOOL_DUP_SCALE, TOOL_DUP_SCALE_FREE, TOOL_CHANGE_COLOR:
 			return "Tools"
-		VIEW_TILING, VIEW_SHOW_VERTICES, VIEW_SHOW_EDGES, VIEW_SHOW_CURVE_HANDLES, VIEW_SHOW_LIGHTS:
+		VIEW_TILING, VIEW_SHOW_VERTICES, VIEW_SHOW_EDGES, VIEW_SHOW_CURVE_HANDLES:
 			return "View"
 	return "Selection"

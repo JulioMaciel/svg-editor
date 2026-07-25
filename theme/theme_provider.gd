@@ -39,11 +39,6 @@ const COLOR_GRADIENT_HANDLE_LINE := Color(1.0, 0.878, 0.4, 0.55)  # p0->p1 axis 
 const COLOR_GRADIENT_RADIUS_GUIDE := Color(1.0, 0.878, 0.4, 0.3)  # radial-gradient radius circle
 const COLOR_GRADIENT_STOP_OUTLINE := Color(0.0, 0.0, 0.0, 0.85)  # ring around a stop's color swatch
 const COLOR_GRADIENT_STOP_HOVER := Color("8ab4f8")  # accent outline on the stop nearest the cursor
-## Warm amber "light" family — CanvasView's Light-tool gizmos (dot/rings/arrow) and LightsPanel's
-## kind glyph, distinct from the app's other guide hues (cyan hover, orange selection, yellow
-## curve/gradient handles, magenta mirror, green tile grid).
-const COLOR_LIGHT_HANDLE := Color(1.0, 0.812, 0.42, 0.55)  # dim amber dot for an unselected light
-const COLOR_LIGHT_SELECTED := Color("ffcf6b")  # bright amber — selected light's dot/arrow
 const COLOR_PANEL_BG := Color("26282d")
 const COLOR_PANEL_TOP_HIGHLIGHT := Color(1.0, 1.0, 1.0, 0.08)
 const COLOR_TEXT := Color("c8ccd4")

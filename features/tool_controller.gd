@@ -12,7 +12,7 @@ extends RefCounted
 ## ToolContext.dup_scale_best_fit picks Snap (independent per-vertex rounding) vs. Free
 ## (center-anchored rounding) — see TopologyOps._snap_positions.
 
-enum Id { EDIT, ADD, PAINT, GRADIENT, PATTERN, REFERENCE, LINE, MIRROR_REGION, DUP_SCALE, DUP_SCALE_FREE, LIGHT }
+enum Id { EDIT, ADD, PAINT, GRADIENT, PATTERN, REFERENCE, LINE, MIRROR_REGION, DUP_SCALE, DUP_SCALE_FREE }
 
 signal changed
 
@@ -24,7 +24,6 @@ var _reference: ReferenceTool
 var _line: LineTool
 var _mirror_region: MirrorRegionTool
 var _dup_scale: DuplicateScaleTool
-var _light: LightTool
 var _active: Tool
 var _active_id := Id.EDIT
 
@@ -38,7 +37,6 @@ func _init(ctx: ToolContext) -> void:
 	_line = LineTool.new(ctx)
 	_mirror_region = MirrorRegionTool.new(ctx)
 	_dup_scale = DuplicateScaleTool.new(ctx)
-	_light = LightTool.new(ctx)
 	_active = _edit
 	_add.shape_added.connect(_on_shape_added)
 
@@ -79,8 +77,6 @@ func set_active(id: int) -> void:
 		Id.DUP_SCALE_FREE:
 			_active = _dup_scale
 			_ctx.dup_scale_best_fit = true
-		Id.LIGHT:
-			_active = _light
 		_:
 			_active = _edit
 	_active_id = id
@@ -135,11 +131,6 @@ func mirror_region_tool() -> MirrorRegionTool:
 ## The DuplicateScaleTool instance, so the shell can connect its `duplicated` signal.
 func dup_scale_tool() -> DuplicateScaleTool:
 	return _dup_scale
-
-
-## The LightTool instance, so the shell can call mode-specific actions (mirrors edit_tool()).
-func light_tool() -> LightTool:
-	return _light
 
 
 ## Deactivates the current tool and sets active_id to -1 (no tool selected).

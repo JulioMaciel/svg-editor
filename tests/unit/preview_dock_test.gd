@@ -145,14 +145,6 @@ func test_set_nearest_filter_applies_to_rows_added_afterward() -> void:
 	assert_eq(d._rows[1]._tiled.texture_filter, CanvasItem.TEXTURE_FILTER_NEAREST)
 
 
-func test_set_texture_for_scale_forwards_light_tex_through_cache() -> void:
-	var d := _dock()
-	d.set_states([{"zoom": 1, "rings": 0, "scale": 1}])
-	var light_tex := ImageTexture.new()
-	d.set_texture_for_scale(1, ImageTexture.new(), 32, null, null, light_tex)
-	assert_eq(d._rows[0]._tiled._light_tex, light_tex)
-
-
 func test_row_switching_to_cached_scale_shows_it_immediately_without_new_render() -> void:
 	var d := _dock()
 	d.set_states([{"zoom": 1, "rings": 0, "scale": 1}])

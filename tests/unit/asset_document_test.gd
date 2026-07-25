@@ -50,41 +50,19 @@ func test_reference_image_round_trips_through_json() -> void:
 	assert_eq(doc2.reference.rect, doc.reference.rect)
 
 
-func test_format_version_is_25() -> void:
-	assert_eq(AssetDocument.FORMAT_VERSION, 25)
+func test_format_version_is_26() -> void:
+	assert_eq(AssetDocument.FORMAT_VERSION, 26)
 
 
-func test_starts_with_no_lights() -> void:
-	var doc := AssetDocument.new()
-	assert_true(doc.lights.is_empty())
-
-
-func test_lights_round_trip_through_json() -> void:
-	var doc := AssetDocument.new()
-	var lid := doc.lights.add("Torch")
-	doc.lights.get_light(lid).target_layer = doc.layers.order()[0]
-	var doc2 := AssetDocument.new()
-	doc2.from_json(doc.to_json())
-	assert_eq(doc2.lights.count(), 1)
-	assert_eq(doc2.lights.get_light(doc2.lights.order()[0]).name, "Torch")
-
-
-func test_lights_default_empty_on_legacy_json() -> void:
+## The Lighting feature was fully removed (see DEVLOG) — an old file's "lights" key (if present)
+## must be silently ignored, not cause a load error.
+func test_legacy_lights_key_is_ignored() -> void:
 	var doc := AssetDocument.new()
 	var d := doc.to_json()
-	d.erase("lights")
+	d["lights"] = {"next_id": 3, "order": [{"id": 0, "name": "Old Light"}]}
 	var loaded := AssetDocument.new()
-	loaded.from_json(d)
-	assert_true(loaded.lights.is_empty())
-
-
-func test_lights_survive_snapshot_restore() -> void:
-	var doc := AssetDocument.new()
-	var snap := doc.snapshot()
-	doc.lights.add()
-	assert_eq(doc.lights.count(), 1)
-	doc.restore(snap)
-	assert_true(doc.lights.is_empty())
+	loaded.from_json(d)  # must not error
+	assert_eq(loaded.layers.count(), 1)  # rest of the document still loaded normally
 
 
 func test_vertex_elevated_defaults_false_and_round_trips_json() -> void:

@@ -203,10 +203,3 @@ func test_set_texture_dropping_sdf_afterward_clears_material() -> void:
 	assert_null(p._tiled.material)
 
 
-func test_set_texture_with_light_tex_sets_shader_uniform() -> void:
-	var p := _panel()
-	var light_tex := ImageTexture.new()
-	p.set_texture(ImageTexture.new(), 40, ImageTexture.new(), ImageTexture.new(), light_tex)
-	var mat := p._tiled.material as ShaderMaterial
-	assert_not_null(mat)
-	assert_eq(mat.get_shader_parameter("light_tex"), light_tex)

@@ -30,9 +30,6 @@ const MIDDLE_CLICK_MOVE_TOL := 4.0  # px moved during a middle-button press befo
 const HOVER_EDGE_WIDTH := 6.0  # floor for a hovered edge's on-screen width — markedly thicker than its own stroke width
 const TILING_GHOST_ALPHA := 0.28  # opacity of the 8 wrapped tile copies in seamless-tiling preview
 const MIRROR_SLAVE_DIM := 0.45  # alpha multiplier for Mirror mode's read-only regenerated half
-const LIGHT_ANCHOR_RADIUS := 5.0
-const LIGHT_PICK_TOL := 12.0  # a little more forgiving than PICK_TOL -- rings/arrow tip are otherwise fiddly to land a click on
-const LIGHT_OVERLAY_DEBOUNCE_SEC := 0.15  # snappier than GamePreviewRenderer's 0.25s -- this is the primary edit view, not a secondary dock
 
 var _doc: AssetDocument
 var _selection: SelectionModel
@@ -116,43 +113,10 @@ var _pref_grid := true
 var _pref_edges := true
 var _pref_curve_handles := true
 var _pref_vertices := false  # AND-gated with the tool-driven _show_vertices above
-var _pref_lights := true
-
-# Light overlay: every light's anchor dot always draws (gated by _pref_lights); the selected one
-# additionally gets full grab handles while LightTool is active (_light_edit) — mirrors Mirror
-# region's own "guide always visible, resize handles only while the tool is active" split.
-var _light_edit := false
-var _light_selected_id := -1
-
-# Live light/shadow multiply overlay on the main canvas itself (not just the Preview dock) — a
-# second CanvasItem child (_LightOverlay) redraws every face's own shape a second time, textured
-# with a debounce-rebaked LightField.bake_multiplier() image via a MUL-blend material, so it
-# multiplies into whatever the base _draw() already drew beneath it. Rebaked (not just redrawn) only
-# on doc.changed (_on_doc_changed), debounced LIGHT_OVERLAY_DEBOUNCE_SEC; redrawn (cheap, reuses the
-# cached texture) every time the base canvas itself redraws (_draw() kicks _light_overlay too), so
-# panning/zooming keeps it in sync without a second rebake.
-var _light_overlay: _LightOverlay
-var _light_overlay_timer: Timer
-var _light_overlay_tex: ImageTexture
-var _light_overlay_bounds_offset := Vector2.ZERO
-var _light_overlay_bounds_size := Vector2.ONE  # world-space (grid-cell) span the baked texture covers
 
 
 func _ready() -> void:
 	texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED  # so a textured face's UVs (which can run past 1.0) tile
-
-	_light_overlay = _LightOverlay.new()
-	_light_overlay.owner_canvas = self
-	_light_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var overlay_mat := CanvasItemMaterial.new()
-	overlay_mat.blend_mode = CanvasItemMaterial.BLEND_MODE_MUL
-	_light_overlay.material = overlay_mat
-	add_child(_light_overlay)
-	_light_overlay_timer = Timer.new()
-	_light_overlay_timer.one_shot = true
-	_light_overlay_timer.wait_time = LIGHT_OVERLAY_DEBOUNCE_SEC
-	_light_overlay_timer.timeout.connect(_rebake_light_overlay)
-	add_child(_light_overlay_timer)
 
 
 ## Wires a TextureLibrary + TextureBaker so a painted face whose fill matches a registered marker
@@ -188,47 +152,12 @@ func _on_gradient_baked() -> void:
 
 
 func set_document(doc: AssetDocument) -> void:
-	if _doc != null and _doc.changed.is_connected(_on_doc_changed):
-		_doc.changed.disconnect(_on_doc_changed)
+	if _doc != null and _doc.changed.is_connected(queue_redraw):
+		_doc.changed.disconnect(queue_redraw)
 	_doc = doc
 	if _doc != null:
-		_doc.changed.connect(_on_doc_changed)
-	_rebake_light_overlay()  # synchronous, not debounced -- a freshly adopted doc must not show a stale/empty overlay
+		_doc.changed.connect(queue_redraw)
 	queue_redraw()
-
-
-## doc.changed also means the light overlay may be stale -- debounced rebake, same idiom
-## GamePreviewRenderer.request() already uses for its own live-preview timer.
-func _on_doc_changed() -> void:
-	queue_redraw()
-	if _light_overlay_timer != null:
-		_light_overlay_timer.start()
-
-
-## Rebakes the light/shadow multiply overlay texture (LightField.bake_multiplier, same analytic bake
-## Preview dock/export already use) at the shared SDF-bake grid resolution (GamePreviewRenderer
-## .sdf_bake_dims) -- low-frequency falloff/shadow data doesn't need supersampling the way crisp
-## silhouette edges do, but reusing the same budget keeps this consistent with everything else that
-## bakes off this doc and avoids inventing a second resolution constant.
-func _rebake_light_overlay() -> void:
-	if _doc == null:
-		_light_overlay_tex = null
-		if _light_overlay != null:
-			_light_overlay.queue_redraw()
-		return
-	var bounds := ExportBounds.compute(_doc)
-	var polygons := ExportBounds.translate(FaceBoundarySampler.polygons(_doc), -Vector2(bounds.position))
-	var layer_ids := FaceBoundarySampler.layer_ids(_doc)
-	var dims := GamePreviewRenderer.sdf_bake_dims(bounds.size.x, bounds.size.y)
-	var bake_w: int = dims["bake_w"]
-	var bake_h: int = dims["bake_h"]
-	var cell_size: float = dims["cell_size"]
-	var img := LightField.bake_multiplier(polygons, layer_ids, _doc.lights.list(), bake_w, bake_h, cell_size)
-	_light_overlay_tex = ImageTexture.create_from_image(img)
-	_light_overlay_bounds_offset = Vector2(bounds.position)
-	_light_overlay_bounds_size = Vector2(bake_w, bake_h) * cell_size
-	if _light_overlay != null:
-		_light_overlay.queue_redraw()
 
 
 func set_selection(sel: SelectionModel) -> void:
@@ -414,30 +343,6 @@ func pick_gradient_axis_at_cursor(face_id: int) -> Dictionary:
 	if _doc == null:
 		return {"hit": false, "t": 0.0}
 	return Picker.gradient_axis_hit(_doc, _cursor_screen, _pan, _zoom, _base_cell_px, GRADIENT_PICK_TOL, face_id)
-
-
-## Nearest light (any kind) whose anchor dot is under the last cursor position, or -1.
-func pick_light_anchor_at_cursor() -> int:
-	if _doc == null:
-		return -1
-	return Picker.nearest_light_anchor(_doc, _doc.lights.list(), _cursor_screen, _pan, _zoom, _base_cell_px, LIGHT_PICK_TOL)
-
-
-## Hit-tests the last cursor position against `light_id`'s own handles only. Returns
-## Picker.LightHandle.* (NONE if none in range, or the light doesn't exist).
-func pick_light_handle_at_cursor(light_id: int) -> int:
-	if _doc == null:
-		return Picker.LightHandle.NONE
-	var l := _doc.lights.get_light(light_id)
-	if l == null:
-		return Picker.LightHandle.NONE
-	return Picker.nearest_light_handle(_doc, l, _cursor_screen, _pan, _zoom, _base_cell_px, LIGHT_PICK_TOL)
-
-
-## Whatever light (if any) is directly under the last cursor position — the middle-click popup
-## trigger's hit-test (see editor_shell._on_canvas_middle_clicked).
-func pick_light_at_cursor() -> Dictionary:
-	return {"light_id": pick_light_anchor_at_cursor()}
 
 
 ## Test seam: position the cursor (screen px) so pick_at_cursor* can be driven headlessly.
@@ -626,41 +531,6 @@ func clear_gradient_handles() -> void:
 ## Test seam: which face (if any) currently has its gradient handles shown.
 func gradient_handle_face_id() -> int:
 	return _gradient_handle_face_id
-
-
-## Whether the selected light's full grab handles (rings/arrow) are drawn (LightTool active).
-func set_light_edit(on: bool) -> void:
-	if on == _light_edit:
-		return
-	_light_edit = on
-	queue_redraw()
-
-
-func is_light_edit() -> bool:
-	return _light_edit
-
-
-## Which light (if any) currently shows full handles / is highlighted as selected. -1: none.
-func set_light_selection(id: int) -> void:
-	if id == _light_selected_id:
-		return
-	_light_selected_id = id
-	queue_redraw()
-
-
-func light_selected_id() -> int:
-	return _light_selected_id
-
-
-func set_pref_lights(on: bool) -> void:
-	if on == _pref_lights:
-		return
-	_pref_lights = on
-	queue_redraw()
-
-
-func is_pref_lights() -> bool:
-	return _pref_lights
 
 
 ## Whether vertex handles are drawn (hidden in Face mode to reduce clutter).
@@ -985,8 +855,6 @@ func zoom_at(screen: Vector2, factor: float) -> void:
 # --- Rendering --------------------------------------------------------------
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), ThemeProvider.COLOR_CANVAS_BG, true)
-	if _light_overlay != null:
-		_light_overlay.queue_redraw()  # keeps the light/shadow overlay in sync with pan/zoom/every redraw reason, not just doc changes -- see _rebake_light_overlay for the (separately debounced) texture rebake
 	if _doc == null:
 		return
 	_draw_grid()
@@ -997,7 +865,6 @@ func _draw() -> void:
 	_draw_vertices()
 	_draw_curve_handles()
 	_draw_gradient_handles()
-	_draw_light_handles()
 	_draw_insert_preview()
 	_draw_shape_preview()
 	_draw_fill_preview()
@@ -1319,54 +1186,6 @@ func _draw_gradient_stop_marker(center: Vector2, fill: Color, outline: Color) ->
 	var closed := pts.duplicate()
 	closed.append(pts[0])
 	draw_polyline(closed, outline, 2.0)
-
-
-## Every light's anchor dot (dim unless selected), gated on _pref_lights; the selected light
-## additionally gets a direction arrow, drawn only while LightTool is active (_light_edit),
-## mirroring Mirror region's own resize handles (its rectangle guide always draws when Mirror mode
-## is on; the handles only while the tool is active). A light with a target_layer shows a small
-## "> Layer name" tag next to its dot.
-func _draw_light_handles() -> void:
-	if not _pref_lights:
-		return
-	for light in _doc.lights.list():
-		var anchor := Picker.light_anchor(_doc, light)
-		var anchor_screen := _world_screen(anchor)
-		var selected := light.id == _light_selected_id
-		var dot_color := ThemeProvider.COLOR_LIGHT_SELECTED if selected else ThemeProvider.COLOR_LIGHT_HANDLE
-		_draw_light_icon(anchor_screen, dot_color)
-		if light.target_layer != -1:
-			var lyr := _doc.layers.get_layer(light.target_layer)
-			if lyr != null:
-				var font := get_theme_default_font()
-				if font != null:
-					draw_string(font, anchor_screen + Vector2(9.0, -8.0), "› %s" % lyr.name,
-						HORIZONTAL_ALIGNMENT_LEFT, -1, 12, ThemeProvider.COLOR_TEXT)
-		if not (selected and _light_edit):
-			continue
-		var tip := anchor + Vector2.from_angle(light.direction) * Picker.LIGHT_ARROW_LEN_CELLS
-		var tip_screen := _world_screen(tip)
-		draw_line(anchor_screen, tip_screen, ThemeProvider.COLOR_LIGHT_SELECTED, 2.0)
-		_draw_arrowhead(tip_screen, (tip_screen - anchor_screen).normalized(), ThemeProvider.COLOR_LIGHT_SELECTED)
-
-
-## A recognizable lamp icon at a light's anchor -- a sun ray-burst, the same shape
-## ToolButton.Glyph.LIGHT/LightsPanel._Row._draw_kind already draw, scaled up from their compact-UI
-## size for on-canvas visibility. Replaces a bare draw_circle dot, which read as just another
-## vertex-like point rather than as a light.
-func _draw_light_icon(center: Vector2, col: Color) -> void:
-	draw_circle(center, LIGHT_ANCHOR_RADIUS * 0.9, col)
-	for i in 8:
-		var ang := float(i) * (PI / 4.0)
-		var dir := Vector2(cos(ang), sin(ang))
-		draw_line(center + dir * (LIGHT_ANCHOR_RADIUS * 1.3), center + dir * (LIGHT_ANCHOR_RADIUS * 2.0), col, 1.5)
-
-
-func _draw_arrowhead(tip: Vector2, dir: Vector2, col: Color) -> void:
-	var back := -dir * 8.0
-	var side := Vector2(-dir.y, dir.x) * 4.0
-	var pts := PackedVector2Array([tip, tip + back + side, tip + back - side])
-	draw_colored_polygon(pts, col)
 
 
 ## A hollow ghost handle with a "+" at the cell where a press would drop a new vertex — shown while
@@ -1706,33 +1525,3 @@ func view_sketchy_source(eid: int) -> int:
 func view_edge_needs_ribbon(eid: int) -> bool:
 	var e := _doc.edges.get_edge(eid)
 	return e != null and _edge_needs_ribbon(e)
-
-
-## Multiply-blended light/shadow overlay — a separate CanvasItem child so its own
-## CanvasItemMaterial.BLEND_MODE_MUL only affects what THIS class draws, not the rest of CanvasView's
-## _draw() (grid/vertices/handles included, drawn earlier in z-order but still under this child, so
-## they pick up a slight tint too where a light/shadow reaches them — accepted, not fixed, for v1).
-## Redraws every frame the base canvas does (see CanvasView._draw()'s own call to
-## _light_overlay.queue_redraw()); only re-textures on an actual rebake (CanvasView
-## ._rebake_light_overlay(), debounced off doc.changed) — panning/zooming redraws with the same
-## cached texture, no rebake needed.
-class _LightOverlay extends Control:
-	var owner_canvas: CanvasView
-
-	func _draw() -> void:
-		var c := owner_canvas
-		if c == null or c._doc == null or c._light_overlay_tex == null:
-			return
-		for layer_id in c._doc.layers.order():
-			if not c._doc.layers.is_visible(layer_id):
-				continue
-			for fid in c._doc.faces.ids_in_layer(layer_id):
-				var f := c._doc.faces.get_face(fid)
-				var pts := c._face_points(f)
-				if pts.size() < 3:
-					continue
-				var uvs := PackedVector2Array()
-				for p in pts:
-					var world := c._screen_to_world(p)
-					uvs.append((world - c._light_overlay_bounds_offset) / c._light_overlay_bounds_size)
-				draw_colored_polygon(pts, Color.WHITE, uvs, c._light_overlay_tex)

@@ -67,26 +67,6 @@ func test_pattern_recipe_ids_same_order_as_polygons_and_fill_colors() -> void:
 	assert_eq(FaceBoundarySampler.pattern_recipe_ids(doc), [5, -1])
 
 
-func test_layer_ids_empty_when_no_faces() -> void:
-	var doc := AssetDocument.new()
-	assert_size(FaceBoundarySampler.layer_ids(doc), 0)
-
-
-func test_layer_ids_matches_face_layer_and_polygons_order() -> void:
-	var doc := AssetDocument.new()
-	var base := doc.layers.order()[0]
-	var extra := doc.layers.add()
-	var v1 := doc.vertices.add(Vector2i(0, 0))
-	var v2 := doc.vertices.add(Vector2i(2, 0))
-	var v3 := doc.vertices.add(Vector2i(2, 2))
-	var v4 := doc.vertices.add(Vector2i(10, 0))
-	var v5 := doc.vertices.add(Vector2i(12, 0))
-	var v6 := doc.vertices.add(Vector2i(12, 2))
-	doc.faces.add(PackedInt32Array([v1, v2, v3]), base, Color.RED)
-	doc.faces.add(PackedInt32Array([v4, v5, v6]), extra, Color.BLUE)
-	assert_eq(FaceBoundarySampler.layer_ids(doc), [base, extra])
-
-
 func test_fill_colors_same_order_as_polygons_across_multiple_faces() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]

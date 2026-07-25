@@ -37,15 +37,6 @@ func test_emit_live_change_remirrors_using_own_region() -> void:
 	assert_ne(doc.vertices.find_at(Vector2i(24, 4)), -1)
 
 
-func test_live_preview_requested_is_emittable() -> void:
-	var s := _setup()
-	var ctx: ToolContext = s["ctx"]
-	var got := [false]
-	ctx.live_preview_requested.connect(func() -> void: got[0] = true)
-	ctx.live_preview_requested.emit()
-	assert_true(got[0])
-
-
 func test_emit_live_change_does_nothing_when_region_invalid() -> void:
 	var s := _setup()
 	var doc: AssetDocument = s["doc"]

@@ -11,15 +11,11 @@ extends Node
 ## through ShaderCodegen.library_shader (the same marker-substitution shader the game ships) via an
 ## offscreen SubViewport, mirroring TextureBaker's bake lifecycle.
 ##
-## Optionally (crisp_edges) also bakes three small control textures alongside the normal texture:
+## Optionally (crisp_edges) also bakes two small control textures alongside the normal texture:
 ## `sdf_texture` (PolygonSdf.bake — a smooth analytic signed distance to the nearest face boundary,
-## from the real geometry via FaceBoundarySampler, not derived from thorvg's raster),
+## from the real geometry via FaceBoundarySampler, not derived from thorvg's raster) and
 ## `color_texture` (PolygonSdf.bake_color — hard nearest-neighbor "whose fill color wins here" per
-## pixel, never blended), and `light_texture` (LightField.bake_multiplier — the doc's own lights/
-## shadows, see CLAUDE.md "Lighting"; live here so dragging a light's handles shows its effect in
-## the Preview dock immediately, same debounce every other live edit already rides — the atlas
-## export path bakes this permanently into color_texture instead, see AtlasExportCoordinator, so
-## there is no separate "light atlas" to ship). Kept apart deliberately, same split the game's own (now-removed) Shader
+## pixel, never blended). Kept apart deliberately, same split the game's own (now-removed) Shader
 ## Tiles feature used: a smoothly-antialiased edge needs the SDF, but the fill color must never be
 ## sampled from a texel that's blended toward a transparent/background texel's own (usually black)
 ## RGB — that produces a dark fringe right at the edge even though the alpha itself is correct (see
@@ -33,7 +29,7 @@ extends Node
 ## A debounce Timer collapses bursts of document edits into one render pass (one image per requested
 ## scale); `rendered` fires once per scale as each frame lands.
 
-signal rendered(scale: int, texture: ImageTexture, sdf_texture: ImageTexture, color_texture: ImageTexture, light_texture: ImageTexture)
+signal rendered(scale: int, texture: ImageTexture, sdf_texture: ImageTexture, color_texture: ImageTexture)
 
 const DEBOUNCE_SEC := 0.25
 
@@ -77,12 +73,10 @@ shader_type canvas_item;
 
 uniform sampler2D sdf_tex : filter_linear;
 uniform sampler2D color_tex : filter_linear;
-uniform sampler2D light_tex : filter_linear;
 uniform float spread_cells;
 
 void fragment() {
 	vec4 fill = texture(color_tex, UV);
-	fill.rgb *= texture(light_tex, UV).rgb;
 	float enc = texture(sdf_tex, UV).r;
 	float d = (enc - 0.5) * 2.0 * spread_cells;
 	// fwidth(d) alone is the widest antialiasing band that avoids aliasing; narrowing it (< 1.0)
@@ -200,23 +194,19 @@ func _render(doc: AssetDocument, library: TextureLibrary, scale: int = 1, crisp_
 		img = await _run_shader_pass(img, shader_src, {"pattern_scale": _pattern_scale(doc.px_per_cell, scale)})
 	var sdf_tex: ImageTexture = null
 	var color_tex: ImageTexture = null
-	var light_tex: ImageTexture = null
 	if crisp_edges:
 		var bounds := ExportBounds.compute(doc)
 		var polygons := ExportBounds.translate(FaceBoundarySampler.polygons(doc), -Vector2(bounds.position))
 		var colors := FaceBoundarySampler.fill_colors(doc)
-		var layer_ids := FaceBoundarySampler.layer_ids(doc)
 		var dims := sdf_bake_dims(bounds.size.x, bounds.size.y)
 		var bake_w: int = dims["bake_w"]
 		var bake_h: int = dims["bake_h"]
 		var cell_size: float = dims["cell_size"]
 		var sdf_img := PolygonSdf.bake(polygons, bake_w, bake_h, SDF_SPREAD_CELLS, cell_size)
 		var color_img := PolygonSdf.bake_color(polygons, colors, bake_w, bake_h, cell_size)
-		var light_img := LightField.bake_multiplier(polygons, layer_ids, doc.lights.list(), bake_w, bake_h, cell_size)
 		sdf_tex = ImageTexture.create_from_image(sdf_img)
 		color_tex = ImageTexture.create_from_image(color_img)
-		light_tex = ImageTexture.create_from_image(light_img)
-	rendered.emit(scale, ImageTexture.create_from_image(img), sdf_tex, color_tex, light_tex)
+	rendered.emit(scale, ImageTexture.create_from_image(img), sdf_tex, color_tex)
 
 
 ## Runs `img` through one offscreen shader pass, returning the rendered result. Used for the

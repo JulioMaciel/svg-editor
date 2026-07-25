@@ -14,7 +14,7 @@ signal add_options_requested(global_rect: Rect2)  ## right-click on Add -> open 
 signal center_view_pressed                        ## click on Center -> recenter camera on the artwork
 signal half_snap_toggled(on: bool)                ## Half-cell snap button toggled
 
-enum Btn { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT_LINEAR, GRADIENT_RADIAL, PATTERN, REFERENCE, LINE, MIRROR_REGION, LIGHT, DUP_SCALE, DUP_SCALE_FREE }
+enum Btn { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT_LINEAR, GRADIENT_RADIAL, PATTERN, REFERENCE, LINE, MIRROR_REGION, DUP_SCALE, DUP_SCALE_FREE }
 
 # Which ShortcutActions id drives each button's keycaps (so a rebind refreshes the right badge).
 const BTN_ACTION := {
@@ -31,7 +31,6 @@ const BTN_ACTION := {
 	Btn.REFERENCE: ShortcutActions.TOOL_REFERENCE,
 	Btn.LINE: ShortcutActions.TOOL_LINE,
 	Btn.MIRROR_REGION: ShortcutActions.TOOL_MIRROR_REGION,
-	Btn.LIGHT: ShortcutActions.TOOL_LIGHT,
 	Btn.DUP_SCALE: ShortcutActions.TOOL_DUP_SCALE,
 	Btn.DUP_SCALE_FREE: ShortcutActions.TOOL_DUP_SCALE_FREE,
 }
@@ -75,7 +74,6 @@ func _ready() -> void:
 	_add(vb, Btn.PATTERN, ToolButton.Glyph.PATTERN, "Texture", PackedStringArray(["P"]), "Hand-painted texture (P) · pick a recipe in the Textures dock, then click a face to paint it tinted with the current color")
 	vb.add_child(HSeparator.new())
 	_add(vb, Btn.REFERENCE, ToolButton.Glyph.REFERENCE, "Ref", PackedStringArray(["R"]), "Reference image (R) · Ctrl+V to paste")
-	_add(vb, Btn.LIGHT, ToolButton.Glyph.LIGHT, "Light", PackedStringArray(["K"]), "Light (K) · click to drop a new directional light · drag its direction arrow on-canvas · middle-click a light for full properties")
 	vb.add_child(HSeparator.new())
 	var center_view := ToolButton.new()
 	center_view.setup(ToolButton.Glyph.CENTER_VIEW, "Center", PackedStringArray(),

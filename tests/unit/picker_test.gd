@@ -216,51 +216,6 @@ func test_nearest_gradient_handle_no_gradient_returns_minus_one() -> void:
 	assert_eq(hit["handle_idx"], -1)
 
 
-## A light's anchor is derived (doc content-bbox center via ExportBounds), never stored -- an empty
-## doc's fallback bbox is Rect2i(0,0,1,1) (ExportBounds.EMPTY_FALLBACK_CELLS), so the center is (0.5,0.5).
-func test_light_anchor_is_derived_from_empty_doc_bbox() -> void:
-	var doc := AssetDocument.new()
-	var l := LightData.new(0, "L")
-	assert_eq(Picker.light_anchor(doc, l), Vector2(0.5, 0.5))
-
-
-func test_nearest_light_anchor_hits_a_light() -> void:
-	var doc := AssetDocument.new()
-	var l := LightData.new(0, "L")
-	var lights: Array[LightData] = [l]
-	var screen := GridSnapper.world_to_screen(Picker.light_anchor(doc, l), Vector2.ZERO, 1.0, 24.0)
-	var hit := Picker.nearest_light_anchor(doc, lights, screen, Vector2.ZERO, 1.0, 24.0, 9.0)
-	assert_eq(hit, 0)
-
-
-func test_nearest_light_anchor_miss_returns_minus_one() -> void:
-	var doc := AssetDocument.new()
-	var l := LightData.new(0, "L")
-	var lights: Array[LightData] = [l]
-	var hit := Picker.nearest_light_anchor(doc, lights, Vector2(500, 500), Vector2.ZERO, 1.0, 24.0, 9.0)
-	assert_eq(hit, -1)
-
-
-func test_nearest_light_handle_hits_rotate_at_arrow_tip() -> void:
-	var doc := AssetDocument.new()
-	var l := LightData.new(0, "L")
-	l.direction = 0.0
-	var anchor := Picker.light_anchor(doc, l)
-	var tip := anchor + Vector2(Picker.LIGHT_ARROW_LEN_CELLS, 0.0)
-	var tip_screen := GridSnapper.world_to_screen(tip, Vector2.ZERO, 1.0, 24.0)
-	var hit := Picker.nearest_light_handle(doc, l, tip_screen, Vector2.ZERO, 1.0, 24.0, 9.0)
-	assert_eq(hit, Picker.LightHandle.ROTATE)
-
-
-func test_nearest_light_handle_miss_at_its_own_anchor() -> void:
-	# A directional light has no MOVE handle -- its anchor point itself must not hit-test as anything.
-	var doc := AssetDocument.new()
-	var l := LightData.new(0, "L")
-	var anchor_screen := GridSnapper.world_to_screen(Picker.light_anchor(doc, l), Vector2.ZERO, 1.0, 24.0)
-	var hit := Picker.nearest_light_handle(doc, l, anchor_screen, Vector2.ZERO, 1.0, 24.0, 9.0)
-	assert_eq(hit, Picker.LightHandle.NONE)
-
-
 func test_pick_skips_slave_vertex_when_mirror_on() -> void:
 	var doc := AssetDocument.new()
 	doc.vertices.add(Vector2i(6, 0))   # slave side of region [0,8] (midline=4), screen (144, 0)
