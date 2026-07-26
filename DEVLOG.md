@@ -5,6 +5,32 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-26 — Two View-area buttons were missing rebindable shortcuts: Tile Grid toggle, Center View
+
+Audit: every `ToolBar`/`ViewOptionsPanel` button should have a `ShortcutActions` entry (the
+established pattern since 2026-07-18 (24)'s ALT+1/2/5 View Options shortcuts). Found two gaps, both
+buttons added *after* that pass landed, on the same day (2026-07-19 (33)): `ViewOptionsPanel
+.Option.TILE_GRID` and `ToolBar`'s "Center View" button — neither ever got a `ShortcutActions` id.
+(`Option.GRID` staying mouse-only is a separate, already-deliberate exception from 2026-07-18 (24) —
+left untouched.)
+
+Asked the user: Tile Grid got `VIEW_SHOW_TILE_GRID` (default Alt+T, following the existing
+Alt+<related-key> pattern, T being the closest semantic match since Tile Grid has no toolbar-mode
+key to borrow from); Center View got `VIEW_CENTER` (default `H`, previously unbound). Both wired
+into `ShortcutActions.order()`/`defaults()`/`label()`/`category()` (View group) and
+`editor_shell._build_dispatch()` (`VIEW_SHOW_TILE_GRID` reuses the existing `_toggle_view_pref`
+path — `_toggle_view_pref`/`_current_view_pref`/`_on_view_option_toggled` already handled
+`Option.TILE_GRID` from the 2026-07-19 move-in, so no shell logic changes needed beyond the dispatch
+entry; `VIEW_CENTER` calls the existing `_on_center_view_pressed`). `ToolBar.refresh_keycaps()`
+gained an explicit line to sync the Center View button's keycap badge (it sits outside
+`BTN_ACTION`/`_buttons` on purpose — momentary, not part of the exclusive tool `ButtonGroup` — so
+the existing loop couldn't reach it). Both rebindable via `ShortcutsDialog` for free, same
+data-driven precedent as every prior shortcut addition.
+
+Gate: parse check clean · full suite green (934/934) · EXE rebuilt.
+
+---
+
 ## 2026-07-25 — Duplicate & Scale's Free mode places genuinely off-grid vertices
 
 User reported the toolbar's Snap and Free buttons produced the same output. Root cause: both

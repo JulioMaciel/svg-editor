@@ -1052,6 +1052,8 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.VIEW_SHOW_VERTICES] = func() -> void: _toggle_view_pref(ViewOptionsPanel.Option.VERTICES)
 	d[ShortcutActions.VIEW_SHOW_EDGES] = func() -> void: _toggle_view_pref(ViewOptionsPanel.Option.EDGES)
 	d[ShortcutActions.VIEW_SHOW_CURVE_HANDLES] = func() -> void: _toggle_view_pref(ViewOptionsPanel.Option.CURVE_HANDLES)
+	d[ShortcutActions.VIEW_SHOW_TILE_GRID] = func() -> void: _toggle_view_pref(ViewOptionsPanel.Option.TILE_GRID)
+	d[ShortcutActions.VIEW_CENTER] = _on_center_view_pressed
 	d[ShortcutActions.GESTURE_CANCEL] = _on_escape
 	d[ShortcutActions.GESTURE_CONFIRM] = func() -> void: _tools.confirm_active()
 	d[ShortcutActions.NUDGE_LEFT] = func() -> void: _nudge(Vector2i(-1, 0))

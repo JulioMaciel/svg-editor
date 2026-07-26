@@ -146,6 +146,8 @@ func refresh_keycaps(shortcuts: ShortcutMap) -> void:
 		if _buttons.has(btn):
 			var tb := _buttons[btn] as ToolButton
 			tb.set_keys(shortcuts.display_strings(BTN_ACTION[btn]))
+	if _center_view_btn != null:
+		_center_view_btn.set_keys(shortcuts.display_strings(ShortcutActions.VIEW_CENTER))
 
 
 ## Keyboard shortcuts is an app action, not a tool — collapsed into one gear-triggered menu instead

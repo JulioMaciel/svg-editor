@@ -37,6 +37,8 @@ const VIEW_TILING := &"view_tiling"
 const VIEW_SHOW_VERTICES := &"view_show_vertices"
 const VIEW_SHOW_EDGES := &"view_show_edges"
 const VIEW_SHOW_CURVE_HANDLES := &"view_show_curve_handles"
+const VIEW_SHOW_TILE_GRID := &"view_show_tile_grid"
+const VIEW_CENTER := &"view_center"
 const SEL_DELETE := &"sel_delete"
 const SEL_BRING_TO_FRONT := &"sel_bring_to_front"
 const SEL_BRING_FORWARD := &"sel_bring_forward"
@@ -57,7 +59,7 @@ static func order() -> Array[StringName]:
 		EDIT_UNDO, EDIT_REDO, SEL_COPY, REF_PASTE, SEL_DELETE,
 		SEL_BRING_TO_FRONT, SEL_BRING_FORWARD, SEL_SEND_BACKWARD, SEL_SEND_TO_BACK,
 		TOOL_ADD, MODE_VERTEX, MODE_EDGE, MODE_FACE, MODE_SHAPE, MODE_CURVE, CURVE_CYCLE_KIND, TOOL_PAINT, TOOL_GRADIENT_LINEAR, TOOL_GRADIENT_RADIAL, TOOL_PATTERN, TOOL_REFERENCE, TOOL_LINE, TOOL_MIRROR_REGION, TOOL_DUP_SCALE, TOOL_DUP_SCALE_FREE, TOOL_CHANGE_COLOR,
-		VIEW_TILING, VIEW_SHOW_VERTICES, VIEW_SHOW_EDGES, VIEW_SHOW_CURVE_HANDLES,
+		VIEW_TILING, VIEW_SHOW_VERTICES, VIEW_SHOW_EDGES, VIEW_SHOW_CURVE_HANDLES, VIEW_SHOW_TILE_GRID, VIEW_CENTER,
 		GESTURE_CANCEL, GESTURE_CONFIRM, NUDGE_LEFT, NUDGE_RIGHT, NUDGE_UP, NUDGE_DOWN,
 	]
 
@@ -96,6 +98,8 @@ static func defaults() -> Dictionary[StringName, PackedInt32Array]:
 	d[VIEW_SHOW_VERTICES] = PackedInt32Array([KEY_1 | KEY_MASK_ALT])
 	d[VIEW_SHOW_EDGES] = PackedInt32Array([KEY_2 | KEY_MASK_ALT])
 	d[VIEW_SHOW_CURVE_HANDLES] = PackedInt32Array([KEY_5 | KEY_MASK_ALT])
+	d[VIEW_SHOW_TILE_GRID] = PackedInt32Array([KEY_T | KEY_MASK_ALT])
+	d[VIEW_CENTER] = PackedInt32Array([KEY_H])
 	d[SEL_DELETE] = PackedInt32Array([KEY_DELETE, KEY_BACKSPACE])
 	d[SEL_BRING_TO_FRONT] = PackedInt32Array([KEY_HOME])
 	d[SEL_BRING_FORWARD] = PackedInt32Array([KEY_PAGEUP])
@@ -147,6 +151,8 @@ static func label(action: StringName) -> String:
 		VIEW_SHOW_VERTICES: return "Show vertex handles"
 		VIEW_SHOW_EDGES: return "Show edges"
 		VIEW_SHOW_CURVE_HANDLES: return "Show curve handles"
+		VIEW_SHOW_TILE_GRID: return "Show tile-boundary guides"
+		VIEW_CENTER: return "Center view on artwork"
 		GESTURE_CANCEL: return "Cancel gesture"
 		GESTURE_CONFIRM: return "Confirm gesture"
 		NUDGE_LEFT: return "Nudge left"
@@ -166,6 +172,6 @@ static func category(action: StringName) -> String:
 			return "Arrange"
 		TOOL_ADD, MODE_VERTEX, MODE_EDGE, MODE_FACE, MODE_SHAPE, MODE_CURVE, CURVE_CYCLE_KIND, TOOL_PAINT, TOOL_GRADIENT_LINEAR, TOOL_GRADIENT_RADIAL, TOOL_PATTERN, TOOL_REFERENCE, TOOL_LINE, TOOL_MIRROR_REGION, TOOL_DUP_SCALE, TOOL_DUP_SCALE_FREE, TOOL_CHANGE_COLOR:
 			return "Tools"
-		VIEW_TILING, VIEW_SHOW_VERTICES, VIEW_SHOW_EDGES, VIEW_SHOW_CURVE_HANDLES:
+		VIEW_TILING, VIEW_SHOW_VERTICES, VIEW_SHOW_EDGES, VIEW_SHOW_CURVE_HANDLES, VIEW_SHOW_TILE_GRID, VIEW_CENTER:
 			return "View"
 	return "Selection"
