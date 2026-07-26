@@ -42,10 +42,10 @@ func test_rebind_replaces_combos() -> void:
 
 func test_add_and_remove_combo() -> void:
 	var sm := ShortcutMap.new()
-	sm.add_combo(ShortcutActions.TOOL_ADD, KEY_INSERT)
-	assert_eq(sm.resolve(KEY_INSERT), ShortcutActions.TOOL_ADD)
-	assert_eq(sm.resolve(KEY_A), ShortcutActions.TOOL_ADD)  # original kept
-	sm.remove_combo(ShortcutActions.TOOL_ADD, KEY_INSERT)
+	sm.add_combo(ShortcutActions.TOOL_ADD_SQUARE, KEY_INSERT)
+	assert_eq(sm.resolve(KEY_INSERT), ShortcutActions.TOOL_ADD_SQUARE)
+	assert_eq(sm.resolve(KEY_A), ShortcutActions.TOOL_ADD_SQUARE)  # original kept
+	sm.remove_combo(ShortcutActions.TOOL_ADD_SQUARE, KEY_INSERT)
 	assert_eq(sm.resolve(KEY_INSERT), &"")
 
 
@@ -54,9 +54,9 @@ func test_reset_and_reset_all() -> void:
 	sm.rebind(ShortcutActions.FILE_SAVE, PackedInt32Array([KEY_W | KEY_MASK_CTRL]))
 	sm.reset(ShortcutActions.FILE_SAVE)
 	assert_eq(sm.combos_for(ShortcutActions.FILE_SAVE), [_SAVE])
-	sm.rebind(ShortcutActions.TOOL_ADD, PackedInt32Array([KEY_Z]))
+	sm.rebind(ShortcutActions.TOOL_ADD_SQUARE, PackedInt32Array([KEY_Z]))
 	sm.reset_all()
-	assert_eq(sm.combos_for(ShortcutActions.TOOL_ADD), [KEY_A])
+	assert_eq(sm.combos_for(ShortcutActions.TOOL_ADD_SQUARE), [KEY_A])
 
 
 func test_display_strings() -> void:

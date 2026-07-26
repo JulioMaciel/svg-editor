@@ -53,8 +53,7 @@ func _init() -> void:
 ## size doesn't yet reflect the `add_theme_stylebox_override` call from _init() at this synchronous
 ## point (the cache only refreshes on a later notification) — same off-tree-timing family of bug as
 ## above, one layer deeper. A StyleBox's own `get_minimum_size()` is a pure resource calculation,
-## immune to that caching lag (same reason `ShapePickerPopup` computes its size from its inner
-## HBoxContainer by hand rather than trusting its PopupPanel parent's combined minimum size).
+## immune to that caching lag.
 func anchor_top_right(margin: float = 8.0) -> void:
 	var panel_margin := get_theme_stylebox(&"panel").get_minimum_size()
 	size = _hb.get_combined_minimum_size() + panel_margin
@@ -118,7 +117,7 @@ func _make_button(opt: int) -> Button:
 
 
 ## Draw-only child: paints the glyph, tinted by the parent button's pressed state. Same idiom as
-## ToolButton._Glyph / ShapePickerPopup._ShapeGlyph, at a smaller radius for this compact size.
+## ToolButton._Glyph, at a smaller radius for this compact size.
 class _Glyph extends Control:
 	var option: int = ViewOptionsPanel.Option.GRID
 

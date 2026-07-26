@@ -4,8 +4,8 @@ extends Tool
 ## others) centered on the clicked cell (active layer, current fill; the active border style's
 ## color/width for the outline, linked by id), then emits `shape_added` so the shell hands off to
 ## Vertex mode for immediate deforming.
-## The active shape can be changed with set_shape_type/cycle_shape_type (double-press-A) or picked
-## directly from the toolbar's right-click panel; the shell persists the choice via Settings.
+## The active shape is chosen via set_shape_type, one call per dedicated Add-shape toolbar button;
+## the shell persists the choice via Settings.
 
 signal shape_added
 signal shape_type_changed(t: int)
@@ -52,7 +52,7 @@ func on_pressed(cell: Vector2i, _additive: bool) -> void:
 
 
 ## Switches the shape the next click drops and refreshes the ghost preview. The shell persists the
-## choice via Settings and updates the toolbar glyph in response to `shape_type_changed`.
+## choice via Settings in response to `shape_type_changed`.
 func set_shape_type(t: int) -> void:
 	if shape_type == t:
 		return
@@ -60,11 +60,6 @@ func set_shape_type(t: int) -> void:
 	if ctx.canvas != null:
 		_show_preview(ctx.canvas.cursor_cell())
 	shape_type_changed.emit(t)
-
-
-## Double-press-A: rotate to the next shape in ShapeTypes.ORDER.
-func cycle_shape_type() -> void:
-	set_shape_type(ShapeTypes.next(shape_type))
 
 
 func _show_preview(cell: Vector2i) -> void:

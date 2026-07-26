@@ -7,9 +7,6 @@ extends RefCounted
 
 enum Type { SQUARE, TRIANGLE, DIAMOND, HEXAGON, OCTAGON }
 
-## Cycle order for double-press-A.
-const ORDER: Array[int] = [Type.SQUARE, Type.TRIANGLE, Type.DIAMOND, Type.HEXAGON, Type.OCTAGON]
-
 
 static func label(t: int) -> String:
 	match t:
@@ -52,12 +49,6 @@ static func grid_corners(t: int, tile_period: int, center: Vector2i, half: int) 
 			y = clampi(y, 0, tile_period)
 		corners.append(Vector2i(x, y))
 	return corners
-
-
-## Next shape in ORDER after `t` (wraps around) — drives double-press-A cycling.
-static func next(t: int) -> int:
-	var i := ORDER.find(t)
-	return ORDER[(i + 1) % ORDER.size()] if i != -1 else ORDER[0]
 
 
 static func _regular_ngon(n: int) -> PackedVector2Array:

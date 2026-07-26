@@ -9,8 +9,6 @@ enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT_LINEAR, GRAD
 
 const BTN_SIZE := Vector2(96, 52)
 
-signal secondary_pressed  ## right-click — e.g. the Add button's shape-picker popup
-
 var _view: _Glyph
 
 
@@ -31,7 +29,6 @@ func setup(glyph: int, label: String, keys: PackedStringArray, tip: String) -> v
 	add_child(_view)
 	# Recolor the glyph/label when the active state flips.
 	toggled.connect(func(_on: bool) -> void: _view.queue_redraw())
-	gui_input.connect(_on_gui_input)
 
 
 ## Replace the shortcut keycap labels (after a rebind) and repaint.
@@ -47,15 +44,6 @@ func set_shape_glyph(shape_type: int) -> void:
 	if _view != null:
 		_view.shape_type = shape_type
 		_view.queue_redraw()
-
-
-## Right-click doesn't toggle the button (native left-click handling is untouched) — it only signals.
-func _on_gui_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton:
-		var mb := event as InputEventMouseButton
-		if mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
-			secondary_pressed.emit()
-			accept_event()
 
 
 ## Draw-only child: paints the glyph (upper area) + the name (lower area), tinted by the parent's

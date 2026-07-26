@@ -19,7 +19,11 @@ enum View { DRAW, TEXTURES }
 # Toolbar button -> what it activates, one table per kind (a standalone tool vs an Edit-tool mode).
 # _on_toolbar walks them forward; _current_btn inverts them via find_key.
 const _BTN_TO_TOOL: Dictionary[int, int] = {
-	ToolBar.Btn.ADD: ToolController.Id.ADD,
+	ToolBar.Btn.ADD_SQUARE: ToolController.Id.ADD,
+	ToolBar.Btn.ADD_TRIANGLE: ToolController.Id.ADD,
+	ToolBar.Btn.ADD_DIAMOND: ToolController.Id.ADD,
+	ToolBar.Btn.ADD_HEXAGON: ToolController.Id.ADD,
+	ToolBar.Btn.ADD_OCTAGON: ToolController.Id.ADD,
 	ToolBar.Btn.PAINT: ToolController.Id.PAINT,
 	ToolBar.Btn.GRADIENT_LINEAR: ToolController.Id.GRADIENT,
 	ToolBar.Btn.GRADIENT_RADIAL: ToolController.Id.GRADIENT,
@@ -36,6 +40,16 @@ const _BTN_TO_MODE: Dictionary[int, int] = {
 	ToolBar.Btn.FACE: EditTool.Mode.FACE,
 	ToolBar.Btn.SHAPE: EditTool.Mode.SHAPE,
 	ToolBar.Btn.CURVE: EditTool.Mode.CURVE,
+}
+## Which ShapeTypes.Type each Add-shape toolbar button drops -- all 5 buttons share Id.ADD
+## (_BTN_TO_TOOL above), so _on_toolbar/_current_btn disambiguate via this table, same idiom
+## _gradient_btn_for_kind() uses for the Gradient Linear/Radial pair.
+const _BTN_TO_SHAPE: Dictionary[int, int] = {
+	ToolBar.Btn.ADD_SQUARE: ShapeTypes.Type.SQUARE,
+	ToolBar.Btn.ADD_TRIANGLE: ShapeTypes.Type.TRIANGLE,
+	ToolBar.Btn.ADD_DIAMOND: ShapeTypes.Type.DIAMOND,
+	ToolBar.Btn.ADD_HEXAGON: ShapeTypes.Type.HEXAGON,
+	ToolBar.Btn.ADD_OCTAGON: ShapeTypes.Type.OCTAGON,
 }
 ## Right-click arrange menu item order (index = PopupMenu item id) -> ShortcutActions id, so the
 ## same _dispatch table built for the keyboard drives the menu too.
@@ -57,7 +71,6 @@ var _current_key := ""  # virtual key of the active asset in _store, e.g. "props
 var _clipboard: Dictionary = {}  # last Ctrl+C payload (a ClipboardOps blob) — never touched by
 # _adopt_document, so it survives an asset switch, same as ToolContext.mirror_region
 var _last_g_ms := -100000
-var _last_a_ms := -100000
 
 var _recolor: RecolorSession
 var _gradient_edit: GradientEditSession
@@ -101,7 +114,6 @@ var _tex_ws: TextureWorkspace  # owns the texture library/baker/graph-editing + 
 var _border_ctl: BorderStylesController  # owns the border-style library/editing + the Borders dock
 var _atlas_export: AtlasExportCoordinator  # owns the Atlas Export batch pipeline, run autonomously
 var _color_popup: ColorEditPopup
-var _shape_picker: ShapePickerPopup
 var _tile_grid_popup: TileGridScalePopup
 var _arrange_menu: PopupMenu  # right-click Bring to Front/Forward/Send Backward/to Back on a Face/Shape-mode hit
 var _shortcuts_dialog: ShortcutsDialog
@@ -295,10 +307,6 @@ func _build_ui() -> void:
 	_opacity_popup.opacity_committed.connect(_on_layer_opacity_committed)
 	_opacity_popup.opacity_cancelled.connect(_on_layer_opacity_cancelled)
 
-	_shape_picker = ShapePickerPopup.new()
-	add_child(_shape_picker)
-	_shape_picker.shape_chosen.connect(_on_shape_chosen)
-
 	_tile_grid_popup = TileGridScalePopup.new()
 	add_child(_tile_grid_popup)
 	_tile_grid_popup.scale_chosen.connect(_on_tile_grid_scale_chosen)
@@ -338,7 +346,6 @@ func _build_ui() -> void:
 
 	_toolbar.action_selected.connect(_on_toolbar)
 	_toolbar.settings_requested.connect(_open_settings)
-	_toolbar.add_options_requested.connect(_open_shape_picker)
 	_toolbar.center_view_pressed.connect(_on_center_view_pressed)
 	_toolbar.half_snap_toggled.connect(_on_vertex_half_snap_changed)
 	_toolbar.refresh_keycaps(_shortcuts)
@@ -738,7 +745,6 @@ func _setup_tools() -> void:
 	_tools.changed.connect(_refresh_tool_ui)
 	_tools.add_tool().shape_type_changed.connect(_on_add_shape_type_changed)
 	_tools.add_tool().set_shape_type(Settings.get_int(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_ADD_SHAPE, ShapeTypes.Type.SQUARE))
-	_toolbar.set_add_shape_glyph(_tools.add_tool().shape_type)
 	_tools.paint_tool().stop_color_edit_requested.connect(_on_stop_color_edit_requested)
 	_tools.paint_tool().painted.connect(_on_color_painted)
 	_tools.dup_scale_tool().duplicated.connect(_on_dup_scale_duplicated)
@@ -1031,7 +1037,11 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.SEL_BRING_FORWARD] = func() -> void: _apply_order_op(TopologyOps.bring_selection_forward)
 	d[ShortcutActions.SEL_SEND_BACKWARD] = func() -> void: _apply_order_op(TopologyOps.send_selection_backward)
 	d[ShortcutActions.SEL_SEND_TO_BACK] = func() -> void: _apply_order_op(TopologyOps.send_selection_to_back)
-	d[ShortcutActions.TOOL_ADD] = func() -> void: _add_key(true)
+	d[ShortcutActions.TOOL_ADD_SQUARE] = func() -> void: _on_toolbar(ToolBar.Btn.ADD_SQUARE)
+	d[ShortcutActions.TOOL_ADD_TRIANGLE] = func() -> void: _on_toolbar(ToolBar.Btn.ADD_TRIANGLE)
+	d[ShortcutActions.TOOL_ADD_DIAMOND] = func() -> void: _on_toolbar(ToolBar.Btn.ADD_DIAMOND)
+	d[ShortcutActions.TOOL_ADD_HEXAGON] = func() -> void: _on_toolbar(ToolBar.Btn.ADD_HEXAGON)
+	d[ShortcutActions.TOOL_ADD_OCTAGON] = func() -> void: _on_toolbar(ToolBar.Btn.ADD_OCTAGON)
 	d[ShortcutActions.MODE_VERTEX] = func() -> void: _on_toolbar(ToolBar.Btn.VERTEX)
 	d[ShortcutActions.MODE_EDGE] = func() -> void: _on_toolbar(ToolBar.Btn.EDGE)
 	d[ShortcutActions.MODE_FACE] = func() -> void: _on_toolbar(ToolBar.Btn.FACE)
@@ -1322,17 +1332,6 @@ func _on_selection_changed() -> void:
 	_status.set_selection_count(_selection.count())
 
 
-## Right-click on the Add button: pop the shape picker next to it.
-func _open_shape_picker(global_rect: Rect2) -> void:
-	_shape_picker.open_near(global_rect)
-
-
-## A pick from the shape picker becomes the active Add shape and switches to the Add tool.
-func _on_shape_chosen(t: int) -> void:
-	_tools.add_tool().set_shape_type(t)
-	_on_toolbar(ToolBar.Btn.ADD)
-
-
 ## Right-click on the View Options panel's Tile Grid button: pop the fixed-scale picker next to it.
 func _open_tile_grid_popup(global_rect: Rect2) -> void:
 	_tile_grid_popup.open_near(global_rect)
@@ -1391,9 +1390,9 @@ func _current_view_pref(option: int) -> bool:
 	return false
 
 
-## AddShapeTool changed shape (cycled or picked) — persist it and morph the toolbar glyph.
+## AddShapeTool changed shape (one of the 5 dedicated buttons was picked) — persist it, so the next
+## boot resumes with the same shape ready to drop.
 func _on_add_shape_type_changed(t: int) -> void:
-	_toolbar.set_add_shape_glyph(t)
 	Settings.set_int(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_ADD_SHAPE, t)
 
 
@@ -1433,6 +1432,8 @@ func _on_toolbar(btn: int) -> void:
 	if btn == ToolBar.Btn.GRADIENT_LINEAR or btn == ToolBar.Btn.GRADIENT_RADIAL:
 		_ctx.gradient_kind = FaceGradient.Kind.RADIAL if btn == ToolBar.Btn.GRADIENT_RADIAL else FaceGradient.Kind.LINEAR
 		Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_GRADIENT_KIND, _ctx.gradient_kind)
+	if _BTN_TO_SHAPE.has(btn):
+		_tools.add_tool().set_shape_type(_BTN_TO_SHAPE[btn])
 	if btn == ToolBar.Btn.MIRROR_REGION and _tools.active_id() == ToolController.Id.MIRROR_REGION:
 		_tools.mirror_region_tool().clear_region()
 		_tools.deactivate_all()  # re-clicking the active Mirror button turns it off, same as edit modes
@@ -1453,18 +1454,10 @@ func _gradient_btn_for_kind() -> int:
 	return ToolBar.Btn.GRADIENT_RADIAL if _ctx.gradient_kind == FaceGradient.Kind.RADIAL else ToolBar.Btn.GRADIENT_LINEAR
 
 
-## Pressing A activates Add; pressing it twice within DOUBLE_PRESS_MS cycles to the next shape
-## (ShapeTypes.ORDER) instead of re-activating. Mirrors _paint_key's GG-opens-picker double-tap.
-func _add_key(allow_double: bool) -> void:
-	if allow_double:
-		var now := Time.get_ticks_msec()
-		if now - _last_a_ms <= DOUBLE_PRESS_MS:
-			_last_a_ms = -100000  # consume, so a third A doesn't immediately re-trigger
-			_tools.add_tool().cycle_shape_type()
-			DebugLog.line("[add] cycle shape -> %s" % ShapeTypes.label(_tools.add_tool().shape_type))
-			return
-		_last_a_ms = now
-	_on_toolbar(ToolBar.Btn.ADD)
+## Which Add-shape toolbar button matches AddShapeTool's current shape_type -- same disambiguation
+## _gradient_btn_for_kind() does for the Gradient pair, since all 5 Add buttons share Id.ADD.
+func _add_btn_for_shape() -> int:
+	return _BTN_TO_SHAPE.find_key(_tools.add_tool().shape_type)
 
 
 ## Any Paint binding (default G or B) activates Paint; pressing it twice within DOUBLE_PRESS_MS
@@ -1744,6 +1737,8 @@ func _current_btn() -> int:
 		return mode_btn
 	if id == ToolController.Id.GRADIENT:
 		return _gradient_btn_for_kind()
+	if id == ToolController.Id.ADD:
+		return _add_btn_for_shape()
 	var tool_btn: int = _BTN_TO_TOOL.find_key(id)
 	return tool_btn
 

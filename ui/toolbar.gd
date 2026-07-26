@@ -10,15 +10,18 @@ extends PanelContainer
 
 signal action_selected(btn: int)
 signal settings_requested
-signal add_options_requested(global_rect: Rect2)  ## right-click on Add -> open the shape picker
 signal center_view_pressed                        ## click on Center -> recenter camera on the artwork
 signal half_snap_toggled(on: bool)                ## Half-cell snap button toggled
 
-enum Btn { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT_LINEAR, GRADIENT_RADIAL, PATTERN, REFERENCE, LINE, MIRROR_REGION, DUP_SCALE, DUP_SCALE_FREE }
+enum Btn { ADD_SQUARE, ADD_TRIANGLE, ADD_DIAMOND, ADD_HEXAGON, ADD_OCTAGON, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT_LINEAR, GRADIENT_RADIAL, PATTERN, REFERENCE, LINE, MIRROR_REGION, DUP_SCALE, DUP_SCALE_FREE }
 
 # Which ShortcutActions id drives each button's keycaps (so a rebind refreshes the right badge).
 const BTN_ACTION := {
-	Btn.ADD: ShortcutActions.TOOL_ADD,
+	Btn.ADD_SQUARE: ShortcutActions.TOOL_ADD_SQUARE,
+	Btn.ADD_TRIANGLE: ShortcutActions.TOOL_ADD_TRIANGLE,
+	Btn.ADD_DIAMOND: ShortcutActions.TOOL_ADD_DIAMOND,
+	Btn.ADD_HEXAGON: ShortcutActions.TOOL_ADD_HEXAGON,
+	Btn.ADD_OCTAGON: ShortcutActions.TOOL_ADD_OCTAGON,
 	Btn.VERTEX: ShortcutActions.MODE_VERTEX,
 	Btn.EDGE: ShortcutActions.MODE_EDGE,
 	Btn.FACE: ShortcutActions.MODE_FACE,
@@ -52,8 +55,25 @@ func _ready() -> void:
 	vb.add_theme_constant_override(&"separation", 6)
 	add_child(vb)
 
-	_add(vb, Btn.ADD, ToolButton.Glyph.ADD, "Add", PackedStringArray(["A"]), "Add (A) · cycle shape (AA) · right-click for shape picker")
-	(_buttons[Btn.ADD] as ToolButton).secondary_pressed.connect(func() -> void: add_options_requested.emit((_buttons[Btn.ADD] as ToolButton).get_global_rect()))
+	var add_row1 := HBoxContainer.new()
+	add_row1.add_theme_constant_override(&"separation", 4)
+	_add_shape_btn(add_row1, Btn.ADD_SQUARE, ShapeTypes.Type.SQUARE, PackedStringArray(["A"]), "Add Square (A)")
+	_add_shape_btn(add_row1, Btn.ADD_TRIANGLE, ShapeTypes.Type.TRIANGLE, PackedStringArray(["W"]), "Add Triangle (W)")
+	_add_shape_btn(add_row1, Btn.ADD_DIAMOND, ShapeTypes.Type.DIAMOND, PackedStringArray(["Q"]), "Add Diamond (Q)")
+	for b1 in [_buttons[Btn.ADD_SQUARE], _buttons[Btn.ADD_TRIANGLE], _buttons[Btn.ADD_DIAMOND]]:
+		var tb1 := b1 as ToolButton
+		tb1.custom_minimum_size = Vector2(ToolButton.BTN_SIZE.x / 3.0 - 3.0, 36.0)
+		tb1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vb.add_child(add_row1)
+	var add_row2 := HBoxContainer.new()
+	add_row2.add_theme_constant_override(&"separation", 4)
+	_add_shape_btn(add_row2, Btn.ADD_HEXAGON, ShapeTypes.Type.HEXAGON, PackedStringArray(["J"]), "Add Hexagon (J)")
+	_add_shape_btn(add_row2, Btn.ADD_OCTAGON, ShapeTypes.Type.OCTAGON, PackedStringArray(["O"]), "Add Octagon (O)")
+	for b2 in [_buttons[Btn.ADD_HEXAGON], _buttons[Btn.ADD_OCTAGON]]:
+		var tb2 := b2 as ToolButton
+		tb2.custom_minimum_size = Vector2(ToolButton.BTN_SIZE.x * 0.5 - 2.0, 36.0)
+		tb2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vb.add_child(add_row2)
 	_add(vb, Btn.LINE, ToolButton.Glyph.LINE, "Line", PackedStringArray(["L"]), "Line (L) · click to place points, click the last point/Enter to finish, right-click undoes a point, Esc cancels")
 	vb.add_child(HSeparator.new())
 	_add(vb, Btn.VERTEX, ToolButton.Glyph.VERTEX, "Vertex", PackedStringArray(["1"]), "Vertex (1)")
@@ -127,12 +147,6 @@ func clear_active() -> void:
 		pressed.button_pressed = false
 
 
-## Morphs the Add button's glyph to the shape (ShapeTypes.Type) that's about to be dropped.
-func set_add_shape_glyph(shape_type: int) -> void:
-	if _buttons.has(Btn.ADD):
-		(_buttons[Btn.ADD] as ToolButton).set_shape_glyph(shape_type)
-
-
 ## Seeds the half-snap button's pressed state without emitting (shell calls this at startup, and
 ## after a Ctrl+Wheel toggle, so the button stays in sync without a signal-loop re-emit).
 func set_half_snap_pressed(on: bool) -> void:
@@ -172,3 +186,10 @@ func _add(vb: Node, btn: int, glyph: int, label: String, keys: PackedStringArray
 	b.pressed.connect(func() -> void: action_selected.emit(btn))
 	vb.add_child(b)
 	_buttons[btn] = b
+
+
+## One of the 5 Add-shape buttons: same idiom as _add(), but no fixed Glyph icon or label -- the
+## glyph is the ShapeTypes polygon itself (ToolButton.set_shape_glyph), sized small to fit 5 across.
+func _add_shape_btn(row: Node, btn: int, shape_type: int, keys: PackedStringArray, tip: String) -> void:
+	_add(row, btn, ToolButton.Glyph.ADD, "", keys, tip)
+	(_buttons[btn] as ToolButton).set_shape_glyph(shape_type)

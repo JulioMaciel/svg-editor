@@ -82,18 +82,6 @@ func test_set_shape_type_changes_dropped_geometry() -> void:
 	assert_eq(doc.faces.size(), 1)
 
 
-func test_cycle_shape_type_advances_order_and_emits() -> void:
-	var s := _setup()
-	var add: AddShapeTool = s["add"]
-	var seen := []
-	add.shape_type_changed.connect(func(t: int) -> void: seen.append(t))
-	add.cycle_shape_type()
-	assert_eq(add.shape_type, ShapeTypes.Type.TRIANGLE)
-	add.cycle_shape_type()
-	assert_eq(add.shape_type, ShapeTypes.Type.DIAMOND)
-	assert_eq(seen, [ShapeTypes.Type.TRIANGLE, ShapeTypes.Type.DIAMOND])
-
-
 func test_set_shape_type_refreshes_preview() -> void:
 	var s := _setup()
 	var add: AddShapeTool = s["add"]

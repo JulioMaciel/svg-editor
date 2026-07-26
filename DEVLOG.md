@@ -5,6 +5,41 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-26 (2) — Add tool's single button + right-click picker split into 5 dedicated shape buttons
+
+User asked to split the Add button (single `Btn.ADD`, glyph morphed to the active `ShapeTypes`
+shape, right-click opened `ShapePickerPopup` to pick another) into one small button per shape, each
+independently rebindable.
+
+Followed the Gradient Linear/Radial pair's existing precedent for "N toolbar buttons, one
+`ToolController.Id`": `ToolBar.Btn.ADD_SQUARE/ADD_TRIANGLE/ADD_DIAMOND/ADD_HEXAGON/ADD_OCTAGON`, all
+mapped to `ToolController.Id.ADD` in `editor_shell._BTN_TO_TOOL`, disambiguated via a new
+`_BTN_TO_SHAPE` table + `_add_btn_for_shape()` (mirrors `_gradient_btn_for_kind()`) for
+`_current_btn()`. `_on_toolbar` calls `AddShapeTool.set_shape_type` before activating, same spot the
+Gradient branch sets `_ctx.gradient_kind`. `ShortcutActions.TOOL_ADD` (single id, default `A`) became
+5 ids — `TOOL_ADD_SQUARE` (kept default `A`) plus `TOOL_ADD_TRIANGLE/DIAMOND/HEXAGON/OCTAGON`
+(default `W`/`Q`/`J`/`O` — otherwise-unused bare keys, picked only to satisfy
+`shortcut_map_test.test_defaults_present_for_every_action`'s "every action has a non-empty default"
+invariant; all freely rebindable via `ShortcutsDialog` like any other action).
+
+`ToolBar._add_shape_btn()` (new) is `_add()`'s shape-button sibling: same `ToolButton`, but no fixed
+`Glyph` icon or label text — the glyph is the `ShapeTypes` polygon itself (reusing
+`ToolButton.set_shape_glyph`, previously only used for the old morphing-glyph trick), sized down and
+laid out as two compact rows (3 + 2) so 5 fit where 1 used to. `ToolButton.custom_minimum_size`
+override per row follows the existing Duplicate & Scale Snap/Free half-width row idiom exactly.
+
+Removed outright, all now fully superseded: `ShapePickerPopup` (the file); `ToolBar
+.add_options_requested` + `set_add_shape_glyph`; `ToolButton.secondary_pressed` (right-click
+detection plumbing — had exactly one caller, the old Add button); `editor_shell._add_key`/
+`_last_a_ms`/`_open_shape_picker`/`_on_shape_chosen`; `AddShapeTool.cycle_shape_type()`;
+`ShapeTypes.ORDER`/`next()`. `AddShapeTool.set_shape_type` and the `shape_type_changed` →
+`Settings.set_int(EDITOR_ADD_SHAPE, t)` persistence path are unchanged, just no longer also asked to
+morph a single button's glyph.
+
+Gate: parse check clean · full suite green · EXE rebuilt.
+
+---
+
 ## 2026-07-26 — Two View-area buttons were missing rebindable shortcuts: Tile Grid toggle, Center View
 
 Audit: every `ToolBar`/`ViewOptionsPanel` button should have a `ShortcutActions` entry (the

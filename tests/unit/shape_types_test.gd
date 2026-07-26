@@ -1,6 +1,6 @@
 extends "res://tests/framework/test_case.gd"
-## ShapeTypes: unit corner counts, grid placement/clamping (must match the square's prior
-## clamp behavior exactly), and the double-press-A cycle order.
+## ShapeTypes: unit corner counts and grid placement/clamping (must match the square's prior
+## clamp behavior exactly).
 
 
 func test_unit_corners_counts() -> void:
@@ -31,11 +31,3 @@ func test_grid_corners_triangle_count() -> void:
 func test_grid_corners_unclamped_when_freeform() -> void:
 	var c := ShapeTypes.grid_corners(ShapeTypes.Type.SQUARE, 0, Vector2i(1, 1), 4)
 	assert_eq(c, [Vector2i(-3, -3), Vector2i(5, -3), Vector2i(5, 5), Vector2i(-3, 5)] as Array[Vector2i])
-
-
-func test_next_cycles_and_wraps() -> void:
-	assert_eq(ShapeTypes.next(ShapeTypes.Type.SQUARE), ShapeTypes.Type.TRIANGLE)
-	assert_eq(ShapeTypes.next(ShapeTypes.Type.TRIANGLE), ShapeTypes.Type.DIAMOND)
-	assert_eq(ShapeTypes.next(ShapeTypes.Type.DIAMOND), ShapeTypes.Type.HEXAGON)
-	assert_eq(ShapeTypes.next(ShapeTypes.Type.HEXAGON), ShapeTypes.Type.OCTAGON)
-	assert_eq(ShapeTypes.next(ShapeTypes.Type.OCTAGON), ShapeTypes.Type.SQUARE)
