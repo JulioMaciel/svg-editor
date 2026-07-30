@@ -356,7 +356,6 @@ func _build_ui() -> void:
 	_refresh_color_warning(_color_bar.get_paint_color())
 	_color_bar.color_changed.connect(_on_color_changed)
 	_tex_ws.attach_ui(_textures, _textures_dock, _texture_graph)
-	_reference.reference_visibility_changed.connect(_on_ref_visibility)
 	_reference.opacity_changed.connect(_on_ref_opacity)
 	_reference.scale_requested.connect(_on_ref_scale)
 	_reference.move_toggled.connect(_on_ref_move_toggled)
@@ -1696,12 +1695,7 @@ func _on_layer_copy(id: int) -> void:
 	DebugLog.line("[clipboard] copied layer %d" % id)
 
 
-## Visibility/opacity are live view tweaks (like layer visibility) — not their own undo step.
-func _on_ref_visibility(on: bool) -> void:
-	_doc.reference.visible = on
-	_doc.emit_changed()
-
-
+## A live view tweak (like layer visibility) — not its own undo step.
 func _on_ref_opacity(v: float) -> void:
 	_doc.reference.opacity = v
 	_doc.emit_changed()
@@ -1768,7 +1762,7 @@ func _on_ref_clear() -> void:
 
 func _refresh_reference() -> void:
 	var ref := _doc.reference
-	_reference.set_state(ref.visible, ref.opacity, not ref.is_empty())
+	_reference.set_state(ref.opacity, not ref.is_empty())
 
 
 func _refresh_tool_ui() -> void:

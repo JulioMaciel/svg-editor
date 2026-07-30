@@ -50,6 +50,23 @@ Gate: parse check clean · full suite green · EXE rebuilt.
 
 ---
 
+## 2026-07-30 (4) — Reference panel: Grow/Shrink/Move/Crop grouped into one row, Show reference dropped
+
+Two small layout/redundancy fixes requested after the Move-toggle change above landed:
+
+- `Grow`/`Shrink`/`Move`/`Crop` were three separate rows (a 2-button row plus two full-width
+  buttons) — now one `actions_row` `HBoxContainer` with `size_flags_horizontal = SIZE_EXPAND_FILL`
+  on all four, splitting the row evenly.
+- The separate "Show reference" `CheckButton` is gone — dragging opacity to 0 already hides the
+  image, so it was a second control for the same effect. `ReferenceImage.visible` and
+  `CanvasView._draw_reference_image()`'s `not ref.visible` check are untouched (an old file that
+  saved `visible: false` still loads hidden); only the UI path that could set it false is gone.
+  `ReferencePanel.set_state` dropped its now-unused `visible_on` parameter (`opacity, enabled` only).
+
+Gate: parse check clean · full suite green · EXE rebuilt.
+
+---
+
 ## 2026-07-30 (3) — Reference panel's 4-button nudge pad replaced by a single Move toggle
 
 User asked to merge the Up/Down/Left/Right nudge buttons into one toggle, so moving the reference

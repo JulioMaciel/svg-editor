@@ -133,13 +133,19 @@ was deleted outright rather than left half-alive:
 ## Related but separate: Reference image scale, move + crop
 
 `ui/reference_panel.gd`'s `Grow`/`Shrink` buttons (`_scale_up`/`_scale_down`, `scale_requested(up:
-bool)` signal) reuse the same "two buttons in one row" idiom but do **not** touch document grid
-coordinates at all — they grow/shrink `ReferenceImage.rect` (a fractional-cell placement rect, see
-`../../CLAUDE.md` "Reference image = embedded tracing guide") by a fixed `REFERENCE_SCALE_STEP`
-(×1.1 / ÷1.1, `main/editor_shell.gd`) around its own center, floored at `ReferenceTool.MIN_SIZE`
-(0.5 cells) on shrink. Handled by `editor_shell._on_ref_scale`, undo-tracked like the panel's
-`Clear` button (`ctx.begin_change()`/`end_change()`) — unlike the panel's visibility/opacity
-controls, which are untracked live view tweaks.
+bool)` signal) do **not** touch document grid coordinates at all — they grow/shrink
+`ReferenceImage.rect` (a fractional-cell placement rect, see `../../CLAUDE.md` "Reference image =
+embedded tracing guide") by a fixed `REFERENCE_SCALE_STEP` (×1.1 / ÷1.1, `main/editor_shell.gd`)
+around its own center, floored at `ReferenceTool.MIN_SIZE` (0.5 cells) on shrink. Handled by
+`editor_shell._on_ref_scale`, undo-tracked like the panel's `Clear` button (`ctx.begin_change()`/
+`end_change()`) — unlike the panel's opacity control, which is an untracked live view tweak. Grow/
+Shrink/Move/Crop all sit in one `actions_row` `HBoxContainer` (`size_flags_horizontal =
+SIZE_EXPAND_FILL` on each, so they split the row evenly), grouped 2026-07-30 from what used to be a
+2-button row (Grow/Shrink) plus two full-width rows (Move, Crop) below it. The panel also dropped
+its separate "Show reference" toggle the same day — opacity dragged to 0 already hides the image, so
+a dedicated visibility control was purely redundant; `ReferenceImage.visible` and `CanvasView`'s
+`not ref.visible` draw-time check are both untouched (an old file that saved `visible: false` still
+loads hidden), only the one UI path that could ever set it false is gone.
 
 **Move and Crop are both toggles that hand off to on-canvas mouse gestures instead of doing
 anything themselves** — unlike Grow/Shrink, which are plain button+math. Move started life as a
