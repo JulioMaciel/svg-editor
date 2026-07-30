@@ -140,27 +140,4 @@ func current_free() -> bool:
 ## shapes duplicates all of them together rather than just the first seed found. Empty Dictionary if
 ## nothing is selected.
 func _resolve_target() -> Dictionary:
-	var vset: Dictionary[int, bool] = {}
-	var eset: Dictionary[int, bool] = {}
-	var fset: Dictionary[int, bool] = {}
-	for kind in [SelectionModel.Kind.VERTEX, SelectionModel.Kind.EDGE, SelectionModel.Kind.FACE]:
-		for id in ctx.selection.of_kind(kind):
-			var comp := TopologyOps.connected_component(ctx.doc, kind, id)
-			for v in comp["vertices"]:
-				vset[int(v)] = true
-			for e in comp["edges"]:
-				eset[int(e)] = true
-			for f in comp["faces"]:
-				fset[int(f)] = true
-	if vset.is_empty():
-		return {}
-	var vertices: Array[int] = []
-	for v in vset:
-		vertices.append(int(v))
-	var edges: Array[int] = []
-	for e in eset:
-		edges.append(int(e))
-	var faces: Array[int] = []
-	for f in fset:
-		faces.append(int(f))
-	return {"vertices": vertices, "edges": edges, "faces": faces}
+	return TopologyOps.selection_target(ctx.doc, ctx.selection)

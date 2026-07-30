@@ -1040,6 +1040,37 @@ static func connected_component(doc: AssetDocument, seed_kind: int, seed_id: int
 	return {"vertices": verts, "edges": edges, "faces": faces}
 
 
+## Unions `connected_component` reachable from every currently selected vertex/edge/face into one
+## combined target -- so a selection spanning several shapes (or, in Face mode, a bare face id with
+## no vertices/edges of its own yet selected) resolves to all of their geometry together. Empty
+## Dictionary if nothing is selected. Shared by Duplicate & Scale and the Mirror Shape buttons.
+static func selection_target(doc: AssetDocument, selection: SelectionModel) -> Dictionary:
+	var vset: Dictionary[int, bool] = {}
+	var eset: Dictionary[int, bool] = {}
+	var fset: Dictionary[int, bool] = {}
+	for kind in [SelectionModel.Kind.VERTEX, SelectionModel.Kind.EDGE, SelectionModel.Kind.FACE]:
+		for id in selection.of_kind(kind):
+			var comp := connected_component(doc, kind, id)
+			for v in comp["vertices"]:
+				vset[int(v)] = true
+			for e in comp["edges"]:
+				eset[int(e)] = true
+			for f in comp["faces"]:
+				fset[int(f)] = true
+	if vset.is_empty():
+		return {}
+	var vertices: Array[int] = []
+	for v in vset:
+		vertices.append(int(v))
+	var edges: Array[int] = []
+	for e in eset:
+		edges.append(int(e))
+	var faces: Array[int] = []
+	for f in fset:
+		faces.append(int(f))
+	return {"vertices": vertices, "edges": edges, "faces": faces}
+
+
 ## Ids of the edges bounding face `face_id`, one per consecutive pair in its loop (wrapping around).
 ## Skips any pair with no matching edge (a malformed/partial loop) rather than failing. Maps a
 ## face/shape selection to "its edges" for border-style application.

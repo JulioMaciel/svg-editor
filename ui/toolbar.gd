@@ -85,17 +85,17 @@ func _ready() -> void:
 	_add(vb, Btn.CURVE, ToolButton.Glyph.CURVE, "Curve", PackedStringArray(["5"]), "Curve (5) · cycle kind (C)")
 	var mirror_shape_row1 := HBoxContainer.new()
 	mirror_shape_row1.add_theme_constant_override(&"separation", 4)
-	_add_mirror_shape_btn(mirror_shape_row1, TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT, "L→R",
-		"Mirror Left to Right · Shape mode only, needs a shape selected · mirrors the selection's left half onto its right half, replacing the right side's vertices")
-	_add_mirror_shape_btn(mirror_shape_row1, TopologyOps.MirrorShapeDir.RIGHT_TO_LEFT, "R→L",
-		"Mirror Right to Left · Shape mode only, needs a shape selected · mirrors the selection's right half onto its left half, replacing the left side's vertices")
+	_add_mirror_shape_btn(mirror_shape_row1, TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT,
+		"Mirror Left to Right · Shape or Face mode only, needs a shape selected · mirrors the selection's left half onto its right half, replacing the right side's vertices")
+	_add_mirror_shape_btn(mirror_shape_row1, TopologyOps.MirrorShapeDir.RIGHT_TO_LEFT,
+		"Mirror Right to Left · Shape or Face mode only, needs a shape selected · mirrors the selection's right half onto its left half, replacing the left side's vertices")
 	vb.add_child(mirror_shape_row1)
 	var mirror_shape_row2 := HBoxContainer.new()
 	mirror_shape_row2.add_theme_constant_override(&"separation", 4)
-	_add_mirror_shape_btn(mirror_shape_row2, TopologyOps.MirrorShapeDir.TOP_TO_BOTTOM, "T→B",
-		"Mirror Top to Bottom · Shape mode only, needs a shape selected · mirrors the selection's top half onto its bottom half, replacing the bottom side's vertices")
-	_add_mirror_shape_btn(mirror_shape_row2, TopologyOps.MirrorShapeDir.BOTTOM_TO_TOP, "B→T",
-		"Mirror Bottom to Top · Shape mode only, needs a shape selected · mirrors the selection's bottom half onto its top half, replacing the top side's vertices")
+	_add_mirror_shape_btn(mirror_shape_row2, TopologyOps.MirrorShapeDir.TOP_TO_BOTTOM,
+		"Mirror Top to Bottom · Shape or Face mode only, needs a shape selected · mirrors the selection's top half onto its bottom half, replacing the bottom side's vertices")
+	_add_mirror_shape_btn(mirror_shape_row2, TopologyOps.MirrorShapeDir.BOTTOM_TO_TOP,
+		"Mirror Bottom to Top · Shape or Face mode only, needs a shape selected · mirrors the selection's bottom half onto its top half, replacing the top side's vertices")
 	vb.add_child(mirror_shape_row2)
 	var grid_scale_row := HBoxContainer.new()
 	grid_scale_row.add_theme_constant_override(&"separation", 4)
@@ -233,11 +233,12 @@ func _add_shape_btn(row: Node, btn: int, shape_type: int, keys: PackedStringArra
 
 ## One of the 4 Mirror Shape buttons: a momentary action (not a persistent tool, kept out of
 ## `_group`, no shortcut -- same idiom as Grid Scale Up/Down and Center View), half-width so a
-## pair splits one row. Emits `mirror_shape_requested(dir)` on press; the shell gates whether
-## that does anything on Shape mode + a non-empty selection (see `set_mirror_shape_enabled`).
-func _add_mirror_shape_btn(row: Node, dir: int, label: String, tip: String) -> void:
+## pair splits one row. No text label -- the arrow glyph alone reads clearly at this size. Emits
+## `mirror_shape_requested(dir)` on press; the shell gates whether that does anything on Shape/Face
+## mode + a non-empty selection (see `set_mirror_shape_enabled`).
+func _add_mirror_shape_btn(row: Node, dir: int, tip: String) -> void:
 	var b := ToolButton.new()
-	b.setup(ToolButton.Glyph.MIRROR_SHAPE, label, PackedStringArray(), tip)
+	b.setup(ToolButton.Glyph.MIRROR_SHAPE, "", PackedStringArray(), tip)
 	b.set_mirror_dir(dir)
 	b.toggle_mode = false
 	b.custom_minimum_size.x = ToolButton.BTN_SIZE.x * 0.5 - 2.0

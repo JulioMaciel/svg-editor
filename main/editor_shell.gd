@@ -1184,33 +1184,35 @@ func _on_grid_scale_requested(up: bool) -> void:
 	_mark_dirty()
 
 
-## The 4 Mirror Shape toolbar buttons -- only meaningful in Shape mode with something selected
-## (the buttons are greyed out otherwise, see _refresh_mirror_shape_enabled, but a click can still
-## race a mode/selection change, so re-check here too). Shape mode's selection is already the
-## whole shape (face + boundary edges/vertices, see EditTool._select_target), so it's passed
-## straight through as TopologyOps.mirror_shape's target.
+## The 4 Mirror Shape toolbar buttons -- only meaningful in Shape or Face mode with something
+## selected (the buttons are greyed out otherwise, see _refresh_mirror_shape_enabled, but a click
+## can still race a mode/selection change, so re-check here too). Face mode's selection is just
+## the bare face id (no boundary edges/vertices auto-added, unlike Shape mode -- see
+## EditTool._select_target), so TopologyOps.selection_target resolves it out to the whole shape
+## the same way Duplicate & Scale does.
 func _on_mirror_shape_requested(dir: int) -> void:
-	if _tools.active_id() != ToolController.Id.EDIT or _tools.edit_mode() != EditTool.Mode.SHAPE:
+	if not _mirror_shape_mode_active():
 		return
-	if _selection.is_empty():
+	var target := TopologyOps.selection_target(_doc, _selection)
+	if target.is_empty():
 		return
-	var target := {
-		"vertices": _selection.of_kind(SelectionModel.Kind.VERTEX),
-		"edges": _selection.of_kind(SelectionModel.Kind.EDGE),
-		"faces": _selection.of_kind(SelectionModel.Kind.FACE),
-	}
 	_ctx.begin_change()
 	TopologyOps.mirror_shape(_doc, target, dir)
 	_ctx.end_change()
 
 
-## Shape mode + a non-empty selection is the only state the 4 Mirror Shape buttons do anything in
-## -- called after every mode switch (_refresh_tool_ui), selection change (_on_selection_changed),
-## and model change/doc switch so the greyed-out state never goes stale.
+## Shape or Face mode + a non-empty selection is the only state the 4 Mirror Shape buttons do
+## anything in -- called after every mode switch (_refresh_tool_ui), selection change
+## (_on_selection_changed), and model change/doc switch so the greyed-out state never goes stale.
 func _refresh_mirror_shape_enabled() -> void:
-	var enabled := _tools.active_id() == ToolController.Id.EDIT and _tools.edit_mode() == EditTool.Mode.SHAPE \
-		and not _selection.is_empty()
-	_toolbar.set_mirror_shape_enabled(enabled)
+	_toolbar.set_mirror_shape_enabled(_mirror_shape_mode_active() and not _selection.is_empty())
+
+
+func _mirror_shape_mode_active() -> bool:
+	if _tools.active_id() != ToolController.Id.EDIT:
+		return false
+	var mode := _tools.edit_mode()
+	return mode == EditTool.Mode.SHAPE or mode == EditTool.Mode.FACE
 
 
 ## Like grid-cell/px-per-cell edits, this applies to the currently open document too, not just

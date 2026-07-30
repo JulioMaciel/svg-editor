@@ -5,6 +5,24 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-30 — Mirror Shape buttons: drop labels, work in Face mode too
+
+Two follow-ups to the same-day Mirror Shape feature. Labels ("L→R" etc.) dropped from the 4
+buttons — the arrow glyph alone reads fine at that size, `_add_mirror_shape_btn` now passes `""`.
+
+Face mode enabled alongside Shape mode: `editor_shell._mirror_shape_mode_active()` now accepts
+either `EditTool.Mode.SHAPE` or `.FACE`. Face mode's click-select is just the bare face id (no
+boundary vertices/edges auto-added, unlike Shape mode's `connected_component` expansion — see
+`EditTool._select_target`), so `_on_mirror_shape_requested` no longer reads
+`_selection.of_kind(...)` directly; it resolves the target via new
+`TopologyOps.selection_target(doc, selection)`, which unions `connected_component` over every
+selected vertex/edge/face into one combined shape. This is the exact same logic
+`DuplicateScaleTool._resolve_target` already had (duplicated, not reused) — pulled up into
+`TopologyOps` as a static function and `_resolve_target` reduced to a one-line call to it, so both
+call sites share one implementation.
+
+---
+
 ## 2026-07-30 — Shape mode: 4 Mirror Shape buttons (L→R/R→L/T→B/B→T)
 
 New one-shot command, deliberately distinct from the existing region-based Mirror mode
