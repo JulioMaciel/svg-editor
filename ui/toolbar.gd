@@ -241,7 +241,9 @@ func _add_mirror_shape_btn(row: Node, dir: int, tip: String) -> void:
 	b.setup(ToolButton.Glyph.MIRROR_SHAPE, "", PackedStringArray(), tip)
 	b.set_mirror_dir(dir)
 	b.toggle_mode = false
-	b.custom_minimum_size.x = ToolButton.BTN_SIZE.x * 0.5 - 2.0
+	# No label to reserve room for -- half-width and shorter, same 36px height the icon-only
+	# Add-shape row buttons use.
+	b.custom_minimum_size = Vector2(ToolButton.BTN_SIZE.x * 0.5 - 2.0, 36.0)
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.pressed.connect(func() -> void: mirror_shape_requested.emit(dir))
 	row.add_child(b)
