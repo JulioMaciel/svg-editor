@@ -145,6 +145,41 @@ func test_delete_vertex_cascades() -> void:
 	assert_eq(doc.faces.size(), 0)   # face used v2
 
 
+func test_delete_edge_prunes_orphaned_endpoints() -> void:
+	var doc := AssetDocument.new()
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(1, 0))
+	var eid := TopologyOps.connect_vertices(doc, v1, v2, 0, Color.RED, 1)
+	TopologyOps.delete_edge(doc, eid)
+	assert_false(doc.vertices.has(v1))
+	assert_false(doc.vertices.has(v2))
+
+
+func test_delete_edge_keeps_endpoint_still_in_use() -> void:
+	var doc := AssetDocument.new()
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(1, 0))
+	var v3 := doc.vertices.add(Vector2i(2, 0))
+	var eid := TopologyOps.connect_vertices(doc, v1, v2, 0, Color.RED, 1)
+	TopologyOps.connect_vertices(doc, v2, v3, 0, Color.RED, 1)
+	TopologyOps.delete_edge(doc, eid)
+	assert_true(doc.vertices.has(v1) == false)   # v1 only used by the deleted edge
+	assert_true(doc.vertices.has(v2))            # still used by v2-v3
+	assert_true(doc.vertices.has(v3))
+
+
+func test_delete_edge_keeps_endpoint_still_in_face() -> void:
+	var doc := AssetDocument.new()
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(1, 0))
+	var v3 := doc.vertices.add(Vector2i(1, 1))
+	var eid := TopologyOps.connect_vertices(doc, v1, v2, 0, Color.RED, 1)
+	doc.faces.add(PackedInt32Array([v1, v2, v3]), 0, Color.GREEN)
+	TopologyOps.delete_edge(doc, eid)
+	assert_true(doc.vertices.has(v1))
+	assert_true(doc.vertices.has(v2))
+
+
 func test_add_open_polyline_creates_chain_no_face() -> void:
 	var doc := AssetDocument.new()
 	var ids := TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(1, 0), Vector2i(1, 1)], 0, Color.RED, 2)

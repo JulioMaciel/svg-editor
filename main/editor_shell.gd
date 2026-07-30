@@ -1277,21 +1277,21 @@ func _redo() -> void:
 	DebugLog.line("[redo]")
 
 
+## Face/edge deletion is a hard cascade (see TopologyOps); vertex deletion always goes through
+## `dissolve_vertex` regardless of active tool mode, since vertices stay pickable/selectable in
+## every mode -- a degree-2 vertex reconnects its neighbours, matching Figma-style node delete.
+## Falls back to the old cascading delete on its own when the vertex isn't degree-2 (dead end,
+## junction, or already stripped bare by the face/edge deletes above).
 func _delete_selected() -> void:
 	if _selection.is_empty():
 		return
-	var vertex_mode := _tools.active_id() == ToolController.Id.EDIT and _tools.edit_mode() == EditTool.Mode.VERTEX
 	_ctx.begin_change()
-	if vertex_mode:
-		for vid in _selection.of_kind(SelectionModel.Kind.VERTEX):
-			TopologyOps.dissolve_vertex(_doc, vid)
-	else:
-		for fid in _selection.of_kind(SelectionModel.Kind.FACE):
-			TopologyOps.delete_face(_doc, fid)
-		for eid in _selection.of_kind(SelectionModel.Kind.EDGE):
-			TopologyOps.delete_edge(_doc, eid)
-		for vid in _selection.of_kind(SelectionModel.Kind.VERTEX):
-			TopologyOps.delete_vertex(_doc, vid)
+	for fid in _selection.of_kind(SelectionModel.Kind.FACE):
+		TopologyOps.delete_face(_doc, fid)
+	for eid in _selection.of_kind(SelectionModel.Kind.EDGE):
+		TopologyOps.delete_edge(_doc, eid)
+	for vid in _selection.of_kind(SelectionModel.Kind.VERTEX):
+		TopologyOps.dissolve_vertex(_doc, vid)
 	_selection.clear()
 	_ctx.end_change()
 	DebugLog.line("[delete]")

@@ -118,9 +118,23 @@ static func delete_vertex(doc: AssetDocument, id: int) -> void:
 	doc.vertices.remove(id)
 
 
-## Deletes an edge only. A shared endpoint vertex may still be used elsewhere, so it stays.
+## Deletes an edge, then prunes each endpoint that's left with no other edge or face using it —
+## a shared endpoint stays put. Mirrors industry-standard vector-editor behavior (Figma etc.): an
+## orphaned point left dangling after its last edge is gone is noise, not intentional geometry.
 static func delete_edge(doc: AssetDocument, id: int) -> void:
+	var e := doc.edges.get_edge(id)
+	if e == null:
+		return
+	var a := e.a
+	var b := e.b
 	doc.edges.remove(id)
+	_prune_if_orphaned(doc, a)
+	_prune_if_orphaned(doc, b)
+
+
+static func _prune_if_orphaned(doc: AssetDocument, vid: int) -> void:
+	if doc.edges.using_vertex(vid).is_empty() and doc.faces.using_vertex(vid).is_empty():
+		doc.vertices.remove(vid)
 
 
 static func delete_face(doc: AssetDocument, id: int) -> void:

@@ -5,6 +5,30 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-30 — Delete now auto-cleans orphaned vertices and reconnects neighbours (Figma-style)
+
+User reported deleting vertices/edges "broke" shapes — leftover disconnected vertices, no
+reconnection. Two gaps in `TopologyOps`/`editor_shell._delete_selected`:
+
+- `TopologyOps.delete_edge` only removed the edge, leaving both endpoints in place even if now
+  unused by anything else. Now prunes each endpoint via new `_prune_if_orphaned` — removed only if
+  neither `EdgeStore.using_vertex` nor `FaceStore.using_vertex` still reference it (so an endpoint
+  still anchoring a face loop, e.g. a face's boundary stroke deleted but its fill kept, correctly
+  survives).
+- `editor_shell._delete_selected` only reconnected neighbours (`TopologyOps.dissolve_vertex`) for
+  vertices deleted while the Edit tool was in Vertex mode; any other mode (vertices stay pickable/
+  selectable in every mode — see Picker in CLAUDE.md) fell through to the raw cascading
+  `delete_vertex`, which nukes every edge/face touching the vertex instead of bridging its two
+  neighbours. Now always routes selected vertices through `dissolve_vertex` regardless of active
+  tool mode — safe unconditionally, since `dissolve_vertex` itself falls back to the old cascade
+  when the vertex isn't degree-2 (dead end/junction/already-stripped-bare by a face/edge delete in
+  the same batch).
+
+New tests: `test_delete_edge_prunes_orphaned_endpoints`, `test_delete_edge_keeps_endpoint_still_in_use`,
+`test_delete_edge_keeps_endpoint_still_in_face` in `topology_ops_test.gd`.
+
+---
+
 ## 2026-07-30 — ½ Snap button replaced by Grid+/Grid- pair; Reference panel gained matching Grow/Shrink
 
 User asked to remove the toolbar's "½ Snap" button and replace it with two buttons sharing its slot:
