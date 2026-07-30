@@ -91,6 +91,27 @@ func test_can_scale_grid_down_false_on_odd_tile_period() -> void:
 	assert_false(TopologyOps.can_scale_grid_down(doc))
 
 
+func test_scale_document_around_scales_vertices_and_curve_offsets() -> void:
+	var doc := AssetDocument.new()
+	var v1 := doc.vertices.add(Vector2(2, 3))
+	var v2 := doc.vertices.add(Vector2(6, 3))
+	var eid := TopologyOps.connect_vertices(doc, v1, v2, 0, Color.RED, 1)
+	var e := doc.edges.get_edge(eid)
+	e.curve = EdgeData.CurveKind.QUAD
+	e.cp1 = Vector2(0.5, -1.0)
+	TopologyOps.scale_document_around(doc, Vector2(4, 3), 2.0)
+	assert_eq(doc.vertices.get_pos(v1), Vector2(0, 3))
+	assert_eq(doc.vertices.get_pos(v2), Vector2(8, 3))
+	assert_eq(e.cp1, Vector2(1.0, -2.0))
+
+
+func test_scale_document_around_rounds_vertices_to_nearest_whole_cell() -> void:
+	var doc := AssetDocument.new()
+	var v1 := doc.vertices.add(Vector2(9, 9))
+	TopologyOps.scale_document_around(doc, Vector2.ZERO, 1.1)
+	assert_eq(doc.vertices.get_pos(v1), Vector2(10, 10))  # 9.9 rounds up, not truncated
+
+
 func test_connect_dedups_and_rejects_self() -> void:
 	var doc := AssetDocument.new()
 	var v1 := doc.vertices.add(Vector2i(0, 0))
@@ -1257,3 +1278,146 @@ func test_reorder_selection_dedupes_edge_selected_both_ways() -> void:
 	assert_eq(doc.edges.ids_in_layer(layer), [e_shape, e_mid, e_front])
 	TopologyOps.bring_selection_forward(doc, [fid], [e_shape])
 	assert_eq(doc.edges.ids_in_layer(layer), [e_mid, e_shape, e_front])
+
+
+## A regular hexagon (top/bottom exactly on the bbox midline) mirrored left-to-right onto itself
+## is a no-op -- vertex_at_or_create's own position dedup finds the existing right-side vertices
+## instead of duplicating them, same as `mirror_across_axis`'s own idempotency guarantee. Running
+## it twice changes nothing further.
+func test_mirror_shape_left_to_right_exact_axis_is_idempotent() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v_top := doc.vertices.add(Vector2i(5, 0))
+	var v_ur := doc.vertices.add(Vector2i(10, 3))
+	var v_lr := doc.vertices.add(Vector2i(10, 7))
+	var v_bottom := doc.vertices.add(Vector2i(5, 10))
+	var v_ll := doc.vertices.add(Vector2i(0, 7))
+	var v_ul := doc.vertices.add(Vector2i(0, 3))
+	var loop := PackedInt32Array([v_top, v_ur, v_lr, v_bottom, v_ll, v_ul])
+	for i in loop.size():
+		doc.edges.add(loop[i], loop[(i + 1) % loop.size()], layer, Color.BLACK, 1)
+	var fid := doc.faces.add(loop, layer, Color.RED)
+	var target := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
+	TopologyOps.mirror_shape(doc, target, TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT)
+	assert_eq(doc.vertices.size(), 6)
+	assert_eq(doc.edges.size(), 6)
+	assert_eq(doc.faces.size(), 1)
+	assert_eq(doc.faces.get_face(fid).loop.size(), 6)
+	assert_eq(doc.vertices.get_pos(v_ur), Vector2(10, 3))
+	assert_eq(doc.vertices.get_pos(v_lr), Vector2(10, 7))
+	assert_size(TopologyOps.boundary_edge_ids(doc, fid), 6)
+	TopologyOps.mirror_shape(doc, target, TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT)
+	assert_eq(doc.vertices.size(), 6)
+	assert_eq(doc.edges.size(), 6)
+	assert_eq(doc.faces.size(), 1)
+
+
+## When the kept side's own boundary vertices AREN'T exactly on the mirror axis (here `v_top`/
+## `v_bottom` sit off-center once the wrong right-side data is folded into the bbox), the splice
+## must add an explicit seam edge connecting each to its own mirror image -- growing the loop from
+## a hexagon to an octagon -- rather than leaving a gap. The whole right side (wrong data) is
+## discarded and replaced by an exact mirror of the left.
+func test_mirror_shape_left_to_right_off_axis_boundary_adds_seam_edges() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v_top := doc.vertices.add(Vector2i(4, 0))
+	var v_ur := doc.vertices.add(Vector2i(9, 4))     # wrong -- not a mirror of v_ul
+	var v_lr := doc.vertices.add(Vector2i(9, 6))      # wrong -- not a mirror of v_ll
+	var v_bottom := doc.vertices.add(Vector2i(4, 10))
+	var v_ll := doc.vertices.add(Vector2i(0, 7))
+	var v_ul := doc.vertices.add(Vector2i(0, 3))
+	var loop := PackedInt32Array([v_top, v_ur, v_lr, v_bottom, v_ll, v_ul])
+	for i in loop.size():
+		doc.edges.add(loop[i], loop[(i + 1) % loop.size()], layer, Color.BLACK, 1)
+	var fid := doc.faces.add(loop, layer, Color.RED)
+	var target := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
+	TopologyOps.mirror_shape(doc, target, TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT)
+	assert_false(doc.vertices.has(v_ur))
+	assert_false(doc.vertices.has(v_lr))
+	# axis2 = 0 + 9 = 9 -- mirror of v_ul(0,3)=(9,3), v_ll(0,7)=(9,7), v_top(4,0)=(5,0), v_bottom(4,10)=(5,10).
+	assert_ne(doc.vertices.find_at(Vector2(9, 3)), -1)
+	assert_ne(doc.vertices.find_at(Vector2(9, 7)), -1)
+	assert_ne(doc.vertices.find_at(Vector2(5, 0)), -1)
+	assert_ne(doc.vertices.find_at(Vector2(5, 10)), -1)
+	assert_eq(doc.faces.size(), 1)   # still ONE face -- never split into a master/slave pair
+	assert_eq(doc.faces.get_face(fid).loop.size(), 8)
+	assert_size(TopologyOps.boundary_edge_ids(doc, fid), 8)   # fully closed, no gap at the seam
+
+
+## A loop whose class (keep/replace) alternates more than once around the axis (not star-shaped
+## relative to it) is a degenerate case -- left completely untouched, same accepted-tradeoff
+## spirit as `mirror_across_axis`'s own "straddling geometry is left untouched".
+func test_mirror_shape_skips_degenerate_multi_crossing_loop() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var va := doc.vertices.add(Vector2i(0, 0))
+	var vb := doc.vertices.add(Vector2i(10, 3))
+	var vc := doc.vertices.add(Vector2i(0, 6))
+	var vd := doc.vertices.add(Vector2i(10, 9))
+	var loop := PackedInt32Array([va, vb, vc, vd])
+	for i in loop.size():
+		doc.edges.add(loop[i], loop[(i + 1) % loop.size()], layer, Color.BLACK, 1)
+	var fid := doc.faces.add(loop, layer, Color.RED)
+	var target := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
+	TopologyOps.mirror_shape(doc, target, TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT)
+	assert_eq(doc.vertices.size(), 4)
+	assert_eq(doc.edges.size(), 4)
+	assert_eq(doc.faces.get_face(fid).loop, loop)
+	assert_eq(doc.vertices.get_pos(va), Vector2(0, 0))
+	assert_eq(doc.vertices.get_pos(vb), Vector2(10, 3))
+
+
+## Top-to-Bottom on a standalone quad (horizontal axis, opposite keep_low branch from the LR
+## tests above): the bottom pair is wrong data, discarded and rebuilt from the top pair -- and the
+## top edge's own curve offset reflects onto its mirrored (new bottom) copy.
+func test_mirror_shape_top_to_bottom_replaces_bottom_and_reflects_curve() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v_tl := doc.vertices.add(Vector2i(0, 0))
+	var v_tr := doc.vertices.add(Vector2i(10, 0))
+	var v_br := doc.vertices.add(Vector2i(11, 9))   # wrong
+	var v_bl := doc.vertices.add(Vector2i(2, 13))    # wrong
+	var loop := PackedInt32Array([v_tl, v_tr, v_br, v_bl])
+	for i in loop.size():
+		doc.edges.add(loop[i], loop[(i + 1) % loop.size()], layer, Color.BLACK, 1)
+	var top_edge := doc.edges.get_edge(doc.edges.find_between(v_tl, v_tr))
+	top_edge.curve = EdgeData.CurveKind.QUAD
+	top_edge.cp1 = Vector2(2, 3)
+	var fid := doc.faces.add(loop, layer, Color.RED)
+	var target := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
+	TopologyOps.mirror_shape(doc, target, TopologyOps.MirrorShapeDir.TOP_TO_BOTTOM)
+	assert_false(doc.vertices.has(v_br))
+	assert_false(doc.vertices.has(v_bl))
+	# axis2 = 0 + 13 = 13 -- mirror of v_tl(0,0)=(0,13), v_tr(10,0)=(10,13).
+	assert_ne(doc.vertices.find_at(Vector2(0, 13)), -1)
+	assert_ne(doc.vertices.find_at(Vector2(10, 13)), -1)
+	assert_eq(doc.faces.get_face(fid).loop.size(), 4)
+	assert_size(TopologyOps.boundary_edge_ids(doc, fid), 4)
+	var new_bottom := doc.edges.get_edge(doc.edges.find_between(
+		doc.vertices.find_at(Vector2(0, 13)), doc.vertices.find_at(Vector2(10, 13))))
+	assert_eq(new_bottom.curve, EdgeData.CurveKind.QUAD)
+	assert_eq(new_bottom.cp1, Vector2(2, -3))
+
+
+## Standalone open-chain edges (no face, e.g. a Line-tool polyline) go through the same
+## keep/replace/seam rule as a face's boundary, just without a loop to splice: a replace-replace
+## edge is dropped outright, a mixed (seam) edge is dropped and replaced by one new edge
+## connecting the kept endpoint to its own mirror image.
+func test_mirror_shape_standalone_edges_seam_and_drop() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(0, 5))
+	var v2 := doc.vertices.add(Vector2i(10, 5))
+	var v3 := doc.vertices.add(Vector2i(15, 2))
+	var e1 := doc.edges.add(v1, v2, layer, Color.BLACK, 1)   # seam: v1 keep, v2 replace
+	var e2 := doc.edges.add(v2, v3, layer, Color.BLACK, 1)   # both replace -- dropped outright
+	var target := {"vertices": [v1, v2, v3], "edges": [e1, e2], "faces": []}
+	TopologyOps.mirror_shape(doc, target, TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT)
+	assert_false(doc.vertices.has(v2))
+	assert_false(doc.vertices.has(v3))
+	assert_true(doc.vertices.has(v1))
+	# axis2 = 0 + 15 = 15 -- mirror of v1(0,5) = (15,5).
+	var m1 := doc.vertices.find_at(Vector2(15, 5))
+	assert_ne(m1, -1)
+	assert_eq(doc.edges.size(), 1)
+	assert_ne(doc.edges.find_between(v1, m1), -1)

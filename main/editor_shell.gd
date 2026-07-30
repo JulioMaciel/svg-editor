@@ -349,6 +349,7 @@ func _build_ui() -> void:
 	_toolbar.settings_requested.connect(_open_settings)
 	_toolbar.center_view_pressed.connect(_on_center_view_pressed)
 	_toolbar.grid_scale_requested.connect(_on_grid_scale_requested)
+	_toolbar.mirror_shape_requested.connect(_on_mirror_shape_requested)
 	_toolbar.refresh_keycaps(_shortcuts)
 	_color_bar.set_paint_color(
 		Settings.get_color(SettingsKeys.SECTION_UI, SettingsKeys.UI_PAINT_COLOR, SettingsKeys.DEFAULT_PAINT_COLOR))
@@ -899,6 +900,7 @@ func _refresh_for_document() -> void:
 	_refresh_reference()
 	_update_title()
 	_toolbar.set_grid_scale_down_enabled(TopologyOps.can_scale_grid_down(_doc))
+	_refresh_mirror_shape_enabled()
 	var bounds := ExportBounds.compute(_doc)
 	_preview.set_states(_doc.preview_states, maxi(bounds.size.x, bounds.size.y))
 	_request_preview()
@@ -1182,6 +1184,35 @@ func _on_grid_scale_requested(up: bool) -> void:
 	_mark_dirty()
 
 
+## The 4 Mirror Shape toolbar buttons -- only meaningful in Shape mode with something selected
+## (the buttons are greyed out otherwise, see _refresh_mirror_shape_enabled, but a click can still
+## race a mode/selection change, so re-check here too). Shape mode's selection is already the
+## whole shape (face + boundary edges/vertices, see EditTool._select_target), so it's passed
+## straight through as TopologyOps.mirror_shape's target.
+func _on_mirror_shape_requested(dir: int) -> void:
+	if _tools.active_id() != ToolController.Id.EDIT or _tools.edit_mode() != EditTool.Mode.SHAPE:
+		return
+	if _selection.is_empty():
+		return
+	var target := {
+		"vertices": _selection.of_kind(SelectionModel.Kind.VERTEX),
+		"edges": _selection.of_kind(SelectionModel.Kind.EDGE),
+		"faces": _selection.of_kind(SelectionModel.Kind.FACE),
+	}
+	_ctx.begin_change()
+	TopologyOps.mirror_shape(_doc, target, dir)
+	_ctx.end_change()
+
+
+## Shape mode + a non-empty selection is the only state the 4 Mirror Shape buttons do anything in
+## -- called after every mode switch (_refresh_tool_ui), selection change (_on_selection_changed),
+## and model change/doc switch so the greyed-out state never goes stale.
+func _refresh_mirror_shape_enabled() -> void:
+	var enabled := _tools.active_id() == ToolController.Id.EDIT and _tools.edit_mode() == EditTool.Mode.SHAPE \
+		and not _selection.is_empty()
+	_toolbar.set_mirror_shape_enabled(enabled)
+
+
 ## Like grid-cell/px-per-cell edits, this applies to the currently open document too, not just
 ## future new docs.
 func _on_curved_faces_changed(on: bool) -> void:
@@ -1339,6 +1370,7 @@ func _on_view_changed() -> void:
 
 func _on_selection_changed() -> void:
 	_status.set_selection_count(_selection.count())
+	_refresh_mirror_shape_enabled()
 
 
 ## Right-click on the View Options panel's Tile Grid button: pop the fixed-scale picker next to it.
@@ -1702,20 +1734,27 @@ func _on_ref_opacity(v: float) -> void:
 	_doc.emit_changed()
 
 
-## Grows/shrinks the reference rect by REFERENCE_SCALE_STEP around its own center, floored at
-## ReferenceTool.MIN_SIZE so a shrink can't collapse it to nothing. Undo-tracked, unlike the
-## live-tweak visibility/opacity handlers above — same category as ReferenceTool's own drag-resize.
-func _on_ref_scale(up: bool) -> void:
+## Grows/shrinks the reference rect by REFERENCE_SCALE_STEP around its own center (the panel's ++/--
+## buttons raise the step to the 10th power for a x10 jump instead), floored at ReferenceTool
+## .MIN_SIZE so a shrink can't collapse it to nothing. Undo-tracked, unlike the live-tweak
+## visibility/opacity handlers above — same category as ReferenceTool's own drag-resize. When the
+## panel's link-drawing toggle is on, also scales the whole document's geometry by the same factor
+## around the same center (TopologyOps.scale_document_around, rounded to whole grid cells) as one
+## combined undo step.
+func _on_ref_scale(up: bool, big: bool, scale_drawing: bool) -> void:
 	if _doc.reference.is_empty():
 		return
 	var rect := _doc.reference.rect
-	var factor := REFERENCE_SCALE_STEP if up else 1.0 / REFERENCE_SCALE_STEP
+	var step := pow(REFERENCE_SCALE_STEP, 10.0) if big else REFERENCE_SCALE_STEP
+	var factor := step if up else 1.0 / step
 	var new_size := rect.size * factor
 	if not up:
 		new_size = Vector2(maxf(new_size.x, ReferenceTool.MIN_SIZE), maxf(new_size.y, ReferenceTool.MIN_SIZE))
 	var center := rect.position + rect.size * 0.5
 	_ctx.begin_change()
 	_doc.reference.rect = Rect2(center - new_size * 0.5, new_size)
+	if scale_drawing:
+		TopologyOps.scale_document_around(_doc, center, factor)
 	_ctx.end_change()
 
 
@@ -1795,6 +1834,7 @@ func _refresh_tool_ui() -> void:
 	# Switching tools deactivates the old one, which exits any in-progress crop (ReferenceTool
 	# .deactivate() -> _exit_crop()) -- keep the panel's Move/Crop toggles in sync either way.
 	_sync_reference_toggles()
+	_refresh_mirror_shape_enabled()
 
 
 ## Recomputes ReferencePanel's Move/Crop toggle states from the Reference tool's actual state,
@@ -1984,6 +2024,7 @@ func _after_model_change(reapply_mirror: bool = true) -> void:
 	_refresh_reference()
 	_update_title()
 	_toolbar.set_grid_scale_down_enabled(TopologyOps.can_scale_grid_down(_doc))
+	_refresh_mirror_shape_enabled()
 	_request_preview()
 
 
@@ -2025,6 +2066,7 @@ func _refresh_status() -> void:
 	_status.set_selection_count(_selection.count())
 	var bounds := ExportBounds.compute(_doc)
 	_status.set_canvas_size(bounds.size, _doc.is_freeform())
+	_status.set_reference_size(_doc.reference.rect.size)
 	var l := _doc.layers.get_layer(_active_layer)
 	_status.set_active_layer(l.name if l != null else "")
 

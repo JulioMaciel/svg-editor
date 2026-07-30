@@ -109,6 +109,23 @@ static func scale_grid_down(doc: AssetDocument) -> void:
 	doc.px_per_cell *= 2
 
 
+## Scales every vertex position by `factor` around `center` (both grid-space), rounding each result
+## to the nearest whole cell -- unlike `scale_grid_up`/`_down`'s exact doubling/halving, `factor` is
+## typically irrational (e.g. the Reference panel's 1.1-per-click growth), so this is lossy by
+## design; vertices stay integer-grid by convention regardless (see CLAUDE.md "Vertices stay integer
+## grid coords, by convention"). Curve control offsets scale too, same as the grid-scale ops, but
+## are left fractional (they always are). Backs the Reference panel's "scale the whole drawing too"
+## toggle, anchored on the reference rect's own center so art stays aligned under it.
+static func scale_document_around(doc: AssetDocument, center: Vector2, factor: float) -> void:
+	for vid in doc.vertices.ids():
+		var p := doc.vertices.get_pos(vid)
+		doc.vertices.set_pos(vid, (center + (p - center) * factor).round())
+	for eid in doc.edges.ids():
+		var e := doc.edges.get_edge(eid)
+		e.cp1 *= factor
+		e.cp2 *= factor
+
+
 ## Deletes a vertex and cascades: removes every edge and face that referenced it.
 static func delete_vertex(doc: AssetDocument, id: int) -> void:
 	for eid in doc.edges.using_vertex(id):
@@ -1091,3 +1108,254 @@ static func _insert_into_loop(f: FaceData, a: int, b: int, v: int) -> void:
 					new_loop.append(v)
 			f.loop = new_loop
 			return
+
+
+## Which side of a Shape-mode selection's own bounding-box axis mirrors onto which -- see
+## `mirror_shape`. Distinct from live Mirror mode's document-wide `mirror_across_axis`: this is
+## a one-shot command scoped to one selection, and keeps a multi-vertex face as ONE face
+## (splices its loop) rather than splitting it into a master/slave pair of faces.
+enum MirrorShapeDir { LEFT_TO_RIGHT, RIGHT_TO_LEFT, TOP_TO_BOTTOM, BOTTOM_TO_TOP }
+
+
+## Axis-aligned min/max over a set of vertex ids -- unlike `centroid_and_radius` (center +
+## radius), `mirror_shape` needs the actual extent to derive its mirror axis from.
+static func _bbox(doc: AssetDocument, vertex_ids: Array) -> Dictionary:
+	var first := doc.vertices.get_pos(int(vertex_ids[0]))
+	var min_v := first
+	var max_v := first
+	for v in vertex_ids:
+		var p := doc.vertices.get_pos(int(v))
+		min_v.x = minf(min_v.x, p.x)
+		min_v.y = minf(min_v.y, p.y)
+		max_v.x = maxf(max_v.x, p.x)
+		max_v.y = maxf(max_v.y, p.y)
+	return {"min": min_v, "max": max_v}
+
+
+## Field-for-field snapshot of edge `eid`'s style (everything `connect_vertices` takes besides
+## the endpoints) -- captured before a seam edge is deleted so its look can be cloned onto
+## whatever reconnects the mirrored geometry in its place. Empty if `eid` doesn't resolve to a
+## real edge (a malformed/partial loop with a missing boundary edge -- tolerated the same way
+## `boundary_edge_ids` tolerates it).
+static func _edge_style(doc: AssetDocument, eid: int) -> Dictionary:
+	if eid == -1:
+		return {}
+	var e := doc.edges.get_edge(eid)
+	if e == null:
+		return {}
+	return {
+		"layer": e.layer, "stroke": e.stroke, "width": e.width, "style": e.style,
+		"roughness": e.roughness, "bowing": e.bowing, "sketch_passes": e.sketch_passes,
+		"dash_length": e.dash_length, "dash_gap": e.dash_gap, "cap": e.cap, "join": e.join,
+		"line_count": e.line_count, "line_gap": e.line_gap,
+	}
+
+
+## Connects `a`-`b` with a clone of `style` (from `_edge_style`) -- no-op if `a == b` or `style`
+## is empty (nothing to clone, e.g. the seam edge it came from didn't exist).
+static func _connect_styled(doc: AssetDocument, a: int, b: int, style: Dictionary) -> void:
+	if a == b or style.is_empty():
+		return
+	connect_vertices(doc, a, b, style["layer"], style["stroke"], style["width"], style["style"],
+		style["roughness"], style["bowing"], style["sketch_passes"], style["dash_length"],
+		style["dash_gap"], style["cap"], style["join"], style["line_count"], style["line_gap"])
+
+
+## Mirrors one half of a Shape-mode selection onto the other, replacing the target side's
+## vertices/edges entirely and splicing the result back into the SAME face loop(s) -- unlike
+## `mirror_across_axis` (live Mirror mode), which regenerates a slave half as a wholly separate
+## face. `target` is a `connected_component`-shaped selection (`EditTool`'s Shape mode already
+## expands a click to the whole shape -- see `edit_tool.gd`). The mirror axis is the selection's
+## own bounding-box midline (doubled, per `_axis2`'s trick, so reflection stays exact integer
+## math even for an odd extent); `dir` picks which axis and which half is authoritative ("kept")
+## vs. replaced. No-op if `target` has fewer than 2 vertices, or a zero-width/height extent on
+## the relevant axis (nothing to mirror against either way).
+static func mirror_shape(doc: AssetDocument, target: Dictionary, dir: int) -> void:
+	var vertex_ids: Array = target.get("vertices", [])
+	if vertex_ids.size() < 2:
+		return
+	var axis_vertical := dir == MirrorShapeDir.LEFT_TO_RIGHT or dir == MirrorShapeDir.RIGHT_TO_LEFT
+	var keep_low := dir == MirrorShapeDir.LEFT_TO_RIGHT or dir == MirrorShapeDir.TOP_TO_BOTTOM
+	var bbox := _bbox(doc, vertex_ids)
+	var min_v: Vector2 = bbox["min"]
+	var max_v: Vector2 = bbox["max"]
+	var axis2 := (min_v.x + max_v.x) if axis_vertical else (min_v.y + max_v.y)
+	var extent := (max_v.x - min_v.x) if axis_vertical else (max_v.y - min_v.y)
+	if is_equal_approx(extent, 0.0):
+		return
+
+	# KEEP (source, incl. exactly-on-axis) vs. REPLACE (target side) -- same formula shape as
+	# `_is_slave`, just against the selection's own bbox midline instead of a drawn region.
+	var is_replace := func(vid: int) -> bool:
+		var p := doc.vertices.get_pos(vid)
+		var coord := p.x if axis_vertical else p.y
+		var d := 2.0 * coord - axis2
+		return d > 0.0 if keep_low else d < 0.0
+
+	# Lazily maps a vertex to its mirror image the first time it's needed (memoized) -- an
+	# exactly-on-axis vertex maps to itself, so it's shared rather than duplicated. Same idiom
+	# as `mirror_across_axis`'s own `mir`/`mirror_of_vertex`.
+	var mir: Dictionary[int, int] = {}
+	var mirror_of_vertex := func(vid: int) -> int:
+		if mir.has(vid):
+			return mir[vid]
+		var p := doc.vertices.get_pos(vid)
+		var mp := Vector2(axis2 - p.x, p.y) if axis_vertical else Vector2(p.x, axis2 - p.y)
+		var result := vid if mp.is_equal_approx(p) else vertex_at_or_create(doc, mp)
+		mir[vid] = result
+		return result
+
+	# Creates (or reuses, via `connect_vertices`' own dedup) the mirrored copy of an existing
+	# edge, cloning its style + reflecting its curve offsets -- skipped if both endpoints map to
+	# themselves (a fully on-axis edge, already its own mirror).
+	var mirror_edge := func(eid: int) -> int:
+		var e := doc.edges.get_edge(eid)
+		if e == null:
+			return -1
+		var ma: int = mirror_of_vertex.call(e.a)
+		var mb: int = mirror_of_vertex.call(e.b)
+		if ma == e.a and mb == e.b:
+			return -1
+		var neid := connect_vertices(doc, ma, mb, e.layer, e.stroke, e.width, e.style, e.roughness,
+			e.bowing, e.sketch_passes, e.dash_length, e.dash_gap, e.cap, e.join, e.line_count, e.line_gap)
+		if e.is_curved():
+			var ne := doc.edges.get_edge(neid)
+			ne.curve = e.curve
+			ne.cp1 = _mirror_offset(e.cp1, axis_vertical)
+			ne.cp2 = _mirror_offset(e.cp2, axis_vertical)
+		return neid
+
+	# A face's boundary edges are governed entirely by `_mirror_face_loop` below (rebuilt, or
+	# left fully alone if skipped as degenerate) -- excluded from the generic per-edge pass so
+	# that pass never independently deletes/mirrors an edge out from under a face's own loop.
+	var faces: Array = target.get("faces", [])
+	var face_boundary: Dictionary[int, bool] = {}
+	for f_id in faces:
+		for eid in boundary_edge_ids(doc, int(f_id)):
+			face_boundary[eid] = true
+	for f_id in faces:
+		_mirror_face_loop(doc, int(f_id), is_replace, mirror_of_vertex, mirror_edge)
+
+	# Standalone edges (open Line-tool chains caught in the same selection, or the boundary of a
+	# face `_mirror_face_loop` skipped as degenerate -- excluded above, left untouched here too).
+	var edge_ids: Array = target.get("edges", [])
+	for e_id in edge_ids:
+		var eid := int(e_id)
+		if face_boundary.has(eid):
+			continue
+		var e := doc.edges.get_edge(eid)
+		if e == null:
+			continue
+		var a_replace: bool = is_replace.call(e.a)
+		var b_replace: bool = is_replace.call(e.b)
+		if not a_replace and not b_replace:
+			mirror_edge.call(eid)
+		elif a_replace and b_replace:
+			doc.edges.remove(eid)
+		else:
+			var style := _edge_style(doc, eid)
+			var keep_end := e.b if a_replace else e.a
+			doc.edges.remove(eid)
+			var mk: int = mirror_of_vertex.call(keep_end)
+			if mk != keep_end:
+				_connect_styled(doc, keep_end, mk, style)
+
+	for v in vertex_ids:
+		var vid := int(v)
+		if is_replace.call(vid):
+			_prune_if_orphaned(doc, vid)
+
+
+## Rebuilds face `fid`'s own loop in place so its replace-side run of vertices becomes an exact
+## mirror of its keep-side run, keeping the face a single loop (never split into two faces). A
+## no-op (face left completely untouched, including every one of its boundary edges) unless the
+## loop has exactly one contiguous keep-run and one contiguous replace-run -- a loop whose mirror
+## axis crosses its own boundary more than twice (not star-shaped relative to the axis) is a
+## degenerate case deliberately left alone, same accepted-tradeoff spirit as
+## `mirror_across_axis`'s own "straddling geometry is left untouched".
+static func _mirror_face_loop(doc: AssetDocument, fid: int, is_replace: Callable, mirror_of_vertex: Callable,
+		mirror_edge: Callable) -> void:
+	var f := doc.faces.get_face(fid)
+	if f == null:
+		return
+	var old_loop := f.loop.duplicate()
+	var n := old_loop.size()
+	if n < 3:
+		return
+	var replace_flags: Array[bool] = []
+	for i in n:
+		var is_r: bool = is_replace.call(int(old_loop[i]))
+		replace_flags.append(is_r)
+	var transitions := 0
+	var replace_start := -1
+	for i in n:
+		var prev: bool = replace_flags[(i - 1 + n) % n]
+		if replace_flags[i] != prev:
+			transitions += 1
+			if replace_flags[i]:
+				replace_start = i
+	if transitions != 2 or replace_start == -1:
+		return
+	var replace_len := 0
+	var i := replace_start
+	while replace_flags[i]:
+		replace_len += 1
+		i = (i + 1) % n
+	var keep_start := (replace_start + replace_len) % n
+	var keep: Array[int] = []
+	for j in (n - replace_len):
+		keep.append(int(old_loop[(keep_start + j) % n]))
+	if keep.size() < 2:
+		return  # a single kept vertex has no interior arc to mirror into a valid replacement
+
+	# Cache the two seam edges' styles before deleting them -- one may connect the run's other
+	# end if `replace_len == 1` (kp/first_replace and last_replace/k1 are still 2 distinct edges).
+	var first_replace := int(old_loop[replace_start])
+	var last_replace := int(old_loop[(replace_start + replace_len - 1) % n])
+	var kp: int = keep[keep.size() - 1]
+	var k1: int = keep[0]
+	var seam_end_id := doc.edges.find_between(kp, first_replace)
+	var seam_start_id := doc.edges.find_between(last_replace, k1)
+	var seam_end_style := _edge_style(doc, seam_end_id)
+	var seam_start_style := _edge_style(doc, seam_start_id)
+
+	# Delete every old edge touching the replace run: its internal consecutive pairs + both seams.
+	if seam_end_id != -1:
+		doc.edges.remove(seam_end_id)
+	if seam_start_id != -1 and seam_start_id != seam_end_id:
+		doc.edges.remove(seam_start_id)
+	for j in range(replace_len - 1):
+		var a := int(old_loop[(replace_start + j) % n])
+		var b := int(old_loop[(replace_start + j + 1) % n])
+		var eid := doc.edges.find_between(a, b)
+		if eid != -1:
+			doc.edges.remove(eid)
+
+	# Splice the loop: the kept arc unchanged, then its mirror reversed -- an arc endpoint that's
+	# exactly on-axis maps to itself and is skipped here (it's already present once, in `keep`).
+	var mkp: int = mirror_of_vertex.call(kp)
+	var mk1: int = mirror_of_vertex.call(k1)
+	var new_loop := PackedInt32Array()
+	for v in keep:
+		new_loop.append(v)
+	if mkp != kp:
+		new_loop.append(mkp)
+	for idx in range(keep.size() - 2, 0, -1):
+		var mv: int = mirror_of_vertex.call(keep[idx])
+		new_loop.append(mv)
+	if mk1 != k1:
+		new_loop.append(mk1)
+	f.loop = new_loop
+
+	# Mirroring every kept-arc edge also produces the seam connection for free whenever that end
+	# IS exactly on-axis (mirroring (keep[-2], kp) yields (mirror(keep[-2]), kp) directly). An
+	# off-axis arc endpoint's mirror is a genuinely new, still-unconnected point, so it needs an
+	# explicit seam-replacement edge below, cloning the deleted seam's style.
+	for idx in range(keep.size() - 1):
+		var eid2 := doc.edges.find_between(keep[idx], keep[idx + 1])
+		if eid2 != -1:
+			mirror_edge.call(eid2)
+	if mkp != kp:
+		_connect_styled(doc, kp, mkp, seam_end_style)
+	if mk1 != k1:
+		_connect_styled(doc, mk1, k1, seam_start_style)

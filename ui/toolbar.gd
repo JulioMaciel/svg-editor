@@ -12,6 +12,7 @@ signal action_selected(btn: int)
 signal settings_requested
 signal center_view_pressed                        ## click on Center -> recenter camera on the artwork
 signal grid_scale_requested(up: bool)              ## Grid Scale Up/Down button pressed
+signal mirror_shape_requested(dir: int)            ## a Mirror Shape button pressed (TopologyOps.MirrorShapeDir)
 
 enum Btn { ADD_SQUARE, ADD_TRIANGLE, ADD_DIAMOND, ADD_HEXAGON, ADD_OCTAGON, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT_LINEAR, GRADIENT_RADIAL, PATTERN, REFERENCE, LINE, MIRROR_REGION, DUP_SCALE, DUP_SCALE_FREE }
 
@@ -44,6 +45,7 @@ var _group := ButtonGroup.new()
 var _buttons: Dictionary[int, Button] = {}
 var _center_view_btn: ToolButton
 var _grid_scale_down_btn: ToolButton
+var _mirror_shape_btns: Array[ToolButton] = []
 var _more_menu := PopupMenu.new()
 var _more_anchor_rect := Rect2()
 
@@ -81,6 +83,20 @@ func _ready() -> void:
 	_add(vb, Btn.FACE, ToolButton.Glyph.FACE, "Face", PackedStringArray(["3"]), "Face (3)")
 	_add(vb, Btn.SHAPE, ToolButton.Glyph.SHAPE, "Shape", PackedStringArray(["4"]), "Shape (4)")
 	_add(vb, Btn.CURVE, ToolButton.Glyph.CURVE, "Curve", PackedStringArray(["5"]), "Curve (5) · cycle kind (C)")
+	var mirror_shape_row1 := HBoxContainer.new()
+	mirror_shape_row1.add_theme_constant_override(&"separation", 4)
+	_add_mirror_shape_btn(mirror_shape_row1, TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT, "L→R",
+		"Mirror Left to Right · Shape mode only, needs a shape selected · mirrors the selection's left half onto its right half, replacing the right side's vertices")
+	_add_mirror_shape_btn(mirror_shape_row1, TopologyOps.MirrorShapeDir.RIGHT_TO_LEFT, "R→L",
+		"Mirror Right to Left · Shape mode only, needs a shape selected · mirrors the selection's right half onto its left half, replacing the left side's vertices")
+	vb.add_child(mirror_shape_row1)
+	var mirror_shape_row2 := HBoxContainer.new()
+	mirror_shape_row2.add_theme_constant_override(&"separation", 4)
+	_add_mirror_shape_btn(mirror_shape_row2, TopologyOps.MirrorShapeDir.TOP_TO_BOTTOM, "T→B",
+		"Mirror Top to Bottom · Shape mode only, needs a shape selected · mirrors the selection's top half onto its bottom half, replacing the bottom side's vertices")
+	_add_mirror_shape_btn(mirror_shape_row2, TopologyOps.MirrorShapeDir.BOTTOM_TO_TOP, "B→T",
+		"Mirror Bottom to Top · Shape mode only, needs a shape selected · mirrors the selection's bottom half onto its top half, replacing the top side's vertices")
+	vb.add_child(mirror_shape_row2)
 	var grid_scale_row := HBoxContainer.new()
 	grid_scale_row.add_theme_constant_override(&"separation", 4)
 	var grid_scale_up := ToolButton.new()
@@ -167,6 +183,13 @@ func set_grid_scale_down_enabled(enabled: bool) -> void:
 		_grid_scale_down_btn.disabled = not enabled
 
 
+## Greys out all 4 Mirror Shape buttons -- shell calls this on every mode switch/selection
+## change, enabled only in Shape mode with something selected.
+func set_mirror_shape_enabled(enabled: bool) -> void:
+	for b in _mirror_shape_btns:
+		b.disabled = not enabled
+
+
 ## Repaint each tool button's shortcut keycaps from the live bindings (after a rebind).
 func refresh_keycaps(shortcuts: ShortcutMap) -> void:
 	for btn in BTN_ACTION:
@@ -206,3 +229,19 @@ func _add(vb: Node, btn: int, glyph: int, label: String, keys: PackedStringArray
 func _add_shape_btn(row: Node, btn: int, shape_type: int, keys: PackedStringArray, tip: String) -> void:
 	_add(row, btn, ToolButton.Glyph.ADD, "", keys, tip)
 	(_buttons[btn] as ToolButton).set_shape_glyph(shape_type)
+
+
+## One of the 4 Mirror Shape buttons: a momentary action (not a persistent tool, kept out of
+## `_group`, no shortcut -- same idiom as Grid Scale Up/Down and Center View), half-width so a
+## pair splits one row. Emits `mirror_shape_requested(dir)` on press; the shell gates whether
+## that does anything on Shape mode + a non-empty selection (see `set_mirror_shape_enabled`).
+func _add_mirror_shape_btn(row: Node, dir: int, label: String, tip: String) -> void:
+	var b := ToolButton.new()
+	b.setup(ToolButton.Glyph.MIRROR_SHAPE, label, PackedStringArray(), tip)
+	b.set_mirror_dir(dir)
+	b.toggle_mode = false
+	b.custom_minimum_size.x = ToolButton.BTN_SIZE.x * 0.5 - 2.0
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.pressed.connect(func() -> void: mirror_shape_requested.emit(dir))
+	row.add_child(b)
+	_mirror_shape_btns.append(b)

@@ -5,6 +5,77 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-30 — Shape mode: 4 Mirror Shape buttons (L→R/R→L/T→B/B→T)
+
+New one-shot command, deliberately distinct from the existing region-based Mirror mode
+(`MirrorRegionTool`/`TopologyOps.mirror_across_axis`, which regenerates a slave half as a wholly
+separate face): `TopologyOps.mirror_shape(doc, target, dir)` mirrors one half of the *current
+Shape-mode selection* onto the other, deleting the target side's vertices/edges and splicing
+mirrored copies of the kept side back into the *same* face loop — never splitting a shape into
+two faces. Axis is the selection's own bounding-box midline (new `_bbox` helper), doubled per
+`_axis2`'s existing trick so reflection stays exact integer math.
+
+The interesting part is `_mirror_face_loop`: walks a face's loop counting keep/replace class
+transitions, requires exactly 2 (one contiguous run each) or leaves that face completely
+untouched (a non-star-shaped loop relative to the axis — same accepted-tradeoff spirit as
+`mirror_across_axis`'s own "straddling geometry is left untouched"). When the kept arc's own
+boundary vertices sit exactly on-axis, mirroring the kept arc's edges closes the seam for free;
+when they don't, an explicit seam-replacement edge (cloning the deleted seam edge's style) is
+added, growing vertex count as needed (verified by hand: a hexagon with off-axis top/bottom
+becomes an octagon). Standalone (non-face) edges caught in the same selection go through the same
+keep/replace/seam rule without a loop to splice.
+
+4 new momentary toolbar buttons (`toolbar.gd`, same idiom as Grid Scale Up/Down/Center View — not
+in the tool `ButtonGroup`, no shortcut), one shared `ToolButton.Glyph.MIRROR_SHAPE` parameterized
+by direction (`set_mirror_dir`, same pattern as Add row's `set_shape_glyph`). Greyed out
+(`set_mirror_shape_enabled`) unless Shape mode is active with a non-empty selection — refreshed
+from `_refresh_tool_ui`, `_on_selection_changed`, `_refresh_for_document`, and
+`_after_model_change` so the state never goes stale. Shell builds `target` straight from the
+current selection (`_on_mirror_shape_requested`) rather than re-deriving `connected_component`,
+trusting Shape mode's click-select to already be the whole shape — same trust `_apply_order_op`
+places in it.
+
+New tests: `topology_ops_test.gd`'s `test_mirror_shape_left_to_right_exact_axis_is_idempotent`,
+`test_mirror_shape_left_to_right_off_axis_boundary_adds_seam_edges`,
+`test_mirror_shape_skips_degenerate_multi_crossing_loop`,
+`test_mirror_shape_top_to_bottom_replaces_bottom_and_reflects_curve`,
+`test_mirror_shape_standalone_edges_seam_and_drop`.
+
+---
+
+## 2026-07-30 — Reference panel: icon-only scale row, x10 grow/shrink, link-drawing-to-canvas toggle
+
+Reworked `ui/reference_panel.gd`'s scale controls in a few rounds: `Grow`/`Shrink` renamed to plain
+`+`/`-`, with `++`/`--` buttons added on either side for a x10 jump (`editor_shell._on_ref_scale`
+raises `REFERENCE_SCALE_STEP` to the 10th power, ≈×2.59, instead of a second hardcoded constant);
+`Clear` moved off its own row onto the opacity row as a small icon button, tinted danger-red
+(`Color("e57373")`, same idiom as `color_edit_popup.gd`'s delete button); `Move`/`Crop` moved onto
+`Origin`'s row. Final pass dropped the row's "Scale" text label and converted all five buttons
+(`++`/`+`/`-`/`--` plus a new trailing toggle) to icon-only, via a small inner `_Icon` draw-only
+`Control` class (same "draw glyph in a mouse-ignoring child" idiom as `ToolButton._Glyph`, trimmed
+down — no label/keycaps needed here).
+
+The new trailing button, `_link_drawing`, is a toggle with **no handler of its own** — the four
+scale buttons read its `button_pressed` at click time and pass it through as `scale_requested`'s
+third argument (`scale_requested(up, big, scale_drawing)`). When true, `editor_shell._on_ref_scale`
+also calls new `TopologyOps.scale_document_around(doc, center, factor)` — same `center`/`factor` the
+reference rect itself scales by, so the drawing stays aligned under the tracing guide — as part of
+the same undo step. Since document vertices stay integer-grid by convention (see CLAUDE.md
+"Vertices stay integer grid coords, by convention"), `scale_document_around` always rounds each
+scaled vertex to the nearest whole cell (`(center + (p - center) * factor).round()`); curve control
+offsets (`cp1`/`cp2`) scale too but stay fractional, same as `scale_grid_up`/`_down` already do. A
+1.1×/2.59× factor essentially never divides evenly, so this is deliberately lossy — unlike the
+reference image's own free float resize, and unlike `scale_grid_up`/`_down`'s exact doubling/halving
+(a different, unrelated mechanism — see `.claude/docs/GRID_SCALE.md`'s "Related but separate"
+section, updated to match).
+
+New tests: `topology_ops_test.gd`'s `test_scale_document_around_scales_vertices_and_curve_offsets`/
+`test_scale_document_around_rounds_vertices_to_nearest_whole_cell`; `reference_panel_test.gd`'s
+`test_scale_requested_carries_link_drawing_toggle_state`/
+`test_link_drawing_toggle_emits_no_signal_of_its_own`.
+
+---
+
 ## 2026-07-30 — Delete now auto-cleans orphaned vertices and reconnects neighbours (Figma-style)
 
 User reported deleting vertices/edges "broke" shapes — leftover disconnected vertices, no

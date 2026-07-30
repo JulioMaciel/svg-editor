@@ -10,6 +10,7 @@ var _zoom := Label.new()
 var _selection := Label.new()
 var _layer := Label.new()
 var _canvas := Label.new()
+var _reference := Label.new()
 var _tiling := Label.new()
 var _mirror := Label.new()
 var _export := Label.new()
@@ -25,6 +26,7 @@ func _ready() -> void:
 	hb.add_child(_selection)
 	hb.add_child(_layer)
 	hb.add_child(_canvas)
+	hb.add_child(_reference)
 	hb.add_child(_tiling)
 	hb.add_child(_mirror)
 	hb.add_child(_export)
@@ -35,6 +37,7 @@ func _ready() -> void:
 	set_selection_count(0)
 	set_active_layer("")
 	set_canvas_size(Vector2i.ZERO)
+	set_reference_size(Vector2.ZERO)
 	set_tiling(false)
 	set_mirror(false)
 
@@ -85,6 +88,19 @@ func set_active_layer(layer_name: String) -> void:
 ## (tile_period<=0) doc, whose size is computed from geometry rather than a fixed declared period.
 func set_canvas_size(size: Vector2i, auto: bool = false) -> void:
 	_canvas.text = "canvas  %d×%d%s" % [size.x, size.y, " (auto)" if auto else ""]
+
+
+## `size` is the reference image's placement rect size, in fractional grid cells (ReferenceImage
+## .rect.size) — blank when no reference is loaded.
+func set_reference_size(size: Vector2) -> void:
+	if size.x <= 0.0 or size.y <= 0.0:
+		_reference.text = ""
+	else:
+		_reference.text = "ref  %s×%s" % [_fmt_num(size.x), _fmt_num(size.y)]
+
+
+func _fmt_num(v: float) -> String:
+	return ("%d" % roundi(v)) if is_equal_approx(v, roundf(v)) else ("%.1f" % v)
 
 
 ## Tiling-preview indicator: a hint when on (T), blank when off.
