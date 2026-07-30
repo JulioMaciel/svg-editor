@@ -147,6 +147,12 @@ a dedicated visibility control was purely redundant; `ReferenceImage.visible` an
 `not ref.visible` draw-time check are both untouched (an old file that saved `visible: false` still
 loads hidden), only the one UI path that could ever set it false is gone.
 
+`Origin` (a plain momentary button, left of `Clear`, own `clear_row` — same evenly-split
+`SIZE_EXPAND_FILL` idiom) snaps `rect.position` back to `(0, 0)` without touching `rect.size`,
+handled by `editor_shell._on_ref_move_to_origin` (undo-tracked, no-op if already there or empty).
+Added because Crop never re-centers the placement — confirm() moves `rect` to exactly the dragged
+selection's own position (see Mechanism below), which after a corner-crop can land anywhere.
+
 **Move and Crop are both toggles that hand off to on-canvas mouse gestures instead of doing
 anything themselves** — unlike Grow/Shrink, which are plain button+math. Move started life as a
 4-button nudge pad (`_move_up`/`_move_down`/`_move_left`/`_move_right`, one grid-cell per click) but
@@ -210,12 +216,13 @@ does go back to plain move/resize at that point, and the button should say so.
 - `ui/toolbar.gd` — the button pair, `grid_scale_requested` signal, `set_grid_scale_down_enabled`.
 - `ui/canvas_view.gd` — `grid_scale_requested` signal, the Ctrl+Wheel branches in `_handle_button`.
 - `main/editor_shell.gd` — wiring + `_on_grid_scale_requested`.
-- `ui/reference_panel.gd` — `Grow`/`Shrink` buttons, `Move`/`Crop` toggle buttons,
-  `scale_requested`/`move_toggled`/`crop_toggled` signals, `set_move_active`/`set_crop_active`
+- `ui/reference_panel.gd` — `Grow`/`Shrink` buttons, `Move`/`Crop` toggle buttons, `Origin` button,
+  `scale_requested`/`move_toggled`/`crop_toggled`/`move_to_origin_requested` signals,
+  `set_move_active`/`set_crop_active` (separate feature, see above).
+- `main/editor_shell.gd` — `_on_ref_scale`/`_on_ref_move_toggled`/`_on_ref_crop_toggled`/
+  `_on_ref_move_to_origin`, `_sync_reference_toggles()` (called from `_refresh_tool_ui`/
+  `GESTURE_CONFIRM`/`_on_escape` and the tail of both toggle handlers), `REFERENCE_SCALE_STEP`
   (separate feature, see above).
-- `main/editor_shell.gd` — `_on_ref_scale`/`_on_ref_move_toggled`/`_on_ref_crop_toggled`,
-  `_sync_reference_toggles()` (called from `_refresh_tool_ui`/`GESTURE_CONFIRM`/`_on_escape` and the
-  tail of both toggle handlers), `REFERENCE_SCALE_STEP` (separate feature, see above).
 - `documents/reference_image.gd` — `crop_px_rect`, `crop_to`.
 - `features/reference_tool.gd` — crop sub-state (`start_crop`/`is_cropping`/`_crop_rect`/
   `_clamp_crop_rect`), branches in `on_pressed`/`on_dragged`/`on_released`/`confirm`/`cancel`/

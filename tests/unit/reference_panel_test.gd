@@ -3,16 +3,17 @@ extends "res://tests/framework/node_test_case.gd"
 ## emit signals out without touching document state directly.
 
 
-func test_scale_move_and_crop_buttons_disabled_while_empty() -> void:
+func test_scale_move_crop_and_origin_buttons_disabled_while_empty() -> void:
 	var p := ReferencePanel.new()
 	_mount(p)
 	assert_true(p._scale_up.disabled)
 	assert_true(p._scale_down.disabled)
 	assert_true(p._move.disabled)
 	assert_true(p._crop.disabled)
+	assert_true(p._to_origin.disabled)
 
 
-func test_set_state_enables_scale_move_and_crop_buttons() -> void:
+func test_set_state_enables_scale_move_crop_and_origin_buttons() -> void:
 	var p := ReferencePanel.new()
 	_mount(p)
 	p.set_state(0.5, true)
@@ -20,6 +21,7 @@ func test_set_state_enables_scale_move_and_crop_buttons() -> void:
 	assert_false(p._scale_down.disabled)
 	assert_false(p._move.disabled)
 	assert_false(p._crop.disabled)
+	assert_false(p._to_origin.disabled)
 
 
 func test_grow_button_emits_scale_requested_true() -> void:
@@ -84,3 +86,13 @@ func test_set_crop_active_reflects_without_emitting() -> void:
 	p.set_crop_active(true)
 	assert_true(p._crop.button_pressed)
 	assert_eq(got, [])
+
+
+func test_origin_button_emits_move_to_origin_requested() -> void:
+	var p := ReferencePanel.new()
+	_mount(p)
+	p.set_state(0.5, true)
+	var got: Array[bool] = []
+	p.move_to_origin_requested.connect(func() -> void: got.append(true))
+	p._to_origin.pressed.emit()
+	assert_eq(got, [true])

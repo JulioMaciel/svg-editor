@@ -360,6 +360,7 @@ func _build_ui() -> void:
 	_reference.scale_requested.connect(_on_ref_scale)
 	_reference.move_toggled.connect(_on_ref_move_toggled)
 	_reference.crop_toggled.connect(_on_ref_crop_toggled)
+	_reference.move_to_origin_requested.connect(_on_ref_move_to_origin)
 	_reference.clear_requested.connect(_on_ref_clear)
 	_preview.states_changed.connect(_on_preview_states_changed)
 	_layers.add_requested.connect(_on_layer_add)
@@ -1750,6 +1751,20 @@ func _on_ref_crop_toggled(on: bool) -> void:
 	_on_toolbar(ToolBar.Btn.REFERENCE)
 	_tools.reference_tool().start_crop()
 	_sync_reference_toggles()
+
+
+## Snaps the reference rect's top-left back to (0, 0), keeping its size -- useful after a crop,
+## which never re-centers the placement (see ReferenceTool.confirm). Undo-tracked, same category as
+## _on_ref_scale/_on_ref_clear, unlike the live-tweak opacity handler.
+func _on_ref_move_to_origin() -> void:
+	if _doc.reference.is_empty():
+		return
+	var rect := _doc.reference.rect
+	if rect.position == Vector2.ZERO:
+		return
+	_ctx.begin_change()
+	_doc.reference.rect = Rect2(Vector2.ZERO, rect.size)
+	_ctx.end_change()
 
 
 func _on_ref_clear() -> void:

@@ -1,20 +1,23 @@
 class_name ReferencePanel
 extends VBoxContainer
-## Reference-image controls: opacity, grow/shrink, move, crop, and clear. Disabled (greyed, no-op)
-## while no image is loaded. Emits changes so the shell updates the active document's
-## ReferenceImage — mirrors ColorPanel's shape (plain Controls, signals out, no document access in
-## here). No separate show/hide toggle -- dragging opacity to 0 already hides it, so a dedicated
-## control would just be a second way to do the same thing. Move and Crop are both toggles that
-## hand off to on-canvas mouse gestures (ReferenceTool's existing body-drag-to-move/corner-drag-to-
-## resize for Move; a dragged selection for Crop, see ReferenceTool.start_crop) rather than doing
-## anything themselves — set_move_active()/set_crop_active() are how the shell reflects the
-## gesture's actual state (Enter/Esc/tool-switch/the other toggle) back onto these buttons without
-## re-emitting move_toggled/crop_toggled.
+## Reference-image controls: opacity, grow/shrink, move, crop, snap-to-origin, and clear. Disabled
+## (greyed, no-op) while no image is loaded. Emits changes so the shell updates the active
+## document's ReferenceImage — mirrors ColorPanel's shape (plain Controls, signals out, no document
+## access in here). No separate show/hide toggle -- dragging opacity to 0 already hides it, so a
+## dedicated control would just be a second way to do the same thing. Move and Crop are both
+## toggles that hand off to on-canvas mouse gestures (ReferenceTool's existing body-drag-to-move/
+## corner-drag-to-resize for Move; a dragged selection for Crop, see ReferenceTool.start_crop)
+## rather than doing anything themselves — set_move_active()/set_crop_active() are how the shell
+## reflects the gesture's actual state (Enter/Esc/tool-switch/the other toggle) back onto these
+## buttons without re-emitting move_toggled/crop_toggled. `Origin` (left of `Clear`) is a plain
+## momentary action, not a toggle -- moving a crop selection's own top-left corner off (0,0) is
+## common (cropping never re-centers the placement), so this snaps it straight back.
 
 signal opacity_changed(v: float)
 signal scale_requested(up: bool)
 signal move_toggled(on: bool)
 signal crop_toggled(on: bool)
+signal move_to_origin_requested
 signal clear_requested
 
 var _opacity := HSlider.new()
@@ -22,6 +25,7 @@ var _scale_up := Button.new()
 var _scale_down := Button.new()
 var _move := Button.new()
 var _crop := Button.new()
+var _to_origin := Button.new()
 var _clear := Button.new()
 
 
@@ -56,9 +60,16 @@ func _ready() -> void:
 		actions_row.add_child(b)
 	add_child(actions_row)
 
+	var clear_row := HBoxContainer.new()
+	_to_origin.text = "Origin"
+	_to_origin.tooltip_text = "Move the reference image to grid position (0, 0), keeping its size -- handy after cropping"
+	_to_origin.pressed.connect(func() -> void: move_to_origin_requested.emit())
 	_clear.text = "Clear"
 	_clear.pressed.connect(func() -> void: clear_requested.emit())
-	add_child(_clear)
+	for b in [_to_origin, _clear]:
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		clear_row.add_child(b)
+	add_child(clear_row)
 
 	set_state(ReferenceImage.DEFAULT_OPACITY, false)
 
@@ -71,6 +82,7 @@ func set_state(opacity: float, enabled: bool) -> void:
 	_scale_down.disabled = not enabled
 	_move.disabled = not enabled
 	_crop.disabled = not enabled
+	_to_origin.disabled = not enabled
 	_clear.disabled = not enabled
 
 

@@ -50,6 +50,21 @@ Gate: parse check clean · full suite green · EXE rebuilt.
 
 ---
 
+## 2026-07-30 (5) — Reference panel gained an Origin button
+
+User asked for a button, left of Clear, that snaps the reference image back to grid position
+(0, 0) — noted it's especially useful right after cropping, since Crop's confirm() moves `rect` to
+wherever the dragged selection ended up rather than re-centering it.
+
+`ReferencePanel._to_origin` (plain momentary button, `move_to_origin_requested` signal) sits with
+`Clear` in its own evenly-split row, same `SIZE_EXPAND_FILL` idiom as the Grow/Shrink/Move/Crop row
+above it. `editor_shell._on_ref_move_to_origin` sets `rect.position = Vector2.ZERO` (keeping
+`rect.size` untouched), undo-tracked, no-op when already at the origin or when there's no image.
+
+Gate: parse check clean · full suite green · EXE rebuilt.
+
+---
+
 ## 2026-07-30 (4) — Reference panel: Grow/Shrink/Move/Crop grouped into one row, Show reference dropped
 
 Two small layout/redundancy fixes requested after the Move-toggle change above landed:
