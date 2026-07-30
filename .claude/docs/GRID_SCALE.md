@@ -141,14 +141,19 @@ coordinates at all — they grow/shrink `ReferenceImage.rect` (a fractional-cell
 `Clear` button (`ctx.begin_change()`/`end_change()`) — unlike the panel's visibility/opacity
 controls, which are untracked live view tweaks.
 
-The panel also has a 4-button nudge pad (`_move_up`/`_move_down`/`_move_left`/`_move_right`, arrow
-glyphs in a `GridContainer` cross layout, `move_requested(dx: int, dy: int)` signal, unit direction
-values) — a mouse-drag-free alternative to `ReferenceTool`'s existing press-and-drag-the-body move.
-`editor_shell._on_ref_move` translates `rect.position` by `REFERENCE_MOVE_STEP` (1 cell) per click,
-same undo treatment as the scale buttons.
+**Move and Crop are both toggles that hand off to on-canvas mouse gestures instead of doing
+anything themselves** — unlike Grow/Shrink, which are plain button+math. Move started life as a
+4-button nudge pad (`_move_up`/`_move_down`/`_move_left`/`_move_right`, one grid-cell per click) but
+was replaced (2026-07-30) by a single `Move` toggle: pressing it on calls `editor_shell
+._on_ref_move_toggled(true)`, which just activates the Reference tool — the same tool that's always
+supported press-and-drag-the-body-to-move / drag-a-corner-to-rescale, so the button adds no new
+mechanic, only a discoverable on-ramp into the existing one from the panel. Pressing it off
+(re-click, or Esc/tool-switch via the sync helper below) leaves the tool entirely
+(`_tools.deactivate_all()`) since a drag already commits live — there's no pending state to apply,
+unlike Crop.
 
-**Crop** is the one control here that isn't a plain button+math pair — it's a genuine interactive
-gesture, unlike Grow/Shrink/nudge. The panel's `Crop` button is a toggle (`toggle_mode = true`,
+**Crop** is a genuine interactive gesture with actual pending state. The panel's `Crop` button is a
+toggle (`toggle_mode = true`,
 `crop_toggled(on: bool)` signal): pressing it on calls `editor_shell._on_ref_crop_toggled(true)`,
 which activates the Reference tool (if not already) and calls `ReferenceTool.start_crop()` — this
 seeds a `_crop_rect` selection (initially the whole current placement) and shows it via
@@ -171,13 +176,25 @@ no-op when nothing is actually being cropped. `cancel()` (Esc) discards the sele
 back to normal move/resize — no image data is ever touched. `deactivate()` also exits crop mode
 (discarding, same as Esc), so switching tools mid-crop can't leave a stale overlay.
 
-Keeping the panel button's pressed state in sync with the gesture (which can end via Enter, Esc, or
-a tool switch — none of which the button itself initiates) needed three explicit sync points, since
-none of the ways crop mode can end on its own emit a signal the panel already listens to:
-`ReferencePanel.set_crop_active(bool)` (mirrors `ToolBar.set_grid_scale_down_enabled`'s idiom) is
-called from `editor_shell._refresh_tool_ui()` (covers any tool switch, via `ToolController.changed`
-— deactivating the old tool already exited crop, this just reflects it), the `GESTURE_CONFIRM`
-dispatch entry, and `_on_escape()`'s cancel branch.
+Keeping both buttons' pressed state in sync with the tool (which can change via Enter, Esc, a tool
+switch, or the *other* toggle — none of which either button itself initiates) is one shared helper,
+`editor_shell._sync_reference_toggles()`, rather than each caller guessing what state to force:
+```
+func _sync_reference_toggles() -> void:
+    var ref_tool := _tools.reference_tool()
+    var ref_active := _tools.active_id() == ToolController.Id.REFERENCE
+    _reference.set_move_active(ref_active and not ref_tool.is_cropping())
+    _reference.set_crop_active(ref_tool.is_cropping())
+```
+Both `ReferencePanel.set_move_active`/`set_crop_active` (mirror `ToolBar
+.set_grid_scale_down_enabled`'s idiom) recompute from ground truth every time, so callers can freely
+mix `_on_toolbar` (which fires this indirectly via `_refresh_tool_ui`/`ToolController.changed`) with
+an explicit follow-up call, in any order, and always land correct. Called from
+`_refresh_tool_ui()` (covers any tool switch), the `GESTURE_CONFIRM` dispatch entry, `_on_escape()`'s
+cancel branch, and the tail of both `_on_ref_move_toggled`/`_on_ref_crop_toggled`. One deliberate
+subtlety: Move reads as "the tool is active and not specifically cropping," which stays **true**
+after an Esc/Enter that ends a crop without leaving the tool — intentional, since dragging really
+does go back to plain move/resize at that point, and the button should say so.
 
 ## File map
 
@@ -187,12 +204,12 @@ dispatch entry, and `_on_escape()`'s cancel branch.
 - `ui/toolbar.gd` — the button pair, `grid_scale_requested` signal, `set_grid_scale_down_enabled`.
 - `ui/canvas_view.gd` — `grid_scale_requested` signal, the Ctrl+Wheel branches in `_handle_button`.
 - `main/editor_shell.gd` — wiring + `_on_grid_scale_requested`.
-- `ui/reference_panel.gd` — `Grow`/`Shrink` buttons, nudge pad, `Crop` toggle button,
-  `scale_requested`/`move_requested`/`crop_toggled` signals, `set_crop_active` (separate feature,
-  see above).
-- `main/editor_shell.gd` — `_on_ref_scale`/`_on_ref_move`/`_on_ref_crop_toggled`, the
-  `_reference.set_crop_active` sync points (`_refresh_tool_ui`/`GESTURE_CONFIRM`/`_on_escape`),
-  `REFERENCE_SCALE_STEP`/`REFERENCE_MOVE_STEP` (separate feature, see above).
+- `ui/reference_panel.gd` — `Grow`/`Shrink` buttons, `Move`/`Crop` toggle buttons,
+  `scale_requested`/`move_toggled`/`crop_toggled` signals, `set_move_active`/`set_crop_active`
+  (separate feature, see above).
+- `main/editor_shell.gd` — `_on_ref_scale`/`_on_ref_move_toggled`/`_on_ref_crop_toggled`,
+  `_sync_reference_toggles()` (called from `_refresh_tool_ui`/`GESTURE_CONFIRM`/`_on_escape` and the
+  tail of both toggle handlers), `REFERENCE_SCALE_STEP` (separate feature, see above).
 - `documents/reference_image.gd` — `crop_px_rect`, `crop_to`.
 - `features/reference_tool.gd` — crop sub-state (`start_crop`/`is_cropping`/`_crop_rect`/
   `_clamp_crop_rect`), branches in `on_pressed`/`on_dragged`/`on_released`/`confirm`/`cancel`/

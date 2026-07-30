@@ -50,6 +50,29 @@ Gate: parse check clean · full suite green · EXE rebuilt.
 
 ---
 
+## 2026-07-30 (3) — Reference panel's 4-button nudge pad replaced by a single Move toggle
+
+User asked to merge the Up/Down/Left/Right nudge buttons into one toggle, so moving the reference
+image happens by dragging it with the mouse instead of clicking arrows.
+
+`ReferenceTool` already supported press-and-drag-the-body-to-move / drag-a-corner-to-rescale the
+moment it was the active tool — the nudge pad was really just a keyboard-adjacent way to reach a
+capability that already existed. So `Move` (new toggle, replacing all four nudge buttons) does
+nothing itself beyond switching to the Reference tool: pressed on, `editor_shell
+._on_ref_move_toggled(true)` activates it (same `_on_toolbar(ToolBar.Btn.REFERENCE)` call Crop
+already used); pressed off, `_tools.deactivate_all()` — there's no pending state to apply since a
+drag already commits live, unlike Crop's selection.
+
+Keeping Move and Crop's pressed states both correct (each can be affected by the other, plus Enter/
+Esc/any tool switch) outgrew per-caller one-off sync calls, so those were replaced by one shared
+`editor_shell._sync_reference_toggles()` that recomputes both from `ToolController` ground truth
+every time, called from the same three existing sync points (`_refresh_tool_ui`, `GESTURE_CONFIRM`,
+`_on_escape`) plus the tail of both toggle handlers now.
+
+Gate: parse check clean · full suite green · EXE rebuilt.
+
+---
+
 ## 2026-07-30 (2) — Reference panel gained a Crop control
 
 User asked for a way to crop the reference image from the panel, after the Grow/Shrink/nudge

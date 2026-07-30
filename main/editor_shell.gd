@@ -13,7 +13,6 @@ const AUTO_EXPORT_DELAY_SEC := 30.0  # idle time before the debounced atlas re-b
 ## against; a bounded doc uses its own tile_period instead (see _paste_reference).
 const REFERENCE_DEFAULT_FIT_CELLS := 32
 const REFERENCE_SCALE_STEP := 1.1  # per-click grow/shrink factor for the Reference panel's scale buttons
-const REFERENCE_MOVE_STEP := 1.0   # cells moved per click of the Reference panel's nudge buttons
 
 # Ribbon workspace-switch target.
 enum View { DRAW, TEXTURES }
@@ -360,7 +359,7 @@ func _build_ui() -> void:
 	_reference.reference_visibility_changed.connect(_on_ref_visibility)
 	_reference.opacity_changed.connect(_on_ref_opacity)
 	_reference.scale_requested.connect(_on_ref_scale)
-	_reference.move_requested.connect(_on_ref_move)
+	_reference.move_toggled.connect(_on_ref_move_toggled)
 	_reference.crop_toggled.connect(_on_ref_crop_toggled)
 	_reference.clear_requested.connect(_on_ref_clear)
 	_preview.states_changed.connect(_on_preview_states_changed)
@@ -1071,7 +1070,7 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.GESTURE_CANCEL] = _on_escape
 	d[ShortcutActions.GESTURE_CONFIRM] = func() -> void:
 		_tools.confirm_active()
-		_reference.set_crop_active(_tools.reference_tool().is_cropping())
+		_sync_reference_toggles()
 	d[ShortcutActions.NUDGE_LEFT] = func() -> void: _nudge(Vector2i(-1, 0))
 	d[ShortcutActions.NUDGE_RIGHT] = func() -> void: _nudge(Vector2i(1, 0))
 	d[ShortcutActions.NUDGE_UP] = func() -> void: _nudge(Vector2i(0, -1))
@@ -1086,7 +1085,7 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 ## button), never as a side effect of Esc.
 func _on_escape() -> void:
 	if _tools.cancel_active():
-		_reference.set_crop_active(_tools.reference_tool().is_cropping())
+		_sync_reference_toggles()
 		return
 	if not _selection.is_empty():
 		_selection.clear()
@@ -1725,16 +1724,21 @@ func _on_ref_scale(up: bool) -> void:
 	_ctx.end_change()
 
 
-## Nudges the reference rect by REFERENCE_MOVE_STEP cells in the given direction -- same undo
-## category as _on_ref_scale (a plain undoable placement change, unlike the live-tweak handlers).
-func _on_ref_move(dx: int, dy: int) -> void:
-	if _doc.reference.is_empty():
+## Panel's Move toggle. Pressed on: switches to the Reference tool (if not already active) so a
+## canvas drag moves/resizes the image, exactly like it always could -- this button is just a
+## discoverable on-ramp into that, not a new capability. Pressed off (re-click): there's no pending
+## state to apply (a drag already commits live, see ReferenceTool), so this just leaves the tool
+## entirely, mirroring what Esc's "no gesture, no selection" step already does.
+func _on_ref_move_toggled(on: bool) -> void:
+	if not on:
+		_tools.deactivate_all()
+		_sync_reference_toggles()
 		return
-	var rect := _doc.reference.rect
-	var delta := Vector2(dx, dy) * REFERENCE_MOVE_STEP
-	_ctx.begin_change()
-	_doc.reference.rect = Rect2(rect.position + delta, rect.size)
-	_ctx.end_change()
+	if _doc.reference.is_empty():
+		_reference.set_move_active(false)  # nothing to move -- revert the toggle
+		return
+	_on_toolbar(ToolBar.Btn.REFERENCE)
+	_sync_reference_toggles()
 
 
 ## Panel's Crop toggle. Pressed on: switches to the Reference tool (if not already active) and
@@ -1744,13 +1748,14 @@ func _on_ref_move(dx: int, dy: int) -> void:
 func _on_ref_crop_toggled(on: bool) -> void:
 	if not on:
 		_tools.reference_tool().confirm()
+		_sync_reference_toggles()
 		return
 	if _doc.reference.is_empty():
 		_reference.set_crop_active(false)  # nothing to crop -- revert the toggle
 		return
-	_on_toolbar(ToolBar.Btn.REFERENCE)  # may re-sync the button off via _refresh_tool_ui; force it back on below
+	_on_toolbar(ToolBar.Btn.REFERENCE)
 	_tools.reference_tool().start_crop()
-	_reference.set_crop_active(true)
+	_sync_reference_toggles()
 
 
 func _on_ref_clear() -> void:
@@ -1779,8 +1784,22 @@ func _refresh_tool_ui() -> void:
 	_canvas.set_show_vertices(show_vertices)
 	_canvas.clear_hover()
 	# Switching tools deactivates the old one, which exits any in-progress crop (ReferenceTool
-	# .deactivate() -> _exit_crop()) -- keep the panel's Crop toggle in sync either way.
-	_reference.set_crop_active(_tools.reference_tool().is_cropping())
+	# .deactivate() -> _exit_crop()) -- keep the panel's Move/Crop toggles in sync either way.
+	_sync_reference_toggles()
+
+
+## Recomputes ReferencePanel's Move/Crop toggle states from the Reference tool's actual state,
+## rather than any single caller guessing what it should be -- both buttons only ever reflect
+## ground truth, so callers can freely mix _on_toolbar (which itself fires this indirectly via
+## _refresh_tool_ui) with a following call to this, in any order, and always end up correct. Move
+## reads as "the tool is active and not specifically cropping" (dragging plainly moves/resizes),
+## which stays true after an Esc/Enter that ends a crop without leaving the tool -- intentional,
+## since dragging really does go back to plain move/resize at that point.
+func _sync_reference_toggles() -> void:
+	var ref_tool := _tools.reference_tool()
+	var ref_active := _tools.active_id() == ToolController.Id.REFERENCE
+	_reference.set_move_active(ref_active and not ref_tool.is_cropping())
+	_reference.set_crop_active(ref_tool.is_cropping())
 
 
 ## Inverse of _on_toolbar's tables: which toolbar button represents the active tool (or, for the
