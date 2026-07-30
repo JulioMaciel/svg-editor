@@ -7,7 +7,10 @@ extends RefCounted
 
 signal changed
 
-const FORMAT_VERSION := 27  # 27: vertex positions became float (VertexStore, Vector2i -> Vector2)
+const FORMAT_VERSION := 28  # 28: vertex_elevated removed -- half-cell snap's one-way doc-coordinate
+# doubling was replaced by bidirectional Grid Scale Up/Down buttons (TopologyOps.scale_grid_up/
+# scale_grid_down, see CLAUDE.md "Grid resolution scale"); an old file's "vertex_elevated" key is
+# simply never read again (same treatment as v20/v22's removals). 27: vertex positions became float (VertexStore, Vector2i -> Vector2)
 # -- Duplicate & Scale's Free mode can now place genuinely off-grid vertices; every other tool
 # still only ever writes whole-integer values. A type widening of an existing key, not a new one --
 # old integer-valued JSON parses back identically (float(5) == 5.0), no migration code needed, but
@@ -43,9 +46,6 @@ var name: String = "untitled"
 var tile_period: int = 0
 var px_per_cell: int = SettingsKeys.DEFAULT_PX_PER_CELL
 var curved_faces: bool = SettingsKeys.DEFAULT_CURVED_FACES
-## True once TopologyOps.elevate_half_cell has doubled this doc's coordinate space (see CLAUDE.md
-## "Half-cell vertex snap"). Never reverts — sticky, same as other one-way data facts in this doc.
-var vertex_elevated: bool = false
 ## One {zoom:int, rings:int} entry per open Preview-dock row — see ui/preview_dock.gd. Always at
 ## least one entry; from_json seeds a single legacy entry from older single-preview files.
 var preview_states: Array[Dictionary] = PreviewDefaults.states_for(PreviewDefaults.DEFAULT_FRAME_CELLS)
@@ -73,7 +73,6 @@ func to_json() -> Dictionary:
 		"tile_period": tile_period,
 		"px_per_cell": px_per_cell,
 		"curved_faces": curved_faces,
-		"vertex_elevated": vertex_elevated,
 		"preview_states": preview_states,
 		"vertices": vertices.to_json(),
 		"edges": edges.to_json(),
@@ -98,7 +97,6 @@ func from_json(d: Dictionary) -> void:
 	tile_period = int(src.get("tile_period", 0))  # legacy canvas_cells is intentionally NOT migrated — every pre-existing file reopens freeform; a real tile asset needs tile_period re-declared once via SettingsDialog
 	px_per_cell = int(src.get("px_per_cell", SettingsKeys.DEFAULT_PX_PER_CELL))
 	curved_faces = bool(src.get("curved_faces", false))  # pre-curve files never bowed their fill
-	vertex_elevated = bool(src.get("vertex_elevated", false))  # pre-existing files are un-doubled
 	if src.has("preview_states"):
 		var raw_states: Array = src.get("preview_states", [])
 		var loaded_states: Array[Dictionary] = []

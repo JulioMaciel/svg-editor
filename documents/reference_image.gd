@@ -62,6 +62,34 @@ func from_json(d: Dictionary) -> void:
 		texture = null
 
 
+## Maps a cell-space sub-rect of this image's current placement `rect` (e.g. a user-dragged crop
+## selection) to pixel space in the source image — clamped to the image bounds and floored at a
+## 1x1 minimum so a degenerate selection never yields an empty region. The caller applies the
+## result via `crop_to`.
+func crop_px_rect(cell_rect: Rect2) -> Rect2i:
+	if texture == null or rect.size.x <= 0.0 or rect.size.y <= 0.0:
+		return Rect2i()
+	var tex_size := Vector2(texture.get_size())
+	var frac_pos := (cell_rect.position - rect.position) / rect.size
+	var frac_size := cell_rect.size / rect.size
+	var px := Rect2(frac_pos * tex_size, frac_size * tex_size).intersection(Rect2(Vector2.ZERO, tex_size))
+	var px_rect := Rect2i(px.position.round(), px.size.round())
+	px_rect.size.x = maxi(px_rect.size.x, 1)
+	px_rect.size.y = maxi(px_rect.size.y, 1)
+	return px_rect
+
+
+## Crops the source image to `px_rect` (pixel space) and rebuilds `png_b64`/`texture` from the
+## retained region — pixel data only, does not touch `rect`; the caller repositions/resizes that
+## to match (e.g. to the crop selection's own cell-space rect) so the visible placement stays put.
+func crop_to(px_rect: Rect2i) -> void:
+	if texture == null:
+		return
+	var region := texture.get_image().get_region(px_rect)
+	png_b64 = Marshalls.raw_to_base64(region.save_png_to_buffer())
+	texture = ImageTexture.create_from_image(region)
+
+
 ## Largest rect that fits `w`x`h` inside the `fit_cells` square without distortion, centered.
 static func _fit_rect(w: int, h: int, fit_cells: int) -> Rect2:
 	if w <= 0 or h <= 0 or fit_cells <= 0:

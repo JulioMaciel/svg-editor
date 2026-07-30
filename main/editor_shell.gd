@@ -12,6 +12,8 @@ const AUTO_EXPORT_DELAY_SEC := 30.0  # idle time before the debounced atlas re-b
 ## document with no geometry yet (paste-then-trace workflow), so there's no content bbox to center
 ## against; a bounded doc uses its own tile_period instead (see _paste_reference).
 const REFERENCE_DEFAULT_FIT_CELLS := 32
+const REFERENCE_SCALE_STEP := 1.1  # per-click grow/shrink factor for the Reference panel's scale buttons
+const REFERENCE_MOVE_STEP := 1.0   # cells moved per click of the Reference panel's nudge buttons
 
 # Ribbon workspace-switch target.
 enum View { DRAW, TEXTURES }
@@ -341,13 +343,13 @@ func _build_ui() -> void:
 	_canvas.view_changed.connect(_on_view_changed)
 	_canvas.middle_clicked.connect(_on_canvas_middle_clicked)
 	_canvas.secondary_pressed.connect(_on_canvas_arrange_menu)
-	_canvas.vertex_half_snap_requested.connect(_on_vertex_half_snap_changed)
+	_canvas.grid_scale_requested.connect(_on_grid_scale_requested)
 	_selection.changed.connect(_on_selection_changed)
 
 	_toolbar.action_selected.connect(_on_toolbar)
 	_toolbar.settings_requested.connect(_open_settings)
 	_toolbar.center_view_pressed.connect(_on_center_view_pressed)
-	_toolbar.half_snap_toggled.connect(_on_vertex_half_snap_changed)
+	_toolbar.grid_scale_requested.connect(_on_grid_scale_requested)
 	_toolbar.refresh_keycaps(_shortcuts)
 	_color_bar.set_paint_color(
 		Settings.get_color(SettingsKeys.SECTION_UI, SettingsKeys.UI_PAINT_COLOR, SettingsKeys.DEFAULT_PAINT_COLOR))
@@ -357,6 +359,9 @@ func _build_ui() -> void:
 	_tex_ws.attach_ui(_textures, _textures_dock, _texture_graph)
 	_reference.reference_visibility_changed.connect(_on_ref_visibility)
 	_reference.opacity_changed.connect(_on_ref_opacity)
+	_reference.scale_requested.connect(_on_ref_scale)
+	_reference.move_requested.connect(_on_ref_move)
+	_reference.crop_toggled.connect(_on_ref_crop_toggled)
 	_reference.clear_requested.connect(_on_ref_clear)
 	_preview.states_changed.connect(_on_preview_states_changed)
 	_layers.add_requested.connect(_on_layer_add)
@@ -732,8 +737,6 @@ func _setup_tools() -> void:
 	_ctx.history = _history
 	_ctx.color = _color_bar.get_paint_color()
 	_ctx.curve_snap = Settings.get_bool(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_CURVE_SNAP, SettingsKeys.DEFAULT_CURVE_SNAP)
-	_ctx.vertex_half_snap = Settings.get_bool(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_VERTEX_HALF_SNAP, SettingsKeys.DEFAULT_VERTEX_HALF_SNAP)
-	_toolbar.set_half_snap_pressed(_ctx.vertex_half_snap)
 	_ctx.gradient_kind = Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_GRADIENT_KIND, FaceGradient.Kind.LINEAR)
 	_ctx.model_changed.connect(_after_model_change)
 	_recolor = RecolorSession.new(_ctx)
@@ -896,6 +899,7 @@ func _refresh_for_document() -> void:
 	_refresh_status()
 	_refresh_reference()
 	_update_title()
+	_toolbar.set_grid_scale_down_enabled(TopologyOps.can_scale_grid_down(_doc))
 	var bounds := ExportBounds.compute(_doc)
 	_preview.set_states(_doc.preview_states, maxi(bounds.size.x, bounds.size.y))
 	_request_preview()
@@ -1065,7 +1069,9 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.VIEW_SHOW_TILE_GRID] = func() -> void: _toggle_view_pref(ViewOptionsPanel.Option.TILE_GRID)
 	d[ShortcutActions.VIEW_CENTER] = _on_center_view_pressed
 	d[ShortcutActions.GESTURE_CANCEL] = _on_escape
-	d[ShortcutActions.GESTURE_CONFIRM] = func() -> void: _tools.confirm_active()
+	d[ShortcutActions.GESTURE_CONFIRM] = func() -> void:
+		_tools.confirm_active()
+		_reference.set_crop_active(_tools.reference_tool().is_cropping())
 	d[ShortcutActions.NUDGE_LEFT] = func() -> void: _nudge(Vector2i(-1, 0))
 	d[ShortcutActions.NUDGE_RIGHT] = func() -> void: _nudge(Vector2i(1, 0))
 	d[ShortcutActions.NUDGE_UP] = func() -> void: _nudge(Vector2i(0, -1))
@@ -1080,6 +1086,7 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 ## button), never as a side effect of Esc.
 func _on_escape() -> void:
 	if _tools.cancel_active():
+		_reference.set_crop_active(_tools.reference_tool().is_cropping())
 		return
 	if not _selection.is_empty():
 		_selection.clear()
@@ -1157,20 +1164,23 @@ func _on_curve_snap_changed(on: bool) -> void:
 	_ctx.curve_snap = on
 
 
-## Toolbar toggle + Ctrl+Wheel both land here (see ToolBar.half_snap_toggled/CanvasView
-## .vertex_half_snap_requested) — turning it on elevates the active document to a half-cell-capable
-## coordinate space exactly once (TopologyOps.elevate_half_cell), as a normal undoable step. Turning
-## it off never un-elevates — it only coarsens future drags back to whole-cell positions (see
-## CLAUDE.md "Half-cell vertex snap").
-func _on_vertex_half_snap_changed(on: bool) -> void:
-	Settings.set_bool(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_VERTEX_HALF_SNAP, on)
-	_ctx.vertex_half_snap = on
-	_toolbar.set_half_snap_pressed(on)
-	if on and _doc != null and not _doc.vertex_elevated:
-		_ctx.begin_change()
-		TopologyOps.elevate_half_cell(_doc)
-		_ctx.end_change()
-		_mark_dirty()
+## Toolbar Grid Scale Up/Down buttons + Ctrl+Wheel both land here (see ToolBar.grid_scale_requested/
+## CanvasView.grid_scale_requested) — a normal undoable step each click. Down is a no-op when
+## TopologyOps.can_scale_grid_down(_doc) is false (would round/lose geometry); the toolbar button
+## is kept disabled in that state too (see _after_model_change/_refresh_for_document), this guard
+## just covers the Ctrl+Wheel path (see CLAUDE.md "Grid resolution scale").
+func _on_grid_scale_requested(up: bool) -> void:
+	if _doc == null:
+		return
+	if not up and not TopologyOps.can_scale_grid_down(_doc):
+		return
+	_ctx.begin_change()
+	if up:
+		TopologyOps.scale_grid_up(_doc)
+	else:
+		TopologyOps.scale_grid_down(_doc)
+	_ctx.end_change()
+	_mark_dirty()
 
 
 ## Like grid-cell/px-per-cell edits, this applies to the currently open document too, not just
@@ -1698,6 +1708,51 @@ func _on_ref_opacity(v: float) -> void:
 	_doc.emit_changed()
 
 
+## Grows/shrinks the reference rect by REFERENCE_SCALE_STEP around its own center, floored at
+## ReferenceTool.MIN_SIZE so a shrink can't collapse it to nothing. Undo-tracked, unlike the
+## live-tweak visibility/opacity handlers above — same category as ReferenceTool's own drag-resize.
+func _on_ref_scale(up: bool) -> void:
+	if _doc.reference.is_empty():
+		return
+	var rect := _doc.reference.rect
+	var factor := REFERENCE_SCALE_STEP if up else 1.0 / REFERENCE_SCALE_STEP
+	var new_size := rect.size * factor
+	if not up:
+		new_size = Vector2(maxf(new_size.x, ReferenceTool.MIN_SIZE), maxf(new_size.y, ReferenceTool.MIN_SIZE))
+	var center := rect.position + rect.size * 0.5
+	_ctx.begin_change()
+	_doc.reference.rect = Rect2(center - new_size * 0.5, new_size)
+	_ctx.end_change()
+
+
+## Nudges the reference rect by REFERENCE_MOVE_STEP cells in the given direction -- same undo
+## category as _on_ref_scale (a plain undoable placement change, unlike the live-tweak handlers).
+func _on_ref_move(dx: int, dy: int) -> void:
+	if _doc.reference.is_empty():
+		return
+	var rect := _doc.reference.rect
+	var delta := Vector2(dx, dy) * REFERENCE_MOVE_STEP
+	_ctx.begin_change()
+	_doc.reference.rect = Rect2(rect.position + delta, rect.size)
+	_ctx.end_change()
+
+
+## Panel's Crop toggle. Pressed on: switches to the Reference tool (if not already active) and
+## starts its on-canvas crop-selection gesture. Pressed off (re-click): applies whatever selection
+## is pending, same as Enter -- ReferenceTool.confirm() owns ctx.begin_change()/end_change() for
+## that step directly and is a safe no-op if nothing was actually being cropped.
+func _on_ref_crop_toggled(on: bool) -> void:
+	if not on:
+		_tools.reference_tool().confirm()
+		return
+	if _doc.reference.is_empty():
+		_reference.set_crop_active(false)  # nothing to crop -- revert the toggle
+		return
+	_on_toolbar(ToolBar.Btn.REFERENCE)  # may re-sync the button off via _refresh_tool_ui; force it back on below
+	_tools.reference_tool().start_crop()
+	_reference.set_crop_active(true)
+
+
 func _on_ref_clear() -> void:
 	if _doc.reference.is_empty():
 		return
@@ -1723,6 +1778,9 @@ func _refresh_tool_ui() -> void:
 	var show_vertices := _tools.active_id() == ToolController.Id.EDIT and _tools.edit_mode() == EditTool.Mode.VERTEX
 	_canvas.set_show_vertices(show_vertices)
 	_canvas.clear_hover()
+	# Switching tools deactivates the old one, which exits any in-progress crop (ReferenceTool
+	# .deactivate() -> _exit_crop()) -- keep the panel's Crop toggle in sync either way.
+	_reference.set_crop_active(_tools.reference_tool().is_cropping())
 
 
 ## Inverse of _on_toolbar's tables: which toolbar button represents the active tool (or, for the
@@ -1897,6 +1955,7 @@ func _after_model_change(reapply_mirror: bool = true) -> void:
 	_refresh_status()
 	_refresh_reference()
 	_update_title()
+	_toolbar.set_grid_scale_down_enabled(TopologyOps.can_scale_grid_down(_doc))
 	_request_preview()
 
 

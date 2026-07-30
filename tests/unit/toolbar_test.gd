@@ -36,31 +36,33 @@ func test_press_emits_action_selected() -> void:
 	assert_eq(got, [ToolBar.Btn.FACE])
 
 
-func test_half_snap_button_is_independent_of_mode_group() -> void:
+func test_grid_scale_down_button_is_independent_of_mode_group() -> void:
 	var tb := ToolBar.new()
 	_mount(tb)
 	tb.set_active(ToolBar.Btn.VERTEX)
-	tb._half_snap_btn.button_pressed = true
-	assert_true((tb._buttons[ToolBar.Btn.VERTEX] as Button).button_pressed)  # untouched by the toggle
+	tb._grid_scale_down_btn.pressed.emit()
+	assert_true((tb._buttons[ToolBar.Btn.VERTEX] as Button).button_pressed)  # untouched by the click
 
 
-func test_half_snap_button_emits_half_snap_toggled() -> void:
+func test_grid_scale_down_button_emits_grid_scale_requested_false() -> void:
 	var tb := ToolBar.new()
 	_mount(tb)
 	var got: Array[bool] = []
-	tb.half_snap_toggled.connect(func(on: bool) -> void: got.append(on))
-	tb._half_snap_btn.button_pressed = true
-	assert_eq(got, [true])
+	tb.grid_scale_requested.connect(func(up: bool) -> void: got.append(up))
+	tb._grid_scale_down_btn.pressed.emit()
+	assert_eq(got, [false])
 
 
-func test_set_half_snap_pressed_is_silent() -> void:
+func test_set_grid_scale_down_enabled_toggles_disabled_without_emitting() -> void:
 	var tb := ToolBar.new()
 	_mount(tb)
 	var got: Array[bool] = []
-	tb.half_snap_toggled.connect(func(on: bool) -> void: got.append(on))
-	tb.set_half_snap_pressed(true)
-	assert_true(tb._half_snap_btn.button_pressed)
+	tb.grid_scale_requested.connect(func(up: bool) -> void: got.append(up))
+	tb.set_grid_scale_down_enabled(false)
+	assert_true(tb._grid_scale_down_btn.disabled)
 	assert_eq(got, [])
+	tb.set_grid_scale_down_enabled(true)
+	assert_false(tb._grid_scale_down_btn.disabled)
 
 
 func test_more_menu_shortcuts_item_emits_settings_requested() -> void:

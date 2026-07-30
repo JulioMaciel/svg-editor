@@ -64,14 +64,12 @@ static func move_vertex(doc: AssetDocument, id: int, to_cell: Vector2i) -> void:
 	doc.vertices.set_pos(id, to_cell)
 
 
-## One-time, per-document upgrade to a half-cell-capable coordinate space: doubles every vertex
-## position, every edge's curve control offset, the mirror region, and the tile period (all still
-## plain integers, just twice as fine), and halves px_per_cell so the exported pixel size is
-## unchanged. After this, an ordinary odd integer IS a half-cell position relative to the doc's
-## original scale — VertexStore/Picker/Mirror math need no float support, they're just handed finer
-## integers (see CLAUDE.md "Half-cell vertex snap"). Unconditional — the caller (editor_shell) is
-## responsible for only calling this once, guarded by `doc.vertex_elevated`.
-static func elevate_half_cell(doc: AssetDocument) -> void:
+## Doubles the document's coordinate resolution: every vertex position and every edge's curve
+## control offset doubles (all still plain integers, just twice as fine), the tile period doubles
+## (if set), and px_per_cell halves so the exported pixel size is unchanged. Always safe/lossless —
+## the inverse, `scale_grid_down`, is the one that needs a `can_scale_grid_down` check first (see
+## CLAUDE.md "Grid resolution scale").
+static func scale_grid_up(doc: AssetDocument) -> void:
 	for vid in doc.vertices.ids():
 		doc.vertices.set_pos(vid, doc.vertices.get_pos(vid) * 2)
 	for eid in doc.edges.ids():
@@ -81,7 +79,34 @@ static func elevate_half_cell(doc: AssetDocument) -> void:
 	if doc.tile_period > 0:
 		doc.tile_period *= 2
 	doc.px_per_cell = maxi(1, doc.px_per_cell / 2)
-	doc.vertex_elevated = true
+
+
+## True if every vertex position and `tile_period` are evenly halvable — i.e. `scale_grid_down`
+## would lose no precision. Curve control offsets (`cp1`/`cp2`) are always fractional already (see
+## Domain model in CLAUDE.md), so halving them is never lossy and doesn't gate this.
+static func can_scale_grid_down(doc: AssetDocument) -> bool:
+	if doc.tile_period > 0 and doc.tile_period % 2 != 0:
+		return false
+	for vid in doc.vertices.ids():
+		var p := doc.vertices.get_pos(vid)
+		if not (is_equal_approx(fmod(p.x, 2.0), 0.0) and is_equal_approx(fmod(p.y, 2.0), 0.0)):
+			return false
+	return true
+
+
+## Inverse of `scale_grid_up` — halves every vertex position and curve control offset, halves the
+## tile period (if set), and doubles px_per_cell. Caller must check `can_scale_grid_down` first;
+## calling this when it's false would silently round vertices onto each other.
+static func scale_grid_down(doc: AssetDocument) -> void:
+	for vid in doc.vertices.ids():
+		doc.vertices.set_pos(vid, doc.vertices.get_pos(vid) * 0.5)
+	for eid in doc.edges.ids():
+		var e := doc.edges.get_edge(eid)
+		e.cp1 *= 0.5
+		e.cp2 *= 0.5
+	if doc.tile_period > 0:
+		doc.tile_period /= 2
+	doc.px_per_cell *= 2
 
 
 ## Deletes a vertex and cascades: removes every edge and face that referenced it.

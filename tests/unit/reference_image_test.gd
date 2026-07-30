@@ -55,3 +55,27 @@ func test_from_json_empty_dict_stays_empty() -> void:
 	ref.from_json({})
 	assert_true(ref.is_empty())
 	assert_null(ref.texture)
+
+
+func test_crop_px_rect_maps_cell_selection_to_pixel_space() -> void:
+	var ref := ReferenceImage.new()
+	ref.set_from_image(_square_image(20, 10), 32)  # rect = (0, 8, 32, 16)
+	var px := ref.crop_px_rect(Rect2(8.0, 8.0, 16.0, 16.0))
+	assert_eq(px, Rect2i(5, 0, 10, 10))
+
+
+func test_crop_px_rect_floors_a_degenerate_selection_to_1x1() -> void:
+	var ref := ReferenceImage.new()
+	ref.set_from_image(_square_image(20, 10), 32)
+	var px := ref.crop_px_rect(Rect2(0.0, 8.0, 0.0, 0.0))
+	assert_eq(px.size, Vector2i(1, 1))
+
+
+func test_crop_to_replaces_texture_and_encoding_with_the_region() -> void:
+	var ref := ReferenceImage.new()
+	ref.set_from_image(_square_image(20, 10), 32)
+	var original_b64 := ref.png_b64
+	ref.crop_to(Rect2i(5, 0, 10, 10))
+	assert_not_null(ref.texture)
+	assert_eq(ref.texture.get_size(), Vector2(10, 10))
+	assert_ne(ref.png_b64, original_b64)

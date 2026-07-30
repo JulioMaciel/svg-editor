@@ -52,12 +52,12 @@ func test_wheel_zooms_when_no_shape_preview() -> void:
 	assert_false(scrolled[0])
 
 
-func test_ctrl_wheel_up_requests_half_snap_enable_without_zooming() -> void:
+func test_ctrl_wheel_up_requests_grid_scale_up_without_zooming() -> void:
 	var c := CanvasView.new()
 	_mount(c)
 	c.set_document(AssetDocument.new())
 	var got: Array[bool] = []
-	c.vertex_half_snap_requested.connect(func(on: bool) -> void: got.append(on))
+	c.grid_scale_requested.connect(func(up: bool) -> void: got.append(up))
 	var mb := InputEventMouseButton.new()
 	mb.button_index = MOUSE_BUTTON_WHEEL_UP
 	mb.pressed = true
@@ -69,12 +69,12 @@ func test_ctrl_wheel_up_requests_half_snap_enable_without_zooming() -> void:
 	assert_eq(c.get_zoom(), before)
 
 
-func test_ctrl_wheel_down_requests_half_snap_disable_without_zooming() -> void:
+func test_ctrl_wheel_down_requests_grid_scale_down_without_zooming() -> void:
 	var c := CanvasView.new()
 	_mount(c)
 	c.set_document(AssetDocument.new())
 	var got: Array[bool] = []
-	c.vertex_half_snap_requested.connect(func(on: bool) -> void: got.append(on))
+	c.grid_scale_requested.connect(func(up: bool) -> void: got.append(up))
 	var mb := InputEventMouseButton.new()
 	mb.button_index = MOUSE_BUTTON_WHEEL_DOWN
 	mb.pressed = true

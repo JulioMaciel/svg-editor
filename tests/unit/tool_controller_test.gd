@@ -51,6 +51,18 @@ func test_mirror_region_tool_getter_returns_active_instance() -> void:
 	assert_false(region_tool.ctx.mirror_active())
 
 
+## reference_tool() must return the same instance set_active(REFERENCE) actually drives —
+## editor_shell's Crop button (_on_ref_crop_requested) calls start_crop() through this getter.
+func test_reference_tool_getter_returns_active_instance() -> void:
+	var ctx := _ctx()
+	ctx.doc.reference.set_from_image(Image.create_empty(4, 4, false, Image.FORMAT_RGBA8), 8)
+	var tc := ToolController.new(ctx)
+	tc.set_active(ToolController.Id.REFERENCE)
+	var ref_tool := tc.reference_tool()
+	ref_tool.start_crop()
+	assert_true(ref_tool.is_cropping())
+
+
 ## DUP_SCALE and DUP_SCALE_FREE share one DuplicateScaleTool instance -- set_active forces
 ## ctx.dup_scale_free before activating, same as it forces ctx.paint_mode for PAINT/GRADIENT.
 func test_set_active_dup_scale_variants_force_ctx_free_flag() -> void:

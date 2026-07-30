@@ -79,7 +79,6 @@ func on_hover(cell: Vector2i) -> void:
 
 
 func on_pressed(cell: Vector2i, additive: bool) -> void:
-	cell = _snap_cell(cell)
 	_press_cell = cell
 	_change_open = false
 	if ctx.canvas != null:
@@ -123,7 +122,6 @@ func on_pressed(cell: Vector2i, additive: bool) -> void:
 
 func on_dragged(cell: Vector2i) -> void:
 	if _state == MOVE:
-		cell = _snap_cell(cell)
 		var delta := cell - _press_cell
 		if Input.is_key_pressed(KEY_SHIFT):
 			delta = _constrain(delta)  # cardinal / 45° lock
@@ -428,21 +426,6 @@ func _in_rect(p: Vector2, a: Vector2i, b: Vector2i) -> bool:
 
 
 ## Locks a move delta to the nearest of the 8 cardinal/diagonal directions (Shift while dragging).
-## An elevated doc's native unit is already half-cell-fine, so a plain cell is already a valid
-## half-cell position when ctx.vertex_half_snap is on — no change needed there. With the toggle off,
-## coarsen back to the doc's original whole-cell positions (nearest even integer per axis) so a
-## drag can't leave a stray half-cell vertex unintentionally. A non-elevated doc has no finer
-## positions to begin with, so it's always a no-op.
-func _snap_cell(cell: Vector2i) -> Vector2i:
-	if ctx.doc != null and ctx.doc.vertex_elevated and not ctx.vertex_half_snap:
-		return Vector2i(_round_even(cell.x), _round_even(cell.y))
-	return cell
-
-
-func _round_even(v: int) -> int:
-	return roundi(float(v) / 2.0) * 2
-
-
 func _constrain(d: Vector2i) -> Vector2i:
 	var ax := absi(d.x)
 	var ay := absi(d.y)

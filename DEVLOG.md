@@ -5,6 +5,90 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-30 — ½ Snap button replaced by Grid+/Grid- pair; Reference panel gained matching Grow/Shrink
+
+User asked to remove the toolbar's "½ Snap" button and replace it with two buttons sharing its slot:
+scale the canvas grid up and down. Also asked for a matching pair on the Reference image panel.
+
+The old half-cell-snap design was one-way: `TopologyOps.elevate_half_cell` doubled a document's
+coordinate space at most once (guarded by a sticky `AssetDocument.vertex_elevated` flag), and a
+separate `ToolContext.vertex_half_snap` toggle controlled whether *future* drags were allowed to
+land on the finer positions or got coarsened back (`EditTool._snap_cell`/`_round_even`). Since the
+new buttons are a genuine, always-available up/down pair, that whole one-way-flag/coarsening
+apparatus became dead weight and was deleted outright rather than kept alongside the new feature:
+
+- `TopologyOps.elevate_half_cell` → renamed `scale_grid_up` (same body, minus setting the now-gone
+  flag); new `scale_grid_down` (the exact inverse) and `can_scale_grid_down` (true only if every
+  vertex position and `tile_period` are evenly halvable — curve control offsets are always
+  fractional already, so they never gate this).
+- `AssetDocument.vertex_elevated`, `ToolContext.vertex_half_snap`, `SettingsKeys
+  .EDITOR_VERTEX_HALF_SNAP`/`DEFAULT_VERTEX_HALF_SNAP`, and `EditTool._snap_cell`/`_round_even` — all
+  removed. `FORMAT_VERSION` bumped to 28 (an old file's `"vertex_elevated"` key is simply never read
+  again, same treatment as v20/v22's removals).
+- `ToolBar`'s `Grid+`/`Grid-` buttons reuse the Duplicate & Scale Snap/Free pair's half-width-row
+  idiom; `ToolBar.set_grid_scale_down_enabled` greys out `Grid-` whenever
+  `TopologyOps.can_scale_grid_down` is false, refreshed after every model change and on doc load/
+  switch. Ctrl+Wheel Up/Down (`CanvasView.grid_scale_requested`, was `vertex_half_snap_requested`)
+  drives the same op. `editor_shell._on_grid_scale_requested` wraps each click in one normal
+  undoable step, no-op on a disallowed scale-down.
+- `ui/tool_button.gd`: `Glyph.HALF_SNAP` → `GRID_SCALE_UP`/`GRID_SCALE_DOWN` — reused the old glyph's
+  "2×2 dim dots + bright center dot" motif for UP, added a crossed-out center dot for DOWN (the
+  inverse read).
+- `ReferencePanel` gained `Grow`/`Shrink` buttons (`scale_requested(up: bool)`) — unrelated math, no
+  document grid coordinates touched: `editor_shell._on_ref_scale` grows/shrinks
+  `ReferenceImage.rect` by `REFERENCE_SCALE_STEP` (×1.1/÷1.1) around its own center, floored at
+  `ReferenceTool.MIN_SIZE`, undo-tracked like the panel's existing `Clear` button (unlike its
+  untracked visibility/opacity live-tweak handlers). Also gained a 4-button arrow nudge pad
+  (`move_requested(dx: int, dy: int)`, `GridContainer` cross layout) — a mouse-drag-free alternative
+  to `ReferenceTool`'s existing press-and-drag-the-body move; `editor_shell._on_ref_move` translates
+  the rect by `REFERENCE_MOVE_STEP` (1 cell) per click, same undo treatment as the scale buttons.
+
+Full design + discussion history carried over into `.claude/docs/GRID_SCALE.md` (renamed from
+`HALF_CELL_VERTICES.md`, updated for the bidirectional mechanism and the new "what changed" section).
+
+Gate: parse check clean · full suite green · EXE rebuilt.
+
+---
+
+## 2026-07-30 (2) — Reference panel gained a Crop control
+
+User asked for a way to crop the reference image from the panel, after the Grow/Shrink/nudge
+buttons landed earlier the same day.
+
+Unlike those, cropping needs to select an arbitrary sub-region interactively — not something a
+single momentary button can express — so this reuses the codebase's existing "panel button starts a
+gesture, Enter/Esc finish it" idiom (`LineTool`'s chain-commit, `MirrorRegionTool`'s region drag)
+rather than inventing a new one:
+
+- `ReferencePanel`'s new `Crop` button is a toggle (`crop_toggled(on: bool)`) — pressing it on
+  activates the Reference tool (switching to it if some other tool/mode was active) and calls the
+  new `ReferenceTool.start_crop()`; pressing it off again applies whatever's selected, same as
+  Enter. `editor_shell._on_ref_crop_toggled` handles both directions; three sync points
+  (`_refresh_tool_ui`, `GESTURE_CONFIRM`, `_on_escape`) call the new `ReferencePanel
+  .set_crop_active()` so the button un-presses itself on Enter/Esc/tool-switch too, none of which
+  the button itself initiates.
+- `ReferenceTool` gained a crop sub-state (`_crop_mode`/`_crop_rect`): while active, `on_pressed`/
+  `on_dragged`/`on_released` drag a selection rect instead of the live placement, reusing the exact
+  same static corner/body-grab helpers (`_pick_grab`/`_resized_rect`) the normal move/resize path
+  already had — clamped to the current placement (`_clamp_crop_rect`, new) since a crop can't extend
+  past what's already shown. `confirm()` (Enter) maps the selection to pixel space and applies it as
+  one undo step; `cancel()` (Esc) just discards it, no image data touched.
+- `ReferenceImage` gained the actual pixel-trim logic: `crop_px_rect(cell_rect)` maps a cell-space
+  selection to image-pixel space (clamped, floored at 1×1), `crop_to(px_rect)` rebuilds `png_b64`/
+  `texture` from `Image.get_region`.
+- `CanvasView` gained a crop-selection overlay (`set_crop_preview`/`clear_crop_preview`): dims the
+  whole placement, then redraws just the selected sub-region of the texture at full opacity via
+  `draw_texture_rect_region` so it reads as a live "here's what would remain" preview.
+- `ToolController.reference_tool()` (new getter, mirrors `mirror_region_tool()`) lets the shell reach
+  the live `ReferenceTool` instance to call `start_crop()`.
+
+Full design folded into `.claude/docs/GRID_SCALE.md`'s existing "Related but separate: Reference
+image" section (renamed to cover scale/move/crop together).
+
+Gate: parse check clean · full suite green · EXE rebuilt.
+
+---
+
 ## 2026-07-26 (2) — Add tool's single button + right-click picker split into 5 dedicated shape buttons
 
 User asked to split the Add button (single `Btn.ADD`, glyph morphed to the active `ShapeTypes`

@@ -11,7 +11,7 @@ extends PanelContainer
 signal action_selected(btn: int)
 signal settings_requested
 signal center_view_pressed                        ## click on Center -> recenter camera on the artwork
-signal half_snap_toggled(on: bool)                ## Half-cell snap button toggled
+signal grid_scale_requested(up: bool)              ## Grid Scale Up/Down button pressed
 
 enum Btn { ADD_SQUARE, ADD_TRIANGLE, ADD_DIAMOND, ADD_HEXAGON, ADD_OCTAGON, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT_LINEAR, GRADIENT_RADIAL, PATTERN, REFERENCE, LINE, MIRROR_REGION, DUP_SCALE, DUP_SCALE_FREE }
 
@@ -43,7 +43,7 @@ enum MoreMenu { SHORTCUTS }
 var _group := ButtonGroup.new()
 var _buttons: Dictionary[int, Button] = {}
 var _center_view_btn: ToolButton
-var _half_snap_btn: ToolButton
+var _grid_scale_down_btn: ToolButton
 var _more_menu := PopupMenu.new()
 var _more_anchor_rect := Rect2()
 
@@ -81,12 +81,25 @@ func _ready() -> void:
 	_add(vb, Btn.FACE, ToolButton.Glyph.FACE, "Face", PackedStringArray(["3"]), "Face (3)")
 	_add(vb, Btn.SHAPE, ToolButton.Glyph.SHAPE, "Shape", PackedStringArray(["4"]), "Shape (4)")
 	_add(vb, Btn.CURVE, ToolButton.Glyph.CURVE, "Curve", PackedStringArray(["5"]), "Curve (5) · cycle kind (C)")
-	var half_snap := ToolButton.new()
-	half_snap.setup(ToolButton.Glyph.HALF_SNAP, "½ Snap", PackedStringArray(),
-		"Half-cell vertex snap · Ctrl+Wheel Up to enable, Ctrl+Wheel Down to disable · lets a vertex drag land between grid lines")
-	half_snap.toggled.connect(func(on: bool) -> void: half_snap_toggled.emit(on))
-	vb.add_child(half_snap)
-	_half_snap_btn = half_snap
+	var grid_scale_row := HBoxContainer.new()
+	grid_scale_row.add_theme_constant_override(&"separation", 4)
+	var grid_scale_up := ToolButton.new()
+	grid_scale_up.setup(ToolButton.Glyph.GRID_SCALE_UP, "Grid+", PackedStringArray(),
+		"Scale canvas grid up · Ctrl+Wheel Up · doubles the grid resolution (halves cell size), geometry unchanged")
+	grid_scale_up.toggle_mode = false  # momentary action, not a persistent tool/overlay toggle
+	grid_scale_up.pressed.connect(func() -> void: grid_scale_requested.emit(true))
+	grid_scale_row.add_child(grid_scale_up)
+	var grid_scale_down := ToolButton.new()
+	grid_scale_down.setup(ToolButton.Glyph.GRID_SCALE_DOWN, "Grid-", PackedStringArray(),
+		"Scale canvas grid down · Ctrl+Wheel Down · halves the grid resolution (doubles cell size) · disabled when any geometry doesn't align to the coarser grid")
+	grid_scale_down.toggle_mode = false
+	grid_scale_down.pressed.connect(func() -> void: grid_scale_requested.emit(false))
+	grid_scale_row.add_child(grid_scale_down)
+	for gb in [grid_scale_up, grid_scale_down]:
+		gb.custom_minimum_size.x = ToolButton.BTN_SIZE.x * 0.5 - 2.0
+		gb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vb.add_child(grid_scale_row)
+	_grid_scale_down_btn = grid_scale_down
 	vb.add_child(HSeparator.new())
 	_add(vb, Btn.PAINT, ToolButton.Glyph.PAINT, "Paint", PackedStringArray(["G", "GG"]), "Paint (G) · double-tap for Gradient (GG) · middle-click to recolor")
 	_add(vb, Btn.GRADIENT_LINEAR, ToolButton.Glyph.GRADIENT_LINEAR, "Linear", PackedStringArray(["U"]), "Gradient Linear (U) · click a face to paint/edit its gradient, drag the axis/stop handles on-canvas")
@@ -147,11 +160,11 @@ func clear_active() -> void:
 		pressed.button_pressed = false
 
 
-## Seeds the half-snap button's pressed state without emitting (shell calls this at startup, and
-## after a Ctrl+Wheel toggle, so the button stays in sync without a signal-loop re-emit).
-func set_half_snap_pressed(on: bool) -> void:
-	if _half_snap_btn != null:
-		_half_snap_btn.set_pressed_no_signal(on)
+## Greys out the Grid Scale Down button when TopologyOps.can_scale_grid_down(doc) is false (would
+## round/lose geometry) — shell calls this after every model change and on doc load/switch.
+func set_grid_scale_down_enabled(enabled: bool) -> void:
+	if _grid_scale_down_btn != null:
+		_grid_scale_down_btn.disabled = not enabled
 
 
 ## Repaint each tool button's shortcut keycaps from the live bindings (after a rebind).

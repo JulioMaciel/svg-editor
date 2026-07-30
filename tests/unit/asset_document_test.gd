@@ -50,8 +50,8 @@ func test_reference_image_round_trips_through_json() -> void:
 	assert_eq(doc2.reference.rect, doc.reference.rect)
 
 
-func test_format_version_is_27() -> void:
-	assert_eq(AssetDocument.FORMAT_VERSION, 27)
+func test_format_version_is_28() -> void:
+	assert_eq(AssetDocument.FORMAT_VERSION, 28)
 
 
 ## The Lighting feature was fully removed (see DEVLOG) — an old file's "lights" key (if present)
@@ -65,22 +65,13 @@ func test_legacy_lights_key_is_ignored() -> void:
 	assert_eq(loaded.layers.count(), 1)  # rest of the document still loaded normally
 
 
-func test_vertex_elevated_defaults_false_and_round_trips_json() -> void:
-	var doc := AssetDocument.new()
-	assert_false(doc.vertex_elevated)
-	doc.vertex_elevated = true
-	var loaded := AssetDocument.new()
-	loaded.from_json(doc.to_json())
-	assert_true(loaded.vertex_elevated)
-
-
-func test_vertex_elevated_defaults_false_on_legacy_json() -> void:
+func test_legacy_vertex_elevated_key_is_ignored() -> void:
 	var doc := AssetDocument.new()
 	var d := doc.to_json()
-	d.erase("vertex_elevated")
+	d["vertex_elevated"] = true
 	var loaded := AssetDocument.new()
-	loaded.from_json(d)
-	assert_false(loaded.vertex_elevated)
+	loaded.from_json(d)  # must not error -- the key is simply never read
+	assert_eq(loaded.layers.count(), 1)
 
 
 func test_new_document_defaults_to_freeform() -> void:

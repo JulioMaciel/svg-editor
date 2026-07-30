@@ -18,7 +18,6 @@ const SECTION_ATLAS := &"atlas"
 const EDITOR_LAST_DOCUMENT := &"last_document"   # String — store key of the last opened asset
 const EDITOR_ADD_SHAPE := &"add_shape"           # int (ShapeTypes.Type) — last shape picked for Add
 const EDITOR_CURVE_SNAP := &"curve_snap"         # bool — snap dragged handles to the grid
-const EDITOR_VERTEX_HALF_SNAP := &"vertex_half_snap" # bool — allow vertex drags to land on half-cell positions
 const EDITOR_BORDER_STYLE := &"border_style"     # int — last border style id picked as active
 
 # --- grid -------------------------------------------------------------------
@@ -71,7 +70,6 @@ const DEFAULT_PX_PER_CELL := 16
 const DEFAULT_PAINT_COLOR := Color(0.55, 0.7, 0.9, 1.0)
 const DEFAULT_CANVAS_CELL_PX := 24
 const DEFAULT_CURVE_SNAP := false
-const DEFAULT_VERTEX_HALF_SNAP := false
 const DEFAULT_CURVED_FACES := true
 const DEFAULT_TILE_GRID_ENABLED := false
 const DEFAULT_TILE_GRID_SCALE := 16

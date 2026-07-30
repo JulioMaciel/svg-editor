@@ -5,7 +5,7 @@ extends Button
 ## polygon_2d_plus addon's icon-on-top mode buttons (we draw glyphs instead of pulling EditorIcons).
 ## Drawing lives in a mouse-ignoring child Control so the glyph always paints above the button bg.
 
-enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT_LINEAR, GRADIENT_RADIAL, PATTERN, REFERENCE, SETTINGS, LINE, RESIZE, TILE_GRID, MIRROR, CENTER_VIEW, HALF_SNAP, DUP_SCALE, DUP_SCALE_FREE }
+enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT_LINEAR, GRADIENT_RADIAL, PATTERN, REFERENCE, SETTINGS, LINE, RESIZE, TILE_GRID, MIRROR, CENTER_VIEW, GRID_SCALE_UP, GRID_SCALE_DOWN, DUP_SCALE, DUP_SCALE_FREE }
 
 const BTN_SIZE := Vector2(96, 52)
 
@@ -231,15 +231,26 @@ class _Glyph extends Control:
 				var diamond := [c + Vector2(0.0, -dr), c + Vector2(dr, 0.0), c + Vector2(0.0, dr), c + Vector2(-dr, 0.0)]
 				for i in 4:
 					draw_line(diamond[i], diamond[(i + 1) % 4], col, 2.0)
-			ToolButton.Glyph.HALF_SNAP:
+			ToolButton.Glyph.GRID_SCALE_UP:
 				# A 2x2 grid of whole-cell dots (dim) plus one extra dot dead center between them
-				# (bright, larger) -- reads as "a point between the grid lines", distinct from
-				# VERTEX's single filled dot and TILE_GRID's subdivided square.
+				# (bright, larger) -- reads as "a new point appears between the grid lines" (finer
+				# resolution), distinct from VERTEX's single filled dot and TILE_GRID's subdivided
+				# square.
 				var dim := Color(col.r, col.g, col.b, 0.4)
 				for gx in [-r * 0.6, r * 0.6]:
 					for gy in [-r * 0.6, r * 0.6]:
 						draw_circle(c + Vector2(gx, gy), 2.0, dim)
 				draw_circle(c, 3.0, col)
+			ToolButton.Glyph.GRID_SCALE_DOWN:
+				# Same 2x2 grid of dots, but the center point is crossed out instead of added --
+				# reads as "the in-between point goes away" (coarser resolution), the inverse of
+				# GRID_SCALE_UP.
+				var dim2 := Color(col.r, col.g, col.b, 0.4)
+				for gx in [-r * 0.6, r * 0.6]:
+					for gy in [-r * 0.6, r * 0.6]:
+						draw_circle(c + Vector2(gx, gy), 2.0, dim2)
+				draw_line(c + Vector2(-3.0, -3.0), c + Vector2(3.0, 3.0), col, 2.0)
+				draw_line(c + Vector2(-3.0, 3.0), c + Vector2(3.0, -3.0), col, 2.0)
 
 		var font := get_theme_default_font()
 		if font != null:

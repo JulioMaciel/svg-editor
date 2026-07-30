@@ -40,59 +40,6 @@ func test_drag_vertex_moves_it() -> void:
 	assert_eq(doc.vertices.get_pos(v0), Vector2(10, 10))
 
 
-func test_drag_vertex_half_snap_on_non_elevated_doc_is_unaffected() -> void:
-	var s := _setup()
-	var edit: EditTool = s["edit"]
-	var doc: AssetDocument = s["doc"]
-	var canvas: CanvasView = s["canvas"]
-	var ctx: ToolContext = s["ctx"]
-	ctx.vertex_half_snap = true  # toggle on, but doc was never elevated -- must be a no-op
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED, Color.BLACK, 2)
-	var corner := Vector2i(4, 4)
-	var v0 := int(doc.faces.get_face(fid).loop[0])
-	canvas.set_cursor_for_test(canvas.view_cell_to_screen(corner))
-	edit.on_pressed(corner, false)
-	edit.on_dragged(Vector2i(11, 9))
-	edit.on_released(Vector2i(11, 9))
-	assert_eq(doc.vertices.get_pos(v0), Vector2(11, 9))
-
-
-func test_drag_vertex_half_snap_on_elevated_doc_lands_on_odd_cell() -> void:
-	var s := _setup()
-	var edit: EditTool = s["edit"]
-	var doc: AssetDocument = s["doc"]
-	var canvas: CanvasView = s["canvas"]
-	var ctx: ToolContext = s["ctx"]
-	doc.vertex_elevated = true
-	ctx.vertex_half_snap = true
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED, Color.BLACK, 2)
-	var corner := Vector2i(4, 4)
-	var v0 := int(doc.faces.get_face(fid).loop[0])
-	canvas.set_cursor_for_test(canvas.view_cell_to_screen(corner))
-	edit.on_pressed(corner, false)
-	edit.on_dragged(Vector2i(11, 9))
-	edit.on_released(Vector2i(11, 9))
-	assert_eq(doc.vertices.get_pos(v0), Vector2(11, 9))
-
-
-func test_drag_vertex_half_snap_off_elevated_doc_coarsens_to_even_cell() -> void:
-	var s := _setup()
-	var edit: EditTool = s["edit"]
-	var doc: AssetDocument = s["doc"]
-	var canvas: CanvasView = s["canvas"]
-	var ctx: ToolContext = s["ctx"]
-	doc.vertex_elevated = true
-	ctx.vertex_half_snap = false
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED, Color.BLACK, 2)
-	var corner := Vector2i(4, 4)
-	var v0 := int(doc.faces.get_face(fid).loop[0])
-	canvas.set_cursor_for_test(canvas.view_cell_to_screen(corner))
-	edit.on_pressed(corner, false)
-	edit.on_dragged(Vector2i(11, 9))
-	edit.on_released(Vector2i(11, 9))
-	assert_eq(doc.vertices.get_pos(v0), Vector2(12, 10))
-
-
 func test_edge_press_inserts_and_drags_one_undo() -> void:
 	var s := _setup()
 	var edit: EditTool = s["edit"]

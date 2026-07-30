@@ -128,6 +128,11 @@ func mirror_region_tool() -> MirrorRegionTool:
 	return _mirror_region
 
 
+## The ReferenceTool instance, so the shell can start a crop gesture from the panel's Crop button.
+func reference_tool() -> ReferenceTool:
+	return _reference
+
+
 ## The DuplicateScaleTool instance, so the shell can connect its `duplicated` signal.
 func dup_scale_tool() -> DuplicateScaleTool:
 	return _dup_scale

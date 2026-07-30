@@ -28,7 +28,7 @@ func test_vertex_and_edge_is_off_grid() -> void:
 	assert_false(TopologyOps.edge_is_off_grid(doc, -1))   # missing edge -- not locked, just absent
 
 
-func test_elevate_half_cell_doubles_geometry_and_halves_px_per_cell() -> void:
+func test_scale_grid_up_doubles_geometry_and_halves_px_per_cell() -> void:
 	var doc := AssetDocument.new()
 	var v1 := doc.vertices.add(Vector2i(2, 3))
 	var v2 := doc.vertices.add(Vector2i(5, 3))
@@ -38,20 +38,57 @@ func test_elevate_half_cell_doubles_geometry_and_halves_px_per_cell() -> void:
 	e.cp1 = Vector2(0.5, -1.0)
 	doc.tile_period = 16
 	doc.px_per_cell = 16
-	TopologyOps.elevate_half_cell(doc)
+	TopologyOps.scale_grid_up(doc)
 	assert_eq(doc.vertices.get_pos(v1), Vector2(4, 6))
 	assert_eq(doc.vertices.get_pos(v2), Vector2(10, 6))
 	assert_eq(e.cp1, Vector2(1.0, -2.0))
 	assert_eq(doc.tile_period, 32)
 	assert_eq(doc.px_per_cell, 8)
-	assert_true(doc.vertex_elevated)
 
 
-func test_elevate_half_cell_leaves_zero_tile_period_freeform() -> void:
+func test_scale_grid_up_leaves_zero_tile_period_freeform() -> void:
 	var doc := AssetDocument.new()
 	assert_eq(doc.tile_period, 0)
-	TopologyOps.elevate_half_cell(doc)
+	TopologyOps.scale_grid_up(doc)
 	assert_eq(doc.tile_period, 0)
+
+
+func test_scale_grid_down_halves_geometry_and_doubles_px_per_cell() -> void:
+	var doc := AssetDocument.new()
+	var v1 := doc.vertices.add(Vector2i(4, 6))
+	var v2 := doc.vertices.add(Vector2i(10, 6))
+	var eid := TopologyOps.connect_vertices(doc, v1, v2, 0, Color.RED, 1)
+	var e := doc.edges.get_edge(eid)
+	e.curve = EdgeData.CurveKind.QUAD
+	e.cp1 = Vector2(1.0, -2.0)
+	doc.tile_period = 32
+	doc.px_per_cell = 8
+	TopologyOps.scale_grid_down(doc)
+	assert_eq(doc.vertices.get_pos(v1), Vector2(2, 3))
+	assert_eq(doc.vertices.get_pos(v2), Vector2(5, 3))
+	assert_eq(e.cp1, Vector2(0.5, -1.0))
+	assert_eq(doc.tile_period, 16)
+	assert_eq(doc.px_per_cell, 16)
+
+
+func test_can_scale_grid_down_true_on_even_geometry() -> void:
+	var doc := AssetDocument.new()
+	doc.vertices.add(Vector2i(4, 6))
+	doc.tile_period = 32
+	assert_true(TopologyOps.can_scale_grid_down(doc))
+
+
+func test_can_scale_grid_down_false_on_odd_vertex() -> void:
+	var doc := AssetDocument.new()
+	doc.vertices.add(Vector2i(3, 6))
+	assert_false(TopologyOps.can_scale_grid_down(doc))
+
+
+func test_can_scale_grid_down_false_on_odd_tile_period() -> void:
+	var doc := AssetDocument.new()
+	doc.vertices.add(Vector2i(4, 6))
+	doc.tile_period = 15
+	assert_false(TopologyOps.can_scale_grid_down(doc))
 
 
 func test_connect_dedups_and_rejects_self() -> void:

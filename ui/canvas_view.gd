@@ -15,7 +15,7 @@ signal pointer_hovered(cell: Vector2i)     # per-motion: fires on every move so 
 signal secondary_pressed(cell: Vector2i)
 signal pointer_scrolled(delta: int)        # wheel while has_shape_preview()/has_dup_scale_preview() is true; delta = +1 up / -1 down
 signal middle_clicked(at: Vector2)         # middle button pressed+released with no pan drag; at = global screen pos
-signal vertex_half_snap_requested(on: bool) # Ctrl+Wheel Up/Down; on = true (enable) / false (disable)
+signal grid_scale_requested(up: bool)      # Ctrl+Wheel Up/Down; up = true (finer) / false (coarser)
 
 const BASE_CELL_PX := 24.0  # default on-screen px per cell; overridable via set_base_cell_px()
 const MIN_ZOOM := 0.2
@@ -89,6 +89,11 @@ var _fill_loop: Array[Vector2] = []
 var _line_preview := false
 var _line_cells: Array[Vector2i] = []
 var _line_cursor := Vector2i.ZERO
+
+# Crop preview: ReferenceTool's pending crop selection (cell-space sub-rect of the reference's
+# current placement), drawn while cropping is in progress.
+var _crop_preview := false
+var _crop_rect := Rect2()
 
 # Duplicate & Scale preview: the scaled/inset ghost of the selection's connected shape, fed by
 # DuplicateScaleTool as the gesture's shrink amount/mode change. Fractional grid-space (generally
@@ -497,6 +502,26 @@ func has_line_preview() -> bool:
 	return _line_preview
 
 
+## ReferenceTool's crop-selection overlay (cell-space sub-rect of the reference's current
+## placement): dims the rest of the image and outlines the portion that would be kept.
+func set_crop_preview(rect: Rect2) -> void:
+	_crop_preview = true
+	_crop_rect = rect
+	queue_redraw()
+
+
+func clear_crop_preview() -> void:
+	if not _crop_preview:
+		return
+	_crop_preview = false
+	queue_redraw()
+
+
+## Test seam for the reference-image crop preview.
+func has_crop_preview() -> bool:
+	return _crop_preview
+
+
 ## The one edge whose bezier handle(s) should be drawn/grabbable right now (-1 for none). Set by
 ## the active tool on hover/selection change in Edge/Curve mode.
 func set_curve_handles(edge_id: int) -> void:
@@ -739,11 +764,11 @@ func _handle_button(mb: InputEventMouseButton) -> void:
 		accept_event()
 		return
 	if mb.ctrl_pressed and mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
-		vertex_half_snap_requested.emit(true)
+		grid_scale_requested.emit(true)
 		accept_event()
 		return
 	if mb.ctrl_pressed and mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
-		vertex_half_snap_requested.emit(false)
+		grid_scale_requested.emit(false)
 		accept_event()
 		return
 	if mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
@@ -875,6 +900,7 @@ func _draw() -> void:
 	_draw_mirror_region()
 	_draw_tile_grid()
 	_draw_reference_handles()
+	_draw_crop_preview()
 	_draw_mirror_region_handles()
 
 
@@ -950,6 +976,28 @@ func _draw_reference_handles() -> void:
 		r.position + r.size, r.position + Vector2(0.0, r.size.y)]
 	for corner in corners:
 		draw_rect(Rect2(corner - Vector2(5.0, 5.0), Vector2(10.0, 10.0)), ThemeProvider.COLOR_VERTEX_HOVER, true)
+
+
+## ReferenceTool's pending crop selection: dims the whole placement, then redraws just the selected
+## sub-region of the texture (via its UV) at full opacity inside an outlined rect, so it reads as a
+## live "here's what would remain" preview.
+func _draw_crop_preview() -> void:
+	if not _crop_preview:
+		return
+	var ref := _doc.reference
+	if ref.is_empty() or ref.texture == null:
+		return
+	var unit := _base_cell_px * _zoom
+	var full_r := Rect2(_pan + ref.rect.position * unit, ref.rect.size * unit)
+	draw_rect(full_r, Color(0.0, 0.0, 0.0, 0.55), true)
+	var crop_r := Rect2(_pan + _crop_rect.position * unit, _crop_rect.size * unit)
+	if ref.rect.size.x > 0.0 and ref.rect.size.y > 0.0:
+		var frac_pos := (_crop_rect.position - ref.rect.position) / ref.rect.size
+		var frac_size := _crop_rect.size / ref.rect.size
+		var tex_size := Vector2(ref.texture.get_size())
+		var src := Rect2(frac_pos * tex_size, frac_size * tex_size)
+		draw_texture_rect_region(ref.texture, crop_r, src, Color(1.0, 1.0, 1.0, ref.opacity))
+	draw_rect(crop_r, ThemeProvider.COLOR_VERTEX_HOVER, false, 2.0)
 
 
 ## The 8 wrapped tile copies (faint), drawn behind the real art so the tile-edge seams are visible.
