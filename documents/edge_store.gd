@@ -102,6 +102,12 @@ func set_name(id: int, new_name: String) -> void:
 		e.name = new_name
 
 
+func set_group_id(id: int, group_id: int) -> void:
+	var e := get_edge(id)
+	if e != null:
+		e.group_id = group_id
+
+
 func size() -> int:
 	return _edges.size()
 

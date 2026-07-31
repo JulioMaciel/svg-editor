@@ -15,6 +15,9 @@ extends RefCounted
 enum Id { EDIT, ADD, PAINT, GRADIENT, PATTERN, REFERENCE, LINE, MIRROR_REGION, DUP_SCALE, DUP_SCALE_FREE }
 
 signal changed
+## Shift+left-click landed on a standalone line's edge -- see _on_pressed. The shell opens the
+## whole-line raw-stroke editor (LineToolController) instead of the click reaching any tool.
+signal line_whole_edit_requested(edge_ids: Array[int])
 
 var _ctx: ToolContext
 var _edit: EditTool
@@ -164,7 +167,21 @@ func _on_shape_added() -> void:
 	set_edit_mode(EditTool.Mode.VERTEX)
 
 
+## Clicking empty canvas deselects, same as Esc's step 2 -- checked here (not per-tool) so it
+## covers every tool AND the no-tool-active state, not just EditTool's own mode-scoped clear.
+## Shift+left-click on a standalone line's edge is a separate tool-independent gesture (mirrors
+## middle-click's routing in the shell) -- it never reaches the active tool at all, same as clicking
+## empty space doesn't reach EditTool's own additive-click handling below this check.
 func _on_pressed(cell: Vector2i, additive: bool) -> void:
+	if additive and _ctx.canvas != null:
+		var hit := _ctx.canvas.pick_at_cursor()
+		if hit["kind"] == SelectionModel.Kind.EDGE and TopologyOps.is_standalone_edge(_ctx.doc, hit["id"]):
+			line_whole_edit_requested.emit(TopologyOps.standalone_chain_containing(_ctx.doc, hit["id"]))
+			return
+	if not additive and not _ctx.selection.is_empty() and _ctx.canvas != null:
+		var hit := _ctx.canvas.pick_at_cursor()
+		if hit["kind"] == Picker.NONE:
+			_ctx.selection.clear()
 	if _active != null:
 		_active.on_pressed(cell, additive)
 

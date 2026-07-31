@@ -2,18 +2,22 @@ class_name ColorEditPopup
 extends PopupPanel
 ## A color editor popup with live preview + explicit confirm/cancel, used to recolor the selection
 ## (`edit`), edit a named border style's color/width/hand-drawn/dash/cap/join/multi-line look
-## (`edit_border`), or edit a single gradient stop's color (`edit`, reused as-is — the shell seeds it
-## with that stop's color and routes the result to a GradientEditSession instead of RecolorSession;
-## see PaintTool's on-canvas stop editing, which owns add/remove/move — this popup only ever picks
-## one RGBA color).
+## (`edit_border`), edit one standalone line's raw stroke fields with no style-library link
+## (`edit_segment` — same controls as `edit_border` minus the name field/Delete button, since a raw
+## segment isn't a named library entry; backs LineToolController's middle-click segment / shift+click
+## whole-line editors, see CLAUDE.md "Line groups"), or edit a single gradient stop's color (`edit`,
+## reused as-is — the shell seeds it with that stop's color and routes the result to a
+## GradientEditSession instead of RecolorSession; see PaintTool's on-canvas stop editing, which owns
+## add/remove/move — this popup only ever picks one RGBA color).
 ## Dragging the picker emits `color_previewed`; dragging the width spinbox emits `width_previewed`;
 ## dragging the roughness/bowing sliders or the passes spinbox emits `sketch_previewed`; picking a
 ## cap/join/dash-preset/line-count emits `cap_previewed`/`join_previewed`/`dash_previewed`/
 ## `lines_previewed` (the caller live-applies all of these, no undo). Clicking outside the
 ## popup or pressing Enter commits — `edit()` sessions emit `color_committed`, `edit_border()`
-## sessions emit `border_committed` instead; Esc cancels (`edit_cancelled` / `border_cancelled`, the
-## caller rolls back). Exactly one committed/cancelled signal fires per session, matching the mode
-## it was opened in. `edit_border()` mode also shows a "Delete style" button (`border_delete_requested`)
+## sessions emit `border_committed`, `edit_segment()` sessions emit `segment_committed` instead;
+## Esc cancels (`edit_cancelled` / `border_cancelled` / `segment_cancelled`, the caller rolls back).
+## Exactly one committed/cancelled signal fires per session, matching the mode it was opened in.
+## `edit_border()` mode also shows a "Delete style" button (`border_delete_requested`)
 ## — moved here off BordersPanel's row itself (see CLAUDE.md "Border styles"), since a real Button
 ## overlapping a hover-toggled row was a recurring Godot hover-recompute flicker/click bug.
 ## Solid opaque panel background comes from `ThemeProvider.make_theme()`'s shared `PopupPanel`
@@ -32,6 +36,9 @@ signal border_committed(name: String, c: Color, w: int, roughness: float, bowing
 	dash_length: float, dash_gap: float, cap: int, join: int, line_count: int, line_gap: float)
 signal border_cancelled
 signal border_delete_requested
+signal segment_committed(c: Color, w: int, roughness: float, bowing: float, passes: int,
+	dash_length: float, dash_gap: float, cap: int, join: int, line_count: int, line_gap: float)
+signal segment_cancelled
 
 enum { PENDING, CONFIRM, CANCEL, DELETE }
 
@@ -68,6 +75,7 @@ var _style_preview := _StylePreview.new()
 var _delete_btn := Button.new()
 var _result: int = PENDING
 var _border_mode := false
+var _segment_mode := false
 
 
 func _ready() -> void:
@@ -235,6 +243,7 @@ func _labeled_row(text: String, control: Control) -> Control:
 ## border-only fields). Also reused to edit a single gradient stop's color.
 func edit(start: Color, at: Vector2 = Vector2(-1, -1)) -> void:
 	_border_mode = false
+	_segment_mode = false
 	_name.visible = false
 	_delete_btn.visible = false
 	_width_row.visible = false
@@ -258,8 +267,36 @@ func edit_border(start_name: String, start_color: Color, start_width: int,
 		start_dash_length: float, start_dash_gap: float, start_cap: int, start_join: int,
 		start_line_count: int, start_line_gap: float, at: Vector2 = Vector2(-1, -1)) -> void:
 	_border_mode = true
+	_segment_mode = false
 	_name.visible = true
 	_delete_btn.visible = true
+	_name.text = start_name
+	_seed_style_controls(start_color, start_width, start_roughness, start_bowing, start_passes,
+		start_dash_length, start_dash_gap, start_cap, start_join, start_line_count, start_line_gap)
+	_popup_sized(at)
+
+
+## Opens the editor in raw-segment mode: same width/sketch/cap/join/dash/lines controls as
+## edit_border, minus the name field and Delete button (a raw standalone-line segment isn't a named
+## BorderStyle library entry) -- backs LineToolController's middle-click (one edge) / shift+click
+## (whole chain) editors.
+func edit_segment(start_color: Color, start_width: int, start_roughness: float, start_bowing: float,
+		start_passes: int, start_dash_length: float, start_dash_gap: float, start_cap: int,
+		start_join: int, start_line_count: int, start_line_gap: float, at: Vector2 = Vector2(-1, -1)) -> void:
+	_border_mode = false
+	_segment_mode = true
+	_name.visible = false
+	_delete_btn.visible = false
+	_seed_style_controls(start_color, start_width, start_roughness, start_bowing, start_passes,
+		start_dash_length, start_dash_gap, start_cap, start_join, start_line_count, start_line_gap)
+	_popup_sized(at)
+
+
+## Shared control-seeding for edit_border/edit_segment -- everything but the name field/Delete
+## button, which only edit_border shows.
+func _seed_style_controls(start_color: Color, start_width: int, start_roughness: float, start_bowing: float,
+		start_passes: int, start_dash_length: float, start_dash_gap: float, start_cap: int,
+		start_join: int, start_line_count: int, start_line_gap: float) -> void:
 	_width_row.visible = true
 	_sketch_box.visible = true
 	_cap_row.visible = true
@@ -268,7 +305,6 @@ func edit_border(start_name: String, start_color: Color, start_width: int,
 	_lines_row.visible = true
 	_style_preview.visible = true
 	_result = PENDING
-	_name.text = start_name
 	_picker.color = start_color
 	_width.set_value_no_signal(start_width)
 	_roughness.set_value_no_signal(start_roughness)
@@ -289,7 +325,6 @@ func edit_border(start_name: String, start_color: Color, start_width: int,
 	_line_gap.set_value_no_signal(start_line_gap)
 	_line_gap_row.visible = start_line_count > 1
 	_sync_preview()
-	_popup_sized(at)
 
 
 func _popup_sized(at: Vector2) -> void:
@@ -388,7 +423,7 @@ func _current_join() -> int:
 ## together — a straight edge in this app never has an interior bend to show join on, so this
 ## widget draws one on demand) in sync with every control's current value.
 func _sync_preview() -> void:
-	if not _border_mode:
+	if not _border_mode and not _segment_mode:
 		return
 	_style_preview.color = _picker.color
 	_style_preview.width = int(_width.value)
@@ -434,6 +469,14 @@ func _on_hide() -> void:
 			border_cancelled.emit()
 		else:
 			border_committed.emit(_name.text, _picker.color, int(_width.value),
+				_roughness.value, _bowing.value, int(_passes.value),
+				_dash_length.value, _dash_gap.value, _current_cap(), _current_join(),
+				int(_line_count.value), _line_gap.value)
+	elif _segment_mode:
+		if r == CANCEL:
+			segment_cancelled.emit()
+		else:
+			segment_committed.emit(_picker.color, int(_width.value),
 				_roughness.value, _bowing.value, int(_passes.value),
 				_dash_length.value, _dash_gap.value, _current_cap(), _current_join(),
 				int(_line_count.value), _line_gap.value)

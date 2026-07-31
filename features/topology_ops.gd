@@ -1088,12 +1088,53 @@ static func boundary_edge_ids(doc: AssetDocument, face_id: int) -> Array[int]:
 	return out
 
 
+## Shape-kind tag for a layer_shapes() entry that's a Group of multiple standalone lines -- not a
+## SelectionModel.Kind (groups aren't SelectionModel-selectable entities), just a sibling constant
+## for UI dispatch. See CLAUDE.md "Line groups".
+const SHAPE_KIND_GROUP := 3
+
+
+## True if `edge_id` is a standalone line edge -- not part of any face's boundary in its layer.
+## Backs the Lines-only scoping of segment (middle-click) / whole-line (shift+click) editing, and
+## the shift-click "belongs to a standalone line, not a shape" gate in ToolController.
+static func is_standalone_edge(doc: AssetDocument, edge_id: int) -> bool:
+	var e := doc.edges.get_edge(edge_id)
+	if e == null:
+		return false
+	for fid in doc.faces.ids_in_layer(e.layer):
+		if boundary_edge_ids(doc, fid).has(edge_id):
+			return false
+	return true
+
+
+## The full standalone-line chain (BFS over shared vertices, same connectivity rule layer_shapes
+## uses) containing `edge_id` -- entry-pointed from one edge rather than requiring a pre-scanned
+## layer pool, unlike the private _standalone_chain/layer_shapes path. Empty if `edge_id` doesn't
+## exist or isn't standalone (see is_standalone_edge).
+static func standalone_chain_containing(doc: AssetDocument, edge_id: int) -> Array[int]:
+	var e := doc.edges.get_edge(edge_id)
+	if e == null or not is_standalone_edge(doc, edge_id):
+		return []
+	var pool: Array[int] = []
+	for eid in doc.edges.ids_in_layer(e.layer):
+		if is_standalone_edge(doc, eid):
+			pool.append(eid)
+	var visited: Dictionary[int, bool] = {}
+	return _standalone_chain(doc, pool, edge_id, visited)
+
+
 ## One entry per "shape" in `layer_id`: every face in the layer (paint order via ids_in_layer) with
 ## its own boundary edges, then every standalone edge NOT covered by any face boundary, grouped into
 ## connected chains by shared vertex (so a multi-segment line is one entry). Each entry:
 ## {"kind": SelectionModel.Kind.FACE|EDGE, "seed_id": int, "edge_ids": Array[int]}. seed_id feeds
 ## straight into connected_component to reproduce Shape mode's click-select exactly. Backs the
 ## Layers panel's expandable shape rows.
+##
+## A standalone chain whose edges carry a `group_id` (see EdgeData, GroupStore) is NOT emitted as
+## its own top-level EDGE entry -- instead, the first time any of that group's member chains is
+## encountered in z-order, one {"kind": SHAPE_KIND_GROUP, "seed_id": group_id, "member_shapes":
+## Array[Dictionary]} entry is emitted at that position, and every later member chain is nested into
+## its "member_shapes" instead of appearing again at the top level.
 static func layer_shapes(doc: AssetDocument, layer_id: int) -> Array[Dictionary]:
 	var shapes: Array[Dictionary] = []
 	var covered: Dictionary[int, bool] = {}
@@ -1107,11 +1148,22 @@ static func layer_shapes(doc: AssetDocument, layer_id: int) -> Array[Dictionary]
 		if not covered.has(eid):
 			standalone.append(eid)
 	var visited: Dictionary[int, bool] = {}
+	var group_shapes: Dictionary[int, Dictionary] = {}  # group_id -> its already-appended GROUP entry
 	for eid in standalone:
 		if visited.has(eid):
 			continue
 		var chain := _standalone_chain(doc, standalone, eid, visited)
-		shapes.append({"kind": SelectionModel.Kind.EDGE, "seed_id": chain[0], "edge_ids": chain})
+		var chain_shape := {"kind": SelectionModel.Kind.EDGE, "seed_id": chain[0], "edge_ids": chain}
+		var seed_edge := doc.edges.get_edge(chain[0])
+		var gid := seed_edge.group_id if seed_edge != null else -1
+		if gid == -1:
+			shapes.append(chain_shape)
+		elif group_shapes.has(gid):
+			(group_shapes[gid]["member_shapes"] as Array).append(chain_shape)
+		else:
+			var group_shape := {"kind": SHAPE_KIND_GROUP, "seed_id": gid, "member_shapes": [chain_shape]}
+			group_shapes[gid] = group_shape
+			shapes.append(group_shape)
 	return shapes
 
 
@@ -1180,6 +1232,61 @@ static func _shape_edge_ids(doc: AssetDocument, seed_id: int) -> Array[int]:
 				out.append(int(eid))
 			return out
 	return []
+
+
+## Groups `member_seed_ids` (each an EDGE-kind shape's seed edge id, per layer_shapes) into one new
+## Group on `layer_id`. Refuses (-1, no-op) if fewer than 2 members, any member isn't a standalone
+## line, or any member's edge lives on a different layer -- a Group is layer-scoped, same as a
+## shape. Returns the new group id.
+static func create_group(doc: AssetDocument, layer_id: int, member_seed_ids: Array[int], name: String) -> int:
+	if member_seed_ids.size() < 2:
+		return -1
+	var chains: Array = []
+	for seed_id in member_seed_ids:
+		var e := doc.edges.get_edge(seed_id)
+		if e == null or e.layer != layer_id or not is_standalone_edge(doc, seed_id):
+			return -1
+		chains.append(standalone_chain_containing(doc, seed_id))
+	var gid := doc.groups.add(name, layer_id)
+	for chain in chains:
+		for eid in chain:
+			doc.edges.set_group_id(eid, gid)
+	return gid
+
+
+## Ungroups `group_id` -- every member edge's group_id resets to -1 (the lines themselves are left
+## untouched, same as any other Layers-panel "shape" row), and the GroupData is removed.
+static func ungroup(doc: AssetDocument, group_id: int) -> void:
+	for eid in doc.edges.ids():
+		var e := doc.edges.get_edge(eid)
+		if e.group_id == group_id:
+			doc.edges.set_group_id(eid, -1)
+	doc.groups.remove(group_id)
+
+
+static func set_group_name(doc: AssetDocument, group_id: int, new_name: String) -> void:
+	doc.groups.rename(group_id, new_name)
+
+
+## Cascades hidden to every member edge, same shape as set_shape_hidden's EDGE-kind branch.
+static func set_group_hidden(doc: AssetDocument, group_id: int, hidden: bool) -> void:
+	for eid in doc.edges.ids():
+		var e := doc.edges.get_edge(eid)
+		if e.group_id == group_id:
+			doc.edges.set_hidden(eid, hidden)
+
+
+## True if every member edge of `group_id` is hidden (false for an empty/nonexistent group) -- the
+## Layers panel's Group row eye-icon state is derived from this, not separately stored.
+static func is_group_hidden(doc: AssetDocument, group_id: int) -> bool:
+	var any := false
+	for eid in doc.edges.ids():
+		var e := doc.edges.get_edge(eid)
+		if e.group_id == group_id:
+			any = true
+			if not e.hidden:
+				return false
+	return any
 
 
 ## Drag-and-drop reorder of a Layers panel shape row, dropped before/after `target_seed_id` within

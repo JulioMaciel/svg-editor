@@ -118,9 +118,10 @@ func test_deactivate_commits_in_progress_chain() -> void:
 	assert_eq(doc.edges.size(), 1)
 
 
-## New line edges link the active border style and take its resolved color/width, same as
-## AddShapeTool's shapes.
-func test_finish_links_active_border_style_to_edges() -> void:
+## New lines always start solid black, 1px, unlinked -- the tool's own fixed default, regardless of
+## whatever the shared paint color / active border style currently is (per-segment/whole-line
+## styling happens afterward via middle-click/shift+click, not at draw time).
+func test_finish_uses_fixed_black_1px_default_regardless_of_ctx() -> void:
 	var s := _setup()
 	var line: LineTool = s["line"]
 	var doc: AssetDocument = s["doc"]
@@ -133,6 +134,6 @@ func test_finish_links_active_border_style_to_edges() -> void:
 	line.confirm()
 	for eid in doc.edges.ids():
 		var e := doc.edges.get_edge(eid)
-		assert_eq(e.style, 7)
-		assert_eq(e.stroke, Color.GREEN)
-		assert_eq(e.width, 5)
+		assert_eq(e.style, -1)
+		assert_eq(e.stroke, Color.BLACK)
+		assert_eq(e.width, 1)

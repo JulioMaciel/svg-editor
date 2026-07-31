@@ -5,6 +5,46 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-31 (5) — Line tool: fixed default style, per-segment/whole-line editing, Groups
+
+Three additions on top of the pre-existing click-chain open-polyline Line tool (drawing without
+closing into a shape already worked, unchanged). `LineTool._finish()` now always passes
+`Color.BLACK`/width `1` into `add_open_polyline` instead of the shared `ctx.stroke_color`/`width`/
+`border_style` — every new line starts solid black/1px/unlinked regardless of whatever color/style
+is active elsewhere; `test_finish_links_active_border_style_to_edges` was replaced with
+`test_finish_uses_fixed_black_1px_default_regardless_of_ctx`.
+
+New `TopologyOps.is_standalone_edge`/`standalone_chain_containing` generalize the private
+`_standalone_chain`/`layer_shapes` machinery so an edge/its whole chain can be identified from
+outside the Layers panel. Middle-click on a standalone (unlinked) line edge now opens a full
+width/cap/join/dash/color editor scoped to just that edge (new `RawStrokeEditSession` — mirrors
+`RecolorSession`/`BorderApplySession`'s snapshot/preview/commit/cancel shape but writes literal
+`EdgeData` fields directly, never linking a `BorderStyle`; new `ColorEditPopup.edit_segment` mode —
+same controls as `edit_border` minus name/Delete, resolving to `segment_committed`/
+`segment_cancelled`; new `LineToolController` coordinator owning its own popup+session instance,
+mirroring `BorderStylesController`'s "own popup" pattern) — a shape's own unlinked boundary edge
+keeps the older color-only popup, and a `style`-linked edge still opens the shared `BorderStyle`
+editor as before. Shift+left-click a standalone edge instead edits every segment in its whole
+connected chain at once: `ToolController._on_pressed` gained a check ahead of its existing empty-
+space-deselect logic — an additive (shift) click hitting a standalone edge never reaches the active
+tool, emitting a new `line_whole_edit_requested(edge_ids)` signal instead (tool/mode-independent,
+same as middle-click already is); shift+click on a face's boundary edge is unaffected.
+
+Multiple standalone lines can now be grouped into a **Group** — a Layers-panel layer child sibling
+to a plain shape row. `EdgeData` gained `group_id: int = -1`; new `GroupData`/`GroupStore` (mirrors
+`LayerData`/`LayerStore`'s minimal CRUD shape, minus a `visible`/`order` field — a Group's
+visibility/position are both derived, not stored); `AssetDocument.groups: GroupStore`,
+`FORMAT_VERSION` → 30. `TopologyOps.create_group`/`ungroup`/`set_group_name`/`set_group_hidden`/
+`is_group_hidden` do the cascading; `layer_shapes` nests a grouped chain under one new
+`SHAPE_KIND_GROUP` entry instead of emitting it standalone. `LayersPanel` gained a local (UI-only)
+multi-select set on `_ShapeRow` (ctrl/shift-click, reusing `PanelRow`'s base `_is_active` field as
+the highlight), a right-click "Group" menu once ≥2 same-layer EDGE-kind rows are selected, and a new
+`_GroupRow` (chevron/eye/rename/"Ungroup", member rows indented one level deeper via `_ShapeRow
+.set_indent`). See `.claude/docs/LINE_GROUPS.md` for the full design and CLAUDE.md's "Line groups"
+standing decision.
+
+---
+
 ## 2026-07-31 (4) — Layers panel: shape rows gain eye toggle, rename, drag-reorder
 
 Shape rows (the "Shape 1"/"Shape 2" children under an expanded layer) were display + select/hover

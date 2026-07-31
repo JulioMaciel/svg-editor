@@ -113,6 +113,7 @@ var _preview_renderer: GamePreviewRenderer
 var _preview_crisp := false  # SDF-reconstructed crisp-edges pass toggle, see preview_crisp_cb
 var _tex_ws: TextureWorkspace  # owns the texture library/baker/graph-editing + both recipe docks
 var _border_ctl: BorderStylesController  # owns the border-style library/editing + the Borders dock
+var _line_ctl: LineToolController  # owns the middle-click segment / shift+click whole-line raw-stroke editors
 var _atlas_export: AtlasExportCoordinator  # owns the Atlas Export batch pipeline, run autonomously
 var _color_popup: ColorEditPopup
 var _tile_grid_popup: TileGridScalePopup
@@ -399,6 +400,11 @@ func _build_ui() -> void:
 	_layers.shape_visibility_set.connect(_on_shape_visibility_set)
 	_layers.shape_rename_requested.connect(_on_shape_rename_requested)
 	_layers.shape_reorder_requested.connect(_on_shape_reorder_requested)
+	_layers.group_requested.connect(_on_group_requested)
+	_layers.group_select_requested.connect(_on_group_select_requested)
+	_layers.group_visibility_set.connect(_on_group_visibility_set)
+	_layers.group_rename_requested.connect(_on_group_rename_requested)
+	_layers.ungroup_requested.connect(_on_ungroup_requested)
 	_filesystem.open_requested.connect(_do_open)
 	_filesystem.new_requested.connect(_new)
 	_filesystem.refresh_requested.connect(_refresh_filesystem)
@@ -762,10 +768,14 @@ func _setup_tools() -> void:
 	_recolor = RecolorSession.new(_ctx)
 	_gradient_edit = GradientEditSession.new(_ctx)
 	_border_ctl.setup(_ctx, _borders, self)
+	_line_ctl = LineToolController.new()
+	add_child(_line_ctl)
+	_line_ctl.setup(_ctx, self)
 	_tools = ToolController.new(_ctx)
 	_tools.connect_canvas(_canvas)
 	_tools.deactivate_all()  # no mode/tool active at boot -- canvas is pan/zoom-only until picked
 	_tools.changed.connect(_refresh_tool_ui)
+	_tools.line_whole_edit_requested.connect(_on_line_whole_edit_requested)
 	_tools.add_tool().shape_type_changed.connect(_on_add_shape_type_changed)
 	_tools.add_tool().set_shape_type(Settings.get_int(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_ADD_SHAPE, ShapeTypes.Type.SQUARE))
 	_tools.paint_tool().stop_color_edit_requested.connect(_on_stop_color_edit_requested)
@@ -1540,7 +1550,9 @@ func _paint_key(allow_double: bool) -> void:
 
 ## Middle-click on the canvas: opens the color popup for whatever's directly under the cursor,
 ## anchored at the click. An edge linked to a border style edits that style live (see
-## BorderStylesController.open_editor) -- editing it propagates to every edge sharing the style. A
+## BorderStylesController.open_editor) -- editing it propagates to every edge sharing the style. An
+## unlinked standalone-line edge opens the full raw-stroke segment editor (LineToolController) --
+## Lines only, a shape's own unlinked boundary edge keeps the plain color-only popup below. A
 ## gradient face's body/axis is left alone (its stops are handled by the branch above -- clicking
 ## its body would otherwise clear the gradient via FaceStore.set_fill). Anything else recolorable
 ## opens a plain single-entity RecolorSession; nothing under the cursor falls back to editing the
@@ -1568,12 +1580,24 @@ func _on_canvas_middle_clicked(at: Vector2) -> void:
 			_border_ctl.open_editor(e.style, at)
 			DebugLog.line("[border] edit style #%d (middle-click)" % e.style)
 			return
+		if e != null and TopologyOps.is_standalone_edge(_doc, eid):
+			_line_ctl.open_segment_editor(eid, at)
+			DebugLog.line("[line] edit segment e%d (middle-click)" % eid)
+			return
 		if _recolor.begin([], [eid]):
 			_color_popup.edit(_recolor.seed_color(), at)
 			DebugLog.line("[recolor] begin (edge e%d, middle-click)" % eid)
 		return
 	_color_bar.open_color_picker()
 	DebugLog.line("[paint] color picker (middle-click, nothing under cursor)")
+
+
+## Shift+left-click on a standalone line (ToolController._on_pressed intercepts it before any tool
+## sees the click) -- opens the whole-chain raw-stroke editor, anchored at the live cursor position
+## (the signal itself only carries edge ids, not a screen position, unlike middle_clicked).
+func _on_line_whole_edit_requested(edge_ids: Array[int]) -> void:
+	_line_ctl.open_whole_line_editor(edge_ids, _canvas.get_global_mouse_position())
+	DebugLog.line("[line] edit whole line (%d segments, shift+click)" % edge_ids.size())
 
 
 ## Right-click arrange menu (Bring to Front/Forward/Send Backward/to Back) -- only in Face/Shape
@@ -2015,6 +2039,53 @@ func _on_shape_reorder_requested(layer_id: int, kind: int, seed_id: int, target_
 	_ctx.end_change()
 	_refresh_layers()
 	_canvas.queue_redraw()
+
+
+## Layers panel "Group" (multi-selected line shape rows, right-click): groups them as one undo step.
+func _on_group_requested(layer_id: int, seed_ids: Array[int]) -> void:
+	_ctx.begin_change()
+	var gid := TopologyOps.create_group(_doc, layer_id, seed_ids, "")
+	_ctx.end_change()
+	if gid != -1:
+		DebugLog.line("[layers] grouped %d lines into group #%d" % [seed_ids.size(), gid])
+	_refresh_layers()
+
+
+## Layers panel Group row click: selects every member line's connected geometry at once, same
+## semantics as a plain shape row click (_on_layer_shape_select), just unioned over the whole group.
+func _on_group_select_requested(layer_id: int, seed_ids: Array[int]) -> void:
+	_set_active_layer(layer_id)
+	_selection.clear()
+	for seed_id in seed_ids:
+		var comp := TopologyOps.connected_component(_doc, SelectionModel.Kind.EDGE, seed_id)
+		for v in comp["vertices"]:
+			_selection.add(SelectionModel.Kind.VERTEX, int(v))
+		for e in comp["edges"]:
+			_selection.add(SelectionModel.Kind.EDGE, int(e))
+		for f in comp["faces"]:
+			_selection.add(SelectionModel.Kind.FACE, int(f))
+	_refresh_layers()
+
+
+## Group row eye toggle — cascades to every member line, live like a shape row's own toggle (no
+## undo step).
+func _on_group_visibility_set(group_id: int, visible: bool) -> void:
+	TopologyOps.set_group_hidden(_doc, group_id, not visible)
+	_doc.emit_changed()
+
+
+func _on_group_rename_requested(group_id: int, new_name: String) -> void:
+	if new_name.strip_edges().is_empty():
+		return
+	TopologyOps.set_group_name(_doc, group_id, new_name)
+	_refresh_layers()
+
+
+func _on_ungroup_requested(group_id: int) -> void:
+	_ctx.begin_change()
+	TopologyOps.ungroup(_doc, group_id)
+	_ctx.end_change()
+	_refresh_layers()
 
 
 func _on_layer_duplicate(id: int) -> void:

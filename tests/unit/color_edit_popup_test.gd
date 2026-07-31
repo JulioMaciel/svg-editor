@@ -3,7 +3,10 @@ extends "res://tests/framework/node_test_case.gd"
 ## color_committed, clicking outside (plain hide) -> color_committed; and relays picker changes as
 ## color_previewed. edit_border() sessions resolve to border_committed/border_cancelled instead,
 ## with width/sketch/dash/cap/join/lines fields alongside the color, plus a "Delete style" button
-## (border_delete_requested). (Actual popup rendering/input routing is exercised by running the EXE.)
+## (border_delete_requested). edit_segment() sessions resolve to segment_committed/segment_cancelled
+## instead -- same width/sketch/dash/cap/join/lines fields as edit_border, minus the name field and
+## Delete button (a raw standalone-line segment isn't a named BorderStyle library entry).
+## (Actual popup rendering/input routing is exercised by running the EXE.)
 
 
 func _key(code: int) -> InputEventKey:
@@ -15,6 +18,10 @@ func _key(code: int) -> InputEventKey:
 
 func _open_border(p: ColorEditPopup) -> void:
 	p.edit_border("Outline", Color.RED, 4, 0.0, 0.0, 1, 0.0, 0.0, StrokeRibbon.Cap.ROUND, StrokeRibbon.Join.ROUND, 1, 0.0)
+
+
+func _open_segment(p: ColorEditPopup) -> void:
+	p.edit_segment(Color.RED, 4, 0.0, 0.0, 1, 0.0, 0.0, StrokeRibbon.Cap.ROUND, StrokeRibbon.Join.ROUND, 1, 0.0)
 
 
 func test_esc_cancels() -> void:
@@ -224,3 +231,60 @@ func test_plain_edit_after_border_session_emits_color_committed_not_border() -> 
 	p._on_window_input(_key(KEY_ENTER))
 	assert_eq(color_got, [Color.BLUE] as Array[Color])
 	assert_false(border_got[0])
+
+
+func test_edit_segment_hides_name_field_and_delete_button() -> void:
+	var p := ColorEditPopup.new()
+	_mount(p)
+	_open_segment(p)
+	assert_false(p._name.visible)
+	assert_false(p._delete_btn.visible)
+
+
+func test_edit_segment_seeds_color_width_and_sketch_fields() -> void:
+	var p := ColorEditPopup.new()
+	_mount(p)
+	p.edit_segment(Color.GREEN, 3, 0.2, 0.1, 2, 5.0, 3.0, StrokeRibbon.Cap.SQUARE, StrokeRibbon.Join.BEVEL, 2, 4.0)
+	assert_eq(p.current(), Color.GREEN)
+	assert_eq(int(p._width.value), 3)
+	assert_eq(p._roughness.value, 0.2)
+	assert_eq(p._bowing.value, 0.1)
+	assert_eq(int(p._passes.value), 2)
+	assert_eq(p._dash_length.value, 5.0)
+	assert_eq(p._dash_gap.value, 3.0)
+	assert_true(p._cap_buttons[StrokeRibbon.Cap.SQUARE].button_pressed)
+	assert_true(p._join_buttons[StrokeRibbon.Join.BEVEL].button_pressed)
+
+
+func test_edit_segment_enter_commits_as_segment_committed_not_border_or_color() -> void:
+	var p := ColorEditPopup.new()
+	_mount(p)
+	var segment_got: Array = []
+	var border_got := [false]
+	var color_got := [false]
+	p.segment_committed.connect(func(c: Color, w: int, r: float, b: float, passes: int,
+			dash_length: float, dash_gap: float, cap: int, join: int, line_count: int, line_gap: float) -> void:
+		segment_got.append([c, w, r, b, passes, dash_length, dash_gap, cap, join, line_count, line_gap]))
+	p.border_committed.connect(func(_n: String, _c: Color, _w: int, _r: float, _b: float, _passes: int,
+			_dash_length: float, _dash_gap: float, _cap: int, _join: int, _line_count: int, _line_gap: float) -> void:
+		border_got[0] = true)
+	p.color_committed.connect(func(_c: Color) -> void: color_got[0] = true)
+	_open_segment(p)
+	p._on_window_input(_key(KEY_ENTER))
+	assert_eq(segment_got, [[Color.RED, 4, 0.0, 0.0, 1, 0.0, 0.0,
+		StrokeRibbon.Cap.ROUND, StrokeRibbon.Join.ROUND, 1, 0.0]])
+	assert_false(border_got[0])
+	assert_false(color_got[0])
+
+
+func test_edit_segment_esc_cancels_as_segment_cancelled() -> void:
+	var p := ColorEditPopup.new()
+	_mount(p)
+	var segment_cancelled := [false]
+	var edit_cancelled := [false]
+	p.segment_cancelled.connect(func() -> void: segment_cancelled[0] = true)
+	p.edit_cancelled.connect(func() -> void: edit_cancelled[0] = true)
+	_open_segment(p)
+	p._on_window_input(_key(KEY_ESCAPE))
+	assert_true(segment_cancelled[0])
+	assert_false(edit_cancelled[0])

@@ -21,6 +21,15 @@ func _right_click(pos: Vector2) -> InputEventMouseButton:
 	return mb
 
 
+func _ctrl_click(pos: Vector2) -> InputEventMouseButton:
+	var mb := InputEventMouseButton.new()
+	mb.button_index = MOUSE_BUTTON_LEFT
+	mb.pressed = true
+	mb.position = pos
+	mb.ctrl_pressed = true
+	return mb
+
+
 func test_refresh_builds_rows_top_first() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
@@ -548,3 +557,204 @@ func test_shape_row_unhover_emits_shape_hover_cleared() -> void:
 	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
 	shape_row.mouse_exited.emit()
 	assert_eq(got, [true])
+
+
+## --- Grouping (multi-select + Group/Ungroup context menu + _GroupRow) ------------------------
+
+func _two_lines_expanded(panel: LayersPanel) -> Dictionary:
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(2, 0)], id, Color.BLACK, 1)
+	TopologyOps.add_open_polyline(doc, [Vector2i(10, 10), Vector2i(12, 10)], id, Color.BLACK, 1)
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	return {"doc": doc, "id": id}
+
+
+func test_ctrl_click_shape_row_toggles_multi_select_without_selecting() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _two_lines_expanded(panel)
+	await _await_frames(1)
+	var got: Array = []
+	panel.shape_select_requested.connect(func(lid: int, kind: int, seed_id: int) -> void: got.append([lid, kind, seed_id]))
+	var row1: LayersPanel._ShapeRow = panel._list.get_child(1)
+	row1.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	row1._gui_input(_ctrl_click(Vector2(row1._name_x() + 5.0, 13.0)))
+	assert_eq(got, [])  # ctrl-click toggles multi-select, never selects on canvas
+	assert_eq(panel._selected_shape_keys.size(), 1)
+	await _await_frames(1)
+	row1 = panel._list.get_child(1)  # refreshed by the toggle
+	row1.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	row1._gui_input(_ctrl_click(Vector2(row1._name_x() + 5.0, 13.0)))
+	assert_eq(panel._selected_shape_keys.size(), 0)  # toggling again clears it
+
+
+func test_shape_row_right_click_single_selection_shows_no_group_menu() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	_two_lines_expanded(panel)
+	await _await_frames(1)
+	var row1: LayersPanel._ShapeRow = panel._list.get_child(1)
+	row1.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	row1._gui_input(_right_click(Vector2(row1._name_x() + 5.0, 13.0)))
+	assert_eq(panel._shape_popup.item_count, 0)  # only one row selected -- nothing to group
+
+
+func test_shape_row_right_click_two_same_layer_lines_emits_group_requested() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _two_lines_expanded(panel)
+	var id: int = s["id"]
+	await _await_frames(1)
+	var row1: LayersPanel._ShapeRow = panel._list.get_child(1)
+	row1.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	row1._gui_input(_ctrl_click(Vector2(row1._name_x() + 5.0, 13.0)))
+	await _await_frames(1)
+	assert_eq(panel._selected_shape_keys.size(), 1)
+	var row2: LayersPanel._ShapeRow = panel._list.get_child(2)
+	row2.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	row2._gui_input(_ctrl_click(Vector2(row2._name_x() + 5.0, 13.0)))
+	await _await_frames(1)
+	assert_eq(panel._selected_shape_keys.size(), 2)
+	row2 = panel._list.get_child(2)
+	row2.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	row2._gui_input(_right_click(Vector2(row2._name_x() + 5.0, 13.0)))
+	assert_eq(panel._shape_popup.item_count, 1)
+	assert_eq(panel._shape_popup.get_item_text(0), "Group")
+	var got: Array = []
+	panel.group_requested.connect(func(lid: int, seed_ids: Array[int]) -> void: got.append([lid, seed_ids]))
+	panel._on_shape_popup_action(0)
+	assert_eq(got.size(), 1)
+	assert_eq(got[0][0], id)
+	assert_size(got[0][1], 2)
+	assert_eq(panel._selected_shape_keys.size(), 0)  # cleared after grouping
+
+
+func test_shape_row_right_click_mismatched_kind_shows_no_group_menu() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, id, Color.RED, Color.BLACK, 2)
+	TopologyOps.add_open_polyline(doc, [Vector2i(20, 20), Vector2i(22, 20)], id, Color.BLACK, 1)
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	var face_row: LayersPanel._ShapeRow = panel._list.get_child(1)
+	face_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	face_row._gui_input(_ctrl_click(Vector2(face_row._name_x() + 5.0, 13.0)))
+	await _await_frames(1)
+	var edge_row: LayersPanel._ShapeRow = panel._list.get_child(2)
+	edge_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	edge_row._gui_input(_ctrl_click(Vector2(edge_row._name_x() + 5.0, 13.0)))
+	await _await_frames(1)
+	edge_row = panel._list.get_child(2)
+	edge_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	edge_row._gui_input(_right_click(Vector2(edge_row._name_x() + 5.0, 13.0)))
+	assert_eq(panel._shape_popup.item_count, 0)  # mixed FACE/EDGE selection -- no group op maps onto this
+
+
+func test_group_row_appears_and_expands_to_show_indented_members() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(2, 0)], id, Color.BLACK, 1)
+	TopologyOps.add_open_polyline(doc, [Vector2i(10, 10), Vector2i(12, 10)], id, Color.BLACK, 1)
+	var shapes := TopologyOps.layer_shapes(doc, id)
+	var seed_ids: Array[int] = [shapes[0]["seed_id"], shapes[1]["seed_id"]]
+	var gid := TopologyOps.create_group(doc, id, seed_ids, "Fence")
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	var group_row: LayersPanel._GroupRow = panel._list.get_child(1)
+	assert_eq(group_row.group_id, gid)
+	assert_eq(group_row._name, "Fence")
+	assert_eq(panel._list.get_child_count(), 2)  # collapsed -- members not shown yet
+	group_row.size = Vector2(200.0, LayersPanel._GroupRow.ROW_H)
+	group_row._gui_input(_click(Vector2(44.0, 13.0)))  # CHEVRON_X
+	await _await_frames(1)
+	assert_eq(panel._list.get_child_count(), 4)  # layer row + group row + 2 member rows
+	var member1: LayersPanel._ShapeRow = panel._list.get_child(2)
+	var member2: LayersPanel._ShapeRow = panel._list.get_child(3)
+	assert_gt(member1._indent, 0.0)
+	assert_gt(member2._indent, 0.0)
+
+
+func test_group_row_eye_click_emits_group_visibility_set() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(2, 0)], id, Color.BLACK, 1)
+	TopologyOps.add_open_polyline(doc, [Vector2i(10, 10), Vector2i(12, 10)], id, Color.BLACK, 1)
+	var shapes := TopologyOps.layer_shapes(doc, id)
+	var seed_ids: Array[int] = [shapes[0]["seed_id"], shapes[1]["seed_id"]]
+	var gid := TopologyOps.create_group(doc, id, seed_ids, "")
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	var got: Array = []
+	panel.group_visibility_set.connect(func(group_id: int, on: bool) -> void: got.append([group_id, on]))
+	var group_row: LayersPanel._GroupRow = panel._list.get_child(1)
+	group_row.size = Vector2(200.0, LayersPanel._GroupRow.ROW_H)
+	group_row._gui_input(_click(Vector2(20.0 + 8.0, 13.0)))  # EYE_X + EYE_W*0.5
+	assert_eq(got, [[gid, false]])  # was visible by default -> toggles off
+
+
+func test_group_row_rename_emits_group_rename_requested() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(2, 0)], id, Color.BLACK, 1)
+	TopologyOps.add_open_polyline(doc, [Vector2i(10, 10), Vector2i(12, 10)], id, Color.BLACK, 1)
+	var shapes := TopologyOps.layer_shapes(doc, id)
+	var seed_ids: Array[int] = [shapes[0]["seed_id"], shapes[1]["seed_id"]]
+	var gid := TopologyOps.create_group(doc, id, seed_ids, "")
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	var got: Array = []
+	panel.group_rename_requested.connect(func(group_id: int, new_name: String) -> void: got.append([group_id, new_name]))
+	var group_row: LayersPanel._GroupRow = panel._list.get_child(1)
+	group_row.begin_rename()
+	group_row._on_rename_submitted("Perimeter")
+	assert_eq(got, [[gid, "Perimeter"]])
+
+
+func test_group_row_right_click_ungroup_emits_ungroup_requested() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(2, 0)], id, Color.BLACK, 1)
+	TopologyOps.add_open_polyline(doc, [Vector2i(10, 10), Vector2i(12, 10)], id, Color.BLACK, 1)
+	var shapes := TopologyOps.layer_shapes(doc, id)
+	var seed_ids: Array[int] = [shapes[0]["seed_id"], shapes[1]["seed_id"]]
+	var gid := TopologyOps.create_group(doc, id, seed_ids, "")
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	var group_row: LayersPanel._GroupRow = panel._list.get_child(1)
+	group_row.size = Vector2(200.0, LayersPanel._GroupRow.ROW_H)
+	group_row._gui_input(_right_click(Vector2(60.0, 13.0)))
+	assert_eq(panel._shape_popup.item_count, 1)
+	assert_eq(panel._shape_popup.get_item_text(0), "Ungroup")
+	var got: Array[int] = []
+	panel.ungroup_requested.connect(func(group_id: int) -> void: got.append(group_id))
+	panel._on_shape_popup_action(0)
+	assert_eq(got, [gid])

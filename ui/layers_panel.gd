@@ -9,8 +9,16 @@ extends VBoxContainer
 ## shape) without touching the actual selection. Shape rows also get their own eye toggle (editor-
 ## only hide, see TopologyOps.set_shape_hidden), double-click rename, and drag-to-reorder scoped to
 ## same layer + kind (see TopologyOps.reorder_shape) — not trash-deletable, a shape is removed via
-## its geometry, not this row. Pure view — it emits intent signals and the shell mutates the
-## document, then calls refresh().
+## its geometry, not this row.
+##
+## Multiple standalone-line shape rows can be grouped into a Group (see TopologyOps.create_group,
+## GroupStore) — a layer child sibling to a shape row: ctrl/shift-click toggles a row into a local
+## (UI-only, not SelectionModel) multi-select set, right-click on a multi-selected set of ≥2 same-
+## layer EDGE-kind rows offers "Group"; a Group renders as its own expandable _GroupRow (eye/rename/
+## chevron listing its member _ShapeRows indented one level deeper), right-click offering "Ungroup".
+## See CLAUDE.md "Line groups".
+##
+## Pure view — it emits intent signals and the shell mutates the document, then calls refresh().
 
 signal add_requested
 signal delete_requested(id: int)
@@ -33,8 +41,14 @@ signal shape_hover_cleared
 signal shape_visibility_set(kind: int, seed_id: int, visible: bool)
 signal shape_rename_requested(kind: int, seed_id: int, new_name: String)
 signal shape_reorder_requested(layer_id: int, kind: int, seed_id: int, target_kind: int, target_seed_id: int, before: bool)
+signal group_requested(layer_id: int, seed_ids: Array[int])
+signal group_select_requested(layer_id: int, seed_ids: Array[int])
+signal group_visibility_set(group_id: int, visible: bool)
+signal group_rename_requested(group_id: int, new_name: String)
+signal ungroup_requested(group_id: int)
 
 enum _MenuId { SELECT_ALL, DUPLICATE, COPY, MERGE_DOWN, MOVE_SELECTION, OPACITY, COLOR_TAG, CLEAR_TAG }
+enum _ShapePopupMode { GROUP_LINES, UNGROUP }
 
 var _list := VBoxContainer.new()
 var _active_id := -1
@@ -44,6 +58,11 @@ var _ctx_row: _Row
 var _ctx_pos: Vector2
 var _doc: AssetDocument
 var _expanded: Dictionary = {}  # layer id -> true, in-memory only, not persisted
+var _group_expanded: Dictionary = {}  # group id -> true, in-memory only, not persisted
+var _selected_shape_keys: Dictionary = {}  # "layer:kind:seed" -> {"layer_id","kind","seed_id"}, UI-only multi-select for grouping
+var _shape_popup: PopupMenu
+var _shape_popup_mode := _ShapePopupMode.GROUP_LINES
+var _ctx_group_id := -1
 
 
 func _ready() -> void:
@@ -66,6 +85,10 @@ func _ready() -> void:
 	_popup.id_pressed.connect(_on_popup_action)
 	add_child(_popup)
 
+	_shape_popup = PopupMenu.new()
+	_shape_popup.id_pressed.connect(_on_shape_popup_action)
+	add_child(_shape_popup)
+
 
 ## Rebuilds the list from `doc`, highlighting `active_id`. Rows are top-first (top z at the top).
 func refresh(doc: AssetDocument, active_id: int) -> void:
@@ -84,8 +107,20 @@ func refresh(doc: AssetDocument, active_id: int) -> void:
 		var expanded: bool = _expanded.get(layer_id, false)
 		_list.add_child(_make_row(layer_id, l, layer_id == active_id, not shapes.is_empty(), expanded))
 		if expanded:
-			for i in shapes.size():
-				_list.add_child(_make_shape_row(layer_id, shapes[i], i + 1))
+			var index := 0
+			for shape in shapes:
+				index += 1
+				if int(shape["kind"]) == TopologyOps.SHAPE_KIND_GROUP:
+					var group_id: int = shape["seed_id"]
+					_list.add_child(_make_group_row(layer_id, shape))
+					if _group_expanded.get(group_id, false):
+						var member_shapes: Array = shape["member_shapes"]
+						var member_index := 0
+						for member in member_shapes:
+							member_index += 1
+							_list.add_child(_make_shape_row(layer_id, member, member_index, _GROUP_MEMBER_INDENT))
+				else:
+					_list.add_child(_make_shape_row(layer_id, shape, index))
 
 
 func _make_row(layer_id: int, l: LayerData, is_active: bool, has_shapes: bool, expanded: bool) -> _Row:
@@ -102,7 +137,7 @@ func _make_row(layer_id: int, l: LayerData, is_active: bool, has_shapes: bool, e
 	return row
 
 
-func _make_shape_row(layer_id: int, shape: Dictionary, index: int) -> _ShapeRow:
+func _make_shape_row(layer_id: int, shape: Dictionary, index: int, indent: float = 0.0) -> _ShapeRow:
 	var kind: int = shape["kind"]
 	var seed_id: int = shape["seed_id"]
 	var custom_name := ""
@@ -117,13 +152,104 @@ func _make_shape_row(layer_id: int, shape: Dictionary, index: int) -> _ShapeRow:
 		hidden = e.hidden
 	var row := _ShapeRow.new()
 	row.setup(layer_id, kind, seed_id, custom_name if not custom_name.is_empty() else "Shape %d" % index, hidden)
-	row.pressed.connect(func() -> void: shape_select_requested.emit(layer_id, kind, seed_id))
+	row.set_indent(indent)
+	row.set_multi_selected(_selected_shape_keys.has(_shape_key(layer_id, kind, seed_id)))
+	row.pressed.connect(func() -> void:
+		_selected_shape_keys.clear()
+		shape_select_requested.emit(layer_id, kind, seed_id))
 	row.hover_entered.connect(func() -> void: shape_hover_requested.emit(kind, seed_id))
 	row.hover_exited.connect(func() -> void: shape_hover_cleared.emit())
 	row.toggled_visible.connect(func(on: bool) -> void: shape_visibility_set.emit(kind, seed_id, on))
 	row.rename_committed.connect(func(t: String) -> void: shape_rename_requested.emit(kind, seed_id, t))
 	row.reorder_drop.connect(_on_shape_row_drop)
+	row.multi_toggle_requested.connect(func() -> void: _on_shape_multi_toggle(layer_id, kind, seed_id))
+	row.context_requested.connect(func(screen_pos: Vector2) -> void: _on_shape_context(layer_id, kind, seed_id, screen_pos))
 	return row
+
+
+## Group entries never nest (a Group's members are always plain EDGE-kind standalone lines, never
+## another Group) — member rows are indented one level deeper than a bare shape row.
+const _GROUP_MEMBER_INDENT := 18.0
+
+
+func _make_group_row(layer_id: int, shape: Dictionary) -> _GroupRow:
+	var group_id: int = shape["seed_id"]
+	var member_shapes: Array = shape["member_shapes"]
+	var g := _doc.groups.get_group(group_id)
+	var display := g.name if g != null and not g.name.is_empty() else "Group"
+	var hidden := TopologyOps.is_group_hidden(_doc, group_id)
+	var expanded: bool = _group_expanded.get(group_id, false)
+	var row := _GroupRow.new()
+	row.setup(layer_id, group_id, display, hidden, expanded)
+	var seed_ids: Array[int] = []
+	for member in member_shapes:
+		seed_ids.append(int(member["seed_id"]))
+	row.pressed.connect(func() -> void: group_select_requested.emit(layer_id, seed_ids))
+	row.toggled_visible.connect(func(on: bool) -> void: group_visibility_set.emit(group_id, on))
+	row.rename_committed.connect(func(t: String) -> void: group_rename_requested.emit(group_id, t))
+	row.chevron_toggled.connect(func() -> void: _toggle_group_expanded(group_id))
+	row.context_requested.connect(func(screen_pos: Vector2) -> void: _on_group_context(group_id, screen_pos))
+	return row
+
+
+func _shape_key(layer_id: int, kind: int, seed_id: int) -> String:
+	return "%d:%d:%d" % [layer_id, kind, seed_id]
+
+
+func _on_shape_multi_toggle(layer_id: int, kind: int, seed_id: int) -> void:
+	var key := _shape_key(layer_id, kind, seed_id)
+	if _selected_shape_keys.has(key):
+		_selected_shape_keys.erase(key)
+	else:
+		_selected_shape_keys[key] = {"layer_id": layer_id, "kind": kind, "seed_id": seed_id}
+	refresh(_doc, _active_id)
+
+
+## Right-click on a shape row: if it isn't already part of the multi-select, right-clicking it
+## replaces the multi-select with just this row (mirrors common "right-click selects first" UX).
+## Only offers "Group" when the (possibly just-replaced) multi-select is ≥2 rows, all EDGE-kind, all
+## on this same layer — otherwise there's nothing shape-specific to show, so no menu pops at all.
+func _on_shape_context(layer_id: int, kind: int, seed_id: int, screen_pos: Vector2) -> void:
+	var key := _shape_key(layer_id, kind, seed_id)
+	if not _selected_shape_keys.has(key):
+		_selected_shape_keys.clear()
+		_selected_shape_keys[key] = {"layer_id": layer_id, "kind": kind, "seed_id": seed_id}
+		refresh(_doc, _active_id)
+	if _selected_shape_keys.size() < 2:
+		return
+	for k in _selected_shape_keys:
+		var d: Dictionary = _selected_shape_keys[k]
+		if int(d["kind"]) != SelectionModel.Kind.EDGE or int(d["layer_id"]) != layer_id:
+			return
+	_shape_popup_mode = _ShapePopupMode.GROUP_LINES
+	_shape_popup.clear()
+	_shape_popup.add_item("Group", 0)
+	_shape_popup.position = Vector2i(screen_pos)
+	_shape_popup.popup()
+
+
+func _on_group_context(group_id: int, screen_pos: Vector2) -> void:
+	_ctx_group_id = group_id
+	_shape_popup_mode = _ShapePopupMode.UNGROUP
+	_shape_popup.clear()
+	_shape_popup.add_item("Ungroup", 0)
+	_shape_popup.position = Vector2i(screen_pos)
+	_shape_popup.popup()
+
+
+func _on_shape_popup_action(_id: int) -> void:
+	match _shape_popup_mode:
+		_ShapePopupMode.GROUP_LINES:
+			var seed_ids: Array[int] = []
+			var lid := -1
+			for k in _selected_shape_keys:
+				var d: Dictionary = _selected_shape_keys[k]
+				seed_ids.append(int(d["seed_id"]))
+				lid = int(d["layer_id"])
+			_selected_shape_keys.clear()
+			group_requested.emit(lid, seed_ids)
+		_ShapePopupMode.UNGROUP:
+			ungroup_requested.emit(_ctx_group_id)
 
 
 func _on_shape_row_drop(dragged_layer_id: int, dragged_kind: int, dragged_seed_id: int, target_layer_id: int, target_kind: int, target_seed_id: int, before: bool) -> void:
@@ -137,6 +263,14 @@ func _toggle_expanded(layer_id: int) -> void:
 		_expanded.erase(layer_id)
 	else:
 		_expanded[layer_id] = true
+	refresh(_doc, _active_id)
+
+
+func _toggle_group_expanded(group_id: int) -> void:
+	if _group_expanded.get(group_id, false):
+		_group_expanded.erase(group_id)
+	else:
+		_group_expanded[group_id] = true
 	refresh(_doc, _active_id)
 
 
@@ -385,17 +519,23 @@ class _Row extends PanelRow:
 		reorder_drop.emit(int((data as Dictionary)["layer_row_id"]), layer_id, before)
 
 
-## One shape child row under an expanded layer row: eye toggle + name, indented just past the layer
-## row's own eye/lock glyphs (not aligned under NAME_X -- a shallow indent reads as "nested under
-## this layer" without the row wandering far right). Renameable (double-click, same PanelRow inline
-## LineEdit as a layer row) and drag-to-reorder within its own layer + kind (see
-## TopologyOps.reorder_shape -- cross-kind has no visual effect, so drops onto a different-kind row
-## are rejected outright). Not trash-deletable -- a shape is deleted via its geometry, not this row.
+## One shape child row under an expanded layer row (or an expanded Group row, one indent level
+## deeper — see `_indent`): eye toggle + name, indented just past the layer row's own eye/lock
+## glyphs (not aligned under NAME_X -- a shallow indent reads as "nested under this layer" without
+## the row wandering far right). Renameable (double-click, same PanelRow inline LineEdit as a layer
+## row) and drag-to-reorder within its own layer + kind (see TopologyOps.reorder_shape -- cross-kind
+## has no visual effect, so drops onto a different-kind row are rejected outright). Not trash-
+## deletable -- a shape is deleted via its geometry, not this row. Ctrl/shift-click toggles this row
+## into LayersPanel's local multi-select set (for grouping, see `_is_active` reused as the "multi-
+## selected" highlight) instead of selecting on canvas; right-click offers "Group" once ≥2 rows are
+## multi-selected (see LayersPanel._on_shape_context).
 class _ShapeRow extends PanelRow:
 	signal pressed
 	signal hover_entered
 	signal hover_exited
 	signal toggled_visible(on: bool)
+	signal context_requested(screen_pos: Vector2)
+	signal multi_toggle_requested
 	## dragged_layer_id/kind/seed_id describe the row that was picked up; target_kind/seed_id are
 	## this row's own -- LayersPanel resolves `before` into an actual reorder from these.
 	signal reorder_drop(dragged_layer_id: int, dragged_kind: int, dragged_seed_id: int, target_layer_id: int, target_kind: int, target_seed_id: int, before: bool)
@@ -410,6 +550,7 @@ class _ShapeRow extends PanelRow:
 	var seed_id := -1
 	var _visible_on := true
 	var _drag_marker := DROP_NONE
+	var _indent := 0.0
 
 
 	func setup(p_layer_id: int, p_kind: int, p_seed_id: int, p_name: String, hidden: bool) -> void:
@@ -420,8 +561,23 @@ class _ShapeRow extends PanelRow:
 		_visible_on = not hidden
 
 
+	## Extra indent (px) for a row nested one level deeper than usual (a Group's member lines).
+	func set_indent(v: float) -> void:
+		_indent = v
+
+
+	## Repurposes the base PanelRow "active" highlight (unused by a bare shape row otherwise) to mean
+	## "part of LayersPanel's current multi-select" here.
+	func set_multi_selected(v: bool) -> void:
+		_is_active = v
+
+
+	func _eye_x() -> float:
+		return EYE_X + _indent
+
+
 	func _name_x() -> float:
-		return NAME_X
+		return NAME_X + _indent
 
 
 	func _font_size() -> int:
@@ -445,10 +601,10 @@ class _ShapeRow extends PanelRow:
 
 
 	func _draw_content(mid_y: float) -> void:
-		_draw_eye(Vector2(EYE_X + EYE_W * 0.5, mid_y), 6.0)
+		_draw_eye(Vector2(_eye_x() + EYE_W * 0.5, mid_y), 6.0)
 		if _drag_marker != DROP_NONE:
 			var y := 0.0 if _drag_marker == DROP_BEFORE else size.y - 2.0
-			draw_rect(Rect2(NAME_X - 4.0, y, size.x - NAME_X, 2.0), ThemeProvider.COLOR_ACCENT, true)
+			draw_rect(Rect2(_name_x() - 4.0, y, size.x - _name_x(), 2.0), ThemeProvider.COLOR_ACCENT, true)
 
 
 	## Same shape as _Row._draw_eye (copied, not shared -- these are separate nested classes; see
@@ -468,16 +624,22 @@ class _ShapeRow extends PanelRow:
 
 
 	func _eye_rect() -> Rect2:
-		return Rect2(EYE_X, 0.0, EYE_W, size.y)
+		return Rect2(_eye_x(), 0.0, EYE_W, size.y)
 
 
 	func _pre_input(mb: InputEventMouseButton) -> bool:
+		if mb.button_index == MOUSE_BUTTON_RIGHT:
+			context_requested.emit(get_screen_position() + mb.position)
+			return true
 		if mb.button_index != MOUSE_BUTTON_LEFT:
 			return false
 		if _eye_rect().has_point(mb.position):
 			_visible_on = not _visible_on
 			toggled_visible.emit(_visible_on)
 			queue_redraw()
+			return true
+		if mb.ctrl_pressed or mb.shift_pressed:
+			multi_toggle_requested.emit()
 			return true
 		return false
 
@@ -492,7 +654,7 @@ class _ShapeRow extends PanelRow:
 
 
 	func _get_drag_data(at_position: Vector2) -> Variant:
-		if at_position.x < NAME_X:
+		if at_position.x < _name_x():
 			return null  # dragging from the eye glyph shouldn't start a reorder
 		var preview := Label.new()
 		preview.text = _name
@@ -520,3 +682,110 @@ class _ShapeRow extends PanelRow:
 		_drag_marker = DROP_NONE
 		queue_redraw()
 		reorder_drop.emit(int(d["layer_id"]), int(d["kind"]), int(d["seed_id"]), layer_id, kind, seed_id, before)
+
+
+## One Group row -- a layer child sibling to a shape row, grouping multiple standalone-line shapes
+## (see TopologyOps.create_group). Chevron expands to list its member _ShapeRows (one indent level
+## deeper, see LayersPanel._GROUP_MEMBER_INDENT); eye toggle cascades hidden to every member line
+## (TopologyOps.set_group_hidden); renameable like any other row; not trash-deletable -- "Ungroup"
+## (right-click) is the only way to dissolve it, and leaves the member lines untouched.
+class _GroupRow extends PanelRow:
+	signal pressed
+	signal toggled_visible(on: bool)
+	signal chevron_toggled
+	signal context_requested(screen_pos: Vector2)
+
+	const EYE_X := 20.0
+	const EYE_W := 16.0
+	const CHEVRON_X := 44.0
+	const CHEVRON_W := 14.0
+	const NAME_X := 62.0
+
+	var layer_id := -1
+	var group_id := -1
+	var _visible_on := true
+	var _expanded := false
+
+
+	func setup(p_layer_id: int, p_group_id: int, p_name: String, hidden: bool, expanded: bool) -> void:
+		layer_id = p_layer_id
+		group_id = p_group_id
+		_name = p_name
+		_visible_on = not hidden
+		_expanded = expanded
+
+
+	func _name_x() -> float:
+		return NAME_X
+
+
+	func _font_size() -> int:
+		return 15
+
+
+	func _show_trash() -> bool:
+		return false
+
+
+	func _draw_content(mid_y: float) -> void:
+		_draw_eye(Vector2(EYE_X + EYE_W * 0.5, mid_y), 6.0)
+		_draw_chevron(Vector2(CHEVRON_X, mid_y - 3.0), 3.0, _expanded)
+
+
+	## Copied from _Row/_ShapeRow (see the chevron-drawing precedent on _Row for why a same-file
+	## duplicate beats a shared helper across these nested classes).
+	func _draw_eye(c: Vector2, r: float) -> void:
+		var t := ThemeProvider.COLOR_TEXT
+		var col := t if _visible_on else Color(t.r, t.g, t.b, 0.35)
+		if _visible_on:
+			var pts := PackedVector2Array()
+			for i in 17:
+				var ang := float(i) / 16.0 * TAU
+				pts.append(c + Vector2(cos(ang) * r, sin(ang) * r * 0.55))
+			draw_polyline(pts, col, 1.4)
+			draw_circle(c, r * 0.32, col)
+		else:
+			draw_line(c + Vector2(-r, 0.0), c + Vector2(r, 0.0), col, 1.4)
+
+
+	func _draw_chevron(origin: Vector2, r: float, is_expanded: bool) -> void:
+		var col := ThemeProvider.COLOR_TEXT
+		var pts := PackedVector2Array()
+		if is_expanded:
+			pts.append(origin + Vector2(0.0, r * 0.5))
+			pts.append(origin + Vector2(r * 1.6, r * 0.5))
+			pts.append(origin + Vector2(r * 0.8, r * 1.8))
+		else:
+			pts.append(origin + Vector2(r * 0.4, 0.0))
+			pts.append(origin + Vector2(r * 0.4, r * 2.0))
+			pts.append(origin + Vector2(r * 1.8, r * 1.0))
+		draw_colored_polygon(pts, col)
+
+
+	func _eye_rect() -> Rect2:
+		return Rect2(EYE_X, 0.0, EYE_W, size.y)
+
+
+	func _chevron_rect() -> Rect2:
+		return Rect2(CHEVRON_X - 4.0, 0.0, CHEVRON_W, size.y)
+
+
+	func _pre_input(mb: InputEventMouseButton) -> bool:
+		if mb.button_index == MOUSE_BUTTON_RIGHT:
+			context_requested.emit(get_screen_position() + mb.position)
+			return true
+		if mb.button_index != MOUSE_BUTTON_LEFT:
+			return false
+		if _eye_rect().has_point(mb.position):
+			_visible_on = not _visible_on
+			toggled_visible.emit(_visible_on)
+			queue_redraw()
+			return true
+		if _chevron_rect().has_point(mb.position):
+			chevron_toggled.emit()
+			return true
+		return false
+
+
+	func _on_row_pressed() -> void:
+		pressed.emit()
