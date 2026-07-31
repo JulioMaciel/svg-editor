@@ -90,6 +90,18 @@ func set_layer(id: int, layer: int) -> void:
 		e.layer = layer
 
 
+func set_hidden(id: int, hidden: bool) -> void:
+	var e := get_edge(id)
+	if e != null:
+		e.hidden = hidden
+
+
+func set_name(id: int, new_name: String) -> void:
+	var e := get_edge(id)
+	if e != null:
+		e.name = new_name
+
+
 func size() -> int:
 	return _edges.size()
 

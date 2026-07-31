@@ -7,7 +7,10 @@ extends RefCounted
 
 signal changed
 
-const FORMAT_VERSION := 28  # 28: vertex_elevated removed -- half-cell snap's one-way doc-coordinate
+const FORMAT_VERSION := 29  # 29: FaceData/EdgeData gained `hidden`/`name` -- the Layers panel's
+# shape rows got their own eye toggle (editor-only draw/pick hide, TopologyOps.set_shape_hidden)
+# and rename (TopologyOps.set_shape_name); an old file has neither key, so it falls back to
+# visible/unhidden + the auto "Shape N" label, same as a freshly-created face/edge. 28: vertex_elevated removed -- half-cell snap's one-way doc-coordinate
 # doubling was replaced by bidirectional Grid Scale Up/Down buttons (TopologyOps.scale_grid_up/
 # scale_grid_down, see CLAUDE.md "Grid resolution scale"); an old file's "vertex_elevated" key is
 # simply never read again (same treatment as v20/v22's removals). 27: vertex positions became float (VertexStore, Vector2i -> Vector2)

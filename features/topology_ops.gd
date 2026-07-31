@@ -1142,6 +1142,91 @@ static func _standalone_chain(doc: AssetDocument, pool: Array[int], seed: int, v
 	return chain
 
 
+## Sets a Layers-panel shape row's hidden flag -- an editor-only draw/pick toggle (CanvasView +
+## Picker skip a hidden face/edge; export/atlas bake are untouched, unlike hidden layers). Cascades
+## to the whole "shape" unit: a FACE-kind row hides the face and its boundary edges together (so a
+## fill never goes invisible while its outline stays, or vice versa); an EDGE-kind row hides every
+## edge in the standalone chain.
+static func set_shape_hidden(doc: AssetDocument, kind: int, seed_id: int, hidden: bool) -> void:
+	if kind == SelectionModel.Kind.FACE:
+		doc.faces.set_hidden(seed_id, hidden)
+		for eid in boundary_edge_ids(doc, seed_id):
+			doc.edges.set_hidden(eid, hidden)
+	else:
+		for eid in _shape_edge_ids(doc, seed_id):
+			doc.edges.set_hidden(eid, hidden)
+
+
+## Renames a Layers-panel shape row -- stored on the seed face (FACE-kind) or seed edge
+## (EDGE-kind); an empty chain has no separate name concept beyond its seed edge's.
+static func set_shape_name(doc: AssetDocument, kind: int, seed_id: int, new_name: String) -> void:
+	if kind == SelectionModel.Kind.FACE:
+		doc.faces.set_name(seed_id, new_name)
+	else:
+		doc.edges.set_name(seed_id, new_name)
+
+
+## The standalone-chain edge ids for an EDGE-kind shape seeded at `seed_id` -- re-derives via the
+## same layer_shapes/_standalone_chain path used to build the Layers panel's rows, scoped to just
+## this one seed's layer.
+static func _shape_edge_ids(doc: AssetDocument, seed_id: int) -> Array[int]:
+	var e := doc.edges.get_edge(seed_id)
+	if e == null:
+		return []
+	for shape in layer_shapes(doc, e.layer):
+		if int(shape["kind"]) == SelectionModel.Kind.EDGE and int(shape["seed_id"]) == seed_id:
+			var out: Array[int] = []
+			for eid in shape["edge_ids"]:
+				out.append(int(eid))
+			return out
+	return []
+
+
+## Drag-and-drop reorder of a Layers panel shape row, dropped before/after `target_seed_id` within
+## `layer_id`'s shape list. Only meaningful within the same kind: FACE and EDGE shapes render in
+## two entirely separate CanvasView passes (all faces, then all edges), so a cross-kind position
+## never has any visual effect -- silently no-ops rather than pretending to support it. Reuses the
+## existing per-shape z-order cascade (bring_selection_forward/send_selection_backward, see "Per-
+## shape z-order" in CLAUDE.md) stepped one notch at a time, rather than a bespoke splice, so this
+## stays consistent with the arrow-key Arrange actions for free.
+static func reorder_shape(doc: AssetDocument, layer_id: int, kind: int, seed_id: int, target_kind: int, target_seed_id: int, before: bool) -> void:
+	if kind != target_kind or seed_id == target_seed_id:
+		return
+	var same_kind: Array[Dictionary] = []
+	for shape in layer_shapes(doc, layer_id):
+		if int(shape["kind"]) == kind:
+			same_kind.append(shape)
+	var src_idx := -1
+	var dst_idx := -1
+	for i in same_kind.size():
+		var sid := int(same_kind[i]["seed_id"])
+		if sid == seed_id:
+			src_idx = i
+		if sid == target_seed_id:
+			dst_idx = i
+	if src_idx == -1 or dst_idx == -1:
+		return
+	var insert_at := dst_idx if before else dst_idx + 1
+	if insert_at > src_idx:
+		insert_at -= 1  # removing src first shifts every later index down by one
+	var steps := insert_at - src_idx
+	if steps == 0:
+		return
+	var face_ids: Array[int] = []
+	var edge_ids: Array[int] = []
+	if kind == SelectionModel.Kind.FACE:
+		face_ids.append(seed_id)
+	else:
+		for eid in same_kind[src_idx]["edge_ids"]:
+			edge_ids.append(int(eid))
+	while steps > 0:
+		bring_selection_forward(doc, face_ids, edge_ids)
+		steps -= 1
+	while steps < 0:
+		send_selection_backward(doc, face_ids, edge_ids)
+		steps += 1
+
+
 ## Z-order ops on a selection (faces + edges) -- a face's boundary edges move with it, so a
 ## "shape" (face + its boundary strokes, per the standing shape definition) stays visually intact
 ## when reordered, even though FaceStore/EdgeStore keep independent orders. `touched` dedupes an

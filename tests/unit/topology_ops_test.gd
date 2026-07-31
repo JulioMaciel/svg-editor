@@ -386,6 +386,68 @@ func test_layer_shapes_keeps_disjoint_standalone_chains_separate() -> void:
 	assert_eq(shapes[1]["kind"], SelectionModel.Kind.EDGE)
 
 
+func test_set_shape_hidden_face_cascades_to_boundary_edges() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLACK, 2)
+	var boundary := TopologyOps.boundary_edge_ids(doc, fid)
+	TopologyOps.set_shape_hidden(doc, SelectionModel.Kind.FACE, fid, true)
+	assert_true(doc.faces.get_face(fid).hidden)
+	for eid in boundary:
+		assert_true(doc.edges.get_edge(eid).hidden)
+	TopologyOps.set_shape_hidden(doc, SelectionModel.Kind.FACE, fid, false)
+	assert_false(doc.faces.get_face(fid).hidden)
+	for eid in boundary:
+		assert_false(doc.edges.get_edge(eid).hidden)
+
+
+func test_set_shape_hidden_edge_chain_hides_every_segment() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(2, 0), Vector2i(2, 2)], layer, Color.GREEN, 1)
+	var shape := TopologyOps.layer_shapes(doc, layer)[0]
+	TopologyOps.set_shape_hidden(doc, shape["kind"], shape["seed_id"], true)
+	for eid in shape["edge_ids"]:
+		assert_true(doc.edges.get_edge(eid).hidden)
+
+
+func test_set_shape_name_face_and_edge() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLACK, 2)
+	TopologyOps.set_shape_name(doc, SelectionModel.Kind.FACE, fid, "Body")
+	assert_eq(doc.faces.get_face(fid).name, "Body")
+	TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(2, 0)], layer, Color.GREEN, 1)
+	var eshape := TopologyOps.layer_shapes(doc, layer)[1]
+	TopologyOps.set_shape_name(doc, SelectionModel.Kind.EDGE, eshape["seed_id"], "Antenna")
+	assert_eq(doc.edges.get_edge(eshape["seed_id"]).name, "Antenna")
+
+
+func test_reorder_shape_moves_face_within_layer() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var f1 := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.RED, Color.BLACK, 2)
+	var f2 := TopologyOps.add_default_shape(doc, Vector2i(10, 0), 4, layer, Color.GREEN, Color.BLACK, 2)
+	var f3 := TopologyOps.add_default_shape(doc, Vector2i(20, 0), 4, layer, Color.BLUE, Color.BLACK, 2)
+	assert_eq(doc.faces.ids_in_layer(layer), [f1, f2, f3])
+	# drag f3 to before f1 -- becomes frontmost-to-backmost order f3, f1, f2
+	TopologyOps.reorder_shape(doc, layer, SelectionModel.Kind.FACE, f3, SelectionModel.Kind.FACE, f1, true)
+	assert_eq(doc.faces.ids_in_layer(layer), [f3, f1, f2])
+
+
+func test_reorder_shape_ignores_cross_kind_drop() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.RED, Color.BLACK, 2)
+	TopologyOps.add_open_polyline(doc, [Vector2i(20, 20), Vector2i(22, 20)], layer, Color.GREEN, 1)
+	var eshape := TopologyOps.layer_shapes(doc, layer)[1]
+	var faces_before := doc.faces.ids_in_layer(layer)
+	var edges_before := doc.edges.ids_in_layer(layer)
+	TopologyOps.reorder_shape(doc, layer, SelectionModel.Kind.FACE, fid, SelectionModel.Kind.EDGE, eshape["seed_id"], true)
+	assert_eq(doc.faces.ids_in_layer(layer), faces_before)
+	assert_eq(doc.edges.ids_in_layer(layer), edges_before)
+
+
 func test_insert_vertex_on_edge_splits_and_updates_loop() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]

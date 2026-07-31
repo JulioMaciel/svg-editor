@@ -5,6 +5,26 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-31 (4) — Layers panel: shape rows gain eye toggle, rename, drag-reorder
+
+Shape rows (the "Shape 1"/"Shape 2" children under an expanded layer) were display + select/hover
+-preview only until now — this brings them to parity with layer rows. `FaceData`/`EdgeData` gained
+`hidden: bool` + `name: String` fields (`FaceStore`/`EdgeStore.set_hidden`/`set_name` setters,
+mirroring `set_layer`); `AssetDocument.FORMAT_VERSION` → 29. Hide is editor-only (canvas draw +
+picking skip it; export/atlas bake don't — narrower than hidden layers on purpose, see the user
+call in this session) — `CanvasView._draw_faces`/`_draw_edges` and `Picker.topmost_face`/
+`nearest_edge` gained a `.hidden` skip. New `TopologyOps.set_shape_hidden`/`set_shape_name`/
+`reorder_shape`: hide cascades the whole shape unit (face + boundary edges, or every edge in a
+standalone chain); reorder reuses the existing per-shape z-order cascade
+(`bring_selection_forward`/`send_selection_backward`) stepped to the drop target rather than a new
+splice op, and rejects cross-kind drops outright (FACE/EDGE shapes render in separate CanvasView
+passes, so a cross-kind position has no visual effect to represent). `LayersPanel._ShapeRow` grew
+an eye glyph, inline rename (now `_rename_enabled() -> true`), and the same drag-and-drop machinery
+`_Row` already had, scoped to same layer + kind via `_can_drop_data`. See CLAUDE.md "Per-shape
+hide, rename, reorder".
+
+---
+
 ## 2026-07-31 (3) — Layers panel: larger row text
 
 `PanelRow` gained an overridable `_font_size()` hook (default 13, the previous hardcoded literal in

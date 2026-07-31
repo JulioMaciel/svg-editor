@@ -396,6 +396,9 @@ func _build_ui() -> void:
 	_layers.shape_select_requested.connect(_on_layer_shape_select)
 	_layers.shape_hover_requested.connect(_on_layer_shape_hover)
 	_layers.shape_hover_cleared.connect(_on_layer_shape_hover_cleared)
+	_layers.shape_visibility_set.connect(_on_shape_visibility_set)
+	_layers.shape_rename_requested.connect(_on_shape_rename_requested)
+	_layers.shape_reorder_requested.connect(_on_shape_reorder_requested)
 	_filesystem.open_requested.connect(_do_open)
 	_filesystem.new_requested.connect(_new)
 	_filesystem.refresh_requested.connect(_refresh_filesystem)
@@ -1991,6 +1994,27 @@ func _on_layer_shape_hover(kind: int, seed_id: int) -> void:
 
 func _on_layer_shape_hover_cleared() -> void:
 	_canvas.clear_hover_preview()
+
+
+## Shape row eye toggle — editor-only draw/pick hide, live like layer visibility (no undo step).
+func _on_shape_visibility_set(kind: int, seed_id: int, visible: bool) -> void:
+	TopologyOps.set_shape_hidden(_doc, kind, seed_id, not visible)
+	_doc.emit_changed()
+
+
+func _on_shape_rename_requested(kind: int, seed_id: int, new_name: String) -> void:
+	if new_name.strip_edges().is_empty():
+		return
+	TopologyOps.set_shape_name(_doc, kind, seed_id, new_name)
+	_refresh_layers()
+
+
+func _on_shape_reorder_requested(layer_id: int, kind: int, seed_id: int, target_kind: int, target_seed_id: int, before: bool) -> void:
+	_ctx.begin_change()
+	TopologyOps.reorder_shape(_doc, layer_id, kind, seed_id, target_kind, target_seed_id, before)
+	_ctx.end_change()
+	_refresh_layers()
+	_canvas.queue_redraw()
 
 
 func _on_layer_duplicate(id: int) -> void:

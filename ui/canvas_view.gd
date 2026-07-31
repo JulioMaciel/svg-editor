@@ -1090,6 +1090,8 @@ func _draw_faces() -> void:
 			continue
 		for fid in _doc.faces.ids_in_layer(layer_id):
 			var f := _doc.faces.get_face(fid)
+			if f.hidden:
+				continue
 			var pts := _face_points(f)
 			if pts.size() < 3:
 				continue
@@ -1170,6 +1172,8 @@ func _draw_edges() -> void:
 		var layer_opacity := _doc.layers.get_opacity(layer_id)
 		for eid in _doc.edges.ids_in_layer(layer_id):
 			var e := _doc.edges.get_edge(eid)
+			if e.hidden:
+				continue
 			var a := _world_screen(_doc.vertices.get_pos(e.a))
 			var b := _world_screen(_doc.vertices.get_pos(e.b))
 			var selected := _selection != null and _selection.has(SelectionModel.Kind.EDGE, eid)

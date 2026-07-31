@@ -4,9 +4,12 @@ extends VBoxContainer
 ## highlight, double-click-to-rename, drag-to-reorder, hover-only per-row delete) plus a full-width
 ## "Add Layer" row beneath the list. A layer with shapes on it shows a chevron; expanding it (state
 ## kept in-memory only, like FileSystemPanel's folder tree) lists one child row per shape ("Shape 1",
-## "Shape 2", ...), click-selecting that shape on canvas; hovering one previews it on canvas instead
-## (same per-element hover styling CanvasView already draws, applied to the whole shape) without
-## touching the actual selection. Pure view — it emits intent signals and the shell mutates the
+## "Shape 2", ... or a custom name), click-selecting that shape on canvas; hovering one previews it
+## on canvas instead (same per-element hover styling CanvasView already draws, applied to the whole
+## shape) without touching the actual selection. Shape rows also get their own eye toggle (editor-
+## only hide, see TopologyOps.set_shape_hidden), double-click rename, and drag-to-reorder scoped to
+## same layer + kind (see TopologyOps.reorder_shape) — not trash-deletable, a shape is removed via
+## its geometry, not this row. Pure view — it emits intent signals and the shell mutates the
 ## document, then calls refresh().
 
 signal add_requested
@@ -27,6 +30,9 @@ signal color_tag_cleared(id: int)
 signal shape_select_requested(layer_id: int, kind: int, seed_id: int)
 signal shape_hover_requested(kind: int, seed_id: int)
 signal shape_hover_cleared
+signal shape_visibility_set(kind: int, seed_id: int, visible: bool)
+signal shape_rename_requested(kind: int, seed_id: int, new_name: String)
+signal shape_reorder_requested(layer_id: int, kind: int, seed_id: int, target_kind: int, target_seed_id: int, before: bool)
 
 enum _MenuId { SELECT_ALL, DUPLICATE, COPY, MERGE_DOWN, MOVE_SELECTION, OPACITY, COLOR_TAG, CLEAR_TAG }
 
@@ -97,12 +103,33 @@ func _make_row(layer_id: int, l: LayerData, is_active: bool, has_shapes: bool, e
 
 
 func _make_shape_row(layer_id: int, shape: Dictionary, index: int) -> _ShapeRow:
+	var kind: int = shape["kind"]
+	var seed_id: int = shape["seed_id"]
+	var custom_name := ""
+	var hidden := false
+	if kind == SelectionModel.Kind.FACE:
+		var f := _doc.faces.get_face(seed_id)
+		custom_name = f.name
+		hidden = f.hidden
+	else:
+		var e := _doc.edges.get_edge(seed_id)
+		custom_name = e.name
+		hidden = e.hidden
 	var row := _ShapeRow.new()
-	row.setup(index)
-	row.pressed.connect(func() -> void: shape_select_requested.emit(layer_id, shape["kind"], shape["seed_id"]))
-	row.hover_entered.connect(func() -> void: shape_hover_requested.emit(shape["kind"], shape["seed_id"]))
+	row.setup(layer_id, kind, seed_id, custom_name if not custom_name.is_empty() else "Shape %d" % index, hidden)
+	row.pressed.connect(func() -> void: shape_select_requested.emit(layer_id, kind, seed_id))
+	row.hover_entered.connect(func() -> void: shape_hover_requested.emit(kind, seed_id))
 	row.hover_exited.connect(func() -> void: shape_hover_cleared.emit())
+	row.toggled_visible.connect(func(on: bool) -> void: shape_visibility_set.emit(kind, seed_id, on))
+	row.rename_committed.connect(func(t: String) -> void: shape_rename_requested.emit(kind, seed_id, t))
+	row.reorder_drop.connect(_on_shape_row_drop)
 	return row
+
+
+func _on_shape_row_drop(dragged_layer_id: int, dragged_kind: int, dragged_seed_id: int, target_layer_id: int, target_kind: int, target_seed_id: int, before: bool) -> void:
+	if dragged_layer_id != target_layer_id:
+		return
+	shape_reorder_requested.emit(dragged_layer_id, dragged_kind, dragged_seed_id, target_kind, target_seed_id, before)
 
 
 func _toggle_expanded(layer_id: int) -> void:
@@ -358,23 +385,39 @@ class _Row extends PanelRow:
 		reorder_drop.emit(int((data as Dictionary)["layer_row_id"]), layer_id, before)
 
 
-## One shape child row under an expanded layer row: a plain "Shape N" label, indented just past the
-## layer row's own eye/lock glyphs (not aligned under NAME_X -- a shallow indent reads as "nested
-## under this layer" without the row wandering far right). Display + select/hover-preview only this
-## pass -- not renameable, not trash-deletable, not drag-reorderable (extends PanelRow directly, not
-## _Row, so it inherits no drag-and-drop for free). Doesn't carry kind/seed_id itself; the panel's
-## press/hover-callback closures (built fresh every refresh() from TopologyOps.layer_shapes'
-## already-resolved entry) carry that, so this row stays a dumb label.
+## One shape child row under an expanded layer row: eye toggle + name, indented just past the layer
+## row's own eye/lock glyphs (not aligned under NAME_X -- a shallow indent reads as "nested under
+## this layer" without the row wandering far right). Renameable (double-click, same PanelRow inline
+## LineEdit as a layer row) and drag-to-reorder within its own layer + kind (see
+## TopologyOps.reorder_shape -- cross-kind has no visual effect, so drops onto a different-kind row
+## are rejected outright). Not trash-deletable -- a shape is deleted via its geometry, not this row.
 class _ShapeRow extends PanelRow:
 	signal pressed
 	signal hover_entered
 	signal hover_exited
+	signal toggled_visible(on: bool)
+	## dragged_layer_id/kind/seed_id describe the row that was picked up; target_kind/seed_id are
+	## this row's own -- LayersPanel resolves `before` into an actual reorder from these.
+	signal reorder_drop(dragged_layer_id: int, dragged_kind: int, dragged_seed_id: int, target_layer_id: int, target_kind: int, target_seed_id: int, before: bool)
 
-	const NAME_X := 20.0
+	const EYE_X := 20.0
+	const EYE_W := 16.0
+	const NAME_X := 40.0
+	enum { DROP_NONE, DROP_BEFORE, DROP_AFTER }
+
+	var layer_id := -1
+	var kind := -1
+	var seed_id := -1
+	var _visible_on := true
+	var _drag_marker := DROP_NONE
 
 
-	func setup(index: int) -> void:
-		_name = "Shape %d" % index
+	func setup(p_layer_id: int, p_kind: int, p_seed_id: int, p_name: String, hidden: bool) -> void:
+		layer_id = p_layer_id
+		kind = p_kind
+		seed_id = p_seed_id
+		_name = p_name
+		_visible_on = not hidden
 
 
 	func _name_x() -> float:
@@ -385,11 +428,57 @@ class _ShapeRow extends PanelRow:
 		return 15
 
 
-	func _rename_enabled() -> bool:
+	func _show_trash() -> bool:
 		return false
 
 
-	func _show_trash() -> bool:
+	func _on_mouse_exited() -> void:
+		_drag_marker = DROP_NONE
+		super()
+		hover_exited.emit()
+
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_DRAG_END and _drag_marker != DROP_NONE:
+			_drag_marker = DROP_NONE
+			queue_redraw()
+
+
+	func _draw_content(mid_y: float) -> void:
+		_draw_eye(Vector2(EYE_X + EYE_W * 0.5, mid_y), 6.0)
+		if _drag_marker != DROP_NONE:
+			var y := 0.0 if _drag_marker == DROP_BEFORE else size.y - 2.0
+			draw_rect(Rect2(NAME_X - 4.0, y, size.x - NAME_X, 2.0), ThemeProvider.COLOR_ACCENT, true)
+
+
+	## Same shape as _Row._draw_eye (copied, not shared -- these are separate nested classes; see
+	## the chevron-drawing precedent on _Row for why a same-file duplicate beats a shared helper here).
+	func _draw_eye(c: Vector2, r: float) -> void:
+		var t := ThemeProvider.COLOR_TEXT
+		var col := t if _visible_on else Color(t.r, t.g, t.b, 0.35)
+		if _visible_on:
+			var pts := PackedVector2Array()
+			for i in 17:
+				var ang := float(i) / 16.0 * TAU
+				pts.append(c + Vector2(cos(ang) * r, sin(ang) * r * 0.55))
+			draw_polyline(pts, col, 1.4)
+			draw_circle(c, r * 0.32, col)
+		else:
+			draw_line(c + Vector2(-r, 0.0), c + Vector2(r, 0.0), col, 1.4)
+
+
+	func _eye_rect() -> Rect2:
+		return Rect2(EYE_X, 0.0, EYE_W, size.y)
+
+
+	func _pre_input(mb: InputEventMouseButton) -> bool:
+		if mb.button_index != MOUSE_BUTTON_LEFT:
+			return false
+		if _eye_rect().has_point(mb.position):
+			_visible_on = not _visible_on
+			toggled_visible.emit(_visible_on)
+			queue_redraw()
+			return true
 		return false
 
 
@@ -402,6 +491,32 @@ class _ShapeRow extends PanelRow:
 		hover_entered.emit()
 
 
-	func _on_mouse_exited() -> void:
-		super()
-		hover_exited.emit()
+	func _get_drag_data(at_position: Vector2) -> Variant:
+		if at_position.x < NAME_X:
+			return null  # dragging from the eye glyph shouldn't start a reorder
+		var preview := Label.new()
+		preview.text = _name
+		preview.add_theme_color_override("font_color", ThemeProvider.COLOR_TEXT_BRIGHT)
+		set_drag_preview(preview)
+		return {"shape_row": true, "layer_id": layer_id, "kind": kind, "seed_id": seed_id}
+
+
+	func _can_drop_data(at_position: Vector2, data: Variant) -> bool:
+		if not (data is Dictionary) or not (data as Dictionary).has("shape_row"):
+			return false
+		var d := data as Dictionary
+		if int(d["layer_id"]) != layer_id or int(d["kind"]) != kind:
+			return false  # different layer or kind -- no reorder op maps onto this, see reorder_shape
+		if int(d["seed_id"]) == seed_id:
+			return false
+		_drag_marker = DROP_BEFORE if at_position.y < size.y * 0.5 else DROP_AFTER
+		queue_redraw()
+		return true
+
+
+	func _drop_data(at_position: Vector2, data: Variant) -> void:
+		var d := data as Dictionary
+		var before := at_position.y < size.y * 0.5
+		_drag_marker = DROP_NONE
+		queue_redraw()
+		reorder_drop.emit(int(d["layer_id"]), int(d["kind"]), int(d["seed_id"]), layer_id, kind, seed_id, before)

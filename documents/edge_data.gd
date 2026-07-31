@@ -32,6 +32,8 @@ var curve: int = CurveKind.STRAIGHT
 var cp1: Vector2 = Vector2.ZERO
 var cp2: Vector2 = Vector2.ZERO
 var mirror_of: int = -1  # Mirror mode: master edge id this is a live slave copy of, or -1
+var hidden: bool = false  # Layers panel shape-row eye toggle -- editor-only (canvas draw + picking), still exports/bakes
+var name: String = ""  # Layers panel shape-row custom name (standalone-line shapes only); "" falls back to "Shape N"
 
 
 func _init(p_a: int = 0, p_b: int = 0, p_layer: int = 0, p_stroke: Color = Color.WHITE, p_width: int = 1,
@@ -108,6 +110,10 @@ func to_json() -> Dictionary:
 		d["cp2"] = [cp2.x, cp2.y]
 	if mirror_of != -1:
 		d["mirror_of"] = mirror_of
+	if hidden:
+		d["hidden"] = true
+	if not name.is_empty():
+		d["name"] = name
 	return d
 
 
@@ -134,6 +140,8 @@ static func from_json(d: Dictionary) -> EdgeData:
 	e.cp1 = Vector2(float(cp1_arr[0]), float(cp1_arr[1]))
 	e.cp2 = Vector2(float(cp2_arr[0]), float(cp2_arr[1]))
 	e.mirror_of = int(d.get("mirror_of", -1))
+	e.hidden = bool(d.get("hidden", false))
+	e.name = String(d.get("name", ""))
 	return e
 
 

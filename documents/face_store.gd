@@ -128,6 +128,18 @@ func set_layer(id: int, layer: int) -> void:
 		f.layer = layer
 
 
+func set_hidden(id: int, hidden: bool) -> void:
+	var f := get_face(id)
+	if f != null:
+		f.hidden = hidden
+
+
+func set_name(id: int, new_name: String) -> void:
+	var f := get_face(id)
+	if f != null:
+		f.name = new_name
+
+
 func size() -> int:
 	return _faces.size()
 

@@ -81,9 +81,12 @@ static func nearest_edge(doc: AssetDocument, screen: Vector2, pan: Vector2, zoom
 		if not doc.layers.is_visible(layer_id) or doc.layers.is_locked(layer_id):
 			continue
 		for eid in doc.edges.ids_in_layer(layer_id):
+			var edge := doc.edges.get_edge(eid)
+			if edge.hidden:
+				continue
 			if TopologyOps.is_region_valid(mirror_region) and TopologyOps.is_slave_edge(doc, eid, true, mirror_region):
 				continue
-			var d := _dist_to_edge(doc, doc.edges.get_edge(eid), screen, pan, zoom, cell_px)
+			var d := _dist_to_edge(doc, edge, screen, pan, zoom, cell_px)
 			if d <= best_d:
 				best_d = d
 				best = eid
@@ -210,9 +213,12 @@ static func topmost_face(doc: AssetDocument, screen: Vector2, pan: Vector2, zoom
 		if not doc.layers.is_visible(layer_id) or doc.layers.is_locked(layer_id):
 			continue
 		for fid in doc.faces.ids_in_layer(layer_id):
+			var face := doc.faces.get_face(fid)
+			if face.hidden:
+				continue
 			if TopologyOps.is_region_valid(mirror_region) and TopologyOps.is_slave_face(doc, fid, true, mirror_region):
 				continue
-			if _point_in_face(doc, doc.faces.get_face(fid), screen, pan, zoom, cell_px):
+			if _point_in_face(doc, face, screen, pan, zoom, cell_px):
 				hit = fid  # later layers are higher z -> topmost wins
 	return hit
 

@@ -121,6 +121,29 @@ func test_hidden_layer_face_not_picked() -> void:
 	assert_eq(hit["kind"], Picker.NONE)
 
 
+func test_hidden_shape_face_not_picked() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := doc.vertices.add(Vector2i(0, 0))
+	var b := doc.vertices.add(Vector2i(4, 0))
+	var c := doc.vertices.add(Vector2i(4, 4))
+	var f := doc.faces.add(PackedInt32Array([a, b, c]), layer, Color.GREEN)
+	doc.faces.set_hidden(f, true)
+	var hit := Picker.pick(doc, Vector2(70, 30), Vector2.ZERO, 1.0, 24.0, 9.0)
+	assert_eq(hit["kind"], Picker.NONE)
+
+
+func test_hidden_shape_edge_not_picked() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := doc.vertices.add(Vector2i(0, 0))
+	var b := doc.vertices.add(Vector2i(4, 0))
+	var e := doc.edges.add(a, b, layer, Color.WHITE, 1)
+	doc.edges.set_hidden(e, true)
+	var hit := Picker.pick(doc, Vector2(48, 2), Vector2.ZERO, 1.0, 24.0, 9.0)
+	assert_eq(hit["kind"], Picker.NONE)
+
+
 func test_locked_layer_face_not_picked() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
