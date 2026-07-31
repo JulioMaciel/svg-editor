@@ -158,7 +158,7 @@ func _ready() -> void:
 	_setup_tools()
 	_new_document()
 	_restore_last_document()
-	_restore_window_state()
+	await _restore_window_state()
 	get_tree().set_auto_accept_quit(false)
 	_schedule_startup_refit()
 
@@ -178,11 +178,18 @@ func _notification(what: int) -> void:
 
 
 ## Reapplies the previous session's window size/position (windowed mode) or maximized state.
+## Awaited from _ready (see there) so _schedule_startup_refit's own settle-wait starts only AFTER
+## any auto-grow resize below has actually happened -- it used to fire this off unawaited, racing
+## _ensure_window_fits_ui's own deferred resize: if the window grew (or the maximized state applied)
+## after frame_default_view's freeform zoom fit had already run against the still-small pre-resize
+## _canvas_host.size, the doc opened over-zoomed (fit to a viewport smaller than the real one),
+## reported as e.g. 57% zoom on a 70x87 asset instead of the ~29% that actually fits it.
 func _restore_window_state() -> void:
 	var win := get_window()
 	var maximized := Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_WINDOW_MAXIMIZED, false)
 	if maximized:
 		win.mode = Window.MODE_MAXIMIZED
+		await get_tree().process_frame  # let the maximize actually land before callers trust window/canvas size
 		return
 	var size := Settings.get_vector2i(SettingsKeys.SECTION_UI, SettingsKeys.UI_WINDOW_SIZE, Vector2i.ZERO)
 	if size.x > 0 and size.y > 0:
@@ -190,7 +197,7 @@ func _restore_window_state() -> void:
 	var position := Settings.get_vector2i(SettingsKeys.SECTION_UI, SettingsKeys.UI_WINDOW_POSITION, Vector2i(-1, -1))
 	if position.x >= 0 and position.y >= 0:
 		win.position = position
-	_ensure_window_fits_ui()
+	await _ensure_window_fits_ui()
 
 
 ## Persists current window geometry so the next session reopens at the same size/position.
@@ -226,10 +233,17 @@ func _fit_zoom_to_canvas() -> void:
 ## CanvasView's own self-healing NOTIFICATION_RESIZED already caught up. Cheap and idempotent, and
 ## covers cases that skip normal resize handling entirely (e.g. a maximized-window restore returns
 ## early out of _restore_window_state before even calling _ensure_window_fits_ui).
+## Also re-runs frame_default_view for a freeform doc: _refresh_for_document's own call to it (at
+## boot, before this function's two-frame wait) ran against a still-stale/zero _canvas_host.size,
+## so a freeform doc's content-fit zoom came out wrong (parked near the origin instead of framing
+## the actual artwork) — _fit_zoom_to_canvas alone can't fix that since it's fit_to_available, which
+## deliberately no-ops for freeform docs.
 func _schedule_startup_refit() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 	_fit_zoom_to_canvas()
+	if _doc != null and _doc.is_freeform():
+		_canvas.frame_default_view(_canvas_host.size)
 	# Deferred to here (not _build_draw_view, at construction time) deliberately: ViewOptionsPanel's
 	# own combined minimum size (PanelContainer + its just-set stylebox override) isn't reliably
 	# resolved yet at that earlier synchronous point -- same "layout hasn't settled" reason this

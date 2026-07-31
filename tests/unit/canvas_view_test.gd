@@ -198,6 +198,70 @@ func test_frame_default_view_zooms_out_for_large_freeform_content() -> void:
 	assert_lt(c.get_zoom(), 784.0 / (CanvasView.DEFAULT_INFINITE_VIEW_CELLS * 24.0))
 
 
+## Non-square content (e.g. a 70-wide x 87-tall asset -- the reported bug) must fit BOTH axes
+## independently, not pair content's largest dimension against host's smallest one: that earlier
+## formula only worked by coincidence for square content and under/over-filled one axis otherwise.
+func test_frame_default_view_contains_non_square_content_both_axes() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	c.set_base_cell_px(24.0)
+	doc.vertices.add(Vector2i(0, 0))
+	doc.vertices.add(Vector2i(85, 68))  # padded bbox -> 87 wide x 70 tall
+	c.frame_default_view(Vector2(1000, 700))
+	# contain-fit: the tighter axis (height here) sets zoom; the old mismatched-axis formula gave
+	# 700.0 / (87.0 * 24.0) instead, under-filling both axes.
+	assert_eq(c.get_zoom(), 700.0 / (70.0 * 24.0))
+	var content_w := 87.0 * c.get_zoom() * 24.0
+	var content_h := 70.0 * c.get_zoom() * 24.0
+	assert_true(content_w <= 1000.0 + 0.01)
+	assert_true(content_h <= 700.0 + 0.01)
+	assert_true(is_equal_approx(content_h, 700.0))  # exactly fills the binding (height) axis
+
+
+## A visible reference image (tracing guide, excluded from ExportBounds since it's never exported)
+## can be bigger than the vector art traced from it so far -- the initial framing must still cover
+## it, not just the art, or the reference visibly overflows the viewport (the reported bug: canvas
+## 70x87 but reference 125.3x172.1).
+func test_frame_default_view_unions_content_with_visible_reference() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	c.set_base_cell_px(24.0)
+	doc.vertices.add(Vector2i(0, 0))
+	doc.vertices.add(Vector2i(68, 85))  # padded content bbox -> 70x87
+	doc.reference.png_b64 = "x"  # any non-empty string marks the reference "set" (is_empty() checks only this)
+	doc.reference.visible = true
+	doc.reference.rect = Rect2(Vector2(-20, -20), Vector2(125.3, 172.1))  # bigger than content -- must dominate the fit
+	c.frame_default_view(Vector2(1500, 1050))  # generous host so the fit stays clear of the MIN_ZOOM clamp
+	var union: Rect2 = Rect2(ExportBounds.compute(doc)).merge(doc.reference.rect)
+	var expected_zoom: float = minf(1500.0 / (union.size.x * 24.0), 1050.0 / (union.size.y * 24.0))
+	assert_eq(c.get_zoom(), expected_zoom)
+	# the reference itself must actually fit inside the viewport at this zoom, not just the art
+	assert_true(doc.reference.rect.size.x * c.get_zoom() * 24.0 <= 1500.0 + 0.01)
+	assert_true(doc.reference.rect.size.y * c.get_zoom() * 24.0 <= 1050.0 + 0.01)
+
+
+## A hidden reference (visible == false) must not affect the framing at all.
+func test_frame_default_view_ignores_hidden_reference() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	c.set_base_cell_px(24.0)
+	doc.vertices.add(Vector2i(0, 0))
+	doc.vertices.add(Vector2i(68, 85))
+	doc.reference.png_b64 = "x"
+	doc.reference.visible = false
+	doc.reference.rect = Rect2(Vector2(-20, -20), Vector2(125.3, 172.1))
+	c.frame_default_view(Vector2(1000, 700))
+	var content := Rect2(ExportBounds.compute(doc))
+	var expected_zoom: float = minf(1000.0 / (content.size.x * 24.0), 700.0 / (content.size.y * 24.0))
+	assert_eq(c.get_zoom(), expected_zoom)
+
+
 ## A bounded (tile_period>0) doc has a real "whole extent" — frame_default_view just delegates to
 ## fit_to_available for it, same numbers as the resize self-heal regression above.
 func test_frame_default_view_fits_bounded_doc_like_fit_to_available() -> void:

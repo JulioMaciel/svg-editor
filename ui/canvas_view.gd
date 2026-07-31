@@ -206,8 +206,8 @@ func center_pan(host_size: Vector2) -> void:
 	queue_redraw()
 
 
-func _pan_to_bounds_center(host_size: Vector2, bounds: Rect2i) -> void:
-	var center_cell := Vector2(bounds.position) + Vector2(bounds.size) * 0.5
+func _pan_to_bounds_center(host_size: Vector2, bounds: Rect2) -> void:
+	var center_cell := bounds.position + bounds.size * 0.5
 	var unit := _base_cell_px * _zoom
 	_pan = host_size * 0.5 - center_cell * unit
 
@@ -219,7 +219,7 @@ func _pan_to_bounds_center(host_size: Vector2, bounds: Rect2i) -> void:
 func center_on_content(host_size: Vector2) -> void:
 	if _doc == null:
 		return
-	_pan_to_bounds_center(host_size, ExportBounds.compute(_doc))
+	_pan_to_bounds_center(host_size, Rect2(ExportBounds.compute(_doc)))
 	queue_redraw()
 
 
@@ -248,24 +248,38 @@ const DEFAULT_INFINITE_VIEW_CELLS := 32
 ## fit_to_available's continuous resize self-heal. A bounded (tile_period>0) doc fits its exact
 ## extent exactly as before; a freeform doc has no fixed "whole extent", so this instead fits zoom to
 ## the doc's actual content bounding box (ExportBounds.compute — already padded for stroke width/
-## slack, same region the manual center_on_content button centers on) so a large asset opens zoomed
-## out to fit and a small one opens zoomed in, rather than every freeform doc opening at the same
-## fixed nominal zoom regardless of its real size. Call once per doc-adopt (_refresh_for_document),
-## never from a resize handler — resizing must never jump a freeform doc's pan/zoom around.
+## slack, same region the manual center_on_content button centers on), UNIONED with a visible
+## reference image's own placement rect if one is set: the reference is deliberately excluded from
+## ExportBounds (it's a tracing guide, never exported — see ReferenceImage), but it's still real
+## on-screen content the initial framing must cover, and it's often bigger than the vector art traced
+## from it so far. So a large asset (or a reference bigger than the art) opens zoomed out to fit and
+## a small one opens zoomed in, rather than every freeform doc opening at the same fixed nominal zoom
+## regardless of its real size. A proper "contain" fit: each axis' own required zoom is computed
+## independently (content width against host width, content height against host height) and the
+## tighter of the two wins — pairing content's largest dimension against host's smallest (as an
+## earlier version of this did) only happens to work for square content; for non-square content
+## (e.g. a 70x87-cell asset) it mismatches axes and under/over-fits one side. Call once per doc-adopt
+## (_refresh_for_document), never from a resize handler — resizing must never jump a freeform doc's
+## pan/zoom around.
 func frame_default_view(host_size: Vector2) -> void:
 	if _doc == null or _base_cell_px <= 0.0:
 		return
 	if not _doc.is_freeform():
 		fit_to_available(host_size)
 		return
-	var available := minf(host_size.x, host_size.y)
-	if available <= 0.0:
+	if host_size.x <= 0.0 or host_size.y <= 0.0:
 		return
-	var bounds := ExportBounds.compute(_doc)
-	var extent := float(DEFAULT_INFINITE_VIEW_CELLS)
-	if not _doc.vertices.ids().is_empty():
-		extent = maxf(bounds.size.x, bounds.size.y)
-	set_zoom(available / (extent * _base_cell_px))
+	var bounds := Rect2(ExportBounds.compute(_doc))
+	var has_content := not _doc.vertices.ids().is_empty()
+	var has_reference := _doc.reference.visible and not _doc.reference.is_empty()
+	if has_reference:
+		bounds = bounds.merge(_doc.reference.rect) if has_content else _doc.reference.rect
+	var extent := Vector2(DEFAULT_INFINITE_VIEW_CELLS, DEFAULT_INFINITE_VIEW_CELLS)
+	if has_content or has_reference:
+		extent = bounds.size
+	var zoom_x := host_size.x / (extent.x * _base_cell_px)
+	var zoom_y := host_size.y / (extent.y * _base_cell_px)
+	set_zoom(minf(zoom_x, zoom_y))
 	_pan_to_bounds_center(host_size, bounds)
 	queue_redraw()
 
