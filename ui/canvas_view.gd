@@ -1189,6 +1189,8 @@ func _draw_vertices() -> void:
 	for vid in _doc.vertices.ids():
 		if view_is_slave(SelectionModel.Kind.VERTEX, vid):
 			continue  # read-only slave half: no grabbable-looking handle, unlike dimmed edges/faces
+		if not _vertex_on_visible_layer(vid):
+			continue
 		var p := _world_screen(_doc.vertices.get_pos(vid))
 		var selected := _selection != null and _selection.has(SelectionModel.Kind.VERTEX, vid)
 		var hovered := (_hover_kind == SelectionModel.Kind.VERTEX and _hover_id == vid) or _hover_preview_v.has(vid)
@@ -1199,6 +1201,24 @@ func _draw_vertices() -> void:
 			draw_arc(p, r + 4.0, 0.0, TAU, 28, ThemeProvider.COLOR_VERTEX_HOVER, 2.0)
 			r += 1.0
 		draw_circle(p, r, color)
+
+
+## A vertex has no layer of its own -- visible if any edge/face using it sits on a visible
+## layer, or if it has no owner at all (orphan vertex, always shown).
+func _vertex_on_visible_layer(vid: int) -> bool:
+	var owners: Array[int] = _doc.edges.using_vertex(vid)
+	owners.append_array(_doc.faces.using_vertex(vid))
+	if owners.is_empty():
+		return true
+	for eid in _doc.edges.using_vertex(vid):
+		var e := _doc.edges.get_edge(eid)
+		if e != null and _doc.layers.is_visible(e.layer):
+			return true
+	for fid in _doc.faces.using_vertex(vid):
+		var f := _doc.faces.get_face(fid)
+		if f != null and _doc.layers.is_visible(f.layer):
+			return true
+	return false
 
 
 ## Bezier handle(s) for the edge set by `set_curve_handles` (-1: nothing to draw): a guide line
