@@ -2,8 +2,10 @@ class_name LayersPanel
 extends VBoxContainer
 ## Named-layers dock: lists layers top-first as custom-drawn rows (eye + lock glyphs, active/hover
 ## highlight, double-click-to-rename, drag-to-reorder, hover-only per-row delete) plus a full-width
-## "Add Layer" row beneath the list. Pure view — it emits intent signals and the shell mutates the
-## document, then calls refresh().
+## "Add Layer" row beneath the list. A layer with shapes on it shows a chevron; expanding it (state
+## kept in-memory only, like FileSystemPanel's folder tree) lists one child row per shape ("Shape 1",
+## "Shape 2", ...), click-selecting that shape on canvas. Pure view — it emits intent signals and the
+## shell mutates the document, then calls refresh().
 
 signal add_requested
 signal delete_requested(id: int)
@@ -20,6 +22,7 @@ signal move_selection_requested(id: int)
 signal opacity_requested(id: int, at: Vector2)
 signal color_tag_requested(id: int, at: Vector2)
 signal color_tag_cleared(id: int)
+signal shape_select_requested(layer_id: int, kind: int, seed_id: int)
 
 enum _MenuId { SELECT_ALL, DUPLICATE, COPY, MERGE_DOWN, MOVE_SELECTION, OPACITY, COLOR_TAG, CLEAR_TAG }
 
@@ -29,6 +32,8 @@ var _ui_order: Array[int] = []  # top-first ids from the last refresh, cached fo
 var _popup: PopupMenu
 var _ctx_row: _Row
 var _ctx_pos: Vector2
+var _doc: AssetDocument
+var _expanded: Dictionary = {}  # layer id -> true, in-memory only, not persisted
 
 
 func _ready() -> void:
@@ -54,6 +59,7 @@ func _ready() -> void:
 
 ## Rebuilds the list from `doc`, highlighting `active_id`. Rows are top-first (top z at the top).
 func refresh(doc: AssetDocument, active_id: int) -> void:
+	_doc = doc
 	_active_id = active_id
 	for child in _list.get_children():
 		child.queue_free()
@@ -64,12 +70,17 @@ func refresh(doc: AssetDocument, active_id: int) -> void:
 		var l := doc.layers.get_layer(layer_id)
 		if l == null:
 			continue
-		_list.add_child(_make_row(layer_id, l, layer_id == active_id))
+		var shapes := TopologyOps.layer_shapes(doc, layer_id)
+		var expanded: bool = _expanded.get(layer_id, false)
+		_list.add_child(_make_row(layer_id, l, layer_id == active_id, not shapes.is_empty(), expanded))
+		if expanded:
+			for i in shapes.size():
+				_list.add_child(_make_shape_row(layer_id, shapes[i], i + 1))
 
 
-func _make_row(layer_id: int, l: LayerData, is_active: bool) -> _Row:
+func _make_row(layer_id: int, l: LayerData, is_active: bool, has_shapes: bool, expanded: bool) -> _Row:
 	var row := _Row.new()
-	row.setup(layer_id, l.name, l.visible, l.locked, is_active, l.color_tag)
+	row.setup(layer_id, l.name, l.visible, l.locked, is_active, l.color_tag, has_shapes, expanded)
 	row.selected.connect(func() -> void: select_requested.emit(layer_id))
 	row.toggled_visible.connect(func(on: bool) -> void: visibility_set.emit(layer_id, on))
 	row.toggled_lock.connect(func(on: bool) -> void: lock_set.emit(layer_id, on))
@@ -77,7 +88,23 @@ func _make_row(layer_id: int, l: LayerData, is_active: bool) -> _Row:
 	row.delete_pressed.connect(func() -> void: delete_requested.emit(layer_id))
 	row.reorder_drop.connect(_on_row_drop)
 	row.context_requested.connect(func(screen_pos: Vector2) -> void: _on_context(row, screen_pos))
+	row.chevron_toggled.connect(func() -> void: _toggle_expanded(layer_id))
 	return row
+
+
+func _make_shape_row(layer_id: int, shape: Dictionary, index: int) -> _ShapeRow:
+	var row := _ShapeRow.new()
+	row.setup(index)
+	row.pressed.connect(func() -> void: shape_select_requested.emit(layer_id, shape["kind"], shape["seed_id"]))
+	return row
+
+
+func _toggle_expanded(layer_id: int) -> void:
+	if _expanded.get(layer_id, false):
+		_expanded.erase(layer_id)
+	else:
+		_expanded[layer_id] = true
+	refresh(_doc, _active_id)
 
 
 ## Right-click on a row: builds the layer actions menu at `screen_pos`. Merge Down is disabled when
@@ -145,12 +172,15 @@ class _Row extends PanelRow:
 	signal toggled_lock(on: bool)
 	signal reorder_drop(dragged_id: int, target_id: int, before: bool)
 	signal context_requested(screen_pos: Vector2)
+	signal chevron_toggled
 
 	const EYE_X := 4.0
 	const EYE_W := 18.0
 	const LOCK_X := 24.0
 	const LOCK_W := 18.0
-	const NAME_X := 48.0
+	const CHEVRON_X := 44.0
+	const CHEVRON_W := 14.0
+	const NAME_X := 62.0
 	enum { DROP_NONE, DROP_BEFORE, DROP_AFTER }
 
 	var layer_id := -1
@@ -158,15 +188,19 @@ class _Row extends PanelRow:
 	var _locked := false
 	var _drag_marker := DROP_NONE
 	var _color_tag := Color(0, 0, 0, 0)
+	var _has_shapes := false
+	var _shape_expanded := false
 
 
-	func setup(id: int, l_name: String, vis: bool, locked: bool, active: bool, color_tag: Color = Color(0, 0, 0, 0)) -> void:
+	func setup(id: int, l_name: String, vis: bool, locked: bool, active: bool, color_tag: Color = Color(0, 0, 0, 0), has_shapes: bool = false, expanded: bool = false) -> void:
 		layer_id = id
 		_name = l_name
 		_visible_on = vis
 		_locked = locked
 		_is_active = active
 		_color_tag = color_tag
+		_has_shapes = has_shapes
+		_shape_expanded = expanded
 
 
 	func _name_x() -> float:
@@ -191,6 +225,8 @@ class _Row extends PanelRow:
 	func _draw_content(mid_y: float) -> void:
 		_draw_eye(Vector2(EYE_X + EYE_W * 0.5, mid_y), 7.0)
 		_draw_lock(Vector2(LOCK_X + LOCK_W * 0.5, mid_y), 7.0)
+		if _has_shapes:
+			_draw_chevron(Vector2(CHEVRON_X, mid_y - 3.0), 3.0, _shape_expanded)
 		if not _hovered and _color_tag.a > 0.001:
 			draw_circle(Vector2(size.x - TRASH_MARGIN - TRASH_W * 0.5, mid_y), 6.0, _color_tag)
 			draw_arc(Vector2(size.x - TRASH_MARGIN - TRASH_W * 0.5, mid_y), 6.0, 0.0, TAU, 16, Color(0.0, 0.0, 0.0, 0.55), 1.2)
@@ -235,9 +271,29 @@ class _Row extends PanelRow:
 		return Rect2(LOCK_X, 0.0, LOCK_W, size.y)
 
 
-	## Eye/lock hit-rects get first shot so toggling them doesn't also select/drag the row. A
+	func _chevron_rect() -> Rect2:
+		return Rect2(CHEVRON_X - 4.0, 0.0, CHEVRON_W, size.y)
+
+
+	## Same 3-point-triangle chevron as FileSystemPanel's folder rows (copied, not shared, to keep
+	## this a same-file change): rotated between pointing down (expanded) and right (collapsed).
+	func _draw_chevron(origin: Vector2, r: float, is_expanded: bool) -> void:
+		var col := ThemeProvider.COLOR_TEXT
+		var pts := PackedVector2Array()
+		if is_expanded:
+			pts.append(origin + Vector2(0.0, r * 0.5))
+			pts.append(origin + Vector2(r * 1.6, r * 0.5))
+			pts.append(origin + Vector2(r * 0.8, r * 1.8))
+		else:
+			pts.append(origin + Vector2(r * 0.4, 0.0))
+			pts.append(origin + Vector2(r * 0.4, r * 2.0))
+			pts.append(origin + Vector2(r * 1.8, r * 1.0))
+		draw_colored_polygon(pts, col)
+
+
+	## Eye/lock/chevron hit-rects get first shot so toggling them doesn't also select/drag the row. A
 	## right-click opens the layer actions context menu instead (checked before the left-button-only
-	## eye/lock logic below).
+	## eye/lock/chevron logic below).
 	func _pre_input(mb: InputEventMouseButton) -> bool:
 		if mb.button_index == MOUSE_BUTTON_RIGHT:
 			context_requested.emit(get_screen_position() + mb.position)
@@ -253,6 +309,9 @@ class _Row extends PanelRow:
 			_locked = not _locked
 			toggled_lock.emit(_locked)
 			queue_redraw()
+			return true
+		if _has_shapes and _chevron_rect().has_point(mb.position):
+			chevron_toggled.emit()
 			return true
 		return false
 
@@ -287,3 +346,34 @@ class _Row extends PanelRow:
 		_drag_marker = DROP_NONE
 		queue_redraw()
 		reorder_drop.emit(int((data as Dictionary)["layer_row_id"]), layer_id, before)
+
+
+## One shape child row under an expanded layer row: a plain "Shape N" label, indented one level.
+## Display + select only this pass -- not renameable, not trash-deletable, not drag-reorderable
+## (extends PanelRow directly, not _Row, so it inherits no drag-and-drop for free). Doesn't carry
+## kind/seed_id itself; the panel's press-callback closure (built fresh every refresh() from
+## TopologyOps.layer_shapes' already-resolved entry) carries that, so this row stays a dumb label.
+class _ShapeRow extends PanelRow:
+	signal pressed
+
+	const INDENT := 14.0
+
+
+	func setup(index: int) -> void:
+		_name = "Shape %d" % index
+
+
+	func _name_x() -> float:
+		return _Row.NAME_X + INDENT
+
+
+	func _rename_enabled() -> bool:
+		return false
+
+
+	func _show_trash() -> bool:
+		return false
+
+
+	func _on_row_pressed() -> void:
+		pressed.emit()

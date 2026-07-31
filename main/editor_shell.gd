@@ -379,6 +379,7 @@ func _build_ui() -> void:
 	_layers.opacity_requested.connect(_on_layer_opacity_requested)
 	_layers.color_tag_requested.connect(_on_layer_color_tag_requested)
 	_layers.color_tag_cleared.connect(_on_layer_color_tag_cleared)
+	_layers.shape_select_requested.connect(_on_layer_shape_select)
 	_filesystem.open_requested.connect(_do_open)
 	_filesystem.new_requested.connect(_new)
 	_filesystem.refresh_requested.connect(_refresh_filesystem)
@@ -1947,6 +1948,22 @@ func _on_layer_select_all(id: int) -> void:
 		_selection.add(SelectionModel.Kind.EDGE, eid)
 	for fid in _doc.faces.ids_in_layer(id):
 		_selection.add(SelectionModel.Kind.FACE, fid)
+
+
+## Layers panel shape row click: selects the same connected geometry Shape mode would select on
+## canvas for this seed (may pull in more than the row's own shape if it shares a vertex with a
+## neighbor -- deliberate, matches on-canvas Shape-mode semantics exactly).
+func _on_layer_shape_select(layer_id: int, kind: int, seed_id: int) -> void:
+	_set_active_layer(layer_id)
+	var comp := TopologyOps.connected_component(_doc, kind, seed_id)
+	_selection.clear()
+	for v in comp["vertices"]:
+		_selection.add(SelectionModel.Kind.VERTEX, int(v))
+	for e in comp["edges"]:
+		_selection.add(SelectionModel.Kind.EDGE, int(e))
+	for f in comp["faces"]:
+		_selection.add(SelectionModel.Kind.FACE, int(f))
+	_refresh_layers()
 
 
 func _on_layer_duplicate(id: int) -> void:

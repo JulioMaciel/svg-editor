@@ -343,3 +343,87 @@ func test_clear_tag_enabled_when_tag_set() -> void:
 	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	assert_false(panel._popup.is_item_disabled(panel._popup.get_item_index(LayersPanel._MenuId.CLEAR_TAG)))
+
+
+func test_layer_without_shapes_has_no_chevron() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	assert_false(row._has_shapes)
+	assert_eq(panel._list.get_child_count(), 1)
+
+
+func test_layer_with_shape_shows_chevron_collapsed_by_default() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED, Color.BLACK, 2)
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	assert_true(row._has_shapes)
+	assert_false(row._shape_expanded)
+	assert_eq(panel._list.get_child_count(), 1)  # collapsed -- no shape row yet
+
+
+func test_chevron_click_expands_and_adds_shape_row() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED, Color.BLACK, 2)
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)  # refresh() queue_frees old rows -- let them actually leave the tree
+	assert_eq(panel._list.get_child_count(), 2)
+	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
+	assert_eq(shape_row._name, "Shape 1")
+
+
+func test_chevron_click_again_collapses() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED, Color.BLACK, 2)
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	assert_eq(panel._list.get_child_count(), 1)
+
+
+func test_shape_row_click_emits_shape_select_requested() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED, Color.BLACK, 2)
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	var got: Array = []
+	panel.shape_select_requested.connect(func(lid: int, kind: int, seed_id: int) -> void: got.append([lid, kind, seed_id]))
+	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
+	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	shape_row._gui_input(_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
+	assert_eq(got, [[id, SelectionModel.Kind.FACE, fid]])
+
+
+func test_shape_row_not_renameable_or_trashable() -> void:
+	var shape_row := LayersPanel._ShapeRow.new()
+	shape_row.setup(1)
+	assert_false(shape_row._rename_enabled())
+	assert_false(shape_row._show_trash())

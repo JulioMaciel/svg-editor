@@ -5,6 +5,29 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-31 — Layers panel: expandable shape rows, click-to-select
+
+Each layer row now shows a chevron when it has shapes on it (same expand idiom as
+`FileSystemPanel`'s folder tree, collapse state in-memory only via `LayersPanel._expanded`).
+Expanding lists one child row per shape: `TopologyOps.layer_shapes(doc, layer_id)` — new pure
+query — walks the layer's faces (paint order, each with its own `boundary_edge_ids`) then groups
+any standalone edges not covered by a face boundary into connected chains by shared vertex (so a
+multi-segment Line-tool polyline is one row, not one per segment). Rows are labeled plainly
+("Shape 1", "Shape 2", ...) — no type name or id, per explicit scope decision; no naming
+convention existed for faces/edges to draw on.
+
+New `LayersPanel._ShapeRow` (extends `PanelRow` directly, not `_Row`, so it inherits no
+drag-and-drop for free) is display + click-to-select only this pass — not renameable, not
+trash-deletable. Clicking emits `shape_select_requested(layer_id, kind, seed_id)`; the seed feeds
+straight into `TopologyOps.connected_component` in `editor_shell._on_layer_shape_select`, matching
+`EditTool._select_target`'s Shape-mode click exactly — including pulling in more than that one
+row's own geometry if it shares a vertex with a neighboring shape (deliberate, not a bug).
+
+Layer row's `NAME_X` moved from 48 to 62 to make room for the new chevron column
+(`CHEVRON_X`/`CHEVRON_W`) between the lock glyph and the name.
+
+---
+
 ## 2026-07-30 — Mirror Shape buttons: drop labels, work in Face mode too
 
 Two follow-ups to the same-day Mirror Shape feature. Labels ("L→R" etc.) dropped from the 4

@@ -1088,6 +1088,60 @@ static func boundary_edge_ids(doc: AssetDocument, face_id: int) -> Array[int]:
 	return out
 
 
+## One entry per "shape" in `layer_id`: every face in the layer (paint order via ids_in_layer) with
+## its own boundary edges, then every standalone edge NOT covered by any face boundary, grouped into
+## connected chains by shared vertex (so a multi-segment line is one entry). Each entry:
+## {"kind": SelectionModel.Kind.FACE|EDGE, "seed_id": int, "edge_ids": Array[int]}. seed_id feeds
+## straight into connected_component to reproduce Shape mode's click-select exactly. Backs the
+## Layers panel's expandable shape rows.
+static func layer_shapes(doc: AssetDocument, layer_id: int) -> Array[Dictionary]:
+	var shapes: Array[Dictionary] = []
+	var covered: Dictionary[int, bool] = {}
+	for fid in doc.faces.ids_in_layer(layer_id):
+		var boundary := boundary_edge_ids(doc, fid)
+		for eid in boundary:
+			covered[eid] = true
+		shapes.append({"kind": SelectionModel.Kind.FACE, "seed_id": fid, "edge_ids": boundary})
+	var standalone: Array[int] = []
+	for eid in doc.edges.ids_in_layer(layer_id):
+		if not covered.has(eid):
+			standalone.append(eid)
+	var visited: Dictionary[int, bool] = {}
+	for eid in standalone:
+		if visited.has(eid):
+			continue
+		var chain := _standalone_chain(doc, standalone, eid, visited)
+		shapes.append({"kind": SelectionModel.Kind.EDGE, "seed_id": chain[0], "edge_ids": chain})
+	return shapes
+
+
+## BFS over `pool` (already layer-scoped, face-boundary-excluded edge ids) from `seed`, following
+## shared vertices -- marks every visited id in `visited` (shared across sibling calls in
+## `layer_shapes` so a later seed in the same pool skips edges an earlier chain already claimed).
+static func _standalone_chain(doc: AssetDocument, pool: Array[int], seed: int, visited: Dictionary[int, bool]) -> Array[int]:
+	var chain: Array[int] = [seed]
+	visited[seed] = true
+	var vset: Dictionary[int, bool] = {}
+	var se := doc.edges.get_edge(seed)
+	if se != null:
+		vset[se.a] = true
+		vset[se.b] = true
+	var changed := true
+	while changed:
+		changed = false
+		for eid in pool:
+			if visited.has(eid):
+				continue
+			var e := doc.edges.get_edge(eid)
+			if e != null and (vset.has(e.a) or vset.has(e.b)):
+				visited[eid] = true
+				chain.append(eid)
+				vset[e.a] = true
+				vset[e.b] = true
+				changed = true
+	return chain
+
+
 ## Z-order ops on a selection (faces + edges) -- a face's boundary edges move with it, so a
 ## "shape" (face + its boundary strokes, per the standing shape definition) stays visually intact
 ## when reordered, even though FaceStore/EdgeStore keep independent orders. `touched` dedupes an

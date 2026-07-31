@@ -352,6 +352,40 @@ func test_boundary_edge_ids_empty_for_unknown_face() -> void:
 	assert_eq(TopologyOps.boundary_edge_ids(doc, 999), [] as Array[int])
 
 
+func test_layer_shapes_lists_face_then_standalone_chain() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var other := doc.layers.add("Other")
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLACK, 2)
+	TopologyOps.add_open_polyline(doc, [Vector2i(20, 20), Vector2i(24, 20), Vector2i(24, 24)], layer, Color.GREEN, 1)
+	TopologyOps.add_default_shape(doc, Vector2i(40, 40), 4, other, Color.BLUE, Color.BLACK, 2)  # noise, different layer
+
+	var shapes := TopologyOps.layer_shapes(doc, layer)
+	assert_size(shapes, 2)
+	assert_eq(shapes[0]["kind"], SelectionModel.Kind.FACE)
+	assert_eq(shapes[0]["seed_id"], fid)
+	assert_size(shapes[0]["edge_ids"], 4)
+	assert_eq(shapes[1]["kind"], SelectionModel.Kind.EDGE)
+	assert_size(shapes[1]["edge_ids"], 2)  # 3-vertex polyline = one 2-edge chain, not two rows
+
+
+func test_layer_shapes_empty_layer() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.add("Empty")
+	assert_eq(TopologyOps.layer_shapes(doc, layer), [] as Array[Dictionary])
+
+
+func test_layer_shapes_keeps_disjoint_standalone_chains_separate() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(2, 0)], layer, Color.GREEN, 1)
+	TopologyOps.add_open_polyline(doc, [Vector2i(10, 10), Vector2i(12, 10)], layer, Color.GREEN, 1)
+	var shapes := TopologyOps.layer_shapes(doc, layer)
+	assert_size(shapes, 2)
+	assert_eq(shapes[0]["kind"], SelectionModel.Kind.EDGE)
+	assert_eq(shapes[1]["kind"], SelectionModel.Kind.EDGE)
+
+
 func test_insert_vertex_on_edge_splits_and_updates_loop() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
