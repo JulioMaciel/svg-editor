@@ -167,8 +167,9 @@ func test_frame_default_view_centers_empty_content_bbox_for_freeform_doc() -> vo
 	assert_eq(c.view_cell_to_screen(Vector2i.ZERO), Vector2(379.75, 479.75))
 
 
-## With real geometry, the freeform framing centers on the actual content bbox, not the empty-doc
-## fallback -- an off-origin drawing must open framed on itself, not on empty space around (0,0).
+## With real geometry, the freeform framing centers on the actual content bbox AND fits zoom to its
+## actual extent (not the empty-doc nominal fallback) -- an off-origin, small drawing must open
+## framed tightly on itself, not on empty space around (0,0) at some unrelated fixed zoom.
 func test_frame_default_view_centers_real_geometry_bbox_for_freeform_doc() -> void:
 	var c := CanvasView.new()
 	_mount(c)
@@ -178,8 +179,23 @@ func test_frame_default_view_centers_real_geometry_bbox_for_freeform_doc() -> vo
 	doc.vertices.add(Vector2i(10, 10))
 	doc.vertices.add(Vector2i(14, 14))  # ExportBounds pads by 1 cell -> Rect2i(9,9,6,6), center (12,12)
 	c.frame_default_view(Vector2(784, 984))
-	assert_eq(c.get_zoom(), 784.0 / (CanvasView.DEFAULT_INFINITE_VIEW_CELLS * 24.0))
+	assert_eq(c.get_zoom(), 784.0 / (6.0 * 24.0))  # fit to the content bbox's own 6-cell extent
 	assert_eq(c.view_cell_to_screen(Vector2i(12, 12)), Vector2(392, 492))  # content-bbox center at host center
+
+
+## A large freeform asset (bigger than the empty-doc nominal DEFAULT_INFINITE_VIEW_CELLS span) must
+## zoom out further than that nominal default to actually fit -- the bug this whole feature fixes:
+## every freeform doc used to open at the same fixed zoom regardless of real asset size.
+func test_frame_default_view_zooms_out_for_large_freeform_content() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	c.set_base_cell_px(24.0)
+	doc.vertices.add(Vector2i(0, 0))
+	doc.vertices.add(Vector2i(100, 100))  # padded bbox extent (101) far exceeds the 32-cell nominal
+	c.frame_default_view(Vector2(784, 984))
+	assert_lt(c.get_zoom(), 784.0 / (CanvasView.DEFAULT_INFINITE_VIEW_CELLS * 24.0))
 
 
 ## A bounded (tile_period>0) doc has a real "whole extent" — frame_default_view just delegates to

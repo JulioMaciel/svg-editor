@@ -238,17 +238,20 @@ func fit_to_available(host_size: Vector2) -> void:
 	center_pan(host_size)
 
 
-## Nominal on-screen span (world cells) a freeform doc's initial view frames — purely a starting
-## point, not a bound; the user pans/zooms freely from there.
+## Nominal on-screen span (world cells) a freeform doc's initial view frames when it has no real
+## geometry yet (a fresh blank doc) — ExportBounds' own EMPTY_FALLBACK_CELLS is just a deterministic
+## 1x1 placeholder, not a usable framing size. Real content always frames to its own actual extent
+## instead (see frame_default_view below), so this is purely the blank-doc starting point.
 const DEFAULT_INFINITE_VIEW_CELLS := 32
 
 ## Establishes the initial pan/zoom for a just-adopted document — the one-time counterpart to
 ## fit_to_available's continuous resize self-heal. A bounded (tile_period>0) doc fits its exact
-## extent exactly as before; a freeform doc has no "whole extent" to fit, so this instead centers on
-## the doc's content bounding box (ExportBounds.compute) at a nominal zoom — same target the manual
-## center_on_content button uses, just also picking the initial zoom. Call once per doc-adopt
-## (_refresh_for_document), never from a resize handler — resizing must never jump a freeform doc's
-## pan/zoom around.
+## extent exactly as before; a freeform doc has no fixed "whole extent", so this instead fits zoom to
+## the doc's actual content bounding box (ExportBounds.compute — already padded for stroke width/
+## slack, same region the manual center_on_content button centers on) so a large asset opens zoomed
+## out to fit and a small one opens zoomed in, rather than every freeform doc opening at the same
+## fixed nominal zoom regardless of its real size. Call once per doc-adopt (_refresh_for_document),
+## never from a resize handler — resizing must never jump a freeform doc's pan/zoom around.
 func frame_default_view(host_size: Vector2) -> void:
 	if _doc == null or _base_cell_px <= 0.0:
 		return
@@ -258,8 +261,12 @@ func frame_default_view(host_size: Vector2) -> void:
 	var available := minf(host_size.x, host_size.y)
 	if available <= 0.0:
 		return
-	set_zoom(available / float(DEFAULT_INFINITE_VIEW_CELLS * _base_cell_px))
-	_pan_to_bounds_center(host_size, ExportBounds.compute(_doc))
+	var bounds := ExportBounds.compute(_doc)
+	var extent := float(DEFAULT_INFINITE_VIEW_CELLS)
+	if not _doc.vertices.ids().is_empty():
+		extent = maxf(bounds.size.x, bounds.size.y)
+	set_zoom(available / (extent * _base_cell_px))
+	_pan_to_bounds_center(host_size, bounds)
 	queue_redraw()
 
 
