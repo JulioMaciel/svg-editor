@@ -429,6 +429,13 @@ func test_shape_row_not_renameable_or_trashable() -> void:
 	assert_false(shape_row._show_trash())
 
 
+func test_rows_use_larger_font_than_base_panel_row() -> void:
+	var layer_row := LayersPanel._Row.new()
+	var shape_row := LayersPanel._ShapeRow.new()
+	assert_gt(layer_row._font_size(), 13)   # base PanelRow default
+	assert_gt(shape_row._font_size(), 13)
+
+
 func test_shape_row_hover_emits_shape_hover_requested() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)

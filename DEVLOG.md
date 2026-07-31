@@ -5,6 +5,14 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-31 (3) — Layers panel: larger row text
+
+`PanelRow` gained an overridable `_font_size()` hook (default 13, the previous hardcoded literal in
+`_draw()`'s `draw_string`/`_ellipsized` calls). `LayersPanel._Row` and `_ShapeRow` override it to 15
+for readability; `FileSystemPanel`/`TexturePanel` rows are untouched, still on the base default.
+
+---
+
 ## 2026-07-31 (2) — Layers panel shape rows: shallower indent, hover previews on canvas
 
 Two follow-ups to the same-day expandable-shape-rows feature. `_ShapeRow._name_x()` dropped the

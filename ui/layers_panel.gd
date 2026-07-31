@@ -213,6 +213,10 @@ class _Row extends PanelRow:
 		return NAME_X
 
 
+	func _font_size() -> int:
+		return 15
+
+
 	func _trash_glyph_r() -> float:
 		return 7.0
 
@@ -375,6 +379,10 @@ class _ShapeRow extends PanelRow:
 
 	func _name_x() -> float:
 		return NAME_X
+
+
+	func _font_size() -> int:
+		return 15
 
 
 	func _rename_enabled() -> bool:

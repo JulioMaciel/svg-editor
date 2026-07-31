@@ -35,6 +35,11 @@ func _name_x() -> float:
 	return 24.0
 
 
+## Font size for the row's name text (LayersPanel overrides this larger for readability).
+func _font_size() -> int:
+	return 13
+
+
 ## Radius of the trash glyph.
 func _trash_glyph_r() -> float:
 	return 6.0
@@ -96,9 +101,10 @@ func _draw() -> void:
 		var col := ThemeProvider.COLOR_TEXT_BRIGHT if _is_active else ThemeProvider.COLOR_TEXT
 		var font := get_theme_default_font()
 		if font != null:
+			var fsize := _font_size()
 			var avail := size.x - _name_x() - TRASH_W - TRASH_MARGIN - _right_reserved_w() - 4.0
-			draw_string(font, Vector2(_name_x(), mid_y + 5.0), _ellipsized(font, _name, avail, 13),
-				HORIZONTAL_ALIGNMENT_LEFT, avail, 13, col)
+			draw_string(font, Vector2(_name_x(), mid_y + 5.0), _ellipsized(font, _name, avail, fsize),
+				HORIZONTAL_ALIGNMENT_LEFT, avail, fsize, col)
 
 
 ## Longest prefix of `text` (+ "…") that fits `avail` px at `font_size` — a plain width-clamped
