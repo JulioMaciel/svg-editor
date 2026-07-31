@@ -49,6 +49,9 @@ var _middle_moved := false
 # Hover + mode (set by the active tool / shell; drive highlight drawing).
 var _hover_kind := Picker.NONE
 var _hover_id := -1
+var _hover_preview_v: Dictionary[int, bool] = {}
+var _hover_preview_e: Dictionary[int, bool] = {}
+var _hover_preview_f: Dictionary[int, bool] = {}
 var _show_vertices := true
 var _tiling_preview := false  # draw 8 faint wrapped copies of the art around the tile (seam check)
 
@@ -380,6 +383,31 @@ func clear_hover() -> void:
 	set_hover(Picker.NONE, -1)
 	clear_insert_preview()
 	clear_fill_preview()
+
+
+## Highlights a whole connected_component-shaped {"vertices","edges","faces"} group with the same
+## per-element hover styling `_hover_kind`/`_hover_id` already draws for a single hovered element —
+## used by the Layers panel's shape rows to preview a shape on canvas without changing selection.
+func set_hover_preview(comp: Dictionary) -> void:
+	_hover_preview_v.clear()
+	_hover_preview_e.clear()
+	_hover_preview_f.clear()
+	for v in comp.get("vertices", []):
+		_hover_preview_v[int(v)] = true
+	for e in comp.get("edges", []):
+		_hover_preview_e[int(e)] = true
+	for f in comp.get("faces", []):
+		_hover_preview_f[int(f)] = true
+	queue_redraw()
+
+
+func clear_hover_preview() -> void:
+	if _hover_preview_v.is_empty() and _hover_preview_e.is_empty() and _hover_preview_f.is_empty():
+		return
+	_hover_preview_v.clear()
+	_hover_preview_e.clear()
+	_hover_preview_f.clear()
+	queue_redraw()
 
 
 ## Ghost marker at `cell` previewing the vertex a press would insert (Vertex mode over an edge).
@@ -1047,7 +1075,7 @@ func _draw_faces() -> void:
 			var dim := MIRROR_SLAVE_DIM if view_is_slave(SelectionModel.Kind.FACE, fid) else 1.0
 			dim *= _doc.layers.get_opacity(layer_id)
 			_draw_face_fill(f, pts, fid, dim)
-			if _hover_kind == SelectionModel.Kind.FACE and _hover_id == fid:
+			if (_hover_kind == SelectionModel.Kind.FACE and _hover_id == fid) or _hover_preview_f.has(fid):
 				draw_colored_polygon(pts, ThemeProvider.COLOR_FACE_HOVER)
 				var hovered_loop: PackedVector2Array = pts.duplicate()
 				hovered_loop.append(pts[0])
@@ -1124,7 +1152,7 @@ func _draw_edges() -> void:
 			var a := _world_screen(_doc.vertices.get_pos(e.a))
 			var b := _world_screen(_doc.vertices.get_pos(e.b))
 			var selected := _selection != null and _selection.has(SelectionModel.Kind.EDGE, eid)
-			var hovered := _hover_kind == SelectionModel.Kind.EDGE and _hover_id == eid
+			var hovered := (_hover_kind == SelectionModel.Kind.EDGE and _hover_id == eid) or _hover_preview_e.has(eid)
 			# Hover (when not selected) recolors vivid and goes markedly thicker than anything else —
 			# a bold, unmistakable selection preview. Selection keeps its own (orange) treatment.
 			var color := e.stroke
@@ -1156,7 +1184,7 @@ func _draw_vertices() -> void:
 			continue  # read-only slave half: no grabbable-looking handle, unlike dimmed edges/faces
 		var p := _world_screen(_doc.vertices.get_pos(vid))
 		var selected := _selection != null and _selection.has(SelectionModel.Kind.VERTEX, vid)
-		var hovered := _hover_kind == SelectionModel.Kind.VERTEX and _hover_id == vid
+		var hovered := (_hover_kind == SelectionModel.Kind.VERTEX and _hover_id == vid) or _hover_preview_v.has(vid)
 		var r := VERTEX_RADIUS_SELECTED if selected else VERTEX_RADIUS
 		var color := ThemeProvider.COLOR_VERTEX_SELECTED if selected else ThemeProvider.COLOR_VERTEX
 		if hovered:

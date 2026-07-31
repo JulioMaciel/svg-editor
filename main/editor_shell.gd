@@ -380,6 +380,8 @@ func _build_ui() -> void:
 	_layers.color_tag_requested.connect(_on_layer_color_tag_requested)
 	_layers.color_tag_cleared.connect(_on_layer_color_tag_cleared)
 	_layers.shape_select_requested.connect(_on_layer_shape_select)
+	_layers.shape_hover_requested.connect(_on_layer_shape_hover)
+	_layers.shape_hover_cleared.connect(_on_layer_shape_hover_cleared)
 	_filesystem.open_requested.connect(_do_open)
 	_filesystem.new_requested.connect(_new)
 	_filesystem.refresh_requested.connect(_refresh_filesystem)
@@ -1964,6 +1966,17 @@ func _on_layer_shape_select(layer_id: int, kind: int, seed_id: int) -> void:
 	for f in comp["faces"]:
 		_selection.add(SelectionModel.Kind.FACE, int(f))
 	_refresh_layers()
+
+
+## Hovering a Layers panel shape row: preview the same connected geometry on canvas (the same
+## per-element hover styling CanvasView already draws, applied to the whole shape) without touching
+## selection.
+func _on_layer_shape_hover(kind: int, seed_id: int) -> void:
+	_canvas.set_hover_preview(TopologyOps.connected_component(_doc, kind, seed_id))
+
+
+func _on_layer_shape_hover_cleared() -> void:
+	_canvas.clear_hover_preview()
 
 
 func _on_layer_duplicate(id: int) -> void:

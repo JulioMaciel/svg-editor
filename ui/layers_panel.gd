@@ -4,8 +4,10 @@ extends VBoxContainer
 ## highlight, double-click-to-rename, drag-to-reorder, hover-only per-row delete) plus a full-width
 ## "Add Layer" row beneath the list. A layer with shapes on it shows a chevron; expanding it (state
 ## kept in-memory only, like FileSystemPanel's folder tree) lists one child row per shape ("Shape 1",
-## "Shape 2", ...), click-selecting that shape on canvas. Pure view — it emits intent signals and the
-## shell mutates the document, then calls refresh().
+## "Shape 2", ...), click-selecting that shape on canvas; hovering one previews it on canvas instead
+## (same per-element hover styling CanvasView already draws, applied to the whole shape) without
+## touching the actual selection. Pure view — it emits intent signals and the shell mutates the
+## document, then calls refresh().
 
 signal add_requested
 signal delete_requested(id: int)
@@ -23,6 +25,8 @@ signal opacity_requested(id: int, at: Vector2)
 signal color_tag_requested(id: int, at: Vector2)
 signal color_tag_cleared(id: int)
 signal shape_select_requested(layer_id: int, kind: int, seed_id: int)
+signal shape_hover_requested(kind: int, seed_id: int)
+signal shape_hover_cleared
 
 enum _MenuId { SELECT_ALL, DUPLICATE, COPY, MERGE_DOWN, MOVE_SELECTION, OPACITY, COLOR_TAG, CLEAR_TAG }
 
@@ -96,6 +100,8 @@ func _make_shape_row(layer_id: int, shape: Dictionary, index: int) -> _ShapeRow:
 	var row := _ShapeRow.new()
 	row.setup(index)
 	row.pressed.connect(func() -> void: shape_select_requested.emit(layer_id, shape["kind"], shape["seed_id"]))
+	row.hover_entered.connect(func() -> void: shape_hover_requested.emit(shape["kind"], shape["seed_id"]))
+	row.hover_exited.connect(func() -> void: shape_hover_cleared.emit())
 	return row
 
 
@@ -348,15 +354,19 @@ class _Row extends PanelRow:
 		reorder_drop.emit(int((data as Dictionary)["layer_row_id"]), layer_id, before)
 
 
-## One shape child row under an expanded layer row: a plain "Shape N" label, indented one level.
-## Display + select only this pass -- not renameable, not trash-deletable, not drag-reorderable
-## (extends PanelRow directly, not _Row, so it inherits no drag-and-drop for free). Doesn't carry
-## kind/seed_id itself; the panel's press-callback closure (built fresh every refresh() from
-## TopologyOps.layer_shapes' already-resolved entry) carries that, so this row stays a dumb label.
+## One shape child row under an expanded layer row: a plain "Shape N" label, indented just past the
+## layer row's own eye/lock glyphs (not aligned under NAME_X -- a shallow indent reads as "nested
+## under this layer" without the row wandering far right). Display + select/hover-preview only this
+## pass -- not renameable, not trash-deletable, not drag-reorderable (extends PanelRow directly, not
+## _Row, so it inherits no drag-and-drop for free). Doesn't carry kind/seed_id itself; the panel's
+## press/hover-callback closures (built fresh every refresh() from TopologyOps.layer_shapes'
+## already-resolved entry) carry that, so this row stays a dumb label.
 class _ShapeRow extends PanelRow:
 	signal pressed
+	signal hover_entered
+	signal hover_exited
 
-	const INDENT := 14.0
+	const NAME_X := 20.0
 
 
 	func setup(index: int) -> void:
@@ -364,7 +374,7 @@ class _ShapeRow extends PanelRow:
 
 
 	func _name_x() -> float:
-		return _Row.NAME_X + INDENT
+		return NAME_X
 
 
 	func _rename_enabled() -> bool:
@@ -377,3 +387,13 @@ class _ShapeRow extends PanelRow:
 
 	func _on_row_pressed() -> void:
 		pressed.emit()
+
+
+	func _on_mouse_entered() -> void:
+		super()
+		hover_entered.emit()
+
+
+	func _on_mouse_exited() -> void:
+		super()
+		hover_exited.emit()

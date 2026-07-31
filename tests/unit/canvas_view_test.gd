@@ -268,6 +268,31 @@ func test_hover_re_picks_on_sub_cell_motion() -> void:
 	assert_eq(hovers[0], hovers[1])  # ...and both motions are in the same cell
 
 
+func test_set_hover_preview_populates_and_clear_resets() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())
+	c.set_hover_preview({"vertices": [1, 2], "edges": [5], "faces": [9]})
+	assert_true(c._hover_preview_v.has(1))
+	assert_true(c._hover_preview_v.has(2))
+	assert_true(c._hover_preview_e.has(5))
+	assert_true(c._hover_preview_f.has(9))
+	c.clear_hover_preview()
+	assert_true(c._hover_preview_v.is_empty())
+	assert_true(c._hover_preview_e.is_empty())
+	assert_true(c._hover_preview_f.is_empty())
+
+
+func test_set_hover_preview_replaces_previous_contents() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())
+	c.set_hover_preview({"vertices": [1], "edges": [], "faces": []})
+	c.set_hover_preview({"vertices": [2], "edges": [], "faces": []})
+	assert_false(c._hover_preview_v.has(1))
+	assert_true(c._hover_preview_v.has(2))
+
+
 func test_tiling_preview_toggles() -> void:
 	var c := CanvasView.new()
 	_mount(c)

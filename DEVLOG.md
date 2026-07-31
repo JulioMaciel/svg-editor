@@ -5,6 +5,28 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-07-31 (2) — Layers panel shape rows: shallower indent, hover previews on canvas
+
+Two follow-ups to the same-day expandable-shape-rows feature. `_ShapeRow._name_x()` dropped the
+`_Row.NAME_X + INDENT` (76px) offset for a flat `NAME_X := 20.0` — reads as "nested under this
+layer" without wandering far right past the layer row's own name column.
+
+Hovering a shape row now previews that shape on canvas instead of doing nothing extra: new
+`CanvasView.set_hover_preview(comp)`/`clear_hover_preview()` hold a `{"vertices","edges","faces"}`
+id-set overlay (shaped like `TopologyOps.connected_component`'s return value) that
+`_draw_faces`/`_draw_edges`/`_draw_vertices` now OR into their existing single-element
+`_hover_kind == kind and _hover_id == id` checks — so the exact same per-element hover styling
+(face tint+outline, thick vivid edge, vertex glow ring) already used for whatever's directly under
+the cursor now also applies to every element of a whole shape at once, without touching
+`_selection`. `LayersPanel._ShapeRow` gained `hover_entered`/`hover_exited` signals (override
+`_on_mouse_entered`/`_on_mouse_exited`, call `super()` then emit) which the panel relays as
+`shape_hover_requested(kind, seed_id)`/`shape_hover_cleared`; `editor_shell
+._on_layer_shape_hover`/`_on_layer_shape_hover_cleared` resolve the seed via the same
+`TopologyOps.connected_component` call `_on_layer_shape_select` already uses, and forward straight
+to the canvas.
+
+---
+
 ## 2026-07-31 — Layers panel: expandable shape rows, click-to-select
 
 Each layer row now shows a chevron when it has shapes on it (same expand idiom as
