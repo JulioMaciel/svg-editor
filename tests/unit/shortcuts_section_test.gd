@@ -88,11 +88,35 @@ func test_per_row_reset_button_emits_reset_requested() -> void:
 func test_reset_all_button_emits_reset_all_requested() -> void:
 	var s := ShortcutsSection.new()
 	_mount(s)
-	var reset_all_btn := (s.get_child(2) as HBoxContainer).get_child(0) as Button
+	var reset_all_btn := (s.get_child(1) as HBoxContainer).get_child(0) as Button
 	var hit := [false]
 	s.reset_all_requested.connect(func() -> void: hit[0] = true)
 	reset_all_btn.pressed.emit()
 	assert_true(hit[0])
+
+
+## Status text is a signal, not an inline Label, specifically so a long-scrolled owner (like
+## SettingsDialog's single shared ScrollContainer) can pin it somewhere always-visible instead of
+## it scrolling away with the row list -- see the class docstring.
+func test_refresh_emits_hint_status() -> void:
+	var s := ShortcutsSection.new()
+	_mount(s)
+	s.setup(ShortcutMap.new())
+	var got: Array[String] = []
+	s.status_changed.connect(func(t: String) -> void: got.append(t))
+	s.refresh()
+	assert_eq(got, [ShortcutsSection.HINT] as Array[String])
+
+
+func test_start_capture_emits_status_changed() -> void:
+	var s := ShortcutsSection.new()
+	_mount(s)
+	s.setup(ShortcutMap.new())
+	var got: Array[String] = []
+	s.status_changed.connect(func(t: String) -> void: got.append(t))
+	s._start_capture(ShortcutActions.MODE_VERTEX, -1)
+	assert_eq(got.size(), 1)
+	assert_true(got[0].contains("Vertex mode"))
 
 
 func test_cancel_capture_clears_in_progress_capture() -> void:

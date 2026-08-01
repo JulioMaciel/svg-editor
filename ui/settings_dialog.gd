@@ -31,6 +31,7 @@ var _debug_log := CheckButton.new()
 var _curve_snap := CheckButton.new()
 var _curved_faces := CheckButton.new()
 var _shortcuts_section := ShortcutsSection.new()
+var _shortcuts_status := Label.new()
 
 
 func _ready() -> void:
@@ -44,6 +45,12 @@ func _ready() -> void:
 	title.text = "Settings"
 	title.add_theme_color_override(&"font_color", ThemeProvider.COLOR_TEXT_BRIGHT)
 	root.add_child(title)
+
+	# Outside the ScrollContainer so it's always visible regardless of scroll position -- the
+	# Keyboard Shortcuts section can be ~60 rows tall, and this line is the only feedback a
+	# capture-arming click gives (see ShortcutsSection's docstring).
+	_shortcuts_status.add_theme_color_override(&"font_color", ThemeProvider.COLOR_ACCENT)
+	root.add_child(_shortcuts_status)
 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -89,6 +96,7 @@ func _ready() -> void:
 	_shortcuts_section.rebind_requested.connect(func(a: StringName, c: PackedInt32Array) -> void: shortcut_rebind_requested.emit(a, c))
 	_shortcuts_section.reset_requested.connect(func(a: StringName) -> void: shortcut_reset_requested.emit(a))
 	_shortcuts_section.reset_all_requested.connect(func() -> void: shortcut_reset_all_requested.emit())
+	_shortcuts_section.status_changed.connect(func(text: String) -> void: _shortcuts_status.text = text)
 
 	_browse_dialog.access = FileDialog.ACCESS_FILESYSTEM
 	_browse_dialog.file_mode = FileDialog.FILE_MODE_OPEN_DIR

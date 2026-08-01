@@ -110,6 +110,17 @@ func test_dir_selected_updates_field_and_emits() -> void:
 	assert_eq(got, ["C:/picked/dir"] as Array[String])
 
 
+## Regression: the embedded section's status text (the only feedback a capture-arming click
+## gives) must land on a Label pinned outside the dialog's ScrollContainer, not scrolled away with
+## the ~60-row shortcut list -- see ShortcutsSection's docstring for the bug this fixes.
+func test_shortcuts_status_reaches_always_visible_label() -> void:
+	var d := SettingsDialog.new()
+	_mount(d)
+	d.setup_shortcuts(ShortcutMap.new())
+	d._shortcuts_section.status_changed.emit("Press a key for “Vertex mode” …")
+	assert_eq(d._shortcuts_status.text, "Press a key for “Vertex mode” …")
+
+
 func test_setup_shortcuts_forwards_to_embedded_section() -> void:
 	var d := SettingsDialog.new()
 	_mount(d)

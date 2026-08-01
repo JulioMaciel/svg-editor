@@ -40,6 +40,35 @@ be looked up). See CLAUDE.md Standing decisions "Unified Settings panel".
 
 ---
 
+## 2026-08-01 (5) — Fix: clicking a shortcut chip/+ in the new Settings panel looked dead
+
+Bug report right after (4) landed: clicking a chip or "+" in the Keyboard Shortcuts section did
+nothing — no error, no visible change. The ✕ (remove) button worked fine, which was the key clue.
+
+Root cause: `ShortcutsSection`'s status Label ("Press a key for…") used to sit right below its row
+list, in the OLD standalone `ShortcutsDialog`, OUTSIDE that dialog's own internal `ScrollContainer`
+— always visible. Folding it into `SettingsDialog` put it INSIDE the section's own content, which
+now lives inside `SettingsDialog`'s single shared `ScrollContainer` alongside ~60 shortcut rows plus
+3 other sections. Click a chip near the top (e.g. "Add Square") and the only feedback — that status
+line — ends up scrolled out of view below the whole list. The click genuinely worked (armed capture
+mode fine); nothing was visibly wrong to confirm it. ✕ looked fine because its effect (the row
+rebuilding) is immediately visible regardless of scroll position — it never needed the status line.
+
+Fix: `ShortcutsSection` no longer owns a Label at all — `_set_status()` now just emits
+`status_changed(text)`. `SettingsDialog` owns a `_shortcuts_status` Label of its own, planted
+between the title and the `ScrollContainer` (i.e. outside it, pinned, always on-screen regardless
+of scroll position), wired to that signal. `refresh()` also now (re)seeds the hint text
+(`ShortcutsSection.HINT`) itself, matching what `ShortcutsDialog.open()` used to do.
+
+Diagnosis took a few rounds since this is exactly the class of bug the CLAUDE.md gotcha about
+runtime-only layout/rendering issues warns headless tests can't catch — confirmed via a live debug
+build (`build_exe.ps1 -Debug` → `svg-editor.console.exe`, no script error) and elimination (tooltip
+on hover confirmed the button was correctly hit-tested; ✕ working on the same `_btn()`/`.connect()`
+pattern ruled out any click-routing/layout problem) before landing on the scrolled-out-of-view
+status line as the actual cause.
+
+---
+
 ## 2026-08-01 (3) — Duplicate a single shape/line, from the Layers panel or Ctrl+D on canvas
 
 Extends "Universal copy & paste" down to single-shape granularity — previously the only per-shape

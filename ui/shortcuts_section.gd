@@ -7,17 +7,22 @@ extends VBoxContainer
 ## Capture listens for the next non-modifier key (Esc cancels the capture, not the popup); a combo
 ## already in use is rejected with an inline warning. Only displays/validates against the live
 ## ShortcutMap and emits intents upward — the shell mutates, persists, refreshes the toolbar, then
-## calls refresh() here. No ScrollContainer of its own — the owning popup scrolls the whole dialog.
+## calls refresh() here. No ScrollContainer of its own — the owning popup scrolls the whole dialog,
+## which is exactly why status text is a signal (status_changed) rather than an inline Label: with
+## ~60 rows, a status line sitting inside this same scrolled content can end up scrolled off-screen
+## the moment you click a chip near the top, making a successful capture-arm look like a dead click.
+## The owning popup pins a single always-visible Label outside the scroll area instead.
 
 signal rebind_requested(action: StringName, combos: PackedInt32Array)
 signal reset_requested(action: StringName)
 signal reset_all_requested
+signal status_changed(text: String)
 
+const HINT := "Click a key to rebind it · Esc cancels a capture"
 const _MODIFIER_KEYS: Array[int] = [KEY_CTRL, KEY_SHIFT, KEY_ALT, KEY_META]
 
 var _sm: ShortcutMap
 var _rows: VBoxContainer
-var _status: Label
 var _cap_action: StringName = &""
 var _cap_index: int = -1  # -1 = add a new combo; else replace the combo at this index
 
@@ -28,11 +33,6 @@ func _ready() -> void:
 	_rows = VBoxContainer.new()
 	_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	add_child(_rows)
-
-	_status = Label.new()
-	_status.text = "Click a key to rebind it · Esc cancels a capture"
-	_status.add_theme_color_override(&"font_color", ThemeProvider.COLOR_ACCENT)
-	add_child(_status)
 
 	var bottom := HBoxContainer.new()
 	var reset_all := _btn("Reset all")
@@ -51,6 +51,7 @@ func setup(shortcuts: ShortcutMap) -> void:
 func refresh() -> void:
 	if _sm == null or _rows == null:
 		return
+	_set_status(HINT)
 	for c in _rows.get_children():
 		_rows.remove_child(c)
 		c.free()
@@ -159,8 +160,7 @@ func _remove_combo(action: StringName, combo: int) -> void:
 
 
 func _set_status(text: String) -> void:
-	if _status != null:
-		_status.text = text
+	status_changed.emit(text)
 
 
 func _btn(text: String) -> Button:
