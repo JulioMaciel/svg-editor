@@ -2,14 +2,11 @@ class_name ToolBar
 extends PanelContainer
 ## Docked left tool column (matches the right dock's flat panel look): Add / Line (create) | Vertex /
 ## Edge / Face / Shape / Curve (edit modes) | Paint (recolor) / Gradient (gradient fill) | Reference —
-## one active at a time, as tall glyph+label toggle buttons. Keyboard shortcuts are an app action, not
-## a tool, so it's tucked into one gear "More" menu at the foot of the column rather than sitting as
-## another flat peer button. Emits action_selected(btn) on click; set_active(btn) reflects a change
-## made elsewhere (keyboard / auto-switch after Add) without re-emitting. Tool order refined from
-## polygon_2d_plus's left island.
+## one active at a time, as tall glyph+label toggle buttons. Emits action_selected(btn) on click;
+## set_active(btn) reflects a change made elsewhere (keyboard / auto-switch after Add) without
+## re-emitting. Tool order refined from polygon_2d_plus's left island.
 
 signal action_selected(btn: int)
-signal settings_requested
 signal center_view_pressed                        ## click on Center -> recenter camera on the artwork
 signal grid_scale_requested(up: bool)              ## Grid Scale Up/Down button pressed
 signal mirror_shape_requested(dir: int)            ## a Mirror Shape button pressed (TopologyOps.MirrorShapeDir)
@@ -39,15 +36,21 @@ const BTN_ACTION := {
 	Btn.DUP_SCALE_FREE: ShortcutActions.TOOL_DUP_SCALE_FREE,
 }
 
-enum MoreMenu { SHORTCUTS }
+# Which ShortcutActions id drives each Mirror Shape button's keycap (parallel to BTN_ACTION -- these
+# buttons aren't part of the Btn enum/ButtonGroup, so they're keyed by TopologyOps.MirrorShapeDir).
+const MIRROR_SHAPE_ACTION := {
+	TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT: ShortcutActions.MIRROR_SHAPE_LEFT_TO_RIGHT,
+	TopologyOps.MirrorShapeDir.RIGHT_TO_LEFT: ShortcutActions.MIRROR_SHAPE_RIGHT_TO_LEFT,
+	TopologyOps.MirrorShapeDir.TOP_TO_BOTTOM: ShortcutActions.MIRROR_SHAPE_TOP_TO_BOTTOM,
+	TopologyOps.MirrorShapeDir.BOTTOM_TO_TOP: ShortcutActions.MIRROR_SHAPE_BOTTOM_TO_TOP,
+}
 
 var _group := ButtonGroup.new()
 var _buttons: Dictionary[int, Button] = {}
 var _center_view_btn: ToolButton
+var _grid_scale_up_btn: ToolButton
 var _grid_scale_down_btn: ToolButton
-var _mirror_shape_btns: Array[ToolButton] = []
-var _more_menu := PopupMenu.new()
-var _more_anchor_rect := Rect2()
+var _mirror_shape_btns: Dictionary[int, ToolButton] = {}
 
 
 func _ready() -> void:
@@ -115,6 +118,7 @@ func _ready() -> void:
 		gb.custom_minimum_size.x = ToolButton.BTN_SIZE.x * 0.5 - 2.0
 		gb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	vb.add_child(grid_scale_row)
+	_grid_scale_up_btn = grid_scale_up
 	_grid_scale_down_btn = grid_scale_down
 	vb.add_child(HSeparator.new())
 	_add(vb, Btn.PAINT, ToolButton.Glyph.PAINT, "Paint", PackedStringArray(["G", "GG"]), "Paint (G) · double-tap for Gradient (GG) · middle-click to recolor")
@@ -151,16 +155,6 @@ func _ready() -> void:
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	vb.add_child(spacer)
-
-	vb.add_child(HSeparator.new())
-	var gear := ToolButton.new()
-	gear.setup(ToolButton.Glyph.SETTINGS, "More", PackedStringArray(), "Keyboard shortcuts")
-	gear.toggle_mode = false  # momentary action, not a tool toggle (kept out of the ButtonGroup)
-	gear.pressed.connect(func() -> void: _open_more_menu(gear))
-	vb.add_child(gear)
-	_more_menu.add_item("Keyboard shortcuts…", MoreMenu.SHORTCUTS)
-	_more_menu.id_pressed.connect(_on_more_menu_id_pressed)
-	add_child(_more_menu)
 	# No button starts pressed -- editor_shell's own boot sequence (_setup_tools -> deactivate_all
 	# -> _refresh_tool_ui) is the single source of truth for the toolbar's initial pressed state.
 
@@ -186,7 +180,7 @@ func set_grid_scale_down_enabled(enabled: bool) -> void:
 ## Greys out all 4 Mirror Shape buttons -- shell calls this on every mode switch/selection
 ## change, enabled only in Shape mode with something selected.
 func set_mirror_shape_enabled(enabled: bool) -> void:
-	for b in _mirror_shape_btns:
+	for b in _mirror_shape_btns.values():
 		b.disabled = not enabled
 
 
@@ -198,21 +192,13 @@ func refresh_keycaps(shortcuts: ShortcutMap) -> void:
 			tb.set_keys(shortcuts.display_strings(BTN_ACTION[btn]))
 	if _center_view_btn != null:
 		_center_view_btn.set_keys(shortcuts.display_strings(ShortcutActions.VIEW_CENTER))
-
-
-## Keyboard shortcuts is an app action, not a tool — collapsed into one gear-triggered menu instead
-## of sitting as another flat momentary button as a peer of the tool toggles above it.
-func _open_more_menu(anchor: ToolButton) -> void:
-	_more_anchor_rect = anchor.get_global_rect()
-	var rect := _more_anchor_rect
-	_more_menu.position = Vector2i(rect.position.x + rect.size.x, rect.position.y)
-	_more_menu.popup()
-
-
-func _on_more_menu_id_pressed(id: int) -> void:
-	match id:
-		MoreMenu.SHORTCUTS:
-			settings_requested.emit()
+	if _grid_scale_up_btn != null:
+		_grid_scale_up_btn.set_keys(shortcuts.display_strings(ShortcutActions.GRID_SCALE_UP))
+	if _grid_scale_down_btn != null:
+		_grid_scale_down_btn.set_keys(shortcuts.display_strings(ShortcutActions.GRID_SCALE_DOWN))
+	for dir in MIRROR_SHAPE_ACTION:
+		if _mirror_shape_btns.has(dir):
+			(_mirror_shape_btns[dir] as ToolButton).set_keys(shortcuts.display_strings(MIRROR_SHAPE_ACTION[dir]))
 
 
 func _add(vb: Node, btn: int, glyph: int, label: String, keys: PackedStringArray, tip: String) -> void:
@@ -247,4 +233,4 @@ func _add_mirror_shape_btn(row: Node, dir: int, tip: String) -> void:
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.pressed.connect(func() -> void: mirror_shape_requested.emit(dir))
 	row.add_child(b)
-	_mirror_shape_btns.append(b)
+	_mirror_shape_btns[dir] = b

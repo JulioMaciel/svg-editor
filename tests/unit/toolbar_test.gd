@@ -65,13 +65,37 @@ func test_set_grid_scale_down_enabled_toggles_disabled_without_emitting() -> voi
 	assert_false(tb._grid_scale_down_btn.disabled)
 
 
-func test_more_menu_shortcuts_item_emits_settings_requested() -> void:
+## Grid Scale Up/Down and the 4 Mirror Shape buttons used to have no ShortcutActions entry at all
+## (no keyboard shortcut, no keycap badge, not listed in the shortcuts editor) -- refresh_keycaps()
+## must now populate all 6 from the live ShortcutMap, same as every other tool button.
+func test_refresh_keycaps_covers_grid_scale_and_mirror_shape_buttons() -> void:
 	var tb := ToolBar.new()
 	_mount(tb)
-	var settings_hits: Array[bool] = []
-	tb.settings_requested.connect(func() -> void: settings_hits.append(true))
-	tb._more_menu.id_pressed.emit(ToolBar.MoreMenu.SHORTCUTS)
-	assert_eq(settings_hits.size(), 1)
+	var sm := ShortcutMap.new()
+	tb.refresh_keycaps(sm)
+	assert_eq(tb._grid_scale_up_btn._view.keys, sm.display_strings(ShortcutActions.GRID_SCALE_UP))
+	assert_eq(tb._grid_scale_down_btn._view.keys, sm.display_strings(ShortcutActions.GRID_SCALE_DOWN))
+	assert_eq((tb._mirror_shape_btns[TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT] as ToolButton)._view.keys,
+		sm.display_strings(ShortcutActions.MIRROR_SHAPE_LEFT_TO_RIGHT))
+	assert_eq((tb._mirror_shape_btns[TopologyOps.MirrorShapeDir.RIGHT_TO_LEFT] as ToolButton)._view.keys,
+		sm.display_strings(ShortcutActions.MIRROR_SHAPE_RIGHT_TO_LEFT))
+	assert_eq((tb._mirror_shape_btns[TopologyOps.MirrorShapeDir.TOP_TO_BOTTOM] as ToolButton)._view.keys,
+		sm.display_strings(ShortcutActions.MIRROR_SHAPE_TOP_TO_BOTTOM))
+	assert_eq((tb._mirror_shape_btns[TopologyOps.MirrorShapeDir.BOTTOM_TO_TOP] as ToolButton)._view.keys,
+		sm.display_strings(ShortcutActions.MIRROR_SHAPE_BOTTOM_TO_TOP))
+
+
+## set_mirror_shape_enabled iterates the (now Dictionary-backed) _mirror_shape_btns and must still
+## reach and grey out every one of the 4 buttons.
+func test_set_mirror_shape_enabled_toggles_all_four_buttons() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	tb.set_mirror_shape_enabled(false)
+	for b in tb._mirror_shape_btns.values():
+		assert_true((b as ToolButton).disabled)
+	tb.set_mirror_shape_enabled(true)
+	for b in tb._mirror_shape_btns.values():
+		assert_false((b as ToolButton).disabled)
 
 
 func test_mode_buttons_advertise_number_and_paint_shortcuts() -> void:

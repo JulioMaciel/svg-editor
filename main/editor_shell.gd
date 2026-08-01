@@ -118,7 +118,6 @@ var _atlas_export: AtlasExportCoordinator  # owns the Atlas Export batch pipelin
 var _color_popup: ColorEditPopup
 var _tile_grid_popup: TileGridScalePopup
 var _arrange_menu: PopupMenu  # right-click Bring to Front/Forward/Send Backward/to Back on a Face/Shape-mode hit
-var _shortcuts_dialog: ShortcutsDialog
 var _settings_dialog: SettingsDialog
 var _name_label := Label.new()
 var _size_label := Label.new()
@@ -331,15 +330,9 @@ func _build_ui() -> void:
 	add_child(_arrange_menu)
 	_arrange_menu.id_pressed.connect(_on_arrange_menu_action)
 
-	_shortcuts_dialog = ShortcutsDialog.new()
-	add_child(_shortcuts_dialog)
-	_shortcuts_dialog.setup(_shortcuts)
-	_shortcuts_dialog.rebind_requested.connect(_on_rebind)
-	_shortcuts_dialog.reset_requested.connect(_on_reset_shortcut)
-	_shortcuts_dialog.reset_all_requested.connect(_on_reset_shortcuts)
-
 	_settings_dialog = SettingsDialog.new()
 	add_child(_settings_dialog)
+	_settings_dialog.setup_shortcuts(_shortcuts)
 	_settings_dialog.tile_period_changed.connect(_on_tile_period_changed)
 	_settings_dialog.px_per_cell_changed.connect(_on_px_per_cell_changed)
 	_settings_dialog.canvas_px_changed.connect(_on_canvas_px_changed)
@@ -348,7 +341,9 @@ func _build_ui() -> void:
 	_settings_dialog.debug_log_changed.connect(_on_debug_log_changed)
 	_settings_dialog.curve_snap_changed.connect(_on_curve_snap_changed)
 	_settings_dialog.curved_faces_changed.connect(_on_curved_faces_changed)
-	_settings_dialog.shortcuts_requested.connect(_open_shortcuts)
+	_settings_dialog.shortcut_rebind_requested.connect(_on_rebind)
+	_settings_dialog.shortcut_reset_requested.connect(_on_reset_shortcut)
+	_settings_dialog.shortcut_reset_all_requested.connect(_on_reset_shortcuts)
 
 	_atlas_export.setup(_tex_ws.library)
 
@@ -361,7 +356,6 @@ func _build_ui() -> void:
 	_selection.changed.connect(_on_selection_changed)
 
 	_toolbar.action_selected.connect(_on_toolbar)
-	_toolbar.settings_requested.connect(_open_settings)
 	_toolbar.center_view_pressed.connect(_on_center_view_pressed)
 	_toolbar.grid_scale_requested.connect(_on_grid_scale_requested)
 	_toolbar.mirror_shape_requested.connect(_on_mirror_shape_requested)
@@ -666,6 +660,11 @@ func _build_file_bar() -> PanelContainer:
 	hb.add_child(_file_button("New", _new))
 	hb.add_child(_file_button("Import", _open))
 	hb.add_child(_file_button("Save Copy", _save_as))
+
+	# Splitter separates the file actions above from Settings -- opens the single Settings popup
+	# (General/Atlas Export/Display/Keyboard Shortcuts, each an expandable DockSection).
+	hb.add_child(VSeparator.new())
+	hb.add_child(_file_button("Settings", _open_settings))
 
 	# Whole-column show/hide for the Draw workspace's docks — coarser than each column's own
 	# DockSection collapse (which only shrinks to a header strip, not zero width). An expand-fill
@@ -1093,6 +1092,10 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.TOOL_REFERENCE] = func() -> void: _on_toolbar(ToolBar.Btn.REFERENCE)
 	d[ShortcutActions.TOOL_LINE] = func() -> void: _on_toolbar(ToolBar.Btn.LINE)
 	d[ShortcutActions.TOOL_MIRROR_REGION] = func() -> void: _on_toolbar(ToolBar.Btn.MIRROR_REGION)
+	d[ShortcutActions.MIRROR_SHAPE_LEFT_TO_RIGHT] = func() -> void: _on_mirror_shape_requested(TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT)
+	d[ShortcutActions.MIRROR_SHAPE_RIGHT_TO_LEFT] = func() -> void: _on_mirror_shape_requested(TopologyOps.MirrorShapeDir.RIGHT_TO_LEFT)
+	d[ShortcutActions.MIRROR_SHAPE_TOP_TO_BOTTOM] = func() -> void: _on_mirror_shape_requested(TopologyOps.MirrorShapeDir.TOP_TO_BOTTOM)
+	d[ShortcutActions.MIRROR_SHAPE_BOTTOM_TO_TOP] = func() -> void: _on_mirror_shape_requested(TopologyOps.MirrorShapeDir.BOTTOM_TO_TOP)
 	d[ShortcutActions.TOOL_DUP_SCALE] = func() -> void: _on_toolbar(ToolBar.Btn.DUP_SCALE)
 	d[ShortcutActions.TOOL_DUP_SCALE_FREE] = func() -> void: _on_toolbar(ToolBar.Btn.DUP_SCALE_FREE)
 	d[ShortcutActions.TOOL_CHANGE_COLOR] = func() -> void: _color_bar.open_color_picker()
@@ -1102,6 +1105,8 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.VIEW_SHOW_CURVE_HANDLES] = func() -> void: _toggle_view_pref(ViewOptionsPanel.Option.CURVE_HANDLES)
 	d[ShortcutActions.VIEW_SHOW_TILE_GRID] = func() -> void: _toggle_view_pref(ViewOptionsPanel.Option.TILE_GRID)
 	d[ShortcutActions.VIEW_CENTER] = _on_center_view_pressed
+	d[ShortcutActions.GRID_SCALE_UP] = func() -> void: _on_grid_scale_requested(true)
+	d[ShortcutActions.GRID_SCALE_DOWN] = func() -> void: _on_grid_scale_requested(false)
 	d[ShortcutActions.GESTURE_CANCEL] = _on_escape
 	d[ShortcutActions.GESTURE_CONFIRM] = func() -> void:
 		_tools.confirm_active()
@@ -1258,10 +1263,6 @@ func _on_curved_faces_changed(on: bool) -> void:
 
 
 # --- Shortcuts editor -------------------------------------------------------
-func _open_shortcuts() -> void:
-	_shortcuts_dialog.open()
-
-
 func _on_rebind(action: StringName, combos: PackedInt32Array) -> void:
 	_shortcuts.rebind(action, combos)
 	_apply_shortcut_change()
@@ -1280,7 +1281,7 @@ func _on_reset_shortcuts() -> void:
 func _apply_shortcut_change() -> void:
 	_shortcuts.save()
 	_toolbar.refresh_keycaps(_shortcuts)
-	_shortcuts_dialog.refresh()
+	_settings_dialog.refresh_shortcuts()
 
 
 ## T toggles the seamless-tiling preview (8 faint wrapped copies of the art around the tile).

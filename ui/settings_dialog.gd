@@ -1,12 +1,13 @@
 class_name SettingsDialog
 extends PopupPanel
-## Modal editor for app-wide/per-document preferences: tile period, export px-per-cell, on-screen
-## canvas zoom base, atlas page size + target dir, and the debug-log toggle. A bottom button opens
-## the existing ShortcutsDialog unchanged. Pure view + intent emitter — the shell seeds values via
-## open() and owns persistence/side-effects; this dialog never touches Settings or the document
-## directly. Atlas page size/target dir used to live only on the now-removed manual Export dialog —
-## export runs autonomously now (see AtlasExportCoordinator), so this is the only place left to edit
-## them.
+## The single app-settings surface, opened from the ribbon's "Settings" button. Organized into
+## independently expandable DockSections (General / Atlas Export / Display / Keyboard Shortcuts) —
+## the last embeds ShortcutsSection (the former standalone ShortcutsDialog's rebind UI) directly, so
+## rebinding a key no longer needs a second nested popup. Pure view + intent emitter — the shell
+## seeds values via open()/setup_shortcuts() and owns persistence/side-effects; this dialog never
+## touches Settings or the document directly. Atlas page size/target dir used to live only on the
+## now-removed manual Export dialog — export runs autonomously now (see AtlasExportCoordinator), so
+## this is the only place left to edit them.
 
 signal tile_period_changed(v: int)
 signal px_per_cell_changed(v: int)
@@ -16,7 +17,9 @@ signal target_dir_changed(dir: String)
 signal debug_log_changed(on: bool)
 signal curve_snap_changed(on: bool)
 signal curved_faces_changed(on: bool)
-signal shortcuts_requested
+signal shortcut_rebind_requested(action: StringName, combos: PackedInt32Array)
+signal shortcut_reset_requested(action: StringName)
+signal shortcut_reset_all_requested
 
 var _tile_period := SpinBox.new()
 var _px_per_cell := SpinBox.new()
@@ -27,6 +30,7 @@ var _browse_dialog := FileDialog.new()
 var _debug_log := CheckButton.new()
 var _curve_snap := CheckButton.new()
 var _curved_faces := CheckButton.new()
+var _shortcuts_section := ShortcutsSection.new()
 
 
 func _ready() -> void:
@@ -41,32 +45,50 @@ func _ready() -> void:
 	title.add_theme_color_override(&"font_color", ThemeProvider.COLOR_TEXT_BRIGHT)
 	root.add_child(title)
 
-	root.add_child(_row("Tile period (cells, 0 = freeform)", _tile_period, 0, 512))
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	root.add_child(scroll)
+	var sections := VBoxContainer.new()
+	sections.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sections.add_theme_constant_override(&"separation", 4)
+	scroll.add_child(sections)
+
+	var general := VBoxContainer.new()
+	general.add_theme_constant_override(&"separation", 6)
+	general.add_child(_row("Tile period (cells, 0 = freeform)", _tile_period, 0, 512))
 	_tile_period.value_changed.connect(_on_tile_period)
-
-	root.add_child(_row("Export pixels per cell", _px_per_cell, 1, 256))
+	general.add_child(_row("Export pixels per cell", _px_per_cell, 1, 256))
 	_px_per_cell.value_changed.connect(_on_px_per_cell)
-
-	root.add_child(_row("Canvas zoom base (on-screen px/cell)", _canvas_px, 4, 128))
+	general.add_child(_row("Canvas zoom base (on-screen px/cell)", _canvas_px, 4, 128))
 	_canvas_px.value_changed.connect(_on_canvas_px)
+	sections.add_child(DockSection.new("General", general, true))
 
-	root.add_child(_row("Atlas page size", _page_size, 256, 8192))
+	var atlas := VBoxContainer.new()
+	atlas.add_theme_constant_override(&"separation", 6)
+	atlas.add_child(_row("Atlas page size", _page_size, 256, 8192))
 	_page_size.step = 256
 	_page_size.value_changed.connect(_on_page_size)
+	atlas.add_child(_target_dir_row())
+	sections.add_child(DockSection.new("Atlas Export", atlas, false))
 
-	root.add_child(_target_dir_row())
-
+	var display := VBoxContainer.new()
+	display.add_theme_constant_override(&"separation", 6)
 	_debug_log.text = "Enable debug log"
 	_debug_log.toggled.connect(_on_debug_log)
-	root.add_child(_debug_log)
-
+	display.add_child(_debug_log)
 	_curve_snap.text = "Snap curve handles to grid"
 	_curve_snap.toggled.connect(_on_curve_snap)
-	root.add_child(_curve_snap)
-
+	display.add_child(_curve_snap)
 	_curved_faces.text = "Faces follow curved edges (current doc + new docs)"
 	_curved_faces.toggled.connect(_on_curved_faces)
-	root.add_child(_curved_faces)
+	display.add_child(_curved_faces)
+	sections.add_child(DockSection.new("Display", display, false))
+
+	sections.add_child(DockSection.new("Keyboard Shortcuts", _shortcuts_section, false))
+	_shortcuts_section.rebind_requested.connect(func(a: StringName, c: PackedInt32Array) -> void: shortcut_rebind_requested.emit(a, c))
+	_shortcuts_section.reset_requested.connect(func(a: StringName) -> void: shortcut_reset_requested.emit(a))
+	_shortcuts_section.reset_all_requested.connect(func() -> void: shortcut_reset_all_requested.emit())
 
 	_browse_dialog.access = FileDialog.ACCESS_FILESYSTEM
 	_browse_dialog.file_mode = FileDialog.FILE_MODE_OPEN_DIR
@@ -77,9 +99,6 @@ func _ready() -> void:
 	add_child(_browse_dialog)
 
 	var bottom := HBoxContainer.new()
-	var shortcuts_btn := _btn("Keyboard shortcuts…")
-	shortcuts_btn.pressed.connect(_on_shortcuts_pressed)
-	bottom.add_child(shortcuts_btn)
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bottom.add_child(spacer)
@@ -87,6 +106,11 @@ func _ready() -> void:
 	close.pressed.connect(hide)
 	bottom.add_child(close)
 	root.add_child(bottom)
+
+	window_input.connect(func(event: InputEvent) -> void:
+		if _shortcuts_section.handle_key_input(event):
+			get_viewport().set_input_as_handled())
+	popup_hide.connect(_shortcuts_section.cancel_capture)
 
 
 func _row(label_text: String, control: Range, min_value: float, max_value: float) -> HBoxContainer:
@@ -159,12 +183,20 @@ func _on_dir_selected(dir: String) -> void:
 	target_dir_changed.emit(dir)
 
 
-func _on_shortcuts_pressed() -> void:
-	shortcuts_requested.emit()
+## Bind the live ShortcutMap the embedded Keyboard Shortcuts section reads/validates against (shell
+## owns it) — call once, right after construction.
+func setup_shortcuts(shortcuts: ShortcutMap) -> void:
+	_shortcuts_section.setup(shortcuts)
 
 
-## Seeds every control from the live values (Settings + current doc) without re-emitting, then pops
-## the dialog centered (clamped to the viewport, same as ShortcutsDialog).
+## Rebuild the Keyboard Shortcuts section's rows from the current bindings (called by the shell
+## after it applies a rebind/reset).
+func refresh_shortcuts() -> void:
+	_shortcuts_section.refresh()
+
+
+## Seeds every control from the live values (Settings + current doc) without re-emitting, refreshes
+## the shortcuts list, then pops the dialog centered (clamped to the viewport).
 func open(tile_period: int, px_per_cell: int, canvas_px: int, page_size: int, target_dir: String, log_on: bool, curve_snap_on: bool, curved_faces_on: bool) -> void:
 	_tile_period.set_value_no_signal(tile_period)
 	_px_per_cell.set_value_no_signal(px_per_cell)
@@ -174,7 +206,8 @@ func open(tile_period: int, px_per_cell: int, canvas_px: int, page_size: int, ta
 	_debug_log.set_pressed_no_signal(log_on)
 	_curve_snap.set_pressed_no_signal(curve_snap_on)
 	_curved_faces.set_pressed_no_signal(curved_faces_on)
-	var want := Vector2i(480, 400)
+	_shortcuts_section.refresh()
+	var want := Vector2i(560, 640)
 	var room := get_tree().root.size
 	popup_centered(Vector2i(mini(want.x, room.x), mini(want.y, room.y)))
 

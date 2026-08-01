@@ -1,6 +1,7 @@
 extends "res://tests/framework/node_test_case.gd"
 ## SettingsDialog: open() seeds every control without emitting; each control change emits exactly
-## the matching typed signal; the bottom button opens the (unchanged) ShortcutsDialog.
+## the matching typed signal; the embedded ShortcutsSection is reachable via setup_shortcuts()/
+## refresh_shortcuts() and its 3 signals are re-emitted under the shortcut_* names.
 
 
 func test_open_seeds_controls_without_emitting() -> void:
@@ -109,10 +110,35 @@ func test_dir_selected_updates_field_and_emits() -> void:
 	assert_eq(got, ["C:/picked/dir"] as Array[String])
 
 
-func test_shortcuts_button_requests_shortcuts() -> void:
+func test_setup_shortcuts_forwards_to_embedded_section() -> void:
 	var d := SettingsDialog.new()
 	_mount(d)
-	var requested := [false]
-	d.shortcuts_requested.connect(func() -> void: requested[0] = true)
-	d._on_shortcuts_pressed()
-	assert_true(requested[0])
+	var sm := ShortcutMap.new()
+	d.setup_shortcuts(sm)
+	assert_eq(d._shortcuts_section._sm, sm)
+
+
+func test_open_refreshes_embedded_shortcuts_section() -> void:
+	var d := SettingsDialog.new()
+	_mount(d)
+	d.setup_shortcuts(ShortcutMap.new())
+	d.open(48, 20, 32, 4096, "C:/some/dir", true, true, true)
+	assert_true(d._shortcuts_section._rows.get_child_count() > 0)
+
+
+func test_shortcut_rebind_reset_signals_are_reemitted() -> void:
+	var d := SettingsDialog.new()
+	_mount(d)
+	d.setup_shortcuts(ShortcutMap.new())
+	var rebinds: Array = []
+	var resets: Array[StringName] = []
+	var reset_alls := [false]
+	d.shortcut_rebind_requested.connect(func(a: StringName, c: PackedInt32Array) -> void: rebinds.append([a, c]))
+	d.shortcut_reset_requested.connect(func(a: StringName) -> void: resets.append(a))
+	d.shortcut_reset_all_requested.connect(func() -> void: reset_alls[0] = true)
+	d._shortcuts_section.rebind_requested.emit(ShortcutActions.MODE_VERTEX, PackedInt32Array([KEY_Q]))
+	d._shortcuts_section.reset_requested.emit(ShortcutActions.MODE_VERTEX)
+	d._shortcuts_section.reset_all_requested.emit()
+	assert_eq(rebinds.size(), 1)
+	assert_eq(resets, [ShortcutActions.MODE_VERTEX] as Array[StringName])
+	assert_true(reset_alls[0])

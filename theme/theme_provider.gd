@@ -67,8 +67,8 @@ static func make_theme() -> Theme:
 	panel.content_margin_top = 4.0
 	panel.content_margin_bottom = 4.0
 	theme.set_stylebox("panel", "PanelContainer", panel)
-	# Every PopupPanel (ColorEditPopup, SettingsDialog, ShortcutsDialog,
-	# TileGridScalePopup, NodeSearchPopup) otherwise inherits the engine's default
+	# Every PopupPanel (ColorEditPopup, SettingsDialog, TileGridScalePopup, NodeSearchPopup)
+	# otherwise inherits the engine's default
 	# translucent panel style — unreadable over canvas art. One solid override here covers all of
 	# them instead of each popup repeating its own StyleBoxFlat.
 	var popup_panel := StyleBoxFlat.new()

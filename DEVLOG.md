@@ -5,6 +5,41 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-01 (4) — Unified Settings panel: ribbon button, expandable sections, Keyboard Shortcuts merged in
+
+Reverses the old two-hop path to rebinding a key: toolbar's gear "More" button → `PopupMenu` with
+one item ("Keyboard shortcuts…", oddly opening `SettingsDialog` not shortcuts) → that dialog's own
+bottom button → finally the separate `ShortcutsDialog` popup.
+
+`ui/toolbar.gd`'s gear button/`_more_menu`/`MoreMenu` enum are gone outright. `main/editor_shell.gd`
+`_build_file_bar()` gained a "Settings" button (`_file_button`, reusing the existing `_open_settings`
+handler unchanged) right after "Save Copy"'s trailing splitter.
+
+`ui/settings_dialog.gd` is now organized into four `DockSection`s (same collapsible idiom as Layers/
+Borders/Textures/Preview) instead of one flat list: General / Atlas Export / Display / Keyboard
+Shortcuts. The last embeds a new `ui/shortcuts_section.gd` (`ShortcutsSection extends VBoxContainer`)
+— everything `ShortcutsDialog` used to do (chip rows, capture-next-key, conflict-reject, reset;
+`refresh()`/`setup()`) minus the popup shell itself. `SettingsDialog.setup_shortcuts()`/
+`refresh_shortcuts()` forward to it; its `handle_key_input(event) -> bool` is driven by
+`SettingsDialog`'s own `window_input` (only marks the event handled when it returns true, so Esc
+during a capture doesn't also close the whole popup), and `cancel_capture()` by `popup_hide`. The 3
+signals are re-emitted as `shortcut_rebind_requested`/`_reset_requested`/`_reset_all_requested` to
+keep `SettingsDialog`'s "pure view + intent emitter" contract. `ui/shortcuts_dialog.gd` is deleted;
+first real test coverage for this logic lands in `tests/unit/shortcuts_section_test.gd` (none existed
+for the old dialog).
+
+Also closed a gap this surfaced: Grid Scale Up/Down and the 4 Mirror Shape buttons were the only
+toolbar buttons with no `ShortcutActions` entry at all — no keyboard shortcut, no keycap badge, and
+(now relevant) no row in the shortcuts editor. Added `GRID_SCALE_UP`/`GRID_SCALE_DOWN` (`]`/`[`,
+View category) and `MIRROR_SHAPE_LEFT_TO_RIGHT`/`_RIGHT_TO_LEFT`/`_TOP_TO_BOTTOM`/`_BOTTOM_TO_TOP`
+(`Alt+Right/Left/Down/Up`, Tools category), wired into `_build_dispatch()` (both existing handlers
+already guard invalid state, so a keyboard call is safe as-is) and into `ToolBar.refresh_keycaps()`
+(new `MIRROR_SHAPE_ACTION` const dict, `_mirror_shape_btns` changed from `Array[ToolButton]` to
+`Dictionary[int, ToolButton]` keyed by `TopologyOps.MirrorShapeDir` so each button's own action can
+be looked up). See CLAUDE.md Standing decisions "Unified Settings panel".
+
+---
+
 ## 2026-08-01 (3) — Duplicate a single shape/line, from the Layers panel or Ctrl+D on canvas
 
 Extends "Universal copy & paste" down to single-shape granularity — previously the only per-shape
