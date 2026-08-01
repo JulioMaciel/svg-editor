@@ -41,6 +41,7 @@ signal shape_hover_cleared
 signal shape_visibility_set(kind: int, seed_id: int, visible: bool)
 signal shape_rename_requested(kind: int, seed_id: int, new_name: String)
 signal shape_reorder_requested(layer_id: int, kind: int, seed_id: int, target_kind: int, target_seed_id: int, before: bool)
+signal shape_whole_edit_requested(kind: int, seed_id: int, at: Vector2)
 signal group_requested(layer_id: int, seed_ids: Array[int])
 signal group_select_requested(layer_id: int, seed_ids: Array[int])
 signal group_visibility_set(group_id: int, visible: bool)
@@ -142,6 +143,7 @@ func _make_shape_row(layer_id: int, shape: Dictionary, index: int, indent: float
 	var seed_id: int = shape["seed_id"]
 	var custom_name := ""
 	var hidden := false
+	var fallback_name := "Shape %d" % index
 	if kind == SelectionModel.Kind.FACE:
 		var f := _doc.faces.get_face(seed_id)
 		custom_name = f.name
@@ -150,8 +152,9 @@ func _make_shape_row(layer_id: int, shape: Dictionary, index: int, indent: float
 		var e := _doc.edges.get_edge(seed_id)
 		custom_name = e.name
 		hidden = e.hidden
+		fallback_name = "Line %d" % index
 	var row := _ShapeRow.new()
-	row.setup(layer_id, kind, seed_id, custom_name if not custom_name.is_empty() else "Shape %d" % index, hidden)
+	row.setup(layer_id, kind, seed_id, custom_name if not custom_name.is_empty() else fallback_name, hidden)
 	row.set_indent(indent)
 	row.set_multi_selected(_selected_shape_keys.has(_shape_key(layer_id, kind, seed_id)))
 	row.pressed.connect(func() -> void:
@@ -164,6 +167,7 @@ func _make_shape_row(layer_id: int, shape: Dictionary, index: int, indent: float
 	row.reorder_drop.connect(_on_shape_row_drop)
 	row.multi_toggle_requested.connect(func() -> void: _on_shape_multi_toggle(layer_id, kind, seed_id))
 	row.context_requested.connect(func(screen_pos: Vector2) -> void: _on_shape_context(layer_id, kind, seed_id, screen_pos))
+	row.whole_line_edit_requested.connect(func(at: Vector2) -> void: shape_whole_edit_requested.emit(kind, seed_id, at))
 	return row
 
 
@@ -528,7 +532,9 @@ class _Row extends PanelRow:
 ## deletable -- a shape is deleted via its geometry, not this row. Ctrl/shift-click toggles this row
 ## into LayersPanel's local multi-select set (for grouping, see `_is_active` reused as the "multi-
 ## selected" highlight) instead of selecting on canvas; right-click offers "Group" once ≥2 rows are
-## multi-selected (see LayersPanel._on_shape_context).
+## multi-selected (see LayersPanel._on_shape_context). Middle-click on a line (EDGE-kind) row opens
+## the whole-line raw-stroke editor for every segment at once (`whole_line_edit_requested`) -- the
+## Layers-panel counterpart to shift+click on canvas; a FACE-kind row ignores middle-click.
 class _ShapeRow extends PanelRow:
 	signal pressed
 	signal hover_entered
@@ -536,6 +542,10 @@ class _ShapeRow extends PanelRow:
 	signal toggled_visible(on: bool)
 	signal context_requested(screen_pos: Vector2)
 	signal multi_toggle_requested
+	## Middle-click on a line (EDGE-kind) row -- LayersPanel routes this to the whole-line raw-stroke
+	## editor (every segment at once), in contrast to middle-clicking one segment on canvas which
+	## edits just that segment. Never emitted for a FACE-kind row.
+	signal whole_line_edit_requested(screen_pos: Vector2)
 	## dragged_layer_id/kind/seed_id describe the row that was picked up; target_kind/seed_id are
 	## this row's own -- LayersPanel resolves `before` into an actual reorder from these.
 	signal reorder_drop(dragged_layer_id: int, dragged_kind: int, dragged_seed_id: int, target_layer_id: int, target_kind: int, target_seed_id: int, before: bool)
@@ -631,6 +641,11 @@ class _ShapeRow extends PanelRow:
 		if mb.button_index == MOUSE_BUTTON_RIGHT:
 			context_requested.emit(get_screen_position() + mb.position)
 			return true
+		if mb.button_index == MOUSE_BUTTON_MIDDLE:
+			if kind == SelectionModel.Kind.EDGE:
+				whole_line_edit_requested.emit(get_screen_position() + mb.position)
+				return true
+			return false
 		if mb.button_index != MOUSE_BUTTON_LEFT:
 			return false
 		if _eye_rect().has_point(mb.position):

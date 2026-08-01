@@ -19,10 +19,24 @@ Domain model / "Open lines" in `../../CLAUDE.md`, unchanged by this feature):
 3. **Whole-line raw-stroke editing.** Shift+left-click a standalone line edge edits every segment
    in its whole connected chain (the same click-chained polyline) at once, with the same editor.
    Shift+click on a face's boundary edge is unaffected — behaves like a plain click there.
+   Middle-click on a line's row in the Layers panel is the dock-side equivalent of shift+click —
+   also whole-line, in contrast to middle-clicking one segment on canvas (single-segment). A
+   FACE-kind row ignores middle-click.
 4. **Groups.** Multiple standalone-line shapes can be grouped into a **Group** — a Layers-panel
    layer child, sibling to a plain shape row, that nests its member lines one indent level deeper.
    Created via Layers-panel multi-select (ctrl/shift-click shape rows) → right-click → "Group";
    "Ungroup" dissolves it, leaving the member lines untouched.
+
+## Naming: a standalone line's fallback row label is "Line N", not "Shape N"
+
+`LayersPanel._make_shape_row` used one shared `"Shape %d"` fallback for both FACE-kind and
+EDGE-kind rows — misleading for a line, which isn't a "shape" in the everyday sense even though it
+shares the same `layer_shapes`/`SelectionModel.Kind.EDGE` machinery. An EDGE-kind row without a
+custom name now falls back to `"Line %d" % index` instead; a FACE-kind row is unaffected (still
+`"Shape %d"`). Purely a display default — `index` is still the shared position counter
+`refresh()`/`_make_group_row` already pass in (continuous across FACE/EDGE/GROUP entries in a
+layer, and independently restarting inside each Group's own member list), and a custom rename
+(`TopologyOps.set_shape_name`) always wins over either fallback, unchanged.
 
 ## Identifying "a standalone line edge"
 
@@ -61,7 +75,12 @@ layer pool.
   reaches the active tool at all — it emits `line_whole_edit_requested(edge_ids)` instead (mirrors
   how middle-click is already a tool-independent gesture), which `editor_shell` routes to
   `LineToolController.open_whole_line_editor`, anchored at `_canvas.get_global_mouse_position()`
-  (the signal itself only carries edge ids, not a screen position).
+  (the signal itself only carries edge ids, not a screen position). `_ShapeRow` (Layers panel) gets
+  the dock-side version the same way: middle-click on an EDGE-kind row emits
+  `whole_line_edit_requested(screen_pos)` (gated on `kind == EDGE` right in `_pre_input`, a FACE-kind
+  row ignores middle-click entirely) → `LayersPanel.shape_whole_edit_requested(kind, seed_id, at)` →
+  `editor_shell._on_shape_whole_edit_requested` resolves the seed's chain via
+  `standalone_chain_containing` and calls the same `open_whole_line_editor`.
 
 ## Groups — data model
 

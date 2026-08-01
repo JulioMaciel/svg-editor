@@ -400,6 +400,7 @@ func _build_ui() -> void:
 	_layers.shape_visibility_set.connect(_on_shape_visibility_set)
 	_layers.shape_rename_requested.connect(_on_shape_rename_requested)
 	_layers.shape_reorder_requested.connect(_on_shape_reorder_requested)
+	_layers.shape_whole_edit_requested.connect(_on_shape_whole_edit_requested)
 	_layers.group_requested.connect(_on_group_requested)
 	_layers.group_select_requested.connect(_on_group_select_requested)
 	_layers.group_visibility_set.connect(_on_group_visibility_set)
@@ -1598,6 +1599,19 @@ func _on_canvas_middle_clicked(at: Vector2) -> void:
 func _on_line_whole_edit_requested(edge_ids: Array[int]) -> void:
 	_line_ctl.open_whole_line_editor(edge_ids, _canvas.get_global_mouse_position())
 	DebugLog.line("[line] edit whole line (%d segments, shift+click)" % edge_ids.size())
+
+
+## Middle-click on a line row in the Layers panel -- same whole-line editor shift+click on canvas
+## opens, just triggered from the dock instead (LayersPanel._ShapeRow only ever emits this for an
+## EDGE-kind row, never FACE).
+func _on_shape_whole_edit_requested(kind: int, seed_id: int, at: Vector2) -> void:
+	if kind != SelectionModel.Kind.EDGE:
+		return
+	var chain := TopologyOps.standalone_chain_containing(_doc, seed_id)
+	if chain.is_empty():
+		return
+	_line_ctl.open_whole_line_editor(chain, at)
+	DebugLog.line("[line] edit whole line (%d segments, layers-panel middle-click)" % chain.size())
 
 
 ## Right-click arrange menu (Bring to Front/Forward/Send Backward/to Back) -- only in Face/Shape

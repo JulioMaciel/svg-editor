@@ -299,7 +299,11 @@ the shared game-facing atlas by Atlas Export (`AtlasExportCoordinator`, the one 
   shared `BorderStyle` editor as before. Shift+left-click a standalone edge instead edits every
   segment in its whole connected chain at once (`ToolController._on_pressed` intercepts the click
   before any tool sees it, same as middle-click already does, tool/mode-independent); shift+click on
-  a face's boundary edge is unaffected. A **Group** (`GroupData`/`GroupStore`, `EdgeData.group_id`)
+  a face's boundary edge is unaffected. Middle-click on a line's row in the Layers panel is the
+  dock-side equivalent of shift+click (also whole-line; a FACE-kind row ignores middle-click), and
+  an EDGE-kind row without a custom name falls back to "Line N" instead of "Shape N" (a FACE-kind
+  row still falls back to "Shape N" — purely a display default, `TopologyOps.set_shape_name` still
+  wins). A **Group** (`GroupData`/`GroupStore`, `EdgeData.group_id`)
   is a layer child sibling to a plain shape row, created via Layers-panel multi-select (ctrl/shift-
   click shape rows) → right-click → "Group"; `TopologyOps.layer_shapes` nests a grouped chain under
   one `SHAPE_KIND_GROUP` entry instead of emitting it standalone. Full design:

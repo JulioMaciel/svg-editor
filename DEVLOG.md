@@ -5,6 +5,23 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-01 — Line groups follow-up: "Line N" naming, Layers-panel middle-click whole-line edit
+
+Two fixes on top of yesterday's Line tool redesign. `LayersPanel._make_shape_row` used one shared
+`"Shape %d"` fallback name for both FACE-kind and EDGE-kind rows — a standalone line isn't a
+"shape" in the everyday sense, so an EDGE-kind row without a custom name now falls back to
+`"Line %d"` instead (FACE-kind unaffected, a custom rename still always wins either way).
+Middle-click on a line's row in the Layers panel now opens the whole-line raw-stroke editor (every
+segment at once) — the dock-side counterpart to shift+click on canvas, in contrast to middle-
+clicking one segment which edits just that segment. `_ShapeRow` gained a `whole_line_edit_requested`
+signal (emitted only for `kind == EDGE`, gated right in `_pre_input`) → `LayersPanel
+.shape_whole_edit_requested(kind, seed_id, at)` → `editor_shell._on_shape_whole_edit_requested`
+resolves the chain via `TopologyOps.standalone_chain_containing` and reuses the same
+`LineToolController.open_whole_line_editor` shift+click already drives. See
+`.claude/docs/LINE_GROUPS.md`.
+
+---
+
 ## 2026-07-31 (5) — Line tool: fixed default style, per-segment/whole-line editing, Groups
 
 Three additions on top of the pre-existing click-chain open-polyline Line tool (drawing without
