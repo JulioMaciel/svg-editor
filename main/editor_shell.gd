@@ -395,6 +395,7 @@ func _build_ui() -> void:
 	_layers.color_tag_requested.connect(_on_layer_color_tag_requested)
 	_layers.color_tag_cleared.connect(_on_layer_color_tag_cleared)
 	_layers.shape_select_requested.connect(_on_layer_shape_select)
+	_layers.shape_duplicate_requested.connect(_on_layer_shape_duplicate)
 	_layers.shape_hover_requested.connect(_on_layer_shape_hover)
 	_layers.shape_hover_cleared.connect(_on_layer_shape_hover_cleared)
 	_layers.shape_visibility_set.connect(_on_shape_visibility_set)
@@ -1068,6 +1069,7 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.EDIT_REDO] = _redo
 	d[ShortcutActions.REF_PASTE] = _paste
 	d[ShortcutActions.SEL_COPY] = _copy_selection
+	d[ShortcutActions.SEL_DUPLICATE] = _duplicate_selection
 	d[ShortcutActions.SEL_DELETE] = _delete_selected
 	d[ShortcutActions.SEL_BRING_TO_FRONT] = func() -> void: _apply_order_op(TopologyOps.bring_selection_to_front)
 	d[ShortcutActions.SEL_BRING_FORWARD] = func() -> void: _apply_order_op(TopologyOps.bring_selection_forward)
@@ -1786,6 +1788,51 @@ func _on_layer_copy(id: int) -> void:
 		return
 	_clipboard = blob
 	DebugLog.line("[clipboard] copied layer %d" % id)
+
+
+## Ctrl+D on canvas: copy + paste the current selection in one undo step, onto the same
+## (active) layer, offset by ClipboardOps.PASTE_OFFSET -- same mechanics as _copy_selection +
+## _paste's "selection" branch, just fused into one step and without touching _clipboard (a
+## duplicate isn't a copy the user asked to keep around for a later, unrelated paste).
+func _duplicate_selection() -> void:
+	if _selection.is_empty():
+		return
+	var blob := ClipboardOps.copy_selection(_doc, _selection)
+	if blob.is_empty():
+		return
+	_ctx.begin_change()
+	var new_ids := ClipboardOps.paste_selection(_doc, blob, _active_layer)
+	_ctx.end_change()
+	_select_pasted(new_ids)
+	DebugLog.line("[duplicate] duplicated selection (%d edges, %d faces)" % [
+		(blob["edges"] as Array).size(), (blob["faces"] as Array).size()])
+
+
+## Layers panel per-shape "Duplicate" (right-click a single shape/line row): duplicates the whole
+## connected shape (TopologyOps.connected_component -- same unit z-order/hide/rename already treat
+## as "the shape"), regardless of what's currently selected on canvas, onto the shape's own layer.
+func _on_layer_shape_duplicate(kind: int, seed_id: int) -> void:
+	var layer_id := -1
+	if kind == SelectionModel.Kind.FACE:
+		var f := _doc.faces.get_face(seed_id)
+		if f == null:
+			return
+		layer_id = f.layer
+	else:
+		var e := _doc.edges.get_edge(seed_id)
+		if e == null:
+			return
+		layer_id = e.layer
+	var comp := TopologyOps.connected_component(_doc, kind, seed_id)
+	var blob := ClipboardOps.copy_component(_doc, comp)
+	if blob.is_empty():
+		return
+	_ctx.begin_change()
+	var new_ids := ClipboardOps.paste_selection(_doc, blob, layer_id)
+	_ctx.end_change()
+	_select_pasted(new_ids)
+	_refresh_layers()
+	DebugLog.line("[layers] duplicated shape kind=%d seed=%d -> layer %d" % [kind, seed_id, layer_id])
 
 
 ## A live view tweak (like layer visibility) — not its own undo step.

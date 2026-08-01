@@ -600,7 +600,7 @@ func test_ctrl_click_shape_row_toggles_multi_select_without_selecting() -> void:
 	assert_eq(panel._selected_shape_keys.size(), 0)  # toggling again clears it
 
 
-func test_shape_row_right_click_single_selection_shows_no_group_menu() -> void:
+func test_shape_row_right_click_single_selection_shows_duplicate_menu() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
 	_two_lines_expanded(panel)
@@ -608,7 +608,15 @@ func test_shape_row_right_click_single_selection_shows_no_group_menu() -> void:
 	var row1: LayersPanel._ShapeRow = panel._list.get_child(1)
 	row1.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
 	row1._gui_input(_right_click(Vector2(row1._name_x() + 5.0, 13.0)))
-	assert_eq(panel._shape_popup.item_count, 0)  # only one row selected -- nothing to group
+	assert_eq(panel._shape_popup.item_count, 1)  # only one row selected -- "Duplicate", not "Group"
+	assert_eq(panel._shape_popup.get_item_text(0), "Duplicate")
+	var got: Array = []
+	panel.shape_duplicate_requested.connect(func(kind: int, seed_id: int) -> void: got.append([kind, seed_id]))
+	panel._on_shape_popup_action(0)
+	assert_eq(got.size(), 1)
+	assert_eq(got[0][0], row1.kind)
+	assert_eq(got[0][1], row1.seed_id)
+	assert_eq(panel._selected_shape_keys.size(), 0)  # cleared after duplicating
 
 
 func test_shape_row_right_click_two_same_layer_lines_emits_group_requested() -> void:

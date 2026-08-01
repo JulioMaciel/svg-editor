@@ -16,6 +16,7 @@ const EDIT_UNDO := &"edit_undo"
 const EDIT_REDO := &"edit_redo"
 const REF_PASTE := &"ref_paste"
 const SEL_COPY := &"sel_copy"
+const SEL_DUPLICATE := &"sel_duplicate"
 const TOOL_ADD_SQUARE := &"tool_add_square"
 const TOOL_ADD_TRIANGLE := &"tool_add_triangle"
 const TOOL_ADD_DIAMOND := &"tool_add_diamond"
@@ -60,7 +61,7 @@ const NUDGE_DOWN := &"nudge_down"
 static func order() -> Array[StringName]:
 	return [
 		FILE_NEW, FILE_OPEN, FILE_SAVE, FILE_SAVE_AS, FILE_EXPORT,
-		EDIT_UNDO, EDIT_REDO, SEL_COPY, REF_PASTE, SEL_DELETE,
+		EDIT_UNDO, EDIT_REDO, SEL_COPY, REF_PASTE, SEL_DUPLICATE, SEL_DELETE,
 		SEL_BRING_TO_FRONT, SEL_BRING_FORWARD, SEL_SEND_BACKWARD, SEL_SEND_TO_BACK,
 		TOOL_ADD_SQUARE, TOOL_ADD_TRIANGLE, TOOL_ADD_DIAMOND, TOOL_ADD_HEXAGON, TOOL_ADD_OCTAGON, MODE_VERTEX, MODE_EDGE, MODE_FACE, MODE_SHAPE, MODE_CURVE, CURVE_CYCLE_KIND, TOOL_PAINT, TOOL_GRADIENT_LINEAR, TOOL_GRADIENT_RADIAL, TOOL_PATTERN, TOOL_REFERENCE, TOOL_LINE, TOOL_MIRROR_REGION, TOOL_DUP_SCALE, TOOL_DUP_SCALE_FREE, TOOL_CHANGE_COLOR,
 		VIEW_TILING, VIEW_SHOW_VERTICES, VIEW_SHOW_EDGES, VIEW_SHOW_CURVE_HANDLES, VIEW_SHOW_TILE_GRID, VIEW_CENTER,
@@ -81,6 +82,7 @@ static func defaults() -> Dictionary[StringName, PackedInt32Array]:
 	d[EDIT_REDO] = PackedInt32Array([KEY_Z | KEY_MASK_CTRL | KEY_MASK_SHIFT, KEY_Y | KEY_MASK_CTRL])
 	d[REF_PASTE] = PackedInt32Array([KEY_V | KEY_MASK_CTRL])
 	d[SEL_COPY] = PackedInt32Array([KEY_C | KEY_MASK_CTRL])
+	d[SEL_DUPLICATE] = PackedInt32Array([KEY_D | KEY_MASK_CTRL])
 	d[TOOL_ADD_SQUARE] = PackedInt32Array([KEY_A])
 	d[TOOL_ADD_TRIANGLE] = PackedInt32Array([KEY_W])
 	d[TOOL_ADD_DIAMOND] = PackedInt32Array([KEY_Q])
@@ -133,6 +135,7 @@ static func label(action: StringName) -> String:
 		EDIT_REDO: return "Redo"
 		REF_PASTE: return "Paste"
 		SEL_COPY: return "Copy"
+		SEL_DUPLICATE: return "Duplicate selection"
 		SEL_DELETE: return "Delete selection"
 		SEL_BRING_TO_FRONT: return "Bring to front"
 		SEL_BRING_FORWARD: return "Bring forward"
@@ -178,7 +181,7 @@ static func category(action: StringName) -> String:
 	match action:
 		FILE_NEW, FILE_OPEN, FILE_SAVE, FILE_SAVE_AS, FILE_EXPORT:
 			return "File"
-		EDIT_UNDO, EDIT_REDO, SEL_COPY, REF_PASTE, SEL_DELETE:
+		EDIT_UNDO, EDIT_REDO, SEL_COPY, REF_PASTE, SEL_DUPLICATE, SEL_DELETE:
 			return "Edit"
 		SEL_BRING_TO_FRONT, SEL_BRING_FORWARD, SEL_SEND_BACKWARD, SEL_SEND_TO_BACK:
 			return "Arrange"

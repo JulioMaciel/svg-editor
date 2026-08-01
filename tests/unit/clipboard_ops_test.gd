@@ -148,6 +148,34 @@ func test_copy_paste_layer_round_trip() -> void:
 	assert_true(doc.faces.has(fid))
 
 
+func test_copy_component_duplicates_whole_shape() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLACK, 2)
+	var orig_loop := doc.faces.get_face(fid).loop
+	var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
+
+	var blob := ClipboardOps.copy_component(doc, comp)
+	assert_eq(blob["kind"], "selection")
+	var new_ids := ClipboardOps.paste_selection(doc, blob, layer)
+
+	assert_size(new_ids["faces"], 1)
+	assert_size(new_ids["edges"], (comp["edges"] as Array).size())
+	var new_fid: int = new_ids["faces"][0]
+	assert_ne(new_fid, fid)
+	var new_loop := doc.faces.get_face(new_fid).loop
+	for i in orig_loop.size():
+		assert_eq(doc.vertices.get_pos(int(new_loop[i])),
+			doc.vertices.get_pos(int(orig_loop[i])) + Vector2(ClipboardOps.PASTE_OFFSET))
+	# source untouched
+	assert_true(doc.faces.has(fid))
+
+
+func test_copy_component_empty_returns_empty() -> void:
+	var doc := AssetDocument.new()
+	assert_empty(ClipboardOps.copy_component(doc, {}))
+
+
 func test_copy_layer_missing_returns_empty() -> void:
 	var doc := AssetDocument.new()
 	assert_empty(ClipboardOps.copy_layer(doc, 999))

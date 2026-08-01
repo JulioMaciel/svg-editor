@@ -5,6 +5,36 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-01 (3) — Duplicate a single shape/line, from the Layers panel or Ctrl+D on canvas
+
+Extends "Universal copy & paste" down to single-shape granularity — previously the only per-shape
+duplication path was Duplicate & Scale (`D`/`Shift+D`, always resizes) or copying the *whole* layer.
+
+`ClipboardOps.copy_selection`/`copy_layer` shared near-identical blob-building code inline; pulled
+the common part into `ClipboardOps._build_blob(doc, vertex_ids, edge_ids, face_ids)` and added
+`ClipboardOps.copy_component(doc, component)`, which takes a `TopologyOps.connected_component`-
+shaped Dictionary directly (the whole-shape unit, not just what's directly `SelectionModel`-selected)
+— this is what lets a Layers-panel row duplicate correctly even when it isn't the current canvas
+selection. `copy_selection` itself now just resolves its vertex closure + directly-selected edge/face
+ids and calls the same helper — no behavior change, same tests pass unmodified.
+
+New `ShortcutActions.SEL_DUPLICATE` (Ctrl+D, "Edit" category — `D`/`Shift+D` stay Duplicate & Scale's,
+unaffected) → `editor_shell._duplicate_selection()`: copy + paste the current selection in one undo
+step, onto the active layer, offset by `ClipboardOps.PASTE_OFFSET` — same mechanics as
+`_copy_selection` + `_paste`'s "selection" branch fused together, but never touches `_clipboard` (a
+duplicate isn't an explicit copy the user asked to keep for a later paste).
+
+`LayersPanel`'s shape-row right-click menu gained "Duplicate" for a lone selected row (previously
+right-clicking a single row showed nothing at all — "Group" only ever appeared once ≥2 same-layer
+EDGE-kind rows were multi-selected, unchanged) — new `shape_duplicate_requested(kind, seed_id)`
+signal → `editor_shell._on_layer_shape_duplicate`: resolves the shape's own layer (not necessarily
+the active layer) straight off the seed face's/edge's `layer` field, builds its
+`connected_component`, and pastes the duplicate back onto that same layer. `layers_panel_test.gd`'s
+`test_shape_row_right_click_single_selection_shows_no_group_menu` was repurposed into
+`..._shows_duplicate_menu` to match; new `clipboard_ops_test.gd` cases cover `copy_component`.
+
+---
+
 ## 2026-08-01 (2) — Fix: cap/join edits on a plain line had no visible effect on canvas
 
 Bug report: changing Cap/Join in the new segment/whole-line editor updated the popup's own style

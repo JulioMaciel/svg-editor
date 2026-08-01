@@ -17,15 +17,35 @@ static func copy_selection(doc: AssetDocument, selection: SelectionModel) -> Dic
 	var vset := _vertex_closure(doc, selection)
 	if vset.is_empty():
 		return {}
+	return _build_blob(doc, vset.keys(), selection.of_kind(SelectionModel.Kind.EDGE),
+		selection.of_kind(SelectionModel.Kind.FACE))
+
+
+## Same blob shape as copy_selection, but built directly from a TopologyOps.connected_component-
+## shaped Dictionary (the whole shape unit -- every vertex/edge/face making it up -- not just
+## whatever happens to be directly selected). Backs duplicating a single Layers-panel shape/line row
+## (or a canvas Ctrl+D) regardless of the current SelectionModel state.
+static func copy_component(doc: AssetDocument, component: Dictionary) -> Dictionary:
+	var vertex_ids: Array = component.get("vertices", [])
+	if vertex_ids.is_empty():
+		return {}
+	return _build_blob(doc, vertex_ids, component.get("edges", []), component.get("faces", []))
+
+
+## Shared blob-building core for copy_selection/copy_component: remaps `vertex_ids`/`edge_ids`/
+## `face_ids` (doc-local ids) into one self-contained Dictionary with a fresh local 0..N-1 vertex
+## index (see this file's own header comment for why the blob never carries live doc ids).
+static func _build_blob(doc: AssetDocument, vertex_ids: Array, edge_ids: Array, face_ids: Array) -> Dictionary:
 	var local_id: Dictionary[int, int] = {}
 	var verts: Array = []
-	for vid in vset:
+	for v in vertex_ids:
+		var vid := int(v)
 		local_id[vid] = verts.size()
 		var p := doc.vertices.get_pos(vid)
 		verts.append([p.x, p.y])
 	var edges: Array = []
-	for eid in selection.of_kind(SelectionModel.Kind.EDGE):
-		var e := doc.edges.get_edge(eid)
+	for e_id in edge_ids:
+		var e := doc.edges.get_edge(int(e_id))
 		if e == null:
 			continue
 		var d := e.to_json()
@@ -33,8 +53,8 @@ static func copy_selection(doc: AssetDocument, selection: SelectionModel) -> Dic
 		d["b"] = local_id[e.b]
 		edges.append(d)
 	var faces: Array = []
-	for fid in selection.of_kind(SelectionModel.Kind.FACE):
-		var f := doc.faces.get_face(fid)
+	for f_id in face_ids:
+		var f := doc.faces.get_face(int(f_id))
 		if f == null:
 			continue
 		var d := f.to_json()

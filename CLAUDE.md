@@ -323,6 +323,16 @@ the shared game-facing atlas by Atlas Export (`AtlasExportCoordinator`, the one 
   layer-kind creates a new layer at zero offset) and only falls through to the pre-existing OS-image
   reference paste when the internal clipboard is empty. `LayersPanel`'s right-click menu gained
   "Copy Layer" next to "Duplicate Layer"; paste has no separate menu item since Ctrl+V is universal.
+  **Single-shape duplicate (2026-08-01) reuses this same blob machinery at shape granularity** —
+  `ClipboardOps.copy_component(doc, component)` builds the identical blob shape straight from a
+  `TopologyOps.connected_component` Dictionary (the whole-shape unit, not just what's directly
+  `SelectionModel`-selected), sharing a `_build_blob` helper with `copy_selection`.
+  `ShortcutActions.SEL_DUPLICATE` (Ctrl+D — `D`/`Shift+D` stay Duplicate & Scale's, unaffected) →
+  `editor_shell._duplicate_selection()` copies + pastes the current canvas selection in one undo
+  step onto the active layer (offset, never touching `_clipboard`). `LayersPanel`'s shape-row
+  right-click menu offers "Duplicate" for a lone selected row (`shape_duplicate_requested` →
+  `editor_shell._on_layer_shape_duplicate`), duplicating onto the shape's own layer regardless of
+  the current canvas selection.
 - **Add tool's shapes are 5 dedicated toolbar buttons, each independently rebindable — reverses the
   old single-Add-button + double-press-A-cycle + right-click-popup design (2026-07-26).** `ToolBar
   .Btn.ADD_SQUARE/ADD_TRIANGLE/ADD_DIAMOND/ADD_HEXAGON/ADD_OCTAGON` are 5 small icon-only buttons

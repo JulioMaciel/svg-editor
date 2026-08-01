@@ -9,7 +9,9 @@ extends VBoxContainer
 ## shape) without touching the actual selection. Shape rows also get their own eye toggle (editor-
 ## only hide, see TopologyOps.set_shape_hidden), double-click rename, and drag-to-reorder scoped to
 ## same layer + kind (see TopologyOps.reorder_shape) — not trash-deletable, a shape is removed via
-## its geometry, not this row.
+## its geometry, not this row. Right-click a lone row for "Duplicate" (emits
+## shape_duplicate_requested; the shell clones the whole connected shape via
+## TopologyOps.connected_component + ClipboardOps, same result as canvas Ctrl+D on that shape).
 ##
 ## Multiple standalone-line shape rows can be grouped into a Group (see TopologyOps.create_group,
 ## GroupStore) — a layer child sibling to a shape row: ctrl/shift-click toggles a row into a local
@@ -47,9 +49,10 @@ signal group_select_requested(layer_id: int, seed_ids: Array[int])
 signal group_visibility_set(group_id: int, visible: bool)
 signal group_rename_requested(group_id: int, new_name: String)
 signal ungroup_requested(group_id: int)
+signal shape_duplicate_requested(kind: int, seed_id: int)
 
 enum _MenuId { SELECT_ALL, DUPLICATE, COPY, MERGE_DOWN, MOVE_SELECTION, OPACITY, COLOR_TAG, CLEAR_TAG }
-enum _ShapePopupMode { GROUP_LINES, UNGROUP }
+enum _ShapePopupMode { GROUP_LINES, UNGROUP, DUPLICATE_SHAPE }
 
 var _list := VBoxContainer.new()
 var _active_id := -1
@@ -211,15 +214,22 @@ func _on_shape_multi_toggle(layer_id: int, kind: int, seed_id: int) -> void:
 
 ## Right-click on a shape row: if it isn't already part of the multi-select, right-clicking it
 ## replaces the multi-select with just this row (mirrors common "right-click selects first" UX).
-## Only offers "Group" when the (possibly just-replaced) multi-select is ≥2 rows, all EDGE-kind, all
-## on this same layer — otherwise there's nothing shape-specific to show, so no menu pops at all.
+## A lone selected row offers "Duplicate" (TopologyOps.connected_component's whole-shape unit, same
+## as clicking it -- see editor_shell._on_layer_shape_duplicate); "Group" is offered instead once the
+## (possibly just-replaced) multi-select is ≥2 rows, all EDGE-kind, all on this same layer —
+## otherwise there's nothing shape-specific to show, so no menu pops at all.
 func _on_shape_context(layer_id: int, kind: int, seed_id: int, screen_pos: Vector2) -> void:
 	var key := _shape_key(layer_id, kind, seed_id)
 	if not _selected_shape_keys.has(key):
 		_selected_shape_keys.clear()
 		_selected_shape_keys[key] = {"layer_id": layer_id, "kind": kind, "seed_id": seed_id}
 		refresh(_doc, _active_id)
-	if _selected_shape_keys.size() < 2:
+	if _selected_shape_keys.size() == 1:
+		_shape_popup_mode = _ShapePopupMode.DUPLICATE_SHAPE
+		_shape_popup.clear()
+		_shape_popup.add_item("Duplicate", 0)
+		_shape_popup.position = Vector2i(screen_pos)
+		_shape_popup.popup()
 		return
 	for k in _selected_shape_keys:
 		var d: Dictionary = _selected_shape_keys[k]
@@ -254,6 +264,11 @@ func _on_shape_popup_action(_id: int) -> void:
 			group_requested.emit(lid, seed_ids)
 		_ShapePopupMode.UNGROUP:
 			ungroup_requested.emit(_ctx_group_id)
+		_ShapePopupMode.DUPLICATE_SHAPE:
+			var only_key: String = _selected_shape_keys.keys()[0]
+			var d: Dictionary = _selected_shape_keys[only_key]
+			_selected_shape_keys.clear()
+			shape_duplicate_requested.emit(int(d["kind"]), int(d["seed_id"]))
 
 
 func _on_shape_row_drop(dragged_layer_id: int, dragged_kind: int, dragged_seed_id: int, target_layer_id: int, target_kind: int, target_seed_id: int, before: bool) -> void:
