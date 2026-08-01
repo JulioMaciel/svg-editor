@@ -11,7 +11,7 @@ const COLOR_GRID_AXIS := Color("50545d")
 ## rather than each hard-coding the same literal (one hue, one meaning).
 const COLOR_SELECTED := Color("ffb454")
 
-const COLOR_VERTEX := Color("c8ccd4")
+const COLOR_VERTEX := Color("d4af37")
 const COLOR_VERTEX_SELECTED := COLOR_SELECTED
 const COLOR_VERTEX_HOVER := Color("33e1ff")  # cyan — one hover meaning across the whole canvas
 const COLOR_VERTEX_HOVER_GLOW := Color(0.20, 0.882, 1.0, 0.28)
