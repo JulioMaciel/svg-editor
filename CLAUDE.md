@@ -272,9 +272,12 @@ the shared game-facing atlas by Atlas Export (`AtlasExportCoordinator`, the one 
   setter shape. Hide is **editor-only** — `CanvasView._draw_faces`/`_draw_edges` and
   `Picker.topmost_face`/`nearest_edge` skip a hidden face/edge, but export/atlas bake are
   untouched (deliberately narrower than hidden **layers**, which do skip export — see
-  `face_boundary_sampler.gd`/`SvgExporter`'s `layer.visible` checks); vertex handles are also left
-  alone (a shared vertex keeps showing if ANY owner is visible, unchanged — no per-shape vertex
-  hiding). `TopologyOps.set_shape_hidden(doc, kind, seed_id, hidden)` cascades the whole shape unit
+  `face_boundary_sampler.gd`/`SvgExporter`'s `layer.visible` checks). **Vertex handles follow
+  per-shape hide too (2026-08-01)** — `CanvasView._vertex_on_visible_layer` now also requires an
+  owning edge/face be unhidden, not just its layer visible, so a shared vertex only keeps showing
+  if some OTHER visible+unhidden owner remains (reverses the original "ANY owner visible" rule);
+  `Picker` vertex pickability is untouched (vertices stay pickable regardless — a separate,
+  deliberate rule, see Picker's own doc comment). `TopologyOps.set_shape_hidden(doc, kind, seed_id, hidden)` cascades the whole shape unit
   (a FACE-kind row hides the face + its boundary edges together, via `boundary_edge_ids`; an
   EDGE-kind row hides every edge in its standalone chain); `set_shape_name` sets the seed face's or
   seed edge's `name` directly (a chain's name lives on its seed edge only). Reorder

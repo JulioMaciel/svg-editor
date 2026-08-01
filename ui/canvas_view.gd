@@ -1222,7 +1222,8 @@ func _draw_vertices() -> void:
 
 
 ## A vertex has no layer of its own -- visible if any edge/face using it sits on a visible
-## layer, or if it has no owner at all (orphan vertex, always shown).
+## layer and isn't itself per-shape hidden, or if it has no owner at all (orphan vertex, always
+## shown).
 func _vertex_on_visible_layer(vid: int) -> bool:
 	var owners: Array[int] = _doc.edges.using_vertex(vid)
 	owners.append_array(_doc.faces.using_vertex(vid))
@@ -1230,11 +1231,11 @@ func _vertex_on_visible_layer(vid: int) -> bool:
 		return true
 	for eid in _doc.edges.using_vertex(vid):
 		var e := _doc.edges.get_edge(eid)
-		if e != null and _doc.layers.is_visible(e.layer):
+		if e != null and not e.hidden and _doc.layers.is_visible(e.layer):
 			return true
 	for fid in _doc.faces.using_vertex(vid):
 		var f := _doc.faces.get_face(fid)
-		if f != null and _doc.layers.is_visible(f.layer):
+		if f != null and not f.hidden and _doc.layers.is_visible(f.layer):
 			return true
 	return false
 

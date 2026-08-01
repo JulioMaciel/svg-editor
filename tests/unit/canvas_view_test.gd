@@ -592,6 +592,33 @@ func test_edge_needs_ribbon_false_for_plain_edge() -> void:
 	assert_false(c.view_edge_needs_ribbon(eid))
 
 
+func test_vertex_hidden_when_sole_owner_edge_hidden() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 0))
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 1)
+	assert_true(c._vertex_on_visible_layer(v1))
+	doc.edges.set_hidden(eid, true)
+	assert_false(c._vertex_on_visible_layer(v1))
+
+
+func test_vertex_stays_visible_if_other_owner_unhidden() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 0))
+	var v3 := doc.vertices.add(Vector2i(4, 4))
+	var hidden_eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 1)
+	doc.edges.add(v1, v3, doc.layers.order()[0], Color.BLACK, 1)
+	doc.edges.set_hidden(hidden_eid, true)
+	assert_true(c._vertex_on_visible_layer(v1))
+
+
 func test_edge_needs_ribbon_true_when_dashed() -> void:
 	var c := CanvasView.new()
 	_mount(c)
