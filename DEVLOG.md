@@ -5,6 +5,42 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-01 (6) — Layers panel mirrors canvas selection
+
+Canvas selection (Vertex/Edge/Face/Shape mode, box-select, etc.) previously had no effect on the
+Layers panel — the only sync ran the other way (clicking a shape row selects it on canvas). Now
+`LayersPanel.refresh(doc, active_id, selected_faces, selected_edges, selected_vertices)` takes the
+canvas `SelectionModel`'s current contents (three new `Array[int]` params, defaulted to `[]` so
+every pre-existing 2-arg call site — mostly tests — keeps working unchanged) and:
+- Marks a shape row's base `PanelRow` "active" bg highlight (`_is_active`) when that shape owns a
+  selected face/edge directly, or any vertex on its own edges/loop (`LayersPanel._shape_selected`/
+  `_group_shape_selected`, checked against a Group's member chains too).
+- Auto-expands the owning layer (and Group, if any) so the highlighted row is actually visible even
+  though layers/groups start collapsed by default.
+
+`main/editor_shell.gd._refresh_layers()` now passes `_selection.of_kind(...)` for all three kinds.
+`_on_selection_changed()` (fires on every `_selection.changed`, including once per id during a
+box-select) now calls a new `_queue_layers_refresh()`/`_flush_layers_refresh()` pair that coalesces
+same-frame bursts into one `_refresh_layers()` via `call_deferred`, instead of rebuilding the whole
+row list once per added id.
+
+Reused `_ShapeRow`'s `_is_active` for this (matching how a layer row's own "active" state already
+works) meant the existing Group multi-select highlight — which had repurposed the same flag — needed
+its own visual: `_ShapeRow.set_multi_selected` now sets a separate `_group_multi_selected` bool,
+drawn as an accent-colored outline in `_draw_content` instead of the bg wash, so canvas-selected and
+group-multi-selected can both show on one row without colliding. `_GroupRow.setup` gained the same
+trailing `canvas_selected` param.
+
+## 2026-08-01 (5) — Per-shape hide now also hides shared vertex handles
+
+Hiding a shape/line row's eye toggle already hid its face/edges on canvas but left shared vertex
+handles showing whenever the vertex had ANY owner, even a hidden one — the original per-shape-hide
+design's own documented tradeoff ("no per-shape vertex hiding"). `CanvasView
+._vertex_on_visible_layer` now also requires an owning edge/face be unhidden, not just its layer
+visible, so a shared vertex only keeps showing if some OTHER visible+unhidden owner remains.
+`Picker` vertex pickability is untouched (vertices stay pickable regardless — a separate, deliberate
+rule). See CLAUDE.md "Per-shape hide, rename, reorder".
+
 ## 2026-08-01 (4) — Unified Settings panel: ribbon button, expandable sections, Keyboard Shortcuts merged in
 
 Reverses the old two-hop path to rebinding a key: toolbar's gear "More" button → `PopupMenu` with

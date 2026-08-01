@@ -95,9 +95,24 @@ func _ready() -> void:
 
 
 ## Rebuilds the list from `doc`, highlighting `active_id`. Rows are top-first (top z at the top).
-func refresh(doc: AssetDocument, active_id: int) -> void:
+## `selected_faces`/`selected_edges`/`selected_vertices` are the canvas SelectionModel's current
+## contents (shell passes `_selection.of_kind(...)`) -- any shape row that owns a selected element
+## (directly, or via one of its own edges/vertices) is drawn canvas-selected (see _ShapeRow/
+## _GroupRow `setup`'s trailing `canvas_selected` param) and its layer/group is auto-expanded so the
+## highlight is actually visible, mirroring canvas selection into the dock and back (see
+## editor_shell._on_layer_shape_select for the reverse direction).
+func refresh(doc: AssetDocument, active_id: int, selected_faces: Array[int] = [], selected_edges: Array[int] = [], selected_vertices: Array[int] = []) -> void:
 	_doc = doc
 	_active_id = active_id
+	var sel_faces: Dictionary = {}
+	for f in selected_faces:
+		sel_faces[f] = true
+	var sel_edges: Dictionary = {}
+	for e in selected_edges:
+		sel_edges[e] = true
+	var sel_verts: Dictionary = {}
+	for v in selected_vertices:
+		sel_verts[v] = true
 	for child in _list.get_children():
 		child.queue_free()
 	var order := doc.layers.order()
@@ -108,6 +123,16 @@ func refresh(doc: AssetDocument, active_id: int) -> void:
 		if l == null:
 			continue
 		var shapes := TopologyOps.layer_shapes(doc, layer_id)
+		var has_selected_shape := false
+		for shape in shapes:
+			if int(shape["kind"]) == TopologyOps.SHAPE_KIND_GROUP:
+				if _group_shape_selected(shape, sel_faces, sel_edges, sel_verts):
+					has_selected_shape = true
+					_group_expanded[int(shape["seed_id"])] = true
+			elif _shape_selected(shape, sel_faces, sel_edges, sel_verts):
+				has_selected_shape = true
+		if has_selected_shape:
+			_expanded[layer_id] = true
 		var expanded: bool = _expanded.get(layer_id, false)
 		_list.add_child(_make_row(layer_id, l, layer_id == active_id, not shapes.is_empty(), expanded))
 		if expanded:
@@ -116,15 +141,46 @@ func refresh(doc: AssetDocument, active_id: int) -> void:
 				index += 1
 				if int(shape["kind"]) == TopologyOps.SHAPE_KIND_GROUP:
 					var group_id: int = shape["seed_id"]
-					_list.add_child(_make_group_row(layer_id, shape))
+					_list.add_child(_make_group_row(layer_id, shape, sel_faces, sel_edges, sel_verts))
 					if _group_expanded.get(group_id, false):
 						var member_shapes: Array = shape["member_shapes"]
 						var member_index := 0
 						for member in member_shapes:
 							member_index += 1
-							_list.add_child(_make_shape_row(layer_id, member, member_index, _GROUP_MEMBER_INDENT))
+							_list.add_child(_make_shape_row(layer_id, member, member_index, _GROUP_MEMBER_INDENT, sel_faces, sel_edges, sel_verts))
 				else:
-					_list.add_child(_make_shape_row(layer_id, shape, index))
+					_list.add_child(_make_shape_row(layer_id, shape, index, 0.0, sel_faces, sel_edges, sel_verts))
+
+
+## True if `shape` (a plain FACE/EDGE layer_shapes entry) owns any currently-selected element --
+## its seed face/edge directly, any of its own boundary/chain edges, or (Vertex mode) any vertex on
+## one of those edges/the face loop.
+func _shape_selected(shape: Dictionary, sel_faces: Dictionary, sel_edges: Dictionary, sel_verts: Dictionary) -> bool:
+	var kind: int = shape["kind"]
+	var seed_id: int = shape["seed_id"]
+	if kind == SelectionModel.Kind.FACE:
+		if sel_faces.has(seed_id):
+			return true
+		var f := _doc.faces.get_face(seed_id)
+		if f != null:
+			for vid in f.loop:
+				if sel_verts.has(vid):
+					return true
+	for eid in (shape["edge_ids"] as Array):
+		if sel_edges.has(eid):
+			return true
+		var e := _doc.edges.get_edge(eid)
+		if e != null and (sel_verts.has(e.a) or sel_verts.has(e.b)):
+			return true
+	return false
+
+
+## Same check spread across a Group entry's member chains.
+func _group_shape_selected(shape: Dictionary, sel_faces: Dictionary, sel_edges: Dictionary, sel_verts: Dictionary) -> bool:
+	for member in (shape["member_shapes"] as Array):
+		if _shape_selected(member, sel_faces, sel_edges, sel_verts):
+			return true
+	return false
 
 
 func _make_row(layer_id: int, l: LayerData, is_active: bool, has_shapes: bool, expanded: bool) -> _Row:
@@ -141,7 +197,8 @@ func _make_row(layer_id: int, l: LayerData, is_active: bool, has_shapes: bool, e
 	return row
 
 
-func _make_shape_row(layer_id: int, shape: Dictionary, index: int, indent: float = 0.0) -> _ShapeRow:
+func _make_shape_row(layer_id: int, shape: Dictionary, index: int, indent: float,
+		sel_faces: Dictionary, sel_edges: Dictionary, sel_verts: Dictionary) -> _ShapeRow:
 	var kind: int = shape["kind"]
 	var seed_id: int = shape["seed_id"]
 	var custom_name := ""
@@ -157,7 +214,8 @@ func _make_shape_row(layer_id: int, shape: Dictionary, index: int, indent: float
 		hidden = e.hidden
 		fallback_name = "Line %d" % index
 	var row := _ShapeRow.new()
-	row.setup(layer_id, kind, seed_id, custom_name if not custom_name.is_empty() else fallback_name, hidden)
+	row.setup(layer_id, kind, seed_id, custom_name if not custom_name.is_empty() else fallback_name, hidden,
+		_shape_selected(shape, sel_faces, sel_edges, sel_verts))
 	row.set_indent(indent)
 	row.set_multi_selected(_selected_shape_keys.has(_shape_key(layer_id, kind, seed_id)))
 	row.pressed.connect(func() -> void:
@@ -179,7 +237,8 @@ func _make_shape_row(layer_id: int, shape: Dictionary, index: int, indent: float
 const _GROUP_MEMBER_INDENT := 18.0
 
 
-func _make_group_row(layer_id: int, shape: Dictionary) -> _GroupRow:
+func _make_group_row(layer_id: int, shape: Dictionary,
+		sel_faces: Dictionary, sel_edges: Dictionary, sel_verts: Dictionary) -> _GroupRow:
 	var group_id: int = shape["seed_id"]
 	var member_shapes: Array = shape["member_shapes"]
 	var g := _doc.groups.get_group(group_id)
@@ -187,7 +246,7 @@ func _make_group_row(layer_id: int, shape: Dictionary) -> _GroupRow:
 	var hidden := TopologyOps.is_group_hidden(_doc, group_id)
 	var expanded: bool = _group_expanded.get(group_id, false)
 	var row := _GroupRow.new()
-	row.setup(layer_id, group_id, display, hidden, expanded)
+	row.setup(layer_id, group_id, display, hidden, expanded, _group_shape_selected(shape, sel_faces, sel_edges, sel_verts))
 	var seed_ids: Array[int] = []
 	for member in member_shapes:
 		seed_ids.append(int(member["seed_id"]))
@@ -576,14 +635,20 @@ class _ShapeRow extends PanelRow:
 	var _visible_on := true
 	var _drag_marker := DROP_NONE
 	var _indent := 0.0
+	var _group_multi_selected := false
 
 
-	func setup(p_layer_id: int, p_kind: int, p_seed_id: int, p_name: String, hidden: bool) -> void:
+	## `canvas_selected` mirrors the canvas SelectionModel -- this shape owns a currently-selected
+	## element -- and drives the base PanelRow "active" bg highlight, same as a layer row's own
+	## active state. LayersPanel's separate grouping multi-select (`set_multi_selected`) is drawn as
+	## an outline instead so the two states never collide visually.
+	func setup(p_layer_id: int, p_kind: int, p_seed_id: int, p_name: String, hidden: bool, canvas_selected: bool = false) -> void:
 		layer_id = p_layer_id
 		kind = p_kind
 		seed_id = p_seed_id
 		_name = p_name
 		_visible_on = not hidden
+		_is_active = canvas_selected
 
 
 	## Extra indent (px) for a row nested one level deeper than usual (a Group's member lines).
@@ -591,10 +656,11 @@ class _ShapeRow extends PanelRow:
 		_indent = v
 
 
-	## Repurposes the base PanelRow "active" highlight (unused by a bare shape row otherwise) to mean
-	## "part of LayersPanel's current multi-select" here.
+	## "Part of LayersPanel's current (grouping) multi-select" -- a separate, UI-only concept from
+	## canvas selection (`_is_active`, set via `setup`'s `canvas_selected`), drawn as an outline so
+	## a row can show both states independently.
 	func set_multi_selected(v: bool) -> void:
-		_is_active = v
+		_group_multi_selected = v
 
 
 	func _eye_x() -> float:
@@ -627,6 +693,8 @@ class _ShapeRow extends PanelRow:
 
 	func _draw_content(mid_y: float) -> void:
 		_draw_eye(Vector2(_eye_x() + EYE_W * 0.5, mid_y), 6.0)
+		if _group_multi_selected:
+			draw_rect(Rect2(Vector2.ZERO, size), ThemeProvider.COLOR_ACCENT, false, 1.5)
 		if _drag_marker != DROP_NONE:
 			var y := 0.0 if _drag_marker == DROP_BEFORE else size.y - 2.0
 			draw_rect(Rect2(_name_x() - 4.0, y, size.x - _name_x(), 2.0), ThemeProvider.COLOR_ACCENT, true)
@@ -737,12 +805,13 @@ class _GroupRow extends PanelRow:
 	var _expanded := false
 
 
-	func setup(p_layer_id: int, p_group_id: int, p_name: String, hidden: bool, expanded: bool) -> void:
+	func setup(p_layer_id: int, p_group_id: int, p_name: String, hidden: bool, expanded: bool, canvas_selected: bool = false) -> void:
 		layer_id = p_layer_id
 		group_id = p_group_id
 		_name = p_name
 		_visible_on = not hidden
 		_expanded = expanded
+		_is_active = canvas_selected
 
 
 	func _name_x() -> float:

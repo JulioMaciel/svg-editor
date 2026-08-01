@@ -420,6 +420,41 @@ func test_chevron_click_again_collapses() -> void:
 	assert_eq(panel._list.get_child_count(), 1)
 
 
+func test_refresh_auto_expands_layer_and_activates_row_for_canvas_selected_face() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED, Color.BLACK, 2)
+	panel.refresh(doc, id, [fid], [], [])  # layer starts collapsed -- canvas selection should still reveal it
+	assert_eq(panel._list.get_child_count(), 2)
+	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
+	assert_true(shape_row._is_active)
+
+
+func test_refresh_activates_face_row_from_selected_boundary_vertex() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED, Color.BLACK, 2)
+	var f := doc.faces.get_face(fid)
+	panel.refresh(doc, id, [], [], [f.loop[0]])  # a lone selected corner vertex, not the face itself
+	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
+	assert_true(shape_row._is_active)
+
+
+func test_refresh_leaves_shape_row_inactive_when_nothing_selected() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED, Color.BLACK, 2)
+	panel.refresh(doc, id)  # no selection args -- default empty, mirrors a cleared canvas selection
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	assert_false(row._shape_expanded)  # nothing selected -- stays collapsed like before
+
+
 func test_shape_row_click_emits_shape_select_requested() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)

@@ -72,6 +72,7 @@ var _current_key := ""  # virtual key of the active asset in _store, e.g. "props
 var _clipboard: Dictionary = {}  # last Ctrl+C payload (a ClipboardOps blob) — never touched by
 # _adopt_document, so it survives an asset switch, same as ToolContext.mirror_region
 var _last_g_ms := -100000
+var _layers_refresh_queued := false  # coalesces bursts of _selection.changed, see _queue_layers_refresh
 
 var _recolor: RecolorSession
 var _gradient_edit: GradientEditSession
@@ -1407,6 +1408,22 @@ func _on_view_changed() -> void:
 func _on_selection_changed() -> void:
 	_status.set_selection_count(_selection.count())
 	_refresh_mirror_shape_enabled()
+	_queue_layers_refresh()
+
+
+## Coalesces bursts of `_selection.changed` (e.g. box-select emits once per added id) into a single
+## Layers panel rebuild per frame, so canvas selection/deselection mirrors into the dock (see
+## LayersPanel.refresh's canvas_selected highlighting) without rebuilding the whole row list N times.
+func _queue_layers_refresh() -> void:
+	if _layers_refresh_queued:
+		return
+	_layers_refresh_queued = true
+	_flush_layers_refresh.call_deferred()
+
+
+func _flush_layers_refresh() -> void:
+	_layers_refresh_queued = false
+	_refresh_layers()
 
 
 ## Right-click on the View Options panel's Tile Grid button: pop the fixed-scale picker next to it.
@@ -2261,7 +2278,8 @@ func _top_layer() -> int:
 
 
 func _refresh_layers() -> void:
-	_layers.refresh(_doc, _active_layer)
+	_layers.refresh(_doc, _active_layer, _selection.of_kind(SelectionModel.Kind.FACE),
+		_selection.of_kind(SelectionModel.Kind.EDGE), _selection.of_kind(SelectionModel.Kind.VERTEX))
 
 
 func _refresh_status() -> void:
