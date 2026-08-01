@@ -5,6 +5,24 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-01 (2) — Fix: cap/join edits on a plain line had no visible effect on canvas
+
+Bug report: changing Cap/Join in the new segment/whole-line editor updated the popup's own style
+preview swatch but not the actual line on canvas. Root cause was `CanvasView._edge_needs_ribbon`
+(`ui/canvas_view.gd`) — it only routed an edge through the cap/join-aware `StrokeRibbon` polygon
+draw path when dashed or multi-line; a plain solid edge (the common case for a fresh Line-tool line,
+or any line/border style without dash/multi) fell through to Godot's `draw_line`/`draw_polyline`,
+which have no cap/join parameter at all, so the field was silently ignored on screen — while
+`SvgExporter` already always emits `stroke-linecap`/`stroke-linejoin` regardless of dash/multi (a
+pre-existing canvas/export mismatch that just never got noticed until cap/join became editable on a
+plain line). Fix: `_edge_needs_ribbon` now also returns true whenever `cap`/`join` differ from the
+engine default (`StrokeRibbon.Cap.ROUND`/`Join.ROUND`) — scoped to non-default values specifically,
+so every untouched-default edge (the overwhelming majority of existing art) keeps its exact current
+`draw_line` look, zero visual regression risk. New `canvas_view_test.gd` cases:
+`test_edge_needs_ribbon_true_when_cap_non_default`/`_join_non_default`.
+
+---
+
 ## 2026-08-01 — Line groups follow-up: "Line N" naming, Layers-panel middle-click whole-line edit
 
 Two fixes on top of yesterday's Line tool redesign. `LayersPanel._make_shape_row` used one shared

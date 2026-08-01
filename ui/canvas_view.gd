@@ -1578,13 +1578,19 @@ func _draw_sketchy_edge(e: EdgeData, eid: int, a: Vector2, b: Vector2, color: Co
 		draw_polyline(screen_pts, color, width)
 
 
-## True when `e` needs the (more expensive) ribbon-polygon draw path — dashed or multi-line —
-## rather than the plain draw_line/draw_polyline/sketchy fast path every other (i.e. every
-## pre-existing) edge still takes. Borders no longer support texture patterns (removed — see
-## CLAUDE.md "Border styles"); textured faces are unrelated and still use `_texture_library`/
-## `_texture_baker` (see `_draw_face_fill`).
+## True when `e` needs the (more expensive) ribbon-polygon draw path — dashed, multi-line, or a
+## non-default cap/join — rather than the plain draw_line/draw_polyline/sketchy fast path every
+## other (i.e. every untouched-default, pre-existing) edge still takes. Godot's `draw_line`/
+## `draw_polyline` have no cap/join control at all, so a plain edge whose cap/join were changed away
+## from the engine default (ROUND/ROUND) would otherwise silently render with no visible effect —
+## SvgExporter already always emits `stroke-linecap`/`stroke-linejoin` regardless of dash/multi (see
+## `documents/svg_exporter.gd`), so this brings the live canvas preview in line with what actually
+## exports. Scoped to non-default values specifically (not "always ribbon") so every edge that's
+## never touched cap/join keeps its exact current look. Borders no longer support texture patterns
+## (removed — see CLAUDE.md "Border styles"); textured faces are unrelated and still use
+## `_texture_library`/`_texture_baker` (see `_draw_face_fill`).
 func _edge_needs_ribbon(e: EdgeData) -> bool:
-	return e.is_dashed() or e.is_multi_line()
+	return e.is_dashed() or e.is_multi_line() or e.cap != StrokeRibbon.Cap.ROUND or e.join != StrokeRibbon.Join.ROUND
 
 
 ## Dashed/multi-line stroke rendering: same base-points pipeline as `_draw_sketchy_edge`

@@ -615,6 +615,34 @@ func test_edge_needs_ribbon_true_when_multi_line() -> void:
 	assert_true(c.view_edge_needs_ribbon(eid))
 
 
+## A plain (non-dashed, non-multi-line) edge whose cap or join was changed away from the engine
+## default (ROUND/ROUND) still needs the ribbon path -- otherwise draw_line/draw_polyline would
+## silently ignore the change (they have no cap/join control at all), even though SvgExporter always
+## respects it on export. Regression test for the "cap/join edits don't show on canvas" bug.
+func test_edge_needs_ribbon_true_when_cap_non_default() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 0))
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 1, -1, 0.0, 0.0, 1,
+		0.0, 0.0, StrokeRibbon.Cap.SQUARE, StrokeRibbon.Join.ROUND, 1, 0.0)
+	assert_true(c.view_edge_needs_ribbon(eid))
+
+
+func test_edge_needs_ribbon_true_when_join_non_default() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 0))
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 1, -1, 0.0, 0.0, 1,
+		0.0, 0.0, StrokeRibbon.Cap.ROUND, StrokeRibbon.Join.BEVEL, 1, 0.0)
+	assert_true(c.view_edge_needs_ribbon(eid))
+
+
 func test_curved_faces_off_uses_straight_corners() -> void:
 	var c := CanvasView.new()
 	_mount(c)
