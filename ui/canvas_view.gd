@@ -1294,6 +1294,8 @@ func _vertex_in_selection(vid: int) -> bool:
 
 
 func _vertex_on_layer(vid: int, layer_id: int) -> bool:
+	if layer_id == -1:
+		return true  # sentinel "no active layer set" (a bare CanvasView, e.g. in a test) -- no restriction
 	var owners: Array[int] = _doc.edges.using_vertex(vid)
 	owners.append_array(_doc.faces.using_vertex(vid))
 	if owners.is_empty():
@@ -1307,6 +1309,48 @@ func _vertex_on_layer(vid: int, layer_id: int) -> bool:
 		if f != null and f.layer == layer_id:
 			return true
 	return false
+
+
+## Whether `kind`/`id` sits inside the current edit scope -- the interaction counterpart to
+## `_vertex_in_edit_scope`'s vertex-handle rendering gate, used by EditTool (see edit_tool.gd's
+## `_pick()` and box-select) so hover-preview/click/drag/right-click/box-select can't touch a layer
+## or shape the Layers panel hasn't focused. Same 3-tier priority as `_vertex_in_edit_scope`: a
+## non-empty `_selection` scopes to itself (an edge/face counts if directly selected, or if every
+## vertex it touches does); else a focused shape (`_active_shape_vertices`) requires every vertex the
+## edge/face touches to belong to it; else the whole active layer -- `_active_layer == -1` (never
+## set) means no restriction at all.
+func is_in_edit_scope(kind: int, id: int) -> bool:
+	match kind:
+		SelectionModel.Kind.VERTEX:
+			return _vertex_in_edit_scope(id)
+		SelectionModel.Kind.EDGE:
+			var e := _doc.edges.get_edge(id)
+			if e == null:
+				return false
+			if _selection != null and not _selection.is_empty():
+				return _selection.has(SelectionModel.Kind.EDGE, id) or (_vertex_in_selection(e.a) and _vertex_in_selection(e.b))
+			if not _active_shape_vertices.is_empty():
+				return _active_shape_vertices.has(e.a) and _active_shape_vertices.has(e.b)
+			return _active_layer == -1 or e.layer == _active_layer
+		SelectionModel.Kind.FACE:
+			var f := _doc.faces.get_face(id)
+			if f == null:
+				return false
+			if _selection != null and not _selection.is_empty():
+				if _selection.has(SelectionModel.Kind.FACE, id):
+					return true
+				for v in f.loop:
+					if not _vertex_in_selection(int(v)):
+						return false
+				return true
+			if not _active_shape_vertices.is_empty():
+				for v in f.loop:
+					if not _active_shape_vertices.has(int(v)):
+						return false
+				return true
+			return _active_layer == -1 or f.layer == _active_layer
+		_:
+			return true
 
 
 ## Bezier handle(s) for the edge set by `set_curve_handles` (-1: nothing to draw): a guide line

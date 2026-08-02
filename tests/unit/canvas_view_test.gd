@@ -661,6 +661,59 @@ func test_set_active_layer_clears_focused_shape() -> void:
 	assert_false(c._vertex_in_edit_scope(v3))  # back to whole-layer scope, not the other layer
 
 
+func test_is_in_edit_scope_edge_and_face_follow_active_layer() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	var layer_a := doc.layers.order()[0]
+	var layer_b := doc.layers.add()
+	var fid_a := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer_a, Color.RED, Color.BLACK, 2)
+	var fid_b := TopologyOps.add_default_shape(doc, Vector2i(24, 24), 4, layer_b, Color.RED, Color.BLACK, 2)
+	var eid_a: int = TopologyOps.boundary_edge_ids(doc, fid_a)[0]
+	var eid_b: int = TopologyOps.boundary_edge_ids(doc, fid_b)[0]
+	c.set_active_layer(layer_a)
+	assert_true(c.is_in_edit_scope(SelectionModel.Kind.EDGE, eid_a))
+	assert_false(c.is_in_edit_scope(SelectionModel.Kind.EDGE, eid_b))
+	assert_true(c.is_in_edit_scope(SelectionModel.Kind.FACE, fid_a))
+	assert_false(c.is_in_edit_scope(SelectionModel.Kind.FACE, fid_b))
+
+
+func test_is_in_edit_scope_focused_shape_excludes_sibling_on_same_layer() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	var layer_id := doc.layers.order()[0]
+	var fid_a := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer_id, Color.RED, Color.BLACK, 2)
+	var fid_b := TopologyOps.add_default_shape(doc, Vector2i(24, 24), 4, layer_id, Color.RED, Color.BLACK, 2)
+	var eid_b: int = TopologyOps.boundary_edge_ids(doc, fid_b)[0]
+	var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid_a)
+	var verts: Array[int] = []
+	for v in comp["vertices"]:
+		verts.append(int(v))
+	c.set_active_shape(verts)
+	assert_true(c.is_in_edit_scope(SelectionModel.Kind.FACE, fid_a))
+	assert_false(c.is_in_edit_scope(SelectionModel.Kind.FACE, fid_b))
+	assert_false(c.is_in_edit_scope(SelectionModel.Kind.EDGE, eid_b))
+
+
+func test_is_in_edit_scope_real_selection_overrides_active_layer() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	var layer_a := doc.layers.order()[0]
+	var layer_b := doc.layers.add()
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer_a, Color.RED, Color.BLACK, 2)
+	var fid_b := TopologyOps.add_default_shape(doc, Vector2i(24, 24), 4, layer_b, Color.RED, Color.BLACK, 2)
+	c.set_active_layer(layer_a)
+	var sel := SelectionModel.new()
+	c.set_selection(sel)
+	sel.add(SelectionModel.Kind.FACE, fid_b)
+	assert_true(c.is_in_edit_scope(SelectionModel.Kind.FACE, fid_b))  # explicitly selected -- wins over active_layer
+
+
 func test_edge_needs_ribbon_false_for_plain_edge() -> void:
 	var c := CanvasView.new()
 	_mount(c)

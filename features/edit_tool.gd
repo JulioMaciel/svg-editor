@@ -5,6 +5,12 @@ extends Tool
 ## empty space starts a box-select. In Vertex mode, pressing an EDGE inserts a vertex there and
 ## immediately drags it (one undo); right-click dissolves a vertex. Edges/faces follow their
 ## vertices, so dragging deforms the shape.
+##
+## Every hit-test (`_pick()`, box-select) is scoped to the Layers panel's current focus via
+## `CanvasView.is_in_edit_scope` -- hover-preview, click, drag, and right-click all treat a vertex/
+## edge/face outside the focused layer or shape as if nothing were there at all, same as
+## `_draw_vertices`'s handle-visibility gating (see CLAUDE.md "Layers panel drives handle
+## visibility, not selection").
 
 enum Mode { VERTEX, EDGE, FACE, SHAPE, CURVE }
 enum { IDLE, MOVE, BOX, HANDLE }
@@ -164,7 +170,7 @@ func on_secondary(cell: Vector2i) -> void:
 	if ctx.canvas == null:
 		return
 	if mode == Mode.VERTEX:
-		var hit := ctx.canvas.pick_at_cursor_mode(Mode.VERTEX)
+		var hit := _pick()
 		if hit["kind"] == SelectionModel.Kind.VERTEX and not TopologyOps.vertex_is_off_grid(ctx.doc, hit["id"]):
 			ctx.begin_change()
 			TopologyOps.dissolve_vertex(ctx.doc, hit["id"])
@@ -172,7 +178,7 @@ func on_secondary(cell: Vector2i) -> void:
 			ctx.end_change()
 			DebugLog.line("[edit] dissolve v%d" % hit["id"])
 	elif mode == Mode.EDGE:
-		var hit := ctx.canvas.pick_at_cursor_mode(Mode.EDGE)
+		var hit := _pick()
 		if hit["kind"] == SelectionModel.Kind.EDGE and not TopologyOps.edge_is_off_grid(ctx.doc, hit["id"]):
 			ctx.begin_change()
 			var v := TopologyOps.insert_vertex_on_edge(ctx.doc, hit["id"], cell)
@@ -182,7 +188,7 @@ func on_secondary(cell: Vector2i) -> void:
 			ctx.end_change()
 			DebugLog.line("[edit] insert on e%d -> v%d" % [hit["id"], v])
 	elif mode == Mode.CURVE:
-		var hit := ctx.canvas.pick_at_cursor_mode(Mode.CURVE)
+		var hit := _pick()
 		if hit["kind"] == SelectionModel.Kind.EDGE and not TopologyOps.edge_is_off_grid(ctx.doc, hit["id"]):
 			ctx.begin_change()
 			ctx.doc.edges.get_edge(hit["id"]).curve = EdgeData.CurveKind.STRAIGHT
@@ -216,10 +222,16 @@ func _loop_cells(loop: PackedInt32Array) -> Array[Vector2]:
 	return out
 
 
+## Scoped to the Layers panel's current focus (see CanvasView.is_in_edit_scope) -- a hit outside it
+## reads as nothing under the cursor, same as empty space, so hover-preview/click/drag/right-click
+## can't touch a layer or shape that isn't the focused one.
 func _pick() -> Dictionary:
 	if ctx.canvas == null:
 		return {"kind": Picker.NONE, "id": -1}
-	return ctx.canvas.pick_at_cursor_mode(mode)
+	var hit := ctx.canvas.pick_at_cursor_mode(mode)
+	if hit["kind"] != Picker.NONE and not ctx.canvas.is_in_edit_scope(hit["kind"], hit["id"]):
+		return {"kind": Picker.NONE, "id": -1}
+	return hit
 
 
 ## The edge (if any) whose handle(s) Edge mode should show right now: the directly-hovered edge,
@@ -362,54 +374,84 @@ func _apply_box(end_cell: Vector2i) -> void:
 			_box_shapes(end_cell)
 
 
+## Every _box_* below scope-checks (`CanvasView.is_in_edit_scope`) against candidates gathered
+## into a local list first, and only mutates `ctx.selection` once the whole scan is done -- adding
+## as it goes would make an already-boxed sibling (sharing a vertex/owner) start passing the
+## selection-based scope tier mid-loop, silently widening what the rest of the box picks up.
 func _box_vertices(end_cell: Vector2i) -> void:
+	var hits: Array[int] = []
 	for vid in ctx.doc.vertices.ids():
 		if TopologyOps.is_region_valid(ctx.mirror_region) and TopologyOps.is_slave_vertex(ctx.doc, vid, true, ctx.mirror_region):
 			continue
+		if ctx.canvas != null and not ctx.canvas.is_in_edit_scope(SelectionModel.Kind.VERTEX, vid):
+			continue
 		if _in_rect(ctx.doc.vertices.get_pos(vid), _press_cell, end_cell):
-			ctx.selection.add(SelectionModel.Kind.VERTEX, vid)
+			hits.append(vid)
+	for vid in hits:
+		ctx.selection.add(SelectionModel.Kind.VERTEX, vid)
 
 
 func _box_edges(end_cell: Vector2i) -> void:
+	var hits: Array[int] = []
 	for layer_id in ctx.doc.layers.order():
 		if not ctx.doc.layers.is_visible(layer_id) or ctx.doc.layers.is_locked(layer_id):
 			continue
 		for eid in ctx.doc.edges.ids_in_layer(layer_id):
 			if TopologyOps.is_region_valid(ctx.mirror_region) and TopologyOps.is_slave_edge(ctx.doc, eid, true, ctx.mirror_region):
 				continue
+			if ctx.canvas != null and not ctx.canvas.is_in_edit_scope(SelectionModel.Kind.EDGE, eid):
+				continue
 			var e := ctx.doc.edges.get_edge(eid)
 			if _in_rect(ctx.doc.vertices.get_pos(e.a), _press_cell, end_cell) and _in_rect(ctx.doc.vertices.get_pos(e.b), _press_cell, end_cell):
-				ctx.selection.add(SelectionModel.Kind.EDGE, eid)
+				hits.append(eid)
+	for eid in hits:
+		ctx.selection.add(SelectionModel.Kind.EDGE, eid)
 
 
 func _box_faces(end_cell: Vector2i) -> void:
+	var hits: Array[int] = []
 	for layer_id in ctx.doc.layers.order():
 		if not ctx.doc.layers.is_visible(layer_id) or ctx.doc.layers.is_locked(layer_id):
 			continue
 		for fid in ctx.doc.faces.ids_in_layer(layer_id):
 			if TopologyOps.is_region_valid(ctx.mirror_region) and TopologyOps.is_slave_face(ctx.doc, fid, true, ctx.mirror_region):
 				continue
+			if ctx.canvas != null and not ctx.canvas.is_in_edit_scope(SelectionModel.Kind.FACE, fid):
+				continue
 			if _loop_in_rect(ctx.doc.faces.get_face(fid).loop, _press_cell, end_cell):
-				ctx.selection.add(SelectionModel.Kind.FACE, fid)
+				hits.append(fid)
+	for fid in hits:
+		ctx.selection.add(SelectionModel.Kind.FACE, fid)
 
 
 ## Shape mode: every vertex inside the box seeds its connected component; the union of those
 ## components (vertices + edges + faces) is selected, so whole shapes come along.
 func _box_shapes(end_cell: Vector2i) -> void:
 	var seen: Dictionary[int, bool] = {}
+	var hit_v: Dictionary[int, bool] = {}
+	var hit_e: Dictionary[int, bool] = {}
+	var hit_f: Dictionary[int, bool] = {}
 	for vid in ctx.doc.vertices.ids():
 		if TopologyOps.is_region_valid(ctx.mirror_region) and TopologyOps.is_slave_vertex(ctx.doc, vid, true, ctx.mirror_region):
+			continue
+		if ctx.canvas != null and not ctx.canvas.is_in_edit_scope(SelectionModel.Kind.VERTEX, vid):
 			continue
 		if seen.has(vid) or not _in_rect(ctx.doc.vertices.get_pos(vid), _press_cell, end_cell):
 			continue
 		var comp := TopologyOps.connected_component(ctx.doc, SelectionModel.Kind.VERTEX, vid)
 		for v in comp["vertices"]:
 			seen[int(v)] = true
-			ctx.selection.add(SelectionModel.Kind.VERTEX, int(v))
+			hit_v[int(v)] = true
 		for e in comp["edges"]:
-			ctx.selection.add(SelectionModel.Kind.EDGE, int(e))
+			hit_e[int(e)] = true
 		for f in comp["faces"]:
-			ctx.selection.add(SelectionModel.Kind.FACE, int(f))
+			hit_f[int(f)] = true
+	for v in hit_v:
+		ctx.selection.add(SelectionModel.Kind.VERTEX, v)
+	for e in hit_e:
+		ctx.selection.add(SelectionModel.Kind.EDGE, e)
+	for f in hit_f:
+		ctx.selection.add(SelectionModel.Kind.FACE, f)
 
 
 func _loop_in_rect(loop: PackedInt32Array, a: Vector2i, b: Vector2i) -> bool:

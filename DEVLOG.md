@@ -5,6 +5,39 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-02 (4) — Edit scope also gates interaction, not just handle visibility
+
+Follow-up to (2)/(3): the Layers panel's focused layer/shape only hid OTHER geometry's vertex
+handles — the geometry itself stayed fully pickable, so Vertex mode would still preview (and let
+you commit) an insert on an edge belonging to a layer/shape that wasn't focused, just without a
+visible ghost vertex owner. New `CanvasView.is_in_edit_scope(kind, id)` extends the same 3-tier
+priority (`_selection` > focused shape > active layer) to edges/faces: an edge/face counts as in
+the focused-shape tier only if every vertex it touches is in `_active_shape_vertices`, and in the
+active-layer tier only if its own `layer` field matches -- `_active_layer == -1` (never set, e.g. a
+bare CanvasView in a test) bypasses the restriction entirely, so test harnesses that never wire up
+`set_active_layer` are unaffected.
+
+`EditTool._pick()` (the single choke point every mode already routes hover/press/right-click
+through) now discards a hit outside this scope as if nothing were under the cursor — covers
+Vertex mode's insert-preview-on-hover, Edge/Face/Curve mode's select-and-drag, and right-click
+dissolve/insert/straighten, all for free from one change. Box-select (`_box_vertices`/`_box_edges`/
+`_box_faces`/`_box_shapes`) got the same scope check added per-candidate, but had to switch from
+adding to `ctx.selection` as it iterates to collecting hits into a local list and adding them all
+after the scan: adding a sibling mid-loop made it start satisfying the *selection* scope tier for
+the rest of the loop, since that tier reads whatever `_vertex_in_selection` sees as of each check —
+a box that should've kept 4 edges was shrinking to 1 before this fix. Switching a layer/shape focus
+(`set_active_layer`/`set_active_shape`) mid-session doesn't touch `EditTool.mode` at all, so
+switching between Vertex/Edge/Face/Curve keeps showing and editing the same focused shape/layer —
+nothing needed changing there, it fell out of (2)'s design for free.
+
+Deliberately unchanged: Face mode's empty-space bucket-fill preview (`on_hover`'s `TopologyOps
+.enclosing_loop` branch) still isn't scope-aware — an enclosed loop made entirely of another
+layer's edges can still preview/commit a fill (onto `ctx.active_layer`, mismatched from the loop's
+own edges). Pre-existing behavior, not introduced by this pass; not fixed here since nobody hit it
+in practice yet.
+
+---
+
 ## 2026-08-02 (3) — Layers panel click focuses handles, right-click "Select ..." actually selects
 
 Follow-up to (2) below: a plain shape/group row click in the Layers panel used to populate the

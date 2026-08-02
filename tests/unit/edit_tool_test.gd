@@ -99,6 +99,96 @@ func test_edge_mode_hover_has_no_insert_preview() -> void:
 	assert_false(canvas.has_insert_preview())  # Edge mode selects the whole edge, no insertion
 
 
+## --- Layers-panel-driven edit scope (CanvasView.set_active_layer/set_active_shape) -------------
+
+func test_active_layer_scope_blocks_vertex_mode_insert_preview_on_other_layer() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	var layer_a := doc.layers.order()[0]
+	var layer_b := doc.layers.add()
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer_b, Color.RED, Color.BLACK, 2)
+	canvas.set_active_layer(layer_a)  # focus is elsewhere
+	var mid := Vector2i(8, 4)  # on layer_b's top edge
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(mid))
+	edit.on_hover(mid)
+	assert_false(canvas.has_insert_preview())  # out-of-scope edge -- no ghost vertex
+
+
+func test_active_layer_scope_allows_vertex_mode_insert_preview_on_own_layer() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	var layer_a := doc.layers.order()[0]
+	var layer_b := doc.layers.add()
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer_b, Color.RED, Color.BLACK, 2)
+	canvas.set_active_layer(layer_b)  # focused on the shape's own layer
+	var mid := Vector2i(8, 4)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(mid))
+	edit.on_hover(mid)
+	assert_true(canvas.has_insert_preview())
+	assert_eq(layer_a, doc.layers.order()[0])  # sanity: layer_a really is the other layer
+
+
+func test_active_layer_scope_blocks_press_selecting_edge_on_other_layer() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	var canvas: CanvasView = s["canvas"]
+	edit.set_mode(EditTool.Mode.EDGE)
+	var layer_a := doc.layers.order()[0]
+	var layer_b := doc.layers.add()
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer_b, Color.RED, Color.BLACK, 2)
+	canvas.set_active_layer(layer_a)
+	var mid := Vector2i(8, 4)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(mid))
+	edit.on_pressed(mid, false)
+	assert_empty(sel.of_kind(SelectionModel.Kind.EDGE))  # out of scope -- reads as empty space
+
+
+func test_focused_shape_scope_restricts_press_to_that_shape_only() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	var canvas: CanvasView = s["canvas"]
+	edit.set_mode(EditTool.Mode.EDGE)
+	var layer := doc.layers.order()[0]
+	var fid_a := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLACK, 2)
+	TopologyOps.add_default_shape(doc, Vector2i(20, 16), 4, layer, Color.RED, Color.BLACK, 2)
+	var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid_a)
+	var verts: Array[int] = []
+	for v in comp["vertices"]:
+		verts.append(int(v))
+	canvas.set_active_shape(verts)  # focus shape A only, same layer as shape B
+	var mid_b := Vector2i(20, 12)  # shape B's top edge midpoint
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(mid_b))
+	edit.on_pressed(mid_b, false)
+	assert_empty(sel.of_kind(SelectionModel.Kind.EDGE))  # shape B sits outside the focused shape
+
+
+func test_box_select_skips_entities_outside_active_layer_scope() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	var canvas: CanvasView = s["canvas"]
+	edit.set_mode(EditTool.Mode.EDGE)
+	var layer_a := doc.layers.order()[0]
+	var layer_b := doc.layers.add()
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer_a, Color.RED, Color.BLACK, 2)
+	TopologyOps.add_default_shape(doc, Vector2i(24, 24), 4, layer_b, Color.RED, Color.BLACK, 2)
+	canvas.set_active_layer(layer_a)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(0, 0)))
+	edit.on_pressed(Vector2i(0, 0), false)
+	edit.on_dragged(Vector2i(40, 40))
+	edit.on_released(Vector2i(40, 40))
+	assert_size(sel.of_kind(SelectionModel.Kind.EDGE), 4)  # only layer_a's 4 edges -- layer_b excluded
+
+
 func _add_square_edges(doc: AssetDocument, layer: int) -> void:
 	# A closed square of edges with NO face (corners 4,4 .. 12,12), for the bucket-fill tests.
 	var v0 := doc.vertices.add(Vector2i(4, 4))
