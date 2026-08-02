@@ -18,7 +18,7 @@ signal middle_clicked(at: Vector2)         # middle button pressed+released with
 signal grid_scale_requested(up: bool)      # Ctrl+Wheel Up/Down; up = true (finer) / false (coarser)
 
 const BASE_CELL_PX := 24.0  # default on-screen px per cell; overridable via set_base_cell_px()
-const MIN_ZOOM := 0.2
+const MIN_ZOOM := 0.001
 const MAX_ZOOM := 8.0
 const VERTEX_RADIUS := 3.5
 const VERTEX_RADIUS_SELECTED := 5.0

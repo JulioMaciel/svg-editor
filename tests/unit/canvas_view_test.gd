@@ -21,7 +21,7 @@ func test_zoom_out_clamps_to_min() -> void:
 	c.set_document(AssetDocument.new())
 	for _i in 30:
 		c.zoom_at(Vector2(100, 100), 0.5)
-	assert_gt(c.get_zoom(), 0.19)  # MIN_ZOOM
+	assert_gt(c.get_zoom(), 0.0009)  # MIN_ZOOM
 
 
 func test_set_zoom_is_direct_and_clamped() -> void:
@@ -32,8 +32,8 @@ func test_set_zoom_is_direct_and_clamped() -> void:
 	assert_eq(c.get_zoom(), 0.5)
 	c.set_zoom(100.0)
 	assert_eq(c.get_zoom(), 8.0)  # MAX_ZOOM
-	c.set_zoom(0.001)
-	assert_eq(c.get_zoom(), 0.2)  # MIN_ZOOM
+	c.set_zoom(0.0000001)
+	assert_eq(c.get_zoom(), 0.001)  # MIN_ZOOM
 
 
 func test_wheel_zooms_when_no_shape_preview() -> void:
