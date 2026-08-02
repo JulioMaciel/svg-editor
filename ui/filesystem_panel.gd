@@ -2,7 +2,7 @@ class_name FileSystemPanel
 extends VBoxContainer
 ## Asset store browser dock: lists every asset in the AssetStore as custom-drawn rows (files) plus
 ## their derived virtual folders, with expand/collapse, active-doc highlight, hover-trash delete,
-## double-click inline rename, and a right-click context menu (Open / Rename / Delete). Pure view —
+## double-click inline rename, and a right-click context menu (Open / Rename / Duplicate / Delete). Pure view —
 ## emits intent signals; the shell mutates the store and calls refresh(). `path` throughout this
 ## file is a virtual store key (e.g. "props/chair"), not a real filesystem path — the panel doesn't
 ## know or care that there's no file behind it.
@@ -12,6 +12,7 @@ signal new_requested
 signal refresh_requested
 signal rename_requested(path: String, new_name: String)
 signal delete_requested(path: String)
+signal duplicate_requested(path: String)
 
 var _list := VBoxContainer.new()
 var _popup: PopupMenu
@@ -21,7 +22,7 @@ var _store: AssetStore
 var _ctx_row: _Row
 var _ctx_path := ""
 
-enum _MenuId { OPEN = 0, RENAME = 1, DELETE = 2 }
+enum _MenuId { OPEN = 0, RENAME = 1, DUPLICATE = 2, DELETE = 3 }
 
 
 func _ready() -> void:
@@ -108,6 +109,8 @@ func _on_context(row: _Row, screen_pos: Vector2) -> void:
 	if not row._is_dir:
 		_popup.add_item("Open", _MenuId.OPEN)
 	_popup.add_item("Rename", _MenuId.RENAME)
+	if not row._is_dir:
+		_popup.add_item("Duplicate", _MenuId.DUPLICATE)
 	_popup.add_item("Delete", _MenuId.DELETE)
 	_popup.position = Vector2i(screen_pos)
 	_popup.popup()
@@ -120,6 +123,8 @@ func _on_popup_action(id: int) -> void:
 		_MenuId.RENAME:
 			if _ctx_row != null and is_instance_valid(_ctx_row):
 				_ctx_row.begin_rename()
+		_MenuId.DUPLICATE:
+			duplicate_requested.emit(_ctx_path)
 		_MenuId.DELETE:
 			delete_requested.emit(_ctx_path)
 

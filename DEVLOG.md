@@ -5,6 +5,19 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-02 — FileSystem dock: Duplicate asset
+
+Right-click context menu on a file row (Assets dock) gained "Duplicate" between Rename and Delete
+(file rows only — folders aren't duplicable this way, same restriction as "Open"). `AssetStore
+.duplicate(key)` clones the entry's raw JSON dict under a new sibling key ("name_copy", then
+"name_copy2", ... on further collision, checked against both `has`/`has_folder`), returns "" for an
+unknown key or a folder prefix. `FileSystemPanel.duplicate_requested(path)` →
+`editor_shell._on_fs_duplicate` (flushes the live doc first if duplicating the currently-open
+asset, so the copy isn't stale) → `_mark_dirty()` + `_refresh_filesystem()`. New entry sits inert in
+the store (not opened) until clicked, same as any other row.
+
+---
+
 ## 2026-08-01 (6) — Layers panel mirrors canvas selection
 
 Canvas selection (Vertex/Edge/Face/Shape mode, box-select, etc.) previously had no effect on the

@@ -179,6 +179,52 @@ func test_materialize_unknown_key_returns_null() -> void:
 	assert_null(s.materialize("nope"))
 
 
+func test_duplicate_file() -> void:
+	var s := _make_store()
+	var new_key := s.duplicate("b")
+	assert_eq(new_key, "b_copy")
+	assert_true(s.has("b_copy"))
+	assert_true(s.has("b"))  # original untouched
+
+
+func test_duplicate_file_keeps_parent_folder() -> void:
+	var s := _make_store()
+	var new_key := s.duplicate("a/x")
+	assert_eq(new_key, "a/x_copy")
+	assert_true(s.has("a/x_copy"))
+
+
+func test_duplicate_numbers_past_first_collision() -> void:
+	var s := _make_store()
+	s.duplicate("b")  # "b_copy"
+	var third := s.duplicate("b")
+	assert_eq(third, "b_copy2")
+
+
+func test_duplicate_is_independent_copy() -> void:
+	var s := AssetStore.new()
+	var doc := AssetDocument.new()
+	doc.name = "thing"
+	doc.vertices.add(Vector2i(1, 2))
+	s.serialize("thing", doc)
+	var new_key := s.duplicate("thing")
+	var copy := s.materialize(new_key)
+	copy.vertices.add(Vector2i(3, 4))
+	s.serialize(new_key, copy)
+	var original := s.materialize("thing")
+	assert_eq(original.vertices.size(), 1)  # mutating the copy didn't touch the original
+
+
+func test_duplicate_folder_returns_empty() -> void:
+	var s := _make_store()
+	assert_eq(s.duplicate("a"), "")
+
+
+func test_duplicate_unknown_key_returns_empty() -> void:
+	var s := _make_store()
+	assert_eq(s.duplicate("nope"), "")
+
+
 func test_size_and_has() -> void:
 	var s := _make_store()
 	assert_eq(s.size(), 3)

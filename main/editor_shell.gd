@@ -407,6 +407,7 @@ func _build_ui() -> void:
 	_filesystem.refresh_requested.connect(_refresh_filesystem)
 	_filesystem.rename_requested.connect(_on_fs_rename)
 	_filesystem.delete_requested.connect(_on_fs_delete)
+	_filesystem.duplicate_requested.connect(_on_fs_duplicate)
 
 
 ## The SVG drawing workspace: Assets browser | tool column (paint swatch + Gradient Linear/Radial
@@ -2348,6 +2349,18 @@ func _on_fs_delete(key: String) -> void:
 		_new_document()  # calls _refresh_filesystem() itself
 	else:
 		_refresh_filesystem()
+
+
+func _on_fs_duplicate(key: String) -> void:
+	if key == _current_key:
+		_save()  # flush the live doc's own edits first, so the copy isn't stale
+	var new_key := _store.duplicate(key)
+	if new_key.is_empty():
+		DebugLog.line("[fs] duplicate FAILED %s" % key)
+		return
+	DebugLog.line("[fs] duplicated %s -> %s" % [key, new_key])
+	_mark_dirty()
+	_refresh_filesystem()
 
 
 func _projects_dir() -> String:
