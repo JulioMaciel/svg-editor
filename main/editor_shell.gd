@@ -391,6 +391,7 @@ func _build_ui() -> void:
 	_layers.color_tag_requested.connect(_on_layer_color_tag_requested)
 	_layers.color_tag_cleared.connect(_on_layer_color_tag_cleared)
 	_layers.shape_select_requested.connect(_on_layer_shape_select)
+	_layers.shape_select_kind_requested.connect(_on_layer_shape_select_kind)
 	_layers.shape_duplicate_requested.connect(_on_layer_shape_duplicate)
 	_layers.shape_hover_requested.connect(_on_layer_shape_hover)
 	_layers.shape_hover_cleared.connect(_on_layer_shape_hover_cleared)
@@ -2062,6 +2063,7 @@ func _on_layer_delete(id: int) -> void:
 
 
 func _on_layer_select(id: int) -> void:
+	_selection.clear()  # drop any stale selection so the click's whole-layer handle scope actually shows (see CanvasView.set_active_layer)
 	_set_active_layer(id)
 	_refresh_layers()
 
@@ -2099,19 +2101,52 @@ func _on_layer_select_all(id: int) -> void:
 		_selection.add(SelectionModel.Kind.FACE, fid)
 
 
-## Layers panel shape row click: selects the same connected geometry Shape mode would select on
-## canvas for this seed (may pull in more than the row's own shape if it shares a vertex with a
-## neighbor -- deliberate, matches on-canvas Shape-mode semantics exactly).
+## Layers panel shape row click: a plain click is navigation only -- it focuses the row's connected
+## geometry (may pull in more than the row's own shape if it shares a vertex with a neighbor,
+## matching on-canvas Shape-mode's own connected-component semantics) so only its vertex handles
+## show on canvas (CanvasView.set_active_shape), but deliberately does NOT populate `_selection` --
+## use the row's right-click "Select ..." actions (_on_layer_shape_select_kind) to actually select.
 func _on_layer_shape_select(layer_id: int, kind: int, seed_id: int) -> void:
+	_selection.clear()  # drop any stale selection so the focused shape's handle scope actually shows
 	_set_active_layer(layer_id)
 	var comp := TopologyOps.connected_component(_doc, kind, seed_id)
-	_selection.clear()
+	var verts: Array[int] = []
 	for v in comp["vertices"]:
-		_selection.add(SelectionModel.Kind.VERTEX, int(v))
-	for e in comp["edges"]:
-		_selection.add(SelectionModel.Kind.EDGE, int(e))
-	for f in comp["faces"]:
-		_selection.add(SelectionModel.Kind.FACE, int(f))
+		verts.append(int(v))
+	_canvas.set_active_shape(verts)
+	_refresh_layers()
+
+
+## Layers panel shape row right-click -> "Select Vertices"/"Select Edges"/"Select Faces"/"Select
+## Shape"/"Select Line": the explicit, opt-in path to actually populate `_selection` from a Layers
+## panel row (a plain click deliberately doesn't, see _on_layer_shape_select above).
+## `select_kind` is a `SelectionModel.Kind` to select just that part, or `LayersPanel.SELECT_ALL`
+## for the whole connected component ("Select Shape"/"Select Line"). Either way the toolbar's Edit
+## mode switches to match, same as clicking the mode button directly would.
+func _on_layer_shape_select_kind(kind: int, seed_id: int, select_kind: int) -> void:
+	var comp := TopologyOps.connected_component(_doc, kind, seed_id)
+	_selection.clear()
+	match select_kind:
+		SelectionModel.Kind.VERTEX:
+			for v in comp["vertices"]:
+				_selection.add(SelectionModel.Kind.VERTEX, int(v))
+			_tools.set_edit_mode(EditTool.Mode.VERTEX)
+		SelectionModel.Kind.EDGE:
+			for e in comp["edges"]:
+				_selection.add(SelectionModel.Kind.EDGE, int(e))
+			_tools.set_edit_mode(EditTool.Mode.EDGE)
+		SelectionModel.Kind.FACE:
+			for f in comp["faces"]:
+				_selection.add(SelectionModel.Kind.FACE, int(f))
+			_tools.set_edit_mode(EditTool.Mode.FACE)
+		_:  # LayersPanel.SELECT_ALL -- the whole shape/line, same as an on-canvas Shape-mode click
+			for v in comp["vertices"]:
+				_selection.add(SelectionModel.Kind.VERTEX, int(v))
+			for e in comp["edges"]:
+				_selection.add(SelectionModel.Kind.EDGE, int(e))
+			for f in comp["faces"]:
+				_selection.add(SelectionModel.Kind.FACE, int(f))
+			_tools.set_edit_mode(EditTool.Mode.SHAPE)
 	_refresh_layers()
 
 
@@ -2157,19 +2192,18 @@ func _on_group_requested(layer_id: int, seed_ids: Array[int]) -> void:
 	_refresh_layers()
 
 
-## Layers panel Group row click: selects every member line's connected geometry at once, same
-## semantics as a plain shape row click (_on_layer_shape_select), just unioned over the whole group.
+## Layers panel Group row click: focuses every member line's connected geometry at once (handle
+## visibility only), same semantics as a plain shape row click (_on_layer_shape_select), just
+## unioned over the whole group -- doesn't populate `_selection` either.
 func _on_group_select_requested(layer_id: int, seed_ids: Array[int]) -> void:
+	_selection.clear()  # drop any stale selection so the focused group's handle scope actually shows
 	_set_active_layer(layer_id)
-	_selection.clear()
+	var verts: Array[int] = []
 	for seed_id in seed_ids:
 		var comp := TopologyOps.connected_component(_doc, SelectionModel.Kind.EDGE, seed_id)
 		for v in comp["vertices"]:
-			_selection.add(SelectionModel.Kind.VERTEX, int(v))
-		for e in comp["edges"]:
-			_selection.add(SelectionModel.Kind.EDGE, int(e))
-		for f in comp["faces"]:
-			_selection.add(SelectionModel.Kind.FACE, int(f))
+			verts.append(int(v))
+	_canvas.set_active_shape(verts)
 	_refresh_layers()
 
 

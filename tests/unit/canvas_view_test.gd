@@ -581,6 +581,86 @@ func test_pick_gradient_stop_and_axis_at_cursor_are_safe_to_call() -> void:
 	assert_false(c.pick_gradient_axis_at_cursor(f)["hit"])
 
 
+func test_edit_scope_defaults_to_active_layer_when_selection_empty() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	var layer_a := doc.layers.order()[0]
+	var layer_b := doc.layers.add()
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 0))
+	doc.edges.add(v1, v2, layer_a, Color.BLACK, 1)
+	var v3 := doc.vertices.add(Vector2i(8, 0))
+	var v4 := doc.vertices.add(Vector2i(12, 0))
+	doc.edges.add(v3, v4, layer_b, Color.BLACK, 1)
+	c.set_active_layer(layer_a)
+	assert_true(c._vertex_in_edit_scope(v1))
+	assert_false(c._vertex_in_edit_scope(v3))
+	c.set_active_layer(layer_b)
+	assert_false(c._vertex_in_edit_scope(v1))
+	assert_true(c._vertex_in_edit_scope(v3))
+
+
+func test_edit_scope_focused_shape_overrides_active_layer() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	var layer_id := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 0))
+	doc.edges.add(v1, v2, layer_id, Color.BLACK, 1)
+	var v3 := doc.vertices.add(Vector2i(8, 0))
+	var v4 := doc.vertices.add(Vector2i(12, 0))
+	doc.edges.add(v3, v4, layer_id, Color.BLACK, 1)
+	c.set_active_layer(layer_id)
+	c.set_active_shape([v1, v2])
+	assert_true(c._vertex_in_edit_scope(v1))
+	assert_false(c._vertex_in_edit_scope(v3))
+
+
+func test_edit_scope_non_empty_selection_overrides_focused_shape_and_layer() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	var layer_id := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 0))
+	doc.edges.add(v1, v2, layer_id, Color.BLACK, 1)
+	var v3 := doc.vertices.add(Vector2i(8, 0))
+	var v4 := doc.vertices.add(Vector2i(12, 0))
+	doc.edges.add(v3, v4, layer_id, Color.BLACK, 1)
+	c.set_active_layer(layer_id)
+	c.set_active_shape([v1, v2])
+	var sel := SelectionModel.new()
+	c.set_selection(sel)
+	sel.add(SelectionModel.Kind.VERTEX, v3)
+	assert_false(c._vertex_in_edit_scope(v1))
+	assert_true(c._vertex_in_edit_scope(v3))
+
+
+func test_set_active_layer_clears_focused_shape() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	var layer_a := doc.layers.order()[0]
+	var layer_b := doc.layers.add()
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 0))
+	doc.edges.add(v1, v2, layer_a, Color.BLACK, 1)
+	var v3 := doc.vertices.add(Vector2i(8, 0))
+	var v4 := doc.vertices.add(Vector2i(12, 0))
+	doc.edges.add(v3, v4, layer_b, Color.BLACK, 1)
+	c.set_active_layer(layer_a)
+	c.set_active_shape([v1, v2])
+	c.set_active_layer(layer_a)  # re-picking the same layer row still drops shape focus
+	assert_true(c._vertex_in_edit_scope(v1))
+	assert_false(c._vertex_in_edit_scope(v3))  # back to whole-layer scope, not the other layer
+
+
 func test_edge_needs_ribbon_false_for_plain_edge() -> void:
 	var c := CanvasView.new()
 	_mount(c)

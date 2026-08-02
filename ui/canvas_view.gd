@@ -34,6 +34,7 @@ const MIRROR_SLAVE_DIM := 0.45  # alpha multiplier for Mirror mode's read-only r
 var _doc: AssetDocument
 var _selection: SelectionModel
 var _active_layer := -1  # Layers panel's active layer -- scopes shown vertex handles when nothing is selected
+var _active_shape_vertices: Dictionary = {}  # vertex id -> true; Layers panel's focused shape/group row (empty = whole active layer)
 var _texture_library: TextureLibrary  # marker-color -> recipe lookup; null = no textured faces
 var _texture_baker: TextureBaker
 var _gradient_baker: GradientBaker
@@ -178,12 +179,27 @@ func set_selection(sel: SelectionModel) -> void:
 	queue_redraw()
 
 
-## Layers panel's active layer -- when nothing is selected, vertex handles are scoped to this
-## layer's own shapes only (see `_vertex_in_edit_scope`).
+## Layers panel's active layer -- when nothing is selected (and no shape is focused, see
+## `set_active_shape`), vertex handles are scoped to this layer's own shapes only (see
+## `_vertex_in_edit_scope`). A plain layer-row click in the Layers panel (as opposed to picking one
+## of its shape rows) drops any focused shape back to whole-layer scope.
 func set_active_layer(layer_id: int) -> void:
-	if _active_layer != layer_id:
-		_active_layer = layer_id
+	var need_redraw := _active_layer != layer_id or not _active_shape_vertices.is_empty()
+	_active_layer = layer_id
+	_active_shape_vertices.clear()
+	if need_redraw:
 		queue_redraw()
+
+
+## Layers panel shape/group row click (a plain click, not a "Select ..." context menu action) --
+## narrows shown vertex handles to just this shape's own vertices, without touching `_selection`
+## (see CLAUDE.md "Layers panel drives handle visibility, not selection"). Cleared by the next
+## `set_active_layer` call (a layer-row click), so it never survives switching layers.
+func set_active_shape(vertex_ids: Array[int]) -> void:
+	_active_shape_vertices.clear()
+	for vid in vertex_ids:
+		_active_shape_vertices[vid] = true
+	queue_redraw()
 
 
 func get_zoom() -> float:
@@ -1251,15 +1267,17 @@ func _vertex_on_visible_layer(vid: int) -> bool:
 	return false
 
 
-## Which vertex handles are shown: a non-empty selection (however it was made -- canvas click or a
-## Layers panel shape row) scopes handles to just the selected vertices/edges/faces' own vertices;
-## an empty selection falls back to the Layers panel's active layer (a single-layer doc shows every
-## vertex, since that layer IS the whole doc). Selecting a layer row with nothing else selected thus
-## shows only that layer's handles; selecting a shape (row or on-canvas) narrows further to it alone;
-## multi-select unions naturally, since it's all one `_selection`.
+## Which vertex handles are shown, in priority order: (1) a non-empty `_selection` (a real on-canvas
+## selection, or a Layers panel "Select ..." context menu action) scopes handles to just the
+## selected vertices/edges/faces' own vertices -- multi-select unions naturally, since it's all one
+## `_selection`; (2) else a Layers panel shape/group row's plain click focuses just that shape via
+## `set_active_shape`, without ever touching `_selection`; (3) else the Layers panel's active layer
+## (`set_active_layer`) -- a single-layer doc shows every vertex, since that layer IS the whole doc.
 func _vertex_in_edit_scope(vid: int) -> bool:
 	if _selection != null and not _selection.is_empty():
 		return _vertex_in_selection(vid)
+	if not _active_shape_vertices.is_empty():
+		return _active_shape_vertices.has(vid)
 	return _vertex_on_layer(vid, _active_layer)
 
 

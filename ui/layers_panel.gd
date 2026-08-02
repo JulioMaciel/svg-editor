@@ -4,14 +4,18 @@ extends VBoxContainer
 ## highlight, double-click-to-rename, drag-to-reorder, hover-only per-row delete) plus a full-width
 ## "Add Layer" row beneath the list. A layer with shapes on it shows a chevron; expanding it (state
 ## kept in-memory only, like FileSystemPanel's folder tree) lists one child row per shape ("Shape 1",
-## "Shape 2", ... or a custom name), click-selecting that shape on canvas; hovering one previews it
-## on canvas instead (same per-element hover styling CanvasView already draws, applied to the whole
-## shape) without touching the actual selection. Shape rows also get their own eye toggle (editor-
-## only hide, see TopologyOps.set_shape_hidden), double-click rename, and drag-to-reorder scoped to
-## same layer + kind (see TopologyOps.reorder_shape) — not trash-deletable, a shape is removed via
-## its geometry, not this row. Right-click a lone row for "Duplicate" (emits
+## "Shape 2", ... or a custom name); clicking it focuses just that shape's vertex handles on canvas
+## (navigation only, doesn't touch SelectionModel — see shape_select_requested); hovering one
+## previews it on canvas instead (same per-element hover styling CanvasView already draws, applied
+## to the whole shape) without touching the actual selection either. Shape rows also get their own
+## eye toggle (editor-only hide, see TopologyOps.set_shape_hidden), double-click rename, and
+## drag-to-reorder scoped to same layer + kind (see TopologyOps.reorder_shape) — not trash-deletable,
+## a shape is removed via its geometry, not this row. Right-click a lone row for "Duplicate" (emits
 ## shape_duplicate_requested; the shell clones the whole connected shape via
-## TopologyOps.connected_component + ClipboardOps, same result as canvas Ctrl+D on that shape).
+## TopologyOps.connected_component + ClipboardOps, same result as canvas Ctrl+D on that shape) or
+## "Select Vertices"/"Select Edges"/"Select Faces"/"Select Shape" (or "Select Line" for a standalone
+## line row) — the opt-in path to actually populate SelectionModel from this panel, switching the
+## toolbar's Edit mode to match (see shape_select_kind_requested).
 ##
 ## Multiple standalone-line shape rows can be grouped into a Group (see TopologyOps.create_group,
 ## GroupStore) — a layer child sibling to a shape row: ctrl/shift-click toggles a row into a local
@@ -37,6 +41,9 @@ signal move_selection_requested(id: int)
 signal opacity_requested(id: int, at: Vector2)
 signal color_tag_requested(id: int, at: Vector2)
 signal color_tag_cleared(id: int)
+## A plain shape-row click -- navigation only. The shell focuses the shape's vertex handles on
+## canvas (CanvasView.set_active_shape) but deliberately leaves the real SelectionModel selection
+## untouched; see shape_select_kind_requested below for the opt-in "actually select" path.
 signal shape_select_requested(layer_id: int, kind: int, seed_id: int)
 signal shape_hover_requested(kind: int, seed_id: int)
 signal shape_hover_cleared
@@ -50,9 +57,17 @@ signal group_visibility_set(group_id: int, visible: bool)
 signal group_rename_requested(group_id: int, new_name: String)
 signal ungroup_requested(group_id: int)
 signal shape_duplicate_requested(kind: int, seed_id: int)
+## Right-click "Select ..." on a single shape/line row -- the opt-in counterpart to a plain click
+## (see shape_select_requested above). `select_kind` is a SelectionModel.Kind to select just
+## vertices/edges/faces, or the sentinel `SELECT_ALL` below for the whole connected component
+## ("Select Shape"/"Select Line"). The shell also switches the toolbar's Edit mode to match.
+signal shape_select_kind_requested(kind: int, seed_id: int, select_kind: int)
+
+const SELECT_ALL := -1  # shape_select_kind_requested's select_kind sentinel for "the whole shape/line"
 
 enum _MenuId { SELECT_ALL, DUPLICATE, COPY, MERGE_DOWN, MOVE_SELECTION, OPACITY, COLOR_TAG, CLEAR_TAG }
 enum _ShapePopupMode { GROUP_LINES, UNGROUP, DUPLICATE_SHAPE }
+enum _ShapeMenuId { DUPLICATE, SELECT_VERTICES, SELECT_EDGES, SELECT_FACES, SELECT_SHAPE }
 
 var _list := VBoxContainer.new()
 var _active_id := -1
@@ -286,7 +301,15 @@ func _on_shape_context(layer_id: int, kind: int, seed_id: int, screen_pos: Vecto
 	if _selected_shape_keys.size() == 1:
 		_shape_popup_mode = _ShapePopupMode.DUPLICATE_SHAPE
 		_shape_popup.clear()
-		_shape_popup.add_item("Duplicate", 0)
+		_shape_popup.add_item("Duplicate", _ShapeMenuId.DUPLICATE)
+		_shape_popup.add_separator()
+		_shape_popup.add_item("Select Vertices", _ShapeMenuId.SELECT_VERTICES)
+		_shape_popup.add_item("Select Edges", _ShapeMenuId.SELECT_EDGES)
+		if kind == SelectionModel.Kind.FACE:
+			_shape_popup.add_item("Select Faces", _ShapeMenuId.SELECT_FACES)
+			_shape_popup.add_item("Select Shape", _ShapeMenuId.SELECT_SHAPE)
+		else:
+			_shape_popup.add_item("Select Line", _ShapeMenuId.SELECT_SHAPE)
 		_shape_popup.position = Vector2i(screen_pos)
 		_shape_popup.popup()
 		return
@@ -310,7 +333,7 @@ func _on_group_context(group_id: int, screen_pos: Vector2) -> void:
 	_shape_popup.popup()
 
 
-func _on_shape_popup_action(_id: int) -> void:
+func _on_shape_popup_action(id: int) -> void:
 	match _shape_popup_mode:
 		_ShapePopupMode.GROUP_LINES:
 			var seed_ids: Array[int] = []
@@ -327,7 +350,17 @@ func _on_shape_popup_action(_id: int) -> void:
 			var only_key: String = _selected_shape_keys.keys()[0]
 			var d: Dictionary = _selected_shape_keys[only_key]
 			_selected_shape_keys.clear()
-			shape_duplicate_requested.emit(int(d["kind"]), int(d["seed_id"]))
+			match id:
+				_ShapeMenuId.DUPLICATE:
+					shape_duplicate_requested.emit(int(d["kind"]), int(d["seed_id"]))
+				_ShapeMenuId.SELECT_VERTICES:
+					shape_select_kind_requested.emit(int(d["kind"]), int(d["seed_id"]), SelectionModel.Kind.VERTEX)
+				_ShapeMenuId.SELECT_EDGES:
+					shape_select_kind_requested.emit(int(d["kind"]), int(d["seed_id"]), SelectionModel.Kind.EDGE)
+				_ShapeMenuId.SELECT_FACES:
+					shape_select_kind_requested.emit(int(d["kind"]), int(d["seed_id"]), SelectionModel.Kind.FACE)
+				_ShapeMenuId.SELECT_SHAPE:
+					shape_select_kind_requested.emit(int(d["kind"]), int(d["seed_id"]), SELECT_ALL)
 
 
 func _on_shape_row_drop(dragged_layer_id: int, dragged_kind: int, dragged_seed_id: int, target_layer_id: int, target_kind: int, target_seed_id: int, before: bool) -> void:

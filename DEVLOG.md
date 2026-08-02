@@ -5,6 +5,33 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-02 (3) — Layers panel click focuses handles, right-click "Select ..." actually selects
+
+Follow-up to (2) below: a plain shape/group row click in the Layers panel used to populate the
+real `SelectionModel` with the whole connected component (vertices+edges+faces) — conflating
+"navigate to this shape" with "select this shape for editing". Split the two: `_on_layer_shape_select`/
+`_on_group_select_requested` (main/editor_shell.gd) now clear `_selection` and call the new
+`CanvasView.set_active_shape(vertex_ids)` instead of populating it — narrows shown vertex handles
+to just that shape/group (via `_vertex_in_edit_scope`'s new middle priority tier, between
+`_selection` and `_active_layer`) without an actual selection existing. `_on_layer_select` (a plain
+layer row click) also now clears `_selection` first, so a stale prior selection can't keep
+dominating the handle-visibility priority chain over the newly clicked layer/shape.
+`CanvasView.set_active_layer` clears any focused shape unconditionally (even when the layer id is
+unchanged — re-clicking the same active layer row is how you drop back out of a focused shape to
+the whole layer).
+
+Actually selecting from the panel is now opt-in, via a right-click menu on a single shape row —
+same menu "Duplicate" already lived on. New `LayersPanel.shape_select_kind_requested(kind, seed_id,
+select_kind)` signal ("Select Vertices"/"Select Edges"/"Select Faces"/"Select Shape", the last
+reading "Select Line" for an EDGE-kind row since standalone lines have no faces — "Select Faces"
+itself is omitted for EDGE-kind rows entirely); `select_kind` is a `SelectionModel.Kind` or the new
+`LayersPanel.SELECT_ALL` sentinel (-1) for the whole-component action. `editor_shell
+._on_layer_shape_select_kind` populates `_selection` accordingly and switches the toolbar's Edit
+mode to match (`_tools.set_edit_mode(EditTool.Mode.VERTEX/EDGE/FACE/SHAPE)`) — same as clicking the
+mode button directly.
+
+---
+
 ## 2026-08-02 (2) — Vertex handles scoped to active layer / selection
 
 Canvas used to draw every visible/unhidden vertex handle at once regardless of what's selected —
