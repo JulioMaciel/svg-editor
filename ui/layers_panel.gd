@@ -77,6 +77,7 @@ signal group_visibility_set(group_id: int, visible: bool)
 signal group_rename_requested(group_id: int, new_name: String)
 signal ungroup_requested(group_id: int)
 signal shape_duplicate_requested(kind: int, seed_id: int)
+signal shape_delete_requested(kind: int, seed_id: int)
 ## Right-click "Select ..." on a single shape/line row -- the opt-in counterpart to a plain click
 ## (see shape_select_requested above). `select_kind` is a SelectionModel.Kind to select just
 ## vertices/edges/faces, or the sentinel `SELECT_ALL` below for the whole connected component
@@ -87,7 +88,7 @@ const SELECT_ALL := -1  # shape_select_kind_requested's select_kind sentinel for
 
 enum _MenuId { SELECT_ALL, DUPLICATE, COPY, MERGE_DOWN, MOVE_SELECTION, OPACITY, COLOR_TAG, CLEAR_TAG }
 enum _ShapePopupMode { GROUP_LINES, UNGROUP, DUPLICATE_SHAPE }
-enum _ShapeMenuId { DUPLICATE, SELECT_VERTICES, SELECT_EDGES, SELECT_FACES, SELECT_SHAPE }
+enum _ShapeMenuId { DUPLICATE, DELETE, SELECT_VERTICES, SELECT_EDGES, SELECT_FACES, SELECT_SHAPE }
 
 var _list := VBoxContainer.new()
 var _active_id := -1
@@ -442,8 +443,9 @@ func _on_group_multi_toggle(layer_id: int, group_id: int, seed_ids: Array[int]) 
 
 ## Right-click on a shape row: if it isn't already part of the multi-select, right-clicking it
 ## replaces the multi-select with just this row (mirrors common "right-click selects first" UX).
-## A lone selected row offers "Duplicate" (TopologyOps.connected_component's whole-shape unit, same
-## as clicking it -- see editor_shell._on_layer_shape_duplicate); "Group" is offered instead once the
+## A lone selected row offers "Duplicate"/"Delete" (TopologyOps.connected_component's whole-shape
+## unit, same as clicking it -- see editor_shell._on_layer_shape_duplicate/_on_layer_shape_delete);
+## "Group" is offered instead once the
 ## (possibly just-replaced) multi-select is ≥2 rows, all EDGE-kind, all on this same layer —
 ## otherwise there's nothing shape-specific to show, so no menu pops at all.
 func _on_shape_context(layer_id: int, kind: int, seed_id: int, screen_pos: Vector2) -> void:
@@ -459,6 +461,7 @@ func _on_shape_context(layer_id: int, kind: int, seed_id: int, screen_pos: Vecto
 		_shape_popup_mode = _ShapePopupMode.DUPLICATE_SHAPE
 		_shape_popup.clear()
 		_shape_popup.add_item("Duplicate", _ShapeMenuId.DUPLICATE)
+		_shape_popup.add_item("Delete", _ShapeMenuId.DELETE)
 		_shape_popup.add_separator()
 		_shape_popup.add_item("Select Vertices", _ShapeMenuId.SELECT_VERTICES)
 		_shape_popup.add_item("Select Edges", _ShapeMenuId.SELECT_EDGES)
@@ -520,6 +523,8 @@ func _on_shape_popup_action(id: int) -> void:
 			match id:
 				_ShapeMenuId.DUPLICATE:
 					shape_duplicate_requested.emit(int(d["kind"]), int(d["seed_id"]))
+				_ShapeMenuId.DELETE:
+					shape_delete_requested.emit(int(d["kind"]), int(d["seed_id"]))
 				_ShapeMenuId.SELECT_VERTICES:
 					shape_select_kind_requested.emit(int(d["kind"]), int(d["seed_id"]), SelectionModel.Kind.VERTEX)
 				_ShapeMenuId.SELECT_EDGES:

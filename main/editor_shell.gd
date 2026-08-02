@@ -394,6 +394,7 @@ func _build_ui() -> void:
 	_layers.panel_selection_changed.connect(_on_panel_selection_changed)
 	_layers.shape_select_kind_requested.connect(_on_layer_shape_select_kind)
 	_layers.shape_duplicate_requested.connect(_on_layer_shape_duplicate)
+	_layers.shape_delete_requested.connect(_on_layer_shape_delete)
 	_layers.shape_hover_requested.connect(_on_layer_shape_hover)
 	_layers.shape_hover_cleared.connect(_on_layer_shape_hover_cleared)
 	_layers.shape_visibility_set.connect(_on_shape_visibility_set)
@@ -1879,6 +1880,30 @@ func _on_layer_shape_duplicate(kind: int, seed_id: int) -> void:
 	_select_pasted(new_ids)
 	_refresh_layers()
 	DebugLog.line("[layers] duplicated shape kind=%d seed=%d -> layer %d" % [kind, seed_id, layer_id])
+
+
+## Layers panel per-shape "Delete" (right-click a single shape/line row): deletes the whole
+## connected shape (TopologyOps.connected_component -- same unit "Duplicate" above uses), regardless
+## of what's currently selected on canvas.
+func _on_layer_shape_delete(kind: int, seed_id: int) -> void:
+	var comp := TopologyOps.connected_component(_doc, kind, seed_id)
+	var edge_ids: Array = comp["edges"]
+	var face_ids: Array = comp["faces"]
+	if edge_ids.is_empty() and face_ids.is_empty():
+		return
+	_ctx.begin_change()
+	for fid in face_ids:
+		TopologyOps.delete_face(_doc, int(fid))
+		_selection.remove(SelectionModel.Kind.FACE, int(fid))
+	for eid in edge_ids:
+		TopologyOps.delete_edge(_doc, int(eid))
+		_selection.remove(SelectionModel.Kind.EDGE, int(eid))
+	for vid in (comp["vertices"] as Array):
+		if not _doc.vertices.has(int(vid)):
+			_selection.remove(SelectionModel.Kind.VERTEX, int(vid))
+	_ctx.end_change()
+	_refresh_layers()
+	DebugLog.line("[layers] deleted shape kind=%d seed=%d" % [kind, seed_id])
 
 
 ## A live view tweak (like layer visibility) — not its own undo step.

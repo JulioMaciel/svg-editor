@@ -807,13 +807,14 @@ func test_shape_row_right_click_single_selection_shows_duplicate_menu() -> void:
 	var row1: LayersPanel._ShapeRow = panel._list.get_child(1)
 	row1.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
 	row1._gui_input(_right_click(Vector2(row1._name_x() + 5.0, 13.0)))
-	# only one row selected -- Duplicate + the Select actions, not Group; EDGE-kind row has no
+	# only one row selected -- Duplicate/Delete + the Select actions, not Group; EDGE-kind row has no
 	# "Select Faces", and its whole-shape action reads "Select Line" not "Select Shape".
-	assert_eq(panel._shape_popup.item_count, 5)
+	assert_eq(panel._shape_popup.item_count, 6)
 	assert_eq(panel._shape_popup.get_item_text(0), "Duplicate")
-	assert_eq(panel._shape_popup.get_item_text(2), "Select Vertices")
-	assert_eq(panel._shape_popup.get_item_text(3), "Select Edges")
-	assert_eq(panel._shape_popup.get_item_text(4), "Select Line")
+	assert_eq(panel._shape_popup.get_item_text(1), "Delete")
+	assert_eq(panel._shape_popup.get_item_text(3), "Select Vertices")
+	assert_eq(panel._shape_popup.get_item_text(4), "Select Edges")
+	assert_eq(panel._shape_popup.get_item_text(5), "Select Line")
 	var got: Array = []
 	panel.shape_duplicate_requested.connect(func(kind: int, seed_id: int) -> void: got.append([kind, seed_id]))
 	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.DUPLICATE)
@@ -821,6 +822,23 @@ func test_shape_row_right_click_single_selection_shows_duplicate_menu() -> void:
 	assert_eq(got[0][0], row1.kind)
 	assert_eq(got[0][1], row1.seed_id)
 	assert_eq(panel._selected_shape_keys.size(), 0)  # cleared after duplicating
+
+
+func test_shape_row_delete_action_emits_shape_delete_requested() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	_two_lines_expanded(panel)
+	await _await_frames(1)
+	var row1: LayersPanel._ShapeRow = panel._list.get_child(1)
+	row1.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	row1._gui_input(_right_click(Vector2(row1._name_x() + 5.0, 13.0)))
+	var got: Array = []
+	panel.shape_delete_requested.connect(func(kind: int, seed_id: int) -> void: got.append([kind, seed_id]))
+	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.DELETE)
+	assert_eq(got.size(), 1)
+	assert_eq(got[0][0], row1.kind)
+	assert_eq(got[0][1], row1.seed_id)
+	assert_eq(panel._selected_shape_keys.size(), 0)  # cleared after deleting
 
 
 func test_shape_row_right_click_face_kind_offers_select_faces_and_shape() -> void:
@@ -837,9 +855,9 @@ func test_shape_row_right_click_face_kind_offers_select_faces_and_shape() -> voi
 	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
 	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
-	assert_eq(panel._shape_popup.item_count, 6)
-	assert_eq(panel._shape_popup.get_item_text(4), "Select Faces")
-	assert_eq(panel._shape_popup.get_item_text(5), "Select Shape")
+	assert_eq(panel._shape_popup.item_count, 7)
+	assert_eq(panel._shape_popup.get_item_text(5), "Select Faces")
+	assert_eq(panel._shape_popup.get_item_text(6), "Select Shape")
 	var got: Array = []
 	panel.shape_select_kind_requested.connect(func(kind: int, seed_id: int, select_kind: int) -> void: got.append([kind, seed_id, select_kind]))
 	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.SELECT_FACES)
