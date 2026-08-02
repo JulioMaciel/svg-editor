@@ -360,6 +360,7 @@ func _build_ui() -> void:
 	_toolbar.center_view_pressed.connect(_on_center_view_pressed)
 	_toolbar.grid_scale_requested.connect(_on_grid_scale_requested)
 	_toolbar.mirror_shape_requested.connect(_on_mirror_shape_requested)
+	_toolbar.make_shape_requested.connect(_on_make_shape_requested)
 	_toolbar.refresh_keycaps(_shortcuts)
 	_color_bar.set_paint_color(
 		Settings.get_color(SettingsKeys.SECTION_UI, SettingsKeys.UI_PAINT_COLOR, SettingsKeys.DEFAULT_PAINT_COLOR))
@@ -934,6 +935,7 @@ func _refresh_for_document() -> void:
 	_update_title()
 	_toolbar.set_grid_scale_down_enabled(TopologyOps.can_scale_grid_down(_doc))
 	_refresh_mirror_shape_enabled()
+	_refresh_make_shape_enabled()
 	var bounds := ExportBounds.compute(_doc)
 	_preview.set_states(_doc.preview_states, maxi(bounds.size.x, bounds.size.y))
 	_request_preview()
@@ -1071,6 +1073,7 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.REF_PASTE] = _paste
 	d[ShortcutActions.SEL_COPY] = _copy_selection
 	d[ShortcutActions.SEL_DUPLICATE] = _duplicate_selection
+	d[ShortcutActions.SEL_MAKE_SHAPE] = _on_make_shape_requested
 	d[ShortcutActions.SEL_DELETE] = _delete_selected
 	d[ShortcutActions.SEL_BRING_TO_FRONT] = func() -> void: _apply_order_op(TopologyOps.bring_selection_to_front)
 	d[ShortcutActions.SEL_BRING_FORWARD] = func() -> void: _apply_order_op(TopologyOps.bring_selection_forward)
@@ -1255,6 +1258,27 @@ func _mirror_shape_mode_active() -> bool:
 	return mode == EditTool.Mode.SHAPE or mode == EditTool.Mode.FACE
 
 
+## Make Shape toolbar button/shortcut -- copies the selected vertices (3+) into a brand-new shape
+## on the active layer, using the current paint color and active border style, same as AddShapeTool.
+## Selects the new shape afterward (same pattern as _duplicate_selection).
+func _on_make_shape_requested() -> void:
+	var ids := _selection.of_kind(SelectionModel.Kind.VERTEX)
+	if ids.size() < 3:
+		return
+	_ctx.begin_change()
+	var fid := TopologyOps.make_shape_from_vertices(_doc, ids, _active_layer, _ctx.color, _ctx.stroke_color, _ctx.width, _ctx.border_style,
+		_ctx.roughness, _ctx.bowing, _ctx.sketch_passes, _ctx.dash_length, _ctx.dash_gap, _ctx.cap, _ctx.join, _ctx.line_count, _ctx.line_gap)
+	_ctx.end_change()
+	_select_pasted(TopologyOps.connected_component(_doc, SelectionModel.Kind.FACE, fid))
+	DebugLog.line("[make-shape] f%d from %d vertices" % [fid, ids.size()])
+
+
+## Make Shape is only meaningful with 3+ vertices selected -- called after every selection change
+## (_on_selection_changed) and model change/doc switch so the greyed-out state never goes stale.
+func _refresh_make_shape_enabled() -> void:
+	_toolbar.set_make_shape_enabled(_selection.of_kind(SelectionModel.Kind.VERTEX).size() >= 3)
+
+
 ## Like grid-cell/px-per-cell edits, this applies to the currently open document too, not just
 ## future new docs.
 func _on_curved_faces_changed(on: bool) -> void:
@@ -1409,6 +1433,7 @@ func _on_view_changed() -> void:
 func _on_selection_changed() -> void:
 	_status.set_selection_count(_selection.count())
 	_refresh_mirror_shape_enabled()
+	_refresh_make_shape_enabled()
 	_queue_layers_refresh()
 
 
@@ -1961,6 +1986,7 @@ func _refresh_tool_ui() -> void:
 	# .deactivate() -> _exit_crop()) -- keep the panel's Move/Crop toggles in sync either way.
 	_sync_reference_toggles()
 	_refresh_mirror_shape_enabled()
+	_refresh_make_shape_enabled()
 
 
 ## Recomputes ReferencePanel's Move/Crop toggle states from the Reference tool's actual state,
@@ -2246,6 +2272,7 @@ func _after_model_change(reapply_mirror: bool = true) -> void:
 	_update_title()
 	_toolbar.set_grid_scale_down_enabled(TopologyOps.can_scale_grid_down(_doc))
 	_refresh_mirror_shape_enabled()
+	_refresh_make_shape_enabled()
 	_request_preview()
 
 

@@ -10,6 +10,7 @@ signal action_selected(btn: int)
 signal center_view_pressed                        ## click on Center -> recenter camera on the artwork
 signal grid_scale_requested(up: bool)              ## Grid Scale Up/Down button pressed
 signal mirror_shape_requested(dir: int)            ## a Mirror Shape button pressed (TopologyOps.MirrorShapeDir)
+signal make_shape_requested                        ## Make Shape button pressed (needs >=3 vertices selected)
 
 enum Btn { ADD_SQUARE, ADD_TRIANGLE, ADD_DIAMOND, ADD_HEXAGON, ADD_OCTAGON, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT_LINEAR, GRADIENT_RADIAL, PATTERN, REFERENCE, LINE, MIRROR_REGION, DUP_SCALE, DUP_SCALE_FREE }
 
@@ -51,6 +52,7 @@ var _center_view_btn: ToolButton
 var _grid_scale_up_btn: ToolButton
 var _grid_scale_down_btn: ToolButton
 var _mirror_shape_btns: Dictionary[int, ToolButton] = {}
+var _make_shape_btn: ToolButton
 
 
 func _ready() -> void:
@@ -86,6 +88,14 @@ func _ready() -> void:
 	_add(vb, Btn.FACE, ToolButton.Glyph.FACE, "Face", PackedStringArray(["3"]), "Face (3)")
 	_add(vb, Btn.SHAPE, ToolButton.Glyph.SHAPE, "Shape", PackedStringArray(["4"]), "Shape (4)")
 	_add(vb, Btn.CURVE, ToolButton.Glyph.CURVE, "Curve", PackedStringArray(["5"]), "Curve (5) · cycle kind (C)")
+	var make_shape := ToolButton.new()
+	make_shape.setup(ToolButton.Glyph.MAKE_SHAPE, "Make Shape", PackedStringArray(["Ctrl+Shift+F"]),
+		"Make Shape from Selection · needs 3+ vertices selected (Vertex mode) · copies them into a brand-new shape, connected in angle-around-centroid order")
+	make_shape.toggle_mode = false  # momentary action, not a persistent tool/overlay toggle
+	make_shape.disabled = true  # shell enables it once 3+ vertices are selected, see set_make_shape_enabled
+	make_shape.pressed.connect(func() -> void: make_shape_requested.emit())
+	vb.add_child(make_shape)
+	_make_shape_btn = make_shape
 	var mirror_shape_row1 := HBoxContainer.new()
 	mirror_shape_row1.add_theme_constant_override(&"separation", 4)
 	_add_mirror_shape_btn(mirror_shape_row1, TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT,
@@ -184,6 +194,13 @@ func set_mirror_shape_enabled(enabled: bool) -> void:
 		b.disabled = not enabled
 
 
+## Greys out the Make Shape button -- shell calls this on every selection change, enabled only
+## once 3+ vertices are selected.
+func set_make_shape_enabled(enabled: bool) -> void:
+	if _make_shape_btn != null:
+		_make_shape_btn.disabled = not enabled
+
+
 ## Repaint each tool button's shortcut keycaps from the live bindings (after a rebind).
 func refresh_keycaps(shortcuts: ShortcutMap) -> void:
 	for btn in BTN_ACTION:
@@ -196,6 +213,8 @@ func refresh_keycaps(shortcuts: ShortcutMap) -> void:
 		_grid_scale_up_btn.set_keys(shortcuts.display_strings(ShortcutActions.GRID_SCALE_UP))
 	if _grid_scale_down_btn != null:
 		_grid_scale_down_btn.set_keys(shortcuts.display_strings(ShortcutActions.GRID_SCALE_DOWN))
+	if _make_shape_btn != null:
+		_make_shape_btn.set_keys(shortcuts.display_strings(ShortcutActions.SEL_MAKE_SHAPE))
 	for dir in MIRROR_SHAPE_ACTION:
 		if _mirror_shape_btns.has(dir):
 			(_mirror_shape_btns[dir] as ToolButton).set_keys(shortcuts.display_strings(MIRROR_SHAPE_ACTION[dir]))

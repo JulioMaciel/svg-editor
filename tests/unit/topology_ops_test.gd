@@ -335,6 +335,66 @@ func test_add_polygon_shape_links_border_extras_to_every_edge() -> void:
 		assert_eq(e.line_count, 2)
 
 
+func test_make_shape_from_vertices_needs_at_least_3() -> void:
+	var doc := AssetDocument.new()
+	var v0 := doc.vertices.add(Vector2(0, 0))
+	var v1 := doc.vertices.add(Vector2(1, 0))
+	var fid := TopologyOps.make_shape_from_vertices(doc, [v0, v1], 0, Color.RED, Color.BLACK, 2)
+	assert_eq(fid, -1)
+	assert_eq(doc.faces.size(), 0)
+
+
+func test_make_shape_from_vertices_copies_not_reuses_originals() -> void:
+	var doc := AssetDocument.new()
+	var v0 := doc.vertices.add(Vector2(0, 0))
+	var v1 := doc.vertices.add(Vector2(4, 0))
+	var v2 := doc.vertices.add(Vector2(4, 4))
+	var fid := TopologyOps.make_shape_from_vertices(doc, [v0, v1, v2], 0, Color.RED, Color.BLACK, 2)
+	assert_ne(fid, -1)
+	assert_eq(doc.vertices.size(), 6)  # 3 originals + 3 fresh copies, never shared
+	var f := doc.faces.get_face(fid)
+	assert_eq(f.loop.size(), 3)
+	for id in f.loop:
+		assert_false(int(id) in [v0, v1, v2])
+	assert_eq(doc.edges.size(), 3)
+
+
+func test_make_shape_from_vertices_orders_loop_by_angle_not_input_order() -> void:
+	var doc := AssetDocument.new()
+	# A square's corners fed in a self-crossing (diagonal) order -- angle-sort must still produce
+	# a clean, non-self-intersecting loop (each edge one full side/diagonal-free) regardless.
+	var v0 := doc.vertices.add(Vector2(0, 0))
+	var v1 := doc.vertices.add(Vector2(4, 4))
+	var v2 := doc.vertices.add(Vector2(4, 0))
+	var v3 := doc.vertices.add(Vector2(0, 4))
+	var fid := TopologyOps.make_shape_from_vertices(doc, [v0, v1, v2, v3], 0, Color.RED, Color.BLACK, 2)
+	var f := doc.faces.get_face(fid)
+	var positions: Array[Vector2] = []
+	for id in f.loop:
+		positions.append(doc.vertices.get_pos(id))
+	# Consecutive loop positions must be axis-aligned square sides (length 4), never a diagonal
+	# (length ~5.66) -- proves the loop was re-ordered around the centroid, not input order.
+	for i in positions.size():
+		var a: Vector2 = positions[i]
+		var b: Vector2 = positions[(i + 1) % positions.size()]
+		assert_eq(a.distance_to(b), 4.0)
+
+
+func test_make_shape_from_vertices_links_style_and_stroke() -> void:
+	var doc := AssetDocument.new()
+	var v0 := doc.vertices.add(Vector2(0, 0))
+	var v1 := doc.vertices.add(Vector2(4, 0))
+	var v2 := doc.vertices.add(Vector2(4, 4))
+	var fid := TopologyOps.make_shape_from_vertices(doc, [v0, v1, v2], 0, Color.RED, Color.GREEN, 5, 4)
+	var f := doc.faces.get_face(fid)
+	assert_eq(f.fill, Color.RED)
+	for eid in TopologyOps.boundary_edge_ids(doc, fid):
+		var e := doc.edges.get_edge(eid)
+		assert_eq(e.stroke, Color.GREEN)
+		assert_eq(e.width, 5)
+		assert_eq(e.style, 4)
+
+
 func test_boundary_edge_ids_returns_loop_edges() -> void:
 	var doc := AssetDocument.new()
 	doc.tile_period = 32

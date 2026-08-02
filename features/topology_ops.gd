@@ -535,6 +535,35 @@ static func add_polygon_shape(doc: AssetDocument, corners: Array[Vector2i], laye
 	return doc.faces.add(ids, layer, fill)
 
 
+## Copies `vertex_ids` (>=3, any pre-existing shared vertices, any order) into a brand-new face:
+## fresh vertex ids at the exact same positions — never reusing the originals, so the new shape is
+## a true, independent copy (dragging one never moves the other) — connected in angle-around-
+## centroid order so the loop is always a clean, non-self-intersecting polygon regardless of the
+## ids' input order. Returns the new face id, or -1 if fewer than 3 ids are given.
+static func make_shape_from_vertices(doc: AssetDocument, vertex_ids: Array[int], layer: int, fill: Color, stroke: Color, width: int, style: int = -1,
+		roughness: float = 0.0, bowing: float = 0.0, sketch_passes: int = 1,
+		dash_length: float = 0.0, dash_gap: float = 0.0, cap: int = StrokeRibbon.Cap.ROUND,
+		join: int = StrokeRibbon.Join.ROUND, line_count: int = 1, line_gap: float = 0.0) -> int:
+	if vertex_ids.size() < 3:
+		return -1
+	var positions: Array[Vector2] = []
+	for id in vertex_ids:
+		positions.append(doc.vertices.get_pos(id))
+	var centroid := Vector2.ZERO
+	for p in positions:
+		centroid += p
+	centroid /= positions.size()
+	positions.sort_custom(func(a: Vector2, b: Vector2) -> bool:
+		return (a - centroid).angle() < (b - centroid).angle())
+	var ids := PackedInt32Array()
+	for p in positions:
+		ids.append(doc.vertices.add(p))
+	for i in ids.size():
+		doc.edges.add(ids[i], ids[(i + 1) % ids.size()], layer, stroke, width, style, roughness, bowing, sketch_passes,
+			dash_length, dash_gap, cap, join, line_count, line_gap)
+	return doc.faces.add(ids, layer, fill)
+
+
 ## Builds an open polyline through `cells`, in order — no face. Reuses/shares vertices at existing
 ## points via vertex_at_or_create (same as add_polygon_shape's corners), and dedups/rejects
 ## self-edges via connect_vertices (so a repeated/coincident cell is a no-op, not a crash). `style`

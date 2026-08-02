@@ -5,7 +5,7 @@ extends Button
 ## polygon_2d_plus addon's icon-on-top mode buttons (we draw glyphs instead of pulling EditorIcons).
 ## Drawing lives in a mouse-ignoring child Control so the glyph always paints above the button bg.
 
-enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT_LINEAR, GRADIENT_RADIAL, PATTERN, REFERENCE, SETTINGS, LINE, RESIZE, TILE_GRID, MIRROR, CENTER_VIEW, GRID_SCALE_UP, GRID_SCALE_DOWN, DUP_SCALE, DUP_SCALE_FREE, MIRROR_SHAPE }
+enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT_LINEAR, GRADIENT_RADIAL, PATTERN, REFERENCE, SETTINGS, LINE, RESIZE, TILE_GRID, MIRROR, CENTER_VIEW, GRID_SCALE_UP, GRID_SCALE_DOWN, DUP_SCALE, DUP_SCALE_FREE, MIRROR_SHAPE, MAKE_SHAPE }
 
 const BTN_SIZE := Vector2(96, 52)
 
@@ -291,6 +291,23 @@ class _Glyph extends Control:
 				var side := Vector2(-arrow_dir.y, arrow_dir.x)
 				draw_line(tip, tip - arrow_dir * 6.0 + side * 4.0, col, 2.0)
 				draw_line(tip, tip - arrow_dir * 6.0 - side * 4.0, col, 2.0)
+			ToolButton.Glyph.MAKE_SHAPE:
+				# 3 scattered dots (loose, ungrouped vertices) joined by a dashed triangle outline --
+				# reads as "connect these points into a shape", distinct from FACE's solid-filled
+				# triangle and VERTEX's single dot.
+				var pts3 := [c + Vector2(-r * 0.8, r * 0.6), c + Vector2(r * 0.9, r * 0.3), c + Vector2(0.0, -r)]
+				for i in 3:
+					var pa: Vector2 = pts3[i]
+					var pb: Vector2 = pts3[(i + 1) % 3]
+					var seg3 := pb - pa
+					var seg3_len := seg3.length()
+					var dir3 := seg3 / seg3_len
+					var t3 := 0.0
+					while t3 < seg3_len:
+						draw_line(pa + dir3 * t3, pa + dir3 * minf(t3 + 3.0, seg3_len), col, 2.0)
+						t3 += 5.0
+				for p3 in pts3:
+					draw_circle(p3, 2.5, col)
 
 		var font := get_theme_default_font()
 		if font != null:
