@@ -635,6 +635,149 @@ func test_ctrl_click_shape_row_toggles_multi_select_without_selecting() -> void:
 	assert_eq(panel._selected_shape_keys.size(), 0)  # toggling again clears it
 
 
+## --- Panel multi-select (2026-08-02): plain click selects+highlights, ctrl/shift toggles, a --
+## --- layer row is shorthand for all its children, highlighted only when ALL are selected -----
+
+func test_shape_row_plain_click_selects_and_highlights() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	_two_lines_expanded(panel)
+	await _await_frames(1)
+	var row1: LayersPanel._ShapeRow = panel._list.get_child(1)
+	row1.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var got: Array = []
+	panel.panel_selection_changed.connect(func(shapes: Array) -> void: got.append(shapes))
+	row1._gui_input(_click(Vector2(row1._name_x() + 5.0, 13.0)))
+	await _await_frames(1)
+	var refreshed: LayersPanel._ShapeRow = panel._list.get_child(1)
+	assert_true(refreshed._is_active)
+	assert_eq(got[-1].size(), 1)
+	assert_eq(int(got[-1][0]["kind"]), refreshed.kind)
+	assert_eq(int(got[-1][0]["seed_id"]), refreshed.seed_id)
+
+
+func test_shape_row_plain_click_replaces_previous_multi_select() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	_two_lines_expanded(panel)
+	await _await_frames(1)
+	var row1: LayersPanel._ShapeRow = panel._list.get_child(1)
+	row1.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	row1._gui_input(_ctrl_click(Vector2(row1._name_x() + 5.0, 13.0)))
+	await _await_frames(1)
+	var row2: LayersPanel._ShapeRow = panel._list.get_child(2)
+	row2.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	row2._gui_input(_click(Vector2(row2._name_x() + 5.0, 13.0)))  # plain click -- replaces, doesn't add
+	await _await_frames(1)
+	assert_eq(panel._selected_shape_keys.size(), 1)
+	assert_true((panel._list.get_child(2) as LayersPanel._ShapeRow)._is_active)
+	assert_false((panel._list.get_child(1) as LayersPanel._ShapeRow)._is_active)
+
+
+func test_layer_row_plain_click_selects_all_children_and_highlights_layer() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	_two_lines_expanded(panel)
+	await _await_frames(1)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	var got: Array = []
+	panel.panel_selection_changed.connect(func(shapes: Array) -> void: got.append(shapes))
+	row._gui_input(_click(Vector2(LayersPanel._Row.NAME_X + 10.0, 13.0)))
+	await _await_frames(1)
+	assert_eq(panel._selected_shape_keys.size(), 2)  # both lines on this layer
+	assert_eq(got[-1].size(), 2)
+	assert_true((panel._list.get_child(0) as LayersPanel._Row)._is_active)
+
+
+func test_layer_row_partial_child_selection_leaves_layer_unhighlighted() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var layer_id := doc.layers.order()[0]
+	var other_layer := doc.layers.add()
+	TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(2, 0)], layer_id, Color.BLACK, 1)
+	TopologyOps.add_open_polyline(doc, [Vector2i(10, 10), Vector2i(12, 10)], layer_id, Color.BLACK, 1)
+	panel.refresh(doc, other_layer)  # a different layer is "active" -- isolates the highlight-from-selection check
+	# top-first: other_layer (added later) shows before layer_id
+	var row: LayersPanel._Row = panel._list.get_child(1)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))  # expand layer_id
+	await _await_frames(1)
+	var row1: LayersPanel._ShapeRow = panel._list.get_child(2)
+	row1.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	row1._gui_input(_ctrl_click(Vector2(row1._name_x() + 5.0, 13.0)))  # only one of the two lines
+	await _await_frames(1)
+	assert_false((panel._list.get_child(1) as LayersPanel._Row)._is_active)
+
+
+func test_layer_row_ctrl_click_adds_whole_layer_to_existing_selection() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var layer_a := doc.layers.order()[0]
+	var layer_b := doc.layers.add()
+	TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(2, 0)], layer_a, Color.BLACK, 1)
+	TopologyOps.add_open_polyline(doc, [Vector2i(10, 10), Vector2i(12, 10)], layer_b, Color.BLACK, 1)
+	panel.refresh(doc, layer_a)
+	# top-first order: layer_b (added later, higher z) shows before layer_a
+	var row_a: LayersPanel._Row = panel._list.get_child(1)
+	row_a.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row_a._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))  # expand layer_a
+	await _await_frames(1)
+	var shape_a: LayersPanel._ShapeRow = panel._list.get_child(2)
+	shape_a.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	shape_a._gui_input(_click(Vector2(shape_a._name_x() + 5.0, 13.0)))  # select layer_a's one line
+	await _await_frames(1)
+	assert_eq(panel._selected_shape_keys.size(), 1)
+	var row_b: LayersPanel._Row = panel._list.get_child(0)
+	row_b.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row_b._gui_input(_ctrl_click(Vector2(LayersPanel._Row.NAME_X + 10.0, 13.0)))  # add whole layer_b too
+	await _await_frames(1)
+	assert_eq(panel._selected_shape_keys.size(), 2)  # layer_a's line AND layer_b's line, both kept
+	assert_true((panel._list.get_child(0) as LayersPanel._Row)._is_active)  # layer_b's only child selected
+
+
+func test_empty_layer_row_click_marks_selected_layer_and_highlights() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]  # no shapes at all
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.NAME_X + 10.0, 13.0)))
+	await _await_frames(1)
+	assert_true(panel._selected_layer_ids.has(id))
+	assert_true((panel._list.get_child(0) as LayersPanel._Row)._is_active)
+
+
+func test_group_row_plain_click_selects_group_and_emits_member_seeds() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(2, 0)], id, Color.BLACK, 1)
+	TopologyOps.add_open_polyline(doc, [Vector2i(10, 10), Vector2i(12, 10)], id, Color.BLACK, 1)
+	var shapes := TopologyOps.layer_shapes(doc, id)
+	var seed_ids: Array[int] = [shapes[0]["seed_id"], shapes[1]["seed_id"]]
+	var gid := TopologyOps.create_group(doc, id, seed_ids, "")
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	var group_row: LayersPanel._GroupRow = panel._list.get_child(1)
+	group_row.size = Vector2(200.0, LayersPanel._GroupRow.ROW_H)
+	var got: Array = []
+	panel.panel_selection_changed.connect(func(shapes2: Array) -> void: got.append(shapes2))
+	group_row._gui_input(_click(Vector2(group_row._name_x() + 5.0, 13.0)))
+	await _await_frames(1)
+	assert_true(panel._selected_group_ids.has(gid))
+	assert_eq(got[-1].size(), 2)  # both member lines resolved as seeds
+	assert_true((panel._list.get_child(1) as LayersPanel._GroupRow)._is_active)
+
+
 func test_shape_row_right_click_single_selection_shows_duplicate_menu() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)

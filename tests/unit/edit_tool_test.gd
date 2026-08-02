@@ -99,7 +99,7 @@ func test_edge_mode_hover_has_no_insert_preview() -> void:
 	assert_false(canvas.has_insert_preview())  # Edge mode selects the whole edge, no insertion
 
 
-## --- Layers-panel-driven edit scope (CanvasView.set_active_layer/set_active_shape) -------------
+## --- Layers-panel-driven edit scope (CanvasView.set_edit_focus) --------------------------------
 
 ## Regression for the bug where dragging one of a focused shape's own vertices made every other
 ## handle on that same shape disappear (a non-empty selection used to override the focused-shape
@@ -115,7 +115,7 @@ func test_dragging_one_vertex_of_focused_shape_keeps_siblings_in_scope() -> void
 	var verts: Array[int] = []
 	for v in comp["vertices"]:
 		verts.append(int(v))
-	canvas.set_active_shape(verts)  # as if the shape's row was just left-clicked in the Layers panel
+	canvas.set_edit_focus(verts)  # as if the shape's row was just left-clicked in the Layers panel
 	var corner := Vector2i(4, 4)  # loop[0]
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(corner))
 	edit.on_pressed(corner, false)  # grabs and selects just this one vertex
@@ -125,38 +125,45 @@ func test_dragging_one_vertex_of_focused_shape_keeps_siblings_in_scope() -> void
 		assert_true(canvas.is_in_edit_scope(SelectionModel.Kind.VERTEX, v))  # every sibling still in scope
 
 
-func test_active_layer_scope_blocks_vertex_mode_insert_preview_on_other_layer() -> void:
+func _layer_vertices(doc: AssetDocument, fid: int) -> Array[int]:
+	var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
+	var verts: Array[int] = []
+	for v in comp["vertices"]:
+		verts.append(int(v))
+	return verts
+
+
+func test_edit_focus_blocks_vertex_mode_insert_preview_on_other_layer() -> void:
 	var s := _setup()
 	var edit: EditTool = s["edit"]
 	var doc: AssetDocument = s["doc"]
 	var canvas: CanvasView = s["canvas"]
 	var layer_a := doc.layers.order()[0]
 	var layer_b := doc.layers.add()
+	var fid_a := TopologyOps.add_default_shape(doc, Vector2i(30, 30), 4, layer_a, Color.RED, Color.BLACK, 2)
 	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer_b, Color.RED, Color.BLACK, 2)
-	canvas.set_active_layer(layer_a)  # focus is elsewhere
+	canvas.set_edit_focus(_layer_vertices(doc, fid_a))  # focus is elsewhere
 	var mid := Vector2i(8, 4)  # on layer_b's top edge
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(mid))
 	edit.on_hover(mid)
 	assert_false(canvas.has_insert_preview())  # out-of-scope edge -- no ghost vertex
 
 
-func test_active_layer_scope_allows_vertex_mode_insert_preview_on_own_layer() -> void:
+func test_edit_focus_allows_vertex_mode_insert_preview_on_focused_shape() -> void:
 	var s := _setup()
 	var edit: EditTool = s["edit"]
 	var doc: AssetDocument = s["doc"]
 	var canvas: CanvasView = s["canvas"]
-	var layer_a := doc.layers.order()[0]
-	var layer_b := doc.layers.add()
-	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer_b, Color.RED, Color.BLACK, 2)
-	canvas.set_active_layer(layer_b)  # focused on the shape's own layer
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLACK, 2)
+	canvas.set_edit_focus(_layer_vertices(doc, fid))
 	var mid := Vector2i(8, 4)
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(mid))
 	edit.on_hover(mid)
 	assert_true(canvas.has_insert_preview())
-	assert_eq(layer_a, doc.layers.order()[0])  # sanity: layer_a really is the other layer
 
 
-func test_active_layer_scope_blocks_press_selecting_edge_on_other_layer() -> void:
+func test_edit_focus_blocks_press_selecting_edge_on_other_layer() -> void:
 	var s := _setup()
 	var edit: EditTool = s["edit"]
 	var doc: AssetDocument = s["doc"]
@@ -165,8 +172,9 @@ func test_active_layer_scope_blocks_press_selecting_edge_on_other_layer() -> voi
 	edit.set_mode(EditTool.Mode.EDGE)
 	var layer_a := doc.layers.order()[0]
 	var layer_b := doc.layers.add()
+	var fid_a := TopologyOps.add_default_shape(doc, Vector2i(30, 30), 4, layer_a, Color.RED, Color.BLACK, 2)
 	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer_b, Color.RED, Color.BLACK, 2)
-	canvas.set_active_layer(layer_a)
+	canvas.set_edit_focus(_layer_vertices(doc, fid_a))
 	var mid := Vector2i(8, 4)
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(mid))
 	edit.on_pressed(mid, false)
@@ -183,18 +191,14 @@ func test_focused_shape_scope_restricts_press_to_that_shape_only() -> void:
 	var layer := doc.layers.order()[0]
 	var fid_a := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLACK, 2)
 	TopologyOps.add_default_shape(doc, Vector2i(20, 16), 4, layer, Color.RED, Color.BLACK, 2)
-	var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid_a)
-	var verts: Array[int] = []
-	for v in comp["vertices"]:
-		verts.append(int(v))
-	canvas.set_active_shape(verts)  # focus shape A only, same layer as shape B
+	canvas.set_edit_focus(_layer_vertices(doc, fid_a))  # focus shape A only, same layer as shape B
 	var mid_b := Vector2i(20, 12)  # shape B's top edge midpoint
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(mid_b))
 	edit.on_pressed(mid_b, false)
 	assert_empty(sel.of_kind(SelectionModel.Kind.EDGE))  # shape B sits outside the focused shape
 
 
-func test_box_select_skips_entities_outside_active_layer_scope() -> void:
+func test_box_select_skips_entities_outside_edit_focus() -> void:
 	var s := _setup()
 	var edit: EditTool = s["edit"]
 	var doc: AssetDocument = s["doc"]
@@ -203,9 +207,9 @@ func test_box_select_skips_entities_outside_active_layer_scope() -> void:
 	edit.set_mode(EditTool.Mode.EDGE)
 	var layer_a := doc.layers.order()[0]
 	var layer_b := doc.layers.add()
-	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer_a, Color.RED, Color.BLACK, 2)
+	var fid_a := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer_a, Color.RED, Color.BLACK, 2)
 	TopologyOps.add_default_shape(doc, Vector2i(24, 24), 4, layer_b, Color.RED, Color.BLACK, 2)
-	canvas.set_active_layer(layer_a)
+	canvas.set_edit_focus(_layer_vertices(doc, fid_a))
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(0, 0)))
 	edit.on_pressed(Vector2i(0, 0), false)
 	edit.on_dragged(Vector2i(40, 40))

@@ -33,8 +33,7 @@ const MIRROR_SLAVE_DIM := 0.45  # alpha multiplier for Mirror mode's read-only r
 
 var _doc: AssetDocument
 var _selection: SelectionModel
-var _active_layer := -1  # Layers panel's active layer -- scopes shown vertex handles when nothing is selected
-var _active_shape_vertices: Dictionary = {}  # vertex id -> true; Layers panel's focused shape/group row (empty = whole active layer)
+var _edit_focus_vertices: Dictionary = {}  # vertex id -> true; union of the Layers panel's currently-selected layers/shapes/groups (empty = no restriction, everything in scope)
 var _texture_library: TextureLibrary  # marker-color -> recipe lookup; null = no textured faces
 var _texture_baker: TextureBaker
 var _gradient_baker: GradientBaker
@@ -179,26 +178,22 @@ func set_selection(sel: SelectionModel) -> void:
 	queue_redraw()
 
 
-## Layers panel's active layer -- when nothing is selected (and no shape is focused, see
-## `set_active_shape`), vertex handles are scoped to this layer's own shapes only (see
-## `_vertex_in_edit_scope`). A plain layer-row click in the Layers panel (as opposed to picking one
-## of its shape rows) drops any focused shape back to whole-layer scope.
-func set_active_layer(layer_id: int) -> void:
-	var need_redraw := _active_layer != layer_id or not _active_shape_vertices.is_empty()
-	_active_layer = layer_id
-	_active_shape_vertices.clear()
-	if need_redraw:
-		queue_redraw()
-
-
-## Layers panel shape/group row click (a plain click, not a "Select ..." context menu action) --
-## narrows shown vertex handles to just this shape's own vertices, without touching `_selection`
-## (see CLAUDE.md "Layers panel drives handle visibility, not selection"). Cleared by the next
-## `set_active_layer` call (a layer-row click), so it never survives switching layers.
-func set_active_shape(vertex_ids: Array[int]) -> void:
-	_active_shape_vertices.clear()
+## The Layers panel's current selection, resolved into every vertex touched by every selected
+## layer/shape/group, unioned together (`editor_shell._on_panel_selection_changed` recomputes and
+## calls this on every LayersPanel.panel_selection_changed) -- vertex handles (and, via
+## `is_in_edit_scope`, edit interaction) are scoped to this set; empty means nothing is selected in
+## the panel, so there's no restriction at all (see `_vertex_in_edit_scope`).
+func set_edit_focus(vertex_ids: Array[int]) -> void:
+	_edit_focus_vertices.clear()
 	for vid in vertex_ids:
-		_active_shape_vertices[vid] = true
+		_edit_focus_vertices[vid] = true
+	queue_redraw()
+
+
+func clear_edit_focus() -> void:
+	if _edit_focus_vertices.is_empty():
+		return
+	_edit_focus_vertices.clear()
 	queue_redraw()
 
 
@@ -1267,20 +1262,19 @@ func _vertex_on_visible_layer(vid: int) -> bool:
 	return false
 
 
-## Which vertex handles are shown: the UNION of (1) whatever `_selection` currently touches (a real
-## on-canvas selection, or a Layers panel "Select ..." context menu action -- multi-select unions
-## naturally, since it's all one `_selection`) with (2) a Layers panel shape/group row's plain-click
-## focus (`set_active_shape`, which never touches `_selection` itself), falling back to (3) the
-## Layers panel's active layer (`set_active_layer`) when no shape is focused -- a single-layer doc
-## shows every vertex, since that layer IS the whole doc. Deliberately a union, not a priority chain:
-## selecting one vertex of a focused shape (e.g. to drag it) must not hide the rest of that same
-## shape's handles -- see DEVLOG 2026-08-02 (5).
+## Which vertex handles are shown: everything, when the Layers panel has nothing selected
+## (`_edit_focus_vertices` empty -- no restriction at all); otherwise the UNION of `_edit_focus_vertices`
+## (every vertex touched by whatever's selected in the Layers panel -- layers, shapes, groups, kept
+## in sync by `editor_shell._on_panel_selection_changed`) with whatever `_selection` currently
+## touches (a real on-canvas selection, or a Layers panel "Select ..." context menu action).
+## Deliberately a union, not a priority chain: selecting one vertex of a focused shape (e.g. to drag
+## it) must not hide the rest of that same shape's handles -- see DEVLOG 2026-08-02 (5).
 func _vertex_in_edit_scope(vid: int) -> bool:
-	if _selection != null and not _selection.is_empty() and _vertex_in_selection(vid):
+	if _edit_focus_vertices.is_empty():
 		return true
-	if not _active_shape_vertices.is_empty():
-		return _active_shape_vertices.has(vid)
-	return _vertex_on_layer(vid, _active_layer)
+	if _edit_focus_vertices.has(vid):
+		return true
+	return _selection != null and not _selection.is_empty() and _vertex_in_selection(vid)
 
 
 func _vertex_in_selection(vid: int) -> bool:
@@ -1295,33 +1289,13 @@ func _vertex_in_selection(vid: int) -> bool:
 	return false
 
 
-func _vertex_on_layer(vid: int, layer_id: int) -> bool:
-	if layer_id == -1:
-		return true  # sentinel "no active layer set" (a bare CanvasView, e.g. in a test) -- no restriction
-	var owners: Array[int] = _doc.edges.using_vertex(vid)
-	owners.append_array(_doc.faces.using_vertex(vid))
-	if owners.is_empty():
-		return true  # orphan vertex has no layer of its own -- always shown, same rule as _vertex_on_visible_layer
-	for eid in _doc.edges.using_vertex(vid):
-		var e := _doc.edges.get_edge(eid)
-		if e != null and e.layer == layer_id:
-			return true
-	for fid in _doc.faces.using_vertex(vid):
-		var f := _doc.faces.get_face(fid)
-		if f != null and f.layer == layer_id:
-			return true
-	return false
-
-
 ## Whether `kind`/`id` sits inside the current edit scope -- the interaction counterpart to
 ## `_vertex_in_edit_scope`'s vertex-handle rendering gate, used by EditTool (see edit_tool.gd's
 ## `_pick()` and box-select) so hover-preview/click/drag/right-click/box-select can't touch a layer
-## or shape the Layers panel hasn't focused. Same union as `_vertex_in_edit_scope`: an edge/face
-## counts as in scope if `_selection` touches it (directly, or via every vertex it has), OR (not
-## priority -- union, so selecting part of a focused shape can't hide the rest of it) it belongs to
-## a focused shape (`_active_shape_vertices`, every vertex it touches must be in the set) when one is
-## focused, OR its own `layer` matches the whole active layer otherwise -- `_active_layer == -1`
-## (never set) means no restriction at all.
+## or shape the Layers panel hasn't selected. Same union: an edge/face is in scope if
+## `_edit_focus_vertices` is empty (nothing selected in the panel -- no restriction), or every vertex
+## it touches is in that set, or (not priority -- union) `_selection` touches it (directly, or via
+## every vertex it has).
 func is_in_edit_scope(kind: int, id: int) -> bool:
 	match kind:
 		SelectionModel.Kind.VERTEX:
@@ -1330,23 +1304,25 @@ func is_in_edit_scope(kind: int, id: int) -> bool:
 			var e := _doc.edges.get_edge(id)
 			if e == null:
 				return false
-			if _selection != null and not _selection.is_empty() and (_selection.has(SelectionModel.Kind.EDGE, id) or (_vertex_in_selection(e.a) and _vertex_in_selection(e.b))):
+			if _edit_focus_vertices.is_empty():
 				return true
-			if not _active_shape_vertices.is_empty():
-				return _active_shape_vertices.has(e.a) and _active_shape_vertices.has(e.b)
-			return _active_layer == -1 or e.layer == _active_layer
+			if _edit_focus_vertices.has(e.a) and _edit_focus_vertices.has(e.b):
+				return true
+			return _selection != null and not _selection.is_empty() and (_selection.has(SelectionModel.Kind.EDGE, id) or (_vertex_in_selection(e.a) and _vertex_in_selection(e.b)))
 		SelectionModel.Kind.FACE:
 			var f := _doc.faces.get_face(id)
 			if f == null:
 				return false
-			if _selection != null and not _selection.is_empty() and _face_in_selection(f, id):
+			if _edit_focus_vertices.is_empty():
 				return true
-			if not _active_shape_vertices.is_empty():
-				for v in f.loop:
-					if not _active_shape_vertices.has(int(v)):
-						return false
+			var whole_in_focus := true
+			for v in f.loop:
+				if not _edit_focus_vertices.has(int(v)):
+					whole_in_focus = false
+					break
+			if whole_in_focus:
 				return true
-			return _active_layer == -1 or f.layer == _active_layer
+			return _selection != null and not _selection.is_empty() and _face_in_selection(f, id)
 		_:
 			return true
 

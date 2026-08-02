@@ -581,7 +581,7 @@ func test_pick_gradient_stop_and_axis_at_cursor_are_safe_to_call() -> void:
 	assert_false(c.pick_gradient_axis_at_cursor(f)["hit"])
 
 
-func test_edit_scope_defaults_to_active_layer_when_selection_empty() -> void:
+func test_edit_scope_focus_restricts_to_focused_vertices() -> void:
 	var c := CanvasView.new()
 	_mount(c)
 	var doc := AssetDocument.new()
@@ -594,15 +594,15 @@ func test_edit_scope_defaults_to_active_layer_when_selection_empty() -> void:
 	var v3 := doc.vertices.add(Vector2i(8, 0))
 	var v4 := doc.vertices.add(Vector2i(12, 0))
 	doc.edges.add(v3, v4, layer_b, Color.BLACK, 1)
-	c.set_active_layer(layer_a)
+	c.set_edit_focus([v1, v2])  # as if layer_a's row were selected in the Layers panel
 	assert_true(c._vertex_in_edit_scope(v1))
 	assert_false(c._vertex_in_edit_scope(v3))
-	c.set_active_layer(layer_b)
+	c.set_edit_focus([v3, v4])  # switching the panel selection to layer_b instead
 	assert_false(c._vertex_in_edit_scope(v1))
 	assert_true(c._vertex_in_edit_scope(v3))
 
 
-func test_edit_scope_focused_shape_overrides_active_layer() -> void:
+func test_edit_scope_empty_focus_is_unrestricted() -> void:
 	var c := CanvasView.new()
 	_mount(c)
 	var doc := AssetDocument.new()
@@ -611,13 +611,7 @@ func test_edit_scope_focused_shape_overrides_active_layer() -> void:
 	var v1 := doc.vertices.add(Vector2i(0, 0))
 	var v2 := doc.vertices.add(Vector2i(4, 0))
 	doc.edges.add(v1, v2, layer_id, Color.BLACK, 1)
-	var v3 := doc.vertices.add(Vector2i(8, 0))
-	var v4 := doc.vertices.add(Vector2i(12, 0))
-	doc.edges.add(v3, v4, layer_id, Color.BLACK, 1)
-	c.set_active_layer(layer_id)
-	c.set_active_shape([v1, v2])
-	assert_true(c._vertex_in_edit_scope(v1))
-	assert_false(c._vertex_in_edit_scope(v3))
+	assert_true(c._vertex_in_edit_scope(v1))  # nothing selected in the Layers panel -- no restriction
 
 
 ## A real selection is additive (union), never a replacement -- it must not hide the rest of a
@@ -636,8 +630,7 @@ func test_edit_scope_selection_adds_to_focused_shape_without_hiding_it() -> void
 	var v3 := doc.vertices.add(Vector2i(8, 0))
 	var v4 := doc.vertices.add(Vector2i(12, 0))
 	doc.edges.add(v3, v4, layer_id, Color.BLACK, 1)
-	c.set_active_layer(layer_id)
-	c.set_active_shape([v1, v2])
+	c.set_edit_focus([v1, v2])
 	var sel := SelectionModel.new()
 	c.set_selection(sel)
 	sel.add(SelectionModel.Kind.VERTEX, v1)  # select one of the focused shape's own vertices, e.g. to drag it
@@ -658,8 +651,7 @@ func test_edit_scope_selection_outside_focused_shape_also_shows() -> void:
 	var v3 := doc.vertices.add(Vector2i(8, 0))
 	var v4 := doc.vertices.add(Vector2i(12, 0))
 	doc.edges.add(v3, v4, layer_id, Color.BLACK, 1)
-	c.set_active_layer(layer_id)
-	c.set_active_shape([v1, v2])
+	c.set_edit_focus([v1, v2])
 	var sel := SelectionModel.new()
 	c.set_selection(sel)
 	sel.add(SelectionModel.Kind.VERTEX, v3)  # selected via a Layers panel "Select ..." action elsewhere
@@ -667,7 +659,7 @@ func test_edit_scope_selection_outside_focused_shape_also_shows() -> void:
 	assert_true(c._vertex_in_edit_scope(v3))  # union: the separately-selected vertex shows too
 
 
-func test_set_active_layer_clears_focused_shape() -> void:
+func test_clear_edit_focus_restores_unrestricted_scope() -> void:
 	var c := CanvasView.new()
 	_mount(c)
 	var doc := AssetDocument.new()
@@ -680,14 +672,13 @@ func test_set_active_layer_clears_focused_shape() -> void:
 	var v3 := doc.vertices.add(Vector2i(8, 0))
 	var v4 := doc.vertices.add(Vector2i(12, 0))
 	doc.edges.add(v3, v4, layer_b, Color.BLACK, 1)
-	c.set_active_layer(layer_a)
-	c.set_active_shape([v1, v2])
-	c.set_active_layer(layer_a)  # re-picking the same layer row still drops shape focus
+	c.set_edit_focus([v1, v2])
+	c.clear_edit_focus()  # as if nothing is selected in the Layers panel anymore
 	assert_true(c._vertex_in_edit_scope(v1))
-	assert_false(c._vertex_in_edit_scope(v3))  # back to whole-layer scope, not the other layer
+	assert_true(c._vertex_in_edit_scope(v3))  # unrestricted -- both layers show
 
 
-func test_is_in_edit_scope_edge_and_face_follow_active_layer() -> void:
+func test_is_in_edit_scope_edge_and_face_restricted_by_focus() -> void:
 	var c := CanvasView.new()
 	_mount(c)
 	var doc := AssetDocument.new()
@@ -698,7 +689,11 @@ func test_is_in_edit_scope_edge_and_face_follow_active_layer() -> void:
 	var fid_b := TopologyOps.add_default_shape(doc, Vector2i(24, 24), 4, layer_b, Color.RED, Color.BLACK, 2)
 	var eid_a: int = TopologyOps.boundary_edge_ids(doc, fid_a)[0]
 	var eid_b: int = TopologyOps.boundary_edge_ids(doc, fid_b)[0]
-	c.set_active_layer(layer_a)
+	var comp_a := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid_a)
+	var verts_a: Array[int] = []
+	for v in comp_a["vertices"]:
+		verts_a.append(int(v))
+	c.set_edit_focus(verts_a)  # as if layer_a's shape were the only thing selected in the panel
 	assert_true(c.is_in_edit_scope(SelectionModel.Kind.EDGE, eid_a))
 	assert_false(c.is_in_edit_scope(SelectionModel.Kind.EDGE, eid_b))
 	assert_true(c.is_in_edit_scope(SelectionModel.Kind.FACE, fid_a))
@@ -718,26 +713,30 @@ func test_is_in_edit_scope_focused_shape_excludes_sibling_on_same_layer() -> voi
 	var verts: Array[int] = []
 	for v in comp["vertices"]:
 		verts.append(int(v))
-	c.set_active_shape(verts)
+	c.set_edit_focus(verts)
 	assert_true(c.is_in_edit_scope(SelectionModel.Kind.FACE, fid_a))
 	assert_false(c.is_in_edit_scope(SelectionModel.Kind.FACE, fid_b))
 	assert_false(c.is_in_edit_scope(SelectionModel.Kind.EDGE, eid_b))
 
 
-func test_is_in_edit_scope_real_selection_overrides_active_layer() -> void:
+func test_is_in_edit_scope_real_selection_shows_even_outside_focus() -> void:
 	var c := CanvasView.new()
 	_mount(c)
 	var doc := AssetDocument.new()
 	c.set_document(doc)
 	var layer_a := doc.layers.order()[0]
 	var layer_b := doc.layers.add()
-	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer_a, Color.RED, Color.BLACK, 2)
+	var fid_a := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer_a, Color.RED, Color.BLACK, 2)
 	var fid_b := TopologyOps.add_default_shape(doc, Vector2i(24, 24), 4, layer_b, Color.RED, Color.BLACK, 2)
-	c.set_active_layer(layer_a)
+	var comp_a := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid_a)
+	var verts_a: Array[int] = []
+	for v in comp_a["vertices"]:
+		verts_a.append(int(v))
+	c.set_edit_focus(verts_a)
 	var sel := SelectionModel.new()
 	c.set_selection(sel)
 	sel.add(SelectionModel.Kind.FACE, fid_b)
-	assert_true(c.is_in_edit_scope(SelectionModel.Kind.FACE, fid_b))  # explicitly selected -- wins over active_layer
+	assert_true(c.is_in_edit_scope(SelectionModel.Kind.FACE, fid_b))  # explicitly selected -- union includes it too
 
 
 func test_is_in_edit_scope_selecting_one_edge_of_focused_shape_keeps_siblings_in_scope() -> void:
@@ -752,7 +751,7 @@ func test_is_in_edit_scope_selecting_one_edge_of_focused_shape_keeps_siblings_in
 	var verts: Array[int] = []
 	for v in comp["vertices"]:
 		verts.append(int(v))
-	c.set_active_shape(verts)
+	c.set_edit_focus(verts)
 	var sel := SelectionModel.new()
 	c.set_selection(sel)
 	sel.add(SelectionModel.Kind.EDGE, boundary[0])  # e.g. pressing one edge to drag it

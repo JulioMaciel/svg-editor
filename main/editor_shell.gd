@@ -391,6 +391,7 @@ func _build_ui() -> void:
 	_layers.color_tag_requested.connect(_on_layer_color_tag_requested)
 	_layers.color_tag_cleared.connect(_on_layer_color_tag_cleared)
 	_layers.shape_select_requested.connect(_on_layer_shape_select)
+	_layers.panel_selection_changed.connect(_on_panel_selection_changed)
 	_layers.shape_select_kind_requested.connect(_on_layer_shape_select_kind)
 	_layers.shape_duplicate_requested.connect(_on_layer_shape_duplicate)
 	_layers.shape_hover_requested.connect(_on_layer_shape_hover)
@@ -2063,7 +2064,7 @@ func _on_layer_delete(id: int) -> void:
 
 
 func _on_layer_select(id: int) -> void:
-	_selection.clear()  # drop any stale selection so the click's whole-layer handle scope actually shows (see CanvasView.set_active_layer)
+	_selection.clear()  # drop any stale selection so the panel's own focus scope actually shows
 	_set_active_layer(id)
 	_refresh_layers()
 
@@ -2101,19 +2102,14 @@ func _on_layer_select_all(id: int) -> void:
 		_selection.add(SelectionModel.Kind.FACE, fid)
 
 
-## Layers panel shape row click: a plain click is navigation only -- it focuses the row's connected
-## geometry (may pull in more than the row's own shape if it shares a vertex with a neighbor,
-## matching on-canvas Shape-mode's own connected-component semantics) so only its vertex handles
-## show on canvas (CanvasView.set_active_shape), but deliberately does NOT populate `_selection` --
-## use the row's right-click "Select ..." actions (_on_layer_shape_select_kind) to actually select.
-func _on_layer_shape_select(layer_id: int, kind: int, seed_id: int) -> void:
-	_selection.clear()  # drop any stale selection so the focused shape's handle scope actually shows
+## Layers panel shape row click: joins the row into the panel's own multi-select (see
+## LayersPanel.panel_selection_changed / _on_panel_selection_changed below, which actually resolves
+## the canvas edit-focus) and marks its layer active (unrelated "new shapes go here" concept) --
+## deliberately does NOT populate `_selection`; use the row's right-click "Select ..." actions
+## (_on_layer_shape_select_kind) to actually select.
+func _on_layer_shape_select(layer_id: int, _kind: int, _seed_id: int) -> void:
+	_selection.clear()  # drop any stale selection so the panel's own focus scope actually shows
 	_set_active_layer(layer_id)
-	var comp := TopologyOps.connected_component(_doc, kind, seed_id)
-	var verts: Array[int] = []
-	for v in comp["vertices"]:
-		verts.append(int(v))
-	_canvas.set_active_shape(verts)
 	_refresh_layers()
 
 
@@ -2192,19 +2188,29 @@ func _on_group_requested(layer_id: int, seed_ids: Array[int]) -> void:
 	_refresh_layers()
 
 
-## Layers panel Group row click: focuses every member line's connected geometry at once (handle
-## visibility only), same semantics as a plain shape row click (_on_layer_shape_select), just
-## unioned over the whole group -- doesn't populate `_selection` either.
-func _on_group_select_requested(layer_id: int, seed_ids: Array[int]) -> void:
-	_selection.clear()  # drop any stale selection so the focused group's handle scope actually shows
+## Layers panel Group row click: same semantics as a plain shape row click (_on_layer_shape_select)
+## -- joins the panel's own multi-select, doesn't populate `_selection` either.
+func _on_group_select_requested(layer_id: int, _seed_ids: Array[int]) -> void:
+	_selection.clear()  # drop any stale selection so the panel's own focus scope actually shows
 	_set_active_layer(layer_id)
-	var verts: Array[int] = []
-	for seed_id in seed_ids:
-		var comp := TopologyOps.connected_component(_doc, SelectionModel.Kind.EDGE, seed_id)
-		for v in comp["vertices"]:
-			verts.append(int(v))
-	_canvas.set_active_shape(verts)
 	_refresh_layers()
+
+
+## LayersPanel's own multi-select (layers/shapes/groups) changed -- resolves every entry into
+## TopologyOps.connected_component, unions the vertices touched, and feeds CanvasView.set_edit_focus
+## (empty when nothing's selected in the panel -- no restriction at all, see CanvasView
+## ._vertex_in_edit_scope). This is the one place canvas edit-focus is ever set from the panel.
+func _on_panel_selection_changed(shapes: Array) -> void:
+	var verts: Dictionary[int, bool] = {}
+	for s in shapes:
+		var d: Dictionary = s
+		var comp := TopologyOps.connected_component(_doc, int(d["kind"]), int(d["seed_id"]))
+		for v in comp["vertices"]:
+			verts[int(v)] = true
+	var arr: Array[int] = []
+	for v in verts:
+		arr.append(v)
+	_canvas.set_edit_focus(arr)
 
 
 ## Group row eye toggle — cascades to every member line, live like a shape row's own toggle (no
@@ -2330,7 +2336,6 @@ func _selected_vertex_set() -> Dictionary:
 func _set_active_layer(id: int) -> void:
 	_active_layer = id
 	_ctx.active_layer = id
-	_canvas.set_active_layer(id)
 	var l := _doc.layers.get_layer(id)
 	_status.set_active_layer(l.name if l != null else "")
 

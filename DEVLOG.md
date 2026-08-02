@@ -5,6 +5,43 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-02 (6) — Layers panel gets its own real multi-select (layers, shapes, and Groups)
+
+Follow-up to (2)-(5): a plain shape-row click focused canvas handle visibility but gave zero visual
+feedback in the panel itself (no highlight), reading as "nothing happens." Fixed by giving
+`LayersPanel` a genuine, persistent multi-select of its own — separate from both the canvas
+`SelectionModel` and the CanvasView edit-focus scope, though it's the thing that now DRIVES that
+scope. Plain click on a layer row, shape row, or Group row replaces the whole panel selection with
+just that row (highlighted via the existing `_is_active` solid bg, same visual as the old canvas-
+selection mirror); ctrl/shift-click toggles it in/out, so any combination of layers and/or shapes
+can be selected together. Selecting a layer row is shorthand for selecting every one of its current
+children — `LayersPanel._select_layer_children`/`_deselect_layer_children` expand/collapse into
+`_selected_shape_keys`/`_selected_group_ids` — so the layer row itself only highlights when ALL its
+children are selected (`_all_children_selected_from`), a partial selection leaving it unhighlighted
+(tri-state-checkbox-tree semantics); a childless layer has nothing to expand into, so it tracks a
+direct flag instead (`_selected_layer_ids`). The old ctrl/shift-only `_group_multi_selected` outline
+(previously just a transient aid for the "Group" context-menu action) is gone outright, folded into
+this same persistent selection and its highlight.
+
+New `LayersPanel.panel_selection_changed(shapes)` fires on every change, carrying every selected
+shape/Group-member as `{"kind", "seed_id"}`; `editor_shell._on_panel_selection_changed` resolves each
+through `TopologyOps.connected_component`, unions the vertices, and is now the ONE place that calls
+`CanvasView.set_edit_focus` — replacing the narrower single-active-shape mechanism from (2)/(3)
+outright. `CanvasView` itself simplified alongside this: the old two-tier `_active_layer`/
+`_active_shape_vertices` split collapses into one `_edit_focus_vertices` set (`set_edit_focus`/
+`clear_edit_focus`) — empty means nothing is selected in the panel, so there's no restriction at
+all (the "single active layer" concept was only ever a fallback for this exact case, and is gone
+too — `editor_shell._set_active_layer`'s pre-existing, unrelated "where do new shapes go" role is
+untouched, it just no longer also forwards into CanvasView). `_vertex_in_edit_scope`/
+`is_in_edit_scope` keep the union-not-priority fix from (5), now against this single set.
+
+Known accepted gap: selecting an empty layer (no shapes to expand into) contributes zero vertices
+to the resolved focus set, which reads as "unrestricted" the same as nothing selected at all — so
+it doesn't actually hide other layers' geometry the way selecting a non-empty layer does. Harmless
+in practice (an empty layer has nothing of its own to show or hide either way), not fixed here.
+
+---
+
 ## 2026-08-02 (5) — Edit scope is a union, not a priority chain — fixes disappearing sibling handles
 
 Bug from (4): focusing a shape via the Layers panel, then clicking one of ITS OWN vertices to drag
