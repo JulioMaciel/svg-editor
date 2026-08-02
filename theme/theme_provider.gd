@@ -12,7 +12,7 @@ const COLOR_GRID_AXIS := Color("50545d")
 const COLOR_SELECTED := Color("ffb454")
 
 const COLOR_VERTEX := Color("d4af37")
-const COLOR_VERTEX_SELECTED := COLOR_SELECTED
+const COLOR_VERTEX_SELECTED := Color("8ab4f8")  # blue, distinct from orange edge/face selection
 const COLOR_VERTEX_HOVER := Color("33e1ff")  # cyan — one hover meaning across the whole canvas
 const COLOR_VERTEX_HOVER_GLOW := Color(0.20, 0.882, 1.0, 0.28)
 const COLOR_EDGE := Color("9aa0aa")
