@@ -33,6 +33,7 @@ const MIRROR_SLAVE_DIM := 0.45  # alpha multiplier for Mirror mode's read-only r
 
 var _doc: AssetDocument
 var _selection: SelectionModel
+var _active_layer := -1  # Layers panel's active layer -- scopes shown vertex handles when nothing is selected
 var _texture_library: TextureLibrary  # marker-color -> recipe lookup; null = no textured faces
 var _texture_baker: TextureBaker
 var _gradient_baker: GradientBaker
@@ -175,6 +176,14 @@ func set_selection(sel: SelectionModel) -> void:
 	if _selection != null:
 		_selection.changed.connect(queue_redraw)
 	queue_redraw()
+
+
+## Layers panel's active layer -- when nothing is selected, vertex handles are scoped to this
+## layer's own shapes only (see `_vertex_in_edit_scope`).
+func set_active_layer(layer_id: int) -> void:
+	if _active_layer != layer_id:
+		_active_layer = layer_id
+		queue_redraw()
 
 
 func get_zoom() -> float:
@@ -1209,6 +1218,8 @@ func _draw_vertices() -> void:
 			continue  # read-only slave half: no grabbable-looking handle, unlike dimmed edges/faces
 		if not _vertex_on_visible_layer(vid):
 			continue
+		if not _vertex_in_edit_scope(vid):
+			continue
 		var p := _world_screen(_doc.vertices.get_pos(vid))
 		var selected := _selection != null and _selection.has(SelectionModel.Kind.VERTEX, vid)
 		var hovered := (_hover_kind == SelectionModel.Kind.VERTEX and _hover_id == vid) or _hover_preview_v.has(vid)
@@ -1236,6 +1247,46 @@ func _vertex_on_visible_layer(vid: int) -> bool:
 	for fid in _doc.faces.using_vertex(vid):
 		var f := _doc.faces.get_face(fid)
 		if f != null and not f.hidden and _doc.layers.is_visible(f.layer):
+			return true
+	return false
+
+
+## Which vertex handles are shown: a non-empty selection (however it was made -- canvas click or a
+## Layers panel shape row) scopes handles to just the selected vertices/edges/faces' own vertices;
+## an empty selection falls back to the Layers panel's active layer (a single-layer doc shows every
+## vertex, since that layer IS the whole doc). Selecting a layer row with nothing else selected thus
+## shows only that layer's handles; selecting a shape (row or on-canvas) narrows further to it alone;
+## multi-select unions naturally, since it's all one `_selection`.
+func _vertex_in_edit_scope(vid: int) -> bool:
+	if _selection != null and not _selection.is_empty():
+		return _vertex_in_selection(vid)
+	return _vertex_on_layer(vid, _active_layer)
+
+
+func _vertex_in_selection(vid: int) -> bool:
+	if _selection.has(SelectionModel.Kind.VERTEX, vid):
+		return true
+	for eid in _doc.edges.using_vertex(vid):
+		if _selection.has(SelectionModel.Kind.EDGE, eid):
+			return true
+	for fid in _doc.faces.using_vertex(vid):
+		if _selection.has(SelectionModel.Kind.FACE, fid):
+			return true
+	return false
+
+
+func _vertex_on_layer(vid: int, layer_id: int) -> bool:
+	var owners: Array[int] = _doc.edges.using_vertex(vid)
+	owners.append_array(_doc.faces.using_vertex(vid))
+	if owners.is_empty():
+		return true  # orphan vertex has no layer of its own -- always shown, same rule as _vertex_on_visible_layer
+	for eid in _doc.edges.using_vertex(vid):
+		var e := _doc.edges.get_edge(eid)
+		if e != null and e.layer == layer_id:
+			return true
+	for fid in _doc.faces.using_vertex(vid):
+		var f := _doc.faces.get_face(fid)
+		if f != null and f.layer == layer_id:
 			return true
 	return false
 

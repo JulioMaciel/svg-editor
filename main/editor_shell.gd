@@ -2296,6 +2296,7 @@ func _selected_vertex_set() -> Dictionary:
 func _set_active_layer(id: int) -> void:
 	_active_layer = id
 	_ctx.active_layer = id
+	_canvas.set_active_layer(id)
 	var l := _doc.layers.get_layer(id)
 	_status.set_active_layer(l.name if l != null else "")
 

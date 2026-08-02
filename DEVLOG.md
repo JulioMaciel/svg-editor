@@ -5,6 +5,24 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-02 (2) — Vertex handles scoped to active layer / selection
+
+Canvas used to draw every visible/unhidden vertex handle at once regardless of what's selected —
+noisy on a multi-layer asset. `CanvasView._draw_vertices` now also gates on a new
+`_vertex_in_edit_scope(vid)`: a non-empty `SelectionModel` (however it was populated — on-canvas
+click or a Layers panel shape row, which already seeds the whole connected component into
+selection) scopes shown handles to just the selected vertices/edges/faces' own vertices;
+multi-select unions for free, since it's all one `SelectionModel`. An empty selection falls back to
+`_active_layer` (new field, pushed from `editor_shell._set_active_layer` via
+`CanvasView.set_active_layer`) — a single-layer doc shows every vertex (that layer IS the whole
+doc), a multi-layer doc with no shape selected shows only the active layer's own vertices. Orphan
+vertices (no edge/face owner) always show, same carve-out `_vertex_on_visible_layer` already had.
+Curve handles untouched — `_draw_curve_handles` was already scoped to one edge (`_handle_edge_id`).
+Edges/faces themselves are unaffected — only the grabbable vertex dots hide, so the artwork itself
+never disappears.
+
+---
+
 ## 2026-08-02 — FileSystem dock: Duplicate asset
 
 Right-click context menu on a file row (Assets dock) gained "Duplicate" between Rename and Delete
