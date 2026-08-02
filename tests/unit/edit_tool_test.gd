@@ -101,6 +101,30 @@ func test_edge_mode_hover_has_no_insert_preview() -> void:
 
 ## --- Layers-panel-driven edit scope (CanvasView.set_active_layer/set_active_shape) -------------
 
+## Regression for the bug where dragging one of a focused shape's own vertices made every other
+## handle on that same shape disappear (a non-empty selection used to override the focused-shape
+## scope outright instead of adding to it) -- see DEVLOG 2026-08-02 (5).
+func test_dragging_one_vertex_of_focused_shape_keeps_siblings_in_scope() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLACK, 2)
+	var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
+	var verts: Array[int] = []
+	for v in comp["vertices"]:
+		verts.append(int(v))
+	canvas.set_active_shape(verts)  # as if the shape's row was just left-clicked in the Layers panel
+	var corner := Vector2i(4, 4)  # loop[0]
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(corner))
+	edit.on_pressed(corner, false)  # grabs and selects just this one vertex
+	edit.on_dragged(Vector2i(10, 10))
+	edit.on_released(Vector2i(10, 10))
+	for v in verts:
+		assert_true(canvas.is_in_edit_scope(SelectionModel.Kind.VERTEX, v))  # every sibling still in scope
+
+
 func test_active_layer_scope_blocks_vertex_mode_insert_preview_on_other_layer() -> void:
 	var s := _setup()
 	var edit: EditTool = s["edit"]

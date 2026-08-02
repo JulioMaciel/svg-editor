@@ -1267,15 +1267,17 @@ func _vertex_on_visible_layer(vid: int) -> bool:
 	return false
 
 
-## Which vertex handles are shown, in priority order: (1) a non-empty `_selection` (a real on-canvas
-## selection, or a Layers panel "Select ..." context menu action) scopes handles to just the
-## selected vertices/edges/faces' own vertices -- multi-select unions naturally, since it's all one
-## `_selection`; (2) else a Layers panel shape/group row's plain click focuses just that shape via
-## `set_active_shape`, without ever touching `_selection`; (3) else the Layers panel's active layer
-## (`set_active_layer`) -- a single-layer doc shows every vertex, since that layer IS the whole doc.
+## Which vertex handles are shown: the UNION of (1) whatever `_selection` currently touches (a real
+## on-canvas selection, or a Layers panel "Select ..." context menu action -- multi-select unions
+## naturally, since it's all one `_selection`) with (2) a Layers panel shape/group row's plain-click
+## focus (`set_active_shape`, which never touches `_selection` itself), falling back to (3) the
+## Layers panel's active layer (`set_active_layer`) when no shape is focused -- a single-layer doc
+## shows every vertex, since that layer IS the whole doc. Deliberately a union, not a priority chain:
+## selecting one vertex of a focused shape (e.g. to drag it) must not hide the rest of that same
+## shape's handles -- see DEVLOG 2026-08-02 (5).
 func _vertex_in_edit_scope(vid: int) -> bool:
-	if _selection != null and not _selection.is_empty():
-		return _vertex_in_selection(vid)
+	if _selection != null and not _selection.is_empty() and _vertex_in_selection(vid):
+		return true
 	if not _active_shape_vertices.is_empty():
 		return _active_shape_vertices.has(vid)
 	return _vertex_on_layer(vid, _active_layer)
@@ -1314,11 +1316,12 @@ func _vertex_on_layer(vid: int, layer_id: int) -> bool:
 ## Whether `kind`/`id` sits inside the current edit scope -- the interaction counterpart to
 ## `_vertex_in_edit_scope`'s vertex-handle rendering gate, used by EditTool (see edit_tool.gd's
 ## `_pick()` and box-select) so hover-preview/click/drag/right-click/box-select can't touch a layer
-## or shape the Layers panel hasn't focused. Same 3-tier priority as `_vertex_in_edit_scope`: a
-## non-empty `_selection` scopes to itself (an edge/face counts if directly selected, or if every
-## vertex it touches does); else a focused shape (`_active_shape_vertices`) requires every vertex the
-## edge/face touches to belong to it; else the whole active layer -- `_active_layer == -1` (never
-## set) means no restriction at all.
+## or shape the Layers panel hasn't focused. Same union as `_vertex_in_edit_scope`: an edge/face
+## counts as in scope if `_selection` touches it (directly, or via every vertex it has), OR (not
+## priority -- union, so selecting part of a focused shape can't hide the rest of it) it belongs to
+## a focused shape (`_active_shape_vertices`, every vertex it touches must be in the set) when one is
+## focused, OR its own `layer` matches the whole active layer otherwise -- `_active_layer == -1`
+## (never set) means no restriction at all.
 func is_in_edit_scope(kind: int, id: int) -> bool:
 	match kind:
 		SelectionModel.Kind.VERTEX:
@@ -1327,8 +1330,8 @@ func is_in_edit_scope(kind: int, id: int) -> bool:
 			var e := _doc.edges.get_edge(id)
 			if e == null:
 				return false
-			if _selection != null and not _selection.is_empty():
-				return _selection.has(SelectionModel.Kind.EDGE, id) or (_vertex_in_selection(e.a) and _vertex_in_selection(e.b))
+			if _selection != null and not _selection.is_empty() and (_selection.has(SelectionModel.Kind.EDGE, id) or (_vertex_in_selection(e.a) and _vertex_in_selection(e.b))):
+				return true
 			if not _active_shape_vertices.is_empty():
 				return _active_shape_vertices.has(e.a) and _active_shape_vertices.has(e.b)
 			return _active_layer == -1 or e.layer == _active_layer
@@ -1336,12 +1339,7 @@ func is_in_edit_scope(kind: int, id: int) -> bool:
 			var f := _doc.faces.get_face(id)
 			if f == null:
 				return false
-			if _selection != null and not _selection.is_empty():
-				if _selection.has(SelectionModel.Kind.FACE, id):
-					return true
-				for v in f.loop:
-					if not _vertex_in_selection(int(v)):
-						return false
+			if _selection != null and not _selection.is_empty() and _face_in_selection(f, id):
 				return true
 			if not _active_shape_vertices.is_empty():
 				for v in f.loop:
@@ -1351,6 +1349,15 @@ func is_in_edit_scope(kind: int, id: int) -> bool:
 			return _active_layer == -1 or f.layer == _active_layer
 		_:
 			return true
+
+
+func _face_in_selection(f: FaceData, fid: int) -> bool:
+	if _selection.has(SelectionModel.Kind.FACE, fid):
+		return true
+	for v in f.loop:
+		if not _vertex_in_selection(int(v)):
+			return false
+	return true
 
 
 ## Bezier handle(s) for the edge set by `set_curve_handles` (-1: nothing to draw): a guide line

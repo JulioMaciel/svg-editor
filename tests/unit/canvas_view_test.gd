@@ -620,7 +620,11 @@ func test_edit_scope_focused_shape_overrides_active_layer() -> void:
 	assert_false(c._vertex_in_edit_scope(v3))
 
 
-func test_edit_scope_non_empty_selection_overrides_focused_shape_and_layer() -> void:
+## A real selection is additive (union), never a replacement -- it must not hide the rest of a
+## focused shape/layer's own handles. See DEVLOG 2026-08-02 (5): a prior version of this scoping
+## made ANY non-empty selection override the focused shape entirely, so selecting even one of the
+## focused shape's own vertices (e.g. to drag it) hid every other handle on that same shape.
+func test_edit_scope_selection_adds_to_focused_shape_without_hiding_it() -> void:
 	var c := CanvasView.new()
 	_mount(c)
 	var doc := AssetDocument.new()
@@ -636,9 +640,31 @@ func test_edit_scope_non_empty_selection_overrides_focused_shape_and_layer() -> 
 	c.set_active_shape([v1, v2])
 	var sel := SelectionModel.new()
 	c.set_selection(sel)
-	sel.add(SelectionModel.Kind.VERTEX, v3)
-	assert_false(c._vertex_in_edit_scope(v1))
-	assert_true(c._vertex_in_edit_scope(v3))
+	sel.add(SelectionModel.Kind.VERTEX, v1)  # select one of the focused shape's own vertices, e.g. to drag it
+	assert_true(c._vertex_in_edit_scope(v1))
+	assert_true(c._vertex_in_edit_scope(v2))  # sibling handle stays visible -- union, not override
+	assert_false(c._vertex_in_edit_scope(v3))  # still outside the focused shape
+
+
+func test_edit_scope_selection_outside_focused_shape_also_shows() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	var layer_id := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 0))
+	doc.edges.add(v1, v2, layer_id, Color.BLACK, 1)
+	var v3 := doc.vertices.add(Vector2i(8, 0))
+	var v4 := doc.vertices.add(Vector2i(12, 0))
+	doc.edges.add(v3, v4, layer_id, Color.BLACK, 1)
+	c.set_active_layer(layer_id)
+	c.set_active_shape([v1, v2])
+	var sel := SelectionModel.new()
+	c.set_selection(sel)
+	sel.add(SelectionModel.Kind.VERTEX, v3)  # selected via a Layers panel "Select ..." action elsewhere
+	assert_true(c._vertex_in_edit_scope(v1))  # focused shape still shows
+	assert_true(c._vertex_in_edit_scope(v3))  # union: the separately-selected vertex shows too
 
 
 func test_set_active_layer_clears_focused_shape() -> void:
@@ -712,6 +738,27 @@ func test_is_in_edit_scope_real_selection_overrides_active_layer() -> void:
 	c.set_selection(sel)
 	sel.add(SelectionModel.Kind.FACE, fid_b)
 	assert_true(c.is_in_edit_scope(SelectionModel.Kind.FACE, fid_b))  # explicitly selected -- wins over active_layer
+
+
+func test_is_in_edit_scope_selecting_one_edge_of_focused_shape_keeps_siblings_in_scope() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	var layer_id := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer_id, Color.RED, Color.BLACK, 2)
+	var boundary: Array[int] = TopologyOps.boundary_edge_ids(doc, fid)
+	var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
+	var verts: Array[int] = []
+	for v in comp["vertices"]:
+		verts.append(int(v))
+	c.set_active_shape(verts)
+	var sel := SelectionModel.new()
+	c.set_selection(sel)
+	sel.add(SelectionModel.Kind.EDGE, boundary[0])  # e.g. pressing one edge to drag it
+	for eid in boundary:
+		assert_true(c.is_in_edit_scope(SelectionModel.Kind.EDGE, eid))  # every boundary edge stays in scope
+	assert_true(c.is_in_edit_scope(SelectionModel.Kind.FACE, fid))
 
 
 func test_edge_needs_ribbon_false_for_plain_edge() -> void:

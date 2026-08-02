@@ -5,6 +5,28 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-02 (5) — Edit scope is a union, not a priority chain — fixes disappearing sibling handles
+
+Bug from (4): focusing a shape via the Layers panel, then clicking one of ITS OWN vertices to drag
+it (normal Vertex-mode workflow), made every other handle on that same shape vanish. Cause: (2)'s
+`_vertex_in_edit_scope`/(4)'s `is_in_edit_scope` treated `_selection`/focused-shape/active-layer as
+a strict priority chain — a non-empty `_selection` (even a single just-pressed vertex) fully
+overrode the focused-shape tier for every OTHER vertex on the same shape, since those siblings
+weren't yet part of the (tiny, growing) selection.
+
+Fixed by making all three tiers a union instead: a vertex/edge/face is in scope if `_selection`
+touches it **or** it's in the focused shape **or** it's on the active layer, checked in that order
+but never short-circuiting the later ones away. Both `_vertex_in_edit_scope` and `is_in_edit_scope`
+restructured from if/elif exclusive branches to "return true early on a hit, otherwise keep
+checking" — selecting part of a focused shape now only ever *adds* to what's shown, never hides the
+rest of it. `test_edit_scope_non_empty_selection_overrides_focused_shape_and_layer` (canvas_view_test
+.gd, encoded the old broken behavior) replaced with `..._selection_adds_to_focused_shape_without
+_hiding_it` and `..._selection_outside_focused_shape_also_shows`; new regression coverage added at
+the `EditTool` level too (`test_dragging_one_vertex_of_focused_shape_keeps_siblings_in_scope`) since
+that's the actual workflow that surfaced the bug, not just the pure CanvasView unit.
+
+---
+
 ## 2026-08-02 (4) — Edit scope also gates interaction, not just handle visibility
 
 Follow-up to (2)/(3): the Layers panel's focused layer/shape only hid OTHER geometry's vertex
