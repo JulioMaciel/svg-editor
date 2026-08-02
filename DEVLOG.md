@@ -5,6 +5,26 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-02 (7) — Fix: layer row stayed highlighted despite a partial child deselect
+
+Bug in (6): the layer row's highlight formula was `layer_id == active_id or layer_selected` — kept
+around from before this feature existed, when `active_id` (editor_shell's unrelated "new shapes go
+here" target layer) was the ONLY thing a layer row's highlight ever meant. In practice `active_id`
+gets set as a side effect of nearly every click (selecting any shape on a layer, or the layer row
+itself, marks that layer active), so the `or` clause made the highlight stick almost permanently —
+selecting a layer's children and then deselecting one back out never actually cleared the
+highlight, since `layer_id == active_id` alone kept satisfying it. Removed that clause outright:
+`refresh()` now passes `_make_row` bare `layer_selected` (`_all_children_selected_from`/
+`_selected_layer_ids` only) — a layer row's highlight is now driven exclusively by whether every one
+of its current children is selected, matching (6)'s original intent. `editor_shell`'s active-layer
+concept is untouched otherwise (still governs where new shapes get created), it just no longer has
+any visual representation in this panel. New regression test at the `EditTool`-adjacent level:
+`test_deselecting_one_child_unhighlights_layer_even_though_still_active` (layers_panel_test.gd) —
+selects a layer's two children (also making it the active layer, same as a real click would), then
+ctrl-deselects one and asserts the row goes unhighlighted while still being the active layer.
+
+---
+
 ## 2026-08-02 (6) — Layers panel gets its own real multi-select (layers, shapes, and Groups)
 
 Follow-up to (2)-(5): a plain shape-row click focused canvas handle visibility but gave zero visual

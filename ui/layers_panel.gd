@@ -131,17 +131,21 @@ func _ready() -> void:
 	add_child(_shape_popup)
 
 
-## Rebuilds the list from `doc`, highlighting `active_id`. Rows are top-first (top z at the top).
-## `selected_faces`/`selected_edges`/`selected_vertices` are the canvas SelectionModel's current
-## contents (shell passes `_selection.of_kind(...)`) -- any shape row that owns a selected element
-## (directly, or via one of its own edges/vertices), OR is part of this panel's own persistent
-## multi-select (`_selected_shape_keys`/`_selected_group_ids`), is drawn selected (see _ShapeRow/
-## _GroupRow `setup`'s trailing `selected` param) and its layer/group is auto-expanded so the
-## highlight is actually visible -- mirrors canvas selection into the dock in both directions (see
+## Rebuilds the list from `doc`. `active_id` (editor_shell's "new shapes go here" target layer) is
+## remembered for this panel's own internal re-refreshes but deliberately does NOT drive any row's
+## highlight -- see below. Rows are top-first (top z at the top). `selected_faces`/`selected_edges`/
+## `selected_vertices` are the canvas SelectionModel's current contents (shell passes
+## `_selection.of_kind(...)`) -- any shape row that owns a selected element (directly, or via one of
+## its own edges/vertices), OR is part of this panel's own persistent multi-select
+## (`_selected_shape_keys`/`_selected_group_ids`), is drawn selected (see _ShapeRow/_GroupRow
+## `setup`'s trailing `selected` param) and its layer/group is auto-expanded so the highlight is
+## actually visible -- mirrors canvas selection into the dock in both directions (see
 ## editor_shell._on_layer_shape_select) as well as this panel's own click-to-select. A layer row
-## itself is drawn selected when it's the active layer (editor_shell's "new shapes go here" target)
-## OR when ALL of its current children are selected (see `_all_children_selected_from`) -- a partial
-## selection leaves the layer row unhighlighted.
+## itself is drawn selected ONLY when ALL of its current children are selected (see
+## `_all_children_selected_from`) -- a partial selection leaves it unhighlighted, and (deliberately)
+## being the active layer is not enough on its own: almost every click sets the active layer as a
+## side effect (see `_on_layer_shape_select` etc.), so folding it into this highlight too made a
+## partial child selection never actually read as unhighlighted in practice.
 func refresh(doc: AssetDocument, active_id: int, selected_faces: Array[int] = [], selected_edges: Array[int] = [], selected_vertices: Array[int] = []) -> void:
 	_doc = doc
 	_active_id = active_id
@@ -177,7 +181,7 @@ func refresh(doc: AssetDocument, active_id: int, selected_faces: Array[int] = []
 		var expanded: bool = _expanded.get(layer_id, false)
 		var layer_selected := (not shapes.is_empty() and _all_children_selected_from(layer_id, shapes)) \
 			or (shapes.is_empty() and _selected_layer_ids.has(layer_id))
-		_list.add_child(_make_row(layer_id, l, layer_id == active_id or layer_selected, not shapes.is_empty(), expanded))
+		_list.add_child(_make_row(layer_id, l, layer_selected, not shapes.is_empty(), expanded))
 		if expanded:
 			var index := 0
 			for shape in shapes:

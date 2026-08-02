@@ -711,6 +711,27 @@ func test_layer_row_partial_child_selection_leaves_layer_unhighlighted() -> void
 	assert_false((panel._list.get_child(1) as LayersPanel._Row)._is_active)
 
 
+## Regression: clicking a layer row to select all its children also makes it editor_shell's active
+## layer (new-shape-creation target) as a side effect -- being the active layer must NOT be enough
+## on its own to keep the row highlighted once a partial deselect breaks the "all children selected"
+## rule, or the highlight would never actually turn off in practice (almost every click sets the
+## active layer).
+func test_deselecting_one_child_unhighlights_layer_even_though_still_active() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	_two_lines_expanded(panel)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.NAME_X + 10.0, 13.0)))  # selects both lines, and becomes the active layer
+	await _await_frames(1)
+	assert_true((panel._list.get_child(0) as LayersPanel._Row)._is_active)
+	var row1: LayersPanel._ShapeRow = panel._list.get_child(1)
+	row1.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	row1._gui_input(_ctrl_click(Vector2(row1._name_x() + 5.0, 13.0)))  # deselect just one line
+	await _await_frames(1)
+	assert_false((panel._list.get_child(0) as LayersPanel._Row)._is_active)  # still the active layer, but no longer highlighted
+
+
 func test_layer_row_ctrl_click_adds_whole_layer_to_existing_selection() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
