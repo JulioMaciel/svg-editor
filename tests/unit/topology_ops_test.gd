@@ -1724,6 +1724,128 @@ func test_mirror_shape_standalone_edges_seam_and_drop() -> void:
 	assert_ne(doc.edges.find_between(v1, m1), -1)
 
 
+## A hexagon flipped horizontally reflects every vertex's X about the selection's own bbox
+## midline (axis2 = 0 + 10 = 10) -- same ids, same count, unlike mirror_shape which creates new
+## ones on the replaced side. The face loop ends up the exact reverse of the original (winding
+## flips along with the reflection).
+func test_flip_shape_horizontal_reflects_positions_in_place() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v_top := doc.vertices.add(Vector2i(5, 0))
+	var v_ur := doc.vertices.add(Vector2i(10, 3))
+	var v_lr := doc.vertices.add(Vector2i(10, 7))
+	var v_bottom := doc.vertices.add(Vector2i(5, 10))
+	var v_ll := doc.vertices.add(Vector2i(0, 7))
+	var v_ul := doc.vertices.add(Vector2i(0, 3))
+	var loop := PackedInt32Array([v_top, v_ur, v_lr, v_bottom, v_ll, v_ul])
+	for i in loop.size():
+		doc.edges.add(loop[i], loop[(i + 1) % loop.size()], layer, Color.BLACK, 1)
+	var fid := doc.faces.add(loop, layer, Color.RED)
+	var target := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
+	var v_count := doc.vertices.size()
+	var e_count := doc.edges.size()
+	TopologyOps.flip_shape(doc, target, TopologyOps.FlipDir.HORIZONTAL)
+	assert_eq(doc.vertices.size(), v_count)
+	assert_eq(doc.edges.size(), e_count)
+	assert_eq(doc.faces.size(), 1)
+	assert_eq(doc.vertices.get_pos(v_top), Vector2(5, 0))
+	assert_eq(doc.vertices.get_pos(v_ur), Vector2(0, 3))
+	assert_eq(doc.vertices.get_pos(v_lr), Vector2(0, 7))
+	assert_eq(doc.vertices.get_pos(v_bottom), Vector2(5, 10))
+	assert_eq(doc.vertices.get_pos(v_ll), Vector2(10, 7))
+	assert_eq(doc.vertices.get_pos(v_ul), Vector2(10, 3))
+	assert_eq(doc.faces.get_face(fid).loop, PackedInt32Array([v_ul, v_ll, v_bottom, v_lr, v_ur, v_top]))
+
+
+## Same hexagon, FlipDir.VERTICAL -- axis2 = 0 + 10 = 10, reflects Y instead of X.
+func test_flip_shape_vertical_reflects_y() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v_top := doc.vertices.add(Vector2i(5, 0))
+	var v_ur := doc.vertices.add(Vector2i(10, 3))
+	var v_lr := doc.vertices.add(Vector2i(10, 7))
+	var v_bottom := doc.vertices.add(Vector2i(5, 10))
+	var v_ll := doc.vertices.add(Vector2i(0, 7))
+	var v_ul := doc.vertices.add(Vector2i(0, 3))
+	var loop := PackedInt32Array([v_top, v_ur, v_lr, v_bottom, v_ll, v_ul])
+	for i in loop.size():
+		doc.edges.add(loop[i], loop[(i + 1) % loop.size()], layer, Color.BLACK, 1)
+	var fid := doc.faces.add(loop, layer, Color.RED)
+	var target := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
+	TopologyOps.flip_shape(doc, target, TopologyOps.FlipDir.VERTICAL)
+	assert_eq(doc.vertices.get_pos(v_top), Vector2(5, 10))
+	assert_eq(doc.vertices.get_pos(v_ur), Vector2(10, 7))
+	assert_eq(doc.vertices.get_pos(v_lr), Vector2(10, 3))
+	assert_eq(doc.vertices.get_pos(v_bottom), Vector2(5, 0))
+	assert_eq(doc.vertices.get_pos(v_ll), Vector2(0, 3))
+	assert_eq(doc.vertices.get_pos(v_ul), Vector2(0, 7))
+
+
+## Flipping twice about the same selection restores every vertex to its exact original position
+## (the vertex set's min/max on the flipped axis is unchanged by a flip, since flipping just
+## permutes which id holds which coordinate) -- and the loop's winding is restored too (reversed
+## twice = original order).
+func test_flip_shape_twice_is_identity() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v_top := doc.vertices.add(Vector2i(5, 0))
+	var v_ur := doc.vertices.add(Vector2i(10, 3))
+	var v_lr := doc.vertices.add(Vector2i(10, 7))
+	var v_bottom := doc.vertices.add(Vector2i(5, 10))
+	var v_ll := doc.vertices.add(Vector2i(0, 7))
+	var v_ul := doc.vertices.add(Vector2i(0, 3))
+	var loop := PackedInt32Array([v_top, v_ur, v_lr, v_bottom, v_ll, v_ul])
+	for i in loop.size():
+		doc.edges.add(loop[i], loop[(i + 1) % loop.size()], layer, Color.BLACK, 1)
+	var fid := doc.faces.add(loop, layer, Color.RED)
+	var orig_loop := loop.duplicate()
+	var orig_positions: Dictionary[int, Vector2] = {}
+	for v in loop:
+		orig_positions[int(v)] = doc.vertices.get_pos(int(v))
+	var target := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
+	TopologyOps.flip_shape(doc, target, TopologyOps.FlipDir.HORIZONTAL)
+	TopologyOps.flip_shape(doc, target, TopologyOps.FlipDir.HORIZONTAL)
+	for v in loop:
+		assert_eq(doc.vertices.get_pos(int(v)), orig_positions[int(v)])
+	assert_eq(doc.faces.get_face(fid).loop, orig_loop)
+
+
+## A curved edge's cp1/cp2 mirror in place (endpoint-relative offsets, no swap between them --
+## unlike mirror_edge_curves' cross-edge case, a/b identities don't change here since it's the same
+## edge, not a paired one).
+func test_flip_shape_mirrors_curve_control_offsets() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var va := doc.vertices.add(Vector2i(0, 0))
+	var vb := doc.vertices.add(Vector2i(10, 0))
+	var eid := doc.edges.add(va, vb, layer, Color.BLACK, 1)
+	var e := doc.edges.get_edge(eid)
+	e.curve = EdgeData.CurveKind.QUAD
+	e.cp1 = Vector2(1.5, -2.0)
+	var target := TopologyOps.connected_component(doc, SelectionModel.Kind.EDGE, eid)
+	TopologyOps.flip_shape(doc, target, TopologyOps.FlipDir.HORIZONTAL)
+	assert_eq(doc.edges.get_edge(eid).cp1, Vector2(-1.5, -2.0))
+
+
+## Works on a standalone Line-tool chain (no face) -- selection_target/connected_component from an
+## EDGE seed floods to both vertices, faces stay empty, only positions/curve offsets touched.
+func test_flip_shape_on_standalone_line() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var va := doc.vertices.add(Vector2i(0, 0))
+	var vb := doc.vertices.add(Vector2i(10, 0))
+	var vc := doc.vertices.add(Vector2i(10, 4))
+	var eid1 := doc.edges.add(va, vb, layer, Color.BLACK, 1)
+	var eid2 := doc.edges.add(vb, vc, layer, Color.BLACK, 1)
+	var target := TopologyOps.connected_component(doc, SelectionModel.Kind.EDGE, eid1)
+	assert_true(target["edges"].has(eid2))  # confirms the chain floods to both edges
+	TopologyOps.flip_shape(doc, target, TopologyOps.FlipDir.HORIZONTAL)
+	assert_eq(doc.vertices.get_pos(va), Vector2(10, 0))
+	assert_eq(doc.vertices.get_pos(vb), Vector2(0, 0))
+	assert_eq(doc.vertices.get_pos(vc), Vector2(0, 4))
+	assert_eq(doc.faces.size(), 0)
+
+
 ## Two standalone edges already mirrored across x=5 (L keep-side, R replace-side, same a/b
 ## orientation as their mirror image) -- LEFT_TO_RIGHT copies L's QUAD bend onto R, x-negated.
 func test_mirror_edge_curves_left_to_right_copies_curve_same_orientation() -> void:

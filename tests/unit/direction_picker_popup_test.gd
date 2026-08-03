@@ -34,6 +34,16 @@ func test_setup_applies_tooltip_per_direction() -> void:
 	assert_eq((p._buttons[TopologyOps.MirrorShapeDir.RIGHT_TO_LEFT] as Button).tooltip_text, "")
 
 
+## Flip Shape passes its own 2-entry TopologyOps.FlipDir set instead of the default 4-way DIRS.
+func test_setup_with_explicit_dirs_builds_only_those_buttons() -> void:
+	var p := DirectionPickerPopup.new()
+	_mount(p)
+	p.setup(ToolButton.Glyph.FLIP, {}, [TopologyOps.FlipDir.HORIZONTAL, TopologyOps.FlipDir.VERTICAL])
+	assert_eq(p._buttons.size(), 2)
+	assert_true(p._buttons.has(TopologyOps.FlipDir.HORIZONTAL))
+	assert_true(p._buttons.has(TopologyOps.FlipDir.VERTICAL))
+
+
 func test_open_near_clamps_within_room_bounds() -> void:
 	var p := DirectionPickerPopup.new()
 	_mount(p)

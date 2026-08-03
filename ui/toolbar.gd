@@ -10,6 +10,7 @@ signal action_selected(btn: int)
 signal center_view_pressed                        ## click on Center -> recenter camera on the artwork
 signal grid_scale_requested(up: bool)              ## Grid Scale Up/Down button pressed
 signal mirror_shape_menu_requested(global_rect: Rect2)  ## Mirror Shape button pressed -- shell opens DirectionPickerPopup near global_rect
+signal flip_shape_menu_requested(global_rect: Rect2)  ## Flip Shape button pressed -- shell opens DirectionPickerPopup near global_rect
 signal mirror_curve_menu_requested(global_rect: Rect2)  ## Copy Curve button pressed -- shell opens DirectionPickerPopup near global_rect
 signal make_shape_requested                        ## Make Shape button pressed (needs >=3 vertices selected)
 signal add_shape_menu_requested(global_rect: Rect2)  ## right-click on Add Square -- shell opens ShapePickerPopup near global_rect
@@ -45,6 +46,7 @@ var _center_view_btn: ToolButton
 var _grid_scale_up_btn: ToolButton
 var _grid_scale_down_btn: ToolButton
 var _mirror_shape_trigger_btn: ToolButton
+var _flip_shape_trigger_btn: ToolButton
 var _mirror_curve_trigger_btn: ToolButton
 var _make_shape_btn: ToolButton
 
@@ -86,6 +88,14 @@ func _ready() -> void:
 	mirror_shape_trigger.pressed.connect(func() -> void: mirror_shape_menu_requested.emit(mirror_shape_trigger.get_global_rect()))
 	vb.add_child(mirror_shape_trigger)
 	_mirror_shape_trigger_btn = mirror_shape_trigger
+	var flip_shape_trigger := ToolButton.new()
+	flip_shape_trigger.setup(ToolButton.Glyph.FLIP_MENU, "Flip Shape", PackedStringArray(),
+		"Flip Shape · Shape or Face mode only, needs a shape selected · pick an axis to flip the selection in place, mirroring its vertex positions and curve bows about its own bounding-box center")
+	flip_shape_trigger.toggle_mode = false  # momentary action, not a persistent tool/overlay toggle
+	flip_shape_trigger.disabled = true  # shell enables it once Shape/Face mode + a selection, see set_flip_shape_enabled
+	flip_shape_trigger.pressed.connect(func() -> void: flip_shape_menu_requested.emit(flip_shape_trigger.get_global_rect()))
+	vb.add_child(flip_shape_trigger)
+	_flip_shape_trigger_btn = flip_shape_trigger
 	var mirror_curve_trigger := ToolButton.new()
 	mirror_curve_trigger.setup(ToolButton.Glyph.MIRROR_CURVE_MENU, "Copy Curve", PackedStringArray(),
 		"Copy Curve · Edge or Curve mode only, needs 2+ edges selected · pick a direction to copy each selected keep-side edge's curve onto its already-existing mirrored counterpart, flipped")
@@ -179,6 +189,14 @@ func set_grid_scale_down_enabled(enabled: bool) -> void:
 func set_mirror_shape_enabled(enabled: bool) -> void:
 	if _mirror_shape_trigger_btn != null:
 		_mirror_shape_trigger_btn.disabled = not enabled
+
+
+## Greys out the Flip Shape trigger button -- shell calls this on every mode switch/selection
+## change, enabled only in Shape or Face mode with something selected (same predicate as Mirror
+## Shape's set_mirror_shape_enabled -- see editor_shell._mirror_shape_mode_active, shared by both).
+func set_flip_shape_enabled(enabled: bool) -> void:
+	if _flip_shape_trigger_btn != null:
+		_flip_shape_trigger_btn.disabled = not enabled
 
 
 ## Greys out the Copy Curve trigger button -- shell calls this on every mode switch/selection

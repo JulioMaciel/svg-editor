@@ -5,7 +5,7 @@ extends Button
 ## polygon_2d_plus addon's icon-on-top mode buttons (we draw glyphs instead of pulling EditorIcons).
 ## Drawing lives in a mouse-ignoring child Control so the glyph always paints above the button bg.
 
-enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT_LINEAR, GRADIENT_RADIAL, PATTERN, REFERENCE, SETTINGS, LINE, RESIZE, TILE_GRID, MIRROR, CENTER_VIEW, GRID_SCALE_UP, GRID_SCALE_DOWN, DUP_SCALE, DUP_SCALE_FREE, MIRROR_SHAPE, MAKE_SHAPE, MIRROR_CURVE, MIRROR_SHAPE_MENU, MIRROR_CURVE_MENU }
+enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT_LINEAR, GRADIENT_RADIAL, PATTERN, REFERENCE, SETTINGS, LINE, RESIZE, TILE_GRID, MIRROR, CENTER_VIEW, GRID_SCALE_UP, GRID_SCALE_DOWN, DUP_SCALE, DUP_SCALE_FREE, MIRROR_SHAPE, MAKE_SHAPE, MIRROR_CURVE, MIRROR_SHAPE_MENU, MIRROR_CURVE_MENU, FLIP, FLIP_MENU }
 
 const BTN_SIZE := Vector2(96, 52)
 
@@ -381,6 +381,44 @@ class _Glyph extends Control:
 					draw_line(tip, tip - arrow_end_dir * 5.0 + arrow_side * 3.5, col, 2.0)
 					draw_line(tip, tip - arrow_end_dir * 5.0 - arrow_side * 3.5, col, 2.0)
 				draw_circle(c, 2.5, col)
+			ToolButton.Glyph.FLIP:
+				# Dashed axis (perpendicular to the flip direction, same idiom as MIRROR_SHAPE's) plus a
+				# double-headed arrow spanning both sides of it -- reads as "swap the two sides"
+				# (symmetric), distinct from MIRROR_SHAPE's single-headed "which side wins" arrow. One
+				# shared glyph reused for both directions inside the 2-button Flip Shape popup,
+				# distinguished only by `mirror_dir` (holds a TopologyOps.FlipDir value here -- the same
+				# plain-int field MIRROR_SHAPE/MIRROR_CURVE already reuse for their own direction enum).
+				var flip_vertical_axis := mirror_dir == TopologyOps.FlipDir.HORIZONTAL
+				if flip_vertical_axis:
+					var dash_y := -r
+					while dash_y < r:
+						draw_line(c + Vector2(0.0, dash_y), c + Vector2(0.0, minf(dash_y + 3.0, r)), col, 2.0)
+						dash_y += 5.0
+				else:
+					var dash_x := -r
+					while dash_x < r:
+						draw_line(c + Vector2(dash_x, 0.0), c + Vector2(minf(dash_x + 3.0, r), 0.0), col, 2.0)
+						dash_x += 5.0
+				var flip_dir := Vector2.RIGHT if flip_vertical_axis else Vector2.DOWN
+				var flip_side := Vector2(-flip_dir.y, flip_dir.x)
+				draw_line(c - flip_dir * r * 0.9, c + flip_dir * r * 0.9, col, 2.0)
+				for end_dir: Vector2 in [flip_dir, -flip_dir]:
+					var end_tip := c + end_dir * r * 0.9
+					draw_line(end_tip, end_tip - end_dir * 6.0 + flip_side * 4.0, col, 2.0)
+					draw_line(end_tip, end_tip - end_dir * 6.0 - flip_side * 4.0, col, 2.0)
+			ToolButton.Glyph.FLIP_MENU:
+				# Two double-headed arrows (horizontal + vertical) crossing at center -- "pick a flip
+				# axis" (2 options, not 4 like MIRROR_SHAPE_MENU's compass), each arrowed on BOTH ends
+				# to read as "flip" (symmetric) rather than MIRROR_SHAPE_MENU's single-headed "which
+				# side wins" arrows. Icon for the Flip Shape trigger button that opens
+				# DirectionPickerPopup.
+				for d: Vector2 in [Vector2.RIGHT, Vector2.DOWN]:
+					var side := Vector2(-d.y, d.x)
+					draw_line(c - d * r * 0.9, c + d * r * 0.9, col, 2.0)
+					for end_dir: Vector2 in [d, -d]:
+						var end_tip := c + end_dir * r * 0.9
+						draw_line(end_tip, end_tip - end_dir * 5.0 + side * 3.5, col, 2.0)
+						draw_line(end_tip, end_tip - end_dir * 5.0 - side * 3.5, col, 2.0)
 
 		var font := get_theme_default_font()
 		if font != null:

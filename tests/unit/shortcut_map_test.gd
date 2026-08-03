@@ -14,6 +14,7 @@ const _MOUSE_ONLY: Array[StringName] = [
 	ShortcutActions.TOOL_REFERENCE, ShortcutActions.TOOL_MIRROR_REGION,
 	ShortcutActions.MIRROR_SHAPE_LEFT_TO_RIGHT, ShortcutActions.MIRROR_SHAPE_RIGHT_TO_LEFT,
 	ShortcutActions.MIRROR_SHAPE_TOP_TO_BOTTOM, ShortcutActions.MIRROR_SHAPE_BOTTOM_TO_TOP,
+	ShortcutActions.FLIP_SHAPE_HORIZONTAL, ShortcutActions.FLIP_SHAPE_VERTICAL,
 	ShortcutActions.MIRROR_CURVE_LEFT_TO_RIGHT, ShortcutActions.MIRROR_CURVE_RIGHT_TO_LEFT,
 	ShortcutActions.MIRROR_CURVE_TOP_TO_BOTTOM, ShortcutActions.MIRROR_CURVE_BOTTOM_TO_TOP,
 	ShortcutActions.TOOL_DUP_SCALE, ShortcutActions.TOOL_DUP_SCALE_FREE,

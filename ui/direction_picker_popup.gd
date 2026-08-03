@@ -1,11 +1,12 @@
 class_name DirectionPickerPopup
 extends PopupPanel
-## Small floating panel listing TopologyOps.MirrorShapeDir's 4 directions as icon buttons -- backs
-## both the Mirror Shape and Copy Curve toolbar trigger buttons (ToolBar owns one button per
-## family; this is where the actual direction gets picked). `setup()` configures which glyph
-## family + tooltips to use, called once after `.new()`; `open_near` (same idiom as
-## TileGridScalePopup.open_near) can be called repeatedly. Picking a direction emits dir_chosen and
-## closes; clicking outside just closes (no signal).
+## Small floating panel listing a set of directions as icon buttons -- backs the Mirror Shape,
+## Copy Curve, AND Flip Shape toolbar trigger buttons (ToolBar owns one button per family; this is
+## where the actual direction gets picked). `setup()` configures which glyph family + tooltips +
+## direction set to use, called once after `.new()`; defaults to all 4 TopologyOps.MirrorShapeDir
+## values (Mirror Shape/Copy Curve), but Flip Shape passes its own 2-entry TopologyOps.FlipDir set.
+## `open_near` (same idiom as TileGridScalePopup.open_near) can be called repeatedly. Picking a
+## direction emits dir_chosen and closes; clicking outside just closes (no signal).
 
 signal dir_chosen(dir: int)
 
@@ -27,11 +28,12 @@ func _ready() -> void:
 	add_child(_hb)
 
 
-## Builds the 4 direction buttons -- call once, right after `.new()`. `glyph` is the per-direction
-## ToolButton glyph to draw (Glyph.MIRROR_SHAPE or Glyph.MIRROR_CURVE); `tooltips` keyed by
-## TopologyOps.MirrorShapeDir.
-func setup(glyph: int, tooltips: Dictionary[int, String]) -> void:
-	for dir in DIRS:
+## Builds one direction button per entry in `dirs` (default: all 4 TopologyOps.MirrorShapeDir
+## values) -- call once, right after `.new()`. `glyph` is the per-direction ToolButton glyph to
+## draw (Glyph.MIRROR_SHAPE/MIRROR_CURVE/FLIP); `tooltips` keyed by the same int space as `dirs`
+## (a TopologyOps.MirrorShapeDir or TopologyOps.FlipDir value, both plain ints).
+func setup(glyph: int, tooltips: Dictionary[int, String], dirs: Array[int] = DIRS) -> void:
+	for dir in dirs:
 		var b := ToolButton.new()
 		b.setup(glyph, "", PackedStringArray(), tooltips.get(dir, ""))
 		b.set_mirror_dir(dir)

@@ -130,6 +130,28 @@ func test_mirror_shape_trigger_press_emits_menu_requested_with_global_rect() -> 
 	assert_eq(got[0], tb._mirror_shape_trigger_btn.get_global_rect())
 
 
+## set_flip_shape_enabled mirrors set_mirror_shape_enabled's single-button idiom exactly.
+func test_set_flip_shape_enabled_toggles_trigger_button() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	tb.set_flip_shape_enabled(false)
+	assert_true(tb._flip_shape_trigger_btn.disabled)
+	tb.set_flip_shape_enabled(true)
+	assert_false(tb._flip_shape_trigger_btn.disabled)
+
+
+## Pressing the Flip Shape trigger emits flip_shape_menu_requested with the button's own global
+## rect, so the shell can position DirectionPickerPopup next to it.
+func test_flip_shape_trigger_press_emits_menu_requested_with_global_rect() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	var got: Array[Rect2] = []
+	tb.flip_shape_menu_requested.connect(func(r: Rect2) -> void: got.append(r))
+	tb._flip_shape_trigger_btn.pressed.emit()
+	assert_eq(got.size(), 1)
+	assert_eq(got[0], tb._flip_shape_trigger_btn.get_global_rect())
+
+
 ## set_mirror_curve_enabled mirrors set_mirror_shape_enabled's single-button idiom exactly.
 func test_set_mirror_curve_enabled_toggles_trigger_button() -> void:
 	var tb := ToolBar.new()

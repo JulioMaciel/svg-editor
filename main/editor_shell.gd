@@ -119,6 +119,7 @@ var _atlas_export: AtlasExportCoordinator  # owns the Atlas Export batch pipelin
 var _color_popup: ColorEditPopup
 var _tile_grid_popup: TileGridScalePopup
 var _mirror_shape_popup: DirectionPickerPopup  # opened by the toolbar's single Mirror Shape trigger button
+var _flip_shape_popup: DirectionPickerPopup  # opened by the toolbar's single Flip Shape trigger button
 var _mirror_curve_popup: DirectionPickerPopup  # opened by the toolbar's single Copy Curve trigger button
 var _shape_picker_popup: ShapePickerPopup  # opened by right-clicking the toolbar's Add Square button
 var _arrange_menu: PopupMenu  # right-click Bring to Front/Forward/Send Backward/to Back on a Face/Shape-mode hit
@@ -341,6 +342,15 @@ func _build_ui() -> void:
 	_mirror_shape_popup.setup(ToolButton.Glyph.MIRROR_SHAPE, mirror_shape_tips)
 	_mirror_shape_popup.dir_chosen.connect(_on_mirror_shape_requested)
 
+	_flip_shape_popup = DirectionPickerPopup.new()
+	add_child(_flip_shape_popup)
+	var flip_shape_tips: Dictionary[int, String] = {
+		TopologyOps.FlipDir.HORIZONTAL: "Flip Horizontal · mirrors the selection's vertex positions and curve bows left-right about its own bounding-box center, in place",
+		TopologyOps.FlipDir.VERTICAL: "Flip Vertical · mirrors the selection's vertex positions and curve bows top-bottom about its own bounding-box center, in place",
+	}
+	_flip_shape_popup.setup(ToolButton.Glyph.FLIP, flip_shape_tips, [TopologyOps.FlipDir.HORIZONTAL, TopologyOps.FlipDir.VERTICAL])
+	_flip_shape_popup.dir_chosen.connect(_on_flip_shape_requested)
+
 	_mirror_curve_popup = DirectionPickerPopup.new()
 	add_child(_mirror_curve_popup)
 	var mirror_curve_tips: Dictionary[int, String] = {
@@ -389,6 +399,7 @@ func _build_ui() -> void:
 	_toolbar.center_view_pressed.connect(_on_center_view_pressed)
 	_toolbar.grid_scale_requested.connect(_on_grid_scale_requested)
 	_toolbar.mirror_shape_menu_requested.connect(_open_mirror_shape_popup)
+	_toolbar.flip_shape_menu_requested.connect(_open_flip_shape_popup)
 	_toolbar.mirror_curve_menu_requested.connect(_open_mirror_curve_popup)
 	_toolbar.add_shape_menu_requested.connect(_open_shape_picker_popup)
 	_toolbar.make_shape_requested.connect(_on_make_shape_requested)
@@ -969,6 +980,7 @@ func _refresh_for_document() -> void:
 	_update_title()
 	_toolbar.set_grid_scale_down_enabled(TopologyOps.can_scale_grid_down(_doc))
 	_refresh_mirror_shape_enabled()
+	_refresh_flip_shape_enabled()
 	_refresh_mirror_curve_enabled()
 	_refresh_make_shape_enabled()
 	var bounds := ExportBounds.compute(_doc)
@@ -1136,6 +1148,8 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.MIRROR_SHAPE_RIGHT_TO_LEFT] = func() -> void: _on_mirror_shape_requested(TopologyOps.MirrorShapeDir.RIGHT_TO_LEFT)
 	d[ShortcutActions.MIRROR_SHAPE_TOP_TO_BOTTOM] = func() -> void: _on_mirror_shape_requested(TopologyOps.MirrorShapeDir.TOP_TO_BOTTOM)
 	d[ShortcutActions.MIRROR_SHAPE_BOTTOM_TO_TOP] = func() -> void: _on_mirror_shape_requested(TopologyOps.MirrorShapeDir.BOTTOM_TO_TOP)
+	d[ShortcutActions.FLIP_SHAPE_HORIZONTAL] = func() -> void: _on_flip_shape_requested(TopologyOps.FlipDir.HORIZONTAL)
+	d[ShortcutActions.FLIP_SHAPE_VERTICAL] = func() -> void: _on_flip_shape_requested(TopologyOps.FlipDir.VERTICAL)
 	d[ShortcutActions.MIRROR_CURVE_LEFT_TO_RIGHT] = func() -> void: _on_mirror_edge_curves_requested(TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT)
 	d[ShortcutActions.MIRROR_CURVE_RIGHT_TO_LEFT] = func() -> void: _on_mirror_edge_curves_requested(TopologyOps.MirrorShapeDir.RIGHT_TO_LEFT)
 	d[ShortcutActions.MIRROR_CURVE_TOP_TO_BOTTOM] = func() -> void: _on_mirror_edge_curves_requested(TopologyOps.MirrorShapeDir.TOP_TO_BOTTOM)
@@ -1293,11 +1307,38 @@ func _refresh_mirror_shape_enabled() -> void:
 	_toolbar.set_mirror_shape_enabled(_mirror_shape_mode_active() and not _selection.is_empty())
 
 
+## Shape or Face mode + a non-empty selection -- shared by Mirror Shape (above) and Flip Shape
+## (below), whose gating predicate is identical (unlike Copy Curve's, which genuinely differs:
+## Edge/Curve mode + 2+ edges).
 func _mirror_shape_mode_active() -> bool:
 	if _tools.active_id() != ToolController.Id.EDIT:
 		return false
 	var mode := _tools.edit_mode()
 	return mode == EditTool.Mode.SHAPE or mode == EditTool.Mode.FACE
+
+
+## Called for whichever direction the user picks in the Flip Shape popup (DirectionPickerPopup,
+## opened by the toolbar's single trigger button) or via its 2 individual keyboard shortcuts --
+## only meaningful in Shape or Face mode with something selected, same gating as Mirror Shape (see
+## _mirror_shape_mode_active, shared by both). Unlike _on_mirror_shape_requested, flip_shape never
+## creates or destroys an id (every touched vertex/edge/face just moves/updates in place), so
+## there's no result selection to reconcile afterward -- _selection already still points at the
+## same ids.
+func _on_flip_shape_requested(axis: int) -> void:
+	if not _mirror_shape_mode_active():
+		return
+	var target := TopologyOps.selection_target(_doc, _selection)
+	if target.is_empty():
+		return
+	_ctx.begin_change()
+	TopologyOps.flip_shape(_doc, target, axis)
+	_ctx.end_change()
+
+
+## Shape or Face mode + a non-empty selection is the only state the Flip Shape trigger button does
+## anything in -- same predicate/call-site list as Mirror Shape's own _refresh_mirror_shape_enabled.
+func _refresh_flip_shape_enabled() -> void:
+	_toolbar.set_flip_shape_enabled(_mirror_shape_mode_active() and not _selection.is_empty())
 
 
 ## Called for whichever direction the user picks in the Copy Curve popup (opened by the toolbar's
@@ -1508,6 +1549,7 @@ func _on_view_changed() -> void:
 func _on_selection_changed() -> void:
 	_status.set_selection_count(_selection.count())
 	_refresh_mirror_shape_enabled()
+	_refresh_flip_shape_enabled()
 	_refresh_mirror_curve_enabled()
 	_refresh_make_shape_enabled()
 	_queue_layers_refresh()
@@ -1537,6 +1579,12 @@ func _open_tile_grid_popup(global_rect: Rect2) -> void:
 ## picking a direction there calls _on_mirror_shape_requested via the popup's dir_chosen connection.
 func _open_mirror_shape_popup(global_rect: Rect2) -> void:
 	_mirror_shape_popup.open_near(global_rect)
+
+
+## Click on the toolbar's single Flip Shape trigger button: pop the 2-direction picker below it --
+## picking a direction there calls _on_flip_shape_requested via the popup's dir_chosen connection.
+func _open_flip_shape_popup(global_rect: Rect2) -> void:
+	_flip_shape_popup.open_near(global_rect)
 
 
 ## Click on the toolbar's single Copy Curve trigger button: pop the 4-direction picker below it --
@@ -2107,6 +2155,7 @@ func _refresh_tool_ui() -> void:
 	# .deactivate() -> _exit_crop()) -- keep the panel's Move/Crop toggles in sync either way.
 	_sync_reference_toggles()
 	_refresh_mirror_shape_enabled()
+	_refresh_flip_shape_enabled()
 	_refresh_mirror_curve_enabled()
 	_refresh_make_shape_enabled()
 
@@ -2432,6 +2481,7 @@ func _after_model_change(reapply_mirror: bool = true) -> void:
 	_update_title()
 	_toolbar.set_grid_scale_down_enabled(TopologyOps.can_scale_grid_down(_doc))
 	_refresh_mirror_shape_enabled()
+	_refresh_flip_shape_enabled()
 	_refresh_mirror_curve_enabled()
 	_refresh_make_shape_enabled()
 	_request_preview()

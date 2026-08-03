@@ -5,6 +5,33 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-03 — Flip Shape: new toolbar button, in-place H/V flip of a Shape/Face-mode selection
+
+New third member of the Mirror Shape/Copy Curve trigger+popup family: `Btn`-less momentary
+`ToolButton` (`_flip_shape_trigger_btn`, `ToolBar`) opening a `DirectionPickerPopup` — but unlike
+those two, Flip Shape never creates or destroys an id. `TopologyOps.flip_shape(doc, target, axis)`
+(`FlipDir { HORIZONTAL, VERTICAL }`, only 2 values — a flip has no "which side wins", every vertex
+moves) reflects every vertex in `target` in place about the selection's own bbox center (same
+exact-integer-safe `axis2 = min+max` doubling trick `mirror_shape` uses, no `/2`), mirrors each
+curved edge's `cp1`/`cp2` via the existing `_mirror_offset` helper, and reverses each affected
+face's `loop` (a reflection inverts winding — nothing currently reads winding directly, but every
+other whole-shape reflection in this codebase treats "stays canonically wound" as an invariant, so
+this stays consistent rather than being the one silent exception). `FaceGradient` axes are
+deliberately left untouched, same as plain vertex-dragging already leaves them.
+
+Reuses `editor_shell._mirror_shape_mode_active()` verbatim for gating (Shape/Face mode +
+non-empty selection — confirmed identical to Mirror Shape's own predicate, unlike Copy Curve's
+genuinely-different Edge/Curve-mode one, so no duplicate predicate was added).
+`DirectionPickerPopup.setup()` gained an optional `dirs: Array[int] = DIRS` param so its 4-button
+default (Mirror Shape/Copy Curve) and Flip Shape's own 2-button set share the same class with zero
+changes to the existing callers. Two new glyphs (`Glyph.FLIP`/`FLIP_MENU`) draw double-headed
+arrows (both ends arrowed) instead of Mirror Shape's single-headed "which side wins" arrow, to read
+as symmetric. New `ShortcutActions.FLIP_SHAPE_HORIZONTAL`/`FLIP_SHAPE_VERTICAL`, category "Tools",
+empty defaults (mouse-only, matching Mirror Shape's own 4 directional actions). No
+`AssetDocument.FORMAT_VERSION` bump — no new persisted fields.
+
+---
+
 ## 2026-08-03 — Add tool: Triangle/Diamond/Hexagon/Octagon move from toolbar buttons to a right-click popup off Add Square
 
 Partial reversal of the 2026-07-26 "5 dedicated Add-shape buttons" redesign, same crowding

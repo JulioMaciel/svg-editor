@@ -1539,6 +1539,14 @@ static func _insert_into_loop(f: FaceData, a: int, b: int, v: int) -> void:
 enum MirrorShapeDir { LEFT_TO_RIGHT, RIGHT_TO_LEFT, TOP_TO_BOTTOM, BOTTOM_TO_TOP }
 
 
+## Which axis a Shape-mode selection flips across, in place, about its own bounding-box center --
+## see `flip_shape`. Distinct from `MirrorShapeDir`: a flip has no "which side wins" (every vertex
+## moves, not just one half), so there are only 2 values, not 4. HORIZONTAL reflects X (mirrors
+## left<->right, `axis_vertical=true` in `_mirror_offset`'s convention); VERTICAL reflects Y
+## (mirrors top<->bottom).
+enum FlipDir { HORIZONTAL, VERTICAL }
+
+
 ## Axis-aligned min/max over a set of vertex ids -- unlike `centroid_and_radius` (center +
 ## radius), `mirror_shape` needs the actual extent to derive its mirror axis from.
 static func _bbox(doc: AssetDocument, vertex_ids: Array) -> Dictionary:
@@ -1871,3 +1879,54 @@ static func _mirror_face_loop(doc: AssetDocument, fid: int, is_replace: Callable
 		_connect_styled(doc, kp, mkp, seam_end_style)
 	if mk1 != k1:
 		_connect_styled(doc, mk1, k1, seam_start_style)
+
+
+## Flips (mirrors in place) every vertex + curved-edge control offset in `target` about the
+## selection's OWN bounding-box center -- a true in-place reflection. Distinct from `mirror_shape`
+## (replaces one half with a mirrored copy of the other, creating new ids) and from live Mirror
+## mode's `mirror_across_axis` (regenerates a separate slave half) -- `flip_shape` never creates or
+## destroys a vertex/edge/face id, it only moves/updates the ones already in `target`. One shared
+## axis over the WHOLE selection (same "one bbox, not per-shape" convention `mirror_shape`/
+## `mirror_edge_curves` already use via `selection_target`) -- flipping several shapes at once
+## moves them as one rigid unit, not each one flipping about its own separate center. No-op if
+## `target` has fewer than 2 vertices, or a zero-width/height extent on the flipped axis (nothing
+## to flip against).
+## A reflection inverts a polygon's winding (CW<->CCW) -- each affected face's own loop is reversed
+## in place afterward, the same "loop reversed so winding flips" step `mirror_across_axis` already
+## performs on its own mirrored copies (nothing currently reads a face's winding directly -- fill,
+## export, and hand-drawn border inset all recompute signed area from the live loop instead of
+## assuming a direction -- but every other whole-shape reflection in this codebase treats "stays
+## canonically wound" as an invariant, so this keeps flip_shape consistent rather than the one
+## silent exception). A FaceGradient's axis (p0/p1) is deliberately left untouched, same as plain
+## vertex-dragging already leaves it -- see FaceGradient's own doc comment.
+static func flip_shape(doc: AssetDocument, target: Dictionary, axis: int) -> void:
+	var vertex_ids: Array = target.get("vertices", [])
+	if vertex_ids.size() < 2:
+		return
+	var axis_vertical := axis == FlipDir.HORIZONTAL
+	var bbox := _bbox(doc, vertex_ids)
+	var min_v: Vector2 = bbox["min"]
+	var max_v: Vector2 = bbox["max"]
+	var axis2 := (min_v.x + max_v.x) if axis_vertical else (min_v.y + max_v.y)
+	var extent := (max_v.x - min_v.x) if axis_vertical else (max_v.y - min_v.y)
+	if is_equal_approx(extent, 0.0):
+		return
+
+	for v in vertex_ids:
+		var vid := int(v)
+		var p := doc.vertices.get_pos(vid)
+		var np := Vector2(axis2 - p.x, p.y) if axis_vertical else Vector2(p.x, axis2 - p.y)
+		doc.vertices.set_pos(vid, np)
+
+	for e_id in target.get("edges", []):
+		var e := doc.edges.get_edge(int(e_id))
+		if e != null and e.is_curved():
+			e.cp1 = _mirror_offset(e.cp1, axis_vertical)
+			e.cp2 = _mirror_offset(e.cp2, axis_vertical)
+
+	for f_id in target.get("faces", []):
+		var f := doc.faces.get_face(int(f_id))
+		if f != null:
+			var reversed_loop := f.loop.duplicate()
+			reversed_loop.reverse()
+			f.loop = reversed_loop
