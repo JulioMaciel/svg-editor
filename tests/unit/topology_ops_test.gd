@@ -536,6 +536,28 @@ func test_insert_vertex_on_edge_splits_and_updates_loop() -> void:
 	assert_true((prev == a and nxt == b) or (prev == b and nxt == a))
 
 
+func test_insert_vertex_on_edge_at_endpoint_returns_existing_vertex() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLACK, 2)
+	var eid := doc.edges.ids()[0]
+	var e := doc.edges.get_edge(eid)
+	var a := e.a
+	var b := e.b
+	var vcount := doc.vertices.size()
+	var ecount := doc.edges.size()
+	var v_a := TopologyOps.insert_vertex_on_edge(doc, eid, Vector2i(doc.vertices.get_pos(a)))
+	assert_eq(v_a, a)
+	assert_eq(doc.vertices.size(), vcount)
+	assert_eq(doc.edges.size(), ecount)
+	assert_true(doc.edges.has(eid))
+	var v_b := TopologyOps.insert_vertex_on_edge(doc, eid, Vector2i(doc.vertices.get_pos(b)))
+	assert_eq(v_b, b)
+	assert_eq(doc.vertices.size(), vcount)
+	assert_eq(doc.edges.size(), ecount)
+	assert_true(doc.edges.has(eid))
+
+
 func test_dissolve_vertex_reverses_insert() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]

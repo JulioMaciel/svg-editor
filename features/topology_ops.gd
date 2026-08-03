@@ -642,6 +642,12 @@ static func insert_vertex_on_edge(doc: AssetDocument, edge_id: int, cell: Vector
 		return -1
 	var a := e.a
 	var b := e.b
+	# `cell` coinciding with an endpoint (e.g. a near-miss click that still rounds to that vertex's
+	# own grid cell) must not spawn a coincident duplicate vertex — just hand back the existing one.
+	if doc.vertices.get_pos(a) == Vector2(cell):
+		return a
+	if doc.vertices.get_pos(b) == Vector2(cell):
+		return b
 	var layer := e.layer
 	var stroke := e.stroke
 	var width := e.width
