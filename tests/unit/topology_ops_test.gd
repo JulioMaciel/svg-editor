@@ -1232,6 +1232,27 @@ func test_preview_scaled_geometry_inset_shrinks_square_by_distance() -> void:
 		assert_lt(pts[i].distance_to(expect[i]), 0.01)
 
 
+## The face polygon preview_scaled_geometry returns must already bow along a curved boundary side —
+## not just the final commit — so the live ghost matches what gets written on confirm.
+func test_preview_scaled_geometry_bows_curved_face_boundary() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLACK, 2)
+	var eid: int = TopologyOps.boundary_edge_ids(doc, fid)[0]
+	var e := doc.edges.get_edge(eid)
+	e.curve = EdgeData.CurveKind.QUAD
+	e.cp1 = Vector2(0.0, -1.0)
+	doc.curved_faces = true
+	var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
+	var cr := TopologyOps.centroid_and_radius(doc, comp["vertices"])
+	var geo := TopologyOps.preview_scaled_geometry(doc, comp, cr["center"], cr["radius"], 1.0, TopologyOps.ScaleMode.UNIFORM)
+	var faces: Array = geo["faces"]
+	assert_size(faces, 1)
+	var pts: PackedVector2Array = faces[0]
+	# A flat 4-corner loop would stay 4 points; the curved side must sample extra in-between points.
+	assert_gt(pts.size(), 4)
+
+
 ## Snap (rounds every new vertex to the grid) and Free (no rounding at all -- exact fractional
 ## position) diverge whenever the scaled position itself isn't already an integer -- every number
 ## below is an exact binary fraction (halves/quarters), so there's no floating-point ambiguity in

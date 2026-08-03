@@ -292,7 +292,10 @@ static func _scaled_positions(doc: AssetDocument, target: Dictionary, center: Ve
 ## loop, plus one polyline per target edge NOT already covered by one of those face outlines (so a
 ## face's own boundary edge isn't drawn twice). Snap mode's points are rounded to the same integer
 ## grid the commit will actually land on (see `_snap_positions`); Free mode's are left fractional —
-## either way the preview matches the commit exactly.
+## either way the preview matches the commit exactly. A face's loop is walked edge-by-edge and
+## curve-sampled (scaled `cp1`/`cp2`, same as `commit_duplicate_scaled`) when `doc.curved_faces` is
+## on, mirroring `CanvasView._curved_face_points` — straight loop points otherwise — so a curved
+## boundary bows in the live preview instead of only appearing once committed.
 static func preview_scaled_geometry(doc: AssetDocument, target: Dictionary, center: Vector2, radius: float,
 		shrink: float, mode: int, free_placement: bool = false) -> Dictionary:
 	var positions := _scaled_positions(doc, target, center, radius, shrink, mode)
@@ -306,11 +309,7 @@ static func preview_scaled_geometry(doc: AssetDocument, target: Dictionary, cent
 		var f := doc.faces.get_face(fid)
 		if f == null:
 			continue
-		var pts := PackedVector2Array()
-		for v in f.loop:
-			var p: Vector2 = snapped[int(v)]
-			pts.append(p)
-		out_faces.append(pts)
+		out_faces.append(_scaled_face_points(doc, f, snapped, factor))
 		for eid in boundary_edge_ids(doc, fid):
 			covered[eid] = true
 	var out_edges: Array[PackedVector2Array] = []
@@ -333,6 +332,56 @@ static func preview_scaled_geometry(doc: AssetDocument, target: Dictionary, cent
 		else:
 			out_edges.append(PackedVector2Array([pa, pb]))
 	return {"faces": out_faces, "edges": out_edges}
+
+
+## Face `f`'s scaled/snapped boundary as a closed-but-not-duplicated point list — straight loop
+## points when `doc.curved_faces` is off, otherwise walks each side via `_scaled_edge_segment` and
+## concatenates (consecutive sides share their joining vertex, so each side after the first skips
+## its own first point), same idiom as `FaceBoundarySampler._face_polygon`/`CanvasView
+## ._curved_face_points` but reading `snapped` preview positions instead of live doc ones.
+static func _scaled_face_points(doc: AssetDocument, f: FaceData, snapped: Dictionary, factor: float) -> PackedVector2Array:
+	if not doc.curved_faces:
+		var straight := PackedVector2Array()
+		for v in f.loop:
+			straight.append(snapped[int(v)])
+		return straight
+	var pts := PackedVector2Array()
+	var n := f.loop.size()
+	for i in n:
+		var va := int(f.loop[i])
+		var vb := int(f.loop[(i + 1) % n])
+		var seg := _scaled_edge_segment(doc, va, vb, snapped, factor)
+		for j in seg.size():
+			if i > 0 and j == 0:
+				continue
+			pts.append(seg[j])
+	if pts.size() > 1 and pts[0] == pts[pts.size() - 1]:
+		pts.resize(pts.size() - 1)
+	return pts
+
+
+## One boundary side's scaled/snapped sample, `va`->`vb` order (straight chord if there's no
+## matching edge, or it isn't curved). Curve control offsets are scaled by `factor` exactly like
+## `commit_duplicate_scaled` writes them, so the preview curve matches what gets committed.
+static func _scaled_edge_segment(doc: AssetDocument, va: int, vb: int, snapped: Dictionary, factor: float) -> PackedVector2Array:
+	var pa: Vector2 = snapped[va]
+	var pb: Vector2 = snapped[vb]
+	var eid := doc.edges.find_between(va, vb)
+	if eid == -1:
+		return PackedVector2Array([pa, pb])
+	var e := doc.edges.get_edge(eid)
+	if not e.is_curved():
+		return PackedVector2Array([pa, pb])
+	var e_pa: Vector2 = snapped[e.a]
+	var e_pb: Vector2 = snapped[e.b]
+	var tmp := EdgeData.new()
+	tmp.curve = e.curve
+	tmp.cp1 = e.cp1 * factor
+	tmp.cp2 = e.cp2 * factor
+	var seg := tmp.sample(e_pa, e_pb, 24)
+	if va != e.a:
+		seg.reverse()
+	return seg
 
 
 ## `positions` (Vector2, grid-space, fractional) -> the positions the commit will actually write.
