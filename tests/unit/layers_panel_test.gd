@@ -420,6 +420,28 @@ func test_chevron_click_again_collapses() -> void:
 	assert_eq(panel._list.get_child_count(), 1)
 
 
+## Regression: a layer auto-expanded because it owns a canvas-selected shape used to snap back open
+## on every subsequent refresh (even one carrying the exact same, unchanged selection), since the
+## old code force-set `_expanded[layer_id] = true` unconditionally whenever any shape in it was
+## selected -- collapsing it via the chevron never stuck as long as the selection stayed put.
+func test_chevron_collapse_sticks_while_same_canvas_selection_persists() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED, Color.BLACK, 2)
+	panel.refresh(doc, id, [fid], [], [])
+	assert_eq(panel._list.get_child_count(), 2)  # auto-expanded to reveal the selected shape row
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))  # manually collapse it
+	await _await_frames(1)
+	assert_eq(panel._list.get_child_count(), 1, "right after chevron click")
+	panel.refresh(doc, id, [fid], [], [])  # editor_shell re-refreshing with the SAME selection
+	await _await_frames(1)
+	assert_eq(panel._list.get_child_count(), 1, "after re-refresh with same selection")  # must stay collapsed, not snap back open
+
+
 func test_refresh_auto_expands_layer_and_activates_row_for_canvas_selected_face() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)

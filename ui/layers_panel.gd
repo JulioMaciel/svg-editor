@@ -102,6 +102,21 @@ var _ctx_pos: Vector2
 var _doc: AssetDocument
 var _expanded: Dictionary = {}  # layer id -> true, in-memory only, not persisted
 var _group_expanded: Dictionary = {}  # group id -> true, in-memory only, not persisted
+## Layer/group ids force-expanded because a selection currently lands inside them -- tracked
+## separately from `_expanded`/`_group_expanded` so that force only fires once per "selection enters
+## this layer/group" transition, letting a user's own chevron collapse afterward stick even while
+## that same selection is still active. Cleared the moment the selection leaves, so the next time
+## selection lands there it auto-expands again.
+var _auto_expanded_layers: Dictionary = {}
+var _auto_expanded_groups: Dictionary = {}
+## Last real canvas-selection arrays `refresh()` was called with -- purely-local UI actions
+## (chevron toggle, row multi-select) call `refresh(_doc, _active_id)` with no selection args of
+## their own; reusing these instead of silently defaulting to "nothing selected" keeps
+## `_auto_expanded_layers`/`_auto_expanded_groups` (and the row highlight logic) consistent with
+## the real selection across a purely-local refresh.
+var _last_sel_faces: Array[int] = []
+var _last_sel_edges: Array[int] = []
+var _last_sel_verts: Array[int] = []
 var _selected_shape_keys: Dictionary = {}  # "layer:kind:seed" -> {"layer_id","kind","seed_id"}, this panel's own persistent multi-select
 var _selected_group_ids: Dictionary = {}  # group_id -> {"layer_id","seed_ids"}, same role as _selected_shape_keys for Group rows
 var _selected_layer_ids: Dictionary = {}  # layer_id -> true; ONLY meaningful for a childless layer (nothing to expand a selection into)
@@ -153,6 +168,9 @@ func _ready() -> void:
 func refresh(doc: AssetDocument, active_id: int, selected_faces: Array[int] = [], selected_edges: Array[int] = [], selected_vertices: Array[int] = []) -> void:
 	_doc = doc
 	_active_id = active_id
+	_last_sel_faces = selected_faces
+	_last_sel_edges = selected_edges
+	_last_sel_verts = selected_vertices
 	var sel_faces: Dictionary = {}
 	for f in selected_faces:
 		sel_faces[f] = true
@@ -175,13 +193,22 @@ func refresh(doc: AssetDocument, active_id: int, selected_faces: Array[int] = []
 		var has_selected_shape := false
 		for shape in shapes:
 			if int(shape["kind"]) == TopologyOps.SHAPE_KIND_GROUP:
+				var group_id: int = int(shape["seed_id"])
 				if _group_shape_selected(layer_id, shape, sel_faces, sel_edges, sel_verts):
 					has_selected_shape = true
-					_group_expanded[int(shape["seed_id"])] = true
+					if not _auto_expanded_groups.get(group_id, false):
+						_group_expanded[group_id] = true
+					_auto_expanded_groups[group_id] = true
+				else:
+					_auto_expanded_groups.erase(group_id)
 			elif _shape_selected(layer_id, shape, sel_faces, sel_edges, sel_verts):
 				has_selected_shape = true
 		if has_selected_shape:
-			_expanded[layer_id] = true
+			if not _auto_expanded_layers.get(layer_id, false):
+				_expanded[layer_id] = true
+			_auto_expanded_layers[layer_id] = true
+		else:
+			_auto_expanded_layers.erase(layer_id)
 		var expanded: bool = _expanded.get(layer_id, false)
 		var layer_selected := (not shapes.is_empty() and _all_children_selected_from(layer_id, shapes)) \
 			or (shapes.is_empty() and _selected_layer_ids.has(layer_id))
@@ -383,7 +410,7 @@ func _on_layer_row_selected(layer_id: int) -> void:
 	else:
 		_select_layer_children(layer_id, shapes)
 	_emit_panel_selection()
-	refresh(_doc, _active_id)
+	refresh(_doc, _active_id, _last_sel_faces, _last_sel_edges, _last_sel_verts)
 
 
 ## Ctrl/shift-click on a layer row: toggles the whole layer in/out of the multi-select (every
@@ -401,7 +428,7 @@ func _on_layer_row_multi_toggle(layer_id: int) -> void:
 	else:
 		_select_layer_children(layer_id, shapes)
 	_emit_panel_selection()
-	refresh(_doc, _active_id)
+	refresh(_doc, _active_id, _last_sel_faces, _last_sel_edges, _last_sel_verts)
 
 
 ## Plain click on a shape row: replaces the whole multi-select with just this one shape.
@@ -412,7 +439,7 @@ func _on_shape_row_selected(layer_id: int, kind: int, seed_id: int) -> void:
 	_selected_shape_keys[_shape_key(layer_id, kind, seed_id)] = {"layer_id": layer_id, "kind": kind, "seed_id": seed_id}
 	shape_select_requested.emit(layer_id, kind, seed_id)
 	_emit_panel_selection()
-	refresh(_doc, _active_id)
+	refresh(_doc, _active_id, _last_sel_faces, _last_sel_edges, _last_sel_verts)
 
 
 func _on_shape_multi_toggle(layer_id: int, kind: int, seed_id: int) -> void:
@@ -422,7 +449,7 @@ func _on_shape_multi_toggle(layer_id: int, kind: int, seed_id: int) -> void:
 	else:
 		_selected_shape_keys[key] = {"layer_id": layer_id, "kind": kind, "seed_id": seed_id}
 	_emit_panel_selection()
-	refresh(_doc, _active_id)
+	refresh(_doc, _active_id, _last_sel_faces, _last_sel_edges, _last_sel_verts)
 
 
 ## Plain click on a Group row: replaces the whole multi-select with just this Group.
@@ -433,7 +460,7 @@ func _on_group_row_selected(layer_id: int, group_id: int, member_seeds: Array[Di
 	_selected_group_ids[group_id] = {"layer_id": layer_id, "seed_ids": member_seeds}
 	group_select_requested.emit(layer_id, member_seeds)
 	_emit_panel_selection()
-	refresh(_doc, _active_id)
+	refresh(_doc, _active_id, _last_sel_faces, _last_sel_edges, _last_sel_verts)
 
 
 func _on_group_multi_toggle(layer_id: int, group_id: int, member_seeds: Array[Dictionary]) -> void:
@@ -442,7 +469,7 @@ func _on_group_multi_toggle(layer_id: int, group_id: int, member_seeds: Array[Di
 	else:
 		_selected_group_ids[group_id] = {"layer_id": layer_id, "seed_ids": member_seeds}
 	_emit_panel_selection()
-	refresh(_doc, _active_id)
+	refresh(_doc, _active_id, _last_sel_faces, _last_sel_edges, _last_sel_verts)
 
 
 ## Right-click on a shape row: if it isn't already part of the multi-select, right-clicking it
@@ -460,7 +487,7 @@ func _on_shape_context(layer_id: int, kind: int, seed_id: int, screen_pos: Vecto
 		_selected_layer_ids.clear()
 		_selected_shape_keys[key] = {"layer_id": layer_id, "kind": kind, "seed_id": seed_id}
 		_emit_panel_selection()
-		refresh(_doc, _active_id)
+		refresh(_doc, _active_id, _last_sel_faces, _last_sel_edges, _last_sel_verts)
 	if _selected_shape_keys.size() == 1:
 		_shape_popup_mode = _ShapePopupMode.DUPLICATE_SHAPE
 		_shape_popup.clear()
@@ -504,7 +531,7 @@ func _clear_panel_selection() -> void:
 	_selected_group_ids.clear()
 	_selected_layer_ids.clear()
 	_emit_panel_selection()
-	refresh(_doc, _active_id)
+	refresh(_doc, _active_id, _last_sel_faces, _last_sel_edges, _last_sel_verts)
 
 
 func _on_shape_popup_action(id: int) -> void:
@@ -550,7 +577,7 @@ func _toggle_expanded(layer_id: int) -> void:
 		_expanded.erase(layer_id)
 	else:
 		_expanded[layer_id] = true
-	refresh(_doc, _active_id)
+	refresh(_doc, _active_id, _last_sel_faces, _last_sel_edges, _last_sel_verts)
 
 
 func _toggle_group_expanded(group_id: int) -> void:
@@ -558,7 +585,7 @@ func _toggle_group_expanded(group_id: int) -> void:
 		_group_expanded.erase(group_id)
 	else:
 		_group_expanded[group_id] = true
-	refresh(_doc, _active_id)
+	refresh(_doc, _active_id, _last_sel_faces, _last_sel_edges, _last_sel_verts)
 
 
 ## Right-click on a row: builds the layer actions menu at `screen_pos`. Merge Down is disabled when
