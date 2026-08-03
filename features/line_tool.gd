@@ -56,8 +56,14 @@ func on_secondary(_cell: Vector2i) -> void:
 func _finish() -> void:
 	if _cells.size() >= 2:
 		ctx.begin_change()
-		TopologyOps.add_open_polyline(ctx.doc, _cells, ctx.active_layer, Color.BLACK, 1)
+		var ids := TopologyOps.add_open_polyline(ctx.doc, _cells, ctx.active_layer, Color.BLACK, 1)
 		ctx.end_change()
+		# Keep the freshly-drawn chain inside the Layers panel's edit-focus scope, if one is active --
+		# same reasoning as AddShapeTool: a stale focus snapshot has no way to know about ids that
+		# didn't exist before this line was drawn.
+		if ctx.canvas != null:
+			for v in ids:
+				ctx.canvas.add_edit_focus_vertex(int(v))
 		DebugLog.line("[line] open polyline (%d pts)" % _cells.size())
 	_cells.clear()
 	_refresh_preview()

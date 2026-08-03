@@ -47,6 +47,12 @@ func on_pressed(cell: Vector2i, _additive: bool) -> void:
 		ctx.roughness, ctx.bowing, ctx.sketch_passes,
 		ctx.dash_length, ctx.dash_gap, ctx.cap, ctx.join, ctx.line_count, ctx.line_gap)
 	ctx.end_change()
+	# Keep the freshly-dropped shape inside the Layers panel's edit-focus scope, if one is active --
+	# otherwise the hand-off to Vertex mode below can't actually grab its vertices (a stale focus
+	# snapshot from before this shape existed has no way to know it belongs in scope).
+	if ctx.canvas != null:
+		for v in ctx.doc.faces.get_face(fid).loop:
+			ctx.canvas.add_edit_focus_vertex(int(v))
 	DebugLog.line("[add] %s f%d at %d,%d" % [ShapeTypes.label(shape_type), fid, cell.x, cell.y])
 	shape_added.emit()  # the shell hands off to Vertex mode, whose deactivate() clears the preview
 

@@ -1500,6 +1500,32 @@ func test_mirror_shape_left_to_right_off_axis_boundary_adds_seam_edges() -> void
 	assert_size(TopologyOps.boundary_edge_ids(doc, fid), 8)   # fully closed, no gap at the seam
 
 
+## Regression cue for the Layers-panel edit-focus bug (editor_shell._on_mirror_shape_requested):
+## the replace side's vertices are brand-new ids a caller-side focus snapshot has no way to know
+## about, so `mirror_shape` must report every id the resulting shape ends up made of -- both the
+## kept-side originals and the new replace-side ids -- not leave the caller to guess.
+func test_mirror_shape_returns_every_resulting_vertex_id() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v_top := doc.vertices.add(Vector2i(4, 0))
+	var v_ur := doc.vertices.add(Vector2i(9, 4))     # replaced -- must not appear in the result
+	var v_lr := doc.vertices.add(Vector2i(9, 6))     # replaced -- must not appear in the result
+	var v_bottom := doc.vertices.add(Vector2i(4, 10))
+	var v_ll := doc.vertices.add(Vector2i(0, 7))
+	var v_ul := doc.vertices.add(Vector2i(0, 3))
+	var loop := PackedInt32Array([v_top, v_ur, v_lr, v_bottom, v_ll, v_ul])
+	for i in loop.size():
+		doc.edges.add(loop[i], loop[(i + 1) % loop.size()], layer, Color.BLACK, 1)
+	var fid := doc.faces.add(loop, layer, Color.RED)
+	var target := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
+	var result := TopologyOps.mirror_shape(doc, target, TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT)
+	assert_false(result.has(v_ur))
+	assert_false(result.has(v_lr))
+	assert_size(result, doc.faces.get_face(fid).loop.size())  # every current loop vertex accounted for
+	for v in doc.faces.get_face(fid).loop:
+		assert_true(result.has(int(v)))
+
+
 ## A loop whose class (keep/replace) alternates more than once around the axis (not star-shaped
 ## relative to it) is a degenerate case -- left completely untouched, same accepted-tradeoff
 ## spirit as `mirror_across_axis`'s own "straddling geometry is left untouched".

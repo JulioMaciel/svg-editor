@@ -1476,10 +1476,15 @@ static func _connect_styled(doc: AssetDocument, a: int, b: int, style: Dictionar
 ## math even for an odd extent); `dir` picks which axis and which half is authoritative ("kept")
 ## vs. replaced. No-op if `target` has fewer than 2 vertices, or a zero-width/height extent on
 ## the relevant axis (nothing to mirror against either way).
-static func mirror_shape(doc: AssetDocument, target: Dictionary, dir: int) -> void:
+## Returns every vertex id the resulting mirrored shape ends up made of (kept-side ids unchanged,
+## replace-side ids remapped to their new/reused mirror image) -- the caller's cue for which ids to
+## re-select and keep in Layers-panel edit-focus scope, same shape `commit_duplicate_scaled` returns
+## for the same reason (the replace side is a batch of brand-new ids a stale focus snapshot has no
+## way to know about otherwise).
+static func mirror_shape(doc: AssetDocument, target: Dictionary, dir: int) -> Array[int]:
 	var vertex_ids: Array = target.get("vertices", [])
 	if vertex_ids.size() < 2:
-		return
+		return []
 	var axis_vertical := dir == MirrorShapeDir.LEFT_TO_RIGHT or dir == MirrorShapeDir.RIGHT_TO_LEFT
 	var keep_low := dir == MirrorShapeDir.LEFT_TO_RIGHT or dir == MirrorShapeDir.TOP_TO_BOTTOM
 	var bbox := _bbox(doc, vertex_ids)
@@ -1488,7 +1493,7 @@ static func mirror_shape(doc: AssetDocument, target: Dictionary, dir: int) -> vo
 	var axis2 := (min_v.x + max_v.x) if axis_vertical else (min_v.y + max_v.y)
 	var extent := (max_v.x - min_v.x) if axis_vertical else (max_v.y - min_v.y)
 	if is_equal_approx(extent, 0.0):
-		return
+		return []
 
 	# KEEP (source, incl. exactly-on-axis) vs. REPLACE (target side) -- same formula shape as
 	# `_is_slave`, just against the selection's own bbox midline instead of a drawn region.
@@ -1570,6 +1575,21 @@ static func mirror_shape(doc: AssetDocument, target: Dictionary, dir: int) -> vo
 		var vid := int(v)
 		if is_replace.call(vid):
 			_prune_if_orphaned(doc, vid)
+
+	# `mir` maps a vid to its mirror partner (itself, if exactly on-axis) -- NOT vid's "final
+	# identity": a kept vertex keeps its own id AND can separately gain its partner spliced in
+	# alongside it as a seam vertex (see `_mirror_face_loop`'s off-axis-boundary case), so both need
+	# reporting, not just one or the other.
+	var result: Array[int] = []
+	for v in vertex_ids:
+		var vid := int(v)
+		if doc.vertices.has(vid) and not result.has(vid):
+			result.append(vid)
+		if mir.has(vid):
+			var partner: int = mir[vid]
+			if doc.vertices.has(partner) and not result.has(partner):
+				result.append(partner)
+	return result
 
 
 ## Rebuilds face `fid`'s own loop in place so its replace-side run of vertices becomes an exact

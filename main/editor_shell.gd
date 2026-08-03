@@ -1243,8 +1243,9 @@ func _on_mirror_shape_requested(dir: int) -> void:
 	if target.is_empty():
 		return
 	_ctx.begin_change()
-	TopologyOps.mirror_shape(_doc, target, dir)
+	var verts := TopologyOps.mirror_shape(_doc, target, dir)
 	_ctx.end_change()
+	_select_pasted({"vertices": verts})
 
 
 ## Shape or Face mode + a non-empty selection is the only state the 4 Mirror Shape buttons do
@@ -1523,16 +1524,7 @@ func _on_add_shape_type_changed(t: int) -> void:
 ## tool/mode (e.g. Shape or Face) was active before Dup+Scale was picked, so the user lands back
 ## where they were rather than always being dropped into Vertex mode.
 func _on_dup_scale_duplicated(ids: Dictionary) -> void:
-	_selection.clear()
-	var verts: Array = ids["vertices"]
-	for v in verts:
-		_selection.add(SelectionModel.Kind.VERTEX, int(v))
-	var edges: Array = ids["edges"]
-	for e in edges:
-		_selection.add(SelectionModel.Kind.EDGE, int(e))
-	var faces: Array = ids["faces"]
-	for f in faces:
-		_selection.add(SelectionModel.Kind.FACE, int(f))
+	_select_pasted(ids)
 	var return_btn := _dup_scale_return_btn
 	if return_btn == -1 or _is_dup_scale_btn(return_btn):
 		return_btn = ToolBar.Btn.VERTEX
@@ -1816,13 +1808,18 @@ func _paste() -> void:
 			_paste_reference()
 
 
-## Same {"vertices","edges","faces"} shape ClipboardOps.paste_selection and
-## TopologyOps.commit_duplicate_scaled both return — see _on_dup_scale_duplicated for the existing
-## precedent this mirrors.
+## Same {"vertices","edges","faces"} shape ClipboardOps.paste_selection, TopologyOps
+## .commit_duplicate_scaled, and TopologyOps.mirror_shape (vertices only) all return. Also extends
+## the Layers panel's edit-focus scope (CanvasView.add_edit_focus_vertex) with every new vertex --
+## a stale focus snapshot from before the op has no way to know about ids that didn't exist yet, so
+## without this the new geometry's handles vanish/become unpickable the instant the transient
+## selection set here stops covering them (see DEVLOG 2026-08-03, the edge-insert regression this
+## same bug class was first caught on).
 func _select_pasted(ids: Dictionary) -> void:
 	_selection.clear()
 	for v in ids.get("vertices", []):
 		_selection.add(SelectionModel.Kind.VERTEX, int(v))
+		_canvas.add_edit_focus_vertex(int(v))
 	for e in ids.get("edges", []):
 		_selection.add(SelectionModel.Kind.EDGE, int(e))
 	for f in ids.get("faces", []):

@@ -118,6 +118,30 @@ func test_deactivate_commits_in_progress_chain() -> void:
 	assert_eq(doc.edges.size(), 1)
 
 
+## Regression: drawing a new line while an unrelated shape is focused in the Layers panel used to
+## leave the new line's own vertices out of CanvasView's edit-focus scope entirely (a stale snapshot
+## from before this chain existed) -- unpickable from the moment it's drawn. Same bug class as
+## AddShapeTool's and EditTool's edge-insert fix.
+func test_finish_keeps_new_line_in_scope_when_another_shape_focused() -> void:
+	var s := _setup()
+	var line: LineTool = s["line"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	var layer := doc.layers.order()[0]
+	var other_fid := TopologyOps.add_default_shape(doc, Vector2i(20, 20), 4, layer, Color.RED, Color.BLACK, 2)
+	var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, other_fid)
+	var other_verts: Array[int] = []
+	for v in comp["vertices"]:
+		other_verts.append(int(v))
+	canvas.set_edit_focus(other_verts)  # as if the OTHER shape's row was clicked in the Layers panel
+	line.on_pressed(Vector2i(0, 0), false)
+	line.on_pressed(Vector2i(1, 0), false)
+	line.confirm()
+	for id in doc.vertices.ids():
+		if not other_verts.has(id):
+			assert_true(canvas.is_in_edit_scope(SelectionModel.Kind.VERTEX, id))  # the new line's own vertex
+
+
 ## New lines always start solid black, 1px, unlinked -- the tool's own fixed default, regardless of
 ## whatever the shared paint color / active border style currently is (per-segment/whole-line
 ## styling happens afterward via middle-click/shift+click, not at draw time).

@@ -135,6 +135,29 @@ func test_scroll_clamps_to_max_half() -> void:
 	assert_eq(ext[1], 32)  # 16 + 64, clamped to 32
 
 
+## Regression: dropping a new shape while an unrelated shape is focused in the Layers panel used to
+## leave the new shape's vertices out of CanvasView's edit-focus scope entirely (a stale snapshot
+## from before this shape existed) -- unpickable from the moment of creation, breaking the
+## hand-off-to-Vertex-mode-for-immediate-deforming this tool promises. See also LineTool's identical
+## fix and EditTool's edge-insert fix, same bug class.
+func test_press_keeps_new_shape_in_scope_when_another_shape_focused() -> void:
+	var s := _setup()
+	var add: AddShapeTool = s["add"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	var layer := doc.layers.order()[0]
+	var other_fid := TopologyOps.add_default_shape(doc, Vector2i(20, 20), 4, layer, Color.RED, Color.BLACK, 2)
+	var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, other_fid)
+	var other_verts: Array[int] = []
+	for v in comp["vertices"]:
+		other_verts.append(int(v))
+	canvas.set_edit_focus(other_verts)  # as if the OTHER shape's row was clicked in the Layers panel
+	add.on_pressed(Vector2i(8, 8), false)
+	for id in doc.vertices.ids():
+		if not other_verts.has(id):
+			assert_true(canvas.is_in_edit_scope(SelectionModel.Kind.VERTEX, id))  # the new shape's own vertex
+
+
 func test_deactivate_resets_half_to_default() -> void:
 	var s := _setup()
 	var add: AddShapeTool = s["add"]
