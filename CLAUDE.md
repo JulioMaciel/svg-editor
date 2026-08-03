@@ -345,15 +345,37 @@ the shared game-facing atlas by Atlas Export (`AtlasExportCoordinator`, the one 
   `editor_shell._BTN_TO_SHAPE` maps each button to its `ShapeTypes.Type`, `_on_toolbar` calls
   `AddShapeTool.set_shape_type` before activating, and `_add_btn_for_shape()` (parallel to
   `_gradient_btn_for_kind()`) resolves the reverse for `_current_btn()`. Each button has its own
-  rebindable `ShortcutActions.TOOL_ADD_SQUARE/TRIANGLE/DIAMOND/HEXAGON/OCTAGON` id (Square keeps the
-  old default key `A`; Triangle/Diamond/Hexagon/Octagon default to `W`/`Q`/`J`/`O` — otherwise-unused
-  bare keys, since every action needs a non-empty default per `shortcut_map_test
-  .test_defaults_present_for_every_action` — all freely rebindable via `SettingsDialog`'s Keyboard Shortcuts section).
+  rebindable `ShortcutActions.TOOL_ADD_SQUARE/TRIANGLE/DIAMOND/HEXAGON/OCTAGON` id — all freely
+  rebindable via `SettingsDialog`'s Keyboard Shortcuts section; see "Shortcuts can be fully
+  removed, mouse-only" below for current defaults (Square is the only one with a default key now).
   `AddShapeTool` stays a pure tool (no `Settings` access) — the shell persists the active shape
   (`SettingsKeys.EDITOR_ADD_SHAPE`) on `shape_type_changed`, same as before. `ShapePickerPopup` (the
   right-click shape picker) and the AA double-press cycle (`editor_shell._add_key`/`_last_a_ms`,
   `ShapeTypes.ORDER`/`next()`, `AddShapeTool.cycle_shape_type()`) are gone outright — superseded by
   the buttons themselves.
+- **Shortcuts can be fully removed, mouse-only (2026-08-03) — an action's default/rebound combo
+  list can legitimately be empty, not just ≥1.** Reverses the old invariant ("every action needs a
+  non-empty default", enforced by `shortcut_map_test.test_defaults_present_for_every_action`,
+  which the Add-tool-buttons bullet above used to cite). Two parts: (1) `ShortcutsSection`'s ✕
+  remove-key chip used to hide itself once only one combo was left (`if combos.size() > 1`); it now
+  always shows, so a row can go to zero keys — an empty row shows a dim "Unbound — mouse only"
+  label instead of chips. (2) A real persistence bug this surfaced: `ShortcutMap.load()` treated a
+  loaded-but-empty `PackedStringArray` the same as "no override saved" and silently fell back to
+  the compiled-in default — so fully unbinding an action didn't survive a restart. Fixed via a new
+  `Settings.has_key(section, key)` wrapper (`_config.has_section_key`), which `load()` now checks
+  instead of `stored.is_empty()`. `ShortcutActions.defaults()` itself was then updated (2026-08-03)
+  to match the user's own long-settled `[input]` overrides in `settings.cfg` — several tools that
+  are click-only in practice (Triangle/Diamond/Hexagon/Octagon add, Reference, Mirror Region, all 4
+  Mirror Shape directions, Duplicate & Scale both variants, tile-grid-guide toggle) now ship with
+  **no** default key at all; Square kept a key (`Q`, moved off `A`); nudge moved from arrow keys to
+  `WASD` (`A`/`D`/`W`/`S`, freed by unbinding Add-Square/Add-Triangle/the Mode-Shape `S` alias/
+  Duplicate-&-Scale respectively); Paint/Gradient-Linear/Gradient-Radial/Pattern/Change-Color
+  consolidated onto one `G`-family (`G`, `Ctrl+G`, `Shift+G`, `Alt+G`, `B`); View Center moved
+  `H`→`C` (freeing `H`); Curve-cycle-kind moved `C`→`0` (freeing `C` for View Center); Line tool
+  moved `L`→`E` (freed by dropping Edge-mode's `E` alias); Make-shape-from-selection moved
+  `Ctrl+Shift+F`→`Shift+D` (freed by unbinding Duplicate & Scale Free); Grid Scale Up/Down moved
+  from `[`/`]` to `F2`/`F1`. `tests/unit/shortcut_map_test.gd`'s defaults test now asserts a
+  specific allow-list of actions are empty rather than requiring every action non-empty.
 - **Project file = source of truth; SVG = export artifact.** `.svgart` (JSON) preserves exact topology + layers for lossless re-edit; `SvgExporter` writes flat `.svg`/curved `<path>` for game. `AssetDocument.FORMAT_VERSION` is 30 (30's `EdgeData` gained `group_id` and the document gained a `groups` (`GroupStore`) table — a Layers panel Group, a layer child holding multiple standalone lines, see Standing decisions "Line groups" and `.claude/docs/LINE_GROUPS.md`; an old file has neither key, falling back to ungrouped/no groups. 29's `FaceData`/`EdgeData` gained `hidden`/`name` — the Layers panel's shape rows got their own eye toggle (`TopologyOps.set_shape_hidden`) and rename (`TopologyOps.set_shape_name`); an old file has neither key, falling back to visible/unhidden + the auto "Shape N" label. 28's `vertex_elevated` was removed outright — half-cell snap's one-way doc-coordinate doubling was replaced by the bidirectional Grid Scale Up/Down buttons, see Standing decisions "Grid resolution scale"; an old file's `"vertex_elevated"` key is simply never read again, same treatment as v20/v22's removals. 27's vertex positions became float — `VertexStore`, `Vector2i` -> `Vector2` — for Duplicate & Scale's Free mode, see Standing decisions "Vertices stay integer grid coords, by convention"; old integer-valued JSON parses back identically, no migration code needed. 26's the Lighting feature — authoring-time directional lights baked into the exported atlas — was fully removed; the transient 25's `lights` (`LightStore`) field is gone from the document entirely, an old file's `"lights"` key is simply never read again, same treatment mirror_region's own removal got at v22. 24's `FaceData` gained an explicit `pattern_recipe` id-link
 (hand-painted texture fill, see Standing decisions "Hand-painted texture fill" — an old file has no
 `"pattern_recipe"` key so it falls back to -1/unlinked — 23's `FaceStore`/`EdgeStore` gained an explicit `"order"`

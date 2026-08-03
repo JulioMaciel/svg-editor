@@ -79,6 +79,9 @@ func _store_value(section: StringName, key: StringName, value: Variant) -> void:
 		push_warning("Settings: failed to save %s (err %d)" % [_config_path, err])
 	settings_changed.emit(section, key)
 
+func has_key(section: StringName, key: StringName) -> bool:
+	return _config.has_section_key(section, key)
+
 ## Drops a single key (used to clear one override, e.g. resetting a shortcut to its default).
 func erase_key(section: StringName, key: StringName) -> void:
 	if not _config.has_section_key(section, key):

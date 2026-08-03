@@ -78,9 +78,9 @@ func reset_all() -> void:
 func load() -> void:
 	_bindings = ShortcutActions.defaults()
 	for action in _bindings.keys():
-		var stored := Settings.get_string_array(SettingsKeys.SECTION_INPUT, action, PackedStringArray())
-		if stored.is_empty():
+		if not Settings.has_key(SettingsKeys.SECTION_INPUT, action):
 			continue
+		var stored := Settings.get_string_array(SettingsKeys.SECTION_INPUT, action, PackedStringArray())
 		var combos := PackedInt32Array()
 		for s in stored:
 			combos.append(OS.find_keycode_from_string(s))

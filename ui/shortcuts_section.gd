@@ -3,7 +3,8 @@ extends VBoxContainer
 ## Rebindable keyboard-shortcuts editor, embedded as the "Keyboard Shortcuts" DockSection content
 ## inside SettingsDialog (extracted from the old standalone ShortcutsDialog popup). Lists every
 ## action (grouped by category) with its current key combos as clickable chips: click a chip to
-## re-capture it, ✕ to remove (kept ≥1), + to add an alias, Reset per row, Reset all at the bottom.
+## re-capture it, ✕ to remove (can go to zero — fully unbinds the action, mouse-only from then on),
+## + to add an alias, Reset per row, Reset all at the bottom.
 ## Capture listens for the next non-modifier key (Esc cancels the capture, not the popup); a combo
 ## already in use is rejected with an inline warning. Only displays/validates against the live
 ## ShortcutMap and emits intents upward — the shell mutates, persists, refreshes the toolbar, then
@@ -127,11 +128,15 @@ func _make_row(action: StringName) -> HBoxContainer:
 		chip.tooltip_text = "Click to rebind"
 		chip.pressed.connect(_start_capture.bind(action, i))
 		chips.add_child(chip)
-		if combos.size() > 1:
-			var rm := _btn("✕")
-			rm.tooltip_text = "Remove this key"
-			rm.pressed.connect(_remove_combo.bind(action, combos[i]))
-			chips.add_child(rm)
+		var rm := _btn("✕")
+		rm.tooltip_text = "Remove this key"
+		rm.pressed.connect(_remove_combo.bind(action, combos[i]))
+		chips.add_child(rm)
+	if combos.is_empty():
+		var unbound := Label.new()
+		unbound.text = "Unbound — mouse only"
+		unbound.add_theme_color_override(&"font_color", ThemeProvider.COLOR_KEYCAP_TEXT)
+		chips.add_child(unbound)
 	var add := _btn("+")
 	add.tooltip_text = "Add another key"
 	add.pressed.connect(_start_capture.bind(action, -1))

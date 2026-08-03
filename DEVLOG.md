@@ -5,6 +5,43 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-03 — Shortcuts can be fully removed (mouse-only), and defaults now match the user's own remap
+
+Two changes, one prompted by the other.
+
+**Feature**: `ShortcutsSection`'s per-combo ✕ remove button used to hide itself once an action was
+down to its last combo (`if combos.size() > 1`) — you could never unbind an action entirely,
+however many rebinds you did. Removed that guard: ✕ now always shows, an action can drop to zero
+keys, and an empty row shows a dim "Unbound — mouse only" label instead of chips.
+
+That surfaced a real persistence bug: `ShortcutMap.load()` treated a loaded-but-empty
+`PackedStringArray` identically to "no override was ever saved" (`if stored.is_empty(): continue`)
+and silently re-applied the compiled-in default — so fully unbinding an action LOOKED like it
+worked in the running app, but reverted itself on the next launch. Fixed with a new
+`Settings.has_key(section, key)` wrapper around `ConfigFile.has_section_key`, which `load()` now
+branches on instead of emptiness. Regression test:
+`shortcut_map_test.test_persistence_round_trip_full_unbind`.
+
+**Then**: the user asked to read their own live `settings.cfg` `[input]` overrides and bake them in
+as the new compiled-in defaults. Diffed every override against the old `ShortcutActions.defaults()`
+and folded them in — see CLAUDE.md "Shortcuts can be fully removed, mouse-only" for the full
+before/after table. Net effect: several tools that are click-only in practice by habit (Add
+Triangle/Diamond/Hexagon/Octagon, Reference, Mirror Region, all 4 Mirror Shape directions,
+Duplicate & Scale both variants, the tile-grid-guide toggle) now ship with no default key at all;
+nudge moved from arrow keys to WASD; Paint/Gradient-Linear/Gradient-Radial/Pattern/Change-Color
+consolidated onto a `G`-family with modifiers; a handful of other single-key moves (View Center
+`H`→`C`, Curve-cycle `C`→`0`, Line `L`→`E`, Make-shape `Ctrl+Shift+F`→`Shift+D`, Grid Scale
+`[`/`]`→`F2`/`F1`) chain through freed keys with zero collisions in the final table.
+
+`shortcut_map_test.test_defaults_present_for_every_action` used to assert every action has a
+non-empty default; that invariant is gone by design now, replaced with an explicit allow-list of
+actions expected to be empty. Every other test referencing an old default combo value (Add Square's
+key, Paint's `B` alias, etc.) was updated to match.
+
+**Verified**: parse clean; full suite 1099/1099 green; EXE rebuilt.
+
+---
+
 ## 2026-08-02 (7) — Fix: layer row stayed highlighted despite a partial child deselect
 
 Bug in (6): the layer row's highlight formula was `layer_id == active_id or layer_selected` — kept

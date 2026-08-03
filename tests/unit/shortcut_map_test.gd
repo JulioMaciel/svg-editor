@@ -6,16 +6,32 @@ const _SAVE := KEY_S | KEY_MASK_CTRL
 const _SAVE_AS := KEY_S | KEY_MASK_CTRL | KEY_MASK_SHIFT
 
 
+# Deliberately mouse-only by default (no keybinding) -- see CLAUDE.md "Add tool's shapes are 5
+# dedicated buttons" / DEVLOG for the shortcuts-removed-entirely-from-toolbar-buttons pass.
+const _MOUSE_ONLY: Array[StringName] = [
+	ShortcutActions.TOOL_ADD_TRIANGLE, ShortcutActions.TOOL_ADD_DIAMOND,
+	ShortcutActions.TOOL_ADD_HEXAGON, ShortcutActions.TOOL_ADD_OCTAGON,
+	ShortcutActions.TOOL_REFERENCE, ShortcutActions.TOOL_MIRROR_REGION,
+	ShortcutActions.MIRROR_SHAPE_LEFT_TO_RIGHT, ShortcutActions.MIRROR_SHAPE_RIGHT_TO_LEFT,
+	ShortcutActions.MIRROR_SHAPE_TOP_TO_BOTTOM, ShortcutActions.MIRROR_SHAPE_BOTTOM_TO_TOP,
+	ShortcutActions.TOOL_DUP_SCALE, ShortcutActions.TOOL_DUP_SCALE_FREE,
+	ShortcutActions.VIEW_SHOW_TILE_GRID,
+]
+
+
 func test_defaults_present_for_every_action() -> void:
 	var sm := ShortcutMap.new()
 	for action in ShortcutActions.order():
-		assert_not_empty(sm.combos_for(action), "no default combo for %s" % action)
+		if action in _MOUSE_ONLY:
+			assert_true(sm.combos_for(action).is_empty(), "%s expected a mouse-only (empty) default" % action)
+		else:
+			assert_not_empty(sm.combos_for(action), "no default combo for %s" % action)
 
 
 func test_resolve_default_keys() -> void:
 	var sm := ShortcutMap.new()
 	assert_eq(sm.resolve(KEY_G), ShortcutActions.TOOL_PAINT)
-	assert_eq(sm.resolve(KEY_B), ShortcutActions.TOOL_PAINT)   # alias
+	assert_eq(sm.resolve(KEY_B), ShortcutActions.TOOL_CHANGE_COLOR)
 	assert_eq(sm.resolve(KEY_1), ShortcutActions.MODE_VERTEX)
 	assert_eq(sm.resolve(KEY_1 | KEY_MASK_ALT), ShortcutActions.VIEW_SHOW_VERTICES)  # Alt distinguishes it from MODE_VERTEX
 	assert_eq(sm.resolve(KEY_2 | KEY_MASK_ALT), ShortcutActions.VIEW_SHOW_EDGES)
@@ -44,7 +60,7 @@ func test_add_and_remove_combo() -> void:
 	var sm := ShortcutMap.new()
 	sm.add_combo(ShortcutActions.TOOL_ADD_SQUARE, KEY_INSERT)
 	assert_eq(sm.resolve(KEY_INSERT), ShortcutActions.TOOL_ADD_SQUARE)
-	assert_eq(sm.resolve(KEY_A), ShortcutActions.TOOL_ADD_SQUARE)  # original kept
+	assert_eq(sm.resolve(KEY_Q), ShortcutActions.TOOL_ADD_SQUARE)  # original kept
 	sm.remove_combo(ShortcutActions.TOOL_ADD_SQUARE, KEY_INSERT)
 	assert_eq(sm.resolve(KEY_INSERT), &"")
 
@@ -56,13 +72,13 @@ func test_reset_and_reset_all() -> void:
 	assert_eq(sm.combos_for(ShortcutActions.FILE_SAVE), [_SAVE])
 	sm.rebind(ShortcutActions.TOOL_ADD_SQUARE, PackedInt32Array([KEY_Z]))
 	sm.reset_all()
-	assert_eq(sm.combos_for(ShortcutActions.TOOL_ADD_SQUARE), [KEY_A])
+	assert_eq(sm.combos_for(ShortcutActions.TOOL_ADD_SQUARE), [KEY_Q])
 
 
 func test_display_strings() -> void:
 	var sm := ShortcutMap.new()
 	assert_eq(sm.display_strings(ShortcutActions.FILE_SAVE), PackedStringArray(["Ctrl+S"]))
-	assert_eq(sm.display_strings(ShortcutActions.TOOL_PAINT), PackedStringArray(["G", "B"]))
+	assert_eq(sm.display_strings(ShortcutActions.TOOL_PAINT), PackedStringArray(["G"]))
 
 
 func test_persistence_round_trip_overrides_only() -> void:
@@ -84,6 +100,16 @@ func test_reset_clears_persisted_override() -> void:
 	var loaded := ShortcutMap.new()
 	loaded.load()
 	assert_eq(loaded.combos_for(ShortcutActions.FILE_SAVE), [_SAVE])  # default restored
+
+
+func test_persistence_round_trip_full_unbind() -> void:
+	var sm := ShortcutMap.new()
+	sm.rebind(ShortcutActions.FILE_SAVE, PackedInt32Array())
+	sm.save()
+	var loaded := ShortcutMap.new()
+	loaded.load()
+	assert_true(loaded.combos_for(ShortcutActions.FILE_SAVE).is_empty())  # stays unbound, doesn't fall back to default
+	assert_eq(loaded.resolve(_SAVE), &"")
 
 
 func test_shell_dispatch_covers_every_action() -> void:

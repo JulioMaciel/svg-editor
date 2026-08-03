@@ -46,7 +46,7 @@ func test_conflicting_capture_is_rejected_without_emitting() -> void:
 	s._start_capture(ShortcutActions.MODE_VERTEX, -1)
 	var got: Array = []
 	s.rebind_requested.connect(func(a: StringName, c: PackedInt32Array) -> void: got.append([a, c]))
-	# KEY_Q is TOOL_ADD_DIAMOND's default -- capturing it for MODE_VERTEX must conflict-reject.
+	# KEY_Q is TOOL_ADD_SQUARE's default -- capturing it for MODE_VERTEX must conflict-reject.
 	var consumed := s.handle_key_input(_key_event(KEY_Q))
 	assert_true(consumed)
 	assert_eq(got.size(), 0)
