@@ -112,6 +112,7 @@ func on_pressed(cell: Vector2i, additive: bool) -> void:
 		ctx.begin_change()
 		_change_open = true
 		var v := TopologyOps.insert_vertex_on_edge(ctx.doc, id, cell)
+		ctx.canvas.add_edit_focus_vertex(v)
 		ctx.selection.select_only(SelectionModel.Kind.VERTEX, v)
 		_move_vertices = [v]
 		_orig_pos = {v: ctx.doc.vertices.get_pos(v)}
@@ -182,6 +183,7 @@ func on_secondary(cell: Vector2i) -> void:
 		if hit["kind"] == SelectionModel.Kind.EDGE and not TopologyOps.edge_is_off_grid(ctx.doc, hit["id"]):
 			ctx.begin_change()
 			var v := TopologyOps.insert_vertex_on_edge(ctx.doc, hit["id"], cell)
+			ctx.canvas.add_edit_focus_vertex(v)
 			ctx.selection.clear()
 			for eid in ctx.doc.edges.using_vertex(v):  # select the two halves for follow-up
 				ctx.selection.add(SelectionModel.Kind.EDGE, eid)

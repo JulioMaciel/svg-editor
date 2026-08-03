@@ -197,6 +197,17 @@ func clear_edit_focus() -> void:
 	queue_redraw()
 
 
+## Keeps a freshly-minted vertex (e.g. Vertex/Edge mode's edge-split insert) inside the active edit
+## focus -- `_edit_focus_vertices` is a snapshot resolved before the insert, so it wouldn't otherwise
+## know the new id belongs to the same focused shape. No-op when focus is empty (unrestricted --
+## adding one id there would wrongly narrow scope down to just it).
+func add_edit_focus_vertex(vid: int) -> void:
+	if _edit_focus_vertices.is_empty():
+		return
+	_edit_focus_vertices[vid] = true
+	queue_redraw()
+
+
 func get_zoom() -> float:
 	return _zoom
 

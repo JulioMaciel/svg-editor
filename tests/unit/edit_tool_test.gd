@@ -125,6 +125,29 @@ func test_dragging_one_vertex_of_focused_shape_keeps_siblings_in_scope() -> void
 		assert_true(canvas.is_in_edit_scope(SelectionModel.Kind.VERTEX, v))  # every sibling still in scope
 
 
+## Regression: a vertex freshly inserted (edge split) on a focused shape's own edge used to fall
+## right back out of scope the moment the transient selection that briefly covered it cleared --
+## `_edit_focus_vertices` is a snapshot from before the insert, so it never knew about the new id.
+## Looked like "the split happened but no new vertex was created" (its handle vanished, unpickable)
+## even though the topology was correct all along.
+func test_inserted_vertex_on_focused_shape_stays_in_scope_after_deselect() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	var sel: SelectionModel = s["sel"]
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLACK, 2)
+	canvas.set_edit_focus(_layer_vertices(doc, fid))  # as if the shape's row was clicked in the Layers panel
+	var mid := Vector2i(8, 4)  # on the top edge
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(mid))
+	edit.on_pressed(mid, false)
+	edit.on_released(mid)
+	var v: int = sel.of_kind(SelectionModel.Kind.VERTEX)[0]
+	sel.clear()  # any action that drops the transient selection (click elsewhere, etc.)
+	assert_true(canvas.is_in_edit_scope(SelectionModel.Kind.VERTEX, v))
+
+
 func _layer_vertices(doc: AssetDocument, fid: int) -> Array[int]:
 	var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
 	var verts: Array[int] = []
