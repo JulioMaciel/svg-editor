@@ -16,9 +16,13 @@ permanent footprint from 8 always-visible directional buttons to 2.
 
 `ToolBar` no longer builds any per-direction button — `_add_mirror_shape_btn`/`_add_mirror_curve_btn`
 and the `MIRROR_SHAPE_ACTION`/`MIRROR_CURVE_ACTION` keycap-lookup consts are gone outright. In their
-place: `_mirror_shape_trigger_btn`/`_mirror_curve_trigger_btn` (new `Glyph.MIRROR_SHAPE_MENU`/
-`Glyph.MIRROR_CURVE_MENU` — a 4-way compass-of-arrows icon, distinguished by a center dot the same
-way `CURVE`'s glyph uses one), emitting `mirror_shape_menu_requested`/
+place: `_mirror_shape_trigger_btn`/`_mirror_curve_trigger_btn`, each labeled ("Mirror Shape"/"Copy
+Curve", same tall-button idiom `Make Shape` already uses for a two-word label) and drawing a new
+4-way compass-of-arrows icon (`Glyph.MIRROR_SHAPE_MENU`: straight arrows; `Glyph.MIRROR_CURVE_MENU`:
+the same 4 arrows bowed into a pinwheel — the same straight-vs-bowed distinction the per-direction
+`MIRROR_SHAPE`/`MIRROR_CURVE` glyphs already use, so the two read as clearly different at a glance
+rather than a subtle length tweak, fixed same-day after the first cut's two icons looked too close),
+emitting `mirror_shape_menu_requested`/
 `mirror_curve_menu_requested(global_rect: Rect2)` on press (replacing the old direct
 `mirror_shape_requested`/`mirror_edge_curves_requested(dir)` signals `ToolBar` used to emit itself).
 `set_mirror_shape_enabled`/`set_mirror_curve_enabled` now grey out just the one trigger button

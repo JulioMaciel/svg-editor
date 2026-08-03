@@ -361,15 +361,25 @@ class _Glyph extends Control:
 					draw_line(tip, tip - d * 5.0 + side * 3.5, col, 2.0)
 					draw_line(tip, tip - d * 5.0 - side * 3.5, col, 2.0)
 			ToolButton.Glyph.MIRROR_CURVE_MENU:
-				# Same 4-way compass as MIRROR_SHAPE_MENU, plus a center dot -- the same dot-for-"curve"
-				# idiom CURVE's own glyph uses, marking this as the Copy Curve trigger button.
+				# Same 4-way compass as MIRROR_SHAPE_MENU, but each arrow bows into a pinwheel
+				# instead of staying straight -- the same straight-vs-bowed distinction the
+				# per-direction MIRROR_SHAPE/MIRROR_CURVE glyphs already use, so the two trigger
+				# buttons read as clearly different at a glance, not just a subtle length tweak.
 				for d: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
+					var tail := c + d * r * 0.3
 					var tip := c + d * r * 0.9
-					var tail := c + d * r * 0.35
-					draw_line(tail, tip, col, 2.0)
 					var side := Vector2(-d.y, d.x)
-					draw_line(tip, tip - d * 5.0 + side * 3.5, col, 2.0)
-					draw_line(tip, tip - d * 5.0 - side * 3.5, col, 2.0)
+					var ctrl := tail.lerp(tip, 0.5) + side * r * 0.3
+					var bow_pts := PackedVector2Array()
+					var bn := 8
+					for i in bn + 1:
+						var t := float(i) / float(bn)
+						bow_pts.append(tail.lerp(ctrl, t).lerp(ctrl.lerp(tip, t), t))
+					draw_polyline(bow_pts, col, 2.0)
+					var arrow_end_dir := (bow_pts[bn] - bow_pts[bn - 1]).normalized()
+					var arrow_side := Vector2(-arrow_end_dir.y, arrow_end_dir.x)
+					draw_line(tip, tip - arrow_end_dir * 5.0 + arrow_side * 3.5, col, 2.0)
+					draw_line(tip, tip - arrow_end_dir * 5.0 - arrow_side * 3.5, col, 2.0)
 				draw_circle(c, 2.5, col)
 
 		var font := get_theme_default_font()

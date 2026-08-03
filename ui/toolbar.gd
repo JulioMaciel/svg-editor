@@ -90,7 +90,7 @@ func _ready() -> void:
 	vb.add_child(make_shape)
 	_make_shape_btn = make_shape
 	var mirror_shape_trigger := ToolButton.new()
-	mirror_shape_trigger.setup(ToolButton.Glyph.MIRROR_SHAPE_MENU, "", PackedStringArray(),
+	mirror_shape_trigger.setup(ToolButton.Glyph.MIRROR_SHAPE_MENU, "Mirror Shape", PackedStringArray(),
 		"Mirror Shape · Shape or Face mode only, needs a shape selected · pick a direction to mirror one half of the selection onto the other, replacing that side's vertices")
 	mirror_shape_trigger.toggle_mode = false  # momentary action, not a persistent tool/overlay toggle
 	mirror_shape_trigger.disabled = true  # shell enables it once Shape/Face mode + a selection, see set_mirror_shape_enabled
@@ -98,7 +98,7 @@ func _ready() -> void:
 	vb.add_child(mirror_shape_trigger)
 	_mirror_shape_trigger_btn = mirror_shape_trigger
 	var mirror_curve_trigger := ToolButton.new()
-	mirror_curve_trigger.setup(ToolButton.Glyph.MIRROR_CURVE_MENU, "", PackedStringArray(),
+	mirror_curve_trigger.setup(ToolButton.Glyph.MIRROR_CURVE_MENU, "Copy Curve", PackedStringArray(),
 		"Copy Curve · Edge or Curve mode only, needs 2+ edges selected · pick a direction to copy each selected keep-side edge's curve onto its already-existing mirrored counterpart, flipped")
 	mirror_curve_trigger.toggle_mode = false
 	mirror_curve_trigger.disabled = true  # shell enables it once Edge/Curve mode + 2+ edges selected, see set_mirror_curve_enabled
