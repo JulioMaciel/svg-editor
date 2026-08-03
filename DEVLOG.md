@@ -5,6 +5,31 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-03 — Fix: Layers-panel row Delete/Duplicate could sweep in an unrelated touching shape
+
+Bug report: deleting one shape row in the Layers panel (a layer child, e.g. a line named "in" sitting
+next to a "Shape 2" face) also deleted the *other* shape, even though only one row was clicked.
+
+Root cause: `editor_shell._on_layer_shape_delete`/`_on_layer_shape_duplicate` built their target via
+`TopologyOps.connected_component`, which does a full flood-fill across shared vertices — the correct
+unit for Shape-mode click/drag, Mirror Shape, Duplicate & Scale, and canvas Ctrl+D, but NOT for a
+Layers-panel row, which `layer_shapes()` already defines narrower (a face + its own
+`boundary_edge_ids`, or one `standalone_chain_containing` — the same unit `set_shape_hidden`/
+`reorder_shape` use). A line drawn with the Line tool touching an existing shape's corner genuinely
+shares that vertex id (`add_open_polyline` → `vertex_at_or_create` reuses whatever vertex is already
+there) — so `connected_component` on either row's seed pulled in both.
+
+Fix: new pure `TopologyOps.shape_component(doc, seed_kind, seed_id)` — same `{"vertices","edges",
+"faces"}` shape as `connected_component` but built from `boundary_edge_ids`/
+`standalone_chain_containing` only, no flooding. `_on_layer_shape_delete`/`_on_layer_shape_duplicate`
+now call it instead. `connected_component` itself is untouched — every other caller still wants the
+flood. Regression test: `topology_ops_test.gd`
+`test_shape_component_does_not_flood_into_touching_face` (asserts `connected_component` *does* flood
+across the shared vertex as a baseline, then `shape_component` doesn't, in both the EDGE-seed and
+FACE-seed direction). See CLAUDE.md "Universal copy & paste" (Single-shape duplicate bullet).
+
+---
+
 ## 2026-08-03 — Shortcuts can be fully removed (mouse-only), and defaults now match the user's own remap
 
 Two changes, one prompted by the other.

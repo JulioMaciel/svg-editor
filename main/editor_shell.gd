@@ -1852,9 +1852,9 @@ func _duplicate_selection() -> void:
 		(blob["edges"] as Array).size(), (blob["faces"] as Array).size()])
 
 
-## Layers panel per-shape "Duplicate" (right-click a single shape/line row): duplicates the whole
-## connected shape (TopologyOps.connected_component -- same unit z-order/hide/rename already treat
-## as "the shape"), regardless of what's currently selected on canvas, onto the shape's own layer.
+## Layers panel per-shape "Duplicate" (right-click a single shape/line row): duplicates just that
+## row's own shape (TopologyOps.shape_component -- same unit z-order/hide/rename already treat as
+## "the shape"), regardless of what's currently selected on canvas, onto the shape's own layer.
 func _on_layer_shape_duplicate(kind: int, seed_id: int) -> void:
 	var layer_id := -1
 	if kind == SelectionModel.Kind.FACE:
@@ -1867,7 +1867,7 @@ func _on_layer_shape_duplicate(kind: int, seed_id: int) -> void:
 		if e == null:
 			return
 		layer_id = e.layer
-	var comp := TopologyOps.connected_component(_doc, kind, seed_id)
+	var comp := TopologyOps.shape_component(_doc, kind, seed_id)
 	var blob := ClipboardOps.copy_component(_doc, comp)
 	if blob.is_empty():
 		return
@@ -1879,11 +1879,12 @@ func _on_layer_shape_duplicate(kind: int, seed_id: int) -> void:
 	DebugLog.line("[layers] duplicated shape kind=%d seed=%d -> layer %d" % [kind, seed_id, layer_id])
 
 
-## Layers panel per-shape "Delete" (right-click a single shape/line row): deletes the whole
-## connected shape (TopologyOps.connected_component -- same unit "Duplicate" above uses), regardless
-## of what's currently selected on canvas.
+## Layers panel per-shape "Delete" (right-click a single shape/line row): deletes just that row's
+## own shape (TopologyOps.shape_component -- same unit "Duplicate" above uses), regardless of what's
+## currently selected on canvas. NOT connected_component -- a touching-but-separate shape (sharing
+## just a vertex) must not get swept in too.
 func _on_layer_shape_delete(kind: int, seed_id: int) -> void:
-	var comp := TopologyOps.connected_component(_doc, kind, seed_id)
+	var comp := TopologyOps.shape_component(_doc, kind, seed_id)
 	var edge_ids: Array = comp["edges"]
 	var face_ids: Array = comp["faces"]
 	if edge_ids.is_empty() and face_ids.is_empty():

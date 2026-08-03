@@ -21,8 +21,9 @@ extends VBoxContainer
 ## selected here; nothing selected means no restriction at all. This is deliberately separate from
 ## the real canvas `SelectionModel` — hovering previews on canvas (same per-element hover styling
 ## CanvasView already draws) without touching either selection; right-click a lone shape row for
-## "Duplicate" (emits shape_duplicate_requested; the shell clones the whole connected shape via
-## TopologyOps.connected_component + ClipboardOps, same result as canvas Ctrl+D on that shape) or
+## "Duplicate" (emits shape_duplicate_requested; the shell clones just that row's own shape via
+## TopologyOps.shape_component + ClipboardOps -- NOT connected_component, which would also sweep in
+## any other shape merely touching this one at a shared vertex) or
 ## "Select Vertices"/"Select Edges"/"Select Faces"/"Select Shape" (or "Select Line" for a standalone
 ## line row) — the opt-in path to actually populate the real SelectionModel, switching the toolbar's
 ## Edit mode to match (see shape_select_kind_requested). Shape rows also get their own eye toggle
@@ -443,8 +444,8 @@ func _on_group_multi_toggle(layer_id: int, group_id: int, seed_ids: Array[int]) 
 
 ## Right-click on a shape row: if it isn't already part of the multi-select, right-clicking it
 ## replaces the multi-select with just this row (mirrors common "right-click selects first" UX).
-## A lone selected row offers "Duplicate"/"Delete" (TopologyOps.connected_component's whole-shape
-## unit, same as clicking it -- see editor_shell._on_layer_shape_duplicate/_on_layer_shape_delete);
+## A lone selected row offers "Duplicate"/"Delete" (TopologyOps.shape_component's own-row-only unit --
+## see editor_shell._on_layer_shape_duplicate/_on_layer_shape_delete);
 ## "Group" is offered instead once the
 ## (possibly just-replaced) multi-select is ≥2 rows, all EDGE-kind, all on this same layer —
 ## otherwise there's nothing shape-specific to show, so no menu pops at all.

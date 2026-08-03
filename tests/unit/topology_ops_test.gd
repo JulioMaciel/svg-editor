@@ -706,6 +706,32 @@ func test_connected_component_isolates_one_shape() -> void:
 	assert_false(faces.has(f2))
 
 
+## A standalone line drawn touching a shape's corner (add_open_polyline reuses the existing vertex
+## there via vertex_at_or_create) genuinely shares that vertex id with the face -- connected_component
+## floods across it, but shape_component (the Layers-panel-row unit backing per-row Duplicate/Delete)
+## must not: deleting/duplicating the line row must never sweep in the touching face too.
+func test_shape_component_does_not_flood_into_touching_face() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var f1 := TopologyOps.add_default_shape(doc, Vector2i(6, 6), 3, layer, Color.RED, Color.BLACK, 1)
+	var corner := doc.faces.get_face(f1).loop[2]  # (9, 9) corner, shared with the line below
+	var line_ids := TopologyOps.add_open_polyline(doc, [Vector2i(9, 9), Vector2i(12, 12)], layer, Color.BLACK, 1)
+	assert_eq(int(line_ids[0]), int(corner))  # confirms the line really did reuse the face's vertex
+	var line_eid := doc.edges.find_between(line_ids[0], line_ids[1])
+
+	var flooded := TopologyOps.connected_component(doc, SelectionModel.Kind.EDGE, line_eid)
+	assert_has(flooded["faces"] as Array, f1)  # baseline: connected_component does flood here
+
+	var comp := TopologyOps.shape_component(doc, SelectionModel.Kind.EDGE, line_eid)
+	assert_eq((comp["faces"] as Array).size(), 0)
+	assert_eq(comp["edges"], [line_eid])
+
+	var face_comp := TopologyOps.shape_component(doc, SelectionModel.Kind.FACE, f1)
+	assert_has(face_comp["faces"] as Array, f1)
+	assert_false((face_comp["edges"] as Array).has(line_eid))
+	assert_eq((face_comp["edges"] as Array).size(), 4)
+
+
 func _square_edges_only(doc: AssetDocument, layer: int, o: Vector2i, s: int) -> PackedInt32Array:
 	# Four edges forming a square loop (no face), corners CW from top-left. Returns the corner vids.
 	var v0 := doc.vertices.add(o)

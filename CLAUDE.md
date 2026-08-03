@@ -328,14 +328,24 @@ the shared game-facing atlas by Atlas Export (`AtlasExportCoordinator`, the one 
   "Copy Layer" next to "Duplicate Layer"; paste has no separate menu item since Ctrl+V is universal.
   **Single-shape duplicate (2026-08-01) reuses this same blob machinery at shape granularity** —
   `ClipboardOps.copy_component(doc, component)` builds the identical blob shape straight from a
-  `TopologyOps.connected_component` Dictionary (the whole-shape unit, not just what's directly
+  `component`-shaped Dictionary (`{"vertices","edges","faces"}`, not just what's directly
   `SelectionModel`-selected), sharing a `_build_blob` helper with `copy_selection`.
   `ShortcutActions.SEL_DUPLICATE` (Ctrl+D — `D`/`Shift+D` stay Duplicate & Scale's, unaffected) →
   `editor_shell._duplicate_selection()` copies + pastes the current canvas selection in one undo
   step onto the active layer (offset, never touching `_clipboard`). `LayersPanel`'s shape-row
   right-click menu offers "Duplicate" for a lone selected row (`shape_duplicate_requested` →
   `editor_shell._on_layer_shape_duplicate`), duplicating onto the shape's own layer regardless of
-  the current canvas selection.
+  the current canvas selection — **fixed 2026-08-03 to source that Dictionary from
+  `TopologyOps.shape_component`, not `connected_component`** (the latter floods across any shared
+  vertex into an unrelated touching shape — a real bug where deleting/duplicating one Layers-panel
+  row also deleted/duplicated a neighboring shape it merely touched at one point; `editor_shell
+  ._on_layer_shape_delete` had the identical bug, same fix). `shape_component` is the same
+  non-flooding "shape" unit `layer_shapes`/`set_shape_hidden`/`reorder_shape` already use — a FACE
+  seed is just that face + its own `boundary_edge_ids`, an EDGE seed is just its
+  `standalone_chain_containing`. `connected_component`'s flooding stays correct and unchanged for
+  every other caller (Shape mode click/drag, Mirror Shape, Duplicate & Scale, canvas Ctrl+D via
+  `selection_target`) — those genuinely want "everything touching," only the Layers-panel row
+  actions don't.
 - **Add tool's shapes are 5 dedicated toolbar buttons, each independently rebindable — reverses the
   old single-Add-button + double-press-A-cycle + right-click-popup design (2026-07-26).** `ToolBar
   .Btn.ADD_SQUARE/ADD_TRIANGLE/ADD_DIAMOND/ADD_HEXAGON/ADD_OCTAGON` are 5 small icon-only buttons

@@ -1201,6 +1201,41 @@ static func standalone_chain_containing(doc: AssetDocument, edge_id: int) -> Arr
 	return _standalone_chain(doc, pool, edge_id, visited)
 
 
+## The Layers-panel-row "shape" containing seed_kind/seed_id -- a FACE seed is just that face plus
+## its own boundary_edge_ids, an EDGE seed is just its standalone_chain_containing -- same
+## non-flooding unit layer_shapes()/set_shape_hidden()/reorder_shape() already use. Deliberately
+## narrower than connected_component: two shapes that merely touch at a shared vertex (e.g. two
+## adjacent faces sharing a corner) are two separate rows in the Layers panel and must stay two
+## separate results here too, whereas connected_component would flood through the shared vertex and
+## pull both in together. Backs the Layers panel's per-row Duplicate/Delete (editor_shell
+## ._on_layer_shape_duplicate/_on_layer_shape_delete) -- using connected_component there used to
+## delete/duplicate an unrelated touching shape along with the clicked row.
+static func shape_component(doc: AssetDocument, seed_kind: int, seed_id: int) -> Dictionary:
+	var vset: Dictionary[int, bool] = {}
+	var edge_ids: Array[int] = []
+	var face_ids: Array[int] = []
+	if seed_kind == SelectionModel.Kind.FACE:
+		var f := doc.faces.get_face(seed_id)
+		if f == null:
+			return {"vertices": [], "edges": [], "faces": []}
+		for v in f.loop:
+			vset[int(v)] = true
+		edge_ids = boundary_edge_ids(doc, seed_id)
+		face_ids = [seed_id]
+	else:
+		edge_ids = standalone_chain_containing(doc, seed_id)
+		if edge_ids.is_empty():
+			return {"vertices": [], "edges": [], "faces": []}
+		for eid in edge_ids:
+			var e := doc.edges.get_edge(eid)
+			vset[e.a] = true
+			vset[e.b] = true
+	var verts: Array[int] = []
+	for v in vset:
+		verts.append(int(v))
+	return {"vertices": verts, "edges": edge_ids, "faces": face_ids}
+
+
 ## One entry per "shape" in `layer_id`: every face in the layer (paint order via ids_in_layer) with
 ## its own boundary edges, then every standalone edge NOT covered by any face boundary, grouped into
 ## connected chains by shared vertex (so a multi-segment line is one entry). Each entry:
