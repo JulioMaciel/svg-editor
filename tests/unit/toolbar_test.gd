@@ -65,67 +65,63 @@ func test_set_grid_scale_down_enabled_toggles_disabled_without_emitting() -> voi
 	assert_false(tb._grid_scale_down_btn.disabled)
 
 
-## Grid Scale Up/Down and the 4 Mirror Shape buttons used to have no ShortcutActions entry at all
-## (no keyboard shortcut, no keycap badge, not listed in the shortcuts editor) -- refresh_keycaps()
-## must now populate all 6 from the live ShortcutMap, same as every other tool button.
-func test_refresh_keycaps_covers_grid_scale_and_mirror_shape_buttons() -> void:
+## Grid Scale Up/Down used to have no ShortcutActions entry at all (no keyboard shortcut, no
+## keycap badge, not listed in the shortcuts editor) -- refresh_keycaps() must populate both from
+## the live ShortcutMap, same as every other tool button. Mirror Shape/Copy Curve are a single
+## trigger button each now (opening a DirectionPickerPopup for the actual 4-way pick) and carry no
+## keycap of their own -- refresh_keycaps() must not touch or crash on them.
+func test_refresh_keycaps_covers_grid_scale_buttons() -> void:
 	var tb := ToolBar.new()
 	_mount(tb)
 	var sm := ShortcutMap.new()
 	tb.refresh_keycaps(sm)
 	assert_eq(tb._grid_scale_up_btn._view.keys, sm.display_strings(ShortcutActions.GRID_SCALE_UP))
 	assert_eq(tb._grid_scale_down_btn._view.keys, sm.display_strings(ShortcutActions.GRID_SCALE_DOWN))
-	assert_eq((tb._mirror_shape_btns[TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT] as ToolButton)._view.keys,
-		sm.display_strings(ShortcutActions.MIRROR_SHAPE_LEFT_TO_RIGHT))
-	assert_eq((tb._mirror_shape_btns[TopologyOps.MirrorShapeDir.RIGHT_TO_LEFT] as ToolButton)._view.keys,
-		sm.display_strings(ShortcutActions.MIRROR_SHAPE_RIGHT_TO_LEFT))
-	assert_eq((tb._mirror_shape_btns[TopologyOps.MirrorShapeDir.TOP_TO_BOTTOM] as ToolButton)._view.keys,
-		sm.display_strings(ShortcutActions.MIRROR_SHAPE_TOP_TO_BOTTOM))
-	assert_eq((tb._mirror_shape_btns[TopologyOps.MirrorShapeDir.BOTTOM_TO_TOP] as ToolButton)._view.keys,
-		sm.display_strings(ShortcutActions.MIRROR_SHAPE_BOTTOM_TO_TOP))
 
 
-## set_mirror_shape_enabled iterates the (now Dictionary-backed) _mirror_shape_btns and must still
-## reach and grey out every one of the 4 buttons.
-func test_set_mirror_shape_enabled_toggles_all_four_buttons() -> void:
+## set_mirror_shape_enabled now toggles the single trigger button's disabled state directly (no
+## more 4-entry dict to iterate).
+func test_set_mirror_shape_enabled_toggles_trigger_button() -> void:
 	var tb := ToolBar.new()
 	_mount(tb)
 	tb.set_mirror_shape_enabled(false)
-	for b in tb._mirror_shape_btns.values():
-		assert_true((b as ToolButton).disabled)
+	assert_true(tb._mirror_shape_trigger_btn.disabled)
 	tb.set_mirror_shape_enabled(true)
-	for b in tb._mirror_shape_btns.values():
-		assert_false((b as ToolButton).disabled)
+	assert_false(tb._mirror_shape_trigger_btn.disabled)
 
 
-## The 4 Copy Curve buttons mirror the Mirror Shape buttons' keycap wiring exactly, just against
-## their own MIRROR_CURVE_ACTION/ShortcutActions ids.
-func test_refresh_keycaps_covers_mirror_curve_buttons() -> void:
+## Pressing the Mirror Shape trigger emits mirror_shape_menu_requested with the button's own
+## global rect, so the shell can position DirectionPickerPopup next to it.
+func test_mirror_shape_trigger_press_emits_menu_requested_with_global_rect() -> void:
 	var tb := ToolBar.new()
 	_mount(tb)
-	var sm := ShortcutMap.new()
-	tb.refresh_keycaps(sm)
-	assert_eq((tb._mirror_curve_btns[TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT] as ToolButton)._view.keys,
-		sm.display_strings(ShortcutActions.MIRROR_CURVE_LEFT_TO_RIGHT))
-	assert_eq((tb._mirror_curve_btns[TopologyOps.MirrorShapeDir.RIGHT_TO_LEFT] as ToolButton)._view.keys,
-		sm.display_strings(ShortcutActions.MIRROR_CURVE_RIGHT_TO_LEFT))
-	assert_eq((tb._mirror_curve_btns[TopologyOps.MirrorShapeDir.TOP_TO_BOTTOM] as ToolButton)._view.keys,
-		sm.display_strings(ShortcutActions.MIRROR_CURVE_TOP_TO_BOTTOM))
-	assert_eq((tb._mirror_curve_btns[TopologyOps.MirrorShapeDir.BOTTOM_TO_TOP] as ToolButton)._view.keys,
-		sm.display_strings(ShortcutActions.MIRROR_CURVE_BOTTOM_TO_TOP))
+	var got: Array[Rect2] = []
+	tb.mirror_shape_menu_requested.connect(func(r: Rect2) -> void: got.append(r))
+	tb._mirror_shape_trigger_btn.pressed.emit()
+	assert_eq(got.size(), 1)
+	assert_eq(got[0], tb._mirror_shape_trigger_btn.get_global_rect())
 
 
-## set_mirror_curve_enabled iterates _mirror_curve_btns and must reach and grey out all 4 buttons,
-## same idiom as set_mirror_shape_enabled above.
-func test_set_mirror_curve_enabled_toggles_all_four_buttons() -> void:
+## set_mirror_curve_enabled mirrors set_mirror_shape_enabled's single-button idiom exactly.
+func test_set_mirror_curve_enabled_toggles_trigger_button() -> void:
 	var tb := ToolBar.new()
 	_mount(tb)
 	tb.set_mirror_curve_enabled(false)
-	for b in tb._mirror_curve_btns.values():
-		assert_true((b as ToolButton).disabled)
+	assert_true(tb._mirror_curve_trigger_btn.disabled)
 	tb.set_mirror_curve_enabled(true)
-	for b in tb._mirror_curve_btns.values():
-		assert_false((b as ToolButton).disabled)
+	assert_false(tb._mirror_curve_trigger_btn.disabled)
+
+
+## Pressing the Copy Curve trigger emits mirror_curve_menu_requested with its own global rect,
+## mirroring the Mirror Shape trigger's wiring.
+func test_mirror_curve_trigger_press_emits_menu_requested_with_global_rect() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	var got: Array[Rect2] = []
+	tb.mirror_curve_menu_requested.connect(func(r: Rect2) -> void: got.append(r))
+	tb._mirror_curve_trigger_btn.pressed.emit()
+	assert_eq(got.size(), 1)
+	assert_eq(got[0], tb._mirror_curve_trigger_btn.get_global_rect())
 
 
 func test_mode_buttons_advertise_number_and_paint_shortcuts() -> void:

@@ -5,6 +5,37 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-03 — Rework: Mirror Shape/Copy Curve from 4 inline buttons each to 1 trigger + popup
+
+Same-day follow-up to the entry directly below. The two 1-row-of-4 button families (Mirror Shape,
+Copy Curve) were replaced with **one trigger button each**, opening a floating
+`DirectionPickerPopup` (new file, `ui/direction_picker_popup.gd`, `PopupPanel` — same
+"fixed option list built once, single-click, close on outside-click" idiom as
+`TileGridScalePopup`) that shows the 4 directions as icon buttons. Reduces the toolbar column's
+permanent footprint from 8 always-visible directional buttons to 2.
+
+`ToolBar` no longer builds any per-direction button — `_add_mirror_shape_btn`/`_add_mirror_curve_btn`
+and the `MIRROR_SHAPE_ACTION`/`MIRROR_CURVE_ACTION` keycap-lookup consts are gone outright. In their
+place: `_mirror_shape_trigger_btn`/`_mirror_curve_trigger_btn` (new `Glyph.MIRROR_SHAPE_MENU`/
+`Glyph.MIRROR_CURVE_MENU` — a 4-way compass-of-arrows icon, distinguished by a center dot the same
+way `CURVE`'s glyph uses one), emitting `mirror_shape_menu_requested`/
+`mirror_curve_menu_requested(global_rect: Rect2)` on press (replacing the old direct
+`mirror_shape_requested`/`mirror_edge_curves_requested(dir)` signals `ToolBar` used to emit itself).
+`set_mirror_shape_enabled`/`set_mirror_curve_enabled` now grey out just the one trigger button
+instead of iterating a 4-entry dict.
+
+`editor_shell` owns the two `DirectionPickerPopup` instances (`_mirror_shape_popup`/
+`_mirror_curve_popup`, built once in `_ready()` via `.setup(glyph, tooltips)` — the per-direction
+tooltip strings moved from `ToolBar` to here, since `ToolBar` no longer builds the buttons that
+needed them), same "shell owns the popup, the emitting Control only hands over a global_rect"
+idiom `TileGridScalePopup`/`ViewOptionsPanel.tile_grid_scale_requested`/`_open_tile_grid_popup`
+already established — `_open_mirror_shape_popup`/`_open_mirror_curve_popup(global_rect)` just call
+`.open_near(global_rect)`. The popup's `dir_chosen(dir)` signal is wired straight to the
+**pre-existing, unchanged** `_on_mirror_shape_requested`/`_on_mirror_edge_curves_requested`
+handlers — the same ones the 4 individual `ShortcutActions.MIRROR_SHAPE_*`/`MIRROR_CURVE_*`
+keyboard shortcuts already called directly, so keyboard-driven use (and the mode/selection gating
+logic) is completely untouched by this pass.
+
 ## 2026-08-03 — Add: Copy Curve toolbar buttons (mirror an edge's bend onto its already-mirrored twin)
 
 New 4-button family next to the existing Mirror Shape buttons: `ToolBar._add_mirror_curve_btn` /
@@ -15,9 +46,14 @@ copies curve shape (kind + mirrored `cp1`/`cp2`) from a selected keep-side edge 
 already-existing mirror-image edge on the other side of the selection's own bbox axis
 (`TopologyOps.mirror_edge_curves`, doc.vertices.find_at + doc.edges.find_between, no vertex
 creation). An edge with no existing mirrored counterpart is silently skipped. Gated in
-`editor_shell` on Edge mode + 2+ pairs of edges selected (`_refresh_mirror_curve_enabled`,
+`editor_shell` on Edge or Curve mode + 2+ edges selected (`_refresh_mirror_curve_enabled`,
 `_mirror_curve_mode_active`) — same "greyed out otherwise, re-check on click" idiom as
-`_on_mirror_shape_requested`.
+`_on_mirror_shape_requested`. A mirrored counterpart doesn't need to be selected itself, only the
+source (keep-side) edge does — so 2 selected edges is enough (originally shipped requiring 4 —
+"2+ pairs" — which was a bug fixed same-day after selecting 2 curved edges didn't enable the
+buttons). Curve mode included alongside Edge (2026-08-03, same-day follow-up) since it already
+populates the same `SelectionModel.Kind.EDGE` selection on click/box-select
+(`EditTool._select_target`/`_box_edges`), just with bend-handle interaction layered on top.
 
 Also flattened both the Mirror Shape and Copy Curve button rows from 2 rows of 2 down to 1 row of 4
 each (quarter-width buttons, `ToolButton.BTN_SIZE.x / 4.0 - 3.0`) — was 2 rows before this pass for

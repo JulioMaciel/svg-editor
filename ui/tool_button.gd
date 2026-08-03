@@ -5,7 +5,7 @@ extends Button
 ## polygon_2d_plus addon's icon-on-top mode buttons (we draw glyphs instead of pulling EditorIcons).
 ## Drawing lives in a mouse-ignoring child Control so the glyph always paints above the button bg.
 
-enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT_LINEAR, GRADIENT_RADIAL, PATTERN, REFERENCE, SETTINGS, LINE, RESIZE, TILE_GRID, MIRROR, CENTER_VIEW, GRID_SCALE_UP, GRID_SCALE_DOWN, DUP_SCALE, DUP_SCALE_FREE, MIRROR_SHAPE, MAKE_SHAPE, MIRROR_CURVE }
+enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT_LINEAR, GRADIENT_RADIAL, PATTERN, REFERENCE, SETTINGS, LINE, RESIZE, TILE_GRID, MIRROR, CENTER_VIEW, GRID_SCALE_UP, GRID_SCALE_DOWN, DUP_SCALE, DUP_SCALE_FREE, MIRROR_SHAPE, MAKE_SHAPE, MIRROR_CURVE, MIRROR_SHAPE_MENU, MIRROR_CURVE_MENU }
 
 const BTN_SIZE := Vector2(96, 52)
 
@@ -349,6 +349,28 @@ class _Glyph extends Control:
 						t3 += 5.0
 				for p3 in pts3:
 					draw_circle(p3, 2.5, col)
+			ToolButton.Glyph.MIRROR_SHAPE_MENU:
+				# A 4-way compass of short arrows (N/E/S/W) -- signals "pick one of 4 directions", the icon
+				# for the Mirror Shape trigger button that opens DirectionPickerPopup. Reuses MIRROR_SHAPE's
+				# straight-arrow look, just radiating outward instead of a single directional one.
+				for d: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
+					var tip := c + d * r * 0.9
+					var tail := c + d * r * 0.25
+					draw_line(tail, tip, col, 2.0)
+					var side := Vector2(-d.y, d.x)
+					draw_line(tip, tip - d * 5.0 + side * 3.5, col, 2.0)
+					draw_line(tip, tip - d * 5.0 - side * 3.5, col, 2.0)
+			ToolButton.Glyph.MIRROR_CURVE_MENU:
+				# Same 4-way compass as MIRROR_SHAPE_MENU, plus a center dot -- the same dot-for-"curve"
+				# idiom CURVE's own glyph uses, marking this as the Copy Curve trigger button.
+				for d: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
+					var tip := c + d * r * 0.9
+					var tail := c + d * r * 0.35
+					draw_line(tail, tip, col, 2.0)
+					var side := Vector2(-d.y, d.x)
+					draw_line(tip, tip - d * 5.0 + side * 3.5, col, 2.0)
+					draw_line(tip, tip - d * 5.0 - side * 3.5, col, 2.0)
+				draw_circle(c, 2.5, col)
 
 		var font := get_theme_default_font()
 		if font != null:
