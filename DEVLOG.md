@@ -5,6 +5,43 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-03 — Add tool: Triangle/Diamond/Hexagon/Octagon move from toolbar buttons to a right-click popup off Add Square
+
+Partial reversal of the 2026-07-26 "5 dedicated Add-shape buttons" redesign, same crowding
+rationale that already motivated the same-day Mirror Shape/Copy Curve trigger+popup rework above:
+the 3+2 grid of small Add-shape buttons is gone from `ToolBar`, replaced with a single full-size
+`Btn.ADD_SQUARE` button (same look/size as every other tool button now, not a cramped 1/3-width
+one). Left-click behaves exactly as before (drops a Square, same `ShortcutActions.TOOL_ADD_SQUARE`
+default key `Q`). Right-click emits a new `add_shape_menu_requested(global_rect)` signal (same
+`gui_input`-intercept idiom `ViewOptionsPanel`'s Tile Grid button already uses for its own
+right-click popup), which `editor_shell` wires to a new `ShapePickerPopup`
+(`ui/shape_picker_popup.gd`, `PopupPanel`) listing Triangle/Diamond/Hexagon/Octagon as icon
+buttons — same "fixed option list built once, single-click, close on outside-click" shape
+`DirectionPickerPopup`/`TileGridScalePopup` already established, just built directly in `_ready()`
+since (unlike `DirectionPickerPopup`) there's only ever one fixed set of options, no per-instance
+`setup(glyph, tooltips)` needed.
+
+Picking a shape there (`shape_chosen(shape_type)`) is wired to a one-line `_on_shape_picked` that
+just calls `_on_toolbar(_BTN_TO_SHAPE.find_key(shape_type))` — reusing the exact same
+set-shape-then-activate-Id.ADD path a direct button press always went through, zero duplicated
+logic. `ToolBar.Btn.ADD_TRIANGLE/ADD_DIAMOND/ADD_HEXAGON/ADD_OCTAGON` stay real enum values (still
+keys in `_BTN_TO_SHAPE`/`_BTN_TO_TOOL`, still real `ShortcutActions` ids editor_shell's keyboard
+dispatch table resolves directly, still listed/rebindable in Settings' Keyboard Shortcuts section)
+— only the dedicated **toolbar buttons** for them are gone, same "logical id outlives its button"
+idiom `Btn.ADD_TRIANGLE` etc. never actually needed a default key anyway (see 2026-08-03's earlier
+shortcut-defaults pass).
+
+One real gap this surfaced and fixed: with only Square left as a real button, `ToolBar.set_active`
+was handed `Btn.ADD_TRIANGLE` (etc.) by `_refresh_tool_ui`'s `_current_btn -> _add_btn_for_shape`
+disambiguation whenever a popup-picked shape was active, and silently no-opped (button no longer in
+`_buttons`) — Square would show unpressed even though the Add tool was genuinely active. Fixed
+inside `ToolBar.set_active` itself: the 4 popup-only ids remap to `Btn.ADD_SQUARE` before the
+`_buttons.has()` lookup, so Square now lights up for any active Add shape, not just Square itself
+(Square's own glyph does not morph to show which shape is armed — deliberately out of scope, the
+on-canvas add-shape ghost preview already shows that live while hovering).
+
+---
+
 ## 2026-08-03 — Rework: Mirror Shape/Copy Curve from 4 inline buttons each to 1 trigger + popup
 
 Same-day follow-up to the entry directly below. The two 1-row-of-4 button families (Mirror Shape,

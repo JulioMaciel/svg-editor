@@ -3,16 +3,19 @@ extends "res://tests/framework/node_test_case.gd"
 ## press emits action_selected(btn). Glyph drawing is visual and verified by running the EXE.
 
 
+## Triangle/Diamond/Hexagon/Octagon no longer get their own toolbar button -- they live in
+## ShapePickerPopup, opened by right-clicking Add Square (see add_shape_menu_requested below).
 func test_has_one_button_per_action() -> void:
 	var tb := ToolBar.new()
 	_mount(tb)
-	assert_eq(tb._buttons.size(), 19)
-	for btn in [ToolBar.Btn.ADD_SQUARE, ToolBar.Btn.ADD_TRIANGLE, ToolBar.Btn.ADD_DIAMOND,
-			ToolBar.Btn.ADD_HEXAGON, ToolBar.Btn.ADD_OCTAGON, ToolBar.Btn.VERTEX, ToolBar.Btn.EDGE,
+	assert_eq(tb._buttons.size(), 15)
+	for btn in [ToolBar.Btn.ADD_SQUARE, ToolBar.Btn.VERTEX, ToolBar.Btn.EDGE,
 			ToolBar.Btn.FACE, ToolBar.Btn.SHAPE, ToolBar.Btn.CURVE, ToolBar.Btn.PAINT,
 			ToolBar.Btn.GRADIENT_LINEAR, ToolBar.Btn.GRADIENT_RADIAL, ToolBar.Btn.PATTERN, ToolBar.Btn.REFERENCE, ToolBar.Btn.LINE,
 			ToolBar.Btn.MIRROR_REGION, ToolBar.Btn.DUP_SCALE, ToolBar.Btn.DUP_SCALE_FREE]:
 		assert_true(tb._buttons.has(btn))
+	for btn in [ToolBar.Btn.ADD_TRIANGLE, ToolBar.Btn.ADD_DIAMOND, ToolBar.Btn.ADD_HEXAGON, ToolBar.Btn.ADD_OCTAGON]:
+		assert_false(tb._buttons.has(btn))
 
 
 func test_set_active_lights_exactly_one() -> void:
@@ -25,6 +28,31 @@ func test_set_active_lights_exactly_one() -> void:
 			pressed += 1
 	assert_eq(pressed, 1)
 	assert_true((tb._buttons[ToolBar.Btn.SHAPE] as Button).button_pressed)
+
+
+## Right-clicking Add Square opens ShapePickerPopup for the other 4 shapes -- same idiom as
+## ViewOptionsPanel's Tile Grid button right-click.
+func test_add_square_right_click_emits_add_shape_menu_requested() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	var got: Array[Rect2] = []
+	tb.add_shape_menu_requested.connect(func(r: Rect2) -> void: got.append(r))
+	var btn := tb._buttons[ToolBar.Btn.ADD_SQUARE]
+	var ev := InputEventMouseButton.new()
+	ev.button_index = MOUSE_BUTTON_RIGHT
+	ev.pressed = true
+	btn.gui_input.emit(ev)
+	assert_eq(got.size(), 1)
+	assert_eq(got[0], btn.get_global_rect())
+
+
+## set_active on a shape that only lives in the popup now (anything but Square) still lights Add
+## Square -- it's the only visible button left representing the whole Add tool family.
+func test_set_active_on_popup_only_shape_lights_add_square() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	tb.set_active(ToolBar.Btn.ADD_TRIANGLE)
+	assert_true((tb._buttons[ToolBar.Btn.ADD_SQUARE] as Button).button_pressed)
 
 
 func test_press_emits_action_selected() -> void:

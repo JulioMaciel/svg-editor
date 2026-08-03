@@ -12,6 +12,7 @@ signal grid_scale_requested(up: bool)              ## Grid Scale Up/Down button 
 signal mirror_shape_menu_requested(global_rect: Rect2)  ## Mirror Shape button pressed -- shell opens DirectionPickerPopup near global_rect
 signal mirror_curve_menu_requested(global_rect: Rect2)  ## Copy Curve button pressed -- shell opens DirectionPickerPopup near global_rect
 signal make_shape_requested                        ## Make Shape button pressed (needs >=3 vertices selected)
+signal add_shape_menu_requested(global_rect: Rect2)  ## right-click on Add Square -- shell opens ShapePickerPopup near global_rect
 
 enum Btn { ADD_SQUARE, ADD_TRIANGLE, ADD_DIAMOND, ADD_HEXAGON, ADD_OCTAGON, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT_LINEAR, GRADIENT_RADIAL, PATTERN, REFERENCE, LINE, MIRROR_REGION, DUP_SCALE, DUP_SCALE_FREE }
 
@@ -55,25 +56,13 @@ func _ready() -> void:
 	vb.add_theme_constant_override(&"separation", 6)
 	add_child(vb)
 
-	var add_row1 := HBoxContainer.new()
-	add_row1.add_theme_constant_override(&"separation", 4)
-	_add_shape_btn(add_row1, Btn.ADD_SQUARE, ShapeTypes.Type.SQUARE, PackedStringArray(["A"]), "Add Square (A)")
-	_add_shape_btn(add_row1, Btn.ADD_TRIANGLE, ShapeTypes.Type.TRIANGLE, PackedStringArray(["W"]), "Add Triangle (W)")
-	_add_shape_btn(add_row1, Btn.ADD_DIAMOND, ShapeTypes.Type.DIAMOND, PackedStringArray(["Q"]), "Add Diamond (Q)")
-	for b1 in [_buttons[Btn.ADD_SQUARE], _buttons[Btn.ADD_TRIANGLE], _buttons[Btn.ADD_DIAMOND]]:
-		var tb1 := b1 as ToolButton
-		tb1.custom_minimum_size = Vector2(ToolButton.BTN_SIZE.x / 3.0 - 3.0, 36.0)
-		tb1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	vb.add_child(add_row1)
-	var add_row2 := HBoxContainer.new()
-	add_row2.add_theme_constant_override(&"separation", 4)
-	_add_shape_btn(add_row2, Btn.ADD_HEXAGON, ShapeTypes.Type.HEXAGON, PackedStringArray(["J"]), "Add Hexagon (J)")
-	_add_shape_btn(add_row2, Btn.ADD_OCTAGON, ShapeTypes.Type.OCTAGON, PackedStringArray(["O"]), "Add Octagon (O)")
-	for b2 in [_buttons[Btn.ADD_HEXAGON], _buttons[Btn.ADD_OCTAGON]]:
-		var tb2 := b2 as ToolButton
-		tb2.custom_minimum_size = Vector2(ToolButton.BTN_SIZE.x * 0.5 - 2.0, 36.0)
-		tb2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	vb.add_child(add_row2)
+	_add_shape_btn(vb, Btn.ADD_SQUARE, ShapeTypes.Type.SQUARE, PackedStringArray(["Q"]),
+		"Add Square (Q) · right-click for more shapes")
+	var add_square := _buttons[Btn.ADD_SQUARE]
+	add_square.gui_input.connect(func(event: InputEvent) -> void:
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
+			add_shape_menu_requested.emit(add_square.get_global_rect())
+			add_square.accept_event())
 	_add(vb, Btn.LINE, ToolButton.Glyph.LINE, "Line", PackedStringArray(["L"]), "Line (L) · click to place points, click the last point/Enter to finish, right-click undoes a point, Esc cancels")
 	vb.add_child(HSeparator.new())
 	_add(vb, Btn.VERTEX, ToolButton.Glyph.VERTEX, "Vertex", PackedStringArray(["1"]), "Vertex (1)")
@@ -165,8 +154,11 @@ func _ready() -> void:
 
 
 func set_active(btn: int) -> void:
-	if _buttons.has(btn):
-		_buttons[btn].button_pressed = true
+	var b := btn
+	if b == Btn.ADD_TRIANGLE or b == Btn.ADD_DIAMOND or b == Btn.ADD_HEXAGON or b == Btn.ADD_OCTAGON:
+		b = Btn.ADD_SQUARE  # only Square is a real toolbar button now -- the other 4 live in ShapePickerPopup
+	if _buttons.has(b):
+		_buttons[b].button_pressed = true
 
 
 func clear_active() -> void:
@@ -206,6 +198,9 @@ func set_make_shape_enabled(enabled: bool) -> void:
 ## Repaint each tool button's shortcut keycaps from the live bindings (after a rebind). The Mirror
 ## Shape/Copy Curve trigger buttons have no keycap of their own -- each opens a popup of 4 directional
 ## actions, each with its own independently rebindable shortcut shown in the Settings dialog instead.
+## Same story for Btn.ADD_TRIANGLE/ADD_DIAMOND/ADD_HEXAGON/ADD_OCTAGON -- they're still real
+## ShortcutActions ids (rebindable, dispatched by editor_shell), just no longer real toolbar buttons,
+## so the has()-guard below skips them same as it does the two trigger buttons.
 func refresh_keycaps(shortcuts: ShortcutMap) -> void:
 	for btn in BTN_ACTION:
 		if _buttons.has(btn):
@@ -230,8 +225,10 @@ func _add(vb: Node, btn: int, glyph: int, label: String, keys: PackedStringArray
 	_buttons[btn] = b
 
 
-## One of the 5 Add-shape buttons: same idiom as _add(), but no fixed Glyph icon or label -- the
-## glyph is the ShapeTypes polygon itself (ToolButton.set_shape_glyph), sized small to fit 5 across.
+## The Add Square button: same idiom as _add(), but no fixed Glyph icon or label -- the glyph is the
+## ShapeTypes polygon itself (ToolButton.set_shape_glyph). The other 4 shapes (Triangle/Diamond/
+## Hexagon/Octagon) no longer get their own toolbar button -- they live in ShapePickerPopup, opened
+## by right-clicking this one (see add_shape_menu_requested).
 func _add_shape_btn(row: Node, btn: int, shape_type: int, keys: PackedStringArray, tip: String) -> void:
 	_add(row, btn, ToolButton.Glyph.ADD, "", keys, tip)
 	(_buttons[btn] as ToolButton).set_shape_glyph(shape_type)

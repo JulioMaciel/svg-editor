@@ -120,6 +120,7 @@ var _color_popup: ColorEditPopup
 var _tile_grid_popup: TileGridScalePopup
 var _mirror_shape_popup: DirectionPickerPopup  # opened by the toolbar's single Mirror Shape trigger button
 var _mirror_curve_popup: DirectionPickerPopup  # opened by the toolbar's single Copy Curve trigger button
+var _shape_picker_popup: ShapePickerPopup  # opened by right-clicking the toolbar's Add Square button
 var _arrange_menu: PopupMenu  # right-click Bring to Front/Forward/Send Backward/to Back on a Face/Shape-mode hit
 var _settings_dialog: SettingsDialog
 var _name_label := Label.new()
@@ -351,6 +352,10 @@ func _build_ui() -> void:
 	_mirror_curve_popup.setup(ToolButton.Glyph.MIRROR_CURVE, mirror_curve_tips)
 	_mirror_curve_popup.dir_chosen.connect(_on_mirror_edge_curves_requested)
 
+	_shape_picker_popup = ShapePickerPopup.new()
+	add_child(_shape_picker_popup)
+	_shape_picker_popup.shape_chosen.connect(_on_shape_picked)
+
 	_arrange_menu = PopupMenu.new()
 	add_child(_arrange_menu)
 	_arrange_menu.id_pressed.connect(_on_arrange_menu_action)
@@ -385,6 +390,7 @@ func _build_ui() -> void:
 	_toolbar.grid_scale_requested.connect(_on_grid_scale_requested)
 	_toolbar.mirror_shape_menu_requested.connect(_open_mirror_shape_popup)
 	_toolbar.mirror_curve_menu_requested.connect(_open_mirror_curve_popup)
+	_toolbar.add_shape_menu_requested.connect(_open_shape_picker_popup)
 	_toolbar.make_shape_requested.connect(_on_make_shape_requested)
 	_toolbar.refresh_keycaps(_shortcuts)
 	_color_bar.set_paint_color(
@@ -1538,6 +1544,19 @@ func _open_mirror_shape_popup(global_rect: Rect2) -> void:
 ## connection.
 func _open_mirror_curve_popup(global_rect: Rect2) -> void:
 	_mirror_curve_popup.open_near(global_rect)
+
+
+## Right-click on the toolbar's Add Square button: pop the Triangle/Diamond/Hexagon/Octagon picker
+## below it -- picking one there calls _on_shape_picked via the popup's shape_chosen connection.
+func _open_shape_picker_popup(global_rect: Rect2) -> void:
+	_shape_picker_popup.open_near(global_rect)
+
+
+## A pick from the shape picker reuses _on_toolbar's existing Btn.ADD_* handling (set the shape,
+## activate Id.ADD) via _BTN_TO_SHAPE's reverse lookup -- same disambiguation _add_btn_for_shape()
+## already does for _current_btn().
+func _on_shape_picked(shape_type: int) -> void:
+	_on_toolbar(_BTN_TO_SHAPE.find_key(shape_type))
 
 
 ## A pick from the tile-grid scale picker sets the highlighted size and turns the overlay on.
