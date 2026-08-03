@@ -732,6 +732,56 @@ func test_shape_component_does_not_flood_into_touching_face() -> void:
 	assert_eq((face_comp["edges"] as Array).size(), 4)
 
 
+func test_delete_shape_removes_face_and_its_own_boundary_edges() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var f1 := TopologyOps.add_default_shape(doc, Vector2i(6, 6), 3, layer, Color.RED, Color.BLACK, 1)
+	var edge_ids: Array = TopologyOps.boundary_edge_ids(doc, f1)
+	var result := TopologyOps.delete_shape(doc, SelectionModel.Kind.FACE, f1)
+	assert_false(doc.faces.has(f1))
+	for eid in edge_ids:
+		assert_false(doc.edges.has(int(eid)))
+	assert_eq(result["faces"], [f1])
+	assert_eq((result["edges"] as Array).size(), 4)
+
+
+## Two faces sharing a full boundary edge (not just a corner vertex) -- boundary_edge_ids dedups via
+## find_between, so the shared border between "in" and "Shape 2" is literally the same edge id in
+## both loops. Regression test: deleting the "Shape 2" row used to also delete that shared edge
+## outright, breaking "in"'s boundary (losing its stroke/curve there) even though the "in" face row
+## itself survived -- delete_shape must leave an edge alone if another still-existing face's
+## boundary still depends on it.
+func test_delete_shape_keeps_edge_still_used_by_neighboring_face() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v0 := doc.vertices.add(Vector2(0, 0))
+	var v1 := doc.vertices.add(Vector2(3, 0))
+	var v2 := doc.vertices.add(Vector2(3, 3))
+	var v3 := doc.vertices.add(Vector2(0, 3))
+	var v4 := doc.vertices.add(Vector2(6, 0))
+	var v5 := doc.vertices.add(Vector2(6, 3))
+	var shared_eid := doc.edges.add(v1, v2, layer, Color.BLACK, 1)
+	doc.edges.add(v0, v1, layer, Color.BLACK, 1)
+	doc.edges.add(v2, v3, layer, Color.BLACK, 1)
+	doc.edges.add(v3, v0, layer, Color.BLACK, 1)
+	var face_in := doc.faces.add(PackedInt32Array([v0, v1, v2, v3]), layer, Color.RED)
+	doc.edges.add(v4, v1, layer, Color.BLACK, 1)
+	doc.edges.add(v5, v4, layer, Color.BLACK, 1)
+	doc.edges.add(v2, v5, layer, Color.BLACK, 1)
+	var face_shape2 := doc.faces.add(PackedInt32Array([v1, v4, v5, v2]), layer, Color.BLUE)
+	assert_has(TopologyOps.boundary_edge_ids(doc, face_in) as Array, shared_eid)
+	assert_has(TopologyOps.boundary_edge_ids(doc, face_shape2) as Array, shared_eid)
+
+	var result := TopologyOps.delete_shape(doc, SelectionModel.Kind.FACE, face_shape2)
+
+	assert_false(doc.faces.has(face_shape2))
+	assert_true(doc.faces.has(face_in))
+	assert_true(doc.edges.has(shared_eid))
+	assert_false((result["edges"] as Array).has(shared_eid))
+	assert_true(doc.vertices.has(v1))
+	assert_true(doc.vertices.has(v2))
+
+
 func _square_edges_only(doc: AssetDocument, layer: int, o: Vector2i, s: int) -> PackedInt32Array:
 	# Four edges forming a square loop (no face), corners CW from top-left. Returns the corner vids.
 	var v0 := doc.vertices.add(o)

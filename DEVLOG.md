@@ -30,6 +30,29 @@ FACE-seed direction). See CLAUDE.md "Universal copy & paste" (Single-shape dupli
 
 ---
 
+## 2026-08-03 — Fix (follow-up): deleting a face row could still corrupt a neighboring face's shared edge
+
+Same-day follow-up to the `shape_component` fix above. After that fix, deleting "Shape 2" no longer
+swept the touching "in" face's whole geometry in — but "in" still lost its curved boundary segment
+where the two faces shared a border edge, even though the "in" row itself survived.
+
+Cause: `boundary_edge_ids` looks edges up via `find_between`, which dedups — two adjacent faces
+sharing a border edge (not just a corner vertex) reference the exact same edge id in both their
+loops. `shape_component(doc, FACE, seed_id)` correctly reports that shared edge as part of the seed
+face's own set (it legitimately is), but the old delete loop then deleted it unconditionally —
+wrecking the other face's boundary, which had no idea its edge just vanished.
+
+Fix: moved the actual deletion out of `editor_shell` into a new pure `TopologyOps.delete_shape(doc,
+seed_kind, seed_id)` — deletes the face(s) first, then for each candidate boundary edge only deletes
+it if `is_standalone_edge` says nothing else still claims it (checked *after* the seed face is
+already gone, so it only sees genuinely-still-existing neighbors). Returns the ids actually removed
+so `_on_layer_shape_delete` can reconcile `SelectionModel` the same way it always did. Regression
+test: `topology_ops_test.gd` `test_delete_shape_keeps_edge_still_used_by_neighboring_face` (two
+manually-built faces sharing one real boundary edge; deleting one must leave the edge, the vertex,
+and the other face intact). See CLAUDE.md "Universal copy & paste" (Single-shape duplicate bullet).
+
+---
+
 ## 2026-08-03 — Shortcuts can be fully removed (mouse-only), and defaults now match the user's own remap
 
 Two changes, one prompted by the other.

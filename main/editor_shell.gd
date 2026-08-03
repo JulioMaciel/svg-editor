@@ -1880,26 +1880,24 @@ func _on_layer_shape_duplicate(kind: int, seed_id: int) -> void:
 
 
 ## Layers panel per-shape "Delete" (right-click a single shape/line row): deletes just that row's
-## own shape (TopologyOps.shape_component -- same unit "Duplicate" above uses), regardless of what's
-## currently selected on canvas. NOT connected_component -- a touching-but-separate shape (sharing
-## just a vertex) must not get swept in too.
+## own shape (TopologyOps.delete_shape -- same shape_component unit "Duplicate" above uses),
+## regardless of what's currently selected on canvas. NOT connected_component -- a touching-but-
+## separate shape (sharing just a vertex, or even a whole boundary edge with a neighboring face)
+## must not get swept in or corrupted.
 func _on_layer_shape_delete(kind: int, seed_id: int) -> void:
 	var comp := TopologyOps.shape_component(_doc, kind, seed_id)
-	var edge_ids: Array = comp["edges"]
-	var face_ids: Array = comp["faces"]
-	if edge_ids.is_empty() and face_ids.is_empty():
+	if (comp["edges"] as Array).is_empty() and (comp["faces"] as Array).is_empty():
 		return
 	_ctx.begin_change()
-	for fid in face_ids:
-		TopologyOps.delete_face(_doc, int(fid))
+	var result := TopologyOps.delete_shape(_doc, kind, seed_id)
+	_ctx.end_change()
+	for fid in (result["faces"] as Array):
 		_selection.remove(SelectionModel.Kind.FACE, int(fid))
-	for eid in edge_ids:
-		TopologyOps.delete_edge(_doc, int(eid))
+	for eid in (result["edges"] as Array):
 		_selection.remove(SelectionModel.Kind.EDGE, int(eid))
-	for vid in (comp["vertices"] as Array):
+	for vid in (result["vertices"] as Array):
 		if not _doc.vertices.has(int(vid)):
 			_selection.remove(SelectionModel.Kind.VERTEX, int(vid))
-	_ctx.end_change()
 	_refresh_layers()
 	DebugLog.line("[layers] deleted shape kind=%d seed=%d" % [kind, seed_id])
 

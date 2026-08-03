@@ -1236,6 +1236,32 @@ static func shape_component(doc: AssetDocument, seed_kind: int, seed_id: int) ->
 	return {"vertices": verts, "edges": edge_ids, "faces": face_ids}
 
 
+## Deletes the Layers-panel-row "shape" at seed_kind/seed_id (see shape_component): the face/line
+## itself, plus its own boundary/chain edges -- EXCEPT an edge still claimed by another still-
+## existing face's boundary. Two adjacent faces sharing a border edge share the actual edge id
+## (boundary_edge_ids dedups via find_between), so deleting one face must not also rip out an edge
+## the OTHER still-existing face's loop still depends on for its own stroke/curve data -- checked via
+## is_standalone_edge AFTER this face is already removed, so it only sees still-existing neighbors.
+## Returns the ids actually removed ({"vertices","edges","faces"}; vertices via delete_edge/
+## delete_face's own orphan-pruning, not deleted directly here) so a caller can reconcile selection
+## state. Empty dict if seed_id doesn't resolve to anything.
+static func delete_shape(doc: AssetDocument, seed_kind: int, seed_id: int) -> Dictionary:
+	var comp := shape_component(doc, seed_kind, seed_id)
+	var face_ids: Array = comp["faces"]
+	var candidate_edges: Array = comp["edges"]
+	if face_ids.is_empty() and candidate_edges.is_empty():
+		return {"vertices": [], "edges": [], "faces": []}
+	for fid in face_ids:
+		delete_face(doc, int(fid))
+	var deleted_edges: Array[int] = []
+	for eid in candidate_edges:
+		if not is_standalone_edge(doc, int(eid)):
+			continue
+		delete_edge(doc, int(eid))
+		deleted_edges.append(int(eid))
+	return {"vertices": comp["vertices"], "edges": deleted_edges, "faces": face_ids}
+
+
 ## One entry per "shape" in `layer_id`: every face in the layer (paint order via ids_in_layer) with
 ## its own boundary edges, then every standalone edge NOT covered by any face boundary, grouped into
 ## connected chains by shared vertex (so a multi-segment line is one entry). Each entry:

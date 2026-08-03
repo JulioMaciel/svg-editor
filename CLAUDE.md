@@ -345,7 +345,18 @@ the shared game-facing atlas by Atlas Export (`AtlasExportCoordinator`, the one 
   `standalone_chain_containing`. `connected_component`'s flooding stays correct and unchanged for
   every other caller (Shape mode click/drag, Mirror Shape, Duplicate & Scale, canvas Ctrl+D via
   `selection_target`) — those genuinely want "everything touching," only the Layers-panel row
-  actions don't.
+  actions don't. **A second, narrower bug in the same area, also fixed 2026-08-03**:
+  `boundary_edge_ids` dedups via `find_between`, so two adjacent faces sharing a border edge (not
+  just a corner vertex) share the literal same edge id in both loops — deleting one face's row used
+  to delete that shared edge outright too, breaking the OTHER still-existing face's boundary (losing
+  its stroke/curve there) even though that face's own row survived. `TopologyOps.delete_shape(doc,
+  seed_kind, seed_id)` is now the one place `_on_layer_shape_delete` performs the actual deletion —
+  it deletes the face(s) first, then only deletes a candidate boundary edge if `is_standalone_edge`
+  says it's no longer claimed by any other still-existing face afterward; skips it otherwise. Returns
+  what was actually removed so the caller can reconcile `SelectionModel`. `shape_component` itself is
+  unchanged (still correctly reports the shared edge as part of both rows' own sets) — the guard is
+  specifically in the deletion step, since duplicating a shared edge is harmless (an independent
+  copy) but deleting it isn't.
 - **Add tool's shapes are 5 dedicated toolbar buttons, each independently rebindable — reverses the
   old single-Add-button + double-press-A-cycle + right-click-popup design (2026-07-26).** `ToolBar
   .Btn.ADD_SQUARE/ADD_TRIANGLE/ADD_DIAMOND/ADD_HEXAGON/ADD_OCTAGON` are 5 small icon-only buttons
