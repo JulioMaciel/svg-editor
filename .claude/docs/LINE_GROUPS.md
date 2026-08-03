@@ -22,10 +22,12 @@ Domain model / "Open lines" in `../../CLAUDE.md`, unchanged by this feature):
    Middle-click on a line's row in the Layers panel is the dock-side equivalent of shift+click —
    also whole-line, in contrast to middle-clicking one segment on canvas (single-segment). A
    FACE-kind row ignores middle-click.
-4. **Groups.** Multiple standalone-line shapes can be grouped into a **Group** — a Layers-panel
-   layer child, sibling to a plain shape row, that nests its member lines one indent level deeper.
-   Created via Layers-panel multi-select (ctrl/shift-click shape rows) → right-click → "Group";
-   "Ungroup" dissolves it, leaving the member lines untouched.
+4. **Groups.** Multiple shape rows — FACE (shapes) and/or EDGE (standalone lines), freely mixed —
+   can be grouped into a **Group** — a Layers-panel layer child, sibling to a plain shape row, that
+   nests its members one indent level deeper. Created via Layers-panel multi-select (ctrl/shift-click
+   shape rows) → right-click → "Group"; "Ungroup" dissolves it, leaving the members untouched.
+   Originally line-only (hence this doc's name); generalized to accept FACE members too — see
+   "Groups — data model" below.
 
 ## Naming: a standalone line's fallback row label is "Line N", not "Shape N"
 
@@ -84,35 +86,53 @@ layer pool.
 
 ## Groups — data model
 
-- `EdgeData.group_id: int = -1` (`documents/edge_data.gd`) — which Group a standalone line's edges
-  belong to, or -1 (ungrouped). Serializes like `hidden`/`name` (sparse — omitted when -1).
+- `EdgeData.group_id: int = -1` (`documents/edge_data.gd`) / `FaceData.group_id: int = -1`
+  (`documents/face_data.gd`) — which Group a standalone line's edges, or a face, belongs to, or -1
+  (ungrouped). Both serialize like `hidden`/`name` (sparse — omitted when -1). A grouped face's own
+  `group_id` is the sole membership marker for that member — its boundary edges are **not** stamped
+  (they've never been separate Layers-panel rows, grouped or not, so there's nothing to keep in
+  sync at the storage level; see `set_group_hidden` below for how hide still cascades to them).
+  Because `FaceStore`/`EdgeStore` have independent id counters, a face id and an edge id can
+  collide — every place that identifies a group member therefore carries its `kind`
+  (`SelectionModel.Kind.FACE`/`EDGE`) alongside the bare `seed_id`, as a `{"kind","seed_id"}` pair,
+  not a bare int.
 - `documents/group_data.gd` / `documents/group_store.gd` (`GroupData`/`GroupStore`) — mirrors
   `LayerData`/`LayerStore`'s minimal CRUD shape (`id, name, layer_id` + add/remove/rename/JSON),
   minus a `visible`/`order` field: a Group's visibility is derived from (and toggling cascades to)
-  its member edges' own `hidden`, same as a shape row's eye toggle; its position among sibling rows
-  is derived positionally from its members' own z-order, not stored separately.
-  `AssetDocument.groups: GroupStore` is a new top-level field; `FORMAT_VERSION` → 30.
-- `TopologyOps.create_group(doc, layer_id, member_seed_ids, name) -> int` — refuses (returns -1) if
-  fewer than 2 members, any member isn't a standalone line, or spans a different layer (a Group is
-  layer-scoped, same as a shape); stamps `group_id` on every edge in every member chain (cascade,
-  same idiom `set_shape_hidden` already uses for `hidden`).
-- `TopologyOps.ungroup(doc, group_id)` resets every member's `group_id` to -1 and removes the
-  `GroupData` — the lines themselves are untouched.
+  its members' own `hidden`, same as a shape row's eye toggle; its position among sibling rows
+  is derived positionally from its members' own z-order, not stored separately. No member-list field
+  either — membership stays *derived* by scanning `group_id` on both `FaceStore` and `EdgeStore`.
+  `AssetDocument.groups: GroupStore` is a top-level field; `FORMAT_VERSION` → 31 (30 added
+  `EdgeData.group_id`/`groups`, 31 added `FaceData.group_id`).
+- `TopologyOps.create_group(doc, layer_id, member_seeds: Array[Dictionary], name) -> int` — each
+  entry `{"kind", "seed_id"}`. Refuses (returns -1) if fewer than 2 members, a FACE member doesn't
+  exist or lives on a different layer, an EDGE member isn't a standalone line or lives on a
+  different layer (a Group is layer-scoped, same as a shape). Stamps `group_id` on the face itself
+  for a FACE member, or on every edge in the member chain for an EDGE member (cascade, same idiom
+  `set_shape_hidden` already uses for `hidden`).
+- `TopologyOps.ungroup(doc, group_id)` resets every member face's/edge's `group_id` to -1 and
+  removes the `GroupData` — the shapes themselves are untouched.
 - `TopologyOps.set_group_name`/`set_group_hidden`/`is_group_hidden` — name passthrough to
-  `GroupStore.rename`; hidden cascades to every member edge (same shape as `set_shape_hidden`'s
-  EDGE-kind branch); `is_group_hidden` is true only when every member is hidden (no separate stored
-  flag — read-time derived, matching the no-`visible`-field decision above).
+  `GroupStore.rename`; hidden cascades to every member (a FACE member reuses
+  `set_shape_hidden(doc, FACE, fid, hidden)`'s own face+boundary cascade, an EDGE member is hidden
+  directly, same shape as `set_shape_hidden`'s EDGE-kind branch); `is_group_hidden` is true only
+  when every member is hidden (no separate stored flag — read-time derived, matching the
+  no-`visible`-field decision above; a FACE member's own `hidden` is a reliable proxy since
+  `set_group_hidden` keeps its boundary in sync).
 
 ## Groups — `layer_shapes` nesting
 
-`TopologyOps.layer_shapes(doc, layer_id)` (`features/topology_ops.gd`) walks standalone chains in
-z-order same as before; a chain whose edges carry a `group_id != -1` is no longer emitted as its
-own top-level `EDGE` entry — the *first* time any member of that group is encountered, one
+`TopologyOps.layer_shapes(doc, layer_id)` (`features/topology_ops.gd`) walks faces then standalone
+chains in z-order same as before; a face or chain whose `group_id != -1` is no longer emitted as its
+own top-level `FACE`/`EDGE` entry — the *first* time any member of that group is encountered
+(whichever kind, faces are walked first), one
 `{"kind": SHAPE_KIND_GROUP, "seed_id": group_id, "member_shapes": Array[Dictionary]}` entry is
-emitted at that position (marking every member chain visited so it's never re-emitted standalone),
-nesting the same per-chain dicts the ungrouped case already produced. `SHAPE_KIND_GROUP` is a plain
-sibling constant on `TopologyOps` (not a `SelectionModel.Kind` — Groups aren't SelectionModel-
-selectable entities), used purely as a UI-dispatch tag.
+emitted at that position (marking the group as seen so it's never re-emitted), nesting the same
+per-face/per-chain dicts the ungrouped case already produces — a `group_shapes` map is shared across
+both the face and edge passes so a mixed group's members land in one entry regardless of which kind
+is encountered first. `SHAPE_KIND_GROUP` is a plain sibling constant on `TopologyOps` (not a
+`SelectionModel.Kind` — Groups aren't SelectionModel-selectable entities), used purely as a
+UI-dispatch tag.
 
 ## Groups — Layers panel UI (`ui/layers_panel.gd`)
 
@@ -124,10 +144,11 @@ selectable entities), used purely as a UI-dispatch tag.
 - **Right-click context menu** on a shape row (new — a bare shape row had none before): if the
   right-clicked row isn't already part of the multi-select, right-clicking it replaces the
   selection with just that row (mirrors common "right-click selects first" UX); only offers
-  "Group" once the (possibly just-replaced) selection is ≥2 rows, all `EDGE`-kind, all on the same
-  layer — otherwise no menu pops at all, same as today's no-context-menu default. A second,
-  dedicated `_shape_popup` (mode-flagged `_ShapePopupMode.GROUP_LINES`/`UNGROUP`) is used instead of
-  the layer row's own `_popup`, to avoid id collisions between the two menus' `_MenuId` enums.
+  "Group" once the (possibly just-replaced) selection is ≥2 rows, all on the same layer — FACE and
+  EDGE rows freely mixed — otherwise no menu pops at all, same as today's no-context-menu default. A
+  second, dedicated `_shape_popup` (mode-flagged `_ShapePopupMode.GROUP_LINES`/`UNGROUP`) is used
+  instead of the layer row's own `_popup`, to avoid id collisions between the two menus' `_MenuId`
+  enums.
 - **`_GroupRow`** (new `PanelRow` subclass, same idiom as `_Row`/`_ShapeRow`): chevron expand/
   collapse (own `_group_expanded: Dictionary` in `LayersPanel`, mirrors `_expanded`'s layer-level
   pattern), eye toggle → `TopologyOps.set_group_hidden`, inline rename (free via `PanelRow`'s
@@ -139,3 +160,11 @@ selectable entities), used purely as a UI-dispatch tag.
   sub-`VBoxContainer`.
 - No drag-reorder for a whole Group as a unit in this pass — deliberately out of scope; add later
   if wanted, reusing the same z-order-cascade idiom `reorder_shape` already rides on.
+- **A member's `kind` travels with it end to end**, not just at `layer_shapes` — `group_requested`/
+  `group_select_requested`'s `member_seeds: Array[Dictionary]` param, `_selected_group_ids[gid]
+  ["seed_ids"]`, and `_emit_panel_selection`'s resolution back into `panel_selection_changed` all
+  carry `{"kind","seed_id"}` per member rather than a bare seed id. This mattered less when Groups
+  were EDGE-only (every member was implicitly the same kind); once a FACE member became possible,
+  a bare int became ambiguous (a face id and an edge id can collide) — `_emit_panel_selection` used
+  to hardcode `SelectionModel.Kind.EDGE` for every group member, which would have silently resolved
+  a FACE member through `TopologyOps.connected_component` with the wrong kind.

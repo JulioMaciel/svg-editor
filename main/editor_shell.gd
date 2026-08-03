@@ -2347,19 +2347,20 @@ func _on_shape_reorder_requested(layer_id: int, kind: int, seed_id: int, target_
 	_canvas.queue_redraw()
 
 
-## Layers panel "Group" (multi-selected line shape rows, right-click): groups them as one undo step.
-func _on_group_requested(layer_id: int, seed_ids: Array[int]) -> void:
+## Layers panel "Group" (multi-selected shape rows, FACE and/or EDGE, right-click): groups them as
+## one undo step.
+func _on_group_requested(layer_id: int, member_seeds: Array[Dictionary]) -> void:
 	_ctx.begin_change()
-	var gid := TopologyOps.create_group(_doc, layer_id, seed_ids, "")
+	var gid := TopologyOps.create_group(_doc, layer_id, member_seeds, "")
 	_ctx.end_change()
 	if gid != -1:
-		DebugLog.line("[layers] grouped %d lines into group #%d" % [seed_ids.size(), gid])
+		DebugLog.line("[layers] grouped %d shapes into group #%d" % [member_seeds.size(), gid])
 	_refresh_layers()
 
 
 ## Layers panel Group row click: same semantics as a plain shape row click (_on_layer_shape_select)
 ## -- joins the panel's own multi-select, doesn't populate `_selection` either.
-func _on_group_select_requested(layer_id: int, _seed_ids: Array[int]) -> void:
+func _on_group_select_requested(layer_id: int, _member_seeds: Array[Dictionary]) -> void:
 	_selection.clear()  # drop any stale selection so the panel's own focus scope actually shows
 	_set_active_layer(layer_id)
 	_refresh_layers()

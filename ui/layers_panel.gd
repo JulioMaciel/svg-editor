@@ -15,7 +15,7 @@ extends VBoxContainer
 ## it unhighlighted — same idea as a tri-state checkbox tree); an empty layer (no children to expand
 ## into) tracks its own selected flag directly (`_selected_layer_ids`) since there's nothing else to
 ## derive it from. `panel_selection_changed` fires on every change, carrying the fully-expanded shape
-## list (a Group expands to its member lines) — `editor_shell` resolves it into every vertex touched
+## list (a Group expands to its members, FACE and/or EDGE) — `editor_shell` resolves it into every vertex touched
 ## and feeds `CanvasView.set_edit_focus`, scoping which vertex handles show AND which are
 ## interactable (see CLAUDE.md "Layers panel drives handle visibility, not selection") to whatever's
 ## selected here; nothing selected means no restriction at all. This is deliberately separate from
@@ -31,11 +31,13 @@ extends VBoxContainer
 ## scoped to same layer + kind (see TopologyOps.reorder_shape) — not trash-deletable, a shape is
 ## removed via its geometry, not this row.
 ##
-## Multiple standalone-line shape rows can also be grouped into a Group (see TopologyOps.create_group,
-## GroupStore) — a layer child sibling to a shape row: right-click on a multi-selected set of ≥2 same-
-## layer EDGE-kind rows offers "Group"; a Group renders as its own expandable _GroupRow (eye/rename/
-## chevron listing its member _ShapeRows indented one level deeper), right-click offering "Ungroup".
-## See CLAUDE.md "Line groups".
+## Multiple shape rows -- FACE (shapes) and/or EDGE (standalone lines), freely mixed -- can also be
+## grouped into a Group (see TopologyOps.create_group, GroupStore) — a layer child sibling to a shape
+## row: right-click on a multi-selected set of ≥2 same-layer rows (any kind) offers "Group"; a Group
+## renders as its own expandable _GroupRow (eye/rename/chevron listing its member _ShapeRows indented
+## one level deeper), right-click offering "Ungroup". A member's own {"kind","seed_id"} is preserved
+## through the whole selection/emission path since FaceStore/EdgeStore ids can collide. See CLAUDE.md
+## "Line groups".
 ##
 ## Pure view — it emits intent signals and the shell mutates the document, then calls refresh().
 
@@ -72,8 +74,8 @@ signal shape_visibility_set(kind: int, seed_id: int, visible: bool)
 signal shape_rename_requested(kind: int, seed_id: int, new_name: String)
 signal shape_reorder_requested(layer_id: int, kind: int, seed_id: int, target_kind: int, target_seed_id: int, before: bool)
 signal shape_whole_edit_requested(kind: int, seed_id: int, at: Vector2)
-signal group_requested(layer_id: int, seed_ids: Array[int])
-signal group_select_requested(layer_id: int, seed_ids: Array[int])
+signal group_requested(layer_id: int, member_seeds: Array[Dictionary])  # member_seeds: {"kind","seed_id"} per member -- FaceStore/EdgeStore ids can collide, so kind must travel with each seed
+signal group_select_requested(layer_id: int, member_seeds: Array[Dictionary])
 signal group_visibility_set(group_id: int, visible: bool)
 signal group_rename_requested(group_id: int, new_name: String)
 signal ungroup_requested(group_id: int)
@@ -285,8 +287,8 @@ func _make_shape_row(layer_id: int, shape: Dictionary, index: int, indent: float
 	return row
 
 
-## Group entries never nest (a Group's members are always plain EDGE-kind standalone lines, never
-## another Group) — member rows are indented one level deeper than a bare shape row.
+## Group entries never nest (a Group's members are FACE and/or EDGE shape rows, never another
+## Group) — member rows are indented one level deeper than a bare shape row.
 const _GROUP_MEMBER_INDENT := 18.0
 
 
@@ -300,11 +302,11 @@ func _make_group_row(layer_id: int, shape: Dictionary,
 	var expanded: bool = _group_expanded.get(group_id, false)
 	var row := _GroupRow.new()
 	row.setup(layer_id, group_id, display, hidden, expanded, _group_shape_selected(layer_id, shape, sel_faces, sel_edges, sel_verts))
-	var seed_ids: Array[int] = []
+	var member_seeds: Array[Dictionary] = []
 	for member in member_shapes:
-		seed_ids.append(int(member["seed_id"]))
-	row.pressed.connect(func() -> void: _on_group_row_selected(layer_id, group_id, seed_ids))
-	row.multi_toggle_requested.connect(func() -> void: _on_group_multi_toggle(layer_id, group_id, seed_ids))
+		member_seeds.append({"kind": int(member["kind"]), "seed_id": int(member["seed_id"])})
+	row.pressed.connect(func() -> void: _on_group_row_selected(layer_id, group_id, member_seeds))
+	row.multi_toggle_requested.connect(func() -> void: _on_group_multi_toggle(layer_id, group_id, member_seeds))
 	row.toggled_visible.connect(func(on: bool) -> void: group_visibility_set.emit(group_id, on))
 	row.rename_committed.connect(func(t: String) -> void: group_rename_requested.emit(group_id, t))
 	row.chevron_toggled.connect(func() -> void: _toggle_group_expanded(group_id))
@@ -335,10 +337,10 @@ func _select_layer_children(layer_id: int, shapes: Array) -> void:
 	for shape in shapes:
 		if int(shape["kind"]) == TopologyOps.SHAPE_KIND_GROUP:
 			var gid: int = shape["seed_id"]
-			var seed_ids: Array[int] = []
+			var member_seeds: Array[Dictionary] = []
 			for member in (shape["member_shapes"] as Array):
-				seed_ids.append(int(member["seed_id"]))
-			_selected_group_ids[gid] = {"layer_id": layer_id, "seed_ids": seed_ids}
+				member_seeds.append({"kind": int(member["kind"]), "seed_id": int(member["seed_id"])})
+			_selected_group_ids[gid] = {"layer_id": layer_id, "seed_ids": member_seeds}
 		else:
 			var key := _shape_key(layer_id, int(shape["kind"]), int(shape["seed_id"]))
 			_selected_shape_keys[key] = {"layer_id": layer_id, "kind": int(shape["kind"]), "seed_id": int(shape["seed_id"])}
@@ -361,8 +363,9 @@ func _emit_panel_selection() -> void:
 		shapes.append({"kind": int(d["kind"]), "seed_id": int(d["seed_id"])})
 	for gid in _selected_group_ids:
 		var d: Dictionary = _selected_group_ids[gid]
-		for sid in (d["seed_ids"] as Array):
-			shapes.append({"kind": SelectionModel.Kind.EDGE, "seed_id": int(sid)})
+		for member in (d["seed_ids"] as Array):
+			var m: Dictionary = member
+			shapes.append({"kind": int(m["kind"]), "seed_id": int(m["seed_id"])})
 	panel_selection_changed.emit(shapes)
 
 
@@ -423,21 +426,21 @@ func _on_shape_multi_toggle(layer_id: int, kind: int, seed_id: int) -> void:
 
 
 ## Plain click on a Group row: replaces the whole multi-select with just this Group.
-func _on_group_row_selected(layer_id: int, group_id: int, seed_ids: Array[int]) -> void:
+func _on_group_row_selected(layer_id: int, group_id: int, member_seeds: Array[Dictionary]) -> void:
 	_selected_shape_keys.clear()
 	_selected_group_ids.clear()
 	_selected_layer_ids.clear()
-	_selected_group_ids[group_id] = {"layer_id": layer_id, "seed_ids": seed_ids}
-	group_select_requested.emit(layer_id, seed_ids)
+	_selected_group_ids[group_id] = {"layer_id": layer_id, "seed_ids": member_seeds}
+	group_select_requested.emit(layer_id, member_seeds)
 	_emit_panel_selection()
 	refresh(_doc, _active_id)
 
 
-func _on_group_multi_toggle(layer_id: int, group_id: int, seed_ids: Array[int]) -> void:
+func _on_group_multi_toggle(layer_id: int, group_id: int, member_seeds: Array[Dictionary]) -> void:
 	if _selected_group_ids.has(group_id):
 		_selected_group_ids.erase(group_id)
 	else:
-		_selected_group_ids[group_id] = {"layer_id": layer_id, "seed_ids": seed_ids}
+		_selected_group_ids[group_id] = {"layer_id": layer_id, "seed_ids": member_seeds}
 	_emit_panel_selection()
 	refresh(_doc, _active_id)
 
@@ -447,8 +450,8 @@ func _on_group_multi_toggle(layer_id: int, group_id: int, seed_ids: Array[int]) 
 ## A lone selected row offers "Duplicate"/"Delete" (TopologyOps.shape_component's own-row-only unit --
 ## see editor_shell._on_layer_shape_duplicate/_on_layer_shape_delete);
 ## "Group" is offered instead once the
-## (possibly just-replaced) multi-select is ≥2 rows, all EDGE-kind, all on this same layer —
-## otherwise there's nothing shape-specific to show, so no menu pops at all.
+## (possibly just-replaced) multi-select is ≥2 rows, all on this same layer -- FACE and EDGE rows
+## freely mixed — otherwise there's nothing shape-specific to show, so no menu pops at all.
 func _on_shape_context(layer_id: int, kind: int, seed_id: int, screen_pos: Vector2) -> void:
 	var key := _shape_key(layer_id, kind, seed_id)
 	if not _selected_shape_keys.has(key):
@@ -476,7 +479,7 @@ func _on_shape_context(layer_id: int, kind: int, seed_id: int, screen_pos: Vecto
 		return
 	for k in _selected_shape_keys:
 		var d: Dictionary = _selected_shape_keys[k]
-		if int(d["kind"]) != SelectionModel.Kind.EDGE or int(d["layer_id"]) != layer_id:
+		if int(d["layer_id"]) != layer_id:
 			return
 	_shape_popup_mode = _ShapePopupMode.GROUP_LINES
 	_shape_popup.clear()
@@ -507,14 +510,14 @@ func _clear_panel_selection() -> void:
 func _on_shape_popup_action(id: int) -> void:
 	match _shape_popup_mode:
 		_ShapePopupMode.GROUP_LINES:
-			var seed_ids: Array[int] = []
+			var member_seeds: Array[Dictionary] = []
 			var lid := -1
 			for k in _selected_shape_keys:
 				var d: Dictionary = _selected_shape_keys[k]
-				seed_ids.append(int(d["seed_id"]))
+				member_seeds.append({"kind": int(d["kind"]), "seed_id": int(d["seed_id"])})
 				lid = int(d["layer_id"])
 			_clear_panel_selection()
-			group_requested.emit(lid, seed_ids)
+			group_requested.emit(lid, member_seeds)
 		_ShapePopupMode.UNGROUP:
 			ungroup_requested.emit(_ctx_group_id)
 		_ShapePopupMode.DUPLICATE_SHAPE:

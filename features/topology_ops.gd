@@ -1275,25 +1275,36 @@ static func delete_shape(doc: AssetDocument, seed_kind: int, seed_id: int) -> Di
 ## straight into connected_component to reproduce Shape mode's click-select exactly. Backs the
 ## Layers panel's expandable shape rows.
 ##
-## A standalone chain whose edges carry a `group_id` (see EdgeData, GroupStore) is NOT emitted as
-## its own top-level EDGE entry -- instead, the first time any of that group's member chains is
-## encountered in z-order, one {"kind": SHAPE_KIND_GROUP, "seed_id": group_id, "member_shapes":
-## Array[Dictionary]} entry is emitted at that position, and every later member chain is nested into
-## its "member_shapes" instead of appearing again at the top level.
+## A face or standalone chain whose FaceData/EdgeData carries a `group_id` (see GroupStore) is NOT
+## emitted as its own top-level entry -- instead, the first time any of that group's members is
+## encountered in z-order (faces are walked before edges, same order as the ungrouped case below),
+## one {"kind": SHAPE_KIND_GROUP, "seed_id": group_id, "member_shapes": Array[Dictionary]} entry is
+## emitted at that position, and every later member (FACE or EDGE chain) is nested into its
+## "member_shapes" instead of appearing again at the top level.
 static func layer_shapes(doc: AssetDocument, layer_id: int) -> Array[Dictionary]:
 	var shapes: Array[Dictionary] = []
 	var covered: Dictionary[int, bool] = {}
+	var group_shapes: Dictionary[int, Dictionary] = {}  # group_id -> its already-appended GROUP entry
 	for fid in doc.faces.ids_in_layer(layer_id):
 		var boundary := boundary_edge_ids(doc, fid)
 		for eid in boundary:
 			covered[eid] = true
-		shapes.append({"kind": SelectionModel.Kind.FACE, "seed_id": fid, "edge_ids": boundary})
+		var face_shape := {"kind": SelectionModel.Kind.FACE, "seed_id": fid, "edge_ids": boundary}
+		var f := doc.faces.get_face(fid)
+		var fgid := f.group_id if f != null else -1
+		if fgid == -1:
+			shapes.append(face_shape)
+		elif group_shapes.has(fgid):
+			(group_shapes[fgid]["member_shapes"] as Array).append(face_shape)
+		else:
+			var group_shape := {"kind": SHAPE_KIND_GROUP, "seed_id": fgid, "member_shapes": [face_shape]}
+			group_shapes[fgid] = group_shape
+			shapes.append(group_shape)
 	var standalone: Array[int] = []
 	for eid in doc.edges.ids_in_layer(layer_id):
 		if not covered.has(eid):
 			standalone.append(eid)
 	var visited: Dictionary[int, bool] = {}
-	var group_shapes: Dictionary[int, Dictionary] = {}  # group_id -> its already-appended GROUP entry
 	for eid in standalone:
 		if visited.has(eid):
 			continue
@@ -1379,29 +1390,47 @@ static func _shape_edge_ids(doc: AssetDocument, seed_id: int) -> Array[int]:
 	return []
 
 
-## Groups `member_seed_ids` (each an EDGE-kind shape's seed edge id, per layer_shapes) into one new
-## Group on `layer_id`. Refuses (-1, no-op) if fewer than 2 members, any member isn't a standalone
-## line, or any member's edge lives on a different layer -- a Group is layer-scoped, same as a
-## shape. Returns the new group id.
-static func create_group(doc: AssetDocument, layer_id: int, member_seed_ids: Array[int], name: String) -> int:
-	if member_seed_ids.size() < 2:
+## Groups `member_seeds` (each {"kind": SelectionModel.Kind.FACE|EDGE, "seed_id": int}, per
+## layer_shapes) into one new Group on `layer_id` -- a member may be a shape (FACE) or a standalone
+## line (EDGE), freely mixed. Refuses (-1, no-op) if fewer than 2 members, a FACE member doesn't
+## exist or lives on a different layer, or an EDGE member isn't a standalone line or lives on a
+## different layer -- a Group is layer-scoped, same as a shape. A FACE member's own group_id is the
+## sole membership marker; its boundary edges are never stamped (they've never been separate panel
+## rows). Returns the new group id.
+static func create_group(doc: AssetDocument, layer_id: int, member_seeds: Array[Dictionary], name: String) -> int:
+	if member_seeds.size() < 2:
 		return -1
+	var face_ids: Array[int] = []
 	var chains: Array = []
-	for seed_id in member_seed_ids:
-		var e := doc.edges.get_edge(seed_id)
-		if e == null or e.layer != layer_id or not is_standalone_edge(doc, seed_id):
-			return -1
-		chains.append(standalone_chain_containing(doc, seed_id))
+	for seed in member_seeds:
+		var kind := int(seed["kind"])
+		var seed_id := int(seed["seed_id"])
+		if kind == SelectionModel.Kind.FACE:
+			var f := doc.faces.get_face(seed_id)
+			if f == null or f.layer != layer_id:
+				return -1
+			face_ids.append(seed_id)
+		else:
+			var e := doc.edges.get_edge(seed_id)
+			if e == null or e.layer != layer_id or not is_standalone_edge(doc, seed_id):
+				return -1
+			chains.append(standalone_chain_containing(doc, seed_id))
 	var gid := doc.groups.add(name, layer_id)
+	for fid in face_ids:
+		doc.faces.set_group_id(fid, gid)
 	for chain in chains:
 		for eid in chain:
 			doc.edges.set_group_id(eid, gid)
 	return gid
 
 
-## Ungroups `group_id` -- every member edge's group_id resets to -1 (the lines themselves are left
-## untouched, same as any other Layers-panel "shape" row), and the GroupData is removed.
+## Ungroups `group_id` -- every member face/edge's group_id resets to -1 (the shapes themselves are
+## left untouched, same as any other Layers-panel "shape" row), and the GroupData is removed.
 static func ungroup(doc: AssetDocument, group_id: int) -> void:
+	for fid in doc.faces.ids():
+		var f := doc.faces.get_face(fid)
+		if f.group_id == group_id:
+			doc.faces.set_group_id(fid, -1)
 	for eid in doc.edges.ids():
 		var e := doc.edges.get_edge(eid)
 		if e.group_id == group_id:
@@ -1413,18 +1442,32 @@ static func set_group_name(doc: AssetDocument, group_id: int, new_name: String) 
 	doc.groups.rename(group_id, new_name)
 
 
-## Cascades hidden to every member edge, same shape as set_shape_hidden's EDGE-kind branch.
+## Cascades hidden to every member -- a FACE member reuses set_shape_hidden's own face+boundary
+## cascade (so a grouped fill never goes invisible while its outline stays), an EDGE member is
+## hidden directly, same shape as set_shape_hidden's EDGE-kind branch.
 static func set_group_hidden(doc: AssetDocument, group_id: int, hidden: bool) -> void:
+	for fid in doc.faces.ids():
+		var f := doc.faces.get_face(fid)
+		if f.group_id == group_id:
+			set_shape_hidden(doc, SelectionModel.Kind.FACE, fid, hidden)
 	for eid in doc.edges.ids():
 		var e := doc.edges.get_edge(eid)
 		if e.group_id == group_id:
 			doc.edges.set_hidden(eid, hidden)
 
 
-## True if every member edge of `group_id` is hidden (false for an empty/nonexistent group) -- the
-## Layers panel's Group row eye-icon state is derived from this, not separately stored.
+## True if every member (FACE or EDGE) of `group_id` is hidden (false for an empty/nonexistent
+## group) -- the Layers panel's Group row eye-icon state is derived from this, not separately
+## stored. A FACE member's own `hidden` is a reliable proxy since set_group_hidden keeps its
+## boundary edges in sync.
 static func is_group_hidden(doc: AssetDocument, group_id: int) -> bool:
 	var any := false
+	for fid in doc.faces.ids():
+		var f := doc.faces.get_face(fid)
+		if f.group_id == group_id:
+			any = true
+			if not f.hidden:
+				return false
 	for eid in doc.edges.ids():
 		var e := doc.edges.get_edge(eid)
 		if e.group_id == group_id:

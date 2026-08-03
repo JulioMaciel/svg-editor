@@ -140,6 +140,12 @@ func set_name(id: int, new_name: String) -> void:
 		f.name = new_name
 
 
+func set_group_id(id: int, group_id: int) -> void:
+	var f := get_face(id)
+	if f != null:
+		f.group_id = group_id
+
+
 func size() -> int:
 	return _faces.size()
 

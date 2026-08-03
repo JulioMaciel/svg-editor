@@ -781,8 +781,11 @@ func test_group_row_plain_click_selects_group_and_emits_member_seeds() -> void:
 	TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(2, 0)], id, Color.BLACK, 1)
 	TopologyOps.add_open_polyline(doc, [Vector2i(10, 10), Vector2i(12, 10)], id, Color.BLACK, 1)
 	var shapes := TopologyOps.layer_shapes(doc, id)
-	var seed_ids: Array[int] = [shapes[0]["seed_id"], shapes[1]["seed_id"]]
-	var gid := TopologyOps.create_group(doc, id, seed_ids, "")
+	var member_seeds: Array[Dictionary] = [
+		{"kind": SelectionModel.Kind.EDGE, "seed_id": shapes[0]["seed_id"]},
+		{"kind": SelectionModel.Kind.EDGE, "seed_id": shapes[1]["seed_id"]},
+	]
+	var gid := TopologyOps.create_group(doc, id, member_seeds, "")
 	panel.refresh(doc, id)
 	var row: LayersPanel._Row = panel._list.get_child(0)
 	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
@@ -907,7 +910,7 @@ func test_shape_row_right_click_two_same_layer_lines_emits_group_requested() -> 
 	assert_eq(panel._shape_popup.item_count, 1)
 	assert_eq(panel._shape_popup.get_item_text(0), "Group")
 	var got: Array = []
-	panel.group_requested.connect(func(lid: int, seed_ids: Array[int]) -> void: got.append([lid, seed_ids]))
+	panel.group_requested.connect(func(lid: int, member_seeds: Array[Dictionary]) -> void: got.append([lid, member_seeds]))
 	panel._on_shape_popup_action(0)
 	assert_eq(got.size(), 1)
 	assert_eq(got[0][0], id)
@@ -915,13 +918,14 @@ func test_shape_row_right_click_two_same_layer_lines_emits_group_requested() -> 
 	assert_eq(panel._selected_shape_keys.size(), 0)  # cleared after grouping
 
 
-func test_shape_row_right_click_mismatched_kind_shows_no_group_menu() -> void:
+func test_shape_row_right_click_mixed_kind_shows_group_menu() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
 	var doc := AssetDocument.new()
 	var id := doc.layers.order()[0]
-	TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, id, Color.RED, Color.BLACK, 2)
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, id, Color.RED, Color.BLACK, 2)
 	TopologyOps.add_open_polyline(doc, [Vector2i(20, 20), Vector2i(22, 20)], id, Color.BLACK, 1)
+	var line_eid: int = TopologyOps.layer_shapes(doc, id)[1]["seed_id"]
 	panel.refresh(doc, id)
 	var row: LayersPanel._Row = panel._list.get_child(0)
 	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
@@ -938,7 +942,64 @@ func test_shape_row_right_click_mismatched_kind_shows_no_group_menu() -> void:
 	edge_row = panel._list.get_child(2)
 	edge_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
 	edge_row._gui_input(_right_click(Vector2(edge_row._name_x() + 5.0, 13.0)))
-	assert_eq(panel._shape_popup.item_count, 0)  # mixed FACE/EDGE selection -- no group op maps onto this
+	assert_eq(panel._shape_popup.item_count, 1)  # mixed FACE/EDGE selection -- Group is now offered
+	assert_eq(panel._shape_popup.get_item_text(0), "Group")
+	var got: Array = []
+	panel.group_requested.connect(func(lid: int, member_seeds: Array[Dictionary]) -> void: got.append([lid, member_seeds]))
+	panel._on_shape_popup_action(0)
+	assert_eq(got.size(), 1)
+	assert_eq(got[0][0], id)
+	var member_seeds: Array = got[0][1]
+	assert_size(member_seeds, 2)
+	var kinds: Array = []
+	for m in member_seeds:
+		kinds.append(int(m["kind"]))
+	assert_has(kinds, SelectionModel.Kind.FACE)
+	assert_has(kinds, SelectionModel.Kind.EDGE)
+	var seed_by_kind: Dictionary = {}
+	for m in member_seeds:
+		seed_by_kind[int(m["kind"])] = int(m["seed_id"])
+	assert_eq(seed_by_kind[SelectionModel.Kind.FACE], fid)
+	assert_eq(seed_by_kind[SelectionModel.Kind.EDGE], line_eid)
+
+
+## Regression test: selecting a Group row with a FACE member used to always resolve every member as
+## SelectionModel.Kind.EDGE in panel_selection_changed (a hardcoded assumption from when Groups were
+## line-only) -- since FaceStore/EdgeStore ids can collide, this silently fed the wrong kind into
+## editor_shell's TopologyOps.connected_component call. Now each member's own kind must travel
+## through _emit_panel_selection.
+func test_group_row_selection_resolves_face_member_with_correct_kind() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED, Color.BLACK, 2)
+	TopologyOps.add_open_polyline(doc, [Vector2i(20, 20), Vector2i(22, 20)], id, Color.BLACK, 1)
+	var line_eid: int = TopologyOps.layer_shapes(doc, id)[1]["seed_id"]
+	var member_seeds: Array[Dictionary] = [
+		{"kind": SelectionModel.Kind.FACE, "seed_id": fid},
+		{"kind": SelectionModel.Kind.EDGE, "seed_id": line_eid},
+	]
+	TopologyOps.create_group(doc, id, member_seeds, "")
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	var group_row: LayersPanel._GroupRow = panel._list.get_child(1)
+	group_row.size = Vector2(200.0, LayersPanel._GroupRow.ROW_H)
+	var got: Array = []
+	panel.panel_selection_changed.connect(func(shapes: Array) -> void: got.append(shapes))
+	group_row._gui_input(_click(Vector2(group_row._name_x() + 5.0, 13.0)))
+	await _await_frames(1)
+	var shapes: Array = got[-1]
+	assert_size(shapes, 2)
+	var seed_by_kind: Dictionary = {}
+	for s in shapes:
+		var d: Dictionary = s
+		seed_by_kind[int(d["kind"])] = int(d["seed_id"])
+	assert_eq(seed_by_kind[SelectionModel.Kind.FACE], fid)
+	assert_eq(seed_by_kind[SelectionModel.Kind.EDGE], line_eid)
 
 
 func test_group_row_appears_and_expands_to_show_indented_members() -> void:
@@ -949,8 +1010,11 @@ func test_group_row_appears_and_expands_to_show_indented_members() -> void:
 	TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(2, 0)], id, Color.BLACK, 1)
 	TopologyOps.add_open_polyline(doc, [Vector2i(10, 10), Vector2i(12, 10)], id, Color.BLACK, 1)
 	var shapes := TopologyOps.layer_shapes(doc, id)
-	var seed_ids: Array[int] = [shapes[0]["seed_id"], shapes[1]["seed_id"]]
-	var gid := TopologyOps.create_group(doc, id, seed_ids, "Fence")
+	var member_seeds: Array[Dictionary] = [
+		{"kind": SelectionModel.Kind.EDGE, "seed_id": shapes[0]["seed_id"]},
+		{"kind": SelectionModel.Kind.EDGE, "seed_id": shapes[1]["seed_id"]},
+	]
+	var gid := TopologyOps.create_group(doc, id, member_seeds, "Fence")
 	panel.refresh(doc, id)
 	var row: LayersPanel._Row = panel._list.get_child(0)
 	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
@@ -978,8 +1042,11 @@ func test_group_row_eye_click_emits_group_visibility_set() -> void:
 	TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(2, 0)], id, Color.BLACK, 1)
 	TopologyOps.add_open_polyline(doc, [Vector2i(10, 10), Vector2i(12, 10)], id, Color.BLACK, 1)
 	var shapes := TopologyOps.layer_shapes(doc, id)
-	var seed_ids: Array[int] = [shapes[0]["seed_id"], shapes[1]["seed_id"]]
-	var gid := TopologyOps.create_group(doc, id, seed_ids, "")
+	var member_seeds: Array[Dictionary] = [
+		{"kind": SelectionModel.Kind.EDGE, "seed_id": shapes[0]["seed_id"]},
+		{"kind": SelectionModel.Kind.EDGE, "seed_id": shapes[1]["seed_id"]},
+	]
+	var gid := TopologyOps.create_group(doc, id, member_seeds, "")
 	panel.refresh(doc, id)
 	var row: LayersPanel._Row = panel._list.get_child(0)
 	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
@@ -1001,8 +1068,11 @@ func test_group_row_rename_emits_group_rename_requested() -> void:
 	TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(2, 0)], id, Color.BLACK, 1)
 	TopologyOps.add_open_polyline(doc, [Vector2i(10, 10), Vector2i(12, 10)], id, Color.BLACK, 1)
 	var shapes := TopologyOps.layer_shapes(doc, id)
-	var seed_ids: Array[int] = [shapes[0]["seed_id"], shapes[1]["seed_id"]]
-	var gid := TopologyOps.create_group(doc, id, seed_ids, "")
+	var member_seeds: Array[Dictionary] = [
+		{"kind": SelectionModel.Kind.EDGE, "seed_id": shapes[0]["seed_id"]},
+		{"kind": SelectionModel.Kind.EDGE, "seed_id": shapes[1]["seed_id"]},
+	]
+	var gid := TopologyOps.create_group(doc, id, member_seeds, "")
 	panel.refresh(doc, id)
 	var row: LayersPanel._Row = panel._list.get_child(0)
 	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
@@ -1024,8 +1094,11 @@ func test_group_row_right_click_ungroup_emits_ungroup_requested() -> void:
 	TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(2, 0)], id, Color.BLACK, 1)
 	TopologyOps.add_open_polyline(doc, [Vector2i(10, 10), Vector2i(12, 10)], id, Color.BLACK, 1)
 	var shapes := TopologyOps.layer_shapes(doc, id)
-	var seed_ids: Array[int] = [shapes[0]["seed_id"], shapes[1]["seed_id"]]
-	var gid := TopologyOps.create_group(doc, id, seed_ids, "")
+	var member_seeds: Array[Dictionary] = [
+		{"kind": SelectionModel.Kind.EDGE, "seed_id": shapes[0]["seed_id"]},
+		{"kind": SelectionModel.Kind.EDGE, "seed_id": shapes[1]["seed_id"]},
+	]
+	var gid := TopologyOps.create_group(doc, id, member_seeds, "")
 	panel.refresh(doc, id)
 	var row: LayersPanel._Row = panel._list.get_child(0)
 	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)

@@ -1967,8 +1967,11 @@ func test_create_group_stamps_group_id_on_every_member_chain() -> void:
 	TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(2, 0)], layer, Color.BLACK, 1)
 	TopologyOps.add_open_polyline(doc, [Vector2i(10, 10), Vector2i(12, 10), Vector2i(12, 12)], layer, Color.BLACK, 1)
 	var shapes := TopologyOps.layer_shapes(doc, layer)
-	var seed_ids: Array[int] = [shapes[0]["seed_id"], shapes[1]["seed_id"]]
-	var gid := TopologyOps.create_group(doc, layer, seed_ids, "My Group")
+	var member_seeds: Array[Dictionary] = [
+		{"kind": SelectionModel.Kind.EDGE, "seed_id": shapes[0]["seed_id"]},
+		{"kind": SelectionModel.Kind.EDGE, "seed_id": shapes[1]["seed_id"]},
+	]
+	var gid := TopologyOps.create_group(doc, layer, member_seeds, "My Group")
 	assert_ne(gid, -1)
 	assert_eq(doc.groups.get_group(gid).name, "My Group")
 	for shape in shapes:
@@ -1981,7 +1984,8 @@ func test_create_group_refuses_fewer_than_two_members() -> void:
 	var layer := doc.layers.order()[0]
 	TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(2, 0)], layer, Color.BLACK, 1)
 	var seed_id: int = TopologyOps.layer_shapes(doc, layer)[0]["seed_id"]
-	assert_eq(TopologyOps.create_group(doc, layer, [seed_id], "Solo"), -1)
+	var member_seeds: Array[Dictionary] = [{"kind": SelectionModel.Kind.EDGE, "seed_id": seed_id}]
+	assert_eq(TopologyOps.create_group(doc, layer, member_seeds, "Solo"), -1)
 
 
 func test_create_group_refuses_non_standalone_member() -> void:
@@ -1991,7 +1995,11 @@ func test_create_group_refuses_non_standalone_member() -> void:
 	var boundary := TopologyOps.boundary_edge_ids(doc, fid)
 	TopologyOps.add_open_polyline(doc, [Vector2i(20, 20), Vector2i(22, 20)], layer, Color.BLACK, 1)
 	var line_eid: int = TopologyOps.layer_shapes(doc, layer)[1]["seed_id"]
-	assert_eq(TopologyOps.create_group(doc, layer, [boundary[0], line_eid], "Bad"), -1)
+	var member_seeds: Array[Dictionary] = [
+		{"kind": SelectionModel.Kind.EDGE, "seed_id": boundary[0]},
+		{"kind": SelectionModel.Kind.EDGE, "seed_id": line_eid},
+	]
+	assert_eq(TopologyOps.create_group(doc, layer, member_seeds, "Bad"), -1)
 
 
 func test_create_group_refuses_member_on_different_layer() -> void:
@@ -2002,7 +2010,11 @@ func test_create_group_refuses_member_on_different_layer() -> void:
 	TopologyOps.add_open_polyline(doc, [Vector2i(10, 10), Vector2i(12, 10)], other, Color.BLACK, 1)
 	var seed_a: int = TopologyOps.layer_shapes(doc, layer)[0]["seed_id"]
 	var seed_b: int = TopologyOps.layer_shapes(doc, other)[0]["seed_id"]
-	assert_eq(TopologyOps.create_group(doc, layer, [seed_a, seed_b], "Bad"), -1)
+	var member_seeds: Array[Dictionary] = [
+		{"kind": SelectionModel.Kind.EDGE, "seed_id": seed_a},
+		{"kind": SelectionModel.Kind.EDGE, "seed_id": seed_b},
+	]
+	assert_eq(TopologyOps.create_group(doc, layer, member_seeds, "Bad"), -1)
 
 
 func test_ungroup_resets_group_id_and_removes_group() -> void:
@@ -2011,8 +2023,11 @@ func test_ungroup_resets_group_id_and_removes_group() -> void:
 	TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(2, 0)], layer, Color.BLACK, 1)
 	TopologyOps.add_open_polyline(doc, [Vector2i(10, 10), Vector2i(12, 10)], layer, Color.BLACK, 1)
 	var shapes := TopologyOps.layer_shapes(doc, layer)
-	var seed_ids: Array[int] = [shapes[0]["seed_id"], shapes[1]["seed_id"]]
-	var gid := TopologyOps.create_group(doc, layer, seed_ids, "")
+	var member_seeds: Array[Dictionary] = [
+		{"kind": SelectionModel.Kind.EDGE, "seed_id": shapes[0]["seed_id"]},
+		{"kind": SelectionModel.Kind.EDGE, "seed_id": shapes[1]["seed_id"]},
+	]
+	var gid := TopologyOps.create_group(doc, layer, member_seeds, "")
 	TopologyOps.ungroup(doc, gid)
 	assert_null(doc.groups.get_group(gid))
 	for shape in shapes:
@@ -2026,8 +2041,11 @@ func test_set_group_hidden_cascades_to_every_member() -> void:
 	TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(2, 0)], layer, Color.BLACK, 1)
 	TopologyOps.add_open_polyline(doc, [Vector2i(10, 10), Vector2i(12, 10)], layer, Color.BLACK, 1)
 	var shapes := TopologyOps.layer_shapes(doc, layer)
-	var seed_ids: Array[int] = [shapes[0]["seed_id"], shapes[1]["seed_id"]]
-	var gid := TopologyOps.create_group(doc, layer, seed_ids, "")
+	var member_seeds: Array[Dictionary] = [
+		{"kind": SelectionModel.Kind.EDGE, "seed_id": shapes[0]["seed_id"]},
+		{"kind": SelectionModel.Kind.EDGE, "seed_id": shapes[1]["seed_id"]},
+	]
+	var gid := TopologyOps.create_group(doc, layer, member_seeds, "")
 	assert_false(TopologyOps.is_group_hidden(doc, gid))
 	TopologyOps.set_group_hidden(doc, gid, true)
 	assert_true(TopologyOps.is_group_hidden(doc, gid))
@@ -2045,8 +2063,11 @@ func test_layer_shapes_nests_grouped_chains_under_one_group_entry() -> void:
 	TopologyOps.add_open_polyline(doc, [Vector2i(10, 10), Vector2i(12, 10)], layer, Color.BLACK, 1)
 	TopologyOps.add_open_polyline(doc, [Vector2i(30, 30), Vector2i(32, 30)], layer, Color.BLACK, 1)  # stays ungrouped
 	var shapes_before := TopologyOps.layer_shapes(doc, layer)
-	var seed_ids: Array[int] = [shapes_before[0]["seed_id"], shapes_before[1]["seed_id"]]
-	var gid := TopologyOps.create_group(doc, layer, seed_ids, "")
+	var member_seeds: Array[Dictionary] = [
+		{"kind": SelectionModel.Kind.EDGE, "seed_id": shapes_before[0]["seed_id"]},
+		{"kind": SelectionModel.Kind.EDGE, "seed_id": shapes_before[1]["seed_id"]},
+	]
+	var gid := TopologyOps.create_group(doc, layer, member_seeds, "")
 
 	var shapes := TopologyOps.layer_shapes(doc, layer)
 	assert_size(shapes, 2)  # one GROUP entry + the ungrouped third line, not three flat entries
@@ -2054,3 +2075,122 @@ func test_layer_shapes_nests_grouped_chains_under_one_group_entry() -> void:
 	assert_eq(shapes[0]["seed_id"], gid)
 	assert_size(shapes[0]["member_shapes"], 2)
 	assert_eq(shapes[1]["kind"], SelectionModel.Kind.EDGE)
+
+
+func test_create_group_accepts_mixed_face_and_edge_members() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLACK, 2)
+	TopologyOps.add_open_polyline(doc, [Vector2i(20, 20), Vector2i(22, 20)], layer, Color.BLACK, 1)
+	var line_eid: int = TopologyOps.layer_shapes(doc, layer)[1]["seed_id"]
+	var member_seeds: Array[Dictionary] = [
+		{"kind": SelectionModel.Kind.FACE, "seed_id": fid},
+		{"kind": SelectionModel.Kind.EDGE, "seed_id": line_eid},
+	]
+	var gid := TopologyOps.create_group(doc, layer, member_seeds, "Mixed")
+	assert_ne(gid, -1)
+	assert_eq(doc.faces.get_face(fid).group_id, gid)
+	assert_eq(doc.edges.get_edge(line_eid).group_id, gid)
+	# boundary edges of the grouped face are NOT stamped -- the face's own id is the sole marker
+	for eid in TopologyOps.boundary_edge_ids(doc, fid):
+		assert_eq(doc.edges.get_edge(eid).group_id, -1)
+
+
+func test_create_group_accepts_two_face_members() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid_a := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.RED, Color.BLACK, 2)
+	var fid_b := TopologyOps.add_default_shape(doc, Vector2i(20, 0), 4, layer, Color.BLUE, Color.BLACK, 2)
+	var member_seeds: Array[Dictionary] = [
+		{"kind": SelectionModel.Kind.FACE, "seed_id": fid_a},
+		{"kind": SelectionModel.Kind.FACE, "seed_id": fid_b},
+	]
+	var gid := TopologyOps.create_group(doc, layer, member_seeds, "Faces")
+	assert_ne(gid, -1)
+	assert_eq(doc.faces.get_face(fid_a).group_id, gid)
+	assert_eq(doc.faces.get_face(fid_b).group_id, gid)
+
+
+func test_create_group_refuses_nonexistent_face_seed() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.RED, Color.BLACK, 2)
+	var member_seeds: Array[Dictionary] = [
+		{"kind": SelectionModel.Kind.FACE, "seed_id": fid},
+		{"kind": SelectionModel.Kind.FACE, "seed_id": 9999},
+	]
+	assert_eq(TopologyOps.create_group(doc, layer, member_seeds, "Bad"), -1)
+
+
+func test_create_group_refuses_face_on_different_layer() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var other := doc.layers.add("Other")
+	var fid_a := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.RED, Color.BLACK, 2)
+	var fid_b := TopologyOps.add_default_shape(doc, Vector2i(20, 0), 4, other, Color.BLUE, Color.BLACK, 2)
+	var member_seeds: Array[Dictionary] = [
+		{"kind": SelectionModel.Kind.FACE, "seed_id": fid_a},
+		{"kind": SelectionModel.Kind.FACE, "seed_id": fid_b},
+	]
+	assert_eq(TopologyOps.create_group(doc, layer, member_seeds, "Bad"), -1)
+
+
+func test_ungroup_resets_face_member_group_id() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid_a := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.RED, Color.BLACK, 2)
+	var fid_b := TopologyOps.add_default_shape(doc, Vector2i(20, 0), 4, layer, Color.BLUE, Color.BLACK, 2)
+	var member_seeds: Array[Dictionary] = [
+		{"kind": SelectionModel.Kind.FACE, "seed_id": fid_a},
+		{"kind": SelectionModel.Kind.FACE, "seed_id": fid_b},
+	]
+	var gid := TopologyOps.create_group(doc, layer, member_seeds, "")
+	TopologyOps.ungroup(doc, gid)
+	assert_null(doc.groups.get_group(gid))
+	assert_eq(doc.faces.get_face(fid_a).group_id, -1)
+	assert_eq(doc.faces.get_face(fid_b).group_id, -1)
+
+
+func test_set_group_hidden_cascades_face_member_to_its_boundary() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid_a := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.RED, Color.BLACK, 2)
+	var fid_b := TopologyOps.add_default_shape(doc, Vector2i(20, 0), 4, layer, Color.BLUE, Color.BLACK, 2)
+	var member_seeds: Array[Dictionary] = [
+		{"kind": SelectionModel.Kind.FACE, "seed_id": fid_a},
+		{"kind": SelectionModel.Kind.FACE, "seed_id": fid_b},
+	]
+	var gid := TopologyOps.create_group(doc, layer, member_seeds, "")
+	assert_false(TopologyOps.is_group_hidden(doc, gid))
+	TopologyOps.set_group_hidden(doc, gid, true)
+	assert_true(TopologyOps.is_group_hidden(doc, gid))
+	assert_true(doc.faces.get_face(fid_a).hidden)
+	for eid in TopologyOps.boundary_edge_ids(doc, fid_a):
+		assert_true(doc.edges.get_edge(eid).hidden)
+	TopologyOps.set_group_hidden(doc, gid, false)
+	assert_false(TopologyOps.is_group_hidden(doc, gid))
+	assert_false(doc.faces.get_face(fid_a).hidden)
+
+
+func test_layer_shapes_nests_mixed_face_and_chain_under_one_group_entry() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLACK, 2)
+	TopologyOps.add_open_polyline(doc, [Vector2i(20, 20), Vector2i(22, 20)], layer, Color.BLACK, 1)
+	var line_eid: int = TopologyOps.layer_shapes(doc, layer)[1]["seed_id"]
+	var member_seeds: Array[Dictionary] = [
+		{"kind": SelectionModel.Kind.FACE, "seed_id": fid},
+		{"kind": SelectionModel.Kind.EDGE, "seed_id": line_eid},
+	]
+	var gid := TopologyOps.create_group(doc, layer, member_seeds, "")
+
+	var shapes := TopologyOps.layer_shapes(doc, layer)
+	assert_size(shapes, 1)  # one GROUP entry, nothing left ungrouped
+	assert_eq(shapes[0]["kind"], TopologyOps.SHAPE_KIND_GROUP)
+	assert_eq(shapes[0]["seed_id"], gid)
+	assert_size(shapes[0]["member_shapes"], 2)
+	var kinds: Array = []
+	for member in shapes[0]["member_shapes"]:
+		kinds.append(int(member["kind"]))
+	assert_has(kinds, SelectionModel.Kind.FACE)
+	assert_has(kinds, SelectionModel.Kind.EDGE)

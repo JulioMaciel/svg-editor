@@ -22,6 +22,7 @@ var gradient: FaceGradient = null
 var pattern_recipe: int = -1
 var hidden: bool = false  # Layers panel shape-row eye toggle -- editor-only (canvas draw + picking), still exports/bakes
 var name: String = ""  # Layers panel shape-row custom name; "" falls back to the auto "Shape N" label
+var group_id: int = -1  # Layers panel Group this face belongs to, or -1 (ungrouped) -- see GroupStore; boundary edges are NOT stamped, the face's own id is the sole membership marker
 
 
 func _init(p_loop: PackedInt32Array = PackedInt32Array(), p_layer: int = 0, p_fill: Color = Color.WHITE) -> void:
@@ -47,6 +48,8 @@ func to_json() -> Dictionary:
 		d["hidden"] = true
 	if not name.is_empty():
 		d["name"] = name
+	if group_id != -1:
+		d["group_id"] = group_id
 	return d
 
 
@@ -61,4 +64,5 @@ static func from_json(d: Dictionary) -> FaceData:
 	f.pattern_recipe = int(d.get("pattern_recipe", -1))
 	f.hidden = bool(d.get("hidden", false))
 	f.name = String(d.get("name", ""))
+	f.group_id = int(d.get("group_id", -1))
 	return f

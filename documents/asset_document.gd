@@ -7,7 +7,10 @@ extends RefCounted
 
 signal changed
 
-const FORMAT_VERSION := 30  # 30: EdgeData gained `group_id`, and the document gained a `groups`
+const FORMAT_VERSION := 31  # 31: FaceData gained `group_id` too -- Groups now accept FACE members
+# (shapes) alongside EDGE members (lines), mixed freely, same field/idiom as EdgeData's own
+# `group_id` from v30 (see CLAUDE.md "Line groups"). An old file has no "group_id" key on any face,
+# falls back to -1/ungrouped, no migration code needed. 30: EdgeData gained `group_id`, and the document gained a `groups`
 # (GroupStore) table -- a Layers panel Group, a layer child holding multiple standalone lines (see
 # CLAUDE.md "Line groups"). An old file has no "group_id" key (falls back to -1/ungrouped) and no
 # "groups" key (falls back to an empty store). 29: FaceData/EdgeData gained `hidden`/`name` -- the Layers panel's
