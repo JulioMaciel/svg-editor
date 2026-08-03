@@ -360,6 +360,7 @@ func _build_ui() -> void:
 	_toolbar.center_view_pressed.connect(_on_center_view_pressed)
 	_toolbar.grid_scale_requested.connect(_on_grid_scale_requested)
 	_toolbar.mirror_shape_requested.connect(_on_mirror_shape_requested)
+	_toolbar.mirror_edge_curves_requested.connect(_on_mirror_edge_curves_requested)
 	_toolbar.make_shape_requested.connect(_on_make_shape_requested)
 	_toolbar.refresh_keycaps(_shortcuts)
 	_color_bar.set_paint_color(
@@ -938,6 +939,7 @@ func _refresh_for_document() -> void:
 	_update_title()
 	_toolbar.set_grid_scale_down_enabled(TopologyOps.can_scale_grid_down(_doc))
 	_refresh_mirror_shape_enabled()
+	_refresh_mirror_curve_enabled()
 	_refresh_make_shape_enabled()
 	var bounds := ExportBounds.compute(_doc)
 	_preview.set_states(_doc.preview_states, maxi(bounds.size.x, bounds.size.y))
@@ -1104,6 +1106,10 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.MIRROR_SHAPE_RIGHT_TO_LEFT] = func() -> void: _on_mirror_shape_requested(TopologyOps.MirrorShapeDir.RIGHT_TO_LEFT)
 	d[ShortcutActions.MIRROR_SHAPE_TOP_TO_BOTTOM] = func() -> void: _on_mirror_shape_requested(TopologyOps.MirrorShapeDir.TOP_TO_BOTTOM)
 	d[ShortcutActions.MIRROR_SHAPE_BOTTOM_TO_TOP] = func() -> void: _on_mirror_shape_requested(TopologyOps.MirrorShapeDir.BOTTOM_TO_TOP)
+	d[ShortcutActions.MIRROR_CURVE_LEFT_TO_RIGHT] = func() -> void: _on_mirror_edge_curves_requested(TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT)
+	d[ShortcutActions.MIRROR_CURVE_RIGHT_TO_LEFT] = func() -> void: _on_mirror_edge_curves_requested(TopologyOps.MirrorShapeDir.RIGHT_TO_LEFT)
+	d[ShortcutActions.MIRROR_CURVE_TOP_TO_BOTTOM] = func() -> void: _on_mirror_edge_curves_requested(TopologyOps.MirrorShapeDir.TOP_TO_BOTTOM)
+	d[ShortcutActions.MIRROR_CURVE_BOTTOM_TO_TOP] = func() -> void: _on_mirror_edge_curves_requested(TopologyOps.MirrorShapeDir.BOTTOM_TO_TOP)
 	d[ShortcutActions.TOOL_DUP_SCALE] = func() -> void: _on_toolbar(ToolBar.Btn.DUP_SCALE)
 	d[ShortcutActions.TOOL_DUP_SCALE_FREE] = func() -> void: _on_toolbar(ToolBar.Btn.DUP_SCALE_FREE)
 	d[ShortcutActions.TOOL_CHANGE_COLOR] = func() -> void: _color_bar.open_color_picker()
@@ -1260,6 +1266,36 @@ func _mirror_shape_mode_active() -> bool:
 		return false
 	var mode := _tools.edit_mode()
 	return mode == EditTool.Mode.SHAPE or mode == EditTool.Mode.FACE
+
+
+## The 4 Copy Curve toolbar buttons -- only meaningful in Edge mode with 2+ pairs of edges selected
+## (greyed out otherwise, see _refresh_mirror_curve_enabled, but a click can still race a mode/
+## selection change, so re-check here too). Unlike Mirror Shape above, this never creates/moves
+## geometry -- it only overwrites curve fields on edges that already exist, so there's no result
+## selection to reconcile afterward.
+func _on_mirror_edge_curves_requested(dir: int) -> void:
+	if not _mirror_curve_mode_active():
+		return
+	var ids := _selection.of_kind(SelectionModel.Kind.EDGE)
+	if ids.size() < 4:
+		return
+	_ctx.begin_change()
+	var touched := TopologyOps.mirror_edge_curves(_doc, ids, dir)
+	_ctx.end_change()
+	DebugLog.line("[mirror-curve] %d edge(s) curve-copied" % touched.size())
+
+
+## Edge mode + 2+ pairs of edges selected is the only state the 4 Copy Curve buttons do anything in
+## -- called after every mode switch (_refresh_tool_ui), selection change (_on_selection_changed),
+## and model change/doc switch so the greyed-out state never goes stale.
+func _refresh_mirror_curve_enabled() -> void:
+	_toolbar.set_mirror_curve_enabled(_mirror_curve_mode_active() and _selection.of_kind(SelectionModel.Kind.EDGE).size() >= 4)
+
+
+func _mirror_curve_mode_active() -> bool:
+	if _tools.active_id() != ToolController.Id.EDIT:
+		return false
+	return _tools.edit_mode() == EditTool.Mode.EDGE
 
 
 ## Make Shape toolbar button/shortcut -- copies the selected vertices (3+) into a brand-new shape
@@ -1437,6 +1473,7 @@ func _on_view_changed() -> void:
 func _on_selection_changed() -> void:
 	_status.set_selection_count(_selection.count())
 	_refresh_mirror_shape_enabled()
+	_refresh_mirror_curve_enabled()
 	_refresh_make_shape_enabled()
 	_queue_layers_refresh()
 
@@ -2009,6 +2046,7 @@ func _refresh_tool_ui() -> void:
 	# .deactivate() -> _exit_crop()) -- keep the panel's Move/Crop toggles in sync either way.
 	_sync_reference_toggles()
 	_refresh_mirror_shape_enabled()
+	_refresh_mirror_curve_enabled()
 	_refresh_make_shape_enabled()
 
 
@@ -2333,6 +2371,7 @@ func _after_model_change(reapply_mirror: bool = true) -> void:
 	_update_title()
 	_toolbar.set_grid_scale_down_enabled(TopologyOps.can_scale_grid_down(_doc))
 	_refresh_mirror_shape_enabled()
+	_refresh_mirror_curve_enabled()
 	_refresh_make_shape_enabled()
 	_request_preview()
 

@@ -1708,6 +1708,76 @@ static func mirror_shape(doc: AssetDocument, target: Dictionary, dir: int) -> Ar
 	return result
 
 
+## Copies curve shape (kind + mirrored cp1/cp2) from each keep-side edge in `edge_ids` onto its
+## already-existing mirror-image edge on the opposite side of the selection's own bounding-box axis
+## -- the curve-only counterpart to `mirror_shape` above. Unlike `mirror_shape`, this never creates,
+## deletes, or moves a vertex or edge; it only overwrites curve fields on an edge that's already
+## there (typically produced by `mirror_shape` or a hand-authored symmetric shape). `dir` picks the
+## mirror axis + which side is authoritative, same `MirrorShapeDir` as `mirror_shape`. A keep-side
+## edge whose mirror image can't be found (no vertex at the reflected position, or no edge between
+## the two reflected vertices) is silently left alone -- an unpaired edge in the selection is not an
+## error. Returns the ids of edges actually overwritten.
+static func mirror_edge_curves(doc: AssetDocument, edge_ids: Array, dir: int) -> Array[int]:
+	var vertex_ids: Array = []
+	for e_id in edge_ids:
+		var e := doc.edges.get_edge(int(e_id))
+		if e != null:
+			vertex_ids.append(e.a)
+			vertex_ids.append(e.b)
+	if vertex_ids.size() < 2:
+		return []
+	var axis_vertical := dir == MirrorShapeDir.LEFT_TO_RIGHT or dir == MirrorShapeDir.RIGHT_TO_LEFT
+	var keep_low := dir == MirrorShapeDir.LEFT_TO_RIGHT or dir == MirrorShapeDir.TOP_TO_BOTTOM
+	var bbox := _bbox(doc, vertex_ids)
+	var min_v: Vector2 = bbox["min"]
+	var max_v: Vector2 = bbox["max"]
+	var axis2 := (min_v.x + max_v.x) if axis_vertical else (min_v.y + max_v.y)
+	var extent := (max_v.x - min_v.x) if axis_vertical else (max_v.y - min_v.y)
+	if is_equal_approx(extent, 0.0):
+		return []
+
+	# Same keep/replace formula as `mirror_shape`'s own `is_replace`, against this selection's bbox
+	# midline rather than a drawn Mirror-mode region.
+	var is_replace := func(vid: int) -> bool:
+		var p := doc.vertices.get_pos(vid)
+		var coord := p.x if axis_vertical else p.y
+		var d := 2.0 * coord - axis2
+		return d > 0.0 if keep_low else d < 0.0
+
+	var mirror_pos := func(p: Vector2) -> Vector2:
+		return Vector2(axis2 - p.x, p.y) if axis_vertical else Vector2(p.x, axis2 - p.y)
+
+	var touched: Array[int] = []
+	for e_id in edge_ids:
+		var eid := int(e_id)
+		var e := doc.edges.get_edge(eid)
+		if e == null:
+			continue
+		if is_replace.call(e.a) or is_replace.call(e.b):
+			continue  # only a fully keep-side edge donates its curve -- a replace-side or axis-straddling edge in the selection is simply skipped
+		var ma := doc.vertices.find_at(mirror_pos.call(doc.vertices.get_pos(e.a)))
+		var mb := doc.vertices.find_at(mirror_pos.call(doc.vertices.get_pos(e.b)))
+		if ma == -1 or mb == -1:
+			continue
+		var target_eid := doc.edges.find_between(ma, mb)
+		if target_eid == -1 or target_eid == eid:
+			continue
+		var te := doc.edges.get_edge(target_eid)
+		var m_cp1 := _mirror_offset(e.cp1, axis_vertical)
+		var m_cp2 := _mirror_offset(e.cp2, axis_vertical)
+		te.curve = e.curve
+		# cp1/cp2 are endpoint-relative (cp1 near a, cp2 near b) -- if the matched edge's own a/b
+		# run opposite to the source's mirrored a/b, the two handles swap ends too.
+		if te.a == ma:
+			te.cp1 = m_cp1
+			te.cp2 = m_cp2
+		else:
+			te.cp1 = m_cp2
+			te.cp2 = m_cp1
+		touched.append(target_eid)
+	return touched
+
+
 ## Rebuilds face `fid`'s own loop in place so its replace-side run of vertices becomes an exact
 ## mirror of its keep-side run, keeping the face a single loop (never split into two faces). A
 ## no-op (face left completely untouched, including every one of its boundary edges) unless the

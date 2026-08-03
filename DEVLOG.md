@@ -5,6 +5,28 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-03 — Add: Copy Curve toolbar buttons (mirror an edge's bend onto its already-mirrored twin)
+
+New 4-button family next to the existing Mirror Shape buttons: `ToolBar._add_mirror_curve_btn` /
+`Glyph.MIRROR_CURVE` (dashed axis + a bowed arrow, distinct from Mirror Shape's straight one),
+`mirror_edge_curves_requested(dir)`, `ShortcutActions.MIRROR_CURVE_*` (mouse-only defaults, same as
+Mirror Shape). Unlike Mirror Shape, this never creates/moves/deletes a vertex or edge — it only
+copies curve shape (kind + mirrored `cp1`/`cp2`) from a selected keep-side edge onto its
+already-existing mirror-image edge on the other side of the selection's own bbox axis
+(`TopologyOps.mirror_edge_curves`, doc.vertices.find_at + doc.edges.find_between, no vertex
+creation). An edge with no existing mirrored counterpart is silently skipped. Gated in
+`editor_shell` on Edge mode + 2+ pairs of edges selected (`_refresh_mirror_curve_enabled`,
+`_mirror_curve_mode_active`) — same "greyed out otherwise, re-check on click" idiom as
+`_on_mirror_shape_requested`.
+
+Also flattened both the Mirror Shape and Copy Curve button rows from 2 rows of 2 down to 1 row of 4
+each (quarter-width buttons, `ToolButton.BTN_SIZE.x / 4.0 - 3.0`) — was 2 rows before this pass for
+no reason other than the pair growing one button at a time originally.
+
+See CLAUDE.md's `features/`/`ui/` architecture bullets and `topology_ops.gd`'s `mirror_edge_curves`
+docstring for the cp1/cp2 endpoint-swap rule when the matched edge's own a/b runs opposite to the
+source's mirrored a/b.
+
 ## 2026-08-03 — Fix: Layers-panel row Delete/Duplicate could sweep in an unrelated touching shape
 
 Bug report: deleting one shape row in the Layers panel (a layer child, e.g. a line named "in" sitting

@@ -98,6 +98,36 @@ func test_set_mirror_shape_enabled_toggles_all_four_buttons() -> void:
 		assert_false((b as ToolButton).disabled)
 
 
+## The 4 Copy Curve buttons mirror the Mirror Shape buttons' keycap wiring exactly, just against
+## their own MIRROR_CURVE_ACTION/ShortcutActions ids.
+func test_refresh_keycaps_covers_mirror_curve_buttons() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	var sm := ShortcutMap.new()
+	tb.refresh_keycaps(sm)
+	assert_eq((tb._mirror_curve_btns[TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT] as ToolButton)._view.keys,
+		sm.display_strings(ShortcutActions.MIRROR_CURVE_LEFT_TO_RIGHT))
+	assert_eq((tb._mirror_curve_btns[TopologyOps.MirrorShapeDir.RIGHT_TO_LEFT] as ToolButton)._view.keys,
+		sm.display_strings(ShortcutActions.MIRROR_CURVE_RIGHT_TO_LEFT))
+	assert_eq((tb._mirror_curve_btns[TopologyOps.MirrorShapeDir.TOP_TO_BOTTOM] as ToolButton)._view.keys,
+		sm.display_strings(ShortcutActions.MIRROR_CURVE_TOP_TO_BOTTOM))
+	assert_eq((tb._mirror_curve_btns[TopologyOps.MirrorShapeDir.BOTTOM_TO_TOP] as ToolButton)._view.keys,
+		sm.display_strings(ShortcutActions.MIRROR_CURVE_BOTTOM_TO_TOP))
+
+
+## set_mirror_curve_enabled iterates _mirror_curve_btns and must reach and grey out all 4 buttons,
+## same idiom as set_mirror_shape_enabled above.
+func test_set_mirror_curve_enabled_toggles_all_four_buttons() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	tb.set_mirror_curve_enabled(false)
+	for b in tb._mirror_curve_btns.values():
+		assert_true((b as ToolButton).disabled)
+	tb.set_mirror_curve_enabled(true)
+	for b in tb._mirror_curve_btns.values():
+		assert_false((b as ToolButton).disabled)
+
+
 func test_mode_buttons_advertise_number_and_paint_shortcuts() -> void:
 	var tb := ToolBar.new()
 	_mount(tb)

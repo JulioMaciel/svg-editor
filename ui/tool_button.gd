@@ -5,7 +5,7 @@ extends Button
 ## polygon_2d_plus addon's icon-on-top mode buttons (we draw glyphs instead of pulling EditorIcons).
 ## Drawing lives in a mouse-ignoring child Control so the glyph always paints above the button bg.
 
-enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT_LINEAR, GRADIENT_RADIAL, PATTERN, REFERENCE, SETTINGS, LINE, RESIZE, TILE_GRID, MIRROR, CENTER_VIEW, GRID_SCALE_UP, GRID_SCALE_DOWN, DUP_SCALE, DUP_SCALE_FREE, MIRROR_SHAPE, MAKE_SHAPE }
+enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT_LINEAR, GRADIENT_RADIAL, PATTERN, REFERENCE, SETTINGS, LINE, RESIZE, TILE_GRID, MIRROR, CENTER_VIEW, GRID_SCALE_UP, GRID_SCALE_DOWN, DUP_SCALE, DUP_SCALE_FREE, MIRROR_SHAPE, MAKE_SHAPE, MIRROR_CURVE }
 
 const BTN_SIZE := Vector2(96, 52)
 
@@ -46,8 +46,9 @@ func set_shape_glyph(shape_type: int) -> void:
 		_view.queue_redraw()
 
 
-## Picks which arrow direction a `Glyph.MIRROR_SHAPE` button draws -- one shared glyph reused for
-## all 4 mirror-shape buttons, parameterized the same way `set_shape_glyph` reuses ADD's glyph.
+## Picks which arrow direction a `Glyph.MIRROR_SHAPE`/`Glyph.MIRROR_CURVE` button draws -- one
+## shared glyph reused for all 4 buttons of either family, parameterized the same way
+## `set_shape_glyph` reuses ADD's glyph.
 func set_mirror_dir(dir: int) -> void:
 	if _view != null:
 		_view.mirror_dir = dir
@@ -61,7 +62,7 @@ class _Glyph extends Control:
 	var label: String = ""
 	var keys: PackedStringArray = PackedStringArray()
 	var shape_type: int = -1  ## set on the Add button to morph its glyph to the active ShapeTypes shape
-	var mirror_dir: int = -1  ## set on a MIRROR_SHAPE button to pick which arrow it draws
+	var mirror_dir: int = -1  ## set on a MIRROR_SHAPE/MIRROR_CURVE button to pick which arrow it draws
 
 	func _draw() -> void:
 		var parent := get_parent() as Button
@@ -291,6 +292,46 @@ class _Glyph extends Control:
 				var side := Vector2(-arrow_dir.y, arrow_dir.x)
 				draw_line(tip, tip - arrow_dir * 6.0 + side * 4.0, col, 2.0)
 				draw_line(tip, tip - arrow_dir * 6.0 - side * 4.0, col, 2.0)
+			ToolButton.Glyph.MIRROR_CURVE:
+				# Same dashed-axis idiom as MIRROR_SHAPE, but the arrow itself bows (like CURVE's glyph,
+				# with a dot at its control point) instead of staying straight -- reads as "copies the
+				# bend", not just "copies the side", distinguishing it from MIRROR_SHAPE's plain arrow.
+				var vertical_axis2 := mirror_dir == TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT or mirror_dir == TopologyOps.MirrorShapeDir.RIGHT_TO_LEFT
+				if vertical_axis2:
+					var dash_y2 := -r
+					while dash_y2 < r:
+						draw_line(c + Vector2(0.0, dash_y2), c + Vector2(0.0, minf(dash_y2 + 3.0, r)), col, 2.0)
+						dash_y2 += 5.0
+				else:
+					var dash_x2 := -r
+					while dash_x2 < r:
+						draw_line(c + Vector2(dash_x2, 0.0), c + Vector2(minf(dash_x2 + 3.0, r), 0.0), col, 2.0)
+						dash_x2 += 5.0
+				var arrow_dir2 := Vector2.RIGHT
+				match mirror_dir:
+					TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT:
+						arrow_dir2 = Vector2.RIGHT
+					TopologyOps.MirrorShapeDir.RIGHT_TO_LEFT:
+						arrow_dir2 = Vector2.LEFT
+					TopologyOps.MirrorShapeDir.TOP_TO_BOTTOM:
+						arrow_dir2 = Vector2.DOWN
+					TopologyOps.MirrorShapeDir.BOTTOM_TO_TOP:
+						arrow_dir2 = Vector2.UP
+				var side2 := Vector2(-arrow_dir2.y, arrow_dir2.x)
+				var tail2 := c - arrow_dir2 * r * 0.3
+				var tip2 := c + arrow_dir2 * r * 0.9
+				var ctrl2 := tail2.lerp(tip2, 0.5) + side2 * r * 0.5
+				var bow_pts := PackedVector2Array()
+				var bn := 10
+				for i in bn + 1:
+					var t := float(i) / float(bn)
+					bow_pts.append(tail2.lerp(ctrl2, t).lerp(ctrl2.lerp(tip2, t), t))
+				draw_polyline(bow_pts, col, 2.0)
+				draw_circle(ctrl2, 2.0, col)
+				var arrow_end_dir := (bow_pts[bn] - bow_pts[bn - 1]).normalized()
+				var arrow_side := Vector2(-arrow_end_dir.y, arrow_end_dir.x)
+				draw_line(tip2, tip2 - arrow_end_dir * 6.0 + arrow_side * 4.0, col, 2.0)
+				draw_line(tip2, tip2 - arrow_end_dir * 6.0 - arrow_side * 4.0, col, 2.0)
 			ToolButton.Glyph.MAKE_SHAPE:
 				# 3 scattered dots (loose, ungrouped vertices) joined by a dashed triangle outline --
 				# reads as "connect these points into a shape", distinct from FACE's solid-filled

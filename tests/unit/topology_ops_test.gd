@@ -1724,6 +1724,88 @@ func test_mirror_shape_standalone_edges_seam_and_drop() -> void:
 	assert_ne(doc.edges.find_between(v1, m1), -1)
 
 
+## Two standalone edges already mirrored across x=5 (L keep-side, R replace-side, same a/b
+## orientation as their mirror image) -- LEFT_TO_RIGHT copies L's QUAD bend onto R, x-negated.
+func test_mirror_edge_curves_left_to_right_copies_curve_same_orientation() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 0))
+	var v3 := doc.vertices.add(Vector2i(10, 0))  # mirror of v1 across x=5
+	var v4 := doc.vertices.add(Vector2i(6, 0))   # mirror of v2 across x=5
+	var l_edge := doc.edges.add(v1, v2, layer, Color.BLACK, 1)
+	var r_edge := doc.edges.add(v3, v4, layer, Color.BLACK, 1)  # same a/b orientation as L's mirror image
+	var l := doc.edges.get_edge(l_edge)
+	l.curve = EdgeData.CurveKind.QUAD
+	l.cp1 = Vector2(1, 3)
+	var touched := TopologyOps.mirror_edge_curves(doc, [l_edge, r_edge], TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT)
+	assert_eq(touched, [r_edge])
+	var r := doc.edges.get_edge(r_edge)
+	assert_eq(r.curve, EdgeData.CurveKind.QUAD)
+	assert_eq(r.cp1, Vector2(-1, 3))
+	# the source edge itself is never touched
+	assert_eq(l.curve, EdgeData.CurveKind.QUAD)
+	assert_eq(l.cp1, Vector2(1, 3))
+
+
+## Same setup, but the mirrored (replace-side) edge is stored with its a/b reversed relative to
+## the source's mirror image -- cp1 (near a) and cp2 (near b) must swap ends, not just negate.
+func test_mirror_edge_curves_swaps_cp_when_partner_reversed() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 0))
+	var v3 := doc.vertices.add(Vector2i(10, 0))  # mirror of v1
+	var v4 := doc.vertices.add(Vector2i(6, 0))   # mirror of v2
+	var l_edge := doc.edges.add(v1, v2, layer, Color.BLACK, 1)
+	var r_edge := doc.edges.add(v4, v3, layer, Color.BLACK, 1)  # reversed: a=mirror(v2), b=mirror(v1)
+	var l := doc.edges.get_edge(l_edge)
+	l.curve = EdgeData.CurveKind.CUBIC
+	l.cp1 = Vector2(1, 3)   # near v1/a
+	l.cp2 = Vector2(2, -1)  # near v2/b
+	TopologyOps.mirror_edge_curves(doc, [l_edge, r_edge], TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT)
+	var r := doc.edges.get_edge(r_edge)
+	assert_eq(r.curve, EdgeData.CurveKind.CUBIC)
+	# r.a is mirror(v2) -- gets l's cp2 (mirrored), not cp1
+	assert_eq(r.cp1, Vector2(-2, -1))
+	assert_eq(r.cp2, Vector2(-1, 3))
+
+
+## A keep-side edge whose reflected position has no vertex at all (no mirrored geometry exists)
+## is left completely untouched -- an unpaired edge in the selection is silently skipped.
+func test_mirror_edge_curves_skips_when_no_mirror_vertex_exists() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(2, 0))
+	var v3 := doc.vertices.add(Vector2i(50, 5))  # unrelated far-away edge, sets a wide bbox --
+	var v4 := doc.vertices.add(Vector2i(53, 5))  # deliberately off the x=0/x=2 vertices' mirror line
+	var l_edge := doc.edges.add(v1, v2, layer, Color.BLACK, 1)
+	var far_edge := doc.edges.add(v3, v4, layer, Color.BLACK, 1)
+	var touched := TopologyOps.mirror_edge_curves(doc, [l_edge, far_edge], TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT)
+	assert_true(touched.is_empty())
+	assert_eq(doc.edges.get_edge(l_edge).curve, EdgeData.CurveKind.STRAIGHT)
+
+
+## TOP_TO_BOTTOM mirrors across a horizontal axis -- the copied offset negates y, not x.
+func test_mirror_edge_curves_top_to_bottom_flips_y_offset() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(0, 4))
+	var v3 := doc.vertices.add(Vector2i(0, 10))  # mirror of v1 across y=5
+	var v4 := doc.vertices.add(Vector2i(0, 6))   # mirror of v2 across y=5
+	var t_edge := doc.edges.add(v1, v2, layer, Color.BLACK, 1)
+	var b_edge := doc.edges.add(v3, v4, layer, Color.BLACK, 1)
+	var t := doc.edges.get_edge(t_edge)
+	t.curve = EdgeData.CurveKind.QUAD
+	t.cp1 = Vector2(3, 1)
+	TopologyOps.mirror_edge_curves(doc, [t_edge, b_edge], TopologyOps.MirrorShapeDir.TOP_TO_BOTTOM)
+	var b := doc.edges.get_edge(b_edge)
+	assert_eq(b.curve, EdgeData.CurveKind.QUAD)
+	assert_eq(b.cp1, Vector2(3, -1))
+
+
 func test_is_standalone_edge_true_for_line_false_for_face_boundary() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]

@@ -10,6 +10,7 @@ signal action_selected(btn: int)
 signal center_view_pressed                        ## click on Center -> recenter camera on the artwork
 signal grid_scale_requested(up: bool)              ## Grid Scale Up/Down button pressed
 signal mirror_shape_requested(dir: int)            ## a Mirror Shape button pressed (TopologyOps.MirrorShapeDir)
+signal mirror_edge_curves_requested(dir: int)      ## a Copy Curve button pressed (TopologyOps.MirrorShapeDir)
 signal make_shape_requested                        ## Make Shape button pressed (needs >=3 vertices selected)
 
 enum Btn { ADD_SQUARE, ADD_TRIANGLE, ADD_DIAMOND, ADD_HEXAGON, ADD_OCTAGON, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT_LINEAR, GRADIENT_RADIAL, PATTERN, REFERENCE, LINE, MIRROR_REGION, DUP_SCALE, DUP_SCALE_FREE }
@@ -46,12 +47,22 @@ const MIRROR_SHAPE_ACTION := {
 	TopologyOps.MirrorShapeDir.BOTTOM_TO_TOP: ShortcutActions.MIRROR_SHAPE_BOTTOM_TO_TOP,
 }
 
+# Which ShortcutActions id drives each Copy-Curve button's keycap (parallel to MIRROR_SHAPE_ACTION,
+# same TopologyOps.MirrorShapeDir keys -- these buttons only copy curve data, never move geometry).
+const MIRROR_CURVE_ACTION := {
+	TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT: ShortcutActions.MIRROR_CURVE_LEFT_TO_RIGHT,
+	TopologyOps.MirrorShapeDir.RIGHT_TO_LEFT: ShortcutActions.MIRROR_CURVE_RIGHT_TO_LEFT,
+	TopologyOps.MirrorShapeDir.TOP_TO_BOTTOM: ShortcutActions.MIRROR_CURVE_TOP_TO_BOTTOM,
+	TopologyOps.MirrorShapeDir.BOTTOM_TO_TOP: ShortcutActions.MIRROR_CURVE_BOTTOM_TO_TOP,
+}
+
 var _group := ButtonGroup.new()
 var _buttons: Dictionary[int, Button] = {}
 var _center_view_btn: ToolButton
 var _grid_scale_up_btn: ToolButton
 var _grid_scale_down_btn: ToolButton
 var _mirror_shape_btns: Dictionary[int, ToolButton] = {}
+var _mirror_curve_btns: Dictionary[int, ToolButton] = {}
 var _make_shape_btn: ToolButton
 
 
@@ -96,20 +107,28 @@ func _ready() -> void:
 	make_shape.pressed.connect(func() -> void: make_shape_requested.emit())
 	vb.add_child(make_shape)
 	_make_shape_btn = make_shape
-	var mirror_shape_row1 := HBoxContainer.new()
-	mirror_shape_row1.add_theme_constant_override(&"separation", 4)
-	_add_mirror_shape_btn(mirror_shape_row1, TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT,
+	var mirror_shape_row := HBoxContainer.new()
+	mirror_shape_row.add_theme_constant_override(&"separation", 4)
+	_add_mirror_shape_btn(mirror_shape_row, TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT,
 		"Mirror Left to Right · Shape or Face mode only, needs a shape selected · mirrors the selection's left half onto its right half, replacing the right side's vertices")
-	_add_mirror_shape_btn(mirror_shape_row1, TopologyOps.MirrorShapeDir.RIGHT_TO_LEFT,
+	_add_mirror_shape_btn(mirror_shape_row, TopologyOps.MirrorShapeDir.RIGHT_TO_LEFT,
 		"Mirror Right to Left · Shape or Face mode only, needs a shape selected · mirrors the selection's right half onto its left half, replacing the left side's vertices")
-	vb.add_child(mirror_shape_row1)
-	var mirror_shape_row2 := HBoxContainer.new()
-	mirror_shape_row2.add_theme_constant_override(&"separation", 4)
-	_add_mirror_shape_btn(mirror_shape_row2, TopologyOps.MirrorShapeDir.TOP_TO_BOTTOM,
+	_add_mirror_shape_btn(mirror_shape_row, TopologyOps.MirrorShapeDir.TOP_TO_BOTTOM,
 		"Mirror Top to Bottom · Shape or Face mode only, needs a shape selected · mirrors the selection's top half onto its bottom half, replacing the bottom side's vertices")
-	_add_mirror_shape_btn(mirror_shape_row2, TopologyOps.MirrorShapeDir.BOTTOM_TO_TOP,
+	_add_mirror_shape_btn(mirror_shape_row, TopologyOps.MirrorShapeDir.BOTTOM_TO_TOP,
 		"Mirror Bottom to Top · Shape or Face mode only, needs a shape selected · mirrors the selection's bottom half onto its top half, replacing the top side's vertices")
-	vb.add_child(mirror_shape_row2)
+	vb.add_child(mirror_shape_row)
+	var mirror_curve_row := HBoxContainer.new()
+	mirror_curve_row.add_theme_constant_override(&"separation", 4)
+	_add_mirror_curve_btn(mirror_curve_row, TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT,
+		"Copy Curve Left to Right · Edge mode only, needs 2+ pairs of edges selected · copies each selected left-side edge's curve onto its already-existing mirrored right-side edge, flipped")
+	_add_mirror_curve_btn(mirror_curve_row, TopologyOps.MirrorShapeDir.RIGHT_TO_LEFT,
+		"Copy Curve Right to Left · Edge mode only, needs 2+ pairs of edges selected · copies each selected right-side edge's curve onto its already-existing mirrored left-side edge, flipped")
+	_add_mirror_curve_btn(mirror_curve_row, TopologyOps.MirrorShapeDir.TOP_TO_BOTTOM,
+		"Copy Curve Top to Bottom · Edge mode only, needs 2+ pairs of edges selected · copies each selected top-side edge's curve onto its already-existing mirrored bottom-side edge, flipped")
+	_add_mirror_curve_btn(mirror_curve_row, TopologyOps.MirrorShapeDir.BOTTOM_TO_TOP,
+		"Copy Curve Bottom to Top · Edge mode only, needs 2+ pairs of edges selected · copies each selected bottom-side edge's curve onto its already-existing mirrored top-side edge, flipped")
+	vb.add_child(mirror_curve_row)
 	var grid_scale_row := HBoxContainer.new()
 	grid_scale_row.add_theme_constant_override(&"separation", 4)
 	var grid_scale_up := ToolButton.new()
@@ -194,6 +213,13 @@ func set_mirror_shape_enabled(enabled: bool) -> void:
 		b.disabled = not enabled
 
 
+## Greys out all 4 Copy Curve buttons -- shell calls this on every mode switch/selection change,
+## enabled only in Edge mode with 2+ pairs of edges selected.
+func set_mirror_curve_enabled(enabled: bool) -> void:
+	for b in _mirror_curve_btns.values():
+		b.disabled = not enabled
+
+
 ## Greys out the Make Shape button -- shell calls this on every selection change, enabled only
 ## once 3+ vertices are selected.
 func set_make_shape_enabled(enabled: bool) -> void:
@@ -218,6 +244,9 @@ func refresh_keycaps(shortcuts: ShortcutMap) -> void:
 	for dir in MIRROR_SHAPE_ACTION:
 		if _mirror_shape_btns.has(dir):
 			(_mirror_shape_btns[dir] as ToolButton).set_keys(shortcuts.display_strings(MIRROR_SHAPE_ACTION[dir]))
+	for dir in MIRROR_CURVE_ACTION:
+		if _mirror_curve_btns.has(dir):
+			(_mirror_curve_btns[dir] as ToolButton).set_keys(shortcuts.display_strings(MIRROR_CURVE_ACTION[dir]))
 
 
 func _add(vb: Node, btn: int, glyph: int, label: String, keys: PackedStringArray, tip: String) -> void:
@@ -237,8 +266,8 @@ func _add_shape_btn(row: Node, btn: int, shape_type: int, keys: PackedStringArra
 
 
 ## One of the 4 Mirror Shape buttons: a momentary action (not a persistent tool, kept out of
-## `_group`, no shortcut -- same idiom as Grid Scale Up/Down and Center View), half-width so a
-## pair splits one row. No text label -- the arrow glyph alone reads clearly at this size. Emits
+## `_group`, no shortcut -- same idiom as Grid Scale Up/Down and Center View), quarter-width so all
+## 4 share one row. No text label -- the arrow glyph alone reads clearly at this size. Emits
 ## `mirror_shape_requested(dir)` on press; the shell gates whether that does anything on Shape/Face
 ## mode + a non-empty selection (see `set_mirror_shape_enabled`).
 func _add_mirror_shape_btn(row: Node, dir: int, tip: String) -> void:
@@ -246,10 +275,28 @@ func _add_mirror_shape_btn(row: Node, dir: int, tip: String) -> void:
 	b.setup(ToolButton.Glyph.MIRROR_SHAPE, "", PackedStringArray(), tip)
 	b.set_mirror_dir(dir)
 	b.toggle_mode = false
-	# No label to reserve room for -- half-width and shorter, same 36px height the icon-only
+	# No label to reserve room for -- quarter-width and shorter, same 36px height the icon-only
 	# Add-shape row buttons use.
-	b.custom_minimum_size = Vector2(ToolButton.BTN_SIZE.x * 0.5 - 2.0, 36.0)
+	b.custom_minimum_size = Vector2(ToolButton.BTN_SIZE.x / 4.0 - 3.0, 36.0)
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.pressed.connect(func() -> void: mirror_shape_requested.emit(dir))
 	row.add_child(b)
 	_mirror_shape_btns[dir] = b
+
+
+## One of the 4 Copy Curve buttons: same momentary-action idiom as `_add_mirror_shape_btn` (kept
+## out of `_group`, no shortcut default, quarter-width so all 4 share one row) -- reuses the
+## MIRROR_SHAPE glyph's directional dashed-axis idiom but bows the arrow (Glyph.MIRROR_CURVE), since
+## this copies an edge's *curve*, not its position. Emits `mirror_edge_curves_requested(dir)` on
+## press; the shell gates whether that does anything on Edge mode + 2+ pairs of edges selected (see
+## `set_mirror_curve_enabled`).
+func _add_mirror_curve_btn(row: Node, dir: int, tip: String) -> void:
+	var b := ToolButton.new()
+	b.setup(ToolButton.Glyph.MIRROR_CURVE, "", PackedStringArray(), tip)
+	b.set_mirror_dir(dir)
+	b.toggle_mode = false
+	b.custom_minimum_size = Vector2(ToolButton.BTN_SIZE.x / 4.0 - 3.0, 36.0)
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.pressed.connect(func() -> void: mirror_edge_curves_requested.emit(dir))
+	row.add_child(b)
+	_mirror_curve_btns[dir] = b
