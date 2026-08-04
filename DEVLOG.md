@@ -28,6 +28,17 @@ is now visible.
 `ShortcutActions.VIEW_TOGGLE_DECIMAL_GRID` added with no default key (Alt+Wheel is the real gesture),
 following the "mouse-only" convention several other toolbar buttons already use.
 
+**Follow-up same day**: the first cut was view-only — off-grid vertices still couldn't actually be
+dragged even with the toggle on, which defeated the point (a decimal grid you can look at but not
+place anything on). Added `ToolContext.decimal_grid` (mirrored from the pref by
+`editor_shell._on_decimal_grid_toggled`) and taught `EditTool` to read it: `_begin_move_from_selection`
+no longer refuses a drag touching an off-grid vertex while it's on, and a new `_drag_delta` reads the
+live fractional cursor (`CanvasView.cursor_world()`, captured at press as `_press_world`) and snaps
+to the nearest 0.1 instead of the nearest whole cell, with a fractional `_constrain_fractional` for
+Shift's cardinal/45° lock. Mirror-region clamping is skipped outright in this mode (Mirror's axis
+math is integer-only). Deliberately narrow: insert/dissolve/curve-bend on off-grid geometry are still
+refused regardless of the toggle — only plain dragging unlocks.
+
 ---
 
 ## 2026-08-04 (4) — Atlas Export is manual-only now (removed the autonomous debounced auto-export)

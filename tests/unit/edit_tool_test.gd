@@ -692,6 +692,43 @@ func test_drag_refuses_selection_touching_off_grid_vertex() -> void:
 	assert_false(ctx.history.can_undo())
 
 
+func test_decimal_grid_drag_snaps_to_tenth() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	var ctx: ToolContext = s["ctx"]
+	ctx.decimal_grid = true
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED, Color.BLACK, 2)
+	var corner := Vector2i(4, 4)  # loop[0] of the square
+	var v0 := int(doc.faces.get_face(fid).loop[0])
+	canvas.set_cursor_for_test(_screen_for(Vector2(corner)))
+	edit.on_pressed(corner, false)
+	canvas.set_cursor_for_test(_screen_for(Vector2(corner) + Vector2(0.34, -0.12)))
+	edit.on_dragged(corner)  # cell arg is ignored in decimal-grid mode -- cursor_world() drives it
+	edit.on_released(corner)
+	assert_eq(doc.vertices.get_pos(v0), Vector2(corner) + Vector2(0.3, -0.1))
+
+
+## Same off-grid vertex/lock as test_drag_refuses_off_grid_vertex, but with the decimal grid on --
+## the drag now succeeds and snaps to the nearest 0.1, instead of being refused outright.
+func test_decimal_grid_allows_dragging_off_grid_vertex() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	var ctx: ToolContext = s["ctx"]
+	ctx.decimal_grid = true
+	var v := doc.vertices.add(Vector2(4.5, 4.0))
+	canvas.set_cursor_for_test(_screen_for(Vector2(4.5, 4.0)))
+	edit.on_pressed(Vector2i(4, 4), false)
+	canvas.set_cursor_for_test(_screen_for(Vector2(4.7, 4.0)))
+	edit.on_dragged(Vector2i(4, 4))
+	edit.on_released(Vector2i(4, 4))
+	assert_eq(doc.vertices.get_pos(v), Vector2(4.7, 4.0))
+	assert_true(ctx.history.can_undo())
+
+
 func test_vertex_mode_press_on_off_grid_edge_does_not_insert() -> void:
 	var s := _setup()
 	var edit: EditTool = s["edit"]

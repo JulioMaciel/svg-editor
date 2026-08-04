@@ -477,22 +477,32 @@ array for per-shape z-order, see Standing decisions "Per-shape z-order" — an o
   rather than switching over). The Reference image panel's `Grow`/`Shrink` buttons are an unrelated
   feature that only shares the paired-button UI idiom — see the same doc's "Related but separate"
   section.
-- **Decimal (0.1) sub-grid — a pure view/precision toggle, unrelated to Grid resolution scale
-  above (that one doubles/halves the doc's actual coordinate space; this one only draws finer
-  guide lines).** ToolBar's "Decimal" button (`ToolButton.Glyph.DECIMAL_GRID`) or Alt+Wheel Up/Down
-  over the canvas (`CanvasView.decimal_grid_requested`, directional: up=show/down=hide) toggles a
-  dotted 0.1-cell sub-grid overlay (`CanvasView._draw_decimal_grid`, `ThemeProvider
-  .COLOR_GRID_DECIMAL`) — a global UI pref (`_pref_decimal_grid`/`SettingsKeys
-  .UI_VIEW_SHOW_DECIMAL_GRID`), same idiom as the grid/edges/vertices/curve-handles `_pref_*`
-  siblings, not per-document. Does **not** add a way to author new off-grid geometry — tools still
-  only ever place integer-grid vertices, and `EditTool`'s existing lock on off-grid geometry
-  (drag/insert/dissolve/curve-bend refused — see "Vertices stay integer grid coords, by
-  convention" above) is completely unchanged. What it does add: whenever the decimal sub-grid is
-  OFF, any vertex/edge that's off the integer grid (`TopologyOps.is_off_grid` — today only produced
-  by Duplicate & Scale's Free mode) renders in a distinct muted read-only color
-  (`COLOR_VERTEX_READONLY`/`COLOR_EDGE_READONLY`) instead of looking identical to normal geometry,
-  so the existing lock has a visible reason attached; turning the sub-grid on shows that geometry
-  in its normal color again, since the grid it sits on is now visible. `ShortcutActions
+- **Decimal (0.1) sub-grid — a view toggle that also unlocks 0.1-resolution vertex dragging,
+  unrelated to Grid resolution scale above (that one doubles/halves the doc's actual coordinate
+  space; this one is a runtime drag-precision mode, the doc's coordinates are untouched).**
+  ToolBar's "Decimal" button (`ToolButton.Glyph.DECIMAL_GRID`) or Alt+Wheel Up/Down over the canvas
+  (`CanvasView.decimal_grid_requested`, directional: up=show/down=hide) toggles a dotted 0.1-cell
+  sub-grid overlay (`CanvasView._draw_decimal_grid`, `ThemeProvider.COLOR_GRID_DECIMAL`) — a global
+  UI pref (`_pref_decimal_grid`/`SettingsKeys.UI_VIEW_SHOW_DECIMAL_GRID`), same idiom as the
+  grid/edges/vertices/curve-handles `_pref_*` siblings, not per-document. The same on/off state is
+  mirrored onto `ToolContext.decimal_grid` (`editor_shell._on_decimal_grid_toggled` sets both), which
+  is what `EditTool` actually reads: while it's on, `EditTool._begin_move_from_selection` no longer
+  refuses a drag touching an off-grid vertex (`TopologyOps.vertex_is_off_grid`), and
+  `EditTool._drag_delta` reads the live fractional cursor position (`CanvasView.cursor_world()`,
+  captured at press as `_press_world`) instead of the pre-rounded integer cell, snapping the move
+  delta to the nearest 0.1 (`(raw * 10.0).round() / 10.0`) rather than the nearest whole cell — Shift
+  still cardinal/45°-locks via a fractional `_constrain_fractional`. Mirror-region clamping
+  (`TopologyOps.clamp_delta_to_master`) is skipped entirely in this mode, since Mirror's own
+  axis/region math is integer-grid only (see "Vertices stay integer grid coords, by convention"
+  above) — dragging while both Mirror and the decimal grid are on simply isn't clamped to the
+  region. Scope is deliberately narrow: only plain vertex/edge-selection dragging is unlocked —
+  insert-on-edge, dissolve, curve-bend/straighten/cycle-kind on an off-grid edge/vertex are still
+  refused unconditionally regardless of this toggle (unchanged `EditTool` guards), and no tool other
+  than a decimal-mode drag ever *creates* an off-grid vertex (Duplicate & Scale's Free mode is still
+  the only other source). Whenever the decimal sub-grid is OFF, any off-grid vertex/edge renders in a
+  distinct muted read-only color (`COLOR_VERTEX_READONLY`/`COLOR_EDGE_READONLY`) instead of looking
+  identical to normal geometry, so the drag lock has a visible reason attached; turning the sub-grid
+  on shows that geometry in its normal color again (and makes it draggable). `ShortcutActions
   .VIEW_TOGGLE_DECIMAL_GRID` has no default key (Alt+Wheel is the real gesture), same "mouse-only"
   convention as several other toolbar buttons.
 - **Paint = vector fill, not raster.** Paint tool recolors face's fill or edge's stroke from current color. No bitmap layers / brush engine.

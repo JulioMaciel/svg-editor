@@ -816,6 +816,7 @@ func _setup_tools() -> void:
 	_ctx.history = _history
 	_ctx.color = _color_bar.get_paint_color()
 	_ctx.curve_snap = Settings.get_bool(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_CURVE_SNAP, SettingsKeys.DEFAULT_CURVE_SNAP)
+	_ctx.decimal_grid = Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_DECIMAL_GRID, SettingsKeys.DEFAULT_VIEW_SHOW_DECIMAL_GRID)
 	_ctx.gradient_kind = Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_GRADIENT_KIND, FaceGradient.Kind.LINEAR)
 	_ctx.model_changed.connect(_after_model_change)
 	_recolor = RecolorSession.new(_ctx)
@@ -1285,9 +1286,12 @@ func _on_grid_scale_requested(up: bool) -> void:
 
 
 ## ToolBar Decimal button click — persist + apply, canvas repaints via set_pref_decimal_grid.
+## Also flips ctx.decimal_grid, which is what actually unlocks 0.1-snapped EditTool dragging (the
+## sub-grid overlay and the drag behavior are two effects of the same one pref).
 func _on_decimal_grid_toggled(on: bool) -> void:
 	Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_DECIMAL_GRID, on)
 	_canvas.set_pref_decimal_grid(on)
+	_ctx.decimal_grid = on
 
 
 ## Alt+Wheel over the canvas (see CanvasView.decimal_grid_requested) — directional (up=show,

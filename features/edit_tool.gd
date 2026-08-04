@@ -19,6 +19,7 @@ var mode: int = Mode.VERTEX
 
 var _state := IDLE
 var _press_cell := Vector2i.ZERO
+var _press_world := Vector2.ZERO  # fractional cursor pos at press time -- only read in decimal-grid mode
 var _change_open := false
 var _move_vertices: Array[int] = []
 var _orig_pos: Dictionary[int, Vector2] = {}
@@ -86,6 +87,7 @@ func on_hover(cell: Vector2i) -> void:
 
 func on_pressed(cell: Vector2i, additive: bool) -> void:
 	_press_cell = cell
+	_press_world = ctx.canvas.cursor_world() if ctx.canvas != null else Vector2(cell)
 	_change_open = false
 	if ctx.canvas != null:
 		ctx.canvas.clear_insert_preview()  # the press commits it; drop the ghost during the gesture
@@ -129,24 +131,41 @@ func on_pressed(cell: Vector2i, additive: bool) -> void:
 
 func on_dragged(cell: Vector2i) -> void:
 	if _state == MOVE:
-		var delta := cell - _press_cell
-		if Input.is_key_pressed(KEY_SHIFT):
-			delta = _constrain(delta)  # cardinal / 45° lock
-		if TopologyOps.is_region_valid(ctx.mirror_region):
-			var origs: Array[Vector2] = _orig_pos.values()
-			delta = TopologyOps.clamp_delta_to_master(origs, delta, true, ctx.mirror_region)
-		if delta == Vector2i.ZERO:
+		var delta := _drag_delta(cell)
+		if delta == Vector2.ZERO:
 			return
 		if not _change_open:
 			ctx.begin_change()
 			_change_open = true
 		for vid in _move_vertices:
-			ctx.doc.vertices.set_pos(vid, _orig_pos[vid] + Vector2(delta))
+			ctx.doc.vertices.set_pos(vid, _orig_pos[vid] + delta)
 		ctx.emit_live_change()
 	elif _state == BOX:
 		ctx.canvas.set_select_box(_press_cell, cell)
 	elif _state == HANDLE:
 		_drag_handle()
+
+
+## This frame's move delta: whole-cell (grid-snapped) normally, or 0.1-cell fractional when the
+## decimal sub-grid is on (ctx.decimal_grid) -- reads the live fractional cursor position instead of
+## the pre-rounded integer `cell` param in that case, so a drag can land between whole cells. Shift
+## still locks to the nearest cardinal/45° direction either way. Mirror-region clamping only applies
+## in integer mode -- Mirror's own axis/region math is integer-grid only (see CLAUDE.md "Vertices
+## stay integer grid coords, by convention"), so a decimal-mode drag is simply never clamped to it.
+func _drag_delta(cell: Vector2i) -> Vector2:
+	if ctx.decimal_grid and ctx.canvas != null:
+		var raw := ctx.canvas.cursor_world() - _press_world
+		var snapped := (raw * 10.0).round() / 10.0
+		if Input.is_key_pressed(KEY_SHIFT):
+			snapped = _constrain_fractional(snapped)
+		return snapped
+	var delta := cell - _press_cell
+	if Input.is_key_pressed(KEY_SHIFT):
+		delta = _constrain(delta)  # cardinal / 45° lock
+	if TopologyOps.is_region_valid(ctx.mirror_region):
+		var origs: Array[Vector2] = _orig_pos.values()
+		delta = TopologyOps.clamp_delta_to_master(origs, delta, true, ctx.mirror_region)
+	return Vector2(delta)
 
 
 func on_released(_cell: Vector2i) -> void:
@@ -331,9 +350,10 @@ func _select_target(kind: int, id: int, additive: bool) -> void:
 
 
 ## Builds the drag set from the current selection and enters MOVE -- unless any vertex in it is
-## off-grid (a Free-mode Duplicate & Scale placement), in which case dragging is refused outright:
-## the selection itself is untouched, so it's still deletable, just not movable/deformable. See
-## TopologyOps.vertex_is_off_grid.
+## off-grid (a Free-mode Duplicate & Scale placement, or a prior decimal-grid drag) AND the decimal
+## grid is off, in which case dragging is refused outright: the selection itself is untouched, so
+## it's still deletable, just not movable/deformable. Turning the decimal grid on lifts this refusal
+## (see ctx.decimal_grid / CLAUDE.md "Decimal (0.1) sub-grid"). See TopologyOps.vertex_is_off_grid.
 func _begin_move_from_selection() -> void:
 	_move_vertices.clear()
 	_orig_pos.clear()
@@ -350,10 +370,11 @@ func _begin_move_from_selection() -> void:
 		if f != null:
 			for v in f.loop:
 				vset[int(v)] = true
-	for vid in vset:
-		if TopologyOps.vertex_is_off_grid(ctx.doc, int(vid)):
-			_state = IDLE
-			return
+	if not ctx.decimal_grid:
+		for vid in vset:
+			if TopologyOps.vertex_is_off_grid(ctx.doc, int(vid)):
+				_state = IDLE
+				return
 	for vid in vset:
 		var id := int(vid)
 		_move_vertices.append(id)
@@ -479,3 +500,15 @@ func _constrain(d: Vector2i) -> Vector2i:
 		return Vector2i(0, d.y)
 	var m := mini(ax, ay)
 	return Vector2i(signi(d.x) * m, signi(d.y) * m)
+
+
+## Fractional analog of _constrain -- decimal-grid dragging's own Shift cardinal/45° lock.
+func _constrain_fractional(d: Vector2) -> Vector2:
+	var ax := absf(d.x)
+	var ay := absf(d.y)
+	if ax > ay * 2.0:
+		return Vector2(d.x, 0.0)
+	if ay > ax * 2.0:
+		return Vector2(0.0, d.y)
+	var m := minf(ax, ay)
+	return Vector2(signf(d.x) * m, signf(d.y) * m)
