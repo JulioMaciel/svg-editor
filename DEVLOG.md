@@ -5,7 +5,7 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
-## 2026-08-04 (2) — Layers panel drag-and-drop still not starting on a real hold-then-drag (one-frame defer wasn't enough)
+## 2026-08-04 (2) — Layers panel drag-and-drop still not starting on a real hold-then-drag (one-frame defer wasn't enough) — and the first attempted fix hung/crashed the app
 
 Follow-up to the same day's earlier fix (17be059): deferring the row-list rebuild by one idle-frame
 tick stopped a *fast* press-then-drag (same input batch) from freeing the just-pressed row, but a
@@ -14,11 +14,22 @@ long enough for that one deferred tick to still fire mid-hold, rebuild every row
 `Viewport.gui.mouse_focus` is tracking. Symptom: pressing and holding a Layers panel row (e.g. to
 drag a shape into a Group) did nothing at all on subsequent motion.
 
-Fixed in both `LayersPanel._deferred_refresh`/`_refresh_once_mouse_released` and
-`editor_shell._deferred_refresh_layers`/`_refresh_layers_once_mouse_released`: instead of a single
-`call_deferred`, re-defer every idle frame while `Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)`
-is still true, only actually rebuilding once the button is released — so the pressed row survives
-the entire gesture (hold, drag-threshold motion, and drop), not just the first frame.
+**First attempt (reverted — hung/crashed the built EXE on any real hold):** re-defer via a
+self-requeuing `call_deferred` every "idle frame" while
+`Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)` stayed true. Looked plausible, parse-clean, full
+test suite green — but Godot's `MessageQueue.flush()` drains messages a deferred call itself
+enqueues *within that same flush pass*, not the next real process frame. So while the button stayed
+down, the requeue span synchronously as fast as the CPU could go instead of waiting a frame — hanging
+then crashing the app on any real hold, immediately. Headless tests never caught this: they never
+actually hold a mouse button down across frames, so the requeue loop always terminated in ~0
+iterations there.
+
+**Actual fix**: `_refresh_once_mouse_released`/`_refresh_layers_once_mouse_released` are now
+coroutines that `await get_tree().process_frame` in a loop while the button is down — a real
+frame-boundary yield, immune to the same-flush requeue trap — then do exactly one rebuild once
+released. Called without `await` (GDScript runs an un-awaited coroutine call in the background), so
+every existing call site (`LayersPanel._deferred_refresh`/`editor_shell._deferred_refresh_layers`)
+is unchanged.
 
 ---
 

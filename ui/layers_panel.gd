@@ -452,16 +452,22 @@ func _on_layer_row_multi_toggle(layer_id: int) -> void:
 ## see a subsequent drag-threshold motion and call `_get_drag_data` on it -- freed too early, no
 ## drag ever starts, silently. A single one-frame `call_deferred` isn't long enough either: a real
 ## press-and-HOLD-then-move gesture keeps the button down for many frames before crossing the drag
-## threshold, so the row still gets freed mid-hold, before the drag ever starts. Re-defer every idle
-## frame until the mouse button is actually released, so the row stays alive for the whole gesture.
+## threshold, so the row still gets freed mid-hold, before the drag ever starts.
+##
+## Re-checking via a self-requeuing `call_deferred` (tried first, reverted) is NOT safe here: Godot's
+## `MessageQueue.flush()` drains messages a deferred call itself enqueues within that SAME flush pass,
+## not the next real frame -- so a self-requeuing `call_deferred` spins synchronously for as long as
+## the button stays down, hanging/crashing the app instead of waiting a frame. `await
+## get_tree().process_frame` genuinely suspends until the next real process frame, so this coroutine
+## polls at most once per actual frame and can't runaway. Fire-and-forget: GDScript runs a coroutine
+## started without `await` in the background, so callers keep calling this like a plain function.
 func _deferred_refresh() -> void:
 	_refresh_once_mouse_released()
 
 
 func _refresh_once_mouse_released() -> void:
-	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
-		(func() -> void: _refresh_once_mouse_released()).call_deferred()
-		return
+	while Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		await get_tree().process_frame
 	refresh(_doc, _active_id, _last_sel_faces, _last_sel_edges, _last_sel_verts)
 
 
