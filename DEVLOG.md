@@ -5,6 +5,25 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-04 (4) — Atlas Export is manual-only now (removed the autonomous debounced auto-export)
+
+Reversed the "runs autonomously, no manual dialog" design from 2026-07-18: an edit no longer
+schedules its own atlas re-bake. `_mark_dirty()` (`main/editor_shell.gd`) used to call
+`_export_saver.mark_dirty()`, (re)starting that `Autosaver`'s internal debounce timer so the export
+fired on its own ~30s after the last edit. It now sets `_export_saver.dirty = true` directly instead
+— the timer never starts, so `_run_export()` (renamed from `_run_auto_export`) only ever runs when
+something explicitly calls `_export_saver.flush()`: the status bar's "changes not exported yet" pill
+click (`_on_export_requested`) or Ctrl+E (`_export_now`, `FILE_EXPORT`) — both pre-existing forced-
+flush paths, unchanged. `NOTIFICATION_WM_CLOSE_REQUEST` also used to `await _export_saver.flush()`
+before quitting (so a queued export write wasn't lost on close) — removed too, since that was itself
+an automatic trigger; quitting with a pending export now just leaves the atlas stale until the next
+explicit export. The document/texture/border `Autosaver`s are untouched — only the game-facing atlas
+export stopped being automatic.
+
+Updated `.claude/docs/ATLAS_EXPORT.md` and `CLAUDE.md`'s "Atlas Export" standing decision to match.
+
+---
+
 ## 2026-08-04 (3) — Dropping onto a Group's own member rows (not just its header) now joins the Group too
 
 Follow-up to (2) below: once the drag itself actually worked, dropping a shape directly onto a

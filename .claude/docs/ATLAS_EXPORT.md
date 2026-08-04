@@ -25,20 +25,23 @@ framing too. The packing/composing/writing mechanics below are unchanged by that
 coordinator just calls `AtlasWriter.compose_pages` twice against the same placements (once for SDF
 images, once for color images) instead of once.
 
-**Runs autonomously now, no manual selection dialog** (reversal, see DEVLOG 2026-07-18): the old
-`ui/atlas_export_dialog.gd` (`AtlasExportDialog`, a flat file-checklist picker) is gone.
-`editor_shell.gd` holds a second `Autosaver` (`_export_saver`, `AUTO_EXPORT_DELAY_SEC` — longer than
-the document's own `AUTOSAVE_DELAY_SEC` since baking+packing+PNG-encoding every asset is heavier than
-a JSON write), marked dirty by the same `_mark_dirty()` every doc/library edit already calls
-alongside the document `Autosaver`. Its flush action, `_run_auto_export()`, calls
-`AtlasExportCoordinator.run_export(store) -> bool` — no selection argument, it always bakes every
-asset resident in the `AssetStore` — and reflects the result on `StatusBar.set_export_status(ok)`
-since there's no dialog result to look at anymore. `FILE_EXPORT` (Ctrl+E, relabeled "Export now") no
-longer opens anything; it forces `_export_saver.flush()` immediately, mirroring the existing
-Ctrl+S/`_save()` forced-flush pattern for the document. Page size and target dir — previously only
-ever editable via the dialog's own footer fields — now live in `SettingsDialog` (`SECTION_ATLAS`'s
-`ATLAS_PAGE_SIZE`/`ATLAS_TARGET_DIR`), the single place preferences are edited (see
-`../../CLAUDE.md`).
+**No manual selection dialog, but manual-only trigger (reversed 2026-08-04 — used to run
+autonomously on a debounce; see DEVLOG 2026-07-18 for the original dialog removal this built on).**
+The old `ui/atlas_export_dialog.gd` (`AtlasExportDialog`, a flat file-checklist picker) is gone, and
+there is still no per-file selection UI — but the export itself no longer fires on its own.
+`editor_shell.gd` holds a second `Autosaver` (`_export_saver`) purely for its `dirty`/`flush()`
+bookkeeping now, not its debounce timer: `_mark_dirty()` (called by every doc/library edit,
+alongside the document `Autosaver`) sets `_export_saver.dirty = true` directly and shows
+`StatusBar`'s "changes not exported yet" pill, but never starts the timer, so nothing runs
+automatically. The pill's `export_requested` signal and `FILE_EXPORT` (Ctrl+E, labeled "Export now")
+are the only two triggers — both call `_export_saver.flush()`, whose flush action `_run_export()`
+calls `AtlasExportCoordinator.run_export(store) -> bool` (no selection argument, always bakes every
+asset resident in the `AssetStore`) and reflects the result on `StatusBar.set_export_status(ok)`.
+Quitting the app does NOT flush a pending export (unlike the document/texture/border savers, which
+still do) — a stale atlas just waits for the next explicit export. Page size and target dir —
+previously only ever editable via the dialog's own footer fields — live in `SettingsDialog`
+(`SECTION_ATLAS`'s `ATLAS_PAGE_SIZE`/`ATLAS_TARGET_DIR`), the single place preferences are edited
+(see `../../CLAUDE.md`).
 
 ## Standing decision
 
@@ -64,11 +67,13 @@ cannot fit any page at all is skipped (never clipped/overflowed) and reported. `
 .gd` `AtlasExportCoordinator` is the batch pipeline coordinator (same downward-calls/upward-signals
 shape as `TextureWorkspace`/`BorderStylesController`) — the **first feature to load multiple
 `AssetDocument`s at once** (`AssetStore.materialize` fresh per key, discarded after use), deliberately
-never touching the shell's active document — the whole run is re-triggered on a
-debounce instead (see "What it is" above), so there's no single "flush before export" moment to speak
-of anymore; the document's own `Autosaver` just happens to fire first in practice since its delay is
-shorter. Also folds in re-exporting the Textures marker-shader registry (`TextureExport.write`) on
-every run — the single "export everything the game needs" action, no separate trigger.
+never touching the shell's active document — the whole run is only ever re-triggered manually now
+(see "What it is" above), never on a timer. `_export_now` (Ctrl+E) flushes the document's own
+`Autosaver` first (`_save()`) so the active doc's own pending edit isn't stale by the time the export
+reads it; the status bar pill's `_on_export_requested` doesn't — same asymmetry as before this
+change, unaffected by it. Also folds in re-exporting the Textures marker-shader registry
+(`TextureExport.write`) on every run — the single "export everything the game needs" action, no
+separate trigger.
 
 ## File map
 

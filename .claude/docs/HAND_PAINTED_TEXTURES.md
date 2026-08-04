@@ -108,13 +108,14 @@ this needs (vs. `get_texture`'s polling-cache shape, built for a redraw loop).
 `Autosaver.flush()` used to call its flush action fully synchronously. Fixed by widening one line —
 `var ok: bool = await _flush_action.call()` — safe for the two other `Autosaver` consumers (document
 save, texture/border library save) since `await` on an already-resolved value returns immediately,
-no behavior change. `AtlasExportCoordinator.run_export` and `editor_shell._run_auto_export` are both
+no behavior change. `AtlasExportCoordinator.run_export` and `editor_shell._run_export` are both
 coroutines now, but neither actually suspends for a project with zero hand-painted-texture faces —
-export timing is unaffected until the feature is actually used.
-`editor_shell._notification(NOTIFICATION_WM_CLOSE_REQUEST)` awaits `_export_saver.flush()` specifically
-(the one flush that can now suspend) before calling `get_tree().quit()`, so the app doesn't quit
-mid-bake and lose that one export write — the three other, always-synchronous flushes
-(`_doc_saver`/`_tex_ws`/`_border_ctl`) run first and aren't held up waiting on it.
+export timing is unaffected until the feature is actually used. (`_run_export` was `_run_auto_export`
+until 2026-08-04, when export stopped auto-firing on a debounce and became manual-only — see
+`ATLAS_EXPORT.md`; `_export_saver` itself, including this coroutine plumbing, is unaffected by that
+change. `editor_shell._notification(NOTIFICATION_WM_CLOSE_REQUEST)` no longer flushes `_export_saver`
+at all as of the same change — a pending export just waits for the next explicit export instead of
+blocking quit.)
 
 ## Known, accepted v1 gaps
 

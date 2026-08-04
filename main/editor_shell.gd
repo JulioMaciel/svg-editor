@@ -6,8 +6,6 @@ extends Control
 
 const DOUBLE_PRESS_MS := 350  # window for a quick double-tap (GG) to register
 const AUTOSAVE_DELAY_SEC := 1.0  # idle time after the last edit before the debounced write fires
-const AUTO_EXPORT_DELAY_SEC := 30.0  # idle time before the debounced atlas re-bake fires — longer
-## than AUTOSAVE_DELAY_SEC since baking+packing+PNG-encoding every asset is heavier than a JSON write
 ## Fit size for a pasted reference image on a freeform (tile_period<=0) doc — usually a brand-new
 ## document with no geometry yet (paste-then-trace workflow), so there's no content bbox to center
 ## against; a bounded doc uses its own tile_period instead (see _paste_reference).
@@ -174,11 +172,9 @@ func _notification(what: int) -> void:
 		_doc_saver.flush()
 		_tex_ws.flush()
 		_border_ctl.flush()
-		# _export_saver's flush is the one that can now await GPU frames (baking a hand-painted-
-		# texture face's pattern) — the other three are always-synchronous JSON writes, so they run
-		# first and aren't held up waiting on it. Awaited here so the app doesn't quit mid-bake and
-		# lose that one export write (source data above is already safe on disk either way).
-		await _export_saver.flush()
+		# _export_saver is deliberately NOT flushed here -- export is manual-only (status bar click /
+		# Ctrl+E); quitting with a pending export just leaves the atlas stale until next launch's edit
+		# + explicit export. Source data above is already safe on disk either way.
 		get_tree().quit()
 
 
@@ -934,15 +930,16 @@ func _load_store() -> void:
 func _setup_autosave() -> void:
 	_doc_saver = Autosaver.new(_write_current, AUTOSAVE_DELAY_SEC)
 	add_child(_doc_saver)
-	_export_saver = Autosaver.new(_run_auto_export, AUTO_EXPORT_DELAY_SEC)
-	add_child(_export_saver)
+	_export_saver = Autosaver.new(_run_export, 0.0)  # delay unused -- flush() only ever called
+	add_child(_export_saver)  # explicitly (status bar click / Ctrl+E), never on a timer
 
 
-## Marks both the document (fast, ~1s) and the atlas export (slower, ~2.5s) dirty — every doc/
-## library edit needs both a disk save and the game-facing atlas to catch up, on their own debounces.
+## Marks the document dirty (fast, ~1s debounced disk save) and flags the atlas export as pending --
+## export itself no longer auto-fires; it only runs when the user forces a flush (status bar click
+## or Ctrl+E), so the game-facing atlas can lag the doc until they ask for it.
 func _mark_dirty() -> void:
 	_doc_saver.mark_dirty()
-	_export_saver.mark_dirty()
+	_export_saver.dirty = true
 	_status.set_export_pending(true)
 
 
@@ -1060,18 +1057,18 @@ func _write_current() -> bool:
 
 
 ## _export_saver's flush action — re-bakes + writes the atlas export for every asset in the store,
-## and reflects success/failure on the status bar since there's no dialog result to look at anymore.
-## A coroutine now (run_export awaits GPU frames whenever the batch has a hand-painted-texture face
-## to bake — see AtlasExportCoordinator/Autosaver) — Autosaver.flush() awaits its flush_action
-## either way, so this stays correct whether or not run_export actually suspends this time.
-func _run_auto_export() -> bool:
+## and reflects success/failure on the status bar. Manual-only: this runs exclusively when the user
+## forces a flush (status bar click / Ctrl+E), never on a timer. A coroutine (run_export awaits GPU
+## frames whenever the batch has a hand-painted-texture face to bake — see AtlasExportCoordinator) —
+## Autosaver.flush() awaits its flush_action either way, so this stays correct either way.
+func _run_export() -> bool:
 	var ok: bool = await _atlas_export.run_export(_store)
 	_status.set_export_status(ok)
 	return ok
 
 
-## StatusBar's pending-export pill was clicked — force the debounced re-bake to happen right now
-## instead of waiting out AUTO_EXPORT_DELAY_SEC, same idea as _save()/Ctrl+S for the doc saver.
+## StatusBar's pending-export pill was clicked — runs the atlas export now. The only two triggers
+## for an export are this and Ctrl+E (_export_now) -- there is no automatic background export.
 func _on_export_requested() -> void:
 	await _export_saver.flush()
 
@@ -1209,11 +1206,8 @@ func _open_settings() -> void:
 		_doc.curved_faces)
 
 
-## Atlas Export always re-reads every selected file fresh from disk via DocumentIO — flush any
-## pending autosave first, in case the active document is among the selection and has an edit
-## still sitting in the debounce window.
-## Ctrl+E: not exposed as a button (export is autonomous), but forces the pending debounced atlas
-## re-bake to happen right now instead of waiting out AUTO_EXPORT_DELAY_SEC — mirrors _save()/Ctrl+S.
+## Ctrl+E: runs the atlas export now. Export is manual-only (see _mark_dirty/_run_export) -- this and
+## the status bar's pending-export pill are the only two ways it ever runs.
 func _export_now() -> void:
 	_save()  # flush the doc first, in case the active document has an edit still in its own debounce
 	_export_saver.flush()

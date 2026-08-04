@@ -43,9 +43,9 @@ func _ready() -> void:
 
 
 ## Camouflaged button, shown in place of the "export ✓ <time>" label while changes are queued but
-## not yet baked (see set_export_pending) — click forces the debounced re-bake now. Deliberately
-## blends into the status bar rather than calling attention to itself (a stray click during normal
-## use just triggers the re-bake early, harmless — so it shouldn't beg to be clicked).
+## not yet baked (see set_export_pending) — click runs the export now. This is the ONLY way an
+## export happens besides Ctrl+E: there is no automatic background export anymore. Deliberately
+## blends into the status bar rather than calling attention to itself.
 func _setup_export_btn() -> void:
 	_export_btn.text = "changes not exported yet"
 	_export_btn.focus_mode = Control.FOCUS_NONE
@@ -113,8 +113,9 @@ func set_mirror(on: bool) -> void:
 	_mirror.text = "mirror ⇋" if on else ""
 
 
-## Autonomous atlas-export result — export now fires on a debounce with no dialog to watch, so a
-## failure (unwritable/unmounted target dir, etc.) needs to surface somewhere persistent.
+## Manual atlas-export result — export only fires when the user clicks the pending pill or hits
+## Ctrl+E, with no dialog to watch, so a failure (unwritable/unmounted target dir, etc.) needs to
+## surface somewhere persistent.
 func set_export_status(ok: bool) -> void:
 	set_export_pending(false)
 	if ok:
@@ -126,7 +127,7 @@ func set_export_status(ok: bool) -> void:
 
 
 ## Toggles between the passive "export ✓ <time>" label and a clickable pill button while an edit is
-## queued for the atlas re-bake but hasn't been written yet (AUTO_EXPORT_DELAY_SEC debounce window).
+## queued for the atlas re-bake but hasn't been exported yet.
 func set_export_pending(pending: bool) -> void:
 	_export_btn.visible = pending
 	_export.visible = not pending
