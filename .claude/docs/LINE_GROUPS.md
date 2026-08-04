@@ -102,8 +102,11 @@ layer pool.
   its members' own `hidden`, same as a shape row's eye toggle; its position among sibling rows
   is derived positionally from its members' own z-order, not stored separately. No member-list field
   either — membership stays *derived* by scanning `group_id` on both `FaceStore` and `EdgeStore`.
-  `AssetDocument.groups: GroupStore` is a top-level field; `FORMAT_VERSION` → 31 (30 added
-  `EdgeData.group_id`/`groups`, 31 added `FaceData.group_id`).
+  `locked: bool = false` IS a real stored field (unlike visible/order) — mirrors `LayerData.locked`,
+  since lock gates Picker hit-testing rather than something derivable from members (`GroupStore
+  .set_locked`/`is_locked` mirror `LayerStore`'s own pair). `AssetDocument.groups: GroupStore` is a
+  top-level field; `FORMAT_VERSION` → 32 (30 added `EdgeData.group_id`/`groups`, 31 added
+  `FaceData.group_id`, 32 added `GroupData.locked`).
 - `TopologyOps.create_group(doc, layer_id, member_seeds: Array[Dictionary], name) -> int` — each
   entry `{"kind", "seed_id"}`. Refuses (returns -1) if fewer than 2 members, a FACE member doesn't
   exist or lives on a different layer, an EDGE member isn't a standalone line or lives on a
@@ -112,6 +115,19 @@ layer pool.
   `set_shape_hidden` already uses for `hidden`).
 - `TopologyOps.ungroup(doc, group_id)` resets every member face's/edge's `group_id` to -1 and
   removes the `GroupData` — the shapes themselves are untouched.
+- `TopologyOps.duplicate_group(doc, group_id) -> int` — clones every member (FACE and/or EDGE) onto
+  the same layer, offset by (1,1) cells (same offset `ClipboardOps.PASTE_OFFSET` uses for a
+  single-shape duplicate, kept as a local literal since `topology_ops.gd` has no dependency on
+  `ClipboardOps`), then wraps the clones in a brand-new Group named `"<original> copy"` via
+  `create_group`. Self-contained (mirrors `duplicate_layer`, not `ClipboardOps`): a shared `_dup_vertex`
+  map means two members sharing a vertex still share the clone, same as `duplicate_layer`'s own
+  vertex-sharing behavior. Backs the Layers panel Group row's right-click "Duplicate".
+- **Picker lock gating** (`features/picker.gd`) — `nearest_edge`/`topmost_face` skip a face/edge
+  whose `group_id`'s Group is locked (`doc.groups.is_locked(group_id)`), the same "still drawn, just
+  unpickable" treatment a locked layer already gets, checked independently of the entity's own
+  layer lock state. Box-select (`EditTool._box_edges`/`_box_faces`) is untouched — it already only
+  checks layer-level visible/locked, not per-shape `hidden` either, so this doesn't introduce a new
+  inconsistency, just follows the existing one.
 - `TopologyOps.set_group_name`/`set_group_hidden`/`is_group_hidden` — name passthrough to
   `GroupStore.rename`; hidden cascades to every member (a FACE member reuses
   `set_shape_hidden(doc, FACE, fid, hidden)`'s own face+boundary cascade, an EDGE member is hidden
@@ -146,20 +162,33 @@ UI-dispatch tag.
   selection with just that row (mirrors common "right-click selects first" UX); only offers
   "Group" once the (possibly just-replaced) selection is ≥2 rows, all on the same layer — FACE and
   EDGE rows freely mixed — otherwise no menu pops at all, same as today's no-context-menu default. A
-  second, dedicated `_shape_popup` (mode-flagged `_ShapePopupMode.GROUP_LINES`/`UNGROUP`) is used
+  second, dedicated `_shape_popup` (mode-flagged `_ShapePopupMode.GROUP_LINES`/`GROUP_ROW`) is used
   instead of the layer row's own `_popup`, to avoid id collisions between the two menus' `_MenuId`
   enums.
 - **`_GroupRow`** (new `PanelRow` subclass, same idiom as `_Row`/`_ShapeRow`): chevron expand/
   collapse (own `_group_expanded: Dictionary` in `LayersPanel`, mirrors `_expanded`'s layer-level
-  pattern), eye toggle → `TopologyOps.set_group_hidden`, inline rename (free via `PanelRow`'s
-  shared machinery) → `TopologyOps.set_group_name`, right-click → "Ungroup" →
-  `TopologyOps.ungroup`. Expanded member rows are plain `_ShapeRow`s built via the same
-  `_make_shape_row` helper, just with a nonzero `_indent` (`_GROUP_MEMBER_INDENT`) — `refresh()`
-  adds the group row and its (if expanded) member rows as flat siblings directly into `_list`,
-  matching the existing flat-list convention (no wrapper container), rather than nesting a
+  pattern), eye toggle → `TopologyOps.set_group_hidden`, lock toggle → `doc.groups.set_locked`
+  directly (no cascade to derive, unlike hidden) — both icons right-aligned in the same order as
+  `_Row`'s own (eye left of lock), drawn at the same 6px radius `_ShapeRow`'s eye already used
+  (unified with `_Row`'s eye/lock too, previously a slightly larger 7px — purely a visual-
+  consistency pass, no behavior change), inline rename (free via `PanelRow`'s shared machinery) →
+  `TopologyOps.set_group_name`, right-click → "Duplicate" (`group_duplicate_requested` →
+  `TopologyOps.duplicate_group`) / "Ungroup" (`TopologyOps.ungroup`), both via the
+  `_ShapePopupMode.GROUP_ROW`/`_GroupMenuId` pair. Expanded member rows are plain `_ShapeRow`s built
+  via the same `_make_shape_row` helper, just with a nonzero `_indent` (`_GROUP_MEMBER_INDENT`) —
+  `refresh()` adds the group row and its (if expanded) member rows as flat siblings directly into
+  `_list`, matching the existing flat-list convention (no wrapper container), rather than nesting a
   sub-`VBoxContainer`.
 - No drag-reorder for a whole Group as a unit in this pass — deliberately out of scope; add later
   if wanted, reusing the same z-order-cascade idiom `reorder_shape` already rides on.
+- **`editor_shell` handlers that only ever call `_doc.emit_changed()` (redraw) without also calling
+  `_mark_dirty()` (schedule the debounced disk write) silently don't persist across a session** if
+  that's the last edit before quit — a real, previously-latent bug in `_on_group_rename_requested`/
+  `_on_group_visibility_set` (fixed alongside this pass' new `_on_group_lock_set`, written correctly
+  from the start). The identical gap also exists in `_on_layer_rename`/`_on_layer_visibility`/
+  `_on_layer_lock`/`_on_shape_rename_requested`/`_on_shape_visibility_set` — left as-is here (out of
+  this feature's scope), but worth knowing if a rename/visibility/lock toggle elsewhere in the panel
+  is ever reported as "doesn't survive a restart."
 - **A member's `kind` travels with it end to end**, not just at `layer_shapes` — `group_requested`/
   `group_select_requested`'s `member_seeds: Array[Dictionary]` param, `_selected_group_ids[gid]
   ["seed_ids"]`, and `_emit_panel_selection`'s resolution back into `panel_selection_changed` all

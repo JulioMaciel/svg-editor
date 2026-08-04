@@ -2194,3 +2194,106 @@ func test_layer_shapes_nests_mixed_face_and_chain_under_one_group_entry() -> voi
 		kinds.append(int(member["kind"]))
 	assert_has(kinds, SelectionModel.Kind.FACE)
 	assert_has(kinds, SelectionModel.Kind.EDGE)
+
+
+func test_duplicate_group_refuses_nonexistent_group() -> void:
+	var doc := AssetDocument.new()
+	assert_eq(TopologyOps.duplicate_group(doc, 999), -1)
+
+
+func test_duplicate_group_copies_edge_only_members_offset_by_one() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(2, 0)], layer, Color.BLACK, 1)
+	TopologyOps.add_open_polyline(doc, [Vector2i(10, 10), Vector2i(12, 10)], layer, Color.BLACK, 1)
+	var shapes := TopologyOps.layer_shapes(doc, layer)
+	var member_seeds: Array[Dictionary] = [
+		{"kind": SelectionModel.Kind.EDGE, "seed_id": shapes[0]["seed_id"]},
+		{"kind": SelectionModel.Kind.EDGE, "seed_id": shapes[1]["seed_id"]},
+	]
+	var gid := TopologyOps.create_group(doc, layer, member_seeds, "Fence")
+	var verts_before := doc.vertices.size()
+	var edges_before := doc.edges.size()
+	var new_gid := TopologyOps.duplicate_group(doc, gid)
+	assert_ne(new_gid, -1)
+	assert_ne(new_gid, gid)
+	assert_eq(doc.groups.get_group(new_gid).name, "Fence copy")
+	assert_eq(doc.vertices.size(), verts_before + 4)  # 2 fresh vertices per 2-point line, 2 lines
+	assert_eq(doc.edges.size(), edges_before + 2)
+	# original untouched
+	for shape in shapes:
+		for eid in shape["edge_ids"]:
+			assert_eq(doc.edges.get_edge(eid).group_id, gid)
+	# new group's edges sit at their source edge's endpoints + (1,1)
+	var new_chain_count := 0
+	for eid in doc.edges.ids():
+		var e := doc.edges.get_edge(eid)
+		if e.group_id != new_gid:
+			continue
+		new_chain_count += 1
+		var matched := false
+		for src_eid in doc.edges.ids():
+			var se := doc.edges.get_edge(src_eid)
+			if se.group_id != gid:
+				continue
+			if doc.vertices.get_pos(e.a) == doc.vertices.get_pos(se.a) + Vector2(1, 1) \
+					and doc.vertices.get_pos(e.b) == doc.vertices.get_pos(se.b) + Vector2(1, 1):
+				matched = true
+		assert_true(matched)
+	assert_eq(new_chain_count, 2)
+
+
+func test_duplicate_group_copies_face_and_edge_members() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLACK, 2)
+	TopologyOps.add_open_polyline(doc, [Vector2i(20, 20), Vector2i(22, 20)], layer, Color.BLACK, 1)
+	var line_eid: int = TopologyOps.layer_shapes(doc, layer)[1]["seed_id"]
+	var member_seeds: Array[Dictionary] = [
+		{"kind": SelectionModel.Kind.FACE, "seed_id": fid},
+		{"kind": SelectionModel.Kind.EDGE, "seed_id": line_eid},
+	]
+	var gid := TopologyOps.create_group(doc, layer, member_seeds, "")
+	var faces_before := doc.faces.size()
+	var edges_before := doc.edges.size()
+	var new_gid := TopologyOps.duplicate_group(doc, gid)
+	assert_ne(new_gid, -1)
+	assert_eq(doc.faces.size(), faces_before + 1)
+	assert_eq(doc.edges.size(), edges_before + 1)
+	var new_face_id := -1
+	for new_fid in doc.faces.ids():
+		if doc.faces.get_face(new_fid).group_id == new_gid:
+			new_face_id = new_fid
+	assert_ne(new_face_id, -1)
+	# offset by (1,1) from the original face's own vertices
+	var orig_face := doc.faces.get_face(fid)
+	var new_face := doc.faces.get_face(new_face_id)
+	for i in orig_face.loop.size():
+		var orig_p := doc.vertices.get_pos(int(orig_face.loop[i]))
+		var new_p := doc.vertices.get_pos(int(new_face.loop[i]))
+		assert_eq(new_p, orig_p + Vector2(1, 1))
+	# the new face's boundary edges are NOT stamped with the new group's id
+	for eid in TopologyOps.boundary_edge_ids(doc, new_face_id):
+		assert_eq(doc.edges.get_edge(eid).group_id, -1)
+
+
+## Two lines sharing a vertex form ONE standalone chain (BFS-connected, per layer_shapes/
+## standalone_chain_containing), so they're already a single Group member on their own -- a second,
+## unrelated line is added purely to satisfy create_group's >=2-member minimum.
+func test_duplicate_group_shares_a_vertex_common_within_one_chain_member() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(2, 0), Vector2i(4, 4)], layer, Color.BLACK, 1)
+	TopologyOps.add_open_polyline(doc, [Vector2i(20, 20), Vector2i(22, 20)], layer, Color.BLACK, 1)
+	var shapes := TopologyOps.layer_shapes(doc, layer)
+	var member_seeds: Array[Dictionary] = [
+		{"kind": SelectionModel.Kind.EDGE, "seed_id": shapes[0]["seed_id"]},
+		{"kind": SelectionModel.Kind.EDGE, "seed_id": shapes[1]["seed_id"]},
+	]
+	var gid := TopologyOps.create_group(doc, layer, member_seeds, "")
+	var verts_before := doc.vertices.size()
+	var new_gid := TopologyOps.duplicate_group(doc, gid)
+	assert_ne(new_gid, -1)
+	# 3-vertex chain + 2-vertex line = 5 new vertices -- the chain's shared middle vertex (2,0) is
+	# only cloned once, not once per edge that touches it
+	assert_eq(doc.vertices.size(), verts_before + 5)

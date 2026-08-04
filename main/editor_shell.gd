@@ -446,7 +446,9 @@ func _build_ui() -> void:
 	_layers.group_requested.connect(_on_group_requested)
 	_layers.group_select_requested.connect(_on_group_select_requested)
 	_layers.group_visibility_set.connect(_on_group_visibility_set)
+	_layers.group_lock_set.connect(_on_group_lock_set)
 	_layers.group_rename_requested.connect(_on_group_rename_requested)
+	_layers.group_duplicate_requested.connect(_on_group_duplicate_requested)
 	_layers.ungroup_requested.connect(_on_ungroup_requested)
 	_filesystem.open_requested.connect(_do_open)
 	_filesystem.new_requested.connect(_new)
@@ -2388,12 +2390,14 @@ func _on_panel_selection_changed(shapes: Array) -> void:
 func _on_group_visibility_set(group_id: int, visible: bool) -> void:
 	TopologyOps.set_group_hidden(_doc, group_id, not visible)
 	_doc.emit_changed()
+	_mark_dirty()
 
 
 func _on_group_rename_requested(group_id: int, new_name: String) -> void:
 	if new_name.strip_edges().is_empty():
 		return
 	TopologyOps.set_group_name(_doc, group_id, new_name)
+	_mark_dirty()
 	_refresh_layers()
 
 
@@ -2401,6 +2405,25 @@ func _on_ungroup_requested(group_id: int) -> void:
 	_ctx.begin_change()
 	TopologyOps.ungroup(_doc, group_id)
 	_ctx.end_change()
+	_refresh_layers()
+
+
+## Group row lock toggle — gates Picker hit-testing for every member, live like layer lock (no
+## undo step, see _on_layer_lock).
+func _on_group_lock_set(group_id: int, locked: bool) -> void:
+	_doc.groups.set_locked(group_id, locked)
+	_doc.emit_changed()
+	_mark_dirty()
+
+
+## Group row "Duplicate" (right-click): an offset copy of every member as a brand-new Group, one
+## undo step.
+func _on_group_duplicate_requested(group_id: int) -> void:
+	_ctx.begin_change()
+	var new_gid := TopologyOps.duplicate_group(_doc, group_id)
+	_ctx.end_change()
+	if new_gid != -1:
+		DebugLog.line("[layers] duplicated group #%d -> #%d" % [group_id, new_gid])
 	_refresh_layers()
 
 

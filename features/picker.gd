@@ -5,7 +5,8 @@ extends RefCounted
 ## priority; `pick_for_mode` narrows targets per edit mode. Only visible layers are considered for
 ## edges/faces; vertices are shared/layer-agnostic so always pickable. Locked layers are skipped the
 ## same way hidden ones are — vertices stay pickable since a shared vertex can belong to other,
-## unlocked shapes too. View params (pan/zoom/cell_px) are passed in so it stays pure and testable.
+## unlocked shapes too. A face/edge belonging to a locked Group (GroupStore.is_locked) is skipped the
+## same way, independent of its layer's own lock state. View params (pan/zoom/cell_px) are passed in so it stays pure and testable.
 ## `mirror_region` (default empty: mirror off) skips slave-side entities (see TopologyOps.is_slave_*)
 ## so the read-only regenerated half of a Mirror-mode document is never hovered/clicked/selected.
 
@@ -83,6 +84,8 @@ static func nearest_edge(doc: AssetDocument, screen: Vector2, pan: Vector2, zoom
 		for eid in doc.edges.ids_in_layer(layer_id):
 			var edge := doc.edges.get_edge(eid)
 			if edge.hidden:
+				continue
+			if edge.group_id != -1 and doc.groups.is_locked(edge.group_id):
 				continue
 			if TopologyOps.is_region_valid(mirror_region) and TopologyOps.is_slave_edge(doc, eid, true, mirror_region):
 				continue
@@ -215,6 +218,8 @@ static func topmost_face(doc: AssetDocument, screen: Vector2, pan: Vector2, zoom
 		for fid in doc.faces.ids_in_layer(layer_id):
 			var face := doc.faces.get_face(fid)
 			if face.hidden:
+				continue
+			if face.group_id != -1 and doc.groups.is_locked(face.group_id):
 				continue
 			if TopologyOps.is_region_valid(mirror_region) and TopologyOps.is_slave_face(doc, fid, true, mirror_region):
 				continue

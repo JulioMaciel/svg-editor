@@ -202,12 +202,13 @@ static func duplicate_layer(doc: AssetDocument, layer_id: int) -> int:
 	return new_id
 
 
-## Vertex clone helper for `duplicate_layer`: returns `vid`'s clone in `map`, creating one (at the
-## same position) on first use so shared vertices within the layer stay shared in the copy too.
-static func _dup_vertex(doc: AssetDocument, map: Dictionary, vid: int) -> int:
+## Vertex clone helper for `duplicate_layer`/`duplicate_group`: returns `vid`'s clone in `map`,
+## creating one (at the same position + `offset`) on first use so shared vertices among the
+## duplicated set stay shared in the copy too.
+static func _dup_vertex(doc: AssetDocument, map: Dictionary, vid: int, offset: Vector2i = Vector2i.ZERO) -> int:
 	if map.has(vid):
 		return int(map[vid])
-	var nv := doc.vertices.add(doc.vertices.get_pos(vid))
+	var nv := doc.vertices.add(doc.vertices.get_pos(vid) + Vector2(offset))
 	map[vid] = nv
 	return nv
 
@@ -1475,6 +1476,61 @@ static func is_group_hidden(doc: AssetDocument, group_id: int) -> bool:
 			if not e.hidden:
 				return false
 	return any
+
+
+## Duplicates every member of `group_id` (FACE and/or EDGE, same shape create_group accepts) as one
+## new Group on the same layer, offset by (1,1) cells for visual distinctness -- the same offset
+## ClipboardOps.PASTE_OFFSET uses for a single-shape duplicate (kept as a local literal here rather
+## than a cross-reference to ClipboardOps, which topology_ops.gd otherwise has no dependency on).
+## Shared vertices between members are cloned once and reused (`_dup_vertex`'s map), same as
+## `duplicate_layer`, so relative topology survives the copy. Returns the new group id, or -1 if
+## `group_id` doesn't exist.
+static func duplicate_group(doc: AssetDocument, group_id: int) -> int:
+	var g := doc.groups.get_group(group_id)
+	if g == null:
+		return -1
+	var layer_id := g.layer_id
+	var offset := Vector2i(1, 1)
+	var vmap: Dictionary[int, int] = {}
+	var member_seeds: Array[Dictionary] = []
+	for fid in doc.faces.ids_in_layer(layer_id):
+		var f := doc.faces.get_face(fid)
+		if f.group_id != group_id:
+			continue
+		var new_loop := PackedInt32Array()
+		for v in f.loop:
+			new_loop.append(_dup_vertex(doc, vmap, int(v), offset))
+		var nfid := doc.faces.add(new_loop, layer_id, f.fill)
+		if f.gradient != null:
+			doc.faces.set_gradient(nfid, f.gradient.clone())
+		elif f.pattern_recipe != -1:
+			doc.faces.set_pattern(nfid, f.pattern_recipe, f.fill)
+		member_seeds.append({"kind": SelectionModel.Kind.FACE, "seed_id": nfid})
+	var visited: Dictionary[int, bool] = {}
+	for eid in doc.edges.ids_in_layer(layer_id):
+		if visited.has(eid):
+			continue
+		var e0 := doc.edges.get_edge(eid)
+		if e0.group_id != group_id:
+			continue
+		var new_seed := -1
+		for ceid in standalone_chain_containing(doc, eid):
+			visited[ceid] = true
+			var e := doc.edges.get_edge(ceid)
+			var na := _dup_vertex(doc, vmap, e.a, offset)
+			var nb := _dup_vertex(doc, vmap, e.b, offset)
+			var neid := doc.edges.add(na, nb, layer_id, e.stroke, e.width, e.style, e.roughness, e.bowing,
+				e.sketch_passes, e.dash_length, e.dash_gap, e.cap, e.join, e.line_count, e.line_gap)
+			var ne := doc.edges.get_edge(neid)
+			ne.curve = e.curve
+			ne.cp1 = e.cp1
+			ne.cp2 = e.cp2
+			if new_seed == -1:
+				new_seed = neid
+		member_seeds.append({"kind": SelectionModel.Kind.EDGE, "seed_id": new_seed})
+	if member_seeds.size() < 2:
+		return -1
+	return create_group(doc, layer_id, member_seeds, g.name + " copy")
 
 
 ## Drag-and-drop reorder of a Layers panel shape row, dropped before/after `target_seed_id` within

@@ -36,6 +36,17 @@ func rename(id: int, new_name: String) -> void:
 		g.name = new_name
 
 
+func set_locked(id: int, v: bool) -> void:
+	var g := get_group(id)
+	if g != null:
+		g.locked = v
+
+
+func is_locked(id: int) -> bool:
+	var g := get_group(id)
+	return g != null and g.locked
+
+
 func ids() -> Array[int]:
 	var out: Array[int] = []
 	for id in _groups:

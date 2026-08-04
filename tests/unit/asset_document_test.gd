@@ -50,8 +50,8 @@ func test_reference_image_round_trips_through_json() -> void:
 	assert_eq(doc2.reference.rect, doc.reference.rect)
 
 
-func test_format_version_is_31() -> void:
-	assert_eq(AssetDocument.FORMAT_VERSION, 31)
+func test_format_version_is_32() -> void:
+	assert_eq(AssetDocument.FORMAT_VERSION, 32)
 
 
 ## The Lighting feature was fully removed (see DEVLOG) — an old file's "lights" key (if present)

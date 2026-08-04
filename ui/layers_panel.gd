@@ -77,7 +77,9 @@ signal shape_whole_edit_requested(kind: int, seed_id: int, at: Vector2)
 signal group_requested(layer_id: int, member_seeds: Array[Dictionary])  # member_seeds: {"kind","seed_id"} per member -- FaceStore/EdgeStore ids can collide, so kind must travel with each seed
 signal group_select_requested(layer_id: int, member_seeds: Array[Dictionary])
 signal group_visibility_set(group_id: int, visible: bool)
+signal group_lock_set(group_id: int, locked: bool)
 signal group_rename_requested(group_id: int, new_name: String)
+signal group_duplicate_requested(group_id: int)
 signal ungroup_requested(group_id: int)
 signal shape_duplicate_requested(kind: int, seed_id: int)
 signal shape_delete_requested(kind: int, seed_id: int)
@@ -90,8 +92,9 @@ signal shape_select_kind_requested(kind: int, seed_id: int, select_kind: int)
 const SELECT_ALL := -1  # shape_select_kind_requested's select_kind sentinel for "the whole shape/line"
 
 enum _MenuId { SELECT_ALL, DUPLICATE, COPY, MERGE_DOWN, MOVE_SELECTION, OPACITY, COLOR_TAG, CLEAR_TAG }
-enum _ShapePopupMode { GROUP_LINES, UNGROUP, DUPLICATE_SHAPE }
+enum _ShapePopupMode { GROUP_LINES, GROUP_ROW, DUPLICATE_SHAPE }
 enum _ShapeMenuId { DUPLICATE, DELETE, SELECT_VERTICES, SELECT_EDGES, SELECT_FACES, SELECT_SHAPE }
+enum _GroupMenuId { DUPLICATE, UNGROUP }
 
 var _list := VBoxContainer.new()
 var _active_id := -1
@@ -327,15 +330,17 @@ func _make_group_row(layer_id: int, shape: Dictionary,
 	var g := _doc.groups.get_group(group_id)
 	var display := g.name if g != null and not g.name.is_empty() else "Group"
 	var hidden := TopologyOps.is_group_hidden(_doc, group_id)
+	var locked := g.locked if g != null else false
 	var expanded: bool = _group_expanded.get(group_id, false)
 	var row := _GroupRow.new()
-	row.setup(layer_id, group_id, display, hidden, expanded, _group_shape_selected(layer_id, shape, sel_faces, sel_edges, sel_verts))
+	row.setup(layer_id, group_id, display, hidden, locked, expanded, _group_shape_selected(layer_id, shape, sel_faces, sel_edges, sel_verts))
 	var member_seeds: Array[Dictionary] = []
 	for member in member_shapes:
 		member_seeds.append({"kind": int(member["kind"]), "seed_id": int(member["seed_id"])})
 	row.pressed.connect(func() -> void: _on_group_row_selected(layer_id, group_id, member_seeds))
 	row.multi_toggle_requested.connect(func() -> void: _on_group_multi_toggle(layer_id, group_id, member_seeds))
 	row.toggled_visible.connect(func(on: bool) -> void: group_visibility_set.emit(group_id, on))
+	row.toggled_lock.connect(func(on: bool) -> void: group_lock_set.emit(group_id, on))
 	row.rename_committed.connect(func(t: String) -> void: group_rename_requested.emit(group_id, t))
 	row.chevron_toggled.connect(func() -> void: _toggle_group_expanded(group_id))
 	row.context_requested.connect(func(screen_pos: Vector2) -> void: _on_group_context(group_id, screen_pos))
@@ -518,9 +523,10 @@ func _on_shape_context(layer_id: int, kind: int, seed_id: int, screen_pos: Vecto
 
 func _on_group_context(group_id: int, screen_pos: Vector2) -> void:
 	_ctx_group_id = group_id
-	_shape_popup_mode = _ShapePopupMode.UNGROUP
+	_shape_popup_mode = _ShapePopupMode.GROUP_ROW
 	_shape_popup.clear()
-	_shape_popup.add_item("Ungroup", 0)
+	_shape_popup.add_item("Duplicate", _GroupMenuId.DUPLICATE)
+	_shape_popup.add_item("Ungroup", _GroupMenuId.UNGROUP)
 	_shape_popup.position = Vector2i(screen_pos)
 	_shape_popup.popup()
 
@@ -546,8 +552,12 @@ func _on_shape_popup_action(id: int) -> void:
 				lid = int(d["layer_id"])
 			_clear_panel_selection()
 			group_requested.emit(lid, member_seeds)
-		_ShapePopupMode.UNGROUP:
-			ungroup_requested.emit(_ctx_group_id)
+		_ShapePopupMode.GROUP_ROW:
+			match id:
+				_GroupMenuId.DUPLICATE:
+					group_duplicate_requested.emit(_ctx_group_id)
+				_GroupMenuId.UNGROUP:
+					ungroup_requested.emit(_ctx_group_id)
 		_ShapePopupMode.DUPLICATE_SHAPE:
 			var only_key: String = _selected_shape_keys.keys()[0]
 			var d: Dictionary = _selected_shape_keys[only_key]
@@ -710,8 +720,8 @@ class _Row extends PanelRow:
 	func _draw_content(mid_y: float) -> void:
 		if _has_shapes:
 			_draw_chevron(Vector2(CHEVRON_X, mid_y - 3.0), 3.0, _shape_expanded)
-		_draw_eye(Vector2(_eye_x() + ICON_W * 0.5, mid_y), 7.0)
-		_draw_lock(Vector2(_lock_x() + ICON_W * 0.5, mid_y), 7.0)
+		_draw_eye(Vector2(_eye_x() + ICON_W * 0.5, mid_y), 6.0)
+		_draw_lock(Vector2(_lock_x() + ICON_W * 0.5, mid_y), 6.0)
 		if not _hovered and _color_tag.a > 0.001:
 			draw_circle(Vector2(size.x - TRASH_MARGIN - TRASH_W * 0.5, mid_y), 6.0, _color_tag)
 			draw_arc(Vector2(size.x - TRASH_MARGIN - TRASH_W * 0.5, mid_y), 6.0, 0.0, TAU, 16, Color(0.0, 0.0, 0.0, 0.55), 1.2)
@@ -1026,14 +1036,18 @@ class _ShapeRow extends PanelRow:
 		reorder_drop.emit(int(d["layer_id"]), int(d["kind"]), int(d["seed_id"]), layer_id, kind, seed_id, before)
 
 
-## One Group row -- a layer child sibling to a shape row, grouping multiple standalone-line shapes
-## (see TopologyOps.create_group). Chevron expands to list its member _ShapeRows (one indent level
-## deeper, see LayersPanel._GROUP_MEMBER_INDENT); eye toggle cascades hidden to every member line
-## (TopologyOps.set_group_hidden); renameable like any other row; not trash-deletable -- "Ungroup"
-## (right-click) is the only way to dissolve it, and leaves the member lines untouched.
+## One Group row -- a layer child sibling to a shape row, grouping multiple shapes (FACE and/or
+## EDGE, see TopologyOps.create_group). Chevron expands to list its member _ShapeRows (one indent
+## level deeper, see LayersPanel._GROUP_MEMBER_INDENT); eye toggle cascades hidden to every member
+## (TopologyOps.set_group_hidden); lock toggle gates Picker hit-testing for every member the same
+## way a locked layer does (own stored field, GroupData.locked -- not derived from members, see
+## GroupData's own doc comment); renameable like any other row; not trash-deletable -- right-click
+## offers "Duplicate" (TopologyOps.duplicate_group, an offset copy as a brand-new Group) and
+## "Ungroup" (dissolves it, leaving the members untouched) instead.
 class _GroupRow extends PanelRow:
 	signal pressed
 	signal toggled_visible(on: bool)
+	signal toggled_lock(on: bool)
 	signal chevron_toggled
 	signal context_requested(screen_pos: Vector2)
 	signal multi_toggle_requested
@@ -1046,14 +1060,16 @@ class _GroupRow extends PanelRow:
 	var layer_id := -1
 	var group_id := -1
 	var _visible_on := true
+	var _locked := false
 	var _expanded := false
 
 
-	func setup(p_layer_id: int, p_group_id: int, p_name: String, hidden: bool, expanded: bool, selected: bool = false) -> void:
+	func setup(p_layer_id: int, p_group_id: int, p_name: String, hidden: bool, locked: bool, expanded: bool, selected: bool = false) -> void:
 		layer_id = p_layer_id
 		group_id = p_group_id
 		_name = p_name
 		_visible_on = not hidden
+		_locked = locked
 		_expanded = expanded
 		_is_active = selected
 
@@ -1070,9 +1086,14 @@ class _GroupRow extends PanelRow:
 		return false
 
 
+	func _right_reserved_w() -> float:
+		return EYE_W * 2.0
+
+
 	func _draw_content(mid_y: float) -> void:
 		_draw_chevron(Vector2(CHEVRON_X, mid_y - 3.0), 3.0, _expanded)
 		_draw_eye(Vector2(_eye_x() + EYE_W * 0.5, mid_y), 6.0)
+		_draw_lock(Vector2(_lock_x() + EYE_W * 0.5, mid_y), 6.0)
 
 
 	## Copied from _Row/_ShapeRow (see the chevron-drawing precedent on _Row for why a same-file
@@ -1091,6 +1112,21 @@ class _GroupRow extends PanelRow:
 			draw_line(c + Vector2(-r, 0.0), c + Vector2(r, 0.0), col, 1.4)
 
 
+	## Copied from _Row._draw_lock (same duplicate-glyph-code precedent as _draw_eye above).
+	func _draw_lock(c: Vector2, r: float) -> void:
+		var t := ThemeProvider.COLOR_TEXT
+		var col := t if _locked else Color(t.r, t.g, t.b, 0.35)
+		var bw := r * 1.3
+		var bh := r * 1.0
+		var body := Rect2(c.x - bw * 0.5, c.y - bh * 0.1, bw, bh)
+		draw_rect(body, col, false, 1.3)
+		var sr := r * 0.6
+		if _locked:
+			draw_arc(Vector2(c.x, body.position.y), sr, PI, TAU, 12, col, 1.3)
+		else:
+			draw_arc(Vector2(c.x + sr * 0.45, body.position.y - sr * 0.3), sr, PI * 0.9, TAU * 0.8, 12, col, 1.3)
+
+
 	func _draw_chevron(origin: Vector2, r: float, is_expanded: bool) -> void:
 		var col := ThemeProvider.COLOR_TEXT
 		var pts := PackedVector2Array()
@@ -1105,13 +1141,22 @@ class _GroupRow extends PanelRow:
 		draw_colored_polygon(pts, col)
 
 
-	## Right-aligned, same X as _ShapeRow's eye (both sit at depth-independent tree-sibling level).
+	## Eye/lock sit right-aligned, just before the row's right edge (no trash slot to sit left of,
+	## unlike _Row) -- eye first, lock closest to the edge, same left-to-right order as _Row.
 	func _eye_x() -> float:
+		return size.x - TRASH_MARGIN - EYE_W * 2.0
+
+
+	func _lock_x() -> float:
 		return size.x - TRASH_MARGIN - EYE_W
 
 
 	func _eye_rect() -> Rect2:
 		return Rect2(_eye_x(), 0.0, EYE_W, size.y)
+
+
+	func _lock_rect() -> Rect2:
+		return Rect2(_lock_x(), 0.0, EYE_W, size.y)
 
 
 	func _chevron_rect() -> Rect2:
@@ -1127,6 +1172,11 @@ class _GroupRow extends PanelRow:
 		if _eye_rect().has_point(mb.position):
 			_visible_on = not _visible_on
 			toggled_visible.emit(_visible_on)
+			queue_redraw()
+			return true
+		if _lock_rect().has_point(mb.position):
+			_locked = not _locked
+			toggled_lock.emit(_locked)
 			queue_redraw()
 			return true
 		if _chevron_rect().has_point(mb.position):

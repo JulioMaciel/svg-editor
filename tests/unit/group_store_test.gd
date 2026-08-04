@@ -53,6 +53,38 @@ func test_json_round_trip() -> void:
 	assert_eq(s2.get_group(id).layer_id, 2)
 
 
+func test_set_locked_and_is_locked() -> void:
+	var s := GroupStore.new()
+	var a := s.add("A", 0)
+	assert_false(s.is_locked(a))
+	s.set_locked(a, true)
+	assert_true(s.is_locked(a))
+	assert_true(s.get_group(a).locked)
+	s.set_locked(a, false)
+	assert_false(s.is_locked(a))
+
+
+func test_is_locked_false_for_unknown_id() -> void:
+	var s := GroupStore.new()
+	assert_false(s.is_locked(999))
+
+
+func test_locked_round_trips_through_json() -> void:
+	var s := GroupStore.new()
+	var a := s.add("Fence", 0)
+	s.set_locked(a, true)
+	var d := s.to_json()
+	var s2 := GroupStore.new()
+	s2.from_json(d)
+	assert_true(s2.is_locked(a))
+
+
+func test_legacy_json_without_locked_key_defaults_unlocked() -> void:
+	var s := GroupStore.new()
+	s.from_json({"next_id": 1, "items": {"0": {"id": 0, "name": "Old", "layer_id": 0}}})
+	assert_false(s.is_locked(0))
+
+
 func test_clear_resets_next_id() -> void:
 	var s := GroupStore.new()
 	s.add("A", 0)

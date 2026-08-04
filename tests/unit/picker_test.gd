@@ -167,6 +167,45 @@ func test_locked_layer_edge_not_picked() -> void:
 	assert_eq(hit["kind"], Picker.NONE)
 
 
+func test_locked_group_face_not_picked() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := doc.vertices.add(Vector2i(0, 0))
+	var b := doc.vertices.add(Vector2i(4, 0))
+	var c := doc.vertices.add(Vector2i(4, 4))
+	var f1 := doc.faces.add(PackedInt32Array([a, b, c]), layer, Color.GREEN)
+	var d := doc.vertices.add(Vector2i(20, 0))
+	var e := doc.vertices.add(Vector2i(24, 0))
+	var g := doc.vertices.add(Vector2i(24, 4))
+	doc.faces.add(PackedInt32Array([d, e, g]), layer, Color.BLUE)
+	var gid := TopologyOps.create_group(doc, layer, [
+		{"kind": SelectionModel.Kind.FACE, "seed_id": f1},
+		{"kind": SelectionModel.Kind.FACE, "seed_id": doc.faces.ids()[1]},
+	], "")
+	doc.groups.set_locked(gid, true)
+	var hit := Picker.pick(doc, Vector2(70, 30), Vector2.ZERO, 1.0, 24.0, 9.0)
+	assert_eq(hit["kind"], Picker.NONE)
+
+
+func test_locked_group_edge_not_picked() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := doc.vertices.add(Vector2i(0, 0))
+	var b := doc.vertices.add(Vector2i(4, 0))
+	doc.edges.add(a, b, layer, Color.WHITE, 1)
+	var c := doc.vertices.add(Vector2i(20, 20))
+	var d := doc.vertices.add(Vector2i(22, 20))
+	doc.edges.add(c, d, layer, Color.WHITE, 1)
+	var shapes := TopologyOps.layer_shapes(doc, layer)
+	var gid := TopologyOps.create_group(doc, layer, [
+		{"kind": SelectionModel.Kind.EDGE, "seed_id": shapes[0]["seed_id"]},
+		{"kind": SelectionModel.Kind.EDGE, "seed_id": shapes[1]["seed_id"]},
+	], "")
+	doc.groups.set_locked(gid, true)
+	var hit := Picker.pick(doc, Vector2(48, 2), Vector2.ZERO, 1.0, 24.0, 9.0)  # edge midpoint
+	assert_eq(hit["kind"], Picker.NONE)
+
+
 func test_picks_curved_edge_along_its_bow_not_chord() -> void:
 	var doc := AssetDocument.new()
 	var a := doc.vertices.add(Vector2i(0, 0))

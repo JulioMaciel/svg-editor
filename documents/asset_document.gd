@@ -7,7 +7,9 @@ extends RefCounted
 
 signal changed
 
-const FORMAT_VERSION := 31  # 31: FaceData gained `group_id` too -- Groups now accept FACE members
+const FORMAT_VERSION := 32  # 32: GroupData gained `locked` -- a Group row can now be locked, same
+# gating Picker already gives a locked layer (see CLAUDE.md "Line groups"); an old file has no
+# "locked" key on any group, falls back to false/unlocked, no migration code needed. 31: FaceData gained `group_id` too -- Groups now accept FACE members
 # (shapes) alongside EDGE members (lines), mixed freely, same field/idiom as EdgeData's own
 # `group_id` from v30 (see CLAUDE.md "Line groups"). An old file has no "group_id" key on any face,
 # falls back to -1/ungrouped, no migration code needed. 30: EdgeData gained `group_id`, and the document gained a `groups`
