@@ -5,6 +5,31 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-04 (5) — Decimal (0.1) sub-grid toggle + off-grid read-only coloring
+
+New ToolBar "Decimal" button (`ToolButton.Glyph.DECIMAL_GRID`, next to the Grid Scale Up/Down row)
+toggles a 0.1-cell dotted sub-grid overlay (`CanvasView._draw_decimal_grid`, drawn via
+`draw_dashed_line`, mirroring `_draw_grid`'s bounded-`tile_period`/freeform-`_visible_world_rect`
+branches). Alt+MouseWheel Up/Down over the canvas does the same thing directionally (up = show, down
+= hide) — a new `CanvasView.decimal_grid_requested(show)` signal, added to the existing wheel
+handler's plain-wheel branch (only when no shape/dup-scale preview is active, so it doesn't shadow
+Duplicate & Scale's own Alt+scroll fine-step reading `Input.is_key_pressed(KEY_ALT)`). Pure global UI
+pref (`SettingsKeys.UI_VIEW_SHOW_DECIMAL_GRID`), same `_pref_*`-on-`CanvasView` idiom as
+grid/edges/vertices/curve-handles, persisted/wired in `editor_shell` exactly like those.
+
+Separately: any vertex/edge that's off the integer grid (today only Duplicate & Scale's Free mode
+via `TopologyOps.is_off_grid`) now renders in a new muted `COLOR_VERTEX_READONLY`/`COLOR_EDGE_READONLY`
+color whenever the decimal grid is OFF — previously such geometry looked identical to normal
+in-grid geometry despite already being fully locked against drag/insert/dissolve/curve-bend
+(`EditTool`'s existing off-grid lock, untouched by this change — this is coloring only). Turning the
+decimal grid on shows off-grid geometry in its normal color again, since the sub-cell grid it sits on
+is now visible.
+
+`ShortcutActions.VIEW_TOGGLE_DECIMAL_GRID` added with no default key (Alt+Wheel is the real gesture),
+following the "mouse-only" convention several other toolbar buttons already use.
+
+---
+
 ## 2026-08-04 (4) — Atlas Export is manual-only now (removed the autonomous debounced auto-export)
 
 Reversed the "runs autonomously, no manual dialog" design from 2026-07-18: an edit no longer

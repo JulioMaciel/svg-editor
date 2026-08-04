@@ -389,11 +389,13 @@ func _build_ui() -> void:
 	_canvas.middle_clicked.connect(_on_canvas_middle_clicked)
 	_canvas.secondary_pressed.connect(_on_canvas_arrange_menu)
 	_canvas.grid_scale_requested.connect(_on_grid_scale_requested)
+	_canvas.decimal_grid_requested.connect(_on_decimal_grid_requested)
 	_selection.changed.connect(_on_selection_changed)
 
 	_toolbar.action_selected.connect(_on_toolbar)
 	_toolbar.center_view_pressed.connect(_on_center_view_pressed)
 	_toolbar.grid_scale_requested.connect(_on_grid_scale_requested)
+	_toolbar.decimal_grid_toggled.connect(_on_decimal_grid_toggled)
 	_toolbar.mirror_shape_menu_requested.connect(_open_mirror_shape_popup)
 	_toolbar.flip_shape_menu_requested.connect(_open_flip_shape_popup)
 	_toolbar.mirror_curve_menu_requested.connect(_open_mirror_curve_popup)
@@ -506,10 +508,13 @@ func _build_draw_view() -> HBoxContainer:
 	var view_show_edges := Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_EDGES, SettingsKeys.DEFAULT_VIEW_SHOW_EDGES)
 	var view_show_vertices := Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_VERTICES, SettingsKeys.DEFAULT_VIEW_SHOW_VERTICES)
 	var view_show_curve_handles := Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_CURVE_HANDLES, SettingsKeys.DEFAULT_VIEW_SHOW_CURVE_HANDLES)
+	var view_show_decimal_grid := Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_DECIMAL_GRID, SettingsKeys.DEFAULT_VIEW_SHOW_DECIMAL_GRID)
 	_canvas.set_pref_grid(view_show_grid)
 	_canvas.set_pref_edges(view_show_edges)
 	_canvas.set_pref_vertices(view_show_vertices)
 	_canvas.set_pref_curve_handles(view_show_curve_handles)
+	_canvas.set_pref_decimal_grid(view_show_decimal_grid)
+	_toolbar.set_decimal_grid_state(view_show_decimal_grid)
 
 	_view_options = ViewOptionsPanel.new()
 	_view_options.set_state(view_show_grid, view_show_edges, view_show_vertices, view_show_curve_handles, tile_grid_on)
@@ -1163,6 +1168,7 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.VIEW_SHOW_EDGES] = func() -> void: _toggle_view_pref(ViewOptionsPanel.Option.EDGES)
 	d[ShortcutActions.VIEW_SHOW_CURVE_HANDLES] = func() -> void: _toggle_view_pref(ViewOptionsPanel.Option.CURVE_HANDLES)
 	d[ShortcutActions.VIEW_SHOW_TILE_GRID] = func() -> void: _toggle_view_pref(ViewOptionsPanel.Option.TILE_GRID)
+	d[ShortcutActions.VIEW_TOGGLE_DECIMAL_GRID] = _toggle_decimal_grid
 	d[ShortcutActions.VIEW_CENTER] = _on_center_view_pressed
 	d[ShortcutActions.GRID_SCALE_UP] = func() -> void: _on_grid_scale_requested(true)
 	d[ShortcutActions.GRID_SCALE_DOWN] = func() -> void: _on_grid_scale_requested(false)
@@ -1276,6 +1282,27 @@ func _on_grid_scale_requested(up: bool) -> void:
 		TopologyOps.scale_grid_down(_doc)
 	_ctx.end_change()
 	_mark_dirty()
+
+
+## ToolBar Decimal button click — persist + apply, canvas repaints via set_pref_decimal_grid.
+func _on_decimal_grid_toggled(on: bool) -> void:
+	Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_DECIMAL_GRID, on)
+	_canvas.set_pref_decimal_grid(on)
+
+
+## Alt+Wheel over the canvas (see CanvasView.decimal_grid_requested) — directional (up=show,
+## down=hide), not a flip-toggle. Resyncs the ToolBar button silently so it doesn't loop back
+## through decimal_grid_toggled.
+func _on_decimal_grid_requested(show: bool) -> void:
+	if show == _canvas.is_pref_decimal_grid():
+		return
+	_on_decimal_grid_toggled(show)
+	_toolbar.set_decimal_grid_state(show)
+
+
+## Keyboard-driven counterpart (VIEW_TOGGLE_DECIMAL_GRID, no default key — mouse-only by default).
+func _toggle_decimal_grid() -> void:
+	_on_decimal_grid_requested(not _canvas.is_pref_decimal_grid())
 
 
 ## Called for whichever direction the user picks in the Mirror Shape popup (DirectionPickerPopup,

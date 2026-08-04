@@ -5,7 +5,7 @@ extends Button
 ## polygon_2d_plus addon's icon-on-top mode buttons (we draw glyphs instead of pulling EditorIcons).
 ## Drawing lives in a mouse-ignoring child Control so the glyph always paints above the button bg.
 
-enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT_LINEAR, GRADIENT_RADIAL, PATTERN, REFERENCE, SETTINGS, LINE, RESIZE, TILE_GRID, MIRROR, CENTER_VIEW, GRID_SCALE_UP, GRID_SCALE_DOWN, DUP_SCALE, DUP_SCALE_FREE, MIRROR_SHAPE, MAKE_SHAPE, MIRROR_CURVE, MIRROR_SHAPE_MENU, MIRROR_CURVE_MENU, FLIP, FLIP_MENU }
+enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT_LINEAR, GRADIENT_RADIAL, PATTERN, REFERENCE, SETTINGS, LINE, RESIZE, TILE_GRID, MIRROR, CENTER_VIEW, GRID_SCALE_UP, GRID_SCALE_DOWN, DUP_SCALE, DUP_SCALE_FREE, MIRROR_SHAPE, MAKE_SHAPE, MIRROR_CURVE, MIRROR_SHAPE_MENU, MIRROR_CURVE_MENU, FLIP, FLIP_MENU, DECIMAL_GRID }
 
 const BTN_SIZE := Vector2(96, 52)
 
@@ -43,6 +43,15 @@ func set_keys(keys: PackedStringArray) -> void:
 func set_shape_glyph(shape_type: int) -> void:
 	if _view != null:
 		_view.shape_type = shape_type
+		_view.queue_redraw()
+
+
+## Silently resyncs pressed state (e.g. from an Alt+Wheel gesture, not a click) without emitting
+## `toggled` — a caller reacting to that signal would otherwise get re-entered right back into
+## itself. Repaints the glyph directly since set_pressed_no_signal skips the toggled-driven redraw.
+func set_pressed_state(on: bool) -> void:
+	set_pressed_no_signal(on)
+	if _view != null:
 		_view.queue_redraw()
 
 
@@ -185,6 +194,17 @@ class _Glyph extends Control:
 				draw_rect(Rect2(c - Vector2(r, r), Vector2(r * 2.0, r * 2.0)), col, false, 2.0)
 				draw_line(c + Vector2(-r, 0.0), c + Vector2(r, 0.0), col, 2.0)
 				draw_line(c + Vector2(0.0, -r), c + Vector2(0.0, r), col, 2.0)
+			ToolButton.Glyph.DECIMAL_GRID:
+				# Outer square like TILE_GRID's, but subdivided by two dotted lines instead of a solid
+				# crosshair -- reads as "fractional/decimal sub-grid", distinct from TILE_GRID's solid
+				# quadrant split.
+				draw_rect(Rect2(c - Vector2(r, r), Vector2(r * 2.0, r * 2.0)), col, false, 2.0)
+				for t: float in [0.33, 0.66]:
+					var gx := c.x - r + r * 2.0 * t
+					var gy := -r
+					while gy < r:
+						draw_line(Vector2(gx, c.y + gy), Vector2(gx, c.y + minf(gy + 2.0, r)), col, 1.5)
+						gy += 4.0
 			ToolButton.Glyph.MIRROR:
 				# A dashed symmetry axis with a filled (authored) triangle on the left and its hollow
 				# (generated) reflection on the right — reads as "left is real, right follows".

@@ -7,6 +7,7 @@ const COLOR_CANVAS_BG := Color("1e1f22")
 const COLOR_GRID := Color("2c2e33")
 const COLOR_GRID_MAJOR := Color("3a3d44")
 const COLOR_GRID_AXIS := Color("50545d")
+const COLOR_GRID_DECIMAL := Color("2c2e33", 0.55)  # dim COLOR_GRID, drawn dashed/dotted — 0.1-cell sub-grid
 ## Single source of truth for "selection orange" — VERTEX/EDGE/FACE_SELECTED* below all point here
 ## rather than each hard-coding the same literal (one hue, one meaning).
 const COLOR_SELECTED := Color("ffb454")
@@ -15,8 +16,10 @@ const COLOR_VERTEX := Color("d4af37")
 const COLOR_VERTEX_SELECTED := Color("8ab4f8")  # blue, distinct from orange edge/face selection
 const COLOR_VERTEX_HOVER := Color("33e1ff")  # cyan — one hover meaning across the whole canvas
 const COLOR_VERTEX_HOVER_GLOW := Color(0.20, 0.882, 1.0, 0.28)
+const COLOR_VERTEX_READONLY := Color("6c7086")  # muted slate — off-grid vertex, decimal sub-grid off
 const COLOR_EDGE := Color("9aa0aa")
 const COLOR_EDGE_SELECTED := COLOR_SELECTED
+const COLOR_EDGE_READONLY := Color("6c7086")  # muted slate — off-grid edge stroke, decimal sub-grid off
 const COLOR_EDGE_HOVER := Color("33e1ff")  # vivid cyan — bold, distinct from strokes & orange selection
 const COLOR_FACE_HOVER := Color(0.20, 0.882, 1.0, 0.22)        # vivid cyan, matching the edge hover language
 const COLOR_FACE_HOVER_OUTLINE := Color(0.20, 0.882, 1.0, 0.90)

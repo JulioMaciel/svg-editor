@@ -16,6 +16,7 @@ signal secondary_pressed(cell: Vector2i)
 signal pointer_scrolled(delta: int)        # wheel while has_shape_preview()/has_dup_scale_preview() is true; delta = +1 up / -1 down
 signal middle_clicked(at: Vector2)         # middle button pressed+released with no pan drag; at = global screen pos
 signal grid_scale_requested(up: bool)      # Ctrl+Wheel Up/Down; up = true (finer) / false (coarser)
+signal decimal_grid_requested(show: bool)  # Alt+Wheel Up/Down; show = true (up) / false (down)
 
 const BASE_CELL_PX := 24.0  # default on-screen px per cell; overridable via set_base_cell_px()
 const MIN_ZOOM := 0.001
@@ -122,6 +123,9 @@ var _pref_grid := true
 var _pref_edges := true
 var _pref_curve_handles := true
 var _pref_vertices := false  # AND-gated with the tool-driven _show_vertices above
+# ToolBar toggle (Alt+Wheel Up/Down or the Decimal button), not a View Options panel pref, but same
+# persisted-in-editor_shell idiom as the four above.
+var _pref_decimal_grid := false
 
 
 func _ready() -> void:
@@ -691,6 +695,18 @@ func is_pref_vertices() -> bool:
 	return _pref_vertices
 
 
+## ToolBar Decimal button / Alt+Wheel — the 0.1-cell dotted sub-grid overlay.
+func set_pref_decimal_grid(on: bool) -> void:
+	if on == _pref_decimal_grid:
+		return
+	_pref_decimal_grid = on
+	queue_redraw()
+
+
+func is_pref_decimal_grid() -> bool:
+	return _pref_decimal_grid
+
+
 ## Combines the tool-driven auto-show (_show_vertices) with the user's manual View Options
 ## override (AND-gate: the pref can only suppress, never force vertices on outside Vertex mode).
 func vertices_visible() -> bool:
@@ -853,14 +869,18 @@ func _handle_button(mb: InputEventMouseButton) -> void:
 		return
 	if mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
 		if has_shape_preview() or has_dup_scale_preview():
-			pointer_scrolled.emit(1)
+			pointer_scrolled.emit(1)  # Alt+scroll fine-step is polled inside the tool itself
+		elif mb.alt_pressed:
+			decimal_grid_requested.emit(true)
 		else:
 			zoom_at(mb.position, 1.1)
 		accept_event()
 		return
 	if mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
 		if has_shape_preview() or has_dup_scale_preview():
-			pointer_scrolled.emit(-1)
+			pointer_scrolled.emit(-1)  # Alt+scroll fine-step is polled inside the tool itself
+		elif mb.alt_pressed:
+			decimal_grid_requested.emit(false)
 		else:
 			zoom_at(mb.position, 1.0 / 1.1)
 		accept_event()
@@ -963,6 +983,7 @@ func _draw() -> void:
 	if _doc == null:
 		return
 	_draw_grid()
+	_draw_decimal_grid()
 	_draw_reference_image()
 	_draw_tiling_ghosts()
 	_draw_faces()
@@ -1025,6 +1046,39 @@ func _draw_grid() -> void:
 			color_h = ThemeProvider.COLOR_GRID_MAJOR
 		var y := _pan.y + j * unit
 		draw_line(Vector2(0.0, y), Vector2(size.x, y), color_h, 1.0)
+
+
+## 0.1-cell dotted sub-grid, drawn between the real integer grid lines (never on top of them — k
+## runs 1..9, skipping the 0/10 offsets _draw_grid already covers). Mirrors _draw_grid's own two
+## branches (bounded tile_period vs. freeform bounded by _visible_world_rect()).
+func _draw_decimal_grid() -> void:
+	if not _pref_decimal_grid:
+		return
+	var unit := _base_cell_px * _zoom
+	var sub := unit * 0.1
+	if _doc.tile_period > 0:
+		var n := _doc.tile_period
+		var extent := n * unit
+		for i in range(n):
+			for k in range(1, 10):
+				var x := _pan.x + i * unit + k * sub
+				draw_dashed_line(Vector2(x, _pan.y), Vector2(x, _pan.y + extent), ThemeProvider.COLOR_GRID_DECIMAL, 1.0, 3.0)
+				var y := _pan.y + i * unit + k * sub
+				draw_dashed_line(Vector2(_pan.x, y), Vector2(_pan.x + extent, y), ThemeProvider.COLOR_GRID_DECIMAL, 1.0, 3.0)
+		return
+	var rect := _visible_world_rect()
+	var x0 := floori(rect.position.x)
+	var x1 := ceili(rect.position.x + rect.size.x)
+	var y0 := floori(rect.position.y)
+	var y1 := ceili(rect.position.y + rect.size.y)
+	for i in range(x0, x1):
+		for k in range(1, 10):
+			var x := _pan.x + i * unit + k * sub
+			draw_dashed_line(Vector2(x, 0.0), Vector2(x, size.y), ThemeProvider.COLOR_GRID_DECIMAL, 1.0, 3.0)
+	for j in range(y0, y1):
+		for k in range(1, 10):
+			var y := _pan.y + j * unit + k * sub
+			draw_dashed_line(Vector2(0.0, y), Vector2(size.x, y), ThemeProvider.COLOR_GRID_DECIMAL, 1.0, 3.0)
 
 
 ## The pasted tracing-aid image, scaled/positioned by its fractional-cell rect. Sits above the grid,
@@ -1215,6 +1269,8 @@ func _draw_edges() -> void:
 			color = Color(color.r, color.g, color.b, color.a * layer_opacity)
 			if view_is_slave(SelectionModel.Kind.EDGE, eid):
 				color = Color(color.r, color.g, color.b, color.a * MIRROR_SLAVE_DIM)
+			if TopologyOps.edge_is_off_grid(_doc, eid) and not _pref_decimal_grid:
+				color = ThemeProvider.COLOR_EDGE_READONLY
 			var width := maxf(1.0, float(e.width) * _zoom)
 			if selected:
 				color = ThemeProvider.COLOR_EDGE_SELECTED
@@ -1246,7 +1302,8 @@ func _draw_vertices() -> void:
 		var selected := _selection != null and _selection.has(SelectionModel.Kind.VERTEX, vid)
 		var hovered := (_hover_kind == SelectionModel.Kind.VERTEX and _hover_id == vid) or _hover_preview_v.has(vid)
 		var r := VERTEX_RADIUS
-		var color := ThemeProvider.COLOR_VERTEX_SELECTED if selected else ThemeProvider.COLOR_VERTEX
+		var read_only := TopologyOps.vertex_is_off_grid(_doc, vid) and not _pref_decimal_grid
+		var color := ThemeProvider.COLOR_VERTEX_SELECTED if selected else (ThemeProvider.COLOR_VERTEX_READONLY if read_only else ThemeProvider.COLOR_VERTEX)
 		if hovered:
 			draw_circle(p, r + 6.0, ThemeProvider.COLOR_VERTEX_HOVER_GLOW)
 			draw_arc(p, r + 4.0, 0.0, TAU, 28, ThemeProvider.COLOR_VERTEX_HOVER, 2.0)

@@ -44,6 +44,7 @@ const UI_VIEW_SHOW_GRID := &"view_show_grid"                   # bool — grid l
 const UI_VIEW_SHOW_EDGES := &"view_show_edges"                 # bool — edge strokes visible (View Options panel)
 const UI_VIEW_SHOW_VERTICES := &"view_show_vertices"           # bool — vertex handles visible; AND-gated with tool-driven auto-show
 const UI_VIEW_SHOW_CURVE_HANDLES := &"view_show_curve_handles" # bool — bezier curve handles visible (View Options panel)
+const UI_VIEW_SHOW_DECIMAL_GRID := &"view_show_decimal_grid"   # bool — 0.1-cell dotted sub-grid visible (ToolBar toggle)
 
 # --- debug ------------------------------------------------------------------
 const DEBUG_LOG_ENABLED := &"log_enabled"        # bool — auto-logging on/off
@@ -79,6 +80,7 @@ const DEFAULT_VIEW_SHOW_GRID := true
 const DEFAULT_VIEW_SHOW_EDGES := true
 const DEFAULT_VIEW_SHOW_VERTICES := false
 const DEFAULT_VIEW_SHOW_CURVE_HANDLES := true
+const DEFAULT_VIEW_SHOW_DECIMAL_GRID := false
 const DEFAULT_TEXTURE_LIBRARY_PATH := "C:/Users/User/Documents/Godot/stronghold/assets/textures/texture_library.json"
 const DEFAULT_BORDER_LIBRARY_PATH := "C:/Users/User/Documents/Godot/stronghold/assets/textures/border_styles.json"
 const DEFAULT_PREVIEW_ZOOM := 1

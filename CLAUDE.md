@@ -477,6 +477,24 @@ array for per-shape z-order, see Standing decisions "Per-shape z-order" — an o
   rather than switching over). The Reference image panel's `Grow`/`Shrink` buttons are an unrelated
   feature that only shares the paired-button UI idiom — see the same doc's "Related but separate"
   section.
+- **Decimal (0.1) sub-grid — a pure view/precision toggle, unrelated to Grid resolution scale
+  above (that one doubles/halves the doc's actual coordinate space; this one only draws finer
+  guide lines).** ToolBar's "Decimal" button (`ToolButton.Glyph.DECIMAL_GRID`) or Alt+Wheel Up/Down
+  over the canvas (`CanvasView.decimal_grid_requested`, directional: up=show/down=hide) toggles a
+  dotted 0.1-cell sub-grid overlay (`CanvasView._draw_decimal_grid`, `ThemeProvider
+  .COLOR_GRID_DECIMAL`) — a global UI pref (`_pref_decimal_grid`/`SettingsKeys
+  .UI_VIEW_SHOW_DECIMAL_GRID`), same idiom as the grid/edges/vertices/curve-handles `_pref_*`
+  siblings, not per-document. Does **not** add a way to author new off-grid geometry — tools still
+  only ever place integer-grid vertices, and `EditTool`'s existing lock on off-grid geometry
+  (drag/insert/dissolve/curve-bend refused — see "Vertices stay integer grid coords, by
+  convention" above) is completely unchanged. What it does add: whenever the decimal sub-grid is
+  OFF, any vertex/edge that's off the integer grid (`TopologyOps.is_off_grid` — today only produced
+  by Duplicate & Scale's Free mode) renders in a distinct muted read-only color
+  (`COLOR_VERTEX_READONLY`/`COLOR_EDGE_READONLY`) instead of looking identical to normal geometry,
+  so the existing lock has a visible reason attached; turning the sub-grid on shows that geometry
+  in its normal color again, since the grid it sits on is now visible. `ShortcutActions
+  .VIEW_TOGGLE_DECIMAL_GRID` has no default key (Alt+Wheel is the real gesture), same "mouse-only"
+  convention as several other toolbar buttons.
 - **Paint = vector fill, not raster.** Paint tool recolors face's fill or edge's stroke from current color. No bitmap layers / brush engine.
 - **Export target = stronghold's assets folder** (configurable via `export/target_dir`, default `stronghold/assets`). Godot auto-imports `.svg` → `CompressedTexture2D`. Editor never builds stronghold.
 - **Reference image = embedded tracing guide, never exported.** `AssetDocument.reference` (pasted via Ctrl+V) is an embedded base64 PNG with a *fractional*-cell placement rect (unlike the integer-grid art) — `SvgExporter` only walks faces/edges so it's excluded by construction.

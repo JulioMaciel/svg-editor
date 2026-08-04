@@ -86,6 +86,60 @@ func test_ctrl_wheel_down_requests_grid_scale_down_without_zooming() -> void:
 	assert_eq(c.get_zoom(), before)
 
 
+func test_alt_wheel_up_requests_decimal_grid_show_without_zooming() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())
+	var got: Array[bool] = []
+	c.decimal_grid_requested.connect(func(show: bool) -> void: got.append(show))
+	var mb := InputEventMouseButton.new()
+	mb.button_index = MOUSE_BUTTON_WHEEL_UP
+	mb.pressed = true
+	mb.alt_pressed = true
+	mb.position = Vector2(50, 50)
+	var before := c.get_zoom()
+	c._handle_button(mb)
+	assert_eq(got, [true])
+	assert_eq(c.get_zoom(), before)
+
+
+func test_alt_wheel_down_requests_decimal_grid_hide_without_zooming() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())
+	var got: Array[bool] = []
+	c.decimal_grid_requested.connect(func(show: bool) -> void: got.append(show))
+	var mb := InputEventMouseButton.new()
+	mb.button_index = MOUSE_BUTTON_WHEEL_DOWN
+	mb.pressed = true
+	mb.alt_pressed = true
+	mb.position = Vector2(50, 50)
+	var before := c.get_zoom()
+	c._handle_button(mb)
+	assert_eq(got, [false])
+	assert_eq(c.get_zoom(), before)
+
+
+func test_alt_wheel_defers_to_dup_scale_preview_fine_step() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())
+	var face: PackedVector2Array = [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]
+	c.set_dup_scale_preview([face], [], TopologyOps.ScaleMode.UNIFORM)
+	var got: Array[bool] = []
+	c.decimal_grid_requested.connect(func(show: bool) -> void: got.append(show))
+	var deltas: Array[int] = []
+	c.pointer_scrolled.connect(func(d: int) -> void: deltas.append(d))
+	var mb := InputEventMouseButton.new()
+	mb.button_index = MOUSE_BUTTON_WHEEL_UP
+	mb.pressed = true
+	mb.alt_pressed = true
+	mb.position = Vector2(50, 50)
+	c._handle_button(mb)
+	assert_empty(got)
+	assert_eq(deltas, [1])
+
+
 func test_wheel_emits_pointer_scrolled_when_shape_preview_active() -> void:
 	var c := CanvasView.new()
 	_mount(c)
@@ -478,6 +532,17 @@ func test_view_option_prefs_toggle() -> void:
 	assert_false(c.is_pref_edges())
 	assert_false(c.is_pref_curve_handles())
 	assert_true(c.is_pref_vertices())
+
+
+func test_pref_decimal_grid_toggle() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())
+	assert_false(c.is_pref_decimal_grid())
+	c.set_pref_decimal_grid(true)
+	assert_true(c.is_pref_decimal_grid())
+	c.set_pref_decimal_grid(false)
+	assert_false(c.is_pref_decimal_grid())
 
 
 func test_vertices_visible_is_and_gated() -> void:
