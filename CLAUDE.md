@@ -498,18 +498,23 @@ array for per-shape z-order, see Standing decisions "Per-shape z-order" — an o
   (`TopologyOps.clamp_delta_to_master`) is skipped entirely in this mode, since Mirror's own
   axis/region math is integer-grid only (see "Vertices stay integer grid coords, by convention"
   above) — dragging while both Mirror and the decimal grid are on simply isn't clamped to the
-  region. Scope is deliberately narrow: only plain vertex/edge-selection dragging, and inserting a
-  new vertex on an *already on-grid* edge, are unlocked to 0.1 resolution — dissolve, curve-bend/
-  straighten/cycle-kind, and inserting onto an *off-grid* edge are still refused unconditionally
-  regardless of this toggle (unchanged `EditTool` guards). Vertex mode's press-on-edge insert and
-  Edge mode's right-click insert (`on_secondary`) both route the new vertex's position through
-  `EditTool._insert_point(cell)` — same "read `cursor_world()`, snap to nearest 0.1" idiom as
-  `_drag_delta` — so hovering an edge in decimal mode previews the ghost vertex
-  (`CanvasView.set_insert_preview`/`_insert_pos: Vector2`/`_draw_insert_preview` via `_world_screen`)
-  at the exact fractional point a press would actually insert at, not just a whole cell. So decimal
-  mode now has three ways to produce an off-grid vertex — a decimal-mode drag, a decimal-mode insert,
-  or Duplicate & Scale's Free mode — all otherwise following the same off-grid-lock/coloring rules.
-  Whenever the decimal sub-grid is OFF, any off-grid vertex/edge renders in a
+  region. Scope: plain vertex/edge-selection dragging and inserting a new vertex on an edge (Vertex
+  mode's press-on-edge, Edge mode's right-click) are unlocked to 0.1 resolution, on both an on-grid
+  AND an off-grid edge/vertex — dissolve and curve-bend/straighten/cycle-kind are still refused
+  unconditionally regardless of this toggle (unchanged `EditTool` guards). The insert unlock
+  (`EditTool._can_insert_on(id)`: `not TopologyOps.edge_is_off_grid(...) or ctx.decimal_grid`)
+  matters even for an *on-grid* press: without it, a press on an off-grid edge always failed the old
+  unconditional off-grid check and fell through to the shared select+drag path below, which decimal
+  mode had ALREADY unlocked — silently moving the whole edge body instead of inserting, i.e. Vertex
+  mode masquerading as Edge mode (a real bug, fixed 2026-08-04 (7); see DEVLOG). Vertex mode's
+  press-on-edge insert and Edge mode's right-click insert (`on_secondary`) both route the new
+  vertex's position through `EditTool._insert_point(cell)` — same "read `cursor_world()`, snap to
+  nearest 0.1" idiom as `_drag_delta` — and `on_hover`'s insert-preview ghost is gated by the same
+  `_can_insert_on` check, so it never previews an insert that would actually be refused
+  (`CanvasView.set_insert_preview`/`_insert_pos: Vector2`/`_draw_insert_preview` via `_world_screen`).
+  So decimal mode now has three ways to produce an off-grid vertex — a decimal-mode drag, a
+  decimal-mode insert, or Duplicate & Scale's Free mode — all otherwise following the same
+  off-grid-lock/coloring rules. Whenever the decimal sub-grid is OFF, any off-grid vertex/edge renders in a
   distinct muted read-only color (`COLOR_VERTEX_READONLY`/`COLOR_EDGE_READONLY`) instead of looking
   identical to normal geometry, so the drag lock has a visible reason attached; turning the sub-grid
   on shows that geometry in its normal color again (and makes it draggable). `ShortcutActions

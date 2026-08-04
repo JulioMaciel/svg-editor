@@ -5,6 +5,32 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-04 (7) — Vertex mode on an off-grid edge silently acted like Edge mode when the decimal grid was on
+
+Third bug from the same testing pass as (6) below. Repro: with the decimal grid ON, pressing near an
+edge in Vertex mode (to insert a new vertex) instead selected and dragged the WHOLE edge body — the
+exact behavior Edge mode has, not Vertex mode's insert-on-press. Root cause: entry (5)'s drag unlock
+(`_begin_move_from_selection`, gated on `ctx.decimal_grid`) and the *insert*-on-edge check
+(`on_pressed`'s Vertex-mode branch, `on_secondary`'s Edge-mode branch) were never brought in sync —
+insert stayed unconditionally refused for an off-grid edge regardless of the decimal grid, per (5)'s
+own "deliberately narrow" scoping note. So a press on an off-grid edge in Vertex mode always failed
+the insert check and fell through to the shared `_select_target` + `_begin_move_from_selection` path
+— which decimal mode HAD already unlocked, so the fallback (select + drag the whole edge) actually
+succeeded, masquerading as Edge mode. New `EditTool._can_insert_on(id)` (`not
+TopologyOps.edge_is_off_grid(...) or ctx.decimal_grid`) replaces the old inline checks in both
+`on_pressed` and `on_secondary`'s Edge-mode branch, and also gates `on_hover`'s insert-preview ghost
+(previously shown unconditionally for any edge hit in Vertex mode) — so the ghost never promises an
+insert that would actually be refused, which is what made the original bug so confusing (hover showed
+the "+" ghost right before the press did something else entirely). Dissolve and curve-bend/
+straighten/cycle-kind on off-grid geometry are untouched, still refused regardless of the toggle —
+only insert-on-edge was out of sync with the drag unlock.
+
+Found by inspecting the live `library.svgartdb`: `pawn_south_decimal` and `rock_large` both carry
+real off-grid vertices from earlier decimal-drag/Free-mode-duplicate testing, confirming the
+mechanism before writing the fix.
+
+---
+
 ## 2026-08-04 (6) — Two bugs found testing the decimal-grid drag feature: picking priority, decimal insert preview
 
 **Bug A: dragging a focused shape's vertex silently failed (fell to box-select) whenever it sat

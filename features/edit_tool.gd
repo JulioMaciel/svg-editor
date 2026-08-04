@@ -61,8 +61,12 @@ func on_hover(cell: Vector2i) -> void:
 		return
 	var hit := _pick()
 	ctx.canvas.set_hover(hit["kind"], hit["id"])
-	# Vertex mode over an edge: a press inserts a vertex at `_insert_point(cell)` — preview that point.
-	if mode == Mode.VERTEX and hit["kind"] == SelectionModel.Kind.EDGE:
+	# Vertex mode over an edge: a press inserts a vertex at `_insert_point(cell)` — preview that
+	# point. Gated by _can_insert_on(id) so the ghost never promises an insert on_pressed will
+	# actually refuse (an off-grid edge with the decimal grid off) -- a stale ghost there used to
+	# make the press silently fall through to selecting/dragging the edge body instead, looking like
+	# Edge mode had taken over.
+	if mode == Mode.VERTEX and hit["kind"] == SelectionModel.Kind.EDGE and _can_insert_on(hit["id"]):
 		ctx.canvas.set_insert_preview(_insert_point(cell))
 	else:
 		ctx.canvas.clear_insert_preview()
@@ -109,8 +113,8 @@ func on_pressed(cell: Vector2i, additive: bool) -> void:
 		return
 
 	# Vertex mode: pressing an edge inserts a vertex and immediately drags it (one undo) — refused on
-	# a Free-mode (off-grid) edge, see TopologyOps.edge_is_off_grid.
-	if mode == Mode.VERTEX and kind == SelectionModel.Kind.EDGE and not TopologyOps.edge_is_off_grid(ctx.doc, id):
+	# a Free-mode (off-grid) edge unless the decimal grid is on, see _can_insert_on.
+	if mode == Mode.VERTEX and kind == SelectionModel.Kind.EDGE and _can_insert_on(id):
 		ctx.begin_change()
 		_change_open = true
 		var v := TopologyOps.insert_vertex_on_edge(ctx.doc, id, _insert_point(cell))
@@ -178,6 +182,16 @@ func _insert_point(cell: Vector2i) -> Vector2:
 	return Vector2(cell)
 
 
+## Whether inserting a new vertex on edge `id` is allowed right now: always for an on-grid edge,
+## and also for an off-grid one once the decimal grid is on (matching _begin_move_from_selection's
+## own off-grid drag unlock — see CLAUDE.md "Decimal (0.1) sub-grid"). Without this exception, a
+## press on an off-grid edge always fell through to the plain select+drag path below (moving the
+## whole edge body, indistinguishable from Edge mode) instead of inserting, even with the decimal
+## grid on and the drag itself perfectly able to proceed at 0.1 resolution.
+func _can_insert_on(id: int) -> bool:
+	return not TopologyOps.edge_is_off_grid(ctx.doc, id) or ctx.decimal_grid
+
+
 func on_released(_cell: Vector2i) -> void:
 	if _state == MOVE or _state == HANDLE:
 		if _change_open:
@@ -195,7 +209,8 @@ func on_released(_cell: Vector2i) -> void:
 ## Right-click topology tweak, per mode: Vertex mode dissolves the point under the cursor; Edge mode
 ## inserts a vertex on the edge under the cursor (splitting it) — the Edge-mode counterpart to the
 ## Vertex-mode insert-on-press, since pressing an edge in Edge mode selects/moves it instead. Every
-## branch refuses a Free-mode (off-grid) target — see TopologyOps.vertex_is_off_grid/edge_is_off_grid.
+## branch refuses a Free-mode (off-grid) target (TopologyOps.vertex_is_off_grid/edge_is_off_grid) —
+## except Edge mode's insert, which uses _can_insert_on (also allowed once the decimal grid is on).
 func on_secondary(cell: Vector2i) -> void:
 	if ctx.canvas == null:
 		return
@@ -209,7 +224,7 @@ func on_secondary(cell: Vector2i) -> void:
 			DebugLog.line("[edit] dissolve v%d" % hit["id"])
 	elif mode == Mode.EDGE:
 		var hit := _pick()
-		if hit["kind"] == SelectionModel.Kind.EDGE and not TopologyOps.edge_is_off_grid(ctx.doc, hit["id"]):
+		if hit["kind"] == SelectionModel.Kind.EDGE and _can_insert_on(hit["id"]):
 			ctx.begin_change()
 			var v := TopologyOps.insert_vertex_on_edge(ctx.doc, hit["id"], _insert_point(cell))
 			ctx.canvas.add_edit_focus_vertex(v)

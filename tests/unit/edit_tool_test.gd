@@ -797,6 +797,54 @@ func test_vertex_mode_press_on_off_grid_edge_does_not_insert() -> void:
 	assert_eq(doc.vertices.size(), before_vertices)   # no vertex inserted
 
 
+## Regression: with the decimal grid off, a press on an off-grid edge used to fall all the way
+## through to the plain select+drag path (_begin_move_from_selection), moving the WHOLE edge body
+## exactly like Edge mode would -- looking like Vertex mode had stopped working. With the decimal
+## grid off that fallback should still happen (dragging is refused too, since the edge's own vertex
+## is off-grid), but the press must still not silently masquerade as Edge mode: no insert, and no
+## drag either, since _begin_move_from_selection's own off-grid refusal (unchanged, decimal off)
+## bails to IDLE.
+func test_vertex_mode_press_on_off_grid_edge_with_decimal_off_does_not_drag_either() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	var a := doc.vertices.add(Vector2(4.5, 4.0))
+	var b := doc.vertices.add(Vector2i(8, 4))
+	TopologyOps.connect_vertices(doc, a, b, doc.layers.order()[0], Color.RED, 2)
+	canvas.set_cursor_for_test(_screen_for(Vector2(6.25, 4.0)))
+	edit.on_pressed(Vector2i(6, 4), false)
+	edit.on_dragged(Vector2i(6, 10))
+	edit.on_released(Vector2i(6, 10))
+	assert_eq(doc.vertices.get_pos(a), Vector2(4.5, 4.0))   # untouched, not dragged
+	assert_eq(doc.vertices.get_pos(b), Vector2(8, 4))
+
+
+## With the decimal grid ON, inserting on an off-grid edge is now allowed (matches the drag unlock
+## from _begin_move_from_selection) -- this is the actual fix: previously the insert stayed refused
+## unconditionally, so the press fell through to select+drag, which decimal mode HAD already
+## unlocked, making the whole edge move instead of a new vertex being inserted.
+func test_decimal_grid_allows_insert_on_off_grid_edge() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	var ctx: ToolContext = s["ctx"]
+	ctx.decimal_grid = true
+	var a := doc.vertices.add(Vector2(4.5, 4.0))
+	var b := doc.vertices.add(Vector2i(8, 4))
+	TopologyOps.connect_vertices(doc, a, b, doc.layers.order()[0], Color.RED, 2)
+	var before_vertices := doc.vertices.size()
+	canvas.set_cursor_for_test(_screen_for(Vector2(6.25, 4.0)))
+	edit.on_hover(Vector2i(6, 4))
+	assert_true(canvas.has_insert_preview())   # ghost now shows -- the press will actually insert
+	edit.on_pressed(Vector2i(6, 4), false)
+	edit.on_released(Vector2i(6, 4))
+	assert_eq(doc.vertices.size(), before_vertices + 1)   # inserted, not just selected/dragged
+	assert_eq(doc.vertices.get_pos(a), Vector2(4.5, 4.0))   # original endpoints untouched
+	assert_eq(doc.vertices.get_pos(b), Vector2(8, 4))
+
+
 func test_right_click_does_not_dissolve_off_grid_vertex() -> void:
 	var s := _setup()
 	var edit: EditTool = s["edit"]
@@ -826,6 +874,24 @@ func test_edge_mode_right_click_does_not_insert_on_off_grid_edge() -> void:
 	edit.on_secondary(Vector2i(6, 4))
 	assert_eq(doc.vertices.size(), before_vertices)
 	assert_true(doc.edges.has(eid))   # original edge survives whole (not split)
+
+
+func test_decimal_grid_allows_edge_mode_right_click_insert_on_off_grid_edge() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	var ctx: ToolContext = s["ctx"]
+	ctx.decimal_grid = true
+	edit.set_mode(EditTool.Mode.EDGE)
+	var a := doc.vertices.add(Vector2(4.5, 4.0))
+	var b := doc.vertices.add(Vector2i(8, 4))
+	var eid := TopologyOps.connect_vertices(doc, a, b, doc.layers.order()[0], Color.RED, 2)
+	var before_vertices := doc.vertices.size()
+	canvas.set_cursor_for_test(_screen_for(Vector2(6.25, 4.0)))
+	edit.on_secondary(Vector2i(6, 4))
+	assert_eq(doc.vertices.size(), before_vertices + 1)
+	assert_false(doc.edges.has(eid))   # original edge split into two halves
 
 
 func test_curve_mode_does_not_grab_handle_on_off_grid_edge() -> void:
