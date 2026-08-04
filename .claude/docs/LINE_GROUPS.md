@@ -190,7 +190,11 @@ UI-dispatch tag.
   can't itself be dragged into another Group), gated same-layer-only like every other Group op, with
   an accent-outlined hover state (`_drop_hover`) while a valid drag is over it. Reuses the exact
   `{"shape_row": true, "layer_id", "kind", "seed_id"}` payload `_ShapeRow`'s own reorder drag already
-  produces — no new drag-source code needed.
+  produces — no new drag-source code needed. **Shipping this surfaced a real, pre-existing bug**:
+  every row's drag never actually started in the live app (invisible to unit tests, which call
+  `_get_drag_data`/`_can_drop_data`/`_drop_data` directly rather than through Godot's real gesture
+  detection) — see CLAUDE.md's Gotchas entry on Control drag sources getting freed mid-gesture; fixed
+  via `LayersPanel._deferred_refresh`/`editor_shell._deferred_refresh_layers`.
 - **`editor_shell` handlers that only ever called `_doc.emit_changed()` (redraw) without also
   calling `_mark_dirty()` (schedule the debounced disk write) silently didn't persist across a
   session** if that was the last edit before quit — a real bug first found in

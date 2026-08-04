@@ -638,6 +638,66 @@ func _two_lines_expanded(panel: LayersPanel) -> Dictionary:
 	return {"doc": doc, "id": id}
 
 
+## Regression test for a real drag-and-drop bug: a plain click used to call refresh() synchronously
+## (both LayersPanel's own trailing call and, via the select_requested/shape_select_requested/
+## group_select_requested signals, editor_shell._refresh_layers()), which frees and recreates every
+## row -- including the very row just pressed. That destroys the Control the engine's automatic
+## drag-and-drop needs to stay alive (Viewport.gui.mouse_focus) long enough to see a subsequent
+## drag-threshold motion and call _get_drag_data on it, so no drag ever visibly started on hold+move.
+## Both call sites now defer the rebuild by one idle-frame tick (LayersPanel._deferred_refresh) --
+## this asserts the row is still the SAME instance immediately after the press (no synchronous free),
+## and that the click's selection still lands once a frame has actually passed.
+func test_shape_row_plain_click_does_not_synchronously_rebuild_rows() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	_two_lines_expanded(panel)
+	await _await_frames(1)
+	var row1: LayersPanel._ShapeRow = panel._list.get_child(1)
+	var before_id := row1.get_instance_id()
+	row1.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	row1._gui_input(_click(Vector2(row1._name_x() + 5.0, 13.0)))
+	assert_eq(panel._list.get_child(1).get_instance_id(), before_id)
+	await _await_frames(1)
+	assert_true(panel._selected_shape_keys.size() > 0)  # the click's selection did still take effect
+
+
+func test_layer_row_plain_click_does_not_synchronously_rebuild_rows() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	var before_id := row.get_instance_id()
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.NAME_X + 10.0, 13.0)))
+	assert_eq(panel._list.get_child(0).get_instance_id(), before_id)
+
+
+func test_group_row_plain_click_does_not_synchronously_rebuild_rows() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(2, 0)], id, Color.BLACK, 1)
+	TopologyOps.add_open_polyline(doc, [Vector2i(10, 10), Vector2i(12, 10)], id, Color.BLACK, 1)
+	var shapes := TopologyOps.layer_shapes(doc, id)
+	TopologyOps.create_group(doc, id, [
+		{"kind": SelectionModel.Kind.EDGE, "seed_id": shapes[0]["seed_id"]},
+		{"kind": SelectionModel.Kind.EDGE, "seed_id": shapes[1]["seed_id"]},
+	], "")
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	var group_row: LayersPanel._GroupRow = panel._list.get_child(1)
+	var before_id := group_row.get_instance_id()
+	group_row.size = Vector2(200.0, LayersPanel._GroupRow.ROW_H)
+	group_row._gui_input(_click(Vector2(group_row._name_x() + 5.0, 13.0)))
+	assert_eq(panel._list.get_child(1).get_instance_id(), before_id)
+
+
 func test_ctrl_click_shape_row_toggles_multi_select_without_selecting() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)

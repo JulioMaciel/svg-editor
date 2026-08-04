@@ -2241,7 +2241,7 @@ func _on_layer_delete(id: int) -> void:
 func _on_layer_select(id: int) -> void:
 	_selection.clear()  # drop any stale selection so the panel's own focus scope actually shows
 	_set_active_layer(id)
-	_refresh_layers()
+	_deferred_refresh_layers()
 
 
 func _on_layer_visibility(id: int, vis: bool) -> void:
@@ -2288,7 +2288,7 @@ func _on_layer_select_all(id: int) -> void:
 func _on_layer_shape_select(layer_id: int, _kind: int, _seed_id: int) -> void:
 	_selection.clear()  # drop any stale selection so the panel's own focus scope actually shows
 	_set_active_layer(layer_id)
-	_refresh_layers()
+	_deferred_refresh_layers()
 
 
 ## Layers panel shape row right-click -> "Select Vertices"/"Select Edges"/"Select Faces"/"Select
@@ -2374,7 +2374,7 @@ func _on_group_requested(layer_id: int, member_seeds: Array[Dictionary]) -> void
 func _on_group_select_requested(layer_id: int, _member_seeds: Array[Dictionary]) -> void:
 	_selection.clear()  # drop any stale selection so the panel's own focus scope actually shows
 	_set_active_layer(layer_id)
-	_refresh_layers()
+	_deferred_refresh_layers()
 
 
 ## LayersPanel's own multi-select (layers/shapes/groups) changed -- resolves every entry into
@@ -2565,6 +2565,18 @@ func _top_layer() -> int:
 func _refresh_layers() -> void:
 	_layers.refresh(_doc, _active_layer, _selection.of_kind(SelectionModel.Kind.FACE),
 		_selection.of_kind(SelectionModel.Kind.EDGE), _selection.of_kind(SelectionModel.Kind.VERTEX))
+
+
+## `_refresh_layers()` frees and recreates every LayersPanel row. Calling it synchronously from a
+## row's own PRESS handler (routed here via a signal emitted mid-press, e.g. shape_select_requested)
+## destroys the very Control the engine's automatic drag-and-drop needs to stay alive
+## (`Viewport.gui.mouse_focus`) long enough to see a subsequent drag-threshold motion and call
+## `_get_drag_data` on it -- freed too early, no drag ever starts, silently. Deferring by one
+## idle-frame tick lets the same frame's already-queued input events (a fast press-then-drag gesture
+## is typically delivered as one batch) finish processing against the still-alive original row first.
+## See LayersPanel._deferred_refresh, the same fix on the panel's own internal selection handlers.
+func _deferred_refresh_layers() -> void:
+	(func() -> void: _refresh_layers()).call_deferred()
 
 
 func _refresh_status() -> void:

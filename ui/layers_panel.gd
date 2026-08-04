@@ -425,7 +425,7 @@ func _on_layer_row_selected(layer_id: int) -> void:
 	else:
 		_select_layer_children(layer_id, shapes)
 	_emit_panel_selection()
-	refresh(_doc, _active_id, _last_sel_faces, _last_sel_edges, _last_sel_verts)
+	_deferred_refresh()
 
 
 ## Ctrl/shift-click on a layer row: toggles the whole layer in/out of the multi-select (every
@@ -443,7 +443,18 @@ func _on_layer_row_multi_toggle(layer_id: int) -> void:
 	else:
 		_select_layer_children(layer_id, shapes)
 	_emit_panel_selection()
-	refresh(_doc, _active_id, _last_sel_faces, _last_sel_edges, _last_sel_verts)
+	_deferred_refresh()
+
+
+## `refresh()` frees and recreates every row -- calling it synchronously from a row's own
+## PRESS handler (see `PanelRow._gui_input`'s "grab-on-press" model) destroys the very Control the
+## engine's automatic drag-and-drop needs to stay alive (`Viewport.gui.mouse_focus`) long enough to
+## see a subsequent drag-threshold motion and call `_get_drag_data` on it -- freed too early, no
+## drag ever starts, silently. Deferring by one idle-frame tick lets the same frame's already-queued
+## input events (a fast press-then-drag gesture is typically delivered as one batch) finish
+## processing against the still-alive original row first.
+func _deferred_refresh() -> void:
+	(func() -> void: refresh(_doc, _active_id, _last_sel_faces, _last_sel_edges, _last_sel_verts)).call_deferred()
 
 
 ## Plain click on a shape row: replaces the whole multi-select with just this one shape.
@@ -454,7 +465,7 @@ func _on_shape_row_selected(layer_id: int, kind: int, seed_id: int) -> void:
 	_selected_shape_keys[_shape_key(layer_id, kind, seed_id)] = {"layer_id": layer_id, "kind": kind, "seed_id": seed_id}
 	shape_select_requested.emit(layer_id, kind, seed_id)
 	_emit_panel_selection()
-	refresh(_doc, _active_id, _last_sel_faces, _last_sel_edges, _last_sel_verts)
+	_deferred_refresh()
 
 
 func _on_shape_multi_toggle(layer_id: int, kind: int, seed_id: int) -> void:
@@ -464,7 +475,7 @@ func _on_shape_multi_toggle(layer_id: int, kind: int, seed_id: int) -> void:
 	else:
 		_selected_shape_keys[key] = {"layer_id": layer_id, "kind": kind, "seed_id": seed_id}
 	_emit_panel_selection()
-	refresh(_doc, _active_id, _last_sel_faces, _last_sel_edges, _last_sel_verts)
+	_deferred_refresh()
 
 
 ## Plain click on a Group row: replaces the whole multi-select with just this Group.
@@ -475,7 +486,7 @@ func _on_group_row_selected(layer_id: int, group_id: int, member_seeds: Array[Di
 	_selected_group_ids[group_id] = {"layer_id": layer_id, "seed_ids": member_seeds}
 	group_select_requested.emit(layer_id, member_seeds)
 	_emit_panel_selection()
-	refresh(_doc, _active_id, _last_sel_faces, _last_sel_edges, _last_sel_verts)
+	_deferred_refresh()
 
 
 func _on_group_multi_toggle(layer_id: int, group_id: int, member_seeds: Array[Dictionary]) -> void:
@@ -484,7 +495,7 @@ func _on_group_multi_toggle(layer_id: int, group_id: int, member_seeds: Array[Di
 	else:
 		_selected_group_ids[group_id] = {"layer_id": layer_id, "seed_ids": member_seeds}
 	_emit_panel_selection()
-	refresh(_doc, _active_id, _last_sel_faces, _last_sel_edges, _last_sel_verts)
+	_deferred_refresh()
 
 
 ## Right-click on a shape row: if it isn't already part of the multi-select, right-clicking it
