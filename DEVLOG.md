@@ -5,6 +5,23 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-04 (2) — Layers panel drag-and-drop still not starting on a real hold-then-drag (one-frame defer wasn't enough)
+
+Follow-up to the same day's earlier fix (17be059): deferring the row-list rebuild by one idle-frame
+tick stopped a *fast* press-then-drag (same input batch) from freeing the just-pressed row, but a
+real human gesture holds the mouse button down for many frames before crossing the drag threshold —
+long enough for that one deferred tick to still fire mid-hold, rebuild every row, and free the one
+`Viewport.gui.mouse_focus` is tracking. Symptom: pressing and holding a Layers panel row (e.g. to
+drag a shape into a Group) did nothing at all on subsequent motion.
+
+Fixed in both `LayersPanel._deferred_refresh`/`_refresh_once_mouse_released` and
+`editor_shell._deferred_refresh_layers`/`_refresh_layers_once_mouse_released`: instead of a single
+`call_deferred`, re-defer every idle frame while `Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)`
+is still true, only actually rebuilding once the button is released — so the pressed row survives
+the entire gesture (hold, drag-threshold motion, and drop), not just the first frame.
+
+---
+
 ## 2026-08-03 — Flip Shape: new toolbar button, in-place H/V flip of a Shape/Face-mode selection
 
 New third member of the Mirror Shape/Copy Curve trigger+popup family: `Btn`-less momentary

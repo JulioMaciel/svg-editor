@@ -2571,12 +2571,21 @@ func _refresh_layers() -> void:
 ## row's own PRESS handler (routed here via a signal emitted mid-press, e.g. shape_select_requested)
 ## destroys the very Control the engine's automatic drag-and-drop needs to stay alive
 ## (`Viewport.gui.mouse_focus`) long enough to see a subsequent drag-threshold motion and call
-## `_get_drag_data` on it -- freed too early, no drag ever starts, silently. Deferring by one
-## idle-frame tick lets the same frame's already-queued input events (a fast press-then-drag gesture
-## is typically delivered as one batch) finish processing against the still-alive original row first.
+## `_get_drag_data` on it -- freed too early, no drag ever starts, silently. A single one-frame
+## `call_deferred` isn't long enough either: a real press-and-HOLD-then-move gesture keeps the button
+## down for many frames before crossing the drag threshold, so the row still gets freed mid-hold,
+## before the drag ever starts. Re-defer every idle frame until the mouse button is actually
+## released, so the row stays alive for the whole gesture.
 ## See LayersPanel._deferred_refresh, the same fix on the panel's own internal selection handlers.
 func _deferred_refresh_layers() -> void:
-	(func() -> void: _refresh_layers()).call_deferred()
+	_refresh_layers_once_mouse_released()
+
+
+func _refresh_layers_once_mouse_released() -> void:
+	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		(func() -> void: _refresh_layers_once_mouse_released()).call_deferred()
+		return
+	_refresh_layers()
 
 
 func _refresh_status() -> void:

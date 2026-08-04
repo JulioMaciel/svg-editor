@@ -450,11 +450,19 @@ func _on_layer_row_multi_toggle(layer_id: int) -> void:
 ## PRESS handler (see `PanelRow._gui_input`'s "grab-on-press" model) destroys the very Control the
 ## engine's automatic drag-and-drop needs to stay alive (`Viewport.gui.mouse_focus`) long enough to
 ## see a subsequent drag-threshold motion and call `_get_drag_data` on it -- freed too early, no
-## drag ever starts, silently. Deferring by one idle-frame tick lets the same frame's already-queued
-## input events (a fast press-then-drag gesture is typically delivered as one batch) finish
-## processing against the still-alive original row first.
+## drag ever starts, silently. A single one-frame `call_deferred` isn't long enough either: a real
+## press-and-HOLD-then-move gesture keeps the button down for many frames before crossing the drag
+## threshold, so the row still gets freed mid-hold, before the drag ever starts. Re-defer every idle
+## frame until the mouse button is actually released, so the row stays alive for the whole gesture.
 func _deferred_refresh() -> void:
-	(func() -> void: refresh(_doc, _active_id, _last_sel_faces, _last_sel_edges, _last_sel_verts)).call_deferred()
+	_refresh_once_mouse_released()
+
+
+func _refresh_once_mouse_released() -> void:
+	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		(func() -> void: _refresh_once_mouse_released()).call_deferred()
+		return
+	refresh(_doc, _active_id, _last_sel_faces, _last_sel_edges, _last_sel_verts)
 
 
 ## Plain click on a shape row: replaces the whole multi-select with just this one shape.
