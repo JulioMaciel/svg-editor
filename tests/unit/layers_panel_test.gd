@@ -62,7 +62,7 @@ func test_eye_click_emits_visibility_set() -> void:
 	panel.visibility_set.connect(func(lid: int, on: bool) -> void: got.append([lid, on]))
 	var row: LayersPanel._Row = panel._list.get_child(0)
 	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.EYE_X + 2.0, 13.0)))
+	row._gui_input(_click(Vector2(row._eye_x() + 2.0, 13.0)))
 	assert_eq(got, [[id, false]])   # was visible by default -> toggles off
 
 
@@ -76,7 +76,7 @@ func test_lock_click_emits_lock_set() -> void:
 	panel.lock_set.connect(func(lid: int, on: bool) -> void: got.append([lid, on]))
 	var row: LayersPanel._Row = panel._list.get_child(0)
 	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.LOCK_X + 2.0, 13.0)))
+	row._gui_input(_click(Vector2(row._lock_x() + 2.0, 13.0)))
 	assert_eq(got, [[id, true]])    # was unlocked by default -> toggles on
 
 
@@ -518,7 +518,7 @@ func test_shape_row_eye_click_emits_shape_visibility_set() -> void:
 	panel.shape_visibility_set.connect(func(kind: int, seed_id: int, on: bool) -> void: got.append([kind, seed_id, on]))
 	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
 	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
-	shape_row._gui_input(_click(Vector2(LayersPanel._ShapeRow.EYE_X + 2.0, 13.0)))
+	shape_row._gui_input(_click(Vector2(shape_row._eye_x() + 2.0, 13.0)))
 	assert_eq(got, [[SelectionModel.Kind.FACE, fid, false]])   # was visible by default -> toggles off
 
 
@@ -1078,7 +1078,7 @@ func test_group_row_eye_click_emits_group_visibility_set() -> void:
 	panel.group_visibility_set.connect(func(group_id: int, on: bool) -> void: got.append([group_id, on]))
 	var group_row: LayersPanel._GroupRow = panel._list.get_child(1)
 	group_row.size = Vector2(200.0, LayersPanel._GroupRow.ROW_H)
-	group_row._gui_input(_click(Vector2(20.0 + 8.0, 13.0)))  # EYE_X + EYE_W*0.5
+	group_row._gui_input(_click(Vector2(group_row._eye_x() + LayersPanel._GroupRow.EYE_W * 0.5, 13.0)))
 	assert_eq(got, [[gid, false]])  # was visible by default -> toggles off
 
 

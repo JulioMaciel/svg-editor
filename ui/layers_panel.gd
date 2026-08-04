@@ -315,8 +315,9 @@ func _make_shape_row(layer_id: int, shape: Dictionary, index: int, indent: float
 
 
 ## Group entries never nest (a Group's members are FACE and/or EDGE shape rows, never another
-## Group) — member rows are indented one level deeper than a bare shape row.
-const _GROUP_MEMBER_INDENT := 18.0
+## Group) — member rows are indented one level deeper than a bare shape row, same 16px step as
+## every other depth transition (layer -> shape/group -> group member).
+const _GROUP_MEMBER_INDENT := 16.0
 
 
 func _make_group_row(layer_id: int, shape: Dictionary,
@@ -645,8 +646,9 @@ func _on_row_drop(dragged_id: int, target_id: int, before: bool) -> void:
 	reorder_requested.emit(dragged_id, store_index)
 
 
-## One layer row: eye/lock glyphs + drag-to-reorder layered on the shared PanelRow idiom
-## (hover/active painting, hover-only trash, double-click inline rename).
+## One layer row: chevron + name on the left (indent depth 0 of the tree), right-aligned eye/lock
+## glyphs, drag-to-reorder -- layered on the shared PanelRow idiom (hover/active painting,
+## hover-only trash, double-click inline rename).
 class _Row extends PanelRow:
 	signal selected
 	signal toggled_visible(on: bool)
@@ -656,13 +658,10 @@ class _Row extends PanelRow:
 	signal chevron_toggled
 	signal multi_toggle_requested
 
-	const EYE_X := 4.0
-	const EYE_W := 18.0
-	const LOCK_X := 24.0
-	const LOCK_W := 18.0
-	const CHEVRON_X := 44.0
+	const CHEVRON_X := 6.0
 	const CHEVRON_W := 14.0
-	const NAME_X := 62.0
+	const NAME_X := 24.0
+	const ICON_W := 18.0
 	enum { DROP_NONE, DROP_BEFORE, DROP_AFTER }
 
 	var layer_id := -1
@@ -709,10 +708,10 @@ class _Row extends PanelRow:
 
 
 	func _draw_content(mid_y: float) -> void:
-		_draw_eye(Vector2(EYE_X + EYE_W * 0.5, mid_y), 7.0)
-		_draw_lock(Vector2(LOCK_X + LOCK_W * 0.5, mid_y), 7.0)
 		if _has_shapes:
 			_draw_chevron(Vector2(CHEVRON_X, mid_y - 3.0), 3.0, _shape_expanded)
+		_draw_eye(Vector2(_eye_x() + ICON_W * 0.5, mid_y), 7.0)
+		_draw_lock(Vector2(_lock_x() + ICON_W * 0.5, mid_y), 7.0)
 		if not _hovered and _color_tag.a > 0.001:
 			draw_circle(Vector2(size.x - TRASH_MARGIN - TRASH_W * 0.5, mid_y), 6.0, _color_tag)
 			draw_arc(Vector2(size.x - TRASH_MARGIN - TRASH_W * 0.5, mid_y), 6.0, 0.0, TAU, 16, Color(0.0, 0.0, 0.0, 0.55), 1.2)
@@ -749,12 +748,26 @@ class _Row extends PanelRow:
 			draw_arc(Vector2(c.x + sr * 0.45, body.position.y - sr * 0.3), sr, PI * 0.9, TAU * 0.8, 12, col, 1.3)
 
 
+	## Eye/lock sit right-aligned, just left of the hover-only trash slot -- always at the same X
+	## regardless of tree depth (only the name/chevron column indents).
+	func _eye_x() -> float:
+		return size.x - TRASH_MARGIN - TRASH_W - ICON_W * 2.0
+
+
+	func _lock_x() -> float:
+		return size.x - TRASH_MARGIN - TRASH_W - ICON_W
+
+
 	func _eye_rect() -> Rect2:
-		return Rect2(EYE_X, 0.0, EYE_W, size.y)
+		return Rect2(_eye_x(), 0.0, ICON_W, size.y)
 
 
 	func _lock_rect() -> Rect2:
-		return Rect2(LOCK_X, 0.0, LOCK_W, size.y)
+		return Rect2(_lock_x(), 0.0, ICON_W, size.y)
+
+
+	func _right_reserved_w() -> float:
+		return ICON_W * 2.0
 
 
 	func _chevron_rect() -> Rect2:
@@ -811,7 +824,8 @@ class _Row extends PanelRow:
 
 
 	func _get_drag_data(at_position: Vector2) -> Variant:
-		if at_position.x < NAME_X or _trash_rect().has_point(at_position):
+		if at_position.x < NAME_X or _trash_rect().has_point(at_position) \
+				or _eye_rect().has_point(at_position) or _lock_rect().has_point(at_position):
 			return null  # dragging from the eye/lock/trash glyphs shouldn't start a reorder
 		var preview := Label.new()
 		preview.text = _name
@@ -838,9 +852,9 @@ class _Row extends PanelRow:
 
 
 ## One shape child row under an expanded layer row (or an expanded Group row, one indent level
-## deeper — see `_indent`): eye toggle + name, indented just past the layer row's own eye/lock
-## glyphs (not aligned under NAME_X -- a shallow indent reads as "nested under this layer" without
-## the row wandering far right). Renameable (double-click, same PanelRow inline LineEdit as a layer
+## deeper — see `_indent`): name indented one tree-depth step past its parent (chevron/name column
+## only -- the eye toggle stays right-aligned at the same X as every other row, tree depth or not).
+## Renameable (double-click, same PanelRow inline LineEdit as a layer
 ## row) and drag-to-reorder within its own layer + kind (see TopologyOps.reorder_shape -- cross-kind
 ## has no visual effect, so drops onto a different-kind row are rejected outright). Not trash-
 ## deletable -- a shape is deleted via its geometry, not this row. Ctrl/shift-click toggles this row
@@ -864,7 +878,6 @@ class _ShapeRow extends PanelRow:
 	## this row's own -- LayersPanel resolves `before` into an actual reorder from these.
 	signal reorder_drop(dragged_layer_id: int, dragged_kind: int, dragged_seed_id: int, target_layer_id: int, target_kind: int, target_seed_id: int, before: bool)
 
-	const EYE_X := 20.0
 	const EYE_W := 16.0
 	const NAME_X := 40.0
 	enum { DROP_NONE, DROP_BEFORE, DROP_AFTER }
@@ -895,8 +908,9 @@ class _ShapeRow extends PanelRow:
 		_indent = v
 
 
+	## Right-aligned, same X regardless of tree depth -- only the name/chevron column indents.
 	func _eye_x() -> float:
-		return EYE_X + _indent
+		return size.x - TRASH_MARGIN - EYE_W
 
 
 	func _name_x() -> float:
@@ -982,7 +996,7 @@ class _ShapeRow extends PanelRow:
 
 
 	func _get_drag_data(at_position: Vector2) -> Variant:
-		if at_position.x < _name_x():
+		if at_position.x < _name_x() or _eye_rect().has_point(at_position):
 			return null  # dragging from the eye glyph shouldn't start a reorder
 		var preview := Label.new()
 		preview.text = _name
@@ -1024,11 +1038,10 @@ class _GroupRow extends PanelRow:
 	signal context_requested(screen_pos: Vector2)
 	signal multi_toggle_requested
 
-	const EYE_X := 20.0
 	const EYE_W := 16.0
-	const CHEVRON_X := 44.0
+	const CHEVRON_X := 22.0
 	const CHEVRON_W := 14.0
-	const NAME_X := 62.0
+	const NAME_X := 40.0
 
 	var layer_id := -1
 	var group_id := -1
@@ -1058,8 +1071,8 @@ class _GroupRow extends PanelRow:
 
 
 	func _draw_content(mid_y: float) -> void:
-		_draw_eye(Vector2(EYE_X + EYE_W * 0.5, mid_y), 6.0)
 		_draw_chevron(Vector2(CHEVRON_X, mid_y - 3.0), 3.0, _expanded)
+		_draw_eye(Vector2(_eye_x() + EYE_W * 0.5, mid_y), 6.0)
 
 
 	## Copied from _Row/_ShapeRow (see the chevron-drawing precedent on _Row for why a same-file
@@ -1092,8 +1105,13 @@ class _GroupRow extends PanelRow:
 		draw_colored_polygon(pts, col)
 
 
+	## Right-aligned, same X as _ShapeRow's eye (both sit at depth-independent tree-sibling level).
+	func _eye_x() -> float:
+		return size.x - TRASH_MARGIN - EYE_W
+
+
 	func _eye_rect() -> Rect2:
-		return Rect2(EYE_X, 0.0, EYE_W, size.y)
+		return Rect2(_eye_x(), 0.0, EYE_W, size.y)
 
 
 	func _chevron_rect() -> Rect2:
