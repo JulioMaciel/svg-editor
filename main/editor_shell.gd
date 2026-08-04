@@ -449,6 +449,7 @@ func _build_ui() -> void:
 	_layers.group_lock_set.connect(_on_group_lock_set)
 	_layers.group_rename_requested.connect(_on_group_rename_requested)
 	_layers.group_duplicate_requested.connect(_on_group_duplicate_requested)
+	_layers.shape_group_join_requested.connect(_on_shape_group_join_requested)
 	_layers.ungroup_requested.connect(_on_ungroup_requested)
 	_filesystem.open_requested.connect(_do_open)
 	_filesystem.new_requested.connect(_new)
@@ -2432,6 +2433,17 @@ func _on_group_duplicate_requested(group_id: int) -> void:
 	_ctx.end_change()
 	if new_gid != -1:
 		DebugLog.line("[layers] duplicated group #%d -> #%d" % [group_id, new_gid])
+	_refresh_layers()
+
+
+## Layers panel drag-and-drop: a shape/line row dropped onto a Group row joins (or moves into) it,
+## one undo step.
+func _on_shape_group_join_requested(kind: int, seed_id: int, group_id: int) -> void:
+	_ctx.begin_change()
+	var ok := TopologyOps.add_to_group(_doc, group_id, kind, seed_id)
+	_ctx.end_change()
+	if ok:
+		DebugLog.line("[layers] added kind=%d seed=%d to group #%d" % [kind, seed_id, group_id])
 	_refresh_layers()
 
 

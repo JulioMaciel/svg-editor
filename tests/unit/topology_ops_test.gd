@@ -2297,3 +2297,101 @@ func test_duplicate_group_shares_a_vertex_common_within_one_chain_member() -> vo
 	# 3-vertex chain + 2-vertex line = 5 new vertices -- the chain's shared middle vertex (2,0) is
 	# only cloned once, not once per edge that touches it
 	assert_eq(doc.vertices.size(), verts_before + 5)
+
+
+func test_add_to_group_refuses_nonexistent_group() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.RED, Color.BLACK, 2)
+	assert_false(TopologyOps.add_to_group(doc, 999, SelectionModel.Kind.FACE, fid))
+
+
+func test_add_to_group_joins_a_face() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid_a := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.RED, Color.BLACK, 2)
+	var fid_b := TopologyOps.add_default_shape(doc, Vector2i(20, 0), 4, layer, Color.BLUE, Color.BLACK, 2)
+	var fid_c := TopologyOps.add_default_shape(doc, Vector2i(40, 0), 4, layer, Color.GREEN, Color.BLACK, 2)
+	var gid := TopologyOps.create_group(doc, layer, [
+		{"kind": SelectionModel.Kind.FACE, "seed_id": fid_a},
+		{"kind": SelectionModel.Kind.FACE, "seed_id": fid_c},
+	], "")
+	assert_ne(gid, -1)
+	assert_true(TopologyOps.add_to_group(doc, gid, SelectionModel.Kind.FACE, fid_b))
+	assert_eq(doc.faces.get_face(fid_b).group_id, gid)
+
+
+func test_add_to_group_joins_an_edge_chain() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(2, 0)], layer, Color.BLACK, 1)
+	TopologyOps.add_open_polyline(doc, [Vector2i(10, 10), Vector2i(12, 10)], layer, Color.BLACK, 1)
+	TopologyOps.add_open_polyline(doc, [Vector2i(20, 20), Vector2i(22, 20), Vector2i(24, 24)], layer, Color.BLACK, 1)
+	var shapes := TopologyOps.layer_shapes(doc, layer)
+	var gid := TopologyOps.create_group(doc, layer, [
+		{"kind": SelectionModel.Kind.EDGE, "seed_id": shapes[0]["seed_id"]},
+		{"kind": SelectionModel.Kind.EDGE, "seed_id": shapes[1]["seed_id"]},
+	], "")
+	var third_seed: int = shapes[2]["seed_id"]
+	assert_true(TopologyOps.add_to_group(doc, gid, SelectionModel.Kind.EDGE, third_seed))
+	for eid in TopologyOps.standalone_chain_containing(doc, third_seed):
+		assert_eq(doc.edges.get_edge(eid).group_id, gid)
+
+
+func test_add_to_group_refuses_different_layer() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var other := doc.layers.add("Other")
+	var fid_a := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.RED, Color.BLACK, 2)
+	var fid_b := TopologyOps.add_default_shape(doc, Vector2i(20, 0), 4, layer, Color.BLUE, Color.BLACK, 2)
+	var gid := TopologyOps.create_group(doc, layer, [
+		{"kind": SelectionModel.Kind.FACE, "seed_id": fid_a},
+		{"kind": SelectionModel.Kind.FACE, "seed_id": fid_b},
+	], "")
+	var fid_other := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, other, Color.GREEN, Color.BLACK, 2)
+	assert_false(TopologyOps.add_to_group(doc, gid, SelectionModel.Kind.FACE, fid_other))
+	assert_eq(doc.faces.get_face(fid_other).group_id, -1)
+
+
+func test_add_to_group_refuses_non_standalone_edge() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid_a := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.RED, Color.BLACK, 2)
+	var fid_b := TopologyOps.add_default_shape(doc, Vector2i(20, 0), 4, layer, Color.BLUE, Color.BLACK, 2)
+	var gid := TopologyOps.create_group(doc, layer, [
+		{"kind": SelectionModel.Kind.FACE, "seed_id": fid_a},
+		{"kind": SelectionModel.Kind.FACE, "seed_id": fid_b},
+	], "")
+	var boundary := TopologyOps.boundary_edge_ids(doc, fid_a)
+	assert_false(TopologyOps.add_to_group(doc, gid, SelectionModel.Kind.EDGE, boundary[0]))
+
+
+func test_add_to_group_no_op_when_already_member() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid_a := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.RED, Color.BLACK, 2)
+	var fid_b := TopologyOps.add_default_shape(doc, Vector2i(20, 0), 4, layer, Color.BLUE, Color.BLACK, 2)
+	var gid := TopologyOps.create_group(doc, layer, [
+		{"kind": SelectionModel.Kind.FACE, "seed_id": fid_a},
+		{"kind": SelectionModel.Kind.FACE, "seed_id": fid_b},
+	], "")
+	assert_false(TopologyOps.add_to_group(doc, gid, SelectionModel.Kind.FACE, fid_a))
+
+
+func test_add_to_group_moves_member_from_another_group() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid_a := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.RED, Color.BLACK, 2)
+	var fid_b := TopologyOps.add_default_shape(doc, Vector2i(20, 0), 4, layer, Color.BLUE, Color.BLACK, 2)
+	var fid_c := TopologyOps.add_default_shape(doc, Vector2i(40, 0), 4, layer, Color.GREEN, Color.BLACK, 2)
+	var fid_d := TopologyOps.add_default_shape(doc, Vector2i(60, 0), 4, layer, Color.YELLOW, Color.BLACK, 2)
+	var gid_a := TopologyOps.create_group(doc, layer, [
+		{"kind": SelectionModel.Kind.FACE, "seed_id": fid_a},
+		{"kind": SelectionModel.Kind.FACE, "seed_id": fid_b},
+	], "A")
+	var gid_b := TopologyOps.create_group(doc, layer, [
+		{"kind": SelectionModel.Kind.FACE, "seed_id": fid_c},
+		{"kind": SelectionModel.Kind.FACE, "seed_id": fid_d},
+	], "B")
+	assert_true(TopologyOps.add_to_group(doc, gid_b, SelectionModel.Kind.FACE, fid_a))
+	assert_eq(doc.faces.get_face(fid_a).group_id, gid_b)

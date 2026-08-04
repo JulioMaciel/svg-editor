@@ -1214,6 +1214,87 @@ func test_group_row_lock_click_emits_group_lock_set() -> void:
 	assert_eq(got, [[gid, true]])  # was unlocked by default -> toggles on
 
 
+func test_group_row_drop_shape_emits_shape_group_join_requested() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(2, 0)], id, Color.BLACK, 1)
+	TopologyOps.add_open_polyline(doc, [Vector2i(10, 10), Vector2i(12, 10)], id, Color.BLACK, 1)
+	var shapes := TopologyOps.layer_shapes(doc, id)
+	var gid := TopologyOps.create_group(doc, id, [
+		{"kind": SelectionModel.Kind.EDGE, "seed_id": shapes[0]["seed_id"]},
+		{"kind": SelectionModel.Kind.EDGE, "seed_id": shapes[1]["seed_id"]},
+	], "")
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(30, 30), 4, id, Color.RED, Color.BLACK, 2)
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	# the ungrouped face sorts before the group (layer_shapes lists FACE entries first), so the
+	# GroupRow lands at index 2, not 1 -- index 1 is the face's own _ShapeRow
+	var group_row: LayersPanel._GroupRow = panel._list.get_child(2)
+	group_row.size = Vector2(200.0, LayersPanel._GroupRow.ROW_H)
+	var got: Array = []
+	panel.shape_group_join_requested.connect(func(kind: int, seed_id: int, group_id: int) -> void: got.append([kind, seed_id, group_id]))
+	group_row._drop_data(Vector2(60.0, 2.0), {"shape_row": true, "layer_id": id, "kind": SelectionModel.Kind.FACE, "seed_id": fid})
+	assert_eq(got, [[SelectionModel.Kind.FACE, fid, gid]])
+
+
+func test_group_row_can_drop_data_accepts_same_layer_shape_row() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(2, 0)], id, Color.BLACK, 1)
+	TopologyOps.add_open_polyline(doc, [Vector2i(10, 10), Vector2i(12, 10)], id, Color.BLACK, 1)
+	var shapes := TopologyOps.layer_shapes(doc, id)
+	TopologyOps.create_group(doc, id, [
+		{"kind": SelectionModel.Kind.EDGE, "seed_id": shapes[0]["seed_id"]},
+		{"kind": SelectionModel.Kind.EDGE, "seed_id": shapes[1]["seed_id"]},
+	], "")
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(30, 30), 4, id, Color.RED, Color.BLACK, 2)
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	# the ungrouped face sorts before the group (layer_shapes lists FACE entries first), so the
+	# GroupRow lands at index 2, not 1 -- index 1 is the face's own _ShapeRow
+	var group_row: LayersPanel._GroupRow = panel._list.get_child(2)
+	group_row.size = Vector2(200.0, LayersPanel._GroupRow.ROW_H)
+	var accepted := group_row._can_drop_data(Vector2(60.0, 2.0), {"shape_row": true, "layer_id": id, "kind": SelectionModel.Kind.FACE, "seed_id": fid})
+	assert_true(accepted)
+	assert_true(group_row._drop_hover)
+
+
+func test_group_row_can_drop_data_rejects_different_layer() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(2, 0)], id, Color.BLACK, 1)
+	TopologyOps.add_open_polyline(doc, [Vector2i(10, 10), Vector2i(12, 10)], id, Color.BLACK, 1)
+	var shapes := TopologyOps.layer_shapes(doc, id)
+	TopologyOps.create_group(doc, id, [
+		{"kind": SelectionModel.Kind.EDGE, "seed_id": shapes[0]["seed_id"]},
+		{"kind": SelectionModel.Kind.EDGE, "seed_id": shapes[1]["seed_id"]},
+	], "")
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	var group_row: LayersPanel._GroupRow = panel._list.get_child(1)
+	group_row.size = Vector2(200.0, LayersPanel._GroupRow.ROW_H)
+	# a drag payload claiming a different (nonexistent) layer_id -- _can_drop_data only checks the
+	# payload's own layer_id against this row's, doesn't need a real cross-layer doc setup
+	var accepted := group_row._can_drop_data(Vector2(60.0, 2.0), {"shape_row": true, "layer_id": id + 1, "kind": SelectionModel.Kind.FACE, "seed_id": 0})
+	assert_false(accepted)
+	assert_false(group_row._drop_hover)
+
+
 func test_standalone_line_row_falls_back_to_line_name_not_shape() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)

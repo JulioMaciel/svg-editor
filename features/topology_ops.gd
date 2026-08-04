@@ -1533,6 +1533,31 @@ static func duplicate_group(doc: AssetDocument, group_id: int) -> int:
 	return create_group(doc, layer_id, member_seeds, g.name + " copy")
 
 
+## Adds one shape (FACE or EDGE) to an already-existing Group -- the drag-and-drop counterpart to
+## `create_group` (which always mints a brand-new Group). If the shape already belongs to a
+## DIFFERENT group, it's moved (the old group is left as-is, even if that drops it under 2 members --
+## the same tolerated degenerate state deleting a member individually can already leave behind).
+## No-op (returns false) if `group_id` doesn't exist, the shape doesn't exist or lives on a
+## different layer, an EDGE shape isn't a standalone line, or it's already exactly this group's
+## member. Returns true on success.
+static func add_to_group(doc: AssetDocument, group_id: int, kind: int, seed_id: int) -> bool:
+	var g := doc.groups.get_group(group_id)
+	if g == null:
+		return false
+	if kind == SelectionModel.Kind.FACE:
+		var f := doc.faces.get_face(seed_id)
+		if f == null or f.layer != g.layer_id or f.group_id == group_id:
+			return false
+		doc.faces.set_group_id(seed_id, group_id)
+	else:
+		var e := doc.edges.get_edge(seed_id)
+		if e == null or e.layer != g.layer_id or e.group_id == group_id or not is_standalone_edge(doc, seed_id):
+			return false
+		for eid in standalone_chain_containing(doc, seed_id):
+			doc.edges.set_group_id(eid, group_id)
+	return true
+
+
 ## Drag-and-drop reorder of a Layers panel shape row, dropped before/after `target_seed_id` within
 ## `layer_id`'s shape list. Only meaningful within the same kind: FACE and EDGE shapes render in
 ## two entirely separate CanvasView passes (all faces, then all edges), so a cross-kind position

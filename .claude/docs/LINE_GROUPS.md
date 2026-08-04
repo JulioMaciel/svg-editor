@@ -181,6 +181,16 @@ UI-dispatch tag.
   sub-`VBoxContainer`.
 - No drag-reorder for a whole Group as a unit in this pass — deliberately out of scope; add later
   if wanted, reusing the same z-order-cascade idiom `reorder_shape` already rides on.
+- **Drag-and-drop into a Group** — a second, opt-in path onto an existing Group alongside the
+  multi-select-then-right-click "Group" flow (which always mints a brand-new one). Any `_ShapeRow`
+  (top-level, or already another Group's member) can be dragged and dropped directly onto a
+  `_GroupRow`, joining (or moving it into, if it was already in a different Group) that Group —
+  `TopologyOps.add_to_group(doc, group_id, kind, seed_id)`, the single-member counterpart to
+  `create_group`. `_GroupRow` is a drop target only (no `_get_drag_data` override — a whole Group
+  can't itself be dragged into another Group), gated same-layer-only like every other Group op, with
+  an accent-outlined hover state (`_drop_hover`) while a valid drag is over it. Reuses the exact
+  `{"shape_row": true, "layer_id", "kind", "seed_id"}` payload `_ShapeRow`'s own reorder drag already
+  produces — no new drag-source code needed.
 - **`editor_shell` handlers that only ever called `_doc.emit_changed()` (redraw) without also
   calling `_mark_dirty()` (schedule the debounced disk write) silently didn't persist across a
   session** if that was the last edit before quit — a real bug first found in

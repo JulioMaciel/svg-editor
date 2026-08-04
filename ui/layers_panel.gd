@@ -80,6 +80,10 @@ signal group_visibility_set(group_id: int, visible: bool)
 signal group_lock_set(group_id: int, locked: bool)
 signal group_rename_requested(group_id: int, new_name: String)
 signal group_duplicate_requested(group_id: int)
+## A shape/line row (top-level, or another Group's member) was drag-dropped onto a Group row --
+## the opt-in drag-and-drop counterpart to the multi-select-then-right-click "Group" flow (which
+## still only creates a brand-new Group; this one joins an existing one). See TopologyOps.add_to_group.
+signal shape_group_join_requested(kind: int, seed_id: int, group_id: int)
 signal ungroup_requested(group_id: int)
 signal shape_duplicate_requested(kind: int, seed_id: int)
 signal shape_delete_requested(kind: int, seed_id: int)
@@ -344,6 +348,7 @@ func _make_group_row(layer_id: int, shape: Dictionary,
 	row.rename_committed.connect(func(t: String) -> void: group_rename_requested.emit(group_id, t))
 	row.chevron_toggled.connect(func() -> void: _toggle_group_expanded(group_id))
 	row.context_requested.connect(func(screen_pos: Vector2) -> void: _on_group_context(group_id, screen_pos))
+	row.member_drop_requested.connect(func(kind: int, seed_id: int) -> void: shape_group_join_requested.emit(kind, seed_id, group_id))
 	return row
 
 
@@ -1043,7 +1048,11 @@ class _ShapeRow extends PanelRow:
 ## way a locked layer does (own stored field, GroupData.locked -- not derived from members, see
 ## GroupData's own doc comment); renameable like any other row; not trash-deletable -- right-click
 ## offers "Duplicate" (TopologyOps.duplicate_group, an offset copy as a brand-new Group) and
-## "Ungroup" (dissolves it, leaving the members untouched) instead.
+## "Ungroup" (dissolves it, leaving the members untouched) instead. Also a drop target: dragging a
+## _ShapeRow (top-level, or another Group's member) onto this row joins/moves it into this Group
+## (`member_drop_requested` -> LayersPanel.shape_group_join_requested -> TopologyOps.add_to_group) --
+## same-layer only, accent-outlined while a valid drag hovers (`_drop_hover`). This row itself isn't
+## a drag source (no _get_drag_data override) -- a whole Group can't be dragged into another Group.
 class _GroupRow extends PanelRow:
 	signal pressed
 	signal toggled_visible(on: bool)
@@ -1051,6 +1060,10 @@ class _GroupRow extends PanelRow:
 	signal chevron_toggled
 	signal context_requested(screen_pos: Vector2)
 	signal multi_toggle_requested
+	## A _ShapeRow (top-level or another Group's member) was dropped onto this row -- kind/seed_id are
+	## the DRAGGED shape's own; this row's own `group_id` is already known to the LayersPanel wiring
+	## it up, so it's not carried in the signal (same idiom `pressed`/`multi_toggle_requested` use).
+	signal member_drop_requested(kind: int, seed_id: int)
 
 	const EYE_W := 16.0
 	const CHEVRON_X := 22.0
@@ -1062,6 +1075,7 @@ class _GroupRow extends PanelRow:
 	var _visible_on := true
 	var _locked := false
 	var _expanded := false
+	var _drop_hover := false
 
 
 	func setup(p_layer_id: int, p_group_id: int, p_name: String, hidden: bool, locked: bool, expanded: bool, selected: bool = false) -> void:
@@ -1094,6 +1108,8 @@ class _GroupRow extends PanelRow:
 		_draw_chevron(Vector2(CHEVRON_X, mid_y - 3.0), 3.0, _expanded)
 		_draw_eye(Vector2(_eye_x() + EYE_W * 0.5, mid_y), 6.0)
 		_draw_lock(Vector2(_lock_x() + EYE_W * 0.5, mid_y), 6.0)
+		if _drop_hover:
+			draw_rect(Rect2(Vector2.ZERO, size), ThemeProvider.COLOR_ACCENT, false, 2.0)
 
 
 	## Copied from _Row/_ShapeRow (see the chevron-drawing precedent on _Row for why a same-file
@@ -1190,3 +1206,38 @@ class _GroupRow extends PanelRow:
 
 	func _on_row_pressed() -> void:
 		pressed.emit()
+
+
+	func _on_mouse_exited() -> void:
+		_drop_hover = false
+		super()
+
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_DRAG_END and _drop_hover:
+			_drop_hover = false
+			queue_redraw()
+
+
+	## Accepts a dropped _ShapeRow (top-level or another Group's member) on the same layer -- adding
+	## it to (or, if it already belongs to a different Group, moving it into) this Group. See
+	## TopologyOps.add_to_group. Rejects a different-layer drop the same way _ShapeRow's own
+	## _can_drop_data does for reorder.
+	func _can_drop_data(_at_position: Vector2, data: Variant) -> bool:
+		if not (data is Dictionary) or not (data as Dictionary).has("shape_row"):
+			_drop_hover = false
+			return false
+		var d := data as Dictionary
+		if int(d["layer_id"]) != layer_id:
+			_drop_hover = false
+			return false
+		_drop_hover = true
+		queue_redraw()
+		return true
+
+
+	func _drop_data(_at_position: Vector2, data: Variant) -> void:
+		_drop_hover = false
+		queue_redraw()
+		var d := data as Dictionary
+		member_drop_requested.emit(int(d["kind"]), int(d["seed_id"]))

@@ -314,7 +314,9 @@ the shared game-facing atlas by Atlas Export (`AtlasExportCoordinator`, the one 
   also has its own eye toggle (`TopologyOps.set_group_hidden`) and lock toggle (`GroupData.locked` —
   a real stored field, unlike hidden/order which are derived — gates `Picker` hit-testing the same
   way a locked layer does), and right-click offers "Duplicate" (`TopologyOps.duplicate_group`, an
-  offset copy as a brand-new Group) alongside "Ungroup". Full design:
+  offset copy as a brand-new Group) alongside "Ungroup". A shape/line row can also be dragged and
+  dropped directly onto a Group row to join (or move into) it (`TopologyOps.add_to_group`),
+  alongside the multi-select-then-right-click "Group" flow which always mints a new one. Full design:
   `.claude/docs/LINE_GROUPS.md`.
 - **Universal copy & paste — Ctrl+C/Ctrl+V for a shape selection (vertices/edges/faces) or a whole
   layer, working equally as same-document duplicate or cross-asset paste after switching documents
