@@ -472,6 +472,35 @@ func test_pick_at_cursor_stays_pickable_outside_region_even_when_mirror_on() -> 
 	assert_eq(c.pick_at_cursor()["kind"], SelectionModel.Kind.VERTEX)
 
 
+## pick_at_cursor_mode_scoped is a no-op (always NONE) with no active edit focus/selection -- the
+## unrestricted pick_at_cursor_mode already covers that case, so EditTool._pick() only needs the
+## scoped pass to actually do something once something is focused/selected.
+func test_pick_at_cursor_mode_scoped_is_none_without_focus_or_selection() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	doc.vertices.add(Vector2i(1, 0))
+	c.set_cursor_for_test(c.view_cell_to_screen(Vector2i(1, 0)))
+	assert_eq(c.pick_at_cursor_mode(EditTool.Mode.VERTEX)["kind"], SelectionModel.Kind.VERTEX)
+	assert_eq(c.pick_at_cursor_mode_scoped(EditTool.Mode.VERTEX)["kind"], Picker.NONE)
+
+
+## Once a shape is focused, the scoped pick finds its own vertex directly (mirrors the underlying
+## Picker.allow-predicate behavior tested in picker_test.gd, through the CanvasView entry point).
+func test_pick_at_cursor_mode_scoped_finds_focused_vertex() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	var v := doc.vertices.add(Vector2i(1, 0))
+	c.set_edit_focus([v])
+	c.set_cursor_for_test(c.view_cell_to_screen(Vector2i(1, 0)))
+	var hit := c.pick_at_cursor_mode_scoped(EditTool.Mode.VERTEX)
+	assert_eq(hit["kind"], SelectionModel.Kind.VERTEX)
+	assert_eq(hit["id"], v)
+
+
 func test_view_is_slave_classification() -> void:
 	var c := CanvasView.new()
 	_mount(c)

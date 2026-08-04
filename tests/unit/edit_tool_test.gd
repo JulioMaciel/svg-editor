@@ -72,7 +72,7 @@ func test_vertex_mode_edge_hover_previews_insert_point() -> void:
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(mid))
 	edit.on_hover(mid)
 	assert_true(canvas.has_insert_preview())          # edge under cursor -> ghost shown
-	assert_eq(canvas.insert_preview_cell(), mid)        # at the cell a press would insert
+	assert_eq(canvas.insert_preview_pos(), Vector2(mid))  # at the cell a press would insert
 	# Hovering a corner vertex (not an edge) drops the preview.
 	var corner := Vector2i(4, 4)
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(corner))
@@ -84,6 +84,35 @@ func test_vertex_mode_edge_hover_previews_insert_point() -> void:
 	assert_true(canvas.has_insert_preview())
 	edit.on_pressed(mid, false)
 	assert_false(canvas.has_insert_preview())
+
+
+func test_decimal_grid_hover_previews_fractional_insert_point() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	var ctx: ToolContext = s["ctx"]
+	ctx.decimal_grid = true
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED, Color.BLACK, 2)
+	canvas.set_cursor_for_test(_screen_for(Vector2(8.34, 4.0)))  # along the top edge, off-grid
+	edit.on_hover(Vector2i(8, 4))
+	assert_true(canvas.has_insert_preview())
+	assert_eq(canvas.insert_preview_pos(), Vector2(8.3, 4.0))
+
+
+func test_decimal_grid_press_inserts_vertex_at_fractional_position() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	var sel: SelectionModel = s["sel"]
+	var ctx: ToolContext = s["ctx"]
+	ctx.decimal_grid = true
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED, Color.BLACK, 2)
+	canvas.set_cursor_for_test(_screen_for(Vector2(8.34, 4.0)))
+	edit.on_pressed(Vector2i(8, 4), false)
+	var new_v: int = sel.of_kind(SelectionModel.Kind.VERTEX)[0]
+	assert_eq(doc.vertices.get_pos(new_v), Vector2(8.3, 4.0))
 
 
 func test_edge_mode_hover_has_no_insert_preview() -> void:
@@ -219,6 +248,30 @@ func test_focused_shape_scope_restricts_press_to_that_shape_only() -> void:
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(mid_b))
 	edit.on_pressed(mid_b, false)
 	assert_empty(sel.of_kind(SelectionModel.Kind.EDGE))  # shape B sits outside the focused shape
+
+
+## Regression: a focused shape's vertex sitting near/inside another (unfocused) shape used to lose
+## the pick outright -- Picker.nearest_vertex has no scope awareness, so it just returned whichever
+## vertex was geometrically closer, and _pick() only ever REJECTED an out-of-scope result rather than
+## preferring an in-scope one. That made the focused vertex's own handle undraggable (a press there
+## fell through to Picker.NONE -> box-select) whenever an unfocused shape's vertex happened to sit
+## closer to the click. Layers-panel focus is supposed to win priority over occluding/nearby
+## geometry -- see EditTool._pick().
+func test_focused_shape_vertex_wins_pick_over_closer_unfocused_vertex() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	var canvas: CanvasView = s["canvas"]
+	# Shape B's (unfocused) vertex sits exactly at the press point -- the geometrically closer pick.
+	var vb := doc.vertices.add(Vector2(4.0, 4.0))
+	# Shape A's (focused) vertex sits slightly off the press point, but still within pick tolerance.
+	var va := doc.vertices.add(Vector2(4.2, 4.0))
+	canvas.set_edit_focus([va])
+	canvas.set_cursor_for_test(_screen_for(Vector2(4.0, 4.0)))
+	edit.on_pressed(Vector2i(4, 4), false)
+	assert_true(sel.has(SelectionModel.Kind.VERTEX, va))
+	assert_false(sel.has(SelectionModel.Kind.VERTEX, vb))
 
 
 func test_box_select_skips_entities_outside_edit_focus() -> void:

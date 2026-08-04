@@ -631,23 +631,25 @@ static func add_open_polyline(doc: AssetDocument, cells: Array[Vector2i], layer:
 	return ids
 
 
-## Inserts a new vertex at `cell` onto edge `edge_id`: splits the edge (a,b) into (a,V) and (V,b),
+## Inserts a new vertex at `pos` onto edge `edge_id`: splits the edge (a,b) into (a,V) and (V,b),
 ## and inserts V between a and b in every face loop where they're adjacent (so the shape stays
-## consistent). If the edge is curved, it's subdivided at the curve parameter nearest `cell` so
-## both halves keep its bow (an approximation — `cell` itself stays the exact, integer-grid split
-## point; only the two halves' control offsets come from the subdivision). Returns the new vertex
-## id, or -1 if the edge is gone. Headline op for click-edge-to-add.
-static func insert_vertex_on_edge(doc: AssetDocument, edge_id: int, cell: Vector2i) -> int:
+## consistent). If the edge is curved, it's subdivided at the curve parameter nearest `pos` so
+## both halves keep its bow (an approximation — `pos` itself stays the exact split point; only the
+## two halves' control offsets come from the subdivision). `pos` is normally a whole-cell integer
+## point, except in decimal-grid mode (see CanvasView/EditTool "Decimal (0.1) sub-grid"), where it
+## can land on a 0.1-aligned fractional point instead. Returns the new vertex id, or -1 if the edge
+## is gone. Headline op for click-edge-to-add.
+static func insert_vertex_on_edge(doc: AssetDocument, edge_id: int, pos: Vector2) -> int:
 	var e := doc.edges.get_edge(edge_id)
 	if e == null:
 		return -1
 	var a := e.a
 	var b := e.b
-	# `cell` coinciding with an endpoint (e.g. a near-miss click that still rounds to that vertex's
+	# `pos` coinciding with an endpoint (e.g. a near-miss click that still rounds to that vertex's
 	# own grid cell) must not spawn a coincident duplicate vertex — just hand back the existing one.
-	if doc.vertices.get_pos(a) == Vector2(cell):
+	if doc.vertices.get_pos(a) == pos:
 		return a
-	if doc.vertices.get_pos(b) == Vector2(cell):
+	if doc.vertices.get_pos(b) == pos:
 		return b
 	var layer := e.layer
 	var stroke := e.stroke
@@ -667,8 +669,8 @@ static func insert_vertex_on_edge(doc: AssetDocument, edge_id: int, cell: Vector
 	if was_curved:
 		var pa := Vector2(doc.vertices.get_pos(a))
 		var pb := Vector2(doc.vertices.get_pos(b))
-		halves = e.subdivide(pa, pb, e.nearest_t(pa, pb, Vector2(cell)))
-	var v := doc.vertices.add(cell)
+		halves = e.subdivide(pa, pb, e.nearest_t(pa, pb, pos))
+	var v := doc.vertices.add(pos)
 	doc.edges.remove(edge_id)
 	var e1 := doc.edges.add(a, v, layer, stroke, width, style, roughness, bowing, sketch_passes,
 		dash_length, dash_gap, cap, join, line_count, line_gap)

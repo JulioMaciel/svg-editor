@@ -61,9 +61,9 @@ func on_hover(cell: Vector2i) -> void:
 		return
 	var hit := _pick()
 	ctx.canvas.set_hover(hit["kind"], hit["id"])
-	# Vertex mode over an edge: a press inserts a vertex at `cell` — preview that point.
+	# Vertex mode over an edge: a press inserts a vertex at `_insert_point(cell)` — preview that point.
 	if mode == Mode.VERTEX and hit["kind"] == SelectionModel.Kind.EDGE:
-		ctx.canvas.set_insert_preview(cell)
+		ctx.canvas.set_insert_preview(_insert_point(cell))
 	else:
 		ctx.canvas.clear_insert_preview()
 	# Face mode over empty enclosed space: a click fills that loop — preview the region.
@@ -113,7 +113,7 @@ func on_pressed(cell: Vector2i, additive: bool) -> void:
 	if mode == Mode.VERTEX and kind == SelectionModel.Kind.EDGE and not TopologyOps.edge_is_off_grid(ctx.doc, id):
 		ctx.begin_change()
 		_change_open = true
-		var v := TopologyOps.insert_vertex_on_edge(ctx.doc, id, cell)
+		var v := TopologyOps.insert_vertex_on_edge(ctx.doc, id, _insert_point(cell))
 		ctx.canvas.add_edit_focus_vertex(v)
 		ctx.selection.select_only(SelectionModel.Kind.VERTEX, v)
 		_move_vertices = [v]
@@ -168,6 +168,16 @@ func _drag_delta(cell: Vector2i) -> Vector2:
 	return Vector2(delta)
 
 
+## Where a Vertex-mode press-on-edge / Edge-mode right-click-insert actually places the new vertex:
+## the raw integer `cell` normally, or the live cursor position snapped to the nearest 0.1 when the
+## decimal sub-grid is on (ctx.decimal_grid) -- same "read cursor_world() instead of the pre-rounded
+## cell" idiom as _drag_delta, so the insert preview ghost and the actual insert always agree.
+func _insert_point(cell: Vector2i) -> Vector2:
+	if ctx.decimal_grid and ctx.canvas != null:
+		return (ctx.canvas.cursor_world() * 10.0).round() / 10.0
+	return Vector2(cell)
+
+
 func on_released(_cell: Vector2i) -> void:
 	if _state == MOVE or _state == HANDLE:
 		if _change_open:
@@ -201,7 +211,7 @@ func on_secondary(cell: Vector2i) -> void:
 		var hit := _pick()
 		if hit["kind"] == SelectionModel.Kind.EDGE and not TopologyOps.edge_is_off_grid(ctx.doc, hit["id"]):
 			ctx.begin_change()
-			var v := TopologyOps.insert_vertex_on_edge(ctx.doc, hit["id"], cell)
+			var v := TopologyOps.insert_vertex_on_edge(ctx.doc, hit["id"], _insert_point(cell))
 			ctx.canvas.add_edit_focus_vertex(v)
 			ctx.selection.clear()
 			for eid in ctx.doc.edges.using_vertex(v):  # select the two halves for follow-up
@@ -245,10 +255,19 @@ func _loop_cells(loop: PackedInt32Array) -> Array[Vector2]:
 
 ## Scoped to the Layers panel's current focus (see CanvasView.is_in_edit_scope) -- a hit outside it
 ## reads as nothing under the cursor, same as empty space, so hover-preview/click/drag/right-click
-## can't touch a layer or shape that isn't the focused one.
+## can't touch a layer or shape that isn't the focused one. The focused shape's own geometry also
+## gets picking PRIORITY over anything out of scope: a plain nearest/topmost pick would otherwise
+## just find whichever entity is geometrically closest/on top regardless of focus (e.g. a focused
+## shape's vertex sitting inside another shape's face would lose to that face, or to some other
+## shape's closer vertex) and then get rejected outright below, so the focused vertex/edge/face
+## never becomes reachable at all. Trying the scoped pick first fixes that without changing anything
+## when there's no active focus/selection (pick_at_cursor_mode_scoped returns NONE immediately then).
 func _pick() -> Dictionary:
 	if ctx.canvas == null:
 		return {"kind": Picker.NONE, "id": -1}
+	var scoped := ctx.canvas.pick_at_cursor_mode_scoped(mode)
+	if scoped["kind"] != Picker.NONE:
+		return scoped
 	var hit := ctx.canvas.pick_at_cursor_mode(mode)
 	if hit["kind"] != Picker.NONE and not ctx.canvas.is_in_edit_scope(hit["kind"], hit["id"]):
 		return {"kind": Picker.NONE, "id": -1}

@@ -80,6 +80,19 @@ func test_picks_vertex_near_point() -> void:
 	assert_eq(hit["id"], v)
 
 
+## The optional `allow` predicate restricts candidates without changing default (unbound) behavior
+## -- e.g. so a caller can prioritize an edit-scoped vertex over a geometrically closer one.
+func test_pick_with_allow_predicate_skips_disallowed_vertex() -> void:
+	var doc := AssetDocument.new()
+	var close := doc.vertices.add(Vector2(1.0, 0.0))   # screen (24, 0) -- exactly on the query point
+	var far := doc.vertices.add(Vector2(1.2, 0.0))     # screen (28.8, 0) -- still within tolerance
+	var allow_only_far := func(kind: int, id: int) -> bool: return kind == SelectionModel.Kind.VERTEX and id == far
+	var hit := Picker.pick(doc, Vector2(24, 0), Vector2.ZERO, 1.0, 24.0, 9.0, Rect2i(), allow_only_far)
+	assert_eq(hit["kind"], SelectionModel.Kind.VERTEX)
+	assert_eq(hit["id"], far)
+	assert_ne(hit["id"], close)
+
+
 func test_picks_edge_when_no_vertex() -> void:
 	var doc := AssetDocument.new()
 	var a := doc.vertices.add(Vector2i(0, 0))

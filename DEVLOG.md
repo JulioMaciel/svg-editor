@@ -5,6 +5,46 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-04 (6) — Two bugs found testing the decimal-grid drag feature: picking priority, decimal insert preview
+
+**Bug A: dragging a focused shape's vertex silently failed (fell to box-select) whenever it sat
+near/inside another shape's geometry.** Root cause: `Picker.nearest_vertex`/`nearest_edge`/
+`topmost_face` have no concept of Layers-panel edit-focus — they just return whichever candidate is
+geometrically closest/topmost, full stop. `EditTool._pick()` only ever REJECTED an out-of-scope
+result after the fact (`is_in_edit_scope` check) — it never preferred an in-scope one that was
+merely a little farther away. So whenever an unfocused shape's vertex/edge happened to be closer to
+the click than the focused shape's own vertex, the pick came back out-of-scope, got rejected outright
+to `Picker.NONE`, and the press fell through to box-select — even though the intended, focused
+vertex was right there, just not literally the closest thing on the whole canvas. Reversed by giving
+edit-focus real *priority*, not just a filter: `Picker.nearest_vertex`/`nearest_edge`/`topmost_face`/
+`pick`/`pick_for_mode` all gained an optional `allow: Callable(kind, id) -> bool` candidate filter
+(unbound = old unfiltered behavior, zero change for every existing caller). `CanvasView
+.pick_at_cursor_mode_scoped(mode)` is the new entry point — short-circuits to `NONE` when there's no
+active focus/selection at all (nothing to prioritize), otherwise runs a picker pass restricted to
+`is_in_edit_scope` candidates only. `EditTool._pick()` now tries this scoped pass FIRST and only
+falls back to the old unrestricted-pick-then-reject path if nothing in-scope was within tolerance —
+so a focused shape's own geometry now always wins ties/near-ties against anything outside the focus,
+while behavior is byte-for-byte unchanged when nothing is focused.
+
+**Bug B: decimal-grid mode's Vertex-mode insert-on-edge (hover ghost + the actual press) still only
+ever placed the new vertex on a whole integer cell**, even with the sub-grid on — inconsistent with
+the drag unlock from entry (5) below. `TopologyOps.insert_vertex_on_edge`'s `cell: Vector2i` param
+widened to `pos: Vector2` (every existing integer caller still compiles fine — GDScript converts
+`Vector2i` args to a `Vector2`-typed param automatically). New `EditTool._insert_point(cell)` mirrors
+`_drag_delta`'s "read `cursor_world()` instead of the pre-rounded cell, snap to nearest 0.1" idiom
+when `ctx.decimal_grid` is on; both the Vertex-mode hover ghost (`on_hover` → `CanvasView
+.set_insert_preview`) and the actual insert (`on_pressed`'s press-on-edge branch, and Edge-mode's
+right-click insert in `on_secondary`, for consistency with the same toggle) now route through it, so
+the ghost and the real insert always agree. `CanvasView._insert_cell: Vector2i` →
+`_insert_pos: Vector2` (`set_insert_preview`/`insert_preview_pos` follow); `_draw_insert_preview` now
+positions via `_world_screen` instead of `_cell_screen`.
+
+Both found by the user testing the entry (5) feature below on a real Group-layer asset; a temporary
+`DebugLog` trace in `EditTool.on_pressed`/`on_dragged`/`_begin_move_from_selection` (removed once the
+repro was isolated) confirmed Bug A's exact mechanism before the fix.
+
+---
+
 ## 2026-08-04 (5) — Decimal (0.1) sub-grid toggle + off-grid read-only coloring
 
 New ToolBar "Decimal" button (`ToolButton.Glyph.DECIMAL_GRID`, next to the Grid Scale Up/Down row)

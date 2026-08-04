@@ -26,46 +26,59 @@ const GRADIENT_STOP_OFFSET_PX := 20.0  # perpendicular nudge so a stop at offset
 	# marker's own hit-test circle would reach back and swallow clicks meant for the raw axis point
 
 
-static func pick(doc: AssetDocument, screen: Vector2, pan: Vector2, zoom: float, cell_px: float, tol: float, mirror_region: Rect2i = Rect2i()) -> Dictionary:
-	var v := nearest_vertex(doc, screen, pan, zoom, cell_px, tol, mirror_region)
+## `allow` (optional): a `Callable(kind: int, id: int) -> bool` candidate filter, e.g. so a caller
+## can restrict picking to a Layers-panel edit-focus scope. Unbound (the default) means no filtering
+## — identical to every existing caller's behavior.
+static func pick(doc: AssetDocument, screen: Vector2, pan: Vector2, zoom: float, cell_px: float, tol: float, mirror_region: Rect2i = Rect2i(), allow: Callable = Callable()) -> Dictionary:
+	var v := nearest_vertex(doc, screen, pan, zoom, cell_px, tol, mirror_region, _bind_kind(allow, SelectionModel.Kind.VERTEX))
 	if v != -1:
 		return {"kind": SelectionModel.Kind.VERTEX, "id": v}
-	var e := nearest_edge(doc, screen, pan, zoom, cell_px, tol, mirror_region)
+	var e := nearest_edge(doc, screen, pan, zoom, cell_px, tol, mirror_region, _bind_kind(allow, SelectionModel.Kind.EDGE))
 	if e != -1:
 		return {"kind": SelectionModel.Kind.EDGE, "id": e}
-	var f := topmost_face(doc, screen, pan, zoom, cell_px, mirror_region)
+	var f := topmost_face(doc, screen, pan, zoom, cell_px, mirror_region, _bind_kind(allow, SelectionModel.Kind.FACE))
 	if f != -1:
 		return {"kind": SelectionModel.Kind.FACE, "id": f}
 	return {"kind": NONE, "id": -1}
 
 
-static func pick_for_mode(doc: AssetDocument, screen: Vector2, pan: Vector2, zoom: float, cell_px: float, tol: float, mode: int, mirror_region: Rect2i = Rect2i()) -> Dictionary:
+## Binds `kind` into a `(kind, id) -> bool` filter so per-entity-type helpers below only need a
+## plain `(id) -> bool` predicate. Passes an invalid Callable through unchanged (no filtering).
+static func _bind_kind(allow: Callable, kind: int) -> Callable:
+	if not allow.is_valid():
+		return allow
+	return func(id: int) -> bool: return allow.call(kind, id)
+
+
+static func pick_for_mode(doc: AssetDocument, screen: Vector2, pan: Vector2, zoom: float, cell_px: float, tol: float, mode: int, mirror_region: Rect2i = Rect2i(), allow: Callable = Callable()) -> Dictionary:
 	if mode == MODE_VERTEX:
-		var v := nearest_vertex(doc, screen, pan, zoom, cell_px, tol, mirror_region)
+		var v := nearest_vertex(doc, screen, pan, zoom, cell_px, tol, mirror_region, _bind_kind(allow, SelectionModel.Kind.VERTEX))
 		if v != -1:
 			return {"kind": SelectionModel.Kind.VERTEX, "id": v}
-		var e := nearest_edge(doc, screen, pan, zoom, cell_px, tol, mirror_region)
+		var e := nearest_edge(doc, screen, pan, zoom, cell_px, tol, mirror_region, _bind_kind(allow, SelectionModel.Kind.EDGE))
 		if e != -1:
 			return {"kind": SelectionModel.Kind.EDGE, "id": e}
 		return {"kind": NONE, "id": -1}
 	if mode == MODE_EDGE or mode == MODE_CURVE:
-		var e := nearest_edge(doc, screen, pan, zoom, cell_px, tol, mirror_region)
+		var e := nearest_edge(doc, screen, pan, zoom, cell_px, tol, mirror_region, _bind_kind(allow, SelectionModel.Kind.EDGE))
 		if e != -1:
 			return {"kind": SelectionModel.Kind.EDGE, "id": e}
 		return {"kind": NONE, "id": -1}
 	if mode == MODE_FACE:
-		var f := topmost_face(doc, screen, pan, zoom, cell_px, mirror_region)
+		var f := topmost_face(doc, screen, pan, zoom, cell_px, mirror_region, _bind_kind(allow, SelectionModel.Kind.FACE))
 		if f != -1:
 			return {"kind": SelectionModel.Kind.FACE, "id": f}
 		return {"kind": NONE, "id": -1}
-	return pick(doc, screen, pan, zoom, cell_px, tol, mirror_region)  # SHAPE: any
+	return pick(doc, screen, pan, zoom, cell_px, tol, mirror_region, allow)  # SHAPE: any
 
 
-static func nearest_vertex(doc: AssetDocument, screen: Vector2, pan: Vector2, zoom: float, cell_px: float, tol: float, mirror_region: Rect2i = Rect2i()) -> int:
+static func nearest_vertex(doc: AssetDocument, screen: Vector2, pan: Vector2, zoom: float, cell_px: float, tol: float, mirror_region: Rect2i = Rect2i(), allow: Callable = Callable()) -> int:
 	var best := -1
 	var best_d := tol
 	for vid in doc.vertices.ids():
 		if TopologyOps.is_region_valid(mirror_region) and TopologyOps.is_slave_vertex(doc, vid, true, mirror_region):
+			continue
+		if allow.is_valid() and not allow.call(vid):
 			continue
 		var p := GridSnapper.world_to_screen(doc.vertices.get_pos(vid), pan, zoom, cell_px)
 		var d := p.distance_to(screen)
@@ -75,7 +88,7 @@ static func nearest_vertex(doc: AssetDocument, screen: Vector2, pan: Vector2, zo
 	return best
 
 
-static func nearest_edge(doc: AssetDocument, screen: Vector2, pan: Vector2, zoom: float, cell_px: float, tol: float, mirror_region: Rect2i = Rect2i()) -> int:
+static func nearest_edge(doc: AssetDocument, screen: Vector2, pan: Vector2, zoom: float, cell_px: float, tol: float, mirror_region: Rect2i = Rect2i(), allow: Callable = Callable()) -> int:
 	var best := -1
 	var best_d := tol
 	for layer_id in doc.layers.order():
@@ -88,6 +101,8 @@ static func nearest_edge(doc: AssetDocument, screen: Vector2, pan: Vector2, zoom
 			if edge.group_id != -1 and doc.groups.is_locked(edge.group_id):
 				continue
 			if TopologyOps.is_region_valid(mirror_region) and TopologyOps.is_slave_edge(doc, eid, true, mirror_region):
+				continue
+			if allow.is_valid() and not allow.call(eid):
 				continue
 			var d := _dist_to_edge(doc, edge, screen, pan, zoom, cell_px)
 			if d <= best_d:
@@ -210,7 +225,7 @@ static func gradient_axis_hit(doc: AssetDocument, screen: Vector2, pan: Vector2,
 	return {"hit": true, "t": t}
 
 
-static func topmost_face(doc: AssetDocument, screen: Vector2, pan: Vector2, zoom: float, cell_px: float, mirror_region: Rect2i = Rect2i()) -> int:
+static func topmost_face(doc: AssetDocument, screen: Vector2, pan: Vector2, zoom: float, cell_px: float, mirror_region: Rect2i = Rect2i(), allow: Callable = Callable()) -> int:
 	var hit := -1
 	for layer_id in doc.layers.order():
 		if not doc.layers.is_visible(layer_id) or doc.layers.is_locked(layer_id):
@@ -222,6 +237,8 @@ static func topmost_face(doc: AssetDocument, screen: Vector2, pan: Vector2, zoom
 			if face.group_id != -1 and doc.groups.is_locked(face.group_id):
 				continue
 			if TopologyOps.is_region_valid(mirror_region) and TopologyOps.is_slave_face(doc, fid, true, mirror_region):
+				continue
+			if allow.is_valid() and not allow.call(fid):
 				continue
 			if _point_in_face(doc, face, screen, pan, zoom, cell_px):
 				hit = fid  # later layers are higher z -> topmost wins

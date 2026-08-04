@@ -536,6 +536,19 @@ func test_insert_vertex_on_edge_splits_and_updates_loop() -> void:
 	assert_true((prev == a and nxt == b) or (prev == b and nxt == a))
 
 
+## insert_vertex_on_edge's position param widened from Vector2i to Vector2 for decimal-grid mode
+## (see CLAUDE.md "Decimal (0.1) sub-grid") -- a fractional, 0.1-aligned split point must land
+## exactly, not get rounded back to a whole cell.
+func test_insert_vertex_on_edge_accepts_fractional_position() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLACK, 2)
+	var eid := doc.edges.ids()[0]
+	var v := TopologyOps.insert_vertex_on_edge(doc, eid, Vector2(20.3, 20.0))
+	assert_ne(v, -1)
+	assert_eq(doc.vertices.get_pos(v), Vector2(20.3, 20.0))
+
+
 func test_insert_vertex_on_edge_at_endpoint_returns_existing_vertex() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]

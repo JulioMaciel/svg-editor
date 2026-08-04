@@ -78,8 +78,9 @@ var _mirror_region_preview_b := Vector2i.ZERO  # plain (blue) box-select
 var _reference_edit := false  # Reference tool active: draw the placement-rect handles
 
 # Insert-point preview: a ghost of the vertex a press would add (Vertex mode hovering an edge).
+# Normally an integer grid point; a 0.1-aligned fractional one in decimal-grid mode.
 var _insert_preview := false
-var _insert_cell := Vector2i.ZERO
+var _insert_pos := Vector2.ZERO
 
 # Shape preview: a ghost of the square the Add tool would drop at the cursor (corner cells).
 var _shape_preview := false
@@ -372,6 +373,21 @@ func pick_at_cursor_mode(mode: int) -> Dictionary:
 	return Picker.pick_for_mode(_doc, _cursor_screen, _pan, _zoom, _base_cell_px, PICK_TOL, mode, _mirror_pick_region())
 
 
+## Same as pick_at_cursor_mode, but restricted to candidates already inside the current edit scope
+## (is_in_edit_scope) -- so the Layers panel's focused shape wins picking priority over out-of-scope
+## geometry that's geometrically closer or visually on top of it (e.g. a focused shape's vertex
+## sitting inside another shape's face). Returns NONE, not a fallback, whenever there's no active
+## focus/selection to prioritize (nothing would be filtered anyway) or nothing in-scope is within
+## tolerance -- EditTool._pick() falls back to the unrestricted pick_at_cursor_mode in that case.
+func pick_at_cursor_mode_scoped(mode: int) -> Dictionary:
+	if _doc == null:
+		return {"kind": Picker.NONE, "id": -1}
+	if _edit_focus_vertices.is_empty() and (_selection == null or _selection.is_empty()):
+		return {"kind": Picker.NONE, "id": -1}
+	return Picker.pick_for_mode(_doc, _cursor_screen, _pan, _zoom, _base_cell_px, PICK_TOL, mode,
+		_mirror_pick_region(), func(kind: int, id: int) -> bool: return is_in_edit_scope(kind, id))
+
+
 ## The region to pass to Picker (empty when Mirror mode is off) so slave-side entities are skipped.
 func _mirror_pick_region() -> Rect2i:
 	return _mirror_region if _mirror_on else Rect2i()
@@ -466,12 +482,13 @@ func clear_hover_preview() -> void:
 	queue_redraw()
 
 
-## Ghost marker at `cell` previewing the vertex a press would insert (Vertex mode over an edge).
-func set_insert_preview(cell: Vector2i) -> void:
-	if _insert_preview and cell == _insert_cell:
+## Ghost marker at `pos` previewing the vertex a press would insert (Vertex mode over an edge) --
+## an integer grid point normally, or a 0.1-aligned fractional one in decimal-grid mode.
+func set_insert_preview(pos: Vector2) -> void:
+	if _insert_preview and pos == _insert_pos:
 		return
 	_insert_preview = true
-	_insert_cell = cell
+	_insert_pos = pos
 	queue_redraw()
 
 
@@ -487,8 +504,8 @@ func has_insert_preview() -> bool:
 	return _insert_preview
 
 
-func insert_preview_cell() -> Vector2i:
-	return _insert_cell
+func insert_preview_pos() -> Vector2:
+	return _insert_pos
 
 
 ## Ghost of the square the Add tool would create (corner cells); the tool feeds these as the cursor
@@ -1480,7 +1497,7 @@ func _draw_gradient_stop_marker(center: Vector2, fill: Color, outline: Color) ->
 func _draw_insert_preview() -> void:
 	if not _insert_preview:
 		return
-	var p := _cell_screen(_insert_cell)
+	var p := _world_screen(_insert_pos)
 	var r := VERTEX_RADIUS_SELECTED + 1.0
 	draw_circle(p, r + 3.0, ThemeProvider.COLOR_VERTEX_HOVER_GLOW)
 	draw_arc(p, r, 0.0, TAU, 28, ThemeProvider.COLOR_VERTEX_HOVER, 2.0)
