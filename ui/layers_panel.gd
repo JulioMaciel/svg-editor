@@ -224,17 +224,19 @@ func refresh(doc: AssetDocument, active_id: int, selected_faces: Array[int] = []
 			var index := 0
 			for shape in shapes:
 				index += 1
+				var is_last := index == shapes.size()
 				if int(shape["kind"]) == TopologyOps.SHAPE_KIND_GROUP:
 					var group_id: int = shape["seed_id"]
-					_list.add_child(_make_group_row(layer_id, shape, sel_faces, sel_edges, sel_verts))
+					_list.add_child(_make_group_row(layer_id, shape, sel_faces, sel_edges, sel_verts, is_last))
 					if _group_expanded.get(group_id, false):
 						var member_shapes: Array = shape["member_shapes"]
 						var member_index := 0
 						for member in member_shapes:
 							member_index += 1
-							_list.add_child(_make_shape_row(layer_id, member, member_index, _GROUP_MEMBER_INDENT, sel_faces, sel_edges, sel_verts))
+							var member_is_last := member_index == member_shapes.size()
+							_list.add_child(_make_shape_row(layer_id, member, member_index, _GROUP_MEMBER_INDENT, sel_faces, sel_edges, sel_verts, member_is_last))
 				else:
-					_list.add_child(_make_shape_row(layer_id, shape, index, 0.0, sel_faces, sel_edges, sel_verts))
+					_list.add_child(_make_shape_row(layer_id, shape, index, 0.0, sel_faces, sel_edges, sel_verts, is_last))
 
 
 ## True if `shape` (a plain FACE/EDGE layer_shapes entry) is part of this panel's own multi-select,
@@ -290,7 +292,7 @@ func _make_row(layer_id: int, l: LayerData, is_active: bool, has_shapes: bool, e
 
 
 func _make_shape_row(layer_id: int, shape: Dictionary, index: int, indent: float,
-		sel_faces: Dictionary, sel_edges: Dictionary, sel_verts: Dictionary) -> _ShapeRow:
+		sel_faces: Dictionary, sel_edges: Dictionary, sel_verts: Dictionary, is_last: bool = true) -> _ShapeRow:
 	var kind: int = shape["kind"]
 	var seed_id: int = shape["seed_id"]
 	var custom_name := ""
@@ -309,6 +311,7 @@ func _make_shape_row(layer_id: int, shape: Dictionary, index: int, indent: float
 	row.setup(layer_id, kind, seed_id, custom_name if not custom_name.is_empty() else fallback_name, hidden,
 		_shape_selected(layer_id, shape, sel_faces, sel_edges, sel_verts))
 	row.set_indent(indent)
+	row.set_is_last(is_last)
 	row.pressed.connect(func() -> void: _on_shape_row_selected(layer_id, kind, seed_id))
 	row.hover_entered.connect(func() -> void: shape_hover_requested.emit(kind, seed_id))
 	row.hover_exited.connect(func() -> void: shape_hover_cleared.emit())
@@ -328,7 +331,7 @@ const _GROUP_MEMBER_INDENT := 16.0
 
 
 func _make_group_row(layer_id: int, shape: Dictionary,
-		sel_faces: Dictionary, sel_edges: Dictionary, sel_verts: Dictionary) -> _GroupRow:
+		sel_faces: Dictionary, sel_edges: Dictionary, sel_verts: Dictionary, is_last: bool = true) -> _GroupRow:
 	var group_id: int = shape["seed_id"]
 	var member_shapes: Array = shape["member_shapes"]
 	var g := _doc.groups.get_group(group_id)
@@ -338,6 +341,7 @@ func _make_group_row(layer_id: int, shape: Dictionary,
 	var expanded: bool = _group_expanded.get(group_id, false)
 	var row := _GroupRow.new()
 	row.setup(layer_id, group_id, display, hidden, locked, expanded, _group_shape_selected(layer_id, shape, sel_faces, sel_edges, sel_verts))
+	row.set_is_last(is_last)
 	var member_seeds: Array[Dictionary] = []
 	for member in member_shapes:
 		member_seeds.append({"kind": int(member["kind"]), "seed_id": int(member["seed_id"])})
@@ -895,6 +899,7 @@ class _ShapeRow extends PanelRow:
 
 	const EYE_W := 16.0
 	const NAME_X := 40.0
+	const _TREE_GUIDE_X0 := 12.0  # guide-line X for an indent-0 (top-level) row; a Group member's own indent shifts it right by exactly its indent, see _draw_tree_guide
 	enum { DROP_NONE, DROP_BEFORE, DROP_AFTER }
 
 	var layer_id := -1
@@ -903,6 +908,7 @@ class _ShapeRow extends PanelRow:
 	var _visible_on := true
 	var _drag_marker := DROP_NONE
 	var _indent := 0.0
+	var _is_last := true
 
 
 	## `selected` drives the base PanelRow "active" bg highlight -- true if this shape mirrors the
@@ -921,6 +927,13 @@ class _ShapeRow extends PanelRow:
 	## Extra indent (px) for a row nested one level deeper than usual (a Group's member lines).
 	func set_indent(v: float) -> void:
 		_indent = v
+
+
+	## Whether this is the last row at its own sibling level (last top-level shape/group under the
+	## layer, or last member under a Group) -- stops its tree-guide line at its own midpoint instead
+	## of running its full height, see _draw_tree_guide.
+	func set_is_last(v: bool) -> void:
+		_is_last = v
 
 
 	## Right-aligned, same X regardless of tree depth -- only the name/chevron column indents.
@@ -953,10 +966,25 @@ class _ShapeRow extends PanelRow:
 
 
 	func _draw_content(mid_y: float) -> void:
+		_draw_tree_guide(mid_y)
 		_draw_eye(Vector2(_eye_x() + EYE_W * 0.5, mid_y), 6.0)
 		if _drag_marker != DROP_NONE:
 			var y := 0.0 if _drag_marker == DROP_BEFORE else size.y - 2.0
 			draw_rect(Rect2(_name_x() - 4.0, y, size.x - _name_x(), 2.0), ThemeProvider.COLOR_ACCENT, true)
+
+
+	## Dashed "elbow" connecting this row up to its parent column (the layer's own chevron for a
+	## top-level row, or the owning Group's chevron for a member row, one level further right --
+	## `_indent` already encodes which) -- copied across _ShapeRow/_GroupRow (same duplicate-glyph-
+	## code precedent as _draw_eye above). `_is_last` stops the vertical stroke at this row's own
+	## midpoint instead of running its full height, so a run of siblings reads as one continuous line
+	## down to (but not past) the last one.
+	func _draw_tree_guide(mid_y: float) -> void:
+		var t := ThemeProvider.COLOR_TEXT
+		var col := Color(t.r, t.g, t.b, 0.25)
+		var x := _TREE_GUIDE_X0 + _indent
+		draw_dashed_line(Vector2(x, 0.0), Vector2(x, mid_y if _is_last else size.y), col, 1.0, 3.0)
+		draw_dashed_line(Vector2(x, mid_y), Vector2(_name_x() - 4.0, mid_y), col, 1.0, 3.0)
 
 
 	## Same shape as _Row._draw_eye (copied, not shared -- these are separate nested classes; see
@@ -1069,6 +1097,7 @@ class _GroupRow extends PanelRow:
 	const CHEVRON_X := 22.0
 	const CHEVRON_W := 14.0
 	const NAME_X := 40.0
+	const _TREE_GUIDE_X0 := 12.0  # see _ShapeRow's own copy of this constant
 
 	var layer_id := -1
 	var group_id := -1
@@ -1076,6 +1105,7 @@ class _GroupRow extends PanelRow:
 	var _locked := false
 	var _expanded := false
 	var _drop_hover := false
+	var _is_last := true
 
 
 	func setup(p_layer_id: int, p_group_id: int, p_name: String, hidden: bool, locked: bool, expanded: bool, selected: bool = false) -> void:
@@ -1086,6 +1116,11 @@ class _GroupRow extends PanelRow:
 		_locked = locked
 		_expanded = expanded
 		_is_active = selected
+
+
+	## Whether this is the last top-level row under the layer -- see _ShapeRow.set_is_last.
+	func set_is_last(v: bool) -> void:
+		_is_last = v
 
 
 	func _name_x() -> float:
@@ -1105,11 +1140,23 @@ class _GroupRow extends PanelRow:
 
 
 	func _draw_content(mid_y: float) -> void:
+		_draw_tree_guide(mid_y)
 		_draw_chevron(Vector2(CHEVRON_X, mid_y - 3.0), 3.0, _expanded)
 		_draw_eye(Vector2(_eye_x() + EYE_W * 0.5, mid_y), 6.0)
 		_draw_lock(Vector2(_lock_x() + EYE_W * 0.5, mid_y), 6.0)
 		if _drop_hover:
 			draw_rect(Rect2(Vector2.ZERO, size), ThemeProvider.COLOR_ACCENT, false, 2.0)
+
+
+	## Copied from _ShapeRow._draw_tree_guide (same duplicate-glyph-code precedent as _draw_eye
+	## above) -- a Group row is always a top-level (indent-0) layer child, so its guide X is the
+	## fixed constant, no `_indent` add needed.
+	func _draw_tree_guide(mid_y: float) -> void:
+		var t := ThemeProvider.COLOR_TEXT
+		var col := Color(t.r, t.g, t.b, 0.25)
+		var x := _TREE_GUIDE_X0
+		draw_dashed_line(Vector2(x, 0.0), Vector2(x, mid_y if _is_last else size.y), col, 1.0, 3.0)
+		draw_dashed_line(Vector2(x, mid_y), Vector2(CHEVRON_X - 4.0, mid_y), col, 1.0, 3.0)
 
 
 	## Copied from _Row/_ShapeRow (see the chevron-drawing precedent on _Row for why a same-file

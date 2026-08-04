@@ -866,6 +866,90 @@ func test_shape_row_delete_action_emits_shape_delete_requested() -> void:
 	assert_eq(panel._selected_shape_keys.size(), 0)  # cleared after deleting
 
 
+func test_shape_rows_track_is_last_sibling_for_tree_guide() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	_two_lines_expanded(panel)
+	await _await_frames(1)
+	var row1: LayersPanel._ShapeRow = panel._list.get_child(1)
+	var row2: LayersPanel._ShapeRow = panel._list.get_child(2)
+	assert_false(row1._is_last)
+	assert_true(row2._is_last)
+
+
+func test_group_row_is_last_when_sole_top_level_entry() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(2, 0)], id, Color.BLACK, 1)
+	TopologyOps.add_open_polyline(doc, [Vector2i(10, 10), Vector2i(12, 10)], id, Color.BLACK, 1)
+	var shapes := TopologyOps.layer_shapes(doc, id)
+	TopologyOps.create_group(doc, id, [
+		{"kind": SelectionModel.Kind.EDGE, "seed_id": shapes[0]["seed_id"]},
+		{"kind": SelectionModel.Kind.EDGE, "seed_id": shapes[1]["seed_id"]},
+	], "")
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	var group_row: LayersPanel._GroupRow = panel._list.get_child(1)
+	assert_true(group_row._is_last)
+
+
+func test_group_row_not_last_when_a_shape_follows_it() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(2, 0)], id, Color.BLACK, 1)
+	TopologyOps.add_open_polyline(doc, [Vector2i(10, 10), Vector2i(12, 10)], id, Color.BLACK, 1)
+	var shapes := TopologyOps.layer_shapes(doc, id)
+	TopologyOps.create_group(doc, id, [
+		{"kind": SelectionModel.Kind.EDGE, "seed_id": shapes[0]["seed_id"]},
+		{"kind": SelectionModel.Kind.EDGE, "seed_id": shapes[1]["seed_id"]},
+	], "")
+	# a standalone line not in the group sorts after it (layer_shapes lists EDGE entries after
+	# FACE/GROUP ones), so the group itself is no longer the last top-level entry
+	TopologyOps.add_open_polyline(doc, [Vector2i(20, 20), Vector2i(22, 20)], id, Color.BLACK, 1)
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	var group_row: LayersPanel._GroupRow = panel._list.get_child(1)
+	assert_false(group_row._is_last)
+
+
+func test_group_member_rows_track_is_last_sibling_for_tree_guide() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(2, 0)], id, Color.BLACK, 1)
+	TopologyOps.add_open_polyline(doc, [Vector2i(10, 10), Vector2i(12, 10)], id, Color.BLACK, 1)
+	var shapes := TopologyOps.layer_shapes(doc, id)
+	var gid := TopologyOps.create_group(doc, id, [
+		{"kind": SelectionModel.Kind.EDGE, "seed_id": shapes[0]["seed_id"]},
+		{"kind": SelectionModel.Kind.EDGE, "seed_id": shapes[1]["seed_id"]},
+	], "")
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	var group_row: LayersPanel._GroupRow = panel._list.get_child(1)
+	group_row.size = Vector2(200.0, LayersPanel._GroupRow.ROW_H)
+	group_row._gui_input(_click(Vector2(44.0, 13.0)))  # CHEVRON_X, expand
+	await _await_frames(1)
+	var member1: LayersPanel._ShapeRow = panel._list.get_child(2)
+	var member2: LayersPanel._ShapeRow = panel._list.get_child(3)
+	assert_false(member1._is_last)
+	assert_true(member2._is_last)
+	assert_eq(gid, group_row.group_id)
+
+
 func test_shape_row_right_click_face_kind_offers_select_faces_and_shape() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
