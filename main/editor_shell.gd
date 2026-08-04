@@ -871,6 +871,7 @@ func _on_pattern_recipe_deleted(id: int) -> void:
 		_ctx.pattern_recipe = -1
 	if touched:
 		_doc.emit_changed()
+		_mark_dirty()
 
 
 ## Creates the BorderStylesController — it loads the (game-wide, not per-document) border style
@@ -1853,6 +1854,7 @@ func _on_popup_color_preview(c: Color) -> void:
 func _on_recolor_commit(c: Color) -> void:
 	if _editing_layer_tag_id != -1:
 		_doc.layers.set_color_tag(_editing_layer_tag_id, Color(c.r, c.g, c.b, 1.0))
+		_mark_dirty()
 		_editing_layer_tag_id = -1
 		_refresh_layers()
 		return
@@ -2054,6 +2056,7 @@ func _on_layer_shape_delete(kind: int, seed_id: int) -> void:
 func _on_ref_opacity(v: float) -> void:
 	_doc.reference.opacity = v
 	_doc.emit_changed()
+	_mark_dirty()
 
 
 ## Grows/shrinks the reference rect by REFERENCE_SCALE_STEP around its own center (the panel's ++/--
@@ -2243,12 +2246,14 @@ func _on_layer_select(id: int) -> void:
 func _on_layer_visibility(id: int, vis: bool) -> void:
 	_doc.layers.set_visible(id, vis)
 	_doc.emit_changed()
+	_mark_dirty()
 
 
 ## Lock is a live view/edit-gating tweak (like visibility) — not its own undo step.
 func _on_layer_lock(id: int, locked: bool) -> void:
 	_doc.layers.set_locked(id, locked)
 	_doc.emit_changed()
+	_mark_dirty()
 
 
 func _on_layer_reorder(id: int, to_index: int) -> void:
@@ -2262,6 +2267,7 @@ func _on_layer_rename(id: int, new_name: String) -> void:
 	if new_name.strip_edges().is_empty():
 		return
 	_doc.layers.rename(id, new_name)
+	_mark_dirty()
 	_refresh_layers()
 
 
@@ -2332,12 +2338,14 @@ func _on_layer_shape_hover_cleared() -> void:
 func _on_shape_visibility_set(kind: int, seed_id: int, visible: bool) -> void:
 	TopologyOps.set_shape_hidden(_doc, kind, seed_id, not visible)
 	_doc.emit_changed()
+	_mark_dirty()
 
 
 func _on_shape_rename_requested(kind: int, seed_id: int, new_name: String) -> void:
 	if new_name.strip_edges().is_empty():
 		return
 	TopologyOps.set_shape_name(_doc, kind, seed_id, new_name)
+	_mark_dirty()
 	_refresh_layers()
 
 
@@ -2471,6 +2479,7 @@ func _on_layer_opacity_previewed(v: float) -> void:
 func _on_layer_opacity_committed(v: float) -> void:
 	_doc.layers.set_opacity(_editing_opacity_layer_id, v)
 	_doc.emit_changed()
+	_mark_dirty()
 	_editing_opacity_layer_id = -1
 
 
@@ -2488,6 +2497,7 @@ func _on_layer_color_tag_requested(id: int, at: Vector2) -> void:
 
 func _on_layer_color_tag_cleared(id: int) -> void:
 	_doc.layers.set_color_tag(id, Color(0, 0, 0, 0))
+	_mark_dirty()
 	_refresh_layers()
 
 

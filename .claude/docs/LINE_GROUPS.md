@@ -181,14 +181,19 @@ UI-dispatch tag.
   sub-`VBoxContainer`.
 - No drag-reorder for a whole Group as a unit in this pass — deliberately out of scope; add later
   if wanted, reusing the same z-order-cascade idiom `reorder_shape` already rides on.
-- **`editor_shell` handlers that only ever call `_doc.emit_changed()` (redraw) without also calling
-  `_mark_dirty()` (schedule the debounced disk write) silently don't persist across a session** if
-  that's the last edit before quit — a real, previously-latent bug in `_on_group_rename_requested`/
-  `_on_group_visibility_set` (fixed alongside this pass' new `_on_group_lock_set`, written correctly
-  from the start). The identical gap also exists in `_on_layer_rename`/`_on_layer_visibility`/
-  `_on_layer_lock`/`_on_shape_rename_requested`/`_on_shape_visibility_set` — left as-is here (out of
-  this feature's scope), but worth knowing if a rename/visibility/lock toggle elsewhere in the panel
-  is ever reported as "doesn't survive a restart."
+- **`editor_shell` handlers that only ever called `_doc.emit_changed()` (redraw) without also
+  calling `_mark_dirty()` (schedule the debounced disk write) silently didn't persist across a
+  session** if that was the last edit before quit — a real bug first found in
+  `_on_group_rename_requested`/`_on_group_visibility_set`, then swept for and fixed everywhere else
+  the same gap existed: `_on_layer_rename`/`_on_layer_visibility`/`_on_layer_lock`/
+  `_on_shape_rename_requested`/`_on_shape_visibility_set`/`_on_pattern_recipe_deleted`/
+  `_on_ref_opacity`/`_on_layer_opacity_committed`/`_on_layer_color_tag_cleared`/the layer-color-tag
+  branch of `_on_recolor_commit`. `_on_group_lock_set` (this pass' new handler) was written
+  correctly from the start. Every other `_doc.emit_changed()` call site was checked and found to
+  already reach `_mark_dirty()` some other way (mostly `ToolContext.end_change()` →
+  `editor_shell._after_model_change()`, which calls it directly) — if a future handler adds a raw
+  `_doc.<store>.set_*(...)` write outside that path, it needs its own explicit `_mark_dirty()` call,
+  same as every fix above.
 - **A member's `kind` travels with it end to end**, not just at `layer_shapes` — `group_requested`/
   `group_select_requested`'s `member_seeds: Array[Dictionary]` param, `_selected_group_ids[gid]
   ["seed_ids"]`, and `_emit_panel_selection`'s resolution back into `panel_selection_changed` all
