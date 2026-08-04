@@ -5,6 +5,33 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-04 (3) — Dropping onto a Group's own member rows (not just its header) now joins the Group too
+
+Follow-up to (2) below: once the drag itself actually worked, dropping a shape directly onto a
+`_GroupRow` header joined the Group fine, but dropping "inside" it — onto or between its already-
+expanded member rows — silently did nothing, since `_ShapeRow._can_drop_data`/`_drop_data` only ever
+implemented sibling reorder (same layer AND same kind).
+
+Gave `_ShapeRow` an optional `_member_group_id` (set via `set_member_of_group`, only on member rows,
+by `_make_shape_row`'s new trailing param at the member-row construction site) and a
+`group_member_drop_requested(kind, seed_id)` signal; when set, `_can_drop_data`/`_drop_data` switch
+from reorder semantics to the same group-join semantics `_GroupRow` already has (same layer, ANY
+kind — a Group mixes FACE/EDGE freely — no before/after marker, `add_to_group` has no position
+concept). Wired the same way `_GroupRow.member_drop_requested` already was, straight to
+`shape_group_join_requested.emit(kind, seed_id, member_of_group_id)`.
+
+The regression test caught a real bug in this on the first run: the self-drop guard compared raw
+`seed_id` only, but FACE ids and EDGE ids are independent counters — a dragged FACE could
+numerically collide with an unrelated member EDGE's id and get wrongly rejected as "dropped onto
+itself." Fixed by requiring `kind` to match too before treating it as a self-drop, but only in the
+group-join branch (the reorder branch already requires matching kind for an unrelated reason, so it
+was never affected).
+
+See `.claude/docs/LINE_GROUPS.md` for the full write-up, including the three-round saga in (2) below
+that had to be fixed first before this was even reachable.
+
+---
+
 ## 2026-08-04 (2) — Layers panel drag-and-drop still not starting on a real hold-then-drag (one-frame defer wasn't enough) — and the first attempted fix hung/crashed the app
 
 Follow-up to the same day's earlier fix (17be059): deferring the row-list rebuild by one idle-frame
@@ -24,11 +51,29 @@ then crashing the app on any real hold, immediately. Headless tests never caught
 actually hold a mouse button down across frames, so the requeue loop always terminated in ~0
 iterations there.
 
-**Actual fix**: `_refresh_once_mouse_released`/`_refresh_layers_once_mouse_released` are now
+**Second attempt**: `_refresh_once_mouse_released`/`_refresh_layers_once_mouse_released` are now
 coroutines that `await get_tree().process_frame` in a loop while the button is down — a real
 frame-boundary yield, immune to the same-flush requeue trap — then do exactly one rebuild once
 released. Called without `await` (GDScript runs an un-awaited coroutine call in the background), so
 every existing call site (`LayersPanel._deferred_refresh`/`editor_shell._deferred_refresh_layers`)
+stayed unchanged. Parse-clean, full suite green, no more crash — but the drag *still* never started:
+temporary `DebugLog` tracing (a row's own press/release/first-motion, plus `_get_drag_data`/
+`_can_drop_data`/`_drop_data`) showed a press logged and then total silence — no release, no motion,
+no drag attempt ever reaching the row again. The row was dying before any of that could happen.
+
+**Actual root cause, found via that trace**: a *second, independent* refresh path nobody had
+touched. `editor_shell._on_layer_shape_select`/`_on_group_select_requested`/`_on_layer_select` (the
+three Layers-panel row "select" handlers, all reached synchronously mid-press) call
+`_selection.clear()` on the canvas `SelectionModel`, which emits `changed` synchronously, which
+`_on_selection_changed` routes to `_queue_layers_refresh()` — a *plain one-shot `call_deferred`*
+wired up long before either fix above, that never checked mouse-button state at all. It rebuilt the
+whole row list on the very next real frame regardless of whether the button was still held, freeing
+the just-pressed row mid-hold — the exact same "row freed mid-gesture" bug, through a door neither
+`LayersPanel._deferred_refresh` nor `editor_shell._deferred_refresh_layers` guards.
+
+Fixed by giving `_queue_layers_refresh`'s flush (`_flush_layers_refresh`) the same
+`await get_tree().process_frame` wait as the other two paths, so all three converge on one
+mouse-safe rebuild rule.
 is unchanged.
 
 ---

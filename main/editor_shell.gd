@@ -1560,16 +1560,27 @@ func _on_selection_changed() -> void:
 
 
 ## Coalesces bursts of `_selection.changed` (e.g. box-select emits once per added id) into a single
-## Layers panel rebuild per frame, so canvas selection/deselection mirrors into the dock (see
+## Layers panel rebuild, so canvas selection/deselection mirrors into the dock (see
 ## LayersPanel.refresh's canvas_selected highlighting) without rebuilding the whole row list N times.
+##
+## A Layers panel row's own press handler synchronously calls `_selection.clear()` (see
+## `_on_layer_shape_select`) mid-press, which emits `changed` and lands here -- a plain one-shot
+## `call_deferred` (the original version of this method) rebuilds on the very next frame regardless
+## of whether the mouse button is still held, freeing the just-pressed row mid-hold and killing
+## Godot's automatic drag-and-drop before it starts. This is a second, independent path to the exact
+## same "row freed mid-gesture" bug `_deferred_refresh_layers` already guards against -- routing
+## through it here too instead of a bare `call_deferred` closes it (see that method's own doc comment
+## for why a self-requeuing `call_deferred` isn't safe either).
 func _queue_layers_refresh() -> void:
 	if _layers_refresh_queued:
 		return
 	_layers_refresh_queued = true
-	_flush_layers_refresh.call_deferred()
+	_flush_layers_refresh()
 
 
 func _flush_layers_refresh() -> void:
+	while Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		await get_tree().process_frame
 	_layers_refresh_queued = false
 	_refresh_layers()
 
@@ -2444,6 +2455,8 @@ func _on_shape_group_join_requested(kind: int, seed_id: int, group_id: int) -> v
 	_ctx.end_change()
 	if ok:
 		DebugLog.line("[layers] added kind=%d seed=%d to group #%d" % [kind, seed_id, group_id])
+	else:
+		DebugLog.line("[layers] add_to_group FAILED kind=%d seed=%d group=%d" % [kind, seed_id, group_id])
 	_refresh_layers()
 
 

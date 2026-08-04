@@ -132,6 +132,11 @@ var _shape_popup_mode := _ShapePopupMode.GROUP_LINES
 var _ctx_group_id := -1
 
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_DRAG_END:
+		DebugLog.line("[layers] panel saw DRAG_END, success=%s" % [get_viewport().gui_is_drag_successful()])
+
+
 func _ready() -> void:
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -234,7 +239,7 @@ func refresh(doc: AssetDocument, active_id: int, selected_faces: Array[int] = []
 						for member in member_shapes:
 							member_index += 1
 							var member_is_last := member_index == member_shapes.size()
-							_list.add_child(_make_shape_row(layer_id, member, member_index, _GROUP_MEMBER_INDENT, sel_faces, sel_edges, sel_verts, member_is_last))
+							_list.add_child(_make_shape_row(layer_id, member, member_index, _GROUP_MEMBER_INDENT, sel_faces, sel_edges, sel_verts, member_is_last, group_id))
 				else:
 					_list.add_child(_make_shape_row(layer_id, shape, index, 0.0, sel_faces, sel_edges, sel_verts, is_last))
 
@@ -292,7 +297,7 @@ func _make_row(layer_id: int, l: LayerData, is_active: bool, has_shapes: bool, e
 
 
 func _make_shape_row(layer_id: int, shape: Dictionary, index: int, indent: float,
-		sel_faces: Dictionary, sel_edges: Dictionary, sel_verts: Dictionary, is_last: bool = true) -> _ShapeRow:
+		sel_faces: Dictionary, sel_edges: Dictionary, sel_verts: Dictionary, is_last: bool = true, member_of_group_id: int = -1) -> _ShapeRow:
 	var kind: int = shape["kind"]
 	var seed_id: int = shape["seed_id"]
 	var custom_name := ""
@@ -312,6 +317,9 @@ func _make_shape_row(layer_id: int, shape: Dictionary, index: int, indent: float
 		_shape_selected(layer_id, shape, sel_faces, sel_edges, sel_verts))
 	row.set_indent(indent)
 	row.set_is_last(is_last)
+	if member_of_group_id != -1:
+		row.set_member_of_group(member_of_group_id)
+		row.group_member_drop_requested.connect(func(d_kind: int, d_seed_id: int) -> void: shape_group_join_requested.emit(d_kind, d_seed_id, member_of_group_id))
 	row.pressed.connect(func() -> void: _on_shape_row_selected(layer_id, kind, seed_id))
 	row.hover_entered.connect(func() -> void: shape_hover_requested.emit(kind, seed_id))
 	row.hover_exited.connect(func() -> void: shape_hover_cleared.emit())
@@ -921,6 +929,12 @@ class _ShapeRow extends PanelRow:
 	## dragged_layer_id/kind/seed_id describe the row that was picked up; target_kind/seed_id are
 	## this row's own -- LayersPanel resolves `before` into an actual reorder from these.
 	signal reorder_drop(dragged_layer_id: int, dragged_kind: int, dragged_seed_id: int, target_layer_id: int, target_kind: int, target_seed_id: int, before: bool)
+	## A shape row was dropped onto THIS row while this row is itself a Group member (`_member_group_id
+	## != -1`, see `set_member_of_group`) -- dropping "inside" a group, between/onto its existing
+	## members, joins the SAME group as if it had been dropped on the Group's own header row instead
+	## (see `_GroupRow.member_drop_requested`) rather than reordering, since `add_to_group` has no
+	## position concept. kind/seed_id are the DRAGGED row's own.
+	signal group_member_drop_requested(kind: int, seed_id: int)
 
 	const EYE_W := 16.0
 	const NAME_X := 40.0
@@ -934,6 +948,9 @@ class _ShapeRow extends PanelRow:
 	var _drag_marker := DROP_NONE
 	var _indent := 0.0
 	var _is_last := true
+	## -1 for a top-level row; the owning Group's id for a member row (one level indented) -- see
+	## `group_member_drop_requested`.
+	var _member_group_id := -1
 
 
 	## `selected` drives the base PanelRow "active" bg highlight -- true if this shape mirrors the
@@ -952,6 +969,12 @@ class _ShapeRow extends PanelRow:
 	## Extra indent (px) for a row nested one level deeper than usual (a Group's member lines).
 	func set_indent(v: float) -> void:
 		_indent = v
+
+
+	## Marks this row as a member of Group `id` -- switches `_can_drop_data`/`_drop_data` from
+	## sibling-reorder semantics to "join this same group" (see `group_member_drop_requested`).
+	func set_member_of_group(id: int) -> void:
+		_member_group_id = id
 
 
 	## Whether this is the last row at its own sibling level (last top-level shape/group under the
@@ -1055,6 +1078,7 @@ class _ShapeRow extends PanelRow:
 
 
 	func _on_row_pressed() -> void:
+		DebugLog.line("[layers] shape row pressed kind=%d seed=%d" % [kind, seed_id])
 		pressed.emit()
 
 
@@ -1065,11 +1089,13 @@ class _ShapeRow extends PanelRow:
 
 	func _get_drag_data(at_position: Vector2) -> Variant:
 		if at_position.x < _name_x() or _eye_rect().has_point(at_position):
+			DebugLog.line("[layers] drag_data refused (eye/left-of-name) kind=%d seed=%d" % [kind, seed_id])
 			return null  # dragging from the eye glyph shouldn't start a reorder
 		var preview := Label.new()
 		preview.text = _name
 		preview.add_theme_color_override("font_color", ThemeProvider.COLOR_TEXT_BRIGHT)
 		set_drag_preview(preview)
+		DebugLog.line("[layers] drag_data started kind=%d seed=%d" % [kind, seed_id])
 		return {"shape_row": true, "layer_id": layer_id, "kind": kind, "seed_id": seed_id}
 
 
@@ -1077,10 +1103,21 @@ class _ShapeRow extends PanelRow:
 		if not (data is Dictionary) or not (data as Dictionary).has("shape_row"):
 			return false
 		var d := data as Dictionary
-		if int(d["layer_id"]) != layer_id or int(d["kind"]) != kind:
-			return false  # different layer or kind -- no reorder op maps onto this, see reorder_shape
+		if int(d["layer_id"]) != layer_id:
+			return false
+		if _member_group_id != -1:
+			# Group-join semantics (see group_member_drop_requested): any kind, no reorder marker --
+			# add_to_group has no position concept, so this just mirrors the Group header's own accept.
+			# FACE and EDGE ids are independent counters, so comparing raw seed_id across kinds (the
+			# reorder path's same-row guard below) would misfire on a coincidental collision -- kind
+			# must match too before treating this as "dropped onto itself".
+			if int(d["kind"]) == kind and int(d["seed_id"]) == seed_id:
+				return false
+			return true
 		if int(d["seed_id"]) == seed_id:
 			return false
+		if int(d["kind"]) != kind:
+			return false  # different kind -- no reorder op maps onto this, see reorder_shape
 		_drag_marker = DROP_BEFORE if at_position.y < size.y * 0.5 else DROP_AFTER
 		queue_redraw()
 		return true
@@ -1088,9 +1125,14 @@ class _ShapeRow extends PanelRow:
 
 	func _drop_data(at_position: Vector2, data: Variant) -> void:
 		var d := data as Dictionary
+		if _member_group_id != -1:
+			DebugLog.line("[layers] shape row group-join drop_data kind=%d seed=%d -> group=%d (via member seed=%d)" % [int(d["kind"]), int(d["seed_id"]), _member_group_id, seed_id])
+			group_member_drop_requested.emit(int(d["kind"]), int(d["seed_id"]))
+			return
 		var before := at_position.y < size.y * 0.5
 		_drag_marker = DROP_NONE
 		queue_redraw()
+		DebugLog.line("[layers] shape row REORDER drop_data dragged_seed=%d -> target_seed=%d before=%s" % [int(d["seed_id"]), seed_id, before])
 		reorder_drop.emit(int(d["layer_id"]), int(d["kind"]), int(d["seed_id"]), layer_id, kind, seed_id, before)
 
 
@@ -1301,8 +1343,11 @@ class _GroupRow extends PanelRow:
 			return false
 		var d := data as Dictionary
 		if int(d["layer_id"]) != layer_id:
+			DebugLog.line("[layers] group can_drop rejected: layer mismatch drag_layer=%d group_layer=%d" % [int(d["layer_id"]), layer_id])
 			_drop_hover = false
 			return false
+		if not _drop_hover:
+			DebugLog.line("[layers] group can_drop ACCEPTED group=%d seed=%d" % [group_id, int(d["seed_id"])])
 		_drop_hover = true
 		queue_redraw()
 		return true
@@ -1312,4 +1357,5 @@ class _GroupRow extends PanelRow:
 		_drop_hover = false
 		queue_redraw()
 		var d := data as Dictionary
+		DebugLog.line("[layers] group drop_data kind=%d seed=%d -> group=%d" % [int(d["kind"]), int(d["seed_id"]), group_id])
 		member_drop_requested.emit(int(d["kind"]), int(d["seed_id"]))

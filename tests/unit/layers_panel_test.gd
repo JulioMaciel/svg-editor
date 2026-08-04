@@ -1386,6 +1386,45 @@ func test_group_row_drop_shape_emits_shape_group_join_requested() -> void:
 	assert_eq(got, [[SelectionModel.Kind.FACE, fid, gid]])
 
 
+## Dropping a shape onto one of a Group's own (indented) member rows -- "inside" the group, not on
+## its header -- must join the SAME group too, same as dropping on the header row does above. Mixed
+## kind on purpose (dragging a FACE onto an EDGE member row): add_to_group has no position concept
+## and Groups accept FACE/EDGE freely mixed, so a member row's own kind must NOT gate this the way
+## sibling reorder does.
+func test_group_member_row_drop_shape_emits_shape_group_join_requested() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(2, 0)], id, Color.BLACK, 1)
+	TopologyOps.add_open_polyline(doc, [Vector2i(10, 10), Vector2i(12, 10)], id, Color.BLACK, 1)
+	var shapes := TopologyOps.layer_shapes(doc, id)
+	var gid := TopologyOps.create_group(doc, id, [
+		{"kind": SelectionModel.Kind.EDGE, "seed_id": shapes[0]["seed_id"]},
+		{"kind": SelectionModel.Kind.EDGE, "seed_id": shapes[1]["seed_id"]},
+	], "")
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(30, 30), 4, id, Color.RED, Color.BLACK, 2)
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	var group_row: LayersPanel._GroupRow = panel._list.get_child(2)
+	group_row.size = Vector2(200.0, LayersPanel._GroupRow.ROW_H)
+	group_row._gui_input(_click(Vector2(LayersPanel._GroupRow.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	var member_row: LayersPanel._ShapeRow = panel._list.get_child(3)
+	member_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	var got: Array = []
+	panel.shape_group_join_requested.connect(func(kind: int, seed_id: int, group_id: int) -> void: got.append([kind, seed_id, group_id]))
+	var reordered := false
+	member_row.reorder_drop.connect(func(_a, _b, _c, _d, _e, _f, _g) -> void: reordered = true)
+	assert_true(member_row._can_drop_data(Vector2(60.0, 2.0), {"shape_row": true, "layer_id": id, "kind": SelectionModel.Kind.FACE, "seed_id": fid}))
+	member_row._drop_data(Vector2(60.0, 2.0), {"shape_row": true, "layer_id": id, "kind": SelectionModel.Kind.FACE, "seed_id": fid})
+	assert_eq(got, [[SelectionModel.Kind.FACE, fid, gid]])
+	assert_false(reordered)
+
+
 func test_group_row_can_drop_data_accepts_same_layer_shape_row() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)

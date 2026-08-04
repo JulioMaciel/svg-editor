@@ -183,18 +183,60 @@ UI-dispatch tag.
   if wanted, reusing the same z-order-cascade idiom `reorder_shape` already rides on.
 - **Drag-and-drop into a Group** — a second, opt-in path onto an existing Group alongside the
   multi-select-then-right-click "Group" flow (which always mints a brand-new one). Any `_ShapeRow`
-  (top-level, or already another Group's member) can be dragged and dropped directly onto a
-  `_GroupRow`, joining (or moving it into, if it was already in a different Group) that Group —
+  (top-level, or already another Group's member) can be dragged and dropped either onto a
+  `_GroupRow`'s own header, OR onto/between one of that Group's already-expanded member rows (see
+  `_ShapeRow.set_member_of_group`/`group_member_drop_requested` below) — either way it joins (or
+  moves it into, if it was already in a different Group) that Group —
   `TopologyOps.add_to_group(doc, group_id, kind, seed_id)`, the single-member counterpart to
   `create_group`. `_GroupRow` is a drop target only (no `_get_drag_data` override — a whole Group
   can't itself be dragged into another Group), gated same-layer-only like every other Group op, with
   an accent-outlined hover state (`_drop_hover`) while a valid drag is over it. Reuses the exact
   `{"shape_row": true, "layer_id", "kind", "seed_id"}` payload `_ShapeRow`'s own reorder drag already
-  produces — no new drag-source code needed. **Shipping this surfaced a real, pre-existing bug**:
-  every row's drag never actually started in the live app (invisible to unit tests, which call
-  `_get_drag_data`/`_can_drop_data`/`_drop_data` directly rather than through Godot's real gesture
-  detection) — see CLAUDE.md's Gotchas entry on Control drag sources getting freed mid-gesture; fixed
-  via `LayersPanel._deferred_refresh`/`editor_shell._deferred_refresh_layers`.
+  produces — no new drag-source code needed.
+
+  **A Group's own member rows are ALSO a join-target, not just the header** (added same day as the
+  fix below, once the header-only version shipped and a user reported dropping "inside" a Group —
+  onto/between its member rows — silently doing nothing). `_ShapeRow` gained
+  `_member_group_id`/`set_member_of_group(id)` (set only for member rows, by `_make_shape_row`'s
+  optional trailing param, at the member-row construction call site in `refresh()`) and a
+  `group_member_drop_requested(kind, seed_id)` signal; `_can_drop_data`/`_drop_data` branch on
+  `_member_group_id != -1` to switch from sibling-reorder semantics (same layer AND same kind, shows
+  the before/after line marker) to group-join semantics (same layer only, ANY kind — a Group mixes
+  FACE/EDGE freely and `add_to_group` has no position concept, so no marker). **Real bug the
+  regression test caught**: the self-drop guard (`dragged seed_id == this row's own seed_id`) has to
+  be kind-aware in the group-join branch — FACE ids and EDGE ids are independent counters, so a
+  dragged FACE can numerically collide with an unrelated member EDGE's id and get wrongly rejected as
+  "dropped onto itself" if the kinds aren't compared too. `LayersPanel._make_shape_row`'s member-row
+  call site wires `group_member_drop_requested` the same way `_GroupRow.member_drop_requested`
+  already was, straight to `shape_group_join_requested.emit(kind, seed_id, member_of_group_id)`.
+
+- **Shipping the header-only version above surfaced a real, pre-existing bug, and took three rounds
+  to actually fix**: every row's drag never visibly started in the live app at all (invisible to unit
+  tests, which call `_get_drag_data`/`_can_drop_data`/`_drop_data` directly rather than through
+  Godot's real gesture detection — see CLAUDE.md's Gotchas entry on Control drag sources getting
+  freed mid-gesture). Three refresh paths all independently rebuild the Layers panel's row list
+  (`queue_free`s every row and creates fresh ones) synchronously enough to free the very row a
+  press-and-hold gesture is using as its `Viewport.gui.mouse_focus` drag source, before the drag ever
+  gets a chance to start:
+  1. `LayersPanel`'s own row-press handlers (`_on_shape_row_selected` etc.) called `refresh()`
+     directly — fixed first by deferring one idle-frame tick.
+  2. That one-frame defer wasn't long enough for a *real* press-and-hold (many frames pass before the
+     drag threshold triggers) — re-checking via a **self-requeuing `call_deferred`** was tried next,
+     and looked right (parse-clean, full suite green), but Godot's `MessageQueue.flush()` drains a
+     message a deferred call itself enqueues *within that same flush pass*, not the next real frame —
+     so while the button stayed down the requeue spun synchronously, hanging then crashing the built
+     EXE on any real hold. Fixed by switching to a coroutine that `await get_tree().process_frame`s in
+     a loop instead — a genuine frame-boundary yield.
+  3. Even with that fix in both `LayersPanel._deferred_refresh` and
+     `editor_shell._deferred_refresh_layers`, the drag *still* never started — temporary `DebugLog`
+     tracing at the row's own press/release/first-motion and at `_get_drag_data`/`_can_drop_data`/
+     `_drop_data` showed a press logged and then total silence. Root cause: a *third*, independent
+     refresh path nobody had touched — `editor_shell._on_layer_shape_select`/
+     `_on_group_select_requested`/`_on_layer_select` all call `_selection.clear()` synchronously
+     mid-press, which emits `SelectionModel.changed`, routed by `_on_selection_changed` to
+     `_queue_layers_refresh()` — a *plain one-shot `call_deferred`* that never checked mouse-button
+     state at all, rebuilding on the very next frame regardless of hold. Fixed by giving its flush
+     (`_flush_layers_refresh`) the same `await get_tree().process_frame` wait as the other two paths.
 - **`editor_shell` handlers that only ever called `_doc.emit_changed()` (redraw) without also
   calling `_mark_dirty()` (schedule the debounced disk write) silently didn't persist across a
   session** if that was the last edit before quit — a real bug first found in
