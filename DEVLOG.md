@@ -5,6 +5,34 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-04 (9) — Fix Face-mode bucket-fill scanning every edge in the document, unscoped
+
+**Bug**: in Face mode, clicking a spot that looked empty (e.g. background around a nested
+unfilled outline like a nostril inside a nose outline) could silently bucket-fill a completely
+different loop and add it as a new face — landing on `ctx.active_layer` regardless of which
+layer actually owned the enclosing edges. Root cause: `TopologyOps.enclosing_loop` (the geometric
+core of `EditTool._try_fill`) built its planar half-edge graph from `doc.edges.ids()` — *every*
+edge in the whole document, with no layer-visibility/lock, per-shape-hidden, or Group-lock
+filtering at all. Every other hit-test (`Picker.nearest_edge`/`topmost_face`) already skips
+hidden/locked layers, per-shape `hidden`, and locked-Group members; `enclosing_loop` was the one
+geometry query that didn't, so a click could find a loop belonging to a hidden/locked layer or an
+unrelated shape elsewhere on the infinite canvas whose bbox happened to contain that point.
+
+**Fix**: `enclosing_loop` now applies the exact same three candidate filters as
+`Picker.nearest_edge` per edge before adding its darts — `doc.layers.is_visible`/`is_locked`,
+`edge.hidden`, and `edge.group_id != -1 and doc.groups.is_locked(...)`. `fill_enclosed_loop`/
+`_try_fill`'s fill-preview ghost (`CanvasView.set_fill_preview`) inherits the same scoping for
+free since they all route through `enclosing_loop`. Two new regression tests
+(`test_enclosing_loop_ignores_hidden_layer`/`_locked_layer`) in `topology_ops_test.gd`.
+
+Note: a click landing between two *same-layer, both-visible* nested outlines (e.g. an unfilled
+outline "inside" another unfilled outline on the same layer, like the nose/nostril case above if
+both are on the same visible layer) still bucket-fills the outer loop whole — the face model has
+no hole support (see CLAUDE.md Domain model), so this part is a known, accepted limitation, not
+covered by this fix.
+
+---
+
 ## 2026-08-04 (8) — Edges only render in Edge/Curve mode now; decimal grid no longer persists across restarts
 
 **Edge visibility is now tool-mode-gated, mirroring how vertex handles already worked.** Edges used

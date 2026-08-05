@@ -740,7 +740,12 @@ static func dissolve_vertex(doc: AssetDocument, vid: int) -> void:
 ## vertex-id loop (empty if `p` isn't enclosed by any cycle). Pure planar face-finding over the
 ## shared-vertex graph: builds directed half-edges (darts), walks each face orbit by turning as far
 ## clockwise as possible at every vertex, and keeps the smallest-area loop whose polygon contains p.
-## The geometric heart of Face-mode bucket-fill — no UI, fully testable.
+## The geometric heart of Face-mode bucket-fill — no UI, fully testable. Candidate edges are scoped
+## exactly like Picker.nearest_edge (visible+unlocked layer, not per-shape hidden, not in a locked
+## Group) — without this, a click could bucket-fill a loop from a hidden/locked layer or an unrelated
+## shape elsewhere in the document that happens to geometrically enclose `p`, landing the new face on
+## `ctx.active_layer` regardless of which layer actually owns that loop (a real bug: an empty-looking
+## click filling in a completely unrelated shape).
 static func enclosing_loop(doc: AssetDocument, p: Vector2) -> PackedInt32Array:
 	# 1. Darts: each non-degenerate edge -> two directed half-edges at indices 2k / 2k+1, so the
 	#    reverse of dart d is d ^ 1.
@@ -749,6 +754,12 @@ static func enclosing_loop(doc: AssetDocument, p: Vector2) -> PackedInt32Array:
 	for eid in doc.edges.ids():
 		var e := doc.edges.get_edge(eid)
 		if e.a == e.b:
+			continue
+		if not doc.layers.is_visible(e.layer) or doc.layers.is_locked(e.layer):
+			continue
+		if e.hidden:
+			continue
+		if e.group_id != -1 and doc.groups.is_locked(e.group_id):
 			continue
 		tail.append(e.a)
 		head.append(e.b)

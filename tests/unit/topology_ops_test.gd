@@ -873,6 +873,26 @@ func test_enclosing_loop_picks_minimal_of_two_adjacent() -> void:
 	assert_eq(s, PackedInt32Array([a, b, e, f]))
 
 
+func test_enclosing_loop_ignores_hidden_layer() -> void:
+	# A square on a hidden layer must not be found, even if it geometrically encloses p -- matches
+	# Picker.nearest_edge's own layer-visibility scoping (regression: bucket-fill used to scan every
+	# edge in the document unscoped, so a click over a hidden layer's leftover shape would silently
+	# fill it and add the new face onto ctx.active_layer instead).
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	_square_edges_only(doc, layer, Vector2i(0, 0), 4)
+	doc.layers.set_visible(layer, false)
+	assert_empty(TopologyOps.enclosing_loop(doc, Vector2(2, 2)))
+
+
+func test_enclosing_loop_ignores_locked_layer() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	_square_edges_only(doc, layer, Vector2i(0, 0), 4)
+	doc.layers.set_locked(layer, true)
+	assert_empty(TopologyOps.enclosing_loop(doc, Vector2(2, 2)))
+
+
 func test_fill_enclosed_loop_creates_face_and_dedups() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
