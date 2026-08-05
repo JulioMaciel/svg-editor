@@ -31,6 +31,9 @@ const COLOR_SELECT_BOX_BORDER := Color("8ab4f8")
 const COLOR_PEN_PREVIEW := Color("8ab4f8")
 const COLOR_MIRROR_AXIS := Color("9a6f92", 0.85)  # muted magenta symmetry-axis guide — desaturated so the art wins
 const COLOR_TILE_GRID := Color("6f9a7e")  # muted green tile-boundary guide — desaturated so the art wins
+const COLOR_ALIGN_GUIDE := Color("ff2d78")  # vivid pink/magenta smart-align guide (Figma-style) —
+# distinct from every existing hue, full-ish opacity so it reads as an active/temporary signal,
+# unlike the deliberately desaturated passive guides above (mirror-axis, tile-grid).
 ## Single source of truth for "handle yellow" — curve and gradient handles are two independent draw
 ## functions, but both read this so they land on one meaning (one hue, one meaning).
 const COLOR_HANDLE := Color("ffe066")

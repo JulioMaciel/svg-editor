@@ -524,6 +524,21 @@ array for per-shape z-order, see Standing decisions "Per-shape z-order" — an o
   on shows that geometry in its normal color again (and makes it draggable). `ShortcutActions
   .VIEW_TOGGLE_DECIMAL_GRID` has no default key (Alt+Wheel is the real gesture), same "mouse-only"
   convention as several other toolbar buttons.
+- **Smart alignment guides (Figma-style) — while dragging in Vertex/Edge/Face/Shape mode (any mode
+  that reaches `EditTool`'s shared `MOVE` state — Curve mode's bend-handle drag doesn't), a moved
+  vertex set magnet-snaps onto another existing vertex's x/y within `CanvasView.ALIGN_TOL`, with a
+  dashed guide line + highlight on every candidate lying on the matched line, not just the
+  nearest.** `EditTool._apply_alignment` finds one best x-match and one best y-match across every
+  (dragged vertex × candidate) pair so a multi-vertex drag (an edge's two endpoints, a face/shape's
+  whole loop) snaps as one rigid translation, not per-vertex independently. Candidate scope reuses
+  the Layers-panel edit-focus concept (`CanvasView.is_in_edit_scope`) with one carve-out: an empty
+  Layers-panel focus falls back to just `ctx.active_layer` (`CanvasView.has_edit_focus()` +
+  `EditTool._vertex_on_layer`) rather than `is_in_edit_scope`'s usual "empty = whole document" —
+  narrower than every other caller, scoped only to this feature. Skipped entirely whenever
+  `ctx.mirror_region` is valid — Mirror's own `clamp_delta_to_master` clamp keeps sole authority
+  over the delta rather than fighting an independent magnet. Off-grid/fractional snap targets are
+  allowed even with the decimal grid off (a deliberate, visible, user-directed action). No View
+  Options toggle — always-on while dragging, matching Figma. See DEVLOG 2026-08-05.
 - **Paint = vector fill, not raster.** Paint tool recolors face's fill or edge's stroke from current color. No bitmap layers / brush engine.
 - **Export target = stronghold's assets folder** (configurable via `export/target_dir`, default `stronghold/assets`). Godot auto-imports `.svg` → `CompressedTexture2D`. Editor never builds stronghold.
 - **Reference image = embedded tracing guide, never exported.** `AssetDocument.reference` (pasted via Ctrl+V) is an embedded base64 PNG with a *fractional*-cell placement rect (unlike the integer-grid art) — `SvgExporter` only walks faces/edges so it's excluded by construction.

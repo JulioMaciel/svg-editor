@@ -28,6 +28,7 @@ const GRADIENT_STOP_MARKER_RADIUS := 7.0  # diamond stop pins — bigger + shape
 const PICK_TOL := 9.0
 const GRADIENT_PICK_TOL := 14.0  # bigger than PICK_TOL — gradient handles/stops are otherwise fiddly to land a click on
 const MIDDLE_CLICK_MOVE_TOL := 4.0  # px moved during a middle-button press before it counts as a pan drag, not a click
+const ALIGN_TOL := 8.0  # screen px within which a dragged vertex's x/y magnet-snaps to a candidate's
 const HOVER_EDGE_WIDTH := 6.0  # floor for a hovered edge's on-screen width — markedly thicker than its own stroke width
 const TILING_GHOST_ALPHA := 0.28  # opacity of the 8 wrapped tile copies in seamless-tiling preview
 const MIRROR_SLAVE_DIM := 0.45  # alpha multiplier for Mirror mode's read-only regenerated half
@@ -118,6 +119,15 @@ var _handle_edge_id := -1
 # Gradient handle overlay: the one face (if any) whose gradient axis handles are shown/grabbable
 # right now — set by the Paint tool while hovering/dragging a gradient-filled face.
 var _gradient_handle_face_id := -1
+
+# Alignment guide overlay: Figma-style smart snap guides drawn while EditTool drags a vertex/edge/
+# face/shape selection (Vertex/Edge/Face/Shape modes only — Curve mode's bend-handle drag never sets
+# this). x and y matches are independent: a drag can match only x, only y, both, or neither.
+var _align_has_x := false
+var _align_x := 0.0
+var _align_has_y := false
+var _align_y := 0.0
+var _align_highlight: Array[int] = []
 
 # View Options panel prefs (user display toggles, independent of tool/mode; persisted via Settings
 # in editor_shell — CanvasView itself never touches Settings, same convention as _tile_grid_on).
@@ -356,6 +366,16 @@ func world_pick_tol() -> float:
 	if unit <= 0.0:
 		return 0.0
 	return PICK_TOL / unit
+
+
+## ALIGN_TOL (screen px) converted to fractional grid cells at the current zoom — the on/off
+## threshold for EditTool's smart-align magnet snap and its "which candidates lie on the matched
+## guide" highlight query alike.
+func world_align_tol() -> float:
+	var unit := _base_cell_px * _zoom
+	if unit <= 0.0:
+		return 0.0
+	return ALIGN_TOL / unit
 
 
 ## Hit-tests the entity under the last cursor position (vertex > edge > face). Tools call this on
@@ -658,6 +678,51 @@ func clear_gradient_handles() -> void:
 ## Test seam: which face (if any) currently has its gradient handles shown.
 func gradient_handle_face_id() -> int:
 	return _gradient_handle_face_id
+
+
+## Figma-style smart-align guide overlay — EditTool feeds this every drag frame with the best x/y
+## snap match (if any) against its candidate scope, plus every candidate vertex id that lies on the
+## matched line(s) (not just the nearest — several can share an x/y).
+func set_alignment_guides(has_x: bool, x: float, has_y: bool, y: float, highlighted: Array[int]) -> void:
+	if has_x == _align_has_x and is_equal_approx(x, _align_x) and has_y == _align_has_y \
+			and is_equal_approx(y, _align_y) and highlighted == _align_highlight:
+		return
+	_align_has_x = has_x
+	_align_x = x
+	_align_has_y = has_y
+	_align_y = y
+	_align_highlight = highlighted
+	queue_redraw()
+
+
+func clear_alignment_guides() -> void:
+	if not _align_has_x and not _align_has_y and _align_highlight.is_empty():
+		return
+	_align_has_x = false
+	_align_has_y = false
+	_align_highlight = []
+	queue_redraw()
+
+
+## Test seams for the alignment-guide overlay.
+func has_alignment_guide_x() -> bool:
+	return _align_has_x
+
+
+func alignment_guide_x() -> float:
+	return _align_x
+
+
+func has_alignment_guide_y() -> bool:
+	return _align_has_y
+
+
+func alignment_guide_y() -> float:
+	return _align_y
+
+
+func alignment_highlight_vertices() -> Array[int]:
+	return _align_highlight
 
 
 ## Whether vertex handles are drawn (hidden in Face mode to reduce clutter).
@@ -1036,6 +1101,7 @@ func _draw() -> void:
 	_draw_reference_handles()
 	_draw_crop_preview()
 	_draw_mirror_region_handles()
+	_draw_alignment_guides()
 
 
 func _draw_grid() -> void:
@@ -1428,6 +1494,14 @@ func is_in_edit_scope(kind: int, id: int) -> bool:
 			return true
 
 
+## Whether the Layers panel currently has anything selected (edit-focus non-empty). is_in_edit_scope
+## has no public way to distinguish "focus is scoping down to specific shapes" from "nothing
+## selected, no restriction" — EditTool's alignment-candidate gathering is the one caller that needs
+## a DIFFERENT fallback (the active layer, not the whole document) specifically when this is false.
+func has_edit_focus() -> bool:
+	return not _edit_focus_vertices.is_empty()
+
+
 func _face_in_selection(f: FaceData, fid: int) -> bool:
 	if _selection.has(SelectionModel.Kind.FACE, fid):
 		return true
@@ -1624,6 +1698,26 @@ func _draw_mirror_region_handles() -> void:
 	var pts: Array[Vector2] = [tl, (tl + tr) * 0.5, tr, (tr + br) * 0.5, br, (br + bl) * 0.5, bl, (bl + tl) * 0.5]
 	for p in pts:
 		draw_rect(Rect2(p - Vector2(5.0, 5.0), Vector2(10.0, 10.0)), ThemeProvider.COLOR_VERTEX_HOVER, true)
+
+
+## Figma-style dashed full-viewport guide line(s) through the matched x/y, plus a highlight ring on
+## every candidate vertex lying on the matched line(s) — drawn last (on top of everything else),
+## matching Figma's own always-on-top guide convention.
+func _draw_alignment_guides() -> void:
+	if not _align_has_x and not _align_has_y:
+		return
+	if _align_has_x:
+		var sx := _world_screen(Vector2(_align_x, 0.0)).x
+		draw_dashed_line(Vector2(sx, 0.0), Vector2(sx, size.y), ThemeProvider.COLOR_ALIGN_GUIDE, 1.0, 4.0)
+	if _align_has_y:
+		var sy := _world_screen(Vector2(0.0, _align_y)).y
+		draw_dashed_line(Vector2(0.0, sy), Vector2(size.x, sy), ThemeProvider.COLOR_ALIGN_GUIDE, 1.0, 4.0)
+	for vid in _align_highlight:
+		if not _doc.vertices.has(vid):
+			continue
+		var p := _world_screen(_doc.vertices.get_pos(vid))
+		draw_circle(p, VERTEX_RADIUS_SELECTED + 3.0, Color(ThemeProvider.COLOR_ALIGN_GUIDE, 0.28))
+		draw_arc(p, VERTEX_RADIUS_SELECTED + 1.0, 0.0, TAU, 28, ThemeProvider.COLOR_ALIGN_GUIDE, 2.0)
 
 
 ## Bold subdivision lines at every _tile_grid_scale cells (skips 0/n -- those already coincide

@@ -23,6 +23,7 @@ var _press_world := Vector2.ZERO  # fractional cursor pos at press time -- only 
 var _change_open := false
 var _move_vertices: Array[int] = []
 var _orig_pos: Dictionary[int, Vector2] = {}
+var _align_candidates: Array[int] = []
 var _handle_edge_id := -1
 var _handle_idx := -1
 
@@ -39,6 +40,7 @@ func deactivate() -> void:
 		ctx.canvas.clear_select_box()
 		ctx.canvas.clear_hover()
 		ctx.canvas.clear_curve_handles()
+		ctx.canvas.clear_alignment_guides()
 	_state = IDLE
 
 
@@ -49,6 +51,7 @@ func cancel() -> bool:
 	if ctx.canvas != null:
 		ctx.canvas.clear_select_box()
 		ctx.canvas.clear_hover()
+		ctx.canvas.clear_alignment_guides()
 	if (_state == MOVE or _state == HANDLE) and _change_open:
 		ctx.end_change()
 	_state = IDLE
@@ -123,6 +126,7 @@ func on_pressed(cell: Vector2i, additive: bool) -> void:
 		_move_vertices = [v]
 		_orig_pos = {v: ctx.doc.vertices.get_pos(v)}
 		_state = MOVE
+		_gather_align_candidates()
 		ctx.emit_live_change()
 		DebugLog.line("[edit] insert v%d on e%d" % [v, id])
 		return
@@ -138,6 +142,7 @@ func on_dragged(cell: Vector2i) -> void:
 		var delta := _drag_delta(cell)
 		if delta == Vector2.ZERO:
 			return
+		delta = _apply_alignment(delta)
 		if not _change_open:
 			ctx.begin_change()
 			_change_open = true
@@ -172,6 +177,75 @@ func _drag_delta(cell: Vector2i) -> Vector2:
 	return Vector2(delta)
 
 
+## Figma-style smart-align magnet: given this frame's raw drag `delta` (already grid/shift/mirror-
+## constrained by _drag_delta), finds the single best x-match and single best y-match across every
+## (dragged vertex x candidate vertex) pair -- not per-vertex independent snapping, so a multi-vertex
+## drag (an edge's two endpoints, a face/shape's whole loop) still moves as one rigid translation. x
+## and y are matched independently: a drag can land on two different candidates' x and y, the same
+## one's, just one axis, or neither. "Best" = smallest on-screen offset, within
+## ctx.canvas.world_align_tol(). Feeds the matched line(s) + every in-scope candidate lying on them
+## (not just the nearest) to the canvas guide overlay on every call, clearing it when nothing
+## qualifies. Skipped entirely while Mirror mode is active -- _drag_delta already clamped `delta` to
+## TopologyOps.clamp_delta_to_master (integer-only), and an independent fractional magnet on top of
+## that would fight or silently violate it every frame; Mirror's own clamp keeps sole authority.
+func _apply_alignment(delta: Vector2) -> Vector2:
+	if ctx.canvas == null:
+		return delta
+	if TopologyOps.is_region_valid(ctx.mirror_region):
+		ctx.canvas.clear_alignment_guides()
+		return delta
+	if _align_candidates.is_empty():
+		ctx.canvas.clear_alignment_guides()
+		return delta
+	var tol := ctx.canvas.world_align_tol()
+	if tol <= 0.0:
+		ctx.canvas.clear_alignment_guides()
+		return delta
+
+	var best_dx := INF
+	var offset_x := 0.0
+	var target_x := 0.0
+	var best_dy := INF
+	var offset_y := 0.0
+	var target_y := 0.0
+	for vid in _move_vertices:
+		var orig: Vector2 = _orig_pos[vid]
+		var live_x := orig.x + delta.x
+		var live_y := orig.y + delta.y
+		for cid in _align_candidates:
+			var cp := ctx.doc.vertices.get_pos(cid)
+			var dx := absf(live_x - cp.x)
+			if dx <= tol and dx < best_dx:
+				best_dx = dx
+				offset_x = cp.x - live_x
+				target_x = cp.x
+			var dy := absf(live_y - cp.y)
+			if dy <= tol and dy < best_dy:
+				best_dy = dy
+				offset_y = cp.y - live_y
+				target_y = cp.y
+
+	var has_x := best_dx < INF
+	var has_y := best_dy < INF
+	if not has_x and not has_y:
+		ctx.canvas.clear_alignment_guides()
+		return delta
+
+	var snapped := delta
+	if has_x:
+		snapped.x += offset_x
+	if has_y:
+		snapped.y += offset_y
+
+	var highlighted: Array[int] = []
+	for cid in _align_candidates:
+		var cp := ctx.doc.vertices.get_pos(cid)
+		if (has_x and absf(cp.x - target_x) <= tol) or (has_y and absf(cp.y - target_y) <= tol):
+			highlighted.append(cid)
+	ctx.canvas.set_alignment_guides(has_x, target_x, has_y, target_y, highlighted)
+	return snapped
+
+
 ## Where a Vertex-mode press-on-edge / Edge-mode right-click-insert actually places the new vertex:
 ## the raw integer `cell` normally, or the live cursor position snapped to the nearest 0.1 when the
 ## decimal sub-grid is on (ctx.decimal_grid) -- same "read cursor_world() instead of the pre-rounded
@@ -196,6 +270,8 @@ func on_released(_cell: Vector2i) -> void:
 	if _state == MOVE or _state == HANDLE:
 		if _change_open:
 			ctx.end_change()
+		if ctx.canvas != null:
+			ctx.canvas.clear_alignment_guides()
 	elif _state == BOX:
 		# Face mode, a plain click (no drag) on empty enclosed space fills that loop instead of
 		# box-selecting; otherwise apply the box.
@@ -414,6 +490,53 @@ func _begin_move_from_selection() -> void:
 		_move_vertices.append(id)
 		_orig_pos[id] = ctx.doc.vertices.get_pos(id)
 	_state = MOVE if not _move_vertices.is_empty() else IDLE
+	if _state == MOVE:
+		_gather_align_candidates()
+
+
+## Candidate vertices this MOVE gesture's alignment snapping can match against: every vertex NOT in
+## this drag's own _move_vertices, scoped like _box_vertices (mirror-slave excluded, then
+## CanvasView.is_in_edit_scope) -- EXCEPT when the Layers panel has no selection (has_edit_focus() is
+## false): is_in_edit_scope's normal "empty focus = everywhere in scope" would make alignment snap
+## against the WHOLE document, which this feature deliberately narrows to just the active layer
+## instead (_vertex_on_layer) -- a one-off deviation from every other is_in_edit_scope caller's
+## semantics, scoped only to this feature. Snapshotted once at MOVE-gesture start, mirroring
+## _move_vertices/_orig_pos's own snapshot convention.
+func _gather_align_candidates() -> void:
+	_align_candidates.clear()
+	if ctx.canvas == null:
+		return
+	var moving: Dictionary[int, bool] = {}
+	for vid in _move_vertices:
+		moving[vid] = true
+	var use_focus := ctx.canvas.has_edit_focus()
+	for vid in ctx.doc.vertices.ids():
+		if moving.has(vid):
+			continue
+		if TopologyOps.is_region_valid(ctx.mirror_region) and TopologyOps.is_slave_vertex(ctx.doc, vid, true, ctx.mirror_region):
+			continue
+		if use_focus:
+			if not ctx.canvas.is_in_edit_scope(SelectionModel.Kind.VERTEX, vid):
+				continue
+		elif not _vertex_on_layer(vid, ctx.active_layer):
+			continue
+		_align_candidates.append(vid)
+
+
+## Whether vertex `vid` belongs to layer `layer_id` -- VertexStore carries no layer field itself, so
+## this is inferred transitively via any edge or face using it that IS layer-tagged. A vertex
+## touching neither (a fully isolated point, if one ever exists) belongs to no layer and is never a
+## candidate under the active-layer fallback.
+func _vertex_on_layer(vid: int, layer_id: int) -> bool:
+	for eid in ctx.doc.edges.using_vertex(vid):
+		var e := ctx.doc.edges.get_edge(eid)
+		if e != null and e.layer == layer_id:
+			return true
+	for fid in ctx.doc.faces.using_vertex(vid):
+		var f := ctx.doc.faces.get_face(fid)
+		if f != null and f.layer == layer_id:
+			return true
+	return false
 
 
 ## Box-select is mode-aware (mirrors click-select): each mode boxes only its own kind, so an Edge-mode

@@ -5,6 +5,45 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-05 — Figma-style smart alignment guides while dragging (Vertex/Edge/Face/Shape modes)
+
+`EditTool`'s single shared drag path (`_begin_move_from_selection`/`_drag_delta`/`MOVE` state —
+Vertex, Edge, Face, and Shape modes all go through it) now magnet-snaps onto existing geometry:
+while dragging, if the moved vertex set's live x or y comes within `CanvasView.ALIGN_TOL` (8px,
+`world_align_tol()`) of some other vertex's x/y, the drag snaps exactly onto it, a dashed guide
+line is drawn through the matched coordinate (`CanvasView._draw_alignment_guides`,
+`ThemeProvider.COLOR_ALIGN_GUIDE`), and every candidate vertex lying on that line is highlighted —
+not just the nearest one. A multi-vertex drag (an edge's two endpoints, a face/shape's whole loop)
+snaps as one rigid translation: `EditTool._apply_alignment` finds the single best x-match and
+single best y-match across every (dragged vertex × candidate) pair, not per-vertex independently.
+
+**Candidate scope reuses the Layers-panel edit-focus concept** (`CanvasView.is_in_edit_scope`) with
+one deliberate carve-out: `is_in_edit_scope`'s normal "empty focus = everywhere in scope" would
+make alignment snap against the whole document with nothing selected in the Layers panel, so a new
+`CanvasView.has_edit_focus()` lets `EditTool._gather_align_candidates` fall back to just
+`ctx.active_layer` instead (`_vertex_on_layer`, inferred transitively via any owning edge/face,
+since `VertexStore` itself carries no layer field) — narrower than every other `is_in_edit_scope`
+caller, scoped only to this feature.
+
+**Mirror mode wins outright**: `_apply_alignment` is skipped entirely whenever `ctx.mirror_region`
+is valid — `_drag_delta` already clamps the delta to `TopologyOps.clamp_delta_to_master`
+(integer-only), and an independent fractional magnet on top would fight or silently violate that
+clamp every frame. Curve mode's bend-handle drag (`HANDLE` state) was never touched — it moves a
+curve offset, not a vertex, and `_apply_alignment` is only called from the `MOVE` branch.
+
+Off-grid/fractional snap targets are allowed even with the decimal grid off (a deliberate, visible,
+user-directed magnet action, unlike incidental off-grid drift) — this is exactly where the feature
+is most useful. No new View Options toggle — always-on while dragging, matching Figma's own lack of
+one.
+
+One pre-existing test (`test_decimal_grid_drag_snaps_to_tenth`) had to move off a shape corner onto
+a standalone vertex: a rectangle's own untouched side always shares a column/row with the dragged
+side's unchanged axis, which is now a legitimate (and exact, diff-zero) alignment candidate that
+silently absorbed the test's small deliberate drag — not a bug, just the new feature doing exactly
+what it's supposed to once there's any other geometry around to align against.
+
+---
+
 ## 2026-08-04 (9) — Fix Face-mode bucket-fill scanning every edge in the document, unscoped
 
 **Bug**: in Face mode, clicking a spot that looked empty (e.g. background around a nested

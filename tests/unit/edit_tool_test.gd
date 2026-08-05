@@ -752,9 +752,12 @@ func test_decimal_grid_drag_snaps_to_tenth() -> void:
 	var canvas: CanvasView = s["canvas"]
 	var ctx: ToolContext = s["ctx"]
 	ctx.decimal_grid = true
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED, Color.BLACK, 2)
-	var corner := Vector2i(4, 4)  # loop[0] of the square
-	var v0 := int(doc.faces.get_face(fid).loop[0])
+	# A standalone vertex, not a shape corner -- a shape's own OTHER corners would be legitimate
+	# smart-align candidates (adjacent corners share an x or y by construction), which would snap
+	# this small a drag right back onto them and defeat the point of this test (verifying the raw
+	# 0.1 rounding math, untouched by alignment when there's nothing else in the document to match).
+	var corner := Vector2i(4, 4)
+	var v0 := doc.vertices.add(Vector2(corner))
 	canvas.set_cursor_for_test(_screen_for(Vector2(corner)))
 	edit.on_pressed(corner, false)
 	canvas.set_cursor_for_test(_screen_for(Vector2(corner) + Vector2(0.34, -0.12)))
@@ -923,3 +926,209 @@ func test_cycle_curve_kind_noop_on_off_grid_edge() -> void:
 	sel.select_only(SelectionModel.Kind.EDGE, eid)
 	edit.cycle_curve_kind()
 	assert_eq(doc.edges.get_edge(eid).curve, EdgeData.CurveKind.STRAIGHT)
+
+
+## --- Figma-style smart alignment guides (_apply_alignment / _gather_align_candidates) -----------
+
+## Magnet snap: a candidate on the active layer (Layers panel focus empty, so the active-layer
+## fallback applies) sits just within ALIGN_TOL of the drag's landing x -- the drag snaps exactly
+## onto it, the guide overlay reports the match, and both clear once the gesture ends.
+func test_drag_snaps_to_candidate_x_and_shows_guide() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	var ctx: ToolContext = s["ctx"]
+	var v := doc.vertices.add(Vector2(4, 4))
+	var c1 := doc.vertices.add(Vector2(9.2, 10))
+	var c2 := doc.vertices.add(Vector2(30, 30))
+	doc.edges.add(c1, c2, ctx.active_layer, Color.BLACK, 1)  # anchors c1 to the active layer
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(4, 4)))
+	edit.on_pressed(Vector2i(4, 4), false)
+	edit.on_dragged(Vector2i(9, 4))  # plain integer drag lands at (9,4) -- 0.2 shy of c1's x
+	assert_true(canvas.has_alignment_guide_x())
+	assert_true(absf(canvas.alignment_guide_x() - 9.2) < 0.0001)  # float32 Vector2.x vs. a float64 literal -- exact eq is unreliable
+	assert_true(absf(doc.vertices.get_pos(v).x - 9.2) < 0.0001)  # snapped past the integer grid onto c1
+	edit.on_released(Vector2i(9, 4))
+	assert_false(canvas.has_alignment_guide_x())  # guide clears once the gesture ends
+
+
+## Edge mode drags both endpoints as one rigid translation -- only one endpoint is near a candidate,
+## but the snap offset applies uniformly to both, not just the matched one.
+func test_edge_drag_snaps_both_endpoints_as_one_rigid_translation() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	var ctx: ToolContext = s["ctx"]
+	edit.set_mode(EditTool.Mode.EDGE)
+	# A standalone edge, not a shape's boundary -- a face's own OTHER corners would be legitimate
+	# (and here, exact-diff-zero) alignment candidates of their own, since a rectangle's untouched
+	# side always shares a column/row with the dragged side's unchanged axis, which would win out
+	# over the deliberately-placed candidate below and defeat the point of this test.
+	var a := doc.vertices.add(Vector2(4, 4))
+	var b := doc.vertices.add(Vector2(12, 4))
+	doc.edges.add(a, b, ctx.active_layer, Color.BLACK, 2)
+	var mid := Vector2i(8, 4)  # chord midpoint
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(mid))
+	var c1 := doc.vertices.add(Vector2(4.2, -50.0))  # near a's natural post-drag x (4)
+	var c2 := doc.vertices.add(Vector2(500, 500))
+	doc.edges.add(c1, c2, ctx.active_layer, Color.BLACK, 1)
+	edit.on_pressed(mid, false)
+	edit.on_dragged(Vector2i(8, 1))  # both endpoints would naturally land at y=1, a.x=4, b.x=12
+	edit.on_released(Vector2i(8, 1))
+	assert_true(absf(doc.vertices.get_pos(a).x - 4.2) < 0.0001)
+	assert_true(absf(doc.vertices.get_pos(b).x - 12.2) < 0.0001)  # same +0.2 offset, not independently snapped
+	assert_eq(doc.vertices.get_pos(a).y, 1.0)
+	assert_eq(doc.vertices.get_pos(b).y, 1.0)
+
+
+## Several existing vertices sharing the matched x all light up, not just the nearest one.
+func test_align_highlights_every_candidate_on_matched_line() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	var ctx: ToolContext = s["ctx"]
+	doc.vertices.add(Vector2(4, 4))
+	var c1 := doc.vertices.add(Vector2(9, 2))
+	var c2 := doc.vertices.add(Vector2(9, 20))
+	var c3 := doc.vertices.add(Vector2(30, 30))
+	doc.edges.add(c1, c3, ctx.active_layer, Color.BLACK, 1)
+	doc.edges.add(c2, c3, ctx.active_layer, Color.BLACK, 1)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(4, 4)))
+	edit.on_pressed(Vector2i(4, 4), false)
+	edit.on_dragged(Vector2i(9, 4))  # lands exactly on x=9, shared by c1 and c2
+	var hl: Array[int] = canvas.alignment_highlight_vertices()
+	assert_has_all(hl, [c1, c2])
+	edit.on_released(Vector2i(9, 4))
+
+
+## A shape dragged alone in an otherwise-empty document never shows a guide -- its own vertices
+## (e.g. two same-x corners of a square) must be excluded from their own candidate set, or a rigid
+## translation would falsely "match" itself every frame.
+func test_align_excludes_dragged_vertices_from_their_own_candidate_set() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	edit.set_mode(EditTool.Mode.SHAPE)
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED, Color.BLACK, 2)
+	var corner := Vector2i(4, 4)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(corner))
+	edit.on_pressed(corner, false)
+	edit.on_dragged(Vector2i(10, 10))
+	assert_false(canvas.has_alignment_guide_x())
+	assert_false(canvas.has_alignment_guide_y())
+	edit.on_released(Vector2i(10, 10))
+
+
+## Empty Layers-panel focus falls back to active-layer scoping (not the whole document) -- a
+## same-x candidate anchored to a DIFFERENT layer must not trigger a snap even though it'd match
+## exactly.
+func test_align_fallback_excludes_candidate_on_other_layer() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	var other_layer := doc.layers.add("other")
+	var v := doc.vertices.add(Vector2(4, 4))
+	var c1 := doc.vertices.add(Vector2(9, 10))
+	var c2 := doc.vertices.add(Vector2(30, 30))
+	doc.edges.add(c1, c2, other_layer, Color.BLACK, 1)  # candidate lives on a DIFFERENT layer
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(4, 4)))
+	edit.on_pressed(Vector2i(4, 4), false)
+	edit.on_dragged(Vector2i(9, 4))  # would land exactly on c1's x if it counted
+	assert_false(canvas.has_alignment_guide_x())
+	assert_eq(doc.vertices.get_pos(v), Vector2(9, 4))  # plain unsnapped grid move
+	edit.on_released(Vector2i(9, 4))
+
+
+## A non-empty Layers-panel focus restricts candidates to the focused scope, overriding the
+## active-layer fallback entirely -- a same-x, same-layer vertex OUTSIDE the focused shape must
+## still be excluded, while one inside it counts.
+func test_align_focus_restricts_candidates_to_focused_scope() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	var layer := doc.layers.order()[0]
+	var v_drag := doc.vertices.add(Vector2(4, 4))
+	var v_anchor := doc.vertices.add(Vector2(9.2, 10))  # in-focus candidate
+	doc.edges.add(v_drag, v_anchor, layer, Color.BLACK, 1)
+	var v_other := doc.vertices.add(Vector2(9.2, 20))  # same x, NOT focused
+	var v_other2 := doc.vertices.add(Vector2(50, 50))
+	doc.edges.add(v_other, v_other2, layer, Color.BLACK, 1)
+	canvas.set_edit_focus([v_drag, v_anchor])  # as if only this shape's row were selected in Layers panel
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(4, 4)))
+	edit.on_pressed(Vector2i(4, 4), false)
+	edit.on_dragged(Vector2i(9, 4))
+	var hl: Array[int] = canvas.alignment_highlight_vertices()
+	assert_has(hl, v_anchor)
+	assert_false(hl.has(v_other))
+	edit.on_released(Vector2i(9, 4))
+
+
+## Esc mid-drag clears the guide overlay too, not just a plain release.
+func test_align_guide_clears_on_cancel() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	var ctx: ToolContext = s["ctx"]
+	var v := doc.vertices.add(Vector2(4, 4))
+	var c1 := doc.vertices.add(Vector2(9, 10))
+	var c2 := doc.vertices.add(Vector2(30, 30))
+	doc.edges.add(c1, c2, ctx.active_layer, Color.BLACK, 1)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(4, 4)))
+	edit.on_pressed(Vector2i(4, 4), false)
+	edit.on_dragged(Vector2i(9, 4))
+	assert_true(canvas.has_alignment_guide_x())
+	edit.cancel()
+	assert_false(canvas.has_alignment_guide_x())
+
+
+## Mirror mode keeps sole authority over the drag delta -- alignment is skipped outright while
+## ctx.mirror_region is valid, even with an otherwise-perfect candidate match.
+func test_align_skipped_when_mirror_region_active() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	var ctx: ToolContext = s["ctx"]
+	ctx.mirror_region = Rect2i(0, 0, 32, 32)
+	doc.vertices.add(Vector2(4, 4))
+	var c1 := doc.vertices.add(Vector2(9, 10))
+	var c2 := doc.vertices.add(Vector2(11, 30))
+	doc.edges.add(c1, c2, ctx.active_layer, Color.BLACK, 1)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(4, 4)))
+	edit.on_pressed(Vector2i(4, 4), false)
+	edit.on_dragged(Vector2i(9, 4))  # would land exactly on c1's x (9) if alignment ran
+	assert_false(canvas.has_alignment_guide_x())
+	assert_false(canvas.has_alignment_guide_y())
+	edit.on_released(Vector2i(9, 4))
+
+
+## Curve mode's HANDLE-state drag (bending a curve) never touches alignment -- sanity check the
+## MOVE-only call site doesn't leak into the handle-drag path even with a coincidental x match.
+func test_curve_mode_handle_drag_never_shows_alignment_guide() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	var canvas: CanvasView = s["canvas"]
+	edit.set_mode(EditTool.Mode.CURVE)
+	var v1 := doc.vertices.add(Vector2i(4, 4))
+	var v2 := doc.vertices.add(Vector2i(12, 4))
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 2)
+	var mid := Vector2i(8, 4)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(mid))
+	edit.on_hover(mid)
+	sel.select_only(SelectionModel.Kind.EDGE, eid)
+	edit.cycle_curve_kind()  # STRAIGHT -> QUAD
+	edit.on_hover(mid)
+	edit.on_pressed(mid, false)  # grabs the QUAD handle (HANDLE state, not MOVE)
+	edit.on_dragged(Vector2i(8, 1))
+	assert_false(canvas.has_alignment_guide_x())
+	assert_false(canvas.has_alignment_guide_y())
+	edit.on_released(Vector2i(8, 1))
