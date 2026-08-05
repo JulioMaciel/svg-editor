@@ -111,6 +111,52 @@ func test_cancelled_restores_pre_edit_snapshot() -> void:
 	assert_eq(e.cap, StrokeRibbon.Cap.ROUND)
 
 
+func test_sync_active_from_selection_highlights_edges_own_style() -> void:
+	var s := _make()
+	var doc: AssetDocument = s["doc"]
+	var eid: int = s["eid"]
+	var ctl: BorderStylesController = s["ctl"]
+	var panel: BordersPanel = ctl._panel
+	var id := ctl.library.add("Fence", Color.RED, 2)
+	doc.edges.get_edge(eid).style = id
+	ctl.sync_active_from_selection([], [eid])
+	assert_eq(panel._active_id, id)
+
+
+func test_sync_active_from_selection_falls_back_to_none_for_unlinked_edge() -> void:
+	var s := _make()
+	var eid: int = s["eid"]
+	var ctl: BorderStylesController = s["ctl"]
+	var panel: BordersPanel = ctl._panel
+	ctl.sync_active_from_selection([], [eid])
+	assert_eq(panel._active_id, -1)
+
+
+func test_sync_active_from_selection_falls_back_to_none_when_mixed() -> void:
+	var s := _make()
+	var doc: AssetDocument = s["doc"]
+	var eid: int = s["eid"]
+	var ctl: BorderStylesController = s["ctl"]
+	var panel: BordersPanel = ctl._panel
+	var id_a := ctl.library.add("Fence", Color.RED, 2)
+	var id_b := ctl.library.add("Wall", Color.GREEN, 4)
+	var eid_b := doc.edges.add(doc.vertices.add(Vector2i(0, 4)), doc.vertices.add(Vector2i(4, 4)), doc.layers.order()[0], Color.BLACK, 1)
+	doc.edges.get_edge(eid).style = id_a
+	doc.edges.get_edge(eid_b).style = id_b
+	ctl.sync_active_from_selection([], [eid, eid_b])
+	assert_eq(panel._active_id, -1)
+
+
+func test_sync_active_from_selection_empty_selection_restores_active_style() -> void:
+	var s := _make()
+	var ctl: BorderStylesController = s["ctl"]
+	var panel: BordersPanel = ctl._panel
+	var id := ctl.library.add("Fence", Color.RED, 2)
+	ctl.set_active_style(id)
+	ctl.sync_active_from_selection([], [])
+	assert_eq(panel._active_id, id)
+
+
 func test_set_active_style_seeds_ctx_border_extras() -> void:
 	var s := _make()
 	var ctx: ToolContext = s["ctx"]

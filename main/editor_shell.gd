@@ -459,7 +459,7 @@ func _build_ui() -> void:
 
 ## The SVG drawing workspace: Assets browser | tool column (paint swatch + Gradient Linear/Radial
 ## live there now, see ToolBar) | canvas | right dock of collapsible sections (Layers /
-## Reference — see DockSection) | Textures column (Textures panel + Borders, stacked) | Preview
+## Outline — see DockSection) | Textures column (Textures panel + Reference image, stacked) | Preview
 ## column. Textures/Preview keep dedicated columns for width, but each is itself a DockSection so a
 ## click minimizes the whole column to its header strip.
 func _build_draw_view() -> HBoxContainer:
@@ -535,13 +535,16 @@ func _build_draw_view() -> HBoxContainer:
 	_layers = LayersPanel.new()
 	_layers.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right_vb.add_child(DockSection.new("Layers", _layers, true, true))
-	_reference = ReferencePanel.new()
-	right_vb.add_child(DockSection.new("Reference image", _reference, false))
+	_borders = BordersPanel.new()
+	# settings_slug "borders" kept explicit so the persisted expanded/collapsed state survives the
+	# title's "Outline" rename below (DockSection derives the key from the title otherwise).
+	var borders_section := DockSection.new("Outline", _borders, false, false, "borders")
+	_borders.active_name_changed.connect(borders_section.set_subtitle)
+	right_vb.add_child(borders_section)
 
 	# Textures keeps its own dock column (it wants the width for thumbnails), but is a DockSection
-	# so the whole column minimizes to its header strip when collapsed. Borders lives at the bottom
-	# of this same column now (moved off the right dock) — its section shows the active style name
-	# via DockSection.set_subtitle, wired to BordersPanel.active_name_changed right below.
+	# so the whole column minimizes to its header strip when collapsed. Reference image lives at the
+	# bottom of this same column now (swapped with Outline, moved off the right dock).
 	_textures_col = _build_dock_column(160)  # floor only — width otherwise auto-fits content
 	view.add_child(_textures_col)
 	var textures_vb := VBoxContainer.new()
@@ -549,10 +552,8 @@ func _build_draw_view() -> HBoxContainer:
 	_textures = TexturePanel.new()
 	_textures.embedded = true
 	textures_vb.add_child(DockSection.new("Textures", _textures, true, true, "textures_column"))
-	_borders = BordersPanel.new()
-	var borders_section := DockSection.new("Borders", _borders, false)
-	_borders.active_name_changed.connect(borders_section.set_subtitle)
-	textures_vb.add_child(borders_section)
+	_reference = ReferencePanel.new()
+	textures_vb.add_child(DockSection.new("Reference image", _reference, false))
 
 	_preview_col = _build_dock_column(160)  # floor only — width otherwise auto-fits content
 	view.add_child(_preview_col)
@@ -1582,6 +1583,7 @@ func _on_selection_changed() -> void:
 	_refresh_flip_shape_enabled()
 	_refresh_mirror_curve_enabled()
 	_refresh_make_shape_enabled()
+	_border_ctl.sync_active_from_selection(_selection.of_kind(SelectionModel.Kind.FACE), _selection.of_kind(SelectionModel.Kind.EDGE))
 	_queue_layers_refresh()
 
 

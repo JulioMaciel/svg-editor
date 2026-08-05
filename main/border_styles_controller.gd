@@ -93,6 +93,33 @@ func set_active_style(id: int) -> void:
 	Settings.set_int(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_BORDER_STYLE, id)
 
 
+## Highlights whichever style the current canvas selection (faces expanded to their boundary
+## edges) actually uses, without touching the active-for-new-shapes style in ToolContext/Settings —
+## purely a dock-highlight sync. A uniform style across the whole selection highlights that style's
+## row; an empty selection falls back to showing the real active style again; a mixed selection (or
+## any unlinked member) falls back to the "None" row, same as a single unlinked edge would.
+func sync_active_from_selection(face_ids: Array[int], edge_ids: Array[int]) -> void:
+	if face_ids.is_empty() and edge_ids.is_empty():
+		_panel.set_active(_ctx.border_style)
+		return
+	var style_id := -2  # sentinel: not yet seen
+	for eid in edge_ids:
+		style_id = _combine_style(style_id, _ctx.doc.edges.get_edge(eid).style)
+	for fid in face_ids:
+		var boundary := TopologyOps.boundary_edge_ids(_ctx.doc, fid)
+		var face_style := -1
+		if not boundary.is_empty():
+			face_style = _ctx.doc.edges.get_edge(boundary[0]).style
+		style_id = _combine_style(style_id, face_style)
+	_panel.set_active(style_id if style_id != -2 else -1)
+
+
+func _combine_style(acc: int, style: int) -> int:
+	if acc == -2:
+		return style
+	return acc if acc == style else -1
+
+
 ## Opens the style editor popup for `id`, anchored at `at` — snapshots the original so Esc can
 ## roll back, then every preview tick re-resolves the style onto every edge linking to it (live,
 ## no document undo). Also the middle-click-a-styled-edge entry point (see the shell's router).

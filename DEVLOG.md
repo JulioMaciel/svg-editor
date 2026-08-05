@@ -5,6 +5,28 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-05 (3) — Outline dock: renamed from "Borders", swapped column with Reference image, selection sync
+
+Three small UX fixes to the Borders dock (`BordersPanel`, code identifiers unchanged): its
+`DockSection` title is now "Outline" instead of "Borders" (`main/editor_shell.gd` — kept an
+explicit `settings_slug := "borders"` so the persisted expand/collapse state doesn't reset on the
+title rename); it swapped physical column with Reference image — Outline now lives at the bottom
+of the Layers column (`right_vb`), Reference image moved to the bottom of the Textures column
+(`textures_vb`), reversing their prior positions.
+
+Also: the dock now tracks the canvas selection instead of only reflecting whichever style was last
+clicked/applied. `BorderStylesController.sync_active_from_selection(face_ids, edge_ids)` (new) —
+called from `editor_shell._on_selection_changed` — resolves each selected edge's own `style` and
+each selected face's boundary style (first boundary edge's `style`, via
+`TopologyOps.boundary_edge_ids`), and highlights that row via `BordersPanel.set_active` if every
+selected member agrees; mixed styles or an unlinked member falls back to the "None" row, and an
+empty selection falls back to the real active-for-new-shapes style again. Deliberately just a dock
+highlight sync — unlike a row click (`_on_style_selected`), it never touches `ToolContext
+.border_style`/Settings/the document, so merely selecting existing geometry can't reassign what
+new shapes get stamped with. New tests in `border_styles_controller_test.gd`.
+
+---
+
 ## 2026-08-05 (2) — Alignment guides: per-axis color split, same-shape vs. a different shape
 
 Follow-up to the smart alignment guides below: the vertical (x-match) and horizontal (y-match)
