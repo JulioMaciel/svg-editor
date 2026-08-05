@@ -471,6 +471,58 @@ func test_set_shape_hidden_edge_chain_hides_every_segment() -> void:
 		assert_true(doc.edges.get_edge(eid).hidden)
 
 
+func test_set_shape_outline_hidden_face_cascades_to_boundary_edges_only() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLACK, 2)
+	var boundary := TopologyOps.boundary_edge_ids(doc, fid)
+	TopologyOps.set_shape_outline_hidden(doc, SelectionModel.Kind.FACE, fid, true)
+	assert_false(doc.faces.get_face(fid).hidden)  # fill stays visible
+	for eid in boundary:
+		assert_true(doc.edges.get_edge(eid).outline_hidden)
+		assert_false(doc.edges.get_edge(eid).hidden)  # edge itself stays pickable/undrawn only via the new flag
+	TopologyOps.set_shape_outline_hidden(doc, SelectionModel.Kind.FACE, fid, false)
+	for eid in boundary:
+		assert_false(doc.edges.get_edge(eid).outline_hidden)
+
+
+func test_set_shape_outline_hidden_edge_chain_hides_every_segment() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(2, 0), Vector2i(2, 2)], layer, Color.GREEN, 1)
+	var shape := TopologyOps.layer_shapes(doc, layer)[0]
+	TopologyOps.set_shape_outline_hidden(doc, shape["kind"], shape["seed_id"], true)
+	for eid in shape["edge_ids"]:
+		assert_true(doc.edges.get_edge(eid).outline_hidden)
+
+
+func test_shape_outline_info_reports_resolved_stroke() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLUE, 3)
+	var boundary := TopologyOps.boundary_edge_ids(doc, fid)
+	var info := TopologyOps.shape_outline_info(doc, boundary)
+	assert_true(info["has_outline"])
+	assert_false(info["hidden"])
+	assert_eq(info["color"], Color.BLUE)
+	assert_eq(info["width"], 3)
+	doc.edges.set_outline_hidden(boundary[0], true)
+	assert_true(TopologyOps.shape_outline_info(doc, boundary)["hidden"])
+
+
+func test_shape_outline_info_reports_no_outline_when_transparent() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.TRANSPARENT, 1)
+	var boundary := TopologyOps.boundary_edge_ids(doc, fid)
+	assert_false(TopologyOps.shape_outline_info(doc, boundary)["has_outline"])
+
+
+func test_shape_outline_info_empty_edge_ids_reports_no_outline() -> void:
+	var doc := AssetDocument.new()
+	assert_false(TopologyOps.shape_outline_info(doc, [])["has_outline"])
+
+
 func test_set_shape_name_face_and_edge() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]

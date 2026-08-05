@@ -7,7 +7,12 @@ extends RefCounted
 
 signal changed
 
-const FORMAT_VERSION := 32  # 32: GroupData gained `locked` -- a Group row can now be locked, same
+const FORMAT_VERSION := 33  # 33: EdgeData gained `outline_hidden` -- the Layers panel's shape rows
+# got a second, narrower per-shape draw toggle next to the existing eye (TopologyOps
+# .set_shape_outline_hidden): hides just the boundary/chain edges' stroke, keeping the face's fill
+# (and picking) untouched, unlike the existing hide which suppresses the whole shape. An old file
+# has no "outline_hidden" key on any edge, falls back to false/outline-visible, no migration code
+# needed. 32: GroupData gained `locked` -- a Group row can now be locked, same
 # gating Picker already gives a locked layer (see CLAUDE.md "Line groups"); an old file has no
 # "locked" key on any group, falls back to false/unlocked, no migration code needed. 31: FaceData gained `group_id` too -- Groups now accept FACE members
 # (shapes) alongside EDGE members (lines), mixed freely, same field/idiom as EdgeData's own

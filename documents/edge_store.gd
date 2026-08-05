@@ -96,6 +96,12 @@ func set_hidden(id: int, hidden: bool) -> void:
 		e.hidden = hidden
 
 
+func set_outline_hidden(id: int, hidden: bool) -> void:
+	var e := get_edge(id)
+	if e != null:
+		e.outline_hidden = hidden
+
+
 func set_name(id: int, new_name: String) -> void:
 	var e := get_edge(id)
 	if e != null:

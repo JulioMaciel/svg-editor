@@ -56,7 +56,6 @@ var _hover_preview_v: Dictionary[int, bool] = {}
 var _hover_preview_e: Dictionary[int, bool] = {}
 var _hover_preview_f: Dictionary[int, bool] = {}
 var _show_vertices := true
-var _show_edges := true  # tool-driven: only Edge/Curve mode shows edges, every other mode/tool hides them
 var _tiling_preview := false  # draw 8 faint wrapped copies of the art around the tile (seam check)
 
 # Mirror-mode region (drawn as a guide rectangle + midline when live Mirror mode is active).
@@ -760,14 +759,6 @@ func set_show_vertices(show_handles: bool) -> void:
 	queue_redraw()
 
 
-## Whether edge strokes are drawn (Edge/Curve mode only — every other mode/tool hides them).
-func set_show_edges(show: bool) -> void:
-	if show == _show_edges:
-		return
-	_show_edges = show
-	queue_redraw()
-
-
 ## View Options panel prefs — user display toggles, independent of the active tool/mode.
 func set_pref_grid(on: bool) -> void:
 	if on == _pref_grid:
@@ -831,11 +822,12 @@ func vertices_visible() -> bool:
 	return _show_vertices and _pref_vertices
 
 
-## Same AND-gate idiom as vertices_visible(): _show_edges (tool-driven, Edge/Curve mode only) with
-## the user's View Options "Edges" pref (can only suppress further, never force edges on outside
-## Edge/Curve mode).
+## Edge strokes are the outline of the final asset (not a pure editing affordance like vertex
+## handles) — always drawn regardless of tool/mode, gated only by the user's manual View Options
+## "Edges" pref. Reverses the old tool-driven Edge/Curve-mode-only gate, which hid an applied
+## outline style's actual stroke in every other mode (Face/Shape mode included) — see CLAUDE.md.
 func edges_visible() -> bool:
-	return _show_edges and _pref_edges
+	return _pref_edges
 
 
 ## Seamless-tiling preview: draws 8 faint copies of the art wrapped around the tile (offset by the
@@ -1383,7 +1375,7 @@ func _draw_edges() -> void:
 		var layer_opacity := _doc.layers.get_opacity(layer_id)
 		for eid in _doc.edges.ids_in_layer(layer_id):
 			var e := _doc.edges.get_edge(eid)
-			if e.hidden:
+			if e.hidden or e.outline_hidden:
 				continue
 			var a := _world_screen(_doc.vertices.get_pos(e.a))
 			var b := _world_screen(_doc.vertices.get_pos(e.b))

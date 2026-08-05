@@ -31,6 +31,21 @@ func test_from_json_defaults_style_to_unlinked() -> void:
 	assert_eq(e.style, -1)
 
 
+func test_outline_hidden_defaults_false_and_is_omitted_from_json() -> void:
+	var e := EdgeData.new(1, 2, 0, Color.RED, 1)
+	assert_false(e.outline_hidden)
+	assert_false(e.to_json().has("outline_hidden"))
+
+
+func test_outline_hidden_round_trips() -> void:
+	var e := EdgeData.new(1, 2, 0, Color.RED, 1)
+	e.outline_hidden = true
+	var d := e.to_json()
+	assert_eq(d["outline_hidden"], true)
+	var e2 := EdgeData.from_json(d)
+	assert_true(e2.outline_hidden)
+
+
 func test_mirror_of_defaults_to_unlinked_and_is_omitted_from_json() -> void:
 	var e := EdgeData.new(1, 2, 0, Color.RED, 1)
 	assert_eq(e.mirror_of, -1)

@@ -71,6 +71,10 @@ signal panel_selection_changed(shapes: Array[Dictionary])
 signal shape_hover_requested(kind: int, seed_id: int)
 signal shape_hover_cleared
 signal shape_visibility_set(kind: int, seed_id: int, visible: bool)
+## The per-shape outline-swatch toggle (between name and eye, see _ShapeRow) -- hides just the
+## boundary/chain edges' stroke, keeping the fill/shape itself visible. Only ever fired for a shape
+## that actually has an outline (TopologyOps.shape_outline_info's has_outline).
+signal shape_outline_visibility_set(kind: int, seed_id: int, visible: bool)
 signal shape_rename_requested(kind: int, seed_id: int, new_name: String)
 signal shape_reorder_requested(layer_id: int, kind: int, seed_id: int, target_kind: int, target_seed_id: int, before: bool)
 signal shape_whole_edit_requested(kind: int, seed_id: int, at: Vector2)
@@ -312,9 +316,11 @@ func _make_shape_row(layer_id: int, shape: Dictionary, index: int, indent: float
 		custom_name = e.name
 		hidden = e.hidden
 		fallback_name = "Line %d" % index
+	var outline_info := TopologyOps.shape_outline_info(_doc, shape["edge_ids"])
 	var row := _ShapeRow.new()
 	row.setup(layer_id, kind, seed_id, custom_name if not custom_name.is_empty() else fallback_name, hidden,
-		_shape_selected(layer_id, shape, sel_faces, sel_edges, sel_verts))
+		_shape_selected(layer_id, shape, sel_faces, sel_edges, sel_verts),
+		outline_info["has_outline"], outline_info["hidden"], outline_info["color"], outline_info["width"])
 	row.set_indent(indent)
 	row.set_is_last(is_last)
 	if member_of_group_id != -1:
@@ -324,6 +330,7 @@ func _make_shape_row(layer_id: int, shape: Dictionary, index: int, indent: float
 	row.hover_entered.connect(func() -> void: shape_hover_requested.emit(kind, seed_id))
 	row.hover_exited.connect(func() -> void: shape_hover_cleared.emit())
 	row.toggled_visible.connect(func(on: bool) -> void: shape_visibility_set.emit(kind, seed_id, on))
+	row.toggled_outline_visible.connect(func(on: bool) -> void: shape_outline_visibility_set.emit(kind, seed_id, on))
 	row.rename_committed.connect(func(t: String) -> void: shape_rename_requested.emit(kind, seed_id, t))
 	row.reorder_drop.connect(_on_shape_row_drop)
 	row.multi_toggle_requested.connect(func() -> void: _on_shape_multi_toggle(layer_id, kind, seed_id))
@@ -920,6 +927,9 @@ class _ShapeRow extends PanelRow:
 	signal hover_entered
 	signal hover_exited
 	signal toggled_visible(on: bool)
+	## The outline-swatch button (between the name and the eye) was pressed -- only ever emitted when
+	## `_has_outline` is true, see `_outline_rect`.
+	signal toggled_outline_visible(on: bool)
 	signal context_requested(screen_pos: Vector2)
 	signal multi_toggle_requested
 	## Middle-click on a line (EDGE-kind) row -- LayersPanel routes this to the whole-line raw-stroke
@@ -937,6 +947,8 @@ class _ShapeRow extends PanelRow:
 	signal group_member_drop_requested(kind: int, seed_id: int)
 
 	const EYE_W := 16.0
+	const OUTLINE_W := 16.0  # outline-swatch toggle button, sits just left of the eye
+	const OUTLINE_GAP := 4.0
 	const NAME_X := 40.0
 	const _TREE_GUIDE_X0 := 12.0  # guide-line X for an indent-0 (top-level) row; a Group member's own indent shifts it right by exactly its indent, see _draw_tree_guide
 	enum { DROP_NONE, DROP_BEFORE, DROP_AFTER }
@@ -945,6 +957,10 @@ class _ShapeRow extends PanelRow:
 	var kind := -1
 	var seed_id := -1
 	var _visible_on := true
+	var _has_outline := false
+	var _outline_on := true
+	var _outline_color := Color.WHITE
+	var _outline_width := 1
 	var _drag_marker := DROP_NONE
 	var _indent := 0.0
 	var _is_last := true
@@ -956,14 +972,21 @@ class _ShapeRow extends PanelRow:
 	## `selected` drives the base PanelRow "active" bg highlight -- true if this shape mirrors the
 	## canvas SelectionModel (owns a currently-selected element) OR is part of the Layers panel's own
 	## persistent multi-select (LayersPanel._selected_shape_keys) -- see CLAUDE.md "Layers panel
-	## drives handle visibility, not selection".
-	func setup(p_layer_id: int, p_kind: int, p_seed_id: int, p_name: String, hidden: bool, selected: bool = false) -> void:
+	## drives handle visibility, not selection". `has_outline`/`outline_hidden`/`outline_color`/
+	## `outline_width` (see TopologyOps.shape_outline_info) drive the outline-swatch toggle button --
+	## `has_outline` false (no real stroke to show) leaves that whole column blank and inert.
+	func setup(p_layer_id: int, p_kind: int, p_seed_id: int, p_name: String, hidden: bool, selected: bool = false,
+			has_outline: bool = false, outline_hidden: bool = false, outline_color: Color = Color.WHITE, outline_width: int = 1) -> void:
 		layer_id = p_layer_id
 		kind = p_kind
 		seed_id = p_seed_id
 		_name = p_name
 		_visible_on = not hidden
 		_is_active = selected
+		_has_outline = has_outline
+		_outline_on = not outline_hidden
+		_outline_color = outline_color
+		_outline_width = outline_width
 
 
 	## Extra indent (px) for a row nested one level deeper than usual (a Group's member lines).
@@ -987,6 +1010,16 @@ class _ShapeRow extends PanelRow:
 	## Right-aligned, same X regardless of tree depth -- only the name/chevron column indents.
 	func _eye_x() -> float:
 		return size.x - TRASH_MARGIN - EYE_W
+
+
+	## Sits in the gap between the name and the eye -- reserved via _right_reserved_w() below so the
+	## name's own ellipsis math never overlaps it.
+	func _outline_x() -> float:
+		return _eye_x() - OUTLINE_GAP - OUTLINE_W
+
+
+	func _right_reserved_w() -> float:
+		return OUTLINE_W + OUTLINE_GAP
 
 
 	func _name_x() -> float:
@@ -1015,6 +1048,7 @@ class _ShapeRow extends PanelRow:
 
 	func _draw_content(mid_y: float) -> void:
 		_draw_tree_guide(mid_y)
+		_draw_outline_toggle(Vector2(_outline_x() + OUTLINE_W * 0.5, mid_y), 6.0)
 		_draw_eye(Vector2(_eye_x() + EYE_W * 0.5, mid_y), 6.0)
 		if _drag_marker != DROP_NONE:
 			var y := 0.0 if _drag_marker == DROP_BEFORE else size.y - 2.0
@@ -1051,6 +1085,24 @@ class _ShapeRow extends PanelRow:
 			draw_line(c + Vector2(-r, 0.0), c + Vector2(r, 0.0), col, 1.4)
 
 
+	## A short line sample at the shape's own resolved stroke color/width -- same "swatch shows the
+	## real render" idiom as OutlinePanel's own style-row previews. Dims (not hides) when toggled off,
+	## same treatment _draw_eye gives its "off" state, so the button still shows what it WOULD look
+	## like if re-enabled. Blank -- no glyph, no hit target -- when the shape has no outline to toggle
+	## (see `_has_outline`, TopologyOps.shape_outline_info).
+	func _draw_outline_toggle(c: Vector2, r: float) -> void:
+		if not _has_outline:
+			return
+		var col := _outline_color
+		if not _outline_on:
+			col = Color(col.r, col.g, col.b, col.a * 0.35)
+		draw_line(c + Vector2(-r, 0.0), c + Vector2(r, 0.0), col, clampf(float(_outline_width), 1.0, 3.0))
+
+
+	func _outline_rect() -> Rect2:
+		return Rect2(_outline_x(), 0.0, OUTLINE_W, size.y)
+
+
 	func _eye_rect() -> Rect2:
 		return Rect2(_eye_x(), 0.0, EYE_W, size.y)
 
@@ -1071,6 +1123,11 @@ class _ShapeRow extends PanelRow:
 			toggled_visible.emit(_visible_on)
 			queue_redraw()
 			return true
+		if _has_outline and _outline_rect().has_point(mb.position):
+			_outline_on = not _outline_on
+			toggled_outline_visible.emit(_outline_on)
+			queue_redraw()
+			return true
 		if mb.ctrl_pressed or mb.shift_pressed:
 			multi_toggle_requested.emit()
 			return true
@@ -1088,9 +1145,9 @@ class _ShapeRow extends PanelRow:
 
 
 	func _get_drag_data(at_position: Vector2) -> Variant:
-		if at_position.x < _name_x() or _eye_rect().has_point(at_position):
-			DebugLog.line("[layers] drag_data refused (eye/left-of-name) kind=%d seed=%d" % [kind, seed_id])
-			return null  # dragging from the eye glyph shouldn't start a reorder
+		if at_position.x < _name_x() or _eye_rect().has_point(at_position) or (_has_outline and _outline_rect().has_point(at_position)):
+			DebugLog.line("[layers] drag_data refused (eye/outline/left-of-name) kind=%d seed=%d" % [kind, seed_id])
+			return null  # dragging from the eye/outline glyph shouldn't start a reorder
 		var preview := Label.new()
 		preview.text = _name
 		preview.add_theme_color_override("font_color", ThemeProvider.COLOR_TEXT_BRIGHT)

@@ -42,6 +42,16 @@ func test_add_forwards_outline_extras() -> void:
 	assert_eq(e.line_gap, 3.0)
 
 
+func test_set_outline_hidden() -> void:
+	var s := EdgeStore.new()
+	var e := s.add(1, 2, 0, Color.RED, 1)
+	assert_false(s.get_edge(e).outline_hidden)
+	s.set_outline_hidden(e, true)
+	assert_true(s.get_edge(e).outline_hidden)
+	s.set_outline_hidden(e, false)
+	assert_false(s.get_edge(e).outline_hidden)
+
+
 func test_set_layer_reassigns() -> void:
 	var s := EdgeStore.new()
 	var e := s.add(1, 2, 0, Color.RED, 1)

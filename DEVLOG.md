@@ -5,6 +5,43 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-05 (6) — Per-shape outline toggle in the Layers panel
+
+New button on each shape row, between the name and the eye: a small swatch at the shape's own
+resolved outline color/width, click to hide just the outline (stroke) while the fill/shape stays
+visible — click again to unhide. Blank/inert if the shape has no real outline to begin with.
+
+`EdgeData.outline_hidden` (new, EDGE-only field — `FaceData`/`EdgeData.hidden` untouched, so fill
+and outline visibility are now independent), `EdgeStore.set_outline_hidden`,
+`TopologyOps.set_shape_outline_hidden`/`shape_outline_info` (cascade + row-info resolve, mirroring
+`set_shape_hidden`'s existing shape-unit cascade), `CanvasView._draw_edges` skips a stroke when
+`outline_hidden` (Picker untouched — stays fully grabbable, unlike the whole-shape hide). Button
+lives in `_ShapeRow`'s existing dead space via `_right_reserved_w()` (same reservation idiom
+`_Row`'s eye+lock pair already uses). `AssetDocument.FORMAT_VERSION` bumped to 33. See CLAUDE.md
+"Per-shape outline toggle".
+
+---
+
+## 2026-08-05 (5) — Edge strokes always visible: fixes "applying an outline style looks like a no-op"
+
+Bug report: clicking an outline style with a face/shape selected didn't seem to apply, and
+selecting a no-outline shape didn't highlight "None" in the dock either. Root cause wasn't the
+apply/sync logic (both traced and unit-tested correct) — `CanvasView._draw_edges()` only rendered
+at all in Edge or Curve mode (`_show_edges`, added 2026-08-04 (8)), so a style landing on a face's
+boundary edges from Face/Shape mode — exactly where the Outline dock's "click to apply to
+selection" flow is normally driven from — was invisible on canvas even though `DebugLog` confirmed
+it applied (`[outline] applied style #1 to selection (1 faces, 18 edges)`).
+
+Conceptual fix, not a tweak: an edge's stroke/width/dash/curve fields ARE the asset's outline —
+what `SvgExporter` actually writes — not a pure editing affordance like a vertex handle (which has
+no exported analog). `_show_edges`/`set_show_edges()` removed outright; `edges_visible()` now
+just returns `_pref_edges` (the manual View Options toggle) — edges/outlines render in every tool
+mode unconditionally. `vertices_visible()`'s tool-driven gate (Vertex mode only) is untouched —
+vertex handles have no rendered counterpart in the exported art, so hiding them elsewhere is still
+correct. See CLAUDE.md's `CanvasView` bullet.
+
+---
+
 ## 2026-08-05 (4) — Border styles renamed to Outline styles, code-wide
 
 Follow-up to the Outline dock rename above: the whole feature (not just the dock title) is now

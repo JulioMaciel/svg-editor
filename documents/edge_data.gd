@@ -33,6 +33,7 @@ var cp1: Vector2 = Vector2.ZERO
 var cp2: Vector2 = Vector2.ZERO
 var mirror_of: int = -1  # Mirror mode: master edge id this is a live slave copy of, or -1
 var hidden: bool = false  # Layers panel shape-row eye toggle -- editor-only (canvas draw + picking), still exports/bakes
+var outline_hidden: bool = false  # Layers panel shape-row outline toggle -- editor-only canvas DRAW hide of just this edge's stroke (picking untouched, fill/shape stays visible), still exports/bakes
 var name: String = ""  # Layers panel shape-row custom name (standalone-line shapes only); "" falls back to "Shape N"
 var group_id: int = -1  # Layers panel Group this standalone-line edge belongs to, or -1 (ungrouped) -- see GroupStore
 
@@ -113,6 +114,8 @@ func to_json() -> Dictionary:
 		d["mirror_of"] = mirror_of
 	if hidden:
 		d["hidden"] = true
+	if outline_hidden:
+		d["outline_hidden"] = true
 	if not name.is_empty():
 		d["name"] = name
 	if group_id != -1:
@@ -144,6 +147,7 @@ static func from_json(d: Dictionary) -> EdgeData:
 	e.cp2 = Vector2(float(cp2_arr[0]), float(cp2_arr[1]))
 	e.mirror_of = int(d.get("mirror_of", -1))
 	e.hidden = bool(d.get("hidden", false))
+	e.outline_hidden = bool(d.get("outline_hidden", false))
 	e.name = String(d.get("name", ""))
 	e.group_id = int(d.get("group_id", -1))
 	return e

@@ -438,6 +438,7 @@ func _build_ui() -> void:
 	_layers.shape_hover_requested.connect(_on_layer_shape_hover)
 	_layers.shape_hover_cleared.connect(_on_layer_shape_hover_cleared)
 	_layers.shape_visibility_set.connect(_on_shape_visibility_set)
+	_layers.shape_outline_visibility_set.connect(_on_shape_outline_visibility_set)
 	_layers.shape_rename_requested.connect(_on_shape_rename_requested)
 	_layers.shape_reorder_requested.connect(_on_shape_reorder_requested)
 	_layers.shape_whole_edit_requested.connect(_on_shape_whole_edit_requested)
@@ -2193,11 +2194,6 @@ func _refresh_tool_ui() -> void:
 	# Line, Reference) just clutters the canvas with them.
 	var show_vertices := _tools.active_id() == ToolController.Id.EDIT and _tools.edit_mode() == EditTool.Mode.VERTEX
 	_canvas.set_show_vertices(show_vertices)
-	# Edges only make sense as a topology-editing affordance in the two modes that actually work with
-	# the edge body/curve itself; every other mode/tool (Vertex, Face, Shape, Add, Paint/Gradient,
-	# Line, Reference, ...) hides them to reduce clutter, same idiom as show_vertices above.
-	var show_edges := _tools.active_id() == ToolController.Id.EDIT and (_tools.edit_mode() == EditTool.Mode.EDGE or _tools.edit_mode() == EditTool.Mode.CURVE)
-	_canvas.set_show_edges(show_edges)
 	_canvas.clear_hover()
 	# Switching tools deactivates the old one, which exits any in-progress crop (ReferenceTool
 	# .deactivate() -> _exit_crop()) -- keep the panel's Move/Crop toggles in sync either way.
@@ -2380,6 +2376,15 @@ func _on_layer_shape_hover_cleared() -> void:
 ## Shape row eye toggle — editor-only draw/pick hide, live like layer visibility (no undo step).
 func _on_shape_visibility_set(kind: int, seed_id: int, visible: bool) -> void:
 	TopologyOps.set_shape_hidden(_doc, kind, seed_id, not visible)
+	_doc.emit_changed()
+	_mark_dirty()
+
+
+## Shape row outline-swatch toggle — editor-only canvas DRAW hide of just the stroke, fill/shape
+## stays visible and pickable either way (see TopologyOps.set_shape_outline_hidden). No undo step,
+## same as the eye toggle above.
+func _on_shape_outline_visibility_set(kind: int, seed_id: int, visible: bool) -> void:
+	TopologyOps.set_shape_outline_hidden(_doc, kind, seed_id, not visible)
 	_doc.emit_changed()
 	_mark_dirty()
 

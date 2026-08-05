@@ -1379,6 +1379,32 @@ static func set_shape_hidden(doc: AssetDocument, kind: int, seed_id: int, hidden
 			doc.edges.set_hidden(eid, hidden)
 
 
+## Sets a Layers-panel shape row's outline-hidden flag -- an editor-only canvas DRAW toggle (see
+## EdgeData.outline_hidden) distinct from set_shape_hidden above: only suppresses the boundary/chain
+## edges' stroke rendering, never the face's own fill, and doesn't touch FaceData/EdgeData.hidden
+## (picking is untouched either way, unlike the whole-shape hide). Cascades over the same edge set
+## set_shape_hidden does (a FACE-kind row's boundary edges, or an EDGE-kind row's standalone chain).
+static func set_shape_outline_hidden(doc: AssetDocument, kind: int, seed_id: int, hidden: bool) -> void:
+	var edge_ids := boundary_edge_ids(doc, seed_id) if kind == SelectionModel.Kind.FACE else _shape_edge_ids(doc, seed_id)
+	for eid in edge_ids:
+		doc.edges.set_outline_hidden(eid, hidden)
+
+
+## Resolves a shape's outline for the Layers panel's per-shape outline-toggle row: whether it has
+## any real stroke to show (transparent or zero-width reads as "no outline", same convention
+## OutlineApplySession's "None" uses), its current outline_hidden state, and a representative
+## color/width to draw as the row's swatch -- the shape's first boundary/chain edge, same
+## first-edge-is-representative simplification OutlineStylesController.sync_active_from_selection
+## already uses for its own dock highlight.
+static func shape_outline_info(doc: AssetDocument, edge_ids: Array) -> Dictionary:
+	if edge_ids.is_empty():
+		return {"has_outline": false, "hidden": false, "color": Color.WHITE, "width": 1}
+	var e := doc.edges.get_edge(int(edge_ids[0]))
+	if e == null:
+		return {"has_outline": false, "hidden": false, "color": Color.WHITE, "width": 1}
+	return {"has_outline": e.stroke.a > 0.0 and e.width > 0, "hidden": e.outline_hidden, "color": e.stroke, "width": e.width}
+
+
 ## Renames a Layers-panel shape row -- stored on the seed face (FACE-kind) or seed edge
 ## (EDGE-kind); an empty chain has no separate name concept beyond its seed edge's.
 static func set_shape_name(doc: AssetDocument, kind: int, seed_id: int, new_name: String) -> void:

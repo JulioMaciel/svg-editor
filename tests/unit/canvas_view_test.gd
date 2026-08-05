@@ -590,21 +590,18 @@ func test_vertices_visible_is_and_gated() -> void:
 	assert_false(c.vertices_visible())
 
 
-## Same AND-gate idiom as vertices_visible() (test above), but edges default the OTHER way: the
-## View Options pref defaults ON (matching DEFAULT_VIEW_SHOW_EDGES), and it's the tool-driven
-## show_edges that narrows it down to Edge/Curve mode only (see editor_shell._refresh_tool_ui).
-func test_edges_visible_is_and_gated() -> void:
+## Edges are the asset's actual outline, not a pure editing affordance like vertex handles — unlike
+## vertices_visible()'s AND-gate, edges_visible() has no tool-driven half: it's on regardless of
+## mode, only the manual View Options "Edges" pref can hide it.
+func test_edges_visible_follows_pref_only() -> void:
 	var c := CanvasView.new()
 	_mount(c)
 	c.set_document(AssetDocument.new())
-	# Default: both _show_edges and _pref_edges default true, so edges show out of the box.
-	assert_true(c.edges_visible())
-	c.set_show_edges(false)   # e.g. Vertex/Face/Shape mode active
+	assert_true(c.edges_visible())   # default: pref is on
+	c.set_pref_edges(false)
 	assert_false(c.edges_visible())
-	c.set_show_edges(true)    # e.g. Edge/Curve mode active
+	c.set_pref_edges(true)
 	assert_true(c.edges_visible())
-	c.set_pref_edges(false)   # View Options "Edges" toggle can still suppress on top
-	assert_false(c.edges_visible())
 
 
 func test_line_preview_set_and_clear() -> void:
