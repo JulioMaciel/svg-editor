@@ -2,8 +2,8 @@ class_name RawStrokeEditSession
 extends RefCounted
 ## Live apply of literal stroke fields (color/width/roughness/bowing/sketch_passes/dash/cap/join/
 ## line_count/line_gap) to one or more standalone-line edges, with commit/cancel -- mirrors
-## BorderApplySession's shape, but writes the values directly onto each target edge instead of
-## resolving a BorderStyleLibrary id, and never touches `style` (stays -1, unlinked). Backs the
+## OutlineApplySession's shape, but writes the values directly onto each target edge instead of
+## resolving a OutlineStyleLibrary id, and never touches `style` (stays -1, unlinked). Backs the
 ## middle-click single-segment editor and the shift+click whole-line editor (LineToolController) --
 ## one edge id or a whole chain's ids both just go through begin(edge_ids).
 

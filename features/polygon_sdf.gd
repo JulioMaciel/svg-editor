@@ -4,7 +4,7 @@ extends RefCounted
 ## negative inside, positive outside, magnitude = distance to the nearest boundary segment. Used to
 ## bake a small control texture GamePreviewRenderer's crisp-edges shader pass samples at runtime
 ## (same "bake at author/export time, thin generic shader at runtime" split every other
-## GLSL-backed feature here uses — TextureRecipe/BorderStyle/ShaderCodegen). Reuses Godot's own
+## GLSL-backed feature here uses — TextureRecipe/OutlineStyle/ShaderCodegen). Reuses Godot's own
 ## Geometry2D.is_point_in_polygon/get_closest_point_to_segment rather than re-deriving
 ## point-in-polygon/point-to-segment math by hand.
 ##

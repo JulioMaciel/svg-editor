@@ -1916,8 +1916,8 @@ func _draw_sketchy_edge(e: EdgeData, eid: int, a: Vector2, b: Vector2, color: Co
 ## SvgExporter already always emits `stroke-linecap`/`stroke-linejoin` regardless of dash/multi (see
 ## `documents/svg_exporter.gd`), so this brings the live canvas preview in line with what actually
 ## exports. Scoped to non-default values specifically (not "always ribbon") so every edge that's
-## never touched cap/join keeps its exact current look. Borders no longer support texture patterns
-## (removed — see CLAUDE.md "Border styles"); textured faces are unrelated and still use
+## never touched cap/join keeps its exact current look. Outlines no longer support texture patterns
+## (removed — see CLAUDE.md "Outline styles"); textured faces are unrelated and still use
 ## `_texture_library`/`_texture_baker` (see `_draw_face_fill`).
 func _edge_needs_ribbon(e: EdgeData) -> bool:
 	return e.is_dashed() or e.is_multi_line() or e.cap != StrokeRibbon.Cap.ROUND or e.join != StrokeRibbon.Join.ROUND

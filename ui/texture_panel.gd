@@ -232,7 +232,7 @@ func _apply_active_highlight() -> void:
 
 ## One recipe row: a baked-pattern thumbnail (TiledPreviewRect — falls back to a flat marker-color
 ## fill until the first bake lands), and — unless `show_label` is false (Grid modes) — its name and
-## a hover-reveal edit/delete button pair (matching Layers/Files/Borders' hover-trash idiom — F10;
+## a hover-reveal edit/delete button pair (matching Layers/Files/Outline' hover-trash idiom — F10;
 ## always-visible until this pass). Grid-mode rows hide all three (tooltip_text shows the name on
 ## hover instead) and rely on a right-click PopupMenu (Edit/Delete), mirroring PreviewPanel's
 ## right-click settings menu, so the same actions stay reachable in every mode. Owns its own click
@@ -265,7 +265,7 @@ class _Row extends HBoxContainer:
 		if show_label:
 			# Hover feedback only in list mode (rows) — grid-mode tiles keep the plain
 			# modulate-tint-on-active look, a reasonable icon-grid convention. Edit/delete buttons
-			# are hover-reveal here too (F10), matching Layers/Files/Borders instead of always-on.
+			# are hover-reveal here too (F10), matching Layers/Files/Outline instead of always-on.
 			mouse_entered.connect(func() -> void: _hovered = true; _edit_btn.visible = true; _del_btn.visible = true; queue_redraw())
 			mouse_exited.connect(func() -> void: _hovered = false; _edit_btn.visible = false; _del_btn.visible = false; queue_redraw())
 		_thumb = TiledPreviewRect.new(thumb_size)
@@ -302,7 +302,7 @@ class _Row extends HBoxContainer:
 	func set_texture(t: Texture2D) -> void:
 		_thumb.set_texture(t)
 
-	## List mode: accent wash + left stripe (matches PanelRow/BordersPanel). Grid mode: unchanged
+	## List mode: accent wash + left stripe (matches PanelRow/OutlinePanel). Grid mode: unchanged
 	## full-tile `modulate` tint — its tiles have no room for a background wash to read against.
 	func set_row_active(active: bool) -> void:
 		if _show_label:

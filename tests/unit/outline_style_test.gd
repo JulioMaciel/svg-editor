@@ -1,11 +1,11 @@
 extends "res://tests/framework/test_case.gd"
-## BorderStyle: plain fields + JSON round-trip.
+## OutlineStyle: plain fields + JSON round-trip.
 
 
 func test_json_round_trip() -> void:
-	var s := BorderStyle.new(3, "Outline", Color(0.2, 0.2, 0.2, 1.0), 4)
+	var s := OutlineStyle.new(3, "Outline", Color(0.2, 0.2, 0.2, 1.0), 4)
 	var d := s.to_json()
-	var s2 := BorderStyle.from_json(d)
+	var s2 := OutlineStyle.from_json(d)
 	assert_eq(s2.id, 3)
 	assert_eq(s2.name, "Outline")
 	assert_eq(s2.color, Color(0.2, 0.2, 0.2, 1.0))
@@ -13,7 +13,7 @@ func test_json_round_trip() -> void:
 
 
 func test_from_json_defaults_on_missing_fields() -> void:
-	var s := BorderStyle.from_json({})
+	var s := OutlineStyle.from_json({})
 	assert_eq(s.id, 0)
 	assert_eq(s.name, "")
 	assert_eq(s.width, 2)
@@ -32,17 +32,17 @@ func test_from_json_defaults_on_missing_fields() -> void:
 
 
 func test_sketch_fields_round_trip() -> void:
-	var s := BorderStyle.new(3, "Sketchy", Color.BLACK, 2, 0.4, 0.2, 2)
+	var s := OutlineStyle.new(3, "Sketchy", Color.BLACK, 2, 0.4, 0.2, 2)
 	assert_true(s.is_sketchy())
 	var d := s.to_json()
-	var s2 := BorderStyle.from_json(d)
+	var s2 := OutlineStyle.from_json(d)
 	assert_eq(s2.roughness, 0.4)
 	assert_eq(s2.bowing, 0.2)
 	assert_eq(s2.sketch_passes, 2)
 
 
 func test_default_sketch_fields_omitted_from_json() -> void:
-	var s := BorderStyle.new(3, "Outline", Color.BLACK, 2)
+	var s := OutlineStyle.new(3, "Outline", Color.BLACK, 2)
 	var d := s.to_json()
 	assert_false(d.has("roughness"))
 	assert_false(d.has("bowing"))
@@ -56,7 +56,7 @@ func test_default_sketch_fields_omitted_from_json() -> void:
 
 
 func test_dash_cap_join_lines_round_trip() -> void:
-	var s := BorderStyle.new(3, "Fence", Color.BLACK, 2, 0.0, 0.0, 1,
+	var s := OutlineStyle.new(3, "Fence", Color.BLACK, 2, 0.0, 0.0, 1,
 		4.0, 2.0, StrokeRibbon.Cap.SQUARE, StrokeRibbon.Join.MITER, 2, 3.0)
 	assert_true(s.is_dashed())
 	assert_true(s.is_multi_line())
@@ -67,7 +67,7 @@ func test_dash_cap_join_lines_round_trip() -> void:
 	assert_eq(d["join"], StrokeRibbon.Join.MITER)
 	assert_eq(d["line_count"], 2)
 	assert_eq(d["line_gap"], 3.0)
-	var s2 := BorderStyle.from_json(d)
+	var s2 := OutlineStyle.from_json(d)
 	assert_eq(s2.dash_length, 4.0)
 	assert_eq(s2.dash_gap, 2.0)
 	assert_eq(s2.cap, StrokeRibbon.Cap.SQUARE)

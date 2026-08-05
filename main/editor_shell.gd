@@ -96,7 +96,7 @@ var _status: StatusBar
 var _toolbar: ToolBar
 var _filesystem: FileSystemPanel
 var _layers: LayersPanel
-var _borders: BordersPanel
+var _outline_panel: OutlinePanel
 var _textures: TexturePanel
 var _reference: ReferencePanel
 var _preview: PreviewDock
@@ -111,7 +111,7 @@ var _preview_col_btn: Button
 var _preview_renderer: GamePreviewRenderer
 var _preview_crisp := false  # SDF-reconstructed crisp-edges pass toggle, see preview_crisp_cb
 var _tex_ws: TextureWorkspace  # owns the texture library/baker/graph-editing + both recipe docks
-var _border_ctl: BorderStylesController  # owns the border-style library/editing + the Borders dock
+var _outline_ctl: OutlineStylesController  # owns the outline-style library/editing + the Outline dock
 var _line_ctl: LineToolController  # owns the middle-click segment / shift+click whole-line raw-stroke editors
 var _atlas_export: AtlasExportCoordinator  # owns the Atlas Export batch pipeline, run autonomously
 var _color_popup: ColorEditPopup
@@ -128,7 +128,7 @@ var _save_dialog: FileDialog
 var _open_dialog: FileDialog
 
 # Debounced dirty-tracking writer (see Autosaver) for the document — the game-wide libraries'
-# equivalents live inside TextureWorkspace / BorderStylesController.
+# equivalents live inside TextureWorkspace / OutlineStylesController.
 var _doc_saver: Autosaver
 # Second, independently-debounced Autosaver that re-bakes + writes the atlas export (see
 # AtlasExportCoordinator) on every doc edit — replaces the old manual "Export ->" dialog.
@@ -153,7 +153,7 @@ func _ready() -> void:
 	_load_store()
 	_setup_autosave()
 	_setup_textures()
-	_setup_borders()
+	_setup_outline()
 	_setup_atlas_export()
 	_gradient_baker = GradientBaker.new()
 	_setup_preview()
@@ -171,7 +171,7 @@ func _notification(what: int) -> void:
 		_save_window_state()
 		_doc_saver.flush()
 		_tex_ws.flush()
-		_border_ctl.flush()
+		_outline_ctl.flush()
 		# _export_saver is deliberately NOT flushed here -- export is manual-only (status bar click /
 		# Ctrl+E); quitting with a pending export just leaves the atlas stale until next launch's edit
 		# + explicit export. Source data above is already safe on disk either way.
@@ -309,8 +309,8 @@ func _build_ui() -> void:
 
 	_build_dialogs()
 
-	# Shared recolor/gradient-stop popup — border-style editing has its own popup instance inside
-	# BorderStylesController, so no border signals are wired here.
+	# Shared recolor/gradient-stop popup — outline-style editing has its own popup instance inside
+	# OutlineStylesController, so no outline signals are wired here.
 	_color_popup = ColorEditPopup.new()
 	add_child(_color_popup)
 	_color_popup.color_previewed.connect(_on_popup_color_preview)
@@ -535,12 +535,10 @@ func _build_draw_view() -> HBoxContainer:
 	_layers = LayersPanel.new()
 	_layers.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right_vb.add_child(DockSection.new("Layers", _layers, true, true))
-	_borders = BordersPanel.new()
-	# settings_slug "borders" kept explicit so the persisted expanded/collapsed state survives the
-	# title's "Outline" rename below (DockSection derives the key from the title otherwise).
-	var borders_section := DockSection.new("Outline", _borders, false, false, "borders")
-	_borders.active_name_changed.connect(borders_section.set_subtitle)
-	right_vb.add_child(borders_section)
+	_outline_panel = OutlinePanel.new()
+	var outline_section := DockSection.new("Outline", _outline_panel, false)
+	_outline_panel.active_name_changed.connect(outline_section.set_subtitle)
+	right_vb.add_child(outline_section)
 
 	# Textures keeps its own dock column (it wants the width for thumbnails), but is a DockSection
 	# so the whole column minimizes to its header strip when collapsed. Reference image lives at the
@@ -822,7 +820,7 @@ func _setup_tools() -> void:
 	_ctx.model_changed.connect(_after_model_change)
 	_recolor = RecolorSession.new(_ctx)
 	_gradient_edit = GradientEditSession.new(_ctx)
-	_border_ctl.setup(_ctx, _borders, self)
+	_outline_ctl.setup(_ctx, _outline_panel, self)
 	_line_ctl = LineToolController.new()
 	add_child(_line_ctl)
 	_line_ctl.setup(_ctx, self)
@@ -859,7 +857,7 @@ func _on_texture_repaint() -> void:
 
 
 ## TextureWorkspace.recipe_deleted — unlinks any face in the *currently open* document from the
-## deleted recipe (mirrors BorderStylesController's own edge-unlink-on-delete scope; a document
+## deleted recipe (mirrors OutlineStylesController's own edge-unlink-on-delete scope; a document
 ## that isn't open right now just degrades gracefully to flat fill next time it's opened/exported,
 ## same as a dangling/missing link already does).
 func _on_pattern_recipe_deleted(id: int) -> void:
@@ -878,13 +876,13 @@ func _on_pattern_recipe_deleted(id: int) -> void:
 		_mark_dirty()
 
 
-## Creates the BorderStylesController — it loads the (game-wide, not per-document) border style
-## library (seeding one default style) and later (setup) wires the Borders dock + its own style
-## editor popup. See CLAUDE.md "Border styles".
-func _setup_borders() -> void:
-	_border_ctl = BorderStylesController.new(AUTOSAVE_DELAY_SEC)
-	add_child(_border_ctl)
-	_border_ctl.document_dirtied.connect(func() -> void: _mark_dirty())
+## Creates the OutlineStylesController — it loads the (game-wide, not per-document) outline style
+## library (seeding one default style) and later (setup) wires the Outline dock + its own style
+## editor popup. See CLAUDE.md "Outline styles".
+func _setup_outline() -> void:
+	_outline_ctl = OutlineStylesController.new(AUTOSAVE_DELAY_SEC)
+	add_child(_outline_ctl)
+	_outline_ctl.document_dirtied.connect(func() -> void: _mark_dirty())
 
 
 ## Creates the AtlasExportCoordinator — full wiring (the dialog, built by _build_ui) happens later
@@ -1406,14 +1404,14 @@ func _mirror_curve_mode_active() -> bool:
 
 
 ## Make Shape toolbar button/shortcut -- copies the selected vertices (3+) into a brand-new shape
-## on the active layer, using the current paint color and active border style, same as AddShapeTool.
+## on the active layer, using the current paint color and active outline style, same as AddShapeTool.
 ## Selects the new shape afterward (same pattern as _duplicate_selection).
 func _on_make_shape_requested() -> void:
 	var ids := _selection.of_kind(SelectionModel.Kind.VERTEX)
 	if ids.size() < 3:
 		return
 	_ctx.begin_change()
-	var fid := TopologyOps.make_shape_from_vertices(_doc, ids, _active_layer, _ctx.color, _ctx.stroke_color, _ctx.width, _ctx.border_style,
+	var fid := TopologyOps.make_shape_from_vertices(_doc, ids, _active_layer, _ctx.color, _ctx.stroke_color, _ctx.width, _ctx.outline_style,
 		_ctx.roughness, _ctx.bowing, _ctx.sketch_passes, _ctx.dash_length, _ctx.dash_gap, _ctx.cap, _ctx.join, _ctx.line_count, _ctx.line_gap)
 	_ctx.end_change()
 	_select_pasted(TopologyOps.connected_component(_doc, SelectionModel.Kind.FACE, fid))
@@ -1583,7 +1581,7 @@ func _on_selection_changed() -> void:
 	_refresh_flip_shape_enabled()
 	_refresh_mirror_curve_enabled()
 	_refresh_make_shape_enabled()
-	_border_ctl.sync_active_from_selection(_selection.of_kind(SelectionModel.Kind.FACE), _selection.of_kind(SelectionModel.Kind.EDGE))
+	_outline_ctl.sync_active_from_selection(_selection.of_kind(SelectionModel.Kind.FACE), _selection.of_kind(SelectionModel.Kind.EDGE))
 	_queue_layers_refresh()
 
 
@@ -1780,8 +1778,8 @@ func _paint_key(allow_double: bool) -> void:
 
 
 ## Middle-click on the canvas: opens the color popup for whatever's directly under the cursor,
-## anchored at the click. An edge linked to a border style edits that style live (see
-## BorderStylesController.open_editor) -- editing it propagates to every edge sharing the style. An
+## anchored at the click. An edge linked to a outline style edits that style live (see
+## OutlineStylesController.open_editor) -- editing it propagates to every edge sharing the style. An
 ## unlinked standalone-line edge opens the full raw-stroke segment editor (LineToolController) --
 ## Lines only, a shape's own unlinked boundary edge keeps the plain color-only popup below. A
 ## gradient face's body/axis is left alone (its stops are handled by the branch above -- clicking
@@ -1808,8 +1806,8 @@ func _on_canvas_middle_clicked(at: Vector2) -> void:
 		var eid: int = hit["id"]
 		var e := _doc.edges.get_edge(eid)
 		if e != null and e.style != -1:
-			_border_ctl.open_editor(e.style, at)
-			DebugLog.line("[border] edit style #%d (middle-click)" % e.style)
+			_outline_ctl.open_editor(e.style, at)
+			DebugLog.line("[outline] edit style #%d (middle-click)" % e.style)
 			return
 		if e != null and TopologyOps.is_standalone_edge(_doc, eid):
 			_line_ctl.open_segment_editor(eid, at)

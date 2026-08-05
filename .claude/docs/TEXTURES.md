@@ -94,7 +94,7 @@ UI (`ui/`):
   `changed(recipe_id)` for the shell to re-bake/refresh/debounce-autosave.
 - `CanvasView.set_texture_resolver` wires a `TextureLibrary`+`TextureBaker` so a face whose fill
   matches a marker color draws the recipe's baked pattern instead of a flat fill (faces only —
-  edges never resolve texture markers, see `BORDER_STYLES.md`).
+  edges never resolve texture markers, see `OUTLINE_STYLES.md`).
 - `ToolBar`'s paint-color swatch shows a warning-colored outline + tooltip (`set_color_warning`)
   when the current color collides with a registered texture marker.
 
@@ -102,11 +102,11 @@ Coordinator (`main/`):
 - `TextureWorkspace` (`main/`) — texture library + baker + its `Autosaver` + the recipe open in
   the graph editor + wiring/sync of both `TexturePanel` docks; signals `repaint_needed`/
   `open_requested`/`paint_color_selected`. Held by `editor_shell.gd` (downward calls, upward
-  signals, same pattern as `BorderStylesController`).
+  signals, same pattern as `OutlineStylesController`).
 
 ## Related precedent this feature is the precedent for
 
-- `BORDER_STYLES.md` "Border styles" — modeled directly on this feature's game-wide library +
+- `OUTLINE_STYLES.md` "Outline styles" — modeled directly on this feature's game-wide library +
   dock + live-link convention.
 - `ATLAS_EXPORT.md` — bakes into an SDF/color control-texture atlas now, not flat marker-recipe
   pixels (the old `CanvasBaker`, which reused `GamePreviewRenderer`'s offscreen SubViewport/

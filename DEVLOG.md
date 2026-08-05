@@ -5,6 +5,37 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-05 (4) — Border styles renamed to Outline styles, code-wide
+
+Follow-up to the Outline dock rename above: the whole feature (not just the dock title) is now
+named "Outline" consistently, code and data alike. `BorderStyle`/`BorderStyleLibrary`/
+`BorderStyleLibraryIO` → `OutlineStyle`/`OutlineStyleLibrary`/`OutlineStyleLibraryIO`
+(`documents/`); `BorderApplySession` → `OutlineApplySession` (`features/`); `BordersPanel` →
+`OutlinePanel` (`ui/`, file `ui/outline_panel.gd`); `BorderStylesController` →
+`OutlineStylesController` (`main/`). `ColorEditPopup.edit_border()` → `edit_outline()`, its
+`border_committed`/`border_cancelled`/`border_delete_requested` signals → `outline_*`.
+`ToolContext.border_style` → `outline_style`. `SettingsKeys.SECTION_BORDER`/`EDITOR_BORDER_STYLE`/
+`BORDER_LIBRARY_PATH`/`DEFAULT_BORDER_LIBRARY_PATH` → `SECTION_OUTLINE`/`EDITOR_OUTLINE_STYLE`/
+`OUTLINE_LIBRARY_PATH`/`DEFAULT_OUTLINE_LIBRARY_PATH` (section value `"border"` → `"outline"`,
+default filename `border_styles.json` → `outline_styles.json` — the real file at
+`stronghold/assets/textures/` was renamed to match, content untouched). Debug-log tag `[border]` →
+`[outline]`. All matching test files renamed (`border_*_test.gd` → `outline_*_test.gd`) and their
+bodies/test-names updated to match (`test_*_border_extras` → `test_*_outline_extras`, etc). The
+per-feature doc moved from `.claude/docs/BORDER_STYLES.md` to `.claude/docs/OUTLINE_STYLES.md`
+with its own prose updated ("Textured Borders" sub-feature → "Textured Outlines"); cross-references
+in `CLAUDE.md`, `TEXTURES.md`, `ATLAS_EXPORT.md`, `MIRROR_MODE.md`, `HAND_PAINTED_TEXTURES.md`
+updated to match.
+
+Deliberately left alone: genuinely unrelated uses of the English word "border" elsewhere in the
+codebase — Godot `StyleBoxFlat.border_color`/`border_width` panel-outline styling
+(`theme_provider.gd`, `color_bar.gd`), the canvas selection-box outline color
+(`COLOR_SELECT_BOX_BORDER`), atlas edge-extend padding (`atlas_writer.gd`), the OS "borderless
+window" mode (`settings_dialog.gd`), and a couple of generic "two faces share a border edge"
+geometry comments (`topology_ops.gd`, `CLAUDE.md`) where "border" just means "boundary," not this
+feature. `DEVLOG.md`'s own older entries were left untouched (historical record, not live code).
+
+---
+
 ## 2026-08-05 (3) — Outline dock: renamed from "Borders", swapped column with Reference image, selection sync
 
 Three small UX fixes to the Borders dock (`BordersPanel`, code identifiers unchanged): its

@@ -1,5 +1,5 @@
 extends "res://tests/framework/node_test_case.gd"
-## LineTool: click-chain creation of an open polyline (no face), linking the active border style;
+## LineTool: click-chain creation of an open polyline (no face), linking the active outline style;
 ## right-click undoes a point, Esc abandons, Enter/click-on-last-point/deactivate commits.
 
 
@@ -143,14 +143,14 @@ func test_finish_keeps_new_line_in_scope_when_another_shape_focused() -> void:
 
 
 ## New lines always start solid black, 1px, unlinked -- the tool's own fixed default, regardless of
-## whatever the shared paint color / active border style currently is (per-segment/whole-line
+## whatever the shared paint color / active outline style currently is (per-segment/whole-line
 ## styling happens afterward via middle-click/shift+click, not at draw time).
 func test_finish_uses_fixed_black_1px_default_regardless_of_ctx() -> void:
 	var s := _setup()
 	var line: LineTool = s["line"]
 	var doc: AssetDocument = s["doc"]
 	var ctx: ToolContext = s["ctx"]
-	ctx.border_style = 7
+	ctx.outline_style = 7
 	ctx.stroke_color = Color.GREEN
 	ctx.width = 5
 	line.on_pressed(Vector2i(0, 0), false)

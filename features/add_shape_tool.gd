@@ -1,7 +1,7 @@
 class_name AddShapeTool
 extends Tool
 ## Creation tool: a click drops a ready-made shape (square by default; see ShapeTypes for the
-## others) centered on the clicked cell (active layer, current fill; the active border style's
+## others) centered on the clicked cell (active layer, current fill; the active outline style's
 ## color/width for the outline, linked by id), then emits `shape_added` so the shell hands off to
 ## Vertex mode for immediate deforming.
 ## The active shape is chosen via set_shape_type, one call per dedicated Add-shape toolbar button;
@@ -43,7 +43,7 @@ func on_pressed(cell: Vector2i, _additive: bool) -> void:
 	ctx.begin_change()
 	var corners := ShapeTypes.grid_corners(shape_type, ctx.doc.tile_period, cell, _half)
 	var fid := TopologyOps.add_polygon_shape(
-		ctx.doc, corners, ctx.active_layer, ctx.color, ctx.stroke_color, ctx.width, ctx.border_style,
+		ctx.doc, corners, ctx.active_layer, ctx.color, ctx.stroke_color, ctx.width, ctx.outline_style,
 		ctx.roughness, ctx.bowing, ctx.sketch_passes,
 		ctx.dash_length, ctx.dash_gap, ctx.cap, ctx.join, ctx.line_count, ctx.line_gap)
 	ctx.end_change()

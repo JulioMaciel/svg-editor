@@ -63,7 +63,7 @@ func test_sketch_fields_default_to_solid_and_omitted_from_json() -> void:
 	assert_false(d.has("sketch_passes"))
 
 
-func test_border_extras_default_and_omitted_from_json() -> void:
+func test_outline_extras_default_and_omitted_from_json() -> void:
 	var e := EdgeData.new(1, 2, 0, Color.RED, 1)
 	assert_eq(e.dash_length, 0.0)
 	assert_eq(e.dash_gap, 0.0)
@@ -84,7 +84,7 @@ func test_border_extras_default_and_omitted_from_json() -> void:
 	assert_eq(d, {"a": 1, "b": 2, "layer": 0, "stroke": Color.RED.to_html(true), "width": 1})
 
 
-func test_border_extras_round_trip() -> void:
+func test_outline_extras_round_trip() -> void:
 	var e := EdgeData.new(1, 2, 0, Color.RED, 1, -1, 0.0, 0.0, 1,
 		4.0, 2.0, StrokeRibbon.Cap.SQUARE, StrokeRibbon.Join.MITER, 2, 3.0)
 	assert_true(e.is_dashed())

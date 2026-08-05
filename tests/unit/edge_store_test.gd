@@ -29,7 +29,7 @@ func test_ids_in_layer() -> void:
 	assert_eq(s.ids_in_layer(7), [e])
 
 
-func test_add_forwards_border_extras() -> void:
+func test_add_forwards_outline_extras() -> void:
 	var s := EdgeStore.new()
 	var id := s.add(1, 2, 0, Color.RED, 1, -1, 0.0, 0.0, 1,
 		4.0, 2.0, StrokeRibbon.Cap.SQUARE, StrokeRibbon.Join.MITER, 2, 3.0)

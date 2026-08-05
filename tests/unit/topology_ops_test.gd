@@ -131,7 +131,7 @@ func test_connect_vertices_links_style() -> void:
 	assert_eq(doc.edges.get_edge(eid).style, 4)
 
 
-func test_connect_vertices_links_border_extras() -> void:
+func test_connect_vertices_links_outline_extras() -> void:
 	var doc := AssetDocument.new()
 	var v1 := doc.vertices.add(Vector2i(0, 0))
 	var v2 := doc.vertices.add(Vector2i(1, 0))
@@ -227,7 +227,7 @@ func test_add_open_polyline_links_style_and_stroke() -> void:
 	assert_eq(e.width, 5)
 
 
-func test_add_open_polyline_links_border_extras() -> void:
+func test_add_open_polyline_links_outline_extras() -> void:
 	var doc := AssetDocument.new()
 	var ids := TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(1, 0)], 0, Color.GREEN, 5, 4,
 		0.0, 0.0, 1, 4.0, 2.0, StrokeRibbon.Cap.SQUARE, StrokeRibbon.Join.MITER, 2, 3.0)
@@ -321,7 +321,7 @@ func test_add_polygon_shape_links_style_to_every_edge() -> void:
 		assert_eq(doc.edges.get_edge(eid).style, 9)
 
 
-func test_add_polygon_shape_links_border_extras_to_every_edge() -> void:
+func test_add_polygon_shape_links_outline_extras_to_every_edge() -> void:
 	var doc := AssetDocument.new()
 	doc.tile_period = 32
 	var layer := doc.layers.order()[0]
@@ -595,7 +595,7 @@ func test_insert_vertex_on_edge_inherits_style() -> void:
 		assert_eq(doc.edges.get_edge(nid).style, 5)
 
 
-func test_insert_vertex_on_edge_inherits_border_extras() -> void:
+func test_insert_vertex_on_edge_inherits_outline_extras() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	TopologyOps.add_polygon_shape(doc, TopologyOps.default_shape_corners(32, Vector2i(8, 8), 4),
@@ -622,7 +622,7 @@ func test_dissolve_vertex_inherits_style() -> void:
 		assert_eq(doc.edges.get_edge(eid).style, 5)
 
 
-func test_dissolve_vertex_inherits_border_extras() -> void:
+func test_dissolve_vertex_inherits_outline_extras() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	TopologyOps.add_polygon_shape(doc, TopologyOps.default_shape_corners(32, Vector2i(8, 8), 4),
@@ -1096,7 +1096,7 @@ func test_live_mirror_tracks_repeated_master_moves() -> void:
 	assert_ne(doc.vertices.find_at(Vector2i(31, 4)), -1)   # mirror of (1,4) across x=16
 
 
-func test_mirror_carries_border_extras_to_slave_edge() -> void:
+func test_mirror_carries_outline_extras_to_slave_edge() -> void:
 	var doc := AssetDocument.new()
 	doc.tile_period = 32
 	var layer := doc.layers.order()[0]

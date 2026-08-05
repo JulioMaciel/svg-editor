@@ -1,10 +1,10 @@
-class_name BorderStyleLibraryIO
+class_name OutlineStyleLibraryIO
 extends RefCounted
-## Save/load the border style library's own JSON file — game-wide, not per-document, so it lives
+## Save/load the outline style library's own JSON file — game-wide, not per-document, so it lives
 ## at one Settings-configured path rather than inside any .svgart file. Pure file IO, mirrors
 ## TextureLibraryIO.
 
-static func save(library: BorderStyleLibrary, path: String) -> Error:
+static func save(library: OutlineStyleLibrary, path: String) -> Error:
 	var dir := path.get_base_dir()
 	if not dir.is_empty() and not DirAccess.dir_exists_absolute(dir):
 		var err := DirAccess.make_dir_recursive_absolute(dir)
@@ -18,10 +18,10 @@ static func save(library: BorderStyleLibrary, path: String) -> Error:
 	return OK
 
 
-## Loads the library at `path`. Returns an empty (but usable) BorderStyleLibrary if the file is
+## Loads the library at `path`. Returns an empty (but usable) OutlineStyleLibrary if the file is
 ## missing or fails to parse — there is always a valid library to paint with.
-static func open(path: String) -> BorderStyleLibrary:
-	var library := BorderStyleLibrary.new()
+static func open(path: String) -> OutlineStyleLibrary:
+	var library := OutlineStyleLibrary.new()
 	if not FileAccess.file_exists(path):
 		return library
 	var f := FileAccess.open(path, FileAccess.READ)

@@ -11,14 +11,14 @@ const SECTION_EXPORT := &"export"
 const SECTION_DEBUG := &"debug"
 const SECTION_INPUT := &"input"               # keyboard bindings; keys are ShortcutActions ids (dynamic)
 const SECTION_TEXTURE := &"texture"
-const SECTION_BORDER := &"border"
+const SECTION_OUTLINE := &"outline"
 const SECTION_ATLAS := &"atlas"
 
 # --- editor -----------------------------------------------------------------
 const EDITOR_LAST_DOCUMENT := &"last_document"   # String — store key of the last opened asset
 const EDITOR_ADD_SHAPE := &"add_shape"           # int (ShapeTypes.Type) — last shape picked for Add
 const EDITOR_CURVE_SNAP := &"curve_snap"         # bool — snap dragged handles to the grid
-const EDITOR_BORDER_STYLE := &"border_style"     # int — last border style id picked as active
+const EDITOR_OUTLINE_STYLE := &"outline_style"     # int — last outline style id picked as active
 
 # --- grid -------------------------------------------------------------------
 const GRID_PX_PER_CELL := &"px_per_cell"         # int — exported pixels per grid cell
@@ -56,8 +56,8 @@ const TEXTURE_ACTIVE_PATTERN_RECIPE := &"active_pattern_recipe"  # int — last 
 const TEXTURE_PANEL_COLUMNS := &"panel_columns"  # int — shared display columns (1 = list)
 const TEXTURE_PANEL_SIZE := &"panel_size"        # int (TexturePanel.Size) — shared thumbnail size
 
-# --- border -------------------------------------------------------------------
-const BORDER_LIBRARY_PATH := &"library_path"     # String — path to the border_styles.json
+# --- outline ------------------------------------------------------------------
+const OUTLINE_LIBRARY_PATH := &"library_path"     # String — path to the outline_styles.json
 
 # --- atlas ----------------------------------------------------------------------
 const ATLAS_TARGET_DIR := &"target_dir"          # String — output dir for atlas pages + manifest
@@ -81,7 +81,7 @@ const DEFAULT_VIEW_SHOW_EDGES := true
 const DEFAULT_VIEW_SHOW_VERTICES := false
 const DEFAULT_VIEW_SHOW_CURVE_HANDLES := true
 const DEFAULT_TEXTURE_LIBRARY_PATH := "C:/Users/User/Documents/Godot/stronghold/assets/textures/texture_library.json"
-const DEFAULT_BORDER_LIBRARY_PATH := "C:/Users/User/Documents/Godot/stronghold/assets/textures/border_styles.json"
+const DEFAULT_OUTLINE_LIBRARY_PATH := "C:/Users/User/Documents/Godot/stronghold/assets/textures/outline_styles.json"
 const DEFAULT_PREVIEW_ZOOM := 1
 const DEFAULT_PREVIEW_RINGS := 0
 const DEFAULT_PREVIEW_SCALE := 1

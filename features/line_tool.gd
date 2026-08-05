@@ -5,7 +5,7 @@ extends Tool
 ## at that cell); clicking again on the last-placed point, pressing Enter, or switching away
 ## commits the chain as one undo step. Esc abandons it instead. Right-click pops the last point.
 ## Every new line always starts solid black, 1px, unlinked (own fixed default, independent of the
-## shared paint color/active border style) -- per-segment styling is done afterward via
+## shared paint color/active outline style) -- per-segment styling is done afterward via
 ## middle-click (single segment) / shift+click (whole line), see LineToolController.
 
 var _cells: Array[Vector2i] = []

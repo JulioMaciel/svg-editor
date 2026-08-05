@@ -37,7 +37,7 @@ automatically. The pill's `export_requested` signal and `FILE_EXPORT` (Ctrl+E, l
 are the only two triggers — both call `_export_saver.flush()`, whose flush action `_run_export()`
 calls `AtlasExportCoordinator.run_export(store) -> bool` (no selection argument, always bakes every
 asset resident in the `AssetStore`) and reflects the result on `StatusBar.set_export_status(ok)`.
-Quitting the app does NOT flush a pending export (unlike the document/texture/border savers, which
+Quitting the app does NOT flush a pending export (unlike the document/texture/outline savers, which
 still do) — a stale atlas just waits for the next explicit export. Page size and target dir —
 previously only ever editable via the dialog's own footer fields — live in `SettingsDialog`
 (`SECTION_ATLAS`'s `ATLAS_PAGE_SIZE`/`ATLAS_TARGET_DIR`), the single place preferences are edited
@@ -65,7 +65,7 @@ Two collision guards: an asset-name collision (two different source files resolv
 name) auto-suffixes and logs rather than silently overwriting; an item whose reserved footprint
 cannot fit any page at all is skipped (never clipped/overflowed) and reported. `main/atlas_export_coordinator
 .gd` `AtlasExportCoordinator` is the batch pipeline coordinator (same downward-calls/upward-signals
-shape as `TextureWorkspace`/`BorderStylesController`) — the **first feature to load multiple
+shape as `TextureWorkspace`/`OutlineStylesController`) — the **first feature to load multiple
 `AssetDocument`s at once** (`AssetStore.materialize` fresh per key, discarded after use), deliberately
 never touching the shell's active document — the whole run is only ever re-triggered manually now
 (see "What it is" above), never on a timer. `_export_now` (Ctrl+E) flushes the document's own

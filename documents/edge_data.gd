@@ -18,7 +18,7 @@ var b: int
 var layer: int
 var stroke: Color
 var width: int
-var style: int = -1  # BorderStyle id this edge is linked to, or -1 for an unlinked raw stroke/width
+var style: int = -1  # OutlineStyle id this edge is linked to, or -1 for an unlinked raw stroke/width
 var roughness: float = 0.0  # resolved cache of the linked style's hand-drawn jitter (0 = solid)
 var bowing: float = 0.0  # resolved cache of the linked style's bend amount
 var sketch_passes: int = 1  # resolved cache of the linked style's stroke-pass count

@@ -16,7 +16,7 @@ const _MAX_STEPS := 16
 ## `bowing` a perpendicular bow across the whole span — both in grid cells. `seed` should be stable
 ## per-edge (its edge id) so repeated calls with the same inputs are pixel-identical. Returns
 ## `[base.duplicate()]` unperturbed when both `roughness` and `bowing` are zero (the solid line
-## fast path every caller should check first via `EdgeData.is_sketchy()`/`BorderStyle.is_sketchy()`).
+## fast path every caller should check first via `EdgeData.is_sketchy()`/`OutlineStyle.is_sketchy()`).
 static func passes(base: PackedVector2Array, roughness: float, bowing: float, passes_n: int, seed: int) -> Array[PackedVector2Array]:
 	if roughness <= 0.0 and bowing <= 0.0:
 		var solid: Array[PackedVector2Array] = [base.duplicate()]

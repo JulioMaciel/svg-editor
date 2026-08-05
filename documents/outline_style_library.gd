@@ -1,11 +1,11 @@
-class_name BorderStyleLibrary
+class_name OutlineStyleLibrary
 extends RefCounted
-## Collection of BorderStyles, keyed by stable int id (see CLAUDE.md "Border styles" / mirrors
-## TextureLibrary). Game-wide, not per-document — see BorderStyleLibraryIO for its standalone
+## Collection of OutlineStyles, keyed by stable int id (see CLAUDE.md "Outline styles" / mirrors
+## TextureLibrary). Game-wide, not per-document — see OutlineStyleLibraryIO for its standalone
 ## JSON file. An empty library always seeds one default style so there's always something to
 ## paint with.
 
-var _styles: Dictionary[int, BorderStyle] = {}
+var _styles: Dictionary[int, OutlineStyle] = {}
 var _next_id: int = 1
 
 
@@ -14,7 +14,7 @@ func add(name: String, color: Color, width: int = 2, roughness: float = 0.0, bow
 		join: int = StrokeRibbon.Join.ROUND, line_count: int = 1, line_gap: float = 0.0) -> int:
 	var id := _next_id
 	_next_id += 1
-	_styles[id] = BorderStyle.new(id, name, color, width, roughness, bowing, sketch_passes,
+	_styles[id] = OutlineStyle.new(id, name, color, width, roughness, bowing, sketch_passes,
 		dash_length, dash_gap, cap, join, line_count, line_gap)
 	return id
 
@@ -23,12 +23,12 @@ func remove(id: int) -> void:
 	_styles.erase(id)
 
 
-func get_style(id: int) -> BorderStyle:
+func get_style(id: int) -> OutlineStyle:
 	return _styles.get(id)
 
 
-func styles() -> Array[BorderStyle]:
-	var out: Array[BorderStyle] = []
+func styles() -> Array[OutlineStyle]:
+	var out: Array[OutlineStyle] = []
 	for id in _styles:
 		out.append(_styles[id])
 	return out
@@ -69,5 +69,5 @@ func from_json(d: Dictionary) -> void:
 	_next_id = int(d.get("next_id", 1))
 	var items: Array = d.get("styles", [])
 	for item in items:
-		var s := BorderStyle.from_json(item)
+		var s := OutlineStyle.from_json(item)
 		_styles[s.id] = s

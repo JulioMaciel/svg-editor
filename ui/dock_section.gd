@@ -4,7 +4,7 @@ extends VBoxContainer
 ## content Control whose visibility it toggles. Lets several panels share one dock column:
 ## collapsed sections cost one header row. Expanded state persists per section title via Settings
 ## so the column reopens the way it was left. `set_subtitle` appends "— <text>" to the header
-## (e.g. BordersPanel showing its active style name) without affecting collapse state/persistence.
+## (e.g. OutlinePanel showing its active style name) without affecting collapse state/persistence.
 ## `add_header_control` appends an arbitrary Control (e.g. a checkbox) to the same header row,
 ## right of the title button, without it triggering expand/collapse.
 
@@ -56,7 +56,7 @@ func set_expanded(expanded: bool) -> void:
 	toggled.emit(expanded)
 
 
-## Appends " — <text>" to the header (e.g. BordersPanel's active style name) without touching
+## Appends " — <text>" to the header (e.g. OutlinePanel's active style name) without touching
 ## collapse state. Pass "" to clear it back to a bare title.
 func set_subtitle(text: String) -> void:
 	_subtitle = text
@@ -71,7 +71,9 @@ func add_header_control(control: Control) -> void:
 
 func _update_header_text() -> void:
 	var arrow := "▾" if _expanded else "▸"
-	if _subtitle.is_empty():
+	# Subtitle equal to the title itself (e.g. the Outline dock's active style is also named
+	# "Outline") would just render "Outline — Outline" -- show a bare title instead.
+	if _subtitle.is_empty() or _subtitle == _title:
 		_header.text = "%s %s" % [arrow, _title]
 	else:
 		_header.text = "%s %s — %s" % [arrow, _title, _subtitle]

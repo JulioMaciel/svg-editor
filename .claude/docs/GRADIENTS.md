@@ -7,7 +7,7 @@ and Standing decisions sections).
 ## What it is
 
 Faces-only (v1) linear/radial gradients, stored inline on `FaceData.gradient` (nullable) rather
-than a shared named library like Textures/Border styles — a gradient's geometry is inherently
+than a shared named library like Textures/Outline styles — a gradient's geometry is inherently
 per-shape, so there's nothing to usefully share across faces. Painting is its own dedicated pair
 of toolbar tools (**Gradient Linear** / **Gradient Radial**, both routed through the same
 `PaintTool` instance flat-color Paint uses) and, once a face has a gradient, `PaintTool` owns its
@@ -18,9 +18,9 @@ stops directly on the canvas — there is no popup stop-list editor. Rendered na
 
 ## Standing decision
 
-**Gradient fills = per-face inline `FaceGradient`, no shared library — unlike Border styles/
+**Gradient fills = per-face inline `FaceGradient`, no shared library — unlike Outline styles/
 Texturized colors.** Faces-only (v1); geometry is inherently per-shape, so there's nothing to
-usefully share across faces the way a named `BorderStyle`/`TextureRecipe` is (edge-stroke
+usefully share across faces the way a named `OutlineStyle`/`TextureRecipe` is (edge-stroke
 gradients deferred, see `../../TODO.md`). Mirrors how flat-color paint already works — the toolbar's
 swatch is just "current color," no named-swatch list — rather than the game-wide-library pattern.
 **No remembered template — every gradient paint is always [current color → solid black]**
@@ -149,5 +149,5 @@ UI (`ui/`):
 
 ## Related precedent this feature departs from
 
-- `TEXTURES.md` / `BORDER_STYLES.md` — both are shared, game-wide, id-linked libraries; Gradients
+- `TEXTURES.md` / `OUTLINE_STYLES.md` — both are shared, game-wide, id-linked libraries; Gradients
   deliberately isn't one (see Standing decision above for why).

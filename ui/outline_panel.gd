@@ -1,12 +1,12 @@
-class_name BordersPanel
+class_name OutlinePanel
 extends VBoxContainer
-## Named border-style list (see CLAUDE.md "Border styles" / mirrors ui/texture_panel.gd). A row
+## Named outline-style list (see CLAUDE.md "Outline styles" / mirrors ui/texture_panel.gd). A row
 ## click sets the active style — used for new shapes (AddShapeTool) and "apply to selection" —
-## double-click opens the style editor (ColorEditPopup.edit_border). "New style…" creates a blank
+## double-click opens the style editor (ColorEditPopup.edit_outline). "New style…" creates a blank
 ## draft and loads it for editing. Each row is a full-width line preview at the style's actual
 ## color/width rather than a flat swatch + name. Delete is a hover-reveal trash glyph via the shared
 ## `PanelRow` idiom (matching Layers/Files — F10), same as `ColorEditPopup`'s own "Delete style"
-## button inside the editor popup — see CLAUDE.md "Border styles".
+## button inside the editor popup — see CLAUDE.md "Outline styles".
 ##
 ## Plain content Control, no header/collapse of its own — the shell wraps it in a `DockSection`
 ## like every sibling right-dock section (Layers/Paint/Reference); `active_name_changed` lets that
@@ -38,7 +38,7 @@ func _ready() -> void:
 
 
 ## Rebuilds the style list from `library` (call after any add/remove/edit).
-func refresh(library: BorderStyleLibrary) -> void:
+func refresh(library: OutlineStyleLibrary) -> void:
 	for c in _list.get_children():
 		c.queue_free()
 	_rows_by_id.clear()
@@ -85,7 +85,7 @@ func _apply_active_highlight() -> void:
 		child.call("set_row_active", sid == _active_id)
 
 
-## Permanent first row representing "no border" (style id -1). No edit/delete buttons.
+## Permanent first row representing "no outline" (style id -1). No edit/delete buttons.
 class _NoneRow extends HBoxContainer:
 	signal selected(id: int)
 	var style_id: int = -1
@@ -188,7 +188,7 @@ class _Row extends PanelRow:
 	var _style_name := ""
 	var _preview := _Preview.new()
 
-	func _init(s: BorderStyle) -> void:
+	func _init(s: OutlineStyle) -> void:
 		super()
 		style_id = s.id
 		_style_name = s.name

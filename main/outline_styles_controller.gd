@@ -1,36 +1,36 @@
-class_name BorderStylesController
+class_name OutlineStylesController
 extends Node
-## Owns everything border-style-shaped on behalf of the shell (mirrors TextureWorkspace): the
-## game-wide BorderStyleLibrary + its debounced autosave, the active style (resolved into
+## Owns everything outline-style-shaped on behalf of the shell (mirrors TextureWorkspace): the
+## game-wide OutlineStyleLibrary + its debounced autosave, the active style (resolved into
 ## ToolContext for new shapes/lines), apply-to-selection, and the style editor popup — its OWN
-## ColorEditPopup instance, only ever opened in edit_border mode, so the shell's shared popup no
-## longer demuxes border edits from recolors/gradient stops. See CLAUDE.md "Border styles".
+## ColorEditPopup instance, only ever opened in edit_outline mode, so the shell's shared popup no
+## longer demuxes outline edits from recolors/gradient stops. See CLAUDE.md "Outline styles".
 
 signal document_dirtied  # resolved stroke fields changed on the document's edges — autosave it
 
-var library: BorderStyleLibrary
+var library: OutlineStyleLibrary
 
 var _ctx: ToolContext
 var _saver: Autosaver
-var _panel: BordersPanel
+var _panel: OutlinePanel
 var _popup: ColorEditPopup
-var _apply: BorderApplySession
+var _apply: OutlineApplySession
 var _editing_id := -1
 var _edit_original: Dictionary = {}  # pre-edit snapshot so Esc can roll the style back
 
 
 func _init(autosave_delay_sec: float) -> void:
-	library = BorderStyleLibraryIO.open(_library_path())
+	library = OutlineStyleLibraryIO.open(_library_path())
 	library.seed_default_if_empty()
 	_saver = Autosaver.new(_save_library, autosave_delay_sec)
 	add_child(_saver)
 
 
-## Wires the Borders dock + the controller's own popup (parented under `popup_host`), then restores
+## Wires the Outline dock + the controller's own popup (parented under `popup_host`), then restores
 ## the persisted active style. Call once ctx carries the doc/selection and the dock exists.
-func setup(ctx: ToolContext, panel: BordersPanel, popup_host: Node) -> void:
+func setup(ctx: ToolContext, panel: OutlinePanel, popup_host: Node) -> void:
 	_ctx = ctx
-	_apply = BorderApplySession.new(ctx)
+	_apply = OutlineApplySession.new(ctx)
 	_panel = panel
 	_popup = ColorEditPopup.new()
 	popup_host.add_child(_popup)
@@ -41,15 +41,15 @@ func setup(ctx: ToolContext, panel: BordersPanel, popup_host: Node) -> void:
 	_popup.join_previewed.connect(_on_join_preview)
 	_popup.dash_previewed.connect(_on_dash_preview)
 	_popup.lines_previewed.connect(_on_lines_preview)
-	_popup.border_committed.connect(_on_committed)
-	_popup.border_cancelled.connect(_on_cancelled)
-	_popup.border_delete_requested.connect(_on_delete_from_popup)
+	_popup.outline_committed.connect(_on_committed)
+	_popup.outline_cancelled.connect(_on_cancelled)
+	_popup.outline_delete_requested.connect(_on_delete_from_popup)
 	panel.refresh(library)
 	panel.style_selected.connect(_on_style_selected)
 	panel.style_edit_requested.connect(open_editor)
 	panel.style_delete_requested.connect(_on_delete_requested)
 	panel.new_style_requested.connect(_new_style)
-	var active := Settings.get_int(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_BORDER_STYLE, -1)
+	var active := Settings.get_int(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_OUTLINE_STYLE, -1)
 	if active != -1 and not library.has(active):
 		active = -1
 	set_active_style(active)
@@ -63,7 +63,7 @@ func flush() -> void:
 ## Sets `id` as the active style — resolved into ToolContext so AddShapeTool/LineTool stamp it
 ## onto new edges — and persists the choice.
 func set_active_style(id: int) -> void:
-	_ctx.border_style = id
+	_ctx.outline_style = id
 	var s := library.get_style(id)
 	if s != null:
 		_ctx.stroke_color = s.color
@@ -90,7 +90,7 @@ func set_active_style(id: int) -> void:
 		_ctx.line_count = 1
 		_ctx.line_gap = 0.0
 	_panel.set_active(id)
-	Settings.set_int(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_BORDER_STYLE, id)
+	Settings.set_int(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_OUTLINE_STYLE, id)
 
 
 ## Highlights whichever style the current canvas selection (faces expanded to their boundary
@@ -100,7 +100,7 @@ func set_active_style(id: int) -> void:
 ## any unlinked member) falls back to the "None" row, same as a single unlinked edge would.
 func sync_active_from_selection(face_ids: Array[int], edge_ids: Array[int]) -> void:
 	if face_ids.is_empty() and edge_ids.is_empty():
-		_panel.set_active(_ctx.border_style)
+		_panel.set_active(_ctx.outline_style)
 		return
 	var style_id := -2  # sentinel: not yet seen
 	for eid in edge_ids:
@@ -132,19 +132,19 @@ func open_editor(id: int, at: Vector2 = Vector2(-1, -1)) -> void:
 		"roughness": s.roughness, "bowing": s.bowing, "sketch_passes": s.sketch_passes,
 		"dash_length": s.dash_length, "dash_gap": s.dash_gap, "cap": s.cap, "join": s.join,
 		"line_count": s.line_count, "line_gap": s.line_gap}
-	_popup.edit_border(s.name, s.color, s.width, s.roughness, s.bowing, s.sketch_passes,
+	_popup.edit_outline(s.name, s.color, s.width, s.roughness, s.bowing, s.sketch_passes,
 		s.dash_length, s.dash_gap, s.cap, s.join, s.line_count, s.line_gap, at)
 
 
 ## A row click sets the active style AND applies it to the current selection in one undo step
-## (BorderApplySession — faces expand to their boundary edges).
+## (OutlineApplySession — faces expand to their boundary edges).
 func _on_style_selected(id: int) -> void:
 	set_active_style(id)
 	var faces := _ctx.selection.of_kind(SelectionModel.Kind.FACE)
 	var edges := _ctx.selection.of_kind(SelectionModel.Kind.EDGE)
 	if _apply.begin(faces, edges, library):
 		_apply.commit(id)
-		DebugLog.line("[border] applied style #%d to selection (%d faces, %d edges)" % [id, faces.size(), edges.size()])
+		DebugLog.line("[outline] applied style #%d to selection (%d faces, %d edges)" % [id, faces.size(), edges.size()])
 
 
 ## "New style…": adds a default-colored style straight into the (game-wide) library and opens it
@@ -154,7 +154,7 @@ func _new_style() -> void:
 	_saver.mark_dirty()
 	_panel.refresh(library)
 	open_editor(id)
-	DebugLog.line("[border] new style #%d" % id)
+	DebugLog.line("[outline] new style #%d" % id)
 
 
 ## "Delete style" in the editor popup — resolves the id being edited, then deletes it.
@@ -176,12 +176,12 @@ func _on_delete_requested(id: int) -> void:
 	library.remove(id)
 	document_dirtied.emit()
 	_ctx.doc.emit_changed()
-	if _ctx.border_style == id:
+	if _ctx.outline_style == id:
 		set_active_style(-1)
 	_saver.mark_dirty()
 	_saver.flush()
 	_panel.refresh(library)
-	_panel.set_active(_ctx.border_style)
+	_panel.set_active(_ctx.outline_style)
 
 
 ## Live-applies a color tweak to the style being edited and re-resolves it onto every linked edge
@@ -265,8 +265,8 @@ func _on_committed(name: String, c: Color, w: int, roughness: float, bowing: flo
 	document_dirtied.emit()
 	_saver.mark_dirty()
 	_panel.refresh(library)
-	_panel.set_active(_ctx.border_style)
-	DebugLog.line("[border] style #%d updated" % id)
+	_panel.set_active(_ctx.outline_style)
+	DebugLog.line("[outline] style #%d updated" % id)
 
 
 ## Esc: rolls the style back to its pre-edit snapshot and re-resolves linked edges back.
@@ -289,7 +289,7 @@ func _on_cancelled() -> void:
 		s.line_gap = _edit_original["line_gap"]
 		_resolve_to_edges(id)
 	_panel.refresh(library)
-	_panel.set_active(_ctx.border_style)
+	_panel.set_active(_ctx.outline_style)
 
 
 ## Copies style `id`'s current fields onto every edge linking to it and redraws — the live link
@@ -313,7 +313,7 @@ func _resolve_to_edges(id: int) -> void:
 			e.line_count = s.line_count
 			e.line_gap = s.line_gap
 	_ctx.doc.emit_changed()
-	if _ctx.border_style == id:
+	if _ctx.outline_style == id:
 		_ctx.stroke_color = s.color
 		_ctx.width = s.width
 		_ctx.roughness = s.roughness
@@ -329,8 +329,8 @@ func _resolve_to_edges(id: int) -> void:
 
 ## _saver's flush action.
 func _save_library() -> bool:
-	return BorderStyleLibraryIO.save(library, _library_path()) == OK
+	return OutlineStyleLibraryIO.save(library, _library_path()) == OK
 
 
 func _library_path() -> String:
-	return Settings.get_string(SettingsKeys.SECTION_BORDER, SettingsKeys.BORDER_LIBRARY_PATH, SettingsKeys.DEFAULT_BORDER_LIBRARY_PATH)
+	return Settings.get_string(SettingsKeys.SECTION_OUTLINE, SettingsKeys.OUTLINE_LIBRARY_PATH, SettingsKeys.DEFAULT_OUTLINE_LIBRARY_PATH)

@@ -53,14 +53,14 @@ func test_press_adds_shape_and_emits() -> void:
 	assert_true(emitted[0])
 
 
-## New shape edges link the active border style and take its resolved color/width — not a
-## darkened shade of the fill (the pre-border-styles behavior).
-func test_press_links_active_border_style_to_edges() -> void:
+## New shape edges link the active outline style and take its resolved color/width — not a
+## darkened shade of the fill (the pre-outline-styles behavior).
+func test_press_links_active_outline_style_to_edges() -> void:
 	var s := _setup()
 	var add: AddShapeTool = s["add"]
 	var doc: AssetDocument = s["doc"]
 	var ctx: ToolContext = s["ctx"]
-	ctx.border_style = 7
+	ctx.outline_style = 7
 	ctx.stroke_color = Color.GREEN
 	ctx.width = 5
 	add.on_pressed(Vector2i(8, 8), false)

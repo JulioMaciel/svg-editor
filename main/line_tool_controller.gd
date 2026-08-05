@@ -2,8 +2,8 @@ class_name LineToolController
 extends Node
 ## Owns the middle-click single-segment / shift+click whole-line raw-stroke editors for standalone
 ## lines -- its OWN ColorEditPopup instance, opened only in edit_segment mode, so the shell's shared
-## popup doesn't demux this alongside recolor/gradient-stop edits (mirrors BorderStylesController,
-## minus a library — a raw segment is never linked to a named BorderStyle). See CLAUDE.md
+## popup doesn't demux this alongside recolor/gradient-stop edits (mirrors OutlineStylesController,
+## minus a library — a raw segment is never linked to a named OutlineStyle). See CLAUDE.md
 ## "Line groups".
 
 var _ctx: ToolContext
@@ -29,7 +29,7 @@ func setup(ctx: ToolContext, popup_host: Node) -> void:
 	_popup.segment_cancelled.connect(_on_cancelled)
 
 
-## Middle-click on one standalone-line edge, no linked border style -- edits just that segment.
+## Middle-click on one standalone-line edge, no linked outline style -- edits just that segment.
 func open_segment_editor(edge_id: int, at: Vector2) -> void:
 	_open([edge_id], at)
 

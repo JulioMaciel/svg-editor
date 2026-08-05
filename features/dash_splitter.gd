@@ -9,7 +9,7 @@ extends RefCounted
 
 ## Returns one polyline per "on" (dash) run. `dash_length<=0 or dash_gap<=0` (or a degenerate
 ## `base`) is the solid fast path: `[base.duplicate()]` unchanged — every caller should check
-## `EdgeData.is_dashed()`/`BorderStyle.is_dashed()` first, same convention as SketchStroke's own
+## `EdgeData.is_dashed()`/`OutlineStyle.is_dashed()` first, same convention as SketchStroke's own
 ## `roughness<=0 and bowing<=0` shortcut.
 static func split(base: PackedVector2Array, dash_length: float, dash_gap: float) -> Array[PackedVector2Array]:
 	var out: Array[PackedVector2Array] = []

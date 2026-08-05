@@ -46,7 +46,7 @@ that never pass a tint (the existing marker-match draw path, panel thumbnails) g
 default-white key, byte-identical behavior to before this field existed.
 
 **No resolved-cache fields on `FaceData` beyond `pattern_recipe` + reusing `fill` as the tint** —
-unlike `EdgeData`'s scalar border-style caches, what a pattern "resolves to" is a whole rendered
+unlike `EdgeData`'s scalar outline-style caches, what a pattern "resolves to" is a whole rendered
 `Image`, not sane to store in the project JSON. Both `CanvasView` and the export baker look the
 library up live at draw/export time (`TextureLibrary.get_recipe(pattern_recipe)`), mirroring the
 existing marker-match branch's own live lookup one branch below it.
@@ -59,7 +59,7 @@ different things depending on the active `PaintTool.PaintMode`: `FLAT` picks the
 the separately-chosen tint (the toolbar swatch, `ctx.color`) untouched (`TextureWorkspace
 ._on_recipe_selected`, gated by a `set_context(ctx)` wiring call from `editor_shell.gd`). Deleting a
 recipe (`TextureWorkspace.recipe_deleted`) unlinks it from the *currently open* document's faces only
-(mirrors `BorderStylesController`'s own edge-unlink-on-delete scope) — a document that isn't open
+(mirrors `OutlineStylesController`'s own edge-unlink-on-delete scope) — a document that isn't open
 right now just degrades gracefully to flat fill next time it's opened/exported, same as any other
 dangling/missing link.
 
@@ -107,7 +107,7 @@ this needs (vs. `get_texture`'s polling-cache shape, built for a redraw loop).
 **The one structural blocker this required**: baking real pixels needs `await`ing GPU frames, but
 `Autosaver.flush()` used to call its flush action fully synchronously. Fixed by widening one line —
 `var ok: bool = await _flush_action.call()` — safe for the two other `Autosaver` consumers (document
-save, texture/border library save) since `await` on an already-resolved value returns immediately,
+save, texture/outline library save) since `await` on an already-resolved value returns immediately,
 no behavior change. `AtlasExportCoordinator.run_export` and `editor_shell._run_export` are both
 coroutines now, but neither actually suspends for a project with zero hand-painted-texture faces —
 export timing is unaffected until the feature is actually used. (`_run_export` was `_run_auto_export`

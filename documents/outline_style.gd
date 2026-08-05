@@ -1,6 +1,6 @@
-class_name BorderStyle
+class_name OutlineStyle
 extends RefCounted
-## One named border style: a stable int id, display name, stroke color, width (px), an optional
+## One named outline style: a stable int id, display name, stroke color, width (px), an optional
 ## hand-drawn "sketchy" look (roughness/bowing/passes — see SketchStroke), an optional dash pattern,
 ## cap/join (see StrokeRibbon), and an optional double/multi-line repeat. Edges reference a style by
 ## id (EdgeData.style) so editing a style here updates every edge that uses it; an edge's own
@@ -78,8 +78,8 @@ func to_json() -> Dictionary:
 	return d
 
 
-static func from_json(d: Dictionary) -> BorderStyle:
-	return BorderStyle.new(
+static func from_json(d: Dictionary) -> OutlineStyle:
+	return OutlineStyle.new(
 		int(d.get("id", 0)),
 		String(d.get("name", "")),
 		Color.html(String(d.get("color", "ffffffff"))),

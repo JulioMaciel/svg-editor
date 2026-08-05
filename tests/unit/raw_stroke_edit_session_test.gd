@@ -49,7 +49,7 @@ func test_preview_applies_without_history() -> void:
 	var e := doc.edges.get_edge(eid)
 	assert_eq(e.stroke, Color.GREEN)
 	assert_eq(e.width, 5)
-	assert_eq(e.style, -1)  # never links a BorderStyle
+	assert_eq(e.style, -1)  # never links a OutlineStyle
 	assert_false(ctx.history.can_undo())
 
 

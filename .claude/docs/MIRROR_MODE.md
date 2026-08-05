@@ -137,8 +137,8 @@ on-screen, but NOT at export time (since 2026-07-20)**: a slave edge's hand-draw
 stopped being persisted it lost the axis it used to reflect against; a former slave edge now exports
 its own independently-seeded wobble, same as any ordinary edge (accepted regression, see
 `../../DEVLOG.md` 2026-07-20). Before that change, both `CanvasView` and `SvgExporter` reflected it
-identically, computing the midline from `AssetDocument.mirror_region` — see `BORDER_STYLES.md`
-"Hand-drawn (sketchy) border lines" for that era's independently-seeded-axis regression fix
+identically, computing the midline from `AssetDocument.mirror_region` — see `OUTLINE_STYLES.md`
+"Hand-drawn (sketchy) outline lines" for that era's independently-seeded-axis regression fix
 (2026-07-19), now moot for export.
 
 ## File map
@@ -174,5 +174,5 @@ Coordinator (`main/`):
 
 - `GRADIENTS.md` — a gradient's axis/stop geometry is the one per-face thing mirroring doesn't
   reach.
-- `BORDER_STYLES.md` "Hand-drawn (sketchy) border lines" — the pre-2026-07-20 export-time reflection
+- `OUTLINE_STYLES.md` "Hand-drawn (sketchy) outline lines" — the pre-2026-07-20 export-time reflection
   this feature used to have, and the independently-seeded-axis regression fix from that era.

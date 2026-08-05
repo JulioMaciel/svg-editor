@@ -10,10 +10,10 @@ Three additions on top of the pre-existing Line tool (`LineTool`, click-chain op
 Domain model / "Open lines" in `../../CLAUDE.md`, unchanged by this feature):
 
 1. **Fixed default style.** A brand-new line always starts solid black, 1px, unlinked — its own
-   fixed constant, independent of whatever color/border-style is currently active elsewhere (was:
-   inherited `ctx.stroke_color`/`ctx.width`/`ctx.border_style`, shared with every other tool).
+   fixed constant, independent of whatever color/outline-style is currently active elsewhere (was:
+   inherited `ctx.stroke_color`/`ctx.width`/`ctx.outline_style`, shared with every other tool).
 2. **Per-segment raw-stroke editing.** Middle-click a standalone line's edge (one that has no
-   linked `BorderStyle`, i.e. `style == -1`) opens a full width/cap/join/dash/color editor scoped
+   linked `OutlineStyle`, i.e. `style == -1`) opens a full width/cap/join/dash/color editor scoped
    to just that one edge — not a shared library style. Scoped to standalone lines only: a shape's
    own unlinked boundary edge keeps the older color-only popup.
 3. **Whole-line raw-stroke editing.** Shift+left-click a standalone line edge edits every segment
@@ -52,24 +52,24 @@ layer pool.
 ## Segment / whole-line editing
 
 - `features/raw_stroke_edit_session.gd` (`RawStrokeEditSession`) — same snapshot/preview/commit/
-  cancel shape as `RecolorSession`/`BorderApplySession`, but writes literal `EdgeData` fields
+  cancel shape as `RecolorSession`/`OutlineApplySession`, but writes literal `EdgeData` fields
   (`stroke, width, roughness, bowing, sketch_passes, dash_length, dash_gap, cap, join, line_count,
-  line_gap`) directly onto every target edge instead of resolving a `BorderStyleLibrary` id — it
+  line_gap`) directly onto every target edge instead of resolving a `OutlineStyleLibrary` id — it
   never touches `style` (stays `-1`, unlinked). One edge id (middle-click) or a whole chain's ids
   (shift-click) both just go through `begin(edge_ids)`.
 - `ui/color_edit_popup.gd` gained a third mode, `edit_segment(...)` — same width/sketch/cap/join/
-  dash/lines controls as `edit_border(...)` (factored into a shared `_seed_style_controls` helper),
+  dash/lines controls as `edit_outline(...)` (factored into a shared `_seed_style_controls` helper),
   minus the name field and "Delete style" button (a raw segment isn't a named library entry).
-  Resolves to `segment_committed`/`segment_cancelled` instead of `border_committed`/
-  `border_cancelled` — the existing granular `*_previewed` signals (color/width/sketch/cap/join/
+  Resolves to `segment_committed`/`segment_cancelled` instead of `outline_committed`/
+  `outline_cancelled` — the existing granular `*_previewed` signals (color/width/sketch/cap/join/
   dash/lines) are reused as-is, mode-independent.
 - `main/line_tool_controller.gd` (`LineToolController`) — a small coordinator mirroring
-  `BorderStylesController`'s "own popup instance" pattern (see `../../CLAUDE.md`'s "The shell
+  `OutlineStylesController`'s "own popup instance" pattern (see `../../CLAUDE.md`'s "The shell
   delegates whole feature clusters..."): owns its own `ColorEditPopup` (segment mode only) +
   `RawStrokeEditSession`, exposes `open_segment_editor(edge_id, at)` /
   `open_whole_line_editor(edge_ids, at)`, and accumulates the popup's per-field `*_previewed`
   signals into a local `_live` Dictionary re-sent to `RawStrokeEditSession.preview()` each tick
-  (there's no persistent "style" object to mutate in place, unlike `BorderStylesController`).
+  (there's no persistent "style" object to mutate in place, unlike `OutlineStylesController`).
 - Wiring: `editor_shell._on_canvas_middle_clicked`'s `EDGE` branch gained a check — an unlinked
   edge that `is_standalone_edge` opens the segment editor instead of the plain color-only
   `RecolorSession` popup. `features/tool_controller.gd._on_pressed` gained a check ahead of its

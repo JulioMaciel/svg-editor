@@ -571,7 +571,7 @@ static func add_default_shape(doc: AssetDocument, center: Vector2i, half: int, l
 ## Drops a closed polygon shape from an explicit corner loop (a face + one boundary edge per side,
 ## all sharing the loop's vertices). Generalizes add_default_shape to any corner count (square,
 ## triangle, hexagon, ...) — see ShapeTypes for the corner geometry. `style` links every boundary
-## edge to a BorderStyle id (-1 for none). Returns the face id.
+## edge to a OutlineStyle id (-1 for none). Returns the face id.
 static func add_polygon_shape(doc: AssetDocument, corners: Array[Vector2i], layer: int, fill: Color, stroke: Color, width: int, style: int = -1,
 		roughness: float = 0.0, bowing: float = 0.0, sketch_passes: int = 1,
 		dash_length: float = 0.0, dash_gap: float = 0.0, cap: int = StrokeRibbon.Cap.ROUND,
@@ -617,7 +617,7 @@ static func make_shape_from_vertices(doc: AssetDocument, vertex_ids: Array[int],
 ## Builds an open polyline through `cells`, in order — no face. Reuses/shares vertices at existing
 ## points via vertex_at_or_create (same as add_polygon_shape's corners), and dedups/rejects
 ## self-edges via connect_vertices (so a repeated/coincident cell is a no-op, not a crash). `style`
-## links every segment to a BorderStyle id (-1 for none). Returns the vertex id chain.
+## links every segment to a OutlineStyle id (-1 for none). Returns the vertex id chain.
 static func add_open_polyline(doc: AssetDocument, cells: Array[Vector2i], layer: int, stroke: Color, width: int, style: int = -1,
 		roughness: float = 0.0, bowing: float = 0.0, sketch_passes: int = 1,
 		dash_length: float = 0.0, dash_gap: float = 0.0, cap: int = StrokeRibbon.Cap.ROUND,
@@ -1171,7 +1171,7 @@ static func selection_target(doc: AssetDocument, selection: SelectionModel) -> D
 
 ## Ids of the edges bounding face `face_id`, one per consecutive pair in its loop (wrapping around).
 ## Skips any pair with no matching edge (a malformed/partial loop) rather than failing. Maps a
-## face/shape selection to "its edges" for border-style application.
+## face/shape selection to "its edges" for outline-style application.
 static func boundary_edge_ids(doc: AssetDocument, face_id: int) -> Array[int]:
 	var f := doc.faces.get_face(face_id)
 	var out: Array[int] = []
@@ -2031,7 +2031,7 @@ static func _mirror_face_loop(doc: AssetDocument, fid: int, is_replace: Callable
 ## A reflection inverts a polygon's winding (CW<->CCW) -- each affected face's own loop is reversed
 ## in place afterward, the same "loop reversed so winding flips" step `mirror_across_axis` already
 ## performs on its own mirrored copies (nothing currently reads a face's winding directly -- fill,
-## export, and hand-drawn border inset all recompute signed area from the live loop instead of
+## export, and hand-drawn outline inset all recompute signed area from the live loop instead of
 ## assuming a direction -- but every other whole-shape reflection in this codebase treats "stays
 ## canonically wound" as an invariant, so this keeps flip_shape consistent rather than the one
 ## silent exception). A FaceGradient's axis (p0/p1) is deliberately left untouched, same as plain

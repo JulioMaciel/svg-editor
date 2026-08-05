@@ -1,16 +1,16 @@
-class_name BorderApplySession
+class_name OutlineApplySession
 extends RefCounted
-## Live apply of a border style to the current selection, with commit/cancel — mirrors
+## Live apply of a outline style to the current selection, with commit/cancel — mirrors
 ## RecolorSession but for edges' (style, stroke, width) instead of color alone. begin() snapshots
 ## the target edges (selected edges directly, selected faces expanded to their boundary edges via
 ## TopologyOps.boundary_edge_ids); preview(style_id) live-links+resolves WITHOUT touching history
 ## (so dragging a picker doesn't spam undo); commit(style_id) lands the change as a single undo
 ## step; cancel() restores the originals. Pure logic over the document + history (via ToolContext)
-## so it stays unit-testable; the shell drives it from the Borders dock / GG popup signals.
+## so it stays unit-testable; the shell drives it from the Outline dock / GG popup signals.
 
 var _ctx: ToolContext
 var _edges: Dictionary[int, Dictionary] = {}  # eid -> {"style", "stroke", "width", "roughness", "bowing", "sketch_passes"}
-var _library: BorderStyleLibrary
+var _library: OutlineStyleLibrary
 var _active := false
 
 
@@ -24,7 +24,7 @@ func active() -> bool:
 
 ## Snapshots the originals of the given face/edge ids and starts a session. Faces expand to their
 ## boundary edges. Returns true if there is anything to apply to.
-func begin(faces: Array[int], edges: Array[int], library: BorderStyleLibrary) -> bool:
+func begin(faces: Array[int], edges: Array[int], library: OutlineStyleLibrary) -> bool:
 	_library = library
 	_edges.clear()
 	var eids: Dictionary[int, bool] = {}

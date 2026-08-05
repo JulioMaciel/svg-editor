@@ -7,7 +7,7 @@ extends RefCounted
 ## the SAME one (duplicate-in-place, offset so it doesn't sit exactly under the original) or into a
 ## completely different one after an asset switch (only one AssetDocument is ever live at a time —
 ## see CLAUDE.md "Single-file asset store"). `style`/`pattern_recipe` are game-wide library ids
-## (BorderStyleLibrary/TextureLibrary), so they resolve identically in any destination doc with zero
+## (OutlineStyleLibrary/TextureLibrary), so they resolve identically in any destination doc with zero
 ## remapping — only vertex/edge/face ids (document-local) need remapping.
 
 const PASTE_OFFSET := Vector2i(1, 1)  # applied to selection-kind pastes only, not layer-kind

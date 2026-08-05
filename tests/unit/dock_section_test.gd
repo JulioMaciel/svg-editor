@@ -74,3 +74,10 @@ func test_set_subtitle_appends_to_header_and_clears() -> void:
 	s.set_subtitle("")
 	assert_false(s._header.text.contains("—"))
 	assert_contains(s._header.text, "Borders")
+
+
+func test_set_subtitle_matching_title_shows_bare_title() -> void:
+	var s := _section("Outline")
+	s.set_subtitle("Outline")
+	assert_false(s._header.text.contains("—"))
+	assert_contains(s._header.text, "Outline")

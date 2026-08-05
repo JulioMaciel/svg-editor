@@ -1,7 +1,7 @@
 class_name AtlasExportCoordinator
 extends Node
 ## Owns the Atlas Export batch pipeline (SRP, same downward-calls/upward-signals shape as
-## TextureWorkspace/BorderStylesController): given every asset in the in-memory AssetStore,
+## TextureWorkspace/OutlineStylesController): given every asset in the in-memory AssetStore,
 ## materializes each into a fresh AssetDocument — never touching the shell's own live document —
 ## bakes each one's face geometry into an SDF + color control-texture pair (FaceBoundarySampler/PolygonSdf, the same
 ## analytic technique the Preview dock's Crisp toggle uses — see .claude/docs/PREVIEW_CRISP_EDGES.md),
