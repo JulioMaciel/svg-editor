@@ -5,6 +5,34 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-05 (2) — Alignment guides: per-axis color split, same-shape vs. a different shape
+
+Follow-up to the smart alignment guides below: the vertical (x-match) and horizontal (y-match)
+guide lines now render independently — each in `ThemeProvider.COLOR_ALIGN_GUIDE` when its match
+came from the dragged shape's own other vertices (e.g. a rectangle's opposite corner), or the
+darker `COLOR_ALIGN_GUIDE_OUTSIDE` when it came from a different shape entirely. Since x and y are
+already matched against independent best candidates, the two lines can land on genuinely different
+"kinds" of match on the same drag (one self, one other) and now look it.
+
+`EditTool._gather_align_candidates` snapshots a new `_align_own_shape: Dictionary[int, bool]`
+alongside `_align_candidates` — every vertex `TopologyOps.connected_component` floods to from any
+vertex in `_move_vertices` (the same flood Shape mode's own selection uses), i.e. "shares an
+edge/face chain with what's being dragged." `_apply_alignment` now also tracks which candidate id
+won each axis's best-match and tags it `outside := not _align_own_shape.has(cid)`, then splits the
+highlight set the same way (`highlighted`/`highlighted_outside`). `CanvasView.set_alignment_guides`
+grew two bool params (`x_outside`, `y_outside`) and a second highlight array; `_draw_alignment_guides`
+picks the color per axis/highlight independently. New test seams:
+`alignment_guide_x_outside()`/`_y_outside()`, `alignment_highlight_outside_vertices()`.
+
+One existing test from the same day (`test_align_highlights_every_candidate_on_matched_line`) had
+its candidates disconnected from the dragged vertex, so its assertion moved from
+`alignment_highlight_vertices()` to the outside variant — not a behavior change, just a test that
+predated the same-shape/outside split existing at all. New
+`test_align_axis_colors_differ_by_match_shape` covers the split directly (one axis same-shape, the
+other outside, on the same drag).
+
+---
+
 ## 2026-08-05 — Figma-style smart alignment guides while dragging (Vertex/Edge/Face/Shape modes)
 
 `EditTool`'s single shared drag path (`_begin_move_from_selection`/`_drag_delta`/`MOVE` state —

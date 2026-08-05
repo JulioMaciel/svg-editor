@@ -122,12 +122,18 @@ var _gradient_handle_face_id := -1
 
 # Alignment guide overlay: Figma-style smart snap guides drawn while EditTool drags a vertex/edge/
 # face/shape selection (Vertex/Edge/Face/Shape modes only — Curve mode's bend-handle drag never sets
-# this). x and y matches are independent: a drag can match only x, only y, both, or neither.
+# this). x and y matches are independent: a drag can match only x, only y, both, or neither -- each
+# axis also carries its own "outside" flag (the matched candidate belongs to a different shape than
+# the one being dragged, vs. the dragged shape's own other vertices), so the vertical and horizontal
+# guide lines can render in different colors when their matches come from different kinds of source.
 var _align_has_x := false
 var _align_x := 0.0
+var _align_x_outside := false
 var _align_has_y := false
 var _align_y := 0.0
-var _align_highlight: Array[int] = []
+var _align_y_outside := false
+var _align_highlight: Array[int] = []           # matched candidates that share the dragged shape
+var _align_highlight_outside: Array[int] = []   # matched candidates from a different shape
 
 # View Options panel prefs (user display toggles, independent of tool/mode; persisted via Settings
 # in editor_shell — CanvasView itself never touches Settings, same convention as _tile_grid_on).
@@ -681,26 +687,35 @@ func gradient_handle_face_id() -> int:
 
 
 ## Figma-style smart-align guide overlay — EditTool feeds this every drag frame with the best x/y
-## snap match (if any) against its candidate scope, plus every candidate vertex id that lies on the
-## matched line(s) (not just the nearest — several can share an x/y).
-func set_alignment_guides(has_x: bool, x: float, has_y: bool, y: float, highlighted: Array[int]) -> void:
-	if has_x == _align_has_x and is_equal_approx(x, _align_x) and has_y == _align_has_y \
-			and is_equal_approx(y, _align_y) and highlighted == _align_highlight:
+## snap match (if any) against its candidate scope, an "outside" flag per axis (the matched
+## candidate belongs to a different shape than the one being dragged, vs. the dragged shape's own
+## other vertices — lets the vertical/horizontal guide render in different colors independently),
+## and every candidate vertex id that lies on the matched line(s) (not just the nearest — several
+## can share an x/y), split the same same-shape/outside way.
+func set_alignment_guides(has_x: bool, x: float, x_outside: bool, has_y: bool, y: float, y_outside: bool,
+		highlighted: Array[int], highlighted_outside: Array[int]) -> void:
+	if has_x == _align_has_x and is_equal_approx(x, _align_x) and x_outside == _align_x_outside \
+			and has_y == _align_has_y and is_equal_approx(y, _align_y) and y_outside == _align_y_outside \
+			and highlighted == _align_highlight and highlighted_outside == _align_highlight_outside:
 		return
 	_align_has_x = has_x
 	_align_x = x
+	_align_x_outside = x_outside
 	_align_has_y = has_y
 	_align_y = y
+	_align_y_outside = y_outside
 	_align_highlight = highlighted
+	_align_highlight_outside = highlighted_outside
 	queue_redraw()
 
 
 func clear_alignment_guides() -> void:
-	if not _align_has_x and not _align_has_y and _align_highlight.is_empty():
+	if not _align_has_x and not _align_has_y and _align_highlight.is_empty() and _align_highlight_outside.is_empty():
 		return
 	_align_has_x = false
 	_align_has_y = false
 	_align_highlight = []
+	_align_highlight_outside = []
 	queue_redraw()
 
 
@@ -713,6 +728,10 @@ func alignment_guide_x() -> float:
 	return _align_x
 
 
+func alignment_guide_x_outside() -> bool:
+	return _align_x_outside
+
+
 func has_alignment_guide_y() -> bool:
 	return _align_has_y
 
@@ -721,8 +740,16 @@ func alignment_guide_y() -> float:
 	return _align_y
 
 
+func alignment_guide_y_outside() -> bool:
+	return _align_y_outside
+
+
 func alignment_highlight_vertices() -> Array[int]:
 	return _align_highlight
+
+
+func alignment_highlight_outside_vertices() -> Array[int]:
+	return _align_highlight_outside
 
 
 ## Whether vertex handles are drawn (hidden in Face mode to reduce clutter).
@@ -1702,22 +1729,33 @@ func _draw_mirror_region_handles() -> void:
 
 ## Figma-style dashed full-viewport guide line(s) through the matched x/y, plus a highlight ring on
 ## every candidate vertex lying on the matched line(s) — drawn last (on top of everything else),
-## matching Figma's own always-on-top guide convention.
+## matching Figma's own always-on-top guide convention. Each axis renders in COLOR_ALIGN_GUIDE when
+## its match came from the dragged shape's own geometry, or the darker COLOR_ALIGN_GUIDE_OUTSIDE
+## when it came from a different shape — independently, so the vertical and horizontal line can
+## show two different colors on the same drag.
 func _draw_alignment_guides() -> void:
 	if not _align_has_x and not _align_has_y:
 		return
 	if _align_has_x:
+		var col_x := ThemeProvider.COLOR_ALIGN_GUIDE_OUTSIDE if _align_x_outside else ThemeProvider.COLOR_ALIGN_GUIDE
 		var sx := _world_screen(Vector2(_align_x, 0.0)).x
-		draw_dashed_line(Vector2(sx, 0.0), Vector2(sx, size.y), ThemeProvider.COLOR_ALIGN_GUIDE, 1.0, 4.0)
+		draw_dashed_line(Vector2(sx, 0.0), Vector2(sx, size.y), col_x, 1.0, 4.0)
 	if _align_has_y:
+		var col_y := ThemeProvider.COLOR_ALIGN_GUIDE_OUTSIDE if _align_y_outside else ThemeProvider.COLOR_ALIGN_GUIDE
 		var sy := _world_screen(Vector2(0.0, _align_y)).y
-		draw_dashed_line(Vector2(0.0, sy), Vector2(size.x, sy), ThemeProvider.COLOR_ALIGN_GUIDE, 1.0, 4.0)
+		draw_dashed_line(Vector2(0.0, sy), Vector2(size.x, sy), col_y, 1.0, 4.0)
 	for vid in _align_highlight:
-		if not _doc.vertices.has(vid):
-			continue
-		var p := _world_screen(_doc.vertices.get_pos(vid))
-		draw_circle(p, VERTEX_RADIUS_SELECTED + 3.0, Color(ThemeProvider.COLOR_ALIGN_GUIDE, 0.28))
-		draw_arc(p, VERTEX_RADIUS_SELECTED + 1.0, 0.0, TAU, 28, ThemeProvider.COLOR_ALIGN_GUIDE, 2.0)
+		_draw_align_highlight(vid, ThemeProvider.COLOR_ALIGN_GUIDE)
+	for vid in _align_highlight_outside:
+		_draw_align_highlight(vid, ThemeProvider.COLOR_ALIGN_GUIDE_OUTSIDE)
+
+
+func _draw_align_highlight(vid: int, col: Color) -> void:
+	if not _doc.vertices.has(vid):
+		return
+	var p := _world_screen(_doc.vertices.get_pos(vid))
+	draw_circle(p, VERTEX_RADIUS_SELECTED + 3.0, Color(col, 0.28))
+	draw_arc(p, VERTEX_RADIUS_SELECTED + 1.0, 0.0, TAU, 28, col, 2.0)
 
 
 ## Bold subdivision lines at every _tile_grid_scale cells (skips 0/n -- those already coincide

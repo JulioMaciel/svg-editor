@@ -983,7 +983,10 @@ func test_edge_drag_snaps_both_endpoints_as_one_rigid_translation() -> void:
 	assert_eq(doc.vertices.get_pos(b).y, 1.0)
 
 
-## Several existing vertices sharing the matched x all light up, not just the nearest one.
+## Several existing vertices sharing the matched x all light up, not just the nearest one. c1/c2 are
+## connected to each other but not to the dragged (lone, unconnected) vertex, so they land in the
+## "outside" highlight set, not the same-shape one -- see test_align_axis_colors_differ_by_match_shape
+## for the same-shape counterpart.
 func test_align_highlights_every_candidate_on_matched_line() -> void:
 	var s := _setup()
 	var edit: EditTool = s["edit"]
@@ -999,9 +1002,37 @@ func test_align_highlights_every_candidate_on_matched_line() -> void:
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(4, 4)))
 	edit.on_pressed(Vector2i(4, 4), false)
 	edit.on_dragged(Vector2i(9, 4))  # lands exactly on x=9, shared by c1 and c2
-	var hl: Array[int] = canvas.alignment_highlight_vertices()
+	assert_true(canvas.alignment_guide_x_outside())
+	var hl: Array[int] = canvas.alignment_highlight_outside_vertices()
 	assert_has_all(hl, [c1, c2])
 	edit.on_released(Vector2i(9, 4))
+
+
+## The vertical and horizontal guide lines are colored independently: an x-match against a
+## different (unconnected) shape is "outside," while a y-match against the dragged vertex's OWN
+## shape (connected via an edge) is not -- same drag, two different match kinds, one per axis.
+func test_align_axis_colors_differ_by_match_shape() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	var ctx: ToolContext = s["ctx"]
+	var v_drag := doc.vertices.add(Vector2(4, 4))
+	var v_same := doc.vertices.add(Vector2(0, 1))  # connected to v_drag -- matches y, same shape
+	doc.edges.add(v_drag, v_same, ctx.active_layer, Color.BLACK, 1)
+	var v_out := doc.vertices.add(Vector2(9, 0))  # unconnected -- matches x, outside shape
+	var v_out2 := doc.vertices.add(Vector2(50, 50))
+	doc.edges.add(v_out, v_out2, ctx.active_layer, Color.BLACK, 1)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(4, 4)))
+	edit.on_pressed(Vector2i(4, 4), false)
+	edit.on_dragged(Vector2i(9, 1))  # lands exactly on v_out's x (9) and v_same's y (1)
+	assert_true(canvas.has_alignment_guide_x())
+	assert_true(canvas.alignment_guide_x_outside())
+	assert_true(canvas.has_alignment_guide_y())
+	assert_false(canvas.alignment_guide_y_outside())
+	assert_has(canvas.alignment_highlight_outside_vertices(), v_out)
+	assert_has(canvas.alignment_highlight_vertices(), v_same)
+	edit.on_released(Vector2i(9, 1))
 
 
 ## A shape dragged alone in an otherwise-empty document never shows a guide -- its own vertices

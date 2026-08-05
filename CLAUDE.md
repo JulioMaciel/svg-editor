@@ -534,10 +534,17 @@ array for per-shape z-order, see Standing decisions "Per-shape z-order" — an o
   the Layers-panel edit-focus concept (`CanvasView.is_in_edit_scope`) with one carve-out: an empty
   Layers-panel focus falls back to just `ctx.active_layer` (`CanvasView.has_edit_focus()` +
   `EditTool._vertex_on_layer`) rather than `is_in_edit_scope`'s usual "empty = whole document" —
-  narrower than every other caller, scoped only to this feature. Skipped entirely whenever
-  `ctx.mirror_region` is valid — Mirror's own `clamp_delta_to_master` clamp keeps sole authority
-  over the delta rather than fighting an independent magnet. Off-grid/fractional snap targets are
-  allowed even with the decimal grid off (a deliberate, visible, user-directed action). No View
+  narrower than every other caller, scoped only to this feature. **Each axis's guide is colored by
+  whether its match came from the dragged shape's own other geometry vs. a different shape** —
+  `EditTool._align_own_shape` (a `TopologyOps.connected_component` flood from every dragged vertex,
+  snapshotted once per gesture alongside `_align_candidates`) tags each matched candidate id;
+  `ThemeProvider.COLOR_ALIGN_GUIDE` (own shape) vs. `COLOR_ALIGN_GUIDE_OUTSIDE` (darker, a different
+  shape) are picked independently per axis, so the vertical and horizontal guide lines can show two
+  different colors on the same drag when their matches come from different kinds of source.
+  Skipped entirely whenever `ctx.mirror_region` is valid — Mirror's own `clamp_delta_to_master`
+  clamp keeps sole authority over the delta rather than fighting an independent magnet. Off-grid/
+  fractional snap targets are allowed even with the decimal grid off (a deliberate, visible, user-
+  directed action). No View
   Options toggle — always-on while dragging, matching Figma. See DEVLOG 2026-08-05.
 - **Paint = vector fill, not raster.** Paint tool recolors face's fill or edge's stroke from current color. No bitmap layers / brush engine.
 - **Export target = stronghold's assets folder** (configurable via `export/target_dir`, default `stronghold/assets`). Godot auto-imports `.svg` → `CompressedTexture2D`. Editor never builds stronghold.

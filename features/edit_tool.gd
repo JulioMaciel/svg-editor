@@ -24,6 +24,8 @@ var _change_open := false
 var _move_vertices: Array[int] = []
 var _orig_pos: Dictionary[int, Vector2] = {}
 var _align_candidates: Array[int] = []
+var _align_own_shape: Dictionary[int, bool] = {}  # vertex ids TopologyOps.connected_component floods
+# to from any dragged vertex -- "same shape as what's being dragged" for the guide-color split
 var _handle_edge_id := -1
 var _handle_idx := -1
 
@@ -182,12 +184,15 @@ func _drag_delta(cell: Vector2i) -> Vector2:
 ## (dragged vertex x candidate vertex) pair -- not per-vertex independent snapping, so a multi-vertex
 ## drag (an edge's two endpoints, a face/shape's whole loop) still moves as one rigid translation. x
 ## and y are matched independently: a drag can land on two different candidates' x and y, the same
-## one's, just one axis, or neither. "Best" = smallest on-screen offset, within
-## ctx.canvas.world_align_tol(). Feeds the matched line(s) + every in-scope candidate lying on them
-## (not just the nearest) to the canvas guide overlay on every call, clearing it when nothing
-## qualifies. Skipped entirely while Mirror mode is active -- _drag_delta already clamped `delta` to
-## TopologyOps.clamp_delta_to_master (integer-only), and an independent fractional magnet on top of
-## that would fight or silently violate it every frame; Mirror's own clamp keeps sole authority.
+## one's, just one axis, or neither -- and each axis's match is independently flagged "outside" when
+## its candidate isn't part of _align_own_shape (the dragged shape's own other vertices), so the
+## canvas can render the vertical/horizontal guide in different colors. "Best" = smallest on-screen
+## offset, within ctx.canvas.world_align_tol(). Feeds the matched line(s) + every in-scope candidate
+## lying on them (not just the nearest, split same-shape/outside) to the canvas guide overlay on
+## every call, clearing it when nothing qualifies. Skipped entirely while Mirror mode is active --
+## _drag_delta already clamped `delta` to TopologyOps.clamp_delta_to_master (integer-only), and an
+## independent fractional magnet on top of that would fight or silently violate it every frame;
+## Mirror's own clamp keeps sole authority.
 func _apply_alignment(delta: Vector2) -> Vector2:
 	if ctx.canvas == null:
 		return delta
@@ -205,9 +210,11 @@ func _apply_alignment(delta: Vector2) -> Vector2:
 	var best_dx := INF
 	var offset_x := 0.0
 	var target_x := 0.0
+	var best_cid_x := -1
 	var best_dy := INF
 	var offset_y := 0.0
 	var target_y := 0.0
+	var best_cid_y := -1
 	for vid in _move_vertices:
 		var orig: Vector2 = _orig_pos[vid]
 		var live_x := orig.x + delta.x
@@ -219,11 +226,13 @@ func _apply_alignment(delta: Vector2) -> Vector2:
 				best_dx = dx
 				offset_x = cp.x - live_x
 				target_x = cp.x
+				best_cid_x = cid
 			var dy := absf(live_y - cp.y)
 			if dy <= tol and dy < best_dy:
 				best_dy = dy
 				offset_y = cp.y - live_y
 				target_y = cp.y
+				best_cid_y = cid
 
 	var has_x := best_dx < INF
 	var has_y := best_dy < INF
@@ -237,12 +246,19 @@ func _apply_alignment(delta: Vector2) -> Vector2:
 	if has_y:
 		snapped.y += offset_y
 
+	var x_outside := has_x and not _align_own_shape.has(best_cid_x)
+	var y_outside := has_y and not _align_own_shape.has(best_cid_y)
+
 	var highlighted: Array[int] = []
+	var highlighted_outside: Array[int] = []
 	for cid in _align_candidates:
 		var cp := ctx.doc.vertices.get_pos(cid)
 		if (has_x and absf(cp.x - target_x) <= tol) or (has_y and absf(cp.y - target_y) <= tol):
-			highlighted.append(cid)
-	ctx.canvas.set_alignment_guides(has_x, target_x, has_y, target_y, highlighted)
+			if _align_own_shape.has(cid):
+				highlighted.append(cid)
+			else:
+				highlighted_outside.append(cid)
+	ctx.canvas.set_alignment_guides(has_x, target_x, x_outside, has_y, target_y, y_outside, highlighted, highlighted_outside)
 	return snapped
 
 
@@ -501,14 +517,24 @@ func _begin_move_from_selection() -> void:
 ## against the WHOLE document, which this feature deliberately narrows to just the active layer
 ## instead (_vertex_on_layer) -- a one-off deviation from every other is_in_edit_scope caller's
 ## semantics, scoped only to this feature. Snapshotted once at MOVE-gesture start, mirroring
-## _move_vertices/_orig_pos's own snapshot convention.
+## _move_vertices/_orig_pos's own snapshot convention. Also snapshots _align_own_shape -- every
+## vertex TopologyOps.connected_component floods to from a dragged vertex (shared edges/faces, same
+## "shape" flood Shape mode itself selects with) -- so a match can be told apart as "the dragged
+## shape's own other geometry" vs. "a different shape entirely" for the guide-color split.
 func _gather_align_candidates() -> void:
 	_align_candidates.clear()
+	_align_own_shape.clear()
 	if ctx.canvas == null:
 		return
 	var moving: Dictionary[int, bool] = {}
 	for vid in _move_vertices:
 		moving[vid] = true
+	for vid in _move_vertices:
+		if _align_own_shape.has(vid):
+			continue
+		var comp := TopologyOps.connected_component(ctx.doc, SelectionModel.Kind.VERTEX, vid)
+		for v in comp["vertices"]:
+			_align_own_shape[int(v)] = true
 	var use_focus := ctx.canvas.has_edit_focus()
 	for vid in ctx.doc.vertices.ids():
 		if moving.has(vid):

@@ -34,6 +34,10 @@ const COLOR_TILE_GRID := Color("6f9a7e")  # muted green tile-boundary guide — 
 const COLOR_ALIGN_GUIDE := Color("ff2d78")  # vivid pink/magenta smart-align guide (Figma-style) —
 # distinct from every existing hue, full-ish opacity so it reads as an active/temporary signal,
 # unlike the deliberately desaturated passive guides above (mirror-axis, tile-grid).
+const COLOR_ALIGN_GUIDE_OUTSIDE := Color("8c1942")  # darker variant of COLOR_ALIGN_GUIDE — used when
+# the matched candidate belongs to a DIFFERENT shape than the one being dragged (vs. the dragged
+# shape's own other vertices, e.g. a rectangle's opposite corner) — same hue, lower value, so the
+# two read as one guide language at a glance while still telling "self" and "other" apart.
 ## Single source of truth for "handle yellow" — curve and gradient handles are two independent draw
 ## functions, but both read this so they land on one meaning (one hue, one meaning).
 const COLOR_HANDLE := Color("ffe066")
