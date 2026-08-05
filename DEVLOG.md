@@ -5,6 +5,37 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-04 (8) — Edges only render in Edge/Curve mode now; decimal grid no longer persists across restarts
+
+**Edge visibility is now tool-mode-gated, mirroring how vertex handles already worked.** Edges used
+to be gated purely by the View Options "Edges" pref (`_pref_edges`, independent of the active tool) —
+so a shared project opened in, say, Vertex mode still showed every edge stroke, cluttering the view.
+New `CanvasView._show_edges`/`set_show_edges`/`edges_visible()` (`_show_edges AND _pref_edges`) is the
+exact same AND-gate idiom `_show_vertices`/`vertices_visible()` already used for vertex handles —
+`_pref_edges` still defaults true (unchanged), so the net effect is edges now show only while Edge or
+Curve mode is active (`editor_shell._refresh_tool_ui`'s new `show_edges` line, right next to its
+existing `show_vertices` one), same as vertex handles only show in Vertex mode. Face/Shape/Add/Paint/
+Reference/etc. all hide edges now. Picking itself (`Picker`) is unaffected — it reads document
+geometry, not drawn pixels, so an edge stays fully interactive while invisible in a mode that needs to
+click it (e.g. Vertex mode's press-on-edge insert).
+
+**Decimal grid is now deliberately session-only, never persisted — always boots off.** Root cause of
+the reported "canvas shows the dotted grid, but the ToolBar button looks unpressed" boot bug:
+`ToolBar`'s Decimal button is built in `_ready()`, not `_init()` (like every other toolbar button —
+see the CLAUDE.md gotcha), so `editor_shell._build_ui()`'s old boot-sync call
+(`_toolbar.set_decimal_grid_state(...)`) always ran before that `_ready()` had fired and silently
+no-op'd (correctly null-guarded, so no crash — just a permanently missed sync). Rather than patch the
+timing, the simpler fix removed the whole persistence path: `SettingsKeys.UI_VIEW_SHOW_DECIMAL_GRID`/
+`DEFAULT_VIEW_SHOW_DECIMAL_GRID` are gone, `_on_decimal_grid_toggled` no longer writes to `Settings`,
+and boot no longer reads/applies a saved value at all — `CanvasView._pref_decimal_grid` and
+`ToolContext.decimal_grid` already default `false`, and a freshly-constructed `ToolBar` button already
+starts unpressed, so there's nothing left to desync. Same "transient session-only state, never saved"
+idiom `ToolContext.mirror_region` already uses. Toggling still works exactly the same within a running
+session (button / Alt+Wheel / the `VIEW_TOGGLE_DECIMAL_GRID` shortcut) — it just no longer survives a
+restart, by design.
+
+---
+
 ## 2026-08-04 (7) — Vertex mode on an off-grid edge silently acted like Edge mode when the decimal grid was on
 
 Third bug from the same testing pass as (6) below. Repro: with the decimal grid ON, pressing near an

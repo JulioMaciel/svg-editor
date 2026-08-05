@@ -55,6 +55,7 @@ var _hover_preview_v: Dictionary[int, bool] = {}
 var _hover_preview_e: Dictionary[int, bool] = {}
 var _hover_preview_f: Dictionary[int, bool] = {}
 var _show_vertices := true
+var _show_edges := true  # tool-driven: only Edge/Curve mode shows edges, every other mode/tool hides them
 var _tiling_preview := false  # draw 8 faint wrapped copies of the art around the tile (seam check)
 
 # Mirror-mode region (drawn as a guide rectangle + midline when live Mirror mode is active).
@@ -667,6 +668,14 @@ func set_show_vertices(show_handles: bool) -> void:
 	queue_redraw()
 
 
+## Whether edge strokes are drawn (Edge/Curve mode only — every other mode/tool hides them).
+func set_show_edges(show: bool) -> void:
+	if show == _show_edges:
+		return
+	_show_edges = show
+	queue_redraw()
+
+
 ## View Options panel prefs — user display toggles, independent of the active tool/mode.
 func set_pref_grid(on: bool) -> void:
 	if on == _pref_grid:
@@ -728,6 +737,13 @@ func is_pref_decimal_grid() -> bool:
 ## override (AND-gate: the pref can only suppress, never force vertices on outside Vertex mode).
 func vertices_visible() -> bool:
 	return _show_vertices and _pref_vertices
+
+
+## Same AND-gate idiom as vertices_visible(): _show_edges (tool-driven, Edge/Curve mode only) with
+## the user's View Options "Edges" pref (can only suppress further, never force edges on outside
+## Edge/Curve mode).
+func edges_visible() -> bool:
+	return _show_edges and _pref_edges
 
 
 ## Seamless-tiling preview: draws 8 faint copies of the art wrapped around the tile (offset by the
@@ -1266,7 +1282,7 @@ func _gradient_uvs(pts: PackedVector2Array, fg: FaceGradient) -> PackedVector2Ar
 
 
 func _draw_edges() -> void:
-	if not _pref_edges:
+	if not edges_visible():
 		return
 	for layer_id in _doc.layers.order():
 		if not _doc.layers.is_visible(layer_id):

@@ -508,13 +508,12 @@ func _build_draw_view() -> HBoxContainer:
 	var view_show_edges := Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_EDGES, SettingsKeys.DEFAULT_VIEW_SHOW_EDGES)
 	var view_show_vertices := Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_VERTICES, SettingsKeys.DEFAULT_VIEW_SHOW_VERTICES)
 	var view_show_curve_handles := Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_CURVE_HANDLES, SettingsKeys.DEFAULT_VIEW_SHOW_CURVE_HANDLES)
-	var view_show_decimal_grid := Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_DECIMAL_GRID, SettingsKeys.DEFAULT_VIEW_SHOW_DECIMAL_GRID)
 	_canvas.set_pref_grid(view_show_grid)
 	_canvas.set_pref_edges(view_show_edges)
 	_canvas.set_pref_vertices(view_show_vertices)
 	_canvas.set_pref_curve_handles(view_show_curve_handles)
-	_canvas.set_pref_decimal_grid(view_show_decimal_grid)
-	_toolbar.set_decimal_grid_state(view_show_decimal_grid)
+	# Decimal grid is deliberately session-only, not persisted -- always boots off (CanvasView
+	# ._pref_decimal_grid/ToolBar's Decimal button both already default off, so nothing to set here).
 
 	_view_options = ViewOptionsPanel.new()
 	_view_options.set_state(view_show_grid, view_show_edges, view_show_vertices, view_show_curve_handles, tile_grid_on)
@@ -816,7 +815,8 @@ func _setup_tools() -> void:
 	_ctx.history = _history
 	_ctx.color = _color_bar.get_paint_color()
 	_ctx.curve_snap = Settings.get_bool(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_CURVE_SNAP, SettingsKeys.DEFAULT_CURVE_SNAP)
-	_ctx.decimal_grid = Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_DECIMAL_GRID, SettingsKeys.DEFAULT_VIEW_SHOW_DECIMAL_GRID)
+	# ctx.decimal_grid is deliberately left at its false default -- decimal grid is session-only,
+	# never persisted, always boots off (see the matching comment in _build_ui()).
 	_ctx.gradient_kind = Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_GRADIENT_KIND, FaceGradient.Kind.LINEAR)
 	_ctx.model_changed.connect(_after_model_change)
 	_recolor = RecolorSession.new(_ctx)
@@ -1285,11 +1285,12 @@ func _on_grid_scale_requested(up: bool) -> void:
 	_mark_dirty()
 
 
-## ToolBar Decimal button click — persist + apply, canvas repaints via set_pref_decimal_grid.
-## Also flips ctx.decimal_grid, which is what actually unlocks 0.1-snapped EditTool dragging (the
-## sub-grid overlay and the drag behavior are two effects of the same one pref).
+## ToolBar Decimal button click — applies (never persists; see the boot comments in _build_ui()/
+## _setup_tools() -- decimal grid always starts off, same "transient session-only state" idiom as
+## ToolContext.mirror_region). Also flips ctx.decimal_grid, which is what actually unlocks
+## 0.1-snapped EditTool dragging (the sub-grid overlay and the drag behavior are two effects of the
+## same one toggle).
 func _on_decimal_grid_toggled(on: bool) -> void:
-	Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_DECIMAL_GRID, on)
 	_canvas.set_pref_decimal_grid(on)
 	_ctx.decimal_grid = on
 
@@ -2192,6 +2193,11 @@ func _refresh_tool_ui() -> void:
 	# Line, Reference) just clutters the canvas with them.
 	var show_vertices := _tools.active_id() == ToolController.Id.EDIT and _tools.edit_mode() == EditTool.Mode.VERTEX
 	_canvas.set_show_vertices(show_vertices)
+	# Edges only make sense as a topology-editing affordance in the two modes that actually work with
+	# the edge body/curve itself; every other mode/tool (Vertex, Face, Shape, Add, Paint/Gradient,
+	# Line, Reference, ...) hides them to reduce clutter, same idiom as show_vertices above.
+	var show_edges := _tools.active_id() == ToolController.Id.EDIT and (_tools.edit_mode() == EditTool.Mode.EDGE or _tools.edit_mode() == EditTool.Mode.CURVE)
+	_canvas.set_show_edges(show_edges)
 	_canvas.clear_hover()
 	# Switching tools deactivates the old one, which exits any in-progress crop (ReferenceTool
 	# .deactivate() -> _exit_crop()) -- keep the panel's Move/Crop toggles in sync either way.
