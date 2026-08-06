@@ -85,6 +85,18 @@ func test_edit_outline_seeds_name_color_width_and_sketch_fields() -> void:
 	assert_eq(p._line_gap.value, 4.0)
 	assert_true(p._cap_buttons[StrokeRibbon.Cap.SQUARE].button_pressed)
 	assert_true(p._join_buttons[StrokeRibbon.Join.BEVEL].button_pressed)
+	assert_eq(p._width_value_label.text, "0.4")
+	assert_eq(p._roughness_value_label.text, "0.30")
+	assert_eq(p._bowing_value_label.text, "0.10")
+	assert_eq(p._line_gap_value_label.text, "4.0")
+
+
+func test_slider_drag_updates_its_own_value_label() -> void:
+	var p := ColorEditPopup.new()
+	_mount(p)
+	_open_outline(p)
+	p._width.value = 1.2
+	assert_eq(p._width_value_label.text, "1.2")
 
 
 func test_edit_outline_enter_commits_as_outline_committed_not_color_committed() -> void:

@@ -5,6 +5,20 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-06 (5) — ColorEditPopup sliders show their live numeric value
+
+Width/Roughness/Bowing/Line gap (the HSlider rows in the outline/segment editor) had no visible
+readout of the current value -- only the SpinBox rows (Passes, dash Length/Gap, Lines) show one,
+since a SpinBox's number field is inherently visible/editable. Added `_slider_row` (wraps the
+existing `_labeled_row` with a right-aligned value `Label`, live-updated via `value_changed`) and
+`_seed_slider` (mirrors `set_value_no_signal` but also refreshes the label, since seeding a slider
+never fires `value_changed`). Decimal places follow the slider's own `step` (0.05 -> 2, 0.1/0.5 ->
+1, 1.0 -> 0) via `_slider_value_text`, formatted with `"%.*f"` rather than `String.num()` -- the
+latter strips trailing zeros even with an explicit decimals count (e.g. `String.num(0.3, 2)` comes
+back `"0.3"`, not `"0.30"`), caught by a test expecting the padded form.
+
+---
+
 ## 2026-08-06 (4) — Fix: selecting a no-outline shape fabricated a huge opaque stroke
 
 Bug report (with a repro asset, `pawn_flat`'s "Shape 2", boundary edges stored as `stroke:

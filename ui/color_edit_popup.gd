@@ -58,9 +58,12 @@ const _DASH_WIDTH_SCALE := 16.0
 var _picker := ColorPicker.new()
 var _name := LineEdit.new()
 var _width := HSlider.new()
+var _width_value_label := Label.new()
 var _width_row: Control
 var _roughness := HSlider.new()
+var _roughness_value_label := Label.new()
 var _bowing := HSlider.new()
+var _bowing_value_label := Label.new()
 var _passes := SpinBox.new()
 var _sketch_box: Control
 var _cap_buttons: Array[Button] = []
@@ -76,6 +79,7 @@ var _dash_row: Control
 var _dash_custom_row: Control
 var _line_count := SpinBox.new()
 var _line_gap := HSlider.new()
+var _line_gap_value_label := Label.new()
 var _lines_row: Control
 var _line_gap_row: Control
 var _style_preview := _StylePreview.new()
@@ -119,7 +123,7 @@ func _ready() -> void:
 	_width.max_value = 2.0
 	_width.step = 0.1
 	_width.value_changed.connect(_on_width_changed)
-	var width_row := _labeled_row("Width", _width)
+	var width_row := _slider_row("Width", _width, _width_value_label)
 	width_row.visible = false
 	box.add_child(width_row)
 	_width_row = width_row
@@ -129,12 +133,12 @@ func _ready() -> void:
 	_roughness.max_value = 2.0
 	_roughness.step = 0.05
 	_roughness.value_changed.connect(_on_sketch_changed)
-	sketch_box.add_child(_labeled_row("Roughness", _roughness))
+	sketch_box.add_child(_slider_row("Roughness", _roughness, _roughness_value_label))
 	_bowing.min_value = 0.0
 	_bowing.max_value = 2.0
 	_bowing.step = 0.05
 	_bowing.value_changed.connect(_on_sketch_changed)
-	sketch_box.add_child(_labeled_row("Bowing", _bowing))
+	sketch_box.add_child(_slider_row("Bowing", _bowing, _bowing_value_label))
 	_passes.min_value = 1
 	_passes.max_value = 3
 	_passes.value_changed.connect(_on_sketch_changed)
@@ -210,7 +214,7 @@ func _ready() -> void:
 	_line_gap.max_value = 20.0
 	_line_gap.step = 0.5
 	_line_gap.value_changed.connect(_on_lines_value_changed)
-	line_gap_row.add_child(_labeled_row("Line gap", _line_gap))
+	line_gap_row.add_child(_slider_row("Line gap", _line_gap, _line_gap_value_label))
 	line_gap_row.visible = false
 	box.add_child(line_gap_row)
 	_line_gap_row = line_gap_row
@@ -244,6 +248,39 @@ func _labeled_row(text: String, control: Control) -> Control:
 	row.add_child(label)
 	row.add_child(control)
 	return row
+
+
+## Same as _labeled_row, plus a live-updating numeric value label on the right (decimals derived
+## from the slider's own step, see _slider_value_text) -- the SpinBox rows (_labeled_row's other
+## callers) already show their own editable number, so they don't need this.
+func _slider_row(text: String, slider: HSlider, value_label: Label) -> Control:
+	var row := _labeled_row(text, slider)
+	value_label.custom_minimum_size = Vector2(40.0, 0.0)
+	value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	value_label.add_theme_color_override("font_color", ThemeProvider.COLOR_TEXT)
+	value_label.text = _slider_value_text(slider.value, slider.step)
+	slider.value_changed.connect(func(v: float) -> void: value_label.text = _slider_value_text(v, slider.step))
+	row.add_child(value_label)
+	return row
+
+
+## Decimal places follow the slider's own step (0.05 -> 2, 0.1/0.5 -> 1, 1.0 -> 0) so the label
+## never shows more precision than the slider can actually produce.
+func _slider_value_text(v: float, step: float) -> String:
+	var decimals := 2
+	if step >= 0.999:
+		decimals = 0
+	elif step >= 0.099:
+		decimals = 1
+	return "%.*f" % [decimals, v]  # String.num() strips trailing zeros even with an explicit decimals count
+
+
+## Sets a slider's value without emitting (matches every other seed_* call in
+## _seed_style_controls) and keeps its value label in sync -- set_value_no_signal alone would
+## leave the label stale until the user actually drags the slider.
+func _seed_slider(slider: HSlider, value_label: Label, v: float) -> void:
+	slider.set_value_no_signal(v)
+	value_label.text = _slider_value_text(v, slider.step)
 
 
 ## Opens the editor seeded with `start`, anchored at `at` (a global screen position — the
@@ -315,9 +352,9 @@ func _seed_style_controls(start_color: Color, start_width: float, start_roughnes
 	_style_preview.visible = true
 	_result = PENDING
 	_picker.color = start_color
-	_width.set_value_no_signal(start_width)
-	_roughness.set_value_no_signal(start_roughness)
-	_bowing.set_value_no_signal(start_bowing)
+	_seed_slider(_width, _width_value_label, start_width)
+	_seed_slider(_roughness, _roughness_value_label, start_roughness)
+	_seed_slider(_bowing, _bowing_value_label, start_bowing)
 	_passes.set_value_no_signal(start_passes)
 	for b in _cap_buttons:
 		b.set_pressed_no_signal(false)
@@ -331,7 +368,7 @@ func _seed_style_controls(start_color: Color, start_width: float, start_roughnes
 	_dash_preset.select(preset)
 	_dash_custom_row.visible = preset != _DASH_SOLID
 	_line_count.set_value_no_signal(start_line_count)
-	_line_gap.set_value_no_signal(start_line_gap)
+	_seed_slider(_line_gap, _line_gap_value_label, start_line_gap)
 	_line_gap_row.visible = start_line_count > 1
 	_sync_preview()
 
