@@ -130,6 +130,7 @@ func _build_header() -> PanelContainer:
 	_name_edit.placeholder_text = "Name"
 	_name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_name_edit.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_name_edit.text_changed.connect(TextFilters.dash_to_underscore.bind(_name_edit))
 	_name_edit.text_changed.connect(_on_name_changed)
 	hb.add_child(_name_edit)
 

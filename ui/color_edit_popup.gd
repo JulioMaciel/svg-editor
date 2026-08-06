@@ -111,6 +111,7 @@ func _ready() -> void:
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_name.placeholder_text = "Style name"
 	_name.visible = false
+	_name.text_changed.connect(TextFilters.dash_to_underscore.bind(_name))
 	box.add_child(_name)
 	_delete_btn.text = "Delete style"
 	_delete_btn.focus_mode = Control.FOCUS_NONE

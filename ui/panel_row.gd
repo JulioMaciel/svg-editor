@@ -175,6 +175,7 @@ func begin_rename() -> void:
 	_rename_cancelled = false
 	if _edit == null:
 		_edit = LineEdit.new()
+		_edit.text_changed.connect(TextFilters.dash_to_underscore.bind(_edit))
 		_edit.text_submitted.connect(_on_rename_submitted)
 		_edit.focus_exited.connect(_on_rename_blur)
 		_edit.gui_input.connect(_on_rename_input)

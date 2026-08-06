@@ -16,6 +16,7 @@ var _ids: Array[StringName] = []
 func _ready() -> void:
 	var vb := VBoxContainer.new()
 	_filter_edit.placeholder_text = "Search node type…"
+	_filter_edit.text_changed.connect(TextFilters.dash_to_underscore.bind(_filter_edit))
 	_filter_edit.text_changed.connect(_on_filter_changed)
 	_filter_edit.text_submitted.connect(_on_filter_submitted)
 	_filter_edit.gui_input.connect(_on_filter_gui_input)

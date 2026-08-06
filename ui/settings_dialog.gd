@@ -141,6 +141,7 @@ func _target_dir_row() -> HBoxContainer:
 	lbl.text = "Atlas export target dir"
 	row.add_child(lbl)
 	_target_dir.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_target_dir.text_changed.connect(TextFilters.dash_to_underscore.bind(_target_dir))
 	_target_dir.text_submitted.connect(_on_target_dir_submitted)
 	row.add_child(_target_dir)
 	var browse := _btn("Browse")

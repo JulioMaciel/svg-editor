@@ -278,6 +278,7 @@ class _Row extends HBoxContainer:
 		add_child(_label)
 		_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_edit.visible = false
+		_edit.text_changed.connect(TextFilters.dash_to_underscore.bind(_edit))
 		_edit.text_submitted.connect(_on_rename_submitted)
 		_edit.focus_exited.connect(_on_rename_blur)
 		_edit.gui_input.connect(_on_rename_input)
