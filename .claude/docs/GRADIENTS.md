@@ -102,6 +102,31 @@ EDGE` branch in `PaintTool.on_pressed` ran unconditionally regardless of `ctx.pa
 clicking an edge under a tool literally labeled "Gradient" silently flat-recolored it — gated with
 `and ctx.paint_mode != PaintMode.GRADIENT` now; FLAT/PATTERN edge-click behavior is untouched).
 
+**The gradient target locks in place once shown — hovering elsewhere never hides the panel/handles
+again, only deactivating the Gradient tool does (2026-08-06).** Reverses `on_hover`'s old per-tick
+"target = selected-or-hovered gradient face, else clear" behavior, which flickered the panel closed
+the instant the cursor left the target face/its selection. Now: `activate()` and a paint click
+(`_paint_gradient`) are the only two things that ever set/change the target (unchanged from before);
+`on_hover` still resolves an initial target via `_gradient_handle_target` (selected face wins, else
+the directly-hovered face's own gradient) but only when nothing is locked yet
+(`ctx.canvas.gradient_handle_face_id() == -1`) — once locked, `on_hover` no longer touches it at all.
+Matches the requested behavior: toggling the Gradient tool on with a gradient-painted shape already
+selected shows the panel + handles immediately and keeps them up; toggling on with a
+non-gradient (or no) selection shows nothing until the user actually left-clicks a shape, which
+paints it into a gradient (`_paint_gradient`) and locks the target to it right then.
+
+**Every paint-family mode (flat, gradient, pattern) gives the hovered face a distinct cursor
+whenever a click there would CHANGE its paint style rather than re-edit it in place (2026-08-06).**
+`PaintTool._update_paint_cursor` compares the hovered face's actual kind (`gradient != null` →
+GRADIENT, else `pattern_recipe != -1` → PATTERN, else FLAT) against `ctx.paint_mode`: a mismatch sets
+`Control.CURSOR_CAN_DROP` (the same "something will be placed/replaced here" affordance a drag-drop
+target uses), a match (or non-face hover) resets to plain `CURSOR_ARROW`. Covers all 3×3
+combinations symmetrically — e.g. the Gradient brush over a flat/pattern face, or the flat Paint
+brush over a gradient face, both flag the coming change; the Gradient brush over an already-gradient
+face (a same-style re-edit) stays plain. Set on every `on_hover`/`activate()` tick and reset to
+`CURSOR_ARROW` on `deactivate()` (mirrors `MirrorRegionTool`'s own hover-driven cursor-shape
+convention — see `../../CLAUDE.md` gotchas' cursor-feedback precedent).
+
 **`GradientPanel` is a floating `PanelContainer` docked in `_canvas_host` (like `ColorBar`/
 `ViewOptionsPanel`), deliberately NOT a `PopupPanel`.** Every `PopupPanel` in this codebase
 (`ColorEditPopup`, `TileGridScalePopup`, etc.) auto-dismisses on the very first click outside its

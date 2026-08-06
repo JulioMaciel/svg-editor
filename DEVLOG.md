@@ -5,6 +5,42 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-06 (9) — Gradient panel/handles lock in place once shown; style-change hover cursor for every paint-family mode
+
+Follow-up to (8), same day. User wanted the just-shipped `GradientPanel`/axis-handle overlay to stop
+flickering closed the moment the mouse left the target face or its selection: once shown, it should
+stay up for as long as the Gradient tool is active, only actually disappearing when the tool is
+toggled off. And a new ask: when hovering a face whose current fill style differs from the active
+paint-family mode (flat/gradient/pattern), the cursor should visibly signal that a click there would
+change its style, not just re-edit it — symmetric in both directions (Gradient brush over a flat
+face, and flat/pattern brush over a gradient face).
+
+**`PaintTool.on_hover`** no longer re-resolves (or clears) the gradient target on every hover tick.
+It now only computes a fresh target via the existing `_gradient_handle_target` (selected face wins,
+else the directly-hovered face's own gradient) when nothing is locked yet
+(`ctx.canvas.gradient_handle_face_id() == -1`); once a target is showing, hovering elsewhere is a
+no-op for it. `activate()` and a paint click (`_paint_gradient`) are unchanged as the only two things
+that ever set/replace the target — `deactivate()` is the only thing that clears it. This directly
+implements the requested behavior: toggling the Gradient tool on with an already-gradient-painted
+shape selected shows the panel/handles immediately and keeps them there; toggling on with a
+non-gradient (or no) selection shows nothing until an actual left-click paints one.
+
+**New `PaintTool._update_paint_cursor(hit)`**, called from both `on_hover` and `activate()`: compares
+the hovered face's real kind (`gradient != null` → GRADIENT, `pattern_recipe != -1` → PATTERN, else
+FLAT, via a new static `_face_paint_kind`) against `ctx.paint_mode`. A mismatch sets
+`ctx.canvas.mouse_default_cursor_shape = Control.CURSOR_CAN_DROP`; a match (or hovering an edge/empty
+space) resets to `CURSOR_ARROW`. Runs for all three paint-family modes uniformly, not just Gradient —
+`MirrorRegionTool` already established the "tool sets `mouse_default_cursor_shape` directly from
+`on_hover`" convention this reuses. `deactivate()` resets the cursor to `CURSOR_ARROW` too, same as
+it already clears the gradient handles.
+
+Added 7 tests to `paint_tool_test.gd`: hovering away after a lock doesn't hide handles, deactivate
+still clears both the lock and the cursor, and one cursor test per mismatch/match direction
+(gradient-over-flat, gradient-over-gradient, flat-over-gradient, pattern-over-gradient). Full suite:
+1220 passed, 0 failed. See `.claude/docs/GRADIENTS.md` for the updated standing-decision writeup.
+
+---
+
 ## 2026-08-06 (8) — Gradient editing redesign: axis stays on-canvas, everything else moves into a floating Figma-style panel
 
 User asked for the gradient tool's UX to match Figma more closely, citing reference screenshots:

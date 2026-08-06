@@ -9,6 +9,10 @@ extends Tool
 ## drag (HANDLE state) repositions the whole axis. Everything else about a gradient (type, stops,
 ## colors, add/remove) is edited off-canvas in the floating GradientPanel — see gradient_target_changed
 ## below, which tells the shell which face's gradient (if any) that panel should be showing right now.
+## A target locks in the moment it's shown (activate() or a paint click) and stays put — hovering
+## elsewhere never hides it, only deactivate() does (see on_hover). Every paint-family mode (flat,
+## gradient, pattern) also gives the hovered face a distinct cursor whenever a click there would
+## CHANGE its paint style rather than just re-edit it in place — see _update_paint_cursor.
 
 ## Which face's gradient (if any) the shell's GradientPanel should currently show/edit -- mirrors
 ## which face's axis handles the canvas shows (see set_gradient_handles call sites below). -1: none.
@@ -36,6 +40,7 @@ var _handle_idx := -1
 func deactivate() -> void:
 	if ctx.canvas != null:
 		ctx.canvas.clear_gradient_handles()
+		ctx.canvas.mouse_default_cursor_shape = Control.CURSOR_ARROW
 	gradient_target_changed.emit(-1)
 	if _state == HANDLE and _change_open:
 		ctx.end_change()
@@ -43,13 +48,19 @@ func deactivate() -> void:
 	_change_open = false
 
 
-## Activating the Gradient tool immediately shows handles for whatever's already hovered/selected,
-## rather than waiting for the next mouse-motion event — "activating the tool always shows the
-## handles" shouldn't depend on the user having moved the mouse first.
+## Activating any paint-family mode immediately reflects the style-change cursor (see
+## _update_paint_cursor) for whatever's under it, rather than waiting for the next mouse-motion
+## event. Gradient mode also immediately shows handles for whatever's already hovered/selected —
+## "activating the tool always shows the handles" shouldn't depend on the user having moved the
+## mouse first. Once shown, the target is locked (see on_hover below) and stays — panel + handles
+## only ever go away on deactivate(), never by the mouse merely wandering off.
 func activate() -> void:
-	if ctx.canvas == null or ctx.paint_mode != PaintMode.GRADIENT:
+	if ctx.canvas == null:
 		return
 	var hit := ctx.canvas.pick_at_cursor()
+	_update_paint_cursor(hit)
+	if ctx.paint_mode != PaintMode.GRADIENT:
+		return
 	var target := _gradient_handle_target(hit)
 	ctx.canvas.set_gradient_handles(target)
 	gradient_target_changed.emit(target)
@@ -65,17 +76,24 @@ func cancel() -> bool:
 	return had_gesture
 
 
+## Cursor feedback for every paint-family mode (see _update_paint_cursor), plus (Gradient only)
+## locking onto a target the first time one becomes available (selected or hovered face already
+## carrying a gradient). Once locked — canvas already showing handles for some face — further
+## hovering never re-evaluates or clears the target: the panel + handles are meant to stay exactly
+## where they are until the Gradient tool is deactivated; only a paint click (on_pressed ->
+## _paint_gradient, which repaints/retargets whatever face it lands on) or deactivate() change it
+## after that point.
 func on_hover(_cell: Vector2i) -> void:
 	if ctx.canvas == null or _state != IDLE:
 		return
-	if ctx.paint_mode != PaintMode.GRADIENT:
-		ctx.canvas.clear_gradient_handles()
-		gradient_target_changed.emit(-1)
-		return
 	var hit := ctx.canvas.pick_at_cursor()
+	_update_paint_cursor(hit)
+	if ctx.paint_mode != PaintMode.GRADIENT or ctx.canvas.gradient_handle_face_id() != -1:
+		return
 	var target := _gradient_handle_target(hit)
-	ctx.canvas.set_gradient_handles(target)
-	gradient_target_changed.emit(target)
+	if target != -1:
+		ctx.canvas.set_gradient_handles(target)
+		gradient_target_changed.emit(target)
 
 
 ## Gradient handle interaction (grab/drag) only engages in Gradient mode — the flat Paint tool never
@@ -177,6 +195,29 @@ func _face_bbox(face_id: int) -> Rect2:
 	for vid in f.loop:
 		r = r.expand(Vector2(ctx.doc.vertices.get_pos(int(vid))))
 	return r
+
+
+## Whenever the hovered face's current paint kind differs from ctx.paint_mode, clicking would
+## CHANGE its style (flat <-> gradient <-> pattern) rather than just re-edit it in place — e.g. the
+## Gradient brush hovering a flat/pattern face, or the flat Paint brush hovering a gradient face.
+## CURSOR_CAN_DROP signals "this click applies/replaces something here", the same affordance a
+## drag-drop target uses; plain CURSOR_ARROW otherwise (including edges/empty space — gradients
+## being faces-only is already communicated by the click being a no-op, not a separate cursor).
+func _update_paint_cursor(hit: Dictionary) -> void:
+	if hit["kind"] == SelectionModel.Kind.FACE:
+		var f := ctx.doc.faces.get_face(hit["id"])
+		if f != null and _face_paint_kind(f) != ctx.paint_mode:
+			ctx.canvas.mouse_default_cursor_shape = Control.CURSOR_CAN_DROP
+			return
+	ctx.canvas.mouse_default_cursor_shape = Control.CURSOR_ARROW
+
+
+static func _face_paint_kind(f: FaceData) -> int:
+	if f.gradient != null:
+		return PaintMode.GRADIENT
+	if f.pattern_recipe != -1:
+		return PaintMode.PATTERN
+	return PaintMode.FLAT
 
 
 ## The face (if any) whose gradient handles should be shown right now. The lone selected face (if

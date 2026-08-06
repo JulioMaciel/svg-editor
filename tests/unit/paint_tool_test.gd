@@ -2,10 +2,12 @@ extends "res://tests/framework/node_test_case.gd"
 ## PaintTool: flat paint (clears any gradient), gradient brush (always current color -> black, fit
 ## to the face's bbox, one undo step, same-kind repaint keeps geometry/replaces stops, different-kind
 ## repaint resets geometry), gradient axis handle grab+drag (lazy undo), non-handle clicks still
-## paint, gradient_target_changed emission (drives the floating GradientPanel), and edge clicks
-## being a no-op while the Gradient brush is active (gradients are faces-only). Stop/kind editing
-## itself (add/remove/drag-offset/recolor) is the GradientPanel's job now, not PaintTool's — see
-## gradient_panel_test.gd.
+## paint, gradient_target_changed emission (drives the floating GradientPanel), a gradient target
+## locking in place once shown (only deactivate() clears it, hovering away never does), and edge
+## clicks being a no-op while the Gradient brush is active (gradients are faces-only). Also covers
+## the style-change hover cursor (CURSOR_CAN_DROP) shared by every paint-family mode. Stop/kind
+## editing itself (add/remove/drag-offset/recolor) is the GradientPanel's job now, not PaintTool's
+## — see gradient_panel_test.gd.
 
 
 func _setup() -> Dictionary:
@@ -483,6 +485,116 @@ func test_gradient_target_changed_emits_target_on_activate() -> void:
 	paint.gradient_target_changed.connect(func(fid: int) -> void: got.append(fid))
 	paint.activate()
 	assert_eq(got, [f])
+
+
+## The new "locked until deactivate" behavior: once a target is showing (here, via activate() on a
+## selected gradient face), hovering empty space afterward must NOT hide it -- only deactivate()
+## does. Reverses on_hover's old per-tick "target = selection ∪ hovered face, else clear" behavior.
+func test_hover_away_after_lock_does_not_hide_handles() -> void:
+	var s := _setup()
+	var paint: PaintTool = s["paint"]
+	var doc: AssetDocument = s["doc"]
+	var ctx: ToolContext = s["ctx"]
+	var canvas: CanvasView = s["canvas"]
+	var f := _gradient_triangle_face(doc, Vector2(0, 2), Vector2(4, 2))
+	ctx.selection.select_only(SelectionModel.Kind.FACE, f)
+	ctx.paint_mode = PaintTool.PaintMode.GRADIENT
+	paint.activate()
+	assert_eq(canvas.gradient_handle_face_id(), f)
+	ctx.selection.clear()  # no longer selected...
+	canvas.set_cursor_for_test(Vector2(1000, 1000))  # ...and hovering empty space, far from anything
+	paint.on_hover(Vector2i(50, 50))
+	assert_eq(canvas.gradient_handle_face_id(), f)  # still locked -- only deactivate() clears it
+
+
+func test_deactivate_clears_locked_target() -> void:
+	var s := _setup()
+	var paint: PaintTool = s["paint"]
+	var doc: AssetDocument = s["doc"]
+	var ctx: ToolContext = s["ctx"]
+	var canvas: CanvasView = s["canvas"]
+	var f := _gradient_triangle_face(doc, Vector2(0, 2), Vector2(4, 2))
+	ctx.selection.select_only(SelectionModel.Kind.FACE, f)
+	ctx.paint_mode = PaintTool.PaintMode.GRADIENT
+	paint.activate()
+	assert_eq(canvas.gradient_handle_face_id(), f)
+	paint.deactivate()
+	assert_eq(canvas.gradient_handle_face_id(), -1)
+
+
+## Hovering a flat face with the Gradient brush active means a click would CHANGE its style (flat
+## -> gradient) -- CURSOR_CAN_DROP flags that, distinct from plain CURSOR_ARROW.
+func test_hover_flat_face_in_gradient_mode_sets_can_drop_cursor() -> void:
+	var s := _setup()
+	var paint: PaintTool = s["paint"]
+	var doc: AssetDocument = s["doc"]
+	var ctx: ToolContext = s["ctx"]
+	var canvas: CanvasView = s["canvas"]
+	_triangle_face(doc)  # plain flat face, no gradient
+	ctx.paint_mode = PaintTool.PaintMode.GRADIENT
+	canvas.set_cursor_for_test(Vector2(132, 84))
+	paint.on_hover(Vector2i(3, 1))
+	assert_eq(canvas.mouse_default_cursor_shape, Control.CURSOR_CAN_DROP)
+
+
+## Hovering a face already carrying a gradient with the Gradient brush active means a click just
+## re-edits it in place -- same style, plain cursor.
+func test_hover_gradient_face_in_gradient_mode_sets_arrow_cursor() -> void:
+	var s := _setup()
+	var paint: PaintTool = s["paint"]
+	var doc: AssetDocument = s["doc"]
+	var ctx: ToolContext = s["ctx"]
+	var canvas: CanvasView = s["canvas"]
+	_gradient_triangle_face(doc, Vector2(0, 2), Vector2(4, 2))
+	ctx.paint_mode = PaintTool.PaintMode.GRADIENT
+	canvas.set_cursor_for_test(Vector2(132, 84))
+	paint.on_hover(Vector2i(3, 1))
+	assert_eq(canvas.mouse_default_cursor_shape, Control.CURSOR_ARROW)
+
+
+## Reverse direction: the flat Paint brush hovering an already-gradient face also flags a style
+## change (gradient -> flat) -- same cursor idiom, opposite mode.
+func test_hover_gradient_face_in_flat_mode_sets_can_drop_cursor() -> void:
+	var s := _setup()
+	var paint: PaintTool = s["paint"]
+	var doc: AssetDocument = s["doc"]
+	var ctx: ToolContext = s["ctx"]
+	var canvas: CanvasView = s["canvas"]
+	_gradient_triangle_face(doc, Vector2(0, 2), Vector2(4, 2))
+	ctx.paint_mode = PaintTool.PaintMode.FLAT
+	canvas.set_cursor_for_test(Vector2(132, 84))
+	paint.on_hover(Vector2i(3, 1))
+	assert_eq(canvas.mouse_default_cursor_shape, Control.CURSOR_CAN_DROP)
+
+
+## Same idiom for Texture (Pattern mode): hovering a gradient face with the Pattern brush active
+## also flags a style change (gradient -> pattern).
+func test_hover_gradient_face_in_pattern_mode_sets_can_drop_cursor() -> void:
+	var s := _setup()
+	var paint: PaintTool = s["paint"]
+	var doc: AssetDocument = s["doc"]
+	var ctx: ToolContext = s["ctx"]
+	var canvas: CanvasView = s["canvas"]
+	_gradient_triangle_face(doc, Vector2(0, 2), Vector2(4, 2))
+	ctx.paint_mode = PaintTool.PaintMode.PATTERN
+	canvas.set_cursor_for_test(Vector2(132, 84))
+	paint.on_hover(Vector2i(3, 1))
+	assert_eq(canvas.mouse_default_cursor_shape, Control.CURSOR_CAN_DROP)
+
+
+func test_deactivate_resets_cursor_to_arrow() -> void:
+	var s := _setup()
+	var paint: PaintTool = s["paint"]
+	var doc: AssetDocument = s["doc"]
+	var ctx: ToolContext = s["ctx"]
+	var canvas: CanvasView = s["canvas"]
+	_gradient_triangle_face(doc, Vector2(0, 2), Vector2(4, 2))
+	ctx.paint_mode = PaintTool.PaintMode.FLAT
+	canvas.set_cursor_for_test(Vector2(132, 84))
+	paint.on_hover(Vector2i(3, 1))
+	assert_eq(canvas.mouse_default_cursor_shape, Control.CURSOR_CAN_DROP)
+	paint.deactivate()
+	assert_eq(canvas.mouse_default_cursor_shape, Control.CURSOR_ARROW)
 
 
 func test_gradient_target_changed_emits_target_on_paint() -> void:
