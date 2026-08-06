@@ -316,11 +316,20 @@ the shared game-facing atlas by Atlas Export (`AtlasExportCoordinator`, the one 
   grabbable/editable, matching "keeping the shape visible" (i.e. interactive) even though its
   stroke isn't drawn. `AssetDocument.FORMAT_VERSION` bumped to 33 (then 34 the same day for the
   outline redesign below); an old file has no `"outline_hidden"` key on any edge, falls back to
-  false/outline-visible. **Widened to 3x `EYE_W` (also 2026-08-05, same day)** and gained a
-  hover state: hovering just this button (tracked via a dedicated `_gui_input` override watching
-  `InputEventMouseMotion` against `_outline_rect()`, separate from the row's own whole-row hover)
-  swaps the swatch for the same eye glyph the real eye button draws, since the button's now big
-  enough that its purpose needs a clearer on-hover cue than a bare color line.
+  false/outline-visible. **Split into two separate controls (2026-08-06), reversing the initial
+  single-swatch design** (the interim "widened to 3x `EYE_W` with an on-hover eye-glyph swap"
+  state above is gone): the swatch (`_outline_x()`, unchanged width/position — a short line sample
+  at the shape's resolved stroke color/width) now only opens the whole-shape outline editor on
+  click (`_ShapeRow.outline_edit_requested` → `LayersPanel.shape_whole_edit_requested`, the same
+  signal middle-click-on-a-line and the "Edit Outline" context-menu item already used —
+  `editor_shell._on_shape_whole_edit_requested` needed no changes), no hover-to-eye swap anymore.
+  Visibility moved to its own dedicated button (`_outline_eye_x()`, `EYE_W` wide, sits between the
+  swatch and the shape-visibility eye) drawn with `_draw_eye_angular` — a straight-edged
+  (non-rounded) eye glyph, deliberately distinct from `_draw_eye`'s rounded shape-visibility one so
+  the two read as different actions at a glance; still fires `toggled_outline_visible` →
+  `shape_outline_visibility_set` exactly as the swatch used to. `_right_reserved_w()` grew to
+  reserve both the swatch and the new eye button's width. No `FORMAT_VERSION` bump — pure UI
+  reshuffle, `EdgeData.outline_hidden` unchanged.
 - **Line groups — the Line tool got a fixed black/thin default, per-segment/whole-line raw-stroke
   editing, and Groups (multiple shapes — FACE and/or EDGE, freely mixed — as one Layers-panel layer
   child).** New lines no

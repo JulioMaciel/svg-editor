@@ -528,7 +528,7 @@ func test_shape_row_eye_click_emits_shape_visibility_set() -> void:
 	assert_eq(got, [[SelectionModel.Kind.FACE, fid, false]])   # was visible by default -> toggles off
 
 
-func test_shape_row_outline_click_emits_shape_outline_visibility_set() -> void:
+func test_shape_row_outline_eye_click_emits_shape_outline_visibility_set() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
 	var doc := AssetDocument.new()
@@ -544,11 +544,11 @@ func test_shape_row_outline_click_emits_shape_outline_visibility_set() -> void:
 	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
 	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
 	assert_true(shape_row._has_outline)   # opaque black stroke, width 2 -- a real outline
-	shape_row._gui_input(_click(Vector2(shape_row._outline_x() + 2.0, 13.0)))
+	shape_row._gui_input(_click(Vector2(shape_row._outline_eye_x() + 2.0, 13.0)))
 	assert_eq(got, [[SelectionModel.Kind.FACE, fid, false]])   # was visible by default -> toggles off
 
 
-func test_shape_row_outline_toggle_blank_and_inert_when_no_outline() -> void:
+func test_shape_row_outline_eye_blank_and_inert_when_no_outline() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
 	var doc := AssetDocument.new()
@@ -564,28 +564,50 @@ func test_shape_row_outline_toggle_blank_and_inert_when_no_outline() -> void:
 	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
 	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
 	assert_false(shape_row._has_outline)
-	shape_row._gui_input(_click(Vector2(shape_row._outline_x() + 2.0, 13.0)))
+	shape_row._gui_input(_click(Vector2(shape_row._outline_eye_x() + 2.0, 13.0)))
 	assert_empty(got)
 
 
-func test_shape_row_outline_hover_shows_eye_glyph() -> void:
+func test_shape_row_outline_swatch_click_emits_shape_whole_edit_requested() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
 	var doc := AssetDocument.new()
 	var id := doc.layers.order()[0]
-	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED, Color.BLACK, 2)
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED, Color.BLACK, 2)
 	panel.refresh(doc, id)
 	var row: LayersPanel._Row = panel._list.get_child(0)
 	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
 	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
 	await _await_frames(1)
+	var got: Array = []
+	panel.shape_whole_edit_requested.connect(func(kind: int, seed_id: int, at: Vector2) -> void: got.append([kind, seed_id, at]))
 	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
 	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
-	assert_false(shape_row._outline_hovered)
-	shape_row._gui_input(_motion(Vector2(shape_row._outline_x() + 2.0, 13.0)))
-	assert_true(shape_row._outline_hovered)
-	shape_row._gui_input(_motion(Vector2(shape_row._eye_x() + 2.0, 13.0)))
-	assert_false(shape_row._outline_hovered)
+	assert_true(shape_row._has_outline)
+	shape_row._gui_input(_click(Vector2(shape_row._outline_x() + 2.0, 13.0)))
+	assert_eq(got.size(), 1)
+	assert_eq(got[0][0], SelectionModel.Kind.FACE)
+	assert_eq(got[0][1], fid)
+
+
+func test_shape_row_outline_swatch_click_no_op_when_no_outline() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED, Color.TRANSPARENT, 1)
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	var got: Array = []
+	panel.shape_whole_edit_requested.connect(func(kind: int, seed_id: int, at: Vector2) -> void: got.append([kind, seed_id, at]))
+	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
+	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	assert_false(shape_row._has_outline)
+	shape_row._gui_input(_click(Vector2(shape_row._outline_x() + 2.0, 13.0)))
+	assert_empty(got)
 
 
 func test_shape_row_rename_commit_emits_shape_rename_requested() -> void:

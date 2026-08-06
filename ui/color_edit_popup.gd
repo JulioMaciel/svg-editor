@@ -83,11 +83,16 @@ var _delete_btn := Button.new()
 var _result: int = PENDING
 var _outline_mode := false
 var _segment_mode := false
+var _box := VBoxContainer.new()  # content root -- _popup_sized reads its live minimum size so the popup is always tall enough to skip the scrollbar
 
 
 func _ready() -> void:
-	# Solid opaque background comes from ThemeProvider.make_theme()'s PopupPanel stylebox override
-	# now (shared by every popup in the app) — no per-instance override needed here anymore.
+	# Solid opaque background comes from ThemeProvider.make_theme()'s shared PopupPanel stylebox,
+	# plus a simple border on top of it, just for this popup (the shared style has none).
+	var panel_style := ThemeProvider.make_theme().get_stylebox("panel", "PopupPanel").duplicate() as StyleBoxFlat
+	panel_style.border_color = ThemeProvider.COLOR_PANEL_TOP_HIGHLIGHT
+	panel_style.set_border_width_all(1)
+	add_theme_stylebox_override("panel", panel_style)
 
 	# Gotcha (carried from the IDE): a ColorPicker can stretch a wrap_controls window off-screen.
 	# Keep wrap_controls off, host the contents in a ScrollContainer, and size the popup explicitly.
@@ -98,7 +103,7 @@ func _ready() -> void:
 	# scrollbar alongside the (expected, content-driven) vertical one. Mirrors TexturePanel's own
 	# ScrollContainer, same reasoning.
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	var box := VBoxContainer.new()
+	var box := _box
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_name.placeholder_text = "Style name"
 	_name.visible = false
@@ -331,8 +336,13 @@ func _seed_style_controls(start_color: Color, start_width: float, start_roughnes
 	_sync_preview()
 
 
+## Sizes the popup to fit every currently-visible control with no scrollbar, up to screen height --
+## `_box.get_combined_minimum_size()` reflects only visible children (Godot containers skip hidden
+## ones), so this comes out different per mode (edit/edit_outline/edit_segment show different rows).
+## Falls back to scrolling only if the content genuinely can't fit the screen.
 func _popup_sized(at: Vector2) -> void:
-	var want := Vector2i(320, 720)
+	var content_h := int(_box.get_combined_minimum_size().y) + 16  # PopupPanel content margins (8 top + 8 bottom)
+	var want := Vector2i(320, content_h)
 	var room := get_tree().root.size
 	var size := Vector2i(mini(want.x, room.x), mini(want.y, room.y))
 	if at.x < 0.0 and at.y < 0.0:

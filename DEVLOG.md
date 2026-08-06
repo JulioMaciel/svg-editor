@@ -5,6 +5,32 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-06 — Outline swatch now opens the editor; visibility gets its own angular-eye button
+
+Split the shape row's outline swatch (added 2026-08-05 (6)) into two controls. The swatch alone
+was doing double duty — click toggled visibility, hover swapped it to an eye glyph as a cue — which
+left no way to actually open the outline editor from the row itself. Left-clicking the swatch now
+emits `_ShapeRow.outline_edit_requested` → `LayersPanel.shape_whole_edit_requested` (reusing the
+exact signal middle-click-on-a-line and the "Edit Outline" context-menu item already fire;
+`editor_shell._on_shape_whole_edit_requested` needed no changes). Visibility moved to a new
+dedicated button, `_outline_eye_x()` (`EYE_W` wide, sits between the swatch and the shape-
+visibility eye), drawn via a new `_draw_eye_angular` — a straight-edged eye glyph, deliberately
+distinct from `_draw_eye`'s rounded one so the two read as different actions. The swatch's old
+hover-to-eye-swap (`_outline_hovered`, the "widened to 3x EYE_W" state) is gone — the swatch just
+shows the color/width sample, dimmed when hidden. `_right_reserved_w()` grew to reserve both
+controls. No `FORMAT_VERSION` bump, pure UI reshuffle. See CLAUDE.md "Per-shape outline toggle".
+
+Also widened `ColorEditPopup` (the outline/segment editor) to fit its content without a
+scrollbar: `_popup_sized` now reads `_box.get_combined_minimum_size().y` (the content root, now a
+held field) instead of a flat `Vector2i(320, 720)` — comes out different per mode since Godot
+containers skip hidden children for minimum-size purposes, still clamped to screen height as a
+fallback. Gave the popup a simple 1px border (`ThemeProvider.COLOR_PANEL_TOP_HIGHLIGHT`, matching
+the subtle top-highlight idiom `PanelContainer`'s own stylebox already uses) via a per-instance
+`add_theme_stylebox_override` — the shared `PopupPanel` theme stylebox stays borderless for every
+other popup.
+
+---
+
 ## 2026-08-05 (6) — Per-shape outline toggle in the Layers panel
 
 New button on each shape row, between the name and the eye: a small swatch at the shape's own

@@ -71,9 +71,10 @@ signal panel_selection_changed(shapes: Array[Dictionary])
 signal shape_hover_requested(kind: int, seed_id: int)
 signal shape_hover_cleared
 signal shape_visibility_set(kind: int, seed_id: int, visible: bool)
-## The per-shape outline-swatch toggle (between name and eye, see _ShapeRow) -- hides just the
-## boundary/chain edges' stroke, keeping the fill/shape itself visible. Only ever fired for a shape
-## that actually has an outline (TopologyOps.shape_outline_info's has_outline).
+## The per-shape outline-eye toggle (angular glyph, between the outline swatch and the shape-
+## visibility eye, see _ShapeRow) -- hides just the boundary/chain edges' stroke, keeping the
+## fill/shape itself visible. Only ever fired for a shape that actually has an outline
+## (TopologyOps.shape_outline_info's has_outline).
 signal shape_outline_visibility_set(kind: int, seed_id: int, visible: bool)
 signal shape_rename_requested(kind: int, seed_id: int, new_name: String)
 signal shape_reorder_requested(layer_id: int, kind: int, seed_id: int, target_kind: int, target_seed_id: int, before: bool)
@@ -343,6 +344,7 @@ func _make_shape_row(layer_id: int, shape: Dictionary, index: int, indent: float
 	row.multi_toggle_requested.connect(func() -> void: _on_shape_multi_toggle(layer_id, kind, seed_id))
 	row.context_requested.connect(func(screen_pos: Vector2) -> void: _on_shape_context(layer_id, kind, seed_id, screen_pos))
 	row.whole_line_edit_requested.connect(func(at: Vector2) -> void: shape_whole_edit_requested.emit(kind, seed_id, at))
+	row.outline_edit_requested.connect(func(at: Vector2) -> void: shape_whole_edit_requested.emit(kind, seed_id, at))
 	return row
 
 
@@ -947,9 +949,14 @@ class _ShapeRow extends PanelRow:
 	signal hover_entered
 	signal hover_exited
 	signal toggled_visible(on: bool)
-	## The outline-swatch button (between the name and the eye) was pressed -- only ever emitted when
-	## `_has_outline` is true, see `_outline_rect`.
+	## The dedicated outline-visibility eye button (angular glyph, sits between the outline swatch and
+	## the shape-visibility eye) was pressed -- only ever emitted when `_has_outline` is true, see
+	## `_outline_eye_rect`.
 	signal toggled_outline_visible(on: bool)
+	## The outline-swatch button (between the name and the outline-eye) was pressed -- opens the whole-
+	## shape outline editor, screen_pos is where to anchor the popup. Only ever emitted when
+	## `_has_outline` is true, see `_outline_rect`.
+	signal outline_edit_requested(screen_pos: Vector2)
 	signal context_requested(screen_pos: Vector2)
 	signal multi_toggle_requested
 	## Middle-click on a line (EDGE-kind) row -- LayersPanel routes this to the whole-line raw-stroke
@@ -967,7 +974,7 @@ class _ShapeRow extends PanelRow:
 	signal group_member_drop_requested(kind: int, seed_id: int)
 
 	const EYE_W := 16.0
-	const OUTLINE_W := 48.0  # outline-swatch toggle button, sits just left of the eye -- 3x EYE_W
+	const OUTLINE_W := 48.0  # outline-swatch button (opens the outline editor), sits left of the outline-eye
 	const OUTLINE_GAP := 4.0
 	const NAME_X := 40.0
 	const _TREE_GUIDE_X0 := 12.0  # guide-line X for an indent-0 (top-level) row; a Group member's own indent shifts it right by exactly its indent, see _draw_tree_guide
@@ -981,7 +988,6 @@ class _ShapeRow extends PanelRow:
 	var _outline_on := true
 	var _outline_color := Color.WHITE
 	var _outline_width := 1.0
-	var _outline_hovered := false
 	var _drag_marker := DROP_NONE
 	var _indent := 0.0
 	var _is_last := true
@@ -994,8 +1000,9 @@ class _ShapeRow extends PanelRow:
 	## canvas SelectionModel (owns a currently-selected element) OR is part of the Layers panel's own
 	## persistent multi-select (LayersPanel._selected_shape_keys) -- see CLAUDE.md "Layers panel
 	## drives handle visibility, not selection". `has_outline`/`outline_hidden`/`outline_color`/
-	## `outline_width` (see TopologyOps.shape_outline_info) drive the outline-swatch toggle button --
-	## `has_outline` false (no real stroke to show) leaves that whole column blank and inert.
+	## `outline_width` (see TopologyOps.shape_outline_info) drive the outline-swatch (opens the
+	## editor) and the outline-eye button (toggles visibility) -- `has_outline` false (no real
+	## stroke to show) leaves both blank and inert.
 	func setup(p_layer_id: int, p_kind: int, p_seed_id: int, p_name: String, hidden: bool, selected: bool = false,
 			has_outline: bool = false, outline_hidden: bool = false, outline_color: Color = Color.WHITE, outline_width: float = 1.0) -> void:
 		layer_id = p_layer_id
@@ -1033,14 +1040,20 @@ class _ShapeRow extends PanelRow:
 		return size.x - TRASH_MARGIN - EYE_W
 
 
-	## Sits in the gap between the name and the eye -- reserved via _right_reserved_w() below so the
-	## name's own ellipsis math never overlaps it.
+	## Dedicated outline-visibility toggle (angular eye glyph) -- sits just left of the shape-
+	## visibility eye.
+	func _outline_eye_x() -> float:
+		return _eye_x() - OUTLINE_GAP - EYE_W
+
+
+	## Sits in the gap between the name and the outline-eye -- reserved via _right_reserved_w() below
+	## so the name's own ellipsis math never overlaps it.
 	func _outline_x() -> float:
-		return _eye_x() - OUTLINE_GAP - OUTLINE_W
+		return _outline_eye_x() - OUTLINE_GAP - OUTLINE_W
 
 
 	func _right_reserved_w() -> float:
-		return OUTLINE_W + OUTLINE_GAP
+		return OUTLINE_W + OUTLINE_GAP + EYE_W + OUTLINE_GAP
 
 
 	func _name_x() -> float:
@@ -1057,23 +1070,8 @@ class _ShapeRow extends PanelRow:
 
 	func _on_mouse_exited() -> void:
 		_drag_marker = DROP_NONE
-		if _outline_hovered:
-			_outline_hovered = false
-			queue_redraw()
 		super()
 		hover_exited.emit()
-
-
-	## Tracks hover over just the outline-toggle button (a sub-rect of the row, not the whole-row
-	## hover PanelRow already tracks via mouse_entered/exited) so _draw_outline_toggle can swap to the
-	## eye glyph while the cursor is over it -- see _draw_outline_toggle.
-	func _gui_input(event: InputEvent) -> void:
-		if event is InputEventMouseMotion:
-			var over := _has_outline and _outline_rect().has_point(event.position)
-			if over != _outline_hovered:
-				_outline_hovered = over
-				queue_redraw()
-		super._gui_input(event)
 
 
 	func _notification(what: int) -> void:
@@ -1085,6 +1083,8 @@ class _ShapeRow extends PanelRow:
 	func _draw_content(mid_y: float) -> void:
 		_draw_tree_guide(mid_y)
 		_draw_outline_toggle(Vector2(_outline_x() + OUTLINE_W * 0.5, mid_y), 18.0)
+		if _has_outline:
+			_draw_eye_angular(Vector2(_outline_eye_x() + EYE_W * 0.5, mid_y), 6.0, _outline_on)
 		_draw_eye(Vector2(_eye_x() + EYE_W * 0.5, mid_y), 6.0, _visible_on)
 		if _drag_marker != DROP_NONE:
 			var y := 0.0 if _drag_marker == DROP_BEFORE else size.y - 2.0
@@ -1107,8 +1107,6 @@ class _ShapeRow extends PanelRow:
 
 	## Same shape as _Row._draw_eye (copied, not shared -- these are separate nested classes; see
 	## the chevron-drawing precedent on _Row for why a same-file duplicate beats a shared helper here).
-	## `on` is passed explicitly (rather than read off `_visible_on` implicitly) so _draw_outline_toggle
-	## can reuse this same glyph for its own on/off state on hover.
 	func _draw_eye(c: Vector2, r: float, on: bool) -> void:
 		var t := ThemeProvider.COLOR_TEXT
 		var col := t if on else Color(t.r, t.g, t.b, 0.35)
@@ -1123,19 +1121,30 @@ class _ShapeRow extends PanelRow:
 			draw_line(c + Vector2(-r, 0.0), c + Vector2(r, 0.0), col, 1.4)
 
 
+	## The dedicated outline-visibility toggle's glyph -- an angular (straight-edged) eye, deliberately
+	## distinct from _draw_eye's rounded shape-visibility glyph so the two buttons read as different
+	## actions at a glance. Same on/off/dim convention as _draw_eye otherwise.
+	func _draw_eye_angular(c: Vector2, r: float, on: bool) -> void:
+		var t := ThemeProvider.COLOR_TEXT
+		var col := t if on else Color(t.r, t.g, t.b, 0.35)
+		if on:
+			var pts := PackedVector2Array([
+				c + Vector2(-r, 0.0), c + Vector2(0.0, -r * 0.6), c + Vector2(r, 0.0),
+				c + Vector2(0.0, r * 0.6), c + Vector2(-r, 0.0)])
+			draw_polyline(pts, col, 1.4)
+			var s := r * 0.3
+			draw_rect(Rect2(c.x - s, c.y - s, s * 2.0, s * 2.0), col, true)
+		else:
+			draw_line(c + Vector2(-r, 0.0), c + Vector2(r, 0.0), col, 1.4)
+
+
 	## A short line sample at the shape's own resolved stroke color/width -- same "swatch shows the
-	## real render" idiom as OutlinePanel's own style-row previews. Dims (not hides) when toggled off,
-	## same treatment _draw_eye gives its "off" state, so the button still shows what it WOULD look
-	## like if re-enabled. Blank -- no glyph, no hit target -- when the shape has no outline to toggle
-	## (see `_has_outline`, TopologyOps.shape_outline_info). While hovered, swaps to the eye glyph
-	## instead of the color swatch -- the button's now wide enough (3x EYE_W) that its purpose ("this
-	## toggles visibility, like the real eye button") needs a clearer on-hover cue than just a color
-	## line would give.
+	## real render" idiom as OutlinePanel's own style-row previews. Clicking it opens the whole-shape
+	## outline editor (see `outline_edit_requested`); visibility is the separate outline-eye button's
+	## job, this only dims (not hides) to reflect the current on/off state. Blank -- no glyph, no hit
+	## target -- when the shape has no outline to edit (see `_has_outline`, TopologyOps.shape_outline_info).
 	func _draw_outline_toggle(c: Vector2, r: float) -> void:
 		if not _has_outline:
-			return
-		if _outline_hovered:
-			_draw_eye(c, r, _outline_on)
 			return
 		var col := _outline_color
 		if not _outline_on:
@@ -1145,6 +1154,10 @@ class _ShapeRow extends PanelRow:
 
 	func _outline_rect() -> Rect2:
 		return Rect2(_outline_x(), 0.0, OUTLINE_W, size.y)
+
+
+	func _outline_eye_rect() -> Rect2:
+		return Rect2(_outline_eye_x(), 0.0, EYE_W, size.y)
 
 
 	func _eye_rect() -> Rect2:
@@ -1167,10 +1180,13 @@ class _ShapeRow extends PanelRow:
 			toggled_visible.emit(_visible_on)
 			queue_redraw()
 			return true
-		if _has_outline and _outline_rect().has_point(mb.position):
+		if _has_outline and _outline_eye_rect().has_point(mb.position):
 			_outline_on = not _outline_on
 			toggled_outline_visible.emit(_outline_on)
 			queue_redraw()
+			return true
+		if _has_outline and _outline_rect().has_point(mb.position):
+			outline_edit_requested.emit(get_screen_position() + mb.position)
 			return true
 		if mb.ctrl_pressed or mb.shift_pressed:
 			multi_toggle_requested.emit()
@@ -1189,7 +1205,8 @@ class _ShapeRow extends PanelRow:
 
 
 	func _get_drag_data(at_position: Vector2) -> Variant:
-		if at_position.x < _name_x() or _eye_rect().has_point(at_position) or (_has_outline and _outline_rect().has_point(at_position)):
+		if at_position.x < _name_x() or _eye_rect().has_point(at_position) or \
+				(_has_outline and (_outline_rect().has_point(at_position) or _outline_eye_rect().has_point(at_position))):
 			DebugLog.line("[layers] drag_data refused (eye/outline/left-of-name) kind=%d seed=%d" % [kind, seed_id])
 			return null  # dragging from the eye/outline glyph shouldn't start a reorder
 		var preview := Label.new()
