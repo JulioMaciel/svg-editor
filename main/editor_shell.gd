@@ -2506,30 +2506,26 @@ func _on_panel_selection_changed(shapes: Array) -> void:
 
 
 ## Auto-syncs the Decimal sub-grid toggle to whatever the Layers panel selection above just
-## resolved to: ON if every selected vertex is off-grid (Duplicate & Scale Free / decimal-drag
-## placed), OFF if every one is on-grid, untouched on an empty or mixed selection (ambiguous --
-## nothing to declare). Takes the selected shapes' OWN geometry (TopologyOps.shape_component, not
-## the flooded connected_component set `_on_panel_selection_changed` builds for edit-focus above) --
-## a shape merely touching an unrelated on-grid shape at a shared vertex must not read as "mixed"
-## and silently skip the sync (real bug: selecting a Free-mode/decimal-placed shape attached to
-## ordinary on-grid geometry at one shared point never toggled the button on, since the flooded set
-## always dragged in that neighbor's on-grid vertices too). Reuses _on_decimal_grid_requested so the
-## ToolBar button and ctx.decimal_grid stay in lockstep exactly like the Alt+Wheel gesture, and
-## no-ops if already in the right state.
+## resolved to: ON if ANY selected vertex is off-grid (Duplicate & Scale Free / decimal-drag
+## placed), OFF otherwise; untouched only on an empty selection (nothing to declare). Deliberately
+## "any", not "every" -- a shape built mostly from decimal-dragged vertices can still happen to land
+## one of them back on an exact integer coordinate (e.g. its original placement before dragging the
+## rest), which used to read as "mixed" under an all-or-nothing rule and silently leave the toggle
+## wherever it last was, even though the shape is unmistakably a decimal one. Takes the selected
+## shapes' OWN geometry (TopologyOps.shape_component, not the flooded connected_component set
+## `_on_panel_selection_changed` builds for edit-focus above) -- a shape merely touching an unrelated
+## on-grid shape at a shared vertex must not count that neighbor's vertex toward this decision.
+## Reuses _on_decimal_grid_requested so the ToolBar button and ctx.decimal_grid stay in lockstep
+## exactly like the Alt+Wheel gesture, and no-ops if already in the right state.
 func _sync_decimal_grid_to_selection(vertex_ids: Array[int]) -> void:
 	if vertex_ids.is_empty():
 		return
 	var any_off := false
-	var any_on := false
 	for vid in vertex_ids:
 		if TopologyOps.vertex_is_off_grid(_doc, vid):
 			any_off = true
-		else:
-			any_on = true
-	if any_off and not any_on:
-		_on_decimal_grid_requested(true)
-	elif any_on and not any_off:
-		_on_decimal_grid_requested(false)
+			break
+	_on_decimal_grid_requested(any_off)
 
 
 ## Group row eye toggle — cascades to every member line, live like a shape row's own toggle (no

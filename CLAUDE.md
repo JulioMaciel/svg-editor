@@ -590,17 +590,20 @@ array for per-shape z-order, see Standing decisions "Per-shape z-order" — an o
   .VIEW_TOGGLE_DECIMAL_GRID` has no default key (Alt+Wheel is the real gesture), same "mouse-only"
   convention as several other toolbar buttons. **The Layers panel selection also auto-syncs this
   toggle (2026-08-06)** — `editor_shell._sync_decimal_grid_to_selection`, called at the end of
-  `_on_panel_selection_changed`: every selected vertex off-grid turns the toggle ON, every one
-  on-grid turns it OFF (`_on_decimal_grid_requested`, same no-op-if-already-matching entry point
-  Alt+Wheel uses, so it also silently resyncs the ToolBar button); an empty or mixed (some off/some
-  on) selection leaves the toggle untouched — ambiguous, nothing to declare. **Deliberately fed each
-  selected shape's own `TopologyOps.shape_component` vertices, NOT the flooded
-  `connected_component` set the same handler already builds for `CanvasView.set_edit_focus`** — a
-  real bug, fixed same day: a Free-mode/decimal-placed shape that merely touches an ordinary on-grid
-  shape at one shared vertex (e.g. an eyebrow line pinned onto a head outline) flooded that
-  neighbor's on-grid vertices into the set too, reading as "mixed" and silently never toggling the
-  button on. `shape_component` stays scoped to just the clicked row's own geometry, same
-  non-flooding unit `layer_shapes`/`set_shape_hidden`/per-row Duplicate already use.
+  `_on_panel_selection_changed`: ANY selected vertex off-grid turns the toggle ON, none off-grid
+  turns it OFF (`_on_decimal_grid_requested`, same no-op-if-already-matching entry point Alt+Wheel
+  uses, so it also silently resyncs the ToolBar button); only an empty selection leaves the toggle
+  untouched — nothing to declare. Deliberately "any", not "every" (reversed same day from an
+  all-or-nothing first cut) — a shape built mostly from decimal-dragged vertices can still happen to
+  land one of them back on an exact integer coordinate (its original placement, before the rest got
+  dragged off-grid), which the all-or-nothing rule read as "mixed" and silently left the toggle
+  wherever it last was even though the shape is unmistakably a decimal one. **Fed each selected
+  shape's own `TopologyOps.shape_component` vertices, NOT the flooded `connected_component` set the
+  same handler already builds for `CanvasView.set_edit_focus`** — a separate real bug, also fixed
+  same day: a Free-mode/decimal-placed shape that merely touches an ordinary on-grid shape at one
+  shared vertex (e.g. an eyebrow line pinned onto a head outline) flooded that neighbor's on-grid
+  vertices into the set too. `shape_component` stays scoped to just the clicked row's own geometry,
+  same non-flooding unit `layer_shapes`/`set_shape_hidden`/per-row Duplicate already use.
 - **Smart alignment guides (Figma-style) — while dragging in Vertex/Edge/Face/Shape mode (any mode
   that reaches `EditTool`'s shared `MOVE` state — Curve mode's bend-handle drag doesn't), a moved
   vertex set magnet-snaps onto another existing vertex's x/y within `CanvasView.ALIGN_TOL`, with a
