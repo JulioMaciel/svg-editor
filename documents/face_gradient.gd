@@ -201,5 +201,22 @@ static func make_default(kind: int, template_stops: Array[Stop], bbox: Rect2) ->
 	return fg
 
 
+## The midpoint of the largest gap between consecutive (already-sorted) stop offsets — a sensible
+## default position for a newly-added stop when there's no specific click position to seed from
+## (e.g. the panel's "+" button). Falls back to 0.5 below 2 stops, though the class invariant never
+## actually allows that.
+func next_stop_offset() -> float:
+	if stops.size() < 2:
+		return 0.5
+	var best_gap := -1.0
+	var best_mid := 0.5
+	for i in stops.size() - 1:
+		var gap := stops[i + 1].offset - stops[i].offset
+		if gap > best_gap:
+			best_gap = gap
+			best_mid = (stops[i].offset + stops[i + 1].offset) * 0.5
+	return best_mid
+
+
 func _sort_stops() -> void:
 	stops.sort_custom(func(a: Stop, b: Stop) -> bool: return a.offset < b.offset)

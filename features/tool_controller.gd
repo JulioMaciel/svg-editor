@@ -121,7 +121,7 @@ func edit_tool() -> EditTool:
 	return _edit
 
 
-## The PaintTool instance, so the shell can listen for stop_color_edit_requested.
+## The PaintTool instance, so the shell can listen for gradient_target_changed.
 func paint_tool() -> PaintTool:
 	return _paint
 

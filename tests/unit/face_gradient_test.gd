@@ -238,3 +238,31 @@ func test_make_default_clones_template_stops() -> void:
 	assert_eq(fg.stops[0].color, Color.GREEN)
 	fg.stops[0].color = Color.RED
 	assert_eq(template[0].color, Color.GREEN)
+
+
+func test_next_stop_offset_below_two_stops_falls_back_to_half() -> void:
+	var fg := FaceGradient.new()
+	fg.stops.clear()
+	assert_eq(fg.next_stop_offset(), 0.5)
+	fg.add_stop(0.2, Color.RED)
+	assert_eq(fg.next_stop_offset(), 0.5)
+
+
+func test_next_stop_offset_two_stops_is_the_midpoint() -> void:
+	var fg := FaceGradient.new()
+	fg.stops.clear()
+	fg.add_stop(0.0, Color.RED)
+	fg.add_stop(1.0, Color.BLUE)
+	assert_eq(fg.next_stop_offset(), 0.5)
+
+
+## The largest gap wins, not the first or last -- here 0.0-0.2 (0.2), 0.2-0.9 (0.7), 0.9-1.0 (0.1),
+## so the midpoint of the middle gap (0.55) is the sensible place for a new stop.
+func test_next_stop_offset_picks_the_largest_gaps_midpoint() -> void:
+	var fg := FaceGradient.new()
+	fg.stops.clear()
+	fg.add_stop(0.0, Color.RED)
+	fg.add_stop(0.2, Color.GREEN)
+	fg.add_stop(0.9, Color.BLUE)
+	fg.add_stop(1.0, Color.BLACK)
+	assert_eq(fg.next_stop_offset(), 0.55)

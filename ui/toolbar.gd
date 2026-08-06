@@ -16,7 +16,7 @@ signal mirror_curve_menu_requested(global_rect: Rect2)  ## Copy Curve button pre
 signal make_shape_requested                        ## Make Shape button pressed (needs >=3 vertices selected)
 signal add_shape_menu_requested(global_rect: Rect2)  ## right-click on Add Square -- shell opens ShapePickerPopup near global_rect
 
-enum Btn { ADD_SQUARE, ADD_TRIANGLE, ADD_DIAMOND, ADD_HEXAGON, ADD_OCTAGON, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT_LINEAR, GRADIENT_RADIAL, PATTERN, REFERENCE, LINE, MIRROR_REGION, DUP_SCALE, DUP_SCALE_FREE }
+enum Btn { ADD_SQUARE, ADD_TRIANGLE, ADD_DIAMOND, ADD_HEXAGON, ADD_OCTAGON, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT, PATTERN, REFERENCE, LINE, MIRROR_REGION, DUP_SCALE, DUP_SCALE_FREE }
 
 # Which ShortcutActions id drives each button's keycaps (so a rebind refreshes the right badge).
 const BTN_ACTION := {
@@ -31,8 +31,7 @@ const BTN_ACTION := {
 	Btn.SHAPE: ShortcutActions.MODE_SHAPE,
 	Btn.CURVE: ShortcutActions.MODE_CURVE,
 	Btn.PAINT: ShortcutActions.TOOL_PAINT,
-	Btn.GRADIENT_LINEAR: ShortcutActions.TOOL_GRADIENT_LINEAR,
-	Btn.GRADIENT_RADIAL: ShortcutActions.TOOL_GRADIENT_RADIAL,
+	Btn.GRADIENT: ShortcutActions.TOOL_GRADIENT,
 	Btn.PATTERN: ShortcutActions.TOOL_PATTERN,
 	Btn.REFERENCE: ShortcutActions.TOOL_REFERENCE,
 	Btn.LINE: ShortcutActions.TOOL_LINE,
@@ -134,8 +133,7 @@ func _ready() -> void:
 	_decimal_grid_btn = decimal_grid_btn
 	vb.add_child(HSeparator.new())
 	_add(vb, Btn.PAINT, ToolButton.Glyph.PAINT, "Paint", PackedStringArray(["G", "GG"]), "Paint (G) · double-tap for Gradient (GG) · middle-click to recolor")
-	_add(vb, Btn.GRADIENT_LINEAR, ToolButton.Glyph.GRADIENT_LINEAR, "Linear", PackedStringArray(["U"]), "Gradient Linear (U) · click a face to paint/edit its gradient, drag the axis/stop handles on-canvas")
-	_add(vb, Btn.GRADIENT_RADIAL, ToolButton.Glyph.GRADIENT_RADIAL, "Radial", PackedStringArray(["Shift+U"]), "Gradient Radial (Shift+U) · click a face to paint/edit its gradient, drag the axis/stop handles on-canvas")
+	_add(vb, Btn.GRADIENT, ToolButton.Glyph.GRADIENT, "Gradient", PackedStringArray(["Ctrl+G"]), "Gradient (Ctrl+G) · click a shape to paint/edit its gradient · drag the axis handles on-canvas, edit stops in the panel")
 	_add(vb, Btn.PATTERN, ToolButton.Glyph.PATTERN, "Texture", PackedStringArray(["P"]), "Hand-painted texture (P) · pick a recipe in the Textures dock, then click a face to paint it tinted with the current color")
 	vb.add_child(HSeparator.new())
 	_add(vb, Btn.REFERENCE, ToolButton.Glyph.REFERENCE, "Ref", PackedStringArray(["R"]), "Reference image (R) · Ctrl+V to paste")

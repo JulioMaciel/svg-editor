@@ -1,0 +1,345 @@
+class_name GradientPanel
+extends PanelContainer
+## Figma-style floating panel for editing a face's FaceGradient off-canvas: type (Linear/Radial),
+## reverse, a draggable gradient bar, and a stop list (swatch/hex/opacity/remove). The p0/p1 axis
+## handles stay on-canvas (PaintTool's HANDLE state, see paint_tool.gd) — this panel owns
+## everything else about a gradient. Built entirely in _init(), not _ready() — editor_shell wires
+## this panel together synchronously during boot, before the tree is attached, same reasoning as
+## ColorBar/ViewOptionsPanel (see CLAUDE.md gotchas).
+##
+## Pure view + intent emitter, same contract ColorEditPopup/SettingsDialog already use — this panel
+## holds no authoritative state of its own beyond what's needed to draw/edit. Every mutation is a
+## signal up to the shell, which drives GradientEditSession and feeds the result back down via
+## set_gradient(). Docked as a floating overlay inside _canvas_host (like ColorBar/ViewOptionsPanel),
+## NOT a PopupPanel — a PopupPanel auto-dismisses on the very first canvas click, which would close
+## this the instant the user tries to grab an axis handle while it's open.
+
+signal kind_changed(kind: int)
+signal reverse_requested()
+signal stop_add_requested(at_t: float)  # -1.0: no specific position, pick a sensible default
+signal stop_remove_requested(idx: int)
+signal stop_offset_previewed(idx: int, t: float)
+signal stop_offset_committed(idx: int, t: float)
+signal stop_color_previewed(idx: int, c: Color)
+signal stop_color_committed(idx: int, c: Color)
+
+const PANEL_WIDTH := 240.0
+const SWATCH_SIZE := Vector2(24, 24)
+
+var _root := VBoxContainer.new()
+var _kind_option := OptionButton.new()
+var _reverse_btn := Button.new()
+var _bar := _GradientBar.new()
+var _add_btn := Button.new()
+var _stops_list := VBoxContainer.new()
+var _stops: Array[FaceGradient.Stop] = []
+var _anchor_margin := 8.0
+
+
+func _init() -> void:
+	add_theme_stylebox_override(&"panel", ThemeProvider.make_floating_panel_style())
+	visible = false
+
+	_root.custom_minimum_size = Vector2(PANEL_WIDTH, 0.0)
+	_root.add_theme_constant_override(&"separation", 8)
+	add_child(_root)
+
+	var header := HBoxContainer.new()
+	header.add_theme_constant_override(&"separation", 4)
+	_kind_option.add_item("Linear", FaceGradient.Kind.LINEAR)
+	_kind_option.add_item("Radial", FaceGradient.Kind.RADIAL)
+	_kind_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_kind_option.item_selected.connect(_on_kind_selected)
+	header.add_child(_kind_option)
+	_reverse_btn.text = "⇄"
+	_reverse_btn.focus_mode = Control.FOCUS_NONE
+	_reverse_btn.tooltip_text = "Reverse gradient direction"
+	_reverse_btn.pressed.connect(func() -> void: reverse_requested.emit())
+	header.add_child(_reverse_btn)
+	_root.add_child(header)
+
+	_bar.stop_selected.connect(_highlight_row)
+	_bar.offset_previewed.connect(func(i: int, t: float) -> void: stop_offset_previewed.emit(i, t))
+	_bar.offset_committed.connect(func(i: int, t: float) -> void: stop_offset_committed.emit(i, t))
+	_bar.add_requested.connect(func(t: float) -> void: stop_add_requested.emit(t))
+	_root.add_child(_bar)
+
+	var stops_header := HBoxContainer.new()
+	var stops_label := ThemeProvider.make_field_label("Stops")
+	stops_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	stops_header.add_child(stops_label)
+	_add_btn.text = "+"
+	_add_btn.focus_mode = Control.FOCUS_NONE
+	_add_btn.tooltip_text = "Add stop"
+	_add_btn.pressed.connect(func() -> void: stop_add_requested.emit(-1.0))
+	stops_header.add_child(_add_btn)
+	_root.add_child(stops_header)
+
+	_root.add_child(_stops_list)
+
+
+func set_baker(baker: GradientBaker) -> void:
+	_bar.set_baker(baker)
+
+
+## Seeds every control from `kind`/`stops`, rebuilding the stop-row list. The selected row index is
+## clamped, not reset, across a reseed (see _GradientBar.set_stops) so an in-progress edit's
+## highlight survives a commit-triggered reseed instead of jumping back to stop 0 on every keystroke.
+func set_gradient(kind: int, stops: Array[FaceGradient.Stop]) -> void:
+	_stops = stops
+	_kind_option.select(_kind_option.get_item_index(kind))
+	_bar.set_stops(_stops)
+	_rebuild_stops_list()
+	if is_inside_tree():
+		_apply_anchor()
+
+
+## Anchors to the parent's top-left corner, `margin` px in from both edges, sized to fit current
+## content (re-applied internally by set_gradient() too, since the stop-row count — and so the
+## panel's height — changes as stops are added/removed; top-left anchoring means a growing size
+## only extends right/down, away from the anchor corner, so re-applying never shifts the panel).
+## Same hand-computed-anchor idiom as ViewOptionsPanel.anchor_top_right/ColorBar.anchor_bottom_center
+## — `_root`'s own combined minimum size, not self's (stale at this synchronous point), plus the
+## panel stylebox's own minimum size (a StyleBox's get_minimum_size() is a pure resource calc,
+## immune to that caching lag).
+func anchor_top_left(margin: float = 8.0) -> void:
+	_anchor_margin = margin
+	_apply_anchor()
+
+
+func _apply_anchor() -> void:
+	var panel_margin := get_theme_stylebox(&"panel").get_minimum_size()
+	var content := _root.get_combined_minimum_size() + panel_margin
+	anchor_left = 0.0
+	anchor_top = 0.0
+	anchor_right = 0.0
+	anchor_bottom = 0.0
+	offset_left = _anchor_margin
+	offset_top = _anchor_margin
+	offset_right = _anchor_margin + content.x
+	offset_bottom = _anchor_margin + content.y
+
+
+func _on_kind_selected(idx: int) -> void:
+	kind_changed.emit(_kind_option.get_item_id(idx))
+
+
+## Syncs the bar's highlighted marker and the stop-list rows' background wash to `idx` — purely a
+## display concern, doesn't touch the model.
+func _highlight_row(idx: int) -> void:
+	_bar.set_selected(idx)
+	for i in _stops_list.get_child_count():
+		var row := _stops_list.get_child(i) as PanelContainer
+		row.add_theme_stylebox_override(&"panel", _row_style(i == idx))
+
+
+func _row_style(selected: bool) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	if selected:
+		var bg := ThemeProvider.COLOR_ACCENT
+		sb.bg_color = Color(bg.r, bg.g, bg.b, ThemeProvider.ROW_ACTIVE_ALPHA)
+	else:
+		sb.bg_color = Color(0.0, 0.0, 0.0, 0.0)
+	sb.set_corner_radius_all(3)
+	sb.content_margin_left = 4.0
+	sb.content_margin_right = 4.0
+	sb.content_margin_top = 2.0
+	sb.content_margin_bottom = 2.0
+	return sb
+
+
+func _rebuild_stops_list() -> void:
+	for child in _stops_list.get_children():
+		child.queue_free()
+	for i in _stops.size():
+		_stops_list.add_child(_make_stop_row(i))
+
+
+## One stop row: a color swatch (full RGBA picker), a hex text field (RGB only, existing alpha
+## preserved), an opacity % field, and a remove button (disabled at the 2-stop floor
+## FaceGradient.remove_stop already enforces). Every control's initial value is set BEFORE its
+## change signal is connected (not after), so seeding a freshly-built row can never spuriously
+## fire a commit back up through a not-yet-connected listener — sidesteps needing to know whether
+## a given Control's setter emits on plain assignment (Range-derived controls like SpinBox do,
+## ColorPickerButton/LineEdit don't; ordering makes the distinction moot).
+func _make_stop_row(i: int) -> Control:
+	var row := PanelContainer.new()
+	row.add_theme_stylebox_override(&"panel", _row_style(i == _bar.selected_idx()))
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override(&"separation", 4)
+	row.add_child(hb)
+
+	var stop := _stops[i]
+
+	var swatch := ColorPickerButton.new()
+	swatch.custom_minimum_size = SWATCH_SIZE
+	swatch.edit_alpha = true
+	swatch.color = stop.color
+	swatch.color_changed.connect(func(c: Color) -> void:
+		_highlight_row(i)
+		stop_color_previewed.emit(i, c))
+	swatch.popup_closed.connect(func() -> void:
+		stop_color_committed.emit(i, swatch.color))
+	hb.add_child(swatch)
+
+	var hex := LineEdit.new()
+	hex.custom_minimum_size = Vector2(64, 0)
+	hex.max_length = 6
+	hex.text = stop.color.to_html(false).to_upper()
+	var commit_hex := func() -> void:
+		var t := hex.text.strip_edges()
+		if t.length() == 6 and t.is_valid_hex_number():
+			var parsed := Color.html(t)
+			_highlight_row(i)
+			stop_color_committed.emit(i, Color(parsed.r, parsed.g, parsed.b, stop.color.a))
+		else:
+			hex.text = stop.color.to_html(false).to_upper()  # invalid input -- revert the display
+	hex.text_submitted.connect(func(_t: String) -> void: commit_hex.call())
+	hex.focus_exited.connect(commit_hex)
+	hb.add_child(hex)
+
+	var opacity := SpinBox.new()
+	opacity.custom_minimum_size = Vector2(64, 0)
+	opacity.min_value = 0
+	opacity.max_value = 100
+	opacity.step = 1
+	opacity.suffix = "%"
+	opacity.set_value_no_signal(roundf(stop.color.a * 100.0))
+	opacity.value_changed.connect(func(v: float) -> void:
+		_highlight_row(i)
+		stop_color_committed.emit(i, Color(stop.color.r, stop.color.g, stop.color.b, v / 100.0)))
+	hb.add_child(opacity)
+
+	var remove_btn := Button.new()
+	remove_btn.text = "—"
+	remove_btn.focus_mode = Control.FOCUS_NONE
+	remove_btn.tooltip_text = "Remove stop"
+	remove_btn.disabled = _stops.size() <= 2
+	remove_btn.pressed.connect(func() -> void: stop_remove_requested.emit(i))
+	hb.add_child(remove_btn)
+
+	return row
+
+
+## The horizontal gradient preview strip with draggable square stop markers poking above its top
+## edge — the panel's own equivalent of what PaintTool/CanvasView used to draw on-canvas, just
+## relocated into a small local 0..1-mapped bar instead of world/screen space (no pan/zoom/Picker
+## involved, just `t = local_x / bar_width`). Mirrors ColorEditPopup._StylePreview's "held-var
+## custom-drawn preview widget" idiom.
+class _GradientBar extends Control:
+	signal stop_selected(idx: int)
+	signal offset_previewed(idx: int, t: float)
+	signal offset_committed(idx: int, t: float)
+	signal add_requested(t: float)
+
+	const MARKER := 8.0
+	const BAR_H := 22.0
+	const MARKER_TOL := 10.0
+	const _CHECKER_CELL := 6.0
+
+	var _stops: Array[FaceGradient.Stop] = []
+	var _baker: GradientBaker
+	var _selected_idx := 0
+	var _dragging_idx := -1
+	var _tex_fg := FaceGradient.new()  # throwaway, only .stops ever changes -- see get_preview_texture
+
+
+	func _init() -> void:
+		custom_minimum_size = Vector2(0.0, BAR_H + MARKER + 6.0)
+		mouse_filter = Control.MOUSE_FILTER_STOP
+
+
+	func set_baker(baker: GradientBaker) -> void:
+		_baker = baker
+
+
+	func set_stops(stops: Array[FaceGradient.Stop]) -> void:
+		_stops = stops
+		_selected_idx = clampi(_selected_idx, 0, maxi(_stops.size() - 1, 0))
+		queue_redraw()
+
+
+	func set_selected(idx: int) -> void:
+		_selected_idx = clampi(idx, 0, maxi(_stops.size() - 1, 0))
+		queue_redraw()
+
+
+	func selected_idx() -> int:
+		return _selected_idx
+
+
+	func _bar_rect() -> Rect2:
+		return Rect2(0.0, MARKER + 6.0, size.x, BAR_H)
+
+
+	func _draw() -> void:
+		var r := _bar_rect()
+		if r.size.x <= 0.0:
+			return
+		var cols := int(ceil(r.size.x / _CHECKER_CELL))
+		var rows := int(ceil(r.size.y / _CHECKER_CELL))
+		for cy in rows:
+			for cx in cols:
+				var light := (cx + cy) % 2 == 0
+				var col := Color(0.3, 0.3, 0.32) if light else Color(0.22, 0.22, 0.24)
+				var cr := Rect2(r.position + Vector2(cx, cy) * _CHECKER_CELL, Vector2(_CHECKER_CELL, _CHECKER_CELL)).intersection(r)
+				if cr.size.x > 0.0 and cr.size.y > 0.0:
+					draw_rect(cr, col, true)
+		if _baker != null and _stops.size() >= 2:
+			_tex_fg.stops = _stops
+			draw_texture_rect(_baker.get_preview_texture(_tex_fg, FaceGradient.Kind.LINEAR), r, false)
+		draw_rect(r, Color(0.0, 0.0, 0.0, 0.6), false, 1.0)
+		for i in _stops.size():
+			var x := r.position.x + _stops[i].offset * r.size.x
+			var half := MARKER * 0.5 * (1.15 if i == _selected_idx else 1.0)
+			var top := r.position.y - 2.0 - MARKER
+			var rect := Rect2(x - half, top, half * 2.0, MARKER)
+			var c := _stops[i].color
+			draw_rect(rect, Color(c.r, c.g, c.b, 1.0), true)
+			var outline := ThemeProvider.COLOR_GRADIENT_STOP_HOVER if i == _selected_idx else ThemeProvider.COLOR_GRADIENT_STOP_OUTLINE
+			draw_rect(rect, outline, false, 2.0 if i == _selected_idx else 1.0)
+
+
+	func _gui_input(event: InputEvent) -> void:
+		if event is InputEventMouseButton:
+			var mb := event as InputEventMouseButton
+			if mb.button_index != MOUSE_BUTTON_LEFT:
+				return
+			if mb.pressed:
+				var hit := _hit_marker(mb.position)
+				if hit != -1:
+					_dragging_idx = hit
+					_selected_idx = hit
+					stop_selected.emit(hit)
+					queue_redraw()
+				else:
+					add_requested.emit(_t_for_x(mb.position.x))
+				accept_event()
+			elif _dragging_idx != -1:
+				offset_committed.emit(_dragging_idx, _t_for_x(mb.position.x))
+				_dragging_idx = -1
+				accept_event()
+		elif event is InputEventMouseMotion and _dragging_idx != -1:
+			offset_previewed.emit(_dragging_idx, _t_for_x((event as InputEventMouseMotion).position.x))
+			queue_redraw()
+
+
+	func _t_for_x(x: float) -> float:
+		var r := _bar_rect()
+		if r.size.x <= 0.0:
+			return 0.0
+		return clampf((x - r.position.x) / r.size.x, 0.0, 1.0)
+
+
+	func _hit_marker(pos: Vector2) -> int:
+		var r := _bar_rect()
+		var best := -1
+		var best_d := MARKER_TOL
+		for i in _stops.size():
+			var x := r.position.x + _stops[i].offset * r.size.x
+			var y := r.position.y - 2.0 - MARKER * 0.5
+			var d := Vector2(x, y).distance_to(pos)
+			if d <= best_d:
+				best_d = d
+				best = i
+		return best

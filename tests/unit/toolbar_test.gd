@@ -8,10 +8,10 @@ extends "res://tests/framework/node_test_case.gd"
 func test_has_one_button_per_action() -> void:
 	var tb := ToolBar.new()
 	_mount(tb)
-	assert_eq(tb._buttons.size(), 15)
+	assert_eq(tb._buttons.size(), 14)
 	for btn in [ToolBar.Btn.ADD_SQUARE, ToolBar.Btn.VERTEX, ToolBar.Btn.EDGE,
 			ToolBar.Btn.FACE, ToolBar.Btn.SHAPE, ToolBar.Btn.CURVE, ToolBar.Btn.PAINT,
-			ToolBar.Btn.GRADIENT_LINEAR, ToolBar.Btn.GRADIENT_RADIAL, ToolBar.Btn.PATTERN, ToolBar.Btn.REFERENCE, ToolBar.Btn.LINE,
+			ToolBar.Btn.GRADIENT, ToolBar.Btn.PATTERN, ToolBar.Btn.REFERENCE, ToolBar.Btn.LINE,
 			ToolBar.Btn.MIRROR_REGION, ToolBar.Btn.DUP_SCALE, ToolBar.Btn.DUP_SCALE_FREE]:
 		assert_true(tb._buttons.has(btn))
 	for btn in [ToolBar.Btn.ADD_TRIANGLE, ToolBar.Btn.ADD_DIAMOND, ToolBar.Btn.ADD_HEXAGON, ToolBar.Btn.ADD_OCTAGON]:
@@ -207,16 +207,7 @@ func test_mode_buttons_advertise_number_and_paint_shortcuts() -> void:
 	assert_eq((tb._buttons[ToolBar.Btn.CURVE] as Button).tooltip_text, "Curve (5) · cycle kind (C)")
 	# Paint advertises G (activate) and GG (jump on to Gradient); the color popup is middle-click now.
 	assert_eq((tb._buttons[ToolBar.Btn.PAINT] as Button).tooltip_text, "Paint (G) · double-tap for Gradient (GG) · middle-click to recolor")
-	assert_eq((tb._buttons[ToolBar.Btn.GRADIENT_LINEAR] as Button).tooltip_text, "Gradient Linear (U) · click a face to paint/edit its gradient, drag the axis/stop handles on-canvas")
-	assert_eq((tb._buttons[ToolBar.Btn.GRADIENT_RADIAL] as Button).tooltip_text, "Gradient Radial (Shift+U) · click a face to paint/edit its gradient, drag the axis/stop handles on-canvas")
-
-
-func test_gradient_linear_and_radial_share_group_with_other_tools() -> void:
-	var tb := ToolBar.new()
-	_mount(tb)
-	var group := (tb._buttons[ToolBar.Btn.PAINT] as Button).button_group
-	assert_eq((tb._buttons[ToolBar.Btn.GRADIENT_LINEAR] as Button).button_group, group)
-	assert_eq((tb._buttons[ToolBar.Btn.GRADIENT_RADIAL] as Button).button_group, group)
+	assert_eq((tb._buttons[ToolBar.Btn.GRADIENT] as Button).tooltip_text, "Gradient (Ctrl+G) · click a shape to paint/edit its gradient · drag the axis handles on-canvas, edit stops in the panel")
 
 
 func test_center_view_press_emits_center_view_pressed() -> void:

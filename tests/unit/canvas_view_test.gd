@@ -675,20 +675,6 @@ func test_gradient_handles_set_and_clear() -> void:
 	assert_eq(c.gradient_handle_face_id(), -1)
 
 
-func test_pick_gradient_stop_and_axis_at_cursor_are_safe_to_call() -> void:
-	var c := CanvasView.new()
-	_mount(c)
-	var doc := AssetDocument.new()
-	c.set_document(doc)
-	var v1 := doc.vertices.add(Vector2i(0, 0))
-	var v2 := doc.vertices.add(Vector2i(4, 0))
-	var v3 := doc.vertices.add(Vector2i(4, 4))
-	var f := doc.faces.add(PackedInt32Array([v1, v2, v3]), doc.layers.order()[0], Color.WHITE)
-	doc.faces.set_gradient(f, FaceGradient.make_default(FaceGradient.Kind.LINEAR, [], Rect2(Vector2.ZERO, Vector2(4, 4))))
-	assert_eq(c.pick_gradient_stop_at_cursor(f)["stop_idx"], -1)
-	assert_false(c.pick_gradient_axis_at_cursor(f)["hit"])
-
-
 func test_edit_scope_focus_restricts_to_focused_vertices() -> void:
 	var c := CanvasView.new()
 	_mount(c)

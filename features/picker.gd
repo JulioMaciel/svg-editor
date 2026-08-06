@@ -20,10 +20,6 @@ const MODE_SHAPE := 3
 const MODE_CURVE := 4
 
 const CURVE_PICK_STEPS := 24  # polyline resolution used to hit-test a curved edge
-const GRADIENT_STOP_OFFSET_PX := 20.0  # perpendicular nudge so a stop at offset 0/1 never
-	# coincides on-screen with the p0/p1 axis handle (which would otherwise be ungrabbable) --
-	# must stay comfortably bigger than CanvasView.GRADIENT_PICK_TOL (14px) or the nudged stop
-	# marker's own hit-test circle would reach back and swallow clicks meant for the raw axis point
 
 
 ## `allow` (optional): a `Callable(kind: int, id: int) -> bool` candidate filter, e.g. so a caller
@@ -170,59 +166,6 @@ static func nearest_gradient_handle(doc: AssetDocument, screen: Vector2, pan: Ve
 			best_d = d
 			best = {"handle_idx": i}
 	return best
-
-
-## Screen position of each of `face_id`'s gradient stops, nudged GRADIENT_STOP_OFFSET_PX along the
-## screen-space normal perpendicular to the p0->p1 axis — so a stop sitting at offset 0.0/1.0 (the
-## common default) never occupies the exact same screen point as the axis endpoint handle. Shared
-## by `nearest_gradient_stop` (hit-test) and CanvasView's drawing, so what's drawn is what's hit.
-static func gradient_stop_screen_points(doc: AssetDocument, pan: Vector2, zoom: float, cell_px: float, face_id: int) -> PackedVector2Array:
-	var f := doc.faces.get_face(face_id)
-	if f == null or f.gradient == null:
-		return PackedVector2Array()
-	var fg := f.gradient
-	var a := GridSnapper.world_to_screen(fg.p0, pan, zoom, cell_px)
-	var b := GridSnapper.world_to_screen(fg.p1, pan, zoom, cell_px)
-	var dir := b - a
-	var normal := Vector2(-dir.y, dir.x).normalized() if dir.length_squared() > 0.0001 else Vector2(0, -1)
-	var out := PackedVector2Array()
-	for world in fg.stop_points():
-		out.append(GridSnapper.world_to_screen(world, pan, zoom, cell_px) + normal * GRADIENT_STOP_OFFSET_PX)
-	return out
-
-
-## Nearest gradient stop marker of `face_id` within `tol` screen px, or `{"stop_idx": -1}`. Scoped
-## to a single face, like `nearest_gradient_handle`.
-static func nearest_gradient_stop(doc: AssetDocument, screen: Vector2, pan: Vector2, zoom: float, cell_px: float, tol: float, face_id: int) -> Dictionary:
-	var best_d := tol
-	var best := {"stop_idx": -1}
-	var pts := gradient_stop_screen_points(doc, pan, zoom, cell_px, face_id)
-	for i in pts.size():
-		var d := pts[i].distance_to(screen)
-		if d <= best_d:
-			best_d = d
-			best = {"stop_idx": i}
-	return best
-
-
-## Whether `screen` lands within `tol` px of `face_id`'s gradient axis chord (the raw p0-p1
-## segment, not the stop markers' nudged positions) — used to add a new stop by clicking empty
-## space on the line. Returns `{"hit": bool, "t": float}`; `t` is computed in screen space (valid
-## since pan/zoom is a uniform affine map, so screen-space t == world-space t) and is what
-## `FaceGradient.add_stop`/`point_at` expect.
-static func gradient_axis_hit(doc: AssetDocument, screen: Vector2, pan: Vector2, zoom: float, cell_px: float, tol: float, face_id: int) -> Dictionary:
-	var f := doc.faces.get_face(face_id)
-	if f == null or f.gradient == null:
-		return {"hit": false, "t": 0.0}
-	var fg := f.gradient
-	var a := GridSnapper.world_to_screen(fg.p0, pan, zoom, cell_px)
-	var b := GridSnapper.world_to_screen(fg.p1, pan, zoom, cell_px)
-	if _dist_to_segment(screen, a, b) > tol:
-		return {"hit": false, "t": 0.0}
-	var ab := b - a
-	var len2 := ab.length_squared()
-	var t := 0.0 if len2 < 0.0000001 else clampf((screen - a).dot(ab) / len2, 0.0, 1.0)
-	return {"hit": true, "t": t}
 
 
 static func topmost_face(doc: AssetDocument, screen: Vector2, pan: Vector2, zoom: float, cell_px: float, mirror_region: Rect2i = Rect2i(), allow: Callable = Callable()) -> int:

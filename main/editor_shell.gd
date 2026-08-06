@@ -24,8 +24,7 @@ const _BTN_TO_TOOL: Dictionary[int, int] = {
 	ToolBar.Btn.ADD_HEXAGON: ToolController.Id.ADD,
 	ToolBar.Btn.ADD_OCTAGON: ToolController.Id.ADD,
 	ToolBar.Btn.PAINT: ToolController.Id.PAINT,
-	ToolBar.Btn.GRADIENT_LINEAR: ToolController.Id.GRADIENT,
-	ToolBar.Btn.GRADIENT_RADIAL: ToolController.Id.GRADIENT,
+	ToolBar.Btn.GRADIENT: ToolController.Id.GRADIENT,
 	ToolBar.Btn.PATTERN: ToolController.Id.PATTERN,
 	ToolBar.Btn.REFERENCE: ToolController.Id.REFERENCE,
 	ToolBar.Btn.LINE: ToolController.Id.LINE,
@@ -41,8 +40,7 @@ const _BTN_TO_MODE: Dictionary[int, int] = {
 	ToolBar.Btn.CURVE: EditTool.Mode.CURVE,
 }
 ## Which ShapeTypes.Type each Add-shape toolbar button drops -- all 5 buttons share Id.ADD
-## (_BTN_TO_TOOL above), so _on_toolbar/_current_btn disambiguate via this table, same idiom
-## _gradient_btn_for_kind() uses for the Gradient Linear/Radial pair.
+## (_BTN_TO_TOOL above), so _on_toolbar/_current_btn disambiguate via this table.
 const _BTN_TO_SHAPE: Dictionary[int, int] = {
 	ToolBar.Btn.ADD_SQUARE: ShapeTypes.Type.SQUARE,
 	ToolBar.Btn.ADD_TRIANGLE: ShapeTypes.Type.TRIANGLE,
@@ -75,8 +73,11 @@ var _layers_refresh_queued := false  # coalesces bursts of _selection.changed, s
 var _recolor: RecolorSession
 var _gradient_edit: GradientEditSession
 var _gradient_baker: GradientBaker
-var _editing_gradient_face_id := -1  # face whose gradient a popup session (below) is editing
-var _editing_gradient_stop_idx := -1  # -1: no popup-driven single-stop color edit in progress
+var _gradient_panel: GradientPanel  # floating overlay: type/reverse/bar/stop-list editing off-canvas
+var _gradient_panel_face_id := -1  # which face the panel is currently showing/editing, -1: hidden
+var _gradient_panel_change_open := false  # true mid-gesture (bar drag or swatch drag) after
+# _gradient_edit.begin() but before commit() -- mirrors PaintTool._change_open's lazy-begin idiom;
+# one flag covers both gesture sources since Godot's exclusive mouse capture means they can't interleave
 var _editing_layer_tag_id := -1  # -1: no popup-driven layer-color-tag edit in progress
 
 var _opacity_popup: LayerOpacityPopup
@@ -254,6 +255,7 @@ func _schedule_startup_refit() -> void:
 	# whole function already waits two frames before trusting _root_ui's minimum size above.
 	_view_options.anchor_top_right()
 	_color_bar.anchor_bottom_center()
+	_gradient_panel.anchor_top_left()
 
 
 ## Grows the window (never shrinks it) so it's at least big enough for the whole UI's own combined
@@ -312,8 +314,9 @@ func _build_ui() -> void:
 
 	_build_dialogs()
 
-	# Shared recolor/gradient-stop popup — outline-style editing has its own popup instance inside
-	# OutlineStylesController, so no outline signals are wired here.
+	# Shared plain-recolor popup — outline-style editing has its own popup instance inside
+	# OutlineStylesController, so no outline signals are wired here. Gradient stop colors are edited
+	# directly in GradientPanel (ColorPickerButton per row), not through this shared popup.
 	_color_popup = ColorEditPopup.new()
 	add_child(_color_popup)
 	_color_popup.color_previewed.connect(_on_popup_color_preview)
@@ -468,7 +471,7 @@ func _build_ui() -> void:
 	_filesystem.duplicate_requested.connect(_on_fs_duplicate)
 
 
-## The SVG drawing workspace: Assets browser | tool column (paint swatch + Gradient Linear/Radial
+## The SVG drawing workspace: Assets browser | tool column (paint swatch + Gradient button
 ## live there now, see ToolBar) | canvas | right dock of collapsible sections (Layers /
 ## Outline — see DockSection) | Textures column (Textures panel + Reference image, stacked) | Preview
 ## column. Textures/Preview keep dedicated columns for width, but each is itself a DockSection so a
@@ -537,6 +540,19 @@ func _build_draw_view() -> HBoxContainer:
 	_color_bar = ColorBar.new()
 	_canvas_host.add_child(_color_bar)
 	# anchor_bottom_center() is likewise deferred to _schedule_startup_refit.
+
+	_gradient_panel = GradientPanel.new()
+	_gradient_panel.set_baker(_gradient_baker)
+	_gradient_panel.kind_changed.connect(_on_gradient_panel_kind_changed)
+	_gradient_panel.reverse_requested.connect(_on_gradient_panel_reverse_requested)
+	_gradient_panel.stop_add_requested.connect(_on_gradient_panel_stop_add_requested)
+	_gradient_panel.stop_remove_requested.connect(_on_gradient_panel_stop_remove_requested)
+	_gradient_panel.stop_offset_previewed.connect(_on_gradient_panel_offset_previewed)
+	_gradient_panel.stop_offset_committed.connect(_on_gradient_panel_offset_committed)
+	_gradient_panel.stop_color_previewed.connect(_on_gradient_panel_color_previewed)
+	_gradient_panel.stop_color_committed.connect(_on_gradient_panel_color_committed)
+	_canvas_host.add_child(_gradient_panel)
+	# anchor_top_left() is likewise deferred to _schedule_startup_refit.
 
 	# Right dock: collapsible DockSections, each remembering its state via Settings.
 	_layers_col = _build_dock_column(250)
@@ -840,7 +856,7 @@ func _setup_tools() -> void:
 	_tools.line_whole_edit_requested.connect(_on_line_whole_edit_requested)
 	_tools.add_tool().shape_type_changed.connect(_on_add_shape_type_changed)
 	_tools.add_tool().set_shape_type(Settings.get_int(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_ADD_SHAPE, ShapeTypes.Type.SQUARE))
-	_tools.paint_tool().stop_color_edit_requested.connect(_on_stop_color_edit_requested)
+	_tools.paint_tool().gradient_target_changed.connect(_on_gradient_target_changed)
 	_tools.paint_tool().painted.connect(_on_color_painted)
 	_tools.dup_scale_tool().duplicated.connect(_on_dup_scale_duplicated)
 	_refresh_tool_ui()
@@ -1153,8 +1169,7 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.MODE_CURVE] = func() -> void: _on_toolbar(ToolBar.Btn.CURVE)
 	d[ShortcutActions.CURVE_CYCLE_KIND] = func() -> void: _tools.edit_tool().cycle_curve_kind()
 	d[ShortcutActions.TOOL_PAINT] = func() -> void: _paint_key(true)  # double-tap opens the picker
-	d[ShortcutActions.TOOL_GRADIENT_LINEAR] = func() -> void: _on_toolbar(ToolBar.Btn.GRADIENT_LINEAR)
-	d[ShortcutActions.TOOL_GRADIENT_RADIAL] = func() -> void: _on_toolbar(ToolBar.Btn.GRADIENT_RADIAL)
+	d[ShortcutActions.TOOL_GRADIENT] = func() -> void: _on_toolbar(ToolBar.Btn.GRADIENT)
 	d[ShortcutActions.TOOL_PATTERN] = func() -> void: _on_toolbar(ToolBar.Btn.PATTERN)
 	d[ShortcutActions.TOOL_REFERENCE] = func() -> void: _on_toolbar(ToolBar.Btn.REFERENCE)
 	d[ShortcutActions.TOOL_LINE] = func() -> void: _on_toolbar(ToolBar.Btn.LINE)
@@ -1739,9 +1754,6 @@ func _on_toolbar(btn: int) -> void:
 		var cur := _current_btn()
 		if not _is_dup_scale_btn(cur):
 			_dup_scale_return_btn = cur  # remember what was active so commit can hand back to it
-	if btn == ToolBar.Btn.GRADIENT_LINEAR or btn == ToolBar.Btn.GRADIENT_RADIAL:
-		_ctx.gradient_kind = FaceGradient.Kind.RADIAL if btn == ToolBar.Btn.GRADIENT_RADIAL else FaceGradient.Kind.LINEAR
-		Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_GRADIENT_KIND, _ctx.gradient_kind)
 	if _BTN_TO_SHAPE.has(btn):
 		_tools.add_tool().set_shape_type(_BTN_TO_SHAPE[btn])
 	if btn == ToolBar.Btn.MIRROR_REGION and _tools.active_id() == ToolController.Id.MIRROR_REGION:
@@ -1757,15 +1769,8 @@ func _on_toolbar(btn: int) -> void:
 			_tools.set_edit_mode(mode)
 
 
-## Which Gradient toolbar button matches the current gradient kind — shared by _current_btn
-## (reflect active state) and the GG/keyboard jumps below (don't silently reset an already-chosen
-## kind back to Linear).
-func _gradient_btn_for_kind() -> int:
-	return ToolBar.Btn.GRADIENT_RADIAL if _ctx.gradient_kind == FaceGradient.Kind.RADIAL else ToolBar.Btn.GRADIENT_LINEAR
-
-
-## Which Add-shape toolbar button matches AddShapeTool's current shape_type -- same disambiguation
-## _gradient_btn_for_kind() does for the Gradient pair, since all 5 Add buttons share Id.ADD.
+## Which Add-shape toolbar button matches AddShapeTool's current shape_type -- since all 5 Add
+## buttons share Id.ADD, _current_btn() can't disambiguate via a blind find_key.
 func _add_btn_for_shape() -> int:
 	return _BTN_TO_SHAPE.find_key(_tools.add_tool().shape_type)
 
@@ -1779,7 +1784,7 @@ func _paint_key(allow_double: bool) -> void:
 		var now := Time.get_ticks_msec()
 		if now - _last_g_ms <= DOUBLE_PRESS_MS:
 			_last_g_ms = -100000  # consume, so a third G doesn't immediately re-trigger
-			_on_toolbar(_gradient_btn_for_kind())
+			_on_toolbar(ToolBar.Btn.GRADIENT)
 			return
 		_last_g_ms = now
 	_on_toolbar(ToolBar.Btn.PAINT)
@@ -1790,21 +1795,18 @@ func _paint_key(allow_double: bool) -> void:
 ## (LineToolController), unchanged from before. A FACE's boundary edge instead opens the SAME
 ## editor scoped to the WHOLE shape's boundary at once (generalized as part of the outline redesign
 ## -- a face's boundary is one cohesive outline unit, same "shape" grouping used everywhere else in
-## this codebase). A gradient face's body/axis is left alone (its stops are handled by the branch
-## above -- clicking its body would otherwise clear the gradient via FaceStore.set_fill); a plain
-## face still opens a single-entity RecolorSession. Nothing under the cursor falls back to editing
-## the current paint color.
+## this codebase). A gradient face's body/axis is left alone entirely — a flat middle-click recolor
+## would clobber the gradient via FaceStore.set_fill, and there's nothing else to open here anymore
+## (stops/kind are the floating GradientPanel's job now, see ui/gradient_panel.gd); a plain face
+## still opens a single-entity RecolorSession. Nothing under the cursor falls back to editing the
+## current paint color.
 func _on_canvas_middle_clicked(at: Vector2) -> void:
 	var hit := _canvas.pick_at_cursor()
 	if hit["kind"] == SelectionModel.Kind.FACE:
 		var fid: int = hit["id"]
 		var f := _doc.faces.get_face(fid)
 		if f != null and f.gradient != null:
-			var stop := _canvas.pick_gradient_stop_at_cursor(fid)
-			if stop["stop_idx"] != -1:
-				_begin_stop_color_edit(fid, stop["stop_idx"], at)
-			else:
-				DebugLog.line("[gradient] middle-click no-op on gradient face f%d -- edit stops on-canvas" % fid)
+			DebugLog.line("[gradient] middle-click no-op on gradient face f%d -- edit in the panel" % fid)
 			return
 		if _recolor.begin([fid], []):
 			_color_popup.edit(_recolor.seed_color(), at)
@@ -1881,16 +1883,9 @@ func _on_arrange_menu_action(id: int) -> void:
 		_dispatch[action].call()
 
 
-## Editing a single gradient stop's color (opened via PaintTool's on-canvas click) previews through
-## GradientEditSession; otherwise recolors the selection — no history until commit, either way.
 func _on_popup_color_preview(c: Color) -> void:
 	if _editing_layer_tag_id != -1:
 		return  # a color tag has no live canvas effect — nothing to preview
-	if _editing_gradient_stop_idx != -1:
-		var stops := _clone_gradient_stops(_gradient_edit.seed_stops())
-		stops[_editing_gradient_stop_idx].color = c
-		_gradient_edit.preview(_gradient_edit.seed_kind(), stops)
-		return
 	_recolor.preview(c)
 
 
@@ -1901,13 +1896,6 @@ func _on_recolor_commit(c: Color) -> void:
 		_editing_layer_tag_id = -1
 		_refresh_layers()
 		return
-	if _editing_gradient_stop_idx != -1:
-		var stops := _clone_gradient_stops(_gradient_edit.seed_stops())
-		stops[_editing_gradient_stop_idx].color = c
-		_gradient_edit.commit(_gradient_edit.seed_kind(), stops)
-		_editing_gradient_face_id = -1
-		_editing_gradient_stop_idx = -1
-		return
 	_recolor.commit(c)
 
 
@@ -1915,31 +1903,7 @@ func _on_recolor_cancel() -> void:
 	if _editing_layer_tag_id != -1:
 		_editing_layer_tag_id = -1
 		return
-	if _editing_gradient_stop_idx != -1:
-		_gradient_edit.cancel()
-		_editing_gradient_face_id = -1
-		_editing_gradient_stop_idx = -1
-		return
 	_recolor.cancel()
-
-
-## PaintTool.stop_color_edit_requested (a click-without-drag on an existing gradient stop marker,
-## on-canvas) — opens the plain color popup seeded with just that stop's color, anchored at the
-## current cursor position (the signal carries no screen position of its own).
-func _on_stop_color_edit_requested(face_id: int, idx: int) -> void:
-	_begin_stop_color_edit(face_id, idx, _canvas.get_global_mouse_position())
-
-
-## Shared by _on_stop_color_edit_requested (left-click-no-drag on a stop) and
-## _on_canvas_middle_clicked (middle-click on a stop) — opens the plain color popup for just that
-## stop's color, anchored at `at`; commit/cancel route through GradientEditSession via
-## _editing_gradient_stop_idx (see _on_popup_color_preview / _on_recolor_commit / _on_recolor_cancel).
-func _begin_stop_color_edit(face_id: int, idx: int, at: Vector2) -> void:
-	if not _gradient_edit.begin(face_id):
-		return
-	_editing_gradient_face_id = face_id
-	_editing_gradient_stop_idx = idx
-	_color_popup.edit(_gradient_edit.seed_stops()[idx].color, at)
 
 
 func _clone_gradient_stops(stops: Array[FaceGradient.Stop]) -> Array[FaceGradient.Stop]:
@@ -1947,6 +1911,130 @@ func _clone_gradient_stops(stops: Array[FaceGradient.Stop]) -> Array[FaceGradien
 	for s in stops:
 		out.append(s.clone())
 	return out
+
+
+## PaintTool.gradient_target_changed — which face (if any) the floating GradientPanel should show
+## right now. Guarded on actual change: PaintTool.on_hover fires on every mouse-motion tick, and a
+## naive unconditional reseed would rebuild the stop rows (and steal focus from an in-progress hex
+## field edit) every time the mouse merely jiggles over an already-targeted face.
+func _on_gradient_target_changed(face_id: int) -> void:
+	if face_id == _gradient_panel_face_id:
+		return
+	if face_id == -1:
+		_gradient_panel.hide()
+		_gradient_panel_face_id = -1
+		return
+	var f := _doc.faces.get_face(face_id)
+	if f == null or f.gradient == null:
+		_gradient_panel.hide()
+		_gradient_panel_face_id = -1
+		return
+	_gradient_panel_face_id = face_id
+	_gradient_panel.set_gradient(f.gradient.kind, f.gradient.stops)
+	_gradient_panel.show()
+
+
+## Re-seeds the panel from the model whenever it's open — called from _after_model_change, so it
+## fires on every GradientEditSession commit AND on Undo/Redo, without repeating a reseed call in
+## every one of the panel-signal handlers below.
+func _refresh_gradient_panel() -> void:
+	if _gradient_panel_face_id == -1:
+		return
+	var f := _doc.faces.get_face(_gradient_panel_face_id)
+	if f == null or f.gradient == null:
+		_gradient_panel.hide()
+		_gradient_panel_face_id = -1
+		return
+	_gradient_panel.set_gradient(f.gradient.kind, f.gradient.stops)
+
+
+func _on_gradient_panel_kind_changed(kind: int) -> void:
+	if _gradient_panel_face_id == -1 or not _gradient_edit.begin(_gradient_panel_face_id):
+		return
+	_gradient_edit.commit(kind, _clone_gradient_stops(_gradient_edit.seed_stops()))
+	_ctx.gradient_kind = kind
+	Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_GRADIENT_KIND, kind)
+
+
+func _on_gradient_panel_reverse_requested() -> void:
+	if _gradient_panel_face_id == -1 or not _gradient_edit.begin(_gradient_panel_face_id):
+		return
+	var stops := _clone_gradient_stops(_gradient_edit.seed_stops())
+	for s in stops:
+		s.offset = 1.0 - s.offset
+	_gradient_edit.commit(_gradient_edit.seed_kind(), stops)
+
+
+func _on_gradient_panel_stop_add_requested(at_t: float) -> void:
+	if _gradient_panel_face_id == -1 or not _gradient_edit.begin(_gradient_panel_face_id):
+		return
+	var f := _doc.faces.get_face(_gradient_panel_face_id)
+	var t := f.gradient.next_stop_offset() if at_t < 0.0 else at_t
+	var color: Color = f.gradient.to_gradient().sample(t)
+	var stops := _clone_gradient_stops(_gradient_edit.seed_stops())
+	stops.append(FaceGradient.Stop.new(t, color))
+	_gradient_edit.commit(_gradient_edit.seed_kind(), stops)
+
+
+func _on_gradient_panel_stop_remove_requested(idx: int) -> void:
+	if _gradient_panel_face_id == -1 or not _gradient_edit.begin(_gradient_panel_face_id):
+		return
+	var stops := _clone_gradient_stops(_gradient_edit.seed_stops())
+	if stops.size() <= 2 or idx < 0 or idx >= stops.size():
+		_gradient_edit.cancel()
+		return
+	stops.remove_at(idx)
+	_gradient_edit.commit(_gradient_edit.seed_kind(), stops)
+
+
+func _on_gradient_panel_offset_previewed(idx: int, t: float) -> void:
+	if _gradient_panel_face_id == -1:
+		return
+	if not _gradient_panel_change_open:
+		if not _gradient_edit.begin(_gradient_panel_face_id):
+			return
+		_gradient_panel_change_open = true
+	var stops := _clone_gradient_stops(_gradient_edit.seed_stops())
+	if idx < 0 or idx >= stops.size():
+		return
+	stops[idx].offset = t
+	_gradient_edit.preview(_gradient_edit.seed_kind(), stops)
+
+
+func _on_gradient_panel_offset_committed(idx: int, t: float) -> void:
+	if _gradient_panel_face_id == -1 or not _gradient_panel_change_open:
+		return
+	var stops := _clone_gradient_stops(_gradient_edit.seed_stops())
+	if idx >= 0 and idx < stops.size():
+		stops[idx].offset = t
+	_gradient_edit.commit(_gradient_edit.seed_kind(), stops)
+	_gradient_panel_change_open = false
+
+
+func _on_gradient_panel_color_previewed(idx: int, c: Color) -> void:
+	if _gradient_panel_face_id == -1:
+		return
+	if not _gradient_panel_change_open:
+		if not _gradient_edit.begin(_gradient_panel_face_id):
+			return
+		_gradient_panel_change_open = true
+	var stops := _clone_gradient_stops(_gradient_edit.seed_stops())
+	if idx < 0 or idx >= stops.size():
+		return
+	stops[idx].color = c
+	_gradient_edit.preview(_gradient_edit.seed_kind(), stops)
+
+
+func _on_gradient_panel_color_committed(idx: int, c: Color) -> void:
+	if _gradient_panel_face_id == -1:
+		return
+	if not _gradient_panel_change_open and not _gradient_edit.begin(_gradient_panel_face_id):
+		return
+	var stops := _clone_gradient_stops(_gradient_edit.seed_stops())
+	if idx >= 0 and idx < stops.size():
+		stops[idx].color = c
+	_gradient_edit.commit(_gradient_edit.seed_kind(), stops)
+	_gradient_panel_change_open = false
 
 
 ## Ctrl+V: adopts the clipboard image as the tracing reference (replaces any existing one). A no-op
@@ -2223,8 +2311,7 @@ func _sync_reference_toggles() -> void:
 
 
 ## Inverse of _on_toolbar's tables: which toolbar button represents the active tool (or, for the
-## Edit tool, its active mode; for Gradient, its current kind -- _BTN_TO_TOOL maps two buttons onto
-## Id.GRADIENT, so find_key alone can't disambiguate which one is actually showing).
+## Edit tool, its active mode).
 func _current_btn() -> int:
 	var id := _tools.active_id()
 	if id == -1:
@@ -2232,8 +2319,6 @@ func _current_btn() -> int:
 	if id == ToolController.Id.EDIT:
 		var mode_btn: int = _BTN_TO_MODE.find_key(_tools.edit_mode())
 		return mode_btn
-	if id == ToolController.Id.GRADIENT:
-		return _gradient_btn_for_kind()
 	if id == ToolController.Id.ADD:
 		return _add_btn_for_shape()
 	var tool_btn: int = _BTN_TO_TOOL.find_key(id)
@@ -2667,6 +2752,7 @@ func _after_model_change(reapply_mirror: bool = true) -> void:
 	_refresh_mirror_curve_enabled()
 	_refresh_make_shape_enabled()
 	_request_preview()
+	_refresh_gradient_panel()
 
 
 func _selected_vertex_set() -> Dictionary:

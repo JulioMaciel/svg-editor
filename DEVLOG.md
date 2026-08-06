@@ -5,6 +5,79 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-06 (8) — Gradient editing redesign: axis stays on-canvas, everything else moves into a floating Figma-style panel
+
+User asked for the gradient tool's UX to match Figma more closely, citing reference screenshots:
+on-canvas interaction narrowed to just dragging the start/end axis handles, with type/stops/colors
+all controlled from a panel while the Gradient tool is active — and the two Linear/Radial toolbar
+buttons merged into one, type chosen inside the panel. Also fixed a latent bug: clicking an edge
+while the Gradient brush was active silently flat-recolored it (gradients are faces-only, so that
+click should be a no-op).
+
+This is the third iteration of this feature's interaction model — see `.claude/docs/GRADIENTS.md`'s
+new "History" section for the full account of the two prior ones (an original popup-based stop-list
+editor reverted the same day for being clunky, then a fully-on-canvas Figma-style design that
+explicitly deferred a docked panel idea very similar to this one). The key difference from the
+first, reverted popup: this one has a real draggable gradient bar with square stop markers, not
+slider-only rows — likely what made the first attempt feel clunky in the first place.
+
+**`PaintTool`** shed its `STOP` gesture state entirely (`_try_grab_stop`/`_try_add_stop_on_line`/
+`_drag_stop`/`on_secondary`'s right-click-remove/the click-no-drag-opens-a-popup branch — all
+deleted) — it now owns only the `HANDLE` state (p0/p1 axis drag), unchanged from before. New
+`gradient_target_changed(face_id)` signal, emitted everywhere `set_gradient_handles`/
+`clear_gradient_handles` already were (`activate`/`on_hover`/`deactivate`) plus a new call site at
+the end of `_paint_gradient` (so the panel appears right on the paint click, not the next stray
+hover) — this is the one signal driving the new panel's visibility/content. The "only shapes" fix:
+`on_pressed`'s edge branch is now gated `and ctx.paint_mode != PaintMode.GRADIENT`.
+
+**`Picker`**/**`CanvasView`** lost every stop-marker/axis-line hit-test and draw path
+(`nearest_gradient_stop`, `gradient_axis_hit`, `gradient_stop_screen_points`,
+`GRADIENT_STOP_OFFSET_PX`, `pick_gradient_stop_at_cursor`, `pick_gradient_axis_at_cursor`,
+`_draw_gradient_stop_marker`) — nothing on the shape itself needs to be hit-tested anymore.
+`_draw_gradient_handles` now draws only the axis line, RADIAL guide arc, and the two handle shapes.
+
+**New `ui/gradient_panel.gd`** (`GradientPanel extends PanelContainer`) — a floating overlay docked
+in `_canvas_host`, like `ColorBar`/`ViewOptionsPanel`, **not** a `PopupPanel`: every `PopupPanel` in
+this codebase auto-dismisses on the first click outside it, which would close the panel the instant
+the user tries to grab an axis handle on canvas. Built in `_init()` per this codebase's boot-timing
+rule. Control tree: a header (`OptionButton` Linear/Radial + a "⇄" reverse button), an inner
+`_GradientBar` class (custom-drawn horizontal preview strip — checkerboard + a `GradientBaker
+.get_preview_texture` render, reviving that previously-dead-in-production API — with draggable
+square stop markers, clicking the background adds a stop there), a "Stops" row with a "+" button,
+and a rebuilt-per-`set_gradient()` stop list (`ColorPickerButton` swatch, hex `LineEdit` validated
+before parsing, opacity `SpinBox`, remove button disabled at the 2-stop floor). Pure view + intent
+emitter (8 signals up, `set_gradient(kind, stops)` seeds it back down) — `editor_shell` drives the
+existing `GradientEditSession` unchanged (atomic actions `begin()`+`commit()` in one handler,
+live-drag actions lazily `begin()` on the first preview signal via a new `_gradient_panel_change_open`
+flag) and centralizes the post-commit reseed in `_after_model_change()` rather than per-handler —
+which also means Undo/Redo now correctly refreshes the open panel for free.
+
+**`ToolBar`**/`ToolButton`/`ShortcutActions` merged `GRADIENT_LINEAR`/`GRADIENT_RADIAL` into one
+`Btn.GRADIENT`/`Glyph.GRADIENT`/`ShortcutActions.TOOL_GRADIENT` (default `Ctrl+G`, was already the
+live Linear default despite the toolbar's stale "U" tooltip text). `ctx.gradient_kind` (the "next
+brand-new gradient paint" default, persisted via `UI_GRADIENT_KIND`) is now set by the panel's
+dropdown instead of by which of two buttons was pressed — same persistence, different trigger.
+
+New `documents/face_gradient.gd:next_stop_offset()` — largest-gap midpoint, used by the panel's "+"
+button when there's no click position to seed a new stop from.
+
+Test surgery: deleted every STOP-state test from `paint_tool_test.gd` and the gradient-stop/axis
+block from `picker_test.gd`/`canvas_view_test.gd`; fixed (not just supplemented)
+`test_edge_paint_stays_flat_regardless_of_paint_mode`, which previously *asserted the bug* (an edge
+did flat-recolor under Gradient mode) — inverted to prove the no-op instead. New
+`tests/unit/gradient_panel_test.gd` covers the panel end to end. Two real bugs caught by the new
+tests, both fixed in the tests themselves rather than the production code: a GDScript closure
+captures a local `int`/primitive by value, not reference, so `var count := 0; connect(func(): count
++= 1)` silently never updates the outer `count` — switched to an `Array` (reference type) like
+every other signal-capture test in this codebase already does; and `_rebuild_stops_list()`'s old
+rows are only `queue_free()`'d (not synchronously removed), so re-seeding the same panel instance
+twice in one test and immediately reading `get_child(0)` saw a stale about-to-be-freed row — split
+into two separate panel instances instead of reseeding one twice mid-test.
+
+**Verified:** parse clean · full suite green (1213 tests) · EXE rebuilt.
+
+---
+
 ## 2026-08-06 (7) — Layers panel expand/select state persists across sessions, per asset
 
 User wanted the Layers panel's chevron expand state and row selection to survive an app restart,
