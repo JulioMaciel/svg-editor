@@ -78,6 +78,10 @@ signal shape_visibility_set(kind: int, seed_id: int, visible: bool)
 signal shape_outline_visibility_set(kind: int, seed_id: int, visible: bool)
 signal shape_rename_requested(kind: int, seed_id: int, new_name: String)
 signal shape_reorder_requested(layer_id: int, kind: int, seed_id: int, target_kind: int, target_seed_id: int, before: bool)
+## A _ShapeRow was dragged from a different layer and dropped directly on `target_layer_id`'s own row
+## (not one of its shape/group children) -- moves the whole shape unit there, see
+## TopologyOps.move_shape_to_layer.
+signal shape_move_to_layer_requested(kind: int, seed_id: int, target_layer_id: int)
 signal shape_whole_edit_requested(kind: int, seed_id: int, at: Vector2)
 signal group_requested(layer_id: int, member_seeds: Array[Dictionary])  # member_seeds: {"kind","seed_id"} per member -- FaceStore/EdgeStore ids can collide, so kind must travel with each seed
 signal group_select_requested(layer_id: int, member_seeds: Array[Dictionary])
@@ -347,6 +351,7 @@ func _make_row(layer_id: int, l: LayerData, is_active: bool, has_shapes: bool, e
 	row.rename_committed.connect(func(t: String) -> void: rename_requested.emit(layer_id, t))
 	row.delete_pressed.connect(func() -> void: delete_requested.emit(layer_id))
 	row.reorder_drop.connect(_on_row_drop)
+	row.shape_layer_drop_requested.connect(func(kind: int, seed_id: int) -> void: shape_move_to_layer_requested.emit(kind, seed_id, layer_id))
 	row.context_requested.connect(func(screen_pos: Vector2) -> void: _on_context(row, screen_pos))
 	row.chevron_toggled.connect(func() -> void: _toggle_expanded(layer_id))
 	return row
@@ -789,6 +794,9 @@ class _Row extends PanelRow:
 	signal toggled_visible(on: bool)
 	signal toggled_lock(on: bool)
 	signal reorder_drop(dragged_id: int, target_id: int, before: bool)
+	## A _ShapeRow from a DIFFERENT layer was dropped directly on this layer row (not on one of its
+	## shape children) -- moves the whole shape unit onto this layer, see LayersPanel.shape_layer_drop_requested.
+	signal shape_layer_drop_requested(kind: int, seed_id: int)
 	signal context_requested(screen_pos: Vector2)
 	signal chevron_toggled
 	signal multi_toggle_requested
@@ -803,6 +811,9 @@ class _Row extends PanelRow:
 	var _visible_on := true
 	var _locked := false
 	var _drag_marker := DROP_NONE
+	## Accent-outlines the row while a cross-layer shape drag hovers over it -- see _GroupRow's own
+	## copy of this idiom for the same "move onto a different container" gesture.
+	var _drop_hover := false
 	var _color_tag := Color(0, 0, 0, 0)
 	var _has_shapes := false
 	var _shape_expanded := false
@@ -833,12 +844,14 @@ class _Row extends PanelRow:
 
 	func _on_mouse_exited() -> void:
 		_drag_marker = DROP_NONE
+		_drop_hover = false
 		super()
 
 
 	func _notification(what: int) -> void:
-		if what == NOTIFICATION_DRAG_END and _drag_marker != DROP_NONE:
+		if what == NOTIFICATION_DRAG_END and (_drag_marker != DROP_NONE or _drop_hover):
 			_drag_marker = DROP_NONE
+			_drop_hover = false
 			queue_redraw()
 
 
@@ -853,6 +866,8 @@ class _Row extends PanelRow:
 		if _drag_marker != DROP_NONE:
 			var y := 0.0 if _drag_marker == DROP_BEFORE else size.y - 2.0
 			draw_rect(Rect2(NAME_X - 4.0, y, size.x - NAME_X, 2.0), ThemeProvider.COLOR_ACCENT, true)
+		if _drop_hover:
+			draw_rect(Rect2(Vector2.ZERO, size), ThemeProvider.COLOR_ACCENT, false, 2.0)
 
 
 	func _draw_eye(c: Vector2, r: float) -> void:
@@ -970,9 +985,21 @@ class _Row extends PanelRow:
 
 
 	func _can_drop_data(at_position: Vector2, data: Variant) -> bool:
-		if not (data is Dictionary) or not (data as Dictionary).has("layer_row_id"):
+		if not (data is Dictionary):
+			_drop_hover = false
 			return false
-		if int((data as Dictionary)["layer_row_id"]) == layer_id:
+		var d := data as Dictionary
+		if d.has("shape_row"):
+			if int(d["layer_id"]) == layer_id:
+				_drop_hover = false
+				return false  # already on this layer -- drop onto a shape/group row to reorder instead
+			_drop_hover = true
+			queue_redraw()
+			return true
+		_drop_hover = false
+		if not d.has("layer_row_id"):
+			return false
+		if int(d["layer_row_id"]) == layer_id:
 			return false
 		_drag_marker = DROP_BEFORE if at_position.y < size.y * 0.5 else DROP_AFTER
 		queue_redraw()
@@ -980,10 +1007,16 @@ class _Row extends PanelRow:
 
 
 	func _drop_data(at_position: Vector2, data: Variant) -> void:
+		var d := data as Dictionary
+		if d.has("shape_row"):
+			_drop_hover = false
+			queue_redraw()
+			shape_layer_drop_requested.emit(int(d["kind"]), int(d["seed_id"]))
+			return
 		var before := at_position.y < size.y * 0.5
 		_drag_marker = DROP_NONE
 		queue_redraw()
-		reorder_drop.emit(int((data as Dictionary)["layer_row_id"]), layer_id, before)
+		reorder_drop.emit(int(d["layer_row_id"]), layer_id, before)
 
 
 ## One shape child row under an expanded layer row (or an expanded Group row, one indent level
@@ -991,8 +1024,11 @@ class _Row extends PanelRow:
 ## only -- the eye toggle stays right-aligned at the same X as every other row, tree depth or not).
 ## Renameable (double-click, same PanelRow inline LineEdit as a layer
 ## row) and drag-to-reorder within its own layer + kind (see TopologyOps.reorder_shape -- cross-kind
-## has no visual effect, so drops onto a different-kind row are rejected outright). Not trash-
-## deletable -- a shape is deleted via its geometry, not this row. Ctrl/shift-click toggles this row
+## has no visual effect, so drops onto a different-kind row are rejected outright). Dragged onto a
+## DIFFERENT layer's own row instead (not one of that layer's shape/group children) moves the whole
+## shape unit there (see TopologyOps.move_shape_to_layer, `_Row.shape_layer_drop_requested`) -- a
+## grouped shape is implicitly ungrouped by this, since a Group's members must share its layer (see
+## add_to_group). Not trash-deletable -- a shape is deleted via its geometry, not this row. Ctrl/shift-click toggles this row
 ## into LayersPanel's local multi-select set (for grouping, see `_is_active` reused as the "multi-
 ## selected" highlight) instead of selecting on canvas; right-click offers "Group" once ≥2 rows are
 ## multi-selected (see LayersPanel._on_shape_context). Middle-click on a line (EDGE-kind) row opens

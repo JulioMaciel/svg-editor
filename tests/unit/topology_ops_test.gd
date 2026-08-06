@@ -429,6 +429,58 @@ func test_set_shape_hidden_edge_chain_hides_every_segment() -> void:
 		assert_true(doc.edges.get_edge(eid).hidden)
 
 
+func test_move_shape_to_layer_face_cascades_to_boundary_edges() -> void:
+	var doc := AssetDocument.new()
+	var base := doc.layers.order()[0]
+	var target := doc.layers.add("Target")
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, base, Color.RED, Color.BLACK, 2)
+	var boundary := TopologyOps.boundary_edge_ids(doc, fid)
+	assert_true(TopologyOps.move_shape_to_layer(doc, SelectionModel.Kind.FACE, fid, target))
+	assert_eq(doc.faces.get_face(fid).layer, target)
+	for eid in boundary:
+		assert_eq(doc.edges.get_edge(eid).layer, target)
+
+
+func test_move_shape_to_layer_edge_chain_moves_every_segment() -> void:
+	var doc := AssetDocument.new()
+	var base := doc.layers.order()[0]
+	var target := doc.layers.add("Target")
+	TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(2, 0), Vector2i(2, 2)], base, Color.GREEN, 1)
+	var shape := TopologyOps.layer_shapes(doc, base)[0]
+	assert_true(TopologyOps.move_shape_to_layer(doc, shape["kind"], shape["seed_id"], target))
+	for eid in shape["edge_ids"]:
+		assert_eq(doc.edges.get_edge(eid).layer, target)
+
+
+func test_move_shape_to_layer_noop_when_already_on_target() -> void:
+	var doc := AssetDocument.new()
+	var base := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, base, Color.RED, Color.BLACK, 2)
+	assert_false(TopologyOps.move_shape_to_layer(doc, SelectionModel.Kind.FACE, fid, base))
+
+
+func test_move_shape_to_layer_clears_group_membership() -> void:
+	var doc := AssetDocument.new()
+	var base := doc.layers.order()[0]
+	var target := doc.layers.add("Target")
+	TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(2, 0)], base, Color.GREEN, 1)
+	TopologyOps.add_open_polyline(doc, [Vector2i(10, 10), Vector2i(12, 10)], base, Color.GREEN, 1)
+	var shapes := TopologyOps.layer_shapes(doc, base)
+	var seeds: Array[Dictionary] = [
+		{"kind": shapes[0]["kind"], "seed_id": shapes[0]["seed_id"]},
+		{"kind": shapes[1]["kind"], "seed_id": shapes[1]["seed_id"]},
+	]
+	var gid := TopologyOps.create_group(doc, base, seeds, "")
+	var moved_seed_id: int = shapes[0]["seed_id"]
+	TopologyOps.move_shape_to_layer(doc, shapes[0]["kind"], moved_seed_id, target)
+	assert_eq(doc.edges.get_edge(moved_seed_id).group_id, -1)
+	assert_eq(doc.edges.get_edge(moved_seed_id).layer, target)
+	# the OTHER member stays in the group, on the original layer
+	var other_seed_id: int = shapes[1]["seed_id"]
+	assert_eq(doc.edges.get_edge(other_seed_id).group_id, gid)
+	assert_eq(doc.edges.get_edge(other_seed_id).layer, base)
+
+
 func test_set_shape_outline_hidden_face_cascades_to_boundary_edges_only() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]

@@ -1465,6 +1465,35 @@ static func set_shape_name(doc: AssetDocument, kind: int, seed_id: int, new_name
 		doc.edges.set_name(seed_id, new_name)
 
 
+## Moves a Layers-panel shape row (see shape_component) to a different layer -- the drag-a-shape-row-
+## onto-a-different-layer-row counterpart to move_selection_to_layer, scoped to one shape unit instead
+## of the raw canvas selection. Clears group_id on every moved entity first: a Group's own layer_id is
+## fixed at creation and add_to_group refuses a member on a different layer (see its own doc comment),
+## so a cross-layer move can't leave a shape grouped. No-op (false) if seed_id doesn't resolve to a
+## shape or it's already on target_layer.
+static func move_shape_to_layer(doc: AssetDocument, kind: int, seed_id: int, target_layer: int) -> bool:
+	if kind == SelectionModel.Kind.FACE:
+		var f := doc.faces.get_face(seed_id)
+		if f == null or f.layer == target_layer:
+			return false
+	else:
+		var e := doc.edges.get_edge(seed_id)
+		if e == null or e.layer == target_layer:
+			return false
+	var comp := shape_component(doc, kind, seed_id)
+	var face_ids: Array = comp["faces"]
+	var edge_ids: Array = comp["edges"]
+	if face_ids.is_empty() and edge_ids.is_empty():
+		return false
+	for fid in face_ids:
+		doc.faces.set_group_id(int(fid), -1)
+		doc.faces.set_layer(int(fid), target_layer)
+	for eid in edge_ids:
+		doc.edges.set_group_id(int(eid), -1)
+		doc.edges.set_layer(int(eid), target_layer)
+	return true
+
+
 ## The standalone-chain edge ids for an EDGE-kind shape seeded at `seed_id` -- re-derives via the
 ## same layer_shapes/_standalone_chain path used to build the Layers panel's rows, scoped to just
 ## this one seed's layer.

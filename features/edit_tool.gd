@@ -300,15 +300,16 @@ func on_released(_cell: Vector2i) -> void:
 
 ## Right-click topology tweak, per mode: Vertex mode dissolves the point under the cursor; Edge mode
 ## inserts a vertex on the edge under the cursor (splitting it) — the Edge-mode counterpart to the
-## Vertex-mode insert-on-press, since pressing an edge in Edge mode selects/moves it instead. Every
-## branch refuses a Free-mode (off-grid) target (TopologyOps.vertex_is_off_grid/edge_is_off_grid) —
-## except Edge mode's insert, which uses _can_insert_on (also allowed once the decimal grid is on).
+## Vertex-mode insert-on-press, since pressing an edge in Edge mode selects/moves it instead. A
+## Free-mode (off-grid) target is refused by default (TopologyOps.vertex_is_off_grid/edge_is_off_grid)
+## — except Edge mode's insert (_can_insert_on) and Vertex mode's dissolve, both also allowed once
+## the decimal grid is on (ctx.decimal_grid), same unlock the drag/insert gestures already get.
 func on_secondary(cell: Vector2i) -> void:
 	if ctx.canvas == null:
 		return
 	if mode == Mode.VERTEX:
 		var hit := _pick()
-		if hit["kind"] == SelectionModel.Kind.VERTEX and not TopologyOps.vertex_is_off_grid(ctx.doc, hit["id"]):
+		if hit["kind"] == SelectionModel.Kind.VERTEX and (ctx.decimal_grid or not TopologyOps.vertex_is_off_grid(ctx.doc, hit["id"])):
 			ctx.begin_change()
 			TopologyOps.dissolve_vertex(ctx.doc, hit["id"])
 			ctx.selection.clear()

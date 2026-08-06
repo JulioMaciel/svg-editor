@@ -565,8 +565,12 @@ array for per-shape z-order, see Standing decisions "Per-shape z-order" — an o
   above) — dragging while both Mirror and the decimal grid are on simply isn't clamped to the
   region. Scope: plain vertex/edge-selection dragging and inserting a new vertex on an edge (Vertex
   mode's press-on-edge, Edge mode's right-click) are unlocked to 0.1 resolution, on both an on-grid
-  AND an off-grid edge/vertex — dissolve and curve-bend/straighten/cycle-kind are still refused
-  unconditionally regardless of this toggle (unchanged `EditTool` guards). The insert unlock
+  AND an off-grid edge/vertex. Vertex-mode right-click dissolve is unlocked the same way (`on_secondary`:
+  `ctx.decimal_grid or not TopologyOps.vertex_is_off_grid(...)`, fixed 2026-08-06 — right-click used
+  to silently no-op on an off-grid vertex regardless of the toggle, the one gesture the decimal-drag/
+  insert unlocks above had missed). Curve-bend/straighten/cycle-kind are still refused unconditionally
+  regardless of this toggle (unchanged `EditTool` guards) — curve data has no meaningful "snap to
+  0.1" story the way a plain position does. The insert unlock
   (`EditTool._can_insert_on(id)`: `not TopologyOps.edge_is_off_grid(...) or ctx.decimal_grid`)
   matters even for an *on-grid* press: without it, a press on an off-grid edge always failed the old
   unconditional off-grid check and fell through to the shared select+drag path below, which decimal
@@ -584,7 +588,14 @@ array for per-shape z-order, see Standing decisions "Per-shape z-order" — an o
   identical to normal geometry, so the drag lock has a visible reason attached; turning the sub-grid
   on shows that geometry in its normal color again (and makes it draggable). `ShortcutActions
   .VIEW_TOGGLE_DECIMAL_GRID` has no default key (Alt+Wheel is the real gesture), same "mouse-only"
-  convention as several other toolbar buttons.
+  convention as several other toolbar buttons. **The Layers panel selection also auto-syncs this
+  toggle (2026-08-06)** — `editor_shell._sync_decimal_grid_to_selection`, called at the end of
+  `_on_panel_selection_changed` on the same resolved vertex set that drives `CanvasView
+  .set_edit_focus` (so it covers both shape and layer selections, a layer already expanding to its
+  children there): every selected vertex off-grid turns the toggle ON, every one on-grid turns it
+  OFF (`_on_decimal_grid_requested`, same no-op-if-already-matching entry point Alt+Wheel uses, so
+  it also silently resyncs the ToolBar button); an empty or mixed (some off/some on) selection
+  leaves the toggle untouched — ambiguous, nothing to declare.
 - **Smart alignment guides (Figma-style) — while dragging in Vertex/Edge/Face/Shape mode (any mode
   that reaches `EditTool`'s shared `MOVE` state — Curve mode's bend-handle drag doesn't), a moved
   vertex set magnet-snaps onto another existing vertex's x/y within `CanvasView.ALIGN_TOL`, with a

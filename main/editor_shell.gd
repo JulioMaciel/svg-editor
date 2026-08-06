@@ -450,6 +450,7 @@ func _build_ui() -> void:
 	_layers.shape_remove_outline_requested.connect(_on_shape_remove_outline_requested)
 	_layers.shape_rename_requested.connect(_on_shape_rename_requested)
 	_layers.shape_reorder_requested.connect(_on_shape_reorder_requested)
+	_layers.shape_move_to_layer_requested.connect(_on_shape_move_to_layer_requested)
 	_layers.shape_whole_edit_requested.connect(_on_shape_whole_edit_requested)
 	_layers.group_requested.connect(_on_group_requested)
 	_layers.group_select_requested.connect(_on_group_select_requested)
@@ -2447,6 +2448,17 @@ func _on_shape_reorder_requested(layer_id: int, kind: int, seed_id: int, target_
 	_canvas.queue_redraw()
 
 
+## Layers panel: a shape row was dragged from a different layer and dropped directly on a layer row
+## (not one of its shape/group children) -- moves the whole shape unit there.
+func _on_shape_move_to_layer_requested(kind: int, seed_id: int, target_layer_id: int) -> void:
+	_ctx.begin_change()
+	var moved := TopologyOps.move_shape_to_layer(_doc, kind, seed_id, target_layer_id)
+	_ctx.end_change()
+	if moved:
+		_refresh_layers()
+		_canvas.queue_redraw()
+
+
 ## Layers panel "Group" (multi-selected shape rows, FACE and/or EDGE, right-click): groups them as
 ## one undo step.
 func _on_group_requested(layer_id: int, member_seeds: Array[Dictionary]) -> void:
@@ -2481,6 +2493,28 @@ func _on_panel_selection_changed(shapes: Array) -> void:
 	for v in verts:
 		arr.append(v)
 	_canvas.set_edit_focus(arr)
+	_sync_decimal_grid_to_selection(arr)
+
+
+## Auto-syncs the Decimal sub-grid toggle to whatever the Layers panel selection above just
+## resolved to: ON if every selected vertex is off-grid (Duplicate & Scale Free / decimal-drag
+## placed), OFF if every one is on-grid, untouched on an empty or mixed selection (ambiguous --
+## nothing to declare). Reuses _on_decimal_grid_requested so the ToolBar button and ctx.decimal_grid
+## stay in lockstep exactly like the Alt+Wheel gesture, and no-ops if already in the right state.
+func _sync_decimal_grid_to_selection(vertex_ids: Array[int]) -> void:
+	if vertex_ids.is_empty():
+		return
+	var any_off := false
+	var any_on := false
+	for vid in vertex_ids:
+		if TopologyOps.vertex_is_off_grid(_doc, vid):
+			any_off = true
+		else:
+			any_on = true
+	if any_off and not any_on:
+		_on_decimal_grid_requested(true)
+	elif any_on and not any_off:
+		_on_decimal_grid_requested(false)
 
 
 ## Group row eye toggle — cascades to every member line, live like a shape row's own toggle (no

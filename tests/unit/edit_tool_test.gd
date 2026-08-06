@@ -704,8 +704,10 @@ func test_right_click_dissolves_vertex() -> void:
 
 
 ## Defensive-safety lock: a Free-mode (off-grid) vertex/edge refuses every geometric mutation --
-## drag, insert, dissolve, curve-bend/straighten, cycle-kind -- but stays selectable (delete still
-## reaches it). See TopologyOps.vertex_is_off_grid/edge_is_off_grid.
+## drag, insert, curve-bend/straighten, cycle-kind -- but stays selectable (delete still reaches
+## it). Dissolve is the same lock but with the same decimal-grid unlock drag/insert already get --
+## see test_decimal_grid_allows_dissolving_off_grid_vertex below. See
+## TopologyOps.vertex_is_off_grid/edge_is_off_grid.
 func test_drag_refuses_off_grid_vertex() -> void:
 	var s := _setup()
 	var edit: EditTool = s["edit"]
@@ -859,7 +861,27 @@ func test_right_click_does_not_dissolve_off_grid_vertex() -> void:
 	TopologyOps.connect_vertices(doc, b, c, doc.layers.order()[0], Color.RED, 2)
 	canvas.set_cursor_for_test(_screen_for(Vector2(4.5, 4.0)))
 	edit.on_secondary(Vector2i(4, 4))
-	assert_true(doc.vertices.has(a))   # still there -- dissolve refused
+	assert_true(doc.vertices.has(a))   # still there -- dissolve refused, decimal grid off
+
+
+## With the decimal grid ON, right-click dissolve is now allowed on an off-grid vertex too --
+## matches the drag/insert unlock (ctx.decimal_grid), fixing a real bug where a Free-mode or
+## decimal-dragged vertex could never be removed via right-click regardless of the toggle.
+func test_decimal_grid_allows_dissolving_off_grid_vertex() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	var ctx: ToolContext = s["ctx"]
+	ctx.decimal_grid = true
+	var a := doc.vertices.add(Vector2(4.5, 4.0))
+	var b := doc.vertices.add(Vector2i(8, 4))
+	var c := doc.vertices.add(Vector2i(8, 8))
+	TopologyOps.connect_vertices(doc, a, b, doc.layers.order()[0], Color.RED, 2)
+	TopologyOps.connect_vertices(doc, b, c, doc.layers.order()[0], Color.RED, 2)
+	canvas.set_cursor_for_test(_screen_for(Vector2(4.5, 4.0)))
+	edit.on_secondary(Vector2i(4, 4))
+	assert_false(doc.vertices.has(a))   # dissolved
 
 
 func test_edge_mode_right_click_does_not_insert_on_off_grid_edge() -> void:
