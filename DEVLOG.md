@@ -5,6 +5,46 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-06 (12) — Fix Stops list order silently desyncing from the gradient bar's marker order
+
+User screenshot: the gradient bar's highlighted marker sits roughly in the middle of the strip, but
+the highlighted row in the "Stops" list below is the LAST row, not the middle one — asked for the
+list's row order to always match the bar's marker order, in both directions.
+
+**Root cause**: `GradientEditSession._apply()` writes whatever `stops` array a handler hands it
+straight onto `f.gradient.stops`, with no sort of its own — unlike `FaceGradient.add_stop`/
+`set_stop`, which always re-sort by `offset` as their own class invariant. Three
+`editor_shell.gd` handlers can change stops' relative offset order without re-sorting first:
+dragging a marker past a neighbor's on the bar (`_on_gradient_panel_offset_committed`), clicking
+the bar mid-strip to add a stop whose offset lands before an existing later stop
+(`_on_gradient_panel_stop_add_requested`), and reversing (`_on_gradient_panel_reverse_requested` —
+flipping every offset also flips the array's ascending order to descending). The Stops list's row
+order is just array order, so any of these left it stuck at the pre-edit order while the bar (which
+draws each marker at `offset * width`, independent of array order) moved on.
+
+**Fix**: new shared `editor_shell._sort_gradient_stops(stops)` (a plain `sort_custom` by `offset`),
+called right before `commit()` in all three handlers. Deliberately NOT called from the `..._previewed`
+handlers (mid-drag) or from the up/down move buttons' handler — the move buttons swap `color` only,
+never `offset`, so they can't desync order to begin with, and resorting live on every drag tick
+would've broken `_GradientBar._dragging_idx`'s validity (it stays correct for a whole gesture only
+because every preview tick re-derives `stops` from the same frozen begin()-time order).
+
+The offset-drag commit handler needed one more piece: after a resort, the OLD numeric index passed
+around no longer necessarily points at the stop that was actually dragged, but `set_gradient()`'s
+selected-index clamping doesn't relocate it, only clamps it against the new size — a completely
+unrelated row could end up highlighted. Tracked the dragged `Stop` object through the sort
+(`stops.find(dragged)`) and added `GradientPanel.select_stop(idx)` so the handler can preset the
+correct post-sort index before calling `commit()` — has to happen before, since `commit()`
+synchronously runs the whole reseed chain (`_after_model_change → _refresh_gradient_panel →
+set_gradient → _rebuild_stops_list`) that reads `_bar.selected_idx()` to decide the highlighted row.
+
+Added `test_select_stop_sets_bar_selected_index` to `gradient_panel_test.gd` (the new public API);
+the sort/reselect logic itself lives in `editor_shell.gd`, which this codebase doesn't unit-test
+directly (no `editor_shell_test.gd` exists — same as every other gradient-panel handler). Full
+suite: 1224 passed, 0 failed. See `.claude/docs/GRADIENTS.md`.
+
+---
+
 ## 2026-08-06 (11) — Fix gradient bar's stop marker freezing mid-drag; enlarge the marker
 
 User reported dragging a stop marker on the `GradientPanel`'s gradient bar: the underlying color

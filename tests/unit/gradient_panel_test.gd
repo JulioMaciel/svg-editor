@@ -40,6 +40,16 @@ func test_set_gradient_clamps_selected_index_not_reset() -> void:
 	assert_eq(gp._bar.selected_idx(), 1)
 
 
+## select_stop() is editor_shell's post-sort reselect (see its offset-drag commit handler) --
+## it must reach the bar directly, not go through set_gradient()'s own clamp-only behavior.
+func test_select_stop_sets_bar_selected_index() -> void:
+	var gp := GradientPanel.new()
+	_mount(gp)
+	gp.set_gradient(FaceGradient.Kind.LINEAR, _stops())
+	gp.select_stop(1)
+	assert_eq(gp._bar.selected_idx(), 1)
+
+
 func test_kind_dropdown_selection_emits_kind_changed() -> void:
 	var gp := GradientPanel.new()
 	_mount(gp)

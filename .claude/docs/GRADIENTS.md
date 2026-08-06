@@ -170,6 +170,32 @@ into; `MARKER_TOL` (point-distance hit-test radius) grew from 10 to 16px alongsi
 near the bigger marker's corner (half-diagonal ≈14.4px) still registers — otherwise the visible
 target would have grown while the effectively-clickable area near its edges didn't.
 
+**Invariant: the Stops list's row order (array order) must always match the bar's actual
+left-to-right marker order (offset-ascending), both ways (2026-08-06).** `FaceGradient.add_stop`/
+`set_stop` already enforce this as a class invariant (`_sort_stops()`), but `GradientEditSession
+._apply()` — the only path the panel's edits actually go through — writes whatever `stops` array
+it's handed verbatim, with no sort of its own. Three editor_shell handlers can change stops'
+relative offset order and previously didn't re-sort before committing, silently desyncing the list
+from the bar: dragging a stop's marker past a neighbor's (`_on_gradient_panel_offset_committed`),
+adding a stop at a mid-bar click position that isn't naturally last (`_on_gradient_panel_stop_add
+_requested`), and reversing (`_on_gradient_panel_reverse_requested` — flipping every `offset` also
+flips the array's ascending order into descending). All three now call a shared
+`editor_shell._sort_gradient_stops(stops)` right before `commit()`. `_on_gradient_panel_stop_move
+_requested` (the up/down buttons) and the `..._previewed` handlers are deliberately NOT touched:
+the move buttons swap `color` only, never `offset`, so they can't desync order in the first place;
+resorting mid-drag (on every `..._previewed` tick) was considered and rejected — the bar's own
+`_dragging_idx` stays valid for a whole gesture precisely because `_on_gradient_panel_offset
+_previewed` always re-derives `stops` from the same frozen `begin()`-time array order (see
+`GradientEditSession.seed_stops`), so nothing needs fixing until the drag actually lands. The
+offset-drag commit handler also has to keep the SELECTED row pointing at the stop that was actually
+dragged: `set_gradient()`/`_bar.set_stops()` only clamp the old numeric `_selected_idx` across a
+reseed, they don't relocate it, so after a resort the same index could now belong to a different
+stop. New `GradientPanel.select_stop(idx)` lets the handler preset the correct post-sort index
+(found via `stops.find(dragged)`, tracking the actual `Stop` object through the sort) BEFORE calling
+`commit()` — `commit()` synchronously triggers `_after_model_change()` → `_refresh_gradient_panel()`
+→ `set_gradient()` → `_rebuild_stops_list()`, which reads `_bar.selected_idx()` to decide which row
+to highlight, so the preset has to land before that chain runs, not after.
+
 `GradientPanel`'s control tree: a header row (`OptionButton` Linear/Radial + a "⇄" reverse button),
 a `_GradientBar` (custom-drawn horizontal preview strip with draggable square stop markers — the
 panel's own relocation of what used to be the on-canvas stop-marker drawing/hit-testing, just in a

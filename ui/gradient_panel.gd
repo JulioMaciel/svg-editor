@@ -94,6 +94,16 @@ func refresh_bar(stops: Array[FaceGradient.Stop]) -> void:
 	_bar.set_stops(stops)
 
 
+## Presets which stop index should show selected, ahead of a commit-triggered reseed. Needed
+## because set_gradient()/_bar.set_stops() only clamp the bar's existing _selected_idx across a
+## reseed, they don't relocate it -- if the caller just re-sorted the stops it's about to commit
+## (see editor_shell._on_gradient_panel_offset_committed), the stop that used to sit at that index
+## may not be the same one anymore, so the caller must compute the stop's new index itself and hand
+## it here before commit() synchronously triggers _rebuild_stops_list.
+func select_stop(idx: int) -> void:
+	_bar.set_selected(idx)
+
+
 ## Seeds every control from `kind`/`stops`, rebuilding the stop-row list. The selected row index is
 ## clamped, not reset, across a reseed (see _GradientBar.set_stops) so an in-progress edit's
 ## highlight survives a commit-triggered reseed instead of jumping back to stop 0 on every keystroke.

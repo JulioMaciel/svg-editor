@@ -1963,6 +1963,7 @@ func _on_gradient_panel_reverse_requested() -> void:
 	var stops := _clone_gradient_stops(_gradient_edit.seed_stops())
 	for s in stops:
 		s.offset = 1.0 - s.offset
+	_sort_gradient_stops(stops)  # flipping every offset also flips ascending order -- see helper doc
 	_gradient_edit.commit(_gradient_edit.seed_kind(), stops)
 
 
@@ -1974,6 +1975,7 @@ func _on_gradient_panel_stop_add_requested(at_t: float) -> void:
 	var color: Color = f.gradient.to_gradient().sample(t)
 	var stops := _clone_gradient_stops(_gradient_edit.seed_stops())
 	stops.append(FaceGradient.Stop.new(t, color))
+	_sort_gradient_stops(stops)  # a mid-bar click lands `t` between two existing stops -- see helper doc
 	_gradient_edit.commit(_gradient_edit.seed_kind(), stops)
 
 
@@ -2028,14 +2030,36 @@ func _on_gradient_panel_offset_previewed(idx: int, t: float) -> void:
 	_gradient_panel.refresh_bar(stops)
 
 
+## Re-sorts before landing the commit -- dragging a stop's marker past a neighbor's on the bar
+## must not leave the Stops list's row order (still the pre-drag array order) out of sync with the
+## bar's actual left-to-right marker order (the bug this fixes: the list kept showing the dragged
+## stop at its old row position even though its marker had visibly moved past another one). Tracks
+## the dragged Stop object through the sort and re-selects its new index BEFORE commit() triggers
+## the reseed chain (set_gradient -> _rebuild_stops_list, synchronous), so the right row still shows
+## highlighted afterward instead of whichever stop happens to now sit at the old numeric index.
 func _on_gradient_panel_offset_committed(idx: int, t: float) -> void:
 	if _gradient_panel_face_id == -1 or not _gradient_panel_change_open:
 		return
 	var stops := _clone_gradient_stops(_gradient_edit.seed_stops())
+	var dragged: FaceGradient.Stop = null
 	if idx >= 0 and idx < stops.size():
 		stops[idx].offset = t
+		dragged = stops[idx]
+	_sort_gradient_stops(stops)
+	if dragged != null:
+		_gradient_panel.select_stop(stops.find(dragged))
 	_gradient_edit.commit(_gradient_edit.seed_kind(), stops)
 	_gradient_panel_change_open = false
+
+
+## Keeps `stops` in the same offset-ascending order FaceGradient.add_stop/set_stop already enforce
+## as their own class invariant (_sort_stops) -- GradientEditSession._apply() writes whatever it's
+## given verbatim, with no sort of its own, so any handler whose edit can change stops' relative
+## offset order (drag, add-mid-bar, reverse) must re-sort here before commit, or the Stops list's
+## row order (array order) silently falls out of sync with the bar's actual left-to-right marker
+## order (offset order) -- see DEVLOG 2026-08-06.
+func _sort_gradient_stops(stops: Array[FaceGradient.Stop]) -> void:
+	stops.sort_custom(func(a: FaceGradient.Stop, b: FaceGradient.Stop) -> bool: return a.offset < b.offset)
 
 
 func _on_gradient_panel_color_previewed(idx: int, c: Color) -> void:
