@@ -2,9 +2,9 @@ class_name LayersPanel
 extends VBoxContainer
 ## Named-layers dock: lists layers top-first as custom-drawn rows (eye + lock glyphs, active/hover
 ## highlight, double-click-to-rename, drag-to-reorder, hover-only per-row delete) plus a full-width
-## "Add Layer" row beneath the list. A layer with shapes on it shows a chevron; expanding it (state
-## kept in-memory only, like FileSystemPanel's folder tree) lists one child row per shape ("Shape 1",
-## "Shape 2", ... or a custom name).
+## "Add Layer" row beneath the list. A layer with shapes on it shows a chevron; expanding it lists
+## one child row per shape ("Shape 1", "Shape 2", ... or a custom name). Expand state and this
+## panel's own multi-select persist across sessions, per asset -- see set_asset_key/_persist_state.
 ##
 ## Left-click a layer row, shape row, or Group row to select it into this panel's own persistent
 ## multi-select (`_selected_shape_keys`/`_selected_group_ids`/`_selected_layer_ids`) — a plain click
@@ -119,8 +119,9 @@ var _ctx_row: _Row
 var _ctx_pos: Vector2
 var _shape_ctx_pos: Vector2  # context-menu counterpart of _ctx_pos, for the shape-row popup's Set/Edit Outline items
 var _doc: AssetDocument
-var _expanded: Dictionary = {}  # layer id -> true, in-memory only, not persisted
-var _group_expanded: Dictionary = {}  # group id -> true, in-memory only, not persisted
+var _asset_key := ""  # current asset's store key -- persistence bucket for the state below, see set_asset_key
+var _expanded: Dictionary = {}  # layer id -> true, persisted per asset_key (Settings.UI_LAYERS_PANEL_STATE)
+var _group_expanded: Dictionary = {}  # group id -> true, persisted per asset_key
 ## Layer/group ids force-expanded because a selection currently lands inside them -- tracked
 ## separately from `_expanded`/`_group_expanded` so that force only fires once per "selection enters
 ## this layer/group" transition, letting a user's own chevron collapse afterward stick even while
@@ -172,6 +173,49 @@ func _ready() -> void:
 	_shape_popup = PopupMenu.new()
 	_shape_popup.id_pressed.connect(_on_shape_popup_action)
 	add_child(_shape_popup)
+
+
+## Switches which asset's persisted UI state (expand + multi-select) this panel reads/writes --
+## call before refresh() whenever editor_shell adopts a different document. Loads `key`'s saved
+## state (empty/defaults if never saved). Does NOT itself call refresh() or emit
+## panel_selection_changed -- callers already refresh right after adopting a document; canvas edit
+## focus is synced from that refresh's selection state via the normal panel_selection_changed path,
+## triggered here directly since restoring a selection is otherwise a silent, signal-less mutation.
+func set_asset_key(key: String) -> void:
+	_asset_key = key
+	var all_state: Dictionary = Settings.get_dictionary(SettingsKeys.SECTION_UI, SettingsKeys.UI_LAYERS_PANEL_STATE, {})
+	var state: Dictionary = all_state.get(key, {})
+	_expanded = (state.get("expanded", {}) as Dictionary).duplicate()
+	_group_expanded = (state.get("group_expanded", {}) as Dictionary).duplicate()
+	_selected_shape_keys = (state.get("selected_shape_keys", {}) as Dictionary).duplicate(true)
+	_selected_group_ids = (state.get("selected_group_ids", {}) as Dictionary).duplicate(true)
+	_selected_layer_ids = (state.get("selected_layer_ids", {}) as Dictionary).duplicate()
+	_auto_expanded_layers.clear()
+	_auto_expanded_groups.clear()
+	_emit_panel_selection()
+
+
+## Re-keys this panel's persistence bucket without reloading -- used when the currently-open
+## asset itself is renamed/moved (its ids and in-memory UI state are unchanged, only its store key
+## is), so the state must move with it rather than being discarded and re-read from the new
+## (nonexistent) key.
+func rekey_asset(new_key: String) -> void:
+	_asset_key = new_key
+	_persist_state()
+
+
+func _persist_state() -> void:
+	if _asset_key.is_empty():
+		return
+	var all_state: Dictionary = Settings.get_dictionary(SettingsKeys.SECTION_UI, SettingsKeys.UI_LAYERS_PANEL_STATE, {})
+	all_state[_asset_key] = {
+		"expanded": _expanded.duplicate(),
+		"group_expanded": _group_expanded.duplicate(),
+		"selected_shape_keys": _selected_shape_keys.duplicate(true),
+		"selected_group_ids": _selected_group_ids.duplicate(true),
+		"selected_layer_ids": _selected_layer_ids.duplicate(),
+	}
+	Settings.set_dictionary(SettingsKeys.SECTION_UI, SettingsKeys.UI_LAYERS_PANEL_STATE, all_state)
 
 
 ## Rebuilds the list from `doc`. `active_id` (editor_shell's "new shapes go here" target layer) is
@@ -449,6 +493,7 @@ func _on_layer_row_selected(layer_id: int) -> void:
 	else:
 		_select_layer_children(layer_id, shapes)
 	_emit_panel_selection()
+	_persist_state()
 	_deferred_refresh()
 
 
@@ -467,6 +512,7 @@ func _on_layer_row_multi_toggle(layer_id: int) -> void:
 	else:
 		_select_layer_children(layer_id, shapes)
 	_emit_panel_selection()
+	_persist_state()
 	_deferred_refresh()
 
 
@@ -503,6 +549,7 @@ func _on_shape_row_selected(layer_id: int, kind: int, seed_id: int) -> void:
 	_selected_shape_keys[_shape_key(layer_id, kind, seed_id)] = {"layer_id": layer_id, "kind": kind, "seed_id": seed_id}
 	shape_select_requested.emit(layer_id, kind, seed_id)
 	_emit_panel_selection()
+	_persist_state()
 	_deferred_refresh()
 
 
@@ -513,6 +560,7 @@ func _on_shape_multi_toggle(layer_id: int, kind: int, seed_id: int) -> void:
 	else:
 		_selected_shape_keys[key] = {"layer_id": layer_id, "kind": kind, "seed_id": seed_id}
 	_emit_panel_selection()
+	_persist_state()
 	_deferred_refresh()
 
 
@@ -524,6 +572,7 @@ func _on_group_row_selected(layer_id: int, group_id: int, member_seeds: Array[Di
 	_selected_group_ids[group_id] = {"layer_id": layer_id, "seed_ids": member_seeds}
 	group_select_requested.emit(layer_id, member_seeds)
 	_emit_panel_selection()
+	_persist_state()
 	_deferred_refresh()
 
 
@@ -533,6 +582,7 @@ func _on_group_multi_toggle(layer_id: int, group_id: int, member_seeds: Array[Di
 	else:
 		_selected_group_ids[group_id] = {"layer_id": layer_id, "seed_ids": member_seeds}
 	_emit_panel_selection()
+	_persist_state()
 	_deferred_refresh()
 
 
@@ -551,6 +601,7 @@ func _on_shape_context(layer_id: int, kind: int, seed_id: int, screen_pos: Vecto
 		_selected_layer_ids.clear()
 		_selected_shape_keys[key] = {"layer_id": layer_id, "kind": kind, "seed_id": seed_id}
 		_emit_panel_selection()
+		_persist_state()
 		refresh(_doc, _active_id, _last_sel_faces, _last_sel_edges, _last_sel_verts)
 	if _selected_shape_keys.size() == 1:
 		_shape_ctx_pos = screen_pos
@@ -603,6 +654,7 @@ func _clear_panel_selection() -> void:
 	_selected_group_ids.clear()
 	_selected_layer_ids.clear()
 	_emit_panel_selection()
+	_persist_state()
 	refresh(_doc, _active_id, _last_sel_faces, _last_sel_edges, _last_sel_verts)
 
 
@@ -659,6 +711,7 @@ func _toggle_expanded(layer_id: int) -> void:
 		_expanded.erase(layer_id)
 	else:
 		_expanded[layer_id] = true
+	_persist_state()
 	refresh(_doc, _active_id, _last_sel_faces, _last_sel_edges, _last_sel_verts)
 
 
@@ -667,6 +720,7 @@ func _toggle_group_expanded(group_id: int) -> void:
 		_group_expanded.erase(group_id)
 	else:
 		_group_expanded[group_id] = true
+	_persist_state()
 	refresh(_doc, _active_id, _last_sel_faces, _last_sel_edges, _last_sel_verts)
 
 

@@ -5,6 +5,48 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-06 (7) — Layers panel expand/select state persists across sessions, per asset
+
+User wanted the Layers panel's chevron expand state and row selection to survive an app restart,
+instead of always reopening fully collapsed with nothing selected.
+
+`_expanded`/`_group_expanded`/`_selected_shape_keys`/`_selected_group_ids`/`_selected_layer_ids`
+were all in-memory-only fields on `LayersPanel`. Since their keys (layer/shape/group ids) are only
+meaningful within one document, persistence had to be keyed per asset store key, not a single
+global blob -- added `SettingsKeys.UI_LAYERS_PANEL_STATE` (one `Dictionary`: asset key -> `
+{expanded, group_expanded, selected_shape_keys, selected_group_ids, selected_layer_ids}`, using the
+existing `Settings.get_dictionary`/`set_dictionary` pair).
+
+`LayersPanel.set_asset_key(key)` loads that bucket (empty/defaults if never saved) and re-emits
+`panel_selection_changed` so `CanvasView.set_edit_focus` restores immediately too, not just the
+row highlight -- `editor_shell._adopt_document` calls it right after `_current_key = key`, before
+`_refresh_for_document()` builds the rows, so `refresh()` already sees the restored state on its
+very first call for the newly-adopted document. Every mutating handler (both chevron toggles,
+every layer/shape/Group select-and-multi-toggle path, and the reselect-on-right-click branch in
+`_on_shape_context`) now also calls a new `_persist_state()` right after mutating, writing straight
+through to `Settings` immediately -- no debounce, same as `ColorBar`'s recent-colors history.
+
+Renaming/moving the *currently open* asset (`editor_shell._on_fs_rename`) needed a separate path:
+the in-memory state is still correct for the same document, only its store key changed, so calling
+`set_asset_key(new_key)` there would've wrongly reloaded an empty bucket. Added
+`LayersPanel.rekey_asset(new_key)` instead -- just repoints `_asset_key` and persists the
+already-correct live state under the new key.
+
+Known accepted gap: renaming/deleting a *different*, not-currently-open asset doesn't remap or
+prune its `UI_LAYERS_PANEL_STATE` entry -- it just becomes an orphaned, harmless bucket under the
+old key (never matched again). Not worth extra plumbing to prevent a purely cosmetic settings-file
+growth concern.
+
+New tests in `tests/unit/layers_panel_test.gd`: `test_set_asset_key_defaults_to_empty_state_for_
+unknown_key`, `test_chevron_expand_persists_across_panel_instances`,
+`test_shape_selection_persists_and_reemits_on_load`, `test_rekey_asset_moves_state_without_
+reloading` -- each builds one `LayersPanel` instance, mutates + persists, then builds a *second*
+fresh instance pointed at the same asset key to prove the state survived independently of the
+first instance's own fields. See CLAUDE.md Standing decisions "Layers panel UI state persists per
+asset".
+
+---
+
 ## 2026-08-06 (6) — Narrow Roughness slider range to 0-0.5, finer step
 
 `_roughness`'s range was 0.0-2.0 step 0.05 (40 steps) -- most of that range produced unusably

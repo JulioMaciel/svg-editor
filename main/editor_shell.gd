@@ -977,6 +977,7 @@ func _adopt_document(doc: AssetDocument, key: String) -> void:
 	_selection.clear()
 	_current_key = key
 	_doc_saver.dirty = false
+	_layers.set_asset_key(key)
 	_refresh_for_document()
 	_refresh_filesystem()
 
@@ -2728,11 +2729,13 @@ func _on_fs_rename(path: String, new_name: String) -> void:
 		_current_key = new_key
 		_doc.name = new_key.get_file()
 		Settings.set_string(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_LAST_DOCUMENT, new_key)
+		_layers.rekey_asset(new_key)
 		_update_title()
 	elif _current_key.begins_with(path + "/"):
 		# a folder containing the active asset was renamed — its key's prefix moved too
 		_current_key = new_key + _current_key.substr(path.length())
 		Settings.set_string(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_LAST_DOCUMENT, _current_key)
+		_layers.rekey_asset(_current_key)
 	_mark_dirty()  # store keys changed — persist, and re-export under the new name(s)
 	DebugLog.line("[fs] renamed %s -> %s" % [path, new_key])
 	_refresh_filesystem()

@@ -1710,3 +1710,88 @@ func test_shape_row_middle_click_on_face_does_not_emit_shape_whole_edit_requeste
 	face_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
 	face_row._gui_input(_middle_click(Vector2(face_row._name_x() + 5.0, 13.0)))
 	assert_eq(got, [])
+
+
+## --- Cross-session persistence (set_asset_key/rekey_asset/_persist_state) ---------------------
+## Settings is isolated to a throwaway temp config per test (node_test_case -> settings_test_case),
+## so these round-trip through the real ConfigFile read/write path without touching user://settings.cfg.
+
+func test_set_asset_key_defaults_to_empty_state_for_unknown_key() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	panel.set_asset_key("never/seen")
+	assert_empty(panel._expanded)
+	assert_empty(panel._selected_shape_keys)
+
+
+func test_chevron_expand_persists_across_panel_instances() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED, Color.BLACK, 2)
+	panel.set_asset_key("assets/thing")
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	assert_eq(panel._list.get_child_count(), 2)  # expanded
+
+	var panel2 := LayersPanel.new()
+	_mount(panel2)
+	panel2.set_asset_key("assets/thing")  # a fresh instance, same asset key -- simulates reopening after restart
+	panel2.refresh(doc, id)
+	assert_eq(panel2._list.get_child_count(), 2)
+
+
+func test_shape_selection_persists_and_reemits_on_load() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED, Color.BLACK, 2)
+	panel.set_asset_key("assets/thing")
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
+	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	shape_row._gui_input(_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
+	await _await_frames(1)
+
+	var panel2 := LayersPanel.new()
+	_mount(panel2)
+	var got: Array = []
+	panel2.panel_selection_changed.connect(func(shapes: Array) -> void: got.append(shapes))
+	panel2.set_asset_key("assets/thing")  # loading state re-emits the restored selection immediately
+	assert_eq(got.size(), 1)
+	assert_eq(got[0].size(), 1)
+	assert_eq(int(got[0][0]["kind"]), SelectionModel.Kind.FACE)
+	assert_eq(int(got[0][0]["seed_id"]), fid)
+	panel2.refresh(doc, id)
+	var restored_row: LayersPanel._ShapeRow = panel2._list.get_child(1)
+	assert_true(restored_row._is_active)
+
+
+func test_rekey_asset_moves_state_without_reloading() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED, Color.BLACK, 2)
+	panel.set_asset_key("old/key")
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	panel.rekey_asset("new/key")  # e.g. the asset was renamed via the FileSystem dock
+
+	var panel2 := LayersPanel.new()
+	_mount(panel2)
+	panel2.set_asset_key("new/key")
+	panel2.refresh(doc, id)
+	assert_eq(panel2._list.get_child_count(), 2)  # expand state followed the rename, not left behind under the old key
