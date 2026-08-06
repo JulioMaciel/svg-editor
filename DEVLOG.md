@@ -24,9 +24,10 @@ Also widened `ColorEditPopup` (the outline/segment editor) to fit its content wi
 scrollbar: `_popup_sized` now reads `_box.get_combined_minimum_size().y` (the content root, now a
 held field) instead of a flat `Vector2i(320, 720)` — comes out different per mode since Godot
 containers skip hidden children for minimum-size purposes, still clamped to screen height as a
-fallback. Gave the popup a simple 1px border (`ThemeProvider.COLOR_PANEL_TOP_HIGHLIGHT`, matching
-the subtle top-highlight idiom `PanelContainer`'s own stylebox already uses) via a per-instance
-`add_theme_stylebox_override` — the shared `PopupPanel` theme stylebox stays borderless for every
+fallback. Gave the popup a simple 1px border (`ThemeProvider.COLOR_ISLAND_BORDER` — the same
+border color `make_floating_panel_style()` uses for the floating tool islands, picked after
+`COLOR_PANEL_TOP_HIGHLIGHT`'s 8% white proved too subtle to read as a border at 1px) via a
+per-instance `add_theme_stylebox_override` — the shared `PopupPanel` theme stylebox stays borderless for every
 other popup.
 
 ---

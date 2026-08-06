@@ -90,7 +90,7 @@ func _ready() -> void:
 	# Solid opaque background comes from ThemeProvider.make_theme()'s shared PopupPanel stylebox,
 	# plus a simple border on top of it, just for this popup (the shared style has none).
 	var panel_style := ThemeProvider.make_theme().get_stylebox("panel", "PopupPanel").duplicate() as StyleBoxFlat
-	panel_style.border_color = ThemeProvider.COLOR_PANEL_TOP_HIGHLIGHT
+	panel_style.border_color = ThemeProvider.COLOR_ISLAND_BORDER
 	panel_style.set_border_width_all(1)
 	add_theme_stylebox_override("panel", panel_style)
 
