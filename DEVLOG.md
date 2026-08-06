@@ -5,6 +5,28 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-06 (2) — Fix: outline strokes ignored layer/shape z-order, drew over everything
+
+Bug report: outlines painted over shapes/layers that should have been in front of them.
+Root cause: `CanvasView._draw()` called `_draw_faces()` (every face, every layer) then
+`_draw_edges()` (every edge, every layer) as two fully separate passes — z-order was only honored
+*within* whichever pass was currently running, never *between* them, so literally any edge in the
+document, however far back, painted over literally any face, however far front.
+
+Merged both into one `_draw_faces_and_edges()`, looping layers once: per layer, walk faces in
+z-order, drawing each one's fill then immediately its own boundary edges before moving to the next
+face (so front faces correctly cover back shapes' outlines, cross-shape); standalone lines in that
+layer draw last (same relative spot the old flat pass gave every edge, just now scoped to the
+layer instead of the whole document, so a line at least stays behind the *next* layer, cross-layer).
+Extracted the actual per-edge draw (ribbon/sketchy/curved/straight, hover/selection/off-grid tint)
+into `_draw_one_edge(e, eid, layer_opacity)`, called from both the boundary-edge and standalone-line
+sites instead of duplicating it. Standalone-line-vs-same-layer-face ordering is still unfixed
+(FaceStore/EdgeStore z-order arrays aren't cross-kind comparable — see CLAUDE.md "Cross-kind drag is
+rejected outright"); everything else (layer vs. layer, shape vs. shape within a layer) now paints in
+the order the Layers panel implies. See CLAUDE.md "Outline/face paint order follows z-order".
+
+---
+
 ## 2026-08-06 — Outline swatch now opens the editor; visibility gets its own angular-eye button
 
 Split the shape row's outline swatch (added 2026-08-05 (6)) into two controls. The swatch alone

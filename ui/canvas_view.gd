@@ -1103,8 +1103,7 @@ func _draw() -> void:
 	_draw_decimal_grid()
 	_draw_reference_image()
 	_draw_tiling_ghosts()
-	_draw_faces()
-	_draw_edges()
+	_draw_faces_and_edges()
 	_draw_vertices()
 	_draw_curve_handles()
 	_draw_gradient_handles()
@@ -1287,10 +1286,23 @@ func _ghost(c: Color) -> Color:
 	return Color(c.r, c.g, c.b, c.a * TILING_GHOST_ALPHA)
 
 
-func _draw_faces() -> void:
+## Per layer (in the doc's own front-to-back... er, back-to-front paint order): draws every face's
+## fill immediately followed by that face's own boundary-edge strokes, in FaceStore's z-order --
+## NOT two flat whole-document passes (the old "_draw_faces() then _draw_edges()", which made every
+## edge in the document paint over every face regardless of layer or shape z-order, since the edges
+## pass ran globally after the faces pass had already finished). Then draws whatever edges in the
+## layer are standalone lines (not any face's boundary -- collected as `covered` is built), same
+## "after this layer's faces" relative placement the old flat pass gave every edge, just now scoped
+## per layer instead of globally, so a line at least stays behind the NEXT layer's faces. A face's
+## boundary-vs-a-different-shape's-boundary relative order, and a standalone line vs. a same-layer
+## face's relative order, are unaffected -- FaceStore/EdgeStore keep independent z-order arrays with
+## no cross-kind comparison, see CLAUDE.md "Per-shape z-order" / "Cross-kind drag is rejected outright".
+func _draw_faces_and_edges() -> void:
 	for layer_id in _doc.layers.order():
 		if not _doc.layers.is_visible(layer_id):
 			continue
+		var layer_opacity := _doc.layers.get_opacity(layer_id)
+		var covered: Dictionary[int, bool] = {}
 		for fid in _doc.faces.ids_in_layer(layer_id):
 			var f := _doc.faces.get_face(fid)
 			if f.hidden:
@@ -1299,7 +1311,7 @@ func _draw_faces() -> void:
 			if pts.size() < 3:
 				continue
 			var dim := MIRROR_SLAVE_DIM if view_is_slave(SelectionModel.Kind.FACE, fid) else 1.0
-			dim *= _doc.layers.get_opacity(layer_id)
+			dim *= layer_opacity
 			_draw_face_fill(f, pts, fid, dim)
 			if (_hover_kind == SelectionModel.Kind.FACE and _hover_id == fid) or _hover_preview_f.has(fid):
 				draw_colored_polygon(pts, ThemeProvider.COLOR_FACE_HOVER)
@@ -1310,6 +1322,19 @@ func _draw_faces() -> void:
 				var closed: PackedVector2Array = pts.duplicate()
 				closed.append(pts[0])
 				draw_polyline(closed, ThemeProvider.COLOR_FACE_SELECTED_OUTLINE, 2.0)
+			if edges_visible():
+				for eid in TopologyOps.boundary_edge_ids(_doc, fid):
+					covered[eid] = true
+					var e := _doc.edges.get_edge(eid)
+					if e != null:
+						_draw_one_edge(e, eid, layer_opacity)
+		if edges_visible():
+			for eid in _doc.edges.ids_in_layer(layer_id):
+				if covered.has(eid):
+					continue
+				var e := _doc.edges.get_edge(eid)
+				if e != null:
+					_draw_one_edge(e, eid, layer_opacity)
 
 
 ## The face's gradient pattern (if `f.gradient` is set); else, if `f.pattern_recipe` is linked, the
@@ -1366,48 +1391,44 @@ func _gradient_uvs(pts: PackedVector2Array, fg: FaceGradient) -> PackedVector2Ar
 	return uvs
 
 
-func _draw_edges() -> void:
-	if not edges_visible():
+## One edge's stroke -- extracted from the old flat `_draw_edges()` pass so `_draw_faces_and_edges()`
+## can call it right after a face's own fill (its boundary edges) or after a layer's faces (its
+## standalone lines), instead of a separate whole-document pass. `layer_opacity` is passed in rather
+## than re-read, since the caller already has it from its own per-layer loop.
+func _draw_one_edge(e: EdgeData, eid: int, layer_opacity: float) -> void:
+	if e.hidden or e.outline_hidden:
 		return
-	for layer_id in _doc.layers.order():
-		if not _doc.layers.is_visible(layer_id):
-			continue
-		var layer_opacity := _doc.layers.get_opacity(layer_id)
-		for eid in _doc.edges.ids_in_layer(layer_id):
-			var e := _doc.edges.get_edge(eid)
-			if e.hidden or e.outline_hidden:
-				continue
-			var a := _world_screen(_doc.vertices.get_pos(e.a))
-			var b := _world_screen(_doc.vertices.get_pos(e.b))
-			var selected := _selection != null and _selection.has(SelectionModel.Kind.EDGE, eid)
-			var hovered := (_hover_kind == SelectionModel.Kind.EDGE and _hover_id == eid) or _hover_preview_e.has(eid)
-			# Hover (when not selected) recolors vivid and goes markedly thicker than anything else —
-			# a bold, unmistakable selection preview. Selection keeps its own (orange) treatment.
-			var color := e.stroke
-			color = Color(color.r, color.g, color.b, color.a * layer_opacity)
-			if view_is_slave(SelectionModel.Kind.EDGE, eid):
-				color = Color(color.r, color.g, color.b, color.a * MIRROR_SLAVE_DIM)
-			if TopologyOps.edge_is_off_grid(_doc, eid) and not _pref_decimal_grid:
-				color = ThemeProvider.COLOR_EDGE_READONLY
-			var width := maxf(1.0, e.width * _base_cell_px * _zoom)
-			if selected:
-				color = ThemeProvider.COLOR_EDGE_SELECTED
-				width = maxf(width + 1.0, 3.0)
-			elif hovered and e.stroke.a > 0.0 and e.width > 0.0:
-				# A shape with no real outline (transparent/zero-width, the default since the
-				# outline redesign) must stay looking outline-less on hover too -- a hover preview
-				# that fabricates a thick stroke here would contradict the Layers panel's own "no
-				# outline" swatch for the exact same shape.
-				color = ThemeProvider.COLOR_EDGE_HOVER
-				width = maxf(width + 1.0, HOVER_EDGE_WIDTH)
-			if _edge_needs_ribbon(e):
-				_draw_ribbon_edge(e, eid, a, b, color, width)
-			elif e.is_sketchy():
-				_draw_sketchy_edge(e, eid, a, b, color, width)
-			elif e.is_curved():
-				draw_polyline(_curve_screen_points(e, a.distance_to(b)), color, width)
-			else:
-				draw_line(a, b, color, width)
+	var a := _world_screen(_doc.vertices.get_pos(e.a))
+	var b := _world_screen(_doc.vertices.get_pos(e.b))
+	var selected := _selection != null and _selection.has(SelectionModel.Kind.EDGE, eid)
+	var hovered := (_hover_kind == SelectionModel.Kind.EDGE and _hover_id == eid) or _hover_preview_e.has(eid)
+	# Hover (when not selected) recolors vivid and goes markedly thicker than anything else —
+	# a bold, unmistakable selection preview. Selection keeps its own (orange) treatment.
+	var color := e.stroke
+	color = Color(color.r, color.g, color.b, color.a * layer_opacity)
+	if view_is_slave(SelectionModel.Kind.EDGE, eid):
+		color = Color(color.r, color.g, color.b, color.a * MIRROR_SLAVE_DIM)
+	if TopologyOps.edge_is_off_grid(_doc, eid) and not _pref_decimal_grid:
+		color = ThemeProvider.COLOR_EDGE_READONLY
+	var width := maxf(1.0, e.width * _base_cell_px * _zoom)
+	if selected:
+		color = ThemeProvider.COLOR_EDGE_SELECTED
+		width = maxf(width + 1.0, 3.0)
+	elif hovered and e.stroke.a > 0.0 and e.width > 0.0:
+		# A shape with no real outline (transparent/zero-width, the default since the
+		# outline redesign) must stay looking outline-less on hover too -- a hover preview
+		# that fabricates a thick stroke here would contradict the Layers panel's own "no
+		# outline" swatch for the exact same shape.
+		color = ThemeProvider.COLOR_EDGE_HOVER
+		width = maxf(width + 1.0, HOVER_EDGE_WIDTH)
+	if _edge_needs_ribbon(e):
+		_draw_ribbon_edge(e, eid, a, b, color, width)
+	elif e.is_sketchy():
+		_draw_sketchy_edge(e, eid, a, b, color, width)
+	elif e.is_curved():
+		draw_polyline(_curve_screen_points(e, a.distance_to(b)), color, width)
+	else:
+		draw_line(a, b, color, width)
 
 
 func _draw_vertices() -> void:
