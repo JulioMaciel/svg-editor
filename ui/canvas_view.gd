@@ -1290,13 +1290,18 @@ func _ghost(c: Color) -> Color:
 ## fill immediately followed by that face's own boundary-edge strokes, in FaceStore's z-order --
 ## NOT two flat whole-document passes (the old "_draw_faces() then _draw_edges()", which made every
 ## edge in the document paint over every face regardless of layer or shape z-order, since the edges
-## pass ran globally after the faces pass had already finished). Then draws whatever edges in the
-## layer are standalone lines (not any face's boundary -- collected as `covered` is built), same
-## "after this layer's faces" relative placement the old flat pass gave every edge, just now scoped
-## per layer instead of globally, so a line at least stays behind the NEXT layer's faces. A face's
-## boundary-vs-a-different-shape's-boundary relative order, and a standalone line vs. a same-layer
-## face's relative order, are unaffected -- FaceStore/EdgeStore keep independent z-order arrays with
-## no cross-kind comparison, see CLAUDE.md "Per-shape z-order" / "Cross-kind drag is rejected outright".
+## pass ran globally after the faces pass had already finished). `covered` tracks every boundary
+## edge id drawn so far for TWO reasons: (1) two adjacent faces can share the literal same boundary
+## edge id (`find_between` dedup, see CLAUDE.md "Universal copy & paste") -- without the skip, that
+## shared edge draws once per owning face, double-blending its color/width at every point two
+## shapes touch, worst at a corner where several shared edges meet; (2) it's also how the trailing
+## standalone-lines pass below knows which edges in the layer are NOT any face's boundary. Standalone
+## lines draw last, same "after this layer's faces" relative placement the old flat pass gave every
+## edge, just now scoped per layer instead of globally, so a line at least stays behind the NEXT
+## layer's faces. A face's boundary-vs-a-different-shape's-boundary relative order, and a standalone
+## line vs. a same-layer face's relative order, are unaffected -- FaceStore/EdgeStore keep
+## independent z-order arrays with no cross-kind comparison, see CLAUDE.md "Per-shape z-order" /
+## "Cross-kind drag is rejected outright".
 func _draw_faces_and_edges() -> void:
 	for layer_id in _doc.layers.order():
 		if not _doc.layers.is_visible(layer_id):
@@ -1324,6 +1329,8 @@ func _draw_faces_and_edges() -> void:
 				draw_polyline(closed, ThemeProvider.COLOR_FACE_SELECTED_OUTLINE, 2.0)
 			if edges_visible():
 				for eid in TopologyOps.boundary_edge_ids(_doc, fid):
+					if covered.has(eid):
+						continue  # two adjacent faces can share the same boundary edge id (find_between dedup) -- draw it once
 					covered[eid] = true
 					var e := _doc.edges.get_edge(eid)
 					if e != null:
