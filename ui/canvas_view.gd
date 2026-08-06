@@ -1418,14 +1418,16 @@ func _draw_one_edge(e: EdgeData, eid: int, layer_opacity: float) -> void:
 	if TopologyOps.edge_is_off_grid(_doc, eid) and not _pref_decimal_grid:
 		color = ThemeProvider.COLOR_EDGE_READONLY
 	var width := maxf(1.0, e.width * _base_cell_px * _zoom)
-	if selected:
+	# A shape with no real outline (transparent/zero-width, the default since the outline
+	# redesign) must stay looking outline-less on selection AND hover -- fabricating a thick
+	# stroke here would contradict the Layers panel's own "no outline" swatch for the exact
+	# same shape (the boundary-selection overlay drawn around the whole face already gives
+	# selection its own, width-independent indicator -- see _draw_faces_and_edges).
+	var has_real_outline := e.stroke.a > 0.0 and e.width > 0.0
+	if selected and has_real_outline:
 		color = ThemeProvider.COLOR_EDGE_SELECTED
 		width = maxf(width + 1.0, 3.0)
-	elif hovered and e.stroke.a > 0.0 and e.width > 0.0:
-		# A shape with no real outline (transparent/zero-width, the default since the
-		# outline redesign) must stay looking outline-less on hover too -- a hover preview
-		# that fabricates a thick stroke here would contradict the Layers panel's own "no
-		# outline" swatch for the exact same shape.
+	elif hovered and has_real_outline:
 		color = ThemeProvider.COLOR_EDGE_HOVER
 		width = maxf(width + 1.0, HOVER_EDGE_WIDTH)
 	if _edge_needs_ribbon(e):

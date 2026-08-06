@@ -5,6 +5,25 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-06 (4) — Fix: selecting a no-outline shape fabricated a huge opaque stroke
+
+Bug report (with a repro asset, `pawn_flat`'s "Shape 2", boundary edges stored as `stroke:
+ffffff00` -- alpha 0, i.e. deliberately no visible outline, `width: 1.0` -- one full grid cell,
+a leftover value from before the outline redesign's pixel->grid-cell reinterpretation): selecting
+the shape painted its boundary as a solid opaque orange band roughly a cell thick, while hovering
+the same shape correctly stayed outline-less.
+
+Root cause: `_draw_one_edge`'s `hovered` branch already guarded against this exact case
+(`e.stroke.a > 0.0 and e.width > 0.0` -- "a shape with no real outline must stay looking
+outline-less on hover too"), added when hover was fixed for the same reason, but the `selected`
+branch never got the matching guard -- it unconditionally recolored+widened the edge using its
+raw `width` field regardless of whether that stroke was ever meant to be visible. Added the same
+`has_real_outline` guard to `selected`. A selected no-outline shape still shows *something* --
+the face's own fixed-width (2px) selection-outline overlay, drawn regardless of the boundary
+edges' own stroke, same as it always was.
+
+---
+
 ## 2026-08-06 (3) — Fix: 2026-08-06 (2)'s z-order fix double-drew shared boundary edges
 
 Regression from the same-day z-order fix below: its face loop iterated `TopologyOps
