@@ -1,5 +1,5 @@
 extends "res://tests/framework/node_test_case.gd"
-## LineTool: click-chain creation of an open polyline (no face), linking the active outline style;
+## LineTool: click-chain creation of an open polyline (no face), fixed black/thin default;
 ## right-click undoes a point, Esc abandons, Enter/click-on-last-point/deactivate commits.
 
 
@@ -17,8 +17,6 @@ func _setup() -> Dictionary:
 	ctx.canvas = canvas
 	ctx.history = History.new()
 	ctx.active_layer = doc.layers.order()[0]
-	ctx.stroke_color = Color.WHITE
-	ctx.width = 2
 	return {"canvas": canvas, "doc": doc, "ctx": ctx, "line": LineTool.new(ctx)}
 
 
@@ -142,22 +140,16 @@ func test_finish_keeps_new_line_in_scope_when_another_shape_focused() -> void:
 			assert_true(canvas.is_in_edit_scope(SelectionModel.Kind.VERTEX, id))  # the new line's own vertex
 
 
-## New lines always start solid black, 1px, unlinked -- the tool's own fixed default, regardless of
-## whatever the shared paint color / active outline style currently is (per-segment/whole-line
+## New lines always start solid black, thin -- the tool's own fixed default (per-segment/whole-line
 ## styling happens afterward via middle-click/shift+click, not at draw time).
-func test_finish_uses_fixed_black_1px_default_regardless_of_ctx() -> void:
+func test_finish_uses_fixed_black_thin_default() -> void:
 	var s := _setup()
 	var line: LineTool = s["line"]
 	var doc: AssetDocument = s["doc"]
-	var ctx: ToolContext = s["ctx"]
-	ctx.outline_style = 7
-	ctx.stroke_color = Color.GREEN
-	ctx.width = 5
 	line.on_pressed(Vector2i(0, 0), false)
 	line.on_pressed(Vector2i(1, 0), false)
 	line.confirm()
 	for eid in doc.edges.ids():
 		var e := doc.edges.get_edge(eid)
-		assert_eq(e.style, -1)
 		assert_eq(e.stroke, Color.BLACK)
-		assert_eq(e.width, 1)
+		assert_eq(e.width, 0.1)

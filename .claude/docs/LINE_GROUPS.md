@@ -9,13 +9,16 @@ decisions section).
 Three additions on top of the pre-existing Line tool (`LineTool`, click-chain open polylines — see
 Domain model / "Open lines" in `../../CLAUDE.md`, unchanged by this feature):
 
-1. **Fixed default style.** A brand-new line always starts solid black, 1px, unlinked — its own
-   fixed constant, independent of whatever color/outline-style is currently active elsewhere (was:
-   inherited `ctx.stroke_color`/`ctx.width`/`ctx.outline_style`, shared with every other tool).
-2. **Per-segment raw-stroke editing.** Middle-click a standalone line's edge (one that has no
-   linked `OutlineStyle`, i.e. `style == -1`) opens a full width/cap/join/dash/color editor scoped
-   to just that one edge — not a shared library style. Scoped to standalone lines only: a shape's
-   own unlinked boundary edge keeps the older color-only popup.
+1. **Fixed default style.** A brand-new line always starts solid black, thin — its own fixed
+   constant, independent of the shared paint color (was: inherited `ctx.stroke_color`/`ctx.width`/
+   `ctx.outline_style`, shared with every other tool — those `ToolContext` fields don't exist at
+   all anymore, see `OUTLINE_STYLES.md`'s "Outline redesign": no tool auto-links or inherits an
+   outline at creation time now, shapes included).
+2. **Per-segment raw-stroke editing.** Middle-click a standalone line's edge opens a full width/
+   cap/join/dash/color editor scoped to just that one edge. Scoped to standalone lines only: a
+   FACE's boundary edge instead opens the same editor scoped to the WHOLE shape's boundary at once
+   (generalized by the outline redesign, see `OUTLINE_STYLES.md`) — there's no more "unlinked"
+   distinction to check, `EdgeData` has no style-link field at all.
 3. **Whole-line raw-stroke editing.** Shift+left-click a standalone line edge edits every segment
    in its whole connected chain (the same click-chained polyline) at once, with the same editor.
    Shift+click on a face's boundary edge is unaffected — behaves like a plain click there.
@@ -52,11 +55,11 @@ layer pool.
 ## Segment / whole-line editing
 
 - `features/raw_stroke_edit_session.gd` (`RawStrokeEditSession`) — same snapshot/preview/commit/
-  cancel shape as `RecolorSession`/`OutlineApplySession`, but writes literal `EdgeData` fields
-  (`stroke, width, roughness, bowing, sketch_passes, dash_length, dash_gap, cap, join, line_count,
-  line_gap`) directly onto every target edge instead of resolving a `OutlineStyleLibrary` id — it
-  never touches `style` (stays `-1`, unlinked). One edge id (middle-click) or a whole chain's ids
-  (shift-click) both just go through `begin(edge_ids)`.
+  cancel shape as `RecolorSession`, writing literal `EdgeData` fields (`stroke, width, roughness,
+  bowing, sketch_passes, dash_length, dash_gap, cap, join, line_count, line_gap`) directly onto
+  every target edge — there's no style-library id to resolve instead, `EdgeData` never had one.
+  One edge id (middle-click), a whole chain's ids (shift-click), or a FACE's whole boundary (see
+  `OUTLINE_STYLES.md`'s "Outline redesign") all just go through `begin(edge_ids)`.
 - `ui/color_edit_popup.gd` gained a third mode, `edit_segment(...)` — same width/sketch/cap/join/
   dash/lines controls as `edit_outline(...)` (factored into a shared `_seed_style_controls` helper),
   minus the name field and "Delete style" button (a raw segment isn't a named library entry).
@@ -70,9 +73,11 @@ layer pool.
   `open_whole_line_editor(edge_ids, at)`, and accumulates the popup's per-field `*_previewed`
   signals into a local `_live` Dictionary re-sent to `RawStrokeEditSession.preview()` each tick
   (there's no persistent "style" object to mutate in place, unlike `OutlineStylesController`).
-- Wiring: `editor_shell._on_canvas_middle_clicked`'s `EDGE` branch gained a check — an unlinked
-  edge that `is_standalone_edge` opens the segment editor instead of the plain color-only
-  `RecolorSession` popup. `features/tool_controller.gd._on_pressed` gained a check ahead of its
+- Wiring: `editor_shell._on_canvas_middle_clicked`'s `EDGE` branch checks
+  `TopologyOps.face_owning_boundary_edge` first — a face-owned edge opens the whole-shape editor
+  (see `OUTLINE_STYLES.md`), everything else (`is_standalone_edge`) opens the segment editor; there
+  is no third "plain color popup" case left, every edge is one or the other.
+  `features/tool_controller.gd._on_pressed` gained a check ahead of its
   existing empty-space-deselect logic: an additive (shift) click hitting a standalone edge never
   reaches the active tool at all — it emits `line_whole_edit_requested(edge_ids)` instead (mirrors
   how middle-click is already a tool-independent gesture), which `editor_shell` routes to

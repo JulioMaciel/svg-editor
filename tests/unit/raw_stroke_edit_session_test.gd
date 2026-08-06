@@ -1,7 +1,7 @@
 extends "res://tests/framework/test_case.gd"
 ## RawStrokeEditSession: live-preview raw stroke field edits (color/width/cap/join/dash/lines) on
-## one or more standalone-line edges, never touching `style`. preview() mutates without history;
-## commit() lands one undo step (reverting to the original); cancel() restores with no history.
+## one or more edges. preview() mutates without history; commit() lands one undo step (reverting to
+## the original); cancel() restores with no history.
 
 
 func _make() -> Dictionary:
@@ -49,7 +49,6 @@ func test_preview_applies_without_history() -> void:
 	var e := doc.edges.get_edge(eid)
 	assert_eq(e.stroke, Color.GREEN)
 	assert_eq(e.width, 5)
-	assert_eq(e.style, -1)  # never links a OutlineStyle
 	assert_false(ctx.history.can_undo())
 
 

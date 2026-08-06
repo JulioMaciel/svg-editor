@@ -96,12 +96,18 @@ signal shape_delete_requested(kind: int, seed_id: int)
 ## vertices/edges/faces, or the sentinel `SELECT_ALL` below for the whole connected component
 ## ("Select Shape"/"Select Line"). The shell also switches the toolbar's Edit mode to match.
 signal shape_select_kind_requested(kind: int, seed_id: int, select_kind: int)
+## Right-click "Set Outline" on a single shape/line row -- opens the shell-owned SetOutlinePopup at
+## `at` to pick a template (see TopologyOps.apply_outline_style). Works on both FACE and EDGE kinds.
+signal shape_set_outline_requested(kind: int, seed_id: int, at: Vector2)
+## Right-click "Remove Outline" -- only offered when the row currently has one (TopologyOps
+## .shape_outline_info). Resets it via TopologyOps.clear_outline.
+signal shape_remove_outline_requested(kind: int, seed_id: int)
 
 const SELECT_ALL := -1  # shape_select_kind_requested's select_kind sentinel for "the whole shape/line"
 
 enum _MenuId { SELECT_ALL, DUPLICATE, COPY, MERGE_DOWN, MOVE_SELECTION, OPACITY, COLOR_TAG, CLEAR_TAG }
 enum _ShapePopupMode { GROUP_LINES, GROUP_ROW, DUPLICATE_SHAPE }
-enum _ShapeMenuId { DUPLICATE, DELETE, SELECT_VERTICES, SELECT_EDGES, SELECT_FACES, SELECT_SHAPE }
+enum _ShapeMenuId { DUPLICATE, DELETE, SELECT_VERTICES, SELECT_EDGES, SELECT_FACES, SELECT_SHAPE, SET_OUTLINE, REMOVE_OUTLINE, EDIT_OUTLINE }
 enum _GroupMenuId { DUPLICATE, UNGROUP }
 
 var _list := VBoxContainer.new()
@@ -110,6 +116,7 @@ var _ui_order: Array[int] = []  # top-first ids from the last refresh, cached fo
 var _popup: PopupMenu
 var _ctx_row: _Row
 var _ctx_pos: Vector2
+var _shape_ctx_pos: Vector2  # context-menu counterpart of _ctx_pos, for the shape-row popup's Set/Edit Outline items
 var _doc: AssetDocument
 var _expanded: Dictionary = {}  # layer id -> true, in-memory only, not persisted
 var _group_expanded: Dictionary = {}  # group id -> true, in-memory only, not persisted
@@ -544,6 +551,7 @@ func _on_shape_context(layer_id: int, kind: int, seed_id: int, screen_pos: Vecto
 		_emit_panel_selection()
 		refresh(_doc, _active_id, _last_sel_faces, _last_sel_edges, _last_sel_verts)
 	if _selected_shape_keys.size() == 1:
+		_shape_ctx_pos = screen_pos
 		_shape_popup_mode = _ShapePopupMode.DUPLICATE_SHAPE
 		_shape_popup.clear()
 		_shape_popup.add_item("Duplicate", _ShapeMenuId.DUPLICATE)
@@ -556,6 +564,12 @@ func _on_shape_context(layer_id: int, kind: int, seed_id: int, screen_pos: Vecto
 			_shape_popup.add_item("Select Shape", _ShapeMenuId.SELECT_SHAPE)
 		else:
 			_shape_popup.add_item("Select Line", _ShapeMenuId.SELECT_SHAPE)
+		_shape_popup.add_separator()
+		_shape_popup.add_item("Set Outline", _ShapeMenuId.SET_OUTLINE)
+		var edge_ids := TopologyOps.shape_outline_edge_ids(_doc, kind, seed_id)
+		if TopologyOps.shape_outline_info(_doc, edge_ids)["has_outline"]:
+			_shape_popup.add_item("Remove Outline", _ShapeMenuId.REMOVE_OUTLINE)
+			_shape_popup.add_item("Edit Outline", _ShapeMenuId.EDIT_OUTLINE)
 		_shape_popup.position = Vector2i(screen_pos)
 		_shape_popup.popup()
 		return
@@ -624,6 +638,12 @@ func _on_shape_popup_action(id: int) -> void:
 					shape_select_kind_requested.emit(int(d["kind"]), int(d["seed_id"]), SelectionModel.Kind.FACE)
 				_ShapeMenuId.SELECT_SHAPE:
 					shape_select_kind_requested.emit(int(d["kind"]), int(d["seed_id"]), SELECT_ALL)
+				_ShapeMenuId.SET_OUTLINE:
+					shape_set_outline_requested.emit(int(d["kind"]), int(d["seed_id"]), _shape_ctx_pos)
+				_ShapeMenuId.REMOVE_OUTLINE:
+					shape_remove_outline_requested.emit(int(d["kind"]), int(d["seed_id"]))
+				_ShapeMenuId.EDIT_OUTLINE:
+					shape_whole_edit_requested.emit(int(d["kind"]), int(d["seed_id"]), _shape_ctx_pos)
 
 
 func _on_shape_row_drop(dragged_layer_id: int, dragged_kind: int, dragged_seed_id: int, target_layer_id: int, target_kind: int, target_seed_id: int, before: bool) -> void:
@@ -947,7 +967,7 @@ class _ShapeRow extends PanelRow:
 	signal group_member_drop_requested(kind: int, seed_id: int)
 
 	const EYE_W := 16.0
-	const OUTLINE_W := 16.0  # outline-swatch toggle button, sits just left of the eye
+	const OUTLINE_W := 48.0  # outline-swatch toggle button, sits just left of the eye -- 3x EYE_W
 	const OUTLINE_GAP := 4.0
 	const NAME_X := 40.0
 	const _TREE_GUIDE_X0 := 12.0  # guide-line X for an indent-0 (top-level) row; a Group member's own indent shifts it right by exactly its indent, see _draw_tree_guide
@@ -960,7 +980,8 @@ class _ShapeRow extends PanelRow:
 	var _has_outline := false
 	var _outline_on := true
 	var _outline_color := Color.WHITE
-	var _outline_width := 1
+	var _outline_width := 1.0
+	var _outline_hovered := false
 	var _drag_marker := DROP_NONE
 	var _indent := 0.0
 	var _is_last := true
@@ -976,7 +997,7 @@ class _ShapeRow extends PanelRow:
 	## `outline_width` (see TopologyOps.shape_outline_info) drive the outline-swatch toggle button --
 	## `has_outline` false (no real stroke to show) leaves that whole column blank and inert.
 	func setup(p_layer_id: int, p_kind: int, p_seed_id: int, p_name: String, hidden: bool, selected: bool = false,
-			has_outline: bool = false, outline_hidden: bool = false, outline_color: Color = Color.WHITE, outline_width: int = 1) -> void:
+			has_outline: bool = false, outline_hidden: bool = false, outline_color: Color = Color.WHITE, outline_width: float = 1.0) -> void:
 		layer_id = p_layer_id
 		kind = p_kind
 		seed_id = p_seed_id
@@ -1036,8 +1057,23 @@ class _ShapeRow extends PanelRow:
 
 	func _on_mouse_exited() -> void:
 		_drag_marker = DROP_NONE
+		if _outline_hovered:
+			_outline_hovered = false
+			queue_redraw()
 		super()
 		hover_exited.emit()
+
+
+	## Tracks hover over just the outline-toggle button (a sub-rect of the row, not the whole-row
+	## hover PanelRow already tracks via mouse_entered/exited) so _draw_outline_toggle can swap to the
+	## eye glyph while the cursor is over it -- see _draw_outline_toggle.
+	func _gui_input(event: InputEvent) -> void:
+		if event is InputEventMouseMotion:
+			var over := _has_outline and _outline_rect().has_point(event.position)
+			if over != _outline_hovered:
+				_outline_hovered = over
+				queue_redraw()
+		super._gui_input(event)
 
 
 	func _notification(what: int) -> void:
@@ -1048,8 +1084,8 @@ class _ShapeRow extends PanelRow:
 
 	func _draw_content(mid_y: float) -> void:
 		_draw_tree_guide(mid_y)
-		_draw_outline_toggle(Vector2(_outline_x() + OUTLINE_W * 0.5, mid_y), 6.0)
-		_draw_eye(Vector2(_eye_x() + EYE_W * 0.5, mid_y), 6.0)
+		_draw_outline_toggle(Vector2(_outline_x() + OUTLINE_W * 0.5, mid_y), 18.0)
+		_draw_eye(Vector2(_eye_x() + EYE_W * 0.5, mid_y), 6.0, _visible_on)
 		if _drag_marker != DROP_NONE:
 			var y := 0.0 if _drag_marker == DROP_BEFORE else size.y - 2.0
 			draw_rect(Rect2(_name_x() - 4.0, y, size.x - _name_x(), 2.0), ThemeProvider.COLOR_ACCENT, true)
@@ -1071,10 +1107,12 @@ class _ShapeRow extends PanelRow:
 
 	## Same shape as _Row._draw_eye (copied, not shared -- these are separate nested classes; see
 	## the chevron-drawing precedent on _Row for why a same-file duplicate beats a shared helper here).
-	func _draw_eye(c: Vector2, r: float) -> void:
+	## `on` is passed explicitly (rather than read off `_visible_on` implicitly) so _draw_outline_toggle
+	## can reuse this same glyph for its own on/off state on hover.
+	func _draw_eye(c: Vector2, r: float, on: bool) -> void:
 		var t := ThemeProvider.COLOR_TEXT
-		var col := t if _visible_on else Color(t.r, t.g, t.b, 0.35)
-		if _visible_on:
+		var col := t if on else Color(t.r, t.g, t.b, 0.35)
+		if on:
 			var pts := PackedVector2Array()
 			for i in 17:
 				var ang := float(i) / 16.0 * TAU
@@ -1089,14 +1127,20 @@ class _ShapeRow extends PanelRow:
 	## real render" idiom as OutlinePanel's own style-row previews. Dims (not hides) when toggled off,
 	## same treatment _draw_eye gives its "off" state, so the button still shows what it WOULD look
 	## like if re-enabled. Blank -- no glyph, no hit target -- when the shape has no outline to toggle
-	## (see `_has_outline`, TopologyOps.shape_outline_info).
+	## (see `_has_outline`, TopologyOps.shape_outline_info). While hovered, swaps to the eye glyph
+	## instead of the color swatch -- the button's now wide enough (3x EYE_W) that its purpose ("this
+	## toggles visibility, like the real eye button") needs a clearer on-hover cue than just a color
+	## line would give.
 	func _draw_outline_toggle(c: Vector2, r: float) -> void:
 		if not _has_outline:
+			return
+		if _outline_hovered:
+			_draw_eye(c, r, _outline_on)
 			return
 		var col := _outline_color
 		if not _outline_on:
 			col = Color(col.r, col.g, col.b, col.a * 0.35)
-		draw_line(c + Vector2(-r, 0.0), c + Vector2(r, 0.0), col, clampf(float(_outline_width), 1.0, 3.0))
+		draw_line(c + Vector2(-r, 0.0), c + Vector2(r, 0.0), col, clampf(_outline_width * 6.0, 1.5, 10.0))
 
 
 	func _outline_rect() -> Rect2:

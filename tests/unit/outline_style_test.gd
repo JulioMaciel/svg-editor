@@ -16,7 +16,7 @@ func test_from_json_defaults_on_missing_fields() -> void:
 	var s := OutlineStyle.from_json({})
 	assert_eq(s.id, 0)
 	assert_eq(s.name, "")
-	assert_eq(s.width, 2)
+	assert_eq(s.width, 0.1)
 	assert_eq(s.roughness, 0.0)
 	assert_eq(s.bowing, 0.0)
 	assert_eq(s.sketch_passes, 1)

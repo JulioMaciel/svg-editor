@@ -218,6 +218,12 @@ func open(tile_period: int, px_per_cell: int, canvas_px: int, page_size: int, ta
 	var want := Vector2i(560, 640)
 	var room := get_tree().root.size
 	popup_centered(Vector2i(mini(want.x, room.x), mini(want.y, room.y)))
+	# Rebinding a key is a "keep it open while I go check something else" kind of dialog -- clear
+	# the native popup-window flag so Alt+Tabbing away (OS focus loss) doesn't auto-close it the
+	# way a transient dropdown/context-menu popup normally would. Doesn't touch borderless/theming
+	# (a separate flag bit) or Close-button/click-to-dismiss, only the focus-loss auto-hide.
+	if get_flag(Window.FLAG_POPUP):
+		set_flag(Window.FLAG_POPUP, false)
 
 
 func _btn(text: String) -> Button:

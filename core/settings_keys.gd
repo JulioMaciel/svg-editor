@@ -18,7 +18,6 @@ const SECTION_ATLAS := &"atlas"
 const EDITOR_LAST_DOCUMENT := &"last_document"   # String — store key of the last opened asset
 const EDITOR_ADD_SHAPE := &"add_shape"           # int (ShapeTypes.Type) — last shape picked for Add
 const EDITOR_CURVE_SNAP := &"curve_snap"         # bool — snap dragged handles to the grid
-const EDITOR_OUTLINE_STYLE := &"outline_style"     # int — last outline style id picked as active
 
 # --- grid -------------------------------------------------------------------
 const GRID_PX_PER_CELL := &"px_per_cell"         # int — exported pixels per grid cell

@@ -1,10 +1,11 @@
 class_name LineToolController
 extends Node
 ## Owns the middle-click single-segment / shift+click whole-line raw-stroke editors for standalone
-## lines -- its OWN ColorEditPopup instance, opened only in edit_segment mode, so the shell's shared
-## popup doesn't demux this alongside recolor/gradient-stop edits (mirrors OutlineStylesController,
-## minus a library — a raw segment is never linked to a named OutlineStyle). See CLAUDE.md
-## "Line groups".
+## lines, AND (since the outline redesign) the whole-shape outline editor for a FACE's boundary
+## edges -- its OWN ColorEditPopup instance, opened only in edit_segment mode, so the shell's shared
+## popup doesn't demux this alongside recolor/gradient-stop edits. No library involved -- editing
+## here never touches a named OutlineStyle template, only the target edges' own literal fields. See
+## CLAUDE.md "Line groups" and "Outline styles".
 
 var _ctx: ToolContext
 var _popup: ColorEditPopup
@@ -43,7 +44,7 @@ func _open(edge_ids: Array[int], at: Vector2) -> void:
 	if not _session.begin(edge_ids):
 		return
 	_live = _session.seed_values()
-	_popup.edit_segment(_live["stroke"], int(_live["width"]), _live["roughness"], _live["bowing"],
+	_popup.edit_segment(_live["stroke"], float(_live["width"]), _live["roughness"], _live["bowing"],
 		int(_live["sketch_passes"]), _live["dash_length"], _live["dash_gap"], int(_live["cap"]),
 		int(_live["join"]), int(_live["line_count"]), _live["line_gap"], at)
 
@@ -53,7 +54,7 @@ func _on_color_preview(c: Color) -> void:
 	_session.preview(_live)
 
 
-func _on_width_preview(w: int) -> void:
+func _on_width_preview(w: float) -> void:
 	_live["width"] = w
 	_session.preview(_live)
 
@@ -87,7 +88,7 @@ func _on_lines_preview(line_count: int, line_gap: float) -> void:
 	_session.preview(_live)
 
 
-func _on_committed(c: Color, w: int, roughness: float, bowing: float, passes: int, dash_length: float,
+func _on_committed(c: Color, w: float, roughness: float, bowing: float, passes: int, dash_length: float,
 		dash_gap: float, cap: int, join: int, line_count: int, line_gap: float) -> void:
 	_session.commit({"stroke": c, "width": w, "roughness": roughness, "bowing": bowing,
 		"sketch_passes": passes, "dash_length": dash_length, "dash_gap": dash_gap, "cap": cap,

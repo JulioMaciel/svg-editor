@@ -1,19 +1,20 @@
 class_name OutlineStyle
 extends RefCounted
-## One named outline style: a stable int id, display name, stroke color, width (px), an optional
-## hand-drawn "sketchy" look (roughness/bowing/passes — see SketchStroke), an optional dash pattern,
-## cap/join (see StrokeRibbon), and an optional double/multi-line repeat. Edges reference a style by
-## id (EdgeData.style) so editing a style here updates every edge that uses it; an edge's own
-## stroke/width/roughness/bowing/sketch_passes/dash_length/dash_gap/cap/join/line_count/line_gap
-## stay as the resolved cache for rendering/export. A style whose (resolved) `color` matches a
-## registered TextureLibrary marker color renders/exports as a textured ribbon instead of a flat
-## stroke — see CanvasView/SvgExporter, no separate "is textured" field needed here (mirrors how a
-## face's fill becomes texturized purely by color match). Plain data + JSON.
+## One named outline TEMPLATE: a stable int id, display name, stroke color, width (grid-cell units —
+## see EdgeData.width), an optional hand-drawn "sketchy" look (roughness/bowing/passes — see
+## SketchStroke), an optional dash pattern, cap/join (see StrokeRibbon), and an optional double/
+## multi-line repeat. A template is a starting point, never a live link — "Set Outline" (see
+## TopologyOps.apply_outline_style) one-shot-copies a template's fields onto a shape's edges;
+## editing the template afterward never touches those edges, and editing an applied shape's outline
+## never touches the template. A style whose `color` matches a registered TextureLibrary marker
+## color renders/exports as a textured ribbon instead of a flat stroke — see CanvasView/SvgExporter,
+## no separate "is textured" field needed here (mirrors how a face's fill becomes texturized purely
+## by color match). Plain data + JSON.
 
 var id: int
 var name: String
 var color: Color
-var width: int
+var width: float  # grid-cell units, same convention as EdgeData.width
 var roughness: float = 0.0  # 0 = solid line; >0 = hand-drawn jitter amount, in grid cells
 var bowing: float = 0.0  # perpendicular bend across the whole edge, in grid cells
 var sketch_passes: int = 1  # >1 redraws the stroke with a diverging seed for a doubled sketchy look
@@ -25,7 +26,7 @@ var line_count: int = 1  # >1 = double/triple parallel stroke
 var line_gap: float = 0.0  # px between parallel centerlines
 
 
-func _init(p_id: int = 0, p_name: String = "", p_color: Color = Color.WHITE, p_width: int = 2,
+func _init(p_id: int = 0, p_name: String = "", p_color: Color = Color.WHITE, p_width: float = 0.1,
 		p_roughness: float = 0.0, p_bowing: float = 0.0, p_sketch_passes: int = 1,
 		p_dash_length: float = 0.0, p_dash_gap: float = 0.0, p_cap: int = StrokeRibbon.Cap.ROUND,
 		p_join: int = StrokeRibbon.Join.ROUND, p_line_count: int = 1, p_line_gap: float = 0.0) -> void:
@@ -83,7 +84,7 @@ static func from_json(d: Dictionary) -> OutlineStyle:
 		int(d.get("id", 0)),
 		String(d.get("name", "")),
 		Color.html(String(d.get("color", "ffffffff"))),
-		int(d.get("width", 2)),
+		float(d.get("width", 0.1)),
 		float(d.get("roughness", 0.0)),
 		float(d.get("bowing", 0.0)),
 		int(d.get("sketch_passes", 1)),

@@ -1,10 +1,13 @@
 class_name ToolContext
 extends RefCounted
 ## Shared context handed to every tool: the document, selection, canvas, active layer, current
-## paint fill color, active outline style (resolved to stroke_color/width), and undo hooks. Tools
-## call begin_change() before a mutation and end_change() after, so they stay decoupled from
-## History and the shell. `model_changed` lets the shell refresh status/layers without the tools
-## knowing about UI.
+## paint fill color, and undo hooks. Tools call begin_change() before a mutation and end_change()
+## after, so they stay decoupled from History and the shell. `model_changed` lets the shell refresh
+## status/layers without the tools knowing about UI.
+##
+## No outline state lives here — a shape's outline is set explicitly via the Layers panel's "Set
+## Outline" action (TopologyOps.apply_outline_style), never auto-linked at creation time, so there's
+## nothing for AddShapeTool/LineTool to read off this context anymore. See CLAUDE.md "Outline styles".
 
 signal model_changed
 
@@ -17,18 +20,6 @@ var color: Color = Color.WHITE
 var paint_mode: int = PaintTool.PaintMode.FLAT  # FLAT/GRADIENT/PATTERN — which brush PaintTool applies to a face
 var pattern_recipe: int = -1  # hand-painted-texture recipe PATTERN mode links a painted face to (-1: none picked yet)
 var gradient_kind: int = FaceGradient.Kind.LINEAR  # which kind (Linear/Radial) the Gradient brush paints next — stops are never templated/remembered, PaintTool always rebuilds them fresh from `color` (start) and black (end) on every paint
-var outline_style: int = -1  # OutlineStyleLibrary id new edges link to (-1: none)
-var stroke_color: Color = Color.WHITE  # resolved from outline_style; kept in sync by the shell
-var width: int = 2  # resolved from outline_style; kept in sync by the shell
-var roughness: float = 0.0  # resolved from outline_style; kept in sync by the shell
-var bowing: float = 0.0  # resolved from outline_style; kept in sync by the shell
-var sketch_passes: int = 1  # resolved from outline_style; kept in sync by the shell
-var dash_length: float = 0.0  # resolved from outline_style; kept in sync by the shell
-var dash_gap: float = 0.0  # resolved from outline_style; kept in sync by the shell
-var cap: int = StrokeRibbon.Cap.ROUND  # resolved from outline_style; kept in sync by the shell
-var join: int = StrokeRibbon.Join.ROUND  # resolved from outline_style; kept in sync by the shell
-var line_count: int = 1  # resolved from outline_style; kept in sync by the shell
-var line_gap: float = 0.0  # resolved from outline_style; kept in sync by the shell
 var curve_snap: bool = false  # while dragging a bezier handle, round its position to the grid
 var decimal_grid: bool = false  # while on, EditTool drags snap to 0.1-cell steps and off-grid vertices/edges are no longer move-locked
 var dup_scale_free: bool = false  # forced by ToolController.set_active: Snap (false, rounds to grid) vs Free (true, genuinely off-grid) placement for DuplicateScaleTool

@@ -17,17 +17,16 @@ var a: int
 var b: int
 var layer: int
 var stroke: Color
-var width: int
-var style: int = -1  # OutlineStyle id this edge is linked to, or -1 for an unlinked raw stroke/width
-var roughness: float = 0.0  # resolved cache of the linked style's hand-drawn jitter (0 = solid)
-var bowing: float = 0.0  # resolved cache of the linked style's bend amount
-var sketch_passes: int = 1  # resolved cache of the linked style's stroke-pass count
-var dash_length: float = 0.0  # resolved cache of the linked style's dash length (px), 0 = solid
-var dash_gap: float = 0.0  # resolved cache of the linked style's dash gap (px)
-var cap: int = StrokeRibbon.Cap.ROUND  # resolved cache of the linked style's stroke cap
-var join: int = StrokeRibbon.Join.ROUND  # resolved cache of the linked style's stroke join
-var line_count: int = 1  # resolved cache of the linked style's parallel-line count
-var line_gap: float = 0.0  # resolved cache of the linked style's parallel-line gap (px)
+var width: float  # grid-cell units (1.0 = one full cell wide) -- scaled to px at each render site (CanvasView by _base_cell_px*zoom, SvgExporter by px_per_cell)
+var roughness: float = 0.0  # hand-drawn jitter amount (0 = solid)
+var bowing: float = 0.0  # hand-drawn bend amount
+var sketch_passes: int = 1  # hand-drawn stroke-pass count
+var dash_length: float = 0.0  # dash length (px), 0 = solid
+var dash_gap: float = 0.0  # dash gap (px)
+var cap: int = StrokeRibbon.Cap.ROUND  # stroke cap
+var join: int = StrokeRibbon.Join.ROUND  # stroke join
+var line_count: int = 1  # parallel-line count
+var line_gap: float = 0.0  # parallel-line gap (px)
 var curve: int = CurveKind.STRAIGHT
 var cp1: Vector2 = Vector2.ZERO
 var cp2: Vector2 = Vector2.ZERO
@@ -38,8 +37,8 @@ var name: String = ""  # Layers panel shape-row custom name (standalone-line sha
 var group_id: int = -1  # Layers panel Group this standalone-line edge belongs to, or -1 (ungrouped) -- see GroupStore
 
 
-func _init(p_a: int = 0, p_b: int = 0, p_layer: int = 0, p_stroke: Color = Color.WHITE, p_width: int = 1,
-		p_style: int = -1, p_roughness: float = 0.0, p_bowing: float = 0.0, p_sketch_passes: int = 1,
+func _init(p_a: int = 0, p_b: int = 0, p_layer: int = 0, p_stroke: Color = Color.WHITE, p_width: float = 0.1,
+		p_roughness: float = 0.0, p_bowing: float = 0.0, p_sketch_passes: int = 1,
 		p_dash_length: float = 0.0, p_dash_gap: float = 0.0, p_cap: int = StrokeRibbon.Cap.ROUND,
 		p_join: int = StrokeRibbon.Join.ROUND, p_line_count: int = 1, p_line_gap: float = 0.0) -> void:
 	a = p_a
@@ -47,7 +46,6 @@ func _init(p_a: int = 0, p_b: int = 0, p_layer: int = 0, p_stroke: Color = Color
 	layer = p_layer
 	stroke = p_stroke
 	width = p_width
-	style = p_style
 	roughness = p_roughness
 	bowing = p_bowing
 	sketch_passes = p_sketch_passes
@@ -87,8 +85,6 @@ func cycle_kind() -> void:
 
 func to_json() -> Dictionary:
 	var d := {"a": a, "b": b, "layer": layer, "stroke": stroke.to_html(true), "width": width}
-	if style != -1:
-		d["style"] = style
 	if roughness != 0.0:
 		d["roughness"] = roughness
 	if bowing != 0.0:
@@ -129,8 +125,7 @@ static func from_json(d: Dictionary) -> EdgeData:
 		int(d.get("b", 0)),
 		int(d.get("layer", 0)),
 		Color.html(String(d.get("stroke", "ffffffff"))),
-		int(d.get("width", 1)),
-		int(d.get("style", -1)),
+		float(d.get("width", 0.1)),
 		float(d.get("roughness", 0.0)),
 		float(d.get("bowing", 0.0)),
 		int(d.get("sketch_passes", 1)),

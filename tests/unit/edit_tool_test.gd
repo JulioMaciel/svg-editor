@@ -19,7 +19,6 @@ func _setup() -> Dictionary:
 	ctx.history = History.new()
 	ctx.active_layer = doc.layers.order()[0]
 	ctx.color = Color.RED
-	ctx.width = 2
 	var edit := EditTool.new(ctx)
 	edit.set_mode(EditTool.Mode.VERTEX)
 	return {"canvas": canvas, "doc": doc, "sel": sel, "ctx": ctx, "edit": edit}

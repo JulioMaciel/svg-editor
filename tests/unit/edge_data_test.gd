@@ -12,25 +12,6 @@ func test_straight_json_round_trip_omits_curve_keys() -> void:
 	assert_false(e2.is_curved())
 
 
-func test_style_defaults_to_unlinked_and_is_omitted_from_json() -> void:
-	var e := EdgeData.new(1, 2, 0, Color.RED, 1)
-	assert_eq(e.style, -1)
-	assert_false(e.to_json().has("style"))
-
-
-func test_linked_style_round_trips() -> void:
-	var e := EdgeData.new(1, 2, 0, Color.RED, 1, 7)
-	var d := e.to_json()
-	assert_eq(d["style"], 7)
-	var e2 := EdgeData.from_json(d)
-	assert_eq(e2.style, 7)
-
-
-func test_from_json_defaults_style_to_unlinked() -> void:
-	var e := EdgeData.from_json({"a": 1, "b": 2})
-	assert_eq(e.style, -1)
-
-
 func test_outline_hidden_defaults_false_and_is_omitted_from_json() -> void:
 	var e := EdgeData.new(1, 2, 0, Color.RED, 1)
 	assert_false(e.outline_hidden)
@@ -95,12 +76,12 @@ func test_outline_extras_default_and_omitted_from_json() -> void:
 	assert_false(d.has("join"))
 	assert_false(d.has("line_count"))
 	assert_false(d.has("line_gap"))
-	# regression: an edge with only style/no new fields set exports byte-identical to before
-	assert_eq(d, {"a": 1, "b": 2, "layer": 0, "stroke": Color.RED.to_html(true), "width": 1})
+	# regression: an edge with no extra fields set exports byte-identical to before
+	assert_eq(d, {"a": 1, "b": 2, "layer": 0, "stroke": Color.RED.to_html(true), "width": 1.0})
 
 
 func test_outline_extras_round_trip() -> void:
-	var e := EdgeData.new(1, 2, 0, Color.RED, 1, -1, 0.0, 0.0, 1,
+	var e := EdgeData.new(1, 2, 0, Color.RED, 1, 0.0, 0.0, 1,
 		4.0, 2.0, StrokeRibbon.Cap.SQUARE, StrokeRibbon.Join.MITER, 2, 3.0)
 	assert_true(e.is_dashed())
 	assert_true(e.is_multi_line())
@@ -121,7 +102,7 @@ func test_outline_extras_round_trip() -> void:
 
 
 func test_sketch_fields_round_trip() -> void:
-	var e := EdgeData.new(1, 2, 0, Color.RED, 1, -1, 0.3, 0.1, 2)
+	var e := EdgeData.new(1, 2, 0, Color.RED, 1, 0.3, 0.1, 2)
 	assert_true(e.is_sketchy())
 	var d := e.to_json()
 	assert_eq(d["roughness"], 0.3)

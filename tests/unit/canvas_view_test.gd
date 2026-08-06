@@ -913,7 +913,7 @@ func test_edge_needs_ribbon_true_when_dashed() -> void:
 	c.set_document(doc)
 	var v1 := doc.vertices.add(Vector2i(0, 0))
 	var v2 := doc.vertices.add(Vector2i(4, 0))
-	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 1, -1, 0.0, 0.0, 1, 4.0, 2.0)
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 1, 0.0, 0.0, 1, 4.0, 2.0)
 	assert_true(c.view_edge_needs_ribbon(eid))
 
 
@@ -924,7 +924,7 @@ func test_edge_needs_ribbon_true_when_multi_line() -> void:
 	c.set_document(doc)
 	var v1 := doc.vertices.add(Vector2i(0, 0))
 	var v2 := doc.vertices.add(Vector2i(4, 0))
-	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 1, -1, 0.0, 0.0, 1,
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 1, 0.0, 0.0, 1,
 		0.0, 0.0, StrokeRibbon.Cap.ROUND, StrokeRibbon.Join.ROUND, 2, 3.0)
 	assert_true(c.view_edge_needs_ribbon(eid))
 
@@ -940,7 +940,7 @@ func test_edge_needs_ribbon_true_when_cap_non_default() -> void:
 	c.set_document(doc)
 	var v1 := doc.vertices.add(Vector2i(0, 0))
 	var v2 := doc.vertices.add(Vector2i(4, 0))
-	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 1, -1, 0.0, 0.0, 1,
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 1, 0.0, 0.0, 1,
 		0.0, 0.0, StrokeRibbon.Cap.SQUARE, StrokeRibbon.Join.ROUND, 1, 0.0)
 	assert_true(c.view_edge_needs_ribbon(eid))
 
@@ -952,7 +952,7 @@ func test_edge_needs_ribbon_true_when_join_non_default() -> void:
 	c.set_document(doc)
 	var v1 := doc.vertices.add(Vector2i(0, 0))
 	var v2 := doc.vertices.add(Vector2i(4, 0))
-	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 1, -1, 0.0, 0.0, 1,
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 1, 0.0, 0.0, 1,
 		0.0, 0.0, StrokeRibbon.Cap.ROUND, StrokeRibbon.Join.BEVEL, 1, 0.0)
 	assert_true(c.view_edge_needs_ribbon(eid))
 

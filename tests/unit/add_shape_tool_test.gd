@@ -18,7 +18,6 @@ func _setup() -> Dictionary:
 	ctx.history = History.new()
 	ctx.active_layer = doc.layers.order()[0]
 	ctx.color = Color.RED
-	ctx.width = 2
 	return {"canvas": canvas, "doc": doc, "ctx": ctx, "add": AddShapeTool.new(ctx)}
 
 
@@ -53,22 +52,17 @@ func test_press_adds_shape_and_emits() -> void:
 	assert_true(emitted[0])
 
 
-## New shape edges link the active outline style and take its resolved color/width — not a
-## darkened shade of the fill (the pre-outline-styles behavior).
-func test_press_links_active_outline_style_to_edges() -> void:
+## A freshly dropped shape has no outline -- outlines are set explicitly afterward via the Layers
+## panel's "Set Outline" action (TopologyOps.apply_outline_style), never at creation time.
+func test_press_creates_shape_with_no_outline() -> void:
 	var s := _setup()
 	var add: AddShapeTool = s["add"]
 	var doc: AssetDocument = s["doc"]
-	var ctx: ToolContext = s["ctx"]
-	ctx.outline_style = 7
-	ctx.stroke_color = Color.GREEN
-	ctx.width = 5
 	add.on_pressed(Vector2i(8, 8), false)
 	for eid in doc.edges.ids():
 		var e := doc.edges.get_edge(eid)
-		assert_eq(e.style, 7)
-		assert_eq(e.stroke, Color.GREEN)
-		assert_eq(e.width, 5)
+		assert_eq(e.stroke, Color.TRANSPARENT)
+		assert_eq(e.width, 0.0)
 
 
 func test_set_shape_type_changes_dropped_geometry() -> void:

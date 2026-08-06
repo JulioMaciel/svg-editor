@@ -1,9 +1,10 @@
 class_name AddShapeTool
 extends Tool
 ## Creation tool: a click drops a ready-made shape (square by default; see ShapeTypes for the
-## others) centered on the clicked cell (active layer, current fill; the active outline style's
-## color/width for the outline, linked by id), then emits `shape_added` so the shell hands off to
-## Vertex mode for immediate deforming.
+## others) centered on the clicked cell (active layer, current fill; no outline -- outlines are set
+## explicitly via the Layers panel's "Set Outline" action, never at creation time, see
+## TopologyOps.apply_outline_style), then emits `shape_added` so the shell hands off to Vertex mode
+## for immediate deforming.
 ## The active shape is chosen via set_shape_type, one call per dedicated Add-shape toolbar button;
 ## the shell persists the choice via Settings.
 
@@ -42,10 +43,7 @@ func on_scroll(delta: int) -> void:
 func on_pressed(cell: Vector2i, _additive: bool) -> void:
 	ctx.begin_change()
 	var corners := ShapeTypes.grid_corners(shape_type, ctx.doc.tile_period, cell, _half)
-	var fid := TopologyOps.add_polygon_shape(
-		ctx.doc, corners, ctx.active_layer, ctx.color, ctx.stroke_color, ctx.width, ctx.outline_style,
-		ctx.roughness, ctx.bowing, ctx.sketch_passes,
-		ctx.dash_length, ctx.dash_gap, ctx.cap, ctx.join, ctx.line_count, ctx.line_gap)
+	var fid := TopologyOps.add_polygon_shape(ctx.doc, corners, ctx.active_layer, ctx.color, Color.TRANSPARENT, 0.0)
 	ctx.end_change()
 	# Keep the freshly-dropped shape inside the Layers panel's edit-focus scope, if one is active --
 	# otherwise the hand-off to Vertex mode below can't actually grab its vertices (a stale focus

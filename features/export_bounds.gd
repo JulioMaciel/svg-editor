@@ -62,8 +62,7 @@ static func translate(polygons: Array[PackedVector2Array], offset: Vector2) -> A
 
 
 static func _padding_cells(doc: AssetDocument) -> float:
-	var max_width := 0
+	var max_width := 0.0
 	for eid in doc.edges.ids():
-		max_width = maxi(max_width, doc.edges.get_edge(eid).width)
-	var px_per_cell := maxi(1, doc.px_per_cell)
-	return float(max_width) / float(px_per_cell) * 0.5 + SLACK_CELLS
+		max_width = maxf(max_width, doc.edges.get_edge(eid).width)
+	return max_width * 0.5 + SLACK_CELLS

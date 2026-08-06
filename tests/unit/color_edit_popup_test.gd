@@ -17,11 +17,11 @@ func _key(code: int) -> InputEventKey:
 
 
 func _open_outline(p: ColorEditPopup) -> void:
-	p.edit_outline("Outline", Color.RED, 4, 0.0, 0.0, 1, 0.0, 0.0, StrokeRibbon.Cap.ROUND, StrokeRibbon.Join.ROUND, 1, 0.0)
+	p.edit_outline("Outline", Color.RED, 0.4, 0.0, 0.0, 1, 0.0, 0.0, StrokeRibbon.Cap.ROUND, StrokeRibbon.Join.ROUND, 1, 0.0)
 
 
 func _open_segment(p: ColorEditPopup) -> void:
-	p.edit_segment(Color.RED, 4, 0.0, 0.0, 1, 0.0, 0.0, StrokeRibbon.Cap.ROUND, StrokeRibbon.Join.ROUND, 1, 0.0)
+	p.edit_segment(Color.RED, 0.4, 0.0, 0.0, 1, 0.0, 0.0, StrokeRibbon.Cap.ROUND, StrokeRibbon.Join.ROUND, 1, 0.0)
 
 
 func test_esc_cancels() -> void:
@@ -72,10 +72,10 @@ func test_picker_change_relays_as_preview() -> void:
 func test_edit_outline_seeds_name_color_width_and_sketch_fields() -> void:
 	var p := ColorEditPopup.new()
 	_mount(p)
-	p.edit_outline("Outline", Color.RED, 4, 0.3, 0.1, 2, 5.0, 3.0, StrokeRibbon.Cap.SQUARE, StrokeRibbon.Join.BEVEL, 2, 4.0)
+	p.edit_outline("Outline", Color.RED, 0.4, 0.3, 0.1, 2, 5.0, 3.0, StrokeRibbon.Cap.SQUARE, StrokeRibbon.Join.BEVEL, 2, 4.0)
 	assert_eq(p._name.text, "Outline")
 	assert_eq(p.current(), Color.RED)
-	assert_eq(int(p._width.value), 4)
+	assert_eq(p._width.value, 0.4)
 	assert_eq(p._roughness.value, 0.3)
 	assert_eq(p._bowing.value, 0.1)
 	assert_eq(int(p._passes.value), 2)
@@ -92,14 +92,14 @@ func test_edit_outline_enter_commits_as_outline_committed_not_color_committed() 
 	_mount(p)
 	var outline_got: Array = []
 	var color_committed := [false]
-	p.outline_committed.connect(func(n: String, c: Color, w: int, r: float, b: float, passes: int,
+	p.outline_committed.connect(func(n: String, c: Color, w: float, r: float, b: float, passes: int,
 			dash_length: float, dash_gap: float, cap: int, join: int, line_count: int, line_gap: float) -> void:
 		outline_got.append([n, c, w, r, b, passes, dash_length, dash_gap, cap, join, line_count, line_gap]))
 	p.color_committed.connect(func(_c: Color) -> void: color_committed[0] = true)
 	_open_outline(p)
 	p._name.text = "Thick Outline"
 	p._on_window_input(_key(KEY_ENTER))
-	assert_eq(outline_got, [["Thick Outline", Color.RED, 4, 0.0, 0.0, 1, 0.0, 0.0,
+	assert_eq(outline_got, [["Thick Outline", Color.RED, 0.4, 0.0, 0.0, 1, 0.0, 0.0,
 		StrokeRibbon.Cap.ROUND, StrokeRibbon.Join.ROUND, 1, 0.0]])
 	assert_false(color_committed[0])
 
@@ -117,14 +117,14 @@ func test_edit_outline_esc_cancels_as_outline_cancelled() -> void:
 	assert_false(edit_cancelled[0])
 
 
-func test_width_spinbox_change_relays_as_width_previewed() -> void:
+func test_width_slider_change_relays_as_width_previewed() -> void:
 	var p := ColorEditPopup.new()
 	_mount(p)
-	var got: Array[int] = []
-	p.width_previewed.connect(func(w: int) -> void: got.append(w))
+	var got: Array[float] = []
+	p.width_previewed.connect(func(w: float) -> void: got.append(w))
 	_open_outline(p)
-	p._on_width_changed(9.0)
-	assert_eq(got, [9])
+	p._on_width_changed(1.5)
+	assert_eq(got, [1.5])
 
 
 func test_roughness_slider_change_relays_as_sketch_previewed() -> void:
@@ -182,8 +182,11 @@ func test_dash_preset_dashed_seeds_length_and_gap_from_width() -> void:
 	_mount(p)
 	_open_outline(p)
 	p._on_dash_preset_selected(1)  # Dashed
-	assert_eq(p._dash_length.value, 12.0)  # width(4) * 3
-	assert_eq(p._dash_gap.value, 8.0)  # width(4) * 2
+	# effective px width = 0.4 (cell units) * _DASH_WIDTH_SCALE(16.0) = 6.4; the raw 19.2/12.8 then
+	# snap to the SpinBox's own default step (1.0, never overridden -- pre-existing, unrelated to
+	# this redesign) via set_value_no_signal, rounding to the nearest whole number.
+	assert_eq(p._dash_length.value, 19.0)  # round(6.4 * 3)
+	assert_eq(p._dash_gap.value, 13.0)  # round(6.4 * 2)
 
 
 func test_delete_button_hidden_in_plain_edit_mode() -> void:
@@ -207,7 +210,7 @@ func test_delete_button_emits_outline_delete_requested_not_committed_or_cancelle
 	var committed := [false]
 	var cancelled := [false]
 	p.outline_delete_requested.connect(func() -> void: deleted[0] = true)
-	p.outline_committed.connect(func(_n: String, _c: Color, _w: int, _r: float, _b: float, _passes: int,
+	p.outline_committed.connect(func(_n: String, _c: Color, _w: float, _r: float, _b: float, _passes: int,
 			_dash_length: float, _dash_gap: float, _cap: int, _join: int, _line_count: int, _line_gap: float) -> void:
 		committed[0] = true)
 	p.outline_cancelled.connect(func() -> void: cancelled[0] = true)
@@ -223,7 +226,7 @@ func test_plain_edit_after_outline_session_emits_color_committed_not_outline() -
 	_mount(p)
 	var outline_got := [false]
 	var color_got: Array[Color] = []
-	p.outline_committed.connect(func(_n: String, _c: Color, _w: int, _r: float, _b: float, _passes: int,
+	p.outline_committed.connect(func(_n: String, _c: Color, _w: float, _r: float, _b: float, _passes: int,
 			_dash_length: float, _dash_gap: float, _cap: int, _join: int, _line_count: int, _line_gap: float) -> void:
 		outline_got[0] = true)
 	p.color_committed.connect(func(c: Color) -> void: color_got.append(c))
@@ -244,9 +247,9 @@ func test_edit_segment_hides_name_field_and_delete_button() -> void:
 func test_edit_segment_seeds_color_width_and_sketch_fields() -> void:
 	var p := ColorEditPopup.new()
 	_mount(p)
-	p.edit_segment(Color.GREEN, 3, 0.2, 0.1, 2, 5.0, 3.0, StrokeRibbon.Cap.SQUARE, StrokeRibbon.Join.BEVEL, 2, 4.0)
+	p.edit_segment(Color.GREEN, 0.3, 0.2, 0.1, 2, 5.0, 3.0, StrokeRibbon.Cap.SQUARE, StrokeRibbon.Join.BEVEL, 2, 4.0)
 	assert_eq(p.current(), Color.GREEN)
-	assert_eq(int(p._width.value), 3)
+	assert_eq(p._width.value, 0.3)
 	assert_eq(p._roughness.value, 0.2)
 	assert_eq(p._bowing.value, 0.1)
 	assert_eq(int(p._passes.value), 2)
@@ -262,16 +265,16 @@ func test_edit_segment_enter_commits_as_segment_committed_not_outline_or_color()
 	var segment_got: Array = []
 	var outline_got := [false]
 	var color_got := [false]
-	p.segment_committed.connect(func(c: Color, w: int, r: float, b: float, passes: int,
+	p.segment_committed.connect(func(c: Color, w: float, r: float, b: float, passes: int,
 			dash_length: float, dash_gap: float, cap: int, join: int, line_count: int, line_gap: float) -> void:
 		segment_got.append([c, w, r, b, passes, dash_length, dash_gap, cap, join, line_count, line_gap]))
-	p.outline_committed.connect(func(_n: String, _c: Color, _w: int, _r: float, _b: float, _passes: int,
+	p.outline_committed.connect(func(_n: String, _c: Color, _w: float, _r: float, _b: float, _passes: int,
 			_dash_length: float, _dash_gap: float, _cap: int, _join: int, _line_count: int, _line_gap: float) -> void:
 		outline_got[0] = true)
 	p.color_committed.connect(func(_c: Color) -> void: color_got[0] = true)
 	_open_segment(p)
 	p._on_window_input(_key(KEY_ENTER))
-	assert_eq(segment_got, [[Color.RED, 4, 0.0, 0.0, 1, 0.0, 0.0,
+	assert_eq(segment_got, [[Color.RED, 0.4, 0.0, 0.0, 1, 0.0, 0.0,
 		StrokeRibbon.Cap.ROUND, StrokeRibbon.Join.ROUND, 1, 0.0]])
 	assert_false(outline_got[0])
 	assert_false(color_got[0])

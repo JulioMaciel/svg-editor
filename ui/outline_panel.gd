@@ -1,29 +1,24 @@
 class_name OutlinePanel
 extends VBoxContainer
-## Named outline-style list (see CLAUDE.md "Outline styles" / mirrors ui/texture_panel.gd). A row
-## click sets the active style — used for new shapes (AddShapeTool) and "apply to selection" —
-## double-click opens the style editor (ColorEditPopup.edit_outline). "New style…" creates a blank
-## draft and loads it for editing. Each row is a full-width line preview at the style's actual
-## color/width rather than a flat swatch + name. Delete is a hover-reveal trash glyph via the shared
-## `PanelRow` idiom (matching Layers/Files — F10), same as `ColorEditPopup`'s own "Delete style"
-## button inside the editor popup — see CLAUDE.md "Outline styles".
+## Named outline TEMPLATE list (see CLAUDE.md "Outline styles" / mirrors ui/texture_panel.gd) —
+## templates only, no "active style" concept: a row click (or double-click) opens the style editor
+## (ColorEditPopup.edit_outline). Setting a shape's outline is a Layers-panel action ("Set Outline"
+## on a shape row's context menu, see TopologyOps.apply_outline_style) — this dock is purely CRUD
+## over the template library. "New style…" creates a blank draft and loads it for editing. Each row
+## is a full-width line preview at the style's actual color/width rather than a flat swatch + name.
+## Delete is a hover-reveal trash glyph via the shared `PanelRow` idiom (matching Layers/Files —
+## F10), same as `ColorEditPopup`'s own "Delete style" button inside the editor popup.
 ##
 ## Plain content Control, no header/collapse of its own — the shell wraps it in a `DockSection`
-## like every sibling right-dock section (Layers/Paint/Reference); `active_name_changed` lets that
-## wrapper show the active style name via `DockSection.set_subtitle`, mirroring what this panel
-## used to draw into its own hand-rolled header. The list isn't wrapped in a ScrollContainer — it
-## sizes to its full content height (no scrollbar).
+## like every sibling right-dock section (Layers/Paint/Reference). The list isn't wrapped in a
+## ScrollContainer — it sizes to its full content height (no scrollbar).
 
-signal style_selected(id: int)
 signal style_edit_requested(id: int)
 signal style_delete_requested(id: int)
 signal new_style_requested
-signal active_name_changed(name: String)
 
 var _list := VBoxContainer.new()
 var _new_btn := Button.new()
-var _active_id := -1
-var _rows_by_id: Dictionary[int, _Row] = {}
 
 
 func _ready() -> void:
@@ -41,98 +36,40 @@ func _ready() -> void:
 func refresh(library: OutlineStyleLibrary) -> void:
 	for c in _list.get_children():
 		c.queue_free()
-	_rows_by_id.clear()
-	var none_row := _NoneRow.new()
-	none_row.selected.connect(_on_row_selected)
-	_list.add_child(none_row)
 	for s in library.styles():
 		var row := _Row.new(s)
-		row.selected.connect(_on_row_selected)
 		row.edit_pressed.connect(_on_row_edit)
 		row.delete_pressed.connect(func() -> void: style_delete_requested.emit(s.id))
 		_list.add_child(row)
-		_rows_by_id[s.id] = row
-	_apply_active_highlight()
-	active_name_changed.emit(_active_name())
-
-
-## Highlights `id` as the active style (-1 for none) without re-emitting selection.
-func set_active(id: int) -> void:
-	_active_id = id
-	_apply_active_highlight()
-	active_name_changed.emit(_active_name())
-
-
-func _active_name() -> String:
-	if _active_id != -1:
-		var row: _Row = _rows_by_id.get(_active_id)
-		if row != null:
-			return row.style_name()
-	return ""
-
-
-func _on_row_selected(id: int) -> void:
-	style_selected.emit(id)
 
 
 func _on_row_edit(id: int) -> void:
 	style_edit_requested.emit(id)
 
 
-func _apply_active_highlight() -> void:
-	for child in _list.get_children():
-		var sid := int(child.get("style_id"))
-		child.call("set_row_active", sid == _active_id)
-
-
-## Permanent first row representing "no outline" (style id -1). No edit/delete buttons.
-class _NoneRow extends HBoxContainer:
-	signal selected(id: int)
-	var style_id: int = -1
-	var _is_active := false
-	var _hovered := false
-
-	func _init() -> void:
-		mouse_filter = Control.MOUSE_FILTER_STOP
-		mouse_entered.connect(func() -> void: _hovered = true; queue_redraw())
-		mouse_exited.connect(func() -> void: _hovered = false; queue_redraw())
-		var prev := _Preview.new()
-		prev.color = Color(1.0, 1.0, 1.0, 0.15)
-		prev.width = 1
-		prev.custom_minimum_size = Vector2(48, 32)
-		add_child(prev)
-		var lbl := Label.new()
-		lbl.text = "None"
-		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		add_child(lbl)
-
-	func set_row_active(active: bool) -> void:
-		_is_active = active
-		queue_redraw()
-
-	func _draw() -> void:
-		ThemeProvider.draw_row_state_bg(self, Rect2(Vector2.ZERO, size), _is_active, _hovered)
-
-	func _gui_input(event: InputEvent) -> void:
-		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-			if not event.double_click:
-				selected.emit(-1)
-			accept_event()
-
-
-## A small horizontal line drawn at the style's own color/width, so the row preview matches what
-## painting with it will actually look like on canvas. `roughness`/`bowing` are authored in grid
-## cells (see SketchStroke) — CELL_PX converts the sample line to/from cell-space around the call
-## into SketchStroke.passes() the same way CanvasView's world/screen conversion does, so a style's
-## wobble reads at roughly the same amplitude here as it will on an actual edge (feeding raw
-## preview pixels straight into SketchStroke made cell-scale jitter look nearly flat).
+## A small bent (L-shaped) line sample drawn at the style's own color/width, so the row preview
+## matches what painting with it will actually look like on canvas. The bend is deliberate, not
+## decorative — a straight 2-point chord has no corner for `join` to act on and reads identically
+## regardless of `cap` at this size, so a flat preview silently hid both controls (and `roughness`
+## /`dash`/multi-line only showed up once one of those happened to be non-default) — same reasoning
+## as ColorEditPopup._StylePreview's own bent sample, just scaled to this compact row instead of the
+## full editor popup. `width` is grid-cell units (same convention as EdgeData.width) — scaled by
+## CELL_PX for this widget's own raw-pixel drawing space, same as `roughness`/`bowing` (grid cells,
+## converted to/from cell-space around the call into SketchStroke.passes() the same way CanvasView's
+## world/screen conversion does, so a style's wobble reads at roughly the same amplitude here as it
+## will on an actual edge).
 class _Preview extends Control:
 	const CELL_PX := 24.0  # matches CanvasView.BASE_CELL_PX
+	## This row is only ~32px tall -- a style anywhere near the width slider's own 2.0-cell max
+	## (48px) would already swallow the whole L-corner whole, let alone a pre-rework legacy value
+	## (grid-cell-unit reinterpretation can leave an old style far outside the slider's range).
+	## Capping the drawn thickness keeps the corner/cap/join sample legible at any stored width --
+	## a "clear sample" rather than a to-scale render, same as ColorEditPopup._StylePreview's own
+	## generously-sized box gets to skip worrying about this entirely.
+	const MAX_STROKE_PX := 12.0
 
 	var color := Color.WHITE
-	var width := 2
+	var width := 0.1
 	var roughness := 0.0
 	var bowing := 0.0
 	var sketch_passes := 1
@@ -147,39 +84,49 @@ class _Preview extends Control:
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		custom_minimum_size = Vector2(48, 24)
+		# A width predating the grid-cell-unit rework (or any other out-of-range value) must
+		# never paint outside its own row -- clip rather than trust the stored magnitude.
+		clip_contents = true
 
 	func _draw() -> void:
-		var y := size.y * 0.5
-		if roughness <= 0.0 and bowing <= 0.0 and dash_length <= 0.0 and line_count <= 1:
-			draw_line(Vector2(4, y), Vector2(size.x - 4, y), color, float(width))
-			return
-		var span_cells := (size.x - 8.0) / CELL_PX
-		var base := PackedVector2Array([Vector2.ZERO, Vector2(span_cells, 0.0)])
+		var pad := 5.0
+		var v := size.y - pad * 2.0  # vertical room for the short diagonal leg
+		# A shallow diagonal down to a 45-degree corner, then a long horizontal tail -- 45 degrees
+		# (vs. a plain 90-degree right angle) makes MITER's spike, ROUND's arc, and BEVEL's flat
+		# cut read as three clearly different shapes instead of three similarly-blunt corners;
+		# still comfortably short of StrokeRibbon.MITER_LIMIT's fallback-to-bevel threshold, so
+		# MITER stays a true point here. Ends show `cap`, the long tail shows color/width/dash/
+		# multi-line. Always drawn, regardless of roughness/dash/line_count.
+		var base := PackedVector2Array([
+			Vector2(pad + v, pad) / CELL_PX,
+			Vector2(pad, size.y - pad) / CELL_PX,
+			Vector2(size.x - pad, size.y - pad) / CELL_PX,
+		])
+		var stroke_px := minf(width * CELL_PX, MAX_STROKE_PX)
 		var lc := maxi(1, line_count)
 		for pts in SketchStroke.passes(base, roughness, bowing, sketch_passes, seed_id):
 			var screen_pts := PackedVector2Array()
 			screen_pts.resize(pts.size())
 			for i in pts.size():
-				screen_pts[i] = Vector2(4.0 + pts[i].x * CELL_PX, y + pts[i].y * CELL_PX)
+				screen_pts[i] = pts[i] * CELL_PX
 			for k in lc:
 				var offset_dist := (float(k) - float(lc - 1) * 0.5) * line_gap
 				var offset_pts := StrokeRibbon.offset(screen_pts, offset_dist)
 				for seg in DashSplitter.split(offset_pts, dash_length, dash_gap):
-					var poly := StrokeRibbon.build_polygon(seg, float(width), cap, join)
+					var poly := StrokeRibbon.build_polygon(seg, stroke_px, cap, join)
 					if poly.size() >= 3:
 						draw_colored_polygon(poly, color)
 					else:
-						draw_polyline(seg, color, float(width))
+						draw_polyline(seg, color, stroke_px)
 
 
 ## One style row: a full-width line preview (its color/width sample) layered on the shared
-## `PanelRow` idiom (hover/active painting, hover-only trash) — mirrors `LayersPanel._Row`. Click
-## selects; double-click opens the style editor instead of PanelRow's inline rename (a style's name
-## is edited in that popup, not on the row). No name text is drawn on the row itself, by design —
-## `style_name()` still reports it (for the dock section's subtitle) via a private field so it never
+## `PanelRow` idiom (hover painting, hover-only trash) — mirrors `LayersPanel._Row`. A single click
+## (or double-click) opens the style editor — there's nothing else for a click to mean now that
+## rows have no "active" state and don't apply anything. No name text is drawn on the row itself, by
+## design — `style_name()` still exists for callers that want it, via a private field so it never
 ## collides with PanelRow's own `_name`/rename machinery.
 class _Row extends PanelRow:
-	signal selected(id: int)
 	signal edit_pressed(id: int)
 
 	const STYLE_ROW_H := 32.0  # taller than PanelRow's default ROW_H — the line preview wants room
@@ -213,17 +160,11 @@ class _Row extends PanelRow:
 	func style_name() -> String:
 		return _style_name
 
-	func set_row_active(active: bool) -> void:
-		_is_active = active
-		queue_redraw()
-
-	## Double-click opens the style editor rather than PanelRow's inline rename — caught here,
-	## before the base class's rename branch would otherwise trigger.
-	func _pre_input(mb: InputEventMouseButton) -> bool:
-		if mb.double_click and mb.button_index == MOUSE_BUTTON_LEFT:
-			edit_pressed.emit(style_id)
-			return true
+	## No inline rename on this row (a style's name is edited in the popup, not here) -- without
+	## this override, PanelRow's base double-click-to-rename would fire once _pre_input's old
+	## intercept is gone.
+	func _rename_enabled() -> bool:
 		return false
 
 	func _on_row_pressed() -> void:
-		selected.emit(style_id)
+		edit_pressed.emit(style_id)

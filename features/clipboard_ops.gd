@@ -126,7 +126,7 @@ static func paste_selection(dest_doc: AssetDocument, blob: Dictionary, target_la
 	var new_edges: Array[int] = []
 	for item: Dictionary in blob.get("edges", []):
 		var e := EdgeData.from_json(item)
-		var neid := dest_doc.edges.add(vmap[e.a], vmap[e.b], target_layer, e.stroke, e.width, e.style,
+		var neid := dest_doc.edges.add(vmap[e.a], vmap[e.b], target_layer, e.stroke, e.width,
 			e.roughness, e.bowing, e.sketch_passes, e.dash_length, e.dash_gap, e.cap, e.join,
 			e.line_count, e.line_gap)
 		var ne := dest_doc.edges.get_edge(neid)

@@ -7,7 +7,15 @@ extends RefCounted
 
 signal changed
 
-const FORMAT_VERSION := 33  # 33: EdgeData gained `outline_hidden` -- the Layers panel's shape rows
+const FORMAT_VERSION := 34  # 34: Outline system redesign -- EdgeData.style (the live link to an
+# OutlineStyle) is removed outright; a template is now applied as a one-shot field copy ("Set
+# Outline" on a Layers-panel shape row, see TopologyOps.apply_outline_style), never a live link, so
+# there's nothing left to link. An old file's "style" key is simply never read again. EdgeData.width/
+# OutlineStyle.width also changed meaning, from raw int pixels to a float in grid-cell units (see
+# CLAUDE.md "Outline styles") -- this is a genuine SEMANTIC reinterpretation, not just an additive/
+# ignorable key (same class of change as v27's vertex-position float-widening): an old integer width
+# parses back fine numerically but renders very differently now (test assets only, no migration
+# needed, per standing project convention). 33: EdgeData gained `outline_hidden` -- the Layers panel's shape rows
 # got a second, narrower per-shape draw toggle next to the existing eye (TopologyOps
 # .set_shape_outline_hidden): hides just the boundary/chain edges' stroke, keeping the face's fill
 # (and picking) untouched, unlike the existing hide which suppresses the whole shape. An old file

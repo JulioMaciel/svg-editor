@@ -123,19 +123,11 @@ func test_connect_dedups_and_rejects_self() -> void:
 	assert_eq(TopologyOps.connect_vertices(doc, v1, v1, 0, Color.RED, 1), -1)
 
 
-func test_connect_vertices_links_style() -> void:
-	var doc := AssetDocument.new()
-	var v1 := doc.vertices.add(Vector2i(0, 0))
-	var v2 := doc.vertices.add(Vector2i(1, 0))
-	var eid := TopologyOps.connect_vertices(doc, v1, v2, 0, Color.RED, 1, 4)
-	assert_eq(doc.edges.get_edge(eid).style, 4)
-
-
 func test_connect_vertices_links_outline_extras() -> void:
 	var doc := AssetDocument.new()
 	var v1 := doc.vertices.add(Vector2i(0, 0))
 	var v2 := doc.vertices.add(Vector2i(1, 0))
-	var eid := TopologyOps.connect_vertices(doc, v1, v2, 0, Color.RED, 1, 4, 0.0, 0.0, 1,
+	var eid := TopologyOps.connect_vertices(doc, v1, v2, 0, Color.RED, 1, 0.0, 0.0, 1,
 		4.0, 2.0, StrokeRibbon.Cap.SQUARE, StrokeRibbon.Join.MITER, 2, 3.0)
 	var e := doc.edges.get_edge(eid)
 	assert_eq(e.dash_length, 4.0)
@@ -218,18 +210,9 @@ func test_add_open_polyline_reuses_existing_vertex() -> void:
 	assert_eq(doc.vertices.size(), 2)
 
 
-func test_add_open_polyline_links_style_and_stroke() -> void:
-	var doc := AssetDocument.new()
-	var ids := TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(1, 0)], 0, Color.GREEN, 5, 4)
-	var e := doc.edges.get_edge(doc.edges.find_between(ids[0], ids[1]))
-	assert_eq(e.style, 4)
-	assert_eq(e.stroke, Color.GREEN)
-	assert_eq(e.width, 5)
-
-
 func test_add_open_polyline_links_outline_extras() -> void:
 	var doc := AssetDocument.new()
-	var ids := TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(1, 0)], 0, Color.GREEN, 5, 4,
+	var ids := TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(1, 0)], 0, Color.GREEN, 5,
 		0.0, 0.0, 1, 4.0, 2.0, StrokeRibbon.Cap.SQUARE, StrokeRibbon.Join.MITER, 2, 3.0)
 	var e := doc.edges.get_edge(doc.edges.find_between(ids[0], ids[1]))
 	assert_eq(e.dash_length, 4.0)
@@ -311,22 +294,12 @@ func test_add_polygon_shape_hexagon() -> void:
 	assert_eq(doc.faces.size(), 1)
 
 
-func test_add_polygon_shape_links_style_to_every_edge() -> void:
-	var doc := AssetDocument.new()
-	doc.tile_period = 32
-	var layer := doc.layers.order()[0]
-	var corners := ShapeTypes.grid_corners(ShapeTypes.Type.TRIANGLE, 32, Vector2i(8, 8), 4)
-	TopologyOps.add_polygon_shape(doc, corners, layer, Color.RED, Color.BLACK, 2, 9)
-	for eid in doc.edges.ids():
-		assert_eq(doc.edges.get_edge(eid).style, 9)
-
-
 func test_add_polygon_shape_links_outline_extras_to_every_edge() -> void:
 	var doc := AssetDocument.new()
 	doc.tile_period = 32
 	var layer := doc.layers.order()[0]
 	var corners := ShapeTypes.grid_corners(ShapeTypes.Type.TRIANGLE, 32, Vector2i(8, 8), 4)
-	TopologyOps.add_polygon_shape(doc, corners, layer, Color.RED, Color.BLACK, 2, 9, 0.0, 0.0, 1,
+	TopologyOps.add_polygon_shape(doc, corners, layer, Color.RED, Color.BLACK, 2, 0.0, 0.0, 1,
 		4.0, 2.0, StrokeRibbon.Cap.SQUARE, StrokeRibbon.Join.MITER, 2, 3.0)
 	for eid in doc.edges.ids():
 		var e := doc.edges.get_edge(eid)
@@ -378,21 +351,6 @@ func test_make_shape_from_vertices_orders_loop_by_angle_not_input_order() -> voi
 		var a: Vector2 = positions[i]
 		var b: Vector2 = positions[(i + 1) % positions.size()]
 		assert_eq(a.distance_to(b), 4.0)
-
-
-func test_make_shape_from_vertices_links_style_and_stroke() -> void:
-	var doc := AssetDocument.new()
-	var v0 := doc.vertices.add(Vector2(0, 0))
-	var v1 := doc.vertices.add(Vector2(4, 0))
-	var v2 := doc.vertices.add(Vector2(4, 4))
-	var fid := TopologyOps.make_shape_from_vertices(doc, [v0, v1, v2], 0, Color.RED, Color.GREEN, 5, 4)
-	var f := doc.faces.get_face(fid)
-	assert_eq(f.fill, Color.RED)
-	for eid in TopologyOps.boundary_edge_ids(doc, fid):
-		var e := doc.edges.get_edge(eid)
-		assert_eq(e.stroke, Color.GREEN)
-		assert_eq(e.width, 5)
-		assert_eq(e.style, 4)
 
 
 func test_boundary_edge_ids_returns_loop_edges() -> void:
@@ -523,6 +481,66 @@ func test_shape_outline_info_empty_edge_ids_reports_no_outline() -> void:
 	assert_false(TopologyOps.shape_outline_info(doc, [])["has_outline"])
 
 
+func test_face_owning_boundary_edge_returns_the_face() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLACK, 2)
+	var boundary := TopologyOps.boundary_edge_ids(doc, fid)
+	for eid in boundary:
+		assert_eq(TopologyOps.face_owning_boundary_edge(doc, eid), fid)
+
+
+func test_face_owning_boundary_edge_is_minus_one_for_standalone_edge() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(2, 0)], layer, Color.BLACK, 1)
+	assert_eq(TopologyOps.face_owning_boundary_edge(doc, doc.edges.ids()[0]), -1)
+
+
+func test_shape_outline_edge_ids_resolves_boundary_for_face_and_chain_for_edge() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLACK, 2)
+	var boundary := TopologyOps.boundary_edge_ids(doc, fid)
+	assert_eq(TopologyOps.shape_outline_edge_ids(doc, SelectionModel.Kind.FACE, fid), boundary)
+	var chain := TopologyOps.add_open_polyline(doc, [Vector2i(20, 20), Vector2i(22, 20)], layer, Color.BLACK, 1)
+	var eid := doc.edges.find_between(chain[0], chain[1])
+	assert_eq(TopologyOps.shape_outline_edge_ids(doc, SelectionModel.Kind.EDGE, eid), [eid] as Array[int])
+
+
+func test_apply_outline_style_copies_fields_onto_every_edge() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.TRANSPARENT, 0.0)
+	var boundary := TopologyOps.boundary_edge_ids(doc, fid)
+	var style := OutlineStyle.new(1, "Fence", Color.BLUE, 0.4, 0.0, 0.0, 1, 4.0, 2.0,
+		StrokeRibbon.Cap.SQUARE, StrokeRibbon.Join.MITER, 2, 3.0)
+	TopologyOps.apply_outline_style(doc, boundary, style)
+	for eid in boundary:
+		var e := doc.edges.get_edge(eid)
+		assert_eq(e.stroke, Color.BLUE)
+		assert_eq(e.width, 0.4)
+		assert_eq(e.dash_length, 4.0)
+		assert_eq(e.cap, StrokeRibbon.Cap.SQUARE)
+		assert_eq(e.line_count, 2)
+
+
+func test_clear_outline_resets_every_edge_to_no_outline() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLUE, 0.4)
+	var boundary := TopologyOps.boundary_edge_ids(doc, fid)
+	for eid in boundary:
+		doc.edges.get_edge(eid).dash_length = 4.0
+	TopologyOps.clear_outline(doc, boundary)
+	for eid in boundary:
+		var e := doc.edges.get_edge(eid)
+		assert_eq(e.stroke, Color.TRANSPARENT)
+		assert_eq(e.width, 0.0)
+		assert_eq(e.dash_length, 0.0)
+		assert_eq(e.cap, StrokeRibbon.Cap.ROUND)
+
+
 func test_set_shape_name_face_and_edge() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
@@ -635,23 +653,11 @@ func test_dissolve_vertex_reverses_insert() -> void:
 	assert_eq(doc.faces.get_face(fid).loop.size(), 4)
 
 
-func test_insert_vertex_on_edge_inherits_style() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLACK, 2, 5)
-	var eid := doc.edges.ids()[0]
-	var v := TopologyOps.insert_vertex_on_edge(doc, eid, Vector2i(20, 20))
-	var e := doc.edges.get_edge(eid)  # not the original id (removed) — fetch the new halves instead
-	assert_null(e)
-	for nid in doc.edges.using_vertex(v):
-		assert_eq(doc.edges.get_edge(nid).style, 5)
-
-
 func test_insert_vertex_on_edge_inherits_outline_extras() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	TopologyOps.add_polygon_shape(doc, TopologyOps.default_shape_corners(32, Vector2i(8, 8), 4),
-		layer, Color.RED, Color.BLACK, 2, 5, 0.0, 0.0, 1, 4.0, 2.0, StrokeRibbon.Cap.SQUARE, StrokeRibbon.Join.MITER, 2, 3.0)
+		layer, Color.RED, Color.BLACK, 2, 0.0, 0.0, 1, 4.0, 2.0, StrokeRibbon.Cap.SQUARE, StrokeRibbon.Join.MITER, 2, 3.0)
 	var eid := doc.edges.ids()[0]
 	var v := TopologyOps.insert_vertex_on_edge(doc, eid, Vector2i(20, 20))
 	for nid in doc.edges.using_vertex(v):
@@ -664,21 +670,11 @@ func test_insert_vertex_on_edge_inherits_outline_extras() -> void:
 		assert_eq(e.line_gap, 3.0)
 
 
-func test_dissolve_vertex_inherits_style() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLACK, 2, 5)
-	var v := TopologyOps.insert_vertex_on_edge(doc, doc.edges.ids()[0], Vector2i(20, 20))
-	TopologyOps.dissolve_vertex(doc, v)
-	for eid in doc.edges.ids():
-		assert_eq(doc.edges.get_edge(eid).style, 5)
-
-
 func test_dissolve_vertex_inherits_outline_extras() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	TopologyOps.add_polygon_shape(doc, TopologyOps.default_shape_corners(32, Vector2i(8, 8), 4),
-		layer, Color.RED, Color.BLACK, 2, 5, 0.0, 0.0, 1, 4.0, 2.0, StrokeRibbon.Cap.SQUARE, StrokeRibbon.Join.MITER, 2, 3.0)
+		layer, Color.RED, Color.BLACK, 2, 0.0, 0.0, 1, 4.0, 2.0, StrokeRibbon.Cap.SQUARE, StrokeRibbon.Join.MITER, 2, 3.0)
 	var v := TopologyOps.insert_vertex_on_edge(doc, doc.edges.ids()[0], Vector2i(20, 20))
 	TopologyOps.dissolve_vertex(doc, v)
 	for eid in doc.edges.ids():
@@ -1154,7 +1150,7 @@ func test_mirror_carries_outline_extras_to_slave_edge() -> void:
 	var layer := doc.layers.order()[0]
 	var v0 := doc.vertices.add(Vector2i(4, 4))
 	var v1 := doc.vertices.add(Vector2i(8, 4))
-	doc.edges.add(v0, v1, layer, Color.BLACK, 1, -1, 0.0, 0.0, 1,
+	doc.edges.add(v0, v1, layer, Color.BLACK, 1, 0.0, 0.0, 1,
 		4.0, 2.0, StrokeRibbon.Cap.SQUARE, StrokeRibbon.Join.MITER, 2, 3.0)
 	TopologyOps.mirror_across_axis(doc, true, Rect2i(0, 0, 32, 32))
 	var mv0 := doc.vertices.find_at(Vector2i(28, 4))

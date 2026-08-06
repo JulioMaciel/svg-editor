@@ -1,11 +1,12 @@
 class_name RawStrokeEditSession
 extends RefCounted
 ## Live apply of literal stroke fields (color/width/roughness/bowing/sketch_passes/dash/cap/join/
-## line_count/line_gap) to one or more standalone-line edges, with commit/cancel -- mirrors
-## OutlineApplySession's shape, but writes the values directly onto each target edge instead of
-## resolving a OutlineStyleLibrary id, and never touches `style` (stays -1, unlinked). Backs the
-## middle-click single-segment editor and the shift+click whole-line editor (LineToolController) --
-## one edge id or a whole chain's ids both just go through begin(edge_ids).
+## line_count/line_gap) to one or more edges, with commit/cancel -- writes the values directly onto
+## each target edge, never through a named OutlineStyleLibrary entry (there's no id-link on EdgeData
+## at all). Backs the middle-click single-segment editor and the shift+click whole-line editor for
+## standalone Lines, AND (since the outline redesign) the whole-shape editor for a FACE's boundary
+## edges, all via LineToolController -- one edge id or a whole edge-id set both just go through
+## begin(edge_ids).
 
 var _ctx: ToolContext
 var _edges: Dictionary[int, Dictionary] = {}  # eid -> {"stroke", "width", "roughness", "bowing", "sketch_passes", "dash_length", "dash_gap", "cap", "join", "line_count", "line_gap"}
@@ -78,7 +79,7 @@ func _apply(fields: Dictionary) -> void:
 		if e == null:
 			continue
 		e.stroke = fields["stroke"]
-		e.width = int(fields["width"])
+		e.width = float(fields["width"])
 		e.roughness = float(fields["roughness"])
 		e.bowing = float(fields["bowing"])
 		e.sketch_passes = int(fields["sketch_passes"])
@@ -97,7 +98,7 @@ func _restore() -> void:
 			continue
 		var orig: Dictionary = _edges[eid]
 		e.stroke = orig["stroke"]
-		e.width = int(orig["width"])
+		e.width = float(orig["width"])
 		e.roughness = float(orig["roughness"])
 		e.bowing = float(orig["bowing"])
 		e.sketch_passes = int(orig["sketch_passes"])

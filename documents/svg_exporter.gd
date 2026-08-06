@@ -3,9 +3,10 @@ extends RefCounted
 ## Pure AssetDocument -> SVG string. Straight faces/edges become <polygon>/<line> (integer pixel
 ## coordinates); a curved edge becomes a <path> ("Q"/"C" commands), and so does a face when
 ## doc.curved_faces is on (its boundary walked edge-by-edge, oriented to the loop direction).
-## Grid cells scale to pixels by px_per_cell. Grouped per VISIBLE layer (bottom -> top) as
-## <g inkscape:label>. No file IO here — a caller writes the string (see SvgWriter). Faces emit
-## before edges within a layer so strokes paint over fills.
+## Grid cells scale to pixels by px_per_cell — stroke width too (EdgeData.width is grid-cell units,
+## same as a vertex coordinate, so `stroke-width` is always `e.width * px_per_cell`). Grouped per
+## VISIBLE layer (bottom -> top) as <g inkscape:label>. No file IO here — a caller writes the string
+## (see SvgWriter). Faces emit before edges within a layer so strokes paint over fills.
 
 static func to_svg(doc: AssetDocument) -> String:
 	var bounds := ExportBounds.compute(doc)
@@ -117,13 +118,13 @@ static func _edge_svg(doc: AssetDocument, eid: int, e: EdgeData, offset: Vector2
 	var scale := float(doc.px_per_cell)
 	if e.is_curved():
 		var tail := e.svg_tail(pa, pb, scale)
-		return '    <path d="M %s %s" fill="none" stroke="%s" stroke-opacity="%s" stroke-width="%d" stroke-linecap="%s" />' % [
+		return '    <path d="M %s %s" fill="none" stroke="%s" stroke-opacity="%s" stroke-width="%s" stroke-linecap="%s" />' % [
 			_fmt_point(pa * scale), tail,
-			_rgb(e.stroke), _alpha(e.stroke), e.width, _cap_str(e.cap)]
-	return '    <line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-opacity="%s" stroke-width="%d" stroke-linecap="%s" />' % [
+			_rgb(e.stroke), _alpha(e.stroke), _fmt_num(e.width * scale), _cap_str(e.cap)]
+	return '    <line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-opacity="%s" stroke-width="%s" stroke-linecap="%s" />' % [
 		_fmt_num(pa.x * scale), _fmt_num(pa.y * scale),
 		_fmt_num(pb.x * scale), _fmt_num(pb.y * scale),
-		_rgb(e.stroke), _alpha(e.stroke), e.width, _cap_str(e.cap)]
+		_rgb(e.stroke), _alpha(e.stroke), _fmt_num(e.width * scale), _cap_str(e.cap)]
 
 
 ## Hand-drawn variant: builds the same base grid-cell points the smooth path would use (straight
@@ -152,8 +153,8 @@ static func _sketchy_edge_svg(doc: AssetDocument, eid: int, e: EdgeData, pa: Vec
 			var cmd := "M" if i == 0 else "L"
 			parts.append("%s %s" % [cmd, _fmt_point((p - offset) * scale)])
 		subpaths.append(" ".join(parts))
-	return '    <path d="%s" fill="none" stroke="%s" stroke-opacity="%s" stroke-width="%d" stroke-linecap="%s" stroke-linejoin="%s" />' % [
-		" ".join(subpaths), _rgb(e.stroke), _alpha(e.stroke), e.width, _cap_str(e.cap), _join_str(e.join)]
+	return '    <path d="%s" fill="none" stroke="%s" stroke-opacity="%s" stroke-width="%s" stroke-linecap="%s" stroke-linejoin="%s" />' % [
+		" ".join(subpaths), _rgb(e.stroke), _alpha(e.stroke), _fmt_num(e.width * scale), _cap_str(e.cap), _join_str(e.join)]
 
 
 ## Dashed/multi-line stroke export: same base-points pipeline as `_sketchy_edge_svg` (sketch-
@@ -180,17 +181,17 @@ static func _ribbon_edge_svg(doc: AssetDocument, eid: int, e: EdgeData, pa: Vect
 			var offset_dist := (float(k) - float(line_count - 1) * 0.5) * e.line_gap
 			var offset_pts := StrokeRibbon.offset(px_pts, offset_dist)
 			for seg in DashSplitter.split(offset_pts, e.dash_length, e.dash_gap):
-				parts.append(_polyline_stroke_svg(seg, e))
+				parts.append(_polyline_stroke_svg(seg, e, scale))
 	return "\n".join(parts)
 
 
-static func _polyline_stroke_svg(pts: PackedVector2Array, e: EdgeData) -> String:
+static func _polyline_stroke_svg(pts: PackedVector2Array, e: EdgeData, scale: float) -> String:
 	var parts: Array[String] = []
 	for i in pts.size():
 		var cmd := "M" if i == 0 else "L"
 		parts.append("%s %s" % [cmd, _fmt_point(pts[i])])
-	return '    <path d="%s" fill="none" stroke="%s" stroke-opacity="%s" stroke-width="%d" stroke-linecap="%s" />' % [
-		" ".join(parts), _rgb(e.stroke), _alpha(e.stroke), e.width, _cap_str(e.cap)]
+	return '    <path d="%s" fill="none" stroke="%s" stroke-opacity="%s" stroke-width="%s" stroke-linecap="%s" />' % [
+		" ".join(parts), _rgb(e.stroke), _alpha(e.stroke), _fmt_num(e.width * scale), _cap_str(e.cap)]
 
 
 static func _cap_str(cap: int) -> String:

@@ -36,7 +36,7 @@ func test_edge_line_emitted_and_scaled() -> void:
 	var svg := SvgExporter.to_svg(doc)
 	assert_contains(svg, "<line")
 	assert_contains(svg, 'x2="30"')
-	assert_contains(svg, 'stroke-width="2"')
+	assert_contains(svg, 'stroke-width="20"')  # width 2 cells * px_per_cell 10
 
 
 func test_open_polyline_exports_lines_no_polygon() -> void:
@@ -57,7 +57,7 @@ func test_curved_edge_emitted_as_path() -> void:
 	e.cp1 = Vector2(0, 1)  # bows the midpoint to grid (1,1) -> scaled (10,10)
 	var svg := SvgExporter.to_svg(doc)
 	assert_contains(svg, '<path d="M 0,0 Q 10,10 20,0"')
-	assert_contains(svg, 'stroke-width="2"')
+	assert_contains(svg, 'stroke-width="20"')  # width 2 cells * px_per_cell 10
 	assert_false(svg.contains("<line"))
 
 
@@ -65,11 +65,11 @@ func test_sketchy_edge_emits_multi_subpath_path_not_line() -> void:
 	var doc := _square_doc()
 	var v1 := doc.vertices.add(Vector2i(0, 0))
 	var v2 := doc.vertices.add(Vector2i(4, 0))
-	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 2, -1, 0.3, 0.0, 2)
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 2, 0.3, 0.0, 2)
 	var svg := SvgExporter.to_svg(doc)
 	assert_false(svg.contains("<line"))
 	assert_contains(svg, "<path")
-	assert_contains(svg, 'stroke-width="2"')
+	assert_contains(svg, 'stroke-width="20"')  # width 2 cells * px_per_cell 10
 	# two passes -> two "M" subpath starts in the path's "d" attribute
 	var prefix := '<path d="'
 	var d_start := svg.find(prefix) + prefix.length()
@@ -82,7 +82,7 @@ func test_sketchy_edge_export_is_deterministic() -> void:
 	var doc := _square_doc()
 	var v1 := doc.vertices.add(Vector2i(0, 0))
 	var v2 := doc.vertices.add(Vector2i(4, 0))
-	doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 2, -1, 0.3, 0.1, 1)
+	doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 2, 0.3, 0.1, 1)
 	var svg1 := SvgExporter.to_svg(doc)
 	var svg2 := SvgExporter.to_svg(doc)
 	assert_eq(svg1, svg2)
@@ -92,7 +92,7 @@ func test_sketchy_edge_parses_in_godot() -> void:
 	var doc := _square_doc()
 	var v1 := doc.vertices.add(Vector2i(0, 0))
 	var v2 := doc.vertices.add(Vector2i(4, 0))
-	doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 2, -1, 0.3, 0.1, 2)
+	doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 2, 0.3, 0.1, 2)
 	var img := Image.new()
 	var err := img.load_svg_from_string(SvgExporter.to_svg(doc), 1.0)
 	assert_eq(err, OK)
@@ -128,7 +128,7 @@ func test_sketchy_edge_join_parametrized_from_style() -> void:
 	var doc := _square_doc()
 	var v1 := doc.vertices.add(Vector2i(0, 0))
 	var v2 := doc.vertices.add(Vector2i(4, 0))
-	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 2, -1, 0.3, 0.0, 1)
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 2, 0.3, 0.0, 1)
 	doc.edges.get_edge(eid).join = StrokeRibbon.Join.BEVEL
 	var svg := SvgExporter.to_svg(doc)
 	assert_contains(svg, 'stroke-linejoin="bevel"')
@@ -139,7 +139,7 @@ func test_dashed_edge_emits_multiple_path_segments_no_line() -> void:
 	doc.px_per_cell = 10
 	var v1 := doc.vertices.add(Vector2i(0, 0))
 	var v2 := doc.vertices.add(Vector2i(10, 0))  # 100px chord
-	doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 2, -1, 0.0, 0.0, 1, 20.0, 20.0)
+	doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 2, 0.0, 0.0, 1, 20.0, 20.0)
 	var svg := SvgExporter.to_svg(doc)
 	assert_false(svg.contains("<line"))
 	assert_eq(svg.count("<path"), 3)  # 100px / (20 on + 20 off) -> 3 "on" runs (0-20, 40-60, 80-100)
@@ -159,7 +159,7 @@ func test_multi_line_edge_emits_two_parallel_paths() -> void:
 	var doc := _square_doc()
 	var v1 := doc.vertices.add(Vector2i(0, 0))
 	var v2 := doc.vertices.add(Vector2i(4, 0))
-	doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 2, -1, 0.0, 0.0, 1,
+	doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 2, 0.0, 0.0, 1,
 		0.0, 0.0, StrokeRibbon.Cap.ROUND, StrokeRibbon.Join.ROUND, 2, 3.0)
 	var svg := SvgExporter.to_svg(doc)
 	assert_false(svg.contains("<line"))

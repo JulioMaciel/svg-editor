@@ -51,15 +51,16 @@ func test_bbox_widened_by_curved_edge_bow() -> void:
 	assert_gt(curved_bounds.size.y, straight_bounds.size.y)
 
 
-## Padding is half the widest edge's stroke width (converted px -> cells via px_per_cell) plus the
-## flat SLACK_CELLS margin. A 20px stroke at px_per_cell=10 -> exactly 1 cell of half-width padding,
-## chosen so the total (1.0 + SLACK_CELLS 1.0 = 2.0) is a whole number with no rounding slack.
+## Padding is half the widest edge's stroke width (already grid-cell units, same as the width value
+## itself -- no px_per_cell conversion needed anymore) plus the flat SLACK_CELLS margin. A 2.0-cell-
+## wide stroke -> exactly 1 cell of half-width padding, chosen so the total (1.0 + SLACK_CELLS 1.0
+## = 2.0) is a whole number with no rounding slack.
 func test_padding_scales_with_widest_edge_width() -> void:
 	var doc := AssetDocument.new()
 	doc.px_per_cell = 10
 	var v1 := doc.vertices.add(Vector2i(0, 0))
 	var v2 := doc.vertices.add(Vector2i(10, 0))
-	doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 20)
+	doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 2.0)
 	var bounds := ExportBounds.compute(doc)
 	assert_eq(bounds, Rect2i(-2, -2, 14, 4))
 

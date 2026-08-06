@@ -4,9 +4,9 @@ extends Tool
 ## TopologyOps.add_open_polyline). Each click appends a point (reusing/sharing an existing vertex
 ## at that cell); clicking again on the last-placed point, pressing Enter, or switching away
 ## commits the chain as one undo step. Esc abandons it instead. Right-click pops the last point.
-## Every new line always starts solid black, 1px, unlinked (own fixed default, independent of the
-## shared paint color/active outline style) -- per-segment styling is done afterward via
-## middle-click (single segment) / shift+click (whole line), see LineToolController.
+## Every new line always starts solid black, thin (own fixed default, independent of the shared
+## paint color) -- per-segment styling is done afterward via middle-click (single segment) /
+## shift+click (whole line), see LineToolController.
 
 var _cells: Array[Vector2i] = []
 var _cursor := Vector2i.ZERO
@@ -56,7 +56,7 @@ func on_secondary(_cell: Vector2i) -> void:
 func _finish() -> void:
 	if _cells.size() >= 2:
 		ctx.begin_change()
-		var ids := TopologyOps.add_open_polyline(ctx.doc, _cells, ctx.active_layer, Color.BLACK, 1)
+		var ids := TopologyOps.add_open_polyline(ctx.doc, _cells, ctx.active_layer, Color.BLACK, 0.1)
 		ctx.end_change()
 		# Keep the freshly-drawn chain inside the Layers panel's edit-focus scope, if one is active --
 		# same reasoning as AddShapeTool: a stale focus snapshot has no way to know about ids that

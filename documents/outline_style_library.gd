@@ -9,7 +9,7 @@ var _styles: Dictionary[int, OutlineStyle] = {}
 var _next_id: int = 1
 
 
-func add(name: String, color: Color, width: int = 2, roughness: float = 0.0, bowing: float = 0.0, sketch_passes: int = 1,
+func add(name: String, color: Color, width: float = 0.1, roughness: float = 0.0, bowing: float = 0.0, sketch_passes: int = 1,
 		dash_length: float = 0.0, dash_gap: float = 0.0, cap: int = StrokeRibbon.Cap.ROUND,
 		join: int = StrokeRibbon.Join.ROUND, line_count: int = 1, line_gap: float = 0.0) -> int:
 	var id := _next_id
@@ -50,7 +50,7 @@ func has(id: int) -> bool:
 func seed_default_if_empty() -> int:
 	if not _styles.is_empty():
 		return ids()[0]
-	return add("Outline", Color(0.2, 0.2, 0.2, 1.0), 2)
+	return add("Outline", Color(0.2, 0.2, 0.2, 1.0), 0.1)
 
 
 func size() -> int:

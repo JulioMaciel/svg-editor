@@ -120,6 +120,9 @@ var _mirror_shape_popup: DirectionPickerPopup  # opened by the toolbar's single 
 var _flip_shape_popup: DirectionPickerPopup  # opened by the toolbar's single Flip Shape trigger button
 var _mirror_curve_popup: DirectionPickerPopup  # opened by the toolbar's single Copy Curve trigger button
 var _shape_picker_popup: ShapePickerPopup  # opened by right-clicking the toolbar's Add Square button
+var _set_outline_popup: SetOutlinePopup  # opened by a Layers-panel shape row's "Set Outline" context-menu item
+var _pending_outline_kind := -1  # the shape row _set_outline_popup was opened for -- resolved when style_chosen fires
+var _pending_outline_seed_id := -1
 var _arrange_menu: PopupMenu  # right-click Bring to Front/Forward/Send Backward/to Back on a Face/Shape-mode hit
 var _settings_dialog: SettingsDialog
 var _name_label := Label.new()
@@ -362,6 +365,10 @@ func _build_ui() -> void:
 	add_child(_shape_picker_popup)
 	_shape_picker_popup.shape_chosen.connect(_on_shape_picked)
 
+	_set_outline_popup = SetOutlinePopup.new()
+	add_child(_set_outline_popup)
+	_set_outline_popup.style_chosen.connect(_on_outline_template_chosen)
+
 	_arrange_menu = PopupMenu.new()
 	add_child(_arrange_menu)
 	_arrange_menu.id_pressed.connect(_on_arrange_menu_action)
@@ -439,6 +446,8 @@ func _build_ui() -> void:
 	_layers.shape_hover_cleared.connect(_on_layer_shape_hover_cleared)
 	_layers.shape_visibility_set.connect(_on_shape_visibility_set)
 	_layers.shape_outline_visibility_set.connect(_on_shape_outline_visibility_set)
+	_layers.shape_set_outline_requested.connect(_on_shape_set_outline_requested)
+	_layers.shape_remove_outline_requested.connect(_on_shape_remove_outline_requested)
 	_layers.shape_rename_requested.connect(_on_shape_rename_requested)
 	_layers.shape_reorder_requested.connect(_on_shape_reorder_requested)
 	_layers.shape_whole_edit_requested.connect(_on_shape_whole_edit_requested)
@@ -537,9 +546,7 @@ func _build_draw_view() -> HBoxContainer:
 	_layers.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right_vb.add_child(DockSection.new("Layers", _layers, true, true))
 	_outline_panel = OutlinePanel.new()
-	var outline_section := DockSection.new("Outline", _outline_panel, false)
-	_outline_panel.active_name_changed.connect(outline_section.set_subtitle)
-	right_vb.add_child(outline_section)
+	right_vb.add_child(DockSection.new("Outline", _outline_panel, false))
 
 	# Textures keeps its own dock column (it wants the width for thumbnails), but is a DockSection
 	# so the whole column minimizes to its header strip when collapsed. Reference image lives at the
@@ -821,7 +828,7 @@ func _setup_tools() -> void:
 	_ctx.model_changed.connect(_after_model_change)
 	_recolor = RecolorSession.new(_ctx)
 	_gradient_edit = GradientEditSession.new(_ctx)
-	_outline_ctl.setup(_ctx, _outline_panel, self)
+	_outline_ctl.setup(_outline_panel, self)
 	_line_ctl = LineToolController.new()
 	add_child(_line_ctl)
 	_line_ctl.setup(_ctx, self)
@@ -883,7 +890,6 @@ func _on_pattern_recipe_deleted(id: int) -> void:
 func _setup_outline() -> void:
 	_outline_ctl = OutlineStylesController.new(AUTOSAVE_DELAY_SEC)
 	add_child(_outline_ctl)
-	_outline_ctl.document_dirtied.connect(func() -> void: _mark_dirty())
 
 
 ## Creates the AtlasExportCoordinator — full wiring (the dialog, built by _build_ui) happens later
@@ -1405,15 +1411,15 @@ func _mirror_curve_mode_active() -> bool:
 
 
 ## Make Shape toolbar button/shortcut -- copies the selected vertices (3+) into a brand-new shape
-## on the active layer, using the current paint color and active outline style, same as AddShapeTool.
-## Selects the new shape afterward (same pattern as _duplicate_selection).
+## on the active layer, using the current paint color, same as AddShapeTool (no outline -- see
+## TopologyOps.apply_outline_style). Selects the new shape afterward (same pattern as
+## _duplicate_selection).
 func _on_make_shape_requested() -> void:
 	var ids := _selection.of_kind(SelectionModel.Kind.VERTEX)
 	if ids.size() < 3:
 		return
 	_ctx.begin_change()
-	var fid := TopologyOps.make_shape_from_vertices(_doc, ids, _active_layer, _ctx.color, _ctx.stroke_color, _ctx.width, _ctx.outline_style,
-		_ctx.roughness, _ctx.bowing, _ctx.sketch_passes, _ctx.dash_length, _ctx.dash_gap, _ctx.cap, _ctx.join, _ctx.line_count, _ctx.line_gap)
+	var fid := TopologyOps.make_shape_from_vertices(_doc, ids, _active_layer, _ctx.color, Color.TRANSPARENT, 0.0)
 	_ctx.end_change()
 	_select_pasted(TopologyOps.connected_component(_doc, SelectionModel.Kind.FACE, fid))
 	DebugLog.line("[make-shape] f%d from %d vertices" % [fid, ids.size()])
@@ -1582,7 +1588,6 @@ func _on_selection_changed() -> void:
 	_refresh_flip_shape_enabled()
 	_refresh_mirror_curve_enabled()
 	_refresh_make_shape_enabled()
-	_outline_ctl.sync_active_from_selection(_selection.of_kind(SelectionModel.Kind.FACE), _selection.of_kind(SelectionModel.Kind.EDGE))
 	_queue_layers_refresh()
 
 
@@ -1779,14 +1784,14 @@ func _paint_key(allow_double: bool) -> void:
 
 
 ## Middle-click on the canvas: opens the color popup for whatever's directly under the cursor,
-## anchored at the click. An edge linked to a outline style edits that style live (see
-## OutlineStylesController.open_editor) -- editing it propagates to every edge sharing the style. An
-## unlinked standalone-line edge opens the full raw-stroke segment editor (LineToolController) --
-## Lines only, a shape's own unlinked boundary edge keeps the plain color-only popup below. A
-## gradient face's body/axis is left alone (its stops are handled by the branch above -- clicking
-## its body would otherwise clear the gradient via FaceStore.set_fill). Anything else recolorable
-## opens a plain single-entity RecolorSession; nothing under the cursor falls back to editing the
-## current paint color.
+## anchored at the click. A standalone-line edge opens the full raw-stroke segment editor
+## (LineToolController), unchanged from before. A FACE's boundary edge instead opens the SAME
+## editor scoped to the WHOLE shape's boundary at once (generalized as part of the outline redesign
+## -- a face's boundary is one cohesive outline unit, same "shape" grouping used everywhere else in
+## this codebase). A gradient face's body/axis is left alone (its stops are handled by the branch
+## above -- clicking its body would otherwise clear the gradient via FaceStore.set_fill); a plain
+## face still opens a single-entity RecolorSession. Nothing under the cursor falls back to editing
+## the current paint color.
 func _on_canvas_middle_clicked(at: Vector2) -> void:
 	var hit := _canvas.pick_at_cursor()
 	if hit["kind"] == SelectionModel.Kind.FACE:
@@ -1806,17 +1811,15 @@ func _on_canvas_middle_clicked(at: Vector2) -> void:
 	if hit["kind"] == SelectionModel.Kind.EDGE:
 		var eid: int = hit["id"]
 		var e := _doc.edges.get_edge(eid)
-		if e != null and e.style != -1:
-			_outline_ctl.open_editor(e.style, at)
-			DebugLog.line("[outline] edit style #%d (middle-click)" % e.style)
+		if e == null:
 			return
-		if e != null and TopologyOps.is_standalone_edge(_doc, eid):
-			_line_ctl.open_segment_editor(eid, at)
-			DebugLog.line("[line] edit segment e%d (middle-click)" % eid)
+		var owning_fid := TopologyOps.face_owning_boundary_edge(_doc, eid)
+		if owning_fid != -1:
+			_line_ctl.open_whole_line_editor(TopologyOps.boundary_edge_ids(_doc, owning_fid), at)
+			DebugLog.line("[outline] edit shape outline f%d (middle-click)" % owning_fid)
 			return
-		if _recolor.begin([], [eid]):
-			_color_popup.edit(_recolor.seed_color(), at)
-			DebugLog.line("[recolor] begin (edge e%d, middle-click)" % eid)
+		_line_ctl.open_segment_editor(eid, at)
+		DebugLog.line("[line] edit segment e%d (middle-click)" % eid)
 		return
 	_color_bar.open_color_picker()
 	DebugLog.line("[paint] color picker (middle-click, nothing under cursor)")
@@ -1830,17 +1833,16 @@ func _on_line_whole_edit_requested(edge_ids: Array[int]) -> void:
 	DebugLog.line("[line] edit whole line (%d segments, shift+click)" % edge_ids.size())
 
 
-## Middle-click on a line row in the Layers panel -- same whole-line editor shift+click on canvas
-## opens, just triggered from the dock instead (LayersPanel._ShapeRow only ever emits this for an
-## EDGE-kind row, never FACE).
+## Middle-click on a line row in the Layers panel (same whole-line editor shift+click on canvas
+## opens, triggered from the dock instead), OR the "Edit Outline" context-menu item on either kind
+## of shape row -- both land here, both resolve to the same whole-shape edge set (boundary for a
+## FACE, standalone chain for an EDGE) via TopologyOps.shape_outline_edge_ids.
 func _on_shape_whole_edit_requested(kind: int, seed_id: int, at: Vector2) -> void:
-	if kind != SelectionModel.Kind.EDGE:
+	var edge_ids := TopologyOps.shape_outline_edge_ids(_doc, kind, seed_id)
+	if edge_ids.is_empty():
 		return
-	var chain := TopologyOps.standalone_chain_containing(_doc, seed_id)
-	if chain.is_empty():
-		return
-	_line_ctl.open_whole_line_editor(chain, at)
-	DebugLog.line("[line] edit whole line (%d segments, layers-panel middle-click)" % chain.size())
+	_line_ctl.open_whole_line_editor(edge_ids, at)
+	DebugLog.line("[outline] edit whole shape outline (%d segments)" % edge_ids.size())
 
 
 ## Right-click arrange menu (Bring to Front/Forward/Send Backward/to Back) -- only in Face/Shape
@@ -2389,6 +2391,45 @@ func _on_shape_outline_visibility_set(kind: int, seed_id: int, visible: bool) ->
 	_mark_dirty()
 
 
+## "Set Outline" context-menu item -- opens the template picker at the click's screen position,
+## remembering which shape it's for so _on_outline_template_chosen knows what to apply to.
+func _on_shape_set_outline_requested(kind: int, seed_id: int, at: Vector2) -> void:
+	_pending_outline_kind = kind
+	_pending_outline_seed_id = seed_id
+	_set_outline_popup.open(_outline_ctl.library, at)
+
+
+## SetOutlinePopup.style_chosen -- one-shot copy of the picked template's fields onto the pending
+## shape's edges (TopologyOps.apply_outline_style), one undo step. Never links an id -- editing the
+## template afterward doesn't touch this shape, and editing this shape afterward doesn't touch the
+## template (see CLAUDE.md "Outline styles").
+func _on_outline_template_chosen(id: int) -> void:
+	var style := _outline_ctl.library.get_style(id)
+	if style == null:
+		return
+	var edge_ids := TopologyOps.shape_outline_edge_ids(_doc, _pending_outline_kind, _pending_outline_seed_id)
+	if edge_ids.is_empty():
+		return
+	_ctx.begin_change()
+	TopologyOps.apply_outline_style(_doc, edge_ids, style)
+	_ctx.end_change()
+	_refresh_layers()
+	DebugLog.line("[outline] applied template #%d (%d edges)" % [id, edge_ids.size()])
+
+
+## "Remove Outline" context-menu item -- resets the shape's edges to the "no outline" state
+## (TopologyOps.clear_outline), one undo step.
+func _on_shape_remove_outline_requested(kind: int, seed_id: int) -> void:
+	var edge_ids := TopologyOps.shape_outline_edge_ids(_doc, kind, seed_id)
+	if edge_ids.is_empty():
+		return
+	_ctx.begin_change()
+	TopologyOps.clear_outline(_doc, edge_ids)
+	_ctx.end_change()
+	_refresh_layers()
+	DebugLog.line("[outline] removed outline (%d edges)" % edge_ids.size())
+
+
 func _on_shape_rename_requested(kind: int, seed_id: int, new_name: String) -> void:
 	if new_name.strip_edges().is_empty():
 		return
@@ -2704,10 +2745,15 @@ func _on_fs_delete(key: String) -> void:
 		_refresh_filesystem()
 		return
 	DebugLog.line("[fs] deleted %s" % key)
-	_mark_dirty()
 	if key == _current_key or _current_key.begins_with(key + "/"):
+		# the outgoing doc's own key was just deleted -- _new_document()'s internal _save() flush
+		# must not reserialize + resurrect it under that (still current, not yet swapped) key
+		_doc_saver.dirty = false
 		_new_document()  # calls _refresh_filesystem() itself
+		_ensure_dir(_store_path().get_base_dir())
+		AssetStoreIO.save(_store, _store_path())  # persist the deletion now -- the fresh blank doc won't mark the saver dirty on its own
 	else:
+		_mark_dirty()
 		_refresh_filesystem()
 
 

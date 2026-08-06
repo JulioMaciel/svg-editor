@@ -9,7 +9,8 @@ extends PopupPanel
 ## reused as-is — the shell seeds it with that stop's color and routes the result to a
 ## GradientEditSession instead of RecolorSession; see PaintTool's on-canvas stop editing, which owns
 ## add/remove/move — this popup only ever picks one RGBA color).
-## Dragging the picker emits `color_previewed`; dragging the width spinbox emits `width_previewed`;
+## Dragging the picker emits `color_previewed`; dragging the width slider (grid-cell units, 0.0-2.0)
+## emits `width_previewed`;
 ## dragging the roughness/bowing sliders or the passes spinbox emits `sketch_previewed`; picking a
 ## cap/join/dash-preset/line-count emits `cap_previewed`/`join_previewed`/`dash_previewed`/
 ## `lines_previewed` (the caller live-applies all of these, no undo). Clicking outside the
@@ -26,17 +27,17 @@ extends PopupPanel
 signal color_previewed(c: Color)
 signal color_committed(c: Color)
 signal edit_cancelled
-signal width_previewed(w: int)
+signal width_previewed(w: float)
 signal sketch_previewed(roughness: float, bowing: float, passes: int)
 signal cap_previewed(cap: int)
 signal join_previewed(join: int)
 signal dash_previewed(dash_length: float, dash_gap: float)
 signal lines_previewed(line_count: int, line_gap: float)
-signal outline_committed(name: String, c: Color, w: int, roughness: float, bowing: float, passes: int,
+signal outline_committed(name: String, c: Color, w: float, roughness: float, bowing: float, passes: int,
 	dash_length: float, dash_gap: float, cap: int, join: int, line_count: int, line_gap: float)
 signal outline_cancelled
 signal outline_delete_requested
-signal segment_committed(c: Color, w: int, roughness: float, bowing: float, passes: int,
+signal segment_committed(c: Color, w: float, roughness: float, bowing: float, passes: int,
 	dash_length: float, dash_gap: float, cap: int, join: int, line_count: int, line_gap: float)
 signal segment_cancelled
 
@@ -47,10 +48,16 @@ const _DASH_SOLID := 0
 const _DASH_DASHED := 1
 const _DASH_DOTTED := 2
 const _DASH_CUSTOM := 3
+## Converts the width slider's grid-cell-unit value into an effective px width before deriving dash
+## presets below -- dash_length/dash_gap stay in their own (unconverted) px-like unit, so presets
+## computed straight off the raw 0.0-2.0 width would come out far too small. 16.0 matches
+## SettingsKeys.DEFAULT_PX_PER_CELL, a reasonable fixed reference (this popup has no doc to read the
+## real px_per_cell from).
+const _DASH_WIDTH_SCALE := 16.0
 
 var _picker := ColorPicker.new()
 var _name := LineEdit.new()
-var _width := SpinBox.new()
+var _width := HSlider.new()
 var _width_row: Control
 var _roughness := HSlider.new()
 var _bowing := HSlider.new()
@@ -103,14 +110,11 @@ func _ready() -> void:
 	_delete_btn.add_theme_color_override("font_hover_color", _COLOR_DANGER)
 	_delete_btn.pressed.connect(_on_delete_pressed)
 	box.add_child(_delete_btn)
-	var width_row := HBoxContainer.new()
-	var width_label := Label.new()
-	width_label.text = "Width (px)"
-	_width.min_value = 1
-	_width.max_value = 32
+	_width.min_value = 0.0
+	_width.max_value = 2.0
+	_width.step = 0.1
 	_width.value_changed.connect(_on_width_changed)
-	width_row.add_child(width_label)
-	width_row.add_child(_width)
+	var width_row := _labeled_row("Width", _width)
 	width_row.visible = false
 	box.add_child(width_row)
 	_width_row = width_row
@@ -262,7 +266,7 @@ func edit(start: Color, at: Vector2 = Vector2(-1, -1)) -> void:
 
 ## Opens the editor in outline-style mode: name/width/sketch/cap/join/dash/lines controls shown
 ## alongside the color picker and a live style-sample preview.
-func edit_outline(start_name: String, start_color: Color, start_width: int,
+func edit_outline(start_name: String, start_color: Color, start_width: float,
 		start_roughness: float, start_bowing: float, start_passes: int,
 		start_dash_length: float, start_dash_gap: float, start_cap: int, start_join: int,
 		start_line_count: int, start_line_gap: float, at: Vector2 = Vector2(-1, -1)) -> void:
@@ -280,7 +284,7 @@ func edit_outline(start_name: String, start_color: Color, start_width: int,
 ## edit_outline, minus the name field and Delete button (a raw standalone-line segment isn't a named
 ## OutlineStyle library entry) -- backs LineToolController's middle-click (one edge) / shift+click
 ## (whole chain) editors.
-func edit_segment(start_color: Color, start_width: int, start_roughness: float, start_bowing: float,
+func edit_segment(start_color: Color, start_width: float, start_roughness: float, start_bowing: float,
 		start_passes: int, start_dash_length: float, start_dash_gap: float, start_cap: int,
 		start_join: int, start_line_count: int, start_line_gap: float, at: Vector2 = Vector2(-1, -1)) -> void:
 	_outline_mode = false
@@ -294,7 +298,7 @@ func edit_segment(start_color: Color, start_width: int, start_roughness: float, 
 
 ## Shared control-seeding for edit_outline/edit_segment -- everything but the name field/Delete
 ## button, which only edit_outline shows.
-func _seed_style_controls(start_color: Color, start_width: int, start_roughness: float, start_bowing: float,
+func _seed_style_controls(start_color: Color, start_width: float, start_roughness: float, start_bowing: float,
 		start_passes: int, start_dash_length: float, start_dash_gap: float, start_cap: int,
 		start_join: int, start_line_count: int, start_line_gap: float) -> void:
 	_width_row.visible = true
@@ -350,7 +354,7 @@ func _on_picker_changed(c: Color) -> void:
 
 
 func _on_width_changed(w: float) -> void:
-	width_previewed.emit(int(w))
+	width_previewed.emit(w)
 	_sync_preview()
 
 
@@ -374,7 +378,7 @@ func _on_join_toggled(on: bool, idx: int) -> void:
 
 
 func _on_dash_preset_selected(idx: int) -> void:
-	var w := _width.value
+	var w := _width.value * _DASH_WIDTH_SCALE
 	match idx:
 		_DASH_SOLID:
 			_dash_length.set_value_no_signal(0.0)
@@ -426,7 +430,7 @@ func _sync_preview() -> void:
 	if not _outline_mode and not _segment_mode:
 		return
 	_style_preview.color = _picker.color
-	_style_preview.width = int(_width.value)
+	_style_preview.width = _width.value
 	_style_preview.roughness = _roughness.value
 	_style_preview.bowing = _bowing.value
 	_style_preview.sketch_passes = int(_passes.value)
@@ -468,7 +472,7 @@ func _on_hide() -> void:
 		elif r == CANCEL:
 			outline_cancelled.emit()
 		else:
-			outline_committed.emit(_name.text, _picker.color, int(_width.value),
+			outline_committed.emit(_name.text, _picker.color, _width.value,
 				_roughness.value, _bowing.value, int(_passes.value),
 				_dash_length.value, _dash_gap.value, _current_cap(), _current_join(),
 				int(_line_count.value), _line_gap.value)
@@ -476,7 +480,7 @@ func _on_hide() -> void:
 		if r == CANCEL:
 			segment_cancelled.emit()
 		else:
-			segment_committed.emit(_picker.color, int(_width.value),
+			segment_committed.emit(_picker.color, _width.value,
 				_roughness.value, _bowing.value, int(_passes.value),
 				_dash_length.value, _dash_gap.value, _current_cap(), _current_join(),
 				int(_line_count.value), _line_gap.value)
@@ -491,8 +495,14 @@ func _on_hide() -> void:
 ## in this app is often a straight 2-point chord with nothing for "join" to act on, so this widget
 ## deliberately draws a bend to make that control visible while authoring a style.
 class _StylePreview extends Control:
+	## Local px-per-cell reference for scaling `width` (grid-cell units, like EdgeData.width) into
+	## this widget's own raw-pixel drawing space -- roughness/bowing sample points are already raw
+	## px here (unlike OutlinePanel._Preview, which converts through its own CELL_PX), so only width
+	## needs this scale applied.
+	const CELL_PX := 24.0
+
 	var color := Color.WHITE
-	var width := 2
+	var width := 0.1
 	var roughness := 0.0
 	var bowing := 0.0
 	var sketch_passes := 1
@@ -517,8 +527,8 @@ class _StylePreview extends Control:
 				var offset_dist := (float(k) - float(lc - 1) * 0.5) * line_gap
 				var offset_pts := StrokeRibbon.offset(pass_pts, offset_dist)
 				for seg in DashSplitter.split(offset_pts, dash_length, dash_gap):
-					var poly := StrokeRibbon.build_polygon(seg, float(width), cap, join)
+					var poly := StrokeRibbon.build_polygon(seg, width * CELL_PX, cap, join)
 					if poly.size() >= 3:
 						draw_colored_polygon(poly, color)
 					else:
-						draw_polyline(seg, color, float(width))
+						draw_polyline(seg, color, width * CELL_PX)

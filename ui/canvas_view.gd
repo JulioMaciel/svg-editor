@@ -1280,7 +1280,7 @@ func _draw_ghost_copy(offset: Vector2i) -> void:
 			var e := _doc.edges.get_edge(eid)
 			var a := _world_screen(_doc.vertices.get_pos(e.a) + offset_v)
 			var b := _world_screen(_doc.vertices.get_pos(e.b) + offset_v)
-			draw_line(a, b, _ghost(e.stroke), maxf(1.0, float(e.width) * _zoom))
+			draw_line(a, b, _ghost(e.stroke), maxf(1.0, e.width * _base_cell_px * _zoom))
 
 
 func _ghost(c: Color) -> Color:
@@ -1389,11 +1389,15 @@ func _draw_edges() -> void:
 				color = Color(color.r, color.g, color.b, color.a * MIRROR_SLAVE_DIM)
 			if TopologyOps.edge_is_off_grid(_doc, eid) and not _pref_decimal_grid:
 				color = ThemeProvider.COLOR_EDGE_READONLY
-			var width := maxf(1.0, float(e.width) * _zoom)
+			var width := maxf(1.0, e.width * _base_cell_px * _zoom)
 			if selected:
 				color = ThemeProvider.COLOR_EDGE_SELECTED
 				width = maxf(width + 1.0, 3.0)
-			elif hovered:
+			elif hovered and e.stroke.a > 0.0 and e.width > 0.0:
+				# A shape with no real outline (transparent/zero-width, the default since the
+				# outline redesign) must stay looking outline-less on hover too -- a hover preview
+				# that fabricates a thick stroke here would contradict the Layers panel's own "no
+				# outline" swatch for the exact same shape.
 				color = ThemeProvider.COLOR_EDGE_HOVER
 				width = maxf(width + 1.0, HOVER_EDGE_WIDTH)
 			if _edge_needs_ribbon(e):
