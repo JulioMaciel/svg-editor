@@ -2484,23 +2484,38 @@ func _on_group_select_requested(layer_id: int, _member_seeds: Array[Dictionary])
 ## ._vertex_in_edit_scope). This is the one place canvas edit-focus is ever set from the panel.
 func _on_panel_selection_changed(shapes: Array) -> void:
 	var verts: Dictionary[int, bool] = {}
+	var own_verts: Dictionary[int, bool] = {}
 	for s in shapes:
 		var d: Dictionary = s
-		var comp := TopologyOps.connected_component(_doc, int(d["kind"]), int(d["seed_id"]))
+		var kind := int(d["kind"])
+		var seed_id := int(d["seed_id"])
+		var comp := TopologyOps.connected_component(_doc, kind, seed_id)
 		for v in comp["vertices"]:
 			verts[int(v)] = true
+		var own := TopologyOps.shape_component(_doc, kind, seed_id)
+		for v in own["vertices"]:
+			own_verts[int(v)] = true
 	var arr: Array[int] = []
 	for v in verts:
 		arr.append(v)
 	_canvas.set_edit_focus(arr)
-	_sync_decimal_grid_to_selection(arr)
+	var own_arr: Array[int] = []
+	for v in own_verts:
+		own_arr.append(v)
+	_sync_decimal_grid_to_selection(own_arr)
 
 
 ## Auto-syncs the Decimal sub-grid toggle to whatever the Layers panel selection above just
 ## resolved to: ON if every selected vertex is off-grid (Duplicate & Scale Free / decimal-drag
 ## placed), OFF if every one is on-grid, untouched on an empty or mixed selection (ambiguous --
-## nothing to declare). Reuses _on_decimal_grid_requested so the ToolBar button and ctx.decimal_grid
-## stay in lockstep exactly like the Alt+Wheel gesture, and no-ops if already in the right state.
+## nothing to declare). Takes the selected shapes' OWN geometry (TopologyOps.shape_component, not
+## the flooded connected_component set `_on_panel_selection_changed` builds for edit-focus above) --
+## a shape merely touching an unrelated on-grid shape at a shared vertex must not read as "mixed"
+## and silently skip the sync (real bug: selecting a Free-mode/decimal-placed shape attached to
+## ordinary on-grid geometry at one shared point never toggled the button on, since the flooded set
+## always dragged in that neighbor's on-grid vertices too). Reuses _on_decimal_grid_requested so the
+## ToolBar button and ctx.decimal_grid stay in lockstep exactly like the Alt+Wheel gesture, and
+## no-ops if already in the right state.
 func _sync_decimal_grid_to_selection(vertex_ids: Array[int]) -> void:
 	if vertex_ids.is_empty():
 		return
