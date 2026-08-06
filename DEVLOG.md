@@ -5,6 +5,18 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-06 (3) — Fix: 2026-08-06 (2)'s z-order fix double-drew shared boundary edges
+
+Regression from the same-day z-order fix below: its face loop iterated `TopologyOps
+.boundary_edge_ids(_doc, fid)` and set `covered[eid] = true`, but never checked `covered` first.
+Two adjacent faces sharing a boundary edge id (`find_between`'s dedup, see CLAUDE.md "Universal
+copy & paste") drew that shared edge once per owning face — double alpha-blended, reading as an
+exaggerated/darkened outline, worst at a corner where several shared edges meet (a multi-face
+frame/border shape's corners looked like solid dark blobs instead of a normal stroke). One-line
+fix: `if covered.has(eid): continue` before drawing. See `ui/canvas_view.gd`'s `_draw_faces_and_edges` doc comment.
+
+---
+
 ## 2026-08-06 (2) — Fix: outline strokes ignored layer/shape z-order, drew over everything
 
 Bug report: outlines painted over shapes/layers that should have been in front of them.
