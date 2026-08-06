@@ -217,19 +217,40 @@ func test_bar_drag_emits_offset_previewed_then_committed() -> void:
 	var press := InputEventMouseButton.new()
 	press.button_index = MOUSE_BUTTON_LEFT
 	press.pressed = true
-	press.position = Vector2(0, 8)  # stop 0's marker (offset 0.0) -- see _GradientBar's own layout consts
+	press.position = Vector2(0, 16)  # stop 0's marker center (offset 0.0) -- see _GradientBar's own layout consts
 	gp._bar._gui_input(press)
 	assert_empty(previewed)  # press alone (no motion) doesn't preview anything
 	var motion := InputEventMouseMotion.new()
-	motion.position = Vector2(100, 8)  # halfway across the 200px bar
+	motion.position = Vector2(100, 16)  # halfway across the 200px bar
 	gp._bar._gui_input(motion)
 	assert_eq(previewed, [[0, 0.5]])
 	var release := InputEventMouseButton.new()
 	release.button_index = MOUSE_BUTTON_LEFT
 	release.pressed = false
-	release.position = Vector2(100, 8)
+	release.position = Vector2(100, 16)
 	gp._bar._gui_input(release)
 	assert_eq(committed, [[0, 0.5]])
+
+
+## Regression: GradientEditSession.preview() hands the model a brand-new stops array on every
+## live-drag tick (see editor_shell._on_gradient_panel_offset_previewed's doc comment), which used
+## to leave the bar's own marker frozen at its pre-drag position/color for the whole gesture --
+## refresh_bar() is editor_shell's fix, pushing that same array straight into the bar. Row list is
+## deliberately untouched (no rebuild) -- confirmed by row identity surviving the call.
+func test_refresh_bar_updates_bar_stops_without_rebuilding_rows() -> void:
+	var gp := GradientPanel.new()
+	_mount(gp)
+	gp.set_gradient(FaceGradient.Kind.LINEAR, _stops())
+	var row0_before := gp._stops_list.get_child(0)
+	var new_stops: Array[FaceGradient.Stop] = [
+		FaceGradient.Stop.new(0.3, Color.GREEN),
+		FaceGradient.Stop.new(1.0, Color.BLUE),
+	]
+	gp.refresh_bar(new_stops)
+	assert_eq(gp._bar._stops.size(), 2)
+	assert_eq(gp._bar._stops[0].offset, 0.3)
+	assert_eq(gp._bar._stops[0].color, Color.GREEN)
+	assert_eq(gp._stops_list.get_child(0), row0_before)
 
 
 func test_bar_background_click_emits_add_requested_with_click_position() -> void:

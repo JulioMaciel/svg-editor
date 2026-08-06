@@ -2007,6 +2007,12 @@ func _on_gradient_panel_stop_move_requested(idx: int, delta: int) -> void:
 	_gradient_edit.commit(_gradient_edit.seed_kind(), stops)
 
 
+## GradientEditSession.preview() replaces f.gradient.stops with a brand-new array of cloned Stop
+## objects on every call (see gradient_edit_session.gd), orphaning whatever `stops` array the panel's
+## bar was drawing from — without the explicit refresh_bar() call below, the bar's marker (position
+## AND color) would sit frozen at its pre-drag state for the whole gesture, only catching up once
+## _refresh_gradient_panel() ran on commit. The on-canvas shape itself has no such bug (CanvasView
+## reads f.gradient fresh every redraw), which is why only the panel's own bar visibly lagged.
 func _on_gradient_panel_offset_previewed(idx: int, t: float) -> void:
 	if _gradient_panel_face_id == -1:
 		return
@@ -2019,6 +2025,7 @@ func _on_gradient_panel_offset_previewed(idx: int, t: float) -> void:
 		return
 	stops[idx].offset = t
 	_gradient_edit.preview(_gradient_edit.seed_kind(), stops)
+	_gradient_panel.refresh_bar(stops)
 
 
 func _on_gradient_panel_offset_committed(idx: int, t: float) -> void:
@@ -2043,6 +2050,7 @@ func _on_gradient_panel_color_previewed(idx: int, c: Color) -> void:
 		return
 	stops[idx].color = c
 	_gradient_edit.preview(_gradient_edit.seed_kind(), stops)
+	_gradient_panel.refresh_bar(stops)
 
 
 func _on_gradient_panel_color_committed(idx: int, c: Color) -> void:

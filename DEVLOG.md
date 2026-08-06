@@ -5,6 +5,41 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-06 (11) — Fix gradient bar's stop marker freezing mid-drag; enlarge the marker
+
+User reported dragging a stop marker on the `GradientPanel`'s gradient bar: the underlying color
+does change live, but the little square marker itself stays frozen in place until the mouse button
+is released. Also asked for the marker to be made 2x wider and 3x taller.
+
+**Root cause**: `GradientEditSession._apply` (unchanged, existing behavior) replaces
+`f.gradient.stops` with a brand-new array of freshly-cloned `Stop` objects on every single
+`preview()` call, mid-drag included. `GradientPanel`'s `_bar._stops` was only ever assigned by
+reference, once, at target-lock/commit time (`set_gradient`/`set_stops`) — so the very first
+`preview()` tick of a drag orphaned it: the bar kept drawing from the stale pre-drag array for the
+rest of the gesture. The on-canvas shape rendering has no equivalent bug (`CanvasView` reads
+`f.gradient` fresh on every redraw, never caching a `stops` reference), which is exactly why the
+user saw the color update live but the panel's own marker lag behind.
+
+**Fix**: new `GradientPanel.refresh_bar(stops: Array[FaceGradient.Stop])`, calling straight through
+to `_bar.set_stops(stops)`. `editor_shell._on_gradient_panel_offset_previewed`/
+`_on_gradient_panel_color_previewed` now call it right after `_gradient_edit.preview(...)`, handing
+the bar the exact same `stops` array that was just applied to the model. Deliberately not a full
+`set_gradient()` — that rebuilds every stop row's Controls from scratch, wasteful (and pointless) on
+every mouse-motion event, so `refresh_bar` only touches the bar widget.
+
+**Marker resize**: `_GradientBar`'s single `MARKER` constant (which did triple duty as width,
+height, and the reserved space above the strip) split into `MARKER_W := 16.0` (2x the old 8.0) and
+`MARKER_H := 24.0` (3x). `MARKER_TOL` (the point-distance hit-test radius) grew 10 → 16px to match —
+without it, a click near the now-bigger marker's corner (half-diagonal ≈14.4px away from center)
+would've missed, since the hit-test never grew when the visible marker did.
+
+Updated `gradient_panel_test.gd`'s drag test to press at the marker's new precise center (y=16, was
+8, hand-derived from the new constants) instead of relying on tolerance margin alone, and added
+`test_refresh_bar_updates_bar_stops_without_rebuilding_rows`. Full suite: 1223 passed, 0 failed. See
+`.claude/docs/GRADIENTS.md`.
+
+---
+
 ## 2026-08-06 (10) — Gradient panel: drop the opacity field, add up/down stop reorder buttons
 
 User feedback on the just-shipped `GradientPanel`'s stop rows (screenshot showing 3 rows, each with

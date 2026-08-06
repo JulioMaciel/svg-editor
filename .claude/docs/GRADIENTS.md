@@ -149,6 +149,27 @@ idiom) and `commit()` on the terminal `..._committed` signal. The panel is re-se
 reseed fires on every commit **and** on Undo/Redo for free, and never during a live preview
 (`preview()` deliberately skips `model_changed`, "canvas redraw only").
 
+**Fixed (2026-08-06): the bar's own marker used to sit frozen mid-drag even though the on-canvas
+shape's fill correctly live-updated.** Root cause: `GradientEditSession._apply` replaces
+`f.gradient.stops` with a brand-new array of cloned `Stop`s on every `preview()` call — the bar's
+`_stops` (set once, by reference, at target-lock or commit time) went stale the instant the first
+`preview()` ran, since it was still pointing at the now-orphaned pre-drag array. The on-canvas shape
+has no equivalent bug (`CanvasView` reads `f.gradient` fresh every redraw), which is why only the
+panel's own bar visibly lagged. Fix: `editor_shell`'s `_on_gradient_panel_offset_previewed`/
+`_on_gradient_panel_color_previewed` now call the new `GradientPanel.refresh_bar(stops)` right after
+`_gradient_edit.preview(...)`, handing the bar the exact same `stops` array just applied to the
+model. Deliberately NOT a full `set_gradient()` call — that would tear down and rebuild every stop
+row's Controls (`ColorPickerButton`/`LineEdit`/buttons) on every single mouse-motion event; the row
+list doesn't need it (each row's own swatch/hex already reflects its own live edit through its own
+widget), so `refresh_bar` only touches `_bar._stops` + `queue_redraw()`.
+
+**Stop markers are `MARKER_W`×`MARKER_H` = 16×24px (2x wider, 3x taller than the original 8×8
+square, 2026-08-06)** — `_GradientBar`'s two constants replaced the single `MARKER` one that used
+to double as width, height, AND the vertical space reserved above the strip for markers to poke
+into; `MARKER_TOL` (point-distance hit-test radius) grew from 10 to 16px alongside it so a click
+near the bigger marker's corner (half-diagonal ≈14.4px) still registers — otherwise the visible
+target would have grown while the effectively-clickable area near its edges didn't.
+
 `GradientPanel`'s control tree: a header row (`OptionButton` Linear/Radial + a "⇄" reverse button),
 a `_GradientBar` (custom-drawn horizontal preview strip with draggable square stop markers — the
 panel's own relocation of what used to be the on-canvas stop-marker drawing/hit-testing, just in a

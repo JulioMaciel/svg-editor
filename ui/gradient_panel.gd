@@ -83,6 +83,17 @@ func set_baker(baker: GradientBaker) -> void:
 	_bar.set_baker(baker)
 
 
+## Live-drag-only refresh: updates just the bar's marker positions/colors and preview strip from
+## `stops`, without touching the (heavier) stop-row list at all. Used mid-gesture by editor_shell's
+## offset/color ..._previewed handlers, since each preview tick hands the model a brand-new stops
+## array (see GradientEditSession._apply) that the bar would otherwise never see — a full
+## set_gradient() would work too, but it also tears down and rebuilds every row's Controls, which
+## is wasteful (and pointless — a row's own swatch/hex already reflect their own live edit through
+## their own widgets) to do on every single mouse-motion event.
+func refresh_bar(stops: Array[FaceGradient.Stop]) -> void:
+	_bar.set_stops(stops)
+
+
 ## Seeds every control from `kind`/`stops`, rebuilding the stop-row list. The selected row index is
 ## clamped, not reset, across a reseed (see _GradientBar.set_stops) so an in-progress edit's
 ## highlight survives a commit-triggered reseed instead of jumping back to stop 0 on every keystroke.
@@ -239,9 +250,10 @@ class _GradientBar extends Control:
 	signal offset_committed(idx: int, t: float)
 	signal add_requested(t: float)
 
-	const MARKER := 8.0
+	const MARKER_W := 16.0  # 2x the original 8.0 square
+	const MARKER_H := 24.0  # 3x the original 8.0 square
 	const BAR_H := 22.0
-	const MARKER_TOL := 10.0
+	const MARKER_TOL := 16.0  # covers the bigger marker's corners (half-diagonal ~14.4px)
 	const _CHECKER_CELL := 6.0
 
 	var _stops: Array[FaceGradient.Stop] = []
@@ -252,7 +264,7 @@ class _GradientBar extends Control:
 
 
 	func _init() -> void:
-		custom_minimum_size = Vector2(0.0, BAR_H + MARKER + 6.0)
+		custom_minimum_size = Vector2(0.0, BAR_H + MARKER_H + 6.0)
 		mouse_filter = Control.MOUSE_FILTER_STOP
 
 
@@ -276,7 +288,7 @@ class _GradientBar extends Control:
 
 
 	func _bar_rect() -> Rect2:
-		return Rect2(0.0, MARKER + 6.0, size.x, BAR_H)
+		return Rect2(0.0, MARKER_H + 6.0, size.x, BAR_H)
 
 
 	func _draw() -> void:
@@ -298,9 +310,9 @@ class _GradientBar extends Control:
 		draw_rect(r, Color(0.0, 0.0, 0.0, 0.6), false, 1.0)
 		for i in _stops.size():
 			var x := r.position.x + _stops[i].offset * r.size.x
-			var half := MARKER * 0.5 * (1.15 if i == _selected_idx else 1.0)
-			var top := r.position.y - 2.0 - MARKER
-			var rect := Rect2(x - half, top, half * 2.0, MARKER)
+			var half := MARKER_W * 0.5 * (1.15 if i == _selected_idx else 1.0)
+			var top := r.position.y - 2.0 - MARKER_H
+			var rect := Rect2(x - half, top, half * 2.0, MARKER_H)
 			var c := _stops[i].color
 			draw_rect(rect, Color(c.r, c.g, c.b, 1.0), true)
 			var outline := ThemeProvider.COLOR_GRADIENT_STOP_HOVER if i == _selected_idx else ThemeProvider.COLOR_GRADIENT_STOP_OUTLINE
@@ -344,7 +356,7 @@ class _GradientBar extends Control:
 		var best_d := MARKER_TOL
 		for i in _stops.size():
 			var x := r.position.x + _stops[i].offset * r.size.x
-			var y := r.position.y - 2.0 - MARKER * 0.5
+			var y := r.position.y - 2.0 - MARKER_H * 0.5
 			var d := Vector2(x, y).distance_to(pos)
 			if d <= best_d:
 				best_d = d
