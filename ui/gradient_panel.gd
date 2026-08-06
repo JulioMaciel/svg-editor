@@ -1,7 +1,7 @@
 class_name GradientPanel
 extends PanelContainer
 ## Figma-style floating panel for editing a face's FaceGradient off-canvas: type (Linear/Radial),
-## reverse, a draggable gradient bar, and a stop list (swatch/hex/opacity/remove). The p0/p1 axis
+## reverse, a draggable gradient bar, and a stop list (swatch/hex/move up/down/remove). The p0/p1 axis
 ## handles stay on-canvas (PaintTool's HANDLE state, see paint_tool.gd) — this panel owns
 ## everything else about a gradient. Built entirely in _init(), not _ready() — editor_shell wires
 ## this panel together synchronously during boot, before the tree is attached, same reasoning as
@@ -18,6 +18,7 @@ signal kind_changed(kind: int)
 signal reverse_requested()
 signal stop_add_requested(at_t: float)  # -1.0: no specific position, pick a sensible default
 signal stop_remove_requested(idx: int)
+signal stop_move_requested(idx: int, delta: int)  # delta -1: swap with the row above, +1: below
 signal stop_offset_previewed(idx: int, t: float)
 signal stop_offset_committed(idx: int, t: float)
 signal stop_color_previewed(idx: int, c: Color)
@@ -155,13 +156,15 @@ func _rebuild_stops_list() -> void:
 		_stops_list.add_child(_make_stop_row(i))
 
 
-## One stop row: a color swatch (full RGBA picker), a hex text field (RGB only, existing alpha
-## preserved), an opacity % field, and a remove button (disabled at the 2-stop floor
-## FaceGradient.remove_stop already enforces). Every control's initial value is set BEFORE its
-## change signal is connected (not after), so seeding a freshly-built row can never spuriously
-## fire a commit back up through a not-yet-connected listener — sidesteps needing to know whether
-## a given Control's setter emits on plain assignment (Range-derived controls like SpinBox do,
-## ColorPickerButton/LineEdit don't; ordering makes the distinction moot).
+## One stop row: a color swatch (full RGBA picker — alpha is edited there, not a separate opacity
+## field), a hex text field (RGB only, existing alpha preserved), up/down buttons that swap this
+## stop with its neighbor (disabled at whichever end of the list has no such neighbor), and a
+## remove button (disabled at the 2-stop floor FaceGradient.remove_stop already enforces). Every
+## control's initial value is set BEFORE its change signal is connected (not after), so seeding a
+## freshly-built row can never spuriously fire a commit back up through a not-yet-connected
+## listener — sidesteps needing to know whether a given Control's setter emits on plain assignment
+## (Range-derived controls like SpinBox do, ColorPickerButton/LineEdit don't; ordering makes the
+## distinction moot).
 func _make_stop_row(i: int) -> Control:
 	var row := PanelContainer.new()
 	row.add_theme_stylebox_override(&"panel", _row_style(i == _bar.selected_idx()))
@@ -198,17 +201,21 @@ func _make_stop_row(i: int) -> Control:
 	hex.focus_exited.connect(commit_hex)
 	hb.add_child(hex)
 
-	var opacity := SpinBox.new()
-	opacity.custom_minimum_size = Vector2(64, 0)
-	opacity.min_value = 0
-	opacity.max_value = 100
-	opacity.step = 1
-	opacity.suffix = "%"
-	opacity.set_value_no_signal(roundf(stop.color.a * 100.0))
-	opacity.value_changed.connect(func(v: float) -> void:
-		_highlight_row(i)
-		stop_color_committed.emit(i, Color(stop.color.r, stop.color.g, stop.color.b, v / 100.0)))
-	hb.add_child(opacity)
+	var up_btn := Button.new()
+	up_btn.text = "↑"
+	up_btn.focus_mode = Control.FOCUS_NONE
+	up_btn.tooltip_text = "Swap with the stop above"
+	up_btn.disabled = i == 0
+	up_btn.pressed.connect(func() -> void: stop_move_requested.emit(i, -1))
+	hb.add_child(up_btn)
+
+	var down_btn := Button.new()
+	down_btn.text = "↓"
+	down_btn.focus_mode = Control.FOCUS_NONE
+	down_btn.tooltip_text = "Swap with the stop below"
+	down_btn.disabled = i == _stops.size() - 1
+	down_btn.pressed.connect(func() -> void: stop_move_requested.emit(i, 1))
+	hb.add_child(down_btn)
 
 	var remove_btn := Button.new()
 	remove_btn.text = "—"

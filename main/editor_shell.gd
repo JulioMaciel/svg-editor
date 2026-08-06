@@ -547,6 +547,7 @@ func _build_draw_view() -> HBoxContainer:
 	_gradient_panel.reverse_requested.connect(_on_gradient_panel_reverse_requested)
 	_gradient_panel.stop_add_requested.connect(_on_gradient_panel_stop_add_requested)
 	_gradient_panel.stop_remove_requested.connect(_on_gradient_panel_stop_remove_requested)
+	_gradient_panel.stop_move_requested.connect(_on_gradient_panel_stop_move_requested)
 	_gradient_panel.stop_offset_previewed.connect(_on_gradient_panel_offset_previewed)
 	_gradient_panel.stop_offset_committed.connect(_on_gradient_panel_offset_committed)
 	_gradient_panel.stop_color_previewed.connect(_on_gradient_panel_color_previewed)
@@ -1984,6 +1985,25 @@ func _on_gradient_panel_stop_remove_requested(idx: int) -> void:
 		_gradient_edit.cancel()
 		return
 	stops.remove_at(idx)
+	_gradient_edit.commit(_gradient_edit.seed_kind(), stops)
+
+
+## Swaps stop `idx`'s color with its neighbor at `idx + delta` (-1: the row above, +1: below) —
+## offsets are left untouched, so the two rows simply exchange which color/hex shows at that list
+## position (see gradient_panel.gd's stop_move_requested doc). The panel already disables the
+## up/down button at whichever end has no such neighbor, but guard here too since the signal isn't
+## otherwise validated.
+func _on_gradient_panel_stop_move_requested(idx: int, delta: int) -> void:
+	if _gradient_panel_face_id == -1 or not _gradient_edit.begin(_gradient_panel_face_id):
+		return
+	var stops := _clone_gradient_stops(_gradient_edit.seed_stops())
+	var other := idx + delta
+	if idx < 0 or idx >= stops.size() or other < 0 or other >= stops.size():
+		_gradient_edit.cancel()
+		return
+	var tmp := stops[idx].color
+	stops[idx].color = stops[other].color
+	stops[other].color = tmp
 	_gradient_edit.commit(_gradient_edit.seed_kind(), stops)
 
 

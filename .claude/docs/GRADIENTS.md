@@ -153,8 +153,16 @@ reseed fires on every commit **and** on Undo/Redo for free, and never during a l
 a `_GradientBar` (custom-drawn horizontal preview strip with draggable square stop markers — the
 panel's own relocation of what used to be the on-canvas stop-marker drawing/hit-testing, just in a
 small local 0..1-mapped space instead of world/screen space), a "Stops" header + "+" add button,
-and a rebuilt-per-`set_gradient()` stop-row list (`ColorPickerButton` swatch, hex `LineEdit`,
-opacity `SpinBox`, disabled-at-2-stops remove button). The bar's preview strip reuses
+and a rebuilt-per-`set_gradient()` stop-row list (`ColorPickerButton` swatch — alpha is edited
+there, via its own `edit_alpha=true` popup, no separate opacity field — hex `LineEdit`, up/down
+reorder buttons, disabled-at-2-stops remove button). Reorder (2026-08-06) swaps a stop's `color`
+with its immediate neighbor's (`GradientPanel.stop_move_requested(idx, delta)`, `delta` ±1) —
+offsets are deliberately left untouched: since `FaceGradient.stops` is always kept sorted by
+`offset`, swapping which color sits at two already-fixed offset slots is the only edit that both (a)
+reads as "these two rows swapped places" from the row-list UI (which has no separate offset field to
+show a difference) and (b) survives being kept `_sort_stops()`-safe with zero extra bookkeeping — a
+naive index-only array swap would just get silently undone the next time anything re-sorts. The
+bar's preview strip reuses
 `GradientBaker.get_preview_texture(fg, FaceGradient.Kind.LINEAR)` — previously dead code in
 production (only exercised by its own unit test, from an even-earlier abandoned toolbar-swatch-
 preview feature) — always forced to LINEAR fill mode regardless of the face's actual kind, since

@@ -1,8 +1,11 @@
 extends "res://tests/framework/node_test_case.gd"
 ## GradientPanel: pure view + intent emitter over a face's FaceGradient. set_gradient() seeds the
 ## kind dropdown/bar/stop-row list (clamping, not resetting, the bar's selected index across a
-## reseed); every control emits its own intent signal rather than mutating anything itself. Built
-## in _init() -- same "mounted, not constructed-then-tested-cold" idiom as color_bar_test.gd.
+## reseed); every control emits its own intent signal rather than mutating anything itself. Alpha
+## is edited via the swatch's own ColorPickerButton popup (edit_alpha=true) — there's no separate
+## opacity field. Each row's up/down buttons emit stop_move_requested(idx, delta), disabled at
+## whichever end of the list has no such neighbor. Built in _init() -- same "mounted, not
+## constructed-then-tested-cold" idiom as color_bar_test.gd.
 
 
 func _stops() -> Array[FaceGradient.Stop]:
@@ -74,7 +77,7 @@ func test_remove_button_disabled_at_two_stops_enabled_at_three() -> void:
 	var gp2 := GradientPanel.new()
 	_mount(gp2)
 	gp2.set_gradient(FaceGradient.Kind.LINEAR, _stops())
-	assert_true((_row_hb(gp2, 0).get_child(3) as Button).disabled)
+	assert_true((_row_hb(gp2, 0).get_child(4) as Button).disabled)
 
 	var gp3 := GradientPanel.new()
 	_mount(gp3)
@@ -84,7 +87,55 @@ func test_remove_button_disabled_at_two_stops_enabled_at_three() -> void:
 		FaceGradient.Stop.new(1.0, Color.BLUE),
 	]
 	gp3.set_gradient(FaceGradient.Kind.LINEAR, three)
-	assert_false((_row_hb(gp3, 0).get_child(3) as Button).disabled)
+	assert_false((_row_hb(gp3, 0).get_child(4) as Button).disabled)
+
+
+## The up button has no neighbor above row 0; the down button has no neighbor below the last row.
+func test_move_buttons_disabled_at_list_ends() -> void:
+	var gp := GradientPanel.new()
+	_mount(gp)
+	var three: Array[FaceGradient.Stop] = [
+		FaceGradient.Stop.new(0.0, Color.RED),
+		FaceGradient.Stop.new(0.5, Color.GREEN),
+		FaceGradient.Stop.new(1.0, Color.BLUE),
+	]
+	gp.set_gradient(FaceGradient.Kind.LINEAR, three)
+	assert_true((_row_hb(gp, 0).get_child(2) as Button).disabled)  # row 0's up
+	assert_false((_row_hb(gp, 0).get_child(3) as Button).disabled)  # row 0's down
+	assert_false((_row_hb(gp, 1).get_child(2) as Button).disabled)  # middle row's up
+	assert_false((_row_hb(gp, 1).get_child(3) as Button).disabled)  # middle row's down
+	assert_false((_row_hb(gp, 2).get_child(2) as Button).disabled)  # last row's up
+	assert_true((_row_hb(gp, 2).get_child(3) as Button).disabled)  # last row's down
+
+
+func test_move_up_button_emits_stop_move_requested_with_negative_delta() -> void:
+	var gp := GradientPanel.new()
+	_mount(gp)
+	var three: Array[FaceGradient.Stop] = [
+		FaceGradient.Stop.new(0.0, Color.RED),
+		FaceGradient.Stop.new(0.5, Color.GREEN),
+		FaceGradient.Stop.new(1.0, Color.BLUE),
+	]
+	gp.set_gradient(FaceGradient.Kind.LINEAR, three)
+	var got: Array = []
+	gp.stop_move_requested.connect(func(idx: int, delta: int) -> void: got.append([idx, delta]))
+	(_row_hb(gp, 1).get_child(2) as Button).pressed.emit()
+	assert_eq(got, [[1, -1]])
+
+
+func test_move_down_button_emits_stop_move_requested_with_positive_delta() -> void:
+	var gp := GradientPanel.new()
+	_mount(gp)
+	var three: Array[FaceGradient.Stop] = [
+		FaceGradient.Stop.new(0.0, Color.RED),
+		FaceGradient.Stop.new(0.5, Color.GREEN),
+		FaceGradient.Stop.new(1.0, Color.BLUE),
+	]
+	gp.set_gradient(FaceGradient.Kind.LINEAR, three)
+	var got: Array = []
+	gp.stop_move_requested.connect(func(idx: int, delta: int) -> void: got.append([idx, delta]))
+	(_row_hb(gp, 1).get_child(3) as Button).pressed.emit()
+	assert_eq(got, [[1, 1]])
 
 
 func test_remove_button_emits_stop_remove_requested_with_row_index() -> void:
@@ -98,7 +149,7 @@ func test_remove_button_emits_stop_remove_requested_with_row_index() -> void:
 	gp.set_gradient(FaceGradient.Kind.LINEAR, three)
 	var got: Array[int] = []
 	gp.stop_remove_requested.connect(func(idx: int) -> void: got.append(idx))
-	(_row_hb(gp, 1).get_child(3) as Button).pressed.emit()
+	(_row_hb(gp, 1).get_child(4) as Button).pressed.emit()
 	assert_eq(got, [1])
 
 
@@ -152,19 +203,6 @@ func test_swatch_preview_then_popup_closed_commits() -> void:
 	assert_empty(committed)
 	swatch.popup_closed.emit()
 	assert_eq(committed, [Color.GREEN])
-
-
-func test_opacity_spinbox_change_emits_color_committed() -> void:
-	var gp := GradientPanel.new()
-	_mount(gp)
-	gp.set_gradient(FaceGradient.Kind.LINEAR, _stops())  # stop 0: opaque RED
-	var opacity := _row_hb(gp, 0).get_child(2) as SpinBox
-	var got: Array[Color] = []
-	gp.stop_color_committed.connect(func(_idx: int, c: Color) -> void: got.append(c))
-	opacity.value_changed.emit(50.0)
-	assert_eq(got.size(), 1)
-	assert_lt(absf(got[0].a - 0.5), 0.001)
-	assert_gt(got[0].r, 0.99)  # rgb untouched, only alpha changed
 
 
 func test_bar_drag_emits_offset_previewed_then_committed() -> void:

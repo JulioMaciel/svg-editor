@@ -5,6 +5,38 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-06 (10) — Gradient panel: drop the opacity field, add up/down stop reorder buttons
+
+User feedback on the just-shipped `GradientPanel`'s stop rows (screenshot showing 3 rows, each with
+swatch/hex/"100 %"/remove): remove the "100%" opacity field, and add buttons to swap a stop's place
+with a neighboring one.
+
+**Removed the per-row opacity `SpinBox`** — redundant with the swatch's own `ColorPickerButton`
+popup, which already has `edit_alpha = true` and its own alpha slider; the standalone field was
+just a second, more cluttered way to edit the exact same value. Deleted `tests/unit
+/gradient_panel_test.gd`'s `test_opacity_spinbox_change_emits_color_committed` outright (no
+replacement — coverage of alpha-via-swatch already exists in
+`test_swatch_preview_then_popup_closed_commits`).
+
+**Added up (`↑`)/down (`↓`) buttons per row**, new `GradientPanel.stop_move_requested(idx, delta)`
+signal (`delta` ±1), disabled at whichever end of the list has no such neighbor. Since
+`FaceGradient.stops` is always kept sorted by `offset` (`_sort_stops()`, called after any
+`add_stop`/`set_stop`), a naive array-index swap would just get silently undone the next time
+anything re-sorts — so the shell's new `editor_shell._on_gradient_panel_stop_move_requested` swaps
+the two stops' `color` fields instead, leaving `offset` untouched. That's not a workaround; it's
+provably the *same* final (offset, color) pairing an offset-swap-and-resort would produce (either
+operation exchanges which color sits at which of the two fixed offset slots), and it needs no
+resorting at all, so it composes trivially with `GradientEditSession`'s existing atomic
+begin+mutate+commit shape (mirrors `_on_gradient_panel_stop_remove_requested`'s guard-and-cancel
+pattern for an out-of-range index).
+
+Stop row's child layout shifted: swatch(0), hex(1), up(2), down(3), remove(4) — was swatch/hex/
+opacity/remove. Updated every hardcoded child-index lookup in `gradient_panel_test.gd` accordingly,
+plus 3 new tests (buttons disabled at both list ends, each button's emitted `(idx, delta)`). Full
+suite: 1222 passed, 0 failed. See `.claude/docs/GRADIENTS.md`'s updated control-tree writeup.
+
+---
+
 ## 2026-08-06 (9) — Gradient panel/handles lock in place once shown; style-change hover cursor for every paint-family mode
 
 Follow-up to (8), same day. User wanted the just-shipped `GradientPanel`/axis-handle overlay to stop
