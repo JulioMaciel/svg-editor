@@ -130,8 +130,8 @@ func _ready() -> void:
 
 	var sketch_box := VBoxContainer.new()
 	_roughness.min_value = 0.0
-	_roughness.max_value = 2.0
-	_roughness.step = 0.05
+	_roughness.max_value = 0.5
+	_roughness.step = 0.01
 	_roughness.value_changed.connect(_on_sketch_changed)
 	sketch_box.add_child(_slider_row("Roughness", _roughness, _roughness_value_label))
 	_bowing.min_value = 0.0

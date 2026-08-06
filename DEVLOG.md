@@ -5,6 +5,16 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-06 (6) — Narrow Roughness slider range to 0-0.5, finer step
+
+`_roughness`'s range was 0.0-2.0 step 0.05 (40 steps) -- most of that range produced unusably
+extreme jitter in practice. Narrowed to 0.0-0.5 step 0.01 (50 steps), so the same slider length
+now covers only the useful range at finer resolution. `Bowing` (still 0.0-2.0 step 0.05) and the
+data model's own `roughness` field (`EdgeData`/`OutlineStyle`, unbounded float, default 0.0) are
+unaffected -- this is a UI-range-only change, no `FORMAT_VERSION` implication.
+
+---
+
 ## 2026-08-06 (5) — ColorEditPopup sliders show their live numeric value
 
 Width/Roughness/Bowing/Line gap (the HSlider rows in the outline/segment editor) had no visible
