@@ -1579,21 +1579,25 @@ func _apply_order_op(op: Callable) -> void:
 	_ctx.end_change()
 
 
-func _nudge(delta: Vector2i) -> void:
+func _nudge(dir: Vector2i) -> void:
 	var vset := _selected_vertex_set()
 	if vset.is_empty():
 		return
-	if _ctx.mirror_active():
+	var delta := Vector2(dir)
+	if _ctx.decimal_grid:
+		delta *= 0.1
+	elif _ctx.mirror_active():
 		var origs: Array[Vector2] = []
 		for vid in vset:
 			origs.append(_doc.vertices.get_pos(int(vid)))
-		delta = TopologyOps.clamp_delta_to_master(origs, delta, true, _ctx.mirror_region)
-		if delta == Vector2i.ZERO:
+		var clamped := TopologyOps.clamp_delta_to_master(origs, dir, true, _ctx.mirror_region)
+		if clamped == Vector2i.ZERO:
 			return
+		delta = Vector2(clamped)
 	_ctx.begin_change()
 	for vid in vset:
 		var id := int(vid)
-		_doc.vertices.set_pos(id, _doc.vertices.get_pos(id) + Vector2(delta))
+		_doc.vertices.set_pos(id, _doc.vertices.get_pos(id) + delta)
 	_ctx.end_change()
 
 
