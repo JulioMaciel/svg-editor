@@ -81,27 +81,33 @@ class _Glyph extends Control:
 		var r := 11.0
 		match glyph:
 			ToolButton.Glyph.ADD:
+				# These buttons have no text label (the glyph IS the whole identity) -- drop the icon
+				# down into the label's now-empty spot instead of sitting in the upper-middle default
+				# position, so it's not crowded up against the keycap badge in the top-right corner.
+				var gc := c
+				if label.is_empty():
+					gc.y = size.y * 0.55
 				if shape_type == ShapeTypes.Type.CIRCLE:
 					# Circle shares Diamond's unit corners, so the generic polyline branch below would
 					# draw an indistinguishable diamond -- draw a true round arc instead.
-					draw_arc(c, r, 0.0, TAU, 24, col, 2.0)
+					draw_arc(gc, r, 0.0, TAU, 24, col, 2.0)
 				elif shape_type == ShapeTypes.Type.CAPSULE:
 					# Stadium: two straight sides + two semicircle caps, matching
 					# ShapeTypes.unit_corners(CAPSULE)'s 1:1 cap-radius:half-length proportions.
 					var cap_r := r * 0.5
 					var half_len := r * 0.5
-					draw_line(c + Vector2(-half_len, -cap_r), c + Vector2(half_len, -cap_r), col, 2.0)
-					draw_line(c + Vector2(-half_len, cap_r), c + Vector2(half_len, cap_r), col, 2.0)
-					draw_arc(c + Vector2(half_len, 0.0), cap_r, -PI * 0.5, PI * 0.5, 16, col, 2.0)
-					draw_arc(c + Vector2(-half_len, 0.0), cap_r, PI * 0.5, PI * 1.5, 16, col, 2.0)
+					draw_line(gc + Vector2(-half_len, -cap_r), gc + Vector2(half_len, -cap_r), col, 2.0)
+					draw_line(gc + Vector2(-half_len, cap_r), gc + Vector2(half_len, cap_r), col, 2.0)
+					draw_arc(gc + Vector2(half_len, 0.0), cap_r, -PI * 0.5, PI * 0.5, 16, col, 2.0)
+					draw_arc(gc + Vector2(-half_len, 0.0), cap_r, PI * 0.5, PI * 1.5, 16, col, 2.0)
 				elif shape_type != -1:
 					var pts := PackedVector2Array()
 					for u in ShapeTypes.unit_corners(shape_type):
-						pts.append(c + u * r)
+						pts.append(gc + u * r)
 					pts.append(pts[0])
 					draw_polyline(pts, col, 2.0)
 				else:
-					draw_rect(Rect2(c - Vector2(r, r), Vector2(r * 2.0, r * 2.0)), col, false, 2.0)
+					draw_rect(Rect2(gc - Vector2(r, r), Vector2(r * 2.0, r * 2.0)), col, false, 2.0)
 			ToolButton.Glyph.VERTEX:
 				draw_circle(c, 5.0, col)
 			ToolButton.Glyph.EDGE:
