@@ -783,13 +783,17 @@ array for per-shape z-order, see Standing decisions "Per-shape z-order" — an o
   icon). `ReferencePanel.activate_requested`/`clear_requested` are the two signals out;
   `editor_shell` wires `activate_requested` straight to `_on_toolbar(ToolBar.Btn.REFERENCE)`, same
   path the old button's click went through.
-- **Esc no longer deactivates the active tool/mode (reversed 2026-08-07).** A toggle-style toolbar
-  button (Vertex/Edge/Face/Shape/Curve, Add, Paint, Reference, ...) now only turns off by
-  re-clicking it, its own shortcut, or switching to a different button in its group (e.g. clicking
-  Edge mode while Vertex mode is active) — `editor_shell._on_escape`'s old third step
-  (`if _tools.active_id() != -1: _tools.deactivate_all()`) is gone outright. Esc still does its
-  other two jobs unchanged: (1) cancel an in-progress gesture (`Tool.cancel()` — a Line-tool chain,
-  a crop, a drag) and (2) clear the canvas selection.
+- **Esc no longer deactivates the Edit tool's mode selection (Vertex/Edge/Face/Shape/Curve) — every
+  other tool is untouched (narrowed 2026-08-07, after an initial same-day cut removed Esc-deactivate
+  for EVERY toolbar button, which went too far).** The 5 Edit-tool mode buttons are a "selection
+  mode" group — Esc backing out of one doesn't read as canceling anything, so it now only turns off
+  by re-clicking the active mode, its own shortcut, or switching to a different mode. Every other
+  toggle-style tool (Add, Line, Paint, Gradient, Reference, Texture, Dup Scale, ...) — directly
+  mouse-click-dependent, not a "mode" — keeps its original Esc-backs-out behavior unchanged.
+  `editor_shell._on_escape`'s third step is `if _tools.active_id() != -1 and _tools.active_id() !=
+  ToolController.Id.EDIT: _tools.deactivate_all()` — a single extra `Id.EDIT` exclusion on the
+  original check, not a removal. Esc's other two jobs are unchanged: (1) cancel an in-progress
+  gesture (`Tool.cancel()` — a Line-tool chain, a crop, a drag) and (2) clear the canvas selection.
 - **Add-shape grid buttons: only Square's right-click opens ShapePickerPopup; Capsule's right-click
   instead places the alternate (vertical) orientation (2026-08-07, narrowing the "any of the 4"
   behavior from the 2026-08-07 (earlier same-day) entry above under "Add tool's shapes").** Triangle
@@ -804,7 +808,7 @@ array for per-shape z-order, see Standing decisions "Per-shape z-order" — an o
   plain left click on any Add-shape button (`_on_toolbar`'s `_BTN_TO_SHAPE` branch) always resets it
   back to `false` first, so the vertical variant is reachable only via that one right-click.
 - **Layers panel: a layer row's highlight is a direct fact, not inferred from its children; Delete
-  moved to the right-click menu; sub-layers (one level of nesting) (2026-08-07).** Three related
+  moved to the right-click menu; sub-layers (one level of nesting) (2026-08-07).** Four related
   changes to `ui/layers_panel.gd`:
   1. Reverses "a layer row highlights ONLY when ALL of its children are selected"
      (`_all_children_selected_from`, removed outright) — clicking every child individually used to
@@ -836,6 +840,17 @@ array for per-shape z-order, see Standing decisions "Per-shape z-order" — an o
      duplicating the top-level-vs-sub-layer render path. `AssetDocument.FORMAT_VERSION` bumped to 36
      for the new `parent_id` field — an old file has no `"parent_id"` key on any layer, falling back
      to -1/top-level, no migration needed.
+  4. Removing the trash glyph (point 2) left a dead reserved-width gap between the eye/lock icons
+     and the row's right edge — `_Row._eye_x()`/`_lock_x()` dropped their `TRASH_W` offset so the
+     icons sit flush against the edge (just `TRASH_MARGIN` clearance) instead. The color-tag dot
+     (used to share that same trash-hover-only spot, hidden while hovered so the trash glyph could
+     take over) got its own slot left of the eye icon (`_dot_cx()`) and is no longer hover-gated —
+     nothing competes for that spot anymore. Same pass: a layer/shape/Group row's hover tooltip
+     (`PanelRow._draw()`'s `tooltip_text = _name`) was pure noise — it only ever repeated the name
+     already drawn on the row — so each Layers-panel row class's `_draw_content()` immediately
+     overwrites it back to `""` (runs after the base `_draw()` sets it, same override-hook idiom
+     `_draw_content` already exists for). Scoped to the Layers panel only — `FileSystemPanel`'s own
+     `PanelRow` subclass keeps its tooltip, unchanged.
 
 ---
 

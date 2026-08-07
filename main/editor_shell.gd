@@ -1103,18 +1103,25 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 
 
 # --- Escape cascade ----------------------------------------------------------
-## ESC priority: (1) cancel in-progress gesture, (2) clear selection. Esc deliberately does NOT
-## deactivate the active tool/mode anymore (reversed 2026-08-07) -- a toggle-style toolbar button
-## (Vertex/Edge/Face/Shape/Curve, Add, Paint, ...) now only turns off via re-clicking it, its own
-## shortcut, or switching to another button in its group (see ToolBar/ToolController); Esc still
-## cancels an in-progress gesture (a Line-tool chain, a crop, a drag) and clears selection, neither
-## of which is "the toggle button switching itself off".
+## ESC priority: (1) cancel in-progress gesture, (2) clear selection, (3) return to Edit tool --
+## EXCEPT when the active tool IS the Edit tool (Vertex/Edge/Face/Shape/Curve mode selection), which
+## Esc leaves alone (narrowed 2026-08-07, reversing the earlier same-day "Esc never deactivates
+## anything" cut -- that went too far). The distinction: a directly-mouse-click-dependent tool (Add,
+## Line, Paint, Gradient, Reference, Texture, Dup Scale, ...) still backs out on Esc, same as
+## before this feature ever touched Esc at all -- only the Edit tool's 5 mode buttons are a
+## "selection mode" group where Esc backing out doesn't make sense (there's no tool-less state to
+## fall back to that isn't also just "no mode selected", and re-clicking the active mode/switching to
+## another already covers turning it off). Those 5 buttons instead only turn off via re-clicking the
+## active one, its own shortcut, or switching to a different mode (see ToolBar/ToolController).
 func _on_escape() -> void:
 	if _tools.cancel_active():
 		_sync_reference_toggles()
 		return
 	if not _selection.is_empty():
 		_selection.clear()
+		return
+	if _tools.active_id() != -1 and _tools.active_id() != ToolController.Id.EDIT:
+		_tools.deactivate_all()
 
 
 # --- Settings dialog ---------------------------------------------------------

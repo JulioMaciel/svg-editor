@@ -851,6 +851,8 @@ class _Row extends PanelRow:
 	const CHEVRON_W := 14.0
 	const NAME_X := 24.0
 	const ICON_W := 18.0
+	const DOT_GAP := 6.0  # gap between the color-tag dot and the eye icon, see _dot_cx
+	const DOT_R := 6.0
 	enum { DROP_NONE, DROP_BEFORE, DROP_AFTER }
 
 	var layer_id := -1
@@ -909,15 +911,16 @@ class _Row extends PanelRow:
 
 
 	func _draw_content(mid_y: float) -> void:
+		tooltip_text = ""  # the row's name is already drawn in full/ellipsized -- a hover tooltip just repeats it
 		if _indent > 0.0:
 			_draw_tree_guide(mid_y)
 		if _has_shapes:
 			_draw_chevron(Vector2(CHEVRON_X + _indent, mid_y - 3.0), 3.0, _shape_expanded)
 		_draw_eye(Vector2(_eye_x() + ICON_W * 0.5, mid_y), 6.0)
 		_draw_lock(Vector2(_lock_x() + ICON_W * 0.5, mid_y), 6.0)
-		if not _hovered and _color_tag.a > 0.001:
-			draw_circle(Vector2(size.x - TRASH_MARGIN - TRASH_W * 0.5, mid_y), 6.0, _color_tag)
-			draw_arc(Vector2(size.x - TRASH_MARGIN - TRASH_W * 0.5, mid_y), 6.0, 0.0, TAU, 16, Color(0.0, 0.0, 0.0, 0.55), 1.2)
+		if _color_tag.a > 0.001:
+			draw_circle(Vector2(_dot_cx(), mid_y), DOT_R, _color_tag)
+			draw_arc(Vector2(_dot_cx(), mid_y), DOT_R, 0.0, TAU, 16, Color(0.0, 0.0, 0.0, 0.55), 1.2)
 		if _drag_marker != DROP_NONE:
 			var y := 0.0 if _drag_marker == DROP_BEFORE else size.y - 2.0
 			draw_rect(Rect2(_name_x() - 4.0, y, size.x - _name_x(), 2.0), ThemeProvider.COLOR_ACCENT, true)
@@ -966,14 +969,18 @@ class _Row extends PanelRow:
 			draw_arc(Vector2(c.x + sr * 0.45, body.position.y - sr * 0.3), sr, PI * 0.9, TAU * 0.8, 12, col, 1.3)
 
 
-	## Eye/lock sit right-aligned, just left of the hover-only trash slot -- always at the same X
-	## regardless of tree depth (only the name/chevron column indents).
+	## Eye/lock sit right-aligned, flush against the row's right edge (just TRASH_MARGIN of
+	## clearance) -- always at the same X regardless of tree depth (only the name/chevron column
+	## indents). No trash slot to sit left of anymore (2026-08-07 -- the old hover-only trash glyph
+	## is gone, delete moved to the right-click menu, see _show_trash); these used to also reserve
+	## TRASH_W to its left, leaving a dead gap once trash stopped drawing there, so that reservation
+	## is dropped and the color-tag dot got its own slot instead (see _dot_cx).
 	func _eye_x() -> float:
-		return size.x - TRASH_MARGIN - TRASH_W - ICON_W * 2.0
+		return size.x - TRASH_MARGIN - ICON_W * 2.0
 
 
 	func _lock_x() -> float:
-		return size.x - TRASH_MARGIN - TRASH_W - ICON_W
+		return size.x - TRASH_MARGIN - ICON_W
 
 
 	func _eye_rect() -> Rect2:
@@ -984,8 +991,15 @@ class _Row extends PanelRow:
 		return Rect2(_lock_x(), 0.0, ICON_W, size.y)
 
 
+	## The color-tag dot's own slot, left of the eye icon -- always shown when a tag is set (no
+	## longer hover-gated: that used to dodge the hover-only trash glyph sharing the same spot, but
+	## trash doesn't draw there anymore either way, see _draw_content).
+	func _dot_cx() -> float:
+		return _eye_x() - DOT_GAP - DOT_R
+
+
 	func _right_reserved_w() -> float:
-		return ICON_W * 2.0
+		return ICON_W * 2.0 + DOT_GAP + DOT_R * 2.0
 
 
 	func _chevron_rect() -> Rect2:
@@ -1239,6 +1253,7 @@ class _ShapeRow extends PanelRow:
 
 
 	func _draw_content(mid_y: float) -> void:
+		tooltip_text = ""  # the row's name is already drawn in full/ellipsized -- a hover tooltip just repeats it
 		_draw_tree_guide(mid_y)
 		_draw_outline_toggle(Vector2(_outline_x() + OUTLINE_W * 0.5, mid_y), 18.0)
 		if _has_outline:
@@ -1490,6 +1505,7 @@ class _GroupRow extends PanelRow:
 
 
 	func _draw_content(mid_y: float) -> void:
+		tooltip_text = ""  # the row's name is already drawn in full/ellipsized -- a hover tooltip just repeats it
 		_draw_tree_guide(mid_y)
 		_draw_chevron(Vector2(CHEVRON_X + _indent, mid_y - 3.0), 3.0, _expanded)
 		_draw_eye(Vector2(_eye_x() + EYE_W * 0.5, mid_y), 6.0)

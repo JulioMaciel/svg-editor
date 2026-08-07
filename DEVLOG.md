@@ -5,6 +5,32 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-07 (5) — Narrow the Esc fix, close the Layers panel's trash-glyph gap, drop the redundant row tooltip
+
+Follow-up correcting/extending entry (4) below, per user feedback after it shipped.
+
+**Esc fix was too broad.** Entry (4) made Esc stop deactivating EVERY toolbar tool. User: only the
+Edit tool's mode buttons (Vertex/Edge/Face/Shape/Curve — a "selection mode" group) should lose that
+behavior; directly mouse-click-dependent tools (Add, Line, Paint, Gradient, Reference, Texture, Dup
+Scale) should keep backing out on Esc, same as always. `editor_shell._on_escape`'s third step is now
+`if _tools.active_id() != -1 and _tools.active_id() != ToolController.Id.EDIT: _tools.deactivate_all()`
+— one added exclusion, not a removal.
+
+**Layers panel: closed the dead gap the removed trash glyph left behind.** `_Row._eye_x()`/`_lock_x()`
+used to reserve `TRASH_W` to their left for the hover-only trash glyph that entry (4) already removed
+— that reservation just became empty dead space. Both now sit flush against the row's right edge
+(`TRASH_MARGIN` only). The color-tag dot, which used to share that same spot (hidden while hovered so
+trash could take over), got its own slot left of the eye icon and is no longer hover-gated.
+
+**Layers panel: dropped the per-row hover tooltip.** `PanelRow._draw()` sets `tooltip_text = _name`
+unconditionally — on a layer/shape/Group row this just repeated the name already drawn on the row
+itself, pure noise. Each Layers-panel row class's `_draw_content()` (which runs right after that
+assignment, same override hook already used for everything else row-specific) now resets it to `""`.
+Scoped to the Layers panel only, via the override hook — `FileSystemPanel`'s own `PanelRow` rows keep
+their tooltip untouched, since the base class itself wasn't touched.
+
+---
+
 ## 2026-08-07 (4) — Reference button relocation, Esc no longer detoggles tools, Layers panel cleanup + sub-layers, Add-shape right-click narrowing
 
 Five separate, user-requested changes landed in one pass.

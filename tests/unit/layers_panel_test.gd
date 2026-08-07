@@ -93,6 +93,49 @@ func test_layer_row_has_no_trash_glyph() -> void:
 	assert_false(row._show_trash())
 
 
+## Eye/lock no longer reserve the old trash glyph's width now that it's gone (2026-08-07) -- they
+## sit flush against the row's right edge instead of leaving a dead gap.
+func test_layer_row_eye_and_lock_sit_flush_with_right_edge() -> void:
+	var row := LayersPanel._Row.new()
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	assert_eq(row._lock_x(), 200.0 - LayersPanel._Row.TRASH_MARGIN - LayersPanel._Row.ICON_W)
+	assert_eq(row._eye_x(), 200.0 - LayersPanel._Row.TRASH_MARGIN - LayersPanel._Row.ICON_W * 2.0)
+
+
+## The color-tag dot moved to its own slot left of the eye icon (no longer sharing/hover-gated
+## against the now-gone trash glyph's spot) -- it doesn't overlap the eye icon's rect.
+func test_layer_row_color_tag_dot_sits_left_of_eye_icon() -> void:
+	var row := LayersPanel._Row.new()
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	assert_lt(row._dot_cx(), row._eye_x())
+
+
+## A row's hover tooltip just repeated the already-visible name -- removed as noise (2026-08-07).
+## _draw_content is a plain method (not a real engine _draw() callback), so it's callable directly.
+func test_layer_row_draw_content_clears_tooltip() -> void:
+	var row := LayersPanel._Row.new()
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row.tooltip_text = "Some Name"
+	row._draw_content(13.0)
+	assert_eq(row.tooltip_text, "")
+
+
+func test_shape_row_draw_content_clears_tooltip() -> void:
+	var row := LayersPanel._ShapeRow.new()
+	row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	row.tooltip_text = "Some Name"
+	row._draw_content(13.0)
+	assert_eq(row.tooltip_text, "")
+
+
+func test_group_row_draw_content_clears_tooltip() -> void:
+	var row := LayersPanel._GroupRow.new()
+	row.size = Vector2(200.0, LayersPanel._GroupRow.ROW_H)
+	row.tooltip_text = "Some Name"
+	row._draw_content(13.0)
+	assert_eq(row.tooltip_text, "")
+
+
 func test_delete_layer_context_item_emits_delete_requested() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
