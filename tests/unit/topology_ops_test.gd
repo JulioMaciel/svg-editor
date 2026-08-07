@@ -294,6 +294,31 @@ func test_add_polygon_shape_hexagon() -> void:
 	assert_eq(doc.faces.size(), 1)
 
 
+func test_add_polygon_shape_defaults_to_straight_edges_without_edge_curves() -> void:
+	var doc := AssetDocument.new()
+	doc.tile_period = 32
+	var layer := doc.layers.order()[0]
+	var corners := ShapeTypes.grid_corners(ShapeTypes.Type.SQUARE, 32, Vector2i(8, 8), 4)
+	TopologyOps.add_polygon_shape(doc, corners, layer, Color.RED, Color.BLACK, 2)
+	for eid in doc.edges.ids():
+		assert_eq(doc.edges.get_edge(eid).curve, EdgeData.CurveKind.STRAIGHT)
+
+
+func test_add_polygon_shape_applies_optional_edge_curves() -> void:
+	var doc := AssetDocument.new()
+	doc.tile_period = 32
+	var layer := doc.layers.order()[0]
+	var corners := ShapeTypes.grid_corners(ShapeTypes.Type.CIRCLE, 32, Vector2i(16, 16), 4)
+	var edge_curves := ShapeTypes.circle_edge_curves(4)
+	var fid := TopologyOps.add_polygon_shape(doc, corners, layer, Color.RED, Color.BLACK, 2, 0.0, 0.0, 1,
+		0.0, 0.0, StrokeRibbon.Cap.ROUND, StrokeRibbon.Join.ROUND, 1, 0.0, edge_curves)
+	assert_ne(fid, -1)
+	var eids := TopologyOps.boundary_edge_ids(doc, fid)
+	assert_size(eids, 4)
+	for eid in eids:
+		assert_eq(doc.edges.get_edge(eid).curve, EdgeData.CurveKind.CUBIC)
+
+
 func test_add_polygon_shape_links_outline_extras_to_every_edge() -> void:
 	var doc := AssetDocument.new()
 	doc.tile_period = 32

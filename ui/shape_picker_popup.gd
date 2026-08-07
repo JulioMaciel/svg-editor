@@ -1,8 +1,8 @@
 class_name ShapePickerPopup
 extends PopupPanel
-## Small floating panel listing the 4 non-default Add shapes (Triangle/Diamond/Hexagon/Octagon) as
-## icon buttons -- opened by right-clicking the toolbar's Square Add button (ToolBar keeps Square as
-## its one visible, dedicated Add button; every other shape now lives only in here). Same
+## Small floating panel listing the 5 non-default Add shapes (Triangle/Diamond/Hexagon/Octagon/
+## Circle) as icon buttons -- opened by right-clicking the toolbar's Square Add button (ToolBar keeps
+## Square as its one visible, dedicated Add button; every other shape now lives only in here). Same
 ## build/open_near idiom as DirectionPickerPopup/TileGridScalePopup. Picking a shape emits
 ## shape_chosen and closes; clicking outside just closes (no signal).
 
@@ -12,12 +12,14 @@ const BTN_SIZE := Vector2(44, 44)
 const MARGIN := 8.0
 const SHAPES: Array[int] = [
 	ShapeTypes.Type.TRIANGLE, ShapeTypes.Type.DIAMOND, ShapeTypes.Type.HEXAGON, ShapeTypes.Type.OCTAGON,
+	ShapeTypes.Type.CIRCLE,
 ]
 const TOOLTIPS: Dictionary[int, String] = {
 	ShapeTypes.Type.TRIANGLE: "Add Triangle",
 	ShapeTypes.Type.DIAMOND: "Add Diamond",
 	ShapeTypes.Type.HEXAGON: "Add Hexagon",
 	ShapeTypes.Type.OCTAGON: "Add Octagon",
+	ShapeTypes.Type.CIRCLE: "Add Circle",
 }
 
 var _hb := HBoxContainer.new()

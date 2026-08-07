@@ -570,17 +570,29 @@ static func add_default_shape(doc: AssetDocument, center: Vector2i, half: int, l
 
 ## Drops a closed polygon shape from an explicit corner loop (a face + one boundary edge per side,
 ## all sharing the loop's vertices). Generalizes add_default_shape to any corner count (square,
-## triangle, hexagon, ...) — see ShapeTypes for the corner geometry. Returns the face id.
+## triangle, hexagon, ...) — see ShapeTypes for the corner geometry. `edge_curves`, if non-empty, is
+## a parallel array aligned to `corners`/edge index i (edge i runs corner i -> corner (i+1)%N): each
+## non-empty entry is a {"curve","cp1","cp2"} dict (ShapeTypes.circle_edge_curves's own shape)
+## applied to that edge right after creation, promoting it off STRAIGHT — e.g. Circle's 4 CUBIC
+## arcs. Empty (the default) keeps every edge STRAIGHT, unchanged from before this param existed.
+## Returns the face id.
 static func add_polygon_shape(doc: AssetDocument, corners: Array[Vector2i], layer: int, fill: Color, stroke: Color, width: float,
 		roughness: float = 0.0, bowing: float = 0.0, sketch_passes: int = 1,
 		dash_length: float = 0.0, dash_gap: float = 0.0, cap: int = StrokeRibbon.Cap.ROUND,
-		join: int = StrokeRibbon.Join.ROUND, line_count: int = 1, line_gap: float = 0.0) -> int:
+		join: int = StrokeRibbon.Join.ROUND, line_count: int = 1, line_gap: float = 0.0,
+		edge_curves: Array[Dictionary] = []) -> int:
 	var ids := PackedInt32Array()
 	for c in corners:
 		ids.append(doc.vertices.add(c))
 	for i in ids.size():
-		doc.edges.add(ids[i], ids[(i + 1) % ids.size()], layer, stroke, width, roughness, bowing, sketch_passes,
+		var eid := doc.edges.add(ids[i], ids[(i + 1) % ids.size()], layer, stroke, width, roughness, bowing, sketch_passes,
 			dash_length, dash_gap, cap, join, line_count, line_gap)
+		if i < edge_curves.size() and not edge_curves[i].is_empty():
+			var ec: Dictionary = edge_curves[i]
+			var e := doc.edges.get_edge(eid)
+			e.curve = int(ec.get("curve", EdgeData.CurveKind.STRAIGHT))
+			e.cp1 = ec.get("cp1", Vector2.ZERO)
+			e.cp2 = ec.get("cp2", Vector2.ZERO)
 	return doc.faces.add(ids, layer, fill)
 
 

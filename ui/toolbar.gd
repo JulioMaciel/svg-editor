@@ -16,7 +16,7 @@ signal mirror_curve_menu_requested(global_rect: Rect2)  ## Copy Curve button pre
 signal make_shape_requested                        ## Make Shape button pressed (needs >=3 vertices selected)
 signal add_shape_menu_requested(global_rect: Rect2)  ## right-click on Add Square -- shell opens ShapePickerPopup near global_rect
 
-enum Btn { ADD_SQUARE, ADD_TRIANGLE, ADD_DIAMOND, ADD_HEXAGON, ADD_OCTAGON, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT, PATTERN, REFERENCE, LINE, MIRROR_REGION, DUP_SCALE, DUP_SCALE_FREE }
+enum Btn { ADD_SQUARE, ADD_TRIANGLE, ADD_DIAMOND, ADD_HEXAGON, ADD_OCTAGON, ADD_CIRCLE, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT, PATTERN, REFERENCE, LINE, MIRROR_REGION, DUP_SCALE, DUP_SCALE_FREE }
 
 # Which ShortcutActions id drives each button's keycaps (so a rebind refreshes the right badge).
 const BTN_ACTION := {
@@ -25,6 +25,7 @@ const BTN_ACTION := {
 	Btn.ADD_DIAMOND: ShortcutActions.TOOL_ADD_DIAMOND,
 	Btn.ADD_HEXAGON: ShortcutActions.TOOL_ADD_HEXAGON,
 	Btn.ADD_OCTAGON: ShortcutActions.TOOL_ADD_OCTAGON,
+	Btn.ADD_CIRCLE: ShortcutActions.TOOL_ADD_CIRCLE,
 	Btn.VERTEX: ShortcutActions.MODE_VERTEX,
 	Btn.EDGE: ShortcutActions.MODE_EDGE,
 	Btn.FACE: ShortcutActions.MODE_FACE,
@@ -171,8 +172,8 @@ func _ready() -> void:
 
 func set_active(btn: int) -> void:
 	var b := btn
-	if b == Btn.ADD_TRIANGLE or b == Btn.ADD_DIAMOND or b == Btn.ADD_HEXAGON or b == Btn.ADD_OCTAGON:
-		b = Btn.ADD_SQUARE  # only Square is a real toolbar button now -- the other 4 live in ShapePickerPopup
+	if b == Btn.ADD_TRIANGLE or b == Btn.ADD_DIAMOND or b == Btn.ADD_HEXAGON or b == Btn.ADD_OCTAGON or b == Btn.ADD_CIRCLE:
+		b = Btn.ADD_SQUARE  # only Square is a real toolbar button now -- the other 5 live in ShapePickerPopup
 	if _buttons.has(b):
 		_buttons[b].button_pressed = true
 
@@ -229,7 +230,7 @@ func set_decimal_grid_state(on: bool) -> void:
 ## Repaint each tool button's shortcut keycaps from the live bindings (after a rebind). The Mirror
 ## Shape/Copy Curve trigger buttons have no keycap of their own -- each opens a popup of 4 directional
 ## actions, each with its own independently rebindable shortcut shown in the Settings dialog instead.
-## Same story for Btn.ADD_TRIANGLE/ADD_DIAMOND/ADD_HEXAGON/ADD_OCTAGON -- they're still real
+## Same story for Btn.ADD_TRIANGLE/ADD_DIAMOND/ADD_HEXAGON/ADD_OCTAGON/ADD_CIRCLE -- they're still real
 ## ShortcutActions ids (rebindable, dispatched by editor_shell), just no longer real toolbar buttons,
 ## so the has()-guard below skips them same as it does the two trigger buttons.
 func refresh_keycaps(shortcuts: ShortcutMap) -> void:

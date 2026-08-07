@@ -85,6 +85,28 @@ func test_set_shape_type_refreshes_preview() -> void:
 	assert_true(canvas.has_shape_preview())
 
 
+func test_press_circle_creates_four_cubic_edges() -> void:
+	var s := _setup()
+	var add: AddShapeTool = s["add"]
+	var doc: AssetDocument = s["doc"]
+	add.set_shape_type(ShapeTypes.Type.CIRCLE)
+	add.on_pressed(Vector2i(8, 8), false)
+	assert_eq(doc.vertices.size(), 4)
+	assert_eq(doc.edges.size(), 4)
+	for eid in doc.edges.ids():
+		assert_eq(doc.edges.get_edge(eid).curve, EdgeData.CurveKind.CUBIC)
+
+
+func test_hover_circle_sets_sampled_preview() -> void:
+	var s := _setup()
+	var add: AddShapeTool = s["add"]
+	var canvas: CanvasView = s["canvas"]
+	add.set_shape_type(ShapeTypes.Type.CIRCLE)
+	add.on_hover(Vector2i(8, 8))
+	assert_true(canvas.has_shape_preview())
+	assert_false(canvas._shape_sampled_pts.is_empty())
+
+
 func _placed_x_extent(doc: AssetDocument) -> Array:
 	var xs: Array = []
 	for id in doc.vertices.ids():

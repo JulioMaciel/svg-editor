@@ -43,7 +43,11 @@ func on_scroll(delta: int) -> void:
 func on_pressed(cell: Vector2i, _additive: bool) -> void:
 	ctx.begin_change()
 	var corners := ShapeTypes.grid_corners(shape_type, ctx.doc.tile_period, cell, _half)
-	var fid := TopologyOps.add_polygon_shape(ctx.doc, corners, ctx.active_layer, ctx.color, Color.TRANSPARENT, 0.0)
+	var edge_curves: Array[Dictionary] = []
+	if shape_type == ShapeTypes.Type.CIRCLE:
+		edge_curves = ShapeTypes.circle_edge_curves(_half)
+	var fid := TopologyOps.add_polygon_shape(ctx.doc, corners, ctx.active_layer, ctx.color, Color.TRANSPARENT, 0.0,
+		0.0, 0.0, 1, 0.0, 0.0, StrokeRibbon.Cap.ROUND, StrokeRibbon.Join.ROUND, 1, 0.0, edge_curves)
 	ctx.end_change()
 	# Keep the freshly-dropped shape inside the Layers panel's edit-focus scope, if one is active --
 	# otherwise the hand-off to Vertex mode below can't actually grab its vertices (a stale focus
@@ -69,4 +73,8 @@ func set_shape_type(t: int) -> void:
 func _show_preview(cell: Vector2i) -> void:
 	if ctx.canvas == null or ctx.doc == null:
 		return
-	ctx.canvas.set_shape_preview(ShapeTypes.grid_corners(shape_type, ctx.doc.tile_period, cell, _half))
+	var corners := ShapeTypes.grid_corners(shape_type, ctx.doc.tile_period, cell, _half)
+	var sampled := PackedVector2Array()
+	if shape_type == ShapeTypes.Type.CIRCLE:
+		sampled = ShapeTypes.circle_preview_points(Vector2(cell), _half)
+	ctx.canvas.set_shape_preview(corners, sampled)

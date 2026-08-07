@@ -5,6 +5,45 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-07 — Add Circle to the Add tool, reusing curved-edge machinery for a round shape
+
+User asked whether a vertex could "expand" into a circle with a custom size, similar to how curved
+edges work. Scoped down via discussion into: Circle becomes a 6th shape type in the Add tool
+(joins Square/Triangle/Diamond/Hexagon/Octagon in `ShapePickerPopup`), same click-to-place,
+scroll-to-resize-before-commit flow the other 5 already use — no new interaction pattern, no new
+persisted per-vertex/per-face "this is a circle" concept.
+
+Geometrically Circle shares Diamond's 4 cardinal unit corners (`ShapeTypes.unit_corners(CIRCLE)`
+now literally returns `unit_corners(DIAMOND)` — see below for why not `_regular_ngon(4)`), but its
+4 boundary edges are real `EdgeData.CurveKind.CUBIC` arcs instead of straight, via the standard
+4-point "magic kappa" bezier circle approximation (`ShapeTypes.circle_edge_curves`, kappa =
+`4.0/3.0 * tan(PI/8)` ≈ `0.5522847498`). Because this reuses the exact same curve machinery Curve
+mode's bend handle already manipulates, export (`SvgExporter._curved_face_svg`), picking, and atlas
+baking all handle a placed Circle with zero new code — confirmed by reading those call sites before
+writing anything. No `AssetDocument.FORMAT_VERSION` bump — `EdgeData.curve`/`cp1`/`cp2` were already
+serialized fields, Circle is just a new producer of them.
+
+`TopologyOps.add_polygon_shape` gained one new optional trailing param, `edge_curves: Array[Dictionary]
+= []`, applied per-edge right after creation inside the existing corner loop — empty (every other
+caller) keeps edges STRAIGHT exactly as before. `CanvasView.set_shape_preview` similarly gained an
+optional `sampled_pts` param so the ghost preview traces the true sampled arcs
+(`ShapeTypes.circle_preview_points`, built via throwaway `EdgeData` + `.sample()`) instead of a
+straight (and, since Circle/Diamond share corners, visually indistinguishable-from-Diamond) polygon
+outline. `ToolButton`'s `Glyph.ADD` glyph needed a Circle special case (`draw_arc`) for the same
+reason — the generic unit-corners polyline branch would've drawn a diamond.
+
+**Bug caught by the test suite, not by reasoning**: the first cut had `unit_corners(CIRCLE)` call
+`_regular_ngon(4)` (deriving corners via `cos`/`sin` of computed angles) rather than reusing
+Diamond's literal array. `cos(PI/2)` etc. aren't exactly zero in floating point (~1e-16 noise), so
+`test_unit_corners_circle_matches_diamond`'s exact `PackedVector2Array` equality failed even though
+the two shapes are geometrically identical. Fixed by having `unit_corners(CIRCLE)` literally return
+`unit_corners(DIAMOND)`.
+
+`TOOL_ADD_CIRCLE` ships with no default keybinding, matching the existing "Shortcuts can be fully
+removed, mouse-only" convention every other popup-only Add shape already follows.
+
+---
+
 ## 2026-08-06 (12) — Fix Stops list order silently desyncing from the gradient bar's marker order
 
 User screenshot: the gradient bar's highlighted marker sits roughly in the middle of the strip, but

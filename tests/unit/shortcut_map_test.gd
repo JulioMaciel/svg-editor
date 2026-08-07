@@ -10,7 +10,7 @@ const _SAVE_AS := KEY_S | KEY_MASK_CTRL | KEY_MASK_SHIFT
 # dedicated buttons" / DEVLOG for the shortcuts-removed-entirely-from-toolbar-buttons pass.
 const _MOUSE_ONLY: Array[StringName] = [
 	ShortcutActions.TOOL_ADD_TRIANGLE, ShortcutActions.TOOL_ADD_DIAMOND,
-	ShortcutActions.TOOL_ADD_HEXAGON, ShortcutActions.TOOL_ADD_OCTAGON,
+	ShortcutActions.TOOL_ADD_HEXAGON, ShortcutActions.TOOL_ADD_OCTAGON, ShortcutActions.TOOL_ADD_CIRCLE,
 	ShortcutActions.TOOL_REFERENCE, ShortcutActions.TOOL_MIRROR_REGION,
 	ShortcutActions.MIRROR_SHAPE_LEFT_TO_RIGHT, ShortcutActions.MIRROR_SHAPE_RIGHT_TO_LEFT,
 	ShortcutActions.MIRROR_SHAPE_TOP_TO_BOTTOM, ShortcutActions.MIRROR_SHAPE_BOTTOM_TO_TOP,

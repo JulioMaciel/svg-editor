@@ -14,7 +14,7 @@ func test_has_one_button_per_action() -> void:
 			ToolBar.Btn.GRADIENT, ToolBar.Btn.PATTERN, ToolBar.Btn.REFERENCE, ToolBar.Btn.LINE,
 			ToolBar.Btn.MIRROR_REGION, ToolBar.Btn.DUP_SCALE, ToolBar.Btn.DUP_SCALE_FREE]:
 		assert_true(tb._buttons.has(btn))
-	for btn in [ToolBar.Btn.ADD_TRIANGLE, ToolBar.Btn.ADD_DIAMOND, ToolBar.Btn.ADD_HEXAGON, ToolBar.Btn.ADD_OCTAGON]:
+	for btn in [ToolBar.Btn.ADD_TRIANGLE, ToolBar.Btn.ADD_DIAMOND, ToolBar.Btn.ADD_HEXAGON, ToolBar.Btn.ADD_OCTAGON, ToolBar.Btn.ADD_CIRCLE]:
 		assert_false(tb._buttons.has(btn))
 
 

@@ -85,6 +85,7 @@ var _insert_pos := Vector2.ZERO
 # Shape preview: a ghost of the square the Add tool would drop at the cursor (corner cells).
 var _shape_preview := false
 var _shape_corners: Array[Vector2i] = []
+var _shape_sampled_pts: PackedVector2Array = PackedVector2Array()
 
 # Fill preview: a ghost of the enclosed loop a click would fill (Face mode over empty enclosed space).
 var _fill_preview := false
@@ -517,13 +518,17 @@ func insert_preview_pos() -> Vector2:
 	return _insert_pos
 
 
-## Ghost of the square the Add tool would create (corner cells); the tool feeds these as the cursor
-## moves so placement is previewed before the click.
-func set_shape_preview(corners: Array[Vector2i]) -> void:
-	if _shape_preview and corners == _shape_corners:
+## Ghost of the shape the Add tool would create (corner cells); the tool feeds these as the cursor
+## moves so placement is previewed before the click. `sampled_pts`, if non-empty, is a closed
+## fractional grid-space polyline (e.g. Circle's sampled bezier arcs, ShapeTypes.circle_preview_points)
+## drawn instead of the straight `corners` polygon -- corner dots still mark `corners` either way, so
+## a curved shape's real future vertices stay visible even while its outline previews round.
+func set_shape_preview(corners: Array[Vector2i], sampled_pts: PackedVector2Array = PackedVector2Array()) -> void:
+	if _shape_preview and corners == _shape_corners and sampled_pts == _shape_sampled_pts:
 		return
 	_shape_preview = true
 	_shape_corners = corners
+	_shape_sampled_pts = sampled_pts
 	queue_redraw()
 
 
@@ -532,6 +537,7 @@ func clear_shape_preview() -> void:
 		return
 	_shape_preview = false
 	_shape_corners = []
+	_shape_sampled_pts = PackedVector2Array()
 	queue_redraw()
 
 
@@ -1608,20 +1614,26 @@ func _draw_insert_preview() -> void:
 	draw_line(p - Vector2(0.0, s), p + Vector2(0.0, s), ThemeProvider.COLOR_VERTEX_HOVER, 1.5)
 
 
-## A faint-filled, accent-outlined ghost of the square the Add tool will drop, with corner dots that
-## echo the vertex handles to come — shown following the cursor while the Add tool is active.
+## A faint-filled, accent-outlined ghost of the shape the Add tool will drop, with corner dots that
+## echo the vertex handles to come — shown following the cursor while the Add tool is active. When
+## `_shape_sampled_pts` is set (Circle), the fill/outline trace those sampled bezier arcs instead of
+## the straight corner polygon, while the corner dots keep marking the real future vertex positions.
 func _draw_shape_preview() -> void:
 	if not _shape_preview or _shape_corners.size() < 3:
 		return
 	var pts := PackedVector2Array()
-	for c in _shape_corners:
-		pts.append(_cell_screen(c))
+	if not _shape_sampled_pts.is_empty():
+		for p in _shape_sampled_pts:
+			pts.append(_world_screen(p))
+	else:
+		for c in _shape_corners:
+			pts.append(_cell_screen(c))
 	draw_colored_polygon(pts, ThemeProvider.COLOR_SHAPE_PREVIEW_FILL)
 	var loop := pts.duplicate()
 	loop.append(pts[0])
 	draw_polyline(loop, ThemeProvider.COLOR_SHAPE_PREVIEW_LINE, 1.5)
-	for p in pts:
-		draw_circle(p, 2.5, ThemeProvider.COLOR_SHAPE_PREVIEW_LINE)
+	for c in _shape_corners:
+		draw_circle(_cell_screen(c), 2.5, ThemeProvider.COLOR_SHAPE_PREVIEW_LINE)
 
 
 ## A faint-filled, accent-outlined ghost of the loop a click would fill in Face mode — shown while

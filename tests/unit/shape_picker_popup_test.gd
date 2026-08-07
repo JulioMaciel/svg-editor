@@ -6,7 +6,7 @@ extends "res://tests/framework/node_test_case.gd"
 func test_ready_builds_one_button_per_shape() -> void:
 	var p := ShapePickerPopup.new()
 	_mount(p)
-	assert_eq(p._buttons.size(), 4)
+	assert_eq(p._buttons.size(), 5)
 	for shape_type in ShapePickerPopup.SHAPES:
 		assert_true(p._buttons.has(shape_type))
 

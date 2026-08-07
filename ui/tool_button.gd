@@ -81,7 +81,11 @@ class _Glyph extends Control:
 		var r := 11.0
 		match glyph:
 			ToolButton.Glyph.ADD:
-				if shape_type != -1:
+				if shape_type == ShapeTypes.Type.CIRCLE:
+					# Circle shares Diamond's unit corners, so the generic polyline branch below would
+					# draw an indistinguishable diamond -- draw a true round arc instead.
+					draw_arc(c, r, 0.0, TAU, 24, col, 2.0)
+				elif shape_type != -1:
 					var pts := PackedVector2Array()
 					for u in ShapeTypes.unit_corners(shape_type):
 						pts.append(c + u * r)
