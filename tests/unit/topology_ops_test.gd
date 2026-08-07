@@ -319,6 +319,31 @@ func test_add_polygon_shape_applies_optional_edge_curves() -> void:
 		assert_eq(doc.edges.get_edge(eid).curve, EdgeData.CurveKind.CUBIC)
 
 
+## Capsule mixes STRAIGHT and CUBIC edges from one edge_curves array -- regression guard that
+## add_polygon_shape applies each entry independently rather than assuming uniform curvature.
+func test_add_polygon_shape_applies_mixed_straight_and_cubic_edge_curves() -> void:
+	var doc := AssetDocument.new()
+	doc.tile_period = 32
+	var layer := doc.layers.order()[0]
+	var corners := ShapeTypes.grid_corners(ShapeTypes.Type.CAPSULE, 32, Vector2i(16, 16), 4)
+	var edge_curves := ShapeTypes.capsule_edge_curves(4)
+	var fid := TopologyOps.add_polygon_shape(doc, corners, layer, Color.RED, Color.BLACK, 2, 0.0, 0.0, 1,
+		0.0, 0.0, StrokeRibbon.Cap.ROUND, StrokeRibbon.Join.ROUND, 1, 0.0, edge_curves)
+	assert_ne(fid, -1)
+	var eids := TopologyOps.boundary_edge_ids(doc, fid)
+	assert_size(eids, 6)
+	var straight_count := 0
+	var cubic_count := 0
+	for eid in eids:
+		var curve := doc.edges.get_edge(eid).curve
+		if curve == EdgeData.CurveKind.STRAIGHT:
+			straight_count += 1
+		elif curve == EdgeData.CurveKind.CUBIC:
+			cubic_count += 1
+	assert_eq(straight_count, 2)
+	assert_eq(cubic_count, 4)
+
+
 func test_add_polygon_shape_links_outline_extras_to_every_edge() -> void:
 	var doc := AssetDocument.new()
 	doc.tile_period = 32

@@ -5,6 +5,43 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-07 (2) — Add Capsule shape; restructure Add-shape toolbar into a 2x2 grid
+
+Follow-up to the same-day Circle work below. User pushed back on Circle being a 4-vertex polygon
+approximation rather than a literal single-vertex primitive — explained the real cost of a true
+single-vertex circle (a brand-new topology primitive: `CircleStore`, its own SVG `<circle>` export,
+its own picker/mirror/z-order/atlas code, breaking the "everything is shared-vertex points→edges→
+faces" invariant) versus the shipped approach's free ride on every existing system, and confirmed
+runtime performance is identical either way — both bake to the same SDF/color atlas texture pair,
+so the distinction only matters at one-time editor bake time, not per-frame game cost. User accepted
+keeping the current approach and asked for two more things: a Capsule (pill/stadium) shape, and
+replacing the toolbar's single Add-Square button with a 2x2 grid of Square/Triangle/Circle/Capsule.
+
+**Capsule geometry**: 2 straight sides + 2 semicircular caps, 6 vertices/6 edges (cap radius =
+straight-length = `half`, fixed 2:1 aspect — kept it a single-scalar shape like every other Add-tool
+shape, no second "length" control). The 4 curved edges (2 quarter-arcs per cap) turned out to need
+*exactly* the same 4 `(θ, θ+π/2)` angle pairs `ShapeTypes.circle_edge_curves` already computes, in
+the same order — a cap's quarter-arc tangent offset only depends on angle and radius, not the cap's
+center position (`cp1`/`cp2` are translation-invariant offset vectors) — confirmed by direct
+derivation before coding, not assumed. So `ShapeTypes.capsule_edge_curves(half)` is just `[STRAIGHT,
+circle_edge_curves(half)[0], [1], STRAIGHT, [2], [3]]`, no new kappa math needed at all. Refactored
+`circle_preview_points`/the new `capsule_preview_points` onto one shared `_sample_closed_shape`
+helper rather than duplicating the sampling loop twice.
+
+**Toolbar**: `ToolBar._ready()`'s single full-size `Btn.ADD_SQUARE` button became a 2x2 grid of 4
+half-width buttons (Square/Triangle/Circle/Capsule) in two `HBoxContainer` rows — same half-width
+sizing idiom the Grid Scale/Duplicate-&-Scale button pairs already used. The right-click-opens-
+`ShapePickerPopup` wiring moved from being bolted onto Square specifically into `_add_shape_btn`
+itself, so all 4 grid buttons get it automatically; `ShapePickerPopup.SHAPES` shrank to just the 3
+shapes without a grid slot (Diamond/Hexagon/Octagon — Triangle and Circle moved out of the popup and
+into the grid). `ToolBar.set_active`'s remap-to-Square fallback now only applies to those 3 popup-
+only shapes; Triangle/Circle/Capsule each light their own real button.
+
+Neither shape needed a `FORMAT_VERSION` bump or new export/picker/mirror code — same free ride
+Circle already established. Full pipeline (parse check, 1240 tests, EXE build) green.
+
+---
+
 ## 2026-08-07 — Add Circle to the Add tool, reusing curved-edge machinery for a round shape
 
 User asked whether a vertex could "expand" into a circle with a custom size, similar to how curved

@@ -5,8 +5,11 @@ extends RefCounted
 ## the canvas ghost preview, and the toolbar/picker glyphs — so what's drawn always matches what's
 ## built. No UI, no document access. Circle shares Diamond's 4 cardinal unit corners but is placed
 ## with bowed CUBIC boundary edges instead of straight ones — see circle_edge_curves/circle_preview_points.
+## Capsule (stadium) is 2 straight sides + 2 semicircular caps (radius = half, straight length = half,
+## fixed 2:1 aspect) — each cap reuses circle_edge_curves' own per-quarter-arc kappa offsets directly
+## (translation-invariant, since cp1/cp2 are offset vectors) rather than re-deriving the math.
 
-enum Type { SQUARE, TRIANGLE, DIAMOND, HEXAGON, OCTAGON, CIRCLE }
+enum Type { SQUARE, TRIANGLE, DIAMOND, HEXAGON, OCTAGON, CIRCLE, CAPSULE }
 
 
 static func label(t: int) -> String:
@@ -17,6 +20,7 @@ static func label(t: int) -> String:
 		Type.HEXAGON: return "Hexagon"
 		Type.OCTAGON: return "Octagon"
 		Type.CIRCLE: return "Circle"
+		Type.CAPSULE: return "Capsule"
 	return "Square"
 
 
@@ -39,6 +43,14 @@ static func unit_corners(t: int) -> PackedVector2Array:
 			# literal corners rather than re-deriving via _regular_ngon(4)'s cos/sin, which introduces
 			# ~1e-16 trig noise (e.g. cos(PI/2) != exactly 0) that fails exact PackedVector2Array equality.
 			return unit_corners(Type.DIAMOND)
+		Type.CAPSULE:
+			# 6 corners CW from top-left: the 4 straight/arc tangent points plus the 2 cap apexes
+			# (needed to split each 180 degree cap into two 90 degree quarter-arcs -- a single cubic
+			# bezier only approximates a quarter-circle well, not a full semicircle). Cap radius and
+			# straight half-length are both 1 in unit space (fixed 2:1 aspect once scaled by `half`).
+			return PackedVector2Array([
+				Vector2(-1, -1), Vector2(1, -1), Vector2(2, 0), Vector2(1, 1), Vector2(-1, 1), Vector2(-2, 0),
+			])
 	return unit_corners(Type.SQUARE)
 
 
@@ -87,21 +99,46 @@ static func circle_edge_curves(half: int) -> Array[Dictionary]:
 	return out
 
 
-## Sampled closed polyline approximating the Circle shape centered at `center` with radius `half`,
-## for the Add tool's ghost preview -- built via throwaway EdgeData instances + .sample(), the same
-## curve-sampling machinery real curved edges render with, so the preview traces the true arcs the
-## commit will create instead of a straight diamond outline.
-static func circle_preview_points(center: Vector2, half: int, steps_per_edge: int = 16) -> PackedVector2Array:
-	var corners := unit_corners(Type.CIRCLE)
-	var curves := circle_edge_curves(half)
+## Absolute grid-cell-unit CUBIC/STRAIGHT control-offset dicts ({"curve","cp1","cp2"}) for the
+## Capsule shape's 6 boundary edges, cap radius `half` -- iteration order matches unit_corners
+## (CAPSULE)/add_polygon_shape's own corner loop: edge 0 (top straight) and edge 3 (bottom straight)
+## stay STRAIGHT; edges 1/2 (right cap's two quarter-arcs) and 4/5 (left cap's two quarter-arcs)
+## reuse circle_edge_curves(half)'s own 4 entries directly -- a cap's quarter-arc tangent offsets
+## only depend on angle and radius, not on the cap's center position, so Circle's already-computed
+## offsets are valid here unchanged (see file header comment).
+static func capsule_edge_curves(half: int) -> Array[Dictionary]:
+	var arcs := circle_edge_curves(half)
+	var straight := {"curve": EdgeData.CurveKind.STRAIGHT, "cp1": Vector2.ZERO, "cp2": Vector2.ZERO}
+	return [straight, arcs[0], arcs[1], straight, arcs[2], arcs[3]]
+
+
+## Shared sampler for circle_preview_points/capsule_preview_points: walks `corners`/`edge_curves` in
+## lockstep (same convention add_polygon_shape's own corner loop uses) and builds one closed sampled
+## polyline via throwaway EdgeData instances + .sample() -- the same curve-sampling machinery real
+## curved edges render with, so a ghost preview traces the true arcs the commit will create instead
+## of a straight polygon outline.
+static func _sample_closed_shape(corners: PackedVector2Array, edge_curves: Array[Dictionary], center: Vector2, half: int, steps_per_edge: int) -> PackedVector2Array:
 	var pts := PackedVector2Array()
 	for i in corners.size():
 		var pa := center + corners[i] * float(half)
 		var pb := center + corners[(i + 1) % corners.size()] * float(half)
 		var tmp := EdgeData.new()
-		tmp.curve = int(curves[i]["curve"])
-		tmp.cp1 = curves[i]["cp1"]
-		tmp.cp2 = curves[i]["cp2"]
+		var ec: Dictionary = edge_curves[i]
+		tmp.curve = int(ec["curve"])
+		tmp.cp1 = ec["cp1"]
+		tmp.cp2 = ec["cp2"]
 		var seg := tmp.sample(pa, pb, steps_per_edge)
 		pts.append_array(seg if i == 0 else seg.slice(1))
 	return pts
+
+
+## Sampled closed polyline approximating the Circle shape centered at `center` with radius `half`,
+## for the Add tool's ghost preview.
+static func circle_preview_points(center: Vector2, half: int, steps_per_edge: int = 16) -> PackedVector2Array:
+	return _sample_closed_shape(unit_corners(Type.CIRCLE), circle_edge_curves(half), center, half, steps_per_edge)
+
+
+## Sampled closed polyline approximating the Capsule shape centered at `center`, for the Add tool's
+## ghost preview.
+static func capsule_preview_points(center: Vector2, half: int, steps_per_edge: int = 16) -> PackedVector2Array:
+	return _sample_closed_shape(unit_corners(Type.CAPSULE), capsule_edge_curves(half), center, half, steps_per_edge)

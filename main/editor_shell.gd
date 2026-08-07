@@ -24,6 +24,7 @@ const _BTN_TO_TOOL: Dictionary[int, int] = {
 	ToolBar.Btn.ADD_HEXAGON: ToolController.Id.ADD,
 	ToolBar.Btn.ADD_OCTAGON: ToolController.Id.ADD,
 	ToolBar.Btn.ADD_CIRCLE: ToolController.Id.ADD,
+	ToolBar.Btn.ADD_CAPSULE: ToolController.Id.ADD,
 	ToolBar.Btn.PAINT: ToolController.Id.PAINT,
 	ToolBar.Btn.GRADIENT: ToolController.Id.GRADIENT,
 	ToolBar.Btn.PATTERN: ToolController.Id.PATTERN,
@@ -40,7 +41,7 @@ const _BTN_TO_MODE: Dictionary[int, int] = {
 	ToolBar.Btn.SHAPE: EditTool.Mode.SHAPE,
 	ToolBar.Btn.CURVE: EditTool.Mode.CURVE,
 }
-## Which ShapeTypes.Type each Add-shape toolbar button drops -- all 6 buttons share Id.ADD
+## Which ShapeTypes.Type each Add-shape toolbar button drops -- all 7 buttons share Id.ADD
 ## (_BTN_TO_TOOL above), so _on_toolbar/_current_btn disambiguate via this table.
 const _BTN_TO_SHAPE: Dictionary[int, int] = {
 	ToolBar.Btn.ADD_SQUARE: ShapeTypes.Type.SQUARE,
@@ -49,6 +50,7 @@ const _BTN_TO_SHAPE: Dictionary[int, int] = {
 	ToolBar.Btn.ADD_HEXAGON: ShapeTypes.Type.HEXAGON,
 	ToolBar.Btn.ADD_OCTAGON: ShapeTypes.Type.OCTAGON,
 	ToolBar.Btn.ADD_CIRCLE: ShapeTypes.Type.CIRCLE,
+	ToolBar.Btn.ADD_CAPSULE: ShapeTypes.Type.CAPSULE,
 }
 ## Right-click arrange menu item order (index = PopupMenu item id) -> ShortcutActions id, so the
 ## same _dispatch table built for the keyboard drives the menu too.
@@ -1166,6 +1168,7 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.TOOL_ADD_HEXAGON] = func() -> void: _on_toolbar(ToolBar.Btn.ADD_HEXAGON)
 	d[ShortcutActions.TOOL_ADD_OCTAGON] = func() -> void: _on_toolbar(ToolBar.Btn.ADD_OCTAGON)
 	d[ShortcutActions.TOOL_ADD_CIRCLE] = func() -> void: _on_toolbar(ToolBar.Btn.ADD_CIRCLE)
+	d[ShortcutActions.TOOL_ADD_CAPSULE] = func() -> void: _on_toolbar(ToolBar.Btn.ADD_CAPSULE)
 	d[ShortcutActions.MODE_VERTEX] = func() -> void: _on_toolbar(ToolBar.Btn.VERTEX)
 	d[ShortcutActions.MODE_EDGE] = func() -> void: _on_toolbar(ToolBar.Btn.EDGE)
 	d[ShortcutActions.MODE_FACE] = func() -> void: _on_toolbar(ToolBar.Btn.FACE)

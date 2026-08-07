@@ -107,6 +107,36 @@ func test_hover_circle_sets_sampled_preview() -> void:
 	assert_false(canvas._shape_sampled_pts.is_empty())
 
 
+func test_press_capsule_creates_six_edges_two_straight_four_cubic() -> void:
+	var s := _setup()
+	var add: AddShapeTool = s["add"]
+	var doc: AssetDocument = s["doc"]
+	add.set_shape_type(ShapeTypes.Type.CAPSULE)
+	add.on_pressed(Vector2i(8, 8), false)
+	assert_eq(doc.vertices.size(), 6)
+	assert_eq(doc.edges.size(), 6)
+	var straight_count := 0
+	var cubic_count := 0
+	for eid in doc.edges.ids():
+		var curve := doc.edges.get_edge(eid).curve
+		if curve == EdgeData.CurveKind.STRAIGHT:
+			straight_count += 1
+		elif curve == EdgeData.CurveKind.CUBIC:
+			cubic_count += 1
+	assert_eq(straight_count, 2)
+	assert_eq(cubic_count, 4)
+
+
+func test_hover_capsule_sets_sampled_preview() -> void:
+	var s := _setup()
+	var add: AddShapeTool = s["add"]
+	var canvas: CanvasView = s["canvas"]
+	add.set_shape_type(ShapeTypes.Type.CAPSULE)
+	add.on_hover(Vector2i(8, 8))
+	assert_true(canvas.has_shape_preview())
+	assert_false(canvas._shape_sampled_pts.is_empty())
+
+
 func _placed_x_extent(doc: AssetDocument) -> Array:
 	var xs: Array = []
 	for id in doc.vertices.ids():

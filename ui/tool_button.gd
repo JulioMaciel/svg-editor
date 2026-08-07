@@ -85,6 +85,15 @@ class _Glyph extends Control:
 					# Circle shares Diamond's unit corners, so the generic polyline branch below would
 					# draw an indistinguishable diamond -- draw a true round arc instead.
 					draw_arc(c, r, 0.0, TAU, 24, col, 2.0)
+				elif shape_type == ShapeTypes.Type.CAPSULE:
+					# Stadium: two straight sides + two semicircle caps, matching
+					# ShapeTypes.unit_corners(CAPSULE)'s 1:1 cap-radius:half-length proportions.
+					var cap_r := r * 0.5
+					var half_len := r * 0.5
+					draw_line(c + Vector2(-half_len, -cap_r), c + Vector2(half_len, -cap_r), col, 2.0)
+					draw_line(c + Vector2(-half_len, cap_r), c + Vector2(half_len, cap_r), col, 2.0)
+					draw_arc(c + Vector2(half_len, 0.0), cap_r, -PI * 0.5, PI * 0.5, 16, col, 2.0)
+					draw_arc(c + Vector2(-half_len, 0.0), cap_r, PI * 0.5, PI * 1.5, 16, col, 2.0)
 				elif shape_type != -1:
 					var pts := PackedVector2Array()
 					for u in ShapeTypes.unit_corners(shape_type):

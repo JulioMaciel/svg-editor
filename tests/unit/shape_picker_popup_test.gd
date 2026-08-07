@@ -1,12 +1,12 @@
 extends "res://tests/framework/node_test_case.gd"
-## ShapePickerPopup: builds one button per non-Square shape on _ready(), picking one emits
+## ShapePickerPopup: builds one button per grid-less shape on _ready(), picking one emits
 ## shape_chosen and closes the popup; open_near positions/pops it near an anchor rect.
 
 
 func test_ready_builds_one_button_per_shape() -> void:
 	var p := ShapePickerPopup.new()
 	_mount(p)
-	assert_eq(p._buttons.size(), 5)
+	assert_eq(p._buttons.size(), 3)
 	for shape_type in ShapePickerPopup.SHAPES:
 		assert_true(p._buttons.has(shape_type))
 
@@ -25,7 +25,7 @@ func test_pressing_a_shape_button_emits_shape_chosen_and_hides() -> void:
 func test_buttons_get_a_tooltip_per_shape() -> void:
 	var p := ShapePickerPopup.new()
 	_mount(p)
-	assert_eq((p._buttons[ShapeTypes.Type.TRIANGLE] as Button).tooltip_text, "Add Triangle")
+	assert_eq((p._buttons[ShapeTypes.Type.DIAMOND] as Button).tooltip_text, "Add Diamond")
 	assert_eq((p._buttons[ShapeTypes.Type.OCTAGON] as Button).tooltip_text, "Add Octagon")
 
 

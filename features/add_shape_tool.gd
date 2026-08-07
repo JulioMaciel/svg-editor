@@ -46,6 +46,8 @@ func on_pressed(cell: Vector2i, _additive: bool) -> void:
 	var edge_curves: Array[Dictionary] = []
 	if shape_type == ShapeTypes.Type.CIRCLE:
 		edge_curves = ShapeTypes.circle_edge_curves(_half)
+	elif shape_type == ShapeTypes.Type.CAPSULE:
+		edge_curves = ShapeTypes.capsule_edge_curves(_half)
 	var fid := TopologyOps.add_polygon_shape(ctx.doc, corners, ctx.active_layer, ctx.color, Color.TRANSPARENT, 0.0,
 		0.0, 0.0, 1, 0.0, 0.0, StrokeRibbon.Cap.ROUND, StrokeRibbon.Join.ROUND, 1, 0.0, edge_curves)
 	ctx.end_change()
@@ -77,4 +79,6 @@ func _show_preview(cell: Vector2i) -> void:
 	var sampled := PackedVector2Array()
 	if shape_type == ShapeTypes.Type.CIRCLE:
 		sampled = ShapeTypes.circle_preview_points(Vector2(cell), _half)
+	elif shape_type == ShapeTypes.Type.CAPSULE:
+		sampled = ShapeTypes.capsule_preview_points(Vector2(cell), _half)
 	ctx.canvas.set_shape_preview(corners, sampled)
