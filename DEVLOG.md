@@ -5,6 +5,48 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-07 (4) — Reference button relocation, Esc no longer detoggles tools, Layers panel cleanup + sub-layers, Add-shape right-click narrowing
+
+Five separate, user-requested changes landed in one pass.
+
+**Reference button moved into `ReferencePanel`, fused with clear.** The main toolbar's standalone
+`Btn.REFERENCE` button is gone (enum member/shortcut/`_BTN_TO_TOOL` entry stay real, just no grid
+slot). `ReferencePanel._ref_btn` replaces the old always-red `_clear` icon button on the opacity
+row: empty reference → click activates the Reference tool; a reference is loaded → click clears it,
+and hovering swaps the glyph to a red ✕ only while hovered. New `activate_requested` signal, wired
+in `editor_shell` to the same `_on_toolbar(ToolBar.Btn.REFERENCE)` path the old button used.
+
+**Esc no longer deactivates the active tool/mode.** Reversed the third step of `_on_escape`'s
+cascade — a toggle-style toolbar button now only turns off via re-click, its own shortcut, or
+switching to another button in its group. Esc still cancels an in-progress gesture and clears
+selection, unchanged.
+
+**Layers panel: three related fixes/additions.**
+1. A layer row's highlight is no longer inferred from "are all its children currently selected"
+   (`_all_children_selected_from` deleted outright) — it's a direct fact (`_selected_layer_ids`) set
+   only by clicking/ctrl-clicking the row itself. Selecting every child one at a time no longer
+   silently lights up the parent.
+2. The hover-only trash glyph is gone from layer rows (`_Row._show_trash() → false`) — "Delete
+   Layer" is a new right-click context-menu item instead, disabled when it would empty the document.
+3. Sub-layers: `LayerData.parent_id` (one level of nesting only) + `LayerStore.add_sub_layer`/
+   `is_sub_layer`/`children_of`. A sub-layer is still just an ordinary flat-`_order` entry — purely
+   grouped by `parent_id` for the panel's tree DISPLAY, so z-order/export/paint needed zero changes.
+   "Add Sub-layer" (top-level rows only) in the same context menu. `TopologyOps.delete_layer`
+   cascades into sub-layers; `duplicate_layer` keeps a sub-layer's copy under the same parent.
+   `AssetDocument.FORMAT_VERSION` bumped to 36 for the new field.
+
+**Add-shape grid: right-click narrowed to Square only; Capsule gets a vertical alternate instead.**
+Triangle/Circle's right-click now does nothing (previously all 4 opened `ShapePickerPopup`). Add
+Capsule's right-click instead places a 90-degree-rotated (vertical) capsule —
+`AddShapeTool.capsule_vertical`, threaded through `ShapeTypes.grid_corners`/`capsule_edge_curves`/
+`capsule_preview_points`'s new `vertical` param (`ShapeTypes._rotate90_vec` rotates both the unit
+corners and each curved edge's `cp1`/`cp2` by the same 90 degrees, a rigid transform that keeps
+winding and the kappa-arc math correct for free). Resets to horizontal on every plain left click.
+
+Full design rationale for each: `CLAUDE.md` Standing decisions.
+
+---
+
 ## 2026-08-07 (3) — Remove the Mirror Region tool and the Preview dock
 
 User asked to fully remove two unrelated features in one pass, no retrocompatibility concerns.

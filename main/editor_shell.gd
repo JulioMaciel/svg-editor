@@ -407,6 +407,7 @@ func _build_ui() -> void:
 	_toolbar.flip_shape_menu_requested.connect(_open_flip_shape_popup)
 	_toolbar.mirror_curve_menu_requested.connect(_open_mirror_curve_popup)
 	_toolbar.add_shape_menu_requested.connect(_open_shape_picker_popup)
+	_toolbar.add_capsule_vertical_requested.connect(_on_add_capsule_vertical_requested)
 	_toolbar.make_shape_requested.connect(_on_make_shape_requested)
 	_toolbar.refresh_keycaps(_shortcuts)
 	_color_bar.set_paint_color(
@@ -421,7 +422,9 @@ func _build_ui() -> void:
 	_reference.crop_toggled.connect(_on_ref_crop_toggled)
 	_reference.move_to_origin_requested.connect(_on_ref_move_to_origin)
 	_reference.clear_requested.connect(_on_ref_clear)
+	_reference.activate_requested.connect(func() -> void: _on_toolbar(ToolBar.Btn.REFERENCE))
 	_layers.add_requested.connect(_on_layer_add)
+	_layers.add_sub_layer_requested.connect(_on_layer_add_sub)
 	_layers.delete_requested.connect(_on_layer_delete)
 	_layers.select_requested.connect(_on_layer_select)
 	_layers.visibility_set.connect(_on_layer_visibility)
@@ -1100,16 +1103,18 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 
 
 # --- Escape cascade ----------------------------------------------------------
-## ESC priority: (1) cancel in-progress gesture, (2) clear selection, (3) return to Edit tool.
+## ESC priority: (1) cancel in-progress gesture, (2) clear selection. Esc deliberately does NOT
+## deactivate the active tool/mode anymore (reversed 2026-08-07) -- a toggle-style toolbar button
+## (Vertex/Edge/Face/Shape/Curve, Add, Paint, ...) now only turns off via re-clicking it, its own
+## shortcut, or switching to another button in its group (see ToolBar/ToolController); Esc still
+## cancels an in-progress gesture (a Line-tool chain, a crop, a drag) and clears selection, neither
+## of which is "the toggle button switching itself off".
 func _on_escape() -> void:
 	if _tools.cancel_active():
 		_sync_reference_toggles()
 		return
 	if not _selection.is_empty():
 		_selection.clear()
-		return
-	if _tools.active_id() != -1:
-		_tools.deactivate_all()
 
 
 # --- Settings dialog ---------------------------------------------------------
@@ -1513,8 +1518,9 @@ func _open_mirror_curve_popup(global_rect: Rect2) -> void:
 	_mirror_curve_popup.open_near(global_rect)
 
 
-## Right-click on the toolbar's Add Square button: pop the Triangle/Diamond/Hexagon/Octagon picker
-## below it -- picking one there calls _on_shape_picked via the popup's shape_chosen connection.
+## Right-click on the toolbar's Add Square button (the only one of the 4 grid buttons this opens
+## for): pop the Diamond/Hexagon/Octagon picker below it -- picking one there calls _on_shape_picked
+## via the popup's shape_chosen connection.
 func _open_shape_picker_popup(global_rect: Rect2) -> void:
 	_shape_picker_popup.open_near(global_rect)
 
@@ -1524,6 +1530,16 @@ func _open_shape_picker_popup(global_rect: Rect2) -> void:
 ## already does for _current_btn().
 func _on_shape_picked(shape_type: int) -> void:
 	_on_toolbar(_BTN_TO_SHAPE.find_key(shape_type))
+
+
+## Right-click on the toolbar's Add Capsule button: activates Add Capsule (same as a plain left
+## click) but places the alternate (vertical) orientation instead of the default horizontal one --
+## unlike Square's right-click, this is a direct alternate placement, not a picker popup, since
+## there's only ever the one alternative. _on_toolbar's own Btn.ADD_* handling always resets
+## capsule_vertical to false, so this must set it back to true right after.
+func _on_add_capsule_vertical_requested() -> void:
+	_on_toolbar(ToolBar.Btn.ADD_CAPSULE)
+	_tools.add_tool().set_capsule_vertical(true)
 
 
 ## A pick from the tile-grid scale picker sets the highlighted size and turns the overlay on.
@@ -1611,6 +1627,7 @@ func _on_toolbar(btn: int) -> void:
 			_dup_scale_return_btn = cur  # remember what was active so commit can hand back to it
 	if _BTN_TO_SHAPE.has(btn):
 		_tools.add_tool().set_shape_type(_BTN_TO_SHAPE[btn])
+		_tools.add_tool().set_capsule_vertical(false)  # a plain left click always places the default (horizontal) orientation
 	if _BTN_TO_TOOL.has(btn):
 		_tools.set_active(_BTN_TO_TOOL[btn])
 	elif _BTN_TO_MODE.has(btn):
@@ -2257,8 +2274,24 @@ func _on_layer_add() -> void:
 	_refresh_layers()
 
 
+## Right-click "Add Sub-layer" on a top-level row -- LayersPanel already refuses to offer this item
+## on a sub-layer row, so `_doc.layers.add_sub_layer`'s own one-level-only guard is just defense in
+## depth here (its -1 return is checked, never surfaced to the user).
+func _on_layer_add_sub(parent_id: int) -> void:
+	_ctx.begin_change()
+	var id := _doc.layers.add_sub_layer(parent_id)
+	_ctx.end_change()
+	if id != -1:
+		_set_active_layer(id)
+	_refresh_layers()
+
+
+## Deleting `id` cascades into its own sub-layers too (TopologyOps.delete_layer) -- the "always keep
+## at least one layer" guard must therefore compare against however many layers this delete would
+## actually remove (1 + `id`'s current sub-layer count), not just 1.
 func _on_layer_delete(id: int) -> void:
-	if _doc.layers.count() <= 1:
+	var remove_count := 1 + _doc.layers.children_of(id).size()
+	if _doc.layers.count() <= remove_count:
 		return
 	_ctx.begin_change()
 	TopologyOps.delete_layer(_doc, id)

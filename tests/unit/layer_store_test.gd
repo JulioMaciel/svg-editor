@@ -105,3 +105,61 @@ func test_json_from_json_defaults_opacity_and_tag_when_absent() -> void:
 	s.from_json({"next_id": 1, "order": [{"id": 0, "name": "Old", "visible": true, "locked": false}]})
 	assert_eq(s.get_opacity(0), 1.0)
 	assert_false(s.has_color_tag(0))
+
+
+func test_add_sub_layer_inserts_directly_above_parent() -> void:
+	var s := LayerStore.new()
+	var a := s.add("A")
+	var b := s.add("B")
+	var sub := s.add_sub_layer(a, "Sub")
+	assert_eq(s.order(), [a, sub, b])
+	assert_eq(s.get_layer(sub).parent_id, a)
+	assert_true(s.is_sub_layer(sub))
+	assert_false(s.is_sub_layer(a))
+
+
+func test_add_sub_layer_default_name() -> void:
+	var s := LayerStore.new()
+	var a := s.add()
+	var sub := s.add_sub_layer(a)
+	assert_eq(s.get_layer(sub).name, "Layer 2")
+
+
+func test_add_sub_layer_rejects_unknown_parent() -> void:
+	var s := LayerStore.new()
+	assert_eq(s.add_sub_layer(999), -1)
+
+
+## One level only -- a sub-layer can't itself become a parent.
+func test_add_sub_layer_rejects_nesting_under_a_sub_layer() -> void:
+	var s := LayerStore.new()
+	var a := s.add()
+	var sub := s.add_sub_layer(a)
+	assert_eq(s.add_sub_layer(sub), -1)
+
+
+func test_children_of_returns_direct_sub_layers_in_z_order() -> void:
+	var s := LayerStore.new()
+	var a := s.add()
+	var sub1 := s.add_sub_layer(a)
+	var sub2 := s.add_sub_layer(a)  # inserted above a, so above sub1 too -- z-order [a, sub1, sub2]
+	assert_eq(s.children_of(a), [sub1, sub2])
+	assert_eq(s.children_of(sub1), [])
+
+
+func test_new_layer_defaults_to_top_level() -> void:
+	var s := LayerStore.new()
+	var a := s.add()
+	assert_eq(s.get_layer(a).parent_id, -1)
+	assert_false(s.is_sub_layer(a))
+
+
+func test_json_round_trip_includes_parent_id() -> void:
+	var s := LayerStore.new()
+	var a := s.add("Base")
+	var sub := s.add_sub_layer(a, "Sub")
+	var d := s.to_json()
+	var s2 := LayerStore.new()
+	s2.from_json(d)
+	assert_eq(s2.get_layer(sub).parent_id, a)
+	assert_true(s2.is_sub_layer(sub))

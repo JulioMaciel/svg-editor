@@ -14,6 +14,7 @@ func test_scale_move_crop_and_origin_buttons_disabled_while_empty() -> void:
 	assert_true(p._move.disabled)
 	assert_true(p._crop.disabled)
 	assert_true(p._to_origin.disabled)
+	assert_false(p._ref_btn.disabled)  # unlike every other control here, stays live with no image loaded
 
 
 func test_set_state_enables_scale_move_crop_and_origin_buttons() -> void:
@@ -145,3 +146,32 @@ func test_origin_button_emits_move_to_origin_requested() -> void:
 	p.move_to_origin_requested.connect(func() -> void: got.append(true))
 	p._to_origin.pressed.emit()
 	assert_eq(got, [true])
+
+
+## _ref_btn replaced the old always-red standalone `_clear` icon button (2026-08-07) -- this used to
+## be the main toolbar's own standalone Reference button, moved here and fused with clear. No image
+## loaded (set_state's default/false `enabled`) -- a click activates the Reference tool, never clears.
+func test_ref_btn_click_emits_activate_requested_when_no_reference() -> void:
+	var p := ReferencePanel.new()
+	_mount(p)
+	var activate_got: Array[bool] = []
+	p.activate_requested.connect(func() -> void: activate_got.append(true))
+	var clear_got: Array[bool] = []
+	p.clear_requested.connect(func() -> void: clear_got.append(true))
+	p._ref_btn.pressed.emit()
+	assert_eq(activate_got.size(), 1)
+	assert_empty(clear_got)
+
+
+## A reference image is loaded (set_state(..., true)) -- a click always clears it instead.
+func test_ref_btn_click_emits_clear_requested_when_reference_loaded() -> void:
+	var p := ReferencePanel.new()
+	_mount(p)
+	p.set_state(0.5, true)
+	var activate_got: Array[bool] = []
+	p.activate_requested.connect(func() -> void: activate_got.append(true))
+	var clear_got: Array[bool] = []
+	p.clear_requested.connect(func() -> void: clear_got.append(true))
+	p._ref_btn.pressed.emit()
+	assert_eq(clear_got.size(), 1)
+	assert_empty(activate_got)

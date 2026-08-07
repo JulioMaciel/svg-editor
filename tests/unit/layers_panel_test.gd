@@ -86,18 +86,173 @@ func test_lock_click_emits_lock_set() -> void:
 	assert_eq(got, [[id, true]])    # was unlocked by default -> toggles on
 
 
-func test_trash_click_emits_delete_requested() -> void:
+## Delete moved to the right-click "Delete Layer" context-menu item (2026-08-07) -- a layer row no
+## longer has its own hover-only trash glyph (unlike a shape row, which never did either).
+func test_layer_row_has_no_trash_glyph() -> void:
+	var row := LayersPanel._Row.new()
+	assert_false(row._show_trash())
+
+
+func test_delete_layer_context_item_emits_delete_requested() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	doc.layers.add("Top")  # a second layer so deleting the first isn't the last-layer guard
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(1)  # bottom shown last (top-first list)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_right_click(Vector2(60.0, 13.0)))
+	var got: Array[int] = []
+	panel.delete_requested.connect(func(lid: int) -> void: got.append(lid))
+	panel._on_popup_action(LayersPanel._MenuId.DELETE)
+	assert_eq(got, [id])
+
+
+func test_delete_layer_disabled_when_it_is_the_only_layer() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
 	var doc := AssetDocument.new()
 	var id := doc.layers.order()[0]
 	panel.refresh(doc, id)
-	var got: Array[int] = []
-	panel.delete_requested.connect(func(lid: int) -> void: got.append(lid))
 	var row: LayersPanel._Row = panel._list.get_child(0)
 	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(row.size.x - 8.0, 13.0)))
+	row._gui_input(_right_click(Vector2(60.0, 13.0)))
+	assert_true(panel._popup.is_item_disabled(panel._popup.get_item_index(LayersPanel._MenuId.DELETE)))
+
+
+func test_delete_layer_enabled_when_a_second_layer_exists() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	doc.layers.add("Top")
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(1)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_right_click(Vector2(60.0, 13.0)))
+	assert_false(panel._popup.is_item_disabled(panel._popup.get_item_index(LayersPanel._MenuId.DELETE)))
+
+
+## Deleting a top-level layer with sub-layers would cascade-remove them too -- the guard must clear
+## against 1 + its sub-layer count, not just 1, so a lone top-level layer with a sub-layer is still
+## correctly treated as "the only content", disabled.
+func test_delete_layer_disabled_when_only_layer_has_a_sub_layer() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	doc.layers.add_sub_layer(id)
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_right_click(Vector2(60.0, 13.0)))
+	assert_true(panel._popup.is_item_disabled(panel._popup.get_item_index(LayersPanel._MenuId.DELETE)))
+
+
+## --- Sub-layers (2026-08-07, one level of nesting only) ------------------------------------------
+
+func test_add_sublayer_context_item_only_on_top_level_row() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_right_click(Vector2(60.0, 13.0)))
+	assert_true(panel._popup.get_item_index(LayersPanel._MenuId.ADD_SUBLAYER) != -1)
+
+
+## A sub-layer row's own right-click menu omits "Add Sub-layer" entirely (one level only), rather
+## than showing it disabled.
+func test_add_sublayer_context_item_absent_on_sub_layer_row() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	doc.layers.add_sub_layer(id)
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))  # expand to reveal the sub-layer row
+	await _await_frames(1)
+	var sub_row: LayersPanel._Row = panel._list.get_child(1)
+	sub_row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	sub_row._gui_input(_right_click(Vector2(60.0, 13.0)))
+	assert_eq(panel._popup.get_item_index(LayersPanel._MenuId.ADD_SUBLAYER), -1)
+
+
+func test_add_sublayer_context_item_emits_add_sub_layer_requested() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_right_click(Vector2(60.0, 13.0)))
+	var got: Array[int] = []
+	panel.add_sub_layer_requested.connect(func(pid: int) -> void: got.append(pid))
+	panel._on_popup_action(LayersPanel._MenuId.ADD_SUBLAYER)
 	assert_eq(got, [id])
+
+
+## A collapsed top-level layer with a sub-layer still shows just its own row -- same "collapsed by
+## default" convention as a layer with plain shapes.
+func test_layer_with_sub_layer_shows_chevron_collapsed_by_default() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	doc.layers.add_sub_layer(id)
+	panel.refresh(doc, id)
+	assert_eq(panel._list.get_child_count(), 1)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	assert_true(row._has_shapes)  # "has expandable content" -- true here purely from the sub-layer, no shapes
+
+
+## Expanding the parent reveals the sub-layer row nested one indent step in, right after it.
+func test_expanding_layer_reveals_nested_sub_layer_row() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	var sub := doc.layers.add_sub_layer(id, "Detail")
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	assert_eq(panel._list.get_child_count(), 2)
+	var sub_row: LayersPanel._Row = panel._list.get_child(1)
+	assert_eq(sub_row.layer_id, sub)
+	assert_eq(sub_row._name, "Detail")
+	assert_gt(sub_row._indent, 0.0)
+
+
+## A sub-layer's own shapes render nested even further in, after the sub-layer row itself, once both
+## the parent layer AND the sub-layer are expanded.
+func test_expanding_sub_layer_reveals_its_own_shape_row() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	var sub := doc.layers.add_sub_layer(id)
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, sub, Color.RED, Color.BLACK, 2)
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))  # expand parent
+	await _await_frames(1)
+	var sub_row: LayersPanel._Row = panel._list.get_child(1)
+	sub_row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	sub_row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X + sub_row._indent, 13.0)))  # expand sub-layer
+	await _await_frames(1)
+	assert_eq(panel._list.get_child_count(), 3)
+	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(2)
+	assert_eq(shape_row.layer_id, sub)
+	assert_gt(shape_row._indent, 0.0)  # nested past a bare top-level shape row's indent-0
 
 
 func test_name_click_emits_select_requested() -> void:
@@ -881,12 +1036,11 @@ func test_layer_row_partial_child_selection_leaves_layer_unhighlighted() -> void
 	assert_false((panel._list.get_child(1) as LayersPanel._Row)._is_active)
 
 
-## Regression: clicking a layer row to select all its children also makes it editor_shell's active
-## layer (new-shape-creation target) as a side effect -- being the active layer must NOT be enough
-## on its own to keep the row highlighted once a partial deselect breaks the "all children selected"
-## rule, or the highlight would never actually turn off in practice (almost every click sets the
-## active layer).
-func test_deselecting_one_child_unhighlights_layer_even_though_still_active() -> void:
+## Reversed 2026-08-07: a layer row's highlight is now a DIRECT fact (_selected_layer_ids), set only
+## by clicking/ctrl-clicking the row itself -- no longer inferred from "are all children still
+## selected". Deselecting one of its children (a plain click/ctrl-click on the CHILD row, not the
+## layer row) must NOT silently clear the layer row's own highlight anymore.
+func test_deselecting_one_child_leaves_layer_still_highlighted() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
 	_two_lines_expanded(panel)
@@ -899,7 +1053,7 @@ func test_deselecting_one_child_unhighlights_layer_even_though_still_active() ->
 	row1.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
 	row1._gui_input(_ctrl_click(Vector2(row1._name_x() + 5.0, 13.0)))  # deselect just one line
 	await _await_frames(1)
-	assert_false((panel._list.get_child(0) as LayersPanel._Row)._is_active)  # still the active layer, but no longer highlighted
+	assert_true((panel._list.get_child(0) as LayersPanel._Row)._is_active)  # still highlighted -- direct fact, not derived
 
 
 func test_layer_row_ctrl_click_adds_whole_layer_to_existing_selection() -> void:

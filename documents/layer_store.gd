@@ -18,6 +18,41 @@ func add(name: String = "") -> int:
 	return id
 
 
+## Adds a sub-layer of `parent_id`, inserted directly above the topmost of `parent_id`'s CURRENT
+## children (or directly above `parent_id` itself if it has none yet) -- so a fresh sub-layer always
+## becomes the new topmost child, same "append to the top" convention plain add() uses for top-level
+## layers. Returns -1 (no-op) if `parent_id` doesn't exist or is itself a sub-layer -- one level of
+## nesting only, see LayerData.parent_id.
+func add_sub_layer(parent_id: int, name: String = "") -> int:
+	if not has(parent_id) or is_sub_layer(parent_id):
+		return -1
+	var id := _next_id
+	_next_id += 1
+	var display := name if not name.is_empty() else "Layer %d" % (id + 1)
+	var l := LayerData.new(id, display)
+	l.parent_id = parent_id
+	_layers[id] = l
+	var kids := children_of(parent_id)
+	var anchor := kids[kids.size() - 1] if not kids.is_empty() else parent_id
+	_order.insert(_order.find(anchor) + 1, id)
+	return id
+
+
+## True if `id` is a sub-layer (has a real parent) -- false for a top-level layer or an unknown id.
+func is_sub_layer(id: int) -> bool:
+	var l := get_layer(id)
+	return l != null and l.parent_id != -1
+
+
+## `parent_id`'s current direct sub-layers, in z-order (bottom -> top, matching `order()`).
+func children_of(parent_id: int) -> Array[int]:
+	var out: Array[int] = []
+	for id in _order:
+		if _layers.has(id) and _layers[id].parent_id == parent_id:
+			out.append(id)
+	return out
+
+
 func remove(id: int) -> void:
 	_layers.erase(id)
 	_order.erase(id)

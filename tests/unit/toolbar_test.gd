@@ -4,19 +4,22 @@ extends "res://tests/framework/node_test_case.gd"
 
 
 ## Square/Triangle/Circle/Capsule sit in a 2x2 grid of real toolbar buttons; Diamond/Hexagon/Octagon
-## don't get a grid slot -- they live in ShapePickerPopup, opened by right-clicking any of the 4 grid
-## buttons (see add_shape_menu_requested below).
+## don't get a grid slot -- they live in ShapePickerPopup, opened by right-clicking Add Square only
+## (see test_add_square_right_click_emits_add_shape_menu_requested below). The Reference tool has no
+## toolbar button of its own anymore (2026-08-07) -- its activation button moved to ReferencePanel,
+## see reference_panel_test.gd; Btn.REFERENCE stays a real id (editor_shell/_BTN_TO_TOOL, keyboard
+## shortcut) with no grid slot here, same as ADD_DIAMOND/ADD_HEXAGON/ADD_OCTAGON below.
 func test_has_one_button_per_action() -> void:
 	var tb := ToolBar.new()
 	_mount(tb)
-	assert_eq(tb._buttons.size(), 16)
+	assert_eq(tb._buttons.size(), 15)
 	for btn in [ToolBar.Btn.ADD_SQUARE, ToolBar.Btn.ADD_TRIANGLE, ToolBar.Btn.ADD_CIRCLE, ToolBar.Btn.ADD_CAPSULE,
 			ToolBar.Btn.VERTEX, ToolBar.Btn.EDGE,
 			ToolBar.Btn.FACE, ToolBar.Btn.SHAPE, ToolBar.Btn.CURVE, ToolBar.Btn.PAINT,
-			ToolBar.Btn.GRADIENT, ToolBar.Btn.PATTERN, ToolBar.Btn.REFERENCE, ToolBar.Btn.LINE,
+			ToolBar.Btn.GRADIENT, ToolBar.Btn.PATTERN, ToolBar.Btn.LINE,
 			ToolBar.Btn.DUP_SCALE, ToolBar.Btn.DUP_SCALE_FREE]:
 		assert_true(tb._buttons.has(btn))
-	for btn in [ToolBar.Btn.ADD_DIAMOND, ToolBar.Btn.ADD_HEXAGON, ToolBar.Btn.ADD_OCTAGON]:
+	for btn in [ToolBar.Btn.ADD_DIAMOND, ToolBar.Btn.ADD_HEXAGON, ToolBar.Btn.ADD_OCTAGON, ToolBar.Btn.REFERENCE]:
 		assert_false(tb._buttons.has(btn))
 
 
@@ -32,25 +35,58 @@ func test_set_active_lights_exactly_one() -> void:
 	assert_true((tb._buttons[ToolBar.Btn.SHAPE] as Button).button_pressed)
 
 
-## Right-clicking ANY of the 4 Add-shape grid buttons opens ShapePickerPopup for the remaining
-## (Diamond/Hexagon/Octagon) shapes -- same idiom as ViewOptionsPanel's Tile Grid button right-click.
-func test_add_grid_button_right_click_emits_add_shape_menu_requested() -> void:
+## Right-clicking Add Square opens ShapePickerPopup for the remaining (Diamond/Hexagon/Octagon)
+## shapes -- same idiom as ViewOptionsPanel's Tile Grid button right-click. Reversed 2026-08-07:
+## used to be all 4 grid buttons; now only Square (see test_..._does_not_emit below for the rest).
+func test_add_square_right_click_emits_add_shape_menu_requested() -> void:
 	var tb := ToolBar.new()
 	_mount(tb)
-	for grid_btn in [ToolBar.Btn.ADD_SQUARE, ToolBar.Btn.ADD_TRIANGLE, ToolBar.Btn.ADD_CIRCLE, ToolBar.Btn.ADD_CAPSULE]:
-		# Fresh listener per iteration -- each only ever sees its own button's emission, since
-		# add_shape_menu_requested.emit() is a direct call from _add_shape_btn's own gui_input
-		# closure, not a re-broadcast, so earlier iterations' still-connected listeners simply never
-		# fire again once their own button's one-shot gui_input event has already been emitted.
-		var got: Array[Rect2] = []
-		tb.add_shape_menu_requested.connect(func(r: Rect2) -> void: got.append(r))
+	var got: Array[Rect2] = []
+	tb.add_shape_menu_requested.connect(func(r: Rect2) -> void: got.append(r))
+	var btn := tb._buttons[ToolBar.Btn.ADD_SQUARE]
+	var ev := InputEventMouseButton.new()
+	ev.button_index = MOUSE_BUTTON_RIGHT
+	ev.pressed = true
+	btn.gui_input.emit(ev)
+	assert_eq(got.size(), 1)
+	assert_eq(got[0], btn.get_global_rect())
+
+
+## Triangle and Circle's right-click does nothing (2026-08-07) -- only Square opens the picker, and
+## only Capsule has its own alternate right-click behavior (vertical orientation, see below).
+func test_triangle_and_circle_right_click_emit_nothing() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	var popup_got: Array[Rect2] = []
+	tb.add_shape_menu_requested.connect(func(r: Rect2) -> void: popup_got.append(r))
+	var vertical_got: Array[bool] = []
+	tb.add_capsule_vertical_requested.connect(func() -> void: vertical_got.append(true))
+	for grid_btn in [ToolBar.Btn.ADD_TRIANGLE, ToolBar.Btn.ADD_CIRCLE]:
 		var btn := tb._buttons[grid_btn]
 		var ev := InputEventMouseButton.new()
 		ev.button_index = MOUSE_BUTTON_RIGHT
 		ev.pressed = true
 		btn.gui_input.emit(ev)
-		assert_eq(got.size(), 1)
-		assert_eq(got[0], btn.get_global_rect())
+	assert_empty(popup_got)
+	assert_empty(vertical_got)
+
+
+## Right-clicking Add Capsule emits add_capsule_vertical_requested instead of opening the picker --
+## the alternate (vertical) orientation, not a multi-shape popup, see AddShapeTool.capsule_vertical.
+func test_capsule_right_click_emits_add_capsule_vertical_requested() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	var got: Array[bool] = []
+	tb.add_capsule_vertical_requested.connect(func() -> void: got.append(true))
+	var popup_got: Array[Rect2] = []
+	tb.add_shape_menu_requested.connect(func(r: Rect2) -> void: popup_got.append(r))
+	var btn := tb._buttons[ToolBar.Btn.ADD_CAPSULE]
+	var ev := InputEventMouseButton.new()
+	ev.button_index = MOUSE_BUTTON_RIGHT
+	ev.pressed = true
+	btn.gui_input.emit(ev)
+	assert_eq(got.size(), 1)
+	assert_empty(popup_got)
 
 
 ## set_active on a shape with its own grid button lights that exact button, not Square.

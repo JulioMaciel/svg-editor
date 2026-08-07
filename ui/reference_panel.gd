@@ -1,25 +1,39 @@
 class_name ReferencePanel
 extends VBoxContainer
 ## Reference-image controls: opacity, grow/shrink (+/- and, x10, ++/--), move, crop, snap-to-origin,
-## and clear. Disabled (greyed, no-op) while no image is loaded. Emits changes so the shell updates
-## the active document's ReferenceImage — mirrors ColorPanel's shape (plain Controls, signals out, no
-## document access in here). No separate show/hide toggle -- dragging opacity to 0 already hides it,
-## so a dedicated control would just be a second way to do the same thing. Move and Crop are both
-## toggles that hand off to on-canvas mouse gestures (ReferenceTool's existing body-drag-to-move/
-## corner-drag-to-resize for Move; a dragged selection for Crop, see ReferenceTool.start_crop)
-## rather than doing anything themselves — set_move_active()/set_crop_active() are how the shell
-## reflects the gesture's actual state (Enter/Esc/tool-switch/the other toggle) back onto these
-## buttons without re-emitting move_toggled/crop_toggled. `Origin` is a plain momentary action, not a
-## toggle -- moving a crop selection's own top-left corner off (0,0) is common (cropping never
-## re-centers the placement), so this snaps it straight back. `Clear` sits on the opacity row as a
-## small danger-red icon button (✕) rather than a full-width row of its own. The scale row is all
-## icon buttons (no "Scale" label, no text) — ++/+/-/-- grow/shrink the reference image, and the
-## trailing link-glyph toggle (`_link_drawing`) is a pure state flag with no handler of its own: the
-## four scale buttons read its `button_pressed` at click time and pass it along on `scale_requested`
-## so the shell can also scale the whole document's geometry by the same factor, anchored on the
-## reference rect's center. Document vertices stay integer-grid by convention (see CLAUDE.md), so
-## that scale always rounds to the nearest whole cell — lossy vs. the reference image's free float
-## resize, by design.
+## and activate/clear. Disabled (greyed, no-op) while no image is loaded -- EXCEPT `_ref_btn` (see
+## below), which stays live so it can still activate the Reference tool with nothing loaded yet.
+## Emits changes so the shell updates the active document's ReferenceImage — mirrors ColorPanel's
+## shape (plain Controls, signals out, no document access in here). No separate show/hide toggle --
+## dragging opacity to 0 already hides it, so a dedicated control would just be a second way to do
+## the same thing. Move and Crop are both toggles that hand off to on-canvas mouse gestures
+## (ReferenceTool's existing body-drag-to-move/corner-drag-to-resize for Move; a dragged selection
+## for Crop, see ReferenceTool.start_crop) rather than doing anything themselves —
+## set_move_active()/set_crop_active() are how the shell reflects the gesture's actual state (Enter/
+## Esc/tool-switch/the other toggle) back onto these buttons without re-emitting
+## move_toggled/crop_toggled. `Origin` is a plain momentary action, not a toggle -- moving a crop
+## selection's own top-left corner off (0,0) is common (cropping never re-centers the placement), so
+## this snaps it straight back.
+##
+## `_ref_btn` sits on the opacity row, right of the slider -- this used to be the main toolbar's
+## standalone Reference button (`ToolBar.Btn.REFERENCE`, moved here 2026-08-07) fused with the old
+## always-red `_clear` icon button it replaced outright. Two states, switched purely on whether a
+## reference image is currently loaded (`_has_reference`, set by set_state's `enabled` param): empty
+## -- draws the same picture-frame glyph the toolbar button always used, click emits
+## `activate_requested` (shell activates the Reference tool, same as the old button did); loaded --
+## draws that same glyph at rest, but swaps to a red ✕ the instant the mouse hovers it (`_hovering`),
+## and a click always clears the reference (`clear_requested`) rather than activating the tool --
+## Move (above) is the on-ramp into dragging an already-loaded image, so losing this button's
+## activate-while-loaded behavior costs nothing. Hover-only red-X, not a permanent one, so the
+## button doesn't read as "delete" at a glance while just browsing the panel.
+##
+## The scale row is all icon buttons (no "Scale" label, no text) — ++/+/-/-- grow/shrink the
+## reference image, and the trailing link-glyph toggle (`_link_drawing`) is a pure state flag with no
+## handler of its own: the four scale buttons read its `button_pressed` at click time and pass it
+## along on `scale_requested` so the shell can also scale the whole document's geometry by the same
+## factor, anchored on the reference rect's center. Document vertices stay integer-grid by convention
+## (see CLAUDE.md), so that scale always rounds to the nearest whole cell — lossy vs. the reference
+## image's free float resize, by design.
 
 signal opacity_changed(v: float)
 signal scale_requested(up: bool, big: bool, scale_drawing: bool)
@@ -27,11 +41,17 @@ signal move_toggled(on: bool)
 signal crop_toggled(on: bool)
 signal move_to_origin_requested
 signal clear_requested
+## `_ref_btn` clicked while no reference image is loaded -- the shell activates the Reference tool
+## (ToolBar.Btn.REFERENCE), same as the old standalone toolbar button did.
+signal activate_requested
 
 const _COLOR_DANGER := Color("e57373")
 
 var _opacity := HSlider.new()
-var _clear := Button.new()
+var _ref_btn := Button.new()
+var _ref_icon: _RefIcon
+var _has_reference := false
+var _hovering := false
 var _scale_up_big := Button.new()
 var _scale_up := Button.new()
 var _scale_down := Button.new()
@@ -55,13 +75,23 @@ func _ready() -> void:
 	_opacity.value_changed.connect(_on_opacity)
 	_opacity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	opacity_row.add_child(_opacity)
-	_clear.text = "✕"
-	_clear.tooltip_text = "Clear the reference image"
-	_clear.custom_minimum_size = Vector2(28, 0)
-	_clear.add_theme_color_override("font_color", _COLOR_DANGER)
-	_clear.add_theme_color_override("font_hover_color", _COLOR_DANGER)
-	_clear.pressed.connect(func() -> void: clear_requested.emit())
-	opacity_row.add_child(_clear)
+	_ref_btn.text = ""
+	_ref_btn.tooltip_text = "Activate the Reference tool"
+	_ref_btn.custom_minimum_size = Vector2(28, 0)
+	_ref_btn.focus_mode = Control.FOCUS_NONE
+	_ref_btn.mouse_entered.connect(func() -> void: _hovering = true; _ref_icon.queue_redraw())
+	_ref_btn.mouse_exited.connect(func() -> void: _hovering = false; _ref_icon.queue_redraw())
+	_ref_btn.pressed.connect(func() -> void:
+		if _has_reference:
+			clear_requested.emit()
+		else:
+			activate_requested.emit())
+	_ref_icon = _RefIcon.new()
+	_ref_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ref_icon.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_ref_icon.panel = self
+	_ref_btn.add_child(_ref_icon)
+	opacity_row.add_child(_ref_btn)
 	add_child(opacity_row)
 
 	var scale_row := HBoxContainer.new()
@@ -105,7 +135,9 @@ func _ready() -> void:
 	set_state(ReferenceImage.DEFAULT_OPACITY, false)
 
 
-## Reflects the active document's reference state without re-emitting signals.
+## Reflects the active document's reference state without re-emitting signals. `_ref_btn` is
+## deliberately never disabled here (unlike every other control on this panel) -- it must stay
+## clickable with no image loaded so it can activate the Reference tool.
 func set_state(opacity: float, enabled: bool) -> void:
 	_opacity.set_value_no_signal(opacity)
 	_opacity.editable = enabled
@@ -117,7 +149,9 @@ func set_state(opacity: float, enabled: bool) -> void:
 	_move.disabled = not enabled
 	_crop.disabled = not enabled
 	_to_origin.disabled = not enabled
-	_clear.disabled = not enabled
+	_has_reference = enabled
+	_ref_btn.tooltip_text = "Clear the reference image" if enabled else "Activate the Reference tool"
+	_ref_icon.queue_redraw()
 
 
 ## Reflects whether the Reference tool is active for a plain move/resize (as opposed to idle or
@@ -181,3 +215,28 @@ class _Icon extends Control:
 
 	func _draw_minus(c: Vector2, r: float, col: Color) -> void:
 		draw_line(c + Vector2(-r, 0.0), c + Vector2(r, 0.0), col, 2.0)
+
+
+## _ref_btn's glyph: the same picture-frame-plus-mountain glyph ToolButton.Glyph.REFERENCE always
+## drew (copied, not shared -- ToolButton's glyph draw code lives on a class this panel doesn't use)
+## while idle, or while loaded-but-not-hovered; swaps to a red ✕ the instant a reference image is
+## loaded AND the mouse is over the button -- see ReferencePanel doc comment.
+class _RefIcon extends Control:
+	var panel: ReferencePanel
+
+	func _draw() -> void:
+		var c := size * 0.5
+		var r := 8.0
+		if panel != null and panel._has_reference and panel._hovering:
+			var col := ReferencePanel._COLOR_DANGER
+			draw_line(c + Vector2(-r, -r), c + Vector2(r, r), col, 2.0)
+			draw_line(c + Vector2(-r, r), c + Vector2(r, -r), col, 2.0)
+			return
+		var col := ThemeProvider.COLOR_TEXT
+		draw_rect(Rect2(c - Vector2(r, r * 0.8), Vector2(r * 2.0, r * 1.6)), col, false, 2.0)
+		var tri := PackedVector2Array([
+			c + Vector2(-r * 0.6, r * 0.6),
+			c + Vector2(0.0, -r * 0.2),
+			c + Vector2(r * 0.6, r * 0.6),
+		])
+		draw_colored_polygon(tri, col)

@@ -1045,6 +1045,34 @@ func test_delete_layer_removes_its_entities() -> void:
 	assert_eq(doc.edges.ids_in_layer(base).size(), 1)
 
 
+## Deleting a top-level layer cascades into its own sub-layers (and THEIR entities) too -- one level
+## only, see LayerData.parent_id.
+func test_delete_layer_cascades_into_sub_layers() -> void:
+	var doc := AssetDocument.new()
+	var base := doc.layers.order()[0]
+	var parent := doc.layers.add()
+	var sub := doc.layers.add_sub_layer(parent)
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(1, 0))
+	doc.edges.add(v1, v2, sub, Color.RED, 1)
+	doc.edges.add(v1, v2, base, Color.RED, 1)
+	TopologyOps.delete_layer(doc, parent)
+	assert_false(doc.layers.has(parent))
+	assert_false(doc.layers.has(sub))
+	assert_eq(doc.edges.ids_in_layer(sub).size(), 0)
+	assert_eq(doc.edges.ids_in_layer(base).size(), 1)
+
+
+## Deleting a sub-layer directly removes only itself -- its parent and any siblings are untouched.
+func test_delete_layer_on_a_sub_layer_only_removes_itself() -> void:
+	var doc := AssetDocument.new()
+	var parent := doc.layers.add()
+	var sub := doc.layers.add_sub_layer(parent)
+	TopologyOps.delete_layer(doc, sub)
+	assert_true(doc.layers.has(parent))
+	assert_false(doc.layers.has(sub))
+
+
 func test_centroid_and_radius_of_square() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
@@ -1261,6 +1289,18 @@ func test_duplicate_layer_places_new_layer_directly_above_source() -> void:
 	assert_ne(new_id, -1)
 	assert_eq(doc.layers.order(), [base, new_id, top])
 	assert_eq(doc.layers.get_layer(new_id).name, doc.layers.get_layer(base).name + " copy")
+
+
+## Duplicating a sub-layer keeps the copy a sub-layer of the SAME parent -- never promoted to
+## top-level. Does not duplicate a top-level layer's own sub-layers, only its direct shapes.
+func test_duplicate_layer_on_a_sub_layer_preserves_parent() -> void:
+	var doc := AssetDocument.new()
+	var parent := doc.layers.add()
+	var sub := doc.layers.add_sub_layer(parent, "Sub")
+	var new_id := TopologyOps.duplicate_layer(doc, sub)
+	assert_ne(new_id, -1)
+	assert_eq(doc.layers.get_layer(new_id).parent_id, parent)
+	assert_true(doc.layers.is_sub_layer(new_id))
 
 
 func test_duplicate_layer_clones_vertices_independently() -> void:

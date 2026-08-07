@@ -498,7 +498,9 @@ the shared game-facing atlas by Atlas Export (`AtlasExportCoordinator`, the one 
   `Ctrl+Shift+F`→`Shift+D` (freed by unbinding Duplicate & Scale Free); Grid Scale Up/Down moved
   from `[`/`]` to `F2`/`F1`. `tests/unit/shortcut_map_test.gd`'s defaults test now asserts a
   specific allow-list of actions are empty rather than requiring every action non-empty.
-- **Project file = source of truth; SVG = export artifact.** `.svgart` (JSON) preserves exact topology + layers for lossless re-edit; `SvgExporter` writes flat `.svg`/curved `<path>` for game. `AssetDocument.FORMAT_VERSION` is 35 (35's Mirror Region tool/Preview dock removal dropped `EdgeData.mirror_of` and `preview_states` outright — see Standing decisions "The Mirror Region tool ... were both fully removed"; an old file's now-dead keys are simply never read again. 34's outline redesign removed `EdgeData.style` outright (no more id-link to an `OutlineStyle` — "Set Outline" one-shot-copies a template's fields instead, see Standing decisions "Outline styles" and `.claude/docs/OUTLINE_STYLES.md`) and reinterpreted `EdgeData.width`/`OutlineStyle.width` from raw int pixels to a float in grid-cell units — a genuine SEMANTIC change, not just an additive/ignorable key: an old file's `"style"` key is simply never read again, and an old integer `"width"` parses back fine numerically but renders very differently now (test assets only, no migration needed, per standing project convention). 33's `EdgeData` gained `outline_hidden` — the Layers panel's shape rows got a second, narrower per-shape draw toggle next to the existing eye (`TopologyOps.set_shape_outline_hidden`): hides just the boundary/chain edges' stroke, keeping the face's fill (and picking) untouched, unlike the existing hide which suppresses the whole shape; an old file has no `"outline_hidden"` key on any edge, falls back to false/outline-visible, no migration code needed. 32's `GroupData` gained `locked` — a Group row can now be locked, gating `Picker` hit-testing the same way a locked layer does, see Standing decisions "Line groups" and `.claude/docs/LINE_GROUPS.md`; an old file has no "locked" key on any group, falls back to false/unlocked, no migration code needed. 31's `FaceData` gained `group_id` too — Groups now accept FACE members (shapes) alongside EDGE members (lines), mixed freely, same field/idiom as EdgeData's own `group_id` from v30, see Standing decisions "Line groups" and `.claude/docs/LINE_GROUPS.md`; an old file has no "group_id" key on any face, falls back to -1/ungrouped, no migration code needed. 30's `EdgeData` gained `group_id` and the document gained a `groups` (`GroupStore`) table — a Layers panel Group, a layer child holding multiple standalone lines, see Standing decisions "Line groups" and `.claude/docs/LINE_GROUPS.md`; an old file has neither key, falling back to ungrouped/no groups. 29's `FaceData`/`EdgeData` gained `hidden`/`name` — the Layers panel's shape rows got their own eye toggle (`TopologyOps.set_shape_hidden`) and rename (`TopologyOps.set_shape_name`); an old file has neither key, falling back to visible/unhidden + the auto "Shape N" label. 28's `vertex_elevated` was removed outright — half-cell snap's one-way doc-coordinate doubling was replaced by the bidirectional Grid Scale Up/Down buttons, see Standing decisions "Grid resolution scale"; an old file's `"vertex_elevated"` key is simply never read again, same treatment as v20/v22's removals. 27's vertex positions became float — `VertexStore`, `Vector2i` -> `Vector2` — for Duplicate & Scale's Free mode, see Standing decisions "Vertices stay integer grid coords, by convention"; old integer-valued JSON parses back identically, no migration code needed. 26's the Lighting feature — authoring-time directional lights baked into the exported atlas — was fully removed; the transient 25's `lights` (`LightStore`) field is gone from the document entirely, an old file's `"lights"` key is simply never read again, same treatment mirror_region's own removal got at v22. 24's `FaceData` gained an explicit `pattern_recipe` id-link
+- **Project file = source of truth; SVG = export artifact.** `.svgart` (JSON) preserves exact topology + layers for lossless re-edit; `SvgExporter` writes flat `.svg`/curved `<path>` for game. `AssetDocument.FORMAT_VERSION` is 36 (36's `LayerData` gained `parent_id` — sub-layers, see Standing
+decisions "Layers panel: a layer row's highlight is a direct fact ... sub-layers"; an old file has
+no `"parent_id"` key on any layer, falls back to -1/top-level, no migration needed. 35's Mirror Region tool/Preview dock removal dropped `EdgeData.mirror_of` and `preview_states` outright — see Standing decisions "The Mirror Region tool ... were both fully removed"; an old file's now-dead keys are simply never read again. 34's outline redesign removed `EdgeData.style` outright (no more id-link to an `OutlineStyle` — "Set Outline" one-shot-copies a template's fields instead, see Standing decisions "Outline styles" and `.claude/docs/OUTLINE_STYLES.md`) and reinterpreted `EdgeData.width`/`OutlineStyle.width` from raw int pixels to a float in grid-cell units — a genuine SEMANTIC change, not just an additive/ignorable key: an old file's `"style"` key is simply never read again, and an old integer `"width"` parses back fine numerically but renders very differently now (test assets only, no migration needed, per standing project convention). 33's `EdgeData` gained `outline_hidden` — the Layers panel's shape rows got a second, narrower per-shape draw toggle next to the existing eye (`TopologyOps.set_shape_outline_hidden`): hides just the boundary/chain edges' stroke, keeping the face's fill (and picking) untouched, unlike the existing hide which suppresses the whole shape; an old file has no `"outline_hidden"` key on any edge, falls back to false/outline-visible, no migration code needed. 32's `GroupData` gained `locked` — a Group row can now be locked, gating `Picker` hit-testing the same way a locked layer does, see Standing decisions "Line groups" and `.claude/docs/LINE_GROUPS.md`; an old file has no "locked" key on any group, falls back to false/unlocked, no migration code needed. 31's `FaceData` gained `group_id` too — Groups now accept FACE members (shapes) alongside EDGE members (lines), mixed freely, same field/idiom as EdgeData's own `group_id` from v30, see Standing decisions "Line groups" and `.claude/docs/LINE_GROUPS.md`; an old file has no "group_id" key on any face, falls back to -1/ungrouped, no migration code needed. 30's `EdgeData` gained `group_id` and the document gained a `groups` (`GroupStore`) table — a Layers panel Group, a layer child holding multiple standalone lines, see Standing decisions "Line groups" and `.claude/docs/LINE_GROUPS.md`; an old file has neither key, falling back to ungrouped/no groups. 29's `FaceData`/`EdgeData` gained `hidden`/`name` — the Layers panel's shape rows got their own eye toggle (`TopologyOps.set_shape_hidden`) and rename (`TopologyOps.set_shape_name`); an old file has neither key, falling back to visible/unhidden + the auto "Shape N" label. 28's `vertex_elevated` was removed outright — half-cell snap's one-way doc-coordinate doubling was replaced by the bidirectional Grid Scale Up/Down buttons, see Standing decisions "Grid resolution scale"; an old file's `"vertex_elevated"` key is simply never read again, same treatment as v20/v22's removals. 27's vertex positions became float — `VertexStore`, `Vector2i` -> `Vector2` — for Duplicate & Scale's Free mode, see Standing decisions "Vertices stay integer grid coords, by convention"; old integer-valued JSON parses back identically, no migration code needed. 26's the Lighting feature — authoring-time directional lights baked into the exported atlas — was fully removed; the transient 25's `lights` (`LightStore`) field is gone from the document entirely, an old file's `"lights"` key is simply never read again, same treatment mirror_region's own removal got at v22. 24's `FaceData` gained an explicit `pattern_recipe` id-link
 (hand-painted texture fill, see Standing decisions "Hand-painted texture fill" — an old file has no
 `"pattern_recipe"` key so it falls back to -1/unlinked — 23's `FaceStore`/`EdgeStore` gained an explicit `"order"`
 array for per-shape z-order, see Standing decisions "Per-shape z-order" — an old file has no
@@ -768,6 +770,72 @@ array for per-shape z-order, see Standing decisions "Per-shape z-order" — an o
   Legacy `canvas_cells` is deliberately not migrated (every pre-existing file reopens freeform, even
   real tile assets — re-declare the period once via `SettingsDialog`). Full design, rationale and
   file map: `.claude/docs/INFINITE_CANVAS.md`.
+- **Reference button moved off the main toolbar into `ReferencePanel` itself, fused with clear
+  (2026-08-07).** `ToolBar` no longer builds a `Btn.REFERENCE` button (the enum member and its
+  `ShortcutActions.TOOL_REFERENCE`/default-`R` binding stay real, just with no grid slot — same
+  "logical id, no button" idiom `ADD_DIAMOND`/`ADD_HEXAGON`/`ADD_OCTAGON` already used). Its old job
+  (activate the Reference tool) now lives on `ReferencePanel._ref_btn`, sitting on the opacity row
+  right of the slider, where the old always-red `_clear` icon button used to sit — `_clear` is gone,
+  fused into this one button. Two states, switched on `_has_reference` (mirrors `set_state`'s
+  `enabled` param, unlike every other control on this panel `_ref_btn` is never disabled): empty —
+  click activates the Reference tool; loaded — click always clears the reference instead, and hovering
+  swaps the button's glyph to a red ✕ (only while hovered, so it doesn't read as a permanent delete
+  icon). `ReferencePanel.activate_requested`/`clear_requested` are the two signals out;
+  `editor_shell` wires `activate_requested` straight to `_on_toolbar(ToolBar.Btn.REFERENCE)`, same
+  path the old button's click went through.
+- **Esc no longer deactivates the active tool/mode (reversed 2026-08-07).** A toggle-style toolbar
+  button (Vertex/Edge/Face/Shape/Curve, Add, Paint, Reference, ...) now only turns off by
+  re-clicking it, its own shortcut, or switching to a different button in its group (e.g. clicking
+  Edge mode while Vertex mode is active) — `editor_shell._on_escape`'s old third step
+  (`if _tools.active_id() != -1: _tools.deactivate_all()`) is gone outright. Esc still does its
+  other two jobs unchanged: (1) cancel an in-progress gesture (`Tool.cancel()` — a Line-tool chain,
+  a crop, a drag) and (2) clear the canvas selection.
+- **Add-shape grid buttons: only Square's right-click opens ShapePickerPopup; Capsule's right-click
+  instead places the alternate (vertical) orientation (2026-08-07, narrowing the "any of the 4"
+  behavior from the 2026-08-07 (earlier same-day) entry above under "Add tool's shapes").** Triangle
+  and Circle's right-click do nothing now. `ToolBar._add_shape_btn` gained an `opens_popup: bool`
+  param (`true` only for `Btn.ADD_SQUARE`); Capsule's own `gui_input` branch instead emits the new
+  `add_capsule_vertical_requested` signal. `AddShapeTool.capsule_vertical: bool` (reset to `false` on
+  `deactivate()`, same as `_half`) threads through `grid_corners`/`capsule_edge_curves`/
+  `capsule_preview_points`'s new trailing `vertical` param — `ShapeTypes._rotate90_vec`/`_rotate90`
+  rotate the unit corners and each curved edge's `cp1`/`cp2` by the same 90 degrees (a rigid
+  transform, so winding and the kappa-arc math both stay correct unchanged). `editor_shell
+  ._on_add_capsule_vertical_requested` activates Add Capsule then sets `capsule_vertical = true`; a
+  plain left click on any Add-shape button (`_on_toolbar`'s `_BTN_TO_SHAPE` branch) always resets it
+  back to `false` first, so the vertical variant is reachable only via that one right-click.
+- **Layers panel: a layer row's highlight is a direct fact, not inferred from its children; Delete
+  moved to the right-click menu; sub-layers (one level of nesting) (2026-08-07).** Three related
+  changes to `ui/layers_panel.gd`:
+  1. Reverses "a layer row highlights ONLY when ALL of its children are selected"
+     (`_all_children_selected_from`, removed outright) — clicking every child individually used to
+     silently light up the parent row too, reading as a phantom, un-clicked selection. `refresh()`
+     now draws a layer row selected purely from `_selected_layer_ids.has(layer_id)`, a flag
+     `_on_layer_row_selected`/`_on_layer_row_multi_toggle` set directly (both now always mark it,
+     not just for a childless layer) whenever that ROW itself is clicked/ctrl-clicked — selecting a
+     layer row is still shorthand for selecting all its current children (unchanged), but the
+     reverse inference is gone.
+  2. `_Row._show_trash()` → `false` (a layer row no longer has PanelRow's hover-only trash glyph,
+     same as a shape row already didn't) — "Delete Layer" is a new `_on_context` popup item instead,
+     disabled when deleting would leave the document with zero layers (`1 + children_of(id).size()`,
+     see point 3).
+  3. `LayerData.parent_id` (-1 = top-level, the default) + `LayerStore.add_sub_layer`/
+     `is_sub_layer`/`children_of` add ONE level of nesting — a sub-layer is still just an ordinary
+     `LayerStore` entry in the single flat `_order` z-order list (inserted directly above its
+     parent), purely grouped by `parent_id` for the panel's own tree DISPLAY; every existing
+     z-order op (reorder, `merge_layer_down`, `SvgExporter`/`CanvasView`'s paint loop) needed zero
+     changes as a result. `_on_context`'s new "Add Sub-layer" item only shows on a top-level row
+     (`not doc.layers.is_sub_layer(row.layer_id)`) → `add_sub_layer_requested(parent_id)` →
+     `editor_shell._on_layer_add_sub`. `TopologyOps.delete_layer` now cascades into
+     `children_of(layer_id)` first (recursion terminates after one level, a sub-layer has none of
+     its own); `duplicate_layer` keeps a sub-layer's copy under the same parent (never promotes it
+     to top-level) but does NOT duplicate a top-level layer's own sub-layers. `LayersPanel._Row`
+     gained `set_indent`/`_indent` (mirroring `_ShapeRow`'s existing pattern) so a sub-layer row (and
+     everything nested under it — its own shapes/groups, via `_add_shape_rows`' `indent` param) draws
+     one tree-depth step in; `refresh()`'s old inline loop body split into `_add_layer_row`
+     (recursive, one level) + `_add_shape_rows` (the shared shape/group-row tail) to do this without
+     duplicating the top-level-vs-sub-layer render path. `AssetDocument.FORMAT_VERSION` bumped to 36
+     for the new `parent_id` field — an old file has no `"parent_id"` key on any layer, falling back
+     to -1/top-level, no migration needed.
 
 ---
 

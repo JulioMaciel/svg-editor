@@ -7,7 +7,9 @@ extends RefCounted
 
 signal changed
 
-const FORMAT_VERSION := 35  # 35: Preview dock feature removed outright -- `preview_states` no longer
+const FORMAT_VERSION := 36  # 36: LayerData gained `parent_id` -- sub-layers (Layers panel, one level
+# of nesting only, see LayerStore.add_sub_layer). An old file has no "parent_id" key on any layer,
+# falling back to -1/top-level, no migration needed. 35: Preview dock feature removed outright -- `preview_states` no longer
 # exists on this document (see CLAUDE.md's removal note); an old file's "preview_states"/
 # "preview_zoom"/"preview_rings" keys are simply never read again. EdgeData.mirror_of was removed
 # in the same pass (the Mirror Region tool/live "Mirror mode" was also removed outright) -- an old

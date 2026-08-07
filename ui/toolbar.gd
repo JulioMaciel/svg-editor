@@ -1,10 +1,13 @@
 class_name ToolBar
 extends PanelContainer
 ## Docked left tool column (matches the right dock's flat panel look): Add / Line (create) | Vertex /
-## Edge / Face / Shape / Curve (edit modes) | Paint (recolor) / Gradient (gradient fill) | Reference —
+## Edge / Face / Shape / Curve (edit modes) | Paint (recolor) / Gradient (gradient fill) / Texture —
 ## one active at a time, as tall glyph+label toggle buttons. Emits action_selected(btn) on click;
 ## set_active(btn) reflects a change made elsewhere (keyboard / auto-switch after Add) without
-## re-emitting. Tool order refined from polygon_2d_plus's left island.
+## re-emitting. Tool order refined from polygon_2d_plus's left island. The Reference tool has no
+## toolbar button of its own anymore -- its activation button lives in ReferencePanel instead (see
+## ReferencePanel doc comment); Btn.REFERENCE stays a real ShortcutActions-backed id (default key R)
+## for the keyboard path and editor_shell's _BTN_TO_TOOL lookup, just with no grid slot here.
 
 signal action_selected(btn: int)
 signal center_view_pressed                        ## click on Center -> recenter camera on the artwork
@@ -15,6 +18,7 @@ signal flip_shape_menu_requested(global_rect: Rect2)  ## Flip Shape button press
 signal mirror_curve_menu_requested(global_rect: Rect2)  ## Copy Curve button pressed -- shell opens DirectionPickerPopup near global_rect
 signal make_shape_requested                        ## Make Shape button pressed (needs >=3 vertices selected)
 signal add_shape_menu_requested(global_rect: Rect2)  ## right-click on Add Square -- shell opens ShapePickerPopup near global_rect
+signal add_capsule_vertical_requested                ## right-click on Add Capsule -- places the alternate (vertical) orientation instead
 
 enum Btn { ADD_SQUARE, ADD_TRIANGLE, ADD_DIAMOND, ADD_HEXAGON, ADD_OCTAGON, ADD_CIRCLE, ADD_CAPSULE, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT, PATTERN, REFERENCE, LINE, DUP_SCALE, DUP_SCALE_FREE }
 
@@ -35,7 +39,6 @@ const BTN_ACTION := {
 	Btn.PAINT: ShortcutActions.TOOL_PAINT,
 	Btn.GRADIENT: ShortcutActions.TOOL_GRADIENT,
 	Btn.PATTERN: ShortcutActions.TOOL_PATTERN,
-	Btn.REFERENCE: ShortcutActions.TOOL_REFERENCE,
 	Btn.LINE: ShortcutActions.TOOL_LINE,
 	Btn.DUP_SCALE: ShortcutActions.TOOL_DUP_SCALE,
 	Btn.DUP_SCALE_FREE: ShortcutActions.TOOL_DUP_SCALE_FREE,
@@ -67,13 +70,13 @@ func _ready() -> void:
 	var add_shape_row2 := HBoxContainer.new()
 	add_shape_row2.add_theme_constant_override(&"separation", 4)
 	_add_shape_btn(add_shape_row1, Btn.ADD_SQUARE, ShapeTypes.Type.SQUARE, PackedStringArray(["Q"]),
-		"Add Square (Q) · right-click for more shapes")
+		"Add Square (Q) · right-click for more shapes", true)
 	_add_shape_btn(add_shape_row1, Btn.ADD_TRIANGLE, ShapeTypes.Type.TRIANGLE, PackedStringArray(),
-		"Add Triangle · right-click for more shapes")
+		"Add Triangle", false)
 	_add_shape_btn(add_shape_row2, Btn.ADD_CIRCLE, ShapeTypes.Type.CIRCLE, PackedStringArray(),
-		"Add Circle · right-click for more shapes")
+		"Add Circle", false)
 	_add_shape_btn(add_shape_row2, Btn.ADD_CAPSULE, ShapeTypes.Type.CAPSULE, PackedStringArray(),
-		"Add Capsule · right-click for more shapes")
+		"Add Capsule · right-click for vertical orientation", false)
 	for b in [Btn.ADD_SQUARE, Btn.ADD_TRIANGLE, Btn.ADD_CIRCLE, Btn.ADD_CAPSULE]:
 		var tb := _buttons[b] as ToolButton
 		tb.custom_minimum_size.x = ToolButton.BTN_SIZE.x * 0.5 - 2.0
@@ -150,8 +153,6 @@ func _ready() -> void:
 	_add(vb, Btn.PAINT, ToolButton.Glyph.PAINT, "Paint", PackedStringArray(["G", "GG"]), "Paint (G) · double-tap for Gradient (GG) · middle-click to recolor")
 	_add(vb, Btn.GRADIENT, ToolButton.Glyph.GRADIENT, "Gradient", PackedStringArray(["Ctrl+G"]), "Gradient (Ctrl+G) · click a shape to paint/edit its gradient · drag the axis handles on-canvas, edit stops in the panel")
 	_add(vb, Btn.PATTERN, ToolButton.Glyph.PATTERN, "Texture", PackedStringArray(["P"]), "Hand-painted texture (P) · pick a recipe in the Textures dock, then click a face to paint it tinted with the current color")
-	vb.add_child(HSeparator.new())
-	_add(vb, Btn.REFERENCE, ToolButton.Glyph.REFERENCE, "Ref", PackedStringArray(["R"]), "Reference image (R) · Ctrl+V to paste")
 	vb.add_child(HSeparator.new())
 	var center_view := ToolButton.new()
 	center_view.setup(ToolButton.Glyph.CENTER_VIEW, "Center", PackedStringArray(),
@@ -274,12 +275,20 @@ func _add(vb: Node, btn: int, glyph: int, label: String, keys: PackedStringArray
 ## One of the 4 always-visible Add-shape grid buttons (Square/Triangle/Circle/Capsule): same idiom
 ## as _add(), but no fixed Glyph icon or label -- the glyph is the ShapeTypes polygon itself
 ## (ToolButton.set_shape_glyph). Diamond/Hexagon/Octagon don't get a grid slot -- they still live in
-## ShapePickerPopup, opened by right-clicking ANY of the 4 grid buttons (see add_shape_menu_requested).
-func _add_shape_btn(row: Node, btn: int, shape_type: int, keys: PackedStringArray, tip: String) -> void:
+## ShapePickerPopup, opened by right-clicking Add Square ONLY (`opens_popup`) -- Triangle/Circle
+## don't have a right-click of their own; Capsule's right-click instead places the alternate
+## (vertical) orientation, see add_capsule_vertical_requested.
+func _add_shape_btn(row: Node, btn: int, shape_type: int, keys: PackedStringArray, tip: String, opens_popup: bool) -> void:
 	_add(row, btn, ToolButton.Glyph.ADD, "", keys, tip)
 	var b := _buttons[btn] as ToolButton
 	b.set_shape_glyph(shape_type)
-	b.gui_input.connect(func(event: InputEvent) -> void:
-		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
-			add_shape_menu_requested.emit(b.get_global_rect())
-			b.accept_event())
+	if opens_popup:
+		b.gui_input.connect(func(event: InputEvent) -> void:
+			if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
+				add_shape_menu_requested.emit(b.get_global_rect())
+				b.accept_event())
+	elif btn == Btn.ADD_CAPSULE:
+		b.gui_input.connect(func(event: InputEvent) -> void:
+			if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
+				add_capsule_vertical_requested.emit()
+				b.accept_event())

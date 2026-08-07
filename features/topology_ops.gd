@@ -158,8 +158,12 @@ static func delete_face(doc: AssetDocument, id: int) -> void:
 	doc.faces.remove(id)
 
 
-## Deletes a layer and all edges/faces assigned to it.
+## Deletes a layer and all edges/faces assigned to it -- cascading first into any sub-layers of
+## `layer_id` (one level only, so this never recurses past a single nested call; a sub-layer itself
+## has no children of its own, see LayerData.parent_id).
 static func delete_layer(doc: AssetDocument, layer_id: int) -> void:
+	for child_id in doc.layers.children_of(layer_id):
+		delete_layer(doc, child_id)
 	for eid in doc.edges.ids_in_layer(layer_id):
 		doc.edges.remove(eid)
 	for fid in doc.faces.ids_in_layer(layer_id):
@@ -170,12 +174,15 @@ static func delete_layer(doc: AssetDocument, layer_id: int) -> void:
 ## Duplicates `layer_id` into a new layer directly above it: clones every vertex used by that
 ## layer's edges/faces (so the copy is fully independent, not sharing points with the original),
 ## then clones the edges/faces onto the new layer. Returns the new layer id, or -1 if `layer_id`
-## doesn't exist.
+## doesn't exist. If `layer_id` is itself a sub-layer, the copy is a sub-layer of the same parent
+## (never promoted to top-level) -- does NOT duplicate a top-level layer's own sub-layers, only its
+## direct shapes, same as before.
 static func duplicate_layer(doc: AssetDocument, layer_id: int) -> int:
 	if not doc.layers.has(layer_id):
 		return -1
 	var src := doc.layers.get_layer(layer_id)
-	var new_id := doc.layers.add(src.name + " copy")
+	var new_id := doc.layers.add_sub_layer(src.parent_id, src.name + " copy") if src.parent_id != -1 \
+		else doc.layers.add(src.name + " copy")
 	doc.layers.reorder(new_id, doc.layers.index_of(layer_id) + 1)
 	var nl := doc.layers.get_layer(new_id)
 	nl.visible = src.visible

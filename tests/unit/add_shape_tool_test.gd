@@ -145,6 +145,63 @@ func _placed_x_extent(doc: AssetDocument) -> Array:
 	return [xs[0], xs[xs.size() - 1]]
 
 
+func _placed_y_extent(doc: AssetDocument) -> Array:
+	var ys: Array = []
+	for id in doc.vertices.ids():
+		ys.append(doc.vertices.get_pos(id).y)
+	ys.sort()
+	return [ys[0], ys[ys.size() - 1]]
+
+
+## set_capsule_vertical swaps the placed capsule's bounding extent (2*half wide/half tall becomes
+## half wide/2*half tall) -- the alternate orientation reachable via the toolbar's Add Capsule
+## right-click, see ToolBar.add_capsule_vertical_requested.
+func test_capsule_vertical_swaps_placed_bounding_extent() -> void:
+	var s := _setup()
+	var add: AddShapeTool = s["add"]
+	var doc: AssetDocument = s["doc"]
+	add.set_shape_type(ShapeTypes.Type.CAPSULE)
+	add.set_capsule_vertical(true)
+	add.on_pressed(Vector2i(8, 8), false)
+	var xs := _placed_x_extent(doc)
+	var ys := _placed_y_extent(doc)
+	assert_eq(xs[0], 4)    # 8 - DEFAULT_HALF(4)
+	assert_eq(xs[1], 12)   # 8 + 4
+	assert_eq(ys[0], 0)    # 8 - 2*4
+	assert_eq(ys[1], 16)   # 8 + 2*4
+
+
+func test_capsule_vertical_hover_sets_sampled_preview() -> void:
+	var s := _setup()
+	var add: AddShapeTool = s["add"]
+	var canvas: CanvasView = s["canvas"]
+	add.set_shape_type(ShapeTypes.Type.CAPSULE)
+	add.set_capsule_vertical(true)
+	add.on_hover(Vector2i(8, 8))
+	assert_true(canvas.has_shape_preview())
+	assert_false(canvas._shape_sampled_pts.is_empty())
+
+
+## deactivate() resets capsule_vertical to false, same as it already resets _half -- a fresh
+## activation (e.g. after switching tools and back) always starts horizontal. A horizontal capsule's
+## unit corners span x in [-2,2]/y in [-1,1] (see ShapeTypes.unit_corners), so at DEFAULT_HALF(4) the
+## placed shape is 16 wide / 8 tall.
+func test_deactivate_resets_capsule_vertical() -> void:
+	var s := _setup()
+	var add: AddShapeTool = s["add"]
+	var doc: AssetDocument = s["doc"]
+	add.set_shape_type(ShapeTypes.Type.CAPSULE)
+	add.set_capsule_vertical(true)
+	add.deactivate()
+	assert_false(add.capsule_vertical)
+	add.activate()
+	add.on_pressed(Vector2i(8, 8), false)
+	var xs := _placed_x_extent(doc)
+	var ys := _placed_y_extent(doc)
+	assert_eq(xs[1] - xs[0], 16)  # horizontal again -- wide, not tall
+	assert_eq(ys[1] - ys[0], 8)
+
+
 func test_scroll_resizes_preview_and_placed_shape() -> void:
 	var s := _setup()
 	var add: AddShapeTool = s["add"]

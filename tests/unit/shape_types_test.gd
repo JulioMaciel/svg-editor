@@ -110,6 +110,57 @@ func test_capsule_preview_points_form_closed_loop() -> void:
 		assert_true(absf(p.y - center.y) <= float(half) + 0.01)
 
 
+## vertical=true rotates the capsule 90 degrees -- long axis runs top-to-bottom instead of
+## left-to-right (bounding half-extent swaps from 2*half wide/half tall to half wide/2*half tall).
+func test_capsule_vertical_preview_points_swap_bounding_extent() -> void:
+	var center := Vector2(10, 10)
+	var half := 5
+	var pts := ShapeTypes.capsule_preview_points(center, half, 16, true)
+	assert_gt(pts.size(), 12)
+	for p in pts:
+		assert_true(absf(p.x - center.x) <= float(half) + 0.01)
+		assert_true(absf(p.y - center.y) <= float(half) * 2.0 + 0.01)
+
+
+## The rotation is rigid (a 90-degree turn), so unit_corners(CAPSULE, true) still has the same 6
+## points, just relabeled -- and edge_curves' straight/cubic pattern is unchanged by rotation.
+func test_capsule_vertical_unit_corners_same_count_different_layout() -> void:
+	var horiz := ShapeTypes.unit_corners(ShapeTypes.Type.CAPSULE, false)
+	var vert := ShapeTypes.unit_corners(ShapeTypes.Type.CAPSULE, true)
+	assert_size(vert, 6)
+	assert_ne(vert, horiz)
+
+
+func test_capsule_vertical_edge_curves_shape_unchanged() -> void:
+	var curves := ShapeTypes.capsule_edge_curves(6, true)
+	assert_size(curves, 6)
+	for i in [0, 3]:
+		assert_eq(int(curves[i]["curve"]), EdgeData.CurveKind.STRAIGHT)
+	for i in [1, 2, 4, 5]:
+		assert_eq(int(curves[i]["curve"]), EdgeData.CurveKind.CUBIC)
+
+
+## Same correctness gate as the horizontal capsule's own cap-arc test, just rotated 90 degrees --
+## each cap's two quarter-arcs must bulge outward from their own (now top/bottom) cap center and
+## stay within 2% of the cap radius.
+func test_capsule_vertical_cap_arcs_stay_on_their_own_cap_circle() -> void:
+	var half := 6
+	var r := float(half)
+	var corners := ShapeTypes.unit_corners(ShapeTypes.Type.CAPSULE, true)
+	var curves := ShapeTypes.capsule_edge_curves(half, true)
+	var cap_centers := {1: Vector2(0, r), 2: Vector2(0, r), 4: Vector2(0, -r), 5: Vector2(0, -r)}
+	for i in [1, 2, 4, 5]:
+		var pa: Vector2 = corners[i] * r
+		var pb: Vector2 = corners[(i + 1) % 6] * r
+		var e := EdgeData.new()
+		e.curve = int(curves[i]["curve"])
+		e.cp1 = curves[i]["cp1"]
+		e.cp2 = curves[i]["cp2"]
+		var center: Vector2 = cap_centers[i]
+		for p in e.sample(pa, pb, 32):
+			assert_lt(absf(p.distance_to(center) - r), r * 0.02)
+
+
 func test_grid_corners_square_matches_default_shape_corners() -> void:
 	var c := ShapeTypes.grid_corners(ShapeTypes.Type.SQUARE, 32, Vector2i(8, 8), 4)
 	assert_eq(c, TopologyOps.default_shape_corners(32, Vector2i(8, 8), 4))

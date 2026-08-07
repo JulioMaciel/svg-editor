@@ -25,8 +25,10 @@ static func label(t: int) -> String:
 
 
 ## Float corners of the unit shape, centered at the origin, CW from the top. Squares/diamonds/
-## triangles are named corners; hexagon/octagon are regular N-gons sampled from the top.
-static func unit_corners(t: int) -> PackedVector2Array:
+## triangles are named corners; hexagon/octagon are regular N-gons sampled from the top. `vertical`
+## only ever affects Capsule (rotates it 90 degrees so its long axis runs top-to-bottom instead of
+## left-to-right) -- every other shape ignores it.
+static func unit_corners(t: int, vertical: bool = false) -> PackedVector2Array:
 	match t:
 		Type.SQUARE:
 			return PackedVector2Array([Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)])
@@ -48,19 +50,35 @@ static func unit_corners(t: int) -> PackedVector2Array:
 			# (needed to split each 180 degree cap into two 90 degree quarter-arcs -- a single cubic
 			# bezier only approximates a quarter-circle well, not a full semicircle). Cap radius and
 			# straight half-length are both 1 in unit space (fixed 2:1 aspect once scaled by `half`).
-			return PackedVector2Array([
+			var pts := PackedVector2Array([
 				Vector2(-1, -1), Vector2(1, -1), Vector2(2, 0), Vector2(1, 1), Vector2(-1, 1), Vector2(-2, 0),
 			])
+			return _rotate90(pts) if vertical else pts
 	return unit_corners(Type.SQUARE)
+
+
+## Rotates one point/offset vector 90 degrees.
+static func _rotate90_vec(v: Vector2) -> Vector2:
+	return Vector2(-v.y, v.x)
+
+
+## Rotates every point 90 degrees (a rigid transform, so it preserves winding order) -- shared by
+## unit_corners(CAPSULE, vertical) and capsule_edge_curves(vertical) for the alternate orientation.
+static func _rotate90(pts: PackedVector2Array) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for p in pts:
+		out.append(_rotate90_vec(p))
+	return out
 
 
 ## Grid-cell corners of `t` centered on `center` with half-extent `half`. `tile_period > 0` clamps
 ## each corner independently into `[0, tile_period]` (same approach `default_shape_corners` uses for
 ## the square) — a freeform (infinite) doc passes `tile_period <= 0` and gets unclamped corners.
-static func grid_corners(t: int, tile_period: int, center: Vector2i, half: int) -> Array[Vector2i]:
+## `vertical` only ever affects Capsule -- see unit_corners.
+static func grid_corners(t: int, tile_period: int, center: Vector2i, half: int, vertical: bool = false) -> Array[Vector2i]:
 	half = maxi(1, half)
 	var corners: Array[Vector2i] = []
-	for u in unit_corners(t):
+	for u in unit_corners(t, vertical):
 		var x := center.x + roundi(u.x * half)
 		var y := center.y + roundi(u.y * half)
 		if tile_period > 0:
@@ -105,11 +123,20 @@ static func circle_edge_curves(half: int) -> Array[Dictionary]:
 ## stay STRAIGHT; edges 1/2 (right cap's two quarter-arcs) and 4/5 (left cap's two quarter-arcs)
 ## reuse circle_edge_curves(half)'s own 4 entries directly -- a cap's quarter-arc tangent offsets
 ## only depend on angle and radius, not on the cap's center position, so Circle's already-computed
-## offsets are valid here unchanged (see file header comment).
-static func capsule_edge_curves(half: int) -> Array[Dictionary]:
+## offsets are valid here unchanged (see file header comment). `vertical` rotates cp1/cp2 the same
+## 90 degrees as unit_corners(CAPSULE, true) -- cp1/cp2 are offset vectors added to the (already-
+## rotated) corner positions elsewhere, so rotating them the same way keeps the curve's tangents
+## correct for the rotated shape.
+static func capsule_edge_curves(half: int, vertical: bool = false) -> Array[Dictionary]:
 	var arcs := circle_edge_curves(half)
 	var straight := {"curve": EdgeData.CurveKind.STRAIGHT, "cp1": Vector2.ZERO, "cp2": Vector2.ZERO}
-	return [straight, arcs[0], arcs[1], straight, arcs[2], arcs[3]]
+	var out: Array[Dictionary] = [straight, arcs[0], arcs[1], straight, arcs[2], arcs[3]]
+	if not vertical:
+		return out
+	var rotated: Array[Dictionary] = []
+	for e in out:
+		rotated.append({"curve": e["curve"], "cp1": _rotate90_vec(e["cp1"]), "cp2": _rotate90_vec(e["cp2"])})
+	return rotated
 
 
 ## Shared sampler for circle_preview_points/capsule_preview_points: walks `corners`/`edge_curves` in
@@ -139,6 +166,6 @@ static func circle_preview_points(center: Vector2, half: int, steps_per_edge: in
 
 
 ## Sampled closed polyline approximating the Capsule shape centered at `center`, for the Add tool's
-## ghost preview.
-static func capsule_preview_points(center: Vector2, half: int, steps_per_edge: int = 16) -> PackedVector2Array:
-	return _sample_closed_shape(unit_corners(Type.CAPSULE), capsule_edge_curves(half), center, half, steps_per_edge)
+## ghost preview. `vertical` -- see unit_corners.
+static func capsule_preview_points(center: Vector2, half: int, steps_per_edge: int = 16, vertical: bool = false) -> PackedVector2Array:
+	return _sample_closed_shape(unit_corners(Type.CAPSULE, vertical), capsule_edge_curves(half, vertical), center, half, steps_per_edge)

@@ -16,6 +16,9 @@ const MAX_HALF := 64  # upper clamp for scroll-resizing; ShapeTypes.grid_corners
 
 var shape_type: int = ShapeTypes.Type.SQUARE
 var _half: int = DEFAULT_HALF  # current preview/placement half-extent; scroll-adjusted, reset in deactivate()
+## Capsule-only alternate orientation (rotated 90 degrees), set via right-click on the Add Capsule
+## toolbar button -- see set_capsule_vertical. Ignored for every other shape_type.
+var capsule_vertical: bool = false
 
 
 func activate() -> void:
@@ -25,6 +28,7 @@ func activate() -> void:
 
 func deactivate() -> void:
 	_half = DEFAULT_HALF
+	capsule_vertical = false
 	if ctx.canvas != null:
 		ctx.canvas.clear_shape_preview()
 
@@ -42,12 +46,12 @@ func on_scroll(delta: int) -> void:
 
 func on_pressed(cell: Vector2i, _additive: bool) -> void:
 	ctx.begin_change()
-	var corners := ShapeTypes.grid_corners(shape_type, ctx.doc.tile_period, cell, _half)
+	var corners := ShapeTypes.grid_corners(shape_type, ctx.doc.tile_period, cell, _half, capsule_vertical)
 	var edge_curves: Array[Dictionary] = []
 	if shape_type == ShapeTypes.Type.CIRCLE:
 		edge_curves = ShapeTypes.circle_edge_curves(_half)
 	elif shape_type == ShapeTypes.Type.CAPSULE:
-		edge_curves = ShapeTypes.capsule_edge_curves(_half)
+		edge_curves = ShapeTypes.capsule_edge_curves(_half, capsule_vertical)
 	var fid := TopologyOps.add_polygon_shape(ctx.doc, corners, ctx.active_layer, ctx.color, Color.TRANSPARENT, 0.0,
 		0.0, 0.0, 1, 0.0, 0.0, StrokeRibbon.Cap.ROUND, StrokeRibbon.Join.ROUND, 1, 0.0, edge_curves)
 	ctx.end_change()
@@ -72,13 +76,24 @@ func set_shape_type(t: int) -> void:
 	shape_type_changed.emit(t)
 
 
+## Right-click on the Add Capsule toolbar button toggles the next-placed capsule's orientation --
+## see ToolBar.add_capsule_vertical_requested. Not persisted/settings-backed (unlike shape_type):
+## always resets to horizontal on deactivate/left-click, see deactivate() and editor_shell._on_toolbar.
+func set_capsule_vertical(v: bool) -> void:
+	if capsule_vertical == v:
+		return
+	capsule_vertical = v
+	if ctx.canvas != null:
+		_show_preview(ctx.canvas.cursor_cell())
+
+
 func _show_preview(cell: Vector2i) -> void:
 	if ctx.canvas == null or ctx.doc == null:
 		return
-	var corners := ShapeTypes.grid_corners(shape_type, ctx.doc.tile_period, cell, _half)
+	var corners := ShapeTypes.grid_corners(shape_type, ctx.doc.tile_period, cell, _half, capsule_vertical)
 	var sampled := PackedVector2Array()
 	if shape_type == ShapeTypes.Type.CIRCLE:
 		sampled = ShapeTypes.circle_preview_points(Vector2(cell), _half)
 	elif shape_type == ShapeTypes.Type.CAPSULE:
-		sampled = ShapeTypes.capsule_preview_points(Vector2(cell), _half)
+		sampled = ShapeTypes.capsule_preview_points(Vector2(cell), _half, 16, capsule_vertical)
 	ctx.canvas.set_shape_preview(corners, sampled)
