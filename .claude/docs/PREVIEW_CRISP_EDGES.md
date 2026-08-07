@@ -1,4 +1,4 @@
-# Crisp edges — live analytic-SDF reconstruction, previewed here, shipped as a shared atlas
+# Crisp edges — analytic-SDF reconstruction shipped as a shared atlas
 
 Per-feature deep-dive doc (see `../../CLAUDE.md`'s "Knowledge base layout" — **read on demand**, only
 when working on this feature; `../../CLAUDE.md` itself keeps just a one-line pointer). This one
@@ -7,24 +7,23 @@ cluster spans **fourteen** DEVLOG entries (2026-07-17 (6) through 2026-07-18 (17
 genuinely wrong attempts before landing — that history is the point of this doc: read it before
 touching this code again, so a future pass doesn't re-walk the same dead ends.
 
+**2026-08-07: the Preview dock (the live "as-in-game" inspection panel this technique was originally
+prototyped in) was fully removed** — see `../../CLAUDE.md`'s removal note. The SDF-bake math and the
+game-facing shader documented below survive unchanged, now living solely in `GamePreviewRenderer` as
+Atlas Export's own baking step; every mention of the Preview dock/`PreviewPanel` below is historical
+context for *why* the technique looks the way it does, not live code.
+
 ## What it is
 
-Two things, sharing the same math:
-
-1. A "Crisp" checkbox in the Preview dock header (next to "Nearest filter"), backed by
-   `GamePreviewRenderer`/`PolygonSdf`/`FaceBoundarySampler`/`PreviewPanel`. The Preview dock shows
-   "as-in-game" rasterized rows at small pixel sizes (16×16, 32×32, ...) zoomed up for inspection.
-   At those sizes, thorvg's own antialiasing on a diagonal/curved edge reads as an ugly wide blur
-   once zoomed — Crisp reconstructs that edge from the real vector geometry instead, so it stays a
-   clean, smooth, consistently-thin line at *any* zoom, the same effect font/vector renderers get
-   from a signed distance field (SDF).
-2. **Atlas Export** (`AtlasExportCoordinator`, DEVLOG (16)) — the *only* game asset export path now
-   (the old flat per-file SVG export and flat-baked atlas mode were both retired in favor of this,
-   see "Standing decision" in `../../CLAUDE.md`). Every batch-exported file gets packed into one
-   **shared SDF atlas + one shared color atlas** (not a texture pair per sprite), plus one shared
-   `crisp_edges_atlas.gdshader` and one `atlas_manifest.json` — sized so the whole exported world can
-   render through a handful of `MultiMeshInstance2D` drawcalls (one per atlas page), not one per
-   sprite. See "Exporting to the game" below.
+**Atlas Export** (`AtlasExportCoordinator`, DEVLOG (16)) — the *only* game asset export path
+(the old flat per-file SVG export and flat-baked atlas mode were both retired in favor of this,
+see "Standing decision" in `../../CLAUDE.md`). Every batch-exported file gets packed into one
+**shared SDF atlas + one shared color atlas** (not a texture pair per sprite), plus one shared
+`crisp_edges_atlas.gdshader` and one `atlas_manifest.json` — sized so the whole exported world can
+render through a handful of `MultiMeshInstance2D` drawcalls (one per atlas page), not one per
+sprite. See "Exporting to the game" below. The technique was originally prototyped live in the
+now-removed Preview dock (a "Crisp" checkbox next to "Nearest filter") before being carried over to
+this export path — see the 2026-08-07 note above.
 
 ## Standing decision — analytic SDF, hard-nearest color, reconstructed live at display time
 
@@ -47,9 +46,10 @@ is load-bearing for anyone touching this code:
    band poke through outside the SDF's tight one, showing up as ghost jagged pixels around the new
    clean edge. Alpha is `face_coverage` alone now — no raster fallback at all.
 
-**What actually works**, in `GamePreviewRenderer.CRISP_EDGE_SHADER_SRC` (the single-sprite/Preview
-dock variant — NOT baked, see attempt 2 above; `CRISP_EDGE_ATLAS_SHADER_SRC` is the MultiMesh-aware
-sibling that actually ships, see below — same fragment math, plus a per-instance UV remap):
+**What actually works**, in `GamePreviewRenderer.CRISP_EDGE_ATLAS_SHADER_SRC` (the MultiMesh-aware
+shader that actually ships, see below — NOT baked, see attempt 2 above; the single-sprite
+`CRISP_EDGE_SHADER_SRC` variant this was prototyped in lived on the now-removed Preview dock, same
+fragment math minus the per-instance UV remap):
 
 ```glsl
 void fragment() {
@@ -125,9 +125,8 @@ old manual `AtlasExportDialog`). `Ctrl`+whatever `FILE_EXPORT` is bound to force
 immediately instead of opening anything.
 
 Per file: `FaceBoundarySampler.polygons`/`.fill_colors` → `PolygonSdf.bake`/`bake_color`
-at `GamePreviewRenderer.sdf_bake_dims(canvas_cells)`'s resolution (the *exact* same resolution the
-Preview dock's own live Crisp toggle bakes at) → one SDF image + one color image, both the same
-size. `AtlasPacker.pack()` runs **once** (pure geometry — it doesn't care what the images contain) to
+at `GamePreviewRenderer.sdf_bake_dims(canvas_cells)`'s resolution → one SDF image + one color image,
+both the same size. `AtlasPacker.pack()` runs **once** (pure geometry — it doesn't care what the images contain) to
 place every asset; `AtlasWriter.compose_pages()` runs **twice** against the *same* placements —
 once for the SDF images, once for the color images — so the two page sets can never drift out of
 geometric alignment with each other. Written to the target dir:
@@ -151,8 +150,7 @@ geometric alignment with each other. Written to the target dir:
 
 **Fill fidelity tradeoff, accepted deliberately**: `PolygonSdf.bake_color` stores one flat
 per-face color — a gradient or texture-recipe (procedural marker) fill degrades to a single
-representative swatch under this pipeline, same limitation the Preview dock's own Crisp toggle
-already has. The old flat-baked `CanvasBaker` path (removed) rendered those correctly (real SVG +
+representative swatch under this pipeline. The old flat-baked `CanvasBaker` path (removed) rendered those correctly (real SVG +
 `ShaderCodegen` recipe shader, actual pixels) — that fidelity is gone now that it's retired. Tracked
 as a `../../TODO.md` candidate (source `color_tex` from a real raster bake instead of a flat swatch),
 not solved yet.
@@ -186,8 +184,9 @@ recipe:
   whole world — only exactly one if every exported sprite fits on a single page at the chosen page
   size. Still a massive reduction versus one drawcall per sprite.
 - **`INSTANCE_CUSTOM` is MultiMesh-only** — `CRISP_EDGE_ATLAS_SHADER_SRC` is not a drop-in for a
-  plain `Sprite2D`; use `CRISP_EDGE_SHADER_SRC` (single-sprite, UV 0..1 = whole texture) for that
-  case instead, same as the Preview dock does.
+  plain `Sprite2D`. A single-sprite (UV 0..1 = whole texture) variant existed on the now-removed
+  Preview dock (`CRISP_EDGE_SHADER_SRC`) but was never carried over here — would need reintroducing
+  if a non-MultiMesh consumer shows up.
 - **TileMap caveat**: a `TileMap` layer's own atlas-source rendering doesn't go through this shader
   at all — using Crisp-shaded art *within* a TileMap would need a custom `TileData` shader override
   or per-cell `MultiMeshInstance2D` placement instead of `TileMap`'s own cell rendering. Not built.
@@ -200,10 +199,6 @@ recipe:
   fallback). Extending this to strokes/open lines is a real, tracked candidate — see `../../TODO.md`.
 - **Flat fill fidelity only** (see "Fill fidelity tradeoff" above) — gradients/texture-recipe fills
   lose their real pattern under the shipped atlas pipeline.
-- **Not mirror-aware in any special way** — but doesn't need to be: `TopologyOps.mirror_across_axis`
-  writes real slave-side vertex/edge/face data into the document (see `../../CLAUDE.md` "Mirror
-  mode"), so `FaceBoundarySampler` walking `doc.faces` directly already sees mirrored geometry with
-  zero extra code.
 
 ## File map
 
@@ -224,30 +219,27 @@ Feature (`features/`):
   .is_point_in_polygon`/`get_closest_point_to_segment` (engine builtins, not hand-rolled).
   `bake`/`bake_color(polygons, ..., width, height, cell_size: float = 1.0)` — the two
   control-texture bakers.
-- `game_preview_renderer.gd` (`GamePreviewRenderer`) — owns `CRISP_EDGE_SHADER_SRC` (single-sprite)
-  and `CRISP_EDGE_ATLAS_SHADER_SRC` (MultiMesh, what actually ships), plus `sdf_bake_dims
-  (canvas_cells) -> Dictionary` (`{bake_cells, cell_size}`), shared by its own live-preview bake
-  branch and `AtlasExportCoordinator` so preview and export can never silently drift.
+- `game_preview_renderer.gd` (`GamePreviewRenderer`) — owns `CRISP_EDGE_ATLAS_SHADER_SRC` (MultiMesh,
+  what actually ships) plus `sdf_bake_dims(canvas_cells) -> Dictionary` (`{bake_cells, cell_size}`),
+  shared by `AtlasExportCoordinator` (+ its duplicate call sites) so every game-exported atlas bakes
+  identically. Pure static/const utility now — the live-preview render pipeline that used to share
+  this file (SVG rasterize, debounce, `rendered` signal) was removed with the Preview dock.
 
 Coordinator (`main/`):
 - `atlas_export_coordinator.gd` (`AtlasExportCoordinator`) — the one export pipeline, see "Exporting
   to the game" above.
 
 UI (`ui/`):
-- `preview_panel.gd`'s `_TiledPreview` — the actual `draw_texture_rect` call site, i.e. the row's
-  *real* current on-screen zoom, which is why the single-sprite reconstruction shader *runs* here
-  (see attempt 2 above), sourced from `GamePreviewRenderer.CRISP_EDGE_SHADER_SRC`.
 - `settings_dialog.gd` (`SettingsDialog`) — atlas page size + target dir fields (moved here once the
   old per-run `AtlasExportDialog` footer was removed, see `.claude/docs/ATLAS_EXPORT.md`).
 
 Tests (`tests/unit/`): `face_boundary_sampler_test.gd`, `polygon_sdf_test.gd` (both fully headless —
-pure geometry/distance math), `game_preview_renderer_test.gd` (crisp-bake path + `sdf_bake_dims`
-headless too; the library-recipe GPU path stays EXE-only), `preview_panel_test.gd` (material
-attaches/clears correctly), `atlas_manifest_test.gd` (v3 shape + round-trip), `atlas_packer_test.gd`/
-`atlas_writer_test.gd` (unchanged). **`AtlasExportCoordinator` itself has no test file** — it needs
-`DocumentIO`/`Settings` wiring, same untested-by-design boundary the rest of this codebase's
-UI-owning coordinators have. **The atlas shader's actual on-screen sharpness/batching has no headless
-test** — verified by building the EXE and by the `stronghold` proof scene (DEVLOG (16)).
+pure geometry/distance math), `game_preview_renderer_test.gd` (`sdf_bake_dims` only, headless),
+`atlas_manifest_test.gd` (v3 shape + round-trip), `atlas_packer_test.gd`/`atlas_writer_test.gd`
+(unchanged). **`AtlasExportCoordinator` itself has no test file** — it needs `DocumentIO`/`Settings`
+wiring, same untested-by-design boundary the rest of this codebase's UI-owning coordinators have.
+**The atlas shader's actual on-screen sharpness/batching has no headless test** — verified by
+building the EXE and by the `stronghold` proof scene (DEVLOG (16)).
 
 ## Build history
 

@@ -5,7 +5,7 @@ extends Button
 ## polygon_2d_plus addon's icon-on-top mode buttons (we draw glyphs instead of pulling EditorIcons).
 ## Drawing lives in a mouse-ignoring child Control so the glyph always paints above the button bg.
 
-enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT, PATTERN, REFERENCE, SETTINGS, LINE, RESIZE, TILE_GRID, MIRROR, CENTER_VIEW, GRID_SCALE_UP, GRID_SCALE_DOWN, DUP_SCALE, DUP_SCALE_FREE, MIRROR_SHAPE, MAKE_SHAPE, MIRROR_CURVE, MIRROR_SHAPE_MENU, MIRROR_CURVE_MENU, FLIP, FLIP_MENU, DECIMAL_GRID }
+enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT, PATTERN, REFERENCE, SETTINGS, LINE, RESIZE, TILE_GRID, CENTER_VIEW, GRID_SCALE_UP, GRID_SCALE_DOWN, DUP_SCALE, DUP_SCALE_FREE, MIRROR_SHAPE, MAKE_SHAPE, MIRROR_CURVE, MIRROR_SHAPE_MENU, MIRROR_CURVE_MENU, FLIP, FLIP_MENU, DECIMAL_GRID }
 
 const BTN_SIZE := Vector2(96, 52)
 
@@ -218,21 +218,6 @@ class _Glyph extends Control:
 					while gy < r:
 						draw_line(Vector2(gx, c.y + gy), Vector2(gx, c.y + minf(gy + 2.0, r)), col, 1.5)
 						gy += 4.0
-			ToolButton.Glyph.MIRROR:
-				# A dashed symmetry axis with a filled (authored) triangle on the left and its hollow
-				# (generated) reflection on the right — reads as "left is real, right follows".
-				var dash_y := -r
-				while dash_y < r:
-					draw_line(c + Vector2(0.0, dash_y), c + Vector2(0.0, minf(dash_y + 3.0, r)), col, 2.0)
-					dash_y += 5.0
-				var left := PackedVector2Array([
-					c + Vector2(-r * 0.3, -r * 0.7), c + Vector2(-r * 0.3, r * 0.7), c + Vector2(-r * 0.95, 0.0),
-				])
-				draw_colored_polygon(left, col)
-				var right := PackedVector2Array([
-					c + Vector2(r * 0.3, -r * 0.7), c + Vector2(r * 0.3, r * 0.7), c + Vector2(r * 0.95, 0.0), c + Vector2(r * 0.3, -r * 0.7),
-				])
-				draw_polyline(right, col, 2.0)
 			ToolButton.Glyph.CENTER_VIEW:
 				# Four inward-pointing corner brackets (viewfinder motif) + a center dot -- reads
 				# as "center/focus on the artwork", distinct from TILE_GRID's closed square+

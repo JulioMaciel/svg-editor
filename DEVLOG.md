@@ -5,6 +5,48 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-07 (3) — Remove the Mirror Region tool and the Preview dock
+
+User asked to fully remove two unrelated features in one pass, no retrocompatibility concerns.
+Clarified scope first: "Mirror" is three separate features sharing only a name — the live-symmetry
+Mirror Region tool ("Mirror mode", `Btn.MIRROR_REGION`/key `M`), and the one-shot Mirror Shape/Copy
+Curve/Flip Shape family (`DirectionPickerPopup`-backed toolbar triggers). User confirmed only the
+Mirror Region tool should go; Mirror Shape/Copy Curve/Flip Shape were kept untouched.
+
+**Mirror Region tool removed outright**: `features/mirror_region_tool.gd` (+ its test) and
+`.claude/docs/MIRROR_MODE.md` deleted. Stripped from every consumer: `ToolContext.mirror_region`/
+`mirror_active()` (and the mirror branch of `emit_live_change()`), `ToolController.Id.MIRROR_REGION`,
+`ToolBar.Btn.MIRROR_REGION`/`Glyph.MIRROR`, `ShortcutActions.TOOL_MIRROR_REGION`,
+`EdgeData.mirror_of`, and every `TopologyOps` region primitive (`mirror_across_axis`,
+`is_region_valid`, `_axis2`, `_mirror_cell`, `_in_region`, `_is_slave`, `is_slave_cell`/`_vertex`/
+`_edge`/`_face`, `clamp_delta_to_master`) — kept only `_mirror_offset`, the curve-offset-reflection
+helper Mirror Shape/Copy Curve/Flip Shape also use. `Picker.pick`/`pick_for_mode`/`nearest_vertex`/
+`nearest_edge`/`topmost_face` lost their `mirror_region` param entirely (was optional/trailing, so
+every call site just dropped the argument). `CanvasView` lost the region-guide/handle drawing, the
+slave-side dim/skip logic in `_draw_faces_and_edges`/`_draw_vertices`, and the sketchy/ribbon edge
+mirror-reflect branches; `StatusBar` lost its "mirror ⇋" indicator. `editor_shell.gd`'s
+`_after_model_change` dropped its now-pointless `reapply_mirror` bool param, `_on_escape` dropped
+its Mirror-Region carve-out, and `_nudge`'s mirror-clamp branch came out. `EdgeData.mirror_of` was a
+persisted field, so `AssetDocument.FORMAT_VERSION` bumped (see below).
+
+**Preview dock removed outright**: `ui/preview_dock.gd`/`preview_panel.gd`,
+`features/preview_defaults.gd` (+ their tests), and the whole ribbon "Preview" column/toggle/
+Settings keys (`UI_PREVIEW_NEAREST_FILTER`/`UI_PREVIEW_CRISP_EDGES`/`DEFAULT_PREVIEW_*`) are gone.
+`AssetDocument.preview_states` dropped too (same FORMAT_VERSION bump). `GamePreviewRenderer` was
+dual-purpose — its instance-based live-render pipeline (`request()`/`_render()`/the `rendered`
+signal/the debounce `Timer`/`CRISP_EDGE_SHADER_SRC`) only ever existed to feed this dock, but its
+static SDF-bake math (`sdf_bake_dims()`, `SDF_SPREAD_CELLS`/`SDF_BAKE_SUPERSAMPLE`/
+`SDF_BAKE_MAX_CELLS`, `CRISP_EDGE_ATLAS_SHADER_SRC`) is what Atlas Export's own bake step calls
+directly — kept that half, changed the class from `extends Node` to `extends RefCounted` since no
+instance state survives. `.claude/docs/PREVIEW_CRISP_EDGES.md` was trimmed to describe the
+surviving Atlas Export technique rather than the removed dock, not deleted (Atlas Export's own
+standing decision still points to it for the SDF bake history).
+
+`AssetDocument.FORMAT_VERSION` bumped 34→35 for the two dropped persisted fields
+(`EdgeData.mirror_of`, `preview_states`) — an old file's now-dead keys are simply never read again,
+no migration needed. Full parse check + test suite green (1114 passed, 0 failed) before the EXE
+rebuild.
+
 ## 2026-08-07 (2) — Add Capsule shape; restructure Add-shape toolbar into a 2x2 grid
 
 Follow-up to the same-day Circle work below. User pushed back on Circle being a 4-vertex polygon

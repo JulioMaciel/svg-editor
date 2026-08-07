@@ -30,7 +30,6 @@ var line_gap: float = 0.0  # parallel-line gap (px)
 var curve: int = CurveKind.STRAIGHT
 var cp1: Vector2 = Vector2.ZERO
 var cp2: Vector2 = Vector2.ZERO
-var mirror_of: int = -1  # Mirror mode: master edge id this is a live slave copy of, or -1
 var hidden: bool = false  # Layers panel shape-row eye toggle -- editor-only (canvas draw + picking), still exports/bakes
 var outline_hidden: bool = false  # Layers panel shape-row outline toggle -- editor-only canvas DRAW hide of just this edge's stroke (picking untouched, fill/shape stays visible), still exports/bakes
 var name: String = ""  # Layers panel shape-row custom name (standalone-line shapes only); "" falls back to "Shape N"
@@ -106,8 +105,6 @@ func to_json() -> Dictionary:
 		d["curve"] = curve
 		d["cp1"] = [cp1.x, cp1.y]
 		d["cp2"] = [cp2.x, cp2.y]
-	if mirror_of != -1:
-		d["mirror_of"] = mirror_of
 	if hidden:
 		d["hidden"] = true
 	if outline_hidden:
@@ -140,7 +137,6 @@ static func from_json(d: Dictionary) -> EdgeData:
 	var cp2_arr: Array = d.get("cp2", [0.0, 0.0])
 	e.cp1 = Vector2(float(cp1_arr[0]), float(cp1_arr[1]))
 	e.cp2 = Vector2(float(cp2_arr[0]), float(cp2_arr[1]))
-	e.mirror_of = int(d.get("mirror_of", -1))
 	e.hidden = bool(d.get("hidden", false))
 	e.outline_hidden = bool(d.get("outline_hidden", false))
 	e.name = String(d.get("name", ""))

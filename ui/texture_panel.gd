@@ -12,8 +12,8 @@ extends VBoxContainer
 ## 2+ = a thumbnail-only GridContainer) and Size (thumbnail px, see Size below) — rather than a
 ## fixed set of named modes, so e.g. 4 columns at a large thumb size is just as reachable as 2
 ## columns at a small one. Grid layout (columns > 1) has no inline name/✎/✕ (name on hover tooltip
-## instead), reached via right-click PopupMenu (Edit/Delete) instead, same idiom as PreviewPanel's
-## right-click settings menu. The shell seeds both via set_display_settings() (no signal) and
+## instead), reached via right-click PopupMenu (Edit/Delete) instead. The shell seeds both via
+## set_display_settings() (no signal) and
 ## persists display_settings_changed to shared Settings keys so both TexturePanel instances (Draw
 ## dock + Textures dock) stay in sync.
 
@@ -234,8 +234,8 @@ func _apply_active_highlight() -> void:
 ## fill until the first bake lands), and — unless `show_label` is false (Grid modes) — its name and
 ## a hover-reveal edit/delete button pair (matching Layers/Files/Outline' hover-trash idiom — F10;
 ## always-visible until this pass). Grid-mode rows hide all three (tooltip_text shows the name on
-## hover instead) and rely on a right-click PopupMenu (Edit/Delete), mirroring PreviewPanel's
-## right-click settings menu, so the same actions stay reachable in every mode. Owns its own click
+## hover instead) and rely on a right-click PopupMenu (Edit/Delete) so the same actions stay
+## reachable in every mode. Owns its own click
 ## handling (rather than relying on container input bubbling) — mirrors LayersPanel._Row.
 ## Double-clicking the name (Rows/Compact only) swaps it for a LineEdit (same inline-rename idiom
 ## as LayersPanel._Row); Grid mode reaches rename via the right-click Edit action instead.

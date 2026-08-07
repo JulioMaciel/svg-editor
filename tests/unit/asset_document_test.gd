@@ -50,8 +50,8 @@ func test_reference_image_round_trips_through_json() -> void:
 	assert_eq(doc2.reference.rect, doc.reference.rect)
 
 
-func test_format_version_is_34() -> void:
-	assert_eq(AssetDocument.FORMAT_VERSION, 34)
+func test_format_version_is_35() -> void:
+	assert_eq(AssetDocument.FORMAT_VERSION, 35)
 
 
 ## The Lighting feature was fully removed (see DEVLOG) — an old file's "lights" key (if present)
@@ -153,13 +153,6 @@ func test_v13_outputs_key_is_silently_ignored() -> void:
 	assert_eq(doc2.vertices.size(), 0)
 
 
-func test_to_json_omits_mirror_region() -> void:
-	# Mirror mode's region is transient session state (ToolContext.mirror_region) now, never part
-	# of the persisted document -- see CLAUDE.md "Mirror mode".
-	var doc := AssetDocument.new()
-	assert_false(doc.to_json().has("mirror_region"))
-
-
 func test_v7_json_without_gradient_keys_loads_null_gradients() -> void:
 	var doc := AssetDocument.new()
 	var v1 := doc.vertices.add(Vector2i(0, 0))
@@ -184,11 +177,3 @@ func test_gradient_face_survives_snapshot_restore() -> void:
 	assert_false(doc.faces.has_gradient(fid))
 	doc.restore(snap)
 	assert_true(doc.faces.has_gradient(fid))
-
-
-func test_preview_states_round_trip_per_document() -> void:
-	var doc := AssetDocument.new()
-	doc.preview_states = [{"zoom": 3, "rings": 2}, {"zoom": 8, "rings": 0}]
-	var doc2 := AssetDocument.new()
-	doc2.from_json(doc.to_json())
-	assert_eq(doc2.preview_states, [{"zoom": 3, "rings": 2}, {"zoom": 8, "rings": 0}])

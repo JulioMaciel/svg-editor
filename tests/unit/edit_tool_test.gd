@@ -606,88 +606,6 @@ func test_curve_mode_right_click_straightens_bowed_edge() -> void:
 	assert_false(doc.edges.get_edge(eid).is_curved())
 
 
-func test_drag_clamps_master_vertex_to_axis() -> void:
-	var s := _setup()
-	var edit: EditTool = s["edit"]
-	var doc: AssetDocument = s["doc"]
-	var canvas: CanvasView = s["canvas"]
-	var ctx: ToolContext = s["ctx"]
-	var v := doc.vertices.add(Vector2i(14, 4))
-	ctx.mirror_region = Rect2i(0, 0, 32, 32)
-	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(14, 4)))
-	edit.on_pressed(Vector2i(14, 4), false)
-	edit.on_dragged(Vector2i(20, 4))
-	edit.on_released(Vector2i(20, 4))
-	assert_eq(doc.vertices.get_pos(v), Vector2(16, 4))   # clamped to landing exactly on the axis
-
-
-func test_drag_clamps_master_vertex_to_region_y_range() -> void:
-	# The clamp is genuinely 2D now: a master vertex can't leave the region's own top/bottom bound
-	# either, not just the midline.
-	var s := _setup()
-	var edit: EditTool = s["edit"]
-	var doc: AssetDocument = s["doc"]
-	var canvas: CanvasView = s["canvas"]
-	var ctx: ToolContext = s["ctx"]
-	var v := doc.vertices.add(Vector2i(4, 4))
-	ctx.mirror_region = Rect2i(0, 0, 32, 32)
-	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(4, 4)))
-	edit.on_pressed(Vector2i(4, 4), false)
-	edit.on_dragged(Vector2i(4, 40))
-	edit.on_released(Vector2i(4, 40))
-	assert_eq(doc.vertices.get_pos(v), Vector2(4, 32))   # clamped to the region's own bottom edge
-
-
-func test_drag_updates_slave_live() -> void:
-	var s := _setup()
-	var edit: EditTool = s["edit"]
-	var doc: AssetDocument = s["doc"]
-	var canvas: CanvasView = s["canvas"]
-	var ctx: ToolContext = s["ctx"]
-	var v := doc.vertices.add(Vector2i(10, 4))
-	ctx.mirror_region = Rect2i(0, 0, 32, 32)
-	TopologyOps.mirror_across_axis(doc, true, ctx.mirror_region)   # seed the initial mirrored counterpart
-	assert_ne(doc.vertices.find_at(Vector2i(22, 4)), -1)
-	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(10, 4)))
-	edit.on_pressed(Vector2i(10, 4), false)
-	edit.on_dragged(Vector2i(8, 4))   # still mid-drag, no release yet
-	assert_eq(doc.vertices.get_pos(v), Vector2(8, 4))
-	assert_ne(doc.vertices.find_at(Vector2i(24, 4)), -1)   # mirror of (8,4) already live, pre-release
-
-
-func test_box_select_skips_slave_entities_when_mirror_on() -> void:
-	var s := _setup()
-	var edit: EditTool = s["edit"]
-	var doc: AssetDocument = s["doc"]
-	var sel: SelectionModel = s["sel"]
-	var canvas: CanvasView = s["canvas"]
-	var ctx: ToolContext = s["ctx"]
-	ctx.mirror_region = Rect2i(0, 0, 32, 32)
-	doc.vertices.add(Vector2i(10, 4))   # master
-	doc.vertices.add(Vector2i(22, 4))   # slave
-	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(0, 0)))
-	edit.on_pressed(Vector2i(0, 0), false)
-	edit.on_dragged(Vector2i(30, 10))
-	edit.on_released(Vector2i(30, 10))
-	assert_size(sel.of_kind(SelectionModel.Kind.VERTEX), 1)   # only the master vertex boxed
-
-
-func test_box_select_includes_geometry_outside_region_when_mirror_on() -> void:
-	var s := _setup()
-	var edit: EditTool = s["edit"]
-	var doc: AssetDocument = s["doc"]
-	var sel: SelectionModel = s["sel"]
-	var canvas: CanvasView = s["canvas"]
-	var ctx: ToolContext = s["ctx"]
-	ctx.mirror_region = Rect2i(0, 0, 8, 8)
-	doc.vertices.add(Vector2i(20, 4))   # outside the region entirely -- ordinary, always boxable
-	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(0, 0)))
-	edit.on_pressed(Vector2i(0, 0), false)
-	edit.on_dragged(Vector2i(30, 10))
-	edit.on_released(Vector2i(30, 10))
-	assert_size(sel.of_kind(SelectionModel.Kind.VERTEX), 1)
-
-
 func test_right_click_dissolves_vertex() -> void:
 	var s := _setup()
 	var edit: EditTool = s["edit"]
@@ -1138,27 +1056,6 @@ func test_align_guide_clears_on_cancel() -> void:
 	assert_true(canvas.has_alignment_guide_x())
 	edit.cancel()
 	assert_false(canvas.has_alignment_guide_x())
-
-
-## Mirror mode keeps sole authority over the drag delta -- alignment is skipped outright while
-## ctx.mirror_region is valid, even with an otherwise-perfect candidate match.
-func test_align_skipped_when_mirror_region_active() -> void:
-	var s := _setup()
-	var edit: EditTool = s["edit"]
-	var doc: AssetDocument = s["doc"]
-	var canvas: CanvasView = s["canvas"]
-	var ctx: ToolContext = s["ctx"]
-	ctx.mirror_region = Rect2i(0, 0, 32, 32)
-	doc.vertices.add(Vector2(4, 4))
-	var c1 := doc.vertices.add(Vector2(9, 10))
-	var c2 := doc.vertices.add(Vector2(11, 30))
-	doc.edges.add(c1, c2, ctx.active_layer, Color.BLACK, 1)
-	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(4, 4)))
-	edit.on_pressed(Vector2i(4, 4), false)
-	edit.on_dragged(Vector2i(9, 4))  # would land exactly on c1's x (9) if alignment ran
-	assert_false(canvas.has_alignment_guide_x())
-	assert_false(canvas.has_alignment_guide_y())
-	edit.on_released(Vector2i(9, 4))
 
 
 ## Curve mode's HANDLE-state drag (bending a curve) never touches alignment -- sanity check the

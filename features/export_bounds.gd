@@ -7,9 +7,9 @@ extends RefCounted
 ## hull), padded by half the widest stroke width in the doc (so a stroke doesn't get clipped right
 ## at its own edge) plus a flat slack margin, rounded outward to whole cells.
 ##
-## Shared by SvgExporter, GamePreviewRenderer (+ AtlasExportCoordinator and its two duplicate call
-## sites, tools/export_game_assets.gd and ui/atlas_export_dialog.gd) and StatusBar/PreviewDefaults
-## seeding, so "what region does this doc export as" has exactly one answer.
+## Shared by SvgExporter, AtlasExportCoordinator (+ its two duplicate call sites,
+## tools/export_game_assets.gd) and StatusBar, so "what region does this doc export as" has exactly
+## one answer.
 
 ## Flat headroom beyond the stroke-half-width padding, for sketchy/dash/cap overhang.
 const SLACK_CELLS := 1.0

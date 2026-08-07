@@ -23,11 +23,6 @@ var gradient_kind: int = FaceGradient.Kind.LINEAR  # which kind (Linear/Radial) 
 var curve_snap: bool = false  # while dragging a bezier handle, round its position to the grid
 var decimal_grid: bool = false  # while on, EditTool drags snap to 0.1-cell steps and off-grid vertices/edges are no longer move-locked
 var dup_scale_free: bool = false  # forced by ToolController.set_active: Snap (false, rounds to grid) vs Free (true, genuinely off-grid) placement for DuplicateScaleTool
-## The Mirror mode region, in grid cells (empty Rect2i = undrawn). Master = its left half, slave =
-## its right half. Transient session-only state (not AssetDocument's) — never saved, not undo/redo-
-## tracked, survives tool/asset switches within one running session. Drawn/resized/cleared via
-## MirrorRegionTool; clearing it (right-click) is the only way to turn mirroring off.
-var mirror_region: Rect2i = Rect2i()
 
 
 ## Push a pre-change undo snapshot. Call once, before the first mutation of an action.
@@ -44,18 +39,8 @@ func end_change() -> void:
 
 
 ## Mid-drag equivalent of end_change() for tools that emit doc.changed on every motion event
-## instead of once on release. While Mirror mode is on, re-symmetrizes (idempotent) before
-## redrawing, so the slave half tracks the drag live instead of only catching up at commit.
+## instead of once on release.
 func emit_live_change() -> void:
 	if doc == null:
 		return
-	if mirror_active():
-		TopologyOps.mirror_across_axis(doc, true, mirror_region)
 	doc.emit_changed()
-
-
-## Whether Mirror mode is actually enforcing right now — exactly when mirror_region is a
-## non-degenerate rectangle. Every visible/behavioral consumer (toolbar, status bar, canvas guide,
-## live re-mirror) should read this rather than checking mirror_region directly.
-func mirror_active() -> bool:
-	return TopologyOps.is_region_valid(mirror_region)

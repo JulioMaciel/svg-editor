@@ -3,8 +3,8 @@ extends Node
 ## Owns the Atlas Export batch pipeline (SRP, same downward-calls/upward-signals shape as
 ## TextureWorkspace/OutlineStylesController): given every asset in the in-memory AssetStore,
 ## materializes each into a fresh AssetDocument — never touching the shell's own live document —
-## bakes each one's face geometry into an SDF + color control-texture pair (FaceBoundarySampler/PolygonSdf, the same
-## analytic technique the Preview dock's Crisp toggle uses — see .claude/docs/PREVIEW_CRISP_EDGES.md),
+## bakes each one's face geometry into an SDF + color control-texture pair (FaceBoundarySampler/PolygonSdf —
+## see .claude/docs/PREVIEW_CRISP_EDGES.md),
 ## packs the results ONCE with AtlasPacker (pure geometry — both textures in a pair are always the
 ## same size, so one packing pass places both), composes/writes TWO parallel atlas page sets via
 ## AtlasWriter (sdf pages + color pages, same placements, so they can never drift out of alignment),

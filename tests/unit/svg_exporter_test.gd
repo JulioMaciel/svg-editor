@@ -99,12 +99,6 @@ func test_sketchy_edge_parses_in_godot() -> void:
 	assert_gt(img.get_width(), 0)
 
 
-## Mirror mode's region is transient session state now (ToolContext.mirror_region, never persisted
-## to the document — see CLAUDE.md "Mirror mode"), so SvgExporter can no longer reflect a slave
-## edge's sketchy wobble against its master at export time (that reflection still happens live
-## on-screen in CanvasView, which has a session's live region to work with). A former slave edge
-## just exports its own independently-seeded wobble, like any other edge — confirmed by the plain
-## edge-export tests below, which make no mirror-specific assumption either way.
 func test_plain_edge_cap_defaults_to_round() -> void:
 	var doc := _square_doc()
 	var v1 := doc.vertices.add(Vector2i(0, 0))

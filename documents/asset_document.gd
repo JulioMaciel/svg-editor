@@ -7,7 +7,11 @@ extends RefCounted
 
 signal changed
 
-const FORMAT_VERSION := 34  # 34: Outline system redesign -- EdgeData.style (the live link to an
+const FORMAT_VERSION := 35  # 35: Preview dock feature removed outright -- `preview_states` no longer
+# exists on this document (see CLAUDE.md's removal note); an old file's "preview_states"/
+# "preview_zoom"/"preview_rings" keys are simply never read again. EdgeData.mirror_of was removed
+# in the same pass (the Mirror Region tool/live "Mirror mode" was also removed outright) -- an old
+# file's "mirror_of" key on any edge is likewise never read again. 34: Outline system redesign -- EdgeData.style (the live link to an
 # OutlineStyle) is removed outright; a template is now applied as a one-shot field copy ("Set
 # Outline" on a Layers-panel shape row, see TopologyOps.apply_outline_style), never a live link, so
 # there's nothing left to link. An old file's "style" key is simply never read again. EdgeData.width/
@@ -70,9 +74,6 @@ var name: String = "untitled"
 var tile_period: int = 0
 var px_per_cell: int = SettingsKeys.DEFAULT_PX_PER_CELL
 var curved_faces: bool = SettingsKeys.DEFAULT_CURVED_FACES
-## One {zoom:int, rings:int} entry per open Preview-dock row — see ui/preview_dock.gd. Always at
-## least one entry; from_json seeds a single legacy entry from older single-preview files.
-var preview_states: Array[Dictionary] = PreviewDefaults.states_for(PreviewDefaults.DEFAULT_FRAME_CELLS)
 
 var vertices := VertexStore.new()
 var edges := EdgeStore.new()
@@ -98,7 +99,6 @@ func to_json() -> Dictionary:
 		"tile_period": tile_period,
 		"px_per_cell": px_per_cell,
 		"curved_faces": curved_faces,
-		"preview_states": preview_states,
 		"vertices": vertices.to_json(),
 		"edges": edges.to_json(),
 		"faces": faces.to_json(),
@@ -123,20 +123,6 @@ func from_json(d: Dictionary) -> void:
 	tile_period = int(src.get("tile_period", 0))  # legacy canvas_cells is intentionally NOT migrated — every pre-existing file reopens freeform; a real tile asset needs tile_period re-declared once via SettingsDialog
 	px_per_cell = int(src.get("px_per_cell", SettingsKeys.DEFAULT_PX_PER_CELL))
 	curved_faces = bool(src.get("curved_faces", false))  # pre-curve files never bowed their fill
-	if src.has("preview_states"):
-		var raw_states: Array = src.get("preview_states", [])
-		var loaded_states: Array[Dictionary] = []
-		for s: Dictionary in raw_states:
-			loaded_states.append(s)
-		preview_states = loaded_states if loaded_states.size() > 0 else PreviewDefaults.states_for(tile_period if tile_period > 0 else PreviewDefaults.DEFAULT_FRAME_CELLS)
-	elif src.has("preview_zoom") or src.has("preview_rings"):
-		# pre-multi-preview files (FORMAT_VERSION < 7) had a single scalar zoom/rings pair
-		preview_states = [{
-			"zoom": int(src.get("preview_zoom", SettingsKeys.DEFAULT_PREVIEW_ZOOM)),
-			"rings": int(src.get("preview_rings", SettingsKeys.DEFAULT_PREVIEW_RINGS)),
-		}]
-	else:
-		preview_states = PreviewDefaults.states_for(tile_period if tile_period > 0 else PreviewDefaults.DEFAULT_FRAME_CELLS)
 	var vj: Dictionary = src.get("vertices", {})
 	var ej: Dictionary = src.get("edges", {})
 	var fj: Dictionary = src.get("faces", {})

@@ -30,7 +30,6 @@ const _BTN_TO_TOOL: Dictionary[int, int] = {
 	ToolBar.Btn.PATTERN: ToolController.Id.PATTERN,
 	ToolBar.Btn.REFERENCE: ToolController.Id.REFERENCE,
 	ToolBar.Btn.LINE: ToolController.Id.LINE,
-	ToolBar.Btn.MIRROR_REGION: ToolController.Id.MIRROR_REGION,
 	ToolBar.Btn.DUP_SCALE: ToolController.Id.DUP_SCALE,
 	ToolBar.Btn.DUP_SCALE_FREE: ToolController.Id.DUP_SCALE_FREE,
 }
@@ -70,7 +69,7 @@ var _active_layer: int = 0
 var _dup_scale_return_btn := -1  # toolbar button active right before Dup+Scale was picked, restored on commit
 var _current_key := ""  # virtual key of the active asset in _store, e.g. "props/chair" (no extension)
 var _clipboard: Dictionary = {}  # last Ctrl+C payload (a ClipboardOps blob) — never touched by
-# _adopt_document, so it survives an asset switch, same as ToolContext.mirror_region
+# _adopt_document, so it survives an asset switch
 var _last_g_ms := -100000
 var _layers_refresh_queued := false  # coalesces bursts of _selection.changed, see _queue_layers_refresh
 
@@ -104,17 +103,12 @@ var _layers: LayersPanel
 var _outline_panel: OutlinePanel
 var _textures: TexturePanel
 var _reference: ReferencePanel
-var _preview: PreviewDock
 # Whole-column ribbon hide/show (distinct from each DockSection's own header collapse — see
 # _wire_dock_column_toggles).
 var _layers_col: PanelContainer
 var _textures_col: PanelContainer
-var _preview_col: PanelContainer
 var _layers_col_btn: Button
 var _textures_col_btn: Button
-var _preview_col_btn: Button
-var _preview_renderer: GamePreviewRenderer
-var _preview_crisp := false  # SDF-reconstructed crisp-edges pass toggle, see preview_crisp_cb
 var _tex_ws: TextureWorkspace  # owns the texture library/baker/graph-editing + both recipe docks
 var _outline_ctl: OutlineStylesController  # owns the outline-style library/editing + the Outline dock
 var _line_ctl: LineToolController  # owns the middle-click segment / shift+click whole-line raw-stroke editors
@@ -164,7 +158,6 @@ func _ready() -> void:
 	_setup_outline()
 	_setup_atlas_export()
 	_gradient_baker = GradientBaker.new()
-	_setup_preview()
 	_build_ui()
 	_setup_tools()
 	_new_document()
@@ -428,7 +421,6 @@ func _build_ui() -> void:
 	_reference.crop_toggled.connect(_on_ref_crop_toggled)
 	_reference.move_to_origin_requested.connect(_on_ref_move_to_origin)
 	_reference.clear_requested.connect(_on_ref_clear)
-	_preview.states_changed.connect(_on_preview_states_changed)
 	_layers.add_requested.connect(_on_layer_add)
 	_layers.delete_requested.connect(_on_layer_delete)
 	_layers.select_requested.connect(_on_layer_select)
@@ -477,8 +469,8 @@ func _build_ui() -> void:
 
 ## The SVG drawing workspace: Assets browser | tool column (paint swatch + Gradient button
 ## live there now, see ToolBar) | canvas | right dock of collapsible sections (Layers /
-## Outline — see DockSection) | Textures column (Textures panel + Reference image, stacked) | Preview
-## column. Textures/Preview keep dedicated columns for width, but each is itself a DockSection so a
+## Outline — see DockSection) | Textures column (Textures panel + Reference image, stacked).
+## Textures keeps its own dedicated column for width, but is itself a DockSection so a
 ## click minimizes the whole column to its header strip.
 func _build_draw_view() -> HBoxContainer:
 	var view := HBoxContainer.new()
@@ -583,67 +575,11 @@ func _build_draw_view() -> HBoxContainer:
 	_reference = ReferencePanel.new()
 	textures_vb.add_child(DockSection.new("Reference image", _reference, false))
 
-	_preview_col = _build_dock_column(160)  # floor only — width otherwise auto-fits content
-	view.add_child(_preview_col)
-	_preview = PreviewDock.new()
-	# PreviewDock caps its own combined minimum height with an internal ScrollContainer (see its own
-	# docstring) — without it, several open rows (a document can persist more than one) easily pass
-	# 1000px+ combined minimum height, which used to force the *whole* window layout to overflow past
-	# the screen's bottom edge (Godot containers never render below their own computed minimum size,
-	# even when that's taller than the window) — reported as the canvas grid rendering "way down"/
-	# off-screen on documents with several preview rows open.
-	# expand_when_open=true (like Textures' own DockSection above) so the section actually claims
-	# leftover column height for PreviewDock's internal ScrollContainer viewport.
-	var preview_section := DockSection.new("Preview", _preview, true, true, "preview_column")
-	# The offscreen preview render is skipped while this section is hidden — catch up on expand.
-	preview_section.toggled.connect(func(on: bool) -> void:
-		if on:
-			_request_preview())
-	_preview_col.add_child(preview_section)
-
-	# Nearest-neighbor toggle for the preview tiles (default: linear, matching Godot's own filter) —
-	# a display-only preference, not per-document, so it lives in Settings' ui section like
-	# UI_TILE_GRID_ENABLED rather than riding doc.preview_states. Independent of Crisp (below): Crisp
-	# now reconstructs its edge live via a shader material on the tile itself (see
-	# PreviewPanel._TiledPreview), sampling its own SDF texture at an explicit forced-linear filter
-	# regardless of this checkbox — so Nearest here only ever affects the base fill's own sampling
-	# (relevant for texture-recipe/gradient fills), not edge crispness (see DEVLOG 2026-07-17 (9)).
-	var preview_nearest_cb := CheckBox.new()
-	preview_nearest_cb.focus_mode = Control.FOCUS_NONE
-	preview_nearest_cb.tooltip_text = "Nearest-neighbor sampling (crisp pixels) instead of linear (smooth)"
-	preview_nearest_cb.button_pressed = Settings.get_bool(SettingsKeys.SECTION_UI,
-		SettingsKeys.UI_PREVIEW_NEAREST_FILTER, SettingsKeys.DEFAULT_PREVIEW_NEAREST_FILTER)
-	_preview.set_nearest_filter(preview_nearest_cb.button_pressed)
-	preview_nearest_cb.toggled.connect(func(on: bool) -> void:
-		Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_PREVIEW_NEAREST_FILTER, on)
-		_preview.set_nearest_filter(on))
-	preview_section.add_header_control(preview_nearest_cb)
-
-	# Crisp-edges toggle: GamePreviewRenderer bakes a small analytic face-boundary SDF (PolygonSdf/
-	# FaceBoundarySampler); PreviewPanel's own tile reconstructs the edge from it LIVE, at whatever
-	# zoom is actually on screen (fwidth needs the real on-screen derivative — a fixed-resolution
-	# pre-bake doesn't stay crisp when zoomed, see DEVLOG 2026-07-17 (9)) — a smooth, consistently
-	# ~1-screen-pixel-wide line at any zoom, not a blur and not a jagged stair-step. Given text
-	# (unlike preview_nearest_cb, which had no text as the sole header control) so the two checkboxes
-	# read distinctly.
-	var preview_crisp_cb := CheckBox.new()
-	preview_crisp_cb.focus_mode = Control.FOCUS_NONE
-	preview_crisp_cb.text = "Crisp"
-	preview_crisp_cb.tooltip_text = "Smooth SDF-reconstructed face edges (no blur, no jaggies), live at any zoom"
-	preview_crisp_cb.button_pressed = Settings.get_bool(SettingsKeys.SECTION_UI,
-		SettingsKeys.UI_PREVIEW_CRISP_EDGES, SettingsKeys.DEFAULT_PREVIEW_CRISP_EDGES)
-	_preview_crisp = preview_crisp_cb.button_pressed
-	preview_crisp_cb.toggled.connect(func(on: bool) -> void:
-		Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_PREVIEW_CRISP_EDGES, on)
-		_preview_crisp = on
-		_request_preview())
-	preview_section.add_header_control(preview_crisp_cb)
-
 	return view
 
 
 ## One dock column's outer panel: a width floor (columns auto-fit content beyond it) and
-## full-row-height stretch, shared by Files/right/Textures/Preview (and the Textures workspace's own
+## full-row-height stretch, shared by Files/right/Textures (and the Textures workspace's own
 ## right dock) so every column follows the same construction instead of ad hoc literals per site.
 func _build_dock_column(min_width: float) -> PanelContainer:
 	var col := PanelContainer.new()
@@ -653,20 +589,17 @@ func _build_dock_column(min_width: float) -> PanelContainer:
 
 
 ## Applies each column's persisted visibility to itself and its ribbon button. Called once, after
-## _build_draw_view has constructed _layers_col/_textures_col/_preview_col (the ribbon buttons
+## _build_draw_view has constructed _layers_col/_textures_col (the ribbon buttons
 ## themselves are built earlier, in _build_file_bar, before those columns exist).
 func _wire_dock_column_toggles() -> void:
 	var layers_shown := Settings.get_bool(SettingsKeys.SECTION_UI, StringName(SettingsKeys.UI_DOCK_COLUMN_VISIBLE_PREFIX + "layers"), true)
 	_layers_col.visible = layers_shown
 	_layers_col_btn.button_pressed = layers_shown
-	# Textures/Preview default OFF (Layers stays on) — new-install starting state; any prior choice
+	# Textures defaults OFF (Layers stays on) — new-install starting state; any prior choice
 	# a user already made is still respected via Settings.
 	var textures_shown := Settings.get_bool(SettingsKeys.SECTION_UI, StringName(SettingsKeys.UI_DOCK_COLUMN_VISIBLE_PREFIX + "textures"), false)
 	_textures_col.visible = textures_shown
 	_textures_col_btn.button_pressed = textures_shown
-	var preview_shown := Settings.get_bool(SettingsKeys.SECTION_UI, StringName(SettingsKeys.UI_DOCK_COLUMN_VISIBLE_PREFIX + "preview"), false)
-	_preview_col.visible = preview_shown
-	_preview_col_btn.button_pressed = preview_shown
 
 
 func _set_dock_column_visible(col: PanelContainer, shown: bool, slug: String) -> void:
@@ -680,15 +613,6 @@ func _on_layers_col_toggled() -> void:
 
 func _on_textures_col_toggled() -> void:
 	_set_dock_column_visible(_textures_col, _textures_col_btn.button_pressed, "textures")
-
-
-## Preview's offscreen bake already no-ops while _preview_col is hidden (_request_preview guards on
-## _preview.is_visible_in_tree()) — only a catch-up render on re-show is needed here.
-func _on_preview_col_toggled() -> void:
-	var shown := _preview_col_btn.button_pressed
-	_set_dock_column_visible(_preview_col, shown, "preview")
-	if shown:
-		_request_preview()
 
 
 ## The Textures workspace (ribbon-toggled): a node-graph editor for the active recipe, plus its
@@ -756,19 +680,16 @@ func _build_file_bar() -> PanelContainer:
 	hb.add_child(col_spacer)
 	# Explicit width floor: the pressed/hover_pressed accent stylebox (_view_button) pads more than
 	# the engine's default normal-state Button stylebox, so a button whose minimum size gets computed
-	# while unpressed (e.g. Textures/Preview, which now default to hidden — see
-	# _wire_dock_column_toggles) can end up a few px too narrow once it switches to the accent style,
-	# clipping the label ("Textures" -> "Textur"). A shared floor wide enough for the longest label
-	# ("Textures") sidesteps the mismatch regardless of which state sized it first.
+	# while unpressed (e.g. Textures, which defaults to hidden — see _wire_dock_column_toggles) can
+	# end up a few px too narrow once it switches to the accent style, clipping the label
+	# ("Textures" -> "Textur"). A shared floor wide enough for the longest label ("Textures")
+	# sidesteps the mismatch regardless of which state sized it first.
 	_layers_col_btn = _view_button("Layers", null, _on_layers_col_toggled)
 	_layers_col_btn.custom_minimum_size.x = 92.0
 	hb.add_child(_layers_col_btn)
 	_textures_col_btn = _view_button("Textures", null, _on_textures_col_toggled)
 	_textures_col_btn.custom_minimum_size.x = 92.0
 	hb.add_child(_textures_col_btn)
-	_preview_col_btn = _view_button("Preview", null, _on_preview_col_toggled)
-	_preview_col_btn.custom_minimum_size.x = 92.0
-	hb.add_child(_preview_col_btn)
 
 	# Name + size sit together at the far right — the size chip reads the document's actual
 	# computed export bounds (see _update_title), never the filename, so the two can't silently
@@ -814,8 +735,6 @@ func _set_view(view: int) -> void:
 	_tex_btn.button_pressed = view == View.TEXTURES
 	if view == View.TEXTURES and not _tex_ws.has_open_recipe() and _tex_ws.library.size() > 0:
 		_tex_ws.edit_recipe(_tex_ws.library.ids()[0])
-	if view != View.TEXTURES:
-		_request_preview()  # catch up on any texture edits made while the Draw view was hidden
 
 
 func _build_dialogs() -> void:
@@ -880,10 +799,9 @@ func _setup_textures() -> void:
 	_tex_ws.set_context(_ctx)
 
 
-## A recipe's pixels or the marker registry changed — repaint canvas faces using it + the preview.
+## A recipe's pixels or the marker registry changed — repaint canvas faces using it.
 func _on_texture_repaint() -> void:
 	_canvas.queue_redraw()
-	_request_preview()
 
 
 ## TextureWorkspace.recipe_deleted — unlinks any face in the *currently open* document from the
@@ -919,34 +837,6 @@ func _setup_outline() -> void:
 func _setup_atlas_export() -> void:
 	_atlas_export = AtlasExportCoordinator.new()
 	add_child(_atlas_export)
-
-
-## Starts the offscreen game-faithful preview renderer (see GamePreviewRenderer) that backs the
-## Preview dock — built before _build_ui() so the dock's PreviewDock can wire its `rendered`
-## signal as soon as it exists.
-func _setup_preview() -> void:
-	_preview_renderer = GamePreviewRenderer.new()
-	add_child(_preview_renderer)
-	_preview_renderer.rendered.connect(_on_preview_rendered)
-
-
-## Re-renders the game-faithful Preview dock — no-op while it can't be seen (Textures workspace
-## active, or the Preview dock section collapsed); _set_view / the section's expand toggle catch
-## up when it comes back. Renders one image per distinct resolution scale any open row has picked.
-func _request_preview() -> void:
-	if _textures_view.visible or not _preview.is_visible_in_tree():
-		return
-	_preview_renderer.request(_doc, _tex_ws.library, _preview.get_render_scales(), _preview_crisp)
-
-
-func _on_preview_rendered(scale: int, tex: ImageTexture, sdf_tex: ImageTexture, color_tex: ImageTexture) -> void:
-	_preview.set_texture_for_scale(scale, tex, tex.get_width(), sdf_tex, color_tex)
-
-
-func _on_preview_states_changed(states: Array[Dictionary]) -> void:
-	_doc.preview_states = states
-	_mark_dirty()
-	_request_preview()  # a row may have switched to a resolution scale not yet rendered
 
 
 ## Loads the single asset store once at boot — every asset lives resident in memory from here on
@@ -990,7 +880,7 @@ func _new_document() -> void:
 
 ## Swaps the incoming document in as the active one — the shared reset used by _new_document and
 ## _do_open: flushes the outgoing doc's pending autosave first, then rebinds ctx/canvas and re-syncs
-## history/selection/mirror and every panel.
+## history/selection and every panel.
 func _adopt_document(doc: AssetDocument, key: String) -> void:
 	_save()  # flush any pending autosave for the outgoing doc before it's replaced
 	_doc = doc
@@ -1006,7 +896,6 @@ func _adopt_document(doc: AssetDocument, key: String) -> void:
 
 ## The whole-document UI refresh — run whenever a new document is adopted (see _adopt_document).
 func _refresh_for_document() -> void:
-	_sync_mirror_ui()
 	_set_active_layer(_top_layer())
 	_canvas.set_document(_doc)
 	_canvas.frame_default_view(_canvas_host.size)
@@ -1019,9 +908,6 @@ func _refresh_for_document() -> void:
 	_refresh_flip_shape_enabled()
 	_refresh_mirror_curve_enabled()
 	_refresh_make_shape_enabled()
-	var bounds := ExportBounds.compute(_doc)
-	_preview.set_states(_doc.preview_states, maxi(bounds.size.x, bounds.size.y))
-	_request_preview()
 
 
 # --- File actions -----------------------------------------------------------
@@ -1180,7 +1066,6 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.TOOL_PATTERN] = func() -> void: _on_toolbar(ToolBar.Btn.PATTERN)
 	d[ShortcutActions.TOOL_REFERENCE] = func() -> void: _on_toolbar(ToolBar.Btn.REFERENCE)
 	d[ShortcutActions.TOOL_LINE] = func() -> void: _on_toolbar(ToolBar.Btn.LINE)
-	d[ShortcutActions.TOOL_MIRROR_REGION] = func() -> void: _on_toolbar(ToolBar.Btn.MIRROR_REGION)
 	d[ShortcutActions.MIRROR_SHAPE_LEFT_TO_RIGHT] = func() -> void: _on_mirror_shape_requested(TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT)
 	d[ShortcutActions.MIRROR_SHAPE_RIGHT_TO_LEFT] = func() -> void: _on_mirror_shape_requested(TopologyOps.MirrorShapeDir.RIGHT_TO_LEFT)
 	d[ShortcutActions.MIRROR_SHAPE_TOP_TO_BOTTOM] = func() -> void: _on_mirror_shape_requested(TopologyOps.MirrorShapeDir.TOP_TO_BOTTOM)
@@ -1216,9 +1101,6 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 
 # --- Escape cascade ----------------------------------------------------------
 ## ESC priority: (1) cancel in-progress gesture, (2) clear selection, (3) return to Edit tool.
-## Mirror Region is exempt from step 3 -- clearing its region is a real (undo-tracked) document
-## change, so it should only happen via an explicit action (right-click / re-clicking the toolbar
-## button), never as a side effect of Esc.
 func _on_escape() -> void:
 	if _tools.cancel_active():
 		_sync_reference_toggles()
@@ -1226,7 +1108,7 @@ func _on_escape() -> void:
 	if not _selection.is_empty():
 		_selection.clear()
 		return
-	if _tools.active_id() != -1 and _tools.active_id() != ToolController.Id.MIRROR_REGION:
+	if _tools.active_id() != -1:
 		_tools.deactivate_all()
 
 
@@ -1258,7 +1140,6 @@ func _on_tile_period_changed(v: int) -> void:
 	_mark_dirty()
 	_fit_zoom_to_canvas()  # refits when switching TO bounded; no-ops when switching to freeform
 	_refresh_status()
-	_request_preview()
 
 
 func _on_px_per_cell_changed(v: int) -> void:
@@ -1266,7 +1147,6 @@ func _on_px_per_cell_changed(v: int) -> void:
 	_doc.px_per_cell = v
 	_mark_dirty()
 	_refresh_status()
-	_request_preview()
 
 
 func _on_canvas_px_changed(v: int) -> void:
@@ -1316,10 +1196,9 @@ func _on_grid_scale_requested(up: bool) -> void:
 
 
 ## ToolBar Decimal button click — applies (never persists; see the boot comments in _build_ui()/
-## _setup_tools() -- decimal grid always starts off, same "transient session-only state" idiom as
-## ToolContext.mirror_region). Also flips ctx.decimal_grid, which is what actually unlocks
-## 0.1-snapped EditTool dragging (the sub-grid overlay and the drag behavior are two effects of the
-## same one toggle).
+## _setup_tools() -- decimal grid always starts off, a transient session-only state). Also flips
+## ctx.decimal_grid, which is what actually unlocks 0.1-snapped EditTool dragging (the sub-grid
+## overlay and the drag behavior are two effects of the same one toggle).
 func _on_decimal_grid_toggled(on: bool) -> void:
 	_canvas.set_pref_decimal_grid(on)
 	_ctx.decimal_grid = on
@@ -1493,33 +1372,6 @@ func _toggle_tiling() -> void:
 	DebugLog.line("[view] tiling preview %s" % ("on" if on else "off"))
 
 
-## Live Mirror mode: on exactly when ctx has a drawn, non-degenerate region (ToolContext
-## .mirror_region / mirror_active() — see the Mirror tool, key M; the region is transient session
-## state, never saved to the document). While on, the region's right (slave) half is rebuilt as a
-## mirror of its left after every edit — live during drags too (ToolContext.emit_live_change), not
-## just on commit — you author the left and the right follows, read-only and dimmed. There's no
-## separate on/off flag: drawing a region turns mirroring on, right-clicking to clear it is the only
-## way to turn it back off — see CLAUDE.md "Mirror mode".
-
-## While Mirror mode is effectively active, rebuild the region's slave half from its master after a
-## model change (idempotent, so it's safe on every edit and on undo/redo). Runs before the UI
-## refreshes so they see the result.
-func _apply_mirror_if_on() -> void:
-	if not _ctx.mirror_active():
-		return
-	TopologyOps.mirror_across_axis(_doc, true, _ctx.mirror_region)
-	_doc.emit_changed()
-
-
-## Pushes ctx's effective mirror state out to every consumer: canvas guide+dimming, status bar.
-## Cheap + idempotent — called from _adopt_document and _after_model_change (undo/redo can move/
-## resize/clear the region, though the region itself is now ctx-only, not doc/undo-tracked).
-func _sync_mirror_ui() -> void:
-	var on := _ctx.mirror_active()
-	_canvas.set_mirror_region(on, true, _ctx.mirror_region)
-	_status.set_mirror(on)
-
-
 func _undo() -> void:
 	if not _history.can_undo():
 		return
@@ -1529,7 +1381,7 @@ func _undo() -> void:
 	_doc.from_json(snap)
 	_selection.clear()
 	_doc.emit_changed()
-	_after_model_change(false)  # mirror_region isn't part of the doc snapshot -- trust the restored geometry as-is, don't re-derive it against today's (possibly stale) region
+	_after_model_change()
 	DebugLog.line("[undo]")
 
 
@@ -1542,7 +1394,7 @@ func _redo() -> void:
 	_doc.from_json(snap)
 	_selection.clear()
 	_doc.emit_changed()
-	_after_model_change(false)  # see _undo()'s comment -- same reasoning
+	_after_model_change()
 	DebugLog.line("[redo]")
 
 
@@ -1586,14 +1438,6 @@ func _nudge(dir: Vector2i) -> void:
 	var delta := Vector2(dir)
 	if _ctx.decimal_grid:
 		delta *= 0.1
-	elif _ctx.mirror_active():
-		var origs: Array[Vector2] = []
-		for vid in vset:
-			origs.append(_doc.vertices.get_pos(int(vid)))
-		var clamped := TopologyOps.clamp_delta_to_master(origs, dir, true, _ctx.mirror_region)
-		if clamped == Vector2i.ZERO:
-			return
-		delta = Vector2(clamped)
 	_ctx.begin_change()
 	for vid in vset:
 		var id := int(vid)
@@ -1767,10 +1611,7 @@ func _on_toolbar(btn: int) -> void:
 			_dup_scale_return_btn = cur  # remember what was active so commit can hand back to it
 	if _BTN_TO_SHAPE.has(btn):
 		_tools.add_tool().set_shape_type(_BTN_TO_SHAPE[btn])
-	if btn == ToolBar.Btn.MIRROR_REGION and _tools.active_id() == ToolController.Id.MIRROR_REGION:
-		_tools.mirror_region_tool().clear_region()
-		_tools.deactivate_all()  # re-clicking the active Mirror button turns it off, same as edit modes
-	elif _BTN_TO_TOOL.has(btn):
+	if _BTN_TO_TOOL.has(btn):
 		_tools.set_active(_BTN_TO_TOOL[btn])
 	elif _BTN_TO_MODE.has(btn):
 		var mode: int = _BTN_TO_MODE[btn]
@@ -2797,10 +2638,7 @@ func _on_layer_color_tag_cleared(id: int) -> void:
 
 
 # --- Helpers ----------------------------------------------------------------
-func _after_model_change(reapply_mirror: bool = true) -> void:
-	_sync_mirror_ui()
-	if reapply_mirror:
-		_apply_mirror_if_on()
+func _after_model_change() -> void:
 	_mark_dirty()
 	if not _doc.layers.has(_active_layer):
 		_set_active_layer(_top_layer())
@@ -2813,7 +2651,6 @@ func _after_model_change(reapply_mirror: bool = true) -> void:
 	_refresh_flip_shape_enabled()
 	_refresh_mirror_curve_enabled()
 	_refresh_make_shape_enabled()
-	_request_preview()
 	_refresh_gradient_panel()
 
 

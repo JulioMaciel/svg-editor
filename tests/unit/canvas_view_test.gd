@@ -438,40 +438,6 @@ func test_tiling_preview_toggles() -> void:
 	assert_false(c.is_tiling_preview())
 
 
-func test_mirror_region_visibility_toggles() -> void:
-	var c := CanvasView.new()
-	_mount(c)
-	c.set_document(AssetDocument.new())
-	assert_false(c.is_mirror_on())
-	c.set_mirror_region(true, true, Rect2i(0, 0, 32, 32))
-	assert_true(c.is_mirror_on())
-	c.set_mirror_region(false, true, Rect2i(0, 0, 32, 32))
-	assert_false(c.is_mirror_on())
-
-
-func test_pick_at_cursor_skips_slave_after_set_mirror_region() -> void:
-	var c := CanvasView.new()
-	_mount(c)
-	var doc := AssetDocument.new()
-	c.set_document(doc)
-	doc.vertices.add(Vector2i(6, 0))   # slave side of midline=4 once mirror is on (region [0,8])
-	c.set_cursor_for_test(c.view_cell_to_screen(Vector2i(6, 0)))
-	assert_eq(c.pick_at_cursor()["kind"], SelectionModel.Kind.VERTEX)   # mirror off -> pickable
-	c.set_mirror_region(true, true, Rect2i(0, 0, 8, 8))
-	assert_eq(c.pick_at_cursor()["kind"], Picker.NONE)   # mirror on -> slave-side skipped
-
-
-func test_pick_at_cursor_stays_pickable_outside_region_even_when_mirror_on() -> void:
-	var c := CanvasView.new()
-	_mount(c)
-	var doc := AssetDocument.new()
-	c.set_document(doc)
-	doc.vertices.add(Vector2i(20, 0))   # outside the region entirely -- neither master nor slave
-	c.set_cursor_for_test(c.view_cell_to_screen(Vector2i(20, 0)))
-	c.set_mirror_region(true, true, Rect2i(0, 0, 8, 8))
-	assert_eq(c.pick_at_cursor()["kind"], SelectionModel.Kind.VERTEX)
-
-
 ## pick_at_cursor_mode_scoped is a no-op (always NONE) with no active edit focus/selection -- the
 ## unrestricted pick_at_cursor_mode already covers that case, so EditTool._pick() only needs the
 ## scoped pass to actually do something once something is focused/selected.
@@ -499,38 +465,6 @@ func test_pick_at_cursor_mode_scoped_finds_focused_vertex() -> void:
 	var hit := c.pick_at_cursor_mode_scoped(EditTool.Mode.VERTEX)
 	assert_eq(hit["kind"], SelectionModel.Kind.VERTEX)
 	assert_eq(hit["id"], v)
-
-
-func test_view_is_slave_classification() -> void:
-	var c := CanvasView.new()
-	_mount(c)
-	var doc := AssetDocument.new()
-	c.set_document(doc)
-	var master := doc.vertices.add(Vector2i(2, 0))
-	var slave := doc.vertices.add(Vector2i(6, 0))
-	assert_false(c.view_is_slave(SelectionModel.Kind.VERTEX, slave))   # mirror off -> nothing is slave
-	c.set_mirror_region(true, true, Rect2i(0, 0, 8, 8))
-	assert_false(c.view_is_slave(SelectionModel.Kind.VERTEX, master))
-	assert_true(c.view_is_slave(SelectionModel.Kind.VERTEX, slave))
-
-
-func test_view_sketchy_source_uses_master_when_mirror_on() -> void:
-	var c := CanvasView.new()
-	_mount(c)
-	var doc := AssetDocument.new()
-	doc.tile_period = 32
-	c.set_document(doc)
-	var v0 := doc.vertices.add(Vector2i(4, 4))
-	var v1 := doc.vertices.add(Vector2i(8, 4))
-	var master_eid := doc.edges.add(v0, v1, doc.layers.order()[0], Color.BLACK, 1)
-	var mv0 := doc.vertices.add(Vector2i(28, 4))
-	var mv1 := doc.vertices.add(Vector2i(24, 4))
-	var slave_eid := doc.edges.add(mv0, mv1, doc.layers.order()[0], Color.BLACK, 1)
-	doc.edges.get_edge(slave_eid).mirror_of = master_eid
-	assert_eq(c.view_sketchy_source(slave_eid), slave_eid)   # mirror off -> renders independently
-	c.set_mirror_region(true, true, Rect2i(0, 0, 32, 32))
-	assert_eq(c.view_sketchy_source(slave_eid), master_eid)  # mirror on -> substitutes the master
-	assert_eq(c.view_sketchy_source(master_eid), master_eid) # a non-slave edge is always itself
 
 
 func test_tile_grid_toggles() -> void:

@@ -12,7 +12,7 @@ extends RefCounted
 ## ToolContext.dup_scale_free picks Snap (rounds every vertex to the grid) vs. Free (genuinely
 ## off-grid placement, no rounding at all) — see TopologyOps._snap_positions.
 
-enum Id { EDIT, ADD, PAINT, GRADIENT, PATTERN, REFERENCE, LINE, MIRROR_REGION, DUP_SCALE, DUP_SCALE_FREE }
+enum Id { EDIT, ADD, PAINT, GRADIENT, PATTERN, REFERENCE, LINE, DUP_SCALE, DUP_SCALE_FREE }
 
 signal changed
 ## Shift+left-click landed on a standalone line's edge -- see _on_pressed. The shell opens the
@@ -25,7 +25,6 @@ var _add: AddShapeTool
 var _paint: PaintTool
 var _reference: ReferenceTool
 var _line: LineTool
-var _mirror_region: MirrorRegionTool
 var _dup_scale: DuplicateScaleTool
 var _active: Tool
 var _active_id := Id.EDIT
@@ -38,7 +37,6 @@ func _init(ctx: ToolContext) -> void:
 	_paint = PaintTool.new(ctx)
 	_reference = ReferenceTool.new(ctx)
 	_line = LineTool.new(ctx)
-	_mirror_region = MirrorRegionTool.new(ctx)
 	_dup_scale = DuplicateScaleTool.new(ctx)
 	_active = _edit
 	_add.shape_added.connect(_on_shape_added)
@@ -72,8 +70,6 @@ func set_active(id: int) -> void:
 			_active = _reference
 		Id.LINE:
 			_active = _line
-		Id.MIRROR_REGION:
-			_active = _mirror_region
 		Id.DUP_SCALE:
 			_active = _dup_scale
 			_ctx.dup_scale_free = false
@@ -124,11 +120,6 @@ func edit_tool() -> EditTool:
 ## The PaintTool instance, so the shell can listen for gradient_target_changed.
 func paint_tool() -> PaintTool:
 	return _paint
-
-
-## The MirrorRegionTool instance, so the shell can clear the region on toolbar toggle-off.
-func mirror_region_tool() -> MirrorRegionTool:
-	return _mirror_region
 
 
 ## The ReferenceTool instance, so the shell can start a crop gesture from the panel's Crop button.

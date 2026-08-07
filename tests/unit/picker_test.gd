@@ -20,7 +20,7 @@ func test_pick_with_allow_predicate_skips_disallowed_vertex() -> void:
 	var close := doc.vertices.add(Vector2(1.0, 0.0))   # screen (24, 0) -- exactly on the query point
 	var far := doc.vertices.add(Vector2(1.2, 0.0))     # screen (28.8, 0) -- still within tolerance
 	var allow_only_far := func(kind: int, id: int) -> bool: return kind == SelectionModel.Kind.VERTEX and id == far
-	var hit := Picker.pick(doc, Vector2(24, 0), Vector2.ZERO, 1.0, 24.0, 9.0, Rect2i(), allow_only_far)
+	var hit := Picker.pick(doc, Vector2(24, 0), Vector2.ZERO, 1.0, 24.0, 9.0, allow_only_far)
 	assert_eq(hit["kind"], SelectionModel.Kind.VERTEX)
 	assert_eq(hit["id"], far)
 	assert_ne(hit["id"], close)
@@ -222,49 +222,6 @@ func test_nearest_gradient_handle_no_gradient_returns_minus_one() -> void:
 	var f := doc.faces.add(PackedInt32Array([a, b, c]), doc.layers.order()[0], Color.WHITE)
 	var hit := Picker.nearest_gradient_handle(doc, Vector2(0, 0), Vector2.ZERO, 1.0, 24.0, 9.0, f)
 	assert_eq(hit["handle_idx"], -1)
-
-
-func test_pick_skips_slave_vertex_when_mirror_on() -> void:
-	var doc := AssetDocument.new()
-	doc.vertices.add(Vector2i(6, 0))   # slave side of region [0,8] (midline=4), screen (144, 0)
-	var hit := Picker.pick(doc, Vector2(144, 0), Vector2.ZERO, 1.0, 24.0, 9.0, Rect2i(0, 0, 8, 8))
-	assert_eq(hit["kind"], Picker.NONE)
-
-
-func test_pick_skips_slave_edge_and_face_when_mirror_on() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var a := doc.vertices.add(Vector2i(6, 0))
-	var b := doc.vertices.add(Vector2i(8, 0))
-	var c := doc.vertices.add(Vector2i(8, 4))
-	doc.edges.add(a, b, layer, Color.WHITE, 1)
-	doc.faces.add(PackedInt32Array([a, b, c]), layer, Color.GREEN)
-	var region := Rect2i(0, 0, 8, 8)
-	var edge_hit := Picker.pick(doc, Vector2(168, 0), Vector2.ZERO, 1.0, 24.0, 9.0, region)  # edge midpoint
-	assert_eq(edge_hit["kind"], Picker.NONE)
-	var face_hit := Picker.pick(doc, Vector2(180, 30), Vector2.ZERO, 1.0, 24.0, 9.0, region)  # inside triangle
-	assert_eq(face_hit["kind"], Picker.NONE)
-
-
-func test_on_axis_vertex_pickable_with_mirror_on() -> void:
-	var doc := AssetDocument.new()
-	doc.vertices.add(Vector2i(4, 0))  # exactly on midline=4, screen (96, 0)
-	var hit := Picker.pick(doc, Vector2(96, 0), Vector2.ZERO, 1.0, 24.0, 9.0, Rect2i(0, 0, 8, 8))
-	assert_eq(hit["kind"], SelectionModel.Kind.VERTEX)
-
-
-func test_pick_stays_pickable_outside_region_even_when_mirror_on() -> void:
-	var doc := AssetDocument.new()
-	doc.vertices.add(Vector2i(20, 0))   # outside the region entirely -- neither master nor slave
-	var hit := Picker.pick(doc, Vector2(480, 0), Vector2.ZERO, 1.0, 24.0, 9.0, Rect2i(0, 0, 8, 8))
-	assert_eq(hit["kind"], SelectionModel.Kind.VERTEX)
-
-
-func test_mirror_region_default_off_picks_slave() -> void:
-	var doc := AssetDocument.new()
-	doc.vertices.add(Vector2i(6, 0))   # would be slave-side of region [0,8], but mirror_region defaults empty
-	var hit := Picker.pick(doc, Vector2(144, 0), Vector2.ZERO, 1.0, 24.0, 9.0)
-	assert_eq(hit["kind"], SelectionModel.Kind.VERTEX)
 
 
 func test_nearest_curve_handle_cubic_returns_both_endpoint_anchored_handles() -> void:

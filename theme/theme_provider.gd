@@ -29,11 +29,11 @@ const COLOR_SHAPE_PREVIEW_LINE := Color("8ab4f8")
 const COLOR_SELECT_BOX := Color(0.54, 0.71, 0.97, 0.18)
 const COLOR_SELECT_BOX_BORDER := Color("8ab4f8")
 const COLOR_PEN_PREVIEW := Color("8ab4f8")
-const COLOR_MIRROR_AXIS := Color("9a6f92", 0.85)  # muted magenta symmetry-axis guide — desaturated so the art wins
+const COLOR_DUP_SCALE_INSET := Color("9a6f92", 0.85)  # muted magenta Duplicate & Scale Inset-mode outline — desaturated so the art wins
 const COLOR_TILE_GRID := Color("6f9a7e")  # muted green tile-boundary guide — desaturated so the art wins
 const COLOR_ALIGN_GUIDE := Color("ff2d78")  # vivid pink/magenta smart-align guide (Figma-style) —
 # distinct from every existing hue, full-ish opacity so it reads as an active/temporary signal,
-# unlike the deliberately desaturated passive guides above (mirror-axis, tile-grid).
+# unlike the deliberately desaturated passive guides above (dup-scale-inset, tile-grid).
 const COLOR_ALIGN_GUIDE_OUTSIDE := Color("8c1942")  # darker variant of COLOR_ALIGN_GUIDE — used when
 # the matched candidate belongs to a DIFFERENT shape than the one being dragged (vs. the dragged
 # shape's own other vertices, e.g. a rectangle's opposite corner) — same hue, lower value, so the

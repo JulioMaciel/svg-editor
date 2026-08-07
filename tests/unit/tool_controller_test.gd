@@ -28,29 +28,6 @@ func test_set_edit_mode_after_deactivate_all_does_not_crash() -> void:
 	assert_eq(tc.edit_mode(), EditTool.Mode.FACE)
 
 
-func test_set_active_switches_between_edit_and_mirror_region() -> void:
-	var tc := ToolController.new(_ctx())
-	tc.set_edit_mode(EditTool.Mode.VERTEX)
-	assert_eq(tc.active_id(), ToolController.Id.EDIT)
-	tc.set_active(ToolController.Id.MIRROR_REGION)
-	assert_eq(tc.active_id(), ToolController.Id.MIRROR_REGION)
-	tc.set_edit_mode(EditTool.Mode.EDGE)  # switching back to a mode leaves Region inactive
-	assert_eq(tc.active_id(), ToolController.Id.EDIT)
-	assert_eq(tc.edit_mode(), EditTool.Mode.EDGE)
-
-
-## mirror_region_tool() must return the same instance set_active(MIRROR_REGION) actually drives —
-## editor_shell's toolbar toggle-off (clear_region()) goes through this getter.
-func test_mirror_region_tool_getter_returns_active_instance() -> void:
-	var tc := ToolController.new(_ctx())
-	tc.set_active(ToolController.Id.MIRROR_REGION)
-	var region_tool := tc.mirror_region_tool()
-	region_tool.ctx.mirror_region = Rect2i(0, 0, 4, 4)
-	assert_true(region_tool.ctx.mirror_active())
-	region_tool.clear_region()
-	assert_false(region_tool.ctx.mirror_active())
-
-
 ## reference_tool() must return the same instance set_active(REFERENCE) actually drives —
 ## editor_shell's Crop button (_on_ref_crop_requested) calls start_crop() through this getter.
 func test_reference_tool_getter_returns_active_instance() -> void:

@@ -132,11 +132,7 @@ static func _edge_svg(doc: AssetDocument, eid: int, e: EdgeData, offset: Vector2
 ## perturbs them via SketchStroke, and emits one multi-subpath `<path>` (one "M…L…" run per pass —
 ## `sketch_passes > 1` reads as a doubled, sketchy stroke). Seeded by `eid` so the export matches
 ## CanvasView's on-screen preview exactly; this is plain geometry, so it survives Godot's thorvg
-## rasterization into the game texture same as any other stroke. Mirror mode's region is transient
-## session state (ToolContext.mirror_region), not persisted, so it's unavailable here — a slave edge
-## (`e.mirror_of != -1`) just renders its own independently-seeded wobble, same as any other edge,
-## rather than reflecting its master's (that reflection only happens live on-screen, in
-## CanvasView._draw_sketchy_edge, which still has a session's live mirror region to work with).
+## rasterization into the game texture same as any other stroke.
 static func _sketchy_edge_svg(doc: AssetDocument, eid: int, e: EdgeData, pa: Vector2, pb: Vector2, offset: Vector2) -> String:
 	var scale := float(doc.px_per_cell)
 	var base: PackedVector2Array

@@ -3,10 +3,7 @@ extends RefCounted
 ## Pure AssetDocument -> closed polygon polylines, grid-cell space, one per visible face across
 ## every visible layer. Mirrors SvgExporter's loop-walking (same doc.edges.find_between +
 ## EdgeData.sample idiom used to build the "<path>" boundary for a curved face) but emits raw
-## points instead of an SVG string, for PolygonSdf to run distance math directly against. Mirrored
-## (slave-side) faces need no special handling here — TopologyOps.mirror_across_axis writes real
-## vertex/edge/face data for the slave half, not a render-time reflection, so walking doc.faces
-## directly already sees it.
+## points instead of an SVG string, for PolygonSdf to run distance math directly against.
 
 const CURVE_STEPS := 12
 

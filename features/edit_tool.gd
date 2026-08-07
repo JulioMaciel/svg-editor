@@ -160,9 +160,7 @@ func on_dragged(cell: Vector2i) -> void:
 ## This frame's move delta: whole-cell (grid-snapped) normally, or 0.1-cell fractional when the
 ## decimal sub-grid is on (ctx.decimal_grid) -- reads the live fractional cursor position instead of
 ## the pre-rounded integer `cell` param in that case, so a drag can land between whole cells. Shift
-## still locks to the nearest cardinal/45° direction either way. Mirror-region clamping only applies
-## in integer mode -- Mirror's own axis/region math is integer-grid only (see CLAUDE.md "Vertices
-## stay integer grid coords, by convention"), so a decimal-mode drag is simply never clamped to it.
+## still locks to the nearest cardinal/45° direction either way.
 func _drag_delta(cell: Vector2i) -> Vector2:
 	if ctx.decimal_grid and ctx.canvas != null:
 		var raw := ctx.canvas.cursor_world() - _press_world
@@ -173,13 +171,10 @@ func _drag_delta(cell: Vector2i) -> Vector2:
 	var delta := cell - _press_cell
 	if Input.is_key_pressed(KEY_SHIFT):
 		delta = _constrain(delta)  # cardinal / 45° lock
-	if TopologyOps.is_region_valid(ctx.mirror_region):
-		var origs: Array[Vector2] = _orig_pos.values()
-		delta = TopologyOps.clamp_delta_to_master(origs, delta, true, ctx.mirror_region)
 	return Vector2(delta)
 
 
-## Figma-style smart-align magnet: given this frame's raw drag `delta` (already grid/shift/mirror-
+## Figma-style smart-align magnet: given this frame's raw drag `delta` (already grid/shift-
 ## constrained by _drag_delta), finds the single best x-match and single best y-match across every
 ## (dragged vertex x candidate vertex) pair -- not per-vertex independent snapping, so a multi-vertex
 ## drag (an edge's two endpoints, a face/shape's whole loop) still moves as one rigid translation. x
@@ -189,15 +184,9 @@ func _drag_delta(cell: Vector2i) -> Vector2:
 ## canvas can render the vertical/horizontal guide in different colors. "Best" = smallest on-screen
 ## offset, within ctx.canvas.world_align_tol(). Feeds the matched line(s) + every in-scope candidate
 ## lying on them (not just the nearest, split same-shape/outside) to the canvas guide overlay on
-## every call, clearing it when nothing qualifies. Skipped entirely while Mirror mode is active --
-## _drag_delta already clamped `delta` to TopologyOps.clamp_delta_to_master (integer-only), and an
-## independent fractional magnet on top of that would fight or silently violate it every frame;
-## Mirror's own clamp keeps sole authority.
+## every call, clearing it when nothing qualifies.
 func _apply_alignment(delta: Vector2) -> Vector2:
 	if ctx.canvas == null:
-		return delta
-	if TopologyOps.is_region_valid(ctx.mirror_region):
-		ctx.canvas.clear_alignment_guides()
 		return delta
 	if _align_candidates.is_empty():
 		ctx.canvas.clear_alignment_guides()
@@ -512,8 +501,8 @@ func _begin_move_from_selection() -> void:
 
 
 ## Candidate vertices this MOVE gesture's alignment snapping can match against: every vertex NOT in
-## this drag's own _move_vertices, scoped like _box_vertices (mirror-slave excluded, then
-## CanvasView.is_in_edit_scope) -- EXCEPT when the Layers panel has no selection (has_edit_focus() is
+## this drag's own _move_vertices, scoped like _box_vertices (CanvasView.is_in_edit_scope) --
+## EXCEPT when the Layers panel has no selection (has_edit_focus() is
 ## false): is_in_edit_scope's normal "empty focus = everywhere in scope" would make alignment snap
 ## against the WHOLE document, which this feature deliberately narrows to just the active layer
 ## instead (_vertex_on_layer) -- a one-off deviation from every other is_in_edit_scope caller's
@@ -539,8 +528,6 @@ func _gather_align_candidates() -> void:
 	var use_focus := ctx.canvas.has_edit_focus()
 	for vid in ctx.doc.vertices.ids():
 		if moving.has(vid):
-			continue
-		if TopologyOps.is_region_valid(ctx.mirror_region) and TopologyOps.is_slave_vertex(ctx.doc, vid, true, ctx.mirror_region):
 			continue
 		if use_focus:
 			if not ctx.canvas.is_in_edit_scope(SelectionModel.Kind.VERTEX, vid):
@@ -588,8 +575,6 @@ func _apply_box(end_cell: Vector2i) -> void:
 func _box_vertices(end_cell: Vector2i) -> void:
 	var hits: Array[int] = []
 	for vid in ctx.doc.vertices.ids():
-		if TopologyOps.is_region_valid(ctx.mirror_region) and TopologyOps.is_slave_vertex(ctx.doc, vid, true, ctx.mirror_region):
-			continue
 		if ctx.canvas != null and not ctx.canvas.is_in_edit_scope(SelectionModel.Kind.VERTEX, vid):
 			continue
 		if _in_rect(ctx.doc.vertices.get_pos(vid), _press_cell, end_cell):
@@ -604,8 +589,6 @@ func _box_edges(end_cell: Vector2i) -> void:
 		if not ctx.doc.layers.is_visible(layer_id) or ctx.doc.layers.is_locked(layer_id):
 			continue
 		for eid in ctx.doc.edges.ids_in_layer(layer_id):
-			if TopologyOps.is_region_valid(ctx.mirror_region) and TopologyOps.is_slave_edge(ctx.doc, eid, true, ctx.mirror_region):
-				continue
 			if ctx.canvas != null and not ctx.canvas.is_in_edit_scope(SelectionModel.Kind.EDGE, eid):
 				continue
 			var e := ctx.doc.edges.get_edge(eid)
@@ -621,8 +604,6 @@ func _box_faces(end_cell: Vector2i) -> void:
 		if not ctx.doc.layers.is_visible(layer_id) or ctx.doc.layers.is_locked(layer_id):
 			continue
 		for fid in ctx.doc.faces.ids_in_layer(layer_id):
-			if TopologyOps.is_region_valid(ctx.mirror_region) and TopologyOps.is_slave_face(ctx.doc, fid, true, ctx.mirror_region):
-				continue
 			if ctx.canvas != null and not ctx.canvas.is_in_edit_scope(SelectionModel.Kind.FACE, fid):
 				continue
 			if _loop_in_rect(ctx.doc.faces.get_face(fid).loop, _press_cell, end_cell):
@@ -639,8 +620,6 @@ func _box_shapes(end_cell: Vector2i) -> void:
 	var hit_e: Dictionary[int, bool] = {}
 	var hit_f: Dictionary[int, bool] = {}
 	for vid in ctx.doc.vertices.ids():
-		if TopologyOps.is_region_valid(ctx.mirror_region) and TopologyOps.is_slave_vertex(ctx.doc, vid, true, ctx.mirror_region):
-			continue
 		if ctx.canvas != null and not ctx.canvas.is_in_edit_scope(SelectionModel.Kind.VERTEX, vid):
 			continue
 		if seen.has(vid) or not _in_rect(ctx.doc.vertices.get_pos(vid), _press_cell, end_cell):

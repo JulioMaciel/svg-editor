@@ -30,7 +30,6 @@ const MIDDLE_CLICK_MOVE_TOL := 4.0  # px moved during a middle-button press befo
 const ALIGN_TOL := 8.0  # screen px within which a dragged vertex's x/y magnet-snaps to a candidate's
 const HOVER_EDGE_WIDTH := 6.0  # floor for a hovered edge's on-screen width — markedly thicker than its own stroke width
 const TILING_GHOST_ALPHA := 0.28  # opacity of the 8 wrapped tile copies in seamless-tiling preview
-const MIRROR_SLAVE_DIM := 0.45  # alpha multiplier for Mirror mode's read-only regenerated half
 
 var _doc: AssetDocument
 var _selection: SelectionModel
@@ -57,12 +56,6 @@ var _hover_preview_f: Dictionary[int, bool] = {}
 var _show_vertices := true
 var _tiling_preview := false  # draw 8 faint wrapped copies of the art around the tile (seam check)
 
-# Mirror-mode region (drawn as a guide rectangle + midline when live Mirror mode is active).
-var _mirror_on := false
-var _mirror_vertical := true
-var _mirror_region := Rect2i()
-var _mirror_region_edit := false  # MirrorRegionTool active: draw the region's resize handles
-
 # Tile Grid overlay: bold guide lines at every _tile_grid_scale cells (default off — a view
 # preference, not document data; independent of the seamless-tiling preview above).
 var _tile_grid_on := false
@@ -72,9 +65,6 @@ var _tile_grid_scale := SettingsKeys.DEFAULT_TILE_GRID_SCALE
 var _box_active := false
 var _box_a := Vector2i.ZERO
 var _box_b := Vector2i.ZERO
-var _mirror_region_preview_active := false  # MirrorRegionTool's DRAW gesture -- magenta-tinted,
-var _mirror_region_preview_a := Vector2i.ZERO  # so it reads as "drawing a mirror region," not a
-var _mirror_region_preview_b := Vector2i.ZERO  # plain (blue) box-select
 var _reference_edit := false  # Reference tool active: draw the placement-rect handles
 
 # Insert-point preview: a ghost of the vertex a press would add (Vertex mode hovering an edge).
@@ -388,7 +378,7 @@ func world_align_tol() -> float:
 func pick_at_cursor() -> Dictionary:
 	if _doc == null:
 		return {"kind": Picker.NONE, "id": -1}
-	return Picker.pick(_doc, _cursor_screen, _pan, _zoom, _base_cell_px, PICK_TOL, _mirror_pick_region())
+	return Picker.pick(_doc, _cursor_screen, _pan, _zoom, _base_cell_px, PICK_TOL)
 
 
 ## Mode-aware variant (mode = EditTool.Mode / Picker.MODE_*). Tools call this so picking matches
@@ -396,7 +386,7 @@ func pick_at_cursor() -> Dictionary:
 func pick_at_cursor_mode(mode: int) -> Dictionary:
 	if _doc == null:
 		return {"kind": Picker.NONE, "id": -1}
-	return Picker.pick_for_mode(_doc, _cursor_screen, _pan, _zoom, _base_cell_px, PICK_TOL, mode, _mirror_pick_region())
+	return Picker.pick_for_mode(_doc, _cursor_screen, _pan, _zoom, _base_cell_px, PICK_TOL, mode)
 
 
 ## Same as pick_at_cursor_mode, but restricted to candidates already inside the current edit scope
@@ -411,12 +401,7 @@ func pick_at_cursor_mode_scoped(mode: int) -> Dictionary:
 	if _edit_focus_vertices.is_empty() and (_selection == null or _selection.is_empty()):
 		return {"kind": Picker.NONE, "id": -1}
 	return Picker.pick_for_mode(_doc, _cursor_screen, _pan, _zoom, _base_cell_px, PICK_TOL, mode,
-		_mirror_pick_region(), func(kind: int, id: int) -> bool: return is_in_edit_scope(kind, id))
-
-
-## The region to pass to Picker (empty when Mirror mode is off) so slave-side entities are skipped.
-func _mirror_pick_region() -> Rect2i:
-	return _mirror_region if _mirror_on else Rect2i()
+		func(kind: int, id: int) -> bool: return is_in_edit_scope(kind, id))
 
 
 ## Hit-tests the last cursor position against the bezier handle(s) of `scope_edge_ids` only.
@@ -837,56 +822,6 @@ func is_tiling_preview() -> bool:
 	return _tiling_preview
 
 
-## Shows (or hides) the Mirror-mode region guide: a rectangle outline + midline at `region` (grid
-## cells), vertical (left/right split) or horizontal (top/bottom split). Purely a visual guide — the
-## actual mirroring is done in the model.
-func set_mirror_region(on: bool, vertical: bool, region: Rect2i) -> void:
-	if on == _mirror_on and vertical == _mirror_vertical and region == _mirror_region:
-		return
-	_mirror_on = on
-	_mirror_vertical = vertical
-	_mirror_region = region
-	queue_redraw()
-
-
-func is_mirror_on() -> bool:
-	return _mirror_on
-
-
-## Test seam: the region guide's current cached rect (what _draw_mirror_region/_handles actually
-## draw from) — lets a test confirm a live drag pushed a fresh value, not just ctx.mirror_region.
-func view_mirror_region() -> Rect2i:
-	return _mirror_region
-
-
-## Whether the Mirror region's resize handles are drawn (MirrorRegionTool active).
-func set_mirror_region_edit(on: bool) -> void:
-	if on == _mirror_region_edit:
-		return
-	_mirror_region_edit = on
-	queue_redraw()
-
-
-func is_mirror_region_edit() -> bool:
-	return _mirror_region_edit
-
-
-## Test seam: whether `kind`/`id` (SelectionModel.Kind) is on the read-only slave side of the
-## current Mirror region (always false when mirror is off) — the same classification `_draw_faces`/
-## `_draw_edges`/`_draw_vertices` use to dim it.
-func view_is_slave(kind: int, id: int) -> bool:
-	if not _mirror_on or _doc == null:
-		return false
-	match kind:
-		SelectionModel.Kind.VERTEX:
-			return TopologyOps.is_slave_vertex(_doc, id, _mirror_vertical, _mirror_region)
-		SelectionModel.Kind.EDGE:
-			return TopologyOps.is_slave_edge(_doc, id, _mirror_vertical, _mirror_region)
-		SelectionModel.Kind.FACE:
-			return TopologyOps.is_slave_face(_doc, id, _mirror_vertical, _mirror_region)
-	return false
-
-
 ## Tile Grid overlay: bold guide lines at every `tile_cells`-cell interval across the whole
 ## canvas, so art drawn bigger than one in-game tile shows exactly where it spills past the
 ## boundary. View-only state, off by default, persists across docs (mirrors set_tiling_preview).
@@ -915,20 +850,6 @@ func set_select_box(a: Vector2i, b: Vector2i) -> void:
 
 func clear_select_box() -> void:
 	_box_active = false
-	queue_redraw()
-
-
-## Live preview for MirrorRegionTool's DRAW gesture — a magenta-tinted twin of set_select_box, so
-## drawing a mirror region visibly reads as a distinct gesture from an ordinary (blue) box-select.
-func set_mirror_region_preview(a: Vector2i, b: Vector2i) -> void:
-	_mirror_region_preview_active = true
-	_mirror_region_preview_a = a
-	_mirror_region_preview_b = b
-	queue_redraw()
-
-
-func clear_mirror_region_preview() -> void:
-	_mirror_region_preview_active = false
 	queue_redraw()
 
 
@@ -1102,12 +1023,9 @@ func _draw() -> void:
 	_draw_line_preview()
 	_draw_dup_scale_preview()
 	_draw_select_box()
-	_draw_mirror_region_preview()
-	_draw_mirror_region()
 	_draw_tile_grid()
 	_draw_reference_handles()
 	_draw_crop_preview()
-	_draw_mirror_region_handles()
 	_draw_alignment_guides()
 
 
@@ -1304,9 +1222,7 @@ func _draw_faces_and_edges() -> void:
 			var pts := _face_points(f)
 			if pts.size() < 3:
 				continue
-			var dim := MIRROR_SLAVE_DIM if view_is_slave(SelectionModel.Kind.FACE, fid) else 1.0
-			dim *= layer_opacity
-			_draw_face_fill(f, pts, fid, dim)
+			_draw_face_fill(f, pts, fid, layer_opacity)
 			if (_hover_kind == SelectionModel.Kind.FACE and _hover_id == fid) or _hover_preview_f.has(fid):
 				draw_colored_polygon(pts, ThemeProvider.COLOR_FACE_HOVER)
 				var hovered_loop: PackedVector2Array = pts.duplicate()
@@ -1402,8 +1318,6 @@ func _draw_one_edge(e: EdgeData, eid: int, layer_opacity: float) -> void:
 	# a bold, unmistakable selection preview. Selection keeps its own (orange) treatment.
 	var color := e.stroke
 	color = Color(color.r, color.g, color.b, color.a * layer_opacity)
-	if view_is_slave(SelectionModel.Kind.EDGE, eid):
-		color = Color(color.r, color.g, color.b, color.a * MIRROR_SLAVE_DIM)
 	if TopologyOps.edge_is_off_grid(_doc, eid) and not _pref_decimal_grid:
 		color = ThemeProvider.COLOR_EDGE_READONLY
 	var width := maxf(1.0, e.width * _base_cell_px * _zoom)
@@ -1433,8 +1347,6 @@ func _draw_vertices() -> void:
 	if not vertices_visible():
 		return
 	for vid in _doc.vertices.ids():
-		if view_is_slave(SelectionModel.Kind.VERTEX, vid):
-			continue  # read-only slave half: no grabbable-looking handle, unlike dimmed edges/faces
 		if not _vertex_on_visible_layer(vid):
 			continue
 		if not _vertex_in_edit_scope(vid):
@@ -1672,7 +1584,7 @@ func _draw_line_preview() -> void:
 func _draw_dup_scale_preview() -> void:
 	if not _dup_scale_preview:
 		return
-	var line_color := ThemeProvider.COLOR_MIRROR_AXIS if _dup_scale_mode == TopologyOps.ScaleMode.INSET else ThemeProvider.COLOR_SHAPE_PREVIEW_LINE
+	var line_color := ThemeProvider.COLOR_DUP_SCALE_INSET if _dup_scale_mode == TopologyOps.ScaleMode.INSET else ThemeProvider.COLOR_SHAPE_PREVIEW_LINE
 	for face_pts in _dup_scale_faces:
 		if face_pts.size() < 3:
 			continue
@@ -1690,38 +1602,6 @@ func _draw_dup_scale_preview() -> void:
 		for p in edge_pts:
 			screen_line.append(_world_screen(p))
 		draw_polyline(screen_line, line_color, 1.5)
-
-
-## The Mirror-mode region: a magenta rectangle outline around `_mirror_region`, plus its midline
-## (the mirror axis) clipped to the rectangle's own span — unlike the old fixed axis, this is a
-## true bounded guide, not a full-viewport line, since only geometry inside the rectangle mirrors.
-func _draw_mirror_region() -> void:
-	if not _mirror_on or not TopologyOps.is_region_valid(_mirror_region):
-		return
-	var tl := _cell_screen(_mirror_region.position)
-	var br := _cell_screen(_mirror_region.position + _mirror_region.size)
-	draw_rect(Rect2(tl, br - tl), ThemeProvider.COLOR_MIRROR_AXIS, false, 1.5)
-	if _mirror_vertical:
-		var x := _world_screen(Vector2(float(_mirror_region.position.x) + float(_mirror_region.size.x) * 0.5, 0.0)).x
-		draw_line(Vector2(x, tl.y), Vector2(x, br.y), ThemeProvider.COLOR_MIRROR_AXIS, 2.0)
-	else:
-		var y := _world_screen(Vector2(0.0, float(_mirror_region.position.y) + float(_mirror_region.size.y) * 0.5)).y
-		draw_line(Vector2(tl.x, y), Vector2(br.x, y), ThemeProvider.COLOR_MIRROR_AXIS, 2.0)
-
-
-## The Mirror region's rectangle outline + 8 resize handles (4 corners + 4 edge-midpoints) — shown
-## only while MirrorRegionTool is active, independent of whether Mirror mode is currently paused (so
-## the shape stays adjustable even with the Mirror toggle off).
-func _draw_mirror_region_handles() -> void:
-	if not _mirror_region_edit or not TopologyOps.is_region_valid(_mirror_region):
-		return
-	var tl := _cell_screen(_mirror_region.position)
-	var tr := _cell_screen(_mirror_region.position + Vector2i(_mirror_region.size.x, 0))
-	var br := _cell_screen(_mirror_region.position + _mirror_region.size)
-	var bl := _cell_screen(_mirror_region.position + Vector2i(0, _mirror_region.size.y))
-	var pts: Array[Vector2] = [tl, (tl + tr) * 0.5, tr, (tr + br) * 0.5, br, (br + bl) * 0.5, bl, (bl + tl) * 0.5]
-	for p in pts:
-		draw_rect(Rect2(p - Vector2(5.0, 5.0), Vector2(10.0, 10.0)), ThemeProvider.COLOR_VERTEX_HOVER, true)
 
 
 ## Figma-style dashed full-viewport guide line(s) through the matched x/y, plus a highlight ring on
@@ -1801,16 +1681,6 @@ func _draw_select_box() -> void:
 	draw_rect(r, ThemeProvider.COLOR_SELECT_BOX_BORDER, false, 1.0)
 
 
-func _draw_mirror_region_preview() -> void:
-	if not _mirror_region_preview_active:
-		return
-	var pa := _cell_screen(_mirror_region_preview_a)
-	var pb := _cell_screen(_mirror_region_preview_b)
-	var r := Rect2(pa, pb - pa).abs()
-	draw_rect(r, Color(ThemeProvider.COLOR_MIRROR_AXIS, 0.18), true)
-	draw_rect(r, ThemeProvider.COLOR_MIRROR_AXIS, false, 2.0)
-
-
 ## Screen-space boundary points for face `f`'s fill/outline: its corners straight, or — when
 ## `_doc.curved_faces` is on — its boundary walked edge-by-edge so a curved side bulges the fill
 ## to match its stroke.
@@ -1880,28 +1750,14 @@ func _curve_screen_points(e: EdgeData, screen_len: float) -> PackedVector2Array:
 ## Hand-drawn variant of edge rendering: builds the same base world-space points the solid path
 ## would use, perturbs them via SketchStroke (seeded by `eid` so the wobble doesn't shift between
 ## redraws), and draws each returned pass as its own polyline — `sketch_passes > 1` reads as a
-## doubled, sketchy stroke. Mirror mode: a slave edge (`e.mirror_of != -1`) doesn't wobble
-## independently — it renders the master's own computed wobble, reflected across the axis, so the
-## hand-drawn look is an exact mirror instead of an independently-random one.
+## doubled, sketchy stroke.
 func _draw_sketchy_edge(e: EdgeData, eid: int, a: Vector2, b: Vector2, color: Color, width: float) -> void:
-	var source_e := e
-	var source_id := eid
-	var reflect := false
-	if _mirror_on and e.mirror_of != -1:
-		var master := _doc.edges.get_edge(e.mirror_of)
-		if master != null:
-			source_e = master
-			source_id = e.mirror_of
-			reflect = true
-	var base := _edge_world_points(source_e, a.distance_to(b))
-	for pass_pts in SketchStroke.passes(base, source_e.roughness, source_e.bowing, source_e.sketch_passes, source_id):
+	var base := _edge_world_points(e, a.distance_to(b))
+	for pass_pts in SketchStroke.passes(base, e.roughness, e.bowing, e.sketch_passes, eid):
 		var screen_pts := PackedVector2Array()
 		screen_pts.resize(pass_pts.size())
 		for i in pass_pts.size():
-			var p := pass_pts[i]
-			if reflect:
-				p = _reflect_mirror_point(p)
-			screen_pts[i] = _world_screen(p)
+			screen_pts[i] = _world_screen(pass_pts[i])
 		draw_polyline(screen_pts, color, width)
 
 
@@ -1926,25 +1782,13 @@ func _edge_needs_ribbon(e: EdgeData) -> bool:
 ## as a cap/join-aware ribbon polygon (StrokeRibbon.build_polygon) — not a plain draw_polyline,
 ## since Godot's polyline draw has no cap/join control, and cap/join are this style's whole point.
 func _draw_ribbon_edge(e: EdgeData, eid: int, a: Vector2, b: Vector2, color: Color, width: float) -> void:
-	var source_e := e
-	var source_id := eid
-	var reflect := false
-	if _mirror_on and e.mirror_of != -1:
-		var master := _doc.edges.get_edge(e.mirror_of)
-		if master != null:
-			source_e = master
-			source_id = e.mirror_of
-			reflect = true
-	var base := _edge_world_points(source_e, a.distance_to(b))
+	var base := _edge_world_points(e, a.distance_to(b))
 	var line_count := maxi(1, e.line_count)
-	for pass_pts in SketchStroke.passes(base, source_e.roughness, source_e.bowing, source_e.sketch_passes, source_id):
+	for pass_pts in SketchStroke.passes(base, e.roughness, e.bowing, e.sketch_passes, eid):
 		var screen_pts := PackedVector2Array()
 		screen_pts.resize(pass_pts.size())
 		for i in pass_pts.size():
-			var p := pass_pts[i]
-			if reflect:
-				p = _reflect_mirror_point(p)
-			screen_pts[i] = _world_screen(p)
+			screen_pts[i] = _world_screen(pass_pts[i])
 		for k in line_count:
 			var offset_dist := (float(k) - float(line_count - 1) * 0.5) * e.line_gap * _zoom
 			var offset_pts := StrokeRibbon.offset(screen_pts, offset_dist)
@@ -1954,26 +1798,6 @@ func _draw_ribbon_edge(e: EdgeData, eid: int, a: Vector2, b: Vector2, color: Col
 					draw_colored_polygon(poly, color)
 				else:
 					draw_polyline(seg, color, width)
-
-
-## World-space point `p` reflected across the current Mirror region's midline.
-func _reflect_mirror_point(p: Vector2) -> Vector2:
-	if _mirror_vertical:
-		var axis_x := float(_mirror_region.position.x) + float(_mirror_region.size.x) * 0.5
-		return Vector2(2.0 * axis_x - p.x, p.y)
-	var axis_y := float(_mirror_region.position.y) + float(_mirror_region.size.y) * 0.5
-	return Vector2(p.x, 2.0 * axis_y - p.y)
-
-
-## Test seam: the edge id that would supply `eid`'s sketchy-wobble geometry right now — itself,
-## unless Mirror mode is on and `eid` is a live slave copy of another edge (see `EdgeData.mirror_of`).
-func view_sketchy_source(eid: int) -> int:
-	if not _mirror_on or _doc == null:
-		return eid
-	var e := _doc.edges.get_edge(eid)
-	if e == null or e.mirror_of == -1 or _doc.edges.get_edge(e.mirror_of) == null:
-		return eid
-	return e.mirror_of
 
 
 ## Test seam: whether edge `eid` would take the ribbon-polygon draw path right now.
