@@ -162,6 +162,28 @@ static func nearest_gradient_handle(doc: AssetDocument, screen: Vector2, pan: Ve
 	return best
 
 
+## Disambiguation fallback for a normal pick() miss: scans EVERY face/edge in the whole document,
+## ignoring hidden/locked-layer/locked-group filters entirely (ordinary pick() skips those on
+## purpose), and returns a hit only if exactly one candidate touches `screen` -- an unambiguous
+## single shape is obviously the target regardless of what's currently selected in the Layers panel
+## or whether it happens to be locked/hidden. Two or more candidates (genuine ambiguity) or zero
+## both return NONE, same as a normal miss.
+static func pick_sole_shape(doc: AssetDocument, screen: Vector2, pan: Vector2, zoom: float, cell_px: float, tol: float) -> Dictionary:
+	var hits: Array[Dictionary] = []
+	for layer_id in doc.layers.order():
+		for fid in doc.faces.ids_in_layer(layer_id):
+			var face := doc.faces.get_face(fid)
+			if _point_in_face(doc, face, screen, pan, zoom, cell_px):
+				hits.append({"kind": SelectionModel.Kind.FACE, "id": fid})
+		for eid in doc.edges.ids_in_layer(layer_id):
+			var edge := doc.edges.get_edge(eid)
+			if _dist_to_edge(doc, edge, screen, pan, zoom, cell_px) <= tol:
+				hits.append({"kind": SelectionModel.Kind.EDGE, "id": eid})
+	if hits.size() == 1:
+		return hits[0]
+	return {"kind": NONE, "id": -1}
+
+
 static func topmost_face(doc: AssetDocument, screen: Vector2, pan: Vector2, zoom: float, cell_px: float, allow: Callable = Callable()) -> int:
 	var hit := -1
 	for layer_id in doc.layers.order():

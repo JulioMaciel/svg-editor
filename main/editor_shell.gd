@@ -1674,10 +1674,14 @@ func _paint_key(allow_double: bool) -> void:
 ## this codebase). A gradient face's body/axis is left alone entirely — a flat middle-click recolor
 ## would clobber the gradient via FaceStore.set_fill, and there's nothing else to open here anymore
 ## (stops/kind are the floating GradientPanel's job now, see ui/gradient_panel.gd); a plain face
-## still opens a single-entity RecolorSession. Nothing under the cursor falls back to editing the
-## current paint color.
+## still opens a single-entity RecolorSession. A normal pick() miss (e.g. a locked layer/group, or
+## a hidden face) falls back to Picker.pick_sole_shape -- if exactly one shape unambiguously occupies
+## that point, it's the obvious target regardless of what's selected in the Layers panel. Nothing
+## under the cursor even then falls back to editing the current paint color.
 func _on_canvas_middle_clicked(at: Vector2) -> void:
 	var hit := _canvas.pick_at_cursor()
+	if hit["kind"] == Picker.NONE:
+		hit = _canvas.pick_at_cursor_sole_shape()
 	if hit["kind"] == SelectionModel.Kind.FACE:
 		var fid: int = hit["id"]
 		var f := _doc.faces.get_face(fid)

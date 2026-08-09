@@ -381,6 +381,13 @@ func pick_at_cursor() -> Dictionary:
 	return Picker.pick(_doc, _cursor_screen, _pan, _zoom, _base_cell_px, PICK_TOL)
 
 
+## Disambiguation fallback for pick_at_cursor() returning NONE -- see Picker.pick_sole_shape.
+func pick_at_cursor_sole_shape() -> Dictionary:
+	if _doc == null:
+		return {"kind": Picker.NONE, "id": -1}
+	return Picker.pick_sole_shape(_doc, _cursor_screen, _pan, _zoom, _base_cell_px, PICK_TOL)
+
+
 ## Mode-aware variant (mode = EditTool.Mode / Picker.MODE_*). Tools call this so picking matches
 ## the active edit mode (e.g. Vertex mode targets vertices then edges-for-insert, ignoring faces).
 func pick_at_cursor_mode(mode: int) -> Dictionary:
