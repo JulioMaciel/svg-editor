@@ -752,6 +752,87 @@ static func dissolve_vertex(doc: AssetDocument, vid: int) -> void:
 	doc.vertices.remove(vid)
 
 
+## Merges 2+ vertices into one, at their averaged position — Figma-style "merge vertices". Every
+## edge/face referencing a merged vertex is repointed to the survivor (`ids[0]`); an edge that
+## collapses to a self-loop (both endpoints merged into the same survivor) is dropped, and a
+## duplicate edge the merge creates between two already-connected vertices is deduped down to one
+## (keeping whichever is found first). Face loops are rewritten in place, collapsing any resulting
+## consecutive duplicate vertex (two merged corners that were adjacent in the same face) and
+## dropping a face that falls below 3 distinct vertices — the same shape-preserving rules
+## `dissolve_vertex` above already uses. Curve offsets need no adjustment: `cp1`/`cp2` are relative
+## to their edge's own endpoints, so they stay visually consistent across the survivor's moved
+## position exactly like an ordinary vertex drag. Returns the survivor's id, or -1 if fewer than 2
+## distinct ids were passed.
+static func merge_vertices(doc: AssetDocument, ids: Array[int]) -> int:
+	var unique: Array[int] = []
+	for id in ids:
+		if not unique.has(id):
+			unique.append(id)
+	if unique.size() < 2:
+		return -1
+	var sum := Vector2.ZERO
+	for id in unique:
+		sum += doc.vertices.get_pos(id)
+	var avg: Vector2 = sum / float(unique.size())
+	var survivor: int = unique[0]
+	var doomed: Dictionary[int, bool] = {}
+	for i in range(1, unique.size()):
+		doomed[unique[i]] = true
+
+	var dead_edges: Array[int] = []
+	for eid in doc.edges.ids():
+		var e := doc.edges.get_edge(eid)
+		if doomed.has(e.a):
+			e.a = survivor
+		if doomed.has(e.b):
+			e.b = survivor
+		if e.a == e.b:
+			dead_edges.append(eid)
+	for eid in dead_edges:
+		doc.edges.remove(eid)
+	var seen_pairs: Dictionary[String, bool] = {}
+	var dup_edges: Array[int] = []
+	for eid in doc.edges.ids():
+		var e := doc.edges.get_edge(eid)
+		var key := "%d_%d" % [mini(e.a, e.b), maxi(e.a, e.b)]
+		if seen_pairs.has(key):
+			dup_edges.append(eid)
+		else:
+			seen_pairs[key] = true
+	for eid in dup_edges:
+		doc.edges.remove(eid)
+
+	var dead_faces: Array[int] = []
+	for fid in doc.faces.ids():
+		var f := doc.faces.get_face(fid)
+		var touched := false
+		for v in f.loop:
+			if doomed.has(int(v)):
+				touched = true
+				break
+		if not touched:
+			continue
+		var new_loop := PackedInt32Array()
+		for v in f.loop:
+			var vv: int = survivor if doomed.has(int(v)) else int(v)
+			if new_loop.size() > 0 and new_loop[new_loop.size() - 1] == vv:
+				continue
+			new_loop.append(vv)
+		if new_loop.size() > 1 and new_loop[0] == new_loop[new_loop.size() - 1]:
+			new_loop.remove_at(new_loop.size() - 1)
+		if new_loop.size() < 3:
+			dead_faces.append(fid)
+		else:
+			f.loop = new_loop
+	for fid in dead_faces:
+		doc.faces.remove(fid)
+
+	for id in doomed:
+		doc.vertices.remove(id)
+	doc.vertices.set_pos(survivor, avg)
+	return survivor
+
+
 ## Finds the minimal cycle of edges geometrically enclosing grid-space point `p` and returns its
 ## vertex-id loop (empty if `p` isn't enclosed by any cycle). Pure planar face-finding over the
 ## shared-vertex graph: builds directed half-edges (darts), walks each face orbit by turning as far

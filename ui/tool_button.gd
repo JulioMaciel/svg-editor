@@ -5,7 +5,7 @@ extends Button
 ## polygon_2d_plus addon's icon-on-top mode buttons (we draw glyphs instead of pulling EditorIcons).
 ## Drawing lives in a mouse-ignoring child Control so the glyph always paints above the button bg.
 
-enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT, PATTERN, REFERENCE, SETTINGS, LINE, RESIZE, TILE_GRID, CENTER_VIEW, GRID_SCALE_UP, GRID_SCALE_DOWN, DUP_SCALE, DUP_SCALE_FREE, MIRROR_SHAPE, MAKE_SHAPE, MIRROR_CURVE, MIRROR_SHAPE_MENU, MIRROR_CURVE_MENU, FLIP, FLIP_MENU, DECIMAL_GRID }
+enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT, PATTERN, REFERENCE, SETTINGS, LINE, RESIZE, TILE_GRID, CENTER_VIEW, GRID_SCALE_UP, GRID_SCALE_DOWN, DUP_SCALE, DUP_SCALE_FREE, MIRROR_SHAPE, MAKE_SHAPE, MERGE_VERTICES, MIRROR_CURVE, MIRROR_SHAPE_MENU, MIRROR_CURVE_MENU, FLIP, FLIP_MENU, DECIMAL_GRID }
 
 const BTN_SIZE := Vector2(96, 52)
 
@@ -378,6 +378,21 @@ class _Glyph extends Control:
 						t3 += 5.0
 				for p3 in pts3:
 					draw_circle(p3, 2.5, col)
+			ToolButton.Glyph.MERGE_VERTICES:
+				# Two hollow dots pulled inward by short arrows into one filled dot at center --
+				# reads as "these points collapse into one", the inverse motion of MAKE_SHAPE's
+				# scattered-dots-joined glyph above.
+				var mv_pts := [c + Vector2(-r * 0.85, -r * 0.5), c + Vector2(r * 0.85, r * 0.5)]
+				for p4: Vector2 in mv_pts:
+					var dir4 := (c - p4).normalized()
+					var tail4 := p4 + dir4 * 4.0
+					var tip4 := c - dir4 * 3.0
+					draw_line(tail4, tip4, col, 2.0)
+					var side4 := Vector2(-dir4.y, dir4.x)
+					draw_line(tip4, tip4 - dir4 * 5.0 + side4 * 3.5, col, 2.0)
+					draw_line(tip4, tip4 - dir4 * 5.0 - side4 * 3.5, col, 2.0)
+					draw_circle(p4, 3.0, col, false, 1.5)
+				draw_circle(c, 3.5, col)
 			ToolButton.Glyph.MIRROR_SHAPE_MENU:
 				# A 4-way compass of short arrows (N/E/S/W) -- signals "pick one of 4 directions", the icon
 				# for the Mirror Shape trigger button that opens DirectionPickerPopup. Reuses MIRROR_SHAPE's

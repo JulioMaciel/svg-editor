@@ -409,6 +409,7 @@ func _build_ui() -> void:
 	_toolbar.add_shape_menu_requested.connect(_open_shape_picker_popup)
 	_toolbar.add_capsule_vertical_requested.connect(_on_add_capsule_vertical_requested)
 	_toolbar.make_shape_requested.connect(_on_make_shape_requested)
+	_toolbar.merge_vertices_requested.connect(_on_merge_vertices_requested)
 	_toolbar.refresh_keycaps(_shortcuts)
 	_color_bar.set_paint_color(
 		Settings.get_color(SettingsKeys.SECTION_UI, SettingsKeys.UI_PAINT_COLOR, SettingsKeys.DEFAULT_PAINT_COLOR))
@@ -911,6 +912,7 @@ func _refresh_for_document() -> void:
 	_refresh_flip_shape_enabled()
 	_refresh_mirror_curve_enabled()
 	_refresh_make_shape_enabled()
+	_refresh_merge_vertices_enabled()
 
 
 # --- File actions -----------------------------------------------------------
@@ -1046,6 +1048,7 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.SEL_COPY] = _copy_selection
 	d[ShortcutActions.SEL_DUPLICATE] = _duplicate_selection
 	d[ShortcutActions.SEL_MAKE_SHAPE] = _on_make_shape_requested
+	d[ShortcutActions.SEL_MERGE_VERTICES] = _on_merge_vertices_requested
 	d[ShortcutActions.SEL_DELETE] = _delete_selected
 	d[ShortcutActions.SEL_BRING_TO_FRONT] = func() -> void: _apply_order_op(TopologyOps.bring_selection_to_front)
 	d[ShortcutActions.SEL_BRING_FORWARD] = func() -> void: _apply_order_op(TopologyOps.bring_selection_forward)
@@ -1346,6 +1349,29 @@ func _refresh_make_shape_enabled() -> void:
 	_toolbar.set_make_shape_enabled(_selection.of_kind(SelectionModel.Kind.VERTEX).size() >= 3)
 
 
+## Merge Vertices toolbar button/shortcut -- averages 2+ selected vertices into one without
+## breaking the shape (see TopologyOps.merge_vertices). Selects the survivor afterward, same
+## "select the result" pattern _on_make_shape_requested uses.
+func _on_merge_vertices_requested() -> void:
+	var ids := _selection.of_kind(SelectionModel.Kind.VERTEX)
+	if ids.size() < 2:
+		return
+	_ctx.begin_change()
+	var survivor := TopologyOps.merge_vertices(_doc, ids)
+	_ctx.end_change()
+	_selection.clear()
+	if survivor != -1:
+		_selection.select_only(SelectionModel.Kind.VERTEX, survivor)
+	DebugLog.line("[merge-vertices] %d -> v%d" % [ids.size(), survivor])
+
+
+## Merge Vertices is only meaningful with 2+ vertices selected -- called after every selection
+## change (_on_selection_changed) and model change/doc switch so the greyed-out state never goes
+## stale, same pattern as _refresh_make_shape_enabled.
+func _refresh_merge_vertices_enabled() -> void:
+	_toolbar.set_merge_vertices_enabled(_selection.of_kind(SelectionModel.Kind.VERTEX).size() >= 2)
+
+
 ## Like grid-cell/px-per-cell edits, this applies to the currently open document too, not just
 ## future new docs.
 func _on_curved_faces_changed(on: bool) -> void:
@@ -1472,6 +1498,7 @@ func _on_selection_changed() -> void:
 	_refresh_flip_shape_enabled()
 	_refresh_mirror_curve_enabled()
 	_refresh_make_shape_enabled()
+	_refresh_merge_vertices_enabled()
 	_queue_layers_refresh()
 
 
@@ -2225,6 +2252,7 @@ func _refresh_tool_ui() -> void:
 	_refresh_flip_shape_enabled()
 	_refresh_mirror_curve_enabled()
 	_refresh_make_shape_enabled()
+	_refresh_merge_vertices_enabled()
 
 
 ## Recomputes ReferencePanel's Move/Crop toggle states from the Reference tool's actual state,
@@ -2695,6 +2723,7 @@ func _after_model_change() -> void:
 	_refresh_flip_shape_enabled()
 	_refresh_mirror_curve_enabled()
 	_refresh_make_shape_enabled()
+	_refresh_merge_vertices_enabled()
 	_refresh_gradient_panel()
 
 

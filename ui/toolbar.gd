@@ -17,6 +17,7 @@ signal mirror_shape_menu_requested(global_rect: Rect2)  ## Mirror Shape button p
 signal flip_shape_menu_requested(global_rect: Rect2)  ## Flip Shape button pressed -- shell opens DirectionPickerPopup near global_rect
 signal mirror_curve_menu_requested(global_rect: Rect2)  ## Copy Curve button pressed -- shell opens DirectionPickerPopup near global_rect
 signal make_shape_requested                        ## Make Shape button pressed (needs >=3 vertices selected)
+signal merge_vertices_requested                     ## Merge Vertices button pressed (needs >=2 vertices selected)
 signal add_shape_menu_requested(global_rect: Rect2)  ## right-click on Add Square -- shell opens ShapePickerPopup near global_rect
 signal add_capsule_vertical_requested                ## right-click on Add Capsule -- places the alternate (vertical) orientation instead
 
@@ -54,6 +55,7 @@ var _mirror_shape_trigger_btn: ToolButton
 var _flip_shape_trigger_btn: ToolButton
 var _mirror_curve_trigger_btn: ToolButton
 var _make_shape_btn: ToolButton
+var _merge_vertices_btn: ToolButton
 
 
 func _ready() -> void:
@@ -99,6 +101,14 @@ func _ready() -> void:
 	make_shape.pressed.connect(func() -> void: make_shape_requested.emit())
 	vb.add_child(make_shape)
 	_make_shape_btn = make_shape
+	var merge_vertices := ToolButton.new()
+	merge_vertices.setup(ToolButton.Glyph.MERGE_VERTICES, "Merge", PackedStringArray(),
+		"Merge Vertices · needs 2+ vertices selected (Vertex mode) · merges them into one at their averaged position, keeping the shape closed")
+	merge_vertices.toggle_mode = false  # momentary action, not a persistent tool/overlay toggle
+	merge_vertices.disabled = true  # shell enables it once 2+ vertices are selected, see set_merge_vertices_enabled
+	merge_vertices.pressed.connect(func() -> void: merge_vertices_requested.emit())
+	vb.add_child(merge_vertices)
+	_merge_vertices_btn = merge_vertices
 	var mirror_shape_trigger := ToolButton.new()
 	mirror_shape_trigger.setup(ToolButton.Glyph.MIRROR_SHAPE_MENU, "Mirror Shape", PackedStringArray(),
 		"Mirror Shape · Shape or Face mode only, needs a shape selected · pick a direction to mirror one half of the selection onto the other, replacing that side's vertices")
@@ -224,6 +234,13 @@ func set_make_shape_enabled(enabled: bool) -> void:
 		_make_shape_btn.disabled = not enabled
 
 
+## Greys out the Merge Vertices button -- shell calls this on every selection change, enabled only
+## once 2+ vertices are selected.
+func set_merge_vertices_enabled(enabled: bool) -> void:
+	if _merge_vertices_btn != null:
+		_merge_vertices_btn.disabled = not enabled
+
+
 ## Silently resyncs the Decimal button's pressed state (e.g. after an Alt+Wheel gesture) without
 ## re-emitting decimal_grid_toggled.
 func set_decimal_grid_state(on: bool) -> void:
@@ -253,6 +270,8 @@ func refresh_keycaps(shortcuts: ShortcutMap) -> void:
 		_grid_scale_down_btn.set_keys(shortcuts.display_strings(ShortcutActions.GRID_SCALE_DOWN))
 	if _make_shape_btn != null:
 		_make_shape_btn.set_keys(shortcuts.display_strings(ShortcutActions.SEL_MAKE_SHAPE))
+	if _merge_vertices_btn != null:
+		_merge_vertices_btn.set_keys(shortcuts.display_strings(ShortcutActions.SEL_MERGE_VERTICES))
 	if _decimal_grid_btn != null:
 		_decimal_grid_btn.set_keys(shortcuts.display_strings(ShortcutActions.VIEW_TOGGLE_DECIMAL_GRID))
 	if _mirror_shape_trigger_btn != null:

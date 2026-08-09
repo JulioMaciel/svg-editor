@@ -5,6 +5,37 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-09 — Merge Vertices toolbar button (Figma-style average merge)
+
+New `TopologyOps.merge_vertices(doc, ids: Array[int]) -> int` collapses 2+ vertices into one at
+their averaged position without breaking the shape: every edge referencing a doomed vertex
+repoints to the survivor (`ids[0]` after de-duplicating), a self-loop the merge creates (both
+endpoints landing on the survivor) is dropped, and a parallel duplicate edge the merge creates
+(two vertices sharing a neighbor) is deduped down to one, same "avoid duplicate edges" idea
+`find_between` already enforces elsewhere. Face loops are rewritten in place: the doomed id is
+swapped for the survivor, a resulting consecutive duplicate (two merged corners that were
+adjacent in the loop) collapses to one entry, and a face that falls below 3 distinct vertices is
+removed — same shape-preserving rules `dissolve_vertex` already established. Curve offsets
+(`cp1`/`cp2`/extras) need no adjustment since they're relative to their own edge's endpoints, so a
+bowed edge stays visually consistent across the survivor's moved position exactly like an
+ordinary vertex drag. 5 new tests in `topology_ops_test.gd` cover: averaged position, the <2-ids
+no-op, an adjacent-corners square collapsing to a triangle (edge dedup + loop collapse together),
+a shared-neighbor duplicate-edge dedup in isolation, and a triangle degenerating to a single
+segment (face removed) when two of its corners merge.
+
+Toolbar: a new momentary "Merge" button (`ToolButton.Glyph.MERGE_VERTICES` — two hollow dots
+pulled inward by short arrows into one filled dot) sits right after Make Shape in `ToolBar`,
+disabled until 2+ vertices are selected (`set_merge_vertices_enabled`, same "shell greys it out on
+every selection change" pattern `set_make_shape_enabled` uses — wired into all 4 of that method's
+call sites: `_refresh_for_document`, `_refresh_tool_ui`, `_on_selection_changed`,
+`_after_model_change`). `ShortcutActions.SEL_MERGE_VERTICES` ships with no default key (mouse-only,
+added to `shortcut_map_test.gd`'s `_MOUSE_ONLY` allow-list) under the "Edit" category next to
+`SEL_MAKE_SHAPE`. `editor_shell._on_merge_vertices_requested` reads the selected vertex ids,
+applies the op in one undo step (`_ctx.begin_change()/end_change()`), then clears the selection and
+selects just the survivor — same "select the result" pattern `_on_make_shape_requested` uses.
+
+---
+
 ## 2026-08-09 — Flip Shape: reverted the H/V button split back to a single trigger+popup, generalized the trigger badge to 2-way families
 
 Reversed the entry directly below (same day) — the 2-button split turned out to be the wrong

@@ -2040,6 +2040,82 @@ func test_create_group_accepts_mixed_face_and_edge_members() -> void:
 		assert_eq(doc.edges.get_edge(eid).group_id, -1)
 
 
+func test_merge_vertices_averages_position_and_removes_doomed() -> void:
+	var doc := AssetDocument.new()
+	var a := doc.vertices.add(Vector2(0, 0))
+	var b := doc.vertices.add(Vector2(4, 4))
+	var survivor := TopologyOps.merge_vertices(doc, [a, b])
+	assert_eq(survivor, a)
+	assert_eq(doc.vertices.get_pos(a), Vector2(2, 2))
+	assert_false(doc.vertices.has(b))
+	assert_eq(doc.vertices.size(), 1)
+
+
+func test_merge_vertices_needs_two_distinct_ids() -> void:
+	var doc := AssetDocument.new()
+	var a := doc.vertices.add(Vector2(0, 0))
+	assert_eq(TopologyOps.merge_vertices(doc, [a]), -1)
+	assert_eq(TopologyOps.merge_vertices(doc, [a, a]), -1)
+	assert_true(doc.vertices.has(a))
+
+
+## Merging two adjacent corners of a square collapses it to a triangle -- the shared edge between
+## them becomes a self-loop and is dropped, the other two edges touching them repoint to the
+## survivor, and the face loop collapses its consecutive duplicate instead of breaking.
+func test_merge_vertices_adjacent_corners_shrinks_face_and_dedupes_edge() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(10, 10), 4, layer, Color.RED, Color.BLACK, 1)
+	var loop := doc.faces.get_face(fid).loop
+	var va := int(loop[0])
+	var vb := int(loop[1])
+	var vc := int(loop[2])
+	var vd := int(loop[3])
+	var survivor := TopologyOps.merge_vertices(doc, [va, vb])
+	assert_eq(survivor, va)
+	assert_eq(doc.faces.get_face(fid).loop, [va, vc, vd])
+	assert_eq(doc.edges.size(), 3)
+	assert_not_null(doc.edges.get_edge(doc.edges.find_between(va, vc)))
+	assert_not_null(doc.edges.get_edge(doc.edges.find_between(vc, vd)))
+	assert_not_null(doc.edges.get_edge(doc.edges.find_between(vd, va)))
+
+
+## Two vertices sharing a common neighbor both have an edge to it -- after merging them, those two
+## edges collapse to the same pair and must dedupe down to one, not stay as parallel duplicates.
+func test_merge_vertices_dedupes_edges_created_by_the_merge() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var x := doc.vertices.add(Vector2(5, 5))
+	var a := doc.vertices.add(Vector2(0, 0))
+	var b := doc.vertices.add(Vector2(10, 0))
+	doc.edges.add(x, a, layer, Color.BLACK, 1)
+	doc.edges.add(x, b, layer, Color.BLACK, 1)
+	assert_eq(doc.edges.size(), 2)
+	TopologyOps.merge_vertices(doc, [a, b])
+	assert_eq(doc.edges.size(), 1)
+	assert_ne(doc.edges.find_between(x, a), -1)
+
+
+## Merging two of a triangle's corners collapses its face below 3 distinct vertices (dropped, same
+## rule dissolve_vertex uses) and its two touching edges both remap onto the same remaining pair
+## (deduped to one) -- the whole shape degenerates to a single segment, not broken data.
+func test_merge_vertices_removes_face_that_falls_below_three_vertices() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var va := doc.vertices.add(Vector2(0, 0))
+	var vb := doc.vertices.add(Vector2(10, 0))
+	var vc := doc.vertices.add(Vector2(5, 10))
+	doc.edges.add(va, vb, layer, Color.BLACK, 1)
+	doc.edges.add(vb, vc, layer, Color.BLACK, 1)
+	doc.edges.add(vc, va, layer, Color.BLACK, 1)
+	var fid := TopologyOps.close_face(doc, PackedInt32Array([va, vb, vc]), layer, Color.RED)
+	TopologyOps.merge_vertices(doc, [va, vb])
+	assert_false(doc.faces.has(fid))
+	assert_eq(doc.edges.size(), 1)
+	assert_eq(doc.vertices.size(), 2)
+	assert_ne(doc.edges.find_between(va, vc), -1)
+
+
 func test_create_group_accepts_two_face_members() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
