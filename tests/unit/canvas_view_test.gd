@@ -817,6 +817,73 @@ func test_edge_needs_ribbon_false_for_butt_cap_miter_join_edge() -> void:
 	assert_false(c.view_edge_needs_ribbon(eid))
 
 
+## Regression test for the "shape edges not visible in Edge mode" bug (2026-08-09): a fresh
+## shape's boundary edges have no real outline (Color.TRANSPARENT stroke, 0 width -- see
+## TopologyOps.add_polygon_shape's default) by design, so they render nothing at rest. But
+## selecting one in Edge mode used to render nothing too, since the old gate suppressed hover/
+## select recolor outright for any edge without a "real" outline -- the only fallback (the
+## face-selection overlay) never fires for an individual EDGE-kind selection. Selecting must show
+## a real, visible color even though the shape has no outline yet.
+func test_selecting_no_outline_edge_shows_visible_color() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 0))
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.TRANSPARENT, 0.0)
+	var style := c.view_resolved_edge_style(eid, true, false)
+	var color: Color = style["color"]
+	assert_eq(color, ThemeProvider.COLOR_EDGE_SELECTED)
+	assert_gt(float(style["width"]), 0.0)
+
+
+## Companion to the above: hovering (not selected) a no-outline edge must be visible too --
+## Edge/Curve mode's hover preview is how a user confirms a click will land on that edge at all.
+func test_hovering_no_outline_edge_shows_visible_color() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 0))
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.TRANSPARENT, 0.0)
+	var style := c.view_resolved_edge_style(eid, false, true)
+	var color: Color = style["color"]
+	assert_eq(color, ThemeProvider.COLOR_EDGE_HOVER)
+
+
+## A no-outline edge at rest (neither selected nor hovered) must still stay outline-less --
+## the fix above only widens selection/hover, not the base render (see DEVLOG 2026-08-06 (4),
+## the original "fabricated a huge opaque stroke" bug this must not reintroduce).
+func test_no_outline_edge_stays_transparent_when_unselected_and_unhovered() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 0))
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.TRANSPARENT, 0.0)
+	var style := c.view_resolved_edge_style(eid, false, false)
+	var color: Color = style["color"]
+	assert_eq(color.a, 0.0)
+
+
+## A leftover large raw width on a no-outline edge (legacy data, see DEVLOG 2026-08-06 (4)) must
+## not fabricate an oversized selection stroke -- selection/hover ignore the edge's own width in
+## that case, using the same small baseline a fresh zero-width edge gets.
+func test_selecting_no_outline_edge_with_stale_large_width_stays_thin() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 0))
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color(1, 1, 1, 0.0), 1.0)
+	var style := c.view_resolved_edge_style(eid, true, false)
+	assert_eq(float(style["width"]), 3.0)  # same baseline a fresh zero-width edge would get, not a huge stroke
+
+
 func test_vertex_hidden_when_sole_owner_edge_hidden() -> void:
 	var c := CanvasView.new()
 	_mount(c)

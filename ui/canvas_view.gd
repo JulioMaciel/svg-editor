@@ -1303,6 +1303,38 @@ func _gradient_uvs(pts: PackedVector2Array, fg: FaceGradient) -> PackedVector2Ar
 	return uvs
 
 
+## Pure color/width resolution for one edge's stroke, split out of `_draw_one_edge` so it's
+## testable without a live draw context. A shape with no real outline (transparent/zero-width,
+## the default since the outline redesign) must stay looking outline-less when neither selected
+## nor hovered -- rendering it at rest would contradict the Layers panel's own "no outline"
+## swatch for the exact same shape. But selection/hover ARE an editing affordance, not a claim
+## about the exported look (same reasoning vertex handles already get) -- Edge/Curve mode has no
+## other way to see or confirm a click landed on a not-yet-outlined edge, and the face-selection
+## overlay (`_draw_faces_and_edges`) only fires for a whole-FACE selection, never for an
+## individual boundary edge selected/hovered in Edge mode. So selection/hover always recolor, but
+## ignore the edge's own (possibly stale/huge -- see DEVLOG 2026-08-06 (4)) raw width in favor of
+## the same baseline a fresh zero-width edge would get, so a leftover large width can't fabricate
+## an oversized stroke. Fixed 2026-08-09 -- see DEVLOG (selecting/hovering a no-outline edge in
+## Edge mode used to render nothing at all, since the old gate suppressed hover/select recolor
+## outright and only a whole-FACE selection had a fallback indicator).
+func _resolve_edge_draw_style(e: EdgeData, layer_opacity: float, selected: bool, hovered: bool, read_only: bool) -> Dictionary:
+	var color := e.stroke
+	color = Color(color.r, color.g, color.b, color.a * layer_opacity)
+	if read_only:
+		color = ThemeProvider.COLOR_EDGE_READONLY
+	var width := maxf(1.0, e.width * _base_cell_px * _zoom)
+	var has_real_outline := e.stroke.a > 0.0 and e.width > 0.0
+	if not has_real_outline:
+		width = 1.0
+	if selected:
+		color = ThemeProvider.COLOR_EDGE_SELECTED
+		width = maxf(width + 1.0, 3.0)
+	elif hovered:
+		color = ThemeProvider.COLOR_EDGE_HOVER
+		width = maxf(width + 1.0, HOVER_EDGE_WIDTH)
+	return {"color": color, "width": width}
+
+
 ## One edge's stroke -- extracted from the old flat `_draw_edges()` pass so `_draw_faces_and_edges()`
 ## can call it right after a face's own fill (its boundary edges) or after a layer's faces (its
 ## standalone lines), instead of a separate whole-document pass. `layer_opacity` is passed in rather
@@ -1314,25 +1346,10 @@ func _draw_one_edge(e: EdgeData, eid: int, layer_opacity: float) -> void:
 	var b := _world_screen(_doc.vertices.get_pos(e.b))
 	var selected := _selection != null and _selection.has(SelectionModel.Kind.EDGE, eid)
 	var hovered := (_hover_kind == SelectionModel.Kind.EDGE and _hover_id == eid) or _hover_preview_e.has(eid)
-	# Hover (when not selected) recolors vivid and goes markedly thicker than anything else —
-	# a bold, unmistakable selection preview. Selection keeps its own (orange) treatment.
-	var color := e.stroke
-	color = Color(color.r, color.g, color.b, color.a * layer_opacity)
-	if TopologyOps.edge_is_off_grid(_doc, eid) and not _pref_decimal_grid:
-		color = ThemeProvider.COLOR_EDGE_READONLY
-	var width := maxf(1.0, e.width * _base_cell_px * _zoom)
-	# A shape with no real outline (transparent/zero-width, the default since the outline
-	# redesign) must stay looking outline-less on selection AND hover -- fabricating a thick
-	# stroke here would contradict the Layers panel's own "no outline" swatch for the exact
-	# same shape (the boundary-selection overlay drawn around the whole face already gives
-	# selection its own, width-independent indicator -- see _draw_faces_and_edges).
-	var has_real_outline := e.stroke.a > 0.0 and e.width > 0.0
-	if selected and has_real_outline:
-		color = ThemeProvider.COLOR_EDGE_SELECTED
-		width = maxf(width + 1.0, 3.0)
-	elif hovered and has_real_outline:
-		color = ThemeProvider.COLOR_EDGE_HOVER
-		width = maxf(width + 1.0, HOVER_EDGE_WIDTH)
+	var read_only := TopologyOps.edge_is_off_grid(_doc, eid) and not _pref_decimal_grid
+	var style := _resolve_edge_draw_style(e, layer_opacity, selected, hovered, read_only)
+	var color: Color = style["color"]
+	var width: float = style["width"]
 	if _edge_needs_ribbon(e):
 		_draw_ribbon_edge(e, eid, a, b, color, width)
 	elif e.is_sketchy():
@@ -1808,3 +1825,11 @@ func _draw_ribbon_edge(e: EdgeData, eid: int, a: Vector2, b: Vector2, color: Col
 func view_edge_needs_ribbon(eid: int) -> bool:
 	var e := _doc.edges.get_edge(eid)
 	return e != null and _edge_needs_ribbon(e)
+
+
+## Test seam: the resolved {"color","width"} `eid` would draw with right now, given `selected`/
+## `hovered` flags (mirrors what `_draw_one_edge` actually passes through).
+func view_resolved_edge_style(eid: int, selected: bool, hovered: bool) -> Dictionary:
+	var e := _doc.edges.get_edge(eid)
+	var read_only := TopologyOps.edge_is_off_grid(_doc, eid) and not _pref_decimal_grid
+	return _resolve_edge_draw_style(e, _doc.layers.get_opacity(e.layer), selected, hovered, read_only)
