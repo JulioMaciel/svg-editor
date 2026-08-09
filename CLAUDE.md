@@ -574,9 +574,15 @@ array for per-shape z-order, see Standing decisions "Per-shape z-order" — an o
   AND an off-grid edge/vertex. Vertex-mode right-click dissolve is unlocked the same way (`on_secondary`:
   `ctx.decimal_grid or not TopologyOps.vertex_is_off_grid(...)`, fixed 2026-08-06 — right-click used
   to silently no-op on an off-grid vertex regardless of the toggle, the one gesture the decimal-drag/
-  insert unlocks above had missed). Curve-bend/straighten/cycle-kind are still refused unconditionally
-  regardless of this toggle (unchanged `EditTool` guards) — curve data has no meaningful "snap to
-  0.1" story the way a plain position does. The insert unlock
+  insert unlocks above had missed). **Curve-bend/straighten/cycle-kind on an off-grid edge share the
+  same `ctx.decimal_grid` unlock too (fixed 2026-08-09, reversing the original "refused
+  unconditionally" note that stood here)** — bending never moves the vertex itself (`cp1`/`cp2` are
+  offsets, and the handle's own drag already snaps independently via `ctx.curve_snap`, unrelated to
+  vertex-grid alignment), so gating curve edits on the endpoint's grid state was an unwarranted
+  extra restriction, not a deliberate design choice — real bug: a shape with any Free-mode/decimal-
+  dragged vertex could never have its curves edited at all, in or out of decimal mode.
+  `EditTool._try_grab_handle`/`on_secondary`'s CURVE branch/`cycle_curve_kind` all gained the same
+  `... and not ctx.decimal_grid` guard the other locks already had. The insert unlock
   (`EditTool._can_insert_on(id)`: `not TopologyOps.edge_is_off_grid(...) or ctx.decimal_grid`)
   matters even for an *on-grid* press: without it, a press on an off-grid edge always failed the old
   unconditional off-grid check and fell through to the shared select+drag path below, which decimal

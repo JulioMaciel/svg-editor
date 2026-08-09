@@ -622,9 +622,9 @@ func test_right_click_dissolves_vertex() -> void:
 
 
 ## Defensive-safety lock: a Free-mode (off-grid) vertex/edge refuses every geometric mutation --
-## drag, insert, curve-bend/straighten, cycle-kind -- but stays selectable (delete still reaches
-## it). Dissolve is the same lock but with the same decimal-grid unlock drag/insert already get --
-## see test_decimal_grid_allows_dissolving_off_grid_vertex below. See
+## drag, insert, dissolve, curve-bend/straighten/cycle-kind -- but stays selectable (delete still
+## reaches it). Every one of these locks shares the same decimal-grid unlock (ctx.decimal_grid) --
+## see the test_decimal_grid_allows_* counterparts throughout this file. See
 ## TopologyOps.vertex_is_off_grid/edge_is_off_grid.
 func test_drag_refuses_off_grid_vertex() -> void:
 	var s := _setup()
@@ -850,7 +850,31 @@ func test_curve_mode_does_not_grab_handle_on_off_grid_edge() -> void:
 	edit.on_pressed(Vector2i(6, 4), false)
 	edit.on_dragged(Vector2i(6, 1))
 	edit.on_released(Vector2i(6, 1))
-	assert_false(doc.edges.get_edge(eid).is_curved())   # handle grab was refused, never bowed
+	assert_false(doc.edges.get_edge(eid).is_curved())   # handle grab refused, decimal grid off
+
+
+## With the decimal grid ON, curve-bending an off-grid edge is now allowed -- matches the
+## drag/insert/dissolve unlock (ctx.decimal_grid). Bending never moves the vertex itself (cp1/cp2
+## are offsets, and the handle's own drag already snaps via ctx.curve_snap independently), so
+## locking it out just because an endpoint is off-grid was an unwarranted extra restriction --
+## real bug: a shape with any Free-mode/decimal-dragged vertex could never have its curves edited.
+func test_decimal_grid_allows_curve_bend_on_off_grid_edge() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	var ctx: ToolContext = s["ctx"]
+	ctx.decimal_grid = true
+	edit.set_mode(EditTool.Mode.CURVE)
+	var a := doc.vertices.add(Vector2(4.5, 4.0))
+	var b := doc.vertices.add(Vector2i(8, 4))
+	var eid := TopologyOps.connect_vertices(doc, a, b, doc.layers.order()[0], Color.RED, 2)
+	canvas.set_cursor_for_test(_screen_for(Vector2(6.25, 4.0)))   # chord midpoint -- the QUAD handle
+	edit.on_hover(Vector2i(6, 4))
+	edit.on_pressed(Vector2i(6, 4), false)
+	edit.on_dragged(Vector2i(6, 1))
+	edit.on_released(Vector2i(6, 1))
+	assert_true(doc.edges.get_edge(eid).is_curved())   # handle grab succeeded, bowed
 
 
 func test_cycle_curve_kind_noop_on_off_grid_edge() -> void:
@@ -864,6 +888,56 @@ func test_cycle_curve_kind_noop_on_off_grid_edge() -> void:
 	var eid := TopologyOps.connect_vertices(doc, a, b, doc.layers.order()[0], Color.RED, 2)
 	sel.select_only(SelectionModel.Kind.EDGE, eid)
 	edit.cycle_curve_kind()
+	assert_eq(doc.edges.get_edge(eid).curve, EdgeData.CurveKind.STRAIGHT)
+
+
+## With the decimal grid ON, cycling curve kind on an off-grid edge is now allowed too.
+func test_decimal_grid_allows_cycle_curve_kind_on_off_grid_edge() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	var ctx: ToolContext = s["ctx"]
+	ctx.decimal_grid = true
+	edit.set_mode(EditTool.Mode.CURVE)
+	var a := doc.vertices.add(Vector2(4.5, 4.0))
+	var b := doc.vertices.add(Vector2i(8, 4))
+	var eid := TopologyOps.connect_vertices(doc, a, b, doc.layers.order()[0], Color.RED, 2)
+	sel.select_only(SelectionModel.Kind.EDGE, eid)
+	edit.cycle_curve_kind()
+	assert_eq(doc.edges.get_edge(eid).curve, EdgeData.CurveKind.QUAD)
+
+
+func test_curve_mode_right_click_does_not_straighten_off_grid_edge() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	edit.set_mode(EditTool.Mode.CURVE)
+	var a := doc.vertices.add(Vector2(4.5, 4.0))
+	var b := doc.vertices.add(Vector2i(8, 4))
+	var eid := TopologyOps.connect_vertices(doc, a, b, doc.layers.order()[0], Color.RED, 2)
+	doc.edges.get_edge(eid).curve = EdgeData.CurveKind.QUAD
+	canvas.set_cursor_for_test(_screen_for(Vector2(6.25, 4.0)))
+	edit.on_secondary(Vector2i(6, 4))
+	assert_eq(doc.edges.get_edge(eid).curve, EdgeData.CurveKind.QUAD)   # unchanged, decimal grid off
+
+
+## With the decimal grid ON, right-click straighten works on an off-grid edge too.
+func test_decimal_grid_allows_straightening_off_grid_edge() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	var ctx: ToolContext = s["ctx"]
+	ctx.decimal_grid = true
+	edit.set_mode(EditTool.Mode.CURVE)
+	var a := doc.vertices.add(Vector2(4.5, 4.0))
+	var b := doc.vertices.add(Vector2i(8, 4))
+	var eid := TopologyOps.connect_vertices(doc, a, b, doc.layers.order()[0], Color.RED, 2)
+	doc.edges.get_edge(eid).curve = EdgeData.CurveKind.QUAD
+	canvas.set_cursor_for_test(_screen_for(Vector2(6.25, 4.0)))
+	edit.on_secondary(Vector2i(6, 4))
 	assert_eq(doc.edges.get_edge(eid).curve, EdgeData.CurveKind.STRAIGHT)
 
 

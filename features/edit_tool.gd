@@ -317,7 +317,7 @@ func on_secondary(cell: Vector2i) -> void:
 			DebugLog.line("[edit] insert on e%d -> v%d" % [hit["id"], v])
 	elif mode == Mode.CURVE:
 		var hit := _pick()
-		if hit["kind"] == SelectionModel.Kind.EDGE and not TopologyOps.edge_is_off_grid(ctx.doc, hit["id"]):
+		if hit["kind"] == SelectionModel.Kind.EDGE and (ctx.decimal_grid or not TopologyOps.edge_is_off_grid(ctx.doc, hit["id"])):
 			ctx.begin_change()
 			ctx.doc.edges.get_edge(hit["id"]).curve = EdgeData.CurveKind.STRAIGHT
 			ctx.selection.select_only(SelectionModel.Kind.EDGE, hit["id"])
@@ -384,14 +384,15 @@ func _curve_handle_target(hit: Dictionary) -> int:
 
 
 ## Tries to start a HANDLE drag on the edge currently shown by the canvas overlay. Returns true
-## (and switches state) if the press landed on its handle. Refuses a Free-mode (off-grid) edge.
+## (and switches state) if the press landed on its handle. Refuses a Free-mode (off-grid) edge
+## unless the decimal grid is on (same unlock as drag/insert -- see ctx.decimal_grid).
 func _try_grab_handle() -> bool:
 	if ctx.canvas == null:
 		return false
 	var scope_id := ctx.canvas.curve_handle_edge_id()
 	if scope_id == -1:
 		return false
-	if TopologyOps.edge_is_off_grid(ctx.doc, scope_id):
+	if TopologyOps.edge_is_off_grid(ctx.doc, scope_id) and not ctx.decimal_grid:
 		return false
 	var hit := ctx.canvas.pick_curve_handle_at_cursor([scope_id])
 	if hit["edge_id"] == -1:
@@ -404,7 +405,7 @@ func _try_grab_handle() -> bool:
 
 ## Curve mode: cycles the lone selected edge's curve kind STRAIGHT -> QUAD -> CUBIC -> STRAIGHT
 ## (one undo step). No-op outside Curve mode, if zero/multiple edges are selected (ambiguous), or on
-## a Free-mode (off-grid) edge.
+## a Free-mode (off-grid) edge with the decimal grid off.
 func cycle_curve_kind() -> void:
 	if mode != Mode.CURVE:
 		return
@@ -414,7 +415,7 @@ func cycle_curve_kind() -> void:
 	var e := ctx.doc.edges.get_edge(sel[0])
 	if e == null:
 		return
-	if TopologyOps.edge_is_off_grid(ctx.doc, sel[0]):
+	if TopologyOps.edge_is_off_grid(ctx.doc, sel[0]) and not ctx.decimal_grid:
 		return
 	ctx.begin_change()
 	e.cycle_kind()
