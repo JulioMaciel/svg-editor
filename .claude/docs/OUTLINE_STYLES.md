@@ -88,23 +88,29 @@ a cheap per-point-normal `offset()` (the `line_count` multi-line/double-stroke f
 fillable `build_polygon(base, width, cap, join)` — two offset side rails + join geometry at
 interior bends (`Join.MITER` falls back to `Join.BEVEL` past `MITER_LIMIT` or on a near-180°
 reversal) + cap geometry at both ends (`Cap.BUTT`/`ROUND`/`SQUARE`). `CanvasView
-._edge_needs_ribbon(e)` (dashed or multi-line) gates the more expensive ribbon draw path
-(`_draw_ribbon_edge`) — every pre-existing document/style (solid, single-line) keeps the exact
-old fast path (`draw_line`/sketchy loop), zero behavior change. Once in the ribbon path, cap/join
-render as a real filled polygon (`build_polygon`), not a plain `draw_polyline` — cap/join have no
-visual meaning on a bare polyline (Godot's own line draw has no cap/join control), so this is the
-only place they're actually visible; `OutlinePanel`'s row preview and `ColorEditPopup`'s
+._edge_needs_ribbon(e)` gates the more expensive ribbon draw path (`_draw_ribbon_edge`) — dashed,
+multi-line, or cap/join not both `BUTT`/`MITER` (Godot's `draw_line`/`draw_polyline` have no cap/
+join control at all, so their native flat-quad rendering only actually matches `BUTT` cap +
+`MITER` join; **`EdgeData`'s own default is `ROUND`/`ROUND`, so the overwhelming majority of edges
+in every asset take the ribbon path** — fixed 2026-08-09, see `../../DEVLOG.md`, reversing an
+earlier (2026-08-01) version of this check that treated `ROUND`/`ROUND` as the "no extra draw
+needed" case and silently rendered every default-styled edge butt-capped, leaving a visible gap at
+any shared vertex between two edges meeting at a sharp/reflex angle). Once in the ribbon path,
+cap/join render as a real filled polygon (`build_polygon`), not a plain `draw_polyline` — cap/join
+have no visual meaning on a bare polyline (Godot's own line draw has no cap/join control), so this
+is the only place they're actually visible; `OutlinePanel`'s row preview and `ColorEditPopup`'s
 `_StylePreview` mirror this exactly, so a Cap/Join choice always shows *somewhere* in-app, not
 only in the exported SVG. Export mirrors the geometry: `SvgExporter._ribbon_edge_svg` walks the
 identical `SketchStroke.passes → StrokeRibbon.offset ×line_count → DashSplitter.split` sequence
 and emits one plain stroked `<path>` per "on" run (`stroke-linecap` set from `e.cap`; no
 `stroke-linejoin`/`stroke-dasharray` attribute — dashing is real split geometry, not a CSS
-dasharray). Deferred (see `../../TODO.md`): a solid (non-dashed/non-multi-line) curved or sketchy edge
-with a non-default `join` exports correctly but won't visibly change in the live canvas preview
-(the ribbon path isn't triggered for join alone — only dash/multi-line trigger it); cross-edge
-corner joins (two separate `EdgeData` records meeting at a shared vertex are never fused into one
-ribbon); only a 2-number `(dash_length, dash_gap)` pair is modeled, not SVG's full
-arbitrary-dash-array generality. See `../../DEVLOG.md` 2026-07-04 (3). **Procedural texture patterns on
+dasharray). Cross-edge corner joins (two separate `EdgeData` records meeting at a shared vertex)
+are still never fused into one ribbon — but a `ROUND` cap draws a full disc at each edge's own
+endpoint, which in practice covers the joint regardless of angle, so this is no longer visible for
+the common (default) case; `BUTT`/`SQUARE` caps can still show a gap at a sharp/reflex shared
+vertex, matching what the exported SVG's own per-edge `<line>`/`<path>` elements would render too.
+Still deferred (see `../../TODO.md`): only a 2-number `(dash_length, dash_gap)` pair is modeled,
+not SVG's full arbitrary-dash-array generality. See `../../DEVLOG.md` 2026-07-04 (3). **Procedural texture patterns on
 outlines (reusing Texturized colors' marker-color-match pipeline) shipped in that same entry, then
 were removed the same day** (2026-07-04 (5)) — an outline becoming texturable purely because its
 resolved `stroke` color happened to match a registered `TextureLibrary` marker, with a

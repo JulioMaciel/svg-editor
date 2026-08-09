@@ -788,7 +788,11 @@ func test_is_in_edit_scope_selecting_one_edge_of_focused_shape_keeps_siblings_in
 	assert_true(c.is_in_edit_scope(SelectionModel.Kind.FACE, fid))
 
 
-func test_edge_needs_ribbon_false_for_plain_edge() -> void:
+## A default-styled edge (ROUND/ROUND, `EdgeData`'s own default) now DOES need the ribbon path --
+## Godot's draw_line/draw_polyline have no cap control at all, so drawing a default-round-capped
+## edge via the fast path would silently render it butt-capped, leaving gaps at shared vertices
+## between edges meeting at a sharp/reflex angle. See DEVLOG 2026-08-09.
+func test_edge_needs_ribbon_true_for_default_round_cap_edge() -> void:
 	var c := CanvasView.new()
 	_mount(c)
 	var doc := AssetDocument.new()
@@ -796,6 +800,20 @@ func test_edge_needs_ribbon_false_for_plain_edge() -> void:
 	var v1 := doc.vertices.add(Vector2i(0, 0))
 	var v2 := doc.vertices.add(Vector2i(4, 0))
 	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 1)
+	assert_true(c.view_edge_needs_ribbon(eid))
+
+
+## Only a genuinely butt-capped + miter-joined edge matches what draw_line/draw_polyline already
+## render natively (flat-ended abutting quads) -- the one case that can skip the ribbon path.
+func test_edge_needs_ribbon_false_for_butt_cap_miter_join_edge() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 0))
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 1, 0.0, 0.0, 1,
+		0.0, 0.0, StrokeRibbon.Cap.BUTT, StrokeRibbon.Join.MITER, 1, 0.0)
 	assert_false(c.view_edge_needs_ribbon(eid))
 
 
@@ -849,10 +867,11 @@ func test_edge_needs_ribbon_true_when_multi_line() -> void:
 	assert_true(c.view_edge_needs_ribbon(eid))
 
 
-## A plain (non-dashed, non-multi-line) edge whose cap or join was changed away from the engine
-## default (ROUND/ROUND) still needs the ribbon path -- otherwise draw_line/draw_polyline would
-## silently ignore the change (they have no cap/join control at all), even though SvgExporter always
-## respects it on export. Regression test for the "cap/join edits don't show on canvas" bug.
+## A plain (non-dashed, non-multi-line) edge whose cap isn't BUTT (the one cap draw_line/
+## draw_polyline's native flat-quad rendering actually matches) still needs the ribbon path --
+## otherwise draw_line/draw_polyline would silently ignore the cap style (they have no cap/join
+## control at all), even though SvgExporter always respects it on export. Regression test for the
+## "cap/join edits don't show on canvas" bug.
 func test_edge_needs_ribbon_true_when_cap_non_default() -> void:
 	var c := CanvasView.new()
 	_mount(c)
@@ -865,6 +884,8 @@ func test_edge_needs_ribbon_true_when_cap_non_default() -> void:
 	assert_true(c.view_edge_needs_ribbon(eid))
 
 
+## Cap pinned to BUTT here so this isolates join alone (a non-BUTT cap already forces the ribbon
+## path regardless of join, per the test above).
 func test_edge_needs_ribbon_true_when_join_non_default() -> void:
 	var c := CanvasView.new()
 	_mount(c)
@@ -873,7 +894,7 @@ func test_edge_needs_ribbon_true_when_join_non_default() -> void:
 	var v1 := doc.vertices.add(Vector2i(0, 0))
 	var v2 := doc.vertices.add(Vector2i(4, 0))
 	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 1, 0.0, 0.0, 1,
-		0.0, 0.0, StrokeRibbon.Cap.ROUND, StrokeRibbon.Join.BEVEL, 1, 0.0)
+		0.0, 0.0, StrokeRibbon.Cap.BUTT, StrokeRibbon.Join.BEVEL, 1, 0.0)
 	assert_true(c.view_edge_needs_ribbon(eid))
 
 

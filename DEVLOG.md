@@ -5,6 +5,47 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-09 — Fix: default-styled edges rendered butt-capped on canvas, leaving gaps at shape joints
+
+Bug report (user, inspecting the "tree" asset): outline gaps between adjacent boundary edges —
+visible V-shaped notches cutting into the stroke wherever two edges meet at a sharp/reflex angle
+(e.g. where the canopy's curved boundary meets the trunk box).
+
+Root cause: `CanvasView._edge_needs_ribbon` (the gate deciding whether an edge draws via the cheap
+`draw_line`/`draw_polyline` fast path or the cap/join-aware `StrokeRibbon.build_polygon` ribbon
+path) treated `Cap.ROUND`/`Join.ROUND` as "the engine default, no extra draw needed" — but that was
+backwards. Godot's `draw_line`/`draw_polyline` have no cap/join control at all; their native
+rendering is abutting flat-ended quads, which matches `Cap.BUTT` + `Join.MITER`, not `ROUND`.
+Meanwhile `EdgeData`'s own default cap/join genuinely IS `ROUND`/`ROUND` (`documents/edge_data.gd`)
+— so essentially every edge in every asset that never touched cap/join (i.e. almost all existing
+art) was silently downgraded to butt caps on canvas: no cap disc ever drawn at either endpoint, so
+two edges sharing a vertex at a sharp/reflex angle left a visible wedge of whatever's underneath
+(the face's own fill, or background) showing through. The 2026-08-01 (2) entry below fixed the
+*non-default* case (cap/join explicitly changed away from ROUND/ROUND) but explicitly kept
+ROUND/ROUND on the fast path "for zero visual regression risk" — that assumption is exactly what
+was wrong.
+
+Fix: flipped the condition — `_edge_needs_ribbon` now returns true whenever `cap != Cap.BUTT or
+join != Join.MITER` (plus the existing dashed/multi-line checks), so the ribbon path (which
+actually calls `StrokeRibbon._cap_extra` to draw a real cap disc at each edge's own endpoint) runs
+for the common ROUND-cap case. A `ROUND` cap disc at each edge's own vertex is omnidirectional, so
+it fills the joint regardless of the angle between the two edges — cross-edge corner joins are
+still never fused into one ribbon (unchanged limitation, see `stroke_ribbon.gd`), but the round cap
+disc now covers that gap in practice for the default/common case. `BUTT`/`SQUARE` caps can still
+show a gap at a sharp/reflex shared vertex — matching what the exported SVG's own per-edge
+`<line>`/`<path>` elements already rendered (export was never affected by this bug; `SvgExporter`
+always emitted `stroke-linecap` explicitly per edge, independent of this canvas-only fast-path
+gate).
+`tests/unit/canvas_view_test.gd`: `test_edge_needs_ribbon_false_for_plain_edge` (asserted false for
+a default ROUND/ROUND edge — the exact wrong assumption) replaced by
+`test_edge_needs_ribbon_true_for_default_round_cap_edge` (asserts true) and
+`test_edge_needs_ribbon_false_for_butt_cap_miter_join_edge` (asserts false, the one case that
+genuinely matches Godot's native rendering); `test_edge_needs_ribbon_true_when_join_non_default`
+now pins cap to `BUTT` so it actually isolates join (a non-BUTT cap alone already forces the ribbon
+path). See also `.claude/docs/OUTLINE_STYLES.md`.
+
+---
+
 ## 2026-08-07 (5) — Narrow the Esc fix, close the Layers panel's trash-glyph gap, drop the redundant row tooltip
 
 Follow-up correcting/extending entry (4) below, per user feedback after it shipped.
