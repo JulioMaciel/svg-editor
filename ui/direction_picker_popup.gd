@@ -1,12 +1,15 @@
 class_name DirectionPickerPopup
 extends PopupPanel
-## Small floating panel listing a set of directions as icon buttons -- backs the Mirror Shape,
-## Copy Curve, AND Flip Shape toolbar trigger buttons (ToolBar owns one button per family; this is
-## where the actual direction gets picked). `setup()` configures which glyph family + tooltips +
-## direction set to use, called once after `.new()`; defaults to all 4 TopologyOps.MirrorShapeDir
-## values (Mirror Shape/Copy Curve), but Flip Shape passes its own 2-entry TopologyOps.FlipDir set.
-## `open_near` (same idiom as TileGridScalePopup.open_near) can be called repeatedly. Picking a
-## direction emits dir_chosen and closes; clicking outside just closes (no signal).
+## Small floating panel listing a set of directions as icon buttons -- backs the Mirror Shape and
+## Copy Curve toolbar trigger buttons (ToolBar owns one button per family; this is where the actual
+## direction gets picked). Flip Shape used to be a third family here too, but was split into 2 plain
+## always-visible toolbar buttons instead (Flip H/Flip V, same half-width-row idiom as Grid Scale
+## Up/Down) -- no popup needed for just 2 choices. `setup()` configures which glyph family +
+## tooltips + direction set to use, called once after `.new()`; defaults to all 4
+## TopologyOps.MirrorShapeDir values, but an optional trailing `dirs` param (still exercised by
+## direction_picker_popup_test.gd) lets a caller narrow that set. `open_near` (same idiom as
+## TileGridScalePopup.open_near) can be called repeatedly. Picking a direction emits dir_chosen and
+## closes; clicking outside just closes (no signal).
 
 signal dir_chosen(dir: int)
 

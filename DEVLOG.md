@@ -5,6 +5,27 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-09 — Flip Shape: split single trigger+popup button into 2 plain Flip H/Flip V buttons
+
+Reversed Flip Shape's original 2026-08-07 trigger+`DirectionPickerPopup` design (shared with Mirror
+Shape/Copy Curve) in favor of 2 plain always-visible half-width `ToolButton`s on one row —
+`Glyph.FLIP` for both, distinguished only by `set_mirror_dir(TopologyOps.FlipDir.HORIZONTAL/
+VERTICAL)`, same half-width-row idiom `ToolBar` already uses for Grid Scale Up/Down. With only 2
+directions (vs. Mirror Shape/Copy Curve's 4), a popup was unnecessary indirection — pressing either
+button now emits `ToolBar.flip_shape_requested(axis: int)` straight to `editor_shell
+._on_flip_shape_requested`, no `global_rect`/popup involved (that handler and its gating,
+`_mirror_shape_mode_active` + non-empty selection, needed zero changes). `set_flip_shape_enabled`
+now greys out both buttons together; `refresh_keycaps()` gives each its own real keycap badge from
+`ShortcutActions.FLIP_SHAPE_HORIZONTAL`/`_VERTICAL` directly (unlike Mirror Shape/Copy Curve's
+combined `dir_mod` badge, which only makes sense for a 4-way family sharing one modifier).
+`_flip_shape_popup`/`_open_flip_shape_popup` removed from `editor_shell.gd`; `Glyph.FLIP_MENU`
+(the crossed-double-arrow trigger icon, now unused) removed from `tool_button.gd`.
+`DirectionPickerPopup.setup()`'s optional `dirs` param (added for Flip Shape's old 2-entry set) is
+harmless generic infra, no longer exercised outside `direction_picker_popup_test.gd`. See
+Standing decisions "Add tool's shapes" bullet in `CLAUDE.md` for the toolbar-layout doc update.
+
+---
+
 ## 2026-08-09 — Fix: default-styled edges rendered butt-capped on canvas, leaving gaps at shape joints
 
 Bug report (user, inspecting the "tree" asset): outline gaps between adjacent boundary edges —

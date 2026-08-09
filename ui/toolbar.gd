@@ -14,7 +14,7 @@ signal center_view_pressed                        ## click on Center -> recenter
 signal grid_scale_requested(up: bool)              ## Grid Scale Up/Down button pressed
 signal decimal_grid_toggled(on: bool)              ## Decimal sub-grid button clicked (persistent toggle, not momentary)
 signal mirror_shape_menu_requested(global_rect: Rect2)  ## Mirror Shape button pressed -- shell opens DirectionPickerPopup near global_rect
-signal flip_shape_menu_requested(global_rect: Rect2)  ## Flip Shape button pressed -- shell opens DirectionPickerPopup near global_rect
+signal flip_shape_requested(axis: int)              ## Flip H/V button pressed -- axis is a TopologyOps.FlipDir value
 signal mirror_curve_menu_requested(global_rect: Rect2)  ## Copy Curve button pressed -- shell opens DirectionPickerPopup near global_rect
 signal make_shape_requested                        ## Make Shape button pressed (needs >=3 vertices selected)
 signal add_shape_menu_requested(global_rect: Rect2)  ## right-click on Add Square -- shell opens ShapePickerPopup near global_rect
@@ -51,7 +51,8 @@ var _grid_scale_up_btn: ToolButton
 var _grid_scale_down_btn: ToolButton
 var _decimal_grid_btn: ToolButton
 var _mirror_shape_trigger_btn: ToolButton
-var _flip_shape_trigger_btn: ToolButton
+var _flip_shape_h_btn: ToolButton
+var _flip_shape_v_btn: ToolButton
 var _mirror_curve_trigger_btn: ToolButton
 var _make_shape_btn: ToolButton
 
@@ -107,14 +108,30 @@ func _ready() -> void:
 	mirror_shape_trigger.pressed.connect(func() -> void: mirror_shape_menu_requested.emit(mirror_shape_trigger.get_global_rect()))
 	vb.add_child(mirror_shape_trigger)
 	_mirror_shape_trigger_btn = mirror_shape_trigger
-	var flip_shape_trigger := ToolButton.new()
-	flip_shape_trigger.setup(ToolButton.Glyph.FLIP_MENU, "Flip Shape", PackedStringArray(),
-		"Flip Shape · Shape or Face mode only, needs a shape selected · pick an axis to flip the selection in place, mirroring its vertex positions and curve bows about its own bounding-box center")
-	flip_shape_trigger.toggle_mode = false  # momentary action, not a persistent tool/overlay toggle
-	flip_shape_trigger.disabled = true  # shell enables it once Shape/Face mode + a selection, see set_flip_shape_enabled
-	flip_shape_trigger.pressed.connect(func() -> void: flip_shape_menu_requested.emit(flip_shape_trigger.get_global_rect()))
-	vb.add_child(flip_shape_trigger)
-	_flip_shape_trigger_btn = flip_shape_trigger
+	var flip_shape_row := HBoxContainer.new()
+	flip_shape_row.add_theme_constant_override(&"separation", 4)
+	var flip_shape_h := ToolButton.new()
+	flip_shape_h.setup(ToolButton.Glyph.FLIP, "Flip H", PackedStringArray(),
+		"Flip Horizontal · Shape or Face mode only, needs a shape selected · mirrors the selection's vertex positions and curve bows left-right about its own bounding-box center, in place")
+	flip_shape_h.set_mirror_dir(TopologyOps.FlipDir.HORIZONTAL)
+	flip_shape_h.toggle_mode = false  # momentary action, not a persistent tool/overlay toggle
+	flip_shape_h.disabled = true  # shell enables it once Shape/Face mode + a selection, see set_flip_shape_enabled
+	flip_shape_h.pressed.connect(func() -> void: flip_shape_requested.emit(TopologyOps.FlipDir.HORIZONTAL))
+	flip_shape_row.add_child(flip_shape_h)
+	_flip_shape_h_btn = flip_shape_h
+	var flip_shape_v := ToolButton.new()
+	flip_shape_v.setup(ToolButton.Glyph.FLIP, "Flip V", PackedStringArray(),
+		"Flip Vertical · Shape or Face mode only, needs a shape selected · mirrors the selection's vertex positions and curve bows top-bottom about its own bounding-box center, in place")
+	flip_shape_v.set_mirror_dir(TopologyOps.FlipDir.VERTICAL)
+	flip_shape_v.toggle_mode = false
+	flip_shape_v.disabled = true  # shell enables it once Shape/Face mode + a selection, see set_flip_shape_enabled
+	flip_shape_v.pressed.connect(func() -> void: flip_shape_requested.emit(TopologyOps.FlipDir.VERTICAL))
+	flip_shape_row.add_child(flip_shape_v)
+	_flip_shape_v_btn = flip_shape_v
+	for fb in [flip_shape_h, flip_shape_v]:
+		fb.custom_minimum_size.x = ToolButton.BTN_SIZE.x * 0.5 - 2.0
+		fb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vb.add_child(flip_shape_row)
 	var mirror_curve_trigger := ToolButton.new()
 	mirror_curve_trigger.setup(ToolButton.Glyph.MIRROR_CURVE_MENU, "Copy Curve", PackedStringArray(),
 		"Copy Curve · Edge or Curve mode only, needs 2+ edges selected · pick a direction to copy each selected keep-side edge's curve onto its already-existing mirrored counterpart, flipped")
@@ -202,12 +219,14 @@ func set_mirror_shape_enabled(enabled: bool) -> void:
 		_mirror_shape_trigger_btn.disabled = not enabled
 
 
-## Greys out the Flip Shape trigger button -- shell calls this on every mode switch/selection
-## change, enabled only in Shape or Face mode with something selected (same predicate as Mirror
-## Shape's set_mirror_shape_enabled -- see editor_shell._mirror_shape_mode_active, shared by both).
+## Greys out both Flip Shape buttons -- shell calls this on every mode switch/selection change,
+## enabled only in Shape or Face mode with something selected (same predicate as Mirror Shape's
+## set_mirror_shape_enabled -- see editor_shell._mirror_shape_mode_active, shared by both).
 func set_flip_shape_enabled(enabled: bool) -> void:
-	if _flip_shape_trigger_btn != null:
-		_flip_shape_trigger_btn.disabled = not enabled
+	if _flip_shape_h_btn != null:
+		_flip_shape_h_btn.disabled = not enabled
+	if _flip_shape_v_btn != null:
+		_flip_shape_v_btn.disabled = not enabled
 
 
 ## Greys out the Copy Curve trigger button -- shell calls this on every mode switch/selection
@@ -236,10 +255,11 @@ func set_decimal_grid_state(on: bool) -> void:
 ## directional actions, each independently rebindable in the Settings dialog -- but when all 4 of a
 ## family share one modifier on the matching arrow key (the shipped default: Shift for Mirror Shape,
 ## Alt for Copy Curve), the trigger button shows a combined "modifier + compass" badge for that
-## instead (see ToolButton.set_dir_mod). Flip Shape's family (F/Ctrl+F) never matches this shape, so
-## it stays badge-less. Same popup-only story for Btn.ADD_DIAMOND/ADD_HEXAGON/ADD_OCTAGON -- they're
-## still real ShortcutActions ids (rebindable, dispatched by editor_shell), just no toolbar button of
-## their own, so the has()-guard below skips them same as it does the trigger buttons.
+## instead (see ToolButton.set_dir_mod). Flip Shape's 2 buttons are real, single-combo buttons like
+## Grid Scale Up/Down -- each just shows its own action's badge directly, no dir_mod needed. Same
+## popup-only story for Btn.ADD_DIAMOND/ADD_HEXAGON/ADD_OCTAGON -- they're still real ShortcutActions
+## ids (rebindable, dispatched by editor_shell), just no toolbar button of their own, so the
+## has()-guard below skips them same as it does the mirror/copy-curve trigger buttons.
 func refresh_keycaps(shortcuts: ShortcutMap) -> void:
 	for btn in BTN_ACTION:
 		if _buttons.has(btn):
@@ -253,6 +273,10 @@ func refresh_keycaps(shortcuts: ShortcutMap) -> void:
 		_grid_scale_down_btn.set_keys(shortcuts.display_strings(ShortcutActions.GRID_SCALE_DOWN))
 	if _make_shape_btn != null:
 		_make_shape_btn.set_keys(shortcuts.display_strings(ShortcutActions.SEL_MAKE_SHAPE))
+	if _flip_shape_h_btn != null:
+		_flip_shape_h_btn.set_keys(shortcuts.display_strings(ShortcutActions.FLIP_SHAPE_HORIZONTAL))
+	if _flip_shape_v_btn != null:
+		_flip_shape_v_btn.set_keys(shortcuts.display_strings(ShortcutActions.FLIP_SHAPE_VERTICAL))
 	if _decimal_grid_btn != null:
 		_decimal_grid_btn.set_keys(shortcuts.display_strings(ShortcutActions.VIEW_TOGGLE_DECIMAL_GRID))
 	if _mirror_shape_trigger_btn != null:
