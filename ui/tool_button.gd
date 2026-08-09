@@ -64,6 +64,16 @@ func set_mirror_dir(dir: int) -> void:
 		_view.queue_redraw()
 
 
+## A trigger button whose popup holds 4 directional actions (Mirror Shape / Copy Curve) shows one
+## combined "modifier + compass" keycap instead of `set_keys`' per-combo badges -- there's no single
+## shortcut to print, just the one modifier every direction in the family shares (e.g. "Alt", since
+## all 4 Copy Curve directions are Alt+arrow). Pass "" to go back to the plain `keys`-driven badges.
+func set_dir_mod(mod: String) -> void:
+	if _view != null:
+		_view.dir_mod = mod
+		_view.queue_redraw()
+
+
 ## Draw-only child: paints the glyph (upper area) + the name (lower area), tinted by the parent's
 ## pressed state. Kept as an inner class so the whole button is one file.
 class _Glyph extends Control:
@@ -72,6 +82,7 @@ class _Glyph extends Control:
 	var keys: PackedStringArray = PackedStringArray()
 	var shape_type: int = -1  ## set on the Add button to morph its glyph to the active ShapeTypes shape
 	var mirror_dir: int = -1  ## set on a MIRROR_SHAPE/MIRROR_CURVE button to pick which arrow it draws
+	var dir_mod: String = ""  ## trigger button's single modifier+compass badge -- see set_dir_mod
 
 	func _draw() -> void:
 		var parent := get_parent() as Button
@@ -446,10 +457,24 @@ class _Glyph extends Control:
 			_draw_keycaps(font)
 
 	## Small shortcut badge(s) stacked in the top-right corner, so each tool's key is visible without
-	## hovering for the tooltip (Paint shows both G and GG).
+	## hovering for the tooltip (Paint shows both G and GG). A directional-family trigger button
+	## (dir_mod set) draws one combined "modifier + compass" badge instead -- there's no single combo
+	## to print, just the modifier every direction shares.
 	func _draw_keycaps(font: Font) -> void:
 		var fs := 9
 		var y := 3.0
+		if not dir_mod.is_empty():
+			var tw := font.get_string_size(dir_mod, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+			var icon_w := 11.0
+			var h := 12.0
+			var w := tw + icon_w + 8.0
+			var x := size.x - w - 3.0
+			draw_rect(Rect2(x, y, w, h), ThemeProvider.COLOR_KEYCAP_BG, true)
+			draw_string(font, Vector2(x + 3.0, y + h - 3.0), dir_mod,
+				HORIZONTAL_ALIGNMENT_LEFT, -1, fs, ThemeProvider.COLOR_KEYCAP_TEXT)
+			var icon_c := Vector2(x + 3.0 + tw + 3.0 + icon_w * 0.5, y + h * 0.5)
+			_draw_mini_compass(icon_c, ThemeProvider.COLOR_KEYCAP_TEXT)
+			return
 		for k in keys:
 			var tw := font.get_string_size(k, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 			var w := tw + 6.0
@@ -459,3 +484,16 @@ class _Glyph extends Control:
 			draw_string(font, Vector2(x + 3.0, y + h - 3.0), k,
 				HORIZONTAL_ALIGNMENT_LEFT, -1, fs, ThemeProvider.COLOR_KEYCAP_TEXT)
 			y += h + 2.0
+
+	## Tiny 4-way compass (N/E/S/W arrows) drawn inside a keycap badge -- same idiom as the
+	## MIRROR_SHAPE_MENU/MIRROR_CURVE_MENU glyphs above, just small enough to sit next to the
+	## modifier text.
+	func _draw_mini_compass(c: Vector2, col: Color) -> void:
+		var r := 4.5
+		for d: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
+			var tip := c + d * r
+			var tail := c + d * 1.0
+			draw_line(tail, tip, col, 1.0)
+			var side := Vector2(-d.y, d.x)
+			draw_line(tip, tip - d * 1.8 + side * 1.3, col, 1.0)
+			draw_line(tip, tip - d * 1.8 - side * 1.3, col, 1.0)

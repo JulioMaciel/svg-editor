@@ -162,19 +162,10 @@ func _ready() -> void:
 	vb.add_child(center_view)
 	_center_view_btn = center_view
 
-	var dup_scale_row := HBoxContainer.new()
-	dup_scale_row.add_theme_constant_override(&"separation", 4)
-	_add(dup_scale_row, Btn.DUP_SCALE, ToolButton.Glyph.DUP_SCALE, "Snap", PackedStringArray(["D"]),
-		"Duplicate & Scale · Snap (D) · duplicates the selection's shape around its own center, rounding each new vertex independently to the grid · scroll to shrink, scroll back past 0 to grow bigger (Alt+scroll for decimal steps), right-click toggles Uniform/Inset scaling, Enter or click the grid to commit, Esc cancels")
-	_add(dup_scale_row, Btn.DUP_SCALE_FREE, ToolButton.Glyph.DUP_SCALE_FREE, "Free", PackedStringArray(["Shift+D"]),
-		"Duplicate & Scale · Free (Shift+D) · same gesture as Snap, but rounds the whole shape as one unit around its center instead of each vertex independently -- keeps proportions/symmetry closer to the exact scaled shape · scroll to shrink, scroll back past 0 to grow bigger (Alt+scroll for decimal steps), right-click toggles Uniform/Inset scaling, Enter or click the grid to commit, Esc cancels")
-	# Half-width, expand-fill siblings so the pair splits one row instead of stacking -- setup()
-	# otherwise gives every ToolButton a hard 96px-wide minimum.
-	for b in [_buttons[Btn.DUP_SCALE], _buttons[Btn.DUP_SCALE_FREE]]:
-		var tb := b as ToolButton
-		tb.custom_minimum_size.x = ToolButton.BTN_SIZE.x * 0.5 - 2.0
-		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	vb.add_child(dup_scale_row)
+	_add(vb, Btn.DUP_SCALE, ToolButton.Glyph.DUP_SCALE, "Dup Snap", PackedStringArray(),
+		"Duplicate & Scale · Snap · mouse-only, no default key · duplicates the selection's shape around its own center, rounding each new vertex independently to the grid · scroll to shrink, scroll back past 0 to grow bigger (Alt+scroll for decimal steps), right-click toggles Uniform/Inset scaling, Enter or click the grid to commit, Esc cancels")
+	_add(vb, Btn.DUP_SCALE_FREE, ToolButton.Glyph.DUP_SCALE_FREE, "Dup Free", PackedStringArray(),
+		"Duplicate & Scale · Free · mouse-only, no default key · same gesture as Snap, but rounds the whole shape as one unit around its center instead of each vertex independently -- keeps proportions/symmetry closer to the exact scaled shape · scroll to shrink, scroll back past 0 to grow bigger (Alt+scroll for decimal steps), right-click toggles Uniform/Inset scaling, Enter or click the grid to commit, Esc cancels")
 
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -241,11 +232,14 @@ func set_decimal_grid_state(on: bool) -> void:
 
 
 ## Repaint each tool button's shortcut keycaps from the live bindings (after a rebind). The Mirror
-## Shape/Copy Curve trigger buttons have no keycap of their own -- each opens a popup of 4 directional
-## actions, each with its own independently rebindable shortcut shown in the Settings dialog instead.
-## Same story for Btn.ADD_DIAMOND/ADD_HEXAGON/ADD_OCTAGON (popup-only, no grid slot) -- they're still
-## real ShortcutActions ids (rebindable, dispatched by editor_shell), just no toolbar button of their
-## own, so the has()-guard below skips them same as it does the two trigger buttons.
+## Shape/Copy Curve trigger buttons have no single combo of their own -- each opens a popup of 4
+## directional actions, each independently rebindable in the Settings dialog -- but when all 4 of a
+## family share one modifier on the matching arrow key (the shipped default: Shift for Mirror Shape,
+## Alt for Copy Curve), the trigger button shows a combined "modifier + compass" badge for that
+## instead (see ToolButton.set_dir_mod). Flip Shape's family (F/Ctrl+F) never matches this shape, so
+## it stays badge-less. Same popup-only story for Btn.ADD_DIAMOND/ADD_HEXAGON/ADD_OCTAGON -- they're
+## still real ShortcutActions ids (rebindable, dispatched by editor_shell), just no toolbar button of
+## their own, so the has()-guard below skips them same as it does the trigger buttons.
 func refresh_keycaps(shortcuts: ShortcutMap) -> void:
 	for btn in BTN_ACTION:
 		if _buttons.has(btn):
@@ -261,6 +255,54 @@ func refresh_keycaps(shortcuts: ShortcutMap) -> void:
 		_make_shape_btn.set_keys(shortcuts.display_strings(ShortcutActions.SEL_MAKE_SHAPE))
 	if _decimal_grid_btn != null:
 		_decimal_grid_btn.set_keys(shortcuts.display_strings(ShortcutActions.VIEW_TOGGLE_DECIMAL_GRID))
+	if _mirror_shape_trigger_btn != null:
+		_mirror_shape_trigger_btn.set_dir_mod(_dir_family_modifier(shortcuts,
+			ShortcutActions.MIRROR_SHAPE_LEFT_TO_RIGHT, ShortcutActions.MIRROR_SHAPE_RIGHT_TO_LEFT,
+			ShortcutActions.MIRROR_SHAPE_TOP_TO_BOTTOM, ShortcutActions.MIRROR_SHAPE_BOTTOM_TO_TOP))
+	if _mirror_curve_trigger_btn != null:
+		_mirror_curve_trigger_btn.set_dir_mod(_dir_family_modifier(shortcuts,
+			ShortcutActions.MIRROR_CURVE_LEFT_TO_RIGHT, ShortcutActions.MIRROR_CURVE_RIGHT_TO_LEFT,
+			ShortcutActions.MIRROR_CURVE_TOP_TO_BOTTOM, ShortcutActions.MIRROR_CURVE_BOTTOM_TO_TOP))
+
+
+## Returns the shared modifier label ("Alt", "Ctrl+Shift", ...) if all 4 directional actions of a
+## family are bound to exactly one combo each, on the arrow key matching their own direction
+## (left_to_right -> Right, right_to_left -> Left, top_to_bottom -> Down, bottom_to_top -> Up), with
+## the exact same non-empty modifier mask -- "" if any of that doesn't hold (unbound, rebound off the
+## matching arrow, mismatched modifiers across the 4, or no modifier at all).
+func _dir_family_modifier(shortcuts: ShortcutMap, left_to_right: StringName, right_to_left: StringName,
+		top_to_bottom: StringName, bottom_to_top: StringName) -> String:
+	var expected_key: Dictionary[StringName, int] = {
+		left_to_right: KEY_RIGHT,
+		right_to_left: KEY_LEFT,
+		top_to_bottom: KEY_DOWN,
+		bottom_to_top: KEY_UP,
+	}
+	var mod := -1
+	for action: StringName in expected_key:
+		var combos := shortcuts.combos_for(action)
+		if combos.size() != 1:
+			return ""
+		var combo: int = combos[0]
+		if combo & KEY_CODE_MASK != expected_key[action]:
+			return ""
+		var m: int = combo & KEY_MODIFIER_MASK
+		if m == 0:
+			return ""
+		if mod == -1:
+			mod = m
+		elif mod != m:
+			return ""
+	var parts := PackedStringArray()
+	if mod & KEY_MASK_CTRL:
+		parts.append("Ctrl")
+	if mod & KEY_MASK_ALT:
+		parts.append("Alt")
+	if mod & KEY_MASK_SHIFT:
+		parts.append("Shift")
+	if mod & KEY_MASK_META:
+		parts.append("Cmd")
+	return "+".join(parts)
 
 
 func _add(vb: Node, btn: int, glyph: int, label: String, keys: PackedStringArray, tip: String) -> void:
