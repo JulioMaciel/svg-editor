@@ -1490,8 +1490,10 @@ func _face_in_selection(f: FaceData, fid: int) -> bool:
 
 
 ## Bezier handle(s) for the edge set by `set_curve_handles` (-1: nothing to draw): a guide line
-## from each anchor to its handle, plus a dot at the handle. CUBIC draws both (a→cp1, b→cp2);
-## STRAIGHT/QUAD draw one from the chord midpoint (their single shared handle/grab point).
+## from each handle's own anchor (chord-midpoint, or `a`/`b` for CUBIC's two slots) to the handle,
+## plus a dot at the handle -- one pair per entry in `EdgeData.handle_points()`, so this scales to
+## however many extra "force" handles (see CLAUDE.md "Multi-handle curved edges") the edge has, not
+## just the primary 1 (QUAD)/2 (CUBIC). Extra handles draw in a distinct color from the primary.
 func _draw_curve_handles() -> void:
 	if not _pref_curve_handles:
 		return
@@ -1502,16 +1504,14 @@ func _draw_curve_handles() -> void:
 		return
 	var pa := Vector2(_doc.vertices.get_pos(e.a))
 	var pb := Vector2(_doc.vertices.get_pos(e.b))
-	var a_screen := _world_screen(pa)
-	var b_screen := _world_screen(pb)
 	var pts := e.handle_points(pa, pb)
-	if e.curve == EdgeData.CurveKind.CUBIC:
-		draw_line(a_screen, _world_screen(pts[0]), ThemeProvider.COLOR_CURVE_HANDLE_LINE, 1.0)
-		draw_line(b_screen, _world_screen(pts[1]), ThemeProvider.COLOR_CURVE_HANDLE_LINE, 1.0)
-	else:
-		draw_line((a_screen + b_screen) * 0.5, _world_screen(pts[0]), ThemeProvider.COLOR_CURVE_HANDLE_LINE, 1.0)
-	for p in pts:
-		draw_circle(_world_screen(p), 4.0, ThemeProvider.COLOR_CURVE_HANDLE)
+	var anchors := e.handle_anchors(pa, pb)
+	for i in pts.size():
+		var extra := e.handle_is_extra(i)
+		var line_color := ThemeProvider.COLOR_CURVE_HANDLE_LINE_EXTRA if extra else ThemeProvider.COLOR_CURVE_HANDLE_LINE
+		var dot_color := ThemeProvider.COLOR_CURVE_HANDLE_EXTRA if extra else ThemeProvider.COLOR_CURVE_HANDLE
+		draw_line(_world_screen(anchors[i]), _world_screen(pts[i]), line_color, 1.0)
+		draw_circle(_world_screen(pts[i]), 4.0, dot_color)
 
 
 ## Gradient axis handle(s) for the face set by `set_gradient_handles` (-1: nothing to draw): a

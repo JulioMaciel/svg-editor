@@ -7,7 +7,10 @@ extends RefCounted
 
 signal changed
 
-const FORMAT_VERSION := 36  # 36: LayerData gained `parent_id` -- sub-layers (Layers panel, one level
+const FORMAT_VERSION := 37  # 37: EdgeData gained `extra_cp1`/`extra_cp2` -- optional extra "force"
+# handles blended (arithmetic mean) with the existing cp1/cp2 slot, see CLAUDE.md "Multi-handle
+# curved edges". An old file has neither key on any edge, falling back to no extras/today's exact
+# single-handle behavior, no migration needed. 36: LayerData gained `parent_id` -- sub-layers (Layers panel, one level
 # of nesting only, see LayerStore.add_sub_layer). An old file has no "parent_id" key on any layer,
 # falling back to -1/top-level, no migration needed. 35: Preview dock feature removed outright -- `preview_states` no longer
 # exists on this document (see CLAUDE.md's removal note); an old file's "preview_states"/

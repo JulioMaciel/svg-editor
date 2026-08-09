@@ -10,6 +10,14 @@ extends RefCounted
 ## - QUAD: `cp1` is an offset from the chord midpoint `(pa + pb) / 2`. `cp2` is unused.
 ## - CUBIC: `cp1` is an offset from endpoint `a`, `cp2` is an offset from endpoint `b`
 ##   (each handle "belongs" to the node it's nearest, Inkscape-style).
+##
+## Each of `cp1`/`cp2` is a "slot" that can additionally carry any number of `extra_cp1`/
+## `extra_cp2` offsets (optional, empty by default) -- extra "force" handles for the same slot.
+## The curve is still an ordinary QUAD/CUBIC bezier: the point actually fed into the bezier math for
+## a slot is the arithmetic mean of its primary offset + its extras (`effective_cp1`/`effective_cp2`),
+## which is mathematically identical to averaging what each handle would draw alone (a bezier is
+## linear in its control point). `handle_points()` still exposes every individual handle
+## (primary + extras) for picking/dragging/drawing -- only the blended point feeds the curve.
 
 enum CurveKind { STRAIGHT, QUAD, CUBIC }
 
@@ -30,6 +38,8 @@ var line_gap: float = 0.0  # parallel-line gap (px)
 var curve: int = CurveKind.STRAIGHT
 var cp1: Vector2 = Vector2.ZERO
 var cp2: Vector2 = Vector2.ZERO
+var extra_cp1: Array[Vector2] = []  # optional extra "force" handles blended with cp1, see class doc
+var extra_cp2: Array[Vector2] = []  # ditto for cp2 (CUBIC only)
 var hidden: bool = false  # Layers panel shape-row eye toggle -- editor-only (canvas draw + picking), still exports/bakes
 var outline_hidden: bool = false  # Layers panel shape-row outline toggle -- editor-only canvas DRAW hide of just this edge's stroke (picking untouched, fill/shape stays visible), still exports/bakes
 var name: String = ""  # Layers panel shape-row custom name (standalone-line shapes only); "" falls back to "Shape N"
@@ -105,6 +115,10 @@ func to_json() -> Dictionary:
 		d["curve"] = curve
 		d["cp1"] = [cp1.x, cp1.y]
 		d["cp2"] = [cp2.x, cp2.y]
+		if not extra_cp1.is_empty():
+			d["extra_cp1"] = extra_cp1.map(func(v: Vector2) -> Array: return [v.x, v.y])
+		if not extra_cp2.is_empty():
+			d["extra_cp2"] = extra_cp2.map(func(v: Vector2) -> Array: return [v.x, v.y])
 	if hidden:
 		d["hidden"] = true
 	if outline_hidden:
@@ -137,6 +151,10 @@ static func from_json(d: Dictionary) -> EdgeData:
 	var cp2_arr: Array = d.get("cp2", [0.0, 0.0])
 	e.cp1 = Vector2(float(cp1_arr[0]), float(cp1_arr[1]))
 	e.cp2 = Vector2(float(cp2_arr[0]), float(cp2_arr[1]))
+	for pair: Array in d.get("extra_cp1", []) as Array:
+		e.extra_cp1.append(Vector2(float(pair[0]), float(pair[1])))
+	for pair: Array in d.get("extra_cp2", []) as Array:
+		e.extra_cp2.append(Vector2(float(pair[0]), float(pair[1])))
 	e.hidden = bool(d.get("hidden", false))
 	e.outline_hidden = bool(d.get("outline_hidden", false))
 	e.name = String(d.get("name", ""))
@@ -145,37 +163,157 @@ static func from_json(d: Dictionary) -> EdgeData:
 
 
 ## Absolute control points for the curve given endpoint cell positions `pa`/`pb` (empty for
-## STRAIGHT, 1 point for QUAD, 2 for CUBIC).
+## STRAIGHT, 1 point for QUAD, 2 for CUBIC) -- each already blended with that slot's extra handles
+## (see `effective_cp1`/`effective_cp2`), the one place every curve-math method (`sample`,
+## `svg_tail`, `oriented_svg_tail`, `subdivide`) reads control points from, so extras apply
+## everywhere for free.
 func abs_controls(pa: Vector2, pb: Vector2) -> PackedVector2Array:
 	match curve:
 		CurveKind.QUAD:
-			return PackedVector2Array([(pa + pb) * 0.5 + cp1])
+			return PackedVector2Array([(pa + pb) * 0.5 + effective_cp1()])
 		CurveKind.CUBIC:
-			return PackedVector2Array([pa + cp1, pb + cp2])
+			return PackedVector2Array([pa + effective_cp1(), pb + effective_cp2()])
 	return PackedVector2Array()
 
 
-## Grabbable handle position(s) for UI (picking + drawing) — unlike `abs_controls`, never empty:
-## a STRAIGHT edge's one "handle" is its chord midpoint (`cp1` is zero there), so hovering any
-## edge in Edge mode always has a point to grab to start bending it. CUBIC still returns 2 points.
+## The blended (arithmetic-mean) point actually fed into the bezier for the `cp1`/`cp2` slot --
+## just the primary offset when there are no extras.
+func effective_cp1() -> Vector2:
+	return _effective(cp1, extra_cp1)
+
+
+func effective_cp2() -> Vector2:
+	return _effective(cp2, extra_cp2)
+
+
+static func _effective(primary: Vector2, extras: Array[Vector2]) -> Vector2:
+	if extras.is_empty():
+		return primary
+	var total := primary
+	for e in extras:
+		total += e
+	return total / float(1 + extras.size())
+
+
+## Every individual grabbable handle's absolute position (primary + extras, per slot), for UI
+## (picking + drawing) -- unlike `abs_controls`, never empty and never blended: each entry is one
+## draggable point, in the order `_handle_layout()` describes. A STRAIGHT edge's one "handle" is
+## its chord midpoint (`cp1` is zero there), so there's always a point to grab to start bending it.
 func handle_points(pa: Vector2, pb: Vector2) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	for h: Dictionary in _handle_layout():
+		pts.append(_handle_anchor(int(h.slot), pa, pb) + _handle_offset(h))
+	return pts
+
+
+## Ordered list of `{slot, is_extra, extra_idx}` describing each entry `handle_points()` returns.
+## `slot` 0 is `cp1`'s chord-midpoint/`a`-anchored handle family; `slot` 1 (CUBIC only) is `cp2`'s
+## `b`-anchored family.
+func _handle_layout() -> Array[Dictionary]:
+	var layout: Array[Dictionary] = [{"slot": 0, "is_extra": false, "extra_idx": -1}]
+	for i in extra_cp1.size():
+		layout.append({"slot": 0, "is_extra": true, "extra_idx": i})
 	if curve == CurveKind.CUBIC:
-		return abs_controls(pa, pb)
-	return PackedVector2Array([(pa + pb) * 0.5 + cp1])
+		layout.append({"slot": 1, "is_extra": false, "extra_idx": -1})
+		for i in extra_cp2.size():
+			layout.append({"slot": 1, "is_extra": true, "extra_idx": i})
+	return layout
 
 
-## Sets control point `idx` (0 or 1) from an absolute world position, converting back to the
-## stored offset. Promotes a STRAIGHT edge to QUAD (idx 0) or CUBIC (idx 1) on first use.
+func _handle_anchor(slot: int, pa: Vector2, pb: Vector2) -> Vector2:
+	if curve == CurveKind.CUBIC:
+		return pa if slot == 0 else pb
+	return (pa + pb) * 0.5
+
+
+func _handle_offset(h: Dictionary) -> Vector2:
+	if h.is_extra:
+		var extras: Array[Vector2] = extra_cp1 if h.slot == 0 else extra_cp2
+		return extras[int(h.extra_idx)]
+	return cp1 if h.slot == 0 else cp2
+
+
+## The anchor point (chord-midpoint or `pa`/`pb`) each entry in `handle_points()` draws its guide
+## line from, same order/size.
+func handle_anchors(pa: Vector2, pb: Vector2) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	for h: Dictionary in _handle_layout():
+		pts.append(_handle_anchor(int(h.slot), pa, pb))
+	return pts
+
+
+## Sets the handle at flat index `idx` (as `handle_points()` ordered them) from an absolute world
+## position, converting back to the stored offset. Promotes a STRAIGHT edge to QUAD when the
+## primary (slot 0) handle is set, or to CUBIC when a slot-1 handle is set -- same promotion rule
+## as before, extended to also address extra handles.
 func set_control_from_world(pa: Vector2, pb: Vector2, idx: int, world: Vector2) -> void:
-	if idx == 1:
+	# `idx == 1` on a not-yet-CUBIC edge with no extra_cp1 handles is the legacy "jump straight to
+	# CUBIC" promotion shortcut -- `_handle_layout()` wouldn't even expose a slot-1 entry yet in
+	# that state (CUBIC's cp2 slot only appears once `curve` already IS CUBIC), so this has to be
+	# resolved before consulting it. Once an extra_cp1 handle exists, idx 1 legitimately addresses
+	# that extra instead (real callers only ever pass an idx `handle_points()` itself produced), so
+	# the shortcut backs off and falls through to the generic layout-based path below.
+	if idx == 1 and curve != CurveKind.CUBIC and extra_cp1.is_empty():
 		curve = CurveKind.CUBIC
 		cp2 = world - pb
 		return
-	if curve == CurveKind.CUBIC:
-		cp1 = world - pa
-	else:
+	var layout := _handle_layout()
+	if idx < 0 or idx >= layout.size():
+		return
+	var h: Dictionary = layout[idx]
+	var slot: int = int(h.slot)
+	if slot == 1:
+		curve = CurveKind.CUBIC
+	elif curve == CurveKind.STRAIGHT:
 		curve = CurveKind.QUAD
-		cp1 = world - (pa + pb) * 0.5
+	var offset: Vector2 = world - _handle_anchor(slot, pa, pb)
+	if h.is_extra:
+		if slot == 0:
+			extra_cp1[int(h.extra_idx)] = offset
+		else:
+			extra_cp2[int(h.extra_idx)] = offset
+	elif slot == 0:
+		cp1 = offset
+	else:
+		cp2 = offset
+
+
+## Adds a new extra handle to `slot` (0, or 1 for CUBIC's `cp2` side) starting at absolute position
+## `world`; returns its flat handle index (as `handle_points()`/`set_control_from_world()` see it),
+## or -1 on a STRAIGHT edge (bend it into QUAD/CUBIC via the primary handle first -- extras are an
+## addition to an existing curve, not a way to create one).
+func add_extra_handle(slot: int, pa: Vector2, pb: Vector2, world: Vector2) -> int:
+	if curve == CurveKind.STRAIGHT or (slot == 1 and curve != CurveKind.CUBIC):
+		return -1
+	var offset: Vector2 = world - _handle_anchor(slot, pa, pb)
+	if slot == 1:
+		extra_cp2.append(offset)
+		return 1 + extra_cp1.size() + extra_cp2.size()
+	extra_cp1.append(offset)
+	return extra_cp1.size()
+
+
+## Whether flat handle index `idx` (as `handle_points()` ordered them) addresses an extra handle
+## rather than a primary one.
+func handle_is_extra(idx: int) -> bool:
+	var layout := _handle_layout()
+	if idx < 0 or idx >= layout.size():
+		return false
+	return bool(layout[idx].is_extra)
+
+
+## Removes the extra handle at flat index `idx` (a no-op if `idx` addresses the primary handle).
+func remove_extra_handle(idx: int) -> void:
+	var layout := _handle_layout()
+	if idx < 0 or idx >= layout.size():
+		return
+	var h: Dictionary = layout[idx]
+	if not h.is_extra:
+		return
+	if h.slot == 0:
+		extra_cp1.remove_at(int(h.extra_idx))
+	else:
+		extra_cp2.remove_at(int(h.extra_idx))
 
 
 ## Polyline (including both endpoints) approximating the curve in `steps` segments. STRAIGHT

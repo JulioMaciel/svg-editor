@@ -61,6 +61,24 @@ func test_curved_edge_emitted_as_path() -> void:
 	assert_false(svg.contains("<line"))
 
 
+## Multi-handle curved edges (see CLAUDE.md "Multi-handle curved edges") still export as exactly
+## one Q command, using the blended (averaged) control point -- no new SVG syntax needed. A QUAD
+## edge with a primary cp1=(0,2) and one extra_cp1=(0,0) averages to (0,1), same as the plain
+## single-handle edge above.
+func test_multi_handle_curved_edge_exports_same_path_as_equivalent_single_handle() -> void:
+	var doc := _square_doc()
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(2, 0))
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 2)
+	var e := doc.edges.get_edge(eid)
+	e.curve = EdgeData.CurveKind.QUAD
+	e.cp1 = Vector2(0, 2)
+	e.extra_cp1.append(Vector2(0, 0))  # averages with cp1 to (0,1), same bow as the plain-QUAD test
+	var svg := SvgExporter.to_svg(doc)
+	assert_contains(svg, '<path d="M 0,0 Q 10,10 20,0"')
+	assert_eq(svg.count("Q "), 1)  # still a single bezier command, no flattening/chaining
+
+
 func test_sketchy_edge_emits_multi_subpath_path_not_line() -> void:
 	var doc := _square_doc()
 	var v1 := doc.vertices.add(Vector2i(0, 0))

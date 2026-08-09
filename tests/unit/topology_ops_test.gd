@@ -1743,6 +1743,30 @@ func test_mirror_edge_curves_left_to_right_copies_curve_same_orientation() -> vo
 	assert_eq(l.cp1, Vector2(1, 3))
 
 
+## Same 2 edges as the LEFT_TO_RIGHT test above, but the curve starts on R and RIGHT_TO_LEFT is
+## used -- R is keep-side/donor, L is replace-side/target (opposite of the LEFT_TO_RIGHT case).
+func test_mirror_edge_curves_right_to_left_copies_curve_same_orientation() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 0))
+	var v3 := doc.vertices.add(Vector2i(10, 0))  # mirror of v1 across x=5
+	var v4 := doc.vertices.add(Vector2i(6, 0))   # mirror of v2 across x=5
+	var l_edge := doc.edges.add(v1, v2, layer, Color.BLACK, 1)
+	var r_edge := doc.edges.add(v3, v4, layer, Color.BLACK, 1)
+	var r := doc.edges.get_edge(r_edge)
+	r.curve = EdgeData.CurveKind.QUAD
+	r.cp1 = Vector2(-1, 3)
+	var touched := TopologyOps.mirror_edge_curves(doc, [l_edge, r_edge], TopologyOps.MirrorShapeDir.RIGHT_TO_LEFT)
+	assert_eq(touched, [l_edge])
+	var l := doc.edges.get_edge(l_edge)
+	assert_eq(l.curve, EdgeData.CurveKind.QUAD)
+	assert_eq(l.cp1, Vector2(1, 3))
+	# the source edge itself is never touched
+	assert_eq(r.curve, EdgeData.CurveKind.QUAD)
+	assert_eq(r.cp1, Vector2(-1, 3))
+
+
 ## Same setup, but the mirrored (replace-side) edge is stored with its a/b reversed relative to
 ## the source's mirror image -- cp1 (near a) and cp2 (near b) must swap ends, not just negate.
 func test_mirror_edge_curves_swaps_cp_when_partner_reversed() -> void:
@@ -1764,6 +1788,53 @@ func test_mirror_edge_curves_swaps_cp_when_partner_reversed() -> void:
 	# r.a is mirror(v2) -- gets l's cp2 (mirrored), not cp1
 	assert_eq(r.cp1, Vector2(-2, -1))
 	assert_eq(r.cp2, Vector2(-1, 3))
+
+
+## Extra "force" handles (see CLAUDE.md "Multi-handle curved edges") mirror the same way the
+## primary cp1/cp2 does, including the CUBIC slot-swap when the partner edge's a/b run reversed.
+func test_mirror_edge_curves_mirrors_extra_handles_and_swaps_slots_when_reversed() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 0))
+	var v3 := doc.vertices.add(Vector2i(10, 0))  # mirror of v1
+	var v4 := doc.vertices.add(Vector2i(6, 0))   # mirror of v2
+	var l_edge := doc.edges.add(v1, v2, layer, Color.BLACK, 1)
+	var r_edge := doc.edges.add(v4, v3, layer, Color.BLACK, 1)  # reversed: a=mirror(v2), b=mirror(v1)
+	var l := doc.edges.get_edge(l_edge)
+	l.curve = EdgeData.CurveKind.CUBIC
+	l.cp1 = Vector2(1, 3)
+	l.cp2 = Vector2(2, -1)
+	l.extra_cp1.append(Vector2(1, 1))
+	l.extra_cp2.append(Vector2(2, 2))
+	TopologyOps.mirror_edge_curves(doc, [l_edge, r_edge], TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT)
+	var r := doc.edges.get_edge(r_edge)
+	# r.a is mirror(v2) -- slots swap: r's extra_cp1 gets l's mirrored extra_cp2, and vice versa
+	assert_eq(r.extra_cp1, [Vector2(-2, 2)])
+	assert_eq(r.extra_cp2, [Vector2(-1, 1)])
+
+
+## Regression: a QUAD edge's lone `cp1` is a chord-midpoint offset, not "near a" -- the CUBIC-only
+## swap must not apply to it. A real polygon's opposite boundary edges are normally stored in
+## reversed a/b order (the loop runs one side top-to-bottom, the other bottom-to-top), so this
+## reversed case is the COMMON one in practice, not a rare one -- before the fix this silently
+## zeroed the copied bow (shoved into the unused cp2), reading as "the curve got removed".
+func test_mirror_edge_curves_quad_reversed_orientation_does_not_lose_the_bow() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 0))
+	var v3 := doc.vertices.add(Vector2i(10, 0))  # mirror of v1
+	var v4 := doc.vertices.add(Vector2i(6, 0))   # mirror of v2
+	var l_edge := doc.edges.add(v1, v2, layer, Color.BLACK, 1)
+	var r_edge := doc.edges.add(v4, v3, layer, Color.BLACK, 1)  # reversed: a=mirror(v2), b=mirror(v1)
+	var l := doc.edges.get_edge(l_edge)
+	l.curve = EdgeData.CurveKind.QUAD
+	l.cp1 = Vector2(1, 3)
+	TopologyOps.mirror_edge_curves(doc, [l_edge, r_edge], TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT)
+	var r := doc.edges.get_edge(r_edge)
+	assert_eq(r.curve, EdgeData.CurveKind.QUAD)
+	assert_eq(r.cp1, Vector2(-1, 3))
 
 
 ## A keep-side edge whose reflected position has no vertex at all (no mirrored geometry exists)

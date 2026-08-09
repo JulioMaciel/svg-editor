@@ -262,3 +262,20 @@ func test_nearest_curve_handle_cubic_returns_both_endpoint_anchored_handles() ->
 	assert_eq(hit0["handle_idx"], 0)
 	var hit1 := Picker.nearest_curve_handle(doc, Vector2(168, -48), Vector2.ZERO, 1.0, 24.0, 9.0, [e])
 	assert_eq(hit1["handle_idx"], 1)
+
+
+## Regression: nearest_curve_handle is index-generic (just loops handle_points()), so it must keep
+## working unchanged once an edge carries extra "force" handles (see CLAUDE.md "Multi-handle curved
+## edges") beyond the usual 1 (QUAD)/2 (CUBIC) -- here 3 total on a QUAD's single slot.
+func test_nearest_curve_handle_finds_extra_handle_among_three() -> void:
+	var doc := AssetDocument.new()
+	var a := doc.vertices.add(Vector2i(0, 0))
+	var b := doc.vertices.add(Vector2i(8, 0))
+	var e := doc.edges.add(a, b, doc.layers.order()[0], Color.WHITE, 1)
+	var edge := doc.edges.get_edge(e)
+	edge.curve = EdgeData.CurveKind.QUAD
+	edge.cp1 = Vector2(0, 2)              # abs = (4,2) -> screen (96,48)
+	edge.extra_cp1.append(Vector2(0, 5))  # abs = (4,5) -> screen (96,120)
+	var hit := Picker.nearest_curve_handle(doc, Vector2(96, 120), Vector2.ZERO, 1.0, 24.0, 9.0, [e])
+	assert_eq(hit["edge_id"], e)
+	assert_eq(hit["handle_idx"], 1)

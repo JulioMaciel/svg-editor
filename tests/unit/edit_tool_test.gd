@@ -584,6 +584,108 @@ func test_curve_mode_can_drag_cubics_second_handle_independently() -> void:
 	assert_eq(e.cp1, Vector2.ZERO)  # the other handle (anchored at `a`) is untouched
 
 
+## Multi-handle curved edges (see CLAUDE.md "Multi-handle curved edges"): Ctrl+click on an
+## already-bowed edge's body adds a new extra handle at the click point and immediately makes it
+## draggable, one undo. `EditTool._try_add_extra_handle` takes the Ctrl state as an explicit param
+## (read from the live `Input` singleton only at the real `on_pressed` call site) specifically so
+## this is deterministically testable without faking global keyboard state.
+func test_try_add_extra_handle_adds_at_click_point_one_undo() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	var canvas: CanvasView = s["canvas"]
+	var ctx: ToolContext = s["ctx"]
+	edit.set_mode(EditTool.Mode.CURVE)
+	var v1 := doc.vertices.add(Vector2i(4, 4))
+	var v2 := doc.vertices.add(Vector2i(12, 4))
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 2)
+	var e := doc.edges.get_edge(eid)
+	e.curve = EdgeData.CurveKind.QUAD
+	e.cp1 = Vector2(0, -3)
+	sel.select_only(SelectionModel.Kind.EDGE, eid)
+	var mid := Vector2i(8, 4)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(mid))
+	edit.on_hover(mid)  # sets the curve-handle overlay's scope edge (lone-selection fallback)
+	var add_pt := Vector2i(6, 3)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(add_pt))
+	assert_true(edit._try_add_extra_handle(true))
+	assert_size(e.extra_cp1, 1)
+	assert_eq(e.extra_cp1[0], Vector2(add_pt) - Vector2(8, 4))  # offset from the chord midpoint
+	edit.on_released(add_pt)  # closes the one undo step the add opened
+	var snap := ctx.history.undo(doc.snapshot())
+	doc.from_json(snap)
+	assert_empty(doc.edges.get_edge(eid).extra_cp1)  # one undo reverts the add
+
+
+func test_try_add_extra_handle_noop_without_ctrl_held() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	var canvas: CanvasView = s["canvas"]
+	edit.set_mode(EditTool.Mode.CURVE)
+	var v1 := doc.vertices.add(Vector2i(4, 4))
+	var v2 := doc.vertices.add(Vector2i(12, 4))
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 2)
+	var e := doc.edges.get_edge(eid)
+	e.curve = EdgeData.CurveKind.QUAD
+	e.cp1 = Vector2(0, -3)
+	sel.select_only(SelectionModel.Kind.EDGE, eid)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(8, 4)))
+	edit.on_hover(Vector2i(8, 4))
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(6, 3)))
+	assert_false(edit._try_add_extra_handle(false))
+	assert_empty(e.extra_cp1)
+
+
+func test_try_add_extra_handle_noop_on_straight_edge() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	var canvas: CanvasView = s["canvas"]
+	edit.set_mode(EditTool.Mode.CURVE)
+	var v1 := doc.vertices.add(Vector2i(4, 4))
+	var v2 := doc.vertices.add(Vector2i(12, 4))
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 2)
+	sel.select_only(SelectionModel.Kind.EDGE, eid)
+	var mid := Vector2i(8, 4)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(mid))
+	edit.on_hover(mid)
+	assert_false(edit._try_add_extra_handle(true))  # STRAIGHT edge: no curve to add extra force to
+	var e := doc.edges.get_edge(eid)
+	assert_empty(e.extra_cp1)
+	assert_eq(e.curve, EdgeData.CurveKind.STRAIGHT)
+
+
+## Right-click on an extra handle removes just that handle, leaving the curve's primary bow intact
+## -- unlike a right-click anywhere else in Curve mode, which straightens the whole edge.
+func test_right_click_extra_handle_removes_just_it() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	var canvas: CanvasView = s["canvas"]
+	edit.set_mode(EditTool.Mode.CURVE)
+	var v1 := doc.vertices.add(Vector2i(4, 4))
+	var v2 := doc.vertices.add(Vector2i(12, 4))
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 2)
+	var e := doc.edges.get_edge(eid)
+	e.curve = EdgeData.CurveKind.QUAD
+	e.cp1 = Vector2(0, -3)
+	var add_pt := Vector2(6, 3)
+	e.add_extra_handle(0, Vector2(4, 4), Vector2(12, 4), add_pt)
+	assert_size(e.extra_cp1, 1)
+	sel.select_only(SelectionModel.Kind.EDGE, eid)  # lone-selected-edge fallback for the handle overlay
+	canvas.set_cursor_for_test(_screen_for(add_pt))
+	edit.on_hover(Vector2i(6, 3))  # sets the curve-handle overlay's scope edge (cursor exactly on the extra handle)
+	edit.on_secondary(Vector2i.ZERO)
+	assert_empty(e.extra_cp1)
+	assert_eq(e.curve, EdgeData.CurveKind.QUAD)  # whole-curve straighten did NOT fire
+	assert_eq(e.cp1, Vector2(0, -3))
+
+
 func test_curve_mode_right_click_straightens_bowed_edge() -> void:
 	var s := _setup()
 	var edit: EditTool = s["edit"]

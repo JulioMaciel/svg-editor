@@ -266,3 +266,187 @@ func test_oriented_svg_tail_cubic_from_b_swaps_handle_order() -> void:
 	var pa := Vector2(0, 0)
 	var pb := Vector2(2, 0)
 	assert_eq(e.oriented_svg_tail(2, pa, pb, 1.0), "C 2,-1 0,1 0,0")
+
+
+## --- Multi-handle extras -------------------------------------------------------------------
+
+
+func test_effective_cp_is_primary_when_no_extras() -> void:
+	var e := EdgeData.new()
+	e.cp1 = Vector2(1, 2)
+	e.cp2 = Vector2(3, 4)
+	assert_eq(e.effective_cp1(), Vector2(1, 2))
+	assert_eq(e.effective_cp2(), Vector2(3, 4))
+
+
+func test_effective_cp_averages_primary_and_extras() -> void:
+	var e := EdgeData.new()
+	e.cp1 = Vector2(0, 0)
+	e.extra_cp1.append(Vector2(3, 0))
+	assert_eq(e.effective_cp1(), Vector2(1.5, 0))
+	e.extra_cp1.append(Vector2(0, 6))
+	assert_eq(e.effective_cp1(), Vector2(1, 2))
+
+
+func test_quad_multi_handle_curve_matches_single_handle_at_average() -> void:
+	var pa := Vector2(0, 0)
+	var pb := Vector2(10, 0)
+	var multi := EdgeData.new()
+	multi.curve = EdgeData.CurveKind.QUAD
+	multi.cp1 = Vector2(0, 8)  # "orange" alone
+	multi.extra_cp1.append(Vector2(0, 2))  # "red" alone (pink handle in the reference image)
+	var solo := EdgeData.new()
+	solo.curve = EdgeData.CurveKind.QUAD
+	solo.cp1 = (Vector2(0, 8) + Vector2(0, 2)) / 2.0  # the "green" averaged curve
+	assert_eq(multi.abs_controls(pa, pb), solo.abs_controls(pa, pb))
+	assert_eq(multi.sample(pa, pb, 16), solo.sample(pa, pb, 16))
+	assert_eq(multi.svg_tail(pa, pb, 10.0), solo.svg_tail(pa, pb, 10.0))
+
+
+func test_cubic_multi_handle_curve_matches_single_handle_at_average() -> void:
+	var pa := Vector2(0, 0)
+	var pb := Vector2(10, 0)
+	var multi := EdgeData.new()
+	multi.curve = EdgeData.CurveKind.CUBIC
+	multi.cp1 = Vector2(2, 6)
+	multi.cp2 = Vector2(-2, -6)
+	multi.extra_cp1.append(Vector2(2, 2))
+	multi.extra_cp2.append(Vector2(-2, 0))
+	var solo := EdgeData.new()
+	solo.curve = EdgeData.CurveKind.CUBIC
+	solo.cp1 = (Vector2(2, 6) + Vector2(2, 2)) / 2.0
+	solo.cp2 = (Vector2(-2, -6) + Vector2(-2, 0)) / 2.0
+	assert_eq(multi.abs_controls(pa, pb), solo.abs_controls(pa, pb))
+	assert_eq(multi.svg_tail(pa, pb, 10.0), solo.svg_tail(pa, pb, 10.0))
+
+
+func test_handle_points_lists_primary_then_extras_per_slot() -> void:
+	var e := EdgeData.new()
+	e.curve = EdgeData.CurveKind.CUBIC
+	e.cp1 = Vector2(0, 1)
+	e.cp2 = Vector2(0, -1)
+	e.extra_cp1.append(Vector2(0, 3))
+	e.extra_cp2.append(Vector2(0, -3))
+	e.extra_cp2.append(Vector2(0, -5))
+	var pa := Vector2(0, 0)
+	var pb := Vector2(10, 0)
+	var pts := e.handle_points(pa, pb)
+	# order: primary cp1, extra_cp1[0], primary cp2, extra_cp2[0], extra_cp2[1]
+	assert_eq(pts.size(), 5)
+	assert_eq(pts[0], Vector2(0, 1))
+	assert_eq(pts[1], Vector2(0, 3))
+	assert_eq(pts[2], Vector2(10, -1))
+	assert_eq(pts[3], Vector2(10, -3))
+	assert_eq(pts[4], Vector2(10, -5))
+	assert_false(e.handle_is_extra(0))
+	assert_true(e.handle_is_extra(1))
+	assert_false(e.handle_is_extra(2))
+	assert_true(e.handle_is_extra(3))
+	assert_true(e.handle_is_extra(4))
+
+
+func test_add_extra_handle_returns_matching_flat_index() -> void:
+	var e := EdgeData.new()
+	e.curve = EdgeData.CurveKind.CUBIC
+	var pa := Vector2(0, 0)
+	var pb := Vector2(10, 0)
+	var idx1 := e.add_extra_handle(0, pa, pb, Vector2(0, 3))
+	assert_eq(idx1, 1)  # right after primary cp1 (index 0)
+	var idx2 := e.add_extra_handle(1, pa, pb, Vector2(10, -3))
+	assert_eq(idx2, 3)  # primary cp1, extra cp1, primary cp2, then this one
+	var pts := e.handle_points(pa, pb)
+	assert_eq(pts[idx1], Vector2(0, 3))
+	assert_eq(pts[idx2], Vector2(10, -3))
+
+
+func test_add_extra_handle_noop_on_straight_edge() -> void:
+	var e := EdgeData.new()
+	var idx := e.add_extra_handle(0, Vector2(0, 0), Vector2(10, 0), Vector2(5, 3))
+	assert_eq(idx, -1)
+	assert_empty(e.extra_cp1)
+
+
+func test_add_extra_handle_slot1_noop_when_not_cubic() -> void:
+	var e := EdgeData.new()
+	e.curve = EdgeData.CurveKind.QUAD
+	var idx := e.add_extra_handle(1, Vector2(0, 0), Vector2(10, 0), Vector2(5, 3))
+	assert_eq(idx, -1)
+	assert_empty(e.extra_cp2)
+
+
+func test_set_control_from_world_writes_extra_handle_offset() -> void:
+	var e := EdgeData.new()
+	e.curve = EdgeData.CurveKind.QUAD
+	e.extra_cp1.append(Vector2.ZERO)
+	e.set_control_from_world(Vector2(0, 0), Vector2(10, 0), 1, Vector2(5, 4))
+	assert_eq(e.extra_cp1[0], Vector2(0, 4))
+
+
+func test_remove_extra_handle_drops_just_that_one() -> void:
+	var e := EdgeData.new()
+	e.curve = EdgeData.CurveKind.QUAD
+	e.cp1 = Vector2(0, 1)
+	e.extra_cp1.append(Vector2(0, 2))
+	e.extra_cp1.append(Vector2(0, 3))
+	e.remove_extra_handle(1)  # first extra
+	assert_eq(e.extra_cp1.size(), 1)
+	assert_eq(e.extra_cp1[0], Vector2(0, 3))
+
+
+func test_remove_extra_handle_noop_on_primary() -> void:
+	var e := EdgeData.new()
+	e.curve = EdgeData.CurveKind.QUAD
+	e.cp1 = Vector2(0, 1)
+	e.extra_cp1.append(Vector2(0, 2))
+	e.remove_extra_handle(0)  # the primary, index 0
+	assert_eq(e.cp1, Vector2(0, 1))
+	assert_eq(e.extra_cp1.size(), 1)
+
+
+func test_extra_handles_omitted_from_json_when_empty() -> void:
+	var e := EdgeData.new()
+	e.curve = EdgeData.CurveKind.QUAD
+	e.cp1 = Vector2(0, 1)
+	var d := e.to_json()
+	assert_false(d.has("extra_cp1"))
+	assert_false(d.has("extra_cp2"))
+
+
+func test_extra_handles_round_trip_through_json() -> void:
+	var e := EdgeData.new()
+	e.curve = EdgeData.CurveKind.CUBIC
+	e.cp1 = Vector2(1, 1)
+	e.cp2 = Vector2(-1, -1)
+	e.extra_cp1.append(Vector2(2, 2))
+	e.extra_cp2.append(Vector2(-2, -2))
+	e.extra_cp2.append(Vector2(-3, -3))
+	var d := e.to_json()
+	var e2 := EdgeData.from_json(d)
+	assert_eq(e2.extra_cp1, e.extra_cp1)
+	assert_eq(e2.extra_cp2, e.extra_cp2)
+
+
+func test_handle_anchors_match_each_handles_own_slot() -> void:
+	var e := EdgeData.new()
+	e.curve = EdgeData.CurveKind.CUBIC
+	e.cp1 = Vector2(0, 1)
+	e.cp2 = Vector2(0, -1)
+	e.extra_cp1.append(Vector2(0, 3))
+	var pa := Vector2(0, 0)
+	var pb := Vector2(10, 0)
+	var anchors := e.handle_anchors(pa, pb)
+	assert_eq(anchors[0], pa)  # primary cp1
+	assert_eq(anchors[1], pa)  # extra cp1, same slot
+	assert_eq(anchors[2], pb)  # primary cp2
+
+
+func test_subdivide_drops_extra_handles_on_both_halves() -> void:
+	# insert_vertex_on_edge always rebuilds fresh EdgeData for each half from subdivide()'s dict,
+	# which only ever carries {curve, cp1, cp2} -- extras are a deliberate, documented simplification.
+	var e := EdgeData.new()
+	e.curve = EdgeData.CurveKind.QUAD
+	e.cp1 = Vector2(0, 6)
+	e.extra_cp1.append(Vector2(0, 2))
+	var result := e.subdivide(Vector2(0, 0), Vector2(10, 0), 0.5)
+	assert_false(result["curve_a"].has("extra_cp1"))
+	assert_false(result["curve_b"].has("extra_cp1"))

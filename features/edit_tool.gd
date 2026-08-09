@@ -106,6 +106,8 @@ func on_pressed(cell: Vector2i, additive: bool) -> void:
 	# (its midpoint). Edge mode has no handle to grab, so a press there always selects/moves.
 	if mode == Mode.CURVE and _try_grab_handle():
 		return
+	if mode == Mode.CURVE and _try_add_extra_handle(Input.is_key_pressed(KEY_CTRL)):
+		return
 	var hit := _pick()
 	var kind: int = hit["kind"]
 	var id: int = hit["id"]
@@ -316,6 +318,8 @@ func on_secondary(cell: Vector2i) -> void:
 			ctx.end_change()
 			DebugLog.line("[edit] insert on e%d -> v%d" % [hit["id"], v])
 	elif mode == Mode.CURVE:
+		if _try_remove_extra_handle():
+			return
 		var hit := _pick()
 		if hit["kind"] == SelectionModel.Kind.EDGE and (ctx.decimal_grid or not TopologyOps.edge_is_off_grid(ctx.doc, hit["id"])):
 			ctx.begin_change()
@@ -400,6 +404,66 @@ func _try_grab_handle() -> bool:
 	_handle_edge_id = hit["edge_id"]
 	_handle_idx = hit["handle_idx"]
 	_state = HANDLE
+	return true
+
+
+## Curve mode, Ctrl+click on an already-curved (QUAD/CUBIC) edge's body: adds a new extra "force"
+## handle at the slot nearest the click (always slot 0 for QUAD; whichever end of the curve the
+## click is nearer to for CUBIC) and immediately starts dragging it, one undo -- same "press-on-body
+## commits + drags in one gesture" idiom Vertex mode's insert-on-edge uses. Only reachable when
+## `_try_grab_handle` didn't already grab an existing handle first, so this never fires on top of one.
+## `ctrl_held` is read from the live `Input` state at the `on_pressed` call site (not polled here
+## directly) so a test can drive this deterministically instead of faking global key state.
+func _try_add_extra_handle(ctrl_held: bool) -> bool:
+	if ctx.canvas == null or not ctrl_held:
+		return false
+	var eid := ctx.canvas.curve_handle_edge_id()
+	if eid == -1:
+		return false
+	var e := ctx.doc.edges.get_edge(eid)
+	if e == null or e.curve == EdgeData.CurveKind.STRAIGHT:
+		return false
+	if TopologyOps.edge_is_off_grid(ctx.doc, eid) and not ctx.decimal_grid:
+		return false
+	var pa := Vector2(ctx.doc.vertices.get_pos(e.a))
+	var pb := Vector2(ctx.doc.vertices.get_pos(e.b))
+	var world := ctx.canvas.cursor_world()
+	var slot := 0
+	if e.curve == EdgeData.CurveKind.CUBIC:
+		slot = 0 if e.nearest_t(pa, pb, world) < 0.5 else 1
+	ctx.begin_change()
+	var idx := e.add_extra_handle(slot, pa, pb, world)
+	if idx == -1:
+		ctx.end_change()
+		return false
+	_change_open = true
+	_handle_edge_id = eid
+	_handle_idx = idx
+	_state = HANDLE
+	ctx.emit_live_change()
+	DebugLog.line("[edit] add extra handle e%d slot%d -> idx%d" % [eid, slot, idx])
+	return true
+
+
+## Curve mode right-click on an extra handle removes just that handle (one undo), instead of the
+## whole-curve straighten a right-click elsewhere in Curve mode still does. Returns false (falling
+## through to that straighten) for a right-click anywhere else, including on the primary handle.
+func _try_remove_extra_handle() -> bool:
+	if ctx.canvas == null:
+		return false
+	var eid := ctx.canvas.curve_handle_edge_id()
+	if eid == -1:
+		return false
+	var e := ctx.doc.edges.get_edge(eid)
+	if e == null:
+		return false
+	var hit := ctx.canvas.pick_curve_handle_at_cursor([eid])
+	if hit["edge_id"] == -1 or not e.handle_is_extra(hit["handle_idx"]):
+		return false
+	ctx.begin_change()
+	e.remove_extra_handle(hit["handle_idx"])
+	ctx.end_change()
+	DebugLog.line("[edit] remove extra handle e%d idx%d" % [eid, hit["handle_idx"]])
 	return true
 
 

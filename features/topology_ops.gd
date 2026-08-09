@@ -1820,15 +1820,31 @@ static func mirror_edge_curves(doc: AssetDocument, edge_ids: Array, dir: int) ->
 		var te := doc.edges.get_edge(target_eid)
 		var m_cp1 := _mirror_offset(e.cp1, axis_vertical)
 		var m_cp2 := _mirror_offset(e.cp2, axis_vertical)
+		var m_extra_cp1: Array[Vector2] = []
+		for v in e.extra_cp1:
+			m_extra_cp1.append(_mirror_offset(v, axis_vertical))
+		var m_extra_cp2: Array[Vector2] = []
+		for v in e.extra_cp2:
+			m_extra_cp2.append(_mirror_offset(v, axis_vertical))
 		te.curve = e.curve
-		# cp1/cp2 are endpoint-relative (cp1 near a, cp2 near b) -- if the matched edge's own a/b
-		# run opposite to the source's mirrored a/b, the two handles swap ends too.
-		if te.a == ma:
-			te.cp1 = m_cp1
-			te.cp2 = m_cp2
-		else:
+		# CUBIC's cp1/cp2 (and their extra_cp1/extra_cp2 "force" handles, see CLAUDE.md "Multi-handle
+		# curved edges") are endpoint-relative (cp1/extra_cp1 near a, cp2/extra_cp2 near b) -- if the
+		# matched edge's own a/b run opposite to the source's mirrored a/b, the two slots swap ends
+		# too. QUAD's lone cp1 slot is a chord-midpoint offset instead (the cp2 slot always unused/
+		# zero), so it never needs this swap -- a real polygon's opposite boundary edges are normally
+		# stored in reversed a/b order (the loop runs one side top-to-bottom, the other bottom-to-
+		# top), so applying the CUBIC swap to a QUAD edge would shove its actual bow into the ignored
+		# cp2 slot and zero out the visible curve.
+		if e.curve == EdgeData.CurveKind.CUBIC and te.a != ma:
 			te.cp1 = m_cp2
 			te.cp2 = m_cp1
+			te.extra_cp1 = m_extra_cp2
+			te.extra_cp2 = m_extra_cp1
+		else:
+			te.cp1 = m_cp1
+			te.cp2 = m_cp2
+			te.extra_cp1 = m_extra_cp1
+			te.extra_cp2 = m_extra_cp2
 		touched.append(target_eid)
 	return touched
 
