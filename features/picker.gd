@@ -212,9 +212,41 @@ static func _dist_to_segment(p: Vector2, a: Vector2, b: Vector2) -> float:
 
 
 static func _point_in_face(doc: AssetDocument, f: FaceData, screen: Vector2, pan: Vector2, zoom: float, cell_px: float) -> bool:
-	var poly := PackedVector2Array()
-	for vid in f.loop:
-		poly.append(GridSnapper.world_to_screen(doc.vertices.get_pos(vid), pan, zoom, cell_px))
+	var poly := _face_screen_points(doc, f, pan, zoom, cell_px)
 	if poly.size() < 3:
 		return false
 	return Geometry2D.is_point_in_polygon(screen, poly)
+
+
+## Screen-space boundary of face `f`: straight loop corners, or — when `doc.curved_faces` is on,
+## same as what's actually rendered — its boundary walked edge-by-edge so a curved side's bulge is
+## hit-testable too. Was previously always-straight, missing clicks in a curved side's bulge that
+## sits outside the straight loop polygon entirely (mirrors CanvasView._curved_face_points, world-
+## space instead of screen-space input).
+static func _face_screen_points(doc: AssetDocument, f: FaceData, pan: Vector2, zoom: float, cell_px: float) -> PackedVector2Array:
+	if not doc.curved_faces:
+		var straight := PackedVector2Array()
+		for vid in f.loop:
+			straight.append(GridSnapper.world_to_screen(doc.vertices.get_pos(vid), pan, zoom, cell_px))
+		return straight
+	var n := f.loop.size()
+	var out := PackedVector2Array()
+	for i in n:
+		var va := int(f.loop[i])
+		var vb := int(f.loop[(i + 1) % n])
+		var pa := Vector2(doc.vertices.get_pos(va))
+		var pb := Vector2(doc.vertices.get_pos(vb))
+		var eid := doc.edges.find_between(va, vb)
+		var seg: PackedVector2Array
+		if eid == -1:
+			seg = PackedVector2Array([pa, pb])
+		else:
+			var e := doc.edges.get_edge(eid)
+			seg = e.sample(pa, pb, CURVE_PICK_STEPS)
+			if e.a != va:
+				seg.reverse()
+		var start_idx := 1 if not out.is_empty() else 0
+		var end_idx := seg.size() - 1 if i == n - 1 else seg.size()
+		for k in range(start_idx, end_idx):
+			out.append(GridSnapper.world_to_screen(seg[k], pan, zoom, cell_px))
+	return out

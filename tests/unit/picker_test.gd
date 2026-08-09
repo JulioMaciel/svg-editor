@@ -47,6 +47,31 @@ func test_picks_face_inside() -> void:
 	assert_eq(hit["id"], f)
 
 
+## Bug: face hit-testing used the straight loop polygon unconditionally, so a curved boundary
+## side's bulge (extending past the straight chord) was never pickable even with curved_faces on --
+## exactly what the fill/outline actually render. Square a(0,0) b(4,0) c(4,4) d(0,4), screen cell 24;
+## side a-b bowed upward (QUAD, cp1 offset (0,-3) cells off the chord midpoint) so the curve's apex
+## reaches world y=-1.5 (screen -36) at x=2, well past the straight square's own top edge at y=0.
+## The query point sits at world (2, -0.5) -- screen (48, -12) -- inside the curved boundary (between
+## the bow and the square's far side) but outside the straight loop polygon entirely, and >9 screen
+## px from the curve itself so it doesn't get claimed as an EDGE pick instead.
+func test_picks_face_in_curved_boundary_bulge() -> void:
+	var doc := AssetDocument.new()
+	doc.curved_faces = true
+	var a := doc.vertices.add(Vector2i(0, 0))
+	var b := doc.vertices.add(Vector2i(4, 0))
+	var c := doc.vertices.add(Vector2i(4, 4))
+	var d := doc.vertices.add(Vector2i(0, 4))
+	var f := doc.faces.add(PackedInt32Array([a, b, c, d]), doc.layers.order()[0], Color.GREEN)
+	var eid := doc.edges.add(a, b, doc.layers.order()[0], Color.WHITE, 1.0)
+	var e := doc.edges.get_edge(eid)
+	e.curve = EdgeData.CurveKind.QUAD
+	e.cp1 = Vector2(0.0, -3.0)
+	var hit := Picker.pick(doc, Vector2(48, -12), Vector2.ZERO, 1.0, 24.0, 9.0)
+	assert_eq(hit["kind"], SelectionModel.Kind.FACE)
+	assert_eq(hit["id"], f)
+
+
 func test_none_on_empty_space() -> void:
 	var doc := AssetDocument.new()
 	doc.vertices.add(Vector2i(0, 0))
