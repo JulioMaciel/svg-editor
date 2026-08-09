@@ -14,7 +14,7 @@ signal center_view_pressed                        ## click on Center -> recenter
 signal grid_scale_requested(up: bool)              ## Grid Scale Up/Down button pressed
 signal decimal_grid_toggled(on: bool)              ## Decimal sub-grid button clicked (persistent toggle, not momentary)
 signal mirror_shape_menu_requested(global_rect: Rect2)  ## Mirror Shape button pressed -- shell opens DirectionPickerPopup near global_rect
-signal flip_shape_requested(axis: int)              ## Flip H/V button pressed -- axis is a TopologyOps.FlipDir value
+signal flip_shape_menu_requested(global_rect: Rect2)  ## Flip Shape button pressed -- shell opens DirectionPickerPopup near global_rect
 signal mirror_curve_menu_requested(global_rect: Rect2)  ## Copy Curve button pressed -- shell opens DirectionPickerPopup near global_rect
 signal make_shape_requested                        ## Make Shape button pressed (needs >=3 vertices selected)
 signal add_shape_menu_requested(global_rect: Rect2)  ## right-click on Add Square -- shell opens ShapePickerPopup near global_rect
@@ -51,8 +51,7 @@ var _grid_scale_up_btn: ToolButton
 var _grid_scale_down_btn: ToolButton
 var _decimal_grid_btn: ToolButton
 var _mirror_shape_trigger_btn: ToolButton
-var _flip_shape_h_btn: ToolButton
-var _flip_shape_v_btn: ToolButton
+var _flip_shape_trigger_btn: ToolButton
 var _mirror_curve_trigger_btn: ToolButton
 var _make_shape_btn: ToolButton
 
@@ -108,30 +107,14 @@ func _ready() -> void:
 	mirror_shape_trigger.pressed.connect(func() -> void: mirror_shape_menu_requested.emit(mirror_shape_trigger.get_global_rect()))
 	vb.add_child(mirror_shape_trigger)
 	_mirror_shape_trigger_btn = mirror_shape_trigger
-	var flip_shape_row := HBoxContainer.new()
-	flip_shape_row.add_theme_constant_override(&"separation", 4)
-	var flip_shape_h := ToolButton.new()
-	flip_shape_h.setup(ToolButton.Glyph.FLIP, "Flip H", PackedStringArray(),
-		"Flip Horizontal · Shape or Face mode only, needs a shape selected · mirrors the selection's vertex positions and curve bows left-right about its own bounding-box center, in place")
-	flip_shape_h.set_mirror_dir(TopologyOps.FlipDir.HORIZONTAL)
-	flip_shape_h.toggle_mode = false  # momentary action, not a persistent tool/overlay toggle
-	flip_shape_h.disabled = true  # shell enables it once Shape/Face mode + a selection, see set_flip_shape_enabled
-	flip_shape_h.pressed.connect(func() -> void: flip_shape_requested.emit(TopologyOps.FlipDir.HORIZONTAL))
-	flip_shape_row.add_child(flip_shape_h)
-	_flip_shape_h_btn = flip_shape_h
-	var flip_shape_v := ToolButton.new()
-	flip_shape_v.setup(ToolButton.Glyph.FLIP, "Flip V", PackedStringArray(),
-		"Flip Vertical · Shape or Face mode only, needs a shape selected · mirrors the selection's vertex positions and curve bows top-bottom about its own bounding-box center, in place")
-	flip_shape_v.set_mirror_dir(TopologyOps.FlipDir.VERTICAL)
-	flip_shape_v.toggle_mode = false
-	flip_shape_v.disabled = true  # shell enables it once Shape/Face mode + a selection, see set_flip_shape_enabled
-	flip_shape_v.pressed.connect(func() -> void: flip_shape_requested.emit(TopologyOps.FlipDir.VERTICAL))
-	flip_shape_row.add_child(flip_shape_v)
-	_flip_shape_v_btn = flip_shape_v
-	for fb in [flip_shape_h, flip_shape_v]:
-		fb.custom_minimum_size.x = ToolButton.BTN_SIZE.x * 0.5 - 2.0
-		fb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	vb.add_child(flip_shape_row)
+	var flip_shape_trigger := ToolButton.new()
+	flip_shape_trigger.setup(ToolButton.Glyph.FLIP_MENU, "Flip Shape", PackedStringArray(),
+		"Flip Shape · Shape or Face mode only, needs a shape selected · pick an axis to flip the selection in place, mirroring its vertex positions and curve bows about its own bounding-box center")
+	flip_shape_trigger.toggle_mode = false  # momentary action, not a persistent tool/overlay toggle
+	flip_shape_trigger.disabled = true  # shell enables it once Shape/Face mode + a selection, see set_flip_shape_enabled
+	flip_shape_trigger.pressed.connect(func() -> void: flip_shape_menu_requested.emit(flip_shape_trigger.get_global_rect()))
+	vb.add_child(flip_shape_trigger)
+	_flip_shape_trigger_btn = flip_shape_trigger
 	var mirror_curve_trigger := ToolButton.new()
 	mirror_curve_trigger.setup(ToolButton.Glyph.MIRROR_CURVE_MENU, "Copy Curve", PackedStringArray(),
 		"Copy Curve · Edge or Curve mode only, needs 2+ edges selected · pick a direction to copy each selected keep-side edge's curve onto its already-existing mirrored counterpart, flipped")
@@ -219,14 +202,12 @@ func set_mirror_shape_enabled(enabled: bool) -> void:
 		_mirror_shape_trigger_btn.disabled = not enabled
 
 
-## Greys out both Flip Shape buttons -- shell calls this on every mode switch/selection change,
-## enabled only in Shape or Face mode with something selected (same predicate as Mirror Shape's
-## set_mirror_shape_enabled -- see editor_shell._mirror_shape_mode_active, shared by both).
+## Greys out the Flip Shape trigger button -- shell calls this on every mode switch/selection
+## change, enabled only in Shape or Face mode with something selected (same predicate as Mirror
+## Shape's set_mirror_shape_enabled -- see editor_shell._mirror_shape_mode_active, shared by both).
 func set_flip_shape_enabled(enabled: bool) -> void:
-	if _flip_shape_h_btn != null:
-		_flip_shape_h_btn.disabled = not enabled
-	if _flip_shape_v_btn != null:
-		_flip_shape_v_btn.disabled = not enabled
+	if _flip_shape_trigger_btn != null:
+		_flip_shape_trigger_btn.disabled = not enabled
 
 
 ## Greys out the Copy Curve trigger button -- shell calls this on every mode switch/selection
@@ -251,15 +232,14 @@ func set_decimal_grid_state(on: bool) -> void:
 
 
 ## Repaint each tool button's shortcut keycaps from the live bindings (after a rebind). The Mirror
-## Shape/Copy Curve trigger buttons have no single combo of their own -- each opens a popup of 4
-## directional actions, each independently rebindable in the Settings dialog -- but when all 4 of a
-## family share one modifier on the matching arrow key (the shipped default: Shift for Mirror Shape,
-## Alt for Copy Curve), the trigger button shows a combined "modifier + compass" badge for that
-## instead (see ToolButton.set_dir_mod). Flip Shape's 2 buttons are real, single-combo buttons like
-## Grid Scale Up/Down -- each just shows its own action's badge directly, no dir_mod needed. Same
-## popup-only story for Btn.ADD_DIAMOND/ADD_HEXAGON/ADD_OCTAGON -- they're still real ShortcutActions
-## ids (rebindable, dispatched by editor_shell), just no toolbar button of their own, so the
-## has()-guard below skips them same as it does the mirror/copy-curve trigger buttons.
+## Shape/Copy Curve/Flip Shape trigger buttons have no single combo of their own -- each opens a
+## popup of independently rebindable directional actions -- but when every action of a family
+## shares one modifier on its matching arrow key(s) (e.g. Shift for Mirror Shape, Ctrl for Flip
+## Shape -- user-bound via the Settings dialog, no family ships a default binding), the trigger
+## button shows a combined "modifier + compass" badge for that instead (see ToolButton.set_dir_mod).
+## Same popup-only story for Btn.ADD_DIAMOND/ADD_HEXAGON/ADD_OCTAGON -- they're still real
+## ShortcutActions ids (rebindable, dispatched by editor_shell), just no toolbar button of their
+## own, so the has()-guard below skips them same as it does the trigger buttons.
 func refresh_keycaps(shortcuts: ShortcutMap) -> void:
 	for btn in BTN_ACTION:
 		if _buttons.has(btn):
@@ -273,42 +253,46 @@ func refresh_keycaps(shortcuts: ShortcutMap) -> void:
 		_grid_scale_down_btn.set_keys(shortcuts.display_strings(ShortcutActions.GRID_SCALE_DOWN))
 	if _make_shape_btn != null:
 		_make_shape_btn.set_keys(shortcuts.display_strings(ShortcutActions.SEL_MAKE_SHAPE))
-	if _flip_shape_h_btn != null:
-		_flip_shape_h_btn.set_keys(shortcuts.display_strings(ShortcutActions.FLIP_SHAPE_HORIZONTAL))
-	if _flip_shape_v_btn != null:
-		_flip_shape_v_btn.set_keys(shortcuts.display_strings(ShortcutActions.FLIP_SHAPE_VERTICAL))
 	if _decimal_grid_btn != null:
 		_decimal_grid_btn.set_keys(shortcuts.display_strings(ShortcutActions.VIEW_TOGGLE_DECIMAL_GRID))
 	if _mirror_shape_trigger_btn != null:
-		_mirror_shape_trigger_btn.set_dir_mod(_dir_family_modifier(shortcuts,
-			ShortcutActions.MIRROR_SHAPE_LEFT_TO_RIGHT, ShortcutActions.MIRROR_SHAPE_RIGHT_TO_LEFT,
-			ShortcutActions.MIRROR_SHAPE_TOP_TO_BOTTOM, ShortcutActions.MIRROR_SHAPE_BOTTOM_TO_TOP))
+		_mirror_shape_trigger_btn.set_dir_mod(_shared_family_modifier(shortcuts, {
+			ShortcutActions.MIRROR_SHAPE_LEFT_TO_RIGHT: PackedInt32Array([KEY_RIGHT]),
+			ShortcutActions.MIRROR_SHAPE_RIGHT_TO_LEFT: PackedInt32Array([KEY_LEFT]),
+			ShortcutActions.MIRROR_SHAPE_TOP_TO_BOTTOM: PackedInt32Array([KEY_DOWN]),
+			ShortcutActions.MIRROR_SHAPE_BOTTOM_TO_TOP: PackedInt32Array([KEY_UP]),
+		}))
 	if _mirror_curve_trigger_btn != null:
-		_mirror_curve_trigger_btn.set_dir_mod(_dir_family_modifier(shortcuts,
-			ShortcutActions.MIRROR_CURVE_LEFT_TO_RIGHT, ShortcutActions.MIRROR_CURVE_RIGHT_TO_LEFT,
-			ShortcutActions.MIRROR_CURVE_TOP_TO_BOTTOM, ShortcutActions.MIRROR_CURVE_BOTTOM_TO_TOP))
+		_mirror_curve_trigger_btn.set_dir_mod(_shared_family_modifier(shortcuts, {
+			ShortcutActions.MIRROR_CURVE_LEFT_TO_RIGHT: PackedInt32Array([KEY_RIGHT]),
+			ShortcutActions.MIRROR_CURVE_RIGHT_TO_LEFT: PackedInt32Array([KEY_LEFT]),
+			ShortcutActions.MIRROR_CURVE_TOP_TO_BOTTOM: PackedInt32Array([KEY_DOWN]),
+			ShortcutActions.MIRROR_CURVE_BOTTOM_TO_TOP: PackedInt32Array([KEY_UP]),
+		}))
+	if _flip_shape_trigger_btn != null:
+		# Flip has only 2 (symmetric) directions, not 4 -- either arrow of the matching axis counts,
+		# unlike Mirror Shape/Copy Curve's one-specific-arrow-per-action mapping above.
+		_flip_shape_trigger_btn.set_dir_mod(_shared_family_modifier(shortcuts, {
+			ShortcutActions.FLIP_SHAPE_HORIZONTAL: PackedInt32Array([KEY_LEFT, KEY_RIGHT]),
+			ShortcutActions.FLIP_SHAPE_VERTICAL: PackedInt32Array([KEY_UP, KEY_DOWN]),
+		}))
 
 
-## Returns the shared modifier label ("Alt", "Ctrl+Shift", ...) if all 4 directional actions of a
-## family are bound to exactly one combo each, on the arrow key matching their own direction
-## (left_to_right -> Right, right_to_left -> Left, top_to_bottom -> Down, bottom_to_top -> Up), with
-## the exact same non-empty modifier mask -- "" if any of that doesn't hold (unbound, rebound off the
-## matching arrow, mismatched modifiers across the 4, or no modifier at all).
-func _dir_family_modifier(shortcuts: ShortcutMap, left_to_right: StringName, right_to_left: StringName,
-		top_to_bottom: StringName, bottom_to_top: StringName) -> String:
-	var expected_key: Dictionary[StringName, int] = {
-		left_to_right: KEY_RIGHT,
-		right_to_left: KEY_LEFT,
-		top_to_bottom: KEY_DOWN,
-		bottom_to_top: KEY_UP,
-	}
+## Returns the shared modifier label ("Alt", "Ctrl+Shift", ...) if every action in `expected` is
+## bound to exactly one combo whose keycode is one of that action's own allowed arrow keys, all with
+## the exact same non-empty modifier mask -- "" if any of that doesn't hold (an action unbound,
+## bound to multiple combos, off its allowed arrow(s), mismatched modifiers across the family, or no
+## modifier at all). `expected` maps each action to the arrow keycode(s) that count for it -- a
+## single entry for a 4-way family like Mirror Shape (one specific arrow per direction), two entries
+## (either arrow of the axis) for Flip Shape's 2-way symmetric family.
+func _shared_family_modifier(shortcuts: ShortcutMap, expected: Dictionary[StringName, PackedInt32Array]) -> String:
 	var mod := -1
-	for action: StringName in expected_key:
+	for action: StringName in expected:
 		var combos := shortcuts.combos_for(action)
 		if combos.size() != 1:
 			return ""
 		var combo: int = combos[0]
-		if combo & KEY_CODE_MASK != expected_key[action]:
+		if not expected[action].has(combo & KEY_CODE_MASK):
 			return ""
 		var m: int = combo & KEY_MODIFIER_MASK
 		if m == 0:

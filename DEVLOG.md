@@ -5,6 +5,29 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-09 — Flip Shape: reverted the H/V button split back to a single trigger+popup, generalized the trigger badge to 2-way families
+
+Reversed the entry directly below (same day) — the 2-button split turned out to be the wrong
+simplification; putting Flip Shape back in line with Mirror Shape/Copy Curve's single
+trigger+`DirectionPickerPopup` shape, then closing the one real gap that motivated the split in the
+first place (Flip's 2 buttons had per-button keycap badges Mirror Shape/Copy Curve's shared trigger
+never got), was simpler than maintaining 3 buttons across 2 different toolbar idioms.
+`ToolBar._dir_family_modifier` (badge logic: "do all N directional actions in a family share one
+modifier on their expected arrow key(s)?") was generalized into `_shared_family_modifier(shortcuts,
+expected: Dictionary[StringName, PackedInt32Array])`, keyed by action → the allowed arrow
+keycode(s) for that action specifically — Mirror Shape/Copy Curve pass one specific arrow per
+direction (`left_to_right → [KEY_RIGHT]`, unchanged behavior), Flip Shape passes 2 entries each
+allowing EITHER arrow of its own axis (`FLIP_SHAPE_HORIZONTAL → [KEY_LEFT, KEY_RIGHT]`,
+`FLIP_SHAPE_VERTICAL → [KEY_UP, KEY_DOWN]`) since a flip is symmetric — which side triggered it
+doesn't matter, only the axis does. `_flip_shape_trigger_btn`/`Glyph.FLIP_MENU`/
+`flip_shape_menu_requested`/`_flip_shape_popup`/`_open_flip_shape_popup` all restored verbatim to
+their pre-split shape. Added 3 tests to `toolbar_test.gd` covering the generalized badge logic
+(empty by default since no family ships a binding, a mixed-arrow-same-modifier Flip Shape case, and
+a mismatched-modifier rejection) — the previous entry's 2 button-press tests reverted back to
+testing the single trigger + popup-open signal instead.
+
+---
+
 ## 2026-08-09 — Flip Shape: split single trigger+popup button into 2 plain Flip H/Flip V buttons
 
 Reversed Flip Shape's original 2026-08-07 trigger+`DirectionPickerPopup` design (shared with Mirror

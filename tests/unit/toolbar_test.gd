@@ -205,30 +205,61 @@ func test_mirror_shape_trigger_press_emits_menu_requested_with_global_rect() -> 
 	assert_eq(got[0], tb._mirror_shape_trigger_btn.get_global_rect())
 
 
-## set_flip_shape_enabled toggles both Flip H and Flip V buttons together.
-func test_set_flip_shape_enabled_toggles_both_buttons() -> void:
+## set_flip_shape_enabled mirrors set_mirror_shape_enabled's single-button idiom exactly.
+func test_set_flip_shape_enabled_toggles_trigger_button() -> void:
 	var tb := ToolBar.new()
 	_mount(tb)
 	tb.set_flip_shape_enabled(false)
-	assert_true(tb._flip_shape_h_btn.disabled)
-	assert_true(tb._flip_shape_v_btn.disabled)
+	assert_true(tb._flip_shape_trigger_btn.disabled)
 	tb.set_flip_shape_enabled(true)
-	assert_false(tb._flip_shape_h_btn.disabled)
-	assert_false(tb._flip_shape_v_btn.disabled)
+	assert_false(tb._flip_shape_trigger_btn.disabled)
 
 
-## Pressing Flip H/Flip V emits flip_shape_requested with the matching TopologyOps.FlipDir axis --
-## no popup involved, unlike Mirror Shape/Copy Curve.
-func test_flip_shape_buttons_press_emits_requested_with_axis() -> void:
+## Pressing the Flip Shape trigger emits flip_shape_menu_requested with the button's own global
+## rect, so the shell can position DirectionPickerPopup next to it.
+func test_flip_shape_trigger_press_emits_menu_requested_with_global_rect() -> void:
 	var tb := ToolBar.new()
 	_mount(tb)
-	var got: Array[int] = []
-	tb.flip_shape_requested.connect(func(axis: int) -> void: got.append(axis))
-	tb._flip_shape_h_btn.pressed.emit()
-	tb._flip_shape_v_btn.pressed.emit()
-	assert_eq(got.size(), 2)
-	assert_eq(got[0], TopologyOps.FlipDir.HORIZONTAL)
-	assert_eq(got[1], TopologyOps.FlipDir.VERTICAL)
+	var got: Array[Rect2] = []
+	tb.flip_shape_menu_requested.connect(func(r: Rect2) -> void: got.append(r))
+	tb._flip_shape_trigger_btn.pressed.emit()
+	assert_eq(got.size(), 1)
+	assert_eq(got[0], tb._flip_shape_trigger_btn.get_global_rect())
+
+
+## No family ships a default binding for its directional actions, so refresh_keycaps() leaves every
+## trigger's dir_mod badge empty out of the box.
+func test_refresh_keycaps_leaves_trigger_badges_empty_by_default() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	var sm := ShortcutMap.new()
+	tb.refresh_keycaps(sm)
+	assert_eq(tb._mirror_shape_trigger_btn._view.dir_mod, "")
+	assert_eq(tb._flip_shape_trigger_btn._view.dir_mod, "")
+
+
+## Flip Shape is a 2-way (not 4-way) family -- EITHER arrow of the matching axis counts, unlike
+## Mirror Shape's one-specific-arrow-per-action mapping. Binding Horizontal to Ctrl+Left and
+## Vertical to Ctrl+Up (mixed sides, same shared Ctrl modifier) still resolves to a combined badge.
+func test_refresh_keycaps_sets_flip_trigger_badge_for_either_arrow_per_axis() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	var sm := ShortcutMap.new()
+	sm.rebind(ShortcutActions.FLIP_SHAPE_HORIZONTAL, PackedInt32Array([KEY_LEFT | KEY_MASK_CTRL]))
+	sm.rebind(ShortcutActions.FLIP_SHAPE_VERTICAL, PackedInt32Array([KEY_UP | KEY_MASK_CTRL]))
+	tb.refresh_keycaps(sm)
+	assert_eq(tb._flip_shape_trigger_btn._view.dir_mod, "Ctrl")
+
+
+## A mismatched modifier across the 2 actions (Ctrl vs Shift) must not produce a badge.
+func test_refresh_keycaps_flip_trigger_badge_empty_on_mismatched_modifier() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	var sm := ShortcutMap.new()
+	sm.rebind(ShortcutActions.FLIP_SHAPE_HORIZONTAL, PackedInt32Array([KEY_RIGHT | KEY_MASK_CTRL]))
+	sm.rebind(ShortcutActions.FLIP_SHAPE_VERTICAL, PackedInt32Array([KEY_DOWN | KEY_MASK_SHIFT]))
+	tb.refresh_keycaps(sm)
+	assert_eq(tb._flip_shape_trigger_btn._view.dir_mod, "")
 
 
 ## set_mirror_curve_enabled mirrors set_mirror_shape_enabled's single-button idiom exactly.
