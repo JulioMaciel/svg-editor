@@ -71,6 +71,11 @@ func test_paste_selection_preserves_face_gradient() -> void:
 	assert_not_null(new_gradient)
 	new_gradient.stops[0].color = Color.BLUE
 	assert_ne(doc.faces.get_face(fid).gradient.stops[0].color, Color.BLUE)
+	# Regression: p0/p1 are absolute world positions -- must travel with the pasted vertices'
+	# own PASTE_OFFSET, or the copy's axis is left stranded at the original's position, detached
+	# from the new (offset) shape's own boundary.
+	assert_eq(new_gradient.p0, g.p0 + Vector2(ClipboardOps.PASTE_OFFSET))
+	assert_eq(new_gradient.p1, g.p1 + Vector2(ClipboardOps.PASTE_OFFSET))
 
 
 func test_copy_selection_skips_stale_ids() -> void:

@@ -186,6 +186,30 @@ func test_gradient_paint_creates_gradient_from_current_color_and_black() -> void
 	assert_eq(g.p1, Vector2(4, 2))
 
 
+## Regression: a bowed boundary edge can bulge well beyond the straight vertex loop -- the default
+## axis must be fit to that true rendered extent (doc.curved_faces on), not the undersized straight
+## bbox, or the gradient looks clipped/off-center against the visible curved shape.
+func test_gradient_paint_fits_curved_boundary_bulge() -> void:
+	var s := _setup()
+	var paint: PaintTool = s["paint"]
+	var doc: AssetDocument = s["doc"]
+	var ctx: ToolContext = s["ctx"]
+	var canvas: CanvasView = s["canvas"]
+	assert_true(doc.curved_faces)
+	var a := doc.vertices.add(Vector2i(0, 0))
+	var b := doc.vertices.add(Vector2i(4, 0))
+	var c := doc.vertices.add(Vector2i(4, 4))
+	var f := doc.faces.add(PackedInt32Array([a, b, c]), doc.layers.order()[0], Color.WHITE)
+	var bc := doc.edges.add(b, c, doc.layers.order()[0], Color.BLACK, 0.1)
+	doc.edges.get_edge(bc).curve = EdgeData.CurveKind.QUAD
+	doc.edges.get_edge(bc).cp1 = Vector2(2, 0)  # quad bezier peak at t=0.5: midpoint (4,2) + half the offset -> x=5
+	ctx.paint_mode = PaintTool.PaintMode.GRADIENT
+	canvas.set_cursor_for_test(Vector2(132, 84))
+	paint.on_pressed(Vector2i(3, 1), false)
+	var g := doc.faces.get_face(f).gradient
+	assert_gt(g.p1.x, 4.0)  # straight bbox would cap this at x=4
+
+
 ## Regression: without this, a gradient face's axis handle(s) can become permanently ungrabbable
 ## whenever they sit outside the polygon (any non-rectangular shape, or after a manual drag) --
 ## _gradient_handle_target's hover-based visibility alone isn't enough since the cursor has to

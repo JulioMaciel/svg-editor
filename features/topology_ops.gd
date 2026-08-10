@@ -345,7 +345,7 @@ static func preview_scaled_geometry(doc: AssetDocument, target: Dictionary, cent
 ## Face `f`'s scaled/snapped boundary as a closed-but-not-duplicated point list — straight loop
 ## points when `doc.curved_faces` is off, otherwise walks each side via `_scaled_edge_segment` and
 ## concatenates (consecutive sides share their joining vertex, so each side after the first skips
-## its own first point), same idiom as `FaceBoundarySampler._face_polygon`/`CanvasView
+## its own first point), same idiom as `FaceBoundarySampler.face_polygon`/`CanvasView
 ## ._curved_face_points` but reading `snapped` preview positions instead of live doc ones.
 static func _scaled_face_points(doc: AssetDocument, f: FaceData, snapped: Dictionary, factor: float) -> PackedVector2Array:
 	if not doc.curved_faces:
@@ -1509,7 +1509,13 @@ static func duplicate_group(doc: AssetDocument, group_id: int) -> int:
 			new_loop.append(_dup_vertex(doc, vmap, int(v), offset))
 		var nfid := doc.faces.add(new_loop, layer_id, f.fill)
 		if f.gradient != null:
-			doc.faces.set_gradient(nfid, f.gradient.clone())
+			# p0/p1 are absolute world positions -- must travel with the same offset the duplicated
+			# vertices just got (see the matching fix in ClipboardOps.paste_selection), or the copy's
+			# axis is left pointing at wherever the original member's gradient was.
+			var fg := f.gradient.clone()
+			fg.p0 += Vector2(offset)
+			fg.p1 += Vector2(offset)
+			doc.faces.set_gradient(nfid, fg)
 		elif f.pattern_recipe != -1:
 			doc.faces.set_pattern(nfid, f.pattern_recipe, f.fill)
 		member_seeds.append({"kind": SelectionModel.Kind.FACE, "seed_id": nfid})

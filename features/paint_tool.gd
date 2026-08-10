@@ -187,13 +187,26 @@ func _paint_pattern(id: int) -> void:
 	DebugLog.line("[paint] pattern face f%d <- recipe #%d" % [id, ctx.pattern_recipe])
 
 
+## Straight vertex-loop bbox undersizes any face with bowed boundary edges (a curved side can bulge
+## well beyond its own two endpoints) -- the default axis this seeds must span the shape as actually
+## rendered, so it samples the curved boundary whenever doc.curved_faces is on, same "what you see is
+## what gets fit" rule CanvasView._face_points itself follows.
 func _face_bbox(face_id: int) -> Rect2:
 	var f := ctx.doc.faces.get_face(face_id)
 	if f == null or f.loop.is_empty():
 		return Rect2()
-	var r := Rect2(Vector2(ctx.doc.vertices.get_pos(int(f.loop[0]))), Vector2.ZERO)
-	for vid in f.loop:
-		r = r.expand(Vector2(ctx.doc.vertices.get_pos(int(vid))))
+	var pts: PackedVector2Array
+	if ctx.doc.curved_faces:
+		pts = FaceBoundarySampler.face_polygon(ctx.doc, f)
+	else:
+		pts = PackedVector2Array()
+		for vid in f.loop:
+			pts.append(ctx.doc.vertices.get_pos(int(vid)))
+	if pts.is_empty():
+		return Rect2()
+	var r := Rect2(pts[0], Vector2.ZERO)
+	for p in pts:
+		r = r.expand(p)
 	return r
 
 

@@ -2297,6 +2297,33 @@ func test_duplicate_group_copies_face_and_edge_members() -> void:
 		assert_eq(doc.edges.get_edge(eid).group_id, -1)
 
 
+## Regression: p0/p1 are absolute world positions -- must travel with the (1,1) offset every other
+## duplicated-group vertex gets, or the copy's gradient is left stranded at the original member's
+## position, detached from the new (offset) face's own boundary.
+func test_duplicate_group_offsets_face_gradient() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLACK, 2)
+	var g := FaceGradient.make_default(FaceGradient.Kind.LINEAR, [], Rect2(Vector2.ZERO, Vector2(2, 2)))
+	doc.faces.set_gradient(fid, g)
+	TopologyOps.add_open_polyline(doc, [Vector2i(20, 20), Vector2i(22, 20)], layer, Color.BLACK, 1)
+	var line_eid: int = TopologyOps.layer_shapes(doc, layer)[1]["seed_id"]
+	var member_seeds: Array[Dictionary] = [
+		{"kind": SelectionModel.Kind.FACE, "seed_id": fid},
+		{"kind": SelectionModel.Kind.EDGE, "seed_id": line_eid},
+	]
+	var gid := TopologyOps.create_group(doc, layer, member_seeds, "")
+	var new_gid := TopologyOps.duplicate_group(doc, gid)
+	var new_face_id := -1
+	for new_fid in doc.faces.ids():
+		if doc.faces.get_face(new_fid).group_id == new_gid:
+			new_face_id = new_fid
+	var new_gradient := doc.faces.get_face(new_face_id).gradient
+	assert_not_null(new_gradient)
+	assert_eq(new_gradient.p0, g.p0 + Vector2(1, 1))
+	assert_eq(new_gradient.p1, g.p1 + Vector2(1, 1))
+
+
 ## Two lines sharing a vertex form ONE standalone chain (BFS-connected, per layer_shapes/
 ## standalone_chain_containing), so they're already a single Group member on their own -- a second,
 ## unrelated line is added purely to satisfy create_group's >=2-member minimum.

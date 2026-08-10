@@ -142,6 +142,12 @@ static func paste_selection(dest_doc: AssetDocument, blob: Dictionary, target_la
 			new_loop.append(vmap[int(v)])
 		var nfid := dest_doc.faces.add(new_loop, target_layer, f.fill)
 		if f.gradient != null:
+			# p0/p1 are absolute world positions (see FaceGradient's own header comment) -- must
+			# travel with the same offset the pasted vertices just got, or the copy's axis is left
+			# pointing at wherever the ORIGINAL face's gradient was, geometrically detached from the
+			# new (offset) shape's own curved boundary.
+			f.gradient.p0 += Vector2(offset)
+			f.gradient.p1 += Vector2(offset)
 			dest_doc.faces.set_gradient(nfid, f.gradient)
 		elif f.pattern_recipe != -1:
 			dest_doc.faces.set_pattern(nfid, f.pattern_recipe, f.fill)

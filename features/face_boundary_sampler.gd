@@ -13,7 +13,7 @@ const CURVE_STEPS := 12
 static func polygons(doc: AssetDocument) -> Array[PackedVector2Array]:
 	var out: Array[PackedVector2Array] = []
 	for f in _visible_faces(doc):
-		out.append(_face_polygon(doc, f))
+		out.append(face_polygon(doc, f))
 	return out
 
 
@@ -50,7 +50,10 @@ static func _visible_faces(doc: AssetDocument) -> Array[FaceData]:
 	return out
 
 
-static func _face_polygon(doc: AssetDocument, f: FaceData) -> PackedVector2Array:
+## `f`'s curved boundary, world (grid-cell) space -- public so callers outside baking (e.g.
+## PaintTool's gradient default-axis bbox) can size against the true rendered curve bulge instead
+## of the straight vertex loop.
+static func face_polygon(doc: AssetDocument, f: FaceData) -> PackedVector2Array:
 	var pts := PackedVector2Array()
 	var n := f.loop.size()
 	for i in n:
