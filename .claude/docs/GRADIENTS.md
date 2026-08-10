@@ -230,12 +230,57 @@ via the panel's own `ColorPickerButton` rows now, not a shared popup).
 slave twin, so a gradient's on-canvas handles stay purely master-side — see `../../CLAUDE.md`
 "Mirror mode" (candidate follow-up, see `../../TODO.md`).
 
+## Bug: "linear gradient painting is confused by edge curves" (2026-08-10) — three separate fixes
+
+Reported against a curved (bowed-boundary) shape's LINEAR gradient: the fill showed hard, straight,
+zoom-dependent facets slicing across an otherwise smoothly-curved shape, and a duplicated copy's
+gradient looked wrong entirely. Three genuinely independent bugs, found in this order:
+
+1. **`PaintTool._face_bbox` sized a freshly-painted gradient's default axis off the straight vertex
+   loop, undersizing it against a bowed boundary's real bulge.** Now samples the curved boundary
+   (`FaceBoundarySampler.face_polygon`, made public for this) whenever `doc.curved_faces` is on,
+   matching what `CanvasView` actually renders. Only affects a BRAND NEW gradient paint's starting
+   geometry.
+2. **`ClipboardOps.paste_selection` and `TopologyOps.duplicate_group` offset every duplicated vertex
+   but never touched the copied face's `FaceGradient.p0`/`p1`.** Unlike `EdgeData.cp1`/`cp2` (vertex-
+   relative offsets that ride along for free), a gradient's axis is **absolute** world position (see
+   Standing decision above) — so a duplicate's axis was left stranded exactly where the source
+   shape's was, geometrically detached from the new (offset) copy's own boundary. Both call sites now
+   add the same offset to the cloned gradient's `p0`/`p1`. `TopologyOps.commit_duplicate_scaled`
+   (Duplicate & Scale) already did this correctly (transforms the axis by the same center/factor) —
+   only the two offset-based duplicate paths had the gap.
+3. **The real rendering bug, and the one that actually explains "confused by edge curves" + the
+   zoom-dependence**: `FaceGradient.uv_for`'s LINEAR branch clamps `axis_t` to `[0,1]` **per vertex**,
+   but `CanvasView` hands that already-clamped UV array straight to `draw_colored_polygon`, which lets
+   the GPU rasterizer linearly interpolate UV **per pixel** across each triangle. A polygon
+   edge/triangle whose two endpoints straddle the `t=0` or `t=1` line gets one endpoint's *raw* value
+   blended against the other's *clamped* value — not the same function as the true "ramp then flat"
+   shape, so the rendered seam is geometrically wrong (not just blurry) exactly along that triangle.
+   Since the curved boundary's own sample density is adaptive on **screen** chord length
+   (`_edge_world_points`'s `screen_len`-based step count — more samples at higher zoom), the straddling
+   triangles shrink at high zoom and grow at low zoom — the observed "pattern changes when you zoom"
+   is a direct symptom of this, not a separate bug. Fixed geometrically (matching this codebase's
+   established "no shader for a problem geometry can solve" preference — see `OUTLINE_STYLES.md`'s own
+   abandoned shader attempt): `FaceGradient.clip_linear_regions(pts)` (Sutherland-Hodgman, world space)
+   splits the boundary polygon at the exact `t=0`/`t=1` lines into `before`/`band`/`after` — `before`/
+   `after` (if non-degenerate) draw as flat `stops[0]`/`stops[-1]` color, `band` is the only textured
+   draw, and every point in it is now provably within `[0,1]` so the interpolation is exact (a linear
+   projection is affine; affine functions survive linear interpolation exactly regardless of
+   triangulation — the same argument `uv_for`'s own RADIAL comment already makes for *within-radius*
+   points). `CanvasView._draw_linear_gradient_fill` is the new call site (`_draw_face_fill` branches to
+   it only for `Kind.LINEAR`); RADIAL is untouched — its clamp boundary is a circle, not a line, so
+   Sutherland-Hodgman doesn't apply, and the existing per-vertex mitigation (see `uv_for`'s own doc
+   comment) stays the only defense there. `raw_axis_t` (new) is `axis_t`'s dot-product projection
+   without the clamp, needed by the clip so it can find exactly where a polygon edge crosses the kink.
+
 ## File map
 
 Data (`documents/`):
 - `FaceGradient` — linear/radial, N-stop `Stop{offset,color}` list, absolute fractional grid-space
   `p0`/`p1` axis points, `to_gradient()`/`uv_for()`/`handle_points()`/`next_stop_offset()` (largest-
-  gap midpoint, used by the panel's "+" button). `FaceData.gradient` (nullable).
+  gap midpoint, used by the panel's "+" button). `FaceData.gradient` (nullable). `clip_linear_regions`
+  (2026-08-10) — Sutherland-Hodgman clip of a boundary polygon at this LINEAR gradient's `t=0`/`t=1`
+  lines, see the bug writeup above; `raw_axis_t` is `axis_t` without the clamp, needed by the clip.
 
 Feature (`features/`):
 - `GradientEditSession` — live preview/commit/cancel shape (mirrors `RecolorSession`), only ever
@@ -262,7 +307,9 @@ UI (`ui/`):
   its `GradientTexture2D` pattern instead of a flat fill, mutually exclusive with the marker-
   texture path — gradient wins if both are somehow set; draggable axis-handle-only overlay via
   `set_gradient_handles`/`clear_gradient_handles`, drawn by `_draw_gradient_handles` (axis line +
-  RADIAL guide arc + p0/p1 handle shapes — no stop markers anymore).
+  RADIAL guide arc + p0/p1 handle shapes — no stop markers anymore). `_draw_face_fill` routes a
+  LINEAR gradient through `_draw_linear_gradient_fill` (2026-08-10, see the bug writeup above) instead
+  of one textured `draw_colored_polygon` over the whole boundary; RADIAL is unchanged.
 - `GradientPanel` (new) — the floating stop/type editor described in the Standing decision above.
   Inner `_GradientBar` class is the draggable preview strip.
 - `ColorEditPopup`'s plain `edit(color)` mode is still used for plain face/edge flat recolor (via

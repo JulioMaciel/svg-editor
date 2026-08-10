@@ -1267,7 +1267,10 @@ func _draw_faces_and_edges() -> void:
 func _draw_face_fill(f: FaceData, pts: PackedVector2Array, fid: int, dim: float = 1.0) -> void:
 	if f.gradient != null and _gradient_baker != null:
 		var gtex := _gradient_baker.get_texture(fid, f.gradient)
-		draw_colored_polygon(pts, Color(1.0, 1.0, 1.0, dim), _gradient_uvs(pts, f.gradient), gtex)
+		if f.gradient.kind == FaceGradient.Kind.LINEAR:
+			_draw_linear_gradient_fill(pts, f.gradient, gtex, dim)
+		else:
+			draw_colored_polygon(pts, Color(1.0, 1.0, 1.0, dim), _gradient_uvs(pts, f.gradient), gtex)
 		return
 	if f.pattern_recipe != -1 and _texture_library != null and _texture_baker != null:
 		var linked: TextureRecipe = _texture_library.get_recipe(f.pattern_recipe)
@@ -1287,6 +1290,41 @@ func _draw_face_fill(f: FaceData, pts: PackedVector2Array, fid: int, dim: float 
 		draw_colored_polygon(pts, Color(f.fill.r, f.fill.g, f.fill.b, f.fill.a * dim))
 		return
 	draw_colored_polygon(pts, Color(1.0, 1.0, 1.0, dim), _face_uvs(pts, recipe), tex)
+
+
+## LINEAR gradient fill, geometrically clipped at the axis's t=0/t=1 lines (FaceGradient
+## .clip_linear_regions) instead of one textured draw over the whole polygon -- see that method's
+## own doc comment for why a per-vertex-clamped UV straddling those lines produces a visible,
+## zoom-dependent faceted seam. `before`/`after` (if non-degenerate) are flat stops[0]/stops[-1]
+## fills; `band` is the one textured draw, now safe since every point in it already lies in [0,1].
+func _draw_linear_gradient_fill(pts: PackedVector2Array, fg: FaceGradient, gtex: GradientTexture2D, dim: float) -> void:
+	var world_pts := PackedVector2Array()
+	for p in pts:
+		world_pts.append(_screen_to_world(p))
+	var regions := fg.clip_linear_regions(world_pts)
+	var before: PackedVector2Array = regions["before"]
+	var band: PackedVector2Array = regions["band"]
+	var after: PackedVector2Array = regions["after"]
+	if before.size() >= 3:
+		var c0 := fg.stops[0].color
+		draw_colored_polygon(_world_screen_all(before), Color(c0.r, c0.g, c0.b, c0.a * dim))
+	if after.size() >= 3:
+		var c1 := fg.stops[fg.stops.size() - 1].color
+		draw_colored_polygon(_world_screen_all(after), Color(c1.r, c1.g, c1.b, c1.a * dim))
+	if band.size() >= 3:
+		var band_screen := _world_screen_all(band)
+		var uvs := PackedVector2Array()
+		for p in band:
+			uvs.append(Vector2(fg.axis_t(p), 0.5))
+		draw_colored_polygon(band_screen, Color(1.0, 1.0, 1.0, dim), uvs, gtex)
+
+
+func _world_screen_all(world_pts: PackedVector2Array) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	out.resize(world_pts.size())
+	for i in world_pts.size():
+		out[i] = _world_screen(world_pts[i])
+	return out
 
 
 ## UV per boundary point, in source-pixel units divided by the recipe's tiling period — matches

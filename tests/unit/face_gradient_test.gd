@@ -101,6 +101,62 @@ func test_axis_t_linear_projects_and_clamps() -> void:
 	assert_eq(fg.axis_t(Vector2(20, 0)), 1.0)
 
 
+## A short axis (x=1 -> x=3) through a wide 4x4 square (x:0..4) must split it into three clean
+## vertical strips -- before (x<=1), band (1<=x<=3), after (x>=3) -- so the caller can flat-fill the
+## two clamped strips and texture only the (now genuinely affine) middle one. See
+## FaceGradient.clip_linear_regions's own doc comment for why this matters: a per-vertex clamped
+## UV interpolated across a triangle straddling x=1 or x=3 is NOT the same as the true "ramp then
+## flat" function.
+func test_clip_linear_regions_splits_wide_square_into_three_strips() -> void:
+	var fg := FaceGradient.new()
+	fg.kind = FaceGradient.Kind.LINEAR
+	fg.p0 = Vector2(1, 0)
+	fg.p1 = Vector2(3, 0)
+	var square := PackedVector2Array([Vector2(0, 0), Vector2(4, 0), Vector2(4, 4), Vector2(0, 4)])
+	var regions := fg.clip_linear_regions(square)
+	var before: PackedVector2Array = regions["before"]
+	var band: PackedVector2Array = regions["band"]
+	var after: PackedVector2Array = regions["after"]
+	assert_eq(before.size(), 4)
+	assert_eq(band.size(), 4)
+	assert_eq(after.size(), 4)
+	for p in before:
+		assert_true(p.x <= 1.0001)
+	for p in band:
+		assert_true(p.x >= 0.9999 and p.x <= 3.0001)
+	for p in after:
+		assert_true(p.x >= 2.9999)
+
+
+## The whole polygon already sits within [0,1] along the axis -- no crossing exists, so before/
+## after must come back empty and band must be the untouched input (nothing to clip).
+func test_clip_linear_regions_whole_polygon_inside_band() -> void:
+	var fg := FaceGradient.new()
+	fg.kind = FaceGradient.Kind.LINEAR
+	fg.p0 = Vector2(-10, 0)
+	fg.p1 = Vector2(10, 0)
+	var square := PackedVector2Array([Vector2(0, 0), Vector2(4, 0), Vector2(4, 4), Vector2(0, 4)])
+	var regions := fg.clip_linear_regions(square)
+	assert_empty(regions["before"])
+	assert_empty(regions["after"])
+	assert_eq(regions["band"], square)
+
+
+## A zero-length axis (p0 == p1) has no well-defined crossing line -- falls back to treating the
+## whole polygon as the band (matching axis_t's own "degenerate axis -> t=0 everywhere" fallback)
+## rather than dividing by zero.
+func test_clip_linear_regions_degenerate_axis_returns_whole_polygon_as_band() -> void:
+	var fg := FaceGradient.new()
+	fg.kind = FaceGradient.Kind.LINEAR
+	fg.p0 = Vector2(2, 2)
+	fg.p1 = Vector2(2, 2)
+	var square := PackedVector2Array([Vector2(0, 0), Vector2(4, 0), Vector2(4, 4), Vector2(0, 4)])
+	var regions := fg.clip_linear_regions(square)
+	assert_empty(regions["before"])
+	assert_empty(regions["after"])
+	assert_eq(regions["band"], square)
+
+
 func test_axis_t_radial_is_distance_ratio() -> void:
 	var fg := FaceGradient.new()
 	fg.kind = FaceGradient.Kind.RADIAL

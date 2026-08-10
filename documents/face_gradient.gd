@@ -91,11 +91,19 @@ func axis_t(world: Vector2) -> float:
 	if kind == Kind.RADIAL:
 		var radius := maxf(p0.distance_to(p1), 0.0001)
 		return clampf(world.distance_to(p0) / radius, 0.0, 1.0)
+	return clampf(raw_axis_t(world), 0.0, 1.0)
+
+
+## LINEAR only: `axis_t`'s own dot-product projection, WITHOUT the 0..1 clamp -- `clip_linear_
+## regions` needs the raw (possibly <0 or >1) value to find exactly where a polygon edge crosses
+## the t=0/t=1 lines. Meaningless for RADIAL (no single answer beyond the class doc comment's own
+## "collapsed to a fixed ray" pitfall already documented on `uv_for`), so callers must gate on kind.
+func raw_axis_t(world: Vector2) -> float:
 	var axis := p1 - p0
 	var len2 := axis.length_squared()
 	if len2 < 0.0000001:
 		return 0.0
-	return clampf((world - p0).dot(axis) / len2, 0.0, 1.0)
+	return (world - p0).dot(axis) / len2
 
 
 ## The world (grid-cell) position along the axis at parameter `t` (0..1) — where a stop at that
@@ -135,6 +143,59 @@ func uv_for(world: Vector2) -> Vector2:
 			offset = offset.normalized() * radius
 		return Vector2(0.5, 0.5) + offset / radius * 0.5
 	return Vector2(axis_t(world), 0.5)
+
+
+## LINEAR only: splits closed polygon `pts` (world/grid-cell space) into up to three sub-polygons
+## along this gradient's t=0/t=1 lines (each perpendicular to the axis, through p0/p1) --
+## `before` (t<0), `band` (0<=t<=1), `after` (t>1). A caller draws `before`/`after` as flat
+## stops[0]/stops[-1] color and only textures `band` with the real (now genuinely affine, since
+## every point in it already lies within [0,1]) gradient UV.
+##
+## Exists because `uv_for`'s own per-vertex clamp is NOT affine at the t=0/t=1 kink -- a polygon
+## edge/triangle straddling one of those lines gets its two endpoints' UVs (one raw, one clamped)
+## linearly blended by the GPU rasterizer, which is not the same function as "ramp then flat"; the
+## resulting seam is a visible, zoom-dependent faceted band (more sample points along a curved
+## boundary -> smaller straddling triangles -> smaller error -- see CLAUDE.md/DEVLOG for the report
+## this fixes). Clipping the polygon geometrically at the exact kink lines removes the straddling
+## triangles entirely instead of trying to sample around them. RADIAL isn't covered (its clamp
+## boundary is a circle, not a line -- Sutherland-Hodgman needs a linear edge function); its
+## existing per-vertex clamp stays the only (imperfect, see uv_for's own comment) mitigation.
+func clip_linear_regions(pts: PackedVector2Array) -> Dictionary:
+	var axis := p1 - p0
+	var len2 := axis.length_squared()
+	if len2 < 0.0000001 or pts.size() < 3:
+		return {"before": PackedVector2Array(), "band": pts, "after": PackedVector2Array()}
+	var before := _clip_by_t(pts, p0, axis, len2, 0.0, false)  # keep t <= 0
+	var after := _clip_by_t(pts, p0, axis, len2, 1.0, true)    # keep t >= 1
+	var band := _clip_by_t(_clip_by_t(pts, p0, axis, len2, 0.0, true), p0, axis, len2, 1.0, false)
+	return {"before": before, "band": band, "after": after}
+
+
+## Sutherland-Hodgman single-edge clip against the line `t(p) == threshold` (t = the same raw
+## dot-product projection `raw_axis_t` computes, inlined here to avoid a per-point function-call
+## closure over ~100-point curve-sampled polygons). `keep_ge`: keep the t>=threshold side, else
+## the t<=threshold side.
+static func _clip_by_t(pts: PackedVector2Array, p0_ref: Vector2, axis: Vector2, len2: float,
+		threshold: float, keep_ge: bool) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	var n := pts.size()
+	if n == 0:
+		return out
+	var prev: Vector2 = pts[n - 1]
+	var t_prev := (prev - p0_ref).dot(axis) / len2
+	var prev_in := t_prev >= threshold if keep_ge else t_prev <= threshold
+	for cur in pts:
+		var t_cur := (cur - p0_ref).dot(axis) / len2
+		var cur_in := t_cur >= threshold if keep_ge else t_cur <= threshold
+		if cur_in != prev_in:
+			var f := (threshold - t_prev) / (t_cur - t_prev)
+			out.append(prev.lerp(cur, f))
+		if cur_in:
+			out.append(cur)
+		prev = cur
+		t_prev = t_cur
+		prev_in = cur_in
+	return out
 
 
 func clone() -> FaceGradient:
