@@ -5,6 +5,103 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-10 (2) — ColorBar's picker is now a plain always-visible embedded `ColorPicker`, not a `ColorPickerButton`
+
+Follow-up to the Paint column reorg below, same day: the user asked for the color panel itself
+(screenshotted: the full RGB/HSV/Linear `ColorPicker` a `ColorPickerButton`'s popup shows) to stay
+"always visible and fixed" in the column instead of opening on demand from a small swatch button.
+
+`ColorBar` swapped its `_swatch: ColorPickerButton` for `_picker: ColorPicker` wrapped in a
+`PanelContainer` (`_picker_wrap`, needed since `ColorPicker` — a `VBoxContainer` — has no `panel`
+stylebox slot of its own for `set_color_warning`'s outline). `open_color_picker()` is gone outright —
+there's nothing left to "open." Every other public method kept its exact signature
+(`set_paint_color`/`get_paint_color`/`color_changed`/`push_history`/`history`/`set_history`/
+`set_color_warning`), so `PaintPanel` and the rest of `editor_shell`'s wiring needed zero changes
+beyond deleting the two now-pointless `open_color_picker()` call sites:
+`ShortcutActions.TOOL_CHANGE_COLOR`'s dispatch entry (still real/rebindable, just an inert no-op now)
+and `_on_canvas_middle_clicked`'s empty-space fallback (now a no-op too).
+
+`color_committed`'s trigger had to change since a plain `ColorPicker` has no native "popup closed"
+moment: a new one-shot `Timer` (`COMMIT_DEBOUNCE_SEC = 0.35`) restarts on every `color_changed` tick
+and fires `color_committed` once it actually elapses — i.e. once the user stops dragging for 350ms.
+A history-swatch pick still emits both signals atomically (no drag to debounce) and explicitly stops
+the timer first, so a stale in-flight debounce from a preceding drag can't fire a second, redundant
+commit right after. The bespoke recent-colors history strip (`push_history`, tied to actual
+`PaintTool.painted` commits) is unrelated to and was left alongside `ColorPicker`'s own native
+Swatches/Recent Colors sections (left at their engine defaults, not hidden) — two different features
+that happen to share a name; `_history_row` switched from `HBoxContainer` to `HFlowContainer` so it
+wraps across rows in the column's narrower width instead of overflowing horizontally.
+
+`tests/unit/color_bar_test.gd` updated to poke `_picker`/`_picker_wrap` instead of `_swatch`; the old
+popup-closed-based commit test now fires `_commit_timer.timeout` directly instead of
+`_swatch.popup_closed`, rather than actually waiting out the real 0.35s debounce.
+
+---
+
+## 2026-08-10 — Paint column: every painting tool grouped into one column, Paint Selection live-sync
+
+Consolidated every painting-related control into a single new dock column, `PaintPanel`
+(`ui/paint_panel.gd`), inserted right after the canvas, before Layers. Before: Paint/Gradient/
+Pattern buttons lived in `ToolBar`, the current-color swatch + recent-colors history floated as
+`ColorBar` over the canvas's bottom-center, and the gradient stop/kind editor floated as
+`GradientPanel` over the canvas's top-left. `PaintPanel` is plain and always-visible (like `ToolBar`
+itself), not a collapsible `DockSection`.
+
+`PaintPanel` doesn't own `ColorBar`/`GradientPanel` internals — `editor_shell` still constructs both
+exactly as before and just parents them into `color_slot()`/`gradient_slot()` instead of
+`_canvas_host`, so their public APIs and every existing `_on_gradient_panel_*` handler needed zero
+changes. Both classes only lost their "floating overlay" framing: `ColorBar` dropped
+`anchor_bottom_center()` + its floating stylebox override; `GradientPanel` dropped `anchor_top_left`/
+`_apply_anchor`/`_anchor_margin` + its own floating stylebox override. `GradientPanel.set_gradient`'s
+`if is_inside_tree(): _apply_anchor()` call went with it.
+
+`ToolBar` lost its Paint/Gradient/Pattern buttons outright (the 3 `_add()` calls + preceding
+separator), but `Btn.PAINT`/`GRADIENT`/`PATTERN` stay real enum values, still real
+`ShortcutActions`-backed dispatch ids (G/GG, Ctrl+G, P keep working) — `editor_shell._on_toolbar`'s
+existing `_BTN_TO_TOOL` dispatch needed no changes, same "logical id, no button slot" idiom
+`Btn.REFERENCE`/`ADD_DIAMOND` already used. New `ToolBar.button_group()` getter exposes `_group` so
+`PaintPanel`'s own Gradient/Pattern/Paint `ToolButton`s can join the SAME `ButtonGroup` resource
+(shareable across Controls in different parents) — the whole app keeps exactly one active tool with
+zero cross-panel bookkeeping; `ToolBar.clear_active()` (reads `_group.get_pressed_button()`) already
+worked unmodified regardless of which panel holds the pressed button. `editor_shell._refresh_tool_ui`
+now calls both `_toolbar.set_active(btn)` and `_paint_panel.set_active(btn)` unconditionally — each
+is a cheap `has()`-guarded no-op for ids it doesn't own. Same dual-dispatch pattern for
+`refresh_keycaps` after a rebind.
+
+**New: Paint Selection**, a live-sync toggle (`Glyph.PAINT_SELECTION` — a dashed marquee with a
+filled center dot, distinct from `Glyph.PAINT`'s flat rect+drip) sitting at the bottom of the column
+next to the relocated Paint button. Deliberately NOT in the shared `ButtonGroup` — it's an
+independent state, not a mutually-exclusive tool (Vertex mode can stay active while armed). While
+armed (`editor_shell._paint_selection_armed`), every subsequent color change live-recolors every
+currently selected face (fill)/edge (stroke) via a second `RecolorSession` instance
+(`_paint_selection_session`) — orchestrated directly in `editor_shell`, the same idiom the existing
+popup-driven `_recolor` session used (no new coordinator class): `ColorBar.color_changed` (fires on
+every live drag tick) drives `.preview()`; a new `ColorBar.color_committed` signal — fires on the
+picker popup closing, or atomically alongside a history-swatch pick, since a history click has no
+separate "drag ended" moment — drives `.commit()` (one undo step) and immediately re-`begin()`s so
+the next drag can preview again (`RecolorSession.commit()` always ends its own session).
+`SelectionModel.changed` while armed commits whatever was previewed on the OLD selection first, then
+re-`begin()`s over the NEW one (`_resync_paint_selection`), so switching the selection mid-arm never
+silently drops an in-flight preview. Disarming (toggle clicked off) commits any pending preview too
+(`RecolorSession.commit` is a safe no-op if nothing's active/changed).
+
+**Middle-click on a plain face changed from a `RecolorSession` popup to an eyedropper + arm**
+(reversing that one branch of the 2026-07-02 "Color popup = middle-click" design): selects the face,
+seeds the swatch from its resolved fill (`ColorBar.set_paint_color`, no signal), and calls the new
+`_arm_paint_selection()` — so the very next color pick live-recolors it (and anything else selected)
+in place, rather than opening a popup scoped to just that one face. The gradient-face no-op branch
+and both EDGE branches (whole-shape outline editor / standalone segment editor) are unchanged. As a
+consequence, `_color_popup` (`ColorEditPopup`)'s shared shell instance lost its only other caller —
+it now handles just the layer color-tag editor (`_on_layer_color_tag_requested`), so
+`_on_popup_color_preview`/`_on_recolor_commit`/`_on_recolor_cancel` were simplified to drop their now
+always-false `_editing_layer_tag_id == -1` branch, and the now-fully-dead `_recolor: RecolorSession`
+field/construction was removed.
+
+No `AssetDocument.FORMAT_VERSION` bump — this whole change is UI/session-state only, nothing about
+the persisted document shape changed.
+
+---
+
 ## 2026-08-09 — Merge Vertices toolbar button (Figma-style average merge)
 
 New `TopologyOps.merge_vertices(doc, ids: Array[int]) -> int` collapses 2+ vertices into one at

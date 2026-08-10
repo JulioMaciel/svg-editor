@@ -1,13 +1,18 @@
 class_name ToolBar
 extends PanelContainer
 ## Docked left tool column (matches the right dock's flat panel look): Add / Line (create) | Vertex /
-## Edge / Face / Shape / Curve (edit modes) | Paint (recolor) / Gradient (gradient fill) / Texture —
-## one active at a time, as tall glyph+label toggle buttons. Emits action_selected(btn) on click;
-## set_active(btn) reflects a change made elsewhere (keyboard / auto-switch after Add) without
-## re-emitting. Tool order refined from polygon_2d_plus's left island. The Reference tool has no
-## toolbar button of its own anymore -- its activation button lives in ReferencePanel instead (see
-## ReferencePanel doc comment); Btn.REFERENCE stays a real ShortcutActions-backed id (default key R)
-## for the keyboard path and editor_shell's _BTN_TO_TOOL lookup, just with no grid slot here.
+## Edge / Face / Shape / Curve (edit modes) | arrange/grid actions — one active at a time (mode
+## buttons), as tall glyph+label toggle buttons. Emits action_selected(btn) on click; set_active(btn)
+## reflects a change made elsewhere (keyboard / auto-switch after Add) without re-emitting. Tool
+## order refined from polygon_2d_plus's left island. The Reference tool has no toolbar button of its
+## own anymore -- its activation button lives in ReferencePanel instead (see ReferencePanel doc
+## comment); Btn.REFERENCE stays a real ShortcutActions-backed id (default key R) for the keyboard
+## path and editor_shell's _BTN_TO_TOOL lookup, just with no grid slot here -- same story for
+## Btn.PAINT/GRADIENT/PATTERN now: the painting-tools reorg moved their buttons into PaintPanel (see
+## ui/paint_panel.gd), but the enum values/ShortcutActions/dispatch stay real, just with no button
+## slot in THIS panel anymore. PaintPanel's Gradient/Pattern/Paint buttons share this panel's own
+## _group (see button_group()) so the whole app still has exactly one active tool at a time, visually
+## enforced by one ButtonGroup resource spanning both Controls.
 
 signal action_selected(btn: int)
 signal center_view_pressed                        ## click on Center -> recenter camera on the artwork
@@ -37,9 +42,6 @@ const BTN_ACTION := {
 	Btn.FACE: ShortcutActions.MODE_FACE,
 	Btn.SHAPE: ShortcutActions.MODE_SHAPE,
 	Btn.CURVE: ShortcutActions.MODE_CURVE,
-	Btn.PAINT: ShortcutActions.TOOL_PAINT,
-	Btn.GRADIENT: ShortcutActions.TOOL_GRADIENT,
-	Btn.PATTERN: ShortcutActions.TOOL_PATTERN,
 	Btn.LINE: ShortcutActions.TOOL_LINE,
 	Btn.DUP_SCALE: ShortcutActions.TOOL_DUP_SCALE,
 	Btn.DUP_SCALE_FREE: ShortcutActions.TOOL_DUP_SCALE_FREE,
@@ -160,10 +162,6 @@ func _ready() -> void:
 	vb.add_child(decimal_grid_btn)
 	_decimal_grid_btn = decimal_grid_btn
 	vb.add_child(HSeparator.new())
-	_add(vb, Btn.PAINT, ToolButton.Glyph.PAINT, "Paint", PackedStringArray(["G", "GG"]), "Paint (G) · double-tap for Gradient (GG) · middle-click to recolor")
-	_add(vb, Btn.GRADIENT, ToolButton.Glyph.GRADIENT, "Gradient", PackedStringArray(["Ctrl+G"]), "Gradient (Ctrl+G) · click a shape to paint/edit its gradient · drag the axis handles on-canvas, edit stops in the panel")
-	_add(vb, Btn.PATTERN, ToolButton.Glyph.PATTERN, "Texture", PackedStringArray(["P"]), "Hand-painted texture (P) · pick a recipe in the Textures dock, then click a face to paint it tinted with the current color")
-	vb.add_child(HSeparator.new())
 	var center_view := ToolButton.new()
 	center_view.setup(ToolButton.Glyph.CENTER_VIEW, "Center", PackedStringArray(),
 		"Center the view on the artwork (keeps current zoom)")
@@ -182,6 +180,16 @@ func _ready() -> void:
 	vb.add_child(spacer)
 	# No button starts pressed -- editor_shell's own boot sequence (_setup_tools -> deactivate_all
 	# -> _refresh_tool_ui) is the single source of truth for the toolbar's initial pressed state.
+
+
+## The shared exclusive-tool ButtonGroup -- PaintPanel's Gradient/Pattern/Paint buttons join this
+## same resource (a ButtonGroup is a Resource, shareable across Controls in different parents) so
+## the whole app keeps exactly one active tool at a time without any cross-panel bookkeeping: Godot's
+## native ButtonGroup auto-unpresses whichever button was pressed, regardless of which Control holds
+## it. clear_active() below already reads _group.get_pressed_button(), so it keeps working unmodified
+## even when the pressed button lives in PaintPanel instead of here.
+func button_group() -> ButtonGroup:
+	return _group
 
 
 func set_active(btn: int) -> void:

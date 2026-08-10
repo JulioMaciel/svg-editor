@@ -8,18 +8,20 @@ extends "res://tests/framework/node_test_case.gd"
 ## (see test_add_square_right_click_emits_add_shape_menu_requested below). The Reference tool has no
 ## toolbar button of its own anymore (2026-08-07) -- its activation button moved to ReferencePanel,
 ## see reference_panel_test.gd; Btn.REFERENCE stays a real id (editor_shell/_BTN_TO_TOOL, keyboard
-## shortcut) with no grid slot here, same as ADD_DIAMOND/ADD_HEXAGON/ADD_OCTAGON below.
+## shortcut) with no grid slot here, same as ADD_DIAMOND/ADD_HEXAGON/ADD_OCTAGON below. Paint/
+## Gradient/Pattern moved out too (2026-08-10, painting-tools reorg) -- their buttons now live in
+## PaintPanel, see paint_panel_test.gd; Btn.PAINT/GRADIENT/PATTERN stay real ids the same way.
 func test_has_one_button_per_action() -> void:
 	var tb := ToolBar.new()
 	_mount(tb)
-	assert_eq(tb._buttons.size(), 15)
+	assert_eq(tb._buttons.size(), 12)
 	for btn in [ToolBar.Btn.ADD_SQUARE, ToolBar.Btn.ADD_TRIANGLE, ToolBar.Btn.ADD_CIRCLE, ToolBar.Btn.ADD_CAPSULE,
 			ToolBar.Btn.VERTEX, ToolBar.Btn.EDGE,
-			ToolBar.Btn.FACE, ToolBar.Btn.SHAPE, ToolBar.Btn.CURVE, ToolBar.Btn.PAINT,
-			ToolBar.Btn.GRADIENT, ToolBar.Btn.PATTERN, ToolBar.Btn.LINE,
+			ToolBar.Btn.FACE, ToolBar.Btn.SHAPE, ToolBar.Btn.CURVE, ToolBar.Btn.LINE,
 			ToolBar.Btn.DUP_SCALE, ToolBar.Btn.DUP_SCALE_FREE]:
 		assert_true(tb._buttons.has(btn))
-	for btn in [ToolBar.Btn.ADD_DIAMOND, ToolBar.Btn.ADD_HEXAGON, ToolBar.Btn.ADD_OCTAGON, ToolBar.Btn.REFERENCE]:
+	for btn in [ToolBar.Btn.ADD_DIAMOND, ToolBar.Btn.ADD_HEXAGON, ToolBar.Btn.ADD_OCTAGON, ToolBar.Btn.REFERENCE,
+			ToolBar.Btn.PAINT, ToolBar.Btn.GRADIENT, ToolBar.Btn.PATTERN]:
 		assert_false(tb._buttons.has(btn))
 
 
@@ -284,17 +286,15 @@ func test_mirror_curve_trigger_press_emits_menu_requested_with_global_rect() -> 
 	assert_eq(got[0], tb._mirror_curve_trigger_btn.get_global_rect())
 
 
-func test_mode_buttons_advertise_number_and_paint_shortcuts() -> void:
+func test_mode_buttons_advertise_number_shortcuts() -> void:
 	var tb := ToolBar.new()
 	_mount(tb)
-	# The vertex/edge/face modes bind to 1/2/3 and paint to G — the tooltip surfaces them.
+	# The vertex/edge/face modes bind to 1/2/3 — the tooltip surfaces them. Paint/Gradient's own
+	# tooltips are covered by paint_panel_test.gd now (2026-08-10, painting-tools reorg).
 	assert_eq((tb._buttons[ToolBar.Btn.VERTEX] as Button).tooltip_text, "Vertex (1)")
 	assert_eq((tb._buttons[ToolBar.Btn.EDGE] as Button).tooltip_text, "Edge (2)")
 	assert_eq((tb._buttons[ToolBar.Btn.FACE] as Button).tooltip_text, "Face (3)")
 	assert_eq((tb._buttons[ToolBar.Btn.CURVE] as Button).tooltip_text, "Curve (5) · cycle kind (C)")
-	# Paint advertises G (activate) and GG (jump on to Gradient); the color popup is middle-click now.
-	assert_eq((tb._buttons[ToolBar.Btn.PAINT] as Button).tooltip_text, "Paint (G) · double-tap for Gradient (GG) · middle-click to recolor")
-	assert_eq((tb._buttons[ToolBar.Btn.GRADIENT] as Button).tooltip_text, "Gradient (Ctrl+G) · click a shape to paint/edit its gradient · drag the axis handles on-canvas, edit stops in the panel")
 
 
 func test_center_view_press_emits_center_view_pressed() -> void:
@@ -314,3 +314,13 @@ func test_center_view_is_not_part_of_the_exclusive_tool_group() -> void:
 	tb.set_active(ToolBar.Btn.SHAPE)
 	tb._center_view_btn.pressed.emit()
 	assert_true((tb._buttons[ToolBar.Btn.SHAPE] as Button).button_pressed)
+
+
+## button_group() exposes the same exclusive-tool ButtonGroup every ToolBar button already joins --
+## PaintPanel's Gradient/Pattern/Paint buttons join this same resource (see paint_panel_test.gd) so
+## the whole app keeps exactly one active tool across both Controls with no cross-panel bookkeeping.
+func test_button_group_returns_the_shared_group() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	assert_eq(tb.button_group(), tb._group)
+	assert_eq((tb._buttons[ToolBar.Btn.SHAPE] as Button).button_group, tb.button_group())

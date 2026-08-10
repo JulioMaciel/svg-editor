@@ -92,3 +92,29 @@ func test_edge_stroke_recolored_and_rolled_back() -> void:
 	assert_eq(doc.edges.get_edge(eid).stroke, Color.BLUE)
 	rs.cancel()
 	assert_eq(doc.edges.get_edge(eid).stroke, original)
+
+
+## Multiple faces AND edges at once ("could be multiple", the Paint Selection toggle's whole point --
+## see editor_shell._arm_paint_selection/_paint_selection_session) -- every one previews/commits/
+## cancels together, as a single unit, not independently.
+func test_multiple_faces_and_edges_recolor_and_roll_back_together() -> void:
+	var s := _make()
+	var doc: AssetDocument = s["doc"]
+	var ctx: ToolContext = s["ctx"]
+	var rs: RecolorSession = s["rs"]
+	var fid1 := int(s["fid"])
+	var layer := doc.layers.order()[0]
+	var fid2 := TopologyOps.add_default_shape(doc, Vector2i(2, 2), 4, layer, Color.YELLOW, Color.BLACK, 2)
+	var eids := doc.edges.ids()
+	assert_true(rs.begin([fid1, fid2] as Array[int], [eids[0], eids[1]] as Array[int]))
+	rs.preview(Color.PURPLE)
+	assert_eq(doc.faces.get_face(fid1).fill, Color.PURPLE)
+	assert_eq(doc.faces.get_face(fid2).fill, Color.PURPLE)
+	assert_eq(doc.edges.get_edge(eids[0]).stroke, Color.PURPLE)
+	assert_eq(doc.edges.get_edge(eids[1]).stroke, Color.PURPLE)
+	rs.commit(Color.PURPLE)
+	assert_true(ctx.history.can_undo())
+	var snap := ctx.history.undo(doc.snapshot())
+	doc.from_json(snap)
+	assert_eq(doc.faces.get_face(fid1).fill, Color.RED)
+	assert_eq(doc.faces.get_face(fid2).fill, Color.YELLOW)

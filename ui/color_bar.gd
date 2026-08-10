@@ -1,109 +1,95 @@
 class_name ColorBar
 extends PanelContainer
-## Floating overlay docked in the canvas's bottom-center: the one place paint color lives now —
-## replaces the old per-toolbar-row swatches (ToolBar used to carry a ColorPickerButton beside both
-## Paint and Texture, mirroring the same ctx.color). Built entirely in _init() (no .tscn), same
-## reasoning as ViewOptionsPanel: editor_shell wires setters into this panel while it's still part
-## of a detached (not-yet-in-tree) subtree during boot, and _ready() wouldn't have fired yet at
-## that point.
+## The current-color picker + recent-colors history strip, embedded at the top of the Paint column
+## (PaintPanel) — the one place paint color lives now, replacing the old per-toolbar-row swatches
+## (ToolBar used to carry a ColorPickerButton beside both Paint and Texture, mirroring the same
+## ctx.color). Since the painting-tools reorg this is a plain, always-visible embedded `ColorPicker`
+## (full RGB/HSV/Linear tabs + sliders + hex field, same control a `ColorPickerButton`'s popup shows)
+## — was a floating bottom-center overlay with a small swatch-that-opens-a-popup before that (see
+## CLAUDE.md's Paint column standing decision); the user asked for the picker itself to stay
+## permanently visible/fixed in the column instead of being opened on demand. Built entirely in
+## _init() (no .tscn), same reasoning as ViewOptionsPanel: editor_shell wires setters into this panel
+## while it's still part of a detached (not-yet-in-tree) subtree during boot, and _ready() wouldn't
+## have fired yet at that point.
 ##
-## Layout, left to right: the current-color swatch (editable) | a recent-colors history strip
-## (click to reselect). History is pushed by the caller via push_history() — NOT wired to this
-## swatch's own color_changed (that fires on every live drag tick inside the picker; the caller
-## instead pushes only when a color is actually committed to the model — see PaintTool.painted and
-## CLAUDE.md's color-bar entry). Deliberately carries nothing gradient-related: the Gradient brush
-## always paints [current color -> solid black], freshly derived from this bar's own current color
-## on every paint rather than any separate remembered template, so there's no gradient state here
-## to show — and manual on-canvas gradient-stop edits never feed back into this bar either way.
+## Layout, top to bottom: the embedded `ColorPicker` (editable, always visible) | a recent-colors
+## history strip (click to reselect), wrapped across rows to fit the column's width. History is
+## pushed by the caller via push_history() — NOT wired to this picker's own color_changed (that fires
+## on every live drag tick; the caller instead pushes only when a color is actually committed to the
+## model — see PaintTool.painted and CLAUDE.md's Paint column entry). color_committed (below) is this
+## panel's own best-effort "the user stopped dragging" signal: `ColorPicker` has no native
+## popup-close/release signal to hook (unlike `ColorPickerButton`, which had `popup_closed`), so a
+## short debounce timer restarts on every color_changed tick and fires committed once ticks stop.
+## Deliberately carries nothing gradient-related: the Gradient brush always paints
+## [current color -> solid black], freshly derived from this picker's own current color on every
+## paint rather than any separate remembered template, so there's no gradient state here to show —
+## and manual on-canvas gradient-stop edits never feed back into this panel either way.
 
-signal color_changed(c: Color)  ## the current color changed (edited directly, or a history swatch was picked)
+signal color_changed(c: Color)  ## the current color changed (edited directly, or a history swatch was picked) — fires on every live drag tick
+signal color_committed(c: Color)  ## a color choice looks FINAL — ticks stopped for COMMIT_DEBOUNCE_SEC, or a history swatch was clicked (atomic, no drag) — drives the Paint Selection live-sync commit, see editor_shell
 
 const MAX_HISTORY := 8
-const SWATCH_SIZE := Vector2(28, 28)
 const HISTORY_SWATCH_SIZE := Vector2(22, 22)
+const COMMIT_DEBOUNCE_SEC := 0.35  ## how long color_changed must stay quiet before a drag reads as "committed" — see color_committed above
 
-var _swatch := ColorPickerButton.new()
-var _history_row := HBoxContainer.new()
+var _picker := ColorPicker.new()
+var _picker_wrap := PanelContainer.new()  ## carries the warning-outline stylebox override, see set_color_warning -- ColorPicker itself (a VBoxContainer) has no "panel" stylebox slot of its own
+var _commit_timer := Timer.new()
+var _history_row := HFlowContainer.new()  ## wraps across rows instead of overflowing -- this column is narrower than the old bottom bar was
 var _history_hex: PackedStringArray = PackedStringArray()
-var _hb: HBoxContainer
+var _vb: VBoxContainer
 
 
 func _init() -> void:
-	add_theme_stylebox_override(&"panel", ThemeProvider.make_floating_panel_style())
-	_hb = HBoxContainer.new()
-	_hb.add_theme_constant_override(&"separation", 6)
-	add_child(_hb)
+	_vb = VBoxContainer.new()
+	_vb.add_theme_constant_override(&"separation", 6)
+	add_child(_vb)
 
-	_swatch.custom_minimum_size = SWATCH_SIZE
-	_swatch.color = SettingsKeys.DEFAULT_PAINT_COLOR
-	_swatch.edit_alpha = true
-	_swatch.color_changed.connect(_on_swatch_color)
-	_swatch.tooltip_text = "Paint color (Alt+G)"
-	_hb.add_child(_swatch)
+	_picker.color = SettingsKeys.DEFAULT_PAINT_COLOR
+	_picker.edit_alpha = true
+	_picker.color_changed.connect(_on_picker_color)
+	_picker_wrap.tooltip_text = "Paint color"
+	_picker_wrap.add_child(_picker)
+	_vb.add_child(_picker_wrap)
 
-	_hb.add_child(VSeparator.new())
+	_commit_timer.one_shot = true
+	_commit_timer.wait_time = COMMIT_DEBOUNCE_SEC
+	_commit_timer.timeout.connect(func() -> void: color_committed.emit(_picker.color))
+	add_child(_commit_timer)
 
-	_history_row.add_theme_constant_override(&"separation", 3)
-	_hb.add_child(_history_row)
+	_vb.add_child(HSeparator.new())
 
-
-## Anchors to the parent's bottom-center, `margin` px up from the bottom edge. Same hand-computed
-## approach as ViewOptionsPanel.anchor_top_right (see that method's comment for why): `size` from
-## `_hb`'s own minimum size plus the panel stylebox's minimum size, not self's combined-minimum-size
-## (stale at this synchronous point), and anchors/offsets derived purely from that rather than
-## set_anchors_and_offsets_preset (which reads a parent size this panel may not have yet).
-func anchor_bottom_center(margin: float = 8.0) -> void:
-	var panel_margin := get_theme_stylebox(&"panel").get_minimum_size()
-	# Captured once into a local, then used for every offset below instead of ever reading `size`
-	# again — setting the anchor_*/offset_* properties one at a time each recomputes this Control's
-	# live `size`/`position` as a side effect (to preserve on-screen placement across the change),
-	# so a formula that reads `size.x` a second time mid-sequence can read an already-drifted value
-	# and land the two horizontal offsets asymmetric around center instead of mirrored. Using only
-	# this local avoids depending on `size` staying stable across the four assignments at all.
-	var target := _hb.get_combined_minimum_size() + panel_margin
-	anchor_left = 0.5
-	anchor_right = 0.5
-	anchor_top = 1.0
-	anchor_bottom = 1.0
-	offset_left = -target.x * 0.5
-	offset_right = target.x * 0.5
-	offset_top = -margin - target.y
-	offset_bottom = -margin
+	_history_row.add_theme_constant_override(&"h_separation", 3)
+	_history_row.add_theme_constant_override(&"v_separation", 3)
+	_vb.add_child(_history_row)
 
 
-## Seeds the swatch without emitting (shell calls this once at startup, from Settings, and to seed
-## the swatch after a history-swatch pick already updated it internally).
+## Seeds the picker without emitting (shell calls this once at startup, from Settings, and to seed
+## the picker after a history-swatch pick already updated it internally). Never schedules a commit.
 func set_paint_color(c: Color) -> void:
-	_swatch.color_changed.disconnect(_on_swatch_color)
-	_swatch.color = c
-	_swatch.color_changed.connect(_on_swatch_color)
+	_picker.color_changed.disconnect(_on_picker_color)
+	_picker.color = c
+	_picker.color_changed.connect(_on_picker_color)
 
 
 func get_paint_color() -> Color:
-	return _swatch.color
+	return _picker.color
 
 
-## Pops the swatch's built-in color picker (used by the GG shortcut / empty-space middle-click).
-func open_color_picker() -> void:
-	var popup := _swatch.get_popup()
-	if popup != null:
-		popup.popup_centered()
-
-
-## Shows/hides a warning outline + tooltip on the current-color swatch (e.g. the current color
-## collides with a registered texture marker, so painting with it would render textured instead of
-## flat). Empty text clears the warning.
+## Shows/hides a warning outline + tooltip on the picker (e.g. the current color collides with a
+## registered texture marker, so painting with it would render textured instead of flat). Empty text
+## clears the warning.
 func set_color_warning(text: String) -> void:
 	if text == "":
-		_swatch.tooltip_text = "Paint color (Alt+G)"
-		_swatch.remove_theme_stylebox_override(&"normal")
+		_picker_wrap.tooltip_text = "Paint color"
+		_picker_wrap.remove_theme_stylebox_override(&"panel")
 		return
-	_swatch.tooltip_text = text
+	_picker_wrap.tooltip_text = text
 	var style := StyleBoxFlat.new()
 	style.draw_center = false
 	style.border_color = ThemeProvider.COLOR_WARNING
 	style.set_border_width_all(2)
-	_swatch.add_theme_stylebox_override(&"normal", style)
+	_picker_wrap.add_theme_stylebox_override(&"panel", style)
 
 
 ## The current recent-colors history, most-recent-first, as 8-char rgba hex strings — for Settings
@@ -160,7 +146,10 @@ func _rebuild_history_row() -> void:
 func _pick_history_color(c: Color) -> void:
 	set_paint_color(c)
 	color_changed.emit(c)
+	color_committed.emit(c)  # atomic pick, no drag -- no debounce needed, this IS the final choice
+	_commit_timer.stop()  # a pick right after an in-progress drag must not let the stale timer fire a second, redundant commit
 
 
-func _on_swatch_color(c: Color) -> void:
+func _on_picker_color(c: Color) -> void:
 	color_changed.emit(c)
+	_commit_timer.start()  # restart the "stopped dragging" debounce on every tick

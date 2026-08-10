@@ -5,7 +5,9 @@ extends "res://tests/framework/node_test_case.gd"
 ## is edited via the swatch's own ColorPickerButton popup (edit_alpha=true) — there's no separate
 ## opacity field. Each row's up/down buttons emit stop_move_requested(idx, delta), disabled at
 ## whichever end of the list has no such neighbor. Built in _init() -- same "mounted, not
-## constructed-then-tested-cold" idiom as color_bar_test.gd.
+## constructed-then-tested-cold" idiom as color_bar_test.gd. Embedded in PaintPanel since the
+## 2026-08-10 painting-tools reorg (was a floating top-left overlay before — anchor_top_left() is
+## gone; no test ever covered that anchoring, so nothing to remove here).
 
 
 func _stops() -> Array[FaceGradient.Stop]:

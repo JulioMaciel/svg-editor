@@ -73,10 +73,11 @@ var _clipboard: Dictionary = {}  # last Ctrl+C payload (a ClipboardOps blob) —
 var _last_g_ms := -100000
 var _layers_refresh_queued := false  # coalesces bursts of _selection.changed, see _queue_layers_refresh
 
-var _recolor: RecolorSession
+var _paint_selection_session: RecolorSession  # live-sync recolor of the current SelectionModel selection, see Paint Selection toggle
+var _paint_selection_armed := false  # true while the Paint Selection toggle is on (button click, or the middle-click eyedrop path)
 var _gradient_edit: GradientEditSession
 var _gradient_baker: GradientBaker
-var _gradient_panel: GradientPanel  # floating overlay: type/reverse/bar/stop-list editing off-canvas
+var _gradient_panel: GradientPanel  # embedded in the Paint column: type/reverse/bar/stop-list editing
 var _gradient_panel_face_id := -1  # which face the panel is currently showing/editing, -1: hidden
 var _gradient_panel_change_open := false  # true mid-gesture (bar drag or swatch drag) after
 # _gradient_edit.begin() but before commit() -- mirrors PaintTool._change_open's lazy-begin idiom;
@@ -93,7 +94,8 @@ var _dispatch: Dictionary[StringName, Callable] = {}
 var _canvas: CanvasView
 var _canvas_host: Control  # expand-fill host around _canvas, same as any other dock
 var _view_options: ViewOptionsPanel  # floating top-right overlay: grid/edges/vertices/curve toggles
-var _color_bar: ColorBar  # floating bottom-center overlay: paint color + recent-colors history + gradient previews
+var _color_bar: ColorBar  # embedded in the Paint column: paint color + recent-colors history
+var _paint_panel: PaintPanel  # dock column right after the canvas: every painting tool grouped in one place
 var _canvas_cell_px: int = 0  # tracks current base_cell_px for the zoom-fit math
 var _root_ui: VBoxContainer  # whole-UI container; its combined min size floors window-fit
 var _status: StatusBar
@@ -251,8 +253,6 @@ func _schedule_startup_refit() -> void:
 	# resolved yet at that earlier synchronous point -- same "layout hasn't settled" reason this
 	# whole function already waits two frames before trusting _root_ui's minimum size above.
 	_view_options.anchor_top_right()
-	_color_bar.anchor_bottom_center()
-	_gradient_panel.anchor_top_left()
 
 
 ## Grows the window (never shrinks it) so it's at least big enough for the whole UI's own combined
@@ -311,9 +311,11 @@ func _build_ui() -> void:
 
 	_build_dialogs()
 
-	# Shared plain-recolor popup — outline-style editing has its own popup instance inside
-	# OutlineStylesController, so no outline signals are wired here. Gradient stop colors are edited
-	# directly in GradientPanel (ColorPickerButton per row), not through this shared popup.
+	# Layer color-tag popup — its only remaining caller (plain face/edge recolor moved to the
+	# middle-click eyedrop + Paint Selection arm, see CLAUDE.md's Paint column standing decision).
+	# Outline-style editing has its own popup instance inside OutlineStylesController, so no outline
+	# signals are wired here. Gradient stop colors are edited directly in GradientPanel
+	# (ColorPickerButton per row), not through this popup.
 	_color_popup = ColorEditPopup.new()
 	add_child(_color_popup)
 	_color_popup.color_previewed.connect(_on_popup_color_preview)
@@ -411,11 +413,13 @@ func _build_ui() -> void:
 	_toolbar.make_shape_requested.connect(_on_make_shape_requested)
 	_toolbar.merge_vertices_requested.connect(_on_merge_vertices_requested)
 	_toolbar.refresh_keycaps(_shortcuts)
+	_paint_panel.refresh_keycaps(_shortcuts)
 	_color_bar.set_paint_color(
 		Settings.get_color(SettingsKeys.SECTION_UI, SettingsKeys.UI_PAINT_COLOR, SettingsKeys.DEFAULT_PAINT_COLOR))
 	_color_bar.set_history(Settings.get_string_array(SettingsKeys.SECTION_UI, SettingsKeys.UI_RECENT_COLORS, PackedStringArray()))
 	_refresh_color_warning(_color_bar.get_paint_color())
 	_color_bar.color_changed.connect(_on_color_changed)
+	_color_bar.color_committed.connect(_on_paint_color_committed)
 	_tex_ws.attach_ui(_textures, _textures_dock, _texture_graph)
 	_reference.opacity_changed.connect(_on_ref_opacity)
 	_reference.scale_requested.connect(_on_ref_scale)
@@ -471,11 +475,14 @@ func _build_ui() -> void:
 	_filesystem.duplicate_requested.connect(_on_fs_duplicate)
 
 
-## The SVG drawing workspace: Assets browser | tool column (paint swatch + Gradient button
-## live there now, see ToolBar) | canvas | right dock of collapsible sections (Layers /
-## Outline — see DockSection) | Textures column (Textures panel + Reference image, stacked).
-## Textures keeps its own dedicated column for width, but is itself a DockSection so a
-## click minimizes the whole column to its header strip.
+## The SVG drawing workspace: Assets browser | tool column (Vertex/Edge/Face/Shape/Curve modes +
+## arrange/grid actions, see ToolBar) | canvas | Paint column (every painting tool grouped in one
+## place — color swatch/history, Gradient/Pattern/Paint buttons, gradient stop editor, Paint
+## Selection toggle — see PaintPanel) | right dock of collapsible sections (Layers / Outline — see
+## DockSection) | Textures column (Textures panel + Reference image, stacked). The Paint column is
+## plain and always-visible (like ToolBar itself), not a collapsible DockSection. Textures keeps its
+## own dedicated column for width, but is itself a DockSection so a click minimizes the whole column
+## to its header strip.
 func _build_draw_view() -> HBoxContainer:
 	var view := HBoxContainer.new()
 	view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -538,8 +545,6 @@ func _build_draw_view() -> HBoxContainer:
 	# comment there for why calling it this early bakes a wrong position/size.
 
 	_color_bar = ColorBar.new()
-	_canvas_host.add_child(_color_bar)
-	# anchor_bottom_center() is likewise deferred to _schedule_startup_refit.
 
 	_gradient_panel = GradientPanel.new()
 	_gradient_panel.set_baker(_gradient_baker)
@@ -552,8 +557,18 @@ func _build_draw_view() -> HBoxContainer:
 	_gradient_panel.stop_offset_committed.connect(_on_gradient_panel_offset_committed)
 	_gradient_panel.stop_color_previewed.connect(_on_gradient_panel_color_previewed)
 	_gradient_panel.stop_color_committed.connect(_on_gradient_panel_color_committed)
-	_canvas_host.add_child(_gradient_panel)
-	# anchor_top_left() is likewise deferred to _schedule_startup_refit.
+
+	# Paint column: every painting tool grouped in one place, right after the canvas. Doesn't own
+	# ColorBar/GradientPanel -- they're parented into its slots here, keeping every existing setter/
+	# signal wire above untouched.
+	_paint_panel = PaintPanel.new()
+	_paint_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_paint_panel.color_slot().add_child(_color_bar)
+	_paint_panel.gradient_slot().add_child(_gradient_panel)
+	_paint_panel.set_button_group(_toolbar.button_group())
+	_paint_panel.action_selected.connect(_on_toolbar)
+	_paint_panel.paint_selection_toggled.connect(_on_paint_selection_toggled)
+	view.add_child(_paint_panel)
 
 	# Right dock: collapsible DockSections, each remembering its state via Settings.
 	_layers_col = _build_dock_column(250)
@@ -771,7 +786,7 @@ func _setup_tools() -> void:
 	# never persisted, always boots off (see the matching comment in _build_ui()).
 	_ctx.gradient_kind = Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_GRADIENT_KIND, FaceGradient.Kind.LINEAR)
 	_ctx.model_changed.connect(_after_model_change)
-	_recolor = RecolorSession.new(_ctx)
+	_paint_selection_session = RecolorSession.new(_ctx)
 	_gradient_edit = GradientEditSession.new(_ctx)
 	_outline_ctl.setup(_outline_panel, self)
 	_line_ctl = LineToolController.new()
@@ -1084,7 +1099,9 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.MIRROR_CURVE_BOTTOM_TO_TOP] = func() -> void: _on_mirror_edge_curves_requested(TopologyOps.MirrorShapeDir.BOTTOM_TO_TOP)
 	d[ShortcutActions.TOOL_DUP_SCALE] = func() -> void: _on_toolbar(ToolBar.Btn.DUP_SCALE)
 	d[ShortcutActions.TOOL_DUP_SCALE_FREE] = func() -> void: _on_toolbar(ToolBar.Btn.DUP_SCALE_FREE)
-	d[ShortcutActions.TOOL_CHANGE_COLOR] = func() -> void: _color_bar.open_color_picker()
+	# ColorBar's picker is permanently embedded/visible in the Paint column now (2026-08-10) -- there's
+	# nothing left to "open", so this action (still real/rebindable, see ShortcutActions) is inert.
+	d[ShortcutActions.TOOL_CHANGE_COLOR] = func() -> void: pass
 	d[ShortcutActions.VIEW_TILING] = _toggle_tiling
 	d[ShortcutActions.VIEW_SHOW_VERTICES] = func() -> void: _toggle_view_pref(ViewOptionsPanel.Option.VERTICES)
 	d[ShortcutActions.VIEW_SHOW_EDGES] = func() -> void: _toggle_view_pref(ViewOptionsPanel.Option.EDGES)
@@ -1400,6 +1417,7 @@ func _on_reset_shortcuts() -> void:
 func _apply_shortcut_change() -> void:
 	_shortcuts.save()
 	_toolbar.refresh_keycaps(_shortcuts)
+	_paint_panel.refresh_keycaps(_shortcuts)
 	_settings_dialog.refresh_shortcuts()
 
 
@@ -1499,7 +1517,18 @@ func _on_selection_changed() -> void:
 	_refresh_mirror_curve_enabled()
 	_refresh_make_shape_enabled()
 	_refresh_merge_vertices_enabled()
+	_resync_paint_selection()
 	_queue_layers_refresh()
+
+
+## Selection changed while Paint Selection is armed — commits whatever was live-previewed on the OLD
+## selection (finalizing any in-flight drag so nothing is silently dropped), then begins a fresh
+## session over the NEW selection. No-op while disarmed.
+func _resync_paint_selection() -> void:
+	if not _paint_selection_armed:
+		return
+	_paint_selection_session.commit(_color_bar.get_paint_color())
+	_paint_selection_session.begin(_selection.of_kind(SelectionModel.Kind.FACE), _selection.of_kind(SelectionModel.Kind.EDGE))
 
 
 ## Coalesces bursts of `_selection.changed` (e.g. box-select emits once per added id) into a single
@@ -1693,18 +1722,21 @@ func _paint_key(allow_double: bool) -> void:
 	_on_toolbar(ToolBar.Btn.PAINT)
 
 
-## Middle-click on the canvas: opens the color popup for whatever's directly under the cursor,
-## anchored at the click. A standalone-line edge opens the full raw-stroke segment editor
-## (LineToolController), unchanged from before. A FACE's boundary edge instead opens the SAME
-## editor scoped to the WHOLE shape's boundary at once (generalized as part of the outline redesign
-## -- a face's boundary is one cohesive outline unit, same "shape" grouping used everywhere else in
-## this codebase). A gradient face's body/axis is left alone entirely — a flat middle-click recolor
-## would clobber the gradient via FaceStore.set_fill, and there's nothing else to open here anymore
-## (stops/kind are the floating GradientPanel's job now, see ui/gradient_panel.gd); a plain face
-## still opens a single-entity RecolorSession. A normal pick() miss (e.g. a locked layer/group, or
-## a hidden face) falls back to Picker.pick_sole_shape -- if exactly one shape unambiguously occupies
-## that point, it's the obvious target regardless of what's selected in the Layers panel. Nothing
-## under the cursor even then falls back to editing the current paint color.
+## Middle-click on the canvas: acts on whatever's directly under the cursor. A standalone-line edge
+## opens the full raw-stroke segment editor (LineToolController), unchanged from before. A FACE's
+## boundary edge instead opens the SAME editor scoped to the WHOLE shape's boundary at once
+## (generalized as part of the outline redesign -- a face's boundary is one cohesive outline unit,
+## same "shape" grouping used everywhere else in this codebase). A gradient face's body/axis is left
+## alone entirely — a flat middle-click recolor would clobber the gradient via FaceStore.set_fill,
+## and there's nothing else to open here anymore (stops/kind are the embedded GradientPanel's job
+## now, see ui/gradient_panel.gd). A plain face is an eyedropper + arm, not a popup (reversed as part
+## of the painting-tools reorg — see CLAUDE.md's Paint column standing decision): selects the face,
+## seeds the Paint column's swatch from its resolved fill, and arms Paint Selection so the very next
+## color change live-recolors it (and anything else selected) in place. A normal pick() miss (e.g. a
+## locked layer/group, or a hidden face) falls back to Picker.pick_sole_shape -- if exactly one shape
+## unambiguously occupies that point, it's the obvious target regardless of what's selected in the
+## Layers panel. Nothing under the cursor is a no-op now — the picker is already always visible in
+## the Paint column, so there's nothing left to open (was `ColorBar.open_color_picker()` before).
 func _on_canvas_middle_clicked(at: Vector2) -> void:
 	var hit := _canvas.pick_at_cursor()
 	if hit["kind"] == Picker.NONE:
@@ -1712,12 +1744,16 @@ func _on_canvas_middle_clicked(at: Vector2) -> void:
 	if hit["kind"] == SelectionModel.Kind.FACE:
 		var fid: int = hit["id"]
 		var f := _doc.faces.get_face(fid)
-		if f != null and f.gradient != null:
+		if f == null:
+			return
+		if f.gradient != null:
 			DebugLog.line("[gradient] middle-click no-op on gradient face f%d -- edit in the panel" % fid)
 			return
-		if _recolor.begin([fid], []):
-			_color_popup.edit(_recolor.seed_color(), at)
-			DebugLog.line("[recolor] begin (face f%d, middle-click)" % fid)
+		_selection.select_only(SelectionModel.Kind.FACE, fid)
+		_color_bar.set_paint_color(f.fill)
+		_ctx.color = f.fill
+		_arm_paint_selection()
+		DebugLog.line("[paint] eyedrop + arm Paint Selection (face f%d, middle-click)" % fid)
 		return
 	if hit["kind"] == SelectionModel.Kind.EDGE:
 		var eid: int = hit["id"]
@@ -1732,8 +1768,8 @@ func _on_canvas_middle_clicked(at: Vector2) -> void:
 		_line_ctl.open_segment_editor(eid, at)
 		DebugLog.line("[line] edit segment e%d (middle-click)" % eid)
 		return
-	_color_bar.open_color_picker()
-	DebugLog.line("[paint] color picker (middle-click, nothing under cursor)")
+	# Nothing under the cursor -- ColorBar's picker is already permanently visible in the Paint
+	# column (2026-08-10), so there's nothing left to open here.
 
 
 ## Shift+left-click on a standalone line (ToolController._on_pressed intercepts it before any tool
@@ -1790,27 +1826,23 @@ func _on_arrange_menu_action(id: int) -> void:
 		_dispatch[action].call()
 
 
-func _on_popup_color_preview(c: Color) -> void:
-	if _editing_layer_tag_id != -1:
-		return  # a color tag has no live canvas effect — nothing to preview
-	_recolor.preview(c)
+## _color_popup's only remaining caller is the layer color-tag editor (_on_layer_color_tag_requested)
+## -- the plain face/edge recolor it used to also serve is gone, replaced by the middle-click
+## eyedrop + Paint Selection arm (see _on_canvas_middle_clicked and CLAUDE.md's Paint column standing
+## decision), so these 3 handlers no longer need to branch on _editing_layer_tag_id.
+func _on_popup_color_preview(_c: Color) -> void:
+	pass  # a color tag has no live canvas effect — nothing to preview
 
 
 func _on_recolor_commit(c: Color) -> void:
-	if _editing_layer_tag_id != -1:
-		_doc.layers.set_color_tag(_editing_layer_tag_id, Color(c.r, c.g, c.b, 1.0))
-		_mark_dirty()
-		_editing_layer_tag_id = -1
-		_refresh_layers()
-		return
-	_recolor.commit(c)
+	_doc.layers.set_color_tag(_editing_layer_tag_id, Color(c.r, c.g, c.b, 1.0))
+	_mark_dirty()
+	_editing_layer_tag_id = -1
+	_refresh_layers()
 
 
 func _on_recolor_cancel() -> void:
-	if _editing_layer_tag_id != -1:
-		_editing_layer_tag_id = -1
-		return
-	_recolor.cancel()
+	_editing_layer_tag_id = -1
 
 
 func _clone_gradient_stops(stops: Array[FaceGradient.Stop]) -> Array[FaceGradient.Stop]:
@@ -2236,9 +2268,10 @@ func _refresh_reference() -> void:
 func _refresh_tool_ui() -> void:
 	var btn := _current_btn()
 	if btn == -1:
-		_toolbar.clear_active()
+		_toolbar.clear_active()  # also unpresses a PaintPanel button, if that's what's pressed -- shared ButtonGroup, see ToolBar.button_group()
 	else:
 		_toolbar.set_active(btn)
+		_paint_panel.set_active(btn)  # no-op unless btn is one of PaintPanel's own (Gradient/Pattern/Paint)
 	# Vertices only make sense as a topology-editing affordance -- show them solely in Edit
 	# tool's Vertex mode; every other mode/tool (Edge/Face/Shape/Curve, Paint/Gradient, Add,
 	# Line, Reference) just clutters the canvas with them.
@@ -2288,6 +2321,49 @@ func _on_color_changed(c: Color) -> void:
 	_ctx.color = c
 	Settings.set_color(SettingsKeys.SECTION_UI, SettingsKeys.UI_PAINT_COLOR, c)
 	_refresh_color_warning(c)
+	if _paint_selection_armed:
+		_paint_selection_session.preview(c)  # live feedback only, no undo step -- see _on_paint_color_committed
+
+
+## ColorBar.color_committed — a color choice is final (picker popup closed, or a history swatch was
+## clicked). If the Paint Selection toggle is armed, collapses whatever was just live-previewed into
+## one undo step and re-begins the session over the same selection so the next drag can preview
+## again (RecolorSession.commit() always ends the session, see recolor_session.gd) — then feeds the
+## same recent-colors history PaintTool.painted already does, since this IS a paint action.
+func _on_paint_color_committed(c: Color) -> void:
+	if not _paint_selection_armed:
+		return
+	_paint_selection_session.commit(c)
+	_color_bar.push_history(c)
+	Settings.set_string_array(SettingsKeys.SECTION_UI, SettingsKeys.UI_RECENT_COLORS, _color_bar.history())
+	_paint_selection_session.begin(_selection.of_kind(SelectionModel.Kind.FACE), _selection.of_kind(SelectionModel.Kind.EDGE))
+
+
+## Paint Selection toggled by hand (PaintPanel's button) — the middle-click eyedrop path arms it
+## directly via _arm_paint_selection() instead (see _on_canvas_middle_clicked), never disarms.
+func _on_paint_selection_toggled(on: bool) -> void:
+	if on:
+		_arm_paint_selection()
+	else:
+		_disarm_paint_selection()
+
+
+## Arms live-sync recoloring of the current SelectionModel selection: every subsequent color change
+## (drag the swatch picker, click a recent-color swatch) recolors every currently selected face
+## (fill) / edge (stroke) in real time. Shared by the toggle button and the middle-click eyedrop path.
+func _arm_paint_selection() -> void:
+	_paint_selection_armed = true
+	_paint_selection_session.begin(_selection.of_kind(SelectionModel.Kind.FACE), _selection.of_kind(SelectionModel.Kind.EDGE))
+	_paint_panel.set_paint_selection_armed(true)
+
+
+## Disarms Paint Selection — commits whatever's currently live-previewed first (RecolorSession.commit
+## is a safe no-op if nothing's active or nothing changed), so switching it off mid-drag never leaves
+## a painted-but-unrecorded color outside undo history.
+func _disarm_paint_selection() -> void:
+	_paint_selection_session.commit(_color_bar.get_paint_color())
+	_paint_selection_armed = false
+	_paint_panel.set_paint_selection_armed(false)
 
 
 ## Warns (non-blocking) when the paint color matches a registered texture marker within the same

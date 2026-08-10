@@ -1,4 +1,4 @@
-# Gradient fills — per-face inline `FaceGradient`, axis on-canvas + a floating Figma-style panel
+# Gradient fills — per-face inline `FaceGradient`, axis on-canvas + a Figma-style panel embedded in the Paint column
 
 Per-feature deep-dive doc (see `../../CLAUDE.md`'s "Knowledge base layout" — **read on demand**, only
 when working on this feature; `../../CLAUDE.md` itself keeps just short pointers in its Architecture map
@@ -11,8 +11,8 @@ than a shared named library like Textures/Outline styles — a gradient's geomet
 per-shape, so there's nothing to usefully share across faces. Painting is one merged **Gradient**
 toolbar tool (routed through the same `PaintTool` instance flat-color Paint uses); once a face has
 a gradient, on-canvas interaction is narrowed to just dragging the p0/p1 axis handles — everything
-else (type, stops, per-stop color/offset, add/remove, reverse) is edited in a floating
-`GradientPanel` shown alongside the canvas while the tool is active. Rendered natively via
+else (type, stops, per-stop color/offset, add/remove, reverse) is edited in a `GradientPanel`
+embedded in the Paint column, contextually visible while a gradient face is targeted. Rendered natively via
 `GradientTexture2D` (`GradientBaker`), and exported as a real SVG `<linearGradient>`/
 `<radialGradient>`.
 
@@ -27,13 +27,20 @@ This interaction model has been rebuilt twice before landing here:
    picker. This was the design for several weeks; a docked "kind dropdown + inline gradient bar +
    stop rows" panel was explicitly considered and deferred at the time (`../../DEVLOG.md`
    2026-07-02 (3)) in favor of staying canvas-only.
-3. **Current: hybrid** — axis positioning stays on-canvas (still undisputedly better as direct
+3. **Hybrid, floating panel** — axis positioning stays on-canvas (still undisputedly better as direct
    manipulation), but stops/type/add/remove move into the deferred panel idea from iteration 2,
    now actually built. The key difference from iteration 1's reverted design: this panel has a real
    draggable horizontal gradient **bar** with square stop markers you drag directly on it (mirroring
    what used to be on-canvas), not slider-only rows — the slider-only editing is the likely reason
    iteration 1 felt clunky, not the mere fact of being in a popup. Reworked per explicit user
    request citing Figma's own gradient panel as the reference.
+4. **Current: embedded in the Paint column** (2026-08-10) — the painting-tools reorg grouped every
+   painting control (color swatch/history, Gradient/Pattern/Paint buttons, this panel, the new Paint
+   Selection toggle) into one always-visible dock column right after the canvas. `GradientPanel`'s
+   own type/bar/stop-list content, `GradientEditSession` wiring, and contextual show/hide (visible
+   only while a gradient face is targeted) are all unchanged from iteration 3 — only the "floating
+   `PanelContainer` anchored over the canvas" framing is gone, replaced by a plain embedded child of
+   the column. See `../../CLAUDE.md`'s Paint column standing decision.
 
 ## Standing decision
 
@@ -127,14 +134,15 @@ face (a same-style re-edit) stays plain. Set on every `on_hover`/`activate()` ti
 `CURSOR_ARROW` on `deactivate()` (mirrors `MirrorRegionTool`'s own hover-driven cursor-shape
 convention — see `../../CLAUDE.md` gotchas' cursor-feedback precedent).
 
-**`GradientPanel` is a floating `PanelContainer` docked in `_canvas_host` (like `ColorBar`/
-`ViewOptionsPanel`), deliberately NOT a `PopupPanel`.** Every `PopupPanel` in this codebase
-(`ColorEditPopup`, `TileGridScalePopup`, etc.) auto-dismisses on the very first click outside its
-own rect — including a click on the canvas — which would close the panel the instant the user
-tries to grab an axis handle while it's open. Shown/hidden purely via `.visible`, anchored top-left
-(`anchor_top_left()`, same hand-computed-anchor idiom as `ViewOptionsPanel.anchor_top_right()`/
-`ColorBar.anchor_bottom_center()`), built entirely in `_init()` per this codebase's boot-timing
-rule (see `../../CLAUDE.md` gotchas). Pure view + intent emitter (same contract `ColorEditPopup`/
+**`GradientPanel` is a plain `PanelContainer` embedded in the Paint column's gradient slot
+(`PaintPanel.gradient_slot()`), deliberately NOT a `PopupPanel`** (was a floating overlay docked in
+`_canvas_host` before the 2026-08-10 painting-tools reorg — see `../../CLAUDE.md`'s Paint column
+standing decision). Every `PopupPanel` in this codebase (`ColorEditPopup`, `TileGridScalePopup`,
+etc.) auto-dismisses on the very first click outside its own rect — including a click on the canvas
+— which would close the panel the instant the user tries to grab an axis handle while it's open, so
+a plain embedded/floating `PanelContainer` was the right shape either way. Shown/hidden purely via
+`.visible` (editor_shell's `_on_gradient_target_changed`, unchanged), built entirely in `_init()` per
+this codebase's boot-timing rule (see `../../CLAUDE.md` gotchas). Pure view + intent emitter (same contract `ColorEditPopup`/
 `SettingsDialog` already use) — it holds no authoritative gradient state itself, just what's needed
 to draw/edit; every mutation is a signal up to `editor_shell`, which drives the existing
 `GradientEditSession` (unchanged — `begin`/`preview`/`commit`/`cancel` over just `kind`+`stops`,

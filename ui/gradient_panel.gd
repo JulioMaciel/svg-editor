@@ -1,18 +1,19 @@
 class_name GradientPanel
 extends PanelContainer
-## Figma-style floating panel for editing a face's FaceGradient off-canvas: type (Linear/Radial),
-## reverse, a draggable gradient bar, and a stop list (swatch/hex/move up/down/remove). The p0/p1 axis
-## handles stay on-canvas (PaintTool's HANDLE state, see paint_tool.gd) — this panel owns
-## everything else about a gradient. Built entirely in _init(), not _ready() — editor_shell wires
-## this panel together synchronously during boot, before the tree is attached, same reasoning as
-## ColorBar/ViewOptionsPanel (see CLAUDE.md gotchas).
+## Panel for editing a face's FaceGradient off-canvas: type (Linear/Radial), reverse, a draggable
+## gradient bar, and a stop list (swatch/hex/move up/down/remove). The p0/p1 axis handles stay
+## on-canvas (PaintTool's HANDLE state, see paint_tool.gd) — this panel owns everything else about a
+## gradient. Built entirely in _init(), not _ready() — editor_shell wires this panel together
+## synchronously during boot, before the tree is attached, same reasoning as ColorBar/
+## ViewOptionsPanel (see CLAUDE.md gotchas).
 ##
 ## Pure view + intent emitter, same contract ColorEditPopup/SettingsDialog already use — this panel
 ## holds no authoritative state of its own beyond what's needed to draw/edit. Every mutation is a
 ## signal up to the shell, which drives GradientEditSession and feeds the result back down via
-## set_gradient(). Docked as a floating overlay inside _canvas_host (like ColorBar/ViewOptionsPanel),
-## NOT a PopupPanel — a PopupPanel auto-dismisses on the very first canvas click, which would close
-## this the instant the user tries to grab an axis handle while it's open.
+## set_gradient(). Embedded in the Paint column (PaintPanel, below the Gradient/Pattern buttons),
+## visible only while a gradient face is the current target (editor_shell._on_gradient_target_changed
+## show()/hide()s it) — was a floating overlay over the canvas before the painting-tools reorg; that
+## framing is gone, but the contextual show/hide trigger is unchanged.
 
 signal kind_changed(kind: int)
 signal reverse_requested()
@@ -34,11 +35,9 @@ var _bar := _GradientBar.new()
 var _add_btn := Button.new()
 var _stops_list := VBoxContainer.new()
 var _stops: Array[FaceGradient.Stop] = []
-var _anchor_margin := 8.0
 
 
 func _init() -> void:
-	add_theme_stylebox_override(&"panel", ThemeProvider.make_floating_panel_style())
 	visible = false
 
 	_root.custom_minimum_size = Vector2(PANEL_WIDTH, 0.0)
@@ -112,34 +111,6 @@ func set_gradient(kind: int, stops: Array[FaceGradient.Stop]) -> void:
 	_kind_option.select(_kind_option.get_item_index(kind))
 	_bar.set_stops(_stops)
 	_rebuild_stops_list()
-	if is_inside_tree():
-		_apply_anchor()
-
-
-## Anchors to the parent's top-left corner, `margin` px in from both edges, sized to fit current
-## content (re-applied internally by set_gradient() too, since the stop-row count — and so the
-## panel's height — changes as stops are added/removed; top-left anchoring means a growing size
-## only extends right/down, away from the anchor corner, so re-applying never shifts the panel).
-## Same hand-computed-anchor idiom as ViewOptionsPanel.anchor_top_right/ColorBar.anchor_bottom_center
-## — `_root`'s own combined minimum size, not self's (stale at this synchronous point), plus the
-## panel stylebox's own minimum size (a StyleBox's get_minimum_size() is a pure resource calc,
-## immune to that caching lag).
-func anchor_top_left(margin: float = 8.0) -> void:
-	_anchor_margin = margin
-	_apply_anchor()
-
-
-func _apply_anchor() -> void:
-	var panel_margin := get_theme_stylebox(&"panel").get_minimum_size()
-	var content := _root.get_combined_minimum_size() + panel_margin
-	anchor_left = 0.0
-	anchor_top = 0.0
-	anchor_right = 0.0
-	anchor_bottom = 0.0
-	offset_left = _anchor_margin
-	offset_top = _anchor_margin
-	offset_right = _anchor_margin + content.x
-	offset_bottom = _anchor_margin + content.y
 
 
 func _on_kind_selected(idx: int) -> void:

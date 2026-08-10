@@ -5,7 +5,7 @@ extends Button
 ## polygon_2d_plus addon's icon-on-top mode buttons (we draw glyphs instead of pulling EditorIcons).
 ## Drawing lives in a mouse-ignoring child Control so the glyph always paints above the button bg.
 
-enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT, PATTERN, REFERENCE, SETTINGS, LINE, RESIZE, TILE_GRID, CENTER_VIEW, GRID_SCALE_UP, GRID_SCALE_DOWN, DUP_SCALE, DUP_SCALE_FREE, MIRROR_SHAPE, MAKE_SHAPE, MERGE_VERTICES, MIRROR_CURVE, MIRROR_SHAPE_MENU, MIRROR_CURVE_MENU, FLIP, FLIP_MENU, DECIMAL_GRID }
+enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT, PATTERN, REFERENCE, SETTINGS, LINE, RESIZE, TILE_GRID, CENTER_VIEW, GRID_SCALE_UP, GRID_SCALE_DOWN, DUP_SCALE, DUP_SCALE_FREE, MIRROR_SHAPE, MAKE_SHAPE, MERGE_VERTICES, MIRROR_CURVE, MIRROR_SHAPE_MENU, MIRROR_CURVE_MENU, FLIP, FLIP_MENU, DECIMAL_GRID, PAINT_SELECTION }
 
 const BTN_SIZE := Vector2(96, 52)
 
@@ -463,6 +463,24 @@ class _Glyph extends Control:
 						var end_tip := c + end_dir * r * 0.9
 						draw_line(end_tip, end_tip - end_dir * 5.0 + side * 3.5, col, 2.0)
 						draw_line(end_tip, end_tip - end_dir * 5.0 - side * 3.5, col, 2.0)
+			ToolButton.Glyph.PAINT_SELECTION:
+				# A dashed marquee (the "selection" motif -- distinct from PAINT's solid rect)
+				# with a solid filled dot at its center (the color being applied) -- reads as
+				# "the current color, applied to whatever's selected", distinct from PAINT's flat
+				# rect+drip (a single click-target) and GRADIENT/PATTERN's swatch-fill glyphs.
+				var mrect := Rect2(c - Vector2(r, r * 0.8), Vector2(r * 2.0, r * 1.6))
+				var corners_ps := [mrect.position, Vector2(mrect.end.x, mrect.position.y), mrect.end, Vector2(mrect.position.x, mrect.end.y)]
+				for i in 4:
+					var pa: Vector2 = corners_ps[i]
+					var pb: Vector2 = corners_ps[(i + 1) % 4]
+					var seg := pb - pa
+					var seg_len := seg.length()
+					var dir := seg / seg_len
+					var t := 0.0
+					while t < seg_len:
+						draw_line(pa + dir * t, pa + dir * minf(t + 3.0, seg_len), col, 1.5)
+						t += 5.0
+				draw_circle(c, r * 0.4, col)
 
 		var font := get_theme_default_font()
 		if font != null:
