@@ -1266,10 +1266,10 @@ func _draw_faces_and_edges() -> void:
 ## coincidence (see CLAUDE.md "Texturized colors").
 func _draw_face_fill(f: FaceData, pts: PackedVector2Array, fid: int, dim: float = 1.0) -> void:
 	if f.gradient != null and _gradient_baker != null:
-		var gtex := _gradient_baker.get_texture(fid, f.gradient)
 		if f.gradient.kind == FaceGradient.Kind.LINEAR:
-			_draw_linear_gradient_fill(pts, f.gradient, gtex, dim)
+			_draw_linear_gradient_fill(pts, f.gradient, dim)
 		else:
+			var gtex := _gradient_baker.get_texture(fid, f.gradient)
 			draw_colored_polygon(pts, Color(1.0, 1.0, 1.0, dim), _gradient_uvs(pts, f.gradient), gtex)
 		return
 	if f.pattern_recipe != -1 and _texture_library != null and _texture_baker != null:
@@ -1295,36 +1295,67 @@ func _draw_face_fill(f: FaceData, pts: PackedVector2Array, fid: int, dim: float 
 ## LINEAR gradient fill, geometrically clipped at the axis's t=0/t=1 lines (FaceGradient
 ## .clip_linear_regions) instead of one textured draw over the whole polygon -- see that method's
 ## own doc comment for why a per-vertex-clamped UV straddling those lines produces a visible,
-## zoom-dependent faceted seam. `before`/`after` (if non-degenerate) are flat stops[0]/stops[-1]
-## fills; `band` is the one textured draw, now safe since every point in it already lies in [0,1].
-func _draw_linear_gradient_fill(pts: PackedVector2Array, fg: FaceGradient, gtex: GradientTexture2D, dim: float) -> void:
+## zoom-dependent faceted seam. `before`/`after` (if non-degenerate) are flat stops[0]/stops[-1];
+## `band` gets a real per-vertex `Gradient.sample(t)` color, safe now since every point in it
+## already lies in [0,1]. All three regions are triangulated and submitted as ONE
+## `canvas_item_add_triangle_array` call rather than up to 3 separate `draw_colored_polygon` calls
+## -- adjacent same-colored polygons drawn as separate primitives can still show a faint seam along
+## their shared edge (each primitive's own edge antialiasing is resolved independently), which is
+## exactly the thin line the clip boundaries left behind when this was 3 draws. One draw call means
+## the shared edge is an internal mesh edge, not a seam between primitives.
+func _draw_linear_gradient_fill(pts: PackedVector2Array, fg: FaceGradient, dim: float) -> void:
 	var world_pts := PackedVector2Array()
 	for p in pts:
 		world_pts.append(_screen_to_world(p))
 	var regions := fg.clip_linear_regions(world_pts)
-	var before: PackedVector2Array = regions["before"]
-	var band: PackedVector2Array = regions["band"]
-	var after: PackedVector2Array = regions["after"]
-	if before.size() >= 3:
-		var c0 := fg.stops[0].color
-		draw_colored_polygon(_world_screen_all(before), Color(c0.r, c0.g, c0.b, c0.a * dim))
-	if after.size() >= 3:
-		var c1 := fg.stops[fg.stops.size() - 1].color
-		draw_colored_polygon(_world_screen_all(after), Color(c1.r, c1.g, c1.b, c1.a * dim))
-	if band.size() >= 3:
-		var band_screen := _world_screen_all(band)
-		var uvs := PackedVector2Array()
-		for p in band:
-			uvs.append(Vector2(fg.axis_t(p), 0.5))
-		draw_colored_polygon(band_screen, Color(1.0, 1.0, 1.0, dim), uvs, gtex)
+	var gradient := fg.to_gradient()
+	var verts := PackedVector2Array()
+	var colors := PackedColorArray()
+	var indices := PackedInt32Array()
+	_append_flat_triangles(verts, colors, indices, regions["before"], fg.stops[0].color, dim)
+	_append_gradient_triangles(verts, colors, indices, regions["band"], fg, gradient, dim)
+	_append_flat_triangles(verts, colors, indices, regions["after"], fg.stops[fg.stops.size() - 1].color, dim)
+	if indices.is_empty():
+		return
+	RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), indices, verts, colors)
 
 
-func _world_screen_all(world_pts: PackedVector2Array) -> PackedVector2Array:
-	var out := PackedVector2Array()
-	out.resize(world_pts.size())
-	for i in world_pts.size():
-		out[i] = _world_screen(world_pts[i])
-	return out
+## Triangulates `region` (world space) and appends its triangles to the shared `verts`/`colors`/
+## `indices` batch, every vertex the same flat `color` (screen-space, dim-multiplied alpha).
+func _append_flat_triangles(verts: PackedVector2Array, colors: PackedColorArray, indices: PackedInt32Array,
+		region: PackedVector2Array, color: Color, dim: float) -> void:
+	if region.size() < 3:
+		return
+	var tris := Geometry2D.triangulate_polygon(region)
+	if tris.is_empty():
+		return
+	var base := verts.size()
+	var c := Color(color.r, color.g, color.b, color.a * dim)
+	for p in region:
+		verts.append(_world_screen(p))
+		colors.append(c)
+	for idx in tris:
+		indices.append(base + idx)
+
+
+## Same as `_append_flat_triangles`, but each vertex gets its own color from `gradient.sample
+## (fg.axis_t(world_point))` instead of one flat color -- `region` (the clipped "band") is already
+## provably within [0,1] along the axis, so this per-vertex color is exact and the GPU's own
+## per-pixel interpolation across it is safe (a true affine ramp, not a clamped one).
+func _append_gradient_triangles(verts: PackedVector2Array, colors: PackedColorArray, indices: PackedInt32Array,
+		region: PackedVector2Array, fg: FaceGradient, gradient: Gradient, dim: float) -> void:
+	if region.size() < 3:
+		return
+	var tris := Geometry2D.triangulate_polygon(region)
+	if tris.is_empty():
+		return
+	var base := verts.size()
+	for p in region:
+		verts.append(_world_screen(p))
+		var c := gradient.sample(fg.axis_t(p))
+		colors.append(Color(c.r, c.g, c.b, c.a * dim))
+	for idx in tris:
+		indices.append(base + idx)
 
 
 ## UV per boundary point, in source-pixel units divided by the recipe's tiling period — matches

@@ -273,6 +273,20 @@ gradient looked wrong entirely. Three genuinely independent bugs, found in this 
    comment) stays the only defense there. `raw_axis_t` (new) is `axis_t`'s dot-product projection
    without the clamp, needed by the clip so it can find exactly where a polygon edge crosses the kink.
 
+   **Follow-up same day**: the clip above initially drew `before`/`band`/`after` as up to 3 separate
+   `draw_colored_polygon` calls. That left a new, smaller artifact — a faint line exactly along each
+   clip seam (visible as two thin lines, one through each axis handle, both parallel to *each other*,
+   perpendicular to the axis) — because two same-colored regions submitted as *separate* draw
+   primitives can still show a seam where they meet: each primitive's own edge antialiasing resolves
+   independently, so a shared edge between two draw calls isn't the same as a shared edge *within*
+   one primitive. Fixed by triangulating all three regions (`Geometry2D.triangulate_polygon`) and
+   submitting them together as one `RenderingServer.canvas_item_add_triangle_array` call, with an
+   explicit per-vertex `Color` instead of a texture+UV — `before`/`after` get one flat color,
+   `band` gets `Gradient.sample(axis_t(p))` per vertex (exact, since `band` is already provably
+   affine). One draw call means the shared edge is an internal mesh edge, not a seam between
+   primitives — this also drops `GradientBaker`/`GradientTexture2D` out of the LINEAR path entirely
+   (RADIAL still uses it, see above).
+
 ## File map
 
 Data (`documents/`):
@@ -303,13 +317,14 @@ UI (`ui/`):
   `Ctrl+G`) routed to the shared `PaintTool` instance via `ToolController.Id.GRADIENT` — type
   (Linear/Radial) is chosen in `GradientPanel`'s dropdown now, not by which of two buttons was
   pressed, so there's only one button/glyph left.
-- `CanvasView.set_gradient_baker` wires a `GradientBaker` so a face with `gradient != null` draws
-  its `GradientTexture2D` pattern instead of a flat fill, mutually exclusive with the marker-
-  texture path — gradient wins if both are somehow set; draggable axis-handle-only overlay via
+- `CanvasView.set_gradient_baker` wires a `GradientBaker` so a RADIAL-gradient face draws its
+  `GradientTexture2D` pattern instead of a flat fill, mutually exclusive with the marker-texture path
+  — gradient wins if both are somehow set; draggable axis-handle-only overlay via
   `set_gradient_handles`/`clear_gradient_handles`, drawn by `_draw_gradient_handles` (axis line +
   RADIAL guide arc + p0/p1 handle shapes — no stop markers anymore). `_draw_face_fill` routes a
-  LINEAR gradient through `_draw_linear_gradient_fill` (2026-08-10, see the bug writeup above) instead
-  of one textured `draw_colored_polygon` over the whole boundary; RADIAL is unchanged.
+  LINEAR gradient through `_draw_linear_gradient_fill` instead (2026-08-10, see the bug writeup
+  above) — clips + triangulates + submits one `RenderingServer.canvas_item_add_triangle_array` call
+  with per-vertex color, no `GradientBaker` involved; RADIAL is unchanged.
 - `GradientPanel` (new) — the floating stop/type editor described in the Standing decision above.
   Inner `_GradientBar` class is the draggable preview strip.
 - `ColorEditPopup`'s plain `edit(color)` mode is still used for plain face/edge flat recolor (via
