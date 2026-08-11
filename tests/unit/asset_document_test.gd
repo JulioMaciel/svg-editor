@@ -86,6 +86,37 @@ func test_legacy_groups_block_migrates_to_a_sublayer() -> void:
 	assert_true(loaded.layers.is_locked(sub_id))
 
 
+## Regression: a legacy FACE member's own boundary edges were never stamped with "group_id" (only
+## the face's own id was ever the membership marker, per the removed GroupData's own doc comment) --
+## migration must still move them onto the new sub-layer alongside the face, or its stroke/curve
+## edges get orphaned on the ORIGINAL layer (showing up there as bogus standalone "Line N" rows) and
+## deleting one of those silently breaks the migrated shape's outline, since it's the same edge
+## entity either way. Real bug found in this project's own library.svgartdb (human_s/"eye L").
+func test_legacy_groups_migration_moves_the_face_members_own_boundary_edges_too() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLACK, 2)
+	var boundary := TopologyOps.boundary_edge_ids(doc, fid)
+	assert_size(boundary, 4)
+	# a second member is required to satisfy the pre-migration >=2-member Group invariant the
+	# legacy data always carried, though migration itself has no such check
+	var other_fid := TopologyOps.add_default_shape(doc, Vector2i(20, 20), 4, layer, Color.BLUE, Color.BLACK, 2)
+	var d := doc.to_json()
+	d["groups"] = {"next_id": 1, "items": {"0": {"id": 0, "name": "eye L", "layer_id": layer, "locked": false}}}
+	(d["faces"]["items"][str(fid)] as Dictionary)["group_id"] = 0
+	(d["faces"]["items"][str(other_fid)] as Dictionary)["group_id"] = 0
+	var loaded := AssetDocument.new()
+	loaded.from_json(d)
+	var sub_id := loaded.faces.get_face(fid).layer
+	assert_true(loaded.layers.is_sub_layer(sub_id))
+	for eid in boundary:
+		assert_eq(loaded.edges.get_edge(eid).layer, sub_id)
+	# the original layer's layer_shapes must NOT list those boundary edges as stray standalone lines
+	var stray := TopologyOps.layer_shapes(loaded, layer)
+	for shape in stray:
+		assert_ne(int(shape["kind"]), SelectionModel.Kind.EDGE)
+
+
 ## The Lighting feature was fully removed (see DEVLOG) — an old file's "lights" key (if present)
 ## must be silently ignored, not cause a load error.
 func test_legacy_lights_key_is_ignored() -> void:

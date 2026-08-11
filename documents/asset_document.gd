@@ -156,6 +156,16 @@ func from_json(d: Dictionary) -> void:
 ## legacy group as a real sub-layer of its `layer_id` (name + locked carried over) and reassigns
 ## every member face/edge onto it -- a genuine reconstruction, not a dropped/ignored key, since this
 ## project's own library.svgartdb has real Group data that would otherwise silently ungroup.
+##
+## A FACE member's own boundary edges must move too, even though the legacy format never stamped
+## THEM with group_id (only the face's own id was ever the membership marker, see the removed
+## GroupData's own doc comment) -- `faces`/`edges` are already-populated live stores by this point
+## (from_json calls this after both `faces.from_json`/`edges.from_json`), so the boundary can be
+## found the same way `TopologyOps.boundary_edge_ids` does: walk the face's own loop, look up each
+## consecutive vertex pair. Real bug found in this project's own library.svgartdb: without this, a
+## migrated face's fill moved to the new sub-layer but its stroke/curve edges stayed behind on the
+## original layer, showing up there as bogus standalone "Line N" rows -- and deleting one of those
+## silently broke the migrated shape's outline, since it was the same edge entity either way.
 func _migrate_legacy_groups(groups_json: Dictionary, fj: Dictionary, ej: Dictionary) -> void:
 	var group_items: Dictionary = groups_json.get("items", {})
 	if group_items.is_empty():
@@ -175,7 +185,14 @@ func _migrate_legacy_groups(groups_json: Dictionary, fj: Dictionary, ej: Diction
 	for fkey in f_items:
 		var fd: Dictionary = f_items[fkey]
 		if fd.has("group_id") and group_to_sublayer.has(int(fd["group_id"])):
-			faces.set_layer(int(fkey), int(group_to_sublayer[int(fd["group_id"])]))
+			var target := int(group_to_sublayer[int(fd["group_id"])])
+			var fid := int(fkey)
+			faces.set_layer(fid, target)
+			var loop := faces.get_face(fid).loop
+			for i in loop.size():
+				var eid := edges.find_between(int(loop[i]), int(loop[(i + 1) % loop.size()]))
+				if eid != -1:
+					edges.set_layer(eid, target)
 	var e_items: Dictionary = ej.get("items", {})
 	for ekey in e_items:
 		var ed: Dictionary = e_items[ekey]
