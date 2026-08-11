@@ -322,6 +322,28 @@ func test_face_mode_click_fills_enclosed_loop() -> void:
 	assert_size(sel.of_kind(SelectionModel.Kind.FACE), 1)
 
 
+## Shape mode's plain click selects/drags the whole connected component (see _select_target) --
+## hovering must preview that same whole shape, not just whichever single edge the picker's
+## vertex>edge>face priority happened to land on (real bug: hovering a shape's edge/curve handle in
+## Shape mode only highlighted that one edge, not the shape).
+func test_shape_mode_hover_previews_whole_component_not_just_picked_edge() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	edit.set_mode(EditTool.Mode.SHAPE)
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED, Color.BLACK, 2)
+	var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
+	# Hover the top edge's midpoint (8,4) -- picker priority would pick just this edge.
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(8, 4)))
+	edit.on_hover(Vector2i(8, 4))
+	for e in comp["edges"]:
+		assert_true(canvas._hover_preview_e.has(int(e)))
+	assert_true(canvas._hover_preview_f.has(fid))
+	# Plain single-element hover must be cleared -- the preview set is the only hover state now.
+	assert_eq(canvas._hover_kind, Picker.NONE)
+
+
 func test_face_mode_hover_previews_fill() -> void:
 	var s := _setup()
 	var edit: EditTool = s["edit"]

@@ -2318,7 +2318,18 @@ func _refresh_tool_ui() -> void:
 	# Line, Reference) just clutters the canvas with them.
 	var show_vertices := _tools.active_id() == ToolController.Id.EDIT and _tools.edit_mode() == EditTool.Mode.VERTEX
 	_canvas.set_show_vertices(show_vertices)
+	# Off-grid edges' muted "locked" read-only tint (see CLAUDE.md "Decimal (0.1) sub-grid") is only
+	# actionable from Edge or Curve mode -- everywhere else it just repaints a perfectly normal-
+	# looking edge's real stroke for a reason the user can't act on from that mode.
+	var edit_mode := _tools.edit_mode() if _tools.active_id() == ToolController.Id.EDIT else -1
+	_canvas.set_show_edge_readonly_tint(edit_mode == EditTool.Mode.EDGE or edit_mode == EditTool.Mode.CURVE)
 	_canvas.clear_hover()
+	# Curve handles are Curve mode's own overlay (EditTool.on_hover only ever sets them there) --
+	# belt-and-suspenders clear here too, same spot vertices/hover already get reset on every
+	# tool/mode change, so a stale handle from a HANDLE-drag interrupted mid-gesture can't survive
+	# a mode switch or full deactivate.
+	if not (_tools.active_id() == ToolController.Id.EDIT and _tools.edit_mode() == EditTool.Mode.CURVE):
+		_canvas.clear_curve_handles()
 	# Switching tools deactivates the old one, which exits any in-progress crop (ReferenceTool
 	# .deactivate() -> _exit_crop()) -- keep the panel's Move/Crop toggles in sync either way.
 	_sync_reference_toggles()

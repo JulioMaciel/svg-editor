@@ -538,6 +538,32 @@ func test_edges_visible_follows_pref_only() -> void:
 	assert_true(c.edges_visible())
 
 
+## An off-grid edge's real stroke must stay put outside Edge/Curve mode -- the muted read-only
+## "locked" tint is only actionable from those two modes (set_show_edge_readonly_tint, driven by
+## editor_shell._refresh_tool_ui), so elsewhere it would just repaint a normal-looking edge for a
+## reason the user can't act on from that mode. Real bug this guards: a "head" shape's boundary
+## edges with a genuine opaque black stroke rendered permanently grey/slate regardless of the
+## active tool because two of its vertices happened to sit at a half-cell x (40.5), deliberately
+## placed off-grid for symmetry -- see DEVLOG.
+func test_off_grid_edge_readonly_tint_only_shows_in_edge_or_curve_mode() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	var v1 := doc.vertices.add(Vector2(0.5, 0.0))  # off-grid
+	var v2 := doc.vertices.add(Vector2(4.0, 0.0))
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 1.0)
+	# Default (no tool/mode active): real black stroke, not the readonly tint.
+	var style := c.view_resolved_edge_style(eid, false, false)
+	assert_eq(Color(style["color"]), Color.BLACK)
+	c.set_show_edge_readonly_tint(true)
+	style = c.view_resolved_edge_style(eid, false, false)
+	assert_eq(Color(style["color"]), ThemeProvider.COLOR_EDGE_READONLY)
+	c.set_show_edge_readonly_tint(false)
+	style = c.view_resolved_edge_style(eid, false, false)
+	assert_eq(Color(style["color"]), Color.BLACK)
+
+
 func test_line_preview_set_and_clear() -> void:
 	var c := CanvasView.new()
 	_mount(c)

@@ -5,6 +5,43 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-11 — Shape mode hover, stale Curve handles, and off-grid edges' read-only tint scoped to Edge/Curve mode
+
+Three related canvas-overlay bugs, found via the same "circle traced over a face" screenshot bug
+report, fixed one at a time as each fix exposed the next:
+
+1. **Shape mode hover previewed only the picker's single vertex>edge>face-priority pick, not the
+   whole shape.** `EditTool._select_target` already expands a Shape-mode click to the whole
+   `TopologyOps.connected_component`, but `on_hover` just called `CanvasView.set_hover(kind, id)` —
+   so hovering a shape's edge/curve highlighted just that one edge instead of the shape it belongs
+   to. Fixed by routing Shape-mode hover through `set_hover_preview(connected_component(...))`
+   instead, mirroring what click/drag already did. `tests/unit/edit_tool_test.gd
+   test_shape_mode_hover_previews_whole_component_not_just_picked_edge`.
+2. **A Curve-mode bend handle could survive a full tool deactivate.** `EditTool.set_mode`/
+   `deactivate()` already clear `CanvasView`'s curve-handle state on every mode switch, but as a
+   belt-and-suspenders measure `editor_shell._refresh_tool_ui()` (the one place already resetting
+   `show_vertices`/hover on every tool/mode change) now also explicitly clears curve handles
+   whenever the active tool+mode isn't `EDIT`+`CURVE`.
+3. **The real bug**, found by tracing the still-visible grey ring back to actual document data
+   (`projects/library.svgartdb`'s `human_s` asset): a "head" face's boundary has two vertices
+   deliberately placed at a half-cell x (40.5, for symmetry) — genuinely off-grid by the Decimal
+   sub-grid's own definition (see CLAUDE.md "Decimal (0.1) sub-grid"). Their 4 touching boundary
+   edges have a real opaque black stroke, but `_resolve_edge_draw_style`'s `read_only` branch
+   unconditionally swapped it for `COLOR_EDGE_READONLY` (muted slate) regardless of the active
+   tool — correct by design for vertices (already gated to Vertex-mode-only via
+   `vertices_visible()`), but edges have no such gate: `edges_visible()` is deliberately
+   NOT tool-scoped (an edge's stroke is the asset's real outline, always rendered). Per explicit
+   user request, the read-only tint itself is now scoped to the two modes where the drag-lock is
+   actually actionable: `CanvasView.set_show_edge_readonly_tint(bool)` (new, mirrors
+   `set_show_vertices`'s AND-gate idiom) is driven by `editor_shell._refresh_tool_ui()` — on only
+   in Edit tool's Edge or Curve mode, off everywhere else (including no tool active at all) — so an
+   off-grid edge renders its real stroke like any other edge outside those two modes, and only
+   shows the "you can't drag me" indicator where that's relevant. `view_resolved_edge_style`
+   (the test seam mirroring `_draw_one_edge`) respects the same flag.
+   `tests/unit/canvas_view_test.gd test_off_grid_edge_readonly_tint_only_shows_in_edge_or_curve_mode`.
+
+---
+
 ## 2026-08-11 — `DebugLog` became a session-scoped action log for AI bug analysis
 
 User wanted a compact per-session trail of what they did (tool, asset, layer, shape/edge/texture/

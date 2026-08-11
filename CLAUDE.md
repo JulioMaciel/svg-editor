@@ -655,7 +655,18 @@ array for per-shape z-order, see Standing decisions "Per-shape z-order" — an o
   off-grid-lock/coloring rules. Whenever the decimal sub-grid is OFF, any off-grid vertex/edge renders in a
   distinct muted read-only color (`COLOR_VERTEX_READONLY`/`COLOR_EDGE_READONLY`) instead of looking
   identical to normal geometry, so the drag lock has a visible reason attached; turning the sub-grid
-  on shows that geometry in its normal color again (and makes it draggable). `ShortcutActions
+  on shows that geometry in its normal color again (and makes it draggable). **The edge half of this
+  tint is scoped to Edge/Curve mode only (2026-08-11, reversing its original always-on state)** — a
+  vertex's read-only tint was already implicitly Vertex-mode-only (`_draw_vertices` only runs at all
+  under `vertices_visible()`'s tool-driven gate), but an edge has no such gate (`edges_visible()` is
+  deliberately NOT tool-scoped, see the `CanvasView` bullet above) — so a perfectly normal-looking,
+  fully opaque edge whose endpoint merely happened to sit off-grid (e.g. deliberately placed at a
+  half-cell x for symmetry) rendered permanently grey/slate in every mode, including with no tool
+  active at all, for a lock reason the user couldn't act on outside Edge/Curve mode anyway. Real bug
+  found via a "head" shape's boundary in `projects/library.svgartdb` — see DEVLOG 2026-08-11.
+  `CanvasView.set_show_edge_readonly_tint(bool)` (mirrors `set_show_vertices`'s AND-gate idiom) is
+  driven by `editor_shell._refresh_tool_ui()`: on only when Edit tool's mode is EDGE or CURVE, off
+  otherwise — an off-grid edge's real stroke shows normally everywhere else. `ShortcutActions
   .VIEW_TOGGLE_DECIMAL_GRID` has no default key (Alt+Wheel is the real gesture), same "mouse-only"
   convention as several other toolbar buttons. **The Layers panel selection also auto-syncs this
   toggle (2026-08-06)** — `editor_shell._sync_decimal_grid_to_selection`, called at the end of

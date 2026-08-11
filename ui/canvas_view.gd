@@ -54,6 +54,7 @@ var _hover_preview_v: Dictionary[int, bool] = {}
 var _hover_preview_e: Dictionary[int, bool] = {}
 var _hover_preview_f: Dictionary[int, bool] = {}
 var _show_vertices := true
+var _show_edge_readonly_tint := false  # AND-gated with _pref_decimal_grid, Edge/Curve mode only -- see set_show_edge_readonly_tint
 var _tiling_preview := false  # draw 8 faint wrapped copies of the art around the tile (seam check)
 
 # Tile Grid overlay: bold guide lines at every _tile_grid_scale cells (default off — a view
@@ -740,6 +741,17 @@ func set_show_vertices(show_handles: bool) -> void:
 	queue_redraw()
 
 
+## Whether an off-grid edge's stroke is swapped for the muted read-only tint -- Edge/Curve mode
+## only (the modes where the drag lock is actually relevant), same "editing affordance, not part of
+## the art" gating vertices already get from set_show_vertices. Outside those modes an off-grid edge
+## just renders its real stroke like any other edge, even if it's technically drag-locked.
+func set_show_edge_readonly_tint(show: bool) -> void:
+	if show == _show_edge_readonly_tint:
+		return
+	_show_edge_readonly_tint = show
+	queue_redraw()
+
+
 ## View Options panel prefs — user display toggles, independent of the active tool/mode.
 func set_pref_grid(on: bool) -> void:
 	if on == _pref_grid:
@@ -1422,7 +1434,7 @@ func _draw_one_edge(e: EdgeData, eid: int, layer_opacity: float) -> void:
 	var b := _world_screen(_doc.vertices.get_pos(e.b))
 	var selected := _selection != null and _selection.has(SelectionModel.Kind.EDGE, eid)
 	var hovered := (_hover_kind == SelectionModel.Kind.EDGE and _hover_id == eid) or _hover_preview_e.has(eid)
-	var read_only := TopologyOps.edge_is_off_grid(_doc, eid) and not _pref_decimal_grid
+	var read_only := _show_edge_readonly_tint and TopologyOps.edge_is_off_grid(_doc, eid) and not _pref_decimal_grid
 	var style := _resolve_edge_draw_style(e, layer_opacity, selected, hovered, read_only)
 	var color: Color = style["color"]
 	var width: float = style["width"]
@@ -1907,5 +1919,5 @@ func view_edge_needs_ribbon(eid: int) -> bool:
 ## `hovered` flags (mirrors what `_draw_one_edge` actually passes through).
 func view_resolved_edge_style(eid: int, selected: bool, hovered: bool) -> Dictionary:
 	var e := _doc.edges.get_edge(eid)
-	var read_only := TopologyOps.edge_is_off_grid(_doc, eid) and not _pref_decimal_grid
+	var read_only := _show_edge_readonly_tint and TopologyOps.edge_is_off_grid(_doc, eid) and not _pref_decimal_grid
 	return _resolve_edge_draw_style(e, _doc.layers.get_opacity(e.layer), selected, hovered, read_only)

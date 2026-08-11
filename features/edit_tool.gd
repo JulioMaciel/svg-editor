@@ -65,7 +65,17 @@ func on_hover(cell: Vector2i) -> void:
 	if ctx.canvas == null or _state != IDLE:
 		return
 	var hit := _pick()
-	ctx.canvas.set_hover(hit["kind"], hit["id"])
+	# Shape mode selects/drags the whole connected component on click (see _select_target) — hover
+	# must preview that same whole shape, not just whichever single vertex/edge/face the picker's
+	# vertex>edge>face priority happened to land on (e.g. an edge/curve handle sitting on top of the
+	# shape's face), or hovering near an edge would preview just that edge while Face/Vertex mode
+	# hovers over the same spot preview correctly.
+	if mode == Mode.SHAPE and hit["kind"] != Picker.NONE:
+		ctx.canvas.clear_hover()
+		ctx.canvas.set_hover_preview(TopologyOps.connected_component(ctx.doc, hit["kind"], hit["id"]))
+	else:
+		ctx.canvas.clear_hover_preview()
+		ctx.canvas.set_hover(hit["kind"], hit["id"])
 	# Vertex mode over an edge: a press inserts a vertex at `_insert_point(cell)` — preview that
 	# point. Gated by _can_insert_on(id) so the ghost never promises an insert on_pressed will
 	# actually refuse (an off-grid edge with the decimal grid off) -- a stale ghost there used to
