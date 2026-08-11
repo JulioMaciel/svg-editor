@@ -35,7 +35,9 @@ Project knowledge split across in-repo, version-controlled files:
   id-link + tint, reusing `TEXTURES.md`'s authoring engine but baked into the atlas export instead of
   a runtime shader), `LINE_GROUPS.md` (Line tool's fixed black/1px default, middle-click per-segment
   / shift+click whole-line raw-stroke editing, and Groups — a Layers-panel layer child holding
-  multiple standalone lines). Spin a new one
+  multiple standalone lines), `SESSION_LOG.md` (`DebugLog`'s per-launch `_logs/session_*.log`
+  action trail for AI bug analysis — compact `[area] message` lines + coalesced `>> ctx` context
+  lines, and the workflow for adding/retiring temporary `[dbg:<tag>]` diagnostic lines). Spin a new one
   out when a Standing decisions entry
   for a single feature grows past a few paragraphs, or (per a 2026-07-17 pass) when several already
   -written entries turn out to be one isolated cluster that's easier to read pulled together.
@@ -109,7 +111,9 @@ tests\run_tests.ps1 topology      # only suites whose path contains "topology"
 
 Standalone Godot 4.6.1 app; **pure GDScript**; GL Compatibility renderer. SRP-decoupled: downward calls, upward signals; `main/editor_shell.gd` only coordinator.
 
-- `core/` — `Settings` autoload (ConfigFile) + `SettingsKeys` constants; `DebugLog` (auto-logging); `Autosaver` (debounced dirty-flag writer — one instance per persisted thing: document in the shell, each game-wide library inside its coordinator; a flush action returning `false` keeps the dirty flag so the write is retried). Session = last `.svgart` path stored in Settings, reopened on launch.
+- `core/` — `Settings` autoload (ConfigFile) + `SettingsKeys` constants; `DebugLog` (auto-logging — one fresh session file per launch under `_logs/`, compact
+  `[area] message` lines + coalesced `>> ctx asset=.../tool=.../layer=...` context lines, see
+  `.claude/docs/SESSION_LOG.md`); `Autosaver` (debounced dirty-flag writer — one instance per persisted thing: document in the shell, each game-wide library inside its coordinator; a flush action returning `false` keeps the dirty flag so the write is retried). Session = last `.svgart` path stored in Settings, reopened on launch.
 - `theme/` — `ThemeProvider` (dark palette for panels, canvas background, grid lines, hover/selection; `make_theme()`'s `Theme` sets a solid `PopupPanel` stylebox app-wide — every popup (`ColorEditPopup`, `SettingsDialog`, `TileGridScalePopup`, `NodeSearchPopup`, `DirectionPickerPopup`) inherits it via the theme instead of each one overriding its own — the engine's default `PopupPanel` style is translucent, unreadable over canvas art; `draw_row_state_bg(node, rect, is_active, is_hovered)` is the shared dock-row hover/active background paint, used by `PanelRow`/`OutlinePanel`/`TexturePanel`).
 - `documents/` — model + persistence: SRP-split stores (`VertexStore`, `EdgeStore`, `FaceStore`, `LayerStore`, `GroupStore` — Layers-panel Groups of standalone lines, `EdgeData.group_id` links a member edge, see `.claude/docs/LINE_GROUPS.md`) + metadata, held directly by `AssetDocument` (`EdgeStore`/`FaceStore` each keep an explicit `_order: Array[int]` z-order alongside their id-keyed dict — `bring_to_front`/`send_to_back`/`bring_forward`/`send_backward`, see Standing decisions "Per-shape z-order") (coordinator, emits `changed`) — one topology per asset. `DocumentIO` (save/load a lone `.svgart` JSON — now only used by "Save a copy" and the one-time migration tool, see Standing decisions "Single-file asset store"); `AssetStoreIO` (save/load the single-file asset store container); `SvgExporter` / `SvgWriter` (pure model → SVG string → disk). `FaceGradient` (per-face fill gradients, `FaceData.gradient`) — see `.claude/docs/GRADIENTS.md`. `TextureNodeTypes`/`TextureGraph`/`TextureRecipe`/`TextureLibrary`/`ShaderCodegen`/`TextureLibraryIO`/`TextureExport` (procedural marker-color shader system) — see `.claude/docs/TEXTURES.md`. `OutlineStyle`/`OutlineStyleLibrary`/`OutlineStyleLibraryIO` (named stroke library) — see `.claude/docs/OUTLINE_STYLES.md`. `AtlasPacker`/`AtlasManifest`/`AtlasWriter` (batch atlas baking) — see `.claude/docs/ATLAS_EXPORT.md`.
 - `features/` — `AssetStore` (in-memory table of every asset, keyed by virtual path — see Standing decisions "Single-file asset store"; unit-tested in `tests/unit/asset_store_test.gd`); `GridSnapper` (world↔grid + snap, + `world_to_screen` for fractional curve-handle points), `ShapeTypes` (pure shape registry: Square/Triangle/Diamond/Hexagon/Octagon unit corners + grid placement, shared by creation/preview/glyphs), `topology_ops` (pure mutations: `add_polygon_shape` (generic N-corner, optional outline-style id), `add_default_shape` (square wrapper), `add_open_polyline` (open vertex chain, no face — the Line tool's creation op, shares vertices via `vertex_at_or_create`), `boundary_edge_ids` (a face's loop → its boundary edge ids, for outline-style application and for the per-shape z-order cascade below), `bring_selection_to_front`/`send_selection_to_back`/`bring_selection_forward`/`send_selection_backward` (z-order ops on a face+edge selection — see Standing decisions "Per-shape z-order"), `insert_vertex_on_edge` (subdivides a curve at the insertion point), `dissolve_vertex` (curved sides merge back straight), `move_vertex`, delete-cascade, `connected_component`, `scale_grid_up`/`scale_grid_down`/`can_scale_grid_down` (bidirectional per-doc
@@ -985,6 +989,10 @@ array for per-shape z-order, see Standing decisions "Per-shape z-order" — an o
 
 # Gotchas & hard-won lessons (carried from the IDE; verify as we hit them)
 
+- **When investigating a reported bug, read the latest `_logs/session_*.log` FIRST** — before
+  speculative code reading. The `>> ctx` lines reconstruct exactly which asset/tool/layer the user
+  was in when each `[area]` action fired; see `.claude/docs/SESSION_LOG.md` for the format and the
+  workflow for adding temporary `[dbg:<tag>]` diagnostic lines at suspect call sites.
 - Headless run that "hangs" usually scene whose root **script failed to parse** → `_ready` never runs → nothing calls `quit()`. Suspect parse error first.
 - **In this tool's non-interactive PowerShell, bare `& nativeExe ...` can silently no-op.** Shell out via `Start-Process -PassThru -Wait` with explicit `-RedirectStandardOutput/-Error` (see `build_exe.ps1` / `tests/run_tests.ps1`).
 - Draw-only overlays: `mouse_filter = IGNORE`, `PRESET_FULL_RECT`, `queue_redraw()` on caret/scroll/resize/document change.

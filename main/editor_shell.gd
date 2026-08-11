@@ -51,6 +51,18 @@ const _BTN_TO_SHAPE: Dictionary[int, int] = {
 	ToolBar.Btn.ADD_CIRCLE: ShapeTypes.Type.CIRCLE,
 	ToolBar.Btn.ADD_CAPSULE: ShapeTypes.Type.CAPSULE,
 }
+## Compact tool/mode labels for DebugLog.set_context's session-log context line -- see
+## _tool_context_label() and .claude/docs/SESSION_LOG.md.
+const _TOOL_ID_LABEL: Dictionary[int, String] = {
+	ToolController.Id.EDIT: "EDIT", ToolController.Id.ADD: "ADD", ToolController.Id.PAINT: "PAINT",
+	ToolController.Id.GRADIENT: "GRADIENT", ToolController.Id.PATTERN: "PATTERN",
+	ToolController.Id.REFERENCE: "REFERENCE", ToolController.Id.LINE: "LINE",
+	ToolController.Id.DUP_SCALE: "DUP_SCALE", ToolController.Id.DUP_SCALE_FREE: "DUP_SCALE_FREE",
+}
+const _EDIT_MODE_LABEL: Dictionary[int, String] = {
+	EditTool.Mode.VERTEX: "VERTEX", EditTool.Mode.EDGE: "EDGE", EditTool.Mode.FACE: "FACE",
+	EditTool.Mode.SHAPE: "SHAPE", EditTool.Mode.CURVE: "CURVE",
+}
 ## Right-click arrange menu item order (index = PopupMenu item id) -> ShortcutActions id, so the
 ## same _dispatch table built for the keyboard drives the menu too.
 const _ARRANGE_MENU_ACTIONS: Array[StringName] = [
@@ -2266,7 +2278,20 @@ func _refresh_reference() -> void:
 	_reference.set_state(ref.opacity, not ref.is_empty())
 
 
+## Compact "TOOL" or "TOOL/MODE" label for the session log's context line -- ADD includes the
+## active shape type (cheap, ShapeTypes.label() already backs the tool's own [add] log line).
+func _tool_context_label() -> String:
+	var id := _tools.active_id()
+	var label: String = _TOOL_ID_LABEL.get(id, "NONE")
+	if id == ToolController.Id.EDIT:
+		label += "/" + _EDIT_MODE_LABEL.get(_tools.edit_mode(), "?")
+	elif id == ToolController.Id.ADD:
+		label += "/" + ShapeTypes.label(_tools.add_tool().shape_type).to_upper()
+	return label
+
+
 func _refresh_tool_ui() -> void:
+	DebugLog.set_context(_current_key, _tool_context_label(), _active_layer)
 	var btn := _current_btn()
 	if btn == -1:
 		_toolbar.clear_active()  # also unpresses a PaintPanel button, if that's what's pressed -- shared ButtonGroup, see ToolBar.button_group()
@@ -2826,6 +2851,7 @@ func _set_active_layer(id: int) -> void:
 	_ctx.active_layer = id
 	var l := _doc.layers.get_layer(id)
 	_status.set_active_layer(l.name if l != null else "")
+	DebugLog.set_context(_current_key, _tool_context_label(), _active_layer)
 
 
 func _top_layer() -> int:
@@ -2918,6 +2944,7 @@ func _on_fs_rename(path: String, new_name: String) -> void:
 		_layers.rekey_asset(_current_key)
 	_mark_dirty()  # store keys changed — persist, and re-export under the new name(s)
 	DebugLog.line("[fs] renamed %s -> %s" % [path, new_key])
+	DebugLog.set_context(_current_key, _tool_context_label(), _active_layer)  # asset key may have changed
 	_refresh_filesystem()
 
 

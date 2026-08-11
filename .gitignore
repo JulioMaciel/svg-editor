@@ -2,6 +2,7 @@
 .godot/
 /android/
 
-# Build output + auto-debug log
+# Build output + auto-debug session logs
 /build/
 _editor_debug.log
+/_logs/

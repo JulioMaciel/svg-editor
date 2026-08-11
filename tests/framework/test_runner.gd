@@ -20,6 +20,10 @@ var _failure_details: Array[String] = []
 
 
 func _ready() -> void:
+	# Off by default so an ordinary suite exercising tool code via DebugLog.line() never writes
+	# into the real session log (and can't evict a real session from its retention cap) --
+	# debug_log_test.gd opts back in explicitly against a throwaway dir.
+	DebugLog.set_enabled(false)
 	# Expose this node as the mount point for Node-based tests. Children must attach HERE, not to
 	# the Window root (which is "busy setting up children" while this _ready runs, so add_child to
 	# it fails). See node_test_case._mount.

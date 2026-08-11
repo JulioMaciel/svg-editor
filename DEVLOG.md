@@ -5,6 +5,43 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-11 — `DebugLog` became a session-scoped action log for AI bug analysis
+
+User wanted a compact per-session trail of what they did (tool, asset, layer, shape/edge/texture/
+outline touched) purpose-built for Claude to read during bug analysis, with a documented workflow
+for adding/retiring temporary diagnostic lines. `core/debug_log.gd` already had ~70 call sites
+across the codebase logging almost exactly the right content tagged `[area] message` — extended it
+in place rather than building a parallel system (user's explicit choice over a separate log).
+
+`DebugLog` now opens one fresh `_logs/session_YYYYMMDD_HHMMSS.log` per app launch (was: one
+hardcoded file, truncated every time logging was toggled on) — retention caps at
+`MAX_SESSIONS = 20`, oldest pruned on each new launch; "latest" is just the lexicographically-last
+filename, no pointer file. New `DebugLog.set_context(asset, tool, layer)` writes a coalesced
+`>> ctx asset=... tool=... layer=...` line only when that tuple actually changes, called from
+`editor_shell.gd`'s `_refresh_tool_ui()` (tool/mode switch), `_set_active_layer()` (also covers
+asset switch, since `_adopt_document()` always routes through it), and `_on_fs_rename()` (renaming
+the active asset). `line(text: String)` itself is unchanged, so none of the ~70 existing call sites
+needed touching. New `use_log_dir_for_test(dir)` test seam mirrors `Settings.use_config_for_test`.
+
+Real pre-existing gotcha found and fixed alongside this: `tests/framework/test_runner.gd` never
+called `DebugLog.set_enabled()`, so every test run already silently wrote into the live debug log
+the first time any tool test exercised `DebugLog.line()` — harmless before (one file, truncated
+each dev session anyway), but would have let a test run evict a real session from the new
+retention cap. Fixed by disabling `DebugLog` by default in the runner; `tests/unit/debug_log_test.gd`
+opts back in explicitly against a throwaway dir.
+
+`.gitignore`/`export_presets.cfg` updated so `_logs/` never lands in git or a built EXE — session
+logs contain real asset/file paths. New `.claude/docs/SESSION_LOG.md` documents the format and,
+critically, the operational workflow: read the latest session log first when investigating a bug,
+before speculative code reading; add temporary `[dbg:<tag>]` lines at suspect call sites during
+analysis; once resolved, either remove them or comment them out in place with a greppable
+`# DIAG(<date>): ...` marker so they're easy to re-enable if the bug recurs. Selection-change
+clicks were deliberately left out of the permanent baseline (too high-frequency for a compact log,
+usually implied by the action line that follows) — written into the doc as the workflow's own
+worked example instead.
+
+---
+
 ## 2026-08-10 (2) — ColorBar's picker is now a plain always-visible embedded `ColorPicker`, not a `ColorPickerButton`
 
 Follow-up to the Paint column reorg below, same day: the user asked for the color panel itself
