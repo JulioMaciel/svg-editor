@@ -2154,24 +2154,36 @@ func _duplicate_selection() -> void:
 ## Layers panel per-shape "Duplicate" (right-click a single shape/line row): duplicates just that
 ## row's own shape (TopologyOps.shape_component -- same unit z-order/hide/rename already treat as
 ## "the shape"), regardless of what's currently selected on canvas, onto the shape's own layer.
+## See "Directional duplicate naming" (CLAUDE.md): if the source shape/line's own name carries a
+## lone left/right cue, the copy is flipped horizontally in place and named with the opposite term
+## instead of keeping the default auto "Shape N"/"Line N" label.
 func _on_layer_shape_duplicate(kind: int, seed_id: int) -> void:
 	var layer_id := -1
+	var src_name := ""
 	if kind == SelectionModel.Kind.FACE:
 		var f := _doc.faces.get_face(seed_id)
 		if f == null:
 			return
 		layer_id = f.layer
+		src_name = f.name
 	else:
 		var e := _doc.edges.get_edge(seed_id)
 		if e == null:
 			return
 		layer_id = e.layer
+		src_name = e.name
 	var comp := TopologyOps.shape_component(_doc, kind, seed_id)
 	var blob := ClipboardOps.copy_component(_doc, comp)
 	if blob.is_empty():
 		return
 	_ctx.begin_change()
 	var new_ids := ClipboardOps.paste_selection(_doc, blob, layer_id)
+	var swapped_name := TopologyOps.opposite_directional_name(src_name)
+	if swapped_name != "":
+		TopologyOps.flip_shape(_doc, new_ids, TopologyOps.FlipDir.HORIZONTAL)
+		var new_seed_id := TopologyOps.mapped_new_seed(kind, seed_id, comp, new_ids)
+		if new_seed_id != -1:
+			TopologyOps.set_shape_name(_doc, kind, new_seed_id, swapped_name)
 	_ctx.end_change()
 	_select_pasted(new_ids)
 	_refresh_layers()

@@ -469,6 +469,29 @@ the shared game-facing atlas by Atlas Export (`AtlasExportCoordinator`, the one 
   unchanged (still correctly reports the shared edge as part of both rows' own sets) — the guard is
   specifically in the deletion step, since duplicating a shared edge is harmless (an independent
   copy) but deleting it isn't.
+- **Directional duplicate naming (2026-08-11) — Duplicate (layer, Group, or a single Layers-panel
+  shape/line row) special-cases a source name carrying a lone directional cue.** If the name's only
+  "left"/"right" or isolated "L"/"R" (case-insensitive, set off from surrounding letters by anything
+  else — space, underscore, digit, hyphen, or string start/end; `TopologyOps
+  .opposite_directional_name`'s own doc comment covers why plain regex `\b` is wrong here — it treats
+  `_` as a word char and would miss "eye_L") is found, the copy is named with the opposite term
+  (case style preserved: ALL CAPS / Capitalized / lowercase) instead of the usual "<name> copy", AND
+  its whole duplicated geometry is flipped horizontally in place (`TopologyOps.flip_shape`, reused
+  as-is, about the copy's own bounding-box center — deliberately NOT repositioned to the character's
+  actual other side, since the doc tracks no symmetry-axis reference that could do that correctly).
+  So duplicating "eye L" lands a correctly mirrored "eye R", not a second left eye needing manual
+  flip+rename. `opposite_directional_name(name) -> String` is the pure detector (empty string = no
+  match = old behavior). `duplicate_layer`/`duplicate_group` each collect their own newly-created
+  vertex/edge/face ids as they build the copy and feed them to `flip_shape` when a swap applies; the
+  Layers-panel per-row path (`editor_shell._on_layer_shape_duplicate`) already had
+  `ClipboardOps.paste_selection`'s raw id lists to work with (a direct match for `flip_shape`'s input
+  shape) plus a new `TopologyOps.mapped_new_seed(kind, seed_id, comp, new_ids)` helper to find which
+  new face/edge corresponds to the original named seed (`comp`/`new_ids` share index order by
+  construction — see `ClipboardOps`' own header comment). That per-row path only fires when the
+  source shape/line has an explicit custom `name` set — the auto "Shape N"/"Line N" label was never
+  a real name to swap. See DEVLOG 2026-08-11 (2) for the two real duplicate bugs (missing
+  `extra_cp1`/`extra_cp2`, and `duplicate_group` dropping a FACE member's boundary edges entirely)
+  found and fixed while chasing the bug report that led here.
 - **Add tool's shapes: Square/Triangle/Circle/Capsule sit in a 2x2 grid of real toolbar buttons;
   Diamond/Hexagon/Octagon live in a right-click popup off any of the 4 (2026-08-07, reversing the
   same day's own earlier "Square is the only real button" cut below).** `ToolBar._ready()` builds

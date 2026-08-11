@@ -5,6 +5,49 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-11 (2) — Directional duplicate naming (Left/Right/L/R-aware Duplicate) + two real duplicate bugs found chasing it
+
+Started from a user bug report: "duplicating layers are not duplicating the shapes curves." Session
+log (`_logs/session_20260811_141942.log`) showed the actual action was duplicating a **Group**
+("eye L" → "eye L copy"), not a layer. Two real bugs found in `TopologyOps`, both fixed with
+regression tests:
+
+1. `duplicate_layer`/`duplicate_group`/`ClipboardOps.paste_selection` copied an edge's primary
+   `curve`/`cp1`/`cp2` but never its optional `extra_cp1`/`extra_cp2` (multi-handle "force" handles,
+   see CLAUDE.md "Multi-handle curved edges") — silently dropped on any duplicate/paste.
+2. Much bigger: `duplicate_group` cloned a FACE member's fill polygon but never its **boundary
+   edges** — a shape's stroke/curve lives on separate edge entities, found dynamically by walking
+   consecutive loop vertices (`boundary_edge_ids`), not on the face itself. Only standalone-line
+   edges (tagged with their own `group_id`) were being duplicated; a duplicated face-based Group
+   member came out with literally no outline at all. Confirmed against
+   `projects/library.svgartdb`'s actual broken "eye L copy" group (5 faces, 0 edges) and repaired it
+   in place via a throwaway `tools/` script (deleted after use, not committed as permanent tooling).
+
+While fixing #2, the user asked for a feature on top: **Directional duplicate naming**. If the
+source's name carries a lone directional cue — the word "left"/"right", or an isolated letter
+"L"/"R" (case-insensitive, set off from surrounding letters by anything else — space, underscore,
+digit, hyphen, or string start/end; "leftover" and "Real" don't match) — a Duplicate no longer
+appends " copy". Instead: the copy is named with the opposite term (case style preserved: ALL CAPS /
+Capitalized / lowercase), and its whole duplicated geometry is flipped horizontally in place (reused
+`TopologyOps.flip_shape`'s exact math, about the copy's own bounding-box center — not repositioned to
+the character's actual other side, since the doc tracks no symmetry-axis reference to do that
+correctly). So "eye L" → duplicate is a correctly mirrored "eye R", not a second left eye.
+
+`TopologyOps.opposite_directional_name(name) -> String` is the pure detector (empty string = no
+match = old "<name> copy" behavior). Wired into all three duplicate paths: `duplicate_layer`,
+`duplicate_group` (both collect their newly-created vertex/edge/face ids and call `flip_shape` when a
+swap applies), and the Layers panel's per-row "Duplicate" (`editor_shell._on_layer_shape_duplicate`,
+which only had `ClipboardOps.paste_selection`'s raw id lists to work with already — a perfect match
+for `flip_shape`'s own input shape — plus a new `TopologyOps.mapped_new_seed(kind, seed_id, comp,
+new_ids)` helper to find which new face/edge corresponds to the original named seed, since
+`comp`/`new_ids` share index order by construction). The per-row path only fires when the shape/line
+already has an explicit custom name (`FaceData.name`/`EdgeData.name`) — the auto "Shape N"/"Line N"
+label was never a real name to swap.
+
+Bonus fix while in `flip_shape`: it mirrored `cp1`/`cp2` but not `extra_cp1`/`extra_cp2` either (same
+class of gap as bug #1 above) — fixed, since the new feature reuses this function directly and any
+multi-handle edge caught in a directional flip would otherwise silently un-mirror its extra handles.
+
 ## 2026-08-11 — Shape mode hover, stale Curve handles, and off-grid edges' read-only tint scoped to Edge/Curve mode
 
 Three related canvas-overlay bugs, found via the same "circle traced over a face" screenshot bug

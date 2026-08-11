@@ -171,23 +171,77 @@ static func delete_layer(doc: AssetDocument, layer_id: int) -> void:
 	doc.layers.remove(layer_id)
 
 
+## Case-insensitive isolated-directional-word detector -- backs "Directional duplicate naming" (see
+## CLAUDE.md): a name whose only directional cue is exactly one of "left"/"right"/"l"/"r", set off
+## from surrounding letters by anything else (space, underscore, digit, hyphen, or string start/end
+## -- NOT plain regex \b, which treats "_" as a word char and would miss "eye_L") gets that word
+## replaced with its opposite, preserving the matched word's own case style (ALL CAPS / Capitalized /
+## lowercase). "leftover" or "Real" don't match -- the letters run straight into the rest of the
+## word. Returns "" if no such word is found, the signal callers use to fall back to the plain
+## "<name> copy" convention instead. Only the first match is swapped -- multiple directional words in
+## one name is not a supported case.
+static func opposite_directional_name(name: String) -> String:
+	var re := RegEx.new()
+	re.compile("(?<![a-z])(left|right|l|r)(?![a-z])")
+	var m := re.search(name.to_lower())
+	if m == null:
+		return ""
+	var opposite_of: Dictionary[String, String] = {"left": "right", "right": "left", "l": "r", "r": "l"}
+	var opposite_lower: String = opposite_of[m.get_string(0)]
+	var start := m.get_start()
+	var end := m.get_end()
+	var original := name.substr(start, end - start)
+	var opposite := opposite_lower
+	if original == original.to_upper():
+		opposite = opposite_lower.to_upper()
+	elif original == original.capitalize():
+		opposite = opposite_lower.capitalize()
+	return name.substr(0, start) + opposite + name.substr(end)
+
+
+## Maps `seed_id` (a `TopologyOps.shape_component`-shaped `comp`'s own FACE/EDGE seed) to its
+## duplicate inside `new_ids` -- the `{"vertices","edges","faces"}` Dictionary
+## `ClipboardOps.paste_selection` returns. Relies on `comp`/`new_ids` sharing the same index order
+## (paste_selection rebuilds each array in exactly the order `ClipboardOps._build_blob` read it from
+## `comp`), so `seed_id`'s position in `comp`'s list is `new_ids`' list's position for its copy.
+## Returns -1 if `seed_id` isn't found.
+static func mapped_new_seed(kind: int, seed_id: int, comp: Dictionary, new_ids: Dictionary) -> int:
+	var key := "faces" if kind == SelectionModel.Kind.FACE else "edges"
+	var src_ids: Array = comp.get(key, [])
+	var idx := src_ids.find(seed_id)
+	if idx == -1:
+		return -1
+	var dst_ids: Array = new_ids.get(key, [])
+	if idx >= dst_ids.size():
+		return -1
+	return int(dst_ids[idx])
+
+
 ## Duplicates `layer_id` into a new layer directly above it: clones every vertex used by that
 ## layer's edges/faces (so the copy is fully independent, not sharing points with the original),
 ## then clones the edges/faces onto the new layer. Returns the new layer id, or -1 if `layer_id`
 ## doesn't exist. If `layer_id` is itself a sub-layer, the copy is a sub-layer of the same parent
 ## (never promoted to top-level) -- does NOT duplicate a top-level layer's own sub-layers, only its
-## direct shapes, same as before.
+## direct shapes, same as before. See "Directional duplicate naming" (CLAUDE.md): if the source
+## layer's name carries a lone left/right cue, the copy is named with the opposite term (instead of
+## "<name> copy") and its whole duplicated geometry is flipped horizontally in place
+## (`flip_shape`, about its own bounding-box center) -- e.g. "eye L" duplicates straight into a
+## correctly mirrored "eye R", not a second left eye.
 static func duplicate_layer(doc: AssetDocument, layer_id: int) -> int:
 	if not doc.layers.has(layer_id):
 		return -1
 	var src := doc.layers.get_layer(layer_id)
-	var new_id := doc.layers.add_sub_layer(src.parent_id, src.name + " copy") if src.parent_id != -1 \
-		else doc.layers.add(src.name + " copy")
+	var swapped_name := opposite_directional_name(src.name)
+	var new_name := swapped_name if swapped_name != "" else src.name + " copy"
+	var new_id := doc.layers.add_sub_layer(src.parent_id, new_name) if src.parent_id != -1 \
+		else doc.layers.add(new_name)
 	doc.layers.reorder(new_id, doc.layers.index_of(layer_id) + 1)
 	var nl := doc.layers.get_layer(new_id)
 	nl.visible = src.visible
 	nl.opacity = src.opacity
 	var vmap: Dictionary[int, int] = {}
+	var new_edge_ids: Array[int] = []
+	var new_face_ids: Array[int] = []
 	for eid in doc.edges.ids_in_layer(layer_id):
 		var e := doc.edges.get_edge(eid)
 		var na := _dup_vertex(doc, vmap, e.a)
@@ -200,6 +254,7 @@ static func duplicate_layer(doc: AssetDocument, layer_id: int) -> int:
 		ne.cp2 = e.cp2
 		ne.extra_cp1 = e.extra_cp1.duplicate()
 		ne.extra_cp2 = e.extra_cp2.duplicate()
+		new_edge_ids.append(neid)
 	for fid in doc.faces.ids_in_layer(layer_id):
 		var f := doc.faces.get_face(fid)
 		var new_loop := PackedInt32Array()
@@ -208,6 +263,9 @@ static func duplicate_layer(doc: AssetDocument, layer_id: int) -> int:
 		var nfid := doc.faces.add(new_loop, new_id, f.fill)
 		if f.gradient != null:
 			doc.faces.set_gradient(nfid, f.gradient.clone())
+		new_face_ids.append(nfid)
+	if swapped_name != "":
+		flip_shape(doc, {"vertices": vmap.values(), "edges": new_edge_ids, "faces": new_face_ids}, FlipDir.HORIZONTAL)
 	return new_id
 
 
@@ -1493,7 +1551,10 @@ static func is_group_hidden(doc: AssetDocument, group_id: int) -> bool:
 ## than a cross-reference to ClipboardOps, which topology_ops.gd otherwise has no dependency on).
 ## Shared vertices between members are cloned once and reused (`_dup_vertex`'s map), same as
 ## `duplicate_layer`, so relative topology survives the copy. Returns the new group id, or -1 if
-## `group_id` doesn't exist.
+## `group_id` doesn't exist. See "Directional duplicate naming" (CLAUDE.md): if the source group's
+## name carries a lone left/right cue, the copy is named with the opposite term (instead of
+## "<name> copy") and its whole duplicated geometry is flipped horizontally in place, about its own
+## (already-offset) bounding-box center.
 static func duplicate_group(doc: AssetDocument, group_id: int) -> int:
 	var g := doc.groups.get_group(group_id)
 	if g == null:
@@ -1503,6 +1564,8 @@ static func duplicate_group(doc: AssetDocument, group_id: int) -> int:
 	var vmap: Dictionary[int, int] = {}
 	var member_seeds: Array[Dictionary] = []
 	var boundary_dup: Dictionary[int, int] = {}
+	var new_face_ids: Array[int] = []
+	var new_edge_ids: Array[int] = []
 	for fid in doc.faces.ids_in_layer(layer_id):
 		var f := doc.faces.get_face(fid)
 		if f.group_id != group_id:
@@ -1541,6 +1604,8 @@ static func duplicate_group(doc: AssetDocument, group_id: int) -> int:
 			ne.extra_cp1 = e.extra_cp1.duplicate()
 			ne.extra_cp2 = e.extra_cp2.duplicate()
 			boundary_dup[eid] = neid
+			new_edge_ids.append(neid)
+		new_face_ids.append(nfid)
 		member_seeds.append({"kind": SelectionModel.Kind.FACE, "seed_id": nfid})
 	var visited: Dictionary[int, bool] = {}
 	for eid in doc.edges.ids_in_layer(layer_id):
@@ -1563,12 +1628,17 @@ static func duplicate_group(doc: AssetDocument, group_id: int) -> int:
 			ne.cp2 = e.cp2
 			ne.extra_cp1 = e.extra_cp1.duplicate()
 			ne.extra_cp2 = e.extra_cp2.duplicate()
+			new_edge_ids.append(neid)
 			if new_seed == -1:
 				new_seed = neid
 		member_seeds.append({"kind": SelectionModel.Kind.EDGE, "seed_id": new_seed})
 	if member_seeds.size() < 2:
 		return -1
-	return create_group(doc, layer_id, member_seeds, g.name + " copy")
+	var swapped_name := opposite_directional_name(g.name)
+	var new_name := swapped_name if swapped_name != "" else g.name + " copy"
+	if swapped_name != "":
+		flip_shape(doc, {"vertices": vmap.values(), "edges": new_edge_ids, "faces": new_face_ids}, FlipDir.HORIZONTAL)
+	return create_group(doc, layer_id, member_seeds, new_name)
 
 
 ## Adds one shape (FACE or EDGE) to an already-existing Group -- the drag-and-drop counterpart to
@@ -2095,6 +2165,10 @@ static func flip_shape(doc: AssetDocument, target: Dictionary, axis: int) -> voi
 		if e != null and e.is_curved():
 			e.cp1 = _mirror_offset(e.cp1, axis_vertical)
 			e.cp2 = _mirror_offset(e.cp2, axis_vertical)
+			for i in e.extra_cp1.size():
+				e.extra_cp1[i] = _mirror_offset(e.extra_cp1[i], axis_vertical)
+			for i in e.extra_cp2.size():
+				e.extra_cp2[i] = _mirror_offset(e.extra_cp2[i], axis_vertical)
 
 	for f_id in target.get("faces", []):
 		var f := doc.faces.get_face(int(f_id))

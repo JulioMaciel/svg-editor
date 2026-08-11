@@ -876,6 +876,20 @@ func test_shape_component_does_not_flood_into_touching_face() -> void:
 	assert_eq((face_comp["edges"] as Array).size(), 4)
 
 
+func test_mapped_new_seed_finds_the_duplicate_of_a_face_seed() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLACK, 2)
+	var comp := TopologyOps.shape_component(doc, SelectionModel.Kind.FACE, fid)
+	var blob := ClipboardOps.copy_component(doc, comp)
+	var new_ids := ClipboardOps.paste_selection(doc, blob, layer)
+	assert_eq(TopologyOps.mapped_new_seed(SelectionModel.Kind.FACE, fid, comp, new_ids), int(new_ids["faces"][0]))
+
+
+func test_mapped_new_seed_returns_negative_one_when_seed_not_in_comp() -> void:
+	assert_eq(TopologyOps.mapped_new_seed(SelectionModel.Kind.FACE, 999, {}, {}), -1)
+
+
 func test_delete_shape_removes_face_and_its_own_boundary_edges() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
@@ -1318,6 +1332,31 @@ func test_duplicate_layer_clones_vertices_independently() -> void:
 	assert_ne(doc.vertices.get_pos(int(new_loop[0])), doc.vertices.get_pos(int(orig_loop[0])))
 
 
+func test_opposite_directional_name_swaps_left_and_right_words() -> void:
+	assert_eq(TopologyOps.opposite_directional_name("left"), "right")
+	assert_eq(TopologyOps.opposite_directional_name("Left"), "Right")
+	assert_eq(TopologyOps.opposite_directional_name("LEFT"), "RIGHT")
+	assert_eq(TopologyOps.opposite_directional_name("right arm"), "left arm")
+	assert_eq(TopologyOps.opposite_directional_name("Arm Right"), "Arm Left")
+
+
+func test_opposite_directional_name_swaps_isolated_l_and_r_letters() -> void:
+	assert_eq(TopologyOps.opposite_directional_name("eye L"), "eye R")
+	assert_eq(TopologyOps.opposite_directional_name("eye R"), "eye L")
+	assert_eq(TopologyOps.opposite_directional_name("eye l"), "eye r")
+	assert_eq(TopologyOps.opposite_directional_name("eye_L"), "eye_R")
+	assert_eq(TopologyOps.opposite_directional_name("L_eye"), "R_eye")
+	assert_eq(TopologyOps.opposite_directional_name("R"), "L")
+
+
+func test_opposite_directional_name_ignores_run_together_letters() -> void:
+	assert_eq(TopologyOps.opposite_directional_name("leftover"), "")
+	assert_eq(TopologyOps.opposite_directional_name("Real"), "")
+	assert_eq(TopologyOps.opposite_directional_name("Really"), "")
+	assert_eq(TopologyOps.opposite_directional_name("eyeL"), "")
+	assert_eq(TopologyOps.opposite_directional_name("torso"), "")
+
+
 func test_duplicate_layer_clones_curve_fields() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
@@ -1338,6 +1377,38 @@ func test_duplicate_layer_clones_curve_fields() -> void:
 	assert_eq(ne.cp2, Vector2(3, 4))
 	assert_eq(ne.extra_cp1, [Vector2(5, 6)])
 	assert_eq(ne.extra_cp2, [Vector2(7, 8)])
+
+
+## Regression: a layer named with a lone directional cue gets the opposite term (not "<name> copy")
+## and its whole duplicated geometry flipped horizontally in place. See CLAUDE.md "Directional
+## duplicate naming". Uses the same known-good hexagon + expected-flip numbers as
+## test_flip_shape_horizontal_reflects_positions_in_place.
+func test_duplicate_layer_directional_name_flips_geometry_and_renames() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.add("eye L")
+	var v_top := doc.vertices.add(Vector2i(5, 0))
+	var v_ur := doc.vertices.add(Vector2i(10, 3))
+	var v_lr := doc.vertices.add(Vector2i(10, 7))
+	var v_bottom := doc.vertices.add(Vector2i(5, 10))
+	var v_ll := doc.vertices.add(Vector2i(0, 7))
+	var v_ul := doc.vertices.add(Vector2i(0, 3))
+	var loop := PackedInt32Array([v_top, v_ur, v_lr, v_bottom, v_ll, v_ul])
+	for i in loop.size():
+		doc.edges.add(loop[i], loop[(i + 1) % loop.size()], layer, Color.BLACK, 1)
+	doc.faces.add(loop, layer, Color.RED)
+
+	var new_id := TopologyOps.duplicate_layer(doc, layer)
+	assert_eq(doc.layers.get_layer(new_id).name, "eye R")
+	var new_fid := doc.faces.ids_in_layer(new_id)[0]
+	var new_loop := doc.faces.get_face(new_fid).loop
+	assert_eq(new_loop.size(), loop.size())
+	var new_positions: Array[Vector2] = []
+	for v in new_loop:
+		new_positions.append(doc.vertices.get_pos(int(v)))
+	# bbox x range is 0..10 -> axis2 = 10, so each original (x, y) mirrors to (10 - x, y)
+	for v in loop:
+		var op := doc.vertices.get_pos(int(v))
+		assert_true(new_positions.has(Vector2(10 - op.x, op.y)))
 
 
 func test_duplicate_layer_deep_copies_gradient() -> void:
@@ -1717,9 +1788,11 @@ func test_flip_shape_mirrors_curve_control_offsets() -> void:
 	var e := doc.edges.get_edge(eid)
 	e.curve = EdgeData.CurveKind.QUAD
 	e.cp1 = Vector2(1.5, -2.0)
+	e.extra_cp1 = [Vector2(0.5, 0.5)]
 	var target := TopologyOps.connected_component(doc, SelectionModel.Kind.EDGE, eid)
 	TopologyOps.flip_shape(doc, target, TopologyOps.FlipDir.HORIZONTAL)
 	assert_eq(doc.edges.get_edge(eid).cp1, Vector2(-1.5, -2.0))
+	assert_eq(doc.edges.get_edge(eid).extra_cp1, [Vector2(-0.5, 0.5)])
 
 
 ## Works on a standalone Line-tool chain (no face) -- selection_target/connected_component from an
@@ -2345,6 +2418,38 @@ func test_duplicate_group_face_member_carries_its_boundary_curve() -> void:
 			found_curved = true
 			assert_eq(ne.cp1, Vector2(0.3, -0.4))
 	assert_true(found_curved)
+
+
+## Regression: a group named with a lone directional cue gets the opposite term (not "<name> copy")
+## and its whole duplicated geometry -- including a member face's boundary curve -- flipped
+## horizontally in place. See CLAUDE.md "Directional duplicate naming".
+func test_duplicate_group_directional_name_flips_boundary_curve_and_renames() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLACK, 2)
+	var boundary := TopologyOps.boundary_edge_ids(doc, fid)
+	var e := doc.edges.get_edge(boundary[0])
+	e.curve = EdgeData.CurveKind.QUAD
+	e.cp1 = Vector2(0.3, -0.4)
+	var fid2 := TopologyOps.add_default_shape(doc, Vector2i(20, 20), 4, layer, Color.RED, Color.BLACK, 2)
+	var gid := TopologyOps.create_group(doc, layer,
+		[{"kind": SelectionModel.Kind.FACE, "seed_id": fid}, {"kind": SelectionModel.Kind.FACE, "seed_id": fid2}],
+		"arm R")
+	var new_gid := TopologyOps.duplicate_group(doc, gid)
+	assert_eq(doc.groups.get_group(new_gid).name, "arm L")
+	var new_face_ids: Array[int] = []
+	for nfid in doc.faces.ids():
+		if doc.faces.get_face(nfid).group_id == new_gid:
+			new_face_ids.append(nfid)
+	assert_eq(new_face_ids.size(), 2)
+	var found_mirrored := false
+	for nfid in new_face_ids:
+		for eid in TopologyOps.boundary_edge_ids(doc, nfid):
+			var ne := doc.edges.get_edge(eid)
+			if ne.curve == EdgeData.CurveKind.QUAD:
+				found_mirrored = true
+				assert_eq(ne.cp1, Vector2(-0.3, -0.4))
+	assert_true(found_mirrored)
 
 
 func test_duplicate_group_copies_face_and_edge_members() -> void:
