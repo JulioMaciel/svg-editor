@@ -21,6 +21,16 @@ same idiom `_orig_pos` already used. Updated `FaceGradient`'s and `GRADIENTS.md`
 which had explicitly documented the old "axis handle drag is the only thing that moves p0/p1" as
 deliberate — narrowed to reshaping only, now that whole-shape translation is a documented exception.
 
+**Second gap found retesting the same report**: `editor_shell._nudge` (WASD, the default keyboard
+move) is an entirely separate move path from `EditTool`'s mouse drag — it never got this fix either,
+so the user's retest (WASD-nudging a gradient shape) still showed the axis left behind. Pulled the
+"which faces are fully-contained in this vertex set and have a gradient" check out into a shared
+`TopologyOps.gradient_faces_fully_in(doc, vset) -> Array[int]`, used by both `EditTool
+._begin_move_from_selection` (replacing its inline loop) and the new call in `_nudge` (which just
+adds the nudge delta directly to `p0`/`p1`, no snapshot needed since each nudge is already an
+incremental step, not an absolute-from-press delta like a drag). Regression test on the shared pure
+helper (`topology_ops_test.gd`), since `editor_shell.gd` itself has no direct unit test suite.
+
 ---
 
 ## 2026-08-11 (2) — Directional duplicate naming (Left/Right/L/R-aware Duplicate) + two real duplicate bugs found chasing it

@@ -1505,6 +1505,10 @@ func _nudge(dir: Vector2i) -> void:
 	for vid in vset:
 		var id := int(vid)
 		_doc.vertices.set_pos(id, _doc.vertices.get_pos(id) + delta)
+	for fid in TopologyOps.gradient_faces_fully_in(_doc, vset):
+		var f := _doc.faces.get_face(fid)
+		f.gradient.p0 += delta
+		f.gradient.p1 += delta
 	_ctx.end_change()
 
 
@@ -2670,8 +2674,14 @@ func _on_group_requested(layer_id: int, member_seeds: Array[Dictionary]) -> void
 ## TopologyOps.connected_component, unions the vertices touched, and feeds CanvasView.set_edit_focus
 ## (empty when nothing's selected in the panel -- no restriction at all, see CanvasView
 ## ._vertex_in_edit_scope). This is the one place canvas edit-focus is ever set from the panel.
+## Also drives a REAL SelectionModel selection + switches Edit tool to Shape mode from the same
+## resolved components -- unless Vertex/Edge/Face/Curve mode is already active, where changing the
+## real selection/mode would fight the mode the user is actively working in; edit-focus above stays
+## unconditional either way, so handles still show in that case.
 func _on_panel_selection_changed(shapes: Array) -> void:
 	var verts: Dictionary[int, bool] = {}
+	var edges: Dictionary[int, bool] = {}
+	var faces: Dictionary[int, bool] = {}
 	var own_verts: Dictionary[int, bool] = {}
 	for s in shapes:
 		var d: Dictionary = s
@@ -2680,6 +2690,10 @@ func _on_panel_selection_changed(shapes: Array) -> void:
 		var comp := TopologyOps.connected_component(_doc, kind, seed_id)
 		for v in comp["vertices"]:
 			verts[int(v)] = true
+		for e in comp["edges"]:
+			edges[int(e)] = true
+		for f in comp["faces"]:
+			faces[int(f)] = true
 		var own := TopologyOps.shape_component(_doc, kind, seed_id)
 		for v in own["vertices"]:
 			own_verts[int(v)] = true
@@ -2691,6 +2705,29 @@ func _on_panel_selection_changed(shapes: Array) -> void:
 	for v in own_verts:
 		own_arr.append(v)
 	_sync_decimal_grid_to_selection(own_arr)
+
+	if not _edit_mode_blocks_panel_shape_select():
+		_selection.clear()
+		for v in verts:
+			_selection.add(SelectionModel.Kind.VERTEX, int(v))
+		for e in edges:
+			_selection.add(SelectionModel.Kind.EDGE, int(e))
+		for f in faces:
+			_selection.add(SelectionModel.Kind.FACE, int(f))
+		if not shapes.is_empty():
+			_tools.set_edit_mode(EditTool.Mode.SHAPE)
+		_refresh_layers()
+
+
+## True while Edit tool is in Vertex/Edge/Face/Curve mode -- the one state where a Layers panel
+## selection must NOT also force a real SelectionModel selection + Shape mode switch (see
+## _on_panel_selection_changed above), since the user is actively working in that mode.
+func _edit_mode_blocks_panel_shape_select() -> bool:
+	if _tools.active_id() != ToolController.Id.EDIT:
+		return false
+	var mode := _tools.edit_mode()
+	return mode == EditTool.Mode.VERTEX or mode == EditTool.Mode.EDGE \
+		or mode == EditTool.Mode.FACE or mode == EditTool.Mode.CURVE
 
 
 ## Auto-syncs the Decimal sub-grid toggle to whatever the Layers panel selection above just

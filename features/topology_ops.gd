@@ -1933,6 +1933,28 @@ static func _mirror_face_loop(doc: AssetDocument, fid: int, is_replace: Callable
 		_connect_styled(doc, mk1, k1, seam_start_style)
 
 
+## Face ids in `doc` whose ENTIRE loop is contained in `vset` (a Dictionary/Set of vertex ids, or
+## anything else with a fast `.has(int)`) AND carry a gradient fill -- the "whole shape moved, not
+## just reshaped" test both `EditTool`'s drag and `editor_shell._nudge`'s WASD move share, since a
+## `FaceGradient`'s `p0`/`p1` are absolute world points with no vertex anchor of their own (see
+## FaceGradient's own header comment) and only a true whole-shape translation should carry them
+## along.
+static func gradient_faces_fully_in(doc: AssetDocument, vset: Dictionary) -> Array[int]:
+	var out: Array[int] = []
+	for fid in doc.faces.ids():
+		var f := doc.faces.get_face(fid)
+		if f.gradient == null:
+			continue
+		var fully := true
+		for v in f.loop:
+			if not vset.has(int(v)):
+				fully = false
+				break
+		if fully:
+			out.append(fid)
+	return out
+
+
 ## Flips (mirrors in place) every vertex + curved-edge control offset in `target` about the
 ## selection's OWN bounding-box center -- a true in-place reflection. Distinct from `mirror_shape`
 ## (replaces one half with a mirrored copy of the other, creating new ids) -- `flip_shape` never

@@ -583,17 +583,9 @@ func _begin_move_from_selection() -> void:
 		_move_vertices.append(id)
 		_orig_pos[id] = ctx.doc.vertices.get_pos(id)
 	_orig_gradient.clear()
-	for fid in ctx.doc.faces.ids():
+	for fid in TopologyOps.gradient_faces_fully_in(ctx.doc, vset):
 		var f := ctx.doc.faces.get_face(fid)
-		if f.gradient == null:
-			continue
-		var fully_dragged := true
-		for v in f.loop:
-			if not vset.has(int(v)):
-				fully_dragged = false
-				break
-		if fully_dragged:
-			_orig_gradient[fid] = {"p0": f.gradient.p0, "p1": f.gradient.p1}
+		_orig_gradient[fid] = {"p0": f.gradient.p0, "p1": f.gradient.p1}
 	_state = MOVE if not _move_vertices.is_empty() else IDLE
 	if _state == MOVE:
 		_gather_align_candidates()
