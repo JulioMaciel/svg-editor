@@ -1009,6 +1009,13 @@ static func _mirror_offset(v: Vector2, axis_vertical: bool) -> Vector2:
 	return Vector2(-v.x, v.y) if axis_vertical else Vector2(v.x, -v.y)
 
 
+## Reflects an ABSOLUTE world position `p` about the line `axis2` (a doubled coordinate -- see
+## `flip_shape`'s own `axis2 := min+max` -- not a true single-coordinate axis, so the reflection is
+## `axis2 - p.<axis>`, not `-p.<axis>` the way `_mirror_offset` treats a vertex-relative offset).
+static func _mirror_point(p: Vector2, axis2: float, axis_vertical: bool) -> Vector2:
+	return Vector2(axis2 - p.x, p.y) if axis_vertical else Vector2(p.x, axis2 - p.y)
+
+
 ## Shoelace signed area of a polygon (screen Y-down: clockwise loops are positive).
 static func _signed_area(poly: PackedVector2Array) -> float:
 	var s := 0.0
@@ -2176,3 +2183,9 @@ static func flip_shape(doc: AssetDocument, target: Dictionary, axis: int) -> voi
 			var reversed_loop := f.loop.duplicate()
 			reversed_loop.reverse()
 			f.loop = reversed_loop
+			if f.gradient != null:
+				# p0/p1 are ABSOLUTE world positions (see FaceGradient's own header comment), unlike
+				# a vertex-relative cp1/cp2 offset -- mirror them with the same axis2-reflection
+				# formula the vertices above just got, not _mirror_offset's negation-about-zero.
+				f.gradient.p0 = _mirror_point(f.gradient.p0, axis2, axis_vertical)
+				f.gradient.p1 = _mirror_point(f.gradient.p1, axis2, axis_vertical)

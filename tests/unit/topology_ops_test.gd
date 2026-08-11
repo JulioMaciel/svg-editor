@@ -1395,13 +1395,23 @@ func test_duplicate_layer_directional_name_flips_geometry_and_renames() -> void:
 	var loop := PackedInt32Array([v_top, v_ur, v_lr, v_bottom, v_ll, v_ul])
 	for i in loop.size():
 		doc.edges.add(loop[i], loop[(i + 1) % loop.size()], layer, Color.BLACK, 1)
-	doc.faces.add(loop, layer, Color.RED)
+	var fid := doc.faces.add(loop, layer, Color.RED)
+	var g := FaceGradient.make_default(FaceGradient.Kind.LINEAR, [], Rect2(Vector2.ZERO, Vector2(2, 2)))
+	g.p0 = Vector2(2, 5)
+	g.p1 = Vector2(8, 5)
+	doc.faces.set_gradient(fid, g)
 
 	var new_id := TopologyOps.duplicate_layer(doc, layer)
 	assert_eq(doc.layers.get_layer(new_id).name, "eye R")
 	var new_fid := doc.faces.ids_in_layer(new_id)[0]
 	var new_loop := doc.faces.get_face(new_fid).loop
 	assert_eq(new_loop.size(), loop.size())
+	# same axis2 = 10 as the vertex/gradient assertions below -- the gradient axis must land exactly
+	# where the mirrored shape now sits, not where the original's axis was
+	var new_gradient := doc.faces.get_face(new_fid).gradient
+	assert_not_null(new_gradient)
+	assert_eq(new_gradient.p0, Vector2(8, 5))
+	assert_eq(new_gradient.p1, Vector2(2, 5))
 	var new_positions: Array[Vector2] = []
 	for v in new_loop:
 		new_positions.append(doc.vertices.get_pos(int(v)))
@@ -1779,6 +1789,31 @@ func test_flip_shape_twice_is_identity() -> void:
 ## A curved edge's cp1/cp2 mirror in place (endpoint-relative offsets, no swap between them --
 ## unlike mirror_edge_curves' cross-edge case, a/b identities don't change here since it's the same
 ## edge, not a paired one).
+## Regression: a face's gradient axis (p0/p1) is an ABSOLUTE world position, unlike a curved edge's
+## vertex-relative cp1/cp2 -- flip_shape used to reverse the loop/mirror curves but leave a face's
+## gradient handles untouched, so a duplicated+flipped gradient face kept pointing at wherever the
+## ORIGINAL's axis was, detached from the now-mirrored shape.
+func test_flip_shape_mirrors_face_gradient_axis() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(10, 0))
+	var v3 := doc.vertices.add(Vector2i(10, 10))
+	var v4 := doc.vertices.add(Vector2i(0, 10))
+	var loop := PackedInt32Array([v1, v2, v3, v4])
+	var fid := doc.faces.add(loop, layer, Color.WHITE)
+	var g := FaceGradient.make_default(FaceGradient.Kind.LINEAR, [], Rect2(Vector2.ZERO, Vector2(2, 2)))
+	g.p0 = Vector2(2, 5)
+	g.p1 = Vector2(8, 5)
+	doc.faces.set_gradient(fid, g)
+	var target := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
+	TopologyOps.flip_shape(doc, target, TopologyOps.FlipDir.HORIZONTAL)
+	# bbox x range 0..10 -> axis2 = 10, so (x, y) mirrors to (10 - x, y)
+	var flipped := doc.faces.get_face(fid).gradient
+	assert_eq(flipped.p0, Vector2(8, 5))
+	assert_eq(flipped.p1, Vector2(2, 5))
+
+
 func test_flip_shape_mirrors_curve_control_offsets() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]

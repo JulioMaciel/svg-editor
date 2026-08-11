@@ -48,6 +48,18 @@ Bonus fix while in `flip_shape`: it mirrored `cp1`/`cp2` but not `extra_cp1`/`ex
 class of gap as bug #1 above) — fixed, since the new feature reuses this function directly and any
 multi-handle edge caught in a directional flip would otherwise silently un-mirror its extra handles.
 
+**Same-day follow-up**: user reported gradient axis handles weren't swapping either. Real bug --
+`flip_shape` reversed a face's loop and mirrored a curved boundary edge's `cp1`/`cp2`, but never
+touched `FaceData.gradient.p0`/`p1` at all. Unlike `cp1`/`cp2` (vertex-relative offsets), a
+gradient's `p0`/`p1` are ABSOLUTE world positions (see `FaceGradient`'s own header comment) — so
+after a directional duplicate flipped a gradient face's geometry, the gradient axis stayed pointing
+at wherever the ORIGINAL's axis was, completely detached from the now-mirrored shape. Added
+`TopologyOps._mirror_point(p, axis2, axis_vertical)` (the `axis2 - p.<axis>` reflection formula the
+vertex loop already used, factored out — distinct from `_mirror_offset`'s negate-about-zero, which
+only makes sense for a relative offset) and applied it to `f.gradient.p0`/`p1` inside `flip_shape`'s
+existing per-face loop. Fixes all three directional-duplicate paths at once, since they all route
+through this one function.
+
 ## 2026-08-11 — Shape mode hover, stale Curve handles, and off-grid edges' read-only tint scoped to Edge/Curve mode
 
 Three related canvas-overlay bugs, found via the same "circle traced over a face" screenshot bug
