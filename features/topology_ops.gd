@@ -1502,10 +1502,16 @@ static func duplicate_group(doc: AssetDocument, group_id: int) -> int:
 	var offset := Vector2i(1, 1)
 	var vmap: Dictionary[int, int] = {}
 	var member_seeds: Array[Dictionary] = []
+	var boundary_dup: Dictionary[int, int] = {}
 	for fid in doc.faces.ids_in_layer(layer_id):
 		var f := doc.faces.get_face(fid)
 		if f.group_id != group_id:
 			continue
+		# Snapshot the ORIGINAL face's boundary edges before cloning its loop -- a face's stroke/curve
+		# lives entirely on separate edge entities (found by walking consecutive loop vertices, see
+		# boundary_edge_ids), never on the face itself, so without this the duplicated shape's fill
+		# copies but its outline/curve is silently left behind.
+		var boundary := boundary_edge_ids(doc, fid)
 		var new_loop := PackedInt32Array()
 		for v in f.loop:
 			new_loop.append(_dup_vertex(doc, vmap, int(v), offset))
@@ -1520,6 +1526,21 @@ static func duplicate_group(doc: AssetDocument, group_id: int) -> int:
 			doc.faces.set_gradient(nfid, fg)
 		elif f.pattern_recipe != -1:
 			doc.faces.set_pattern(nfid, f.pattern_recipe, f.fill)
+		for eid in boundary:
+			if boundary_dup.has(eid):
+				continue
+			var e := doc.edges.get_edge(eid)
+			var na := _dup_vertex(doc, vmap, e.a, offset)
+			var nb := _dup_vertex(doc, vmap, e.b, offset)
+			var neid := doc.edges.add(na, nb, layer_id, e.stroke, e.width, e.roughness, e.bowing,
+				e.sketch_passes, e.dash_length, e.dash_gap, e.cap, e.join, e.line_count, e.line_gap)
+			var ne := doc.edges.get_edge(neid)
+			ne.curve = e.curve
+			ne.cp1 = e.cp1
+			ne.cp2 = e.cp2
+			ne.extra_cp1 = e.extra_cp1.duplicate()
+			ne.extra_cp2 = e.extra_cp2.duplicate()
+			boundary_dup[eid] = neid
 		member_seeds.append({"kind": SelectionModel.Kind.FACE, "seed_id": nfid})
 	var visited: Dictionary[int, bool] = {}
 	for eid in doc.edges.ids_in_layer(layer_id):

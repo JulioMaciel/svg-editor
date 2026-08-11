@@ -2312,6 +2312,41 @@ func test_duplicate_group_clones_curve_fields() -> void:
 	assert_true(found)
 
 
+## Regression: a FACE group member's boundary edges (its stroke, including any curve) live on
+## separate edge entities, found dynamically by walking consecutive loop vertices -- duplicate_group
+## used to only clone the face's fill polygon, silently dropping the outline/curve entirely.
+func test_duplicate_group_face_member_carries_its_boundary_curve() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLACK, 2)
+	var boundary := TopologyOps.boundary_edge_ids(doc, fid)
+	var e := doc.edges.get_edge(boundary[0])
+	e.curve = EdgeData.CurveKind.QUAD
+	e.cp1 = Vector2(0.3, -0.4)
+	# create_group needs 2+ members -- pad with a second, unrelated face on the same layer
+	var fid2 := TopologyOps.add_default_shape(doc, Vector2i(20, 20), 4, layer, Color.RED, Color.BLACK, 2)
+	var gid := TopologyOps.create_group(doc, layer,
+		[{"kind": SelectionModel.Kind.FACE, "seed_id": fid}, {"kind": SelectionModel.Kind.FACE, "seed_id": fid2}], "")
+	var new_gid := TopologyOps.duplicate_group(doc, gid)
+	var new_face_id := -1
+	for new_fid in doc.faces.ids():
+		var nf := doc.faces.get_face(new_fid)
+		if nf.group_id == new_gid and nf.loop.size() == doc.faces.get_face(fid).loop.size() \
+				and new_fid != fid and new_fid != fid2:
+			var np := doc.vertices.get_pos(int(nf.loop[0]))
+			var op := doc.vertices.get_pos(int(doc.faces.get_face(fid).loop[0]))
+			if np == op + Vector2(1, 1):
+				new_face_id = new_fid
+	assert_ne(new_face_id, -1)
+	var found_curved := false
+	for eid in TopologyOps.boundary_edge_ids(doc, new_face_id):
+		var ne := doc.edges.get_edge(eid)
+		if ne.curve == EdgeData.CurveKind.QUAD:
+			found_curved = true
+			assert_eq(ne.cp1, Vector2(0.3, -0.4))
+	assert_true(found_curved)
+
+
 func test_duplicate_group_copies_face_and_edge_members() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
@@ -2323,12 +2358,14 @@ func test_duplicate_group_copies_face_and_edge_members() -> void:
 		{"kind": SelectionModel.Kind.EDGE, "seed_id": line_eid},
 	]
 	var gid := TopologyOps.create_group(doc, layer, member_seeds, "")
+	var orig_boundary_count := TopologyOps.boundary_edge_ids(doc, fid).size()
 	var faces_before := doc.faces.size()
 	var edges_before := doc.edges.size()
 	var new_gid := TopologyOps.duplicate_group(doc, gid)
 	assert_ne(new_gid, -1)
 	assert_eq(doc.faces.size(), faces_before + 1)
-	assert_eq(doc.edges.size(), edges_before + 1)
+	# the standalone line's 1 edge + the face's own boundary edges (its stroke/curve) both come along
+	assert_eq(doc.edges.size(), edges_before + 1 + orig_boundary_count)
 	var new_face_id := -1
 	for new_fid in doc.faces.ids():
 		if doc.faces.get_face(new_fid).group_id == new_gid:
@@ -2341,9 +2378,15 @@ func test_duplicate_group_copies_face_and_edge_members() -> void:
 		var orig_p := doc.vertices.get_pos(int(orig_face.loop[i]))
 		var new_p := doc.vertices.get_pos(int(new_face.loop[i]))
 		assert_eq(new_p, orig_p + Vector2(1, 1))
-	# the new face's boundary edges are NOT stamped with the new group's id
-	for eid in TopologyOps.boundary_edge_ids(doc, new_face_id):
-		assert_eq(doc.edges.get_edge(eid).group_id, -1)
+	# the new face actually has a boundary now, carrying the original's stroke -- and it's NOT
+	# stamped with the new group's id (only standalone-chain edges get tagged with a group_id)
+	var new_boundary := TopologyOps.boundary_edge_ids(doc, new_face_id)
+	assert_eq(new_boundary.size(), orig_boundary_count)
+	for eid in new_boundary:
+		var ne := doc.edges.get_edge(eid)
+		assert_eq(ne.group_id, -1)
+		assert_eq(ne.stroke, Color.BLACK)
+		assert_eq(ne.width, 2.0)
 
 
 ## Regression: p0/p1 are absolute world positions -- must travel with the (1,1) offset every other
