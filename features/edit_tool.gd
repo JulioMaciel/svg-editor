@@ -115,6 +115,7 @@ func on_pressed(cell: Vector2i, additive: bool) -> void:
 	if kind == Picker.NONE:
 		if not additive:
 			ctx.selection.clear()
+			ctx.deselected_empty_click.emit()
 		_state = BOX
 		ctx.canvas.set_select_box(cell, cell)
 		return

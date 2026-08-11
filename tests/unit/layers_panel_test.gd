@@ -1042,6 +1042,29 @@ func test_shape_row_plain_click_replaces_previous_multi_select() -> void:
 	assert_false((panel._list.get_child(1) as LayersPanel._ShapeRow)._is_active)
 
 
+## clear_selection() is the public entry point editor_shell calls when a canvas click lands on
+## empty space (via ToolContext.deselected_empty_click) so the panel's own persistent multi-select
+## drops too, not just the real canvas SelectionModel -- see CLAUDE.md "left clicking canvas where
+## there is nothing ... deselect any layer or shape on the layers panel".
+func test_clear_selection_drops_multi_select_and_emits_empty() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	_two_lines_expanded(panel)
+	await _await_frames(1)
+	var row1: LayersPanel._ShapeRow = panel._list.get_child(1)
+	row1.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	row1._gui_input(_click(Vector2(row1._name_x() + 5.0, 13.0)))
+	await _await_frames(1)
+	assert_eq(panel._selected_shape_keys.size(), 1)
+	var got: Array = []
+	panel.panel_selection_changed.connect(func(shapes: Array) -> void: got.append(shapes))
+	panel.clear_selection()
+	assert_eq(panel._selected_shape_keys.size(), 0)
+	assert_empty(panel._selected_group_ids)
+	assert_empty(panel._selected_layer_ids)
+	assert_empty(got[-1])
+
+
 func test_layer_row_plain_click_selects_all_children_and_highlights_layer() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)

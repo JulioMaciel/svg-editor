@@ -786,6 +786,7 @@ func _setup_tools() -> void:
 	# never persisted, always boots off (see the matching comment in _build_ui()).
 	_ctx.gradient_kind = Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_GRADIENT_KIND, FaceGradient.Kind.LINEAR)
 	_ctx.model_changed.connect(_after_model_change)
+	_ctx.deselected_empty_click.connect(_layers.clear_selection)
 	_paint_selection_session = RecolorSession.new(_ctx)
 	_gradient_edit = GradientEditSession.new(_ctx)
 	_outline_ctl.setup(_outline_panel, self)

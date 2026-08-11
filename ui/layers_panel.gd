@@ -683,9 +683,9 @@ func _on_group_context(group_id: int, screen_pos: Vector2) -> void:
 	_shape_popup.popup()
 
 
-## Clears this panel's multi-select entirely (used after a one-shot context-menu action fires --
-## Duplicate, Group, or a "Select ..." action -- the action's done, nothing stays highlighted).
-func _clear_panel_selection() -> void:
+## Clears this panel's multi-select entirely -- used after a one-shot context-menu action fires
+## (Duplicate, Group, "Select ...") and by editor_shell when a canvas click lands on empty space.
+func clear_selection() -> void:
 	_selected_shape_keys.clear()
 	_selected_group_ids.clear()
 	_selected_layer_ids.clear()
@@ -703,7 +703,7 @@ func _on_shape_popup_action(id: int) -> void:
 				var d: Dictionary = _selected_shape_keys[k]
 				member_seeds.append({"kind": int(d["kind"]), "seed_id": int(d["seed_id"])})
 				lid = int(d["layer_id"])
-			_clear_panel_selection()
+			clear_selection()
 			group_requested.emit(lid, member_seeds)
 		_ShapePopupMode.GROUP_ROW:
 			match id:
@@ -714,7 +714,7 @@ func _on_shape_popup_action(id: int) -> void:
 		_ShapePopupMode.DUPLICATE_SHAPE:
 			var only_key: String = _selected_shape_keys.keys()[0]
 			var d: Dictionary = _selected_shape_keys[only_key]
-			_clear_panel_selection()
+			clear_selection()
 			match id:
 				_ShapeMenuId.DUPLICATE:
 					shape_duplicate_requested.emit(int(d["kind"]), int(d["seed_id"]))

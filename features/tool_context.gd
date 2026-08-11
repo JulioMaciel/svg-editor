@@ -10,6 +10,11 @@ extends RefCounted
 ## nothing for AddShapeTool/LineTool to read off this context anymore. See CLAUDE.md "Outline styles".
 
 signal model_changed
+## Fires when a plain (non-additive) click on empty canvas space clears `selection` -- lets the
+## shell also drop the Layers panel's own persistent multi-select, which `selection.changed` alone
+## can't distinguish from the panel's own clicks (those clear `selection` themselves as a side
+## effect of setting their own selection, so mirroring on every `selection.changed` would fight it).
+signal deselected_empty_click
 
 var doc: AssetDocument
 var selection: SelectionModel

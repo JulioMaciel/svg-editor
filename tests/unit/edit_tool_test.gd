@@ -367,6 +367,46 @@ func test_ensure_selected_in_shape_mode_expands_to_connected_component() -> void
 	assert_size(sel.of_kind(SelectionModel.Kind.VERTEX), 4)
 
 
+## Pressing empty space clears the real selection AND emits ctx.deselected_empty_click so
+## editor_shell can also drop the Layers panel's own persistent selection (see CLAUDE.md
+## "left clicking canvas where there is nothing ... deselect any layer or shape on the layers panel").
+func test_press_empty_space_emits_deselected_empty_click() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	var ctx: ToolContext = s["ctx"]
+	var canvas: CanvasView = s["canvas"]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED, Color.BLACK, 2)
+	sel.select_only(SelectionModel.Kind.FACE, fid)
+	var fires: Array = []
+	ctx.deselected_empty_click.connect(func() -> void: fires.append(true))
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(0, 0)))
+	edit.on_pressed(Vector2i(0, 0), false)  # far from the shape -> empty space
+	edit.on_released(Vector2i(0, 0))
+	assert_true(sel.is_empty())
+	assert_size(fires, 1)
+
+
+## An additive (shift) click on empty space leaves the selection untouched, so it must not fire
+## the deselect signal either -- there's nothing for the Layers panel to drop.
+func test_press_empty_space_additive_does_not_emit_deselected() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	var ctx: ToolContext = s["ctx"]
+	var canvas: CanvasView = s["canvas"]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED, Color.BLACK, 2)
+	sel.select_only(SelectionModel.Kind.FACE, fid)
+	var fires: Array = []
+	ctx.deselected_empty_click.connect(func() -> void: fires.append(true))
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(0, 0)))
+	edit.on_pressed(Vector2i(0, 0), true)  # shift+click empty space
+	edit.on_released(Vector2i(0, 0))
+	assert_empty(fires)
+
+
 func test_edge_mode_box_selects_only_edges() -> void:
 	var s := _setup()
 	var edit: EditTool = s["edit"]
