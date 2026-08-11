@@ -43,7 +43,6 @@ var extra_cp2: Array[Vector2] = []  # ditto for cp2 (CUBIC only)
 var hidden: bool = false  # Layers panel shape-row eye toggle -- editor-only (canvas draw + picking), still exports/bakes
 var outline_hidden: bool = false  # Layers panel shape-row outline toggle -- editor-only canvas DRAW hide of just this edge's stroke (picking untouched, fill/shape stays visible), still exports/bakes
 var name: String = ""  # Layers panel shape-row custom name (standalone-line shapes only); "" falls back to "Shape N"
-var group_id: int = -1  # Layers panel Group this standalone-line edge belongs to, or -1 (ungrouped) -- see GroupStore
 
 
 func _init(p_a: int = 0, p_b: int = 0, p_layer: int = 0, p_stroke: Color = Color.WHITE, p_width: float = 0.1,
@@ -125,8 +124,6 @@ func to_json() -> Dictionary:
 		d["outline_hidden"] = true
 	if not name.is_empty():
 		d["name"] = name
-	if group_id != -1:
-		d["group_id"] = group_id
 	return d
 
 
@@ -158,7 +155,6 @@ static func from_json(d: Dictionary) -> EdgeData:
 	e.hidden = bool(d.get("hidden", false))
 	e.outline_hidden = bool(d.get("outline_hidden", false))
 	e.name = String(d.get("name", ""))
-	e.group_id = int(d.get("group_id", -1))
 	return e
 
 

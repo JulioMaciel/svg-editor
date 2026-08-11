@@ -138,6 +138,8 @@ func test_locked_layer_edge_not_picked() -> void:
 	assert_eq(hit["kind"], Picker.NONE)
 
 
+## A "Group" is a sub-layer (see CLAUDE.md "Groups are sub-layers") -- locking it is just locking
+## that sub-layer, already covered by the ordinary locked-layer check nearest_edge/topmost_face use.
 func test_locked_group_face_not_picked() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
@@ -149,11 +151,11 @@ func test_locked_group_face_not_picked() -> void:
 	var e := doc.vertices.add(Vector2i(24, 0))
 	var g := doc.vertices.add(Vector2i(24, 4))
 	doc.faces.add(PackedInt32Array([d, e, g]), layer, Color.BLUE)
-	var gid := TopologyOps.create_group(doc, layer, [
+	var sub_id := TopologyOps.create_group(doc, layer, [
 		{"kind": SelectionModel.Kind.FACE, "seed_id": f1},
 		{"kind": SelectionModel.Kind.FACE, "seed_id": doc.faces.ids()[1]},
 	], "")
-	doc.groups.set_locked(gid, true)
+	doc.layers.set_locked(sub_id, true)
 	var hit := Picker.pick(doc, Vector2(70, 30), Vector2.ZERO, 1.0, 24.0, 9.0)
 	assert_eq(hit["kind"], Picker.NONE)
 
@@ -168,11 +170,11 @@ func test_locked_group_edge_not_picked() -> void:
 	var d := doc.vertices.add(Vector2i(22, 20))
 	doc.edges.add(c, d, layer, Color.WHITE, 1)
 	var shapes := TopologyOps.layer_shapes(doc, layer)
-	var gid := TopologyOps.create_group(doc, layer, [
+	var sub_id := TopologyOps.create_group(doc, layer, [
 		{"kind": SelectionModel.Kind.EDGE, "seed_id": shapes[0]["seed_id"]},
 		{"kind": SelectionModel.Kind.EDGE, "seed_id": shapes[1]["seed_id"]},
 	], "")
-	doc.groups.set_locked(gid, true)
+	doc.layers.set_locked(sub_id, true)
 	var hit := Picker.pick(doc, Vector2(48, 2), Vector2.ZERO, 1.0, 24.0, 9.0)  # edge midpoint
 	assert_eq(hit["kind"], Picker.NONE)
 

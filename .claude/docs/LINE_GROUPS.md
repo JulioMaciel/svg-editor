@@ -26,11 +26,10 @@ Domain model / "Open lines" in `../../CLAUDE.md`, unchanged by this feature):
    also whole-line, in contrast to middle-clicking one segment on canvas (single-segment). A
    FACE-kind row ignores middle-click.
 4. **Groups.** Multiple shape rows — FACE (shapes) and/or EDGE (standalone lines), freely mixed —
-   can be grouped into a **Group** — a Layers-panel layer child, sibling to a plain shape row, that
-   nests its members one indent level deeper. Created via Layers-panel multi-select (ctrl/shift-click
-   shape rows) → right-click → "Group"; "Ungroup" dissolves it, leaving the members untouched.
-   Originally line-only (hence this doc's name); generalized to accept FACE members too — see
-   "Groups — data model" below.
+   can be grouped: Layers-panel multi-select (ctrl/shift-click shape rows) → right-click → "Group".
+   A "Group" is a **sub-layer** (`LayerData.parent_id`), not a separate data concept — see "Groups
+   are sub-layers" below. Originally line-only (hence this doc's name); generalized to accept FACE
+   members too, then unified with sub-layers once those shipped.
 
 ## Naming: a standalone line's fallback row label is "Line N", not "Shape N"
 
@@ -39,8 +38,8 @@ EDGE-kind rows — misleading for a line, which isn't a "shape" in the everyday 
 shares the same `layer_shapes`/`SelectionModel.Kind.EDGE` machinery. An EDGE-kind row without a
 custom name now falls back to `"Line %d" % index` instead; a FACE-kind row is unaffected (still
 `"Shape %d"`). Purely a display default — `index` is still the shared position counter
-`refresh()`/`_make_group_row` already pass in (continuous across FACE/EDGE/GROUP entries in a
-layer, and independently restarting inside each Group's own member list), and a custom rename
+`refresh()`/`_add_shape_rows` already pass in (continuous across FACE/EDGE entries in a layer, and
+independently restarting inside each sub-layer's own shape list), and a custom rename
 (`TopologyOps.set_shape_name`) always wins over either fallback, unchanged.
 
 ## Identifying "a standalone line edge"
@@ -89,131 +88,70 @@ layer pool.
   `editor_shell._on_shape_whole_edit_requested` resolves the seed's chain via
   `standalone_chain_containing` and calls the same `open_whole_line_editor`.
 
-## Groups — data model
+## Groups are sub-layers (2026-08-11 — reverses everything below this point's original design)
 
-- `EdgeData.group_id: int = -1` (`documents/edge_data.gd`) / `FaceData.group_id: int = -1`
-  (`documents/face_data.gd`) — which Group a standalone line's edges, or a face, belongs to, or -1
-  (ungrouped). Both serialize like `hidden`/`name` (sparse — omitted when -1). A grouped face's own
-  `group_id` is the sole membership marker for that member — its boundary edges are **not** stamped
-  (they've never been separate Layers-panel rows, grouped or not, so there's nothing to keep in
-  sync at the storage level; see `set_group_hidden` below for how hide still cascades to them).
-  Because `FaceStore`/`EdgeStore` have independent id counters, a face id and an edge id can
-  collide — every place that identifies a group member therefore carries its `kind`
-  (`SelectionModel.Kind.FACE`/`EDGE`) alongside the bare `seed_id`, as a `{"kind","seed_id"}` pair,
-  not a bare int.
-- `documents/group_data.gd` / `documents/group_store.gd` (`GroupData`/`GroupStore`) — mirrors
-  `LayerData`/`LayerStore`'s minimal CRUD shape (`id, name, layer_id` + add/remove/rename/JSON),
-  minus a `visible`/`order` field: a Group's visibility is derived from (and toggling cascades to)
-  its members' own `hidden`, same as a shape row's eye toggle; its position among sibling rows
-  is derived positionally from its members' own z-order, not stored separately. No member-list field
-  either — membership stays *derived* by scanning `group_id` on both `FaceStore` and `EdgeStore`.
-  `locked: bool = false` IS a real stored field (unlike visible/order) — mirrors `LayerData.locked`,
-  since lock gates Picker hit-testing rather than something derivable from members (`GroupStore
-  .set_locked`/`is_locked` mirror `LayerStore`'s own pair). `AssetDocument.groups: GroupStore` is a
-  top-level field; `FORMAT_VERSION` → 32 (30 added `EdgeData.group_id`/`groups`, 31 added
-  `FaceData.group_id`, 32 added `GroupData.locked`).
-- `TopologyOps.create_group(doc, layer_id, member_seeds: Array[Dictionary], name) -> int` — each
-  entry `{"kind", "seed_id"}`. Refuses (returns -1) if fewer than 2 members, a FACE member doesn't
-  exist or lives on a different layer, an EDGE member isn't a standalone line or lives on a
-  different layer (a Group is layer-scoped, same as a shape). Stamps `group_id` on the face itself
-  for a FACE member, or on every edge in the member chain for an EDGE member (cascade, same idiom
-  `set_shape_hidden` already uses for `hidden`).
-- `TopologyOps.ungroup(doc, group_id)` resets every member face's/edge's `group_id` to -1 and
-  removes the `GroupData` — the shapes themselves are untouched.
-- `TopologyOps.duplicate_group(doc, group_id) -> int` — clones every member (FACE and/or EDGE) onto
-  the same layer, offset by (1,1) cells (same offset `ClipboardOps.PASTE_OFFSET` uses for a
-  single-shape duplicate, kept as a local literal since `topology_ops.gd` has no dependency on
-  `ClipboardOps`), then wraps the clones in a brand-new Group named `"<original> copy"` via
-  `create_group`. Self-contained (mirrors `duplicate_layer`, not `ClipboardOps`): a shared `_dup_vertex`
-  map means two members sharing a vertex still share the clone, same as `duplicate_layer`'s own
-  vertex-sharing behavior. Backs the Layers panel Group row's right-click "Duplicate".
-- **Picker lock gating** (`features/picker.gd`) — `nearest_edge`/`topmost_face` skip a face/edge
-  whose `group_id`'s Group is locked (`doc.groups.is_locked(group_id)`), the same "still drawn, just
-  unpickable" treatment a locked layer already gets, checked independently of the entity's own
-  layer lock state. Box-select (`EditTool._box_edges`/`_box_faces`) is untouched — it already only
-  checks layer-level visible/locked, not per-shape `hidden` either, so this doesn't introduce a new
-  inconsistency, just follows the existing one.
-- `TopologyOps.set_group_name`/`set_group_hidden`/`is_group_hidden` — name passthrough to
-  `GroupStore.rename`; hidden cascades to every member (a FACE member reuses
-  `set_shape_hidden(doc, FACE, fid, hidden)`'s own face+boundary cascade, an EDGE member is hidden
-  directly, same shape as `set_shape_hidden`'s EDGE-kind branch); `is_group_hidden` is true only
-  when every member is hidden (no separate stored flag — read-time derived, matching the
-  no-`visible`-field decision above; a FACE member's own `hidden` is a reliable proxy since
-  `set_group_hidden` keeps its boundary in sync).
+The original `GroupData`/`GroupStore` scheme (a Group as its own thin data concept, `group_id` on
+member `FaceData`/`EdgeData`) was retired outright and replaced: **a "Group" is now literally a
+sub-layer** (`LayerData.parent_id`, see the "Layers panel: ... sub-layers" standing decision in
+`../../CLAUDE.md`), not a separate concept. Groups predate sub-layers (`FORMAT_VERSION` 30-32 vs.
+36), so there was no sub-layer mechanism to reuse when Groups first shipped; once sub-layers landed,
+having two parallel "container of shapes, nested one level under a layer" mechanisms was redundant —
+and the old `GroupData` was strictly weaker (no `opacity`/`color_tag`, no real z-order slot, no
+"Delete" menu item, `hidden` only ever cascaded to members instead of being a real stored field).
 
-## Groups — `layer_shapes` nesting
+- **`TopologyOps.create_group(doc, layer_id, member_seeds: Array[Dictionary], name) -> int`** kept
+  its signature and validation (refuses fewer than 2 members, a FACE member that doesn't exist or
+  lives on a different layer, an EDGE member that isn't standalone or lives on a different layer),
+  but now calls `doc.layers.add_sub_layer(layer_id, name)` and then
+  `move_shape_to_layer(doc, kind, seed_id, new_sub_layer_id)` for each member, instead of minting a
+  `GroupData` and stamping `group_id`. Returns the new sub-layer id. Also refuses (-1) when
+  `layer_id` is already itself a sub-layer — the existing one-level-of-nesting cap
+  `add_sub_layer` enforces carries straight through, so you can't group shapes that already live on
+  a sub-layer (that would need a second nesting level).
+- **`TopologyOps.ungroup(doc, sub_layer_id)`** moves every shape currently on `sub_layer_id` back to
+  its `parent_id`, then deletes the now-empty sub-layer (`delete_layer`) — same "shapes untouched,
+  container dissolved" behavior as before, just expressed as ordinary layer operations.
+- **No more `duplicate_group`/`add_to_group`/`set_group_hidden`/`is_group_hidden`/`set_group_name`**
+  — a "Group" sub-layer is duplicated via the ordinary `duplicate_layer` (same behavior any layer
+  gets: the copy lands directly above the source in z-order with **no positional offset**, unlike
+  the old `duplicate_group`'s deliberate (1,1) offset — an accepted behavior change, not a bug, since
+  there's no marker left to distinguish "this sub-layer came from a Group action" from any other
+  sub-layer to special-case the offset for), hidden/renamed via the ordinary `LayerStore.set_visible`/
+  `rename`, and joined via the ordinary `TopologyOps.move_shape_to_layer` (dragging a shape row onto
+  the sub-layer's own row) — no dedicated "add to group" entry point needed since a sub-layer's
+  membership is just "whichever shapes have this `.layer` id", not a separately-tracked list.
+- **`layer_shapes`** lost its whole `SHAPE_KIND_GROUP`/`member_shapes` nesting branch — a grouped
+  shape simply no longer appears in its *original* layer's `layer_shapes` result at all once
+  `move_shape_to_layer` reassigns it; it shows up in the new sub-layer's own `layer_shapes(doc,
+  sub_layer_id)` result instead, rendered by the exact same recursive `_add_layer_row`/
+  `_add_shape_rows` path any sub-layer's shapes already used. No `SHAPE_KIND_GROUP` constant, no
+  `member_shapes` wrapper dict, anymore.
+- **`features/picker.gd`** lost its `group_id`/`doc.groups.is_locked(...)` lock-gating branches in
+  `nearest_edge`/`topmost_face` — the existing `doc.layers.is_locked(layer_id)` check right above
+  each already covers a former group's members, since their `.layer` is now literally the (possibly
+  locked) sub-layer's own id. Same for the `group_id`-based lock check `TopologyOps.enclosing_loop`
+  used to have (Face-mode bucket-fill's candidate-edge scan) — the layer-lock check already there
+  covers it now.
+- **`ui/layers_panel.gd`** lost the `_GroupRow` class, `_ShapePopupMode.GROUP_ROW`/`_GroupMenuId`,
+  `_selected_group_ids`/`_group_expanded`/`_auto_expanded_groups`, and every `group_*`/`ungroup_*`/
+  `shape_group_join_requested` signal except `group_requested` itself (kept — right-click "Group" on
+  ≥2 multi-selected same-layer shape rows still emits it, `layer_id` + `member_seeds`, same as
+  before; `editor_shell._on_group_requested` just calls the rewritten `TopologyOps.create_group` and
+  sets the resulting sub-layer active). A "Group" row IS a `_Row` now — it gets Delete/Opacity/
+  Color-Tag/rename/reorder/merge-down/full drag-and-drop for free, the same as any other sub-layer,
+  with zero Group-specific rendering code left to maintain. Dragging a shape onto an existing "Group"
+  sub-layer's own row reuses the generic `_Row._can_drop_data`/`_drop_data` → `shape_layer_drop_requested`
+  → `TopologyOps.move_shape_to_layer` path every layer row already had — no bespoke "join a group"
+  drag-drop code needed anymore.
+- **A legacy file's old `"groups"` block + any `"group_id"` key on a face/edge migrates into a real
+  sub-layer on load**, rather than being silently dropped the way most retired fields are — see
+  `AssetDocument._migrate_legacy_groups`/`FORMAT_VERSION` 38 in `documents/asset_document.gd`. Unlike
+  most past removals, Groups had real production data (this project's own `library.svgartdb`), so a
+  dropped-key migration would have silently ungrouped real assets.
 
-`TopologyOps.layer_shapes(doc, layer_id)` (`features/topology_ops.gd`) walks faces then standalone
-chains in z-order same as before; a face or chain whose `group_id != -1` is no longer emitted as its
-own top-level `FACE`/`EDGE` entry — the *first* time any member of that group is encountered
-(whichever kind, faces are walked first), one
-`{"kind": SHAPE_KIND_GROUP, "seed_id": group_id, "member_shapes": Array[Dictionary]}` entry is
-emitted at that position (marking the group as seen so it's never re-emitted), nesting the same
-per-face/per-chain dicts the ungrouped case already produces — a `group_shapes` map is shared across
-both the face and edge passes so a mixed group's members land in one entry regardless of which kind
-is encountered first. `SHAPE_KIND_GROUP` is a plain sibling constant on `TopologyOps` (not a
-`SelectionModel.Kind` — Groups aren't SelectionModel-selectable entities), used purely as a
-UI-dispatch tag.
-
-## Groups — Layers panel UI (`ui/layers_panel.gd`)
-
-- **Multi-select** on `_ShapeRow`: a local `_selected_shape_keys: Dictionary` (keyed by
-  `"layer:kind:seed"`, UI-only, independent of the document's `SelectionModel`) — ctrl/shift-click
-  toggles a row into it (repurposing `PanelRow`'s base `_is_active` field, unused by a bare shape
-  row otherwise, as the "multi-selected" highlight) instead of selecting on canvas; a plain click
-  still selects on canvas exactly as before and clears the set.
-- **Right-click context menu** on a shape row (new — a bare shape row had none before): if the
-  right-clicked row isn't already part of the multi-select, right-clicking it replaces the
-  selection with just that row (mirrors common "right-click selects first" UX); only offers
-  "Group" once the (possibly just-replaced) selection is ≥2 rows, all on the same layer — FACE and
-  EDGE rows freely mixed — otherwise no menu pops at all, same as today's no-context-menu default. A
-  second, dedicated `_shape_popup` (mode-flagged `_ShapePopupMode.GROUP_LINES`/`GROUP_ROW`) is used
-  instead of the layer row's own `_popup`, to avoid id collisions between the two menus' `_MenuId`
-  enums.
-- **`_GroupRow`** (new `PanelRow` subclass, same idiom as `_Row`/`_ShapeRow`): chevron expand/
-  collapse (own `_group_expanded: Dictionary` in `LayersPanel`, mirrors `_expanded`'s layer-level
-  pattern), eye toggle → `TopologyOps.set_group_hidden`, lock toggle → `doc.groups.set_locked`
-  directly (no cascade to derive, unlike hidden) — both icons right-aligned in the same order as
-  `_Row`'s own (eye left of lock), drawn at the same 6px radius `_ShapeRow`'s eye already used
-  (unified with `_Row`'s eye/lock too, previously a slightly larger 7px — purely a visual-
-  consistency pass, no behavior change), inline rename (free via `PanelRow`'s shared machinery) →
-  `TopologyOps.set_group_name`, right-click → "Duplicate" (`group_duplicate_requested` →
-  `TopologyOps.duplicate_group`) / "Ungroup" (`TopologyOps.ungroup`), both via the
-  `_ShapePopupMode.GROUP_ROW`/`_GroupMenuId` pair. Expanded member rows are plain `_ShapeRow`s built
-  via the same `_make_shape_row` helper, just with a nonzero `_indent` (`_GROUP_MEMBER_INDENT`) —
-  `refresh()` adds the group row and its (if expanded) member rows as flat siblings directly into
-  `_list`, matching the existing flat-list convention (no wrapper container), rather than nesting a
-  sub-`VBoxContainer`.
-- No drag-reorder for a whole Group as a unit in this pass — deliberately out of scope; add later
-  if wanted, reusing the same z-order-cascade idiom `reorder_shape` already rides on.
-- **Drag-and-drop into a Group** — a second, opt-in path onto an existing Group alongside the
-  multi-select-then-right-click "Group" flow (which always mints a brand-new one). Any `_ShapeRow`
-  (top-level, or already another Group's member) can be dragged and dropped either onto a
-  `_GroupRow`'s own header, OR onto/between one of that Group's already-expanded member rows (see
-  `_ShapeRow.set_member_of_group`/`group_member_drop_requested` below) — either way it joins (or
-  moves it into, if it was already in a different Group) that Group —
-  `TopologyOps.add_to_group(doc, group_id, kind, seed_id)`, the single-member counterpart to
-  `create_group`. `_GroupRow` is a drop target only (no `_get_drag_data` override — a whole Group
-  can't itself be dragged into another Group), gated same-layer-only like every other Group op, with
-  an accent-outlined hover state (`_drop_hover`) while a valid drag is over it. Reuses the exact
-  `{"shape_row": true, "layer_id", "kind", "seed_id"}` payload `_ShapeRow`'s own reorder drag already
-  produces — no new drag-source code needed.
-
-  **A Group's own member rows are ALSO a join-target, not just the header** (added same day as the
-  fix below, once the header-only version shipped and a user reported dropping "inside" a Group —
-  onto/between its member rows — silently doing nothing). `_ShapeRow` gained
-  `_member_group_id`/`set_member_of_group(id)` (set only for member rows, by `_make_shape_row`'s
-  optional trailing param, at the member-row construction call site in `refresh()`) and a
-  `group_member_drop_requested(kind, seed_id)` signal; `_can_drop_data`/`_drop_data` branch on
-  `_member_group_id != -1` to switch from sibling-reorder semantics (same layer AND same kind, shows
-  the before/after line marker) to group-join semantics (same layer only, ANY kind — a Group mixes
-  FACE/EDGE freely and `add_to_group` has no position concept, so no marker). **Real bug the
-  regression test caught**: the self-drop guard (`dragged seed_id == this row's own seed_id`) has to
-  be kind-aware in the group-join branch — FACE ids and EDGE ids are independent counters, so a
-  dragged FACE can numerically collide with an unrelated member EDGE's id and get wrongly rejected as
-  "dropped onto itself" if the kinds aren't compared too. `LayersPanel._make_shape_row`'s member-row
-  call site wires `group_member_drop_requested` the same way `_GroupRow.member_drop_requested`
-  already was, straight to `shape_group_join_requested.emit(kind, seed_id, member_of_group_id)`.
+The bug-history notes below predate this unification and describe the old `_GroupRow`-based
+implementation; kept for the historical debugging lessons (the `_mark_dirty` sweep and the
+kind-must-travel-with-seed gotcha both still apply verbatim to the current code).
 
 - **Shipping the header-only version above surfaced a real, pre-existing bug, and took three rounds
   to actually fix**: every row's drag never visibly started in the live app at all (invisible to unit

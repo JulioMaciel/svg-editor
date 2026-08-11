@@ -473,13 +473,6 @@ func _build_ui() -> void:
 	_layers.shape_move_to_layer_requested.connect(_on_shape_move_to_layer_requested)
 	_layers.shape_whole_edit_requested.connect(_on_shape_whole_edit_requested)
 	_layers.group_requested.connect(_on_group_requested)
-	_layers.group_select_requested.connect(_on_group_select_requested)
-	_layers.group_visibility_set.connect(_on_group_visibility_set)
-	_layers.group_lock_set.connect(_on_group_lock_set)
-	_layers.group_rename_requested.connect(_on_group_rename_requested)
-	_layers.group_duplicate_requested.connect(_on_group_duplicate_requested)
-	_layers.shape_group_join_requested.connect(_on_shape_group_join_requested)
-	_layers.ungroup_requested.connect(_on_ungroup_requested)
 	_filesystem.open_requested.connect(_do_open)
 	_filesystem.new_requested.connect(_new)
 	_filesystem.refresh_requested.connect(_refresh_filesystem)
@@ -2659,23 +2652,18 @@ func _on_shape_move_to_layer_requested(kind: int, seed_id: int, target_layer_id:
 		_canvas.queue_redraw()
 
 
-## Layers panel "Group" (multi-selected shape rows, FACE and/or EDGE, right-click): groups them as
-## one undo step.
+## Layers panel "Group" (multi-selected shape rows, FACE and/or EDGE, right-click): creates a
+## sub-layer and reassigns the selected shapes onto it, one undo step -- see CLAUDE.md "Groups are
+## sub-layers". The new sub-layer inherits opacity/color-tag/delete/rename/reorder/merge-down for
+## free (it's an ordinary LayerData entry), unlike the old GroupData it replaces.
 func _on_group_requested(layer_id: int, member_seeds: Array[Dictionary]) -> void:
 	_ctx.begin_change()
-	var gid := TopologyOps.create_group(_doc, layer_id, member_seeds, "")
+	var sub_id := TopologyOps.create_group(_doc, layer_id, member_seeds, "")
 	_ctx.end_change()
-	if gid != -1:
-		DebugLog.line("[layers] grouped %d shapes into group #%d" % [member_seeds.size(), gid])
+	if sub_id != -1:
+		_set_active_layer(sub_id)
+		DebugLog.line("[layers] grouped %d shapes into sub-layer #%d" % [member_seeds.size(), sub_id])
 	_refresh_layers()
-
-
-## Layers panel Group row click: same semantics as a plain shape row click (_on_layer_shape_select)
-## -- joins the panel's own multi-select, doesn't populate `_selection` either.
-func _on_group_select_requested(layer_id: int, _member_seeds: Array[Dictionary]) -> void:
-	_selection.clear()  # drop any stale selection so the panel's own focus scope actually shows
-	_set_active_layer(layer_id)
-	_deferred_refresh_layers()
 
 
 ## LayersPanel's own multi-select (layers/shapes/groups) changed -- resolves every entry into
@@ -2726,61 +2714,6 @@ func _sync_decimal_grid_to_selection(vertex_ids: Array[int]) -> void:
 			any_off = true
 			break
 	_on_decimal_grid_requested(any_off)
-
-
-## Group row eye toggle — cascades to every member line, live like a shape row's own toggle (no
-## undo step).
-func _on_group_visibility_set(group_id: int, visible: bool) -> void:
-	TopologyOps.set_group_hidden(_doc, group_id, not visible)
-	_doc.emit_changed()
-	_mark_dirty()
-
-
-func _on_group_rename_requested(group_id: int, new_name: String) -> void:
-	if new_name.strip_edges().is_empty():
-		return
-	TopologyOps.set_group_name(_doc, group_id, new_name)
-	_mark_dirty()
-	_refresh_layers()
-
-
-func _on_ungroup_requested(group_id: int) -> void:
-	_ctx.begin_change()
-	TopologyOps.ungroup(_doc, group_id)
-	_ctx.end_change()
-	_refresh_layers()
-
-
-## Group row lock toggle — gates Picker hit-testing for every member, live like layer lock (no
-## undo step, see _on_layer_lock).
-func _on_group_lock_set(group_id: int, locked: bool) -> void:
-	_doc.groups.set_locked(group_id, locked)
-	_doc.emit_changed()
-	_mark_dirty()
-
-
-## Group row "Duplicate" (right-click): an offset copy of every member as a brand-new Group, one
-## undo step.
-func _on_group_duplicate_requested(group_id: int) -> void:
-	_ctx.begin_change()
-	var new_gid := TopologyOps.duplicate_group(_doc, group_id)
-	_ctx.end_change()
-	if new_gid != -1:
-		DebugLog.line("[layers] duplicated group #%d -> #%d" % [group_id, new_gid])
-	_refresh_layers()
-
-
-## Layers panel drag-and-drop: a shape/line row dropped onto a Group row joins (or moves into) it,
-## one undo step.
-func _on_shape_group_join_requested(kind: int, seed_id: int, group_id: int) -> void:
-	_ctx.begin_change()
-	var ok := TopologyOps.add_to_group(_doc, group_id, kind, seed_id)
-	_ctx.end_change()
-	if ok:
-		DebugLog.line("[layers] added kind=%d seed=%d to group #%d" % [kind, seed_id, group_id])
-	else:
-		DebugLog.line("[layers] add_to_group FAILED kind=%d seed=%d group=%d" % [kind, seed_id, group_id])
-	_refresh_layers()
 
 
 func _on_layer_duplicate(id: int) -> void:

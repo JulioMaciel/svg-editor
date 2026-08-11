@@ -50,8 +50,40 @@ func test_reference_image_round_trips_through_json() -> void:
 	assert_eq(doc2.reference.rect, doc.reference.rect)
 
 
-func test_format_version_is_37() -> void:
-	assert_eq(AssetDocument.FORMAT_VERSION, 37)
+func test_format_version_is_38() -> void:
+	assert_eq(AssetDocument.FORMAT_VERSION, 38)
+
+
+## Groups (GroupData/GroupStore/group_id) were retired in favor of sub-layers (see CLAUDE.md
+## "Groups are sub-layers") -- a legacy file's "groups" block + each member's "group_id" must
+## migrate into a real sub-layer, not silently drop the data (this project's own library.svgartdb
+## has real Group data that would otherwise be ungrouped on next load).
+func test_legacy_groups_block_migrates_to_a_sublayer() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(2, 0))
+	var v3 := doc.vertices.add(Vector2i(2, 2))
+	var fid := doc.faces.add(PackedInt32Array([v1, v2, v3]), layer, Color.RED)
+	var v4 := doc.vertices.add(Vector2i(10, 10))
+	var v5 := doc.vertices.add(Vector2i(12, 10))
+	var eid := doc.edges.add(v4, v5, layer, Color.BLACK, 1)
+	var d := doc.to_json()
+	d["groups"] = {"next_id": 1, "items": {"0": {"id": 0, "name": "eye L", "layer_id": layer, "locked": true}}}
+	var fid_key := str(fid)
+	(d["faces"]["items"][fid_key] as Dictionary)["group_id"] = 0
+	var eid_key := str(eid)
+	(d["edges"]["items"][eid_key] as Dictionary)["group_id"] = 0
+	var loaded := AssetDocument.new()
+	loaded.from_json(d)
+	var new_face := loaded.faces.get_face(fid)
+	var new_edge := loaded.edges.get_edge(eid)
+	assert_true(loaded.layers.is_sub_layer(new_face.layer))
+	assert_eq(new_face.layer, new_edge.layer)
+	var sub_id := new_face.layer
+	assert_eq(loaded.layers.get_layer(sub_id).name, "eye L")
+	assert_eq(loaded.layers.get_layer(sub_id).parent_id, layer)
+	assert_true(loaded.layers.is_locked(sub_id))
 
 
 ## The Lighting feature was fully removed (see DEVLOG) — an old file's "lights" key (if present)

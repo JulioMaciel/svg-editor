@@ -6,24 +6,23 @@ extends VBoxContainer
 ## one child row per shape ("Shape 1", "Shape 2", ... or a custom name). Expand state and this
 ## panel's own multi-select persist across sessions, per asset -- see set_asset_key/_persist_state.
 ##
-## Left-click a layer row, shape row, or Group row to select it into this panel's own persistent
-## multi-select (`_selected_shape_keys`/`_selected_group_ids`/`_selected_layer_ids`) — a plain click
-## replaces the selection with just that row, ctrl/shift-click toggles it in/out (standard multi-
-## select idiom), so multiple layers and/or shapes can be selected together at once. Selecting a
-## layer row is shorthand for selecting every one of its current children (shapes + Groups), so a
-## layer's own row highlights ONLY when ALL of its children are selected (a partial selection leaves
-## it unhighlighted — same idea as a tri-state checkbox tree); an empty layer (no children to expand
-## into) tracks its own selected flag directly (`_selected_layer_ids`) since there's nothing else to
-## derive it from. `panel_selection_changed` fires on every change, carrying the fully-expanded shape
-## list (a Group expands to its members, FACE and/or EDGE) — `editor_shell` resolves it into every vertex touched
-## and feeds `CanvasView.set_edit_focus`, scoping which vertex handles show AND which are
-## interactable (see CLAUDE.md "Layers panel drives handle visibility, not selection") to whatever's
-## selected here; nothing selected means no restriction at all. This is deliberately separate from
-## the real canvas `SelectionModel` — hovering previews on canvas (same per-element hover styling
-## CanvasView already draws) without touching either selection; right-click a lone shape row for
-## "Duplicate" (emits shape_duplicate_requested; the shell clones just that row's own shape via
-## TopologyOps.shape_component + ClipboardOps -- NOT connected_component, which would also sweep in
-## any other shape merely touching this one at a shared vertex) or
+## Left-click a layer row or shape row to select it into this panel's own persistent multi-select
+## (`_selected_shape_keys`/`_selected_layer_ids`) — a plain click replaces the selection with just
+## that row, ctrl/shift-click toggles it in/out (standard multi-select idiom), so multiple layers
+## and/or shapes can be selected together at once. Selecting a layer row is shorthand for selecting
+## every one of its current children, so a layer's own row highlights ONLY when ALL of its children
+## are selected (a partial selection leaves it unhighlighted — same idea as a tri-state checkbox
+## tree); an empty layer (no children to expand into) tracks its own selected flag directly
+## (`_selected_layer_ids`) since there's nothing else to derive it from. `panel_selection_changed`
+## fires on every change, carrying the fully-expanded shape list — `editor_shell` resolves it into
+## every vertex touched and feeds `CanvasView.set_edit_focus`, scoping which vertex handles show AND
+## which are interactable (see CLAUDE.md "Layers panel drives handle visibility, not selection") to
+## whatever's selected here; nothing selected means no restriction at all. This is deliberately
+## separate from the real canvas `SelectionModel` — hovering previews on canvas (same per-element
+## hover styling CanvasView already draws) without touching either selection; right-click a lone
+## shape row for "Duplicate" (emits shape_duplicate_requested; the shell clones just that row's own
+## shape via TopologyOps.shape_component + ClipboardOps -- NOT connected_component, which would also
+## sweep in any other shape merely touching this one at a shared vertex) or
 ## "Select Vertices"/"Select Edges"/"Select Faces"/"Select Shape" (or "Select Line" for a standalone
 ## line row) — the opt-in path to actually populate the real SelectionModel, switching the toolbar's
 ## Edit mode to match (see shape_select_kind_requested). Shape rows also get their own eye toggle
@@ -32,12 +31,12 @@ extends VBoxContainer
 ## removed via its geometry, not this row.
 ##
 ## Multiple shape rows -- FACE (shapes) and/or EDGE (standalone lines), freely mixed -- can also be
-## grouped into a Group (see TopologyOps.create_group, GroupStore) — a layer child sibling to a shape
-## row: right-click on a multi-selected set of ≥2 same-layer rows (any kind) offers "Group"; a Group
-## renders as its own expandable _GroupRow (eye/rename/chevron listing its member _ShapeRows indented
-## one level deeper), right-click offering "Ungroup". A member's own {"kind","seed_id"} is preserved
-## through the whole selection/emission path since FaceStore/EdgeStore ids can collide. See CLAUDE.md
-## "Line groups".
+## grouped: right-click on a multi-selected set of ≥2 same-layer rows (any kind) offers "Group",
+## which creates a SUB-LAYER (see LayerData.parent_id, TopologyOps.create_group) and reassigns the
+## selected shapes onto it -- a "Group" is a sub-layer, not a separate data concept (see CLAUDE.md
+## "Groups are sub-layers"), so it renders as an ordinary expandable layer row (the same `_Row`/
+## `_add_layer_row` recursion any sub-layer uses) and already gets opacity/color-tag/delete/rename/
+## reorder/merge-down/full drag-and-drop for free instead of a narrower bespoke row type.
 ##
 ## Pure view — it emits intent signals and the shell mutates the document, then calls refresh().
 
@@ -65,10 +64,9 @@ signal color_tag_cleared(id: int)
 ## leaves the real canvas SelectionModel untouched; see shape_select_kind_requested below for the
 ## opt-in "actually select" path.
 signal shape_select_requested(layer_id: int, kind: int, seed_id: int)
-## Fires whenever this panel's own multi-select (layers/shapes/groups) changes -- `shapes` is every
-## selected shape's/group-member's seed, as `{"kind": SelectionModel.Kind, "seed_id": int}` entries
-## (a selected layer expands to all its current children; a selected Group expands to its member
-## lines). `editor_shell._on_panel_selection_changed` resolves each into
+## Fires whenever this panel's own multi-select (layers/shapes) changes -- `shapes` is every
+## selected shape's seed, as `{"kind": SelectionModel.Kind, "seed_id": int}` entries (a selected
+## layer expands to all its current children). `editor_shell._on_panel_selection_changed` resolves each into
 ## `TopologyOps.connected_component`, unions the vertices, and feeds `CanvasView.set_edit_focus`.
 signal panel_selection_changed(shapes: Array[Dictionary])
 signal shape_hover_requested(kind: int, seed_id: int)
@@ -86,17 +84,12 @@ signal shape_reorder_requested(layer_id: int, kind: int, seed_id: int, target_ki
 ## TopologyOps.move_shape_to_layer.
 signal shape_move_to_layer_requested(kind: int, seed_id: int, target_layer_id: int)
 signal shape_whole_edit_requested(kind: int, seed_id: int, at: Vector2)
-signal group_requested(layer_id: int, member_seeds: Array[Dictionary])  # member_seeds: {"kind","seed_id"} per member -- FaceStore/EdgeStore ids can collide, so kind must travel with each seed
-signal group_select_requested(layer_id: int, member_seeds: Array[Dictionary])
-signal group_visibility_set(group_id: int, visible: bool)
-signal group_lock_set(group_id: int, locked: bool)
-signal group_rename_requested(group_id: int, new_name: String)
-signal group_duplicate_requested(group_id: int)
-## A shape/line row (top-level, or another Group's member) was drag-dropped onto a Group row --
-## the opt-in drag-and-drop counterpart to the multi-select-then-right-click "Group" flow (which
-## still only creates a brand-new Group; this one joins an existing one). See TopologyOps.add_to_group.
-signal shape_group_join_requested(kind: int, seed_id: int, group_id: int)
-signal ungroup_requested(group_id: int)
+## Right-click "Group" on ≥2 multi-selected same-layer shape rows -- creates a sub-layer of
+## `layer_id` and reassigns `member_seeds` onto it (see TopologyOps.create_group, CLAUDE.md "Groups
+## are sub-layers"). member_seeds: {"kind","seed_id"} per member -- FaceStore/EdgeStore ids can
+## collide, so kind must travel with each seed. Dragging a shape row onto the resulting sub-layer's
+## own row afterward reuses the generic shape_move_to_layer_requested path above, same as any layer.
+signal group_requested(layer_id: int, member_seeds: Array[Dictionary])
 signal shape_duplicate_requested(kind: int, seed_id: int)
 signal shape_delete_requested(kind: int, seed_id: int)
 ## Right-click "Select ..." on a single shape/line row -- the opt-in counterpart to a plain click
@@ -114,9 +107,8 @@ signal shape_remove_outline_requested(kind: int, seed_id: int)
 const SELECT_ALL := -1  # shape_select_kind_requested's select_kind sentinel for "the whole shape/line"
 
 enum _MenuId { SELECT_ALL, DUPLICATE, COPY, MERGE_DOWN, MOVE_SELECTION, ADD_SUBLAYER, OPACITY, COLOR_TAG, CLEAR_TAG, DELETE }
-enum _ShapePopupMode { GROUP_LINES, GROUP_ROW, DUPLICATE_SHAPE }
+enum _ShapePopupMode { GROUP_LINES, DUPLICATE_SHAPE }
 enum _ShapeMenuId { DUPLICATE, DELETE, SELECT_VERTICES, SELECT_EDGES, SELECT_FACES, SELECT_SHAPE, SET_OUTLINE, REMOVE_OUTLINE, EDIT_OUTLINE }
-enum _GroupMenuId { DUPLICATE, UNGROUP }
 
 var _list := VBoxContainer.new()
 var _active_id := -1
@@ -128,28 +120,24 @@ var _shape_ctx_pos: Vector2  # context-menu counterpart of _ctx_pos, for the sha
 var _doc: AssetDocument
 var _asset_key := ""  # current asset's store key -- persistence bucket for the state below, see set_asset_key
 var _expanded: Dictionary = {}  # layer id -> true, persisted per asset_key (Settings.UI_LAYERS_PANEL_STATE)
-var _group_expanded: Dictionary = {}  # group id -> true, persisted per asset_key
-## Layer/group ids force-expanded because a selection currently lands inside them -- tracked
-## separately from `_expanded`/`_group_expanded` so that force only fires once per "selection enters
-## this layer/group" transition, letting a user's own chevron collapse afterward stick even while
-## that same selection is still active. Cleared the moment the selection leaves, so the next time
-## selection lands there it auto-expands again.
+## Layer ids force-expanded because a selection currently lands inside them -- tracked separately
+## from `_expanded` so that force only fires once per "selection enters this layer" transition,
+## letting a user's own chevron collapse afterward stick even while that same selection is still
+## active. Cleared the moment the selection leaves, so the next time selection lands there it
+## auto-expands again.
 var _auto_expanded_layers: Dictionary = {}
-var _auto_expanded_groups: Dictionary = {}
 ## Last real canvas-selection arrays `refresh()` was called with -- purely-local UI actions
 ## (chevron toggle, row multi-select) call `refresh(_doc, _active_id)` with no selection args of
 ## their own; reusing these instead of silently defaulting to "nothing selected" keeps
-## `_auto_expanded_layers`/`_auto_expanded_groups` (and the row highlight logic) consistent with
-## the real selection across a purely-local refresh.
+## `_auto_expanded_layers` (and the row highlight logic) consistent with the real selection across a
+## purely-local refresh.
 var _last_sel_faces: Array[int] = []
 var _last_sel_edges: Array[int] = []
 var _last_sel_verts: Array[int] = []
 var _selected_shape_keys: Dictionary = {}  # "layer:kind:seed" -> {"layer_id","kind","seed_id"}, this panel's own persistent multi-select
-var _selected_group_ids: Dictionary = {}  # group_id -> {"layer_id","seed_ids"}, same role as _selected_shape_keys for Group rows
 var _selected_layer_ids: Dictionary = {}  # layer_id -> true; ONLY meaningful for a childless layer (nothing to expand a selection into)
 var _shape_popup: PopupMenu
 var _shape_popup_mode := _ShapePopupMode.GROUP_LINES
-var _ctx_group_id := -1
 
 
 func _notification(what: int) -> void:
@@ -193,12 +181,9 @@ func set_asset_key(key: String) -> void:
 	var all_state: Dictionary = Settings.get_dictionary(SettingsKeys.SECTION_UI, SettingsKeys.UI_LAYERS_PANEL_STATE, {})
 	var state: Dictionary = all_state.get(key, {})
 	_expanded = (state.get("expanded", {}) as Dictionary).duplicate()
-	_group_expanded = (state.get("group_expanded", {}) as Dictionary).duplicate()
 	_selected_shape_keys = (state.get("selected_shape_keys", {}) as Dictionary).duplicate(true)
-	_selected_group_ids = (state.get("selected_group_ids", {}) as Dictionary).duplicate(true)
 	_selected_layer_ids = (state.get("selected_layer_ids", {}) as Dictionary).duplicate()
 	_auto_expanded_layers.clear()
-	_auto_expanded_groups.clear()
 	_emit_panel_selection()
 
 
@@ -217,9 +202,7 @@ func _persist_state() -> void:
 	var all_state: Dictionary = Settings.get_dictionary(SettingsKeys.SECTION_UI, SettingsKeys.UI_LAYERS_PANEL_STATE, {})
 	all_state[_asset_key] = {
 		"expanded": _expanded.duplicate(),
-		"group_expanded": _group_expanded.duplicate(),
 		"selected_shape_keys": _selected_shape_keys.duplicate(true),
-		"selected_group_ids": _selected_group_ids.duplicate(true),
 		"selected_layer_ids": _selected_layer_ids.duplicate(),
 	}
 	Settings.set_dictionary(SettingsKeys.SECTION_UI, SettingsKeys.UI_LAYERS_PANEL_STATE, all_state)
@@ -233,9 +216,9 @@ func _persist_state() -> void:
 ## sub-layer never has sub-layers of its own. `selected_faces`/`selected_edges`/`selected_vertices`
 ## are the canvas SelectionModel's current contents (shell passes `_selection.of_kind(...)`) -- any
 ## shape row that owns a selected element (directly, or via one of its own edges/vertices), OR is
-## part of this panel's own persistent multi-select (`_selected_shape_keys`/`_selected_group_ids`),
-## is drawn selected (see _ShapeRow/_GroupRow `setup`'s trailing `selected` param) and its layer/group
-## is auto-expanded so the highlight is actually visible -- mirrors canvas selection into the dock in
+## part of this panel's own persistent multi-select (`_selected_shape_keys`), is drawn selected (see
+## _ShapeRow `setup`'s trailing `selected` param) and its layer is auto-expanded so the highlight is
+## actually visible -- mirrors canvas selection into the dock in
 ## both directions (see editor_shell._on_layer_shape_select) as well as this panel's own click-to-
 ## select. A layer row is drawn selected purely from `_selected_layer_ids` -- a DIRECT fact set by
 ## clicking/ctrl-clicking that row itself (see _on_layer_row_selected/_on_layer_row_multi_toggle), NOT
@@ -308,40 +291,15 @@ func _add_shape_rows(layer_id: int, shapes: Array, indent: float, sel_faces: Dic
 	for shape in shapes:
 		index += 1
 		var is_last := index == shapes.size()
-		if int(shape["kind"]) == TopologyOps.SHAPE_KIND_GROUP:
-			var group_id: int = shape["seed_id"]
-			var grow := _make_group_row(layer_id, shape, sel_faces, sel_edges, sel_verts, is_last)
-			grow.set_indent(indent)
-			_list.add_child(grow)
-			if _group_expanded.get(group_id, false):
-				var member_shapes: Array = shape["member_shapes"]
-				var member_index := 0
-				for member in member_shapes:
-					member_index += 1
-					var member_is_last := member_index == member_shapes.size()
-					_list.add_child(_make_shape_row(layer_id, member, member_index, indent + _GROUP_MEMBER_INDENT, sel_faces, sel_edges, sel_verts, member_is_last, group_id))
-		else:
-			_list.add_child(_make_shape_row(layer_id, shape, index, indent, sel_faces, sel_edges, sel_verts, is_last))
+		_list.add_child(_make_shape_row(layer_id, shape, index, indent, sel_faces, sel_edges, sel_verts, is_last))
 
 
-## True if any of `shapes` (a layer's/sub-layer's own layer_shapes entries) is currently selected --
-## as a side effect, also maintains _auto_expanded_groups/_group_expanded for any GROUP entry among
-## them (same bookkeeping the old inline refresh() loop did).
+## True if any of `shapes` (a layer's/sub-layer's own layer_shapes entries) is currently selected.
 func _shapes_have_selection(layer_id: int, shapes: Array, sel_faces: Dictionary, sel_edges: Dictionary, sel_verts: Dictionary) -> bool:
-	var has_selected := false
 	for shape in shapes:
-		if int(shape["kind"]) == TopologyOps.SHAPE_KIND_GROUP:
-			var group_id: int = int(shape["seed_id"])
-			if _group_shape_selected(layer_id, shape, sel_faces, sel_edges, sel_verts):
-				has_selected = true
-				if not _auto_expanded_groups.get(group_id, false):
-					_group_expanded[group_id] = true
-				_auto_expanded_groups[group_id] = true
-			else:
-				_auto_expanded_groups.erase(group_id)
-		elif _shape_selected(layer_id, shape, sel_faces, sel_edges, sel_verts):
-			has_selected = true
-	return has_selected
+		if _shape_selected(layer_id, shape, sel_faces, sel_edges, sel_verts):
+			return true
+	return false
 
 
 ## True if `shape` (a plain FACE/EDGE layer_shapes entry) is part of this panel's own multi-select,
@@ -369,18 +327,6 @@ func _shape_selected(layer_id: int, shape: Dictionary, sel_faces: Dictionary, se
 	return false
 
 
-## Same check spread across a Group entry's member chains, plus the Group entry's own multi-select
-## membership (selecting the Group row itself, as opposed to individually multi-selecting each of
-## its member rows).
-func _group_shape_selected(layer_id: int, shape: Dictionary, sel_faces: Dictionary, sel_edges: Dictionary, sel_verts: Dictionary) -> bool:
-	if _selected_group_ids.has(int(shape["seed_id"])):
-		return true
-	for member in (shape["member_shapes"] as Array):
-		if _shape_selected(layer_id, member, sel_faces, sel_edges, sel_verts):
-			return true
-	return false
-
-
 func _make_row(layer_id: int, l: LayerData, is_active: bool, has_shapes: bool, expanded: bool) -> _Row:
 	var row := _Row.new()
 	row.setup(layer_id, l.name, l.visible, l.locked, is_active, l.color_tag, has_shapes, expanded)
@@ -397,7 +343,7 @@ func _make_row(layer_id: int, l: LayerData, is_active: bool, has_shapes: bool, e
 
 
 func _make_shape_row(layer_id: int, shape: Dictionary, index: int, indent: float,
-		sel_faces: Dictionary, sel_edges: Dictionary, sel_verts: Dictionary, is_last: bool = true, member_of_group_id: int = -1) -> _ShapeRow:
+		sel_faces: Dictionary, sel_edges: Dictionary, sel_verts: Dictionary, is_last: bool = true) -> _ShapeRow:
 	var kind: int = shape["kind"]
 	var seed_id: int = shape["seed_id"]
 	var custom_name := ""
@@ -419,9 +365,6 @@ func _make_shape_row(layer_id: int, shape: Dictionary, index: int, indent: float
 		outline_info["has_outline"], outline_info["hidden"], outline_info["color"], outline_info["width"])
 	row.set_indent(indent)
 	row.set_is_last(is_last)
-	if member_of_group_id != -1:
-		row.set_member_of_group(member_of_group_id)
-		row.group_member_drop_requested.connect(func(d_kind: int, d_seed_id: int) -> void: shape_group_join_requested.emit(d_kind, d_seed_id, member_of_group_id))
 	row.pressed.connect(func() -> void: _on_shape_row_selected(layer_id, kind, seed_id))
 	row.hover_entered.connect(func() -> void: shape_hover_requested.emit(kind, seed_id))
 	row.hover_exited.connect(func() -> void: shape_hover_cleared.emit())
@@ -436,41 +379,10 @@ func _make_shape_row(layer_id: int, shape: Dictionary, index: int, indent: float
 	return row
 
 
-## Group entries never nest (a Group's members are FACE and/or EDGE shape rows, never another
-## Group) — member rows are indented one level deeper than a bare shape row, same 16px step as
-## every other depth transition (layer -> shape/group -> group member).
-const _GROUP_MEMBER_INDENT := 16.0
 ## A sub-layer row's own indent step, and the base indent added to everything nested under it (its
-## own shapes/groups, at _SUBLAYER_INDENT; a sub-layer's group members, at _SUBLAYER_INDENT +
-## _GROUP_MEMBER_INDENT) -- same 16px step as every other depth transition. One level only: a
-## sub-layer never has its own sub-layers, see LayerData.parent_id.
+## own shapes) -- same 16px step as every other depth transition. One level only: a sub-layer never
+## has its own sub-layers, see LayerData.parent_id.
 const _SUBLAYER_INDENT := 16.0
-
-
-func _make_group_row(layer_id: int, shape: Dictionary,
-		sel_faces: Dictionary, sel_edges: Dictionary, sel_verts: Dictionary, is_last: bool = true) -> _GroupRow:
-	var group_id: int = shape["seed_id"]
-	var member_shapes: Array = shape["member_shapes"]
-	var g := _doc.groups.get_group(group_id)
-	var display := g.name if g != null and not g.name.is_empty() else "Group"
-	var hidden := TopologyOps.is_group_hidden(_doc, group_id)
-	var locked := g.locked if g != null else false
-	var expanded: bool = _group_expanded.get(group_id, false)
-	var row := _GroupRow.new()
-	row.setup(layer_id, group_id, display, hidden, locked, expanded, _group_shape_selected(layer_id, shape, sel_faces, sel_edges, sel_verts))
-	row.set_is_last(is_last)
-	var member_seeds: Array[Dictionary] = []
-	for member in member_shapes:
-		member_seeds.append({"kind": int(member["kind"]), "seed_id": int(member["seed_id"])})
-	row.pressed.connect(func() -> void: _on_group_row_selected(layer_id, group_id, member_seeds))
-	row.multi_toggle_requested.connect(func() -> void: _on_group_multi_toggle(layer_id, group_id, member_seeds))
-	row.toggled_visible.connect(func(on: bool) -> void: group_visibility_set.emit(group_id, on))
-	row.toggled_lock.connect(func(on: bool) -> void: group_lock_set.emit(group_id, on))
-	row.rename_committed.connect(func(t: String) -> void: group_rename_requested.emit(group_id, t))
-	row.chevron_toggled.connect(func() -> void: _toggle_group_expanded(group_id))
-	row.context_requested.connect(func(screen_pos: Vector2) -> void: _on_group_context(group_id, screen_pos))
-	row.member_drop_requested.connect(func(kind: int, seed_id: int) -> void: shape_group_join_requested.emit(kind, seed_id, group_id))
-	return row
 
 
 func _shape_key(layer_id: int, kind: int, seed_id: int) -> String:
@@ -479,37 +391,22 @@ func _shape_key(layer_id: int, kind: int, seed_id: int) -> String:
 
 func _select_layer_children(layer_id: int, shapes: Array) -> void:
 	for shape in shapes:
-		if int(shape["kind"]) == TopologyOps.SHAPE_KIND_GROUP:
-			var gid: int = shape["seed_id"]
-			var member_seeds: Array[Dictionary] = []
-			for member in (shape["member_shapes"] as Array):
-				member_seeds.append({"kind": int(member["kind"]), "seed_id": int(member["seed_id"])})
-			_selected_group_ids[gid] = {"layer_id": layer_id, "seed_ids": member_seeds}
-		else:
-			var key := _shape_key(layer_id, int(shape["kind"]), int(shape["seed_id"]))
-			_selected_shape_keys[key] = {"layer_id": layer_id, "kind": int(shape["kind"]), "seed_id": int(shape["seed_id"])}
+		var key := _shape_key(layer_id, int(shape["kind"]), int(shape["seed_id"]))
+		_selected_shape_keys[key] = {"layer_id": layer_id, "kind": int(shape["kind"]), "seed_id": int(shape["seed_id"])}
 
 
 func _deselect_layer_children(layer_id: int, shapes: Array) -> void:
 	for shape in shapes:
-		if int(shape["kind"]) == TopologyOps.SHAPE_KIND_GROUP:
-			_selected_group_ids.erase(int(shape["seed_id"]))
-		else:
-			_selected_shape_keys.erase(_shape_key(layer_id, int(shape["kind"]), int(shape["seed_id"])))
+		_selected_shape_keys.erase(_shape_key(layer_id, int(shape["kind"]), int(shape["seed_id"])))
 
 
-## Resolves this panel's current multi-select (shapes + expanded groups) into `panel_selection_changed`
-## -- called after every selection mutation so editor_shell can recompute CanvasView's edit focus.
+## Resolves this panel's current multi-select into `panel_selection_changed` -- called after every
+## selection mutation so editor_shell can recompute CanvasView's edit focus.
 func _emit_panel_selection() -> void:
 	var shapes: Array[Dictionary] = []
 	for k in _selected_shape_keys:
 		var d: Dictionary = _selected_shape_keys[k]
 		shapes.append({"kind": int(d["kind"]), "seed_id": int(d["seed_id"])})
-	for gid in _selected_group_ids:
-		var d: Dictionary = _selected_group_ids[gid]
-		for member in (d["seed_ids"] as Array):
-			var m: Dictionary = member
-			shapes.append({"kind": int(m["kind"]), "seed_id": int(m["seed_id"])})
 	panel_selection_changed.emit(shapes)
 
 
@@ -521,7 +418,6 @@ func _emit_panel_selection() -> void:
 func _on_layer_row_selected(layer_id: int) -> void:
 	select_requested.emit(layer_id)
 	_selected_shape_keys.clear()
-	_selected_group_ids.clear()
 	_selected_layer_ids.clear()
 	_selected_layer_ids[layer_id] = true
 	var shapes := TopologyOps.layer_shapes(_doc, layer_id)
@@ -580,7 +476,6 @@ func _refresh_once_mouse_released() -> void:
 ## Plain click on a shape row: replaces the whole multi-select with just this one shape.
 func _on_shape_row_selected(layer_id: int, kind: int, seed_id: int) -> void:
 	_selected_shape_keys.clear()
-	_selected_group_ids.clear()
 	_selected_layer_ids.clear()
 	_selected_shape_keys[_shape_key(layer_id, kind, seed_id)] = {"layer_id": layer_id, "kind": kind, "seed_id": seed_id}
 	shape_select_requested.emit(layer_id, kind, seed_id)
@@ -600,28 +495,6 @@ func _on_shape_multi_toggle(layer_id: int, kind: int, seed_id: int) -> void:
 	_deferred_refresh()
 
 
-## Plain click on a Group row: replaces the whole multi-select with just this Group.
-func _on_group_row_selected(layer_id: int, group_id: int, member_seeds: Array[Dictionary]) -> void:
-	_selected_shape_keys.clear()
-	_selected_group_ids.clear()
-	_selected_layer_ids.clear()
-	_selected_group_ids[group_id] = {"layer_id": layer_id, "seed_ids": member_seeds}
-	group_select_requested.emit(layer_id, member_seeds)
-	_emit_panel_selection()
-	_persist_state()
-	_deferred_refresh()
-
-
-func _on_group_multi_toggle(layer_id: int, group_id: int, member_seeds: Array[Dictionary]) -> void:
-	if _selected_group_ids.has(group_id):
-		_selected_group_ids.erase(group_id)
-	else:
-		_selected_group_ids[group_id] = {"layer_id": layer_id, "seed_ids": member_seeds}
-	_emit_panel_selection()
-	_persist_state()
-	_deferred_refresh()
-
-
 ## Right-click on a shape row: if it isn't already part of the multi-select, right-clicking it
 ## replaces the multi-select with just this row (mirrors common "right-click selects first" UX).
 ## A lone selected row offers "Duplicate"/"Delete" (TopologyOps.shape_component's own-row-only unit --
@@ -633,7 +506,6 @@ func _on_shape_context(layer_id: int, kind: int, seed_id: int, screen_pos: Vecto
 	var key := _shape_key(layer_id, kind, seed_id)
 	if not _selected_shape_keys.has(key):
 		_selected_shape_keys.clear()
-		_selected_group_ids.clear()
 		_selected_layer_ids.clear()
 		_selected_shape_keys[key] = {"layer_id": layer_id, "kind": kind, "seed_id": seed_id}
 		_emit_panel_selection()
@@ -673,21 +545,10 @@ func _on_shape_context(layer_id: int, kind: int, seed_id: int, screen_pos: Vecto
 	_shape_popup.popup()
 
 
-func _on_group_context(group_id: int, screen_pos: Vector2) -> void:
-	_ctx_group_id = group_id
-	_shape_popup_mode = _ShapePopupMode.GROUP_ROW
-	_shape_popup.clear()
-	_shape_popup.add_item("Duplicate", _GroupMenuId.DUPLICATE)
-	_shape_popup.add_item("Ungroup", _GroupMenuId.UNGROUP)
-	_shape_popup.position = Vector2i(screen_pos)
-	_shape_popup.popup()
-
-
 ## Clears this panel's multi-select entirely -- used after a one-shot context-menu action fires
 ## (Duplicate, Group, "Select ...") and by editor_shell when a canvas click lands on empty space.
 func clear_selection() -> void:
 	_selected_shape_keys.clear()
-	_selected_group_ids.clear()
 	_selected_layer_ids.clear()
 	_emit_panel_selection()
 	_persist_state()
@@ -705,12 +566,6 @@ func _on_shape_popup_action(id: int) -> void:
 				lid = int(d["layer_id"])
 			clear_selection()
 			group_requested.emit(lid, member_seeds)
-		_ShapePopupMode.GROUP_ROW:
-			match id:
-				_GroupMenuId.DUPLICATE:
-					group_duplicate_requested.emit(_ctx_group_id)
-				_GroupMenuId.UNGROUP:
-					ungroup_requested.emit(_ctx_group_id)
 		_ShapePopupMode.DUPLICATE_SHAPE:
 			var only_key: String = _selected_shape_keys.keys()[0]
 			var d: Dictionary = _selected_shape_keys[only_key]
@@ -747,15 +602,6 @@ func _toggle_expanded(layer_id: int) -> void:
 		_expanded.erase(layer_id)
 	else:
 		_expanded[layer_id] = true
-	_persist_state()
-	refresh(_doc, _active_id, _last_sel_faces, _last_sel_edges, _last_sel_verts)
-
-
-func _toggle_group_expanded(group_id: int) -> void:
-	if _group_expanded.get(group_id, false):
-		_group_expanded.erase(group_id)
-	else:
-		_group_expanded[group_id] = true
 	_persist_state()
 	refresh(_doc, _active_id, _last_sel_faces, _last_sel_edges, _last_sel_verts)
 
@@ -859,8 +705,7 @@ class _Row extends PanelRow:
 	var _visible_on := true
 	var _locked := false
 	var _drag_marker := DROP_NONE
-	## Accent-outlines the row while a cross-layer shape drag hovers over it -- see _GroupRow's own
-	## copy of this idiom for the same "move onto a different container" gesture.
+	## Accent-outlines the row while a cross-layer shape drag hovers over it.
 	var _drop_hover := false
 	var _color_tag := Color(0, 0, 0, 0)
 	var _has_shapes := false
@@ -929,10 +774,10 @@ class _Row extends PanelRow:
 
 
 	## A sub-layer row's own connector up to its top-level parent's chevron column -- same dashed-
-	## elbow idiom as _ShapeRow/_GroupRow's own copies (see the chevron-drawing precedent above for
-	## why a same-file duplicate beats a shared helper across these nested classes). Always drawn to
-	## the row's own full height (no "_is_last" stop-short) since a top-level layer row has no
-	## sibling-run concept the way shape/group rows do.
+	## elbow idiom as _ShapeRow's own copy (see the chevron-drawing precedent above for why a
+	## same-file duplicate beats a shared helper across these nested classes). Always drawn to the
+	## row's own full height (no "_is_last" stop-short) since a top-level layer row has no
+	## sibling-run concept the way shape rows do.
 	func _draw_tree_guide(mid_y: float) -> void:
 		var t := ThemeProvider.COLOR_TEXT
 		var col := Color(t.r, t.g, t.b, 0.25)
@@ -1101,21 +946,21 @@ class _Row extends PanelRow:
 		reorder_drop.emit(int(d["layer_row_id"]), layer_id, before)
 
 
-## One shape child row under an expanded layer row (or an expanded Group row, one indent level
-## deeper — see `_indent`): name indented one tree-depth step past its parent (chevron/name column
-## only -- the eye toggle stays right-aligned at the same X as every other row, tree depth or not).
-## Renameable (double-click, same PanelRow inline LineEdit as a layer
+## One shape child row under an expanded layer row (a top-level layer, or a sub-layer -- a "Group"
+## is a sub-layer, see CLAUDE.md "Groups are sub-layers"): name indented one tree-depth step past
+## its parent (chevron/name column only -- the eye toggle stays right-aligned at the same X as every
+## other row, tree depth or not). Renameable (double-click, same PanelRow inline LineEdit as a layer
 ## row) and drag-to-reorder within its own layer + kind (see TopologyOps.reorder_shape -- cross-kind
 ## has no visual effect, so drops onto a different-kind row are rejected outright). Dragged onto a
-## DIFFERENT layer's own row instead (not one of that layer's shape/group children) moves the whole
-## shape unit there (see TopologyOps.move_shape_to_layer, `_Row.shape_layer_drop_requested`) -- a
-## grouped shape is implicitly ungrouped by this, since a Group's members must share its layer (see
-## add_to_group). Not trash-deletable -- a shape is deleted via its geometry, not this row. Ctrl/shift-click toggles this row
-## into LayersPanel's local multi-select set (for grouping, see `_is_active` reused as the "multi-
-## selected" highlight) instead of selecting on canvas; right-click offers "Group" once ≥2 rows are
-## multi-selected (see LayersPanel._on_shape_context). Middle-click on a line (EDGE-kind) row opens
-## the whole-line raw-stroke editor for every segment at once (`whole_line_edit_requested`) -- the
-## Layers-panel counterpart to shift+click on canvas; a FACE-kind row ignores middle-click.
+## DIFFERENT layer's own row instead moves the whole shape unit there (see
+## TopologyOps.move_shape_to_layer, `_Row.shape_layer_drop_requested`) -- the same path a drag into a
+## "Group" sub-layer's own row uses, no special-casing needed. Not trash-deletable -- a shape is
+## deleted via its geometry, not this row. Ctrl/shift-click toggles this row into LayersPanel's local
+## multi-select set (for grouping, see `_is_active` reused as the "multi-selected" highlight) instead
+## of selecting on canvas; right-click offers "Group" once ≥2 rows are multi-selected (see
+## LayersPanel._on_shape_context). Middle-click on a line (EDGE-kind) row opens the whole-line
+## raw-stroke editor for every segment at once (`whole_line_edit_requested`) -- the Layers-panel
+## counterpart to shift+click on canvas; a FACE-kind row ignores middle-click.
 class _ShapeRow extends PanelRow:
 	signal pressed
 	signal hover_entered
@@ -1138,18 +983,12 @@ class _ShapeRow extends PanelRow:
 	## dragged_layer_id/kind/seed_id describe the row that was picked up; target_kind/seed_id are
 	## this row's own -- LayersPanel resolves `before` into an actual reorder from these.
 	signal reorder_drop(dragged_layer_id: int, dragged_kind: int, dragged_seed_id: int, target_layer_id: int, target_kind: int, target_seed_id: int, before: bool)
-	## A shape row was dropped onto THIS row while this row is itself a Group member (`_member_group_id
-	## != -1`, see `set_member_of_group`) -- dropping "inside" a group, between/onto its existing
-	## members, joins the SAME group as if it had been dropped on the Group's own header row instead
-	## (see `_GroupRow.member_drop_requested`) rather than reordering, since `add_to_group` has no
-	## position concept. kind/seed_id are the DRAGGED row's own.
-	signal group_member_drop_requested(kind: int, seed_id: int)
 
 	const EYE_W := 16.0
 	const OUTLINE_W := 48.0  # outline-swatch button (opens the outline editor), sits left of the outline-eye
 	const OUTLINE_GAP := 4.0
 	const NAME_X := 40.0
-	const _TREE_GUIDE_X0 := 12.0  # guide-line X for an indent-0 (top-level) row; a Group member's own indent shifts it right by exactly its indent, see _draw_tree_guide
+	const _TREE_GUIDE_X0 := 12.0  # guide-line X for an indent-0 (top-level) row; a sub-layer's own indent shifts it right by exactly its indent, see _draw_tree_guide
 	enum { DROP_NONE, DROP_BEFORE, DROP_AFTER }
 
 	var layer_id := -1
@@ -1163,9 +1002,6 @@ class _ShapeRow extends PanelRow:
 	var _drag_marker := DROP_NONE
 	var _indent := 0.0
 	var _is_last := true
-	## -1 for a top-level row; the owning Group's id for a member row (one level indented) -- see
-	## `group_member_drop_requested`.
-	var _member_group_id := -1
 
 
 	## `selected` drives the base PanelRow "active" bg highlight -- true if this shape mirrors the
@@ -1189,20 +1025,14 @@ class _ShapeRow extends PanelRow:
 		_outline_width = outline_width
 
 
-	## Extra indent (px) for a row nested one level deeper than usual (a Group's member lines).
+	## Extra indent (px) for a row nested one level deeper than usual (a sub-layer's own shapes).
 	func set_indent(v: float) -> void:
 		_indent = v
 
 
-	## Marks this row as a member of Group `id` -- switches `_can_drop_data`/`_drop_data` from
-	## sibling-reorder semantics to "join this same group" (see `group_member_drop_requested`).
-	func set_member_of_group(id: int) -> void:
-		_member_group_id = id
-
-
-	## Whether this is the last row at its own sibling level (last top-level shape/group under the
-	## layer, or last member under a Group) -- stops its tree-guide line at its own midpoint instead
-	## of running its full height, see _draw_tree_guide.
+	## Whether this is the last row at its own sibling level (last shape under the layer) -- stops
+	## its tree-guide line at its own midpoint instead of running its full height, see
+	## _draw_tree_guide.
 	func set_is_last(v: bool) -> void:
 		_is_last = v
 
@@ -1264,10 +1094,9 @@ class _ShapeRow extends PanelRow:
 			draw_rect(Rect2(_name_x() - 4.0, y, size.x - _name_x(), 2.0), ThemeProvider.COLOR_ACCENT, true)
 
 
-	## Dashed "elbow" connecting this row up to its parent column (the layer's own chevron for a
-	## top-level row, or the owning Group's chevron for a member row, one level further right --
-	## `_indent` already encodes which) -- copied across _ShapeRow/_GroupRow (same duplicate-glyph-
-	## code precedent as _draw_eye above). `_is_last` stops the vertical stroke at this row's own
+	## Dashed "elbow" connecting this row up to its parent layer's own chevron column -- copied from
+	## `_Row`'s own copy (same duplicate-glyph-code precedent as _draw_eye above). `_is_last` stops
+	## the vertical stroke at this row's own
 	## midpoint instead of running its full height, so a run of siblings reads as one continuous line
 	## down to (but not past) the last one.
 	func _draw_tree_guide(mid_y: float) -> void:
@@ -1396,15 +1225,6 @@ class _ShapeRow extends PanelRow:
 		var d := data as Dictionary
 		if int(d["layer_id"]) != layer_id:
 			return false
-		if _member_group_id != -1:
-			# Group-join semantics (see group_member_drop_requested): any kind, no reorder marker --
-			# add_to_group has no position concept, so this just mirrors the Group header's own accept.
-			# FACE and EDGE ids are independent counters, so comparing raw seed_id across kinds (the
-			# reorder path's same-row guard below) would misfire on a coincidental collision -- kind
-			# must match too before treating this as "dropped onto itself".
-			if int(d["kind"]) == kind and int(d["seed_id"]) == seed_id:
-				return false
-			return true
 		if int(d["seed_id"]) == seed_id:
 			return false
 		if int(d["kind"]) != kind:
@@ -1416,244 +1236,9 @@ class _ShapeRow extends PanelRow:
 
 	func _drop_data(at_position: Vector2, data: Variant) -> void:
 		var d := data as Dictionary
-		if _member_group_id != -1:
-			DebugLog.line("[layers] shape row group-join drop_data kind=%d seed=%d -> group=%d (via member seed=%d)" % [int(d["kind"]), int(d["seed_id"]), _member_group_id, seed_id])
-			group_member_drop_requested.emit(int(d["kind"]), int(d["seed_id"]))
-			return
 		var before := at_position.y < size.y * 0.5
 		_drag_marker = DROP_NONE
 		queue_redraw()
 		DebugLog.line("[layers] shape row REORDER drop_data dragged_seed=%d -> target_seed=%d before=%s" % [int(d["seed_id"]), seed_id, before])
 		reorder_drop.emit(int(d["layer_id"]), int(d["kind"]), int(d["seed_id"]), layer_id, kind, seed_id, before)
 
-
-## One Group row -- a layer child sibling to a shape row, grouping multiple shapes (FACE and/or
-## EDGE, see TopologyOps.create_group). Chevron expands to list its member _ShapeRows (one indent
-## level deeper, see LayersPanel._GROUP_MEMBER_INDENT); eye toggle cascades hidden to every member
-## (TopologyOps.set_group_hidden); lock toggle gates Picker hit-testing for every member the same
-## way a locked layer does (own stored field, GroupData.locked -- not derived from members, see
-## GroupData's own doc comment); renameable like any other row; not trash-deletable -- right-click
-## offers "Duplicate" (TopologyOps.duplicate_group, an offset copy as a brand-new Group) and
-## "Ungroup" (dissolves it, leaving the members untouched) instead. Also a drop target: dragging a
-## _ShapeRow (top-level, or another Group's member) onto this row joins/moves it into this Group
-## (`member_drop_requested` -> LayersPanel.shape_group_join_requested -> TopologyOps.add_to_group) --
-## same-layer only, accent-outlined while a valid drag hovers (`_drop_hover`). This row itself isn't
-## a drag source (no _get_drag_data override) -- a whole Group can't be dragged into another Group.
-class _GroupRow extends PanelRow:
-	signal pressed
-	signal toggled_visible(on: bool)
-	signal toggled_lock(on: bool)
-	signal chevron_toggled
-	signal context_requested(screen_pos: Vector2)
-	signal multi_toggle_requested
-	## A _ShapeRow (top-level or another Group's member) was dropped onto this row -- kind/seed_id are
-	## the DRAGGED shape's own; this row's own `group_id` is already known to the LayersPanel wiring
-	## it up, so it's not carried in the signal (same idiom `pressed`/`multi_toggle_requested` use).
-	signal member_drop_requested(kind: int, seed_id: int)
-
-	const EYE_W := 16.0
-	const CHEVRON_X := 22.0
-	const CHEVRON_W := 14.0
-	const NAME_X := 40.0
-	const _TREE_GUIDE_X0 := 12.0  # see _ShapeRow's own copy of this constant
-
-	var layer_id := -1
-	var group_id := -1
-	var _visible_on := true
-	var _locked := false
-	var _expanded := false
-	var _drop_hover := false
-	var _is_last := true
-	## Extra indent (px) when this Group lives on a sub-layer rather than a top-level layer -- see
-	## LayersPanel._SUBLAYER_INDENT. 0 for a Group on a top-level layer.
-	var _indent := 0.0
-
-
-	func setup(p_layer_id: int, p_group_id: int, p_name: String, hidden: bool, locked: bool, expanded: bool, selected: bool = false) -> void:
-		layer_id = p_layer_id
-		group_id = p_group_id
-		_name = p_name
-		_visible_on = not hidden
-		_locked = locked
-		_expanded = expanded
-		_is_active = selected
-
-
-	## Whether this is the last top-level row under the layer -- see _ShapeRow.set_is_last.
-	func set_is_last(v: bool) -> void:
-		_is_last = v
-
-
-	func set_indent(v: float) -> void:
-		_indent = v
-
-
-	func _name_x() -> float:
-		return NAME_X + _indent
-
-
-	func _font_size() -> int:
-		return 15
-
-
-	func _show_trash() -> bool:
-		return false
-
-
-	func _right_reserved_w() -> float:
-		return EYE_W * 2.0
-
-
-	func _draw_content(mid_y: float) -> void:
-		tooltip_text = ""  # the row's name is already drawn in full/ellipsized -- a hover tooltip just repeats it
-		_draw_tree_guide(mid_y)
-		_draw_chevron(Vector2(CHEVRON_X + _indent, mid_y - 3.0), 3.0, _expanded)
-		_draw_eye(Vector2(_eye_x() + EYE_W * 0.5, mid_y), 6.0)
-		_draw_lock(Vector2(_lock_x() + EYE_W * 0.5, mid_y), 6.0)
-		if _drop_hover:
-			draw_rect(Rect2(Vector2.ZERO, size), ThemeProvider.COLOR_ACCENT, false, 2.0)
-
-
-	## Copied from _ShapeRow._draw_tree_guide (same duplicate-glyph-code precedent as _draw_eye
-	## above).
-	func _draw_tree_guide(mid_y: float) -> void:
-		var t := ThemeProvider.COLOR_TEXT
-		var col := Color(t.r, t.g, t.b, 0.25)
-		var x := _TREE_GUIDE_X0 + _indent
-		draw_dashed_line(Vector2(x, 0.0), Vector2(x, mid_y if _is_last else size.y), col, 1.0, 3.0)
-		draw_dashed_line(Vector2(x, mid_y), Vector2(CHEVRON_X - 4.0 + _indent, mid_y), col, 1.0, 3.0)
-
-
-	## Copied from _Row/_ShapeRow (see the chevron-drawing precedent on _Row for why a same-file
-	## duplicate beats a shared helper across these nested classes).
-	func _draw_eye(c: Vector2, r: float) -> void:
-		var t := ThemeProvider.COLOR_TEXT
-		var col := t if _visible_on else Color(t.r, t.g, t.b, 0.35)
-		if _visible_on:
-			var pts := PackedVector2Array()
-			for i in 17:
-				var ang := float(i) / 16.0 * TAU
-				pts.append(c + Vector2(cos(ang) * r, sin(ang) * r * 0.55))
-			draw_polyline(pts, col, 1.4)
-			draw_circle(c, r * 0.32, col)
-		else:
-			draw_line(c + Vector2(-r, 0.0), c + Vector2(r, 0.0), col, 1.4)
-
-
-	## Copied from _Row._draw_lock (same duplicate-glyph-code precedent as _draw_eye above).
-	func _draw_lock(c: Vector2, r: float) -> void:
-		var t := ThemeProvider.COLOR_TEXT
-		var col := t if _locked else Color(t.r, t.g, t.b, 0.35)
-		var bw := r * 1.3
-		var bh := r * 1.0
-		var body := Rect2(c.x - bw * 0.5, c.y - bh * 0.1, bw, bh)
-		draw_rect(body, col, false, 1.3)
-		var sr := r * 0.6
-		if _locked:
-			draw_arc(Vector2(c.x, body.position.y), sr, PI, TAU, 12, col, 1.3)
-		else:
-			draw_arc(Vector2(c.x + sr * 0.45, body.position.y - sr * 0.3), sr, PI * 0.9, TAU * 0.8, 12, col, 1.3)
-
-
-	func _draw_chevron(origin: Vector2, r: float, is_expanded: bool) -> void:
-		var col := ThemeProvider.COLOR_TEXT
-		var pts := PackedVector2Array()
-		if is_expanded:
-			pts.append(origin + Vector2(0.0, r * 0.5))
-			pts.append(origin + Vector2(r * 1.6, r * 0.5))
-			pts.append(origin + Vector2(r * 0.8, r * 1.8))
-		else:
-			pts.append(origin + Vector2(r * 0.4, 0.0))
-			pts.append(origin + Vector2(r * 0.4, r * 2.0))
-			pts.append(origin + Vector2(r * 1.8, r * 1.0))
-		draw_colored_polygon(pts, col)
-
-
-	## Eye/lock sit right-aligned, just before the row's right edge (no trash slot to sit left of,
-	## unlike _Row) -- eye first, lock closest to the edge, same left-to-right order as _Row.
-	func _eye_x() -> float:
-		return size.x - TRASH_MARGIN - EYE_W * 2.0
-
-
-	func _lock_x() -> float:
-		return size.x - TRASH_MARGIN - EYE_W
-
-
-	func _eye_rect() -> Rect2:
-		return Rect2(_eye_x(), 0.0, EYE_W, size.y)
-
-
-	func _lock_rect() -> Rect2:
-		return Rect2(_lock_x(), 0.0, EYE_W, size.y)
-
-
-	func _chevron_rect() -> Rect2:
-		return Rect2(CHEVRON_X - 4.0 + _indent, 0.0, CHEVRON_W, size.y)
-
-
-	func _pre_input(mb: InputEventMouseButton) -> bool:
-		if mb.button_index == MOUSE_BUTTON_RIGHT:
-			context_requested.emit(get_screen_position() + mb.position)
-			return true
-		if mb.button_index != MOUSE_BUTTON_LEFT:
-			return false
-		if _eye_rect().has_point(mb.position):
-			_visible_on = not _visible_on
-			toggled_visible.emit(_visible_on)
-			queue_redraw()
-			return true
-		if _lock_rect().has_point(mb.position):
-			_locked = not _locked
-			toggled_lock.emit(_locked)
-			queue_redraw()
-			return true
-		if _chevron_rect().has_point(mb.position):
-			chevron_toggled.emit()
-			return true
-		if mb.ctrl_pressed or mb.shift_pressed:
-			multi_toggle_requested.emit()
-			return true
-		return false
-
-
-	func _on_row_pressed() -> void:
-		pressed.emit()
-
-
-	func _on_mouse_exited() -> void:
-		_drop_hover = false
-		super()
-
-
-	func _notification(what: int) -> void:
-		if what == NOTIFICATION_DRAG_END and _drop_hover:
-			_drop_hover = false
-			queue_redraw()
-
-
-	## Accepts a dropped _ShapeRow (top-level or another Group's member) on the same layer -- adding
-	## it to (or, if it already belongs to a different Group, moving it into) this Group. See
-	## TopologyOps.add_to_group. Rejects a different-layer drop the same way _ShapeRow's own
-	## _can_drop_data does for reorder.
-	func _can_drop_data(_at_position: Vector2, data: Variant) -> bool:
-		if not (data is Dictionary) or not (data as Dictionary).has("shape_row"):
-			_drop_hover = false
-			return false
-		var d := data as Dictionary
-		if int(d["layer_id"]) != layer_id:
-			DebugLog.line("[layers] group can_drop rejected: layer mismatch drag_layer=%d group_layer=%d" % [int(d["layer_id"]), layer_id])
-			_drop_hover = false
-			return false
-		if not _drop_hover:
-			DebugLog.line("[layers] group can_drop ACCEPTED group=%d seed=%d" % [group_id, int(d["seed_id"])])
-		_drop_hover = true
-		queue_redraw()
-		return true
-
-
-	func _drop_data(_at_position: Vector2, data: Variant) -> void:
-		_drop_hover = false
-		queue_redraw()
-		var d := data as Dictionary
-		DebugLog.line("[layers] group drop_data kind=%d seed=%d -> group=%d" % [int(d["kind"]), int(d["seed_id"]), group_id])
-		member_drop_requested.emit(int(d["kind"]), int(d["seed_id"]))

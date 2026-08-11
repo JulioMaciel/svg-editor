@@ -5,8 +5,9 @@ extends RefCounted
 ## priority; `pick_for_mode` narrows targets per edit mode. Only visible layers are considered for
 ## edges/faces; vertices are shared/layer-agnostic so always pickable. Locked layers are skipped the
 ## same way hidden ones are — vertices stay pickable since a shared vertex can belong to other,
-## unlocked shapes too. A face/edge belonging to a locked Group (GroupStore.is_locked) is skipped the
-## same way, independent of its layer's own lock state. View params (pan/zoom/cell_px) are passed in so it stays pure and testable.
+## unlocked shapes too (a locked "Group" is just a locked sub-layer, see CLAUDE.md "Groups are
+## sub-layers" — covered by this same layer-lock check, no separate group check needed). View params
+## (pan/zoom/cell_px) are passed in so it stays pure and testable.
 
 const NONE := -1
 
@@ -90,8 +91,6 @@ static func nearest_edge(doc: AssetDocument, screen: Vector2, pan: Vector2, zoom
 			var edge := doc.edges.get_edge(eid)
 			if edge.hidden:
 				continue
-			if edge.group_id != -1 and doc.groups.is_locked(edge.group_id):
-				continue
 			if allow.is_valid() and not allow.call(eid):
 				continue
 			var d := _dist_to_edge(doc, edge, screen, pan, zoom, cell_px)
@@ -163,8 +162,8 @@ static func nearest_gradient_handle(doc: AssetDocument, screen: Vector2, pan: Ve
 
 
 ## Disambiguation fallback for a normal pick() miss: scans EVERY face/edge in the whole document,
-## ignoring hidden/locked-layer/locked-group filters entirely (ordinary pick() skips those on
-## purpose), and returns a hit only if exactly one candidate touches `screen` -- an unambiguous
+## ignoring hidden/locked-layer filters entirely (ordinary pick() skips those on purpose), and
+## returns a hit only if exactly one candidate touches `screen` -- an unambiguous
 ## single shape is obviously the target regardless of what's currently selected in the Layers panel
 ## or whether it happens to be locked/hidden. Two or more candidates (genuine ambiguity) or zero
 ## both return NONE, same as a normal miss.
@@ -192,8 +191,6 @@ static func topmost_face(doc: AssetDocument, screen: Vector2, pan: Vector2, zoom
 		for fid in doc.faces.ids_in_layer(layer_id):
 			var face := doc.faces.get_face(fid)
 			if face.hidden:
-				continue
-			if face.group_id != -1 and doc.groups.is_locked(face.group_id):
 				continue
 			if allow.is_valid() and not allow.call(fid):
 				continue

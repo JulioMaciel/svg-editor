@@ -269,9 +269,9 @@ static func duplicate_layer(doc: AssetDocument, layer_id: int) -> int:
 	return new_id
 
 
-## Vertex clone helper for `duplicate_layer`/`duplicate_group`: returns `vid`'s clone in `map`,
-## creating one (at the same position + `offset`) on first use so shared vertices among the
-## duplicated set stay shared in the copy too.
+## Vertex clone helper for `duplicate_layer`: returns `vid`'s clone in `map`, creating one (at the
+## same position + `offset`) on first use so shared vertices among the duplicated set stay shared
+## in the copy too.
 static func _dup_vertex(doc: AssetDocument, map: Dictionary, vid: int, offset: Vector2i = Vector2i.ZERO) -> int:
 	if map.has(vid):
 		return int(map[vid])
@@ -898,11 +898,12 @@ static func merge_vertices(doc: AssetDocument, ids: Array[int]) -> int:
 ## shared-vertex graph: builds directed half-edges (darts), walks each face orbit by turning as far
 ## clockwise as possible at every vertex, and keeps the smallest-area loop whose polygon contains p.
 ## The geometric heart of Face-mode bucket-fill — no UI, fully testable. Candidate edges are scoped
-## exactly like Picker.nearest_edge (visible+unlocked layer, not per-shape hidden, not in a locked
-## Group) — without this, a click could bucket-fill a loop from a hidden/locked layer or an unrelated
-## shape elsewhere in the document that happens to geometrically enclose `p`, landing the new face on
-## `ctx.active_layer` regardless of which layer actually owns that loop (a real bug: an empty-looking
-## click filling in a completely unrelated shape).
+## exactly like Picker.nearest_edge (visible+unlocked layer, not per-shape hidden) — without this, a
+## click could bucket-fill a loop from a hidden/locked layer or an unrelated shape elsewhere in the
+## document that happens to geometrically enclose `p`, landing the new face on `ctx.active_layer`
+## regardless of which layer actually owns that loop (a real bug: an empty-looking click filling in
+## a completely unrelated shape). A locked Group is now just a locked sub-layer, already covered by
+## the layer-lock check above.
 static func enclosing_loop(doc: AssetDocument, p: Vector2) -> PackedInt32Array:
 	# 1. Darts: each non-degenerate edge -> two directed half-edges at indices 2k / 2k+1, so the
 	#    reverse of dart d is d ^ 1.
@@ -915,8 +916,6 @@ static func enclosing_loop(doc: AssetDocument, p: Vector2) -> PackedInt32Array:
 		if not doc.layers.is_visible(e.layer) or doc.layers.is_locked(e.layer):
 			continue
 		if e.hidden:
-			continue
-		if e.group_id != -1 and doc.groups.is_locked(e.group_id):
 			continue
 		tail.append(e.a)
 		head.append(e.b)
@@ -1138,12 +1137,6 @@ static func boundary_edge_ids(doc: AssetDocument, face_id: int) -> Array[int]:
 	return out
 
 
-## Shape-kind tag for a layer_shapes() entry that's a Group of multiple standalone lines -- not a
-## SelectionModel.Kind (groups aren't SelectionModel-selectable entities), just a sibling constant
-## for UI dispatch. See CLAUDE.md "Line groups".
-const SHAPE_KIND_GROUP := 3
-
-
 ## The face whose boundary `edge_id` belongs to, or -1 if it's a standalone edge (or doesn't exist).
 static func face_owning_boundary_edge(doc: AssetDocument, edge_id: int) -> int:
 	var e := doc.edges.get_edge(edge_id)
@@ -1244,33 +1237,17 @@ static func delete_shape(doc: AssetDocument, seed_kind: int, seed_id: int) -> Di
 ## connected chains by shared vertex (so a multi-segment line is one entry). Each entry:
 ## {"kind": SelectionModel.Kind.FACE|EDGE, "seed_id": int, "edge_ids": Array[int]}. seed_id feeds
 ## straight into connected_component to reproduce Shape mode's click-select exactly. Backs the
-## Layers panel's expandable shape rows.
-##
-## A face or standalone chain whose FaceData/EdgeData carries a `group_id` (see GroupStore) is NOT
-## emitted as its own top-level entry -- instead, the first time any of that group's members is
-## encountered in z-order (faces are walked before edges, same order as the ungrouped case below),
-## one {"kind": SHAPE_KIND_GROUP, "seed_id": group_id, "member_shapes": Array[Dictionary]} entry is
-## emitted at that position, and every later member (FACE or EDGE chain) is nested into its
-## "member_shapes" instead of appearing again at the top level.
+## Layers panel's expandable shape rows. A "Group" is a sub-layer (see LayerStore.add_sub_layer,
+## CLAUDE.md "Groups are sub-layers") -- its members are just this same function's result called
+## recursively for that sub-layer's own id, nothing special here.
 static func layer_shapes(doc: AssetDocument, layer_id: int) -> Array[Dictionary]:
 	var shapes: Array[Dictionary] = []
 	var covered: Dictionary[int, bool] = {}
-	var group_shapes: Dictionary[int, Dictionary] = {}  # group_id -> its already-appended GROUP entry
 	for fid in doc.faces.ids_in_layer(layer_id):
 		var boundary := boundary_edge_ids(doc, fid)
 		for eid in boundary:
 			covered[eid] = true
-		var face_shape := {"kind": SelectionModel.Kind.FACE, "seed_id": fid, "edge_ids": boundary}
-		var f := doc.faces.get_face(fid)
-		var fgid := f.group_id if f != null else -1
-		if fgid == -1:
-			shapes.append(face_shape)
-		elif group_shapes.has(fgid):
-			(group_shapes[fgid]["member_shapes"] as Array).append(face_shape)
-		else:
-			var group_shape := {"kind": SHAPE_KIND_GROUP, "seed_id": fgid, "member_shapes": [face_shape]}
-			group_shapes[fgid] = group_shape
-			shapes.append(group_shape)
+		shapes.append({"kind": SelectionModel.Kind.FACE, "seed_id": fid, "edge_ids": boundary})
 	var standalone: Array[int] = []
 	for eid in doc.edges.ids_in_layer(layer_id):
 		if not covered.has(eid):
@@ -1280,17 +1257,7 @@ static func layer_shapes(doc: AssetDocument, layer_id: int) -> Array[Dictionary]
 		if visited.has(eid):
 			continue
 		var chain := _standalone_chain(doc, standalone, eid, visited)
-		var chain_shape := {"kind": SelectionModel.Kind.EDGE, "seed_id": chain[0], "edge_ids": chain}
-		var seed_edge := doc.edges.get_edge(chain[0])
-		var gid := seed_edge.group_id if seed_edge != null else -1
-		if gid == -1:
-			shapes.append(chain_shape)
-		elif group_shapes.has(gid):
-			(group_shapes[gid]["member_shapes"] as Array).append(chain_shape)
-		else:
-			var group_shape := {"kind": SHAPE_KIND_GROUP, "seed_id": gid, "member_shapes": [chain_shape]}
-			group_shapes[gid] = group_shape
-			shapes.append(group_shape)
+		shapes.append({"kind": SelectionModel.Kind.EDGE, "seed_id": chain[0], "edge_ids": chain})
 	return shapes
 
 
@@ -1422,9 +1389,8 @@ static func set_shape_name(doc: AssetDocument, kind: int, seed_id: int, new_name
 
 ## Moves a Layers-panel shape row (see shape_component) to a different layer -- the drag-a-shape-row-
 ## onto-a-different-layer-row counterpart to move_selection_to_layer, scoped to one shape unit instead
-## of the raw canvas selection. Clears group_id on every moved entity first: a Group's own layer_id is
-## fixed at creation and add_to_group refuses a member on a different layer (see its own doc comment),
-## so a cross-layer move can't leave a shape grouped. No-op (false) if seed_id doesn't resolve to a
+## of the raw canvas selection; also how create_group/ungroup reassign members onto/off of a "Group"
+## sub-layer (see CLAUDE.md "Groups are sub-layers"). No-op (false) if seed_id doesn't resolve to a
 ## shape or it's already on target_layer.
 static func move_shape_to_layer(doc: AssetDocument, kind: int, seed_id: int, target_layer: int) -> bool:
 	if kind == SelectionModel.Kind.FACE:
@@ -1441,10 +1407,8 @@ static func move_shape_to_layer(doc: AssetDocument, kind: int, seed_id: int, tar
 	if face_ids.is_empty() and edge_ids.is_empty():
 		return false
 	for fid in face_ids:
-		doc.faces.set_group_id(int(fid), -1)
 		doc.faces.set_layer(int(fid), target_layer)
 	for eid in edge_ids:
-		doc.edges.set_group_id(int(eid), -1)
 		doc.edges.set_layer(int(eid), target_layer)
 	return true
 
@@ -1466,17 +1430,17 @@ static func _shape_edge_ids(doc: AssetDocument, seed_id: int) -> Array[int]:
 
 
 ## Groups `member_seeds` (each {"kind": SelectionModel.Kind.FACE|EDGE, "seed_id": int}, per
-## layer_shapes) into one new Group on `layer_id` -- a member may be a shape (FACE) or a standalone
-## line (EDGE), freely mixed. Refuses (-1, no-op) if fewer than 2 members, a FACE member doesn't
-## exist or lives on a different layer, or an EDGE member isn't a standalone line or lives on a
-## different layer -- a Group is layer-scoped, same as a shape. A FACE member's own group_id is the
-## sole membership marker; its boundary edges are never stamped (they've never been separate panel
-## rows). Returns the new group id.
+## layer_shapes) into one new sub-layer of `layer_id` -- a member may be a shape (FACE) or a
+## standalone line (EDGE), freely mixed. A "Group" is just a sub-layer whose shapes happen to be
+## the selected members (see CLAUDE.md "Groups are sub-layers") -- it inherits opacity/color-tag/
+## delete/rename/reorder/merge-down for free, since those already exist for any layer. Refuses (-1,
+## no-op) if fewer than 2 members, a FACE member doesn't exist or lives on a different layer, an
+## EDGE member isn't a standalone line or lives on a different layer, or `layer_id` is already
+## itself a sub-layer (one level of nesting only, same cap `add_sub_layer` already enforces).
+## Returns the new sub-layer id.
 static func create_group(doc: AssetDocument, layer_id: int, member_seeds: Array[Dictionary], name: String) -> int:
 	if member_seeds.size() < 2:
 		return -1
-	var face_ids: Array[int] = []
-	var chains: Array = []
 	for seed in member_seeds:
 		var kind := int(seed["kind"])
 		var seed_id := int(seed["seed_id"])
@@ -1484,193 +1448,30 @@ static func create_group(doc: AssetDocument, layer_id: int, member_seeds: Array[
 			var f := doc.faces.get_face(seed_id)
 			if f == null or f.layer != layer_id:
 				return -1
-			face_ids.append(seed_id)
 		else:
 			var e := doc.edges.get_edge(seed_id)
 			if e == null or e.layer != layer_id or not is_standalone_edge(doc, seed_id):
 				return -1
-			chains.append(standalone_chain_containing(doc, seed_id))
-	var gid := doc.groups.add(name, layer_id)
-	for fid in face_ids:
-		doc.faces.set_group_id(fid, gid)
-	for chain in chains:
-		for eid in chain:
-			doc.edges.set_group_id(eid, gid)
-	return gid
-
-
-## Ungroups `group_id` -- every member face/edge's group_id resets to -1 (the shapes themselves are
-## left untouched, same as any other Layers-panel "shape" row), and the GroupData is removed.
-static func ungroup(doc: AssetDocument, group_id: int) -> void:
-	for fid in doc.faces.ids():
-		var f := doc.faces.get_face(fid)
-		if f.group_id == group_id:
-			doc.faces.set_group_id(fid, -1)
-	for eid in doc.edges.ids():
-		var e := doc.edges.get_edge(eid)
-		if e.group_id == group_id:
-			doc.edges.set_group_id(eid, -1)
-	doc.groups.remove(group_id)
-
-
-static func set_group_name(doc: AssetDocument, group_id: int, new_name: String) -> void:
-	doc.groups.rename(group_id, new_name)
-
-
-## Cascades hidden to every member -- a FACE member reuses set_shape_hidden's own face+boundary
-## cascade (so a grouped fill never goes invisible while its outline stays), an EDGE member is
-## hidden directly, same shape as set_shape_hidden's EDGE-kind branch.
-static func set_group_hidden(doc: AssetDocument, group_id: int, hidden: bool) -> void:
-	for fid in doc.faces.ids():
-		var f := doc.faces.get_face(fid)
-		if f.group_id == group_id:
-			set_shape_hidden(doc, SelectionModel.Kind.FACE, fid, hidden)
-	for eid in doc.edges.ids():
-		var e := doc.edges.get_edge(eid)
-		if e.group_id == group_id:
-			doc.edges.set_hidden(eid, hidden)
-
-
-## True if every member (FACE or EDGE) of `group_id` is hidden (false for an empty/nonexistent
-## group) -- the Layers panel's Group row eye-icon state is derived from this, not separately
-## stored. A FACE member's own `hidden` is a reliable proxy since set_group_hidden keeps its
-## boundary edges in sync.
-static func is_group_hidden(doc: AssetDocument, group_id: int) -> bool:
-	var any := false
-	for fid in doc.faces.ids():
-		var f := doc.faces.get_face(fid)
-		if f.group_id == group_id:
-			any = true
-			if not f.hidden:
-				return false
-	for eid in doc.edges.ids():
-		var e := doc.edges.get_edge(eid)
-		if e.group_id == group_id:
-			any = true
-			if not e.hidden:
-				return false
-	return any
-
-
-## Duplicates every member of `group_id` (FACE and/or EDGE, same shape create_group accepts) as one
-## new Group on the same layer, offset by (1,1) cells for visual distinctness -- the same offset
-## ClipboardOps.PASTE_OFFSET uses for a single-shape duplicate (kept as a local literal here rather
-## than a cross-reference to ClipboardOps, which topology_ops.gd otherwise has no dependency on).
-## Shared vertices between members are cloned once and reused (`_dup_vertex`'s map), same as
-## `duplicate_layer`, so relative topology survives the copy. Returns the new group id, or -1 if
-## `group_id` doesn't exist. See "Directional duplicate naming" (CLAUDE.md): if the source group's
-## name carries a lone left/right cue, the copy is named with the opposite term (instead of
-## "<name> copy") and its whole duplicated geometry is flipped horizontally in place, about its own
-## (already-offset) bounding-box center.
-static func duplicate_group(doc: AssetDocument, group_id: int) -> int:
-	var g := doc.groups.get_group(group_id)
-	if g == null:
+	var sub_id := doc.layers.add_sub_layer(layer_id, name)
+	if sub_id == -1:
 		return -1
-	var layer_id := g.layer_id
-	var offset := Vector2i(1, 1)
-	var vmap: Dictionary[int, int] = {}
-	var member_seeds: Array[Dictionary] = []
-	var boundary_dup: Dictionary[int, int] = {}
-	var new_face_ids: Array[int] = []
-	var new_edge_ids: Array[int] = []
-	for fid in doc.faces.ids_in_layer(layer_id):
-		var f := doc.faces.get_face(fid)
-		if f.group_id != group_id:
-			continue
-		# Snapshot the ORIGINAL face's boundary edges before cloning its loop -- a face's stroke/curve
-		# lives entirely on separate edge entities (found by walking consecutive loop vertices, see
-		# boundary_edge_ids), never on the face itself, so without this the duplicated shape's fill
-		# copies but its outline/curve is silently left behind.
-		var boundary := boundary_edge_ids(doc, fid)
-		var new_loop := PackedInt32Array()
-		for v in f.loop:
-			new_loop.append(_dup_vertex(doc, vmap, int(v), offset))
-		var nfid := doc.faces.add(new_loop, layer_id, f.fill)
-		if f.gradient != null:
-			# p0/p1 are absolute world positions -- must travel with the same offset the duplicated
-			# vertices just got (see the matching fix in ClipboardOps.paste_selection), or the copy's
-			# axis is left pointing at wherever the original member's gradient was.
-			var fg := f.gradient.clone()
-			fg.p0 += Vector2(offset)
-			fg.p1 += Vector2(offset)
-			doc.faces.set_gradient(nfid, fg)
-		elif f.pattern_recipe != -1:
-			doc.faces.set_pattern(nfid, f.pattern_recipe, f.fill)
-		for eid in boundary:
-			if boundary_dup.has(eid):
-				continue
-			var e := doc.edges.get_edge(eid)
-			var na := _dup_vertex(doc, vmap, e.a, offset)
-			var nb := _dup_vertex(doc, vmap, e.b, offset)
-			var neid := doc.edges.add(na, nb, layer_id, e.stroke, e.width, e.roughness, e.bowing,
-				e.sketch_passes, e.dash_length, e.dash_gap, e.cap, e.join, e.line_count, e.line_gap)
-			var ne := doc.edges.get_edge(neid)
-			ne.curve = e.curve
-			ne.cp1 = e.cp1
-			ne.cp2 = e.cp2
-			ne.extra_cp1 = e.extra_cp1.duplicate()
-			ne.extra_cp2 = e.extra_cp2.duplicate()
-			boundary_dup[eid] = neid
-			new_edge_ids.append(neid)
-		new_face_ids.append(nfid)
-		member_seeds.append({"kind": SelectionModel.Kind.FACE, "seed_id": nfid})
-	var visited: Dictionary[int, bool] = {}
-	for eid in doc.edges.ids_in_layer(layer_id):
-		if visited.has(eid):
-			continue
-		var e0 := doc.edges.get_edge(eid)
-		if e0.group_id != group_id:
-			continue
-		var new_seed := -1
-		for ceid in standalone_chain_containing(doc, eid):
-			visited[ceid] = true
-			var e := doc.edges.get_edge(ceid)
-			var na := _dup_vertex(doc, vmap, e.a, offset)
-			var nb := _dup_vertex(doc, vmap, e.b, offset)
-			var neid := doc.edges.add(na, nb, layer_id, e.stroke, e.width, e.roughness, e.bowing,
-				e.sketch_passes, e.dash_length, e.dash_gap, e.cap, e.join, e.line_count, e.line_gap)
-			var ne := doc.edges.get_edge(neid)
-			ne.curve = e.curve
-			ne.cp1 = e.cp1
-			ne.cp2 = e.cp2
-			ne.extra_cp1 = e.extra_cp1.duplicate()
-			ne.extra_cp2 = e.extra_cp2.duplicate()
-			new_edge_ids.append(neid)
-			if new_seed == -1:
-				new_seed = neid
-		member_seeds.append({"kind": SelectionModel.Kind.EDGE, "seed_id": new_seed})
-	if member_seeds.size() < 2:
-		return -1
-	var swapped_name := opposite_directional_name(g.name)
-	var new_name := swapped_name if swapped_name != "" else g.name + " copy"
-	if swapped_name != "":
-		flip_shape(doc, {"vertices": vmap.values(), "edges": new_edge_ids, "faces": new_face_ids}, FlipDir.HORIZONTAL)
-	return create_group(doc, layer_id, member_seeds, new_name)
+	for seed in member_seeds:
+		move_shape_to_layer(doc, int(seed["kind"]), int(seed["seed_id"]), sub_id)
+	return sub_id
 
 
-## Adds one shape (FACE or EDGE) to an already-existing Group -- the drag-and-drop counterpart to
-## `create_group` (which always mints a brand-new Group). If the shape already belongs to a
-## DIFFERENT group, it's moved (the old group is left as-is, even if that drops it under 2 members --
-## the same tolerated degenerate state deleting a member individually can already leave behind).
-## No-op (returns false) if `group_id` doesn't exist, the shape doesn't exist or lives on a
-## different layer, an EDGE shape isn't a standalone line, or it's already exactly this group's
-## member. Returns true on success.
-static func add_to_group(doc: AssetDocument, group_id: int, kind: int, seed_id: int) -> bool:
-	var g := doc.groups.get_group(group_id)
-	if g == null:
-		return false
-	if kind == SelectionModel.Kind.FACE:
-		var f := doc.faces.get_face(seed_id)
-		if f == null or f.layer != g.layer_id or f.group_id == group_id:
-			return false
-		doc.faces.set_group_id(seed_id, group_id)
-	else:
-		var e := doc.edges.get_edge(seed_id)
-		if e == null or e.layer != g.layer_id or e.group_id == group_id or not is_standalone_edge(doc, seed_id):
-			return false
-		for eid in standalone_chain_containing(doc, seed_id):
-			doc.edges.set_group_id(eid, group_id)
-	return true
+## Ungroups `sub_layer_id` -- every shape currently on it moves back to its parent layer (the shapes
+## themselves are left untouched, same as any other Layers-panel "shape" row), then the now-empty
+## sub-layer is deleted. No-op if `sub_layer_id` isn't actually a sub-layer.
+static func ungroup(doc: AssetDocument, sub_layer_id: int) -> void:
+	if not doc.layers.is_sub_layer(sub_layer_id):
+		return
+	var parent_id := doc.layers.get_layer(sub_layer_id).parent_id
+	for fid in doc.faces.ids_in_layer(sub_layer_id):
+		doc.faces.set_layer(fid, parent_id)
+	for eid in doc.edges.ids_in_layer(sub_layer_id):
+		doc.edges.set_layer(eid, parent_id)
+	delete_layer(doc, sub_layer_id)
 
 
 ## Drag-and-drop reorder of a Layers panel shape row, dropped before/after `target_seed_id` within

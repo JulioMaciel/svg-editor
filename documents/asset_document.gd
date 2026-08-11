@@ -7,7 +7,15 @@ extends RefCounted
 
 signal changed
 
-const FORMAT_VERSION := 37  # 37: EdgeData gained `extra_cp1`/`extra_cp2` -- optional extra "force"
+const FORMAT_VERSION := 38  # 38: Groups (GroupData/GroupStore, FaceData/EdgeData.group_id) were
+# retired outright -- a "Group" is now literally a sub-layer (LayerData.parent_id, see CLAUDE.md
+# "Groups are sub-layers"): multi-select "Group" creates a sub-layer and reassigns the selected
+# shapes onto it, so it inherits opacity/color-tag/delete-cascade/rename/reorder/merge-down/full
+# drag for free instead of the old Group's narrower id/name/layer_id/locked-only fields. Unlike
+# most removals here, this one had real production data (this project's own library.svgartdb), so
+# `from_json` actively migrates a legacy "groups" block + any face/edge "group_id" into a real
+# sub-layer per group rather than silently dropping the keys -- see the migration block below.
+# 37: EdgeData gained `extra_cp1`/`extra_cp2` -- optional extra "force"
 # handles blended (arithmetic mean) with the existing cp1/cp2 slot, see CLAUDE.md "Multi-handle
 # curved edges". An old file has neither key on any edge, falling back to no extras/today's exact
 # single-handle behavior, no migration needed. 36: LayerData gained `parent_id` -- sub-layers (Layers panel, one level
@@ -84,7 +92,6 @@ var vertices := VertexStore.new()
 var edges := EdgeStore.new()
 var faces := FaceStore.new()
 var layers := LayerStore.new()
-var groups := GroupStore.new()
 var reference := ReferenceImage.new()
 
 
@@ -108,7 +115,6 @@ func to_json() -> Dictionary:
 		"edges": edges.to_json(),
 		"faces": faces.to_json(),
 		"layers": layers.to_json(),
-		"groups": groups.to_json(),
 		"reference": reference.to_json(),
 	}
 
@@ -138,9 +144,43 @@ func from_json(d: Dictionary) -> void:
 	layers.from_json(lj)
 	if layers.count() == 0:
 		layers.add()
-	groups.from_json(src.get("groups", {}))
+	_migrate_legacy_groups(src.get("groups", {}), fj, ej)
 	reference = ReferenceImage.new()
 	reference.from_json(src.get("reference", {}))
+
+
+## v37-and-earlier files may carry a "groups" block (the since-retired GroupData/GroupStore, see
+## FORMAT_VERSION 38) plus a "group_id" key on some face/edge entries in `fj`/`ej` (the raw JSON
+## dicts `from_json` already parsed `faces`/`edges` from -- read here directly rather than off the
+## now-fieldless FaceData/EdgeData, since those no longer carry group_id at all). Reconstructs each
+## legacy group as a real sub-layer of its `layer_id` (name + locked carried over) and reassigns
+## every member face/edge onto it -- a genuine reconstruction, not a dropped/ignored key, since this
+## project's own library.svgartdb has real Group data that would otherwise silently ungroup.
+func _migrate_legacy_groups(groups_json: Dictionary, fj: Dictionary, ej: Dictionary) -> void:
+	var group_items: Dictionary = groups_json.get("items", {})
+	if group_items.is_empty():
+		return
+	var group_to_sublayer: Dictionary = {}
+	for gkey in group_items:
+		var g: Dictionary = group_items[gkey]
+		var parent_layer := int(g.get("layer_id", 0))
+		if not layers.has(parent_layer):
+			continue
+		var new_id := layers.add_sub_layer(parent_layer, String(g.get("name", "")))
+		if new_id == -1:
+			continue
+		layers.set_locked(new_id, bool(g.get("locked", false)))
+		group_to_sublayer[int(gkey)] = new_id
+	var f_items: Dictionary = fj.get("items", {})
+	for fkey in f_items:
+		var fd: Dictionary = f_items[fkey]
+		if fd.has("group_id") and group_to_sublayer.has(int(fd["group_id"])):
+			faces.set_layer(int(fkey), int(group_to_sublayer[int(fd["group_id"])]))
+	var e_items: Dictionary = ej.get("items", {})
+	for ekey in e_items:
+		var ed: Dictionary = e_items[ekey]
+		if ed.has("group_id") and group_to_sublayer.has(int(ed["group_id"])):
+			edges.set_layer(int(ekey), int(group_to_sublayer[int(ed["group_id"])]))
 
 
 ## Deep snapshot for undo/redo (reuses the JSON form — simplest correct path for small assets).
