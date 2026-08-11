@@ -408,6 +408,7 @@ func _build_ui() -> void:
 	_canvas.cursor_moved.connect(_on_cursor_moved)
 	_canvas.view_changed.connect(_on_view_changed)
 	_canvas.middle_clicked.connect(_on_canvas_middle_clicked)
+	_canvas.pointer_pressed.connect(_on_canvas_pointer_pressed_no_tool)
 	_canvas.secondary_pressed.connect(_on_canvas_arrange_menu)
 	_canvas.grid_scale_requested.connect(_on_grid_scale_requested)
 	_canvas.decimal_grid_requested.connect(_on_decimal_grid_requested)
@@ -1750,6 +1751,20 @@ func _paint_key(allow_double: bool) -> void:
 ## unambiguously occupies that point, it's the obvious target regardless of what's selected in the
 ## Layers panel. Nothing under the cursor is a no-op now — the picker is already always visible in
 ## the Paint column, so there's nothing left to open (was `ColorBar.open_color_picker()` before).
+## Left-click empty canvas while NO tool is active (the app's default boot state, see Standing
+## decisions "No tool active is a real, first-class state") -- ToolController._on_pressed no-ops
+## entirely in that state (`_active` is null), so a plain click there never reached EditTool's own
+## empty-click deselect (ctx.deselected_empty_click) at all. This is a second, independent listener
+## on the same `pointer_pressed` signal, scoped to exactly the case EditTool can't handle (a real
+## tool being active means EditTool is already covering this click, so bail immediately).
+func _on_canvas_pointer_pressed_no_tool(_cell: Vector2i, additive: bool) -> void:
+	if _tools.active_id() != -1 or additive:
+		return
+	if _canvas.pick_at_cursor()["kind"] == Picker.NONE:
+		_selection.clear()
+		_layers.clear_selection()
+
+
 func _on_canvas_middle_clicked(at: Vector2) -> void:
 	var hit := _canvas.pick_at_cursor()
 	if hit["kind"] == Picker.NONE:
