@@ -133,6 +133,8 @@ static func paste_selection(dest_doc: AssetDocument, blob: Dictionary, target_la
 		ne.curve = e.curve
 		ne.cp1 = e.cp1
 		ne.cp2 = e.cp2
+		ne.extra_cp1 = e.extra_cp1.duplicate()
+		ne.extra_cp2 = e.extra_cp2.duplicate()
 		new_edges.append(neid)
 	var new_faces: Array[int] = []
 	for item: Dictionary in blob.get("faces", []):

@@ -1318,6 +1318,28 @@ func test_duplicate_layer_clones_vertices_independently() -> void:
 	assert_ne(doc.vertices.get_pos(int(new_loop[0])), doc.vertices.get_pos(int(orig_loop[0])))
 
 
+func test_duplicate_layer_clones_curve_fields() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 0))
+	var eid := doc.edges.add(v1, v2, layer, Color.BLACK, 0.1)
+	var e := doc.edges.get_edge(eid)
+	e.curve = EdgeData.CurveKind.CUBIC
+	e.cp1 = Vector2(1, 2)
+	e.cp2 = Vector2(3, 4)
+	e.extra_cp1 = [Vector2(5, 6)]
+	e.extra_cp2 = [Vector2(7, 8)]
+	var new_id := TopologyOps.duplicate_layer(doc, layer)
+	var new_eid := doc.edges.ids_in_layer(new_id)[0]
+	var ne := doc.edges.get_edge(new_eid)
+	assert_eq(ne.curve, EdgeData.CurveKind.CUBIC)
+	assert_eq(ne.cp1, Vector2(1, 2))
+	assert_eq(ne.cp2, Vector2(3, 4))
+	assert_eq(ne.extra_cp1, [Vector2(5, 6)])
+	assert_eq(ne.extra_cp2, [Vector2(7, 8)])
+
+
 func test_duplicate_layer_deep_copies_gradient() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
@@ -2261,6 +2283,33 @@ func test_duplicate_group_copies_edge_only_members_offset_by_one() -> void:
 				matched = true
 		assert_true(matched)
 	assert_eq(new_chain_count, 2)
+
+
+func test_duplicate_group_clones_curve_fields() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(2, 0)], layer, Color.BLACK, 1)
+	TopologyOps.add_open_polyline(doc, [Vector2i(10, 10), Vector2i(12, 10)], layer, Color.BLACK, 1)
+	var shapes := TopologyOps.layer_shapes(doc, layer)
+	var seed_eid: int = shapes[0]["seed_id"]
+	var e := doc.edges.get_edge(seed_eid)
+	e.curve = EdgeData.CurveKind.QUAD
+	e.cp1 = Vector2(1, 2)
+	e.extra_cp1 = [Vector2(3, 4)]
+	var member_seeds: Array[Dictionary] = [
+		{"kind": SelectionModel.Kind.EDGE, "seed_id": shapes[0]["seed_id"]},
+		{"kind": SelectionModel.Kind.EDGE, "seed_id": shapes[1]["seed_id"]},
+	]
+	var gid := TopologyOps.create_group(doc, layer, member_seeds, "Fence")
+	var new_gid := TopologyOps.duplicate_group(doc, gid)
+	var found := false
+	for eid in doc.edges.ids():
+		var ne := doc.edges.get_edge(eid)
+		if ne.group_id == new_gid and ne.curve == EdgeData.CurveKind.QUAD:
+			found = true
+			assert_eq(ne.cp1, Vector2(1, 2))
+			assert_eq(ne.extra_cp1, [Vector2(3, 4)])
+	assert_true(found)
 
 
 func test_duplicate_group_copies_face_and_edge_members() -> void:

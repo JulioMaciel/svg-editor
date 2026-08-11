@@ -198,6 +198,8 @@ static func duplicate_layer(doc: AssetDocument, layer_id: int) -> int:
 		ne.curve = e.curve
 		ne.cp1 = e.cp1
 		ne.cp2 = e.cp2
+		ne.extra_cp1 = e.extra_cp1.duplicate()
+		ne.extra_cp2 = e.extra_cp2.duplicate()
 	for fid in doc.faces.ids_in_layer(layer_id):
 		var f := doc.faces.get_face(fid)
 		var new_loop := PackedInt32Array()
@@ -1538,6 +1540,8 @@ static func duplicate_group(doc: AssetDocument, group_id: int) -> int:
 			ne.curve = e.curve
 			ne.cp1 = e.cp1
 			ne.cp2 = e.cp2
+			ne.extra_cp1 = e.extra_cp1.duplicate()
+			ne.extra_cp2 = e.extra_cp2.duplicate()
 			if new_seed == -1:
 				new_seed = neid
 		member_seeds.append({"kind": SelectionModel.Kind.EDGE, "seed_id": new_seed})

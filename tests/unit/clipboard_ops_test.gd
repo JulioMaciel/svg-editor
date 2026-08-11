@@ -38,6 +38,7 @@ func test_paste_selection_preserves_edge_curve_and_style_fields() -> void:
 	var e := doc.edges.get_edge(eid)
 	e.curve = EdgeData.CurveKind.QUAD
 	e.cp1 = Vector2(0.5, -1.0)
+	e.extra_cp1 = [Vector2(2.0, 3.0)]
 	e.dash_length = 4.0
 	e.dash_gap = 2.0
 	var sel := SelectionModel.new()
@@ -49,6 +50,7 @@ func test_paste_selection_preserves_edge_curve_and_style_fields() -> void:
 
 	assert_eq(ne.curve, EdgeData.CurveKind.QUAD)
 	assert_eq(ne.cp1, Vector2(0.5, -1.0))
+	assert_eq(ne.extra_cp1, [Vector2(2.0, 3.0)])
 	assert_eq(ne.dash_length, 4.0)
 	assert_eq(ne.dash_gap, 2.0)
 	assert_eq(ne.width, 3)
