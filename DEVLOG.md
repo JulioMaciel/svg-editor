@@ -5,6 +5,24 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-11 (3) — Fix: whole-shape drag left a gradient face's axis behind
+
+Bug report: moving a gradient-filled shape didn't move its gradient axis handles with it —
+`FaceGradient.p0`/`p1` are absolute grid-space points (see `.claude/docs/GRADIENTS.md`), and
+`EditTool.on_dragged` only ever translated `_move_vertices`, never a face's gradient. Every OTHER
+whole-shape op (`mirror_shape`, `flip_shape`, `duplicate_layer`, `ClipboardOps.paste_selection`)
+already transformed `gradient.p0`/`p1` in lockstep — only a plain drag was missing it.
+
+Fix: `EditTool._begin_move_from_selection` now also snapshots `p0`/`p1` (into `_orig_gradient`) for
+any face whose ENTIRE loop is inside the vertex set being dragged — i.e. only a true whole-shape
+translation, never a partial reshape (dragging just one corner still leaves the axis alone,
+Illustrator-like, unchanged). `on_dragged` re-applies the same delta to the snapshot every frame,
+same idiom `_orig_pos` already used. Updated `FaceGradient`'s and `GRADIENTS.md`'s header comments,
+which had explicitly documented the old "axis handle drag is the only thing that moves p0/p1" as
+deliberate — narrowed to reshaping only, now that whole-shape translation is a documented exception.
+
+---
+
 ## 2026-08-11 (2) — Directional duplicate naming (Left/Right/L/R-aware Duplicate) + two real duplicate bugs found chasing it
 
 Started from a user bug report: "duplicating layers are not duplicating the shapes curves." Session

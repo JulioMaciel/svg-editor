@@ -23,6 +23,10 @@ var _press_world := Vector2.ZERO  # fractional cursor pos at press time -- only 
 var _change_open := false
 var _move_vertices: Array[int] = []
 var _orig_pos: Dictionary[int, Vector2] = {}
+var _orig_gradient: Dictionary[int, Dictionary] = {}  # face id -> {p0, p1} for faces fully inside
+# _move_vertices (a whole-shape drag), so a gradient face's axis rides along with the shape instead
+# of staying pinned at its old world position -- see CLAUDE.md "Gradient fills" / FaceGradient's own
+# header comment: p0/p1 are ABSOLUTE positions, unlike a vertex-relative curve cp1/cp2 offset.
 var _align_candidates: Array[int] = []
 var _align_own_shape: Dictionary[int, bool] = {}  # vertex ids TopologyOps.connected_component floods
 # to from any dragged vertex -- "same shape as what's being dragged" for the guide-color split
@@ -140,6 +144,7 @@ func on_pressed(cell: Vector2i, additive: bool) -> void:
 		ctx.selection.select_only(SelectionModel.Kind.VERTEX, v)
 		_move_vertices = [v]
 		_orig_pos = {v: ctx.doc.vertices.get_pos(v)}
+		_orig_gradient.clear()
 		_state = MOVE
 		_gather_align_candidates()
 		ctx.emit_live_change()
@@ -163,6 +168,12 @@ func on_dragged(cell: Vector2i) -> void:
 			_change_open = true
 		for vid in _move_vertices:
 			ctx.doc.vertices.set_pos(vid, _orig_pos[vid] + delta)
+		for fid in _orig_gradient:
+			var f := ctx.doc.faces.get_face(int(fid))
+			if f != null and f.gradient != null:
+				var orig: Dictionary = _orig_gradient[fid]
+				f.gradient.p0 = orig["p0"] + delta
+				f.gradient.p1 = orig["p1"] + delta
 		ctx.emit_live_change()
 	elif _state == BOX:
 		ctx.canvas.set_select_box(_press_cell, cell)
@@ -571,6 +582,18 @@ func _begin_move_from_selection() -> void:
 		var id := int(vid)
 		_move_vertices.append(id)
 		_orig_pos[id] = ctx.doc.vertices.get_pos(id)
+	_orig_gradient.clear()
+	for fid in ctx.doc.faces.ids():
+		var f := ctx.doc.faces.get_face(fid)
+		if f.gradient == null:
+			continue
+		var fully_dragged := true
+		for v in f.loop:
+			if not vset.has(int(v)):
+				fully_dragged = false
+				break
+		if fully_dragged:
+			_orig_gradient[fid] = {"p0": f.gradient.p0, "p1": f.gradient.p1}
 	_state = MOVE if not _move_vertices.is_empty() else IDLE
 	if _state == MOVE:
 		_gather_align_candidates()

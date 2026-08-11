@@ -4,8 +4,10 @@ extends RefCounted
 ## linear axis, or a center + edge point defining a radial center+radius). Points are absolute
 ## fractional grid-cell coordinates — unlike EdgeData's cp1/cp2 (vertex-relative offsets), a fill
 ## gradient has no natural anchor vertex, so it behaves like ReferenceImage.rect: a guide placed
-## on top of the shape, not vertex-relative art geometry. Dragging the face's vertices does not
-## re-fit the axis (Illustrator-like).
+## on top of the shape, not vertex-relative art geometry. Reshaping the face (EditTool dragging a
+## SUBSET of its vertices) does not re-fit the axis (Illustrator-like) — but EditTool translating
+## the WHOLE shape (every loop vertex dragged at once, same as mirror_shape/flip_shape/duplicate/
+## paste already did) carries p0/p1 along by the same delta, so the axis doesn't get left behind.
 
 enum Kind { LINEAR, RADIAL }
 

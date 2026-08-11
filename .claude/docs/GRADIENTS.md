@@ -60,12 +60,20 @@ the `GradientPanel`'s type dropdown instead of by which of two toolbar buttons w
 buttons merged into one, see below), so the panel's dropdown doubles as "what the next brand-new
 gradient paint starts as." `p0`/`p1` are **absolute** fractional grid-space points (like
 `ReferenceImage.rect` — "a guide, not art geometry"), not vertex-relative offsets like
-`EdgeData.cp1`/`cp2`: a fill gradient's axis has no natural anchor vertex, so dragging the face's
-vertices does not re-fit it (Illustrator-like); switching kind via the panel's dropdown likewise
-does not re-fit `p0`/`p1` to the new kind's usual bbox-centered default — `GradientEditSession`
-only ever touches `kind`/`stops`, never axis geometry, so a Linear→Radial switch just reinterprets
-the existing two points as center/edge-point in place (deliberate, not a bug — the axis handle drag
-is the only thing that ever moves `p0`/`p1`). Rendered via a native `Gradient`/`GradientTexture2D`
+`EdgeData.cp1`/`cp2`: a fill gradient's axis has no natural anchor vertex, so *reshaping* the face
+(`EditTool` dragging a subset of its vertices) does not re-fit it (Illustrator-like); switching kind
+via the panel's dropdown likewise does not re-fit `p0`/`p1` to the new kind's usual bbox-centered
+default — `GradientEditSession` only ever touches `kind`/`stops`, never axis geometry, so a
+Linear→Radial switch just reinterprets the existing two points as center/edge-point in place
+(deliberate, not a bug). **Whole-shape translation is a separate case, and DOES carry the axis
+along (2026-08-11, fixing a real bug)**: `EditTool._begin_move_from_selection` snapshots `p0`/`p1`
+for any face whose entire loop is in the drag set (`_orig_gradient`), and `on_dragged` re-adds the
+same delta every other dragged vertex gets — matching `mirror_shape`/`flip_shape`/`duplicate_layer`/
+`ClipboardOps.paste_selection`, which already transformed the axis in lockstep for their own
+whole-shape operations (a gradient face duplicated or mirrored already brought its axis with it;
+only a plain drag-the-whole-shape move had been left out). A *partial* drag (reshaping — e.g.
+Vertex mode moving just one corner) still leaves the axis exactly where it was, same as always — the
+axis handle drag is still the only thing that moves `p0`/`p1` on its own. Rendered via a native `Gradient`/`GradientTexture2D`
 (`GradientBaker`, cached by content hash) — no shader/SubViewport bake pipeline needed, unlike
 Texturized colors' procedural recipes (see `TEXTURES.md`), since `GradientTexture2D` builds its own
 N-stop image natively. `FaceGradient.uv_for`'s RADIAL branch preserves the full 2D offset direction

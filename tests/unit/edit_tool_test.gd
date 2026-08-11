@@ -39,6 +39,47 @@ func test_drag_vertex_moves_it() -> void:
 	assert_eq(doc.vertices.get_pos(v0), Vector2(10, 10))
 
 
+func test_dragging_whole_gradient_face_moves_its_axis_with_it() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	var sel: SelectionModel = s["sel"]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED, Color.BLACK, 2)
+	var f := doc.faces.get_face(fid)
+	f.gradient = FaceGradient.new()
+	f.gradient.p0 = Vector2(4, 8)
+	f.gradient.p1 = Vector2(12, 8)
+	edit.set_mode(EditTool.Mode.SHAPE)
+	sel.select_only(SelectionModel.Kind.FACE, fid)
+	var center := Vector2i(8, 8)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(center))
+	edit.on_pressed(center, false)
+	edit.on_dragged(Vector2i(10, 9))
+	edit.on_released(Vector2i(10, 9))
+	assert_eq(f.gradient.p0, Vector2(6, 9))
+	assert_eq(f.gradient.p1, Vector2(14, 9))
+
+
+func test_dragging_single_vertex_of_gradient_face_leaves_axis_in_place() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED, Color.BLACK, 2)
+	var f := doc.faces.get_face(fid)
+	f.gradient = FaceGradient.new()
+	f.gradient.p0 = Vector2(4, 8)
+	f.gradient.p1 = Vector2(12, 8)
+	var corner := Vector2i(4, 4)  # loop[0] of the square, not the whole shape
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(corner))
+	edit.on_pressed(corner, false)
+	edit.on_dragged(Vector2i(2, 2))
+	edit.on_released(Vector2i(2, 2))
+	assert_eq(f.gradient.p0, Vector2(4, 8))
+	assert_eq(f.gradient.p1, Vector2(12, 8))
+
+
 func test_edge_press_inserts_and_drags_one_undo() -> void:
 	var s := _setup()
 	var edit: EditTool = s["edit"]
