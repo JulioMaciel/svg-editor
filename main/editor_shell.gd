@@ -2721,7 +2721,7 @@ func _on_panel_selection_changed(shapes: Array) -> void:
 		_selection.add(SelectionModel.Kind.EDGE, int(e))
 	for f in own_faces:
 		_selection.add(SelectionModel.Kind.FACE, int(f))
-	_refresh_layers()
+	_deferred_refresh_layers()  # sync refresh here frees the just-pressed row mid-press, killing drag -- see _refresh_layers()'s own doc comment
 
 
 ## Auto-syncs the Decimal sub-grid toggle to whatever the Layers panel selection above just

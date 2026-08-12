@@ -5,6 +5,28 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-12 — Fix: Layers panel drag-to-move-shape-to-another-layer stopped working — reintroduced the freed-row-mid-press bug via a second call path
+
+Reported: "cannot drag and drop shapes to move to other layers as i used to." Session log showed
+repeated `[layers] shape row pressed ...` lines but never the `_get_drag_data`
+"started"/"refused" debug lines added for this exact prior bug — drag never even attempted.
+
+Root cause: `dd1b62b` (yesterday's "restore Layers panel -> canvas selection" fix) added a
+synchronous `_refresh_layers()` call at the end of `_on_panel_selection_changed`
+(`main/editor_shell.gd`), which fires on every shape-row press via `panel_selection_changed`.
+`_refresh_layers()` frees and recreates every `LayersPanel` row — exactly the hazard
+`_refresh_layers()`'s own doc comment (and the near-identical one on `LayersPanel._deferred_refresh`)
+warns about: freeing the just-pressed row before the engine's drag-threshold check ever fires kills
+`Viewport.gui.mouse_focus`, so `_get_drag_data` is silently never called. The existing deferred-safe
+wrapper (`_deferred_refresh_layers`, which polls `Input.is_mouse_button_pressed` before refreshing)
+already existed and is used by the sibling handler `_on_layer_shape_select` — `_on_panel_selection_changed`
+just called the sync version directly instead.
+
+Fix: swapped the trailing `_refresh_layers()` for `_deferred_refresh_layers()` in
+`_on_panel_selection_changed`. Parse check clean, full suite (1192) green, EXE rebuilt.
+
+---
+
 ## 2026-08-11 (9) — Fix: Shift+WASD fast-nudge never fired at all — nudge defaults never registered the Shift-modified combo
 
 Reported: "shift nudge to move shapes 8 times isn't working, doesn't move anything." Session log
