@@ -10,6 +10,7 @@ var _ctx: ToolContext
 var _faces: Dictionary[int, Color] = {}
 var _edges: Dictionary[int, Color] = {}
 var _active := false
+var _dirty := false  # true once preview() has actually run since the last begin() -- see commit()
 
 
 func _init(ctx: ToolContext) -> void:
@@ -34,6 +35,7 @@ func begin(faces: Array[int], edges: Array[int]) -> bool:
 		if e != null:
 			_edges[eid] = e.stroke
 	_active = not (_faces.is_empty() and _edges.is_empty())
+	_dirty = false
 	return _active
 
 
@@ -50,14 +52,21 @@ func seed_color() -> Color:
 func preview(c: Color) -> void:
 	if not _active:
 		return
+	_dirty = true
 	_apply(c)
 	_ctx.doc.emit_changed()  # canvas redraw only; no history, no dirty flag
 
 
+## No-ops (no restore, no history) if preview() never actually ran since begin() -- e.g. a caller
+## that re-syncs the session on every selection change (see editor_shell._resync_flat_recolor) must
+## not silently stamp the color bar's current color onto a shape the user merely selected/deselected
+## without ever touching the picker; nothing was mutated to begin with, so there's nothing to commit.
 func commit(c: Color) -> void:
 	if not _active:
 		return
 	_active = false
+	if not _dirty:
+		return
 	if _is_unchanged(c):
 		_restore()
 		_ctx.doc.emit_changed()

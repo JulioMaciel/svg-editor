@@ -71,6 +71,23 @@ func test_cancel_restores_original_no_history() -> void:
 	assert_false(rs.active())
 
 
+## Regression: a caller that re-syncs the session on every selection change (see
+## editor_shell._resync_flat_recolor) must not silently recolor a shape the user merely
+## selected/deselected without ever touching the picker -- commit() with no preceding preview()
+## is a no-op, not an implicit "apply the color bar's current color."
+func test_commit_without_preview_is_a_noop() -> void:
+	var s := _make()
+	var doc: AssetDocument = s["doc"]
+	var ctx: ToolContext = s["ctx"]
+	var rs: RecolorSession = s["rs"]
+	var fid := int(s["fid"])
+	rs.begin([fid] as Array[int], [] as Array[int])
+	rs.commit(Color.BLUE)  # never dragged the picker -- BLUE != the shape's actual RED fill
+	assert_eq(doc.faces.get_face(fid).fill, Color.RED)
+	assert_false(ctx.history.can_undo())
+	assert_false(rs.active())
+
+
 func test_commit_unchanged_skips_history() -> void:
 	var s := _make()
 	var ctx: ToolContext = s["ctx"]
