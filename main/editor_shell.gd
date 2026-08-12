@@ -1494,11 +1494,16 @@ func _apply_order_op(op: Callable) -> void:
 	_ctx.end_change()
 
 
+## Shift held = 8x step (8 cells, or 0.8 cell in decimal-grid mode) -- a fast-nudge modifier, same
+## spirit as EditTool's own Shift cardinal/45° drag-lock but orthogonal to it (nudge has no angle to
+## lock, only a distance to scale).
 func _nudge(dir: Vector2i) -> void:
 	var vset := _selected_vertex_set()
 	if vset.is_empty():
 		return
 	var delta := Vector2(dir)
+	if Input.is_key_pressed(KEY_SHIFT):
+		delta *= 8.0
 	if _ctx.decimal_grid:
 		delta *= 0.1
 	_ctx.begin_change()

@@ -5,6 +5,16 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-11 (4) — Fast-nudge: Shift+WASD moves 8 cells at a time
+
+`editor_shell._nudge` (WASD move) gained a Shift modifier — 8x the normal step (8 cells, or 0.8 cell
+under the decimal sub-grid). `Input.is_key_pressed(KEY_SHIFT)` checked directly in `_nudge`, same
+idiom `EditTool._drag_delta`'s own Shift cardinal/45°-lock already uses. No new `ShortcutActions`
+entry — reuses the existing NUDGE_LEFT/RIGHT/UP/DOWN bindings, Shift is a plain runtime modifier on
+top, not a separate rebindable action.
+
+---
+
 ## 2026-08-11 (3) — Fix: whole-shape drag left a gradient face's axis behind
 
 Bug report: moving a gradient-filled shape didn't move its gradient axis handles with it —
