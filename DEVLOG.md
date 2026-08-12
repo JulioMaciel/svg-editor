@@ -5,7 +5,36 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
-## 2026-08-11 (7) — Fix: the actual moving-shapes-breaks-curves bug — Shape mode's "keep selection intact" shortcut checked only the picked primitive, not the whole shape
+## 2026-08-11 (8) — Fix: the REAL moving-shapes-breaks-curves bug — Shift+D collided between fast-nudge and Make Shape from Selection
+
+(7) was a real fix but not the one the user hit — confirmed by checking the session log this time
+(should have been step one; see CLAUDE.md's own "read the log first" rule). The log showed no drag
+at all: `[layers] shape row pressed kind=2 seed=14` immediately followed by `[make-shape] f48 from 27
+vertices` — "Make Shape from Selection" firing on a 27-vertex selection, not a drag/nudge.
+
+Root cause: `d978781` ("Add fast-nudge: Shift+WASD moves 8x") added `Input.is_key_pressed(KEY_SHIFT)`
+inside `editor_shell._nudge`, assuming Shift+D would still dispatch to `NUDGE_RIGHT` (bound to plain
+`KEY_D`) with Shift read as a runtime modifier. But `SEL_MAKE_SHAPE`'s own default, set earlier the
+same day, is the EXACT combo `KEY_D | KEY_MASK_SHIFT` — and `_unhandled_key_input`/`ShortcutMap
+.resolve` dispatch on the full modified keycode with an exact match, so Shift+D always resolved to
+`SEL_MAKE_SHAPE` and could never reach `_nudge` at all — the fast-nudge Shift-check for the D key was
+dead code from the moment it was written. `TopologyOps.make_shape_from_vertices` angle-sorts the
+selected vertices around their centroid into a new face/loop — always a *simple* (non-self
+-intersecting) polygon by construction, but visually a spiky star when the vertices come from
+scattered/unrelated shapes (any selection spanning a whole layer or multiple rows, e.g. via (6)'s
+panel-selection mirroring) rather than one coherent boundary — exactly the screenshots.
+
+Fix: moved `SEL_MAKE_SHAPE`'s default back to `Ctrl+Shift+F` (confirmed unclaimed — it's what the
+binding was before that same-day move to Shift+D), freeing Shift+D for the fast-nudge path it was
+always meant to reach. Also added `test_defaults_have_no_cross_action_combo_collisions`
+(`shortcut_map_test.gd`) — iterates every action's compiled-in default combo and asserts no two
+actions share one; the existing `conflict()` check only guards an interactive REBIND, never the
+shipped defaults, which is exactly how this slipped in unnoticed. Full suite (1191) green, parse
+check clean. (7)'s fix stays — a real, independent bug, just not this one.
+
+---
+
+## 2026-08-11 (7) — Fix: Shape mode's "keep selection intact" shortcut checked only the picked primitive, not the whole shape
 
 (5)/(6) fixed a real bug in the Layers-panel selection path, but the user retested on a freshly
 relaunched build and the star-shaped curve corruption still happened — proving the panel path wasn't

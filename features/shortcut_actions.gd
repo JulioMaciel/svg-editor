@@ -98,7 +98,7 @@ static func defaults() -> Dictionary[StringName, PackedInt32Array]:
 	d[REF_PASTE] = PackedInt32Array([KEY_V | KEY_MASK_CTRL])
 	d[SEL_COPY] = PackedInt32Array([KEY_C | KEY_MASK_CTRL])
 	d[SEL_DUPLICATE] = PackedInt32Array([KEY_D | KEY_MASK_CTRL])
-	d[SEL_MAKE_SHAPE] = PackedInt32Array([KEY_D | KEY_MASK_SHIFT])
+	d[SEL_MAKE_SHAPE] = PackedInt32Array([KEY_F | KEY_MASK_CTRL | KEY_MASK_SHIFT])
 	d[SEL_MERGE_VERTICES] = PackedInt32Array()
 	d[TOOL_ADD_SQUARE] = PackedInt32Array([KEY_Q])
 	d[TOOL_ADD_TRIANGLE] = PackedInt32Array()

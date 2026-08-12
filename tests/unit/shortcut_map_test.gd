@@ -33,6 +33,24 @@ func test_defaults_present_for_every_action() -> void:
 			assert_not_empty(sm.combos_for(action), "no default combo for %s" % action)
 
 
+## Real bug (DEVLOG 2026-08-11 (8)): fast-nudge's Shift+WASD reused NUDGE_RIGHT's plain-D binding
+## with Shift checked only at runtime inside _nudge -- but SEL_MAKE_SHAPE's own default was already
+## Shift+D, an EXACT combo match that always wins dispatch (ShortcutMap.resolve is exact-combo,
+## first-registered-wins), so Shift+D silently never reached _nudge at all: it built a new face out
+## of whatever vertices happened to be selected instead of nudging them, corrupting geometry when
+## that selection wasn't a single coherent shape. Guards every action's compiled-in DEFAULT combo is
+## collision-free against every other action's -- the interactive rebind UI's own conflict() check
+## (test_conflict_detection above) only guards a user's rebind, never the shipped defaults.
+func test_defaults_have_no_cross_action_combo_collisions() -> void:
+	var seen: Dictionary[int, StringName] = {}
+	for action in ShortcutActions.defaults():
+		for combo in ShortcutActions.defaults()[action]:
+			var owner: StringName = seen.get(combo, &"")
+			assert_true(owner == &"" or owner == action,
+				"combo %d bound to both %s and %s" % [combo, owner, action])
+			seen[combo] = action
+
+
 func test_resolve_default_keys() -> void:
 	var sm := ShortcutMap.new()
 	assert_eq(sm.resolve(KEY_G), ShortcutActions.TOOL_PAINT)
