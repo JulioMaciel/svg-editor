@@ -1379,6 +1379,28 @@ func test_duplicate_layer_clones_curve_fields() -> void:
 	assert_eq(ne.extra_cp2, [Vector2(7, 8)])
 
 
+## Regression: duplicate_layer used to drop each cloned edge/face's own custom Layers-panel
+## shape-row name (falling back to the auto "Shape N"/"Line N" label on the copy).
+func test_duplicate_layer_copies_shape_names() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 0))
+	var eid := doc.edges.add(v1, v2, layer, Color.BLACK, 0.1)
+	doc.edges.get_edge(eid).name = "Custom Line"
+	var fid := doc.faces.add(PackedInt32Array([
+		doc.vertices.add(Vector2i(0, 4)),
+		doc.vertices.add(Vector2i(4, 4)),
+		doc.vertices.add(Vector2i(2, 8)),
+	]), layer, Color.RED)
+	doc.faces.get_face(fid).name = "Custom Shape"
+	var new_id := TopologyOps.duplicate_layer(doc, layer)
+	var new_eid := doc.edges.ids_in_layer(new_id)[0]
+	var new_fid := doc.faces.ids_in_layer(new_id)[0]
+	assert_eq(doc.edges.get_edge(new_eid).name, "Custom Line")
+	assert_eq(doc.faces.get_face(new_fid).name, "Custom Shape")
+
+
 ## Regression: a layer named with a lone directional cue gets the opposite term (not "<name> copy")
 ## and its whole duplicated geometry flipped horizontally in place. See CLAUDE.md "Directional
 ## duplicate naming". Uses the same known-good hexagon + expected-flip numbers as

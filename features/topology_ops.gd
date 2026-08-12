@@ -254,6 +254,7 @@ static func duplicate_layer(doc: AssetDocument, layer_id: int) -> int:
 		ne.cp2 = e.cp2
 		ne.extra_cp1 = e.extra_cp1.duplicate()
 		ne.extra_cp2 = e.extra_cp2.duplicate()
+		ne.name = e.name
 		new_edge_ids.append(neid)
 	for fid in doc.faces.ids_in_layer(layer_id):
 		var f := doc.faces.get_face(fid)
@@ -263,6 +264,7 @@ static func duplicate_layer(doc: AssetDocument, layer_id: int) -> int:
 		var nfid := doc.faces.add(new_loop, new_id, f.fill)
 		if f.gradient != null:
 			doc.faces.set_gradient(nfid, f.gradient.clone())
+		doc.faces.get_face(nfid).name = f.name
 		new_face_ids.append(nfid)
 	if swapped_name != "":
 		flip_shape(doc, {"vertices": vmap.values(), "edges": new_edge_ids, "faces": new_face_ids}, FlipDir.HORIZONTAL)
