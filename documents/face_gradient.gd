@@ -88,7 +88,7 @@ func to_gradient() -> Gradient:
 
 ## Projects a world (grid-cell) position to the gradient's 0..1 parameter t (clamped): for LINEAR,
 ## the dot-product projection onto the p0->p1 axis; for RADIAL, the distance ratio from p0 towards
-## p1. Shared by `uv_for` (rendering) and on-canvas stop add/drag (PaintTool).
+## p1. Shared by `uv_for` (rendering) and on-canvas stop add/drag (GradientHandleTool).
 func axis_t(world: Vector2) -> float:
 	if kind == Kind.RADIAL:
 		var radius := maxf(p0.distance_to(p1), 0.0001)

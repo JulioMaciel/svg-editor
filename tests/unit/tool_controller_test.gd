@@ -41,7 +41,7 @@ func test_reference_tool_getter_returns_active_instance() -> void:
 
 
 ## DUP_SCALE and DUP_SCALE_FREE share one DuplicateScaleTool instance -- set_active forces
-## ctx.dup_scale_free before activating, same as it forces ctx.paint_mode for PAINT/GRADIENT.
+## ctx.dup_scale_free before activating.
 func test_set_active_dup_scale_variants_force_ctx_free_flag() -> void:
 	var ctx := _ctx()
 	var tc := ToolController.new(ctx)
@@ -85,13 +85,13 @@ func test_click_on_empty_canvas_deselects_when_no_tool_active() -> void:
 	assert_true(ctx.selection.is_empty())
 
 
-## Same deselect, but with a real tool (Paint) active and not itself reacting to an empty-canvas
+## Same deselect, but with a real tool (Gradient) active and not itself reacting to an empty-canvas
 ## click — proves the check lives above per-tool logic, not duplicated into every tool.
-func test_click_on_empty_canvas_deselects_with_paint_tool_active() -> void:
+func test_click_on_empty_canvas_deselects_with_gradient_tool_active() -> void:
 	var ctx := _ctx_with_canvas()
 	var tc := ToolController.new(ctx)
 	tc.connect_canvas(ctx.canvas)
-	tc.set_active(ToolController.Id.PAINT)
+	tc.set_active(ToolController.Id.GRADIENT)
 	ctx.selection.select_only(SelectionModel.Kind.FACE, ctx.doc.faces.ids()[0])
 	ctx.canvas.set_cursor_for_test(ctx.canvas.view_cell_to_screen(Vector2i(-50, -50)))
 	tc._on_pressed(Vector2i(-50, -50), false)

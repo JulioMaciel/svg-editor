@@ -8,9 +8,11 @@ and Standing decisions sections).
 
 Faces-only (v1) linear/radial gradients, stored inline on `FaceData.gradient` (nullable) rather
 than a shared named library like Textures/Outline styles — a gradient's geometry is inherently
-per-shape, so there's nothing to usefully share across faces. Painting is one merged **Gradient**
-toolbar tool (routed through the same `PaintTool` instance flat-color Paint uses); once a face has
-a gradient, on-canvas interaction is narrowed to just dragging the p0/p1 axis handles — everything
+per-shape, so there's nothing to usefully share across faces. A face becomes a gradient via the Paint
+column's one-shot **"Set to Gradient"** action (`PaintApply.apply_gradient`, applied to the current
+selection — see CLAUDE.md's "Paint column" standing decision, 2026-08-12); once it has one,
+on-canvas interaction is narrowed to just dragging the p0/p1 axis handles (`GradientHandleTool`,
+auto-activated whenever the sole selected face is a gradient) — everything
 else (type, stops, per-stop color/offset, add/remove, reverse) is edited in a `GradientPanel`
 embedded in the Paint column, contextually visible while a gradient face is targeted. Rendered natively via
 `GradientTexture2D` (`GradientBaker`), and exported as a real SVG `<linearGradient>`/
@@ -319,20 +321,24 @@ Feature (`features/`):
 - `GradientBaker` — per-face-id-cached `GradientTexture2D` (`get_texture`, actual face fill), plus
   `get_preview_texture` (per-kind-cached, forced fill mode) now genuinely used by `GradientPanel`'s
   bar strip.
-- `Picker.nearest_gradient_handle` — scoped to one face, for `PaintTool`'s on-canvas axis-handle
-  grab only; the stop/axis-line hit-testing siblings it used to have were removed with on-canvas
-  stop editing.
-- `PaintTool` — one shared instance backs both `Id.PAINT` (flat) and `Id.GRADIENT`; `ctx.paint_mode`
-  (forced by `ToolController.set_active` on every switch) picks which behavior applies. In
-  `GRADIENT` mode it paints a `FaceGradient` (fresh bbox-fit default, or same-kind restyle keeping
-  existing geometry) and owns only the axis-handle drag; emits `gradient_target_changed` for the
-  shell to drive `GradientPanel`.
+- `Picker.nearest_gradient_handle` — scoped to one face, for `GradientHandleTool`'s on-canvas
+  axis-handle grab only; the stop/axis-line hit-testing siblings it used to have were removed with
+  on-canvas stop editing.
+- `GradientHandleTool` (`features/gradient_handle_tool.gd`, renamed from `PaintTool` 2026-08-12) —
+  owns ONLY the on-canvas p0/p1 axis-handle drag + target-locking (`gradient_target_changed`, for the
+  shell to drive `GradientPanel`); `Id.PAINT`/`Id.PATTERN` were removed from `ToolController.Id`
+  entirely the same day, `Id.GRADIENT` is its sole activation path. A face actually BECOMES a
+  gradient via `PaintApply.apply_gradient` (`features/paint_apply.gd`) instead — a one-shot "Set to
+  Gradient" action over the current selection (fresh bbox-fit default per face, or same-kind restyle
+  keeping existing axis geometry), not a canvas click; `editor_shell` auto-activates
+  `Id.GRADIENT` whenever the sole selected face's own `paint_kind()` is GRADIENT, so handles still
+  appear without an extra step. See CLAUDE.md's "Paint column" standing decision.
 
 UI (`ui/`):
-- `ToolBar` — one merged **Gradient** button (`Btn.GRADIENT`/`Glyph.GRADIENT`, default key
-  `Ctrl+G`) routed to the shared `PaintTool` instance via `ToolController.Id.GRADIENT` — type
-  (Linear/Radial) is chosen in `GradientPanel`'s dropdown now, not by which of two buttons was
-  pressed, so there's only one button/glyph left.
+- `ToolBar` — the Gradient action lives in `PaintPanel` now (`Btn.GRADIENT`/`Glyph.GRADIENT`,
+  default key `Ctrl+G`), a momentary "Set to Gradient" trigger (no `ButtonGroup`, see CLAUDE.md's
+  Paint column standing decision) rather than a tool-switch button — type (Linear/Radial) is chosen
+  in `GradientPanel`'s dropdown, not by which button was pressed.
 - `CanvasView.set_gradient_baker` wires a `GradientBaker` so a RADIAL-gradient face draws its
   `GradientTexture2D` pattern instead of a flat fill, mutually exclusive with the marker-texture path
   — gradient wins if both are somehow set; draggable axis-handle-only overlay via

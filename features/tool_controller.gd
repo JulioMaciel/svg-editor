@@ -1,18 +1,19 @@
 class_name ToolController
 extends RefCounted
-## Owns the tools (one EditTool with a sub-mode, AddShapeTool, PaintTool, ReferenceTool, LineTool),
-## connects to the canvas pointer/hover/right-click signals once, and routes events to the active
-## tool. Emits `changed` when the active tool or edit mode changes so the shell can refresh the
-## toolbar + canvas. The SRP coordinator between canvas input and tools.
+## Owns the tools (one EditTool with a sub-mode, AddShapeTool, GradientHandleTool, ReferenceTool,
+## LineTool), connects to the canvas pointer/hover/right-click signals once, and routes events to
+## the active tool. Emits `changed` when the active tool or edit mode changes so the shell can
+## refresh the toolbar + canvas. The SRP coordinator between canvas input and tools.
 ##
-## PAINT and GRADIENT both route to the *same* PaintTool instance — flat-vs-gradient is
-## ToolContext.paint_mode, not a separate tool class (mirrors EditTool's own sub-modes) — set_active
-## forces the right paint_mode before activating so PaintTool.activate() sees it immediately.
-## DUP_SCALE and DUP_SCALE_FREE are the same pairing again, this time over DuplicateScaleTool:
+## GRADIENT is the sole survivor of the old PAINT/GRADIENT/PATTERN click-to-paint family (see
+## CLAUDE.md's Paint column standing decision) — narrowed to just GradientHandleTool's on-canvas
+## axis-handle editing; converting a face's paint kind is a one-shot PaintApply call from the Paint
+## column now, not a tool.
+## DUP_SCALE and DUP_SCALE_FREE are the same paired-mode pattern as before, over DuplicateScaleTool:
 ## ToolContext.dup_scale_free picks Snap (rounds every vertex to the grid) vs. Free (genuinely
 ## off-grid placement, no rounding at all) — see TopologyOps._snap_positions.
 
-enum Id { EDIT, ADD, PAINT, GRADIENT, PATTERN, REFERENCE, LINE, DUP_SCALE, DUP_SCALE_FREE }
+enum Id { EDIT, ADD, GRADIENT, REFERENCE, LINE, DUP_SCALE, DUP_SCALE_FREE }
 
 signal changed
 ## Shift+left-click landed on a standalone line's edge -- see _on_pressed. The shell opens the
@@ -22,7 +23,7 @@ signal line_whole_edit_requested(edge_ids: Array[int])
 var _ctx: ToolContext
 var _edit: EditTool
 var _add: AddShapeTool
-var _paint: PaintTool
+var _gradient_handle: GradientHandleTool
 var _reference: ReferenceTool
 var _line: LineTool
 var _dup_scale: DuplicateScaleTool
@@ -34,7 +35,7 @@ func _init(ctx: ToolContext) -> void:
 	_ctx = ctx
 	_edit = EditTool.new(ctx)
 	_add = AddShapeTool.new(ctx)
-	_paint = PaintTool.new(ctx)
+	_gradient_handle = GradientHandleTool.new(ctx)
 	_reference = ReferenceTool.new(ctx)
 	_line = LineTool.new(ctx)
 	_dup_scale = DuplicateScaleTool.new(ctx)
@@ -57,15 +58,8 @@ func set_active(id: int) -> void:
 	match id:
 		Id.ADD:
 			_active = _add
-		Id.PAINT:
-			_active = _paint
-			_ctx.paint_mode = PaintTool.PaintMode.FLAT
 		Id.GRADIENT:
-			_active = _paint
-			_ctx.paint_mode = PaintTool.PaintMode.GRADIENT
-		Id.PATTERN:
-			_active = _paint
-			_ctx.paint_mode = PaintTool.PaintMode.PATTERN
+			_active = _gradient_handle
 		Id.REFERENCE:
 			_active = _reference
 		Id.LINE:
@@ -117,9 +111,9 @@ func edit_tool() -> EditTool:
 	return _edit
 
 
-## The PaintTool instance, so the shell can listen for gradient_target_changed.
-func paint_tool() -> PaintTool:
-	return _paint
+## The GradientHandleTool instance, so the shell can listen for gradient_target_changed.
+func gradient_handle_tool() -> GradientHandleTool:
+	return _gradient_handle
 
 
 ## The ReferenceTool instance, so the shell can start a crop gesture from the panel's Crop button.

@@ -48,3 +48,29 @@ func test_gradient_round_trips() -> void:
 func test_legacy_dict_without_gradient_key_loads_null() -> void:
 	var f2 := FaceData.from_json({"loop": [1, 2, 3], "layer": 0, "fill": "ff0000ff"})
 	assert_null(f2.gradient)
+
+
+func test_paint_kind_flat_by_default() -> void:
+	var f := FaceData.new(PackedInt32Array([1, 2, 3]), 0, Color.WHITE)
+	assert_eq(f.paint_kind(), FaceData.PaintKind.FLAT)
+
+
+func test_paint_kind_gradient_once_set() -> void:
+	var f := FaceData.new(PackedInt32Array([1, 2, 3]), 0, Color.WHITE)
+	f.gradient = FaceGradient.make_default(FaceGradient.Kind.LINEAR, [], Rect2(Vector2.ZERO, Vector2(2, 2)))
+	assert_eq(f.paint_kind(), FaceData.PaintKind.GRADIENT)
+
+
+func test_paint_kind_pattern_once_linked() -> void:
+	var f := FaceData.new(PackedInt32Array([1, 2, 3]), 0, Color.WHITE)
+	f.pattern_recipe = 3
+	assert_eq(f.paint_kind(), FaceData.PaintKind.PATTERN)
+
+
+## Defensive coverage: FaceStore's setters never actually let both be set at once, but paint_kind()
+## itself must still resolve unambiguously (gradient wins) if it ever happened.
+func test_paint_kind_prefers_gradient_over_pattern_if_both_set() -> void:
+	var f := FaceData.new(PackedInt32Array([1, 2, 3]), 0, Color.WHITE)
+	f.gradient = FaceGradient.make_default(FaceGradient.Kind.LINEAR, [], Rect2(Vector2.ZERO, Vector2(2, 2)))
+	f.pattern_recipe = 3
+	assert_eq(f.paint_kind(), FaceData.PaintKind.GRADIENT)

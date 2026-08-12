@@ -1,8 +1,9 @@
 extends "res://tests/framework/node_test_case.gd"
 ## PaintPanel: the Paint column's own button wiring (Gradient/Pattern/Paint, reusing ToolBar.Btn's
-## enum values so editor_shell's existing _on_toolbar dispatch needs no changes), the color/gradient
-## slots editor_shell parents ColorBar/GradientPanel into, and the new Paint Selection toggle (NOT
-## part of the shared exclusive-tool ButtonGroup -- see set_button_group). Glyph drawing is visual
+## enum values so editor_shell's existing _on_toolbar dispatch needs no changes) as momentary "Set to
+## X" actions (no ButtonGroup membership, no persistent pressed state), the color/gradient slots
+## editor_shell parents ColorBar/GradientPanel into, and the Flat/Gradient/Texture accordion (exactly
+## one DockSection open at a time, see expand_section/_on_section_toggled). Glyph drawing is visual
 ## and verified by running the EXE, same convention as toolbar_test.gd.
 
 
@@ -23,22 +24,15 @@ func test_press_emits_action_selected_with_toolbar_btn_values() -> void:
 	assert_eq(got, [ToolBar.Btn.GRADIENT])
 
 
-func test_set_active_lights_the_right_button() -> void:
+## Flat/Gradient/Texture are one-shot "Set to X" actions now, not toggled tools -- no ButtonGroup
+## membership (there's nothing exclusive/persistent about them to reflect).
+func test_buttons_are_momentary_and_not_grouped() -> void:
 	var pp := PaintPanel.new()
 	_mount(pp)
-	pp.set_active(ToolBar.Btn.PAINT)
-	assert_true((pp._buttons[ToolBar.Btn.PAINT] as Button).button_pressed)
-	assert_false((pp._buttons[ToolBar.Btn.GRADIENT] as Button).button_pressed)
-
-
-## set_active no-ops for a Btn it doesn't own -- editor_shell calls both ToolBar.set_active and
-## PaintPanel.set_active unconditionally on every mode switch (see _refresh_tool_ui).
-func test_set_active_is_a_noop_for_unowned_btn() -> void:
-	var pp := PaintPanel.new()
-	_mount(pp)
-	pp.set_active(ToolBar.Btn.VERTEX)
-	for btn in pp._buttons:
-		assert_false((pp._buttons[btn] as Button).button_pressed)
+	for btn in [ToolBar.Btn.GRADIENT, ToolBar.Btn.PATTERN, ToolBar.Btn.PAINT]:
+		var b := pp._buttons[btn] as Button
+		assert_false(b.toggle_mode)
+		assert_null(b.button_group)
 
 
 func test_refresh_keycaps_sets_keys_from_shortcuts() -> void:
@@ -49,51 +43,6 @@ func test_refresh_keycaps_sets_keys_from_shortcuts() -> void:
 	assert_eq((pp._buttons[ToolBar.Btn.GRADIENT] as ToolButton)._view.keys, sm.display_strings(ShortcutActions.TOOL_GRADIENT))
 	assert_eq((pp._buttons[ToolBar.Btn.PATTERN] as ToolButton)._view.keys, sm.display_strings(ShortcutActions.TOOL_PATTERN))
 	assert_eq((pp._buttons[ToolBar.Btn.PAINT] as ToolButton)._view.keys, sm.display_strings(ShortcutActions.TOOL_PAINT))
-
-
-## Gradient/Pattern/Paint join whatever ButtonGroup is handed in -- editor_shell passes
-## ToolBar.button_group() so the whole app keeps exactly one active tool across both Controls.
-func test_set_button_group_joins_all_three_buttons() -> void:
-	var pp := PaintPanel.new()
-	_mount(pp)
-	var group := ButtonGroup.new()
-	pp.set_button_group(group)
-	for btn in [ToolBar.Btn.GRADIENT, ToolBar.Btn.PATTERN, ToolBar.Btn.PAINT]:
-		assert_eq((pp._buttons[btn] as Button).button_group, group)
-
-
-## The Paint Selection toggle is deliberately NOT part of the shared exclusive-tool group -- pressing
-## it must never disturb whichever tool is currently active.
-func test_paint_selection_toggle_not_in_shared_group() -> void:
-	var pp := PaintPanel.new()
-	_mount(pp)
-	var group := ButtonGroup.new()
-	pp.set_button_group(group)
-	assert_null(pp._paint_selection_btn.button_group)
-
-
-func test_paint_selection_toggle_emits_paint_selection_toggled() -> void:
-	var pp := PaintPanel.new()
-	_mount(pp)
-	var got: Array[bool] = []
-	pp.paint_selection_toggled.connect(func(on: bool) -> void: got.append(on))
-	pp._paint_selection_btn.button_pressed = true
-	assert_eq(got, [true])
-	pp._paint_selection_btn.button_pressed = false
-	assert_eq(got, [true, false])
-
-
-## set_paint_selection_armed resyncs the button's pressed state (e.g. the middle-click eyedrop path
-## arming it) without re-emitting paint_selection_toggled -- same "silent resync" idiom as
-## ToolBar.set_decimal_grid_state.
-func test_set_paint_selection_armed_is_silent() -> void:
-	var pp := PaintPanel.new()
-	_mount(pp)
-	var got: Array[bool] = []
-	pp.paint_selection_toggled.connect(func(on: bool) -> void: got.append(on))
-	pp.set_paint_selection_armed(true)
-	assert_true(pp._paint_selection_btn.button_pressed)
-	assert_eq(got, [])
 
 
 ## color_slot()/gradient_slot() are distinct containers editor_shell parents ColorBar/GradientPanel
@@ -108,3 +57,48 @@ func test_color_slot_and_gradient_slot_are_distinct_containers() -> void:
 	pp.color_slot().add_child(probe)
 	assert_eq(pp.color_slot().get_child_count(), 1)
 	assert_eq(pp.gradient_slot().get_child_count(), 0)
+
+
+## Flat is the default-open section (no selection/target has driven the accordion yet).
+func test_flat_section_is_default_open() -> void:
+	var pp := PaintPanel.new()
+	_mount(pp)
+	assert_true((pp._sections[FaceData.PaintKind.FLAT] as DockSection).is_expanded())
+
+
+func test_expand_section_shows_only_that_sections_content() -> void:
+	var pp := PaintPanel.new()
+	_mount(pp)
+	pp.expand_section(FaceData.PaintKind.GRADIENT)
+	assert_true((pp._sections[FaceData.PaintKind.GRADIENT] as DockSection).is_expanded())
+	assert_false((pp._sections[FaceData.PaintKind.FLAT] as DockSection).is_expanded())
+	assert_false((pp._sections[FaceData.PaintKind.PATTERN] as DockSection).is_expanded())
+
+
+func test_expand_section_emits_section_changed() -> void:
+	var pp := PaintPanel.new()
+	_mount(pp)
+	var got: Array[int] = []
+	pp.section_changed.connect(func(k: int) -> void: got.append(k))
+	pp.expand_section(FaceData.PaintKind.PATTERN)
+	assert_eq(got, [FaceData.PaintKind.PATTERN])
+
+
+## Manually opening a section (header click) collapses the other two -- exactly one open at a time.
+func test_header_click_expands_and_collapses_others() -> void:
+	var pp := PaintPanel.new()
+	_mount(pp)
+	(pp._sections[FaceData.PaintKind.GRADIENT] as DockSection)._header.pressed.emit()
+	assert_true((pp._sections[FaceData.PaintKind.GRADIENT] as DockSection).is_expanded())
+	assert_false((pp._sections[FaceData.PaintKind.FLAT] as DockSection).is_expanded())
+	assert_false((pp._sections[FaceData.PaintKind.PATTERN] as DockSection).is_expanded())
+
+
+func test_set_texture_target_label_updates_readout() -> void:
+	var pp := PaintPanel.new()
+	_mount(pp)
+	pp.set_texture_target_label("Linked: Wood grain")
+	assert_eq(pp._texture_target_label.text, "Linked: Wood grain")
+	assert_true(pp._texture_target_label.visible)
+	pp.set_texture_target_label("")
+	assert_false(pp._texture_target_label.visible)

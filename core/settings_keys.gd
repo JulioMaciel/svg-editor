@@ -29,6 +29,7 @@ const EXPORT_CURVED_FACES := &"curved_faces"     # bool — default for new docs
 const UI_PAINT_COLOR := &"paint_color"           # Color — current paint color
 const UI_RECENT_COLORS := &"recent_colors"       # PackedStringArray — recent-colors history (8-char rgba hex, most-recent-first)
 const UI_GRADIENT_KIND := &"gradient_kind"       # int (FaceGradient.Kind) — which kind (Linear/Radial) the Gradient brush paints next
+const UI_PAINT_PANEL_SECTION := &"paint_panel_section"  # int (FaceData.PaintKind) — which Paint-column accordion section is open (seeds ToolContext.active_paint_kind at boot)
 const UI_CANVAS_CELL_PX := &"canvas_cell_px"     # int — on-screen px per grid cell (zoom base)
 const UI_WINDOW_SIZE := &"window_size"           # Vector2i — main window size (windowed mode)
 const UI_WINDOW_POSITION := &"window_position"   # Vector2i — main window position (windowed mode)

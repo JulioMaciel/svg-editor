@@ -7,7 +7,7 @@ extends PopupPanel
 ## segment isn't a named library entry; backs LineToolController's middle-click segment / shift+click
 ## whole-line editors, see CLAUDE.md "Line groups"), or edit a single gradient stop's color (`edit`,
 ## reused as-is — the shell seeds it with that stop's color and routes the result to a
-## GradientEditSession instead of RecolorSession; see PaintTool's on-canvas stop editing, which owns
+## GradientEditSession instead of RecolorSession; see GradientHandleTool's on-canvas stop editing, which owns
 ## add/remove/move — this popup only ever picks one RGBA color).
 ## Dragging the picker emits `color_previewed`; dragging the width slider (grid-cell units, 0.0-2.0)
 ## emits `width_previewed`;

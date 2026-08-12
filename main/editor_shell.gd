@@ -25,9 +25,6 @@ const _BTN_TO_TOOL: Dictionary[int, int] = {
 	ToolBar.Btn.ADD_OCTAGON: ToolController.Id.ADD,
 	ToolBar.Btn.ADD_CIRCLE: ToolController.Id.ADD,
 	ToolBar.Btn.ADD_CAPSULE: ToolController.Id.ADD,
-	ToolBar.Btn.PAINT: ToolController.Id.PAINT,
-	ToolBar.Btn.GRADIENT: ToolController.Id.GRADIENT,
-	ToolBar.Btn.PATTERN: ToolController.Id.PATTERN,
 	ToolBar.Btn.REFERENCE: ToolController.Id.REFERENCE,
 	ToolBar.Btn.LINE: ToolController.Id.LINE,
 	ToolBar.Btn.DUP_SCALE: ToolController.Id.DUP_SCALE,
@@ -54,8 +51,8 @@ const _BTN_TO_SHAPE: Dictionary[int, int] = {
 ## Compact tool/mode labels for DebugLog.set_context's session-log context line -- see
 ## _tool_context_label() and .claude/docs/SESSION_LOG.md.
 const _TOOL_ID_LABEL: Dictionary[int, String] = {
-	ToolController.Id.EDIT: "EDIT", ToolController.Id.ADD: "ADD", ToolController.Id.PAINT: "PAINT",
-	ToolController.Id.GRADIENT: "GRADIENT", ToolController.Id.PATTERN: "PATTERN",
+	ToolController.Id.EDIT: "EDIT", ToolController.Id.ADD: "ADD",
+	ToolController.Id.GRADIENT: "GRADIENT",
 	ToolController.Id.REFERENCE: "REFERENCE", ToolController.Id.LINE: "LINE",
 	ToolController.Id.DUP_SCALE: "DUP_SCALE", ToolController.Id.DUP_SCALE_FREE: "DUP_SCALE_FREE",
 }
@@ -85,14 +82,13 @@ var _clipboard: Dictionary = {}  # last Ctrl+C payload (a ClipboardOps blob) —
 var _last_g_ms := -100000
 var _layers_refresh_queued := false  # coalesces bursts of _selection.changed, see _queue_layers_refresh
 
-var _paint_selection_session: RecolorSession  # live-sync recolor of the current SelectionModel selection, see Paint Selection toggle
-var _paint_selection_armed := false  # true while the Paint Selection toggle is on (button click, or the middle-click eyedrop path)
+var _flat_recolor_session: RecolorSession  # live-sync recolor of the current SelectionModel selection while the Flat accordion section is open, see _resync_flat_recolor
 var _gradient_edit: GradientEditSession
 var _gradient_baker: GradientBaker
-var _gradient_panel: GradientPanel  # embedded in the Paint column: type/reverse/bar/stop-list editing
+var _gradient_panel: GradientPanel  # embedded in the Paint column's Gradient section: type/reverse/bar/stop-list editing
 var _gradient_panel_face_id := -1  # which face the panel is currently showing/editing, -1: hidden
 var _gradient_panel_change_open := false  # true mid-gesture (bar drag or swatch drag) after
-# _gradient_edit.begin() but before commit() -- mirrors PaintTool._change_open's lazy-begin idiom;
+# _gradient_edit.begin() but before commit() -- mirrors GradientHandleTool._change_open's lazy-begin idiom;
 # one flag covers both gesture sources since Godot's exclusive mouse capture means they can't interleave
 var _editing_layer_tag_id := -1  # -1: no popup-driven layer-color-tag edit in progress
 
@@ -571,9 +567,8 @@ func _build_draw_view() -> HBoxContainer:
 	_paint_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_paint_panel.color_slot().add_child(_color_bar)
 	_paint_panel.gradient_slot().add_child(_gradient_panel)
-	_paint_panel.set_button_group(_toolbar.button_group())
 	_paint_panel.action_selected.connect(_on_toolbar)
-	_paint_panel.paint_selection_toggled.connect(_on_paint_selection_toggled)
+	_paint_panel.section_changed.connect(_on_paint_panel_section_changed)
 	view.add_child(_paint_panel)
 
 	# Right dock: collapsible DockSections, each remembering its state via Settings.
@@ -791,9 +786,10 @@ func _setup_tools() -> void:
 	# ctx.decimal_grid is deliberately left at its false default -- decimal grid is session-only,
 	# never persisted, always boots off (see the matching comment in _build_ui()).
 	_ctx.gradient_kind = Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_GRADIENT_KIND, FaceGradient.Kind.LINEAR)
+	_ctx.active_paint_kind = Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_PAINT_PANEL_SECTION, FaceData.PaintKind.FLAT)
 	_ctx.model_changed.connect(_after_model_change)
 	_ctx.deselected_empty_click.connect(_layers.clear_selection)
-	_paint_selection_session = RecolorSession.new(_ctx)
+	_flat_recolor_session = RecolorSession.new(_ctx)
 	_gradient_edit = GradientEditSession.new(_ctx)
 	_outline_ctl.setup(_outline_panel, self)
 	_line_ctl = LineToolController.new()
@@ -806,8 +802,7 @@ func _setup_tools() -> void:
 	_tools.line_whole_edit_requested.connect(_on_line_whole_edit_requested)
 	_tools.add_tool().shape_type_changed.connect(_on_add_shape_type_changed)
 	_tools.add_tool().set_shape_type(Settings.get_int(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_ADD_SHAPE, ShapeTypes.Type.SQUARE))
-	_tools.paint_tool().gradient_target_changed.connect(_on_gradient_target_changed)
-	_tools.paint_tool().painted.connect(_on_color_painted)
+	_tools.gradient_handle_tool().gradient_target_changed.connect(_on_gradient_target_changed)
 	_tools.dup_scale_tool().duplicated.connect(_on_dup_scale_duplicated)
 	_refresh_tool_ui()
 
@@ -922,6 +917,11 @@ func _adopt_document(doc: AssetDocument, key: String) -> void:
 
 ## The whole-document UI refresh — run whenever a new document is adopted (see _adopt_document).
 func _refresh_for_document() -> void:
+	# A stale Gradient-tool target (or GradientPanel seed) from the PREVIOUS document would otherwise
+	# point at a face id that means nothing in the new one -- more likely to bite now that selection
+	# changes auto-activate the Gradient tool (see _sync_paint_target_from_selection).
+	_tools.deactivate_all()
+	_gradient_panel_face_id = -1
 	_set_active_layer(_top_layer())
 	_canvas.set_document(_doc)
 	_canvas.frame_default_view(_canvas_host.size)
@@ -1533,18 +1533,67 @@ func _on_selection_changed() -> void:
 	_refresh_mirror_curve_enabled()
 	_refresh_make_shape_enabled()
 	_refresh_merge_vertices_enabled()
-	_resync_paint_selection()
+	_sync_paint_target_from_selection()
+	_resync_flat_recolor()
 	_queue_layers_refresh()
 
 
-## Selection changed while Paint Selection is armed — commits whatever was live-previewed on the OLD
-## selection (finalizing any in-flight drag so nothing is silently dropped), then begins a fresh
-## session over the NEW selection. No-op while disarmed.
-func _resync_paint_selection() -> void:
-	if not _paint_selection_armed:
+## The sole selected face's paint kind drives the Paint column: expands the matching accordion
+## section, and (Gradient only) auto-switches the active tool so on-canvas axis handles appear
+## without an extra click. Multi-select or an empty/edge-only selection leaves the accordion/tool
+## wherever they already were — mirrors the sole-selected-face-wins precedent
+## GradientHandleTool._gradient_handle_target already uses, no ambiguous "which one wins" for a
+## mixed-kind multi-select.
+func _sync_paint_target_from_selection() -> void:
+	var faces := _selection.of_kind(SelectionModel.Kind.FACE)
+	_refresh_texture_target_label()
+	if faces.size() != 1:
 		return
-	_paint_selection_session.commit(_color_bar.get_paint_color())
-	_paint_selection_session.begin(_selection.of_kind(SelectionModel.Kind.FACE), _selection.of_kind(SelectionModel.Kind.EDGE))
+	var f := _doc.faces.get_face(faces[0])
+	if f == null:
+		return
+	var kind := f.paint_kind()
+	_paint_panel.expand_section(kind)
+	if kind == FaceData.PaintKind.GRADIENT:
+		if _tools.active_id() != ToolController.Id.GRADIENT:
+			_tools.set_active(ToolController.Id.GRADIENT)
+	elif _tools.active_id() == ToolController.Id.GRADIENT:
+		_tools.deactivate_all()
+
+
+## Selection changed while the Flat accordion section is open — commits whatever was live-previewed
+## on the OLD selection (finalizing any in-flight drag so nothing is silently dropped), then begins a
+## fresh session over the NEW selection. No-op while a different section is open.
+func _resync_flat_recolor() -> void:
+	_flat_recolor_session.commit(_color_bar.get_paint_color())
+	if _ctx.active_paint_kind != FaceData.PaintKind.FLAT:
+		return
+	_flat_recolor_session.begin(_selection.of_kind(SelectionModel.Kind.FACE), _selection.of_kind(SelectionModel.Kind.EDGE))
+
+
+## PaintPanel.section_changed — the open accordion section changed (header click or expand_section()).
+## Re-derives the Flat live-recolor arm state from the current selection immediately, so manually
+## opening Flat with a selection already present arms it right away rather than waiting for the next
+## selection change.
+func _on_paint_panel_section_changed(kind: int) -> void:
+	_ctx.active_paint_kind = kind
+	Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_PAINT_PANEL_SECTION, kind)
+	_resync_flat_recolor()
+
+
+## Texture section's linked-recipe read-out — reflects the sole selected face's pattern_recipe, or
+## hides (empty string) for a multi/empty selection.
+func _refresh_texture_target_label() -> void:
+	var faces := _selection.of_kind(SelectionModel.Kind.FACE)
+	if faces.size() != 1:
+		_paint_panel.set_texture_target_label("")
+		return
+	var f := _doc.faces.get_face(faces[0])
+	if f == null or f.pattern_recipe == -1:
+		_paint_panel.set_texture_target_label("No texture linked")
+		return
+	var r := _tex_ws.library.get_recipe(f.pattern_recipe)
+	_paint_panel.set_texture_target_label("Linked: %s" % (r.name if r != null else "?"))
 
 
 ## Coalesces bursts of `_selection.changed` (e.g. box-select emits once per added id) into a single
@@ -1707,6 +1756,16 @@ func _on_toolbar(btn: int) -> void:
 	if _BTN_TO_SHAPE.has(btn):
 		_tools.add_tool().set_shape_type(_BTN_TO_SHAPE[btn])
 		_tools.add_tool().set_capsule_vertical(false)  # a plain left click always places the default (horizontal) orientation
+	match btn:
+		ToolBar.Btn.PAINT:
+			_apply_flat_to_selection()
+			return
+		ToolBar.Btn.GRADIENT:
+			_apply_gradient_to_selection()
+			return
+		ToolBar.Btn.PATTERN:
+			_apply_texture_to_selection()
+			return
 	if _BTN_TO_TOOL.has(btn):
 		_tools.set_active(_BTN_TO_TOOL[btn])
 	elif _BTN_TO_MODE.has(btn):
@@ -1723,10 +1782,54 @@ func _add_btn_for_shape() -> int:
 	return _BTN_TO_SHAPE.find_key(_tools.add_tool().shape_type)
 
 
-## Any Paint binding (default G or B) activates Paint; pressing it twice within DOUBLE_PRESS_MS
-## jumps on to Gradient instead, landing on whichever kind (Linear/Radial) was last used -- the
-## first press already switched to Paint, so a double-tap reads as "Paint, then Gradient". Opening
-## the color popup is now a middle-click gesture (see _on_canvas_middle_clicked), not a keyboard one.
+## "Set to Flat" -- PaintApply.apply_flat over the current selection's faces/edges, one undo step.
+## No-op if nothing applicable is selected. Deactivates the Gradient tool first if it was active
+## (its target is about to stop being a gradient).
+func _apply_flat_to_selection() -> void:
+	var faces := _selection.of_kind(SelectionModel.Kind.FACE)
+	var edges := _selection.of_kind(SelectionModel.Kind.EDGE)
+	if faces.is_empty() and edges.is_empty():
+		DebugLog.line("[paint] Set to Flat: nothing selected, ignoring")
+		return
+	PaintApply.apply_flat(_ctx, faces, edges)
+	_push_color_history(_ctx.color)
+	if _tools.active_id() == ToolController.Id.GRADIENT:
+		_tools.deactivate_all()
+	_paint_panel.expand_section(FaceData.PaintKind.FLAT)
+
+
+## "Set to Gradient" -- PaintApply.apply_gradient over the current selection's faces, one undo step,
+## then expands the Gradient section and switches the active tool so axis handles show immediately.
+## No-op if no face is selected.
+func _apply_gradient_to_selection() -> void:
+	var faces := _selection.of_kind(SelectionModel.Kind.FACE)
+	if faces.is_empty():
+		DebugLog.line("[paint] Set to Gradient: no face selected, ignoring")
+		return
+	PaintApply.apply_gradient(_ctx, faces)
+	_paint_panel.expand_section(FaceData.PaintKind.GRADIENT)
+	_tools.set_active(ToolController.Id.GRADIENT)
+
+
+## "Set to Texture" -- PaintApply.apply_texture over the current selection's faces, one undo step.
+## No-op if no face is selected or no recipe is armed (ctx.pattern_recipe, set by clicking a row in
+## the Textures dock while the Texture section is open).
+func _apply_texture_to_selection() -> void:
+	var faces := _selection.of_kind(SelectionModel.Kind.FACE)
+	if not PaintApply.apply_texture(_ctx, faces):
+		DebugLog.line("[paint] Set to Texture: no face selected or no recipe armed, ignoring")
+		return
+	_push_color_history(_ctx.color)
+	if _tools.active_id() == ToolController.Id.GRADIENT:
+		_tools.deactivate_all()
+	_paint_panel.expand_section(FaceData.PaintKind.PATTERN)
+	_refresh_texture_target_label()
+
+
+## Any Paint binding (default G or B) applies Flat to the current selection; pressing it twice
+## within DOUBLE_PRESS_MS applies Gradient instead, landing on whichever kind (Linear/Radial) was
+## last used -- the first press already applied Flat, so a double-tap reads as "Flat, then Gradient".
+## Opening the color popup is a middle-click gesture (see _on_canvas_middle_clicked), not a keyboard one.
 func _paint_key(allow_double: bool) -> void:
 	if allow_double:
 		var now := Time.get_ticks_msec()
@@ -1745,11 +1848,12 @@ func _paint_key(allow_double: bool) -> void:
 ## same "shape" grouping used everywhere else in this codebase). A gradient face's body/axis is left
 ## alone entirely — a flat middle-click recolor would clobber the gradient via FaceStore.set_fill,
 ## and there's nothing else to open here anymore (stops/kind are the embedded GradientPanel's job
-## now, see ui/gradient_panel.gd). A plain face is an eyedropper + arm, not a popup (reversed as part
-## of the painting-tools reorg — see CLAUDE.md's Paint column standing decision): selects the face,
-## seeds the Paint column's swatch from its resolved fill, and arms Paint Selection so the very next
-## color change live-recolors it (and anything else selected) in place. A normal pick() miss (e.g. a
-## locked layer/group, or a hidden face) falls back to Picker.pick_sole_shape -- if exactly one shape
+## now, see ui/gradient_panel.gd). A plain face is a select + eyedropper, not a popup (reversed as
+## part of the painting-tools reorg — see CLAUDE.md's Paint column standing decision): selects the
+## face and seeds the Paint column's swatch from its resolved fill; selecting it already expands the
+## Flat section and arms its live-recolor (see _sync_paint_target_from_selection/_resync_flat_recolor),
+## so the very next color change repaints it (and anything else selected) in place. A normal pick()
+## miss (e.g. a locked layer/group, or a hidden face) falls back to Picker.pick_sole_shape -- if exactly one shape
 ## unambiguously occupies that point, it's the obvious target regardless of what's selected in the
 ## Layers panel. Nothing under the cursor is a no-op now — the picker is already always visible in
 ## the Paint column, so there's nothing left to open (was `ColorBar.open_color_picker()` before).
@@ -1782,8 +1886,7 @@ func _on_canvas_middle_clicked(at: Vector2) -> void:
 		_selection.select_only(SelectionModel.Kind.FACE, fid)
 		_color_bar.set_paint_color(f.fill)
 		_ctx.color = f.fill
-		_arm_paint_selection()
-		DebugLog.line("[paint] eyedrop + arm Paint Selection (face f%d, middle-click)" % fid)
+		DebugLog.line("[paint] select + eyedrop face f%d (middle-click)" % fid)
 		return
 	if hit["kind"] == SelectionModel.Kind.EDGE:
 		var eid: int = hit["id"]
@@ -1882,36 +1985,34 @@ func _clone_gradient_stops(stops: Array[FaceGradient.Stop]) -> Array[FaceGradien
 	return out
 
 
-## PaintTool.gradient_target_changed — which face (if any) the floating GradientPanel should show
-## right now. Guarded on actual change: PaintTool.on_hover fires on every mouse-motion tick, and a
-## naive unconditional reseed would rebuild the stop rows (and steal focus from an in-progress hex
-## field edit) every time the mouse merely jiggles over an already-targeted face.
+## GradientHandleTool.gradient_target_changed — which face (if any) the embedded GradientPanel
+## should show right now. Its own DockSection wrapper (see ui/paint_panel.gd) controls actual
+## visibility now — this only tracks which face's stops to seed. Guarded on actual change:
+## GradientHandleTool.on_hover fires on every mouse-motion tick, and a naive unconditional reseed
+## would rebuild the stop rows (and steal focus from an in-progress hex field edit) every time the
+## mouse merely jiggles over an already-targeted face.
 func _on_gradient_target_changed(face_id: int) -> void:
 	if face_id == _gradient_panel_face_id:
 		return
 	if face_id == -1:
-		_gradient_panel.hide()
 		_gradient_panel_face_id = -1
 		return
 	var f := _doc.faces.get_face(face_id)
 	if f == null or f.gradient == null:
-		_gradient_panel.hide()
 		_gradient_panel_face_id = -1
 		return
 	_gradient_panel_face_id = face_id
 	_gradient_panel.set_gradient(f.gradient.kind, f.gradient.stops)
-	_gradient_panel.show()
 
 
-## Re-seeds the panel from the model whenever it's open — called from _after_model_change, so it
-## fires on every GradientEditSession commit AND on Undo/Redo, without repeating a reseed call in
-## every one of the panel-signal handlers below.
+## Re-seeds the panel from the model whenever it's tracking a target — called from
+## _after_model_change, so it fires on every GradientEditSession commit AND on Undo/Redo, without
+## repeating a reseed call in every one of the panel-signal handlers below.
 func _refresh_gradient_panel() -> void:
 	if _gradient_panel_face_id == -1:
 		return
 	var f := _doc.faces.get_face(_gradient_panel_face_id)
 	if f == null or f.gradient == null:
-		_gradient_panel.hide()
 		_gradient_panel_face_id = -1
 		return
 	_gradient_panel.set_gradient(f.gradient.kind, f.gradient.stops)
@@ -2323,12 +2424,11 @@ func _refresh_tool_ui() -> void:
 	DebugLog.set_context(_current_key, _tool_context_label(), _active_layer)
 	var btn := _current_btn()
 	if btn == -1:
-		_toolbar.clear_active()  # also unpresses a PaintPanel button, if that's what's pressed -- shared ButtonGroup, see ToolBar.button_group()
+		_toolbar.clear_active()
 	else:
 		_toolbar.set_active(btn)
-		_paint_panel.set_active(btn)  # no-op unless btn is one of PaintPanel's own (Gradient/Pattern/Paint)
 	# Vertices only make sense as a topology-editing affordance -- show them solely in Edit
-	# tool's Vertex mode; every other mode/tool (Edge/Face/Shape/Curve, Paint/Gradient, Add,
+	# tool's Vertex mode; every other mode/tool (Edge/Face/Shape/Curve, Gradient, Add,
 	# Line, Reference) just clutters the canvas with them.
 	var show_vertices := _tools.active_id() == ToolController.Id.EDIT and _tools.edit_mode() == EditTool.Mode.VERTEX
 	_canvas.set_show_vertices(show_vertices)
@@ -2369,7 +2469,9 @@ func _sync_reference_toggles() -> void:
 
 
 ## Inverse of _on_toolbar's tables: which toolbar button represents the active tool (or, for the
-## Edit tool, its active mode).
+## Edit tool, its active mode). Id.GRADIENT is no longer in _BTN_TO_TOOL (Flat/Gradient/Texture are
+## momentary "Set to X" actions now, not toggled tools with a pressed state to reflect) — guarded
+## explicitly rather than falling through to a bad find_key lookup.
 func _current_btn() -> int:
 	var id := _tools.active_id()
 	if id == -1:
@@ -2379,6 +2481,8 @@ func _current_btn() -> int:
 		return mode_btn
 	if id == ToolController.Id.ADD:
 		return _add_btn_for_shape()
+	if id == ToolController.Id.GRADIENT:
+		return -1
 	var tool_btn: int = _BTN_TO_TOOL.find_key(id)
 	return tool_btn
 
@@ -2387,49 +2491,21 @@ func _on_color_changed(c: Color) -> void:
 	_ctx.color = c
 	Settings.set_color(SettingsKeys.SECTION_UI, SettingsKeys.UI_PAINT_COLOR, c)
 	_refresh_color_warning(c)
-	if _paint_selection_armed:
-		_paint_selection_session.preview(c)  # live feedback only, no undo step -- see _on_paint_color_committed
+	if _ctx.active_paint_kind == FaceData.PaintKind.FLAT:
+		_flat_recolor_session.preview(c)  # live feedback only, no undo step -- see _on_paint_color_committed
 
 
 ## ColorBar.color_committed — a color choice is final (picker popup closed, or a history swatch was
-## clicked). If the Paint Selection toggle is armed, collapses whatever was just live-previewed into
+## clicked). If the Flat accordion section is open, collapses whatever was just live-previewed into
 ## one undo step and re-begins the session over the same selection so the next drag can preview
 ## again (RecolorSession.commit() always ends the session, see recolor_session.gd) — then feeds the
-## same recent-colors history PaintTool.painted already does, since this IS a paint action.
+## recent-colors history the same way PaintApply's own callers do, since this IS a paint action.
 func _on_paint_color_committed(c: Color) -> void:
-	if not _paint_selection_armed:
+	if _ctx.active_paint_kind != FaceData.PaintKind.FLAT:
 		return
-	_paint_selection_session.commit(c)
-	_color_bar.push_history(c)
-	Settings.set_string_array(SettingsKeys.SECTION_UI, SettingsKeys.UI_RECENT_COLORS, _color_bar.history())
-	_paint_selection_session.begin(_selection.of_kind(SelectionModel.Kind.FACE), _selection.of_kind(SelectionModel.Kind.EDGE))
-
-
-## Paint Selection toggled by hand (PaintPanel's button) — the middle-click eyedrop path arms it
-## directly via _arm_paint_selection() instead (see _on_canvas_middle_clicked), never disarms.
-func _on_paint_selection_toggled(on: bool) -> void:
-	if on:
-		_arm_paint_selection()
-	else:
-		_disarm_paint_selection()
-
-
-## Arms live-sync recoloring of the current SelectionModel selection: every subsequent color change
-## (drag the swatch picker, click a recent-color swatch) recolors every currently selected face
-## (fill) / edge (stroke) in real time. Shared by the toggle button and the middle-click eyedrop path.
-func _arm_paint_selection() -> void:
-	_paint_selection_armed = true
-	_paint_selection_session.begin(_selection.of_kind(SelectionModel.Kind.FACE), _selection.of_kind(SelectionModel.Kind.EDGE))
-	_paint_panel.set_paint_selection_armed(true)
-
-
-## Disarms Paint Selection — commits whatever's currently live-previewed first (RecolorSession.commit
-## is a safe no-op if nothing's active or nothing changed), so switching it off mid-drag never leaves
-## a painted-but-unrecorded color outside undo history.
-func _disarm_paint_selection() -> void:
-	_paint_selection_session.commit(_color_bar.get_paint_color())
-	_paint_selection_armed = false
-	_paint_panel.set_paint_selection_armed(false)
+	_flat_recolor_session.commit(c)
+	_push_color_history(c)
+	_flat_recolor_session.begin(_selection.of_kind(SelectionModel.Kind.FACE), _selection.of_kind(SelectionModel.Kind.EDGE))
 
 
 ## Warns (non-blocking) when the paint color matches a registered texture marker within the same
@@ -2440,9 +2516,11 @@ func _refresh_color_warning(c: Color) -> void:
 		"Matches texture “%s” — faces painted with it render textured." % hit.name)
 
 
-## PaintTool.painted — a color actually landed on the model (flat/pattern fill or edge stroke, not
-## a gradient) — feeds the color bar's recent-colors history and persists it.
-func _on_color_painted(c: Color) -> void:
+## A color actually landed on the model via a "Set to X" action (Flat fill/stroke or Texture tint,
+## not a gradient) — feeds the color bar's recent-colors history and persists it. Called directly by
+## _apply_flat_to_selection/_apply_texture_to_selection now (was PaintTool.painted, a signal — that
+## click-to-paint tool is gone).
+func _push_color_history(c: Color) -> void:
 	_color_bar.push_history(c)
 	Settings.set_string_array(SettingsKeys.SECTION_UI, SettingsKeys.UI_RECENT_COLORS, _color_bar.history())
 

@@ -2,7 +2,7 @@ class_name TexturePanel
 extends VBoxContainer
 ## Minimal recipe list, reused in two places (see CLAUDE.md "Texturized colors"): the Draw
 ## workspace's own Textures dock, where a row click paints with it (the shell writes its marker
-## color into ToolContext.color, the same path PaintTool already uses for a flat color), and the
+## color into ToolContext.color, the same path a "Set to Flat" paint action already uses), and the
 ## Textures workspace's dock, where a row click or its ✎ loads the recipe into the embedded
 ## TextureGraphEditor. ✕ deletes it; "New texture…" creates a blank draft and loads it for editing
 ## in both places. Name/marker-color/tiling fields live in the graph editor, not here. Each row

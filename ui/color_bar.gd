@@ -16,7 +16,7 @@ extends PanelContainer
 ## history strip (click to reselect), wrapped across rows to fit the column's width. History is
 ## pushed by the caller via push_history() — NOT wired to this picker's own color_changed (that fires
 ## on every live drag tick; the caller instead pushes only when a color is actually committed to the
-## model — see PaintTool.painted and CLAUDE.md's Paint column entry). color_committed (below) is this
+## model — see editor_shell._push_color_history and CLAUDE.md's Paint column entry). color_committed (below) is this
 ## panel's own best-effort "the user stopped dragging" signal: `ColorPicker` has no native
 ## popup-close/release signal to hook (unlike `ColorPickerButton`, which had `popup_closed`), so a
 ## short debounce timer restarts on every color_changed tick and fires committed once ticks stop.
@@ -106,7 +106,7 @@ func set_history(hex: PackedStringArray) -> void:
 
 ## Records `c` as just-used: moves it to the front if already present, otherwise inserts at the
 ## front, then truncates to MAX_HISTORY. Called by the shell when a color is actually committed to
-## the model (PaintTool.painted) — not on every picker drag tick.
+## the model (editor_shell._push_color_history) — not on every picker drag tick.
 func push_history(c: Color) -> void:
 	var hex := c.to_html(true)
 	var idx := _history_hex.find(hex)

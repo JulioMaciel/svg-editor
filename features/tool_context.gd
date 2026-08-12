@@ -22,9 +22,9 @@ var canvas: CanvasView
 var history: History
 var active_layer: int = 0
 var color: Color = Color.WHITE
-var paint_mode: int = PaintTool.PaintMode.FLAT  # FLAT/GRADIENT/PATTERN — which brush PaintTool applies to a face
-var pattern_recipe: int = -1  # hand-painted-texture recipe PATTERN mode links a painted face to (-1: none picked yet)
-var gradient_kind: int = FaceGradient.Kind.LINEAR  # which kind (Linear/Radial) the Gradient brush paints next — stops are never templated/remembered, PaintTool always rebuilds them fresh from `color` (start) and black (end) on every paint
+var active_paint_kind: int = FaceData.PaintKind.FLAT  # which Paint-column accordion section is currently open — written only by editor_shell, read only by TextureWorkspace; no Tool consumes this anymore
+var pattern_recipe: int = -1  # hand-painted-texture recipe armed by clicking a row in the Textures dock while the Texture section is open — see PaintApply.apply_texture
+var gradient_kind: int = FaceGradient.Kind.LINEAR  # which kind (Linear/Radial) "Set to Gradient" applies next — stops are never templated/remembered, PaintApply.apply_gradient always rebuilds them fresh from `color` (start) and black (end) on every apply
 var curve_snap: bool = false  # while dragging a bezier handle, round its position to the grid
 var decimal_grid: bool = false  # while on, EditTool drags snap to 0.1-cell steps and off-grid vertices/edges are no longer move-locked
 var dup_scale_free: bool = false  # forced by ToolController.set_active: Snap (false, rounds to grid) vs Free (true, genuinely off-grid) placement for DuplicateScaleTool

@@ -2,7 +2,7 @@ class_name GradientPanel
 extends PanelContainer
 ## Panel for editing a face's FaceGradient off-canvas: type (Linear/Radial), reverse, a draggable
 ## gradient bar, and a stop list (swatch/hex/move up/down/remove). The p0/p1 axis handles stay
-## on-canvas (PaintTool's HANDLE state, see paint_tool.gd) — this panel owns everything else about a
+## on-canvas (GradientHandleTool's HANDLE state, see gradient_handle_tool.gd) — this panel owns everything else about a
 ## gradient. Built entirely in _init(), not _ready() — editor_shell wires this panel together
 ## synchronously during boot, before the tree is attached, same reasoning as ColorBar/
 ## ViewOptionsPanel (see CLAUDE.md gotchas).
@@ -221,7 +221,7 @@ func _make_stop_row(i: int) -> Control:
 
 
 ## The horizontal gradient preview strip with draggable square stop markers poking above its top
-## edge — the panel's own equivalent of what PaintTool/CanvasView used to draw on-canvas, just
+## edge — the panel's own equivalent of what GradientHandleTool/CanvasView used to draw on-canvas, just
 ## relocated into a small local 0..1-mapped bar instead of world/screen space (no pan/zoom/Picker
 ## involved, just `t = local_x / bar_width`). Mirrors ColorEditPopup._StylePreview's "held-var
 ## custom-drawn preview widget" idiom.

@@ -5,6 +5,61 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-12 (2) — Paint column reworked: Flat/Gradient/Texture became selection-driven "Set to X" actions + a 3-way accordion, replacing click-to-paint
+
+Requested: the Gradient/Texture buttons read as "click to paint the next thing you click," but the
+user wanted them to mean "set the currently selected shape(s) to this paint kind" instead, plus
+auto-expanding the matching properties panel when selecting an already-gradient/textured shape, plus
+a proper Flat/Gradient/Texture visual split in the column.
+
+Replaced the old click-to-paint tool family outright (confirmed via 3 clarifying questions: full
+replacement, not dual-purpose; selecting/setting a gradient shape also auto-switches the active tool
+so on-canvas axis handles appear; the 3 sections behave as an accordion, exactly one open at a time).
+
+- **`PaintTool` renamed `GradientHandleTool`** (`features/paint_tool.gd` → `features/
+  gradient_handle_tool.gd`), stripped to just on-canvas gradient axis-handle dragging + target-
+  locking — no more click-to-paint fallback, `PaintMode` enum/`painted` signal/`_update_paint_cursor`
+  all deleted. `ToolController.Id.PAINT`/`Id.PATTERN` removed entirely; `Id.GRADIENT` narrowed to
+  just this.
+- **New `features/paint_apply.gd`** (`PaintApply`, static functions mirroring `TopologyOps`'s idiom):
+  `apply_flat`/`apply_gradient`/`apply_texture`, each a one-shot conversion of the current
+  `SelectionModel` selection into that paint kind, one undo step. `apply_gradient` moved
+  `PaintTool._paint_gradient`'s logic verbatim (current-color→black, bbox-fit default, same-kind
+  restyle keeps axis geometry).
+- **`FaceData` gained `PaintKind` enum + `paint_kind()`** (moved from `PaintTool._face_paint_kind`) —
+  the shared "what kind of paint does this face have" query.
+- **`ctx.paint_mode` renamed `ctx.active_paint_kind`**, repurposed from "which click-to-paint tool is
+  active" to "which `PaintPanel` accordion section is open."
+- **`ui/paint_panel.gd` restructured**: Flat/Gradient/Texture are now momentary "Set to X" buttons
+  (no `ButtonGroup`), each with its own `DockSection` below (Flat: hint; Gradient: `GradientPanel`,
+  same `gradient_slot()` contract; Texture: linked-recipe read-out) coordinated into a 3-way
+  accordion (`expand_section`/`_on_section_toggled`/`_enforce_single_open`). The old "Paint
+  Selection" toggle is gone — its live-recolor-while-dragging behavior folded into "the Flat section
+  is the open one."
+- **`main/editor_shell.gd`**: `_on_selection_changed` now calls `_sync_paint_target_from_selection`
+  (expands the matching section + auto-activates `Id.GRADIENT` when the sole selected face is a
+  gradient) and `_resync_flat_recolor` (generalizes the old Paint-Selection resync, gated on
+  `active_paint_kind == FLAT`). `_on_toolbar` dispatches the 3 Paint-column buttons straight to
+  `_apply_flat_to_selection`/`_apply_gradient_to_selection`/`_apply_texture_to_selection` instead of
+  `ToolController.set_active`.
+- `ShortcutActions` labels: "Paint"/"Gradient"/"Hand-painted texture tool" → "Set to Flat"/"Set to
+  Gradient"/"Set to Texture" (ids/bindings unchanged, existing rebinds unaffected).
+
+No `AssetDocument.FORMAT_VERSION` bump — UI/session-state only. New `Settings` key
+`UI_PAINT_PANEL_SECTION` seeds `ctx.active_paint_kind` at boot.
+
+Tests: `paint_tool_test.gd` → `gradient_handle_tool_test.gd` (flat/gradient/pattern-paint and cursor
+tests removed — that coverage moved into new `paint_apply_test.gd`, testing `PaintApply` directly
+instead of simulated clicks); `paint_panel_test.gd` gained accordion coverage, dropped
+set_active/set_button_group/Paint-Selection tests; `tool_controller_test.gd`'s `Id.PAINT` test
+switched to `Id.GRADIENT`; `face_data_test.gd` gained `paint_kind()` coverage. Full suite (1187)
+green, parse check clean, EXE rebuilt.
+
+CLAUDE.md's "Paint column" standing decision, the `features/`/`ui/` architecture-map bullets, and
+`.claude/docs/GRADIENTS.md`/`HAND_PAINTED_TEXTURES.md` updated to match.
+
+---
+
 ## 2026-08-12 — Fix: Layers panel drag-to-move-shape-to-another-layer stopped working — reintroduced the freed-row-mid-press bug via a second call path
 
 Reported: "cannot drag and drop shapes to move to other layers as i used to." Session log showed

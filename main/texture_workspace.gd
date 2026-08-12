@@ -105,16 +105,16 @@ func new_recipe() -> void:
 	DebugLog.line("[texture] new recipe #%d" % id)
 
 
-## Selecting a recipe in the Draw dock means different things depending on the active paint mode:
-## in Pattern mode it links this recipe as the "paint next" hand-painted-texture template, leaving
-## ctx.color (the separately-chosen tint) untouched; otherwise (Paint mode) it just picks the
-## recipe's marker color to paint with, unchanged from before Pattern mode existed — PaintTool and
-## AddShapeTool already paint with ctx.color unmodified, so no tool-side change was ever needed.
+## Selecting a recipe in the Draw dock means different things depending on which Paint-column
+## section is open: with Texture open, it links this recipe as the "apply next" hand-painted-texture
+## template (see PaintApply.apply_texture), leaving ctx.color (the separately-chosen tint) untouched;
+## otherwise (Flat/Gradient open) it just picks the recipe's marker color to paint with, unchanged
+## from before the Texture section existed.
 func _on_recipe_selected(id: int) -> void:
 	var r := library.get_recipe(id)
 	if r == null:
 		return
-	if _ctx != null and _ctx.paint_mode == PaintTool.PaintMode.PATTERN:
+	if _ctx != null and _ctx.active_paint_kind == FaceData.PaintKind.PATTERN:
 		_ctx.pattern_recipe = id
 		_panel.set_active(id)
 		Settings.set_int(SettingsKeys.SECTION_TEXTURE, SettingsKeys.TEXTURE_ACTIVE_PATTERN_RECIPE, id)

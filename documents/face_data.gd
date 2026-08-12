@@ -15,6 +15,8 @@ extends RefCounted
 ##   priority over the implicit marker-color match Texturized-colors otherwise resolves through —
 ##   an explicit choice must never be silently reinterpreted by an unrelated color coincidence.
 
+enum PaintKind { FLAT, GRADIENT, PATTERN }
+
 var loop: PackedInt32Array
 var layer: int
 var fill: Color
@@ -22,6 +24,17 @@ var gradient: FaceGradient = null
 var pattern_recipe: int = -1
 var hidden: bool = false  # Layers panel shape-row eye toggle -- editor-only (canvas draw + picking), still exports/bakes
 var name: String = ""  # Layers panel shape-row custom name; "" falls back to the auto "Shape N" label
+
+
+## Which of the three mutually-exclusive paint styles this face currently resolves to (see the
+## `gradient`/`pattern_recipe` doc comment above) — drives the Paint column's accordion + auto tool
+## switch (see PaintApply, main/editor_shell.gd's _sync_paint_target_from_selection).
+func paint_kind() -> int:
+	if gradient != null:
+		return PaintKind.GRADIENT
+	if pattern_recipe != -1:
+		return PaintKind.PATTERN
+	return PaintKind.FLAT
 
 
 func _init(p_loop: PackedInt32Array = PackedInt32Array(), p_layer: int = 0, p_fill: Color = Color.WHITE) -> void:

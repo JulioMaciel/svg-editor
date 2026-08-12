@@ -51,7 +51,7 @@ static func _visible_faces(doc: AssetDocument) -> Array[FaceData]:
 
 
 ## `f`'s curved boundary, world (grid-cell) space -- public so callers outside baking (e.g.
-## PaintTool's gradient default-axis bbox) can size against the true rendered curve bulge instead
+## PaintApply's gradient default-axis bbox) can size against the true rendered curve bulge instead
 ## of the straight vertex loop.
 static func face_polygon(doc: AssetDocument, f: FaceData) -> PackedVector2Array:
 	var pts := PackedVector2Array()

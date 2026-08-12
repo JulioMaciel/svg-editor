@@ -54,22 +54,26 @@ existing marker-match branch's own live lookup one branch below it.
 **Reuses `TextureLibrary`/`TexturePanel`/`TextureGraphEditor`/`TextureWorkspace` wholesale — no
 second library.** A recipe intended for hand-painted use just doesn't need its `marker_color` field
 to mean anything; nothing stops a recipe from being used both ways. A `TexturePanel` row click means
-different things depending on the active `PaintTool.PaintMode`: `FLAT` picks the recipe's
-`marker_color` to paint with (unchanged); `PATTERN` links the recipe as `ctx.pattern_recipe`, leaving
-the separately-chosen tint (the toolbar swatch, `ctx.color`) untouched (`TextureWorkspace
-._on_recipe_selected`, gated by a `set_context(ctx)` wiring call from `editor_shell.gd`). Deleting a
-recipe (`TextureWorkspace.recipe_deleted`) unlinks it from the *currently open* document's faces only
-(mirrors `OutlineStylesController`'s own edge-unlink-on-delete scope) — a document that isn't open
-right now just degrades gracefully to flat fill next time it's opened/exported, same as any other
-dangling/missing link.
+different things depending on which Paint-column accordion section is open
+(`ctx.active_paint_kind`, `FaceData.PaintKind` — renamed from `PaintTool.PaintMode`/`ctx.paint_mode`
+2026-08-12): Flat picks the recipe's `marker_color` to paint with (unchanged); Texture links the
+recipe as `ctx.pattern_recipe`, leaving the separately-chosen tint (the Paint column's color picker,
+`ctx.color`) untouched (`TextureWorkspace._on_recipe_selected`, gated by a `set_context(ctx)` wiring
+call from `editor_shell.gd`). Deleting a recipe (`TextureWorkspace.recipe_deleted`) unlinks it from
+the *currently open* document's faces only (mirrors `OutlineStylesController`'s own edge-unlink-
+on-delete scope) — a document that isn't open right now just degrades gracefully to flat fill next
+time it's opened/exported, same as any other dangling/missing link.
 
-**`PaintTool.PaintMode.PATTERN`** — third mode alongside `FLAT`/`GRADIENT`, same "one shared
-`PaintTool` instance, mode picked by which toolbar button is active" shape
-(`ToolController.Id.PATTERN` → `ctx.paint_mode = PATTERN`). A face click calls
-`FaceStore.set_pattern(id, ctx.pattern_recipe, ctx.color)` — one undo step, no-op (debug-logged) if
-no recipe has been picked yet. `FaceStore.set_fill`/`set_gradient` each clear `pattern_recipe`;
-`set_pattern` clears `gradient` — three-way mutual exclusion, `fill` always populated. Toolbar button
-`Btn.PATTERN` (key `P`, glyph: an outlined swatch scattered with speckles).
+**`FaceData.PaintKind.PATTERN`** (`documents/face_data.gd`) — third paint kind alongside
+FLAT/GRADIENT (`paint_kind()`, resolved from `gradient`/`pattern_recipe`). Applying it is a one-shot
+"Set to Texture" action (`PaintApply.apply_texture`, `features/paint_apply.gd`) over the current
+selection — `FaceStore.set_pattern(id, ctx.pattern_recipe, ctx.color)` per face, one undo step
+covering the whole selection, no-op if no recipe has been picked yet. No more click-to-paint tool
+(`PaintTool.PaintMode.PATTERN`/`Id.PATTERN` are gone — see CLAUDE.md's "Paint column" standing
+decision). `FaceStore.set_fill`/`set_gradient` each clear `pattern_recipe`; `set_pattern` clears
+`gradient` — three-way mutual exclusion, `fill` always populated. Paint column button `Btn.PATTERN`
+(default key `Alt+G`, glyph: an outlined swatch scattered with speckles) is now a momentary "Set to
+Texture" trigger, not a tool-switch button.
 
 ## Export baking — the part that doesn't reuse anything
 
