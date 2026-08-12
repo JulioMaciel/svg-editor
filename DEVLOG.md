@@ -5,6 +5,24 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-11 (6) — Fix: (5)'s revert dropped Layers panel → canvas selection entirely
+
+Retest of (5) surfaced a second real requirement the revert lost: selecting a layer/shape row (or a
+whole layer, which expands to its children) is supposed to highlight those shapes as a real selection
+on the canvas grid — not just set edit-focus. (5) reverted `_on_panel_selection_changed` all the way
+back to edit-focus-only, throwing that out along with the flooding bug.
+
+Fix: reinstated real-`SelectionModel` population, but built from each shape's own
+`TopologyOps.shape_component` (narrow — the same non-flooding call already used for the decimal-grid
+sync), not the flooded `connected_component` that caused (5)'s curve-stretching bug — so a panel
+selection now highlights/selects exactly the clicked rows' own geometry, no more, no less. Left out
+the forced Edit-tool-mode switch to Shape mode entirely — selection highlighting is mode-independent,
+so it wasn't needed for this to work, and dropping it removes the other half of what made (5)'s bug
+possible (a forced Shape-mode drag moving a panel-driven selection the user didn't expect). Full
+suite (1189) green, parse check clean.
+
+---
+
 ## 2026-08-11 (5) — Fix: Layers panel selection was silently flood-selecting + force-dragging whole shapes, breaking curves
 
 Bug report: "trying to move shapes will break them ... it is their curves that break". Session log

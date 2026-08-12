@@ -2678,13 +2678,19 @@ func _on_group_requested(layer_id: int, member_seeds: Array[Dictionary]) -> void
 ## LayersPanel's own multi-select (layers/shapes/groups) changed -- resolves every entry into
 ## TopologyOps.connected_component, unions the vertices touched, and feeds CanvasView.set_edit_focus
 ## (empty when nothing's selected in the panel -- no restriction at all, see CanvasView
-## ._vertex_in_edit_scope). This is the one place canvas edit-focus is ever set from the panel --
-## deliberately does NOT populate the real SelectionModel or switch Edit tool mode (see
-## _on_layer_shape_select's own doc comment); use the row's right-click "Select ..." actions
-## (_on_layer_shape_select_kind) to actually select.
+## ._vertex_in_edit_scope). This is also the one place a panel selection mirrors into the REAL
+## SelectionModel (so the picked rows actually highlight on the canvas grid) -- built from each
+## shape's own TopologyOps.shape_component, deliberately NOT the flooded connected_component above:
+## flooding through a shared vertex used to pull in whatever else that vertex touched too, so a
+## later drag/nudge moved far more than the clicked rows and stretched neighboring curves (real bug,
+## see DEVLOG 2026-08-11 (5)/(6)). Does NOT force Edit tool mode -- selection highlighting is
+## mode-independent; only the row's right-click "Select ..." actions (_on_layer_shape_select_kind)
+## switch mode, matching a plain canvas click.
 func _on_panel_selection_changed(shapes: Array) -> void:
 	var verts: Dictionary[int, bool] = {}
 	var own_verts: Dictionary[int, bool] = {}
+	var own_edges: Dictionary[int, bool] = {}
+	var own_faces: Dictionary[int, bool] = {}
 	for s in shapes:
 		var d: Dictionary = s
 		var kind := int(d["kind"])
@@ -2695,6 +2701,10 @@ func _on_panel_selection_changed(shapes: Array) -> void:
 		var own := TopologyOps.shape_component(_doc, kind, seed_id)
 		for v in own["vertices"]:
 			own_verts[int(v)] = true
+		for e in own["edges"]:
+			own_edges[int(e)] = true
+		for f in own["faces"]:
+			own_faces[int(f)] = true
 	var arr: Array[int] = []
 	for v in verts:
 		arr.append(v)
@@ -2703,6 +2713,15 @@ func _on_panel_selection_changed(shapes: Array) -> void:
 	for v in own_verts:
 		own_arr.append(v)
 	_sync_decimal_grid_to_selection(own_arr)
+
+	_selection.clear()
+	for v in own_verts:
+		_selection.add(SelectionModel.Kind.VERTEX, int(v))
+	for e in own_edges:
+		_selection.add(SelectionModel.Kind.EDGE, int(e))
+	for f in own_faces:
+		_selection.add(SelectionModel.Kind.FACE, int(f))
+	_refresh_layers()
 
 
 ## Auto-syncs the Decimal sub-grid toggle to whatever the Layers panel selection above just
