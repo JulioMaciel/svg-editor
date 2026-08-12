@@ -5,6 +5,38 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-11 (7) — Fix: the actual moving-shapes-breaks-curves bug — Shape mode's "keep selection intact" shortcut checked only the picked primitive, not the whole shape
+
+(5)/(6) fixed a real bug in the Layers-panel selection path, but the user retested on a freshly
+relaunched build and the star-shaped curve corruption still happened — proving the panel path wasn't
+the (only) cause. Actual root cause was in `EditTool._select_target`'s SHAPE-mode shortcut from
+earlier today's `2a2dff7` ("Shape mode drag on a multi-selected shape dropped the rest of the
+selection"): `if not additive and ctx.selection.has(kind, id): return` checked only the ONE raw
+picked primitive (often a single shared vertex, since Picker's SHAPE-mode "any" pick prioritizes
+vertices) against the current selection — not whether the whole shape actually under the cursor was
+already selected.
+
+Two shapes sharing a vertex (very common in this hand-drawn icon style — an outline touching a
+highlight touching a pupil) trip it directly: shape A is selected (narrowly, e.g. via (6)'s panel
+mirroring, or from any earlier click), then the user Shape-mode-drags shape B, which happens to share
+exactly that one vertex with A. Picker returns the shared vertex; `ctx.selection.has(VERTEX,
+shared)` is true (it's part of A); the shortcut fires and keeps the STALE A-only selection instead of
+reflooding to B. Dragging then moves the shared vertex (+ the rest of A) while B's other vertices
+stay put — stretching B into the reported spike/star.
+
+Fix: replaced the primitive-only check with `_component_fully_selected(comp)` — floods
+`connected_component` from the picked target first (as before), then only skips the
+reflood/re-clear when EVERY vertex/edge/face in that flood is already selected. A genuine
+"re-click the same already-selected (possibly multi-shape) selection" still short-circuits
+correctly (2a2dff7's original intent, preserved); a click that merely happens to land on shared
+geometry between the old selection and a different shape now correctly reselects the full touching
+network, matching what Shape mode's flood was always supposed to select. Regression test:
+`test_shape_mode_click_on_shared_vertex_reselects_whole_touching_shape` (two faces sharing one
+vertex, narrow selection on the first, drag on the shared vertex, assert the second face's own
+vertices moved as one rigid unit with it). Full suite (1190) green, parse check clean.
+
+---
+
 ## 2026-08-11 (6) — Fix: (5)'s revert dropped Layers panel → canvas selection entirely
 
 Retest of (5) surfaced a second real requirement the revert lost: selecting a layer/shape row (or a

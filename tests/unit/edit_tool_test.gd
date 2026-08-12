@@ -39,6 +39,51 @@ func test_drag_vertex_moves_it() -> void:
 	assert_eq(doc.vertices.get_pos(v0), Vector2(10, 10))
 
 
+## Real bug (DEVLOG 2026-08-11 (7)): _select_target's "already selected, keep it intact" shortcut
+## used to check only the ONE picked primitive, not the whole clicked shape. Two shapes sharing a
+## vertex, with only shape A narrowly selected (as a Layers-panel row selection now leaves it) --
+## pressing on the shared vertex is actually shape B under the cursor, but the old check saw the
+## shared vertex was already selected (as part of A) and kept the stale A-only selection, so
+## dragging moved just that one shared vertex while the rest of B stayed put -- stretching B into a
+## spike. Must reflood to the full A+B connected component instead.
+func test_shape_mode_click_on_shared_vertex_reselects_whole_touching_shape() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	var sel: SelectionModel = s["sel"]
+	var layer := doc.layers.order()[0]
+	var fid_a := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLACK, 2)
+	var shared := doc.vertices.find_at(Vector2(12, 12))
+	var vb1 := doc.vertices.add(Vector2(20, 12))
+	var vb2 := doc.vertices.add(Vector2(16, 20))
+	TopologyOps.connect_vertices(doc, shared, vb1, layer, Color.BLUE, 1.0)
+	TopologyOps.connect_vertices(doc, vb1, vb2, layer, Color.BLUE, 1.0)
+	TopologyOps.connect_vertices(doc, vb2, shared, layer, Color.BLUE, 1.0)
+	doc.faces.add(PackedInt32Array([shared, vb1, vb2]), layer, Color.BLUE)
+
+	edit.set_mode(EditTool.Mode.SHAPE)
+	# Narrow prior selection of shape A only -- e.g. the Layers panel selecting just that row.
+	var comp_a := TopologyOps.shape_component(doc, SelectionModel.Kind.FACE, fid_a)
+	for v in comp_a["vertices"]:
+		sel.add(SelectionModel.Kind.VERTEX, int(v))
+	for e in comp_a["edges"]:
+		sel.add(SelectionModel.Kind.EDGE, int(e))
+	for f in comp_a["faces"]:
+		sel.add(SelectionModel.Kind.FACE, int(f))
+
+	# Click-drag on the shared vertex -- shape B is what's actually under the cursor.
+	var cell := Vector2i(doc.vertices.get_pos(shared))
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(cell))
+	edit.on_pressed(cell, false)
+	edit.on_dragged(cell + Vector2i(4, 0))
+	edit.on_released(cell + Vector2i(4, 0))
+
+	# Shape B must move as a rigid whole -- vb1/vb2 shift by the same delta as the shared vertex.
+	assert_eq(doc.vertices.get_pos(vb1), Vector2(24, 12))
+	assert_eq(doc.vertices.get_pos(vb2), Vector2(20, 20))
+
+
 func test_dragging_whole_gradient_face_moves_its_axis_with_it() -> void:
 	var s := _setup()
 	var edit: EditTool = s["edit"]

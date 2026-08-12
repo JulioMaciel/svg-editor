@@ -536,9 +536,10 @@ func ensure_selected(kind: int, id: int) -> void:
 
 func _select_target(kind: int, id: int, additive: bool) -> void:
 	if mode == Mode.SHAPE:
-		if not additive and ctx.selection.has(kind, id):
-			return  # already part of the (possibly multi-shape) selection -- keep it intact for drag
 		var comp := TopologyOps.connected_component(ctx.doc, kind, id)
+		if not additive and _component_fully_selected(comp):
+			return  # the whole clicked shape (not just the one picked primitive) is already part of
+			# the (possibly multi-shape) selection -- keep it intact for drag
 		if not additive:
 			ctx.selection.clear()
 		for v in comp["vertices"]:
@@ -552,6 +553,25 @@ func _select_target(kind: int, id: int, additive: bool) -> void:
 		ctx.selection.toggle(kind, id)
 	elif not ctx.selection.has(kind, id):
 		ctx.selection.select_only(kind, id)
+
+
+## Whether every vertex/edge/face in `comp` (a connected_component result) is already in the current
+## selection -- checking only the one raw picked primitive (a single shared vertex, say) is not
+## enough: two distinct shapes can share a vertex, and clicking that shared vertex while a DIFFERENT
+## shape is selected must still reflood to the shape actually under the cursor, not silently keep the
+## old selection (which would then drag only that one shared vertex while the rest of the newly
+## -clicked shape stays put -- a real bug, see DEVLOG 2026-08-11 (7)).
+func _component_fully_selected(comp: Dictionary) -> bool:
+	for v in comp["vertices"]:
+		if not ctx.selection.has(SelectionModel.Kind.VERTEX, int(v)):
+			return false
+	for e in comp["edges"]:
+		if not ctx.selection.has(SelectionModel.Kind.EDGE, int(e)):
+			return false
+	for f in comp["faces"]:
+		if not ctx.selection.has(SelectionModel.Kind.FACE, int(f)):
+			return false
+	return true
 
 
 ## Builds the drag set from the current selection and enters MOVE -- unless any vertex in it is
