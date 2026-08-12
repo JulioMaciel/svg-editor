@@ -10,10 +10,12 @@ extends PanelContainer
 ## Pure view + intent emitter, same contract ColorEditPopup/SettingsDialog already use — this panel
 ## holds no authoritative state of its own beyond what's needed to draw/edit. Every mutation is a
 ## signal up to the shell, which drives GradientEditSession and feeds the result back down via
-## set_gradient(). Embedded in the Paint column (PaintPanel, below the Gradient/Pattern buttons),
-## visible only while a gradient face is the current target (editor_shell._on_gradient_target_changed
-## show()/hide()s it) — was a floating overlay over the canvas before the painting-tools reorg; that
-## framing is gone, but the contextual show/hide trigger is unchanged.
+## set_gradient(). Embedded in the Paint column's Gradient DockSection (PaintPanel.gradient_slot())
+## — that section's own expand/collapse controls this panel's visibility now (2026-08-12), so this
+## Control stays plain always-visible=true itself; editor_shell only ever seeds it via set_gradient(),
+## never toggles it. (Before the Paint column's accordion redesign, this panel toggled its own
+## `visible` directly from editor_shell._on_gradient_target_changed — removed since a hidden child
+## inside an already-expanded DockSection just silently never draws.)
 
 signal kind_changed(kind: int)
 signal reverse_requested()
@@ -38,8 +40,6 @@ var _stops: Array[FaceGradient.Stop] = []
 
 
 func _init() -> void:
-	visible = false
-
 	_root.custom_minimum_size = Vector2(PANEL_WIDTH, 0.0)
 	_root.add_theme_constant_override(&"separation", 8)
 	add_child(_root)
