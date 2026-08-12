@@ -5,6 +5,31 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-11 (9) — Fix: Shift+WASD fast-nudge never fired at all — nudge defaults never registered the Shift-modified combo
+
+Reported: "shift nudge to move shapes 8 times isn't working, doesn't move anything." Session log
+showed no `[nudge]`/change activity at all on Shift+key presses — not even the (8) star-shape
+corruption, just silence.
+
+Root cause, one layer under (8): `ShortcutMap.resolve(combo)` is an exact-match lookup on the full
+`keycode_with_modifiers` int (`features/shortcut_map.gd`) — it does not strip modifier bits and
+fall back to a plain-key binding. `NUDGE_LEFT/RIGHT/UP/DOWN`'s defaults were only ever
+`[KEY_A]`/`[KEY_D]`/`[KEY_W]`/`[KEY_S]` — no Shift-masked combo registered at all. So `Shift+D` was
+never "dispatched to `_nudge`, which then reads a stale Shift state" (what (8) assumed) — the
+`Shift+key` combo simply isn't in `_reverse` under ANY action, `resolve()` returns `&""`, and
+`_unhandled_key_input` no-ops before `_nudge` is ever called. `_nudge`'s own
+`Input.is_key_pressed(KEY_SHIFT)` 8x-multiplier check was dead code from the day fast-nudge shipped
+(`d978781`), for all four directions, not just the Shift+D case (8) fixed — (8)'s fix only freed the
+combo, it didn't register it anywhere.
+
+Fix: `features/shortcut_actions.gd` — each nudge action's default now lists both combos, e.g.
+`d[NUDGE_RIGHT] = PackedInt32Array([KEY_D, KEY_D | KEY_MASK_SHIFT])`. Confirmed no collisions
+against every other action's default (`test_defaults_have_no_cross_action_combo_collisions` from
+(8) covers the new combos too, still green). Full suite (1191) green, parse check clean, EXE
+rebuilt.
+
+---
+
 ## 2026-08-11 (8) — Fix: the REAL moving-shapes-breaks-curves bug — Shift+D collided between fast-nudge and Make Shape from Selection
 
 (7) was a real fix but not the one the user hit — confirmed by checking the session log this time

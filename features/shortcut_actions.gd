@@ -147,10 +147,10 @@ static func defaults() -> Dictionary[StringName, PackedInt32Array]:
 	d[SEL_SEND_TO_BACK] = PackedInt32Array([KEY_END])
 	d[GESTURE_CANCEL] = PackedInt32Array([KEY_ESCAPE])
 	d[GESTURE_CONFIRM] = PackedInt32Array([KEY_ENTER])
-	d[NUDGE_LEFT] = PackedInt32Array([KEY_A])
-	d[NUDGE_RIGHT] = PackedInt32Array([KEY_D])
-	d[NUDGE_UP] = PackedInt32Array([KEY_W])
-	d[NUDGE_DOWN] = PackedInt32Array([KEY_S])
+	d[NUDGE_LEFT] = PackedInt32Array([KEY_A, KEY_A | KEY_MASK_SHIFT])
+	d[NUDGE_RIGHT] = PackedInt32Array([KEY_D, KEY_D | KEY_MASK_SHIFT])
+	d[NUDGE_UP] = PackedInt32Array([KEY_W, KEY_W | KEY_MASK_SHIFT])
+	d[NUDGE_DOWN] = PackedInt32Array([KEY_S, KEY_S | KEY_MASK_SHIFT])
 	return d
 
 
