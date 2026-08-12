@@ -536,6 +536,8 @@ func ensure_selected(kind: int, id: int) -> void:
 
 func _select_target(kind: int, id: int, additive: bool) -> void:
 	if mode == Mode.SHAPE:
+		if not additive and ctx.selection.has(kind, id):
+			return  # already part of the (possibly multi-shape) selection -- keep it intact for drag
 		var comp := TopologyOps.connected_component(ctx.doc, kind, id)
 		if not additive:
 			ctx.selection.clear()
