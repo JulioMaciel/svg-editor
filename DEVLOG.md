@@ -5,6 +5,33 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-11 (5) — Fix: Layers panel selection was silently flood-selecting + force-dragging whole shapes, breaking curves
+
+Bug report: "trying to move shapes will break them ... it is their curves that break". Session log
+had nothing (`DebugLog` doesn't trace drag/select), so root-caused from the diff instead — the (3)
+gradient-axis fix below had smuggled in an undocumented, unrelated change: `_on_panel_selection_changed`
+started also clearing and repopulating the REAL `SelectionModel` (via the flooding
+`TopologyOps.connected_component`, not the narrow `shape_component`) and force-switching Edit tool to
+Shape mode, every time the Layers panel's own selection changed — outside Vertex/Edge/Face/Curve
+mode. No DEVLOG entry ever documented it, and it directly contradicts this file's own standing
+decision ("`_on_panel_selection_changed` ... deliberately separate from the real `SelectionModel`").
+
+Effect: clicking one shape row in the panel silently multi-selected everything transitively touching
+it (every shape sharing so much as one vertex, chained arbitrarily far) into the real selection. A
+following Shape-mode drag/nudge then rigidly translated that whole flooded set — mathematically fine
+in isolation, but combined with the same day's `_select_target` "already-selected, keep it intact"
+fix, a plain click+drag on canvas would just as often land on an already-flood-selected vertex/edge
+and move the entire stale flood instead of the one shape actually clicked, dragging distant vertices
+across the canvas while their curved edges' cp1/cp2 (small chord-relative offsets) stayed put on a
+now-enormous chord — rendering as the reported spiky/star distortion.
+
+Fix: reverted `_on_panel_selection_changed` to its pre-(3) shape — `CanvasView.set_edit_focus` +
+`_sync_decimal_grid_to_selection` only, real selection/tool-mode untouched. Removed the now-unused
+`_edit_mode_blocks_panel_shape_select` helper. `editor_shell.gd` has no direct unit test suite (noted
+in (3) too); full suite (1189) still green, headless parse check clean.
+
+---
+
 ## 2026-08-11 (4) — Fast-nudge: Shift+WASD moves 8 cells at a time
 
 `editor_shell._nudge` (WASD move) gained a Shift modifier — 8x the normal step (8 cells, or 0.8 cell
