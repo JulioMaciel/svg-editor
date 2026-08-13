@@ -1452,6 +1452,77 @@ func test_shape_row_middle_click_on_face_does_not_emit_shape_whole_edit_requeste
 	assert_eq(got, [])
 
 
+func test_layer_row_middle_click_on_lines_only_layer_emits_whole_layer_edit_requested() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(2, 0)], id, Color.BLACK, 1)
+	TopologyOps.add_open_polyline(doc, [Vector2i(10, 10), Vector2i(12, 10)], id, Color.BLACK, 1)
+	panel.refresh(doc, id)
+	var got: Array = []
+	panel.whole_layer_edit_requested.connect(func(lid: int, at: Vector2) -> void: got.append([lid, at]))
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_middle_click(Vector2(row._name_x() + 5.0, 13.0)))
+	assert_eq(got.size(), 1)
+	assert_eq(got[0][0], id)
+
+
+func test_layer_row_middle_click_on_layer_with_a_face_does_not_emit_whole_layer_edit_requested() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(2, 0)], id, Color.BLACK, 1)
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED, Color.BLACK, 2)
+	panel.refresh(doc, id)
+	var got: Array = []
+	panel.whole_layer_edit_requested.connect(func(lid: int, at: Vector2) -> void: got.append([lid, at]))
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_middle_click(Vector2(row._name_x() + 5.0, 13.0)))
+	assert_eq(got, [])
+
+
+func test_layer_row_middle_click_on_empty_layer_does_not_emit_whole_layer_edit_requested() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	panel.refresh(doc, id)
+	var got: Array = []
+	panel.whole_layer_edit_requested.connect(func(lid: int, at: Vector2) -> void: got.append([lid, at]))
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_middle_click(Vector2(row._name_x() + 5.0, 13.0)))
+	assert_eq(got, [])
+
+
+## A "Convert to Lines" sub-layer (features/topology_ops.gd's convert_shape_to_lines) is the primary
+## intended use case -- its own row (nested under the top-level layer, needs it expanded first to be
+## visible at all) also gets the same whole-layer middle-click treatment.
+func test_layer_row_middle_click_on_convert_to_lines_sublayer_emits_whole_layer_edit_requested() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED, Color.BLACK, 2)
+	var sub_id := TopologyOps.convert_shape_to_lines(doc, fid)
+	panel.refresh(doc, id)
+	var top_row: LayersPanel._Row = panel._list.get_child(0)
+	top_row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	top_row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	var got: Array = []
+	panel.whole_layer_edit_requested.connect(func(lid: int, at: Vector2) -> void: got.append([lid, at]))
+	var sub_row: LayersPanel._Row = panel._list.get_child(1)
+	sub_row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	sub_row._gui_input(_middle_click(Vector2(sub_row._name_x() + 5.0, 13.0)))
+	assert_eq(got.size(), 1)
+	assert_eq(got[0][0], sub_id)
+
+
 ## --- Cross-session persistence (set_asset_key/rekey_asset/_persist_state) ---------------------
 ## Settings is isolated to a throwaway temp config per test (node_test_case -> settings_test_case),
 ## so these round-trip through the real ConfigFile read/write path without touching user://settings.cfg.

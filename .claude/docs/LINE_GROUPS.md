@@ -237,3 +237,29 @@ nothing carries over that isn't part of the edge's own resolved stroke/curve dat
 
 No `FORMAT_VERSION` bump — reuses `add_sub_layer`/`EdgeStore.add`/ordinary vertex adds, all
 already-covered mutation shapes.
+
+## Whole-layer editing for a lines-only layer (2026-08-13)
+
+Middle-click a layer or sub-layer row (`ui/layers_panel.gd`'s `_Row`, not `_ShapeRow`) whose own
+shapes are ALL standalone lines — at least one, no FACE among them (`LayersPanel
+._shapes_are_lines_only`, computed alongside `_has_shapes` in `_add_layer_row`, stored on the row
+as `_Row._lines_only` and set via `setup()`'s new trailing param) — opens the same whole-line
+raw-stroke editor a single line row's own middle-click does (`RawStrokeEditSession`/
+`LineToolController.open_whole_line_editor`), but scoped to **every** line on that layer at once
+(`doc.edges.ids_in_layer(layer_id)`) rather than just one line's chain. A layer holding any FACE
+shape, or an empty one, ignores middle-click entirely — same "FACE-kind row ignores middle-click"
+convention `_ShapeRow` already follows, just at the layer level.
+
+This is the natural companion to "Convert to Lines" above: that action's whole point is producing a
+sub-layer made entirely of independent single-edge lines, and without this, editing all of them
+together would mean middle-clicking (or shift-clicking) every single one — tedious for anything past
+a handful of edges. `RawStrokeEditSession.begin(edge_ids: Array[int])` already accepted an arbitrary,
+non-chain-connected edge id list (it just snapshots whichever ids are passed — no connectivity
+assumption anywhere in it), so no session/editor changes were needed, only a new call site
+(`editor_shell._on_whole_layer_edit_requested(layer_id, at)`) feeding it every edge on the layer
+instead of one shape's `shape_outline_edge_ids`/`boundary_edge_ids`. Editing an individual line (its
+own middle-click/shift-click, on canvas or its own row) is completely unaffected — it still only
+ever collects that one line's own edge ids, since it's a different call site building a different,
+narrower `edge_ids` list into the same session machinery. No new signal payload beyond `layer_id` +
+`at` (`LayersPanel.whole_layer_edit_requested`) — the handler resolves the edge set itself, same
+"signal carries intent, shell resolves geometry" split every other Layers-panel action already uses.

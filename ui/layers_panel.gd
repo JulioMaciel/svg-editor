@@ -84,6 +84,11 @@ signal shape_reorder_requested(layer_id: int, kind: int, seed_id: int, target_ki
 ## TopologyOps.move_shape_to_layer.
 signal shape_move_to_layer_requested(kind: int, seed_id: int, target_layer_id: int)
 signal shape_whole_edit_requested(kind: int, seed_id: int, at: Vector2)
+## Middle-click on a layer row (top-level or sub-layer) whose own shapes are ALL standalone lines
+## (no FACE among them, at least one EDGE) -- the layer-wide counterpart to a single line row's own
+## middle-click: opens the whole-line raw-stroke editor scoped to EVERY line on that layer at once,
+## instead of just one line/chain. Never emitted for a layer holding any FACE shape, or an empty one.
+signal whole_layer_edit_requested(layer_id: int, at: Vector2)
 ## Right-click "Group" on ≥2 multi-selected same-layer shape rows -- creates a sub-layer of
 ## `layer_id` and reassigns `member_seeds` onto it (see TopologyOps.create_group, CLAUDE.md "Groups
 ## are sub-layers"). member_seeds: {"kind","seed_id"} per member -- FaceStore/EdgeStore ids can
@@ -276,7 +281,8 @@ func _add_layer_row(layer_id: int, l: LayerData, sel_faces: Dictionary, sel_edge
 	else:
 		_auto_expanded_layers.erase(layer_id)
 	var expanded: bool = _expanded.get(layer_id, false)
-	var row := _make_row(layer_id, l, _selected_layer_ids.has(layer_id), not shapes.is_empty() or not sub_layers.is_empty(), expanded)
+	var lines_only := _shapes_are_lines_only(shapes)
+	var row := _make_row(layer_id, l, _selected_layer_ids.has(layer_id), not shapes.is_empty() or not sub_layers.is_empty(), expanded, lines_only)
 	row.set_indent(indent)
 	_list.add_child(row)
 	if not expanded:
@@ -297,6 +303,17 @@ func _add_shape_rows(layer_id: int, shapes: Array, indent: float, sel_faces: Dic
 		index += 1
 		var is_last := index == shapes.size()
 		_list.add_child(_make_shape_row(layer_id, shape, index, indent, sel_faces, sel_edges, sel_verts, is_last))
+
+
+## True if `shapes` (a layer's/sub-layer's own layer_shapes entries) is non-empty and every entry
+## is a standalone line (EDGE-kind) -- gates whole_layer_edit_requested, see _add_layer_row.
+func _shapes_are_lines_only(shapes: Array) -> bool:
+	if shapes.is_empty():
+		return false
+	for shape in shapes:
+		if int(shape["kind"]) != SelectionModel.Kind.EDGE:
+			return false
+	return true
 
 
 ## True if any of `shapes` (a layer's/sub-layer's own layer_shapes entries) is currently selected.
@@ -332,9 +349,9 @@ func _shape_selected(layer_id: int, shape: Dictionary, sel_faces: Dictionary, se
 	return false
 
 
-func _make_row(layer_id: int, l: LayerData, is_active: bool, has_shapes: bool, expanded: bool) -> _Row:
+func _make_row(layer_id: int, l: LayerData, is_active: bool, has_shapes: bool, expanded: bool, lines_only: bool = false) -> _Row:
 	var row := _Row.new()
-	row.setup(layer_id, l.name, l.visible, l.locked, is_active, l.color_tag, has_shapes, expanded)
+	row.setup(layer_id, l.name, l.visible, l.locked, is_active, l.color_tag, has_shapes, expanded, lines_only)
 	row.selected.connect(func() -> void: _on_layer_row_selected(layer_id))
 	row.multi_toggle_requested.connect(func() -> void: _on_layer_row_multi_toggle(layer_id))
 	row.toggled_visible.connect(func(on: bool) -> void: visibility_set.emit(layer_id, on))
@@ -344,6 +361,7 @@ func _make_row(layer_id: int, l: LayerData, is_active: bool, has_shapes: bool, e
 	row.shape_layer_drop_requested.connect(func(kind: int, seed_id: int) -> void: shape_move_to_layer_requested.emit(kind, seed_id, layer_id))
 	row.context_requested.connect(func(screen_pos: Vector2) -> void: _on_context(row, screen_pos))
 	row.chevron_toggled.connect(func() -> void: _toggle_expanded(layer_id))
+	row.whole_layer_edit_requested.connect(func(at: Vector2) -> void: whole_layer_edit_requested.emit(layer_id, at))
 	return row
 
 
@@ -689,7 +707,10 @@ func _on_row_drop(dragged_id: int, target_id: int, before: bool) -> void:
 
 ## One layer row: chevron + name on the left (indent depth 0 of the tree), right-aligned eye/lock
 ## glyphs, drag-to-reorder -- layered on the shared PanelRow idiom (hover/active painting,
-## hover-only trash, double-click inline rename).
+## hover-only trash, double-click inline rename). Middle-click opens the whole-line raw-stroke
+## editor for EVERY line on this layer at once, but only when the layer's own shapes are all
+## standalone lines (`_lines_only`, see LayersPanel._shapes_are_lines_only) -- a layer holding any
+## FACE shape, or an empty one, ignores middle-click, same as a FACE-kind _ShapeRow does.
 class _Row extends PanelRow:
 	signal selected
 	signal toggled_visible(on: bool)
@@ -701,6 +722,8 @@ class _Row extends PanelRow:
 	signal context_requested(screen_pos: Vector2)
 	signal chevron_toggled
 	signal multi_toggle_requested
+	## Middle-click on this row -- only ever emitted when `_lines_only` is true (see setup()).
+	signal whole_layer_edit_requested(screen_pos: Vector2)
 
 	const CHEVRON_X := 6.0
 	const CHEVRON_W := 14.0
@@ -719,12 +742,15 @@ class _Row extends PanelRow:
 	var _color_tag := Color(0, 0, 0, 0)
 	var _has_shapes := false
 	var _shape_expanded := false
+	## True when this layer's own shapes are all standalone lines (no FACE among them, at least one
+	## EDGE) -- gates whole_layer_edit_requested, see LayersPanel._add_layer_row.
+	var _lines_only := false
 	## Extra indent (px) for a sub-layer row, one tree-depth step past a top-level layer -- see
 	## LayersPanel._SUBLAYER_INDENT. 0 for a top-level row.
 	var _indent := 0.0
 
 
-	func setup(id: int, l_name: String, vis: bool, locked: bool, active: bool, color_tag: Color = Color(0, 0, 0, 0), has_shapes: bool = false, expanded: bool = false) -> void:
+	func setup(id: int, l_name: String, vis: bool, locked: bool, active: bool, color_tag: Color = Color(0, 0, 0, 0), has_shapes: bool = false, expanded: bool = false, lines_only: bool = false) -> void:
 		layer_id = id
 		_name = l_name
 		_visible_on = vis
@@ -733,6 +759,7 @@ class _Row extends PanelRow:
 		_color_tag = color_tag
 		_has_shapes = has_shapes
 		_shape_expanded = expanded
+		_lines_only = lines_only
 
 
 	func set_indent(v: float) -> void:
@@ -883,6 +910,11 @@ class _Row extends PanelRow:
 		if mb.button_index == MOUSE_BUTTON_RIGHT:
 			context_requested.emit(get_screen_position() + mb.position)
 			return true
+		if mb.button_index == MOUSE_BUTTON_MIDDLE:
+			if _lines_only:
+				whole_layer_edit_requested.emit(get_screen_position() + mb.position)
+				return true
+			return false
 		if mb.button_index != MOUSE_BUTTON_LEFT:
 			return false
 		if _eye_rect().has_point(mb.position):

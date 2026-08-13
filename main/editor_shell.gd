@@ -469,6 +469,7 @@ func _build_ui() -> void:
 	_layers.shape_reorder_requested.connect(_on_shape_reorder_requested)
 	_layers.shape_move_to_layer_requested.connect(_on_shape_move_to_layer_requested)
 	_layers.shape_whole_edit_requested.connect(_on_shape_whole_edit_requested)
+	_layers.whole_layer_edit_requested.connect(_on_whole_layer_edit_requested)
 	_layers.group_requested.connect(_on_group_requested)
 	_filesystem.open_requested.connect(_do_open)
 	_filesystem.new_requested.connect(_new)
@@ -1932,6 +1933,17 @@ func _on_shape_whole_edit_requested(kind: int, seed_id: int, at: Vector2) -> voi
 		return
 	_line_ctl.open_whole_line_editor(edge_ids, at)
 	DebugLog.line("[outline] edit whole shape outline (%d segments)" % edge_ids.size())
+
+
+## Middle-click on a layer/sub-layer row whose own shapes are all standalone lines (LayersPanel
+## already gates this to a lines-only layer, see _Row._lines_only) -- edits every line on that
+## layer at once, unlike a single line row's own middle-click (scoped to just that one line/chain).
+func _on_whole_layer_edit_requested(layer_id: int, at: Vector2) -> void:
+	var edge_ids := _doc.edges.ids_in_layer(layer_id)
+	if edge_ids.is_empty():
+		return
+	_line_ctl.open_whole_line_editor(edge_ids, at)
+	DebugLog.line("[outline] edit whole layer (%d lines)" % edge_ids.size())
 
 
 ## Right-click arrange menu (Bring to Front/Forward/Send Backward/to Back) -- only in Face/Shape
