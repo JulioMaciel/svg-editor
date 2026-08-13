@@ -11,22 +11,29 @@ extends PanelContainer
 ## gradient_slot()), so their existing public APIs and every _on_gradient_panel_* handler in
 ## editor_shell stay untouched.
 ##
-## Flat/Gradient/Texture are MOMENTARY "Set to X" actions now, not click-to-paint tool buttons —
-## clicking one applies that paint kind to editor_shell's current selection (see PaintApply) and
-## expands the matching accordion section below; they're deliberately NOT part of any ButtonGroup
-## (there's no "currently active" one of these three to reflect anymore).
+## Flat/Gradient/Texture are real toggle buttons now (2026-08-12, reversing the previous "momentary
+## action, no ButtonGroup" cut) — one small "Set" button embedded in each accordion section's own
+## header row (`DockSection.add_header_control`, sitting at the right edge since the header title
+## button expand-fills the row), sharing one `ButtonGroup` so exactly one is ever pressed. Pressing
+## one applies that paint kind to editor_shell's current selection (see PaintApply) — same
+## `action_selected`/`ToolBar.Btn` dispatch as before, wired to the button's `pressed` signal (fires
+## only on a real click/activation, never on a programmatic `.button_pressed =` assignment, so
+## `expand_section`'s own sync below can silently light up a button without re-triggering an apply).
 ##
-## Below the buttons, Flat/Gradient/Texture each get their own DockSection, coordinated into a
-## 3-way accordion (only one open at a time — see _on_section_toggled/_enforce_single_open) that
-## auto-expands to match whatever's selected on canvas (editor_shell._sync_paint_target_from_selection
-## calls expand_section()). Opening a section by hand never itself switches tools or repaints
-## anything — only a selection change or a "Set to X" click does that (see section_changed).
+## Each accordion section's own expand/collapse is driven in lockstep with its button's pressed
+## state — `expand_section(kind)` (called both by editor_shell's selection-driven sync and by the
+## apply handlers after a click) expands that section AND presses its button, which (via the shared
+## `ButtonGroup`) automatically un-presses + (via `_on_section_toggled`) collapses the other two.
+## Manually clicking a header's ▾/▸ TITLE (not the Set button) still only peeks — it expands/collapses
+## sections the same way but does not touch button state or apply anything, matching the "casually
+## opening a section to look around never side-effects the canvas" rule from CLAUDE.md's Paint column
+## standing decision.
 ##
-## Layout, top to bottom: color slot (ColorBar) | separator | Flat/Gradient/Texture buttons |
-## separator | Flat section (hint) | Gradient section (GradientPanel, via gradient_slot()) | Texture
-## section (linked-recipe readout + hint) | expand-fill spacer.
+## No inner descriptive text inside a section's content anymore (2026-08-12) — Flat has nothing to
+## show (recoloring is just "drag the picker above"), Texture shows only the linked-recipe read-out
+## (`set_texture_target_label`), Gradient's content IS `gradient_slot()` (`GradientPanel`, unchanged).
 
-signal action_selected(btn: int)  ## Flat/Gradient/Texture clicked -- same shape as ToolBar.action_selected, reuses ToolBar.Btn values
+signal action_selected(btn: int)  ## a Set button was actually clicked -- same shape as ToolBar.action_selected, reuses ToolBar.Btn values
 signal section_changed(kind: int)  ## the open accordion section changed (header click OR expand_section()) -- FaceData.PaintKind value
 
 # Which ShortcutActions id drives each button's keycaps (mirrors ToolBar.BTN_ACTION's shape).
@@ -35,6 +42,14 @@ const BTN_ACTION := {
 	ToolBar.Btn.PATTERN: ShortcutActions.TOOL_PATTERN,
 	ToolBar.Btn.PAINT: ShortcutActions.TOOL_PAINT,
 }
+# FaceData.PaintKind -> the ToolBar.Btn/_buttons key that applies it -- expand_section uses this to
+# find which button to press.
+const _KIND_TO_BTN: Dictionary[int, int] = {
+	FaceData.PaintKind.FLAT: ToolBar.Btn.PAINT,
+	FaceData.PaintKind.GRADIENT: ToolBar.Btn.GRADIENT,
+	FaceData.PaintKind.PATTERN: ToolBar.Btn.PATTERN,
+}
+const _HEADER_BTN_SIZE := Vector2(72, 40)  ## compact -- these live inside a header row, not the old full-size button stack
 
 var _buttons: Dictionary[int, Button] = {}
 var _color_slot := VBoxContainer.new()
@@ -54,35 +69,26 @@ func _init() -> void:
 
 	vb.add_child(HSeparator.new())
 
-	_add(vb, ToolBar.Btn.PAINT, ToolButton.Glyph.PAINT, "Flat", PackedStringArray(["G", "GG"]),
+	var group := ButtonGroup.new()
+
+	var flat_btn := _make_button(ToolBar.Btn.PAINT, ToolButton.Glyph.PAINT, PackedStringArray(["G", "GG"]),
 		"Set to Flat (G) · double-tap for Gradient (GG) · sets the current selection's fill/stroke to the current color")
-	_add(vb, ToolBar.Btn.GRADIENT, ToolButton.Glyph.GRADIENT, "Gradient", PackedStringArray(["Ctrl+G"]),
+	flat_btn.button_group = group
+	_add_section(vb, FaceData.PaintKind.FLAT, "Flat", Control.new(), true, "paint_flat", flat_btn)
+
+	var gradient_btn := _make_button(ToolBar.Btn.GRADIENT, ToolButton.Glyph.GRADIENT, PackedStringArray(["Ctrl+G"]),
 		"Set to Gradient (Ctrl+G) · converts the current selection to a gradient, fit to each shape's own bounds · edit stops below, drag the axis handles on-canvas")
-	_add(vb, ToolBar.Btn.PATTERN, ToolButton.Glyph.PATTERN, "Texture", PackedStringArray(["Alt+G"]),
-		"Set to Texture (Alt+G) · pick a recipe in the Textures dock, then click this to link the current selection to it, tinted by the current color")
-
-	vb.add_child(HSeparator.new())
-
-	var flat_content := VBoxContainer.new()
-	var flat_hint := Label.new()
-	flat_hint.text = "Drag the color picker above to live-recolor the current selection's fill and stroke."
-	flat_hint.autowrap_mode = TextServer.AUTOWRAP_WORD
-	flat_content.add_child(flat_hint)
-	_add_section(vb, FaceData.PaintKind.FLAT, "Flat", flat_content, true, "paint_flat")
-
+	gradient_btn.button_group = group
 	_gradient_slot.add_theme_constant_override(&"separation", 8)
-	_add_section(vb, FaceData.PaintKind.GRADIENT, "Gradient", _gradient_slot, false, "paint_gradient")
+	_add_section(vb, FaceData.PaintKind.GRADIENT, "Gradient", _gradient_slot, false, "paint_gradient", gradient_btn)
 
-	var texture_content := VBoxContainer.new()
-	var texture_hint := Label.new()
-	texture_hint.text = "Pick a recipe in the Textures dock, then click Texture above to link it to the current selection."
-	texture_hint.autowrap_mode = TextServer.AUTOWRAP_WORD
-	texture_content.add_child(texture_hint)
+	var texture_btn := _make_button(ToolBar.Btn.PATTERN, ToolButton.Glyph.PATTERN, PackedStringArray(["Alt+G"]),
+		"Set to Texture (Alt+G) · pick a recipe in the Textures dock, then click this to link the current selection to it, tinted by the current color")
+	texture_btn.button_group = group
 	_texture_target_label = Label.new()
 	_texture_target_label.visible = false
 	_texture_target_label.autowrap_mode = TextServer.AUTOWRAP_WORD
-	texture_content.add_child(_texture_target_label)
-	_add_section(vb, FaceData.PaintKind.PATTERN, "Texture", texture_content, false, "paint_texture")
+	_add_section(vb, FaceData.PaintKind.PATTERN, "Texture", _texture_target_label, false, "paint_texture", texture_btn)
 
 	_enforce_single_open()
 
@@ -96,19 +102,22 @@ func color_slot() -> VBoxContainer:
 	return _color_slot
 
 
-## Where editor_shell parents the GradientPanel instance -- now the Gradient DockSection's own
-## content, so the section's own expand/collapse controls the panel's visibility (editor_shell no
-## longer needs to .show()/.hide() it directly).
+## Where editor_shell parents the GradientPanel instance -- the Gradient DockSection's own content,
+## so the section's own expand/collapse controls the panel's visibility.
 func gradient_slot() -> VBoxContainer:
 	return _gradient_slot
 
 
-## Expands the accordion section for `kind` (a FaceData.PaintKind value), collapsing the other two
-## via _on_section_toggled. Called by editor_shell on selection change (auto-sync) and after a "Set
-## to X" click.
+## Expands the accordion section for `kind` (a FaceData.PaintKind value) and presses its Set button
+## (silently -- a plain property assignment, not a click, so this never re-emits action_selected) --
+## the shared ButtonGroup un-presses the other two, and `_on_section_toggled` collapses their
+## sections to match. Called by editor_shell on selection change (auto-sync) and after a "Set to X"
+## click.
 func expand_section(kind: int) -> void:
 	if _sections.has(kind):
 		(_sections[kind] as DockSection).set_expanded(true)
+	if _KIND_TO_BTN.has(kind) and _buttons.has(_KIND_TO_BTN[kind]):
+		(_buttons[_KIND_TO_BTN[kind]] as Button).button_pressed = true
 
 
 ## Sets the Texture section's linked-recipe read-out. Pass "" to hide it (nothing single selected,
@@ -128,24 +137,29 @@ func refresh_keycaps(shortcuts: ShortcutMap) -> void:
 			(_buttons[btn] as ToolButton).set_keys(shortcuts.display_strings(BTN_ACTION[btn]))
 
 
-func _add(vb: Node, btn: int, glyph: int, label: String, keys: PackedStringArray, tip: String) -> void:
+## Builds one compact "Set" toggle button (glyph + keycap badge, label always "Set") -- does not
+## parent it anywhere; callers embed it into a section's header row via add_header_control.
+func _make_button(btn: int, glyph: int, keys: PackedStringArray, tip: String) -> ToolButton:
 	var b := ToolButton.new()
-	b.setup(glyph, label, keys, tip)
-	b.toggle_mode = false  # momentary "Set to X" action -- no persistent pressed/active state to reflect
+	b.setup(glyph, "Set", keys, tip)
+	b.custom_minimum_size = _HEADER_BTN_SIZE
 	b.pressed.connect(func() -> void: action_selected.emit(btn))
-	vb.add_child(b)
 	_buttons[btn] = b
+	return b
 
 
-func _add_section(vb: Node, kind: int, title: String, content: Control, default_expanded: bool, settings_slug: String) -> void:
+func _add_section(vb: Node, kind: int, title: String, content: Control, default_expanded: bool, settings_slug: String, header_btn: Button) -> void:
 	var section := DockSection.new(title, content, default_expanded, false, settings_slug)
+	section.add_header_control(header_btn)
 	_sections[kind] = section
 	section.toggled.connect(_on_section_toggled.bind(kind))
 	vb.add_child(section)
 
 
 ## Exactly one section is ever open. Expanding one collapses the other two (their own toggled(false)
-## is a no-op here, we only react to `expanded == true`) and announces the new open kind.
+## is a no-op here, we only react to `expanded == true`) and announces the new open kind. Deliberately
+## does NOT touch button pressed state -- that's expand_section's job when the trigger is an actual
+## paint-kind change; a header-title peek must not silently claim a button was pressed.
 func _on_section_toggled(expanded: bool, kind: int) -> void:
 	if not expanded:
 		return
@@ -159,15 +173,20 @@ func _on_section_toggled(expanded: bool, kind: int) -> void:
 ## (before any of this panel's own toggled listeners are wired up to enforce exclusivity) -- a stale
 ## config from before this accordion existed could leave more than one expanded. One pass after all
 ## 3 are built: keep the first (Flat > Gradient > Texture priority) that's already expanded, collapse
-## the rest; if none were, default to Flat.
+## the rest; if none were, default to Flat. Syncs the winning section's Set button pressed too, so the
+## button/section pairing starts in sync -- a plain property assignment (see expand_section), not a
+## click, so this never fires action_selected at construction time.
 func _enforce_single_open() -> void:
 	var order: Array[int] = [FaceData.PaintKind.FLAT, FaceData.PaintKind.GRADIENT, FaceData.PaintKind.PATTERN]
-	var opened := false
+	var opened := -1
 	for kind in order:
 		var sec: DockSection = _sections[kind]
-		if opened:
+		if opened != -1:
 			sec.set_expanded(false)
 		elif sec.is_expanded():
-			opened = true
-	if not opened:
-		(_sections[FaceData.PaintKind.FLAT] as DockSection).set_expanded(true)
+			opened = kind
+	if opened == -1:
+		opened = FaceData.PaintKind.FLAT
+		(_sections[opened] as DockSection).set_expanded(true)
+	if _KIND_TO_BTN.has(opened) and _buttons.has(_KIND_TO_BTN[opened]):
+		(_buttons[_KIND_TO_BTN[opened]] as Button).button_pressed = true

@@ -885,6 +885,25 @@ array for per-shape z-order, see Standing decisions "Per-shape z-order" — an o
   recipe read-out. No `AssetDocument.FORMAT_VERSION` bump — UI/session-state only; one new `Settings`
   key (`UI_PAINT_PANEL_SECTION`) seeds `ctx.active_paint_kind` at boot, same pattern `UI_GRADIENT_KIND`
   already used.
+  **Addendum, same day (2): the 3 "Set to X" buttons moved from a standalone row above the accordion
+  into each section's own header row, became real toggle buttons again, and each section's inner
+  descriptive hint text was removed.** Each button is now embedded via `DockSection
+  .add_header_control()` at the right edge of its own section's header (the header title button
+  expand-fills the row, pushing the appended control to the right) — labeled bare `"Set"` now (the
+  header title text alongside it already says which kind), compact-sized (`_HEADER_BTN_SIZE`, 72×40
+  vs. the old full 96×52) since it shares a row with header text instead of owning a full row. The 3
+  buttons share one `ButtonGroup` (`toggle_mode = true` again, reversing the 2026-08-12 (1) "momentary,
+  no group" cut) so exactly one is ever pressed, kept in lockstep with the accordion's own "exactly
+  one section open" invariant: `PaintPanel.expand_section(kind)` both expands that section AND
+  presses its button (a plain `.button_pressed = true` property assignment — fires `toggled` for the
+  glyph redraw but NOT `pressed`, so it can never loop back into `action_selected`/re-trigger an
+  apply; same safe idiom the pre-redesign `ToolBar.set_active`/`PaintPanel.set_active` already relied
+  on). A header-title click (peek, unrelated to the button) still only expands/collapses via
+  `_on_section_toggled` and does NOT touch button state — clicking "▸ Gradient" to look around must
+  not visually claim its button was pressed. `PaintPanel._enforce_single_open()` now also presses the
+  winning section's button at construction, keeping both in sync from boot. Flat's content is now a
+  bare `Control.new()` (nothing to show); Texture's content is now just `set_texture_target_label`'s
+  `Label` directly (no wrapping hint text); Gradient's content is unchanged (`gradient_slot()`).
 - **Gradient fills** — per-face inline `FaceGradient`, no shared library (unlike Outline styles/
   Texturized colors); axis positioning on-canvas (Figma-style direct manipulation), everything else
   (type/stops/colors) in a panel embedded in the Paint column (was a floating panel before the Paint

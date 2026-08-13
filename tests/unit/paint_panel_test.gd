@@ -1,10 +1,11 @@
 extends "res://tests/framework/node_test_case.gd"
 ## PaintPanel: the Paint column's own button wiring (Gradient/Pattern/Paint, reusing ToolBar.Btn's
-## enum values so editor_shell's existing _on_toolbar dispatch needs no changes) as momentary "Set to
-## X" actions (no ButtonGroup membership, no persistent pressed state), the color/gradient slots
-## editor_shell parents ColorBar/GradientPanel into, and the Flat/Gradient/Texture accordion (exactly
-## one DockSection open at a time, see expand_section/_on_section_toggled). Glyph drawing is visual
-## and verified by running the EXE, same convention as toolbar_test.gd.
+## enum values so editor_shell's existing _on_toolbar dispatch needs no changes) as toggle buttons
+## embedded in each accordion section's own header row, sharing one ButtonGroup so exactly one is
+## ever pressed; the color/gradient slots editor_shell parents ColorBar/GradientPanel into; and the
+## Flat/Gradient/Texture accordion (exactly one DockSection open at a time, see
+## expand_section/_on_section_toggled) kept in lockstep with the button group. Glyph drawing is
+## visual and verified by running the EXE, same convention as toolbar_test.gd.
 
 
 func test_has_one_button_per_action() -> void:
@@ -24,15 +25,27 @@ func test_press_emits_action_selected_with_toolbar_btn_values() -> void:
 	assert_eq(got, [ToolBar.Btn.GRADIENT])
 
 
-## Flat/Gradient/Texture are one-shot "Set to X" actions now, not toggled tools -- no ButtonGroup
-## membership (there's nothing exclusive/persistent about them to reflect).
-func test_buttons_are_momentary_and_not_grouped() -> void:
+## Flat/Gradient/Texture are toggle buttons sharing one ButtonGroup -- pressing one applies that
+## paint kind AND (via the shared group) unpresses the other two, matching the one-section-open
+## accordion invariant.
+func test_buttons_are_toggles_sharing_one_group() -> void:
+	var pp := PaintPanel.new()
+	_mount(pp)
+	var group: ButtonGroup = (pp._buttons[ToolBar.Btn.PAINT] as Button).button_group
+	assert_not_null(group)
+	for btn in [ToolBar.Btn.GRADIENT, ToolBar.Btn.PATTERN, ToolBar.Btn.PAINT]:
+		var b := pp._buttons[btn] as Button
+		assert_true(b.toggle_mode)
+		assert_eq(b.button_group, group)
+
+
+## Labels are all "Set" now -- the section header's own title text ("Flat"/"Gradient"/"Texture")
+## already says which kind, so the button itself doesn't repeat it.
+func test_buttons_are_labeled_set() -> void:
 	var pp := PaintPanel.new()
 	_mount(pp)
 	for btn in [ToolBar.Btn.GRADIENT, ToolBar.Btn.PATTERN, ToolBar.Btn.PAINT]:
-		var b := pp._buttons[btn] as Button
-		assert_false(b.toggle_mode)
-		assert_null(b.button_group)
+		assert_eq((pp._buttons[btn] as ToolButton)._view.label, "Set")
 
 
 func test_refresh_keycaps_sets_keys_from_shortcuts() -> void:
@@ -92,6 +105,50 @@ func test_header_click_expands_and_collapses_others() -> void:
 	assert_true((pp._sections[FaceData.PaintKind.GRADIENT] as DockSection).is_expanded())
 	assert_false((pp._sections[FaceData.PaintKind.FLAT] as DockSection).is_expanded())
 	assert_false((pp._sections[FaceData.PaintKind.PATTERN] as DockSection).is_expanded())
+
+
+## A header-title click is a passive peek -- it must NOT touch the Set buttons' pressed state (only
+## expand_section, driven by an actual paint-kind change, does that). Otherwise casually opening a
+## section to look around would misleadingly claim its button was pressed.
+func test_header_click_does_not_change_button_pressed_state() -> void:
+	var pp := PaintPanel.new()
+	_mount(pp)
+	(pp._sections[FaceData.PaintKind.GRADIENT] as DockSection)._header.pressed.emit()
+	assert_true((pp._buttons[ToolBar.Btn.PAINT] as Button).button_pressed)  # still Flat -- unchanged
+	assert_false((pp._buttons[ToolBar.Btn.GRADIENT] as Button).button_pressed)
+
+
+## expand_section presses the matching button (and, via the shared ButtonGroup, unpresses the other
+## two) -- selection-driven sync and header clicks both end up showing consistent button state.
+func test_expand_section_presses_matching_button_and_unpresses_others() -> void:
+	var pp := PaintPanel.new()
+	_mount(pp)
+	pp.expand_section(FaceData.PaintKind.GRADIENT)
+	assert_true((pp._buttons[ToolBar.Btn.GRADIENT] as Button).button_pressed)
+	assert_false((pp._buttons[ToolBar.Btn.PAINT] as Button).button_pressed)
+	assert_false((pp._buttons[ToolBar.Btn.PATTERN] as Button).button_pressed)
+
+
+## Flat's Set button starts pressed at construction, in sync with Flat being the default-open
+## section (see _enforce_single_open).
+func test_flat_button_starts_pressed() -> void:
+	var pp := PaintPanel.new()
+	_mount(pp)
+	assert_true((pp._buttons[ToolBar.Btn.PAINT] as Button).button_pressed)
+
+
+## expand_section presses a button via a plain property assignment, not a simulated click -- it must
+## never re-emit action_selected (a caller like editor_shell._sync_paint_target_from_selection calls
+## this on every selection change; if it re-emitted, selecting a gradient face would re-trigger
+## "Set to Gradient" on every click, reintroducing the same class of bug recolor_session_test.gd's
+## test_commit_without_preview_is_a_noop guards against on the Flat side).
+func test_expand_section_does_not_emit_action_selected() -> void:
+	var pp := PaintPanel.new()
+	_mount(pp)
+	var got: Array[int] = []
+	pp.action_selected.connect(func(btn: int) -> void: got.append(btn))
+	pp.expand_section(FaceData.PaintKind.GRADIENT)
+	assert_empty(got)
 
 
 func test_set_texture_target_label_updates_readout() -> void:

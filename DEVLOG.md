@@ -5,6 +5,40 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-12 (4) — Rework Paint column: Flat/Gradient/Texture into selection-driven actions + accordion
+
+Follow-ups to (2)'s Paint column redesign, all from direct feedback:
+
+- **"Simple left click in Shape mode is now painting the shape."** Root cause:
+  `RecolorSession.commit()` unconditionally applied the color-bar's current color, even when
+  `preview()` had never run. Since Flat is the accordion's default-open section,
+  `_resync_flat_recolor()` (fired on every selection change) called `commit()` on every plain click
+  — repainting whatever was selected to whatever color happened to be sitting in the picker, no drag
+  involved. Fix: added a `_dirty` flag, set only by `preview()`; `commit()` now no-ops unless a real
+  preview happened since the last `begin()`.
+- **"Selecting/converting a shape to gradient never shows the gradient controls."** Root cause:
+  `GradientPanel._init()` still had a leftover `visible = false` from the old design, where
+  `editor_shell._on_gradient_target_changed` used to `.show()`/`.hide()` it directly. That call was
+  dropped when (2) moved visibility ownership to the wrapping Gradient `DockSection`'s own
+  expand/collapse — but nothing ever flipped the panel's own `visible` back to `true`, so it stayed
+  permanently hidden inside an otherwise-expanded section. Fix: dropped the leftover default.
+- **UI polish**: the 3 "Set to X" buttons moved from a standalone row above the accordion into each
+  section's own header row (via `DockSection.add_header_control`, right-aligned since the header
+  title expand-fills the row), relabeled bare `"Set"` (the header title already says which kind),
+  and became real toggle buttons again sharing one `ButtonGroup` — kept in lockstep with the
+  accordion via `expand_section` (presses the matching button + collapses the others, using a plain
+  property assignment so it can never loop back into re-triggering an apply). Each section's inner
+  descriptive hint text was removed — Flat's content is now empty, Texture's is just the linked-
+  recipe read-out.
+
+Tests: `recolor_session_test.gd` gained `test_commit_without_preview_is_a_noop`;
+`paint_panel_test.gd` gained toggle/group/lockstep coverage, dropped the now-inverted "momentary, not
+grouped" test. Full suite green, parse check clean, EXE rebuilt after each step.
+
+See CLAUDE.md's "Paint column" standing decision addenda for the full mechanism.
+
+---
+
 ## 2026-08-12 (3) — Add gradient handle 15° angle-snap toggle to the View Options panel
 
 Requested: a toggle in the top-right canvas overlay that, while on, snaps gradient axis-handle
