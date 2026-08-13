@@ -163,3 +163,49 @@ func test_json_round_trip_includes_parent_id() -> void:
 	s2.from_json(d)
 	assert_eq(s2.get_layer(sub).parent_id, a)
 	assert_true(s2.is_sub_layer(sub))
+
+
+## Reorder is family-aware -- see LayerStore.reorder's own doc comment for why (a plain drag used
+## to be able to desync paint order from what the Layers panel's tree display implied).
+func test_reorder_sub_layer_confined_to_own_parent_block() -> void:
+	var s := LayerStore.new()
+	var a := s.add("A")
+	var sub1 := s.add_sub_layer(a, "Sub1")
+	var sub2 := s.add_sub_layer(a, "Sub2")  # order: [a, sub1, sub2]
+	var b := s.add("B")
+	s.reorder(sub2, 0)  # try to drag sub2 below its own parent -- should clamp inside the block
+	assert_eq(s.order(), [a, sub2, sub1, b])
+	s.reorder(sub2, 99)  # try to drag sub2 past B -- should clamp to the block's top
+	assert_eq(s.order(), [a, sub1, sub2, b])
+
+
+func test_reorder_top_level_layer_carries_its_children() -> void:
+	var s := LayerStore.new()
+	var a := s.add("A")
+	var sub := s.add_sub_layer(a, "Sub")  # order: [a, sub]
+	var b := s.add("B")
+	s.reorder(a, 3)  # drag the A family above B
+	assert_eq(s.order(), [b, a, sub])
+
+
+func test_reorder_cannot_split_another_family() -> void:
+	var s := LayerStore.new()
+	var a := s.add("A")
+	var sub := s.add_sub_layer(a, "Sub")  # order: [a, sub]
+	var b := s.add("B")
+	s.reorder(b, 1)  # try to drop B between A and its own sub-layer -- must snap outside
+	assert_eq(s.order(), [b, a, sub])
+
+
+func test_from_json_repairs_interleaved_family() -> void:
+	var s := LayerStore.new()
+	# Simulates a save corrupted by the pre-fix flat reorder: sub-layers end up BELOW their own
+	# parent instead of directly above it.
+	s.from_json({"next_id": 4, "order": [
+		{"id": 0, "name": "Body", "parent_id": -1},
+		{"id": 2, "name": "EyeR", "parent_id": 1},
+		{"id": 3, "name": "EyeL", "parent_id": 1},
+		{"id": 1, "name": "Head", "parent_id": -1},
+	]})
+	assert_eq(s.order(), [0, 1, 2, 3])
+	assert_eq(s.children_of(1), [2, 3])

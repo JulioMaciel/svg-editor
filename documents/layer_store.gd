@@ -135,13 +135,69 @@ func has_color_tag(id: int) -> bool:
 	return get_color_tag(id).a > 0.0
 
 
-## Moves layer `id` to position `to_index` in the z-order (clamped).
+## Moves layer `id` to position `to_index` in the z-order (clamped). Family-aware, so a plain
+## drag-reorder can never break `add_sub_layer`'s "child sits directly above its parent" invariant
+## (nothing enforced this before -- a parent could be dragged above/below its own children,
+## desyncing paint order from what the Layers panel's tree display implied; see DEVLOG): a
+## sub-layer only reorders among its own parent's siblings (can't leave that block); a top-level
+## layer carries its whole sub-layer block along with it as one unit, and that unit is snapped
+## outward if it would otherwise land inside another family's block.
 func reorder(id: int, to_index: int) -> void:
 	if not _order.has(id):
 		return
+	if is_sub_layer(id):
+		_reorder_within_family(id, to_index)
+	else:
+		_reorder_family_block(id, to_index)
+
+
+func _reorder_within_family(id: int, to_index: int) -> void:
+	var parent_id: int = get_layer(id).parent_id
 	_order.erase(id)
-	to_index = clampi(to_index, 0, _order.size())
-	_order.insert(to_index, id)
+	var parent_idx := _order.find(parent_id)
+	if parent_idx == -1:
+		_order.append(id)  # dangling parent -- shouldn't happen, keep id rather than drop it
+		return
+	var lo := parent_idx + 1
+	var hi := lo + children_of(parent_id).size()
+	_order.insert(clampi(to_index, lo, hi), id)
+
+
+func _reorder_family_block(id: int, to_index: int) -> void:
+	var block: Array[int] = [id]
+	block.append_array(children_of(id))
+	for bid in block:
+		_order.erase(bid)
+	to_index = _snap_to_family_boundary(clampi(to_index, 0, _order.size()))
+	for i in block.size():
+		_order.insert(to_index + i, block[i])
+
+
+## Every top-level family's contiguous {start, len} span in the CURRENT `_order` -- valid only
+## while every family is already contiguous, which every mutator here maintains.
+func _family_blocks() -> Array:
+	var out: Array = []
+	var i := 0
+	while i < _order.size():
+		var pid := _order[i]
+		if is_sub_layer(pid):
+			i += 1  # dangling parent -- shouldn't happen once normalized, skip defensively
+			continue
+		var n := 1 + children_of(pid).size()
+		out.append({"start": i, "len": n})
+		i += n
+	return out
+
+
+## Snaps an absolute insertion index outward so it never lands inside another family's block --
+## used by `_reorder_family_block` so a dragged top-level layer can't split an unrelated family.
+func _snap_to_family_boundary(idx: int) -> int:
+	for b in _family_blocks():
+		var start: int = b["start"]
+		var end: int = start + b["len"]
+		if idx > start and idx < end:
+			return start if idx - start <= end - idx else end
+	return idx
 
 
 func clear() -> void:
@@ -165,3 +221,26 @@ func from_json(d: Dictionary) -> void:
 		var l := LayerData.from_json(item)
 		_layers[l.id] = l
 		_order.append(l.id)
+	_normalize_family_contiguity()
+
+
+## Repairs `_order` so every sub-layer sits directly above its parent -- a one-time defensive
+## pass for a file saved before `reorder()` became family-aware (see `reorder`'s own doc comment),
+## which could leave a parent and its children interleaved with unrelated layers. Rebuilds `_order`
+## as each top-level layer (in its existing relative order) immediately followed by its own
+## children (in THEIR existing relative order) -- a pure reshuffle, never drops or adds an id.
+func _normalize_family_contiguity() -> void:
+	var fixed: Array[int] = []
+	var placed: Dictionary = {}
+	for id in _order:
+		if is_sub_layer(id):
+			continue
+		fixed.append(id)
+		placed[id] = true
+		for child_id in children_of(id):
+			fixed.append(child_id)
+			placed[child_id] = true
+	for id in _order:
+		if not placed.has(id):
+			fixed.append(id)  # dangling parent_id -- keep, don't drop
+	_order = fixed
