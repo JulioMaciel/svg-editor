@@ -197,6 +197,39 @@ func test_reorder_cannot_split_another_family() -> void:
 	assert_eq(s.order(), [b, a, sub])
 
 
+## Hiding/locking a parent cascades to its sub-layers WITHOUT touching either sub-layer's own
+## stored flag -- re-showing the parent restores each child's independent state.
+func test_is_visible_cascades_from_hidden_parent() -> void:
+	var s := LayerStore.new()
+	var a := s.add("A")
+	var sub := s.add_sub_layer(a, "Sub")
+	assert_true(s.is_visible(sub))
+	s.set_visible(a, false)
+	assert_false(s.is_visible(sub))
+	assert_true(s.get_layer(sub).visible)  # own flag untouched
+	s.set_visible(a, true)
+	assert_true(s.is_visible(sub))  # restored
+
+
+func test_is_visible_still_false_when_sub_layer_itself_is_hidden() -> void:
+	var s := LayerStore.new()
+	var a := s.add("A")
+	var sub := s.add_sub_layer(a, "Sub")
+	s.set_visible(sub, false)
+	assert_false(s.is_visible(sub))
+	assert_true(s.is_visible(a))  # parent unaffected
+
+
+func test_is_locked_cascades_from_locked_parent() -> void:
+	var s := LayerStore.new()
+	var a := s.add("A")
+	var sub := s.add_sub_layer(a, "Sub")
+	assert_false(s.is_locked(sub))
+	s.set_locked(a, true)
+	assert_true(s.is_locked(sub))
+	assert_false(s.get_layer(sub).locked)  # own flag untouched
+
+
 func test_from_json_repairs_interleaved_family() -> void:
 	var s := LayerStore.new()
 	# Simulates a save corrupted by the pre-fix flat reorder: sub-layers end up BELOW their own

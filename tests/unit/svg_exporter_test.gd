@@ -347,6 +347,21 @@ func test_hidden_layer_skipped() -> void:
 	assert_false(svg.contains("<polygon"))
 
 
+## A hidden parent layer must also skip its sub-layer's own content -- LayerStore.is_visible
+## cascades this, and to_svg must read through it rather than a layer's raw `visible` field.
+func test_hidden_parent_layer_skips_its_sub_layer() -> void:
+	var doc := _square_doc()
+	var parent := doc.layers.order()[0]
+	var sub := doc.layers.add_sub_layer(parent, "Sub")
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(1, 0))
+	var v3 := doc.vertices.add(Vector2i(1, 1))
+	doc.faces.add(PackedInt32Array([v1, v2, v3]), sub, Color.RED)
+	doc.layers.set_visible(parent, false)
+	var svg := SvgExporter.to_svg(doc)
+	assert_false(svg.contains("<polygon"))
+
+
 func test_layer_opacity_omitted_at_default() -> void:
 	var doc := _square_doc()
 	var svg := SvgExporter.to_svg(doc)

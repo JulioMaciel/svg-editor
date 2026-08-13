@@ -20,7 +20,7 @@ static func to_svg(doc: AssetDocument) -> String:
 		lines.append(defs)
 	for layer_id in doc.layers.order():
 		var layer := doc.layers.get_layer(layer_id)
-		if layer == null or not layer.visible:
+		if layer == null or not doc.layers.is_visible(layer_id):
 			continue
 		var opacity_attr := "" if is_equal_approx(layer.opacity, 1.0) else ' opacity="%s"' % String.num(layer.opacity, 3)
 		lines.append('  <g inkscape:groupmode="layer" id="layer%d" inkscape:label="%s"%s>' % [layer_id, _escape(layer.name), opacity_attr])
@@ -40,7 +40,7 @@ static func _gradient_defs(doc: AssetDocument, offset: Vector2) -> String:
 	var defs: Array[String] = []
 	for layer_id in doc.layers.order():
 		var layer := doc.layers.get_layer(layer_id)
-		if layer == null or not layer.visible:
+		if layer == null or not doc.layers.is_visible(layer_id):
 			continue
 		for fid in doc.faces.ids_in_layer(layer_id):
 			var f := doc.faces.get_face(fid)

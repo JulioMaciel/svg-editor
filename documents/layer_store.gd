@@ -93,9 +93,16 @@ func set_visible(id: int, v: bool) -> void:
 		l.visible = v
 
 
+## A sub-layer's effective visibility also requires its parent's -- hiding "head" hides "eye R"/
+## "eye L" too, without touching either sub-layer's own stored `visible` flag (so re-showing the
+## parent restores whatever each child had independently, same nested-group semantics as Photoshop/
+## Figma). Every render/pick/edit call site reads visibility through this one method, so fixing it
+## here covers all of them at once.
 func is_visible(id: int) -> bool:
 	var l := get_layer(id)
-	return l != null and l.visible
+	if l == null or not l.visible:
+		return false
+	return l.parent_id == -1 or is_visible(l.parent_id)
 
 
 func set_locked(id: int, v: bool) -> void:
@@ -104,9 +111,15 @@ func set_locked(id: int, v: bool) -> void:
 		l.locked = v
 
 
+## Same cascading rule as `is_visible` -- a locked "head" locks "eye R"/"eye L" too, without
+## touching either sub-layer's own stored `locked` flag.
 func is_locked(id: int) -> bool:
 	var l := get_layer(id)
-	return l != null and l.locked
+	if l == null:
+		return false
+	if l.locked:
+		return true
+	return l.parent_id != -1 and is_locked(l.parent_id)
 
 
 func set_opacity(id: int, v: float) -> void:
