@@ -282,7 +282,10 @@ func _add_layer_row(layer_id: int, l: LayerData, sel_faces: Dictionary, sel_edge
 		_auto_expanded_layers.erase(layer_id)
 	var expanded: bool = _expanded.get(layer_id, false)
 	var lines_only := _shapes_are_lines_only(shapes)
-	var row := _make_row(layer_id, l, _selected_layer_ids.has(layer_id), not shapes.is_empty() or not sub_layers.is_empty(), expanded, lines_only)
+	var outline_info := TopologyOps.layer_outline_info(_doc, layer_id) if lines_only else \
+		{"has_outline": false, "color": Color.WHITE, "width": 1.0}
+	var row := _make_row(layer_id, l, _selected_layer_ids.has(layer_id), not shapes.is_empty() or not sub_layers.is_empty(),
+		expanded, lines_only, outline_info["has_outline"], outline_info["color"], outline_info["width"])
 	row.set_indent(indent)
 	_list.add_child(row)
 	if not expanded:
@@ -349,9 +352,11 @@ func _shape_selected(layer_id: int, shape: Dictionary, sel_faces: Dictionary, se
 	return false
 
 
-func _make_row(layer_id: int, l: LayerData, is_active: bool, has_shapes: bool, expanded: bool, lines_only: bool = false) -> _Row:
+func _make_row(layer_id: int, l: LayerData, is_active: bool, has_shapes: bool, expanded: bool, lines_only: bool = false,
+		has_outline: bool = false, outline_color: Color = Color.WHITE, outline_width: float = 1.0) -> _Row:
 	var row := _Row.new()
-	row.setup(layer_id, l.name, l.visible, l.locked, is_active, l.color_tag, has_shapes, expanded, lines_only)
+	row.setup(layer_id, l.name, l.visible, l.locked, is_active, l.color_tag, has_shapes, expanded, lines_only,
+		has_outline, outline_color, outline_width)
 	row.selected.connect(func() -> void: _on_layer_row_selected(layer_id))
 	row.multi_toggle_requested.connect(func() -> void: _on_layer_row_multi_toggle(layer_id))
 	row.toggled_visible.connect(func(on: bool) -> void: visibility_set.emit(layer_id, on))
@@ -710,7 +715,10 @@ func _on_row_drop(dragged_id: int, target_id: int, before: bool) -> void:
 ## hover-only trash, double-click inline rename). Middle-click opens the whole-line raw-stroke
 ## editor for EVERY line on this layer at once, but only when the layer's own shapes are all
 ## standalone lines (`_lines_only`, see LayersPanel._shapes_are_lines_only) -- a layer holding any
-## FACE shape, or an empty one, ignores middle-click, same as a FACE-kind _ShapeRow does.
+## FACE shape, or an empty one, ignores middle-click, same as a FACE-kind _ShapeRow does. A
+## lines-only layer whose lines all happen to share the exact same style also gets its own outline
+## swatch (mirrors _ShapeRow's own swatch) left of the color-tag dot -- clicking it is another way
+## to reach the same whole-layer editor middle-click opens (see TopologyOps.layer_outline_info).
 class _Row extends PanelRow:
 	signal selected
 	signal toggled_visible(on: bool)
@@ -731,6 +739,8 @@ class _Row extends PanelRow:
 	const ICON_W := 18.0
 	const DOT_GAP := 6.0  # gap between the color-tag dot and the eye icon, see _dot_cx
 	const DOT_R := 6.0
+	const OUTLINE_W := 48.0  # outline swatch (lines-only layers only), same size as _ShapeRow's own
+	const OUTLINE_GAP := 4.0
 	enum { DROP_NONE, DROP_BEFORE, DROP_AFTER }
 
 	var layer_id := -1
@@ -743,14 +753,22 @@ class _Row extends PanelRow:
 	var _has_shapes := false
 	var _shape_expanded := false
 	## True when this layer's own shapes are all standalone lines (no FACE among them, at least one
-	## EDGE) -- gates whole_layer_edit_requested, see LayersPanel._add_layer_row.
+	## EDGE) -- gates whole_layer_edit_requested AND the outline swatch below, see
+	## LayersPanel._add_layer_row/_shapes_are_lines_only.
 	var _lines_only := false
+	## Resolved outline swatch for a lines-only layer, ONLY when every one of its lines shares the
+	## exact same style (TopologyOps.layer_outline_info/layer_lines_share_style) -- a swatch implying
+	## uniformity that isn't really there would be misleading. False/default for any non-lines-only
+	## layer, an empty one, or a lines-only layer whose lines actually differ.
+	var _has_outline := false
+	var _outline_color := Color.WHITE
+	var _outline_width := 1.0
 	## Extra indent (px) for a sub-layer row, one tree-depth step past a top-level layer -- see
 	## LayersPanel._SUBLAYER_INDENT. 0 for a top-level row.
 	var _indent := 0.0
 
 
-	func setup(id: int, l_name: String, vis: bool, locked: bool, active: bool, color_tag: Color = Color(0, 0, 0, 0), has_shapes: bool = false, expanded: bool = false, lines_only: bool = false) -> void:
+	func setup(id: int, l_name: String, vis: bool, locked: bool, active: bool, color_tag: Color = Color(0, 0, 0, 0), has_shapes: bool = false, expanded: bool = false, lines_only: bool = false, has_outline: bool = false, outline_color: Color = Color.WHITE, outline_width: float = 1.0) -> void:
 		layer_id = id
 		_name = l_name
 		_visible_on = vis
@@ -760,6 +778,9 @@ class _Row extends PanelRow:
 		_has_shapes = has_shapes
 		_shape_expanded = expanded
 		_lines_only = lines_only
+		_has_outline = has_outline
+		_outline_color = outline_color
+		_outline_width = outline_width
 
 
 	func set_indent(v: float) -> void:
@@ -797,6 +818,8 @@ class _Row extends PanelRow:
 			_draw_tree_guide(mid_y)
 		if _has_shapes:
 			_draw_chevron(Vector2(CHEVRON_X + _indent, mid_y - 3.0), 3.0, _shape_expanded)
+		if _lines_only:
+			_draw_outline_toggle(Vector2(_outline_x() + OUTLINE_W * 0.5, mid_y), 18.0)
 		_draw_eye(Vector2(_eye_x() + ICON_W * 0.5, mid_y), 6.0)
 		_draw_lock(Vector2(_lock_x() + ICON_W * 0.5, mid_y), 6.0)
 		if _color_tag.a > 0.001:
@@ -879,8 +902,32 @@ class _Row extends PanelRow:
 		return _eye_x() - DOT_GAP - DOT_R
 
 
+	## Outline swatch, left of the color-tag dot's own slot -- lines-only layers only (see
+	## _lines_only); the reserved width is only added in _right_reserved_w() when _lines_only is
+	## true, so an ordinary (non-lines-only) layer row's eye/lock/dot keep their exact original X.
+	func _outline_x() -> float:
+		return _dot_cx() - DOT_R - OUTLINE_GAP - OUTLINE_W
+
+
+	func _outline_rect() -> Rect2:
+		return Rect2(_outline_x(), 0.0, OUTLINE_W, size.y)
+
+
+	## A short line sample at the shared stroke color/width every line on this layer resolves to --
+	## same "swatch shows the real render" idiom as _ShapeRow's own outline swatch. Blank -- no glyph,
+	## no hit target -- when _has_outline is false (not lines-only, empty, or the lines actually
+	## differ, see layer_lines_share_style).
+	func _draw_outline_toggle(c: Vector2, r: float) -> void:
+		if not _has_outline:
+			return
+		draw_line(c + Vector2(-r, 0.0), c + Vector2(r, 0.0), _outline_color, clampf(_outline_width * 6.0, 1.5, 10.0))
+
+
 	func _right_reserved_w() -> float:
-		return ICON_W * 2.0 + DOT_GAP + DOT_R * 2.0
+		var w := ICON_W * 2.0 + DOT_GAP + DOT_R * 2.0
+		if _lines_only:
+			w += OUTLINE_W + OUTLINE_GAP
+		return w
 
 
 	func _chevron_rect() -> Rect2:
@@ -929,6 +976,9 @@ class _Row extends PanelRow:
 			return true
 		if _has_shapes and _chevron_rect().has_point(mb.position):
 			chevron_toggled.emit()
+			return true
+		if _lines_only and _has_outline and _outline_rect().has_point(mb.position):
+			whole_layer_edit_requested.emit(get_screen_position() + mb.position)
 			return true
 		if mb.ctrl_pressed or mb.shift_pressed:
 			multi_toggle_requested.emit()

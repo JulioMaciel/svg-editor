@@ -263,3 +263,23 @@ ever collects that one line's own edge ids, since it's a different call site bui
 narrower `edge_ids` list into the same session machinery. No new signal payload beyond `layer_id` +
 `at` (`LayersPanel.whole_layer_edit_requested`) — the handler resolves the edge set itself, same
 "signal carries intent, shell resolves geometry" split every other Layers-panel action already uses.
+
+### Per-layer outline swatch
+
+A lines-only layer whose lines ALL happen to share the exact same resolved stroke style also gets
+its own outline swatch on the row (`_Row._has_outline`/`_outline_color`/`_outline_width`, drawn/hit
+-tested via `_draw_outline_toggle`/`_outline_rect`, positioned left of the color-tag dot) — the
+layer-row counterpart to `_ShapeRow`'s own swatch each line child already has. Clicking it fires the
+exact same `whole_layer_edit_requested` signal middle-click does; it's an additional visible
+affordance, not a separate action. `TopologyOps.layer_lines_share_style(doc, layer_id)` compares
+EVERY `RawStrokeEditSession` field (`stroke, width, roughness, bowing, sketch_passes, dash_length,
+dash_gap, cap, join, line_count, line_gap`) across the layer's own edges, not just stroke/width —
+a swatch that implied uniformity on, say, color/width alone while cap/dash actually differed would
+be misleading. `TopologyOps.layer_outline_info(doc, layer_id)` is the layer-wide counterpart to
+`shape_outline_info`, but — unlike that function's own "first edge is representative" simplification
+— returns `has_outline=false` (blank swatch, no glyph, no hit target) outright unless
+`layer_lines_share_style` is true first. `LayersPanel._add_layer_row` only even calls it when
+`_shapes_are_lines_only` is already true, so a layer holding any FACE never shows a swatch no matter
+what its edges' styles happen to look like — `layer_lines_share_style`/`layer_outline_info` operate
+directly on `doc.edges.ids_in_layer(layer_id)` and trust the caller for that "lines-only" precondition
+rather than re-deriving shape kind themselves.

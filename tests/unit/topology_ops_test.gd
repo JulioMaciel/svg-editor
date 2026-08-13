@@ -583,6 +583,47 @@ func test_shape_outline_info_empty_edge_ids_reports_no_outline() -> void:
 	assert_false(TopologyOps.shape_outline_info(doc, [])["has_outline"])
 
 
+func test_layer_lines_share_style_true_when_all_lines_match() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(2, 0)], layer, Color.RED, 2.0)
+	TopologyOps.add_open_polyline(doc, [Vector2i(10, 10), Vector2i(12, 10)], layer, Color.RED, 2.0)
+	assert_true(TopologyOps.layer_lines_share_style(doc, layer))
+
+
+func test_layer_lines_share_style_false_when_a_line_differs() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(2, 0)], layer, Color.RED, 2.0)
+	TopologyOps.add_open_polyline(doc, [Vector2i(10, 10), Vector2i(12, 10)], layer, Color.BLUE, 2.0)
+	assert_false(TopologyOps.layer_lines_share_style(doc, layer))
+
+
+func test_layer_lines_share_style_false_for_empty_layer() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	assert_false(TopologyOps.layer_lines_share_style(doc, layer))
+
+
+func test_layer_outline_info_resolves_shared_style() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(2, 0)], layer, Color.GREEN, 3.0)
+	TopologyOps.add_open_polyline(doc, [Vector2i(10, 10), Vector2i(12, 10)], layer, Color.GREEN, 3.0)
+	var info := TopologyOps.layer_outline_info(doc, layer)
+	assert_true(info["has_outline"])
+	assert_eq(info["color"], Color.GREEN)
+	assert_eq(info["width"], 3.0)
+
+
+func test_layer_outline_info_blank_when_lines_differ() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(2, 0)], layer, Color.GREEN, 3.0)
+	TopologyOps.add_open_polyline(doc, [Vector2i(10, 10), Vector2i(12, 10)], layer, Color.GREEN, 5.0)
+	assert_false(TopologyOps.layer_outline_info(doc, layer)["has_outline"])
+
+
 func test_face_owning_boundary_edge_returns_the_face() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]

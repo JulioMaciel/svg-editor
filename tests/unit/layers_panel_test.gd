@@ -1523,6 +1523,60 @@ func test_layer_row_middle_click_on_convert_to_lines_sublayer_emits_whole_layer_
 	assert_eq(got[0][0], sub_id)
 
 
+func test_layer_row_shows_outline_swatch_when_lines_share_style() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(2, 0)], id, Color.RED, 2.0)
+	TopologyOps.add_open_polyline(doc, [Vector2i(10, 10), Vector2i(12, 10)], id, Color.RED, 2.0)
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	assert_true(row._has_outline)
+	assert_eq(row._outline_color, Color.RED)
+	assert_eq(row._outline_width, 2.0)
+
+
+func test_layer_row_no_outline_swatch_when_lines_differ() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(2, 0)], id, Color.RED, 2.0)
+	TopologyOps.add_open_polyline(doc, [Vector2i(10, 10), Vector2i(12, 10)], id, Color.BLUE, 2.0)
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	assert_false(row._has_outline)
+
+
+func test_layer_row_no_outline_swatch_for_layer_with_a_face() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED, Color.BLACK, 2)
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	assert_false(row._has_outline)
+
+
+func test_layer_row_outline_swatch_click_emits_whole_layer_edit_requested() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(2, 0)], id, Color.RED, 2.0)
+	TopologyOps.add_open_polyline(doc, [Vector2i(10, 10), Vector2i(12, 10)], id, Color.RED, 2.0)
+	panel.refresh(doc, id)
+	var got: Array = []
+	panel.whole_layer_edit_requested.connect(func(lid: int, at: Vector2) -> void: got.append([lid, at]))
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(row._outline_x() + 5.0, 13.0)))
+	assert_eq(got.size(), 1)
+	assert_eq(got[0][0], id)
+
+
 ## --- Cross-session persistence (set_asset_key/rekey_asset/_persist_state) ---------------------
 ## Settings is isolated to a throwaway temp config per test (node_test_case -> settings_test_case),
 ## so these round-trip through the real ConfigFile read/write path without touching user://settings.cfg.

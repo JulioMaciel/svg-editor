@@ -1330,6 +1330,40 @@ static func shape_outline_info(doc: AssetDocument, edge_ids: Array) -> Dictionar
 	return {"has_outline": e.stroke.a > 0.0 and e.width > 0.0, "hidden": e.outline_hidden, "color": e.stroke, "width": e.width}
 
 
+## True if `layer_id`'s own standalone edges (assumed already lines-only by the caller -- see
+## LayersPanel._shapes_are_lines_only, this doesn't re-derive shape kind) all share the exact same
+## resolved stroke style -- every RawStrokeEditSession field, not just stroke/width, so a per-layer
+## outline swatch never implies a uniformity that isn't really there. Empty layer counts as false
+## (nothing to compare).
+static func layer_lines_share_style(doc: AssetDocument, layer_id: int) -> bool:
+	var edge_ids := doc.edges.ids_in_layer(layer_id)
+	if edge_ids.is_empty():
+		return false
+	var first := doc.edges.get_edge(edge_ids[0])
+	if first == null:
+		return false
+	for i in range(1, edge_ids.size()):
+		var e := doc.edges.get_edge(edge_ids[i])
+		if e == null:
+			return false
+		if e.stroke != first.stroke or e.width != first.width or e.roughness != first.roughness \
+				or e.bowing != first.bowing or e.sketch_passes != first.sketch_passes \
+				or e.dash_length != first.dash_length or e.dash_gap != first.dash_gap \
+				or e.cap != first.cap or e.join != first.join or e.line_count != first.line_count \
+				or e.line_gap != first.line_gap:
+			return false
+	return true
+
+
+## Layer-wide counterpart to shape_outline_info, for the Layers panel's per-layer outline swatch on
+## a lines-only layer row -- resolved ONLY when layer_lines_share_style is true; has_outline=false
+## (blank swatch) otherwise, same "don't imply uniformity that isn't there" reasoning.
+static func layer_outline_info(doc: AssetDocument, layer_id: int) -> Dictionary:
+	if not layer_lines_share_style(doc, layer_id):
+		return {"has_outline": false, "hidden": false, "color": Color.WHITE, "width": 0.0}
+	return shape_outline_info(doc, doc.edges.ids_in_layer(layer_id))
+
+
 ## Edge ids for either shape kind's outline -- the boundary for a FACE, the standalone chain for an
 ## EDGE (Line). Shared by the Set/Remove/Edit Outline Layers-panel context-menu actions so they work
 ## uniformly on both kinds, mirroring set_shape_hidden/set_shape_outline_hidden's own kind-branch.
