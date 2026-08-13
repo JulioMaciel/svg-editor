@@ -1204,12 +1204,14 @@ func test_shape_row_right_click_face_kind_offers_select_faces_and_shape() -> voi
 	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
 	# opaque black/width-2 stroke counts as a real outline, so Remove/Edit Outline both show too.
-	assert_eq(panel._shape_popup.item_count, 11)
-	assert_eq(panel._shape_popup.get_item_text(5), "Select Faces")
-	assert_eq(panel._shape_popup.get_item_text(6), "Select Shape")
-	assert_eq(panel._shape_popup.get_item_text(8), "Set Outline")
-	assert_eq(panel._shape_popup.get_item_text(9), "Remove Outline")
-	assert_eq(panel._shape_popup.get_item_text(10), "Edit Outline")
+	# FACE row on a top-level layer also offers "Convert to Lines".
+	assert_eq(panel._shape_popup.item_count, 12)
+	assert_eq(panel._shape_popup.get_item_text(2), "Convert to Lines")
+	assert_eq(panel._shape_popup.get_item_text(6), "Select Faces")
+	assert_eq(panel._shape_popup.get_item_text(7), "Select Shape")
+	assert_eq(panel._shape_popup.get_item_text(9), "Set Outline")
+	assert_eq(panel._shape_popup.get_item_text(10), "Remove Outline")
+	assert_eq(panel._shape_popup.get_item_text(11), "Edit Outline")
 	var got: Array = []
 	panel.shape_select_kind_requested.connect(func(kind: int, seed_id: int, select_kind: int) -> void: got.append([kind, seed_id, select_kind]))
 	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.SELECT_FACES)
@@ -1231,8 +1233,8 @@ func test_shape_row_right_click_offers_only_set_outline_when_no_outline() -> voi
 	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
 	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
-	assert_eq(panel._shape_popup.item_count, 9)  # Duplicate/Delete/sep/SelectVertices/SelectEdges/SelectFaces/SelectShape/sep/SetOutline
-	assert_eq(panel._shape_popup.get_item_text(8), "Set Outline")
+	assert_eq(panel._shape_popup.item_count, 10)  # Duplicate/Delete/ConvertToLines/sep/SelectVertices/SelectEdges/SelectFaces/SelectShape/sep/SetOutline
+	assert_eq(panel._shape_popup.get_item_text(9), "Set Outline")
 
 
 func test_shape_row_set_outline_action_emits_shape_set_outline_requested() -> void:

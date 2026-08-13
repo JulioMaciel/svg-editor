@@ -201,3 +201,39 @@ kind-must-travel-with-seed gotcha both still apply verbatim to the current code)
   a bare int became ambiguous (a face id and an edge id can collide) — `_emit_panel_selection` used
   to hardcode `SelectionModel.Kind.EDGE` for every group member, which would have silently resolved
   a FACE member through `TopologyOps.connected_component` with the wrong kind.
+
+## Convert to Lines (2026-08-13)
+
+Layers-panel shape-row right-click, FACE-kind rows only: **"Convert to Lines"** discards a shape's
+fill/topology-as-polygon outright and reborns its resolved boundary as fully independent standalone
+lines on a fresh sub-layer of the shape's own layer — `TopologyOps.convert_shape_to_lines(doc,
+face_id, name := "") -> int` (`features/topology_ops.gd`, next to `create_group`/`ungroup`).
+Confirmed design choice (not a default worth revisiting lightly): each boundary edge becomes a
+**fully independent** line, not one shared-vertex closed polyline — a 4-sided shape's boundary
+splits into 8 fresh vertices (2 private ones per edge), not the 4 shared corners the original face
+had, so the Layers panel shows N separate "Line N" rows for an N-edge shape and dragging one line's
+endpoint no longer drags its former neighbor's. Same one-level-of-nesting cap `create_group`/
+`add_sub_layer` already enforce — refuses (-1) if the face's own layer is already itself a
+sub-layer (the context-menu item is hidden in that case, mirroring how "Add Sub-layer" only shows
+on a top-level layer row).
+
+Mechanically: builds every clone (fresh `a`/`b` vertices + a brand-new `EdgeStore.add(...)` copying
+`stroke/width/roughness/bowing/sketch_passes/dash_length/dash_gap/cap/join/line_count/line_gap`,
+then `curve/cp1/cp2/extra_cp1/extra_cp2` by hand afterward, same manual field list `duplicate_layer`
+already uses — there's no shared "clone this EdgeData's style" helper in the codebase) *before*
+touching the source face, then `delete_face` (removes only the `FaceData`, leaves the original
+edges/vertices alone), then sweeps up the now-source-less original boundary edges — but **only**
+those `TopologyOps.face_owning_boundary_edge` (re-evaluated post-delete) no longer reports any other
+owner for. This is the exact same hazard `delete_shape` already guards against (see its own doc
+comment, `features/topology_ops.gd:1211-1230`): two adjacent faces can share one literal boundary
+edge id (`boundary_edge_ids`/`find_between` dedup by vertex pair, not by which face "asked"), so
+ripping out a still-claimed original would corrupt the neighboring face's boundary even though its
+own Layers-panel row survives. A shared original edge is left completely untouched (still on its
+original layer, still serving its neighbor) — the new sub-layer still gets its own independent
+cloned line for that segment regardless, since cloning always happens before the cleanup check.
+New lines get a blank `name` (falls back to the auto "Line N" display, per "Naming" above) and
+default `hidden`/`outline_hidden` — this is a fresh derived shape, not an exact duplicate, so
+nothing carries over that isn't part of the edge's own resolved stroke/curve data.
+
+No `FORMAT_VERSION` bump — reuses `add_sub_layer`/`EdgeStore.add`/ordinary vertex adds, all
+already-covered mutation shapes.

@@ -458,6 +458,7 @@ func _build_ui() -> void:
 	_layers.shape_select_kind_requested.connect(_on_layer_shape_select_kind)
 	_layers.shape_duplicate_requested.connect(_on_layer_shape_duplicate)
 	_layers.shape_delete_requested.connect(_on_layer_shape_delete)
+	_layers.shape_convert_to_lines_requested.connect(_on_layer_shape_convert_to_lines)
 	_layers.shape_hover_requested.connect(_on_layer_shape_hover)
 	_layers.shape_hover_cleared.connect(_on_layer_shape_hover_cleared)
 	_layers.shape_visibility_set.connect(_on_shape_visibility_set)
@@ -2322,6 +2323,22 @@ func _on_layer_shape_delete(kind: int, seed_id: int) -> void:
 			_selection.remove(SelectionModel.Kind.VERTEX, int(vid))
 	_refresh_layers()
 	DebugLog.line("[layers] deleted shape kind=%d seed=%d" % [kind, seed_id])
+
+
+## Layers panel per-shape "Convert to Lines" (right-click a single FACE-kind row): discards the
+## shape's fill/polygon identity and reborns its boundary as fully independent standalone lines on
+## a fresh sub-layer of the shape's own layer (see TopologyOps.convert_shape_to_lines). FACE-only --
+## the context menu only ever offers this for a FACE row.
+func _on_layer_shape_convert_to_lines(kind: int, seed_id: int) -> void:
+	if kind != SelectionModel.Kind.FACE:
+		return
+	_ctx.begin_change()
+	var sub_id := TopologyOps.convert_shape_to_lines(_doc, seed_id)
+	_ctx.end_change()
+	if sub_id != -1:
+		_set_active_layer(sub_id)
+		DebugLog.line("[layers] converted shape %d to lines on sub-layer #%d" % [seed_id, sub_id])
+	_refresh_layers()
 
 
 ## A live view tweak (like layer visibility) — not its own undo step.

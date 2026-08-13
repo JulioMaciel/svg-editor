@@ -1462,6 +1462,52 @@ static func create_group(doc: AssetDocument, layer_id: int, member_seeds: Array[
 	return sub_id
 
 
+## Converts a face's fill/topology into fully independent standalone lines, one per boundary
+## edge, moved onto a fresh sub-layer of the face's own layer. The face (and its polygon
+## identity) is discarded outright -- only its resolved outline survives, as ordinary standalone
+## EdgeData with no shared vertices between segments (each edge gets its own fresh a/b vertices,
+## even where two boundary edges met at a shared corner -- confirmed design choice: lines stay
+## fully independent, not one merged closed polyline). If a boundary edge is also claimed by a
+## still-existing neighboring face (shared border), the original edge is left completely
+## untouched for that neighbor -- same hazard/precedent `delete_shape` already guards against --
+## and the new sub-layer still gets its own independent cloned line for that segment. Refuses
+## (-1, no-op) if the face doesn't exist or its layer is already itself a sub-layer (one level of
+## nesting only, same cap `create_group`/`add_sub_layer` enforce). Returns the new sub-layer id.
+static func convert_shape_to_lines(doc: AssetDocument, face_id: int, name: String = "") -> int:
+	var face := doc.faces.get_face(face_id)
+	if face == null:
+		return -1
+	var layer_id: int = face.layer
+	if doc.layers.is_sub_layer(layer_id):
+		return -1
+	var edge_ids := boundary_edge_ids(doc, face_id)
+	if edge_ids.is_empty():
+		return -1
+	var sub_name := name if not name.is_empty() else (face.name if not face.name.is_empty() else "Lines")
+	var sub_id := doc.layers.add_sub_layer(layer_id, sub_name)
+	if sub_id == -1:
+		return -1
+	for eid in edge_ids:
+		var e := doc.edges.get_edge(eid)
+		if e == null:
+			continue
+		var na := doc.vertices.add(doc.vertices.get_pos(e.a))
+		var nb := doc.vertices.add(doc.vertices.get_pos(e.b))
+		var neid := doc.edges.add(na, nb, sub_id, e.stroke, e.width, e.roughness, e.bowing,
+			e.sketch_passes, e.dash_length, e.dash_gap, e.cap, e.join, e.line_count, e.line_gap)
+		var ne := doc.edges.get_edge(neid)
+		ne.curve = e.curve
+		ne.cp1 = e.cp1
+		ne.cp2 = e.cp2
+		ne.extra_cp1 = e.extra_cp1.duplicate()
+		ne.extra_cp2 = e.extra_cp2.duplicate()
+	delete_face(doc, face_id)
+	for eid in edge_ids:
+		if face_owning_boundary_edge(doc, eid) == -1:
+			delete_edge(doc, eid)
+	return sub_id
+
+
 ## Ungroups `sub_layer_id` -- every shape currently on it moves back to its parent layer (the shapes
 ## themselves are left untouched, same as any other Layers-panel "shape" row), then the now-empty
 ## sub-layer is deleted. No-op if `sub_layer_id` isn't actually a sub-layer.

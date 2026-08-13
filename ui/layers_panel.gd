@@ -92,6 +92,11 @@ signal shape_whole_edit_requested(kind: int, seed_id: int, at: Vector2)
 signal group_requested(layer_id: int, member_seeds: Array[Dictionary])
 signal shape_duplicate_requested(kind: int, seed_id: int)
 signal shape_delete_requested(kind: int, seed_id: int)
+## Right-click "Convert to Lines" on a single FACE-kind row -- discards the shape's fill/polygon
+## identity and reborns its boundary as fully independent standalone lines on a fresh sub-layer
+## (see TopologyOps.convert_shape_to_lines). Only offered for a FACE row whose own layer isn't
+## already a sub-layer (one level of nesting only, same cap "Add Sub-layer" already enforces).
+signal shape_convert_to_lines_requested(kind: int, seed_id: int)
 ## Right-click "Select ..." on a single shape/line row -- the opt-in counterpart to a plain click
 ## (see shape_select_requested above). `select_kind` is a SelectionModel.Kind to select just
 ## vertices/edges/faces, or the sentinel `SELECT_ALL` below for the whole connected component
@@ -108,7 +113,7 @@ const SELECT_ALL := -1  # shape_select_kind_requested's select_kind sentinel for
 
 enum _MenuId { SELECT_ALL, DUPLICATE, COPY, MERGE_DOWN, MOVE_SELECTION, ADD_SUBLAYER, OPACITY, COLOR_TAG, CLEAR_TAG, DELETE }
 enum _ShapePopupMode { GROUP_LINES, DUPLICATE_SHAPE }
-enum _ShapeMenuId { DUPLICATE, DELETE, SELECT_VERTICES, SELECT_EDGES, SELECT_FACES, SELECT_SHAPE, SET_OUTLINE, REMOVE_OUTLINE, EDIT_OUTLINE }
+enum _ShapeMenuId { DUPLICATE, DELETE, CONVERT_TO_LINES, SELECT_VERTICES, SELECT_EDGES, SELECT_FACES, SELECT_SHAPE, SET_OUTLINE, REMOVE_OUTLINE, EDIT_OUTLINE }
 
 var _list := VBoxContainer.new()
 var _active_id := -1
@@ -517,6 +522,8 @@ func _on_shape_context(layer_id: int, kind: int, seed_id: int, screen_pos: Vecto
 		_shape_popup.clear()
 		_shape_popup.add_item("Duplicate", _ShapeMenuId.DUPLICATE)
 		_shape_popup.add_item("Delete", _ShapeMenuId.DELETE)
+		if kind == SelectionModel.Kind.FACE and not _doc.layers.is_sub_layer(layer_id):
+			_shape_popup.add_item("Convert to Lines", _ShapeMenuId.CONVERT_TO_LINES)
 		_shape_popup.add_separator()
 		_shape_popup.add_item("Select Vertices", _ShapeMenuId.SELECT_VERTICES)
 		_shape_popup.add_item("Select Edges", _ShapeMenuId.SELECT_EDGES)
@@ -575,6 +582,8 @@ func _on_shape_popup_action(id: int) -> void:
 					shape_duplicate_requested.emit(int(d["kind"]), int(d["seed_id"]))
 				_ShapeMenuId.DELETE:
 					shape_delete_requested.emit(int(d["kind"]), int(d["seed_id"]))
+				_ShapeMenuId.CONVERT_TO_LINES:
+					shape_convert_to_lines_requested.emit(int(d["kind"]), int(d["seed_id"]))
 				_ShapeMenuId.SELECT_VERTICES:
 					shape_select_kind_requested.emit(int(d["kind"]), int(d["seed_id"]), SelectionModel.Kind.VERTEX)
 				_ShapeMenuId.SELECT_EDGES:

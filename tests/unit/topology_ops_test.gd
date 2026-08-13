@@ -2259,6 +2259,100 @@ func test_ungroup_moves_face_members_back_to_parent_and_removes_sublayer() -> vo
 	assert_eq(doc.faces.get_face(fid_b).layer, layer)
 
 
+## "Convert to Lines" discards the face outright and reborns its 4 boundary edges as fully
+## independent lines (confirmed design: corners split, not one shared-vertex closed polyline) --
+## 8 fresh vertices, not 4 shared ones, and the original face/edges/vertices are gone.
+func test_convert_shape_to_lines_splits_boundary_into_independent_lines_on_new_sublayer() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLACK, 2)
+	var orig_edge_ids: Array = TopologyOps.boundary_edge_ids(doc, fid)
+	var orig_vertex_ids: Array = doc.faces.get_face(fid).loop
+	var sub_id := TopologyOps.convert_shape_to_lines(doc, fid)
+	assert_ne(sub_id, -1)
+	assert_false(doc.faces.has(fid))
+	assert_true(doc.layers.is_sub_layer(sub_id))
+	assert_eq(doc.layers.get_layer(sub_id).parent_id, layer)
+	for eid in orig_edge_ids:
+		assert_false(doc.edges.has(int(eid)))
+	for vid in orig_vertex_ids:
+		assert_false(doc.vertices.has(int(vid)))
+	var new_edge_ids := doc.edges.ids_in_layer(sub_id)
+	assert_eq(new_edge_ids.size(), 4)
+	var seen_vertices: Dictionary = {}
+	for eid in new_edge_ids:
+		var e := doc.edges.get_edge(eid)
+		assert_false(seen_vertices.has(e.a))
+		seen_vertices[e.a] = true
+		assert_false(seen_vertices.has(e.b))
+		seen_vertices[e.b] = true
+	assert_eq(seen_vertices.size(), 8)
+
+
+func test_convert_shape_to_lines_refuses_when_layer_is_already_a_sub_layer() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var sub_id := doc.layers.add_sub_layer(layer, "Sub")
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, sub_id, Color.RED, Color.BLACK, 2)
+	assert_eq(TopologyOps.convert_shape_to_lines(doc, fid), -1)
+	assert_true(doc.faces.has(fid))
+
+
+## Same shared-boundary-edge scenario test_delete_shape_keeps_edge_still_used_by_neighboring_face
+## guards -- converting "Shape 2" (which shares one full boundary edge with still-existing "in")
+## must leave that shared original edge/vertices completely untouched on their original layer, while
+## still producing an independent cloned line for that segment on the new sub-layer.
+func test_convert_shape_to_lines_keeps_edge_still_used_by_neighboring_face() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v0 := doc.vertices.add(Vector2(0, 0))
+	var v1 := doc.vertices.add(Vector2(3, 0))
+	var v2 := doc.vertices.add(Vector2(3, 3))
+	var v3 := doc.vertices.add(Vector2(0, 3))
+	var v4 := doc.vertices.add(Vector2(6, 0))
+	var v5 := doc.vertices.add(Vector2(6, 3))
+	var shared_eid := doc.edges.add(v1, v2, layer, Color.BLACK, 1)
+	doc.edges.add(v0, v1, layer, Color.BLACK, 1)
+	doc.edges.add(v2, v3, layer, Color.BLACK, 1)
+	doc.edges.add(v3, v0, layer, Color.BLACK, 1)
+	var face_in := doc.faces.add(PackedInt32Array([v0, v1, v2, v3]), layer, Color.RED)
+	doc.edges.add(v4, v1, layer, Color.BLACK, 1)
+	doc.edges.add(v5, v4, layer, Color.BLACK, 1)
+	doc.edges.add(v2, v5, layer, Color.BLACK, 1)
+	var face_shape2 := doc.faces.add(PackedInt32Array([v1, v4, v5, v2]), layer, Color.BLUE)
+
+	var sub_id := TopologyOps.convert_shape_to_lines(doc, face_shape2)
+
+	assert_ne(sub_id, -1)
+	assert_false(doc.faces.has(face_shape2))
+	assert_true(doc.faces.has(face_in))
+	assert_true(doc.edges.has(shared_eid))
+	assert_eq(doc.edges.get_edge(shared_eid).layer, layer)
+	assert_true(doc.vertices.has(v1))
+	assert_true(doc.vertices.has(v2))
+	assert_eq(doc.edges.ids_in_layer(sub_id).size(), 4)
+
+
+func test_convert_shape_to_lines_copies_style_and_curve_fields_onto_each_new_line() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.GREEN, 3.0)
+	var src_eid: int = TopologyOps.boundary_edge_ids(doc, fid)[0]
+	var src := doc.edges.get_edge(src_eid)
+	src.curve = EdgeData.CurveKind.QUAD
+	src.cp1 = Vector2(0.3, 0.1)
+	var sub_id := TopologyOps.convert_shape_to_lines(doc, fid)
+	var found_curved := false
+	for eid in doc.edges.ids_in_layer(sub_id):
+		var e := doc.edges.get_edge(eid)
+		assert_eq(e.stroke, Color.GREEN)
+		assert_eq(e.width, 3.0)
+		if e.curve == EdgeData.CurveKind.QUAD:
+			found_curved = true
+			assert_eq(e.cp1, Vector2(0.3, 0.1))
+	assert_true(found_curved)
+
+
 ## A "Group" sub-layer's shapes stop showing up in the ORIGINAL layer's layer_shapes list entirely
 ## once grouped -- they now belong to the new sub-layer's own list instead (same recursive rendering
 ## path any sub-layer's shapes use, no special GROUP-entry nesting needed anymore).
