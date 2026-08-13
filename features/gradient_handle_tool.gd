@@ -132,7 +132,9 @@ func _try_grab_handle() -> bool:
 
 
 ## Moves the dragged handle to the live cursor position. Lazily opens the undo step on the first
-## actual move (mirrors EditTool's Curve-mode handle drag convention).
+## actual move (mirrors EditTool's Curve-mode handle drag convention). While ctx.gradient_angle_snap
+## is on, the p1 (direction/radius) handle's angle around p0 rounds to the nearest 15° -- p0 itself
+## is a pivot, not a direction, so it's never snapped.
 func _drag_handle() -> void:
 	var f := ctx.doc.faces.get_face(_handle_face_id)
 	if f == null or f.gradient == null:
@@ -140,5 +142,18 @@ func _drag_handle() -> void:
 	if not _change_open:
 		ctx.begin_change()
 		_change_open = true
-	f.gradient.move_point(_handle_idx, ctx.canvas.cursor_world())
+	var world := ctx.canvas.cursor_world()
+	if _handle_idx == 1 and ctx.gradient_angle_snap:
+		world = _snap_to_angle(f.gradient.p0, world)
+	f.gradient.move_point(_handle_idx, world)
 	ctx.doc.emit_changed()
+
+
+## Rounds `world`'s angle around `origin` to the nearest 15°, preserving its distance from origin.
+func _snap_to_angle(origin: Vector2, world: Vector2) -> Vector2:
+	var delta := world - origin
+	if delta.length() < 0.001:
+		return world
+	var step := deg_to_rad(15.0)
+	var angle: float = round(delta.angle() / step) * step
+	return origin + Vector2(cos(angle), sin(angle)) * delta.length()

@@ -101,7 +101,7 @@ var _dispatch: Dictionary[StringName, Callable] = {}
 
 var _canvas: CanvasView
 var _canvas_host: Control  # expand-fill host around _canvas, same as any other dock
-var _view_options: ViewOptionsPanel  # floating top-right overlay: grid/edges/vertices/curve toggles
+var _view_options: ViewOptionsPanel  # floating top-right overlay: grid/edges/vertices/curve/gradient-angle-snap toggles
 var _color_bar: ColorBar  # embedded in the Paint column: paint color + recent-colors history
 var _paint_panel: PaintPanel  # dock column right after the canvas: every painting tool grouped in one place
 var _canvas_cell_px: int = 0  # tracks current base_cell_px for the zoom-fit math
@@ -531,15 +531,17 @@ func _build_draw_view() -> HBoxContainer:
 	var view_show_edges := Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_EDGES, SettingsKeys.DEFAULT_VIEW_SHOW_EDGES)
 	var view_show_vertices := Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_VERTICES, SettingsKeys.DEFAULT_VIEW_SHOW_VERTICES)
 	var view_show_curve_handles := Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_CURVE_HANDLES, SettingsKeys.DEFAULT_VIEW_SHOW_CURVE_HANDLES)
+	var gradient_angle_snap_on := Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_GRADIENT_ANGLE_SNAP, SettingsKeys.DEFAULT_VIEW_GRADIENT_ANGLE_SNAP)
 	_canvas.set_pref_grid(view_show_grid)
 	_canvas.set_pref_edges(view_show_edges)
 	_canvas.set_pref_vertices(view_show_vertices)
 	_canvas.set_pref_curve_handles(view_show_curve_handles)
+	_ctx.gradient_angle_snap = gradient_angle_snap_on
 	# Decimal grid is deliberately session-only, not persisted -- always boots off (CanvasView
 	# ._pref_decimal_grid/ToolBar's Decimal button both already default off, so nothing to set here).
 
 	_view_options = ViewOptionsPanel.new()
-	_view_options.set_state(view_show_grid, view_show_edges, view_show_vertices, view_show_curve_handles, tile_grid_on)
+	_view_options.set_state(view_show_grid, view_show_edges, view_show_vertices, view_show_curve_handles, tile_grid_on, gradient_angle_snap_on)
 	_view_options.option_toggled.connect(_on_view_option_toggled)
 	_view_options.tile_grid_scale_requested.connect(_open_tile_grid_popup)
 	_canvas_host.add_child(_view_options)
@@ -1114,6 +1116,7 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.VIEW_SHOW_EDGES] = func() -> void: _toggle_view_pref(ViewOptionsPanel.Option.EDGES)
 	d[ShortcutActions.VIEW_SHOW_CURVE_HANDLES] = func() -> void: _toggle_view_pref(ViewOptionsPanel.Option.CURVE_HANDLES)
 	d[ShortcutActions.VIEW_SHOW_TILE_GRID] = func() -> void: _toggle_view_pref(ViewOptionsPanel.Option.TILE_GRID)
+	d[ShortcutActions.VIEW_GRADIENT_ANGLE_SNAP] = func() -> void: _toggle_view_pref(ViewOptionsPanel.Option.GRADIENT_ANGLE_SNAP)
 	d[ShortcutActions.VIEW_TOGGLE_DECIMAL_GRID] = _toggle_decimal_grid
 	d[ShortcutActions.VIEW_CENTER] = _on_center_view_pressed
 	d[ShortcutActions.GRID_SCALE_UP] = func() -> void: _on_grid_scale_requested(true)
@@ -1702,6 +1705,9 @@ func _on_view_option_toggled(option: int, on: bool) -> void:
 			Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_TILE_GRID_ENABLED, on)
 			_canvas.set_tile_grid(on, _canvas.tile_grid_scale())
 			DebugLog.line("[view] tile grid %s" % ("on" if on else "off"))
+		ViewOptionsPanel.Option.GRADIENT_ANGLE_SNAP:
+			Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_GRADIENT_ANGLE_SNAP, on)
+			_ctx.gradient_angle_snap = on
 
 
 ## Keyboard-driven counterpart to clicking a View Options button (ALT+1/2/5 -- see ShortcutActions
@@ -1710,7 +1716,8 @@ func _on_view_option_toggled(option: int, on: bool) -> void:
 func _toggle_view_pref(option: int) -> void:
 	_on_view_option_toggled(option, not _current_view_pref(option))
 	_view_options.set_state(_canvas.is_pref_grid(), _canvas.is_pref_edges(),
-		_canvas.is_pref_vertices(), _canvas.is_pref_curve_handles(), _canvas.is_tile_grid())
+		_canvas.is_pref_vertices(), _canvas.is_pref_curve_handles(), _canvas.is_tile_grid(),
+		_ctx.gradient_angle_snap)
 
 
 func _current_view_pref(option: int) -> bool:
@@ -1720,6 +1727,7 @@ func _current_view_pref(option: int) -> bool:
 		ViewOptionsPanel.Option.VERTICES: return _canvas.is_pref_vertices()
 		ViewOptionsPanel.Option.CURVE_HANDLES: return _canvas.is_pref_curve_handles()
 		ViewOptionsPanel.Option.TILE_GRID: return _canvas.is_tile_grid()
+		ViewOptionsPanel.Option.GRADIENT_ANGLE_SNAP: return _ctx.gradient_angle_snap
 	return false
 
 

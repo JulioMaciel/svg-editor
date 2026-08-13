@@ -20,7 +20,7 @@ const _MOUSE_ONLY: Array[StringName] = [
 	ShortcutActions.MIRROR_CURVE_LEFT_TO_RIGHT, ShortcutActions.MIRROR_CURVE_RIGHT_TO_LEFT,
 	ShortcutActions.MIRROR_CURVE_TOP_TO_BOTTOM, ShortcutActions.MIRROR_CURVE_BOTTOM_TO_TOP,
 	ShortcutActions.TOOL_DUP_SCALE, ShortcutActions.TOOL_DUP_SCALE_FREE,
-	ShortcutActions.VIEW_SHOW_TILE_GRID, ShortcutActions.VIEW_TOGGLE_DECIMAL_GRID,
+	ShortcutActions.VIEW_SHOW_TILE_GRID, ShortcutActions.VIEW_GRADIENT_ANGLE_SNAP, ShortcutActions.VIEW_TOGGLE_DECIMAL_GRID,
 ]
 
 

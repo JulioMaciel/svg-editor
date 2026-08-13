@@ -5,6 +5,28 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-12 (3) — Add gradient handle 15° angle-snap toggle to the View Options panel
+
+Requested: a toggle in the top-right canvas overlay that, while on, snaps gradient axis-handle
+dragging to 15° increments — for lining a gradient's direction up cardinally/diagonally without
+pixel-hunting. Default ON.
+
+- `ViewOptionsPanel` gained a 6th toggle button, `Option.GRADIENT_ANGLE_SNAP` (new protractor/tick
+  glyph), following the existing 5 buttons' pattern exactly (`_ORDER`/`_TOOLTIP`/`set_state`'s new
+  6th param).
+- `ToolContext.gradient_angle_snap: bool = true` — persisted via new
+  `SettingsKeys.UI_VIEW_GRADIENT_ANGLE_SNAP`/`DEFAULT_VIEW_GRADIENT_ANGLE_SNAP` (default `true`,
+  unlike its closest precedent `curve_snap` which defaults off), seeded at boot in
+  `editor_shell._build_draw_view` and applied live from `_on_view_option_toggled`.
+  `ShortcutActions.VIEW_GRADIENT_ANGLE_SNAP` has no default key (mouse-only, same convention several
+  recent View Options/toolbar additions already use).
+- `GradientHandleTool._drag_handle()`: while the flag is on and the dragged handle is `p1`
+  (direction/radius — `p0`/idx 0 is a pivot with no angle, never snapped), rounds `p1`'s angle around
+  `p0` to the nearest 15° via a new `_snap_to_angle` helper, preserving the exact radius.
+- Deliberately lives in `ViewOptionsPanel` rather than `SettingsDialog` (where `curve_snap` lives) —
+  the user explicitly asked for a canvas-panel button, not a settings checkbox. See
+  `.claude/docs/GRADIENTS.md`'s File map for the full writeup.
+
 ## 2026-08-12 (2) — Paint column reworked: Flat/Gradient/Texture became selection-driven "Set to X" actions + a 3-way accordion, replacing click-to-paint
 
 Requested: the Gradient/Texture buttons read as "click to paint the next thing you click," but the

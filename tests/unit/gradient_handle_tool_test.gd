@@ -247,6 +247,71 @@ func test_deactivate_clears_locked_target() -> void:
 	assert_eq(canvas.gradient_handle_face_id(), -1)
 
 
+## ctx.gradient_angle_snap defaults true -- dragging the p1 (direction/radius) handle to an angle
+## that isn't a multiple of 15° around p0 rounds to the nearest one, preserving the exact radius.
+func test_p1_handle_drag_snaps_to_15_degrees_by_default() -> void:
+	var s := _setup()
+	var tool: GradientHandleTool = s["tool"]
+	var doc: AssetDocument = s["doc"]
+	var ctx: ToolContext = s["ctx"]
+	var canvas: CanvasView = s["canvas"]
+	var f := _gradient_triangle_face(doc, Vector2(0, 2), Vector2(4, 2))
+	canvas.set_gradient_handles(f)
+	assert_true(ctx.gradient_angle_snap)
+	var p1_screen := Vector2(60, 60) + Vector2(4, 2) * 24.0
+	canvas.set_cursor_for_test(p1_screen)
+	tool.on_pressed(Vector2i(4, 2), false)  # lands on the p1 handle
+	# 10° at radius 5 from p0 -- nearest 15° multiple is 15°.
+	var target := Vector2(0, 2) + Vector2(cos(deg_to_rad(10.0)), sin(deg_to_rad(10.0))) * 5.0
+	canvas.set_cursor_for_test(Vector2(60, 60) + target * 24.0)
+	tool.on_dragged(Vector2i(5, 3))
+	var p1: Vector2 = doc.faces.get_face(f).gradient.p1
+	var delta := p1 - Vector2(0, 2)
+	assert_true(is_equal_approx(delta.angle(), deg_to_rad(15.0)))
+	assert_true(is_equal_approx(delta.length(), 5.0))
+
+
+## Same drag with the toggle off -- the handle lands exactly where dragged, no angle rounding.
+func test_p1_handle_drag_unsnapped_when_disabled() -> void:
+	var s := _setup()
+	var tool: GradientHandleTool = s["tool"]
+	var doc: AssetDocument = s["doc"]
+	var ctx: ToolContext = s["ctx"]
+	var canvas: CanvasView = s["canvas"]
+	var f := _gradient_triangle_face(doc, Vector2(0, 2), Vector2(4, 2))
+	canvas.set_gradient_handles(f)
+	ctx.gradient_angle_snap = false
+	var p1_screen := Vector2(60, 60) + Vector2(4, 2) * 24.0
+	canvas.set_cursor_for_test(p1_screen)
+	tool.on_pressed(Vector2i(4, 2), false)
+	var target := Vector2(0, 2) + Vector2(cos(deg_to_rad(10.0)), sin(deg_to_rad(10.0))) * 5.0
+	canvas.set_cursor_for_test(Vector2(60, 60) + target * 24.0)
+	tool.on_dragged(Vector2i(5, 3))
+	var p1: Vector2 = doc.faces.get_face(f).gradient.p1
+	var delta := p1 - Vector2(0, 2)
+	assert_true(is_equal_approx(delta.angle(), deg_to_rad(10.0)))
+
+
+## p0 (idx 0, the pivot) has no direction -- angle snap never applies to it even with the toggle on.
+func test_p0_handle_drag_never_angle_snapped() -> void:
+	var s := _setup()
+	var tool: GradientHandleTool = s["tool"]
+	var doc: AssetDocument = s["doc"]
+	var ctx: ToolContext = s["ctx"]
+	var canvas: CanvasView = s["canvas"]
+	var f := _gradient_triangle_face(doc, Vector2(0, 2), Vector2(4, 2))
+	canvas.set_gradient_handles(f)
+	assert_true(ctx.gradient_angle_snap)
+	var p0_screen := Vector2(60, 60) + Vector2(0, 2) * 24.0
+	canvas.set_cursor_for_test(p0_screen)
+	tool.on_pressed(Vector2i(0, 2), false)
+	var target := Vector2(1.0, 2.4)  # not on any 15° ray from the origin
+	canvas.set_cursor_for_test(Vector2(60, 60) + target * 24.0)
+	tool.on_dragged(Vector2i(1, 2))
+	var p0: Vector2 = doc.faces.get_face(f).gradient.p0
+	assert_true(p0.is_equal_approx(target))
+
+
 func test_deactivate_resets_cursor_to_arrow() -> void:
 	var s := _setup()
 	var tool: GradientHandleTool = s["tool"]

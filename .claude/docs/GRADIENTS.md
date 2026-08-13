@@ -333,6 +333,16 @@ Feature (`features/`):
   keeping existing axis geometry), not a canvas click; `editor_shell` auto-activates
   `Id.GRADIENT` whenever the sole selected face's own `paint_kind()` is GRADIENT, so handles still
   appear without an extra step. See CLAUDE.md's "Paint column" standing decision.
+- **15° angle snap (2026-08-12)** — `ViewOptionsPanel`'s 6th toggle (`Option.GRADIENT_ANGLE_SNAP`,
+  default ON, `SettingsKeys.UI_VIEW_GRADIENT_ANGLE_SNAP`/`DEFAULT_VIEW_GRADIENT_ANGLE_SNAP`) mirrors
+  its value onto `ToolContext.gradient_angle_snap` (also default `true`); `GradientHandleTool
+  ._drag_handle()` checks it right before committing the drag, and — only when the dragged handle is
+  `p1` (idx 1, direction/radius; `p0`/idx 0 is a pivot with no angle so it's never snapped) — rounds
+  `p1`'s angle around `p0` to the nearest 15° via `_snap_to_angle`, preserving the exact radius. Lives
+  in `ViewOptionsPanel` (a plain canvas-overlay toggle), not `SettingsDialog`, unlike the closest
+  precedent (`ToolContext.curve_snap`, which rounds a dragged curve handle to the grid and defaults
+  OFF) — this snaps angle rather than grid position, and per the user's explicit ask sits in the
+  top-right canvas panel instead.
 
 UI (`ui/`):
 - `ToolBar` — the Gradient action lives in `PaintPanel` now (`Btn.GRADIENT`/`Glyph.GRADIENT`,
