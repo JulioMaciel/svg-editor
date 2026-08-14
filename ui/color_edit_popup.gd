@@ -1,28 +1,37 @@
-class_name ColorEditPopup
+﻿class_name ColorEditPopup
 extends PopupPanel
 ## A color editor popup with live preview + explicit confirm/cancel, used to recolor the selection
 ## (`edit`), edit a named outline style's color/width/hand-drawn/dash/cap/join/multi-line look
 ## (`edit_outline`), edit one standalone line's raw stroke fields with no style-library link
-## (`edit_segment` — same controls as `edit_outline` minus the name field/Delete button, since a raw
+## (`edit_segment` â€” same controls as `edit_outline` minus the name field/Delete button, since a raw
 ## segment isn't a named library entry; backs LineToolController's middle-click segment / shift+click
 ## whole-line editors, see CLAUDE.md "Line groups"), or edit a single gradient stop's color (`edit`,
-## reused as-is — the shell seeds it with that stop's color and routes the result to a
+## reused as-is â€” the shell seeds it with that stop's color and routes the result to a
 ## GradientEditSession instead of RecolorSession; see GradientHandleTool's on-canvas stop editing, which owns
-## add/remove/move — this popup only ever picks one RGBA color).
+## add/remove/move â€” this popup only ever picks one RGBA color).
 ## Dragging the picker emits `color_previewed`; dragging the width slider (grid-cell units, 0.0-2.0)
 ## emits `width_previewed`;
 ## dragging the roughness/bowing sliders or the passes spinbox emits `sketch_previewed`; picking a
 ## cap/join/dash-preset/line-count emits `cap_previewed`/`join_previewed`/`dash_previewed`/
 ## `lines_previewed` (the caller live-applies all of these, no undo). Clicking outside the
-## popup or pressing Enter commits — `edit()` sessions emit `color_committed`, `edit_outline()`
+## popup or pressing Enter commits â€” `edit()` sessions emit `color_committed`, `edit_outline()`
 ## sessions emit `outline_committed`, `edit_segment()` sessions emit `segment_committed` instead;
 ## Esc cancels (`edit_cancelled` / `outline_cancelled` / `segment_cancelled`, the caller rolls back).
 ## Exactly one committed/cancelled signal fires per session, matching the mode it was opened in.
 ## `edit_outline()` mode also shows a "Delete style" button (`outline_delete_requested`)
-## — moved here off OutlinePanel's row itself (see CLAUDE.md "Outline styles"), since a real Button
+## â€” moved here off OutlinePanel's row itself (see CLAUDE.md "Outline styles"), since a real Button
 ## overlapping a hover-toggled row was a recurring Godot hover-recompute flicker/click bug.
 ## Solid opaque panel background comes from `ThemeProvider.make_theme()`'s shared `PopupPanel`
 ## stylebox override (every popup in the app gets it, not just this one).
+##
+## `edit_outline()`/`edit_segment()` also show a collapsible "Gradient" section (an embedded
+## `GradientPanel`, kind dropdown hidden -- an edge/line stroke gradient is always linear, its axis
+## is never draggable, see `EdgeData.gradient_axis`) -- this is the ONLY place a stroke gradient is
+## authored anywhere in the app; there is no Paint-column equivalent for edges. `gradient_previewed`
+## fires on every stop edit (add/remove/move/reverse/drag), same "instant preview, single bundled
+## commit at hide time" shape every other style field already has; the final `segment_committed`/
+## `outline_committed` signal's trailing `gradient_stops` param is empty when the section is off
+## (flat stroke) or the current stop list when it's on.
 
 signal color_previewed(c: Color)
 signal color_committed(c: Color)
@@ -33,12 +42,15 @@ signal cap_previewed(cap: int)
 signal join_previewed(join: int)
 signal dash_previewed(dash_length: float, dash_gap: float)
 signal lines_previewed(line_count: int, line_gap: float)
+signal gradient_previewed(stops: Array[FaceGradient.Stop])
 signal outline_committed(name: String, c: Color, w: float, roughness: float, bowing: float, passes: int,
-	dash_length: float, dash_gap: float, cap: int, join: int, line_count: int, line_gap: float)
+	dash_length: float, dash_gap: float, cap: int, join: int, line_count: int, line_gap: float,
+	gradient_stops: Array[FaceGradient.Stop])
 signal outline_cancelled
 signal outline_delete_requested
 signal segment_committed(c: Color, w: float, roughness: float, bowing: float, passes: int,
-	dash_length: float, dash_gap: float, cap: int, join: int, line_count: int, line_gap: float)
+	dash_length: float, dash_gap: float, cap: int, join: int, line_count: int, line_gap: float,
+	gradient_stops: Array[FaceGradient.Stop])
 signal segment_cancelled
 
 enum { PENDING, CONFIRM, CANCEL, DELETE }
@@ -83,6 +95,13 @@ var _line_gap_value_label := Label.new()
 var _lines_row: Control
 var _line_gap_row: Control
 var _style_preview := _StylePreview.new()
+var _gradient_check := CheckButton.new()
+var _gradient_content := VBoxContainer.new()
+var _gradient_panel := GradientPanel.new()
+var _gradient_baker := GradientBaker.new()
+var _gradient_section: Control
+var _gradient_on := false
+var _gradient_stops: Array[FaceGradient.Stop] = []
 var _delete_btn := Button.new()
 var _result: int = PENDING
 var _outline_mode := false
@@ -103,7 +122,7 @@ func _ready() -> void:
 	wrap_controls = false
 	var scroll := ScrollContainer.new()
 	scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	# Vertical-only — otherwise a wide child (the style preview) triggers a spurious horizontal
+	# Vertical-only â€” otherwise a wide child (the style preview) triggers a spurious horizontal
 	# scrollbar alongside the (expected, content-driven) vertical one. Mirrors TexturePanel's own
 	# ScrollContainer, same reasoning.
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -226,6 +245,31 @@ func _ready() -> void:
 	_picker.edit_alpha = true
 	_picker.color_changed.connect(_on_picker_changed)
 	box.add_child(_picker)
+
+	var gradient_section := VBoxContainer.new()
+	var gradient_header := HBoxContainer.new()
+	_gradient_check.text = "Gradient"
+	_gradient_check.focus_mode = Control.FOCUS_NONE
+	_gradient_check.toggled.connect(_on_gradient_toggled)
+	gradient_header.add_child(_gradient_check)
+	gradient_section.add_child(gradient_header)
+	_gradient_panel.set_baker(_gradient_baker)
+	_gradient_panel.set_kind_editable(false)
+	_gradient_panel.reverse_requested.connect(_on_gradient_reverse_requested)
+	_gradient_panel.stop_add_requested.connect(_on_gradient_stop_add_requested)
+	_gradient_panel.stop_remove_requested.connect(_on_gradient_stop_remove_requested)
+	_gradient_panel.stop_move_requested.connect(_on_gradient_stop_move_requested)
+	_gradient_panel.stop_offset_previewed.connect(_on_gradient_offset_previewed)
+	_gradient_panel.stop_offset_committed.connect(_on_gradient_offset_committed)
+	_gradient_panel.stop_color_previewed.connect(_on_gradient_color_previewed)
+	_gradient_panel.stop_color_committed.connect(_on_gradient_color_committed)
+	_gradient_content.add_child(_gradient_panel)
+	_gradient_content.visible = false
+	gradient_section.add_child(_gradient_content)
+	gradient_section.visible = false
+	box.add_child(gradient_section)
+	_gradient_section = gradient_section
+
 	scroll.add_child(box)
 	add_child(scroll)
 	popup_hide.connect(_on_hide)
@@ -284,7 +328,7 @@ func _seed_slider(slider: HSlider, value_label: Label, v: float) -> void:
 	value_label.text = _slider_value_text(v, slider.step)
 
 
-## Opens the editor seeded with `start`, anchored at `at` (a global screen position — the
+## Opens the editor seeded with `start`, anchored at `at` (a global screen position â€” the
 ## middle-click/stop-click that triggered this) and clamped to the screen; `at` left at its
 ## sentinel default centers the popup instead. Plain fill/stroke color recolor (no width/name/
 ## outline-only fields). Also reused to edit a single gradient stop's color.
@@ -302,6 +346,7 @@ func edit(start: Color, at: Vector2 = Vector2(-1, -1)) -> void:
 	_lines_row.visible = false
 	_line_gap_row.visible = false
 	_style_preview.visible = false
+	_gradient_section.visible = false
 	_result = PENDING
 	_picker.color = start
 	_popup_sized(at)
@@ -312,14 +357,16 @@ func edit(start: Color, at: Vector2 = Vector2(-1, -1)) -> void:
 func edit_outline(start_name: String, start_color: Color, start_width: float,
 		start_roughness: float, start_bowing: float, start_passes: int,
 		start_dash_length: float, start_dash_gap: float, start_cap: int, start_join: int,
-		start_line_count: int, start_line_gap: float, at: Vector2 = Vector2(-1, -1)) -> void:
+		start_line_count: int, start_line_gap: float, start_gradient_stops: Array[FaceGradient.Stop] = [],
+		at: Vector2 = Vector2(-1, -1)) -> void:
 	_outline_mode = true
 	_segment_mode = false
 	_name.visible = true
 	_delete_btn.visible = true
 	_name.text = start_name
 	_seed_style_controls(start_color, start_width, start_roughness, start_bowing, start_passes,
-		start_dash_length, start_dash_gap, start_cap, start_join, start_line_count, start_line_gap)
+		start_dash_length, start_dash_gap, start_cap, start_join, start_line_count, start_line_gap,
+		start_gradient_stops)
 	_popup_sized(at)
 
 
@@ -329,13 +376,15 @@ func edit_outline(start_name: String, start_color: Color, start_width: float,
 ## (whole chain) editors.
 func edit_segment(start_color: Color, start_width: float, start_roughness: float, start_bowing: float,
 		start_passes: int, start_dash_length: float, start_dash_gap: float, start_cap: int,
-		start_join: int, start_line_count: int, start_line_gap: float, at: Vector2 = Vector2(-1, -1)) -> void:
+		start_join: int, start_line_count: int, start_line_gap: float,
+		start_gradient_stops: Array[FaceGradient.Stop] = [], at: Vector2 = Vector2(-1, -1)) -> void:
 	_outline_mode = false
 	_segment_mode = true
 	_name.visible = false
 	_delete_btn.visible = false
 	_seed_style_controls(start_color, start_width, start_roughness, start_bowing, start_passes,
-		start_dash_length, start_dash_gap, start_cap, start_join, start_line_count, start_line_gap)
+		start_dash_length, start_dash_gap, start_cap, start_join, start_line_count, start_line_gap,
+		start_gradient_stops)
 	_popup_sized(at)
 
 
@@ -343,7 +392,8 @@ func edit_segment(start_color: Color, start_width: float, start_roughness: float
 ## button, which only edit_outline shows.
 func _seed_style_controls(start_color: Color, start_width: float, start_roughness: float, start_bowing: float,
 		start_passes: int, start_dash_length: float, start_dash_gap: float, start_cap: int,
-		start_join: int, start_line_count: int, start_line_gap: float) -> void:
+		start_join: int, start_line_count: int, start_line_gap: float,
+		start_gradient_stops: Array[FaceGradient.Stop]) -> void:
 	_width_row.visible = true
 	_sketch_box.visible = true
 	_cap_row.visible = true
@@ -351,8 +401,14 @@ func _seed_style_controls(start_color: Color, start_width: float, start_roughnes
 	_dash_row.visible = true
 	_lines_row.visible = true
 	_style_preview.visible = true
+	_gradient_section.visible = true
 	_result = PENDING
 	_picker.color = start_color
+	_gradient_stops = FaceGradient.clone_stops(start_gradient_stops)
+	_gradient_on = _gradient_stops.size() >= 2
+	_gradient_check.set_pressed_no_signal(_gradient_on)
+	_gradient_content.visible = _gradient_on
+	_gradient_panel.set_gradient(FaceGradient.Kind.LINEAR, _gradient_stops)
 	_seed_slider(_width, _width_value_label, start_width)
 	_seed_slider(_roughness, _roughness_value_label, start_roughness)
 	_seed_slider(_bowing, _bowing_value_label, start_bowing)
@@ -457,6 +513,107 @@ func _on_lines_value_changed(_v: float) -> void:
 	_sync_preview()
 
 
+## The stops to actually preview/commit right now -- empty (flat) when the section is collapsed,
+## even if `_gradient_stops` still holds cached data from a prior toggle-on in this same session.
+func _effective_gradient_stops() -> Array[FaceGradient.Stop]:
+	return _gradient_stops if _gradient_on else []
+
+
+func _on_gradient_toggled(on: bool) -> void:
+	_gradient_on = on
+	_gradient_content.visible = on
+	if on and _gradient_stops.size() < 2:
+		_gradient_stops = [FaceGradient.Stop.new(0.0, _picker.color), FaceGradient.Stop.new(1.0, Color.BLACK)]
+		_gradient_panel.set_gradient(FaceGradient.Kind.LINEAR, _gradient_stops)
+	gradient_previewed.emit(_effective_gradient_stops())
+
+
+## Rebuilds the embedded panel's stop-row list (index-sensitive -- add/remove/move/reverse/a
+## post-drag resort all need this, not just the cheap bar-only refresh_bar) and re-emits the preview
+## signal. Mirrors editor_shell.gd's _refresh_gradient_panel, scoped to this popup's own local array.
+func _refresh_gradient_ui() -> void:
+	_gradient_panel.set_gradient(FaceGradient.Kind.LINEAR, _gradient_stops)
+	gradient_previewed.emit(_effective_gradient_stops())
+
+
+## Keeps `_gradient_stops` offset-ascending, same invariant FaceGradient/EdgeGradient's own
+## _sort_stops enforce -- any handler whose edit can change relative offset order (drag, add-mid-bar,
+## reverse) must re-sort before refreshing, or the Stops list's row order falls out of sync with the
+## bar's actual left-to-right marker order.
+func _sort_gradient_stops() -> void:
+	_gradient_stops.sort_custom(func(a: FaceGradient.Stop, b: FaceGradient.Stop) -> bool: return a.offset < b.offset)
+
+
+func _on_gradient_reverse_requested() -> void:
+	for s in _gradient_stops:
+		s.offset = 1.0 - s.offset
+	_gradient_stops.reverse()
+	_sort_gradient_stops()
+	_refresh_gradient_ui()
+
+
+func _on_gradient_stop_add_requested(at_t: float) -> void:
+	var throwaway := EdgeGradient.new()
+	throwaway.stops = _gradient_stops
+	var t := throwaway.next_stop_offset() if at_t < 0.0 else at_t
+	var color: Color = throwaway.to_gradient().sample(t)
+	_gradient_stops.append(FaceGradient.Stop.new(t, color))
+	_sort_gradient_stops()
+	_refresh_gradient_ui()
+
+
+func _on_gradient_stop_remove_requested(idx: int) -> void:
+	if _gradient_stops.size() <= 2 or idx < 0 or idx >= _gradient_stops.size():
+		return
+	_gradient_stops.remove_at(idx)
+	_refresh_gradient_ui()
+
+
+## Swaps stop `idx`'s color with its neighbor at `idx + delta` -- offsets are left untouched, same
+## semantics as editor_shell.gd's face-gradient handler of the same name.
+func _on_gradient_stop_move_requested(idx: int, delta: int) -> void:
+	var other := idx + delta
+	if idx < 0 or idx >= _gradient_stops.size() or other < 0 or other >= _gradient_stops.size():
+		return
+	var tmp := _gradient_stops[idx].color
+	_gradient_stops[idx].color = _gradient_stops[other].color
+	_gradient_stops[other].color = tmp
+	_refresh_gradient_ui()
+
+
+func _on_gradient_offset_previewed(idx: int, t: float) -> void:
+	if idx < 0 or idx >= _gradient_stops.size():
+		return
+	_gradient_stops[idx].offset = t
+	_gradient_panel.refresh_bar(_gradient_stops)
+	gradient_previewed.emit(_effective_gradient_stops())
+
+
+func _on_gradient_offset_committed(idx: int, t: float) -> void:
+	if idx < 0 or idx >= _gradient_stops.size():
+		return
+	var dragged := _gradient_stops[idx]
+	dragged.offset = t
+	_sort_gradient_stops()
+	_gradient_panel.select_stop(_gradient_stops.find(dragged))
+	_refresh_gradient_ui()
+
+
+func _on_gradient_color_previewed(idx: int, c: Color) -> void:
+	if idx < 0 or idx >= _gradient_stops.size():
+		return
+	_gradient_stops[idx].color = c
+	_gradient_panel.refresh_bar(_gradient_stops)
+	gradient_previewed.emit(_effective_gradient_stops())
+
+
+func _on_gradient_color_committed(idx: int, c: Color) -> void:
+	if idx < 0 or idx >= _gradient_stops.size():
+		return
+	_gradient_stops[idx].color = c
+	_refresh_gradient_ui()
+
+
 func _current_cap() -> int:
 	for i in _cap_buttons.size():
 		if _cap_buttons[i].button_pressed:
@@ -472,7 +629,7 @@ func _current_join() -> int:
 
 
 ## Keeps the live style-sample preview (a synthetic bent stroke exercising cap/join/dash/lines
-## together — a straight edge in this app never has an interior bend to show join on, so this
+## together â€” a straight edge in this app never has an interior bend to show join on, so this
 ## widget draws one on demand) in sync with every control's current value.
 func _sync_preview() -> void:
 	if not _outline_mode and not _segment_mode:
@@ -523,7 +680,7 @@ func _on_hide() -> void:
 			outline_committed.emit(_name.text, _picker.color, _width.value,
 				_roughness.value, _bowing.value, int(_passes.value),
 				_dash_length.value, _dash_gap.value, _current_cap(), _current_join(),
-				int(_line_count.value), _line_gap.value)
+				int(_line_count.value), _line_gap.value, _effective_gradient_stops())
 	elif _segment_mode:
 		if r == CANCEL:
 			segment_cancelled.emit()
@@ -531,7 +688,7 @@ func _on_hide() -> void:
 			segment_committed.emit(_picker.color, _width.value,
 				_roughness.value, _bowing.value, int(_passes.value),
 				_dash_length.value, _dash_gap.value, _current_cap(), _current_join(),
-				int(_line_count.value), _line_gap.value)
+				int(_line_count.value), _line_gap.value, _effective_gradient_stops())
 	elif r == CANCEL:
 		edit_cancelled.emit()
 	else:
@@ -539,7 +696,7 @@ func _on_hide() -> void:
 
 
 ## Synthetic bent (L-shaped) sample stroke run through the exact same offset/dash pipeline as
-## CanvasView._draw_ribbon_edge, so cap/join/dash/multi-line are all visible together — a real edge
+## CanvasView._draw_ribbon_edge, so cap/join/dash/multi-line are all visible together â€” a real edge
 ## in this app is often a straight 2-point chord with nothing for "join" to act on, so this widget
 ## deliberately draws a bend to make that control visible while authoring a style.
 class _StylePreview extends Control:

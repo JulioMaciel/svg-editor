@@ -32,6 +32,29 @@ func test_set_gradient_seeds_dropdown_and_bar_and_rows() -> void:
 	assert_eq(gp._bar._stops.size(), 2)
 
 
+## An edge target is linear-only with no draggable axis to reinterpret as a different kind -- the
+## dropdown is hidden entirely (not merely disabled) rather than showing a locked "Linear" choice.
+func test_set_kind_editable_toggles_dropdown_visibility() -> void:
+	var gp := GradientPanel.new()
+	_mount(gp)
+	assert_true(gp._kind_option.visible)
+	gp.set_kind_editable(false)
+	assert_false(gp._kind_option.visible)
+	gp.set_kind_editable(true)
+	assert_true(gp._kind_option.visible)
+
+
+## set_gradient()/refresh_bar()/the stop-row list must keep working normally even with the dropdown
+## hidden (an edge target) -- kind is otherwise unused by anything but the (now-hidden) dropdown.
+func test_set_gradient_still_seeds_bar_and_rows_with_kind_hidden() -> void:
+	var gp := GradientPanel.new()
+	_mount(gp)
+	gp.set_kind_editable(false)
+	gp.set_gradient(FaceGradient.Kind.LINEAR, _stops())
+	assert_eq(gp._stops_list.get_child_count(), 2)
+	assert_eq(gp._bar._stops.size(), 2)
+
+
 func test_set_gradient_clamps_selected_index_not_reset() -> void:
 	var gp := GradientPanel.new()
 	_mount(gp)

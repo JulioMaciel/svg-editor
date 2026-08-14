@@ -5,7 +5,10 @@ extends Node
 ## edges -- its OWN ColorEditPopup instance, opened only in edit_segment mode, so the shell's shared
 ## popup doesn't demux this alongside recolor/gradient-stop edits. No library involved -- editing
 ## here never touches a named OutlineStyle template, only the target edges' own literal fields. See
-## CLAUDE.md "Line groups" and "Outline styles".
+## CLAUDE.md "Line groups" and "Outline styles". This is also the ONLY place a stroke gradient gets
+## authored for an already-placed line/shape (via the popup's own embedded Gradient section, see
+## CLAUDE.md's edge-gradient standing decision) -- there is no separate gradient tool or Paint-column
+## path for edges.
 
 var _ctx: ToolContext
 var _popup: ColorEditPopup
@@ -26,6 +29,7 @@ func setup(ctx: ToolContext, popup_host: Node) -> void:
 	_popup.join_previewed.connect(_on_join_preview)
 	_popup.dash_previewed.connect(_on_dash_preview)
 	_popup.lines_previewed.connect(_on_lines_preview)
+	_popup.gradient_previewed.connect(_on_gradient_preview)
 	_popup.segment_committed.connect(_on_committed)
 	_popup.segment_cancelled.connect(_on_cancelled)
 
@@ -46,7 +50,7 @@ func _open(edge_ids: Array[int], at: Vector2) -> void:
 	_live = _session.seed_values()
 	_popup.edit_segment(_live["stroke"], float(_live["width"]), _live["roughness"], _live["bowing"],
 		int(_live["sketch_passes"]), _live["dash_length"], _live["dash_gap"], int(_live["cap"]),
-		int(_live["join"]), int(_live["line_count"]), _live["line_gap"], at)
+		int(_live["join"]), int(_live["line_count"]), _live["line_gap"], _live["gradient_stops"], at)
 
 
 func _on_color_preview(c: Color) -> void:
@@ -88,11 +92,17 @@ func _on_lines_preview(line_count: int, line_gap: float) -> void:
 	_session.preview(_live)
 
 
+func _on_gradient_preview(stops: Array[FaceGradient.Stop]) -> void:
+	_live["gradient_stops"] = stops
+	_session.preview(_live)
+
+
 func _on_committed(c: Color, w: float, roughness: float, bowing: float, passes: int, dash_length: float,
-		dash_gap: float, cap: int, join: int, line_count: int, line_gap: float) -> void:
+		dash_gap: float, cap: int, join: int, line_count: int, line_gap: float,
+		gradient_stops: Array[FaceGradient.Stop]) -> void:
 	_session.commit({"stroke": c, "width": w, "roughness": roughness, "bowing": bowing,
 		"sketch_passes": passes, "dash_length": dash_length, "dash_gap": dash_gap, "cap": cap,
-		"join": join, "line_count": line_count, "line_gap": line_gap})
+		"join": join, "line_count": line_count, "line_gap": line_gap, "gradient_stops": gradient_stops})
 
 
 func _on_cancelled() -> void:

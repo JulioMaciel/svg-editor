@@ -21,6 +21,7 @@ static func apply_flat(ctx: ToolContext, face_ids: Array[int], edge_ids: Array[i
 		var e := ctx.doc.edges.get_edge(eid)
 		if e != null:
 			e.stroke = ctx.color
+			e.gradient = null  # flat always replaces a stroke gradient, mirroring FaceStore.set_fill
 	ctx.end_change()
 
 

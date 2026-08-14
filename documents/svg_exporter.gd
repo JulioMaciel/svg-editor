@@ -18,6 +18,11 @@ static func to_svg(doc: AssetDocument) -> String:
 	var defs := _gradient_defs(doc, offset)
 	if not defs.is_empty():
 		lines.append(defs)
+	var edge_defs := _edge_gradient_defs(doc, offset)
+	var edge_defs_str: Array[String] = edge_defs["defs"]
+	if not edge_defs_str.is_empty():
+		lines.append("  <defs>\n" + "\n".join(edge_defs_str) + "\n  </defs>")
+	var edge_grad_ids: Dictionary[int, String] = edge_defs["ids"]
 	for layer_id in doc.layers.order():
 		var layer := doc.layers.get_layer(layer_id)
 		if layer == null or not doc.layers.is_visible(layer_id):
@@ -27,7 +32,7 @@ static func to_svg(doc: AssetDocument) -> String:
 		for fid in doc.faces.ids_in_layer(layer_id):
 			lines.append(_face_svg(doc, doc.faces.get_face(fid), fid, offset))
 		for eid in doc.edges.ids_in_layer(layer_id):
-			lines.append(_edge_svg(doc, eid, doc.edges.get_edge(eid), offset))
+			lines.append(_edge_svg(doc, eid, doc.edges.get_edge(eid), offset, edge_grad_ids.get(eid, "")))
 		lines.append('  </g>')
 	lines.append('</svg>')
 	return "\n".join(lines) + "\n"
@@ -65,6 +70,42 @@ static func _gradient_def_svg(doc: AssetDocument, fid: int, fg: FaceGradient, of
 			fid, _fmt_num(p0.x), _fmt_num(p0.y), _fmt_num(radius), stops]
 	return '    <linearGradient id="grad%d" gradientUnits="userSpaceOnUse" x1="%s" y1="%s" x2="%s" y2="%s">\n%s\n    </linearGradient>' % [
 		fid, _fmt_num(p0.x), _fmt_num(p0.y), _fmt_num(p1.x), _fmt_num(p1.y), stops]
+
+
+## One `<linearGradient>` per gradient-STROKE edge across all VISIBLE layers -- unlike faces, there's
+## nothing to dedup across a multi-edge shape: each edge has its own independent axis (see
+## EdgeData.gradient_axis), so an N-edge gradient shape/chain emits N separate defs, not one shared
+## one. Returns {"defs": Array[String], "ids": Dictionary[int, String]} (eid -> its def id); both
+## empty if no edge has a gradient, so a pre-feature document exports byte-identical SVG.
+static func _edge_gradient_defs(doc: AssetDocument, offset: Vector2) -> Dictionary:
+	var defs: Array[String] = []
+	var ids: Dictionary[int, String] = {}
+	for layer_id in doc.layers.order():
+		var layer := doc.layers.get_layer(layer_id)
+		if layer == null or not doc.layers.is_visible(layer_id):
+			continue
+		for eid in doc.edges.ids_in_layer(layer_id):
+			var e := doc.edges.get_edge(eid)
+			if e.gradient == null or e.gradient.stops.size() < 2:
+				continue
+			var pa := Vector2(doc.vertices.get_pos(e.a))
+			var pb := Vector2(doc.vertices.get_pos(e.b))
+			var axis := e.gradient_axis(pa, pb)
+			var def_id := "gradE%d" % eid
+			ids[eid] = def_id
+			defs.append(_edge_gradient_def_svg(def_id, e.gradient, axis, offset, float(doc.px_per_cell)))
+	return {"defs": defs, "ids": ids}
+
+
+static func _edge_gradient_def_svg(def_id: String, eg: EdgeGradient, axis: PackedVector2Array, offset: Vector2, scale: float) -> String:
+	var p0 := (axis[0] - offset) * scale
+	var p1 := (axis[1] - offset) * scale
+	var stop_lines: Array[String] = []
+	for s in eg.stops:
+		stop_lines.append('      <stop offset="%s" stop-color="%s" stop-opacity="%s" />' % [_fmt_num(s.offset), _rgb(s.color), _alpha(s.color)])
+	var stops := "\n".join(stop_lines)
+	return '    <linearGradient id="%s" gradientUnits="userSpaceOnUse" x1="%s" y1="%s" x2="%s" y2="%s">\n%s\n    </linearGradient>' % [
+		def_id, _fmt_num(p0.x), _fmt_num(p0.y), _fmt_num(p1.x), _fmt_num(p1.y), stops]
 
 
 static func _face_svg(doc: AssetDocument, f: FaceData, fid: int, offset: Vector2) -> String:
@@ -106,25 +147,34 @@ static func _curved_face_svg(doc: AssetDocument, f: FaceData, fid: int, offset: 
 	return '    <path d="%s" fill="%s" fill-opacity="%s" />' % [" ".join(parts), _rgb(f.fill), _alpha(f.fill)]
 
 
-static func _edge_svg(doc: AssetDocument, eid: int, e: EdgeData, offset: Vector2) -> String:
+static func _edge_svg(doc: AssetDocument, eid: int, e: EdgeData, offset: Vector2, grad_id: String = "") -> String:
 	var a := doc.vertices.get_pos(e.a)
 	var b := doc.vertices.get_pos(e.b)
 	if e.is_dashed() or e.is_multi_line():
-		return _ribbon_edge_svg(doc, eid, e, a, b, offset)
+		return _ribbon_edge_svg(doc, eid, e, a, b, offset, grad_id)
 	if e.is_sketchy():
-		return _sketchy_edge_svg(doc, eid, e, a, b, offset)
+		return _sketchy_edge_svg(doc, eid, e, a, b, offset, grad_id)
 	var pa := a - offset
 	var pb := b - offset
 	var scale := float(doc.px_per_cell)
 	if e.is_curved():
 		var tail := e.svg_tail(pa, pb, scale)
-		return '    <path d="M %s %s" fill="none" stroke="%s" stroke-opacity="%s" stroke-width="%s" stroke-linecap="%s" />' % [
+		return '    <path d="M %s %s" fill="none" %s stroke-width="%s" stroke-linecap="%s" />' % [
 			_fmt_point(pa * scale), tail,
-			_rgb(e.stroke), _alpha(e.stroke), _fmt_num(e.width * scale), _cap_str(e.cap)]
-	return '    <line x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-opacity="%s" stroke-width="%s" stroke-linecap="%s" />' % [
+			_stroke_attr(e, grad_id), _fmt_num(e.width * scale), _cap_str(e.cap)]
+	return '    <line x1="%s" y1="%s" x2="%s" y2="%s" %s stroke-width="%s" stroke-linecap="%s" />' % [
 		_fmt_num(pa.x * scale), _fmt_num(pa.y * scale),
 		_fmt_num(pb.x * scale), _fmt_num(pb.y * scale),
-		_rgb(e.stroke), _alpha(e.stroke), _fmt_num(e.width * scale), _cap_str(e.cap)]
+		_stroke_attr(e, grad_id), _fmt_num(e.width * scale), _cap_str(e.cap)]
+
+
+## `stroke="url(#...)"` when `grad_id` is set (a gradient edge -- no stroke-opacity attribute needed,
+## stop-level alpha already carries it, mirroring how a gradient face fill omits fill-opacity), else
+## the plain flat `stroke`/`stroke-opacity` pair.
+static func _stroke_attr(e: EdgeData, grad_id: String) -> String:
+	if grad_id != "":
+		return 'stroke="url(#%s)"' % grad_id
+	return 'stroke="%s" stroke-opacity="%s"' % [_rgb(e.stroke), _alpha(e.stroke)]
 
 
 ## Hand-drawn variant: builds the same base grid-cell points the smooth path would use (straight
@@ -133,7 +183,7 @@ static func _edge_svg(doc: AssetDocument, eid: int, e: EdgeData, offset: Vector2
 ## `sketch_passes > 1` reads as a doubled, sketchy stroke). Seeded by `eid` so the export matches
 ## CanvasView's on-screen preview exactly; this is plain geometry, so it survives Godot's thorvg
 ## rasterization into the game texture same as any other stroke.
-static func _sketchy_edge_svg(doc: AssetDocument, eid: int, e: EdgeData, pa: Vector2, pb: Vector2, offset: Vector2) -> String:
+static func _sketchy_edge_svg(doc: AssetDocument, eid: int, e: EdgeData, pa: Vector2, pb: Vector2, offset: Vector2, grad_id: String = "") -> String:
 	var scale := float(doc.px_per_cell)
 	var base: PackedVector2Array
 	if e.is_curved():
@@ -149,15 +199,15 @@ static func _sketchy_edge_svg(doc: AssetDocument, eid: int, e: EdgeData, pa: Vec
 			var cmd := "M" if i == 0 else "L"
 			parts.append("%s %s" % [cmd, _fmt_point((p - offset) * scale)])
 		subpaths.append(" ".join(parts))
-	return '    <path d="%s" fill="none" stroke="%s" stroke-opacity="%s" stroke-width="%s" stroke-linecap="%s" stroke-linejoin="%s" />' % [
-		" ".join(subpaths), _rgb(e.stroke), _alpha(e.stroke), _fmt_num(e.width * scale), _cap_str(e.cap), _join_str(e.join)]
+	return '    <path d="%s" fill="none" %s stroke-width="%s" stroke-linecap="%s" stroke-linejoin="%s" />' % [
+		" ".join(subpaths), _stroke_attr(e, grad_id), _fmt_num(e.width * scale), _cap_str(e.cap), _join_str(e.join)]
 
 
 ## Dashed/multi-line stroke export: same base-points pipeline as `_sketchy_edge_svg` (sketch-
 ## perturbed if applicable — mirror reflection isn't available here either, see that function's
 ## comment), then per pass: `line_count` centered parallel offsets (StrokeRibbon.offset), each
 ## dash-split (DashSplitter.split), each resulting "on" segment emitted as a plain stroked `<path>`.
-static func _ribbon_edge_svg(doc: AssetDocument, eid: int, e: EdgeData, pa: Vector2, pb: Vector2, offset: Vector2) -> String:
+static func _ribbon_edge_svg(doc: AssetDocument, eid: int, e: EdgeData, pa: Vector2, pb: Vector2, offset: Vector2, grad_id: String = "") -> String:
 	var scale := float(doc.px_per_cell)
 	var base: PackedVector2Array
 	if e.is_curved():
@@ -177,17 +227,17 @@ static func _ribbon_edge_svg(doc: AssetDocument, eid: int, e: EdgeData, pa: Vect
 			var offset_dist := (float(k) - float(line_count - 1) * 0.5) * e.line_gap
 			var offset_pts := StrokeRibbon.offset(px_pts, offset_dist)
 			for seg in DashSplitter.split(offset_pts, e.dash_length, e.dash_gap):
-				parts.append(_polyline_stroke_svg(seg, e, scale))
+				parts.append(_polyline_stroke_svg(seg, e, scale, grad_id))
 	return "\n".join(parts)
 
 
-static func _polyline_stroke_svg(pts: PackedVector2Array, e: EdgeData, scale: float) -> String:
+static func _polyline_stroke_svg(pts: PackedVector2Array, e: EdgeData, scale: float, grad_id: String = "") -> String:
 	var parts: Array[String] = []
 	for i in pts.size():
 		var cmd := "M" if i == 0 else "L"
 		parts.append("%s %s" % [cmd, _fmt_point(pts[i])])
-	return '    <path d="%s" fill="none" stroke="%s" stroke-opacity="%s" stroke-width="%s" stroke-linecap="%s" />' % [
-		" ".join(parts), _rgb(e.stroke), _alpha(e.stroke), _fmt_num(e.width * scale), _cap_str(e.cap)]
+	return '    <path d="%s" fill="none" %s stroke-width="%s" stroke-linecap="%s" />' % [
+		" ".join(parts), _stroke_attr(e, grad_id), _fmt_num(e.width * scale), _cap_str(e.cap)]
 
 
 static func _cap_str(cap: int) -> String:

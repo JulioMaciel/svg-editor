@@ -684,6 +684,48 @@ func test_clear_outline_resets_every_edge_to_no_outline() -> void:
 		assert_eq(e.cap, StrokeRibbon.Cap.ROUND)
 
 
+func test_apply_outline_style_with_gradient_stops_writes_per_edge_gradient() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.TRANSPARENT, 0.0)
+	var boundary := TopologyOps.boundary_edge_ids(doc, fid)
+	var style := OutlineStyle.new(1, "Fence", Color.BLUE, 0.4)
+	style.gradient_stops = [FaceGradient.Stop.new(0.0, Color.RED), FaceGradient.Stop.new(1.0, Color.BLUE)]
+	TopologyOps.apply_outline_style(doc, boundary, style)
+	for eid in boundary:
+		var e := doc.edges.get_edge(eid)
+		assert_not_null(e.gradient)
+		assert_eq(e.gradient.stops.size(), 2)
+	# each edge gets its own independent EdgeGradient object, not a shared reference
+	assert_ne(doc.edges.get_edge(boundary[0]).gradient, doc.edges.get_edge(boundary[1]).gradient)
+
+
+func test_apply_outline_style_flat_style_clears_existing_gradient() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.TRANSPARENT, 0.0)
+	var boundary := TopologyOps.boundary_edge_ids(doc, fid)
+	var eg := EdgeGradient.new()
+	eg.stops = [FaceGradient.Stop.new(0.0, Color.RED), FaceGradient.Stop.new(1.0, Color.BLUE)]
+	doc.edges.set_gradient(boundary[0], eg)
+	var style := OutlineStyle.new(1, "Fence", Color.BLUE, 0.4)  # no gradient_stops -> flat
+	TopologyOps.apply_outline_style(doc, boundary, style)
+	assert_null(doc.edges.get_edge(boundary[0]).gradient)
+	assert_eq(doc.edges.get_edge(boundary[0]).stroke, Color.BLUE)
+
+
+func test_clear_outline_clears_existing_gradient() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLUE, 0.4)
+	var boundary := TopologyOps.boundary_edge_ids(doc, fid)
+	var eg := EdgeGradient.new()
+	eg.stops = [FaceGradient.Stop.new(0.0, Color.RED), FaceGradient.Stop.new(1.0, Color.BLUE)]
+	doc.edges.set_gradient(boundary[0], eg)
+	TopologyOps.clear_outline(doc, boundary)
+	assert_null(doc.edges.get_edge(boundary[0]).gradient)
+
+
 func test_set_shape_name_face_and_edge() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
@@ -825,6 +867,45 @@ func test_dissolve_vertex_inherits_outline_extras() -> void:
 		assert_eq(e.dash_length, 4.0)
 		assert_eq(e.cap, StrokeRibbon.Cap.SQUARE)
 		assert_eq(e.line_count, 2)
+
+
+func test_insert_vertex_on_edge_carries_gradient_to_both_halves() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	TopologyOps.add_polygon_shape(doc, TopologyOps.default_shape_corners(32, Vector2i(8, 8), 4),
+		layer, Color.RED, Color.BLACK, 2)
+	var eid := doc.edges.ids()[0]
+	var eg := EdgeGradient.new()
+	eg.stops = [FaceGradient.Stop.new(0.0, Color.RED), FaceGradient.Stop.new(1.0, Color.BLUE)]
+	doc.edges.set_gradient(eid, eg)
+	var v := TopologyOps.insert_vertex_on_edge(doc, eid, Vector2i(20, 20))
+	for nid in doc.edges.using_vertex(v):
+		var e := doc.edges.get_edge(nid)
+		assert_not_null(e.gradient)
+		assert_eq(e.gradient.stops.size(), 2)
+	# own object per half, not a shared reference
+	var halves := doc.edges.using_vertex(v)
+	assert_ne(doc.edges.get_edge(halves[0]).gradient, doc.edges.get_edge(halves[1]).gradient)
+
+
+func test_dissolve_vertex_carries_gradient_to_merged_edge() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	TopologyOps.add_polygon_shape(doc, TopologyOps.default_shape_corners(32, Vector2i(8, 8), 4),
+		layer, Color.RED, Color.BLACK, 2)
+	var eid := doc.edges.ids()[0]
+	var eg := EdgeGradient.new()
+	eg.stops = [FaceGradient.Stop.new(0.0, Color.RED), FaceGradient.Stop.new(1.0, Color.BLUE)]
+	doc.edges.set_gradient(eid, eg)
+	var v := TopologyOps.insert_vertex_on_edge(doc, eid, Vector2i(20, 20))
+	TopologyOps.dissolve_vertex(doc, v)
+	var found := false
+	for id2 in doc.edges.ids():
+		var e := doc.edges.get_edge(id2)
+		if e.gradient != null:
+			found = true
+			assert_eq(e.gradient.stops.size(), 2)
+	assert_true(found)
 
 
 func test_insert_vertex_on_edge_curved_splits_into_two_curved_halves() -> void:
@@ -1183,6 +1264,27 @@ func test_commit_duplicate_scaled_uniform_scales_positions_and_carries_curve_and
 	assert_not_null(new_face.gradient)
 
 
+func test_commit_duplicate_scaled_carries_edge_gradient() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLACK, 2)
+	var eid: int = TopologyOps.boundary_edge_ids(doc, fid)[0]
+	var eg := EdgeGradient.new()
+	eg.stops = [FaceGradient.Stop.new(0.0, Color.RED), FaceGradient.Stop.new(1.0, Color.BLUE)]
+	doc.edges.set_gradient(eid, eg)
+	var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
+	var cr := TopologyOps.centroid_and_radius(doc, comp["vertices"])
+	var new_ids := TopologyOps.commit_duplicate_scaled(doc, comp, cr["center"], cr["radius"], 1.0, TopologyOps.ScaleMode.UNIFORM)
+	var new_edges: Array = new_ids["edges"]
+	var found := false
+	for eidx in new_edges:
+		var ne := doc.edges.get_edge(int(eidx))
+		if ne.gradient != null:
+			found = true
+			assert_eq(ne.gradient.stops.size(), 2)
+	assert_true(found)
+
+
 func test_commit_duplicate_scaled_negative_shrink_grows_bigger_than_original() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
@@ -1498,6 +1600,22 @@ func test_duplicate_layer_deep_copies_gradient() -> void:
 	assert_ne(doc.faces.get_face(fid).gradient.stops[0].color, Color.BLUE)
 
 
+func test_duplicate_layer_deep_copies_edge_gradient() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(2, 0)], layer, Color.BLACK, 1)
+	var eid := doc.edges.ids()[0]
+	var eg := EdgeGradient.new()
+	eg.stops = [FaceGradient.Stop.new(0.0, Color.RED), FaceGradient.Stop.new(1.0, Color.BLUE)]
+	doc.edges.set_gradient(eid, eg)
+	var new_id := TopologyOps.duplicate_layer(doc, layer)
+	var new_eid := doc.edges.ids_in_layer(new_id)[0]
+	var new_gradient := doc.edges.get_edge(new_eid).gradient
+	assert_not_null(new_gradient)
+	new_gradient.stops[0].color = Color.GREEN
+	assert_ne(doc.edges.get_edge(eid).gradient.stops[0].color, Color.GREEN)  # independent clone
+
+
 func test_duplicate_layer_missing_returns_negative_one() -> void:
 	var doc := AssetDocument.new()
 	assert_eq(TopologyOps.duplicate_layer(doc, 999), -1)
@@ -1737,6 +1855,29 @@ func test_mirror_shape_top_to_bottom_replaces_bottom_and_reflects_curve() -> voi
 		doc.vertices.find_at(Vector2(0, 13)), doc.vertices.find_at(Vector2(10, 13))))
 	assert_eq(new_bottom.curve, EdgeData.CurveKind.QUAD)
 	assert_eq(new_bottom.cp1, Vector2(2, -3))
+
+
+func test_mirror_shape_carries_edge_gradient_onto_mirrored_edge() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v_tl := doc.vertices.add(Vector2i(0, 0))
+	var v_tr := doc.vertices.add(Vector2i(10, 0))
+	var v_br := doc.vertices.add(Vector2i(11, 9))
+	var v_bl := doc.vertices.add(Vector2i(2, 13))
+	var loop := PackedInt32Array([v_tl, v_tr, v_br, v_bl])
+	for i in loop.size():
+		doc.edges.add(loop[i], loop[(i + 1) % loop.size()], layer, Color.BLACK, 1)
+	var top_edge := doc.edges.get_edge(doc.edges.find_between(v_tl, v_tr))
+	var eg := EdgeGradient.new()
+	eg.stops = [FaceGradient.Stop.new(0.0, Color.RED), FaceGradient.Stop.new(1.0, Color.BLUE)]
+	top_edge.gradient = eg
+	var fid := doc.faces.add(loop, layer, Color.RED)
+	var target := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
+	TopologyOps.mirror_shape(doc, target, TopologyOps.MirrorShapeDir.TOP_TO_BOTTOM)
+	var new_bottom := doc.edges.get_edge(doc.edges.find_between(
+		doc.vertices.find_at(Vector2(0, 13)), doc.vertices.find_at(Vector2(10, 13))))
+	assert_not_null(new_bottom.gradient)
+	assert_eq(new_bottom.gradient.stops.size(), 2)
 
 
 ## Standalone open-chain edges (no face, e.g. a Line-tool polyline) go through the same
@@ -2392,6 +2533,24 @@ func test_convert_shape_to_lines_copies_style_and_curve_fields_onto_each_new_lin
 			found_curved = true
 			assert_eq(e.cp1, Vector2(0.3, 0.1))
 	assert_true(found_curved)
+
+
+func test_convert_shape_to_lines_carries_edge_gradient_onto_new_lines() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.GREEN, 3.0)
+	var src_eid: int = TopologyOps.boundary_edge_ids(doc, fid)[0]
+	var eg := EdgeGradient.new()
+	eg.stops = [FaceGradient.Stop.new(0.0, Color.RED), FaceGradient.Stop.new(1.0, Color.BLUE)]
+	doc.edges.set_gradient(src_eid, eg)
+	var sub_id := TopologyOps.convert_shape_to_lines(doc, fid)
+	var found := false
+	for eid in doc.edges.ids_in_layer(sub_id):
+		var e := doc.edges.get_edge(eid)
+		if e.gradient != null:
+			found = true
+			assert_eq(e.gradient.stops.size(), 2)
+	assert_true(found)
 
 
 ## A "Group" sub-layer's shapes stop showing up in the ORIGINAL layer's layer_shapes list entirely

@@ -56,6 +56,21 @@ func test_apply_flat_clears_existing_gradient() -> void:
 	assert_eq(doc.faces.get_face(f).fill, Color.GREEN)
 
 
+func test_apply_flat_clears_existing_edge_gradient() -> void:
+	var s := _setup()
+	var doc: AssetDocument = s["doc"]
+	var ctx: ToolContext = s["ctx"]
+	var a := doc.vertices.add(Vector2i(10, 10))
+	var b := doc.vertices.add(Vector2i(14, 10))
+	var e := doc.edges.add(a, b, doc.layers.order()[0], Color.WHITE, 1)
+	var eg := EdgeGradient.new()
+	eg.stops = [FaceGradient.Stop.new(0.0, Color.RED), FaceGradient.Stop.new(1.0, Color.BLUE)]
+	doc.edges.set_gradient(e, eg)
+	PaintApply.apply_flat(ctx, [] as Array[int], [e] as Array[int])
+	assert_null(doc.edges.get_edge(e).gradient)
+	assert_eq(doc.edges.get_edge(e).stroke, Color.GREEN)
+
+
 func test_apply_flat_noop_when_nothing_selected() -> void:
 	var s := _setup()
 	var ctx: ToolContext = s["ctx"]

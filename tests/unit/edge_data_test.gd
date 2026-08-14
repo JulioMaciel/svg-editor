@@ -27,6 +27,91 @@ func test_outline_hidden_round_trips() -> void:
 	assert_true(e2.outline_hidden)
 
 
+func test_gradient_defaults_null_and_is_omitted_from_json() -> void:
+	var e := EdgeData.new(1, 2, 0, Color.RED, 1)
+	assert_null(e.gradient)
+	assert_false(e.to_json().has("gradient"))
+
+
+func test_gradient_round_trips() -> void:
+	var e := EdgeData.new(1, 2, 0, Color.RED, 1)
+	var eg := EdgeGradient.new()
+	eg.stops = [FaceGradient.Stop.new(0.0, Color.RED), FaceGradient.Stop.new(1.0, Color.BLUE)]
+	e.gradient = eg
+	var d := e.to_json()
+	assert_true(d.has("gradient"))
+	var e2 := EdgeData.from_json(d)
+	assert_not_null(e2.gradient)
+	assert_eq(e2.gradient.stops.size(), 2)
+	assert_eq(e2.gradient.stops[0].color, Color.RED)
+	assert_eq(e2.gradient.stops[1].color, Color.BLUE)
+
+
+func test_gradient_axis_straight_horizontal_is_vertical_at_midpoint() -> void:
+	var e := EdgeData.new(1, 2, 0, Color.RED, 2.0)  # width 2.0
+	var axis := e.gradient_axis(Vector2(0, 0), Vector2(10, 0))
+	assert_eq(axis.size(), 2)
+	# perpendicular to a horizontal line -> vertical axis, centered at the midpoint (5,0)
+	assert_eq(axis[0], Vector2(5, -1))
+	assert_eq(axis[1], Vector2(5, 1))
+
+
+func test_gradient_axis_straight_vertical_is_horizontal_at_midpoint() -> void:
+	var e := EdgeData.new(1, 2, 0, Color.RED, 2.0)
+	var axis := e.gradient_axis(Vector2(0, 0), Vector2(0, 10))
+	assert_eq(axis.size(), 2)
+	# perpendicular to a vertical line -> horizontal axis, centered at the midpoint (0,5)
+	var xs := [axis[0].x, axis[1].x]
+	xs.sort()
+	assert_eq(xs, [-1.0, 1.0])
+	assert_eq(axis[0].y, 5.0)
+	assert_eq(axis[1].y, 5.0)
+
+
+func test_gradient_axis_length_matches_width() -> void:
+	var e := EdgeData.new(1, 2, 0, Color.RED, 0.4)
+	var axis := e.gradient_axis(Vector2(0, 0), Vector2(10, 0))
+	assert_lt(absf(axis[0].distance_to(axis[1]) - 0.4), 0.0001)
+
+
+func test_gradient_axis_degenerate_edge_falls_back_to_horizontal() -> void:
+	var e := EdgeData.new(1, 2, 0, Color.RED, 2.0)
+	var axis := e.gradient_axis(Vector2(3, 3), Vector2(3, 3))
+	assert_eq(axis[0], Vector2(2, 3))
+	assert_eq(axis[1], Vector2(4, 3))
+
+
+func test_gradient_axis_quad_centered_near_curve_midpoint() -> void:
+	var e := EdgeData.new(1, 2, 0, Color.RED, 1.0)
+	e.curve = EdgeData.CurveKind.QUAD
+	e.cp1 = Vector2(0, 6)  # bows the curve upward
+	var pa := Vector2(0, 0)
+	var pb := Vector2(10, 0)
+	var axis := e.gradient_axis(pa, pb)
+	var curve_mid := e.sample(pa, pb, 512)[256]  # t≈0.5
+	var axis_mid := (axis[0] + axis[1]) * 0.5
+	assert_lt(axis_mid.distance_to(curve_mid), 0.05)
+	assert_lt(absf(axis[0].distance_to(axis[1]) - 1.0), 0.0001)
+
+
+func test_gradient_axis_cubic_perpendicular_to_local_tangent() -> void:
+	var e := EdgeData.new(1, 2, 0, Color.RED, 1.0)
+	e.curve = EdgeData.CurveKind.CUBIC
+	e.cp1 = Vector2(2, 6)
+	e.cp2 = Vector2(-2, -6)
+	var pa := Vector2(0, 0)
+	var pb := Vector2(10, 0)
+	var axis := e.gradient_axis(pa, pb)
+	# tangent at the curve's midpoint, independently derived via sample() (public API) instead of
+	# reaching into the private _tangent_at_mid helper
+	var pts := e.sample(pa, pb, 1000)
+	var mid_i := pts.size() / 2
+	var tangent := (pts[mid_i + 1] - pts[mid_i - 1]).normalized()
+	var axis_dir := (axis[1] - axis[0]).normalized()
+	# axis must be perpendicular to the curve's own local tangent at its midpoint
+	assert_lt(absf(tangent.dot(axis_dir)), 0.01)
+
+
 func test_sketch_fields_default_to_solid_and_omitted_from_json() -> void:
 	var e := EdgeData.new(1, 2, 0, Color.RED, 1)
 	assert_eq(e.roughness, 0.0)

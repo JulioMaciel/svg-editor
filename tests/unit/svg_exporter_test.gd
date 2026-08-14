@@ -335,6 +335,43 @@ func test_gradient_svg_parses_in_godot() -> void:
 	assert_gt(img.get_width(), 0)
 
 
+func test_no_edge_gradients_omits_defs_block() -> void:
+	var doc := _square_doc()
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(2, 0))
+	doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 1)
+	var svg := SvgExporter.to_svg(doc)
+	assert_false(svg.contains("<defs>"))
+
+
+func test_edge_gradient_emits_defs_and_stroke_url() -> void:
+	var doc := _square_doc()
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(2, 0))
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 1)
+	var eg := EdgeGradient.new()
+	eg.stops = [FaceGradient.Stop.new(0.0, Color.RED), FaceGradient.Stop.new(1.0, Color.BLUE)]
+	doc.edges.set_gradient(eid, eg)
+	var svg := SvgExporter.to_svg(doc)
+	assert_contains(svg, "<defs>")
+	assert_contains(svg, '<linearGradient id="gradE%d" gradientUnits="userSpaceOnUse"' % eid)
+	assert_contains(svg, 'stroke="url(#gradE%d)"' % eid)
+	assert_false(svg.contains("stroke-opacity"))
+
+
+func test_edge_gradient_shape_emits_one_def_per_edge_not_deduped() -> void:
+	var doc := _square_doc()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(4, 4), 2, layer, Color.RED, Color.BLACK, 1)
+	var boundary := TopologyOps.boundary_edge_ids(doc, fid)
+	for eid in boundary:
+		var eg := EdgeGradient.new()
+		eg.stops = [FaceGradient.Stop.new(0.0, Color.RED), FaceGradient.Stop.new(1.0, Color.BLUE)]
+		doc.edges.set_gradient(eid, eg)
+	var svg := SvgExporter.to_svg(doc)
+	assert_eq(svg.count("<linearGradient"), boundary.size())  # one per edge, not deduped to one per shape
+
+
 func test_hidden_layer_skipped() -> void:
 	var doc := _square_doc()
 	var layer := doc.layers.order()[0]

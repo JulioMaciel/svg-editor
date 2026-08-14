@@ -80,6 +80,29 @@ func test_paste_selection_preserves_face_gradient() -> void:
 	assert_eq(new_gradient.p1, g.p1 + Vector2(ClipboardOps.PASTE_OFFSET))
 
 
+## Unlike FaceGradient.p0/p1 (absolute, needs the paste offset added), EdgeGradient stores no axis
+## at all -- the pasted copy just needs its own independent stops object, no offset math.
+func test_paste_selection_preserves_edge_gradient() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 0))
+	var eid := TopologyOps.connect_vertices(doc, v1, v2, layer, Color.RED, 1)
+	var eg := EdgeGradient.new()
+	eg.stops = [FaceGradient.Stop.new(0.0, Color.RED), FaceGradient.Stop.new(1.0, Color.BLUE)]
+	doc.edges.set_gradient(eid, eg)
+	var sel := SelectionModel.new()
+	sel.add(SelectionModel.Kind.EDGE, eid)
+
+	var blob := ClipboardOps.copy_selection(doc, sel)
+	var new_ids := ClipboardOps.paste_selection(doc, blob, layer)
+	var new_gradient := doc.edges.get_edge(new_ids["edges"][0]).gradient
+
+	assert_not_null(new_gradient)
+	new_gradient.stops[0].color = Color.GREEN
+	assert_ne(doc.edges.get_edge(eid).gradient.stops[0].color, Color.GREEN)  # independent clone
+
+
 func test_copy_selection_skips_stale_ids() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]

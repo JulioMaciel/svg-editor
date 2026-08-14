@@ -24,6 +24,7 @@ var cap: int = StrokeRibbon.Cap.ROUND
 var join: int = StrokeRibbon.Join.ROUND
 var line_count: int = 1  # >1 = double/triple parallel stroke
 var line_gap: float = 0.0  # px between parallel centerlines
+var gradient_stops: Array[FaceGradient.Stop] = []  # empty = flat `color` (the default); >=2 stops = a linear stroke gradient, applied per-edge with its own perpendicular axis -- see EdgeData.gradient_axis / CLAUDE.md's edge-gradient standing decision
 
 
 func _init(p_id: int = 0, p_name: String = "", p_color: Color = Color.WHITE, p_width: float = 0.1,
@@ -76,11 +77,13 @@ func to_json() -> Dictionary:
 		d["line_count"] = line_count
 	if line_gap != 0.0:
 		d["line_gap"] = line_gap
+	if not gradient_stops.is_empty():
+		d["gradient_stops"] = gradient_stops.map(func(s: FaceGradient.Stop) -> Dictionary: return s.to_json())
 	return d
 
 
 static func from_json(d: Dictionary) -> OutlineStyle:
-	return OutlineStyle.new(
+	var s := OutlineStyle.new(
 		int(d.get("id", 0)),
 		String(d.get("name", "")),
 		Color.html(String(d.get("color", "ffffffff"))),
@@ -94,3 +97,8 @@ static func from_json(d: Dictionary) -> OutlineStyle:
 		int(d.get("join", StrokeRibbon.Join.ROUND)),
 		int(d.get("line_count", 1)),
 		float(d.get("line_gap", 0.0)))
+	var stops: Array[FaceGradient.Stop] = []
+	for item: Dictionary in d.get("gradient_stops", []) as Array:
+		stops.append(FaceGradient.Stop.from_json(item))
+	s.gradient_stops = stops
+	return s

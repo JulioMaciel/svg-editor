@@ -1,6 +1,30 @@
 extends "res://tests/framework/test_case.gd"
 ## EdgeStore: find_between (either direction), using_vertex, JSON round-trip, z-order
-## (bring_to_front/send_to_back/bring_forward/send_backward).
+## (bring_to_front/send_to_back/bring_forward/send_backward), gradient set/clear (mirrors
+## FaceStore's own gradient trio).
+
+
+func _edge_gradient() -> EdgeGradient:
+	var eg := EdgeGradient.new()
+	eg.stops = [FaceGradient.Stop.new(0.0, Color.RED), FaceGradient.Stop.new(1.0, Color.BLUE)]
+	return eg
+
+
+func test_set_gradient_syncs_stroke_to_first_stop() -> void:
+	var s := EdgeStore.new()
+	var e := s.add(1, 2, 0, Color.WHITE, 1)
+	s.set_gradient(e, _edge_gradient())
+	assert_true(s.has_gradient(e))
+	assert_eq(s.get_edge(e).stroke, Color.RED)
+
+
+func test_clear_gradient() -> void:
+	var s := EdgeStore.new()
+	var e := s.add(1, 2, 0, Color.WHITE, 1)
+	s.set_gradient(e, _edge_gradient())
+	s.clear_gradient(e)
+	assert_false(s.has_gradient(e))
+	assert_null(s.get_edge(e).gradient)
 
 
 func test_find_between_either_direction() -> void:

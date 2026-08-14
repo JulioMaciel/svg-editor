@@ -864,6 +864,53 @@ func test_selecting_no_outline_edge_shows_visible_color() -> void:
 	assert_gt(float(style["width"]), 0.0)
 
 
+## --- Edge stroke gradient rendering --------------------------------------------------------
+
+
+func test_view_edge_gradient_axis_screen_matches_projected_gradient_axis() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(10, 0))
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 2.0)
+	var e := doc.edges.get_edge(eid)
+	var expected_world := e.gradient_axis(Vector2(0, 0), Vector2(10, 0))
+	var expected_screen := PackedVector2Array([
+		GridSnapper.world_to_screen(expected_world[0], Vector2(60, 60), 1.0, CanvasView.BASE_CELL_PX),
+		GridSnapper.world_to_screen(expected_world[1], Vector2(60, 60), 1.0, CanvasView.BASE_CELL_PX)])
+	var axis := c.view_edge_gradient_axis_screen(eid)
+	assert_eq(axis, expected_screen)
+
+
+func test_view_edge_gradient_colors_clamps_outside_zero_one() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var eg := EdgeGradient.new()
+	eg.stops = [FaceGradient.Stop.new(0.0, Color.RED), FaceGradient.Stop.new(1.0, Color.BLUE)]
+	var p0 := Vector2(0, 0)
+	var p1 := Vector2(10, 0)
+	var pts := PackedVector2Array([Vector2(-5, 0), Vector2(15, 0)])  # both outside [p0, p1]
+	var colors := c.view_edge_gradient_colors(pts, eg, p0, p1)
+	assert_eq(colors[0], Color.RED)  # clamped to t=0
+	assert_eq(colors[1], Color.BLUE)  # clamped to t=1
+
+
+func test_view_edge_gradient_colors_degenerate_axis_falls_back_to_midpoint() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var eg := EdgeGradient.new()
+	eg.stops = [FaceGradient.Stop.new(0.0, Color.RED), FaceGradient.Stop.new(1.0, Color.BLUE)]
+	var p0 := Vector2(5, 5)
+	var p1 := Vector2(5, 5)  # zero-length axis
+	var colors := c.view_edge_gradient_colors(PackedVector2Array([Vector2(5, 5)]), eg, p0, p1)
+	var col := colors[0]
+	assert_lt(absf(col.r - 0.5), 0.01)
+	assert_lt(absf(col.g - 0.0), 0.01)
+	assert_lt(absf(col.b - 0.5), 0.01)
+
+
 ## Companion to the above: hovering (not selected) a no-outline edge must be visible too --
 ## Edge/Curve mode's hover preview is how a user confirms a click will land on that edge at all.
 func test_hovering_no_outline_edge_shows_visible_color() -> void:

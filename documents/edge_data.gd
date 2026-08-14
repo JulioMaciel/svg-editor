@@ -43,6 +43,7 @@ var extra_cp2: Array[Vector2] = []  # ditto for cp2 (CUBIC only)
 var hidden: bool = false  # Layers panel shape-row eye toggle -- editor-only (canvas draw + picking), still exports/bakes
 var outline_hidden: bool = false  # Layers panel shape-row outline toggle -- editor-only canvas DRAW hide of just this edge's stroke (picking untouched, fill/shape stays visible), still exports/bakes
 var name: String = ""  # Layers panel shape-row custom name (standalone-line shapes only); "" falls back to "Shape N"
+var gradient: EdgeGradient = null  # linear stroke gradient, no stored axis -- see CLAUDE.md's edge-gradient standing decision
 
 
 func _init(p_a: int = 0, p_b: int = 0, p_layer: int = 0, p_stroke: Color = Color.WHITE, p_width: float = 0.1,
@@ -124,6 +125,8 @@ func to_json() -> Dictionary:
 		d["outline_hidden"] = true
 	if not name.is_empty():
 		d["name"] = name
+	if gradient != null:
+		d["gradient"] = gradient.to_json()
 	return d
 
 
@@ -155,6 +158,8 @@ static func from_json(d: Dictionary) -> EdgeData:
 	e.hidden = bool(d.get("hidden", false))
 	e.outline_hidden = bool(d.get("outline_hidden", false))
 	e.name = String(d.get("name", ""))
+	if d.has("gradient"):
+		e.gradient = EdgeGradient.from_json(d["gradient"])
 	return e
 
 
@@ -425,6 +430,46 @@ func subdivide(pa: Vector2, pb: Vector2, t: float) -> Dictionary:
 		"curve_a": {"curve": CurveKind.STRAIGHT, "cp1": Vector2.ZERO, "cp2": Vector2.ZERO},
 		"curve_b": {"curve": CurveKind.STRAIGHT, "cp1": Vector2.ZERO, "cp2": Vector2.ZERO},
 	}
+
+
+## World-space axis endpoints [p0, p1] for this edge's own linear stroke gradient (see `gradient` /
+## CLAUDE.md's edge-gradient standing decision): a short segment perpendicular to the curve's own
+## direction at its midpoint (t=0.5), centered there, length == `width`. Always recomputed from
+## current geometry, never stored -- reshaping/moving/bending the edge auto-refits it. Rotates with
+## the edge's own angle (a vertical edge gets a horizontal axis, and vice versa). Degenerate
+## (zero-length tangent, e.g. coincident endpoints) falls back to a horizontal axis.
+func gradient_axis(pa: Vector2, pb: Vector2) -> PackedVector2Array:
+	var mid := _midpoint(pa, pb)
+	var tangent := _tangent_at_mid(pa, pb)
+	var normal := Vector2(-tangent.y, tangent.x)
+	normal = normal.normalized() if normal.length_squared() > 0.0000001 else Vector2(1.0, 0.0)
+	var half := width * 0.5
+	return PackedVector2Array([mid - normal * half, mid + normal * half])
+
+
+func _midpoint(pa: Vector2, pb: Vector2) -> Vector2:
+	match curve:
+		CurveKind.QUAD:
+			return _quad(pa, abs_controls(pa, pb)[0], pb, 0.5)
+		CurveKind.CUBIC:
+			var c := abs_controls(pa, pb)
+			return _cubic(pa, c[0], c[1], pb, 0.5)
+		_:
+			return (pa + pb) * 0.5
+
+
+## Tangent direction at t=0.5, via a tight finite difference around the midpoint (reuses the same
+## _quad/_cubic point evaluators sample() already relies on -- no new bezier-derivative math needed).
+func _tangent_at_mid(pa: Vector2, pb: Vector2) -> Vector2:
+	match curve:
+		CurveKind.QUAD:
+			var c := abs_controls(pa, pb)[0]
+			return _quad(pa, c, pb, 0.51) - _quad(pa, c, pb, 0.49)
+		CurveKind.CUBIC:
+			var cc := abs_controls(pa, pb)
+			return _cubic(pa, cc[0], cc[1], pb, 0.51) - _cubic(pa, cc[0], cc[1], pb, 0.49)
+		_:
+			return pb - pa
 
 
 static func _quad(p0: Vector2, p1: Vector2, p2: Vector2, t: float) -> Vector2:

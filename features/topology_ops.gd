@@ -255,6 +255,8 @@ static func duplicate_layer(doc: AssetDocument, layer_id: int) -> int:
 		ne.extra_cp1 = e.extra_cp1.duplicate()
 		ne.extra_cp2 = e.extra_cp2.duplicate()
 		ne.name = e.name
+		if e.gradient != null:
+			ne.gradient = e.gradient.clone()
 		new_edge_ids.append(neid)
 	for fid in doc.faces.ids_in_layer(layer_id):
 		var f := doc.faces.get_face(fid)
@@ -510,6 +512,8 @@ static func commit_duplicate_scaled(doc: AssetDocument, target: Dictionary, cent
 		ne.curve = e.curve
 		ne.cp1 = e.cp1 * factor
 		ne.cp2 = e.cp2 * factor
+		if e.gradient != null:
+			ne.gradient = e.gradient.clone()  # no scaling needed -- axis is derived fresh from the new edge's own geometry
 		new_edges.append(neid)
 	var new_faces: Array[int] = []
 	var faces: Array = target.get("faces", [])
@@ -743,6 +747,7 @@ static func insert_vertex_on_edge(doc: AssetDocument, edge_id: int, pos: Vector2
 	var join := e.join
 	var line_count := e.line_count
 	var line_gap := e.line_gap
+	var gradient := e.gradient
 	var was_curved := e.is_curved()
 	var halves: Dictionary = {}
 	if was_curved:
@@ -758,6 +763,9 @@ static func insert_vertex_on_edge(doc: AssetDocument, edge_id: int, pos: Vector2
 	if was_curved:
 		_apply_curve(doc.edges.get_edge(e1), halves["curve_a"])
 		_apply_curve(doc.edges.get_edge(e2), halves["curve_b"])
+	if gradient != null:
+		doc.edges.get_edge(e1).gradient = gradient.clone()
+		doc.edges.get_edge(e2).gradient = gradient.clone()
 	for fid in doc.faces.ids():
 		_insert_into_loop(doc.faces.get_face(fid), a, b, v)
 	return v
@@ -794,11 +802,14 @@ static func dissolve_vertex(doc: AssetDocument, vid: int) -> void:
 	var join := e0.join
 	var line_count := e0.line_count
 	var line_gap := e0.line_gap
+	var gradient := e0.gradient
 	doc.edges.remove(inc[0])
 	doc.edges.remove(inc[1])
 	if a != b and doc.edges.find_between(a, b) == -1:
-		doc.edges.add(a, b, layer, stroke, width, roughness, bowing, sketch_passes,
+		var neid := doc.edges.add(a, b, layer, stroke, width, roughness, bowing, sketch_passes,
 			dash_length, dash_gap, cap, join, line_count, line_gap)
+		if gradient != null:
+			doc.edges.get_edge(neid).gradient = gradient.clone()
 	for fid in doc.faces.ids():
 		var f := doc.faces.get_face(fid)
 		if not f.loop.has(vid):
@@ -1375,13 +1386,21 @@ static func shape_outline_edge_ids(doc: AssetDocument, kind: int, seed_id: int) 
 
 ## One-shot copy of `style`'s resolved fields onto every edge in `edge_ids` -- the "Set Outline"
 ## context-menu action. No id-link: EdgeData carries no style field, so editing `style` afterward
-## never touches these edges, and editing these edges afterward never touches `style`.
+## never touches these edges, and editing these edges afterward never touches `style`. A style
+## carrying its own gradient_stops (>=2) writes a fresh per-edge EdgeGradient (own clone each -- own
+## axis at render/export time, see EdgeData.gradient_axis) instead of the flat `color`.
 static func apply_outline_style(doc: AssetDocument, edge_ids: Array, style: OutlineStyle) -> void:
 	for eid in edge_ids:
 		var e := doc.edges.get_edge(int(eid))
 		if e == null:
 			continue
-		e.stroke = style.color
+		if style.gradient_stops.size() >= 2:
+			var eg := EdgeGradient.new()
+			eg.stops = FaceGradient.clone_stops(style.gradient_stops)
+			doc.edges.set_gradient(int(eid), eg)
+		else:
+			e.stroke = style.color
+			e.gradient = null
 		e.width = style.width
 		e.roughness = style.roughness
 		e.bowing = style.bowing
@@ -1394,14 +1413,15 @@ static func apply_outline_style(doc: AssetDocument, edge_ids: Array, style: Outl
 		e.line_gap = style.line_gap
 
 
-## Resets every edge in `edge_ids` to "no outline" (transparent, zero width, default cap/join/etc)
-## -- the "Remove Outline" context-menu action.
+## Resets every edge in `edge_ids` to "no outline" (transparent, zero width, default cap/join/etc,
+## no gradient) -- the "Remove Outline" context-menu action.
 static func clear_outline(doc: AssetDocument, edge_ids: Array) -> void:
 	for eid in edge_ids:
 		var e := doc.edges.get_edge(int(eid))
 		if e == null:
 			continue
 		e.stroke = Color.TRANSPARENT
+		e.gradient = null
 		e.width = 0.0
 		e.roughness = 0.0
 		e.bowing = 0.0
@@ -1535,6 +1555,8 @@ static func convert_shape_to_lines(doc: AssetDocument, face_id: int, name: Strin
 		ne.cp2 = e.cp2
 		ne.extra_cp1 = e.extra_cp1.duplicate()
 		ne.extra_cp2 = e.extra_cp2.duplicate()
+		if e.gradient != null:
+			ne.gradient = e.gradient.clone()  # per-edge axis, unaffected by the shape/face split
 	delete_face(doc, face_id)
 	for eid in edge_ids:
 		if face_owning_boundary_edge(doc, eid) == -1:
@@ -1777,6 +1799,8 @@ static func mirror_shape(doc: AssetDocument, target: Dictionary, dir: int) -> Ar
 			ne.curve = e.curve
 			ne.cp1 = _mirror_offset(e.cp1, axis_vertical)
 			ne.cp2 = _mirror_offset(e.cp2, axis_vertical)
+		if e.gradient != null:
+			doc.edges.get_edge(neid).gradient = e.gradient.clone()
 		return neid
 
 	# A face's boundary edges are governed entirely by `_mirror_face_loop` below (rebuilt, or

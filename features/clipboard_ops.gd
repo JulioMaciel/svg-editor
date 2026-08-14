@@ -135,6 +135,8 @@ static func paste_selection(dest_doc: AssetDocument, blob: Dictionary, target_la
 		ne.cp2 = e.cp2
 		ne.extra_cp1 = e.extra_cp1.duplicate()
 		ne.extra_cp2 = e.extra_cp2.duplicate()
+		if e.gradient != null:
+			ne.gradient = e.gradient  # already a fresh object from EdgeData.from_json above -- no offset needed, EdgeGradient stores no axis
 		new_edges.append(neid)
 	var new_faces: Array[int] = []
 	for item: Dictionary in blob.get("faces", []):

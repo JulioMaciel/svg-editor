@@ -105,14 +105,15 @@ func test_edit_outline_enter_commits_as_outline_committed_not_color_committed() 
 	var outline_got: Array = []
 	var color_committed := [false]
 	p.outline_committed.connect(func(n: String, c: Color, w: float, r: float, b: float, passes: int,
-			dash_length: float, dash_gap: float, cap: int, join: int, line_count: int, line_gap: float) -> void:
-		outline_got.append([n, c, w, r, b, passes, dash_length, dash_gap, cap, join, line_count, line_gap]))
+			dash_length: float, dash_gap: float, cap: int, join: int, line_count: int, line_gap: float,
+			gradient_stops: Array[FaceGradient.Stop]) -> void:
+		outline_got.append([n, c, w, r, b, passes, dash_length, dash_gap, cap, join, line_count, line_gap, gradient_stops]))
 	p.color_committed.connect(func(_c: Color) -> void: color_committed[0] = true)
 	_open_outline(p)
 	p._name.text = "Thick Outline"
 	p._on_window_input(_key(KEY_ENTER))
 	assert_eq(outline_got, [["Thick Outline", Color.RED, 0.4, 0.0, 0.0, 1, 0.0, 0.0,
-		StrokeRibbon.Cap.ROUND, StrokeRibbon.Join.ROUND, 1, 0.0]])
+		StrokeRibbon.Cap.ROUND, StrokeRibbon.Join.ROUND, 1, 0.0, [] as Array[FaceGradient.Stop]]])
 	assert_false(color_committed[0])
 
 
@@ -223,7 +224,8 @@ func test_delete_button_emits_outline_delete_requested_not_committed_or_cancelle
 	var cancelled := [false]
 	p.outline_delete_requested.connect(func() -> void: deleted[0] = true)
 	p.outline_committed.connect(func(_n: String, _c: Color, _w: float, _r: float, _b: float, _passes: int,
-			_dash_length: float, _dash_gap: float, _cap: int, _join: int, _line_count: int, _line_gap: float) -> void:
+			_dash_length: float, _dash_gap: float, _cap: int, _join: int, _line_count: int, _line_gap: float,
+			_gradient_stops: Array[FaceGradient.Stop]) -> void:
 		committed[0] = true)
 	p.outline_cancelled.connect(func() -> void: cancelled[0] = true)
 	_open_outline(p)
@@ -239,7 +241,8 @@ func test_plain_edit_after_outline_session_emits_color_committed_not_outline() -
 	var outline_got := [false]
 	var color_got: Array[Color] = []
 	p.outline_committed.connect(func(_n: String, _c: Color, _w: float, _r: float, _b: float, _passes: int,
-			_dash_length: float, _dash_gap: float, _cap: int, _join: int, _line_count: int, _line_gap: float) -> void:
+			_dash_length: float, _dash_gap: float, _cap: int, _join: int, _line_count: int, _line_gap: float,
+			_gradient_stops: Array[FaceGradient.Stop]) -> void:
 		outline_got[0] = true)
 	p.color_committed.connect(func(c: Color) -> void: color_got.append(c))
 	p.edit(Color.BLUE)  # back to plain fill-recolor mode after a previous edit_outline() call
@@ -278,16 +281,18 @@ func test_edit_segment_enter_commits_as_segment_committed_not_outline_or_color()
 	var outline_got := [false]
 	var color_got := [false]
 	p.segment_committed.connect(func(c: Color, w: float, r: float, b: float, passes: int,
-			dash_length: float, dash_gap: float, cap: int, join: int, line_count: int, line_gap: float) -> void:
-		segment_got.append([c, w, r, b, passes, dash_length, dash_gap, cap, join, line_count, line_gap]))
+			dash_length: float, dash_gap: float, cap: int, join: int, line_count: int, line_gap: float,
+			gradient_stops: Array[FaceGradient.Stop]) -> void:
+		segment_got.append([c, w, r, b, passes, dash_length, dash_gap, cap, join, line_count, line_gap, gradient_stops]))
 	p.outline_committed.connect(func(_n: String, _c: Color, _w: float, _r: float, _b: float, _passes: int,
-			_dash_length: float, _dash_gap: float, _cap: int, _join: int, _line_count: int, _line_gap: float) -> void:
+			_dash_length: float, _dash_gap: float, _cap: int, _join: int, _line_count: int, _line_gap: float,
+			_gradient_stops: Array[FaceGradient.Stop]) -> void:
 		outline_got[0] = true)
 	p.color_committed.connect(func(_c: Color) -> void: color_got[0] = true)
 	_open_segment(p)
 	p._on_window_input(_key(KEY_ENTER))
 	assert_eq(segment_got, [[Color.RED, 0.4, 0.0, 0.0, 1, 0.0, 0.0,
-		StrokeRibbon.Cap.ROUND, StrokeRibbon.Join.ROUND, 1, 0.0]])
+		StrokeRibbon.Cap.ROUND, StrokeRibbon.Join.ROUND, 1, 0.0, [] as Array[FaceGradient.Stop]]])
 	assert_false(outline_got[0])
 	assert_false(color_got[0])
 
@@ -303,3 +308,129 @@ func test_edit_segment_esc_cancels_as_segment_cancelled() -> void:
 	p._on_window_input(_key(KEY_ESCAPE))
 	assert_true(segment_cancelled[0])
 	assert_false(edit_cancelled[0])
+
+
+## --- Gradient section ------------------------------------------------------------------------
+
+
+func test_gradient_section_hidden_in_plain_edit_mode() -> void:
+	var p := ColorEditPopup.new()
+	_mount(p)
+	p.edit(Color.RED)
+	assert_false(p._gradient_section.visible)
+
+
+func test_gradient_section_visible_but_off_by_default_in_segment_mode() -> void:
+	var p := ColorEditPopup.new()
+	_mount(p)
+	_open_segment(p)
+	assert_true(p._gradient_section.visible)
+	assert_false(p._gradient_check.button_pressed)
+	assert_false(p._gradient_content.visible)
+
+
+func test_edit_segment_seeds_gradient_on_when_stops_given() -> void:
+	var p := ColorEditPopup.new()
+	_mount(p)
+	var stops: Array[FaceGradient.Stop] = [FaceGradient.Stop.new(0.0, Color.RED), FaceGradient.Stop.new(1.0, Color.BLUE)]
+	p.edit_segment(Color.RED, 0.4, 0.0, 0.0, 1, 0.0, 0.0, StrokeRibbon.Cap.ROUND, StrokeRibbon.Join.ROUND, 1, 0.0, stops)
+	assert_true(p._gradient_check.button_pressed)
+	assert_true(p._gradient_content.visible)
+	assert_eq(p._gradient_stops.size(), 2)
+
+
+func test_toggling_gradient_on_seeds_default_current_color_to_black() -> void:
+	var p := ColorEditPopup.new()
+	_mount(p)
+	_open_segment(p)  # seeds picker with Color.RED
+	p._on_gradient_toggled(true)
+	assert_eq(p._gradient_stops.size(), 2)
+	assert_eq(p._gradient_stops[0].color, Color.RED)
+	assert_eq(p._gradient_stops[1].color, Color.BLACK)
+
+
+func test_toggling_gradient_off_then_on_again_keeps_prior_stops() -> void:
+	var p := ColorEditPopup.new()
+	_mount(p)
+	_open_segment(p)
+	p._on_gradient_toggled(true)
+	p._on_gradient_stop_add_requested(0.5)
+	assert_eq(p._gradient_stops.size(), 3)
+	p._on_gradient_toggled(false)
+	p._on_gradient_toggled(true)
+	assert_eq(p._gradient_stops.size(), 3)  # not re-seeded to the 2-stop default
+
+
+func test_gradient_toggle_emits_gradient_previewed() -> void:
+	var p := ColorEditPopup.new()
+	_mount(p)
+	_open_segment(p)
+	var got: Array = []
+	p.gradient_previewed.connect(func(stops: Array[FaceGradient.Stop]) -> void: got.append(stops.size()))
+	p._on_gradient_toggled(true)
+	assert_eq(got, [2])
+	p._on_gradient_toggled(false)
+	assert_eq(got, [2, 0])  # off -> effective stops empty (flat)
+
+
+func test_gradient_stop_move_swaps_colors_not_offsets() -> void:
+	var p := ColorEditPopup.new()
+	_mount(p)
+	_open_segment(p)
+	p._on_gradient_toggled(true)
+	var before0 := p._gradient_stops[0].offset
+	var before1 := p._gradient_stops[1].offset
+	p._on_gradient_stop_move_requested(0, 1)
+	assert_eq(p._gradient_stops[0].color, Color.BLACK)
+	assert_eq(p._gradient_stops[1].color, Color.RED)
+	assert_eq(p._gradient_stops[0].offset, before0)
+	assert_eq(p._gradient_stops[1].offset, before1)
+
+
+func test_gradient_stop_remove_noop_at_two_stop_floor() -> void:
+	var p := ColorEditPopup.new()
+	_mount(p)
+	_open_segment(p)
+	p._on_gradient_toggled(true)
+	p._on_gradient_stop_remove_requested(0)
+	assert_eq(p._gradient_stops.size(), 2)  # refused -- floor is 2
+
+
+func test_gradient_reverse_flips_offsets_and_order() -> void:
+	var p := ColorEditPopup.new()
+	_mount(p)
+	_open_segment(p)
+	p._on_gradient_toggled(true)
+	p._on_gradient_stop_add_requested(0.25)
+	p._on_gradient_reverse_requested()
+	var offsets: Array[float] = []
+	for s in p._gradient_stops:
+		offsets.append(s.offset)
+	assert_eq(offsets, [0.0, 0.75, 1.0])
+
+
+func test_segment_committed_carries_current_gradient_stops_when_on() -> void:
+	var p := ColorEditPopup.new()
+	_mount(p)
+	var segment_got: Array = []
+	p.segment_committed.connect(func(_c: Color, _w: float, _r: float, _b: float, _passes: int,
+			_dash_length: float, _dash_gap: float, _cap: int, _join: int, _line_count: int, _line_gap: float,
+			gradient_stops: Array[FaceGradient.Stop]) -> void:
+		segment_got.append(gradient_stops.size()))
+	_open_segment(p)
+	p._on_gradient_toggled(true)
+	p._on_window_input(_key(KEY_ENTER))
+	assert_eq(segment_got, [2])
+
+
+func test_segment_committed_carries_empty_gradient_stops_when_off() -> void:
+	var p := ColorEditPopup.new()
+	_mount(p)
+	var segment_got: Array = []
+	p.segment_committed.connect(func(_c: Color, _w: float, _r: float, _b: float, _passes: int,
+			_dash_length: float, _dash_gap: float, _cap: int, _join: int, _line_count: int, _line_gap: float,
+			gradient_stops: Array[FaceGradient.Stop]) -> void:
+		segment_got.append(gradient_stops.size()))
+	_open_segment(p)  # gradient never toggled on
+	p._on_window_input(_key(KEY_ENTER))
+	assert_eq(segment_got, [0])

@@ -12,6 +12,23 @@ func test_json_round_trip() -> void:
 	assert_eq(s2.width, 4)
 
 
+func test_gradient_stops_default_empty_and_omitted_from_json() -> void:
+	var s := OutlineStyle.new(3, "Outline", Color.BLACK, 2)
+	assert_empty(s.gradient_stops)
+	assert_false(s.to_json().has("gradient_stops"))
+
+
+func test_gradient_stops_round_trip() -> void:
+	var s := OutlineStyle.new(3, "Outline", Color.BLACK, 2)
+	s.gradient_stops = [FaceGradient.Stop.new(0.0, Color.RED), FaceGradient.Stop.new(1.0, Color.BLUE)]
+	var d := s.to_json()
+	assert_true(d.has("gradient_stops"))
+	var s2 := OutlineStyle.from_json(d)
+	assert_eq(s2.gradient_stops.size(), 2)
+	assert_eq(s2.gradient_stops[0].color, Color.RED)
+	assert_eq(s2.gradient_stops[1].color, Color.BLUE)
+
+
 func test_from_json_defaults_on_missing_fields() -> void:
 	var s := OutlineStyle.from_json({})
 	assert_eq(s.id, 0)

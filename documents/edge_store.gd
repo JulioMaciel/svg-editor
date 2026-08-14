@@ -108,6 +108,30 @@ func set_name(id: int, new_name: String) -> void:
 		e.name = new_name
 
 
+## Sets a linear stroke gradient, replacing any prior one -- resyncs `e.stroke` to the first stop's
+## color (resolved-cache, mirrors FaceStore.set_gradient's f.fill resync) so any code path that still
+## reads e.stroke directly (Layers-panel outline swatch, a degenerate <3-point ribbon fallback, a
+## selected/hover flat-color override) shows a sensible representative color instead of a stale one.
+func set_gradient(id: int, g: EdgeGradient) -> void:
+	var e := get_edge(id)
+	if e == null:
+		return
+	e.gradient = g
+	if g != null and not g.stops.is_empty():
+		e.stroke = g.stops[0].color
+
+
+func clear_gradient(id: int) -> void:
+	var e := get_edge(id)
+	if e != null:
+		e.gradient = null
+
+
+func has_gradient(id: int) -> bool:
+	var e := get_edge(id)
+	return e != null and e.gradient != null
+
+
 func size() -> int:
 	return _edges.size()
 

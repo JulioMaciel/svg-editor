@@ -85,6 +85,96 @@ func test_cancel_restores_original_no_history() -> void:
 	assert_false(rs.active())
 
 
+func _gradient_fields(stops: Array[FaceGradient.Stop]) -> Dictionary:
+	var f := _fields(Color.BLACK, 1)
+	f["gradient_stops"] = stops
+	return f
+
+
+func test_seed_values_includes_empty_gradient_stops_when_flat() -> void:
+	var s := _make()
+	var rs: RawStrokeEditSession = s["rs"]
+	rs.begin([int(s["eid"])] as Array[int])
+	assert_empty(rs.seed_values()["gradient_stops"])
+
+
+func test_seed_values_includes_existing_gradient_stops() -> void:
+	var s := _make()
+	var doc: AssetDocument = s["doc"]
+	var eid := int(s["eid"])
+	var eg := EdgeGradient.new()
+	eg.stops = [FaceGradient.Stop.new(0.0, Color.RED), FaceGradient.Stop.new(1.0, Color.BLUE)]
+	doc.edges.set_gradient(eid, eg)
+	var rs: RawStrokeEditSession = s["rs"]
+	rs.begin([eid] as Array[int])
+	var stops: Array[FaceGradient.Stop] = rs.seed_values()["gradient_stops"]
+	assert_eq(stops.size(), 2)
+	assert_eq(stops[0].color, Color.RED)
+
+
+func test_preview_with_gradient_stops_writes_edge_gradient() -> void:
+	var s := _make()
+	var doc: AssetDocument = s["doc"]
+	var eid := int(s["eid"])
+	var rs: RawStrokeEditSession = s["rs"]
+	rs.begin([eid] as Array[int])
+	var stops: Array[FaceGradient.Stop] = [FaceGradient.Stop.new(0.0, Color.RED), FaceGradient.Stop.new(1.0, Color.BLUE)]
+	rs.preview(_gradient_fields(stops))
+	var e := doc.edges.get_edge(eid)
+	assert_not_null(e.gradient)
+	assert_eq(e.gradient.stops.size(), 2)
+	assert_eq(e.stroke, Color.RED)  # resolved-cache resync to the first stop
+
+
+func test_commit_gradient_lands_single_undo_step_reverting_to_flat() -> void:
+	var s := _make()
+	var doc: AssetDocument = s["doc"]
+	var ctx: ToolContext = s["ctx"]
+	var eid := int(s["eid"])
+	var rs: RawStrokeEditSession = s["rs"]
+	rs.begin([eid] as Array[int])
+	var stops: Array[FaceGradient.Stop] = [FaceGradient.Stop.new(0.0, Color.RED), FaceGradient.Stop.new(1.0, Color.BLUE)]
+	rs.preview(_gradient_fields(stops))
+	rs.commit(_gradient_fields(stops))
+	assert_not_null(doc.edges.get_edge(eid).gradient)
+	assert_true(ctx.history.can_undo())
+	var snap := ctx.history.undo(doc.snapshot())
+	doc.from_json(snap)
+	assert_null(doc.edges.get_edge(eid).gradient)  # one undo reverts all the way back to flat
+	assert_eq(doc.edges.get_edge(eid).stroke, Color.BLACK)
+
+
+func test_committing_flat_over_an_existing_gradient_clears_it() -> void:
+	var s := _make()
+	var doc: AssetDocument = s["doc"]
+	var eid := int(s["eid"])
+	var eg := EdgeGradient.new()
+	eg.stops = [FaceGradient.Stop.new(0.0, Color.RED), FaceGradient.Stop.new(1.0, Color.BLUE)]
+	doc.edges.set_gradient(eid, eg)
+	var rs: RawStrokeEditSession = s["rs"]
+	rs.begin([eid] as Array[int])
+	rs.commit(_fields(Color.GREEN, 2))  # no gradient_stops key -> flat
+	assert_null(doc.edges.get_edge(eid).gradient)
+	assert_eq(doc.edges.get_edge(eid).stroke, Color.GREEN)
+
+
+func test_cancel_restores_original_gradient() -> void:
+	var s := _make()
+	var doc: AssetDocument = s["doc"]
+	var eid := int(s["eid"])
+	var eg := EdgeGradient.new()
+	eg.stops = [FaceGradient.Stop.new(0.0, Color.RED), FaceGradient.Stop.new(1.0, Color.BLUE)]
+	doc.edges.set_gradient(eid, eg)
+	var rs: RawStrokeEditSession = s["rs"]
+	rs.begin([eid] as Array[int])
+	rs.preview(_fields(Color.GREEN, 2))  # flat preview, clears the gradient live
+	assert_null(doc.edges.get_edge(eid).gradient)
+	rs.cancel()
+	var restored := doc.edges.get_edge(eid).gradient
+	assert_not_null(restored)
+	assert_eq(restored.stops.size(), 2)
+
+
 func test_applies_to_every_target_edge_in_a_whole_line_chain() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]

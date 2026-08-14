@@ -82,6 +82,15 @@ func set_baker(baker: GradientBaker) -> void:
 	_bar.set_baker(baker)
 
 
+## Shows/hides the Linear/Radial dropdown -- edges are linear-only with no draggable axis to
+## reinterpret as a different kind, so an edge target hides this row entirely rather than showing a
+## dropdown whose only working choice is "Linear" (locked, not merely disabled -- a visible-but-inert
+## control reads as a bug). The reverse button stays visible/functional either way -- reversing stop
+## order is meaningful for both a face's axis and an edge's own dynamic left-to-right axis.
+func set_kind_editable(editable: bool) -> void:
+	_kind_option.visible = editable
+
+
 ## Live-drag-only refresh: updates just the bar's marker positions/colors and preview strip from
 ## `stops`, without touching the (heavier) stop-row list at all. Used mid-gesture by editor_shell's
 ## offset/color ..._previewed handlers, since each preview tick hands the model a brand-new stops

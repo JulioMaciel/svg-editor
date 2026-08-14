@@ -267,18 +267,35 @@ static func make_default(kind: int, template_stops: Array[Stop], bbox: Rect2) ->
 ## The midpoint of the largest gap between consecutive (already-sorted) stop offsets — a sensible
 ## default position for a newly-added stop when there's no specific click position to seed from
 ## (e.g. the panel's "+" button). Falls back to 0.5 below 2 stops, though the class invariant never
-## actually allows that.
+## actually allows that. Static body factored out as next_stop_offset_for() so EdgeGradient (no
+## shared base class with FaceGradient) can reuse the same "largest-gap midpoint" logic verbatim.
 func next_stop_offset() -> float:
-	if stops.size() < 2:
+	return next_stop_offset_for(stops)
+
+
+static func next_stop_offset_for(target_stops: Array[Stop]) -> float:
+	if target_stops.size() < 2:
 		return 0.5
 	var best_gap := -1.0
 	var best_mid := 0.5
-	for i in stops.size() - 1:
-		var gap := stops[i + 1].offset - stops[i].offset
+	for i in target_stops.size() - 1:
+		var gap := target_stops[i + 1].offset - target_stops[i].offset
 		if gap > best_gap:
 			best_gap = gap
-			best_mid = (stops[i].offset + stops[i + 1].offset) * 0.5
+			best_mid = (target_stops[i].offset + target_stops[i + 1].offset) * 0.5
 	return best_mid
+
+
+## Deep-clones a stop list into a fresh, independently-owned Array[Stop] -- GDScript's Array.map()
+## returns a loosely-typed Array even when the lambda declares a return type, which fails a strict
+## runtime assignment into an Array[Stop]-typed variable/field (an easy trap; several call sites
+## already hit it), so every clone-a-stop-list site should go through this explicit-loop helper
+## instead of `.map(func(s): return s.clone())`.
+static func clone_stops(stops: Array[Stop]) -> Array[Stop]:
+	var out: Array[Stop] = []
+	for s in stops:
+		out.append(s.clone())
+	return out
 
 
 func _sort_stops() -> void:

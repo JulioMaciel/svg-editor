@@ -7,7 +7,13 @@ extends RefCounted
 
 signal changed
 
-const FORMAT_VERSION := 38  # 38: Groups (GroupData/GroupStore, FaceData/EdgeData.group_id) were
+const FORMAT_VERSION := 39  # 39: EdgeData gained `gradient` (nullable EdgeGradient) -- a
+# linear-only stroke gradient with NO stored axis (always the edge's own shape's current bbox
+# left-center -> right-center, recomputed live -- see CLAUDE.md's edge-gradient standing decision /
+# .claude/docs/GRADIENTS.md), mirroring FaceData.gradient's own nullable-nested-object shape. An old
+# file has no "gradient" key on any edge, falling back to null/flat-stroke-only -- purely additive,
+# no migration needed, same convention every past additive field bump here has used.
+# 38: Groups (GroupData/GroupStore, FaceData/EdgeData.group_id) were
 # retired outright -- a "Group" is now literally a sub-layer (LayerData.parent_id, see CLAUDE.md
 # "Groups are sub-layers"): multi-select "Group" creates a sub-layer and reassigns the selected
 # shapes onto it, so it inherits opacity/color-tag/delete-cascade/rename/reorder/merge-down/full

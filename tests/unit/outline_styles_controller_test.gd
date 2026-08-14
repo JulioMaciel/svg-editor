@@ -51,7 +51,7 @@ func test_committed_updates_style_fields() -> void:
 	var id := ctl.library.add("Fence", Color.RED, 0.2)
 	ctl.open_editor(id)
 	ctl._on_committed("Fence++", Color.BLUE, 0.5, 0.0, 0.0, 1,
-		6.0, 3.0, StrokeRibbon.Cap.SQUARE, StrokeRibbon.Join.MITER, 2, 4.0)
+		6.0, 3.0, StrokeRibbon.Cap.SQUARE, StrokeRibbon.Join.MITER, 2, 4.0, [] as Array[FaceGradient.Stop])
 	var style := ctl.library.get_style(id)
 	assert_eq(style.name, "Fence++")
 	assert_eq(style.color, Color.BLUE)
@@ -59,6 +59,31 @@ func test_committed_updates_style_fields() -> void:
 	assert_eq(style.dash_length, 6.0)
 	assert_eq(style.cap, StrokeRibbon.Cap.SQUARE)
 	assert_eq(style.line_count, 2)
+	assert_empty(style.gradient_stops)
+
+
+func test_committed_with_gradient_stops_sets_style_gradient() -> void:
+	var s := _make()
+	var ctl: OutlineStylesController = s["ctl"]
+	var id := ctl.library.add("Fence", Color.RED, 0.2)
+	ctl.open_editor(id)
+	var stops: Array[FaceGradient.Stop] = [FaceGradient.Stop.new(0.0, Color.RED), FaceGradient.Stop.new(1.0, Color.BLUE)]
+	ctl._on_committed("Fence", Color.RED, 0.2, 0.0, 0.0, 1, 0.0, 0.0,
+		StrokeRibbon.Cap.ROUND, StrokeRibbon.Join.ROUND, 1, 0.0, stops)
+	var style := ctl.library.get_style(id)
+	assert_eq(style.gradient_stops.size(), 2)
+	assert_eq(style.gradient_stops[0].color, Color.RED)
+
+
+func test_open_editor_seeds_popup_gradient_from_style() -> void:
+	var s := _make()
+	var ctl: OutlineStylesController = s["ctl"]
+	var id := ctl.library.add("Fence", Color.RED, 0.2)
+	var style := ctl.library.get_style(id)
+	style.gradient_stops = [FaceGradient.Stop.new(0.0, Color.RED), FaceGradient.Stop.new(1.0, Color.BLUE)]
+	ctl.open_editor(id)
+	assert_true(ctl._popup._gradient_check.button_pressed)
+	assert_eq(ctl._popup._gradient_stops.size(), 2)
 
 
 func test_cancelled_leaves_style_untouched() -> void:
