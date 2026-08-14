@@ -1427,6 +1427,13 @@ func _resolve_edge_draw_style(e: EdgeData, layer_opacity: float, selected: bool,
 ## can call it right after a face's own fill (its boundary edges) or after a layer's faces (its
 ## standalone lines), instead of a separate whole-document pass. `layer_opacity` is passed in rather
 ## than re-read, since the caller already has it from its own per-layer loop.
+##
+## Selected/hovered edge with a real stroke color draws as a HALO, not a flat recolor -- the wider
+## highlight-colored pass goes down first, then the edge's own real color/width redraws on top, so
+## the actual stroke stays visible "inside" the highlight instead of getting fully hidden by it (bug:
+## a selected line's whole body turned solid orange, hiding its real color). An edge with no real
+## outline (transparent/zero-width) has nothing to preserve underneath, so it keeps the old flat
+## recolor -- that's the only visible indicator selection/hover has for a no-outline edge at all.
 func _draw_one_edge(e: EdgeData, eid: int, layer_opacity: float) -> void:
 	if e.hidden or e.outline_hidden:
 		return
@@ -1440,10 +1447,24 @@ func _draw_one_edge(e: EdgeData, eid: int, layer_opacity: float) -> void:
 	var style := _resolve_edge_draw_style(e, layer_opacity, selected, hovered, read_only)
 	var color: Color = style["color"]
 	var width: float = style["width"]
+	var has_real_outline := e.stroke.a > 0.0 and e.width > 0.0
 	# Selection/hover/read-only already override with a flat highlight color above -- a gradient
 	# stroke only ever shows in its normal, unselected state, same precedent FaceGradient's own
 	# selection-override already set.
 	var gradient: EdgeGradient = e.gradient if (e.gradient != null and not selected and not hovered and not read_only) else null
+	if (selected or hovered) and not read_only and has_real_outline:
+		_draw_edge_stroke(e, eid, a, b, color, width, null)
+		var real_color := Color(e.stroke.r, e.stroke.g, e.stroke.b, e.stroke.a * layer_opacity)
+		var real_width := maxf(1.0, e.width * _base_cell_px * _zoom)
+		_draw_edge_stroke(e, eid, a, b, real_color, real_width, gradient)
+	else:
+		_draw_edge_stroke(e, eid, a, b, color, width, gradient)
+
+
+## The actual geometry dispatch `_draw_one_edge` used to do inline -- split out so it can be called
+## twice (halo pass, then real-color pass) for a selected/hovered edge with a real stroke color.
+func _draw_edge_stroke(e: EdgeData, eid: int, a: Vector2, b: Vector2, color: Color, width: float,
+		gradient: EdgeGradient) -> void:
 	if _edge_needs_ribbon(e):
 		_draw_ribbon_edge(e, eid, a, b, color, width, gradient)
 	elif e.is_sketchy():
@@ -2030,8 +2051,21 @@ func view_edge_gradient_cross_track_t(p: Vector2, centerline: PackedVector2Array
 
 
 ## Test seam: the resolved {"color","width"} `eid` would draw with right now, given `selected`/
-## `hovered` flags (mirrors what `_draw_one_edge` actually passes through).
+## `hovered` flags. When `view_edge_uses_halo` is also true for the same args, this is only the
+## HALO pass's color/width -- the edge's own real stroke still redraws on top of it (see
+## `_draw_one_edge`), so this dictionary alone no longer reflects the whole on-screen result.
 func view_resolved_edge_style(eid: int, selected: bool, hovered: bool) -> Dictionary:
 	var e := _doc.edges.get_edge(eid)
 	var read_only := _show_edge_readonly_tint and TopologyOps.edge_is_off_grid(_doc, eid) and not _pref_decimal_grid
 	return _resolve_edge_draw_style(e, _doc.layers.get_opacity(e.layer), selected, hovered, read_only)
+
+
+## Test seam: true when `eid` draws as a highlight-colored HALO pass plus its own real stroke on
+## top, rather than a single flat recolor -- see `_draw_one_edge`'s doc comment. An edge with no
+## real outline (transparent/zero-width) has nothing to preserve underneath, so it always stays a
+## flat recolor (false here) even while selected/hovered.
+func view_edge_uses_halo(eid: int, selected: bool, hovered: bool) -> bool:
+	var e := _doc.edges.get_edge(eid)
+	var read_only := _show_edge_readonly_tint and TopologyOps.edge_is_off_grid(_doc, eid) and not _pref_decimal_grid
+	var has_real_outline := e.stroke.a > 0.0 and e.width > 0.0
+	return (selected or hovered) and not read_only and has_real_outline

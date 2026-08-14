@@ -862,6 +862,24 @@ func test_selecting_no_outline_edge_shows_visible_color() -> void:
 	var color: Color = style["color"]
 	assert_eq(color, ThemeProvider.COLOR_EDGE_SELECTED)
 	assert_gt(float(style["width"]), 0.0)
+	assert_false(c.view_edge_uses_halo(eid, true, false))  # nothing real to preserve underneath
+
+
+## Bug fix regression: a selected/hovered edge WITH a real stroke color (e.g. a Line-tool line's
+## default solid black) used to fully recolor to the highlight color, hiding the real color of the
+## whole line -- the only way to confirm what was selected was to deselect it again. It must now
+## draw as a halo (highlight color) with the real color/width still visible on top.
+func test_selecting_real_stroke_edge_draws_halo_not_flat_recolor() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 0))
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 0.1)
+	assert_true(c.view_edge_uses_halo(eid, true, false))
+	assert_true(c.view_edge_uses_halo(eid, false, true))
+	assert_false(c.view_edge_uses_halo(eid, false, false))  # at rest: no highlight pass at all
 
 
 ## --- Edge stroke gradient rendering --------------------------------------------------------

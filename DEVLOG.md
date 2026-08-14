@@ -5,6 +5,32 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-14 — Selected/hovered edge with a real stroke color draws as a halo, not a flat recolor
+
+Bug: selecting/hovering a standalone line (or any edge with a real stroke color) fully recolored
+its whole body to the highlight color (orange), hiding what color it actually was underneath —
+e.g. a nose's 5 black lines all turned solid orange on select, indistinguishable from each other.
+
+`_resolve_edge_draw_style` was designed for the opposite case (a no-outline edge — transparent/
+zero-width stroke — needs SOME visible color when selected, since it has nothing of its own to
+show) and got applied uniformly to every edge, including ones with a perfectly real color to
+preserve.
+
+Fix: `CanvasView._draw_one_edge` now checks `has_real_outline` (`stroke.a > 0 and width > 0`) —
+when true and the edge is selected/hovered (and not read-only-tinted), it draws the highlight-color
+pass first (wider, via the existing `_resolve_edge_draw_style` sizing) then redraws the edge's own
+real color/width on top, so the highlight reads as a halo/outline around the real stroke instead of
+replacing it. A no-outline edge keeps the old single flat-recolor behavior unchanged (it's the only
+indicator that case has). Draw dispatch (ribbon/sketchy/curved/straight) extracted into
+`_draw_edge_stroke` so both passes share it.
+
+New test seam `view_edge_uses_halo(eid, selected, hovered)`; `canvas_view_test.gd` gained
+`test_selecting_real_stroke_edge_draws_halo_not_flat_recolor` plus an assertion on the existing
+no-outline test confirming it still stays a flat recolor. Full suite green (1285→1287 passed),
+parse check clean, EXE rebuilt.
+
+---
+
 ## 2026-08-12 (4) — Rework Paint column: Flat/Gradient/Texture into selection-driven actions + accordion
 
 Follow-ups to (2)'s Paint column redesign, all from direct feedback:
