@@ -1413,6 +1413,24 @@ static func apply_outline_style(doc: AssetDocument, edge_ids: Array, style: Outl
 		e.line_gap = style.line_gap
 
 
+## Builds a throwaway OutlineStyle snapshot of edge_ids' first edge's resolved fields -- the "Copy
+## Outline Style" context-menu action's counterpart to apply_outline_style's "Set Outline"/"Paste
+## Outline Style". No id-link either way: an OutlineStyle built here is just a plain value, so
+## pasting it later is another ordinary apply_outline_style call. Same first-edge-is-representative
+## simplification as shape_outline_info. Null if edge_ids is empty or its first edge is gone.
+static func outline_style_from_edges(doc: AssetDocument, edge_ids: Array) -> OutlineStyle:
+	if edge_ids.is_empty():
+		return null
+	var e := doc.edges.get_edge(int(edge_ids[0]))
+	if e == null:
+		return null
+	var style := OutlineStyle.new(0, "", e.stroke, e.width, e.roughness, e.bowing, e.sketch_passes,
+			e.dash_length, e.dash_gap, e.cap, e.join, e.line_count, e.line_gap)
+	if e.gradient != null and e.gradient.stops.size() >= 2:
+		style.gradient_stops = FaceGradient.clone_stops(e.gradient.stops)
+	return style
+
+
 ## Resets every edge in `edge_ids` to "no outline" (transparent, zero width, default cap/join/etc,
 ## no gradient) -- the "Remove Outline" context-menu action.
 static func clear_outline(doc: AssetDocument, edge_ids: Array) -> void:

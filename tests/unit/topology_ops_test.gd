@@ -726,6 +726,58 @@ func test_clear_outline_clears_existing_gradient() -> void:
 	assert_null(doc.edges.get_edge(boundary[0]).gradient)
 
 
+func test_outline_style_from_edges_snapshots_first_edge_resolved_fields() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLUE, 0.4)
+	var boundary := TopologyOps.boundary_edge_ids(doc, fid)
+	var e := doc.edges.get_edge(boundary[0])
+	e.dash_length = 4.0
+	e.dash_gap = 2.0
+	e.cap = StrokeRibbon.Cap.SQUARE
+	var style := TopologyOps.outline_style_from_edges(doc, boundary)
+	assert_not_null(style)
+	assert_eq(style.color, Color.BLUE)
+	assert_eq(style.width, 0.4)
+	assert_eq(style.dash_length, 4.0)
+	assert_eq(style.cap, StrokeRibbon.Cap.SQUARE)
+	assert_empty(style.gradient_stops)
+
+
+func test_outline_style_from_edges_captures_gradient_stops() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.TRANSPARENT, 0.0)
+	var boundary := TopologyOps.boundary_edge_ids(doc, fid)
+	var eg := EdgeGradient.new()
+	eg.stops = [FaceGradient.Stop.new(0.0, Color.RED), FaceGradient.Stop.new(1.0, Color.BLUE)]
+	doc.edges.set_gradient(boundary[0], eg)
+	var style := TopologyOps.outline_style_from_edges(doc, boundary)
+	assert_eq(style.gradient_stops.size(), 2)
+	# it's a clone, not the live edge's own stop objects
+	assert_false(style.gradient_stops[0] == doc.edges.get_edge(boundary[0]).gradient.stops[0])
+
+
+func test_outline_style_from_edges_empty_edge_ids_returns_null() -> void:
+	var doc := AssetDocument.new()
+	assert_null(TopologyOps.outline_style_from_edges(doc, []))
+
+
+func test_outline_style_from_edges_round_trips_through_apply_outline_style() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var src_fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLUE, 0.4)
+	var dst_fid := TopologyOps.add_default_shape(doc, Vector2i(16, 8), 4, layer, Color.RED, Color.TRANSPARENT, 0.0)
+	var src_boundary := TopologyOps.boundary_edge_ids(doc, src_fid)
+	var dst_boundary := TopologyOps.boundary_edge_ids(doc, dst_fid)
+	var style := TopologyOps.outline_style_from_edges(doc, src_boundary)
+	TopologyOps.apply_outline_style(doc, dst_boundary, style)
+	for eid in dst_boundary:
+		var e := doc.edges.get_edge(eid)
+		assert_eq(e.stroke, Color.BLUE)
+		assert_eq(e.width, 0.4)
+
+
 func test_set_shape_name_face_and_edge() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]

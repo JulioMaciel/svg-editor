@@ -5,6 +5,19 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-14 (4) — Copy/Paste Outline Style on Layers-panel shape rows
+
+Added a format-painter shortcut next to "Set/Remove/Edit Outline" — "Copy Outline Style" (shown
+only when the shape has one) snapshots its resolved outline fields into
+`editor_shell._outline_clipboard` via a new `TopologyOps.outline_style_from_edges` (mirrors
+`shape_outline_info`'s first-edge-representative read, also clones the edge's `EdgeGradient` stops
+if any); "Paste Outline Style" (always shown, disabled while the clipboard is empty —
+`LayersPanel.set_outline_clipboard_available`) applies it with the same `TopologyOps
+.apply_outline_style` call "Set Outline" already uses. Plain `OutlineStyle` value, not a library
+entry — no id-link, no persistence, no `FORMAT_VERSION` bump. See `.claude/docs/OUTLINE_STYLES.md`.
+
+---
+
 ## 2026-08-14 (3) — One shared ColorPicker config + Alpha slider + Recent Colors button, everywhere
 
 User supplied a Godot inspector screenshot of a `ColorPicker` node with a specific flag set (minimal

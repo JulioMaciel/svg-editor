@@ -1143,7 +1143,7 @@ func test_shape_row_right_click_single_selection_shows_duplicate_menu() -> void:
 	# only one row selected -- Duplicate/Delete + the Select actions, not Group; EDGE-kind row has no
 	# "Select Faces", and its whole-shape action reads "Select Line" not "Select Shape". The line's
 	# opaque black/width-1 stroke counts as a real outline, so Remove/Edit Outline both show too.
-	assert_eq(panel._shape_popup.item_count, 10)
+	assert_eq(panel._shape_popup.item_count, 12)
 	assert_eq(panel._shape_popup.get_item_text(0), "Duplicate")
 	assert_eq(panel._shape_popup.get_item_text(1), "Delete")
 	assert_eq(panel._shape_popup.get_item_text(3), "Select Vertices")
@@ -1152,6 +1152,8 @@ func test_shape_row_right_click_single_selection_shows_duplicate_menu() -> void:
 	assert_eq(panel._shape_popup.get_item_text(7), "Set Outline")
 	assert_eq(panel._shape_popup.get_item_text(8), "Remove Outline")
 	assert_eq(panel._shape_popup.get_item_text(9), "Edit Outline")
+	assert_eq(panel._shape_popup.get_item_text(10), "Copy Outline Style")
+	assert_eq(panel._shape_popup.get_item_text(11), "Paste Outline Style")
 	var got: Array = []
 	panel.shape_duplicate_requested.connect(func(kind: int, seed_id: int) -> void: got.append([kind, seed_id]))
 	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.DUPLICATE)
@@ -1205,13 +1207,15 @@ func test_shape_row_right_click_face_kind_offers_select_faces_and_shape() -> voi
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
 	# opaque black/width-2 stroke counts as a real outline, so Remove/Edit Outline both show too.
 	# FACE row on a top-level layer also offers "Convert to Lines".
-	assert_eq(panel._shape_popup.item_count, 12)
+	assert_eq(panel._shape_popup.item_count, 14)
 	assert_eq(panel._shape_popup.get_item_text(2), "Convert to Lines")
 	assert_eq(panel._shape_popup.get_item_text(6), "Select Faces")
 	assert_eq(panel._shape_popup.get_item_text(7), "Select Shape")
 	assert_eq(panel._shape_popup.get_item_text(9), "Set Outline")
 	assert_eq(panel._shape_popup.get_item_text(10), "Remove Outline")
 	assert_eq(panel._shape_popup.get_item_text(11), "Edit Outline")
+	assert_eq(panel._shape_popup.get_item_text(12), "Copy Outline Style")
+	assert_eq(panel._shape_popup.get_item_text(13), "Paste Outline Style")
 	var got: Array = []
 	panel.shape_select_kind_requested.connect(func(kind: int, seed_id: int, select_kind: int) -> void: got.append([kind, seed_id, select_kind]))
 	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.SELECT_FACES)
@@ -1233,8 +1237,10 @@ func test_shape_row_right_click_offers_only_set_outline_when_no_outline() -> voi
 	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
 	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
-	assert_eq(panel._shape_popup.item_count, 10)  # Duplicate/Delete/ConvertToLines/sep/SelectVertices/SelectEdges/SelectFaces/SelectShape/sep/SetOutline
+	assert_eq(panel._shape_popup.item_count, 11)  # Duplicate/Delete/ConvertToLines/sep/SelectVertices/SelectEdges/SelectFaces/SelectShape/sep/SetOutline/PasteOutlineStyle
 	assert_eq(panel._shape_popup.get_item_text(9), "Set Outline")
+	assert_eq(panel._shape_popup.get_item_text(10), "Paste Outline Style")  # offered even with no outline yet -- greyed out below since clipboard starts empty
+	assert_true(panel._shape_popup.is_item_disabled(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.PASTE_OUTLINE)))
 
 
 func test_shape_row_set_outline_action_emits_shape_set_outline_requested() -> void:
@@ -1299,6 +1305,64 @@ func test_shape_row_edit_outline_action_emits_shape_whole_edit_requested() -> vo
 	assert_eq(got.size(), 1)
 	assert_eq(got[0][0], SelectionModel.Kind.FACE)
 	assert_eq(got[0][1], fid)
+
+
+func test_shape_row_copy_outline_action_emits_shape_copy_outline_requested() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED, Color.BLACK, 2)
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
+	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
+	var got: Array = []
+	panel.shape_copy_outline_requested.connect(func(kind: int, seed_id: int) -> void: got.append([kind, seed_id]))
+	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.COPY_OUTLINE)
+	assert_eq(got, [[SelectionModel.Kind.FACE, fid]])
+
+
+func test_shape_row_paste_outline_action_emits_shape_paste_outline_requested() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED, Color.BLACK, 2)
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
+	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
+	var got: Array = []
+	panel.shape_paste_outline_requested.connect(func(kind: int, seed_id: int) -> void: got.append([kind, seed_id]))
+	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.PASTE_OUTLINE)
+	assert_eq(got, [[SelectionModel.Kind.FACE, fid]])
+
+
+func test_set_outline_clipboard_available_enables_paste_outline_item() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED, Color.BLACK, 2)
+	panel.set_outline_clipboard_available(true)
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
+	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
+	assert_false(panel._shape_popup.is_item_disabled(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.PASTE_OUTLINE)))
 
 
 func test_shape_row_select_shape_action_emits_select_all_sentinel() -> void:

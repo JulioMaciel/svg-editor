@@ -79,6 +79,7 @@ var _dup_scale_return_btn := -1  # toolbar button active right before Dup+Scale 
 var _current_key := ""  # virtual key of the active asset in _store, e.g. "props/chair" (no extension)
 var _clipboard: Dictionary = {}  # last Ctrl+C payload (a ClipboardOps blob) — never touched by
 # _adopt_document, so it survives an asset switch
+var _outline_clipboard: OutlineStyle = null  # last "Copy Outline Style" snapshot, see _on_shape_copy_outline_requested — same "survives an asset switch" convention as _clipboard
 var _last_g_ms := -100000
 var _layers_refresh_queued := false  # coalesces bursts of _selection.changed, see _queue_layers_refresh
 
@@ -464,6 +465,8 @@ func _build_ui() -> void:
 	_layers.shape_outline_visibility_set.connect(_on_shape_outline_visibility_set)
 	_layers.shape_set_outline_requested.connect(_on_shape_set_outline_requested)
 	_layers.shape_remove_outline_requested.connect(_on_shape_remove_outline_requested)
+	_layers.shape_copy_outline_requested.connect(_on_shape_copy_outline_requested)
+	_layers.shape_paste_outline_requested.connect(_on_shape_paste_outline_requested)
 	_layers.shape_rename_requested.connect(_on_shape_rename_requested)
 	_layers.shape_reorder_requested.connect(_on_shape_reorder_requested)
 	_layers.shape_move_to_layer_requested.connect(_on_shape_move_to_layer_requested)
@@ -2749,6 +2752,33 @@ func _on_shape_remove_outline_requested(kind: int, seed_id: int) -> void:
 	_ctx.end_change()
 	_refresh_layers()
 	DebugLog.line("[outline] removed outline (%d edges)" % edge_ids.size())
+
+
+## "Copy Outline Style" context-menu item -- snapshots the shape's resolved outline fields
+## (TopologyOps.outline_style_from_edges) into _outline_clipboard. No undo step (nothing mutated).
+func _on_shape_copy_outline_requested(kind: int, seed_id: int) -> void:
+	var edge_ids := TopologyOps.shape_outline_edge_ids(_doc, kind, seed_id)
+	if edge_ids.is_empty():
+		return
+	_outline_clipboard = TopologyOps.outline_style_from_edges(_doc, edge_ids)
+	_layers.set_outline_clipboard_available(_outline_clipboard != null)
+	DebugLog.line("[outline] copied style (%d edges)" % edge_ids.size())
+
+
+## "Paste Outline Style" context-menu item -- one-shot copy of _outline_clipboard's fields onto the
+## target shape's edges (TopologyOps.apply_outline_style), one undo step. Same mechanism as "Set
+## Outline", just sourced from a copied shape instead of a picked template.
+func _on_shape_paste_outline_requested(kind: int, seed_id: int) -> void:
+	if _outline_clipboard == null:
+		return
+	var edge_ids := TopologyOps.shape_outline_edge_ids(_doc, kind, seed_id)
+	if edge_ids.is_empty():
+		return
+	_ctx.begin_change()
+	TopologyOps.apply_outline_style(_doc, edge_ids, _outline_clipboard)
+	_ctx.end_change()
+	_refresh_layers()
+	DebugLog.line("[outline] pasted style (%d edges)" % edge_ids.size())
 
 
 func _on_shape_rename_requested(kind: int, seed_id: int, new_name: String) -> void:

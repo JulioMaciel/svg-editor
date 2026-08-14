@@ -113,12 +113,20 @@ signal shape_set_outline_requested(kind: int, seed_id: int, at: Vector2)
 ## Right-click "Remove Outline" -- only offered when the row currently has one (TopologyOps
 ## .shape_outline_info). Resets it via TopologyOps.clear_outline.
 signal shape_remove_outline_requested(kind: int, seed_id: int)
+## Right-click "Copy Outline Style" -- only offered when the row currently has one. Shell snapshots
+## it via TopologyOps.outline_style_from_edges into an in-memory clipboard (see
+## set_outline_clipboard_available).
+signal shape_copy_outline_requested(kind: int, seed_id: int)
+## Right-click "Paste Outline Style" -- always offered, disabled when the shell's outline clipboard
+## is empty (see set_outline_clipboard_available). Applies via TopologyOps.apply_outline_style, same
+## as "Set Outline".
+signal shape_paste_outline_requested(kind: int, seed_id: int)
 
 const SELECT_ALL := -1  # shape_select_kind_requested's select_kind sentinel for "the whole shape/line"
 
 enum _MenuId { SELECT_ALL, DUPLICATE, COPY, MERGE_DOWN, MOVE_SELECTION, ADD_SUBLAYER, OPACITY, COLOR_TAG, CLEAR_TAG, DELETE }
 enum _ShapePopupMode { GROUP_LINES, DUPLICATE_SHAPE }
-enum _ShapeMenuId { DUPLICATE, DELETE, CONVERT_TO_LINES, SELECT_VERTICES, SELECT_EDGES, SELECT_FACES, SELECT_SHAPE, SET_OUTLINE, REMOVE_OUTLINE, EDIT_OUTLINE }
+enum _ShapeMenuId { DUPLICATE, DELETE, CONVERT_TO_LINES, SELECT_VERTICES, SELECT_EDGES, SELECT_FACES, SELECT_SHAPE, SET_OUTLINE, REMOVE_OUTLINE, EDIT_OUTLINE, COPY_OUTLINE, PASTE_OUTLINE }
 
 var _list := VBoxContainer.new()
 var _active_id := -1
@@ -148,6 +156,7 @@ var _selected_shape_keys: Dictionary = {}  # "layer:kind:seed" -> {"layer_id","k
 var _selected_layer_ids: Dictionary = {}  # layer_id -> true; ONLY meaningful for a childless layer (nothing to expand a selection into)
 var _shape_popup: PopupMenu
 var _shape_popup_mode := _ShapePopupMode.GROUP_LINES
+var _has_outline_clipboard := false  # mirrors editor_shell's _outline_clipboard, see set_outline_clipboard_available
 
 
 func _notification(what: int) -> void:
@@ -561,6 +570,9 @@ func _on_shape_context(layer_id: int, kind: int, seed_id: int, screen_pos: Vecto
 		if TopologyOps.shape_outline_info(_doc, edge_ids)["has_outline"]:
 			_shape_popup.add_item("Remove Outline", _ShapeMenuId.REMOVE_OUTLINE)
 			_shape_popup.add_item("Edit Outline", _ShapeMenuId.EDIT_OUTLINE)
+			_shape_popup.add_item("Copy Outline Style", _ShapeMenuId.COPY_OUTLINE)
+		_shape_popup.add_item("Paste Outline Style", _ShapeMenuId.PASTE_OUTLINE)
+		_shape_popup.set_item_disabled(_shape_popup.get_item_index(_ShapeMenuId.PASTE_OUTLINE), not _has_outline_clipboard)
 		_shape_popup.position = Vector2i(screen_pos)
 		_shape_popup.popup()
 		return
@@ -573,6 +585,12 @@ func _on_shape_context(layer_id: int, kind: int, seed_id: int, screen_pos: Vecto
 	_shape_popup.add_item("Group", 0)
 	_shape_popup.position = Vector2i(screen_pos)
 	_shape_popup.popup()
+
+
+## Shell calls this whenever its outline clipboard (see shape_copy_outline_requested) is set/cleared,
+## so the next-built shape-row popup can grey out "Paste Outline Style" when there's nothing to paste.
+func set_outline_clipboard_available(has: bool) -> void:
+	_has_outline_clipboard = has
 
 
 ## Clears this panel's multi-select entirely -- used after a one-shot context-menu action fires
@@ -621,6 +639,10 @@ func _on_shape_popup_action(id: int) -> void:
 					shape_remove_outline_requested.emit(int(d["kind"]), int(d["seed_id"]))
 				_ShapeMenuId.EDIT_OUTLINE:
 					shape_whole_edit_requested.emit(int(d["kind"]), int(d["seed_id"]), _shape_ctx_pos)
+				_ShapeMenuId.COPY_OUTLINE:
+					shape_copy_outline_requested.emit(int(d["kind"]), int(d["seed_id"]))
+				_ShapeMenuId.PASTE_OUTLINE:
+					shape_paste_outline_requested.emit(int(d["kind"]), int(d["seed_id"]))
 
 
 func _on_shape_row_drop(dragged_layer_id: int, dragged_kind: int, dragged_seed_id: int, target_layer_id: int, target_kind: int, target_seed_id: int, before: bool) -> void:

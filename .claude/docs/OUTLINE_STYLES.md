@@ -60,6 +60,17 @@ single-shape Layers-panel action:
   nothing it does ever touches a document.
 - **Width became a float in grid-cell units** (was a raw, unscaled int "pixel-ish" value) — see the
   next section.
+- **Copy/Paste Outline Style (2026-08-14) — same Layers-panel row menu, a format-painter shortcut
+  that skips the template library entirely.** "Copy Outline Style" (shown next to "Edit Outline",
+  only when the shape has one) snapshots the shape's own resolved fields via
+  `TopologyOps.outline_style_from_edges` (first-edge-representative, same convention as
+  `shape_outline_info`; includes the edge's own `EdgeGradient` stops if it has one, cloned into the
+  snapshot's `gradient_stops`) into a plain `OutlineStyle` held on `editor_shell._outline_clipboard`
+  — not a library entry, never persisted, survives an asset switch same as `_clipboard`. "Paste
+  Outline Style" (always shown, greyed out while the clipboard is empty —
+  `LayersPanel.set_outline_clipboard_available`) applies it via the exact same
+  `TopologyOps.apply_outline_style` call "Set Outline" uses, so it's one undo step, no id-link, no
+  new document field.
 
 ## Standing decisions
 
