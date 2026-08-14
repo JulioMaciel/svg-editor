@@ -48,12 +48,38 @@ static func offset(base: PackedVector2Array, distance: float) -> PackedVector2Ar
 
 
 ## Closed ribbon polygon of `base` widened to `width`, with `cap` at both ends and `join` at any
-## interior bend. Empty for a degenerate `base` (<2 points) or non-positive `width`.
+## interior bend. Empty for a degenerate `base` (<2 points) or non-positive `width`. Just
+## `build_strip()`'s pieces flattened into one closed loop, for the plain flat-color draw path
+## (a single flat color makes any triangulation of this loop look identical, so there's no reason
+## for that caller to deal with the strip's parts separately).
 static func build_polygon(base: PackedVector2Array, width: float, cap: int, join: int) -> PackedVector2Array:
+	var strip := build_strip(base, width, cap, join)
+	var right: PackedVector2Array = strip["right"]
+	if right.is_empty():
+		return PackedVector2Array()
+	var left: PackedVector2Array = strip["left"]
 	var poly := PackedVector2Array()
+	poly.append_array(right)
+	poly.append_array(strip["end_cap"])
+	for i in range(left.size() - 1, -1, -1):
+		poly.append(left[i])
+	poly.append_array(strip["start_cap"])
+	return poly
+
+
+## The same ribbon geometry `build_polygon()` flattens into one loop, kept as separate pieces:
+## `right`/`left` offset rails (each same length as `base`) and `start_cap`/`end_cap` fan points
+## (empty for BUTT). A per-vertex-colored caller (an edge gradient) needs this structured form to
+## triangulate as small LOCAL quads/fans instead of handing one long, thin, possibly-concave
+## polygon to a generic triangulator (Godot's `draw_polygon`) -- which can bridge geometrically
+## distant vertices with a long diagonal on a strongly curved ribbon, invisible with one flat color
+## but a visibly wrong smear once vertices carry different colors. Empty (all 4 arrays) for a
+## degenerate `base` (<2 points) or non-positive `width`.
+static func build_strip(base: PackedVector2Array, width: float, cap: int, join: int) -> Dictionary:
 	var n := base.size()
 	if n < 2 or width <= 0.0:
-		return poly
+		return {"right": PackedVector2Array(), "left": PackedVector2Array(),
+			"start_cap": PackedVector2Array(), "end_cap": PackedVector2Array()}
 	var half := width * 0.5
 	var right := _rail(base, -half, join)
 	var left := _rail(base, half, join)
@@ -63,12 +89,12 @@ static func build_polygon(base: PackedVector2Array, width: float, cap: int, join
 	var start_tangent := base[0] - base[1]
 	if start_tangent.length_squared() > 0.0:
 		start_tangent = start_tangent.normalized()
-	poly.append_array(right)
-	poly.append_array(_cap_extra(base[n - 1], right[right.size() - 1], left[left.size() - 1], end_tangent, half, cap))
-	for i in range(left.size() - 1, -1, -1):
-		poly.append(left[i])
-	poly.append_array(_cap_extra(base[0], left[0], right[0], start_tangent, half, cap))
-	return poly
+	return {
+		"right": right,
+		"left": left,
+		"end_cap": _cap_extra(base[n - 1], right[right.size() - 1], left[left.size() - 1], end_tangent, half, cap),
+		"start_cap": _cap_extra(base[0], left[0], right[0], start_tangent, half, cap),
+	}
 
 
 ## One offset rail (start to end), with `join` geometry inserted at each interior bend.

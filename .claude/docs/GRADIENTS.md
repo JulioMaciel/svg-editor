@@ -378,10 +378,34 @@ not be paintable like shapes, and the axis idea itself was wrong. The actual des
   inherently linear/radial, not curve-following). `points === centerline` (the plain non-ribbon
   `draw_line`/`draw_polyline` fallback, and the sketchy-only path, neither of which have any
   width-wise point spread) degenerates to a flat middle-stop color at every point, same documented
-  fallback as before. Draw call sites are otherwise unchanged (`draw_line`/`draw_polyline`/
-  `draw_colored_polygon` → `draw_polyline_colors`/`draw_polygon`, a `PackedColorArray` per call) and
-  `StrokeRibbon`/`DashSplitter`/`SketchStroke` still need zero changes. Selected/hovered/read-only-
-  tinted edges fall back to the existing flat highlight color, same as a flat `e.stroke` already does.
+  fallback as before. `DashSplitter`/`SketchStroke` need zero changes; `draw_line`/`draw_polyline` →
+  `draw_polyline_colors` is a trivial swap for the non-ribbon paths. Selected/hovered/read-only-tinted
+  edges fall back to the existing flat highlight color, same as a flat `e.stroke` already does.
+- **The ribbon-polygon path draws small LOCAL quads/fans instead of one big `draw_polygon()` call
+  over the whole flattened ribbon loop (2026-08-14, a second real bug found right after the axis fix
+  above).** Symptom: a deformed, zoom-dependent color blob on top of an otherwise-correct curve-
+  following gradient (screenshot: a crescent-shaped line, correct black→white band along its length,
+  but a wrong-colored bulge at one end that changed shape as the canvas was zoomed). Root cause:
+  Godot's `draw_polygon()` triangulates with a generic algorithm that isn't strip-aware — for a
+  thin, strongly curved (and, with a round join, densely-pointed — every one of a curve's many
+  sampled interior points inserts `StrokeRibbon._ROUND_STEPS - 1` extra join points, regardless of
+  how small the actual bend is) ribbon polygon, it can connect geometrically distant vertices with a
+  long "bridging" triangle. Invisible with one flat color (every vertex the same), but once vertices
+  carry different per-point gradient colors, that triangle's color interpolates across a large chunk
+  of the ribbon it has no business spanning — and since point density (curve sample count) scales
+  with on-screen chord length, which triangle bridges what changes with zoom. Fixed the same way
+  `_draw_linear_gradient_fill` already worked around the identical class of problem for FACE fills
+  (see the bug writeup above it in this doc) — bypass the generic triangulator, submit an explicit,
+  always-locally-correct triangulation instead. `StrokeRibbon.build_strip(base, width, cap, join)` is
+  a new sibling to `build_polygon()` (which is now just `build_strip()`'s pieces flattened into one
+  loop, unchanged output — see `test_build_polygon_matches_flattened_build_strip`) exposing the two
+  offset rails (`right`/`left`) and the two cap fans (`start_cap`/`end_cap`) as separate pieces.
+  `CanvasView._draw_gradient_ribbon` draws `right[i],right[i+1],left[i+1],left[i]` as one small quad
+  per centerline segment (each vertex's own local cross-track color, `draw_polygon` on a 4-point
+  locally-convex quad can't mis-triangulate), and `_draw_gradient_cap` fan-triangulates each cap
+  around its own centerline endpoint the same way. The flat (non-gradient) ribbon path is untouched —
+  still one `build_polygon()` + `draw_colored_polygon()` call, since a single flat color makes any
+  triangulation of the same loop look identical.
 - **Carried through topology ops that duplicate/split/reshape an edge** (a flat `stops` array to
   clone, nothing to transform since there's no stored axis): `duplicate_layer`,
   `commit_duplicate_scaled`, `mirror_shape` (the `mirror_edge` lambda), `ClipboardOps.paste_selection`,

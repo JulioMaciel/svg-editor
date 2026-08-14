@@ -71,6 +71,46 @@ func test_build_polygon_zero_width_is_empty() -> void:
 	assert_empty(poly)
 
 
+func test_build_strip_straight_butt_has_two_point_rails_and_no_caps() -> void:
+	var base := PackedVector2Array([Vector2(0, 0), Vector2(10, 0)])
+	var strip := StrokeRibbon.build_strip(base, 4.0, StrokeRibbon.Cap.BUTT, StrokeRibbon.Join.BEVEL)
+	assert_size(strip["right"], 2)
+	assert_size(strip["left"], 2)
+	assert_empty(strip["start_cap"])
+	assert_empty(strip["end_cap"])
+
+
+func test_build_strip_round_cap_adds_arc_points() -> void:
+	var base := PackedVector2Array([Vector2(0, 0), Vector2(10, 0)])
+	var strip := StrokeRibbon.build_strip(base, 4.0, StrokeRibbon.Cap.ROUND, StrokeRibbon.Join.BEVEL)
+	assert_gt((strip["end_cap"] as PackedVector2Array).size(), 0)
+	assert_gt((strip["start_cap"] as PackedVector2Array).size(), 0)
+
+
+func test_build_strip_degenerate_base_is_all_empty() -> void:
+	var base := PackedVector2Array([Vector2(0, 0)])
+	var strip := StrokeRibbon.build_strip(base, 4.0, StrokeRibbon.Cap.BUTT, StrokeRibbon.Join.ROUND)
+	assert_empty(strip["right"])
+	assert_empty(strip["left"])
+
+
+## build_polygon() is just build_strip()'s pieces flattened into one loop -- verify the refactor
+## (2026-08-14, splitting the two apart so a gradient caller can triangulate the strip locally)
+## didn't change build_polygon()'s own output.
+func test_build_polygon_matches_flattened_build_strip() -> void:
+	var base := PackedVector2Array([Vector2(0, 0), Vector2(10, 0), Vector2(10, 10)])
+	var poly := StrokeRibbon.build_polygon(base, 4.0, StrokeRibbon.Cap.ROUND, StrokeRibbon.Join.ROUND)
+	var strip := StrokeRibbon.build_strip(base, 4.0, StrokeRibbon.Cap.ROUND, StrokeRibbon.Join.ROUND)
+	var expected := PackedVector2Array()
+	expected.append_array(strip["right"])
+	expected.append_array(strip["end_cap"])
+	var left: PackedVector2Array = strip["left"]
+	for i in range(left.size() - 1, -1, -1):
+		expected.append(left[i])
+	expected.append_array(strip["start_cap"])
+	assert_eq(poly, expected)
+
+
 func test_bevel_join_adds_two_points_at_bend() -> void:
 	var base := PackedVector2Array([Vector2(0, 0), Vector2(10, 0), Vector2(10, 10)])
 	var poly := StrokeRibbon.build_polygon(base, 4.0, StrokeRibbon.Cap.BUTT, StrokeRibbon.Join.BEVEL)
