@@ -12,14 +12,17 @@ extends PanelContainer
 ## while it's still part of a detached (not-yet-in-tree) subtree during boot, and _ready() wouldn't
 ## have fired yet at that point.
 ##
-## Layout, top to bottom: the embedded `ColorPicker` (editable, always visible) | a recent-colors
-## history strip (click to reselect), wrapped across rows to fit the column's width. History is
-## pushed by the caller via push_history() — NOT wired to this picker's own color_changed (that fires
-## on every live drag tick; the caller instead pushes only when a color is actually committed to the
-## model — see editor_shell._push_color_history and CLAUDE.md's Paint column entry). color_committed (below) is this
-## panel's own best-effort "the user stopped dragging" signal: `ColorPicker` has no native
-## popup-close/release signal to hook (unlike `ColorPickerButton`, which had `popup_closed`), so a
-## short debounce timer restarts on every color_changed tick and fires committed once ticks stop.
+## Layout, top to bottom: the embedded `ColorPicker` (editable, always visible, `ColorPickerExtras
+## .setup()`-configured — see ui/color_picker_extras.gd for the shared look + its own Alpha slider/
+## "add to recent" button) | a recent-colors history strip (click to reselect). The history itself
+## now lives in the `RecentColors` autoload, not here — this strip just mirrors it (`_rebuild_history_row`
+## re-reads `RecentColors.history()` on its `changed` signal), so a push from ANY ColorPicker in the
+## app (this one's own commit flow, or another picker's "+" button) shows up here too. The shell
+## still pushes into it on every real committed paint action (see editor_shell._push_color_history),
+## not on every live drag tick. color_committed (below) is this panel's own best-effort "the user
+## stopped dragging" signal: `ColorPicker` has no native popup-close/release signal to hook (unlike
+## `ColorPickerButton`, which had `popup_closed`), so a short debounce timer restarts on every
+## color_changed tick and fires committed once ticks stop.
 ## Deliberately carries nothing gradient-related: the Gradient brush always paints
 ## [current color -> solid black], freshly derived from this picker's own current color on every
 ## paint rather than any separate remembered template, so there's no gradient state here to show —
@@ -28,7 +31,6 @@ extends PanelContainer
 signal color_changed(c: Color)  ## the current color changed (edited directly, or a history swatch was picked) — fires on every live drag tick
 signal color_committed(c: Color)  ## a color choice looks FINAL — ticks stopped for COMMIT_DEBOUNCE_SEC, or a history swatch was clicked (atomic, no drag) — drives the Paint Selection live-sync commit, see editor_shell
 
-const MAX_HISTORY := 8
 const HISTORY_SWATCH_SIZE := Vector2(22, 22)
 const COMMIT_DEBOUNCE_SEC := 0.35  ## how long color_changed must stay quiet before a drag reads as "committed" — see color_committed above
 
@@ -36,7 +38,6 @@ var _picker := ColorPicker.new()
 var _picker_wrap := PanelContainer.new()  ## carries the warning-outline stylebox override, see set_color_warning -- ColorPicker itself (a VBoxContainer) has no "panel" stylebox slot of its own
 var _commit_timer := Timer.new()
 var _history_row := HFlowContainer.new()  ## wraps across rows instead of overflowing -- this column is narrower than the old bottom bar was
-var _history_hex: PackedStringArray = PackedStringArray()
 var _vb: VBoxContainer
 
 
@@ -46,7 +47,7 @@ func _init() -> void:
 	add_child(_vb)
 
 	_picker.color = SettingsKeys.DEFAULT_PAINT_COLOR
-	_picker.edit_alpha = true
+	ColorPickerExtras.setup(_picker)
 	_picker.color_changed.connect(_on_picker_color)
 	_picker_wrap.tooltip_text = "Paint color"
 	_picker_wrap.add_child(_picker)
@@ -62,6 +63,8 @@ func _init() -> void:
 	_history_row.add_theme_constant_override(&"h_separation", 3)
 	_history_row.add_theme_constant_override(&"v_separation", 3)
 	_vb.add_child(_history_row)
+	RecentColors.changed.connect(_rebuild_history_row)
+	_rebuild_history_row()
 
 
 ## Seeds the picker without emitting (shell calls this once at startup, from Settings, and to seed
@@ -69,6 +72,7 @@ func _init() -> void:
 func set_paint_color(c: Color) -> void:
 	_picker.color_changed.disconnect(_on_picker_color)
 	_picker.color = c
+	ColorPickerExtras.resync(_picker)
 	_picker.color_changed.connect(_on_picker_color)
 
 
@@ -92,36 +96,10 @@ func set_color_warning(text: String) -> void:
 	_picker_wrap.add_theme_stylebox_override(&"panel", style)
 
 
-## The current recent-colors history, most-recent-first, as 8-char rgba hex strings — for Settings
-## persistence.
-func history() -> PackedStringArray:
-	return _history_hex
-
-
-## Seeds the history strip from Settings without emitting anything.
-func set_history(hex: PackedStringArray) -> void:
-	_history_hex = hex.slice(0, MAX_HISTORY)
-	_rebuild_history_row()
-
-
-## Records `c` as just-used: moves it to the front if already present, otherwise inserts at the
-## front, then truncates to MAX_HISTORY. Called by the shell when a color is actually committed to
-## the model (editor_shell._push_color_history) — not on every picker drag tick.
-func push_history(c: Color) -> void:
-	var hex := c.to_html(true)
-	var idx := _history_hex.find(hex)
-	if idx != -1:
-		_history_hex.remove_at(idx)
-	_history_hex.insert(0, hex)
-	if _history_hex.size() > MAX_HISTORY:
-		_history_hex = _history_hex.slice(0, MAX_HISTORY)
-	_rebuild_history_row()
-
-
 func _rebuild_history_row() -> void:
 	for child in _history_row.get_children():
 		child.queue_free()
-	for hex in _history_hex:
+	for hex in RecentColors.history():
 		var c := Color.html(hex)
 		var b := Button.new()
 		b.custom_minimum_size = HISTORY_SWATCH_SIZE

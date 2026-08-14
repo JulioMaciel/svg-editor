@@ -425,7 +425,6 @@ func _build_ui() -> void:
 	_paint_panel.refresh_keycaps(_shortcuts)
 	_color_bar.set_paint_color(
 		Settings.get_color(SettingsKeys.SECTION_UI, SettingsKeys.UI_PAINT_COLOR, SettingsKeys.DEFAULT_PAINT_COLOR))
-	_color_bar.set_history(Settings.get_string_array(SettingsKeys.SECTION_UI, SettingsKeys.UI_RECENT_COLORS, PackedStringArray()))
 	_refresh_color_warning(_color_bar.get_paint_color())
 	_color_bar.color_changed.connect(_on_color_changed)
 	_color_bar.color_committed.connect(_on_paint_color_committed)
@@ -2554,12 +2553,11 @@ func _refresh_color_warning(c: Color) -> void:
 
 
 ## A color actually landed on the model via a "Set to X" action (Flat fill/stroke or Texture tint,
-## not a gradient) — feeds the color bar's recent-colors history and persists it. Called directly by
-## _apply_flat_to_selection/_apply_texture_to_selection now (was PaintTool.painted, a signal — that
-## click-to-paint tool is gone).
+## not a gradient) — feeds the app-wide RecentColors history (ColorBar's strip mirrors it). Called
+## directly by _apply_flat_to_selection/_apply_texture_to_selection now (was PaintTool.painted, a
+## signal — that click-to-paint tool is gone).
 func _push_color_history(c: Color) -> void:
-	_color_bar.push_history(c)
-	Settings.set_string_array(SettingsKeys.SECTION_UI, SettingsKeys.UI_RECENT_COLORS, _color_bar.history())
+	RecentColors.push(c)
 
 
 func _on_layer_add() -> void:

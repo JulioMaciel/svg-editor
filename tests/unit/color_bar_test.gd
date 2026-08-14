@@ -1,11 +1,13 @@
 extends "res://tests/framework/node_test_case.gd"
 ## ColorBar: the embedded ColorPicker's round-trip/emit, color-warning outline, the color_committed
 ## signal (fires once the commit-debounce timer elapses, or atomically with a history pick — drives
-## Paint Selection's live-sync commit, see editor_shell), and recent-colors history
-## (push/dedupe/cap/pick). No gradient state lives here — see paint_tool_test.gd. Embedded in
-## PaintPanel since the 2026-08-10 painting-tools reorg (was a floating bottom-center overlay with a
-## small ColorPickerButton swatch before that — the picker itself is now permanently visible/fixed in
-## the column per explicit user request, so there's no popup to open/close anymore).
+## Paint Selection's live-sync commit, see editor_shell), and the recent-colors strip mirroring the
+## RecentColors autoload (push/dedupe/cap itself is covered by recent_colors_test.gd now — this file
+## only covers ColorBar's own display/pick behavior). No gradient state lives here — see
+## paint_tool_test.gd. Embedded in PaintPanel since the 2026-08-10 painting-tools reorg (was a
+## floating bottom-center overlay with a small ColorPickerButton swatch before that — the picker
+## itself is now permanently visible/fixed in the column per explicit user request, so there's no
+## popup to open/close anymore).
 
 
 func test_paint_color_round_trips_and_emits() -> void:
@@ -69,7 +71,7 @@ func test_debounce_timeout_emits_color_committed() -> void:
 func test_history_pick_emits_color_changed_and_color_committed() -> void:
 	var cb := ColorBar.new()
 	_mount(cb)
-	cb.push_history(Color.RED)
+	RecentColors.push(Color.RED)
 	var changed: Array[Color] = []
 	var committed: Array[Color] = []
 	cb.color_changed.connect(func(c: Color) -> void: changed.append(c))
@@ -81,51 +83,20 @@ func test_history_pick_emits_color_changed_and_color_committed() -> void:
 	assert_true(cb._commit_timer.is_stopped())
 
 
-func test_history_starts_empty() -> void:
+## RecentColors.push() (e.g. from another ColorPicker's "+" button, see color_picker_extras_test.gd)
+## rebuilds this strip too, via the changed signal -- ColorBar doesn't own the history anymore.
+func test_history_strip_mirrors_recent_colors_pushed_elsewhere() -> void:
 	var cb := ColorBar.new()
 	_mount(cb)
-	assert_eq(cb.history(), PackedStringArray())
-
-
-func test_push_history_prepends_most_recent_first() -> void:
-	var cb := ColorBar.new()
-	_mount(cb)
-	cb.push_history(Color.RED)
-	cb.push_history(Color.GREEN)
-	assert_eq(cb.history(), PackedStringArray([Color.GREEN.to_html(true), Color.RED.to_html(true)]))
-
-
-func test_push_history_repeat_color_moves_to_front_not_duplicated() -> void:
-	var cb := ColorBar.new()
-	_mount(cb)
-	cb.push_history(Color.RED)
-	cb.push_history(Color.GREEN)
-	cb.push_history(Color.RED)
-	assert_eq(cb.history(), PackedStringArray([Color.RED.to_html(true), Color.GREEN.to_html(true)]))
-
-
-func test_push_history_caps_at_max() -> void:
-	var cb := ColorBar.new()
-	_mount(cb)
-	for i in ColorBar.MAX_HISTORY + 3:
-		cb.push_history(Color.from_hsv(float(i) / float(ColorBar.MAX_HISTORY + 3), 0.5, 0.5))
-	assert_eq(cb.history().size(), ColorBar.MAX_HISTORY)
-
-
-func test_set_history_seeds_without_emitting() -> void:
-	var cb := ColorBar.new()
-	_mount(cb)
-	var emitted := false
-	cb.color_changed.connect(func(_c: Color) -> void: emitted = true)
-	cb.set_history(PackedStringArray([Color.RED.to_html(true), Color.BLUE.to_html(true)]))
-	assert_false(emitted)
-	assert_eq(cb.history(), PackedStringArray([Color.RED.to_html(true), Color.BLUE.to_html(true)]))
+	assert_eq(cb._history_row.get_child_count(), 0)
+	RecentColors.push(Color.RED)
+	assert_eq(cb._history_row.get_child_count(), 1)
 
 
 func test_clicking_history_swatch_emits_color_changed_and_updates_current() -> void:
 	var cb := ColorBar.new()
 	_mount(cb)
-	cb.push_history(Color.RED)
+	RecentColors.push(Color.RED)
 	var got: Array[Color] = []
 	cb.color_changed.connect(func(c: Color) -> void: got.append(c))
 	var swatch := cb._history_row.get_child(0) as Button

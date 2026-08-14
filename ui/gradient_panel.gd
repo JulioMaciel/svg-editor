@@ -177,8 +177,8 @@ func _make_stop_row(i: int) -> Control:
 
 	var swatch := ColorPickerButton.new()
 	swatch.custom_minimum_size = SWATCH_SIZE
-	swatch.edit_alpha = true
 	swatch.color = stop.color
+	ColorPickerExtras.setup(swatch.get_picker())
 	swatch.color_changed.connect(func(c: Color) -> void:
 		_highlight_row(i)
 		stop_color_previewed.emit(i, c))

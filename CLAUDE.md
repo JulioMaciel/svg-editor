@@ -137,10 +137,11 @@ the column per explicit user request — `ColorPickerButton`/`open_color_picker(
 signal to hook the way `ColorPickerButton.popup_closed` did, so a restarting one-shot `Timer` stands
 in — or atomically alongside a history pick), a warning-colored outline + tooltip via
 `set_color_warning` when the color collides with a registered texture marker, see
-`.claude/docs/TEXTURES.md`) + a click-to-reselect recent-colors history strip (`push_history`/
-`history`/`set_history`, MRU-deduped, capped at `MAX_HISTORY`, Settings-persisted; pushed by
-`editor_shell._push_color_history` after a "Set to Flat"/"Set to Texture" apply or a Flat-section
-live-recolor commit, never gradients or a picker's own live-drag ticks). Carries no gradient state at
+`.claude/docs/TEXTURES.md`) + a click-to-reselect recent-colors history strip (mirrors the
+`RecentColors` autoload now, see "Every ColorPicker: one shared config + Alpha slider + Recent
+Colors" below — `_rebuild_history_row` re-reads `RecentColors.history()` on its `changed` signal;
+pushed by `editor_shell._push_color_history` after a "Set to Flat"/"Set to Texture" apply or a
+Flat-section live-recolor commit, never gradients or a picker's own live-drag ticks). Carries no gradient state at
 all — "Set to Gradient" always applies current-color→black, freshly derived from this bar's own
 color on every apply, see Standing decisions "Gradient fills"); the relocated Flat/Gradient/Texture
 `ToolButton`s — **momentary "Set to X" actions since 2026-08-12, not click-to-paint tool buttons**
@@ -908,6 +909,34 @@ array for per-shape z-order, see Standing decisions "Per-shape z-order" — an o
   Texturized colors); axis positioning on-canvas (Figma-style direct manipulation), everything else
   (type/stops/colors) in a panel embedded in the Paint column (was a floating panel before the Paint
   column standing decision above). Full design in `.claude/docs/GRADIENTS.md`.
+- **Every Godot `ColorPicker` in the app shares one fixed config + two additions, via
+  `ColorPickerExtras` (`ui/color_picker_extras.gd`, 2026-08-14) — a minimal VHS-circle wheel +
+  sampler look (no mode dropdown, raw R/G/B/H/S/V sliders, hex field, presets, or swatch tray),
+  matching an explicit user-supplied Godot inspector screenshot of the desired flags
+  (`edit_alpha`/`edit_intensity`/`color_mode=MODE_RGB`/`deferred_mode=false`/
+  `picker_shape=SHAPE_VHS_CIRCLE`/`can_add_swatches=false`/`sampler_visible=true`/
+  `color_modes_visible=false`/`sliders_visible=false`/`hex_visible=false`/`presets_visible=false`).**
+  `ColorPickerExtras.configure(p)` applies just the flags; `.setup(p)` (what every real call site
+  uses) also appends a small row as the picker's own last child (`ColorPicker extends
+  VBoxContainer`, so it lines up under the wheel like a native row) — a 10%-stepped Alpha `HSlider`
+  (the native alpha edit is a continuous drag strip with no step control, which is why this is a
+  separate control rather than a picker property) and a "+" button that pushes the picker's current
+  color into the new `RecentColors` autoload (`core/recent_colors.gd` — the history storage moved
+  off `ColorBar` and into here, no in-memory cache, always reads/writes straight through `Settings`
+  so per-test config isolation still applies with zero extra plumbing; `ColorBar`'s own strip now
+  just mirrors it via the `changed` signal). Applied at all 5 real usage sites: `ColorBar._picker`,
+  `ColorEditPopup._picker`, `GradientPanel`'s per-stop swatch, `TextureGraphEditor`'s marker swatch,
+  `TextureNodeUI`'s per-param VEC4 swatch (the latter 3 via `ColorPickerButton.get_picker()`, safe to
+  call before the button is ever shown/added to the tree). **Gotcha this surfaced**: `ColorPicker
+  .color`'s setter does NOT emit `color_changed` on a plain assignment (only real user interaction
+  with the picker's own widgets does — confirmed by `color_bar_test.gd`'s existing
+  `test_paint_color_round_trips_and_emits`, which re-emits by hand after assigning), so every
+  existing direct reseed site (`ColorBar.set_paint_color`, `ColorEditPopup.edit`/
+  `_seed_style_controls`, `TextureGraphEditor`'s two marker reseeds) needed a
+  `ColorPickerExtras.resync(picker)` call added right after, or the Alpha slider goes stale until the
+  user next drags something on the picker itself — the alpha-drag handler itself manually emits
+  `color_changed` after writing the new alpha back, so a drag on this row still reads everywhere else
+  (live preview, gradient stop preview, etc.) exactly like a real edit.
 - **Lighting (authoring-time directional lights baked into the exported atlas) was fully removed
   2026-07-24, after a same-day rename attempt (SUN → "directional", POINT dropped) turned out not to
   be what was wanted either — the whole feature came out: `LightData`/`LightStore`/`LightField`/

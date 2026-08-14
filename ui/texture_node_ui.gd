@@ -76,7 +76,7 @@ func _make_param_row(pd: TextureNodeTypes.ParamDef, value: Variant) -> Control:
 	if pd.param_type == TextureNodeTypes.PortType.VEC4:
 		var btn := ColorPickerButton.new()
 		btn.color = value
-		btn.edit_alpha = true
+		ColorPickerExtras.setup(btn.get_picker())
 		btn.custom_minimum_size = Vector2(60, 0)
 		btn.color_changed.connect(func(c: Color) -> void: param_changed.emit(node_id, pd.name, c))
 		row.add_child(btn)

@@ -135,7 +135,7 @@ func _build_header() -> PanelContainer:
 	hb.add_child(_name_edit)
 
 	hb.add_child(_field_label("Marker"))
-	_marker_btn.edit_alpha = true
+	ColorPickerExtras.setup(_marker_btn.get_picker())
 	_marker_btn.custom_minimum_size = Vector2(40, 28)
 	_marker_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_marker_btn.color_changed.connect(_on_marker_color_changed)
@@ -199,6 +199,7 @@ func load_recipe(recipe: TextureRecipe, library: TextureLibrary, baker: TextureB
 	_baker = baker
 	_name_edit.text = _recipe.name
 	_marker_btn.color = _recipe.marker_color
+	ColorPickerExtras.resync(_marker_btn.get_picker())
 	_tiling_spin.value = _recipe.tiling
 	_set_warning("")
 	_rebuild_graph_edit()
@@ -521,6 +522,7 @@ func _on_marker_color_changed(c: Color) -> void:
 		_set_warning("Marker color too close to an existing recipe.")
 		_reverting_marker = true
 		_marker_btn.color = _recipe.marker_color
+		ColorPickerExtras.resync(_marker_btn.get_picker())
 		_reverting_marker = false
 		return
 	_set_warning("")

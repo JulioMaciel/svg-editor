@@ -5,6 +5,54 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-14 (3) — One shared ColorPicker config + Alpha slider + Recent Colors button, everywhere
+
+User supplied a Godot inspector screenshot of a `ColorPicker` node with a specific flag set (minimal
+VHS-circle wheel + sampler, alpha/intensity editable, everything else — mode dropdown, raw sliders,
+hex, presets, swatch tray — off) and asked for it applied to every `ColorPicker` in the app, plus a
+separate 10%-stepped Alpha slider (the native alpha strip has no step control) and a small "add to
+recent colors" button at each one.
+
+New `ColorPickerExtras` (`ui/color_picker_extras.gd`, static helper, no instance) —
+`configure(p)` applies the flag set; `setup(p)` (what every real site calls) also appends a small
+row as the picker's own last child (`ColorPicker extends VBoxContainer`, so it lines up like a
+native row) with the Alpha `HSlider` + "+" button. Applied at all 5 real usage sites: `ColorBar
+._picker`, `ColorEditPopup._picker`, `GradientPanel`'s per-stop swatch, `TextureGraphEditor`'s
+marker swatch, `TextureNodeUI`'s per-param VEC4 swatch — the latter 3 are `ColorPickerButton`s, so
+`setup(btn.get_picker())`.
+
+Doing this needed the recent-colors history to be reachable from all 5 places, not just `ColorBar`
+(which used to own it outright, `push_history`/`history`/`set_history`, persisted by `editor_shell`
+reading/writing `Settings` around it). New `RecentColors` autoload (`core/recent_colors.gd`) is now
+the sole owner — no in-memory cache, `push()`/`history()` read/write straight through `Settings`
+every call, so `settings_test_case`'s per-test config isolation covers it automatically, and it's
+callable from anywhere with zero relay plumbing through the coordinator layer. `ColorBar`'s strip is
+now just a mirror (`RecentColors.changed` → `_rebuild_history_row`); `editor_shell._push_color_history`
+now just calls `RecentColors.push(c)`.
+
+**Real gotcha found while wiring the Alpha slider**: `ColorPicker.color`'s setter does NOT emit
+`color_changed` on a plain assignment — only genuine interaction with the picker's own widgets does
+(confirmed by an existing test, `color_bar_test.gd`'s `test_paint_color_round_trips_and_emits`, which
+re-emits by hand after assigning — evidence this was already known, just not written down). So the
+Alpha row's own drag handler manually emits `color_changed` after writing the new alpha back (so it
+reads everywhere else — live preview, gradient stop preview — like a real edit), and every place that
+reseeds a picker's color directly after `setup()` (`ColorBar.set_paint_color`, `ColorEditPopup.edit`/
+`_seed_style_controls`, `TextureGraphEditor`'s two marker reseeds) needed a new
+`ColorPickerExtras.resync(picker)` call right after, or the Alpha slider silently goes stale.
+
+Also caught a GDScript closure gotcha writing the new autoload's own test: a captured `bool` local in
+a lambda is a by-value snapshot, not a reference — `recent_colors_test.gd`'s `test_push_emits_changed`
+had to swap `var emitted := false` for `var emitted := [false]` (an Array, a reference type) before
+the assertion actually saw the mutation.
+
+`color_bar_test.gd`'s push/dedupe/cap tests moved to new `recent_colors_test.gd`; new
+`color_picker_extras_test.gd` covers the flag config, the Alpha slider both directions, `resync()`,
+and the recent-colors button. `ColorPicker.color_mode`'s RGB enum constant is `MODE_RGB`, not
+`COLOR_MODE_RGB` (confirmed via `ClassDB.class_get_integer_constant_list`, after a first guess failed
+parse). Full suite green (1295 passed), parse check clean, EXE rebuilt.
+
+---
+
 ## 2026-08-14 (2) — Fix halo margin too thin at high zoom, and gradient flattening on hover/select
 
 Two follow-up bugs in (1)'s halo rework, both from a screenshot of a thick gradient-stroked line:

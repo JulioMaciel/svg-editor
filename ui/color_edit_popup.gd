@@ -242,7 +242,7 @@ func _ready() -> void:
 	_style_preview.visible = false
 	box.add_child(_style_preview)
 
-	_picker.edit_alpha = true
+	ColorPickerExtras.setup(_picker)
 	_picker.color_changed.connect(_on_picker_changed)
 	box.add_child(_picker)
 
@@ -350,6 +350,7 @@ func edit(start: Color, at: Vector2 = Vector2(-1, -1)) -> void:
 	_picker.visible = true
 	_result = PENDING
 	_picker.color = start
+	ColorPickerExtras.resync(_picker)
 	_popup_sized(at)
 
 
@@ -405,6 +406,7 @@ func _seed_style_controls(start_color: Color, start_width: float, start_roughnes
 	_gradient_section.visible = true
 	_result = PENDING
 	_picker.color = start_color
+	ColorPickerExtras.resync(_picker)
 	_gradient_stops = FaceGradient.clone_stops(start_gradient_stops)
 	_gradient_on = _gradient_stops.size() >= 2
 	_gradient_check.set_pressed_no_signal(_gradient_on)
