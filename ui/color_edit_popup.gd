@@ -347,6 +347,7 @@ func edit(start: Color, at: Vector2 = Vector2(-1, -1)) -> void:
 	_line_gap_row.visible = false
 	_style_preview.visible = false
 	_gradient_section.visible = false
+	_picker.visible = true
 	_result = PENDING
 	_picker.color = start
 	_popup_sized(at)
@@ -408,6 +409,7 @@ func _seed_style_controls(start_color: Color, start_width: float, start_roughnes
 	_gradient_on = _gradient_stops.size() >= 2
 	_gradient_check.set_pressed_no_signal(_gradient_on)
 	_gradient_content.visible = _gradient_on
+	_picker.visible = not _gradient_on
 	_gradient_panel.set_gradient(FaceGradient.Kind.LINEAR, _gradient_stops)
 	_seed_slider(_width, _width_value_label, start_width)
 	_seed_slider(_roughness, _roughness_value_label, start_roughness)
@@ -522,6 +524,7 @@ func _effective_gradient_stops() -> Array[FaceGradient.Stop]:
 func _on_gradient_toggled(on: bool) -> void:
 	_gradient_on = on
 	_gradient_content.visible = on
+	_picker.visible = not on  # the flat color picker is meaningless once stops drive the color
 	if on and _gradient_stops.size() < 2:
 		_gradient_stops = [FaceGradient.Stop.new(0.0, _picker.color), FaceGradient.Stop.new(1.0, Color.BLACK)]
 		_gradient_panel.set_gradient(FaceGradient.Kind.LINEAR, _gradient_stops)

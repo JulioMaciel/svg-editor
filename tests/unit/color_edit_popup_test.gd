@@ -327,6 +327,7 @@ func test_gradient_section_visible_but_off_by_default_in_segment_mode() -> void:
 	assert_true(p._gradient_section.visible)
 	assert_false(p._gradient_check.button_pressed)
 	assert_false(p._gradient_content.visible)
+	assert_true(p._picker.visible)  # flat mode -- the picker is the color source
 
 
 func test_edit_segment_seeds_gradient_on_when_stops_given() -> void:
@@ -337,6 +338,28 @@ func test_edit_segment_seeds_gradient_on_when_stops_given() -> void:
 	assert_true(p._gradient_check.button_pressed)
 	assert_true(p._gradient_content.visible)
 	assert_eq(p._gradient_stops.size(), 2)
+	assert_false(p._picker.visible)  # gradient stops drive color now -- flat picker would be confusing/redundant
+
+
+func test_toggling_gradient_on_hides_flat_picker_off_restores_it() -> void:
+	var p := ColorEditPopup.new()
+	_mount(p)
+	_open_segment(p)
+	assert_true(p._picker.visible)
+	p._on_gradient_toggled(true)
+	assert_false(p._picker.visible)
+	p._on_gradient_toggled(false)
+	assert_true(p._picker.visible)
+
+
+func test_plain_edit_mode_always_shows_picker_even_after_a_gradient_segment_session() -> void:
+	var p := ColorEditPopup.new()
+	_mount(p)
+	var stops: Array[FaceGradient.Stop] = [FaceGradient.Stop.new(0.0, Color.RED), FaceGradient.Stop.new(1.0, Color.BLUE)]
+	p.edit_segment(Color.RED, 0.4, 0.0, 0.0, 1, 0.0, 0.0, StrokeRibbon.Cap.ROUND, StrokeRibbon.Join.ROUND, 1, 0.0, stops)
+	assert_false(p._picker.visible)
+	p.edit(Color.BLUE)
+	assert_true(p._picker.visible)
 
 
 func test_toggling_gradient_on_seeds_default_current_color_to_black() -> void:
