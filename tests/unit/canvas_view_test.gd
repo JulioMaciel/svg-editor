@@ -882,6 +882,45 @@ func test_selecting_real_stroke_edge_draws_halo_not_flat_recolor() -> void:
 	assert_false(c.view_edge_uses_halo(eid, false, false))  # at rest: no highlight pass at all
 
 
+## Bug fix regression: the halo's extra width used to be a flat "+1px" over the real stroke width,
+## so a thick line zoomed in close got a razor-thin ring (imperceptible next to a 30px-wide stroke).
+## The margin must grow proportionally with the real stroke's own on-screen width, not stay fixed.
+func test_hover_halo_margin_scales_with_stroke_width_not_fixed() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 0))
+	# Thin line: cheap zoom-independent floor still applies.
+	var thin_eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 0.05)
+	var thin_margin := float(c.view_resolved_edge_style(thin_eid, false, true)["width"]) - c.view_edge_real_width(thin_eid)
+	# Thick line (as if zoomed in close, or just a chunky stroke): margin must scale up with it,
+	# not stay pinned at the same tiny floor.
+	var thick_eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 3.0)
+	var thick_margin := float(c.view_resolved_edge_style(thick_eid, false, true)["width"]) - c.view_edge_real_width(thick_eid)
+	assert_gt(thick_margin, thin_margin * 2.0)
+
+
+## Bug fix regression: hovering/selecting a gradient-stroked edge used to flatten it to a single
+## solid color for the whole real-stroke pass -- the gradient must keep painting underneath the
+## halo, same as the real color does.
+func test_hovering_gradient_edge_keeps_gradient_not_flat_color() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 0))
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.GREEN, 0.5)
+	var eg := EdgeGradient.new()
+	eg.stops = [FaceGradient.Stop.new(0.0, Color.GREEN), FaceGradient.Stop.new(1.0, Color.RED)]
+	doc.edges.set_gradient(eid, eg)
+	assert_not_null(c.view_edge_effective_gradient(eid, false, true))
+	assert_not_null(c.view_edge_effective_gradient(eid, true, false))
+	assert_not_null(c.view_edge_effective_gradient(eid, false, false))
+
+
 ## --- Edge stroke gradient rendering --------------------------------------------------------
 
 

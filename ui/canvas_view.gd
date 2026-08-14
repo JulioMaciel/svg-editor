@@ -29,6 +29,7 @@ const GRADIENT_PICK_TOL := 14.0  # bigger than PICK_TOL — gradient handles are
 const MIDDLE_CLICK_MOVE_TOL := 4.0  # px moved during a middle-button press before it counts as a pan drag, not a click
 const ALIGN_TOL := 8.0  # screen px within which a dragged vertex's x/y magnet-snaps to a candidate's
 const HOVER_EDGE_WIDTH := 6.0  # floor for a hovered edge's on-screen width — markedly thicker than its own stroke width
+const HALO_MARGIN_RATIO := 0.4  # selected/hovered halo's extra width as a fraction of the real stroke's own on-screen width
 const TILING_GHOST_ALPHA := 0.28  # opacity of the 8 wrapped tile copies in seamless-tiling preview
 
 var _doc: AssetDocument
@@ -1414,12 +1415,15 @@ func _resolve_edge_draw_style(e: EdgeData, layer_opacity: float, selected: bool,
 	var has_real_outline := e.stroke.a > 0.0 and e.width > 0.0
 	if not has_real_outline:
 		width = 1.0
+	# Halo margin scales with the real stroke's own on-screen width (not a flat +1px) -- a fixed
+	# margin reads as a comfortable ring around a thin edge but shrinks to nothing, proportionally,
+	# on a thick edge zoomed in close (bug: hover halo on a thick line was razor-thin up close).
 	if selected:
 		color = ThemeProvider.COLOR_EDGE_SELECTED
-		width = maxf(width + 1.0, 3.0)
+		width = maxf(width + maxf(2.0, width * HALO_MARGIN_RATIO), 3.0)
 	elif hovered:
 		color = ThemeProvider.COLOR_EDGE_HOVER
-		width = maxf(width + 1.0, HOVER_EDGE_WIDTH)
+		width = maxf(width + maxf(4.0, width * HALO_MARGIN_RATIO), HOVER_EDGE_WIDTH)
 	return {"color": color, "width": width}
 
 
@@ -1448,16 +1452,19 @@ func _draw_one_edge(e: EdgeData, eid: int, layer_opacity: float) -> void:
 	var color: Color = style["color"]
 	var width: float = style["width"]
 	var has_real_outline := e.stroke.a > 0.0 and e.width > 0.0
-	# Selection/hover/read-only already override with a flat highlight color above -- a gradient
-	# stroke only ever shows in its normal, unselected state, same precedent FaceGradient's own
-	# selection-override already set.
-	var gradient: EdgeGradient = e.gradient if (e.gradient != null and not selected and not hovered and not read_only) else null
 	if (selected or hovered) and not read_only and has_real_outline:
+		# Halo pass is a flat highlight ring -- no gradient. The real pass on top keeps the edge's
+		# own gradient (bug: this used to fall back to flat `e.stroke`, so a gradient stroke visibly
+		# flattened out the instant it was selected/hovered, even though it stayed fully visible
+		# "inside" the halo otherwise).
 		_draw_edge_stroke(e, eid, a, b, color, width, null)
 		var real_color := Color(e.stroke.r, e.stroke.g, e.stroke.b, e.stroke.a * layer_opacity)
 		var real_width := maxf(1.0, e.width * _base_cell_px * _zoom)
-		_draw_edge_stroke(e, eid, a, b, real_color, real_width, gradient)
+		_draw_edge_stroke(e, eid, a, b, real_color, real_width, e.gradient)
 	else:
+		# At rest (or no real outline to preserve): a gradient stroke only ever shows in its normal
+		# unselected state, same precedent FaceGradient's own selection-override already set.
+		var gradient: EdgeGradient = e.gradient if (e.gradient != null and not selected and not hovered and not read_only) else null
 		_draw_edge_stroke(e, eid, a, b, color, width, gradient)
 
 
@@ -2069,3 +2076,23 @@ func view_edge_uses_halo(eid: int, selected: bool, hovered: bool) -> bool:
 	var read_only := _show_edge_readonly_tint and TopologyOps.edge_is_off_grid(_doc, eid) and not _pref_decimal_grid
 	var has_real_outline := e.stroke.a > 0.0 and e.width > 0.0
 	return (selected or hovered) and not read_only and has_real_outline
+
+
+## Test seam: `eid`'s own real on-screen stroke width, unaffected by selected/hovered -- the
+## baseline `view_resolved_edge_style`'s halo width is (proportionally) padded on top of.
+func view_edge_real_width(eid: int) -> float:
+	var e := _doc.edges.get_edge(eid)
+	return maxf(1.0, e.width * _base_cell_px * _zoom)
+
+
+## Test seam: the gradient that would actually paint `eid`'s pixels right now (the halo ring
+## itself never carries one -- see `_draw_one_edge`). null means a flat color paints instead.
+func view_edge_effective_gradient(eid: int, selected: bool, hovered: bool) -> EdgeGradient:
+	var e := _doc.edges.get_edge(eid)
+	if e.gradient == null:
+		return null
+	var read_only := _show_edge_readonly_tint and TopologyOps.edge_is_off_grid(_doc, eid) and not _pref_decimal_grid
+	var has_real_outline := e.stroke.a > 0.0 and e.width > 0.0
+	if (selected or hovered) and not read_only and has_real_outline:
+		return e.gradient
+	return e.gradient if (not selected and not hovered and not read_only) else null

@@ -5,6 +5,29 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-14 (2) — Fix halo margin too thin at high zoom, and gradient flattening on hover/select
+
+Two follow-up bugs in (1)'s halo rework, both from a screenshot of a thick gradient-stroked line:
+
+- **Halo ring razor-thin when zoomed in close.** The margin was a flat `+1.0` screen px on top of
+  the real (already zoom-scaled) stroke width — invisible next to a 20-30px-wide stroke at high
+  zoom. New `HALO_MARGIN_RATIO := 0.4` makes the margin scale with the real stroke's own on-screen
+  width (`maxf(floor, width * 0.4)`), so the ring stays proportionally visible at any zoom; the old
+  flat floors (3.0 selected / `HOVER_EDGE_WIDTH` 6.0 hovered) are kept as-is for thin edges.
+- **Gradient stroke flattened to solid color the instant it was selected/hovered.** The halo
+  rework's inner "real color" pass reused the SAME `gradient` local that had already been nulled
+  out for the (still-relevant) no-outline flat-recolor path — so a gradient edge's real pass drew
+  flat `e.stroke` instead of its actual gradient, even though the whole point of that pass was to
+  keep showing the real look underneath the highlight. Fixed by reading `e.gradient` directly for
+  the halo branch's inner pass instead of the pre-nulled variable.
+
+New test seams `view_edge_real_width`/`view_edge_effective_gradient`; `canvas_view_test.gd` gained
+`test_hover_halo_margin_scales_with_stroke_width_not_fixed` and
+`test_hovering_gradient_edge_keeps_gradient_not_flat_color`. Full suite green (1288 passed), parse
+check clean, EXE rebuilt.
+
+---
+
 ## 2026-08-14 — Selected/hovered edge with a real stroke color draws as a halo, not a flat recolor
 
 Bug: selecting/hovering a standalone line (or any edge with a real stroke color) fully recolored
