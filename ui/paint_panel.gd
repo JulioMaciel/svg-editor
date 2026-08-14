@@ -70,6 +70,7 @@ func _init() -> void:
 	vb.add_child(HSeparator.new())
 
 	var group := ButtonGroup.new()
+	group.allow_unpress = true  # needed so set_selection_active(false) can leave all 3 unpressed -- an ordinary toggle group always keeps exactly one pressed
 
 	var flat_btn := _make_button(ToolBar.Btn.PAINT, ToolButton.Glyph.PAINT, PackedStringArray(["G", "GG"]),
 		"Set to Flat (G) · double-tap for Gradient (GG) · sets the current selection's fill/stroke to the current color")
@@ -91,6 +92,8 @@ func _init() -> void:
 	_add_section(vb, FaceData.PaintKind.PATTERN, "Texture", _texture_target_label, false, "paint_texture", texture_btn)
 
 	_enforce_single_open()
+	for b: Button in _buttons.values():
+		b.disabled = true  # shell enables once something's selected -- see set_selection_active
 
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -120,6 +123,23 @@ func expand_section(kind: int) -> void:
 		(_buttons[_KIND_TO_BTN[kind]] as Button).button_pressed = true
 
 
+## Drives the whole column's responsiveness to whether there's a selection for the 3 "Set to X"
+## buttons to actually act on (any selected face or edge -- see editor_shell
+## ._sync_paint_target_from_selection). `active == false` (nothing selected) disables all 3 buttons
+## and collapses the whole accordion (no section left open); `active == true` just re-enables them --
+## re-expanding a section is expand_section's job, called separately once the caller knows which kind
+## the (now non-empty) selection actually is.
+func set_selection_active(active: bool) -> void:
+	for b: Button in _buttons.values():
+		b.disabled = not active
+	if active:
+		return
+	for b: Button in _buttons.values():
+		b.button_pressed = false  # plain assignment (like expand_section's) -- fires toggled so the glyph redraws, but not pressed/action_selected
+	for section: DockSection in _sections.values():
+		section.set_expanded(false)
+
+
 ## Sets the Texture section's linked-recipe read-out. Pass "" to hide it (nothing single selected,
 ## or the face has no recipe linked).
 func set_texture_target_label(text: String) -> void:
@@ -137,11 +157,12 @@ func refresh_keycaps(shortcuts: ShortcutMap) -> void:
 			(_buttons[btn] as ToolButton).set_keys(shortcuts.display_strings(BTN_ACTION[btn]))
 
 
-## Builds one compact "Set" toggle button (glyph + keycap badge, label always "Set") -- does not
-## parent it anywhere; callers embed it into a section's header row via add_header_control.
+## Builds one compact toggle button (glyph + keycap badge, no text label -- the section header's own
+## title already says which kind this is) -- does not parent it anywhere; callers embed it into a
+## section's header row via add_header_control.
 func _make_button(btn: int, glyph: int, keys: PackedStringArray, tip: String) -> ToolButton:
 	var b := ToolButton.new()
-	b.setup(glyph, "Set", keys, tip)
+	b.setup(glyph, "", keys, tip)
 	b.custom_minimum_size = _HEADER_BTN_SIZE
 	b.pressed.connect(func() -> void: action_selected.emit(btn))
 	_buttons[btn] = b

@@ -88,7 +88,7 @@ class _Glyph extends Control:
 		var parent := get_parent() as Button
 		var active := parent != null and parent.button_pressed
 		var col := ThemeProvider.COLOR_TEXT_BRIGHT if active else ThemeProvider.COLOR_TEXT
-		var c := Vector2(size.x * 0.5, size.y * 0.38)
+		var c := Vector2(size.x * 0.5, size.y * 0.5 if label.is_empty() else size.y * 0.38)
 		var r := 11.0
 		match glyph:
 			ToolButton.Glyph.ADD:

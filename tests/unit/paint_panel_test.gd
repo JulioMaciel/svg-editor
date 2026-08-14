@@ -39,13 +39,48 @@ func test_buttons_are_toggles_sharing_one_group() -> void:
 		assert_eq(b.button_group, group)
 
 
-## Labels are all "Set" now -- the section header's own title text ("Flat"/"Gradient"/"Texture")
-## already says which kind, so the button itself doesn't repeat it.
-func test_buttons_are_labeled_set() -> void:
+## No text label -- the section header's own title text ("Flat"/"Gradient"/"Texture") already says
+## which kind, so the button is glyph + keycap only.
+func test_buttons_have_no_label() -> void:
 	var pp := PaintPanel.new()
 	_mount(pp)
 	for btn in [ToolBar.Btn.GRADIENT, ToolBar.Btn.PATTERN, ToolBar.Btn.PAINT]:
-		assert_eq((pp._buttons[btn] as ToolButton)._view.label, "Set")
+		assert_eq((pp._buttons[btn] as ToolButton)._view.label, "")
+
+
+## Nothing selected at construction time -- the buttons have nothing to act on yet.
+func test_buttons_start_disabled() -> void:
+	var pp := PaintPanel.new()
+	_mount(pp)
+	for btn in [ToolBar.Btn.GRADIENT, ToolBar.Btn.PATTERN, ToolBar.Btn.PAINT]:
+		assert_true((pp._buttons[btn] as Button).disabled)
+
+
+## set_selection_active(false) -- nothing selected for the 3 "Set to X" buttons to act on -- disables
+## all 3 and collapses the whole accordion (no section left open).
+func test_set_selection_active_false_disables_buttons_and_collapses_accordion() -> void:
+	var pp := PaintPanel.new()
+	_mount(pp)
+	pp.set_selection_active(true)
+	pp.expand_section(FaceData.PaintKind.GRADIENT)
+	pp.set_selection_active(false)
+	for btn in [ToolBar.Btn.GRADIENT, ToolBar.Btn.PATTERN, ToolBar.Btn.PAINT]:
+		var b := pp._buttons[btn] as Button
+		assert_true(b.disabled)
+		assert_false(b.button_pressed)
+	for kind in [FaceData.PaintKind.FLAT, FaceData.PaintKind.GRADIENT, FaceData.PaintKind.PATTERN]:
+		assert_false((pp._sections[kind] as DockSection).is_expanded())
+
+
+## set_selection_active(true) just re-enables the buttons -- it doesn't itself reopen a section
+## (that's expand_section's job, called separately once the caller knows which kind applies).
+func test_set_selection_active_true_reenables_buttons() -> void:
+	var pp := PaintPanel.new()
+	_mount(pp)
+	pp.set_selection_active(false)
+	pp.set_selection_active(true)
+	for btn in [ToolBar.Btn.GRADIENT, ToolBar.Btn.PATTERN, ToolBar.Btn.PAINT]:
+		assert_false((pp._buttons[btn] as Button).disabled)
 
 
 func test_refresh_keycaps_sets_keys_from_shortcuts() -> void:

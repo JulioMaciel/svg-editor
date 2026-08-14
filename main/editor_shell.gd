@@ -938,6 +938,7 @@ func _refresh_for_document() -> void:
 	_refresh_mirror_curve_enabled()
 	_refresh_make_shape_enabled()
 	_refresh_merge_vertices_enabled()
+	_sync_paint_target_from_selection()  # new doc/switch always starts with an empty selection -- collapses+disables the Paint column
 
 
 # --- File actions -----------------------------------------------------------
@@ -1547,10 +1548,13 @@ func _on_selection_changed() -> void:
 ## without an extra click. Multi-select or an empty/edge-only selection leaves the accordion/tool
 ## wherever they already were — mirrors the sole-selected-face-wins precedent
 ## GradientHandleTool._gradient_handle_target already uses, no ambiguous "which one wins" for a
-## mixed-kind multi-select.
+## mixed-kind multi-select. An empty selection (nothing for any "Set to X" button to act on) instead
+## collapses the whole accordion and disables all 3 buttons — see PaintPanel.set_selection_active.
 func _sync_paint_target_from_selection() -> void:
 	var faces := _selection.of_kind(SelectionModel.Kind.FACE)
+	var edges := _selection.of_kind(SelectionModel.Kind.EDGE)
 	_refresh_texture_target_label()
+	_paint_panel.set_selection_active(not faces.is_empty() or not edges.is_empty())
 	if faces.size() != 1:
 		return
 	var f := _doc.faces.get_face(faces[0])
