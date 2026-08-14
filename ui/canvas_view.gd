@@ -1444,47 +1444,63 @@ func _draw_one_edge(e: EdgeData, eid: int, layer_opacity: float) -> void:
 	# stroke only ever shows in its normal, unselected state, same precedent FaceGradient's own
 	# selection-override already set.
 	var gradient: EdgeGradient = e.gradient if (e.gradient != null and not selected and not hovered and not read_only) else null
-	var axis: PackedVector2Array = _edge_gradient_axis_screen(e, pa, pb) if gradient != null else PackedVector2Array()
 	if _edge_needs_ribbon(e):
-		_draw_ribbon_edge(e, eid, a, b, color, width, gradient, axis)
+		_draw_ribbon_edge(e, eid, a, b, color, width, gradient)
 	elif e.is_sketchy():
-		_draw_sketchy_edge(e, eid, a, b, color, width, gradient, axis)
+		_draw_sketchy_edge(e, eid, a, b, color, width, gradient)
 	elif e.is_curved():
 		var pts := _curve_screen_points(e, a.distance_to(b))
 		if gradient != null:
-			draw_polyline_colors(pts, _edge_gradient_colors(pts, gradient, axis[0], axis[1]), width)
+			draw_polyline_colors(pts, _edge_gradient_colors(pts, gradient, pts, width), width)
 		else:
 			draw_polyline(pts, color, width)
 	else:
 		if gradient != null:
 			var pts2 := PackedVector2Array([a, b])
-			draw_polyline_colors(pts2, _edge_gradient_colors(pts2, gradient, axis[0], axis[1]), width)
+			draw_polyline_colors(pts2, _edge_gradient_colors(pts2, gradient, pts2, width), width)
 		else:
 			draw_line(a, b, color, width)
 
 
-## Screen-space axis endpoints for `e`'s own stroke gradient -- see EdgeData.gradient_axis. `pa`/`pb`
-## are `e`'s own world-space vertex positions (already computed by the caller).
-func _edge_gradient_axis_screen(e: EdgeData, pa: Vector2, pb: Vector2) -> PackedVector2Array:
-	var axis := e.gradient_axis(pa, pb)
-	return PackedVector2Array([_world_screen(axis[0]), _world_screen(axis[1])])
-
-
-## Per-point gradient colors for `points` (already in screen space), projected onto the screen-space
-## axis segment `p0`->`p1` (see _edge_gradient_axis_screen): an affine world->screen transform
-## preserves a ratio along one line, so this works regardless of `points`' own space as long as
-## `p0`/`p1` are in that same space. Degenerate (zero-length) axis falls back to a constant t=0.5
-## (flat middle-stop color).
-func _edge_gradient_colors(points: PackedVector2Array, eg: EdgeGradient, p0: Vector2, p1: Vector2) -> PackedColorArray:
+## Per-point gradient colors for `points` (already in screen space): each point's color follows its
+## own LOCAL cross-track offset from the nearest point on `centerline` (the same base polyline/
+## dash-segment the stroke geometry was actually built from -- see _draw_ribbon_edge), not a single
+## fixed axis. A fixed global axis (the first version of this feature) smeared length-wise on a
+## strongly bowed edge instead of banding across the stroke's own width everywhere along it -- see
+## DEVLOG. `width_px` is the already-scaled stroke width (screen px). `points === centerline` (the
+## plain/sketchy non-ribbon draw paths, which have no width-wise point spread at all) degenerates to
+## a constant middle-stop color at every point, same documented fallback as before.
+func _edge_gradient_colors(points: PackedVector2Array, eg: EdgeGradient, centerline: PackedVector2Array, width_px: float) -> PackedColorArray:
 	var g := eg.to_gradient()
-	var d := p1 - p0
-	var len2 := d.length_squared()
 	var out := PackedColorArray()
 	out.resize(points.size())
 	for i in points.size():
-		var t := 0.5 if len2 <= 0.0000001 else clampf((points[i] - p0).dot(d) / len2, 0.0, 1.0)
-		out[i] = g.sample(t)
+		out[i] = g.sample(_cross_track_t(points[i], centerline, width_px))
 	return out
+
+
+## Signed cross-track offset of `p` from the nearest point on polyline `centerline`, mapped to
+## 0..1 (0.5 = exactly on the centerline, 0/1 = width_px/2 to either side, clamped beyond that).
+func _cross_track_t(p: Vector2, centerline: PackedVector2Array, width_px: float) -> float:
+	if centerline.size() < 2 or width_px <= 0.0:
+		return 0.5
+	var best_d2 := INF
+	var best_signed := 0.0
+	for i in centerline.size() - 1:
+		var seg_a := centerline[i]
+		var seg_b := centerline[i + 1]
+		var ab := seg_b - seg_a
+		var len2 := ab.length_squared()
+		if len2 <= 0.0000001:
+			continue
+		var tt := clampf((p - seg_a).dot(ab) / len2, 0.0, 1.0)
+		var closest := seg_a + ab * tt
+		var d2 := p.distance_squared_to(closest)
+		if d2 < best_d2:
+			best_d2 = d2
+			var normal := Vector2(-ab.y, ab.x).normalized()
+			best_signed = (p - closest).dot(normal)
+	return clampf(0.5 + best_signed / width_px, 0.0, 1.0)
 
 
 func _draw_vertices() -> void:
@@ -1896,7 +1912,7 @@ func _curve_screen_points(e: EdgeData, screen_len: float) -> PackedVector2Array:
 ## redraws), and draws each returned pass as its own polyline — `sketch_passes > 1` reads as a
 ## doubled, sketchy stroke.
 func _draw_sketchy_edge(e: EdgeData, eid: int, a: Vector2, b: Vector2, color: Color, width: float,
-		gradient: EdgeGradient = null, axis: PackedVector2Array = PackedVector2Array()) -> void:
+		gradient: EdgeGradient = null) -> void:
 	var base := _edge_world_points(e, a.distance_to(b))
 	for pass_pts in SketchStroke.passes(base, e.roughness, e.bowing, e.sketch_passes, eid):
 		var screen_pts := PackedVector2Array()
@@ -1904,7 +1920,7 @@ func _draw_sketchy_edge(e: EdgeData, eid: int, a: Vector2, b: Vector2, color: Co
 		for i in pass_pts.size():
 			screen_pts[i] = _world_screen(pass_pts[i])
 		if gradient != null:
-			draw_polyline_colors(screen_pts, _edge_gradient_colors(screen_pts, gradient, axis[0], axis[1]), width)
+			draw_polyline_colors(screen_pts, _edge_gradient_colors(screen_pts, gradient, screen_pts, width), width)
 		else:
 			draw_polyline(screen_pts, color, width)
 
@@ -1934,7 +1950,7 @@ func _edge_needs_ribbon(e: EdgeData) -> bool:
 ## as a cap/join-aware ribbon polygon (StrokeRibbon.build_polygon) — not a plain draw_polyline,
 ## since Godot's polyline draw has no cap/join control, and cap/join are this style's whole point.
 func _draw_ribbon_edge(e: EdgeData, eid: int, a: Vector2, b: Vector2, color: Color, width: float,
-		gradient: EdgeGradient = null, axis: PackedVector2Array = PackedVector2Array()) -> void:
+		gradient: EdgeGradient = null) -> void:
 	var base := _edge_world_points(e, a.distance_to(b))
 	var line_count := maxi(1, e.line_count)
 	for pass_pts in SketchStroke.passes(base, e.roughness, e.bowing, e.sketch_passes, eid):
@@ -1949,12 +1965,12 @@ func _draw_ribbon_edge(e: EdgeData, eid: int, a: Vector2, b: Vector2, color: Col
 				var poly := StrokeRibbon.build_polygon(seg, width, e.cap, e.join)
 				if poly.size() >= 3:
 					if gradient != null:
-						draw_polygon(poly, _edge_gradient_colors(poly, gradient, axis[0], axis[1]))
+						draw_polygon(poly, _edge_gradient_colors(poly, gradient, seg, width))
 					else:
 						draw_colored_polygon(poly, color)
 				else:
 					if gradient != null:
-						draw_polyline_colors(seg, _edge_gradient_colors(seg, gradient, axis[0], axis[1]), width)
+						draw_polyline_colors(seg, _edge_gradient_colors(seg, gradient, seg, width), width)
 					else:
 						draw_polyline(seg, color, width)
 
@@ -1965,20 +1981,14 @@ func view_edge_needs_ribbon(eid: int) -> bool:
 	return e != null and _edge_needs_ribbon(e)
 
 
-## Test seam: `eid`'s own gradient axis, projected through the current pan/zoom -- see
-## _edge_gradient_axis_screen.
-func view_edge_gradient_axis_screen(eid: int) -> PackedVector2Array:
-	var e := _doc.edges.get_edge(eid)
-	if e == null:
-		return PackedVector2Array()
-	var pa := Vector2(_doc.vertices.get_pos(e.a))
-	var pb := Vector2(_doc.vertices.get_pos(e.b))
-	return _edge_gradient_axis_screen(e, pa, pb)
-
-
 ## Test seam: exposes _edge_gradient_colors directly.
-func view_edge_gradient_colors(points: PackedVector2Array, eg: EdgeGradient, p0: Vector2, p1: Vector2) -> PackedColorArray:
-	return _edge_gradient_colors(points, eg, p0, p1)
+func view_edge_gradient_colors(points: PackedVector2Array, eg: EdgeGradient, centerline: PackedVector2Array, width_px: float) -> PackedColorArray:
+	return _edge_gradient_colors(points, eg, centerline, width_px)
+
+
+## Test seam: exposes _cross_track_t directly.
+func view_edge_gradient_cross_track_t(p: Vector2, centerline: PackedVector2Array, width_px: float) -> float:
+	return _cross_track_t(p, centerline, width_px)
 
 
 ## Test seam: the resolved {"color","width"} `eid` would draw with right now, given `selected`/

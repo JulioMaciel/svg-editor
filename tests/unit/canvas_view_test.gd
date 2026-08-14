@@ -867,44 +867,47 @@ func test_selecting_no_outline_edge_shows_visible_color() -> void:
 ## --- Edge stroke gradient rendering --------------------------------------------------------
 
 
-func test_view_edge_gradient_axis_screen_matches_projected_gradient_axis() -> void:
+## Bug fix regression (2026-08-14): coloring used to project onto one FIXED axis computed once at
+## the edge's own midpoint -- fine for a roughly-straight edge, but on a strongly bowed one, points
+## far from the midpoint (even ones sitting exactly ON the centerline) picked up whatever t that
+## single infinite-line projection happened to give them, smearing the gradient length-wise along
+## the whole bend instead of banding across the stroke's own width everywhere. Coloring is now purely
+## LOCAL: nearest-point-on-centerline + perpendicular offset there, so any point on the centerline
+## itself always reads as the middle stop, no matter how far along a bend it sits.
+func test_cross_track_t_follows_a_bent_centerline_not_a_single_axis() -> void:
 	var c := CanvasView.new()
 	_mount(c)
-	var doc := AssetDocument.new()
-	c.set_document(doc)
-	var v1 := doc.vertices.add(Vector2i(0, 0))
-	var v2 := doc.vertices.add(Vector2i(10, 0))
-	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 2.0)
-	var e := doc.edges.get_edge(eid)
-	var expected_world := e.gradient_axis(Vector2(0, 0), Vector2(10, 0))
-	var expected_screen := PackedVector2Array([
-		GridSnapper.world_to_screen(expected_world[0], Vector2(60, 60), 1.0, CanvasView.BASE_CELL_PX),
-		GridSnapper.world_to_screen(expected_world[1], Vector2(60, 60), 1.0, CanvasView.BASE_CELL_PX)])
-	var axis := c.view_edge_gradient_axis_screen(eid)
-	assert_eq(axis, expected_screen)
+	var centerline := PackedVector2Array([Vector2(0, 0), Vector2(10, 0), Vector2(10, 10)])
+	assert_lt(absf(c.view_edge_gradient_cross_track_t(Vector2(5, 0), centerline, 4.0) - 0.5), 0.001)
+	assert_lt(absf(c.view_edge_gradient_cross_track_t(Vector2(10, 9), centerline, 4.0) - 0.5), 0.001)
 
 
-func test_view_edge_gradient_colors_clamps_outside_zero_one() -> void:
+func test_cross_track_t_offset_perpendicular_to_local_segment() -> void:
 	var c := CanvasView.new()
 	_mount(c)
-	var eg := EdgeGradient.new()
-	eg.stops = [FaceGradient.Stop.new(0.0, Color.RED), FaceGradient.Stop.new(1.0, Color.BLUE)]
-	var p0 := Vector2(0, 0)
-	var p1 := Vector2(10, 0)
-	var pts := PackedVector2Array([Vector2(-5, 0), Vector2(15, 0)])  # both outside [p0, p1]
-	var colors := c.view_edge_gradient_colors(pts, eg, p0, p1)
-	assert_eq(colors[0], Color.RED)  # clamped to t=0
-	assert_eq(colors[1], Color.BLUE)  # clamped to t=1
+	var centerline := PackedVector2Array([Vector2(0, 0), Vector2(10, 0)])
+	assert_gt(c.view_edge_gradient_cross_track_t(Vector2(5, 2), centerline, 4.0), 0.9)
+	assert_lt(c.view_edge_gradient_cross_track_t(Vector2(5, -2), centerline, 4.0), 0.1)
 
 
-func test_view_edge_gradient_colors_degenerate_axis_falls_back_to_midpoint() -> void:
+func test_view_edge_gradient_colors_clamps_beyond_half_width() -> void:
 	var c := CanvasView.new()
 	_mount(c)
 	var eg := EdgeGradient.new()
 	eg.stops = [FaceGradient.Stop.new(0.0, Color.RED), FaceGradient.Stop.new(1.0, Color.BLUE)]
-	var p0 := Vector2(5, 5)
-	var p1 := Vector2(5, 5)  # zero-length axis
-	var colors := c.view_edge_gradient_colors(PackedVector2Array([Vector2(5, 5)]), eg, p0, p1)
+	var centerline := PackedVector2Array([Vector2(0, 0), Vector2(10, 0)])
+	var pts := PackedVector2Array([Vector2(5, -20), Vector2(5, 20)])  # far beyond half-width on either side
+	var colors := c.view_edge_gradient_colors(pts, eg, centerline, 4.0)
+	assert_eq(colors[0], Color.RED)
+	assert_eq(colors[1], Color.BLUE)
+
+
+func test_view_edge_gradient_colors_degenerate_centerline_falls_back_to_midpoint() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var eg := EdgeGradient.new()
+	eg.stops = [FaceGradient.Stop.new(0.0, Color.RED), FaceGradient.Stop.new(1.0, Color.BLUE)]
+	var colors := c.view_edge_gradient_colors(PackedVector2Array([Vector2(5, 5)]), eg, PackedVector2Array([Vector2(5, 5)]), 4.0)
 	var col := colors[0]
 	assert_lt(absf(col.r - 0.5), 0.01)
 	assert_lt(absf(col.g - 0.0), 0.01)

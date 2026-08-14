@@ -357,20 +357,31 @@ not be paintable like shapes, and the axis idea itself was wrong. The actual des
   target to preview against (a template isn't linked to any real edge — see its own class doc), so it
   just carries the popup's final committed stops straight onto the library object, same as every other
   template field already does.
-- **Rendering insight (still holds, unchanged from the axis-formula pivot)**: `_draw_one_edge`'s
-  pipeline is already screen-space by the time it reaches `StrokeRibbon`/`DashSplitter`, and a
-  gradient's `t` is a ratio along a straight line — preserved under any affine transform. So color
-  resolution is a pure per-point POST-PROCESSING step (`CanvasView._edge_gradient_colors`: project the
-  edge's OWN axis through `_world_screen`, then `t = clamp(dot(p - p0, p1 - p0) / |p1 - p0|², 0, 1)`
-  per point, sampled against a native `Gradient`) — **zero changes to `StrokeRibbon`/`DashSplitter`/
-  `SketchStroke`**, only the draw call sites swap (`draw_line`/`draw_polyline`/`draw_colored_polygon`
-  → `draw_polyline_colors`/`draw_polygon`, which take a `PackedColorArray`). Since the axis is now a
-  WIDTH-wise segment, not a length-wise one, **no point densification is needed** (unlike the rejected
-  first attempt) — the ribbon polygon's own two offset rails already carry real width-wise point
-  spread; a plain thin `draw_line`/`draw_polyline` fallback (width ≤ 0, or the ribbon polygon
-  degenerates to <3 points) just shows the flat middle-stop color, since every one of its points sits
-  on the centerline (t≈0.5). Selected/hovered/read-only-tinted edges fall back to the existing flat
-  highlight color, same as a flat `e.stroke` already does.
+- **Canvas rendering is per-point LOCAL cross-track coloring against the actual drawn centerline, NOT
+  a projection onto one fixed axis (reversed 2026-08-14, a real bug in the first cut of this
+  section).** The first version colored each point by projecting it onto `EdgeData.gradient_axis`'s
+  single fixed segment (computed once at the edge's own midpoint) — correct near the midpoint, but on
+  a strongly bowed edge, a point far along the bend (even one sitting exactly ON the centerline) still
+  picked up whatever `t` that one infinite-line projection gave it, so the gradient visibly smeared
+  length-wise along the whole curve instead of banding across the stroke's own width everywhere (a
+  real bug report, screenshot showed a crescent-shaped line reading as a single diagonal wipe end-to-
+  end). Fixed by making coloring purely local: `CanvasView._edge_gradient_colors(points, eg,
+  centerline, width_px)` colors each `points[i]` by `_cross_track_t` — nearest point on `centerline`
+  (the SAME base polyline/dash-segment the stroke geometry was actually built from, e.g. `seg` inside
+  `_draw_ribbon_edge`'s own loop, already available there for free) + signed perpendicular offset at
+  that nearest point, mapped to 0..1 over `width_px`. A point sitting exactly on the centerline always
+  reads as the middle stop, however far along a bend it is — no global axis, no length-wise smear,
+  band follows the curve everywhere. `EdgeData.gradient_axis` (perpendicular-at-midpoint) is now used
+  **only by SVG export** (`SvgExporter`), which has no way to express a curve-following gradient in a
+  single `<linearGradient>` primitive — canvas and export deliberately diverge here, same kind of
+  primitive-limited compromise every vector tool's gradient-on-stroke has (SVG gradients are
+  inherently linear/radial, not curve-following). `points === centerline` (the plain non-ribbon
+  `draw_line`/`draw_polyline` fallback, and the sketchy-only path, neither of which have any
+  width-wise point spread) degenerates to a flat middle-stop color at every point, same documented
+  fallback as before. Draw call sites are otherwise unchanged (`draw_line`/`draw_polyline`/
+  `draw_colored_polygon` → `draw_polyline_colors`/`draw_polygon`, a `PackedColorArray` per call) and
+  `StrokeRibbon`/`DashSplitter`/`SketchStroke` still need zero changes. Selected/hovered/read-only-
+  tinted edges fall back to the existing flat highlight color, same as a flat `e.stroke` already does.
 - **Carried through topology ops that duplicate/split/reshape an edge** (a flat `stops` array to
   clone, nothing to transform since there's no stored axis): `duplicate_layer`,
   `commit_duplicate_scaled`, `mirror_shape` (the `mirror_edge` lambda), `ClipboardOps.paste_selection`,
@@ -469,10 +480,11 @@ UI (`ui/`):
   `RecolorSession`). `edit_segment()`/`edit_outline()` (`LineToolController`/`OutlineStylesController`'s
   own popup instances) gained the embedded Gradient section (2026-08-14) — see "Edge stroke
   gradients" above; this is the only place edge/line stroke gradients are authored.
-- `CanvasView._edge_gradient_axis_screen`/`_edge_gradient_colors` (2026-08-14, replacing the
-  rejected bbox-based versions) — the per-edge axis + per-point color-resolution helpers backing
-  edge gradients, see "Edge stroke gradients" above; no on-canvas handle overlay exists for edges
-  (nothing draggable).
+- `CanvasView._edge_gradient_colors`/`_cross_track_t` (2026-08-14, reversed same day from an initial
+  fixed-axis-projection version that smeared on strongly bowed edges) — local nearest-centerline
+  cross-track color resolution backing edge gradients, see "Edge stroke gradients" above; no
+  on-canvas handle overlay exists for edges (nothing draggable). `EdgeData.gradient_axis` is used by
+  `SvgExporter` only now, not `CanvasView`.
 
 ## Related precedent this feature departs from
 
