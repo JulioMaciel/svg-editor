@@ -5,6 +5,37 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-15 (14) — Tried and reverted: concave-overlap patch, bad math on shallow bends
+
+Follow-up to (13) below, same day. The convex/gap side renders correctly, but on the concave side a
+gradient standalone line still shows a stray seam where its two edges' BUTT-cut ribbons genuinely
+overlap (each colors that shared area from its own unrelated cross-track frame; whichever draws last
+wins with a straight cut through what should read as one smooth gradient -- invisible for flat color,
+which is why (13) left it alone). Attempted fix: repaint that overlap with one edge's own pattern
+(lower id wins), using `corner4 = r_winner + r_loser - vid` ("parallelogram completion" from each
+edge's own concave-side rail corner) to define the patch shape.
+
+Reported with a screenshot on the user's actual (shallow-angle) asset: this made things visibly
+WORSE -- a bright spike shooting outward past the stroke at each bend, not a subtle seam. Root cause:
+that parallelogram shortcut only happens to be correct near a 90-degree bend. As the bend angle
+shrinks toward straight, `normal_prev`/`normal_next` converge toward the SAME direction, so
+`r_winner`/`r_loser` converge toward the SAME point -- and completing a parallelogram from two
+nearly-parallel "edge vectors" is numerically degenerate: `corner4` shoots off to roughly `vid +
+2*half` in that shared direction, twice the stroke's own half-width past the joint, instead of the
+vanishingly thin sliver the true overlap actually is at a shallow angle. The true overlap of two
+half-infinite strips at an angle is a general convex region bounded by up to 4 half-planes (each
+edge's own two width bounds + its own cut-line side) -- a simple 2-vector parallelogram shortcut
+can't capture that correctly at every angle; real half-plane clipping (e.g.
+`Geometry2D.intersect_polygons`) would be needed.
+
+Reverted outright (`git revert 217d610`) rather than patched forward -- back to (13)'s state: only
+the convex/gap side is filled; the concave side's seam is still real and still open. A correct fix
+needs actual polygon clipping, not the vector shortcut this attempt used.
+
+Parse clean · 1360/1360 tests pass · EXE rebuilt.
+
+---
+
 ## 2026-08-15 (13) — Fixed: join-bridge filled both sides of a bend, not just the convex one
 
 Follow-up to (11)/(12) below, same day. Reported with two screenshots: the convex (outer) side of a
