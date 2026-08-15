@@ -1338,7 +1338,13 @@ static func shape_outline_info(doc: AssetDocument, edge_ids: Array) -> Dictionar
 	var e := doc.edges.get_edge(int(edge_ids[0]))
 	if e == null:
 		return {"has_outline": false, "hidden": false, "color": Color.WHITE, "width": 0.0}
-	return {"has_outline": e.stroke.a > 0.0 and e.width > 0.0, "hidden": e.outline_hidden, "color": e.stroke, "width": e.width}
+	# e.stroke alone misjudges a gradient edge: EdgeStore.set_gradient resyncs it to the gradient's
+	# own first stop color (a resolved-cache), so a transparent first stop (e.g. transparent-in/
+	# opaque-middle/transparent-out) read as "no outline" and dropped the Layers panel's outline
+	# swatch/eye button entirely, even though the gradient has real, visible color -- same class of
+	# bug as CanvasView._edge_has_real_outline.
+	var has_outline := (e.gradient != null or e.stroke.a > 0.0) and e.width > 0.0
+	return {"has_outline": has_outline, "hidden": e.outline_hidden, "color": e.stroke, "width": e.width}
 
 
 ## True if `layer_id`'s own standalone edges (assumed already lines-only by the caller -- see

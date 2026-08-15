@@ -578,6 +578,20 @@ func test_shape_outline_info_reports_no_outline_when_transparent() -> void:
 	assert_false(TopologyOps.shape_outline_info(doc, boundary)["has_outline"])
 
 
+## Bug fix regression: EdgeStore.set_gradient resyncs `e.stroke` to the gradient's own first stop
+## color -- a transparent first stop must not read as "no outline" (dropping the Layers panel's
+## outline swatch/eye button) when the edge has a real, visible gradient.
+func test_shape_outline_info_reports_outline_for_gradient_with_transparent_first_stop() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLACK, 1)
+	var boundary := TopologyOps.boundary_edge_ids(doc, fid)
+	var eg := EdgeGradient.new()
+	eg.stops = [FaceGradient.Stop.new(0.0, Color(0.0, 0.0, 0.0, 0.0)), FaceGradient.Stop.new(1.0, Color.BLACK)]
+	doc.edges.set_gradient(boundary[0], eg)
+	assert_true(TopologyOps.shape_outline_info(doc, boundary)["has_outline"])
+
+
 func test_shape_outline_info_empty_edge_ids_reports_no_outline() -> void:
 	var doc := AssetDocument.new()
 	assert_false(TopologyOps.shape_outline_info(doc, [])["has_outline"])
