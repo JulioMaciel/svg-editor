@@ -87,6 +87,24 @@ func test_build_strip_round_cap_adds_arc_points() -> void:
 	assert_gt((strip["start_cap"] as PackedVector2Array).size(), 0)
 
 
+## The offset-0 "mid" rail (see build_strip's own doc comment) lets a gradient caller sample the
+## true centerline color instead of only interpolating straight between the two stroke edges --
+## real bug this fixes: a gradient with the same color at both edges (e.g. transparent-in/black-
+## middle/transparent-out) used to render fully invisible, since the old right-to-left-only quad
+## had no vertex anywhere sampling the interior stop. Guaranteed same length as right/left (same
+## join topology, just offset 0), and each point sits exactly halfway between its rail counterparts.
+func test_build_strip_mid_rail_matches_rail_length_and_sits_between_right_and_left() -> void:
+	var base := PackedVector2Array([Vector2(0, 0), Vector2(10, 0), Vector2(10, 10)])
+	var strip := StrokeRibbon.build_strip(base, 4.0, StrokeRibbon.Cap.ROUND, StrokeRibbon.Join.ROUND)
+	var right: PackedVector2Array = strip["right"]
+	var left: PackedVector2Array = strip["left"]
+	var mid: PackedVector2Array = strip["mid"]
+	assert_size(mid, right.size())
+	assert_size(mid, left.size())
+	for i in mid.size():
+		assert_lt(mid[i].distance_to((right[i] + left[i]) * 0.5), 0.001)
+
+
 func test_build_strip_degenerate_base_is_all_empty() -> void:
 	var base := PackedVector2Array([Vector2(0, 0)])
 	var strip := StrokeRibbon.build_strip(base, 4.0, StrokeRibbon.Cap.BUTT, StrokeRibbon.Join.ROUND)

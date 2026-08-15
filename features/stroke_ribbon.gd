@@ -92,6 +92,10 @@ static func build_strip(base: PackedVector2Array, width: float, cap: int, join: 
 	return {
 		"right": right,
 		"left": left,
+		# Offset-0 rail, same join topology (so it's guaranteed the same length as right/left) --
+		# lets a gradient caller add a middle row instead of interpolating straight from one
+		# stroke edge to the other, see _draw_gradient_ribbon.
+		"mid": _rail(base, 0.0, join),
 		"end_cap": _cap_extra(base[n - 1], right[right.size() - 1], left[left.size() - 1], end_tangent, half, cap),
 		"start_cap": _cap_extra(base[0], left[0], right[0], start_tangent, half, cap),
 	}

@@ -2006,20 +2006,31 @@ func _draw_ribbon_edge(e: EdgeData, eid: int, a: Vector2, b: Vector2, color: Col
 
 
 ## Draws one gradient-colored ribbon `strip` (see StrokeRibbon.build_strip) as a run of small LOCAL
-## quads (one per centerline segment) + cap fans, instead of one big draw_polygon() call over the
-## whole flattened loop -- Godot's generic triangulator can bridge geometrically distant vertices
-## with a long diagonal on a thin, strongly curved (and, with a round join, densely-pointed) ribbon,
-## which is invisible with one flat color but shows up as a deformed, zoom-dependent color smear once
-## vertices carry different per-point gradient colors. Each quad here spans only one local segment,
-## so it's always trivially/correctly triangulated regardless of the ribbon's overall curvature.
+## quads (two per centerline segment -- right-to-mid, mid-to-left) + cap fans, instead of one big
+## draw_polygon() call over the whole flattened loop -- Godot's generic triangulator can bridge
+## geometrically distant vertices with a long diagonal on a thin, strongly curved (and, with a round
+## join, densely-pointed) ribbon, which is invisible with one flat color but shows up as a deformed,
+## zoom-dependent color smear once vertices carry different per-point gradient colors. Each quad here
+## spans only one local segment, so it's always trivially/correctly triangulated regardless of the
+## ribbon's overall curvature.
+## Splitting at `strip["mid"]` (not just right-to-left in one quad) matters for any gradient with an
+## interior stop that isn't a straight blend between its two endpoint colors -- e.g. transparent at
+## both edges, opaque in the middle: right/left alone are both the same (transparent) color, so a
+## single right-to-left quad renders that whole gradient as fully invisible, silently dropping the
+## middle stop entirely (bug). Sampling the true centerline color too and fanning through it makes
+## the interior stop actually show up, not just interpolate straight past it.
 func _draw_gradient_ribbon(strip: Dictionary, gradient: EdgeGradient, centerline: PackedVector2Array, width_px: float) -> void:
 	var right: PackedVector2Array = strip["right"]
 	var left: PackedVector2Array = strip["left"]
+	var mid: PackedVector2Array = strip["mid"]
 	var right_c := _edge_gradient_colors(right, gradient, centerline, width_px)
 	var left_c := _edge_gradient_colors(left, gradient, centerline, width_px)
+	var mid_c := _edge_gradient_colors(mid, gradient, centerline, width_px)
 	for i in right.size() - 1:
-		draw_polygon(PackedVector2Array([right[i], right[i + 1], left[i + 1], left[i]]),
-			PackedColorArray([right_c[i], right_c[i + 1], left_c[i + 1], left_c[i]]))
+		draw_polygon(PackedVector2Array([right[i], right[i + 1], mid[i + 1], mid[i]]),
+			PackedColorArray([right_c[i], right_c[i + 1], mid_c[i + 1], mid_c[i]]))
+		draw_polygon(PackedVector2Array([mid[i], mid[i + 1], left[i + 1], left[i]]),
+			PackedColorArray([mid_c[i], mid_c[i + 1], left_c[i + 1], left_c[i]]))
 	_draw_gradient_cap(centerline[centerline.size() - 1], right[right.size() - 1], strip["end_cap"], left[left.size() - 1], gradient, centerline, width_px)
 	_draw_gradient_cap(centerline[0], left[0], strip["start_cap"], right[0], gradient, centerline, width_px)
 
