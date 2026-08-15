@@ -5,6 +5,32 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-15 (12) — Fixed: (11)'s join-bridge fan painted a dark wedge over its own brightest point
+
+Follow-up to (11) below, same day. Reported with a screenshot: the joint's geometric gap was closed
+(no more background showing through), but a dark wedge notch still sat right on the bend, on an
+asset whose gradient is dark-at-both-rims/bright-in-the-middle (a "glow" stroke). Root cause: each
+fan's own apex vertex IS the shared vertex `vid` -- i.e. it sits exactly ON the centerline (cross-
+track offset 0), not at either rail's extreme -- but `_build_joint_bridge_batch` colored it with the
+same rail-extreme color (`t=0` or `t=1`) as the fan's boundary. On a symmetric glow gradient both
+extremes are dark and the CENTER (t=0.5) is the bright stop, so the one point that should have been
+the fan's brightest (its apex, sitting right where the two edges' own bright centerlines meet) came
+out dark instead -- reads as a dark wedge sitting on the joint, distinct from (11)'s gap bug but
+easy to mistake for a leftover instance of it.
+
+Fix: the apex now samples each edge's gradient at its true centerline offset (`t=0.5`, via the same
+`_edge_extreme_color` helper, just no longer restricted to the boundary's `0.0`/`1.0`), lerped
+between `e1`/`e2` same as the boundary already was. `_append_joint_side_fan` takes the apex's color
+as an explicit separate param instead of deriving it from `color_a`/`color_b`.
+`test_joint_bridge_batch_gradient_uses_rail_extreme_colors` (2026-08-15 (11)) renamed to
+`..._apex_uses_centerline_not_rail_extreme` and rebuilt around a 3-stop dark/bright/dark gradient
+(the real reported shape) with explicit BEVEL joins for a deterministic vertex count, asserting the
+apex is the bright stop while every boundary point stays the dark one.
+
+Parse clean · 1359/1359 tests pass · EXE rebuilt.
+
+---
+
 ## 2026-08-15 (11) — Add: real join geometry for standalone-line chain joints
 
 Follow-up to (10) below, same day. Reported with a screenshot: a GRADIENT multi-segment line still

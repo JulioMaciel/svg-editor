@@ -1526,10 +1526,15 @@ func test_joint_bridge_batch_fills_bent_flat_joint_for_every_join_style() -> voi
 			assert_eq(col, Color.BLACK)
 
 
-## A gradient's cross-track extremes (t=0/t=1) show up at the bridge's own right/left rail corners,
-## same as they would on either edge's own body rail at that exact spot -- no "ball"-causing
-## mid-gradient sample anywhere in the bridge.
-func test_joint_bridge_batch_gradient_uses_rail_extreme_colors() -> void:
+## A gradient's cross-track extremes (t=0/t=1) show up at the bridge's own rail-corner boundary
+## points, same as they would on either edge's own body rail at that exact spot. The apex of each
+## fan sits AT the shared vertex, i.e. ON the centerline (t=0.5) -- NOT at either rail's extreme.
+## Regression test for a real bug: on a rim-dark/core-bright "glow" gradient (dark at both t=0 and
+## t=1, bright at t=0.5 -- exactly the reported asset's stops), coloring the apex with the boundary's
+## extreme color painted a dark wedge right over the bridge's own brightest point, at the very joint
+## the whole feature exists to fix (reported with a screenshot: the gap was closed, but a dark notch
+## remained sitting on top of what should have been the brightest spot).
+func test_joint_bridge_batch_gradient_apex_uses_centerline_not_rail_extreme() -> void:
 	var c := CanvasView.new()
 	_mount(c)
 	c.set_base_cell_px(24.0)
@@ -1541,15 +1546,22 @@ func test_joint_bridge_batch_gradient_uses_rail_extreme_colors() -> void:
 	var v3 := doc.vertices.add(Vector2i(0, -4))
 	var e1 := doc.edges.add(v1, v2, layer, Color.BLACK, 1)
 	var e2 := doc.edges.add(v2, v3, layer, Color.BLACK, 1)
+	doc.edges.get_edge(e1).join = StrokeRibbon.Join.BEVEL
+	doc.edges.get_edge(e2).join = StrokeRibbon.Join.BEVEL
 	var eg := EdgeGradient.new()
-	eg.stops = [FaceGradient.Stop.new(0.0, Color.BLACK), FaceGradient.Stop.new(1.0, Color.WHITE)]
+	eg.stops = [FaceGradient.Stop.new(0.0, Color.BLACK), FaceGradient.Stop.new(0.5, Color.WHITE),
+		FaceGradient.Stop.new(1.0, Color.BLACK)]
 	doc.edges.set_gradient(e1, eg)
 	doc.edges.set_gradient(e2, eg)
 	var batch := c.view_joint_bridge_batch(e1, e2, v2)
 	var colors: PackedColorArray = batch["colors"]
-	assert_true(colors.size() > 0)
-	assert_eq(colors[0], Color.BLACK)  # right rail corner: t=0
-	assert_eq(colors[colors.size() - 1], Color.WHITE)  # left rail corner: t=1
+	# BEVEL: each side's fan is [center, from_pt, bevel_pt, bevel_pt, to_pt] -- 5 verts.
+	assert_size(colors, 10)
+	assert_eq(colors[0], Color.WHITE)  # side 1 apex: on the centerline (t=0.5)
+	assert_eq(colors[1], Color.BLACK)  # side 1's first rail-corner boundary point (t=0)
+	assert_eq(colors[4], Color.BLACK)  # side 1's last rail-corner boundary point (t=0)
+	assert_eq(colors[5], Color.WHITE)  # side 2 apex: on the centerline (t=0.5)
+	assert_eq(colors[9], Color.BLACK)  # side 2's last rail-corner boundary point (t=1)
 
 
 ## A dashed partner isn't bridge-eligible (see `_joint_cap_overrides`'s own test) -- the batch is

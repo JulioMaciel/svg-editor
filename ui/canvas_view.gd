@@ -2322,14 +2322,23 @@ func _build_joint_bridge_batch(e1: EdgeData, e2: EdgeData, vid: int, layer_opaci
 	var half2 := maxf(1.0, e2.width * _base_cell_px * _zoom) * 0.5
 	var half_avg := (half1 + half2) * 0.5
 	var join := e1.join
+	# The fan's own apex sits AT the shared vertex -- i.e. exactly ON the centerline (cross-track
+	# offset 0), not at either rail's extreme -- so it needs the gradient's own t=0.5 sample, same
+	# as any other centerline point (`_cross_track_t`'s own 0-offset case). Coloring it with the
+	# boundary's extreme color instead was a real bug: on a rim-dark/core-bright gradient (dark at
+	# t=0/1, bright at t=0.5, e.g. a glow-style stroke), it painted a dark wedge right over what
+	# should have been the bridge's own brightest point, at the very joint the whole feature exists
+	# to fix -- reported with a screenshot showing exactly that dark notch surviving after the gap
+	# itself was already closed.
+	var center_color := _edge_extreme_color(e1, 0.5, layer_opacity).lerp(_edge_extreme_color(e2, 0.5, layer_opacity), 0.5)
 	var verts := PackedVector2Array()
 	var colors := PackedColorArray()
 	var indices := PackedInt32Array()
-	_append_joint_side_fan(verts, colors, indices, v_screen,
+	_append_joint_side_fan(verts, colors, indices, v_screen, center_color,
 		v_screen + normal_prev * (-half1), v_screen + normal_next * (-half2),
 		StrokeRibbon.join_bridge(v_screen, normal_prev, normal_next, -half_avg, join),
 		_edge_extreme_color(e1, 0.0, layer_opacity), _edge_extreme_color(e2, 0.0, layer_opacity))
-	_append_joint_side_fan(verts, colors, indices, v_screen,
+	_append_joint_side_fan(verts, colors, indices, v_screen, center_color,
 		v_screen + normal_prev * half1, v_screen + normal_next * half2,
 		StrokeRibbon.join_bridge(v_screen, normal_prev, normal_next, half_avg, join),
 		_edge_extreme_color(e1, 1.0, layer_opacity), _edge_extreme_color(e2, 1.0, layer_opacity))
@@ -2339,19 +2348,21 @@ func _build_joint_bridge_batch(e1: EdgeData, e2: EdgeData, vid: int, layer_opaci
 
 
 ## Fan-triangulates one side's gap (`from_pt` -> `mid`'s own points -> `to_pt`, all at constant
-## radius from `center`) into the shared batch -- same shape as `_append_gradient_cap`'s fan, just
-## linearly blended `color_a` (edge1's own rail-extreme color) -> `color_b` (edge2's) along the
-## boundary instead of that function's cross-track sampling (there's no width to cross-track here,
-## every point on one side is already at the SAME cross-track extreme).
+## radius from `center`) into the shared batch -- same shape as `_append_gradient_cap`'s fan.
+## `center`'s own color is the gradient's true CENTERLINE sample (see the caller's own comment on
+## `center_color` for why); the boundary is linearly blended `color_a` (edge1's own rail-extreme
+## color) -> `color_b` (edge2's) instead of `_append_gradient_cap`'s cross-track sampling (there's
+## no width to cross-track along the boundary itself -- every point on it is already at the SAME
+## cross-track extreme).
 func _append_joint_side_fan(verts: PackedVector2Array, colors: PackedColorArray, indices: PackedInt32Array,
-		center: Vector2, from_pt: Vector2, to_pt: Vector2, mid: PackedVector2Array,
+		center: Vector2, center_color: Color, from_pt: Vector2, to_pt: Vector2, mid: PackedVector2Array,
 		color_a: Color, color_b: Color) -> void:
 	var boundary := PackedVector2Array([from_pt])
 	boundary.append_array(mid)
 	boundary.append(to_pt)
 	var base := verts.size()
 	verts.append(center)
-	colors.append(color_a.lerp(color_b, 0.5))
+	colors.append(center_color)
 	for i in boundary.size():
 		verts.append(boundary[i])
 		colors.append(color_a.lerp(color_b, float(i) / float(maxi(boundary.size() - 1, 1))))
