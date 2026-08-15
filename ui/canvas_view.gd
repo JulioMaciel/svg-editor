@@ -2276,7 +2276,7 @@ func _draw_joint_bridge(e1id: int, e2id: int, vid: int, layer_opacity: float) ->
 	var e2 := _doc.edges.get_edge(e2id)
 	if e1 == null or e2 == null:
 		return
-	var batch := _build_joint_bridge_batch(e1, e2, vid, layer_opacity)
+	var batch := _build_joint_bridge_batch(e1, e2, e1id, e2id, vid, layer_opacity)
 	var indices: PackedInt32Array = batch["indices"]
 	if indices.is_empty():
 		return
@@ -2291,7 +2291,7 @@ func view_joint_bridge_batch(e1id: int, e2id: int, vid: int, layer_opacity: floa
 	var e2 := _doc.edges.get_edge(e2id)
 	if e1 == null or e2 == null:
 		return {"verts": PackedVector2Array(), "colors": PackedColorArray(), "indices": PackedInt32Array()}
-	return _build_joint_bridge_batch(e1, e2, vid, layer_opacity)
+	return _build_joint_bridge_batch(e1, e2, e1id, e2id, vid, layer_opacity)
 
 
 ## Every point `StrokeRibbon.join_bridge` returns for a given side sits at a CONSTANT radius from
@@ -2305,14 +2305,31 @@ func view_joint_bridge_batch(e1id: int, e2id: int, vid: int, layer_opacity: floa
 ## (same shape `_append_gradient_cap` already uses for a real cap) sidesteps the generic
 ## triangulator entirely -- a fan from a known-convex center never needs one.
 ##
-## Only ONE side actually needs filling: at any real bend, exactly one side is convex (the two
+## Only ONE side actually needs GAP-filling: at any real bend, exactly one side is convex (the two
 ## edges' rails pull apart, leaving a real gap) and the other is concave (the two edges' own bodies
-## already overlap there, harmlessly). Filling both unconditionally was a real bug (reported with a
-## screenshot) -- the concave side's fan drew a spurious hard-edged triangle right on top of the
-## already-correct overlap, visibly messier than doing nothing there. Which side is convex flips
-## with the turn direction, so it's picked per joint via the signed turn (see `_joint_turn_sign`)
-## instead of always filling both.
-func _build_joint_bridge_batch(e1: EdgeData, e2: EdgeData, vid: int, layer_opacity: float) -> Dictionary:
+## already overlap there instead). Filling both with the SAME gap-fan was a real bug (reported with
+## a screenshot) -- the concave side's fan drew a spurious hard-edged triangle right on top of the
+## already-correct-looking overlap. Which side is convex flips with the turn direction, so it's
+## picked per joint via the signed turn (see `_joint_turn_sign`).
+##
+## The concave side has its own, DIFFERENT problem for a gradient: it's not a gap, it's genuinely
+## covered by BOTH edges' own bodies at once, each coloring it from its own unrelated cross-track
+## frame -- whichever one happens to draw last wins that whole overlap, but the straight line where
+## its OWN body ends (r1/r2 below) cuts across the middle of what should be one smooth gradient
+## patch, reading as a stray seam/triangle right on the joint (reported separately, with a
+## screenshot, after the gap-side fan above was already fixed). Flat color never shows this (same
+## color both edges, the seam is invisible), which is why this only matters here.
+##
+## Fix: repaint that whole overlap region with ONE edge's own pattern only, "prioritizing" it over
+## the other (arbitrarily but consistently -- lower edge id wins) rather than leaving it to whichever
+## happened to draw last. The overlap of two half-infinite strips (each edge's own BUTT-cut ribbon)
+## is always a parallelogram: the shared vertex, each edge's own concave-side rail corner, and a 4th
+## corner where their two rail LINES cross (`r1 + r2 - vid`, plain vector-parallelogram completion --
+## always correct since the two strips' bounding lines are exactly `r1`'s and `r2`'s own rail lines
+## by construction). Reuses `_append_joint_side_fan` again (apex = winner's own centerline color,
+## boundary = winner's own extreme color, uniform -- no blending with the loser at all, unlike the
+## gap fan's cross-edge blend, since this patch is deliberately ALL winner).
+func _build_joint_bridge_batch(e1: EdgeData, e2: EdgeData, e1id: int, e2id: int, vid: int, layer_opacity: float) -> Dictionary:
 	var empty := {"verts": PackedVector2Array(), "colors": PackedColorArray(), "indices": PackedInt32Array()}
 	if not _joint_bridge_eligible(e1, e2):
 		return empty
@@ -2345,18 +2362,35 @@ func _build_joint_bridge_batch(e1: EdgeData, e2: EdgeData, vid: int, layer_opaci
 	var verts := PackedVector2Array()
 	var colors := PackedColorArray()
 	var indices := PackedInt32Array()
-	if turn > 0.0:
-		# Convex side: the "right" (-half) offset -- see `_joint_turn_sign`'s own doc comment.
+	var gap_right := turn > 0.0
+	if gap_right:
+		# Convex/gap side: the "right" (-half) offset -- see `_joint_turn_sign`'s own doc comment.
 		_append_joint_side_fan(verts, colors, indices, v_screen, center_color,
 			v_screen + normal_prev * (-half1), v_screen + normal_next * (-half2),
 			StrokeRibbon.join_bridge(v_screen, normal_prev, normal_next, -half_avg, join),
 			_edge_extreme_color(e1, 0.0, layer_opacity), _edge_extreme_color(e2, 0.0, layer_opacity))
 	else:
-		# Convex side: the "left" (+half) offset.
+		# Convex/gap side: the "left" (+half) offset.
 		_append_joint_side_fan(verts, colors, indices, v_screen, center_color,
 			v_screen + normal_prev * half1, v_screen + normal_next * half2,
 			StrokeRibbon.join_bridge(v_screen, normal_prev, normal_next, half_avg, join),
 			_edge_extreme_color(e1, 1.0, layer_opacity), _edge_extreme_color(e2, 1.0, layer_opacity))
+	if e1.gradient != null or e2.gradient != null:
+		var winner_is_e1 := e1id < e2id
+		var winner: EdgeData = e1 if winner_is_e1 else e2
+		var concave_t := 0.0 if not gap_right else 1.0  # the OTHER offset side from the gap fan above
+		var winner_normal := normal_prev if winner_is_e1 else normal_next
+		var winner_half := half1 if winner_is_e1 else half2
+		var loser_normal := normal_next if winner_is_e1 else normal_prev
+		var loser_half := half2 if winner_is_e1 else half1
+		var concave_sign := -1.0 if concave_t < 0.5 else 1.0
+		var r_winner := v_screen + winner_normal * (concave_sign * winner_half)
+		var r_loser := v_screen + loser_normal * (concave_sign * loser_half)
+		var corner4 := r_winner + r_loser - v_screen
+		var winner_center := _edge_extreme_color(winner, 0.5, layer_opacity)
+		var winner_extreme := _edge_extreme_color(winner, concave_t, layer_opacity)
+		_append_joint_side_fan(verts, colors, indices, v_screen, winner_center,
+			r_loser, r_winner, PackedVector2Array([corner4]), winner_extreme, winner_extreme)
 	if indices.is_empty():
 		return empty
 	return {"verts": verts, "colors": colors, "indices": indices}
