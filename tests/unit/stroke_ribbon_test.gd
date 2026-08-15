@@ -193,3 +193,29 @@ func test_straight_two_point_base_ignores_join() -> void:
 	var miter_poly := StrokeRibbon.build_polygon(base, 4.0, StrokeRibbon.Cap.BUTT, StrokeRibbon.Join.MITER)
 	var round_poly := StrokeRibbon.build_polygon(base, 4.0, StrokeRibbon.Cap.BUTT, StrokeRibbon.Join.ROUND)
 	assert_eq(miter_poly.size(), round_poly.size())  # no interior bend to join either way
+
+
+## --- join_bridge -- public entry point onto the same bend math, for CanvasView to bridge two
+## INDEPENDENT edges at a shared vertex (2026-08-15). Same underlying `_bend_points`, so the per-join
+## shapes mirror the interior-bend tests above.
+
+func test_join_bridge_bevel_returns_the_two_rail_corner_points() -> void:
+	var p := Vector2(5, 5)
+	var pts := StrokeRibbon.join_bridge(p, Vector2(0, 1), Vector2(1, 0), 4.0, StrokeRibbon.Join.BEVEL)
+	assert_size(pts, 2)
+	assert_eq(pts[0], p + Vector2(0, 1) * 4.0)
+	assert_eq(pts[1], p + Vector2(1, 0) * 4.0)
+
+
+func test_join_bridge_miter_within_limit_returns_one_tip_point() -> void:
+	var p := Vector2(5, 5)
+	var pts := StrokeRibbon.join_bridge(p, Vector2(0, 1), Vector2(1, 0), 4.0, StrokeRibbon.Join.MITER)
+	assert_size(pts, 1)
+
+
+func test_join_bridge_round_points_stay_equidistant_from_the_shared_vertex() -> void:
+	var p := Vector2(5, 5)
+	var pts := StrokeRibbon.join_bridge(p, Vector2(0, 1), Vector2(1, 0), 4.0, StrokeRibbon.Join.ROUND)
+	assert_true(pts.size() > 0)
+	for pt in pts:
+		assert_true(is_equal_approx(pt.distance_to(p), 4.0))

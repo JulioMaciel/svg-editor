@@ -1267,6 +1267,7 @@ func _draw_faces_and_edges() -> void:
 				var e := _doc.edges.get_edge(eid)
 				if e != null:
 					_draw_one_edge(e, eid, layer_opacity)
+			_draw_standalone_line_joints(layer_id, layer_opacity)
 
 
 ## The face's gradient pattern (if `f.gradient` is set); else, if `f.pattern_recipe` is linked, the
@@ -2165,42 +2166,228 @@ func _draw_ribbon_edge(e: EdgeData, eid: int, a: Vector2, b: Vector2, color: Col
 
 
 ## `e`'s own (start, end) cap, downgraded to BUTT at whichever end sits on a vertex that exactly one
-## OTHER standalone edge on the same layer also touches -- a genuine mid-chain joint (e.g. two lines
-## just welded by "Merge Lines", or any ordinary multi-segment line's interior click points), not a
-## real free end. Two independent EdgeData records meeting at a shared vertex are still never fused
-## into one ribbon (see StrokeRibbon's own header comment) -- each just stops drawing its OWN cap fan
-## there. For a FLAT color, two overlapping round-cap fans at a joint is an invisible no-op -- which
-## is exactly what makes a multi-segment line's corner read as round in the first place, matching a
-## face boundary's own corners (never downgraded, see below) -- so this only downgrades when `e`
-## itself is gradient-colored: a per-vertex-colored gradient cap (see `_append_gradient_cap`'s own
-## doc comment) reads as a solid highlighted "ball" sitting on the joint instead of a continuous
-## band, which flat color never suffers from. Scoping this to gradient-only was a real regression fix
-## 2026-08-15 -- the first cut downgraded EVERY standalone joint unconditionally, which fixed the
-## gradient ball but silently flattened every plain line's corners too, ignoring the shape's own
-## Cap/Join setting (reported: "Join setting doesn't work for lines, only shapes"). A branch point
-## (3+ standalone edges sharing a vertex) is left alone regardless -- which single "continuation"
-## direction to flush against is ambiguous there, and BUTT on every arm would leave visible gaps
-## between them, the same reason a real join (not a cap) exists.
+## OTHER standalone, joint-bridge-ELIGIBLE edge on the same layer also touches -- a genuine mid-chain
+## joint (e.g. two lines just welded by "Merge Lines", or any ordinary multi-segment line's interior
+## click points), not a real free end. Two independent EdgeData records meeting at a shared vertex
+## are still never fused into one ribbon (see StrokeRibbon's own header comment) -- each just stops
+## drawing its OWN cap fan there, and `_draw_standalone_line_joints` fills the resulting gap with
+## real join geometry instead (`StrokeRibbon.join_bridge`, honoring `e.join` for real -- see that
+## function's own doc comment for why a plain cap fan can't do this job: for a flat color the
+## overlap is an invisible no-op, but a per-vertex-colored gradient cap (see `_append_gradient_cap`'s
+## own doc comment) reads as a solid highlighted "ball", and downgrading to BUTT with nothing to
+## replace it left a wedge-shaped GAP on any bent joint instead (two real, sequential regressions
+## chased on 2026-08-15 before landing here). Only downgraded when `_joint_bridge_eligible` agrees --
+## a dashed/multi-line/hidden/no-real-outline partner has no bridge drawn for it, so downgrading
+## would just leave a gap with nothing filling it; that end keeps its own authored cap instead,
+## same as a genuine free end. A branch point (3+ standalone edges sharing a vertex) is left alone
+## regardless -- which single "continuation" direction to flush/bridge against is ambiguous there.
 func _joint_cap_overrides(e: EdgeData, eid: int) -> Array[int]:
 	var start_cap: int = e.cap
 	var end_cap: int = e.cap
-	if e.gradient != null and TopologyOps.is_standalone_edge(_doc, eid):
-		if _standalone_joint_degree(e.a, e.layer) == 2:
-			start_cap = StrokeRibbon.Cap.BUTT
-		if _standalone_joint_degree(e.b, e.layer) == 2:
-			end_cap = StrokeRibbon.Cap.BUTT
+	if TopologyOps.is_standalone_edge(_doc, eid):
+		var partner_a := _joint_partner(e.a, e.layer, eid)
+		if partner_a != -1:
+			var pe_a := _doc.edges.get_edge(partner_a)
+			if pe_a != null and _joint_bridge_eligible(e, pe_a):
+				start_cap = StrokeRibbon.Cap.BUTT
+		var partner_b := _joint_partner(e.b, e.layer, eid)
+		if partner_b != -1:
+			var pe_b := _doc.edges.get_edge(partner_b)
+			if pe_b != null and _joint_bridge_eligible(e, pe_b):
+				end_cap = StrokeRibbon.Cap.BUTT
 	var out: Array[int] = [start_cap, end_cap]
+	return out
+
+
+## Every standalone edge on `layer` touching `vid` -- see `_joint_cap_overrides`/
+## `_draw_standalone_line_joints`.
+func _standalone_edges_at(vid: int, layer: int) -> Array[int]:
+	var out: Array[int] = []
+	for eid in _doc.edges.using_vertex(vid):
+		var e := _doc.edges.get_edge(eid)
+		if e != null and e.layer == layer and TopologyOps.is_standalone_edge(_doc, eid):
+			out.append(eid)
 	return out
 
 
 ## How many standalone edges on `layer` touch `vid` -- see `_joint_cap_overrides`.
 func _standalone_joint_degree(vid: int, layer: int) -> int:
-	var n := 0
-	for eid in _doc.edges.using_vertex(vid):
+	return _standalone_edges_at(vid, layer).size()
+
+
+## The OTHER standalone edge id sharing `vid` with `exclude_eid` on `layer`, or -1 unless the joint
+## degree is exactly 2 (a genuine unambiguous mid-chain joint -- see `_joint_cap_overrides`'s branch-
+## point note).
+func _joint_partner(vid: int, layer: int, exclude_eid: int) -> int:
+	var touching := _standalone_edges_at(vid, layer)
+	if touching.size() != 2:
+		return -1
+	for eid in touching:
+		if eid != exclude_eid:
+			return eid
+	return -1
+
+
+## Whether `_draw_standalone_line_joints` will actually bridge a joint between `e1`/`e2` -- shared by
+## `_joint_cap_overrides` (deciding whether it's safe to flush a cap to BUTT: only safe if something
+## else is going to fill the resulting gap) and `_draw_joint_bridge` itself. Dashed/multi-line edges
+## are excluded -- a solid bridge fill would wrongly paint over a dash gap that's supposed to land
+## right at the joint, and multi-line's several parallel offset copies have no single rail pair for
+## the bridge math to connect. A hidden/outline-hidden/no-real-outline edge has nothing to bridge.
+func _joint_bridge_eligible(e1: EdgeData, e2: EdgeData) -> bool:
+	if e1.hidden or e1.outline_hidden or e2.hidden or e2.outline_hidden:
+		return false
+	if e1.is_dashed() or e2.is_dashed() or e1.is_multi_line() or e2.is_multi_line():
+		return false
+	return _edge_has_real_outline(e1) and _edge_has_real_outline(e2)
+
+
+## Fills every genuine mid-chain joint on `layer` (see `_joint_cap_overrides`) with real join
+## geometry, once each edges' own BUTT-flushed cap has left the gap between them for this to fill --
+## called once per layer, right after that layer's own standalone lines are drawn, so the fill sits
+## on top of both adjoining edges' bodies (same per-layer paint-order precedent `_draw_faces_and_edges`
+## already established).
+func _draw_standalone_line_joints(layer_id: int, layer_opacity: float) -> void:
+	var seen: Dictionary[int, bool] = {}
+	for eid in _doc.edges.ids_in_layer(layer_id):
 		var e := _doc.edges.get_edge(eid)
-		if e != null and e.layer == layer and TopologyOps.is_standalone_edge(_doc, eid):
-			n += 1
-	return n
+		if e == null or not TopologyOps.is_standalone_edge(_doc, eid):
+			continue
+		for vid in [e.a, e.b]:
+			if seen.has(vid):
+				continue
+			seen[vid] = true
+			var partner := _joint_partner(vid, layer_id, eid)
+			if partner == -1:
+				continue
+			_draw_joint_bridge(eid, partner, vid, layer_opacity)
+
+
+## Bridges the gap between two independent standalone edges' own rail corners at their shared vertex
+## `vid`, using `StrokeRibbon.join_bridge` (real bevel/round/miter join geometry, honoring `e1.join`)
+## instead of either edge's own cap fan -- see `_joint_cap_overrides`'s doc comment for why neither a
+## cap fan nor a bare BUTT flush can do this job correctly. Colored per side from each edge's own
+## resolved color at that rail (a gradient edge's cross-track color at its extreme t=0/t=1, matching
+## exactly what its own right/left rail already renders there -- see `_edge_extreme_color`), lerped
+## across the bridge from `e1`'s color to `e2`'s so two differently-styled lines welded together
+## still blend instead of hard-cutting.
+func _draw_joint_bridge(e1id: int, e2id: int, vid: int, layer_opacity: float) -> void:
+	var e1 := _doc.edges.get_edge(e1id)
+	var e2 := _doc.edges.get_edge(e2id)
+	if e1 == null or e2 == null:
+		return
+	var batch := _build_joint_bridge_batch(e1, e2, vid, layer_opacity)
+	var indices: PackedInt32Array = batch["indices"]
+	if indices.is_empty():
+		return
+	RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), indices, batch["verts"], batch["colors"])
+
+
+## Test seam: exposes the assembled {"verts","colors","indices"} triangle batch `_draw_joint_bridge`
+## submits, without needing a live canvas_item to draw into (same idiom as
+## `view_gradient_ribbon_batch`).
+func view_joint_bridge_batch(e1id: int, e2id: int, vid: int, layer_opacity: float = 1.0) -> Dictionary:
+	var e1 := _doc.edges.get_edge(e1id)
+	var e2 := _doc.edges.get_edge(e2id)
+	if e1 == null or e2 == null:
+		return {"verts": PackedVector2Array(), "colors": PackedColorArray(), "indices": PackedInt32Array()}
+	return _build_joint_bridge_batch(e1, e2, vid, layer_opacity)
+
+
+## Every point `StrokeRibbon.join_bridge` returns for a given side sits at a CONSTANT radius from
+## the shared vertex `vid` (it rotates a fixed-length vector around it, same as `_bend_points`
+## always has) -- so each side's own gap is a genuine circular sector centered on `vid`, not a shape
+## that also needs closing across to the OTHER side's rail. An earlier version tried to assemble
+## both sides into one connected loop (right rail -> left rail directly), which produced a
+## self-intersecting bowtie through the vertex and made `Geometry2D.triangulate_polygon` silently
+## return empty (real bug, caught by `test_joint_bridge_batch_fills_bent_flat_joint_for_every_join_
+## style` failing on every join style). Building each side as its own independent `vid`-anchored fan
+## (same shape `_append_gradient_cap` already uses for a real cap) sidesteps the generic
+## triangulator entirely -- a fan from a known-convex center never needs one.
+func _build_joint_bridge_batch(e1: EdgeData, e2: EdgeData, vid: int, layer_opacity: float) -> Dictionary:
+	var empty := {"verts": PackedVector2Array(), "colors": PackedColorArray(), "indices": PackedInt32Array()}
+	if not _joint_bridge_eligible(e1, e2):
+		return empty
+	var dir1 := _standalone_tangent_away_from_vertex(e1, vid)
+	var dir2 := _standalone_tangent_away_from_vertex(e2, vid)
+	if dir1 == Vector2.ZERO or dir2 == Vector2.ZERO:
+		return empty
+	var v_screen := _world_screen(Vector2(_doc.vertices.get_pos(vid)))
+	# Same convention as StrokeRibbon._rail's own interior-bend call: `normal_prev` from the segment
+	# ARRIVING at the joint (so the incoming direction is `-dir1`, "away from vid" negated), `normal_next`
+	# from the segment LEAVING it (`dir2`, already "away from vid").
+	var normal_prev := Vector2(dir1.y, -dir1.x).normalized()
+	var normal_next := Vector2(-dir2.y, dir2.x).normalized()
+	var half1 := maxf(1.0, e1.width * _base_cell_px * _zoom) * 0.5
+	var half2 := maxf(1.0, e2.width * _base_cell_px * _zoom) * 0.5
+	var half_avg := (half1 + half2) * 0.5
+	var join := e1.join
+	var verts := PackedVector2Array()
+	var colors := PackedColorArray()
+	var indices := PackedInt32Array()
+	_append_joint_side_fan(verts, colors, indices, v_screen,
+		v_screen + normal_prev * (-half1), v_screen + normal_next * (-half2),
+		StrokeRibbon.join_bridge(v_screen, normal_prev, normal_next, -half_avg, join),
+		_edge_extreme_color(e1, 0.0, layer_opacity), _edge_extreme_color(e2, 0.0, layer_opacity))
+	_append_joint_side_fan(verts, colors, indices, v_screen,
+		v_screen + normal_prev * half1, v_screen + normal_next * half2,
+		StrokeRibbon.join_bridge(v_screen, normal_prev, normal_next, half_avg, join),
+		_edge_extreme_color(e1, 1.0, layer_opacity), _edge_extreme_color(e2, 1.0, layer_opacity))
+	if indices.is_empty():
+		return empty
+	return {"verts": verts, "colors": colors, "indices": indices}
+
+
+## Fan-triangulates one side's gap (`from_pt` -> `mid`'s own points -> `to_pt`, all at constant
+## radius from `center`) into the shared batch -- same shape as `_append_gradient_cap`'s fan, just
+## linearly blended `color_a` (edge1's own rail-extreme color) -> `color_b` (edge2's) along the
+## boundary instead of that function's cross-track sampling (there's no width to cross-track here,
+## every point on one side is already at the SAME cross-track extreme).
+func _append_joint_side_fan(verts: PackedVector2Array, colors: PackedColorArray, indices: PackedInt32Array,
+		center: Vector2, from_pt: Vector2, to_pt: Vector2, mid: PackedVector2Array,
+		color_a: Color, color_b: Color) -> void:
+	var boundary := PackedVector2Array([from_pt])
+	boundary.append_array(mid)
+	boundary.append(to_pt)
+	var base := verts.size()
+	verts.append(center)
+	colors.append(color_a.lerp(color_b, 0.5))
+	for i in boundary.size():
+		verts.append(boundary[i])
+		colors.append(color_a.lerp(color_b, float(i) / float(maxi(boundary.size() - 1, 1))))
+	for i in boundary.size() - 1:
+		indices.append(base)
+		indices.append(base + 1 + i)
+		indices.append(base + 2 + i)
+
+
+## Unit tangent of `e`'s own sampled path, pointing AWAY from `vid` into the edge's body (i.e. the
+## direction you'd walk leaving the shared joint) -- `Vector2.ZERO` if `e` doesn't actually touch
+## `vid` or is degenerate. World-space is fine directly as a direction (pan/zoom is a uniform
+## similarity transform, so an angle computed in world space matches screen space exactly); only
+## magnitudes (rail offsets) need the screen-space conversion, done separately by the caller.
+func _standalone_tangent_away_from_vertex(e: EdgeData, vid: int) -> Vector2:
+	if vid != e.a and vid != e.b:
+		return Vector2.ZERO
+	var pa := Vector2(_doc.vertices.get_pos(e.a))
+	var pb := Vector2(_doc.vertices.get_pos(e.b))
+	var pts := _edge_world_points(e, _world_screen(pa).distance_to(_world_screen(pb)))
+	if pts.size() < 2:
+		return Vector2.ZERO
+	var d := (pts[1] - pts[0]) if vid == e.a else (pts[pts.size() - 2] - pts[pts.size() - 1])
+	return d.normalized() if d.length_squared() > 0.0000001 else Vector2.ZERO
+
+
+## `e`'s own resolved color at cross-track `t` (0.0 = its right rail's extreme, 1.0 = its left
+## rail's, same convention `_cross_track_t` uses) -- a gradient edge samples its stops directly
+## (matching exactly what its own right/left rail already renders at that extreme, since a rail
+## point's cross-track offset is always exactly `+-width/2`, i.e. t=0 or t=1); a flat edge has no
+## cross-track variation at all, so both extremes are just its own resolved stroke color.
+func _edge_extreme_color(e: EdgeData, t: float, layer_opacity: float) -> Color:
+	if e.gradient != null:
+		var c := e.gradient.to_gradient().sample(t)
+		return Color(c.r, c.g, c.b, c.a * layer_opacity)
+	return Color(e.stroke.r, e.stroke.g, e.stroke.b, e.stroke.a * layer_opacity)
 
 
 ## Draws one gradient-colored ribbon `strip` (see StrokeRibbon.build_strip) as a run of small LOCAL

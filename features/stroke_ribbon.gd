@@ -14,7 +14,10 @@ extends RefCounted
 ## Join geometry is only ever meaningful at an interior point of ONE edge's own base polyline
 ## (a curved or sketchy edge) — two separate EdgeData records meeting at a shared vertex are never
 ## fused into one ribbon, so a plain straight 2-point edge produces no join geometry at all
-## regardless of the requested `join` (nothing to join).
+## regardless of the requested `join` (nothing to join). `join_bridge()` (below) is the one
+## exception: CanvasView calls it to bridge the gap between two INDEPENDENT standalone edges'
+## own rail corners at a shared vertex — same bend math, applied across edges instead of within
+## one edge's base array. See CanvasView._draw_joint_bridge.
 
 enum Cap { BUTT, ROUND, SQUARE }
 enum Join { MITER, ROUND, BEVEL }
@@ -200,6 +203,22 @@ static func _cap_extra(center: Vector2, from_pt: Vector2, to_pt: Vector2, tangen
 ## absurdly thick one doesn't runaway the triangle count.
 static func _cap_steps(half: float) -> int:
 	return clampi(ceili(half), _CAP_STEPS_MIN, _CAP_STEPS_MAX)
+
+
+## Public entry point onto `_bend_points` for a caller bridging two INDEPENDENT edges meeting at a
+## shared vertex (not a bend within one edge's own `base` polyline) — see CanvasView
+## ._draw_joint_bridge, the one caller. `p` is the shared vertex, `normal_prev`/`normal_next` the
+## two edges' own rail normals at that vertex (same convention `_rail`'s interior-bend call uses:
+## `normal_prev` from the segment arriving at `p`, `normal_next` from the segment leaving it),
+## `signed_offset` the rail's offset distance (negative/positive = right/left side, same sign
+## convention `build_strip`'s `right`/`left` rails use). Returns only the INTERIOR bridge points
+## (excludes the two rail corner points themselves, same as `_bend_points` already does for an
+## interior bend) — the caller appends its own two edges' actual rail corners at each end.
+static func join_bridge(p: Vector2, normal_prev: Vector2, normal_next: Vector2, signed_offset: float, join: int) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for pt in _bend_points(p, normal_prev, normal_next, signed_offset, join):
+		out.append(pt)
+	return out
 
 
 static func _seg_normal(a: Vector2, b: Vector2) -> Vector2:

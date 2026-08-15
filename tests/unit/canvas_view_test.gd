@@ -1371,11 +1371,14 @@ func test_edge_needs_ribbon_true_when_gradient_even_with_default_flat_style() ->
 
 
 ## --- _joint_cap_overrides -- flush an interior chain joint's cap instead of drawing a free-end cap
-## fan there (2026-08-15). Two independent EdgeData records meeting at a shared vertex still never
-## fuse into one ribbon, but each should stop drawing its OWN round-cap fan at a joint that isn't a
-## real free end -- overlapping fans are an invisible no-op for a flat color, but a gradient's
-## per-vertex-colored fan reads as a solid "ball" sitting on the joint. Regression test for the
-## "Merge Lines" bug: welding two lines left a visible bump at the new shared vertex.
+## fan there (2026-08-15), so `_draw_standalone_line_joints`'s real join-bridge geometry (below) has
+## a clean gap to fill instead of double-drawing. Two independent EdgeData records meeting at a
+## shared vertex still never fuse into one ribbon, but each should stop drawing its OWN cap fan at a
+## joint that isn't a real free end -- a plain cap fan can't do this job on its own (overlapping fans
+## are an invisible no-op for a flat color, but a gradient's per-vertex-colored fan reads as a solid
+## "ball"; BUTT alone just leaves a wedge-shaped gap on any bent joint instead). Both bugs, and this
+## fix, are documented in DEVLOG 2026-08-15. Regression test for the original "Merge Lines" bug:
+## welding two lines left a visible bump at the new shared vertex.
 
 ## A lone edge's own ends are real free ends -- no neighbor to flush against, cap stays as authored.
 func test_joint_cap_overrides_lone_edge_keeps_its_own_cap() -> void:
@@ -1391,12 +1394,10 @@ func test_joint_cap_overrides_lone_edge_keeps_its_own_cap() -> void:
 	assert_eq(caps[1], StrokeRibbon.Cap.ROUND)
 
 
-## Two PLAIN (flat-color) standalone lines sharing a vertex keep their own authored cap at the
-## joint too -- overlapping round-cap fans are an invisible no-op for a flat color, and that overlap
-## is exactly what makes the corner read as round, same as a face boundary's own corners. Only a
-## GRADIENT edge needs the BUTT flush (see next test) -- flushing flat edges too was a real
-## regression (reported: "Join setting doesn't work for lines, only shapes").
-func test_joint_cap_overrides_flat_edges_keep_their_own_cap_at_joint() -> void:
+## Two PLAIN (flat-color) standalone lines sharing a vertex: the shared end on EACH edge flushes to
+## BUTT (the join-bridge fill below covers the resulting gap), but each edge's OTHER, still-free end
+## keeps its own authored cap.
+func test_joint_cap_overrides_flushes_shared_end_of_two_flat_standalone_edges() -> void:
 	var c := CanvasView.new()
 	_mount(c)
 	var doc := AssetDocument.new()
@@ -1409,15 +1410,13 @@ func test_joint_cap_overrides_flat_edges_keep_their_own_cap_at_joint() -> void:
 	var e2 := doc.edges.add(v2, v3, layer, Color.BLACK, 1)
 	var caps1 := c.view_joint_cap_overrides(e1)
 	assert_eq(caps1[0], StrokeRibbon.Cap.ROUND)  # v1: still a free end
-	assert_eq(caps1[1], StrokeRibbon.Cap.ROUND)  # v2: shared joint, flat -- no flush needed
+	assert_eq(caps1[1], StrokeRibbon.Cap.BUTT)  # v2: shared joint, bridged
 	var caps2 := c.view_joint_cap_overrides(e2)
-	assert_eq(caps2[0], StrokeRibbon.Cap.ROUND)  # v2: shared joint, flat -- no flush needed
+	assert_eq(caps2[0], StrokeRibbon.Cap.BUTT)  # v2: shared joint, bridged
 	assert_eq(caps2[1], StrokeRibbon.Cap.ROUND)  # v3: still a free end
 
 
-## Two GRADIENT standalone lines sharing a vertex (e.g. after "Merge Lines"): the shared end on EACH
-## edge flushes to BUTT to avoid the solid "ball" artifact, but each edge's OTHER, still-free end
-## keeps its own authored cap.
+## Same for GRADIENT edges -- eligibility doesn't special-case gradient vs. flat, both get bridged.
 func test_joint_cap_overrides_flushes_shared_end_of_two_gradient_standalone_edges() -> void:
 	var c := CanvasView.new()
 	_mount(c)
@@ -1439,6 +1438,25 @@ func test_joint_cap_overrides_flushes_shared_end_of_two_gradient_standalone_edge
 	var caps2 := c.view_joint_cap_overrides(e2)
 	assert_eq(caps2[0], StrokeRibbon.Cap.BUTT)  # v2: shared joint
 	assert_eq(caps2[1], StrokeRibbon.Cap.ROUND)  # v3: still a free end
+
+
+## A DASHED edge at a joint isn't bridge-eligible (a solid fill would wrongly cover a dash gap meant
+## to land right at the joint) -- both ends keep their own authored cap, nothing gets flushed.
+func test_joint_cap_overrides_skips_dashed_partner() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 0))
+	var v3 := doc.vertices.add(Vector2i(8, 0))
+	var e1 := doc.edges.add(v1, v2, layer, Color.BLACK, 1)
+	var e2 := doc.edges.add(v2, v3, layer, Color.BLACK, 1)
+	doc.edges.get_edge(e2).dash_length = 1.0
+	doc.edges.get_edge(e2).dash_gap = 0.5
+	var caps1 := c.view_joint_cap_overrides(e1)
+	assert_eq(caps1[1], StrokeRibbon.Cap.ROUND)  # v2: partner dashed, not bridged
 
 
 ## A branch point (3 standalone edges sharing one vertex) has no single continuation direction to
@@ -1473,6 +1491,86 @@ func test_joint_cap_overrides_leaves_face_boundary_alone() -> void:
 	var caps := c.view_joint_cap_overrides(boundary[0])
 	assert_eq(caps[0], StrokeRibbon.Cap.ROUND)
 	assert_eq(caps[1], StrokeRibbon.Cap.ROUND)
+
+
+## --- _draw_joint_bridge / view_joint_bridge_batch -- real join geometry bridging two independent
+## standalone edges at a shared vertex (2026-08-15), replacing the cap-fan approximation entirely:
+## neither an overlapping round-cap fan (fine for flat color, a "ball" for gradient) nor a bare BUTT
+## flush (a wedge gap on any bent joint) can fill this correctly on their own. Honors `e1.join`
+## (Miter/Round/Bevel) for real, finally making the Join setting mean something for standalone lines
+## too, not just face boundaries. See DEVLOG 2026-08-15.
+
+## A 90-degree bend between two flat-color edges produces a fillable bridge polygon, uniformly the
+## edges' own flat color, regardless of which join style is requested.
+func test_joint_bridge_batch_fills_bent_flat_joint_for_every_join_style() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_base_cell_px(24.0)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	var layer := doc.layers.order()[0]
+	for join in [StrokeRibbon.Join.MITER, StrokeRibbon.Join.ROUND, StrokeRibbon.Join.BEVEL]:
+		var v1 := doc.vertices.add(Vector2i(-4, 0))
+		var v2 := doc.vertices.add(Vector2i(0, 0))
+		var v3 := doc.vertices.add(Vector2i(0, -4))
+		var e1 := doc.edges.add(v1, v2, layer, Color.BLACK, 1)
+		var e2 := doc.edges.add(v2, v3, layer, Color.BLACK, 1)
+		doc.edges.get_edge(e1).join = join
+		doc.edges.get_edge(e2).join = join
+		var batch := c.view_joint_bridge_batch(e1, e2, v2)
+		var indices: PackedInt32Array = batch["indices"]
+		assert_true(indices.size() >= 3)
+		var colors: PackedColorArray = batch["colors"]
+		assert_true(colors.size() > 0)
+		for col in colors:
+			assert_eq(col, Color.BLACK)
+
+
+## A gradient's cross-track extremes (t=0/t=1) show up at the bridge's own right/left rail corners,
+## same as they would on either edge's own body rail at that exact spot -- no "ball"-causing
+## mid-gradient sample anywhere in the bridge.
+func test_joint_bridge_batch_gradient_uses_rail_extreme_colors() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_base_cell_px(24.0)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(-4, 0))
+	var v2 := doc.vertices.add(Vector2i(0, 0))
+	var v3 := doc.vertices.add(Vector2i(0, -4))
+	var e1 := doc.edges.add(v1, v2, layer, Color.BLACK, 1)
+	var e2 := doc.edges.add(v2, v3, layer, Color.BLACK, 1)
+	var eg := EdgeGradient.new()
+	eg.stops = [FaceGradient.Stop.new(0.0, Color.BLACK), FaceGradient.Stop.new(1.0, Color.WHITE)]
+	doc.edges.set_gradient(e1, eg)
+	doc.edges.set_gradient(e2, eg)
+	var batch := c.view_joint_bridge_batch(e1, e2, v2)
+	var colors: PackedColorArray = batch["colors"]
+	assert_true(colors.size() > 0)
+	assert_eq(colors[0], Color.BLACK)  # right rail corner: t=0
+	assert_eq(colors[colors.size() - 1], Color.WHITE)  # left rail corner: t=1
+
+
+## A dashed partner isn't bridge-eligible (see `_joint_cap_overrides`'s own test) -- the batch is
+## empty, nothing drawn, so the dashed edge's own real gap lands right at the joint as authored.
+func test_joint_bridge_batch_empty_for_ineligible_dashed_partner() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_base_cell_px(24.0)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(-4, 0))
+	var v2 := doc.vertices.add(Vector2i(0, 0))
+	var v3 := doc.vertices.add(Vector2i(0, -4))
+	var e1 := doc.edges.add(v1, v2, layer, Color.BLACK, 1)
+	var e2 := doc.edges.add(v2, v3, layer, Color.BLACK, 1)
+	doc.edges.get_edge(e2).dash_length = 1.0
+	doc.edges.get_edge(e2).dash_gap = 0.5
+	var batch := c.view_joint_bridge_batch(e1, e2, v2)
+	var indices: PackedInt32Array = batch["indices"]
+	assert_true(indices.is_empty())
 
 
 func test_curved_faces_off_uses_straight_corners() -> void:

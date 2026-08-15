@@ -5,6 +5,47 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-15 (11) — Add: real join geometry for standalone-line chain joints
+
+Follow-up to (10) below, same day. Reported with a screenshot: a GRADIENT multi-segment line still
+showed a visible defect at its bend joints — this time a black wedge-shaped gap, not the earlier
+"ball". Root cause: (10)'s fix scoped the BUTT cap-flush to only edges that need it, but left BUTT
+itself as the joint's whole answer — and BUTT alone just leaves a flat cut with nothing filling the
+gap between two edges meeting at an angle (the exact pre-2026-08-09 wedge-gap bug, reintroduced
+narrowly for gradient joints). Neither a cap fan (round-cap overlap fakes a flat-color corner but
+"balls" a gradient one) nor a bare BUTT flush (fills nothing) can actually do a join's job — so this
+adds one: `StrokeRibbon.join_bridge()` (new public wrapper around the same `_bend_points` bend math
+`_rail` already uses for an interior bend within ONE edge's own polyline), called from a new
+`CanvasView._draw_joint_bridge` for every genuine mid-chain joint between two INDEPENDENT standalone
+edges. This is architecturally new, not a tweak: `StrokeRibbon`'s own header comment used to state
+join geometry is only ever meaningful within one edge's own base array, since two separate EdgeData
+records meeting at a shared vertex are never fused into one ribbon — still true for the ribbon body
+itself, but the joint gap between them is now bridged separately.
+
+`_joint_cap_overrides` now decides the BUTT flush per-end via a new `_joint_bridge_eligible(e1, e2)`
+predicate (hidden/outline-hidden/dashed/multi-line/no-real-outline excluded — nothing will bridge a
+gap for those, so their own cap stays authored instead of flushing to a gap), shared with the actual
+draw path so eligibility can never drift out of sync with what's drawn. `_draw_standalone_line_joints`
+(called once per layer, right after that layer's standalone lines) finds every degree-2 joint and
+calls `_draw_joint_bridge`, which builds two independent vertex-anchored fan polygons (right side,
+left side — mirroring `_append_gradient_cap`'s existing fan shape) instead of one connected loop: an
+earlier attempt tried to close right-rail-to-left-rail directly into one polygon, which produced a
+self-intersecting bowtie through the shared vertex and made `Geometry2D.triangulate_polygon` silently
+return empty (caught by every join-style variant of the new geometry test failing). Each side is a
+genuine circular sector centered on the joint (`join_bridge`'s points are always equidistant from it,
+same as any `_bend_points` output), so it never needs the generic triangulator. Colored per side from
+each edge's own resolved color at that exact rail extreme (`_edge_extreme_color`, sampling a gradient
+at its own t=0/t=1 — exactly what its own body rail already renders there, no new "ball"-causing
+interior sample), lerped across if the two welded edges' colors/gradients differ.
+
+This finally makes the Join dropdown (Miter/Round/Bevel) mean something for standalone lines, not
+just face boundaries — previously it only ever had an interior bend to act on within a single curved/
+sketchy edge, never at a chain joint between two edges.
+
+Parse clean · 1359/1359 tests pass · EXE rebuilt.
+
+---
+
 ## 2026-08-15 (10) — Fixed: (9)'s joint-cap flush broke round corners on plain (non-gradient) lines
 
 Reported with a screenshot: a multi-segment line's Cap/Join setting had no visible effect on its
