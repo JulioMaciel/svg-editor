@@ -5,6 +5,29 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-15 (7) — Fixed: "Fade corners" read as a sharp-cornered "witch hat" (flat horizontal
+## bands + a vertical ridge), not a round glow
+
+Follow-up to the entry below, same day, fourth round. Screenshots: a corner with a pointed vertical
+peak and two flat horizontal "shoulders" leveling off on either side, not a soft dome. Root cause:
+the blend factor was driven by `_dist_to_nearest_end`, an arc-length-along-the-centerline metric —
+every point at a given length position (regardless of its cross-track/width offset) got the exact
+same blend amount, so the fade's iso-color contours were flat horizontal bands, meeting the
+centerline's own (independently-changing) blend at a sharp vertical ridge where the two met. Fixed by
+switching to straight-line (Euclidean) distance to the actual corner VERTEX
+(`_dist_to_nearest_corner`, `minf(p.distance_to(centerline[0]), p.distance_to(centerline[-1]))` — no
+segment search needed at all, simpler than what it replaced) — this varies smoothly in every
+direction from the vertex at once, producing genuinely circular iso-contours, i.e. a real radial glow
+centered on the corner instead of a rectangular band. Concrete effect: a rail point at the SAME
+arc-length as the corner is no longer automatically fully faded (unlike before) — since
+`TIP_FADE_WIDTH_RATIO` is exactly half the stroke's width, that rail point now sits precisely on the
+glow's own edge, unfaded, so the fade reads as a dome bulging from the centerline outward rather than
+a flat-topped wedge spanning the whole width at the tip.
+
+Parse clean · 1339/1339 tests pass · EXE rebuilt.
+
+---
+
 ## 2026-08-15 (6) — Fixed: "Fade corners" read as a sharp diagonal facet, not a smooth blend
 
 Follow-up to the entry below, same day, third round on this feature. The single-boundary-vertex fix

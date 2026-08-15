@@ -441,14 +441,14 @@ not be paintable like shapes, and the axis idea itself was wrong. The actual des
   (ROUND/SQUARE already get their own end treatment via the cap fan, see the round-cap entry above),
   so its two corners otherwise show no variation along the edge's length whatsoever — just whichever
   cross-track color sits at that rail. `EdgeGradient.tip_fade: bool` (default false, `documents
-  /edge_gradient.gd`) blends the normal cross-track color toward the gradient's own FIRST stop as a
-  point nears whichever end of the centerline is closer, fading in linearly over the last
-  `CanvasView.TIP_FADE_WIDTH_RATIO * width_px` (half the stroke's on-screen width, chosen to match
-  the SQUARE cap's own extension distance — no separate authored distance field) of length; beyond
-  that it's the untouched normal band. Per-point color math lives in `CanvasView
-  ._edge_gradient_colors` (a blend against `_dist_to_nearest_end`, a small arc-length nearest-segment
-  search separate from `_cross_track_t`'s own) — but that alone isn't sufficient, see the geometry fix
-  immediately below.
+  /edge_gradient.gd`) blends the normal cross-track color toward the gradient's own FIRST stop the
+  closer a point sits (straight-line, see below) to whichever of the edge's two endpoint VERTICES is
+  nearer, fully faded within `CanvasView.TIP_FADE_WIDTH_RATIO * width_px` (half the stroke's
+  on-screen width, chosen to match the SQUARE cap's own extension distance — no separate authored
+  distance field) of it; beyond that radius it's the untouched normal band — a genuine circular glow
+  centered on each corner, not a length-wise-only fade. Per-point color math lives in `CanvasView
+  ._edge_gradient_colors` (a blend against `_dist_to_nearest_corner`) — but that alone isn't
+  sufficient, see the two geometry/metric fixes immediately below.
   - **Needs a genuine intermediate vertex at the fade boundary, or it paints the WHOLE stroke the tip
     color (real bug, reported same day the feature shipped).** A straight (or otherwise coarsely-
     sampled) edge's ribbon only has rows at its actual polyline vertices — for a plain 2-point line
@@ -473,6 +473,21 @@ not be paintable like shapes, and the axis idea itself was wrong. The actual des
     length (same "~3px per step" density reasoning, clamped `[2, 24]`), and `_subdivide_for_tip_fade`
     now inserts that many intermediate points per end instead of just one, so the ramp is approximated
     by several small quads instead of one big one.
+  - **Straight-line (Euclidean) distance to the corner VERTEX, not arc-length along the centerline
+    (reported same day, fourth round — the "witch hat" bug).** The original blend measured how far a
+    point sat along the edge's LENGTH from the nearest end (`_dist_to_nearest_end`, a nearest-segment
+    search) — but that gives every point at a given length position the exact SAME blend factor
+    regardless of its cross-track (width) offset, so the fade's iso-color contours were flat
+    horizontal bands meeting the centerline's own steeper blend at a sharp vertical ridge: reported as
+    looking like a sharp-cornered "witch hat" (one vertical + two horizontal peaks) instead of a soft
+    round glow. Replaced with `_dist_to_nearest_corner(p, centerline)` — a plain
+    `minf(p.distance_to(centerline[0]), p.distance_to(centerline[-1]))`, no segment search needed at
+    all — which varies smoothly in every direction from the vertex at once, producing genuinely
+    circular contours. Concrete consequence: a rail point sitting at the SAME arc-length as the
+    corner (i.e. the very first row) is no longer automatically fully faded — `TIP_FADE_WIDTH_RATIO`
+    being exactly half the stroke's width means that rail point sits precisely on the glow's own
+    edge, unfaded, while only the dead-center point right at the vertex is fully faded — the corner
+    now reads as a soft dome bulging out from the centerline, not a flat-topped wedge.
   - **Only meaningful when the edge's `cap` is Butt — enforced once, at the authoring choke point,
     never re-checked at render time.** `RawStrokeEditSession._apply` (`eg.tip_fade = fields
     .get("gradient_tip_fade", false) and fields["cap"] == StrokeRibbon.Cap.BUTT`) and `TopologyOps

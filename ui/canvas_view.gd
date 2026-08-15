@@ -1518,11 +1518,20 @@ const TIP_FADE_WIDTH_RATIO := 0.5
 ## a constant middle-stop color at every point, same documented fallback as before.
 ##
 ## `eg.tip_fade` (Butt-cap-only, see EdgeGradient's own doc comment) blends that cross-track color
-## toward the gradient's own first stop as a point nears whichever end of `centerline` is closer,
-## fading in linearly over the last `TIP_FADE_WIDTH_RATIO * width_px` of length -- a Butt cap has no
-## cap-fan geometry at all (StrokeRibbon leaves `mid` empty there), so its sharp corners are just the
-## rail arrays' own first/last points, already covered by this same per-point pass with no separate
-## cap-coloring call needed (unlike ROUND/SQUARE, see _cap_gradient_colors).
+## toward the gradient's own first stop the closer a point sits to whichever of `centerline`'s own
+## two endpoint VERTICES is nearer, fully faded within `TIP_FADE_WIDTH_RATIO * width_px` of it -- a
+## Butt cap has no cap-fan geometry at all (StrokeRibbon leaves `mid` empty there), so its sharp
+## corners are just the rail arrays' own first/last points, already covered by this same per-point
+## pass with no separate cap-coloring call needed (unlike ROUND/SQUARE, see _cap_gradient_colors).
+##
+## Straight-line distance to the corner VERTEX, deliberately NOT an arc-length-along-the-centerline
+## metric (an earlier version used one, see DEVLOG) -- arc-length only varies along the edge's
+## LENGTH, so every point at a given length position got the exact same blend factor regardless of
+## its cross-track (width) offset, and the fade's iso-color contours came out as flat horizontal
+## bands meeting the centerline's own blend at a sharp vertical ridge -- reported as looking like a
+## sharp-cornered "witch hat" (one vertical + two horizontal peaks) instead of a soft round glow.
+## Straight-line distance to the actual vertex varies smoothly in every direction at once, producing
+## genuinely circular iso-contours centered on the corner.
 func _edge_gradient_colors(points: PackedVector2Array, eg: EdgeGradient, centerline: PackedVector2Array, width_px: float) -> PackedColorArray:
 	var g := eg.to_gradient()
 	var out := PackedColorArray()
@@ -1532,49 +1541,25 @@ func _edge_gradient_colors(points: PackedVector2Array, eg: EdgeGradient, centerl
 	for i in points.size():
 		var color := g.sample(_cross_track_t(points[i], centerline, width_px))
 		if fade_len > 0.0:
-			var factor := clampf(1.0 - _dist_to_nearest_end(points[i], centerline) / fade_len, 0.0, 1.0)
+			var factor := clampf(1.0 - _dist_to_nearest_corner(points[i], centerline) / fade_len, 0.0, 1.0)
 			if factor > 0.0:
 				color = color.lerp(tip_color, factor)
 		out[i] = color
 	return out
 
 
-## Arc-length distance from `p`'s own nearest point on `centerline` to whichever end of the
-## polyline (start or end) is closer -- backs `eg.tip_fade` above. Separate nearest-segment search
-## from `_cross_track_t`'s own (not merged into one pass) since only tip-fade callers need it.
-func _dist_to_nearest_end(p: Vector2, centerline: PackedVector2Array) -> float:
-	if centerline.size() < 2:
+## Straight-line distance from `p` to whichever of `centerline`'s own two endpoints is closer --
+## backs `eg.tip_fade` above, see `_edge_gradient_colors`' own doc comment for why this is a
+## Euclidean distance-to-vertex, not an arc-length-along-the-path search.
+func _dist_to_nearest_corner(p: Vector2, centerline: PackedVector2Array) -> float:
+	if centerline.is_empty():
 		return 0.0
-	var seg_lens := PackedFloat32Array()
-	var total := 0.0
-	for i in centerline.size() - 1:
-		var l := centerline[i].distance_to(centerline[i + 1])
-		seg_lens.append(l)
-		total += l
-	if total <= 0.0:
-		return 0.0
-	var best_d2 := INF
-	var best_along := 0.0
-	var cum := 0.0
-	for i in centerline.size() - 1:
-		var seg_a := centerline[i]
-		var seg_b := centerline[i + 1]
-		var ab := seg_b - seg_a
-		var len2 := ab.length_squared()
-		if len2 > 0.0000001:
-			var tt := clampf((p - seg_a).dot(ab) / len2, 0.0, 1.0)
-			var closest := seg_a + ab * tt
-			var d2 := p.distance_squared_to(closest)
-			if d2 < best_d2:
-				best_d2 = d2
-				best_along = cum + seg_lens[i] * tt
-		cum += seg_lens[i]
-	return minf(best_along, total - best_along)
+	return minf(p.distance_to(centerline[0]), p.distance_to(centerline[centerline.size() - 1]))
 
 
-## Test seam: exposes _dist_to_nearest_end directly.
-func view_edge_gradient_dist_to_nearest_end(p: Vector2, centerline: PackedVector2Array) -> float:
-	return _dist_to_nearest_end(p, centerline)
+## Test seam: exposes _dist_to_nearest_corner directly.
+func view_edge_gradient_dist_to_nearest_corner(p: Vector2, centerline: PackedVector2Array) -> float:
+	return _dist_to_nearest_corner(p, centerline)
 
 
 ## Target chord length per tip_fade subdivision step (px) -- same "~3px per step" density StrokeRibbon

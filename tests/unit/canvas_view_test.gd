@@ -997,16 +997,30 @@ func test_view_edge_gradient_colors_degenerate_centerline_falls_back_to_midpoint
 	assert_lt(absf(col.b - 0.5), 0.01)
 
 
-## --- EdgeGradient.tip_fade (Butt-cap-only length-wise corner fade) -----------------------------
+## --- EdgeGradient.tip_fade (Butt-cap-only radial corner fade) ----------------------------------
 
 
-func test_dist_to_nearest_end_picks_the_closer_end() -> void:
+func test_dist_to_nearest_corner_picks_the_closer_end_for_a_point_on_the_line() -> void:
 	var c := CanvasView.new()
 	_mount(c)
 	var centerline := PackedVector2Array([Vector2(0, 0), Vector2(10, 0)])
-	assert_eq(c.view_edge_gradient_dist_to_nearest_end(Vector2(2, 0), centerline), 2.0)
-	assert_eq(c.view_edge_gradient_dist_to_nearest_end(Vector2(8, 0), centerline), 2.0)
-	assert_eq(c.view_edge_gradient_dist_to_nearest_end(Vector2(5, 0), centerline), 5.0)
+	assert_eq(c.view_edge_gradient_dist_to_nearest_corner(Vector2(2, 0), centerline), 2.0)
+	assert_eq(c.view_edge_gradient_dist_to_nearest_corner(Vector2(8, 0), centerline), 2.0)
+	assert_eq(c.view_edge_gradient_dist_to_nearest_corner(Vector2(5, 0), centerline), 5.0)
+
+
+## The key difference from an arc-length metric: a point sitting OFF the centerline (e.g. a rail
+## point, offset sideways by the stroke's own half-width) is genuinely CLOSER (straight-line) to the
+## corner vertex than its arc-length-projected position would suggest -- this is what makes the
+## fade's iso-contours circular instead of flat horizontal bands (see _edge_gradient_colors' own doc
+## comment for the visual bug this fixes).
+func test_dist_to_nearest_corner_is_euclidean_not_arc_length_for_an_off_axis_point() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var centerline := PackedVector2Array([Vector2(0, 0), Vector2(10, 0)])
+	# 3-4-5 triangle: straight-line distance to (0,0) is 5, but an arc-length metric would have
+	# projected this point onto the line at x=3 (a shorter, and different, arc-length-only distance).
+	assert_eq(c.view_edge_gradient_dist_to_nearest_corner(Vector2(3, 4), centerline), 5.0)
 
 
 func test_tip_fade_off_leaves_a_straight_edge_uniform_along_its_length() -> void:
@@ -1040,6 +1054,24 @@ func test_tip_fade_on_blends_corner_toward_first_stop_but_leaves_middle_untouche
 		PackedVector2Array([Vector2(0, 0), Vector2(10, 0)]), eg, centerline, 4.0)  # corner vs. middle
 	assert_eq(colors[0], Color.WHITE)  # right at the corner: fully faded to the first stop
 	assert_eq(colors[1], eg.to_gradient().sample(0.5))  # untouched, well outside the fade region
+
+
+## Regression coverage for the "witch hat" bug: with an arc-length metric, a rail point sitting at
+## the SAME arc-length as the corner (0) used to fade exactly as much as the corner itself, giving
+## the fade flat horizontal iso-lines across the whole width at each length step -- a radial glow
+## should NOT fully fade a point that's actually far from the vertex in straight-line terms, even at
+## arc-length 0. Half-width (2.0) here exactly equals fade_len (width_px(4.0) * 0.5), so this rail
+## point sits precisely on the glow's own edge -- fully unfaded, unlike the dead-center point above.
+func test_tip_fade_does_not_fade_a_rail_point_far_from_the_vertex_even_at_the_same_arc_length() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var eg := EdgeGradient.new()
+	eg.stops = [FaceGradient.Stop.new(0.0, Color.WHITE), FaceGradient.Stop.new(1.0, Color.BLACK)]
+	eg.tip_fade = true
+	var centerline := PackedVector2Array([Vector2(0, 0), Vector2(20, 0)])
+	var color := c.view_edge_gradient_colors(PackedVector2Array([Vector2(0, 2)]), eg, centerline, 4.0)[0]
+	var unfaded_t := c.view_edge_gradient_cross_track_t(Vector2(0, 2), centerline, 4.0)
+	assert_eq(color, eg.to_gradient().sample(unfaded_t))
 
 
 ## Regression: a short, wide edge (length only ~4x its own width) turned solid white the instant
