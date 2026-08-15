@@ -436,6 +436,50 @@ not be paintable like shapes, and the axis idea itself was wrong. The actual des
   regions) and `StrokeRibbon._cap_steps(half)` (radius-scaled step count) were both also applied —
   real fixes, but neither was the actual root cause; see `DEVLOG.md` 2026-08-15 for the full
   three-pass writeup.
+- **"Fade corners" — an optional extra length-wise fade at a Butt cap's bare sharp corners, reusing
+  the SAME gradient stops, requested 2026-08-15.** A Butt cap has no cap-fan geometry at all
+  (ROUND/SQUARE already get their own end treatment via the cap fan, see the round-cap entry above),
+  so its two corners otherwise show no variation along the edge's length whatsoever — just whichever
+  cross-track color sits at that rail. `EdgeGradient.tip_fade: bool` (default false, `documents
+  /edge_gradient.gd`) blends the normal cross-track color toward the gradient's own FIRST stop as a
+  point nears whichever end of the centerline is closer, fading in linearly over the last
+  `CanvasView.TIP_FADE_WIDTH_RATIO * width_px` (half the stroke's on-screen width, chosen to match
+  the SQUARE cap's own extension distance — no separate authored distance field) of length; beyond
+  that it's the untouched normal band. Implemented entirely inside `CanvasView._edge_gradient_colors`
+  (a per-point blend against `_dist_to_nearest_end`, a small arc-length nearest-segment search
+  separate from `_cross_track_t`'s own) — no new geometry, no new draw call, since a Butt cap's sharp
+  corners are already just the ribbon rails' own first/last points, covered by the very same per-point
+  pass the body already runs through.
+  - **Only meaningful when the edge's `cap` is Butt — enforced once, at the authoring choke point,
+    never re-checked at render time.** `RawStrokeEditSession._apply` (`eg.tip_fade = fields
+    .get("gradient_tip_fade", false) and fields["cap"] == StrokeRibbon.Cap.BUTT`) and `TopologyOps
+    .apply_outline_style` (`style.gradient_tip_fade and style.cap == StrokeRibbon.Cap.BUTT`) are the
+    two places any code ever WRITES a gradient onto an edge, so gating there means a stale `true`
+    left over from a since-changed cap can never actually reach the document — `CanvasView` just
+    trusts `eg.tip_fade` outright, same "resolved-cache, single choke point" idiom `e.stroke`'s own
+    resync already uses.
+  - **UI: a "Fade corners" `CheckButton` inside the Gradient section's own content** (`ColorEditPopup
+    ._tip_fade_check`), visible only while the section is open AND the current cap button is Butt
+    (`_refresh_tip_fade_visibility`, re-run on every cap toggle and every gradient on/off toggle) —
+    ROUND/SQUARE hide it outright rather than showing a control that would silently do nothing.
+    `gradient_tip_fade_previewed(on: bool)` is a new signal alongside `gradient_previewed`, wired the
+    same live-preview way in `LineToolController`; `outline_committed`/`segment_committed` both grew
+    a trailing `gradient_tip_fade: bool` param.
+  - **OutlineStyle templates carry the matching `gradient_tip_fade` field** (mirrors `gradient_stops`
+    exactly — omitted from JSON when false, no `FORMAT_VERSION` significance of its own since it
+    piggybacks on the same v40 bump below) so "Set Outline"/"Copy Outline Style" round-trip it like
+    every other stroke field; `OutlineStylesController` has no live-preview wiring at all (templates
+    were never live-linked to edges, see "Outline styles" in CLAUDE.md), so it only needed its two
+    seed/commit call sites updated, not a preview handler.
+  - **Known gap, not fixed here: SVG export doesn't represent this at all.** `SvgExporter`'s stroke
+    gradients are a single native `<linearGradient>` along the edge's own fixed perpendicular axis
+    (see `_edge_gradient_defs` above) — there's no length-wise dimension in that primitive to fade
+    across, and building one (a second gradient/mask per corner, or an approximating mesh) was out of
+    scope for what was asked. Canvas-only, same category as Atlas Export's pre-existing "edge strokes
+    aren't in the SDF bake at all" gap noted below.
+  - `AssetDocument.FORMAT_VERSION` bumped to 40 for `EdgeGradient.tip_fade` — an old file has no
+    `"tip_fade"`/`"gradient_tip_fade"` key on any edge/style, falling back to false/no fade, no
+    migration needed.
 - **Every gradient edge needs the ribbon path — `CanvasView._edge_needs_ribbon` now also returns
   true whenever `e.gradient != null`, regardless of cap/join/dash/line-count (2026-08-15).** The
   axis bands ACROSS the stroke's width, and only ribbon geometry has width to band across —

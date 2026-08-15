@@ -14,6 +14,26 @@ func test_clone_is_independent() -> void:
 	assert_eq(eg2.stops[0].color, Color.RED)
 
 
+func test_clone_carries_tip_fade() -> void:
+	var eg := EdgeGradient.new()
+	eg.stops = [FaceGradient.Stop.new(0.0, Color.WHITE), FaceGradient.Stop.new(1.0, Color.BLACK)]
+	eg.tip_fade = true
+	assert_true(eg.clone().tip_fade)
+
+
+func test_json_round_trip_carries_tip_fade() -> void:
+	var eg := EdgeGradient.new()
+	eg.stops = [FaceGradient.Stop.new(0.0, Color.RED), FaceGradient.Stop.new(1.0, Color.BLUE)]
+	eg.tip_fade = true
+	var eg2 := EdgeGradient.from_json(eg.to_json())
+	assert_true(eg2.tip_fade)
+
+
+func test_from_json_defaults_tip_fade_false_when_key_absent() -> void:
+	var eg := EdgeGradient.from_json({"stops": [{"offset": 0.0, "color": "ffffffff"}, {"offset": 1.0, "color": "000000ff"}]})
+	assert_false(eg.tip_fade)
+
+
 func test_to_gradient_builds_offsets_and_colors() -> void:
 	var eg := EdgeGradient.new()
 	eg.stops = [FaceGradient.Stop.new(0.0, Color.RED), FaceGradient.Stop.new(1.0, Color.BLUE)]

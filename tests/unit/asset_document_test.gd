@@ -50,8 +50,8 @@ func test_reference_image_round_trips_through_json() -> void:
 	assert_eq(doc2.reference.rect, doc.reference.rect)
 
 
-func test_format_version_is_39() -> void:
-	assert_eq(AssetDocument.FORMAT_VERSION, 39)
+func test_format_version_is_40() -> void:
+	assert_eq(AssetDocument.FORMAT_VERSION, 40)
 
 
 ## Groups (GroupData/GroupStore/group_id) were retired in favor of sub-layers (see CLAUDE.md

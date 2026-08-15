@@ -12,6 +12,15 @@ extends RefCounted
 ## the same stop-color list -- see CLAUDE.md's edge-gradient standing decision / .claude/docs/GRADIENTS.md.
 
 var stops: Array[FaceGradient.Stop] = []
+## Only meaningful when the edge's own `cap` is BUTT (enforced at the one authoring choke point --
+## RawStrokeEditSession._apply / TopologyOps.apply_outline_style -- not re-checked at render time):
+## a second, LENGTH-wise fade blending the width-band toward the gradient's own first stop as each
+## point nears whichever end of the centerline is closer, over a fade distance of half the stroke's
+## width (see CanvasView._edge_gradient_colors). ROUND/SQUARE caps already get their own end
+## treatment via the cap fan (_cap_gradient_colors), so this only ever applies to a Butt cap's bare
+## sharp corners, which otherwise show no length-wise variation at all. See CLAUDE.md's edge-gradient
+## standing decision.
+var tip_fade: bool = false
 
 
 func clone() -> EdgeGradient:
@@ -20,6 +29,7 @@ func clone() -> EdgeGradient:
 	for s in stops:
 		out.append(s.clone())
 	eg.stops = out
+	eg.tip_fade = tip_fade
 	return eg
 
 
@@ -46,7 +56,10 @@ func to_json() -> Dictionary:
 	var stop_arr: Array = []
 	for s in stops:
 		stop_arr.append(s.to_json())
-	return {"stops": stop_arr}
+	var d := {"stops": stop_arr}
+	if tip_fade:
+		d["tip_fade"] = true
+	return d
 
 
 static func from_json(d: Dictionary) -> EdgeGradient:
@@ -57,6 +70,7 @@ static func from_json(d: Dictionary) -> EdgeGradient:
 		out.append(FaceGradient.Stop.from_json(item))
 	eg.stops = out
 	eg._sort_stops()
+	eg.tip_fade = bool(d.get("tip_fade", false))
 	return eg
 
 

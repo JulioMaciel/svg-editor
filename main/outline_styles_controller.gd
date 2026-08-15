@@ -50,7 +50,8 @@ func open_editor(id: int, at: Vector2 = Vector2(-1, -1)) -> void:
 		return
 	_editing_id = id
 	_popup.edit_outline(s.name, s.color, s.width, s.roughness, s.bowing, s.sketch_passes,
-		s.dash_length, s.dash_gap, s.cap, s.join, s.line_count, s.line_gap, s.gradient_stops, at)
+		s.dash_length, s.dash_gap, s.cap, s.join, s.line_count, s.line_gap, s.gradient_stops,
+		s.gradient_tip_fade, at)
 
 
 ## "New style…": adds a default-colored style straight into the (game-wide) library and opens it
@@ -85,7 +86,7 @@ func _on_delete_requested(id: int) -> void:
 ## library dirty. Not pushed onto the document's undo stack — a template isn't part of any document.
 func _on_committed(name: String, c: Color, w: float, roughness: float, bowing: float, passes: int,
 		dash_length: float, dash_gap: float, cap: int, join: int, line_count: int, line_gap: float,
-		gradient_stops: Array[FaceGradient.Stop]) -> void:
+		gradient_stops: Array[FaceGradient.Stop], gradient_tip_fade: bool) -> void:
 	var id := _editing_id
 	_editing_id = -1
 	var s := library.get_style(id)
@@ -104,6 +105,7 @@ func _on_committed(name: String, c: Color, w: float, roughness: float, bowing: f
 	s.line_count = line_count
 	s.line_gap = line_gap
 	s.gradient_stops = FaceGradient.clone_stops(gradient_stops)
+	s.gradient_tip_fade = gradient_tip_fade
 	_saver.mark_dirty()
 	_panel.refresh(library)
 	DebugLog.line("[outline] style #%d updated" % id)

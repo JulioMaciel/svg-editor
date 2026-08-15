@@ -47,6 +47,7 @@ func seed_values() -> Dictionary:
 			for s in g.stops:
 				stops.append(s.clone())
 		snap["gradient_stops"] = stops
+		snap["gradient_tip_fade"] = g.tip_fade if g != null else false
 		return snap
 	return {}
 
@@ -99,6 +100,9 @@ func _apply(fields: Dictionary) -> void:
 		if gstops.size() >= 2:
 			var eg := EdgeGradient.new()
 			eg.stops = FaceGradient.clone_stops(gstops)
+			# tip_fade is Butt-cap-only (see EdgeGradient's own doc comment) -- enforced here, the
+			# one choke point every apply goes through, rather than re-checked at render time.
+			eg.tip_fade = bool(fields.get("gradient_tip_fade", false)) and int(fields["cap"]) == StrokeRibbon.Cap.BUTT
 			_ctx.doc.edges.set_gradient(eid, eg)  # also resyncs e.stroke to the first stop (resolved cache)
 		else:
 			e.stroke = fields["stroke"]

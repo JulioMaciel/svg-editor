@@ -1415,6 +1415,7 @@ static func apply_outline_style(doc: AssetDocument, edge_ids: Array, style: Outl
 		if style.gradient_stops.size() >= 2:
 			var eg := EdgeGradient.new()
 			eg.stops = FaceGradient.clone_stops(style.gradient_stops)
+			eg.tip_fade = style.gradient_tip_fade and style.cap == StrokeRibbon.Cap.BUTT
 			doc.edges.set_gradient(int(eid), eg)
 		else:
 			e.stroke = style.color
@@ -1446,6 +1447,7 @@ static func outline_style_from_edges(doc: AssetDocument, edge_ids: Array) -> Out
 			e.dash_length, e.dash_gap, e.cap, e.join, e.line_count, e.line_gap)
 	if e.gradient != null and e.gradient.stops.size() >= 2:
 		style.gradient_stops = FaceGradient.clone_stops(e.gradient.stops)
+		style.gradient_tip_fade = e.gradient.tip_fade
 	return style
 
 

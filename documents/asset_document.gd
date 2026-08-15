@@ -7,7 +7,13 @@ extends RefCounted
 
 signal changed
 
-const FORMAT_VERSION := 39  # 39: EdgeData gained `gradient` (nullable EdgeGradient) -- a
+const FORMAT_VERSION := 40  # 40: EdgeGradient gained `tip_fade` -- an optional, Butt-cap-only extra
+# length-wise fade blending the width-band toward the gradient's own first stop at each sharp
+# corner (see documents/edge_gradient.gd, CLAUDE.md's edge-gradient standing decision); OutlineStyle
+# gained the matching `gradient_tip_fade` field for its own template gradients. An old file has no
+# "tip_fade"/"gradient_tip_fade" key on any edge/style, falling back to false/no fade -- purely
+# additive, no migration needed.
+# 39: EdgeData gained `gradient` (nullable EdgeGradient) -- a
 # linear-only stroke gradient with NO stored axis (always the edge's own shape's current bbox
 # left-center -> right-center, recomputed live -- see CLAUDE.md's edge-gradient standing decision /
 # .claude/docs/GRADIENTS.md), mirroring FaceData.gradient's own nullable-nested-object shape. An old

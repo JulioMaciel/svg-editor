@@ -1503,6 +1503,11 @@ func _draw_edge_stroke(e: EdgeData, eid: int, a: Vector2, b: Vector2, color: Col
 			draw_line(a, b, color, width)
 
 
+## Butt-cap-only tip fade: the fade distance from each sharp corner inward, as a fraction of the
+## stroke's own on-screen width -- half the width matches the SQUARE cap's own extension distance
+## (StrokeRibbon), a reasonable "proportional to the stroke" default with no extra authored field.
+const TIP_FADE_WIDTH_RATIO := 0.5
+
 ## Per-point gradient colors for `points` (already in screen space): each point's color follows its
 ## own LOCAL cross-track offset from the nearest point on `centerline` (the same base polyline/
 ## dash-segment the stroke geometry was actually built from -- see _draw_ribbon_edge), not a single
@@ -1511,13 +1516,65 @@ func _draw_edge_stroke(e: EdgeData, eid: int, a: Vector2, b: Vector2, color: Col
 ## DEVLOG. `width_px` is the already-scaled stroke width (screen px). `points === centerline` (the
 ## plain/sketchy non-ribbon draw paths, which have no width-wise point spread at all) degenerates to
 ## a constant middle-stop color at every point, same documented fallback as before.
+##
+## `eg.tip_fade` (Butt-cap-only, see EdgeGradient's own doc comment) blends that cross-track color
+## toward the gradient's own first stop as a point nears whichever end of `centerline` is closer,
+## fading in linearly over the last `TIP_FADE_WIDTH_RATIO * width_px` of length -- a Butt cap has no
+## cap-fan geometry at all (StrokeRibbon leaves `mid` empty there), so its sharp corners are just the
+## rail arrays' own first/last points, already covered by this same per-point pass with no separate
+## cap-coloring call needed (unlike ROUND/SQUARE, see _cap_gradient_colors).
 func _edge_gradient_colors(points: PackedVector2Array, eg: EdgeGradient, centerline: PackedVector2Array, width_px: float) -> PackedColorArray:
 	var g := eg.to_gradient()
 	var out := PackedColorArray()
 	out.resize(points.size())
+	var fade_len := width_px * TIP_FADE_WIDTH_RATIO if eg.tip_fade else 0.0
+	var tip_color := g.sample(0.0)
 	for i in points.size():
-		out[i] = g.sample(_cross_track_t(points[i], centerline, width_px))
+		var color := g.sample(_cross_track_t(points[i], centerline, width_px))
+		if fade_len > 0.0:
+			var factor := clampf(1.0 - _dist_to_nearest_end(points[i], centerline) / fade_len, 0.0, 1.0)
+			if factor > 0.0:
+				color = color.lerp(tip_color, factor)
+		out[i] = color
 	return out
+
+
+## Arc-length distance from `p`'s own nearest point on `centerline` to whichever end of the
+## polyline (start or end) is closer -- backs `eg.tip_fade` above. Separate nearest-segment search
+## from `_cross_track_t`'s own (not merged into one pass) since only tip-fade callers need it.
+func _dist_to_nearest_end(p: Vector2, centerline: PackedVector2Array) -> float:
+	if centerline.size() < 2:
+		return 0.0
+	var seg_lens := PackedFloat32Array()
+	var total := 0.0
+	for i in centerline.size() - 1:
+		var l := centerline[i].distance_to(centerline[i + 1])
+		seg_lens.append(l)
+		total += l
+	if total <= 0.0:
+		return 0.0
+	var best_d2 := INF
+	var best_along := 0.0
+	var cum := 0.0
+	for i in centerline.size() - 1:
+		var seg_a := centerline[i]
+		var seg_b := centerline[i + 1]
+		var ab := seg_b - seg_a
+		var len2 := ab.length_squared()
+		if len2 > 0.0000001:
+			var tt := clampf((p - seg_a).dot(ab) / len2, 0.0, 1.0)
+			var closest := seg_a + ab * tt
+			var d2 := p.distance_squared_to(closest)
+			if d2 < best_d2:
+				best_d2 = d2
+				best_along = cum + seg_lens[i] * tt
+		cum += seg_lens[i]
+	return minf(best_along, total - best_along)
+
+
+## Test seam: exposes _dist_to_nearest_end directly.
+func view_edge_gradient_dist_to_nearest_end(p: Vector2, centerline: PackedVector2Array) -> float:
+	return _dist_to_nearest_end(p, centerline)
 
 
 ## Signed cross-track offset of `p` from the nearest point on polyline `centerline`, mapped to

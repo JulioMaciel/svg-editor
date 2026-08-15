@@ -25,6 +25,7 @@ var join: int = StrokeRibbon.Join.ROUND
 var line_count: int = 1  # >1 = double/triple parallel stroke
 var line_gap: float = 0.0  # px between parallel centerlines
 var gradient_stops: Array[FaceGradient.Stop] = []  # empty = flat `color` (the default); >=2 stops = a linear stroke gradient, applied per-edge with its own perpendicular axis -- see EdgeData.gradient_axis / CLAUDE.md's edge-gradient standing decision
+var gradient_tip_fade: bool = false  # Butt-cap-only (ignored by apply_outline_style unless cap == StrokeRibbon.Cap.BUTT) -- see EdgeGradient.tip_fade
 
 
 func _init(p_id: int = 0, p_name: String = "", p_color: Color = Color.WHITE, p_width: float = 0.1,
@@ -79,6 +80,8 @@ func to_json() -> Dictionary:
 		d["line_gap"] = line_gap
 	if not gradient_stops.is_empty():
 		d["gradient_stops"] = gradient_stops.map(func(s: FaceGradient.Stop) -> Dictionary: return s.to_json())
+	if gradient_tip_fade:
+		d["gradient_tip_fade"] = true
 	return d
 
 
@@ -101,4 +104,5 @@ static func from_json(d: Dictionary) -> OutlineStyle:
 	for item: Dictionary in d.get("gradient_stops", []) as Array:
 		stops.append(FaceGradient.Stop.from_json(item))
 	s.gradient_stops = stops
+	s.gradient_tip_fade = bool(d.get("gradient_tip_fade", false))
 	return s

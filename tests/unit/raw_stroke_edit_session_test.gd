@@ -85,9 +85,12 @@ func test_cancel_restores_original_no_history() -> void:
 	assert_false(rs.active())
 
 
-func _gradient_fields(stops: Array[FaceGradient.Stop]) -> Dictionary:
+func _gradient_fields(stops: Array[FaceGradient.Stop], cap: int = StrokeRibbon.Cap.ROUND,
+		tip_fade: bool = false) -> Dictionary:
 	var f := _fields(Color.BLACK, 1)
+	f["cap"] = cap
 	f["gradient_stops"] = stops
+	f["gradient_tip_fade"] = tip_fade
 	return f
 
 
@@ -156,6 +159,36 @@ func test_committing_flat_over_an_existing_gradient_clears_it() -> void:
 	rs.commit(_fields(Color.GREEN, 2))  # no gradient_stops key -> flat
 	assert_null(doc.edges.get_edge(eid).gradient)
 	assert_eq(doc.edges.get_edge(eid).stroke, Color.GREEN)
+
+
+func test_seed_values_includes_existing_gradient_tip_fade() -> void:
+	var s := _make()
+	var doc: AssetDocument = s["doc"]
+	var eid := int(s["eid"])
+	var eg := EdgeGradient.new()
+	eg.stops = [FaceGradient.Stop.new(0.0, Color.RED), FaceGradient.Stop.new(1.0, Color.BLUE)]
+	eg.tip_fade = true
+	doc.edges.set_gradient(eid, eg)
+	var rs: RawStrokeEditSession = s["rs"]
+	rs.begin([eid] as Array[int])
+	assert_true(bool(rs.seed_values()["gradient_tip_fade"]))
+
+
+## The Butt-cap-only gate lives here -- the one choke point every apply (live preview AND commit)
+## goes through -- not at render time. A non-Butt cap silently drops tip_fade even though the popup
+## carried it through (defends against a stale checked box surviving a cap change, see
+## ColorEditPopup._refresh_tip_fade_visibility's own doc comment).
+func test_preview_gradient_tip_fade_only_applies_when_cap_is_butt() -> void:
+	var s := _make()
+	var doc: AssetDocument = s["doc"]
+	var eid := int(s["eid"])
+	var rs: RawStrokeEditSession = s["rs"]
+	rs.begin([eid] as Array[int])
+	var stops: Array[FaceGradient.Stop] = [FaceGradient.Stop.new(0.0, Color.RED), FaceGradient.Stop.new(1.0, Color.BLUE)]
+	rs.preview(_gradient_fields(stops, StrokeRibbon.Cap.ROUND, true))
+	assert_false(doc.edges.get_edge(eid).gradient.tip_fade)
+	rs.preview(_gradient_fields(stops, StrokeRibbon.Cap.BUTT, true))
+	assert_true(doc.edges.get_edge(eid).gradient.tip_fade)
 
 
 func test_cancel_restores_original_gradient() -> void:

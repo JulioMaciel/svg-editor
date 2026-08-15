@@ -5,6 +5,33 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-15 (4) — Added: "Fade corners", an optional Butt-cap-only extra length-wise gradient
+## fade at an edge's sharp corners
+
+Requested feature: a Butt-capped edge's two flat corners show no variation along the stroke's
+length at all (ROUND/SQUARE caps already get their own end treatment via the cap fan) — wanted an
+opt-in extra gradient reusing the same stops there. Landed as `EdgeGradient.tip_fade: bool`: blends
+the normal cross-track color toward the gradient's own first stop as a point nears whichever end of
+the centerline is closer, fading in over the last half-stroke-width of length (no new authored
+distance field, matches the SQUARE cap's own extension distance). Pure per-point color math inside
+`CanvasView._edge_gradient_colors` (new `_dist_to_nearest_end` helper) — no new geometry or draw
+call, since a Butt cap's corners are already just the ribbon rails' own first/last points, covered
+by the same per-point pass the body runs through.
+
+Gated to Butt-cap-only at the one authoring choke point (`RawStrokeEditSession._apply` /
+`TopologyOps.apply_outline_style`), not re-checked at render time — a stale checked box surviving a
+cap change can never reach the document. UI: a "Fade corners" checkbox inside the popup's Gradient
+section, visible only while the section is open and Cap is Butt. `OutlineStyle` templates carry the
+matching field too (Set/Copy Outline Style round-trip it). Known, accepted gap: SVG export doesn't
+represent this at all — a native `<linearGradient>` has no length-wise dimension to fade across, and
+approximating it was out of scope; canvas-only, same category as Atlas Export's own pre-existing
+edge-stroke gap. `AssetDocument.FORMAT_VERSION` bumped to 40. Full design: `.claude/docs/GRADIENTS.md`
+"Fade corners".
+
+Parse clean · 1332/1332 tests pass · EXE rebuilt.
+
+---
+
 ## 2026-08-15 (3) — Fixed: a gradient stroke rendered as one flat fill on a plain (default Butt/
 ## Miter, no dash, single line) edge
 

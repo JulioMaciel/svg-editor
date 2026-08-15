@@ -718,6 +718,21 @@ func test_apply_outline_style_with_gradient_stops_writes_per_edge_gradient() -> 
 	assert_ne(doc.edges.get_edge(boundary[0]).gradient, doc.edges.get_edge(boundary[1]).gradient)
 
 
+func test_apply_outline_style_gradient_tip_fade_only_applies_when_cap_is_butt() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.TRANSPARENT, 0.0)
+	var boundary := TopologyOps.boundary_edge_ids(doc, fid)
+	var style := OutlineStyle.new(1, "Fence", Color.BLUE, 0.4, 0.0, 0.0, 1, 0.0, 0.0, StrokeRibbon.Cap.ROUND)
+	style.gradient_stops = [FaceGradient.Stop.new(0.0, Color.RED), FaceGradient.Stop.new(1.0, Color.BLUE)]
+	style.gradient_tip_fade = true
+	TopologyOps.apply_outline_style(doc, boundary, style)
+	assert_false(doc.edges.get_edge(boundary[0]).gradient.tip_fade)  # cap isn't Butt -- gated off
+	style.cap = StrokeRibbon.Cap.BUTT
+	TopologyOps.apply_outline_style(doc, boundary, style)
+	assert_true(doc.edges.get_edge(boundary[0]).gradient.tip_fade)
+
+
 func test_apply_outline_style_flat_style_clears_existing_gradient() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
@@ -774,6 +789,19 @@ func test_outline_style_from_edges_captures_gradient_stops() -> void:
 	assert_eq(style.gradient_stops.size(), 2)
 	# it's a clone, not the live edge's own stop objects
 	assert_false(style.gradient_stops[0] == doc.edges.get_edge(boundary[0]).gradient.stops[0])
+
+
+func test_outline_style_from_edges_captures_gradient_tip_fade() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.TRANSPARENT, 0.0)
+	var boundary := TopologyOps.boundary_edge_ids(doc, fid)
+	var eg := EdgeGradient.new()
+	eg.stops = [FaceGradient.Stop.new(0.0, Color.RED), FaceGradient.Stop.new(1.0, Color.BLUE)]
+	eg.tip_fade = true
+	doc.edges.set_gradient(boundary[0], eg)
+	var style := TopologyOps.outline_style_from_edges(doc, boundary)
+	assert_true(style.gradient_tip_fade)
 
 
 func test_outline_style_from_edges_empty_edge_ids_returns_null() -> void:

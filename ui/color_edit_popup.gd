@@ -43,14 +43,15 @@ signal join_previewed(join: int)
 signal dash_previewed(dash_length: float, dash_gap: float)
 signal lines_previewed(line_count: int, line_gap: float)
 signal gradient_previewed(stops: Array[FaceGradient.Stop])
+signal gradient_tip_fade_previewed(on: bool)
 signal outline_committed(name: String, c: Color, w: float, roughness: float, bowing: float, passes: int,
 	dash_length: float, dash_gap: float, cap: int, join: int, line_count: int, line_gap: float,
-	gradient_stops: Array[FaceGradient.Stop])
+	gradient_stops: Array[FaceGradient.Stop], gradient_tip_fade: bool)
 signal outline_cancelled
 signal outline_delete_requested
 signal segment_committed(c: Color, w: float, roughness: float, bowing: float, passes: int,
 	dash_length: float, dash_gap: float, cap: int, join: int, line_count: int, line_gap: float,
-	gradient_stops: Array[FaceGradient.Stop])
+	gradient_stops: Array[FaceGradient.Stop], gradient_tip_fade: bool)
 signal segment_cancelled
 
 enum { PENDING, CONFIRM, CANCEL, DELETE }
@@ -102,6 +103,8 @@ var _gradient_baker := GradientBaker.new()
 var _gradient_section: Control
 var _gradient_on := false
 var _gradient_stops: Array[FaceGradient.Stop] = []
+var _tip_fade_check := CheckButton.new()
+var _gradient_tip_fade := false
 var _delete_btn := Button.new()
 var _result: int = PENDING
 var _outline_mode := false
@@ -264,6 +267,14 @@ func _ready() -> void:
 	_gradient_panel.stop_color_previewed.connect(_on_gradient_color_previewed)
 	_gradient_panel.stop_color_committed.connect(_on_gradient_color_committed)
 	_gradient_content.add_child(_gradient_panel)
+	# Butt-cap-only (see EdgeGradient's own doc comment) -- an additional length-wise fade toward the
+	# gradient's own first stop at each of a Butt cap's bare sharp corners, which otherwise show no
+	# variation along the edge's length at all. Row visibility follows both the section toggle AND
+	# the current cap (see _refresh_tip_fade_visibility), so it only ever shows where it applies.
+	_tip_fade_check.text = "Fade corners"
+	_tip_fade_check.focus_mode = Control.FOCUS_NONE
+	_tip_fade_check.toggled.connect(_on_tip_fade_toggled)
+	_gradient_content.add_child(_tip_fade_check)
 	_gradient_content.visible = false
 	gradient_section.add_child(_gradient_content)
 	gradient_section.visible = false
@@ -360,7 +371,7 @@ func edit_outline(start_name: String, start_color: Color, start_width: float,
 		start_roughness: float, start_bowing: float, start_passes: int,
 		start_dash_length: float, start_dash_gap: float, start_cap: int, start_join: int,
 		start_line_count: int, start_line_gap: float, start_gradient_stops: Array[FaceGradient.Stop] = [],
-		at: Vector2 = Vector2(-1, -1)) -> void:
+		start_gradient_tip_fade: bool = false, at: Vector2 = Vector2(-1, -1)) -> void:
 	_outline_mode = true
 	_segment_mode = false
 	_name.visible = true
@@ -368,7 +379,7 @@ func edit_outline(start_name: String, start_color: Color, start_width: float,
 	_name.text = start_name
 	_seed_style_controls(start_color, start_width, start_roughness, start_bowing, start_passes,
 		start_dash_length, start_dash_gap, start_cap, start_join, start_line_count, start_line_gap,
-		start_gradient_stops)
+		start_gradient_stops, start_gradient_tip_fade)
 	_popup_sized(at)
 
 
@@ -379,14 +390,15 @@ func edit_outline(start_name: String, start_color: Color, start_width: float,
 func edit_segment(start_color: Color, start_width: float, start_roughness: float, start_bowing: float,
 		start_passes: int, start_dash_length: float, start_dash_gap: float, start_cap: int,
 		start_join: int, start_line_count: int, start_line_gap: float,
-		start_gradient_stops: Array[FaceGradient.Stop] = [], at: Vector2 = Vector2(-1, -1)) -> void:
+		start_gradient_stops: Array[FaceGradient.Stop] = [], start_gradient_tip_fade: bool = false,
+		at: Vector2 = Vector2(-1, -1)) -> void:
 	_outline_mode = false
 	_segment_mode = true
 	_name.visible = false
 	_delete_btn.visible = false
 	_seed_style_controls(start_color, start_width, start_roughness, start_bowing, start_passes,
 		start_dash_length, start_dash_gap, start_cap, start_join, start_line_count, start_line_gap,
-		start_gradient_stops)
+		start_gradient_stops, start_gradient_tip_fade)
 	_popup_sized(at)
 
 
@@ -395,7 +407,7 @@ func edit_segment(start_color: Color, start_width: float, start_roughness: float
 func _seed_style_controls(start_color: Color, start_width: float, start_roughness: float, start_bowing: float,
 		start_passes: int, start_dash_length: float, start_dash_gap: float, start_cap: int,
 		start_join: int, start_line_count: int, start_line_gap: float,
-		start_gradient_stops: Array[FaceGradient.Stop]) -> void:
+		start_gradient_stops: Array[FaceGradient.Stop], start_gradient_tip_fade: bool = false) -> void:
 	_width_row.visible = true
 	_sketch_box.visible = true
 	_cap_row.visible = true
@@ -420,6 +432,9 @@ func _seed_style_controls(start_color: Color, start_width: float, start_roughnes
 	for b in _cap_buttons:
 		b.set_pressed_no_signal(false)
 	_cap_buttons[clampi(start_cap, 0, _cap_buttons.size() - 1)].set_pressed_no_signal(true)
+	_gradient_tip_fade = start_gradient_tip_fade
+	_tip_fade_check.set_pressed_no_signal(_gradient_tip_fade)
+	_refresh_tip_fade_visibility()
 	for jb in _join_buttons:
 		jb.set_pressed_no_signal(false)
 	_join_buttons[clampi(start_join, 0, _join_buttons.size() - 1)].set_pressed_no_signal(true)
@@ -475,6 +490,7 @@ func _on_cap_toggled(on: bool, idx: int) -> void:
 	if not on:
 		return
 	cap_previewed.emit(idx)
+	_refresh_tip_fade_visibility()
 	_sync_preview()
 
 
@@ -523,6 +539,15 @@ func _effective_gradient_stops() -> Array[FaceGradient.Stop]:
 	return _gradient_stops if _gradient_on else []
 
 
+## Same idea as _effective_gradient_stops -- false whenever the checked box wouldn't currently show
+## (section collapsed, or cap changed away from Butt after the box was checked), even if
+## `_gradient_tip_fade` itself still holds a stale true from before. RawStrokeEditSession._apply
+## re-derives this same gate independently too (the actual choke point that matters for what gets
+## written to the document) -- this copy just keeps the live preview signal honest as well.
+func _effective_gradient_tip_fade() -> bool:
+	return _gradient_tip_fade and _gradient_on and _current_cap() == StrokeRibbon.Cap.BUTT
+
+
 func _on_gradient_toggled(on: bool) -> void:
 	_gradient_on = on
 	_gradient_content.visible = on
@@ -530,7 +555,20 @@ func _on_gradient_toggled(on: bool) -> void:
 	if on and _gradient_stops.size() < 2:
 		_gradient_stops = [FaceGradient.Stop.new(0.0, _picker.color), FaceGradient.Stop.new(1.0, Color.BLACK)]
 		_gradient_panel.set_gradient(FaceGradient.Kind.LINEAR, _gradient_stops)
+	_refresh_tip_fade_visibility()
 	gradient_previewed.emit(_effective_gradient_stops())
+
+
+## The "Fade corners" row only ever shows while the Gradient section is open AND Cap is Butt --
+## ROUND/SQUARE already get their own end treatment (the cap fan), so the setting wouldn't do
+## anything there. Called after every cap/gradient-toggle change and once at seed time.
+func _refresh_tip_fade_visibility() -> void:
+	_tip_fade_check.visible = _gradient_on and _current_cap() == StrokeRibbon.Cap.BUTT
+
+
+func _on_tip_fade_toggled(on: bool) -> void:
+	_gradient_tip_fade = on
+	gradient_tip_fade_previewed.emit(_effective_gradient_tip_fade())
 
 
 ## Rebuilds the embedded panel's stop-row list (index-sensitive -- add/remove/move/reverse/a
@@ -685,7 +723,8 @@ func _on_hide() -> void:
 			outline_committed.emit(_name.text, _picker.color, _width.value,
 				_roughness.value, _bowing.value, int(_passes.value),
 				_dash_length.value, _dash_gap.value, _current_cap(), _current_join(),
-				int(_line_count.value), _line_gap.value, _effective_gradient_stops())
+				int(_line_count.value), _line_gap.value, _effective_gradient_stops(),
+				_effective_gradient_tip_fade())
 	elif _segment_mode:
 		if r == CANCEL:
 			segment_cancelled.emit()
@@ -693,7 +732,8 @@ func _on_hide() -> void:
 			segment_committed.emit(_picker.color, _width.value,
 				_roughness.value, _bowing.value, int(_passes.value),
 				_dash_length.value, _dash_gap.value, _current_cap(), _current_join(),
-				int(_line_count.value), _line_gap.value, _effective_gradient_stops())
+				int(_line_count.value), _line_gap.value, _effective_gradient_stops(),
+				_effective_gradient_tip_fade())
 	elif r == CANCEL:
 		edit_cancelled.emit()
 	else:

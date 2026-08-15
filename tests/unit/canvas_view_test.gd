@@ -997,6 +997,51 @@ func test_view_edge_gradient_colors_degenerate_centerline_falls_back_to_midpoint
 	assert_lt(absf(col.b - 0.5), 0.01)
 
 
+## --- EdgeGradient.tip_fade (Butt-cap-only length-wise corner fade) -----------------------------
+
+
+func test_dist_to_nearest_end_picks_the_closer_end() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var centerline := PackedVector2Array([Vector2(0, 0), Vector2(10, 0)])
+	assert_eq(c.view_edge_gradient_dist_to_nearest_end(Vector2(2, 0), centerline), 2.0)
+	assert_eq(c.view_edge_gradient_dist_to_nearest_end(Vector2(8, 0), centerline), 2.0)
+	assert_eq(c.view_edge_gradient_dist_to_nearest_end(Vector2(5, 0), centerline), 5.0)
+
+
+func test_tip_fade_off_leaves_a_straight_edge_uniform_along_its_length() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var eg := EdgeGradient.new()
+	eg.stops = [FaceGradient.Stop.new(0.0, Color.WHITE), FaceGradient.Stop.new(1.0, Color.BLACK)]
+	var centerline := PackedVector2Array([Vector2(0, 0), Vector2(10, 0)])
+	# Same cross-track offset (y=2, half-width 2 -> t=1.0) at both a corner and the middle -- with
+	# tip_fade off, both must land on the exact same color (no length-wise variation at all).
+	var colors := c.view_edge_gradient_colors(
+		PackedVector2Array([Vector2(0, 2), Vector2(5, 2), Vector2(10, 2)]), eg, centerline, 4.0)
+	assert_eq(colors[0], colors[1])
+	assert_eq(colors[1], colors[2])
+
+
+## Regression coverage for the requested feature: a Butt cap's bare sharp corners show no length-
+## wise variation at all (see the test above) -- `tip_fade` blends them toward the gradient's own
+## first stop, fading back to the normal cross-track band within `TIP_FADE_WIDTH_RATIO * width_px`
+## of each end, so a corner point differs from the same cross-track offset at the middle.
+func test_tip_fade_on_blends_corner_toward_first_stop_but_leaves_middle_untouched() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var eg := EdgeGradient.new()
+	eg.stops = [FaceGradient.Stop.new(0.0, Color.WHITE), FaceGradient.Stop.new(1.0, Color.BLACK)]
+	eg.tip_fade = true
+	var centerline := PackedVector2Array([Vector2(0, 0), Vector2(20, 0)])  # long enough the middle sits well outside the fade region
+	# Both points sit exactly ON the centerline (cross_t = 0.5, the gradient's own middle sample) --
+	# isolates the length-wise fade from any cross-track difference.
+	var colors := c.view_edge_gradient_colors(
+		PackedVector2Array([Vector2(0, 0), Vector2(10, 0)]), eg, centerline, 4.0)  # corner vs. middle
+	assert_eq(colors[0], Color.WHITE)  # right at the corner: fully faded to the first stop
+	assert_eq(colors[1], eg.to_gradient().sample(0.5))  # untouched, well outside the fade region
+
+
 ## Regression: a round cap's fan used to color each point via `_edge_gradient_colors`' whole-
 ## centerline nearest-point SEARCH -- correct for BODY points, but a cap point sits entirely OUTSIDE
 ## the centerline's own span (always exactly `width_px/2` from the endpoint), so on a tightly-bowed
