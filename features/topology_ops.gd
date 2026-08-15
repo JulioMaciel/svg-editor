@@ -1344,7 +1344,19 @@ static func shape_outline_info(doc: AssetDocument, edge_ids: Array) -> Dictionar
 	# swatch/eye button entirely, even though the gradient has real, visible color -- same class of
 	# bug as CanvasView._edge_has_real_outline.
 	var has_outline := (e.gradient != null or e.stroke.a > 0.0) and e.width > 0.0
-	return {"has_outline": has_outline, "hidden": e.outline_hidden, "color": e.stroke, "width": e.width}
+	# The swatch's own preview color: e.stroke verbatim for a flat edge, but for a gradient edge
+	# that's just whichever stop happened to be first (see above) -- possibly fully transparent, an
+	# invisible swatch line even once the button itself is restored. The most-opaque stop instead
+	# always draws something visible, standing in for "what color is this line" the same way a
+	# single flat color already does for a non-gradient edge.
+	var color := e.stroke
+	if e.gradient != null and not e.gradient.stops.is_empty():
+		var best: FaceGradient.Stop = e.gradient.stops[0]
+		for s in e.gradient.stops:
+			if s.color.a > best.color.a:
+				best = s
+		color = best.color
+	return {"has_outline": has_outline, "hidden": e.outline_hidden, "color": color, "width": e.width}
 
 
 ## True if `layer_id`'s own standalone edges (assumed already lines-only by the caller -- see

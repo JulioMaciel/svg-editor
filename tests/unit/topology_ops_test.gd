@@ -580,7 +580,9 @@ func test_shape_outline_info_reports_no_outline_when_transparent() -> void:
 
 ## Bug fix regression: EdgeStore.set_gradient resyncs `e.stroke` to the gradient's own first stop
 ## color -- a transparent first stop must not read as "no outline" (dropping the Layers panel's
-## outline swatch/eye button) when the edge has a real, visible gradient.
+## outline swatch/eye button) when the edge has a real, visible gradient. The swatch's own preview
+## color must also fall back to the gradient's most-opaque stop, not the (possibly fully
+## transparent) first one -- else the button reappears but its line sample stays invisible.
 func test_shape_outline_info_reports_outline_for_gradient_with_transparent_first_stop() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
@@ -589,7 +591,9 @@ func test_shape_outline_info_reports_outline_for_gradient_with_transparent_first
 	var eg := EdgeGradient.new()
 	eg.stops = [FaceGradient.Stop.new(0.0, Color(0.0, 0.0, 0.0, 0.0)), FaceGradient.Stop.new(1.0, Color.BLACK)]
 	doc.edges.set_gradient(boundary[0], eg)
-	assert_true(TopologyOps.shape_outline_info(doc, boundary)["has_outline"])
+	var info := TopologyOps.shape_outline_info(doc, boundary)
+	assert_true(info["has_outline"])
+	assert_eq(info["color"], Color.BLACK)
 
 
 func test_shape_outline_info_empty_edge_ids_reports_no_outline() -> void:
