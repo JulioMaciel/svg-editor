@@ -5,6 +5,56 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-15 (18) — Fixed: concave-overlap patch, this time with real polygon clipping instead of a
+## closed-form corner formula
+
+Follow-up to (17) below, same day — the fourth attempt at this bug. The three prior attempts ((14)
+parallelogram, (16) bisector, (17)'s revert back to (13)'s "leave the concave side alone") all shared
+one root assumption: that the concave overlap is a small, single-sided wedge whose exact trim corner
+can be derived in closed form. Verified via an actual rendered probe (a throwaway off-screen scene,
+same technique as (2) above — `get_viewport().get_texture().get_image().save_png()`) that this
+assumption itself is wrong at a shallow angle: the two edges' full ribbon bodies, not just one rail's
+worth, genuinely overlap over a real 2D area that grows large near the shared vertex and can extend
+well past either rail — a first re-attempt at this session reusing the old "concave-side half-quad"
+framing (just swapping the corner-formula for `Geometry2D.intersect_polygons`) rendered a spurious
+solid-black triangle displaced ~150-300px down the strip's own body while leaving the true near-vertex
+overlap completely unpatched — same "looks plausible, wrong on real geometry" failure as (14)/(16),
+caught this time by the probe instead of shipping.
+
+Fix, `CanvasView._append_joint_concave_blend`: build each edge's own FULL-width local ribbon rectangle
+near the joint (both rails, `_full_ribbon_quad`) instead of a single-side half-quad, intersect the two
+via `Geometry2D.intersect_polygons` (robust at any angle — exact clipping, not a formula that can blow
+up), and color every point in the true overlap as a blend of both edges' own local colors
+(`_edge_local_point_color`, reusing the cap-coloring local-frame formula for an arbitrary point).
+Weight is a "how deep inside each edge's own body" containment (1.0 at that edge's own centerline,
+fading linearly to 0.0 at EITHER of its own two rails — `contain1`/`contain2` in the function),
+not distance to one fixed rail line: the old distance-to-one-rail weight (still used correctly in the
+half-quad framing, kept for one intermediate revision) only guarantees continuity where the boundary
+happens to be that one specific line, which stops being true once the region spans both rails.
+Containment stays correct regardless of which of an edge's two rails a boundary point actually exits
+through, so the patch matches whichever edge is the only one still drawing there at every edge of the
+region, not just one side of it. The convex side's own hard-cut gap fan (`_append_joint_side_fan`,
+(11)-(13)) is untouched — this only replaces the concave/overlap treatment.
+
+Verified against an actual GPU-rendered probe at both a shallow (~19°) and a right-angle (90°) bend,
+with a plain 2-stop and a symmetric 3-stop dark-bright-dark "glow" gradient (the shape of the original
+real-asset bug that started this whole investigation) — all four render as a smooth, continuous band
+wrapping the round joint with no wedge, no seam, no displaced artifact. `tests/unit/canvas_view_test.gd`:
+`test_joint_bridge_batch_gradient_apex_uses_centerline_not_rail_extreme` extended (was exactly 5 verts,
+now >5 — the concave blend appends its own, checked for the same "brightest point stays bright at the
+joint" invariant the apex fix already established for the convex fan); `..._fills_only_the_convex_side_
+for_either_turn_direction` renamed to `..._fan_is_hard_cut_on_the_convex_side_only` and rewritten around
+the new dual-sided reality (the fan itself stays a hard, uniform color; the concave blend is checked via
+a green=0/red+blue=1 invariant that only a genuine RED<->BLUE blend can satisfy); new
+`test_joint_bridge_batch_concave_blend_stays_bounded_on_a_shallow_bend` pins every patch vertex within a
+generous, finite multiple of the stroke's own half-width of the joint — a direct regression guard for
+the exact "spurious displaced triangle" failure this attempt's own first re-try produced, and the kind
+of unbounded-blowup failure (14)/(16) each hit from their closed-form corners.
+
+Parse clean · 1361/1361 tests pass · EXE rebuilt.
+
+---
+
 ## 2026-08-15 (17) — Reverted (again): concave-overlap patch, still wrong on a real asset
 
 Follow-up to (16) below, same day. (16)'s bisector-line fix was verified correct on every hand-built

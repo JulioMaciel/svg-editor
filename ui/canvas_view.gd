@@ -2305,13 +2305,22 @@ func view_joint_bridge_batch(e1id: int, e2id: int, vid: int, layer_opacity: floa
 ## (same shape `_append_gradient_cap` already uses for a real cap) sidesteps the generic
 ## triangulator entirely -- a fan from a known-convex center never needs one.
 ##
-## Only ONE side actually needs filling: at any real bend, exactly one side is convex (the two
-## edges' rails pull apart, leaving a real gap) and the other is concave (the two edges' own bodies
-## already overlap there, harmlessly). Filling both unconditionally was a real bug (reported with a
+## Only ONE side ever needs a GAP fan: at any real bend, exactly one side is convex (the two edges'
+## rails pull apart, leaving a real gap) and the other is concave (the two edges' own bodies already
+## overlap there instead). Fanning both with the SAME gap shape was a real bug (reported with a
 ## screenshot) -- the concave side's fan drew a spurious hard-edged triangle right on top of the
-## already-correct overlap, visibly messier than doing nothing there. Which side is convex flips
-## with the turn direction, so it's picked per joint via the signed turn (see `_joint_turn_sign`)
-## instead of always filling both.
+## overlap. Which side is convex flips with the turn direction, so it's picked per joint via the
+## signed turn (see `_joint_turn_sign`).
+##
+## The concave side gets its OWN, different treatment: for a gradient, the overlap is genuinely
+## colored twice (once per edge, from each one's own unrelated local frame) and whichever draws last
+## wins outright -- a hard straight cut exactly where the winner's own rail ends. Two closed-form
+## attempts at finding "the correct trim corner" (2026-08-15, both reverted) looked right on
+## hand-built 90-degree cases and both broke differently on a real shallow-angle asset -- a corner
+## formula is fragile exactly where the two rail normals nearly coincide. `_append_joint_concave_blend`
+## replaces the whole idea: real polygon clipping (`Geometry2D.intersect_polygons`, robust at any
+## angle) finds the true overlap, and a smooth distance-to-each-rail blend colors it -- no corner
+## point, nothing that can blow up. Flat color is untouched (still an invisible no-op, gated inside).
 func _build_joint_bridge_batch(e1: EdgeData, e2: EdgeData, vid: int, layer_opacity: float) -> Dictionary:
 	var empty := {"verts": PackedVector2Array(), "colors": PackedColorArray(), "indices": PackedInt32Array()}
 	if not _joint_bridge_eligible(e1, e2):
@@ -2357,6 +2366,8 @@ func _build_joint_bridge_batch(e1: EdgeData, e2: EdgeData, vid: int, layer_opaci
 			v_screen + normal_prev * half1, v_screen + normal_next * half2,
 			StrokeRibbon.join_bridge(v_screen, normal_prev, normal_next, half_avg, join),
 			_edge_extreme_color(e1, 1.0, layer_opacity), _edge_extreme_color(e2, 1.0, layer_opacity))
+	_append_joint_concave_blend(verts, colors, indices, e1, dir1, normal_prev, half1,
+		e2, dir2, normal_next, half2, v_screen, vid, layer_opacity)
 	if indices.is_empty():
 		return empty
 	return {"verts": verts, "colors": colors, "indices": indices}
@@ -2436,6 +2447,98 @@ func _edge_extreme_color(e: EdgeData, t: float, layer_opacity: float) -> Color:
 		var c := e.gradient.to_gradient().sample(t)
 		return Color(c.r, c.g, c.b, c.a * layer_opacity)
 	return Color(e.stroke.r, e.stroke.g, e.stroke.b, e.stroke.a * layer_opacity)
+
+
+## Same as `_edge_extreme_color`, but for an arbitrary POINT `p` instead of a fixed rail extreme --
+## sampled in `e`'s own local frame (`anchor`+`tangent`, same convention `_cap_gradient_colors`
+## already uses), so it's exactly what `e`'s own body/cap would render at `p` if `e` were drawing
+## there alone. Used by `_append_joint_concave_blend` to fade between two edges' own colors instead
+## of picking one outright.
+func _edge_local_point_color(e: EdgeData, p: Vector2, anchor: Vector2, tangent: Vector2, width_px: float, layer_opacity: float) -> Color:
+	if e.gradient != null:
+		var c := _cap_gradient_colors(PackedVector2Array([p]), e.gradient, anchor, tangent, width_px)[0]
+		return Color(c.r, c.g, c.b, c.a * layer_opacity)
+	return Color(e.stroke.r, e.stroke.g, e.stroke.b, e.stroke.a * layer_opacity)
+
+
+## Two independent standalone edges meeting at a shared vertex are never fused into one ribbon (see
+## `StrokeRibbon`'s own header comment) -- each draws its OWN full-width body right up to `vid`, so
+## near a shallow-angle joint (where the two centerlines are still close together) their bodies
+## don't just touch at one rail, they genuinely overlap over a real 2D area that can extend well past
+## either rail -- painter's-algorithm "one wins" is a no-op for flat color (same color either way) but
+## a hard, straight-edged cut for a gradient (each edge colors that whole area from its own unrelated
+## local frame). Finds the TRUE overlap via `Geometry2D.intersect_polygons` on each edge's own
+## FULL-width local rectangle (both rails, not just one side -- an earlier version of this function
+## used a single concave-side half-quad, following the same "which side is concave" framing the two
+## reverted closed-form attempts used; verified via an actual rendered probe that it was wrong at a
+## shallow angle, missing the real near-vertex overlap while spuriously patching a displaced strip
+## further down the body instead -- shallow-angle overlap isn't confined to one side at all) and
+## colors every point in it as a blend of `e1`'s and `e2`'s own local colors, weighted by a smooth
+## "how deep inside each edge's own body" containment (1.0 at that edge's own centerline, fading
+## linearly to 0.0 at EITHER of its own rails) rather than distance to one fixed rail line -- this
+## stays correct no matter which of an edge's two rails a boundary point actually exits through
+## (unlike a single-line distance, which only has one rail to be exact at), so it's continuous with
+## whichever edge is the only one still drawing there, at every edge of the intersection region, not
+## just one side of it.
+func _append_joint_concave_blend(verts: PackedVector2Array, colors: PackedColorArray, indices: PackedInt32Array,
+		e1: EdgeData, dir1: Vector2, normal_prev: Vector2, half1: float,
+		e2: EdgeData, dir2: Vector2, normal_next: Vector2, half2: float,
+		v_screen: Vector2, vid: int, layer_opacity: float) -> void:
+	if e1.gradient == null and e2.gradient == null:
+		return  # flat color: the overlap is already an invisible no-op, nothing to smooth
+	var len1 := _joint_wedge_length(e1, vid, v_screen, half1, half2)
+	var len2 := _joint_wedge_length(e2, vid, v_screen, half1, half2)
+	var quad1 := _full_ribbon_quad(v_screen, dir1, normal_prev, half1, len1)
+	var quad2 := _full_ribbon_quad(v_screen, dir2, normal_next, half2, len2)
+	var pieces := Geometry2D.intersect_polygons(quad1, quad2)
+	if pieces.is_empty():
+		return
+	var width1_px := half1 * 2.0
+	var width2_px := half2 * 2.0
+	var tangent1 := -dir1  # e1's own forward direction ARRIVING at vid (see `_cap_gradient_colors`'s convention)
+	var tangent2 := dir2  # e2's own forward direction LEAVING vid
+	for piece: PackedVector2Array in pieces:
+		if piece.size() < 3:
+			continue
+		var tris := Geometry2D.triangulate_polygon(piece)
+		if tris.is_empty():
+			continue
+		var base := verts.size()
+		for p in piece:
+			var contain1 := clampf(1.0 - absf((p - v_screen).dot(normal_prev)) / half1, 0.0, 1.0)
+			var contain2 := clampf(1.0 - absf((p - v_screen).dot(normal_next)) / half2, 0.0, 1.0)
+			var denom := contain1 + contain2
+			var w := 0.5 if denom <= 0.0000001 else contain2 / denom
+			var c1 := _edge_local_point_color(e1, p, v_screen, tangent1, width1_px, layer_opacity)
+			var c2 := _edge_local_point_color(e2, p, v_screen, tangent2, width2_px, layer_opacity)
+			verts.append(p)
+			colors.append(c1.lerp(c2, w))
+		for idx in tris:
+			indices.append(base + idx)
+
+
+## `e`'s own full-width ribbon rectangle near the shared joint: `anchor` +/- `half` along `normal`,
+## extended `len` along `dir` (away from the joint) -- the region `e`'s own body actually occupies
+## there, both rails included (see `_append_joint_concave_blend`'s own doc comment for why the
+## concave-only half this used to be was wrong at a shallow angle).
+func _full_ribbon_quad(anchor: Vector2, dir: Vector2, normal: Vector2, half: float, len: float) -> PackedVector2Array:
+	var near_a := anchor + normal * half
+	var near_b := anchor - normal * half
+	return PackedVector2Array([near_a, near_b, near_b + dir * len, near_a + dir * len])
+
+
+## How far `_append_joint_concave_blend` extends edge `e`'s own local wedge along its own tangent,
+## away from `vid` -- generous enough to fully contain any realistic overlap (`Geometry2D
+## .intersect_polygons` only ever returns the genuine bounded overlap regardless of how far the
+## source quads extend, so oversizing this is harmless), but never past `e`'s own real far endpoint --
+## there's no real ribbon geometry beyond that to blend against.
+func _joint_wedge_length(e: EdgeData, vid: int, v_screen: Vector2, half1: float, half2: float) -> float:
+	var generous := maxf(half1, half2) * 12.0
+	var other := e.b if vid == e.a else e.a
+	if other == vid:
+		return generous
+	var far_screen := _world_screen(Vector2(_doc.vertices.get_pos(other)))
+	return minf(generous, v_screen.distance_to(far_screen))
 
 
 ## Draws one gradient-colored ribbon `strip` (see StrokeRibbon.build_strip) as a run of small LOCAL
