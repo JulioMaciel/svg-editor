@@ -5,6 +5,39 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-15 (16) — Fixed: concave-overlap patch, real bisector-line intersection this time
+
+Follow-up to (14)'s revert below, same day. The user re-explained the correct fix with a precise
+geometric description, backed by a real render at the actual shallow bend angle with the wrong
+region highlighted: the concave patch should be trimmed exactly along "the line between the vertex
+where the lines first touch, and the point their [own rail lines'] centers touch" — i.e. the ANGLE
+BISECTOR from the shared vertex, not the vector-parallelogram shortcut (14) used (which only matched
+the bisector by coincidence at exactly 90 degrees, and blew up at shallow angles).
+
+Fix: `_line_intersection(p1, d1, p2, d2)` (new, standard 2D line-line intersection via
+`Vector2.cross`) finds where the WINNER edge's own concave-side rail LINE crosses the angle-bisector
+line through the joint (`bisector_dir = (normal_prev + normal_next).normalized()`) — replacing (14)'s
+`corner4 = r_winner + r_loser - vid`. Verified algebraically (and now by a dedicated regression test)
+that the LOSER's own rail line crosses the SAME bisector at the same point, by the bisector's own
+symmetry — so trimming just the winner's line against the bisector is enough; no separate loser-side
+computation needed. Guarded against a near-180-degree reversal (`normal_prev.dot(normal_next) >
+-0.999999`), where the bisector direction itself is undefined — same degenerate case
+`StrokeRibbon._bend_points`' own MITER branch already guards against, just checked here directly
+since this new patch doesn't route through `_bend_points` at all.
+
+`test_joint_bridge_batch_concave_patch_stays_close_at_a_shallow_bend` (new) is the regression test
+for (14)'s exact failure mode — a genuinely shallow bend (edge2 continues almost, but not quite,
+straight from edge1), asserting every produced vertex stays within a few half-widths of the joint
+rather than ballooning outward. The other three joint-bridge tests from (13)/(14) are otherwise
+unchanged from (14)'s version (re-applied after the revert): vert count 5->9 on the gradient-apex
+test (gap fan + concave patch both fire), position-based (not color-based) assertions for "only the
+convex side gets the gap fan" so the new concave patch can't interfere with that check, and the
+"lower id wins the concave patch" test using two edges with non-overlapping-colored gradients.
+
+Parse clean · 1362/1362 tests pass · EXE rebuilt.
+
+---
+
 ## 2026-08-15 (14) — Tried and reverted: concave-overlap patch, bad math on shallow bends
 
 Follow-up to (13) below, same day. The convex/gap side renders correctly, but on the concave side a

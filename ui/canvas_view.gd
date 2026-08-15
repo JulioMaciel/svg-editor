@@ -2276,7 +2276,7 @@ func _draw_joint_bridge(e1id: int, e2id: int, vid: int, layer_opacity: float) ->
 	var e2 := _doc.edges.get_edge(e2id)
 	if e1 == null or e2 == null:
 		return
-	var batch := _build_joint_bridge_batch(e1, e2, vid, layer_opacity)
+	var batch := _build_joint_bridge_batch(e1, e2, e1id, e2id, vid, layer_opacity)
 	var indices: PackedInt32Array = batch["indices"]
 	if indices.is_empty():
 		return
@@ -2291,7 +2291,7 @@ func view_joint_bridge_batch(e1id: int, e2id: int, vid: int, layer_opacity: floa
 	var e2 := _doc.edges.get_edge(e2id)
 	if e1 == null or e2 == null:
 		return {"verts": PackedVector2Array(), "colors": PackedColorArray(), "indices": PackedInt32Array()}
-	return _build_joint_bridge_batch(e1, e2, vid, layer_opacity)
+	return _build_joint_bridge_batch(e1, e2, e1id, e2id, vid, layer_opacity)
 
 
 ## Every point `StrokeRibbon.join_bridge` returns for a given side sits at a CONSTANT radius from
@@ -2305,14 +2305,33 @@ func view_joint_bridge_batch(e1id: int, e2id: int, vid: int, layer_opacity: floa
 ## (same shape `_append_gradient_cap` already uses for a real cap) sidesteps the generic
 ## triangulator entirely -- a fan from a known-convex center never needs one.
 ##
-## Only ONE side actually needs filling: at any real bend, exactly one side is convex (the two
+## Only ONE side actually needs GAP-filling: at any real bend, exactly one side is convex (the two
 ## edges' rails pull apart, leaving a real gap) and the other is concave (the two edges' own bodies
-## already overlap there, harmlessly). Filling both unconditionally was a real bug (reported with a
-## screenshot) -- the concave side's fan drew a spurious hard-edged triangle right on top of the
-## already-correct overlap, visibly messier than doing nothing there. Which side is convex flips
-## with the turn direction, so it's picked per joint via the signed turn (see `_joint_turn_sign`)
-## instead of always filling both.
-func _build_joint_bridge_batch(e1: EdgeData, e2: EdgeData, vid: int, layer_opacity: float) -> Dictionary:
+## already overlap there instead). Filling both with the SAME gap-fan shape was a real bug (reported
+## with a screenshot) -- the concave side's fan drew a spurious hard-edged triangle right on top of
+## the overlap. Which side is convex flips with the turn direction, so it's picked per joint via the
+## signed turn (see `_joint_turn_sign`).
+##
+## The concave side has its own, DIFFERENT problem for a gradient: it's not a gap, it's genuinely
+## covered by BOTH edges' own bodies at once, each coloring it from its own unrelated cross-track
+## frame -- whichever draws last wins that whole overlap, but the straight line where its OWN body
+## ends cuts across the middle of what should be one smooth gradient patch, reading as a stray
+## seam/triangle right on the joint. Flat color never shows this (same color both edges, invisible),
+## which is why this only matters here.
+##
+## Fix: repaint the overlap with ONE edge's own pattern ("prioritize one of them, any of them" --
+## lower edge id wins), trimmed exactly to the ANGLE BISECTOR from `vid` -- the user's own
+## description of the correct cut: "the line between the vertex where the lines first touch, and the
+## point their [own rail lines'] centers touch". A first attempt used a vector-parallelogram
+## shortcut (`r1 + r2 - vid`) instead of the true bisector intersection -- it only happened to match
+## the bisector at a 90-degree bend (reported working), but at a SHALLOW bend the two rail normals
+## nearly coincide, so that shortcut shot the far corner out to roughly `vid + 2*half` -- twice the
+## stroke's own half-width past the joint -- instead of the true (much closer) bisector-line
+## intersection, rendering as a bright spike (reported with a screenshot on a real shallow-angle
+## asset, reverted same day). `_bisector_line_intersection` (below) computes the real one: the point
+## where the WINNER's own concave-side rail LINE crosses the angle bisector through `vid` -- provably
+## the same point the LOSER's own rail line would cross it too, by the bisector's own symmetry.
+func _build_joint_bridge_batch(e1: EdgeData, e2: EdgeData, e1id: int, e2id: int, vid: int, layer_opacity: float) -> Dictionary:
 	var empty := {"verts": PackedVector2Array(), "colors": PackedColorArray(), "indices": PackedInt32Array()}
 	if not _joint_bridge_eligible(e1, e2):
 		return empty
@@ -2345,21 +2364,52 @@ func _build_joint_bridge_batch(e1: EdgeData, e2: EdgeData, vid: int, layer_opaci
 	var verts := PackedVector2Array()
 	var colors := PackedColorArray()
 	var indices := PackedInt32Array()
-	if turn > 0.0:
-		# Convex side: the "right" (-half) offset -- see `_joint_turn_sign`'s own doc comment.
+	var gap_right := turn > 0.0
+	if gap_right:
+		# Convex/gap side: the "right" (-half) offset -- see `_joint_turn_sign`'s own doc comment.
 		_append_joint_side_fan(verts, colors, indices, v_screen, center_color,
 			v_screen + normal_prev * (-half1), v_screen + normal_next * (-half2),
 			StrokeRibbon.join_bridge(v_screen, normal_prev, normal_next, -half_avg, join),
 			_edge_extreme_color(e1, 0.0, layer_opacity), _edge_extreme_color(e2, 0.0, layer_opacity))
 	else:
-		# Convex side: the "left" (+half) offset.
+		# Convex/gap side: the "left" (+half) offset.
 		_append_joint_side_fan(verts, colors, indices, v_screen, center_color,
 			v_screen + normal_prev * half1, v_screen + normal_next * half2,
 			StrokeRibbon.join_bridge(v_screen, normal_prev, normal_next, half_avg, join),
 			_edge_extreme_color(e1, 1.0, layer_opacity), _edge_extreme_color(e2, 1.0, layer_opacity))
+	if (e1.gradient != null or e2.gradient != null) and normal_prev.dot(normal_next) > -0.999999:
+		var winner_is_e1 := e1id < e2id
+		var winner: EdgeData = e1 if winner_is_e1 else e2
+		var winner_dir := dir1 if winner_is_e1 else dir2
+		var concave_t := 0.0 if not gap_right else 1.0  # the OTHER offset side from the gap fan above
+		var winner_normal := normal_prev if winner_is_e1 else normal_next
+		var winner_half := half1 if winner_is_e1 else half2
+		var loser_normal := normal_next if winner_is_e1 else normal_prev
+		var loser_half := half2 if winner_is_e1 else half1
+		var concave_sign := -1.0 if concave_t < 0.5 else 1.0
+		var r_winner := v_screen + winner_normal * (concave_sign * winner_half)
+		var r_loser := v_screen + loser_normal * (concave_sign * loser_half)
+		var bisector_dir := (normal_prev + normal_next).normalized()
+		var trim_point := _line_intersection(r_winner, winner_dir, v_screen, bisector_dir)
+		var winner_center := _edge_extreme_color(winner, 0.5, layer_opacity)
+		var winner_extreme := _edge_extreme_color(winner, concave_t, layer_opacity)
+		_append_joint_side_fan(verts, colors, indices, v_screen, winner_center,
+			r_loser, r_winner, PackedVector2Array([trim_point]), winner_extreme, winner_extreme)
 	if indices.is_empty():
 		return empty
 	return {"verts": verts, "colors": colors, "indices": indices}
+
+
+## 2D line-line intersection: line 1 through `p1` with direction `d1`, line 2 through `p2` with
+## direction `d2`. Falls back to `p1` if the lines are parallel (`d1.cross(d2) == 0`) -- shouldn't
+## happen given this function's one caller already guards against a near-180-degree bend (where the
+## bisector direction itself is undefined) before calling in.
+func _line_intersection(p1: Vector2, d1: Vector2, p2: Vector2, d2: Vector2) -> Vector2:
+	var denom := d1.cross(d2)
+	if is_zero_approx(denom):
+		return p1
+	var t := (p2 - p1).cross(d2) / denom
+	return p1 + d1 * t
 
 
 ## Fan-triangulates one side's gap (`from_pt` -> `mid`'s own points -> `to_pt`, all at constant
