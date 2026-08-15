@@ -5,6 +5,28 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-15 (5) — Fixed: "Fade corners" turned the whole stroke solid white instead of just
+## fading its ends
+
+Follow-up to the entry below, same day. User tried the new toggle on a short, wide "sample line"
+test shape (length only ~4x its own width) and the whole thing turned flat white instead of showing
+a normal band with faded tips. Root cause: `_edge_gradient_colors` per-point math was correct in
+isolation, but a straight (or otherwise coarsely-sampled) edge's ribbon only has geometry ROWS at its
+actual polyline vertices — a plain 2-point line has exactly two rows, its two endpoints, both of
+which really do sit at arc-length 0 from an end, so both got colored fully toward the tip color. The
+GPU then linearly interpolates vertex color across the ENTIRE quad between those two rows, not just
+near them, painting the whole stroke the tip color. Fixed by inserting a genuine intermediate vertex
+at the fade boundary before building the ribbon (`CanvasView._subdivide_for_tip_fade`/
+`_insert_at_arc_length`, called from `_draw_ribbon_edge` only when `gradient.tip_fade`), confining
+the GPU's interpolation to just the fade region and leaving the rest of the ribbon's rows — and the
+normal cross-track band between them — untouched. Handles a short edge where the two fade regions
+overlap correctly too (both inserts land in the right sorted order regardless of which was computed
+first).
+
+Parse clean · 1336/1336 tests pass · EXE rebuilt.
+
+---
+
 ## 2026-08-15 (4) — Added: "Fade corners", an optional Butt-cap-only extra length-wise gradient
 ## fade at an edge's sharp corners
 

@@ -1042,6 +1042,60 @@ func test_tip_fade_on_blends_corner_toward_first_stop_but_leaves_middle_untouche
 	assert_eq(colors[1], eg.to_gradient().sample(0.5))  # untouched, well outside the fade region
 
 
+## Regression: a short, wide edge (length only ~4x its own width) turned solid white the instant
+## tip_fade was enabled -- StrokeRibbon.build_strip on a straight 2-point centerline produces a
+## ribbon with only its two endpoint rows, both of which _edge_gradient_colors correctly colors
+## fully toward the tip color (both really are exactly at distance 0 from an end); the GPU then
+## linearly interpolates vertex color between those two all-tip-colored rows across the WHOLE
+## stroke, not just its ends. `_subdivide_for_tip_fade` inserts a genuine "still normal" vertex at
+## the fade boundary so the interpolation stays confined to the fade region itself.
+func test_subdivide_for_tip_fade_inserts_a_point_at_each_fade_boundary() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var pts := PackedVector2Array([Vector2(0, 0), Vector2(0, 100)])
+	var out := c.view_subdivide_for_tip_fade(pts, 10.0)
+	assert_eq(out.size(), 4)
+	assert_eq(out[0], Vector2(0, 0))
+	assert_eq(out[1], Vector2(0, 10))
+	assert_eq(out[2], Vector2(0, 90))
+	assert_eq(out[3], Vector2(0, 100))
+
+
+func test_subdivide_for_tip_fade_noop_when_distance_is_zero() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var pts := PackedVector2Array([Vector2(0, 0), Vector2(0, 100)])
+	assert_eq(c.view_subdivide_for_tip_fade(pts, 0.0), pts)
+
+
+## Fade distance right at an existing endpoint -- no new vertex needed, would be a degenerate
+## zero-length quad.
+func test_subdivide_for_tip_fade_skips_insert_when_already_at_a_vertex() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var pts := PackedVector2Array([Vector2(0, 0), Vector2(0, 100)])
+	var out := c.view_subdivide_for_tip_fade(pts, 0.005)  # within the 0.01px tolerance of vertex 0
+	assert_eq(out.size(), 2)
+
+
+## A very short edge where the two fade regions overlap -- both insertions must still land at their
+## own correct arc-length position (order of the two independent inserts doesn't matter), producing
+## 4 points with the near-start point BEYOND the near-end point (they've crossed, which is exactly
+## what "the whole short edge is inside both fade regions" means geometrically).
+func test_subdivide_for_tip_fade_handles_overlapping_fade_regions_on_a_short_edge() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var pts := PackedVector2Array([Vector2(0, 0), Vector2(0, 10)])
+	var out := c.view_subdivide_for_tip_fade(pts, 8.0)  # 2*8=16 > total length 10
+	assert_eq(out.size(), 4)
+	# Insertion always respects arc-length order regardless of which target was computed first --
+	# the "near end" target (total - d = 2) sorts before the "near start" target (d = 8) here.
+	assert_eq(out[0], Vector2(0, 0))
+	assert_eq(out[1], Vector2(0, 2))  # total(10) - d(8), from start
+	assert_eq(out[2], Vector2(0, 8))  # d, from start
+	assert_eq(out[3], Vector2(0, 10))
+
+
 ## Regression: a round cap's fan used to color each point via `_edge_gradient_colors`' whole-
 ## centerline nearest-point SEARCH -- correct for BODY points, but a cap point sits entirely OUTSIDE
 ## the centerline's own span (always exactly `width_px/2` from the endpoint), so on a tightly-bowed

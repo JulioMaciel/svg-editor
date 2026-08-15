@@ -1577,6 +1577,57 @@ func view_edge_gradient_dist_to_nearest_end(p: Vector2, centerline: PackedVector
 	return _dist_to_nearest_end(p, centerline)
 
 
+## Ensures `pts` has a genuine vertex at arc-length `d` from EACH end (inserted if not already
+## effectively there) before it's handed to StrokeRibbon.build_strip for a tip_fade edge. Without
+## this, a straight (or otherwise coarsely-sampled) 2-point centerline's ribbon has only its two
+## endpoint rows -- `_edge_gradient_colors` correctly colors both of them fully toward the tip color
+## (both ARE exactly at distance 0 from an end), but the GPU then linearly interpolates vertex color
+## across the WHOLE quad between those two rows, painting the entire stroke the tip color instead of
+## just its very ends. Inserting a real "still normal" vertex right at the fade boundary confines the
+## GPU's interpolation to just the fade region itself. Real bug, reported: a short, wide "sample
+## line" (length only ~4x its own width) turned solid white the instant tip_fade was enabled.
+func _subdivide_for_tip_fade(pts: PackedVector2Array, d: float) -> PackedVector2Array:
+	if pts.size() < 2 or d <= 0.0:
+		return pts
+	var total := 0.0
+	for i in pts.size() - 1:
+		total += pts[i].distance_to(pts[i + 1])
+	if total <= 0.0:
+		return pts
+	var out := _insert_at_arc_length(pts, minf(d, total))
+	out = _insert_at_arc_length(out, maxf(total - d, 0.0))
+	return out
+
+
+## Inserts one new point at arc-length `d` along `pts` (measured from `pts[0]`), splitting whichever
+## segment contains it -- a no-op if `d` would land within 0.01px of an already-existing vertex
+## (avoids a degenerate zero-length quad).
+func _insert_at_arc_length(pts: PackedVector2Array, d: float) -> PackedVector2Array:
+	var cum := 0.0
+	for i in pts.size() - 1:
+		var seg_len := pts[i].distance_to(pts[i + 1])
+		if seg_len <= 0.0:
+			continue
+		if d <= cum + seg_len + 0.001:
+			var local := clampf(d - cum, 0.0, seg_len)
+			if local < 0.01 or seg_len - local < 0.01:
+				return pts
+			var out := PackedVector2Array()
+			for j in i + 1:
+				out.append(pts[j])
+			out.append(pts[i].lerp(pts[i + 1], local / seg_len))
+			for j in range(i + 1, pts.size()):
+				out.append(pts[j])
+			return out
+		cum += seg_len
+	return pts
+
+
+## Test seam: exposes _subdivide_for_tip_fade directly.
+func view_subdivide_for_tip_fade(pts: PackedVector2Array, d: float) -> PackedVector2Array:
+	return _subdivide_for_tip_fade(pts, d)
+
+
 ## Signed cross-track offset of `p` from the nearest point on polyline `centerline`, mapped to
 ## 0..1 (0.5 = exactly on the centerline, 0/1 = width_px/2 to either side, clamped beyond that).
 func _cross_track_t(p: Vector2, centerline: PackedVector2Array, width_px: float) -> float:
@@ -2073,12 +2124,17 @@ func _draw_ribbon_edge(e: EdgeData, eid: int, a: Vector2, b: Vector2, color: Col
 			var offset_pts := StrokeRibbon.offset(screen_pts, offset_dist)
 			for seg in DashSplitter.split(offset_pts, e.dash_length * _zoom, e.dash_gap * _zoom):
 				if gradient != null:
-					var strip := StrokeRibbon.build_strip(seg, width, e.cap, e.join)
+					# tip_fade needs a genuine intermediate vertex at the fade boundary -- a straight
+					# 2-point seg has only its two endpoint rows, and GPU vertex-color interpolation
+					# between two fully-tip-colored rows would paint the WHOLE stroke the tip color,
+					# not just its very ends (real bug, see _subdivide_for_tip_fade's own comment).
+					var g_seg := _subdivide_for_tip_fade(seg, width * TIP_FADE_WIDTH_RATIO) if gradient.tip_fade else seg
+					var strip := StrokeRibbon.build_strip(g_seg, width, e.cap, e.join)
 					var right: PackedVector2Array = strip["right"]
 					if right.size() >= 2:
-						_draw_gradient_ribbon(strip, gradient, seg, width)
+						_draw_gradient_ribbon(strip, gradient, g_seg, width)
 					else:
-						draw_polyline_colors(seg, _edge_gradient_colors(seg, gradient, seg, width), width)
+						draw_polyline_colors(g_seg, _edge_gradient_colors(g_seg, gradient, g_seg, width), width)
 				else:
 					var poly := StrokeRibbon.build_polygon(seg, width, e.cap, e.join)
 					if poly.size() >= 3:

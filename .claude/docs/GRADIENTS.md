@@ -445,11 +445,25 @@ not be paintable like shapes, and the axis idea itself was wrong. The actual des
   point nears whichever end of the centerline is closer, fading in linearly over the last
   `CanvasView.TIP_FADE_WIDTH_RATIO * width_px` (half the stroke's on-screen width, chosen to match
   the SQUARE cap's own extension distance — no separate authored distance field) of length; beyond
-  that it's the untouched normal band. Implemented entirely inside `CanvasView._edge_gradient_colors`
-  (a per-point blend against `_dist_to_nearest_end`, a small arc-length nearest-segment search
-  separate from `_cross_track_t`'s own) — no new geometry, no new draw call, since a Butt cap's sharp
-  corners are already just the ribbon rails' own first/last points, covered by the very same per-point
-  pass the body already runs through.
+  that it's the untouched normal band. Per-point color math lives in `CanvasView
+  ._edge_gradient_colors` (a blend against `_dist_to_nearest_end`, a small arc-length nearest-segment
+  search separate from `_cross_track_t`'s own) — but that alone isn't sufficient, see the geometry fix
+  immediately below.
+  - **Needs a genuine intermediate vertex at the fade boundary, or it paints the WHOLE stroke the tip
+    color (real bug, reported same day the feature shipped).** A straight (or otherwise coarsely-
+    sampled) edge's ribbon only has rows at its actual polyline vertices — for a plain 2-point line
+    that's just the two endpoints, both of which `_edge_gradient_colors` correctly colors fully
+    toward the tip color (both really do sit at arc-length 0 from an end). But the GPU then linearly
+    interpolates vertex color across the ENTIRE quad between those two all-tip-colored rows, not just
+    near them — so the whole stroke turned solid white the instant tip_fade was checked on a short,
+    wide "sample line" test shape (length only ~4x its own width) the user tried it on first. Fixed
+    by `CanvasView._subdivide_for_tip_fade(pts, d)` (called from `_draw_ribbon_edge` right before
+    `StrokeRibbon.build_strip`, only when `gradient.tip_fade`): inserts one real vertex at arc-length
+    `d` from EACH end (`_insert_at_arc_length`, a no-op within 0.01px of an already-existing vertex)
+    so the GPU's interpolation stays confined to the fade region itself, leaving the rest of the
+    ribbon's own rows — and therefore the whole normal cross-track band between them — untouched.
+    Correctly handles a short edge where the two fade regions overlap (both inserts still land at
+    their own correct arc-length position, in sorted order, regardless of which was computed first).
   - **Only meaningful when the edge's `cap` is Butt — enforced once, at the authoring choke point,
     never re-checked at render time.** `RawStrokeEditSession._apply` (`eg.tip_fade = fields
     .get("gradient_tip_fade", false) and fields["cap"] == StrokeRibbon.Cap.BUTT`) and `TopologyOps
