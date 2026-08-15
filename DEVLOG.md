@@ -5,41 +5,6 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
-## 2026-08-15 (14) — Fixed: concave joint overlap showed a mismatched gradient seam
-
-Follow-up to (13) below, same day. Clarified report: the convex/gap side now renders correctly, but
-on the CONCAVE side, a gradient standalone line still shows a small stray triangle/seam right at the
-bend. Root cause is different from every fix above it: on the concave side, both edges' own BUTT-cut
-ribbon bodies genuinely OVERLAP (each is a half-infinite strip cut flat at the joint; two such strips
-at an angle always overlap on one side and gap on the other — see (13)). For flat color the overlap
-is an invisible no-op (same color twice); for a gradient, each edge colors that shared area from its
-OWN unrelated cross-track frame, and whichever edge happens to draw last wins the whole area with a
-straight cut running through what should read as one smooth gradient patch — visible as a seam.
-Suggested by the user: verify the edge is gradient, and just prioritize one of the two edges instead
-of leaving it to whichever draws last.
-
-Fix: `_build_joint_bridge_batch` now also repaints the concave overlap with ONE edge's own pattern —
-the lower-id edge always wins ("prioritize one of them, any of them"), gated on `e1.gradient != null
-or e2.gradient != null` (flat pairs are untouched, matching the user's own observation that flat
-already works). The overlap of two half-infinite strips is always a parallelogram: the shared vertex,
-each edge's own concave-side rail corner, and a 4th corner where their two rail LINES cross
-(`r_winner + r_loser - vid`, plain vector-parallelogram completion). Reuses `_append_joint_side_fan`
-again — apex = winner's own centerline color (t=0.5), boundary = winner's own extreme color (t=0/1,
-uniform, no blending with the loser at all this time, unlike the gap fan's cross-edge blend).
-
-`_build_joint_bridge_batch`/`view_joint_bridge_batch` gained `e1id`/`e2id` params (needed to compare
-ids for the winner pick). Test changes: `test_joint_bridge_batch_gradient_apex_uses_centerline_not_
-rail_extreme`'s vert count grew from 5 to 9 (gap fan + concave patch, both fire on that gradient
-joint); `test_joint_bridge_batch_fills_only_the_convex_side_for_either_turn_direction` switched from
-color-based to position-based assertions (flat color, no gradient, so the new concave patch never
-fires — isolates the "only one side gets the GAP fan" check from the new concave-patch feature); new
-`test_joint_bridge_batch_gradient_concave_patch_uses_only_the_lower_id_edges_pattern` (two edges with
-non-overlapping-colored gradients) confirms the loser's colors never appear in the concave patch.
-
-Parse clean · 1361/1361 tests pass · EXE rebuilt.
-
----
-
 ## 2026-08-15 (13) — Fixed: join-bridge filled both sides of a bend, not just the convex one
 
 Follow-up to (11)/(12) below, same day. Reported with two screenshots: the convex (outer) side of a
