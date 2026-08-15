@@ -1555,21 +1555,20 @@ func test_joint_bridge_batch_gradient_apex_uses_centerline_not_rail_extreme() ->
 	doc.edges.set_gradient(e2, eg)
 	var batch := c.view_joint_bridge_batch(e1, e2, v2)
 	var colors: PackedColorArray = batch["colors"]
-	# Gap fan (see `_joint_turn_sign`): [center, from_pt, bevel_pt, bevel_pt, to_pt], 5 verts; plus
-	# the concave-side patch (below) appends its own [center, from_pt, trim_point, to_pt], 4 more.
-	assert_size(colors, 9)
-	assert_eq(colors[0], Color.WHITE)  # gap fan's apex: on the centerline (t=0.5)
-	assert_eq(colors[1], Color.BLACK)  # gap fan's first rail-corner boundary point
-	assert_eq(colors[4], Color.BLACK)  # gap fan's last rail-corner boundary point
+	# Only the convex side gets a fan (see `_joint_turn_sign`) -- BEVEL: [center, from_pt, bevel_pt,
+	# bevel_pt, to_pt], 5 verts.
+	assert_size(colors, 5)
+	assert_eq(colors[0], Color.WHITE)  # apex: on the centerline (t=0.5)
+	assert_eq(colors[1], Color.BLACK)  # first rail-corner boundary point
+	assert_eq(colors[4], Color.BLACK)  # last rail-corner boundary point
 
 
-## Only the CONVEX side of a bend gets the GAP fan -- the concave side's two ribbons already overlap
-## naturally, so filling it with the SAME gap-fan shape too (a real bug, reported with a screenshot:
-## a spurious hard-edged triangle sitting on top of already-correct geometry) is actively wrong, not
-## just redundant. Which side is convex flips with the turn direction (`_joint_turn_sign`); verified
-## here geometrically (flat color, no gradient, so no concave patch is added at all -- isolates this
-## purely to the gap fan's own placement) by checking the wrong side's rail-corner point never
-## appears among the produced verts, for a turn each way.
+## Only the CONVEX side of a bend is filled -- the concave side's two ribbons already overlap
+## naturally, so filling it too (a real bug, reported with a screenshot: a spurious hard-edged
+## triangle sitting on top of already-correct geometry) is actively wrong, not just redundant. Which
+## side is convex flips with the turn direction (`_joint_turn_sign`); verified here with an
+## asymmetric gradient (RED at t=0/"right", BLUE at t=1/"left") so the chosen side's own color proves
+## which one actually got filled, for a turn each way.
 func test_joint_bridge_batch_fills_only_the_convex_side_for_either_turn_direction() -> void:
 	var c := CanvasView.new()
 	_mount(c)
@@ -1577,100 +1576,35 @@ func test_joint_bridge_batch_fills_only_the_convex_side_for_either_turn_directio
 	var doc := AssetDocument.new()
 	c.set_document(doc)
 	var layer := doc.layers.order()[0]
+	var eg := EdgeGradient.new()
+	eg.stops = [FaceGradient.Stop.new(0.0, Color.RED), FaceGradient.Stop.new(1.0, Color.BLUE)]
 	# Left turn (edge1 arrives from the west, edge2 departs north): _joint_turn_sign < 0 -> the LEFT
-	# (+half) side is convex/gap; the RIGHT (-half) side's corner, (60,48) at this pan/zoom/width,
-	# must never appear.
+	# (t=1, BLUE) side is convex.
 	var v1 := doc.vertices.add(Vector2i(-4, 0))
 	var v2 := doc.vertices.add(Vector2i(0, 0))
 	var v3 := doc.vertices.add(Vector2i(0, -4))
 	var e1 := doc.edges.add(v1, v2, layer, Color.BLACK, 1)
 	var e2 := doc.edges.add(v2, v3, layer, Color.BLACK, 1)
-	var left_turn_verts: PackedVector2Array = c.view_joint_bridge_batch(e1, e2, v2)["verts"]
-	assert_true(left_turn_verts.size() > 0)
-	for pt in left_turn_verts:
-		assert_false(pt.is_equal_approx(Vector2(60, 48)))
+	doc.edges.set_gradient(e1, eg)
+	doc.edges.set_gradient(e2, eg)
+	var left_turn_colors: PackedColorArray = c.view_joint_bridge_batch(e1, e2, v2)["colors"]
+	assert_true(left_turn_colors.size() > 0)
+	for col in left_turn_colors:
+		assert_ne(col, Color.RED)  # right/concave side never appears
 
 	# Mirrored bend (edge1 arrives from the north, edge2 departs west): the opposite turn ->
-	# the RIGHT (-half) side is convex/gap instead; the LEFT side's corner, (48,60), must never appear.
+	# _joint_turn_sign > 0 -> the RIGHT (t=0, RED) side is convex instead.
 	var w1 := doc.vertices.add(Vector2i(0, -4))
 	var w2 := doc.vertices.add(Vector2i(0, 0))
 	var w3 := doc.vertices.add(Vector2i(-4, 0))
 	var f1 := doc.edges.add(w1, w2, layer, Color.BLACK, 1)
 	var f2 := doc.edges.add(w2, w3, layer, Color.BLACK, 1)
-	var right_turn_verts: PackedVector2Array = c.view_joint_bridge_batch(f1, f2, w2)["verts"]
-	assert_true(right_turn_verts.size() > 0)
-	for pt in right_turn_verts:
-		assert_false(pt.is_equal_approx(Vector2(48, 60)))
-
-
-## The concave side is repainted with the LOWER-id edge's own pattern only ("prioritize one of them,
-## any of them" -- reported: a gradient's mismatched cross-track overlap at a concave joint read as a
-## stray seam/triangle, invisible for flat color but not for a gradient). Uses two edges with
-## DIFFERENT, non-overlapping-colored gradients so the winner's colors are unambiguous.
-func test_joint_bridge_batch_gradient_concave_patch_uses_only_the_lower_id_edges_pattern() -> void:
-	var c := CanvasView.new()
-	_mount(c)
-	c.set_base_cell_px(24.0)
-	var doc := AssetDocument.new()
-	c.set_document(doc)
-	var layer := doc.layers.order()[0]
-	var v1 := doc.vertices.add(Vector2i(-4, 0))
-	var v2 := doc.vertices.add(Vector2i(0, 0))
-	var v3 := doc.vertices.add(Vector2i(0, -4))
-	var e1 := doc.edges.add(v1, v2, layer, Color.BLACK, 1)  # lower id -> the "winner"
-	var e2 := doc.edges.add(v2, v3, layer, Color.BLACK, 1)
-	doc.edges.get_edge(e1).join = StrokeRibbon.Join.BEVEL
-	doc.edges.get_edge(e2).join = StrokeRibbon.Join.BEVEL
-	var eg1 := EdgeGradient.new()
-	eg1.stops = [FaceGradient.Stop.new(0.0, Color.RED), FaceGradient.Stop.new(1.0, Color.BLUE)]
-	var eg2 := EdgeGradient.new()
-	eg2.stops = [FaceGradient.Stop.new(0.0, Color.GREEN), FaceGradient.Stop.new(1.0, Color.YELLOW)]
-	doc.edges.set_gradient(e1, eg1)
-	doc.edges.set_gradient(e2, eg2)
-	var batch := c.view_joint_bridge_batch(e1, e2, v2)
-	var colors: PackedColorArray = batch["colors"]
-	# Gap fan (indices 0..4, BEVEL) blends e1's/e2's own colors as usual; the concave patch
-	# (indices 5..8) is entirely e1's own pattern -- e2's colors never appear there.
-	assert_size(colors, 9)
-	for i in range(5, 9):
-		assert_ne(colors[i], Color.GREEN)
-		assert_ne(colors[i], Color.YELLOW)
-
-
-## Regression test for a real bug: a first version of the concave patch used a vector-parallelogram
-## shortcut (`r1 + r2 - vid`) that only happened to match the true angle-bisector intersection at a
-## 90-degree bend. At a SHALLOW bend the two rail normals nearly coincide, so that shortcut shot the
-## patch's far corner out to roughly `vid + 2*half` -- twice the stroke's own half-width past the
-## joint -- reading as a bright spike (reported with a screenshot on a real shallow-angle asset).
-## The correct trim point must stay close to the rail corners themselves, not balloon outward.
-func test_joint_bridge_batch_concave_patch_stays_close_at_a_shallow_bend() -> void:
-	var c := CanvasView.new()
-	_mount(c)
-	c.set_base_cell_px(24.0)
-	var doc := AssetDocument.new()
-	c.set_document(doc)
-	var layer := doc.layers.order()[0]
-	# A shallow bend: edge2 continues almost, but not quite, straight on from edge1.
-	var v1 := doc.vertices.add(Vector2i(-8, 0))
-	var v2 := doc.vertices.add(Vector2i(0, 0))
-	var v3 := doc.vertices.add(Vector2i(8, -1))
-	var e1 := doc.edges.add(v1, v2, layer, Color.BLACK, 1)
-	var e2 := doc.edges.add(v2, v3, layer, Color.BLACK, 1)
-	var eg := EdgeGradient.new()
-	eg.stops = [FaceGradient.Stop.new(0.0, Color.BLACK), FaceGradient.Stop.new(0.5, Color.WHITE),
-		FaceGradient.Stop.new(1.0, Color.BLACK)]
-	doc.edges.set_gradient(e1, eg)
-	doc.edges.set_gradient(e2, eg)
-	var verts: PackedVector2Array = c.view_joint_bridge_batch(e1, e2, v2)["verts"]
-	assert_true(verts.size() > 0)
-	var v2_screen := Vector2(60, 60)  # pan (60,60) + world (0,0) * 24px/cell * zoom 1.0
-	var half := 12.0  # width 1 * 24px/cell * zoom 1.0 / 2
-	for pt in verts:
-		# A sane trim point stays within a couple of half-widths of the joint -- the old shortcut
-		# put one roughly 2x half away in the shared-normal direction; give real headroom (3x) above
-		# that so a correct, slightly-larger-than-half result doesn't false-fail, while still
-		# catching the old bug's ~2x-and-growing blowup on shallower bends still.
-		assert_lt(pt.distance_to(v2_screen), half * 3.0)
+	doc.edges.set_gradient(f1, eg)
+	doc.edges.set_gradient(f2, eg)
+	var right_turn_colors: PackedColorArray = c.view_joint_bridge_batch(f1, f2, w2)["colors"]
+	assert_true(right_turn_colors.size() > 0)
+	for col in right_turn_colors:
+		assert_ne(col, Color.BLUE)  # left/concave side never appears
 
 
 ## A dashed partner isn't bridge-eligible (see `_joint_cap_overrides`'s own test) -- the batch is

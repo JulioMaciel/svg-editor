@@ -3250,21 +3250,25 @@
 						"gradient": {
 							"stops": [
 								{
-									"color": "ffffffff",
+									"color": "00000000",
 									"offset": 0.0
 								},
 								{
-									"color": "000000ff",
-									"offset": 0.493150684931507
+									"color": "ffffffff",
+									"offset": 0.181506849315069
 								},
 								{
 									"color": "ffffffff",
+									"offset": 0.780821917808219
+								},
+								{
+									"color": "00000000",
 									"offset": 1.0
 								}
 							]
 						},
 						"layer": 11,
-						"stroke": "ffffffff",
+						"stroke": "00000000",
 						"width": 0.5
 					},
 					"548": {
@@ -3273,21 +3277,25 @@
 						"gradient": {
 							"stops": [
 								{
-									"color": "ffffffff",
+									"color": "00000000",
 									"offset": 0.0
 								},
 								{
-									"color": "000000ff",
-									"offset": 0.493150684931507
+									"color": "ffffffff",
+									"offset": 0.181506849315069
 								},
 								{
 									"color": "ffffffff",
+									"offset": 0.780821917808219
+								},
+								{
+									"color": "00000000",
 									"offset": 1.0
 								}
 							]
 						},
 						"layer": 11,
-						"stroke": "ffffffff",
+						"stroke": "00000000",
 						"width": 0.5
 					},
 					"549": {
@@ -3296,21 +3304,25 @@
 						"gradient": {
 							"stops": [
 								{
-									"color": "ffffffff",
+									"color": "00000000",
 									"offset": 0.0
 								},
 								{
-									"color": "000000ff",
-									"offset": 0.493150684931507
+									"color": "ffffffff",
+									"offset": 0.181506849315069
 								},
 								{
 									"color": "ffffffff",
+									"offset": 0.780821917808219
+								},
+								{
+									"color": "00000000",
 									"offset": 1.0
 								}
 							]
 						},
 						"layer": 11,
-						"stroke": "ffffffff",
+						"stroke": "00000000",
 						"width": 0.5
 					},
 					"80": {
