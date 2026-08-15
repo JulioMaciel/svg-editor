@@ -1555,13 +1555,56 @@ func test_joint_bridge_batch_gradient_apex_uses_centerline_not_rail_extreme() ->
 	doc.edges.set_gradient(e2, eg)
 	var batch := c.view_joint_bridge_batch(e1, e2, v2)
 	var colors: PackedColorArray = batch["colors"]
-	# BEVEL: each side's fan is [center, from_pt, bevel_pt, bevel_pt, to_pt] -- 5 verts.
-	assert_size(colors, 10)
-	assert_eq(colors[0], Color.WHITE)  # side 1 apex: on the centerline (t=0.5)
-	assert_eq(colors[1], Color.BLACK)  # side 1's first rail-corner boundary point (t=0)
-	assert_eq(colors[4], Color.BLACK)  # side 1's last rail-corner boundary point (t=0)
-	assert_eq(colors[5], Color.WHITE)  # side 2 apex: on the centerline (t=0.5)
-	assert_eq(colors[9], Color.BLACK)  # side 2's last rail-corner boundary point (t=1)
+	# Only the convex side gets a fan (see `_joint_turn_sign`) -- BEVEL: [center, from_pt, bevel_pt,
+	# bevel_pt, to_pt], 5 verts.
+	assert_size(colors, 5)
+	assert_eq(colors[0], Color.WHITE)  # apex: on the centerline (t=0.5)
+	assert_eq(colors[1], Color.BLACK)  # first rail-corner boundary point
+	assert_eq(colors[4], Color.BLACK)  # last rail-corner boundary point
+
+
+## Only the CONVEX side of a bend is filled -- the concave side's two ribbons already overlap
+## naturally, so filling it too (a real bug, reported with a screenshot: a spurious hard-edged
+## triangle sitting on top of already-correct geometry) is actively wrong, not just redundant. Which
+## side is convex flips with the turn direction (`_joint_turn_sign`); verified here with an
+## asymmetric gradient (RED at t=0/"right", BLUE at t=1/"left") so the chosen side's own color proves
+## which one actually got filled, for a turn each way.
+func test_joint_bridge_batch_fills_only_the_convex_side_for_either_turn_direction() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_base_cell_px(24.0)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	var layer := doc.layers.order()[0]
+	var eg := EdgeGradient.new()
+	eg.stops = [FaceGradient.Stop.new(0.0, Color.RED), FaceGradient.Stop.new(1.0, Color.BLUE)]
+	# Left turn (edge1 arrives from the west, edge2 departs north): _joint_turn_sign < 0 -> the LEFT
+	# (t=1, BLUE) side is convex.
+	var v1 := doc.vertices.add(Vector2i(-4, 0))
+	var v2 := doc.vertices.add(Vector2i(0, 0))
+	var v3 := doc.vertices.add(Vector2i(0, -4))
+	var e1 := doc.edges.add(v1, v2, layer, Color.BLACK, 1)
+	var e2 := doc.edges.add(v2, v3, layer, Color.BLACK, 1)
+	doc.edges.set_gradient(e1, eg)
+	doc.edges.set_gradient(e2, eg)
+	var left_turn_colors: PackedColorArray = c.view_joint_bridge_batch(e1, e2, v2)["colors"]
+	assert_true(left_turn_colors.size() > 0)
+	for col in left_turn_colors:
+		assert_ne(col, Color.RED)  # right/concave side never appears
+
+	# Mirrored bend (edge1 arrives from the north, edge2 departs west): the opposite turn ->
+	# _joint_turn_sign > 0 -> the RIGHT (t=0, RED) side is convex instead.
+	var w1 := doc.vertices.add(Vector2i(0, -4))
+	var w2 := doc.vertices.add(Vector2i(0, 0))
+	var w3 := doc.vertices.add(Vector2i(-4, 0))
+	var f1 := doc.edges.add(w1, w2, layer, Color.BLACK, 1)
+	var f2 := doc.edges.add(w2, w3, layer, Color.BLACK, 1)
+	doc.edges.set_gradient(f1, eg)
+	doc.edges.set_gradient(f2, eg)
+	var right_turn_colors: PackedColorArray = c.view_joint_bridge_batch(f1, f2, w2)["colors"]
+	assert_true(right_turn_colors.size() > 0)
+	for col in right_turn_colors:
+		assert_ne(col, Color.BLUE)  # left/concave side never appears
 
 
 ## A dashed partner isn't bridge-eligible (see `_joint_cap_overrides`'s own test) -- the batch is

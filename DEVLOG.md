@@ -5,6 +5,35 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-15 (13) — Fixed: join-bridge filled both sides of a bend, not just the convex one
+
+Follow-up to (11)/(12) below, same day. Reported with two screenshots: the convex (outer) side of a
+bend now filled correctly, but the concave (inner) side also got a fan, drawing a spurious hard-
+edged triangle right on top of the two edges' own already-correct overlap there — messier than doing
+nothing, not just redundant.
+
+Root cause: `_build_joint_bridge_batch` filled BOTH the "right" (-offset) and "left" (+offset) side
+unconditionally. Only one side is ever real geometry that needs a fill — at any bend, the two edges'
+rails pull apart on exactly one side (convex, a genuine gap) and cross into each other on the other
+(concave, already covered by each edge's own body). Which side is which flips with the turn
+direction, so it has to be decided per joint, not fixed.
+
+Fix: `_joint_turn_sign(dir1, dir2)` (new) returns the sign of the turn from edge1 into edge2 —
+positive means the right (-offset) side is convex, negative means left (+offset) is (derived
+algebraically from this file's own `perp()`/`Vector2.cross()` conventions, see the function's own
+doc comment for the full derivation and why it holds regardless of the app's Y-up/down convention).
+`_build_joint_bridge_batch` now builds only the winning side's fan; an exact-zero turn (straight-
+through, or a full reversal) skips both — nothing to fill either way.
+`test_joint_bridge_batch_fills_only_the_convex_side_for_either_turn_direction` (new) verifies both
+turn directions pick the geometrically correct side, using an asymmetric two-color gradient so the
+chosen side's own color proves which one was actually filled, not just its point count. The two
+`indices.size() >= 3` tests from (11)/(12) still pass unchanged (halving to one fan per joint is
+still >= 3).
+
+Parse clean · 1360/1360 tests pass · EXE rebuilt.
+
+---
+
 ## 2026-08-15 (12) — Fixed: (11)'s join-bridge fan painted a dark wedge over its own brightest point
 
 Follow-up to (11) below, same day. Reported with a screenshot: the joint's geometric gap was closed

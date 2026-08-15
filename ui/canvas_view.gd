@@ -2304,6 +2304,14 @@ func view_joint_bridge_batch(e1id: int, e2id: int, vid: int, layer_opacity: floa
 ## style` failing on every join style). Building each side as its own independent `vid`-anchored fan
 ## (same shape `_append_gradient_cap` already uses for a real cap) sidesteps the generic
 ## triangulator entirely -- a fan from a known-convex center never needs one.
+##
+## Only ONE side actually needs filling: at any real bend, exactly one side is convex (the two
+## edges' rails pull apart, leaving a real gap) and the other is concave (the two edges' own bodies
+## already overlap there, harmlessly). Filling both unconditionally was a real bug (reported with a
+## screenshot) -- the concave side's fan drew a spurious hard-edged triangle right on top of the
+## already-correct overlap, visibly messier than doing nothing there. Which side is convex flips
+## with the turn direction, so it's picked per joint via the signed turn (see `_joint_turn_sign`)
+## instead of always filling both.
 func _build_joint_bridge_batch(e1: EdgeData, e2: EdgeData, vid: int, layer_opacity: float) -> Dictionary:
 	var empty := {"verts": PackedVector2Array(), "colors": PackedColorArray(), "indices": PackedInt32Array()}
 	if not _joint_bridge_eligible(e1, e2):
@@ -2312,6 +2320,9 @@ func _build_joint_bridge_batch(e1: EdgeData, e2: EdgeData, vid: int, layer_opaci
 	var dir2 := _standalone_tangent_away_from_vertex(e2, vid)
 	if dir1 == Vector2.ZERO or dir2 == Vector2.ZERO:
 		return empty
+	var turn := _joint_turn_sign(dir1, dir2)
+	if is_zero_approx(turn):
+		return empty  # straight-through (or a full reversal) -- no real bend, nothing to fill
 	var v_screen := _world_screen(Vector2(_doc.vertices.get_pos(vid)))
 	# Same convention as StrokeRibbon._rail's own interior-bend call: `normal_prev` from the segment
 	# ARRIVING at the joint (so the incoming direction is `-dir1`, "away from vid" negated), `normal_next`
@@ -2334,14 +2345,18 @@ func _build_joint_bridge_batch(e1: EdgeData, e2: EdgeData, vid: int, layer_opaci
 	var verts := PackedVector2Array()
 	var colors := PackedColorArray()
 	var indices := PackedInt32Array()
-	_append_joint_side_fan(verts, colors, indices, v_screen, center_color,
-		v_screen + normal_prev * (-half1), v_screen + normal_next * (-half2),
-		StrokeRibbon.join_bridge(v_screen, normal_prev, normal_next, -half_avg, join),
-		_edge_extreme_color(e1, 0.0, layer_opacity), _edge_extreme_color(e2, 0.0, layer_opacity))
-	_append_joint_side_fan(verts, colors, indices, v_screen, center_color,
-		v_screen + normal_prev * half1, v_screen + normal_next * half2,
-		StrokeRibbon.join_bridge(v_screen, normal_prev, normal_next, half_avg, join),
-		_edge_extreme_color(e1, 1.0, layer_opacity), _edge_extreme_color(e2, 1.0, layer_opacity))
+	if turn > 0.0:
+		# Convex side: the "right" (-half) offset -- see `_joint_turn_sign`'s own doc comment.
+		_append_joint_side_fan(verts, colors, indices, v_screen, center_color,
+			v_screen + normal_prev * (-half1), v_screen + normal_next * (-half2),
+			StrokeRibbon.join_bridge(v_screen, normal_prev, normal_next, -half_avg, join),
+			_edge_extreme_color(e1, 0.0, layer_opacity), _edge_extreme_color(e2, 0.0, layer_opacity))
+	else:
+		# Convex side: the "left" (+half) offset.
+		_append_joint_side_fan(verts, colors, indices, v_screen, center_color,
+			v_screen + normal_prev * half1, v_screen + normal_next * half2,
+			StrokeRibbon.join_bridge(v_screen, normal_prev, normal_next, half_avg, join),
+			_edge_extreme_color(e1, 1.0, layer_opacity), _edge_extreme_color(e2, 1.0, layer_opacity))
 	if indices.is_empty():
 		return empty
 	return {"verts": verts, "colors": colors, "indices": indices}
@@ -2370,6 +2385,28 @@ func _append_joint_side_fan(verts: PackedVector2Array, colors: PackedColorArray,
 		indices.append(base)
 		indices.append(base + 1 + i)
 		indices.append(base + 2 + i)
+
+
+## Sign of the turn from edge1 into edge2 at their shared joint -- positive means the RIGHT
+## (-offset, per `StrokeRibbon`'s own `right = _rail(base, -half, ...)` convention) side is convex
+## (needs a join fill), negative means the LEFT (+offset) side is; `is_zero_approx` means no real
+## bend (straight-through, or an exact 180-degree reversal) at all. `dir1`/`dir2` are each edge's own
+## `_standalone_tangent_away_from_vertex` (pointing AWAY from the joint, into that edge's body).
+##
+## Derivation: let `travel_in = -dir1` (the direction of motion ARRIVING at the joint, from edge1)
+## and `travel_out = dir2` (motion LEAVING it, into edge2) -- the same two directions
+## `normal_prev`/`normal_next` are built from. For a walker facing `travel_in`, their PHYSICAL right
+## hand points along `-perp(travel_in)` where `perp(d) = (-d.y, d.x)` is this file's own normal
+## formula (`_seg_normal`) -- i.e. exactly the "right" (-offset) side. On a LEFT turn (walking
+## `travel_in` then swinging to `travel_out` the short way counter to `perp`'s own rotation sense),
+## the walker's right hand swings WIDE -- that's the convex/outer side; the left hand tucks in and
+## overlaps -- concave/inner. `travel_in.cross(travel_out)` (Godot's 2D cross, `a.x*b.y - a.y*b.x`)
+## is positive exactly on that same turn (worked out algebraically against `perp()`'s own rotation
+## direction, independent of whether the app's coordinate system is Y-up or Y-down -- both `cross()`
+## and `perp()` are used consistently throughout this file, so the relationship between their signs
+## holds regardless). Substituting `travel_in = -dir1`: `(-dir1).cross(dir2) = -(dir1.cross(dir2))`.
+func _joint_turn_sign(dir1: Vector2, dir2: Vector2) -> float:
+	return -dir1.cross(dir2)
 
 
 ## Unit tangent of `e`'s own sampled path, pointing AWAY from `vid` into the edge's body (i.e. the
