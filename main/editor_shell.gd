@@ -473,6 +473,7 @@ func _build_ui() -> void:
 	_layers.shape_whole_edit_requested.connect(_on_shape_whole_edit_requested)
 	_layers.whole_layer_edit_requested.connect(_on_whole_layer_edit_requested)
 	_layers.group_requested.connect(_on_group_requested)
+	_layers.merge_lines_requested.connect(_on_merge_lines_requested)
 	_filesystem.open_requested.connect(_do_open)
 	_filesystem.new_requested.connect(_new)
 	_filesystem.refresh_requested.connect(_refresh_filesystem)
@@ -2819,6 +2820,20 @@ func _on_group_requested(layer_id: int, member_seeds: Array[Dictionary]) -> void
 	if sub_id != -1:
 		_set_active_layer(sub_id)
 		DebugLog.line("[layers] grouped %d shapes into sub-layer #%d" % [member_seeds.size(), sub_id])
+	_refresh_layers()
+
+
+## Layers panel "Merge Lines" (multi-selected EDGE-kind rows, right-click): welds the selected lines
+## into one connected line, one undo step -- see TopologyOps.merge_lines.
+func _on_merge_lines_requested(_layer_id: int, member_seeds: Array[Dictionary]) -> void:
+	var seed_ids: Array[int] = []
+	for d in member_seeds:
+		seed_ids.append(int(d["seed_id"]))
+	_ctx.begin_change()
+	var survivor := TopologyOps.merge_lines(_doc, seed_ids)
+	_ctx.end_change()
+	if survivor != -1:
+		DebugLog.line("[layers] merged %d lines" % member_seeds.size())
 	_refresh_layers()
 
 

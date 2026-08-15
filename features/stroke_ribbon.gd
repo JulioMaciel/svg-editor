@@ -53,9 +53,11 @@ static func offset(base: PackedVector2Array, distance: float) -> PackedVector2Ar
 ## interior bend. Empty for a degenerate `base` (<2 points) or non-positive `width`. Just
 ## `build_strip()`'s pieces flattened into one closed loop, for the plain flat-color draw path
 ## (a single flat color makes any triangulation of this loop look identical, so there's no reason
-## for that caller to deal with the strip's parts separately).
-static func build_polygon(base: PackedVector2Array, width: float, cap: int, join: int) -> PackedVector2Array:
-	var strip := build_strip(base, width, cap, join)
+## for that caller to deal with the strip's parts separately). `start_cap_override`/`end_cap_override`
+## forward straight to `build_strip` -- see its own doc comment.
+static func build_polygon(base: PackedVector2Array, width: float, cap: int, join: int,
+		start_cap_override: int = -1, end_cap_override: int = -1) -> PackedVector2Array:
+	var strip := build_strip(base, width, cap, join, start_cap_override, end_cap_override)
 	var right: PackedVector2Array = strip["right"]
 	if right.is_empty():
 		return PackedVector2Array()
@@ -77,7 +79,19 @@ static func build_polygon(base: PackedVector2Array, width: float, cap: int, join
 ## distant vertices with a long diagonal on a strongly curved ribbon, invisible with one flat color
 ## but a visibly wrong smear once vertices carry different colors. Empty (all 4 arrays) for a
 ## degenerate `base` (<2 points) or non-positive `width`.
-static func build_strip(base: PackedVector2Array, width: float, cap: int, join: int) -> Dictionary:
+##
+## `start_cap_override`/`end_cap_override` (default -1, meaning "use `cap`") let a caller give one
+## end a DIFFERENT cap than the other -- needed when `base` is one segment of a longer logical line
+## whose two ends aren't symmetric: e.g. a dash sub-segment's true interior ends should stay `cap`
+## (a real gap edge), but the whole edge's own true endpoint, when it lands on a vertex another
+## standalone edge continues from, should render BUTT there instead of `cap`'s free-end decoration
+## (see CanvasView._draw_ribbon_edge) -- two independent edges meeting at a shared vertex are still
+## never fused into one ribbon (per this file's own header comment), but each can at least stop
+## drawing its own cap fan AT that shared vertex, which is what actually caused the visible bump:
+## two independently-colored round fans overlapping is a geometric no-op for a flat color, but not
+## for a gradient (see CanvasView._append_gradient_cap's own doc comment).
+static func build_strip(base: PackedVector2Array, width: float, cap: int, join: int,
+		start_cap_override: int = -1, end_cap_override: int = -1) -> Dictionary:
 	var n := base.size()
 	if n < 2 or width <= 0.0:
 		return {"right": PackedVector2Array(), "left": PackedVector2Array(),
@@ -91,6 +105,8 @@ static func build_strip(base: PackedVector2Array, width: float, cap: int, join: 
 	var start_tangent := base[0] - base[1]
 	if start_tangent.length_squared() > 0.0:
 		start_tangent = start_tangent.normalized()
+	var start_cap := cap if start_cap_override < 0 else start_cap_override
+	var end_cap := cap if end_cap_override < 0 else end_cap_override
 	return {
 		"right": right,
 		"left": left,
@@ -98,8 +114,8 @@ static func build_strip(base: PackedVector2Array, width: float, cap: int, join: 
 		# lets a gradient caller add a middle row instead of interpolating straight from one
 		# stroke edge to the other, see _draw_gradient_ribbon.
 		"mid": _rail(base, 0.0, join),
-		"end_cap": _cap_extra(base[n - 1], right[right.size() - 1], left[left.size() - 1], end_tangent, half, cap),
-		"start_cap": _cap_extra(base[0], left[0], right[0], start_tangent, half, cap),
+		"end_cap": _cap_extra(base[n - 1], right[right.size() - 1], left[left.size() - 1], end_tangent, half, end_cap),
+		"start_cap": _cap_extra(base[0], left[0], right[0], start_tangent, half, start_cap),
 		# Each cap fan's own local travel direction -- a gradient caller needs this to color a cap
 		# point directly against the cap's own local frame instead of searching the whole centerline
 		# (which a cap point sits entirely outside the span of), see _draw_gradient_ribbon.

@@ -87,6 +87,35 @@ func test_build_strip_round_cap_adds_arc_points() -> void:
 	assert_gt((strip["start_cap"] as PackedVector2Array).size(), 0)
 
 
+## start_cap_override/end_cap_override (see CanvasView._joint_cap_overrides) let one end of a strip
+## use a different cap than the other, e.g. BUTT at a shared "Merge Lines" joint while the free end
+## stays ROUND.
+func test_build_strip_start_and_end_cap_overrides_apply_independently() -> void:
+	var base := PackedVector2Array([Vector2(0, 0), Vector2(10, 0)])
+	var strip := StrokeRibbon.build_strip(base, 4.0, StrokeRibbon.Cap.ROUND, StrokeRibbon.Join.BEVEL,
+		StrokeRibbon.Cap.BUTT, StrokeRibbon.Cap.ROUND)
+	assert_empty(strip["start_cap"])  # overridden to BUTT
+	assert_gt((strip["end_cap"] as PackedVector2Array).size(), 0)  # overridden to (still) ROUND
+
+
+## -1 (the default) means "use `cap`" -- omitting the override params must reproduce the exact same
+## geometry as before this param was added.
+func test_build_strip_default_overrides_match_plain_cap() -> void:
+	var base := PackedVector2Array([Vector2(0, 0), Vector2(10, 0)])
+	var plain := StrokeRibbon.build_strip(base, 4.0, StrokeRibbon.Cap.ROUND, StrokeRibbon.Join.BEVEL)
+	var explicit := StrokeRibbon.build_strip(base, 4.0, StrokeRibbon.Cap.ROUND, StrokeRibbon.Join.BEVEL, -1, -1)
+	assert_eq(plain["start_cap"], explicit["start_cap"])
+	assert_eq(plain["end_cap"], explicit["end_cap"])
+
+
+func test_build_polygon_forwards_cap_overrides_to_build_strip() -> void:
+	var base := PackedVector2Array([Vector2(0, 0), Vector2(10, 0)])
+	var poly := StrokeRibbon.build_polygon(base, 4.0, StrokeRibbon.Cap.ROUND, StrokeRibbon.Join.BEVEL,
+		StrokeRibbon.Cap.BUTT, StrokeRibbon.Cap.BUTT)
+	var butt := StrokeRibbon.build_polygon(base, 4.0, StrokeRibbon.Cap.BUTT, StrokeRibbon.Join.BEVEL)
+	assert_eq(poly, butt)
+
+
 ## The offset-0 "mid" rail (see build_strip's own doc comment) lets a gradient caller sample the
 ## true centerline color instead of only interpolating straight between the two stroke edges --
 ## real bug this fixes: a gradient with the same color at both edges (e.g. transparent-in/black-

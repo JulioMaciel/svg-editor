@@ -238,6 +238,32 @@ nothing carries over that isn't part of the edge's own resolved stroke/curve dat
 No `FORMAT_VERSION` bump — reuses `add_sub_layer`/`EdgeStore.add`/ordinary vertex adds, all
 already-covered mutation shapes.
 
+## Merge Lines (2026-08-15)
+
+Layers-panel multi-select right-click, ≥2 same-layer EDGE-kind rows only: **"Merge Lines"** sits
+next to "Group" in the same popup (`LayersPanel._on_shape_context`'s `all_lines` check — offered
+only when every selected row is a line, `Group` stays offered regardless of kind mix) and welds the
+selected lines into one connected line, instead of nesting them into a sub-layer.
+
+`TopologyOps.merge_lines(doc, seed_edge_ids: Array[int]) -> int` (`features/topology_ops.gd`, next
+to `merge_vertices`): resolves each seed to its own chain (`standalone_chain_containing`) and keeps
+only the ones that are a simple open polyline — exactly two chain-local degree-1 vertices (its free
+ends); a closed loop (zero free ends) or a branching chain (more than two) is left untouched, since
+there's nothing unambiguous to weld. Then repeatedly finds the globally closest pair of free ends
+belonging to two still-separate chains and welds them via the existing `merge_vertices` (averages
+position — same "Figma-style" merge the Vertex-mode Merge Vertices toolbar button already performs
+on a plain vertex selection), until one chain remains. This is nearest-neighbor stitching, not a
+fixed pairing order, so 3+ selected lines chain together by proximity rather than only ever joining
+the first two. Returns an edge id from the final merged chain (an arbitrary survivor, just proof one
+exists), or -1 if fewer than 2 mergeable (simple-polyline) chains were found.
+
+`LayersPanel.merge_lines_requested(layer_id, member_seeds)` mirrors `group_requested`'s exact
+`{"kind","seed_id"}` member-seed shape; `editor_shell._on_merge_lines_requested` resolves each
+seed's own `seed_id` (already known to be `SelectionModel.Kind.EDGE`) and calls
+`TopologyOps.merge_lines` inside one undo step (`_ctx.begin_change()`/`end_change()`), then
+`_refresh_layers()` — the merge collapses N rows down to 1, same as any other topology change that
+changes the Layers panel's row count.
+
 ## Whole-layer editing for a lines-only layer (2026-08-13)
 
 Middle-click a layer or sub-layer row (`ui/layers_panel.gd`'s `_Row`, not `_ShapeRow`) whose own

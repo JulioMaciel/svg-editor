@@ -906,6 +906,82 @@ static func merge_vertices(doc: AssetDocument, ids: Array[int]) -> int:
 	return survivor
 
 
+## Layers-panel "Merge Lines" (multi-select ≥2 EDGE-kind rows -> right-click): welds ≥2 standalone
+## lines into a single connected line, one seed edge id per selected row. Each seed's own chain
+## (standalone_chain_containing) must be a simple open polyline -- exactly two chain-local degree-1
+## vertices (its free ends); a closed loop or a branching chain has zero/more than two and is left
+## untouched, nothing unambiguous to weld. Repeatedly finds the closest pair of free ends belonging
+## to two still-separate chains and welds them via merge_vertices (averages position, same "Figma-
+## style" merge the Vertex-mode Merge Vertices button already does) until one chain remains --
+## nearest-neighbor stitching, not a fixed pairing, so 3+ lines chain together by proximity rather
+## than only ever joining the first two. Returns an edge id from the final merged chain (an arbitrary
+## survivor, just proof one exists), or -1 if fewer than 2 distinct simple-polyline chains were found.
+static func merge_lines(doc: AssetDocument, seed_edge_ids: Array[int]) -> int:
+	var chains: Array[Dictionary] = []  # {"edges": Dictionary[int,bool], "ends": Array[int]}
+	var seen_edges: Dictionary[int, bool] = {}
+	for seed in seed_edge_ids:
+		if seen_edges.has(seed):
+			continue
+		var chain_edges := standalone_chain_containing(doc, seed)
+		if chain_edges.is_empty():
+			continue
+		var degree: Dictionary[int, int] = {}
+		var edge_set: Dictionary[int, bool] = {}
+		for eid in chain_edges:
+			seen_edges[eid] = true
+			edge_set[eid] = true
+			var e := doc.edges.get_edge(eid)
+			degree[e.a] = degree.get(e.a, 0) + 1
+			degree[e.b] = degree.get(e.b, 0) + 1
+		var ends: Array[int] = []
+		for v in degree:
+			if degree[v] == 1:
+				ends.append(int(v))
+		if ends.size() != 2:
+			continue
+		chains.append({"edges": edge_set, "ends": ends})
+	if chains.size() < 2:
+		return -1
+
+	while chains.size() > 1:
+		var best_i := -1
+		var best_j := -1
+		var best_ei := -1
+		var best_ej := -1
+		var best_dist := INF
+		for i in range(chains.size()):
+			var ends_i: Array[int] = chains[i]["ends"]
+			for j in range(i + 1, chains.size()):
+				var ends_j: Array[int] = chains[j]["ends"]
+				for ei in ends_i:
+					for ej in ends_j:
+						var d: float = doc.vertices.get_pos(ei).distance_to(doc.vertices.get_pos(ej))
+						if d < best_dist:
+							best_dist = d
+							best_i = i
+							best_j = j
+							best_ei = ei
+							best_ej = ej
+		var ends_a: Array[int] = chains[best_i]["ends"]
+		var ends_b: Array[int] = chains[best_j]["ends"]
+		var other_a: int = ends_a[0] if ends_a[1] == best_ei else ends_a[1]
+		var other_b: int = ends_b[0] if ends_b[1] == best_ej else ends_b[1]
+		merge_vertices(doc, [best_ei, best_ej])
+		var merged_edges: Dictionary[int, bool] = {}
+		for eid in (chains[best_i]["edges"] as Dictionary):
+			merged_edges[eid] = true
+		for eid in (chains[best_j]["edges"] as Dictionary):
+			merged_edges[eid] = true
+		chains.remove_at(best_j)
+		chains.remove_at(best_i)
+		var merged_ends: Array[int] = [other_a, other_b]
+		chains.append({"edges": merged_edges, "ends": merged_ends})
+
+	for eid in (chains[0]["edges"] as Dictionary):
+		return int(eid)
+	return -1
+
+
 ## Finds the minimal cycle of edges geometrically enclosing grid-space point `p` and returns its
 ## vertex-id loop (empty if `p` isn't enclosed by any cycle). Pure planar face-finding over the
 ## shared-vertex graph: builds directed half-edges (darts), walks each face orbit by turning as far

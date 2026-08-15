@@ -1370,6 +1370,111 @@ func test_edge_needs_ribbon_true_when_gradient_even_with_default_flat_style() ->
 	assert_true(c.view_edge_needs_ribbon(eid))
 
 
+## --- _joint_cap_overrides -- flush an interior chain joint's cap instead of drawing a free-end cap
+## fan there (2026-08-15). Two independent EdgeData records meeting at a shared vertex still never
+## fuse into one ribbon, but each should stop drawing its OWN round-cap fan at a joint that isn't a
+## real free end -- overlapping fans are an invisible no-op for a flat color, but a gradient's
+## per-vertex-colored fan reads as a solid "ball" sitting on the joint. Regression test for the
+## "Merge Lines" bug: welding two lines left a visible bump at the new shared vertex.
+
+## A lone edge's own ends are real free ends -- no neighbor to flush against, cap stays as authored.
+func test_joint_cap_overrides_lone_edge_keeps_its_own_cap() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 0))
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 1)  # default ROUND/ROUND
+	var caps := c.view_joint_cap_overrides(eid)
+	assert_eq(caps[0], StrokeRibbon.Cap.ROUND)
+	assert_eq(caps[1], StrokeRibbon.Cap.ROUND)
+
+
+## Two PLAIN (flat-color) standalone lines sharing a vertex keep their own authored cap at the
+## joint too -- overlapping round-cap fans are an invisible no-op for a flat color, and that overlap
+## is exactly what makes the corner read as round, same as a face boundary's own corners. Only a
+## GRADIENT edge needs the BUTT flush (see next test) -- flushing flat edges too was a real
+## regression (reported: "Join setting doesn't work for lines, only shapes").
+func test_joint_cap_overrides_flat_edges_keep_their_own_cap_at_joint() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 0))
+	var v3 := doc.vertices.add(Vector2i(8, 0))
+	var e1 := doc.edges.add(v1, v2, layer, Color.BLACK, 1)
+	var e2 := doc.edges.add(v2, v3, layer, Color.BLACK, 1)
+	var caps1 := c.view_joint_cap_overrides(e1)
+	assert_eq(caps1[0], StrokeRibbon.Cap.ROUND)  # v1: still a free end
+	assert_eq(caps1[1], StrokeRibbon.Cap.ROUND)  # v2: shared joint, flat -- no flush needed
+	var caps2 := c.view_joint_cap_overrides(e2)
+	assert_eq(caps2[0], StrokeRibbon.Cap.ROUND)  # v2: shared joint, flat -- no flush needed
+	assert_eq(caps2[1], StrokeRibbon.Cap.ROUND)  # v3: still a free end
+
+
+## Two GRADIENT standalone lines sharing a vertex (e.g. after "Merge Lines"): the shared end on EACH
+## edge flushes to BUTT to avoid the solid "ball" artifact, but each edge's OTHER, still-free end
+## keeps its own authored cap.
+func test_joint_cap_overrides_flushes_shared_end_of_two_gradient_standalone_edges() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 0))
+	var v3 := doc.vertices.add(Vector2i(8, 0))
+	var e1 := doc.edges.add(v1, v2, layer, Color.BLACK, 1)
+	var e2 := doc.edges.add(v2, v3, layer, Color.BLACK, 1)
+	var eg := EdgeGradient.new()
+	eg.stops = [FaceGradient.Stop.new(0.0, Color.WHITE), FaceGradient.Stop.new(1.0, Color.BLACK)]
+	doc.edges.set_gradient(e1, eg)
+	doc.edges.set_gradient(e2, eg)
+	var caps1 := c.view_joint_cap_overrides(e1)
+	assert_eq(caps1[0], StrokeRibbon.Cap.ROUND)  # v1: still a free end
+	assert_eq(caps1[1], StrokeRibbon.Cap.BUTT)  # v2: shared joint
+	var caps2 := c.view_joint_cap_overrides(e2)
+	assert_eq(caps2[0], StrokeRibbon.Cap.BUTT)  # v2: shared joint
+	assert_eq(caps2[1], StrokeRibbon.Cap.ROUND)  # v3: still a free end
+
+
+## A branch point (3 standalone edges sharing one vertex) has no single continuation direction to
+## flush against -- left alone (still each edge's own authored cap), rather than leaving gaps.
+func test_joint_cap_overrides_leaves_branch_point_alone() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	var layer := doc.layers.order()[0]
+	var hub := doc.vertices.add(Vector2i(0, 0))
+	var v1 := doc.vertices.add(Vector2i(4, 0))
+	var v2 := doc.vertices.add(Vector2i(-4, 0))
+	var v3 := doc.vertices.add(Vector2i(0, 4))
+	var e1 := doc.edges.add(hub, v1, layer, Color.BLACK, 1)
+	doc.edges.add(hub, v2, layer, Color.BLACK, 1)
+	doc.edges.add(hub, v3, layer, Color.BLACK, 1)
+	var caps := c.view_joint_cap_overrides(e1)
+	assert_eq(caps[0], StrokeRibbon.Cap.ROUND)  # hub: 3-way branch, left alone
+
+
+## A face's boundary edge is never standalone -- its corners are real joins (see the `join` field),
+## not a "Merge Lines"-style chain joint, so this must never touch them.
+func test_joint_cap_overrides_leaves_face_boundary_alone() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLACK, 2)
+	var boundary := TopologyOps.boundary_edge_ids(doc, fid)
+	var caps := c.view_joint_cap_overrides(boundary[0])
+	assert_eq(caps[0], StrokeRibbon.Cap.ROUND)
+	assert_eq(caps[1], StrokeRibbon.Cap.ROUND)
+
+
 func test_curved_faces_off_uses_straight_corners() -> void:
 	var c := CanvasView.new()
 	_mount(c)

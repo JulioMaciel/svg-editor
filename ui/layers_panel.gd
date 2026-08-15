@@ -36,7 +36,10 @@ extends VBoxContainer
 ## selected shapes onto it -- a "Group" is a sub-layer, not a separate data concept (see CLAUDE.md
 ## "Groups are sub-layers"), so it renders as an ordinary expandable layer row (the same `_Row`/
 ## `_add_layer_row` recursion any sub-layer uses) and already gets opacity/color-tag/delete/rename/
-## reorder/merge-down/full drag-and-drop for free instead of a narrower bespoke row type.
+## reorder/merge-down/full drag-and-drop for free instead of a narrower bespoke row type. The same
+## multi-select, when every row is an EDGE-kind line, also offers "Merge Lines" next to "Group" --
+## welds the selected lines into one connected line (TopologyOps.merge_lines), unlike Group's
+## container/nesting approach.
 ##
 ## Pure view — it emits intent signals and the shell mutates the document, then calls refresh().
 
@@ -95,6 +98,11 @@ signal whole_layer_edit_requested(layer_id: int, at: Vector2)
 ## collide, so kind must travel with each seed. Dragging a shape row onto the resulting sub-layer's
 ## own row afterward reuses the generic shape_move_to_layer_requested path above, same as any layer.
 signal group_requested(layer_id: int, member_seeds: Array[Dictionary])
+## Right-click "Merge Lines" on ≥2 multi-selected same-layer EDGE-kind (line) rows -- welds them into
+## one connected line, joining each pair of nearest disconnected endpoints by averaging their
+## position (see TopologyOps.merge_lines). Only offered when every selected row is a line -- FACE
+## rows have nothing to weld. member_seeds: same {"kind","seed_id"} shape as group_requested's.
+signal merge_lines_requested(layer_id: int, member_seeds: Array[Dictionary])
 signal shape_duplicate_requested(kind: int, seed_id: int)
 signal shape_delete_requested(kind: int, seed_id: int)
 ## Right-click "Convert to Lines" on a single FACE-kind row -- discards the shape's fill/polygon
@@ -127,6 +135,7 @@ const SELECT_ALL := -1  # shape_select_kind_requested's select_kind sentinel for
 enum _MenuId { SELECT_ALL, DUPLICATE, COPY, MERGE_DOWN, MOVE_SELECTION, ADD_SUBLAYER, OPACITY, COLOR_TAG, CLEAR_TAG, DELETE }
 enum _ShapePopupMode { GROUP_LINES, DUPLICATE_SHAPE }
 enum _ShapeMenuId { DUPLICATE, DELETE, CONVERT_TO_LINES, SELECT_VERTICES, SELECT_EDGES, SELECT_FACES, SELECT_SHAPE, SET_OUTLINE, REMOVE_OUTLINE, EDIT_OUTLINE, COPY_OUTLINE, PASTE_OUTLINE }
+enum _MultiMenuId { GROUP, MERGE_LINES }
 
 var _list := VBoxContainer.new()
 var _active_id := -1
@@ -576,13 +585,18 @@ func _on_shape_context(layer_id: int, kind: int, seed_id: int, screen_pos: Vecto
 		_shape_popup.position = Vector2i(screen_pos)
 		_shape_popup.popup()
 		return
+	var all_lines := true
 	for k in _selected_shape_keys:
 		var d: Dictionary = _selected_shape_keys[k]
 		if int(d["layer_id"]) != layer_id:
 			return
+		if int(d["kind"]) != SelectionModel.Kind.EDGE:
+			all_lines = false
 	_shape_popup_mode = _ShapePopupMode.GROUP_LINES
 	_shape_popup.clear()
-	_shape_popup.add_item("Group", 0)
+	_shape_popup.add_item("Group", _MultiMenuId.GROUP)
+	if all_lines:
+		_shape_popup.add_item("Merge Lines", _MultiMenuId.MERGE_LINES)
 	_shape_popup.position = Vector2i(screen_pos)
 	_shape_popup.popup()
 
@@ -613,7 +627,10 @@ func _on_shape_popup_action(id: int) -> void:
 				member_seeds.append({"kind": int(d["kind"]), "seed_id": int(d["seed_id"])})
 				lid = int(d["layer_id"])
 			clear_selection()
-			group_requested.emit(lid, member_seeds)
+			if id == _MultiMenuId.MERGE_LINES:
+				merge_lines_requested.emit(lid, member_seeds)
+			else:
+				group_requested.emit(lid, member_seeds)
 		_ShapePopupMode.DUPLICATE_SHAPE:
 			var only_key: String = _selected_shape_keys.keys()[0]
 			var d: Dictionary = _selected_shape_keys[only_key]

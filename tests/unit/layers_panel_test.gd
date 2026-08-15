@@ -1404,15 +1404,42 @@ func test_shape_row_right_click_two_same_layer_lines_emits_group_requested() -> 
 	row2 = panel._list.get_child(2)
 	row2.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
 	row2._gui_input(_right_click(Vector2(row2._name_x() + 5.0, 13.0)))
-	assert_eq(panel._shape_popup.item_count, 1)
+	assert_eq(panel._shape_popup.item_count, 2)  # both lines -- Group AND Merge Lines offered
 	assert_eq(panel._shape_popup.get_item_text(0), "Group")
+	assert_eq(panel._shape_popup.get_item_text(1), "Merge Lines")
 	var got: Array = []
 	panel.group_requested.connect(func(lid: int, member_seeds: Array[Dictionary]) -> void: got.append([lid, member_seeds]))
-	panel._on_shape_popup_action(0)
+	panel._on_shape_popup_action(LayersPanel._MultiMenuId.GROUP)
 	assert_eq(got.size(), 1)
 	assert_eq(got[0][0], id)
 	assert_size(got[0][1], 2)
 	assert_eq(panel._selected_shape_keys.size(), 0)  # cleared after grouping
+
+
+func test_shape_row_right_click_two_same_layer_lines_merge_lines_emits_merge_lines_requested() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _two_lines_expanded(panel)
+	var id: int = s["id"]
+	await _await_frames(1)
+	var row1: LayersPanel._ShapeRow = panel._list.get_child(1)
+	row1.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	row1._gui_input(_ctrl_click(Vector2(row1._name_x() + 5.0, 13.0)))
+	await _await_frames(1)
+	var row2: LayersPanel._ShapeRow = panel._list.get_child(2)
+	row2.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	row2._gui_input(_ctrl_click(Vector2(row2._name_x() + 5.0, 13.0)))
+	await _await_frames(1)
+	row2 = panel._list.get_child(2)
+	row2.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	row2._gui_input(_right_click(Vector2(row2._name_x() + 5.0, 13.0)))
+	var got: Array = []
+	panel.merge_lines_requested.connect(func(lid: int, member_seeds: Array[Dictionary]) -> void: got.append([lid, member_seeds]))
+	panel._on_shape_popup_action(LayersPanel._MultiMenuId.MERGE_LINES)
+	assert_eq(got.size(), 1)
+	assert_eq(got[0][0], id)
+	assert_size(got[0][1], 2)
+	assert_eq(panel._selected_shape_keys.size(), 0)  # cleared after merging
 
 
 func test_shape_row_right_click_mixed_kind_shows_group_menu() -> void:

@@ -525,6 +525,26 @@ not be paintable like shapes, and the axis idea itself was wrong. The actual des
   edge used to take) only ever vary color along a polyline's LENGTH, so a gradient edge in that combo
   rendered as one flat fill (whatever stop sits at the gradient's own midpoint) instead of a band.
   See `DEVLOG.md` 2026-08-15 (3).
+- **A gradient's cap fan skips itself at a shared "interior chain joint" vertex, not just a true free
+  end (2026-08-15, prompted by "Merge Lines" welding two lines and leaving a visible bump).**
+  `StrokeRibbon`'s own header comment already says two separate `EdgeData` records meeting at a
+  shared vertex are never fused into one ribbon — each independently draws its OWN cap fan at ITS
+  end, including at a shared vertex. Invisible for a flat color (two overlapping same-color
+  semicircles, a geometric no-op), but not for a gradient: `_append_gradient_cap`'s fan is colored in
+  its own LOCAL radial frame (`_cap_gradient_colors`, see the round-cap entry above), so two
+  independently-shaded fans overlapping at the joint produce a distinct radial highlight — reads
+  exactly as a shaded ball sitting on the joint. `StrokeRibbon.build_strip`/`build_polygon` gained
+  optional `start_cap_override`/`end_cap_override` params (default -1 = "use `cap`", every existing
+  call site unaffected); `CanvasView._joint_cap_overrides(e, eid)` downgrades whichever end of a
+  STANDALONE edge (`TopologyOps.is_standalone_edge`) sits on a vertex touched by exactly one OTHER
+  standalone edge on the same layer — an unambiguous mid-chain joint — to `Cap.BUTT`, leaving a true
+  free end (degree 1) or a branch point (3+, no single continuation direction to flush against)
+  untouched; a face's boundary edge is never standalone, so its corners (a deliberate join, see the
+  `join` field) are untouched too. Applies to any interior joint, not just a freshly-merged one — an
+  ordinary multi-segment line already had this same latent bug, just invisible until gradient-
+  painted. `_draw_ribbon_edge` only applies the override to the true first/last dash sub-segment — an
+  interior dash gap's own ends stay `e.cap` regardless, they're real free ends. See `DEVLOG.md`
+  2026-08-15 (9).
 - **Atlas Export is untouched, and this feature has NO effect on it** — `AtlasExportCoordinator` does
   not reuse `CanvasView` or `SvgExporter` at all; it bakes only `FaceBoundarySampler.polygons`/
   `.fill_colors` through `PolygonSdf`. Per `.claude/docs/PREVIEW_CRISP_EDGES.md`'s own "v1 scope"

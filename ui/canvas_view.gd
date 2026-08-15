@@ -2120,10 +2120,17 @@ func _edge_needs_ribbon(e: EdgeData) -> bool:
 ## (StrokeRibbon.offset), each dash-split (DashSplitter.split), each resulting "on" segment filled
 ## as a cap/join-aware ribbon polygon (StrokeRibbon.build_polygon) — not a plain draw_polyline,
 ## since Godot's polyline draw has no cap/join control, and cap/join are this style's whole point.
+##
+## `start_cap`/`end_cap` (from `_joint_cap_overrides`) only ever apply to the FIRST/LAST dash
+## sub-segment — an interior dash gap's own ends are real free ends regardless of what the whole
+## edge's true endpoint touches, so every other sub-segment keeps drawing `e.cap` normally.
 func _draw_ribbon_edge(e: EdgeData, eid: int, a: Vector2, b: Vector2, color: Color, width: float,
 		gradient: EdgeGradient = null) -> void:
 	var base := _edge_world_points(e, a.distance_to(b))
 	var line_count := maxi(1, e.line_count)
+	var caps := _joint_cap_overrides(e, eid)
+	var start_cap: int = caps[0]
+	var end_cap: int = caps[1]
 	for pass_pts in SketchStroke.passes(base, e.roughness, e.bowing, e.sketch_passes, eid):
 		var screen_pts := PackedVector2Array()
 		screen_pts.resize(pass_pts.size())
@@ -2132,25 +2139,68 @@ func _draw_ribbon_edge(e: EdgeData, eid: int, a: Vector2, b: Vector2, color: Col
 		for k in line_count:
 			var offset_dist := (float(k) - float(line_count - 1) * 0.5) * e.line_gap * _zoom
 			var offset_pts := StrokeRibbon.offset(screen_pts, offset_dist)
-			for seg in DashSplitter.split(offset_pts, e.dash_length * _zoom, e.dash_gap * _zoom):
+			var dash_segs := DashSplitter.split(offset_pts, e.dash_length * _zoom, e.dash_gap * _zoom)
+			for si in dash_segs.size():
+				var seg := dash_segs[si]
+				var seg_start_cap := start_cap if si == 0 else e.cap
+				var seg_end_cap := end_cap if si == dash_segs.size() - 1 else e.cap
 				if gradient != null:
 					# tip_fade needs a genuine intermediate vertex at the fade boundary -- a straight
 					# 2-point seg has only its two endpoint rows, and GPU vertex-color interpolation
 					# between two fully-tip-colored rows would paint the WHOLE stroke the tip color,
 					# not just its very ends (real bug, see _subdivide_for_tip_fade's own comment).
 					var g_seg := _subdivide_for_tip_fade(seg, width * TIP_FADE_WIDTH_RATIO) if gradient.tip_fade else seg
-					var strip := StrokeRibbon.build_strip(g_seg, width, e.cap, e.join)
+					var strip := StrokeRibbon.build_strip(g_seg, width, e.cap, e.join, seg_start_cap, seg_end_cap)
 					var right: PackedVector2Array = strip["right"]
 					if right.size() >= 2:
 						_draw_gradient_ribbon(strip, gradient, g_seg, width)
 					else:
 						draw_polyline_colors(g_seg, _edge_gradient_colors(g_seg, gradient, g_seg, width), width)
 				else:
-					var poly := StrokeRibbon.build_polygon(seg, width, e.cap, e.join)
+					var poly := StrokeRibbon.build_polygon(seg, width, e.cap, e.join, seg_start_cap, seg_end_cap)
 					if poly.size() >= 3:
 						draw_colored_polygon(poly, color)
 					else:
 						draw_polyline(seg, color, width)
+
+
+## `e`'s own (start, end) cap, downgraded to BUTT at whichever end sits on a vertex that exactly one
+## OTHER standalone edge on the same layer also touches -- a genuine mid-chain joint (e.g. two lines
+## just welded by "Merge Lines", or any ordinary multi-segment line's interior click points), not a
+## real free end. Two independent EdgeData records meeting at a shared vertex are still never fused
+## into one ribbon (see StrokeRibbon's own header comment) -- each just stops drawing its OWN cap fan
+## there. For a FLAT color, two overlapping round-cap fans at a joint is an invisible no-op -- which
+## is exactly what makes a multi-segment line's corner read as round in the first place, matching a
+## face boundary's own corners (never downgraded, see below) -- so this only downgrades when `e`
+## itself is gradient-colored: a per-vertex-colored gradient cap (see `_append_gradient_cap`'s own
+## doc comment) reads as a solid highlighted "ball" sitting on the joint instead of a continuous
+## band, which flat color never suffers from. Scoping this to gradient-only was a real regression fix
+## 2026-08-15 -- the first cut downgraded EVERY standalone joint unconditionally, which fixed the
+## gradient ball but silently flattened every plain line's corners too, ignoring the shape's own
+## Cap/Join setting (reported: "Join setting doesn't work for lines, only shapes"). A branch point
+## (3+ standalone edges sharing a vertex) is left alone regardless -- which single "continuation"
+## direction to flush against is ambiguous there, and BUTT on every arm would leave visible gaps
+## between them, the same reason a real join (not a cap) exists.
+func _joint_cap_overrides(e: EdgeData, eid: int) -> Array[int]:
+	var start_cap: int = e.cap
+	var end_cap: int = e.cap
+	if e.gradient != null and TopologyOps.is_standalone_edge(_doc, eid):
+		if _standalone_joint_degree(e.a, e.layer) == 2:
+			start_cap = StrokeRibbon.Cap.BUTT
+		if _standalone_joint_degree(e.b, e.layer) == 2:
+			end_cap = StrokeRibbon.Cap.BUTT
+	var out: Array[int] = [start_cap, end_cap]
+	return out
+
+
+## How many standalone edges on `layer` touch `vid` -- see `_joint_cap_overrides`.
+func _standalone_joint_degree(vid: int, layer: int) -> int:
+	var n := 0
+	for eid in _doc.edges.using_vertex(vid):
+		var e := _doc.edges.get_edge(eid)
+		if e != null and e.layer == layer and TopologyOps.is_standalone_edge(_doc, eid):
+			n += 1
+	return n
 
 
 ## Draws one gradient-colored ribbon `strip` (see StrokeRibbon.build_strip) as a run of small LOCAL
@@ -2300,6 +2350,14 @@ func _cap_gradient_colors(points: PackedVector2Array, eg: EdgeGradient, anchor: 
 func view_edge_needs_ribbon(eid: int) -> bool:
 	var e := _doc.edges.get_edge(eid)
 	return e != null and _edge_needs_ribbon(e)
+
+
+## Test seam: exposes _joint_cap_overrides directly.
+func view_joint_cap_overrides(eid: int) -> Array[int]:
+	var e := _doc.edges.get_edge(eid)
+	if e == null:
+		return [StrokeRibbon.Cap.BUTT, StrokeRibbon.Cap.BUTT]
+	return _joint_cap_overrides(e, eid)
 
 
 ## Test seam: exposes _edge_gradient_colors directly.

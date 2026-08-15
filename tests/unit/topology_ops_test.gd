@@ -2539,6 +2539,80 @@ func test_ungroup_moves_face_members_back_to_parent_and_removes_sublayer() -> vo
 	assert_eq(doc.faces.get_face(fid_b).layer, layer)
 
 
+## --- "Merge Lines" (Layers panel multi-select, ≥2 EDGE-kind rows) --------------------------------
+## merge_lines welds disconnected lines into one chain, joining the nearest free-endpoint pair at a
+## time (merge_vertices, averaged position), until every selected line is stitched into one.
+
+func test_merge_lines_welds_two_disconnected_lines_at_the_average_of_their_nearest_ends() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(2, 0)], layer, Color.BLACK, 1)
+	TopologyOps.add_open_polyline(doc, [Vector2i(4, 0), Vector2i(6, 0)], layer, Color.BLACK, 1)
+	var shapes := TopologyOps.layer_shapes(doc, layer)
+	var seed_ids: Array[int] = [shapes[0]["seed_id"], shapes[1]["seed_id"]]
+	var result_eid := TopologyOps.merge_lines(doc, seed_ids)
+	assert_ne(result_eid, -1)
+	var chain := TopologyOps.standalone_chain_containing(doc, result_eid)
+	assert_size(chain, 2)  # the two original edges, now sharing one welded vertex
+	var positions: Array[Vector2] = []
+	for eid in chain:
+		var e := doc.edges.get_edge(eid)
+		positions.append(doc.vertices.get_pos(e.a))
+		positions.append(doc.vertices.get_pos(e.b))
+	assert_true(positions.has(Vector2(0, 0)))  # untouched far end of line A
+	assert_true(positions.has(Vector2(6, 0)))  # untouched far end of line B
+	assert_true(positions.has(Vector2(3, 0)))  # (2,0) and (4,0) welded to their average
+
+
+func test_merge_lines_chains_three_lines_together_by_nearest_neighbor() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(2, 0)], layer, Color.BLACK, 1)
+	TopologyOps.add_open_polyline(doc, [Vector2i(3, 0), Vector2i(5, 0)], layer, Color.BLACK, 1)
+	TopologyOps.add_open_polyline(doc, [Vector2i(10, 0), Vector2i(12, 0)], layer, Color.BLACK, 1)
+	var shapes := TopologyOps.layer_shapes(doc, layer)
+	var seed_ids: Array[int] = [shapes[0]["seed_id"], shapes[1]["seed_id"], shapes[2]["seed_id"]]
+	var result_eid := TopologyOps.merge_lines(doc, seed_ids)
+	assert_ne(result_eid, -1)
+	var chain := TopologyOps.standalone_chain_containing(doc, result_eid)
+	assert_size(chain, 3)
+	var positions: Array[Vector2] = []
+	for eid in chain:
+		var e := doc.edges.get_edge(eid)
+		positions.append(doc.vertices.get_pos(e.a))
+		positions.append(doc.vertices.get_pos(e.b))
+	assert_true(positions.has(Vector2(0, 0)))
+	assert_true(positions.has(Vector2(12, 0)))
+	assert_true(positions.has(Vector2(2.5, 0)))  # (2,0)+(3,0) welded first (nearest pair)
+	assert_true(positions.has(Vector2(7.5, 0)))  # (5,0)+(10,0) welded second
+
+
+func test_merge_lines_refuses_fewer_than_two_lines() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(2, 0)], layer, Color.BLACK, 1)
+	var seed_id: int = TopologyOps.layer_shapes(doc, layer)[0]["seed_id"]
+	assert_eq(TopologyOps.merge_lines(doc, [seed_id]), -1)
+
+
+## A closed loop has no free endpoints (every vertex degree 2) -- left untouched, nothing
+## unambiguous to weld. With only one other (open) line selected, fewer than 2 mergeable chains
+## remain, so the whole call is a no-op.
+func test_merge_lines_skips_a_closed_loop_and_no_ops_when_nothing_else_is_mergeable() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v0 := doc.vertices.add(Vector2(0, 0))
+	var v1 := doc.vertices.add(Vector2(2, 0))
+	var v2 := doc.vertices.add(Vector2(1, 2))
+	var loop_eid := doc.edges.add(v0, v1, layer, Color.BLACK, 1)
+	doc.edges.add(v1, v2, layer, Color.BLACK, 1)
+	doc.edges.add(v2, v0, layer, Color.BLACK, 1)
+	TopologyOps.add_open_polyline(doc, [Vector2i(10, 10), Vector2i(12, 10)], layer, Color.BLACK, 1)
+	var line_eid: int = TopologyOps.layer_shapes(doc, layer)[1]["seed_id"]
+	assert_eq(TopologyOps.merge_lines(doc, [loop_eid, line_eid]), -1)
+	assert_eq(doc.edges.ids_in_layer(layer).size(), 4)  # nothing removed
+
+
 ## "Convert to Lines" discards the face outright and reborns its 4 boundary edges as fully
 ## independent lines (confirmed design: corners split, not one shared-vertex closed polyline) --
 ## 8 fresh vertices, not 4 shared ones, and the original face/edges/vertices are gone.

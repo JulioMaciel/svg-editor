@@ -5,6 +5,87 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-15 (10) — Fixed: (9)'s joint-cap flush broke round corners on plain (non-gradient) lines
+
+Reported with a screenshot: a multi-segment line's Cap/Join setting had no visible effect on its
+corners, while a shape's boundary corners still respected it fine. Root cause was (9) below, from
+earlier the same day: `_joint_cap_overrides` downgraded BOTH ends of every standalone-edge interior
+joint to `Cap.BUTT` unconditionally. That fixed the gradient "ball" bug, but a flat-color line's
+corner was never broken to begin with — two independently-drawn round-cap fans overlapping at a
+joint is an invisible no-op for flat color, which is exactly what made a line's corner read as round
+in the first place (the same mechanism a face boundary's corners still rely on, since face edges
+were never touched by this override). Forcing BUTT there regardless of color killed that overlap,
+flattening every line corner and ignoring its Cap/Join setting outright.
+
+Fix: `_joint_cap_overrides` (`ui/canvas_view.gd`) now only flushes to BUTT when the edge itself is
+gradient-colored (`e.gradient != null`) — the one case that actually needs it. Plain lines keep their
+own authored cap at every joint again. `tests/unit/canvas_view_test.gd`'s
+`test_joint_cap_overrides_flushes_shared_end_of_two_standalone_edges` split into
+`..._flat_edges_keep_their_own_cap_at_joint` (new expectation: ROUND survives) and
+`..._flushes_shared_end_of_two_gradient_standalone_edges` (old BUTT-flush expectation, now scoped to
+edges with a real `EdgeGradient` set).
+
+Parse clean · tests pass · EXE rebuilt.
+
+---
+
+## 2026-08-15 (9) — Fixed: gradient stroke shows a hard "ball" bump at a merged/interior line joint
+
+Follow-up to "Merge Lines" below, same day. Reported with a screenshot: welding two lines at a
+shared vertex left a bright, hard-edged hemisphere sitting right on the new joint instead of the
+gradient reading as one continuous band. Root cause: `StrokeRibbon`'s own header comment already
+documents that two separate `EdgeData` records meeting at a shared vertex are never fused into one
+ribbon — each edge independently draws its OWN cap fan at ITS end, including at a shared vertex.
+`EdgeData` defaults to `cap = ROUND`, so two edges meeting at any interior chain joint (not just a
+freshly-merged one — any ordinary multi-segment line already had this) each draw a round cap fan
+there. For a flat color this is an invisible no-op (two overlapping same-color semicircles). For a
+gradient it isn't: `_append_gradient_cap`'s fan is colored in its own LOCAL radial frame, so two
+independently-shaded fans overlapping at the joint produce a distinct radial highlight — reads
+exactly as a shaded ball.
+
+Fix: `StrokeRibbon.build_strip`/`build_polygon` gained optional `start_cap_override`/
+`end_cap_override` params (default -1 = "use `cap`", so every existing call site is unaffected).
+`CanvasView._joint_cap_overrides(e, eid)` (new) downgrades whichever end of a STANDALONE edge sits
+on a vertex touched by exactly one OTHER standalone edge on the same layer — a genuine mid-chain
+joint, unambiguous continuation direction — to `Cap.BUTT`, leaving a true free end (degree 1) or a
+branch point (3+, ambiguous which direction to flush against) untouched. `_draw_ribbon_edge` applies
+these only to the true first/last dash sub-segment — an interior dash gap's own ends stay `e.cap`
+regardless, they're real free ends. Face boundary edges are untouched (`is_standalone_edge` false) —
+a shape's corner is a deliberate join via its own `join` field, not a chain joint to flush away.
+
+Parse clean · 1351/1351 tests pass · EXE rebuilt.
+
+---
+
+## 2026-08-15 (8) — Add: Layers panel "Merge Lines" (weld ≥2 selected lines into one)
+
+Multi-selecting ≥2 same-layer EDGE-kind (standalone line) rows and right-clicking now offers "Merge
+Lines" next to the existing "Group" — welds the selected lines into a single connected line instead
+of nesting them into a sub-layer. `TopologyOps.merge_lines(doc, seed_edge_ids: Array[int]) -> int`
+(`features/topology_ops.gd`, next to `merge_vertices`): finds each seed's own chain
+(`standalone_chain_containing`), keeping only simple open polylines (exactly two chain-local
+degree-1 vertices — a closed loop or branching chain has zero/more and is skipped, nothing
+unambiguous to weld), then repeatedly welds the globally-closest pair of free endpoints belonging to
+two still-separate chains via the existing `merge_vertices` (averages position, same "Figma-style"
+merge the Vertex-mode Merge Vertices toolbar button already does) until one chain remains —
+nearest-neighbor stitching, so 3+ lines chain together by proximity rather than only ever joining
+the first two selected. `LayersPanel.merge_lines_requested(layer_id, member_seeds)` fires alongside
+the pre-existing `group_requested` from the same multi-select popup, offered only when every
+selected row is a line (`_on_shape_context`'s `all_lines` check); `editor_shell
+._on_merge_lines_requested` resolves seeds to edge ids and calls `TopologyOps.merge_lines` inside one
+undo step.
+
+Real bug hit while writing this: the loop's freshly-stitched chain stored its two remaining free
+ends as a plain `[a, b]` array literal (untyped `Array`), not `Array[int]` — reading it back on the
+next iteration and assigning to a typed `Array[int]` local threw `SCRIPT ERROR: Trying to assign an
+array of type "Array" to a variable of type "Array[int]"`, silently corrupting the merge for any
+3rd+ line (only surfaced with 3 lines selected, since 2 lines never re-reads a freshly-built chain).
+Fixed by building that array through an explicitly `Array[int]`-typed local before storing it.
+
+Parse clean · 1344/1344 tests pass · EXE rebuilt.
+
+---
+
 ## 2026-08-15 (7) — Fixed: "Fade corners" read as a sharp-cornered "witch hat" (flat horizontal
 ## bands + a vertical ridge), not a round glow
 
