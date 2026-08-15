@@ -1406,13 +1406,26 @@ func _gradient_uvs(pts: PackedVector2Array, fg: FaceGradient) -> PackedVector2Ar
 ## an oversized stroke. Fixed 2026-08-09 -- see DEVLOG (selecting/hovering a no-outline edge in
 ## Edge mode used to render nothing at all, since the old gate suppressed hover/select recolor
 ## outright and only a whole-FACE selection had a fallback indicator).
+## An edge "has a real outline" (something to actually preserve/show, as opposed to the outline-
+## redesign's transparent/zero-width default) if it has a gradient OR its flat `stroke` is opaque --
+## checking `e.stroke` alone used to misjudge a gradient edge as outline-less whenever its FIRST
+## STOP was transparent, since `EdgeStore.set_gradient` resyncs `e.stroke` to that stop's color as a
+## resolved-cache (see EdgeStore.set_gradient's own comment) -- `e.stroke` is not an independent
+## fallback for a gradient edge, the gradient's own stops are the real color. Real bug this caused:
+## a transparent-in/opaque-middle/transparent-out gradient (first stop alpha 0) rendered invisible
+## the instant the edge was selected/hovered, since the selected/hovered branch below fell back to
+## flat `e.stroke` (alpha 0) instead of drawing the gradient at all.
+func _edge_has_real_outline(e: EdgeData) -> bool:
+	return e.width > 0.0 and (e.gradient != null or e.stroke.a > 0.0)
+
+
 func _resolve_edge_draw_style(e: EdgeData, layer_opacity: float, selected: bool, hovered: bool, read_only: bool) -> Dictionary:
 	var color := e.stroke
 	color = Color(color.r, color.g, color.b, color.a * layer_opacity)
 	if read_only:
 		color = ThemeProvider.COLOR_EDGE_READONLY
 	var width := maxf(1.0, e.width * _base_cell_px * _zoom)
-	var has_real_outline := e.stroke.a > 0.0 and e.width > 0.0
+	var has_real_outline := _edge_has_real_outline(e)
 	if not has_real_outline:
 		width = 1.0
 	# Halo margin scales with the real stroke's own on-screen width (not a flat +1px) -- a fixed
@@ -1451,7 +1464,7 @@ func _draw_one_edge(e: EdgeData, eid: int, layer_opacity: float) -> void:
 	var style := _resolve_edge_draw_style(e, layer_opacity, selected, hovered, read_only)
 	var color: Color = style["color"]
 	var width: float = style["width"]
-	var has_real_outline := e.stroke.a > 0.0 and e.width > 0.0
+	var has_real_outline := _edge_has_real_outline(e)
 	if (selected or hovered) and not read_only and has_real_outline:
 		# Halo pass is a flat highlight ring -- no gradient. The real pass on top keeps the edge's
 		# own gradient (bug: this used to fall back to flat `e.stroke`, so a gradient stroke visibly
@@ -2085,7 +2098,7 @@ func view_resolved_edge_style(eid: int, selected: bool, hovered: bool) -> Dictio
 func view_edge_uses_halo(eid: int, selected: bool, hovered: bool) -> bool:
 	var e := _doc.edges.get_edge(eid)
 	var read_only := _show_edge_readonly_tint and TopologyOps.edge_is_off_grid(_doc, eid) and not _pref_decimal_grid
-	var has_real_outline := e.stroke.a > 0.0 and e.width > 0.0
+	var has_real_outline := _edge_has_real_outline(e)
 	return (selected or hovered) and not read_only and has_real_outline
 
 
@@ -2103,7 +2116,7 @@ func view_edge_effective_gradient(eid: int, selected: bool, hovered: bool) -> Ed
 	if e.gradient == null:
 		return null
 	var read_only := _show_edge_readonly_tint and TopologyOps.edge_is_off_grid(_doc, eid) and not _pref_decimal_grid
-	var has_real_outline := e.stroke.a > 0.0 and e.width > 0.0
+	var has_real_outline := _edge_has_real_outline(e)
 	if (selected or hovered) and not read_only and has_real_outline:
 		return e.gradient
 	return e.gradient if (not selected and not hovered and not read_only) else null

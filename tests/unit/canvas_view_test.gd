@@ -921,6 +921,32 @@ func test_hovering_gradient_edge_keeps_gradient_not_flat_color() -> void:
 	assert_not_null(c.view_edge_effective_gradient(eid, false, false))
 
 
+## Bug fix regression: EdgeStore.set_gradient resyncs `e.stroke` to the gradient's own first stop
+## color (a resolved-cache, see its own comment) -- so a gradient whose first stop is transparent
+## (e.g. transparent-in/opaque-middle/transparent-out) left `e.stroke.a == 0.0`, and the old
+## `has_real_outline` check read `e.stroke` alone, misjudging the whole edge as outline-less the
+## instant it was selected/hovered -- it fell back to that transparent flat `e.stroke` instead of
+## drawing the gradient at all, rendering fully invisible even though the gradient itself has real
+## opaque color in the middle. `has_real_outline` must count a gradient edge as real regardless of
+## its first stop's own alpha.
+func test_selecting_gradient_edge_with_transparent_first_stop_still_shows_gradient() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 0))
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 0.5)
+	var eg := EdgeGradient.new()
+	eg.stops = [FaceGradient.Stop.new(0.0, Color(0.0, 0.0, 0.0, 0.0)), FaceGradient.Stop.new(1.0, Color.BLACK)]
+	doc.edges.set_gradient(eid, eg)
+	assert_lt(doc.edges.get_edge(eid).stroke.a, 0.001)  # resynced to the transparent first stop
+	assert_not_null(c.view_edge_effective_gradient(eid, true, false))
+	assert_not_null(c.view_edge_effective_gradient(eid, false, true))
+	assert_not_null(c.view_edge_effective_gradient(eid, false, false))
+	assert_true(c.view_edge_uses_halo(eid, true, false))
+
+
 ## --- Edge stroke gradient rendering --------------------------------------------------------
 
 
