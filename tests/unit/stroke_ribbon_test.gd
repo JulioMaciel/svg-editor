@@ -105,6 +105,15 @@ func test_build_strip_mid_rail_matches_rail_length_and_sits_between_right_and_le
 		assert_lt(mid[i].distance_to((right[i] + left[i]) * 0.5), 0.001)
 
 
+## A gradient caller needs each cap's own local travel direction to color its fan against a fixed
+## local frame instead of searching the whole centerline -- see CanvasView._cap_gradient_colors.
+func test_build_strip_exposes_end_and_start_tangent() -> void:
+	var base := PackedVector2Array([Vector2(0, 0), Vector2(10, 0)])
+	var strip := StrokeRibbon.build_strip(base, 4.0, StrokeRibbon.Cap.ROUND, StrokeRibbon.Join.ROUND)
+	assert_lt((strip["end_tangent"] as Vector2).distance_to(Vector2(1, 0)), 0.001)
+	assert_lt((strip["start_tangent"] as Vector2).distance_to(Vector2(-1, 0)), 0.001)
+
+
 func test_build_strip_degenerate_base_is_all_empty() -> void:
 	var base := PackedVector2Array([Vector2(0, 0)])
 	var strip := StrokeRibbon.build_strip(base, 4.0, StrokeRibbon.Cap.BUTT, StrokeRibbon.Join.ROUND)

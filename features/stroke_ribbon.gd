@@ -21,6 +21,8 @@ enum Join { MITER, ROUND, BEVEL }
 
 const MITER_LIMIT := 4.0
 const _ROUND_STEPS := 8
+const _CAP_STEPS_MIN := 8
+const _CAP_STEPS_MAX := 64
 
 
 ## Per-point local-normal offset of `base` by `distance` (positive = left/CCW side of travel,
@@ -98,6 +100,11 @@ static func build_strip(base: PackedVector2Array, width: float, cap: int, join: 
 		"mid": _rail(base, 0.0, join),
 		"end_cap": _cap_extra(base[n - 1], right[right.size() - 1], left[left.size() - 1], end_tangent, half, cap),
 		"start_cap": _cap_extra(base[0], left[0], right[0], start_tangent, half, cap),
+		# Each cap fan's own local travel direction -- a gradient caller needs this to color a cap
+		# point directly against the cap's own local frame instead of searching the whole centerline
+		# (which a cap point sits entirely outside the span of), see _draw_gradient_ribbon.
+		"end_tangent": end_tangent,
+		"start_tangent": start_tangent,
 	}
 
 
@@ -140,6 +147,9 @@ static func _bend_points(p: Vector2, normal_prev: Vector2, normal_next: Vector2,
 
 ## Extra points between the two rails' end/start points at one cap: empty for BUTT (the rails'
 ## own points already form a flat closer), two extended points for SQUARE, or a round arc fan.
+## The round arc's step count scales with `half` (`_cap_steps`), unlike a join bend's fixed
+## `_ROUND_STEPS` -- see that method's own doc comment for why a flat cap needed this and a join
+## didn't.
 static func _cap_extra(center: Vector2, from_pt: Vector2, to_pt: Vector2, tangent: Vector2, half: float, cap: int) -> PackedVector2Array:
 	var pts := PackedVector2Array()
 	if cap == Cap.SQUARE:
@@ -152,11 +162,28 @@ static func _cap_extra(center: Vector2, from_pt: Vector2, to_pt: Vector2, tangen
 			return pts
 		start_dir = start_dir.normalized()
 		var sign := 1.0 if start_dir.cross(tangent) >= 0.0 else -1.0
-		for s in range(1, _ROUND_STEPS):
-			var t := float(s) / float(_ROUND_STEPS)
+		var steps := _cap_steps(half)
+		for s in range(1, steps):
+			var t := float(s) / float(steps)
 			pts.append(center + start_dir.rotated(PI * t * sign) * half)
 		return pts
 	return pts  # BUTT
+
+
+## Round-cap step count, scaled to the cap's own radius (`half`) so a thick stroke's semicircle
+## stays visually smooth instead of a fixed 8-step fan -- a flat cap hides the facets under one
+## uniform color regardless of step count, but a per-vertex GRADIENT-colored cap Gouraud-interpolates
+## between consecutive fan samples, and `_cross_track_t`'s cross-track mapping changes fastest right
+## at the fan's own tip (the cap's most "external" point, farthest from the centerline) -- too few
+## steps there shows up as a hard-edged flat-shaded wedge cut into an otherwise smoothly curved cap
+## (reported bug, screenshot showed a sharp dark triangular notch at a thick gradient stroke's round
+## end, not present on a thin one). `half` is already in the caller's own render-space units (screen
+## px for `CanvasView`, cell-space px elsewhere), so scaling 1:1 keeps each step's chord length
+## roughly constant (~3px) regardless of stroke thickness or zoom. Clamped so a thin stroke still
+## gets the original flat `_ROUND_STEPS` (unchanged, doesn't fail existing size assertions) and an
+## absurdly thick one doesn't runaway the triangle count.
+static func _cap_steps(half: float) -> int:
+	return clampi(ceili(half), _CAP_STEPS_MIN, _CAP_STEPS_MAX)
 
 
 static func _seg_normal(a: Vector2, b: Vector2) -> Vector2:

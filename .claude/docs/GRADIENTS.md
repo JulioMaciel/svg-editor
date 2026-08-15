@@ -425,6 +425,24 @@ not be paintable like shapes, and the axis idea itself was wrong. The actual des
   (`_edge_svg`'s two inline branches, `_sketchy_edge_svg`, `_ribbon_edge_svg`→`_polyline_stroke_svg`):
   a non-empty `grad_id` emits `stroke="url(#...)"` (no `stroke-opacity`, mirroring how a gradient
   `fill` omits `fill-opacity`), else the plain flat `stroke`/`stroke-opacity` pair unchanged.
+- **Round-cap coloring is a fixed LOCAL frame (`anchor`+`tangent`), never a whole-centerline search
+  (2026-08-15)** — a cap point sits entirely outside the centerline's own span, so on a curved edge
+  whose bend radius is comparable to the cap's own radius, `_cross_track_t`'s nearest-point search
+  could flip onto an EARLIER segment of the same edge's bend partway across the fan, showing as a
+  hard-edged wedge cut into the cap instead of a smooth curve. `CanvasView._cap_gradient_colors`
+  (new) colors every cap point directly against `StrokeRibbon.build_strip`'s new
+  `"end_tangent"`/`"start_tangent"` keys instead of searching. Batched into one
+  `canvas_item_add_triangle_array` draw call (same seam-avoidance fix as the FACE-gradient clip
+  regions) and `StrokeRibbon._cap_steps(half)` (radius-scaled step count) were both also applied —
+  real fixes, but neither was the actual root cause; see `DEVLOG.md` 2026-08-15 for the full
+  three-pass writeup.
+- **Every gradient edge needs the ribbon path — `CanvasView._edge_needs_ribbon` now also returns
+  true whenever `e.gradient != null`, regardless of cap/join/dash/line-count (2026-08-15).** The
+  axis bands ACROSS the stroke's width, and only ribbon geometry has width to band across —
+  `draw_line`/`draw_polyline_colors` (the fast path a plain Butt-cap/Miter-join/no-dash/single-line
+  edge used to take) only ever vary color along a polyline's LENGTH, so a gradient edge in that combo
+  rendered as one flat fill (whatever stop sits at the gradient's own midpoint) instead of a band.
+  See `DEVLOG.md` 2026-08-15 (3).
 - **Atlas Export is untouched, and this feature has NO effect on it** — `AtlasExportCoordinator` does
   not reuse `CanvasView` or `SvgExporter` at all; it bakes only `FaceBoundarySampler.polygons`/
   `.fill_colors` through `PolygonSdf`. Per `.claude/docs/PREVIEW_CRISP_EDGES.md`'s own "v1 scope"

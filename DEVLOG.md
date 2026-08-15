@@ -5,6 +5,111 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-15 (3) — Fixed: a gradient stroke rendered as one flat fill on a plain (default Butt/
+## Miter, no dash, single line) edge
+
+Bug report + screenshot: a gradient-enabled outline (stops correctly visible in the popup's own
+gradient bar) painted as one solid color on the canvas instead of banding. Root cause was
+`CanvasView._edge_needs_ribbon` not considering `e.gradient` at all — a plain Butt-cap/Miter-join,
+non-dashed, single-line edge (the one combo that's allowed to skip the ribbon-polygon draw path,
+see that function's own doc comment) fell through to `draw_line`/`draw_polyline_colors`. But
+`EdgeGradient`'s axis is perpendicular to the stroke (bands ACROSS its width, see
+`documents/edge_gradient.gd`), and `draw_polyline_colors` only ever varies color along a polyline's
+LENGTH, never across its width. The fast-path call site (`_edge_gradient_colors(pts, gradient, pts,
+width)`) passes the same points as both the sample points and the centerline, so every point's
+cross-track offset was always exactly 0 — every point sampled the identical t=0.5 color, i.e. one
+flat fill (whichever stop sits at the gradient's midpoint; the reported shape's stops put a black
+plateau there, hence solid black). Only ribbon geometry has actual width to band a color across, so
+fixed by making `_edge_needs_ribbon` return true whenever `e.gradient != null`, forcing every
+gradient edge through the ribbon path regardless of its cap/join/dash/line-count. Added
+`test_edge_needs_ribbon_true_when_gradient_even_with_default_flat_style`.
+
+Parse clean · 1314/1314 tests pass · EXE rebuilt.
+
+---
+
+## 2026-08-15 (2) — Gradient stroke round-cap bug: one more real fix, then verified against the
+## real renderer that the remaining "hard wedge" look is correct, not a defect
+
+Follow-up to the entry below. User kept reporting the same hard-edged wedge after the local-frame
+fix. Found one more genuine bug while re-deriving the math by hand: `_draw_gradient_ribbon` passed
+`strip["start_tangent"]` straight into `_cap_gradient_colors` — but `start_tangent` is
+`StrokeRibbon`'s own "away from the line" cap-EXTENSION convention (`base[0]-base[1]`, pointing
+backward), while `_cap_gradient_colors`/`_cross_track_t` both need the FORWARD travel direction to
+agree on which side of the normal is which. The START cap's fan came out left-right mirrored
+relative to the body at that end — real, but visually near-invisible on this particular gradient
+since its stops happen to be roughly symmetric. Fixed by negating it (`-strip["start_tangent"]`).
+Added `test_gradient_ribbon_start_cap_matches_body_at_rail_junction` (a genuinely bent base, so a
+reintroduced sign flip would show as a real color mismatch, unlike the near-symmetric real data).
+
+**Then verified directly against the real renderer, since three rounds of pure reasoning had each
+produced a plausible-sounding "fix" that didn't resolve the report.** Extracted the actual "nose"
+edge (id 537, layer "nose" under `human_s`) straight out of `projects/library.svgartdb` — real
+vertices, real QUAD curve offset, real 4-stop gradient (white → black plateau covering **57% of the
+stroke's width** → white) — and rendered it two ways: (1) a from-scratch JS port of the exact same
+math (no Godot involved, to check the math in isolation), and (2) a throwaway non-headless probe
+scene (`debug_probe.gd`/`.tscn`, deleted after use, window positioned off-screen — same technique as
+the CLAUDE.md gotchas' "verify via real launch" precedent) that builds this exact edge in a real
+`AssetDocument`/`CanvasView` and saves an actual GPU-rendered screenshot. Both matched each other,
+and both matched the user's screenshots almost exactly, confirming the current code is genuinely
+correct: continuous at every rail junction, no search-flip, no sign mirroring, no draw-call seams.
+
+**The "hard wedge" is not a rendering bug — it's the mathematically correct result of this specific
+gradient's stop data.** A round cap is colored by perpendicular offset from the local tangent line
+(same convention the straight body uses, so the two are seamless); at the cap's own tip, that offset
+is forced to exactly the gradient's MIDDLE value by construction, and the half-disk's area is
+geometrically concentrated near the tip (a circle's chord length is widest at its own center, narrows
+to a point at each rail) — so whichever color sits at t≈0.5 necessarily dominates the cap's visible
+area. This edge's stops put a **solid black plateau across the middle 57% of the gradient range**
+(only 2 short ramps near the very rails), so the cap legitimately renders as mostly-black with a
+fairly defined boundary. Tried an alternative "linear-in-angle" (instead of linear-in-y) coloring
+model in the JS harness too, on the theory that it might look smoother — visually indistinguishable
+from the current one for this data; a straight-line-in-any-single-parameter model fundamentally can't
+avoid a fairly defined boundary once the gradient itself has a sharp plateau. Left the standing model
+as-is (see `.claude/docs/GRADIENTS.md`'s "Edge stroke gradients" section) rather than switching to a
+speculative alternative with no clear evidence it'd look better.
+
+Parse clean · 1313/1313 tests pass · EXE rebuilt.
+
+---
+
+## 2026-08-15 — Fixed: gradient stroke round caps showed a hard-edged wedge, not a smooth curve
+
+Bug report + screenshot: a thick edge/outline with a stroke gradient rendered its round caps with a
+sharp, flat-shaded dark triangular notch instead of a smoothly curved continuation of the body's
+banding. Three passes at this, the first two real-but-insufficient, the third the actual root cause:
+
+1. **Seams between separately-drawn primitives.** `_draw_gradient_ribbon`/`_draw_gradient_cap`
+   (`ui/canvas_view.gd`) issued one `draw_polygon()` per local quad/fan-triangle — each primitive's
+   edge antialiasing resolves independently, so a shared edge between two draw calls isn't the same
+   as a shared edge *within* one primitive (same class of bug already fixed for FACE gradients' clip
+   regions). Fixed by batching both into one `RenderingServer.canvas_item_add_triangle_array` call
+   per ribbon segment. Real fix, but didn't remove the wedge — only hairline seams.
+2. **Coarse fixed-step tessellation.** `StrokeRibbon._cap_extra`'s round-cap fan used a flat
+   `_ROUND_STEPS = 8` regardless of radius; added `_cap_steps(half)` scaling 1:1 with the cap's own
+   radius (clamped `[8, 64]`). Also real, also didn't remove the wedge — proof the wedge wasn't a
+   sampling-density artifact at all.
+3. **The actual bug**: `_edge_gradient_colors`/`_cross_track_t` color a point by searching the
+   *whole* centerline for its nearest point, then taking the perpendicular offset there — correct
+   for a BODY point (which really does sit over one specific length-wise cross-section), but a CAP
+   point sits entirely *outside* the centerline's own span (always exactly `width_px/2` from the
+   endpoint). On a curved edge whose bend radius is comparable to the cap's own radius, an EARLIER
+   segment further back along the same edge's own bend can end up geometrically closer to a cap
+   point than the endpoint itself — the search silently flips which segment "wins" partway across
+   the fan, and since that earlier segment's local frame points a different direction, the flip
+   shows up as a sharp Voronoi-boundary seam: two flat-ish regions meeting at a hard straight edge,
+   exactly the reported screenshot. Fixed by never searching for cap points at all — new
+   `CanvasView._cap_gradient_colors(points, eg, anchor, tangent, width_px)` colors every cap point
+   directly against its own fan's fixed local frame (`anchor` = the centerline's own endpoint,
+   `tangent` = that endpoint's travel direction, exposed by `StrokeRibbon.build_strip`'s new
+   `"end_tangent"`/`"start_tangent"` keys). Provably continuous with the body's own coloring at the
+   two rail-junction points (both formulas clamp to the exact same segment there), and — by
+   construction, no search — can never flip mid-fan again.
+
+Parse clean · 1308/1308 tests pass · EXE rebuilt.
+
+---
+
 ## 2026-08-14 (4) — Copy/Paste Outline Style on Layers-panel shape rows
 
 Added a format-painter shortcut next to "Set/Remove/Edit Outline" — "Copy Outline Style" (shown

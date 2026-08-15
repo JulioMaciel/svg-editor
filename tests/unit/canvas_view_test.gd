@@ -997,6 +997,85 @@ func test_view_edge_gradient_colors_degenerate_centerline_falls_back_to_midpoint
 	assert_lt(absf(col.b - 0.5), 0.01)
 
 
+## Regression: a round cap's fan used to color each point via `_edge_gradient_colors`' whole-
+## centerline nearest-point SEARCH -- correct for BODY points, but a cap point sits entirely OUTSIDE
+## the centerline's own span (always exactly `width_px/2` from the endpoint), so on a tightly-bowed
+## curve where an earlier segment of the SAME edge's own bend swings closer to a cap point than the
+## endpoint itself, the search silently flipped which segment "wins" partway across the fan -- a
+## hard-edged wedge cut into what should be a smoothly curved cap (reported bug, screenshot). Fixed
+## by anchoring every cap point to its own LOCAL frame (`anchor`+`tangent`, no search at all) via
+## `_cap_gradient_colors` -- these three tests cover that function directly.
+func test_cap_gradient_colors_matches_body_cross_track_at_rail_junction() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var eg := EdgeGradient.new()
+	eg.stops = [FaceGradient.Stop.new(0.0, Color.RED), FaceGradient.Stop.new(1.0, Color.BLUE)]
+	var centerline := PackedVector2Array([Vector2(0, 0), Vector2(10, 0)])
+	var rail_point := Vector2(10, 2)  # end rail point, half-width 2 (width_px 4)
+	var body_color := c.view_edge_gradient_colors(PackedVector2Array([rail_point]), eg, centerline, 4.0)[0]
+	var cap_color := c.view_cap_gradient_colors(PackedVector2Array([rail_point]), eg, Vector2(10, 0), Vector2(1, 0), 4.0)[0]
+	assert_eq(cap_color, body_color)
+
+
+func test_cap_gradient_colors_tip_point_reads_as_middle_stop() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var eg := EdgeGradient.new()
+	eg.stops = [FaceGradient.Stop.new(0.0, Color.RED), FaceGradient.Stop.new(1.0, Color.BLUE)]
+	var tip := Vector2(12, 0)  # anchor (10,0) + tangent(1,0) * half(2)
+	var col := c.view_cap_gradient_colors(PackedVector2Array([tip]), eg, Vector2(10, 0), Vector2(1, 0), 4.0)[0]
+	assert_lt(absf(col.r - 0.5), 0.01)
+	assert_lt(absf(col.b - 0.5), 0.01)
+
+
+## No flip anywhere across the fan's own 180-degree sweep -- each successive angle's color moves the
+## same direction as the last (the actual symptom of the old bug was a sharp reversal partway across).
+func test_cap_gradient_colors_are_monotonic_across_the_arc() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var eg := EdgeGradient.new()
+	eg.stops = [FaceGradient.Stop.new(0.0, Color.BLACK), FaceGradient.Stop.new(1.0, Color.WHITE)]
+	var anchor := Vector2(10, 10)
+	var half := 4.0
+	var pts := PackedVector2Array()
+	for s in range(0, 17):
+		var theta := deg_to_rad(-90.0 + 180.0 * float(s) / 16.0)
+		pts.append(anchor + Vector2(cos(theta), sin(theta)) * half)
+	var colors := c.view_cap_gradient_colors(pts, eg, anchor, Vector2(1, 0), half * 2.0)
+	for i in colors.size() - 1:
+		assert_true(colors[i + 1].r >= colors[i].r - 0.0001)
+
+
+## Regression: `_draw_gradient_ribbon` passed `strip["start_tangent"]` (StrokeRibbon's own "away
+## from the line" cap-extension direction, i.e. backward) straight into `_cap_gradient_colors`,
+## which needs the FORWARD travel direction to agree with `_cross_track_t`'s own normal convention
+## -- the START cap's fan came out left-right mirrored relative to the body at that end. Only the
+## end cap (whose tangent already points forward) was ever covered by
+## `test_cap_gradient_colors_matches_body_cross_track_at_rail_junction` above; this test exercises
+## the real caller (`view_gradient_ribbon_batch`, the actual `_draw_gradient_ribbon` assembly) on a
+## BENT base so the start and end tangents genuinely differ -- a sign error here would have shown up
+## as a color mismatch right at the start rail junction.
+func test_gradient_ribbon_start_cap_matches_body_at_rail_junction() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var eg := EdgeGradient.new()
+	eg.stops = [FaceGradient.Stop.new(0.0, Color.RED), FaceGradient.Stop.new(1.0, Color.BLUE)]
+	var base := PackedVector2Array([Vector2(0, 10), Vector2(10, 10), Vector2(10, 0)])
+	var strip := StrokeRibbon.build_strip(base, 4.0, StrokeRibbon.Cap.ROUND, StrokeRibbon.Join.MITER)
+	var batch := c.view_gradient_ribbon_batch(strip, eg, base, 4.0)
+	var verts: PackedVector2Array = batch["verts"]
+	var colors: PackedColorArray = batch["colors"]
+	for rail_point in [(strip["left"] as PackedVector2Array)[0], (strip["right"] as PackedVector2Array)[0]]:
+		var expected := c.view_edge_gradient_colors(PackedVector2Array([rail_point]), eg, base, 4.0)[0]
+		var found := false
+		for i in verts.size():
+			if verts[i].distance_to(rail_point) < 0.001:
+				assert_eq(colors[i], expected)
+				found = true
+				break
+		assert_true(found)
+
+
 ## Companion to the above: hovering (not selected) a no-outline edge must be visible too --
 ## Edge/Curve mode's hover preview is how a user confirms a click will land on that edge at all.
 func test_hovering_no_outline_edge_shows_visible_color() -> void:
@@ -1121,6 +1200,26 @@ func test_edge_needs_ribbon_true_when_join_non_default() -> void:
 	var v2 := doc.vertices.add(Vector2i(4, 0))
 	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 1, 0.0, 0.0, 1,
 		0.0, 0.0, StrokeRibbon.Cap.BUTT, StrokeRibbon.Join.BEVEL, 1, 0.0)
+	assert_true(c.view_edge_needs_ribbon(eid))
+
+
+## Regression test: EdgeGradient's axis is perpendicular to the stroke (bands ACROSS its width), and
+## only ribbon geometry has width to band across -- draw_line/draw_polyline_colors only ever vary
+## color along a polyline's LENGTH. A gradient edge with otherwise-plain cap/join/dash (the one combo
+## that used to skip the ribbon path entirely) rendered as one flat fill instead of a band. See
+## DEVLOG "gradient edge falls back to a flat middle-stop fill on Butt+Miter, no-dash, single-line".
+func test_edge_needs_ribbon_true_when_gradient_even_with_default_flat_style() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 0))
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 1, 0.0, 0.0, 1,
+		0.0, 0.0, StrokeRibbon.Cap.BUTT, StrokeRibbon.Join.MITER, 1, 0.0)
+	var eg := EdgeGradient.new()
+	eg.stops = [FaceGradient.Stop.new(0.0, Color.WHITE), FaceGradient.Stop.new(1.0, Color.BLACK)]
+	doc.edges.set_gradient(eid, eg)
 	assert_true(c.view_edge_needs_ribbon(eid))
 
 

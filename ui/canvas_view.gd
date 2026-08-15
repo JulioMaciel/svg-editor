@@ -1981,8 +1981,20 @@ func _draw_sketchy_edge(e: EdgeData, eid: int, a: Vector2, b: Vector2, color: Co
 ## brings the live canvas preview in line with what actually exports. Outlines no longer support
 ## texture patterns (removed — see CLAUDE.md "Outline styles"); textured faces are unrelated and
 ## still use `_texture_library`/`_texture_baker` (see `_draw_face_fill`).
+##
+## A gradient edge ALSO always needs the ribbon path, regardless of cap/join/dash — EdgeGradient's
+## axis is perpendicular to the stroke (bands ACROSS its width, see documents/edge_gradient.gd), and
+## only ribbon geometry actually has width to band across. `draw_line`/`draw_polyline_colors` only
+## ever vary color along a polyline's LENGTH, never across its width, so the plain/sketchy/curved
+## fast paths' `_edge_gradient_colors(pts, gradient, pts, width)` call (centerline === points, so
+## every point's cross-track offset is always exactly 0) always sampled the SAME t=0.5 color for
+## every point — the gradient rendered as one flat fill (whatever stop sits at the midpoint) instead
+## of a band, on any edge whose cap/join/dash happened to already be plain enough to skip the ribbon
+## path (e.g. the common Butt+Miter, no-dash, single-line combo). Real bug: a still-existing shape
+## in the library rendered its gradient stroke as solid black because that gradient's t=0.5 sample
+## landed inside its middle stops' black plateau.
 func _edge_needs_ribbon(e: EdgeData) -> bool:
-	return e.is_dashed() or e.is_multi_line() or e.cap != StrokeRibbon.Cap.BUTT or e.join != StrokeRibbon.Join.MITER
+	return e.gradient != null or e.is_dashed() or e.is_multi_line() or e.cap != StrokeRibbon.Cap.BUTT or e.join != StrokeRibbon.Join.MITER
 
 
 ## Dashed/multi-line stroke rendering: same base-points pipeline as `_draw_sketchy_edge`
@@ -2019,13 +2031,17 @@ func _draw_ribbon_edge(e: EdgeData, eid: int, a: Vector2, b: Vector2, color: Col
 
 
 ## Draws one gradient-colored ribbon `strip` (see StrokeRibbon.build_strip) as a run of small LOCAL
-## quads (two per centerline segment -- right-to-mid, mid-to-left) + cap fans, instead of one big
-## draw_polygon() call over the whole flattened loop -- Godot's generic triangulator can bridge
-## geometrically distant vertices with a long diagonal on a thin, strongly curved (and, with a round
-## join, densely-pointed) ribbon, which is invisible with one flat color but shows up as a deformed,
-## zoom-dependent color smear once vertices carry different per-point gradient colors. Each quad here
-## spans only one local segment, so it's always trivially/correctly triangulated regardless of the
-## ribbon's overall curvature.
+## quads (two per centerline segment -- right-to-mid, mid-to-left) + cap fans, batched into ONE
+## `RenderingServer.canvas_item_add_triangle_array` call (2026-08-15, was up to N separate
+## `draw_polygon()` calls) -- separate primitives are needed for correctness (a single big
+## `draw_polygon()` over the whole flattened loop lets Godot's generic triangulator bridge
+## geometrically distant vertices with a long diagonal, see the doc comment history below), but each
+## one resolves its own edge antialiasing independently, so a shared edge between two draw calls
+## isn't the same as a shared edge *within* one primitive -- visible as a thin seam line at every
+## quad/fan boundary, worst at a ROUND cap's fan center where up to `StrokeRibbon._ROUND_STEPS`
+## thin wedges converge on one point (reported as odd angular "spikes"/notches at a curved gradient
+## edge's rounded ends). Exact same class of bug, and exact same fix, as `_draw_linear_gradient_fill`
+## already applied to FACE gradients' clipped regions -- see that function's own doc comment.
 ## Splitting at `strip["mid"]` (not just right-to-left in one quad) matters for any gradient with an
 ## interior stop that isn't a straight blend between its two endpoint colors -- e.g. transparent at
 ## both edges, opaque in the middle: right/left alone are both the same (transparent) color, so a
@@ -2033,36 +2049,128 @@ func _draw_ribbon_edge(e: EdgeData, eid: int, a: Vector2, b: Vector2, color: Col
 ## middle stop entirely (bug). Sampling the true centerline color too and fanning through it makes
 ## the interior stop actually show up, not just interpolate straight past it.
 func _draw_gradient_ribbon(strip: Dictionary, gradient: EdgeGradient, centerline: PackedVector2Array, width_px: float) -> void:
+	var batch := _build_gradient_ribbon_batch(strip, gradient, centerline, width_px)
+	var indices: PackedInt32Array = batch["indices"]
+	if indices.is_empty():
+		return
+	RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), indices, batch["verts"], batch["colors"])
+
+
+## Test seam: exposes the assembled {"verts","colors","indices"} triangle batch `_draw_gradient_ribbon`
+## submits, without needing a live canvas_item to draw into.
+func view_gradient_ribbon_batch(strip: Dictionary, gradient: EdgeGradient, centerline: PackedVector2Array, width_px: float) -> Dictionary:
+	return _build_gradient_ribbon_batch(strip, gradient, centerline, width_px)
+
+
+func _build_gradient_ribbon_batch(strip: Dictionary, gradient: EdgeGradient, centerline: PackedVector2Array, width_px: float) -> Dictionary:
 	var right: PackedVector2Array = strip["right"]
 	var left: PackedVector2Array = strip["left"]
 	var mid: PackedVector2Array = strip["mid"]
 	var right_c := _edge_gradient_colors(right, gradient, centerline, width_px)
 	var left_c := _edge_gradient_colors(left, gradient, centerline, width_px)
 	var mid_c := _edge_gradient_colors(mid, gradient, centerline, width_px)
+	var verts := PackedVector2Array()
+	var colors := PackedColorArray()
+	var indices := PackedInt32Array()
 	for i in right.size() - 1:
-		draw_polygon(PackedVector2Array([right[i], right[i + 1], mid[i + 1], mid[i]]),
-			PackedColorArray([right_c[i], right_c[i + 1], mid_c[i + 1], mid_c[i]]))
-		draw_polygon(PackedVector2Array([mid[i], mid[i + 1], left[i + 1], left[i]]),
-			PackedColorArray([mid_c[i], mid_c[i + 1], left_c[i + 1], left_c[i]]))
-	_draw_gradient_cap(centerline[centerline.size() - 1], right[right.size() - 1], strip["end_cap"], left[left.size() - 1], gradient, centerline, width_px)
-	_draw_gradient_cap(centerline[0], left[0], strip["start_cap"], right[0], gradient, centerline, width_px)
+		_append_gradient_quad(verts, colors, indices, right[i], right[i + 1], mid[i + 1], mid[i],
+			right_c[i], right_c[i + 1], mid_c[i + 1], mid_c[i])
+		_append_gradient_quad(verts, colors, indices, mid[i], mid[i + 1], left[i + 1], left[i],
+			mid_c[i], mid_c[i + 1], left_c[i + 1], left_c[i])
+	_append_gradient_cap(verts, colors, indices, centerline[centerline.size() - 1], right[right.size() - 1],
+		strip["end_cap"], left[left.size() - 1], gradient, strip["end_tangent"], width_px)
+	# NOT strip["start_tangent"] directly: that's StrokeRibbon's own "away from the line" cap-
+	# extension convention (base[0]-base[1], pointing backward) -- `_cap_gradient_colors`/
+	# `_cross_track_t` both need the FORWARD travel direction (base[1]-base[0]) to agree on which
+	# side of the normal is which, so this negates it back. Without this, the start cap's fan
+	# colors were left-right mirrored relative to the body's own convention at that end (a real,
+	# if visually subtle on a near-symmetric gradient, discontinuity right at the rail junction).
+	_append_gradient_cap(verts, colors, indices, centerline[0], left[0],
+		strip["start_cap"], right[0], gradient, -(strip["start_tangent"] as Vector2), width_px)
+	return {"verts": verts, "colors": colors, "indices": indices}
+
+
+## Appends one local quad (`a,b,c,d` in fan/strip order, already trivially convex) as two triangles
+## to the shared `verts`/`colors`/`indices` batch.
+func _append_gradient_quad(verts: PackedVector2Array, colors: PackedColorArray, indices: PackedInt32Array,
+		a: Vector2, b: Vector2, c: Vector2, d: Vector2, ca: Color, cb: Color, cc: Color, cd: Color) -> void:
+	var base := verts.size()
+	verts.append(a)
+	verts.append(b)
+	verts.append(c)
+	verts.append(d)
+	colors.append(ca)
+	colors.append(cb)
+	colors.append(cc)
+	colors.append(cd)
+	indices.append(base)
+	indices.append(base + 1)
+	indices.append(base + 2)
+	indices.append(base)
+	indices.append(base + 2)
+	indices.append(base + 3)
 
 
 ## Fan-triangulates one cap (empty `mid` -- BUTT -- is a no-op: the two rails already meet flush
 ## there, nothing extra to fill) around its own centerline endpoint `center`, from `from_pt` through
-## `mid`'s own points to `to_pt`. Each fan triangle is small/local, same reasoning as the quads above.
-func _draw_gradient_cap(center: Vector2, from_pt: Vector2, mid: PackedVector2Array, to_pt: Vector2,
-		gradient: EdgeGradient, centerline: PackedVector2Array, width_px: float) -> void:
+## `mid`'s own points to `to_pt`, appending to the shared batch instead of drawing directly (see
+## `_draw_gradient_ribbon`'s doc comment for why). Each fan triangle is small/local, same reasoning
+## as the quads above. Colored via `_cap_gradient_colors` (the cap's own local `tangent` frame), NOT
+## `_edge_gradient_colors`'s whole-centerline nearest-point search -- see that function's own doc
+## comment for the real bug this fixes (a hard-edged wedge on a tightly-bowed curve's cap, an
+## earlier segment of the SAME edge's own bend flipping which segment "wins" partway across the fan).
+func _append_gradient_cap(verts: PackedVector2Array, colors: PackedColorArray, indices: PackedInt32Array,
+		center: Vector2, from_pt: Vector2, mid: PackedVector2Array, to_pt: Vector2,
+		gradient: EdgeGradient, tangent: Vector2, width_px: float) -> void:
 	if mid.is_empty():
 		return
 	var boundary := PackedVector2Array([from_pt])
 	boundary.append_array(mid)
 	boundary.append(to_pt)
-	var boundary_c := _edge_gradient_colors(boundary, gradient, centerline, width_px)
-	var center_c := _edge_gradient_colors(PackedVector2Array([center]), gradient, centerline, width_px)[0]
+	var boundary_c := _cap_gradient_colors(boundary, gradient, center, tangent, width_px)
+	var center_c := _cap_gradient_colors(PackedVector2Array([center]), gradient, center, tangent, width_px)[0]
+	var base := verts.size()
+	verts.append(center)
+	colors.append(center_c)
+	for p in boundary:
+		verts.append(p)
+	for c in boundary_c:
+		colors.append(c)
 	for i in boundary.size() - 1:
-		draw_polygon(PackedVector2Array([center, boundary[i], boundary[i + 1]]),
-			PackedColorArray([center_c, boundary_c[i], boundary_c[i + 1]]))
+		indices.append(base)
+		indices.append(base + 1 + i)
+		indices.append(base + 2 + i)
+
+
+## Per-point gradient color for one CAP's fan, computed directly against the cap's own local frame
+## (`anchor` = the centerline's own endpoint the fan is built around, `tangent` = that endpoint's own
+## travel direction) instead of `_edge_gradient_colors`'s whole-centerline nearest-point search.
+## Every cap point sits entirely OUTSIDE the centerline's own span (it's on a semicircle of radius
+## `width_px/2` around `anchor`), so "which segment of the polyline is nearest" isn't a meaningful
+## length-wise question the way it is for a BODY point -- worse, on a tightly-bowed curve where the
+## cap radius is comparable to the curve's own bend radius, an EARLIER segment (further back along
+## the same edge's bend) can end up geometrically closer to a cap point than `anchor` itself, so the
+## search silently flips which segment's normal colors that point partway across the fan -- a sharp
+## Voronoi-boundary seam between two unrelated segments' colors, rendering as a hard-edged wedge cut
+## into what should be a smoothly curved cap (reported bug, screenshot showed exactly this on a
+## thick, moderately curved gradient stroke). Anchoring every cap point to the SAME local frame
+## instead guarantees a continuous fan, and matches exactly what `_cross_track_t`'s own search
+## already resolves to at the two rail-junction points (`from_pt`/`to_pt`, both exactly `width_px/2`
+## from `anchor` along `tangent`'s own perpendicular) -- those are still per-segment-clamped to
+## `anchor` there too, so there's no color seam introduced at the body/cap boundary either.
+func _cap_gradient_colors(points: PackedVector2Array, eg: EdgeGradient, anchor: Vector2, tangent: Vector2, width_px: float) -> PackedColorArray:
+	var g := eg.to_gradient()
+	var out := PackedColorArray()
+	out.resize(points.size())
+	if width_px <= 0.0 or tangent.length_squared() <= 0.0000001:
+		for i in points.size():
+			out[i] = g.sample(0.5)
+		return out
+	var normal := Vector2(-tangent.y, tangent.x).normalized()
+	for i in points.size():
+		var t := clampf(0.5 + (points[i] - anchor).dot(normal) / width_px, 0.0, 1.0)
+		out[i] = g.sample(t)
+	return out
 
 
 ## Test seam: whether edge `eid` would take the ribbon-polygon draw path right now.
@@ -2079,6 +2187,11 @@ func view_edge_gradient_colors(points: PackedVector2Array, eg: EdgeGradient, cen
 ## Test seam: exposes _cross_track_t directly.
 func view_edge_gradient_cross_track_t(p: Vector2, centerline: PackedVector2Array, width_px: float) -> float:
 	return _cross_track_t(p, centerline, width_px)
+
+
+## Test seam: exposes _cap_gradient_colors directly.
+func view_cap_gradient_colors(points: PackedVector2Array, eg: EdgeGradient, anchor: Vector2, tangent: Vector2, width_px: float) -> PackedColorArray:
+	return _cap_gradient_colors(points, eg, anchor, tangent, width_px)
 
 
 ## Test seam: the resolved {"color","width"} `eid` would draw with right now, given `selected`/
