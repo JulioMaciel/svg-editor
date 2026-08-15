@@ -5,6 +5,32 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-15 (17) — Reverted (again): concave-overlap patch, still wrong on a real asset
+
+Follow-up to (16) below, same day. (16)'s bisector-line fix was verified correct on every hand-built
+test case (including a dedicated shallow-bend regression test), but on the user's actual asset it
+made things worse in a NEW way: reported with a screenshot showing a stray flat gray wedge sitting
+inside the stroke's own bright body, plus the original mismatched-overlap seam STILL present next to
+it -- i.e. an extra wrong-place artifact layered on top of the original problem, not a fix for it.
+Whatever's misidentifying "concave" vs. the patch's own placement for this specific geometry, three
+independent attempts at this ((14) parallelogram, (16) bisector, now this) have each shipped looking
+correct against hand-derived test cases yet failed differently on the first real asset tried.
+
+Reverted outright (`git revert a4ee07c`) rather than attempting a fourth blind fix -- back to (13)'s
+state: only the convex/gap side is filled; the concave side keeps its original, narrower problem (a
+straight-cut seam where one edge's gradient wins over the other, invisible for flat color) rather
+than any of the three worse artifacts these attempts introduced. A correct fix needs either an actual
+rendered screenshot loop to verify against (not just hand-derived coordinate math) or real polygon
+clipping (`Geometry2D.intersect_polygons`) instead of a closed-form corner formula -- not attempted
+again this session.
+
+`projects/library.svgartdb` had unrelated in-progress user edits (asset authoring in the running app)
+at revert time -- stashed before `git revert`, popped back after, so nothing there was lost.
+
+Parse clean · 1360/1360 tests pass · EXE rebuilt.
+
+---
+
 ## 2026-08-15 (14) — Tried and reverted: concave-overlap patch, bad math on shallow bends
 
 Follow-up to (13) below, same day. The convex/gap side renders correctly, but on the concave side a
