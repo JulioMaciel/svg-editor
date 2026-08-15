@@ -3231,7 +3231,8 @@
 									"color": "ffffffff",
 									"offset": 0.702054794520548
 								}
-							]
+							],
+							"tip_fade": true
 						},
 						"join": 0,
 						"layer": 11,

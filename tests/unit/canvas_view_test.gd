@@ -1049,16 +1049,35 @@ func test_tip_fade_on_blends_corner_toward_first_stop_but_leaves_middle_untouche
 ## linearly interpolates vertex color between those two all-tip-colored rows across the WHOLE
 ## stroke, not just its ends. `_subdivide_for_tip_fade` inserts a genuine "still normal" vertex at
 ## the fade boundary so the interpolation stays confined to the fade region itself.
-func test_subdivide_for_tip_fade_inserts_a_point_at_each_fade_boundary() -> void:
+func test_tip_fade_steps_scales_with_fade_length_clamped_to_range() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	assert_eq(c.view_tip_fade_steps(3.0), 2)  # ceili(3/3)=1, clamped up to the MIN
+	assert_eq(c.view_tip_fade_steps(6.0), 2)
+	assert_eq(c.view_tip_fade_steps(9.0), 3)
+	assert_eq(c.view_tip_fade_steps(1000.0), 24)  # clamped to the MAX
+
+
+## A single boundary vertex per end (the first version of this fix) stopped the whole stroke from
+## turning solid the tip color, but a straight 2-point base still only got ONE quad spanning the
+## entire fade region -- the GPU's linear interpolation across that one quad reads as a sharp
+## diagonal facet/wedge, not a smooth fade (reported: Butt cap + Fade Corners showed hard diagonal
+## lines). `_tip_fade_steps` scales the subdivision count with the fade region's own length so
+## multiple quads approximate a smooth blend instead.
+func test_subdivide_for_tip_fade_inserts_multiple_points_scaled_to_fade_length() -> void:
 	var c := CanvasView.new()
 	_mount(c)
 	var pts := PackedVector2Array([Vector2(0, 0), Vector2(0, 100)])
-	var out := c.view_subdivide_for_tip_fade(pts, 10.0)
-	assert_eq(out.size(), 4)
+	var out := c.view_subdivide_for_tip_fade(pts, 10.0)  # _tip_fade_steps(10.0) == 4
+	assert_eq(out.size(), 10)  # 2 original endpoints + 4 new points per end
 	assert_eq(out[0], Vector2(0, 0))
-	assert_eq(out[1], Vector2(0, 10))
-	assert_eq(out[2], Vector2(0, 90))
-	assert_eq(out[3], Vector2(0, 100))
+	assert_eq(out[out.size() - 1], Vector2(0, 100))
+	assert_eq(out[1], Vector2(0, 2.5))  # 10 * 1/4, first step nearest the start
+	assert_eq(out[4], Vector2(0, 10))  # the fade boundary itself, nearest the start
+	assert_eq(out[5], Vector2(0, 90))  # the fade boundary itself, nearest the end (mirrors out[4])
+	assert_eq(out[out.size() - 2], Vector2(0, 97.5))  # first step nearest the end (mirrors out[1])
+	for i in out.size() - 1:
+		assert_gt(out[i + 1].y, out[i].y)  # strictly increasing arc-length order, no duplicates
 
 
 func test_subdivide_for_tip_fade_noop_when_distance_is_zero() -> void:
@@ -1078,22 +1097,19 @@ func test_subdivide_for_tip_fade_skips_insert_when_already_at_a_vertex() -> void
 	assert_eq(out.size(), 2)
 
 
-## A very short edge where the two fade regions overlap -- both insertions must still land at their
-## own correct arc-length position (order of the two independent inserts doesn't matter), producing
-## 4 points with the near-start point BEYOND the near-end point (they've crossed, which is exactly
-## what "the whole short edge is inside both fade regions" means geometrically).
+## A very short edge where the two fade regions overlap -- every insertion still lands at its own
+## correct arc-length position, in strictly sorted order, regardless of which end it was computed
+## from or which order the two independent per-step inserts ran in.
 func test_subdivide_for_tip_fade_handles_overlapping_fade_regions_on_a_short_edge() -> void:
 	var c := CanvasView.new()
 	_mount(c)
 	var pts := PackedVector2Array([Vector2(0, 0), Vector2(0, 10)])
-	var out := c.view_subdivide_for_tip_fade(pts, 8.0)  # 2*8=16 > total length 10
-	assert_eq(out.size(), 4)
-	# Insertion always respects arc-length order regardless of which target was computed first --
-	# the "near end" target (total - d = 2) sorts before the "near start" target (d = 8) here.
+	var out := c.view_subdivide_for_tip_fade(pts, 8.0)  # 2*8=16 > total length 10 -- regions overlap
 	assert_eq(out[0], Vector2(0, 0))
-	assert_eq(out[1], Vector2(0, 2))  # total(10) - d(8), from start
-	assert_eq(out[2], Vector2(0, 8))  # d, from start
-	assert_eq(out[3], Vector2(0, 10))
+	assert_eq(out[out.size() - 1], Vector2(0, 10))
+	assert_gt(out.size(), 2)  # real subdivision happened
+	for i in out.size() - 1:
+		assert_gt(out[i + 1].y, out[i].y)  # still strictly sorted despite the overlap
 
 
 ## Regression: a round cap's fan used to color each point via `_edge_gradient_colors`' whole-

@@ -464,6 +464,15 @@ not be paintable like shapes, and the axis idea itself was wrong. The actual des
     ribbon's own rows — and therefore the whole normal cross-track band between them — untouched.
     Correctly handles a short edge where the two fade regions overlap (both inserts still land at
     their own correct arc-length position, in sorted order, regardless of which was computed first).
+  - **A single boundary vertex per end wasn't enough either — it fixed the solid-white bug but the
+    fade itself still read as a sharp diagonal facet, not a smooth blend (reported same day, third
+    round).** One quad spanning the WHOLE fade region only gives the GPU 2 rows to interpolate
+    between, so its (correctly linear) color ramp renders as one flat-shaded diagonal cut — the exact
+    same "too coarse a fan/quad" class of bug already fixed for round caps via `_cap_steps`.
+    `CanvasView._tip_fade_steps(d)` scales the subdivision count with the fade region's own on-screen
+    length (same "~3px per step" density reasoning, clamped `[2, 24]`), and `_subdivide_for_tip_fade`
+    now inserts that many intermediate points per end instead of just one, so the ramp is approximated
+    by several small quads instead of one big one.
   - **Only meaningful when the edge's `cap` is Butt — enforced once, at the authoring choke point,
     never re-checked at render time.** `RawStrokeEditSession._apply` (`eg.tip_fade = fields
     .get("gradient_tip_fade", false) and fields["cap"] == StrokeRibbon.Cap.BUTT`) and `TopologyOps

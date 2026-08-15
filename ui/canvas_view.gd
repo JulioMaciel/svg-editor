@@ -1577,15 +1577,23 @@ func view_edge_gradient_dist_to_nearest_end(p: Vector2, centerline: PackedVector
 	return _dist_to_nearest_end(p, centerline)
 
 
-## Ensures `pts` has a genuine vertex at arc-length `d` from EACH end (inserted if not already
-## effectively there) before it's handed to StrokeRibbon.build_strip for a tip_fade edge. Without
-## this, a straight (or otherwise coarsely-sampled) 2-point centerline's ribbon has only its two
-## endpoint rows -- `_edge_gradient_colors` correctly colors both of them fully toward the tip color
-## (both ARE exactly at distance 0 from an end), but the GPU then linearly interpolates vertex color
-## across the WHOLE quad between those two rows, painting the entire stroke the tip color instead of
-## just its very ends. Inserting a real "still normal" vertex right at the fade boundary confines the
-## GPU's interpolation to just the fade region itself. Real bug, reported: a short, wide "sample
-## line" (length only ~4x its own width) turned solid white the instant tip_fade was enabled.
+## Target chord length per tip_fade subdivision step (px) -- same "~3px per step" density StrokeRibbon
+## ._cap_steps uses for round caps, and the identical reasoning: a per-vertex Gouraud blend changes
+## fastest right where the underlying color actually changes fastest, and too few steps there shows
+## up as a few hard-edged flat-shaded facets instead of a smooth fade.
+const _TIP_FADE_STEP_PX := 3.0
+const _TIP_FADE_STEPS_MIN := 2
+const _TIP_FADE_STEPS_MAX := 24
+
+## Ensures `pts` has genuine intermediate vertices spanning arc-length `[0, d]` from EACH end
+## (inserted if not already effectively there) before it's handed to StrokeRibbon.build_strip for a
+## tip_fade edge. A single boundary vertex per end (the first version of this fix) stopped the whole
+## stroke from turning solid the tip color, but a straight 2-point base still only got ONE quad
+## spanning the entire fade region -- the GPU's linear interpolation across that one quad reads as a
+## sharp diagonal facet/wedge cut into the stroke, not a smooth fade (reported same day: Butt cap +
+## Fade Corners showed hard diagonal lines, same class of "too coarse a fan/quad" bug already fixed
+## for round caps via `_cap_steps`). `_tip_fade_steps(d)` scales the subdivision count with the fade
+## region's own on-screen length, same reasoning.
 func _subdivide_for_tip_fade(pts: PackedVector2Array, d: float) -> PackedVector2Array:
 	if pts.size() < 2 or d <= 0.0:
 		return pts
@@ -1594,9 +1602,21 @@ func _subdivide_for_tip_fade(pts: PackedVector2Array, d: float) -> PackedVector2
 		total += pts[i].distance_to(pts[i + 1])
 	if total <= 0.0:
 		return pts
-	var out := _insert_at_arc_length(pts, minf(d, total))
-	out = _insert_at_arc_length(out, maxf(total - d, 0.0))
+	var clamped_d := minf(d, total)
+	var steps := _tip_fade_steps(clamped_d)
+	var out := pts
+	for s in range(1, steps + 1):
+		var local := clamped_d * float(s) / float(steps)
+		out = _insert_at_arc_length(out, local)
+		out = _insert_at_arc_length(out, total - local)
 	return out
+
+
+## Subdivision step count for one fade region of length `d` (px) -- mirrors StrokeRibbon._cap_steps'
+## own clamp range/reasoning, scaled down since a fade region is typically much shorter than a cap's
+## own radius.
+func _tip_fade_steps(d: float) -> int:
+	return clampi(ceili(d / _TIP_FADE_STEP_PX), _TIP_FADE_STEPS_MIN, _TIP_FADE_STEPS_MAX)
 
 
 ## Inserts one new point at arc-length `d` along `pts` (measured from `pts[0]`), splitting whichever
@@ -1626,6 +1646,11 @@ func _insert_at_arc_length(pts: PackedVector2Array, d: float) -> PackedVector2Ar
 ## Test seam: exposes _subdivide_for_tip_fade directly.
 func view_subdivide_for_tip_fade(pts: PackedVector2Array, d: float) -> PackedVector2Array:
 	return _subdivide_for_tip_fade(pts, d)
+
+
+## Test seam: exposes _tip_fade_steps directly.
+func view_tip_fade_steps(d: float) -> int:
+	return _tip_fade_steps(d)
 
 
 ## Signed cross-track offset of `p` from the nearest point on polyline `centerline`, mapped to

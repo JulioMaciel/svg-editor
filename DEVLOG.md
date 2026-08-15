@@ -5,6 +5,31 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-15 (6) — Fixed: "Fade corners" read as a sharp diagonal facet, not a smooth blend
+
+Follow-up to the entry below, same day, third round on this feature. The single-boundary-vertex fix
+stopped the whole stroke turning solid white, but a straight edge's fade region still only got ONE
+quad (2 rows: the corner, all faded, and the fade boundary, all normal) — the GPU's linear
+interpolation across that one quad reads as a flat-shaded diagonal cut, not a soft fade (screenshots:
+a white wedge cutting a hard-edged V into the stroke's black center band). Exact same class of bug
+already fixed for round caps via `_cap_steps` — too few geometry steps where the color changes fastest
+shows up as facets. Fixed by `CanvasView._tip_fade_steps(d)`, scaling the subdivision count with the
+fade region's own on-screen length (same "~3px per step" density, clamped `[2, 24]`) —
+`_subdivide_for_tip_fade` now inserts that many intermediate points per end instead of just one, so
+several small quads approximate the ramp instead of one big one.
+
+Separately along the way: also chased down why "Bevel" seemed to change a straight edge's look —
+turned out to be a mislabel for the Cap dropdown ("Square", not the Join dropdown's "Bevel"). Confirmed
+via `StrokeRibbon`'s own doc comment that Join genuinely cannot affect a plain 2-point straight edge at
+all (no interior bend to join) — Square cap's dark blob/facet look is a separate, pre-existing, correct
+consequence of `_cap_gradient_colors`' fan-with-black-center coloring for this gradient's black
+plateau, same root cause as the earlier round-cap wedge investigation, not something this feature
+touches.
+
+Parse clean · 1337/1337 tests pass · EXE rebuilt.
+
+---
+
 ## 2026-08-15 (5) — Fixed: "Fade corners" turned the whole stroke solid white instead of just
 ## fading its ends
 
