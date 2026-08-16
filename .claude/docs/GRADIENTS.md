@@ -545,28 +545,6 @@ not be paintable like shapes, and the axis idea itself was wrong. The actual des
   painted. `_draw_ribbon_edge` only applies the override to the true first/last dash sub-segment — an
   interior dash gap's own ends stay `e.cap` regardless, they're real free ends. See `DEVLOG.md`
   2026-08-15 (9).
-- **A joint's CONCAVE-side overlap is smoothly blended, not left as a hard "one edge wins" cut
-  (2026-08-15, four attempts — see `DEVLOG.md` 2026-08-15 (11)-(14), (16), (17), (18) for the full
-  saga).** The convex/gap side of a bend is a genuine geometric gap, filled by a real fan
-  (`StrokeRibbon.join_bridge`, see the entry above) — the concave side isn't a gap at all, it's
-  covered by BOTH edges' own ribbon bodies at once, each coloring it from its own unrelated local
-  frame; painter's-algorithm "whichever draws last wins" is invisible for flat color but a hard,
-  straight-edged cut for a gradient. Three closed-form attempts at finding "the correct trim corner"
-  (a parallelogram shortcut, then a real bisector-line intersection) each looked right on hand-built
-  90-degree test cases and each broke differently on a real shallow-angle asset — a corner formula is
-  fragile exactly where the two rail normals nearly coincide. The fix that actually held up (verified
-  against a real GPU-rendered probe, not just unit tests, after the first re-attempt this same session
-  reused the old "single concave-side half-quad" framing and rendered a spurious black triangle
-  displaced down the strip's own body): `CanvasView._append_joint_concave_blend` builds each edge's
-  own FULL-width local ribbon rectangle near the joint (`_full_ribbon_quad`, both rails, not one
-  side), finds the TRUE overlap via `Geometry2D.intersect_polygons` (exact clipping, correct at any
-  angle, nothing that can blow up), and colors every point in it as a blend of both edges' own local
-  colors (`_edge_local_point_color`, the cap-coloring local-frame formula applied to an arbitrary
-  point) weighted by "how deep inside each edge's own body" containment — 1.0 at that edge's own
-  centerline, fading linearly to 0.0 at EITHER of its own two rails — rather than distance to one
-  fixed rail line, so it stays continuous with whichever edge is the only one still drawing there at
-  every edge of the region, not just one side of it. Flat color is gated out entirely (still an
-  invisible no-op, nothing to smooth).
 - **Atlas Export is untouched, and this feature has NO effect on it** — `AtlasExportCoordinator` does
   not reuse `CanvasView` or `SvgExporter` at all; it bakes only `FaceBoundarySampler.polygons`/
   `.fill_colors` through `PolygonSdf`. Per `.claude/docs/PREVIEW_CRISP_EDGES.md`'s own "v1 scope"
