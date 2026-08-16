@@ -77,3 +77,44 @@ func test_item_exceeding_page_size_even_with_padding_is_skipped() -> void:
 	var result := AtlasPacker.pack(items, 100, 4)
 	assert_size(result.placements, 0)
 	assert_size(result.skipped, 1)
+
+
+func test_scale_placements_multiplies_position_and_size() -> void:
+	var items: Array[AtlasPacker.Item] = [
+		AtlasPacker.Item.new("a", 30, 20),
+		AtlasPacker.Item.new("b", 30, 20),
+	]
+	var result := AtlasPacker.pack(items, 100, 4)
+	var scaled := AtlasPacker.scale_placements(result.placements, 3)
+	assert_size(scaled, result.placements.size())
+	for i in scaled.size():
+		var orig := result.placements[i]
+		var s := scaled[i]
+		assert_eq(s.key, orig.key)
+		assert_eq(s.page, orig.page)
+		assert_eq(s.rect, Rect2i(orig.rect.position * 3, orig.rect.size * 3))
+
+
+func test_scale_placements_by_one_is_a_no_op() -> void:
+	var items: Array[AtlasPacker.Item] = [AtlasPacker.Item.new("a", 30, 20)]
+	var result := AtlasPacker.pack(items, 100, 4)
+	var scaled := AtlasPacker.scale_placements(result.placements, 1)
+	assert_eq(scaled[0].rect, result.placements[0].rect)
+
+
+func test_placements_extent_is_the_max_far_corner_across_every_placement() -> void:
+	var items: Array[AtlasPacker.Item] = [
+		AtlasPacker.Item.new("a", 30, 20),
+		AtlasPacker.Item.new("b", 30, 20),
+	]
+	var result := AtlasPacker.pack(items, 100, 4)
+	var expected := 0
+	for p in result.placements:
+		expected = maxi(expected, maxi(p.rect.position.x + p.rect.size.x, p.rect.position.y + p.rect.size.y))
+	assert_eq(AtlasPacker.placements_extent(result.placements), expected)
+	assert_lt(expected, 100)  # sparse content -- strictly less than the nominal page cap
+
+
+func test_placements_extent_of_empty_list_is_zero() -> void:
+	var empty: Array[AtlasPacker.Placement] = []
+	assert_eq(AtlasPacker.placements_extent(empty), 0)

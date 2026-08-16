@@ -28,3 +28,29 @@ func test_sdf_bake_dims_non_square_shares_cell_size_from_longest_side() -> void:
 	var dims := GamePreviewRenderer.sdf_bake_dims(8, 4)
 	assert_eq(int(dims["bake_w"]), 8 * GamePreviewRenderer.SDF_BAKE_SUPERSAMPLE)
 	assert_eq(int(dims["bake_h"]), 4 * GamePreviewRenderer.SDF_BAKE_SUPERSAMPLE)
+
+
+func test_color_bake_dims_multiplies_the_sdf_bake_size() -> void:
+	var sdf_dims := GamePreviewRenderer.sdf_bake_dims(64, 64)  # capped, bake_w/h == SDF_BAKE_MAX_CELLS
+	var color_dims := GamePreviewRenderer.color_bake_dims(sdf_dims)
+	assert_eq(int(color_dims["bake_w"]), int(sdf_dims["bake_w"]) * GamePreviewRenderer.COLOR_BAKE_MULTIPLIER)
+	assert_eq(int(color_dims["bake_h"]), int(sdf_dims["bake_h"]) * GamePreviewRenderer.COLOR_BAKE_MULTIPLIER)
+
+
+func test_color_bake_dims_shrinks_cell_size_by_the_same_multiplier() -> void:
+	var sdf_dims := GamePreviewRenderer.sdf_bake_dims(64, 64)
+	var color_dims := GamePreviewRenderer.color_bake_dims(sdf_dims)
+	var expected_cell_size: float = float(sdf_dims["cell_size"]) / float(GamePreviewRenderer.COLOR_BAKE_MULTIPLIER)
+	assert_eq(float(color_dims["cell_size"]), expected_cell_size)
+
+
+## The whole point: a texel's world position (texel_index + 0.5) * cell_size must land on the exact
+## same point whether computed from the SDF dims or the color dims -- otherwise the two textures'
+## shared per-asset geometry would sample at subtly different world points, not just different
+## density, for no reason.
+func test_color_bake_dims_keeps_world_extent_identical_to_the_sdf_bake() -> void:
+	var sdf_dims := GamePreviewRenderer.sdf_bake_dims(20, 20)
+	var color_dims := GamePreviewRenderer.color_bake_dims(sdf_dims)
+	var sdf_world_w: float = int(sdf_dims["bake_w"]) * float(sdf_dims["cell_size"])
+	var color_world_w: float = int(color_dims["bake_w"]) * float(color_dims["cell_size"])
+	assert_eq(sdf_world_w, color_world_w)

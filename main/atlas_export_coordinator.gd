@@ -79,7 +79,9 @@ func run_export(store: AssetStore) -> bool:
 		var paint: Array[Callable] = built["paint"]
 		var pattern := await _build_pattern_arrays(doc, built["pattern_recipe_ids"], colors, pattern_cache)
 		var sdf_img := PolygonSdf.bake(polygons, bake_w, bake_h, GamePreviewRenderer.SDF_SPREAD_CELLS, cell_size)
-		var color_img := PolygonSdf.bake_color(polygons, colors, bake_w, bake_h, cell_size, pattern["images"], pattern["uv_scale"], paint)
+		var color_dims := GamePreviewRenderer.color_bake_dims(dims)
+		var color_img := PolygonSdf.bake_color(polygons, colors, color_dims["bake_w"], color_dims["bake_h"],
+			color_dims["cell_size"], pattern["images"], pattern["uv_scale"], paint)
 		sdf_images[asset_name] = sdf_img
 		color_images[asset_name] = color_img
 		items.append(AtlasPacker.Item.new(asset_name, bake_w, bake_h))
@@ -99,11 +101,23 @@ func run_export(store: AssetStore) -> bool:
 		final_entries.append(entry)
 
 	var sdf_pages := AtlasWriter.compose_pages(packed.placements, sdf_images, page_count, page_size, PADDING_PX)
-	var color_pages := AtlasWriter.compose_pages(packed.placements, color_images, page_count, page_size, PADDING_PX)
+	# The color pass reuses the exact SAME layout, scaled up by COLOR_BAKE_MULTIPLIER (position, size,
+	# page canvas, and padding gutter all scaled together) rather than a second AtlasPacker.pack()
+	# call — see GamePreviewRenderer.color_bake_dims. The manifest still records the SDF-scale
+	# page/rect numbers below (unchanged) — UV = rect / page_dims is the identical fraction either way.
+	var color_multiplier := GamePreviewRenderer.COLOR_BAKE_MULTIPLIER
+	var color_placements := AtlasPacker.scale_placements(packed.placements, color_multiplier)
+	var color_padding := PADDING_PX * color_multiplier
+	# A TIGHT canvas sized to the actual scaled content, not the nominal page_size cap (almost never
+	# actually filled) times color_multiplier — that naive size would be enormously wasteful (e.g. a
+	# 4096 page at 4x -> a 16384-square canvas, ~1GB, regardless of how little is actually on it).
+	var color_canvas_size := AtlasPacker.placements_extent(color_placements) + color_padding
+	var color_pages := AtlasWriter.compose_pages(color_placements, color_images, page_count,
+		color_canvas_size, color_padding)
 	# Crop each page down to its actual occupied content before writing — page_size stays only the
 	# packing cap, not the shipped pixel size (see CLAUDE.md "Atlas Export").
 	sdf_pages = AtlasWriter.trim_pages(sdf_pages, packed.placements, PADDING_PX)
-	color_pages = AtlasWriter.trim_pages(color_pages, packed.placements, PADDING_PX)
+	color_pages = AtlasWriter.trim_pages(color_pages, color_placements, color_padding)
 	var page_dims: Array[Vector2i] = []
 	for page in sdf_pages:
 		page_dims.append(page.get_size())

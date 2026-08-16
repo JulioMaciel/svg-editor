@@ -159,6 +159,35 @@ canvas's own mesh-based gradient rendering can occur here) instead of one repres
 (procedural marker) fill still degrades to one flat swatch — same as before, still tracked as a
 `../../TODO.md` candidate (source `color_tex` from a real raster bake instead).
 
+**Color bake resolution decoupled from the SDF's (2026-08-16, same-day follow-up).** Baking real
+gradients (above) exposed a real quality bug the flat-swatch bake never could: `sdf_bake_dims`'s
+`SDF_BAKE_MAX_CELLS = 256` caps the WHOLE asset's texel budget to its longest side — fine for the
+SDF texture, since edge crispness is reconstructed analytically at runtime (`fwidth`/`smoothstep`)
+independent of texel density, but a real problem for the COLOR texture, whose gradient content has
+no such runtime reconstruction. A tall multi-part asset (e.g. a ~100-cell-tall human figure) can
+land under 3 texels/cell; a small, tight gradient (an eye highlight spanning ~2 cells) then bakes at
+under 10 texels total — visibly blocky/banded, while an adjacent flat-color stroke (zero spatial
+frequency, any resolution reproduces it exactly) on the same asset looks perfectly clean. Real bug
+report: the `human_s` asset's eyeball ("ball", a tight LINEAR gradient) baked blocky in the game
+atlas while its eyelashes ("cilios", flat fill) baked clean, both from the exact same document.
+
+Fix: `GamePreviewRenderer.color_bake_dims(sdf_dims)` bakes the color texture at an EXACT integer
+multiple (`COLOR_BAKE_MULTIPLIER = 4`) of the SDF's own bake dims — same world extent, `cell_size`
+divided by the same factor, so gradient-bearing content gets real spatial resolution independent of
+the SDF's own (deliberately edge-crispness-only) budget. Packing stays a SINGLE `AtlasPacker.pack()`
+call (unchanged, at SDF resolution) — `AtlasPacker.scale_placements(placements, factor)` derives the
+color pass's layout by scaling every placement's position+size by the exact same integer, rather than
+re-packing color items independently (which could reshelve/reorder differently than the SDF pass on
+rounding, desyncing the two texture sets' shared rect). Because the scale is an exact integer, `UV =
+rect / page_dims` stays the identical fraction whether measured in SDF-page pixels or color-page
+pixels — **`AtlasManifest`, the runtime shader, and every consumer are completely unchanged**, only
+the color PNGs ship at higher resolution. `AtlasPacker.placements_extent(placements)` sizes the color
+pass's page canvas to the ACTUAL scaled content instead of `page_size * factor` (which would
+naively allocate e.g. a 16384-square/~1GB canvas per page at the default 4096 page size, regardless
+of how sparse the page actually is) — bake-time/memory cost stays proportional to real content, not
+the nominal packing cap. All of this is offline export-time cost only, same "zero runtime cost"
+guarantee as the rest of this feature.
+
 ## Recommended in-game usage pattern (MultiMesh2D)
 
 None of this is built in `stronghold` yet except the DEVLOG (16) proof scene — this is the concrete

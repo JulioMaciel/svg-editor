@@ -21,6 +21,36 @@ const SDF_BAKE_SUPERSAMPLE := 8
 ## CPU) bake noticeably slow, same spirit as ShaderTileCell.MAX_RADIUS_CELLS.
 const SDF_BAKE_MAX_CELLS := 256
 
+## How many texels the COLOR control texture bakes at per SDF texel — decoupled from the SDF's own
+## resolution because SDF edge crispness is resolution-independent (the runtime shader reconstructs
+## it analytically from distance + fwidth, see the shader src below), but a baked gradient fill has
+## real per-texel color content that DOES need real spatial resolution: at the SDF's own texel
+## density a tight gradient (e.g. a small iris highlight spanning under 3 grid cells on a tall
+## multi-part asset, where SDF_BAKE_MAX_CELLS caps the WHOLE asset's texel budget) visibly bands.
+## Flat (non-gradient) fills are unaffected either way — zero spatial frequency, any resolution
+## reproduces them exactly. See DEVLOG 2026-08-16.
+const COLOR_BAKE_MULTIPLIER := 4
+
+## The color control texture's own bake dims — an EXACT integer multiple of `sdf_dims` (from
+## sdf_bake_dims), so its placement rect within the shared atlas page layout stays exactly
+## proportional to the SDF placement (same relative position/size, just COLOR_BAKE_MULTIPLIER times
+## finer). This is what lets AtlasExportCoordinator reuse the ONE AtlasPacker.pack() layout for both
+## textures (via AtlasPacker.scale_placements) instead of packing twice — a second independent pack
+## call over independently-rounded item sizes could reorder/reshelf items differently than the SDF
+## pass, desyncing the two texture sets' shared rect. Because the scale is an exact integer, UV =
+## rect / page_dims stays the identical fraction whether measured in SDF-page pixels or
+## COLOR-page pixels — AtlasManifest/the runtime shader need no changes at all.
+static func color_bake_dims(sdf_dims: Dictionary) -> Dictionary:
+	var bake_w: int = sdf_dims["bake_w"]
+	var bake_h: int = sdf_dims["bake_h"]
+	var cell_size: float = sdf_dims["cell_size"]
+	return {
+		"bake_w": bake_w * COLOR_BAKE_MULTIPLIER,
+		"bake_h": bake_h * COLOR_BAKE_MULTIPLIER,
+		"cell_size": cell_size / float(COLOR_BAKE_MULTIPLIER),
+	}
+
+
 ## The GAME-FACING shader — what Atlas Export actually ships (AtlasExportCoordinator writes this
 ## verbatim as `crisp_edges_atlas.gdshader`). Samples `color_atlas` (PolygonSdf.bake_color — "whose
 ## fill color wins here," see its own doc) and `sdf_atlas` (smooth analytic distance —

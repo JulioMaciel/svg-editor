@@ -92,6 +92,45 @@ EXE rebuilt.
 
 ---
 
+## 2026-08-16 (2) — Color bake resolution decoupled from the SDF's, fixing blocky gradients on
+## real assets
+
+Same-day follow-up to the entry above. Real bug report on `human_s` (a full character sheet,
+~100 cells tall): the eyeball ("ball", a tight LINEAR gradient) baked visibly blocky in the game
+atlas, while the eyelashes ("cilios", flat fill) on the exact same document baked perfectly clean.
+Traced to `GamePreviewRenderer.SDF_BAKE_MAX_CELLS = 256` — a cap on the WHOLE asset's texel budget,
+fine for the SDF texture (edge crispness is reconstructed analytically at runtime, resolution-
+independent) but never previously exposed for color, since a gradient used to bake to one flat
+swatch (zero spatial frequency, immune to any resolution). Now that gradients bake for real (above),
+a tall asset with a small tight gradient — `human_s`'s eye highlight spans ~2.4 grid cells, and at
+this asset's own ~2.84 texels/cell that's under 10 texels across the whole gradient — visibly bands.
+
+Fix: `GamePreviewRenderer.color_bake_dims(sdf_dims)` bakes the color texture at an exact integer
+`COLOR_BAKE_MULTIPLIER = 4` finer than the SDF's own dims (same world extent, `cell_size / 4`).
+Packing stays ONE `AtlasPacker.pack()` call (unchanged, at SDF resolution) — the new
+`AtlasPacker.scale_placements(placements, factor)` derives the color layout by scaling every
+placement's position+size by the same exact integer instead of re-packing color items
+independently (which could reshelve differently on rounding and desync the two texture sets' shared
+rect). Because the scale is an exact integer, `UV = rect / page_dims` is the identical fraction
+whether measured in SDF-page or color-page pixels — **`AtlasManifest`, the runtime shader, and every
+consumer are completely unchanged**, only the color PNGs ship finer. `AtlasPacker.placements_extent`
+sizes the color pass's page canvas to the actual scaled content rather than `page_size * factor`
+(which would've naively allocated a ~1GB canvas per page at the default 4096 page size, regardless
+of how sparse it actually is) — bake cost stays proportional to real content.
+
+All offline export-time cost — same zero-runtime-cost guarantee as the rest of this feature (spot-
+checked: shader source untouched, manifest schema untouched).
+
+**Verification**: parse clean, full suite green (1394 tests — new `atlas_packer_test.gd`
+`scale_placements`/`placements_extent` cases, new `game_preview_renderer_test.gd` `color_bake_dims`
+cases). Real bake: a throwaway probe (`tools/_bake_probe2.gd`, deleted after use) loaded `human_s`
+straight from `projects/library.svgartdb`, ran the real `AtlasExportCoordinator.run_export()` bake
+steps (now at 780x1024 color / 195x256 SDF, vs. 195x256/195x256 before), composited via the same
+shader formula, and saved a PNG — the eye region now matches the clean app-canvas render exactly, no
+banding. EXE rebuilt (code was already correct going in; the probe only reads/verifies).
+
+---
+
 ## 2026-08-15 (18) — Tried and reverted (a fourth time): concave-overlap patch, real polygon clipping
 ## instead of a closed-form corner, still wrong on a real multi-segment line
 
