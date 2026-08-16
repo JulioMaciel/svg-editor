@@ -5,6 +5,48 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-15 (18) — Tried and reverted (a fourth time): concave-overlap patch, real polygon clipping
+## instead of a closed-form corner, still wrong on a real multi-segment line
+
+Follow-up to (17) below, same day — the fourth real attempt at this bug. The three prior attempts
+((14) parallelogram, (16) bisector, (17)'s revert back to (13)'s "leave the concave side alone") all
+shared one assumption: the concave overlap is a small, single-sided wedge whose exact trim corner can
+be derived in closed form. A first re-attempt this session reused that same "concave-side half-quad"
+framing (just swapping the corner formula for `Geometry2D.intersect_polygons`) and, checked against a
+throwaway rendered probe (`get_viewport().get_texture().get_image().save_png()`, same technique as
+(2) above), rendered a spurious solid-black triangle displaced well down the strip's own body while
+leaving the true near-vertex overlap unpatched — proof the assumption itself was wrong at a shallow
+angle, not just the formula.
+
+Rewrote around that: `CanvasView._append_joint_concave_blend` built each edge's own FULL-width local
+ribbon rectangle near the joint (`_full_ribbon_quad`, both rails, not one side), found the true
+overlap via `Geometry2D.intersect_polygons`, and colored every point as a blend of both edges' own
+local colors (`_edge_local_point_color`) weighted by a "how deep inside each edge's own body"
+containment (1.0 at that edge's own centerline, fading to 0.0 at EITHER of its own two rails) rather
+than distance to one fixed rail line. Verified against the rendered probe at both a shallow (~19°)
+and a right-angle bend, with both a plain 2-stop and a symmetric 3-stop "glow" gradient — all four
+looked genuinely smooth, no wedge, no seam.
+
+**Reported with a screenshot on the user's own real multi-segment glow-gradient line: both interior
+joints still show a flat gray wedge notch cutting into the bright band** — the exact same class of
+artifact as every prior attempt. The two-edge, single-joint probe apparently isn't representative of
+whatever the real failure needs (a 3+-segment chain with two nearby joints, or some other property
+the isolated probe doesn't capture).
+
+Reverted outright (`git revert`, both the fix and its own DEVLOG entry) rather than a fifth attempt —
+**at the user's explicit request to stop trying.** Back to (13)/(17)'s state: only the convex/gap
+side is filled; the concave side keeps its original, narrower problem (a straight-cut seam where one
+edge's gradient wins over the other, invisible for flat color). Five real attempts across this
+feature's lifetime (three closed-form corner formulas, one polygon-clipping blend that checked out
+against an actual rendered probe) have each looked correct against *some* verification method and
+failed on the user's own real asset — this is now a known, accepted, NOT-being-actively-worked
+limitation, not a to-do. Any future attempt needs to reproduce and verify against the user's own
+actual multi-segment asset directly, not an isolated single-joint probe.
+
+Parse clean · 1360/1360 tests pass · EXE rebuilt.
+
+---
+
 ## 2026-08-15 (17) — Reverted (again): concave-overlap patch, still wrong on a real asset
 
 Follow-up to (16) below, same day. (16)'s bisector-line fix was verified correct on every hand-built
