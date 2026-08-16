@@ -58,7 +58,7 @@ void fragment() {
     float d = (enc - 0.5) * 2.0 * spread_cells;
     float aa = max(fwidth(d) * 0.25, 0.0001);   // screen-space AA width, tuned snug (DEVLOG (13)/(14))
     float face_coverage = 1.0 - smoothstep(-aa, aa, d);
-    COLOR = vec4(fill.rgb, face_coverage);
+    COLOR = vec4(fill.rgb, face_coverage * fill.a);
 }
 ```
 
@@ -95,6 +95,14 @@ void fragment() {
     actually contains the point wins, matching plain painter's-algorithm overlap semantics — same
     order `FaceBoundarySampler`/`CanvasView` already paint in); nearest-boundary distance is now only
     the fallback for points outside every polygon (still needed for the outer AA halo).
+- **`face_coverage * fill.a` (2026-08-16 fix, DEVLOG).** `fill.a` (color_tex's own alpha) used to be
+  discarded outright — final alpha was `face_coverage` alone, pure SDF-silhouette coverage. That was
+  correct back when every fill was opaque everywhere, but once a real per-pixel gradient could bake
+  genuine alpha variation (an `EdgeGradient` with `tip_fade`, or any gradient stop with alpha < 1),
+  dropping `fill.a` rendered the WHOLE silhouette at full opacity regardless — a stroke meant to fade
+  to transparent at its tips instead baked as a uniform full-opacity blob the whole length of the
+  ribbon. Multiplying the two in is a no-op for every existing opaque asset (`fill.a == 1.0`
+  everywhere), free at the same 2-texture-fetch cost.
 - **`fwidth(d)`** is the widest antialiasing band that avoids aliasing; the `* 0.25` multiplier trades
   a little of that safety margin for visible sharpness, at the *exact same* per-fragment cost (still
   2 texture fetches + a few ALU ops) — a tuning constant, not an algorithm change, so it's free for

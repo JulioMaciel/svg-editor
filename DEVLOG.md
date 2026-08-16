@@ -5,6 +5,44 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-16 (3) — Runtime shader was discarding the baked color texture's own alpha, flattening
+## tip-faded stroke gradients to a full-opacity blob
+
+Real bug report on `human_s`: `head/nose`'s two comma-shaped marks and mouth/whisker curve — both
+standalone-line `EdgeGradient`s with `tip_fade` (fades each end toward the gradient's own first
+stop, which these particular assets set to alpha 0 — see `.claude/docs/GRADIENTS.md`) — rendered
+correctly on the app canvas (a crisp line, bright/opaque in the middle, fading to transparent at the
+tips) but as a uniform, blobby full-opacity shape in the Godot-exported atlas, losing the fade
+entirely.
+
+Root cause: `GamePreviewRenderer.CRISP_EDGE_ATLAS_SHADER_SRC`'s fragment shader —
+`COLOR = vec4(fill.rgb, face_coverage)` — used `fill.rgb` (the baked color texture) for color but
+threw away `fill.a` (that same texture's own alpha channel) entirely, replacing it with
+`face_coverage` (pure SDF-silhouette coverage: 1.0 anywhere geometrically inside the stroke's ribbon
+polygon, antialiased only at the polygon's own boundary). That was invisible/harmless as long as
+every baked fill was opaque everywhere (true before this week's gradient-baking work — see 2026-08-16
+(1)/(2) above), but a `tip_fade` gradient bakes REAL alpha variation into `color_atlas` along a
+stroke's length (`EdgeGradientMath.sample_ribbon_point`/`StrokeBoundarySampler`), and the shader
+never looked at it — so the whole ribbon rendered at full opacity end to end, exactly as if the
+gradient weren't there at all.
+
+Fix: one multiply — `COLOR = vec4(fill.rgb, face_coverage * fill.a)`. A no-op for any asset whose
+fill is opaque everywhere (the overwhelming common case, unaffected), same 2-texture-fetch cost.
+Real bake verification: baked `human_s` twice (old formula vs. the fix) via a throwaway probe
+(`tools/_bake_probe3.gd`, deleted after use) that composited the actual baked SDF+color pair through
+each formula directly — the two composites visibly differ exactly where a `tip_fade` edge exists
+(the fixed one shows real fade toward each tip; the old one is flat-opaque throughout), confirming
+`fill.a` is genuinely non-1 in the baked data and the shader now uses it.
+
+Landed on top of the same-day parallel-bake/caching work below (unrelated, no conflict — this only
+touches the shared shader string, which every bake path already writes verbatim regardless of which
+pipeline produced the pixels).
+
+**Verification**: parse clean, full suite green (1443 tests, no new suite — no test asserts against
+the literal shader source string). EXE rebuilt.
+
+---
+
 ## 2026-08-16 — Atlas Export: whole-asset caching (skip re-baking unchanged assets)
 
 Follow-up to the same day's earlier perf work below — even at ~90s for 12 assets, a re-export right

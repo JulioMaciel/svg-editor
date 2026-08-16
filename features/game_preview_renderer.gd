@@ -60,7 +60,14 @@ static func color_bake_dims(sdf_dims: Dictionary) -> Dictionary:
 ## verbatim as `crisp_edges_atlas.gdshader`). Samples `color_atlas` (PolygonSdf.bake_color — "whose
 ## fill color wins here," see its own doc) and `sdf_atlas` (smooth analytic distance —
 ## PolygonSdf.bake), reconstructing coverage via a screen-space `fwidth`-derived antialiasing band,
-## deliberately narrowed for a visibly sharper edge at the same per-fragment cost. Every packed
+## deliberately narrowed for a visibly sharper edge at the same per-fragment cost. Final alpha is
+## `face_coverage * fill.a` (2026-08-16 fix, DEVLOG) — `fill.a` (color_atlas's OWN alpha) matters now
+## that a real per-pixel gradient can bake genuine alpha variation (an EdgeGradient's `tip_fade`
+## fades a stroke's own ends to transparent, `StrokeBoundarySampler`/`EdgeGradientMath`): dropping it
+## and using face_coverage alone (silhouette-only, binary within the ribbon polygon) rendered a
+## tip-faded stroke at full opacity across its whole length, losing the fade entirely — a uniform
+## blob instead of a tapered line. A no-op for every opaque fill (fill.a == 1.0 everywhere), so this
+## doesn't change how any existing flat/opaque-gradient asset renders. Every packed
 ## sprite lives at its own rect within one shared `sdf_atlas`/`color_atlas` page pair (AtlasManifest
 ## v3 — one `page`/`rect` covers both, since both are packed from the same AtlasPacker.pack() call),
 ## so many sprites can batch into a single MultiMeshInstance2D drawcall per atlas page.
@@ -92,7 +99,7 @@ void fragment() {
 	float d = (enc - 0.5) * 2.0 * spread_cells;
 	float aa = max(fwidth(d) * 0.25, 0.0001);
 	float face_coverage = 1.0 - smoothstep(-aa, aa, d);
-	COLOR = vec4(fill.rgb, face_coverage);
+	COLOR = vec4(fill.rgb, face_coverage * fill.a);
 }
 """
 
