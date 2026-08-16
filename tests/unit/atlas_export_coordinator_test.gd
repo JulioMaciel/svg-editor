@@ -162,6 +162,7 @@ func _two_square_job(needs_hi_res: bool) -> Dictionary:
 		"paint": paint, "pattern_images": pattern_images, "pattern_uv_scale": pattern_uv_scale,
 		"bake_w": 20, "bake_h": 4, "cell_size": 1.0,
 		"color_bake_w": 80, "color_bake_h": 16, "color_cell_size": 0.25,
+		"sdf_render_w": 80, "sdf_render_h": 16, "sdf_render_cell_size": 0.25,
 		"needs_hi_res_color": needs_hi_res,
 	}
 
@@ -170,7 +171,7 @@ func test_bake_job_fast_path_produces_correctly_sized_upscaled_flat_colors() -> 
 	var result: Dictionary = AtlasExportCoordinator._bake_job(_two_square_job(false))
 	var sdf: Image = result["sdf"]
 	var color: Image = result["color"]
-	assert_eq(sdf.get_size(), Vector2i(20, 4))
+	assert_eq(sdf.get_size(), Vector2i(80, 16))  # SDF_RENDER_MULTIPLIER-scaled, not bake_w/h
 	assert_eq(color.get_size(), Vector2i(80, 16))
 	assert_eq(color.get_pixel(9, 9), Color(1, 0, 0, 1))
 	assert_eq(color.get_pixel(73, 9), Color(0, 0, 1, 1))
@@ -182,6 +183,19 @@ func test_bake_job_hi_res_path_produces_correctly_sized_direct_colors() -> void:
 	assert_eq(color.get_size(), Vector2i(80, 16))
 	assert_eq(color.get_pixel(9, 9), Color(1, 0, 0, 1))
 	assert_eq(color.get_pixel(73, 9), Color(0, 0, 1, 1))
+
+
+## Disambiguates "_bake_job's sdf coincidentally matches color's dims because the fixture sets them
+## equal" from "it genuinely reads sdf_render_w/h/cell_size, not bake_w/h/cell_size" -- gives the SDF
+## render dims a THIRD, distinct size from both bake_w/h and color_bake_w/h.
+func test_bake_job_sdf_bakes_at_its_own_render_dims_not_base_bake_dims() -> void:
+	var job := _two_square_job(false)
+	job["sdf_render_w"] = 40
+	job["sdf_render_h"] = 8
+	job["sdf_render_cell_size"] = 0.5
+	var result: Dictionary = AtlasExportCoordinator._bake_job(job)
+	var sdf: Image = result["sdf"]
+	assert_eq(sdf.get_size(), Vector2i(40, 8))
 
 
 func test_bake_job_reports_nonnegative_self_timed_durations() -> void:
@@ -341,6 +355,26 @@ func test_cache_miss_when_old_page_file_deleted() -> void:
 			baked = true
 	assert_contains(prep_line, "[cache: stale]")
 	assert_true(baked)
+
+
+## The SDF page's own real pixel size is SDF_RENDER_MULTIPLIER times the manifest's recorded
+## page_dims/rect (unscaled/packing space, see GamePreviewRenderer.hi_res_sdf_dims) -- the same
+## "recorded numbers stay base-scale, real pixels are a known multiple" contract the pre-existing
+## color-multiplier assertions elsewhere in this file already rely on, now also true for SDF.
+func test_sdf_page_bakes_at_render_multiplier_of_the_recorded_rect() -> void:
+	var c := _coordinator()
+	assert_true(await c.run_export(_flat_store(["chair"])))
+	var manifest := AtlasManifest.read(_TARGET_DIR.path_join("atlas_manifest.json"))
+	assert_true(manifest["ok"])
+	var entries: Dictionary[String, AtlasManifest.Entry] = manifest["entries"]
+	var page_dims: Array = manifest["page_dims"]
+	var recorded_dims: Vector2i = page_dims[entries["chair"].page]
+	var sdf_page := Image.new()
+	assert_eq(sdf_page.load(_TARGET_DIR.path_join(manifest["sdf_pages"][entries["chair"].page])), OK)
+	var mult := GamePreviewRenderer.SDF_RENDER_MULTIPLIER
+	# The page was trimmed to occupied content on both passes, so real size == recorded * mult exactly
+	# only if nothing else shares the page -- true here (a single-asset export).
+	assert_eq(sdf_page.get_size(), recorded_dims * mult)
 
 
 func test_manifest_records_content_hash_and_exported_at() -> void:

@@ -39,7 +39,9 @@ func _initialize() -> void:
 		var polygons: Array[PackedVector2Array] = built["polygons"]
 		var colors: Array[Color] = built["colors"]
 		var paint: Array[Callable] = built["paint"]
-		var sdf_img := PolygonSdf.bake(polygons, bake_w, bake_h, GamePreviewRenderer.SDF_SPREAD_CELLS, cell_size)
+		var sdf_render_dims := GamePreviewRenderer.hi_res_sdf_dims(dims)
+		var sdf_img := PolygonSdf.bake(polygons, sdf_render_dims["bake_w"], sdf_render_dims["bake_h"],
+			GamePreviewRenderer.SDF_SPREAD_CELLS, sdf_render_dims["cell_size"])
 		var color_dims := GamePreviewRenderer.color_bake_dims(dims)
 		var color_img := PolygonSdf.bake_color(polygons, colors, color_dims["bake_w"], color_dims["bake_h"],
 			color_dims["cell_size"], [], [], paint)
@@ -61,18 +63,23 @@ func _initialize() -> void:
 	if not packed.skipped.is_empty():
 		print("skipped (too large for page size): %s" % [packed.skipped])
 
-	var sdf_pages := AtlasWriter.compose_pages(packed.placements, sdf_images, page_count, page_size, padding)
+	var sdf_render_multiplier := GamePreviewRenderer.SDF_RENDER_MULTIPLIER
+	var sdf_render_placements := AtlasPacker.scale_placements(packed.placements, sdf_render_multiplier)
+	var sdf_render_padding := padding * sdf_render_multiplier
+	var sdf_render_canvas_size := AtlasPacker.placements_extent(sdf_render_placements) + sdf_render_padding
+	var sdf_pages := AtlasWriter.compose_pages(sdf_render_placements, sdf_images, page_count,
+		sdf_render_canvas_size, sdf_render_padding)
 	var color_multiplier := GamePreviewRenderer.COLOR_BAKE_MULTIPLIER
 	var color_placements := AtlasPacker.scale_placements(packed.placements, color_multiplier)
 	var color_padding := padding * color_multiplier
 	var color_canvas_size := AtlasPacker.placements_extent(color_placements) + color_padding
 	var color_pages := AtlasWriter.compose_pages(color_placements, color_images, page_count,
 		color_canvas_size, color_padding)
-	sdf_pages = AtlasWriter.trim_pages(sdf_pages, packed.placements, padding)
+	sdf_pages = AtlasWriter.trim_pages(sdf_pages, sdf_render_placements, sdf_render_padding)
 	color_pages = AtlasWriter.trim_pages(color_pages, color_placements, color_padding)
 	var page_dims: Array[Vector2i] = []
 	for page in sdf_pages:
-		page_dims.append(page.get_size())
+		page_dims.append(page.get_size() / sdf_render_multiplier)
 	var sdf_page_files := AtlasWriter.write_pages(sdf_pages, target_dir, AtlasExportCoordinator.SDF_PAGE_BASE_NAME)
 	var color_page_files := AtlasWriter.write_pages(color_pages, target_dir, AtlasExportCoordinator.COLOR_PAGE_BASE_NAME)
 

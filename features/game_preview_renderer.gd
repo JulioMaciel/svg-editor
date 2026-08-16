@@ -56,6 +56,36 @@ static func color_bake_dims(sdf_dims: Dictionary) -> Dictionary:
 	}
 
 
+## How many texels the SDF texture's own RENDER (shipped) resolution bakes at per SDF *packing*
+## texel — 2026-08-16 follow-up sibling to COLOR_BAKE_MULTIPLIER, same rationale but for silhouette
+## precision instead of color precision: `sdf_bake_dims` (below) is still what `AtlasPacker.pack()`
+## uses for LAYOUT (item sizes/shelf math, and everything `AtlasManifest`/the whole-asset export
+## cache records — `entry.rect`/`page_dims` stay expressed in THAT unscaled space, completely
+## unaffected by this constant, see AtlasExportCoordinator.run_export's own comments), but a thin
+## stroke (a fraction of a grid cell wide) baked at `SDF_BAKE_MAX_CELLS`'s effective density on a
+## large multi-part asset can end up under 2 texels wide — not just jagged, genuinely UNRESOLVED: no
+## texel center ever lands solidly "inside" it, so the analytic SDF's own encoded distance never
+## reaches a confidently-inside value anywhere along it, and the shipped silhouette reads as a soft,
+## edgeless blur no amount of the shader's own fwidth-based reconstruction can recover (that step
+## only sharpens an already-correctly-encoded transition; it can't invent detail the bake never
+## captured). Real bug: `human_s`'s ~0.5-0.6-cell-wide face-line strokes (and their hand-drawn
+## SketchStroke hachures, finer still) on a ~100-cell-tall body. `hi_res_sdf_dims` produces the
+## SDF's real RENDER dims the exact same shape `color_bake_dims` already does for color — an exact
+## integer multiple of the SAME base `sdf_dims`, so `AtlasPacker.scale_placements` can derive its own
+## placement layout from the one shared pack() call independently of color's own scaling.
+const SDF_RENDER_MULTIPLIER := 4
+
+static func hi_res_sdf_dims(sdf_dims: Dictionary) -> Dictionary:
+	var bake_w: int = sdf_dims["bake_w"]
+	var bake_h: int = sdf_dims["bake_h"]
+	var cell_size: float = sdf_dims["cell_size"]
+	return {
+		"bake_w": bake_w * SDF_RENDER_MULTIPLIER,
+		"bake_h": bake_h * SDF_RENDER_MULTIPLIER,
+		"cell_size": cell_size / float(SDF_RENDER_MULTIPLIER),
+	}
+
+
 ## The GAME-FACING shader — what Atlas Export actually ships (AtlasExportCoordinator writes this
 ## verbatim as `crisp_edges_atlas.gdshader`). Samples `color_atlas` (PolygonSdf.bake_color — "whose
 ## fill color wins here," see its own doc) and `sdf_atlas` (smooth analytic distance —

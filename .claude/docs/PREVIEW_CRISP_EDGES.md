@@ -153,6 +153,33 @@ void fragment() {
   independent of `PolygonSdf`'s own per-pixel cost. All three are shared with live canvas rendering
   and/or SVG export, not bake-only, so a fix needs its own design pass — see the DEVLOG entry for the
   full per-constant call-site map.
+- **SDF render resolution decoupled from the packing/manifest resolution (2026-08-16 follow-up,
+  sibling to the color decoupling above).** `SDF_BAKE_MAX_CELLS`'s 256-cell cap is fine for the
+  packing/manifest space (an asset's own placement rect never needs finer than that to LAY OUT
+  correctly), but the SDF is also what carries actual SILHOUETTE precision — and a thin stroke (a
+  fraction of a grid cell wide) on a large multi-part asset can fall under 2 texels wide at that
+  cap's effective density: not just jagged, genuinely UNRESOLVED, since no texel center then lands
+  confidently "inside" it, so the shipped field never encodes a real inside/outside transition there
+  at all — no amount of the shader's own `fwidth`-based reconstruction can recover detail the bake
+  never captured (that step only sharpens an already-correct transition). Real bug:
+  `human_s`'s ~0.5-0.6-cell-wide face-line strokes (plus their `SketchStroke` hachures, finer still)
+  baked as a soft, edgeless blur in the shipped atlas despite rendering crisp on the live canvas.
+  `GamePreviewRenderer.hi_res_sdf_dims` bakes/ships the SDF `SDF_RENDER_MULTIPLIER` (4) texels finer
+  than the packing dims — the exact same "exact integer multiple of the shared base, reuse ONE
+  `AtlasPacker.pack()` layout via `scale_placements`" trick `color_bake_dims` already established,
+  applied independently (own multiplier, own scaled placements/padding/tight-canvas). Crucially,
+  `AtlasManifest`'s recorded `rect`/`page_dims` stay in the UNSCALED (packing) space regardless —
+  `page_dims` divides the SDF page's own real (scaled) size back down by the same multiplier before
+  recording, an exact recovery (every input was scaled by the same integer, so `Rect2i`'s integer
+  math is exactly scale-equivariant) — so the manifest format, the runtime shader, AND the
+  whole-asset export cache's `old_entry.rect`-as-packing-footprint assumption are all completely
+  unaffected; only the shipped `atlas_sdf_*.png`'s own real pixel size grows (`_load_cached_images`'s
+  SDF region load needed the same `rect * multiplier` treatment color's cache path already had).
+  Unlike color, there's no flat-fill fast path for SDF — silhouette shape isn't "reproduces
+  identically at any resolution" the way a flat COLOR swatch is, so every asset always bakes SDF at
+  the full render resolution regardless of fill kind. Real bake-time cost, accepted (offline export
+  time, not runtime): `bake_w`×`bake_h` was already the SDF pass's dominant cost, and this multiplies
+  it by `SDF_RENDER_MULTIPLIER²` (16x) same as color's own resolution bump did.
 
 ## Exporting to the game — one shared atlas, one shader, MultiMesh2D-ready
 

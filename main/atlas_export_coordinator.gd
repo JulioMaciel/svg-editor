@@ -174,6 +174,7 @@ func run_export(store: AssetStore) -> bool:
 		var paint: Array[Callable] = built["paint"]
 		var pattern := await _build_pattern_arrays(doc, built["pattern_recipe_ids"], colors, pattern_cache)
 		var color_dims := GamePreviewRenderer.color_bake_dims(dims)
+		var sdf_render_dims := GamePreviewRenderer.hi_res_sdf_dims(dims)
 		# Whether this asset actually needs the color pass's own supersampled resolution -- a flat
 		# (non-gradient, non-pattern) fill "reproduces identically at any resolution" (see
 		# GamePreviewRenderer.COLOR_BAKE_MULTIPLIER's own doc comment, the exact rationale COLOR_
@@ -195,6 +196,8 @@ func run_export(store: AssetStore) -> bool:
 			"bake_w": bake_w, "bake_h": bake_h, "cell_size": cell_size,
 			"color_bake_w": color_dims["bake_w"], "color_bake_h": color_dims["bake_h"],
 			"color_cell_size": color_dims["cell_size"], "needs_hi_res_color": needs_hi_res_color,
+			"sdf_render_w": sdf_render_dims["bake_w"], "sdf_render_h": sdf_render_dims["bake_h"],
+			"sdf_render_cell_size": sdf_render_dims["cell_size"],
 		})
 		job_asset_names.append(asset_name)
 		items.append(AtlasPacker.Item.new(asset_name, bake_w, bake_h))
@@ -203,7 +206,7 @@ func run_export(store: AssetStore) -> bool:
 		export_progress.emit(done_steps, total_steps)
 		export_phase_progress.emit("prep", prep_count, keys.size())
 		export_item_logged.emit("prepped %s  (sdf %dx%d, color %dx%d%s, %d polygon(s))%s" % [
-			asset_name, bake_w, bake_h, color_dims["bake_w"], color_dims["bake_h"],
+			asset_name, sdf_render_dims["bake_w"], sdf_render_dims["bake_h"], color_dims["bake_w"], color_dims["bake_h"],
 			"" if needs_hi_res_color else " [fast: flat, baked at sdf res]", polygons.size(), cache_tag])
 		await get_tree().process_frame
 
@@ -266,7 +269,20 @@ func run_export(store: AssetStore) -> bool:
 		entry.rect = placement.rect
 		final_entries.append(entry)
 
-	var sdf_pages := AtlasWriter.compose_pages(packed.placements, sdf_images, page_count, page_size, PADDING_PX)
+	# The SDF pass reuses the exact SAME layout, scaled up by SDF_RENDER_MULTIPLIER (position, size,
+	# page canvas, and padding gutter all scaled together) rather than a second AtlasPacker.pack()
+	# call — see GamePreviewRenderer.hi_res_sdf_dims. `entry.rect`/`page_dims` below stay expressed in
+	# the UNSCALED (packing) space regardless — `page_dims` divides the SDF page's own real (scaled)
+	# size back down by the same multiplier, an EXACT recovery (every input was scaled by the same
+	# integer, so Rect2i's integer math is exactly scale-equivariant) — so the manifest's numbers, and
+	# the whole-asset export cache's `old_entry.rect`-as-packing-footprint assumption, are completely
+	# unaffected by this resolution change; only the shipped PNG's own real pixel size grows.
+	var sdf_render_multiplier := GamePreviewRenderer.SDF_RENDER_MULTIPLIER
+	var sdf_render_placements := AtlasPacker.scale_placements(packed.placements, sdf_render_multiplier)
+	var sdf_render_padding := PADDING_PX * sdf_render_multiplier
+	var sdf_render_canvas_size := AtlasPacker.placements_extent(sdf_render_placements) + sdf_render_padding
+	var sdf_pages := AtlasWriter.compose_pages(sdf_render_placements, sdf_images, page_count,
+		sdf_render_canvas_size, sdf_render_padding)
 	# The color pass reuses the exact SAME layout, scaled up by COLOR_BAKE_MULTIPLIER (position, size,
 	# page canvas, and padding gutter all scaled together) rather than a second AtlasPacker.pack()
 	# call — see GamePreviewRenderer.color_bake_dims. The manifest still records the SDF-scale
@@ -282,11 +298,11 @@ func run_export(store: AssetStore) -> bool:
 		color_canvas_size, color_padding)
 	# Crop each page down to its actual occupied content before writing — page_size stays only the
 	# packing cap, not the shipped pixel size (see CLAUDE.md "Atlas Export").
-	sdf_pages = AtlasWriter.trim_pages(sdf_pages, packed.placements, PADDING_PX)
+	sdf_pages = AtlasWriter.trim_pages(sdf_pages, sdf_render_placements, sdf_render_padding)
 	color_pages = AtlasWriter.trim_pages(color_pages, color_placements, color_padding)
 	var page_dims: Array[Vector2i] = []
 	for page in sdf_pages:
-		page_dims.append(page.get_size())
+		page_dims.append(page.get_size() / sdf_render_multiplier)
 	var sdf_page_files := AtlasWriter.write_pages(sdf_pages, target_dir, SDF_PAGE_BASE_NAME)
 	var color_page_files := AtlasWriter.write_pages(color_pages, target_dir, COLOR_PAGE_BASE_NAME)
 
@@ -342,9 +358,15 @@ func run_export(store: AssetStore) -> bool:
 ## resolution" (see GamePreviewRenderer.COLOR_BAKE_MULTIPLIER's own doc comment) -- this is exactly
 ## restoring the pre-COLOR_BAKE_MULTIPLIER (same-day-earlier) resolution for the assets that were
 ## never the reason that multiplier was added in the first place.
+##
+## The SDF pass itself always bakes at `job["sdf_render_w"/"h"/"cell_size"]`
+## (`GamePreviewRenderer.hi_res_sdf_dims`, 2026-08-16 follow-up) -- `SDF_RENDER_MULTIPLIER` finer than
+## `job["bake_w"/"h"]` (the packing/manifest-facing dims, unaffected) -- no flat-fill fast path here,
+## unlike color: silhouette shape isn't "reproduces identically at any resolution" the way a flat
+## COLOR is, a thin stroke needs the real texel density regardless of whether it's flat or gradient.
 static func _bake_job(job: Dictionary) -> Dictionary:
 	var t0 := Time.get_ticks_msec()
-	var sdf_img := PolygonSdf.bake(job["polygons"], job["bake_w"], job["bake_h"], GamePreviewRenderer.SDF_SPREAD_CELLS, job["cell_size"])
+	var sdf_img := PolygonSdf.bake(job["polygons"], job["sdf_render_w"], job["sdf_render_h"], GamePreviewRenderer.SDF_SPREAD_CELLS, job["sdf_render_cell_size"])
 	var t1 := Time.get_ticks_msec()
 	var color_img: Image
 	if job.get("needs_hi_res_color", true):
@@ -362,15 +384,18 @@ static func _bake_job(job: Dictionary) -> Dictionary:
 ## written atlas pages, for a cache-hit asset (see run_export's own doc comment) -- `{"ok": false}` on
 ## any failure (page index out of range, page file missing/unreadable, or `old_entry.rect` no longer
 ## valid against that page -- e.g. a manually-cleared/corrupted target dir), never a crash; the caller
-## falls back to a full fresh bake for just that one asset. The color region is derived purely from
-## the SDF rect scaled by COLOR_BAKE_MULTIPLIER (GamePreviewRenderer.color_bake_dims's own exact
-## relationship) -- no geometry recomputation needed for a cache hit at all.
+## falls back to a full fresh bake for just that one asset. Both regions are derived purely from
+## `old_entry.rect` (unscaled/packing space) scaled by each texture's own multiplier
+## (GamePreviewRenderer.hi_res_sdf_dims / color_bake_dims's own exact relationship) -- no geometry
+## recomputation needed for a cache hit at all.
 static func _load_cached_images(old_entry: AtlasManifest.Entry, old_sdf_pages: PackedStringArray,
 		old_color_pages: PackedStringArray, target_dir: String, page_cache: Dictionary) -> Dictionary:
 	if old_entry.page < 0 or old_entry.page >= old_sdf_pages.size() or old_entry.page >= old_color_pages.size():
 		return {"ok": false}
+	var sdf_multiplier := GamePreviewRenderer.SDF_RENDER_MULTIPLIER
+	var sdf_rect := Rect2i(old_entry.rect.position * sdf_multiplier, old_entry.rect.size * sdf_multiplier)
 	var sdf_path := target_dir.path_join(old_sdf_pages[old_entry.page])
-	var sdf := AtlasWriter.load_cached_region(sdf_path, old_entry.rect, page_cache)
+	var sdf := AtlasWriter.load_cached_region(sdf_path, sdf_rect, page_cache)
 	if not sdf["ok"]:
 		return {"ok": false}
 	var color_multiplier := GamePreviewRenderer.COLOR_BAKE_MULTIPLIER

@@ -5,6 +5,55 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-16 (5) — SDF (silhouette) render resolution decoupled from the packing/manifest
+## resolution, fixing under-resolved thin strokes
+
+Follow-up to (4) below, same day: after the alpha/premultiply fixes, the user reported the game
+render of `human_s/head/nose` still looked wrong — soft/blurry, and the hand-drawn `SketchStroke`
+hachure ticks visible on the app canvas didn't show at all in the exported atlas.
+
+Root cause: unlike color, the SDF (silhouette) texture never had its own resolution decoupled from
+`SDF_BAKE_MAX_CELLS`'s 256-cell cap. `human_s` is a full ~100-cell-tall character sheet; at that
+cap's effective density (~2.56 texels/cell) a 0.5-0.6-cell-wide face-line stroke is only ~1.3-1.5
+SDF texels wide — not just jagged, genuinely UNRESOLVED: no texel center lands confidently "inside"
+it, so the baked field never encodes a real inside/outside transition there at all. No amount of the
+shader's own `fwidth`-based reconstruction can recover detail the bake never captured — that step
+only sharpens an already-correct transition, it can't invent one.
+
+Asked the user how to proceed (real bake-time cost either way, since raising SDF resolution to match
+color would ~16x its already-dominant per-pixel cost) — chose the full fix over a smaller cap bump or
+leaving it as a known gap.
+
+Fix: `GamePreviewRenderer.hi_res_sdf_dims` — sibling to `color_bake_dims`, same exact-integer-
+multiple-of-the-shared-base trick (`SDF_RENDER_MULTIPLIER = 4`), reusing `AtlasPacker
+.scale_placements` to derive its own placement layout from the ONE `AtlasPacker.pack()` call rather
+than packing twice. Kept `AtlasManifest`'s recorded `rect`/`page_dims` in the UNSCALED (packing)
+space throughout — `page_dims` divides the SDF page's own real (scaled) size back down by the same
+multiplier before recording (an exact recovery: every input was scaled by the same integer, so
+`Rect2i`'s integer math is exactly scale-equivariant) — so the manifest format, the runtime shader,
+and the whole-asset export cache's `old_entry.rect`-as-packing-footprint assumption are all
+completely unaffected; only the shipped `atlas_sdf_*.png`'s own real pixel size grows.
+`_load_cached_images`'s SDF region load needed the same `rect * multiplier` treatment color's cache
+path already had. Unlike color, no flat-fill fast path — silhouette shape isn't "reproduces
+identically at any resolution" the way a flat color swatch is, so every asset always bakes SDF at
+the full render resolution regardless of fill kind.
+
+**Verification**: parse clean, full suite green (1447 tests — 3 new in `atlas_export_coordinator_
+test.gd`, including one proving `_bake_job` genuinely reads `sdf_render_w/h/cell_size` and not
+`bake_w/h`, and one proving the SDF page's real size is exactly `SDF_RENDER_MULTIPLIER` times the
+manifest's recorded numbers). Real bake: a throwaway probe (`tools/_bake_probe6.gd`, deleted after
+use) baked `human_s`'s real stroke geometry at both the old and new SDF resolution and measured
+cross-section "solidly opaque" coverage on actual thin strokes — the 0.53-cell nose/mouth strokes
+went from 19-38% solid to 62% solid at every sample; the finest ~0.09-cell hachure-scale detail went
+from 0% (literally unresolved) to 14-24% (partially resolved, still marginal even at 4x, as flagged
+when this option was chosen). First verification attempt wasted ~15 minutes calling
+`AtlasExportCoordinator._bake_job` directly from a bare `--script` context — that class references
+the `Settings` autoload at class-compile time (even though `_bake_job` itself doesn't touch it),
+poisoning the whole script's compilation; `tools/export_game_assets.gd`'s own header comment already
+documents exactly this trap, re-learned the hard way. EXE rebuilt.
+
+---
+
 ## 2026-08-16 (4) — Baked color texture reintroduced the old dark-fringe bug (DEVLOG (10)) now that
 ## gradient alpha is real; fixed with premultiplied storage
 
