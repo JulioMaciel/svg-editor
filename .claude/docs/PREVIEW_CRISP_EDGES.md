@@ -148,12 +148,16 @@ geometric alignment with each other. Written to the target dir:
   `editor_shell._export_textures()` used to do on its own trigger; that trigger is gone, this is the
   one export action now).
 
-**Fill fidelity tradeoff, accepted deliberately**: `PolygonSdf.bake_color` stores one flat
-per-face color — a gradient or texture-recipe (procedural marker) fill degrades to a single
-representative swatch under this pipeline. The old flat-baked `CanvasBaker` path (removed) rendered those correctly (real SVG +
-`ShaderCodegen` recipe shader, actual pixels) — that fidelity is gone now that it's retired. Tracked
-as a `../../TODO.md` candidate (source `color_tex` from a real raster bake instead of a flat swatch),
-not solved yet.
+**Fill fidelity: gradients fixed 2026-08-16, texture-recipe patterns still a flat swatch.**
+`PolygonSdf.bake_color` gained an optional trailing `paint: Array[Callable] = []` param (nullable
+per-index, checked before `pattern_images` then flat `colors[idx]`) — a face or stroke with a real
+gradient now bakes its EXACT per-pixel color (`FaceGradient`/`EdgeGradient`'s own analytic
+`axis_t`/cross-track formulas, evaluated directly per bake texel — no rasterization/GPU-interpolation
+step involved at all, so none of the seam classes documented elsewhere in this repo for the live
+canvas's own mesh-based gradient rendering can occur here) instead of one representative swatch. See
+`StrokeBoundarySampler`'s own doc comment and `../../DEVLOG.md` 2026-08-16. A texture-recipe
+(procedural marker) fill still degrades to one flat swatch — same as before, still tracked as a
+`../../TODO.md` candidate (source `color_tex` from a real raster bake instead).
 
 ## Recommended in-game usage pattern (MultiMesh2D)
 
@@ -191,14 +195,41 @@ recipe:
   at all — using Crisp-shaded art *within* a TileMap would need a custom `TileData` shader override
   or per-cell `MultiMeshInstance2D` placement instead of `TileMap`'s own cell rendering. Not built.
 
-## v1 scope — known, accepted gaps
+## v1 scope — known, accepted gaps (stroke/line baking fixed 2026-08-16; see below)
 
-- **Face fills only.** `FaceBoundarySampler`/`PolygonSdf` only model closed face loops. A stroked
-  edge or a standalone open line (Line tool) has no SDF opinion, so under Crisp it's simply
-  invisible (alpha is `face_coverage` alone — see attempt 3 above for why there's no raster
-  fallback). Extending this to strokes/open lines is a real, tracked candidate — see `../../TODO.md`.
-- **Flat fill fidelity only** (see "Fill fidelity tradeoff" above) — gradients/texture-recipe fills
-  lose their real pattern under the shipped atlas pipeline.
+- **Flat fill fidelity for texture-recipe patterns only** (see "Fill fidelity" above) — a real
+  gradient (face OR stroke) now bakes exactly; a hand-painted texture-recipe fill still degrades to
+  one flat swatch, still a `../../TODO.md` candidate.
+
+## Stroke/line geometry now baked too (2026-08-16)
+
+**Previously**: `FaceBoundarySampler`/`PolygonSdf` only modeled closed face loops — a stroked edge or
+a standalone open line (Line tool) had no SDF opinion at all, so under Crisp it was simply invisible.
+
+**Now**: `StrokeBoundarySampler` (`features/stroke_boundary_sampler.gd`) — a new sibling to
+`FaceBoundarySampler` — walks `TopologyOps.layer_shapes` per visible layer (the same non-quadratic
+"face + its boundary, or a standalone chain" enumeration the Layers panel already uses) and turns
+every stroke into real fillable ribbon polygon(s) via the SAME `StrokeRibbon`/`DashSplitter`/
+`SketchStroke` primitives `CanvasView._draw_ribbon_edge` already builds on-screen geometry from — one
+polygon per sketch-pass x parallel-line x dash-"on"-run, exactly mirroring what's already rendered
+live. A genuine bend between two independent standalone edges gets `EdgeJointGeometry
+.join_bridge_polygon` (the CONVEX-side gap fill only — deliberately does NOT attempt the abandoned
+concave-side smooth-blend feature reverted 4x the same week, see `../../DEVLOG.md` 2026-08-15
+(8)-(19) and 2026-08-16), so a bent BUTT-capped chain doesn't leave a silhouette hole. `AtlasExport
+Coordinator`/`tools/export_game_assets.gd` both now build `polygons`/`colors`/`paint` via
+`StrokeBoundarySampler.build(doc, -Vector2(bounds.position), texels_per_cell)` instead of
+`FaceBoundarySampler.polygons()/fill_colors()` directly — `FaceBoundarySampler`'s own public API is
+untouched (still used elsewhere), just no longer the atlas bake's own entry point.
+
+**Zero runtime/shader cost either way** — `GamePreviewRenderer.CRISP_EDGE_ATLAS_SHADER_SRC` is
+byte-identical; every new cost (more polygons in `PolygonSdf`'s own O(pixels x segments) loop, the
+new per-texel `Callable` invocations for a gradient) is inside `AtlasExportCoordinator.run_export()`'s
+existing offline per-asset bake loop, unreachable from any game-facing code path.
+
+`EdgeGradientMath`/`EdgeJointGeometry` (`features/`) hold the actual per-point gradient/joint math,
+lifted verbatim out of `CanvasView` (which now just delegates to them) so the live canvas and the
+bake share one implementation instead of two copies drifting apart — see their own class doc
+comments and `../../DEVLOG.md` 2026-08-16.
 
 ## File map
 

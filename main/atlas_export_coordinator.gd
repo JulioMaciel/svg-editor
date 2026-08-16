@@ -3,8 +3,10 @@ extends Node
 ## Owns the Atlas Export batch pipeline (SRP, same downward-calls/upward-signals shape as
 ## TextureWorkspace/OutlineStylesController): given every asset in the in-memory AssetStore,
 ## materializes each into a fresh AssetDocument — never touching the shell's own live document —
-## bakes each one's face geometry into an SDF + color control-texture pair (FaceBoundarySampler/PolygonSdf —
-## see .claude/docs/PREVIEW_CRISP_EDGES.md),
+## bakes each one's combined face-fill + stroke/line geometry (StrokeBoundarySampler, which also
+## carries real per-pixel gradient fills — both previously flattened/invisible, see 2026-08-16's
+## DEVLOG entry) into an SDF + color control-texture pair (PolygonSdf — see
+## .claude/docs/PREVIEW_CRISP_EDGES.md),
 ## packs the results ONCE with AtlasPacker (pure geometry — both textures in a pair are always the
 ## same size, so one packing pass places both), composes/writes TWO parallel atlas page sets via
 ## AtlasWriter (sdf pages + color pages, same placements, so they can never drift out of alignment),
@@ -62,15 +64,22 @@ func run_export(store: AssetStore) -> bool:
 			continue
 		var asset_name := _unique_asset_name(doc.name, used_names)
 		var bounds := ExportBounds.compute(doc)
-		var polygons := ExportBounds.translate(FaceBoundarySampler.polygons(doc), -Vector2(bounds.position))
-		var colors := FaceBoundarySampler.fill_colors(doc)
-		var pattern := await _build_pattern_arrays(doc, colors, pattern_cache)
 		var dims := GamePreviewRenderer.sdf_bake_dims(bounds.size.x, bounds.size.y)
 		var bake_w: int = dims["bake_w"]
 		var bake_h: int = dims["bake_h"]
 		var cell_size: float = dims["cell_size"]
+		# Texel density the bake actually reconstructs at -- NOT AssetDocument.px_per_cell (the
+		# unrelated SVG-export pixel scale). Only used internally by StrokeBoundarySampler to keep
+		# StrokeRibbon's own cap-facet-count clamp sane at this resolution; every point it returns is
+		# back in plain grid-cell space regardless.
+		var texels_per_cell := 1.0 / maxf(cell_size, 0.0001)
+		var built := StrokeBoundarySampler.build(doc, -Vector2(bounds.position), texels_per_cell)
+		var polygons: Array[PackedVector2Array] = built["polygons"]
+		var colors: Array[Color] = built["colors"]
+		var paint: Array[Callable] = built["paint"]
+		var pattern := await _build_pattern_arrays(doc, built["pattern_recipe_ids"], colors, pattern_cache)
 		var sdf_img := PolygonSdf.bake(polygons, bake_w, bake_h, GamePreviewRenderer.SDF_SPREAD_CELLS, cell_size)
-		var color_img := PolygonSdf.bake_color(polygons, colors, bake_w, bake_h, cell_size, pattern["images"], pattern["uv_scale"])
+		var color_img := PolygonSdf.bake_color(polygons, colors, bake_w, bake_h, cell_size, pattern["images"], pattern["uv_scale"], paint)
 		sdf_images[asset_name] = sdf_img
 		color_images[asset_name] = color_img
 		items.append(AtlasPacker.Item.new(asset_name, bake_w, bake_h))
@@ -129,14 +138,14 @@ func run_export(store: AssetStore) -> bool:
 
 
 ## Builds PolygonSdf.bake_color's `pattern_images`/`pattern_uv_scale` arrays for `doc`, same
-## order/indices as `colors` (== FaceBoundarySampler.fill_colors(doc), the resolved tint for any
-## linked face). `cache` (shared across the whole run_export batch) memoizes one bake per
-## (recipe id, tint) pair — the same recipe+tint combo reused across many faces/files only ever
-## renders once. A face with no link, or a link that no longer resolves (recipe deleted from
-## another session), gets a null image entry — PolygonSdf.bake_color falls back to the flat
-## fill_colors() swatch for those, same graceful degrade CanvasView's own live draw already has.
-func _build_pattern_arrays(doc: AssetDocument, colors: Array[Color], cache: Dictionary) -> Dictionary:
-	var pattern_ids := FaceBoundarySampler.pattern_recipe_ids(doc)
+## order/indices as `colors` and `pattern_ids` (== StrokeBoundarySampler.build(doc)'s own
+## "pattern_recipe_ids", the resolved tint/link for any face — strokes never carry one, always -1).
+## `cache` (shared across the whole run_export batch) memoizes one bake per (recipe id, tint) pair —
+## the same recipe+tint combo reused across many faces/files only ever renders once. A face with no
+## link, or a link that no longer resolves (recipe deleted from another session), gets a null image
+## entry — PolygonSdf.bake_color falls back to the flat colors[] swatch for those, same graceful
+## degrade CanvasView's own live draw already has.
+func _build_pattern_arrays(doc: AssetDocument, pattern_ids: Array[int], colors: Array[Color], cache: Dictionary) -> Dictionary:
 	var images: Array[Image] = []
 	var uv_scale: Array[float] = []
 	for i in pattern_ids.size():

@@ -5,6 +5,93 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-16 — Real gradients + stroke/line geometry in the game-exported atlas
+
+The game-exported atlas (`AtlasExportCoordinator`/`PolygonSdf`, see `.claude/docs/PREVIEW_CRISP_
+EDGES.md`) had two long-standing, documented gaps: a face's gradient fill baked to one flat swatch
+color (the gradient's first stop), and stroke/line geometry wasn't baked at all — a standalone line
+or a shape's own outline was simply invisible in the shipped atlas, gradient or not. Both fixed at
+once, planned end-to-end (research → design → review → plan) before any code was touched, since the
+bake pipeline, gradient math, and stroke topology all needed to be understood together first.
+
+**Both fixes are zero runtime/shader cost, verified structurally, not just claimed**: the whole bake
+is an offline, one-time step (`run_export()`, only ever invoked from the editor/`tools/`, never
+reachable from the shipped game binary) feeding a runtime shader
+(`GamePreviewRenderer.CRISP_EDGE_ATLAS_SHADER_SRC`) that just samples two pre-baked textures — left
+byte-identical, no new texture, no new draw call. Every new cost is inside that one offline loop.
+
+- **`PolygonSdf.bake_color`** gained an additive, optional `paint: Array[Callable] = []` param
+  (nullable per-index via `.is_valid()`, checked before the existing `pattern_images` then flat
+  `colors[idx]` — all 22 pre-existing tests unaffected, default `[]`). A `Callable(Vector2) -> Color`
+  lets each polygon's own builder close over whichever analytic gradient formula actually applies
+  (`FaceGradient`'s `axis_t`-based one, or a stroke's cross-track one) — kept entirely out of
+  `PolygonSdf` itself, which stays domain-agnostic per its own class doc ("pure analytic, no
+  domain-class access"). Evaluated directly per bake texel, no rasterization/GPU-triangle-
+  interpolation step at all, so none of the "generic triangulator bridges distant vertices" seam
+  classes `.claude/docs/GRADIENTS.md` documents at length for the live canvas's own mesh-based
+  rendering can occur in a bake.
+- **`EdgeGradientMath`** (`features/`, new) and **`EdgeJointGeometry`** (`features/`, new): the
+  per-point stroke-gradient color math (`_cross_track_t`/`_cap_gradient_colors`/
+  `_edge_gradient_colors`/`_dist_to_nearest_corner`) and per-document joint math
+  (`_joint_turn_sign`/`_joint_bridge_eligible`/`_standalone_edges_at`/`_joint_partner`/
+  `_standalone_tangent_away_from_vertex`) were lifted VERBATIM out of `CanvasView` (already pure —
+  no `self._doc`/`_zoom`/`_world_screen` reads once `doc` is threaded explicitly) so both the live
+  canvas and the new bake share one implementation instead of two copies drifting apart. `CanvasView`
+  now just delegates; every `view_*` test seam stayed a passthrough, so no canvas-side test needed
+  updating beyond relocating the pure-math ones into the new files' own suites. `EdgeGradientMath`
+  gained one genuinely new function, `sample_ribbon_point` (no canvas equivalent — canvas only ever
+  colors pre-built mesh vertices, never queries an arbitrary point): classifies a point as body vs.
+  start/end-cap region and dispatches to the right formula, the fix that keeps the bake from
+  reproducing the exact "whole-centerline search flips near a round cap" wedge bug already fixed once
+  for the canvas path (2026-08-15). `EdgeJointGeometry` gained `chain_joints`/`join_bridge_polygon`
+  (adapted, not lifted — CanvasView's own joint-fill code builds a GPU triangle batch; the bake needs
+  a plain fillable polygon) — deliberately reuses only the still-working CONVEX-side gap fill
+  (`StrokeRibbon.join_bridge`), NOT the abandoned concave-side smooth-blend feature reverted 4 times
+  this same week (2026-08-15 (8)-(19)) — a bent BUTT-capped standalone chain gets its silhouette gap
+  closed with a single flat blended color, not a full gradient across that small patch.
+- **`StrokeBoundarySampler`** (`features/`, new) — the actual combined sampler, `FaceBoundarySampler`'s
+  new sibling. Walks `TopologyOps.layer_shapes` per visible layer (the same non-quadratic "face + its
+  boundary, or one standalone chain" enumeration the Layers panel already uses — avoids the O(n²)
+  trap of re-deriving standalone-ness per edge across a whole document) and turns every stroke into
+  real ribbon polygon(s) via the same `StrokeRibbon`/`DashSplitter`/`SketchStroke` primitives
+  `CanvasView._draw_ribbon_edge` already renders on-screen with — one polygon per sketch-pass x
+  parallel-line x dash-"on"-run. Built in a `texels_per_cell`-scaled magnitude before calling
+  `StrokeRibbon` (so its own cap-facet-count clamp reacts to the bake's real resolution instead of a
+  raw grid-cell width that would otherwise always clamp to the minimum), then scaled back down — every
+  returned point is plain, scale-independent grid-cell space. `hidden`/`outline_hidden` deliberately do
+  NOT gate baking (matches the existing, already-shipped convention for hidden FACES — editor-only,
+  per `CLAUDE.md`'s "Per-shape hide" standing decision — and `SvgExporter`'s own existing behavior).
+- **`FaceBoundarySampler._visible_faces`** switched from checking `layer.visible` directly to the
+  cascading `doc.layers.is_visible(layer_id)` every other reader (`CanvasView`/`SvgExporter`/`Picker`)
+  already uses — a real, if minor, pre-existing bug: a face on a visible sub-layer whose PARENT was
+  hidden still baked. Fixed while this file was already being touched, so the new stroke sampler and
+  the existing face sampler obey the same rule instead of two different ones.
+- **`AtlasExportCoordinator`/`tools/export_game_assets.gd`** both now build `polygons`/`colors`/
+  `paint` via one `StrokeBoundarySampler.build(doc, -Vector2(bounds.position), texels_per_cell)` call
+  instead of `FaceBoundarySampler.polygons()/fill_colors()` directly (`FaceBoundarySampler`'s own
+  public API is untouched, still used elsewhere) — both call sites updated together so they can't
+  silently drift out of sync, matching the second file's own header comment ("mirrors the
+  coordinator's own bake steps directly").
+
+**Verification**: parse clean, full suite green throughout (1387 tests — new suites
+`edge_gradient_math_test.gd`, `edge_joint_geometry_test.gd`, `stroke_boundary_sampler_test.gd` plus
+extensions to `polygon_sdf_test.gd`/`face_boundary_sampler_test.gd`; several go all the way to real
+baked-pixel assertions via `PolygonSdf.bake_color(...).get_pixel()`/`union_signed_distance`, not just
+polygon counts — this codebase has a hard-won lesson that rendering/geometry code here has repeatedly
+passed structural tests while still being visibly wrong when actually rendered). Beyond unit tests: a
+throwaway probe script (`tools/_bake_probe.gd`, deleted after use, same technique as the 2026-08-15
+concave-overlap investigation) built a small doc with a gradient face, a round-cap gradient
+standalone line, and a bent gradient standalone chain, ran it through the exact `PolygonSdf.bake`/
+`bake_color` calls `AtlasExportCoordinator` uses, and saved the actual baked color+SDF composite as a
+PNG — confirmed by eye: smooth face gradient, smooth round-cap line gradient, and no gap at the bent
+chain's joint. None of the real shipped `stronghold` assets have a gradient yet, so this probe was
+necessary to actually exercise the new paths rather than just re-running the existing exporter on
+unrelated flat-color assets.
+
+EXE rebuilt.
+
+---
+
 ## 2026-08-15 (18) — Tried and reverted (a fourth time): concave-overlap patch, real polygon clipping
 ## instead of a closed-form corner, still wrong on a real multi-segment line
 

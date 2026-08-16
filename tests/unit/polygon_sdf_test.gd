@@ -152,6 +152,39 @@ func test_bake_color_omitted_pattern_args_matches_previous_behavior() -> void:
 	assert_eq(img.get_pixel(0, 0), Color(1, 0, 0, 1))
 
 
+func test_bake_color_paint_callable_overrides_flat_color() -> void:
+	var paint: Array[Callable] = [func(p: Vector2) -> Color: return Color(p.x / 4.0, 0.0, 0.0, 1.0)]
+	var img := PolygonSdf.bake_color([SQUARE], [Color.BLUE], 4, 4, 1.0, [], [], paint)
+	# Texel (2,2)'s own world point (2.5,2.5) -> the closure's r channel should be 2.5/4.0 (allowing
+	# for RGBA8's own 1/255 quantization).
+	assert_lt(absf(img.get_pixel(2, 2).r - 2.5 / 4.0), 0.01)
+	assert_eq(img.get_pixel(2, 2).b, 0.0)  # not the flat BLUE fallback
+
+
+func test_bake_color_paint_takes_priority_over_pattern_image() -> void:
+	var pattern := Image.create(2, 2, false, Image.FORMAT_RGBA8)
+	pattern.fill(Color.GREEN)
+	var patterns: Array[Image] = [pattern]
+	var scales: Array[float] = [2.0]
+	var paint: Array[Callable] = [func(_p: Vector2) -> Color: return Color.RED]
+	var img := PolygonSdf.bake_color([SQUARE], [Color.BLUE], 4, 4, 1.0, patterns, scales, paint)
+	assert_eq(img.get_pixel(0, 0), Color.RED)
+
+
+func test_bake_color_omitted_paint_arg_matches_previous_behavior() -> void:
+	var img := PolygonSdf.bake_color([SQUARE], [Color.RED], 4, 4)
+	assert_eq(img.get_pixel(0, 0), Color(1, 0, 0, 1))
+
+
+## An entry that isn't a valid Callable (the default-constructed `Callable()`, what a caller pads a
+## short `paint` array with) falls back to flat color exactly like a missing/short array does --
+## `Callable` has no `null`, so this guards the `.is_valid()` check specifically, not `!= null`.
+func test_bake_color_invalid_callable_entry_falls_back_to_flat_color() -> void:
+	var paint: Array[Callable] = [Callable()]
+	var img := PolygonSdf.bake_color([SQUARE], [Color.RED], 4, 4, 1.0, [], [], paint)
+	assert_eq(img.get_pixel(0, 0), Color(1, 0, 0, 1))
+
+
 func test_bake_color_picks_nearest_faces_own_color_not_a_blend() -> void:
 	var far_square := PackedVector2Array([Vector2(16, 0), Vector2(20, 0), Vector2(20, 4), Vector2(16, 4)])
 	var img := PolygonSdf.bake_color([SQUARE, far_square], [Color.RED, Color.BLUE], 20, 4)

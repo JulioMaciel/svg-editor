@@ -30,14 +30,17 @@ func _initialize() -> void:
 			print("skipped (failed to open) %s" % path)
 			continue
 		var bounds := ExportBounds.compute(doc)
-		var polygons := ExportBounds.translate(FaceBoundarySampler.polygons(doc), -Vector2(bounds.position))
-		var colors := FaceBoundarySampler.fill_colors(doc)
 		var dims := GamePreviewRenderer.sdf_bake_dims(bounds.size.x, bounds.size.y)
 		var bake_w: int = dims["bake_w"]
 		var bake_h: int = dims["bake_h"]
 		var cell_size: float = dims["cell_size"]
+		var texels_per_cell := 1.0 / maxf(cell_size, 0.0001)
+		var built := StrokeBoundarySampler.build(doc, -Vector2(bounds.position), texels_per_cell)
+		var polygons: Array[PackedVector2Array] = built["polygons"]
+		var colors: Array[Color] = built["colors"]
+		var paint: Array[Callable] = built["paint"]
 		var sdf_img := PolygonSdf.bake(polygons, bake_w, bake_h, GamePreviewRenderer.SDF_SPREAD_CELLS, cell_size)
-		var color_img := PolygonSdf.bake_color(polygons, colors, bake_w, bake_h, cell_size)
+		var color_img := PolygonSdf.bake_color(polygons, colors, bake_w, bake_h, cell_size, [], [], paint)
 		sdf_images[doc.name] = sdf_img
 		color_images[doc.name] = color_img
 		items.append(AtlasPacker.Item.new(doc.name, bake_w, bake_h))

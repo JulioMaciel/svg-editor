@@ -107,8 +107,21 @@ static func nearest_polygon_index(p: Vector2, polygons: Array[PackedVector2Array
 ## deeper. `pattern_uv_scale = recipe.tiling / px_per_cell` mirrors CanvasView's own UV formula, so
 ## the shipped atlas tiles at the identical density the editor preview shows. A missing/empty array,
 ## or a null entry, falls back to the flat color exactly as before this parameter existed.
+##
+## `paint` (optional, same length/index convention as `pattern_images` — nullable-by-index via
+## `Callable.is_valid()`, not `!= null`, since a `Callable` has no null) is checked BEFORE
+## `pattern_images`: when `paint[idx]` is a valid `Callable(Vector2) -> Color`, it's called with the
+## winning texel's own world point `p` and the result used directly — the analytic per-pixel path a
+## real gradient fill needs (`FaceGradient`'s `axis_t`-based sampling for a face, or a stroke's own
+## cross-track model for a ribbon polygon — see `StrokeBoundarySampler`). Deliberately a `Callable`
+## rather than a second typed array like `pattern_images`: a face gradient and a stroke gradient are
+## genuinely different formulas, and this keeps that domain-specific math entirely out of this file
+## (see the class doc comment — "no domain-class access") by letting each polygon's own builder
+## close over whichever formula actually applies. Omitted/short array (the default `[]`) reproduces
+## every prior call's exact behavior — no change to the pattern/flat priority below it.
 static func bake_color(polygons: Array[PackedVector2Array], colors: Array[Color], width: int, height: int,
-		cell_size: float = 1.0, pattern_images: Array[Image] = [], pattern_uv_scale: Array[float] = []) -> Image:
+		cell_size: float = 1.0, pattern_images: Array[Image] = [], pattern_uv_scale: Array[float] = [],
+		paint: Array[Callable] = []) -> Image:
 	var img := Image.create(width, height, false, Image.FORMAT_RGBA8)
 	if polygons.is_empty():
 		return img
@@ -116,6 +129,10 @@ static func bake_color(polygons: Array[PackedVector2Array], colors: Array[Color]
 		for x in width:
 			var p := Vector2((x + 0.5) * cell_size, (y + 0.5) * cell_size)
 			var idx := nearest_polygon_index(p, polygons)
+			var sampler: Callable = paint[idx] if idx < paint.size() else Callable()
+			if sampler.is_valid():
+				img.set_pixel(x, y, sampler.call(p))
+				continue
 			var pattern: Image = pattern_images[idx] if idx < pattern_images.size() else null
 			if pattern != null:
 				var raw_scale := pattern_uv_scale[idx] if idx < pattern_uv_scale.size() else 0.0001

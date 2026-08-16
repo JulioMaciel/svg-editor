@@ -545,11 +545,16 @@ not be paintable like shapes, and the axis idea itself was wrong. The actual des
   painted. `_draw_ribbon_edge` only applies the override to the true first/last dash sub-segment — an
   interior dash gap's own ends stay `e.cap` regardless, they're real free ends. See `DEVLOG.md`
   2026-08-15 (9).
-- **Atlas Export is untouched, and this feature has NO effect on it** — `AtlasExportCoordinator` does
-  not reuse `CanvasView` or `SvgExporter` at all; it bakes only `FaceBoundarySampler.polygons`/
-  `.fill_colors` through `PolygonSdf`. Per `.claude/docs/PREVIEW_CRISP_EDGES.md`'s own "v1 scope"
-  section, **edge strokes — flat or gradient — are not part of the SDF/color-atlas bake today**, a
-  pre-existing, documented gap (`../../TODO.md`) this feature doesn't touch.
+- **Atlas Export now bakes real stroke gradients too (2026-08-16, reverses the note that used to
+  stand here).** `AtlasExportCoordinator` still doesn't reuse `CanvasView`/`SvgExporter` directly,
+  but the per-point math those files use (`_cross_track_t`/`_cap_gradient_colors`/
+  `_edge_gradient_colors`, now `EdgeGradientMath.*`) was lifted into a shared, non-UI location so a
+  new `StrokeBoundarySampler` (`features/stroke_boundary_sampler.gd`) can call the SAME formulas
+  during the bake — see `.claude/docs/PREVIEW_CRISP_EDGES.md`'s "Stroke/line geometry now baked too"
+  section for the full design (geometry, joint-gap handling, and why this has zero runtime/shader
+  cost). Face gradients bake exactly too now (`PolygonSdf.bake_color`'s new `paint` param, analytic
+  `FaceGradient.axis_t` evaluation per texel) — only a hand-painted texture-recipe fill still
+  degrades to a flat swatch under the atlas pipeline.
 
 ## File map
 

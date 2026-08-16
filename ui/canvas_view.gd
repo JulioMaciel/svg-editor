@@ -1504,58 +1504,19 @@ func _draw_edge_stroke(e: EdgeData, eid: int, a: Vector2, b: Vector2, color: Col
 			draw_line(a, b, color, width)
 
 
-## Butt-cap-only tip fade: the fade distance from each sharp corner inward, as a fraction of the
-## stroke's own on-screen width -- half the width matches the SQUARE cap's own extension distance
-## (StrokeRibbon), a reasonable "proportional to the stroke" default with no extra authored field.
-const TIP_FADE_WIDTH_RATIO := 0.5
+## Per-point stroke-gradient color math (cross-track/cap-frame/tip-fade formulas) lives in
+## `EdgeGradientMath` now (2026-08-16) — shared verbatim with the game-atlas bake
+## (`StrokeBoundarySampler`) instead of duplicated. These stay as thin delegates so every call site
+## in this file, and every `view_*` test seam, is unaffected by the move.
+const TIP_FADE_WIDTH_RATIO := EdgeGradientMath.TIP_FADE_WIDTH_RATIO
 
-## Per-point gradient colors for `points` (already in screen space): each point's color follows its
-## own LOCAL cross-track offset from the nearest point on `centerline` (the same base polyline/
-## dash-segment the stroke geometry was actually built from -- see _draw_ribbon_edge), not a single
-## fixed axis. A fixed global axis (the first version of this feature) smeared length-wise on a
-## strongly bowed edge instead of banding across the stroke's own width everywhere along it -- see
-## DEVLOG. `width_px` is the already-scaled stroke width (screen px). `points === centerline` (the
-## plain/sketchy non-ribbon draw paths, which have no width-wise point spread at all) degenerates to
-## a constant middle-stop color at every point, same documented fallback as before.
-##
-## `eg.tip_fade` (Butt-cap-only, see EdgeGradient's own doc comment) blends that cross-track color
-## toward the gradient's own first stop the closer a point sits to whichever of `centerline`'s own
-## two endpoint VERTICES is nearer, fully faded within `TIP_FADE_WIDTH_RATIO * width_px` of it -- a
-## Butt cap has no cap-fan geometry at all (StrokeRibbon leaves `mid` empty there), so its sharp
-## corners are just the rail arrays' own first/last points, already covered by this same per-point
-## pass with no separate cap-coloring call needed (unlike ROUND/SQUARE, see _cap_gradient_colors).
-##
-## Straight-line distance to the corner VERTEX, deliberately NOT an arc-length-along-the-centerline
-## metric (an earlier version used one, see DEVLOG) -- arc-length only varies along the edge's
-## LENGTH, so every point at a given length position got the exact same blend factor regardless of
-## its cross-track (width) offset, and the fade's iso-color contours came out as flat horizontal
-## bands meeting the centerline's own blend at a sharp vertical ridge -- reported as looking like a
-## sharp-cornered "witch hat" (one vertical + two horizontal peaks) instead of a soft round glow.
-## Straight-line distance to the actual vertex varies smoothly in every direction at once, producing
-## genuinely circular iso-contours centered on the corner.
+
 func _edge_gradient_colors(points: PackedVector2Array, eg: EdgeGradient, centerline: PackedVector2Array, width_px: float) -> PackedColorArray:
-	var g := eg.to_gradient()
-	var out := PackedColorArray()
-	out.resize(points.size())
-	var fade_len := width_px * TIP_FADE_WIDTH_RATIO if eg.tip_fade else 0.0
-	var tip_color := g.sample(0.0)
-	for i in points.size():
-		var color := g.sample(_cross_track_t(points[i], centerline, width_px))
-		if fade_len > 0.0:
-			var factor := clampf(1.0 - _dist_to_nearest_corner(points[i], centerline) / fade_len, 0.0, 1.0)
-			if factor > 0.0:
-				color = color.lerp(tip_color, factor)
-		out[i] = color
-	return out
+	return EdgeGradientMath.edge_gradient_colors(points, eg, centerline, width_px)
 
 
-## Straight-line distance from `p` to whichever of `centerline`'s own two endpoints is closer --
-## backs `eg.tip_fade` above, see `_edge_gradient_colors`' own doc comment for why this is a
-## Euclidean distance-to-vertex, not an arc-length-along-the-path search.
 func _dist_to_nearest_corner(p: Vector2, centerline: PackedVector2Array) -> float:
-	if centerline.is_empty():
-		return 0.0
-	return minf(p.distance_to(centerline[0]), p.distance_to(centerline[centerline.size() - 1]))
+	return EdgeGradientMath.dist_to_nearest_corner(p, centerline)
 
 
 ## Test seam: exposes _dist_to_nearest_corner directly.
@@ -1639,28 +1600,8 @@ func view_tip_fade_steps(d: float) -> int:
 	return _tip_fade_steps(d)
 
 
-## Signed cross-track offset of `p` from the nearest point on polyline `centerline`, mapped to
-## 0..1 (0.5 = exactly on the centerline, 0/1 = width_px/2 to either side, clamped beyond that).
 func _cross_track_t(p: Vector2, centerline: PackedVector2Array, width_px: float) -> float:
-	if centerline.size() < 2 or width_px <= 0.0:
-		return 0.5
-	var best_d2 := INF
-	var best_signed := 0.0
-	for i in centerline.size() - 1:
-		var seg_a := centerline[i]
-		var seg_b := centerline[i + 1]
-		var ab := seg_b - seg_a
-		var len2 := ab.length_squared()
-		if len2 <= 0.0000001:
-			continue
-		var tt := clampf((p - seg_a).dot(ab) / len2, 0.0, 1.0)
-		var closest := seg_a + ab * tt
-		var d2 := p.distance_squared_to(closest)
-		if d2 < best_d2:
-			best_d2 = d2
-			var normal := Vector2(-ab.y, ab.x).normalized()
-			best_signed = (p - closest).dot(normal)
-	return clampf(0.5 + best_signed / width_px, 0.0, 1.0)
+	return EdgeGradientMath.cross_track_t(p, centerline, width_px)
 
 
 func _draw_vertices() -> void:
@@ -2199,15 +2140,10 @@ func _joint_cap_overrides(e: EdgeData, eid: int) -> Array[int]:
 	return out
 
 
-## Every standalone edge on `layer` touching `vid` -- see `_joint_cap_overrides`/
-## `_draw_standalone_line_joints`.
+## Joint math (per-document, no rendering state) lives in `EdgeJointGeometry` now (2026-08-16) --
+## shared verbatim with the game-atlas bake (`StrokeBoundarySampler`). These stay as thin delegates.
 func _standalone_edges_at(vid: int, layer: int) -> Array[int]:
-	var out: Array[int] = []
-	for eid in _doc.edges.using_vertex(vid):
-		var e := _doc.edges.get_edge(eid)
-		if e != null and e.layer == layer and TopologyOps.is_standalone_edge(_doc, eid):
-			out.append(eid)
-	return out
+	return EdgeJointGeometry.standalone_edges_at(_doc, vid, layer)
 
 
 ## How many standalone edges on `layer` touch `vid` -- see `_joint_cap_overrides`.
@@ -2215,31 +2151,12 @@ func _standalone_joint_degree(vid: int, layer: int) -> int:
 	return _standalone_edges_at(vid, layer).size()
 
 
-## The OTHER standalone edge id sharing `vid` with `exclude_eid` on `layer`, or -1 unless the joint
-## degree is exactly 2 (a genuine unambiguous mid-chain joint -- see `_joint_cap_overrides`'s branch-
-## point note).
 func _joint_partner(vid: int, layer: int, exclude_eid: int) -> int:
-	var touching := _standalone_edges_at(vid, layer)
-	if touching.size() != 2:
-		return -1
-	for eid in touching:
-		if eid != exclude_eid:
-			return eid
-	return -1
+	return EdgeJointGeometry.joint_partner(_doc, vid, layer, exclude_eid)
 
 
-## Whether `_draw_standalone_line_joints` will actually bridge a joint between `e1`/`e2` -- shared by
-## `_joint_cap_overrides` (deciding whether it's safe to flush a cap to BUTT: only safe if something
-## else is going to fill the resulting gap) and `_draw_joint_bridge` itself. Dashed/multi-line edges
-## are excluded -- a solid bridge fill would wrongly paint over a dash gap that's supposed to land
-## right at the joint, and multi-line's several parallel offset copies have no single rail pair for
-## the bridge math to connect. A hidden/outline-hidden/no-real-outline edge has nothing to bridge.
 func _joint_bridge_eligible(e1: EdgeData, e2: EdgeData) -> bool:
-	if e1.hidden or e1.outline_hidden or e2.hidden or e2.outline_hidden:
-		return false
-	if e1.is_dashed() or e2.is_dashed() or e1.is_multi_line() or e2.is_multi_line():
-		return false
-	return _edge_has_real_outline(e1) and _edge_has_real_outline(e2)
+	return EdgeJointGeometry.joint_bridge_eligible(e1, e2)
 
 
 ## Fills every genuine mid-chain joint on `layer` (see `_joint_cap_overrides`) with real join
@@ -2387,43 +2304,12 @@ func _append_joint_side_fan(verts: PackedVector2Array, colors: PackedColorArray,
 		indices.append(base + 2 + i)
 
 
-## Sign of the turn from edge1 into edge2 at their shared joint -- positive means the RIGHT
-## (-offset, per `StrokeRibbon`'s own `right = _rail(base, -half, ...)` convention) side is convex
-## (needs a join fill), negative means the LEFT (+offset) side is; `is_zero_approx` means no real
-## bend (straight-through, or an exact 180-degree reversal) at all. `dir1`/`dir2` are each edge's own
-## `_standalone_tangent_away_from_vertex` (pointing AWAY from the joint, into that edge's body).
-##
-## Derivation: let `travel_in = -dir1` (the direction of motion ARRIVING at the joint, from edge1)
-## and `travel_out = dir2` (motion LEAVING it, into edge2) -- the same two directions
-## `normal_prev`/`normal_next` are built from. For a walker facing `travel_in`, their PHYSICAL right
-## hand points along `-perp(travel_in)` where `perp(d) = (-d.y, d.x)` is this file's own normal
-## formula (`_seg_normal`) -- i.e. exactly the "right" (-offset) side. On a LEFT turn (walking
-## `travel_in` then swinging to `travel_out` the short way counter to `perp`'s own rotation sense),
-## the walker's right hand swings WIDE -- that's the convex/outer side; the left hand tucks in and
-## overlaps -- concave/inner. `travel_in.cross(travel_out)` (Godot's 2D cross, `a.x*b.y - a.y*b.x`)
-## is positive exactly on that same turn (worked out algebraically against `perp()`'s own rotation
-## direction, independent of whether the app's coordinate system is Y-up or Y-down -- both `cross()`
-## and `perp()` are used consistently throughout this file, so the relationship between their signs
-## holds regardless). Substituting `travel_in = -dir1`: `(-dir1).cross(dir2) = -(dir1.cross(dir2))`.
 func _joint_turn_sign(dir1: Vector2, dir2: Vector2) -> float:
-	return -dir1.cross(dir2)
+	return EdgeJointGeometry.joint_turn_sign(dir1, dir2)
 
 
-## Unit tangent of `e`'s own sampled path, pointing AWAY from `vid` into the edge's body (i.e. the
-## direction you'd walk leaving the shared joint) -- `Vector2.ZERO` if `e` doesn't actually touch
-## `vid` or is degenerate. World-space is fine directly as a direction (pan/zoom is a uniform
-## similarity transform, so an angle computed in world space matches screen space exactly); only
-## magnitudes (rail offsets) need the screen-space conversion, done separately by the caller.
 func _standalone_tangent_away_from_vertex(e: EdgeData, vid: int) -> Vector2:
-	if vid != e.a and vid != e.b:
-		return Vector2.ZERO
-	var pa := Vector2(_doc.vertices.get_pos(e.a))
-	var pb := Vector2(_doc.vertices.get_pos(e.b))
-	var pts := _edge_world_points(e, _world_screen(pa).distance_to(_world_screen(pb)))
-	if pts.size() < 2:
-		return Vector2.ZERO
-	var d := (pts[1] - pts[0]) if vid == e.a else (pts[pts.size() - 2] - pts[pts.size() - 1])
-	return d.normalized() if d.length_squared() > 0.0000001 else Vector2.ZERO
+	return EdgeJointGeometry.standalone_tangent_away_from_vertex(_doc, e, vid)
 
 
 ## `e`'s own resolved color at cross-track `t` (0.0 = its right rail's extreme, 1.0 = its left
@@ -2550,35 +2436,8 @@ func _append_gradient_cap(verts: PackedVector2Array, colors: PackedColorArray, i
 		indices.append(base + 2 + i)
 
 
-## Per-point gradient color for one CAP's fan, computed directly against the cap's own local frame
-## (`anchor` = the centerline's own endpoint the fan is built around, `tangent` = that endpoint's own
-## travel direction) instead of `_edge_gradient_colors`'s whole-centerline nearest-point search.
-## Every cap point sits entirely OUTSIDE the centerline's own span (it's on a semicircle of radius
-## `width_px/2` around `anchor`), so "which segment of the polyline is nearest" isn't a meaningful
-## length-wise question the way it is for a BODY point -- worse, on a tightly-bowed curve where the
-## cap radius is comparable to the curve's own bend radius, an EARLIER segment (further back along
-## the same edge's bend) can end up geometrically closer to a cap point than `anchor` itself, so the
-## search silently flips which segment's normal colors that point partway across the fan -- a sharp
-## Voronoi-boundary seam between two unrelated segments' colors, rendering as a hard-edged wedge cut
-## into what should be a smoothly curved cap (reported bug, screenshot showed exactly this on a
-## thick, moderately curved gradient stroke). Anchoring every cap point to the SAME local frame
-## instead guarantees a continuous fan, and matches exactly what `_cross_track_t`'s own search
-## already resolves to at the two rail-junction points (`from_pt`/`to_pt`, both exactly `width_px/2`
-## from `anchor` along `tangent`'s own perpendicular) -- those are still per-segment-clamped to
-## `anchor` there too, so there's no color seam introduced at the body/cap boundary either.
 func _cap_gradient_colors(points: PackedVector2Array, eg: EdgeGradient, anchor: Vector2, tangent: Vector2, width_px: float) -> PackedColorArray:
-	var g := eg.to_gradient()
-	var out := PackedColorArray()
-	out.resize(points.size())
-	if width_px <= 0.0 or tangent.length_squared() <= 0.0000001:
-		for i in points.size():
-			out[i] = g.sample(0.5)
-		return out
-	var normal := Vector2(-tangent.y, tangent.x).normalized()
-	for i in points.size():
-		var t := clampf(0.5 + (points[i] - anchor).dot(normal) / width_px, 0.0, 1.0)
-		out[i] = g.sample(t)
-	return out
+	return EdgeGradientMath.cap_gradient_colors(points, eg, anchor, tangent, width_px)
 
 
 ## Test seam: whether edge `eid` would take the ribbon-polygon draw path right now.

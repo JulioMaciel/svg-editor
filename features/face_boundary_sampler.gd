@@ -42,8 +42,7 @@ static func pattern_recipe_ids(doc: AssetDocument) -> Array[int]:
 static func _visible_faces(doc: AssetDocument) -> Array[FaceData]:
 	var out: Array[FaceData] = []
 	for layer_id in doc.layers.order():
-		var layer := doc.layers.get_layer(layer_id)
-		if layer == null or not layer.visible:
+		if not doc.layers.is_visible(layer_id):
 			continue
 		for fid in doc.faces.ids_in_layer(layer_id):
 			out.append(doc.faces.get_face(fid))

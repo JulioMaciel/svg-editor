@@ -94,6 +94,24 @@ func test_polygons_skips_hidden_layer() -> void:
 	assert_size(FaceBoundarySampler.polygons(doc), 0)
 
 
+## Regression: `_visible_faces` used to check `layer.visible` directly instead of the cascading
+## `doc.layers.is_visible(layer_id)` every other reader (CanvasView/SvgExporter/Picker) already uses
+## -- a face on a visible sub-layer whose PARENT is hidden still baked. Own-layer visible + parent
+## hidden must still skip.
+func test_polygons_skips_face_whose_parent_layer_is_hidden_even_if_own_layer_visible() -> void:
+	var doc := AssetDocument.new()
+	var parent := doc.layers.order()[0]
+	var sub := doc.layers.add_sub_layer(parent)
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 0))
+	var v3 := doc.vertices.add(Vector2i(4, 4))
+	doc.faces.add(PackedInt32Array([v1, v2, v3]), sub, Color.WHITE)
+	assert_size(FaceBoundarySampler.polygons(doc), 1)  # sanity: visible before hiding the parent
+	doc.layers.set_visible(parent, false)  # sub-layer's own flag stays true -- only the parent hides
+	assert_size(FaceBoundarySampler.polygons(doc), 0)
+	assert_size(FaceBoundarySampler.fill_colors(doc), 0)
+
+
 func test_square_face_with_no_edges_falls_back_to_straight_segments() -> void:
 	var setup := _doc_with_square()
 	var doc: AssetDocument = setup["doc"]
