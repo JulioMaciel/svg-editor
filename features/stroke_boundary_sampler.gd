@@ -180,26 +180,36 @@ static func _append_ribbon_polygon(e: EdgeData, seg: PackedVector2Array, texels_
 	return true
 
 
-## The convex-side gap-fill polygon for one chain joint (see `EdgeJointGeometry.join_bridge_polygon`'s
-## own doc comment for why this exists and what it deliberately does NOT attempt). Paint is a single
-## flat color blending each edge's own resolved stroke color -- a deliberately simpler treatment than
-## a real per-point gradient across this small patch (see `.claude/docs/GRADIENTS.md`'s "Edge stroke
-## gradients" concave-overlap history: four real attempts at a genuinely smooth blend here were each
-## reverted after failing on a real asset; this only needs to close the silhouette gap, not solve
-## that abandoned problem).
+## Both sides' gap-fill polygons for one chain joint -- see `EdgeJointGeometry`'s own class doc
+## comment for why BOTH the convex and concave side need this (not just convex) and why it's
+## unrelated to the abandoned gradient-blend feature. Paint is a single flat color blending each
+## edge's own resolved stroke color -- a deliberately simpler treatment than a real per-point
+## gradient across this small patch (see `.claude/docs/GRADIENTS.md`'s "Edge stroke gradients"
+## concave-overlap history: four real attempts at a genuinely smooth blend here were each reverted
+## after failing on a real asset; this only needs to close the silhouette gap, not solve that
+## abandoned problem).
 static func _append_bridge(doc: AssetDocument, joint: Dictionary, offset: Vector2, texels_per_cell: float,
 		polygons: Array[PackedVector2Array], colors: Array[Color], paint: Array[Callable], pattern_recipe_ids: Array[int]) -> void:
 	var e1 := doc.edges.get_edge(int(joint["e1"]))
 	var e2 := doc.edges.get_edge(int(joint["e2"]))
 	if e1 == null or e2 == null:
 		return
-	var poly_scaled := EdgeJointGeometry.join_bridge_polygon(doc, e1, e2, int(joint["vid"]), texels_per_cell)
+	var vid := int(joint["vid"])
+	var blended := e1.stroke.lerp(e2.stroke, 0.5)
+	_append_bridge_side(EdgeJointGeometry.join_bridge_polygon(doc, e1, e2, vid, texels_per_cell),
+		offset, texels_per_cell, blended, polygons, colors, paint, pattern_recipe_ids)
+	_append_bridge_side(EdgeJointGeometry.concave_join_bridge_polygon(doc, e1, e2, vid, texels_per_cell),
+		offset, texels_per_cell, blended, polygons, colors, paint, pattern_recipe_ids)
+
+
+static func _append_bridge_side(poly_scaled: PackedVector2Array, offset: Vector2, texels_per_cell: float, blended: Color,
+		polygons: Array[PackedVector2Array], colors: Array[Color], paint: Array[Callable], pattern_recipe_ids: Array[int]) -> void:
 	if poly_scaled.size() < 3:
 		return
 	var poly := PackedVector2Array()
 	for p in poly_scaled:
 		poly.append(p / texels_per_cell + offset)
 	polygons.append(poly)
-	colors.append(e1.stroke.lerp(e2.stroke, 0.5))
+	colors.append(blended)
 	paint.append(Callable())
 	pattern_recipe_ids.append(-1)

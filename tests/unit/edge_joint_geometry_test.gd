@@ -102,3 +102,51 @@ func test_join_bridge_polygon_apex_scales_with_texels_per_cell() -> void:
 	var poly := EdgeJointGeometry.join_bridge_polygon(doc, doc.edges.get_edge(d["e1"]), doc.edges.get_edge(d["e2"]), d["v2"], 10.0)
 	assert_true(poly.size() >= 3)
 	assert_eq(poly[0], Vector2(0, 0) * 10.0)
+
+
+func test_concave_join_bridge_polygon_empty_for_straight_through_joint() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(-4, 0))
+	var v2 := doc.vertices.add(Vector2i(0, 0))
+	var v3 := doc.vertices.add(Vector2i(4, 0))  # collinear -- no real bend
+	var e1 := doc.edges.add(v1, v2, layer, Color.BLACK, 1)
+	var e2 := doc.edges.add(v2, v3, layer, Color.BLACK, 1)
+	var poly := EdgeJointGeometry.concave_join_bridge_polygon(doc, doc.edges.get_edge(e1), doc.edges.get_edge(e2), v2, 1.0)
+	assert_true(poly.is_empty())
+
+
+## Same eligibility gate as the convex side (shared `_joint_side_polygon` helper) -- a dashed partner
+## gets neither.
+func test_concave_join_bridge_polygon_empty_when_ineligible() -> void:
+	var d := _bent_doc()
+	var doc: AssetDocument = d["doc"]
+	doc.edges.get_edge(d["e2"]).dash_length = 1.0
+	doc.edges.get_edge(d["e2"]).dash_gap = 0.5
+	var poly := EdgeJointGeometry.concave_join_bridge_polygon(doc, doc.edges.get_edge(d["e1"]), doc.edges.get_edge(d["e2"]), d["v2"], 1.0)
+	assert_true(poly.is_empty())
+
+
+## The concave fan sits on the OPPOSITE side from the convex one -- same apex (the shared vertex),
+## but its own first boundary point is the exact negation of the convex fan's (mirrored through the
+## apex), since `_joint_side_polygon` only ever flips the sign of the offset between the two calls.
+func test_concave_join_bridge_polygon_is_the_mirror_of_the_convex_one() -> void:
+	var d := _bent_doc()
+	var doc: AssetDocument = d["doc"]
+	var e1 := doc.edges.get_edge(d["e1"])
+	var e2 := doc.edges.get_edge(d["e2"])
+	var convex := EdgeJointGeometry.join_bridge_polygon(doc, e1, e2, d["v2"], 1.0)
+	var concave := EdgeJointGeometry.concave_join_bridge_polygon(doc, e1, e2, d["v2"], 1.0)
+	assert_true(convex.size() >= 3)
+	assert_eq(concave.size(), convex.size())
+	assert_eq(concave[0], convex[0])  # same apex
+	for i in range(1, convex.size()):
+		assert_lt((concave[i] - convex[0]).distance_to(-(convex[i] - convex[0])), 0.0001)
+
+
+func test_concave_join_bridge_polygon_apex_scales_with_texels_per_cell() -> void:
+	var d := _bent_doc()
+	var doc: AssetDocument = d["doc"]
+	var poly := EdgeJointGeometry.concave_join_bridge_polygon(doc, doc.edges.get_edge(d["e1"]), doc.edges.get_edge(d["e2"]), d["v2"], 10.0)
+	assert_true(poly.size() >= 3)
+	assert_eq(poly[0], Vector2(0, 0) * 10.0)

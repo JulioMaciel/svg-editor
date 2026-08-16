@@ -12,9 +12,18 @@ extends RefCounted
 ## stay in `CanvasView` unchanged since they're genuinely rendering-only); the bake needs a plain
 ## fillable polygon instead, reusing the same underlying `StrokeRibbon.join_bridge` arc math.
 ##
-## Deliberately does NOT attempt the concave-side smooth blend a reverted 2026-08-15 canvas feature
-## tried and abandoned four times (see DEVLOG) — `join_bridge_polygon` only ever fills the CONVEX
-## (gap) side, matching the currently-shipped, accepted canvas state exactly.
+## `join_bridge_polygon` (convex side) and `concave_join_bridge_polygon` (2026-08-16 follow-up, same
+## flat-blend technique on the OTHER side) are DIFFERENT from, and do NOT reattempt, the abandoned
+## 2026-08-15 canvas feature (see DEVLOG, reverted four times) — that tried a genuinely hard problem
+## (a smooth GRADIENT blend across a concave overlap region, live on a GPU mesh). Both functions here
+## stay exactly what the original convex-only bridge always was: a small, flat-blended-color patch
+## closing a silhouette hole, using `StrokeRibbon.join_bridge`'s already-general bend-fan math (the
+## SAME function every ordinary curve's own interior bend already calls for BOTH its rails, tested and
+## correct for either sign — nothing new or gradient-related here). Needed because two INDEPENDENT
+## standalone edges meeting at a shared vertex, each forced to a flat BUTT cap exactly at that vertex
+## (`StrokeBoundarySampler`'s `flush_start`/`flush_end`), only reliably self-overlap on their concave
+## side for a gentle/obtuse bend — a sharp/acute one (e.g. a zigzag's tight corner) can leave a real,
+## visible gap on EITHER side, not just the convex one. See DEVLOG 2026-08-16.
 
 
 ## `e`'s own resolved stroke has any real, visible outline at all — no width, or a fully transparent
@@ -127,6 +136,17 @@ static func chain_joints(doc: AssetDocument, edge_ids: Array[int]) -> Array[Dict
 ## down to grid-cell space, same as any other stroke polygon. Empty if the joint isn't eligible or
 ## isn't a real bend (straight-through / exact reversal).
 static func join_bridge_polygon(doc: AssetDocument, e1: EdgeData, e2: EdgeData, vid: int, texels_per_cell: float) -> PackedVector2Array:
+	return _joint_side_polygon(doc, e1, e2, vid, texels_per_cell, true)
+
+
+## The CONCAVE-side counterpart to `join_bridge_polygon` — same eligibility/geometry, opposite side.
+## See this file's own class doc comment for why both sides are needed and why this is unrelated to
+## the abandoned gradient-blend feature.
+static func concave_join_bridge_polygon(doc: AssetDocument, e1: EdgeData, e2: EdgeData, vid: int, texels_per_cell: float) -> PackedVector2Array:
+	return _joint_side_polygon(doc, e1, e2, vid, texels_per_cell, false)
+
+
+static func _joint_side_polygon(doc: AssetDocument, e1: EdgeData, e2: EdgeData, vid: int, texels_per_cell: float, convex: bool) -> PackedVector2Array:
 	if not joint_bridge_eligible(e1, e2):
 		return PackedVector2Array()
 	var dir1 := standalone_tangent_away_from_vertex(doc, e1, vid)
@@ -144,7 +164,9 @@ static func join_bridge_polygon(doc: AssetDocument, e1: EdgeData, e2: EdgeData, 
 	var half1 := maxf(1.0, e1.width * texels_per_cell) * 0.5
 	var half2 := maxf(1.0, e2.width * texels_per_cell) * 0.5
 	var half_avg := (half1 + half2) * 0.5
-	var sign := -1.0 if turn > 0.0 else 1.0  # convex side: "right" (-half) when turn>0, else "left"
+	# convex side: "right" (-half) when turn>0, else "left" -- concave is the exact opposite sign.
+	var convex_sign := -1.0 if turn > 0.0 else 1.0
+	var sign := convex_sign if convex else -convex_sign
 	var from_pt := v + normal_prev * (half1 * sign)
 	var to_pt := v + normal_next * (half2 * sign)
 	var mid := StrokeRibbon.join_bridge(v, normal_prev, normal_next, half_avg * sign, e1.join)

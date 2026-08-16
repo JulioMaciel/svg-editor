@@ -5,6 +5,49 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-16 (6) — Joint bridge fill extended to the concave side, closing baked-atlas silhouette
+## gaps at standalone-chain bends
+
+Follow-up to (5) below, same day: after the SDF-resolution fix, the user pointed to a still-visible
+defect — zoomed crops of the real exported atlas (matched pixel-for-pixel against the app canvas via
+colored circles marking the differing spots) showed a small dark notch cut into `human_s`'s
+white/yellow mouth curves at every joint between their outer arc and inner dip, and a fully visible
+BREAK in a sharp diagonal test line at its own bend.
+
+Root cause: `EdgeJointGeometry.join_bridge_polygon` only ever fills the CONVEX side of a joint
+between two independent standalone edges (each forced to a flat BUTT cap exactly at their shared
+vertex, `StrokeBoundarySampler`'s `flush_start`/`flush_end`) — deliberate, matching the currently-
+shipped canvas behavior (`CanvasView._build_joint_bridge_batch` has the identical one-side-only
+`if turn > 0.0 ... else ...` structure). For a gentle/obtuse bend the two edges' own rectangles
+naturally self-overlap on the concave side (no bridge needed there) — but for a sharp/acute one (a
+tight zigzag corner, or apparently some curved-edge joints too) that natural overlap doesn't reach,
+leaving a real, visible gap on the concave side as well, invisible on the live canvas at normal
+zoom/GPU-AA but clearly visible in the baked SDF once zoomed in.
+
+**Explicitly checked with the user before touching this** given the area's history (four reverted
+attempts at a DIFFERENT, harder problem — a live GRADIENT blend across a concave overlap on the
+canvas mesh, 2026-08-15). This fix is deliberately NOT that: `EdgeJointGeometry.concave_join_bridge_
+polygon` reuses the exact same flat-blended-color patch technique the convex side already used
+(`_joint_side_polygon`, a shared helper — `join_bridge_polygon`/`concave_join_bridge_polygon` now
+just flip which side's sign they pass), built from `StrokeRibbon.join_bridge`'s already-general
+bend-fan math (the same function every ordinary curve's own interior bend already calls for BOTH its
+rails, proven correct for either side already). No gradient math anywhere near it.
+`StrokeBoundarySampler._append_bridge` now emits both polygons per joint. Canvas (`ui/canvas_view
+.gd`) was deliberately left untouched — the user's own canvas reference didn't show this gap, and
+this session has no reason to go anywhere near that file again.
+
+**Verification**: parse clean, full suite green (1451 tests — 4 new in `edge_joint_geometry_test.gd`
+covering the concave function's eligibility gating, mirror-of-convex geometry, and scaling; the
+existing convex gap-regression test's polygon count updated 3→4). Real bake: re-baked `human_s`
+fresh and re-cropped the exact same mouth-cluster region as the bug report — the diagonal test
+line's visible break is now fully closed; the curve-to-curve joints show a real, measurable
+improvement (visibly thinner) but a faint residual notch remains on those specifically, likely
+curve-tangent-sampling precision at a bezier endpoint (or simply the same sub-texel resolution
+margin already flagged for this asset's thinnest features) rather than a missing-polygon issue —
+not chased further this pass. EXE rebuilt.
+
+---
+
 ## 2026-08-16 (5) — SDF (silhouette) render resolution decoupled from the packing/manifest
 ## resolution, fixing under-resolved thin strokes
 

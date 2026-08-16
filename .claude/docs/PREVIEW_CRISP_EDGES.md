@@ -311,9 +311,13 @@ every stroke into real fillable ribbon polygon(s) via the SAME `StrokeRibbon`/`D
 `SketchStroke` primitives `CanvasView._draw_ribbon_edge` already builds on-screen geometry from — one
 polygon per sketch-pass x parallel-line x dash-"on"-run, exactly mirroring what's already rendered
 live. A genuine bend between two independent standalone edges gets `EdgeJointGeometry
-.join_bridge_polygon` (the CONVEX-side gap fill only — deliberately does NOT attempt the abandoned
-concave-side smooth-blend feature reverted 4x the same week, see `../../DEVLOG.md` 2026-08-15
-(8)-(19) and 2026-08-16), so a bent BUTT-capped chain doesn't leave a silhouette hole. `AtlasExport
+.join_bridge_polygon`/`concave_join_bridge_polygon` (2026-08-16, extended same-day from an initial
+convex-only fill to BOTH sides — a sharp/acute bend can leave a real gap on the concave side too, not
+just the convex one; see DEVLOG 2026-08-16 (6)) — deliberately does NOT attempt the abandoned
+concave-side smooth-GRADIENT-blend feature reverted 4x the prior week (`../../DEVLOG.md` 2026-08-15
+(8)-(19)), a different, harder problem (live GPU-mesh color blending) than this flat-blended-patch
+silhouette fill — so a bent BUTT-capped chain doesn't leave a silhouette hole on either side.
+`AtlasExport
 Coordinator`/`tools/export_game_assets.gd` both now build `polygons`/`colors`/`paint` via
 `StrokeBoundarySampler.build(doc, -Vector2(bounds.position), texels_per_cell)` instead of
 `FaceBoundarySampler.polygons()/fill_colors()` directly — `FaceBoundarySampler`'s own public API is

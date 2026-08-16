@@ -66,7 +66,7 @@ func test_bent_standalone_chain_has_no_sdf_gap_at_the_convex_joint() -> void:
 		doc.edges.get_edge(eid).cap = StrokeRibbon.Cap.BUTT
 	var built := StrokeBoundarySampler.build(doc)
 	var polygons: Array[PackedVector2Array] = built["polygons"]
-	assert_size(polygons, 3)  # 2 edge ribbons + 1 bridge fill
+	assert_size(polygons, 4)  # 2 edge ribbons + 1 convex bridge + 1 concave bridge
 	assert_lt(PolygonSdf.union_signed_distance(Vector2(0.3, 0.3), polygons), 0.0)
 
 
