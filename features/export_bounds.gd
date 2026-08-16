@@ -3,9 +3,13 @@ extends RefCounted
 ## Pure AssetDocument -> export region math, grid-cell space. A tile_period > 0 doc exports the
 ## exact [0, tile_period]^2 region — today's fixed-canvas behavior, unchanged. A freeform doc
 ## (tile_period == 0, the infinite-canvas default) has its region computed from the real geometry:
-## every vertex, plus extra samples along each curved edge (to catch a bow past the straight vertex
-## hull), padded by half the widest stroke width in the doc (so a stroke doesn't get clipped right
-## at its own edge) plus a flat slack margin, rounded outward to whole cells.
+## every vertex EXCEPT one owned exclusively by edge(s) on a hidden layer/sub-layer (see
+## `_visible_edge_ids` — 2026-08-16, mirrors what `StrokeBoundarySampler`/`SvgExporter` actually draw;
+## a vertex with no owning edge at all always counts regardless, since it has no layer to check —
+## per-shape `hidden` is deliberately untouched either way, still contributes), plus extra samples
+## along each curved edge (to catch a bow past the straight vertex hull), padded by half the widest
+## stroke width among that same visible edge set (so a stroke doesn't get clipped right at its own
+## edge) plus a flat slack margin, rounded outward to whole cells.
 ##
 ## Shared by SvgExporter, AtlasExportCoordinator (+ its two duplicate call sites,
 ## tools/export_game_assets.gd) and StatusBar, so "what region does this doc export as" has exactly
@@ -22,16 +26,34 @@ const CURVE_SAMPLE_STEPS := 16
 static func compute(doc: AssetDocument) -> Rect2i:
 	if doc.tile_period > 0:
 		return Rect2i(0, 0, doc.tile_period, doc.tile_period)
+	var visible_edges := _visible_edge_ids(doc)
+	# A vertex owned by at least one edge, but ONLY edge(s) on a hidden layer, is excluded (the actual
+	# fix); a vertex with NO owning edge at all (a bare vertex, or one only referenced by a face loop
+	# that has no boundary EdgeData of its own -- both real, if unusual, constructions) has no layer to
+	# check in the first place, so it's never excluded -- it always counts. This is what a "hidden
+	# layer" even means here: a vertex that isn't owned by anything can't be ON a hidden layer.
+	var has_any_edge: Dictionary[int, bool] = {}
+	var has_visible_edge: Dictionary[int, bool] = {}
+	for eid in doc.edges.ids():
+		var e := doc.edges.get_edge(eid)
+		has_any_edge[e.a] = true
+		has_any_edge[e.b] = true
+		if visible_edges.has(eid):
+			has_visible_edge[e.a] = true
+			has_visible_edge[e.b] = true
+
 	var has_point := false
 	var bounds := Rect2()
 	for vid in doc.vertices.ids():
+		if has_any_edge.has(vid) and not has_visible_edge.has(vid):
+			continue
 		var p := Vector2(doc.vertices.get_pos(vid))
 		if has_point:
 			bounds = bounds.expand(p)
 		else:
 			bounds = Rect2(p, Vector2.ZERO)
 			has_point = true
-	for eid in doc.edges.ids():
+	for eid in visible_edges:
 		var e := doc.edges.get_edge(eid)
 		if not e.is_curved():
 			continue
@@ -41,10 +63,30 @@ static func compute(doc: AssetDocument) -> Rect2i:
 			bounds = bounds.expand(p)
 	if not has_point:
 		return Rect2i(0, 0, EMPTY_FALLBACK_CELLS, EMPTY_FALLBACK_CELLS)
-	bounds = bounds.grow(_padding_cells(doc))
+	bounds = bounds.grow(_padding_cells(doc, visible_edges))
 	var pos := Vector2i(floori(bounds.position.x), floori(bounds.position.y))
 	var far := Vector2i(ceili(bounds.position.x + bounds.size.x), ceili(bounds.position.y + bounds.size.y))
 	return Rect2i(pos, Vector2i(maxi(1, far.x - pos.x), maxi(1, far.y - pos.y)))
+
+
+## Every edge id reachable from a currently-effectively-visible layer (`LayerStore.is_visible`,
+## cascades through sub-layers via `parent_id`) — mirrors StrokeBoundarySampler.build's own walk
+## exactly (via TopologyOps.layer_shapes, not a raw per-edge `.layer` read), so this answers the
+## identical question "does this edge actually get drawn into the baked atlas / exported SVG" that
+## the bake/SvgExporter code paths already answer, keeping the export REGION consistent with what
+## export actually draws. Deliberately does NOT also filter per-shape `FaceData.hidden`/`EdgeData
+## .hidden` -- those deliberately still bake (see CLAUDE.md "Per-shape hide"), so they must still
+## contribute to the export region too; only a hidden LAYER excludes its content from bounds, same
+## scope as what's excluded from the bake itself.
+static func _visible_edge_ids(doc: AssetDocument) -> Dictionary[int, bool]:
+	var out: Dictionary[int, bool] = {}
+	for layer_id in doc.layers.order():
+		if not doc.layers.is_visible(layer_id):
+			continue
+		for shape in TopologyOps.layer_shapes(doc, layer_id):
+			for eid in (shape["edge_ids"] as Array[int]):
+				out[eid] = true
+	return out
 
 
 ## Shifts `polygons` (e.g. FaceBoundarySampler.polygons(doc)) by `offset` — lets PolygonSdf.bake/
@@ -61,8 +103,8 @@ static func translate(polygons: Array[PackedVector2Array], offset: Vector2) -> A
 	return out
 
 
-static func _padding_cells(doc: AssetDocument) -> float:
+static func _padding_cells(doc: AssetDocument, visible_edge_ids: Dictionary[int, bool]) -> float:
 	var max_width := 0.0
-	for eid in doc.edges.ids():
+	for eid in visible_edge_ids:
 		max_width = maxf(max_width, doc.edges.get_edge(eid).width)
 	return max_width * 0.5 + SLACK_CELLS

@@ -19,12 +19,16 @@ func test_empty_freeform_doc_falls_back_to_minimal_region() -> void:
 	assert_eq(bounds, Rect2i(0, 0, ExportBounds.EMPTY_FALLBACK_CELLS, ExportBounds.EMPTY_FALLBACK_CELLS))
 
 
-## No edges -> zero stroke-width padding, just the flat SLACK_CELLS(1) margin on a degenerate
-## (0-height) straight hull.
+## Zero-width edge -> zero stroke-width padding, just the flat SLACK_CELLS(1) margin on a degenerate
+## (0-height) straight hull. Vertices are connected by a real edge -- bounds are now derived from
+## edges reachable via a visible layer (see _visible_edge_ids), not raw vertex ids directly, so a
+## meaningful fixture needs an edge, same as every other real document (TopologyOps' delete-cascade
+## never leaves an orphan vertex in practice).
 func test_bbox_position_reflects_content_left_of_origin() -> void:
 	var doc := AssetDocument.new()
-	doc.vertices.add(Vector2i(-5, -3))
-	doc.vertices.add(Vector2i(-1, -3))
+	var v1 := doc.vertices.add(Vector2i(-5, -3))
+	var v2 := doc.vertices.add(Vector2i(-1, -3))
+	doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 0.0)
 	var bounds := ExportBounds.compute(doc)
 	assert_eq(bounds, Rect2i(-6, -4, 6, 2))
 
@@ -63,6 +67,73 @@ func test_padding_scales_with_widest_edge_width() -> void:
 	doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 2.0)
 	var bounds := ExportBounds.compute(doc)
 	assert_eq(bounds, Rect2i(-2, -2, 14, 4))
+
+
+func test_hidden_layer_geometry_excluded_from_bounds() -> void:
+	var doc := AssetDocument.new()
+	var visible_layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(2, 0))
+	doc.edges.add(v1, v2, visible_layer, Color.BLACK, 0.0)
+
+	var hidden_layer := doc.layers.add()
+	doc.layers.set_visible(hidden_layer, false)
+	var v3 := doc.vertices.add(Vector2i(100, 100))
+	var v4 := doc.vertices.add(Vector2i(200, 200))
+	doc.edges.add(v3, v4, hidden_layer, Color.BLACK, 0.0)
+
+	var bounds := ExportBounds.compute(doc)
+	assert_eq(bounds, Rect2i(-1, -1, 4, 2))
+
+
+## A sub-layer's own `visible` flag stays true -- it's hidden purely by its PARENT being hidden
+## (LayerStore.is_visible's cascading walk through parent_id). Confirms the fix reads through that
+## same cascade, not just a direct per-layer flag.
+func test_hidden_sublayer_geometry_excluded_from_bounds() -> void:
+	var doc := AssetDocument.new()
+	var visible_layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(2, 0))
+	doc.edges.add(v1, v2, visible_layer, Color.BLACK, 0.0)
+
+	var parent_layer := doc.layers.add()
+	var sub_layer := doc.layers.add_sub_layer(parent_layer)
+	doc.layers.set_visible(parent_layer, false)
+	var v3 := doc.vertices.add(Vector2i(100, 100))
+	var v4 := doc.vertices.add(Vector2i(200, 200))
+	doc.edges.add(v3, v4, sub_layer, Color.BLACK, 0.0)
+
+	var bounds := ExportBounds.compute(doc)
+	assert_eq(bounds, Rect2i(-1, -1, 4, 2))
+
+
+func test_hidden_layer_wide_stroke_does_not_inflate_padding() -> void:
+	var doc := AssetDocument.new()
+	var visible_layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(2, 0))
+	doc.edges.add(v1, v2, visible_layer, Color.BLACK, 0.0)
+
+	var hidden_layer := doc.layers.add()
+	doc.layers.set_visible(hidden_layer, false)
+	var v3 := doc.vertices.add(Vector2i(0, 0))
+	var v4 := doc.vertices.add(Vector2i(2, 0))
+	doc.edges.add(v3, v4, hidden_layer, Color.BLACK, 100.0)  # very wide, but hidden -- must not count
+
+	var bounds := ExportBounds.compute(doc)
+	assert_eq(bounds, Rect2i(-1, -1, 4, 2))
+
+
+## Regression guard: per-shape FaceData.hidden is a DELIBERATE, separate standing decision (hidden
+## shapes still bake/export) -- only hidden LAYERS are excluded from bounds. A future pass must not
+## accidentally conflate the two.
+func test_per_shape_hidden_face_still_included_in_bounds() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(50, 50), 2, layer, Color.RED, Color.BLACK, 0.0)
+	TopologyOps.set_shape_hidden(doc, SelectionModel.Kind.FACE, fid, true)
+	var bounds := ExportBounds.compute(doc)
+	assert_eq(bounds, Rect2i(47, 47, 6, 6))
 
 
 func test_translate_shifts_every_polygon_point() -> void:

@@ -15,30 +15,43 @@ extends RefCounted
 ## written page PNG is cropped to its actual occupied content (AtlasWriter.trim_pages), so a UV
 ## lookup must normalize by that page's own `page_dims[page]` w/h, not the nominal `page_size` (see
 ## .claude/docs/PREVIEW_CRISP_EDGES.md "Atlas lookup").
+##
+## v5: each asset gains a `content_hash` (int, `AssetStore.content_hash`'s own `hash(JSON.stringify
+## (...))` fingerprint of its stored entry) and the manifest gains a top-level `exported_at`
+## timestamp — this manifest is now also the sole persisted bookkeeping for AtlasExportCoordinator
+## .run_export's whole-asset caching (an unchanged-since-last-export asset skips baking entirely and
+## has its pixels cropped straight from the previously-written pages instead), read back via the new
+## `parse`/`read`. A pre-v5 manifest has no `content_hash` key on any asset — `parse` defaults that to
+## `-1` (the same "no hash recorded" sentinel TextureBaker/GradientBaker's own caches already use),
+## so every asset just naturally misses cache once right after the format upgrade, no migration code
+## needed.
 
 class Entry extends RefCounted:
 	var asset_name: String
 	var source_path: String
 	var page: int
 	var rect: Rect2i
+	var content_hash: int
 
-	func _init(p_asset_name: String, p_source_path: String, p_page: int, p_rect: Rect2i) -> void:
+	func _init(p_asset_name: String, p_source_path: String, p_page: int, p_rect: Rect2i, p_content_hash: int) -> void:
 		asset_name = p_asset_name
 		source_path = p_source_path
 		page = p_page
 		rect = p_rect
+		content_hash = p_content_hash
 
 
 ## Builds the manifest Dictionary (no disk IO) — kept separate from `write` so the shape itself
 ## is directly assertable in tests without a round-trip through disk/JSON.
 static func build(entries: Array[Entry], sdf_page_files: PackedStringArray, color_page_files: PackedStringArray,
-		page_size: int, page_dims: Array[Vector2i], shader_filename: String, spread_cells: float) -> Dictionary:
+		page_size: int, page_dims: Array[Vector2i], shader_filename: String, spread_cells: float, exported_at: String) -> Dictionary:
 	var assets: Dictionary = {}
 	for e in entries:
 		assets[e.asset_name] = {
 			"source_path": e.source_path,
 			"page": e.page,
 			"rect": {"x": e.rect.position.x, "y": e.rect.position.y, "w": e.rect.size.x, "h": e.rect.size.y},
+			"content_hash": e.content_hash,
 		}
 	var sdf_pages: Array = []
 	for p in sdf_page_files:
@@ -50,11 +63,12 @@ static func build(entries: Array[Entry], sdf_page_files: PackedStringArray, colo
 	for d in page_dims:
 		dims.append({"w": d.x, "h": d.y})
 	return {
-		"version": 4,
+		"version": 5,
 		"page_size": page_size,
 		"page_dims": dims,
 		"shader": shader_filename,
 		"spread_cells": spread_cells,
+		"exported_at": exported_at,
 		"sdf_pages": sdf_pages,
 		"color_pages": color_pages,
 		"assets": assets,
@@ -62,10 +76,76 @@ static func build(entries: Array[Entry], sdf_page_files: PackedStringArray, colo
 
 
 static func write(entries: Array[Entry], sdf_page_files: PackedStringArray, color_page_files: PackedStringArray,
-		page_size: int, page_dims: Array[Vector2i], shader_filename: String, spread_cells: float, path: String) -> Error:
+		page_size: int, page_dims: Array[Vector2i], shader_filename: String, spread_cells: float, exported_at: String, path: String) -> Error:
 	var f := FileAccess.open(path, FileAccess.WRITE)
 	if f == null:
 		return FileAccess.get_open_error()
-	f.store_string(JSON.stringify(build(entries, sdf_page_files, color_page_files, page_size, page_dims, shader_filename, spread_cells), "\t"))
+	f.store_string(JSON.stringify(build(entries, sdf_page_files, color_page_files, page_size, page_dims, shader_filename, spread_cells, exported_at), "\t"))
 	f.close()
 	return OK
+
+
+## Pure reverse of `build` — reconstructs the typed shape a manifest JSON Dictionary describes.
+## Never throws on a malformed/older-version/unrelated dict; `"ok"` is true iff `json_dict` at least
+## looks like a real manifest (`has("assets")`, a Dictionary) — every other field falls back to an
+## empty/zeroed default when `"ok"` is false, so a caller can always safely read the returned shape
+## without an extra branch. A pre-v5 asset entry (no `"content_hash"` key) reconstructs with
+## `content_hash == -1` — see this file's own v5 doc-comment paragraph for why that's deliberate.
+static func parse(json_dict: Dictionary) -> Dictionary:
+	var empty := {
+		"ok": false, "version": 0, "page_size": 0, "page_dims": [] as Array[Vector2i],
+		"shader": "", "spread_cells": 0.0, "exported_at": "",
+		"sdf_pages": PackedStringArray(), "color_pages": PackedStringArray(),
+		"entries": {} as Dictionary[String, Entry],
+	}
+	if not json_dict.has("assets") or typeof(json_dict["assets"]) != TYPE_DICTIONARY:
+		return empty
+
+	var page_dims: Array[Vector2i] = []
+	for d in (json_dict.get("page_dims", []) as Array):
+		var dd := d as Dictionary
+		page_dims.append(Vector2i(int(dd.get("w", 0)), int(dd.get("h", 0))))
+
+	var sdf_pages := PackedStringArray()
+	for p in (json_dict.get("sdf_pages", []) as Array):
+		sdf_pages.append(String(p))
+	var color_pages := PackedStringArray()
+	for p in (json_dict.get("color_pages", []) as Array):
+		color_pages.append(String(p))
+
+	var entries: Dictionary[String, Entry] = {}
+	for name in (json_dict["assets"] as Dictionary):
+		var a := (json_dict["assets"] as Dictionary)[name] as Dictionary
+		var r := a.get("rect", {}) as Dictionary
+		var rect := Rect2i(int(r.get("x", 0)), int(r.get("y", 0)), int(r.get("w", 0)), int(r.get("h", 0)))
+		entries[name as String] = Entry.new(name as String, String(a.get("source_path", "")),
+			int(a.get("page", 0)), rect, int(a.get("content_hash", -1)))
+
+	return {
+		"ok": true,
+		"version": int(json_dict.get("version", 0)),
+		"page_size": int(json_dict.get("page_size", 0)),
+		"page_dims": page_dims,
+		"shader": String(json_dict.get("shader", "")),
+		"spread_cells": float(json_dict.get("spread_cells", 0.0)),
+		"exported_at": String(json_dict.get("exported_at", "")),
+		"sdf_pages": sdf_pages,
+		"color_pages": color_pages,
+		"entries": entries,
+	}
+
+
+## Thin disk-IO counterpart to `write` — `parse`'s shape, `"ok": false` (never a thrown error) for a
+## missing/unreadable/unparseable file, exactly the graceful-degrade a first-ever export (no prior
+## manifest yet) or a manually-cleared target dir needs.
+static func read(path: String) -> Dictionary:
+	if not FileAccess.file_exists(path):
+		return parse({})
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		return parse({})
+	var parsed: Variant = JSON.parse_string(f.get_as_text())
+	f.close()
+	if typeof(parsed) != TYPE_DICTIONARY:
+		return parse({})
+	return parse(parsed)

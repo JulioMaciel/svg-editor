@@ -46,7 +46,7 @@ func _initialize() -> void:
 		sdf_images[doc.name] = sdf_img
 		color_images[doc.name] = color_img
 		items.append(AtlasPacker.Item.new(doc.name, bake_w, bake_h))
-		entries[doc.name] = AtlasManifest.Entry.new(doc.name, path, 0, Rect2i())
+		entries[doc.name] = AtlasManifest.Entry.new(doc.name, path, 0, Rect2i(), hash(JSON.stringify(doc.to_json())))
 		print("baked %s: %dx%d (tile_period=%d)" % [doc.name, bake_w, bake_h, doc.tile_period])
 
 	var packed := AtlasPacker.pack(items, page_size, padding)
@@ -83,7 +83,8 @@ func _initialize() -> void:
 
 	var manifest_path := target_dir.path_join("atlas_manifest.json")
 	AtlasManifest.write(final_entries, sdf_page_files, color_page_files, page_size, page_dims,
-		AtlasExportCoordinator.SHADER_FILENAME, GamePreviewRenderer.SDF_SPREAD_CELLS, manifest_path)
+		AtlasExportCoordinator.SHADER_FILENAME, GamePreviewRenderer.SDF_SPREAD_CELLS,
+		Time.get_datetime_string_from_system(), manifest_path)
 
 	print("exported %d asset(s) across %d page(s) -> %s" % [final_entries.size(), page_count, target_dir])
 	quit()

@@ -124,6 +124,7 @@ var _tex_ws: TextureWorkspace  # owns the texture library/baker/graph-editing + 
 var _outline_ctl: OutlineStylesController  # owns the outline-style library/editing + the Outline dock
 var _line_ctl: LineToolController  # owns the middle-click segment / shift+click whole-line raw-stroke editors
 var _atlas_export: AtlasExportCoordinator  # owns the Atlas Export batch pipeline, run autonomously
+var _export_progress_dialog: AtlasExportProgressDialog  # opened around every _run_export() call
 var _color_popup: ColorEditPopup
 var _tile_grid_popup: TileGridScalePopup
 var _mirror_shape_popup: DirectionPickerPopup  # opened by the toolbar's single Mirror Shape trigger button
@@ -317,6 +318,13 @@ func _build_ui() -> void:
 	_status = StatusBar.new()
 	root.add_child(_status)
 	_status.export_requested.connect(_on_export_requested)
+
+	_export_progress_dialog = AtlasExportProgressDialog.new()
+	add_child(_export_progress_dialog)
+	_atlas_export.export_progress.connect(_status.set_export_progress)
+	_atlas_export.export_progress.connect(_export_progress_dialog.set_overall_progress)
+	_atlas_export.export_phase_progress.connect(_export_progress_dialog.set_phase_progress)
+	_atlas_export.export_item_logged.connect(_export_progress_dialog.log_line)
 
 	_build_dialogs()
 
@@ -1013,13 +1021,19 @@ func _write_current() -> bool:
 
 
 ## _export_saver's flush action — re-bakes + writes the atlas export for every asset in the store,
-## and reflects success/failure on the status bar. Manual-only: this runs exclusively when the user
-## forces a flush (status bar click / Ctrl+E), never on a timer. A coroutine (run_export awaits GPU
-## frames whenever the batch has a hand-painted-texture face to bake — see AtlasExportCoordinator) —
-## Autosaver.flush() awaits its flush_action either way, so this stays correct either way.
+## and reflects success/failure on the status bar + the AtlasExportProgressDialog popup. Manual-only:
+## this runs exclusively when the user forces a flush (status bar click / Ctrl+E), never on a timer.
+## A coroutine — run_export yields to the main loop between assets and parallelizes its own CPU bake
+## across worker threads (see AtlasExportCoordinator), reporting live progress via `export_progress`/
+## `export_phase_progress`/`export_item_logged` (wired to both StatusBar and the dialog in _build_ui)
+## instead of running as one uninterrupted blocking call — Autosaver.flush() awaits its flush_action
+## either way, so this stays correct either way.
 func _run_export() -> bool:
+	_status.set_export_running(true)
+	_export_progress_dialog.open()
 	var ok: bool = await _atlas_export.run_export(_store)
 	_status.set_export_status(ok)
+	_export_progress_dialog.finish()
 	return ok
 
 

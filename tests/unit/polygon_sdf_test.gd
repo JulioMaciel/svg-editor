@@ -33,6 +33,47 @@ func test_union_signed_distance_of_empty_list_is_infinite() -> void:
 	assert_eq(PolygonSdf.union_signed_distance(Vector2(2, 2), []), INF)
 
 
+## bake()/bake_color() precompute bboxes and pass them to union_signed_distance/nearest_polygon_index
+## as a perf-only pruning hint (see PolygonSdf._bbox_distance_lower_bound's exactness proof) --
+## these tests pass bboxes explicitly and assert IDENTICAL results to the no-bboxes case, covering
+## exactly the scenario that pruning could break if the proof were wrong: two overlapping polygons
+## where the pruned one would otherwise still need full evaluation.
+func test_union_signed_distance_with_bboxes_matches_without_for_far_polygon() -> void:
+	var far_square := PackedVector2Array([Vector2(100, 100), Vector2(104, 100), Vector2(104, 104), Vector2(100, 104)])
+	var polys: Array[PackedVector2Array] = [SQUARE, far_square]
+	var bboxes: Array[Rect2] = [Rect2(0, 0, 4, 4), Rect2(100, 100, 4, 4)]
+	assert_eq(PolygonSdf.union_signed_distance(Vector2(2, 2), polys, bboxes), -2.0)
+
+
+func test_union_signed_distance_with_bboxes_still_evaluates_both_when_p_inside_both_bboxes() -> void:
+	# A point inside BOTH polygons -- both bboxes give a lower bound of 0 (no useful pruning bound),
+	# so pruning must never skip either; min() must still see both real values. Inner is a strict
+	# subset of outer, so the union's true boundary is outer's alone -- outer's own (more negative,
+	# since p is farther from IT and inner contributes nothing new) distance correctly wins.
+	var outer := PackedVector2Array([Vector2(0, 0), Vector2(10, 0), Vector2(10, 10), Vector2(0, 10)])
+	var inner := PackedVector2Array([Vector2(3, 3), Vector2(7, 3), Vector2(7, 7), Vector2(3, 7)])
+	var polys: Array[PackedVector2Array] = [outer, inner]
+	var bboxes: Array[Rect2] = [Rect2(0, 0, 10, 10), Rect2(3, 3, 4, 4)]
+	assert_eq(PolygonSdf.union_signed_distance(Vector2(5, 5), polys, bboxes), -5.0)
+
+
+func test_nearest_polygon_index_with_bboxes_matches_without() -> void:
+	var far_square := PackedVector2Array([Vector2(100, 100), Vector2(104, 100), Vector2(104, 104), Vector2(100, 104)])
+	var polys: Array[PackedVector2Array] = [SQUARE, far_square]
+	var bboxes: Array[Rect2] = [Rect2(0, 0, 4, 4), Rect2(100, 100, 4, 4)]
+	assert_eq(PolygonSdf.nearest_polygon_index(Vector2(2, -3), polys, bboxes), 0)
+	assert_eq(PolygonSdf.nearest_polygon_index(Vector2(102, 102), polys, bboxes), 1)
+
+
+func test_nearest_polygon_index_with_bboxes_topmost_containing_still_wins_on_overlap() -> void:
+	var trunk := PackedVector2Array([Vector2(0, 0), Vector2(4, 0), Vector2(4, 10), Vector2(0, 10)])
+	var canopy := PackedVector2Array([Vector2(-2, -2), Vector2(10, -2), Vector2(10, 0.5), Vector2(-2, 0.5)])
+	var polys: Array[PackedVector2Array] = [trunk, canopy]
+	var bboxes: Array[Rect2] = [Rect2(0, 0, 4, 10), Rect2(-2, -2, 12, 2.5)]
+	# Both bboxes contain (2, 0.25) -- pruning must not interfere with the topmost-wins rule.
+	assert_eq(PolygonSdf.nearest_polygon_index(Vector2(2, 0.25), polys, bboxes), 1)
+
+
 func test_bake_produces_requested_dimensions() -> void:
 	var img := PolygonSdf.bake([SQUARE], 8, 6, 1.0)
 	assert_eq(img.get_width(), 8)

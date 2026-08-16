@@ -35,8 +35,10 @@ alongside the document `Autosaver`) sets `_export_saver.dirty = true` directly a
 `StatusBar`'s "changes not exported yet" pill, but never starts the timer, so nothing runs
 automatically. The pill's `export_requested` signal and `FILE_EXPORT` (Ctrl+E, labeled "Export now")
 are the only two triggers — both call `_export_saver.flush()`, whose flush action `_run_export()`
-calls `AtlasExportCoordinator.run_export(store) -> bool` (no selection argument, always bakes every
-asset resident in the `AssetStore`) and reflects the result on `StatusBar.set_export_status(ok)`.
+calls `AtlasExportCoordinator.run_export(store) -> bool` (no selection argument, considers every
+asset resident in the `AssetStore` — but only actually re-bakes ones whose content changed since the
+last export, see "Standing decision"'s whole-asset cache paragraph below) and reflects the result on
+`StatusBar.set_export_status(ok)`.
 Quitting the app does NOT flush a pending export (unlike the document/texture/outline savers, which
 still do) — a stale atlas just waits for the next explicit export. Page size and target dir —
 previously only ever editable via the dialog's own footer fields — live in `SettingsDialog`
@@ -63,7 +65,25 @@ page lists, `sdf_pages`/`color_pages`, since every packed item now has both, at 
 always `page_size`; plus top-level `shader`/`spread_cells` fields — see `PREVIEW_CRISP_EDGES.md`).
 Two collision guards: an asset-name collision (two different source files resolving to the same
 name) auto-suffixes and logs rather than silently overwriting; an item whose reserved footprint
-cannot fit any page at all is skipped (never clipped/overflowed) and reported. `main/atlas_export_coordinator
+cannot fit any page at all is skipped (never clipped/overflowed) and reported.
+
+**Non-blocking, with a progress dialog, and the actual pixel bake runs in parallel (2026-08-16, dialog
+added same day as a follow-up).** `run_export` no longer runs as one uninterrupted synchronous call —
+see DEVLOG 2026-08-16 (both entries). A sequential prep phase (materialize + geometry sampling + any
+GPU pattern bake) `await get_tree().process_frame`s once per asset; the actual `PolygonSdf.bake`/
+`bake_color` pixel cost (pure CPU math, no Node/Viewport access once prep has resolved a job's
+inputs) is dispatched one `WorkerThreadPool.add_task` PER ASSET (not a single group task) so each
+asset's own completion can be detected and reported individually. Three signals span the run:
+`export_progress(done, total)` (whole-batch, wired to `StatusBar.set_export_progress` — `StatusBar
+.set_export_running(true/false)` swaps in a `ProgressBar` in place of the pill/passive-label pair),
+`export_phase_progress(phase, done, total)` (current phase only — "prep"/"bake"/"write", each
+resetting to 0), and `export_item_logged(message)` (one line per notable event, no timestamp — the
+listener stamps its own). `AtlasExportProgressDialog` (`ui/`, a `PopupPanel`, opened by
+`editor_shell._run_export()` right before the `run_export` await) is the primary consumer of all
+three: two `ProgressBar`s (overall % + current-phase %) and a 400×300 `TextEdit` log accumulating
+`log_line()`-stamped entries (elapsed seconds since the dialog's own `open()`) — this is what makes a
+slow run diagnosable: which specific asset's prep/bake line took long, and how big its bake
+dimensions were. `main/atlas_export_coordinator
 .gd` `AtlasExportCoordinator` is the batch pipeline coordinator (same downward-calls/upward-signals
 shape as `TextureWorkspace`/`OutlineStylesController`) — the **first feature to load multiple
 `AssetDocument`s at once** (`AssetStore.materialize` fresh per key, discarded after use), deliberately
@@ -75,28 +95,72 @@ change, unaffected by it. Also folds in re-exporting the Textures marker-shader 
 (`TextureExport.write`) on every run — the single "export everything the game needs" action, no
 separate trigger.
 
+**Whole-asset export cache (2026-08-16) — an asset whose content hasn't changed since the last export
+skips baking entirely.** `AssetStore.content_hash(key)` fingerprints a stored asset's raw JSON entry
+(`hash(JSON.stringify(...))`, no `materialize()` needed just to check "did this change" — the exact
+idiom `TextureBaker`/`GradientBaker` already use for their own bake caches). `run_export` reads the
+target dir's existing `atlas_manifest.json` (`AtlasManifest.read`, v5 — see "File map") at the very
+start of every run as the sole persisted record of the PREVIOUS export; a hash match attempts real
+pixel recovery via `AtlasWriter.load_cached_region` cropping the asset's own region straight out of
+the previously-written page PNGs (`Image.load` + `Image.get_region`; color region is `sdf_rect *
+COLOR_BAKE_MULTIPLIER`, no geometry recomputation at all) — success skips `materialize`/
+`StrokeBoundarySampler.build`/`PolygonSdf.bake`/`bake_color` outright for that asset, logged
+`"cached <name> ..."`. Deliberately **no separate cache file** — the manifest already ships into the
+stronghold assets folder, so it's the one shared "last export" record both this app and the game
+project can already see. Any failure (no prior manifest, hash changed, or the old page file
+missing/corrupt/rect-stale) gracefully falls back to a full fresh bake for just that one asset,
+tagged in the log (`[cache: new]`/`[cache: changed]`/`[cache: stale]`) — never a crash over one bad
+cached entry. Whole-asset only, deliberately not sub-asset/region delta baking (a changed asset still
+fully rebakes itself) — see DEVLOG 2026-08-16 "Atlas Export: whole-asset caching..." for the full
+design writeup and the two real structural bugs (an `items`/`jobs` index-alignment hazard, and a
+wrong `jobs.is_empty()` early-return that would have skipped packing/writing entirely on a fully
+cached re-export) this change surfaced and fixed along the way.
+
+**`ExportBounds` is now visibility-aware for hidden LAYERS/sub-layers (2026-08-16, same DEVLOG
+entry)** — `ExportBounds.compute`'s bbox and stroke-width padding scan both used to consider every
+vertex/edge in the whole document regardless of layer visibility, wastefully inflating the bake
+canvas with hidden-layer geometry that `StrokeBoundarySampler.build` already correctly excludes from
+what actually gets drawn. Fixed via a new `_visible_edge_ids` helper mirroring that same sampler's own
+walk. Per-shape `FaceData.hidden`/`EdgeData.hidden` remain deliberately unaffected — those still bake
+(a separate, documented standing decision, see `../../CLAUDE.md` "Per-shape hide") — only hidden
+LAYERS/sub-layers are excluded, matching what's already excluded from the bake itself.
+
 ## File map
 
 Data (`documents/`):
 - `AtlasPacker` — pure shelf/row bin packing (`Item`/`Placement`/`Result`), unchanged by the SDF
   switch.
-- `AtlasManifest` — v4 multi-asset `atlas_manifest.json` builder/writer (one entry per file, two
-  page lists + per-page `page_dims` + shader pointer, see `PREVIEW_CRISP_EDGES.md`).
+- `AtlasManifest` — v5 multi-asset `atlas_manifest.json` builder/writer (one entry per file, two
+  page lists + per-page `page_dims` + shader pointer, see `PREVIEW_CRISP_EDGES.md`; v5 added
+  per-asset `content_hash` + top-level `exported_at`, and the reverse-direction `parse`/`read`
+  — pure JSON-dict-to-typed-shape + a thin disk-IO wrapper — backing the whole-asset export cache).
 - `AtlasWriter` — composes baked per-file Images into padded/edge-extended atlas page Images, crops
   each page to its occupied content (`trim_pages`), writes them as PNGs; called twice per batch now
-  (SDF pass, color pass).
+  (SDF pass, color pass). `load_cached_region` (2026-08-16) crops a region straight out of an
+  already-written page PNG instead, for a cache-hit asset — never throws, `{"ok": false}` on any
+  failure.
 
 Feature (`features/`):
 - `AssetStore.all_keys`/`materialize` — enumerates every asset and builds a fresh `AssetDocument` per
   key to export (the store itself is core, see `../../CLAUDE.md` "Single-file asset store").
-- `PolygonSdf`/`FaceBoundarySampler`/`GamePreviewRenderer.sdf_bake_dims` — what actually gets baked
+  `content_hash(key)` (2026-08-16) fingerprints a stored asset's raw JSON entry directly, no
+  `materialize()` needed — backs the whole-asset export cache.
+- `StrokeBoundarySampler`/`PolygonSdf`/`GamePreviewRenderer.sdf_bake_dims` — what actually gets baked
   per file now; see `PREVIEW_CRISP_EDGES.md` in depth, not duplicated here.
+- `ExportBounds` — the bake canvas region; visibility-aware for hidden layers/sub-layers since
+  2026-08-16 (see "Standing decision" above), deliberately not for per-shape hidden state.
 
 Coordinator (`main/`):
 - `AtlasExportCoordinator` — owns the one export pipeline; the first coordinator to load multiple
   `AssetDocument`s at once, one per `AssetStore` key, never touching the shell's own active document.
   Held by `editor_shell.gd`, run off its debounced `_export_saver` (see "What it is" above) instead of
-  a dialog selection.
+  a dialog selection. Emits `export_progress`/`export_phase_progress`/`export_item_logged` (see
+  "Standing decision" above) — no selection dialog, but a progress dialog now (below).
+
+UI (`ui/`):
+- `AtlasExportProgressDialog` — the visible progress window opened by `editor_shell._run_export()`
+  around every `run_export` call (2026-08-16 follow-up); overall + current-phase `ProgressBar`s and a
+  400×300 timestamped log `TextEdit`. Pure view, no AssetStore/coordinator access of its own.
 
 ## Related precedent this feature borrows from
 

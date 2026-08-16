@@ -38,6 +38,20 @@ func serialize(key: String, doc: AssetDocument) -> void:
 	_entries[key] = doc.to_json()
 
 
+## Content fingerprint for `key`'s stored entry — `_entries[key]` IS the raw `AssetDocument.to_json()`
+## dict already, so this needs no `materialize()`/`AssetDocument` construction at all, just the same
+## `hash(JSON.stringify(...))` idiom TextureBaker._graph_hash/GradientBaker already use for their own
+## bake caches. `0` for an unknown key — a sentinel never hit by a real caller, since every caller
+## sources `key` from `all_keys()`. Plain 32-bit `hash()` (not a stronger hash) is a deliberate choice
+## matching that precedent exactly; collision odds at any realistic library size are negligible, but
+## unlike the in-memory-only precedents above, this one is meant to be PERSISTED (in atlas_manifest
+## .json, see AtlasExportCoordinator's whole-asset export cache) and compared across app runs.
+func content_hash(key: String) -> int:
+	if not _entries.has(key):
+		return 0
+	return hash(JSON.stringify(_entries[key]))
+
+
 func all_keys() -> Array[String]:
 	var out: Array[String] = []
 	for k in _entries:

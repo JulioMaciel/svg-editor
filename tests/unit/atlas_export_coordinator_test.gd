@@ -1,0 +1,354 @@
+extends "res://tests/framework/node_test_case.gd"
+## AtlasExportCoordinator.run_export: batches every asset into the target dir, emits
+## export_progress monotonically ending at (total, total), and returns true on success. Uses only
+## flat-fill shapes (no hand-painted-texture faces) so the GPU pattern-bake `await` path is never
+## exercised -- see texture_baker_test.gd for why that path can't run under the headless dummy
+## renderer. The actual parallel bake (WorkerThreadPool) is plain CPU work and headless-safe.
+
+const _TARGET_DIR := "user://svgedit_tmp_test/atlas_export"
+
+
+func before_test() -> void:
+	super.before_test()
+	Settings.set_string(SettingsKeys.SECTION_ATLAS, SettingsKeys.ATLAS_TARGET_DIR, _TARGET_DIR)
+	Settings.set_int(SettingsKeys.SECTION_ATLAS, SettingsKeys.ATLAS_PAGE_SIZE, 512)
+	_rmtree(_TARGET_DIR)
+
+
+func after_test() -> void:
+	_rmtree(_TARGET_DIR)
+	super.after_test()
+
+
+func _coordinator() -> AtlasExportCoordinator:
+	var c := AtlasExportCoordinator.new()
+	_mount(c)
+	c.setup(TextureLibrary.new())
+	return c
+
+
+func _flat_store(names: Array[String]) -> AssetStore:
+	var store := AssetStore.new()
+	for n in names:
+		var doc := AssetDocument.new()
+		doc.name = n
+		TopologyOps.add_default_shape(doc, Vector2i(2, 2), 2, doc.layers.order()[0], Color.RED, Color.BLACK, 1.0)
+		store.serialize(n, doc)
+	return store
+
+
+func _gradient_store(names: Array[String]) -> AssetStore:
+	var store := AssetStore.new()
+	for n in names:
+		var doc := AssetDocument.new()
+		doc.name = n
+		var fid := TopologyOps.add_default_shape(doc, Vector2i(2, 2), 2, doc.layers.order()[0], Color.RED, Color.BLACK, 1.0)
+		doc.faces.set_gradient(fid, FaceGradient.make_default(FaceGradient.Kind.LINEAR, [], Rect2(Vector2.ZERO, Vector2(4, 4))))
+		store.serialize(n, doc)
+	return store
+
+
+func test_run_export_writes_manifest_and_pages() -> void:
+	var c := _coordinator()
+	var ok: bool = await c.run_export(_flat_store(["chair", "goblin"]))
+	assert_true(ok)
+	assert_true(FileAccess.file_exists(_TARGET_DIR.path_join("atlas_manifest.json")))
+
+
+func test_empty_store_reports_zero_total_and_succeeds() -> void:
+	var c := _coordinator()
+	var seen: Array[Vector2i] = []
+	c.export_progress.connect(func(done: int, total: int) -> void: seen.append(Vector2i(done, total)))
+	var ok: bool = await c.run_export(AssetStore.new())
+	assert_true(ok)
+	assert_eq(seen, [Vector2i(0, 0)])
+
+
+func test_export_progress_climbs_monotonically_to_total() -> void:
+	var c := _coordinator()
+	var seen: Array[Vector2i] = []
+	c.export_progress.connect(func(done: int, total: int) -> void: seen.append(Vector2i(done, total)))
+	var ok: bool = await c.run_export(_flat_store(["chair", "goblin", "rock"]))
+	assert_true(ok)
+	assert_not_empty(seen)
+	var last: Vector2i = seen[seen.size() - 1]
+	assert_eq(last.x, last.y)  # final emit always lands on done == total
+	for i in range(1, seen.size()):
+		assert_true(seen[i].x >= seen[i - 1].x, "progress must never go backwards")
+		assert_eq(seen[i].y, last.y, "total must stay fixed across one run")
+
+
+func test_phase_progress_visits_prep_bake_write_in_order_each_reaching_its_own_total() -> void:
+	var c := _coordinator()
+	var phases: Array[String] = []
+	var last_by_phase: Dictionary[String, Vector2i] = {}
+	c.export_phase_progress.connect(func(phase: String, done: int, total: int) -> void:
+		if phases.is_empty() or phases[phases.size() - 1] != phase:
+			phases.append(phase)
+		last_by_phase[phase] = Vector2i(done, total))
+	var ok: bool = await c.run_export(_flat_store(["chair", "goblin"]))
+	assert_true(ok)
+	assert_eq(phases, ["prep", "bake", "write"])
+	var prep_final: Vector2i = last_by_phase["prep"]
+	assert_eq(prep_final, Vector2i(2, 2))
+	var bake_final: Vector2i = last_by_phase["bake"]
+	assert_eq(bake_final, Vector2i(2, 2))
+	var write_final: Vector2i = last_by_phase["write"]
+	assert_eq(write_final, Vector2i(1, 1))
+
+
+func test_item_logged_has_one_prep_and_one_bake_line_per_asset() -> void:
+	var c := _coordinator()
+	var lines: Array[String] = []
+	c.export_item_logged.connect(func(m: String) -> void: lines.append(m))
+	var ok: bool = await c.run_export(_flat_store(["chair", "goblin"]))
+	assert_true(ok)
+	var prepped := 0
+	var baked := 0
+	for l in lines:
+		if l.begins_with("prepped chair") or l.begins_with("prepped goblin"):
+			prepped += 1
+		if l.begins_with("baked chair") or l.begins_with("baked goblin"):
+			baked += 1
+	assert_eq(prepped, 2)
+	assert_eq(baked, 2)
+	assert_true(lines[lines.size() - 1].begins_with("export finished"))
+
+
+## A flat (non-gradient, non-pattern) asset takes the fast color-bake path (see _bake_job) --
+## the prep log line says so, since that's the whole point of exposing it (diagnosing which assets
+## are/aren't getting the speedup).
+func test_flat_asset_prep_log_flags_fast_path() -> void:
+	var c := _coordinator()
+	var lines: Array[String] = []
+	c.export_item_logged.connect(func(m: String) -> void: lines.append(m))
+	var ok: bool = await c.run_export(_flat_store(["chair"]))
+	assert_true(ok)
+	var prep_line := ""
+	for l in lines:
+		if l.begins_with("prepped chair"):
+			prep_line = l
+	assert_contains(prep_line, "[fast: flat, baked at sdf res]")
+
+
+func test_gradient_asset_prep_log_omits_fast_path_tag() -> void:
+	var c := _coordinator()
+	var lines: Array[String] = []
+	c.export_item_logged.connect(func(m: String) -> void: lines.append(m))
+	var ok: bool = await c.run_export(_gradient_store(["glow"]))
+	assert_true(ok)
+	var prep_line := ""
+	for l in lines:
+		if l.begins_with("prepped glow"):
+			prep_line = l
+	assert_not_empty(prep_line)
+	assert_false(prep_line.contains("[fast:"))
+
+
+## _bake_job's two color-bake paths (see its own doc comment) -- both must land on the exact
+## `color_bake_w`/`h` dims the shared atlas packing expects, and both must still resolve each flat
+## square's own color correctly deep in its interior (chosen with enough margin from every edge that
+## NEAREST-upscale blockiness in the fast path can't accidentally sample the wrong polygon).
+func _two_square_job(needs_hi_res: bool) -> Dictionary:
+	var square := PackedVector2Array([Vector2(0, 0), Vector2(4, 0), Vector2(4, 4), Vector2(0, 4)])
+	var far_square := PackedVector2Array([Vector2(16, 0), Vector2(20, 0), Vector2(20, 4), Vector2(16, 4)])
+	var polygons: Array[PackedVector2Array] = [square, far_square]
+	var colors: Array[Color] = [Color.RED, Color.BLUE]
+	var paint: Array[Callable] = [Callable(), Callable()]
+	var pattern_images: Array[Image] = []
+	var pattern_uv_scale: Array[float] = []
+	return {
+		"polygons": polygons, "colors": colors,
+		"paint": paint, "pattern_images": pattern_images, "pattern_uv_scale": pattern_uv_scale,
+		"bake_w": 20, "bake_h": 4, "cell_size": 1.0,
+		"color_bake_w": 80, "color_bake_h": 16, "color_cell_size": 0.25,
+		"needs_hi_res_color": needs_hi_res,
+	}
+
+
+func test_bake_job_fast_path_produces_correctly_sized_upscaled_flat_colors() -> void:
+	var result: Dictionary = AtlasExportCoordinator._bake_job(_two_square_job(false))
+	var sdf: Image = result["sdf"]
+	var color: Image = result["color"]
+	assert_eq(sdf.get_size(), Vector2i(20, 4))
+	assert_eq(color.get_size(), Vector2i(80, 16))
+	assert_eq(color.get_pixel(9, 9), Color(1, 0, 0, 1))
+	assert_eq(color.get_pixel(73, 9), Color(0, 0, 1, 1))
+
+
+func test_bake_job_hi_res_path_produces_correctly_sized_direct_colors() -> void:
+	var result: Dictionary = AtlasExportCoordinator._bake_job(_two_square_job(true))
+	var color: Image = result["color"]
+	assert_eq(color.get_size(), Vector2i(80, 16))
+	assert_eq(color.get_pixel(9, 9), Color(1, 0, 0, 1))
+	assert_eq(color.get_pixel(73, 9), Color(0, 0, 1, 1))
+
+
+func test_bake_job_reports_nonnegative_self_timed_durations() -> void:
+	var result: Dictionary = AtlasExportCoordinator._bake_job(_two_square_job(false))
+	assert_true(int(result.get("sdf_ms", -1)) >= 0)
+	assert_true(int(result.get("color_ms", -1)) >= 0)
+
+
+# --- Whole-asset export cache -------------------------------------------------------------------
+
+func test_second_export_with_no_changes_reuses_cache_and_matches_pixels() -> void:
+	var c := _coordinator()
+	var store := _flat_store(["chair"])
+	assert_true(await c.run_export(store))
+	var page1 := Image.new()
+	assert_eq(page1.load(_TARGET_DIR.path_join("atlas_color_0.png")), OK)
+
+	var lines: Array[String] = []
+	c.export_item_logged.connect(func(m: String) -> void: lines.append(m))
+	assert_true(await c.run_export(store))
+
+	var saw_cached := false
+	var saw_baked := false
+	for l in lines:
+		if l.begins_with("cached chair"):
+			saw_cached = true
+		if l.begins_with("baked chair"):
+			saw_baked = true
+	assert_true(saw_cached)
+	assert_false(saw_baked)
+
+	var page2 := Image.new()
+	assert_eq(page2.load(_TARGET_DIR.path_join("atlas_color_0.png")), OK)
+	assert_eq(page1.get_size(), page2.get_size())
+	assert_eq(page1.get_data(), page2.get_data())
+
+
+func test_export_after_content_change_rebakes_that_asset() -> void:
+	var c := _coordinator()
+	var store := _flat_store(["chair"])
+	assert_true(await c.run_export(store))
+
+	var doc := store.materialize("chair")
+	TopologyOps.add_default_shape(doc, Vector2i(20, 20), 1, doc.layers.order()[0], Color.GREEN, Color.BLACK, 1.0)
+	store.serialize("chair", doc)
+
+	var lines: Array[String] = []
+	c.export_item_logged.connect(func(m: String) -> void: lines.append(m))
+	assert_true(await c.run_export(store))
+
+	var prep_line := ""
+	var baked := false
+	for l in lines:
+		if l.begins_with("prepped chair"):
+			prep_line = l
+		if l.begins_with("baked chair"):
+			baked = true
+	assert_contains(prep_line, "[cache: changed]")
+	assert_true(baked)
+
+
+## Regression test for the items.is_empty() (not jobs.is_empty()) early-return fix -- with the old
+## `jobs.is_empty()` guard, a fully-cached re-export (jobs correctly empty) would wrongly skip the
+## whole pack/compose/write phase. Checking the "write" phase actually fires is what distinguishes
+## fixed from buggy behavior -- the page/manifest files already existing from run 1 wouldn't.
+func test_all_cache_hit_export_still_writes_pages_and_manifest() -> void:
+	var c := _coordinator()
+	var store := _flat_store(["chair", "goblin"])
+	assert_true(await c.run_export(store))
+
+	var phases: Array[String] = []
+	c.export_phase_progress.connect(func(phase: String, _d: int, _t: int) -> void:
+		if phases.is_empty() or phases[phases.size() - 1] != phase:
+			phases.append(phase))
+	var progress: Array[Vector2i] = []
+	c.export_progress.connect(func(done: int, total: int) -> void: progress.append(Vector2i(done, total)))
+	assert_true(await c.run_export(store))
+
+	assert_eq(phases, ["prep", "bake", "write"])
+	var last: Vector2i = progress[progress.size() - 1]
+	assert_eq(last.x, last.y)
+	var manifest := AtlasManifest.read(_TARGET_DIR.path_join("atlas_manifest.json"))
+	assert_true(manifest["ok"])
+	var entries: Dictionary[String, AtlasManifest.Entry] = manifest["entries"]
+	assert_eq(entries.size(), 2)
+
+
+## Regression test for the items[]/jobs[]/job_asset_names[] decoupling (a cache hit no longer keeps
+## `items` 1:1-aligned with the bake-dispatch arrays) -- exercises a batch with one of each, and
+## verifies BOTH assets' pixels land correctly (a misalignment bug would tend to swap/garble which
+## asset's image ends up at which packed rect).
+func test_mixed_batch_cached_and_new_asset_logs_correctly() -> void:
+	var c := _coordinator()
+	var store := _flat_store(["chair"])
+	assert_true(await c.run_export(store))
+
+	var goblin := AssetDocument.new()
+	goblin.name = "goblin"
+	TopologyOps.add_default_shape(goblin, Vector2i(2, 2), 2, goblin.layers.order()[0], Color.GREEN, Color.BLACK, 1.0)
+	store.serialize("goblin", goblin)
+
+	var lines: Array[String] = []
+	c.export_item_logged.connect(func(m: String) -> void: lines.append(m))
+	assert_true(await c.run_export(store))
+
+	var saw_cached_chair := false
+	var saw_prepped_goblin := false
+	var saw_baked_goblin := false
+	var saw_baked_chair := false
+	for l in lines:
+		if l.begins_with("cached chair"):
+			saw_cached_chair = true
+		if l.begins_with("prepped goblin"):
+			saw_prepped_goblin = true
+		if l.begins_with("baked goblin"):
+			saw_baked_goblin = true
+		if l.begins_with("baked chair"):
+			saw_baked_chair = true
+	assert_true(saw_cached_chair)
+	assert_true(saw_prepped_goblin)
+	assert_true(saw_baked_goblin)
+	assert_false(saw_baked_chair)
+
+	var manifest := AtlasManifest.read(_TARGET_DIR.path_join("atlas_manifest.json"))
+	assert_true(manifest["ok"])
+	var entries: Dictionary[String, AtlasManifest.Entry] = manifest["entries"]
+	assert_eq(entries.size(), 2)
+	var color_page := Image.new()
+	assert_eq(color_page.load(_TARGET_DIR.path_join("atlas_color_0.png")), OK)
+	var mult := GamePreviewRenderer.COLOR_BAKE_MULTIPLIER
+	var chair_rect := Rect2i(entries["chair"].rect.position * mult, entries["chair"].rect.size * mult)
+	var goblin_rect := Rect2i(entries["goblin"].rect.position * mult, entries["goblin"].rect.size * mult)
+	var chair_px := color_page.get_pixel(chair_rect.position.x + chair_rect.size.x / 2, chair_rect.position.y + chair_rect.size.y / 2)
+	var goblin_px := color_page.get_pixel(goblin_rect.position.x + goblin_rect.size.x / 2, goblin_rect.position.y + goblin_rect.size.y / 2)
+	assert_eq(chair_px, Color(1, 0, 0, 1))
+	assert_eq(goblin_px, Color(0, 1, 0, 1))
+
+
+func test_cache_miss_when_old_page_file_deleted() -> void:
+	var c := _coordinator()
+	var store := _flat_store(["chair"])
+	assert_true(await c.run_export(store))
+
+	var sdf_path := ProjectSettings.globalize_path(_TARGET_DIR.path_join("atlas_sdf_0.png"))
+	DirAccess.remove_absolute(sdf_path)
+
+	var lines: Array[String] = []
+	c.export_item_logged.connect(func(m: String) -> void: lines.append(m))
+	assert_true(await c.run_export(store))
+
+	var prep_line := ""
+	var baked := false
+	for l in lines:
+		if l.begins_with("prepped chair"):
+			prep_line = l
+		if l.begins_with("baked chair"):
+			baked = true
+	assert_contains(prep_line, "[cache: stale]")
+	assert_true(baked)
+
+
+func test_manifest_records_content_hash_and_exported_at() -> void:
+	var c := _coordinator()
+	var store := _flat_store(["chair"])
+	assert_true(await c.run_export(store))
+	var manifest := AtlasManifest.read(_TARGET_DIR.path_join("atlas_manifest.json"))
+	assert_true(manifest["ok"])
+	var entries: Dictionary[String, AtlasManifest.Entry] = manifest["entries"]
+	assert_eq(entries["chair"].content_hash, store.content_hash("chair"))
+	assert_not_empty(String(manifest["exported_at"]))

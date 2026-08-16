@@ -1,6 +1,6 @@
 extends "res://tests/framework/test_case.gd"
-## Tests for AssetStore pure in-memory logic (list_tree, rename, delete, materialize/serialize).
-## No disk involved — see asset_store_io_test.gd for the save/load round-trip.
+## Tests for AssetStore pure in-memory logic (list_tree, rename, delete, materialize/serialize,
+## content_hash). No disk involved — see asset_store_io_test.gd for the save/load round-trip.
 
 
 func _make_store() -> AssetStore:
@@ -177,6 +177,39 @@ func test_materialize_and_serialize_round_trip() -> void:
 func test_materialize_unknown_key_returns_null() -> void:
 	var s := AssetStore.new()
 	assert_null(s.materialize("nope"))
+
+
+func test_content_hash_stable_for_unchanged_entry() -> void:
+	var s := AssetStore.new()
+	var doc := AssetDocument.new()
+	doc.name = "thing"
+	s.serialize("thing", doc)
+	assert_eq(s.content_hash("thing"), s.content_hash("thing"))
+
+
+func test_content_hash_changes_when_entry_content_changes() -> void:
+	var s := AssetStore.new()
+	var doc := AssetDocument.new()
+	doc.name = "thing"
+	s.serialize("thing", doc)
+	var h1 := s.content_hash("thing")
+	doc.vertices.add(Vector2i(1, 2))
+	s.serialize("thing", doc)
+	assert_ne(s.content_hash("thing"), h1)
+
+
+func test_content_hash_matches_hash_of_stored_json() -> void:
+	var s := AssetStore.new()
+	var doc := AssetDocument.new()
+	doc.name = "thing"
+	doc.vertices.add(Vector2i(3, 4))
+	s.serialize("thing", doc)
+	assert_eq(s.content_hash("thing"), hash(JSON.stringify(doc.to_json())))
+
+
+func test_content_hash_unknown_key_returns_zero() -> void:
+	var s := AssetStore.new()
+	assert_eq(s.content_hash("nope"), 0)
 
 
 func test_duplicate_file() -> void:

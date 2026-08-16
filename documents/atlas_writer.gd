@@ -82,6 +82,31 @@ static func trim_pages(pages: Array[Image], placements: Array[AtlasPacker.Placem
 	return trimmed
 
 
+## Crops `rect` out of the page PNG at `page_path`, for AtlasExportCoordinator's whole-asset export
+## cache (an asset unchanged since the last export reuses its previously-baked pixels instead of
+## re-baking). `page_cache` (required, no default — same shared-across-a-batch-run idiom
+## AtlasExportCoordinator._build_pattern_arrays's own `cache` param already uses) memoizes
+## `page_path -> Image` (or `null` on a load failure) so N cache-hit assets sharing one old page only
+## ever hit disk once per export run.
+##
+## Never throws — returns `{"ok": false}` for a missing/unreadable page file, or a `rect` that isn't
+## fully contained in the loaded image's own bounds (a stale manifest entry pointing past a page that
+## was since re-cropped smaller, say). This is the one load-bearing safety property the whole caching
+## feature depends on: one corrupt/stale cached page must degrade to a fresh bake for just that one
+## asset, never crash the export or silently produce a garbage region.
+static func load_cached_region(page_path: String, rect: Rect2i, page_cache: Dictionary) -> Dictionary:
+	if not page_cache.has(page_path):
+		var img := Image.new()
+		var err := img.load(page_path)
+		page_cache[page_path] = img if err == OK else null
+	var full: Image = page_cache[page_path]
+	if full == null:
+		return {"ok": false}
+	if not Rect2i(Vector2i.ZERO, full.get_size()).encloses(rect):
+		return {"ok": false}
+	return {"ok": true, "image": full.get_region(rect)}
+
+
 ## Writes each page as "<target_dir>/<base_name>_<index>.png", returning just the filenames
 ## (not full paths) in page order — directly usable as AtlasManifest's `page_files`.
 static func write_pages(pages: Array[Image], target_dir: String, base_name: String) -> PackedStringArray:

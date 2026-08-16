@@ -31,11 +31,54 @@ static func polygon_signed_distance(p: Vector2, poly: PackedVector2Array) -> flo
 
 ## Signed distance to the union of `polygons` — min() over each polygon's own signed distance is
 ## the exact union SDF (the "most inside, or least outside" polygon wins at every point).
-static func union_signed_distance(p: Vector2, polygons: Array[PackedVector2Array]) -> float:
+## `bboxes` (optional, same index as `polygons` — see `_bbox`/`_bbox_distance_lower_bound`) lets a
+## caller baking many pixels over the same polygon set skip a polygon's full O(edges) loop when it
+## provably cannot beat the running minimum — see those two helpers' own doc comments for the
+## exactness proof. A short/omitted `bboxes` (the default `[]`) disables pruning for any polygon past
+## its length, reproducing every prior caller's exact behavior unchanged.
+static func union_signed_distance(p: Vector2, polygons: Array[PackedVector2Array], bboxes: Array[Rect2] = []) -> float:
 	var best := INF
-	for poly in polygons:
-		best = minf(best, polygon_signed_distance(p, poly))
+	for i in polygons.size():
+		if i < bboxes.size():
+			var lb := _bbox_distance_lower_bound(p, bboxes[i])
+			# lb > 0 means `p` sits outside this polygon's own bbox, so it's outside the polygon
+			# itself too (a polygon's boundary always lies within its own bbox) -- its signed distance
+			# is therefore positive and >= lb, so it cannot lower an already-as-good-or-better `best`.
+			# lb == 0 (p inside/on the bbox) gives no useful bound -- always fall through and evaluate.
+			if lb > 0.0 and lb >= best:
+				continue
+		best = minf(best, polygon_signed_distance(p, polygons[i]))
 	return best
+
+
+## Axis-aligned bounding box of `poly` — pure per-pixel-culling helper (see
+## `_bbox_distance_lower_bound`), not persisted or exposed beyond this file's own bake functions.
+static func _bbox(poly: PackedVector2Array) -> Rect2:
+	if poly.is_empty():
+		return Rect2()
+	var r := Rect2(poly[0], Vector2.ZERO)
+	for i in range(1, poly.size()):
+		r = r.expand(poly[i])
+	return r
+
+
+static func _bboxes_of(polygons: Array[PackedVector2Array]) -> Array[Rect2]:
+	var out: Array[Rect2] = []
+	for poly in polygons:
+		out.append(_bbox(poly))
+	return out
+
+
+## A valid LOWER BOUND on the true unsigned distance from `p` to the polygon whose bounding box is
+## `bbox` — 0 whenever `p` is inside/on `bbox` (no useful bound then, since the polygon could still be
+## anywhere from deeply-containing `p` to just barely missing it), else the exact distance from `p` to
+## `bbox`'s own nearest edge/corner. Always a safe pruning bound: a polygon's boundary lies entirely
+## within its own bbox by construction, so the true distance to the polygon can never be smaller than
+## the distance to the (possibly much simpler, O(1)) bbox that contains it.
+static func _bbox_distance_lower_bound(p: Vector2, bbox: Rect2) -> float:
+	var dx := maxf(maxf(bbox.position.x - p.x, p.x - bbox.end.x), 0.0)
+	var dy := maxf(maxf(bbox.position.y - p.y, p.y - bbox.end.y), 0.0)
+	return Vector2(dx, dy).length()
 
 
 ## Bakes `polygons` (grid-cell space) into a `width`x`height` control image, sampled at each
@@ -51,10 +94,14 @@ static func union_signed_distance(p: Vector2, polygons: Array[PackedVector2Array
 ## to avoid clipping right at the boundary, not to cover the whole shape.
 static func bake(polygons: Array[PackedVector2Array], width: int, height: int, spread_cells: float, cell_size: float = 1.0) -> Image:
 	var img := Image.create(width, height, false, Image.FORMAT_RGBA8)
+	# Precomputed ONCE for the whole bake (not per pixel) -- see union_signed_distance's own bbox
+	# pruning: for a canvas with many spatially-separate polygons, this skips the O(edges) inner loop
+	# entirely for every polygon that's provably too far away to matter at a given pixel.
+	var bboxes := _bboxes_of(polygons)
 	for y in height:
 		for x in width:
 			var p := Vector2((x + 0.5) * cell_size, (y + 0.5) * cell_size)
-			var d := union_signed_distance(p, polygons)
+			var d := union_signed_distance(p, polygons, bboxes)
 			var enc := clampf(d / spread_cells * 0.5 + 0.5, 0.0, 1.0)
 			img.set_pixel(x, y, Color(enc, enc, enc, 1.0))
 	return img
@@ -73,13 +120,21 @@ static func bake(polygons: Array[PackedVector2Array], width: int, height: int, s
 ## that neighbor's color — visibly deforming/eating into the containing face's shape wherever two
 ## faces' boundaries pass close together (e.g. a trunk polygon near a canopy blob's edge). See
 ## DEVLOG 2026-07-18 (19).
-static func nearest_polygon_index(p: Vector2, polygons: Array[PackedVector2Array]) -> int:
+## `bboxes` (optional, same index as `polygons`) is the same per-run-precomputed pruning input
+## union_signed_distance takes — see its own doc comment for the exactness proof. Here it also skips
+## the containment check outright when `p` sits outside a polygon's own bbox (a NECESSARY condition
+## for containment, so `is_point_in_polygon` would always return false there anyway).
+static func nearest_polygon_index(p: Vector2, polygons: Array[PackedVector2Array], bboxes: Array[Rect2] = []) -> int:
 	for i in range(polygons.size() - 1, -1, -1):
+		if i < bboxes.size() and _bbox_distance_lower_bound(p, bboxes[i]) > 0.0:
+			continue
 		if Geometry2D.is_point_in_polygon(p, polygons[i]):
 			return i
 	var best := INF
 	var best_idx := -1
 	for i in polygons.size():
+		if i < bboxes.size() and _bbox_distance_lower_bound(p, bboxes[i]) >= best:
+			continue
 		var d := absf(polygon_signed_distance(p, polygons[i]))
 		if d < best:
 			best = d
@@ -125,10 +180,11 @@ static func bake_color(polygons: Array[PackedVector2Array], colors: Array[Color]
 	var img := Image.create(width, height, false, Image.FORMAT_RGBA8)
 	if polygons.is_empty():
 		return img
+	var bboxes := _bboxes_of(polygons)  # see bake()'s own comment -- precomputed once, not per pixel
 	for y in height:
 		for x in width:
 			var p := Vector2((x + 0.5) * cell_size, (y + 0.5) * cell_size)
-			var idx := nearest_polygon_index(p, polygons)
+			var idx := nearest_polygon_index(p, polygons, bboxes)
 			var sampler: Callable = paint[idx] if idx < paint.size() else Callable()
 			if sampler.is_valid():
 				img.set_pixel(x, y, sampler.call(p))

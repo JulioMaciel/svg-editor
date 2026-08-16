@@ -14,6 +14,7 @@ var _reference := Label.new()
 var _tiling := Label.new()
 var _export := Label.new()
 var _export_btn := Button.new()
+var _export_progress := ProgressBar.new()
 
 
 func _ready() -> void:
@@ -29,7 +30,9 @@ func _ready() -> void:
 	hb.add_child(_tiling)
 	hb.add_child(_export)
 	hb.add_child(_export_btn)
+	hb.add_child(_export_progress)
 	_setup_export_btn()
+	_setup_export_progress()
 	set_cursor_cell(Vector2i.ZERO)
 	set_zoom(1.0)
 	set_selection_count(0)
@@ -63,6 +66,52 @@ func _setup_export_btn() -> void:
 	_export_btn.add_theme_color_override(&"font_color", ThemeProvider.COLOR_TEXT)
 	_export_btn.add_theme_color_override(&"font_color_hover", ThemeProvider.COLOR_TEXT)
 	_export_btn.hide()
+
+
+## Thin inline bar shown in place of both the pill and the passive label while a batch export is
+## actually running (see set_export_running) — AtlasExportCoordinator.run_export now yields to the
+## main loop and parallelizes its heavy per-asset bake across worker threads instead of running as
+## one uninterrupted synchronous call, so this can update live instead of the UI just freezing for
+## the batch's duration.
+func _setup_export_progress() -> void:
+	_export_progress.custom_minimum_size = Vector2(120, 0)
+	_export_progress.min_value = 0.0
+	_export_progress.max_value = 1.0
+	_export_progress.value = 0.0
+	_export_progress.show_percentage = false
+	var fg := StyleBoxFlat.new()
+	fg.bg_color = ThemeProvider.COLOR_ACCENT
+	fg.set_corner_radius_all(3)
+	var bg := StyleBoxFlat.new()
+	bg.bg_color = Color(1.0, 1.0, 1.0, 0.08)
+	bg.set_corner_radius_all(3)
+	_export_progress.add_theme_stylebox_override(&"fill", fg)
+	_export_progress.add_theme_stylebox_override(&"background", bg)
+	_export_progress.hide()
+
+
+## Toggled by editor_shell right around its `AtlasExportCoordinator.run_export` await — shows/hides
+## the progress bar in place of the pill/label pair so the batch can't be re-triggered mid-run and
+## the user sees it's actually working. `set_export_progress` drives the bar's fill while this is on.
+func set_export_running(running: bool) -> void:
+	if running:
+		_export_btn.hide()
+		_export.hide()
+		_export_progress.value = 0.0
+		_export_progress.show()
+	else:
+		_export_progress.hide()
+
+
+## `total <= 0` (an empty store — nothing to bake) reads as an instantly-full bar rather than
+## dividing by zero.
+func set_export_progress(done: int, total: int) -> void:
+	if total <= 0:
+		_export_progress.max_value = 1.0
+		_export_progress.value = 1.0
+		return
+	_export_progress.max_value = total
+	_export_progress.value = done
 
 
 func set_cursor_cell(c: Vector2i) -> void:
@@ -109,6 +158,7 @@ func set_tiling(on: bool) -> void:
 ## Ctrl+E, with no dialog to watch, so a failure (unwritable/unmounted target dir, etc.) needs to
 ## surface somewhere persistent.
 func set_export_status(ok: bool) -> void:
+	set_export_running(false)
 	set_export_pending(false)
 	if ok:
 		_export.remove_theme_color_override(&"font_color")

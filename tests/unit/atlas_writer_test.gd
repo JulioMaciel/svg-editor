@@ -86,6 +86,47 @@ func test_trim_pages_trims_each_page_independently() -> void:
 	assert_eq(trimmed[1].get_size(), Vector2i(24, 16))
 
 
+func test_load_cached_region_crops_from_written_page() -> void:
+	var img := _solid(Color.RED, 16, 16)
+	img.set_pixel(12, 4, Color.BLUE)  # a marker pixel inside the region we'll crop
+	var dir := ROOT + "/pages"
+	AtlasWriter.write_pages([img], dir, "atlas")
+	var page_cache: Dictionary = {}
+	var result := AtlasWriter.load_cached_region(dir.path_join("atlas_0.png"), Rect2i(8, 0, 8, 8), page_cache)
+	assert_true(result["ok"])
+	var cropped: Image = result["image"]
+	assert_eq(cropped.get_size(), Vector2i(8, 8))
+	assert_eq(cropped.get_pixel(4, 4), Color.BLUE)  # (12,4) in the full image -> (4,4) in the crop
+
+
+func test_load_cached_region_returns_not_ok_for_missing_file() -> void:
+	var page_cache: Dictionary = {}
+	var result := AtlasWriter.load_cached_region(ROOT + "/nope.png", Rect2i(0, 0, 4, 4), page_cache)
+	assert_false(result["ok"])
+
+
+func test_load_cached_region_returns_not_ok_for_rect_outside_bounds() -> void:
+	var dir := ROOT + "/pages"
+	AtlasWriter.write_pages([_solid(Color.RED, 8, 8)], dir, "atlas")
+	var page_cache: Dictionary = {}
+	var result := AtlasWriter.load_cached_region(dir.path_join("atlas_0.png"), Rect2i(4, 4, 8, 8), page_cache)
+	assert_false(result["ok"])
+
+
+func test_load_cached_region_memoizes_across_calls() -> void:
+	var dir := ROOT + "/pages"
+	AtlasWriter.write_pages([_solid(Color.GREEN, 8, 8)], dir, "atlas")
+	var page_path := dir.path_join("atlas_0.png")
+	var page_cache: Dictionary = {}
+	var first := AtlasWriter.load_cached_region(page_path, Rect2i(0, 0, 4, 4), page_cache)
+	assert_true(first["ok"])
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(page_path))
+	# Second call must still succeed -- it should be served from page_cache, never re-hit disk.
+	var second := AtlasWriter.load_cached_region(page_path, Rect2i(4, 4, 4, 4), page_cache)
+	assert_true(second["ok"])
+	assert_eq((second["image"] as Image).get_pixel(0, 0), Color.GREEN)
+
+
 func test_write_pages_round_trips_to_disk() -> void:
 	var img := _solid(Color.GREEN, 16, 16)
 	var pages: Array[Image] = [img]

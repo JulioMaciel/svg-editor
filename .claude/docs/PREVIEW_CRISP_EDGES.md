@@ -113,18 +113,40 @@ void fragment() {
   per-pixel distance, zero rounding ever) — mathematically better but real new complexity (fixed-size
   uniform arrays, hand-written point-in-polygon in GLSL) this deep into the feature; not worth the
   risk once supersampling proved good enough.
+- **Bbox-pruned per-pixel polygon culling (2026-08-16)** — a real multi-asset Atlas Export batch
+  showed this O(pixels × segments) cost is the actual bottleneck (minutes, not the threading dispatch
+  around it, see DEVLOG 2026-08-16 "PolygonSdf bbox-pruned..."). `union_signed_distance`/
+  `nearest_polygon_index` gained an optional `bboxes: Array[Rect2]` param (one entry per polygon,
+  precomputed ONCE per `bake`/`bake_color` call, not per pixel) — a polygon whose bbox the query point
+  sits outside of is skipped outright (its true distance is provably >= the bbox distance, so it
+  can't beat an already-as-good running best), a big win for any asset with several spatially-
+  separated parts. Proven exact, not a heuristic: a polygon whose bbox CONTAINS the point is always
+  still fully evaluated (the bound is 0/useless there), which is what keeps overlapping/nested
+  polygons (the exact scenario DEVLOG (19) above cared about) correct — see
+  `polygon_sdf_test.gd`'s bbox-specific tests. Every pre-existing `PolygonSdf` test still passes
+  verbatim (bboxes are opt-in via the trailing param; omitted = old behavior, unchanged).
+- **Point-count/tessellation-density blowup (DEVLOG 2026-08-16 "Tessellation point-count scoping
+  investigation") — scoped, not yet fixed.** The remaining real bottleneck for several assets isn't
+  pixel count at all: `StrokeRibbon`'s ROUND join always inserts a fixed 7 points per bend regardless
+  of angle, `FaceBoundarySampler.CURVE_STEPS` is a flat 12-segment curve subdivision, `SketchStroke`
+  densifies up to 16x per segment — one real asset's polygons hit 800-1000+ points each from this,
+  independent of `PolygonSdf`'s own per-pixel cost. All three are shared with live canvas rendering
+  and/or SVG export, not bake-only, so a fix needs its own design pass — see the DEVLOG entry for the
+  full per-constant call-site map.
 
 ## Exporting to the game — one shared atlas, one shader, MultiMesh2D-ready
 
 Atlas Export (`main/atlas_export_coordinator.gd`, `AtlasExportCoordinator`) is now the **one** export
 path (DEVLOG (16)) — the old per-file flat `SvgExporter` disk write and the old flat-baked atlas mode
-(`CanvasBaker`) are both gone. Runs autonomously off a debounced `editor_shell.gd` `Autosaver`
-(`_export_saver`) on every doc edit — no manual dialog, no per-file selection, always every `.svgart`
-under the projects dir (see `.claude/docs/ATLAS_EXPORT.md` "What it is" for the full reversal from the
-old manual `AtlasExportDialog`). `Ctrl`+whatever `FILE_EXPORT` is bound to force-flushes it
-immediately instead of opening anything.
+(`CanvasBaker`) are both gone. **Manual-only** (reversed 2026-08-04, see `.claude/docs/ATLAS_EXPORT.md`
+"What it is") — no automatic/debounced trigger; the only two triggers are the status bar's pending-
+export pill and Ctrl+E (`FILE_EXPORT`), both flushing `editor_shell._export_saver` straight into
+`run_export`, always every asset in the in-memory `AssetStore` (2026-08-16 added whole-asset content-
+hash caching on top — see DEVLOG "Atlas Export: whole-asset caching..." — so an unchanged asset skips
+the bake and reuses its previously-written pixels instead of always re-baking every asset).
 
-Per file: `FaceBoundarySampler.polygons`/`.fill_colors` → `PolygonSdf.bake`/`bake_color`
+Per file: `StrokeBoundarySampler.build` (not `FaceBoundarySampler.polygons`/`.fill_colors` directly —
+see that class's own doc comment) → `PolygonSdf.bake`/`bake_color`
 at `GamePreviewRenderer.sdf_bake_dims(canvas_cells)`'s resolution → one SDF image + one color image,
 both the same size. `AtlasPacker.pack()` runs **once** (pure geometry — it doesn't care what the images contain) to
 place every asset; `AtlasWriter.compose_pages()` runs **twice** against the *same* placements —

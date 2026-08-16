@@ -12,8 +12,29 @@ extends Node
 ## AtlasWriter (sdf pages + color pages, same placements, so they can never drift out of alignment),
 ## writes the shared crisp_edges_atlas.gdshader once, and writes atlas_manifest.json via
 ## AtlasManifest. This is the ONE export path — see CLAUDE.md "Atlas Export" for why the old flat-
-## baked CanvasBaker/per-canvas SvgExporter export was retired in favor of this, and "why it now runs
-## autonomously off editor_shell's debounced export trigger instead of a manual selection dialog.
+## baked CanvasBaker/per-canvas SvgExporter export was retired in favor of this. Manual-only: the
+## only two triggers are StatusBar's pending-export pill (`export_requested`) and Ctrl+E
+## (`ShortcutActions.FILE_EXPORT`) — both flush `editor_shell._export_saver`, whose flush action
+## calls `run_export` directly. There is no autonomous/debounced auto-export (that design existed
+## briefly, reverted 2026-08-04 — see CLAUDE.md's own "Atlas Export is... manual-only" standing
+## decision).
+
+## Emitted repeatedly during run_export so the status bar can render a progress bar instead of
+## freezing while a big batch bakes -- `done`/`total` are a single combined counter spanning both
+## the per-asset prep phase (materialize + geometry sampling + any GPU pattern bake) and the
+## parallel SDF/color bake phase below, so it climbs monotonically start to finish. (0, 0) means an
+## empty store -- nothing to show.
+signal export_progress(done: int, total: int)
+## Progress within whichever phase is currently running -- `phase` is "prep" (one asset materialized/
+## sampled at a time, sequential) or "bake" (the parallel SDF/color pass; `done` counts individual
+## worker tasks finishing, not a fixed order). `done`/`total` reset to 0/N at the start of each phase.
+## Lets a detailed progress UI (AtlasExportProgressDialog) show "what's happening right now"
+## alongside export_progress's whole-batch number.
+signal export_phase_progress(phase: String, done: int, total: int)
+## One human-readable line per notable event (an asset cached/prepped/baked, a materialize failure,
+## the final page/manifest write) -- no timestamp attached; a log view stamps its own wall-clock time
+## relative to whenever it started watching, not this coordinator's internal timing.
+signal export_item_logged(message: String)
 
 const PADDING_PX := 2
 const SDF_PAGE_BASE_NAME := "atlas_sdf"
@@ -39,28 +60,102 @@ func setup(library: TextureLibrary) -> void:
 
 ## Bakes + packs + writes every asset in `store` into the atlas target dir. page_size/target_dir are
 ## read straight from Settings — SettingsDialog is the only place they're edited now (see CLAUDE.md
-## "Atlas Export"). Called by editor_shell's debounced auto-export trigger on every doc change, or
-## immediately via the FILE_EXPORT shortcut's forced flush. Returns true on success — editor_shell's
-## Autosaver-driven trigger uses this to decide whether to retry.
+## "Atlas Export"). Called only by editor_shell's manual triggers (see this class's own doc comment
+## above) — never automatically. Returns true on success — editor_shell's Autosaver-driven trigger
+## uses this to decide whether to retry.
 ##
-## A coroutine (uses `await` — see _build_pattern_arrays) only when the batch contains at least one
-## hand-painted-texture face; a project with none never actually suspends, so export timing stays
-## exactly as instantaneous as before this feature existed.
+## Three phases: (1) prep, sequential on the main thread — for each asset, first checks whether its
+## content hash (`AssetStore.content_hash`, cheap: no `materialize()` needed) matches the PREVIOUS
+## export's recorded hash (read back from the old atlas_manifest.json at the very top of this
+## function, via `AtlasManifest.read`) and its old baked pixels can still be recovered
+## (`AtlasWriter.load_cached_region` cropping the old page PNGs) -- a cache hit skips materialize/
+## geometry-sampling/bake entirely for that asset. A cache miss (new asset, changed content, or a
+## stale/missing/corrupt old page -- never a crash, just a fallback) runs the full existing prep
+## (materialize + geometry sampling + any GPU pattern bake -- `await` only actually suspends when the
+## batch has a hand-painted-texture face) -- also `await get_tree().process_frame`s once per asset
+## regardless, so a large batch keeps yielding to the main loop; (2) the actual SDF/color pixel bake
+## (PolygonSdf.bake/bake_color -- pure CPU math over already-prepped data, no Node/Viewport access)
+## for whichever assets actually missed cache, dispatched one WorkerThreadPool task PER ASSET (not a
+## single group task) so each asset's own completion can be detected and reported individually;
+## (3) packing/writing (fast relative to baking) stays sequential, uniform across cache-hit and
+## freshly-baked assets alike by this point. Emits `export_progress` (whole-batch), `export_phase_
+## progress` (current phase only), and `export_item_logged` (one line per notable event, including
+## which cache outcome each asset hit) throughout -- AtlasExportProgressDialog is the intended
+## consumer of all three, StatusBar only needs `export_progress`.
 func run_export(store: AssetStore) -> bool:
 	var page_size := Settings.get_int(SettingsKeys.SECTION_ATLAS, SettingsKeys.ATLAS_PAGE_SIZE, SettingsKeys.DEFAULT_ATLAS_PAGE_SIZE)
 	var target_dir := Settings.get_string(SettingsKeys.SECTION_ATLAS, SettingsKeys.ATLAS_TARGET_DIR, SettingsKeys.DEFAULT_ATLAS_TARGET_DIR)
+	var manifest_path := target_dir.path_join("atlas_manifest.json")
 
-	var items: Array[AtlasPacker.Item] = []
-	var sdf_images: Dictionary = {}    # asset name -> Image
-	var color_images: Dictionary = {}  # asset name -> Image
-	var entries: Dictionary[String, AtlasManifest.Entry] = {}
+	var keys := store.all_keys()
+	if keys.is_empty():
+		export_progress.emit(0, 0)
+		export_item_logged.emit("nothing to export -- store is empty")
+		return true
+
+	# Whole-asset export cache: read back what the PREVIOUS run recorded -- a missing/corrupt/absent
+	# manifest just means every asset misses cache (AtlasManifest.read never throws). Keyed by
+	# `source_path` (the stable AssetStore key), NOT `asset_name` (which can be collision-suffixed
+	# differently run to run) -- see AtlasManifest's own v5 doc comment.
+	var old := AtlasManifest.read(manifest_path)
+	var old_by_key: Dictionary[String, AtlasManifest.Entry] = {}
+	if old["ok"]:
+		for entry: AtlasManifest.Entry in (old["entries"] as Dictionary).values():
+			old_by_key[entry.source_path] = entry
+	var old_page_cache: Dictionary = {}  # page filename -> Image, memoized across this whole run
+
+	# Assumed 1:1 prep-step-to-bake-step budget -- a materialize failure (or a cache hit, which also
+	# claims both credits up front since it never reaches the bake phase either) below just claims its
+	# own credits early; the final emit always snaps to total_steps regardless, so this estimate only
+	# affects mid-run smoothness, never correctness.
+	var total_steps := keys.size() * 2 + 1
+	var done_steps := 0
+	export_progress.emit(done_steps, total_steps)
+	export_item_logged.emit("starting export of %d asset(s)" % keys.size())
+
+	var items: Array[AtlasPacker.Item] = []                     # every asset this run -- cache hit or fresh
+	var entries: Dictionary[String, AtlasManifest.Entry] = {}   # every asset, keyed by asset_name
+	var sdf_images: Dictionary = {}                             # asset name -> Image, every asset
+	var color_images: Dictionary = {}                           # asset name -> Image, every asset
+	var jobs: Array[Dictionary] = []                            # FRESH-BAKE-ONLY -- one entry per cache miss
+	var job_asset_names: Array[String] = []                     # index-aligned with jobs/task_ids/bake_results
 	var used_names: Dictionary = {}  # asset name -> times seen, for collision auto-suffix
 	var pattern_cache: Dictionary = {}  # "<recipe id>:<tint hex>" -> Image, memoized across this whole run
 
-	for key in store.all_keys():
+	var prep_count := 0
+	for key in keys:
+		prep_count += 1
+		var h := store.content_hash(key)
+		var old_entry: AtlasManifest.Entry = old_by_key.get(key)
+		var cache_tag := ""
+
+		if old_entry != null and old_entry.content_hash == h:
+			var cached := _load_cached_images(old_entry, old["sdf_pages"], old["color_pages"], target_dir, old_page_cache)
+			if cached["ok"]:
+				var cached_name := _unique_asset_name(old_entry.asset_name, used_names)
+				items.append(AtlasPacker.Item.new(cached_name, old_entry.rect.size.x, old_entry.rect.size.y))
+				entries[cached_name] = AtlasManifest.Entry.new(cached_name, key, 0, Rect2i(), h)
+				sdf_images[cached_name] = cached["sdf"]
+				color_images[cached_name] = cached["color"]
+				done_steps += 2
+				export_progress.emit(done_steps, total_steps)
+				export_phase_progress.emit("prep", prep_count, keys.size())
+				export_item_logged.emit("cached %s  (sdf %dx%d) -- unchanged since last export" % [
+					cached_name, old_entry.rect.size.x, old_entry.rect.size.y])
+				await get_tree().process_frame
+				continue
+			cache_tag = " [cache: stale]"  # hash matched but the old page/rect couldn't be recovered
+		elif old["ok"]:
+			cache_tag = " [cache: new]" if old_entry == null else " [cache: changed]"
+		# else: no prior manifest at all -- leave cache_tag empty, no per-asset noise on a first export
+
 		var doc: AssetDocument = store.materialize(key)
 		if doc == null:
 			DebugLog.line("[atlas] failed to materialize %s" % key)
+			export_item_logged.emit("FAILED to materialize %s" % key)
+			done_steps += 2
+			export_progress.emit(done_steps, total_steps)
+			export_phase_progress.emit("prep", prep_count, keys.size())
 			continue
 		var asset_name := _unique_asset_name(doc.name, used_names)
 		var bounds := ExportBounds.compute(doc)
@@ -78,18 +173,89 @@ func run_export(store: AssetStore) -> bool:
 		var colors: Array[Color] = built["colors"]
 		var paint: Array[Callable] = built["paint"]
 		var pattern := await _build_pattern_arrays(doc, built["pattern_recipe_ids"], colors, pattern_cache)
-		var sdf_img := PolygonSdf.bake(polygons, bake_w, bake_h, GamePreviewRenderer.SDF_SPREAD_CELLS, cell_size)
 		var color_dims := GamePreviewRenderer.color_bake_dims(dims)
-		var color_img := PolygonSdf.bake_color(polygons, colors, color_dims["bake_w"], color_dims["bake_h"],
-			color_dims["cell_size"], pattern["images"], pattern["uv_scale"], paint)
-		sdf_images[asset_name] = sdf_img
-		color_images[asset_name] = color_img
+		# Whether this asset actually needs the color pass's own supersampled resolution -- a flat
+		# (non-gradient, non-pattern) fill "reproduces identically at any resolution" (see
+		# GamePreviewRenderer.COLOR_BAKE_MULTIPLIER's own doc comment, the exact rationale COLOR_
+		# BAKE_MULTIPLIER's gradient-banding fix was scoped around), so _bake_job can skip the
+		# expensive per-pixel polygon test at 4x density for the common flat-only case -- see there.
+		var needs_hi_res_color := false
+		for c: Callable in paint:
+			if c.is_valid():
+				needs_hi_res_color = true
+				break
+		if not needs_hi_res_color:
+			for rid: int in (built["pattern_recipe_ids"] as Array[int]):
+				if rid != -1:
+					needs_hi_res_color = true
+					break
+		jobs.append({
+			"polygons": polygons, "colors": colors, "paint": paint,
+			"pattern_images": pattern["images"], "pattern_uv_scale": pattern["uv_scale"],
+			"bake_w": bake_w, "bake_h": bake_h, "cell_size": cell_size,
+			"color_bake_w": color_dims["bake_w"], "color_bake_h": color_dims["bake_h"],
+			"color_cell_size": color_dims["cell_size"], "needs_hi_res_color": needs_hi_res_color,
+		})
+		job_asset_names.append(asset_name)
 		items.append(AtlasPacker.Item.new(asset_name, bake_w, bake_h))
-		entries[asset_name] = AtlasManifest.Entry.new(asset_name, key, 0, Rect2i())
+		entries[asset_name] = AtlasManifest.Entry.new(asset_name, key, 0, Rect2i(), h)
+		done_steps += 1
+		export_progress.emit(done_steps, total_steps)
+		export_phase_progress.emit("prep", prep_count, keys.size())
+		export_item_logged.emit("prepped %s  (sdf %dx%d, color %dx%d%s, %d polygon(s))%s" % [
+			asset_name, bake_w, bake_h, color_dims["bake_w"], color_dims["bake_h"],
+			"" if needs_hi_res_color else " [fast: flat, baked at sdf res]", polygons.size(), cache_tag])
+		await get_tree().process_frame
 
 	if items.is_empty():
+		export_progress.emit(total_steps, total_steps)
 		return true
 
+	# --- Parallel bake phase (fresh-bake assets only -- cache hits already fully populated above):
+	# one WorkerThreadPool task per asset (not a single group task) so each asset's own completion can
+	# be detected and logged individually -- real per-item timing is exactly what a "why is this slow"
+	# investigation needs, a single aggregate count can't show which specific asset is the bottleneck.
+	# `bake_results[i]` is written by exactly one worker (its own `i`), never resized/appended to while
+	# tasks are in flight -- safe without a Mutex. ---
+	export_phase_progress.emit("bake", 0, jobs.size())
+	if jobs.is_empty():
+		export_item_logged.emit("all %d asset(s) served from cache -- no fresh bake needed" % items.size())
+	else:
+		export_item_logged.emit("baking %d asset(s) across %d worker thread(s)" % [jobs.size(), OS.get_processor_count()])
+	var bake_results: Array[Dictionary] = []
+	bake_results.resize(jobs.size())
+	var task_ids: Array[int] = []
+	for i in jobs.size():
+		var job: Dictionary = jobs[i]
+		var idx := i
+		task_ids.append(WorkerThreadPool.add_task(func() -> void: bake_results[idx] = _bake_job(job)))
+
+	var task_done: Array[bool] = []
+	task_done.resize(task_ids.size())
+	var baked_done := 0
+	while baked_done < task_ids.size():
+		for i in task_ids.size():
+			if not task_done[i] and WorkerThreadPool.is_task_completed(task_ids[i]):
+				task_done[i] = true
+				baked_done += 1
+				var r: Dictionary = bake_results[i]
+				export_item_logged.emit("baked %s  (%d/%d)  own: sdf %dms + color %dms = %dms" % [
+					job_asset_names[i], baked_done, task_ids.size(),
+					r.get("sdf_ms", -1), r.get("color_ms", -1), int(r.get("sdf_ms", 0)) + int(r.get("color_ms", 0))])
+				export_phase_progress.emit("bake", baked_done, task_ids.size())
+				export_progress.emit(mini(done_steps + baked_done, total_steps), total_steps)
+		if baked_done < task_ids.size():
+			await get_tree().process_frame
+	for tid in task_ids:
+		WorkerThreadPool.wait_for_task_completion(tid)
+	done_steps = mini(done_steps + jobs.size(), total_steps)
+	export_progress.emit(done_steps, total_steps)
+
+	for i in jobs.size():
+		sdf_images[job_asset_names[i]] = bake_results[i]["sdf"]
+		color_images[job_asset_names[i]] = bake_results[i]["color"]
+
+	export_phase_progress.emit("write", 0, 1)
 	var packed := AtlasPacker.pack(items, page_size, PADDING_PX)
 	var page_count := 0
 	var final_entries: Array[AtlasManifest.Entry] = []
@@ -128,9 +294,9 @@ func run_export(store: AssetStore) -> bool:
 	if shader_err != OK:
 		DebugLog.line("[atlas] shader write FAILED (%d)" % shader_err)
 
-	var manifest_path := target_dir.path_join("atlas_manifest.json")
+	var exported_at := Time.get_datetime_string_from_system()
 	var manifest_err := AtlasManifest.write(final_entries, sdf_page_files, color_page_files, page_size,
-		page_dims, SHADER_FILENAME, GamePreviewRenderer.SDF_SPREAD_CELLS, manifest_path)
+		page_dims, SHADER_FILENAME, GamePreviewRenderer.SDF_SPREAD_CELLS, exported_at, manifest_path)
 
 	# Re-exports the marker-color shader + registry alongside the atlas — cheap, idempotent, so the
 	# game always has the current texture contract too. This is now the ONE export action, so it
@@ -144,11 +310,76 @@ func run_export(store: AssetStore) -> bool:
 		DebugLog.line("[atlas] textures FAILED (%d) %s" % [textures_err, textures_dir])
 
 	var skipped_count := packed.skipped.size()
-	DebugLog.line("[atlas] exported %d asset(s) across %d page(s) -> %s%s" % [
+	var summary := "[atlas] exported %d asset(s) across %d page(s) -> %s%s" % [
 		final_entries.size(), page_count, target_dir,
-		(" (%d skipped: too large)" % skipped_count) if skipped_count > 0 else ""])
+		(" (%d skipped: too large)" % skipped_count) if skipped_count > 0 else ""]
+	DebugLog.line(summary)
 
-	return shader_err == OK and manifest_err == OK and textures_err == OK
+	var ok := shader_err == OK and manifest_err == OK and textures_err == OK
+	export_phase_progress.emit("write", 1, 1)
+	export_item_logged.emit(summary.trim_prefix("[atlas] "))
+	export_item_logged.emit("export finished: %s" % ("OK" if ok else "FAILED"))
+	export_progress.emit(total_steps, total_steps)  # always land on exactly 100%, packing/writing included
+	return ok
+
+
+## One asset's SDF + color bake from its prepped `job` dict (see run_export's prep phase) — pure
+## CPU math over already-resolved data (no Node/Viewport/autoload access), so it's safe to call from
+## a WorkerThreadPool worker thread, which is run_export's only caller. Self-times both halves
+## (thread-local `Time.get_ticks_msec()` calls, no shared state) so the log can show each job's own
+## real compute cost alongside its batch-completion timestamp — the gap between the two is exactly
+## what would reveal a scheduling/starvation problem (task sat queued) as opposed to a genuinely
+## expensive bake (confirmed dominant cost, see DEVLOG 2026-08-16's follow-up entry: brute-force
+## O(pixels x edges), and the color pass alone is COLOR_BAKE_MULTIPLIER^2 = 16x more pixels than the
+## SDF pass at the same per-pixel cost).
+##
+## `job["needs_hi_res_color"]` (set in run_export's prep phase) picks the color pass's own
+## resolution: true bakes directly at the full color_bake_w/h (unchanged, needed for a real gradient/
+## pattern's actual spatial detail); false bakes at the SDF's own much coarser bake_w/h -- 16x fewer
+## texels tested against every polygon -- then nearest-upscales (never bilinear, so this never
+## introduces a blend the hard-per-texel bake design doesn't otherwise have) to the dims the shared
+## atlas packing expects. Safe specifically because a flat fill "reproduces identically at any
+## resolution" (see GamePreviewRenderer.COLOR_BAKE_MULTIPLIER's own doc comment) -- this is exactly
+## restoring the pre-COLOR_BAKE_MULTIPLIER (same-day-earlier) resolution for the assets that were
+## never the reason that multiplier was added in the first place.
+static func _bake_job(job: Dictionary) -> Dictionary:
+	var t0 := Time.get_ticks_msec()
+	var sdf_img := PolygonSdf.bake(job["polygons"], job["bake_w"], job["bake_h"], GamePreviewRenderer.SDF_SPREAD_CELLS, job["cell_size"])
+	var t1 := Time.get_ticks_msec()
+	var color_img: Image
+	if job.get("needs_hi_res_color", true):
+		color_img = PolygonSdf.bake_color(job["polygons"], job["colors"], job["color_bake_w"], job["color_bake_h"],
+			job["color_cell_size"], job["pattern_images"], job["pattern_uv_scale"], job["paint"])
+	else:
+		color_img = PolygonSdf.bake_color(job["polygons"], job["colors"], job["bake_w"], job["bake_h"],
+			job["cell_size"], job["pattern_images"], job["pattern_uv_scale"], job["paint"])
+		color_img.resize(job["color_bake_w"], job["color_bake_h"], Image.INTERPOLATE_NEAREST)
+	var t2 := Time.get_ticks_msec()
+	return {"sdf": sdf_img, "color": color_img, "sdf_ms": t1 - t0, "color_ms": t2 - t1}
+
+
+## Attempts to recover `old_entry`'s previously-baked SDF+color pixels straight from the last run's
+## written atlas pages, for a cache-hit asset (see run_export's own doc comment) -- `{"ok": false}` on
+## any failure (page index out of range, page file missing/unreadable, or `old_entry.rect` no longer
+## valid against that page -- e.g. a manually-cleared/corrupted target dir), never a crash; the caller
+## falls back to a full fresh bake for just that one asset. The color region is derived purely from
+## the SDF rect scaled by COLOR_BAKE_MULTIPLIER (GamePreviewRenderer.color_bake_dims's own exact
+## relationship) -- no geometry recomputation needed for a cache hit at all.
+static func _load_cached_images(old_entry: AtlasManifest.Entry, old_sdf_pages: PackedStringArray,
+		old_color_pages: PackedStringArray, target_dir: String, page_cache: Dictionary) -> Dictionary:
+	if old_entry.page < 0 or old_entry.page >= old_sdf_pages.size() or old_entry.page >= old_color_pages.size():
+		return {"ok": false}
+	var sdf_path := target_dir.path_join(old_sdf_pages[old_entry.page])
+	var sdf := AtlasWriter.load_cached_region(sdf_path, old_entry.rect, page_cache)
+	if not sdf["ok"]:
+		return {"ok": false}
+	var color_multiplier := GamePreviewRenderer.COLOR_BAKE_MULTIPLIER
+	var color_rect := Rect2i(old_entry.rect.position * color_multiplier, old_entry.rect.size * color_multiplier)
+	var color_path := target_dir.path_join(old_color_pages[old_entry.page])
+	var color := AtlasWriter.load_cached_region(color_path, color_rect, page_cache)
+	if not color["ok"]:
+		return {"ok": false}
+	return {"ok": true, "sdf": sdf["image"], "color": color["image"]}
 
 
 ## Builds PolygonSdf.bake_color's `pattern_images`/`pattern_uv_scale` arrays for `doc`, same

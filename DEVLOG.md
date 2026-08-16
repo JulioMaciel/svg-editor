@@ -5,6 +5,297 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-16 — Atlas Export: whole-asset caching (skip re-baking unchanged assets)
+
+Follow-up to the same day's earlier perf work below — even at ~90s for 12 assets, a re-export right
+after editing just ONE asset still re-baked all 12 every time. User asked for four things: skip
+hidden layers/shapes (already done — see below), a real change-detection cache, the fastest bake path
+per asset's actual needs (already partly done via the flat/gradient split), and some persisted
+"last export" record both this app and the consuming stronghold project could reference. Investigated
+first (3 parallel Explore agents) rather than guessing:
+
+- **Layers/sub-layers already correctly excluded from the bake** — `StrokeBoundarySampler.build` uses
+  the cascading `LayerStore.is_visible` (handles sub-layers via `parent_id`) already. No work needed.
+- **Per-shape `FaceData.hidden`/`EdgeData.hidden` are baked on purpose** — a deliberate, documented
+  standing decision (`CLAUDE.md` "Per-shape hide") matching `SvgExporter`'s own behavior. Left
+  untouched.
+- **`ExportBounds.compute` ignored visibility entirely** — a hidden layer's geometry still inflated
+  the bake canvas bbox/padding even though it never actually got drawn. Real bug, fixed (below).
+- **No caching existed anywhere** — confirmed greenfield. The reusable idiom (`hash(JSON.stringify(
+  x.to_json()))`, exactly what `TextureBaker`/`GradientBaker` already use for their own bake caches)
+  applies directly.
+
+**The caching mechanism**: `AssetStore.content_hash(key) -> int` fingerprints a stored asset's raw
+JSON entry directly (`_entries[key]` IS already the `AssetDocument.to_json()` dict — no
+`materialize()`/`AssetDocument` construction needed just to check "did this change"). `AtlasManifest`
+bumped to v5: each asset entry gains `content_hash`, the manifest gains a top-level `exported_at`
+(`Time.get_datetime_string_from_system()`) — new `AtlasManifest.parse`/`read` are the reverse
+direction (pure JSON-dict → typed shape, and a disk-IO wrapper), used by `AtlasExportCoordinator
+.run_export` to read back the PREVIOUS export's manifest at the very start of every run. Deliberately
+**no separate cache file** — the manifest already ships into the stronghold assets folder, so it's the
+one shared "last export" record both projects can already see, instead of two copies that could drift.
+
+For each asset, `run_export`'s prep loop now checks `store.content_hash(key)` against the old
+manifest's recorded hash (matched by `source_path` — the stable `AssetStore` key, never the possibly
+collision-suffixed `asset_name`, which isn't stable run-to-run). A match attempts real pixel recovery
+via new `AtlasWriter.load_cached_region(page_path, rect, page_cache)` — `Image.load` + `Image
+.get_region`, cropping the asset's own region straight out of the PREVIOUSLY WRITTEN atlas page PNGs
+(color region derived as `sdf_rect * COLOR_BAKE_MULTIPLIER`, no geometry recomputation needed at all).
+On success, that asset skips `materialize`/`StrokeBoundarySampler.build`/`PolygonSdf.bake`/
+`bake_color` entirely — `done_steps += 2` claims its prep+bake progress credit up front, logged as
+`"cached <name> ... -- unchanged since last export"`. Any failure at any step (no prior manifest, hash
+changed, or the old page file missing/corrupt/rect-stale) gracefully falls back to a full fresh bake
+for just that one asset, tagged in the log (`[cache: new]`/`[cache: changed]`/`[cache: stale]`) —
+`load_cached_region` never throws, so one bad cached page can't break the whole export.
+
+**Real structural change this forced**: `items`/`jobs` used to be 1:1 index-aligned (every asset both
+packed AND freshly baked). Decoupled — `items`/`entries`/`sdf_images`/`color_images` now cover every
+asset (cache hit or fresh, `sdf_images`/`color_images` populated immediately for a cache hit, since
+`AtlasWriter.compose_pages` silently skips any placement whose key is missing from `images` — no
+error surfaced, so getting that immediate population right was a correctness requirement); `jobs`
+holds only fresh-bake assets, with a new parallel `job_asset_names` array replacing every `items[i]
+.key` read in the `WorkerThreadPool` dispatch/completion code (two sites) since `items` is no longer
+guaranteed aligned with the bake arrays. Also fixed a real bug this surfaced: the early return was
+`if jobs.is_empty(): return true` — with caching, `jobs` (fresh-only) can legitimately be empty on a
+FULLY cached re-export (arguably the most common case this feature exists for), and the old guard
+would have wrongly skipped packing/writing/manifest entirely in exactly that case. Now correctly
+`if items.is_empty(): ...` (nothing survived prep at all — the real original intent).
+
+**`ExportBounds` visibility fix** (the other real bug found): new `_visible_edge_ids(doc)` mirrors
+`StrokeBoundarySampler.build`'s own walk (via `TopologyOps.layer_shapes`, not a raw per-edge `.layer`
+read, since a face's boundary edges are reached that way regardless of their own stored `.layer`) —
+`compute()`'s bbox and `_padding_cells`'s stroke-width scan both now only consider edges reachable
+from an effectively-visible layer. Per-shape `hidden` deliberately untouched (still contributes, same
+as it still bakes); locked layers also deliberately NOT excluded (the ask was about visibility, not
+lock state). One existing test constructed two edge-less vertices to test the "no edges" case — under
+the corrected edge-driven walk that's no longer reachable at all (matches `VertexStore`'s own doc
+comment: a real document never has an orphan vertex, delete-cascade prunes them), so the fixture was
+updated to connect them with a real zero-width edge, preserving the test's own numeric intent.
+
+**Explicit non-goals**: whole-ASSET-level caching only, not sub-asset/region delta baking (a changed
+asset still fully rebakes itself — tracking which face/edge changed and only re-rendering that region
+would need geometry diffing, region-limited compositing, and still forces a full repack whenever the
+asset's own bbox changes; real correctness surface for a much smaller win in the common case of
+"one whole asset changed at a time"). `tools/export_game_assets.gd` (a rarely-run one-shot dev script)
+only got its now-broken call sites fixed for the new required params, not the caching logic itself.
+
+`AssetStore.content_hash`, `AtlasManifest.parse`/`read`, `AtlasWriter.load_cached_region`,
+`AtlasExportCoordinator._load_cached_images` are all new, unit-tested (`asset_store_test.gd`,
+`atlas_manifest_test.gd`, `atlas_writer_test.gd`, `atlas_export_coordinator_test.gd`'s new "Whole-asset
+export cache" section — including a direct pixel-byte-equality check across two runs of an unchanged
+store, and regression tests for both structural bugs above). `export_bounds_test.gd` gained hidden-
+layer/hidden-sub-layer/hidden-layer-padding tests plus an explicit regression guard that a per-shape-
+hidden face on a VISIBLE layer still contributes to bounds (so a future pass can't accidentally
+conflate the two, deliberately-different standing decisions).
+
+Incidental: `AtlasExportCoordinator`'s own class/`run_export` doc comments (and a matching stale
+paragraph in `.claude/docs/PREVIEW_CRISP_EDGES.md`'s "Exporting to the game" section) still described
+the autonomous/debounced-auto-export design reverted 2026-08-04 — fixed both while already touching
+this exact code/topic, to describe the real manual-only trigger (status bar pill / Ctrl+E).
+
+---
+
+## 2026-08-16 — Tessellation point-count scoping investigation (not fixed, mapped)
+
+Follow-up to the caching work above and the same day's earlier per-item bake-timing log — a real
+export's log showed several assets (human_s, untitled_2, rock_large) costing 40-80x more than others
+with similar or even smaller polygon COUNTS and similar pixel counts. Investigated (not fixed, per
+explicit scope): the real driver is polygon POINT count, not polygon count or pixel count, and it
+compounds across three independent multipliers, all upstream of `PolygonSdf`'s own (already
+bbox-pruned) per-pixel cost:
+
+- **`StrokeRibbon._ROUND_STEPS := 8`** (`features/stroke_ribbon.gd`) — `_bend_points`'s ROUND join
+  branch (`_rail`'s per-interior-point call) unconditionally inserts `_ROUND_STEPS - 1 = 7` points at
+  **every** bend, regardless of how sharp or shallow the turn angle actually is. No early-out for a
+  near-collinear point. Contrast: the SAME file's `_cap_steps(half)` (a round CAP's own arc, not a
+  join) already scales its step count with stroke half-width — an existing in-file precedent for what
+  an adaptive fix could look like, just never applied to the join case.
+- **`FaceBoundarySampler.CURVE_STEPS := 12`** (`features/face_boundary_sampler.gd`) — every curved
+  face-boundary side samples into a flat 12 segments regardless of chord length or actual curvature.
+  Also reused by `EdgeJointGeometry.standalone_tangent_away_from_vertex` (its own doc comment already
+  explains why: "instead of the live canvas's screen-adaptive one, since there's no 'screen' for a
+  bake to adapt to" — confirming `CanvasView` maintains a SEPARATE, already-adaptive step count for
+  its own live face-fill rendering, a second in-repo precedent for what "done right" looks like here).
+- **`SketchStroke._MAX_SEGMENT_LEN := 0.5` / `_MAX_STEPS := 16`** (`features/sketch_stroke.gd`) —
+  `_densify` subdivides every base segment into up to 16 sub-steps: for a hand-drawn/sketchy edge,
+  this compounds directly with the ROUND-join multiplier above (each of the up-to-16 densified points
+  can itself trigger a 7-point join insertion) and is built fresh per `sketch_passes` (no sharing
+  between passes).
+
+Concrete confirmation from the real `library.svgartdb`: "untitled_2" (the `"64x64 draft"` asset, 27
+polygons) has 10 of 14 edges carrying `roughness/bowing/sketch_passes:2` with default (unset =
+`ROUND`) cap/join — several of its curved, sketchy edges' polygons land in the 800-1000+ POINT range
+each, versus terrain's ~5-8 points per polygon (32 straight, non-curved, non-sketchy edges) — this
+tracks its real cost far better than its "27 polygons" count does. "rock_large" (60 polygons, 0
+curved/sketchy edges — every stroke is a plain 2-point base) has small, cheap polygons despite the
+higher polygon count; its own real cost (17.6s color bake) comes from being pixel-count-bound instead
+(2 real gradients + 2 pattern links forcing the full-resolution color pass, not point-count-bound).
+
+**Call-site map (bake-only vs. also-live-reachable)** — `StrokeRibbon`/`SketchStroke` (via
+`build_strip`/`offset`/`passes`) are reachable from ALL of: `features/stroke_boundary_sampler.gd`
+(bake — the actual motivating cost site), `ui/canvas_view.gd` (live on-canvas rendering),
+`ui/color_edit_popup.gd` / `ui/outline_panel.gd` (live UI preview swatches), `documents
+/svg_exporter.gd` (SVG export) — so any density change here is NOT bake-only, it changes on-screen
+rendering and SVG output quality too. `FaceBoundarySampler.face_polygon`/`CURVE_STEPS` is reached by
+`features/stroke_boundary_sampler.gd` (bake) and `features/edge_joint_geometry.gd` (both bake, via
+`StrokeBoundarySampler`, AND live, via `CanvasView`'s own joint-bridging logic) and `features
+/paint_apply.gd` (a live but infrequent per-click bbox lookup, not per-frame) — notably NOT from
+`CanvasView`'s own direct face-fill *rendering*, which keeps its own separate adaptive step count
+(confirmed via `EdgeJointGeometry`'s own doc comment, above) — so `CURVE_STEPS` itself has a narrower
+live footprint than `StrokeRibbon`/`SketchStroke` do, but isn't bake-exclusive either.
+
+**What an adaptive fix would need to touch, at a high level (no code written)**: join/cap facet counts
+keyed off the actual turn angle instead of a flat constant, with `_cap_steps` as a working in-file
+precedent for the shape of that change; `CURVE_STEPS` keyed off curve chord length/on-screen size
+instead of a flat 12, the way `CanvasView`'s own live face-fill rendering already does for itself
+(second, independent precedent); `_densify`'s segment-length threshold would need to interact
+correctly with whatever bake-vs-live density split (if any) gets chosen for the two constants above,
+since it's the most universally-shared of the three (reachable from every site listed above). Not
+attempted here — deliberately scoped to investigation + write-up only, so a real design pass (touching
+shared rendering-quality-sensitive code, not bake-only) can happen deliberately, once caching's actual
+real-world impact is confirmed in practice.
+
+---
+
+## 2026-08-16 — Flat-only assets skip the 4x color supersample entirely (90s → real cut)
+
+Follow-up to bbox pruning below — still ~90s across 12 assets. The color bake pass is
+`COLOR_BAKE_MULTIPLIER^2` = 16x more texels than the SDF pass at the same per-pixel polygon-test
+cost (see `GamePreviewRenderer.color_bake_dims`), so it dominates however fast the per-pixel test
+itself gets. Its own doc comment already states the reason for existing: gradient/pattern banding on
+tall assets — and, in the same breath, "Flat (non-gradient) fills are unaffected either way — zero
+spatial frequency, any resolution reproduces them exactly." Most of a real asset library (per the
+user's own pasted log: rocks, terrain, trees, props) has zero gradients or hand-painted-texture
+faces — paying the 16x cost for them was pure waste the multiplier's own rationale never asked for.
+
+`AtlasExportCoordinator.run_export`'s prep phase now scans each asset's `paint`/`pattern_recipe_ids`
+(already computed there) for any real gradient/pattern; a flat-only asset's job carries
+`needs_hi_res_color: false`. `_bake_job` branches on it: true bakes the color pass exactly as before
+(full `color_bake_w`/`h`); false bakes it at the SDF's own coarser `bake_w`/`h` (16x fewer texels
+tested against every polygon) then `Image.resize(..., Image.INTERPOLATE_NEAREST)`s up to the dims
+the shared atlas packing still expects — NEAREST specifically so this never introduces a blend the
+hard-per-texel bake design doesn't otherwise have (see `PolygonSdf.bake_color`'s own "never
+blended/averaged at bake time" doc comment). This is, precisely, restoring the same-day-earlier
+pre-`COLOR_BAKE_MULTIPLIER` resolution for exactly the assets that multiplier was never about. The
+prep log line now tags a fast-path asset (`"[fast: flat, baked at sdf res]"`) so it's visible per-run
+which assets are/aren't getting the speedup — a real gradient asset (human_s in the pasted log) is
+unaffected, still bakes at full resolution.
+
+`AtlasPacker`/`AtlasManifest`/page composition are all untouched — every color image is still exactly
+`color_bake_w`×`color_bake_h` by the time it reaches them, regardless of which path baked it.
+
+---
+
+## 2026-08-16 — PolygonSdf bbox-pruned to cut Atlas Export's real bottleneck
+
+A real export against `library.svgartdb` (12 assets) pasted back by the user showed 384s total bake
+time, dominated by a handful of assets (human_s, rock_large, tree, untitled/untitled_2) taking
+20-100s+ EACH despite the parallel dispatch from the same day's earlier entry. `PolygonSdf.bake`/
+`bake_color`'s inner loop (`union_signed_distance`/`nearest_polygon_index`) was brute-force: every
+baked texel tested every polygon's every edge, no spatial acceleration — O(pixels × total edges)
+with a real per-call cost (`Geometry2D.get_closest_point_to_segment`/`is_point_in_polygon` are native
+calls, not free), independent of how many worker threads the batch dispatch uses. For an asset with
+many faces/parts (rock_large: 60 polygons) or a color bake up to 1024×1024
+(`COLOR_BAKE_MULTIPLIER`), this is the actual cost floor no amount of threading alone fixes.
+
+**Fix: axis-aligned bounding-box pruning, proven exact, not an approximation.** `PolygonSdf` gained
+`_bbox(poly)`/`_bboxes_of(polygons)`/`_bbox_distance_lower_bound(p, bbox)` — a polygon's boundary
+always lies within its own bbox, so the distance from `p` to that bbox is a valid LOWER BOUND on the
+polygon's true distance whenever `p` sits outside the bbox (if `p` is inside/on the bbox the bound is
+0 and useless, so those polygons are always still fully evaluated — this is what keeps deeply-
+overlapping/nested polygons correct, see the new `test_union_signed_distance_with_bboxes_still_
+evaluates_both_when_p_inside_both_bboxes` test). `union_signed_distance`/`nearest_polygon_index` both
+gained an optional trailing `bboxes: Array[Rect2] = []` param — a short/omitted array reproduces
+every existing caller's exact behavior unchanged (every pre-existing `polygon_sdf_test.gd` test still
+passes verbatim, since they don't pass bboxes). `bake()`/`bake_color()` now precompute `_bboxes_of`
+ONCE per call (not per pixel) and pass it straight through, so a pixel far from a given polygon skips
+that polygon's whole edge loop entirely — a large, provably-lossless win specifically for assets with
+many spatially-separated parts (scattered rocks, a character's many small features), exactly the
+profile of the slowest assets in the pasted log.
+
+**Also added: per-job self-timing in the export log**, since threading alone couldn't be ruled out as
+a contributing factor from the pasted log alone (completion-timestamp deltas always sum to the total
+by construction — that's not evidence of serialization one way or the other). `AtlasExportCoordinator
+._bake_job` now measures its own `sdf`/`color` bake duration with thread-local `Time.get_ticks_msec()`
+calls (no shared state, safe from a worker thread) and returns them alongside the images; the "baked
+X" log line now reads `own: sdf Nms + color Nms = Nms`, directly comparable against the log's own
+batch-elapsed timestamp — a big gap between the two would mean a task sat queued (a real scheduling
+problem to chase next), a matching gap confirms the cost is genuinely the bake compute itself (what
+this entry's fix targets).
+
+---
+
+## 2026-08-16 — Atlas Export progress dialog: two bars + timestamped per-item log
+
+Follow-up to the same day's "non-blocking + parallel bake" entry below — a real run against the
+project's own `library.svgartdb` was still taking ~10 minutes even parallelized, and the status bar's
+thin inline bar gave no way to see WHERE the time was going. Two changes:
+
+- **`AtlasExportProgressDialog`** (`ui/`, new, `PopupPanel`, code-built in `_ready()` per this repo's
+  UI convention) — opened by `editor_shell._run_export()` right before the `run_export` await
+  (`_export_progress_dialog.open()`), closed only by the user's own Close button (unlocked via
+  `finish()` once the await resolves — deliberately doesn't auto-hide, so a failure's log stays
+  readable). Two `ProgressBar`s: "Overall" (whole-batch %, mirrors `StatusBar`'s existing bar just
+  bigger/labelled) and a second phase bar showing just the CURRENT phase's own % ("Preparing" /
+  "Baking" / "Writing"). A 400×300 `TextEdit` log accumulates one line per notable event, each
+  stamped `[  12.3s]` — elapsed since `open()`, i.e. since the export actually started — via
+  `log_line()`.
+- **`AtlasExportCoordinator`** gained two more signals to feed it: `export_phase_progress(phase,
+  done, total)` (resets per phase, unlike the existing whole-batch `export_progress`) and
+  `export_item_logged(message)`. The bake phase's dispatch changed from one `WorkerThreadPool
+  .add_group_task` call back to individual `add_task` calls (one per asset, `task_ids` polled
+  per-index each frame) specifically so each asset's own completion can be detected and logged by
+  name — a single aggregate processed-count (what `add_group_task` exposes) can't answer "which
+  asset is slow," only "how many are done so far." Every prep step and every bake completion gets
+  its own log line (`"prepped <name>  (sdf WxH, color WxH, N polygon(s))"` / `"baked <name>
+  (i/N)"`), so a slow run's log now directly shows which specific asset(s) dominate the time and
+  how large their bake dimensions are — the actual diagnostic the flat 10-minute number couldn't
+  give. `StatusBar`'s existing inline bar is untouched (still wired to `export_progress` alongside
+  the dialog) — ambient feedback stays available even with the dialog closed.
+
+**Not yet fixed, flagged instead**: `PolygonSdf.bake`/`bake_color`'s core loop
+(`nearest_polygon_index`/`union_signed_distance`) is brute-force — every baked texel tests every
+polygon's every edge, no spatial acceleration (grid/BVH). For an asset with many faces/edges at
+`COLOR_BAKE_MULTIPLIER`'s up-to-1024×1024 color resolution, that's O(pixels × total edges) with a
+real constant-factor cost, independent of how many CPU cores the new parallel dispatch throws at it
+— likely the actual reason a real-world library still takes minutes. The new per-item log is what
+would confirm this (large-bake-dimension assets should dominate the log's timing) — a spatial-index
+fix is a separate, bigger change, not attempted here.
+
+---
+
+## 2026-08-16 — Atlas Export runs non-blocking with a progress bar, parallel bake
+
+`AtlasExportCoordinator.run_export` used to run as one uninterrupted synchronous call (an `await`
+only ever suspended for a hand-painted-texture face's GPU bake, per its own old doc comment) — a
+library with many assets froze the whole app for the batch's duration, with the status bar's
+"changes not exported yet" pill just gone and nothing to show it was working, not stuck. Two
+changes, both scoped to `run_export` itself:
+
+- **Non-blocking**: split into a sequential prep phase (materialize + `StrokeBoundarySampler.build`
+  + any GPU pattern bake) that now `await get_tree().process_frame`s once per asset regardless of
+  whether anything GPU-bound is in flight, and a separate bake phase (below). A new
+  `export_progress(done: int, total: int)` signal fires throughout both — `editor_shell` wires it to
+  `StatusBar.set_export_progress` once, right after `_status`/`_atlas_export` both exist (`_build_ui`,
+  after `export_requested.connect`).
+- **Parallel bake**: `PolygonSdf.bake`/`bake_color` (the actual per-asset pixel cost — up to
+  256×256 SDF + 1024×1024 color per asset, see `GamePreviewRenderer.SDF_BAKE_MAX_CELLS`/
+  `COLOR_BAKE_MULTIPLIER`) are pure CPU math over already-prepped data (no Node/Viewport/autoload
+  access) once the prep phase has resolved them, safe to run off the main thread. Dispatched via
+  `WorkerThreadPool.add_group_task` (one call, `jobs.size()` elements) instead of one asset at a
+  time on the main thread — `WorkerThreadPool.get_group_processed_element_count` doubles as the live
+  progress source while polling `await get_tree().process_frame` for completion. Each worker only
+  ever writes its own index into a pre-`resize()`d `bake_results` Array (never appended/resized
+  concurrently) — safe without a Mutex, the standard WorkerThreadPool parallel-for idiom.
+
+`StatusBar` gained `_export_progress` (a `ProgressBar`, `ThemeProvider.COLOR_ACCENT` fill) shown via
+`set_export_running(true)` in place of both the pill and the passive "export ✓ <time>" label —
+`set_export_status` (already called at the end of `_run_export`) now also calls
+`set_export_running(false)`, so `editor_shell` only ever needs the one `true` call before the
+`await`. No `AssetDocument.FORMAT_VERSION` bump — UI/execution-shape only, nothing persisted changed.
+
+---
+
 ## 2026-08-16 — Real gradients + stroke/line geometry in the game-exported atlas
 
 The game-exported atlas (`AtlasExportCoordinator`/`PolygonSdf`, see `.claude/docs/PREVIEW_CRISP_

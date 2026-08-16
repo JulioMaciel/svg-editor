@@ -28,7 +28,12 @@ const SDF_BAKE_MAX_CELLS := 256
 ## density a tight gradient (e.g. a small iris highlight spanning under 3 grid cells on a tall
 ## multi-part asset, where SDF_BAKE_MAX_CELLS caps the WHOLE asset's texel budget) visibly bands.
 ## Flat (non-gradient) fills are unaffected either way — zero spatial frequency, any resolution
-## reproduces them exactly. See DEVLOG 2026-08-16.
+## reproduces them exactly. See DEVLOG 2026-08-16. Taken literally by
+## `AtlasExportCoordinator._bake_job`'s `needs_hi_res_color` fast path (same-day follow-up, DEVLOG
+## "Flat-only assets skip the 4x color supersample entirely") — a flat/pattern-and-gradient-free
+## asset's color pass is baked at the SDF's own coarser resolution and nearest-upscaled to this
+## multiplier's dims instead of actually testing every polygon at the full supersampled density; the
+## FINAL page still packs at this multiplier's size either way, only the compute cost differs.
 const COLOR_BAKE_MULTIPLIER := 4
 
 ## The color control texture's own bake dims — an EXACT integer multiple of `sdf_dims` (from
