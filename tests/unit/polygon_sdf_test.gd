@@ -226,6 +226,31 @@ func test_bake_color_invalid_callable_entry_falls_back_to_flat_color() -> void:
 	assert_eq(img.get_pixel(0, 0), Color(1, 0, 0, 1))
 
 
+## The 2026-08-16 dark-fringe fix: a `paint` callable returning a partially-transparent color (a real
+## gradient stop, e.g. EdgeGradient's tip_fade) must be stored PREMULTIPLIED (rgb * a), not straight —
+## `GamePreviewRenderer`'s shader relies on this to keep filter_linear from bleeding a transparent
+## texel's own arbitrary underlying RGB into a neighboring opaque one (DEVLOG (10)'s old bug,
+## reintroduced by real per-pixel alpha and fixed the same general way — see that file's own doc
+## comment and DEVLOG 2026-08-16).
+func test_bake_color_stores_paint_alpha_premultiplied() -> void:
+	var paint: Array[Callable] = [func(_p: Vector2) -> Color: return Color(1.0, 0.4, 0.2, 0.5)]
+	var img := PolygonSdf.bake_color([SQUARE], [Color.BLUE], 4, 4, 1.0, [], [], paint)
+	var got := img.get_pixel(0, 0)
+	assert_lt(absf(got.r - 0.5), 0.01)   # 1.0 * 0.5
+	assert_lt(absf(got.g - 0.2), 0.01)   # 0.4 * 0.5
+	assert_lt(absf(got.b - 0.1), 0.01)   # 0.2 * 0.5
+	assert_lt(absf(got.a - 0.5), 0.01)   # alpha itself stays straight
+
+
+## A fully-transparent paint result must premultiply down to (0,0,0,0) regardless of its own nominal
+## RGB -- this specific case (an arbitrary-colored but wholly-invisible texel) is exactly what used to
+## bleed a dark/wrong-colored fringe into a neighboring opaque texel under bilinear filtering.
+func test_bake_color_fully_transparent_paint_premultiplies_to_black() -> void:
+	var paint: Array[Callable] = [func(_p: Vector2) -> Color: return Color(1.0, 1.0, 1.0, 0.0)]
+	var img := PolygonSdf.bake_color([SQUARE], [Color.BLUE], 4, 4, 1.0, [], [], paint)
+	assert_eq(img.get_pixel(0, 0), Color(0, 0, 0, 0))
+
+
 func test_bake_color_picks_nearest_faces_own_color_not_a_blend() -> void:
 	var far_square := PackedVector2Array([Vector2(16, 0), Vector2(20, 0), Vector2(20, 4), Vector2(16, 4)])
 	var img := PolygonSdf.bake_color([SQUARE, far_square], [Color.RED, Color.BLUE], 20, 4)

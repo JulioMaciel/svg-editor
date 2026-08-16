@@ -80,11 +80,23 @@ void fragment() {
     two faces of the same asset* (a terrain patch, a tree's layered canopy, a rock's shading blob)
     only shows up in `color_tex`, and nearest-filtering it rendered those internal seams raw
     pixel-blocky — the exact problem this feature exists to fix, just relocated. Switching to
-    `filter_linear` fixes it, and is safe against reintroducing (10)'s dark-fringe bug (which was
-    blending toward a genuinely *transparent* background texel in the old raw-raster path):
-    `bake_color` only returns a fully transparent image when `polygons` is empty for the *whole*
-    bake — any real asset (at least one face) is opaque everywhere in this texture, so linear
-    sampling only ever blends between two real face colors, never toward transparency.
+    `filter_linear` fixes it, and was originally safe against reintroducing (10)'s dark-fringe bug
+    (which was blending toward a genuinely *transparent* background texel in the old raw-raster
+    path) on the reasoning that "any real asset is opaque everywhere in this texture, so linear
+    sampling only ever blends between two real face colors, never toward transparency" — true for a
+    flat swatch, but **(10)'s bug was genuinely REINTRODUCED once real gradients could bake (DEVLOG
+    2026-08-16 (4))**: `paint`'s callable is evaluated even for the nearest-polygon halo/fallback
+    outside a polygon's own silhouette, and a gradient with a transparent stop (a real, legitimate
+    author choice — e.g. `tip_fade`, or a soft cross-track-faded stroke edge) returns a genuinely
+    transparent color there, right next to a flat-opaque neighbor polygon — the same dark-fringe
+    blend, just from gradient content instead of raw background. Fixed the general way instead of
+    special-casing it away: `bake_color` now stores PREMULTIPLIED alpha (`rgb*a, a`), so a
+    transparent texel's stored RGB is always `(0,0,0)` regardless of its nominal color — bilinear
+    blending toward it can only ever pull a neighbor toward transparent, never toward an arbitrary
+    dark color. The shader un-premultiplies right after sampling (`fill.rgb / max(fill.a, EPS)`),
+    before Godot's own straight-alpha `canvas_item` blend — see `CRISP_EDGE_ATLAS_SHADER_SRC`'s own
+    doc comment. A no-op for any opaque texel, so this doesn't change how any flat/opaque asset
+    renders.
   - **Which face's color wins at a given texel is containment-first, not nearest-boundary-first
     (DEVLOG (19)).** `PolygonSdf.nearest_polygon_index` used to pick whichever polygon's boundary
     was geometrically closest, full stop — for a point genuinely inside one face (e.g. the tree

@@ -174,6 +174,21 @@ static func nearest_polygon_index(p: Vector2, polygons: Array[PackedVector2Array
 ## (see the class doc comment — "no domain-class access") by letting each polygon's own builder
 ## close over whichever formula actually applies. Omitted/short array (the default `[]`) reproduces
 ## every prior call's exact behavior — no change to the pattern/flat priority below it.
+##
+## Stored PREMULTIPLIED (`rgb * a, a` — 2026-08-16 fix, DEVLOG): a flat/pattern fill is always opaque
+## in practice, so this was a historically-safe no-op (`rgb*1 == rgb`) — but `paint`'s per-pixel
+## gradient callable can now legitimately return alpha < 1 (an `EdgeGradient` with a transparent
+## stop, e.g. `tip_fade`), INCLUDING for points outside a polygon's own silhouette (`paint[idx]` is
+## still called for the nearest-polygon halo, same as the flat-color fallback always was — see
+## `nearest_polygon_index`). Storing straight (non-premultiplied) alpha there reintroduced exactly
+## DEVLOG (10)'s old dark-fringe bug: `filter_linear` bilinearly blends a transparent texel's own RGB
+## right along with its alpha, and a transparent gradient stop's underlying RGB is arbitrary (often
+## black, e.g. `Color("00000000")`) — blending toward that from a neighboring OPAQUE texel darkens/
+## grays it, visible exactly at a seam between two different baked polygons (a real bug on a
+## multi-segment gradient stroke, DEVLOG 2026-08-16). Premultiplying here is the standard fix:
+## `GamePreviewRenderer`'s shader un-premultiplies once, right after its own texture sample (before
+## Godot's own straight-alpha blend), so a transparent texel's contribution to a bilinear blend is
+## always (0,0,0) regardless of its nominal RGB, never an arbitrary dark color.
 static func bake_color(polygons: Array[PackedVector2Array], colors: Array[Color], width: int, height: int,
 		cell_size: float = 1.0, pattern_images: Array[Image] = [], pattern_uv_scale: Array[float] = [],
 		paint: Array[Callable] = []) -> Image:
@@ -185,17 +200,19 @@ static func bake_color(polygons: Array[PackedVector2Array], colors: Array[Color]
 		for x in width:
 			var p := Vector2((x + 0.5) * cell_size, (y + 0.5) * cell_size)
 			var idx := nearest_polygon_index(p, polygons, bboxes)
+			var c: Color
 			var sampler: Callable = paint[idx] if idx < paint.size() else Callable()
 			if sampler.is_valid():
-				img.set_pixel(x, y, sampler.call(p))
-				continue
-			var pattern: Image = pattern_images[idx] if idx < pattern_images.size() else null
-			if pattern != null:
-				var raw_scale := pattern_uv_scale[idx] if idx < pattern_uv_scale.size() else 0.0001
-				var uv := p / maxf(raw_scale, 0.0001)
-				var px := clampi(int(fposmod(uv.x, 1.0) * pattern.get_width()), 0, pattern.get_width() - 1)
-				var py := clampi(int(fposmod(uv.y, 1.0) * pattern.get_height()), 0, pattern.get_height() - 1)
-				img.set_pixel(x, y, pattern.get_pixel(px, py))
+				c = sampler.call(p)
 			else:
-				img.set_pixel(x, y, colors[idx])
+				var pattern: Image = pattern_images[idx] if idx < pattern_images.size() else null
+				if pattern != null:
+					var raw_scale := pattern_uv_scale[idx] if idx < pattern_uv_scale.size() else 0.0001
+					var uv := p / maxf(raw_scale, 0.0001)
+					var px := clampi(int(fposmod(uv.x, 1.0) * pattern.get_width()), 0, pattern.get_width() - 1)
+					var py := clampi(int(fposmod(uv.y, 1.0) * pattern.get_height()), 0, pattern.get_height() - 1)
+					c = pattern.get_pixel(px, py)
+				else:
+					c = colors[idx]
+			img.set_pixel(x, y, Color(c.r * c.a, c.g * c.a, c.b * c.a, c.a))
 	return img

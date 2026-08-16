@@ -66,8 +66,14 @@ static func color_bake_dims(sdf_dims: Dictionary) -> Dictionary:
 ## fades a stroke's own ends to transparent, `StrokeBoundarySampler`/`EdgeGradientMath`): dropping it
 ## and using face_coverage alone (silhouette-only, binary within the ribbon polygon) rendered a
 ## tip-faded stroke at full opacity across its whole length, losing the fade entirely — a uniform
-## blob instead of a tapered line. A no-op for every opaque fill (fill.a == 1.0 everywhere), so this
-## doesn't change how any existing flat/opaque-gradient asset renders. Every packed
+## blob instead of a tapered line. `color_atlas` itself is baked PREMULTIPLIED now too (same DEVLOG
+## entry, `PolygonSdf.bake_color`'s own doc comment) — `fill.rgb /= max(fill.a, EPS)` right after the
+## texture sample recovers straight alpha for Godot's own (non-premultiplied) canvas_item blend,
+## while still getting premultiplied's real benefit at the `filter_linear` sample itself: a
+## transparent texel's RGB no longer darkens/grays a neighboring opaque texel under bilinear
+## filtering (the classic dark-fringe artifact, DEVLOG (10) — reintroduced by real per-pixel alpha,
+## fixed the same general way here). Both are a no-op for every opaque fill (fill.a == 1.0
+## everywhere), so neither changes how any existing flat/opaque-gradient asset renders. Every packed
 ## sprite lives at its own rect within one shared `sdf_atlas`/`color_atlas` page pair (AtlasManifest
 ## v3 — one `page`/`rect` covers both, since both are packed from the same AtlasPacker.pack() call),
 ## so many sprites can batch into a single MultiMeshInstance2D drawcall per atlas page.
@@ -95,11 +101,15 @@ void vertex() {
 
 void fragment() {
 	vec4 fill = texture(color_atlas, UV);
+	// color_atlas is baked premultiplied (PolygonSdf.bake_color) so filter_linear blends a
+	// transparent texel's RGB as (0,0,0), not its own arbitrary underlying color -- un-premultiply
+	// here, after the sample, to hand Godot's straight-alpha canvas_item blend the right RGB.
+	vec3 straight_rgb = fill.rgb / max(fill.a, 0.0001);
 	float enc = texture(sdf_atlas, UV).r;
 	float d = (enc - 0.5) * 2.0 * spread_cells;
 	float aa = max(fwidth(d) * 0.25, 0.0001);
 	float face_coverage = 1.0 - smoothstep(-aa, aa, d);
-	COLOR = vec4(fill.rgb, face_coverage * fill.a);
+	COLOR = vec4(straight_rgb, face_coverage * fill.a);
 }
 """
 

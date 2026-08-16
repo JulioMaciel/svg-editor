@@ -5,6 +5,45 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-16 (4) — Baked color texture reintroduced the old dark-fringe bug (DEVLOG (10)) now that
+## gradient alpha is real; fixed with premultiplied storage
+
+Follow-up to (3) below, same day: the `face_coverage * fill.a` fix restored the tip-fade taper, but
+the user reported the fix was still wrong — `human_s/head/nose`'s mouth/whisker curve (a ~9-segment
+standalone chain, some segments flat opaque white, others a cross-track gradient with alpha-0 stops
+at the width edges) baked mostly dim/gray instead of crisp bright white, and looked visibly
+disconnected at the segment joints ("no linking corners").
+
+Root cause: `PolygonSdf.bake_color` stores each texel's color STRAIGHT (non-premultiplied). A
+gradient's `paint` callable is evaluated even for points OUTSIDE its own polygon (the "nearest
+polygon" halo/fallback every texel gets, same as the flat-color path always used) — and for a point
+well outside this asset's gradient stroke, `cross_track_t` clamps to exactly 0 or 1, returning that
+gradient's OWN boundary stop color, which here is `Color("00000000")` — transparent BLACK. So the
+region around/between this gradient segment and its FLAT-OPAQUE-WHITE neighbor segments (packed only
+a texel or two apart, all part of the same tight multi-segment chain) bakes as opaque-white right
+next to transparent-black. `color_atlas` samples `filter_linear` (bilinear) at runtime — blending an
+opaque-white texel with a transparent-BLACK one drags the RGB toward black too, not just the alpha,
+producing a dark/gray fringe exactly at each joint. This is the EXACT bug class DEVLOG (10) fixed
+years ago for flat fills ("any real asset is opaque everywhere in this texture, so linear sampling
+only ever blends between two real face colors, never toward transparency") — reintroduced because
+that invariant assumed every fallback color was opaque, which stopped being true the moment a real
+gradient could have a legitimately transparent stop.
+
+Fix: `bake_color` now stores PREMULTIPLIED alpha (`rgb * a, a`) — a no-op for any opaque texel
+(`rgb*1 == rgb`), but a transparent texel's stored RGB is now always `(0,0,0)` regardless of its
+nominal color, so bilinear blending toward it can only ever pull the neighbor toward transparent, not
+toward an arbitrary dark color. `GamePreviewRenderer`'s shader un-premultiplies right after its own
+texture sample (`fill.rgb / max(fill.a, EPS)`) so Godot's own (straight-alpha) canvas_item blend still
+gets the correct final RGB — premultiplication only matters at the `filter_linear` sample itself.
+
+**Verification**: parse clean, full suite green (1445 tests — 2 new in `polygon_sdf_test.gd`
+locking in premultiplied storage, including a fully-transparent-with-arbitrary-RGB case). Real bake:
+re-baked `human_s` through the fixed pipeline (composited via the corrected shader formula) — the
+mouth/whisker curve is now crisp, uniformly bright, and fully connected at every joint, matching the
+app canvas exactly; no new probe script kept (deleted after use, same as prior entries). EXE rebuilt.
+
+---
+
 ## 2026-08-16 (3) — Runtime shader was discarding the baked color texture's own alpha, flattening
 ## tip-faded stroke gradients to a full-opacity blob
 
