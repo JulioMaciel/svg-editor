@@ -5,6 +5,45 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-17 (2) — Per-shape hidden faces/edges now excluded from export/atlas bake (real bug fix)
+
+Bug report: a shape hidden via the Layers panel's per-shape eye toggle, inside an otherwise-visible
+layer/sub-layer, still rendered visible in the game (SVG export + atlas bake both still baked it).
+Traced to a deliberate standing decision from the original 2026-08-01 "Per-shape hide" feature
+(`CLAUDE.md`): the toggle was scoped editor-only on purpose — `CanvasView`/`Picker` skip a hidden
+face/edge, but `SvgExporter`/`StrokeBoundarySampler` never checked `FaceData.hidden`/`EdgeData
+.hidden` at all, only hidden LAYERS. Confirmed with the user this was the actual complaint (not a
+different regression) before touching anything — the old scoping was intentional, tested
+(`export_bounds_test.gd`'s own regression guard asserted the OLD behavior), and documented in three
+places, so reversing it needed to update all three, not just the code.
+
+**Fix**: four call sites gained a `.hidden` skip, mirroring their existing hidden-LAYER check:
+- `SvgExporter.to_svg` — skips a hidden face/edge in the main per-layer draw loop, and in
+  `_gradient_defs`/`_edge_gradient_defs` (so a hidden gradient face/edge doesn't even emit an unused
+  `<def>`).
+- `FaceBoundarySampler._visible_faces` — skips `f.hidden`.
+- `StrokeBoundarySampler.build` — skips a FACE-kind shape whose `f.hidden`, or an EDGE-kind
+  standalone chain whose seed edge's `.hidden` (the whole chain shares one hidden state, set
+  together by `TopologyOps.set_shape_hidden`'s cascade — checking the seed is representative, same
+  convention `shape_outline_info` already uses).
+- `ExportBounds._visible_edge_ids` — now also excludes a per-shape-hidden shape's edges from the
+  export-region bbox/padding scan, so a hidden shape's geometry no longer inflates the canvas size
+  either (previously it did, even though — before this fix — it was also the only thing that DID
+  get baked into that inflated canvas).
+
+`EdgeData.outline_hidden` (the separate, narrower "keep fill, hide just the stroke" toggle) is
+UNCHANGED — still draw-only/editor-only, a shape with `outline_hidden` set still bakes its stroke.
+Only the whole-shape `hidden` eye toggle changed scope.
+
+Updated to match: `CLAUDE.md`'s "Per-shape hide, rename, reorder" bullet, `ATLAS_EXPORT.md`'s
+`ExportBounds` visibility-awareness paragraph, and three tests that had asserted the old behavior as
+a deliberate regression guard (`export_bounds_test.gd
+test_per_shape_hidden_face_still_included_in_bounds`, `stroke_boundary_sampler_test.gd
+test_hidden_and_outline_hidden_edges_still_bake`) — flipped to assert exclusion instead, plus two
+new `svg_exporter_test.gd` cases for the SVG path directly.
+
+---
+
 ## 2026-08-17 (1) — Decimal sub-grid: persistent toggle replaced with a live modifier-hold gesture
 
 Reworked the decimal sub-grid feature from a sticky ToolBar/Alt+Wheel toggle into a live Alt/Ctrl/

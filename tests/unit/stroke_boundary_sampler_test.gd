@@ -184,10 +184,11 @@ func test_face_boundary_stroke_overlaps_and_wins_over_its_own_faces_fill_along_t
 	assert_eq(img.get_pixel(5, 5), Color.WHITE)  # deep interior, untouched by any stroke
 
 
-## Hidden/outline-hidden are explicitly editor-only per this codebase's own standing decision
-## (CLAUDE.md "Per-shape hide, rename, reorder": "export/atlas bake are untouched") -- locking that
-## same convention in for the new stroke path too.
-func test_hidden_and_outline_hidden_edges_still_bake() -> void:
+## `hidden` now excludes a shape from the bake too (2026-08-17, flipping the old "editor-only"
+## standing decision -- see CLAUDE.md "Per-shape hide"); `outline_hidden` stays a separate,
+## narrower draw-only toggle (fill/shape still bakes, only the on-canvas stroke preview is
+## suppressed) and is untouched by this change.
+func test_hidden_edge_excluded_but_outline_hidden_edge_still_bakes() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var v1 := doc.vertices.add(Vector2i(0, 0))
@@ -199,7 +200,7 @@ func test_hidden_and_outline_hidden_edges_still_bake() -> void:
 	doc.edges.get_edge(e1).hidden = true
 	doc.edges.get_edge(e2).outline_hidden = true
 	var built := StrokeBoundarySampler.build(doc)
-	assert_size(built["polygons"], 2)
+	assert_size(built["polygons"], 1)
 
 
 ## `offset` must translate a gradient face's own axis in lockstep with its polygon -- a real bug

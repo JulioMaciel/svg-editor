@@ -124,16 +124,17 @@ func test_hidden_layer_wide_stroke_does_not_inflate_padding() -> void:
 	assert_eq(bounds, Rect2i(-1, -1, 4, 2))
 
 
-## Regression guard: per-shape FaceData.hidden is a DELIBERATE, separate standing decision (hidden
-## shapes still bake/export) -- only hidden LAYERS are excluded from bounds. A future pass must not
-## accidentally conflate the two.
-func test_per_shape_hidden_face_still_included_in_bounds() -> void:
+## Regression guard, flipped 2026-08-17: per-shape FaceData.hidden/EdgeData.hidden now excludes a
+## shape from export/bake too (see CLAUDE.md "Per-shape hide"), so its geometry must not inflate the
+## export region either -- a doc whose only geometry is one hidden shape falls back to the same
+## minimal empty-doc region a truly-empty doc gets.
+func test_per_shape_hidden_face_excluded_from_bounds() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(50, 50), 2, layer, Color.RED, Color.BLACK, 0.0)
 	TopologyOps.set_shape_hidden(doc, SelectionModel.Kind.FACE, fid, true)
 	var bounds := ExportBounds.compute(doc)
-	assert_eq(bounds, Rect2i(47, 47, 6, 6))
+	assert_eq(bounds, Rect2i(0, 0, ExportBounds.EMPTY_FALLBACK_CELLS, ExportBounds.EMPTY_FALLBACK_CELLS))
 
 
 func test_translate_shifts_every_polygon_point() -> void:

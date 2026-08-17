@@ -317,10 +317,15 @@ the shared game-facing atlas by Atlas Export (`AtlasExportCoordinator`, the one 
   above) gained their own eye toggle, double-click rename, and drag-to-reorder, mirroring what
   layer rows already had.** `FaceData`/`EdgeData` gained `hidden: bool` and `name: String` (empty =
   no override); `FaceStore`/`EdgeStore.set_hidden`/`set_name` mirror the existing `set_layer`
-  setter shape. Hide is **editor-only** — `CanvasView._draw_faces_and_edges` and
-  `Picker.topmost_face`/`nearest_edge` skip a hidden face/edge, but export/atlas bake are
-  untouched (deliberately narrower than hidden **layers**, which do skip export — see
-  `face_boundary_sampler.gd`/`SvgExporter`'s `layer.visible` checks). **Vertex handles follow
+  setter shape. Hide was editor-only until 2026-08-17 (`CanvasView._draw_faces_and_edges` and
+  `Picker.topmost_face`/`nearest_edge` skip a hidden face/edge) -- **now also excludes the shape
+  from export/atlas bake**, reversing that original scoping after a real bug report (a shape hidden
+  via this toggle still rendered visible in-game): `SvgExporter.to_svg`, `FaceBoundarySampler
+  ._visible_faces`, `StrokeBoundarySampler.build`, and `ExportBounds._visible_edge_ids` all now skip
+  a per-shape-hidden face/chain the same way they already skip a hidden **layer** (see
+  `face_boundary_sampler.gd`/`SvgExporter`'s `layer.visible` checks -- same scope now, just one
+  granularity finer). `EdgeData.outline_hidden` (below) is unaffected -- still draw-only/editor-only,
+  a shape with `outline_hidden` set still bakes its stroke. **Vertex handles follow
   per-shape hide too (2026-08-01)** — `CanvasView._vertex_on_visible_layer` now also requires an
   owning edge/face be unhidden, not just its layer visible, so a shared vertex only keeps showing
   if some OTHER visible+unhidden owner remains (reverses the original "ANY owner visible" rule);

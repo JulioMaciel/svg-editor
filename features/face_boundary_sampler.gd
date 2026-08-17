@@ -38,14 +38,17 @@ static func pattern_recipe_ids(doc: AssetDocument) -> Array[int]:
 
 
 ## Shared iteration order behind polygons()/fill_colors() — every visible face across every visible
-## layer, in document order.
+## layer, in document order. Also skips a per-shape-hidden face (`FaceData.hidden`) — see CLAUDE.md
+## "Per-shape hide" (2026-08-17: hidden shapes now excluded from export/bake, not just the canvas).
 static func _visible_faces(doc: AssetDocument) -> Array[FaceData]:
 	var out: Array[FaceData] = []
 	for layer_id in doc.layers.order():
 		if not doc.layers.is_visible(layer_id):
 			continue
 		for fid in doc.faces.ids_in_layer(layer_id):
-			out.append(doc.faces.get_face(fid))
+			var f := doc.faces.get_face(fid)
+			if f != null and not f.hidden:
+				out.append(f)
 	return out
 
 

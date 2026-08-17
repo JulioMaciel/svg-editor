@@ -399,6 +399,32 @@ func test_hidden_parent_layer_skips_its_sub_layer() -> void:
 	assert_false(svg.contains("<polygon"))
 
 
+## `FaceData.hidden`/`EdgeData.hidden` (the Layers panel's per-shape eye toggle) now also skip
+## export, not just the canvas/picker -- reverses the old "editor-only" standing decision, per a
+## real bug report: a shape hidden via that toggle still rendered visible in-game (2026-08-17).
+func test_hidden_face_skipped() -> void:
+	var doc := _square_doc()
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(1, 0))
+	var v3 := doc.vertices.add(Vector2i(1, 1))
+	var fid := doc.faces.add(PackedInt32Array([v1, v2, v3]), layer, Color.RED)
+	doc.faces.get_face(fid).hidden = true
+	var svg := SvgExporter.to_svg(doc)
+	assert_false(svg.contains("<polygon"))
+
+
+func test_hidden_edge_skipped() -> void:
+	var doc := _square_doc()
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(1, 0))
+	var eid := doc.edges.add(v1, v2, layer, Color.BLACK, 1.0)
+	doc.edges.get_edge(eid).hidden = true
+	var svg := SvgExporter.to_svg(doc)
+	assert_false(svg.contains("<line"))
+
+
 func test_layer_opacity_omitted_at_default() -> void:
 	var doc := _square_doc()
 	var svg := SvgExporter.to_svg(doc)

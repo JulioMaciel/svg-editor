@@ -121,9 +121,10 @@ entry)** — `ExportBounds.compute`'s bbox and stroke-width padding scan both us
 vertex/edge in the whole document regardless of layer visibility, wastefully inflating the bake
 canvas with hidden-layer geometry that `StrokeBoundarySampler.build` already correctly excludes from
 what actually gets drawn. Fixed via a new `_visible_edge_ids` helper mirroring that same sampler's own
-walk. Per-shape `FaceData.hidden`/`EdgeData.hidden` remain deliberately unaffected — those still bake
-(a separate, documented standing decision, see `../../CLAUDE.md` "Per-shape hide") — only hidden
-LAYERS/sub-layers are excluded, matching what's already excluded from the bake itself.
+walk -- and now also skips a per-shape-hidden face/chain (2026-08-17, see `../../CLAUDE.md`
+"Per-shape hide" -- reverses that entry's own prior "deliberately unaffected, still bakes" note,
+after a real bug report that a hidden shape rendered visible in-game), matching what's now excluded
+from the bake itself for both hidden layers/sub-layers AND hidden shapes.
 
 ## File map
 

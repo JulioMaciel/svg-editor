@@ -8,7 +8,9 @@ extends RefCounted
 ##
 ## Walks `TopologyOps.layer_shapes` per visible layer (the SAME non-quadratic "one shape = a face +
 ## its boundary, or one standalone chain" enumeration the Layers panel already uses) instead of
-## re-deriving standalone-ness per edge across the whole document — reuses `FaceBoundarySampler
+## re-deriving standalone-ness per edge across the whole document — also skips a per-shape-hidden
+## shape (`FaceData.hidden` / the chain's seed `EdgeData.hidden`, see CLAUDE.md "Per-shape hide") —
+## reuses `FaceBoundarySampler
 ## .face_polygon` for fills, `StrokeRibbon`/`DashSplitter`/`SketchStroke` (the SAME primitives
 ## `CanvasView._draw_ribbon_edge` already builds on-screen ribbons from) for strokes, and
 ## `EdgeJointGeometry`/`EdgeGradientMath` for joint-gap-fills and per-point gradient color.
@@ -44,14 +46,18 @@ static func build(doc: AssetDocument, offset: Vector2 = Vector2.ZERO, texels_per
 			var edge_ids: Array[int] = shape["edge_ids"]
 			if shape["kind"] == SelectionModel.Kind.FACE:
 				var f := doc.faces.get_face(int(shape["seed_id"]))
-				if f != null:
-					_append_face(doc, f, offset, polygons, colors, paint, pattern_recipe_ids)
+				if f == null or f.hidden:
+					continue
+				_append_face(doc, f, offset, polygons, colors, paint, pattern_recipe_ids)
 				# A face's own boundary edges never get joint-bridge treatment (a shape's corner is
 				# a deliberate `join`, not a chain joint to flush away — matches
 				# `_joint_cap_overrides` leaving face boundaries alone on canvas).
 				for eid in edge_ids:
 					_append_edge(doc, eid, offset, texels_per_cell, -1, -1, polygons, colors, paint, pattern_recipe_ids)
 			else:
+				var seed_edge := doc.edges.get_edge(int(shape["seed_id"]))
+				if seed_edge == null or seed_edge.hidden:
+					continue
 				_append_standalone_chain(doc, edge_ids, offset, texels_per_cell, polygons, colors, paint, pattern_recipe_ids)
 	return {"polygons": polygons, "colors": colors, "paint": paint, "pattern_recipe_ids": pattern_recipe_ids}
 

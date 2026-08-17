@@ -30,9 +30,15 @@ static func to_svg(doc: AssetDocument) -> String:
 		var opacity_attr := "" if is_equal_approx(layer.opacity, 1.0) else ' opacity="%s"' % String.num(layer.opacity, 3)
 		lines.append('  <g inkscape:groupmode="layer" id="layer%d" inkscape:label="%s"%s>' % [layer_id, _escape(layer.name), opacity_attr])
 		for fid in doc.faces.ids_in_layer(layer_id):
-			lines.append(_face_svg(doc, doc.faces.get_face(fid), fid, offset))
+			var f := doc.faces.get_face(fid)
+			if f.hidden:
+				continue
+			lines.append(_face_svg(doc, f, fid, offset))
 		for eid in doc.edges.ids_in_layer(layer_id):
-			lines.append(_edge_svg(doc, eid, doc.edges.get_edge(eid), offset, edge_grad_ids.get(eid, "")))
+			var e := doc.edges.get_edge(eid)
+			if e.hidden:
+				continue
+			lines.append(_edge_svg(doc, eid, e, offset, edge_grad_ids.get(eid, "")))
 		lines.append('  </g>')
 	lines.append('</svg>')
 	return "\n".join(lines) + "\n"
@@ -49,6 +55,8 @@ static func _gradient_defs(doc: AssetDocument, offset: Vector2) -> String:
 			continue
 		for fid in doc.faces.ids_in_layer(layer_id):
 			var f := doc.faces.get_face(fid)
+			if f.hidden:
+				continue
 			if f.gradient != null:
 				defs.append(_gradient_def_svg(doc, fid, f.gradient, offset))
 	if defs.is_empty():
@@ -86,7 +94,7 @@ static func _edge_gradient_defs(doc: AssetDocument, offset: Vector2) -> Dictiona
 			continue
 		for eid in doc.edges.ids_in_layer(layer_id):
 			var e := doc.edges.get_edge(eid)
-			if e.gradient == null or e.gradient.stops.size() < 2:
+			if e.hidden or e.gradient == null or e.gradient.stops.size() < 2:
 				continue
 			var pa := Vector2(doc.vertices.get_pos(e.a))
 			var pb := Vector2(doc.vertices.get_pos(e.b))

@@ -3,10 +3,10 @@ extends RefCounted
 ## Pure AssetDocument -> export region math, grid-cell space. A tile_period > 0 doc exports the
 ## exact [0, tile_period]^2 region — today's fixed-canvas behavior, unchanged. A freeform doc
 ## (tile_period == 0, the infinite-canvas default) has its region computed from the real geometry:
-## every vertex EXCEPT one owned exclusively by edge(s) on a hidden layer/sub-layer (see
-## `_visible_edge_ids` — 2026-08-16, mirrors what `StrokeBoundarySampler`/`SvgExporter` actually draw;
-## a vertex with no owning edge at all always counts regardless, since it has no layer to check —
-## per-shape `hidden` is deliberately untouched either way, still contributes), plus extra samples
+## every vertex EXCEPT one owned exclusively by edge(s) on a hidden layer/sub-layer, or exclusively
+## by edge(s) belonging to a per-shape-hidden shape (see `_visible_edge_ids` -- 2026-08-16/17, mirrors
+## what `StrokeBoundarySampler`/`SvgExporter` actually draw; a vertex with no owning edge at all
+## always counts regardless, since it has nothing to check), plus extra samples
 ## along each curved edge (to catch a bow past the straight vertex hull), padded by half the widest
 ## stroke width among that same visible edge set (so a stroke doesn't get clipped right at its own
 ## edge) plus a flat slack margin, rounded outward to whole cells.
@@ -69,21 +69,28 @@ static func compute(doc: AssetDocument) -> Rect2i:
 	return Rect2i(pos, Vector2i(maxi(1, far.x - pos.x), maxi(1, far.y - pos.y)))
 
 
-## Every edge id reachable from a currently-effectively-visible layer (`LayerStore.is_visible`,
-## cascades through sub-layers via `parent_id`) — mirrors StrokeBoundarySampler.build's own walk
-## exactly (via TopologyOps.layer_shapes, not a raw per-edge `.layer` read), so this answers the
+## Every edge id reachable from a currently-effectively-visible, non-hidden shape
+## (`LayerStore.is_visible`, cascades through sub-layers via `parent_id`; plus a per-shape
+## `FaceData.hidden`/seed `EdgeData.hidden` skip, mirroring StrokeBoundarySampler.build's own walk
+## exactly, via TopologyOps.layer_shapes, not a raw per-edge `.layer` read) -- so this answers the
 ## identical question "does this edge actually get drawn into the baked atlas / exported SVG" that
 ## the bake/SvgExporter code paths already answer, keeping the export REGION consistent with what
-## export actually draws. Deliberately does NOT also filter per-shape `FaceData.hidden`/`EdgeData
-## .hidden` -- those deliberately still bake (see CLAUDE.md "Per-shape hide"), so they must still
-## contribute to the export region too; only a hidden LAYER excludes its content from bounds, same
-## scope as what's excluded from the bake itself.
+## export actually draws (2026-08-17: per-shape hidden now also excluded from bake/export, not just
+## the canvas -- see CLAUDE.md "Per-shape hide").
 static func _visible_edge_ids(doc: AssetDocument) -> Dictionary[int, bool]:
 	var out: Dictionary[int, bool] = {}
 	for layer_id in doc.layers.order():
 		if not doc.layers.is_visible(layer_id):
 			continue
 		for shape in TopologyOps.layer_shapes(doc, layer_id):
+			if shape["kind"] == SelectionModel.Kind.FACE:
+				var f := doc.faces.get_face(int(shape["seed_id"]))
+				if f == null or f.hidden:
+					continue
+			else:
+				var seed_edge := doc.edges.get_edge(int(shape["seed_id"]))
+				if seed_edge == null or seed_edge.hidden:
+					continue
 			for eid in (shape["edge_ids"] as Array[int]):
 				out[eid] = true
 	return out
