@@ -16,7 +16,6 @@ signal secondary_pressed(cell: Vector2i)
 signal pointer_scrolled(delta: int)        # wheel while has_shape_preview()/has_dup_scale_preview() is true; delta = +1 up / -1 down
 signal middle_clicked(at: Vector2)         # middle button pressed+released with no pan drag; at = global screen pos
 signal grid_scale_requested(up: bool)      # Ctrl+Wheel Up/Down; up = true (finer) / false (coarser)
-signal decimal_grid_requested(show: bool)  # Alt+Wheel Up/Down; show = true (up) / false (down)
 
 const BASE_CELL_PX := 24.0  # default on-screen px per cell; overridable via set_base_cell_px()
 const MIN_ZOOM := 0.001
@@ -55,7 +54,6 @@ var _hover_preview_v: Dictionary[int, bool] = {}
 var _hover_preview_e: Dictionary[int, bool] = {}
 var _hover_preview_f: Dictionary[int, bool] = {}
 var _show_vertices := true
-var _show_edge_readonly_tint := false  # AND-gated with _pref_decimal_grid, Edge/Curve mode only -- see set_show_edge_readonly_tint
 var _tiling_preview := false  # draw 8 faint wrapped copies of the art around the tile (seam check)
 
 # Tile Grid overlay: bold guide lines at every _tile_grid_scale cells (default off — a view
@@ -143,9 +141,13 @@ var _pref_grid := true
 var _pref_edges := true
 var _pref_curve_handles := true
 var _pref_vertices := false  # AND-gated with the tool-driven _show_vertices above
-# ToolBar toggle (Alt+Wheel Up/Down or the Decimal button), not a View Options panel pref, but same
-# persisted-in-editor_shell idiom as the four above.
-var _pref_decimal_grid := false
+
+# Decimal sub-grid: pushed by editor_shell after every tool/mode switch (same idiom as
+# set_show_vertices) -- true iff Edit tool is active in Vertex/Edge/Face/Shape mode (Curve excluded,
+# its handles always snap to 0.1 unconditionally already). The overlay/drag-precision itself is
+# gated further by a LIVE Alt/Ctrl/Shift hold -- see decimal_grid_visible().
+var _decimal_grid_capable := false
+var _decimal_modifier_override = null  # test seam, mirrors EditTool's own set_modifier_override_for_test
 
 
 func _ready() -> void:
@@ -800,17 +802,6 @@ func set_show_vertices(show_handles: bool) -> void:
 	queue_redraw()
 
 
-## Whether an off-grid edge's stroke is swapped for the muted read-only tint -- Edge/Curve mode
-## only (the modes where the drag lock is actually relevant), same "editing affordance, not part of
-## the art" gating vertices already get from set_show_vertices. Outside those modes an off-grid edge
-## just renders its real stroke like any other edge, even if it's technically drag-locked.
-func set_show_edge_readonly_tint(show: bool) -> void:
-	if show == _show_edge_readonly_tint:
-		return
-	_show_edge_readonly_tint = show
-	queue_redraw()
-
-
 ## View Options panel prefs — user display toggles, independent of the active tool/mode.
 func set_pref_grid(on: bool) -> void:
 	if on == _pref_grid:
@@ -856,16 +847,29 @@ func is_pref_vertices() -> bool:
 	return _pref_vertices
 
 
-## ToolBar Decimal button / Alt+Wheel — the 0.1-cell dotted sub-grid overlay.
-func set_pref_decimal_grid(on: bool) -> void:
-	if on == _pref_decimal_grid:
+## Pushed by editor_shell after every tool/mode switch -- see set_show_vertices for the identical idiom.
+func set_decimal_grid_capable(on: bool) -> void:
+	if on == _decimal_grid_capable:
 		return
-	_pref_decimal_grid = on
+	_decimal_grid_capable = on
 	queue_redraw()
 
 
-func is_pref_decimal_grid() -> bool:
-	return _pref_decimal_grid
+## Whether the 0.1-cell dotted sub-grid should be showing right now: capable mode + a live
+## Alt/Ctrl/Shift hold -- shows on hover, before any drag starts, so the user gets feedback ahead of
+## pressing.
+func decimal_grid_visible() -> bool:
+	return _decimal_grid_capable and _decimal_modifier_held()
+
+
+func _decimal_modifier_held() -> bool:
+	if _decimal_modifier_override != null:
+		return _decimal_modifier_override
+	return Input.is_key_pressed(KEY_ALT) or Input.is_key_pressed(KEY_CTRL) or Input.is_key_pressed(KEY_SHIFT)
+
+
+func set_decimal_modifier_override_for_test(v) -> void:
+	_decimal_modifier_override = v
 
 
 ## Combines the tool-driven auto-show (_show_vertices) with the user's manual View Options
@@ -944,6 +948,16 @@ func is_reference_edit() -> bool:
 
 
 # --- Input ------------------------------------------------------------------
+## A bare Alt/Ctrl/Shift press or release must redraw the decimal sub-grid overlay immediately, even
+## with the mouse sitting perfectly still -- _gui_input's mouse-motion-driven redraws (see
+## _handle_motion) can't detect that on their own. See CLAUDE.md "Draw-only overlays" gotcha.
+func _input(event: InputEvent) -> void:
+	if not _decimal_grid_capable:
+		return
+	if event is InputEventKey and not event.echo and event.keycode in [KEY_ALT, KEY_CTRL, KEY_SHIFT]:
+		queue_redraw()
+
+
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		_handle_button(event)
@@ -975,8 +989,6 @@ func _handle_button(mb: InputEventMouseButton) -> void:
 	if mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
 		if has_shape_preview() or has_dup_scale_preview():
 			pointer_scrolled.emit(1)  # Alt+scroll fine-step is polled inside the tool itself
-		elif mb.alt_pressed:
-			decimal_grid_requested.emit(true)
 		else:
 			zoom_at(mb.position, 1.1)
 		accept_event()
@@ -984,8 +996,6 @@ func _handle_button(mb: InputEventMouseButton) -> void:
 	if mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
 		if has_shape_preview() or has_dup_scale_preview():
 			pointer_scrolled.emit(-1)  # Alt+scroll fine-step is polled inside the tool itself
-		elif mb.alt_pressed:
-			decimal_grid_requested.emit(false)
 		else:
 			zoom_at(mb.position, 1.0 / 1.1)
 		accept_event()
@@ -1155,7 +1165,7 @@ func _draw_grid() -> void:
 ## runs 1..9, skipping the 0/10 offsets _draw_grid already covers). Mirrors _draw_grid's own two
 ## branches (bounded tile_period vs. freeform bounded by _visible_world_rect()).
 func _draw_decimal_grid() -> void:
-	if not _pref_decimal_grid:
+	if not decimal_grid_visible():
 		return
 	var unit := _base_cell_px * _zoom
 	var sub := unit * 0.1
@@ -1479,11 +1489,9 @@ func _edge_has_real_outline(e: EdgeData) -> bool:
 	return e.width > 0.0 and (e.gradient != null or e.stroke.a > 0.0)
 
 
-func _resolve_edge_draw_style(e: EdgeData, layer_opacity: float, selected: bool, hovered: bool, read_only: bool) -> Dictionary:
+func _resolve_edge_draw_style(e: EdgeData, layer_opacity: float, selected: bool, hovered: bool) -> Dictionary:
 	var color := e.stroke
 	color = Color(color.r, color.g, color.b, color.a * layer_opacity)
-	if read_only:
-		color = ThemeProvider.COLOR_EDGE_READONLY
 	var width := maxf(1.0, e.width * _base_cell_px * _zoom)
 	var has_real_outline := _edge_has_real_outline(e)
 	if not has_real_outline:
@@ -1520,12 +1528,11 @@ func _draw_one_edge(e: EdgeData, eid: int, layer_opacity: float) -> void:
 	var b := _world_screen(pb)
 	var selected := _selection != null and _selection.has(SelectionModel.Kind.EDGE, eid)
 	var hovered := (_hover_kind == SelectionModel.Kind.EDGE and _hover_id == eid) or _hover_preview_e.has(eid)
-	var read_only := _show_edge_readonly_tint and TopologyOps.edge_is_off_grid(_doc, eid) and not _pref_decimal_grid
-	var style := _resolve_edge_draw_style(e, layer_opacity, selected, hovered, read_only)
+	var style := _resolve_edge_draw_style(e, layer_opacity, selected, hovered)
 	var color: Color = style["color"]
 	var width: float = style["width"]
 	var has_real_outline := _edge_has_real_outline(e)
-	if (selected or hovered) and not read_only and has_real_outline:
+	if (selected or hovered) and has_real_outline:
 		# Halo pass is a flat highlight ring -- no gradient. The real pass on top keeps the edge's
 		# own gradient (bug: this used to fall back to flat `e.stroke`, so a gradient stroke visibly
 		# flattened out the instant it was selected/hovered, even though it stayed fully visible
@@ -1537,7 +1544,7 @@ func _draw_one_edge(e: EdgeData, eid: int, layer_opacity: float) -> void:
 	else:
 		# At rest (or no real outline to preserve): a gradient stroke only ever shows in its normal
 		# unselected state, same precedent FaceGradient's own selection-override already set.
-		var gradient: EdgeGradient = e.gradient if (e.gradient != null and not selected and not hovered and not read_only) else null
+		var gradient: EdgeGradient = e.gradient if (e.gradient != null and not selected and not hovered) else null
 		_draw_edge_stroke(e, eid, a, b, color, width, gradient)
 
 
@@ -1675,8 +1682,7 @@ func _draw_vertices() -> void:
 		var selected := _selection != null and _selection.has(SelectionModel.Kind.VERTEX, vid)
 		var hovered := (_hover_kind == SelectionModel.Kind.VERTEX and _hover_id == vid) or _hover_preview_v.has(vid)
 		var r := VERTEX_RADIUS
-		var read_only := TopologyOps.vertex_is_off_grid(_doc, vid) and not _pref_decimal_grid
-		var color := ThemeProvider.COLOR_VERTEX_SELECTED if selected else (ThemeProvider.COLOR_VERTEX_READONLY if read_only else ThemeProvider.COLOR_VERTEX)
+		var color := ThemeProvider.COLOR_VERTEX_SELECTED if selected else ThemeProvider.COLOR_VERTEX
 		if hovered:
 			draw_circle(p, r + 6.0, ThemeProvider.COLOR_VERTEX_HOVER_GLOW)
 			draw_arc(p, r + 4.0, 0.0, TAU, 28, ThemeProvider.COLOR_VERTEX_HOVER, 2.0)
@@ -2552,8 +2558,7 @@ func view_cap_gradient_colors(points: PackedVector2Array, eg: EdgeGradient, anch
 ## `_draw_one_edge`), so this dictionary alone no longer reflects the whole on-screen result.
 func view_resolved_edge_style(eid: int, selected: bool, hovered: bool) -> Dictionary:
 	var e := _doc.edges.get_edge(eid)
-	var read_only := _show_edge_readonly_tint and TopologyOps.edge_is_off_grid(_doc, eid) and not _pref_decimal_grid
-	return _resolve_edge_draw_style(e, _doc.layers.get_opacity(e.layer), selected, hovered, read_only)
+	return _resolve_edge_draw_style(e, _doc.layers.get_opacity(e.layer), selected, hovered)
 
 
 ## Test seam: true when `eid` draws as a highlight-colored HALO pass plus its own real stroke on
@@ -2562,9 +2567,8 @@ func view_resolved_edge_style(eid: int, selected: bool, hovered: bool) -> Dictio
 ## flat recolor (false here) even while selected/hovered.
 func view_edge_uses_halo(eid: int, selected: bool, hovered: bool) -> bool:
 	var e := _doc.edges.get_edge(eid)
-	var read_only := _show_edge_readonly_tint and TopologyOps.edge_is_off_grid(_doc, eid) and not _pref_decimal_grid
 	var has_real_outline := _edge_has_real_outline(e)
-	return (selected or hovered) and not read_only and has_real_outline
+	return (selected or hovered) and has_real_outline
 
 
 ## Test seam: `eid`'s own real on-screen stroke width, unaffected by selected/hovered -- the
@@ -2580,8 +2584,7 @@ func view_edge_effective_gradient(eid: int, selected: bool, hovered: bool) -> Ed
 	var e := _doc.edges.get_edge(eid)
 	if e.gradient == null:
 		return null
-	var read_only := _show_edge_readonly_tint and TopologyOps.edge_is_off_grid(_doc, eid) and not _pref_decimal_grid
 	var has_real_outline := _edge_has_real_outline(e)
-	if (selected or hovered) and not read_only and has_real_outline:
+	if (selected or hovered) and has_real_outline:
 		return e.gradient
-	return e.gradient if (not selected and not hovered and not read_only) else null
+	return e.gradient if (not selected and not hovered) else null

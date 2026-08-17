@@ -19,7 +19,7 @@ var mode: int = Mode.VERTEX
 
 var _state := IDLE
 var _press_cell := Vector2i.ZERO
-var _press_world := Vector2.ZERO  # fractional cursor pos at press time -- only read in decimal-grid mode
+var _press_world := Vector2.ZERO  # fractional cursor pos at press time -- only read while a modifier-hold decimal drag is active
 var _change_open := false
 var _move_vertices: Array[int] = []
 var _orig_pos: Dictionary[int, Vector2] = {}
@@ -32,6 +32,7 @@ var _align_own_shape: Dictionary[int, bool] = {}  # vertex ids TopologyOps.conne
 # to from any dragged vertex -- "same shape as what's being dragged" for the guide-color split
 var _handle_edge_id := -1
 var _handle_idx := -1
+var _modifier_override = null  # test seam: null = poll live Input; true/false = forced result
 
 
 func set_mode(m: int) -> void:
@@ -83,11 +84,8 @@ func on_hover(cell: Vector2i) -> void:
 		ctx.canvas.clear_hover_preview()
 		ctx.canvas.set_hover(hit["kind"], hit["id"])
 	# Vertex mode over an edge: a press inserts a vertex at `_insert_point(cell)` — preview that
-	# point. Gated by _can_insert_on(id) so the ghost never promises an insert on_pressed will
-	# actually refuse (an off-grid edge with the decimal grid off) -- a stale ghost there used to
-	# make the press silently fall through to selecting/dragging the edge body instead, looking like
-	# Edge mode had taken over.
-	if mode == Mode.VERTEX and hit["kind"] == SelectionModel.Kind.EDGE and _can_insert_on(hit["id"]):
+	# point.
+	if mode == Mode.VERTEX and hit["kind"] == SelectionModel.Kind.EDGE:
 		ctx.canvas.set_insert_preview(_insert_point(cell))
 	else:
 		ctx.canvas.clear_insert_preview()
@@ -136,9 +134,8 @@ func on_pressed(cell: Vector2i, additive: bool) -> void:
 		ctx.canvas.set_select_box(cell, cell)
 		return
 
-	# Vertex mode: pressing an edge inserts a vertex and immediately drags it (one undo) — refused on
-	# a Free-mode (off-grid) edge unless the decimal grid is on, see _can_insert_on.
-	if mode == Mode.VERTEX and kind == SelectionModel.Kind.EDGE and _can_insert_on(id):
+	# Vertex mode: pressing an edge inserts a vertex and immediately drags it (one undo).
+	if mode == Mode.VERTEX and kind == SelectionModel.Kind.EDGE:
 		ctx.begin_change()
 		_change_open = true
 		var v := TopologyOps.insert_vertex_on_edge(ctx.doc, id, _insert_point(cell))
@@ -183,12 +180,12 @@ func on_dragged(cell: Vector2i) -> void:
 		_drag_handle()
 
 
-## This frame's move delta: whole-cell (grid-snapped) normally, or 0.1-cell fractional when the
-## decimal sub-grid is on (ctx.decimal_grid) -- reads the live fractional cursor position instead of
-## the pre-rounded integer `cell` param in that case, so a drag can land between whole cells. Shift
+## This frame's move delta: whole-cell (grid-snapped) normally, or 0.1-cell fractional while
+## Alt/Ctrl/Shift is held (see _decimal_active) -- reads the live fractional cursor position instead
+## of the pre-rounded integer `cell` param in that case, so a drag can land between whole cells. Shift
 ## still locks to the nearest cardinal/45° direction either way.
 func _drag_delta(cell: Vector2i) -> Vector2:
-	if ctx.decimal_grid and ctx.canvas != null:
+	if _decimal_active() and ctx.canvas != null:
 		var raw := ctx.canvas.cursor_world() - _press_world
 		var snapped := (raw * 10.0).round() / 10.0
 		if Input.is_key_pressed(KEY_SHIFT):
@@ -278,23 +275,14 @@ func _apply_alignment(delta: Vector2) -> Vector2:
 
 
 ## Where a Vertex-mode press-on-edge / Edge-mode right-click-insert actually places the new vertex:
-## the raw integer `cell` normally, or the live cursor position snapped to the nearest 0.1 when the
-## decimal sub-grid is on (ctx.decimal_grid) -- same "read cursor_world() instead of the pre-rounded
-## cell" idiom as _drag_delta, so the insert preview ghost and the actual insert always agree.
+## the raw integer `cell` normally, or the live cursor position snapped to the nearest 0.1 while
+## Alt/Ctrl/Shift is held (see _decimal_active) -- same "read cursor_world() instead of the
+## pre-rounded cell" idiom as _drag_delta, so the insert preview ghost and the actual insert always
+## agree.
 func _insert_point(cell: Vector2i) -> Vector2:
-	if ctx.decimal_grid and ctx.canvas != null:
+	if _decimal_active() and ctx.canvas != null:
 		return (ctx.canvas.cursor_world() * 10.0).round() / 10.0
 	return Vector2(cell)
-
-
-## Whether inserting a new vertex on edge `id` is allowed right now: always for an on-grid edge,
-## and also for an off-grid one once the decimal grid is on (matching _begin_move_from_selection's
-## own off-grid drag unlock — see CLAUDE.md "Decimal (0.1) sub-grid"). Without this exception, a
-## press on an off-grid edge always fell through to the plain select+drag path below (moving the
-## whole edge body, indistinguishable from Edge mode) instead of inserting, even with the decimal
-## grid on and the drag itself perfectly able to proceed at 0.1 resolution.
-func _can_insert_on(id: int) -> bool:
-	return not TopologyOps.edge_is_off_grid(ctx.doc, id) or ctx.decimal_grid
 
 
 func on_released(_cell: Vector2i) -> void:
@@ -316,16 +304,13 @@ func on_released(_cell: Vector2i) -> void:
 
 ## Right-click topology tweak, per mode: Vertex mode dissolves the point under the cursor; Edge mode
 ## inserts a vertex on the edge under the cursor (splitting it) — the Edge-mode counterpart to the
-## Vertex-mode insert-on-press, since pressing an edge in Edge mode selects/moves it instead. A
-## Free-mode (off-grid) target is refused by default (TopologyOps.vertex_is_off_grid/edge_is_off_grid)
-## — except Edge mode's insert (_can_insert_on) and Vertex mode's dissolve, both also allowed once
-## the decimal grid is on (ctx.decimal_grid), same unlock the drag/insert gestures already get.
+## Vertex-mode insert-on-press, since pressing an edge in Edge mode selects/moves it instead.
 func on_secondary(cell: Vector2i) -> void:
 	if ctx.canvas == null:
 		return
 	if mode == Mode.VERTEX:
 		var hit := _pick()
-		if hit["kind"] == SelectionModel.Kind.VERTEX and (ctx.decimal_grid or not TopologyOps.vertex_is_off_grid(ctx.doc, hit["id"])):
+		if hit["kind"] == SelectionModel.Kind.VERTEX:
 			ctx.begin_change()
 			TopologyOps.dissolve_vertex(ctx.doc, hit["id"])
 			ctx.selection.clear()
@@ -333,7 +318,7 @@ func on_secondary(cell: Vector2i) -> void:
 			DebugLog.line("[edit] dissolve v%d" % hit["id"])
 	elif mode == Mode.EDGE:
 		var hit := _pick()
-		if hit["kind"] == SelectionModel.Kind.EDGE and _can_insert_on(hit["id"]):
+		if hit["kind"] == SelectionModel.Kind.EDGE:
 			ctx.begin_change()
 			var v := TopologyOps.insert_vertex_on_edge(ctx.doc, hit["id"], _insert_point(cell))
 			ctx.canvas.add_edit_focus_vertex(v)
@@ -346,7 +331,7 @@ func on_secondary(cell: Vector2i) -> void:
 		if _try_remove_extra_handle():
 			return
 		var hit := _pick()
-		if hit["kind"] == SelectionModel.Kind.EDGE and (ctx.decimal_grid or not TopologyOps.edge_is_off_grid(ctx.doc, hit["id"])):
+		if hit["kind"] == SelectionModel.Kind.EDGE:
 			ctx.begin_change()
 			ctx.doc.edges.get_edge(hit["id"]).curve = EdgeData.CurveKind.STRAIGHT
 			ctx.selection.select_only(SelectionModel.Kind.EDGE, hit["id"])
@@ -413,15 +398,12 @@ func _curve_handle_target(hit: Dictionary) -> int:
 
 
 ## Tries to start a HANDLE drag on the edge currently shown by the canvas overlay. Returns true
-## (and switches state) if the press landed on its handle. Refuses a Free-mode (off-grid) edge
-## unless the decimal grid is on (same unlock as drag/insert -- see ctx.decimal_grid).
+## (and switches state) if the press landed on its handle.
 func _try_grab_handle() -> bool:
 	if ctx.canvas == null:
 		return false
 	var scope_id := ctx.canvas.curve_handle_edge_id()
 	if scope_id == -1:
-		return false
-	if TopologyOps.edge_is_off_grid(ctx.doc, scope_id) and not ctx.decimal_grid:
 		return false
 	var hit := ctx.canvas.pick_curve_handle_at_cursor([scope_id])
 	if hit["edge_id"] == -1:
@@ -447,8 +429,6 @@ func _try_add_extra_handle(ctrl_held: bool) -> bool:
 		return false
 	var e := ctx.doc.edges.get_edge(eid)
 	if e == null or e.curve == EdgeData.CurveKind.STRAIGHT:
-		return false
-	if TopologyOps.edge_is_off_grid(ctx.doc, eid) and not ctx.decimal_grid:
 		return false
 	var pa := Vector2(ctx.doc.vertices.get_pos(e.a))
 	var pb := Vector2(ctx.doc.vertices.get_pos(e.b))
@@ -493,8 +473,7 @@ func _try_remove_extra_handle() -> bool:
 
 
 ## Curve mode: cycles the lone selected edge's curve kind STRAIGHT -> QUAD -> CUBIC -> STRAIGHT
-## (one undo step). No-op outside Curve mode, if zero/multiple edges are selected (ambiguous), or on
-## a Free-mode (off-grid) edge with the decimal grid off.
+## (one undo step). No-op outside Curve mode, or if zero/multiple edges are selected (ambiguous).
 func cycle_curve_kind() -> void:
 	if mode != Mode.CURVE:
 		return
@@ -504,18 +483,16 @@ func cycle_curve_kind() -> void:
 	var e := ctx.doc.edges.get_edge(sel[0])
 	if e == null:
 		return
-	if TopologyOps.edge_is_off_grid(ctx.doc, sel[0]) and not ctx.decimal_grid:
-		return
 	ctx.begin_change()
 	e.cycle_kind()
 	ctx.end_change()
 
 
 ## Sets the dragged handle to the live cursor position, always snapped to the nearest 0.1-cell
-## (decimal grid) -- same resolution ctx.decimal_grid gives ordinary vertex drags, but unconditional
-## here: a curve handle's exact grid alignment matters far less than a vertex's, so there's no reason
-## to make the user opt in. Also magnet-snaps toward another curve handle's x/y in the same shape
-## (see _apply_handle_alignment) within the match tolerance. Lazily opens the undo step on the first
+## (decimal grid) -- same resolution a modifier-held vertex drag gets (see _decimal_active), but
+## unconditional here: a curve handle's exact grid alignment matters far less than a vertex's, so
+## there's no reason to make the user opt in. Also magnet-snaps toward another curve handle's x/y in
+## the same shape (see _apply_handle_alignment) within the match tolerance. Lazily opens the undo step on the first
 ## actual move (mirrors the MOVE gesture's convention so a click-without-drag on a handle costs
 ## nothing).
 func _drag_handle() -> void:
@@ -620,11 +597,10 @@ func _component_fully_selected(comp: Dictionary) -> bool:
 	return true
 
 
-## Builds the drag set from the current selection and enters MOVE -- unless any vertex in it is
-## off-grid (a Free-mode Duplicate & Scale placement, or a prior decimal-grid drag) AND the decimal
-## grid is off, in which case dragging is refused outright: the selection itself is untouched, so
-## it's still deletable, just not movable/deformable. Turning the decimal grid on lifts this refusal
-## (see ctx.decimal_grid / CLAUDE.md "Decimal (0.1) sub-grid"). See TopologyOps.vertex_is_off_grid.
+## Builds the drag set from the current selection and enters MOVE. A vertex sitting off-grid (a
+## Free-mode Duplicate & Scale placement, or a prior modifier-held decimal drag) is always draggable
+## -- only the resulting move's snap resolution depends on whether a modifier is held (see
+## _decimal_active/_drag_delta), never whether the drag can start at all.
 func _begin_move_from_selection() -> void:
 	_move_vertices.clear()
 	_orig_pos.clear()
@@ -641,11 +617,6 @@ func _begin_move_from_selection() -> void:
 		if f != null:
 			for v in f.loop:
 				vset[int(v)] = true
-	if not ctx.decimal_grid:
-		for vid in vset:
-			if TopologyOps.vertex_is_off_grid(ctx.doc, int(vid)):
-				_state = IDLE
-				return
 	for vid in vset:
 		var id := int(vid)
 		_move_vertices.append(id)
@@ -834,3 +805,19 @@ func _constrain_fractional(d: Vector2) -> Vector2:
 		return Vector2(0.0, d.y)
 	var m := minf(ax, ay)
 	return Vector2(signf(d.x) * m, signf(d.y) * m)
+
+
+## Whether this frame's drag/insert should snap to 0.1 (true) or the whole integer grid (false).
+## Live-polled every call, same idiom as the Shift-cardinal-lock check in _drag_delta. Any of
+## Alt/Ctrl/Shift activates it. Never evaluated while mode == CURVE (unreachable from that mode's
+## call sites, which never gate on grid alignment at all), so no explicit mode check is needed here.
+func _decimal_active() -> bool:
+	if _modifier_override != null:
+		return _modifier_override
+	return Input.is_key_pressed(KEY_ALT) or Input.is_key_pressed(KEY_CTRL) or Input.is_key_pressed(KEY_SHIFT)
+
+
+## Test seam: forces _decimal_active()'s result instead of depending on the global Input singleton's
+## real key state (which no test in this suite fakes). Pass null to restore live polling.
+func set_modifier_override_for_test(v) -> void:
+	_modifier_override = v

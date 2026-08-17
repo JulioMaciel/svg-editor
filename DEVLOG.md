@@ -5,6 +5,51 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-17 (1) — Decimal sub-grid: persistent toggle replaced with a live modifier-hold gesture
+
+Reworked the decimal sub-grid feature from a sticky ToolBar/Alt+Wheel toggle into a live Alt/Ctrl/
+Shift-hold gesture, by explicit user request: hold any of the three while Edit tool is in Vertex/
+Edge/Face/Shape mode (Curve excluded — its handles are a separate, already-unconditional 0.1-snap
+feature from 2026-08-16 (7), untouched here) to see the dotted sub-grid and get 0.1-resolution
+drag/insert; release it and resolution reverts to whole-cell immediately. `EditTool._decimal_active()`
+(a plain `Input.is_key_pressed` OR across the three keys, with a `set_modifier_override_for_test`
+seam) replaced the old stored `ToolContext.decimal_grid: bool` field entirely — there is no
+session-sticky state left, the flag is computed fresh on every call, mirroring the existing
+Shift-cardinal-lock idiom already in `_drag_delta`. `CanvasView.decimal_grid_visible()` drives the
+overlay the same way, gated by a `_decimal_grid_capable` flag `editor_shell._refresh_tool_ui()`
+pushes on every tool/mode switch. Since the overlay is meant to show on hover (before any drag
+starts, per explicit request), `CanvasView` gained an `_input(event)` override that force-redraws on
+a bare modifier press/release even with the mouse motionless — `_gui_input`'s mouse-motion-driven
+redraw can't detect that on its own.
+
+The bigger change is generalizing "off-grid drag lock removed" to *every* off-grid refusal in
+`EditTool`, not just drag: Vertex-mode dissolve, Edge-mode insert, and Curve mode's
+handle-grab/add-extra-handle/cycle-kind/straighten all dropped their `TopologyOps.*_is_off_grid`
+guards too. This goes beyond the letter of what was asked (which only named drag), but was necessary
+— leaving those gates keyed to the now-deleted toggle would have made them **permanently locked**
+with no way to ever unlock them again, since there's no persistent "decimal grid on" state left to
+satisfy the old `ctx.decimal_grid or not is_off_grid(...)` condition. `_can_insert_on` was deleted
+outright rather than kept conditional, specifically to avoid reopening the 2026-08-04 (7) regression
+where a refused insert on an off-grid edge fell through to a plain select+drag of the whole edge body
+instead (Vertex mode silently behaving like Edge mode). The muted "read-only" tint
+(`ThemeProvider.COLOR_VERTEX_READONLY`/`COLOR_EDGE_READONLY`, `CanvasView._show_edge_readonly_tint`)
+is gone too, per explicit request — nothing is "locked" anymore, so the visual had no remaining
+purpose.
+
+Arrow-key nudge (`editor_shell._nudge`) can't reuse the same 3-key OR — `Ctrl+D`/`Ctrl+S` already
+mean Duplicate/Save — so Shift alone now does double duty there: 8x fast-nudge AND 0.1 decimal
+precision together (0.8 cells/press), matching what the function's own doc comment already
+anticipated. The entire old persistent-toggle UI is gone: ToolBar's "Decimal" button, the Alt+Wheel
+gesture (Alt+Wheel now just zooms, same as plain Wheel, when nothing else claims it), the
+`VIEW_TOGGLE_DECIMAL_GRID` shortcut action, and the Layers-panel selection auto-sync that used to
+flip the toggle based on the selection's own off-grid vertices — none of these have anything left to
+control. `TopologyOps.is_off_grid`/`vertex_is_off_grid`/`edge_is_off_grid` are kept as pure
+predicates (still unit-tested directly) even though they now have zero remaining production call
+sites, per explicit instruction not to touch them. No `AssetDocument.FORMAT_VERSION` bump — this was
+pure runtime/UI/session behavior; the old toggle was already session-only and never serialized.
+
+---
+
 ## 2026-08-16 (7) — Curve/gradient handle drags always snap to the decimal grid, plus a
 ## handle-to-handle smart-align magnet (removes the old "Snap curve handles to grid" toggle)
 

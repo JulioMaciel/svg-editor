@@ -17,7 +17,6 @@ extends PanelContainer
 signal action_selected(btn: int)
 signal center_view_pressed                        ## click on Center -> recenter camera on the artwork
 signal grid_scale_requested(up: bool)              ## Grid Scale Up/Down button pressed
-signal decimal_grid_toggled(on: bool)              ## Decimal sub-grid button clicked (persistent toggle, not momentary)
 signal mirror_shape_menu_requested(global_rect: Rect2)  ## Mirror Shape button pressed -- shell opens DirectionPickerPopup near global_rect
 signal flip_shape_menu_requested(global_rect: Rect2)  ## Flip Shape button pressed -- shell opens DirectionPickerPopup near global_rect
 signal mirror_curve_menu_requested(global_rect: Rect2)  ## Copy Curve button pressed -- shell opens DirectionPickerPopup near global_rect
@@ -52,7 +51,6 @@ var _buttons: Dictionary[int, Button] = {}
 var _center_view_btn: ToolButton
 var _grid_scale_up_btn: ToolButton
 var _grid_scale_down_btn: ToolButton
-var _decimal_grid_btn: ToolButton
 var _mirror_shape_trigger_btn: ToolButton
 var _flip_shape_trigger_btn: ToolButton
 var _mirror_curve_trigger_btn: ToolButton
@@ -155,12 +153,6 @@ func _ready() -> void:
 	vb.add_child(grid_scale_row)
 	_grid_scale_up_btn = grid_scale_up
 	_grid_scale_down_btn = grid_scale_down
-	var decimal_grid_btn := ToolButton.new()
-	decimal_grid_btn.setup(ToolButton.Glyph.DECIMAL_GRID, "Decimal", PackedStringArray(),
-		"Toggle decimal (0.1) sub-grid · Alt+Wheel Up/Down · dotted lines between whole cells; any off-grid vertex/edge renders read-only-colored while this is off")
-	decimal_grid_btn.toggled.connect(func(on: bool) -> void: decimal_grid_toggled.emit(on))
-	vb.add_child(decimal_grid_btn)
-	_decimal_grid_btn = decimal_grid_btn
 	vb.add_child(HSeparator.new())
 	var center_view := ToolButton.new()
 	center_view.setup(ToolButton.Glyph.CENTER_VIEW, "Center", PackedStringArray(),
@@ -249,13 +241,6 @@ func set_merge_vertices_enabled(enabled: bool) -> void:
 		_merge_vertices_btn.disabled = not enabled
 
 
-## Silently resyncs the Decimal button's pressed state (e.g. after an Alt+Wheel gesture) without
-## re-emitting decimal_grid_toggled.
-func set_decimal_grid_state(on: bool) -> void:
-	if _decimal_grid_btn != null:
-		_decimal_grid_btn.set_pressed_state(on)
-
-
 ## Repaint each tool button's shortcut keycaps from the live bindings (after a rebind). The Mirror
 ## Shape/Copy Curve/Flip Shape trigger buttons have no single combo of their own -- each opens a
 ## popup of independently rebindable directional actions -- but when every action of a family
@@ -280,8 +265,6 @@ func refresh_keycaps(shortcuts: ShortcutMap) -> void:
 		_make_shape_btn.set_keys(shortcuts.display_strings(ShortcutActions.SEL_MAKE_SHAPE))
 	if _merge_vertices_btn != null:
 		_merge_vertices_btn.set_keys(shortcuts.display_strings(ShortcutActions.SEL_MERGE_VERTICES))
-	if _decimal_grid_btn != null:
-		_decimal_grid_btn.set_keys(shortcuts.display_strings(ShortcutActions.VIEW_TOGGLE_DECIMAL_GRID))
 	if _mirror_shape_trigger_btn != null:
 		_mirror_shape_trigger_btn.set_dir_mod(_shared_family_modifier(shortcuts, {
 			ShortcutActions.MIRROR_SHAPE_LEFT_TO_RIGHT: PackedInt32Array([KEY_RIGHT]),

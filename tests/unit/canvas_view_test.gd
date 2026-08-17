@@ -86,12 +86,10 @@ func test_ctrl_wheel_down_requests_grid_scale_down_without_zooming() -> void:
 	assert_eq(c.get_zoom(), before)
 
 
-func test_alt_wheel_up_requests_decimal_grid_show_without_zooming() -> void:
+func test_alt_wheel_up_zooms_like_plain_wheel() -> void:
 	var c := CanvasView.new()
 	_mount(c)
 	c.set_document(AssetDocument.new())
-	var got: Array[bool] = []
-	c.decimal_grid_requested.connect(func(show: bool) -> void: got.append(show))
 	var mb := InputEventMouseButton.new()
 	mb.button_index = MOUSE_BUTTON_WHEEL_UP
 	mb.pressed = true
@@ -99,25 +97,7 @@ func test_alt_wheel_up_requests_decimal_grid_show_without_zooming() -> void:
 	mb.position = Vector2(50, 50)
 	var before := c.get_zoom()
 	c._handle_button(mb)
-	assert_eq(got, [true])
-	assert_eq(c.get_zoom(), before)
-
-
-func test_alt_wheel_down_requests_decimal_grid_hide_without_zooming() -> void:
-	var c := CanvasView.new()
-	_mount(c)
-	c.set_document(AssetDocument.new())
-	var got: Array[bool] = []
-	c.decimal_grid_requested.connect(func(show: bool) -> void: got.append(show))
-	var mb := InputEventMouseButton.new()
-	mb.button_index = MOUSE_BUTTON_WHEEL_DOWN
-	mb.pressed = true
-	mb.alt_pressed = true
-	mb.position = Vector2(50, 50)
-	var before := c.get_zoom()
-	c._handle_button(mb)
-	assert_eq(got, [false])
-	assert_eq(c.get_zoom(), before)
+	assert_gt(c.get_zoom(), before)
 
 
 func test_alt_wheel_defers_to_dup_scale_preview_fine_step() -> void:
@@ -126,8 +106,6 @@ func test_alt_wheel_defers_to_dup_scale_preview_fine_step() -> void:
 	c.set_document(AssetDocument.new())
 	var face: PackedVector2Array = [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]
 	c.set_dup_scale_preview([face], [], TopologyOps.ScaleMode.UNIFORM)
-	var got: Array[bool] = []
-	c.decimal_grid_requested.connect(func(show: bool) -> void: got.append(show))
 	var deltas: Array[int] = []
 	c.pointer_scrolled.connect(func(d: int) -> void: deltas.append(d))
 	var mb := InputEventMouseButton.new()
@@ -136,7 +114,6 @@ func test_alt_wheel_defers_to_dup_scale_preview_fine_step() -> void:
 	mb.alt_pressed = true
 	mb.position = Vector2(50, 50)
 	c._handle_button(mb)
-	assert_empty(got)
 	assert_eq(deltas, [1])
 
 
@@ -497,15 +474,19 @@ func test_view_option_prefs_toggle() -> void:
 	assert_true(c.is_pref_vertices())
 
 
-func test_pref_decimal_grid_toggle() -> void:
+## decimal_grid_visible() requires BOTH a capable mode (Vertex/Edge/Face/Shape, pushed by
+## editor_shell) AND a live Alt/Ctrl/Shift hold -- either alone is not enough.
+func test_decimal_grid_visible_requires_capable_and_modifier() -> void:
 	var c := CanvasView.new()
 	_mount(c)
 	c.set_document(AssetDocument.new())
-	assert_false(c.is_pref_decimal_grid())
-	c.set_pref_decimal_grid(true)
-	assert_true(c.is_pref_decimal_grid())
-	c.set_pref_decimal_grid(false)
-	assert_false(c.is_pref_decimal_grid())
+	assert_false(c.decimal_grid_visible())
+	c.set_decimal_grid_capable(true)
+	assert_false(c.decimal_grid_visible())   # capable, but no modifier held
+	c.set_decimal_modifier_override_for_test(true)
+	assert_true(c.decimal_grid_visible())
+	c.set_decimal_grid_capable(false)
+	assert_false(c.decimal_grid_visible())   # modifier held, but not capable (e.g. Curve mode)
 
 
 func test_vertices_visible_is_and_gated() -> void:
@@ -536,32 +517,6 @@ func test_edges_visible_follows_pref_only() -> void:
 	assert_false(c.edges_visible())
 	c.set_pref_edges(true)
 	assert_true(c.edges_visible())
-
-
-## An off-grid edge's real stroke must stay put outside Edge/Curve mode -- the muted read-only
-## "locked" tint is only actionable from those two modes (set_show_edge_readonly_tint, driven by
-## editor_shell._refresh_tool_ui), so elsewhere it would just repaint a normal-looking edge for a
-## reason the user can't act on from that mode. Real bug this guards: a "head" shape's boundary
-## edges with a genuine opaque black stroke rendered permanently grey/slate regardless of the
-## active tool because two of its vertices happened to sit at a half-cell x (40.5), deliberately
-## placed off-grid for symmetry -- see DEVLOG.
-func test_off_grid_edge_readonly_tint_only_shows_in_edge_or_curve_mode() -> void:
-	var c := CanvasView.new()
-	_mount(c)
-	var doc := AssetDocument.new()
-	c.set_document(doc)
-	var v1 := doc.vertices.add(Vector2(0.5, 0.0))  # off-grid
-	var v2 := doc.vertices.add(Vector2(4.0, 0.0))
-	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 1.0)
-	# Default (no tool/mode active): real black stroke, not the readonly tint.
-	var style := c.view_resolved_edge_style(eid, false, false)
-	assert_eq(Color(style["color"]), Color.BLACK)
-	c.set_show_edge_readonly_tint(true)
-	style = c.view_resolved_edge_style(eid, false, false)
-	assert_eq(Color(style["color"]), ThemeProvider.COLOR_EDGE_READONLY)
-	c.set_show_edge_readonly_tint(false)
-	style = c.view_resolved_edge_style(eid, false, false)
-	assert_eq(Color(style["color"]), Color.BLACK)
 
 
 func test_line_preview_set_and_clear() -> void:

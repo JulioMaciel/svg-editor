@@ -415,13 +415,11 @@ func _build_ui() -> void:
 	_canvas.pointer_pressed.connect(_on_canvas_pointer_pressed_no_tool)
 	_canvas.secondary_pressed.connect(_on_canvas_arrange_menu)
 	_canvas.grid_scale_requested.connect(_on_grid_scale_requested)
-	_canvas.decimal_grid_requested.connect(_on_decimal_grid_requested)
 	_selection.changed.connect(_on_selection_changed)
 
 	_toolbar.action_selected.connect(_on_toolbar)
 	_toolbar.center_view_pressed.connect(_on_center_view_pressed)
 	_toolbar.grid_scale_requested.connect(_on_grid_scale_requested)
-	_toolbar.decimal_grid_toggled.connect(_on_decimal_grid_toggled)
 	_toolbar.mirror_shape_menu_requested.connect(_open_mirror_shape_popup)
 	_toolbar.flip_shape_menu_requested.connect(_open_flip_shape_popup)
 	_toolbar.mirror_curve_menu_requested.connect(_open_mirror_curve_popup)
@@ -549,8 +547,6 @@ func _build_draw_view() -> HBoxContainer:
 	_canvas.set_pref_vertices(view_show_vertices)
 	_canvas.set_pref_curve_handles(view_show_curve_handles)
 	_ctx.gradient_angle_snap = gradient_angle_snap_on
-	# Decimal grid is deliberately session-only, not persisted -- always boots off (CanvasView
-	# ._pref_decimal_grid/ToolBar's Decimal button both already default off, so nothing to set here).
 
 	_view_options = ViewOptionsPanel.new()
 	_view_options.set_state(view_show_grid, view_show_edges, view_show_vertices, view_show_curve_handles, tile_grid_on, gradient_angle_snap_on)
@@ -796,8 +792,6 @@ func _setup_tools() -> void:
 	_ctx.canvas = _canvas
 	_ctx.history = _history
 	_ctx.color = _color_bar.get_paint_color()
-	# ctx.decimal_grid is deliberately left at its false default -- decimal grid is session-only,
-	# never persisted, always boots off (see the matching comment in _build_ui()).
 	_ctx.gradient_kind = Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_GRADIENT_KIND, FaceGradient.Kind.LINEAR)
 	_ctx.active_paint_kind = Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_PAINT_PANEL_SECTION, FaceData.PaintKind.FLAT)
 	_ctx.model_changed.connect(_after_model_change)
@@ -1135,7 +1129,6 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.VIEW_SHOW_CURVE_HANDLES] = func() -> void: _toggle_view_pref(ViewOptionsPanel.Option.CURVE_HANDLES)
 	d[ShortcutActions.VIEW_SHOW_TILE_GRID] = func() -> void: _toggle_view_pref(ViewOptionsPanel.Option.TILE_GRID)
 	d[ShortcutActions.VIEW_GRADIENT_ANGLE_SNAP] = func() -> void: _toggle_view_pref(ViewOptionsPanel.Option.GRADIENT_ANGLE_SNAP)
-	d[ShortcutActions.VIEW_TOGGLE_DECIMAL_GRID] = _toggle_decimal_grid
 	d[ShortcutActions.VIEW_CENTER] = _on_center_view_pressed
 	d[ShortcutActions.GRID_SCALE_UP] = func() -> void: _on_grid_scale_requested(true)
 	d[ShortcutActions.GRID_SCALE_DOWN] = func() -> void: _on_grid_scale_requested(false)
@@ -1247,30 +1240,6 @@ func _on_grid_scale_requested(up: bool) -> void:
 		TopologyOps.scale_grid_down(_doc)
 	_ctx.end_change()
 	_mark_dirty()
-
-
-## ToolBar Decimal button click — applies (never persists; see the boot comments in _build_ui()/
-## _setup_tools() -- decimal grid always starts off, a transient session-only state). Also flips
-## ctx.decimal_grid, which is what actually unlocks 0.1-snapped EditTool dragging (the sub-grid
-## overlay and the drag behavior are two effects of the same one toggle).
-func _on_decimal_grid_toggled(on: bool) -> void:
-	_canvas.set_pref_decimal_grid(on)
-	_ctx.decimal_grid = on
-
-
-## Alt+Wheel over the canvas (see CanvasView.decimal_grid_requested) — directional (up=show,
-## down=hide), not a flip-toggle. Resyncs the ToolBar button silently so it doesn't loop back
-## through decimal_grid_toggled.
-func _on_decimal_grid_requested(show: bool) -> void:
-	if show == _canvas.is_pref_decimal_grid():
-		return
-	_on_decimal_grid_toggled(show)
-	_toolbar.set_decimal_grid_state(show)
-
-
-## Keyboard-driven counterpart (VIEW_TOGGLE_DECIMAL_GRID, no default key — mouse-only by default).
-func _toggle_decimal_grid() -> void:
-	_on_decimal_grid_requested(not _canvas.is_pref_decimal_grid())
 
 
 ## Called for whichever direction the user picks in the Mirror Shape popup (DirectionPickerPopup,
@@ -1509,9 +1478,10 @@ func _apply_order_op(op: Callable) -> void:
 	_ctx.end_change()
 
 
-## Shift held = 8x step (8 cells, or 0.8 cell in decimal-grid mode) -- a fast-nudge modifier, same
-## spirit as EditTool's own Shift cardinal/45° drag-lock but orthogonal to it (nudge has no angle to
-## lock, only a distance to scale).
+## Shift held = both a fast-nudge (8x step) AND decimal precision (0.1 step) together -- 0.8 cell per
+## press. Ctrl/Alt can't drive nudge's own decimal mode the way they do EditTool's drag gesture:
+## Ctrl+arrow-adjacent combos collide with existing shortcuts (Ctrl+D Duplicate, Ctrl+S Save), so
+## Shift alone does double duty here.
 func _nudge(dir: Vector2i) -> void:
 	var vset := _selected_vertex_set()
 	if vset.is_empty():
@@ -1519,7 +1489,6 @@ func _nudge(dir: Vector2i) -> void:
 	var delta := Vector2(dir)
 	if Input.is_key_pressed(KEY_SHIFT):
 		delta *= 8.0
-	if _ctx.decimal_grid:
 		delta *= 0.1
 	_ctx.begin_change()
 	for vid in vset:
@@ -2482,11 +2451,11 @@ func _refresh_tool_ui() -> void:
 	# Line, Reference) just clutters the canvas with them.
 	var show_vertices := _tools.active_id() == ToolController.Id.EDIT and _tools.edit_mode() == EditTool.Mode.VERTEX
 	_canvas.set_show_vertices(show_vertices)
-	# Off-grid edges' muted "locked" read-only tint (see CLAUDE.md "Decimal (0.1) sub-grid") is only
-	# actionable from Edge or Curve mode -- everywhere else it just repaints a perfectly normal-
-	# looking edge's real stroke for a reason the user can't act on from that mode.
+	# Decimal sub-grid overlay/drag-precision (see CLAUDE.md "Decimal (0.1) sub-grid") is capable in
+	# every EditTool mode except Curve (its bend handles always snap to 0.1 unconditionally already
+	# -- see EditTool._drag_handle).
 	var edit_mode := _tools.edit_mode() if _tools.active_id() == ToolController.Id.EDIT else -1
-	_canvas.set_show_edge_readonly_tint(edit_mode == EditTool.Mode.EDGE or edit_mode == EditTool.Mode.CURVE)
+	_canvas.set_decimal_grid_capable(edit_mode != -1 and edit_mode != EditTool.Mode.CURVE)
 	_canvas.clear_hover()
 	# Curve handles are Curve mode's own overlay (EditTool.on_hover only ever sets them there) --
 	# belt-and-suspenders clear here too, same spot vertices/hover already get reset on every
@@ -2877,10 +2846,6 @@ func _on_panel_selection_changed(shapes: Array) -> void:
 	for v in verts:
 		arr.append(v)
 	_canvas.set_edit_focus(arr)
-	var own_arr: Array[int] = []
-	for v in own_verts:
-		own_arr.append(v)
-	_sync_decimal_grid_to_selection(own_arr)
 
 	_selection.clear()
 	for v in own_verts:
@@ -2890,29 +2855,6 @@ func _on_panel_selection_changed(shapes: Array) -> void:
 	for f in own_faces:
 		_selection.add(SelectionModel.Kind.FACE, int(f))
 	_deferred_refresh_layers()  # sync refresh here frees the just-pressed row mid-press, killing drag -- see _refresh_layers()'s own doc comment
-
-
-## Auto-syncs the Decimal sub-grid toggle to whatever the Layers panel selection above just
-## resolved to: ON if ANY selected vertex is off-grid (Duplicate & Scale Free / decimal-drag
-## placed), OFF otherwise; untouched only on an empty selection (nothing to declare). Deliberately
-## "any", not "every" -- a shape built mostly from decimal-dragged vertices can still happen to land
-## one of them back on an exact integer coordinate (e.g. its original placement before dragging the
-## rest), which used to read as "mixed" under an all-or-nothing rule and silently leave the toggle
-## wherever it last was, even though the shape is unmistakably a decimal one. Takes the selected
-## shapes' OWN geometry (TopologyOps.shape_component, not the flooded connected_component set
-## `_on_panel_selection_changed` builds for edit-focus above) -- a shape merely touching an unrelated
-## on-grid shape at a shared vertex must not count that neighbor's vertex toward this decision.
-## Reuses _on_decimal_grid_requested so the ToolBar button and ctx.decimal_grid stay in lockstep
-## exactly like the Alt+Wheel gesture, and no-ops if already in the right state.
-func _sync_decimal_grid_to_selection(vertex_ids: Array[int]) -> void:
-	if vertex_ids.is_empty():
-		return
-	var any_off := false
-	for vid in vertex_ids:
-		if TopologyOps.vertex_is_off_grid(_doc, vid):
-			any_off = true
-			break
-	_on_decimal_grid_requested(any_off)
 
 
 func _on_layer_duplicate(id: int) -> void:

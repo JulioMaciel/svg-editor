@@ -639,81 +639,51 @@ array for per-shape z-order, see Standing decisions "Per-shape z-order" — an o
   rather than switching over). The Reference image panel's `Grow`/`Shrink` buttons are an unrelated
   feature that only shares the paired-button UI idiom — see the same doc's "Related but separate"
   section.
-- **Decimal (0.1) sub-grid — a view toggle that also unlocks 0.1-resolution vertex dragging,
-  unrelated to Grid resolution scale above (that one doubles/halves the doc's actual coordinate
-  space; this one is a runtime drag-precision mode, the doc's coordinates are untouched).**
-  ToolBar's "Decimal" button (`ToolButton.Glyph.DECIMAL_GRID`) or Alt+Wheel Up/Down over the canvas
-  (`CanvasView.decimal_grid_requested`, directional: up=show/down=hide) toggles a dotted 0.1-cell
-  sub-grid overlay (`CanvasView._draw_decimal_grid`, `ThemeProvider.COLOR_GRID_DECIMAL`) —
-  `_pref_decimal_grid`, but unlike the grid/edges/vertices/curve-handles `_pref_*` siblings it is
-  **deliberately session-only, never persisted via `Settings` — always boots off** (reversed 2026-08-04 (8) after a real boot
-  bug: the canvas correctly restored a persisted-true value but the ToolBar button silently didn't,
-  since it's built in `_ready()` — see DEVLOG — so persistence was dropped rather than patching the
-  timing). The same on/off state is mirrored onto `ToolContext.decimal_grid` (`editor_shell
-  ._on_decimal_grid_toggled` sets both, no `Settings` write), which
-  is what `EditTool` actually reads: while it's on, `EditTool._begin_move_from_selection` no longer
-  refuses a drag touching an off-grid vertex (`TopologyOps.vertex_is_off_grid`), and
-  `EditTool._drag_delta` reads the live fractional cursor position (`CanvasView.cursor_world()`,
-  captured at press as `_press_world`) instead of the pre-rounded integer cell, snapping the move
-  delta to the nearest 0.1 (`(raw * 10.0).round() / 10.0`) rather than the nearest whole cell — Shift
-  still cardinal/45°-locks via a fractional `_constrain_fractional`. Scope: plain vertex/edge-selection dragging and inserting a new vertex on an edge (Vertex
-  mode's press-on-edge, Edge mode's right-click) are unlocked to 0.1 resolution, on both an on-grid
-  AND an off-grid edge/vertex. Vertex-mode right-click dissolve is unlocked the same way (`on_secondary`:
-  `ctx.decimal_grid or not TopologyOps.vertex_is_off_grid(...)`, fixed 2026-08-06 — right-click used
-  to silently no-op on an off-grid vertex regardless of the toggle, the one gesture the decimal-drag/
-  insert unlocks above had missed). **Curve-bend/straighten/cycle-kind on an off-grid edge share the
-  same `ctx.decimal_grid` unlock too (fixed 2026-08-09, reversing the original "refused
-  unconditionally" note that stood here)** — bending never moves the vertex itself (`cp1`/`cp2` are
-  offsets, and the handle's own drag already snaps to the decimal grid unconditionally, unrelated to
-  vertex-grid alignment), so gating curve edits on the endpoint's grid state was an unwarranted
-  extra restriction, not a deliberate design choice — real bug: a shape with any Free-mode/decimal-
-  dragged vertex could never have its curves edited at all, in or out of decimal mode.
-  `EditTool._try_grab_handle`/`on_secondary`'s CURVE branch/`cycle_curve_kind` all gained the same
-  `... and not ctx.decimal_grid` guard the other locks already had. The insert unlock
-  (`EditTool._can_insert_on(id)`: `not TopologyOps.edge_is_off_grid(...) or ctx.decimal_grid`)
-  matters even for an *on-grid* press: without it, a press on an off-grid edge always failed the old
-  unconditional off-grid check and fell through to the shared select+drag path below, which decimal
-  mode had ALREADY unlocked — silently moving the whole edge body instead of inserting, i.e. Vertex
-  mode masquerading as Edge mode (a real bug, fixed 2026-08-04 (7); see DEVLOG). Vertex mode's
-  press-on-edge insert and Edge mode's right-click insert (`on_secondary`) both route the new
-  vertex's position through `EditTool._insert_point(cell)` — same "read `cursor_world()`, snap to
-  nearest 0.1" idiom as `_drag_delta` — and `on_hover`'s insert-preview ghost is gated by the same
-  `_can_insert_on` check, so it never previews an insert that would actually be refused
-  (`CanvasView.set_insert_preview`/`_insert_pos: Vector2`/`_draw_insert_preview` via `_world_screen`).
-  So decimal mode now has three ways to produce an off-grid vertex — a decimal-mode drag, a
-  decimal-mode insert, or Duplicate & Scale's Free mode — all otherwise following the same
-  off-grid-lock/coloring rules. Whenever the decimal sub-grid is OFF, any off-grid vertex/edge renders in a
-  distinct muted read-only color (`COLOR_VERTEX_READONLY`/`COLOR_EDGE_READONLY`) instead of looking
-  identical to normal geometry, so the drag lock has a visible reason attached; turning the sub-grid
-  on shows that geometry in its normal color again (and makes it draggable). **The edge half of this
-  tint is scoped to Edge/Curve mode only (2026-08-11, reversing its original always-on state)** — a
-  vertex's read-only tint was already implicitly Vertex-mode-only (`_draw_vertices` only runs at all
-  under `vertices_visible()`'s tool-driven gate), but an edge has no such gate (`edges_visible()` is
-  deliberately NOT tool-scoped, see the `CanvasView` bullet above) — so a perfectly normal-looking,
-  fully opaque edge whose endpoint merely happened to sit off-grid (e.g. deliberately placed at a
-  half-cell x for symmetry) rendered permanently grey/slate in every mode, including with no tool
-  active at all, for a lock reason the user couldn't act on outside Edge/Curve mode anyway. Real bug
-  found via a "head" shape's boundary in `projects/library.svgartdb` — see DEVLOG 2026-08-11.
-  `CanvasView.set_show_edge_readonly_tint(bool)` (mirrors `set_show_vertices`'s AND-gate idiom) is
-  driven by `editor_shell._refresh_tool_ui()`: on only when Edit tool's mode is EDGE or CURVE, off
-  otherwise — an off-grid edge's real stroke shows normally everywhere else. `ShortcutActions
-  .VIEW_TOGGLE_DECIMAL_GRID` has no default key (Alt+Wheel is the real gesture), same "mouse-only"
-  convention as several other toolbar buttons. **The Layers panel selection also auto-syncs this
-  toggle (2026-08-06)** — `editor_shell._sync_decimal_grid_to_selection`, called at the end of
-  `_on_panel_selection_changed`: ANY selected vertex off-grid turns the toggle ON, none off-grid
-  turns it OFF (`_on_decimal_grid_requested`, same no-op-if-already-matching entry point Alt+Wheel
-  uses, so it also silently resyncs the ToolBar button); only an empty selection leaves the toggle
-  untouched — nothing to declare. Deliberately "any", not "every" (reversed same day from an
-  all-or-nothing first cut) — a shape built mostly from decimal-dragged vertices can still happen to
-  land one of them back on an exact integer coordinate (its original placement, before the rest got
-  dragged off-grid), which the all-or-nothing rule read as "mixed" and silently left the toggle
-  wherever it last was even though the shape is unmistakably a decimal one. **Fed each selected
-  shape's own `TopologyOps.shape_component` vertices, NOT the flooded `connected_component` set the
-  same handler already builds for `CanvasView.set_edit_focus`** — a separate real bug, also fixed
-  same day: a Free-mode/decimal-placed shape that merely touches an ordinary on-grid shape at one
-  shared vertex (e.g. an eyebrow line pinned onto a head outline) flooded that neighbor's on-grid
-  vertices into the set too. `shape_component` stays scoped to just the clicked row's own geometry,
-  same non-flooding unit `layer_shapes`/`set_shape_hidden`/per-row Duplicate already use.
+- **Decimal (0.1) sub-grid — a modifier-HOLD gesture (2026-08-17, replacing the old persistent
+  toggle outright), unrelated to Grid resolution scale above (that one doubles/halves the doc's
+  actual coordinate space; this one is a runtime drag-precision mode, the doc's coordinates are
+  untouched).** Holding Alt, Ctrl, or Shift while Edit tool is in Vertex/Edge/Face/Shape mode (Curve
+  mode excluded — its handles are a separate, already-unconditional 0.1-snap, see below) shows a
+  dotted 0.1-cell sub-grid overlay and switches drag/insert resolution from whole-cell to 0.1;
+  releasing the modifier reverts to whole-cell resolution immediately. No persisted or even
+  session-sticky state exists anymore — the effective flag is computed fresh, live, on every call:
+  `EditTool._decimal_active()` (`Input.is_key_pressed(KEY_ALT) or ... KEY_CTRL or ... KEY_SHIFT`,
+  each with a `set_modifier_override_for_test` seam so tests don't fake the global `Input`
+  singleton) is what `_drag_delta`/`_insert_point` read; `CanvasView.decimal_grid_visible()`
+  (`_decimal_grid_capable and _decimal_modifier_held()`) drives the overlay the same way, with
+  `_decimal_grid_capable` pushed by `editor_shell._refresh_tool_ui()` on every tool/mode switch
+  (`edit_mode != -1 and edit_mode != EditTool.Mode.CURVE`) — same "editing affordance, tool-driven
+  gate" idiom `set_show_vertices` already used. The overlay shows on hover, before any drag starts
+  (not only mid-gesture), so `CanvasView._input(event)` also force-`queue_redraw()`s on a bare
+  Alt/Ctrl/Shift press/release even with the mouse sitting still — `_gui_input`'s mouse-motion-driven
+  redraw path can't detect that on its own (see "Draw-only overlays" gotcha below).
+  **Off-grid geometry is never refused/locked anymore, in any mode, regardless of any modifier** —
+  this reverses the entire "off-grid vertex/edge refuses drag/insert/dissolve/curve-bend/straighten/
+  cycle-kind unless the toggle is on" defensive-lock design the old feature had.
+  `EditTool._begin_move_from_selection` no longer checks `TopologyOps.vertex_is_off_grid` at all — a
+  drag on off-grid geometry always succeeds, snapped to whole-cell without a modifier held or 0.1
+  with one. `_can_insert_on` was deleted outright (insert is unconditional now, needed to avoid
+  reopening the old "Vertex mode masquerading as Edge mode" bug — see DEVLOG 2026-08-04 (7) — where a
+  refused insert used to fall through to a plain select+drag of the whole edge body instead).
+  Vertex-mode dissolve, Edge-mode insert, and Curve mode's handle-grab/add-extra-handle/cycle-kind/
+  straighten all dropped their `TopologyOps.*_is_off_grid` guards the same way — leaving any of them
+  gated behind the old toggle would have made them **permanently locked** once that toggle no longer
+  exists, which is exactly the trap this rework closes. The muted "read-only" tint
+  (`ThemeProvider.COLOR_VERTEX_READONLY`/`COLOR_EDGE_READONLY`, `CanvasView._show_edge_readonly_tint`)
+  is gone too — there is nothing "locked" left to visually flag. **Curve-mode bend handles and
+  gradient axis handles are unaffected by any of this** — they already always snap to 0.1
+  unconditionally with no lock and no toggle involved (`EditTool._drag_handle`,
+  `GradientHandleTool._drag_handle`), per the standing decision directly below ("Curve/gradient
+  handle drags always snap to the decimal grid"). **Arrow-key nudge** (`editor_shell._nudge`) can't
+  use the same 3-key OR — Ctrl+arrow-adjacent combos collide with existing shortcuts (`Ctrl+D`
+  Duplicate, `Ctrl+S` Save) — so Shift alone does double duty there: held, it multiplies nudge
+  distance by both 8 (fast-nudge) AND 0.1 (decimal) together, landing on 0.8 cells per press. The
+  entire old persistent-toggle UI surface is gone: ToolBar's "Decimal" button, Alt+Wheel Up/Down over
+  the canvas (Alt+Wheel now just zooms, like plain Wheel, when no shape/dup-scale preview claims it
+  for its own unrelated fine-step gesture), `ShortcutActions.VIEW_TOGGLE_DECIMAL_GRID`, and the
+  Layers-panel selection auto-sync (`editor_shell._sync_decimal_grid_to_selection`) that used to flip
+  the toggle based on whether a selected shape's own vertices were off-grid — none of these concepts
+  exist anymore since there's no sticky state left to toggle or sync.
 - **Smart alignment guides (Figma-style) — while dragging in Vertex/Edge/Face/Shape mode (any mode
   that reaches `EditTool`'s shared `MOVE` state — Curve mode's bend-handle drag doesn't), a moved
   vertex set magnet-snaps onto another existing vertex's x/y within `CanvasView.ALIGN_TOL`, with a

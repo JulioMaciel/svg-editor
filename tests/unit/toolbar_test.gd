@@ -159,29 +159,6 @@ func test_refresh_keycaps_covers_grid_scale_buttons() -> void:
 	tb.refresh_keycaps(sm)
 	assert_eq(tb._grid_scale_up_btn._view.keys, sm.display_strings(ShortcutActions.GRID_SCALE_UP))
 	assert_eq(tb._grid_scale_down_btn._view.keys, sm.display_strings(ShortcutActions.GRID_SCALE_DOWN))
-	assert_eq(tb._decimal_grid_btn._view.keys, sm.display_strings(ShortcutActions.VIEW_TOGGLE_DECIMAL_GRID))
-
-
-func test_decimal_grid_button_click_emits_decimal_grid_toggled() -> void:
-	var tb := ToolBar.new()
-	_mount(tb)
-	var got: Array[bool] = []
-	tb.decimal_grid_toggled.connect(func(on: bool) -> void: got.append(on))
-	tb._decimal_grid_btn.button_pressed = true
-	assert_eq(got, [true])
-
-
-## set_decimal_grid_state resyncs the button's pressed state (e.g. after an Alt+Wheel gesture)
-## without re-emitting decimal_grid_toggled -- a caller reacting to that signal would otherwise be
-## re-entered right back into itself.
-func test_set_decimal_grid_state_is_silent() -> void:
-	var tb := ToolBar.new()
-	_mount(tb)
-	var got: Array[bool] = []
-	tb.decimal_grid_toggled.connect(func(on: bool) -> void: got.append(on))
-	tb.set_decimal_grid_state(true)
-	assert_true(tb._decimal_grid_btn.button_pressed)
-	assert_eq(got, [])
 
 
 ## set_mirror_shape_enabled now toggles the single trigger button's disabled state directly (no

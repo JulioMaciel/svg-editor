@@ -26,7 +26,6 @@ var active_paint_kind: int = FaceData.PaintKind.FLAT  # which Paint-column accor
 var pattern_recipe: int = -1  # hand-painted-texture recipe armed by clicking a row in the Textures dock while the Texture section is open — see PaintApply.apply_texture
 var gradient_kind: int = FaceGradient.Kind.LINEAR  # which kind (Linear/Radial) "Set to Gradient" applies next — stops are never templated/remembered, PaintApply.apply_gradient always rebuilds them fresh from `color` (start) and black (end) on every apply
 var gradient_angle_snap: bool = true  # while dragging a gradient's p1 handle, snap its angle around p0 to 15°
-var decimal_grid: bool = false  # while on, EditTool drags snap to 0.1-cell steps and off-grid vertices/edges are no longer move-locked
 var dup_scale_free: bool = false  # forced by ToolController.set_active: Snap (false, rounds to grid) vs Free (true, genuinely off-grid) placement for DuplicateScaleTool
 
 
