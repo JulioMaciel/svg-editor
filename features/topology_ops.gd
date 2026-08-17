@@ -126,13 +126,27 @@ static func scale_document_around(doc: AssetDocument, center: Vector2, factor: f
 		e.cp2 *= factor
 
 
-## Deletes a vertex and cascades: removes every edge and face that referenced it.
+## Deletes a vertex and cascades: removes every edge and face that referenced it, then prunes any
+## OTHER vertex those removed edges/faces left with no remaining owner (a junction/dead-end vertex's
+## neighbors, e.g. a branch's far tip) -- same "no dangling orphan" rule delete_edge already applies
+## to its own two endpoints, just extended to every neighbor a multi-edge/face cascade can strand.
 static func delete_vertex(doc: AssetDocument, id: int) -> void:
+	var neighbors: Dictionary[int, bool] = {}
 	for eid in doc.edges.using_vertex(id):
+		var e := doc.edges.get_edge(eid)
+		var other := e.b if e.a == id else e.a
+		if other != id:
+			neighbors[other] = true
 		doc.edges.remove(eid)
 	for fid in doc.faces.using_vertex(id):
+		var f := doc.faces.get_face(fid)
+		for v in f.loop:
+			if int(v) != id:
+				neighbors[int(v)] = true
 		doc.faces.remove(fid)
 	doc.vertices.remove(id)
+	for nid in neighbors:
+		_prune_if_orphaned(doc, nid)
 
 
 ## Deletes an edge, then prunes each endpoint that's left with no other edge or face using it —

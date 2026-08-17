@@ -158,6 +158,53 @@ func test_delete_vertex_cascades() -> void:
 	assert_eq(doc.faces.size(), 0)   # face used v2
 
 
+## Regression: delete_vertex used to remove every connected edge/face outright without checking
+## whether that stranded some OTHER vertex with zero remaining owners -- a junction vertex's branch
+## tips went dangling instead of being pruned like delete_edge already prunes its own two endpoints.
+func test_delete_vertex_prunes_orphaned_neighbors() -> void:
+	var doc := AssetDocument.new()
+	var j := doc.vertices.add(Vector2i(0, 0))
+	var t1 := doc.vertices.add(Vector2i(1, 0))
+	var t2 := doc.vertices.add(Vector2i(-1, 0))
+	TopologyOps.connect_vertices(doc, j, t1, 0, Color.RED, 1)
+	TopologyOps.connect_vertices(doc, j, t2, 0, Color.RED, 1)
+	TopologyOps.delete_vertex(doc, j)
+	assert_false(doc.vertices.has(j))
+	assert_false(doc.vertices.has(t1))  # left with zero owners -- must not linger as an orphan
+	assert_false(doc.vertices.has(t2))
+
+
+func test_delete_vertex_keeps_neighbor_still_used_elsewhere() -> void:
+	var doc := AssetDocument.new()
+	var j := doc.vertices.add(Vector2i(0, 0))
+	var t1 := doc.vertices.add(Vector2i(1, 0))
+	var other := doc.vertices.add(Vector2i(2, 0))
+	TopologyOps.connect_vertices(doc, j, t1, 0, Color.RED, 1)
+	TopologyOps.connect_vertices(doc, t1, other, 0, Color.RED, 1)
+	TopologyOps.delete_vertex(doc, j)
+	assert_false(doc.vertices.has(j))
+	assert_true(doc.vertices.has(t1))  # still used by the t1-other edge
+	assert_true(doc.vertices.has(other))
+
+
+## Same bug via the real user-facing entry point: dissolving a degree-3+ junction (Vertex-mode
+## right-click / Delete key) falls back to delete_vertex -- its branch tips must not go dangling.
+func test_dissolve_vertex_at_junction_prunes_orphaned_branch_tips() -> void:
+	var doc := AssetDocument.new()
+	var j := doc.vertices.add(Vector2i(0, 0))
+	var t1 := doc.vertices.add(Vector2i(1, 0))
+	var t2 := doc.vertices.add(Vector2i(-1, 0))
+	var t3 := doc.vertices.add(Vector2i(0, 1))
+	TopologyOps.connect_vertices(doc, j, t1, 0, Color.RED, 1)
+	TopologyOps.connect_vertices(doc, j, t2, 0, Color.RED, 1)
+	TopologyOps.connect_vertices(doc, j, t3, 0, Color.RED, 1)
+	TopologyOps.dissolve_vertex(doc, j)  # degree 3 -> falls back to delete_vertex, not the reconnect path
+	assert_false(doc.vertices.has(j))
+	assert_false(doc.vertices.has(t1))
+	assert_false(doc.vertices.has(t2))
+	assert_false(doc.vertices.has(t3))
+
+
 func test_delete_edge_prunes_orphaned_endpoints() -> void:
 	var doc := AssetDocument.new()
 	var v1 := doc.vertices.add(Vector2i(0, 0))

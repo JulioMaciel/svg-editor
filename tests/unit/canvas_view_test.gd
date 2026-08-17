@@ -1085,6 +1085,33 @@ func test_vertex_stays_visible_if_other_owner_unhidden() -> void:
 	assert_true(c._vertex_on_visible_layer(v1))
 
 
+func test_vertex_hidden_when_sole_owner_face_hidden() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.WHITE, Color.BLACK, 1.0)
+	var v1 := doc.faces.get_face(fid).loop[0]
+	assert_true(c._vertex_on_visible_layer(v1))
+	TopologyOps.set_shape_hidden(doc, SelectionModel.Kind.FACE, fid, true)
+	assert_false(c._vertex_on_visible_layer(v1))
+
+
+func test_vertex_hidden_when_owner_layer_not_visible() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 0))
+	var layer := doc.layers.order()[0]
+	doc.edges.add(v1, v2, layer, Color.BLACK, 1)
+	assert_true(c._vertex_on_visible_layer(v1))
+	doc.layers.set_visible(layer, false)
+	assert_false(c._vertex_on_visible_layer(v1))
+
+
 func test_edge_needs_ribbon_true_when_dashed() -> void:
 	var c := CanvasView.new()
 	_mount(c)
