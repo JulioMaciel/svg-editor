@@ -271,8 +271,10 @@ func test_p1_handle_drag_snaps_to_15_degrees_by_default() -> void:
 	assert_true(is_equal_approx(delta.length(), 5.0))
 
 
-## Same drag with the toggle off -- the handle lands exactly where dragged, no angle rounding.
-func test_p1_handle_drag_unsnapped_when_disabled() -> void:
+## Same drag with the toggle off -- no angle constraint, but the handle still always rounds to the
+## nearest 0.1-cell (decimal grid), same unconditional resolution every gradient/curve handle drag
+## uses now -- see _drag_handle.
+func test_p1_handle_drag_rounds_to_decimal_grid_when_angle_snap_disabled() -> void:
 	var s := _setup()
 	var tool: GradientHandleTool = s["tool"]
 	var doc: AssetDocument = s["doc"]
@@ -284,12 +286,9 @@ func test_p1_handle_drag_unsnapped_when_disabled() -> void:
 	var p1_screen := Vector2(60, 60) + Vector2(4, 2) * 24.0
 	canvas.set_cursor_for_test(p1_screen)
 	tool.on_pressed(Vector2i(4, 2), false)
-	var target := Vector2(0, 2) + Vector2(cos(deg_to_rad(10.0)), sin(deg_to_rad(10.0))) * 5.0
-	canvas.set_cursor_for_test(Vector2(60, 60) + target * 24.0)
-	tool.on_dragged(Vector2i(5, 3))
-	var p1: Vector2 = doc.faces.get_face(f).gradient.p1
-	var delta := p1 - Vector2(0, 2)
-	assert_true(is_equal_approx(delta.angle(), deg_to_rad(10.0)))
+	canvas.set_cursor_for_test(Vector2(60, 60) + Vector2(4.34, 2.57) * 24.0)
+	tool.on_dragged(Vector2i(4, 3))
+	assert_eq(doc.faces.get_face(f).gradient.p1, Vector2(4.3, 2.6))  # rounded, angle unconstrained
 
 
 ## p0 (idx 0, the pivot) has no direction -- angle snap never applies to it even with the toggle on.

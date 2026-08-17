@@ -1105,8 +1105,8 @@ func test_curve_mode_does_not_grab_handle_on_off_grid_edge() -> void:
 
 ## With the decimal grid ON, curve-bending an off-grid edge is now allowed -- matches the
 ## drag/insert/dissolve unlock (ctx.decimal_grid). Bending never moves the vertex itself (cp1/cp2
-## are offsets, and the handle's own drag already snaps via ctx.curve_snap independently), so
-## locking it out just because an endpoint is off-grid was an unwarranted extra restriction --
+## are offsets, and the handle's own drag already snaps to the decimal grid unconditionally, see
+## EditTool._drag_handle), so locking it out just because an endpoint is off-grid was an unwarranted extra restriction --
 ## real bug: a shape with any Free-mode/decimal-dragged vertex could never have its curves edited.
 func test_decimal_grid_allows_curve_bend_on_off_grid_edge() -> void:
 	var s := _setup()

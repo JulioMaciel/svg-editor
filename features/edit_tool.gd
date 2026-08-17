@@ -47,6 +47,7 @@ func deactivate() -> void:
 		ctx.canvas.clear_hover()
 		ctx.canvas.clear_curve_handles()
 		ctx.canvas.clear_alignment_guides()
+		ctx.canvas.clear_handle_alignment_guides()
 	_state = IDLE
 
 
@@ -58,6 +59,7 @@ func cancel() -> bool:
 		ctx.canvas.clear_select_box()
 		ctx.canvas.clear_hover()
 		ctx.canvas.clear_alignment_guides()
+		ctx.canvas.clear_handle_alignment_guides()
 	if (_state == MOVE or _state == HANDLE) and _change_open:
 		ctx.end_change()
 	_state = IDLE
@@ -301,6 +303,7 @@ func on_released(_cell: Vector2i) -> void:
 			ctx.end_change()
 		if ctx.canvas != null:
 			ctx.canvas.clear_alignment_guides()
+			ctx.canvas.clear_handle_alignment_guides()
 	elif _state == BOX:
 		# Face mode, a plain click (no drag) on empty enclosed space fills that loop instead of
 		# box-selecting; otherwise apply the box.
@@ -508,9 +511,13 @@ func cycle_curve_kind() -> void:
 	ctx.end_change()
 
 
-## Sets the dragged handle to the live cursor position (snapped to the grid if curve_snap is on).
-## Lazily opens the undo step on the first actual move (mirrors the MOVE gesture's convention so a
-## click-without-drag on a handle costs nothing).
+## Sets the dragged handle to the live cursor position, always snapped to the nearest 0.1-cell
+## (decimal grid) -- same resolution ctx.decimal_grid gives ordinary vertex drags, but unconditional
+## here: a curve handle's exact grid alignment matters far less than a vertex's, so there's no reason
+## to make the user opt in. Also magnet-snaps toward another curve handle's x/y in the same shape
+## (see _apply_handle_alignment) within the match tolerance. Lazily opens the undo step on the first
+## actual move (mirrors the MOVE gesture's convention so a click-without-drag on a handle costs
+## nothing).
 func _drag_handle() -> void:
 	var e := ctx.doc.edges.get_edge(_handle_edge_id)
 	if e == null:
@@ -518,13 +525,52 @@ func _drag_handle() -> void:
 	var pa := Vector2(ctx.doc.vertices.get_pos(e.a))
 	var pb := Vector2(ctx.doc.vertices.get_pos(e.b))
 	var world := ctx.canvas.cursor_world()
-	if ctx.curve_snap:
-		world = world.round()
+	world = (world * 10.0).round() / 10.0
+	world = _apply_handle_alignment(world)
 	if not _change_open:
 		ctx.begin_change()
 		_change_open = true
 	e.set_control_from_world(pa, pb, _handle_idx, world)
 	ctx.emit_live_change()
+
+
+## Magnet-snaps a dragged curve handle's raw (already decimal-grid-snapped) position toward another
+## handle's x and/or y within the shared shape (see TopologyOps.boundary_edge_ids /
+## standalone_chain_containing) -- "of their kind" means only other curve handle points, on the same
+## edge or a sibling boundary/chain edge, never a vertex or a different shape's handle. Feeds the
+## match to the canvas's handle-alignment guide overlay every call, same "Figma dashed guide line"
+## idiom EditTool's own vertex-drag _apply_alignment already uses (see HandleAlign.snap for why this
+## is a separate, simpler single-point version of that).
+func _apply_handle_alignment(raw: Vector2) -> Vector2:
+	if ctx.canvas == null:
+		return raw
+	var candidates: Array[Vector2] = []
+	for eid in _shape_edges_for(_handle_edge_id):
+		var edge := ctx.doc.edges.get_edge(eid)
+		if edge == null:
+			continue
+		var pa := Vector2(ctx.doc.vertices.get_pos(edge.a))
+		var pb := Vector2(ctx.doc.vertices.get_pos(edge.b))
+		var pts := edge.handle_points(pa, pb)
+		for i in pts.size():
+			if eid == _handle_edge_id and i == _handle_idx:
+				continue  # the handle being dragged isn't a candidate for itself
+			candidates.append(pts[i])
+	var res := HandleAlign.snap(raw, candidates, ctx.canvas.world_align_tol())
+	ctx.canvas.set_handle_alignment_guides(res["has_x"], res["x"], res["has_y"], res["y"], res["highlight"])
+	return res["point"]
+
+
+## The edge set making up `edge_id`'s own "shape" (same unit TopologyOps.shape_component/
+## layer_shapes use) -- a face boundary edge's shape is its whole boundary_edge_ids, a standalone
+## line edge's is its whole standalone_chain_containing.
+func _shape_edges_for(edge_id: int) -> Array[int]:
+	if TopologyOps.is_standalone_edge(ctx.doc, edge_id):
+		return TopologyOps.standalone_chain_containing(ctx.doc, edge_id)
+	var fid := TopologyOps.face_owning_boundary_edge(ctx.doc, edge_id)
+	if fid == -1:
+		return [edge_id]
+	return TopologyOps.boundary_edge_ids(ctx.doc, fid)
 
 
 ## Public wrapper for the shell's right-click arrange menu: selects `kind`/`id` like a plain click

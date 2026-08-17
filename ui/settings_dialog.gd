@@ -15,7 +15,6 @@ signal canvas_px_changed(v: int)
 signal page_size_changed(v: int)
 signal target_dir_changed(dir: String)
 signal debug_log_changed(on: bool)
-signal curve_snap_changed(on: bool)
 signal curved_faces_changed(on: bool)
 signal shortcut_rebind_requested(action: StringName, combos: PackedInt32Array)
 signal shortcut_reset_requested(action: StringName)
@@ -28,7 +27,6 @@ var _page_size := SpinBox.new()
 var _target_dir := LineEdit.new()
 var _browse_dialog := FileDialog.new()
 var _debug_log := CheckButton.new()
-var _curve_snap := CheckButton.new()
 var _curved_faces := CheckButton.new()
 var _shortcuts_section := ShortcutsSection.new()
 var _shortcuts_status := Label.new()
@@ -84,9 +82,6 @@ func _ready() -> void:
 	_debug_log.text = "Enable debug log"
 	_debug_log.toggled.connect(_on_debug_log)
 	display.add_child(_debug_log)
-	_curve_snap.text = "Snap curve handles to grid"
-	_curve_snap.toggled.connect(_on_curve_snap)
-	display.add_child(_curve_snap)
 	_curved_faces.text = "Faces follow curved edges (current doc + new docs)"
 	_curved_faces.toggled.connect(_on_curved_faces)
 	display.add_child(_curved_faces)
@@ -170,10 +165,6 @@ func _on_debug_log(on: bool) -> void:
 	debug_log_changed.emit(on)
 
 
-func _on_curve_snap(on: bool) -> void:
-	curve_snap_changed.emit(on)
-
-
 func _on_curved_faces(on: bool) -> void:
 	curved_faces_changed.emit(on)
 
@@ -206,14 +197,13 @@ func refresh_shortcuts() -> void:
 
 ## Seeds every control from the live values (Settings + current doc) without re-emitting, refreshes
 ## the shortcuts list, then pops the dialog centered (clamped to the viewport).
-func open(tile_period: int, px_per_cell: int, canvas_px: int, page_size: int, target_dir: String, log_on: bool, curve_snap_on: bool, curved_faces_on: bool) -> void:
+func open(tile_period: int, px_per_cell: int, canvas_px: int, page_size: int, target_dir: String, log_on: bool, curved_faces_on: bool) -> void:
 	_tile_period.set_value_no_signal(tile_period)
 	_px_per_cell.set_value_no_signal(px_per_cell)
 	_canvas_px.set_value_no_signal(canvas_px)
 	_page_size.set_value_no_signal(page_size)
 	_target_dir.text = target_dir
 	_debug_log.set_pressed_no_signal(log_on)
-	_curve_snap.set_pressed_no_signal(curve_snap_on)
 	_curved_faces.set_pressed_no_signal(curved_faces_on)
 	_shortcuts_section.refresh()
 	var want := Vector2i(560, 640)

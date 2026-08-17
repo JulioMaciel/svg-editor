@@ -401,7 +401,6 @@ func _build_ui() -> void:
 	_settings_dialog.page_size_changed.connect(_on_page_size_changed)
 	_settings_dialog.target_dir_changed.connect(_on_target_dir_changed)
 	_settings_dialog.debug_log_changed.connect(_on_debug_log_changed)
-	_settings_dialog.curve_snap_changed.connect(_on_curve_snap_changed)
 	_settings_dialog.curved_faces_changed.connect(_on_curved_faces_changed)
 	_settings_dialog.shortcut_rebind_requested.connect(_on_rebind)
 	_settings_dialog.shortcut_reset_requested.connect(_on_reset_shortcut)
@@ -797,7 +796,6 @@ func _setup_tools() -> void:
 	_ctx.canvas = _canvas
 	_ctx.history = _history
 	_ctx.color = _color_bar.get_paint_color()
-	_ctx.curve_snap = Settings.get_bool(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_CURVE_SNAP, SettingsKeys.DEFAULT_CURVE_SNAP)
 	# ctx.decimal_grid is deliberately left at its false default -- decimal grid is session-only,
 	# never persisted, always boots off (see the matching comment in _build_ui()).
 	_ctx.gradient_kind = Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_GRADIENT_KIND, FaceGradient.Kind.LINEAR)
@@ -1183,7 +1181,6 @@ func _open_settings() -> void:
 		Settings.get_int(SettingsKeys.SECTION_ATLAS, SettingsKeys.ATLAS_PAGE_SIZE, SettingsKeys.DEFAULT_ATLAS_PAGE_SIZE),
 		_target_dir(),
 		Settings.get_bool(SettingsKeys.SECTION_DEBUG, SettingsKeys.DEBUG_LOG_ENABLED, true),
-		_ctx.curve_snap,
 		_doc.curved_faces)
 
 
@@ -1231,11 +1228,6 @@ func _on_page_size_changed(v: int) -> void:
 func _on_debug_log_changed(on: bool) -> void:
 	Settings.set_bool(SettingsKeys.SECTION_DEBUG, SettingsKeys.DEBUG_LOG_ENABLED, on)
 	DebugLog.set_enabled(on)
-
-
-func _on_curve_snap_changed(on: bool) -> void:
-	Settings.set_bool(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_CURVE_SNAP, on)
-	_ctx.curve_snap = on
 
 
 ## Toolbar Grid Scale Up/Down buttons + Ctrl+Wheel both land here (see ToolBar.grid_scale_requested/

@@ -14,9 +14,8 @@ func test_open_seeds_controls_without_emitting() -> void:
 	d.page_size_changed.connect(func(_v: int) -> void: emitted = true)
 	d.target_dir_changed.connect(func(_v: String) -> void: emitted = true)
 	d.debug_log_changed.connect(func(_v: bool) -> void: emitted = true)
-	d.curve_snap_changed.connect(func(_v: bool) -> void: emitted = true)
 	d.curved_faces_changed.connect(func(_v: bool) -> void: emitted = true)
-	d.open(48, 20, 32, 4096, "C:/some/dir", true, true, true)
+	d.open(48, 20, 32, 4096, "C:/some/dir", true, true)
 	assert_false(emitted)
 	assert_eq(int(d._tile_period.value), 48)
 	assert_eq(int(d._px_per_cell.value), 20)
@@ -24,7 +23,6 @@ func test_open_seeds_controls_without_emitting() -> void:
 	assert_eq(int(d._page_size.value), 4096)
 	assert_eq(d._target_dir.text, "C:/some/dir")
 	assert_true(d._debug_log.button_pressed)
-	assert_true(d._curve_snap.button_pressed)
 	assert_true(d._curved_faces.button_pressed)
 
 
@@ -71,15 +69,6 @@ func test_debug_log_change_emits_bool() -> void:
 	d.debug_log_changed.connect(func(v: bool) -> void: got.append(v))
 	d._on_debug_log(false)
 	assert_eq(got, [false] as Array[bool])
-
-
-func test_curve_snap_change_emits_bool() -> void:
-	var d := SettingsDialog.new()
-	_mount(d)
-	var got: Array[bool] = []
-	d.curve_snap_changed.connect(func(v: bool) -> void: got.append(v))
-	d._on_curve_snap(true)
-	assert_eq(got, [true] as Array[bool])
 
 
 func test_curved_faces_change_emits_bool() -> void:
@@ -133,7 +122,7 @@ func test_open_refreshes_embedded_shortcuts_section() -> void:
 	var d := SettingsDialog.new()
 	_mount(d)
 	d.setup_shortcuts(ShortcutMap.new())
-	d.open(48, 20, 32, 4096, "C:/some/dir", true, true, true)
+	d.open(48, 20, 32, 4096, "C:/some/dir", true, true)
 	assert_true(d._shortcuts_section._rows.get_child_count() > 0)
 
 

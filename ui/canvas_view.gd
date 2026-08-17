@@ -126,6 +126,17 @@ var _align_y_outside := false
 var _align_highlight: Array[int] = []           # matched candidates that share the dragged shape
 var _align_highlight_outside: Array[int] = []   # matched candidates from a different shape
 
+# Handle alignment guide overlay: the same Figma-style smart-snap idea as above, scoped to a single
+# curve bend handle or gradient axis handle drag (EditTool.Mode.CURVE / GradientHandleTool) -- see
+# HandleAlign.snap. Candidates are raw world points (other handles of the same kind in the same
+# shape), not vertex ids, since a curve/gradient handle position isn't a VertexStore entry -- no
+# own-shape/outside color split either, candidates are already pre-scoped to "same shape."
+var _handle_align_has_x := false
+var _handle_align_x := 0.0
+var _handle_align_has_y := false
+var _handle_align_y := 0.0
+var _handle_align_highlight: Array[Vector2] = []
+
 # View Options panel prefs (user display toggles, independent of tool/mode; persisted via Settings
 # in editor_shell — CanvasView itself never touches Settings, same convention as _tile_grid_on).
 var _pref_grid := true
@@ -734,6 +745,53 @@ func alignment_highlight_outside_vertices() -> Array[int]:
 	return _align_highlight_outside
 
 
+## Handle alignment guide overlay (see HandleAlign.snap) -- fed every drag frame by EditTool's
+## Curve-mode handle drag or GradientHandleTool's axis-handle drag with the best x/y magnet match (if
+## any) against other handles of the same kind in the same shape, plus every such handle lying on the
+## matched line(s) for the highlight ring.
+func set_handle_alignment_guides(has_x: bool, x: float, has_y: bool, y: float, highlighted: Array[Vector2]) -> void:
+	if has_x == _handle_align_has_x and is_equal_approx(x, _handle_align_x) \
+			and has_y == _handle_align_has_y and is_equal_approx(y, _handle_align_y) \
+			and highlighted == _handle_align_highlight:
+		return
+	_handle_align_has_x = has_x
+	_handle_align_x = x
+	_handle_align_has_y = has_y
+	_handle_align_y = y
+	_handle_align_highlight = highlighted
+	queue_redraw()
+
+
+func clear_handle_alignment_guides() -> void:
+	if not _handle_align_has_x and not _handle_align_has_y and _handle_align_highlight.is_empty():
+		return
+	_handle_align_has_x = false
+	_handle_align_has_y = false
+	_handle_align_highlight = []
+	queue_redraw()
+
+
+## Test seams for the handle alignment-guide overlay.
+func has_handle_alignment_guide_x() -> bool:
+	return _handle_align_has_x
+
+
+func handle_alignment_guide_x() -> float:
+	return _handle_align_x
+
+
+func has_handle_alignment_guide_y() -> bool:
+	return _handle_align_has_y
+
+
+func handle_alignment_guide_y() -> float:
+	return _handle_align_y
+
+
+func handle_alignment_highlight_points() -> Array[Vector2]:
+	return _handle_align_highlight
+
+
 ## Whether vertex handles are drawn (hidden in Face mode to reduce clutter).
 func set_show_vertices(show_handles: bool) -> void:
 	if show_handles == _show_vertices:
@@ -1047,6 +1105,7 @@ func _draw() -> void:
 	_draw_reference_handles()
 	_draw_crop_preview()
 	_draw_alignment_guides()
+	_draw_handle_alignment_guides()
 
 
 func _draw_grid() -> void:
@@ -1894,6 +1953,24 @@ func _draw_align_highlight(vid: int, col: Color) -> void:
 	var p := _world_screen(_doc.vertices.get_pos(vid))
 	draw_circle(p, VERTEX_RADIUS_SELECTED + 3.0, Color(col, 0.28))
 	draw_arc(p, VERTEX_RADIUS_SELECTED + 1.0, 0.0, TAU, 28, col, 2.0)
+
+
+## Same dashed-guide-line + highlight-ring drawing as _draw_alignment_guides, for a curve/gradient
+## handle drag's own alignment magnet (see HandleAlign.snap) -- always COLOR_ALIGN_GUIDE, no
+## own-shape/outside split, since candidates are already pre-scoped to "same kind, same shape."
+func _draw_handle_alignment_guides() -> void:
+	if not _handle_align_has_x and not _handle_align_has_y:
+		return
+	if _handle_align_has_x:
+		var sx := _world_screen(Vector2(_handle_align_x, 0.0)).x
+		draw_dashed_line(Vector2(sx, 0.0), Vector2(sx, size.y), ThemeProvider.COLOR_ALIGN_GUIDE, 1.0, 4.0)
+	if _handle_align_has_y:
+		var sy := _world_screen(Vector2(0.0, _handle_align_y)).y
+		draw_dashed_line(Vector2(0.0, sy), Vector2(size.x, sy), ThemeProvider.COLOR_ALIGN_GUIDE, 1.0, 4.0)
+	for p in _handle_align_highlight:
+		var sp := _world_screen(p)
+		draw_circle(sp, VERTEX_RADIUS_SELECTED + 3.0, Color(ThemeProvider.COLOR_ALIGN_GUIDE, 0.28))
+		draw_arc(sp, VERTEX_RADIUS_SELECTED + 1.0, 0.0, TAU, 28, ThemeProvider.COLOR_ALIGN_GUIDE, 2.0)
 
 
 ## Bold subdivision lines at every _tile_grid_scale cells (skips 0/n -- those already coincide

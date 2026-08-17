@@ -5,6 +5,48 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-16 (7) — Curve/gradient handle drags always snap to the decimal grid, plus a
+## handle-to-handle smart-align magnet (removes the old "Snap curve handles to grid" toggle)
+
+Curve mode's bend-handle drag (`EditTool._drag_handle`) and both gradient axis handles
+(`GradientHandleTool._drag_handle`) now always round the dragged position to the nearest 0.1 grid
+cell — the same resolution `ctx.decimal_grid` gives an ordinary vertex drag, but unconditional here,
+since a curve/gradient handle's exact alignment matters far less than a vertex's and there's no
+reason to make the user opt in per-drag. This retires the old `ToolContext.curve_snap` /
+`SettingsKeys.EDITOR_CURVE_SNAP` toggle (`SettingsDialog`'s "Snap curve handles to grid" checkbox,
+Display section) outright — it only ever rounded to the *whole* grid and defaulted off, so a curve
+handle used to drag completely unsnapped by default; now every drag is always at least 0.1-snapped,
+making that toggle meaningless. Gradient's p1 handle keeps its separate `gradient_angle_snap` 15°
+angle-around-p0 behavior untouched when that toggle is on (its own precise trig position deliberately
+skips the 0.1 rounding, so locking to an exact 15° ray isn't fought back onto the grid) — the decimal
+rounding + magnet only apply to p0 always, and to p1 when angle-snap is off.
+
+Also added, mirroring the existing Figma-style vertex smart-align guide (`EditTool._apply_alignment`):
+a dragged curve/gradient handle now magnet-snaps its x/y onto another handle *of the same kind, in
+the same shape* — a curve handle matches other curve handle points on the same face's boundary edges
+or the same standalone line's chain (`EditTool._shape_edges_for`, reusing
+`TopologyOps.boundary_edge_ids`/`standalone_chain_containing`); a gradient handle matches the *other*
+axis point of the same face's own gradient (a face only ever has one gradient/two handles, so "same
+shape" collapses to just p0↔p1). New `HandleAlign.snap(raw, candidates, tol)`
+(`features/handle_align.gd`) is a simpler single-point sibling of `EditTool._apply_alignment`'s
+richer multi-vertex version — no own-shape/outside color split needed, since candidates are already
+pre-scoped to "same kind, same shape." `CanvasView` grew a parallel, separate overlay
+(`set_handle_alignment_guides`/`clear_handle_alignment_guides`/`_draw_handle_alignment_guides`) taking
+raw `Vector2` candidates instead of vertex ids, since a handle position isn't a `VertexStore` entry —
+kept apart from the existing vertex-id-based `_align_*` state rather than generalizing it, to avoid
+churning every `_apply_alignment` call site for a different candidate shape.
+
+Removed `tool_context.gd`'s `curve_snap` field, the Settings key/default, `SettingsDialog`'s checkbox
++ signal + `open()` param, and `editor_shell.gd`'s wiring — updated the two settings-dialog tests
+that seeded/asserted it, and rewrote `gradient_handle_tool_test.gd`'s
+`test_p1_handle_drag_unsnapped_when_disabled` (renamed
+`test_p1_handle_drag_rounds_to_decimal_grid_when_angle_snap_disabled`) since "drag lands exactly
+where dragged, no snapping at all" was the specific behavior this change removes.
+
+Verification: parse clean, full suite green. EXE rebuilt.
+
+---
+
 ## 2026-08-16 (6) — Joint bridge fill extended to the concave side, closing baked-atlas silhouette
 ## gaps at standalone-chain bends
 

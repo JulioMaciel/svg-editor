@@ -28,6 +28,7 @@ var _handle_idx := -1
 func deactivate() -> void:
 	if ctx.canvas != null:
 		ctx.canvas.clear_gradient_handles()
+		ctx.canvas.clear_handle_alignment_guides()
 		ctx.canvas.mouse_default_cursor_shape = Control.CURSOR_ARROW
 	gradient_target_changed.emit(-1)
 	if _state == HANDLE and _change_open:
@@ -54,6 +55,8 @@ func cancel() -> bool:
 	var had_gesture := _state == HANDLE
 	if _state == HANDLE and _change_open:
 		ctx.end_change()
+	if ctx.canvas != null:
+		ctx.canvas.clear_handle_alignment_guides()
 	_state = IDLE
 	_change_open = false
 	return had_gesture
@@ -90,6 +93,8 @@ func on_dragged(cell: Vector2i) -> void:
 func on_released(_cell: Vector2i) -> void:
 	if _state == HANDLE and _change_open:
 		ctx.end_change()
+	if ctx.canvas != null:
+		ctx.canvas.clear_handle_alignment_guides()
 	_state = IDLE
 	_change_open = false
 
@@ -133,8 +138,13 @@ func _try_grab_handle() -> bool:
 
 ## Moves the dragged handle to the live cursor position. Lazily opens the undo step on the first
 ## actual move (mirrors EditTool's Curve-mode handle drag convention). While ctx.gradient_angle_snap
-## is on, the p1 (direction/radius) handle's angle around p0 rounds to the nearest 15° -- p0 itself
-## is a pivot, not a direction, so it's never snapped.
+## is on, the p1 (direction/radius) handle's angle around p0 rounds to the nearest 15° instead --
+## p0 itself is a pivot, not a direction, so it's never angle-snapped, and an angle-snapped p1 skips
+## the decimal-grid rounding below too (forcing its already-precise trig position onto the 0.1 grid
+## would fight the exact-radius point of that feature). Every other case (p0 always; p1 when
+## gradient_angle_snap is off) always snaps to the nearest 0.1-cell (decimal grid), same
+## unconditional resolution EditTool's Curve-mode handle drag uses -- see CLAUDE.md "Decimal (0.1)
+## sub-grid" -- plus a magnet-snap toward the OTHER axis handle's x/y (see _apply_handle_alignment).
 func _drag_handle() -> void:
 	var f := ctx.doc.faces.get_face(_handle_face_id)
 	if f == null or f.gradient == null:
@@ -145,8 +155,26 @@ func _drag_handle() -> void:
 	var world := ctx.canvas.cursor_world()
 	if _handle_idx == 1 and ctx.gradient_angle_snap:
 		world = _snap_to_angle(f.gradient.p0, world)
+		ctx.canvas.clear_handle_alignment_guides()
+	else:
+		world = (world * 10.0).round() / 10.0
+		world = _apply_handle_alignment(f, world)
 	f.gradient.move_point(_handle_idx, world)
 	ctx.doc.emit_changed()
+
+
+## Magnet-snaps a dragged gradient axis handle's raw (already decimal-grid-snapped) position toward
+## the SAME face's OTHER axis handle -- p0 vs p1 are "handles of their kind in the same shape" here,
+## since a face only ever has this one gradient/two handles (see EditTool._apply_handle_alignment for
+## the curve-handle counterpart, and HandleAlign.snap for the shared single-point magnet math).
+func _apply_handle_alignment(f: FaceData, raw: Vector2) -> Vector2:
+	if ctx.canvas == null:
+		return raw
+	var other := f.gradient.p1 if _handle_idx == 0 else f.gradient.p0
+	var candidates: Array[Vector2] = [other]
+	var res := HandleAlign.snap(raw, candidates, ctx.canvas.world_align_tol())
+	ctx.canvas.set_handle_alignment_guides(res["has_x"], res["x"], res["has_y"], res["y"], res["highlight"])
+	return res["point"]
 
 
 ## Rounds `world`'s angle around `origin` to the nearest 15°, preserving its distance from origin.

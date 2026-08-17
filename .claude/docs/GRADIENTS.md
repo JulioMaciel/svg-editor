@@ -605,9 +605,10 @@ Feature (`features/`):
   `p1` (idx 1, direction/radius; `p0`/idx 0 is a pivot with no angle so it's never snapped) — rounds
   `p1`'s angle around `p0` to the nearest 15° via `_snap_to_angle`, preserving the exact radius. Lives
   in `ViewOptionsPanel` (a plain canvas-overlay toggle), not `SettingsDialog`, unlike the closest
-  precedent (`ToolContext.curve_snap`, which rounds a dragged curve handle to the grid and defaults
-  OFF) — this snaps angle rather than grid position, and per the user's explicit ask sits in the
-  top-right canvas panel instead.
+  precedent (the old `ToolContext.curve_snap`, a Settings-backed toggle that rounded a dragged curve
+  handle to the whole grid and defaulted OFF — since retired outright, see CLAUDE.md "Curve/gradient
+  handle drags always snap to the decimal grid") — this snaps angle rather than grid position, and
+  per the user's explicit ask sits in the top-right canvas panel instead.
 
 UI (`ui/`):
 - `ToolBar` — the Gradient action lives in `PaintPanel` now (`Btn.GRADIENT`/`Glyph.GRADIENT`,
