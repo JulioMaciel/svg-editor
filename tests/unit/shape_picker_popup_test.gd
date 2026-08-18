@@ -25,8 +25,8 @@ func test_pressing_a_shape_button_emits_shape_chosen_and_hides() -> void:
 func test_buttons_get_a_tooltip_per_shape() -> void:
 	var p := ShapePickerPopup.new()
 	_mount(p)
-	assert_eq((p._buttons[ShapeTypes.Type.DIAMOND] as Button).tooltip_text, "Add Diamond")
-	assert_eq((p._buttons[ShapeTypes.Type.OCTAGON] as Button).tooltip_text, "Add Octagon")
+	assert_eq((p._buttons[ShapeTypes.Type.DIAMOND] as Button).tooltip_text, RichTooltip.title("Diamond"))
+	assert_eq((p._buttons[ShapeTypes.Type.OCTAGON] as Button).tooltip_text, RichTooltip.title("Octagon"))
 
 
 func test_open_near_clamps_within_room_bounds() -> void:

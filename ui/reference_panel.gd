@@ -48,18 +48,18 @@ signal activate_requested
 const _COLOR_DANGER := Color("e57373")
 
 var _opacity := HSlider.new()
-var _ref_btn := Button.new()
+var _ref_btn := RichTooltipButton.new()
 var _ref_icon: _RefIcon
 var _has_reference := false
 var _hovering := false
-var _scale_up_big := Button.new()
-var _scale_up := Button.new()
-var _scale_down := Button.new()
-var _scale_down_big := Button.new()
-var _link_drawing := Button.new()
-var _move := Button.new()
-var _crop := Button.new()
-var _to_origin := Button.new()
+var _scale_up_big := RichTooltipButton.new()
+var _scale_up := RichTooltipButton.new()
+var _scale_down := RichTooltipButton.new()
+var _scale_down_big := RichTooltipButton.new()
+var _link_drawing := RichTooltipButton.new()
+var _move := RichTooltipButton.new()
+var _crop := RichTooltipButton.new()
+var _to_origin := RichTooltipButton.new()
 
 
 func _ready() -> void:
@@ -76,7 +76,7 @@ func _ready() -> void:
 	_opacity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	opacity_row.add_child(_opacity)
 	_ref_btn.text = ""
-	_ref_btn.tooltip_text = "Activate Reference tool"
+	_ref_btn.tooltip_text = RichTooltip.title("Reference") + "\nClick to activate"
 	_ref_btn.custom_minimum_size = Vector2(28, 0)
 	_ref_btn.focus_mode = Control.FOCUS_NONE
 	_ref_btn.mouse_entered.connect(func() -> void: _hovering = true; _ref_icon.queue_redraw())
@@ -95,20 +95,20 @@ func _ready() -> void:
 	add_child(opacity_row)
 
 	var scale_row := HBoxContainer.new()
-	_scale_up_big.tooltip_text = "Grow ×10"
+	_scale_up_big.tooltip_text = RichTooltip.title("Grow ×10")
 	_scale_up_big.pressed.connect(func() -> void: scale_requested.emit(true, true, _link_drawing.button_pressed))
 	_add_icon(_scale_up_big, _Icon.Kind.GROW_BIG)
-	_scale_up.tooltip_text = "Grow"
+	_scale_up.tooltip_text = RichTooltip.title("Grow")
 	_scale_up.pressed.connect(func() -> void: scale_requested.emit(true, false, _link_drawing.button_pressed))
 	_add_icon(_scale_up, _Icon.Kind.GROW)
-	_scale_down.tooltip_text = "Shrink"
+	_scale_down.tooltip_text = RichTooltip.title("Shrink")
 	_scale_down.pressed.connect(func() -> void: scale_requested.emit(false, false, _link_drawing.button_pressed))
 	_add_icon(_scale_down, _Icon.Kind.SHRINK)
-	_scale_down_big.tooltip_text = "Shrink ×10"
+	_scale_down_big.tooltip_text = RichTooltip.title("Shrink ×10")
 	_scale_down_big.pressed.connect(func() -> void: scale_requested.emit(false, true, _link_drawing.button_pressed))
 	_add_icon(_scale_down_big, _Icon.Kind.SHRINK_BIG)
 	_link_drawing.toggle_mode = true
-	_link_drawing.tooltip_text = "Also scale the drawing when resizing (rounded to nearest grid cell)"
+	_link_drawing.tooltip_text = RichTooltip.title("Link Drawing") + "\nAlso scales the drawing when resizing\n(rounded to nearest grid cell)"
 	_add_icon(_link_drawing, _Icon.Kind.LINK_DRAWING)
 	for b in [_scale_up_big, _scale_up, _scale_down, _scale_down_big, _link_drawing]:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -117,15 +117,15 @@ func _ready() -> void:
 
 	var origin_row := HBoxContainer.new()
 	_to_origin.text = "Origin"
-	_to_origin.tooltip_text = "Move to (0,0), keep size · handy after cropping"
+	_to_origin.tooltip_text = "Move to (0,0), keep size\nHandy after cropping"
 	_to_origin.pressed.connect(func() -> void: move_to_origin_requested.emit())
 	_move.text = "Move"
 	_move.toggle_mode = true
-	_move.tooltip_text = "Drag on canvas to move/resize (body moves, corners rescale) · press again or Esc to stop"
+	_move.tooltip_text = "Drag on canvas to move or resize\n(body moves, corners rescale)\n%s or click again to stop" % RichTooltip.key("Esc")
 	_move.toggled.connect(func(on: bool) -> void: move_toggled.emit(on))
 	_crop.text = "Crop"
 	_crop.toggle_mode = true
-	_crop.tooltip_text = "Drag corners/edges to pick the area to keep · press again or Enter to apply, Esc to cancel"
+	_crop.tooltip_text = "Drag corners/edges to pick the area to keep\n%s or click again to apply, %s to cancel" % [RichTooltip.key("Enter"), RichTooltip.key("Esc")]
 	_crop.toggled.connect(func(on: bool) -> void: crop_toggled.emit(on))
 	for b in [_to_origin, _move, _crop]:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -150,7 +150,7 @@ func set_state(opacity: float, enabled: bool) -> void:
 	_crop.disabled = not enabled
 	_to_origin.disabled = not enabled
 	_has_reference = enabled
-	_ref_btn.tooltip_text = "Clear reference image" if enabled else "Activate Reference tool"
+	_ref_btn.tooltip_text = (RichTooltip.title("Reference") + "\n%s to clear" % RichTooltip.key("Click")) if enabled else (RichTooltip.title("Reference") + "\nClick to activate")
 	_ref_icon.queue_redraw()
 
 

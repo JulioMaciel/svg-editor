@@ -268,10 +268,12 @@ func test_mode_buttons_advertise_number_shortcuts() -> void:
 	_mount(tb)
 	# The vertex/edge/face modes bind to 1/2/3 — the tooltip surfaces them. Paint/Gradient's own
 	# tooltips are covered by paint_panel_test.gd now (2026-08-10, painting-tools reorg).
-	assert_eq((tb._buttons[ToolBar.Btn.VERTEX] as Button).tooltip_text, "Vertex (1)")
-	assert_eq((tb._buttons[ToolBar.Btn.EDGE] as Button).tooltip_text, "Edge (2)")
-	assert_eq((tb._buttons[ToolBar.Btn.FACE] as Button).tooltip_text, "Face (3)")
-	assert_eq((tb._buttons[ToolBar.Btn.CURVE] as Button).tooltip_text, "Curve (5) · cycle kind (0) · Alt+click neighbor edge to match its curve angle")
+	assert_eq((tb._buttons[ToolBar.Btn.VERTEX] as Button).tooltip_text, "Vertex " + RichTooltip.key("(1)"))
+	assert_eq((tb._buttons[ToolBar.Btn.EDGE] as Button).tooltip_text, "Edge " + RichTooltip.key("(2)"))
+	assert_eq((tb._buttons[ToolBar.Btn.FACE] as Button).tooltip_text, "Face " + RichTooltip.key("(3)"))
+	var curve_tip := "Curve %s\nCycle kind: %s\n%s neighbor edge to match its curve angle" % [
+		RichTooltip.key("(5)"), RichTooltip.key("0"), RichTooltip.key("Alt+click")]
+	assert_eq((tb._buttons[ToolBar.Btn.CURVE] as Button).tooltip_text, curve_tip)
 
 
 func test_center_view_press_emits_center_view_pressed() -> void:

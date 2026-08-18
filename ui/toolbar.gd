@@ -72,13 +72,13 @@ func _ready() -> void:
 	var add_shape_row2 := HBoxContainer.new()
 	add_shape_row2.add_theme_constant_override(&"separation", 4)
 	_add_shape_btn(add_shape_row1, Btn.ADD_SQUARE, ShapeTypes.Type.SQUARE, PackedStringArray(["Q"]),
-		"Add Square (Q) · right-click for more shapes", true)
+		RichTooltip.title("Square") + "\nRight-click for more shapes", true)
 	_add_shape_btn(add_shape_row1, Btn.ADD_TRIANGLE, ShapeTypes.Type.TRIANGLE, PackedStringArray(),
-		"Add Triangle", false)
+		RichTooltip.title("Triangle"), false)
 	_add_shape_btn(add_shape_row2, Btn.ADD_CIRCLE, ShapeTypes.Type.CIRCLE, PackedStringArray(),
-		"Add Circle", false)
+		RichTooltip.title("Circle"), false)
 	_add_shape_btn(add_shape_row2, Btn.ADD_CAPSULE, ShapeTypes.Type.CAPSULE, PackedStringArray(),
-		"Add Capsule · right-click for vertical orientation", false)
+		RichTooltip.title("Capsule") + "\nRight-click for vertical orientation", false)
 	for b in [Btn.ADD_SQUARE, Btn.ADD_TRIANGLE, Btn.ADD_CIRCLE, Btn.ADD_CAPSULE]:
 		var tb := _buttons[b] as ToolButton
 		tb.custom_minimum_size.x = ToolButton.BTN_SIZE.x * 0.5 - 2.0
@@ -86,16 +86,20 @@ func _ready() -> void:
 	add_shape_grid.add_child(add_shape_row1)
 	add_shape_grid.add_child(add_shape_row2)
 	vb.add_child(add_shape_grid)
-	_add(vb, Btn.LINE, ToolButton.Glyph.LINE, "Line", PackedStringArray(["L"]), "Line (L) · click to place points · click last point/Enter to finish · right-click undoes last point · Esc cancels")
+	var line_tip := "Click to place points\n%s to finish\n%s undoes last point\n%s cancels" % [
+		RichTooltip.key("Click last point / Enter"), RichTooltip.key("Right-click"), RichTooltip.key("Esc")]
+	_add(vb, Btn.LINE, ToolButton.Glyph.LINE, "Line", PackedStringArray(["L"]), line_tip)
 	vb.add_child(HSeparator.new())
-	_add(vb, Btn.VERTEX, ToolButton.Glyph.VERTEX, "Vertex", PackedStringArray(["1"]), "Vertex (1)")
-	_add(vb, Btn.EDGE, ToolButton.Glyph.EDGE, "Edge", PackedStringArray(["2"]), "Edge (2)")
-	_add(vb, Btn.FACE, ToolButton.Glyph.FACE, "Face", PackedStringArray(["3"]), "Face (3)")
-	_add(vb, Btn.SHAPE, ToolButton.Glyph.SHAPE, "Shape", PackedStringArray(["4"]), "Shape (4)")
-	_add(vb, Btn.CURVE, ToolButton.Glyph.CURVE, "Curve", PackedStringArray(["5"]), "Curve (5) · cycle kind (0) · Alt+click neighbor edge to match its curve angle")
+	_add(vb, Btn.VERTEX, ToolButton.Glyph.VERTEX, "Vertex", PackedStringArray(["1"]), "Vertex " + RichTooltip.key("(1)"))
+	_add(vb, Btn.EDGE, ToolButton.Glyph.EDGE, "Edge", PackedStringArray(["2"]), "Edge " + RichTooltip.key("(2)"))
+	_add(vb, Btn.FACE, ToolButton.Glyph.FACE, "Face", PackedStringArray(["3"]), "Face " + RichTooltip.key("(3)"))
+	_add(vb, Btn.SHAPE, ToolButton.Glyph.SHAPE, "Shape", PackedStringArray(["4"]), "Shape " + RichTooltip.key("(4)"))
+	var curve_tip := "Curve %s\nCycle kind: %s\n%s neighbor edge to match its curve angle" % [
+		RichTooltip.key("(5)"), RichTooltip.key("0"), RichTooltip.key("Alt+click")]
+	_add(vb, Btn.CURVE, ToolButton.Glyph.CURVE, "Curve", PackedStringArray(["5"]), curve_tip)
 	var make_shape := ToolButton.new()
 	make_shape.setup(ToolButton.Glyph.MAKE_SHAPE, "Make Shape", PackedStringArray(["Ctrl+Shift+F"]),
-		"Make Shape · needs 3+ vertices (Vertex mode) · builds a new shape, ordered around their centroid")
+		RichTooltip.req("Needs 3+ vertices (Vertex mode)") + "\nBuilds a new shape, ordered around their centroid")
 	make_shape.toggle_mode = false  # momentary action, not a persistent tool/overlay toggle
 	make_shape.disabled = true  # shell enables it once 3+ vertices are selected, see set_make_shape_enabled
 	make_shape.pressed.connect(func() -> void: make_shape_requested.emit())
@@ -103,7 +107,7 @@ func _ready() -> void:
 	_make_shape_btn = make_shape
 	var merge_vertices := ToolButton.new()
 	merge_vertices.setup(ToolButton.Glyph.MERGE_VERTICES, "Merge", PackedStringArray(),
-		"Merge Vertices · needs 2+ vertices (Vertex mode) · merges into their averaged position, shape stays closed")
+		RichTooltip.req("Needs 2+ vertices (Vertex mode)") + "\nMerges into their averaged position, shape stays closed")
 	merge_vertices.toggle_mode = false  # momentary action, not a persistent tool/overlay toggle
 	merge_vertices.disabled = true  # shell enables it once 2+ vertices are selected, see set_merge_vertices_enabled
 	merge_vertices.pressed.connect(func() -> void: merge_vertices_requested.emit())
@@ -111,7 +115,7 @@ func _ready() -> void:
 	_merge_vertices_btn = merge_vertices
 	var mirror_shape_trigger := ToolButton.new()
 	mirror_shape_trigger.setup(ToolButton.Glyph.MIRROR_SHAPE_MENU, "Mirror Shape", PackedStringArray(),
-		"Mirror Shape · Shape/Face mode, needs a selection · pick a direction to mirror one half onto the other")
+		RichTooltip.req("Shape/Face mode, needs a selection") + "\nPick a direction to mirror one half onto the other")
 	mirror_shape_trigger.toggle_mode = false  # momentary action, not a persistent tool/overlay toggle
 	mirror_shape_trigger.disabled = true  # shell enables it once Shape/Face mode + a selection, see set_mirror_shape_enabled
 	mirror_shape_trigger.pressed.connect(func() -> void: mirror_shape_menu_requested.emit(mirror_shape_trigger.get_global_rect()))
@@ -119,7 +123,7 @@ func _ready() -> void:
 	_mirror_shape_trigger_btn = mirror_shape_trigger
 	var flip_shape_trigger := ToolButton.new()
 	flip_shape_trigger.setup(ToolButton.Glyph.FLIP_MENU, "Flip Shape", PackedStringArray(),
-		"Flip Shape · Shape/Face mode, needs a selection · pick an axis to flip in place")
+		RichTooltip.req("Shape/Face mode, needs a selection") + "\nPick an axis to flip in place")
 	flip_shape_trigger.toggle_mode = false  # momentary action, not a persistent tool/overlay toggle
 	flip_shape_trigger.disabled = true  # shell enables it once Shape/Face mode + a selection, see set_flip_shape_enabled
 	flip_shape_trigger.pressed.connect(func() -> void: flip_shape_menu_requested.emit(flip_shape_trigger.get_global_rect()))
@@ -127,7 +131,7 @@ func _ready() -> void:
 	_flip_shape_trigger_btn = flip_shape_trigger
 	var mirror_curve_trigger := ToolButton.new()
 	mirror_curve_trigger.setup(ToolButton.Glyph.MIRROR_CURVE_MENU, "Copy Curve", PackedStringArray(),
-		"Copy Curve · Edge/Curve mode, needs 2+ edges · pick a direction to copy the curve onto its mirrored counterpart")
+		RichTooltip.req("Edge/Curve mode, needs 2+ edges") + "\nPick a direction to copy the curve onto its mirrored counterpart")
 	mirror_curve_trigger.toggle_mode = false
 	mirror_curve_trigger.disabled = true  # shell enables it once Edge/Curve mode + 2+ edges selected, see set_mirror_curve_enabled
 	mirror_curve_trigger.pressed.connect(func() -> void: mirror_curve_menu_requested.emit(mirror_curve_trigger.get_global_rect()))
@@ -137,13 +141,13 @@ func _ready() -> void:
 	grid_scale_row.add_theme_constant_override(&"separation", 4)
 	var grid_scale_up := ToolButton.new()
 	grid_scale_up.setup(ToolButton.Glyph.GRID_SCALE_UP, "Grid+", PackedStringArray(),
-		"Scale grid up (Ctrl+Wheel Up) · doubles resolution, geometry unchanged")
+		RichTooltip.key("Ctrl+Wheel Up") + "\nDoubles resolution, geometry unchanged")
 	grid_scale_up.toggle_mode = false  # momentary action, not a persistent tool/overlay toggle
 	grid_scale_up.pressed.connect(func() -> void: grid_scale_requested.emit(true))
 	grid_scale_row.add_child(grid_scale_up)
 	var grid_scale_down := ToolButton.new()
 	grid_scale_down.setup(ToolButton.Glyph.GRID_SCALE_DOWN, "Grid-", PackedStringArray(),
-		"Scale grid down (Ctrl+Wheel Down) · halves resolution · disabled if geometry doesn't align")
+		RichTooltip.key("Ctrl+Wheel Down") + "\nHalves resolution\n" + RichTooltip.req("Disabled if geometry doesn't align"))
 	grid_scale_down.toggle_mode = false
 	grid_scale_down.pressed.connect(func() -> void: grid_scale_requested.emit(false))
 	grid_scale_row.add_child(grid_scale_down)
@@ -156,16 +160,18 @@ func _ready() -> void:
 	vb.add_child(HSeparator.new())
 	var center_view := ToolButton.new()
 	center_view.setup(ToolButton.Glyph.CENTER_VIEW, "Center", PackedStringArray(),
-		"Center view on artwork · keeps current zoom")
+		"Center view on artwork\nKeeps current zoom")
 	center_view.toggle_mode = false  # momentary action, not a persistent tool/overlay toggle
 	center_view.pressed.connect(func() -> void: center_view_pressed.emit())
 	vb.add_child(center_view)
 	_center_view_btn = center_view
 
+	var dup_scale_gesture := "%s to resize (%s: decimal steps)\n%s: Uniform/Inset\n%s/click to commit, %s cancels" % [
+		RichTooltip.key("Scroll"), RichTooltip.key("Alt"), RichTooltip.key("Right-click"), RichTooltip.key("Enter"), RichTooltip.key("Esc")]
 	_add(vb, Btn.DUP_SCALE, ToolButton.Glyph.DUP_SCALE, "Dup Snap", PackedStringArray(),
-		"Duplicate & Scale (Snap) · mouse-only · duplicates around center, each vertex snapped to grid · scroll to resize (Alt: decimal steps) · right-click: Uniform/Inset · Enter/click to commit, Esc cancels")
+		RichTooltip.req("Mouse-only") + "\nDuplicates around center, each vertex snapped to grid\n" + dup_scale_gesture)
 	_add(vb, Btn.DUP_SCALE_FREE, ToolButton.Glyph.DUP_SCALE_FREE, "Dup Free", PackedStringArray(),
-		"Duplicate & Scale (Free) · mouse-only · like Snap, but scales as one rigid unit (keeps proportions) · scroll to resize (Alt: decimal steps) · right-click: Uniform/Inset · Enter/click to commit, Esc cancels")
+		RichTooltip.req("Mouse-only") + "\nLike Snap, but scales as one rigid unit (keeps proportions)\n" + dup_scale_gesture)
 
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL

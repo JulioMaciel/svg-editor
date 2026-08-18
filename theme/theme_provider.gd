@@ -60,6 +60,14 @@ const COLOR_KEYCAP_BG := Color(0.0, 0.0, 0.0, 0.38)   # small shortcut badge on 
 const COLOR_KEYCAP_TEXT := Color("9aa0aa")
 const COLOR_WARNING := Color(1.0, 0.4, 0.4)
 const COLOR_FOLDER := Color("caa06c")  # muted tan — FileSystemPanel folder glyph, distinct from a file's neutral outline
+## Rich hover-tooltip palette (see RichTooltip) — darker than every other panel bg in the app so a
+## tooltip pops as "temporary overlay", not just another dock panel. REQ = a mode/selection
+## prerequisite clause (reuses the "selection" amber, COLOR_SELECTED); KEY = a literal key/mouse
+## gesture token (a fresh green, unused elsewhere, so a shortcut always reads as one language across
+## every tooltip in the app).
+const COLOR_TOOLTIP_BG := Color("15161a")
+const COLOR_TOOLTIP_REQ := COLOR_SELECTED
+const COLOR_TOOLTIP_KEY := Color("7ee787")
 
 const ROW_HOVER_ALPHA := 0.05  # dock-list row background wash on hover
 const ROW_ACTIVE_ALPHA := 0.16  # dock-list row background wash + left stripe when active/selected
@@ -116,6 +124,23 @@ static func make_tool_active_style() -> StyleBoxFlat:
 	sb.border_color = COLOR_ACCENT
 	sb.set_border_width_all(1)
 	sb.set_corner_radius_all(4)
+	return sb
+
+
+## Rich hover-tooltip panel: darker bg + accent border + shadow, so it visibly pops off whatever
+## panel it's hovering over -- see RichTooltip (ui/rich_tooltip.gd).
+static func make_tooltip_style() -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = COLOR_TOOLTIP_BG
+	sb.border_color = COLOR_ACCENT
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(5)
+	sb.shadow_color = Color(0.0, 0.0, 0.0, 0.45)
+	sb.shadow_size = 10
+	sb.content_margin_left = 10.0
+	sb.content_margin_right = 10.0
+	sb.content_margin_top = 7.0
+	sb.content_margin_bottom = 7.0
 	return sb
 
 

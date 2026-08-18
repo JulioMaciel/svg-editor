@@ -31,6 +31,12 @@ func setup(glyph: int, label: String, keys: PackedStringArray, tip: String) -> v
 	toggled.connect(func(_on: bool) -> void: _view.queue_redraw())
 
 
+## Rich (multi-line, colored BBCode) hover tooltip instead of Godot's plain single-line default --
+## see RichTooltip.
+func _make_custom_tooltip(for_text: String) -> Object:
+	return RichTooltip.for_text(for_text)
+
+
 ## Replace the shortcut keycap labels (after a rebind) and repaint.
 func set_keys(keys: PackedStringArray) -> void:
 	if _view != null:

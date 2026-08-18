@@ -343,10 +343,10 @@ func _build_ui() -> void:
 	_mirror_shape_popup = DirectionPickerPopup.new()
 	add_child(_mirror_shape_popup)
 	var mirror_shape_tips: Dictionary[int, String] = {
-		TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT: "Mirror Left to Right · replaces right half with mirrored left half",
-		TopologyOps.MirrorShapeDir.RIGHT_TO_LEFT: "Mirror Right to Left · replaces left half with mirrored right half",
-		TopologyOps.MirrorShapeDir.TOP_TO_BOTTOM: "Mirror Top to Bottom · replaces bottom half with mirrored top half",
-		TopologyOps.MirrorShapeDir.BOTTOM_TO_TOP: "Mirror Bottom to Top · replaces top half with mirrored bottom half",
+		TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT: RichTooltip.title("Mirror Left to Right") + "\nReplaces right half with mirrored left half",
+		TopologyOps.MirrorShapeDir.RIGHT_TO_LEFT: RichTooltip.title("Mirror Right to Left") + "\nReplaces left half with mirrored right half",
+		TopologyOps.MirrorShapeDir.TOP_TO_BOTTOM: RichTooltip.title("Mirror Top to Bottom") + "\nReplaces bottom half with mirrored top half",
+		TopologyOps.MirrorShapeDir.BOTTOM_TO_TOP: RichTooltip.title("Mirror Bottom to Top") + "\nReplaces top half with mirrored bottom half",
 	}
 	_mirror_shape_popup.setup(ToolButton.Glyph.MIRROR_SHAPE, mirror_shape_tips)
 	_mirror_shape_popup.dir_chosen.connect(_on_mirror_shape_requested)
@@ -354,8 +354,8 @@ func _build_ui() -> void:
 	_flip_shape_popup = DirectionPickerPopup.new()
 	add_child(_flip_shape_popup)
 	var flip_shape_tips: Dictionary[int, String] = {
-		TopologyOps.FlipDir.HORIZONTAL: "Flip Horizontal · mirrors in place, left-right about center",
-		TopologyOps.FlipDir.VERTICAL: "Flip Vertical · mirrors in place, top-bottom about center",
+		TopologyOps.FlipDir.HORIZONTAL: RichTooltip.title("Flip Horizontal") + "\nMirrors in place, left-right about center",
+		TopologyOps.FlipDir.VERTICAL: RichTooltip.title("Flip Vertical") + "\nMirrors in place, top-bottom about center",
 	}
 	_flip_shape_popup.setup(ToolButton.Glyph.FLIP, flip_shape_tips, [TopologyOps.FlipDir.HORIZONTAL, TopologyOps.FlipDir.VERTICAL])
 	_flip_shape_popup.dir_chosen.connect(_on_flip_shape_requested)
@@ -363,10 +363,10 @@ func _build_ui() -> void:
 	_mirror_curve_popup = DirectionPickerPopup.new()
 	add_child(_mirror_curve_popup)
 	var mirror_curve_tips: Dictionary[int, String] = {
-		TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT: "Copy Curve Left to Right · copies left-edge curves onto their mirrored right counterparts",
-		TopologyOps.MirrorShapeDir.RIGHT_TO_LEFT: "Copy Curve Right to Left · copies right-edge curves onto their mirrored left counterparts",
-		TopologyOps.MirrorShapeDir.TOP_TO_BOTTOM: "Copy Curve Top to Bottom · copies top-edge curves onto their mirrored bottom counterparts",
-		TopologyOps.MirrorShapeDir.BOTTOM_TO_TOP: "Copy Curve Bottom to Top · copies bottom-edge curves onto their mirrored top counterparts",
+		TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT: RichTooltip.title("Copy Curve Left to Right") + "\nCopies left-edge curves onto their mirrored right counterparts",
+		TopologyOps.MirrorShapeDir.RIGHT_TO_LEFT: RichTooltip.title("Copy Curve Right to Left") + "\nCopies right-edge curves onto their mirrored left counterparts",
+		TopologyOps.MirrorShapeDir.TOP_TO_BOTTOM: RichTooltip.title("Copy Curve Top to Bottom") + "\nCopies top-edge curves onto their mirrored bottom counterparts",
+		TopologyOps.MirrorShapeDir.BOTTOM_TO_TOP: RichTooltip.title("Copy Curve Bottom to Top") + "\nCopies bottom-edge curves onto their mirrored top counterparts",
 	}
 	_mirror_curve_popup.setup(ToolButton.Glyph.MIRROR_CURVE, mirror_curve_tips)
 	_mirror_curve_popup.dir_chosen.connect(_on_mirror_edge_curves_requested)

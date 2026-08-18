@@ -13,10 +13,11 @@ const MARGIN := 8.0
 const SHAPES: Array[int] = [
 	ShapeTypes.Type.DIAMOND, ShapeTypes.Type.HEXAGON, ShapeTypes.Type.OCTAGON,
 ]
-const TOOLTIPS: Dictionary[int, String] = {
-	ShapeTypes.Type.DIAMOND: "Add Diamond",
-	ShapeTypes.Type.HEXAGON: "Add Hexagon",
-	ShapeTypes.Type.OCTAGON: "Add Octagon",
+## Not `const` -- RichTooltip.title() isn't a const-foldable expression.
+var _tooltips: Dictionary[int, String] = {
+	ShapeTypes.Type.DIAMOND: RichTooltip.title("Diamond"),
+	ShapeTypes.Type.HEXAGON: RichTooltip.title("Hexagon"),
+	ShapeTypes.Type.OCTAGON: RichTooltip.title("Octagon"),
 }
 
 var _hb := HBoxContainer.new()
@@ -30,7 +31,7 @@ func _ready() -> void:
 	add_child(_hb)
 	for shape_type in SHAPES:
 		var b := ToolButton.new()
-		b.setup(ToolButton.Glyph.ADD, "", PackedStringArray(), TOOLTIPS.get(shape_type, ""))
+		b.setup(ToolButton.Glyph.ADD, "", PackedStringArray(), _tooltips.get(shape_type, ""))
 		b.set_shape_glyph(shape_type)
 		b.toggle_mode = false
 		b.custom_minimum_size = BTN_SIZE
