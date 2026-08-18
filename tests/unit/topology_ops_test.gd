@@ -253,7 +253,7 @@ func test_delete_edge_or_straighten_reverts_curved_edge_to_straight() -> void:
 	TopologyOps.delete_edge_or_straighten(doc, eid)
 	assert_true(doc.edges.has(eid))
 	assert_eq(doc.edges.get_edge(eid).curve, EdgeData.CurveKind.STRAIGHT)
-	assert_eq(doc.edges.get_edge(eid).cp1, Vector2(0.5, 0.5))  # offset kept, per Curve mode's own straighten
+	assert_eq(doc.edges.get_edge(eid).cp1, Vector2.ZERO)  # handle offset cleared, unlike right-click straighten
 
 
 func test_move_vertex_keeps_edges() -> void:

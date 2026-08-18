@@ -170,13 +170,20 @@ static func delete_edge(doc: AssetDocument, id: int) -> void:
 ## distinct from `delete_edge` itself, which whole-shape deletion (`delete_shape`) still uses
 ## unconditionally. A STRAIGHT edge can't be deleted this way (it's topology-only glue for its
 ## owning face's boundary -- see CLAUDE.md "Lines and Outlines were fully removed"); a curved edge
-## instead reverts to STRAIGHT, since "delete the curve" is the intent. Straightening keeps the
-## edge and its endpoints intact -- no cascade, no orphan pruning.
+## instead reverts to STRAIGHT, since "delete the curve" is the intent. Unlike Curve mode's own
+## right-click straighten (which keeps cp1/cp2/extras "in case you cycle back"), this clears every
+## handle offset outright -- deleting is a final action, not a quick toggle, so no leftover control
+## data should linger to reappear (as a stray far-away handle) if the edge is later re-curved.
+## Straightening keeps the edge and its endpoints intact -- no cascade, no orphan pruning.
 static func delete_edge_or_straighten(doc: AssetDocument, id: int) -> void:
 	var e := doc.edges.get_edge(id)
 	if e == null or e.curve == EdgeData.CurveKind.STRAIGHT:
 		return
 	e.curve = EdgeData.CurveKind.STRAIGHT
+	e.cp1 = Vector2.ZERO
+	e.cp2 = Vector2.ZERO
+	e.extra_cp1.clear()
+	e.extra_cp2.clear()
 
 
 static func _prune_if_orphaned(doc: AssetDocument, vid: int) -> void:
