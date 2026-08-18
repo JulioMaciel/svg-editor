@@ -1501,6 +1501,13 @@ func _draw_vertices() -> void:
 		draw_circle(p, r, color)
 
 
+## Public wrapper for `_vertex_on_visible_layer` -- lets EditTool exclude a hidden shape's vertex
+## from smart-alignment-guide candidates (drag/align-preview must ignore hidden geometry the same
+## way rendering already does).
+func vertex_visible(vid: int) -> bool:
+	return _vertex_on_visible_layer(vid)
+
+
 ## A vertex has no layer of its own -- visible if any edge/face using it sits on a visible
 ## layer and isn't itself per-shape hidden, or if it has no owner at all (orphan vertex, always
 ## shown).

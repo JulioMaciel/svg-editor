@@ -657,6 +657,8 @@ func _gather_align_candidates() -> void:
 	for vid in ctx.doc.vertices.ids():
 		if moving.has(vid):
 			continue
+		if not ctx.canvas.vertex_visible(vid):
+			continue
 		if use_focus:
 			if not ctx.canvas.is_in_edit_scope(SelectionModel.Kind.VERTEX, vid):
 				continue
@@ -704,6 +706,8 @@ func _box_vertices(end_cell: Vector2i) -> void:
 	var hits: Array[int] = []
 	for vid in ctx.doc.vertices.ids():
 		if ctx.canvas != null and not ctx.canvas.is_in_edit_scope(SelectionModel.Kind.VERTEX, vid):
+			continue
+		if ctx.canvas != null and not ctx.canvas.vertex_visible(vid):
 			continue
 		if _in_rect(ctx.doc.vertices.get_pos(vid), _press_cell, end_cell):
 			hits.append(vid)
