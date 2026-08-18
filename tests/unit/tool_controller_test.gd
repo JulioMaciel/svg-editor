@@ -55,7 +55,7 @@ func test_set_active_dup_scale_variants_force_ctx_free_flag() -> void:
 
 func _ctx_with_canvas() -> ToolContext:
 	var doc := AssetDocument.new()
-	TopologyOps.add_default_shape(doc, Vector2i(4, 4), 2, doc.layers.order()[0], Color.RED, Color.BLACK, 1)
+	TopologyOps.add_default_shape(doc, Vector2i(4, 4), 2, doc.layers.order()[0], Color.RED)
 	var sel := SelectionModel.new()
 	var canvas := CanvasView.new()
 	_mount(canvas)
@@ -109,42 +109,6 @@ func test_additive_click_on_empty_canvas_does_not_deselect() -> void:
 	ctx.canvas.set_cursor_for_test(ctx.canvas.view_cell_to_screen(Vector2i(-50, -50)))
 	tc._on_pressed(Vector2i(-50, -50), true)
 	assert_false(ctx.selection.is_empty())
-
-
-## Shift+left-click on a standalone line's edge never reaches the active tool at all -- it's
-## intercepted the same way an empty-canvas click is, and instead surfaces as
-## line_whole_edit_requested with the edge's whole chain (here a single-segment chain).
-func test_shift_click_on_standalone_line_emits_line_whole_edit_requested_and_skips_tool() -> void:
-	var ctx := _ctx_with_canvas()
-	TopologyOps.add_open_polyline(ctx.doc, [Vector2i(0, 0), Vector2i(2, 0)], ctx.active_layer, Color.BLACK, 1)
-	var eid: int = ctx.doc.edges.ids()[-1]
-	var tc := ToolController.new(ctx)
-	tc.connect_canvas(ctx.canvas)
-	tc.set_edit_mode(EditTool.Mode.EDGE)
-	var got: Array = []
-	tc.line_whole_edit_requested.connect(func(edge_ids: Array[int]) -> void: got.append(edge_ids))
-	ctx.canvas.set_cursor_for_test(ctx.canvas.view_cell_to_screen(Vector2i(1, 0)))  # midpoint, on the chord
-	tc._on_pressed(Vector2i(1, 0), true)
-	assert_eq(got, [[eid]])
-	assert_true(ctx.selection.is_empty())  # never reached EditTool's own additive-click selection
-
-
-## Shift+left-click on a face's boundary edge (not a standalone line) behaves like a normal
-## additive click -- no line_whole_edit_requested, the click still reaches the active tool.
-func test_shift_click_on_face_boundary_edge_does_not_emit_line_whole_edit_requested() -> void:
-	var ctx := _ctx_with_canvas()
-	var fid := ctx.doc.faces.ids()[0]
-	var eid: int = TopologyOps.boundary_edge_ids(ctx.doc, fid)[0]
-	var tc := ToolController.new(ctx)
-	tc.connect_canvas(ctx.canvas)
-	tc.set_edit_mode(EditTool.Mode.EDGE)
-	var got: Array = []
-	tc.line_whole_edit_requested.connect(func(edge_ids: Array[int]) -> void: got.append(edge_ids))
-	var e := ctx.doc.edges.get_edge(eid)
-	var mid := Vector2i((ctx.doc.vertices.get_pos(e.a) + ctx.doc.vertices.get_pos(e.b)) * 0.5)
-	ctx.canvas.set_cursor_for_test(ctx.canvas.view_cell_to_screen(mid))
-	tc._on_pressed(mid, true)
-	assert_eq(got, [])
 
 
 ## connect_canvas wires CanvasView.pointer_scrolled through to the active tool's on_scroll — here

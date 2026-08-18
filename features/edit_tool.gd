@@ -512,9 +512,9 @@ func _drag_handle() -> void:
 
 
 ## Magnet-snaps a dragged curve handle's raw (already decimal-grid-snapped) position toward another
-## handle's x and/or y within the shared shape (see TopologyOps.boundary_edge_ids /
-## standalone_chain_containing) -- "of their kind" means only other curve handle points, on the same
-## edge or a sibling boundary/chain edge, never a vertex or a different shape's handle. Feeds the
+## handle's x and/or y within the shared shape (see TopologyOps.boundary_edge_ids) -- "of their
+## kind" means only other curve handle points, on the same edge or a sibling boundary edge, never a
+## vertex or a different shape's handle. Feeds the
 ## match to the canvas's handle-alignment guide overlay every call, same "Figma dashed guide line"
 ## idiom EditTool's own vertex-drag _apply_alignment already uses (see HandleAlign.snap for why this
 ## is a separate, simpler single-point version of that).
@@ -539,12 +539,10 @@ func _apply_handle_alignment(raw: Vector2) -> Vector2:
 
 
 ## The edge set making up `edge_id`'s own "shape" (same unit TopologyOps.shape_component/
-## layer_shapes use) -- a face boundary edge's shape is its whole boundary_edge_ids, a standalone
-## line edge's is its whole standalone_chain_containing.
+## layer_shapes use) -- its owning face's whole boundary_edge_ids (every edge is always part of
+## some face's loop by construction; falls back to just itself for a malformed/orphan edge).
 func _shape_edges_for(edge_id: int) -> Array[int]:
-	if TopologyOps.is_standalone_edge(ctx.doc, edge_id):
-		return TopologyOps.standalone_chain_containing(ctx.doc, edge_id)
-	var fid := TopologyOps.face_owning_boundary_edge(ctx.doc, edge_id)
+	var fid := TopologyOps.face_owning_edge(ctx.doc, edge_id)
 	if fid == -1:
 		return [edge_id]
 	return TopologyOps.boundary_edge_ids(ctx.doc, fid)

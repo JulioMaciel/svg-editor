@@ -79,7 +79,6 @@ var _dup_scale_return_btn := -1  # toolbar button active right before Dup+Scale 
 var _current_key := ""  # virtual key of the active asset in _store, e.g. "props/chair" (no extension)
 var _clipboard: Dictionary = {}  # last Ctrl+C payload (a ClipboardOps blob) — never touched by
 # _adopt_document, so it survives an asset switch
-var _outline_clipboard: OutlineStyle = null  # last "Copy Outline Style" snapshot, see _on_shape_copy_outline_requested — same "survives an asset switch" convention as _clipboard
 var _last_g_ms := -100000
 var _layers_refresh_queued := false  # coalesces bursts of _selection.changed, see _queue_layers_refresh
 
@@ -111,7 +110,6 @@ var _status: StatusBar
 var _toolbar: ToolBar
 var _filesystem: FileSystemPanel
 var _layers: LayersPanel
-var _outline_panel: OutlinePanel
 var _textures: TexturePanel
 var _reference: ReferencePanel
 # Whole-column ribbon hide/show (distinct from each DockSection's own header collapse — see
@@ -121,8 +119,6 @@ var _textures_col: PanelContainer
 var _layers_col_btn: Button
 var _textures_col_btn: Button
 var _tex_ws: TextureWorkspace  # owns the texture library/baker/graph-editing + both recipe docks
-var _outline_ctl: OutlineStylesController  # owns the outline-style library/editing + the Outline dock
-var _line_ctl: LineToolController  # owns the middle-click segment / shift+click whole-line raw-stroke editors
 var _atlas_export: AtlasExportCoordinator  # owns the Atlas Export batch pipeline, run autonomously
 var _export_progress_dialog: AtlasExportProgressDialog  # opened around every _run_export() call
 var _color_popup: ColorEditPopup
@@ -131,9 +127,6 @@ var _mirror_shape_popup: DirectionPickerPopup  # opened by the toolbar's single 
 var _flip_shape_popup: DirectionPickerPopup  # opened by the toolbar's single Flip Shape trigger button
 var _mirror_curve_popup: DirectionPickerPopup  # opened by the toolbar's single Copy Curve trigger button
 var _shape_picker_popup: ShapePickerPopup  # opened by right-clicking the toolbar's Add Square button
-var _set_outline_popup: SetOutlinePopup  # opened by a Layers-panel shape row's "Set Outline" context-menu item
-var _pending_outline_kind := -1  # the shape row _set_outline_popup was opened for -- resolved when style_chosen fires
-var _pending_outline_seed_id := -1
 var _arrange_menu: PopupMenu  # right-click Bring to Front/Forward/Send Backward/to Back on a Face/Shape-mode hit
 var _settings_dialog: SettingsDialog
 var _name_label := Label.new()
@@ -142,7 +135,7 @@ var _save_dialog: FileDialog
 var _open_dialog: FileDialog
 
 # Debounced dirty-tracking writer (see Autosaver) for the document — the game-wide libraries'
-# equivalents live inside TextureWorkspace / OutlineStylesController.
+# equivalent lives inside TextureWorkspace.
 var _doc_saver: Autosaver
 # Second, independently-debounced Autosaver that re-bakes + writes the atlas export (see
 # AtlasExportCoordinator) on every doc edit — replaces the old manual "Export ->" dialog.
@@ -167,7 +160,6 @@ func _ready() -> void:
 	_load_store()
 	_setup_autosave()
 	_setup_textures()
-	_setup_outline()
 	_setup_atlas_export()
 	_gradient_baker = GradientBaker.new()
 	_build_ui()
@@ -184,7 +176,6 @@ func _notification(what: int) -> void:
 		_save_window_state()
 		_doc_saver.flush()
 		_tex_ws.flush()
-		_outline_ctl.flush()
 		# _export_saver is deliberately NOT flushed here -- export is manual-only (status bar click /
 		# Ctrl+E); quitting with a pending export just leaves the atlas stale until next launch's edit
 		# + explicit export. Source data above is already safe on disk either way.
@@ -330,9 +321,8 @@ func _build_ui() -> void:
 
 	# Layer color-tag popup — its only remaining caller (plain face/edge recolor moved to the
 	# middle-click eyedrop + Paint Selection arm, see CLAUDE.md's Paint column standing decision).
-	# Outline-style editing has its own popup instance inside OutlineStylesController, so no outline
-	# signals are wired here. Gradient stop colors are edited directly in GradientPanel
-	# (ColorPickerButton per row), not through this popup.
+	# Gradient stop colors are edited directly in GradientPanel (ColorPickerButton per row), not
+	# through this popup.
 	_color_popup = ColorEditPopup.new()
 	add_child(_color_popup)
 	_color_popup.color_previewed.connect(_on_popup_color_preview)
@@ -383,10 +373,6 @@ func _build_ui() -> void:
 	_shape_picker_popup = ShapePickerPopup.new()
 	add_child(_shape_picker_popup)
 	_shape_picker_popup.shape_chosen.connect(_on_shape_picked)
-
-	_set_outline_popup = SetOutlinePopup.new()
-	add_child(_set_outline_popup)
-	_set_outline_popup.style_chosen.connect(_on_outline_template_chosen)
 
 	_arrange_menu = PopupMenu.new()
 	add_child(_arrange_menu)
@@ -463,22 +449,15 @@ func _build_ui() -> void:
 	_layers.shape_select_kind_requested.connect(_on_layer_shape_select_kind)
 	_layers.shape_duplicate_requested.connect(_on_layer_shape_duplicate)
 	_layers.shape_delete_requested.connect(_on_layer_shape_delete)
-	_layers.shape_convert_to_lines_requested.connect(_on_layer_shape_convert_to_lines)
 	_layers.shape_hover_requested.connect(_on_layer_shape_hover)
 	_layers.shape_hover_cleared.connect(_on_layer_shape_hover_cleared)
 	_layers.shape_visibility_set.connect(_on_shape_visibility_set)
-	_layers.shape_outline_visibility_set.connect(_on_shape_outline_visibility_set)
-	_layers.shape_set_outline_requested.connect(_on_shape_set_outline_requested)
-	_layers.shape_remove_outline_requested.connect(_on_shape_remove_outline_requested)
-	_layers.shape_copy_outline_requested.connect(_on_shape_copy_outline_requested)
-	_layers.shape_paste_outline_requested.connect(_on_shape_paste_outline_requested)
 	_layers.shape_rename_requested.connect(_on_shape_rename_requested)
 	_layers.shape_reorder_requested.connect(_on_shape_reorder_requested)
 	_layers.shape_move_to_layer_requested.connect(_on_shape_move_to_layer_requested)
-	_layers.shape_whole_edit_requested.connect(_on_shape_whole_edit_requested)
-	_layers.whole_layer_edit_requested.connect(_on_whole_layer_edit_requested)
+	_layers.shape_add_border_requested.connect(_on_shape_add_border_requested)
+	_layers.shape_remove_border_requested.connect(_on_shape_remove_border_requested)
 	_layers.group_requested.connect(_on_group_requested)
-	_layers.merge_lines_requested.connect(_on_merge_lines_requested)
 	_filesystem.open_requested.connect(_do_open)
 	_filesystem.new_requested.connect(_new)
 	_filesystem.refresh_requested.connect(_refresh_filesystem)
@@ -490,7 +469,7 @@ func _build_ui() -> void:
 ## The SVG drawing workspace: Assets browser | tool column (Vertex/Edge/Face/Shape/Curve modes +
 ## arrange/grid actions, see ToolBar) | canvas | Paint column (every painting tool grouped in one
 ## place — color swatch/history, Gradient/Pattern/Paint buttons, gradient stop editor, Paint
-## Selection toggle — see PaintPanel) | right dock of collapsible sections (Layers / Outline — see
+## Selection toggle — see PaintPanel) | right dock of collapsible sections (Layers — see
 ## DockSection) | Textures column (Textures panel + Reference image, stacked). The Paint column is
 ## plain and always-visible (like ToolBar itself), not a collapsible DockSection. Textures keeps its
 ## own dedicated column for width, but is itself a DockSection so a click minimizes the whole column
@@ -589,8 +568,6 @@ func _build_draw_view() -> HBoxContainer:
 	_layers = LayersPanel.new()
 	_layers.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right_vb.add_child(DockSection.new("Layers", _layers, true, true))
-	_outline_panel = OutlinePanel.new()
-	right_vb.add_child(DockSection.new("Outline", _outline_panel, false))
 
 	# Textures keeps its own dock column (it wants the width for thumbnails), but is a DockSection
 	# so the whole column minimizes to its header strip when collapsed. Reference image lives at the
@@ -798,15 +775,10 @@ func _setup_tools() -> void:
 	_ctx.deselected_empty_click.connect(_layers.clear_selection)
 	_flat_recolor_session = RecolorSession.new(_ctx)
 	_gradient_edit = GradientEditSession.new(_ctx)
-	_outline_ctl.setup(_outline_panel, self)
-	_line_ctl = LineToolController.new()
-	add_child(_line_ctl)
-	_line_ctl.setup(_ctx, self)
 	_tools = ToolController.new(_ctx)
 	_tools.connect_canvas(_canvas)
 	_tools.deactivate_all()  # no mode/tool active at boot -- canvas is pan/zoom-only until picked
 	_tools.changed.connect(_refresh_tool_ui)
-	_tools.line_whole_edit_requested.connect(_on_line_whole_edit_requested)
 	_tools.add_tool().shape_type_changed.connect(_on_add_shape_type_changed)
 	_tools.add_tool().set_shape_type(Settings.get_int(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_ADD_SHAPE, ShapeTypes.Type.SQUARE))
 	_tools.gradient_handle_tool().gradient_target_changed.connect(_on_gradient_target_changed)
@@ -833,9 +805,8 @@ func _on_texture_repaint() -> void:
 
 
 ## TextureWorkspace.recipe_deleted — unlinks any face in the *currently open* document from the
-## deleted recipe (mirrors OutlineStylesController's own edge-unlink-on-delete scope; a document
-## that isn't open right now just degrades gracefully to flat fill next time it's opened/exported,
-## same as a dangling/missing link already does).
+## deleted recipe; a document that isn't open right now just degrades gracefully to flat fill next
+## time it's opened/exported, same as a dangling/missing link already does.
 func _on_pattern_recipe_deleted(id: int) -> void:
 	if _doc == null:
 		return
@@ -850,14 +821,6 @@ func _on_pattern_recipe_deleted(id: int) -> void:
 	if touched:
 		_doc.emit_changed()
 		_mark_dirty()
-
-
-## Creates the OutlineStylesController — it loads the (game-wide, not per-document) outline style
-## library (seeding one default style) and later (setup) wires the Outline dock + its own style
-## editor popup. See CLAUDE.md "Outline styles".
-func _setup_outline() -> void:
-	_outline_ctl = OutlineStylesController.new(AUTOSAVE_DELAY_SEC)
-	add_child(_outline_ctl)
 
 
 ## Creates the AtlasExportCoordinator — full wiring (the dialog, built by _build_ui) happens later
@@ -1337,15 +1300,14 @@ func _mirror_curve_mode_active() -> bool:
 
 
 ## Make Shape toolbar button/shortcut -- copies the selected vertices (3+) into a brand-new shape
-## on the active layer, using the current paint color, same as AddShapeTool (no outline -- see
-## TopologyOps.apply_outline_style). Selects the new shape afterward (same pattern as
-## _duplicate_selection).
+## on the active layer, using the current paint color, same as AddShapeTool. Selects the new shape
+## afterward (same pattern as _duplicate_selection).
 func _on_make_shape_requested() -> void:
 	var ids := _selection.of_kind(SelectionModel.Kind.VERTEX)
 	if ids.size() < 3:
 		return
 	_ctx.begin_change()
-	var fid := TopologyOps.make_shape_from_vertices(_doc, ids, _active_layer, _ctx.color, Color.TRANSPARENT, 0.0)
+	var fid := TopologyOps.make_shape_from_vertices(_doc, ids, _active_layer, _ctx.color)
 	_ctx.end_change()
 	_select_pasted(TopologyOps.connected_component(_doc, SelectionModel.Kind.FACE, fid))
 	DebugLog.line("[make-shape] f%d from %d vertices" % [fid, ids.size()])
@@ -1555,7 +1517,7 @@ func _resync_flat_recolor() -> void:
 	_flat_recolor_session.commit(_color_bar.get_paint_color())
 	if _ctx.active_paint_kind != FaceData.PaintKind.FLAT:
 		return
-	_flat_recolor_session.begin(_selection.of_kind(SelectionModel.Kind.FACE), _selection.of_kind(SelectionModel.Kind.EDGE))
+	_flat_recolor_session.begin(_selection.of_kind(SelectionModel.Kind.FACE))
 
 
 ## PaintPanel.section_changed — the open accordion section changed (header click or expand_section()).
@@ -1774,16 +1736,15 @@ func _add_btn_for_shape() -> int:
 	return _BTN_TO_SHAPE.find_key(_tools.add_tool().shape_type)
 
 
-## "Set to Flat" -- PaintApply.apply_flat over the current selection's faces/edges, one undo step.
+## "Set to Flat" -- PaintApply.apply_flat over the current selection's faces, one undo step.
 ## No-op if nothing applicable is selected. Deactivates the Gradient tool first if it was active
 ## (its target is about to stop being a gradient).
 func _apply_flat_to_selection() -> void:
 	var faces := _selection.of_kind(SelectionModel.Kind.FACE)
-	var edges := _selection.of_kind(SelectionModel.Kind.EDGE)
-	if faces.is_empty() and edges.is_empty():
+	if faces.is_empty():
 		DebugLog.line("[paint] Set to Flat: nothing selected, ignoring")
 		return
-	PaintApply.apply_flat(_ctx, faces, edges)
+	PaintApply.apply_flat(_ctx, faces)
 	_push_color_history(_ctx.color)
 	if _tools.active_id() == ToolController.Id.GRADIENT:
 		_tools.deactivate_all()
@@ -1833,12 +1794,8 @@ func _paint_key(allow_double: bool) -> void:
 	_on_toolbar(ToolBar.Btn.PAINT)
 
 
-## Middle-click on the canvas: acts on whatever's directly under the cursor. A standalone-line edge
-## opens the full raw-stroke segment editor (LineToolController), unchanged from before. A FACE's
-## boundary edge instead opens the SAME editor scoped to the WHOLE shape's boundary at once
-## (generalized as part of the outline redesign -- a face's boundary is one cohesive outline unit,
-## same "shape" grouping used everywhere else in this codebase). A gradient face's body/axis is left
-## alone entirely — a flat middle-click recolor would clobber the gradient via FaceStore.set_fill,
+## Middle-click on the canvas: acts on whatever's directly under the cursor. A gradient face's
+## body/axis is left alone entirely — a flat middle-click recolor would clobber the gradient via FaceStore.set_fill,
 ## and there's nothing else to open here anymore (stops/kind are the embedded GradientPanel's job
 ## now, see ui/gradient_panel.gd). A plain face is a select + eyedropper, not a popup (reversed as
 ## part of the painting-tools reorg — see CLAUDE.md's Paint column standing decision): selects the
@@ -1880,52 +1837,9 @@ func _on_canvas_middle_clicked(at: Vector2) -> void:
 		_ctx.color = f.fill
 		DebugLog.line("[paint] select + eyedrop face f%d (middle-click)" % fid)
 		return
-	if hit["kind"] == SelectionModel.Kind.EDGE:
-		var eid: int = hit["id"]
-		var e := _doc.edges.get_edge(eid)
-		if e == null:
-			return
-		var owning_fid := TopologyOps.face_owning_boundary_edge(_doc, eid)
-		if owning_fid != -1:
-			_line_ctl.open_whole_line_editor(TopologyOps.boundary_edge_ids(_doc, owning_fid), at)
-			DebugLog.line("[outline] edit shape outline f%d (middle-click)" % owning_fid)
-			return
-		_line_ctl.open_segment_editor(eid, at)
-		DebugLog.line("[line] edit segment e%d (middle-click)" % eid)
-		return
-	# Nothing under the cursor -- ColorBar's picker is already permanently visible in the Paint
-	# column (2026-08-10), so there's nothing left to open here.
-
-
-## Shift+left-click on a standalone line (ToolController._on_pressed intercepts it before any tool
-## sees the click) -- opens the whole-chain raw-stroke editor, anchored at the live cursor position
-## (the signal itself only carries edge ids, not a screen position, unlike middle_clicked).
-func _on_line_whole_edit_requested(edge_ids: Array[int]) -> void:
-	_line_ctl.open_whole_line_editor(edge_ids, _canvas.get_global_mouse_position())
-	DebugLog.line("[line] edit whole line (%d segments, shift+click)" % edge_ids.size())
-
-
-## Middle-click on a line row in the Layers panel (same whole-line editor shift+click on canvas
-## opens, triggered from the dock instead), OR the "Edit Outline" context-menu item on either kind
-## of shape row -- both land here, both resolve to the same whole-shape edge set (boundary for a
-## FACE, standalone chain for an EDGE) via TopologyOps.shape_outline_edge_ids.
-func _on_shape_whole_edit_requested(kind: int, seed_id: int, at: Vector2) -> void:
-	var edge_ids := TopologyOps.shape_outline_edge_ids(_doc, kind, seed_id)
-	if edge_ids.is_empty():
-		return
-	_line_ctl.open_whole_line_editor(edge_ids, at)
-	DebugLog.line("[outline] edit whole shape outline (%d segments)" % edge_ids.size())
-
-
-## Middle-click on a layer/sub-layer row whose own shapes are all standalone lines (LayersPanel
-## already gates this to a lines-only layer, see _Row._lines_only) -- edits every line on that
-## layer at once, unlike a single line row's own middle-click (scoped to just that one line/chain).
-func _on_whole_layer_edit_requested(layer_id: int, at: Vector2) -> void:
-	var edge_ids := _doc.edges.ids_in_layer(layer_id)
-	if edge_ids.is_empty():
-		return
-	_line_ctl.open_whole_line_editor(edge_ids, at)
-	DebugLog.line("[outline] edit whole layer (%d lines)" % edge_ids.size())
+	# Nothing under the cursor (or an edge, which has no middle-click action anymore -- edges have
+	# no stroke of their own, see CLAUDE.md / .claude/docs/BORDER_SHAPES.md) -- ColorBar's picker is
+	# already permanently visible in the Paint column (2026-08-10), so there's nothing left to open.
 
 
 ## Right-click arrange menu (Bring to Front/Forward/Send Backward/to Back) -- only in Face/Shape
@@ -2257,28 +2171,26 @@ func _duplicate_selection() -> void:
 		(blob["edges"] as Array).size(), (blob["faces"] as Array).size()])
 
 
-## Layers panel per-shape "Duplicate" (right-click a single shape/line row): duplicates just that
-## row's own shape (TopologyOps.shape_component -- same unit z-order/hide/rename already treat as
-## "the shape"), regardless of what's currently selected on canvas, onto the shape's own layer.
-## See "Directional duplicate naming" (CLAUDE.md): if the source shape/line's own name carries a
-## lone left/right cue, the copy is flipped horizontally in place and named with the opposite term
-## instead of keeping the default auto "Shape N"/"Line N" label.
-func _on_layer_shape_duplicate(kind: int, seed_id: int) -> void:
-	var layer_id := -1
-	var src_name := ""
-	if kind == SelectionModel.Kind.FACE:
-		var f := _doc.faces.get_face(seed_id)
-		if f == null:
-			return
-		layer_id = f.layer
-		src_name = f.name
-	else:
-		var e := _doc.edges.get_edge(seed_id)
-		if e == null:
-			return
-		layer_id = e.layer
-		src_name = e.name
-	var comp := TopologyOps.shape_component(_doc, kind, seed_id)
+## Layers panel per-shape "Duplicate" (right-click a single shape row): duplicates just that row's
+## own shape (TopologyOps.shape_component -- same unit z-order/hide/rename already treat as "the
+## shape") PLUS its own Border, if any (so a shape never ends up orphaned from its border after a
+## duplicate), regardless of what's currently selected on canvas, onto the shape's own layer. See
+## "Directional duplicate naming" (CLAUDE.md): if the source shape's own name carries a lone
+## left/right cue, the copy is flipped horizontally in place and named with the opposite term
+## instead of keeping the default auto "Shape N" label.
+func _on_layer_shape_duplicate(seed_id: int) -> void:
+	var f := _doc.faces.get_face(seed_id)
+	if f == null:
+		return
+	var layer_id := f.layer
+	var src_name := f.name
+	var comp := TopologyOps.shape_component(_doc, seed_id)
+	var border_id := TopologyOps.find_border(_doc, seed_id)
+	if border_id != -1:
+		var bcomp := TopologyOps.shape_component(_doc, border_id)
+		(comp["vertices"] as Array).append_array(bcomp["vertices"] as Array)
+		(comp["edges"] as Array).append_array(bcomp["edges"] as Array)
+		(comp["faces"] as Array).append(border_id)
 	var blob := ClipboardOps.copy_component(_doc, comp)
 	if blob.is_empty():
 		return
@@ -2287,26 +2199,26 @@ func _on_layer_shape_duplicate(kind: int, seed_id: int) -> void:
 	var swapped_name := TopologyOps.opposite_directional_name(src_name)
 	if swapped_name != "":
 		TopologyOps.flip_shape(_doc, new_ids, TopologyOps.FlipDir.HORIZONTAL)
-		var new_seed_id := TopologyOps.mapped_new_seed(kind, seed_id, comp, new_ids)
+		var new_seed_id := TopologyOps.mapped_new_seed(seed_id, comp, new_ids)
 		if new_seed_id != -1:
-			TopologyOps.set_shape_name(_doc, kind, new_seed_id, swapped_name)
+			TopologyOps.set_shape_name(_doc, new_seed_id, swapped_name)
 	_ctx.end_change()
 	_select_pasted(new_ids)
 	_refresh_layers()
-	DebugLog.line("[layers] duplicated shape kind=%d seed=%d -> layer %d" % [kind, seed_id, layer_id])
+	DebugLog.line("[layers] duplicated shape seed=%d -> layer %d" % [seed_id, layer_id])
 
 
-## Layers panel per-shape "Delete" (right-click a single shape/line row): deletes just that row's
-## own shape (TopologyOps.delete_shape -- same shape_component unit "Duplicate" above uses),
-## regardless of what's currently selected on canvas. NOT connected_component -- a touching-but-
-## separate shape (sharing just a vertex, or even a whole boundary edge with a neighboring face)
-## must not get swept in or corrupted.
-func _on_layer_shape_delete(kind: int, seed_id: int) -> void:
-	var comp := TopologyOps.shape_component(_doc, kind, seed_id)
+## Layers panel per-shape "Delete" (right-click a single shape row): deletes just that row's own
+## shape (TopologyOps.delete_shape -- same shape_component unit "Duplicate" above uses, cascading
+## into its own Border if any), regardless of what's currently selected on canvas. NOT
+## connected_component -- a touching-but-separate shape (sharing just a vertex, or even a whole
+## boundary edge with a neighboring face) must not get swept in or corrupted.
+func _on_layer_shape_delete(seed_id: int) -> void:
+	var comp := TopologyOps.shape_component(_doc, seed_id)
 	if (comp["edges"] as Array).is_empty() and (comp["faces"] as Array).is_empty():
 		return
 	_ctx.begin_change()
-	var result := TopologyOps.delete_shape(_doc, kind, seed_id)
+	var result := TopologyOps.delete_shape(_doc, seed_id)
 	_ctx.end_change()
 	for fid in (result["faces"] as Array):
 		_selection.remove(SelectionModel.Kind.FACE, int(fid))
@@ -2316,23 +2228,28 @@ func _on_layer_shape_delete(kind: int, seed_id: int) -> void:
 		if not _doc.vertices.has(int(vid)):
 			_selection.remove(SelectionModel.Kind.VERTEX, int(vid))
 	_refresh_layers()
-	DebugLog.line("[layers] deleted shape kind=%d seed=%d" % [kind, seed_id])
+	DebugLog.line("[layers] deleted shape seed=%d" % seed_id)
 
 
-## Layers panel per-shape "Convert to Lines" (right-click a single FACE-kind row): discards the
-## shape's fill/polygon identity and reborns its boundary as fully independent standalone lines on
-## a fresh sub-layer of the shape's own layer (see TopologyOps.convert_shape_to_lines). FACE-only --
-## the context menu only ever offers this for a FACE row.
-func _on_layer_shape_convert_to_lines(kind: int, seed_id: int) -> void:
-	if kind != SelectionModel.Kind.FACE:
-		return
+## Layers panel "Add Border" (right-click a single shape row with no Border yet) -- see
+## TopologyOps.add_border / .claude/docs/BORDER_SHAPES.md.
+func _on_shape_add_border_requested(seed_id: int) -> void:
 	_ctx.begin_change()
-	var sub_id := TopologyOps.convert_shape_to_lines(_doc, seed_id)
+	var border_id := TopologyOps.add_border(_doc, seed_id)
 	_ctx.end_change()
-	if sub_id != -1:
-		_set_active_layer(sub_id)
-		DebugLog.line("[layers] converted shape %d to lines on sub-layer #%d" % [seed_id, sub_id])
+	if border_id != -1:
+		DebugLog.line("[layers] added border f%d for shape %d" % [border_id, seed_id])
 	_refresh_layers()
+
+
+## Layers panel "Remove Border" (right-click a Border's own row) -- just deletes that one face, no
+## cascade upward onto its parent.
+func _on_shape_remove_border_requested(seed_id: int) -> void:
+	_ctx.begin_change()
+	TopologyOps.delete_shape(_doc, seed_id)
+	_ctx.end_change()
+	_refresh_layers()
+	DebugLog.line("[layers] removed border seed=%d" % seed_id)
 
 
 ## A live view tweak (like layer visibility) — not its own undo step.
@@ -2524,7 +2441,7 @@ func _on_paint_color_committed(c: Color) -> void:
 		return
 	_flat_recolor_session.commit(c)
 	_push_color_history(c)
-	_flat_recolor_session.begin(_selection.of_kind(SelectionModel.Kind.FACE), _selection.of_kind(SelectionModel.Kind.EDGE))
+	_flat_recolor_session.begin(_selection.of_kind(SelectionModel.Kind.FACE))
 
 
 ## Warns (non-blocking) when the paint color matches a registered texture marker within the same
@@ -2625,20 +2542,20 @@ func _on_layer_select_all(id: int) -> void:
 ## the canvas edit-focus) and marks its layer active (unrelated "new shapes go here" concept) --
 ## deliberately does NOT populate `_selection`; use the row's right-click "Select ..." actions
 ## (_on_layer_shape_select_kind) to actually select.
-func _on_layer_shape_select(layer_id: int, _kind: int, _seed_id: int) -> void:
+func _on_layer_shape_select(layer_id: int, _seed_id: int) -> void:
 	_selection.clear()  # drop any stale selection so the panel's own focus scope actually shows
 	_set_active_layer(layer_id)
 	_deferred_refresh_layers()
 
 
 ## Layers panel shape row right-click -> "Select Vertices"/"Select Edges"/"Select Faces"/"Select
-## Shape"/"Select Line": the explicit, opt-in path to actually populate `_selection` from a Layers
-## panel row (a plain click deliberately doesn't, see _on_layer_shape_select above).
-## `select_kind` is a `SelectionModel.Kind` to select just that part, or `LayersPanel.SELECT_ALL`
-## for the whole connected component ("Select Shape"/"Select Line"). Either way the toolbar's Edit
-## mode switches to match, same as clicking the mode button directly would.
-func _on_layer_shape_select_kind(kind: int, seed_id: int, select_kind: int) -> void:
-	var comp := TopologyOps.connected_component(_doc, kind, seed_id)
+## Shape": the explicit, opt-in path to actually populate `_selection` from a Layers panel row (a
+## plain click deliberately doesn't, see _on_layer_shape_select above). `select_kind` is a
+## `SelectionModel.Kind` to select just that part, or `LayersPanel.SELECT_ALL` for the whole
+## connected component ("Select Shape"). Either way the toolbar's Edit mode switches to match, same
+## as clicking the mode button directly would.
+func _on_layer_shape_select_kind(seed_id: int, select_kind: int) -> void:
+	var comp := TopologyOps.connected_component(_doc, SelectionModel.Kind.FACE, seed_id)
 	_selection.clear()
 	match select_kind:
 		SelectionModel.Kind.VERTEX:
@@ -2667,8 +2584,8 @@ func _on_layer_shape_select_kind(kind: int, seed_id: int, select_kind: int) -> v
 ## Hovering a Layers panel shape row: preview the same connected geometry on canvas (the same
 ## per-element hover styling CanvasView already draws, applied to the whole shape) without touching
 ## selection.
-func _on_layer_shape_hover(kind: int, seed_id: int) -> void:
-	_canvas.set_hover_preview(TopologyOps.connected_component(_doc, kind, seed_id))
+func _on_layer_shape_hover(seed_id: int) -> void:
+	_canvas.set_hover_preview(TopologyOps.connected_component(_doc, SelectionModel.Kind.FACE, seed_id))
 
 
 func _on_layer_shape_hover_cleared() -> void:
@@ -2676,139 +2593,50 @@ func _on_layer_shape_hover_cleared() -> void:
 
 
 ## Shape row eye toggle — editor-only draw/pick hide, live like layer visibility (no undo step).
-func _on_shape_visibility_set(kind: int, seed_id: int, visible: bool) -> void:
-	TopologyOps.set_shape_hidden(_doc, kind, seed_id, not visible)
+func _on_shape_visibility_set(seed_id: int, visible: bool) -> void:
+	TopologyOps.set_shape_hidden(_doc, seed_id, not visible)
 	_doc.emit_changed()
 	_mark_dirty()
 
 
-## Shape row outline-swatch toggle — editor-only canvas DRAW hide of just the stroke, fill/shape
-## stays visible and pickable either way (see TopologyOps.set_shape_outline_hidden). No undo step,
-## same as the eye toggle above.
-func _on_shape_outline_visibility_set(kind: int, seed_id: int, visible: bool) -> void:
-	TopologyOps.set_shape_outline_hidden(_doc, kind, seed_id, not visible)
-	_doc.emit_changed()
-	_mark_dirty()
-
-
-## "Set Outline" context-menu item -- opens the template picker at the click's screen position,
-## remembering which shape it's for so _on_outline_template_chosen knows what to apply to.
-func _on_shape_set_outline_requested(kind: int, seed_id: int, at: Vector2) -> void:
-	_pending_outline_kind = kind
-	_pending_outline_seed_id = seed_id
-	_set_outline_popup.open(_outline_ctl.library, at)
-
-
-## SetOutlinePopup.style_chosen -- one-shot copy of the picked template's fields onto the pending
-## shape's edges (TopologyOps.apply_outline_style), one undo step. Never links an id -- editing the
-## template afterward doesn't touch this shape, and editing this shape afterward doesn't touch the
-## template (see CLAUDE.md "Outline styles").
-func _on_outline_template_chosen(id: int) -> void:
-	var style := _outline_ctl.library.get_style(id)
-	if style == null:
-		return
-	var edge_ids := TopologyOps.shape_outline_edge_ids(_doc, _pending_outline_kind, _pending_outline_seed_id)
-	if edge_ids.is_empty():
-		return
-	_ctx.begin_change()
-	TopologyOps.apply_outline_style(_doc, edge_ids, style)
-	_ctx.end_change()
-	_refresh_layers()
-	DebugLog.line("[outline] applied template #%d (%d edges)" % [id, edge_ids.size()])
-
-
-## "Remove Outline" context-menu item -- resets the shape's edges to the "no outline" state
-## (TopologyOps.clear_outline), one undo step.
-func _on_shape_remove_outline_requested(kind: int, seed_id: int) -> void:
-	var edge_ids := TopologyOps.shape_outline_edge_ids(_doc, kind, seed_id)
-	if edge_ids.is_empty():
-		return
-	_ctx.begin_change()
-	TopologyOps.clear_outline(_doc, edge_ids)
-	_ctx.end_change()
-	_refresh_layers()
-	DebugLog.line("[outline] removed outline (%d edges)" % edge_ids.size())
-
-
-## "Copy Outline Style" context-menu item -- snapshots the shape's resolved outline fields
-## (TopologyOps.outline_style_from_edges) into _outline_clipboard. No undo step (nothing mutated).
-func _on_shape_copy_outline_requested(kind: int, seed_id: int) -> void:
-	var edge_ids := TopologyOps.shape_outline_edge_ids(_doc, kind, seed_id)
-	if edge_ids.is_empty():
-		return
-	_outline_clipboard = TopologyOps.outline_style_from_edges(_doc, edge_ids)
-	_layers.set_outline_clipboard_available(_outline_clipboard != null)
-	DebugLog.line("[outline] copied style (%d edges)" % edge_ids.size())
-
-
-## "Paste Outline Style" context-menu item -- one-shot copy of _outline_clipboard's fields onto the
-## target shape's edges (TopologyOps.apply_outline_style), one undo step. Same mechanism as "Set
-## Outline", just sourced from a copied shape instead of a picked template.
-func _on_shape_paste_outline_requested(kind: int, seed_id: int) -> void:
-	if _outline_clipboard == null:
-		return
-	var edge_ids := TopologyOps.shape_outline_edge_ids(_doc, kind, seed_id)
-	if edge_ids.is_empty():
-		return
-	_ctx.begin_change()
-	TopologyOps.apply_outline_style(_doc, edge_ids, _outline_clipboard)
-	_ctx.end_change()
-	_refresh_layers()
-	DebugLog.line("[outline] pasted style (%d edges)" % edge_ids.size())
-
-
-func _on_shape_rename_requested(kind: int, seed_id: int, new_name: String) -> void:
+func _on_shape_rename_requested(seed_id: int, new_name: String) -> void:
 	if new_name.strip_edges().is_empty():
 		return
-	TopologyOps.set_shape_name(_doc, kind, seed_id, new_name)
+	TopologyOps.set_shape_name(_doc, seed_id, new_name)
 	_mark_dirty()
 	_refresh_layers()
 
 
-func _on_shape_reorder_requested(layer_id: int, kind: int, seed_id: int, target_kind: int, target_seed_id: int, before: bool) -> void:
+func _on_shape_reorder_requested(layer_id: int, seed_id: int, target_seed_id: int, before: bool) -> void:
 	_ctx.begin_change()
-	TopologyOps.reorder_shape(_doc, layer_id, kind, seed_id, target_kind, target_seed_id, before)
+	TopologyOps.reorder_shape(_doc, layer_id, seed_id, target_seed_id, before)
 	_ctx.end_change()
 	_refresh_layers()
 	_canvas.queue_redraw()
 
 
 ## Layers panel: a shape row was dragged from a different layer and dropped directly on a layer row
-## (not one of its shape/group children) -- moves the whole shape unit there.
-func _on_shape_move_to_layer_requested(kind: int, seed_id: int, target_layer_id: int) -> void:
+## (not one of its shape children) -- moves the whole shape unit there.
+func _on_shape_move_to_layer_requested(seed_id: int, target_layer_id: int) -> void:
 	_ctx.begin_change()
-	var moved := TopologyOps.move_shape_to_layer(_doc, kind, seed_id, target_layer_id)
+	var moved := TopologyOps.move_shape_to_layer(_doc, seed_id, target_layer_id)
 	_ctx.end_change()
 	if moved:
 		_refresh_layers()
 		_canvas.queue_redraw()
 
 
-## Layers panel "Group" (multi-selected shape rows, FACE and/or EDGE, right-click): creates a
-## sub-layer and reassigns the selected shapes onto it, one undo step -- see CLAUDE.md "Groups are
-## sub-layers". The new sub-layer inherits opacity/color-tag/delete/rename/reorder/merge-down for
-## free (it's an ordinary LayerData entry), unlike the old GroupData it replaces.
-func _on_group_requested(layer_id: int, member_seeds: Array[Dictionary]) -> void:
+## Layers panel "Group" (multi-selected shape rows, right-click): creates a sub-layer and
+## reassigns the selected shapes onto it, one undo step -- see CLAUDE.md "Groups are sub-layers".
+## The new sub-layer inherits opacity/color-tag/delete/rename/reorder/merge-down for free (it's an
+## ordinary LayerData entry), unlike the old GroupData it replaces.
+func _on_group_requested(layer_id: int, member_ids: Array[int]) -> void:
 	_ctx.begin_change()
-	var sub_id := TopologyOps.create_group(_doc, layer_id, member_seeds, "")
+	var sub_id := TopologyOps.create_group(_doc, layer_id, member_ids, "")
 	_ctx.end_change()
 	if sub_id != -1:
 		_set_active_layer(sub_id)
-		DebugLog.line("[layers] grouped %d shapes into sub-layer #%d" % [member_seeds.size(), sub_id])
-	_refresh_layers()
-
-
-## Layers panel "Merge Lines" (multi-selected EDGE-kind rows, right-click): welds the selected lines
-## into one connected line, one undo step -- see TopologyOps.merge_lines.
-func _on_merge_lines_requested(_layer_id: int, member_seeds: Array[Dictionary]) -> void:
-	var seed_ids: Array[int] = []
-	for d in member_seeds:
-		seed_ids.append(int(d["seed_id"]))
-	_ctx.begin_change()
-	var survivor := TopologyOps.merge_lines(_doc, seed_ids)
-	_ctx.end_change()
-	if survivor != -1:
-		DebugLog.line("[layers] merged %d lines" % member_seeds.size())
+		DebugLog.line("[layers] grouped %d shapes into sub-layer #%d" % [member_ids.size(), sub_id])
 	_refresh_layers()
 
 
@@ -2830,12 +2658,11 @@ func _on_panel_selection_changed(shapes: Array) -> void:
 	var own_faces: Dictionary[int, bool] = {}
 	for s in shapes:
 		var d: Dictionary = s
-		var kind := int(d["kind"])
 		var seed_id := int(d["seed_id"])
-		var comp := TopologyOps.connected_component(_doc, kind, seed_id)
+		var comp := TopologyOps.connected_component(_doc, SelectionModel.Kind.FACE, seed_id)
 		for v in comp["vertices"]:
 			verts[int(v)] = true
-		var own := TopologyOps.shape_component(_doc, kind, seed_id)
+		var own := TopologyOps.shape_component(_doc, seed_id)
 		for v in own["vertices"]:
 			own_verts[int(v)] = true
 		for e in own["edges"]:

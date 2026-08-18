@@ -1,6 +1,6 @@
 extends "res://tests/framework/test_case.gd"
-## PaintApply: the Paint column's "Set to Flat/Gradient/Texture" one-shot ops. Flat sets fill+stroke
-## for a whole selection and clears any gradient/pattern, one undo step covering everything. Gradient
+## PaintApply: the Paint column's "Set to Flat/Gradient/Texture" one-shot ops. Flat sets every
+## selected face's fill and clears any gradient/pattern, one undo step covering everything. Gradient
 ## always fades current color -> solid black, fit to each face's OWN bounding box (curved-boundary-
 ## aware), same-kind repaint keeps existing axis geometry and just replaces stops, different-kind (or
 ## no prior gradient) repaint resets geometry to a fresh default -- covers every face in one undo
@@ -27,22 +27,17 @@ func _triangle_face(doc: AssetDocument) -> int:
 
 
 # --- apply_flat ---------------------------------------------------------------
-func test_apply_flat_sets_fill_and_stroke_in_one_undo_step() -> void:
+func test_apply_flat_sets_fill_in_one_undo_step() -> void:
 	var s := _setup()
 	var doc: AssetDocument = s["doc"]
 	var ctx: ToolContext = s["ctx"]
 	var f := _triangle_face(doc)
-	var a := doc.vertices.add(Vector2i(10, 10))
-	var b := doc.vertices.add(Vector2i(14, 10))
-	var e := doc.edges.add(a, b, doc.layers.order()[0], Color.WHITE, 1)
-	PaintApply.apply_flat(ctx, [f] as Array[int], [e] as Array[int])
+	PaintApply.apply_flat(ctx, [f] as Array[int])
 	assert_eq(doc.faces.get_face(f).fill, Color.GREEN)
-	assert_eq(doc.edges.get_edge(e).stroke, Color.GREEN)
 	assert_true(ctx.history.can_undo())
 	var snap := ctx.history.undo(doc.snapshot())
 	doc.restore(snap)
 	assert_eq(doc.faces.get_face(f).fill, Color.WHITE)
-	assert_eq(doc.edges.get_edge(e).stroke, Color.WHITE)
 
 
 func test_apply_flat_clears_existing_gradient() -> void:
@@ -51,30 +46,15 @@ func test_apply_flat_clears_existing_gradient() -> void:
 	var ctx: ToolContext = s["ctx"]
 	var f := _triangle_face(doc)
 	doc.faces.set_gradient(f, FaceGradient.make_default(FaceGradient.Kind.LINEAR, [], Rect2(Vector2.ZERO, Vector2(4, 4))))
-	PaintApply.apply_flat(ctx, [f] as Array[int], [] as Array[int])
+	PaintApply.apply_flat(ctx, [f] as Array[int])
 	assert_null(doc.faces.get_face(f).gradient)
 	assert_eq(doc.faces.get_face(f).fill, Color.GREEN)
-
-
-func test_apply_flat_clears_existing_edge_gradient() -> void:
-	var s := _setup()
-	var doc: AssetDocument = s["doc"]
-	var ctx: ToolContext = s["ctx"]
-	var a := doc.vertices.add(Vector2i(10, 10))
-	var b := doc.vertices.add(Vector2i(14, 10))
-	var e := doc.edges.add(a, b, doc.layers.order()[0], Color.WHITE, 1)
-	var eg := EdgeGradient.new()
-	eg.stops = [FaceGradient.Stop.new(0.0, Color.RED), FaceGradient.Stop.new(1.0, Color.BLUE)]
-	doc.edges.set_gradient(e, eg)
-	PaintApply.apply_flat(ctx, [] as Array[int], [e] as Array[int])
-	assert_null(doc.edges.get_edge(e).gradient)
-	assert_eq(doc.edges.get_edge(e).stroke, Color.GREEN)
 
 
 func test_apply_flat_noop_when_nothing_selected() -> void:
 	var s := _setup()
 	var ctx: ToolContext = s["ctx"]
-	PaintApply.apply_flat(ctx, [] as Array[int], [] as Array[int])
+	PaintApply.apply_flat(ctx, [] as Array[int])
 	assert_false(ctx.history.can_undo())
 
 
@@ -108,7 +88,7 @@ func test_apply_gradient_fits_curved_boundary_bulge() -> void:
 	var b := doc.vertices.add(Vector2i(4, 0))
 	var c := doc.vertices.add(Vector2i(4, 4))
 	var f := doc.faces.add(PackedInt32Array([a, b, c]), doc.layers.order()[0], Color.WHITE)
-	var bc := doc.edges.add(b, c, doc.layers.order()[0], Color.BLACK, 0.1)
+	var bc := doc.edges.add(b, c, doc.layers.order()[0])
 	doc.edges.get_edge(bc).curve = EdgeData.CurveKind.QUAD
 	doc.edges.get_edge(bc).cp1 = Vector2(2, 0)  # quad bezier peak at t=0.5: midpoint (4,2) + half the offset -> x=5
 	PaintApply.apply_gradient(ctx, [f] as Array[int])

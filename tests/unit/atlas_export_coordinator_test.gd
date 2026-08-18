@@ -32,7 +32,7 @@ func _flat_store(names: Array[String]) -> AssetStore:
 	for n in names:
 		var doc := AssetDocument.new()
 		doc.name = n
-		TopologyOps.add_default_shape(doc, Vector2i(2, 2), 2, doc.layers.order()[0], Color.RED, Color.BLACK, 1.0)
+		TopologyOps.add_default_shape(doc, Vector2i(2, 2), 2, doc.layers.order()[0], Color.RED)
 		store.serialize(n, doc)
 	return store
 
@@ -42,7 +42,7 @@ func _gradient_store(names: Array[String]) -> AssetStore:
 	for n in names:
 		var doc := AssetDocument.new()
 		doc.name = n
-		var fid := TopologyOps.add_default_shape(doc, Vector2i(2, 2), 2, doc.layers.order()[0], Color.RED, Color.BLACK, 1.0)
+		var fid := TopologyOps.add_default_shape(doc, Vector2i(2, 2), 2, doc.layers.order()[0], Color.RED)
 		doc.faces.set_gradient(fid, FaceGradient.make_default(FaceGradient.Kind.LINEAR, [], Rect2(Vector2.ZERO, Vector2(4, 4))))
 		store.serialize(n, doc)
 	return store
@@ -239,7 +239,7 @@ func test_export_after_content_change_rebakes_that_asset() -> void:
 	assert_true(await c.run_export(store))
 
 	var doc := store.materialize("chair")
-	TopologyOps.add_default_shape(doc, Vector2i(20, 20), 1, doc.layers.order()[0], Color.GREEN, Color.BLACK, 1.0)
+	TopologyOps.add_default_shape(doc, Vector2i(20, 20), 1, doc.layers.order()[0], Color.GREEN)
 	store.serialize("chair", doc)
 
 	var lines: Array[String] = []
@@ -294,7 +294,7 @@ func test_mixed_batch_cached_and_new_asset_logs_correctly() -> void:
 
 	var goblin := AssetDocument.new()
 	goblin.name = "goblin"
-	TopologyOps.add_default_shape(goblin, Vector2i(2, 2), 2, goblin.layers.order()[0], Color.GREEN, Color.BLACK, 1.0)
+	TopologyOps.add_default_shape(goblin, Vector2i(2, 2), 2, goblin.layers.order()[0], Color.GREEN)
 	store.serialize("goblin", goblin)
 
 	var lines: Array[String] = []

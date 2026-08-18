@@ -8,20 +8,15 @@ extends RefCounted
 ## these are discrete conversions, not continuous drag gestures.
 
 
-## Sets every face's fill and every edge's stroke to ctx.color -- the flat kind, generalizing what
-## the old Paint Selection toggle already did for a live-recolored selection. No-op (no undo step)
-## if both arrays are empty.
-static func apply_flat(ctx: ToolContext, face_ids: Array[int], edge_ids: Array[int]) -> void:
-	if face_ids.is_empty() and edge_ids.is_empty():
+## Sets every face's fill to ctx.color -- the flat kind, generalizing what the old Paint Selection
+## toggle already did for a live-recolored selection. No-op (no undo step) if empty. Edges have no
+## fill/stroke of their own to paint (see CLAUDE.md / .claude/docs/BORDER_SHAPES.md).
+static func apply_flat(ctx: ToolContext, face_ids: Array[int]) -> void:
+	if face_ids.is_empty():
 		return
 	ctx.begin_change()
 	for fid in face_ids:
 		ctx.doc.faces.set_fill(fid, ctx.color)
-	for eid in edge_ids:
-		var e := ctx.doc.edges.get_edge(eid)
-		if e != null:
-			e.stroke = ctx.color
-			e.gradient = null  # flat always replaces a stroke gradient, mirroring FaceStore.set_fill
 	ctx.end_change()
 
 

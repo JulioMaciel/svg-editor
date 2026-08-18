@@ -1,14 +1,14 @@
 class_name RecolorSession
 extends RefCounted
-## Live recolor of the current selection with commit/cancel. begin() snapshots the selected faces'
-## fills + edges' strokes; preview(c) live-applies the color WITHOUT touching history (so dragging
-## the picker doesn't spam undo); commit(c) lands the change as a single undo step; cancel() restores
-## the originals. Pure logic over the document + history (via ToolContext) so it stays unit-testable;
-## the shell drives it from the color-editor popup's signals.
+## Live recolor of the current selection's faces with commit/cancel. begin() snapshots the selected
+## faces' fills; preview(c) live-applies the color WITHOUT touching history (so dragging the picker
+## doesn't spam undo); commit(c) lands the change as a single undo step; cancel() restores the
+## originals. Pure logic over the document + history (via ToolContext) so it stays unit-testable;
+## the shell drives it from the color-editor popup's signals. Edges have no fill/stroke of their
+## own to recolor (see CLAUDE.md / .claude/docs/BORDER_SHAPES.md).
 
 var _ctx: ToolContext
 var _faces: Dictionary[int, Color] = {}
-var _edges: Dictionary[int, Color] = {}
 var _active := false
 var _dirty := false  # true once preview() has actually run since the last begin() -- see commit()
 
@@ -21,31 +21,23 @@ func active() -> bool:
 	return _active
 
 
-## Snapshots the originals of the given face/edge ids and starts a session. Returns true if there is
+## Snapshots the originals of the given face ids and starts a session. Returns true if there is
 ## anything recolorable (otherwise the caller should fall back to editing the current paint color).
-func begin(faces: Array[int], edges: Array[int]) -> bool:
+func begin(faces: Array[int]) -> bool:
 	_faces.clear()
-	_edges.clear()
 	for fid in faces:
 		var f := _ctx.doc.faces.get_face(fid)
 		if f != null:
 			_faces[fid] = f.fill
-	for eid in edges:
-		var e := _ctx.doc.edges.get_edge(eid)
-		if e != null:
-			_edges[eid] = e.stroke
-	_active = not (_faces.is_empty() and _edges.is_empty())
+	_active = not _faces.is_empty()
 	_dirty = false
 	return _active
 
 
-## The color to seed the picker with: the first selected face's fill, else the first edge's stroke,
-## else the current paint color.
+## The color to seed the picker with: the first selected face's fill, else the current paint color.
 func seed_color() -> Color:
 	for fid in _faces:
 		return _faces[fid]
-	for eid in _edges:
-		return _edges[eid]
 	return _ctx.color
 
 
@@ -90,26 +82,15 @@ func cancel() -> void:
 func _apply(c: Color) -> void:
 	for fid in _faces:
 		_ctx.doc.faces.set_fill(fid, c)
-	for eid in _edges:
-		var e := _ctx.doc.edges.get_edge(eid)
-		if e != null:
-			e.stroke = c
 
 
 func _restore() -> void:
 	for fid in _faces:
 		_ctx.doc.faces.set_fill(fid, _faces[fid])
-	for eid in _edges:
-		var e := _ctx.doc.edges.get_edge(eid)
-		if e != null:
-			e.stroke = _edges[eid]
 
 
 func _is_unchanged(c: Color) -> bool:
 	for fid in _faces:
 		if _faces[fid] != c:
-			return false
-	for eid in _edges:
-		if _edges[eid] != c:
 			return false
 	return true

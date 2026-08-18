@@ -14,14 +14,10 @@ var _order: Array[int] = []
 var _next_id: int = 1
 
 
-func add(a: int, b: int, layer: int, stroke: Color, width: float,
-		roughness: float = 0.0, bowing: float = 0.0, sketch_passes: int = 1,
-		dash_length: float = 0.0, dash_gap: float = 0.0, cap: int = StrokeRibbon.Cap.ROUND,
-		join: int = StrokeRibbon.Join.ROUND, line_count: int = 1, line_gap: float = 0.0) -> int:
+func add(a: int, b: int, layer: int) -> int:
 	var id := _next_id
 	_next_id += 1
-	_edges[id] = EdgeData.new(a, b, layer, stroke, width, roughness, bowing, sketch_passes,
-		dash_length, dash_gap, cap, join, line_count, line_gap)
+	_edges[id] = EdgeData.new(a, b, layer)
 	_order.append(id)
 	return id
 
@@ -96,40 +92,10 @@ func set_hidden(id: int, hidden: bool) -> void:
 		e.hidden = hidden
 
 
-func set_outline_hidden(id: int, hidden: bool) -> void:
-	var e := get_edge(id)
-	if e != null:
-		e.outline_hidden = hidden
-
-
 func set_name(id: int, new_name: String) -> void:
 	var e := get_edge(id)
 	if e != null:
 		e.name = new_name
-
-
-## Sets a linear stroke gradient, replacing any prior one -- resyncs `e.stroke` to the first stop's
-## color (resolved-cache, mirrors FaceStore.set_gradient's f.fill resync) so any code path that still
-## reads e.stroke directly (Layers-panel outline swatch, a degenerate <3-point ribbon fallback, a
-## selected/hover flat-color override) shows a sensible representative color instead of a stale one.
-func set_gradient(id: int, g: EdgeGradient) -> void:
-	var e := get_edge(id)
-	if e == null:
-		return
-	e.gradient = g
-	if g != null and not g.stops.is_empty():
-		e.stroke = g.stops[0].color
-
-
-func clear_gradient(id: int) -> void:
-	var e := get_edge(id)
-	if e != null:
-		e.gradient = null
-
-
-func has_gradient(id: int) -> bool:
-	var e := get_edge(id)
-	return e != null and e.gradient != null
 
 
 func size() -> int:

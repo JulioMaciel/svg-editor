@@ -274,7 +274,7 @@ func test_expanding_sub_layer_reveals_its_own_shape_row() -> void:
 	var doc := AssetDocument.new()
 	var id := doc.layers.order()[0]
 	var sub := doc.layers.add_sub_layer(id)
-	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, sub, Color.RED, Color.BLACK, 2)
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, sub, Color.RED)
 	panel.refresh(doc, id)
 	var row: LayersPanel._Row = panel._list.get_child(0)
 	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
@@ -574,7 +574,7 @@ func test_layer_with_shape_shows_chevron_collapsed_by_default() -> void:
 	_mount(panel)
 	var doc := AssetDocument.new()
 	var id := doc.layers.order()[0]
-	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED, Color.BLACK, 2)
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
 	panel.refresh(doc, id)
 	var row: LayersPanel._Row = panel._list.get_child(0)
 	assert_true(row._has_shapes)
@@ -587,7 +587,7 @@ func test_chevron_click_expands_and_adds_shape_row() -> void:
 	_mount(panel)
 	var doc := AssetDocument.new()
 	var id := doc.layers.order()[0]
-	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED, Color.BLACK, 2)
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
 	panel.refresh(doc, id)
 	var row: LayersPanel._Row = panel._list.get_child(0)
 	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
@@ -603,7 +603,7 @@ func test_chevron_click_again_collapses() -> void:
 	_mount(panel)
 	var doc := AssetDocument.new()
 	var id := doc.layers.order()[0]
-	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED, Color.BLACK, 2)
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
 	panel.refresh(doc, id)
 	var row: LayersPanel._Row = panel._list.get_child(0)
 	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
@@ -625,7 +625,7 @@ func test_chevron_collapse_sticks_while_same_canvas_selection_persists() -> void
 	_mount(panel)
 	var doc := AssetDocument.new()
 	var id := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED, Color.BLACK, 2)
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
 	panel.refresh(doc, id, [fid], [], [])
 	assert_eq(panel._list.get_child_count(), 2)  # auto-expanded to reveal the selected shape row
 	var row: LayersPanel._Row = panel._list.get_child(0)
@@ -643,7 +643,7 @@ func test_refresh_auto_expands_layer_and_activates_row_for_canvas_selected_face(
 	_mount(panel)
 	var doc := AssetDocument.new()
 	var id := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED, Color.BLACK, 2)
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
 	panel.refresh(doc, id, [fid], [], [])  # layer starts collapsed -- canvas selection should still reveal it
 	assert_eq(panel._list.get_child_count(), 2)
 	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
@@ -655,7 +655,7 @@ func test_refresh_activates_face_row_from_selected_boundary_vertex() -> void:
 	_mount(panel)
 	var doc := AssetDocument.new()
 	var id := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED, Color.BLACK, 2)
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
 	var f := doc.faces.get_face(fid)
 	panel.refresh(doc, id, [], [], [f.loop[0]])  # a lone selected corner vertex, not the face itself
 	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
@@ -667,7 +667,7 @@ func test_refresh_leaves_shape_row_inactive_when_nothing_selected() -> void:
 	_mount(panel)
 	var doc := AssetDocument.new()
 	var id := doc.layers.order()[0]
-	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED, Color.BLACK, 2)
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
 	panel.refresh(doc, id)  # no selection args -- default empty, mirrors a cleared canvas selection
 	var row: LayersPanel._Row = panel._list.get_child(0)
 	assert_false(row._shape_expanded)  # nothing selected -- stays collapsed like before
@@ -678,23 +678,23 @@ func test_shape_row_click_emits_shape_select_requested() -> void:
 	_mount(panel)
 	var doc := AssetDocument.new()
 	var id := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED, Color.BLACK, 2)
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
 	panel.refresh(doc, id)
 	var row: LayersPanel._Row = panel._list.get_child(0)
 	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
 	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
 	await _await_frames(1)
 	var got: Array = []
-	panel.shape_select_requested.connect(func(lid: int, kind: int, seed_id: int) -> void: got.append([lid, kind, seed_id]))
+	panel.shape_select_requested.connect(func(lid: int, seed_id: int) -> void: got.append([lid, seed_id]))
 	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
 	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
 	shape_row._gui_input(_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
-	assert_eq(got, [[id, SelectionModel.Kind.FACE, fid]])
+	assert_eq(got, [[id, fid]])
 
 
 func test_shape_row_renameable_but_not_trashable() -> void:
 	var shape_row := LayersPanel._ShapeRow.new()
-	shape_row.setup(0, SelectionModel.Kind.FACE, 1, "Shape 1", false)
+	shape_row.setup(0, 1, "Shape 1", false)
 	assert_true(shape_row._rename_enabled())
 	assert_false(shape_row._show_trash())
 
@@ -704,100 +704,18 @@ func test_shape_row_eye_click_emits_shape_visibility_set() -> void:
 	_mount(panel)
 	var doc := AssetDocument.new()
 	var id := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED, Color.BLACK, 2)
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
 	panel.refresh(doc, id)
 	var row: LayersPanel._Row = panel._list.get_child(0)
 	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
 	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
 	await _await_frames(1)
 	var got: Array = []
-	panel.shape_visibility_set.connect(func(kind: int, seed_id: int, on: bool) -> void: got.append([kind, seed_id, on]))
+	panel.shape_visibility_set.connect(func(seed_id: int, on: bool) -> void: got.append([seed_id, on]))
 	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
 	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
 	shape_row._gui_input(_click(Vector2(shape_row._eye_x() + 2.0, 13.0)))
-	assert_eq(got, [[SelectionModel.Kind.FACE, fid, false]])   # was visible by default -> toggles off
-
-
-func test_shape_row_outline_eye_click_emits_shape_outline_visibility_set() -> void:
-	var panel := LayersPanel.new()
-	_mount(panel)
-	var doc := AssetDocument.new()
-	var id := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED, Color.BLACK, 2)
-	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
-	await _await_frames(1)
-	var got: Array = []
-	panel.shape_outline_visibility_set.connect(func(kind: int, seed_id: int, on: bool) -> void: got.append([kind, seed_id, on]))
-	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
-	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
-	assert_true(shape_row._has_outline)   # opaque black stroke, width 2 -- a real outline
-	shape_row._gui_input(_click(Vector2(shape_row._outline_eye_x() + 2.0, 13.0)))
-	assert_eq(got, [[SelectionModel.Kind.FACE, fid, false]])   # was visible by default -> toggles off
-
-
-func test_shape_row_outline_eye_blank_and_inert_when_no_outline() -> void:
-	var panel := LayersPanel.new()
-	_mount(panel)
-	var doc := AssetDocument.new()
-	var id := doc.layers.order()[0]
-	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED, Color.TRANSPARENT, 1)
-	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
-	await _await_frames(1)
-	var got: Array = []
-	panel.shape_outline_visibility_set.connect(func(kind: int, seed_id: int, on: bool) -> void: got.append([kind, seed_id, on]))
-	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
-	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
-	assert_false(shape_row._has_outline)
-	shape_row._gui_input(_click(Vector2(shape_row._outline_eye_x() + 2.0, 13.0)))
-	assert_empty(got)
-
-
-func test_shape_row_outline_swatch_click_emits_shape_whole_edit_requested() -> void:
-	var panel := LayersPanel.new()
-	_mount(panel)
-	var doc := AssetDocument.new()
-	var id := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED, Color.BLACK, 2)
-	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
-	await _await_frames(1)
-	var got: Array = []
-	panel.shape_whole_edit_requested.connect(func(kind: int, seed_id: int, at: Vector2) -> void: got.append([kind, seed_id, at]))
-	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
-	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
-	assert_true(shape_row._has_outline)
-	shape_row._gui_input(_click(Vector2(shape_row._outline_x() + 2.0, 13.0)))
-	assert_eq(got.size(), 1)
-	assert_eq(got[0][0], SelectionModel.Kind.FACE)
-	assert_eq(got[0][1], fid)
-
-
-func test_shape_row_outline_swatch_click_no_op_when_no_outline() -> void:
-	var panel := LayersPanel.new()
-	_mount(panel)
-	var doc := AssetDocument.new()
-	var id := doc.layers.order()[0]
-	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED, Color.TRANSPARENT, 1)
-	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
-	await _await_frames(1)
-	var got: Array = []
-	panel.shape_whole_edit_requested.connect(func(kind: int, seed_id: int, at: Vector2) -> void: got.append([kind, seed_id, at]))
-	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
-	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
-	assert_false(shape_row._has_outline)
-	shape_row._gui_input(_click(Vector2(shape_row._outline_x() + 2.0, 13.0)))
-	assert_empty(got)
+	assert_eq(got, [[fid, false]])   # was visible by default -> toggles off
 
 
 func test_shape_row_rename_commit_emits_shape_rename_requested() -> void:
@@ -805,58 +723,59 @@ func test_shape_row_rename_commit_emits_shape_rename_requested() -> void:
 	_mount(panel)
 	var doc := AssetDocument.new()
 	var id := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED, Color.BLACK, 2)
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
 	panel.refresh(doc, id)
 	var row: LayersPanel._Row = panel._list.get_child(0)
 	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
 	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
 	await _await_frames(1)
 	var got: Array = []
-	panel.shape_rename_requested.connect(func(kind: int, seed_id: int, new_name: String) -> void: got.append([kind, seed_id, new_name]))
+	panel.shape_rename_requested.connect(func(seed_id: int, new_name: String) -> void: got.append([seed_id, new_name]))
 	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
 	shape_row.begin_rename()
 	shape_row._on_rename_submitted("Body")
-	assert_eq(got, [[SelectionModel.Kind.FACE, fid, "Body"]])
+	assert_eq(got, [[fid, "Body"]])
 
 
-func test_shape_row_drop_same_kind_emits_shape_reorder_requested() -> void:
+func test_shape_row_drop_same_layer_emits_shape_reorder_requested() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
 	var doc := AssetDocument.new()
 	var id := doc.layers.order()[0]
-	var f1 := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, id, Color.RED, Color.BLACK, 2)
-	var f2 := TopologyOps.add_default_shape(doc, Vector2i(10, 0), 4, id, Color.GREEN, Color.BLACK, 2)
+	var f1 := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, id, Color.RED)
+	var f2 := TopologyOps.add_default_shape(doc, Vector2i(10, 0), 4, id, Color.GREEN)
 	panel.refresh(doc, id)
 	var row: LayersPanel._Row = panel._list.get_child(0)
 	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
 	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
 	await _await_frames(1)
 	var got: Array = []
-	panel.shape_reorder_requested.connect(func(lid: int, kind: int, seed_id: int, tkind: int, tseed: int, before: bool) -> void:
-		got.append([lid, kind, seed_id, tkind, tseed, before]))
+	panel.shape_reorder_requested.connect(func(lid: int, seed_id: int, tseed: int, before: bool) -> void:
+		got.append([lid, seed_id, tseed, before]))
 	var row2: LayersPanel._ShapeRow = panel._list.get_child(2)   # "Shape 2" == f2
 	row2.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
-	row2._drop_data(Vector2(60.0, 2.0), {"shape_row": true, "layer_id": id, "kind": SelectionModel.Kind.FACE, "seed_id": f1})
-	assert_eq(got, [[id, SelectionModel.Kind.FACE, f1, SelectionModel.Kind.FACE, f2, true]])
+	row2._drop_data(Vector2(60.0, 2.0), {"shape_row": true, "layer_id": id, "seed_id": f1})
+	assert_eq(got, [[id, f1, f2, true]])
 
 
-func test_shape_row_rejects_cross_kind_drop() -> void:
+## A Border row is derived, live-linked geometry (see TopologyOps.resync_borders) -- it never
+## reorders on its own, so dragging from it must not start a drag at all.
+func test_border_row_rejects_drag() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
 	var doc := AssetDocument.new()
 	var id := doc.layers.order()[0]
-	TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, id, Color.RED, Color.BLACK, 2)
-	TopologyOps.add_open_polyline(doc, [Vector2i(20, 20), Vector2i(22, 20)], id, Color.GREEN, 1)
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
+	TopologyOps.add_border(doc, fid)
 	panel.refresh(doc, id)
 	var row: LayersPanel._Row = panel._list.get_child(0)
 	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
 	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
 	await _await_frames(1)
-	var edge_row: LayersPanel._ShapeRow = panel._list.get_child(2)   # "Shape 2" -- the EDGE-kind row
-	edge_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
-	var face_row: LayersPanel._ShapeRow = panel._list.get_child(1)
-	var accepted := edge_row._can_drop_data(Vector2(60.0, 2.0), {"shape_row": true, "layer_id": id, "kind": SelectionModel.Kind.FACE, "seed_id": face_row.seed_id})
-	assert_false(accepted)
+	var border_row: LayersPanel._ShapeRow = panel._list.get_child(2)  # right after its parent shape row
+	assert_true(border_row.is_border)
+	border_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	assert_null(border_row._get_drag_data(Vector2(border_row._name_x() + 5.0, 13.0)))
 
 
 func test_rows_use_larger_font_than_base_panel_row() -> void:
@@ -871,17 +790,17 @@ func test_shape_row_hover_emits_shape_hover_requested() -> void:
 	_mount(panel)
 	var doc := AssetDocument.new()
 	var id := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED, Color.BLACK, 2)
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
 	panel.refresh(doc, id)
 	var row: LayersPanel._Row = panel._list.get_child(0)
 	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
 	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
 	await _await_frames(1)
 	var got: Array = []
-	panel.shape_hover_requested.connect(func(kind: int, seed_id: int) -> void: got.append([kind, seed_id]))
+	panel.shape_hover_requested.connect(func(seed_id: int) -> void: got.append(seed_id))
 	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
 	shape_row.mouse_entered.emit()
-	assert_eq(got, [[SelectionModel.Kind.FACE, fid]])
+	assert_eq(got, [fid])
 
 
 func test_shape_row_unhover_emits_shape_hover_cleared() -> void:
@@ -889,7 +808,7 @@ func test_shape_row_unhover_emits_shape_hover_cleared() -> void:
 	_mount(panel)
 	var doc := AssetDocument.new()
 	var id := doc.layers.order()[0]
-	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED, Color.BLACK, 2)
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
 	panel.refresh(doc, id)
 	var row: LayersPanel._Row = panel._list.get_child(0)
 	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
@@ -906,11 +825,11 @@ func test_shape_row_unhover_emits_shape_hover_cleared() -> void:
 ## --- "Groups are sub-layers" -- Delete/Opacity/Color-Tag/rename/etc. on the resulting row are ---
 ## --- already covered by the ordinary layer-row tests, since it IS an ordinary layer row) --------
 
-func _two_lines_expanded(panel: LayersPanel) -> Dictionary:
+func _two_shapes_expanded(panel: LayersPanel) -> Dictionary:
 	var doc := AssetDocument.new()
 	var id := doc.layers.order()[0]
-	TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(2, 0)], id, Color.BLACK, 1)
-	TopologyOps.add_open_polyline(doc, [Vector2i(10, 10), Vector2i(12, 10)], id, Color.BLACK, 1)
+	TopologyOps.add_default_shape(doc, Vector2i(4, 4), 2, id, Color.RED)
+	TopologyOps.add_default_shape(doc, Vector2i(20, 20), 2, id, Color.BLUE)
 	panel.refresh(doc, id)
 	var row: LayersPanel._Row = panel._list.get_child(0)
 	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
@@ -930,7 +849,7 @@ func _two_lines_expanded(panel: LayersPanel) -> Dictionary:
 func test_shape_row_plain_click_does_not_synchronously_rebuild_rows() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
-	_two_lines_expanded(panel)
+	_two_shapes_expanded(panel)
 	await _await_frames(1)
 	var row1: LayersPanel._ShapeRow = panel._list.get_child(1)
 	var before_id := row1.get_instance_id()
@@ -957,10 +876,10 @@ func test_layer_row_plain_click_does_not_synchronously_rebuild_rows() -> void:
 func test_ctrl_click_shape_row_toggles_multi_select_without_selecting() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
-	var s := _two_lines_expanded(panel)
+	var s := _two_shapes_expanded(panel)
 	await _await_frames(1)
 	var got: Array = []
-	panel.shape_select_requested.connect(func(lid: int, kind: int, seed_id: int) -> void: got.append([lid, kind, seed_id]))
+	panel.shape_select_requested.connect(func(lid: int, seed_id: int) -> void: got.append([lid, seed_id]))
 	var row1: LayersPanel._ShapeRow = panel._list.get_child(1)
 	row1.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
 	row1._gui_input(_ctrl_click(Vector2(row1._name_x() + 5.0, 13.0)))
@@ -979,7 +898,7 @@ func test_ctrl_click_shape_row_toggles_multi_select_without_selecting() -> void:
 func test_shape_row_plain_click_selects_and_highlights() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
-	_two_lines_expanded(panel)
+	_two_shapes_expanded(panel)
 	await _await_frames(1)
 	var row1: LayersPanel._ShapeRow = panel._list.get_child(1)
 	row1.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
@@ -990,14 +909,13 @@ func test_shape_row_plain_click_selects_and_highlights() -> void:
 	var refreshed: LayersPanel._ShapeRow = panel._list.get_child(1)
 	assert_true(refreshed._is_active)
 	assert_eq(got[-1].size(), 1)
-	assert_eq(int(got[-1][0]["kind"]), refreshed.kind)
 	assert_eq(int(got[-1][0]["seed_id"]), refreshed.seed_id)
 
 
 func test_shape_row_plain_click_replaces_previous_multi_select() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
-	_two_lines_expanded(panel)
+	_two_shapes_expanded(panel)
 	await _await_frames(1)
 	var row1: LayersPanel._ShapeRow = panel._list.get_child(1)
 	row1.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
@@ -1019,7 +937,7 @@ func test_shape_row_plain_click_replaces_previous_multi_select() -> void:
 func test_clear_selection_drops_multi_select_and_emits_empty() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
-	_two_lines_expanded(panel)
+	_two_shapes_expanded(panel)
 	await _await_frames(1)
 	var row1: LayersPanel._ShapeRow = panel._list.get_child(1)
 	row1.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
@@ -1037,7 +955,7 @@ func test_clear_selection_drops_multi_select_and_emits_empty() -> void:
 func test_layer_row_plain_click_selects_all_children_and_highlights_layer() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
-	_two_lines_expanded(panel)
+	_two_shapes_expanded(panel)
 	await _await_frames(1)
 	var row: LayersPanel._Row = panel._list.get_child(0)
 	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
@@ -1045,7 +963,7 @@ func test_layer_row_plain_click_selects_all_children_and_highlights_layer() -> v
 	panel.panel_selection_changed.connect(func(shapes: Array) -> void: got.append(shapes))
 	row._gui_input(_click(Vector2(LayersPanel._Row.NAME_X + 10.0, 13.0)))
 	await _await_frames(1)
-	assert_eq(panel._selected_shape_keys.size(), 2)  # both lines on this layer
+	assert_eq(panel._selected_shape_keys.size(), 2)  # both shapes on this layer
 	assert_eq(got[-1].size(), 2)
 	assert_true((panel._list.get_child(0) as LayersPanel._Row)._is_active)
 
@@ -1056,8 +974,8 @@ func test_layer_row_partial_child_selection_leaves_layer_unhighlighted() -> void
 	var doc := AssetDocument.new()
 	var layer_id := doc.layers.order()[0]
 	var other_layer := doc.layers.add()
-	TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(2, 0)], layer_id, Color.BLACK, 1)
-	TopologyOps.add_open_polyline(doc, [Vector2i(10, 10), Vector2i(12, 10)], layer_id, Color.BLACK, 1)
+	TopologyOps.add_default_shape(doc, Vector2i(4, 4), 2, layer_id, Color.RED)
+	TopologyOps.add_default_shape(doc, Vector2i(20, 20), 2, layer_id, Color.BLUE)
 	panel.refresh(doc, other_layer)  # a different layer is "active" -- isolates the highlight-from-selection check
 	# top-first: other_layer (added later) shows before layer_id
 	var row: LayersPanel._Row = panel._list.get_child(1)
@@ -1066,7 +984,7 @@ func test_layer_row_partial_child_selection_leaves_layer_unhighlighted() -> void
 	await _await_frames(1)
 	var row1: LayersPanel._ShapeRow = panel._list.get_child(2)
 	row1.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
-	row1._gui_input(_ctrl_click(Vector2(row1._name_x() + 5.0, 13.0)))  # only one of the two lines
+	row1._gui_input(_ctrl_click(Vector2(row1._name_x() + 5.0, 13.0)))  # only one of the two shapes
 	await _await_frames(1)
 	assert_false((panel._list.get_child(1) as LayersPanel._Row)._is_active)
 
@@ -1078,15 +996,15 @@ func test_layer_row_partial_child_selection_leaves_layer_unhighlighted() -> void
 func test_deselecting_one_child_leaves_layer_still_highlighted() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
-	_two_lines_expanded(panel)
+	_two_shapes_expanded(panel)
 	var row: LayersPanel._Row = panel._list.get_child(0)
 	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.NAME_X + 10.0, 13.0)))  # selects both lines, and becomes the active layer
+	row._gui_input(_click(Vector2(LayersPanel._Row.NAME_X + 10.0, 13.0)))  # selects both shapes, and becomes the active layer
 	await _await_frames(1)
 	assert_true((panel._list.get_child(0) as LayersPanel._Row)._is_active)
 	var row1: LayersPanel._ShapeRow = panel._list.get_child(1)
 	row1.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
-	row1._gui_input(_ctrl_click(Vector2(row1._name_x() + 5.0, 13.0)))  # deselect just one line
+	row1._gui_input(_ctrl_click(Vector2(row1._name_x() + 5.0, 13.0)))  # deselect just one shape
 	await _await_frames(1)
 	assert_true((panel._list.get_child(0) as LayersPanel._Row)._is_active)  # still highlighted -- direct fact, not derived
 
@@ -1097,8 +1015,8 @@ func test_layer_row_ctrl_click_adds_whole_layer_to_existing_selection() -> void:
 	var doc := AssetDocument.new()
 	var layer_a := doc.layers.order()[0]
 	var layer_b := doc.layers.add()
-	TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(2, 0)], layer_a, Color.BLACK, 1)
-	TopologyOps.add_open_polyline(doc, [Vector2i(10, 10), Vector2i(12, 10)], layer_b, Color.BLACK, 1)
+	TopologyOps.add_default_shape(doc, Vector2i(4, 4), 2, layer_a, Color.RED)
+	TopologyOps.add_default_shape(doc, Vector2i(20, 20), 2, layer_b, Color.BLUE)
 	panel.refresh(doc, layer_a)
 	# top-first order: layer_b (added later, higher z) shows before layer_a
 	var row_a: LayersPanel._Row = panel._list.get_child(1)
@@ -1107,14 +1025,14 @@ func test_layer_row_ctrl_click_adds_whole_layer_to_existing_selection() -> void:
 	await _await_frames(1)
 	var shape_a: LayersPanel._ShapeRow = panel._list.get_child(2)
 	shape_a.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
-	shape_a._gui_input(_click(Vector2(shape_a._name_x() + 5.0, 13.0)))  # select layer_a's one line
+	shape_a._gui_input(_click(Vector2(shape_a._name_x() + 5.0, 13.0)))  # select layer_a's one shape
 	await _await_frames(1)
 	assert_eq(panel._selected_shape_keys.size(), 1)
 	var row_b: LayersPanel._Row = panel._list.get_child(0)
 	row_b.size = Vector2(200.0, LayersPanel._Row.ROW_H)
 	row_b._gui_input(_ctrl_click(Vector2(LayersPanel._Row.NAME_X + 10.0, 13.0)))  # add whole layer_b too
 	await _await_frames(1)
-	assert_eq(panel._selected_shape_keys.size(), 2)  # layer_a's line AND layer_b's line, both kept
+	assert_eq(panel._selected_shape_keys.size(), 2)  # layer_a's shape AND layer_b's shape, both kept
 	assert_true((panel._list.get_child(0) as LayersPanel._Row)._is_active)  # layer_b's only child selected
 
 
@@ -1132,58 +1050,79 @@ func test_empty_layer_row_click_marks_selected_layer_and_highlights() -> void:
 	assert_true((panel._list.get_child(0) as LayersPanel._Row)._is_active)
 
 
-func test_shape_row_right_click_single_selection_shows_duplicate_menu() -> void:
+## --- Shape row context menu: Duplicate/Delete/Select .../Add or Remove Border ------------------
+
+func test_shape_row_right_click_single_selection_shows_expected_menu() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
-	_two_lines_expanded(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
 	await _await_frames(1)
-	var row1: LayersPanel._ShapeRow = panel._list.get_child(1)
-	row1.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
-	row1._gui_input(_right_click(Vector2(row1._name_x() + 5.0, 13.0)))
-	# only one row selected -- Duplicate/Delete + the Select actions, not Group; EDGE-kind row has no
-	# "Select Faces", and its whole-shape action reads "Select Line" not "Select Shape". The line's
-	# opaque black/width-1 stroke counts as a real outline, so Remove/Edit Outline both show too.
-	assert_eq(panel._shape_popup.item_count, 12)
+	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
+	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
+	# no border yet -- Duplicate/Delete/sep/4 Select .../sep/Add Border
+	assert_eq(panel._shape_popup.item_count, 9)
 	assert_eq(panel._shape_popup.get_item_text(0), "Duplicate")
 	assert_eq(panel._shape_popup.get_item_text(1), "Delete")
 	assert_eq(panel._shape_popup.get_item_text(3), "Select Vertices")
 	assert_eq(panel._shape_popup.get_item_text(4), "Select Edges")
-	assert_eq(panel._shape_popup.get_item_text(5), "Select Line")
-	assert_eq(panel._shape_popup.get_item_text(7), "Set Outline")
-	assert_eq(panel._shape_popup.get_item_text(8), "Remove Outline")
-	assert_eq(panel._shape_popup.get_item_text(9), "Edit Outline")
-	assert_eq(panel._shape_popup.get_item_text(10), "Copy Outline Style")
-	assert_eq(panel._shape_popup.get_item_text(11), "Paste Outline Style")
-	var got: Array = []
-	panel.shape_duplicate_requested.connect(func(kind: int, seed_id: int) -> void: got.append([kind, seed_id]))
+	assert_eq(panel._shape_popup.get_item_text(5), "Select Faces")
+	assert_eq(panel._shape_popup.get_item_text(6), "Select Shape")
+	assert_eq(panel._shape_popup.get_item_text(8), "Add Border")
+
+
+func test_shape_row_duplicate_action_emits_shape_duplicate_requested() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
+	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
+	var got: Array[int] = []
+	panel.shape_duplicate_requested.connect(func(seed_id: int) -> void: got.append(seed_id))
 	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.DUPLICATE)
-	assert_eq(got.size(), 1)
-	assert_eq(got[0][0], row1.kind)
-	assert_eq(got[0][1], row1.seed_id)
+	assert_eq(got, [fid])
 	assert_eq(panel._selected_shape_keys.size(), 0)  # cleared after duplicating
 
 
 func test_shape_row_delete_action_emits_shape_delete_requested() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
-	_two_lines_expanded(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
 	await _await_frames(1)
-	var row1: LayersPanel._ShapeRow = panel._list.get_child(1)
-	row1.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
-	row1._gui_input(_right_click(Vector2(row1._name_x() + 5.0, 13.0)))
-	var got: Array = []
-	panel.shape_delete_requested.connect(func(kind: int, seed_id: int) -> void: got.append([kind, seed_id]))
+	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
+	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
+	var got: Array[int] = []
+	panel.shape_delete_requested.connect(func(seed_id: int) -> void: got.append(seed_id))
 	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.DELETE)
-	assert_eq(got.size(), 1)
-	assert_eq(got[0][0], row1.kind)
-	assert_eq(got[0][1], row1.seed_id)
+	assert_eq(got, [fid])
 	assert_eq(panel._selected_shape_keys.size(), 0)  # cleared after deleting
 
 
 func test_shape_rows_track_is_last_sibling_for_tree_guide() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
-	_two_lines_expanded(panel)
+	_two_shapes_expanded(panel)
 	await _await_frames(1)
 	var row1: LayersPanel._ShapeRow = panel._list.get_child(1)
 	var row2: LayersPanel._ShapeRow = panel._list.get_child(2)
@@ -1191,186 +1130,12 @@ func test_shape_rows_track_is_last_sibling_for_tree_guide() -> void:
 	assert_true(row2._is_last)
 
 
-func test_shape_row_right_click_face_kind_offers_select_faces_and_shape() -> void:
-	var panel := LayersPanel.new()
-	_mount(panel)
-	var doc := AssetDocument.new()
-	var id := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED, Color.BLACK, 2)
-	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
-	await _await_frames(1)
-	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
-	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
-	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
-	# opaque black/width-2 stroke counts as a real outline, so Remove/Edit Outline both show too.
-	# FACE row on a top-level layer also offers "Convert to Lines".
-	assert_eq(panel._shape_popup.item_count, 14)
-	assert_eq(panel._shape_popup.get_item_text(2), "Convert to Lines")
-	assert_eq(panel._shape_popup.get_item_text(6), "Select Faces")
-	assert_eq(panel._shape_popup.get_item_text(7), "Select Shape")
-	assert_eq(panel._shape_popup.get_item_text(9), "Set Outline")
-	assert_eq(panel._shape_popup.get_item_text(10), "Remove Outline")
-	assert_eq(panel._shape_popup.get_item_text(11), "Edit Outline")
-	assert_eq(panel._shape_popup.get_item_text(12), "Copy Outline Style")
-	assert_eq(panel._shape_popup.get_item_text(13), "Paste Outline Style")
-	var got: Array = []
-	panel.shape_select_kind_requested.connect(func(kind: int, seed_id: int, select_kind: int) -> void: got.append([kind, seed_id, select_kind]))
-	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.SELECT_FACES)
-	assert_eq(got, [[SelectionModel.Kind.FACE, fid, SelectionModel.Kind.FACE]])
-	assert_eq(panel._selected_shape_keys.size(), 0)  # cleared after the action
-
-
-func test_shape_row_right_click_offers_only_set_outline_when_no_outline() -> void:
-	var panel := LayersPanel.new()
-	_mount(panel)
-	var doc := AssetDocument.new()
-	var id := doc.layers.order()[0]
-	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED, Color.TRANSPARENT, 0.0)
-	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
-	await _await_frames(1)
-	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
-	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
-	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
-	assert_eq(panel._shape_popup.item_count, 11)  # Duplicate/Delete/ConvertToLines/sep/SelectVertices/SelectEdges/SelectFaces/SelectShape/sep/SetOutline/PasteOutlineStyle
-	assert_eq(panel._shape_popup.get_item_text(9), "Set Outline")
-	assert_eq(panel._shape_popup.get_item_text(10), "Paste Outline Style")  # offered even with no outline yet -- greyed out below since clipboard starts empty
-	assert_true(panel._shape_popup.is_item_disabled(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.PASTE_OUTLINE)))
-
-
-func test_shape_row_set_outline_action_emits_shape_set_outline_requested() -> void:
-	var panel := LayersPanel.new()
-	_mount(panel)
-	var doc := AssetDocument.new()
-	var id := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED, Color.BLACK, 2)
-	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
-	await _await_frames(1)
-	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
-	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
-	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
-	var got: Array = []
-	panel.shape_set_outline_requested.connect(func(kind: int, seed_id: int, at: Vector2) -> void: got.append([kind, seed_id, at]))
-	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.SET_OUTLINE)
-	assert_eq(got.size(), 1)
-	assert_eq(got[0][0], SelectionModel.Kind.FACE)
-	assert_eq(got[0][1], fid)
-
-
-func test_shape_row_remove_outline_action_emits_shape_remove_outline_requested() -> void:
-	var panel := LayersPanel.new()
-	_mount(panel)
-	var doc := AssetDocument.new()
-	var id := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED, Color.BLACK, 2)
-	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
-	await _await_frames(1)
-	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
-	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
-	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
-	var got: Array = []
-	panel.shape_remove_outline_requested.connect(func(kind: int, seed_id: int) -> void: got.append([kind, seed_id]))
-	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.REMOVE_OUTLINE)
-	assert_eq(got, [[SelectionModel.Kind.FACE, fid]])
-
-
-func test_shape_row_edit_outline_action_emits_shape_whole_edit_requested() -> void:
-	var panel := LayersPanel.new()
-	_mount(panel)
-	var doc := AssetDocument.new()
-	var id := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED, Color.BLACK, 2)
-	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
-	await _await_frames(1)
-	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
-	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
-	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
-	var got: Array = []
-	panel.shape_whole_edit_requested.connect(func(kind: int, seed_id: int, at: Vector2) -> void: got.append([kind, seed_id, at]))
-	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.EDIT_OUTLINE)
-	assert_eq(got.size(), 1)
-	assert_eq(got[0][0], SelectionModel.Kind.FACE)
-	assert_eq(got[0][1], fid)
-
-
-func test_shape_row_copy_outline_action_emits_shape_copy_outline_requested() -> void:
-	var panel := LayersPanel.new()
-	_mount(panel)
-	var doc := AssetDocument.new()
-	var id := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED, Color.BLACK, 2)
-	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
-	await _await_frames(1)
-	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
-	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
-	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
-	var got: Array = []
-	panel.shape_copy_outline_requested.connect(func(kind: int, seed_id: int) -> void: got.append([kind, seed_id]))
-	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.COPY_OUTLINE)
-	assert_eq(got, [[SelectionModel.Kind.FACE, fid]])
-
-
-func test_shape_row_paste_outline_action_emits_shape_paste_outline_requested() -> void:
-	var panel := LayersPanel.new()
-	_mount(panel)
-	var doc := AssetDocument.new()
-	var id := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED, Color.BLACK, 2)
-	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
-	await _await_frames(1)
-	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
-	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
-	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
-	var got: Array = []
-	panel.shape_paste_outline_requested.connect(func(kind: int, seed_id: int) -> void: got.append([kind, seed_id]))
-	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.PASTE_OUTLINE)
-	assert_eq(got, [[SelectionModel.Kind.FACE, fid]])
-
-
-func test_set_outline_clipboard_available_enables_paste_outline_item() -> void:
-	var panel := LayersPanel.new()
-	_mount(panel)
-	var doc := AssetDocument.new()
-	var id := doc.layers.order()[0]
-	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED, Color.BLACK, 2)
-	panel.set_outline_clipboard_available(true)
-	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
-	await _await_frames(1)
-	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
-	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
-	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
-	assert_false(panel._shape_popup.is_item_disabled(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.PASTE_OUTLINE)))
-
-
 func test_shape_row_select_shape_action_emits_select_all_sentinel() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
 	var doc := AssetDocument.new()
 	var id := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED, Color.BLACK, 2)
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
 	panel.refresh(doc, id)
 	var row: LayersPanel._Row = panel._list.get_child(0)
 	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
@@ -1380,15 +1145,123 @@ func test_shape_row_select_shape_action_emits_select_all_sentinel() -> void:
 	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
 	var got: Array = []
-	panel.shape_select_kind_requested.connect(func(kind: int, seed_id: int, select_kind: int) -> void: got.append([kind, seed_id, select_kind]))
+	panel.shape_select_kind_requested.connect(func(seed_id: int, select_kind: int) -> void: got.append([seed_id, select_kind]))
 	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.SELECT_SHAPE)
-	assert_eq(got, [[SelectionModel.Kind.FACE, fid, LayersPanel.SELECT_ALL]])
+	assert_eq(got, [[fid, LayersPanel.SELECT_ALL]])
 
 
-func test_shape_row_right_click_two_same_layer_lines_emits_group_requested() -> void:
+func test_shape_row_select_faces_action_emits_shape_select_kind_requested() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
-	var s := _two_lines_expanded(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
+	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
+	var got: Array = []
+	panel.shape_select_kind_requested.connect(func(seed_id: int, select_kind: int) -> void: got.append([seed_id, select_kind]))
+	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.SELECT_FACES)
+	assert_eq(got, [[fid, SelectionModel.Kind.FACE]])
+
+
+func test_shape_row_add_border_action_emits_shape_add_border_requested() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
+	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
+	var got: Array[int] = []
+	panel.shape_add_border_requested.connect(func(seed_id: int) -> void: got.append(seed_id))
+	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.ADD_BORDER)
+	assert_eq(got, [fid])
+
+
+## Once a shape already has a Border, its own row's context menu offers neither Add nor Remove
+## Border (only the Border's own row offers Remove) -- see TopologyOps.has_border/is_border_face,
+## one-border-per-shape (CLAUDE.md / .claude/docs/BORDER_SHAPES.md).
+func test_shape_row_context_menu_omits_border_item_once_shape_already_has_one() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
+	TopologyOps.add_border(doc, fid)
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)  # the parent shape's own row
+	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
+	assert_eq(panel._shape_popup.item_count, 8)  # no border-related item at all
+
+
+func test_border_row_right_click_shows_remove_border_item() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
+	var border_fid := TopologyOps.add_border(doc, fid)
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	var border_row: LayersPanel._ShapeRow = panel._list.get_child(2)
+	assert_true(border_row.is_border)
+	border_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	border_row._gui_input(_right_click(Vector2(border_row._name_x() + 5.0, 13.0)))
+	assert_eq(panel._shape_popup.item_count, 9)
+	assert_eq(panel._shape_popup.get_item_text(8), "Remove Border")
+	var got: Array[int] = []
+	panel.shape_remove_border_requested.connect(func(seed_id: int) -> void: got.append(seed_id))
+	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.REMOVE_BORDER)
+	assert_eq(got, [border_fid])
+
+
+## A shape with a Border shows it as an always-visible, further-indented child row directly beneath
+## the shape's own row (no separate expand/collapse -- at most one per shape).
+func test_shape_with_border_shows_border_child_row_indented() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
+	TopologyOps.add_border(doc, fid)
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	assert_eq(panel._list.get_child_count(), 3)  # layer + shape + border
+	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
+	var border_row: LayersPanel._ShapeRow = panel._list.get_child(2)
+	assert_false(shape_row.is_border)
+	assert_true(border_row.is_border)
+	assert_eq(border_row._name, "Border")
+	assert_gt(border_row._indent, shape_row._indent)
+
+
+func test_shape_row_right_click_two_same_layer_shapes_emits_group_requested() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _two_shapes_expanded(panel)
 	var id: int = s["id"]
 	await _await_frames(1)
 	var row1: LayersPanel._ShapeRow = panel._list.get_child(1)
@@ -1404,268 +1277,15 @@ func test_shape_row_right_click_two_same_layer_lines_emits_group_requested() -> 
 	row2 = panel._list.get_child(2)
 	row2.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
 	row2._gui_input(_right_click(Vector2(row2._name_x() + 5.0, 13.0)))
-	assert_eq(panel._shape_popup.item_count, 2)  # both lines -- Group AND Merge Lines offered
+	assert_eq(panel._shape_popup.item_count, 1)  # both shapes -- just Group
 	assert_eq(panel._shape_popup.get_item_text(0), "Group")
-	assert_eq(panel._shape_popup.get_item_text(1), "Merge Lines")
 	var got: Array = []
-	panel.group_requested.connect(func(lid: int, member_seeds: Array[Dictionary]) -> void: got.append([lid, member_seeds]))
+	panel.group_requested.connect(func(lid: int, member_ids: Array[int]) -> void: got.append([lid, member_ids]))
 	panel._on_shape_popup_action(LayersPanel._MultiMenuId.GROUP)
 	assert_eq(got.size(), 1)
 	assert_eq(got[0][0], id)
 	assert_size(got[0][1], 2)
 	assert_eq(panel._selected_shape_keys.size(), 0)  # cleared after grouping
-
-
-func test_shape_row_right_click_two_same_layer_lines_merge_lines_emits_merge_lines_requested() -> void:
-	var panel := LayersPanel.new()
-	_mount(panel)
-	var s := _two_lines_expanded(panel)
-	var id: int = s["id"]
-	await _await_frames(1)
-	var row1: LayersPanel._ShapeRow = panel._list.get_child(1)
-	row1.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
-	row1._gui_input(_ctrl_click(Vector2(row1._name_x() + 5.0, 13.0)))
-	await _await_frames(1)
-	var row2: LayersPanel._ShapeRow = panel._list.get_child(2)
-	row2.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
-	row2._gui_input(_ctrl_click(Vector2(row2._name_x() + 5.0, 13.0)))
-	await _await_frames(1)
-	row2 = panel._list.get_child(2)
-	row2.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
-	row2._gui_input(_right_click(Vector2(row2._name_x() + 5.0, 13.0)))
-	var got: Array = []
-	panel.merge_lines_requested.connect(func(lid: int, member_seeds: Array[Dictionary]) -> void: got.append([lid, member_seeds]))
-	panel._on_shape_popup_action(LayersPanel._MultiMenuId.MERGE_LINES)
-	assert_eq(got.size(), 1)
-	assert_eq(got[0][0], id)
-	assert_size(got[0][1], 2)
-	assert_eq(panel._selected_shape_keys.size(), 0)  # cleared after merging
-
-
-func test_shape_row_right_click_mixed_kind_shows_group_menu() -> void:
-	var panel := LayersPanel.new()
-	_mount(panel)
-	var doc := AssetDocument.new()
-	var id := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, id, Color.RED, Color.BLACK, 2)
-	TopologyOps.add_open_polyline(doc, [Vector2i(20, 20), Vector2i(22, 20)], id, Color.BLACK, 1)
-	var line_eid: int = TopologyOps.layer_shapes(doc, id)[1]["seed_id"]
-	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
-	await _await_frames(1)
-	var face_row: LayersPanel._ShapeRow = panel._list.get_child(1)
-	face_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
-	face_row._gui_input(_ctrl_click(Vector2(face_row._name_x() + 5.0, 13.0)))
-	await _await_frames(1)
-	var edge_row: LayersPanel._ShapeRow = panel._list.get_child(2)
-	edge_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
-	edge_row._gui_input(_ctrl_click(Vector2(edge_row._name_x() + 5.0, 13.0)))
-	await _await_frames(1)
-	edge_row = panel._list.get_child(2)
-	edge_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
-	edge_row._gui_input(_right_click(Vector2(edge_row._name_x() + 5.0, 13.0)))
-	assert_eq(panel._shape_popup.item_count, 1)  # mixed FACE/EDGE selection -- Group is now offered
-	assert_eq(panel._shape_popup.get_item_text(0), "Group")
-	var got: Array = []
-	panel.group_requested.connect(func(lid: int, member_seeds: Array[Dictionary]) -> void: got.append([lid, member_seeds]))
-	panel._on_shape_popup_action(0)
-	assert_eq(got.size(), 1)
-	assert_eq(got[0][0], id)
-	var member_seeds: Array = got[0][1]
-	assert_size(member_seeds, 2)
-	var kinds: Array = []
-	for m in member_seeds:
-		kinds.append(int(m["kind"]))
-	assert_has(kinds, SelectionModel.Kind.FACE)
-	assert_has(kinds, SelectionModel.Kind.EDGE)
-	var seed_by_kind: Dictionary = {}
-	for m in member_seeds:
-		seed_by_kind[int(m["kind"])] = int(m["seed_id"])
-	assert_eq(seed_by_kind[SelectionModel.Kind.FACE], fid)
-	assert_eq(seed_by_kind[SelectionModel.Kind.EDGE], line_eid)
-
-
-func test_standalone_line_row_falls_back_to_line_name_not_shape() -> void:
-	var panel := LayersPanel.new()
-	_mount(panel)
-	var doc := AssetDocument.new()
-	var id := doc.layers.order()[0]
-	TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(2, 0)], id, Color.BLACK, 1)
-	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
-	await _await_frames(1)
-	var line_row: LayersPanel._ShapeRow = panel._list.get_child(1)
-	assert_eq(line_row._name, "Line 1")
-
-
-func test_shape_row_middle_click_on_line_emits_shape_whole_edit_requested() -> void:
-	var panel := LayersPanel.new()
-	_mount(panel)
-	var doc := AssetDocument.new()
-	var id := doc.layers.order()[0]
-	TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(2, 0)], id, Color.BLACK, 1)
-	var seed_id: int = TopologyOps.layer_shapes(doc, id)[0]["seed_id"]
-	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
-	await _await_frames(1)
-	var got: Array = []
-	panel.shape_whole_edit_requested.connect(func(kind: int, sid: int, at: Vector2) -> void: got.append([kind, sid, at]))
-	var line_row: LayersPanel._ShapeRow = panel._list.get_child(1)
-	line_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
-	line_row._gui_input(_middle_click(Vector2(line_row._name_x() + 5.0, 13.0)))
-	assert_eq(got.size(), 1)
-	assert_eq(got[0][0], SelectionModel.Kind.EDGE)
-	assert_eq(got[0][1], seed_id)
-
-
-func test_shape_row_middle_click_on_face_does_not_emit_shape_whole_edit_requested() -> void:
-	var panel := LayersPanel.new()
-	_mount(panel)
-	var doc := AssetDocument.new()
-	var id := doc.layers.order()[0]
-	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED, Color.BLACK, 2)
-	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
-	await _await_frames(1)
-	var got: Array = []
-	panel.shape_whole_edit_requested.connect(func(kind: int, sid: int, at: Vector2) -> void: got.append([kind, sid, at]))
-	var face_row: LayersPanel._ShapeRow = panel._list.get_child(1)
-	face_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
-	face_row._gui_input(_middle_click(Vector2(face_row._name_x() + 5.0, 13.0)))
-	assert_eq(got, [])
-
-
-func test_layer_row_middle_click_on_lines_only_layer_emits_whole_layer_edit_requested() -> void:
-	var panel := LayersPanel.new()
-	_mount(panel)
-	var doc := AssetDocument.new()
-	var id := doc.layers.order()[0]
-	TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(2, 0)], id, Color.BLACK, 1)
-	TopologyOps.add_open_polyline(doc, [Vector2i(10, 10), Vector2i(12, 10)], id, Color.BLACK, 1)
-	panel.refresh(doc, id)
-	var got: Array = []
-	panel.whole_layer_edit_requested.connect(func(lid: int, at: Vector2) -> void: got.append([lid, at]))
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_middle_click(Vector2(row._name_x() + 5.0, 13.0)))
-	assert_eq(got.size(), 1)
-	assert_eq(got[0][0], id)
-
-
-func test_layer_row_middle_click_on_layer_with_a_face_does_not_emit_whole_layer_edit_requested() -> void:
-	var panel := LayersPanel.new()
-	_mount(panel)
-	var doc := AssetDocument.new()
-	var id := doc.layers.order()[0]
-	TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(2, 0)], id, Color.BLACK, 1)
-	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED, Color.BLACK, 2)
-	panel.refresh(doc, id)
-	var got: Array = []
-	panel.whole_layer_edit_requested.connect(func(lid: int, at: Vector2) -> void: got.append([lid, at]))
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_middle_click(Vector2(row._name_x() + 5.0, 13.0)))
-	assert_eq(got, [])
-
-
-func test_layer_row_middle_click_on_empty_layer_does_not_emit_whole_layer_edit_requested() -> void:
-	var panel := LayersPanel.new()
-	_mount(panel)
-	var doc := AssetDocument.new()
-	var id := doc.layers.order()[0]
-	panel.refresh(doc, id)
-	var got: Array = []
-	panel.whole_layer_edit_requested.connect(func(lid: int, at: Vector2) -> void: got.append([lid, at]))
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_middle_click(Vector2(row._name_x() + 5.0, 13.0)))
-	assert_eq(got, [])
-
-
-## A "Convert to Lines" sub-layer (features/topology_ops.gd's convert_shape_to_lines) is the primary
-## intended use case -- its own row (nested under the top-level layer, needs it expanded first to be
-## visible at all) also gets the same whole-layer middle-click treatment.
-func test_layer_row_middle_click_on_convert_to_lines_sublayer_emits_whole_layer_edit_requested() -> void:
-	var panel := LayersPanel.new()
-	_mount(panel)
-	var doc := AssetDocument.new()
-	var id := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED, Color.BLACK, 2)
-	var sub_id := TopologyOps.convert_shape_to_lines(doc, fid)
-	panel.refresh(doc, id)
-	var top_row: LayersPanel._Row = panel._list.get_child(0)
-	top_row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	top_row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
-	await _await_frames(1)
-	var got: Array = []
-	panel.whole_layer_edit_requested.connect(func(lid: int, at: Vector2) -> void: got.append([lid, at]))
-	var sub_row: LayersPanel._Row = panel._list.get_child(1)
-	sub_row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	sub_row._gui_input(_middle_click(Vector2(sub_row._name_x() + 5.0, 13.0)))
-	assert_eq(got.size(), 1)
-	assert_eq(got[0][0], sub_id)
-
-
-func test_layer_row_shows_outline_swatch_when_lines_share_style() -> void:
-	var panel := LayersPanel.new()
-	_mount(panel)
-	var doc := AssetDocument.new()
-	var id := doc.layers.order()[0]
-	TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(2, 0)], id, Color.RED, 2.0)
-	TopologyOps.add_open_polyline(doc, [Vector2i(10, 10), Vector2i(12, 10)], id, Color.RED, 2.0)
-	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	assert_true(row._has_outline)
-	assert_eq(row._outline_color, Color.RED)
-	assert_eq(row._outline_width, 2.0)
-
-
-func test_layer_row_no_outline_swatch_when_lines_differ() -> void:
-	var panel := LayersPanel.new()
-	_mount(panel)
-	var doc := AssetDocument.new()
-	var id := doc.layers.order()[0]
-	TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(2, 0)], id, Color.RED, 2.0)
-	TopologyOps.add_open_polyline(doc, [Vector2i(10, 10), Vector2i(12, 10)], id, Color.BLUE, 2.0)
-	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	assert_false(row._has_outline)
-
-
-func test_layer_row_no_outline_swatch_for_layer_with_a_face() -> void:
-	var panel := LayersPanel.new()
-	_mount(panel)
-	var doc := AssetDocument.new()
-	var id := doc.layers.order()[0]
-	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED, Color.BLACK, 2)
-	panel.refresh(doc, id)
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	assert_false(row._has_outline)
-
-
-func test_layer_row_outline_swatch_click_emits_whole_layer_edit_requested() -> void:
-	var panel := LayersPanel.new()
-	_mount(panel)
-	var doc := AssetDocument.new()
-	var id := doc.layers.order()[0]
-	TopologyOps.add_open_polyline(doc, [Vector2i(0, 0), Vector2i(2, 0)], id, Color.RED, 2.0)
-	TopologyOps.add_open_polyline(doc, [Vector2i(10, 10), Vector2i(12, 10)], id, Color.RED, 2.0)
-	panel.refresh(doc, id)
-	var got: Array = []
-	panel.whole_layer_edit_requested.connect(func(lid: int, at: Vector2) -> void: got.append([lid, at]))
-	var row: LayersPanel._Row = panel._list.get_child(0)
-	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(row._outline_x() + 5.0, 13.0)))
-	assert_eq(got.size(), 1)
-	assert_eq(got[0][0], id)
 
 
 ## --- Cross-session persistence (set_asset_key/rekey_asset/_persist_state) ---------------------
@@ -1685,7 +1305,7 @@ func test_chevron_expand_persists_across_panel_instances() -> void:
 	_mount(panel)
 	var doc := AssetDocument.new()
 	var id := doc.layers.order()[0]
-	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED, Color.BLACK, 2)
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
 	panel.set_asset_key("assets/thing")
 	panel.refresh(doc, id)
 	var row: LayersPanel._Row = panel._list.get_child(0)
@@ -1706,7 +1326,7 @@ func test_shape_selection_persists_and_reemits_on_load() -> void:
 	_mount(panel)
 	var doc := AssetDocument.new()
 	var id := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED, Color.BLACK, 2)
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
 	panel.set_asset_key("assets/thing")
 	panel.refresh(doc, id)
 	var row: LayersPanel._Row = panel._list.get_child(0)
@@ -1725,7 +1345,6 @@ func test_shape_selection_persists_and_reemits_on_load() -> void:
 	panel2.set_asset_key("assets/thing")  # loading state re-emits the restored selection immediately
 	assert_eq(got.size(), 1)
 	assert_eq(got[0].size(), 1)
-	assert_eq(int(got[0][0]["kind"]), SelectionModel.Kind.FACE)
 	assert_eq(int(got[0][0]["seed_id"]), fid)
 	panel2.refresh(doc, id)
 	var restored_row: LayersPanel._ShapeRow = panel2._list.get_child(1)
@@ -1737,7 +1356,7 @@ func test_rekey_asset_moves_state_without_reloading() -> void:
 	_mount(panel)
 	var doc := AssetDocument.new()
 	var id := doc.layers.order()[0]
-	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED, Color.BLACK, 2)
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
 	panel.set_asset_key("old/key")
 	panel.refresh(doc, id)
 	var row: LayersPanel._Row = panel._list.get_child(0)

@@ -25,6 +25,13 @@ static func edge_is_off_grid(doc: AssetDocument, eid: int) -> bool:
 	return vertex_is_off_grid(doc, e.a) or vertex_is_off_grid(doc, e.b)
 
 
+## Rounds a grid-space point to the nearest 0.1 cell — the one fractional resolution any tool in
+## this codebase is allowed to place a vertex at (decimal sub-grid, curve/gradient handles, and now
+## Add-Line's ribbon offsets / Border's outward offset). Never finer than one decimal digit.
+static func snap_decimal(p: Vector2) -> Vector2:
+	return Vector2(roundf(p.x * 10.0) / 10.0, roundf(p.y * 10.0) / 10.0)
+
+
 ## Returns the vertex id at `cell`, creating one if none exists (so points are shared/reused). Every
 ## caller passes a whole-integer cell except `mirror_shape`'s own `mirror_of_vertex`, which can pass a
 ## fractional position when mirroring a Free-mode duplicate -- `cell: Vector2` (not `Vector2i`) so
@@ -38,17 +45,13 @@ static func vertex_at_or_create(doc: AssetDocument, cell: Vector2) -> int:
 
 ## Connects two vertices with an edge on `layer`. Rejects a self-edge (a == b → -1) and reuses an
 ## existing a–b edge instead of duplicating it. Returns the edge id.
-static func connect_vertices(doc: AssetDocument, a: int, b: int, layer: int, stroke: Color, width: float,
-		roughness: float = 0.0, bowing: float = 0.0, sketch_passes: int = 1,
-		dash_length: float = 0.0, dash_gap: float = 0.0, cap: int = StrokeRibbon.Cap.ROUND,
-		join: int = StrokeRibbon.Join.ROUND, line_count: int = 1, line_gap: float = 0.0) -> int:
+static func connect_vertices(doc: AssetDocument, a: int, b: int, layer: int) -> int:
 	if a == b:
 		return -1
 	var existing := doc.edges.find_between(a, b)
 	if existing != -1:
 		return existing
-	return doc.edges.add(a, b, layer, stroke, width, roughness, bowing, sketch_passes,
-		dash_length, dash_gap, cap, join, line_count, line_gap)
+	return doc.edges.add(a, b, layer)
 
 
 ## Creates a face from an ordered loop of vertex ids (>= 3) on `layer`. Returns the face id, or -1
@@ -213,19 +216,18 @@ static func opposite_directional_name(name: String) -> String:
 	return name.substr(0, start) + opposite + name.substr(end)
 
 
-## Maps `seed_id` (a `TopologyOps.shape_component`-shaped `comp`'s own FACE/EDGE seed) to its
-## duplicate inside `new_ids` -- the `{"vertices","edges","faces"}` Dictionary
-## `ClipboardOps.paste_selection` returns. Relies on `comp`/`new_ids` sharing the same index order
-## (paste_selection rebuilds each array in exactly the order `ClipboardOps._build_blob` read it from
-## `comp`), so `seed_id`'s position in `comp`'s list is `new_ids`' list's position for its copy.
-## Returns -1 if `seed_id` isn't found.
-static func mapped_new_seed(kind: int, seed_id: int, comp: Dictionary, new_ids: Dictionary) -> int:
-	var key := "faces" if kind == SelectionModel.Kind.FACE else "edges"
-	var src_ids: Array = comp.get(key, [])
+## Maps `seed_id` (a `TopologyOps.shape_component`-shaped `comp`'s own face seed) to its duplicate
+## inside `new_ids` -- the `{"vertices","edges","faces"}` Dictionary `ClipboardOps.paste_selection`
+## returns. Relies on `comp`/`new_ids` sharing the same index order (paste_selection rebuilds each
+## array in exactly the order `ClipboardOps._build_blob` read it from `comp`), so `seed_id`'s
+## position in `comp`'s list is `new_ids`' list's position for its copy. Returns -1 if `seed_id`
+## isn't found.
+static func mapped_new_seed(seed_id: int, comp: Dictionary, new_ids: Dictionary) -> int:
+	var src_ids: Array = comp.get("faces", [])
 	var idx := src_ids.find(seed_id)
 	if idx == -1:
 		return -1
-	var dst_ids: Array = new_ids.get(key, [])
+	var dst_ids: Array = new_ids.get("faces", [])
 	if idx >= dst_ids.size():
 		return -1
 	return int(dst_ids[idx])
@@ -260,8 +262,7 @@ static func duplicate_layer(doc: AssetDocument, layer_id: int) -> int:
 		var e := doc.edges.get_edge(eid)
 		var na := _dup_vertex(doc, vmap, e.a)
 		var nb := _dup_vertex(doc, vmap, e.b)
-		var neid := doc.edges.add(na, nb, new_id, e.stroke, e.width, e.roughness, e.bowing,
-			e.sketch_passes, e.dash_length, e.dash_gap, e.cap, e.join, e.line_count, e.line_gap)
+		var neid := doc.edges.add(na, nb, new_id)
 		var ne := doc.edges.get_edge(neid)
 		ne.curve = e.curve
 		ne.cp1 = e.cp1
@@ -269,9 +270,8 @@ static func duplicate_layer(doc: AssetDocument, layer_id: int) -> int:
 		ne.extra_cp1 = e.extra_cp1.duplicate()
 		ne.extra_cp2 = e.extra_cp2.duplicate()
 		ne.name = e.name
-		if e.gradient != null:
-			ne.gradient = e.gradient.clone()
 		new_edge_ids.append(neid)
+	var fmap: Dictionary[int, int] = {}
 	for fid in doc.faces.ids_in_layer(layer_id):
 		var f := doc.faces.get_face(fid)
 		var new_loop := PackedInt32Array()
@@ -281,7 +281,14 @@ static func duplicate_layer(doc: AssetDocument, layer_id: int) -> int:
 		if f.gradient != null:
 			doc.faces.set_gradient(nfid, f.gradient.clone())
 		doc.faces.get_face(nfid).name = f.name
+		fmap[fid] = nfid
 		new_face_ids.append(nfid)
+	# A border's `border_of` must repoint at its own parent's copy, not the original -- otherwise
+	# `resync_borders` would keep re-deriving the NEW border from the OLD (wrong-layer) parent.
+	for fid in fmap:
+		var f := doc.faces.get_face(int(fid))
+		if f.border_of != -1 and fmap.has(f.border_of):
+			doc.faces.get_face(int(fmap[fid])).border_of = int(fmap[f.border_of])
 	if swapped_name != "":
 		flip_shape(doc, {"vertices": vmap.values(), "edges": new_edge_ids, "faces": new_face_ids}, FlipDir.HORIZONTAL)
 	return new_id
@@ -493,7 +500,7 @@ static func _snap_positions(positions: Dictionary, free_placement: bool) -> Dict
 
 ## Commits `target`'s scaled/inset duplicate into the document: one new vertex per target vertex (at
 ## its scaled position — rounded to VertexStore's integer grid for Snap, left fully fractional for
-## Free, see `_snap_positions`), one new edge per target edge (every field cloned — same as
+## Free, see `_snap_positions`), one new edge per target edge (curve fields cloned — same as
 ## `duplicate_layer` — with `cp1`/`cp2` scaled by the uniform factor even in INSET mode, since a
 ## curve offset has no well-defined "inward" of its own), one new face per target face (`fill` +
 ## `gradient.clone()`, its axis points transformed by the same center/factor so the copy's gradient
@@ -520,14 +527,11 @@ static func commit_duplicate_scaled(doc: AssetDocument, target: Dictionary, cent
 		var e := doc.edges.get_edge(int(e_id))
 		if e == null:
 			continue
-		var neid := doc.edges.add(vmap[e.a], vmap[e.b], e.layer, e.stroke, e.width, e.roughness, e.bowing,
-			e.sketch_passes, e.dash_length, e.dash_gap, e.cap, e.join, e.line_count, e.line_gap)
+		var neid := doc.edges.add(vmap[e.a], vmap[e.b], e.layer)
 		var ne := doc.edges.get_edge(neid)
 		ne.curve = e.curve
 		ne.cp1 = e.cp1 * factor
 		ne.cp2 = e.cp2 * factor
-		if e.gradient != null:
-			ne.gradient = e.gradient.clone()  # no scaling needed -- axis is derived fresh from the new edge's own geometry
 		new_edges.append(neid)
 	var new_faces: Array[int] = []
 	var faces: Array = target.get("faces", [])
@@ -647,12 +651,8 @@ static func default_shape_corners(tile_period: int, center: Vector2i, half: int)
 ## Drops a ready-made square shape centered on `center` (a face + its 4 boundary edges, all sharing
 ## the 4 corner vertices) — clamped into the doc's `tile_period` if it has one, else unclamped. The
 ## primary creation gesture. Returns the face id.
-static func add_default_shape(doc: AssetDocument, center: Vector2i, half: int, layer: int, fill: Color, stroke: Color, width: float,
-		roughness: float = 0.0, bowing: float = 0.0, sketch_passes: int = 1,
-		dash_length: float = 0.0, dash_gap: float = 0.0, cap: int = StrokeRibbon.Cap.ROUND,
-		join: int = StrokeRibbon.Join.ROUND, line_count: int = 1, line_gap: float = 0.0) -> int:
-	return add_polygon_shape(doc, default_shape_corners(doc.tile_period, center, half), layer, fill, stroke, width,
-		roughness, bowing, sketch_passes, dash_length, dash_gap, cap, join, line_count, line_gap)
+static func add_default_shape(doc: AssetDocument, center: Vector2i, half: int, layer: int, fill: Color) -> int:
+	return add_polygon_shape(doc, default_shape_corners(doc.tile_period, center, half), layer, fill)
 
 
 ## Drops a closed polygon shape from an explicit corner loop (a face + one boundary edge per side,
@@ -663,17 +663,13 @@ static func add_default_shape(doc: AssetDocument, center: Vector2i, half: int, l
 ## applied to that edge right after creation, promoting it off STRAIGHT — e.g. Circle's 4 CUBIC
 ## arcs. Empty (the default) keeps every edge STRAIGHT, unchanged from before this param existed.
 ## Returns the face id.
-static func add_polygon_shape(doc: AssetDocument, corners: Array[Vector2i], layer: int, fill: Color, stroke: Color, width: float,
-		roughness: float = 0.0, bowing: float = 0.0, sketch_passes: int = 1,
-		dash_length: float = 0.0, dash_gap: float = 0.0, cap: int = StrokeRibbon.Cap.ROUND,
-		join: int = StrokeRibbon.Join.ROUND, line_count: int = 1, line_gap: float = 0.0,
+static func add_polygon_shape(doc: AssetDocument, corners: Array[Vector2i], layer: int, fill: Color,
 		edge_curves: Array[Dictionary] = []) -> int:
 	var ids := PackedInt32Array()
 	for c in corners:
 		ids.append(doc.vertices.add(c))
 	for i in ids.size():
-		var eid := doc.edges.add(ids[i], ids[(i + 1) % ids.size()], layer, stroke, width, roughness, bowing, sketch_passes,
-			dash_length, dash_gap, cap, join, line_count, line_gap)
+		var eid := doc.edges.add(ids[i], ids[(i + 1) % ids.size()], layer)
 		if i < edge_curves.size() and not edge_curves[i].is_empty():
 			var ec: Dictionary = edge_curves[i]
 			var e := doc.edges.get_edge(eid)
@@ -688,10 +684,7 @@ static func add_polygon_shape(doc: AssetDocument, corners: Array[Vector2i], laye
 ## a true, independent copy (dragging one never moves the other) — connected in angle-around-
 ## centroid order so the loop is always a clean, non-self-intersecting polygon regardless of the
 ## ids' input order. Returns the new face id, or -1 if fewer than 3 ids are given.
-static func make_shape_from_vertices(doc: AssetDocument, vertex_ids: Array[int], layer: int, fill: Color, stroke: Color, width: float,
-		roughness: float = 0.0, bowing: float = 0.0, sketch_passes: int = 1,
-		dash_length: float = 0.0, dash_gap: float = 0.0, cap: int = StrokeRibbon.Cap.ROUND,
-		join: int = StrokeRibbon.Join.ROUND, line_count: int = 1, line_gap: float = 0.0) -> int:
+static func make_shape_from_vertices(doc: AssetDocument, vertex_ids: Array[int], layer: int, fill: Color) -> int:
 	if vertex_ids.size() < 3:
 		return -1
 	var positions: Array[Vector2] = []
@@ -707,293 +700,159 @@ static func make_shape_from_vertices(doc: AssetDocument, vertex_ids: Array[int],
 	for p in positions:
 		ids.append(doc.vertices.add(p))
 	for i in ids.size():
-		doc.edges.add(ids[i], ids[(i + 1) % ids.size()], layer, stroke, width, roughness, bowing, sketch_passes,
-			dash_length, dash_gap, cap, join, line_count, line_gap)
+		doc.edges.add(ids[i], ids[(i + 1) % ids.size()], layer)
 	return doc.faces.add(ids, layer, fill)
 
 
-## Builds an open polyline through `cells`, in order — no face. Reuses/shares vertices at existing
-## points via vertex_at_or_create (same as add_polygon_shape's corners), and dedups/rejects
-## self-edges via connect_vertices (so a repeated/coincident cell is a no-op, not a crash). Returns
-## the vertex id chain.
-static func add_open_polyline(doc: AssetDocument, cells: Array[Vector2i], layer: int, stroke: Color, width: float,
-		roughness: float = 0.0, bowing: float = 0.0, sketch_passes: int = 1,
-		dash_length: float = 0.0, dash_gap: float = 0.0, cap: int = StrokeRibbon.Cap.ROUND,
-		join: int = StrokeRibbon.Join.ROUND, line_count: int = 1, line_gap: float = 0.0) -> PackedInt32Array:
-	var ids := PackedInt32Array()
-	for c in cells:
-		ids.append(vertex_at_or_create(doc, c))
-	for i in ids.size() - 1:
-		connect_vertices(doc, ids[i], ids[i + 1], layer, stroke, width, roughness, bowing, sketch_passes,
-			dash_length, dash_gap, cap, join, line_count, line_gap)
-	return ids
-
-
-## Inserts a new vertex at `pos` onto edge `edge_id`: splits the edge (a,b) into (a,V) and (V,b),
-## and inserts V between a and b in every face loop where they're adjacent (so the shape stays
-## consistent). If the edge is curved, it's subdivided at the curve parameter nearest `pos` so
-## both halves keep its bow (an approximation — `pos` itself stays the exact split point; only the
-## two halves' control offsets come from the subdivision). `pos` is normally a whole-cell integer
-## point, except in decimal-grid mode (see CanvasView/EditTool "Decimal (0.1) sub-grid"), where it
-## can land on a 0.1-aligned fractional point instead. Returns the new vertex id, or -1 if the edge
-## is gone. Headline op for click-edge-to-add.
-static func insert_vertex_on_edge(doc: AssetDocument, edge_id: int, pos: Vector2) -> int:
-	var e := doc.edges.get_edge(edge_id)
-	if e == null:
+## Builds a closed ribbon-shaped FACE through `cells`, in order (>= 2 points) -- the Add-Line tool's
+## commit op. Each clicked point gets two vertices offset ±1 grid unit perpendicular to the local
+## path direction: an endpoint uses its one adjacent segment's normal, an interior point uses the
+## normalized average of its two adjacent segments' normals (a standard miter). Offsets are rounded
+## to the nearest 0.1 grid cell (see `snap_decimal`) since a perpendicular to a non-axis-aligned
+## segment is generally irrational at unit length -- vertices otherwise stay on the integer grid.
+## The two offset rows are stitched into one simple `2N`-vertex polygon (side A forward, side B
+## reversed) -- same "not a general straight-skeleton" caveat `_inset_loop` already carries; a sharp
+## enough zig-zag can self-intersect. No curves, no extension past the clicked points. Returns the
+## new face id, or -1 if fewer than 2 points are given.
+static func add_line_shape(doc: AssetDocument, cells: Array[Vector2], layer: int, fill: Color) -> int:
+	var loop_pts := ribbon_loop_points(cells)
+	if loop_pts.size() < 4:
 		return -1
-	var a := e.a
-	var b := e.b
-	# `pos` coinciding with an endpoint (e.g. a near-miss click that still rounds to that vertex's
-	# own grid cell) must not spawn a coincident duplicate vertex — just hand back the existing one.
-	if doc.vertices.get_pos(a) == pos:
-		return a
-	if doc.vertices.get_pos(b) == pos:
-		return b
-	var layer := e.layer
-	var stroke := e.stroke
-	var width := e.width
-	var roughness := e.roughness
-	var bowing := e.bowing
-	var sketch_passes := e.sketch_passes
-	var dash_length := e.dash_length
-	var dash_gap := e.dash_gap
-	var cap := e.cap
-	var join := e.join
-	var line_count := e.line_count
-	var line_gap := e.line_gap
-	var gradient := e.gradient
-	var was_curved := e.is_curved()
-	var halves: Dictionary = {}
-	if was_curved:
-		var pa := Vector2(doc.vertices.get_pos(a))
-		var pb := Vector2(doc.vertices.get_pos(b))
-		halves = e.subdivide(pa, pb, e.nearest_t(pa, pb, pos))
-	var v := doc.vertices.add(pos)
-	doc.edges.remove(edge_id)
-	var e1 := doc.edges.add(a, v, layer, stroke, width, roughness, bowing, sketch_passes,
-		dash_length, dash_gap, cap, join, line_count, line_gap)
-	var e2 := doc.edges.add(v, b, layer, stroke, width, roughness, bowing, sketch_passes,
-		dash_length, dash_gap, cap, join, line_count, line_gap)
-	if was_curved:
-		_apply_curve(doc.edges.get_edge(e1), halves["curve_a"])
-		_apply_curve(doc.edges.get_edge(e2), halves["curve_b"])
-	if gradient != null:
-		doc.edges.get_edge(e1).gradient = gradient.clone()
-		doc.edges.get_edge(e2).gradient = gradient.clone()
-	for fid in doc.faces.ids():
-		_insert_into_loop(doc.faces.get_face(fid), a, b, v)
-	return v
+	var loop := PackedInt32Array()
+	for p in loop_pts:
+		loop.append(vertex_at_or_create(doc, p))
+	for i in loop.size():
+		connect_vertices(doc, loop[i], loop[(i + 1) % loop.size()], layer)
+	return doc.faces.add(loop, layer, fill)
 
 
-## Copies a `subdivide()` half (`{"curve", "cp1", "cp2"}`) onto `e`.
-static func _apply_curve(e: EdgeData, half: Dictionary) -> void:
-	e.curve = int(half["curve"])
-	e.cp1 = half["cp1"]
-	e.cp2 = half["cp2"]
+## Pure geometry behind `add_line_shape` -- the closed `2N`-point ribbon polygon loop (already
+## snapped to the 0.1 grid) for path `cells`, with no doc mutation. Shared by the real commit above
+## and `LineTool`'s live ghost preview, so the preview always matches exactly what gets committed
+## (same idiom `AddShapeTool`'s sampled shape-preview points already uses). Empty if fewer than 2
+## points are given.
+static func ribbon_loop_points(cells: Array[Vector2]) -> PackedVector2Array:
+	var n := cells.size()
+	if n < 2:
+		return PackedVector2Array()
+	var side_a := PackedVector2Array()
+	var side_b := PackedVector2Array()
+	for i in n:
+		var normal := _line_point_normal(cells, i)
+		side_a.append(snap_decimal(cells[i] + normal))
+		side_b.append(snap_decimal(cells[i] - normal))
+	var loop := PackedVector2Array()
+	for i in n:
+		loop.append(side_a[i])
+	for i in range(n - 1, -1, -1):
+		loop.append(side_b[i])
+	return loop
 
 
-## Removes a vertex while keeping the shape closed: if V has exactly 2 incident edges (a,V),(V,b),
-## merge them into (a,b) and drop V from each face loop (deleting a face that would fall below 3
-## vertices). Any other configuration falls back to the cascading delete_vertex.
-static func dissolve_vertex(doc: AssetDocument, vid: int) -> void:
-	var inc := doc.edges.using_vertex(vid)
-	if inc.size() != 2:
-		delete_vertex(doc, vid)
-		return
-	var e0 := doc.edges.get_edge(inc[0])
-	var e1 := doc.edges.get_edge(inc[1])
-	var a := e0.b if e0.a == vid else e0.a
-	var b := e1.b if e1.a == vid else e1.a
-	var layer := e0.layer
-	var stroke := e0.stroke
-	var width := e0.width
-	var roughness := e0.roughness
-	var bowing := e0.bowing
-	var sketch_passes := e0.sketch_passes
-	var dash_length := e0.dash_length
-	var dash_gap := e0.dash_gap
-	var cap := e0.cap
-	var join := e0.join
-	var line_count := e0.line_count
-	var line_gap := e0.line_gap
-	var gradient := e0.gradient
-	doc.edges.remove(inc[0])
-	doc.edges.remove(inc[1])
-	if a != b and doc.edges.find_between(a, b) == -1:
-		var neid := doc.edges.add(a, b, layer, stroke, width, roughness, bowing, sketch_passes,
-			dash_length, dash_gap, cap, join, line_count, line_gap)
-		if gradient != null:
-			doc.edges.get_edge(neid).gradient = gradient.clone()
-	for fid in doc.faces.ids():
-		var f := doc.faces.get_face(fid)
-		if not f.loop.has(vid):
-			continue
-		var new_loop := PackedInt32Array()
-		for x in f.loop:
-			if int(x) != vid:
-				new_loop.append(int(x))
-		if new_loop.size() < 3:
-			doc.faces.remove(fid)
-		else:
-			f.loop = new_loop
-	doc.vertices.remove(vid)
+## The unit-length perpendicular ("normal") to the path `cells` at point index `i` -- used by
+## `add_line_shape` to place each point's pair of width vertices. An endpoint's normal comes from
+## its one adjacent segment; an interior point averages both adjacent segments' unit directions
+## first (a miter), falling back to a single segment's direction if they cancel out exactly (a
+## sharp U-turn back on itself).
+static func _line_point_normal(cells: Array[Vector2], i: int) -> Vector2:
+	var dirs: Array[Vector2] = []
+	if i > 0:
+		var d0 := cells[i] - cells[i - 1]
+		if d0.length_squared() > 0.0:
+			dirs.append(d0.normalized())
+	if i < cells.size() - 1:
+		var d1 := cells[i + 1] - cells[i]
+		if d1.length_squared() > 0.0:
+			dirs.append(d1.normalized())
+	if dirs.is_empty():
+		return Vector2(1.0, 0.0)
+	var tangent := Vector2.ZERO
+	for d in dirs:
+		tangent += d
+	if tangent.length_squared() < 0.0000001:
+		tangent = dirs[0]
+	tangent = tangent.normalized()
+	return Vector2(-tangent.y, tangent.x)
 
 
-## Merges 2+ vertices into one, at their averaged position — Figma-style "merge vertices". Every
-## edge/face referencing a merged vertex is repointed to the survivor (`ids[0]`); an edge that
-## collapses to a self-loop (both endpoints merged into the same survivor) is dropped, and a
-## duplicate edge the merge creates between two already-connected vertices is deduped down to one
-## (keeping whichever is found first). Face loops are rewritten in place, collapsing any resulting
-## consecutive duplicate vertex (two merged corners that were adjacent in the same face) and
-## dropping a face that falls below 3 distinct vertices — the same shape-preserving rules
-## `dissolve_vertex` above already uses. Curve offsets need no adjustment: `cp1`/`cp2` are relative
-## to their edge's own endpoints, so they stay visually consistent across the survivor's moved
-## position exactly like an ordinary vertex drag. Returns the survivor's id, or -1 if fewer than 2
-## distinct ids were passed.
-static func merge_vertices(doc: AssetDocument, ids: Array[int]) -> int:
-	var unique: Array[int] = []
-	for id in ids:
-		if not unique.has(id):
-			unique.append(id)
-	if unique.size() < 2:
+## Adds a Border for `face_id` -- a second face offset 1 grid unit outward from its parent's own
+## boundary, painted immediately behind it, live-linked (see `resync_borders`). One border per
+## shape max: a no-op (-1) if `face_id` already has one (`has_border`) or doesn't exist / has too
+## short a loop. See .claude/docs/BORDER_SHAPES.md.
+static func add_border(doc: AssetDocument, face_id: int) -> int:
+	if has_border(doc, face_id) or is_border_face(doc, face_id):
 		return -1
-	var sum := Vector2.ZERO
-	for id in unique:
-		sum += doc.vertices.get_pos(id)
-	var avg: Vector2 = sum / float(unique.size())
-	var survivor: int = unique[0]
-	var doomed: Dictionary[int, bool] = {}
-	for i in range(1, unique.size()):
-		doomed[unique[i]] = true
-
-	var dead_edges: Array[int] = []
-	for eid in doc.edges.ids():
-		var e := doc.edges.get_edge(eid)
-		if doomed.has(e.a):
-			e.a = survivor
-		if doomed.has(e.b):
-			e.b = survivor
-		if e.a == e.b:
-			dead_edges.append(eid)
-	for eid in dead_edges:
-		doc.edges.remove(eid)
-	var seen_pairs: Dictionary[String, bool] = {}
-	var dup_edges: Array[int] = []
-	for eid in doc.edges.ids():
-		var e := doc.edges.get_edge(eid)
-		var key := "%d_%d" % [mini(e.a, e.b), maxi(e.a, e.b)]
-		if seen_pairs.has(key):
-			dup_edges.append(eid)
-		else:
-			seen_pairs[key] = true
-	for eid in dup_edges:
-		doc.edges.remove(eid)
-
-	var dead_faces: Array[int] = []
-	for fid in doc.faces.ids():
-		var f := doc.faces.get_face(fid)
-		var touched := false
-		for v in f.loop:
-			if doomed.has(int(v)):
-				touched = true
-				break
-		if not touched:
-			continue
-		var new_loop := PackedInt32Array()
-		for v in f.loop:
-			var vv: int = survivor if doomed.has(int(v)) else int(v)
-			if new_loop.size() > 0 and new_loop[new_loop.size() - 1] == vv:
-				continue
-			new_loop.append(vv)
-		if new_loop.size() > 1 and new_loop[0] == new_loop[new_loop.size() - 1]:
-			new_loop.remove_at(new_loop.size() - 1)
-		if new_loop.size() < 3:
-			dead_faces.append(fid)
-		else:
-			f.loop = new_loop
-	for fid in dead_faces:
-		doc.faces.remove(fid)
-
-	for id in doomed:
-		doc.vertices.remove(id)
-	doc.vertices.set_pos(survivor, avg)
-	return survivor
-
-
-## Layers-panel "Merge Lines" (multi-select ≥2 EDGE-kind rows -> right-click): welds ≥2 standalone
-## lines into a single connected line, one seed edge id per selected row. Each seed's own chain
-## (standalone_chain_containing) must be a simple open polyline -- exactly two chain-local degree-1
-## vertices (its free ends); a closed loop or a branching chain has zero/more than two and is left
-## untouched, nothing unambiguous to weld. Repeatedly finds the closest pair of free ends belonging
-## to two still-separate chains and welds them via merge_vertices (averages position, same "Figma-
-## style" merge the Vertex-mode Merge Vertices button already does) until one chain remains --
-## nearest-neighbor stitching, not a fixed pairing, so 3+ lines chain together by proximity rather
-## than only ever joining the first two. Returns an edge id from the final merged chain (an arbitrary
-## survivor, just proof one exists), or -1 if fewer than 2 distinct simple-polyline chains were found.
-static func merge_lines(doc: AssetDocument, seed_edge_ids: Array[int]) -> int:
-	var chains: Array[Dictionary] = []  # {"edges": Dictionary[int,bool], "ends": Array[int]}
-	var seen_edges: Dictionary[int, bool] = {}
-	for seed in seed_edge_ids:
-		if seen_edges.has(seed):
-			continue
-		var chain_edges := standalone_chain_containing(doc, seed)
-		if chain_edges.is_empty():
-			continue
-		var degree: Dictionary[int, int] = {}
-		var edge_set: Dictionary[int, bool] = {}
-		for eid in chain_edges:
-			seen_edges[eid] = true
-			edge_set[eid] = true
-			var e := doc.edges.get_edge(eid)
-			degree[e.a] = degree.get(e.a, 0) + 1
-			degree[e.b] = degree.get(e.b, 0) + 1
-		var ends: Array[int] = []
-		for v in degree:
-			if degree[v] == 1:
-				ends.append(int(v))
-		if ends.size() != 2:
-			continue
-		chains.append({"edges": edge_set, "ends": ends})
-	if chains.size() < 2:
+	var f := doc.faces.get_face(face_id)
+	if f == null or f.loop.size() < 3:
 		return -1
+	var pts := PackedVector2Array()
+	for v in f.loop:
+		pts.append(doc.vertices.get_pos(int(v)))
+	var offset_pts := _inset_loop(pts, -1.0)
+	var loop := PackedInt32Array()
+	for p in offset_pts:
+		loop.append(vertex_at_or_create(doc, snap_decimal(p)))
+	for i in loop.size():
+		connect_vertices(doc, loop[i], loop[(i + 1) % loop.size()], f.layer)
+	var border_id := doc.faces.add(loop, f.layer, f.fill)
+	var bf := doc.faces.get_face(border_id)
+	bf.border_of = face_id
+	bf.name = "Border"
+	doc.faces.send_backward(border_id)  # freshly added = frontmost; one step back lands it directly behind its parent
+	return border_id
 
-	while chains.size() > 1:
-		var best_i := -1
-		var best_j := -1
-		var best_ei := -1
-		var best_ej := -1
-		var best_dist := INF
-		for i in range(chains.size()):
-			var ends_i: Array[int] = chains[i]["ends"]
-			for j in range(i + 1, chains.size()):
-				var ends_j: Array[int] = chains[j]["ends"]
-				for ei in ends_i:
-					for ej in ends_j:
-						var d: float = doc.vertices.get_pos(ei).distance_to(doc.vertices.get_pos(ej))
-						if d < best_dist:
-							best_dist = d
-							best_i = i
-							best_j = j
-							best_ei = ei
-							best_ej = ej
-		var ends_a: Array[int] = chains[best_i]["ends"]
-		var ends_b: Array[int] = chains[best_j]["ends"]
-		var other_a: int = ends_a[0] if ends_a[1] == best_ei else ends_a[1]
-		var other_b: int = ends_b[0] if ends_b[1] == best_ej else ends_b[1]
-		merge_vertices(doc, [best_ei, best_ej])
-		var merged_edges: Dictionary[int, bool] = {}
-		for eid in (chains[best_i]["edges"] as Dictionary):
-			merged_edges[eid] = true
-		for eid in (chains[best_j]["edges"] as Dictionary):
-			merged_edges[eid] = true
-		chains.remove_at(best_j)
-		chains.remove_at(best_i)
-		var merged_ends: Array[int] = [other_a, other_b]
-		chains.append({"edges": merged_edges, "ends": merged_ends})
 
-	for eid in (chains[0]["edges"] as Dictionary):
-		return int(eid)
+static func has_border(doc: AssetDocument, face_id: int) -> bool:
+	return find_border(doc, face_id) != -1
+
+
+## The border face whose `border_of` points at `face_id`, or -1 if it has none.
+static func find_border(doc: AssetDocument, face_id: int) -> int:
+	for fid in doc.faces.ids():
+		if doc.faces.get_face(fid).border_of == face_id:
+			return fid
 	return -1
+
+
+static func is_border_face(doc: AssetDocument, face_id: int) -> bool:
+	var f := doc.faces.get_face(face_id)
+	return f != null and f.border_of != -1
+
+
+## Recomputes every Border face's vertex positions from its current parent's boundary -- a full
+## live re-derive pass, not an incremental per-vertex hook (no single choke point exists for
+## vertex-position mutation: EditTool drag, nudge, mirror/flip, grid scale, and alignment snap all
+## write straight to VertexStore, see .claude/docs/BORDER_SHAPES.md). Cheap polygon math per
+## border; safe to call on every live-change tick. Silently skips a border whose parent is gone
+## (deletion should have removed it too, see `delete_shape`'s cascade) or whose loop size no longer
+## matches its parent's (e.g. a vertex was inserted on the parent without a matching border rebuild
+## -- a known limitation, see the doc) rather than guessing at a mismatched mapping.
+static func resync_borders(doc: AssetDocument) -> void:
+	for fid in doc.faces.ids():
+		var f := doc.faces.get_face(fid)
+		if f.border_of == -1:
+			continue
+		var parent := doc.faces.get_face(f.border_of)
+		if parent == null or parent.loop.size() != f.loop.size():
+			continue
+		var pts := PackedVector2Array()
+		for v in parent.loop:
+			pts.append(doc.vertices.get_pos(int(v)))
+		var offset_pts := _inset_loop(pts, -1.0)
+		for i in f.loop.size():
+			doc.vertices.set_pos(int(f.loop[i]), snap_decimal(offset_pts[i]))
+
+
+## Fills the cycle enclosing grid-space point `p` with a new face on `layer`, returning its id — or
+## -1 if `p` isn't enclosed, or a face already covers that exact loop. Convenience wrapper around
+## `enclosing_loop` for callers/tests that want the whole bucket-fill in one call.
+static func fill_enclosed_loop(doc: AssetDocument, p: Vector2, layer: int, fill: Color) -> int:
+	var loop := enclosing_loop(doc, p)
+	if loop.size() < 3:
+		return -1
+	if face_exists_for_loop(doc, loop):
+		return -1
+	return doc.faces.add(loop, layer, fill)
 
 
 ## Finds the minimal cycle of edges geometrically enclosing grid-space point `p` and returns its
@@ -1077,18 +936,6 @@ static func enclosing_loop(doc: AssetDocument, p: Vector2) -> PackedInt32Array:
 			best_area = area
 			best_loop = loop
 	return best_loop
-
-
-## Fills the cycle enclosing grid-space point `p` with a new face on `layer`, returning its id — or
-## -1 if `p` isn't enclosed, or a face already covers that exact loop. Convenience wrapper around
-## `enclosing_loop` for callers/tests that want the whole bucket-fill in one call.
-static func fill_enclosed_loop(doc: AssetDocument, p: Vector2, layer: int, fill: Color) -> int:
-	var loop := enclosing_loop(doc, p)
-	if loop.size() < 3:
-		return -1
-	if face_exists_for_loop(doc, loop):
-		return -1
-	return doc.faces.add(loop, layer, fill)
 
 
 ## True if a face already references the same set of vertices as `loop` (i.e. that region is filled).
@@ -1224,8 +1071,7 @@ static func selection_target(doc: AssetDocument, selection: SelectionModel) -> D
 
 
 ## Ids of the edges bounding face `face_id`, one per consecutive pair in its loop (wrapping around).
-## Skips any pair with no matching edge (a malformed/partial loop) rather than failing. Maps a
-## face/shape selection to "its edges" for outline-style application.
+## Skips any pair with no matching edge (a malformed/partial loop) rather than failing.
 static func boundary_edge_ids(doc: AssetDocument, face_id: int) -> Array[int]:
 	var f := doc.faces.get_face(face_id)
 	var out: Array[int] = []
@@ -1240,455 +1086,142 @@ static func boundary_edge_ids(doc: AssetDocument, face_id: int) -> Array[int]:
 	return out
 
 
-## The face whose boundary `edge_id` belongs to, or -1 if it's a standalone edge (or doesn't exist).
-static func face_owning_boundary_edge(doc: AssetDocument, edge_id: int) -> int:
-	var e := doc.edges.get_edge(edge_id)
-	if e == null:
-		return -1
-	for fid in doc.faces.ids_in_layer(e.layer):
-		if boundary_edge_ids(doc, fid).has(edge_id):
+## True if some other still-existing face's boundary also uses `eid` -- two adjacent faces can
+## share the literal same edge id (`boundary_edge_ids` dedups via `find_between`), so deleting one
+## shape must not also strand the other's boundary. Used by `delete_shape` to decide whether a
+## candidate boundary edge is actually safe to remove.
+static func _edge_owned_by_any_face(doc: AssetDocument, eid: int) -> bool:
+	return face_owning_edge(doc, eid) != -1
+
+
+## The first face whose boundary loop uses `eid`, or -1 if none does (an orphan edge -- shouldn't
+## happen for app-authored geometry, since every edge is always part of some face's loop by
+## construction, but tolerated defensively). Used by EditTool to resolve a bare edge id (e.g. a
+## curve handle's own edge) to its owning shape's whole boundary.
+static func face_owning_edge(doc: AssetDocument, eid: int) -> int:
+	for fid in doc.faces.ids():
+		if boundary_edge_ids(doc, fid).has(eid):
 			return fid
 	return -1
 
 
-## True if `edge_id` is a standalone line edge -- not part of any face's boundary in its layer.
-## Backs the Lines-only scoping of segment (middle-click) / whole-line (shift+click) editing, and
-## the shift-click "belongs to a standalone line, not a shape" gate in ToolController.
-static func is_standalone_edge(doc: AssetDocument, edge_id: int) -> bool:
-	return doc.edges.get_edge(edge_id) != null and face_owning_boundary_edge(doc, edge_id) == -1
-
-
-## The full standalone-line chain (BFS over shared vertices, same connectivity rule layer_shapes
-## uses) containing `edge_id` -- entry-pointed from one edge rather than requiring a pre-scanned
-## layer pool, unlike the private _standalone_chain/layer_shapes path. Empty if `edge_id` doesn't
-## exist or isn't standalone (see is_standalone_edge).
-static func standalone_chain_containing(doc: AssetDocument, edge_id: int) -> Array[int]:
-	var e := doc.edges.get_edge(edge_id)
-	if e == null or not is_standalone_edge(doc, edge_id):
-		return []
-	var pool: Array[int] = []
-	for eid in doc.edges.ids_in_layer(e.layer):
-		if is_standalone_edge(doc, eid):
-			pool.append(eid)
-	var visited: Dictionary[int, bool] = {}
-	return _standalone_chain(doc, pool, edge_id, visited)
-
-
-## The Layers-panel-row "shape" containing seed_kind/seed_id -- a FACE seed is just that face plus
-## its own boundary_edge_ids, an EDGE seed is just its standalone_chain_containing -- same
-## non-flooding unit layer_shapes()/set_shape_hidden()/reorder_shape() already use. Deliberately
-## narrower than connected_component: two shapes that merely touch at a shared vertex (e.g. two
-## adjacent faces sharing a corner) are two separate rows in the Layers panel and must stay two
-## separate results here too, whereas connected_component would flood through the shared vertex and
-## pull both in together. Backs the Layers panel's per-row Duplicate/Delete (editor_shell
-## ._on_layer_shape_duplicate/_on_layer_shape_delete) -- using connected_component there used to
-## delete/duplicate an unrelated touching shape along with the clicked row.
-static func shape_component(doc: AssetDocument, seed_kind: int, seed_id: int) -> Dictionary:
-	var vset: Dictionary[int, bool] = {}
-	var edge_ids: Array[int] = []
-	var face_ids: Array[int] = []
-	if seed_kind == SelectionModel.Kind.FACE:
-		var f := doc.faces.get_face(seed_id)
-		if f == null:
-			return {"vertices": [], "edges": [], "faces": []}
-		for v in f.loop:
-			vset[int(v)] = true
-		edge_ids = boundary_edge_ids(doc, seed_id)
-		face_ids = [seed_id]
-	else:
-		edge_ids = standalone_chain_containing(doc, seed_id)
-		if edge_ids.is_empty():
-			return {"vertices": [], "edges": [], "faces": []}
-		for eid in edge_ids:
-			var e := doc.edges.get_edge(eid)
-			vset[e.a] = true
-			vset[e.b] = true
+## The Layers-panel-row "shape" for face `seed_id" -- the face plus its own boundary edges. Every
+## shape row is a face now (standalone/faceless edges no longer exist -- Add-Line and Border both
+## always create real faces); kept as its own function/dict shape for callers built around it
+## (delete/duplicate/move-to-layer).
+static func shape_component(doc: AssetDocument, seed_id: int) -> Dictionary:
+	var f := doc.faces.get_face(seed_id)
+	if f == null:
+		return {"vertices": [], "edges": [], "faces": []}
 	var verts: Array[int] = []
-	for v in vset:
+	for v in f.loop:
 		verts.append(int(v))
-	return {"vertices": verts, "edges": edge_ids, "faces": face_ids}
+	return {"vertices": verts, "edges": boundary_edge_ids(doc, seed_id), "faces": [seed_id]}
 
 
-## Deletes the Layers-panel-row "shape" at seed_kind/seed_id (see shape_component): the face/line
-## itself, plus its own boundary/chain edges -- EXCEPT an edge still claimed by another still-
-## existing face's boundary. Two adjacent faces sharing a border edge share the actual edge id
-## (boundary_edge_ids dedups via find_between), so deleting one face must not also rip out an edge
-## the OTHER still-existing face's loop still depends on for its own stroke/curve data -- checked via
-## is_standalone_edge AFTER this face is already removed, so it only sees still-existing neighbors.
-## Returns the ids actually removed ({"vertices","edges","faces"}; vertices via delete_edge/
-## delete_face's own orphan-pruning, not deleted directly here) so a caller can reconcile selection
-## state. Empty dict if seed_id doesn't resolve to anything.
-static func delete_shape(doc: AssetDocument, seed_kind: int, seed_id: int) -> Dictionary:
-	var comp := shape_component(doc, seed_kind, seed_id)
+## Deletes the Layers-panel-row shape at `seed_id` (see shape_component): the face itself, its own
+## Border (if any, cascades -- see .claude/docs/BORDER_SHAPES.md), plus its own boundary edges
+## EXCEPT one still claimed by another still-existing face's boundary (`_edge_owned_by_any_face`,
+## checked AFTER this shape's own faces are already removed, so it only sees still-existing
+## neighbors). Returns the ids actually removed ({"vertices","edges","faces"}; vertices via
+## delete_edge/delete_face's own orphan-pruning, not deleted directly here) so a caller can
+## reconcile selection state. Empty dict if seed_id doesn't resolve to anything.
+static func delete_shape(doc: AssetDocument, seed_id: int) -> Dictionary:
+	var comp := shape_component(doc, seed_id)
 	var face_ids: Array = comp["faces"]
 	var candidate_edges: Array = comp["edges"]
 	if face_ids.is_empty() and candidate_edges.is_empty():
 		return {"vertices": [], "edges": [], "faces": []}
+	var all_face_ids: Array = face_ids.duplicate()
 	for fid in face_ids:
+		var border_id := find_border(doc, int(fid))
+		if border_id != -1:
+			all_face_ids.append(border_id)
+	for fid in all_face_ids:
 		delete_face(doc, int(fid))
 	var deleted_edges: Array[int] = []
 	for eid in candidate_edges:
-		if not is_standalone_edge(doc, int(eid)):
+		if _edge_owned_by_any_face(doc, int(eid)):
 			continue
 		delete_edge(doc, int(eid))
 		deleted_edges.append(int(eid))
-	return {"vertices": comp["vertices"], "edges": deleted_edges, "faces": face_ids}
+	return {"vertices": comp["vertices"], "edges": deleted_edges, "faces": all_face_ids}
 
 
-## One entry per "shape" in `layer_id`: every face in the layer (paint order via ids_in_layer) with
-## its own boundary edges, then every standalone edge NOT covered by any face boundary, grouped into
-## connected chains by shared vertex (so a multi-segment line is one entry). Each entry:
-## {"kind": SelectionModel.Kind.FACE|EDGE, "seed_id": int, "edge_ids": Array[int]}. seed_id feeds
-## straight into connected_component to reproduce Shape mode's click-select exactly. Backs the
-## Layers panel's expandable shape rows. A "Group" is a sub-layer (see LayerStore.add_sub_layer,
-## CLAUDE.md "Groups are sub-layers") -- its members are just this same function's result called
-## recursively for that sub-layer's own id, nothing special here.
+## One entry per face-shape in `layer_id` (paint order via `ids_in_layer`), each its own boundary
+## edges: {"seed_id": int, "edge_ids": Array[int]}. `seed_id` feeds straight into
+## `connected_component` to reproduce Shape mode's click-select exactly. Backs the Layers panel's
+## expandable shape rows. Border faces are excluded -- a Border isn't its own top-level row, it's
+## rendered as a nested child of its parent's row (see LayersPanel / .claude/docs/BORDER_SHAPES.md).
+## A "Group" is a sub-layer (see LayerStore.add_sub_layer, CLAUDE.md "Groups are sub-layers") -- its
+## members are just this same function's result called recursively for that sub-layer's own id,
+## nothing special here.
 static func layer_shapes(doc: AssetDocument, layer_id: int) -> Array[Dictionary]:
 	var shapes: Array[Dictionary] = []
-	var covered: Dictionary[int, bool] = {}
 	for fid in doc.faces.ids_in_layer(layer_id):
-		var boundary := boundary_edge_ids(doc, fid)
-		for eid in boundary:
-			covered[eid] = true
-		shapes.append({"kind": SelectionModel.Kind.FACE, "seed_id": fid, "edge_ids": boundary})
-	var standalone: Array[int] = []
-	for eid in doc.edges.ids_in_layer(layer_id):
-		if not covered.has(eid):
-			standalone.append(eid)
-	var visited: Dictionary[int, bool] = {}
-	for eid in standalone:
-		if visited.has(eid):
+		var f := doc.faces.get_face(fid)
+		if f.border_of != -1:
 			continue
-		var chain := _standalone_chain(doc, standalone, eid, visited)
-		shapes.append({"kind": SelectionModel.Kind.EDGE, "seed_id": chain[0], "edge_ids": chain})
+		shapes.append({"seed_id": fid, "edge_ids": boundary_edge_ids(doc, fid)})
 	return shapes
-
-
-## BFS over `pool` (already layer-scoped, face-boundary-excluded edge ids) from `seed`, following
-## shared vertices -- marks every visited id in `visited` (shared across sibling calls in
-## `layer_shapes` so a later seed in the same pool skips edges an earlier chain already claimed).
-static func _standalone_chain(doc: AssetDocument, pool: Array[int], seed: int, visited: Dictionary[int, bool]) -> Array[int]:
-	var chain: Array[int] = [seed]
-	visited[seed] = true
-	var vset: Dictionary[int, bool] = {}
-	var se := doc.edges.get_edge(seed)
-	if se != null:
-		vset[se.a] = true
-		vset[se.b] = true
-	var changed := true
-	while changed:
-		changed = false
-		for eid in pool:
-			if visited.has(eid):
-				continue
-			var e := doc.edges.get_edge(eid)
-			if e != null and (vset.has(e.a) or vset.has(e.b)):
-				visited[eid] = true
-				chain.append(eid)
-				vset[e.a] = true
-				vset[e.b] = true
-				changed = true
-	return chain
 
 
 ## Sets a Layers-panel shape row's hidden flag -- an editor-only draw/pick toggle (CanvasView +
 ## Picker skip a hidden face/edge; export/atlas bake are untouched, unlike hidden layers). Cascades
-## to the whole "shape" unit: a FACE-kind row hides the face and its boundary edges together (so a
-## fill never goes invisible while its outline stays, or vice versa); an EDGE-kind row hides every
-## edge in the standalone chain.
-static func set_shape_hidden(doc: AssetDocument, kind: int, seed_id: int, hidden: bool) -> void:
-	if kind == SelectionModel.Kind.FACE:
-		doc.faces.set_hidden(seed_id, hidden)
-		for eid in boundary_edge_ids(doc, seed_id):
-			doc.edges.set_hidden(eid, hidden)
-	else:
-		for eid in _shape_edge_ids(doc, seed_id):
-			doc.edges.set_hidden(eid, hidden)
+## to the face and its own boundary edges together (so a fill never goes invisible while its
+## outline stays, or vice versa).
+static func set_shape_hidden(doc: AssetDocument, seed_id: int, hidden: bool) -> void:
+	doc.faces.set_hidden(seed_id, hidden)
+	for eid in boundary_edge_ids(doc, seed_id):
+		doc.edges.set_hidden(eid, hidden)
 
 
-## Sets a Layers-panel shape row's outline-hidden flag -- an editor-only canvas DRAW toggle (see
-## EdgeData.outline_hidden) distinct from set_shape_hidden above: only suppresses the boundary/chain
-## edges' stroke rendering, never the face's own fill, and doesn't touch FaceData/EdgeData.hidden
-## (picking is untouched either way, unlike the whole-shape hide). Cascades over the same edge set
-## set_shape_hidden does (a FACE-kind row's boundary edges, or an EDGE-kind row's standalone chain).
-static func set_shape_outline_hidden(doc: AssetDocument, kind: int, seed_id: int, hidden: bool) -> void:
-	var edge_ids := boundary_edge_ids(doc, seed_id) if kind == SelectionModel.Kind.FACE else _shape_edge_ids(doc, seed_id)
-	for eid in edge_ids:
-		doc.edges.set_outline_hidden(eid, hidden)
-
-
-## Resolves a shape's outline for the Layers panel's per-shape outline-toggle row: whether it has
-## any real stroke to show (transparent or zero-width reads as "no outline", same convention
-## apply_outline_style/clear_outline use), its current outline_hidden state, and a representative
-## color/width to draw as the row's swatch -- the shape's first boundary/chain edge (a
-## first-edge-is-representative simplification used throughout this outline surface).
-static func shape_outline_info(doc: AssetDocument, edge_ids: Array) -> Dictionary:
-	if edge_ids.is_empty():
-		return {"has_outline": false, "hidden": false, "color": Color.WHITE, "width": 0.0}
-	var e := doc.edges.get_edge(int(edge_ids[0]))
-	if e == null:
-		return {"has_outline": false, "hidden": false, "color": Color.WHITE, "width": 0.0}
-	# e.stroke alone misjudges a gradient edge: EdgeStore.set_gradient resyncs it to the gradient's
-	# own first stop color (a resolved-cache), so a transparent first stop (e.g. transparent-in/
-	# opaque-middle/transparent-out) read as "no outline" and dropped the Layers panel's outline
-	# swatch/eye button entirely, even though the gradient has real, visible color -- same class of
-	# bug as CanvasView._edge_has_real_outline.
-	var has_outline := (e.gradient != null or e.stroke.a > 0.0) and e.width > 0.0
-	# The swatch's own preview color: e.stroke verbatim for a flat edge, but for a gradient edge
-	# that's just whichever stop happened to be first (see above) -- possibly fully transparent, an
-	# invisible swatch line even once the button itself is restored. The most-opaque stop instead
-	# always draws something visible, standing in for "what color is this line" the same way a
-	# single flat color already does for a non-gradient edge.
-	var color := e.stroke
-	if e.gradient != null and not e.gradient.stops.is_empty():
-		var best: FaceGradient.Stop = e.gradient.stops[0]
-		for s in e.gradient.stops:
-			if s.color.a > best.color.a:
-				best = s
-		color = best.color
-	return {"has_outline": has_outline, "hidden": e.outline_hidden, "color": color, "width": e.width}
-
-
-## True if `layer_id`'s own standalone edges (assumed already lines-only by the caller -- see
-## LayersPanel._shapes_are_lines_only, this doesn't re-derive shape kind) all share the exact same
-## resolved stroke style -- every RawStrokeEditSession field, not just stroke/width, so a per-layer
-## outline swatch never implies a uniformity that isn't really there. Empty layer counts as false
-## (nothing to compare).
-static func layer_lines_share_style(doc: AssetDocument, layer_id: int) -> bool:
-	var edge_ids := doc.edges.ids_in_layer(layer_id)
-	if edge_ids.is_empty():
-		return false
-	var first := doc.edges.get_edge(edge_ids[0])
-	if first == null:
-		return false
-	for i in range(1, edge_ids.size()):
-		var e := doc.edges.get_edge(edge_ids[i])
-		if e == null:
-			return false
-		if e.stroke != first.stroke or e.width != first.width or e.roughness != first.roughness \
-				or e.bowing != first.bowing or e.sketch_passes != first.sketch_passes \
-				or e.dash_length != first.dash_length or e.dash_gap != first.dash_gap \
-				or e.cap != first.cap or e.join != first.join or e.line_count != first.line_count \
-				or e.line_gap != first.line_gap:
-			return false
-	return true
-
-
-## Layer-wide counterpart to shape_outline_info, for the Layers panel's per-layer outline swatch on
-## a lines-only layer row -- resolved ONLY when layer_lines_share_style is true; has_outline=false
-## (blank swatch) otherwise, same "don't imply uniformity that isn't there" reasoning.
-static func layer_outline_info(doc: AssetDocument, layer_id: int) -> Dictionary:
-	if not layer_lines_share_style(doc, layer_id):
-		return {"has_outline": false, "hidden": false, "color": Color.WHITE, "width": 0.0}
-	return shape_outline_info(doc, doc.edges.ids_in_layer(layer_id))
-
-
-## Edge ids for either shape kind's outline -- the boundary for a FACE, the standalone chain for an
-## EDGE (Line). Shared by the Set/Remove/Edit Outline Layers-panel context-menu actions so they work
-## uniformly on both kinds, mirroring set_shape_hidden/set_shape_outline_hidden's own kind-branch.
-static func shape_outline_edge_ids(doc: AssetDocument, kind: int, seed_id: int) -> Array[int]:
-	if kind == SelectionModel.Kind.FACE:
-		return boundary_edge_ids(doc, seed_id)
-	return standalone_chain_containing(doc, seed_id)
-
-
-## One-shot copy of `style`'s resolved fields onto every edge in `edge_ids` -- the "Set Outline"
-## context-menu action. No id-link: EdgeData carries no style field, so editing `style` afterward
-## never touches these edges, and editing these edges afterward never touches `style`. A style
-## carrying its own gradient_stops (>=2) writes a fresh per-edge EdgeGradient (own clone each -- own
-## axis at render/export time, see EdgeData.gradient_axis) instead of the flat `color`.
-static func apply_outline_style(doc: AssetDocument, edge_ids: Array, style: OutlineStyle) -> void:
-	for eid in edge_ids:
-		var e := doc.edges.get_edge(int(eid))
-		if e == null:
-			continue
-		if style.gradient_stops.size() >= 2:
-			var eg := EdgeGradient.new()
-			eg.stops = FaceGradient.clone_stops(style.gradient_stops)
-			eg.tip_fade = style.gradient_tip_fade and style.cap == StrokeRibbon.Cap.BUTT
-			doc.edges.set_gradient(int(eid), eg)
-		else:
-			e.stroke = style.color
-			e.gradient = null
-		e.width = style.width
-		e.roughness = style.roughness
-		e.bowing = style.bowing
-		e.sketch_passes = style.sketch_passes
-		e.dash_length = style.dash_length
-		e.dash_gap = style.dash_gap
-		e.cap = style.cap
-		e.join = style.join
-		e.line_count = style.line_count
-		e.line_gap = style.line_gap
-
-
-## Builds a throwaway OutlineStyle snapshot of edge_ids' first edge's resolved fields -- the "Copy
-## Outline Style" context-menu action's counterpart to apply_outline_style's "Set Outline"/"Paste
-## Outline Style". No id-link either way: an OutlineStyle built here is just a plain value, so
-## pasting it later is another ordinary apply_outline_style call. Same first-edge-is-representative
-## simplification as shape_outline_info. Null if edge_ids is empty or its first edge is gone.
-static func outline_style_from_edges(doc: AssetDocument, edge_ids: Array) -> OutlineStyle:
-	if edge_ids.is_empty():
-		return null
-	var e := doc.edges.get_edge(int(edge_ids[0]))
-	if e == null:
-		return null
-	var style := OutlineStyle.new(0, "", e.stroke, e.width, e.roughness, e.bowing, e.sketch_passes,
-			e.dash_length, e.dash_gap, e.cap, e.join, e.line_count, e.line_gap)
-	if e.gradient != null and e.gradient.stops.size() >= 2:
-		style.gradient_stops = FaceGradient.clone_stops(e.gradient.stops)
-		style.gradient_tip_fade = e.gradient.tip_fade
-	return style
-
-
-## Resets every edge in `edge_ids` to "no outline" (transparent, zero width, default cap/join/etc,
-## no gradient) -- the "Remove Outline" context-menu action.
-static func clear_outline(doc: AssetDocument, edge_ids: Array) -> void:
-	for eid in edge_ids:
-		var e := doc.edges.get_edge(int(eid))
-		if e == null:
-			continue
-		e.stroke = Color.TRANSPARENT
-		e.gradient = null
-		e.width = 0.0
-		e.roughness = 0.0
-		e.bowing = 0.0
-		e.sketch_passes = 1
-		e.dash_length = 0.0
-		e.dash_gap = 0.0
-		e.cap = StrokeRibbon.Cap.ROUND
-		e.join = StrokeRibbon.Join.ROUND
-		e.line_count = 1
-		e.line_gap = 0.0
-
-
-## Renames a Layers-panel shape row -- stored on the seed face (FACE-kind) or seed edge
-## (EDGE-kind); an empty chain has no separate name concept beyond its seed edge's.
-static func set_shape_name(doc: AssetDocument, kind: int, seed_id: int, new_name: String) -> void:
-	if kind == SelectionModel.Kind.FACE:
-		doc.faces.set_name(seed_id, new_name)
-	else:
-		doc.edges.set_name(seed_id, new_name)
+## Renames a Layers-panel shape row -- stored on the seed face.
+static func set_shape_name(doc: AssetDocument, seed_id: int, new_name: String) -> void:
+	doc.faces.set_name(seed_id, new_name)
 
 
 ## Moves a Layers-panel shape row (see shape_component) to a different layer -- the drag-a-shape-row-
 ## onto-a-different-layer-row counterpart to move_selection_to_layer, scoped to one shape unit instead
 ## of the raw canvas selection; also how create_group/ungroup reassign members onto/off of a "Group"
-## sub-layer (see CLAUDE.md "Groups are sub-layers"). No-op (false) if seed_id doesn't resolve to a
-## shape or it's already on target_layer.
-static func move_shape_to_layer(doc: AssetDocument, kind: int, seed_id: int, target_layer: int) -> bool:
-	if kind == SelectionModel.Kind.FACE:
-		var f := doc.faces.get_face(seed_id)
-		if f == null or f.layer == target_layer:
-			return false
-	else:
-		var e := doc.edges.get_edge(seed_id)
-		if e == null or e.layer == target_layer:
-			return false
-	var comp := shape_component(doc, kind, seed_id)
-	var face_ids: Array = comp["faces"]
-	var edge_ids: Array = comp["edges"]
-	if face_ids.is_empty() and edge_ids.is_empty():
+## sub-layer (see CLAUDE.md "Groups are sub-layers"). A shape's own Border (if any) moves with it.
+## No-op (false) if seed_id doesn't resolve to a shape or it's already on target_layer.
+static func move_shape_to_layer(doc: AssetDocument, seed_id: int, target_layer: int) -> bool:
+	var f := doc.faces.get_face(seed_id)
+	if f == null or f.layer == target_layer:
 		return false
-	for fid in face_ids:
+	var comp := shape_component(doc, seed_id)
+	for fid in comp["faces"]:
 		doc.faces.set_layer(int(fid), target_layer)
-	for eid in edge_ids:
+	for eid in comp["edges"]:
 		doc.edges.set_layer(int(eid), target_layer)
+	var border_id := find_border(doc, seed_id)
+	if border_id != -1:
+		doc.faces.set_layer(border_id, target_layer)
+		for eid in boundary_edge_ids(doc, border_id):
+			doc.edges.set_layer(eid, target_layer)
 	return true
 
 
-## The standalone-chain edge ids for an EDGE-kind shape seeded at `seed_id` -- re-derives via the
-## same layer_shapes/_standalone_chain path used to build the Layers panel's rows, scoped to just
-## this one seed's layer.
-static func _shape_edge_ids(doc: AssetDocument, seed_id: int) -> Array[int]:
-	var e := doc.edges.get_edge(seed_id)
-	if e == null:
-		return []
-	for shape in layer_shapes(doc, e.layer):
-		if int(shape["kind"]) == SelectionModel.Kind.EDGE and int(shape["seed_id"]) == seed_id:
-			var out: Array[int] = []
-			for eid in shape["edge_ids"]:
-				out.append(int(eid))
-			return out
-	return []
-
-
-## Groups `member_seeds` (each {"kind": SelectionModel.Kind.FACE|EDGE, "seed_id": int}, per
-## layer_shapes) into one new sub-layer of `layer_id` -- a member may be a shape (FACE) or a
-## standalone line (EDGE), freely mixed. A "Group" is just a sub-layer whose shapes happen to be
-## the selected members (see CLAUDE.md "Groups are sub-layers") -- it inherits opacity/color-tag/
-## delete/rename/reorder/merge-down for free, since those already exist for any layer. Refuses (-1,
-## no-op) if fewer than 2 members, a FACE member doesn't exist or lives on a different layer, an
-## EDGE member isn't a standalone line or lives on a different layer, or `layer_id` is already
-## itself a sub-layer (one level of nesting only, same cap `add_sub_layer` already enforces).
-## Returns the new sub-layer id.
-static func create_group(doc: AssetDocument, layer_id: int, member_seeds: Array[Dictionary], name: String) -> int:
-	if member_seeds.size() < 2:
+## Groups `member_ids` (>=2 face ids, per layer_shapes) into one new sub-layer of `layer_id`. A
+## "Group" is just a sub-layer whose shapes happen to be the selected members (see CLAUDE.md
+## "Groups are sub-layers") -- it inherits opacity/color-tag/delete/rename/reorder/merge-down for
+## free, since those already exist for any layer. Refuses (-1, no-op) if fewer than 2 members, a
+## member doesn't exist or lives on a different layer, or `layer_id` is already itself a sub-layer
+## (one level of nesting only, same cap `add_sub_layer` already enforces). Returns the new
+## sub-layer id.
+static func create_group(doc: AssetDocument, layer_id: int, member_ids: Array[int], name: String) -> int:
+	if member_ids.size() < 2:
 		return -1
-	for seed in member_seeds:
-		var kind := int(seed["kind"])
-		var seed_id := int(seed["seed_id"])
-		if kind == SelectionModel.Kind.FACE:
-			var f := doc.faces.get_face(seed_id)
-			if f == null or f.layer != layer_id:
-				return -1
-		else:
-			var e := doc.edges.get_edge(seed_id)
-			if e == null or e.layer != layer_id or not is_standalone_edge(doc, seed_id):
-				return -1
+	for fid in member_ids:
+		var f := doc.faces.get_face(fid)
+		if f == null or f.layer != layer_id:
+			return -1
 	var sub_id := doc.layers.add_sub_layer(layer_id, name)
 	if sub_id == -1:
 		return -1
-	for seed in member_seeds:
-		move_shape_to_layer(doc, int(seed["kind"]), int(seed["seed_id"]), sub_id)
-	return sub_id
-
-
-## Converts a face's fill/topology into fully independent standalone lines, one per boundary
-## edge, moved onto a fresh sub-layer of the face's own layer. The face (and its polygon
-## identity) is discarded outright -- only its resolved outline survives, as ordinary standalone
-## EdgeData with no shared vertices between segments (each edge gets its own fresh a/b vertices,
-## even where two boundary edges met at a shared corner -- confirmed design choice: lines stay
-## fully independent, not one merged closed polyline). If a boundary edge is also claimed by a
-## still-existing neighboring face (shared border), the original edge is left completely
-## untouched for that neighbor -- same hazard/precedent `delete_shape` already guards against --
-## and the new sub-layer still gets its own independent cloned line for that segment. Refuses
-## (-1, no-op) if the face doesn't exist or its layer is already itself a sub-layer (one level of
-## nesting only, same cap `create_group`/`add_sub_layer` enforce). Returns the new sub-layer id.
-static func convert_shape_to_lines(doc: AssetDocument, face_id: int, name: String = "") -> int:
-	var face := doc.faces.get_face(face_id)
-	if face == null:
-		return -1
-	var layer_id: int = face.layer
-	if doc.layers.is_sub_layer(layer_id):
-		return -1
-	var edge_ids := boundary_edge_ids(doc, face_id)
-	if edge_ids.is_empty():
-		return -1
-	var sub_name := name if not name.is_empty() else (face.name if not face.name.is_empty() else "Lines")
-	var sub_id := doc.layers.add_sub_layer(layer_id, sub_name)
-	if sub_id == -1:
-		return -1
-	for eid in edge_ids:
-		var e := doc.edges.get_edge(eid)
-		if e == null:
-			continue
-		var na := doc.vertices.add(doc.vertices.get_pos(e.a))
-		var nb := doc.vertices.add(doc.vertices.get_pos(e.b))
-		var neid := doc.edges.add(na, nb, sub_id, e.stroke, e.width, e.roughness, e.bowing,
-			e.sketch_passes, e.dash_length, e.dash_gap, e.cap, e.join, e.line_count, e.line_gap)
-		var ne := doc.edges.get_edge(neid)
-		ne.curve = e.curve
-		ne.cp1 = e.cp1
-		ne.cp2 = e.cp2
-		ne.extra_cp1 = e.extra_cp1.duplicate()
-		ne.extra_cp2 = e.extra_cp2.duplicate()
-		if e.gradient != null:
-			ne.gradient = e.gradient.clone()  # per-edge axis, unaffected by the shape/face split
-	delete_face(doc, face_id)
-	for eid in edge_ids:
-		if face_owning_boundary_edge(doc, eid) == -1:
-			delete_edge(doc, eid)
+	for fid in member_ids:
+		move_shape_to_layer(doc, fid, sub_id)
 	return sub_id
 
 
@@ -1707,23 +1240,18 @@ static func ungroup(doc: AssetDocument, sub_layer_id: int) -> void:
 
 
 ## Drag-and-drop reorder of a Layers panel shape row, dropped before/after `target_seed_id` within
-## `layer_id`'s shape list. Only meaningful within the same kind: FACE and EDGE shapes render in
-## two entirely separate CanvasView passes (all faces, then all edges), so a cross-kind position
-## never has any visual effect -- silently no-ops rather than pretending to support it. Reuses the
-## existing per-shape z-order cascade (bring_selection_forward/send_selection_backward, see "Per-
-## shape z-order" in CLAUDE.md) stepped one notch at a time, rather than a bespoke splice, so this
-## stays consistent with the arrow-key Arrange actions for free.
-static func reorder_shape(doc: AssetDocument, layer_id: int, kind: int, seed_id: int, target_kind: int, target_seed_id: int, before: bool) -> void:
-	if kind != target_kind or seed_id == target_seed_id:
+## `layer_id`'s shape list. Reuses the existing per-shape z-order cascade
+## (bring_selection_forward/send_selection_backward, see "Per-shape z-order" in CLAUDE.md) stepped
+## one notch at a time, rather than a bespoke splice, so this stays consistent with the arrow-key
+## Arrange actions for free.
+static func reorder_shape(doc: AssetDocument, layer_id: int, seed_id: int, target_seed_id: int, before: bool) -> void:
+	if seed_id == target_seed_id:
 		return
-	var same_kind: Array[Dictionary] = []
-	for shape in layer_shapes(doc, layer_id):
-		if int(shape["kind"]) == kind:
-			same_kind.append(shape)
+	var shapes := layer_shapes(doc, layer_id)
 	var src_idx := -1
 	var dst_idx := -1
-	for i in same_kind.size():
-		var sid := int(same_kind[i]["seed_id"])
+	for i in shapes.size():
+		var sid := int(shapes[i]["seed_id"])
 		if sid == seed_id:
 			src_idx = i
 		if sid == target_seed_id:
@@ -1736,13 +1264,8 @@ static func reorder_shape(doc: AssetDocument, layer_id: int, kind: int, seed_id:
 	var steps := insert_at - src_idx
 	if steps == 0:
 		return
-	var face_ids: Array[int] = []
+	var face_ids: Array[int] = [seed_id]
 	var edge_ids: Array[int] = []
-	if kind == SelectionModel.Kind.FACE:
-		face_ids.append(seed_id)
-	else:
-		for eid in same_kind[src_idx]["edge_ids"]:
-			edge_ids.append(int(eid))
 	while steps > 0:
 		bring_selection_forward(doc, face_ids, edge_ids)
 		steps -= 1
@@ -1787,6 +1310,52 @@ static func _reorder_selection(doc: AssetDocument, face_ids: Array[int], edge_id
 			touched[eid] = true
 
 
+## Inserts a new vertex at `pos` onto edge `edge_id`: splits the edge (a,b) into (a,V) and (V,b),
+## and inserts V between a and b in every face loop where they're adjacent (so the shape stays
+## consistent). If the edge is curved, it's subdivided at the curve parameter nearest `pos` so
+## both halves keep its bow (an approximation — `pos` itself stays the exact split point; only the
+## two halves' control offsets come from the subdivision). `pos` is normally a whole-cell integer
+## point, except in decimal-grid mode (see CanvasView/EditTool "Decimal (0.1) sub-grid"), where it
+## can land on a 0.1-aligned fractional point instead. Returns the new vertex id, or -1 if the edge
+## is gone. Headline op for click-edge-to-add.
+static func insert_vertex_on_edge(doc: AssetDocument, edge_id: int, pos: Vector2) -> int:
+	var e := doc.edges.get_edge(edge_id)
+	if e == null:
+		return -1
+	var a := e.a
+	var b := e.b
+	# `pos` coinciding with an endpoint (e.g. a near-miss click that still rounds to that vertex's
+	# own grid cell) must not spawn a coincident duplicate vertex — just hand back the existing one.
+	if doc.vertices.get_pos(a) == pos:
+		return a
+	if doc.vertices.get_pos(b) == pos:
+		return b
+	var layer := e.layer
+	var was_curved := e.is_curved()
+	var halves: Dictionary = {}
+	if was_curved:
+		var pa := Vector2(doc.vertices.get_pos(a))
+		var pb := Vector2(doc.vertices.get_pos(b))
+		halves = e.subdivide(pa, pb, e.nearest_t(pa, pb, pos))
+	var v := doc.vertices.add(pos)
+	doc.edges.remove(edge_id)
+	var e1 := doc.edges.add(a, v, layer)
+	var e2 := doc.edges.add(v, b, layer)
+	if was_curved:
+		_apply_curve(doc.edges.get_edge(e1), halves["curve_a"])
+		_apply_curve(doc.edges.get_edge(e2), halves["curve_b"])
+	for fid in doc.faces.ids():
+		_insert_into_loop(doc.faces.get_face(fid), a, b, v)
+	return v
+
+
+## Copies a `subdivide()` half (`{"curve", "cp1", "cp2"}`) onto `e`.
+static func _apply_curve(e: EdgeData, half: Dictionary) -> void:
+	e.curve = int(half["curve"])
+	e.cp1 = half["cp1"]
+	e.cp2 = half["cp2"]
+
+
 ## Inserts `v` between `a` and `b` in `f`'s loop if they are adjacent (either direction). No-op otherwise.
 static func _insert_into_loop(f: FaceData, a: int, b: int, v: int) -> void:
 	var loop := f.loop
@@ -1802,6 +1371,119 @@ static func _insert_into_loop(f: FaceData, a: int, b: int, v: int) -> void:
 					new_loop.append(v)
 			f.loop = new_loop
 			return
+
+
+## Removes a vertex while keeping the shape closed: if V has exactly 2 incident edges (a,V),(V,b),
+## merge them into (a,b) and drop V from each face loop (deleting a face that would fall below 3
+## vertices). Any other configuration falls back to the cascading delete_vertex.
+static func dissolve_vertex(doc: AssetDocument, vid: int) -> void:
+	var inc := doc.edges.using_vertex(vid)
+	if inc.size() != 2:
+		delete_vertex(doc, vid)
+		return
+	var e0 := doc.edges.get_edge(inc[0])
+	var e1 := doc.edges.get_edge(inc[1])
+	var a := e0.b if e0.a == vid else e0.a
+	var b := e1.b if e1.a == vid else e1.a
+	var layer := e0.layer
+	doc.edges.remove(inc[0])
+	doc.edges.remove(inc[1])
+	if a != b and doc.edges.find_between(a, b) == -1:
+		doc.edges.add(a, b, layer)
+	for fid in doc.faces.ids():
+		var f := doc.faces.get_face(fid)
+		if not f.loop.has(vid):
+			continue
+		var new_loop := PackedInt32Array()
+		for x in f.loop:
+			if int(x) != vid:
+				new_loop.append(int(x))
+		if new_loop.size() < 3:
+			doc.faces.remove(fid)
+		else:
+			f.loop = new_loop
+	doc.vertices.remove(vid)
+
+
+## Merges 2+ vertices into one, at their averaged position — Figma-style "merge vertices". Every
+## edge/face referencing a merged vertex is repointed to the survivor (`ids[0]`); an edge that
+## collapses to a self-loop (both endpoints merged into the same survivor) is dropped, and a
+## duplicate edge the merge creates between two already-connected vertices is deduped down to one
+## (keeping whichever is found first). Face loops are rewritten in place, collapsing any resulting
+## consecutive duplicate vertex (two merged corners that were adjacent in the same face) and
+## dropping a face that falls below 3 distinct vertices — the same shape-preserving rules
+## `dissolve_vertex` above already uses. Curve offsets need no adjustment: `cp1`/`cp2` are relative
+## to their edge's own endpoints, so they stay visually consistent across the survivor's moved
+## position exactly like an ordinary vertex drag. Returns the survivor's id, or -1 if fewer than 2
+## distinct ids were passed.
+static func merge_vertices(doc: AssetDocument, ids: Array[int]) -> int:
+	var unique: Array[int] = []
+	for id in ids:
+		if not unique.has(id):
+			unique.append(id)
+	if unique.size() < 2:
+		return -1
+	var sum := Vector2.ZERO
+	for id in unique:
+		sum += doc.vertices.get_pos(id)
+	var avg: Vector2 = sum / float(unique.size())
+	var survivor: int = unique[0]
+	var doomed: Dictionary[int, bool] = {}
+	for i in range(1, unique.size()):
+		doomed[unique[i]] = true
+
+	var dead_edges: Array[int] = []
+	for eid in doc.edges.ids():
+		var e := doc.edges.get_edge(eid)
+		if doomed.has(e.a):
+			e.a = survivor
+		if doomed.has(e.b):
+			e.b = survivor
+		if e.a == e.b:
+			dead_edges.append(eid)
+	for eid in dead_edges:
+		doc.edges.remove(eid)
+	var seen_pairs: Dictionary[String, bool] = {}
+	var dup_edges: Array[int] = []
+	for eid in doc.edges.ids():
+		var e := doc.edges.get_edge(eid)
+		var key := "%d_%d" % [mini(e.a, e.b), maxi(e.a, e.b)]
+		if seen_pairs.has(key):
+			dup_edges.append(eid)
+		else:
+			seen_pairs[key] = true
+	for eid in dup_edges:
+		doc.edges.remove(eid)
+
+	var dead_faces: Array[int] = []
+	for fid in doc.faces.ids():
+		var f := doc.faces.get_face(fid)
+		var touched := false
+		for v in f.loop:
+			if doomed.has(int(v)):
+				touched = true
+				break
+		if not touched:
+			continue
+		var new_loop := PackedInt32Array()
+		for v in f.loop:
+			var vv: int = survivor if doomed.has(int(v)) else int(v)
+			if new_loop.size() > 0 and new_loop[new_loop.size() - 1] == vv:
+				continue
+			new_loop.append(vv)
+		if new_loop.size() > 1 and new_loop[0] == new_loop[new_loop.size() - 1]:
+			new_loop.remove_at(new_loop.size() - 1)
+		if new_loop.size() < 3:
+			dead_faces.append(fid)
+		else:
+			f.loop = new_loop
+	for fid in dead_faces:
+		doc.faces.remove(fid)
+
+	for id in doomed:
+		doc.vertices.remove(id)
+	doc.vertices.set_pos(survivor, avg)
+	return survivor
 
 
 ## Which side of a Shape-mode selection's own bounding-box axis mirrors onto which -- see
@@ -1833,33 +1515,13 @@ static func _bbox(doc: AssetDocument, vertex_ids: Array) -> Dictionary:
 	return {"min": min_v, "max": max_v}
 
 
-## Field-for-field snapshot of edge `eid`'s style (everything `connect_vertices` takes besides
-## the endpoints) -- captured before a seam edge is deleted so its look can be cloned onto
-## whatever reconnects the mirrored geometry in its place. Empty if `eid` doesn't resolve to a
-## real edge (a malformed/partial loop with a missing boundary edge -- tolerated the same way
-## `boundary_edge_ids` tolerates it).
-static func _edge_style(doc: AssetDocument, eid: int) -> Dictionary:
-	if eid == -1:
-		return {}
-	var e := doc.edges.get_edge(eid)
-	if e == null:
-		return {}
-	return {
-		"layer": e.layer, "stroke": e.stroke, "width": e.width,
-		"roughness": e.roughness, "bowing": e.bowing, "sketch_passes": e.sketch_passes,
-		"dash_length": e.dash_length, "dash_gap": e.dash_gap, "cap": e.cap, "join": e.join,
-		"line_count": e.line_count, "line_gap": e.line_gap,
-	}
-
-
-## Connects `a`-`b` with a clone of `style` (from `_edge_style`) -- no-op if `a == b` or `style`
-## is empty (nothing to clone, e.g. the seam edge it came from didn't exist).
-static func _connect_styled(doc: AssetDocument, a: int, b: int, style: Dictionary) -> void:
-	if a == b or style.is_empty():
+## Connects `a`-`b` on `layer` (a no-op if `a == b`) -- used when re-stitching a seam left behind
+## by a deleted edge during a mirror; there's no per-edge style left to carry across anymore, only
+## the layer.
+static func _connect_layer(doc: AssetDocument, a: int, b: int, layer: int) -> void:
+	if a == b:
 		return
-	connect_vertices(doc, a, b, style["layer"], style["stroke"], style["width"],
-		style["roughness"], style["bowing"], style["sketch_passes"], style["dash_length"],
-		style["dash_gap"], style["cap"], style["join"], style["line_count"], style["line_gap"])
+	connect_vertices(doc, a, b, layer)
 
 
 ## Mirrors one half of a Shape-mode selection onto the other, replacing the target side's
@@ -1910,8 +1572,8 @@ static func mirror_shape(doc: AssetDocument, target: Dictionary, dir: int) -> Ar
 		return result
 
 	# Creates (or reuses, via `connect_vertices`' own dedup) the mirrored copy of an existing
-	# edge, cloning its style + reflecting its curve offsets -- skipped if both endpoints map to
-	# themselves (a fully on-axis edge, already its own mirror).
+	# edge, reflecting its curve offsets -- skipped if both endpoints map to themselves (a fully
+	# on-axis edge, already its own mirror).
 	var mirror_edge := func(eid: int) -> int:
 		var e := doc.edges.get_edge(eid)
 		if e == null:
@@ -1920,15 +1582,12 @@ static func mirror_shape(doc: AssetDocument, target: Dictionary, dir: int) -> Ar
 		var mb: int = mirror_of_vertex.call(e.b)
 		if ma == e.a and mb == e.b:
 			return -1
-		var neid := connect_vertices(doc, ma, mb, e.layer, e.stroke, e.width, e.roughness,
-			e.bowing, e.sketch_passes, e.dash_length, e.dash_gap, e.cap, e.join, e.line_count, e.line_gap)
+		var neid := connect_vertices(doc, ma, mb, e.layer)
 		if e.is_curved():
 			var ne := doc.edges.get_edge(neid)
 			ne.curve = e.curve
 			ne.cp1 = _mirror_offset(e.cp1, axis_vertical)
 			ne.cp2 = _mirror_offset(e.cp2, axis_vertical)
-		if e.gradient != null:
-			doc.edges.get_edge(neid).gradient = e.gradient.clone()
 		return neid
 
 	# A face's boundary edges are governed entirely by `_mirror_face_loop` below (rebuilt, or
@@ -1942,8 +1601,8 @@ static func mirror_shape(doc: AssetDocument, target: Dictionary, dir: int) -> Ar
 	for f_id in faces:
 		_mirror_face_loop(doc, int(f_id), is_replace, mirror_of_vertex, mirror_edge)
 
-	# Standalone edges (open Line-tool chains caught in the same selection, or the boundary of a
-	# face `_mirror_face_loop` skipped as degenerate -- excluded above, left untouched here too).
+	# Standalone edges (the boundary of a face `_mirror_face_loop` skipped as degenerate --
+	# excluded above, left untouched here too).
 	var edge_ids: Array = target.get("edges", [])
 	for e_id in edge_ids:
 		var eid := int(e_id)
@@ -1959,12 +1618,12 @@ static func mirror_shape(doc: AssetDocument, target: Dictionary, dir: int) -> Ar
 		elif a_replace and b_replace:
 			doc.edges.remove(eid)
 		else:
-			var style := _edge_style(doc, eid)
+			var layer := e.layer
 			var keep_end := e.b if a_replace else e.a
 			doc.edges.remove(eid)
 			var mk: int = mirror_of_vertex.call(keep_end)
 			if mk != keep_end:
-				_connect_styled(doc, keep_end, mk, style)
+				_connect_layer(doc, keep_end, mk, layer)
 
 	for v in vertex_ids:
 		var vid := int(v)
@@ -2114,7 +1773,7 @@ static func _mirror_face_loop(doc: AssetDocument, fid: int, is_replace: Callable
 	if keep.size() < 2:
 		return  # a single kept vertex has no interior arc to mirror into a valid replacement
 
-	# Cache the two seam edges' styles before deleting them -- one may connect the run's other
+	# Cache the two seam edges' layer before deleting them -- one may connect the run's other
 	# end if `replace_len == 1` (kp/first_replace and last_replace/k1 are still 2 distinct edges).
 	var first_replace := int(old_loop[replace_start])
 	var last_replace := int(old_loop[(replace_start + replace_len - 1) % n])
@@ -2122,8 +1781,8 @@ static func _mirror_face_loop(doc: AssetDocument, fid: int, is_replace: Callable
 	var k1: int = keep[0]
 	var seam_end_id := doc.edges.find_between(kp, first_replace)
 	var seam_start_id := doc.edges.find_between(last_replace, k1)
-	var seam_end_style := _edge_style(doc, seam_end_id)
-	var seam_start_style := _edge_style(doc, seam_start_id)
+	var seam_end_layer := doc.edges.get_edge(seam_end_id).layer if seam_end_id != -1 else f.layer
+	var seam_start_layer := doc.edges.get_edge(seam_start_id).layer if seam_start_id != -1 else f.layer
 
 	# Delete every old edge touching the replace run: its internal consecutive pairs + both seams.
 	if seam_end_id != -1:
@@ -2156,15 +1815,15 @@ static func _mirror_face_loop(doc: AssetDocument, fid: int, is_replace: Callable
 	# Mirroring every kept-arc edge also produces the seam connection for free whenever that end
 	# IS exactly on-axis (mirroring (keep[-2], kp) yields (mirror(keep[-2]), kp) directly). An
 	# off-axis arc endpoint's mirror is a genuinely new, still-unconnected point, so it needs an
-	# explicit seam-replacement edge below, cloning the deleted seam's style.
+	# explicit seam-replacement edge below, on the same layer as the deleted seam.
 	for idx in range(keep.size() - 1):
 		var eid2 := doc.edges.find_between(keep[idx], keep[idx + 1])
 		if eid2 != -1:
 			mirror_edge.call(eid2)
 	if mkp != kp:
-		_connect_styled(doc, kp, mkp, seam_end_style)
+		_connect_layer(doc, kp, mkp, seam_end_layer)
 	if mk1 != k1:
-		_connect_styled(doc, mk1, k1, seam_start_style)
+		_connect_layer(doc, mk1, k1, seam_start_layer)
 
 
 ## Face ids in `doc` whose ENTIRE loop is contained in `vset` (a Dictionary/Set of vertex ids, or

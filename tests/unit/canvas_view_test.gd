@@ -524,7 +524,7 @@ func test_line_preview_set_and_clear() -> void:
 	_mount(c)
 	c.set_document(AssetDocument.new())
 	assert_false(c.has_line_preview())
-	c.set_line_preview([Vector2i(0, 0), Vector2i(1, 0)], Vector2i(1, 1))
+	c.set_line_preview(TopologyOps.ribbon_loop_points([Vector2(0, 0), Vector2(1, 0)]))
 	assert_true(c.has_line_preview())
 	c.clear_line_preview()
 	assert_false(c.has_line_preview())
@@ -599,10 +599,10 @@ func test_edit_scope_focus_restricts_to_focused_vertices() -> void:
 	var layer_b := doc.layers.add()
 	var v1 := doc.vertices.add(Vector2i(0, 0))
 	var v2 := doc.vertices.add(Vector2i(4, 0))
-	doc.edges.add(v1, v2, layer_a, Color.BLACK, 1)
+	doc.edges.add(v1, v2, layer_a)
 	var v3 := doc.vertices.add(Vector2i(8, 0))
 	var v4 := doc.vertices.add(Vector2i(12, 0))
-	doc.edges.add(v3, v4, layer_b, Color.BLACK, 1)
+	doc.edges.add(v3, v4, layer_b)
 	c.set_edit_focus([v1, v2])  # as if layer_a's row were selected in the Layers panel
 	assert_true(c._vertex_in_edit_scope(v1))
 	assert_false(c._vertex_in_edit_scope(v3))
@@ -619,7 +619,7 @@ func test_edit_scope_empty_focus_is_unrestricted() -> void:
 	var layer_id := doc.layers.order()[0]
 	var v1 := doc.vertices.add(Vector2i(0, 0))
 	var v2 := doc.vertices.add(Vector2i(4, 0))
-	doc.edges.add(v1, v2, layer_id, Color.BLACK, 1)
+	doc.edges.add(v1, v2, layer_id)
 	assert_true(c._vertex_in_edit_scope(v1))  # nothing selected in the Layers panel -- no restriction
 
 
@@ -635,10 +635,10 @@ func test_edit_scope_selection_adds_to_focused_shape_without_hiding_it() -> void
 	var layer_id := doc.layers.order()[0]
 	var v1 := doc.vertices.add(Vector2i(0, 0))
 	var v2 := doc.vertices.add(Vector2i(4, 0))
-	doc.edges.add(v1, v2, layer_id, Color.BLACK, 1)
+	doc.edges.add(v1, v2, layer_id)
 	var v3 := doc.vertices.add(Vector2i(8, 0))
 	var v4 := doc.vertices.add(Vector2i(12, 0))
-	doc.edges.add(v3, v4, layer_id, Color.BLACK, 1)
+	doc.edges.add(v3, v4, layer_id)
 	c.set_edit_focus([v1, v2])
 	var sel := SelectionModel.new()
 	c.set_selection(sel)
@@ -656,10 +656,10 @@ func test_edit_scope_selection_outside_focused_shape_also_shows() -> void:
 	var layer_id := doc.layers.order()[0]
 	var v1 := doc.vertices.add(Vector2i(0, 0))
 	var v2 := doc.vertices.add(Vector2i(4, 0))
-	doc.edges.add(v1, v2, layer_id, Color.BLACK, 1)
+	doc.edges.add(v1, v2, layer_id)
 	var v3 := doc.vertices.add(Vector2i(8, 0))
 	var v4 := doc.vertices.add(Vector2i(12, 0))
-	doc.edges.add(v3, v4, layer_id, Color.BLACK, 1)
+	doc.edges.add(v3, v4, layer_id)
 	c.set_edit_focus([v1, v2])
 	var sel := SelectionModel.new()
 	c.set_selection(sel)
@@ -677,10 +677,10 @@ func test_clear_edit_focus_restores_unrestricted_scope() -> void:
 	var layer_b := doc.layers.add()
 	var v1 := doc.vertices.add(Vector2i(0, 0))
 	var v2 := doc.vertices.add(Vector2i(4, 0))
-	doc.edges.add(v1, v2, layer_a, Color.BLACK, 1)
+	doc.edges.add(v1, v2, layer_a)
 	var v3 := doc.vertices.add(Vector2i(8, 0))
 	var v4 := doc.vertices.add(Vector2i(12, 0))
-	doc.edges.add(v3, v4, layer_b, Color.BLACK, 1)
+	doc.edges.add(v3, v4, layer_b)
 	c.set_edit_focus([v1, v2])
 	c.clear_edit_focus()  # as if nothing is selected in the Layers panel anymore
 	assert_true(c._vertex_in_edit_scope(v1))
@@ -694,8 +694,8 @@ func test_is_in_edit_scope_edge_and_face_restricted_by_focus() -> void:
 	c.set_document(doc)
 	var layer_a := doc.layers.order()[0]
 	var layer_b := doc.layers.add()
-	var fid_a := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer_a, Color.RED, Color.BLACK, 2)
-	var fid_b := TopologyOps.add_default_shape(doc, Vector2i(24, 24), 4, layer_b, Color.RED, Color.BLACK, 2)
+	var fid_a := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer_a, Color.RED)
+	var fid_b := TopologyOps.add_default_shape(doc, Vector2i(24, 24), 4, layer_b, Color.RED)
 	var eid_a: int = TopologyOps.boundary_edge_ids(doc, fid_a)[0]
 	var eid_b: int = TopologyOps.boundary_edge_ids(doc, fid_b)[0]
 	var comp_a := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid_a)
@@ -715,8 +715,8 @@ func test_is_in_edit_scope_focused_shape_excludes_sibling_on_same_layer() -> voi
 	var doc := AssetDocument.new()
 	c.set_document(doc)
 	var layer_id := doc.layers.order()[0]
-	var fid_a := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer_id, Color.RED, Color.BLACK, 2)
-	var fid_b := TopologyOps.add_default_shape(doc, Vector2i(24, 24), 4, layer_id, Color.RED, Color.BLACK, 2)
+	var fid_a := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer_id, Color.RED)
+	var fid_b := TopologyOps.add_default_shape(doc, Vector2i(24, 24), 4, layer_id, Color.RED)
 	var eid_b: int = TopologyOps.boundary_edge_ids(doc, fid_b)[0]
 	var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid_a)
 	var verts: Array[int] = []
@@ -735,8 +735,8 @@ func test_is_in_edit_scope_real_selection_shows_even_outside_focus() -> void:
 	c.set_document(doc)
 	var layer_a := doc.layers.order()[0]
 	var layer_b := doc.layers.add()
-	var fid_a := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer_a, Color.RED, Color.BLACK, 2)
-	var fid_b := TopologyOps.add_default_shape(doc, Vector2i(24, 24), 4, layer_b, Color.RED, Color.BLACK, 2)
+	var fid_a := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer_a, Color.RED)
+	var fid_b := TopologyOps.add_default_shape(doc, Vector2i(24, 24), 4, layer_b, Color.RED)
 	var comp_a := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid_a)
 	var verts_a: Array[int] = []
 	for v in comp_a["vertices"]:
@@ -754,7 +754,7 @@ func test_is_in_edit_scope_selecting_one_edge_of_focused_shape_keeps_siblings_in
 	var doc := AssetDocument.new()
 	c.set_document(doc)
 	var layer_id := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer_id, Color.RED, Color.BLACK, 2)
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer_id, Color.RED)
 	var boundary: Array[int] = TopologyOps.boundary_edge_ids(doc, fid)
 	var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
 	var verts: Array[int] = []
@@ -773,291 +773,6 @@ func test_is_in_edit_scope_selecting_one_edge_of_focused_shape_keeps_siblings_in
 ## Godot's draw_line/draw_polyline have no cap control at all, so drawing a default-round-capped
 ## edge via the fast path would silently render it butt-capped, leaving gaps at shared vertices
 ## between edges meeting at a sharp/reflex angle. See DEVLOG 2026-08-09.
-func test_edge_needs_ribbon_true_for_default_round_cap_edge() -> void:
-	var c := CanvasView.new()
-	_mount(c)
-	var doc := AssetDocument.new()
-	c.set_document(doc)
-	var v1 := doc.vertices.add(Vector2i(0, 0))
-	var v2 := doc.vertices.add(Vector2i(4, 0))
-	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 1)
-	assert_true(c.view_edge_needs_ribbon(eid))
-
-
-## Only a genuinely butt-capped + miter-joined edge matches what draw_line/draw_polyline already
-## render natively (flat-ended abutting quads) -- the one case that can skip the ribbon path.
-func test_edge_needs_ribbon_false_for_butt_cap_miter_join_edge() -> void:
-	var c := CanvasView.new()
-	_mount(c)
-	var doc := AssetDocument.new()
-	c.set_document(doc)
-	var v1 := doc.vertices.add(Vector2i(0, 0))
-	var v2 := doc.vertices.add(Vector2i(4, 0))
-	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 1, 0.0, 0.0, 1,
-		0.0, 0.0, StrokeRibbon.Cap.BUTT, StrokeRibbon.Join.MITER, 1, 0.0)
-	assert_false(c.view_edge_needs_ribbon(eid))
-
-
-## Regression test for the "shape edges not visible in Edge mode" bug (2026-08-09): a fresh
-## shape's boundary edges have no real outline (Color.TRANSPARENT stroke, 0 width -- see
-## TopologyOps.add_polygon_shape's default) by design, so they render nothing at rest. But
-## selecting one in Edge mode used to render nothing too, since the old gate suppressed hover/
-## select recolor outright for any edge without a "real" outline -- the only fallback (the
-## face-selection overlay) never fires for an individual EDGE-kind selection. Selecting must show
-## a real, visible color even though the shape has no outline yet.
-func test_selecting_no_outline_edge_shows_visible_color() -> void:
-	var c := CanvasView.new()
-	_mount(c)
-	var doc := AssetDocument.new()
-	c.set_document(doc)
-	var v1 := doc.vertices.add(Vector2i(0, 0))
-	var v2 := doc.vertices.add(Vector2i(4, 0))
-	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.TRANSPARENT, 0.0)
-	var style := c.view_resolved_edge_style(eid, true, false)
-	var color: Color = style["color"]
-	assert_eq(color, ThemeProvider.COLOR_EDGE_SELECTED)
-	assert_gt(float(style["width"]), 0.0)
-	assert_false(c.view_edge_uses_halo(eid, true, false))  # nothing real to preserve underneath
-
-
-## Bug fix regression: a selected/hovered edge WITH a real stroke color (e.g. a Line-tool line's
-## default solid black) used to fully recolor to the highlight color, hiding the real color of the
-## whole line -- the only way to confirm what was selected was to deselect it again. It must now
-## draw as a halo (highlight color) with the real color/width still visible on top.
-func test_selecting_real_stroke_edge_draws_halo_not_flat_recolor() -> void:
-	var c := CanvasView.new()
-	_mount(c)
-	var doc := AssetDocument.new()
-	c.set_document(doc)
-	var v1 := doc.vertices.add(Vector2i(0, 0))
-	var v2 := doc.vertices.add(Vector2i(4, 0))
-	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 0.1)
-	assert_true(c.view_edge_uses_halo(eid, true, false))
-	assert_true(c.view_edge_uses_halo(eid, false, true))
-	assert_false(c.view_edge_uses_halo(eid, false, false))  # at rest: no highlight pass at all
-
-
-## Bug fix regression: the halo's extra width used to be a flat "+1px" over the real stroke width,
-## so a thick line zoomed in close got a razor-thin ring (imperceptible next to a 30px-wide stroke).
-## The margin must grow proportionally with the real stroke's own on-screen width, not stay fixed.
-func test_hover_halo_margin_scales_with_stroke_width_not_fixed() -> void:
-	var c := CanvasView.new()
-	_mount(c)
-	var doc := AssetDocument.new()
-	c.set_document(doc)
-	var v1 := doc.vertices.add(Vector2i(0, 0))
-	var v2 := doc.vertices.add(Vector2i(4, 0))
-	# Thin line: cheap zoom-independent floor still applies.
-	var thin_eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 0.05)
-	var thin_margin := float(c.view_resolved_edge_style(thin_eid, false, true)["width"]) - c.view_edge_real_width(thin_eid)
-	# Thick line (as if zoomed in close, or just a chunky stroke): margin must scale up with it,
-	# not stay pinned at the same tiny floor.
-	var thick_eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 3.0)
-	var thick_margin := float(c.view_resolved_edge_style(thick_eid, false, true)["width"]) - c.view_edge_real_width(thick_eid)
-	assert_gt(thick_margin, thin_margin * 2.0)
-
-
-## Bug fix regression: hovering/selecting a gradient-stroked edge used to flatten it to a single
-## solid color for the whole real-stroke pass -- the gradient must keep painting underneath the
-## halo, same as the real color does.
-func test_hovering_gradient_edge_keeps_gradient_not_flat_color() -> void:
-	var c := CanvasView.new()
-	_mount(c)
-	var doc := AssetDocument.new()
-	c.set_document(doc)
-	var v1 := doc.vertices.add(Vector2i(0, 0))
-	var v2 := doc.vertices.add(Vector2i(4, 0))
-	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.GREEN, 0.5)
-	var eg := EdgeGradient.new()
-	eg.stops = [FaceGradient.Stop.new(0.0, Color.GREEN), FaceGradient.Stop.new(1.0, Color.RED)]
-	doc.edges.set_gradient(eid, eg)
-	assert_not_null(c.view_edge_effective_gradient(eid, false, true))
-	assert_not_null(c.view_edge_effective_gradient(eid, true, false))
-	assert_not_null(c.view_edge_effective_gradient(eid, false, false))
-
-
-## Bug fix regression: EdgeStore.set_gradient resyncs `e.stroke` to the gradient's own first stop
-## color (a resolved-cache, see its own comment) -- so a gradient whose first stop is transparent
-## (e.g. transparent-in/opaque-middle/transparent-out) left `e.stroke.a == 0.0`, and the old
-## `has_real_outline` check read `e.stroke` alone, misjudging the whole edge as outline-less the
-## instant it was selected/hovered -- it fell back to that transparent flat `e.stroke` instead of
-## drawing the gradient at all, rendering fully invisible even though the gradient itself has real
-## opaque color in the middle. `has_real_outline` must count a gradient edge as real regardless of
-## its first stop's own alpha.
-func test_selecting_gradient_edge_with_transparent_first_stop_still_shows_gradient() -> void:
-	var c := CanvasView.new()
-	_mount(c)
-	var doc := AssetDocument.new()
-	c.set_document(doc)
-	var v1 := doc.vertices.add(Vector2i(0, 0))
-	var v2 := doc.vertices.add(Vector2i(4, 0))
-	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 0.5)
-	var eg := EdgeGradient.new()
-	eg.stops = [FaceGradient.Stop.new(0.0, Color(0.0, 0.0, 0.0, 0.0)), FaceGradient.Stop.new(1.0, Color.BLACK)]
-	doc.edges.set_gradient(eid, eg)
-	assert_lt(doc.edges.get_edge(eid).stroke.a, 0.001)  # resynced to the transparent first stop
-	assert_not_null(c.view_edge_effective_gradient(eid, true, false))
-	assert_not_null(c.view_edge_effective_gradient(eid, false, true))
-	assert_not_null(c.view_edge_effective_gradient(eid, false, false))
-	assert_true(c.view_edge_uses_halo(eid, true, false))
-
-
-## --- Edge stroke gradient rendering --------------------------------------------------------
-
-
-## Bug fix regression (2026-08-14): coloring used to project onto one FIXED axis computed once at
-## the edge's own midpoint -- fine for a roughly-straight edge, but on a strongly bowed one, points
-## far from the midpoint (even ones sitting exactly ON the centerline) picked up whatever t that
-## single infinite-line projection happened to give them, smearing the gradient length-wise along
-## the whole bend instead of banding across the stroke's own width everywhere. Coloring is now purely
-## LOCAL: nearest-point-on-centerline + perpendicular offset there, so any point on the centerline
-## itself always reads as the middle stop, no matter how far along a bend it sits.
-## Regression: a short, wide edge (length only ~4x its own width) turned solid white the instant
-## tip_fade was enabled -- StrokeRibbon.build_strip on a straight 2-point centerline produces a
-## ribbon with only its two endpoint rows, both of which _edge_gradient_colors correctly colors
-## fully toward the tip color (both really are exactly at distance 0 from an end); the GPU then
-## linearly interpolates vertex color between those two all-tip-colored rows across the WHOLE
-## stroke, not just its ends. `_subdivide_for_tip_fade` inserts a genuine "still normal" vertex at
-## the fade boundary so the interpolation stays confined to the fade region itself.
-func test_tip_fade_steps_scales_with_fade_length_clamped_to_range() -> void:
-	var c := CanvasView.new()
-	_mount(c)
-	assert_eq(c.view_tip_fade_steps(3.0), 2)  # ceili(3/3)=1, clamped up to the MIN
-	assert_eq(c.view_tip_fade_steps(6.0), 2)
-	assert_eq(c.view_tip_fade_steps(9.0), 3)
-	assert_eq(c.view_tip_fade_steps(1000.0), 24)  # clamped to the MAX
-
-
-## A single boundary vertex per end (the first version of this fix) stopped the whole stroke from
-## turning solid the tip color, but a straight 2-point base still only got ONE quad spanning the
-## entire fade region -- the GPU's linear interpolation across that one quad reads as a sharp
-## diagonal facet/wedge, not a smooth fade (reported: Butt cap + Fade Corners showed hard diagonal
-## lines). `_tip_fade_steps` scales the subdivision count with the fade region's own length so
-## multiple quads approximate a smooth blend instead.
-func test_subdivide_for_tip_fade_inserts_multiple_points_scaled_to_fade_length() -> void:
-	var c := CanvasView.new()
-	_mount(c)
-	var pts := PackedVector2Array([Vector2(0, 0), Vector2(0, 100)])
-	var out := c.view_subdivide_for_tip_fade(pts, 10.0)  # _tip_fade_steps(10.0) == 4
-	assert_eq(out.size(), 10)  # 2 original endpoints + 4 new points per end
-	assert_eq(out[0], Vector2(0, 0))
-	assert_eq(out[out.size() - 1], Vector2(0, 100))
-	assert_eq(out[1], Vector2(0, 2.5))  # 10 * 1/4, first step nearest the start
-	assert_eq(out[4], Vector2(0, 10))  # the fade boundary itself, nearest the start
-	assert_eq(out[5], Vector2(0, 90))  # the fade boundary itself, nearest the end (mirrors out[4])
-	assert_eq(out[out.size() - 2], Vector2(0, 97.5))  # first step nearest the end (mirrors out[1])
-	for i in out.size() - 1:
-		assert_gt(out[i + 1].y, out[i].y)  # strictly increasing arc-length order, no duplicates
-
-
-func test_subdivide_for_tip_fade_noop_when_distance_is_zero() -> void:
-	var c := CanvasView.new()
-	_mount(c)
-	var pts := PackedVector2Array([Vector2(0, 0), Vector2(0, 100)])
-	assert_eq(c.view_subdivide_for_tip_fade(pts, 0.0), pts)
-
-
-## Fade distance right at an existing endpoint -- no new vertex needed, would be a degenerate
-## zero-length quad.
-func test_subdivide_for_tip_fade_skips_insert_when_already_at_a_vertex() -> void:
-	var c := CanvasView.new()
-	_mount(c)
-	var pts := PackedVector2Array([Vector2(0, 0), Vector2(0, 100)])
-	var out := c.view_subdivide_for_tip_fade(pts, 0.005)  # within the 0.01px tolerance of vertex 0
-	assert_eq(out.size(), 2)
-
-
-## A very short edge where the two fade regions overlap -- every insertion still lands at its own
-## correct arc-length position, in strictly sorted order, regardless of which end it was computed
-## from or which order the two independent per-step inserts ran in.
-func test_subdivide_for_tip_fade_handles_overlapping_fade_regions_on_a_short_edge() -> void:
-	var c := CanvasView.new()
-	_mount(c)
-	var pts := PackedVector2Array([Vector2(0, 0), Vector2(0, 10)])
-	var out := c.view_subdivide_for_tip_fade(pts, 8.0)  # 2*8=16 > total length 10 -- regions overlap
-	assert_eq(out[0], Vector2(0, 0))
-	assert_eq(out[out.size() - 1], Vector2(0, 10))
-	assert_gt(out.size(), 2)  # real subdivision happened
-	for i in out.size() - 1:
-		assert_gt(out[i + 1].y, out[i].y)  # still strictly sorted despite the overlap
-
-
-## Regression: `_draw_gradient_ribbon` passed `strip["start_tangent"]` (StrokeRibbon's own "away
-## from the line" cap-extension direction, i.e. backward) straight into `_cap_gradient_colors`,
-## which needs the FORWARD travel direction to agree with `_cross_track_t`'s own normal convention
-## -- the START cap's fan came out left-right mirrored relative to the body at that end. Only the
-## end cap (whose tangent already points forward) was ever covered by
-## `test_cap_gradient_colors_matches_body_cross_track_at_rail_junction` above; this test exercises
-## the real caller (`view_gradient_ribbon_batch`, the actual `_draw_gradient_ribbon` assembly) on a
-## BENT base so the start and end tangents genuinely differ -- a sign error here would have shown up
-## as a color mismatch right at the start rail junction.
-func test_gradient_ribbon_start_cap_matches_body_at_rail_junction() -> void:
-	var c := CanvasView.new()
-	_mount(c)
-	var eg := EdgeGradient.new()
-	eg.stops = [FaceGradient.Stop.new(0.0, Color.RED), FaceGradient.Stop.new(1.0, Color.BLUE)]
-	var base := PackedVector2Array([Vector2(0, 10), Vector2(10, 10), Vector2(10, 0)])
-	var strip := StrokeRibbon.build_strip(base, 4.0, StrokeRibbon.Cap.ROUND, StrokeRibbon.Join.MITER)
-	var batch := c.view_gradient_ribbon_batch(strip, eg, base, 4.0)
-	var verts: PackedVector2Array = batch["verts"]
-	var colors: PackedColorArray = batch["colors"]
-	for rail_point in [(strip["left"] as PackedVector2Array)[0], (strip["right"] as PackedVector2Array)[0]]:
-		var expected := c.view_edge_gradient_colors(PackedVector2Array([rail_point]), eg, base, 4.0)[0]
-		var found := false
-		for i in verts.size():
-			if verts[i].distance_to(rail_point) < 0.001:
-				assert_eq(colors[i], expected)
-				found = true
-				break
-		assert_true(found)
-
-
-## Companion to the above: hovering (not selected) a no-outline edge must be visible too --
-## Edge/Curve mode's hover preview is how a user confirms a click will land on that edge at all.
-func test_hovering_no_outline_edge_shows_visible_color() -> void:
-	var c := CanvasView.new()
-	_mount(c)
-	var doc := AssetDocument.new()
-	c.set_document(doc)
-	var v1 := doc.vertices.add(Vector2i(0, 0))
-	var v2 := doc.vertices.add(Vector2i(4, 0))
-	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.TRANSPARENT, 0.0)
-	var style := c.view_resolved_edge_style(eid, false, true)
-	var color: Color = style["color"]
-	assert_eq(color, ThemeProvider.COLOR_EDGE_HOVER)
-
-
-## A no-outline edge at rest (neither selected nor hovered) must still stay outline-less --
-## the fix above only widens selection/hover, not the base render (see DEVLOG 2026-08-06 (4),
-## the original "fabricated a huge opaque stroke" bug this must not reintroduce).
-func test_no_outline_edge_stays_transparent_when_unselected_and_unhovered() -> void:
-	var c := CanvasView.new()
-	_mount(c)
-	var doc := AssetDocument.new()
-	c.set_document(doc)
-	var v1 := doc.vertices.add(Vector2i(0, 0))
-	var v2 := doc.vertices.add(Vector2i(4, 0))
-	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.TRANSPARENT, 0.0)
-	var style := c.view_resolved_edge_style(eid, false, false)
-	var color: Color = style["color"]
-	assert_eq(color.a, 0.0)
-
-
-## A leftover large raw width on a no-outline edge (legacy data, see DEVLOG 2026-08-06 (4)) must
-## not fabricate an oversized selection stroke -- selection/hover ignore the edge's own width in
-## that case, using the same small baseline a fresh zero-width edge gets.
-func test_selecting_no_outline_edge_with_stale_large_width_stays_thin() -> void:
-	var c := CanvasView.new()
-	_mount(c)
-	var doc := AssetDocument.new()
-	c.set_document(doc)
-	var v1 := doc.vertices.add(Vector2i(0, 0))
-	var v2 := doc.vertices.add(Vector2i(4, 0))
-	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color(1, 1, 1, 0.0), 1.0)
-	var style := c.view_resolved_edge_style(eid, true, false)
-	assert_eq(float(style["width"]), 3.0)  # same baseline a fresh zero-width edge would get, not a huge stroke
-
-
 func test_vertex_hidden_when_sole_owner_edge_hidden() -> void:
 	var c := CanvasView.new()
 	_mount(c)
@@ -1065,7 +780,7 @@ func test_vertex_hidden_when_sole_owner_edge_hidden() -> void:
 	c.set_document(doc)
 	var v1 := doc.vertices.add(Vector2i(0, 0))
 	var v2 := doc.vertices.add(Vector2i(4, 0))
-	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 1)
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0])
 	assert_true(c._vertex_on_visible_layer(v1))
 	doc.edges.set_hidden(eid, true)
 	assert_false(c._vertex_on_visible_layer(v1))
@@ -1079,8 +794,8 @@ func test_vertex_stays_visible_if_other_owner_unhidden() -> void:
 	var v1 := doc.vertices.add(Vector2i(0, 0))
 	var v2 := doc.vertices.add(Vector2i(4, 0))
 	var v3 := doc.vertices.add(Vector2i(4, 4))
-	var hidden_eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 1)
-	doc.edges.add(v1, v3, doc.layers.order()[0], Color.BLACK, 1)
+	var hidden_eid := doc.edges.add(v1, v2, doc.layers.order()[0])
+	doc.edges.add(v1, v3, doc.layers.order()[0])
 	doc.edges.set_hidden(hidden_eid, true)
 	assert_true(c._vertex_on_visible_layer(v1))
 
@@ -1091,10 +806,10 @@ func test_vertex_hidden_when_sole_owner_face_hidden() -> void:
 	var doc := AssetDocument.new()
 	c.set_document(doc)
 	var layer := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.WHITE, Color.BLACK, 1.0)
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.WHITE)
 	var v1 := doc.faces.get_face(fid).loop[0]
 	assert_true(c._vertex_on_visible_layer(v1))
-	TopologyOps.set_shape_hidden(doc, SelectionModel.Kind.FACE, fid, true)
+	TopologyOps.set_shape_hidden(doc, fid, true)
 	assert_false(c._vertex_on_visible_layer(v1))
 
 
@@ -1106,342 +821,10 @@ func test_vertex_hidden_when_owner_layer_not_visible() -> void:
 	var v1 := doc.vertices.add(Vector2i(0, 0))
 	var v2 := doc.vertices.add(Vector2i(4, 0))
 	var layer := doc.layers.order()[0]
-	doc.edges.add(v1, v2, layer, Color.BLACK, 1)
+	doc.edges.add(v1, v2, layer)
 	assert_true(c._vertex_on_visible_layer(v1))
 	doc.layers.set_visible(layer, false)
 	assert_false(c._vertex_on_visible_layer(v1))
-
-
-func test_edge_needs_ribbon_true_when_dashed() -> void:
-	var c := CanvasView.new()
-	_mount(c)
-	var doc := AssetDocument.new()
-	c.set_document(doc)
-	var v1 := doc.vertices.add(Vector2i(0, 0))
-	var v2 := doc.vertices.add(Vector2i(4, 0))
-	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 1, 0.0, 0.0, 1, 4.0, 2.0)
-	assert_true(c.view_edge_needs_ribbon(eid))
-
-
-func test_edge_needs_ribbon_true_when_multi_line() -> void:
-	var c := CanvasView.new()
-	_mount(c)
-	var doc := AssetDocument.new()
-	c.set_document(doc)
-	var v1 := doc.vertices.add(Vector2i(0, 0))
-	var v2 := doc.vertices.add(Vector2i(4, 0))
-	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 1, 0.0, 0.0, 1,
-		0.0, 0.0, StrokeRibbon.Cap.ROUND, StrokeRibbon.Join.ROUND, 2, 3.0)
-	assert_true(c.view_edge_needs_ribbon(eid))
-
-
-## A plain (non-dashed, non-multi-line) edge whose cap isn't BUTT (the one cap draw_line/
-## draw_polyline's native flat-quad rendering actually matches) still needs the ribbon path --
-## otherwise draw_line/draw_polyline would silently ignore the cap style (they have no cap/join
-## control at all), even though SvgExporter always respects it on export. Regression test for the
-## "cap/join edits don't show on canvas" bug.
-func test_edge_needs_ribbon_true_when_cap_non_default() -> void:
-	var c := CanvasView.new()
-	_mount(c)
-	var doc := AssetDocument.new()
-	c.set_document(doc)
-	var v1 := doc.vertices.add(Vector2i(0, 0))
-	var v2 := doc.vertices.add(Vector2i(4, 0))
-	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 1, 0.0, 0.0, 1,
-		0.0, 0.0, StrokeRibbon.Cap.SQUARE, StrokeRibbon.Join.ROUND, 1, 0.0)
-	assert_true(c.view_edge_needs_ribbon(eid))
-
-
-## Cap pinned to BUTT here so this isolates join alone (a non-BUTT cap already forces the ribbon
-## path regardless of join, per the test above).
-func test_edge_needs_ribbon_true_when_join_non_default() -> void:
-	var c := CanvasView.new()
-	_mount(c)
-	var doc := AssetDocument.new()
-	c.set_document(doc)
-	var v1 := doc.vertices.add(Vector2i(0, 0))
-	var v2 := doc.vertices.add(Vector2i(4, 0))
-	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 1, 0.0, 0.0, 1,
-		0.0, 0.0, StrokeRibbon.Cap.BUTT, StrokeRibbon.Join.BEVEL, 1, 0.0)
-	assert_true(c.view_edge_needs_ribbon(eid))
-
-
-## Regression test: EdgeGradient's axis is perpendicular to the stroke (bands ACROSS its width), and
-## only ribbon geometry has width to band across -- draw_line/draw_polyline_colors only ever vary
-## color along a polyline's LENGTH. A gradient edge with otherwise-plain cap/join/dash (the one combo
-## that used to skip the ribbon path entirely) rendered as one flat fill instead of a band. See
-## DEVLOG "gradient edge falls back to a flat middle-stop fill on Butt+Miter, no-dash, single-line".
-func test_edge_needs_ribbon_true_when_gradient_even_with_default_flat_style() -> void:
-	var c := CanvasView.new()
-	_mount(c)
-	var doc := AssetDocument.new()
-	c.set_document(doc)
-	var v1 := doc.vertices.add(Vector2i(0, 0))
-	var v2 := doc.vertices.add(Vector2i(4, 0))
-	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 1, 0.0, 0.0, 1,
-		0.0, 0.0, StrokeRibbon.Cap.BUTT, StrokeRibbon.Join.MITER, 1, 0.0)
-	var eg := EdgeGradient.new()
-	eg.stops = [FaceGradient.Stop.new(0.0, Color.WHITE), FaceGradient.Stop.new(1.0, Color.BLACK)]
-	doc.edges.set_gradient(eid, eg)
-	assert_true(c.view_edge_needs_ribbon(eid))
-
-
-## --- _joint_cap_overrides -- flush an interior chain joint's cap instead of drawing a free-end cap
-## fan there (2026-08-15), so `_draw_standalone_line_joints`'s real join-bridge geometry (below) has
-## a clean gap to fill instead of double-drawing. Two independent EdgeData records meeting at a
-## shared vertex still never fuse into one ribbon, but each should stop drawing its OWN cap fan at a
-## joint that isn't a real free end -- a plain cap fan can't do this job on its own (overlapping fans
-## are an invisible no-op for a flat color, but a gradient's per-vertex-colored fan reads as a solid
-## "ball"; BUTT alone just leaves a wedge-shaped gap on any bent joint instead). Both bugs, and this
-## fix, are documented in DEVLOG 2026-08-15. Regression test for the original "Merge Lines" bug:
-## welding two lines left a visible bump at the new shared vertex.
-
-## A lone edge's own ends are real free ends -- no neighbor to flush against, cap stays as authored.
-func test_joint_cap_overrides_lone_edge_keeps_its_own_cap() -> void:
-	var c := CanvasView.new()
-	_mount(c)
-	var doc := AssetDocument.new()
-	c.set_document(doc)
-	var v1 := doc.vertices.add(Vector2i(0, 0))
-	var v2 := doc.vertices.add(Vector2i(4, 0))
-	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 1)  # default ROUND/ROUND
-	var caps := c.view_joint_cap_overrides(eid)
-	assert_eq(caps[0], StrokeRibbon.Cap.ROUND)
-	assert_eq(caps[1], StrokeRibbon.Cap.ROUND)
-
-
-## Two PLAIN (flat-color) standalone lines sharing a vertex: the shared end on EACH edge flushes to
-## BUTT (the join-bridge fill below covers the resulting gap), but each edge's OTHER, still-free end
-## keeps its own authored cap.
-func test_joint_cap_overrides_flushes_shared_end_of_two_flat_standalone_edges() -> void:
-	var c := CanvasView.new()
-	_mount(c)
-	var doc := AssetDocument.new()
-	c.set_document(doc)
-	var layer := doc.layers.order()[0]
-	var v1 := doc.vertices.add(Vector2i(0, 0))
-	var v2 := doc.vertices.add(Vector2i(4, 0))
-	var v3 := doc.vertices.add(Vector2i(8, 0))
-	var e1 := doc.edges.add(v1, v2, layer, Color.BLACK, 1)
-	var e2 := doc.edges.add(v2, v3, layer, Color.BLACK, 1)
-	var caps1 := c.view_joint_cap_overrides(e1)
-	assert_eq(caps1[0], StrokeRibbon.Cap.ROUND)  # v1: still a free end
-	assert_eq(caps1[1], StrokeRibbon.Cap.BUTT)  # v2: shared joint, bridged
-	var caps2 := c.view_joint_cap_overrides(e2)
-	assert_eq(caps2[0], StrokeRibbon.Cap.BUTT)  # v2: shared joint, bridged
-	assert_eq(caps2[1], StrokeRibbon.Cap.ROUND)  # v3: still a free end
-
-
-## Same for GRADIENT edges -- eligibility doesn't special-case gradient vs. flat, both get bridged.
-func test_joint_cap_overrides_flushes_shared_end_of_two_gradient_standalone_edges() -> void:
-	var c := CanvasView.new()
-	_mount(c)
-	var doc := AssetDocument.new()
-	c.set_document(doc)
-	var layer := doc.layers.order()[0]
-	var v1 := doc.vertices.add(Vector2i(0, 0))
-	var v2 := doc.vertices.add(Vector2i(4, 0))
-	var v3 := doc.vertices.add(Vector2i(8, 0))
-	var e1 := doc.edges.add(v1, v2, layer, Color.BLACK, 1)
-	var e2 := doc.edges.add(v2, v3, layer, Color.BLACK, 1)
-	var eg := EdgeGradient.new()
-	eg.stops = [FaceGradient.Stop.new(0.0, Color.WHITE), FaceGradient.Stop.new(1.0, Color.BLACK)]
-	doc.edges.set_gradient(e1, eg)
-	doc.edges.set_gradient(e2, eg)
-	var caps1 := c.view_joint_cap_overrides(e1)
-	assert_eq(caps1[0], StrokeRibbon.Cap.ROUND)  # v1: still a free end
-	assert_eq(caps1[1], StrokeRibbon.Cap.BUTT)  # v2: shared joint
-	var caps2 := c.view_joint_cap_overrides(e2)
-	assert_eq(caps2[0], StrokeRibbon.Cap.BUTT)  # v2: shared joint
-	assert_eq(caps2[1], StrokeRibbon.Cap.ROUND)  # v3: still a free end
-
-
-## A DASHED edge at a joint isn't bridge-eligible (a solid fill would wrongly cover a dash gap meant
-## to land right at the joint) -- both ends keep their own authored cap, nothing gets flushed.
-func test_joint_cap_overrides_skips_dashed_partner() -> void:
-	var c := CanvasView.new()
-	_mount(c)
-	var doc := AssetDocument.new()
-	c.set_document(doc)
-	var layer := doc.layers.order()[0]
-	var v1 := doc.vertices.add(Vector2i(0, 0))
-	var v2 := doc.vertices.add(Vector2i(4, 0))
-	var v3 := doc.vertices.add(Vector2i(8, 0))
-	var e1 := doc.edges.add(v1, v2, layer, Color.BLACK, 1)
-	var e2 := doc.edges.add(v2, v3, layer, Color.BLACK, 1)
-	doc.edges.get_edge(e2).dash_length = 1.0
-	doc.edges.get_edge(e2).dash_gap = 0.5
-	var caps1 := c.view_joint_cap_overrides(e1)
-	assert_eq(caps1[1], StrokeRibbon.Cap.ROUND)  # v2: partner dashed, not bridged
-
-
-## A branch point (3 standalone edges sharing one vertex) has no single continuation direction to
-## flush against -- left alone (still each edge's own authored cap), rather than leaving gaps.
-func test_joint_cap_overrides_leaves_branch_point_alone() -> void:
-	var c := CanvasView.new()
-	_mount(c)
-	var doc := AssetDocument.new()
-	c.set_document(doc)
-	var layer := doc.layers.order()[0]
-	var hub := doc.vertices.add(Vector2i(0, 0))
-	var v1 := doc.vertices.add(Vector2i(4, 0))
-	var v2 := doc.vertices.add(Vector2i(-4, 0))
-	var v3 := doc.vertices.add(Vector2i(0, 4))
-	var e1 := doc.edges.add(hub, v1, layer, Color.BLACK, 1)
-	doc.edges.add(hub, v2, layer, Color.BLACK, 1)
-	doc.edges.add(hub, v3, layer, Color.BLACK, 1)
-	var caps := c.view_joint_cap_overrides(e1)
-	assert_eq(caps[0], StrokeRibbon.Cap.ROUND)  # hub: 3-way branch, left alone
-
-
-## A face's boundary edge is never standalone -- its corners are real joins (see the `join` field),
-## not a "Merge Lines"-style chain joint, so this must never touch them.
-func test_joint_cap_overrides_leaves_face_boundary_alone() -> void:
-	var c := CanvasView.new()
-	_mount(c)
-	var doc := AssetDocument.new()
-	c.set_document(doc)
-	var layer := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLACK, 2)
-	var boundary := TopologyOps.boundary_edge_ids(doc, fid)
-	var caps := c.view_joint_cap_overrides(boundary[0])
-	assert_eq(caps[0], StrokeRibbon.Cap.ROUND)
-	assert_eq(caps[1], StrokeRibbon.Cap.ROUND)
-
-
-## --- _draw_joint_bridge / view_joint_bridge_batch -- real join geometry bridging two independent
-## standalone edges at a shared vertex (2026-08-15), replacing the cap-fan approximation entirely:
-## neither an overlapping round-cap fan (fine for flat color, a "ball" for gradient) nor a bare BUTT
-## flush (a wedge gap on any bent joint) can fill this correctly on their own. Honors `e1.join`
-## (Miter/Round/Bevel) for real, finally making the Join setting mean something for standalone lines
-## too, not just face boundaries. See DEVLOG 2026-08-15.
-
-## A 90-degree bend between two flat-color edges produces a fillable bridge polygon, uniformly the
-## edges' own flat color, regardless of which join style is requested.
-func test_joint_bridge_batch_fills_bent_flat_joint_for_every_join_style() -> void:
-	var c := CanvasView.new()
-	_mount(c)
-	c.set_base_cell_px(24.0)
-	var doc := AssetDocument.new()
-	c.set_document(doc)
-	var layer := doc.layers.order()[0]
-	for join in [StrokeRibbon.Join.MITER, StrokeRibbon.Join.ROUND, StrokeRibbon.Join.BEVEL]:
-		var v1 := doc.vertices.add(Vector2i(-4, 0))
-		var v2 := doc.vertices.add(Vector2i(0, 0))
-		var v3 := doc.vertices.add(Vector2i(0, -4))
-		var e1 := doc.edges.add(v1, v2, layer, Color.BLACK, 1)
-		var e2 := doc.edges.add(v2, v3, layer, Color.BLACK, 1)
-		doc.edges.get_edge(e1).join = join
-		doc.edges.get_edge(e2).join = join
-		var batch := c.view_joint_bridge_batch(e1, e2, v2)
-		var indices: PackedInt32Array = batch["indices"]
-		assert_true(indices.size() >= 3)
-		var colors: PackedColorArray = batch["colors"]
-		assert_true(colors.size() > 0)
-		for col in colors:
-			assert_eq(col, Color.BLACK)
-
-
-## A gradient's cross-track extremes (t=0/t=1) show up at the bridge's own rail-corner boundary
-## points, same as they would on either edge's own body rail at that exact spot. The apex of each
-## fan sits AT the shared vertex, i.e. ON the centerline (t=0.5) -- NOT at either rail's extreme.
-## Regression test for a real bug: on a rim-dark/core-bright "glow" gradient (dark at both t=0 and
-## t=1, bright at t=0.5 -- exactly the reported asset's stops), coloring the apex with the boundary's
-## extreme color painted a dark wedge right over the bridge's own brightest point, at the very joint
-## the whole feature exists to fix (reported with a screenshot: the gap was closed, but a dark notch
-## remained sitting on top of what should have been the brightest spot).
-func test_joint_bridge_batch_gradient_apex_uses_centerline_not_rail_extreme() -> void:
-	var c := CanvasView.new()
-	_mount(c)
-	c.set_base_cell_px(24.0)
-	var doc := AssetDocument.new()
-	c.set_document(doc)
-	var layer := doc.layers.order()[0]
-	var v1 := doc.vertices.add(Vector2i(-4, 0))
-	var v2 := doc.vertices.add(Vector2i(0, 0))
-	var v3 := doc.vertices.add(Vector2i(0, -4))
-	var e1 := doc.edges.add(v1, v2, layer, Color.BLACK, 1)
-	var e2 := doc.edges.add(v2, v3, layer, Color.BLACK, 1)
-	doc.edges.get_edge(e1).join = StrokeRibbon.Join.BEVEL
-	doc.edges.get_edge(e2).join = StrokeRibbon.Join.BEVEL
-	var eg := EdgeGradient.new()
-	eg.stops = [FaceGradient.Stop.new(0.0, Color.BLACK), FaceGradient.Stop.new(0.5, Color.WHITE),
-		FaceGradient.Stop.new(1.0, Color.BLACK)]
-	doc.edges.set_gradient(e1, eg)
-	doc.edges.set_gradient(e2, eg)
-	var batch := c.view_joint_bridge_batch(e1, e2, v2)
-	var colors: PackedColorArray = batch["colors"]
-	# Only the convex side gets a fan (see `_joint_turn_sign`) -- BEVEL: [center, from_pt, bevel_pt,
-	# bevel_pt, to_pt], 5 verts.
-	assert_size(colors, 5)
-	assert_eq(colors[0], Color.WHITE)  # apex: on the centerline (t=0.5)
-	assert_eq(colors[1], Color.BLACK)  # first rail-corner boundary point
-	assert_eq(colors[4], Color.BLACK)  # last rail-corner boundary point
-
-
-## Only the CONVEX side of a bend is filled -- the concave side's two ribbons already overlap
-## naturally, so filling it too (a real bug, reported with a screenshot: a spurious hard-edged
-## triangle sitting on top of already-correct geometry) is actively wrong, not just redundant. Which
-## side is convex flips with the turn direction (`_joint_turn_sign`); verified here with an
-## asymmetric gradient (RED at t=0/"right", BLUE at t=1/"left") so the chosen side's own color proves
-## which one actually got filled, for a turn each way.
-func test_joint_bridge_batch_fills_only_the_convex_side_for_either_turn_direction() -> void:
-	var c := CanvasView.new()
-	_mount(c)
-	c.set_base_cell_px(24.0)
-	var doc := AssetDocument.new()
-	c.set_document(doc)
-	var layer := doc.layers.order()[0]
-	var eg := EdgeGradient.new()
-	eg.stops = [FaceGradient.Stop.new(0.0, Color.RED), FaceGradient.Stop.new(1.0, Color.BLUE)]
-	# Left turn (edge1 arrives from the west, edge2 departs north): _joint_turn_sign < 0 -> the LEFT
-	# (t=1, BLUE) side is convex.
-	var v1 := doc.vertices.add(Vector2i(-4, 0))
-	var v2 := doc.vertices.add(Vector2i(0, 0))
-	var v3 := doc.vertices.add(Vector2i(0, -4))
-	var e1 := doc.edges.add(v1, v2, layer, Color.BLACK, 1)
-	var e2 := doc.edges.add(v2, v3, layer, Color.BLACK, 1)
-	doc.edges.set_gradient(e1, eg)
-	doc.edges.set_gradient(e2, eg)
-	var left_turn_colors: PackedColorArray = c.view_joint_bridge_batch(e1, e2, v2)["colors"]
-	assert_true(left_turn_colors.size() > 0)
-	for col in left_turn_colors:
-		assert_ne(col, Color.RED)  # right/concave side never appears
-
-	# Mirrored bend (edge1 arrives from the north, edge2 departs west): the opposite turn ->
-	# _joint_turn_sign > 0 -> the RIGHT (t=0, RED) side is convex instead.
-	var w1 := doc.vertices.add(Vector2i(0, -4))
-	var w2 := doc.vertices.add(Vector2i(0, 0))
-	var w3 := doc.vertices.add(Vector2i(-4, 0))
-	var f1 := doc.edges.add(w1, w2, layer, Color.BLACK, 1)
-	var f2 := doc.edges.add(w2, w3, layer, Color.BLACK, 1)
-	doc.edges.set_gradient(f1, eg)
-	doc.edges.set_gradient(f2, eg)
-	var right_turn_colors: PackedColorArray = c.view_joint_bridge_batch(f1, f2, w2)["colors"]
-	assert_true(right_turn_colors.size() > 0)
-	for col in right_turn_colors:
-		assert_ne(col, Color.BLUE)  # left/concave side never appears
-
-
-## A dashed partner isn't bridge-eligible (see `_joint_cap_overrides`'s own test) -- the batch is
-## empty, nothing drawn, so the dashed edge's own real gap lands right at the joint as authored.
-func test_joint_bridge_batch_empty_for_ineligible_dashed_partner() -> void:
-	var c := CanvasView.new()
-	_mount(c)
-	c.set_base_cell_px(24.0)
-	var doc := AssetDocument.new()
-	c.set_document(doc)
-	var layer := doc.layers.order()[0]
-	var v1 := doc.vertices.add(Vector2i(-4, 0))
-	var v2 := doc.vertices.add(Vector2i(0, 0))
-	var v3 := doc.vertices.add(Vector2i(0, -4))
-	var e1 := doc.edges.add(v1, v2, layer, Color.BLACK, 1)
-	var e2 := doc.edges.add(v2, v3, layer, Color.BLACK, 1)
-	doc.edges.get_edge(e2).dash_length = 1.0
-	doc.edges.get_edge(e2).dash_gap = 0.5
-	var batch := c.view_joint_bridge_batch(e1, e2, v2)
-	var indices: PackedInt32Array = batch["indices"]
-	assert_true(indices.is_empty())
 
 
 func test_curved_faces_off_uses_straight_corners() -> void:
@@ -1467,7 +850,7 @@ func test_curved_faces_on_samples_bowed_boundary() -> void:
 	var v2 := doc.vertices.add(Vector2i(2, 0))
 	var v3 := doc.vertices.add(Vector2i(2, 2))
 	var f := doc.faces.add(PackedInt32Array([v1, v2, v3]), doc.layers.order()[0], Color.RED)
-	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 1)
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0])
 	var e := doc.edges.get_edge(eid)
 	e.curve = EdgeData.CurveKind.QUAD
 	e.cp1 = Vector2(0, 1)
@@ -1488,7 +871,7 @@ func test_curved_faces_on_reverses_sample_when_edge_runs_opposite_to_loop() -> v
 	var v3 := doc.vertices.add(Vector2i(2, 2))
 	# loop visits v2 -> v1 first, opposite of how the edge below is stored (v1 -> v2)
 	var f := doc.faces.add(PackedInt32Array([v2, v1, v3]), doc.layers.order()[0], Color.RED)
-	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 1)
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0])
 	var e := doc.edges.get_edge(eid)
 	e.curve = EdgeData.CurveKind.QUAD
 	e.cp1 = Vector2(0, 1)

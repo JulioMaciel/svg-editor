@@ -4,7 +4,7 @@ extends "res://tests/framework/test_case.gd"
 
 
 func test_straight_json_round_trip_omits_curve_keys() -> void:
-	var e := EdgeData.new(1, 2, 0, Color.RED, 1)
+	var e := EdgeData.new(1, 2, 0)
 	var d := e.to_json()
 	assert_false(d.has("curve"))
 	var e2 := EdgeData.from_json(d)
@@ -12,175 +12,46 @@ func test_straight_json_round_trip_omits_curve_keys() -> void:
 	assert_false(e2.is_curved())
 
 
-func test_outline_hidden_defaults_false_and_is_omitted_from_json() -> void:
-	var e := EdgeData.new(1, 2, 0, Color.RED, 1)
-	assert_false(e.outline_hidden)
-	assert_false(e.to_json().has("outline_hidden"))
+func test_hidden_defaults_false_and_is_omitted_from_json() -> void:
+	var e := EdgeData.new(1, 2, 0)
+	assert_false(e.hidden)
+	assert_false(e.to_json().has("hidden"))
 
 
-func test_outline_hidden_round_trips() -> void:
-	var e := EdgeData.new(1, 2, 0, Color.RED, 1)
-	e.outline_hidden = true
+func test_hidden_round_trips() -> void:
+	var e := EdgeData.new(1, 2, 0)
+	e.hidden = true
 	var d := e.to_json()
-	assert_eq(d["outline_hidden"], true)
+	assert_eq(d["hidden"], true)
 	var e2 := EdgeData.from_json(d)
-	assert_true(e2.outline_hidden)
+	assert_true(e2.hidden)
 
 
-func test_gradient_defaults_null_and_is_omitted_from_json() -> void:
-	var e := EdgeData.new(1, 2, 0, Color.RED, 1)
-	assert_null(e.gradient)
-	assert_false(e.to_json().has("gradient"))
+func test_name_defaults_empty_and_is_omitted_from_json() -> void:
+	var e := EdgeData.new(1, 2, 0)
+	assert_eq(e.name, "")
+	assert_false(e.to_json().has("name"))
 
 
-func test_gradient_round_trips() -> void:
-	var e := EdgeData.new(1, 2, 0, Color.RED, 1)
-	var eg := EdgeGradient.new()
-	eg.stops = [FaceGradient.Stop.new(0.0, Color.RED), FaceGradient.Stop.new(1.0, Color.BLUE)]
-	e.gradient = eg
+func test_name_round_trips() -> void:
+	var e := EdgeData.new(1, 2, 0)
+	e.name = "Border"
 	var d := e.to_json()
-	assert_true(d.has("gradient"))
+	assert_eq(d["name"], "Border")
 	var e2 := EdgeData.from_json(d)
-	assert_not_null(e2.gradient)
-	assert_eq(e2.gradient.stops.size(), 2)
-	assert_eq(e2.gradient.stops[0].color, Color.RED)
-	assert_eq(e2.gradient.stops[1].color, Color.BLUE)
+	assert_eq(e2.name, "Border")
 
 
-func test_gradient_axis_straight_horizontal_is_vertical_at_midpoint() -> void:
-	var e := EdgeData.new(1, 2, 0, Color.RED, 2.0)  # width 2.0
-	var axis := e.gradient_axis(Vector2(0, 0), Vector2(10, 0))
-	assert_eq(axis.size(), 2)
-	# perpendicular to a horizontal line -> vertical axis, centered at the midpoint (5,0)
-	assert_eq(axis[0], Vector2(5, -1))
-	assert_eq(axis[1], Vector2(5, 1))
-
-
-func test_gradient_axis_straight_vertical_is_horizontal_at_midpoint() -> void:
-	var e := EdgeData.new(1, 2, 0, Color.RED, 2.0)
-	var axis := e.gradient_axis(Vector2(0, 0), Vector2(0, 10))
-	assert_eq(axis.size(), 2)
-	# perpendicular to a vertical line -> horizontal axis, centered at the midpoint (0,5)
-	var xs := [axis[0].x, axis[1].x]
-	xs.sort()
-	assert_eq(xs, [-1.0, 1.0])
-	assert_eq(axis[0].y, 5.0)
-	assert_eq(axis[1].y, 5.0)
-
-
-func test_gradient_axis_length_matches_width() -> void:
-	var e := EdgeData.new(1, 2, 0, Color.RED, 0.4)
-	var axis := e.gradient_axis(Vector2(0, 0), Vector2(10, 0))
-	assert_lt(absf(axis[0].distance_to(axis[1]) - 0.4), 0.0001)
-
-
-func test_gradient_axis_degenerate_edge_falls_back_to_horizontal() -> void:
-	var e := EdgeData.new(1, 2, 0, Color.RED, 2.0)
-	var axis := e.gradient_axis(Vector2(3, 3), Vector2(3, 3))
-	assert_eq(axis[0], Vector2(2, 3))
-	assert_eq(axis[1], Vector2(4, 3))
-
-
-func test_gradient_axis_quad_centered_near_curve_midpoint() -> void:
-	var e := EdgeData.new(1, 2, 0, Color.RED, 1.0)
-	e.curve = EdgeData.CurveKind.QUAD
-	e.cp1 = Vector2(0, 6)  # bows the curve upward
-	var pa := Vector2(0, 0)
-	var pb := Vector2(10, 0)
-	var axis := e.gradient_axis(pa, pb)
-	var curve_mid := e.sample(pa, pb, 512)[256]  # t≈0.5
-	var axis_mid := (axis[0] + axis[1]) * 0.5
-	assert_lt(axis_mid.distance_to(curve_mid), 0.05)
-	assert_lt(absf(axis[0].distance_to(axis[1]) - 1.0), 0.0001)
-
-
-func test_gradient_axis_cubic_perpendicular_to_local_tangent() -> void:
-	var e := EdgeData.new(1, 2, 0, Color.RED, 1.0)
-	e.curve = EdgeData.CurveKind.CUBIC
-	e.cp1 = Vector2(2, 6)
-	e.cp2 = Vector2(-2, -6)
-	var pa := Vector2(0, 0)
-	var pb := Vector2(10, 0)
-	var axis := e.gradient_axis(pa, pb)
-	# tangent at the curve's midpoint, independently derived via sample() (public API) instead of
-	# reaching into the private _tangent_at_mid helper
-	var pts := e.sample(pa, pb, 1000)
-	var mid_i := pts.size() / 2
-	var tangent := (pts[mid_i + 1] - pts[mid_i - 1]).normalized()
-	var axis_dir := (axis[1] - axis[0]).normalized()
-	# axis must be perpendicular to the curve's own local tangent at its midpoint
-	assert_lt(absf(tangent.dot(axis_dir)), 0.01)
-
-
-func test_sketch_fields_default_to_solid_and_omitted_from_json() -> void:
-	var e := EdgeData.new(1, 2, 0, Color.RED, 1)
-	assert_eq(e.roughness, 0.0)
-	assert_eq(e.bowing, 0.0)
-	assert_eq(e.sketch_passes, 1)
-	assert_false(e.is_sketchy())
+## Regression: an edge with no curve/hidden/name set round-trips to exactly its structural fields
+## -- no stray stroke/width/dash/cap/join/gradient keys survive.
+func test_plain_edge_json_is_just_structural_fields() -> void:
+	var e := EdgeData.new(1, 2, 0)
 	var d := e.to_json()
-	assert_false(d.has("roughness"))
-	assert_false(d.has("bowing"))
-	assert_false(d.has("sketch_passes"))
-
-
-func test_outline_extras_default_and_omitted_from_json() -> void:
-	var e := EdgeData.new(1, 2, 0, Color.RED, 1)
-	assert_eq(e.dash_length, 0.0)
-	assert_eq(e.dash_gap, 0.0)
-	assert_eq(e.cap, StrokeRibbon.Cap.ROUND)
-	assert_eq(e.join, StrokeRibbon.Join.ROUND)
-	assert_eq(e.line_count, 1)
-	assert_eq(e.line_gap, 0.0)
-	assert_false(e.is_dashed())
-	assert_false(e.is_multi_line())
-	var d := e.to_json()
-	assert_false(d.has("dash_length"))
-	assert_false(d.has("dash_gap"))
-	assert_false(d.has("cap"))
-	assert_false(d.has("join"))
-	assert_false(d.has("line_count"))
-	assert_false(d.has("line_gap"))
-	# regression: an edge with no extra fields set exports byte-identical to before
-	assert_eq(d, {"a": 1, "b": 2, "layer": 0, "stroke": Color.RED.to_html(true), "width": 1.0})
-
-
-func test_outline_extras_round_trip() -> void:
-	var e := EdgeData.new(1, 2, 0, Color.RED, 1, 0.0, 0.0, 1,
-		4.0, 2.0, StrokeRibbon.Cap.SQUARE, StrokeRibbon.Join.MITER, 2, 3.0)
-	assert_true(e.is_dashed())
-	assert_true(e.is_multi_line())
-	var d := e.to_json()
-	assert_eq(d["dash_length"], 4.0)
-	assert_eq(d["dash_gap"], 2.0)
-	assert_eq(d["cap"], StrokeRibbon.Cap.SQUARE)
-	assert_eq(d["join"], StrokeRibbon.Join.MITER)
-	assert_eq(d["line_count"], 2)
-	assert_eq(d["line_gap"], 3.0)
-	var e2 := EdgeData.from_json(d)
-	assert_eq(e2.dash_length, 4.0)
-	assert_eq(e2.dash_gap, 2.0)
-	assert_eq(e2.cap, StrokeRibbon.Cap.SQUARE)
-	assert_eq(e2.join, StrokeRibbon.Join.MITER)
-	assert_eq(e2.line_count, 2)
-	assert_eq(e2.line_gap, 3.0)
-
-
-func test_sketch_fields_round_trip() -> void:
-	var e := EdgeData.new(1, 2, 0, Color.RED, 1, 0.3, 0.1, 2)
-	assert_true(e.is_sketchy())
-	var d := e.to_json()
-	assert_eq(d["roughness"], 0.3)
-	assert_eq(d["bowing"], 0.1)
-	assert_eq(d["sketch_passes"], 2)
-	var e2 := EdgeData.from_json(d)
-	assert_eq(e2.roughness, 0.3)
-	assert_eq(e2.bowing, 0.1)
-	assert_eq(e2.sketch_passes, 2)
+	assert_eq(d, {"a": 1, "b": 2, "layer": 0})
 
 
 func test_quad_json_round_trip() -> void:
-	var e := EdgeData.new(1, 2, 0, Color.RED, 1)
+	var e := EdgeData.new(1, 2, 0)
 	e.set_control_from_world(Vector2(0, 0), Vector2(10, 0), 0, Vector2(5, 3))
 	var d := e.to_json()
 	var e2 := EdgeData.from_json(d)
@@ -189,7 +60,7 @@ func test_quad_json_round_trip() -> void:
 
 
 func test_cubic_json_round_trip() -> void:
-	var e := EdgeData.new(1, 2, 0, Color.RED, 1)
+	var e := EdgeData.new(1, 2, 0)
 	e.set_control_from_world(Vector2(0, 0), Vector2(10, 0), 0, Vector2(2, 4))
 	e.set_control_from_world(Vector2(0, 0), Vector2(10, 0), 1, Vector2(8, -4))
 	var d := e.to_json()

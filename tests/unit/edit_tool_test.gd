@@ -29,7 +29,7 @@ func test_drag_vertex_moves_it() -> void:
 	var edit: EditTool = s["edit"]
 	var doc: AssetDocument = s["doc"]
 	var canvas: CanvasView = s["canvas"]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED, Color.BLACK, 2)
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED)
 	var corner := Vector2i(4, 4)  # loop[0] of the square
 	var v0 := int(doc.faces.get_face(fid).loop[0])
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(corner))
@@ -53,18 +53,18 @@ func test_shape_mode_click_on_shared_vertex_reselects_whole_touching_shape() -> 
 	var canvas: CanvasView = s["canvas"]
 	var sel: SelectionModel = s["sel"]
 	var layer := doc.layers.order()[0]
-	var fid_a := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLACK, 2)
+	var fid_a := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
 	var shared := doc.vertices.find_at(Vector2(12, 12))
 	var vb1 := doc.vertices.add(Vector2(20, 12))
 	var vb2 := doc.vertices.add(Vector2(16, 20))
-	TopologyOps.connect_vertices(doc, shared, vb1, layer, Color.BLUE, 1.0)
-	TopologyOps.connect_vertices(doc, vb1, vb2, layer, Color.BLUE, 1.0)
-	TopologyOps.connect_vertices(doc, vb2, shared, layer, Color.BLUE, 1.0)
+	TopologyOps.connect_vertices(doc, shared, vb1, layer)
+	TopologyOps.connect_vertices(doc, vb1, vb2, layer)
+	TopologyOps.connect_vertices(doc, vb2, shared, layer)
 	doc.faces.add(PackedInt32Array([shared, vb1, vb2]), layer, Color.BLUE)
 
 	edit.set_mode(EditTool.Mode.SHAPE)
 	# Narrow prior selection of shape A only -- e.g. the Layers panel selecting just that row.
-	var comp_a := TopologyOps.shape_component(doc, SelectionModel.Kind.FACE, fid_a)
+	var comp_a := TopologyOps.shape_component(doc, fid_a)
 	for v in comp_a["vertices"]:
 		sel.add(SelectionModel.Kind.VERTEX, int(v))
 	for e in comp_a["edges"]:
@@ -90,7 +90,7 @@ func test_dragging_whole_gradient_face_moves_its_axis_with_it() -> void:
 	var doc: AssetDocument = s["doc"]
 	var canvas: CanvasView = s["canvas"]
 	var sel: SelectionModel = s["sel"]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED, Color.BLACK, 2)
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED)
 	var f := doc.faces.get_face(fid)
 	f.gradient = FaceGradient.new()
 	f.gradient.p0 = Vector2(4, 8)
@@ -111,7 +111,7 @@ func test_dragging_single_vertex_of_gradient_face_leaves_axis_in_place() -> void
 	var edit: EditTool = s["edit"]
 	var doc: AssetDocument = s["doc"]
 	var canvas: CanvasView = s["canvas"]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED, Color.BLACK, 2)
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED)
 	var f := doc.faces.get_face(fid)
 	f.gradient = FaceGradient.new()
 	f.gradient.p0 = Vector2(4, 8)
@@ -131,7 +131,7 @@ func test_edge_press_inserts_and_drags_one_undo() -> void:
 	var doc: AssetDocument = s["doc"]
 	var canvas: CanvasView = s["canvas"]
 	var ctx: ToolContext = s["ctx"]
-	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED, Color.BLACK, 2)
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED)
 	var v_before := doc.vertices.size()
 	var e_before := doc.edges.size()
 	var mid := Vector2i(8, 4)  # on the top edge (4,4)-(12,4), away from corners
@@ -152,7 +152,7 @@ func test_vertex_mode_edge_hover_previews_insert_point() -> void:
 	var edit: EditTool = s["edit"]
 	var doc: AssetDocument = s["doc"]
 	var canvas: CanvasView = s["canvas"]
-	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED, Color.BLACK, 2)
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED)
 	var mid := Vector2i(8, 4)  # on the top edge, away from corners
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(mid))
 	edit.on_hover(mid)
@@ -177,7 +177,7 @@ func test_modifier_held_hover_previews_fractional_insert_point() -> void:
 	var doc: AssetDocument = s["doc"]
 	var canvas: CanvasView = s["canvas"]
 	edit.set_modifier_override_for_test(true)
-	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED, Color.BLACK, 2)
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED)
 	canvas.set_cursor_for_test(_screen_for(Vector2(8.34, 4.0)))  # along the top edge, off-grid
 	edit.on_hover(Vector2i(8, 4))
 	assert_true(canvas.has_insert_preview())
@@ -191,7 +191,7 @@ func test_modifier_held_press_inserts_vertex_at_fractional_position() -> void:
 	var canvas: CanvasView = s["canvas"]
 	var sel: SelectionModel = s["sel"]
 	edit.set_modifier_override_for_test(true)
-	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED, Color.BLACK, 2)
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED)
 	canvas.set_cursor_for_test(_screen_for(Vector2(8.34, 4.0)))
 	edit.on_pressed(Vector2i(8, 4), false)
 	var new_v: int = sel.of_kind(SelectionModel.Kind.VERTEX)[0]
@@ -204,7 +204,7 @@ func test_edge_mode_hover_has_no_insert_preview() -> void:
 	var doc: AssetDocument = s["doc"]
 	var canvas: CanvasView = s["canvas"]
 	edit.set_mode(EditTool.Mode.EDGE)
-	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED, Color.BLACK, 2)
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED)
 	var mid := Vector2i(8, 4)
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(mid))
 	edit.on_hover(mid)
@@ -222,7 +222,7 @@ func test_dragging_one_vertex_of_focused_shape_keeps_siblings_in_scope() -> void
 	var doc: AssetDocument = s["doc"]
 	var canvas: CanvasView = s["canvas"]
 	var layer := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLACK, 2)
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
 	var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
 	var verts: Array[int] = []
 	for v in comp["vertices"]:
@@ -249,7 +249,7 @@ func test_inserted_vertex_on_focused_shape_stays_in_scope_after_deselect() -> vo
 	var canvas: CanvasView = s["canvas"]
 	var sel: SelectionModel = s["sel"]
 	var layer := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLACK, 2)
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
 	canvas.set_edit_focus(_layer_vertices(doc, fid))  # as if the shape's row was clicked in the Layers panel
 	var mid := Vector2i(8, 4)  # on the top edge
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(mid))
@@ -275,8 +275,8 @@ func test_edit_focus_blocks_vertex_mode_insert_preview_on_other_layer() -> void:
 	var canvas: CanvasView = s["canvas"]
 	var layer_a := doc.layers.order()[0]
 	var layer_b := doc.layers.add()
-	var fid_a := TopologyOps.add_default_shape(doc, Vector2i(30, 30), 4, layer_a, Color.RED, Color.BLACK, 2)
-	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer_b, Color.RED, Color.BLACK, 2)
+	var fid_a := TopologyOps.add_default_shape(doc, Vector2i(30, 30), 4, layer_a, Color.RED)
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer_b, Color.RED)
 	canvas.set_edit_focus(_layer_vertices(doc, fid_a))  # focus is elsewhere
 	var mid := Vector2i(8, 4)  # on layer_b's top edge
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(mid))
@@ -290,7 +290,7 @@ func test_edit_focus_allows_vertex_mode_insert_preview_on_focused_shape() -> voi
 	var doc: AssetDocument = s["doc"]
 	var canvas: CanvasView = s["canvas"]
 	var layer := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLACK, 2)
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
 	canvas.set_edit_focus(_layer_vertices(doc, fid))
 	var mid := Vector2i(8, 4)
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(mid))
@@ -307,8 +307,8 @@ func test_edit_focus_blocks_press_selecting_edge_on_other_layer() -> void:
 	edit.set_mode(EditTool.Mode.EDGE)
 	var layer_a := doc.layers.order()[0]
 	var layer_b := doc.layers.add()
-	var fid_a := TopologyOps.add_default_shape(doc, Vector2i(30, 30), 4, layer_a, Color.RED, Color.BLACK, 2)
-	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer_b, Color.RED, Color.BLACK, 2)
+	var fid_a := TopologyOps.add_default_shape(doc, Vector2i(30, 30), 4, layer_a, Color.RED)
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer_b, Color.RED)
 	canvas.set_edit_focus(_layer_vertices(doc, fid_a))
 	var mid := Vector2i(8, 4)
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(mid))
@@ -324,8 +324,8 @@ func test_focused_shape_scope_restricts_press_to_that_shape_only() -> void:
 	var canvas: CanvasView = s["canvas"]
 	edit.set_mode(EditTool.Mode.EDGE)
 	var layer := doc.layers.order()[0]
-	var fid_a := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLACK, 2)
-	TopologyOps.add_default_shape(doc, Vector2i(20, 16), 4, layer, Color.RED, Color.BLACK, 2)
+	var fid_a := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	TopologyOps.add_default_shape(doc, Vector2i(20, 16), 4, layer, Color.RED)
 	canvas.set_edit_focus(_layer_vertices(doc, fid_a))  # focus shape A only, same layer as shape B
 	var mid_b := Vector2i(20, 12)  # shape B's top edge midpoint
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(mid_b))
@@ -366,8 +366,8 @@ func test_box_select_skips_entities_outside_edit_focus() -> void:
 	edit.set_mode(EditTool.Mode.EDGE)
 	var layer_a := doc.layers.order()[0]
 	var layer_b := doc.layers.add()
-	var fid_a := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer_a, Color.RED, Color.BLACK, 2)
-	TopologyOps.add_default_shape(doc, Vector2i(24, 24), 4, layer_b, Color.RED, Color.BLACK, 2)
+	var fid_a := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer_a, Color.RED)
+	TopologyOps.add_default_shape(doc, Vector2i(24, 24), 4, layer_b, Color.RED)
 	canvas.set_edit_focus(_layer_vertices(doc, fid_a))
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(0, 0)))
 	edit.on_pressed(Vector2i(0, 0), false)
@@ -382,10 +382,10 @@ func _add_square_edges(doc: AssetDocument, layer: int) -> void:
 	var v1 := doc.vertices.add(Vector2i(12, 4))
 	var v2 := doc.vertices.add(Vector2i(12, 12))
 	var v3 := doc.vertices.add(Vector2i(4, 12))
-	doc.edges.add(v0, v1, layer, Color.BLACK, 1)
-	doc.edges.add(v1, v2, layer, Color.BLACK, 1)
-	doc.edges.add(v2, v3, layer, Color.BLACK, 1)
-	doc.edges.add(v3, v0, layer, Color.BLACK, 1)
+	doc.edges.add(v0, v1, layer)
+	doc.edges.add(v1, v2, layer)
+	doc.edges.add(v2, v3, layer)
+	doc.edges.add(v3, v0, layer)
 
 
 func test_face_mode_click_fills_enclosed_loop() -> void:
@@ -416,7 +416,7 @@ func test_shape_mode_hover_previews_whole_component_not_just_picked_edge() -> vo
 	var doc: AssetDocument = s["doc"]
 	var canvas: CanvasView = s["canvas"]
 	edit.set_mode(EditTool.Mode.SHAPE)
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED, Color.BLACK, 2)
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED)
 	var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
 	# Hover the top edge's midpoint (8,4) -- picker priority would pick just this edge.
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(8, 4)))
@@ -452,7 +452,7 @@ func test_ensure_selected_in_face_mode_selects_only_the_face() -> void:
 	var doc: AssetDocument = s["doc"]
 	var sel: SelectionModel = s["sel"]
 	edit.set_mode(EditTool.Mode.FACE)
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED, Color.BLACK, 2)
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED)
 	edit.ensure_selected(SelectionModel.Kind.FACE, fid)
 	assert_eq(sel.of_kind(SelectionModel.Kind.FACE), [fid])
 	assert_empty(sel.of_kind(SelectionModel.Kind.EDGE))
@@ -466,7 +466,7 @@ func test_ensure_selected_in_shape_mode_expands_to_connected_component() -> void
 	var doc: AssetDocument = s["doc"]
 	var sel: SelectionModel = s["sel"]
 	edit.set_mode(EditTool.Mode.SHAPE)
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED, Color.BLACK, 2)
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED)
 	edit.ensure_selected(SelectionModel.Kind.FACE, fid)
 	assert_eq(sel.of_kind(SelectionModel.Kind.FACE), [fid])
 	assert_size(sel.of_kind(SelectionModel.Kind.EDGE), 4)
@@ -483,7 +483,7 @@ func test_press_empty_space_emits_deselected_empty_click() -> void:
 	var sel: SelectionModel = s["sel"]
 	var ctx: ToolContext = s["ctx"]
 	var canvas: CanvasView = s["canvas"]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED, Color.BLACK, 2)
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED)
 	sel.select_only(SelectionModel.Kind.FACE, fid)
 	var fires: Array = []
 	ctx.deselected_empty_click.connect(func() -> void: fires.append(true))
@@ -503,7 +503,7 @@ func test_press_empty_space_additive_does_not_emit_deselected() -> void:
 	var sel: SelectionModel = s["sel"]
 	var ctx: ToolContext = s["ctx"]
 	var canvas: CanvasView = s["canvas"]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED, Color.BLACK, 2)
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED)
 	sel.select_only(SelectionModel.Kind.FACE, fid)
 	var fires: Array = []
 	ctx.deselected_empty_click.connect(func() -> void: fires.append(true))
@@ -520,7 +520,7 @@ func test_edge_mode_box_selects_only_edges() -> void:
 	var sel: SelectionModel = s["sel"]
 	var canvas: CanvasView = s["canvas"]
 	edit.set_mode(EditTool.Mode.EDGE)
-	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED, Color.BLACK, 2)
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED)
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(0, 0)))
 	edit.on_pressed(Vector2i(0, 0), false)        # empty space -> box-select
 	edit.on_dragged(Vector2i(20, 20))
@@ -537,7 +537,7 @@ func test_vertex_mode_box_selects_only_vertices() -> void:
 	var sel: SelectionModel = s["sel"]
 	var canvas: CanvasView = s["canvas"]
 	# mode is VERTEX by default
-	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED, Color.BLACK, 2)
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED)
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(0, 0)))
 	edit.on_pressed(Vector2i(0, 0), false)
 	edit.on_dragged(Vector2i(20, 20))
@@ -555,7 +555,7 @@ func test_edge_mode_box_select_skips_locked_layer() -> void:
 	var canvas: CanvasView = s["canvas"]
 	edit.set_mode(EditTool.Mode.EDGE)
 	var layer := doc.layers.order()[0]
-	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLACK, 2)
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
 	doc.layers.set_locked(layer, true)
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(0, 0)))
 	edit.on_pressed(Vector2i(0, 0), false)
@@ -571,7 +571,7 @@ func test_edge_mode_right_click_inserts_vertex() -> void:
 	var sel: SelectionModel = s["sel"]
 	var canvas: CanvasView = s["canvas"]
 	edit.set_mode(EditTool.Mode.EDGE)
-	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED, Color.BLACK, 2)
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED)
 	var v_before := doc.vertices.size()
 	var e_before := doc.edges.size()
 	var mid := Vector2i(8, 4)  # on the top edge (4,4)-(12,4)
@@ -589,7 +589,7 @@ func test_edge_mode_hover_shows_no_curve_handle() -> void:
 	var doc: AssetDocument = s["doc"]
 	var canvas: CanvasView = s["canvas"]
 	edit.set_mode(EditTool.Mode.EDGE)
-	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED, Color.BLACK, 2)
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED)
 	var mid := Vector2i(8, 4)  # top edge (4,4)-(12,4) chord midpoint — where the old handle used to sit
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(mid))
 	edit.on_hover(mid)
@@ -604,7 +604,7 @@ func test_edge_mode_press_at_former_handle_spot_moves_whole_edge_no_bend() -> vo
 	var doc: AssetDocument = s["doc"]
 	var canvas: CanvasView = s["canvas"]
 	edit.set_mode(EditTool.Mode.EDGE)
-	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED, Color.BLACK, 2)
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED)
 	var mid := Vector2i(8, 4)
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(mid))
 	var hit := canvas.pick_at_cursor_mode(EditTool.Mode.EDGE)
@@ -633,7 +633,7 @@ func test_curve_mode_press_edge_body_selects_without_moving() -> void:
 	var sel: SelectionModel = s["sel"]
 	var canvas: CanvasView = s["canvas"]
 	edit.set_mode(EditTool.Mode.CURVE)
-	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED, Color.BLACK, 2)
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED)
 	var press_pt := Vector2i(6, 4)  # on the top edge, away from its midpoint handle (8,4)
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(press_pt))
 	edit.on_hover(press_pt)
@@ -654,7 +654,7 @@ func test_cycle_curve_kind_cycles_lone_selected_edge() -> void:
 	var sel: SelectionModel = s["sel"]
 	var canvas: CanvasView = s["canvas"]
 	edit.set_mode(EditTool.Mode.CURVE)
-	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED, Color.BLACK, 2)
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED)
 	var mid := Vector2i(8, 4)
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(mid))
 	edit.on_hover(mid)
@@ -675,7 +675,7 @@ func test_cycle_curve_kind_noop_outside_curve_mode() -> void:
 	var sel: SelectionModel = s["sel"]
 	var canvas: CanvasView = s["canvas"]
 	edit.set_mode(EditTool.Mode.EDGE)
-	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED, Color.BLACK, 2)
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED)
 	var mid := Vector2i(8, 4)
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(mid))
 	var hit := canvas.pick_at_cursor_mode(EditTool.Mode.EDGE)
@@ -691,7 +691,7 @@ func test_cycle_curve_kind_noop_when_nothing_selected() -> void:
 	var doc: AssetDocument = s["doc"]
 	var sel: SelectionModel = s["sel"]
 	edit.set_mode(EditTool.Mode.CURVE)
-	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED, Color.BLACK, 2)
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED)
 	sel.clear()
 	edit.cycle_curve_kind()
 	for eid in doc.edges.ids():
@@ -709,7 +709,7 @@ func test_curve_mode_can_drag_cubics_second_handle_independently() -> void:
 	# pick exactly at that vertex, which is where CUBIC's handle starts (cp2 == 0).
 	var v1 := doc.vertices.add(Vector2i(4, 4))
 	var v2 := doc.vertices.add(Vector2i(12, 4))
-	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 2)
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0])
 	var mid := Vector2i(8, 4)
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(mid))
 	edit.on_hover(mid)
@@ -745,7 +745,7 @@ func test_try_add_extra_handle_adds_at_click_point_one_undo() -> void:
 	edit.set_mode(EditTool.Mode.CURVE)
 	var v1 := doc.vertices.add(Vector2i(4, 4))
 	var v2 := doc.vertices.add(Vector2i(12, 4))
-	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 2)
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0])
 	var e := doc.edges.get_edge(eid)
 	e.curve = EdgeData.CurveKind.QUAD
 	e.cp1 = Vector2(0, -3)
@@ -773,7 +773,7 @@ func test_try_add_extra_handle_noop_without_ctrl_held() -> void:
 	edit.set_mode(EditTool.Mode.CURVE)
 	var v1 := doc.vertices.add(Vector2i(4, 4))
 	var v2 := doc.vertices.add(Vector2i(12, 4))
-	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 2)
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0])
 	var e := doc.edges.get_edge(eid)
 	e.curve = EdgeData.CurveKind.QUAD
 	e.cp1 = Vector2(0, -3)
@@ -794,7 +794,7 @@ func test_try_add_extra_handle_noop_on_straight_edge() -> void:
 	edit.set_mode(EditTool.Mode.CURVE)
 	var v1 := doc.vertices.add(Vector2i(4, 4))
 	var v2 := doc.vertices.add(Vector2i(12, 4))
-	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 2)
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0])
 	sel.select_only(SelectionModel.Kind.EDGE, eid)
 	var mid := Vector2i(8, 4)
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(mid))
@@ -816,7 +816,7 @@ func test_right_click_extra_handle_removes_just_it() -> void:
 	edit.set_mode(EditTool.Mode.CURVE)
 	var v1 := doc.vertices.add(Vector2i(4, 4))
 	var v2 := doc.vertices.add(Vector2i(12, 4))
-	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 2)
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0])
 	var e := doc.edges.get_edge(eid)
 	e.curve = EdgeData.CurveKind.QUAD
 	e.cp1 = Vector2(0, -3)
@@ -838,7 +838,7 @@ func test_curve_mode_right_click_straightens_bowed_edge() -> void:
 	var doc: AssetDocument = s["doc"]
 	var canvas: CanvasView = s["canvas"]
 	edit.set_mode(EditTool.Mode.CURVE)
-	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED, Color.BLACK, 2)
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED)
 	var mid := Vector2i(8, 4)
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(mid))
 	edit.on_hover(mid)  # canvas overlay now knows which edge's handle is grabbable
@@ -859,7 +859,7 @@ func test_right_click_dissolves_vertex() -> void:
 	var edit: EditTool = s["edit"]
 	var doc: AssetDocument = s["doc"]
 	var canvas: CanvasView = s["canvas"]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED, Color.BLACK, 2)
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED)
 	var mid := Vector2i(8, 4)
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(mid))
 	edit.on_pressed(mid, false)
@@ -955,7 +955,7 @@ func test_face_mode_drag_allows_off_grid_vertex() -> void:
 	var doc: AssetDocument = s["doc"]
 	var canvas: CanvasView = s["canvas"]
 	edit.set_mode(EditTool.Mode.FACE)
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED, Color.BLACK, 2)
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED)
 	var loop := doc.faces.get_face(fid).loop
 	doc.vertices.set_pos(loop[0], doc.vertices.get_pos(loop[0]) + Vector2(0.5, 0.0))  # one corner off-grid
 	var center := Vector2i(8, 8)
@@ -972,7 +972,7 @@ func test_shape_mode_drag_allows_off_grid_vertex() -> void:
 	var doc: AssetDocument = s["doc"]
 	var canvas: CanvasView = s["canvas"]
 	edit.set_mode(EditTool.Mode.SHAPE)
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED, Color.BLACK, 2)
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED)
 	var loop := doc.faces.get_face(fid).loop
 	doc.vertices.set_pos(loop[0], doc.vertices.get_pos(loop[0]) + Vector2(0.5, 0.0))
 	var center := Vector2i(8, 8)
@@ -990,7 +990,7 @@ func test_vertex_mode_press_on_off_grid_edge_inserts_at_whole_cell() -> void:
 	var canvas: CanvasView = s["canvas"]
 	var a := doc.vertices.add(Vector2(4.5, 4.0))
 	var b := doc.vertices.add(Vector2i(8, 4))
-	TopologyOps.connect_vertices(doc, a, b, doc.layers.order()[0], Color.RED, 2)
+	TopologyOps.connect_vertices(doc, a, b, doc.layers.order()[0])
 	var before_vertices := doc.vertices.size()
 	canvas.set_cursor_for_test(_screen_for(Vector2(6.25, 4.0)))
 	edit.on_pressed(Vector2i(6, 4), false)
@@ -1011,7 +1011,7 @@ func test_modifier_held_insert_on_off_grid_edge_snaps_to_tenth() -> void:
 	edit.set_modifier_override_for_test(true)
 	var a := doc.vertices.add(Vector2(4.5, 4.0))
 	var b := doc.vertices.add(Vector2i(8, 4))
-	TopologyOps.connect_vertices(doc, a, b, doc.layers.order()[0], Color.RED, 2)
+	TopologyOps.connect_vertices(doc, a, b, doc.layers.order()[0])
 	canvas.set_cursor_for_test(_screen_for(Vector2(6.25, 4.0)))
 	edit.on_hover(Vector2i(6, 4))
 	assert_true(canvas.has_insert_preview())
@@ -1029,8 +1029,8 @@ func test_right_click_dissolves_off_grid_vertex() -> void:
 	var a := doc.vertices.add(Vector2(4.5, 4.0))
 	var b := doc.vertices.add(Vector2i(8, 4))
 	var c := doc.vertices.add(Vector2i(8, 8))
-	TopologyOps.connect_vertices(doc, a, b, doc.layers.order()[0], Color.RED, 2)
-	TopologyOps.connect_vertices(doc, b, c, doc.layers.order()[0], Color.RED, 2)
+	TopologyOps.connect_vertices(doc, a, b, doc.layers.order()[0])
+	TopologyOps.connect_vertices(doc, b, c, doc.layers.order()[0])
 	canvas.set_cursor_for_test(_screen_for(Vector2(4.5, 4.0)))
 	edit.on_secondary(Vector2i(4, 4))
 	assert_false(doc.vertices.has(a))   # dissolved
@@ -1044,7 +1044,7 @@ func test_edge_mode_right_click_inserts_on_off_grid_edge_at_whole_cell() -> void
 	edit.set_mode(EditTool.Mode.EDGE)
 	var a := doc.vertices.add(Vector2(4.5, 4.0))
 	var b := doc.vertices.add(Vector2i(8, 4))
-	var eid := TopologyOps.connect_vertices(doc, a, b, doc.layers.order()[0], Color.RED, 2)
+	var eid := TopologyOps.connect_vertices(doc, a, b, doc.layers.order()[0])
 	var before_vertices := doc.vertices.size()
 	canvas.set_cursor_for_test(_screen_for(Vector2(6.25, 4.0)))
 	edit.on_secondary(Vector2i(6, 4))
@@ -1061,7 +1061,7 @@ func test_modifier_held_edge_mode_right_click_insert_snaps_to_tenth() -> void:
 	edit.set_mode(EditTool.Mode.EDGE)
 	var a := doc.vertices.add(Vector2(4.5, 4.0))
 	var b := doc.vertices.add(Vector2i(8, 4))
-	var eid := TopologyOps.connect_vertices(doc, a, b, doc.layers.order()[0], Color.RED, 2)
+	var eid := TopologyOps.connect_vertices(doc, a, b, doc.layers.order()[0])
 	var before: Dictionary[int, bool] = {}
 	for vid in doc.vertices.ids():
 		before[int(vid)] = true
@@ -1083,7 +1083,7 @@ func test_curve_mode_grabs_handle_on_off_grid_edge() -> void:
 	edit.set_mode(EditTool.Mode.CURVE)
 	var a := doc.vertices.add(Vector2(4.5, 4.0))
 	var b := doc.vertices.add(Vector2i(8, 4))
-	var eid := TopologyOps.connect_vertices(doc, a, b, doc.layers.order()[0], Color.RED, 2)
+	var eid := TopologyOps.connect_vertices(doc, a, b, doc.layers.order()[0])
 	canvas.set_cursor_for_test(_screen_for(Vector2(6.25, 4.0)))   # chord midpoint -- the QUAD handle
 	edit.on_hover(Vector2i(6, 4))
 	edit.on_pressed(Vector2i(6, 4), false)
@@ -1100,7 +1100,7 @@ func test_cycle_curve_kind_on_off_grid_edge() -> void:
 	edit.set_mode(EditTool.Mode.CURVE)
 	var a := doc.vertices.add(Vector2(4.5, 4.0))
 	var b := doc.vertices.add(Vector2i(8, 4))
-	var eid := TopologyOps.connect_vertices(doc, a, b, doc.layers.order()[0], Color.RED, 2)
+	var eid := TopologyOps.connect_vertices(doc, a, b, doc.layers.order()[0])
 	sel.select_only(SelectionModel.Kind.EDGE, eid)
 	edit.cycle_curve_kind()
 	assert_eq(doc.edges.get_edge(eid).curve, EdgeData.CurveKind.QUAD)
@@ -1114,7 +1114,7 @@ func test_curve_mode_right_click_straightens_off_grid_edge() -> void:
 	edit.set_mode(EditTool.Mode.CURVE)
 	var a := doc.vertices.add(Vector2(4.5, 4.0))
 	var b := doc.vertices.add(Vector2i(8, 4))
-	var eid := TopologyOps.connect_vertices(doc, a, b, doc.layers.order()[0], Color.RED, 2)
+	var eid := TopologyOps.connect_vertices(doc, a, b, doc.layers.order()[0])
 	doc.edges.get_edge(eid).curve = EdgeData.CurveKind.QUAD
 	canvas.set_cursor_for_test(_screen_for(Vector2(6.25, 4.0)))
 	edit.on_secondary(Vector2i(6, 4))
@@ -1135,7 +1135,7 @@ func test_drag_snaps_to_candidate_x_and_shows_guide() -> void:
 	var v := doc.vertices.add(Vector2(4, 4))
 	var c1 := doc.vertices.add(Vector2(9.2, 10))
 	var c2 := doc.vertices.add(Vector2(30, 30))
-	doc.edges.add(c1, c2, ctx.active_layer, Color.BLACK, 1)  # anchors c1 to the active layer
+	doc.edges.add(c1, c2, ctx.active_layer)  # anchors c1 to the active layer
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(4, 4)))
 	edit.on_pressed(Vector2i(4, 4), false)
 	edit.on_dragged(Vector2i(9, 4))  # plain integer drag lands at (9,4) -- 0.2 shy of c1's x
@@ -1161,12 +1161,12 @@ func test_edge_drag_snaps_both_endpoints_as_one_rigid_translation() -> void:
 	# over the deliberately-placed candidate below and defeat the point of this test.
 	var a := doc.vertices.add(Vector2(4, 4))
 	var b := doc.vertices.add(Vector2(12, 4))
-	doc.edges.add(a, b, ctx.active_layer, Color.BLACK, 2)
+	doc.edges.add(a, b, ctx.active_layer)
 	var mid := Vector2i(8, 4)  # chord midpoint
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(mid))
 	var c1 := doc.vertices.add(Vector2(4.2, -50.0))  # near a's natural post-drag x (4)
 	var c2 := doc.vertices.add(Vector2(500, 500))
-	doc.edges.add(c1, c2, ctx.active_layer, Color.BLACK, 1)
+	doc.edges.add(c1, c2, ctx.active_layer)
 	edit.on_pressed(mid, false)
 	edit.on_dragged(Vector2i(8, 1))  # both endpoints would naturally land at y=1, a.x=4, b.x=12
 	edit.on_released(Vector2i(8, 1))
@@ -1190,8 +1190,8 @@ func test_align_highlights_every_candidate_on_matched_line() -> void:
 	var c1 := doc.vertices.add(Vector2(9, 2))
 	var c2 := doc.vertices.add(Vector2(9, 20))
 	var c3 := doc.vertices.add(Vector2(30, 30))
-	doc.edges.add(c1, c3, ctx.active_layer, Color.BLACK, 1)
-	doc.edges.add(c2, c3, ctx.active_layer, Color.BLACK, 1)
+	doc.edges.add(c1, c3, ctx.active_layer)
+	doc.edges.add(c2, c3, ctx.active_layer)
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(4, 4)))
 	edit.on_pressed(Vector2i(4, 4), false)
 	edit.on_dragged(Vector2i(9, 4))  # lands exactly on x=9, shared by c1 and c2
@@ -1212,10 +1212,10 @@ func test_align_axis_colors_differ_by_match_shape() -> void:
 	var ctx: ToolContext = s["ctx"]
 	var v_drag := doc.vertices.add(Vector2(4, 4))
 	var v_same := doc.vertices.add(Vector2(0, 1))  # connected to v_drag -- matches y, same shape
-	doc.edges.add(v_drag, v_same, ctx.active_layer, Color.BLACK, 1)
+	doc.edges.add(v_drag, v_same, ctx.active_layer)
 	var v_out := doc.vertices.add(Vector2(9, 0))  # unconnected -- matches x, outside shape
 	var v_out2 := doc.vertices.add(Vector2(50, 50))
-	doc.edges.add(v_out, v_out2, ctx.active_layer, Color.BLACK, 1)
+	doc.edges.add(v_out, v_out2, ctx.active_layer)
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(4, 4)))
 	edit.on_pressed(Vector2i(4, 4), false)
 	edit.on_dragged(Vector2i(9, 1))  # lands exactly on v_out's x (9) and v_same's y (1)
@@ -1237,7 +1237,7 @@ func test_align_excludes_dragged_vertices_from_their_own_candidate_set() -> void
 	var doc: AssetDocument = s["doc"]
 	var canvas: CanvasView = s["canvas"]
 	edit.set_mode(EditTool.Mode.SHAPE)
-	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED, Color.BLACK, 2)
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED)
 	var corner := Vector2i(4, 4)
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(corner))
 	edit.on_pressed(corner, false)
@@ -1259,7 +1259,7 @@ func test_align_fallback_excludes_candidate_on_other_layer() -> void:
 	var v := doc.vertices.add(Vector2(4, 4))
 	var c1 := doc.vertices.add(Vector2(9, 10))
 	var c2 := doc.vertices.add(Vector2(30, 30))
-	doc.edges.add(c1, c2, other_layer, Color.BLACK, 1)  # candidate lives on a DIFFERENT layer
+	doc.edges.add(c1, c2, other_layer)  # candidate lives on a DIFFERENT layer
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(4, 4)))
 	edit.on_pressed(Vector2i(4, 4), false)
 	edit.on_dragged(Vector2i(9, 4))  # would land exactly on c1's x if it counted
@@ -1279,10 +1279,10 @@ func test_align_focus_restricts_candidates_to_focused_scope() -> void:
 	var layer := doc.layers.order()[0]
 	var v_drag := doc.vertices.add(Vector2(4, 4))
 	var v_anchor := doc.vertices.add(Vector2(9.2, 10))  # in-focus candidate
-	doc.edges.add(v_drag, v_anchor, layer, Color.BLACK, 1)
+	doc.edges.add(v_drag, v_anchor, layer)
 	var v_other := doc.vertices.add(Vector2(9.2, 20))  # same x, NOT focused
 	var v_other2 := doc.vertices.add(Vector2(50, 50))
-	doc.edges.add(v_other, v_other2, layer, Color.BLACK, 1)
+	doc.edges.add(v_other, v_other2, layer)
 	canvas.set_edit_focus([v_drag, v_anchor])  # as if only this shape's row were selected in Layers panel
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(4, 4)))
 	edit.on_pressed(Vector2i(4, 4), false)
@@ -1303,7 +1303,7 @@ func test_align_guide_clears_on_cancel() -> void:
 	var v := doc.vertices.add(Vector2(4, 4))
 	var c1 := doc.vertices.add(Vector2(9, 10))
 	var c2 := doc.vertices.add(Vector2(30, 30))
-	doc.edges.add(c1, c2, ctx.active_layer, Color.BLACK, 1)
+	doc.edges.add(c1, c2, ctx.active_layer)
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(4, 4)))
 	edit.on_pressed(Vector2i(4, 4), false)
 	edit.on_dragged(Vector2i(9, 4))
@@ -1323,7 +1323,7 @@ func test_curve_mode_handle_drag_never_shows_alignment_guide() -> void:
 	edit.set_mode(EditTool.Mode.CURVE)
 	var v1 := doc.vertices.add(Vector2i(4, 4))
 	var v2 := doc.vertices.add(Vector2i(12, 4))
-	var eid := doc.edges.add(v1, v2, doc.layers.order()[0], Color.BLACK, 2)
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0])
 	var mid := Vector2i(8, 4)
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(mid))
 	edit.on_hover(mid)

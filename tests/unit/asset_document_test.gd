@@ -17,7 +17,7 @@ func test_json_round_trip() -> void:
 	var v1 := doc.vertices.add(Vector2i(0, 0))
 	var v2 := doc.vertices.add(Vector2i(2, 0))
 	var v3 := doc.vertices.add(Vector2i(2, 2))
-	TopologyOps.connect_vertices(doc, v1, v2, 0, Color.RED, 1)
+	TopologyOps.connect_vertices(doc, v1, v2, 0)
 	doc.faces.add(PackedInt32Array([v1, v2, v3]), 0, Color(0.2, 0.4, 0.6, 1.0))
 	var snap := doc.to_json()
 	var doc2 := AssetDocument.new()
@@ -50,8 +50,8 @@ func test_reference_image_round_trips_through_json() -> void:
 	assert_eq(doc2.reference.rect, doc.reference.rect)
 
 
-func test_format_version_is_40() -> void:
-	assert_eq(AssetDocument.FORMAT_VERSION, 40)
+func test_format_version_is_41() -> void:
+	assert_eq(AssetDocument.FORMAT_VERSION, 41)
 
 
 ## Groups (GroupData/GroupStore/group_id) were retired in favor of sub-layers (see CLAUDE.md
@@ -67,7 +67,7 @@ func test_legacy_groups_block_migrates_to_a_sublayer() -> void:
 	var fid := doc.faces.add(PackedInt32Array([v1, v2, v3]), layer, Color.RED)
 	var v4 := doc.vertices.add(Vector2i(10, 10))
 	var v5 := doc.vertices.add(Vector2i(12, 10))
-	var eid := doc.edges.add(v4, v5, layer, Color.BLACK, 1)
+	var eid := doc.edges.add(v4, v5, layer)
 	var d := doc.to_json()
 	d["groups"] = {"next_id": 1, "items": {"0": {"id": 0, "name": "eye L", "layer_id": layer, "locked": true}}}
 	var fid_key := str(fid)
@@ -95,12 +95,12 @@ func test_legacy_groups_block_migrates_to_a_sublayer() -> void:
 func test_legacy_groups_migration_moves_the_face_members_own_boundary_edges_too() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLACK, 2)
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
 	var boundary := TopologyOps.boundary_edge_ids(doc, fid)
 	assert_size(boundary, 4)
 	# a second member is required to satisfy the pre-migration >=2-member Group invariant the
 	# legacy data always carried, though migration itself has no such check
-	var other_fid := TopologyOps.add_default_shape(doc, Vector2i(20, 20), 4, layer, Color.BLUE, Color.BLACK, 2)
+	var other_fid := TopologyOps.add_default_shape(doc, Vector2i(20, 20), 4, layer, Color.BLUE)
 	var d := doc.to_json()
 	d["groups"] = {"next_id": 1, "items": {"0": {"id": 0, "name": "eye L", "layer_id": layer, "locked": false}}}
 	(d["faces"]["items"][str(fid)] as Dictionary)["group_id"] = 0
@@ -111,10 +111,10 @@ func test_legacy_groups_migration_moves_the_face_members_own_boundary_edges_too(
 	assert_true(loaded.layers.is_sub_layer(sub_id))
 	for eid in boundary:
 		assert_eq(loaded.edges.get_edge(eid).layer, sub_id)
-	# the original layer's layer_shapes must NOT list those boundary edges as stray standalone lines
+	# the original layer must have no shapes left at all -- both faces AND their boundary edges
+	# moved to the sub-layer, so nothing stray (e.g. an orphaned boundary-edge-only row) remains
 	var stray := TopologyOps.layer_shapes(loaded, layer)
-	for shape in stray:
-		assert_ne(int(shape["kind"]), SelectionModel.Kind.EDGE)
+	assert_empty(stray)
 
 
 ## The Lighting feature was fully removed (see DEVLOG) — an old file's "lights" key (if present)

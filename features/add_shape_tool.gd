@@ -52,8 +52,7 @@ func on_pressed(cell: Vector2i, _additive: bool) -> void:
 		edge_curves = ShapeTypes.circle_edge_curves(_half)
 	elif shape_type == ShapeTypes.Type.CAPSULE:
 		edge_curves = ShapeTypes.capsule_edge_curves(_half, capsule_vertical)
-	var fid := TopologyOps.add_polygon_shape(ctx.doc, corners, ctx.active_layer, ctx.color, Color.TRANSPARENT, 0.0,
-		0.0, 0.0, 1, 0.0, 0.0, StrokeRibbon.Cap.ROUND, StrokeRibbon.Join.ROUND, 1, 0.0, edge_curves)
+	var fid := TopologyOps.add_polygon_shape(ctx.doc, corners, ctx.active_layer, ctx.color, edge_curves)
 	ctx.end_change()
 	# Keep the freshly-dropped shape inside the Layers panel's edit-focus scope, if one is active --
 	# otherwise the hand-off to Vertex mode below can't actually grab its vertices (a stale focus

@@ -3,8 +3,11 @@ extends VBoxContainer
 ## Named-layers dock: lists layers top-first as custom-drawn rows (eye + lock glyphs, active/hover
 ## highlight, double-click-to-rename, drag-to-reorder, hover-only per-row delete) plus a full-width
 ## "Add Layer" row beneath the list. A layer with shapes on it shows a chevron; expanding it lists
-## one child row per shape ("Shape 1", "Shape 2", ... or a custom name). Expand state and this
-## panel's own multi-select persist across sessions, per asset -- see set_asset_key/_persist_state.
+## one child row per shape ("Shape 1", "Shape 2", ... or a custom name). A shape with a Border (see
+## TopologyOps.add_border / .claude/docs/BORDER_SHAPES.md) shows one further-indented "Border" child
+## row directly beneath it, always visible (no separate expand/collapse -- at most one per shape).
+## Expand state and this panel's own multi-select persist across sessions, per asset -- see
+## set_asset_key/_persist_state.
 ##
 ## Left-click a layer row or shape row to select it into this panel's own persistent multi-select
 ## (`_selected_shape_keys`/`_selected_layer_ids`) — a plain click replaces the selection with just
@@ -22,24 +25,21 @@ extends VBoxContainer
 ## hover styling CanvasView already draws) without touching either selection; right-click a lone
 ## shape row for "Duplicate" (emits shape_duplicate_requested; the shell clones just that row's own
 ## shape via TopologyOps.shape_component + ClipboardOps -- NOT connected_component, which would also
-## sweep in any other shape merely touching this one at a shared vertex) or
-## "Select Vertices"/"Select Edges"/"Select Faces"/"Select Shape" (or "Select Line" for a standalone
-## line row) — the opt-in path to actually populate the real SelectionModel, switching the toolbar's
-## Edit mode to match (see shape_select_kind_requested). Shape rows also get their own eye toggle
-## (editor-only hide, see TopologyOps.set_shape_hidden), double-click rename, and drag-to-reorder
-## scoped to same layer + kind (see TopologyOps.reorder_shape) — not trash-deletable, a shape is
-## removed via its geometry, not this row.
+## sweep in any other shape merely touching this one at a shared vertex), "Select Vertices"/"Select
+## Edges"/"Select Faces"/"Select Shape" (the opt-in path to actually populate the real
+## SelectionModel, switching the toolbar's Edit mode to match, see shape_select_kind_requested), or
+## "Add Border" (only offered when the shape has none yet) / "Remove Border" (only on a Border's own
+## row). Shape rows also get their own eye toggle (editor-only hide, see TopologyOps.set_shape_hidden),
+## double-click rename, and drag-to-reorder scoped to same layer (see TopologyOps.reorder_shape,
+## disabled for a Border row -- it always renders directly under its parent, nothing to reorder) —
+## not trash-deletable, a shape is removed via its geometry, not this row.
 ##
-## Multiple shape rows -- FACE (shapes) and/or EDGE (standalone lines), freely mixed -- can also be
-## grouped: right-click on a multi-selected set of ≥2 same-layer rows (any kind) offers "Group",
-## which creates a SUB-LAYER (see LayerData.parent_id, TopologyOps.create_group) and reassigns the
-## selected shapes onto it -- a "Group" is a sub-layer, not a separate data concept (see CLAUDE.md
-## "Groups are sub-layers"), so it renders as an ordinary expandable layer row (the same `_Row`/
-## `_add_layer_row` recursion any sub-layer uses) and already gets opacity/color-tag/delete/rename/
-## reorder/merge-down/full drag-and-drop for free instead of a narrower bespoke row type. The same
-## multi-select, when every row is an EDGE-kind line, also offers "Merge Lines" next to "Group" --
-## welds the selected lines into one connected line (TopologyOps.merge_lines), unlike Group's
-## container/nesting approach.
+## Multiple shape rows can also be grouped: right-click on a multi-selected set of ≥2 same-layer
+## rows offers "Group", which creates a SUB-LAYER (see LayerData.parent_id, TopologyOps.create_group)
+## and reassigns the selected shapes onto it -- a "Group" is a sub-layer, not a separate data concept
+## (see CLAUDE.md "Groups are sub-layers"), so it renders as an ordinary expandable layer row (the
+## same `_Row`/`_add_layer_row` recursion any sub-layer uses) and already gets opacity/color-tag/
+## delete/rename/reorder/merge-down/full drag-and-drop for free instead of a narrower bespoke row type.
 ##
 ## Pure view — it emits intent signals and the shell mutates the document, then calls refresh().
 
@@ -66,76 +66,43 @@ signal color_tag_cleared(id: int)
 ## (editor_shell._set_active_layer), same as clicking the layer row itself would. Deliberately
 ## leaves the real canvas SelectionModel untouched; see shape_select_kind_requested below for the
 ## opt-in "actually select" path.
-signal shape_select_requested(layer_id: int, kind: int, seed_id: int)
+signal shape_select_requested(layer_id: int, seed_id: int)
 ## Fires whenever this panel's own multi-select (layers/shapes) changes -- `shapes` is every
-## selected shape's seed, as `{"kind": SelectionModel.Kind, "seed_id": int}` entries (a selected
-## layer expands to all its current children). `editor_shell._on_panel_selection_changed` resolves each into
+## selected shape's seed, as `{"seed_id": int}` entries (a selected layer expands to all its
+## current children). `editor_shell._on_panel_selection_changed` resolves each into
 ## `TopologyOps.connected_component`, unions the vertices, and feeds `CanvasView.set_edit_focus`.
 signal panel_selection_changed(shapes: Array[Dictionary])
-signal shape_hover_requested(kind: int, seed_id: int)
+signal shape_hover_requested(seed_id: int)
 signal shape_hover_cleared
-signal shape_visibility_set(kind: int, seed_id: int, visible: bool)
-## The per-shape outline-eye toggle (angular glyph, between the outline swatch and the shape-
-## visibility eye, see _ShapeRow) -- hides just the boundary/chain edges' stroke, keeping the
-## fill/shape itself visible. Only ever fired for a shape that actually has an outline
-## (TopologyOps.shape_outline_info's has_outline).
-signal shape_outline_visibility_set(kind: int, seed_id: int, visible: bool)
-signal shape_rename_requested(kind: int, seed_id: int, new_name: String)
-signal shape_reorder_requested(layer_id: int, kind: int, seed_id: int, target_kind: int, target_seed_id: int, before: bool)
+signal shape_visibility_set(seed_id: int, visible: bool)
+signal shape_rename_requested(seed_id: int, new_name: String)
+signal shape_reorder_requested(layer_id: int, seed_id: int, target_seed_id: int, before: bool)
 ## A _ShapeRow was dragged from a different layer and dropped directly on `target_layer_id`'s own row
-## (not one of its shape/group children) -- moves the whole shape unit there, see
+## (not one of its shape children) -- moves the whole shape unit there, see
 ## TopologyOps.move_shape_to_layer.
-signal shape_move_to_layer_requested(kind: int, seed_id: int, target_layer_id: int)
-signal shape_whole_edit_requested(kind: int, seed_id: int, at: Vector2)
-## Middle-click on a layer row (top-level or sub-layer) whose own shapes are ALL standalone lines
-## (no FACE among them, at least one EDGE) -- the layer-wide counterpart to a single line row's own
-## middle-click: opens the whole-line raw-stroke editor scoped to EVERY line on that layer at once,
-## instead of just one line/chain. Never emitted for a layer holding any FACE shape, or an empty one.
-signal whole_layer_edit_requested(layer_id: int, at: Vector2)
+signal shape_move_to_layer_requested(seed_id: int, target_layer_id: int)
 ## Right-click "Group" on ≥2 multi-selected same-layer shape rows -- creates a sub-layer of
-## `layer_id` and reassigns `member_seeds` onto it (see TopologyOps.create_group, CLAUDE.md "Groups
-## are sub-layers"). member_seeds: {"kind","seed_id"} per member -- FaceStore/EdgeStore ids can
-## collide, so kind must travel with each seed. Dragging a shape row onto the resulting sub-layer's
-## own row afterward reuses the generic shape_move_to_layer_requested path above, same as any layer.
-signal group_requested(layer_id: int, member_seeds: Array[Dictionary])
-## Right-click "Merge Lines" on ≥2 multi-selected same-layer EDGE-kind (line) rows -- welds them into
-## one connected line, joining each pair of nearest disconnected endpoints by averaging their
-## position (see TopologyOps.merge_lines). Only offered when every selected row is a line -- FACE
-## rows have nothing to weld. member_seeds: same {"kind","seed_id"} shape as group_requested's.
-signal merge_lines_requested(layer_id: int, member_seeds: Array[Dictionary])
-signal shape_duplicate_requested(kind: int, seed_id: int)
-signal shape_delete_requested(kind: int, seed_id: int)
-## Right-click "Convert to Lines" on a single FACE-kind row -- discards the shape's fill/polygon
-## identity and reborns its boundary as fully independent standalone lines on a fresh sub-layer
-## (see TopologyOps.convert_shape_to_lines). Only offered for a FACE row whose own layer isn't
-## already a sub-layer (one level of nesting only, same cap "Add Sub-layer" already enforces).
-signal shape_convert_to_lines_requested(kind: int, seed_id: int)
-## Right-click "Select ..." on a single shape/line row -- the opt-in counterpart to a plain click
+## `layer_id` and reassigns `member_ids` onto it (see TopologyOps.create_group, CLAUDE.md "Groups
+## are sub-layers").
+signal group_requested(layer_id: int, member_ids: Array[int])
+signal shape_duplicate_requested(seed_id: int)
+signal shape_delete_requested(seed_id: int)
+## Right-click "Select ..." on a single shape row -- the opt-in counterpart to a plain click
 ## (see shape_select_requested above). `select_kind` is a SelectionModel.Kind to select just
 ## vertices/edges/faces, or the sentinel `SELECT_ALL` below for the whole connected component
-## ("Select Shape"/"Select Line"). The shell also switches the toolbar's Edit mode to match.
-signal shape_select_kind_requested(kind: int, seed_id: int, select_kind: int)
-## Right-click "Set Outline" on a single shape/line row -- opens the shell-owned SetOutlinePopup at
-## `at` to pick a template (see TopologyOps.apply_outline_style). Works on both FACE and EDGE kinds.
-signal shape_set_outline_requested(kind: int, seed_id: int, at: Vector2)
-## Right-click "Remove Outline" -- only offered when the row currently has one (TopologyOps
-## .shape_outline_info). Resets it via TopologyOps.clear_outline.
-signal shape_remove_outline_requested(kind: int, seed_id: int)
-## Right-click "Copy Outline Style" -- only offered when the row currently has one. Shell snapshots
-## it via TopologyOps.outline_style_from_edges into an in-memory clipboard (see
-## set_outline_clipboard_available).
-signal shape_copy_outline_requested(kind: int, seed_id: int)
-## Right-click "Paste Outline Style" -- always offered, disabled when the shell's outline clipboard
-## is empty (see set_outline_clipboard_available). Applies via TopologyOps.apply_outline_style, same
-## as "Set Outline".
-signal shape_paste_outline_requested(kind: int, seed_id: int)
+## ("Select Shape"). The shell also switches the toolbar's Edit mode to match.
+signal shape_select_kind_requested(seed_id: int, select_kind: int)
+## Right-click "Add Border" on a single shape row that has none yet -- see TopologyOps.add_border.
+signal shape_add_border_requested(seed_id: int)
+## Right-click "Remove Border" on a Border's own row -- deletes just that face (no cascade upward).
+signal shape_remove_border_requested(seed_id: int)
 
-const SELECT_ALL := -1  # shape_select_kind_requested's select_kind sentinel for "the whole shape/line"
+const SELECT_ALL := -1  # shape_select_kind_requested's select_kind sentinel for "the whole shape"
 
 enum _MenuId { SELECT_ALL, DUPLICATE, COPY, MERGE_DOWN, MOVE_SELECTION, ADD_SUBLAYER, OPACITY, COLOR_TAG, CLEAR_TAG, DELETE }
-enum _ShapePopupMode { GROUP_LINES, DUPLICATE_SHAPE }
-enum _ShapeMenuId { DUPLICATE, DELETE, CONVERT_TO_LINES, SELECT_VERTICES, SELECT_EDGES, SELECT_FACES, SELECT_SHAPE, SET_OUTLINE, REMOVE_OUTLINE, EDIT_OUTLINE, COPY_OUTLINE, PASTE_OUTLINE }
-enum _MultiMenuId { GROUP, MERGE_LINES }
+enum _ShapePopupMode { MULTI, SINGLE }
+enum _ShapeMenuId { DUPLICATE, DELETE, SELECT_VERTICES, SELECT_EDGES, SELECT_FACES, SELECT_SHAPE, ADD_BORDER, REMOVE_BORDER }
+enum _MultiMenuId { GROUP }
 
 var _list := VBoxContainer.new()
 var _active_id := -1
@@ -143,7 +110,6 @@ var _ui_order: Array[int] = []  # top-first ids from the last refresh, cached fo
 var _popup: PopupMenu
 var _ctx_row: _Row
 var _ctx_pos: Vector2
-var _shape_ctx_pos: Vector2  # context-menu counterpart of _ctx_pos, for the shape-row popup's Set/Edit Outline items
 var _doc: AssetDocument
 var _asset_key := ""  # current asset's store key -- persistence bucket for the state below, see set_asset_key
 var _expanded: Dictionary = {}  # layer id -> true, persisted per asset_key (Settings.UI_LAYERS_PANEL_STATE)
@@ -161,11 +127,10 @@ var _auto_expanded_layers: Dictionary = {}
 var _last_sel_faces: Array[int] = []
 var _last_sel_edges: Array[int] = []
 var _last_sel_verts: Array[int] = []
-var _selected_shape_keys: Dictionary = {}  # "layer:kind:seed" -> {"layer_id","kind","seed_id"}, this panel's own persistent multi-select
+var _selected_shape_keys: Dictionary = {}  # "layer:seed" -> {"layer_id","seed_id"}, this panel's own persistent multi-select
 var _selected_layer_ids: Dictionary = {}  # layer_id -> true; ONLY meaningful for a childless layer (nothing to expand a selection into)
 var _shape_popup: PopupMenu
-var _shape_popup_mode := _ShapePopupMode.GROUP_LINES
-var _has_outline_clipboard := false  # mirrors editor_shell's _outline_clipboard, see set_outline_clipboard_available
+var _shape_popup_mode := _ShapePopupMode.SINGLE
 
 
 func _notification(what: int) -> void:
@@ -250,9 +215,7 @@ func _persist_state() -> void:
 ## both directions (see editor_shell._on_layer_shape_select) as well as this panel's own click-to-
 ## select. A layer row is drawn selected purely from `_selected_layer_ids` -- a DIRECT fact set by
 ## clicking/ctrl-clicking that row itself (see _on_layer_row_selected/_on_layer_row_multi_toggle), NOT
-## inferred from whether all of its current children happen to also be individually selected
-## (reversed 2026-08-07 -- selecting every child one at a time used to silently light up the parent
-## row too, which read as a phantom, un-clicked selection).
+## inferred from whether all of its current children happen to also be individually selected.
 func refresh(doc: AssetDocument, active_id: int, selected_faces: Array[int] = [], selected_edges: Array[int] = [], selected_vertices: Array[int] = []) -> void:
 	_doc = doc
 	_active_id = active_id
@@ -283,7 +246,7 @@ func refresh(doc: AssetDocument, active_id: int, selected_faces: Array[int] = []
 
 
 ## Builds one layer row (top-level, or -- called recursively once, one level only -- a sub-layer)
-## plus, if expanded, its sub-layers and its own shapes/groups.
+## plus, if expanded, its sub-layers and its own shapes.
 func _add_layer_row(layer_id: int, l: LayerData, sel_faces: Dictionary, sel_edges: Dictionary, sel_verts: Dictionary) -> void:
 	var indent := _SUBLAYER_INDENT if l.parent_id != -1 else 0.0
 	var shapes := TopologyOps.layer_shapes(_doc, layer_id)
@@ -299,11 +262,7 @@ func _add_layer_row(layer_id: int, l: LayerData, sel_faces: Dictionary, sel_edge
 	else:
 		_auto_expanded_layers.erase(layer_id)
 	var expanded: bool = _expanded.get(layer_id, false)
-	var lines_only := _shapes_are_lines_only(shapes)
-	var outline_info := TopologyOps.layer_outline_info(_doc, layer_id) if lines_only else \
-		{"has_outline": false, "color": Color.WHITE, "width": 1.0}
-	var row := _make_row(layer_id, l, _selected_layer_ids.has(layer_id), not shapes.is_empty() or not sub_layers.is_empty(),
-		expanded, lines_only, outline_info["has_outline"], outline_info["color"], outline_info["width"])
+	var row := _make_row(layer_id, l, _selected_layer_ids.has(layer_id), not shapes.is_empty() or not sub_layers.is_empty(), expanded)
 	row.set_indent(indent)
 	_list.add_child(row)
 	if not expanded:
@@ -315,26 +274,25 @@ func _add_layer_row(layer_id: int, l: LayerData, sel_faces: Dictionary, sel_edge
 	_add_shape_rows(layer_id, shapes, indent, sel_faces, sel_edges, sel_verts)
 
 
-## Every direct shape/group row under `layer_id`, at tree depth `indent` (0 for a top-level layer,
+## Every direct shape row under `layer_id`, at tree depth `indent` (0 for a top-level layer,
 ## _SUBLAYER_INDENT for a sub-layer's own shapes) -- the tail half of the old inline refresh() loop,
-## shared by both a top-level layer and (recursively, via _add_layer_row) a sub-layer.
+## shared by both a top-level layer and (recursively, via _add_layer_row) a sub-layer. A shape with
+## a Border (TopologyOps.find_border) gets one further-indented "Border" child row right after its
+## own, always shown (at most one per shape, so there's nothing to expand/collapse).
 func _add_shape_rows(layer_id: int, shapes: Array, indent: float, sel_faces: Dictionary, sel_edges: Dictionary, sel_verts: Dictionary) -> void:
+	var rows: Array[Dictionary] = []
 	var index := 0
 	for shape in shapes:
 		index += 1
-		var is_last := index == shapes.size()
-		_list.add_child(_make_shape_row(layer_id, shape, index, indent, sel_faces, sel_edges, sel_verts, is_last))
-
-
-## True if `shapes` (a layer's/sub-layer's own layer_shapes entries) is non-empty and every entry
-## is a standalone line (EDGE-kind) -- gates whole_layer_edit_requested, see _add_layer_row.
-func _shapes_are_lines_only(shapes: Array) -> bool:
-	if shapes.is_empty():
-		return false
-	for shape in shapes:
-		if int(shape["kind"]) != SelectionModel.Kind.EDGE:
-			return false
-	return true
+		var seed_id: int = shape["seed_id"]
+		rows.append({"seed_id": seed_id, "edge_ids": shape["edge_ids"], "indent": indent, "fallback_name": "Shape %d" % index})
+		var border_id := TopologyOps.find_border(_doc, seed_id)
+		if border_id != -1:
+			rows.append({"seed_id": border_id, "edge_ids": TopologyOps.boundary_edge_ids(_doc, border_id),
+				"indent": indent + _SUBLAYER_INDENT, "fallback_name": "Border"})
+	for i in rows.size():
+		var is_last := i == rows.size() - 1
+		_list.add_child(_make_shape_row(layer_id, rows[i], sel_faces, sel_edges, sel_verts, is_last))
 
 
 ## True if any of `shapes` (a layer's/sub-layer's own layer_shapes entries) is currently selected.
@@ -345,22 +303,20 @@ func _shapes_have_selection(layer_id: int, shapes: Array, sel_faces: Dictionary,
 	return false
 
 
-## True if `shape` (a plain FACE/EDGE layer_shapes entry) is part of this panel's own multi-select,
-## or owns any currently-selected canvas element -- its seed face/edge directly, any of its own
-## boundary/chain edges, or (Vertex mode) any vertex on one of those edges/the face loop.
+## True if `shape` (a plain layer_shapes entry) is part of this panel's own multi-select, or owns
+## any currently-selected canvas element -- its seed face directly, any of its own boundary edges,
+## or (Vertex mode) any vertex on one of those edges/the face loop.
 func _shape_selected(layer_id: int, shape: Dictionary, sel_faces: Dictionary, sel_edges: Dictionary, sel_verts: Dictionary) -> bool:
-	var kind: int = shape["kind"]
 	var seed_id: int = shape["seed_id"]
-	if _selected_shape_keys.has(_shape_key(layer_id, kind, seed_id)):
+	if _selected_shape_keys.has(_shape_key(layer_id, seed_id)):
 		return true
-	if kind == SelectionModel.Kind.FACE:
-		if sel_faces.has(seed_id):
-			return true
-		var f := _doc.faces.get_face(seed_id)
-		if f != null:
-			for vid in f.loop:
-				if sel_verts.has(vid):
-					return true
+	if sel_faces.has(seed_id):
+		return true
+	var f := _doc.faces.get_face(seed_id)
+	if f != null:
+		for vid in f.loop:
+			if sel_verts.has(vid):
+				return true
 	for eid in (shape["edge_ids"] as Array):
 		if sel_edges.has(eid):
 			return true
@@ -370,80 +326,63 @@ func _shape_selected(layer_id: int, shape: Dictionary, sel_faces: Dictionary, se
 	return false
 
 
-func _make_row(layer_id: int, l: LayerData, is_active: bool, has_shapes: bool, expanded: bool, lines_only: bool = false,
-		has_outline: bool = false, outline_color: Color = Color.WHITE, outline_width: float = 1.0) -> _Row:
+func _make_row(layer_id: int, l: LayerData, is_active: bool, has_shapes: bool, expanded: bool) -> _Row:
 	var row := _Row.new()
-	row.setup(layer_id, l.name, l.visible, l.locked, is_active, l.color_tag, has_shapes, expanded, lines_only,
-		has_outline, outline_color, outline_width)
+	row.setup(layer_id, l.name, l.visible, l.locked, is_active, l.color_tag, has_shapes, expanded)
 	row.selected.connect(func() -> void: _on_layer_row_selected(layer_id))
 	row.multi_toggle_requested.connect(func() -> void: _on_layer_row_multi_toggle(layer_id))
 	row.toggled_visible.connect(func(on: bool) -> void: visibility_set.emit(layer_id, on))
 	row.toggled_lock.connect(func(on: bool) -> void: lock_set.emit(layer_id, on))
 	row.rename_committed.connect(func(t: String) -> void: rename_requested.emit(layer_id, t))
 	row.reorder_drop.connect(_on_row_drop)
-	row.shape_layer_drop_requested.connect(func(kind: int, seed_id: int) -> void: shape_move_to_layer_requested.emit(kind, seed_id, layer_id))
+	row.shape_layer_drop_requested.connect(func(seed_id: int) -> void: shape_move_to_layer_requested.emit(seed_id, layer_id))
 	row.context_requested.connect(func(screen_pos: Vector2) -> void: _on_context(row, screen_pos))
 	row.chevron_toggled.connect(func() -> void: _toggle_expanded(layer_id))
-	row.whole_layer_edit_requested.connect(func(at: Vector2) -> void: whole_layer_edit_requested.emit(layer_id, at))
 	return row
 
 
-func _make_shape_row(layer_id: int, shape: Dictionary, index: int, indent: float,
-		sel_faces: Dictionary, sel_edges: Dictionary, sel_verts: Dictionary, is_last: bool = true) -> _ShapeRow:
-	var kind: int = shape["kind"]
-	var seed_id: int = shape["seed_id"]
-	var custom_name := ""
-	var hidden := false
-	var fallback_name := "Shape %d" % index
-	if kind == SelectionModel.Kind.FACE:
-		var f := _doc.faces.get_face(seed_id)
-		custom_name = f.name
-		hidden = f.hidden
-	else:
-		var e := _doc.edges.get_edge(seed_id)
-		custom_name = e.name
-		hidden = e.hidden
-		fallback_name = "Line %d" % index
-	var outline_info := TopologyOps.shape_outline_info(_doc, shape["edge_ids"])
+func _make_shape_row(layer_id: int, item: Dictionary, sel_faces: Dictionary, sel_edges: Dictionary, sel_verts: Dictionary, is_last: bool = true) -> _ShapeRow:
+	var seed_id: int = item["seed_id"]
+	var f := _doc.faces.get_face(seed_id)
+	var custom_name := f.name if f != null else ""
+	var hidden := f.hidden if f != null else false
+	var fallback_name: String = item["fallback_name"]
+	var is_border := f != null and f.border_of != -1
 	var row := _ShapeRow.new()
-	row.setup(layer_id, kind, seed_id, custom_name if not custom_name.is_empty() else fallback_name, hidden,
-		_shape_selected(layer_id, shape, sel_faces, sel_edges, sel_verts),
-		outline_info["has_outline"], outline_info["hidden"], outline_info["color"], outline_info["width"])
-	row.set_indent(indent)
+	row.setup(layer_id, seed_id, custom_name if not custom_name.is_empty() else fallback_name, hidden,
+		_shape_selected(layer_id, item, sel_faces, sel_edges, sel_verts), is_border)
+	row.set_indent(item["indent"])
 	row.set_is_last(is_last)
-	row.pressed.connect(func() -> void: _on_shape_row_selected(layer_id, kind, seed_id))
-	row.hover_entered.connect(func() -> void: shape_hover_requested.emit(kind, seed_id))
+	row.pressed.connect(func() -> void: _on_shape_row_selected(layer_id, seed_id))
+	row.hover_entered.connect(func() -> void: shape_hover_requested.emit(seed_id))
 	row.hover_exited.connect(func() -> void: shape_hover_cleared.emit())
-	row.toggled_visible.connect(func(on: bool) -> void: shape_visibility_set.emit(kind, seed_id, on))
-	row.toggled_outline_visible.connect(func(on: bool) -> void: shape_outline_visibility_set.emit(kind, seed_id, on))
-	row.rename_committed.connect(func(t: String) -> void: shape_rename_requested.emit(kind, seed_id, t))
+	row.toggled_visible.connect(func(on: bool) -> void: shape_visibility_set.emit(seed_id, on))
+	row.rename_committed.connect(func(t: String) -> void: shape_rename_requested.emit(seed_id, t))
 	row.reorder_drop.connect(_on_shape_row_drop)
-	row.multi_toggle_requested.connect(func() -> void: _on_shape_multi_toggle(layer_id, kind, seed_id))
-	row.context_requested.connect(func(screen_pos: Vector2) -> void: _on_shape_context(layer_id, kind, seed_id, screen_pos))
-	row.whole_line_edit_requested.connect(func(at: Vector2) -> void: shape_whole_edit_requested.emit(kind, seed_id, at))
-	row.outline_edit_requested.connect(func(at: Vector2) -> void: shape_whole_edit_requested.emit(kind, seed_id, at))
+	row.multi_toggle_requested.connect(func() -> void: _on_shape_multi_toggle(layer_id, seed_id))
+	row.context_requested.connect(func(screen_pos: Vector2) -> void: _on_shape_context(layer_id, seed_id, screen_pos))
 	return row
 
 
 ## A sub-layer row's own indent step, and the base indent added to everything nested under it (its
-## own shapes) -- same 16px step as every other depth transition. One level only: a sub-layer never
-## has its own sub-layers, see LayerData.parent_id.
+## own shapes) -- same 16px step as every other depth transition. Also the extra step a shape's own
+## Border row indents past it.
 const _SUBLAYER_INDENT := 16.0
 
 
-func _shape_key(layer_id: int, kind: int, seed_id: int) -> String:
-	return "%d:%d:%d" % [layer_id, kind, seed_id]
+func _shape_key(layer_id: int, seed_id: int) -> String:
+	return "%d:%d" % [layer_id, seed_id]
 
 
 func _select_layer_children(layer_id: int, shapes: Array) -> void:
 	for shape in shapes:
-		var key := _shape_key(layer_id, int(shape["kind"]), int(shape["seed_id"]))
-		_selected_shape_keys[key] = {"layer_id": layer_id, "kind": int(shape["kind"]), "seed_id": int(shape["seed_id"])}
+		var seed_id: int = shape["seed_id"]
+		_selected_shape_keys[_shape_key(layer_id, seed_id)] = {"layer_id": layer_id, "seed_id": seed_id}
 
 
 func _deselect_layer_children(layer_id: int, shapes: Array) -> void:
 	for shape in shapes:
-		_selected_shape_keys.erase(_shape_key(layer_id, int(shape["kind"]), int(shape["seed_id"])))
+		_selected_shape_keys.erase(_shape_key(layer_id, int(shape["seed_id"])))
 
 
 ## Resolves this panel's current multi-select into `panel_selection_changed` -- called after every
@@ -452,7 +391,7 @@ func _emit_panel_selection() -> void:
 	var shapes: Array[Dictionary] = []
 	for k in _selected_shape_keys:
 		var d: Dictionary = _selected_shape_keys[k]
-		shapes.append({"kind": int(d["kind"]), "seed_id": int(d["seed_id"])})
+		shapes.append({"seed_id": int(d["seed_id"])})
 	panel_selection_changed.emit(shapes)
 
 
@@ -520,22 +459,22 @@ func _refresh_once_mouse_released() -> void:
 
 
 ## Plain click on a shape row: replaces the whole multi-select with just this one shape.
-func _on_shape_row_selected(layer_id: int, kind: int, seed_id: int) -> void:
+func _on_shape_row_selected(layer_id: int, seed_id: int) -> void:
 	_selected_shape_keys.clear()
 	_selected_layer_ids.clear()
-	_selected_shape_keys[_shape_key(layer_id, kind, seed_id)] = {"layer_id": layer_id, "kind": kind, "seed_id": seed_id}
-	shape_select_requested.emit(layer_id, kind, seed_id)
+	_selected_shape_keys[_shape_key(layer_id, seed_id)] = {"layer_id": layer_id, "seed_id": seed_id}
+	shape_select_requested.emit(layer_id, seed_id)
 	_emit_panel_selection()
 	_persist_state()
 	_deferred_refresh()
 
 
-func _on_shape_multi_toggle(layer_id: int, kind: int, seed_id: int) -> void:
-	var key := _shape_key(layer_id, kind, seed_id)
+func _on_shape_multi_toggle(layer_id: int, seed_id: int) -> void:
+	var key := _shape_key(layer_id, seed_id)
 	if _selected_shape_keys.has(key):
 		_selected_shape_keys.erase(key)
 	else:
-		_selected_shape_keys[key] = {"layer_id": layer_id, "kind": kind, "seed_id": seed_id}
+		_selected_shape_keys[key] = {"layer_id": layer_id, "seed_id": seed_id}
 	_emit_panel_selection()
 	_persist_state()
 	_deferred_refresh()
@@ -544,67 +483,45 @@ func _on_shape_multi_toggle(layer_id: int, kind: int, seed_id: int) -> void:
 ## Right-click on a shape row: if it isn't already part of the multi-select, right-clicking it
 ## replaces the multi-select with just this row (mirrors common "right-click selects first" UX).
 ## A lone selected row offers "Duplicate"/"Delete" (TopologyOps.shape_component's own-row-only unit --
-## see editor_shell._on_layer_shape_duplicate/_on_layer_shape_delete);
-## "Group" is offered instead once the
-## (possibly just-replaced) multi-select is ≥2 rows, all on this same layer -- FACE and EDGE rows
-## freely mixed — otherwise there's nothing shape-specific to show, so no menu pops at all.
-func _on_shape_context(layer_id: int, kind: int, seed_id: int, screen_pos: Vector2) -> void:
-	var key := _shape_key(layer_id, kind, seed_id)
+## see editor_shell._on_layer_shape_duplicate/_on_layer_shape_delete), the "Select ..." family, and
+## either "Add Border" (no border yet) or "Remove Border" (this row IS a border); "Group" is offered
+## instead once the (possibly just-replaced) multi-select is ≥2 rows, all on this same layer.
+func _on_shape_context(layer_id: int, seed_id: int, screen_pos: Vector2) -> void:
+	var key := _shape_key(layer_id, seed_id)
 	if not _selected_shape_keys.has(key):
 		_selected_shape_keys.clear()
 		_selected_layer_ids.clear()
-		_selected_shape_keys[key] = {"layer_id": layer_id, "kind": kind, "seed_id": seed_id}
+		_selected_shape_keys[key] = {"layer_id": layer_id, "seed_id": seed_id}
 		_emit_panel_selection()
 		_persist_state()
 		refresh(_doc, _active_id, _last_sel_faces, _last_sel_edges, _last_sel_verts)
 	if _selected_shape_keys.size() == 1:
-		_shape_ctx_pos = screen_pos
-		_shape_popup_mode = _ShapePopupMode.DUPLICATE_SHAPE
+		_shape_popup_mode = _ShapePopupMode.SINGLE
 		_shape_popup.clear()
 		_shape_popup.add_item("Duplicate", _ShapeMenuId.DUPLICATE)
 		_shape_popup.add_item("Delete", _ShapeMenuId.DELETE)
-		if kind == SelectionModel.Kind.FACE and not _doc.layers.is_sub_layer(layer_id):
-			_shape_popup.add_item("Convert to Lines", _ShapeMenuId.CONVERT_TO_LINES)
 		_shape_popup.add_separator()
 		_shape_popup.add_item("Select Vertices", _ShapeMenuId.SELECT_VERTICES)
 		_shape_popup.add_item("Select Edges", _ShapeMenuId.SELECT_EDGES)
-		if kind == SelectionModel.Kind.FACE:
-			_shape_popup.add_item("Select Faces", _ShapeMenuId.SELECT_FACES)
-			_shape_popup.add_item("Select Shape", _ShapeMenuId.SELECT_SHAPE)
-		else:
-			_shape_popup.add_item("Select Line", _ShapeMenuId.SELECT_SHAPE)
+		_shape_popup.add_item("Select Faces", _ShapeMenuId.SELECT_FACES)
+		_shape_popup.add_item("Select Shape", _ShapeMenuId.SELECT_SHAPE)
 		_shape_popup.add_separator()
-		_shape_popup.add_item("Set Outline", _ShapeMenuId.SET_OUTLINE)
-		var edge_ids := TopologyOps.shape_outline_edge_ids(_doc, kind, seed_id)
-		if TopologyOps.shape_outline_info(_doc, edge_ids)["has_outline"]:
-			_shape_popup.add_item("Remove Outline", _ShapeMenuId.REMOVE_OUTLINE)
-			_shape_popup.add_item("Edit Outline", _ShapeMenuId.EDIT_OUTLINE)
-			_shape_popup.add_item("Copy Outline Style", _ShapeMenuId.COPY_OUTLINE)
-		_shape_popup.add_item("Paste Outline Style", _ShapeMenuId.PASTE_OUTLINE)
-		_shape_popup.set_item_disabled(_shape_popup.get_item_index(_ShapeMenuId.PASTE_OUTLINE), not _has_outline_clipboard)
+		if TopologyOps.is_border_face(_doc, seed_id):
+			_shape_popup.add_item("Remove Border", _ShapeMenuId.REMOVE_BORDER)
+		elif not TopologyOps.has_border(_doc, seed_id):
+			_shape_popup.add_item("Add Border", _ShapeMenuId.ADD_BORDER)
 		_shape_popup.position = Vector2i(screen_pos)
 		_shape_popup.popup()
 		return
-	var all_lines := true
 	for k in _selected_shape_keys:
 		var d: Dictionary = _selected_shape_keys[k]
 		if int(d["layer_id"]) != layer_id:
 			return
-		if int(d["kind"]) != SelectionModel.Kind.EDGE:
-			all_lines = false
-	_shape_popup_mode = _ShapePopupMode.GROUP_LINES
+	_shape_popup_mode = _ShapePopupMode.MULTI
 	_shape_popup.clear()
 	_shape_popup.add_item("Group", _MultiMenuId.GROUP)
-	if all_lines:
-		_shape_popup.add_item("Merge Lines", _MultiMenuId.MERGE_LINES)
 	_shape_popup.position = Vector2i(screen_pos)
 	_shape_popup.popup()
-
-
-## Shell calls this whenever its outline clipboard (see shape_copy_outline_requested) is set/cleared,
-## so the next-built shape-row popup can grey out "Paste Outline Style" when there's nothing to paste.
-func set_outline_clipboard_available(has: bool) -> void:
-	_has_outline_clipboard = has
 
 
 ## Clears this panel's multi-select entirely -- used after a one-shot context-menu action fires
@@ -619,53 +536,43 @@ func clear_selection() -> void:
 
 func _on_shape_popup_action(id: int) -> void:
 	match _shape_popup_mode:
-		_ShapePopupMode.GROUP_LINES:
-			var member_seeds: Array[Dictionary] = []
+		_ShapePopupMode.MULTI:
+			var member_ids: Array[int] = []
 			var lid := -1
 			for k in _selected_shape_keys:
 				var d: Dictionary = _selected_shape_keys[k]
-				member_seeds.append({"kind": int(d["kind"]), "seed_id": int(d["seed_id"])})
+				member_ids.append(int(d["seed_id"]))
 				lid = int(d["layer_id"])
 			clear_selection()
-			if id == _MultiMenuId.MERGE_LINES:
-				merge_lines_requested.emit(lid, member_seeds)
-			else:
-				group_requested.emit(lid, member_seeds)
-		_ShapePopupMode.DUPLICATE_SHAPE:
+			group_requested.emit(lid, member_ids)
+		_ShapePopupMode.SINGLE:
 			var only_key: String = _selected_shape_keys.keys()[0]
 			var d: Dictionary = _selected_shape_keys[only_key]
+			var seed_id: int = int(d["seed_id"])
 			clear_selection()
 			match id:
 				_ShapeMenuId.DUPLICATE:
-					shape_duplicate_requested.emit(int(d["kind"]), int(d["seed_id"]))
+					shape_duplicate_requested.emit(seed_id)
 				_ShapeMenuId.DELETE:
-					shape_delete_requested.emit(int(d["kind"]), int(d["seed_id"]))
-				_ShapeMenuId.CONVERT_TO_LINES:
-					shape_convert_to_lines_requested.emit(int(d["kind"]), int(d["seed_id"]))
+					shape_delete_requested.emit(seed_id)
 				_ShapeMenuId.SELECT_VERTICES:
-					shape_select_kind_requested.emit(int(d["kind"]), int(d["seed_id"]), SelectionModel.Kind.VERTEX)
+					shape_select_kind_requested.emit(seed_id, SelectionModel.Kind.VERTEX)
 				_ShapeMenuId.SELECT_EDGES:
-					shape_select_kind_requested.emit(int(d["kind"]), int(d["seed_id"]), SelectionModel.Kind.EDGE)
+					shape_select_kind_requested.emit(seed_id, SelectionModel.Kind.EDGE)
 				_ShapeMenuId.SELECT_FACES:
-					shape_select_kind_requested.emit(int(d["kind"]), int(d["seed_id"]), SelectionModel.Kind.FACE)
+					shape_select_kind_requested.emit(seed_id, SelectionModel.Kind.FACE)
 				_ShapeMenuId.SELECT_SHAPE:
-					shape_select_kind_requested.emit(int(d["kind"]), int(d["seed_id"]), SELECT_ALL)
-				_ShapeMenuId.SET_OUTLINE:
-					shape_set_outline_requested.emit(int(d["kind"]), int(d["seed_id"]), _shape_ctx_pos)
-				_ShapeMenuId.REMOVE_OUTLINE:
-					shape_remove_outline_requested.emit(int(d["kind"]), int(d["seed_id"]))
-				_ShapeMenuId.EDIT_OUTLINE:
-					shape_whole_edit_requested.emit(int(d["kind"]), int(d["seed_id"]), _shape_ctx_pos)
-				_ShapeMenuId.COPY_OUTLINE:
-					shape_copy_outline_requested.emit(int(d["kind"]), int(d["seed_id"]))
-				_ShapeMenuId.PASTE_OUTLINE:
-					shape_paste_outline_requested.emit(int(d["kind"]), int(d["seed_id"]))
+					shape_select_kind_requested.emit(seed_id, SELECT_ALL)
+				_ShapeMenuId.ADD_BORDER:
+					shape_add_border_requested.emit(seed_id)
+				_ShapeMenuId.REMOVE_BORDER:
+					shape_remove_border_requested.emit(seed_id)
 
 
-func _on_shape_row_drop(dragged_layer_id: int, dragged_kind: int, dragged_seed_id: int, target_layer_id: int, target_kind: int, target_seed_id: int, before: bool) -> void:
+func _on_shape_row_drop(dragged_layer_id: int, dragged_seed_id: int, target_layer_id: int, target_seed_id: int, before: bool) -> void:
 	if dragged_layer_id != target_layer_id:
 		return
-	shape_reorder_requested.emit(dragged_layer_id, dragged_kind, dragged_seed_id, target_kind, target_seed_id, before)
+	shape_reorder_requested.emit(dragged_layer_id, dragged_seed_id, target_seed_id, before)
 
 
 func _toggle_expanded(layer_id: int) -> void:
@@ -751,13 +658,7 @@ func _on_row_drop(dragged_id: int, target_id: int, before: bool) -> void:
 
 ## One layer row: chevron + name on the left (indent depth 0 of the tree), right-aligned eye/lock
 ## glyphs, drag-to-reorder -- layered on the shared PanelRow idiom (hover/active painting,
-## hover-only trash, double-click inline rename). Middle-click opens the whole-line raw-stroke
-## editor for EVERY line on this layer at once, but only when the layer's own shapes are all
-## standalone lines (`_lines_only`, see LayersPanel._shapes_are_lines_only) -- a layer holding any
-## FACE shape, or an empty one, ignores middle-click, same as a FACE-kind _ShapeRow does. A
-## lines-only layer whose lines all happen to share the exact same style also gets its own outline
-## swatch (mirrors _ShapeRow's own swatch) left of the color-tag dot -- clicking it is another way
-## to reach the same whole-layer editor middle-click opens (see TopologyOps.layer_outline_info).
+## hover-only trash, double-click inline rename).
 class _Row extends PanelRow:
 	signal selected
 	signal toggled_visible(on: bool)
@@ -765,12 +666,10 @@ class _Row extends PanelRow:
 	signal reorder_drop(dragged_id: int, target_id: int, before: bool)
 	## A _ShapeRow from a DIFFERENT layer was dropped directly on this layer row (not on one of its
 	## shape children) -- moves the whole shape unit onto this layer, see LayersPanel.shape_layer_drop_requested.
-	signal shape_layer_drop_requested(kind: int, seed_id: int)
+	signal shape_layer_drop_requested(seed_id: int)
 	signal context_requested(screen_pos: Vector2)
 	signal chevron_toggled
 	signal multi_toggle_requested
-	## Middle-click on this row -- only ever emitted when `_lines_only` is true (see setup()).
-	signal whole_layer_edit_requested(screen_pos: Vector2)
 
 	const CHEVRON_X := 6.0
 	const CHEVRON_W := 14.0
@@ -778,8 +677,6 @@ class _Row extends PanelRow:
 	const ICON_W := 18.0
 	const DOT_GAP := 6.0  # gap between the color-tag dot and the eye icon, see _dot_cx
 	const DOT_R := 6.0
-	const OUTLINE_W := 48.0  # outline swatch (lines-only layers only), same size as _ShapeRow's own
-	const OUTLINE_GAP := 4.0
 	enum { DROP_NONE, DROP_BEFORE, DROP_AFTER }
 
 	var layer_id := -1
@@ -791,23 +688,12 @@ class _Row extends PanelRow:
 	var _color_tag := Color(0, 0, 0, 0)
 	var _has_shapes := false
 	var _shape_expanded := false
-	## True when this layer's own shapes are all standalone lines (no FACE among them, at least one
-	## EDGE) -- gates whole_layer_edit_requested AND the outline swatch below, see
-	## LayersPanel._add_layer_row/_shapes_are_lines_only.
-	var _lines_only := false
-	## Resolved outline swatch for a lines-only layer, ONLY when every one of its lines shares the
-	## exact same style (TopologyOps.layer_outline_info/layer_lines_share_style) -- a swatch implying
-	## uniformity that isn't really there would be misleading. False/default for any non-lines-only
-	## layer, an empty one, or a lines-only layer whose lines actually differ.
-	var _has_outline := false
-	var _outline_color := Color.WHITE
-	var _outline_width := 1.0
 	## Extra indent (px) for a sub-layer row, one tree-depth step past a top-level layer -- see
 	## LayersPanel._SUBLAYER_INDENT. 0 for a top-level row.
 	var _indent := 0.0
 
 
-	func setup(id: int, l_name: String, vis: bool, locked: bool, active: bool, color_tag: Color = Color(0, 0, 0, 0), has_shapes: bool = false, expanded: bool = false, lines_only: bool = false, has_outline: bool = false, outline_color: Color = Color.WHITE, outline_width: float = 1.0) -> void:
+	func setup(id: int, l_name: String, vis: bool, locked: bool, active: bool, color_tag: Color = Color(0, 0, 0, 0), has_shapes: bool = false, expanded: bool = false) -> void:
 		layer_id = id
 		_name = l_name
 		_visible_on = vis
@@ -816,10 +702,6 @@ class _Row extends PanelRow:
 		_color_tag = color_tag
 		_has_shapes = has_shapes
 		_shape_expanded = expanded
-		_lines_only = lines_only
-		_has_outline = has_outline
-		_outline_color = outline_color
-		_outline_width = outline_width
 
 
 	func set_indent(v: float) -> void:
@@ -857,8 +739,6 @@ class _Row extends PanelRow:
 			_draw_tree_guide(mid_y)
 		if _has_shapes:
 			_draw_chevron(Vector2(CHEVRON_X + _indent, mid_y - 3.0), 3.0, _shape_expanded)
-		if _lines_only:
-			_draw_outline_toggle(Vector2(_outline_x() + OUTLINE_W * 0.5, mid_y), 18.0)
 		_draw_eye(Vector2(_eye_x() + ICON_W * 0.5, mid_y), 6.0)
 		_draw_lock(Vector2(_lock_x() + ICON_W * 0.5, mid_y), 6.0)
 		if _color_tag.a > 0.001:
@@ -941,32 +821,8 @@ class _Row extends PanelRow:
 		return _eye_x() - DOT_GAP - DOT_R
 
 
-	## Outline swatch, left of the color-tag dot's own slot -- lines-only layers only (see
-	## _lines_only); the reserved width is only added in _right_reserved_w() when _lines_only is
-	## true, so an ordinary (non-lines-only) layer row's eye/lock/dot keep their exact original X.
-	func _outline_x() -> float:
-		return _dot_cx() - DOT_R - OUTLINE_GAP - OUTLINE_W
-
-
-	func _outline_rect() -> Rect2:
-		return Rect2(_outline_x(), 0.0, OUTLINE_W, size.y)
-
-
-	## A short line sample at the shared stroke color/width every line on this layer resolves to --
-	## same "swatch shows the real render" idiom as _ShapeRow's own outline swatch. Blank -- no glyph,
-	## no hit target -- when _has_outline is false (not lines-only, empty, or the lines actually
-	## differ, see layer_lines_share_style).
-	func _draw_outline_toggle(c: Vector2, r: float) -> void:
-		if not _has_outline:
-			return
-		draw_line(c + Vector2(-r, 0.0), c + Vector2(r, 0.0), _outline_color, clampf(_outline_width * 6.0, 1.5, 10.0))
-
-
 	func _right_reserved_w() -> float:
-		var w := ICON_W * 2.0 + DOT_GAP + DOT_R * 2.0
-		if _lines_only:
-			w += OUTLINE_W + OUTLINE_GAP
-		return w
+		return ICON_W * 2.0 + DOT_GAP + DOT_R * 2.0
 
 
 	func _chevron_rect() -> Rect2:
@@ -996,11 +852,6 @@ class _Row extends PanelRow:
 		if mb.button_index == MOUSE_BUTTON_RIGHT:
 			context_requested.emit(get_screen_position() + mb.position)
 			return true
-		if mb.button_index == MOUSE_BUTTON_MIDDLE:
-			if _lines_only:
-				whole_layer_edit_requested.emit(get_screen_position() + mb.position)
-				return true
-			return false
 		if mb.button_index != MOUSE_BUTTON_LEFT:
 			return false
 		if _eye_rect().has_point(mb.position):
@@ -1015,9 +866,6 @@ class _Row extends PanelRow:
 			return true
 		if _has_shapes and _chevron_rect().has_point(mb.position):
 			chevron_toggled.emit()
-			return true
-		if _lines_only and _has_outline and _outline_rect().has_point(mb.position):
-			whole_layer_edit_requested.emit(get_screen_position() + mb.position)
 			return true
 		if mb.ctrl_pressed or mb.shift_pressed:
 			multi_toggle_requested.emit()
@@ -1049,7 +897,7 @@ class _Row extends PanelRow:
 		if d.has("shape_row"):
 			if int(d["layer_id"]) == layer_id:
 				_drop_hover = false
-				return false  # already on this layer -- drop onto a shape/group row to reorder instead
+				return false  # already on this layer -- drop onto a shape row to reorder instead
 			_drop_hover = true
 			queue_redraw()
 			return true
@@ -1068,7 +916,7 @@ class _Row extends PanelRow:
 		if d.has("shape_row"):
 			_drop_hover = false
 			queue_redraw()
-			shape_layer_drop_requested.emit(int(d["kind"]), int(d["seed_id"]))
+			shape_layer_drop_requested.emit(int(d["seed_id"]))
 			return
 		var before := at_position.y < size.y * 0.5
 		_drag_marker = DROP_NONE
@@ -1077,58 +925,41 @@ class _Row extends PanelRow:
 
 
 ## One shape child row under an expanded layer row (a top-level layer, or a sub-layer -- a "Group"
-## is a sub-layer, see CLAUDE.md "Groups are sub-layers"): name indented one tree-depth step past
-## its parent (chevron/name column only -- the eye toggle stays right-aligned at the same X as every
-## other row, tree depth or not). Renameable (double-click, same PanelRow inline LineEdit as a layer
-## row) and drag-to-reorder within its own layer + kind (see TopologyOps.reorder_shape -- cross-kind
-## has no visual effect, so drops onto a different-kind row are rejected outright). Dragged onto a
-## DIFFERENT layer's own row instead moves the whole shape unit there (see
-## TopologyOps.move_shape_to_layer, `_Row.shape_layer_drop_requested`) -- the same path a drag into a
-## "Group" sub-layer's own row uses, no special-casing needed. Not trash-deletable -- a shape is
-## deleted via its geometry, not this row. Ctrl/shift-click toggles this row into LayersPanel's local
-## multi-select set (for grouping, see `_is_active` reused as the "multi-selected" highlight) instead
-## of selecting on canvas; right-click offers "Group" once ≥2 rows are multi-selected (see
-## LayersPanel._on_shape_context). Middle-click on a line (EDGE-kind) row opens the whole-line
-## raw-stroke editor for every segment at once (`whole_line_edit_requested`) -- the Layers-panel
-## counterpart to shift+click on canvas; a FACE-kind row ignores middle-click.
+## is a sub-layer, see CLAUDE.md "Groups are sub-layers"), OR a Border row nested one further step
+## under its parent shape's own row (see `is_border`, LayersPanel._add_shape_rows). Name indented
+## one tree-depth step past its parent (chevron/name column only -- the eye toggle stays
+## right-aligned at the same X as every other row, tree depth or not). Renameable (double-click,
+## same PanelRow inline LineEdit as a layer row) and drag-to-reorder within its own layer (see
+## TopologyOps.reorder_shape) -- disabled for a Border row, which always renders directly under its
+## parent and has nothing of its own to reorder. Dragged onto a DIFFERENT layer's own row instead
+## moves the whole shape unit there (see TopologyOps.move_shape_to_layer,
+## `_Row.shape_layer_drop_requested`) -- the same path a drag into a "Group" sub-layer's own row
+## uses, no special-casing needed. Not trash-deletable -- a shape is deleted via its geometry, not
+## this row. Ctrl/shift-click toggles this row into LayersPanel's local multi-select set (for
+## grouping, see `_is_active` reused as the "multi-selected" highlight) instead of selecting on
+## canvas; right-click offers "Group" once ≥2 rows are multi-selected (see
+## LayersPanel._on_shape_context), or "Add Border"/"Remove Border" for a lone selected row (see
+## LayersPanel._on_shape_context).
 class _ShapeRow extends PanelRow:
 	signal pressed
 	signal hover_entered
 	signal hover_exited
 	signal toggled_visible(on: bool)
-	## The dedicated outline-visibility eye button (angular glyph, sits between the outline swatch and
-	## the shape-visibility eye) was pressed -- only ever emitted when `_has_outline` is true, see
-	## `_outline_eye_rect`.
-	signal toggled_outline_visible(on: bool)
-	## The outline-swatch button (between the name and the outline-eye) was pressed -- opens the whole-
-	## shape outline editor, screen_pos is where to anchor the popup. Only ever emitted when
-	## `_has_outline` is true, see `_outline_rect`.
-	signal outline_edit_requested(screen_pos: Vector2)
 	signal context_requested(screen_pos: Vector2)
 	signal multi_toggle_requested
-	## Middle-click on a line (EDGE-kind) row -- LayersPanel routes this to the whole-line raw-stroke
-	## editor (every segment at once), in contrast to middle-clicking one segment on canvas which
-	## edits just that segment. Never emitted for a FACE-kind row.
-	signal whole_line_edit_requested(screen_pos: Vector2)
-	## dragged_layer_id/kind/seed_id describe the row that was picked up; target_kind/seed_id are
-	## this row's own -- LayersPanel resolves `before` into an actual reorder from these.
-	signal reorder_drop(dragged_layer_id: int, dragged_kind: int, dragged_seed_id: int, target_layer_id: int, target_kind: int, target_seed_id: int, before: bool)
+	## dragged_layer_id/seed_id describe the row that was picked up; target_seed_id is this row's own
+	## -- LayersPanel resolves `before` into an actual reorder from these.
+	signal reorder_drop(dragged_layer_id: int, dragged_seed_id: int, target_layer_id: int, target_seed_id: int, before: bool)
 
 	const EYE_W := 16.0
-	const OUTLINE_W := 48.0  # outline-swatch button (opens the outline editor), sits left of the outline-eye
-	const OUTLINE_GAP := 4.0
 	const NAME_X := 40.0
 	const _TREE_GUIDE_X0 := 12.0  # guide-line X for an indent-0 (top-level) row; a sub-layer's own indent shifts it right by exactly its indent, see _draw_tree_guide
 	enum { DROP_NONE, DROP_BEFORE, DROP_AFTER }
 
 	var layer_id := -1
-	var kind := -1
 	var seed_id := -1
 	var _visible_on := true
-	var _has_outline := false
-	var _outline_on := true
-	var _outline_color := Color.WHITE
-	var _outline_width := 1.0
+	var is_border := false
 	var _drag_marker := DROP_NONE
 	var _indent := 0.0
 	var _is_last := true
@@ -1137,25 +968,18 @@ class _ShapeRow extends PanelRow:
 	## `selected` drives the base PanelRow "active" bg highlight -- true if this shape mirrors the
 	## canvas SelectionModel (owns a currently-selected element) OR is part of the Layers panel's own
 	## persistent multi-select (LayersPanel._selected_shape_keys) -- see CLAUDE.md "Layers panel
-	## drives handle visibility, not selection". `has_outline`/`outline_hidden`/`outline_color`/
-	## `outline_width` (see TopologyOps.shape_outline_info) drive the outline-swatch (opens the
-	## editor) and the outline-eye button (toggles visibility) -- `has_outline` false (no real
-	## stroke to show) leaves both blank and inert.
-	func setup(p_layer_id: int, p_kind: int, p_seed_id: int, p_name: String, hidden: bool, selected: bool = false,
-			has_outline: bool = false, outline_hidden: bool = false, outline_color: Color = Color.WHITE, outline_width: float = 1.0) -> void:
+	## drives handle visibility, not selection".
+	func setup(p_layer_id: int, p_seed_id: int, p_name: String, hidden: bool, selected: bool = false, p_is_border: bool = false) -> void:
 		layer_id = p_layer_id
-		kind = p_kind
 		seed_id = p_seed_id
 		_name = p_name
 		_visible_on = not hidden
 		_is_active = selected
-		_has_outline = has_outline
-		_outline_on = not outline_hidden
-		_outline_color = outline_color
-		_outline_width = outline_width
+		is_border = p_is_border
 
 
-	## Extra indent (px) for a row nested one level deeper than usual (a sub-layer's own shapes).
+	## Extra indent (px) for a row nested one level deeper than usual (a sub-layer's own shapes, or a
+	## Border under its parent shape).
 	func set_indent(v: float) -> void:
 		_indent = v
 
@@ -1172,20 +996,8 @@ class _ShapeRow extends PanelRow:
 		return size.x - TRASH_MARGIN - EYE_W
 
 
-	## Dedicated outline-visibility toggle (angular eye glyph) -- sits just left of the shape-
-	## visibility eye.
-	func _outline_eye_x() -> float:
-		return _eye_x() - OUTLINE_GAP - EYE_W
-
-
-	## Sits in the gap between the name and the outline-eye -- reserved via _right_reserved_w() below
-	## so the name's own ellipsis math never overlaps it.
-	func _outline_x() -> float:
-		return _outline_eye_x() - OUTLINE_GAP - OUTLINE_W
-
-
 	func _right_reserved_w() -> float:
-		return OUTLINE_W + OUTLINE_GAP + EYE_W + OUTLINE_GAP
+		return EYE_W
 
 
 	func _name_x() -> float:
@@ -1215,9 +1027,6 @@ class _ShapeRow extends PanelRow:
 	func _draw_content(mid_y: float) -> void:
 		tooltip_text = ""  # the row's name is already drawn in full/ellipsized -- a hover tooltip just repeats it
 		_draw_tree_guide(mid_y)
-		_draw_outline_toggle(Vector2(_outline_x() + OUTLINE_W * 0.5, mid_y), 18.0)
-		if _has_outline:
-			_draw_eye_angular(Vector2(_outline_eye_x() + EYE_W * 0.5, mid_y), 6.0, _outline_on)
 		_draw_eye(Vector2(_eye_x() + EYE_W * 0.5, mid_y), 6.0, _visible_on)
 		if _drag_marker != DROP_NONE:
 			var y := 0.0 if _drag_marker == DROP_BEFORE else size.y - 2.0
@@ -1253,45 +1062,6 @@ class _ShapeRow extends PanelRow:
 			draw_line(c + Vector2(-r, 0.0), c + Vector2(r, 0.0), col, 1.4)
 
 
-	## The dedicated outline-visibility toggle's glyph -- an angular (straight-edged) eye, deliberately
-	## distinct from _draw_eye's rounded shape-visibility glyph so the two buttons read as different
-	## actions at a glance. Same on/off/dim convention as _draw_eye otherwise.
-	func _draw_eye_angular(c: Vector2, r: float, on: bool) -> void:
-		var t := ThemeProvider.COLOR_TEXT
-		var col := t if on else Color(t.r, t.g, t.b, 0.35)
-		if on:
-			var pts := PackedVector2Array([
-				c + Vector2(-r, 0.0), c + Vector2(0.0, -r * 0.6), c + Vector2(r, 0.0),
-				c + Vector2(0.0, r * 0.6), c + Vector2(-r, 0.0)])
-			draw_polyline(pts, col, 1.4)
-			var s := r * 0.3
-			draw_rect(Rect2(c.x - s, c.y - s, s * 2.0, s * 2.0), col, true)
-		else:
-			draw_line(c + Vector2(-r, 0.0), c + Vector2(r, 0.0), col, 1.4)
-
-
-	## A short line sample at the shape's own resolved stroke color/width -- same "swatch shows the
-	## real render" idiom as OutlinePanel's own style-row previews. Clicking it opens the whole-shape
-	## outline editor (see `outline_edit_requested`); visibility is the separate outline-eye button's
-	## job, this only dims (not hides) to reflect the current on/off state. Blank -- no glyph, no hit
-	## target -- when the shape has no outline to edit (see `_has_outline`, TopologyOps.shape_outline_info).
-	func _draw_outline_toggle(c: Vector2, r: float) -> void:
-		if not _has_outline:
-			return
-		var col := _outline_color
-		if not _outline_on:
-			col = Color(col.r, col.g, col.b, col.a * 0.35)
-		draw_line(c + Vector2(-r, 0.0), c + Vector2(r, 0.0), col, clampf(_outline_width * 6.0, 1.5, 10.0))
-
-
-	func _outline_rect() -> Rect2:
-		return Rect2(_outline_x(), 0.0, OUTLINE_W, size.y)
-
-
-	func _outline_eye_rect() -> Rect2:
-		return Rect2(_outline_eye_x(), 0.0, EYE_W, size.y)
-
-
 	func _eye_rect() -> Rect2:
 		return Rect2(_eye_x(), 0.0, EYE_W, size.y)
 
@@ -1300,25 +1070,12 @@ class _ShapeRow extends PanelRow:
 		if mb.button_index == MOUSE_BUTTON_RIGHT:
 			context_requested.emit(get_screen_position() + mb.position)
 			return true
-		if mb.button_index == MOUSE_BUTTON_MIDDLE:
-			if kind == SelectionModel.Kind.EDGE:
-				whole_line_edit_requested.emit(get_screen_position() + mb.position)
-				return true
-			return false
 		if mb.button_index != MOUSE_BUTTON_LEFT:
 			return false
 		if _eye_rect().has_point(mb.position):
 			_visible_on = not _visible_on
 			toggled_visible.emit(_visible_on)
 			queue_redraw()
-			return true
-		if _has_outline and _outline_eye_rect().has_point(mb.position):
-			_outline_on = not _outline_on
-			toggled_outline_visible.emit(_outline_on)
-			queue_redraw()
-			return true
-		if _has_outline and _outline_rect().has_point(mb.position):
-			outline_edit_requested.emit(get_screen_position() + mb.position)
 			return true
 		if mb.ctrl_pressed or mb.shift_pressed:
 			multi_toggle_requested.emit()
@@ -1327,7 +1084,7 @@ class _ShapeRow extends PanelRow:
 
 
 	func _on_row_pressed() -> void:
-		DebugLog.line("[layers] shape row pressed kind=%d seed=%d" % [kind, seed_id])
+		DebugLog.line("[layers] shape row pressed seed=%d" % seed_id)
 		pressed.emit()
 
 
@@ -1337,16 +1094,13 @@ class _ShapeRow extends PanelRow:
 
 
 	func _get_drag_data(at_position: Vector2) -> Variant:
-		if at_position.x < _name_x() or _eye_rect().has_point(at_position) or \
-				(_has_outline and (_outline_rect().has_point(at_position) or _outline_eye_rect().has_point(at_position))):
-			DebugLog.line("[layers] drag_data refused (eye/outline/left-of-name) kind=%d seed=%d" % [kind, seed_id])
-			return null  # dragging from the eye/outline glyph shouldn't start a reorder
+		if is_border or at_position.x < _name_x() or _eye_rect().has_point(at_position):
+			return null  # a Border row never reorders on its own; dragging from the eye glyph shouldn't start a reorder either
 		var preview := Label.new()
 		preview.text = _name
 		preview.add_theme_color_override("font_color", ThemeProvider.COLOR_TEXT_BRIGHT)
 		set_drag_preview(preview)
-		DebugLog.line("[layers] drag_data started kind=%d seed=%d" % [kind, seed_id])
-		return {"shape_row": true, "layer_id": layer_id, "kind": kind, "seed_id": seed_id}
+		return {"shape_row": true, "layer_id": layer_id, "seed_id": seed_id}
 
 
 	func _can_drop_data(at_position: Vector2, data: Variant) -> bool:
@@ -1357,8 +1111,6 @@ class _ShapeRow extends PanelRow:
 			return false
 		if int(d["seed_id"]) == seed_id:
 			return false
-		if int(d["kind"]) != kind:
-			return false  # different kind -- no reorder op maps onto this, see reorder_shape
 		_drag_marker = DROP_BEFORE if at_position.y < size.y * 0.5 else DROP_AFTER
 		queue_redraw()
 		return true
@@ -1369,6 +1121,4 @@ class _ShapeRow extends PanelRow:
 		var before := at_position.y < size.y * 0.5
 		_drag_marker = DROP_NONE
 		queue_redraw()
-		DebugLog.line("[layers] shape row REORDER drop_data dragged_seed=%d -> target_seed=%d before=%s" % [int(d["seed_id"]), seed_id, before])
-		reorder_drop.emit(int(d["layer_id"]), int(d["kind"]), int(d["seed_id"]), layer_id, kind, seed_id, before)
-
+		reorder_drop.emit(int(d["layer_id"]), int(d["seed_id"]), layer_id, seed_id, before)

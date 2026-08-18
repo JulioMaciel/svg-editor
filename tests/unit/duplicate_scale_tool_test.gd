@@ -10,7 +10,7 @@ func _setup() -> Dictionary:
 	var doc := AssetDocument.new()
 	doc.tile_period = 32
 	var layer := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(16, 16), 4, layer, Color.RED, Color.BLACK, 2)
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(16, 16), 4, layer, Color.RED)
 	var sel := SelectionModel.new()
 	sel.add(SelectionModel.Kind.FACE, fid)
 	canvas.set_document(doc)

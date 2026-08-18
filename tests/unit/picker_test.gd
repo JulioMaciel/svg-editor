@@ -30,7 +30,7 @@ func test_picks_edge_when_no_vertex() -> void:
 	var doc := AssetDocument.new()
 	var a := doc.vertices.add(Vector2i(0, 0))
 	var b := doc.vertices.add(Vector2i(4, 0))   # screen (0,0)-(96,0)
-	var e := doc.edges.add(a, b, doc.layers.order()[0], Color.WHITE, 1)
+	var e := doc.edges.add(a, b, doc.layers.order()[0])
 	var hit := Picker.pick(doc, Vector2(48, 2), Vector2.ZERO, 1.0, 24.0, 9.0)  # midpoint, off vertices
 	assert_eq(hit["kind"], SelectionModel.Kind.EDGE)
 	assert_eq(hit["id"], e)
@@ -63,7 +63,7 @@ func test_picks_face_in_curved_boundary_bulge() -> void:
 	var c := doc.vertices.add(Vector2i(4, 4))
 	var d := doc.vertices.add(Vector2i(0, 4))
 	var f := doc.faces.add(PackedInt32Array([a, b, c, d]), doc.layers.order()[0], Color.GREEN)
-	var eid := doc.edges.add(a, b, doc.layers.order()[0], Color.WHITE, 1.0)
+	var eid := doc.edges.add(a, b, doc.layers.order()[0])
 	var e := doc.edges.get_edge(eid)
 	e.curve = EdgeData.CurveKind.QUAD
 	e.cp1 = Vector2(0.0, -3.0)
@@ -109,7 +109,7 @@ func test_hidden_shape_edge_not_picked() -> void:
 	var layer := doc.layers.order()[0]
 	var a := doc.vertices.add(Vector2i(0, 0))
 	var b := doc.vertices.add(Vector2i(4, 0))
-	var e := doc.edges.add(a, b, layer, Color.WHITE, 1)
+	var e := doc.edges.add(a, b, layer)
 	doc.edges.set_hidden(e, true)
 	var hit := Picker.pick(doc, Vector2(48, 2), Vector2.ZERO, 1.0, 24.0, 9.0)
 	assert_eq(hit["kind"], Picker.NONE)
@@ -132,7 +132,7 @@ func test_locked_layer_edge_not_picked() -> void:
 	var layer := doc.layers.order()[0]
 	var a := doc.vertices.add(Vector2i(0, 0))
 	var b := doc.vertices.add(Vector2i(4, 0))
-	doc.edges.add(a, b, layer, Color.WHITE, 1)
+	doc.edges.add(a, b, layer)
 	doc.layers.set_locked(layer, true)
 	var hit := Picker.pick(doc, Vector2(48, 2), Vector2.ZERO, 1.0, 24.0, 9.0)  # edge midpoint
 	assert_eq(hit["kind"], Picker.NONE)
@@ -151,31 +151,23 @@ func test_locked_group_face_not_picked() -> void:
 	var e := doc.vertices.add(Vector2i(24, 0))
 	var g := doc.vertices.add(Vector2i(24, 4))
 	doc.faces.add(PackedInt32Array([d, e, g]), layer, Color.BLUE)
-	var sub_id := TopologyOps.create_group(doc, layer, [
-		{"kind": SelectionModel.Kind.FACE, "seed_id": f1},
-		{"kind": SelectionModel.Kind.FACE, "seed_id": doc.faces.ids()[1]},
-	], "")
+	var sub_id := TopologyOps.create_group(doc, layer, [f1, doc.faces.ids()[1]], "")
 	doc.layers.set_locked(sub_id, true)
 	var hit := Picker.pick(doc, Vector2(70, 30), Vector2.ZERO, 1.0, 24.0, 9.0)
 	assert_eq(hit["kind"], Picker.NONE)
 
 
+## A locked Group's own boundary edges are unpickable too, not just its faces -- edges have no
+## standalone-shape concept anymore (every edge belongs to a face's loop), so this now groups two
+## ordinary FACE shapes instead of two standalone lines.
 func test_locked_group_edge_not_picked() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
-	var a := doc.vertices.add(Vector2i(0, 0))
-	var b := doc.vertices.add(Vector2i(4, 0))
-	doc.edges.add(a, b, layer, Color.WHITE, 1)
-	var c := doc.vertices.add(Vector2i(20, 20))
-	var d := doc.vertices.add(Vector2i(22, 20))
-	doc.edges.add(c, d, layer, Color.WHITE, 1)
-	var shapes := TopologyOps.layer_shapes(doc, layer)
-	var sub_id := TopologyOps.create_group(doc, layer, [
-		{"kind": SelectionModel.Kind.EDGE, "seed_id": shapes[0]["seed_id"]},
-		{"kind": SelectionModel.Kind.EDGE, "seed_id": shapes[1]["seed_id"]},
-	], "")
+	var f1 := TopologyOps.add_default_shape(doc, Vector2i(2, 2), 2, layer, Color.GREEN)
+	var f2 := TopologyOps.add_default_shape(doc, Vector2i(24, 24), 2, layer, Color.BLUE)
+	var sub_id := TopologyOps.create_group(doc, layer, [f1, f2], "")
 	doc.layers.set_locked(sub_id, true)
-	var hit := Picker.pick(doc, Vector2(48, 2), Vector2.ZERO, 1.0, 24.0, 9.0)  # edge midpoint
+	var hit := Picker.pick(doc, Vector2(96, 48), Vector2.ZERO, 1.0, 24.0, 9.0)  # f1's right boundary edge (grid x=4, screen 96), midpoint y
 	assert_eq(hit["kind"], Picker.NONE)
 
 
@@ -183,7 +175,7 @@ func test_picks_curved_edge_along_its_bow_not_chord() -> void:
 	var doc := AssetDocument.new()
 	var a := doc.vertices.add(Vector2i(0, 0))
 	var b := doc.vertices.add(Vector2i(8, 0))
-	var e := doc.edges.add(a, b, doc.layers.order()[0], Color.WHITE, 1)
+	var e := doc.edges.add(a, b, doc.layers.order()[0])
 	var edge := doc.edges.get_edge(e)
 	edge.curve = EdgeData.CurveKind.QUAD
 	edge.cp1 = Vector2(0, 3)  # control point at grid (4,3); the curve itself peaks halfway there,
@@ -199,7 +191,7 @@ func test_nearest_curve_handle_straight_edge_is_chord_midpoint() -> void:
 	var doc := AssetDocument.new()
 	var a := doc.vertices.add(Vector2i(0, 0))
 	var b := doc.vertices.add(Vector2i(8, 0))
-	var e := doc.edges.add(a, b, doc.layers.order()[0], Color.WHITE, 1)
+	var e := doc.edges.add(a, b, doc.layers.order()[0])
 	var hit := Picker.nearest_curve_handle(doc, Vector2(96, 0), Vector2.ZERO, 1.0, 24.0, 9.0, [e])  # midpoint (4,0)
 	assert_eq(hit["edge_id"], e)
 	assert_eq(hit["handle_idx"], 0)
@@ -209,7 +201,7 @@ func test_nearest_curve_handle_respects_scope() -> void:
 	var doc := AssetDocument.new()
 	var a := doc.vertices.add(Vector2i(0, 0))
 	var b := doc.vertices.add(Vector2i(8, 0))
-	doc.edges.add(a, b, doc.layers.order()[0], Color.WHITE, 1)
+	doc.edges.add(a, b, doc.layers.order()[0])
 	var hit := Picker.nearest_curve_handle(doc, Vector2(96, 0), Vector2.ZERO, 1.0, 24.0, 9.0, [])  # not in scope
 	assert_eq(hit["edge_id"], -1)
 
@@ -255,7 +247,7 @@ func test_nearest_curve_handle_cubic_returns_both_endpoint_anchored_handles() ->
 	var doc := AssetDocument.new()
 	var a := doc.vertices.add(Vector2i(0, 0))
 	var b := doc.vertices.add(Vector2i(8, 0))
-	var e := doc.edges.add(a, b, doc.layers.order()[0], Color.WHITE, 1)
+	var e := doc.edges.add(a, b, doc.layers.order()[0])
 	var edge := doc.edges.get_edge(e)
 	edge.curve = EdgeData.CurveKind.CUBIC
 	edge.cp1 = Vector2(1, 2)   # abs = a + cp1 = (1,2) -> screen (24,48)
@@ -273,7 +265,7 @@ func test_nearest_curve_handle_finds_extra_handle_among_three() -> void:
 	var doc := AssetDocument.new()
 	var a := doc.vertices.add(Vector2i(0, 0))
 	var b := doc.vertices.add(Vector2i(8, 0))
-	var e := doc.edges.add(a, b, doc.layers.order()[0], Color.WHITE, 1)
+	var e := doc.edges.add(a, b, doc.layers.order()[0])
 	var edge := doc.edges.get_edge(e)
 	edge.curve = EdgeData.CurveKind.QUAD
 	edge.cp1 = Vector2(0, 2)              # abs = (4,2) -> screen (96,48)

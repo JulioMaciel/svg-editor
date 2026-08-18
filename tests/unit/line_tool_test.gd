@@ -1,6 +1,8 @@
 extends "res://tests/framework/node_test_case.gd"
-## LineTool: click-chain creation of an open polyline (no face), fixed black/thin default;
-## right-click undoes a point, Esc abandons, Enter/click-on-last-point/deactivate commits.
+## LineTool: click-chain creation of a closed ribbon-shape FACE (2 width vertices per clicked
+## point, offset ±1 unit perpendicular to the local path direction -- see
+## TopologyOps.add_line_shape/ribbon_loop_points), fixed black fill default; right-click undoes a
+## point, Esc abandons, Enter/click-on-last-point/deactivate commits.
 
 
 func _setup() -> Dictionary:
@@ -49,9 +51,9 @@ func test_pressing_last_point_again_finishes_chain() -> void:
 	line.on_pressed(Vector2i(0, 0), false)
 	line.on_pressed(Vector2i(1, 0), false)
 	line.on_pressed(Vector2i(1, 0), false)  # same cell as last placed point -> finish
-	assert_eq(doc.vertices.size(), 2)
-	assert_eq(doc.edges.size(), 1)
-	assert_eq(doc.faces.size(), 0)
+	assert_eq(doc.vertices.size(), 4)  # 2 clicked points * 2 width vertices each
+	assert_eq(doc.edges.size(), 4)
+	assert_eq(doc.faces.size(), 1)
 	assert_false(canvas.has_line_preview())
 
 
@@ -61,12 +63,12 @@ func test_confirm_commits_chain_as_one_undo_step() -> void:
 	var doc: AssetDocument = s["doc"]
 	var ctx: ToolContext = s["ctx"]
 	line.on_pressed(Vector2i(0, 0), false)
-	line.on_pressed(Vector2i(1, 0), false)
-	line.on_pressed(Vector2i(1, 1), false)
+	line.on_pressed(Vector2i(2, 0), false)
+	line.on_pressed(Vector2i(2, 2), false)
 	line.confirm()
-	assert_eq(doc.vertices.size(), 3)
-	assert_eq(doc.edges.size(), 2)
-	assert_eq(doc.faces.size(), 0)
+	assert_eq(doc.vertices.size(), 6)  # 3 clicked points * 2 width vertices each
+	assert_eq(doc.edges.size(), 6)
+	assert_eq(doc.faces.size(), 1)
 	assert_true(ctx.history.can_undo())
 	ctx.history.undo(doc.snapshot())
 	assert_false(ctx.history.can_undo())  # exactly one entry was pushed for the whole chain
@@ -112,8 +114,9 @@ func test_deactivate_commits_in_progress_chain() -> void:
 	line.on_pressed(Vector2i(0, 0), false)
 	line.on_pressed(Vector2i(1, 0), false)
 	line.deactivate()
-	assert_eq(doc.vertices.size(), 2)
-	assert_eq(doc.edges.size(), 1)
+	assert_eq(doc.vertices.size(), 4)
+	assert_eq(doc.edges.size(), 4)
+	assert_eq(doc.faces.size(), 1)
 
 
 ## Regression: drawing a new line while an unrelated shape is focused in the Layers panel used to
@@ -126,7 +129,7 @@ func test_finish_keeps_new_line_in_scope_when_another_shape_focused() -> void:
 	var doc: AssetDocument = s["doc"]
 	var canvas: CanvasView = s["canvas"]
 	var layer := doc.layers.order()[0]
-	var other_fid := TopologyOps.add_default_shape(doc, Vector2i(20, 20), 4, layer, Color.RED, Color.BLACK, 2)
+	var other_fid := TopologyOps.add_default_shape(doc, Vector2i(20, 20), 4, layer, Color.RED)
 	var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, other_fid)
 	var other_verts: Array[int] = []
 	for v in comp["vertices"]:
@@ -140,16 +143,33 @@ func test_finish_keeps_new_line_in_scope_when_another_shape_focused() -> void:
 			assert_true(canvas.is_in_edit_scope(SelectionModel.Kind.VERTEX, id))  # the new line's own vertex
 
 
-## New lines always start solid black, thin -- the tool's own fixed default (per-segment/whole-line
-## styling happens afterward via middle-click/shift+click, not at draw time).
-func test_finish_uses_fixed_black_thin_default() -> void:
+## New lines always fill solid black -- the tool's own fixed default (a Border can be added
+## afterward via the Layers panel, same as any other shape).
+func test_finish_uses_fixed_black_fill_default() -> void:
 	var s := _setup()
 	var line: LineTool = s["line"]
 	var doc: AssetDocument = s["doc"]
 	line.on_pressed(Vector2i(0, 0), false)
 	line.on_pressed(Vector2i(1, 0), false)
 	line.confirm()
-	for eid in doc.edges.ids():
-		var e := doc.edges.get_edge(eid)
-		assert_eq(e.stroke, Color.BLACK)
-		assert_eq(e.width, 0.1)
+	assert_eq(doc.faces.size(), 1)
+	for fid in doc.faces.ids():
+		assert_eq(doc.faces.get_face(fid).fill, Color.BLACK)
+
+
+## Each clicked point's two width vertices sit exactly ±1 grid unit perpendicular to the segment
+## direction -- a horizontal segment's normal is vertical, so a straight 2-point chain along the
+## x-axis produces a rectangle 2 units tall.
+func test_straight_segment_offsets_perpendicular_by_one_unit() -> void:
+	var s := _setup()
+	var line: LineTool = s["line"]
+	var doc: AssetDocument = s["doc"]
+	line.on_pressed(Vector2i(0, 0), false)
+	line.on_pressed(Vector2i(4, 0), false)
+	line.confirm()
+	var ys: Array = []
+	for id in doc.vertices.ids():
+		ys.append(doc.vertices.get_pos(id).y)
+	ys.sort()
+	assert_eq(ys[0], -1.0)
+	assert_eq(ys[ys.size() - 1], 1.0)

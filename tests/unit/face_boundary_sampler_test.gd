@@ -11,10 +11,10 @@ func _doc_with_square(edges := false) -> Dictionary:
 	var v4 := doc.vertices.add(Vector2i(0, 4))
 	doc.faces.add(PackedInt32Array([v1, v2, v3, v4]), layer, Color.WHITE)
 	if edges:
-		doc.edges.add(v1, v2, layer, Color.BLACK, 1)
-		doc.edges.add(v2, v3, layer, Color.BLACK, 1)
-		doc.edges.add(v3, v4, layer, Color.BLACK, 1)
-		doc.edges.add(v4, v1, layer, Color.BLACK, 1)
+		doc.edges.add(v1, v2, layer)
+		doc.edges.add(v2, v3, layer)
+		doc.edges.add(v3, v4, layer)
+		doc.edges.add(v4, v1, layer)
 	return {"doc": doc, "layer": layer, "v": [v1, v2, v3, v4]}
 
 
@@ -168,7 +168,7 @@ func test_curved_edge_walked_backwards_still_bulges_correctly() -> void:
 	var v3 := doc.vertices.add(Vector2i(4, 4))
 	var v4 := doc.vertices.add(Vector2i(0, 4))
 	doc.faces.add(PackedInt32Array([v4, v3, v2, v1]), layer, Color.WHITE)
-	var eid := doc.edges.add(v1, v2, layer, Color.BLACK, 1)  # edge's own a=v1, b=v2
+	var eid := doc.edges.add(v1, v2, layer)  # edge's own a=v1, b=v2
 	var e := doc.edges.get_edge(eid)
 	e.curve = EdgeData.CurveKind.QUAD
 	e.cp1 = Vector2(0, -1)

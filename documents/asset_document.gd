@@ -7,7 +7,19 @@ extends RefCounted
 
 signal changed
 
-const FORMAT_VERSION := 40  # 40: EdgeGradient gained `tip_fade` -- an optional, Butt-cap-only extra
+const FORMAT_VERSION := 41  # 41: Lines and Outlines fully removed. EdgeData lost `stroke`/`width`/
+# `roughness`/`bowing`/`sketch_passes`/`dash_length`/`dash_gap`/`cap`/`join`/`line_count`/
+# `line_gap`/`outline_hidden`/`gradient` outright -- an edge has no visible stroke of its own
+# anymore (SketchStroke/DashSplitter/StrokeRibbon/EdgeGradient/EdgeGradientMath/EdgeJointGeometry
+# deleted with it). Every visible border is now either a face's own fill, a ribbon-shape face (the
+# reworked Add-Line tool, TopologyOps.add_line_shape), or a Border face (a live-linked, 1-unit-
+# outward offset face painted behind its parent, TopologyOps.add_border/resync_borders, see
+# .claude/docs/BORDER_SHAPES.md). FaceData gained `border_of` (-1: not a border) to mark that link.
+# The whole OutlineStyle/OutlineStyleLibrary template system, LineTool's old open-polyline/
+# standalone-edge model, RawStrokeEditSession, LineToolController, and Convert-to-Lines/Merge-Lines
+# are gone too -- an old file's now-dead `stroke`/`width`/`style`/`group_id`-on-edge/etc keys are
+# simply never read again, same convention every prior removal here used; no migration.
+# 40: EdgeGradient gained `tip_fade` -- an optional, Butt-cap-only extra
 # length-wise fade blending the width-band toward the gradient's own first stop at each sharp
 # corner (see documents/edge_gradient.gd, CLAUDE.md's edge-gradient standing decision); OutlineStyle
 # gained the matching `gradient_tip_fade` field for its own template gradients. An old file has no

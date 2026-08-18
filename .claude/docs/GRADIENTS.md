@@ -6,8 +6,8 @@ and Standing decisions sections).
 
 ## What it is
 
-Faces-only (v1) linear/radial gradients, stored inline on `FaceData.gradient` (nullable) rather
-than a shared named library like Textures/Outline styles — a gradient's geometry is inherently
+Faces-only gradients, stored inline on `FaceData.gradient` (nullable) rather
+than a shared named library like Textures — a gradient's geometry is inherently
 per-shape, so there's nothing to usefully share across faces. A face becomes a gradient via the Paint
 column's one-shot **"Set to Gradient"** action (`PaintApply.apply_gradient`, applied to the current
 selection — see CLAUDE.md's "Paint column" standing decision, 2026-08-12); once it has one,
@@ -18,9 +18,11 @@ embedded in the Paint column, contextually visible while a gradient face is targ
 `GradientTexture2D` (`GradientBaker`), and exported as a real SVG `<linearGradient>`/
 `<radialGradient>`.
 
-**Edges are a completely separate feature (2026-08-14), sharing only the stop-list UI widget** — no
-Paint column, no on-canvas handle, no draggable/stored axis at all; see "Edge stroke gradients"
-below.
+**Edges never had their own gradients — the one attempt (`EdgeGradient`, 2026-08-13/14) was removed
+outright 2026-08-18 alongside the rest of the Outline styles / edge-stroke-rendering system**, see
+CLAUDE.md's "Lines and Outlines were fully removed" standing decision. An edge has no visual of its
+own at all now (no stroke, so nothing to gradient) — this doc covers only `FaceGradient` fill
+gradients, unaffected by that removal.
 
 ## History — three iterations, don't re-litigate
 
@@ -50,11 +52,9 @@ This interaction model has been rebuilt twice before landing here:
 
 ## Standing decision
 
-**Gradient fills = per-face inline `FaceGradient`, no shared library — unlike Outline styles/
-Texturized colors.** Faces-only (v1); geometry is inherently per-shape, so there's nothing to
-usefully share across faces the way a named `OutlineStyle`/`TextureRecipe` is. **Edge/stroke
-gradients shipped 2026-08-13 — see "Edge stroke gradients" below** for the (deliberately different)
-edge design. Mirrors how flat-color paint already works — the toolbar's
+**Gradient fills = per-face inline `FaceGradient`, no shared library — unlike
+Texturized colors.** Faces-only; geometry is inherently per-shape, so there's nothing to
+usefully share across faces the way a named `TextureRecipe` is. Mirrors how flat-color paint already works — the toolbar's
 swatch is just "current color," no named-swatch list — rather than the game-wide-library pattern.
 **No remembered template — every gradient paint is always [current color → solid black]**
 (reversed 2026-07-23, see `../../DEVLOG.md`). `PaintTool._paint_gradient` builds `[Stop(0.0,
@@ -283,8 +283,7 @@ gradient looked wrong entirely. Three genuinely independent bugs, found in this 
    (`_edge_world_points`'s `screen_len`-based step count — more samples at higher zoom), the straddling
    triangles shrink at high zoom and grow at low zoom — the observed "pattern changes when you zoom"
    is a direct symptom of this, not a separate bug. Fixed geometrically (matching this codebase's
-   established "no shader for a problem geometry can solve" preference — see `OUTLINE_STYLES.md`'s own
-   abandoned shader attempt): `FaceGradient.clip_linear_regions(pts)` (Sutherland-Hodgman, world space)
+   established "no shader for a problem geometry can solve" preference): `FaceGradient.clip_linear_regions(pts)` (Sutherland-Hodgman, world space)
    splits the boundary polygon at the exact `t=0`/`t=1` lines into `before`/`band`/`after` — `before`/
    `after` (if non-degenerate) draw as flat `stops[0]`/`stops[-1]` color, `band` is the only textured
    draw, and every point in it is now provably within `[0,1]` so the interpolation is exact (a linear
@@ -310,279 +309,19 @@ gradient looked wrong entirely. Three genuinely independent bugs, found in this 
    primitives — this also drops `GradientBaker`/`GradientTexture2D` out of the LINEAR path entirely
    (RADIAL still uses it, see above).
 
-## Edge stroke gradients (linear-only, fixed per-edge perpendicular axis, popup-only) — 2026-08-14
-
-Edges (a standalone line, or a face's boundary — any single `EdgeData`) can carry a **linear-only**
-gradient stroke, via `EdgeData.gradient` (nullable `EdgeGradient`, just `stops:
-Array[FaceGradient.Stop]`, reusing `FaceGradient.Stop` directly). **This deliberately does NOT reuse
-the face-gradient UX at all** — a first attempt modeled it exactly on `FaceGradient` (Paint-column
-"Set to Gradient", axis spanning a whole shape's bounding box) and was rejected: lines/outlines must
-not be paintable like shapes, and the axis idea itself was wrong. The actual design:
-
-- **Axis is fixed, per-EDGE, never stored, never dragged, no on-canvas handle at all.** For a given
-  edge, the axis is a short segment **perpendicular to that edge's own direction, centered at its own
-  midpoint (t=0.5), with length equal to its own stroke `width`** — `EdgeData.gradient_axis(pa, pb)`.
-  It rotates with the edge's own angle (a vertical edge gets a horizontal axis, a 45° edge gets a
-  45°-perpendicular one) and is recomputed fresh from current geometry every render/export, so moving/
-  bending/rewidening the edge auto-refits it. `_midpoint`/`_tangent_at_mid` (private helpers on
-  `EdgeData`) get the curve's own point/tangent at t=0.5 (straight: trivial; QUAD/CUBIC: the existing
-  `_quad`/`_cubic` point evaluators, tangent via a tight finite difference — no new bezier-derivative
-  math needed). **When a whole multi-edge shape/chain is edited at once, every edge computes its OWN
-  independent axis, all sharing the same stop-color list** — there is no shape-wide bbox concept
-  anywhere in this feature.
-- **Authored ONLY inside the existing raw-stroke popup (`ColorEditPopup`, `edit_segment`/
-  `edit_outline` modes — "the outline popup panel"), never through the Paint column.** The popup gains
-  a collapsible "Gradient" section (a `CheckButton` toggle + an embedded real `GradientPanel`, kind
-  dropdown hidden via `set_kind_editable(false)` — same stop bar/list/swatch/hex/up-down/remove UI a
-  face gradient gets in the Paint column, just relocated). Toggling it on (first time) seeds the
-  established "current color → black" 2-stop default; toggling off clears live preview to flat but
-  keeps the popup's own scratch stop list cached (toggling back on the same session restores it, no
-  data loss). `gradient_previewed(stops)` fires on every stop edit (add/remove/move/reverse/drag),
-  mirroring how `width_previewed`/`color_previewed`/etc. already fire on every tick; the final
-  `segment_committed`/`outline_committed` signal gained a trailing `gradient_stops` param (empty when
-  the section is off, current stops when on) — ONE bundled commit covering every field, gradient
-  included. `edit_segment`/`edit_outline` both gained a matching trailing `start_gradient_stops` seed
-  param. This is genuinely the ONLY place a stroke gradient is authored anywhere in the app — no
-  gradient-editing tool, no Paint-column path, no on-canvas interaction surface for edges at all.
-- **`RawStrokeEditSession` (the session behind `LineToolController`'s middle-click segment / shift-
-  click whole-line / face-boundary "Edit Outline" editors) folds gradient handling directly in** —
-  `_snapshot`/`_apply`/`_restore` all gained a `"gradient"`/`"gradient_stops"` branch:
-  `fields["gradient_stops"].size() >= 2` writes a fresh per-edge `EdgeGradient` (own clone per edge,
-  via `EdgeStore.set_gradient` — which also resyncs `e.stroke` to stop 0 as a resolved-cache) instead
-  of the literal flat `stroke`; fewer than 2 clears back to flat. One session, one undo step, whether
-  the edit touched width/color/dash/cap/join/lines, gradient, or all of them together. **`OutlineStyle`
-  (the named template library) also gained its own `gradient_stops` field** — `apply_outline_style`
-  branches the same way when one-shot-copying a template's fields onto a shape's edges, so a
-  gradient-styled template is reusable across shapes; `OutlineStylesController` has no live document
-  target to preview against (a template isn't linked to any real edge — see its own class doc), so it
-  just carries the popup's final committed stops straight onto the library object, same as every other
-  template field already does.
-- **Canvas rendering is per-point LOCAL cross-track coloring against the actual drawn centerline, NOT
-  a projection onto one fixed axis (reversed 2026-08-14, a real bug in the first cut of this
-  section).** The first version colored each point by projecting it onto `EdgeData.gradient_axis`'s
-  single fixed segment (computed once at the edge's own midpoint) — correct near the midpoint, but on
-  a strongly bowed edge, a point far along the bend (even one sitting exactly ON the centerline) still
-  picked up whatever `t` that one infinite-line projection gave it, so the gradient visibly smeared
-  length-wise along the whole curve instead of banding across the stroke's own width everywhere (a
-  real bug report, screenshot showed a crescent-shaped line reading as a single diagonal wipe end-to-
-  end). Fixed by making coloring purely local: `CanvasView._edge_gradient_colors(points, eg,
-  centerline, width_px)` colors each `points[i]` by `_cross_track_t` — nearest point on `centerline`
-  (the SAME base polyline/dash-segment the stroke geometry was actually built from, e.g. `seg` inside
-  `_draw_ribbon_edge`'s own loop, already available there for free) + signed perpendicular offset at
-  that nearest point, mapped to 0..1 over `width_px`. A point sitting exactly on the centerline always
-  reads as the middle stop, however far along a bend it is — no global axis, no length-wise smear,
-  band follows the curve everywhere. `EdgeData.gradient_axis` (perpendicular-at-midpoint) is now used
-  **only by SVG export** (`SvgExporter`), which has no way to express a curve-following gradient in a
-  single `<linearGradient>` primitive — canvas and export deliberately diverge here, same kind of
-  primitive-limited compromise every vector tool's gradient-on-stroke has (SVG gradients are
-  inherently linear/radial, not curve-following). `points === centerline` (the plain non-ribbon
-  `draw_line`/`draw_polyline` fallback, and the sketchy-only path, neither of which have any
-  width-wise point spread) degenerates to a flat middle-stop color at every point, same documented
-  fallback as before. `DashSplitter`/`SketchStroke` need zero changes; `draw_line`/`draw_polyline` →
-  `draw_polyline_colors` is a trivial swap for the non-ribbon paths. Selected/hovered/read-only-tinted
-  edges fall back to the existing flat highlight color, same as a flat `e.stroke` already does.
-- **The ribbon-polygon path draws small LOCAL quads/fans instead of one big `draw_polygon()` call
-  over the whole flattened ribbon loop (2026-08-14, a second real bug found right after the axis fix
-  above).** Symptom: a deformed, zoom-dependent color blob on top of an otherwise-correct curve-
-  following gradient (screenshot: a crescent-shaped line, correct black→white band along its length,
-  but a wrong-colored bulge at one end that changed shape as the canvas was zoomed). Root cause:
-  Godot's `draw_polygon()` triangulates with a generic algorithm that isn't strip-aware — for a
-  thin, strongly curved (and, with a round join, densely-pointed — every one of a curve's many
-  sampled interior points inserts `StrokeRibbon._ROUND_STEPS - 1` extra join points, regardless of
-  how small the actual bend is) ribbon polygon, it can connect geometrically distant vertices with a
-  long "bridging" triangle. Invisible with one flat color (every vertex the same), but once vertices
-  carry different per-point gradient colors, that triangle's color interpolates across a large chunk
-  of the ribbon it has no business spanning — and since point density (curve sample count) scales
-  with on-screen chord length, which triangle bridges what changes with zoom. Fixed the same way
-  `_draw_linear_gradient_fill` already worked around the identical class of problem for FACE fills
-  (see the bug writeup above it in this doc) — bypass the generic triangulator, submit an explicit,
-  always-locally-correct triangulation instead. `StrokeRibbon.build_strip(base, width, cap, join)` is
-  a new sibling to `build_polygon()` (which is now just `build_strip()`'s pieces flattened into one
-  loop, unchanged output — see `test_build_polygon_matches_flattened_build_strip`) exposing the two
-  offset rails (`right`/`left`) and the two cap fans (`start_cap`/`end_cap`) as separate pieces.
-  `CanvasView._draw_gradient_ribbon` draws `right[i],right[i+1],left[i+1],left[i]` as one small quad
-  per centerline segment (each vertex's own local cross-track color, `draw_polygon` on a 4-point
-  locally-convex quad can't mis-triangulate), and `_draw_gradient_cap` fan-triangulates each cap
-  around its own centerline endpoint the same way. The flat (non-gradient) ribbon path is untouched —
-  still one `build_polygon()` + `draw_colored_polygon()` call, since a single flat color makes any
-  triangulation of the same loop look identical.
-- **Carried through topology ops that duplicate/split/reshape an edge** (a flat `stops` array to
-  clone, nothing to transform since there's no stored axis): `duplicate_layer`,
-  `commit_duplicate_scaled`, `mirror_shape` (the `mirror_edge` lambda), `ClipboardOps.paste_selection`,
-  `insert_vertex_on_edge` (both halves get an independent clone), `dissolve_vertex` (the merged edge),
-  and — reversing the first attempt's own exclusion, since there's no shape-wide axis left to break —
-  `convert_shape_to_lines` now carries it too.
-- **Flat always replaces gradient**: every site that writes a literal flat `e.stroke` also clears
-  `e.gradient` — `PaintApply.apply_flat`'s edge branch (flat-color edge painting via the Paint column
-  pre-dates this feature and still exists, so this guard still matters), `TopologyOps
-  .apply_outline_style`'s flat branch, `clear_outline`.
-- **SVG export: one `<linearGradient>` per gradient EDGE, never deduped per shape** — unlike faces
-  (and unlike the first attempt's own per-shape dedup), each edge has its own independent axis, so
-  there's nothing to share: `SvgExporter._edge_gradient_defs` walks every edge across all visible
-  layers, emitting `"gradE<eid>"` per gradient edge, as a SECOND, independent `<defs>` block (multiple
-  `<defs>` are valid SVG) — zero changes to the existing face `_gradient_defs`/`_gradient_def_svg`
-  code path. `_stroke_attr(e, grad_id)` is threaded through all 4 stroke-emitting call sites
-  (`_edge_svg`'s two inline branches, `_sketchy_edge_svg`, `_ribbon_edge_svg`→`_polyline_stroke_svg`):
-  a non-empty `grad_id` emits `stroke="url(#...)"` (no `stroke-opacity`, mirroring how a gradient
-  `fill` omits `fill-opacity`), else the plain flat `stroke`/`stroke-opacity` pair unchanged.
-- **Round-cap coloring is a fixed LOCAL frame (`anchor`+`tangent`), never a whole-centerline search
-  (2026-08-15)** — a cap point sits entirely outside the centerline's own span, so on a curved edge
-  whose bend radius is comparable to the cap's own radius, `_cross_track_t`'s nearest-point search
-  could flip onto an EARLIER segment of the same edge's bend partway across the fan, showing as a
-  hard-edged wedge cut into the cap instead of a smooth curve. `CanvasView._cap_gradient_colors`
-  (new) colors every cap point directly against `StrokeRibbon.build_strip`'s new
-  `"end_tangent"`/`"start_tangent"` keys instead of searching. Batched into one
-  `canvas_item_add_triangle_array` draw call (same seam-avoidance fix as the FACE-gradient clip
-  regions) and `StrokeRibbon._cap_steps(half)` (radius-scaled step count) were both also applied —
-  real fixes, but neither was the actual root cause; see `DEVLOG.md` 2026-08-15 for the full
-  three-pass writeup.
-- **"Fade corners" — an optional extra length-wise fade at a Butt cap's bare sharp corners, reusing
-  the SAME gradient stops, requested 2026-08-15.** A Butt cap has no cap-fan geometry at all
-  (ROUND/SQUARE already get their own end treatment via the cap fan, see the round-cap entry above),
-  so its two corners otherwise show no variation along the edge's length whatsoever — just whichever
-  cross-track color sits at that rail. `EdgeGradient.tip_fade: bool` (default false, `documents
-  /edge_gradient.gd`) blends the normal cross-track color toward the gradient's own FIRST stop the
-  closer a point sits (straight-line, see below) to whichever of the edge's two endpoint VERTICES is
-  nearer, fully faded within `CanvasView.TIP_FADE_WIDTH_RATIO * width_px` (half the stroke's
-  on-screen width, chosen to match the SQUARE cap's own extension distance — no separate authored
-  distance field) of it; beyond that radius it's the untouched normal band — a genuine circular glow
-  centered on each corner, not a length-wise-only fade. Per-point color math lives in `CanvasView
-  ._edge_gradient_colors` (a blend against `_dist_to_nearest_corner`) — but that alone isn't
-  sufficient, see the two geometry/metric fixes immediately below.
-  - **Needs a genuine intermediate vertex at the fade boundary, or it paints the WHOLE stroke the tip
-    color (real bug, reported same day the feature shipped).** A straight (or otherwise coarsely-
-    sampled) edge's ribbon only has rows at its actual polyline vertices — for a plain 2-point line
-    that's just the two endpoints, both of which `_edge_gradient_colors` correctly colors fully
-    toward the tip color (both really do sit at arc-length 0 from an end). But the GPU then linearly
-    interpolates vertex color across the ENTIRE quad between those two all-tip-colored rows, not just
-    near them — so the whole stroke turned solid white the instant tip_fade was checked on a short,
-    wide "sample line" test shape (length only ~4x its own width) the user tried it on first. Fixed
-    by `CanvasView._subdivide_for_tip_fade(pts, d)` (called from `_draw_ribbon_edge` right before
-    `StrokeRibbon.build_strip`, only when `gradient.tip_fade`): inserts one real vertex at arc-length
-    `d` from EACH end (`_insert_at_arc_length`, a no-op within 0.01px of an already-existing vertex)
-    so the GPU's interpolation stays confined to the fade region itself, leaving the rest of the
-    ribbon's own rows — and therefore the whole normal cross-track band between them — untouched.
-    Correctly handles a short edge where the two fade regions overlap (both inserts still land at
-    their own correct arc-length position, in sorted order, regardless of which was computed first).
-  - **A single boundary vertex per end wasn't enough either — it fixed the solid-white bug but the
-    fade itself still read as a sharp diagonal facet, not a smooth blend (reported same day, third
-    round).** One quad spanning the WHOLE fade region only gives the GPU 2 rows to interpolate
-    between, so its (correctly linear) color ramp renders as one flat-shaded diagonal cut — the exact
-    same "too coarse a fan/quad" class of bug already fixed for round caps via `_cap_steps`.
-    `CanvasView._tip_fade_steps(d)` scales the subdivision count with the fade region's own on-screen
-    length (same "~3px per step" density reasoning, clamped `[2, 24]`), and `_subdivide_for_tip_fade`
-    now inserts that many intermediate points per end instead of just one, so the ramp is approximated
-    by several small quads instead of one big one.
-  - **Straight-line (Euclidean) distance to the corner VERTEX, not arc-length along the centerline
-    (reported same day, fourth round — the "witch hat" bug).** The original blend measured how far a
-    point sat along the edge's LENGTH from the nearest end (`_dist_to_nearest_end`, a nearest-segment
-    search) — but that gives every point at a given length position the exact SAME blend factor
-    regardless of its cross-track (width) offset, so the fade's iso-color contours were flat
-    horizontal bands meeting the centerline's own steeper blend at a sharp vertical ridge: reported as
-    looking like a sharp-cornered "witch hat" (one vertical + two horizontal peaks) instead of a soft
-    round glow. Replaced with `_dist_to_nearest_corner(p, centerline)` — a plain
-    `minf(p.distance_to(centerline[0]), p.distance_to(centerline[-1]))`, no segment search needed at
-    all — which varies smoothly in every direction from the vertex at once, producing genuinely
-    circular contours. Concrete consequence: a rail point sitting at the SAME arc-length as the
-    corner (i.e. the very first row) is no longer automatically fully faded — `TIP_FADE_WIDTH_RATIO`
-    being exactly half the stroke's width means that rail point sits precisely on the glow's own
-    edge, unfaded, while only the dead-center point right at the vertex is fully faded — the corner
-    now reads as a soft dome bulging out from the centerline, not a flat-topped wedge.
-  - **Only meaningful when the edge's `cap` is Butt — enforced once, at the authoring choke point,
-    never re-checked at render time.** `RawStrokeEditSession._apply` (`eg.tip_fade = fields
-    .get("gradient_tip_fade", false) and fields["cap"] == StrokeRibbon.Cap.BUTT`) and `TopologyOps
-    .apply_outline_style` (`style.gradient_tip_fade and style.cap == StrokeRibbon.Cap.BUTT`) are the
-    two places any code ever WRITES a gradient onto an edge, so gating there means a stale `true`
-    left over from a since-changed cap can never actually reach the document — `CanvasView` just
-    trusts `eg.tip_fade` outright, same "resolved-cache, single choke point" idiom `e.stroke`'s own
-    resync already uses.
-  - **UI: a "Fade corners" `CheckButton` inside the Gradient section's own content** (`ColorEditPopup
-    ._tip_fade_check`), visible only while the section is open AND the current cap button is Butt
-    (`_refresh_tip_fade_visibility`, re-run on every cap toggle and every gradient on/off toggle) —
-    ROUND/SQUARE hide it outright rather than showing a control that would silently do nothing.
-    `gradient_tip_fade_previewed(on: bool)` is a new signal alongside `gradient_previewed`, wired the
-    same live-preview way in `LineToolController`; `outline_committed`/`segment_committed` both grew
-    a trailing `gradient_tip_fade: bool` param.
-  - **OutlineStyle templates carry the matching `gradient_tip_fade` field** (mirrors `gradient_stops`
-    exactly — omitted from JSON when false, no `FORMAT_VERSION` significance of its own since it
-    piggybacks on the same v40 bump below) so "Set Outline"/"Copy Outline Style" round-trip it like
-    every other stroke field; `OutlineStylesController` has no live-preview wiring at all (templates
-    were never live-linked to edges, see "Outline styles" in CLAUDE.md), so it only needed its two
-    seed/commit call sites updated, not a preview handler.
-  - **Known gap, not fixed here: SVG export doesn't represent this at all.** `SvgExporter`'s stroke
-    gradients are a single native `<linearGradient>` along the edge's own fixed perpendicular axis
-    (see `_edge_gradient_defs` above) — there's no length-wise dimension in that primitive to fade
-    across, and building one (a second gradient/mask per corner, or an approximating mesh) was out of
-    scope for what was asked. Canvas-only, same category as Atlas Export's pre-existing "edge strokes
-    aren't in the SDF bake at all" gap noted below.
-  - `AssetDocument.FORMAT_VERSION` bumped to 40 for `EdgeGradient.tip_fade` — an old file has no
-    `"tip_fade"`/`"gradient_tip_fade"` key on any edge/style, falling back to false/no fade, no
-    migration needed.
-- **Every gradient edge needs the ribbon path — `CanvasView._edge_needs_ribbon` now also returns
-  true whenever `e.gradient != null`, regardless of cap/join/dash/line-count (2026-08-15).** The
-  axis bands ACROSS the stroke's width, and only ribbon geometry has width to band across —
-  `draw_line`/`draw_polyline_colors` (the fast path a plain Butt-cap/Miter-join/no-dash/single-line
-  edge used to take) only ever vary color along a polyline's LENGTH, so a gradient edge in that combo
-  rendered as one flat fill (whatever stop sits at the gradient's own midpoint) instead of a band.
-  See `DEVLOG.md` 2026-08-15 (3).
-- **A gradient's cap fan skips itself at a shared "interior chain joint" vertex, not just a true free
-  end (2026-08-15, prompted by "Merge Lines" welding two lines and leaving a visible bump).**
-  `StrokeRibbon`'s own header comment already says two separate `EdgeData` records meeting at a
-  shared vertex are never fused into one ribbon — each independently draws its OWN cap fan at ITS
-  end, including at a shared vertex. Invisible for a flat color (two overlapping same-color
-  semicircles, a geometric no-op), but not for a gradient: `_append_gradient_cap`'s fan is colored in
-  its own LOCAL radial frame (`_cap_gradient_colors`, see the round-cap entry above), so two
-  independently-shaded fans overlapping at the joint produce a distinct radial highlight — reads
-  exactly as a shaded ball sitting on the joint. `StrokeRibbon.build_strip`/`build_polygon` gained
-  optional `start_cap_override`/`end_cap_override` params (default -1 = "use `cap`", every existing
-  call site unaffected); `CanvasView._joint_cap_overrides(e, eid)` downgrades whichever end of a
-  STANDALONE edge (`TopologyOps.is_standalone_edge`) sits on a vertex touched by exactly one OTHER
-  standalone edge on the same layer — an unambiguous mid-chain joint — to `Cap.BUTT`, leaving a true
-  free end (degree 1) or a branch point (3+, no single continuation direction to flush against)
-  untouched; a face's boundary edge is never standalone, so its corners (a deliberate join, see the
-  `join` field) are untouched too. Applies to any interior joint, not just a freshly-merged one — an
-  ordinary multi-segment line already had this same latent bug, just invisible until gradient-
-  painted. `_draw_ribbon_edge` only applies the override to the true first/last dash sub-segment — an
-  interior dash gap's own ends stay `e.cap` regardless, they're real free ends. See `DEVLOG.md`
-  2026-08-15 (9).
-- **Atlas Export now bakes real stroke gradients too (2026-08-16, reverses the note that used to
-  stand here).** `AtlasExportCoordinator` still doesn't reuse `CanvasView`/`SvgExporter` directly,
-  but the per-point math those files use (`_cross_track_t`/`_cap_gradient_colors`/
-  `_edge_gradient_colors`, now `EdgeGradientMath.*`) was lifted into a shared, non-UI location so a
-  new `StrokeBoundarySampler` (`features/stroke_boundary_sampler.gd`) can call the SAME formulas
-  during the bake — see `.claude/docs/PREVIEW_CRISP_EDGES.md`'s "Stroke/line geometry now baked too"
-  section for the full design (geometry, joint-gap handling, and why this has zero runtime/shader
-  cost). Face gradients bake exactly too now (`PolygonSdf.bake_color`'s new `paint` param, analytic
-  `FaceGradient.axis_t` evaluation per texel) — only a hand-painted texture-recipe fill still
-  degrades to a flat swatch under the atlas pipeline.
-
 ## File map
 
 Data (`documents/`):
 - `FaceGradient` — linear/radial, N-stop `Stop{offset,color}` list, absolute fractional grid-space
   `p0`/`p1` axis points, `to_gradient()`/`uv_for()`/`handle_points()`/`next_stop_offset()` (largest-
-  gap midpoint, used by the panel's "+" button; the largest-gap-midpoint LOGIC itself is
-  `next_stop_offset_for(stops)`, a static factored out so `EdgeGradient` can reuse it without
-  duplicating the loop). `FaceData.gradient` (nullable). `clip_linear_regions`
+  gap midpoint, used by the panel's "+" button). `FaceData.gradient` (nullable). `clip_linear_regions`
   (2026-08-10) — Sutherland-Hodgman clip of a boundary polygon at this LINEAR gradient's `t=0`/`t=1`
   lines, see the bug writeup above; `raw_axis_t` is `axis_t` without the clamp, needed by the clip.
-- `EdgeGradient` (2026-08-13, redesigned 2026-08-14) — linear-only, NO stored axis (see "Edge stroke
-  gradients" above) — just `stops: Array[FaceGradient.Stop]`, `clone()`/`to_gradient()`/
-  `next_stop_offset()`/`to_json()`/`from_json()`. `EdgeData.gradient` (nullable) and
-  `EdgeData.gradient_axis(pa, pb)` (the actual axis math, per-edge perpendicular-to-tangent-at-
-  midpoint, see above) + private `_midpoint`/`_tangent_at_mid` helpers. `EdgeStore.set_gradient`/
-  `clear_gradient`/`has_gradient` mirror `FaceStore`'s own trio exactly (including the
-  resolved-cache `stroke` resync on `set_gradient`). `OutlineStyle.gradient_stops` (2026-08-14) —
-  a named template's own optional gradient, applied per-edge on `TopologyOps.apply_outline_style`.
 
 Feature (`features/`):
 - `GradientEditSession` — live preview/commit/cancel shape (mirrors `RecolorSession`), only ever
   touches `kind`/`stops`, never axis geometry — driven by both the panel's discrete stop/kind edits
   now (previously just its single-stop-color popup use).
-- `RawStrokeEditSession` (2026-08-14) — the actual edge-gradient write path (see "Edge stroke
-  gradients" above): folds a `"gradient_stops"` field directly into its existing snapshot/apply/
-  restore, no separate session class needed. (An earlier `EdgeGradientEditSession` class, modeled on
-  a Paint-column-driven design, was deleted outright when that design was rejected.)
 - `GradientBaker` — per-face-id-cached `GradientTexture2D` (`get_texture`, actual face fill), plus
   `get_preview_texture` (per-kind-cached, forced fill mode) now genuinely used by `GradientPanel`'s
   bar strip.
@@ -624,19 +363,12 @@ UI (`ui/`):
   above) — clips + triangulates + submits one `RenderingServer.canvas_item_add_triangle_array` call
   with per-vertex color, no `GradientBaker` involved; RADIAL is unchanged.
 - `GradientPanel` (new) — the floating stop/type editor described in the Standing decision above.
-  Inner `_GradientBar` class is the draggable preview strip. `set_kind_editable(bool)` (2026-08-13)
-  hides the Linear/Radial dropdown entirely for an edge target — everything else unchanged.
-- `ColorEditPopup`'s plain `edit(color)` mode is still used for plain face/edge flat recolor (via
-  `RecolorSession`). `edit_segment()`/`edit_outline()` (`LineToolController`/`OutlineStylesController`'s
-  own popup instances) gained the embedded Gradient section (2026-08-14) — see "Edge stroke
-  gradients" above; this is the only place edge/line stroke gradients are authored.
-- `CanvasView._edge_gradient_colors`/`_cross_track_t` (2026-08-14, reversed same day from an initial
-  fixed-axis-projection version that smeared on strongly bowed edges) — local nearest-centerline
-  cross-track color resolution backing edge gradients, see "Edge stroke gradients" above; no
-  on-canvas handle overlay exists for edges (nothing draggable). `EdgeData.gradient_axis` is used by
-  `SvgExporter` only now, not `CanvasView`.
+  Inner `_GradientBar` class is the draggable preview strip.
+- `ColorEditPopup`'s plain `edit(color)` mode now handles only the layer color-tag editor, see
+  CLAUDE.md's `ColorEditPopup` architecture-map entry — plain face recolor moved to the middle-click
+  eyedrop + selection-driven Flat-section live-recolor instead.
 
 ## Related precedent this feature departs from
 
-- `TEXTURES.md` / `OUTLINE_STYLES.md` — both are shared, game-wide, id-linked libraries; Gradients
+- `TEXTURES.md` — a shared, game-wide, id-linked library; Gradients
   deliberately isn't one (see Standing decision above for why).

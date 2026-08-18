@@ -81,11 +81,10 @@ var _shape_sampled_pts: PackedVector2Array = PackedVector2Array()
 var _fill_preview := false
 var _fill_loop: Array[Vector2] = []
 
-# Line preview: the pen tool's in-progress open-polyline chain (placed points + a rubber-band
-# segment to the cursor), drawn before the chain is committed.
+# Line preview: the Line tool's in-progress ribbon-shape ghost (closed polygon loop, grid-space),
+# drawn before the shape is committed.
 var _line_preview := false
-var _line_cells: Array[Vector2i] = []
-var _line_cursor := Vector2i.ZERO
+var _line_pts: PackedVector2Array = PackedVector2Array()
 
 # Crop preview: ReferenceTool's pending crop selection (cell-space sub-rect of the reference's
 # current placement), drawn while cropping is in progress.
@@ -603,12 +602,13 @@ func has_fill_preview() -> bool:
 	return _fill_preview
 
 
-## The pen tool's in-progress chain: `cells` are the points placed so far, `cursor` is the current
-## hover cell (drawn as a rubber-band segment from the last placed point).
-func set_line_preview(cells: Array[Vector2i], cursor: Vector2i) -> void:
+## The Line tool's in-progress ribbon-shape ghost: `loop_pts` is the already-computed closed polygon
+## loop (grid-space, see TopologyOps.ribbon_loop_points) for the points placed so far plus the
+## current hover cell as a provisional last point -- so the preview always matches exactly what
+## `TopologyOps.add_line_shape` would commit.
+func set_line_preview(loop_pts: PackedVector2Array) -> void:
 	_line_preview = true
-	_line_cells = cells
-	_line_cursor = cursor
+	_line_pts = loop_pts
 	queue_redraw()
 
 
@@ -616,7 +616,7 @@ func clear_line_preview() -> void:
 	if not _line_preview:
 		return
 	_line_preview = false
-	_line_cells = []
+	_line_pts = PackedVector2Array()
 	queue_redraw()
 
 
@@ -1271,11 +1271,6 @@ func _draw_ghost_copy(offset: Vector2i) -> void:
 				pts.append(_world_screen(_doc.vertices.get_pos(vid) + offset_v))
 			if pts.size() >= 3:
 				draw_colored_polygon(pts, _ghost(f.fill))
-		for eid in _doc.edges.ids_in_layer(layer_id):
-			var e := _doc.edges.get_edge(eid)
-			var a := _world_screen(_doc.vertices.get_pos(e.a) + offset_v)
-			var b := _world_screen(_doc.vertices.get_pos(e.b) + offset_v)
-			draw_line(a, b, _ghost(e.stroke), maxf(1.0, e.width * _base_cell_px * _zoom))
 
 
 func _ghost(c: Color) -> Color:
@@ -1336,7 +1331,6 @@ func _draw_faces_and_edges() -> void:
 				var e := _doc.edges.get_edge(eid)
 				if e != null:
 					_draw_one_edge(e, eid, layer_opacity)
-			_draw_standalone_line_joints(layer_id, layer_opacity)
 
 
 ## The face's gradient pattern (if `f.gradient` is set); else, if `f.pattern_recipe` is linked, the
@@ -1462,212 +1456,29 @@ func _gradient_uvs(pts: PackedVector2Array, fg: FaceGradient) -> PackedVector2Ar
 	return uvs
 
 
-## Pure color/width resolution for one edge's stroke, split out of `_draw_one_edge` so it's
-## testable without a live draw context. A shape with no real outline (transparent/zero-width,
-## the default since the outline redesign) must stay looking outline-less when neither selected
-## nor hovered -- rendering it at rest would contradict the Layers panel's own "no outline"
-## swatch for the exact same shape. But selection/hover ARE an editing affordance, not a claim
-## about the exported look (same reasoning vertex handles already get) -- Edge/Curve mode has no
-## other way to see or confirm a click landed on a not-yet-outlined edge, and the face-selection
-## overlay (`_draw_faces_and_edges`) only fires for a whole-FACE selection, never for an
-## individual boundary edge selected/hovered in Edge mode. So selection/hover always recolor, but
-## ignore the edge's own (possibly stale/huge -- see DEVLOG 2026-08-06 (4)) raw width in favor of
-## the same baseline a fresh zero-width edge would get, so a leftover large width can't fabricate
-## an oversized stroke. Fixed 2026-08-09 -- see DEVLOG (selecting/hovering a no-outline edge in
-## Edge mode used to render nothing at all, since the old gate suppressed hover/select recolor
-## outright and only a whole-FACE selection had a fallback indicator).
-## An edge "has a real outline" (something to actually preserve/show, as opposed to the outline-
-## redesign's transparent/zero-width default) if it has a gradient OR its flat `stroke` is opaque --
-## checking `e.stroke` alone used to misjudge a gradient edge as outline-less whenever its FIRST
-## STOP was transparent, since `EdgeStore.set_gradient` resyncs `e.stroke` to that stop's color as a
-## resolved-cache (see EdgeStore.set_gradient's own comment) -- `e.stroke` is not an independent
-## fallback for a gradient edge, the gradient's own stops are the real color. Real bug this caused:
-## a transparent-in/opaque-middle/transparent-out gradient (first stop alpha 0) rendered invisible
-## the instant the edge was selected/hovered, since the selected/hovered branch below fell back to
-## flat `e.stroke` (alpha 0) instead of drawing the gradient at all.
-func _edge_has_real_outline(e: EdgeData) -> bool:
-	return e.width > 0.0 and (e.gradient != null or e.stroke.a > 0.0)
-
-
-func _resolve_edge_draw_style(e: EdgeData, layer_opacity: float, selected: bool, hovered: bool) -> Dictionary:
-	var color := e.stroke
-	color = Color(color.r, color.g, color.b, color.a * layer_opacity)
-	var width := maxf(1.0, e.width * _base_cell_px * _zoom)
-	var has_real_outline := _edge_has_real_outline(e)
-	if not has_real_outline:
-		width = 1.0
-	# Halo margin scales with the real stroke's own on-screen width (not a flat +1px) -- a fixed
-	# margin reads as a comfortable ring around a thin edge but shrinks to nothing, proportionally,
-	# on a thick edge zoomed in close (bug: hover halo on a thick line was razor-thin up close).
-	if selected:
-		color = ThemeProvider.COLOR_EDGE_SELECTED
-		width = maxf(width + maxf(2.0, width * HALO_MARGIN_RATIO), 3.0)
-	elif hovered:
-		color = ThemeProvider.COLOR_EDGE_HOVER
-		width = maxf(width + maxf(4.0, width * HALO_MARGIN_RATIO), HOVER_EDGE_WIDTH)
-	return {"color": color, "width": width}
-
-
-## One edge's stroke -- extracted from the old flat `_draw_edges()` pass so `_draw_faces_and_edges()`
-## can call it right after a face's own fill (its boundary edges) or after a layer's faces (its
-## standalone lines), instead of a separate whole-document pass. `layer_opacity` is passed in rather
-## than re-read, since the caller already has it from its own per-layer loop.
-##
-## Selected/hovered edge with a real stroke color draws as a HALO, not a flat recolor -- the wider
-## highlight-colored pass goes down first, then the edge's own real color/width redraws on top, so
-## the actual stroke stays visible "inside" the highlight instead of getting fully hidden by it (bug:
-## a selected line's whole body turned solid orange, hiding its real color). An edge with no real
-## outline (transparent/zero-width) has nothing to preserve underneath, so it keeps the old flat
-## recolor -- that's the only visible indicator selection/hover has for a no-outline edge at all.
+## An edge has no visible stroke of its own -- every visible border comes from a face's own fill, a
+## ribbon-shape line, or a Border face (see CLAUDE.md / .claude/docs/BORDER_SHAPES.md). This draws
+## only the selection/hover highlight, so an edge stays locatable while editing (Edge/Curve mode has
+## no other way to see or confirm a click landed on it, and the face-selection overlay in
+## `_draw_faces_and_edges` only fires for a whole-FACE selection, never an individual edge).
 func _draw_one_edge(e: EdgeData, eid: int, layer_opacity: float) -> void:
-	if e.hidden or e.outline_hidden:
+	if e.hidden:
+		return
+	var selected := _selection != null and _selection.has(SelectionModel.Kind.EDGE, eid)
+	var hovered := (_hover_kind == SelectionModel.Kind.EDGE and _hover_id == eid) or _hover_preview_e.has(eid)
+	if not selected and not hovered:
 		return
 	var pa := Vector2(_doc.vertices.get_pos(e.a))
 	var pb := Vector2(_doc.vertices.get_pos(e.b))
 	var a := _world_screen(pa)
 	var b := _world_screen(pb)
-	var selected := _selection != null and _selection.has(SelectionModel.Kind.EDGE, eid)
-	var hovered := (_hover_kind == SelectionModel.Kind.EDGE and _hover_id == eid) or _hover_preview_e.has(eid)
-	var style := _resolve_edge_draw_style(e, layer_opacity, selected, hovered)
-	var color: Color = style["color"]
-	var width: float = style["width"]
-	var has_real_outline := _edge_has_real_outline(e)
-	if (selected or hovered) and has_real_outline:
-		# Halo pass is a flat highlight ring -- no gradient. The real pass on top keeps the edge's
-		# own gradient (bug: this used to fall back to flat `e.stroke`, so a gradient stroke visibly
-		# flattened out the instant it was selected/hovered, even though it stayed fully visible
-		# "inside" the halo otherwise).
-		_draw_edge_stroke(e, eid, a, b, color, width, null)
-		var real_color := Color(e.stroke.r, e.stroke.g, e.stroke.b, e.stroke.a * layer_opacity)
-		var real_width := maxf(1.0, e.width * _base_cell_px * _zoom)
-		_draw_edge_stroke(e, eid, a, b, real_color, real_width, e.gradient)
+	var base_color := ThemeProvider.COLOR_EDGE_SELECTED if selected else ThemeProvider.COLOR_EDGE_HOVER
+	var color := Color(base_color.r, base_color.g, base_color.b, base_color.a * layer_opacity)
+	var width := 3.0 if selected else HOVER_EDGE_WIDTH
+	if e.is_curved():
+		draw_polyline(_curve_screen_points(e, a.distance_to(b)), color, width)
 	else:
-		# At rest (or no real outline to preserve): a gradient stroke only ever shows in its normal
-		# unselected state, same precedent FaceGradient's own selection-override already set.
-		var gradient: EdgeGradient = e.gradient if (e.gradient != null and not selected and not hovered) else null
-		_draw_edge_stroke(e, eid, a, b, color, width, gradient)
-
-
-## The actual geometry dispatch `_draw_one_edge` used to do inline -- split out so it can be called
-## twice (halo pass, then real-color pass) for a selected/hovered edge with a real stroke color.
-func _draw_edge_stroke(e: EdgeData, eid: int, a: Vector2, b: Vector2, color: Color, width: float,
-		gradient: EdgeGradient) -> void:
-	if _edge_needs_ribbon(e):
-		_draw_ribbon_edge(e, eid, a, b, color, width, gradient)
-	elif e.is_sketchy():
-		_draw_sketchy_edge(e, eid, a, b, color, width, gradient)
-	elif e.is_curved():
-		var pts := _curve_screen_points(e, a.distance_to(b))
-		if gradient != null:
-			draw_polyline_colors(pts, _edge_gradient_colors(pts, gradient, pts, width), width)
-		else:
-			draw_polyline(pts, color, width)
-	else:
-		if gradient != null:
-			var pts2 := PackedVector2Array([a, b])
-			draw_polyline_colors(pts2, _edge_gradient_colors(pts2, gradient, pts2, width), width)
-		else:
-			draw_line(a, b, color, width)
-
-
-## Per-point stroke-gradient color math (cross-track/cap-frame/tip-fade formulas) lives in
-## `EdgeGradientMath` now (2026-08-16) — shared verbatim with the game-atlas bake
-## (`StrokeBoundarySampler`) instead of duplicated. These stay as thin delegates so every call site
-## in this file, and every `view_*` test seam, is unaffected by the move.
-const TIP_FADE_WIDTH_RATIO := EdgeGradientMath.TIP_FADE_WIDTH_RATIO
-
-
-func _edge_gradient_colors(points: PackedVector2Array, eg: EdgeGradient, centerline: PackedVector2Array, width_px: float) -> PackedColorArray:
-	return EdgeGradientMath.edge_gradient_colors(points, eg, centerline, width_px)
-
-
-func _dist_to_nearest_corner(p: Vector2, centerline: PackedVector2Array) -> float:
-	return EdgeGradientMath.dist_to_nearest_corner(p, centerline)
-
-
-## Test seam: exposes _dist_to_nearest_corner directly.
-func view_edge_gradient_dist_to_nearest_corner(p: Vector2, centerline: PackedVector2Array) -> float:
-	return _dist_to_nearest_corner(p, centerline)
-
-
-## Target chord length per tip_fade subdivision step (px) -- same "~3px per step" density StrokeRibbon
-## ._cap_steps uses for round caps, and the identical reasoning: a per-vertex Gouraud blend changes
-## fastest right where the underlying color actually changes fastest, and too few steps there shows
-## up as a few hard-edged flat-shaded facets instead of a smooth fade.
-const _TIP_FADE_STEP_PX := 3.0
-const _TIP_FADE_STEPS_MIN := 2
-const _TIP_FADE_STEPS_MAX := 24
-
-## Ensures `pts` has genuine intermediate vertices spanning arc-length `[0, d]` from EACH end
-## (inserted if not already effectively there) before it's handed to StrokeRibbon.build_strip for a
-## tip_fade edge. A single boundary vertex per end (the first version of this fix) stopped the whole
-## stroke from turning solid the tip color, but a straight 2-point base still only got ONE quad
-## spanning the entire fade region -- the GPU's linear interpolation across that one quad reads as a
-## sharp diagonal facet/wedge cut into the stroke, not a smooth fade (reported same day: Butt cap +
-## Fade Corners showed hard diagonal lines, same class of "too coarse a fan/quad" bug already fixed
-## for round caps via `_cap_steps`). `_tip_fade_steps(d)` scales the subdivision count with the fade
-## region's own on-screen length, same reasoning.
-func _subdivide_for_tip_fade(pts: PackedVector2Array, d: float) -> PackedVector2Array:
-	if pts.size() < 2 or d <= 0.0:
-		return pts
-	var total := 0.0
-	for i in pts.size() - 1:
-		total += pts[i].distance_to(pts[i + 1])
-	if total <= 0.0:
-		return pts
-	var clamped_d := minf(d, total)
-	var steps := _tip_fade_steps(clamped_d)
-	var out := pts
-	for s in range(1, steps + 1):
-		var local := clamped_d * float(s) / float(steps)
-		out = _insert_at_arc_length(out, local)
-		out = _insert_at_arc_length(out, total - local)
-	return out
-
-
-## Subdivision step count for one fade region of length `d` (px) -- mirrors StrokeRibbon._cap_steps'
-## own clamp range/reasoning, scaled down since a fade region is typically much shorter than a cap's
-## own radius.
-func _tip_fade_steps(d: float) -> int:
-	return clampi(ceili(d / _TIP_FADE_STEP_PX), _TIP_FADE_STEPS_MIN, _TIP_FADE_STEPS_MAX)
-
-
-## Inserts one new point at arc-length `d` along `pts` (measured from `pts[0]`), splitting whichever
-## segment contains it -- a no-op if `d` would land within 0.01px of an already-existing vertex
-## (avoids a degenerate zero-length quad).
-func _insert_at_arc_length(pts: PackedVector2Array, d: float) -> PackedVector2Array:
-	var cum := 0.0
-	for i in pts.size() - 1:
-		var seg_len := pts[i].distance_to(pts[i + 1])
-		if seg_len <= 0.0:
-			continue
-		if d <= cum + seg_len + 0.001:
-			var local := clampf(d - cum, 0.0, seg_len)
-			if local < 0.01 or seg_len - local < 0.01:
-				return pts
-			var out := PackedVector2Array()
-			for j in i + 1:
-				out.append(pts[j])
-			out.append(pts[i].lerp(pts[i + 1], local / seg_len))
-			for j in range(i + 1, pts.size()):
-				out.append(pts[j])
-			return out
-		cum += seg_len
-	return pts
-
-
-## Test seam: exposes _subdivide_for_tip_fade directly.
-func view_subdivide_for_tip_fade(pts: PackedVector2Array, d: float) -> PackedVector2Array:
-	return _subdivide_for_tip_fade(pts, d)
-
-
-## Test seam: exposes _tip_fade_steps directly.
-func view_tip_fade_steps(d: float) -> int:
-	return _tip_fade_steps(d)
-
-
-func _cross_track_t(p: Vector2, centerline: PackedVector2Array, width_px: float) -> float:
-	return EdgeGradientMath.cross_track_t(p, centerline, width_px)
+		draw_line(a, b, color, width)
 
 
 func _draw_vertices() -> void:
@@ -1888,18 +1699,19 @@ func _draw_fill_preview() -> void:
 	draw_polyline(loop, ThemeProvider.COLOR_SHAPE_PREVIEW_LINE, 1.5)
 
 
-## The pen tool's in-progress open-polyline chain: the placed points (dots + connecting segments)
-## plus a rubber-band segment to the cursor — never closed into a loop/fill (it's an open line).
+## The Line tool's in-progress ribbon-shape ghost -- a filled+outlined polygon, same idiom as
+## `_draw_shape_preview`, since committing now builds a real filled face (see TopologyOps
+## .add_line_shape), not an open stroked polyline.
 func _draw_line_preview() -> void:
-	if not _line_preview or _line_cells.is_empty():
+	if not _line_preview or _line_pts.size() < 4:
 		return
 	var pts := PackedVector2Array()
-	for c in _line_cells:
-		pts.append(_cell_screen(c))
-	pts.append(_cell_screen(_line_cursor))
-	draw_polyline(pts, ThemeProvider.COLOR_SHAPE_PREVIEW_LINE, 1.5)
-	for i in pts.size() - 1:  # skip the rubber-band tip — only placed points get a dot
-		draw_circle(pts[i], 2.5, ThemeProvider.COLOR_SHAPE_PREVIEW_LINE)
+	for p in _line_pts:
+		pts.append(_world_screen(p))
+	draw_colored_polygon(pts, ThemeProvider.COLOR_SHAPE_PREVIEW_FILL)
+	var loop := pts.duplicate()
+	loop.append(pts[0])
+	draw_polyline(loop, ThemeProvider.COLOR_SHAPE_PREVIEW_LINE, 1.5)
 
 
 ## DuplicateScaleTool's scaled/inset duplicate ghost: one filled+outlined polygon per target face
@@ -2069,9 +1881,8 @@ func _curved_face_points(f: FaceData) -> PackedVector2Array:
 
 ## World/grid-cell-space points approximating edge `e`'s path — `[pa, pb]` for STRAIGHT, an
 ## adaptively-sampled curve otherwise (finely enough for its on-screen chord length `screen_len`
-## to look smooth at any zoom without over-sampling tiny edges). Shared base for both the smooth
-## draw and the hand-drawn perturbation (SketchStroke), so a sketchy edge wobbles along the same
-## chord/curve its solid counterpart would draw.
+## to look smooth at any zoom without over-sampling tiny edges). Used for curved-face-boundary
+## sampling (see `_curved_face_points`); an edge has no stroke of its own to draw with these points.
 func _edge_world_points(e: EdgeData, screen_len: float) -> PackedVector2Array:
 	var pa := Vector2(_doc.vertices.get_pos(e.a))
 	var pb := Vector2(_doc.vertices.get_pos(e.b))
@@ -2090,501 +1901,3 @@ func _curve_screen_points(e: EdgeData, screen_len: float) -> PackedVector2Array:
 		out[i] = _world_screen(grid_pts[i])
 	return out
 
-
-## Hand-drawn variant of edge rendering: builds the same base world-space points the solid path
-## would use, perturbs them via SketchStroke (seeded by `eid` so the wobble doesn't shift between
-## redraws), and draws each returned pass as its own polyline — `sketch_passes > 1` reads as a
-## doubled, sketchy stroke.
-func _draw_sketchy_edge(e: EdgeData, eid: int, a: Vector2, b: Vector2, color: Color, width: float,
-		gradient: EdgeGradient = null) -> void:
-	var base := _edge_world_points(e, a.distance_to(b))
-	for pass_pts in SketchStroke.passes(base, e.roughness, e.bowing, e.sketch_passes, eid):
-		var screen_pts := PackedVector2Array()
-		screen_pts.resize(pass_pts.size())
-		for i in pass_pts.size():
-			screen_pts[i] = _world_screen(pass_pts[i])
-		if gradient != null:
-			draw_polyline_colors(screen_pts, _edge_gradient_colors(screen_pts, gradient, screen_pts, width), width)
-		else:
-			draw_polyline(screen_pts, color, width)
-
-
-## True when `e` needs the (more expensive) ribbon-polygon draw path rather than the plain
-## draw_line/draw_polyline/sketchy fast path. Godot's `draw_line`/`draw_polyline` have NO cap/join
-## control at all — a plain edge renders as abutting flat-ended quads, closest to `Cap.BUTT` +
-## `Join.MITER` (no cap disc, no fill at interior bends), NOT `ROUND`/`ROUND`. `EdgeData`'s own
-## default is `ROUND`/`ROUND` though (see `documents/edge_data.gd`), so the overwhelming majority of
-## edges in every asset need the ribbon path just to render their (default!) round cap at all — a
-## prior version of this check treated ROUND/ROUND as "the engine default, no extra draw needed",
-## which was backwards: it silently downgraded every default-styled edge to butt-capped flat quads,
-## leaving a visible wedge gap at any shared vertex between two edges meeting at a sharp/reflex angle
-## (the cap disc StrokeRibbon._cap_extra would have drawn at each edge's own endpoint never
-## happened). Fixed 2026-08-09 — see DEVLOG. SvgExporter already always emits
-## `stroke-linecap`/`stroke-linejoin` regardless (see `documents/svg_exporter.gd`), so this also
-## brings the live canvas preview in line with what actually exports. Outlines no longer support
-## texture patterns (removed — see CLAUDE.md "Outline styles"); textured faces are unrelated and
-## still use `_texture_library`/`_texture_baker` (see `_draw_face_fill`).
-##
-## A gradient edge ALSO always needs the ribbon path, regardless of cap/join/dash — EdgeGradient's
-## axis is perpendicular to the stroke (bands ACROSS its width, see documents/edge_gradient.gd), and
-## only ribbon geometry actually has width to band across. `draw_line`/`draw_polyline_colors` only
-## ever vary color along a polyline's LENGTH, never across its width, so the plain/sketchy/curved
-## fast paths' `_edge_gradient_colors(pts, gradient, pts, width)` call (centerline === points, so
-## every point's cross-track offset is always exactly 0) always sampled the SAME t=0.5 color for
-## every point — the gradient rendered as one flat fill (whatever stop sits at the midpoint) instead
-## of a band, on any edge whose cap/join/dash happened to already be plain enough to skip the ribbon
-## path (e.g. the common Butt+Miter, no-dash, single-line combo). Real bug: a still-existing shape
-## in the library rendered its gradient stroke as solid black because that gradient's t=0.5 sample
-## landed inside its middle stops' black plateau.
-func _edge_needs_ribbon(e: EdgeData) -> bool:
-	return e.gradient != null or e.is_dashed() or e.is_multi_line() or e.cap != StrokeRibbon.Cap.BUTT or e.join != StrokeRibbon.Join.MITER
-
-
-## Dashed/multi-line stroke rendering: same base-points pipeline as `_draw_sketchy_edge`
-## (sketch-perturbed if applicable), then per pass: `line_count` centered parallel offsets
-## (StrokeRibbon.offset), each dash-split (DashSplitter.split), each resulting "on" segment filled
-## as a cap/join-aware ribbon polygon (StrokeRibbon.build_polygon) — not a plain draw_polyline,
-## since Godot's polyline draw has no cap/join control, and cap/join are this style's whole point.
-##
-## `start_cap`/`end_cap` (from `_joint_cap_overrides`) only ever apply to the FIRST/LAST dash
-## sub-segment — an interior dash gap's own ends are real free ends regardless of what the whole
-## edge's true endpoint touches, so every other sub-segment keeps drawing `e.cap` normally.
-func _draw_ribbon_edge(e: EdgeData, eid: int, a: Vector2, b: Vector2, color: Color, width: float,
-		gradient: EdgeGradient = null) -> void:
-	var base := _edge_world_points(e, a.distance_to(b))
-	var line_count := maxi(1, e.line_count)
-	var caps := _joint_cap_overrides(e, eid)
-	var start_cap: int = caps[0]
-	var end_cap: int = caps[1]
-	for pass_pts in SketchStroke.passes(base, e.roughness, e.bowing, e.sketch_passes, eid):
-		var screen_pts := PackedVector2Array()
-		screen_pts.resize(pass_pts.size())
-		for i in pass_pts.size():
-			screen_pts[i] = _world_screen(pass_pts[i])
-		for k in line_count:
-			var offset_dist := (float(k) - float(line_count - 1) * 0.5) * e.line_gap * _zoom
-			var offset_pts := StrokeRibbon.offset(screen_pts, offset_dist)
-			var dash_segs := DashSplitter.split(offset_pts, e.dash_length * _zoom, e.dash_gap * _zoom)
-			for si in dash_segs.size():
-				var seg := dash_segs[si]
-				var seg_start_cap := start_cap if si == 0 else e.cap
-				var seg_end_cap := end_cap if si == dash_segs.size() - 1 else e.cap
-				if gradient != null:
-					# tip_fade needs a genuine intermediate vertex at the fade boundary -- a straight
-					# 2-point seg has only its two endpoint rows, and GPU vertex-color interpolation
-					# between two fully-tip-colored rows would paint the WHOLE stroke the tip color,
-					# not just its very ends (real bug, see _subdivide_for_tip_fade's own comment).
-					var g_seg := _subdivide_for_tip_fade(seg, width * TIP_FADE_WIDTH_RATIO) if gradient.tip_fade else seg
-					var strip := StrokeRibbon.build_strip(g_seg, width, e.cap, e.join, seg_start_cap, seg_end_cap)
-					var right: PackedVector2Array = strip["right"]
-					if right.size() >= 2:
-						_draw_gradient_ribbon(strip, gradient, g_seg, width)
-					else:
-						draw_polyline_colors(g_seg, _edge_gradient_colors(g_seg, gradient, g_seg, width), width)
-				else:
-					var poly := StrokeRibbon.build_polygon(seg, width, e.cap, e.join, seg_start_cap, seg_end_cap)
-					if poly.size() >= 3:
-						draw_colored_polygon(poly, color)
-					else:
-						draw_polyline(seg, color, width)
-
-
-## `e`'s own (start, end) cap, downgraded to BUTT at whichever end sits on a vertex that exactly one
-## OTHER standalone, joint-bridge-ELIGIBLE edge on the same layer also touches -- a genuine mid-chain
-## joint (e.g. two lines just welded by "Merge Lines", or any ordinary multi-segment line's interior
-## click points), not a real free end. Two independent EdgeData records meeting at a shared vertex
-## are still never fused into one ribbon (see StrokeRibbon's own header comment) -- each just stops
-## drawing its OWN cap fan there, and `_draw_standalone_line_joints` fills the resulting gap with
-## real join geometry instead (`StrokeRibbon.join_bridge`, honoring `e.join` for real -- see that
-## function's own doc comment for why a plain cap fan can't do this job: for a flat color the
-## overlap is an invisible no-op, but a per-vertex-colored gradient cap (see `_append_gradient_cap`'s
-## own doc comment) reads as a solid highlighted "ball", and downgrading to BUTT with nothing to
-## replace it left a wedge-shaped GAP on any bent joint instead (two real, sequential regressions
-## chased on 2026-08-15 before landing here). Only downgraded when `_joint_bridge_eligible` agrees --
-## a dashed/multi-line/hidden/no-real-outline partner has no bridge drawn for it, so downgrading
-## would just leave a gap with nothing filling it; that end keeps its own authored cap instead,
-## same as a genuine free end. A branch point (3+ standalone edges sharing a vertex) is left alone
-## regardless -- which single "continuation" direction to flush/bridge against is ambiguous there.
-func _joint_cap_overrides(e: EdgeData, eid: int) -> Array[int]:
-	var start_cap: int = e.cap
-	var end_cap: int = e.cap
-	if TopologyOps.is_standalone_edge(_doc, eid):
-		var partner_a := _joint_partner(e.a, e.layer, eid)
-		if partner_a != -1:
-			var pe_a := _doc.edges.get_edge(partner_a)
-			if pe_a != null and _joint_bridge_eligible(e, pe_a):
-				start_cap = StrokeRibbon.Cap.BUTT
-		var partner_b := _joint_partner(e.b, e.layer, eid)
-		if partner_b != -1:
-			var pe_b := _doc.edges.get_edge(partner_b)
-			if pe_b != null and _joint_bridge_eligible(e, pe_b):
-				end_cap = StrokeRibbon.Cap.BUTT
-	var out: Array[int] = [start_cap, end_cap]
-	return out
-
-
-## Joint math (per-document, no rendering state) lives in `EdgeJointGeometry` now (2026-08-16) --
-## shared verbatim with the game-atlas bake (`StrokeBoundarySampler`). These stay as thin delegates.
-func _standalone_edges_at(vid: int, layer: int) -> Array[int]:
-	return EdgeJointGeometry.standalone_edges_at(_doc, vid, layer)
-
-
-## How many standalone edges on `layer` touch `vid` -- see `_joint_cap_overrides`.
-func _standalone_joint_degree(vid: int, layer: int) -> int:
-	return _standalone_edges_at(vid, layer).size()
-
-
-func _joint_partner(vid: int, layer: int, exclude_eid: int) -> int:
-	return EdgeJointGeometry.joint_partner(_doc, vid, layer, exclude_eid)
-
-
-func _joint_bridge_eligible(e1: EdgeData, e2: EdgeData) -> bool:
-	return EdgeJointGeometry.joint_bridge_eligible(e1, e2)
-
-
-## Fills every genuine mid-chain joint on `layer` (see `_joint_cap_overrides`) with real join
-## geometry, once each edges' own BUTT-flushed cap has left the gap between them for this to fill --
-## called once per layer, right after that layer's own standalone lines are drawn, so the fill sits
-## on top of both adjoining edges' bodies (same per-layer paint-order precedent `_draw_faces_and_edges`
-## already established).
-func _draw_standalone_line_joints(layer_id: int, layer_opacity: float) -> void:
-	var seen: Dictionary[int, bool] = {}
-	for eid in _doc.edges.ids_in_layer(layer_id):
-		var e := _doc.edges.get_edge(eid)
-		if e == null or not TopologyOps.is_standalone_edge(_doc, eid):
-			continue
-		for vid in [e.a, e.b]:
-			if seen.has(vid):
-				continue
-			seen[vid] = true
-			var partner := _joint_partner(vid, layer_id, eid)
-			if partner == -1:
-				continue
-			_draw_joint_bridge(eid, partner, vid, layer_opacity)
-
-
-## Bridges the gap between two independent standalone edges' own rail corners at their shared vertex
-## `vid`, using `StrokeRibbon.join_bridge` (real bevel/round/miter join geometry, honoring `e1.join`)
-## instead of either edge's own cap fan -- see `_joint_cap_overrides`'s doc comment for why neither a
-## cap fan nor a bare BUTT flush can do this job correctly. Colored per side from each edge's own
-## resolved color at that rail (a gradient edge's cross-track color at its extreme t=0/t=1, matching
-## exactly what its own right/left rail already renders there -- see `_edge_extreme_color`), lerped
-## across the bridge from `e1`'s color to `e2`'s so two differently-styled lines welded together
-## still blend instead of hard-cutting.
-func _draw_joint_bridge(e1id: int, e2id: int, vid: int, layer_opacity: float) -> void:
-	var e1 := _doc.edges.get_edge(e1id)
-	var e2 := _doc.edges.get_edge(e2id)
-	if e1 == null or e2 == null:
-		return
-	var batch := _build_joint_bridge_batch(e1, e2, vid, layer_opacity)
-	var indices: PackedInt32Array = batch["indices"]
-	if indices.is_empty():
-		return
-	RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), indices, batch["verts"], batch["colors"])
-
-
-## Test seam: exposes the assembled {"verts","colors","indices"} triangle batch `_draw_joint_bridge`
-## submits, without needing a live canvas_item to draw into (same idiom as
-## `view_gradient_ribbon_batch`).
-func view_joint_bridge_batch(e1id: int, e2id: int, vid: int, layer_opacity: float = 1.0) -> Dictionary:
-	var e1 := _doc.edges.get_edge(e1id)
-	var e2 := _doc.edges.get_edge(e2id)
-	if e1 == null or e2 == null:
-		return {"verts": PackedVector2Array(), "colors": PackedColorArray(), "indices": PackedInt32Array()}
-	return _build_joint_bridge_batch(e1, e2, vid, layer_opacity)
-
-
-## Every point `StrokeRibbon.join_bridge` returns for a given side sits at a CONSTANT radius from
-## the shared vertex `vid` (it rotates a fixed-length vector around it, same as `_bend_points`
-## always has) -- so each side's own gap is a genuine circular sector centered on `vid`, not a shape
-## that also needs closing across to the OTHER side's rail. An earlier version tried to assemble
-## both sides into one connected loop (right rail -> left rail directly), which produced a
-## self-intersecting bowtie through the vertex and made `Geometry2D.triangulate_polygon` silently
-## return empty (real bug, caught by `test_joint_bridge_batch_fills_bent_flat_joint_for_every_join_
-## style` failing on every join style). Building each side as its own independent `vid`-anchored fan
-## (same shape `_append_gradient_cap` already uses for a real cap) sidesteps the generic
-## triangulator entirely -- a fan from a known-convex center never needs one.
-##
-## Only ONE side actually needs filling: at any real bend, exactly one side is convex (the two
-## edges' rails pull apart, leaving a real gap) and the other is concave (the two edges' own bodies
-## already overlap there, harmlessly). Filling both unconditionally was a real bug (reported with a
-## screenshot) -- the concave side's fan drew a spurious hard-edged triangle right on top of the
-## already-correct overlap, visibly messier than doing nothing there. Which side is convex flips
-## with the turn direction, so it's picked per joint via the signed turn (see `_joint_turn_sign`)
-## instead of always filling both.
-func _build_joint_bridge_batch(e1: EdgeData, e2: EdgeData, vid: int, layer_opacity: float) -> Dictionary:
-	var empty := {"verts": PackedVector2Array(), "colors": PackedColorArray(), "indices": PackedInt32Array()}
-	if not _joint_bridge_eligible(e1, e2):
-		return empty
-	var dir1 := _standalone_tangent_away_from_vertex(e1, vid)
-	var dir2 := _standalone_tangent_away_from_vertex(e2, vid)
-	if dir1 == Vector2.ZERO or dir2 == Vector2.ZERO:
-		return empty
-	var turn := _joint_turn_sign(dir1, dir2)
-	if is_zero_approx(turn):
-		return empty  # straight-through (or a full reversal) -- no real bend, nothing to fill
-	var v_screen := _world_screen(Vector2(_doc.vertices.get_pos(vid)))
-	# Same convention as StrokeRibbon._rail's own interior-bend call: `normal_prev` from the segment
-	# ARRIVING at the joint (so the incoming direction is `-dir1`, "away from vid" negated), `normal_next`
-	# from the segment LEAVING it (`dir2`, already "away from vid").
-	var normal_prev := Vector2(dir1.y, -dir1.x).normalized()
-	var normal_next := Vector2(-dir2.y, dir2.x).normalized()
-	var half1 := maxf(1.0, e1.width * _base_cell_px * _zoom) * 0.5
-	var half2 := maxf(1.0, e2.width * _base_cell_px * _zoom) * 0.5
-	var half_avg := (half1 + half2) * 0.5
-	var join := e1.join
-	# The fan's own apex sits AT the shared vertex -- i.e. exactly ON the centerline (cross-track
-	# offset 0), not at either rail's extreme -- so it needs the gradient's own t=0.5 sample, same
-	# as any other centerline point (`_cross_track_t`'s own 0-offset case). Coloring it with the
-	# boundary's extreme color instead was a real bug: on a rim-dark/core-bright gradient (dark at
-	# t=0/1, bright at t=0.5, e.g. a glow-style stroke), it painted a dark wedge right over what
-	# should have been the bridge's own brightest point, at the very joint the whole feature exists
-	# to fix -- reported with a screenshot showing exactly that dark notch surviving after the gap
-	# itself was already closed.
-	var center_color := _edge_extreme_color(e1, 0.5, layer_opacity).lerp(_edge_extreme_color(e2, 0.5, layer_opacity), 0.5)
-	var verts := PackedVector2Array()
-	var colors := PackedColorArray()
-	var indices := PackedInt32Array()
-	if turn > 0.0:
-		# Convex side: the "right" (-half) offset -- see `_joint_turn_sign`'s own doc comment.
-		_append_joint_side_fan(verts, colors, indices, v_screen, center_color,
-			v_screen + normal_prev * (-half1), v_screen + normal_next * (-half2),
-			StrokeRibbon.join_bridge(v_screen, normal_prev, normal_next, -half_avg, join),
-			_edge_extreme_color(e1, 0.0, layer_opacity), _edge_extreme_color(e2, 0.0, layer_opacity))
-	else:
-		# Convex side: the "left" (+half) offset.
-		_append_joint_side_fan(verts, colors, indices, v_screen, center_color,
-			v_screen + normal_prev * half1, v_screen + normal_next * half2,
-			StrokeRibbon.join_bridge(v_screen, normal_prev, normal_next, half_avg, join),
-			_edge_extreme_color(e1, 1.0, layer_opacity), _edge_extreme_color(e2, 1.0, layer_opacity))
-	if indices.is_empty():
-		return empty
-	return {"verts": verts, "colors": colors, "indices": indices}
-
-
-## Fan-triangulates one side's gap (`from_pt` -> `mid`'s own points -> `to_pt`, all at constant
-## radius from `center`) into the shared batch -- same shape as `_append_gradient_cap`'s fan.
-## `center`'s own color is the gradient's true CENTERLINE sample (see the caller's own comment on
-## `center_color` for why); the boundary is linearly blended `color_a` (edge1's own rail-extreme
-## color) -> `color_b` (edge2's) instead of `_append_gradient_cap`'s cross-track sampling (there's
-## no width to cross-track along the boundary itself -- every point on it is already at the SAME
-## cross-track extreme).
-func _append_joint_side_fan(verts: PackedVector2Array, colors: PackedColorArray, indices: PackedInt32Array,
-		center: Vector2, center_color: Color, from_pt: Vector2, to_pt: Vector2, mid: PackedVector2Array,
-		color_a: Color, color_b: Color) -> void:
-	var boundary := PackedVector2Array([from_pt])
-	boundary.append_array(mid)
-	boundary.append(to_pt)
-	var base := verts.size()
-	verts.append(center)
-	colors.append(center_color)
-	for i in boundary.size():
-		verts.append(boundary[i])
-		colors.append(color_a.lerp(color_b, float(i) / float(maxi(boundary.size() - 1, 1))))
-	for i in boundary.size() - 1:
-		indices.append(base)
-		indices.append(base + 1 + i)
-		indices.append(base + 2 + i)
-
-
-func _joint_turn_sign(dir1: Vector2, dir2: Vector2) -> float:
-	return EdgeJointGeometry.joint_turn_sign(dir1, dir2)
-
-
-func _standalone_tangent_away_from_vertex(e: EdgeData, vid: int) -> Vector2:
-	return EdgeJointGeometry.standalone_tangent_away_from_vertex(_doc, e, vid)
-
-
-## `e`'s own resolved color at cross-track `t` (0.0 = its right rail's extreme, 1.0 = its left
-## rail's, same convention `_cross_track_t` uses) -- a gradient edge samples its stops directly
-## (matching exactly what its own right/left rail already renders at that extreme, since a rail
-## point's cross-track offset is always exactly `+-width/2`, i.e. t=0 or t=1); a flat edge has no
-## cross-track variation at all, so both extremes are just its own resolved stroke color.
-func _edge_extreme_color(e: EdgeData, t: float, layer_opacity: float) -> Color:
-	if e.gradient != null:
-		var c := e.gradient.to_gradient().sample(t)
-		return Color(c.r, c.g, c.b, c.a * layer_opacity)
-	return Color(e.stroke.r, e.stroke.g, e.stroke.b, e.stroke.a * layer_opacity)
-
-
-## Draws one gradient-colored ribbon `strip` (see StrokeRibbon.build_strip) as a run of small LOCAL
-## quads (two per centerline segment -- right-to-mid, mid-to-left) + cap fans, batched into ONE
-## `RenderingServer.canvas_item_add_triangle_array` call (2026-08-15, was up to N separate
-## `draw_polygon()` calls) -- separate primitives are needed for correctness (a single big
-## `draw_polygon()` over the whole flattened loop lets Godot's generic triangulator bridge
-## geometrically distant vertices with a long diagonal, see the doc comment history below), but each
-## one resolves its own edge antialiasing independently, so a shared edge between two draw calls
-## isn't the same as a shared edge *within* one primitive -- visible as a thin seam line at every
-## quad/fan boundary, worst at a ROUND cap's fan center where up to `StrokeRibbon._ROUND_STEPS`
-## thin wedges converge on one point (reported as odd angular "spikes"/notches at a curved gradient
-## edge's rounded ends). Exact same class of bug, and exact same fix, as `_draw_linear_gradient_fill`
-## already applied to FACE gradients' clipped regions -- see that function's own doc comment.
-## Splitting at `strip["mid"]` (not just right-to-left in one quad) matters for any gradient with an
-## interior stop that isn't a straight blend between its two endpoint colors -- e.g. transparent at
-## both edges, opaque in the middle: right/left alone are both the same (transparent) color, so a
-## single right-to-left quad renders that whole gradient as fully invisible, silently dropping the
-## middle stop entirely (bug). Sampling the true centerline color too and fanning through it makes
-## the interior stop actually show up, not just interpolate straight past it.
-func _draw_gradient_ribbon(strip: Dictionary, gradient: EdgeGradient, centerline: PackedVector2Array, width_px: float) -> void:
-	var batch := _build_gradient_ribbon_batch(strip, gradient, centerline, width_px)
-	var indices: PackedInt32Array = batch["indices"]
-	if indices.is_empty():
-		return
-	RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), indices, batch["verts"], batch["colors"])
-
-
-## Test seam: exposes the assembled {"verts","colors","indices"} triangle batch `_draw_gradient_ribbon`
-## submits, without needing a live canvas_item to draw into.
-func view_gradient_ribbon_batch(strip: Dictionary, gradient: EdgeGradient, centerline: PackedVector2Array, width_px: float) -> Dictionary:
-	return _build_gradient_ribbon_batch(strip, gradient, centerline, width_px)
-
-
-func _build_gradient_ribbon_batch(strip: Dictionary, gradient: EdgeGradient, centerline: PackedVector2Array, width_px: float) -> Dictionary:
-	var right: PackedVector2Array = strip["right"]
-	var left: PackedVector2Array = strip["left"]
-	var mid: PackedVector2Array = strip["mid"]
-	var right_c := _edge_gradient_colors(right, gradient, centerline, width_px)
-	var left_c := _edge_gradient_colors(left, gradient, centerline, width_px)
-	var mid_c := _edge_gradient_colors(mid, gradient, centerline, width_px)
-	var verts := PackedVector2Array()
-	var colors := PackedColorArray()
-	var indices := PackedInt32Array()
-	for i in right.size() - 1:
-		_append_gradient_quad(verts, colors, indices, right[i], right[i + 1], mid[i + 1], mid[i],
-			right_c[i], right_c[i + 1], mid_c[i + 1], mid_c[i])
-		_append_gradient_quad(verts, colors, indices, mid[i], mid[i + 1], left[i + 1], left[i],
-			mid_c[i], mid_c[i + 1], left_c[i + 1], left_c[i])
-	_append_gradient_cap(verts, colors, indices, centerline[centerline.size() - 1], right[right.size() - 1],
-		strip["end_cap"], left[left.size() - 1], gradient, strip["end_tangent"], width_px)
-	# NOT strip["start_tangent"] directly: that's StrokeRibbon's own "away from the line" cap-
-	# extension convention (base[0]-base[1], pointing backward) -- `_cap_gradient_colors`/
-	# `_cross_track_t` both need the FORWARD travel direction (base[1]-base[0]) to agree on which
-	# side of the normal is which, so this negates it back. Without this, the start cap's fan
-	# colors were left-right mirrored relative to the body's own convention at that end (a real,
-	# if visually subtle on a near-symmetric gradient, discontinuity right at the rail junction).
-	_append_gradient_cap(verts, colors, indices, centerline[0], left[0],
-		strip["start_cap"], right[0], gradient, -(strip["start_tangent"] as Vector2), width_px)
-	return {"verts": verts, "colors": colors, "indices": indices}
-
-
-## Appends one local quad (`a,b,c,d` in fan/strip order, already trivially convex) as two triangles
-## to the shared `verts`/`colors`/`indices` batch.
-func _append_gradient_quad(verts: PackedVector2Array, colors: PackedColorArray, indices: PackedInt32Array,
-		a: Vector2, b: Vector2, c: Vector2, d: Vector2, ca: Color, cb: Color, cc: Color, cd: Color) -> void:
-	var base := verts.size()
-	verts.append(a)
-	verts.append(b)
-	verts.append(c)
-	verts.append(d)
-	colors.append(ca)
-	colors.append(cb)
-	colors.append(cc)
-	colors.append(cd)
-	indices.append(base)
-	indices.append(base + 1)
-	indices.append(base + 2)
-	indices.append(base)
-	indices.append(base + 2)
-	indices.append(base + 3)
-
-
-## Fan-triangulates one cap (empty `mid` -- BUTT -- is a no-op: the two rails already meet flush
-## there, nothing extra to fill) around its own centerline endpoint `center`, from `from_pt` through
-## `mid`'s own points to `to_pt`, appending to the shared batch instead of drawing directly (see
-## `_draw_gradient_ribbon`'s doc comment for why). Each fan triangle is small/local, same reasoning
-## as the quads above. Colored via `_cap_gradient_colors` (the cap's own local `tangent` frame), NOT
-## `_edge_gradient_colors`'s whole-centerline nearest-point search -- see that function's own doc
-## comment for the real bug this fixes (a hard-edged wedge on a tightly-bowed curve's cap, an
-## earlier segment of the SAME edge's own bend flipping which segment "wins" partway across the fan).
-func _append_gradient_cap(verts: PackedVector2Array, colors: PackedColorArray, indices: PackedInt32Array,
-		center: Vector2, from_pt: Vector2, mid: PackedVector2Array, to_pt: Vector2,
-		gradient: EdgeGradient, tangent: Vector2, width_px: float) -> void:
-	if mid.is_empty():
-		return
-	var boundary := PackedVector2Array([from_pt])
-	boundary.append_array(mid)
-	boundary.append(to_pt)
-	var boundary_c := _cap_gradient_colors(boundary, gradient, center, tangent, width_px)
-	var center_c := _cap_gradient_colors(PackedVector2Array([center]), gradient, center, tangent, width_px)[0]
-	var base := verts.size()
-	verts.append(center)
-	colors.append(center_c)
-	for p in boundary:
-		verts.append(p)
-	for c in boundary_c:
-		colors.append(c)
-	for i in boundary.size() - 1:
-		indices.append(base)
-		indices.append(base + 1 + i)
-		indices.append(base + 2 + i)
-
-
-func _cap_gradient_colors(points: PackedVector2Array, eg: EdgeGradient, anchor: Vector2, tangent: Vector2, width_px: float) -> PackedColorArray:
-	return EdgeGradientMath.cap_gradient_colors(points, eg, anchor, tangent, width_px)
-
-
-## Test seam: whether edge `eid` would take the ribbon-polygon draw path right now.
-func view_edge_needs_ribbon(eid: int) -> bool:
-	var e := _doc.edges.get_edge(eid)
-	return e != null and _edge_needs_ribbon(e)
-
-
-## Test seam: exposes _joint_cap_overrides directly.
-func view_joint_cap_overrides(eid: int) -> Array[int]:
-	var e := _doc.edges.get_edge(eid)
-	if e == null:
-		return [StrokeRibbon.Cap.BUTT, StrokeRibbon.Cap.BUTT]
-	return _joint_cap_overrides(e, eid)
-
-
-## Test seam: exposes _edge_gradient_colors directly.
-func view_edge_gradient_colors(points: PackedVector2Array, eg: EdgeGradient, centerline: PackedVector2Array, width_px: float) -> PackedColorArray:
-	return _edge_gradient_colors(points, eg, centerline, width_px)
-
-
-## Test seam: exposes _cross_track_t directly.
-func view_edge_gradient_cross_track_t(p: Vector2, centerline: PackedVector2Array, width_px: float) -> float:
-	return _cross_track_t(p, centerline, width_px)
-
-
-## Test seam: exposes _cap_gradient_colors directly.
-func view_cap_gradient_colors(points: PackedVector2Array, eg: EdgeGradient, anchor: Vector2, tangent: Vector2, width_px: float) -> PackedColorArray:
-	return _cap_gradient_colors(points, eg, anchor, tangent, width_px)
-
-
-## Test seam: the resolved {"color","width"} `eid` would draw with right now, given `selected`/
-## `hovered` flags. When `view_edge_uses_halo` is also true for the same args, this is only the
-## HALO pass's color/width -- the edge's own real stroke still redraws on top of it (see
-## `_draw_one_edge`), so this dictionary alone no longer reflects the whole on-screen result.
-func view_resolved_edge_style(eid: int, selected: bool, hovered: bool) -> Dictionary:
-	var e := _doc.edges.get_edge(eid)
-	return _resolve_edge_draw_style(e, _doc.layers.get_opacity(e.layer), selected, hovered)
-
-
-## Test seam: true when `eid` draws as a highlight-colored HALO pass plus its own real stroke on
-## top, rather than a single flat recolor -- see `_draw_one_edge`'s doc comment. An edge with no
-## real outline (transparent/zero-width) has nothing to preserve underneath, so it always stays a
-## flat recolor (false here) even while selected/hovered.
-func view_edge_uses_halo(eid: int, selected: bool, hovered: bool) -> bool:
-	var e := _doc.edges.get_edge(eid)
-	var has_real_outline := _edge_has_real_outline(e)
-	return (selected or hovered) and has_real_outline
-
-
-## Test seam: `eid`'s own real on-screen stroke width, unaffected by selected/hovered -- the
-## baseline `view_resolved_edge_style`'s halo width is (proportionally) padded on top of.
-func view_edge_real_width(eid: int) -> float:
-	var e := _doc.edges.get_edge(eid)
-	return maxf(1.0, e.width * _base_cell_px * _zoom)
-
-
-## Test seam: the gradient that would actually paint `eid`'s pixels right now (the halo ring
-## itself never carries one -- see `_draw_one_edge`). null means a flat color paints instead.
-func view_edge_effective_gradient(eid: int, selected: bool, hovered: bool) -> EdgeGradient:
-	var e := _doc.edges.get_edge(eid)
-	if e.gradient == null:
-		return null
-	var has_real_outline := _edge_has_real_outline(e)
-	if (selected or hovered) and has_real_outline:
-		return e.gradient
-	return e.gradient if (not selected and not hovered) else null

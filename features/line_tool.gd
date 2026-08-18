@@ -1,12 +1,14 @@
 class_name LineTool
 extends Tool
-## Pen tool: click-chain creation of a standalone open polyline (edges only, no face — see
-## TopologyOps.add_open_polyline). Each click appends a point (reusing/sharing an existing vertex
-## at that cell); clicking again on the last-placed point, pressing Enter, or switching away
-## commits the chain as one undo step. Esc abandons it instead. Right-click pops the last point.
-## Every new line always starts solid black, thin (own fixed default, independent of the shared
-## paint color) -- per-segment styling is done afterward via middle-click (single segment) /
-## shift+click (whole line), see LineToolController.
+## Add-Line tool: click-chains points into a closed, 2-unit-wide RIBBON-SHAPE FACE (fill, not a
+## stroke -- see TopologyOps.add_line_shape/ribbon_loop_points), straight from point to point, no
+## auto-curves or extension past what was clicked. Each click appends a point (reusing/sharing an
+## existing vertex at that cell's offset positions); clicking again on the last-placed point,
+## pressing Enter, or switching away commits the chain as one undo step. Esc abandons it instead.
+## Right-click pops the last point. Every new line always starts flat black (own fixed default,
+## independent of the shared paint color) -- same "no styling until you set one" convention shapes
+## already follow; a border can be added afterward via the Layers panel's "Add Border" action, same
+## as any other shape.
 
 var _cells: Array[Vector2i] = []
 var _cursor := Vector2i.ZERO
@@ -56,15 +58,18 @@ func on_secondary(_cell: Vector2i) -> void:
 func _finish() -> void:
 	if _cells.size() >= 2:
 		ctx.begin_change()
-		var ids := TopologyOps.add_open_polyline(ctx.doc, _cells, ctx.active_layer, Color.BLACK, 0.1)
+		var pts: Array[Vector2] = []
+		for c in _cells:
+			pts.append(Vector2(c))
+		var fid := TopologyOps.add_line_shape(ctx.doc, pts, ctx.active_layer, Color.BLACK)
 		ctx.end_change()
-		# Keep the freshly-drawn chain inside the Layers panel's edit-focus scope, if one is active --
+		# Keep the freshly-drawn shape inside the Layers panel's edit-focus scope, if one is active --
 		# same reasoning as AddShapeTool: a stale focus snapshot has no way to know about ids that
-		# didn't exist before this line was drawn.
-		if ctx.canvas != null:
-			for v in ids:
+		# didn't exist before this shape was drawn.
+		if ctx.canvas != null and fid != -1:
+			for v in ctx.doc.faces.get_face(fid).loop:
 				ctx.canvas.add_edit_focus_vertex(int(v))
-		DebugLog.line("[line] open polyline (%d pts)" % _cells.size())
+		DebugLog.line("[line] ribbon shape (%d pts)" % _cells.size())
 	_cells.clear()
 	_refresh_preview()
 
@@ -74,5 +79,9 @@ func _refresh_preview() -> void:
 		return
 	if _cells.is_empty():
 		ctx.canvas.clear_line_preview()
-	else:
-		ctx.canvas.set_line_preview(_cells, _cursor)
+		return
+	var pts: Array[Vector2] = []
+	for c in _cells:
+		pts.append(Vector2(c))
+	pts.append(Vector2(_cursor))
+	ctx.canvas.set_line_preview(TopologyOps.ribbon_loop_points(pts))

@@ -24,6 +24,7 @@ var gradient: FaceGradient = null
 var pattern_recipe: int = -1
 var hidden: bool = false  # Layers panel shape-row eye toggle -- editor-only (canvas draw + picking), still exports/bakes
 var name: String = ""  # Layers panel shape-row custom name; "" falls back to the auto "Shape N" label
+var border_of: int = -1  # -1: not a border. Otherwise the id of the parent face this is a live-linked 1-unit-outward Border for -- see .claude/docs/BORDER_SHAPES.md. Border geometry is derived (TopologyOps.resync_borders), never hand-edited.
 
 
 ## Which of the three mutually-exclusive paint styles this face currently resolves to (see the
@@ -60,6 +61,8 @@ func to_json() -> Dictionary:
 		d["hidden"] = true
 	if not name.is_empty():
 		d["name"] = name
+	if border_of != -1:
+		d["border_of"] = border_of
 	return d
 
 
@@ -74,4 +77,5 @@ static func from_json(d: Dictionary) -> FaceData:
 	f.pattern_recipe = int(d.get("pattern_recipe", -1))
 	f.hidden = bool(d.get("hidden", false))
 	f.name = String(d.get("name", ""))
+	f.border_of = int(d.get("border_of", -1))
 	return f

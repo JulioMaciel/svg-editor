@@ -7,9 +7,10 @@ extends RefCounted
 ## by edge(s) belonging to a per-shape-hidden shape (see `_visible_edge_ids` -- 2026-08-16/17, mirrors
 ## what `StrokeBoundarySampler`/`SvgExporter` actually draw; a vertex with no owning edge at all
 ## always counts regardless, since it has nothing to check), plus extra samples
-## along each curved edge (to catch a bow past the straight vertex hull), padded by half the widest
-## stroke width among that same visible edge set (so a stroke doesn't get clipped right at its own
-## edge) plus a flat slack margin, rounded outward to whole cells.
+## along each curved edge (to catch a bow past the straight vertex hull), padded by a flat slack
+## margin (edges have no stroke width of their own anymore, see CLAUDE.md / .claude/docs/
+## BORDER_SHAPES.md -- a Border's own outward-offset vertices already extend the bounds on their
+## own, no extra padding needed for it), rounded outward to whole cells.
 ##
 ## Shared by SvgExporter, AtlasExportCoordinator (+ its two duplicate call sites,
 ## tools/export_game_assets.gd) and StatusBar, so "what region does this doc export as" has exactly
@@ -69,29 +70,26 @@ static func compute(doc: AssetDocument) -> Rect2i:
 	return Rect2i(pos, Vector2i(maxi(1, far.x - pos.x), maxi(1, far.y - pos.y)))
 
 
-## Every edge id reachable from a currently-effectively-visible, non-hidden shape
+## Every edge id reachable from a currently-effectively-visible, non-hidden face
 ## (`LayerStore.is_visible`, cascades through sub-layers via `parent_id`; plus a per-shape
-## `FaceData.hidden`/seed `EdgeData.hidden` skip, mirroring StrokeBoundarySampler.build's own walk
-## exactly, via TopologyOps.layer_shapes, not a raw per-edge `.layer` read) -- so this answers the
-## identical question "does this edge actually get drawn into the baked atlas / exported SVG" that
-## the bake/SvgExporter code paths already answer, keeping the export REGION consistent with what
-## export actually draws (2026-08-17: per-shape hidden now also excluded from bake/export, not just
-## the canvas -- see CLAUDE.md "Per-shape hide").
+## `FaceData.hidden` skip, mirroring StrokeBoundarySampler.build's own walk exactly) -- so this
+## answers the identical question "does this edge actually get drawn into the baked atlas / exported
+## SVG" that the bake/SvgExporter code paths already answer, keeping the export REGION consistent
+## with what export actually draws (2026-08-17: per-shape hidden now also excluded from bake/export,
+## not just the canvas -- see CLAUDE.md "Per-shape hide"). Walks `doc.faces.ids_in_layer` directly
+## rather than `TopologyOps.layer_shapes` -- that function deliberately excludes a Border face (it
+## isn't its own top-level Layers-panel row), but a Border is still real, visible export geometry
+## and must still extend the bounds like any other face (see CLAUDE.md / .claude/docs/BORDER_SHAPES.md).
 static func _visible_edge_ids(doc: AssetDocument) -> Dictionary[int, bool]:
 	var out: Dictionary[int, bool] = {}
 	for layer_id in doc.layers.order():
 		if not doc.layers.is_visible(layer_id):
 			continue
-		for shape in TopologyOps.layer_shapes(doc, layer_id):
-			if shape["kind"] == SelectionModel.Kind.FACE:
-				var f := doc.faces.get_face(int(shape["seed_id"]))
-				if f == null or f.hidden:
-					continue
-			else:
-				var seed_edge := doc.edges.get_edge(int(shape["seed_id"]))
-				if seed_edge == null or seed_edge.hidden:
-					continue
-			for eid in (shape["edge_ids"] as Array[int]):
+		for fid in doc.faces.ids_in_layer(layer_id):
+			var f := doc.faces.get_face(fid)
+			if f == null or f.hidden:
+				continue
+			for eid in TopologyOps.boundary_edge_ids(doc, fid):
 				out[eid] = true
 	return out
 
@@ -110,8 +108,5 @@ static func translate(polygons: Array[PackedVector2Array], offset: Vector2) -> A
 	return out
 
 
-static func _padding_cells(doc: AssetDocument, visible_edge_ids: Dictionary[int, bool]) -> float:
-	var max_width := 0.0
-	for eid in visible_edge_ids:
-		max_width = maxf(max_width, doc.edges.get_edge(eid).width)
-	return max_width * 0.5 + SLACK_CELLS
+static func _padding_cells(_doc: AssetDocument, _visible_edges: Dictionary[int, bool]) -> float:
+	return SLACK_CELLS

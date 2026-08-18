@@ -6,7 +6,7 @@ extends "res://tests/framework/test_case.gd"
 func test_copy_paste_selection_same_doc_mints_fresh_ids() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLACK, 2)
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
 	var orig_loop := doc.faces.get_face(fid).loop
 	var sel := SelectionModel.new()
 	sel.add(SelectionModel.Kind.FACE, fid)
@@ -29,18 +29,16 @@ func test_copy_paste_selection_same_doc_mints_fresh_ids() -> void:
 		assert_eq(doc.vertices.get_pos(nv), doc.vertices.get_pos(ov) + Vector2(ClipboardOps.PASTE_OFFSET))
 
 
-func test_paste_selection_preserves_edge_curve_and_style_fields() -> void:
+func test_paste_selection_preserves_edge_curve_fields() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var v1 := doc.vertices.add(Vector2i(0, 0))
 	var v2 := doc.vertices.add(Vector2i(4, 0))
-	var eid := TopologyOps.connect_vertices(doc, v1, v2, layer, Color.RED, 3)
+	var eid := TopologyOps.connect_vertices(doc, v1, v2, layer)
 	var e := doc.edges.get_edge(eid)
 	e.curve = EdgeData.CurveKind.QUAD
 	e.cp1 = Vector2(0.5, -1.0)
 	e.extra_cp1 = [Vector2(2.0, 3.0)]
-	e.dash_length = 4.0
-	e.dash_gap = 2.0
 	var sel := SelectionModel.new()
 	sel.add(SelectionModel.Kind.EDGE, eid)
 
@@ -51,16 +49,12 @@ func test_paste_selection_preserves_edge_curve_and_style_fields() -> void:
 	assert_eq(ne.curve, EdgeData.CurveKind.QUAD)
 	assert_eq(ne.cp1, Vector2(0.5, -1.0))
 	assert_eq(ne.extra_cp1, [Vector2(2.0, 3.0)])
-	assert_eq(ne.dash_length, 4.0)
-	assert_eq(ne.dash_gap, 2.0)
-	assert_eq(ne.width, 3)
-	assert_eq(ne.stroke, Color.RED)
 
 
 func test_paste_selection_preserves_face_gradient() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLACK, 2)
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
 	var g := FaceGradient.make_default(FaceGradient.Kind.LINEAR, [], Rect2(Vector2.ZERO, Vector2(2, 2)))
 	doc.faces.set_gradient(fid, g)
 	var sel := SelectionModel.new()
@@ -80,35 +74,12 @@ func test_paste_selection_preserves_face_gradient() -> void:
 	assert_eq(new_gradient.p1, g.p1 + Vector2(ClipboardOps.PASTE_OFFSET))
 
 
-## Unlike FaceGradient.p0/p1 (absolute, needs the paste offset added), EdgeGradient stores no axis
-## at all -- the pasted copy just needs its own independent stops object, no offset math.
-func test_paste_selection_preserves_edge_gradient() -> void:
-	var doc := AssetDocument.new()
-	var layer := doc.layers.order()[0]
-	var v1 := doc.vertices.add(Vector2i(0, 0))
-	var v2 := doc.vertices.add(Vector2i(4, 0))
-	var eid := TopologyOps.connect_vertices(doc, v1, v2, layer, Color.RED, 1)
-	var eg := EdgeGradient.new()
-	eg.stops = [FaceGradient.Stop.new(0.0, Color.RED), FaceGradient.Stop.new(1.0, Color.BLUE)]
-	doc.edges.set_gradient(eid, eg)
-	var sel := SelectionModel.new()
-	sel.add(SelectionModel.Kind.EDGE, eid)
-
-	var blob := ClipboardOps.copy_selection(doc, sel)
-	var new_ids := ClipboardOps.paste_selection(doc, blob, layer)
-	var new_gradient := doc.edges.get_edge(new_ids["edges"][0]).gradient
-
-	assert_not_null(new_gradient)
-	new_gradient.stops[0].color = Color.GREEN
-	assert_ne(doc.edges.get_edge(eid).gradient.stops[0].color, Color.GREEN)  # independent clone
-
-
 func test_copy_selection_skips_stale_ids() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var v1 := doc.vertices.add(Vector2i(0, 0))
 	var v2 := doc.vertices.add(Vector2i(4, 0))
-	var eid := TopologyOps.connect_vertices(doc, v1, v2, layer, Color.RED, 1)
+	var eid := TopologyOps.connect_vertices(doc, v1, v2, layer)
 	var sel := SelectionModel.new()
 	sel.add(SelectionModel.Kind.EDGE, eid)
 	sel.add(SelectionModel.Kind.FACE, 999)  # doesn't exist -- simulates a stale post-delete selection
@@ -122,7 +93,7 @@ func test_copy_selection_skips_stale_ids() -> void:
 func test_copy_paste_selection_cross_document() -> void:
 	var doc_a := AssetDocument.new()
 	var layer_a := doc_a.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc_a, Vector2i(8, 8), 4, layer_a, Color.GREEN, Color.BLACK, 2)
+	var fid := TopologyOps.add_default_shape(doc_a, Vector2i(8, 8), 4, layer_a, Color.GREEN)
 	var orig_loop := doc_a.faces.get_face(fid).loop
 	var sel := SelectionModel.new()
 	sel.add(SelectionModel.Kind.FACE, fid)
@@ -153,7 +124,7 @@ func test_copy_paste_layer_round_trip() -> void:
 	doc.layers.set_opacity(layer, 0.5)
 	doc.layers.set_visible(layer, false)
 	doc.layers.set_color_tag(layer, Color.RED)
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.BLUE, Color.BLACK, 2)
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.BLUE)
 	var orig_loop := doc.faces.get_face(fid).loop
 
 	var blob := ClipboardOps.copy_layer(doc, layer)
@@ -181,7 +152,7 @@ func test_copy_paste_layer_round_trip() -> void:
 func test_copy_component_duplicates_whole_shape() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED, Color.BLACK, 2)
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
 	var orig_loop := doc.faces.get_face(fid).loop
 	var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
 

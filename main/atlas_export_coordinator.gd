@@ -3,9 +3,8 @@ extends Node
 ## Owns the Atlas Export batch pipeline (SRP, same downward-calls/upward-signals shape as
 ## TextureWorkspace/OutlineStylesController): given every asset in the in-memory AssetStore,
 ## materializes each into a fresh AssetDocument — never touching the shell's own live document —
-## bakes each one's combined face-fill + stroke/line geometry (StrokeBoundarySampler, which also
-## carries real per-pixel gradient fills — both previously flattened/invisible, see 2026-08-16's
-## DEVLOG entry) into an SDF + color control-texture pair (PolygonSdf — see
+## bakes each one's face-fill geometry (StrokeBoundarySampler, which also carries real per-pixel
+## gradient fills) into an SDF + color control-texture pair (PolygonSdf — see
 ## .claude/docs/PREVIEW_CRISP_EDGES.md),
 ## packs the results ONCE with AtlasPacker (pure geometry — both textures in a pair are always the
 ## same size, so one packing pass places both), composes/writes TWO parallel atlas page sets via
@@ -164,9 +163,9 @@ func run_export(store: AssetStore) -> bool:
 		var bake_h: int = dims["bake_h"]
 		var cell_size: float = dims["cell_size"]
 		# Texel density the bake actually reconstructs at -- NOT AssetDocument.px_per_cell (the
-		# unrelated SVG-export pixel scale). Only used internally by StrokeBoundarySampler to keep
-		# StrokeRibbon's own cap-facet-count clamp sane at this resolution; every point it returns is
-		# back in plain grid-cell space regardless.
+		# unrelated SVG-export pixel scale). StrokeBoundarySampler.build no longer uses this (it only
+		# ever mattered for the now-removed stroke-ribbon geometry) but still accepts it for signature
+		# compatibility.
 		var texels_per_cell := 1.0 / maxf(cell_size, 0.0001)
 		var built := StrokeBoundarySampler.build(doc, -Vector2(bounds.position), texels_per_cell)
 		var polygons: Array[PackedVector2Array] = built["polygons"]

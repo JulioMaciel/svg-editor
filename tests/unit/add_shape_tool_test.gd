@@ -52,19 +52,6 @@ func test_press_adds_shape_and_emits() -> void:
 	assert_true(emitted[0])
 
 
-## A freshly dropped shape has no outline -- outlines are set explicitly afterward via the Layers
-## panel's "Set Outline" action (TopologyOps.apply_outline_style), never at creation time.
-func test_press_creates_shape_with_no_outline() -> void:
-	var s := _setup()
-	var add: AddShapeTool = s["add"]
-	var doc: AssetDocument = s["doc"]
-	add.on_pressed(Vector2i(8, 8), false)
-	for eid in doc.edges.ids():
-		var e := doc.edges.get_edge(eid)
-		assert_eq(e.stroke, Color.TRANSPARENT)
-		assert_eq(e.width, 0.0)
-
-
 func test_set_shape_type_changes_dropped_geometry() -> void:
 	var s := _setup()
 	var add: AddShapeTool = s["add"]
@@ -249,7 +236,7 @@ func test_press_keeps_new_shape_in_scope_when_another_shape_focused() -> void:
 	var doc: AssetDocument = s["doc"]
 	var canvas: CanvasView = s["canvas"]
 	var layer := doc.layers.order()[0]
-	var other_fid := TopologyOps.add_default_shape(doc, Vector2i(20, 20), 4, layer, Color.RED, Color.BLACK, 2)
+	var other_fid := TopologyOps.add_default_shape(doc, Vector2i(20, 20), 4, layer, Color.RED)
 	var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, other_fid)
 	var other_verts: Array[int] = []
 	for v in comp["vertices"]:

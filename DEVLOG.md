@@ -5,6 +5,58 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-18 — Lines and Outlines fully removed; replaced by Add-Line ribbon shapes + Border shapes
+
+By explicit user request: the whole edge-stroke-rendering subsystem is gone, not just the Outline
+Styles template library. Removed outright: the old pen-tool standalone open-polyline edges,
+`RawStrokeEditSession`/`LineToolController`'s middle-click/shift-click raw-stroke popup, the named
+`OutlineStyle`/`OutlineStyleLibrary`/`OutlineStyleLibraryIO` template library + `OutlineStylesController`/
+`OutlinePanel`/`SetOutlinePopup` UI, `SketchStroke`/`DashSplitter`/`StrokeRibbon`/`EdgeJointGeometry`/
+`EdgeGradientMath`/`EdgeGradient`, and every `EdgeData` stroke-styling field (`stroke`, `width`,
+`roughness`, `bowing`, `sketch_passes`, `dash_length`, `dash_gap`, `cap`, `join`, `line_count`,
+`line_gap`, `outline_hidden`, `gradient`). An edge is pure topology now (`a`, `b`, `layer`, curve
+fields, `hidden`, `name`) — every visible border going forward is a face's fill, an Add-Line
+ribbon-shape face, or a Border face.
+
+**Add-Line** (`LineTool`, unchanged toolbar slot/key) now commits a closed **ribbon-shaped FACE**
+instead of a stroked polyline: `TopologyOps.add_line_shape`/`ribbon_loop_points` offset each clicked
+point ±1 grid unit perpendicular to the local path direction (miter-averaged at interior points),
+rounded to the nearest 0.1 grid cell, stitched into one `2N`-vertex polygon. Fixed black fill, no
+curves, no extension past the clicked points.
+
+**Border shapes** (new — `.claude/docs/BORDER_SHAPES.md`) replace Outline styles: a second face
+offset 1 grid unit outward from a shape's own boundary (`TopologyOps.add_border`, reusing
+`_inset_loop` with a negative distance), painted immediately behind its parent
+(`FaceStore.send_backward`), live-linked so a parent vertex move re-derives the border's own
+positions on every live-change tick (`TopologyOps.resync_borders`, hooked into
+`ToolContext.end_change()`/`emit_live_change()` — no single vertex-mutation choke point exists in
+this codebase, so this is a full re-derive pass, not an incremental hook). One border per shape max;
+added/removed via the Layers panel's per-shape "Add Border"/"Remove Border", rendered as an
+always-visible, further-indented, non-draggable child row directly under its parent's own row.
+Cascades: deleting/moving/duplicating a shape carries its Border along (`delete_shape`,
+`move_shape_to_layer`, `duplicate_layer` — the last also repoints the copy's `border_of` at the new
+parent, not the original).
+
+Every Layers-panel shape row is a face now — `shape_component`/`delete_shape`/`set_shape_hidden`/
+`set_shape_name`/`move_shape_to_layer`/`reorder_shape`/`mapped_new_seed` all dropped their `kind`
+param; `layer_shapes` entries are `{"seed_id", "edge_ids"}`. `create_group`/`ungroup` (Groups are
+sub-layers, unchanged) dropped their EDGE-kind-member validation branch — `member_ids` is a flat
+`Array[int]` of face ids. `ColorEditPopup` lost `edit_outline`/`edit_segment` entirely, now handling
+only the layer color-tag editor. Deleted `.claude/docs/LINE_GROUPS.md` and
+`.claude/docs/OUTLINE_STYLES.md`; `GRADIENTS.md` lost its `EdgeGradient` section (`FaceGradient` fill
+gradients untouched). `AssetDocument.FORMAT_VERSION` bumped to 41 — old files' now-dead stroke keys
+are simply never read again, per this project's standing "test assets only, no migration needed"
+convention.
+
+Rewrote every affected test file (`edge_data_test.gd`, `edge_store_test.gd`, `line_tool_test.gd`,
+`topology_ops_test.gd`, `layers_panel_test.gd`, `canvas_view_test.gd`, `edit_tool_test.gd`,
+`svg_exporter_test.gd`, `stroke_boundary_sampler_test.gd`, `export_bounds_test.gd`,
+`recolor_session_test.gd`, `paint_apply_test.gd`, `color_edit_popup_test.gd`, and others) plus added
+fresh coverage for `add_line_shape`/`ribbon_loop_points`/`add_border`/`resync_borders`/
+`is_border_face`. Full suite green (1167 tests), headless parse clean, EXE rebuilt.
+
+---
+
 ## 2026-08-17 (2) — Per-shape hidden faces/edges now excluded from export/atlas bake (real bug fix)
 
 Bug report: a shape hidden via the Layers panel's per-shape eye toggle, inside an otherwise-visible

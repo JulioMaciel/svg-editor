@@ -10,7 +10,7 @@ func test_save_open_round_trip() -> void:
 	var v1 := doc.vertices.add(Vector2i(0, 0))
 	var v2 := doc.vertices.add(Vector2i(3, 0))
 	var v3 := doc.vertices.add(Vector2i(3, 3))
-	TopologyOps.connect_vertices(doc, v1, v2, 0, Color.RED, 2)
+	TopologyOps.connect_vertices(doc, v1, v2, 0)
 	doc.faces.add(PackedInt32Array([v1, v2, v3]), 0, Color.GREEN)
 	store.serialize("thing", doc)
 	store.serialize("props/chair", AssetDocument.new())

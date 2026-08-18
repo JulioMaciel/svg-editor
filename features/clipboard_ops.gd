@@ -6,9 +6,13 @@ extends RefCounted
 ## the source AssetDocument, so a blob captured from one document is equally valid pasted back into
 ## the SAME one (duplicate-in-place, offset so it doesn't sit exactly under the original) or into a
 ## completely different one after an asset switch (only one AssetDocument is ever live at a time —
-## see CLAUDE.md "Single-file asset store"). `style`/`pattern_recipe` are game-wide library ids
-## (OutlineStyleLibrary/TextureLibrary), so they resolve identically in any destination doc with zero
-## remapping — only vertex/edge/face ids (document-local) need remapping.
+## see CLAUDE.md "Single-file asset store"). `pattern_recipe` is a game-wide TextureLibrary id, so it
+## resolves identically in any destination doc with zero remapping — only vertex/edge/face ids
+## (document-local) need remapping. A face's `border_of` is doc-local too (another face in the same
+## document) -- when its parent is copied in the SAME operation, `border_of` is remapped to a local
+## face index (like vertex ids) and re-resolved to the new parent's id on paste; when the parent
+## ISN'T part of the copy, the pasted copy comes out unlinked (border_of == -1) rather than pointing
+## at a face in a different/no-longer-relevant document.
 
 const PASTE_OFFSET := Vector2i(1, 1)  # applied to selection-kind pastes only, not layer-kind
 
@@ -23,8 +27,8 @@ static func copy_selection(doc: AssetDocument, selection: SelectionModel) -> Dic
 
 ## Same blob shape as copy_selection, but built directly from a TopologyOps.connected_component-
 ## shaped Dictionary (the whole shape unit -- every vertex/edge/face making it up -- not just
-## whatever happens to be directly selected). Backs duplicating a single Layers-panel shape/line row
-## (or a canvas Ctrl+D) regardless of the current SelectionModel state.
+## whatever happens to be directly selected). Backs duplicating a single Layers-panel shape row (or
+## a canvas Ctrl+D) regardless of the current SelectionModel state.
 static func copy_component(doc: AssetDocument, component: Dictionary) -> Dictionary:
 	var vertex_ids: Array = component.get("vertices", [])
 	if vertex_ids.is_empty():
@@ -52,6 +56,9 @@ static func _build_blob(doc: AssetDocument, vertex_ids: Array, edge_ids: Array, 
 		d["a"] = local_id[e.a]
 		d["b"] = local_id[e.b]
 		edges.append(d)
+	var local_face_id: Dictionary[int, int] = {}
+	for i in face_ids.size():
+		local_face_id[int(face_ids[i])] = i
 	var faces: Array = []
 	for f_id in face_ids:
 		var f := doc.faces.get_face(int(f_id))
@@ -62,6 +69,10 @@ static func _build_blob(doc: AssetDocument, vertex_ids: Array, edge_ids: Array, 
 		for v in f.loop:
 			loop_local.append(local_id[int(v)])
 		d["loop"] = loop_local
+		if f.border_of != -1 and local_face_id.has(f.border_of):
+			d["border_of"] = local_face_id[f.border_of]
+		else:
+			d.erase("border_of")
 		faces.append(d)
 	return {"kind": "selection", "vertices": verts, "edges": edges, "faces": faces}
 
@@ -93,6 +104,9 @@ static func copy_layer(doc: AssetDocument, layer_id: int) -> Dictionary:
 		d["a"] = local_id[e.a]
 		d["b"] = local_id[e.b]
 		edges.append(d)
+	var local_face_id: Dictionary[int, int] = {}
+	for i in face_ids.size():
+		local_face_id[face_ids[i]] = i
 	var faces: Array = []
 	for fid in face_ids:
 		var f := doc.faces.get_face(fid)
@@ -101,6 +115,10 @@ static func copy_layer(doc: AssetDocument, layer_id: int) -> Dictionary:
 		for v in f.loop:
 			loop_local.append(local_id[int(v)])
 		d["loop"] = loop_local
+		if f.border_of != -1 and local_face_id.has(f.border_of):
+			d["border_of"] = local_face_id[f.border_of]
+		else:
+			d.erase("border_of")
 		faces.append(d)
 	return {
 		"kind": "layer", "name": l.name, "visible": l.visible, "opacity": l.opacity,
@@ -126,20 +144,17 @@ static func paste_selection(dest_doc: AssetDocument, blob: Dictionary, target_la
 	var new_edges: Array[int] = []
 	for item: Dictionary in blob.get("edges", []):
 		var e := EdgeData.from_json(item)
-		var neid := dest_doc.edges.add(vmap[e.a], vmap[e.b], target_layer, e.stroke, e.width,
-			e.roughness, e.bowing, e.sketch_passes, e.dash_length, e.dash_gap, e.cap, e.join,
-			e.line_count, e.line_gap)
+		var neid := dest_doc.edges.add(vmap[e.a], vmap[e.b], target_layer)
 		var ne := dest_doc.edges.get_edge(neid)
 		ne.curve = e.curve
 		ne.cp1 = e.cp1
 		ne.cp2 = e.cp2
 		ne.extra_cp1 = e.extra_cp1.duplicate()
 		ne.extra_cp2 = e.extra_cp2.duplicate()
-		if e.gradient != null:
-			ne.gradient = e.gradient  # already a fresh object from EdgeData.from_json above -- no offset needed, EdgeGradient stores no axis
 		new_edges.append(neid)
 	var new_faces: Array[int] = []
-	for item: Dictionary in blob.get("faces", []):
+	var face_items: Array = blob.get("faces", [])
+	for item: Dictionary in face_items:
 		var f := FaceData.from_json(item)
 		var new_loop := PackedInt32Array()
 		for v in f.loop:
@@ -156,6 +171,15 @@ static func paste_selection(dest_doc: AssetDocument, blob: Dictionary, target_la
 		elif f.pattern_recipe != -1:
 			dest_doc.faces.set_pattern(nfid, f.pattern_recipe, f.fill)
 		new_faces.append(nfid)
+	# `border_of` in the blob is a LOCAL face index (see _build_blob), not a doc id yet -- re-resolve
+	# it against `new_faces` (same order as `face_items`) now that every pasted face has a real id.
+	for i in face_items.size():
+		var item: Dictionary = face_items[i]
+		if not item.has("border_of"):
+			continue
+		var local_parent := int(item["border_of"])
+		if local_parent >= 0 and local_parent < new_faces.size():
+			dest_doc.faces.get_face(new_faces[i]).border_of = new_faces[local_parent]
 	return {"vertices": new_vertices, "edges": new_edges, "faces": new_faces}
 
 

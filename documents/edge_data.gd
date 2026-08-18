@@ -1,7 +1,7 @@
 class_name EdgeData
 extends RefCounted
-## One edge (continuous segment) between two vertex ids, with stroke styling and a layer
-## assignment. Plain data + JSON (de)serialization. Colors serialize as 8-char rgba hex.
+## One edge (connectivity only) between two vertex ids, with an optional bezier curve and a layer
+## assignment. Plain data + JSON (de)serialization.
 ##
 ## An edge is straight by default, or bowed with a quadratic/cubic bezier. Control points are
 ## stored as fractional grid-cell *offsets* (not absolute positions) so they automatically follow
@@ -18,52 +18,30 @@ extends RefCounted
 ## which is mathematically identical to averaging what each handle would draw alone (a bezier is
 ## linear in its control point). `handle_points()` still exposes every individual handle
 ## (primary + extras) for picking/dragging/drawing -- only the blended point feeds the curve.
+##
+## An edge has no visible stroke of its own -- every edge is always part of some face's loop (an
+## ordinary shape, a ribbon-shape line, or a border), and the face's own fill is what's visible.
+## CanvasView still draws a selection/hover highlight over an edge's geometry so it stays
+## locatable while editing, but that highlight is a fixed theme color, not a per-edge field.
 
 enum CurveKind { STRAIGHT, QUAD, CUBIC }
 
 var a: int
 var b: int
 var layer: int
-var stroke: Color
-var width: float  # grid-cell units (1.0 = one full cell wide) -- scaled to px at each render site (CanvasView by _base_cell_px*zoom, SvgExporter by px_per_cell)
-var roughness: float = 0.0  # hand-drawn jitter amount (0 = solid)
-var bowing: float = 0.0  # hand-drawn bend amount
-var sketch_passes: int = 1  # hand-drawn stroke-pass count
-var dash_length: float = 0.0  # dash length (px), 0 = solid
-var dash_gap: float = 0.0  # dash gap (px)
-var cap: int = StrokeRibbon.Cap.ROUND  # stroke cap
-var join: int = StrokeRibbon.Join.ROUND  # stroke join
-var line_count: int = 1  # parallel-line count
-var line_gap: float = 0.0  # parallel-line gap (px)
 var curve: int = CurveKind.STRAIGHT
 var cp1: Vector2 = Vector2.ZERO
 var cp2: Vector2 = Vector2.ZERO
 var extra_cp1: Array[Vector2] = []  # optional extra "force" handles blended with cp1, see class doc
 var extra_cp2: Array[Vector2] = []  # ditto for cp2 (CUBIC only)
 var hidden: bool = false  # Layers panel shape-row eye toggle -- editor-only (canvas draw + picking), still exports/bakes
-var outline_hidden: bool = false  # Layers panel shape-row outline toggle -- editor-only canvas DRAW hide of just this edge's stroke (picking untouched, fill/shape stays visible), still exports/bakes
-var name: String = ""  # Layers panel shape-row custom name (standalone-line shapes only); "" falls back to "Shape N"
-var gradient: EdgeGradient = null  # linear stroke gradient, no stored axis -- see CLAUDE.md's edge-gradient standing decision
+var name: String = ""  # Layers panel shape-row custom name; "" falls back to the auto "Shape N" label
 
 
-func _init(p_a: int = 0, p_b: int = 0, p_layer: int = 0, p_stroke: Color = Color.WHITE, p_width: float = 0.1,
-		p_roughness: float = 0.0, p_bowing: float = 0.0, p_sketch_passes: int = 1,
-		p_dash_length: float = 0.0, p_dash_gap: float = 0.0, p_cap: int = StrokeRibbon.Cap.ROUND,
-		p_join: int = StrokeRibbon.Join.ROUND, p_line_count: int = 1, p_line_gap: float = 0.0) -> void:
+func _init(p_a: int = 0, p_b: int = 0, p_layer: int = 0) -> void:
 	a = p_a
 	b = p_b
 	layer = p_layer
-	stroke = p_stroke
-	width = p_width
-	roughness = p_roughness
-	bowing = p_bowing
-	sketch_passes = p_sketch_passes
-	dash_length = p_dash_length
-	dash_gap = p_dash_gap
-	cap = p_cap
-	join = p_join
-	line_count = p_line_count
-	line_gap = p_line_gap
 
 
 func has_vertex(v: int) -> bool:
@@ -74,18 +52,6 @@ func is_curved() -> bool:
 	return curve != CurveKind.STRAIGHT
 
 
-func is_sketchy() -> bool:
-	return roughness > 0.0 or bowing > 0.0
-
-
-func is_dashed() -> bool:
-	return dash_length > 0.0 and dash_gap > 0.0
-
-
-func is_multi_line() -> bool:
-	return line_count > 1
-
-
 ## Cycles STRAIGHT -> QUAD -> CUBIC -> STRAIGHT. Leaves cp1/cp2 untouched — a fresh edge's are
 ## zero, so cycling through a never-bent edge stays visually straight until a handle is dragged.
 func cycle_kind() -> void:
@@ -93,24 +59,7 @@ func cycle_kind() -> void:
 
 
 func to_json() -> Dictionary:
-	var d := {"a": a, "b": b, "layer": layer, "stroke": stroke.to_html(true), "width": width}
-	if roughness != 0.0:
-		d["roughness"] = roughness
-	if bowing != 0.0:
-		d["bowing"] = bowing
-	if sketch_passes != 1:
-		d["sketch_passes"] = sketch_passes
-	if dash_length != 0.0 or dash_gap != 0.0:
-		d["dash_length"] = dash_length
-		d["dash_gap"] = dash_gap
-	if cap != StrokeRibbon.Cap.ROUND:
-		d["cap"] = cap
-	if join != StrokeRibbon.Join.ROUND:
-		d["join"] = join
-	if line_count != 1:
-		d["line_count"] = line_count
-	if line_gap != 0.0:
-		d["line_gap"] = line_gap
+	var d := {"a": a, "b": b, "layer": layer}
 	if curve != CurveKind.STRAIGHT:
 		d["curve"] = curve
 		d["cp1"] = [cp1.x, cp1.y]
@@ -121,31 +70,13 @@ func to_json() -> Dictionary:
 			d["extra_cp2"] = extra_cp2.map(func(v: Vector2) -> Array: return [v.x, v.y])
 	if hidden:
 		d["hidden"] = true
-	if outline_hidden:
-		d["outline_hidden"] = true
 	if not name.is_empty():
 		d["name"] = name
-	if gradient != null:
-		d["gradient"] = gradient.to_json()
 	return d
 
 
 static func from_json(d: Dictionary) -> EdgeData:
-	var e := EdgeData.new(
-		int(d.get("a", 0)),
-		int(d.get("b", 0)),
-		int(d.get("layer", 0)),
-		Color.html(String(d.get("stroke", "ffffffff"))),
-		float(d.get("width", 0.1)),
-		float(d.get("roughness", 0.0)),
-		float(d.get("bowing", 0.0)),
-		int(d.get("sketch_passes", 1)),
-		float(d.get("dash_length", 0.0)),
-		float(d.get("dash_gap", 0.0)),
-		int(d.get("cap", StrokeRibbon.Cap.ROUND)),
-		int(d.get("join", StrokeRibbon.Join.ROUND)),
-		int(d.get("line_count", 1)),
-		float(d.get("line_gap", 0.0)))
+	var e := EdgeData.new(int(d.get("a", 0)), int(d.get("b", 0)), int(d.get("layer", 0)))
 	e.curve = int(d.get("curve", CurveKind.STRAIGHT))
 	var cp1_arr: Array = d.get("cp1", [0.0, 0.0])
 	var cp2_arr: Array = d.get("cp2", [0.0, 0.0])
@@ -156,10 +87,7 @@ static func from_json(d: Dictionary) -> EdgeData:
 	for pair: Array in d.get("extra_cp2", []) as Array:
 		e.extra_cp2.append(Vector2(float(pair[0]), float(pair[1])))
 	e.hidden = bool(d.get("hidden", false))
-	e.outline_hidden = bool(d.get("outline_hidden", false))
 	e.name = String(d.get("name", ""))
-	if d.has("gradient"):
-		e.gradient = EdgeGradient.from_json(d["gradient"])
 	return e
 
 
@@ -430,46 +358,6 @@ func subdivide(pa: Vector2, pb: Vector2, t: float) -> Dictionary:
 		"curve_a": {"curve": CurveKind.STRAIGHT, "cp1": Vector2.ZERO, "cp2": Vector2.ZERO},
 		"curve_b": {"curve": CurveKind.STRAIGHT, "cp1": Vector2.ZERO, "cp2": Vector2.ZERO},
 	}
-
-
-## World-space axis endpoints [p0, p1] for this edge's own linear stroke gradient (see `gradient` /
-## CLAUDE.md's edge-gradient standing decision): a short segment perpendicular to the curve's own
-## direction at its midpoint (t=0.5), centered there, length == `width`. Always recomputed from
-## current geometry, never stored -- reshaping/moving/bending the edge auto-refits it. Rotates with
-## the edge's own angle (a vertical edge gets a horizontal axis, and vice versa). Degenerate
-## (zero-length tangent, e.g. coincident endpoints) falls back to a horizontal axis.
-func gradient_axis(pa: Vector2, pb: Vector2) -> PackedVector2Array:
-	var mid := _midpoint(pa, pb)
-	var tangent := _tangent_at_mid(pa, pb)
-	var normal := Vector2(-tangent.y, tangent.x)
-	normal = normal.normalized() if normal.length_squared() > 0.0000001 else Vector2(1.0, 0.0)
-	var half := width * 0.5
-	return PackedVector2Array([mid - normal * half, mid + normal * half])
-
-
-func _midpoint(pa: Vector2, pb: Vector2) -> Vector2:
-	match curve:
-		CurveKind.QUAD:
-			return _quad(pa, abs_controls(pa, pb)[0], pb, 0.5)
-		CurveKind.CUBIC:
-			var c := abs_controls(pa, pb)
-			return _cubic(pa, c[0], c[1], pb, 0.5)
-		_:
-			return (pa + pb) * 0.5
-
-
-## Tangent direction at t=0.5, via a tight finite difference around the midpoint (reuses the same
-## _quad/_cubic point evaluators sample() already relies on -- no new bezier-derivative math needed).
-func _tangent_at_mid(pa: Vector2, pb: Vector2) -> Vector2:
-	match curve:
-		CurveKind.QUAD:
-			var c := abs_controls(pa, pb)[0]
-			return _quad(pa, c, pb, 0.51) - _quad(pa, c, pb, 0.49)
-		CurveKind.CUBIC:
-			var cc := abs_controls(pa, pb)
-			return _cubic(pa, cc[0], cc[1], pb, 0.51) - _cubic(pa, cc[0], cc[1], pb, 0.49)
-		_:
-			return pb - pa
 
 
 static func _quad(p0: Vector2, p1: Vector2, p2: Vector2, t: float) -> Vector2:
