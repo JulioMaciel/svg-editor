@@ -397,18 +397,33 @@ the shared game-facing atlas by Atlas Export (`AtlasExportCoordinator`, the one 
   - **Add-Line tool** (toolbar `Btn.LINE`, default key `E`) keeps its click-chain UX (click to add a
     point, click the last point again / Enter to confirm, right-click pops the last point, Esc
     cancels) but now commits a closed **ribbon-shaped FACE**, not a stroked polyline —
-    `TopologyOps.add_line_shape(doc, cells, layer, fill)`. Each clicked point gets two vertices
-    offset **1 grid unit perpendicular to the local path direction** (`ribbon_loop_points`/
-    `_line_point_normal`): an endpoint uses its one adjacent segment's normal, an interior point
-    miters the normalized average of both adjacent segments' normals. Offsets are rounded to the
-    nearest 0.1 grid cell (`TopologyOps.snap_decimal`) since a perpendicular to a non-axis-aligned
-    segment is generally irrational at unit length — vertices otherwise stay on the integer grid, no
-    curves, no extension past the clicked points. The two offset rows stitch into one simple
-    `2N`-vertex polygon (side A forward, side B reversed) — same "not a general straight-skeleton"
-    caveat `_inset_loop` (below) already carries. Fill is a fixed `Color.BLACK` default (matches the
-    old pen tool's fixed-black stroke default) — a Border can be added afterward via the Layers
-    panel, same as any other shape. `CanvasView.set_line_preview` shows the same ribbon polygon
-    ghost live as points are added, via the same `ribbon_loop_points` pure-geometry helper.
+    `TopologyOps.add_line_shape(doc, cells, layer, fill, half_width)`. Each clicked point gets two
+    vertices offset **`half_width` grid units perpendicular to the local path direction**
+    (default `1.0`, the original fixed width — `ribbon_loop_points`/`_line_point_normal`): an
+    endpoint uses its one adjacent segment's normal, an interior point miters the normalized
+    average of both adjacent segments' normals. Offsets are rounded to the nearest 0.1 grid cell
+    (`TopologyOps.snap_decimal`) since a perpendicular to a non-axis-aligned segment is generally
+    irrational at unit length — vertices otherwise stay on the integer grid, no curves, no
+    extension past the clicked points. The two offset rows stitch into one simple `2N`-vertex
+    polygon (side A forward, side B reversed) — same "not a general straight-skeleton" caveat
+    `_inset_loop` (below) already carries. Fill is a fixed `Color.BLACK` default (matches the old
+    pen tool's fixed-black stroke default) — a Border can be added afterward via the Layers panel,
+    same as any other shape. **Wheel resizes `LineTool._half_width`** (`on_scroll`, clamped
+    `[1, MAX_HALF_WIDTH=32]`), same scroll-to-resize convention `AddShapeTool` uses for its shapes
+    — reset to the `1.0` default on `deactivate()`; `CanvasView.has_line_preview()` gates wheel
+    routing into it exactly like `has_shape_preview()`/`has_dup_scale_preview()` already do (see
+    `CanvasView._handle_button`). **Holding Shift places (and previews) points on the 0.1 decimal
+    grid** (`LineTool._point_for`/`_decimal_active`) instead of the whole cell, reading the live
+    fractional `ctx.canvas.cursor_world()` the same way `EditTool`'s own decimal-drag path does —
+    narrowed to just Shift, not `EditTool`'s Alt/Ctrl/Shift triad, since Add-Line has no unrelated
+    gesture already claiming those other two keys. `CanvasView.set_line_preview` shows the same
+    ribbon polygon ghost live as points are added, via the same `ribbon_loop_points` pure-geometry
+    helper (now also fed `_half_width` so the ghost always matches what a commit would produce) —
+    **and shows a live idle stub straddling the cursor even before the first point is placed**
+    (`LineTool._refresh_preview`'s cells-empty branch: the cursor point doubled, a degenerate
+    2-point ribbon that renders as a short highlighted segment — see
+    `CanvasView._draw_line_preview`), so the tool always previews something the instant it's
+    activated/hovered, same idiom `AddShapeTool`'s own ghost gives from pick-up.
   - **Border shapes** — a second FACE offset 1 grid unit outward from a shape's own boundary,
     painted immediately behind it, live-linked (parent vertex moves → border vertex follows
     automatically), one per shape max, listed as a nested indented child row directly under its

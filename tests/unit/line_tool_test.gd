@@ -173,3 +173,104 @@ func test_straight_segment_offsets_perpendicular_by_one_unit() -> void:
 	ys.sort()
 	assert_eq(ys[0], -1.0)
 	assert_eq(ys[ys.size() - 1], 1.0)
+
+
+## Before any point is placed, hovering still shows a live preview -- a short stub straddling the
+## cursor -- same idiom AddShapeTool's ghost gives before the first click.
+func test_hover_shows_idle_preview_before_first_point() -> void:
+	var s := _setup()
+	var line: LineTool = s["line"]
+	var canvas: CanvasView = s["canvas"]
+	assert_false(canvas.has_line_preview())
+	line.on_hover(Vector2i(3, 3))
+	assert_true(canvas.has_line_preview())
+
+
+## Finishing a chain clears the preview outright -- it does not fall back to the idle stub using a
+## stale cursor point (only a fresh on_hover brings the idle stub back).
+func test_finish_clears_preview_instead_of_showing_stale_idle_stub() -> void:
+	var s := _setup()
+	var line: LineTool = s["line"]
+	var canvas: CanvasView = s["canvas"]
+	line.on_pressed(Vector2i(0, 0), false)
+	line.on_pressed(Vector2i(1, 0), false)
+	line.confirm()
+	assert_false(canvas.has_line_preview())
+
+
+## Wheel widens/narrows the ribbon, same scroll-to-resize convention AddShapeTool uses; the change
+## is reflected in the next commit.
+func test_scroll_changes_width() -> void:
+	var s := _setup()
+	var line: LineTool = s["line"]
+	var doc: AssetDocument = s["doc"]
+	line.on_scroll(2)  # 1.0 default + 2 -> 3.0
+	line.on_pressed(Vector2i(0, 0), false)
+	line.on_pressed(Vector2i(4, 0), false)
+	line.confirm()
+	var ys: Array = []
+	for id in doc.vertices.ids():
+		ys.append(doc.vertices.get_pos(id).y)
+	ys.sort()
+	assert_eq(ys[0], -3.0)
+	assert_eq(ys[ys.size() - 1], 3.0)
+
+
+## Width resets to the 1.0 default on deactivate, mirroring AddShapeTool's own _half reset.
+func test_deactivate_resets_width() -> void:
+	var s := _setup()
+	var line: LineTool = s["line"]
+	var doc: AssetDocument = s["doc"]
+	line.on_scroll(5)
+	line.deactivate()  # commits nothing (no chain), just resets width
+	line.on_pressed(Vector2i(0, 0), false)
+	line.on_pressed(Vector2i(4, 0), false)
+	line.confirm()
+	var ys: Array = []
+	for id in doc.vertices.ids():
+		ys.append(doc.vertices.get_pos(id).y)
+	ys.sort()
+	assert_eq(ys[0], -1.0)
+
+
+func _screen_for(world: Vector2) -> Vector2:
+	return Vector2(60.0, 60.0) + world * CanvasView.BASE_CELL_PX
+
+
+## Holding Shift places points on the live fractional cursor position (0.1 grid), not the
+## pre-snapped whole cell -- forced via the test seam since headless tests can't press real keys.
+func test_shift_places_point_on_decimal_grid() -> void:
+	var s := _setup()
+	var line: LineTool = s["line"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	line.set_modifier_override_for_test(true)
+	canvas.set_cursor_for_test(_screen_for(Vector2(0.34, 0.0)))
+	line.on_pressed(Vector2i(0, 0), false)  # cell arg ignored while forced decimal -- cursor_world() drives it
+	canvas.set_cursor_for_test(_screen_for(Vector2(4.0, 0.0)))
+	line.on_pressed(Vector2i(4, 0), false)
+	line.confirm()
+	var xs: Array = []
+	for id in doc.vertices.ids():
+		xs.append(doc.vertices.get_pos(id).x)
+	xs.sort()
+	assert_true(is_equal_approx(xs[0], 0.3))  # snapped to the nearest 0.1 cell, not rounded to whole cell 0
+
+
+## Without Shift, the same fractional cursor position is ignored -- the point still lands on the
+## whole cell passed in.
+func test_no_shift_places_point_on_whole_cell_despite_fractional_cursor() -> void:
+	var s := _setup()
+	var line: LineTool = s["line"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	line.set_modifier_override_for_test(false)
+	canvas.set_cursor_for_test(_screen_for(Vector2(0.34, 0.0)))
+	line.on_pressed(Vector2i(0, 0), false)
+	line.on_pressed(Vector2i(4, 0), false)
+	line.confirm()
+	var xs: Array = []
+	for id in doc.vertices.ids():
+		xs.append(doc.vertices.get_pos(id).x)
+	xs.sort()
+	assert_eq(xs[0], 0.0)

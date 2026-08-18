@@ -5,6 +5,38 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-18 (2) — Add-Line: idle hover preview, scroll-adjustable width, Shift decimal grid
+
+`LineTool` gained three additions, all reusing existing machinery rather than new mechanisms:
+
+- **Idle hover preview before the first point**: `_refresh_preview()`'s cells-empty case now feeds
+  `ribbon_loop_points` the cursor point doubled (a degenerate 2-point ribbon) instead of clearing
+  the preview outright — renders as a short highlighted stub straddling the cursor, via the same
+  `CanvasView._draw_line_preview` draw path (its `size < 4` guard still holds, size is exactly 4).
+  Same idiom `AddShapeTool`'s ghost already gives from `activate()` onward. `_finish()`/`cancel()`
+  still explicitly `clear_line_preview()` rather than falling through to this branch, so the
+  existing "no preview right after commit/abandon" tests hold — the idle stub only reappears once a
+  real `on_hover` fires again.
+- **Wheel-adjustable width**: `TopologyOps.add_line_shape`/`ribbon_loop_points` gained a trailing
+  `half_width: float = 1.0` param (the old fixed offset, now just the default) scaling
+  `_line_point_normal`'s unit vector. `LineTool._half_width` (scroll-adjusted via `on_scroll`,
+  clamped `[1, MAX_HALF_WIDTH=32]`, reset on `deactivate()`) mirrors `AddShapeTool._half` exactly.
+  `CanvasView._handle_button`'s wheel-vs-zoom gate grew a third `has_line_preview()` disjunct
+  alongside `has_shape_preview()`/`has_dup_scale_preview()` so scrolling while Add-Line is active
+  resizes instead of zooming.
+- **Shift places on the 0.1 decimal grid**: `LineTool._point_for(cell)` reads
+  `ctx.canvas.cursor_world()` (live fractional position) and rounds to 0.1 instead of using the
+  pre-snapped whole `cell` param, whenever `_decimal_active()` (own small helper + test seam,
+  `set_modifier_override_for_test` — same shape as `EditTool`'s, but polling only `KEY_SHIFT`, not
+  the Alt/Ctrl/Shift triad, since Add-Line has nothing else contesting those two keys). Both
+  `on_pressed` and `on_hover` (and so the live preview) go through it, so the ghost always matches
+  what a click would actually place.
+
+No `AssetDocument.FORMAT_VERSION` bump — `half_width` is a call-time param, nothing new persisted
+(a committed line's vertices already store whatever fractional offset they land on).
+
+---
+
 ## 2026-08-18 — Lines and Outlines fully removed; replaced by Add-Line ribbon shapes + Border shapes
 
 By explicit user request: the whole edge-stroke-rendering subsystem is gone, not just the Outline

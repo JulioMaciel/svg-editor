@@ -433,6 +433,27 @@ func test_ribbon_loop_points_interior_point_miters_the_average_normal() -> void:
 	assert_eq(loop[1], Vector2(3.3, 0.7))  # side-A elbow point
 
 
+## half_width scales the perpendicular offset -- LineTool's scroll-adjusted width.
+func test_ribbon_loop_points_half_width_scales_offset() -> void:
+	var cells: Array[Vector2] = [Vector2(0, 0), Vector2(4, 0)]
+	var loop := TopologyOps.ribbon_loop_points(cells, 3.0)
+	assert_eq(loop, PackedVector2Array([Vector2(0, 3), Vector2(4, 3), Vector2(4, -3), Vector2(0, -3)]))
+
+
+func test_add_line_shape_half_width_scales_offset() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var cells: Array[Vector2] = [Vector2(0, 0), Vector2(4, 0)]
+	var fid := TopologyOps.add_line_shape(doc, cells, layer, Color.BLACK, 2.0)
+	var ys: Array = []
+	for id in doc.vertices.ids():
+		ys.append(doc.vertices.get_pos(id).y)
+	ys.sort()
+	assert_eq(ys[0], -2.0)
+	assert_eq(ys[ys.size() - 1], 2.0)
+	assert_ne(fid, -1)
+
+
 func test_boundary_edge_ids_returns_loop_edges() -> void:
 	var doc := AssetDocument.new()
 	doc.tile_period = 32

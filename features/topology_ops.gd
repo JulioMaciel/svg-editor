@@ -713,9 +713,11 @@ static func make_shape_from_vertices(doc: AssetDocument, vertex_ids: Array[int],
 ## The two offset rows are stitched into one simple `2N`-vertex polygon (side A forward, side B
 ## reversed) -- same "not a general straight-skeleton" caveat `_inset_loop` already carries; a sharp
 ## enough zig-zag can self-intersect. No curves, no extension past the clicked points. Returns the
-## new face id, or -1 if fewer than 2 points are given.
-static func add_line_shape(doc: AssetDocument, cells: Array[Vector2], layer: int, fill: Color) -> int:
-	var loop_pts := ribbon_loop_points(cells)
+## new face id, or -1 if fewer than 2 points are given. `half_width` is the perpendicular offset
+## distance (grid units, default 1.0 -- the original fixed width) -- see LineTool's scroll-adjusted
+## `_half_width`.
+static func add_line_shape(doc: AssetDocument, cells: Array[Vector2], layer: int, fill: Color, half_width: float = 1.0) -> int:
+	var loop_pts := ribbon_loop_points(cells, half_width)
 	if loop_pts.size() < 4:
 		return -1
 	var loop := PackedInt32Array()
@@ -730,15 +732,15 @@ static func add_line_shape(doc: AssetDocument, cells: Array[Vector2], layer: int
 ## snapped to the 0.1 grid) for path `cells`, with no doc mutation. Shared by the real commit above
 ## and `LineTool`'s live ghost preview, so the preview always matches exactly what gets committed
 ## (same idiom `AddShapeTool`'s sampled shape-preview points already uses). Empty if fewer than 2
-## points are given.
-static func ribbon_loop_points(cells: Array[Vector2]) -> PackedVector2Array:
+## points are given. `half_width` scales the perpendicular offset (default 1.0 unit each side).
+static func ribbon_loop_points(cells: Array[Vector2], half_width: float = 1.0) -> PackedVector2Array:
 	var n := cells.size()
 	if n < 2:
 		return PackedVector2Array()
 	var side_a := PackedVector2Array()
 	var side_b := PackedVector2Array()
 	for i in n:
-		var normal := _line_point_normal(cells, i)
+		var normal := _line_point_normal(cells, i) * half_width
 		side_a.append(snap_decimal(cells[i] + normal))
 		side_b.append(snap_decimal(cells[i] - normal))
 	var loop := PackedVector2Array()

@@ -13,7 +13,7 @@ signal pointer_dragged(cell: Vector2i)
 signal pointer_released(cell: Vector2i)
 signal pointer_hovered(cell: Vector2i)     # per-motion: fires on every move so proximity hover re-picks continuously
 signal secondary_pressed(cell: Vector2i)
-signal pointer_scrolled(delta: int)        # wheel while has_shape_preview()/has_dup_scale_preview() is true; delta = +1 up / -1 down
+signal pointer_scrolled(delta: int)        # wheel while has_shape_preview()/has_dup_scale_preview()/has_line_preview() is true; delta = +1 up / -1 down
 signal middle_clicked(at: Vector2)         # middle button pressed+released with no pan drag; at = global screen pos
 signal grid_scale_requested(up: bool)      # Ctrl+Wheel Up/Down; up = true (finer) / false (coarser)
 
@@ -987,14 +987,14 @@ func _handle_button(mb: InputEventMouseButton) -> void:
 		accept_event()
 		return
 	if mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
-		if has_shape_preview() or has_dup_scale_preview():
+		if has_shape_preview() or has_dup_scale_preview() or has_line_preview():
 			pointer_scrolled.emit(1)  # Alt+scroll fine-step is polled inside the tool itself
 		else:
 			zoom_at(mb.position, 1.1)
 		accept_event()
 		return
 	if mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
-		if has_shape_preview() or has_dup_scale_preview():
+		if has_shape_preview() or has_dup_scale_preview() or has_line_preview():
 			pointer_scrolled.emit(-1)  # Alt+scroll fine-step is polled inside the tool itself
 		else:
 			zoom_at(mb.position, 1.0 / 1.1)
