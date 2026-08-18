@@ -1419,7 +1419,7 @@ func _delete_selected() -> void:
 	for fid in _selection.of_kind(SelectionModel.Kind.FACE):
 		TopologyOps.delete_face(_doc, fid)
 	for eid in _selection.of_kind(SelectionModel.Kind.EDGE):
-		TopologyOps.delete_edge(_doc, eid)
+		TopologyOps.delete_edge_or_straighten(_doc, eid)
 	for vid in _selection.of_kind(SelectionModel.Kind.VERTEX):
 		TopologyOps.dissolve_vertex(_doc, vid)
 	_selection.clear()

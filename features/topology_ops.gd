@@ -166,6 +166,19 @@ static func delete_edge(doc: AssetDocument, id: int) -> void:
 	_prune_if_orphaned(doc, b)
 
 
+## Delete-selection policy for a single edge (Delete/Backspace on an EDGE-kind selection) --
+## distinct from `delete_edge` itself, which whole-shape deletion (`delete_shape`) still uses
+## unconditionally. A STRAIGHT edge can't be deleted this way (it's topology-only glue for its
+## owning face's boundary -- see CLAUDE.md "Lines and Outlines were fully removed"); a curved edge
+## instead reverts to STRAIGHT, since "delete the curve" is the intent. Straightening keeps the
+## edge and its endpoints intact -- no cascade, no orphan pruning.
+static func delete_edge_or_straighten(doc: AssetDocument, id: int) -> void:
+	var e := doc.edges.get_edge(id)
+	if e == null or e.curve == EdgeData.CurveKind.STRAIGHT:
+		return
+	e.curve = EdgeData.CurveKind.STRAIGHT
+
+
 static func _prune_if_orphaned(doc: AssetDocument, vid: int) -> void:
 	if doc.edges.using_vertex(vid).is_empty() and doc.faces.using_vertex(vid).is_empty():
 		doc.vertices.remove(vid)

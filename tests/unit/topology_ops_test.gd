@@ -231,6 +231,31 @@ func test_delete_edge_keeps_endpoint_still_in_face() -> void:
 	assert_true(doc.vertices.has(v2))
 
 
+func test_delete_edge_or_straighten_keeps_straight_edge() -> void:
+	var doc := AssetDocument.new()
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(1, 0))
+	var eid := TopologyOps.connect_vertices(doc, v1, v2, 0)
+	TopologyOps.delete_edge_or_straighten(doc, eid)
+	assert_true(doc.edges.has(eid))
+	assert_true(doc.vertices.has(v1))
+	assert_true(doc.vertices.has(v2))
+
+
+func test_delete_edge_or_straighten_reverts_curved_edge_to_straight() -> void:
+	var doc := AssetDocument.new()
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(1, 0))
+	var eid := TopologyOps.connect_vertices(doc, v1, v2, 0)
+	var e := doc.edges.get_edge(eid)
+	e.curve = EdgeData.CurveKind.QUAD
+	e.cp1 = Vector2(0.5, 0.5)
+	TopologyOps.delete_edge_or_straighten(doc, eid)
+	assert_true(doc.edges.has(eid))
+	assert_eq(doc.edges.get_edge(eid).curve, EdgeData.CurveKind.STRAIGHT)
+	assert_eq(doc.edges.get_edge(eid).cp1, Vector2(0.5, 0.5))  # offset kept, per Curve mode's own straighten
+
+
 func test_move_vertex_keeps_edges() -> void:
 	var doc := AssetDocument.new()
 	var v1 := doc.vertices.add(Vector2i(0, 0))
