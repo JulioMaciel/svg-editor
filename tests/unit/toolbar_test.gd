@@ -271,7 +271,7 @@ func test_mode_buttons_advertise_number_shortcuts() -> void:
 	assert_eq((tb._buttons[ToolBar.Btn.VERTEX] as Button).tooltip_text, "Vertex (1)")
 	assert_eq((tb._buttons[ToolBar.Btn.EDGE] as Button).tooltip_text, "Edge (2)")
 	assert_eq((tb._buttons[ToolBar.Btn.FACE] as Button).tooltip_text, "Face (3)")
-	assert_eq((tb._buttons[ToolBar.Btn.CURVE] as Button).tooltip_text, "Curve (5) · cycle kind (0) · Alt+click a neighbor edge to bend it onto the selected curve's angle")
+	assert_eq((tb._buttons[ToolBar.Btn.CURVE] as Button).tooltip_text, "Curve (5) · cycle kind (0) · Alt+click neighbor edge to match its curve angle")
 
 
 func test_center_view_press_emits_center_view_pressed() -> void:

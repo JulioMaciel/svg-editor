@@ -101,10 +101,10 @@ static func _ensure_built() -> void:
 		return
 	_defs[TYPE_UV] = NodeTypeDef.new(TYPE_UV, "UV", [], PortType.VEC2, [],
 		Callable(TextureNodeTypes, &"_glsl_uv"),
-		"The pixel's own tile-space position. Feed this into scale/pattern nodes.")
+		"Pixel's tile-space position — feed into scale/pattern nodes.")
 	_defs[TYPE_PAINT_COLOR] = NodeTypeDef.new(TYPE_PAINT_COLOR, "Paint Color", [], PortType.VEC4, [],
 		Callable(TextureNodeTypes, &"_glsl_paint_color"),
-		"The color the user painted this shape with (hand-painted texture fill only — white/no-op elsewhere).")
+		"Color the shape is painted with (hand-painted fill only; white elsewhere).")
 	_defs[TYPE_COLOR_CONSTANT] = NodeTypeDef.new(TYPE_COLOR_CONSTANT, "Color", [], PortType.VEC4,
 		[ParamDef.new(&"color", PortType.VEC4, Color.WHITE, 0.0, 1.0, 0.01, "The constant color")],
 		Callable(TextureNodeTypes, &"_glsl_color_constant"),
@@ -182,7 +182,7 @@ static func _ensure_built() -> void:
 	_defs[TYPE_OUTPUT] = NodeTypeDef.new(TYPE_OUTPUT, "Output",
 		[PortDef.new(&"color", PortType.VEC4)], PortType.VEC4, [],
 		Callable(TextureNodeTypes, &"_glsl_output"),
-		"The final color painted onto the texture. Every recipe needs exactly one of these.")
+		"Final color painted onto the texture — every recipe needs exactly one.")
 
 
 # --- GLSL generators (one per node type) -------------------------------------

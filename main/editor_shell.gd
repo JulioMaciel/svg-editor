@@ -343,10 +343,10 @@ func _build_ui() -> void:
 	_mirror_shape_popup = DirectionPickerPopup.new()
 	add_child(_mirror_shape_popup)
 	var mirror_shape_tips: Dictionary[int, String] = {
-		TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT: "Mirror Left to Right · mirrors the selection's left half onto its right half, replacing the right side's vertices",
-		TopologyOps.MirrorShapeDir.RIGHT_TO_LEFT: "Mirror Right to Left · mirrors the selection's right half onto its left half, replacing the left side's vertices",
-		TopologyOps.MirrorShapeDir.TOP_TO_BOTTOM: "Mirror Top to Bottom · mirrors the selection's top half onto its bottom half, replacing the bottom side's vertices",
-		TopologyOps.MirrorShapeDir.BOTTOM_TO_TOP: "Mirror Bottom to Top · mirrors the selection's bottom half onto its top half, replacing the top side's vertices",
+		TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT: "Mirror Left to Right · replaces right half with mirrored left half",
+		TopologyOps.MirrorShapeDir.RIGHT_TO_LEFT: "Mirror Right to Left · replaces left half with mirrored right half",
+		TopologyOps.MirrorShapeDir.TOP_TO_BOTTOM: "Mirror Top to Bottom · replaces bottom half with mirrored top half",
+		TopologyOps.MirrorShapeDir.BOTTOM_TO_TOP: "Mirror Bottom to Top · replaces top half with mirrored bottom half",
 	}
 	_mirror_shape_popup.setup(ToolButton.Glyph.MIRROR_SHAPE, mirror_shape_tips)
 	_mirror_shape_popup.dir_chosen.connect(_on_mirror_shape_requested)
@@ -354,8 +354,8 @@ func _build_ui() -> void:
 	_flip_shape_popup = DirectionPickerPopup.new()
 	add_child(_flip_shape_popup)
 	var flip_shape_tips: Dictionary[int, String] = {
-		TopologyOps.FlipDir.HORIZONTAL: "Flip Horizontal · mirrors the selection's vertex positions and curve bows left-right about its own bounding-box center, in place",
-		TopologyOps.FlipDir.VERTICAL: "Flip Vertical · mirrors the selection's vertex positions and curve bows top-bottom about its own bounding-box center, in place",
+		TopologyOps.FlipDir.HORIZONTAL: "Flip Horizontal · mirrors in place, left-right about center",
+		TopologyOps.FlipDir.VERTICAL: "Flip Vertical · mirrors in place, top-bottom about center",
 	}
 	_flip_shape_popup.setup(ToolButton.Glyph.FLIP, flip_shape_tips, [TopologyOps.FlipDir.HORIZONTAL, TopologyOps.FlipDir.VERTICAL])
 	_flip_shape_popup.dir_chosen.connect(_on_flip_shape_requested)
@@ -363,10 +363,10 @@ func _build_ui() -> void:
 	_mirror_curve_popup = DirectionPickerPopup.new()
 	add_child(_mirror_curve_popup)
 	var mirror_curve_tips: Dictionary[int, String] = {
-		TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT: "Copy Curve Left to Right · copies each selected left-side edge's curve onto its already-existing mirrored right-side edge, flipped",
-		TopologyOps.MirrorShapeDir.RIGHT_TO_LEFT: "Copy Curve Right to Left · copies each selected right-side edge's curve onto its already-existing mirrored left-side edge, flipped",
-		TopologyOps.MirrorShapeDir.TOP_TO_BOTTOM: "Copy Curve Top to Bottom · copies each selected top-side edge's curve onto its already-existing mirrored bottom-side edge, flipped",
-		TopologyOps.MirrorShapeDir.BOTTOM_TO_TOP: "Copy Curve Bottom to Top · copies each selected bottom-side edge's curve onto its already-existing mirrored top-side edge, flipped",
+		TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT: "Copy Curve Left to Right · copies left-edge curves onto their mirrored right counterparts",
+		TopologyOps.MirrorShapeDir.RIGHT_TO_LEFT: "Copy Curve Right to Left · copies right-edge curves onto their mirrored left counterparts",
+		TopologyOps.MirrorShapeDir.TOP_TO_BOTTOM: "Copy Curve Top to Bottom · copies top-edge curves onto their mirrored bottom counterparts",
+		TopologyOps.MirrorShapeDir.BOTTOM_TO_TOP: "Copy Curve Bottom to Top · copies bottom-edge curves onto their mirrored top counterparts",
 	}
 	_mirror_curve_popup.setup(ToolButton.Glyph.MIRROR_CURVE, mirror_curve_tips)
 	_mirror_curve_popup.dir_chosen.connect(_on_mirror_edge_curves_requested)

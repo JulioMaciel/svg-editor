@@ -86,16 +86,16 @@ func _ready() -> void:
 	add_shape_grid.add_child(add_shape_row1)
 	add_shape_grid.add_child(add_shape_row2)
 	vb.add_child(add_shape_grid)
-	_add(vb, Btn.LINE, ToolButton.Glyph.LINE, "Line", PackedStringArray(["L"]), "Line (L) · click to place points, click the last point/Enter to finish, right-click undoes a point, Esc cancels")
+	_add(vb, Btn.LINE, ToolButton.Glyph.LINE, "Line", PackedStringArray(["L"]), "Line (L) · click to place points · click last point/Enter to finish · right-click undoes last point · Esc cancels")
 	vb.add_child(HSeparator.new())
 	_add(vb, Btn.VERTEX, ToolButton.Glyph.VERTEX, "Vertex", PackedStringArray(["1"]), "Vertex (1)")
 	_add(vb, Btn.EDGE, ToolButton.Glyph.EDGE, "Edge", PackedStringArray(["2"]), "Edge (2)")
 	_add(vb, Btn.FACE, ToolButton.Glyph.FACE, "Face", PackedStringArray(["3"]), "Face (3)")
 	_add(vb, Btn.SHAPE, ToolButton.Glyph.SHAPE, "Shape", PackedStringArray(["4"]), "Shape (4)")
-	_add(vb, Btn.CURVE, ToolButton.Glyph.CURVE, "Curve", PackedStringArray(["5"]), "Curve (5) · cycle kind (0) · Alt+click a neighbor edge to bend it onto the selected curve's angle")
+	_add(vb, Btn.CURVE, ToolButton.Glyph.CURVE, "Curve", PackedStringArray(["5"]), "Curve (5) · cycle kind (0) · Alt+click neighbor edge to match its curve angle")
 	var make_shape := ToolButton.new()
 	make_shape.setup(ToolButton.Glyph.MAKE_SHAPE, "Make Shape", PackedStringArray(["Ctrl+Shift+F"]),
-		"Make Shape from Selection · needs 3+ vertices selected (Vertex mode) · copies them into a brand-new shape, connected in angle-around-centroid order")
+		"Make Shape · needs 3+ vertices (Vertex mode) · builds a new shape, ordered around their centroid")
 	make_shape.toggle_mode = false  # momentary action, not a persistent tool/overlay toggle
 	make_shape.disabled = true  # shell enables it once 3+ vertices are selected, see set_make_shape_enabled
 	make_shape.pressed.connect(func() -> void: make_shape_requested.emit())
@@ -103,7 +103,7 @@ func _ready() -> void:
 	_make_shape_btn = make_shape
 	var merge_vertices := ToolButton.new()
 	merge_vertices.setup(ToolButton.Glyph.MERGE_VERTICES, "Merge", PackedStringArray(),
-		"Merge Vertices · needs 2+ vertices selected (Vertex mode) · merges them into one at their averaged position, keeping the shape closed")
+		"Merge Vertices · needs 2+ vertices (Vertex mode) · merges into their averaged position, shape stays closed")
 	merge_vertices.toggle_mode = false  # momentary action, not a persistent tool/overlay toggle
 	merge_vertices.disabled = true  # shell enables it once 2+ vertices are selected, see set_merge_vertices_enabled
 	merge_vertices.pressed.connect(func() -> void: merge_vertices_requested.emit())
@@ -111,7 +111,7 @@ func _ready() -> void:
 	_merge_vertices_btn = merge_vertices
 	var mirror_shape_trigger := ToolButton.new()
 	mirror_shape_trigger.setup(ToolButton.Glyph.MIRROR_SHAPE_MENU, "Mirror Shape", PackedStringArray(),
-		"Mirror Shape · Shape or Face mode only, needs a shape selected · pick a direction to mirror one half of the selection onto the other, replacing that side's vertices")
+		"Mirror Shape · Shape/Face mode, needs a selection · pick a direction to mirror one half onto the other")
 	mirror_shape_trigger.toggle_mode = false  # momentary action, not a persistent tool/overlay toggle
 	mirror_shape_trigger.disabled = true  # shell enables it once Shape/Face mode + a selection, see set_mirror_shape_enabled
 	mirror_shape_trigger.pressed.connect(func() -> void: mirror_shape_menu_requested.emit(mirror_shape_trigger.get_global_rect()))
@@ -119,7 +119,7 @@ func _ready() -> void:
 	_mirror_shape_trigger_btn = mirror_shape_trigger
 	var flip_shape_trigger := ToolButton.new()
 	flip_shape_trigger.setup(ToolButton.Glyph.FLIP_MENU, "Flip Shape", PackedStringArray(),
-		"Flip Shape · Shape or Face mode only, needs a shape selected · pick an axis to flip the selection in place, mirroring its vertex positions and curve bows about its own bounding-box center")
+		"Flip Shape · Shape/Face mode, needs a selection · pick an axis to flip in place")
 	flip_shape_trigger.toggle_mode = false  # momentary action, not a persistent tool/overlay toggle
 	flip_shape_trigger.disabled = true  # shell enables it once Shape/Face mode + a selection, see set_flip_shape_enabled
 	flip_shape_trigger.pressed.connect(func() -> void: flip_shape_menu_requested.emit(flip_shape_trigger.get_global_rect()))
@@ -127,7 +127,7 @@ func _ready() -> void:
 	_flip_shape_trigger_btn = flip_shape_trigger
 	var mirror_curve_trigger := ToolButton.new()
 	mirror_curve_trigger.setup(ToolButton.Glyph.MIRROR_CURVE_MENU, "Copy Curve", PackedStringArray(),
-		"Copy Curve · Edge or Curve mode only, needs 2+ edges selected · pick a direction to copy each selected keep-side edge's curve onto its already-existing mirrored counterpart, flipped")
+		"Copy Curve · Edge/Curve mode, needs 2+ edges · pick a direction to copy the curve onto its mirrored counterpart")
 	mirror_curve_trigger.toggle_mode = false
 	mirror_curve_trigger.disabled = true  # shell enables it once Edge/Curve mode + 2+ edges selected, see set_mirror_curve_enabled
 	mirror_curve_trigger.pressed.connect(func() -> void: mirror_curve_menu_requested.emit(mirror_curve_trigger.get_global_rect()))
@@ -137,13 +137,13 @@ func _ready() -> void:
 	grid_scale_row.add_theme_constant_override(&"separation", 4)
 	var grid_scale_up := ToolButton.new()
 	grid_scale_up.setup(ToolButton.Glyph.GRID_SCALE_UP, "Grid+", PackedStringArray(),
-		"Scale canvas grid up · Ctrl+Wheel Up · doubles the grid resolution (halves cell size), geometry unchanged")
+		"Scale grid up (Ctrl+Wheel Up) · doubles resolution, geometry unchanged")
 	grid_scale_up.toggle_mode = false  # momentary action, not a persistent tool/overlay toggle
 	grid_scale_up.pressed.connect(func() -> void: grid_scale_requested.emit(true))
 	grid_scale_row.add_child(grid_scale_up)
 	var grid_scale_down := ToolButton.new()
 	grid_scale_down.setup(ToolButton.Glyph.GRID_SCALE_DOWN, "Grid-", PackedStringArray(),
-		"Scale canvas grid down · Ctrl+Wheel Down · halves the grid resolution (doubles cell size) · disabled when any geometry doesn't align to the coarser grid")
+		"Scale grid down (Ctrl+Wheel Down) · halves resolution · disabled if geometry doesn't align")
 	grid_scale_down.toggle_mode = false
 	grid_scale_down.pressed.connect(func() -> void: grid_scale_requested.emit(false))
 	grid_scale_row.add_child(grid_scale_down)
@@ -156,16 +156,16 @@ func _ready() -> void:
 	vb.add_child(HSeparator.new())
 	var center_view := ToolButton.new()
 	center_view.setup(ToolButton.Glyph.CENTER_VIEW, "Center", PackedStringArray(),
-		"Center the view on the artwork (keeps current zoom)")
+		"Center view on artwork · keeps current zoom")
 	center_view.toggle_mode = false  # momentary action, not a persistent tool/overlay toggle
 	center_view.pressed.connect(func() -> void: center_view_pressed.emit())
 	vb.add_child(center_view)
 	_center_view_btn = center_view
 
 	_add(vb, Btn.DUP_SCALE, ToolButton.Glyph.DUP_SCALE, "Dup Snap", PackedStringArray(),
-		"Duplicate & Scale · Snap · mouse-only, no default key · duplicates the selection's shape around its own center, rounding each new vertex independently to the grid · scroll to shrink, scroll back past 0 to grow bigger (Alt+scroll for decimal steps), right-click toggles Uniform/Inset scaling, Enter or click the grid to commit, Esc cancels")
+		"Duplicate & Scale (Snap) · mouse-only · duplicates around center, each vertex snapped to grid · scroll to resize (Alt: decimal steps) · right-click: Uniform/Inset · Enter/click to commit, Esc cancels")
 	_add(vb, Btn.DUP_SCALE_FREE, ToolButton.Glyph.DUP_SCALE_FREE, "Dup Free", PackedStringArray(),
-		"Duplicate & Scale · Free · mouse-only, no default key · same gesture as Snap, but rounds the whole shape as one unit around its center instead of each vertex independently -- keeps proportions/symmetry closer to the exact scaled shape · scroll to shrink, scroll back past 0 to grow bigger (Alt+scroll for decimal steps), right-click toggles Uniform/Inset scaling, Enter or click the grid to commit, Esc cancels")
+		"Duplicate & Scale (Free) · mouse-only · like Snap, but scales as one rigid unit (keeps proportions) · scroll to resize (Alt: decimal steps) · right-click: Uniform/Inset · Enter/click to commit, Esc cancels")
 
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
