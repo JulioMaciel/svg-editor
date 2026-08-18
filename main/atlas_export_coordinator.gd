@@ -171,7 +171,7 @@ func run_export(store: AssetStore) -> bool:
 		var polygons: Array[PackedVector2Array] = built["polygons"]
 		var colors: Array[Color] = built["colors"]
 		var paint: Array[Callable] = built["paint"]
-		var pattern := await _build_pattern_arrays(doc, built["pattern_recipe_ids"], colors, pattern_cache)
+		var pattern := await _build_pattern_arrays(doc, built["pattern_recipe_ids"], colors, paint, pattern_cache)
 		var color_dims := GamePreviewRenderer.color_bake_dims(dims)
 		var sdf_render_dims := GamePreviewRenderer.hi_res_sdf_dims(dims)
 		# Whether this asset actually needs the color pass's own supersampled resolution -- a flat
@@ -407,14 +407,21 @@ static func _load_cached_images(old_entry: AtlasManifest.Entry, old_sdf_pages: P
 
 
 ## Builds PolygonSdf.bake_color's `pattern_images`/`pattern_uv_scale` arrays for `doc`, same
-## order/indices as `colors` and `pattern_ids` (== StrokeBoundarySampler.build(doc)'s own
-## "pattern_recipe_ids", the resolved tint/link for any face — strokes never carry one, always -1).
-## `cache` (shared across the whole run_export batch) memoizes one bake per (recipe id, tint) pair —
-## the same recipe+tint combo reused across many faces/files only ever renders once. A face with no
-## link, or a link that no longer resolves (recipe deleted from another session), gets a null image
-## entry — PolygonSdf.bake_color falls back to the flat colors[] swatch for those, same graceful
-## degrade CanvasView's own live draw already has.
-func _build_pattern_arrays(doc: AssetDocument, pattern_ids: Array[int], colors: Array[Color], cache: Dictionary) -> Dictionary:
+## order/indices as `colors`/`paint` and `pattern_ids` (== StrokeBoundarySampler.build(doc)'s own
+## "pattern_recipe_ids" — independent of `paint` now, a face can have both, see CLAUDE.md
+## "Hand-painted texture fill"). `cache` (shared across the whole run_export batch) memoizes one
+## bake per (recipe id, tint) pair — the same recipe+tint combo reused across many faces/files only
+## ever renders once. A face with no link, or a link that no longer resolves (recipe deleted from
+## another session), gets a null image entry — PolygonSdf.bake_color falls back to the flat
+## colors[]/paint[] swatch for those, same graceful degrade CanvasView's own live draw already has.
+##
+## A face with a valid `paint[i]` (gradient-tinted) bakes its pattern NEUTRAL (white) instead of
+## `colors[i]` — PolygonSdf.bake_color's new composite branch applies the gradient as a per-pixel
+## multiply itself, so baking any other tint in here would double-apply it. A flat-tinted face
+## (no `paint[i]`) is unaffected, unchanged from before texture became an independent overlay: still
+## baked with its own actual tint color via the shader's `paint_color` uniform, same as always.
+func _build_pattern_arrays(doc: AssetDocument, pattern_ids: Array[int], colors: Array[Color],
+		paint: Array[Callable], cache: Dictionary) -> Dictionary:
 	var images: Array[Image] = []
 	var uv_scale: Array[float] = []
 	for i in pattern_ids.size():
@@ -424,7 +431,8 @@ func _build_pattern_arrays(doc: AssetDocument, pattern_ids: Array[int], colors: 
 			images.append(null)
 			uv_scale.append(0.0001)
 			continue
-		var tint := colors[i]
+		var gradient_tinted := i < paint.size() and paint[i].is_valid()
+		var tint := Color.WHITE if gradient_tinted else colors[i]
 		var cache_key := "%d:%s" % [rid, tint.to_html(true)]
 		if not cache.has(cache_key):
 			cache[cache_key] = await _pattern_baker.bake_now(recipe, tint)

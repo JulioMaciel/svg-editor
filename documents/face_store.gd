@@ -43,21 +43,20 @@ func remove(id: int) -> void:
 	_order.erase(id)
 
 
-## Sets a flat fill, replacing any gradient or hand-painted pattern — flat paint always fully
-## replaces either.
+## Sets a flat fill, replacing any gradient — tint stays exclusive (flat vs gradient), but a
+## linked texture (pattern_recipe) is untouched: texture is an independent overlay now, see
+## FaceData's own header comment.
 func set_fill(id: int, c: Color) -> void:
 	var f := get_face(id)
 	if f != null:
 		f.fill = c
 		f.gradient = null
-		f.pattern_recipe = -1
 
 
 func set_gradient(id: int, g: FaceGradient) -> void:
 	var f := get_face(id)
 	if f != null:
 		f.gradient = g
-		f.pattern_recipe = -1
 		if g != null and not g.stops.is_empty():
 			f.fill = g.stops[0].color
 
@@ -73,14 +72,12 @@ func has_gradient(id: int) -> bool:
 	return f != null and f.gradient != null
 
 
-## Links `id` to hand-painted-texture recipe `recipe_id`, tinted by `tint` — replaces any gradient
-## (mirrors set_gradient's own "link + resync fill" shape).
-func set_pattern(id: int, recipe_id: int, tint: Color) -> void:
+## Links `id` to hand-painted-texture recipe `recipe_id` — independent of tint now: leaves
+## `fill`/`gradient` untouched, since whichever tint is already set paints OVER the texture.
+func set_pattern(id: int, recipe_id: int) -> void:
 	var f := get_face(id)
 	if f != null:
 		f.pattern_recipe = recipe_id
-		f.fill = tint
-		f.gradient = null
 
 
 ## Unlinks id's hand-painted pattern, if any — leaves `fill` at its last resolved tint (same

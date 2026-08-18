@@ -110,13 +110,25 @@ func test_gradient_axis_and_polygon_stay_aligned_after_translation() -> void:
 	assert_eq(got, expected)
 
 
-## A face's `pattern_recipe` link survives when it has no gradient (gradient always wins outright
-## and clears the reported pattern_recipe_ids entry when both would otherwise apply, see
-## `_append_face`'s own priority rule).
 func test_pattern_recipe_reported_when_no_gradient() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
 	var fid := TopologyOps.add_default_shape(doc, Vector2i(5, 5), 5, layer, Color.RED)
-	doc.faces.set_pattern(fid, 3, Color.RED)
+	doc.faces.set_pattern(fid, 3)
 	var built := StrokeBoundarySampler.build(doc)
 	assert_eq(built["pattern_recipe_ids"][0], 3)
+
+
+## Texture is independent of gradient now (2026-08-18, see CLAUDE.md "Hand-painted texture fill") --
+## both `pattern_recipe_ids` AND `paint` are populated for the same face, which is exactly what
+## PolygonSdf.bake_color's new composite branch looks for.
+func test_pattern_recipe_reported_alongside_gradient() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(5, 5), 5, layer, Color.RED)
+	doc.faces.set_gradient(fid, FaceGradient.make_default(FaceGradient.Kind.LINEAR, [], Rect2(Vector2.ZERO, Vector2(2, 2))))
+	doc.faces.set_pattern(fid, 3)
+	var built := StrokeBoundarySampler.build(doc)
+	assert_eq(built["pattern_recipe_ids"][0], 3)
+	var paint: Array[Callable] = built["paint"]
+	assert_true(paint[0].is_valid())

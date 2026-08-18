@@ -7,7 +7,13 @@ extends RefCounted
 
 signal changed
 
-const FORMAT_VERSION := 41  # 41: Lines and Outlines fully removed. EdgeData lost `stroke`/`width`/
+const FORMAT_VERSION := 42  # 42: hand-painted texture became an independent overlay instead of a
+# third paint-kind alternative -- FaceData.pattern_recipe no longer mutually exclusive with
+# gradient/flat fill (FaceStore.set_fill/set_gradient/set_pattern each stopped clearing the other
+# two, see CLAUDE.md "Hand-painted texture fill"). Pure semantic change, no field shape changed --
+# an old file can never have both gradient and pattern_recipe set (the old code never allowed it),
+# so it loads identically under the relaxed model; no migration needed.
+# 41: Lines and Outlines fully removed. EdgeData lost `stroke`/`width`/
 # `roughness`/`bowing`/`sketch_passes`/`dash_length`/`dash_gap`/`cap`/`join`/`line_count`/
 # `line_gap`/`outline_hidden`/`gradient` outright -- an edge has no visible stroke of its own
 # anymore (SketchStroke/DashSplitter/StrokeRibbon/EdgeGradient/EdgeGradientMath/EdgeJointGeometry

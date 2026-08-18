@@ -44,16 +44,17 @@ static func apply_gradient(ctx: ToolContext, face_ids: Array[int]) -> void:
 	ctx.end_change()
 
 
-## Links every face to the armed hand-painted-texture recipe (ctx.pattern_recipe), tinted by the
-## current paint color. No-op (no undo step) if face_ids is empty or no recipe has been picked yet
-## in the Textures dock -- mirrors how there's simply nothing to paint with. Returns true if it
-## actually applied anything.
+## Links every face to the armed hand-painted-texture recipe (ctx.pattern_recipe) -- independent of
+## tint now (see FaceStore.set_pattern), so an existing flat/gradient tint is left untouched and
+## paints over the newly-linked texture. No-op (no undo step) if face_ids is empty or no recipe has
+## been picked yet in the Textures column -- mirrors how there's simply nothing to paint with.
+## Returns true if it actually applied anything.
 static func apply_texture(ctx: ToolContext, face_ids: Array[int]) -> bool:
 	if face_ids.is_empty() or ctx.pattern_recipe == -1:
 		return false
 	ctx.begin_change()
 	for fid in face_ids:
-		ctx.doc.faces.set_pattern(fid, ctx.pattern_recipe, ctx.color)
+		ctx.doc.faces.set_pattern(fid, ctx.pattern_recipe)
 	ctx.end_change()
 	return true
 

@@ -24,14 +24,18 @@ recipe's graph references the new `paint_color` node. Two resolution mechanisms 
 
 ## Standing decision
 
-**An explicit `pattern_recipe` link always wins over the implicit marker-color match, and gradient
-always wins over both.** `CanvasView._draw_face_fill`'s priority: `gradient != null` → gradient;
-else `pattern_recipe != -1` → the linked recipe's pattern tinted by `fill` (falls back to flat `fill`
-if the recipe is missing or its bake isn't ready yet, same "flat while baking" convention the
-marker-match branch already had); else `TextureLibrary.recipe_for_color(fill)` marker-match
-(unchanged); else flat `fill`. An explicit user choice must never be silently reinterpreted through
-an unrelated color coincidence — this is why the id-link is checked *before* the marker-color lookup,
-not folded into it.
+**2026-08-18 redesign: texture stopped being a third paint-kind alternative and became an
+independent overlay, painted OVER by whichever tint (flat or gradient) the face already has — see
+CLAUDE.md "Hand-painted texture fill" for the full architecture change.** Reverses this doc's
+original "gradient always wins over both, pattern_recipe is mutually exclusive with gradient/flat"
+framing below, which described the pre-2026-08-18 model. Current priority in
+`CanvasView._draw_face_fill`: `pattern_recipe != -1` and the recipe resolves → the linked recipe's
+pattern, tinted OVER by whichever tint the face has (gradient → a genuine per-pixel spatial
+composite, `TexturedGradientBaker`; flat → the recipe's own shader-uniform bake, unchanged from
+before); else `gradient != null` → plain gradient fill (unchanged); else the implicit
+`TextureLibrary.recipe_for_color(fill)` marker-match (unchanged); else flat `fill`. Every pattern
+branch falls back to the face's own tint alone while its bake is still in flight, or if a linked
+recipe id no longer resolves. See "Gradient tint over a linked texture" below for the new composite.
 
 **New `paint_color` node type** (`TextureNodeTypes.TYPE_PAINT_COLOR`) — zero inputs, VEC4 output,
 GLSL `vec4 %s = paint_color;`. `ShaderCodegen` declares `uniform vec4 paint_color = vec4(1.0);`
@@ -53,27 +57,62 @@ existing marker-match branch's own live lookup one branch below it.
 
 **Reuses `TextureLibrary`/`TexturePanel`/`TextureGraphEditor`/`TextureWorkspace` wholesale — no
 second library.** A recipe intended for hand-painted use just doesn't need its `marker_color` field
-to mean anything; nothing stops a recipe from being used both ways. A `TexturePanel` row click means
-different things depending on which Paint-column accordion section is open
-(`ctx.active_paint_kind`, `FaceData.PaintKind` — renamed from `PaintTool.PaintMode`/`ctx.paint_mode`
-2026-08-12): Flat picks the recipe's `marker_color` to paint with (unchanged); Texture links the
-recipe as `ctx.pattern_recipe`, leaving the separately-chosen tint (the Paint column's color picker,
-`ctx.color`) untouched (`TextureWorkspace._on_recipe_selected`, gated by a `set_context(ctx)` wiring
-call from `editor_shell.gd`). Deleting a recipe (`TextureWorkspace.recipe_deleted`) unlinks it from
-the *currently open* document's faces only (mirrors `OutlineStylesController`'s own edge-unlink-
-on-delete scope) — a document that isn't open right now just degrades gracefully to flat fill next
-time it's opened/exported, same as any other dangling/missing link.
+to mean anything; nothing stops a recipe from being used both ways (the Draw-dock `TexturePanel`'s
+marker-color-pick shortcut for Flat painting was dropped 2026-08-18 outright, though — see below).
+A Draw-dock `TexturePanel` row click always arms the recipe as `ctx.pattern_recipe`
+(`TextureWorkspace._on_recipe_selected`) now — the old "means different things depending on which
+Paint-column accordion section is open" branching is gone along with the accordion itself. Deleting
+a recipe (`TextureWorkspace.recipe_deleted`) unlinks it from the *currently open* document's faces
+only (mirrors `OutlineStylesController`'s own edge-unlink-on-delete scope) — a document that isn't
+open right now just degrades gracefully to its own tint alone next time it's opened/exported, same
+as any other dangling/missing link.
 
-**`FaceData.PaintKind.PATTERN`** (`documents/face_data.gd`) — third paint kind alongside
-FLAT/GRADIENT (`paint_kind()`, resolved from `gradient`/`pattern_recipe`). Applying it is a one-shot
-"Set to Texture" action (`PaintApply.apply_texture`, `features/paint_apply.gd`) over the current
-selection — `FaceStore.set_pattern(id, ctx.pattern_recipe, ctx.color)` per face, one undo step
-covering the whole selection, no-op if no recipe has been picked yet. No more click-to-paint tool
-(`PaintTool.PaintMode.PATTERN`/`Id.PATTERN` are gone — see CLAUDE.md's "Paint column" standing
-decision). `FaceStore.set_fill`/`set_gradient` each clear `pattern_recipe`; `set_pattern` clears
-`gradient` — three-way mutual exclusion, `fill` always populated. Paint column button `Btn.PATTERN`
-(default key `Alt+G`, glyph: an outlined swatch scattered with speckles) is now a momentary "Set to
-Texture" trigger, not a tool-switch button.
+**`FaceData.pattern_recipe`, independent of tint (2026-08-18)** — `FaceData.PaintKind` dropped its
+`PATTERN` member; `paint_kind()` was renamed `tint_kind()` (`FLAT`/`GRADIENT` only) and a new
+`has_texture() -> bool` reports the link separately. Applying "Paint as Texture" (`ui/
+texture_apply_bar.gd`, top of the Textures column — moved out of the old Paint column accordion
+entirely) is a one-shot action (`PaintApply.apply_texture`, `features/paint_apply.gd`) over the
+current selection — `FaceStore.set_pattern(id, ctx.pattern_recipe)` per face (no more `tint` param:
+linking a texture never touches `fill`/`gradient` anymore), one undo step covering the whole
+selection, no-op if no recipe has been armed yet. `FaceStore.set_fill`/`set_gradient` no longer
+clear `pattern_recipe`, and `set_pattern` no longer touches `fill`/`gradient` — texture and tint are
+two fully independent axes now (tint itself stays exclusive: flat XOR gradient, unchanged). The old
+Paint-column `Btn.PATTERN`/`Alt+G` "Set to Texture" trigger moved to `TextureApplyBar`'s own button
+(same shortcut id, same keycap) — see CLAUDE.md's "Paint column" standing decision.
+
+## Gradient tint over a linked texture (2026-08-18)
+
+The one genuinely new rendering path this redesign needed: a gradient-tinted face with a linked
+texture must show the gradient sweeping across the pattern (a true per-pixel spatial composite),
+not a single flattened color — flat-tint-over-texture already worked before (a constant shader
+uniform) and is untouched.
+
+**Editor preview**: `features/textured_gradient_baker.gd` (`TexturedGradientBaker`, owned by
+`CanvasView`) bakes the recipe NEUTRAL (white, via the shared `TextureBaker.bake_now`) once, then
+rasterizes a 128×128 composite `Image` over the face's own world-space bounding box, multiplying
+each texel's wrapped pattern sample by the gradient's color at that same world point (`fg.axis_t`
++ `fg.to_gradient().sample(t)`, the same idiom `StrokeBoundarySampler`'s atlas-export "paint"
+callable already uses) — straight (non-premultiplied) alpha, since it feeds an ordinary
+`draw_colored_polygon` call. Cached by content hash (recipe id + gradient JSON + bbox), same
+lazily-queued polling-cache shape `TextureBaker`/`GradientBaker` use. `CanvasView._draw_face_fill`
+draws the composite with plain bbox-relative 0..1 UVs (`_bbox_uvs`) instead of the tiled pattern UVs
+`_face_uvs` uses, since tiling is already baked into the composite image.
+
+**Atlas Export baking**: additive branch in `features/polygon_sdf.gd`'s `bake_color` — when a
+pixel's face has BOTH a valid `paint[idx]` gradient sampler AND a `pattern_images[idx]` (now
+possible: `StrokeBoundarySampler.build` reports `pattern_recipe_ids` unconditionally instead of
+forcing `-1` whenever a gradient is set), the pattern is sampled (existing wrapped-UV math) then
+multiplied component-wise by the gradient's color at that point. The three pre-existing branches
+(pure gradient / pure flat+texture / pure flat) are untouched. `AtlasExportCoordinator
+._build_pattern_arrays` bakes a gradient-tinted face's pattern image with `Color.WHITE` (neutral)
+specifically so this multiply reproduces the tint exactly — a flat-tinted face keeps baking with its
+own actual tint color via the shader uniform, unchanged.
+
+**Accepted tradeoff**: the composite always externally multiplies, regardless of whether the
+recipe's own graph actually wires a `Paint Color` node — a recipe that ignores tint under flat
+painting would still get gradient-multiplied here. Confirmed acceptable by the user when this was
+designed (the alternative — per-pixel varying shader uniforms — isn't supported by the bake
+pipeline).
 
 ## Export baking — the part that doesn't reuse anything
 
@@ -93,8 +132,9 @@ nearest-sampled at `p / pattern_uv_scale[idx]` (wrapped into 0..1) instead of us
 the same kind of hard, unblended per-texel pick `bake_color` already does for *which face* wins, one
 layer deeper. `pattern_uv_scale = recipe.tiling / doc.px_per_cell`, matching `CanvasView._face_uvs`'s
 own UV formula exactly, so the shipped atlas tiles at the same density the editor preview shows.
-Gradients and *marker-matched* texture-recipe fills still degrade to a flat swatch under this
-pipeline — that pre-existing, separate gap is untouched by this feature.
+A gradient-tinted face with a linked texture composites for real (see "Gradient tint over a linked
+texture" above, 2026-08-18) — *marker-matched* texture-recipe fills (the implicit, unlinked path)
+still degrade to a flat swatch under this pipeline, an unrelated pre-existing gap.
 
 `FaceBoundarySampler.pattern_recipe_ids(doc)` — new, same order/index as `polygons()`/
 `fill_colors()`, feeds `AtlasExportCoordinator` which face needs a real bake.
@@ -141,20 +181,26 @@ blocking quit.)
 ## File map
 
 Data (`documents/`): `TextureNodeTypes` (+`TYPE_PAINT_COLOR`), `ShaderCodegen` (+uniform decl in all
-three entry points), `FaceData` (+`pattern_recipe: int = -1`), `FaceStore` (+`set_pattern`/
-`clear_pattern`/`has_pattern`, mutual-exclusion lines in `set_fill`/`set_gradient`), `PolygonSdf`
-(`bake_color` +`pattern_images`/`pattern_uv_scale`), `AssetDocument` (FORMAT_VERSION 24).
+three entry points), `FaceData` (+`pattern_recipe: int = -1`; `PaintKind` dropped `PATTERN`,
+`paint_kind()`→`tint_kind()`, +`has_texture()`), `FaceStore` (+`set_pattern`/`clear_pattern`/
+`has_pattern` — no longer mutual-exclusion lines, texture independent of tint since 2026-08-18),
+`PolygonSdf` (`bake_color` +`pattern_images`/`pattern_uv_scale`/`paint`, +the gradient×pattern
+composite branch), `AssetDocument` (FORMAT_VERSION 42).
 
 Feature (`features/`): `TextureBaker` (+tint param, widened cache key, `bake_now`),
-`FaceBoundarySampler` (+`pattern_recipe_ids`), `ToolContext` (+`pattern_recipe`), `PaintTool`
-(+`PaintMode.PATTERN`, `_paint_pattern`), `ToolController` (+`Id.PATTERN`), `ShortcutActions`
-(+`TOOL_PATTERN`).
+`TexturedGradientBaker` (new, 2026-08-18 — the gradient-over-texture editor-preview composite baker),
+`FaceBoundarySampler` (+`pattern_recipe_ids`), `StrokeBoundarySampler` (`pattern_recipe_ids` now
+independent of `paint`/gradient), `ToolContext` (+`pattern_recipe`; `active_paint_kind` removed
+2026-08-18 — nothing consumes it anymore), `PaintApply` (`apply_texture` no longer takes/sets a tint).
 
-Coordinator (`main/`): `TextureWorkspace` (+`set_context`, +`recipe_deleted` signal, mode-aware
-`_on_recipe_selected`), `AtlasExportCoordinator` (own `_pattern_baker`, `_build_pattern_arrays`),
-`editor_shell.gd` (Btn/Id wiring, `_on_pattern_recipe_deleted`, awaited close-flush).
+Coordinator (`main/`): `TextureWorkspace` (`_on_recipe_selected` simplified 2026-08-18 to always arm
+`ctx.pattern_recipe`, no more accordion-section branch; `paint_color_selected` signal removed),
+`AtlasExportCoordinator` (own `_pattern_baker`, `_build_pattern_arrays` — now bakes a gradient-tinted
+face's pattern neutral), `editor_shell.gd` (Textures-column `TextureApplyBar` wiring,
+`_on_pattern_recipe_deleted`, awaited close-flush).
 
 Core (`core/`): `Autosaver.flush()` awaits its flush action.
 
-UI (`ui/`): `CanvasView._draw_face_fill` (new branch), `ToolBar`/`ToolButton` (`Btn.PATTERN` /
-`Glyph.PATTERN`).
+UI (`ui/`): `CanvasView._draw_face_fill` (pattern-first branching, gradient×texture composite path),
+`ui/paint_panel.gd` (Flat/Gradient only, Texture moved out), `ui/texture_apply_bar.gd` (new,
+2026-08-18 — "Paint as Texture" trigger + armed/linked recipe read-outs, top of the Textures column).

@@ -164,9 +164,13 @@ static func nearest_polygon_index(p: Vector2, polygons: Array[PackedVector2Array
 ## or a null entry, falls back to the flat color exactly as before this parameter existed.
 ##
 ## `paint` (optional, same length/index convention as `pattern_images` — nullable-by-index via
-## `Callable.is_valid()`, not `!= null`, since a `Callable` has no null) is checked BEFORE
-## `pattern_images`: when `paint[idx]` is a valid `Callable(Vector2) -> Color`, it's called with the
-## winning texel's own world point `p` and the result used directly — the analytic per-pixel path a
+## `Callable.is_valid()`, not `!= null`, since a `Callable` has no null): when `paint[idx]` is a
+## valid `Callable(Vector2) -> Color` AND `pattern_images[idx]` is also non-null (a gradient-tinted
+## face with a linked texture, 2026-08-18 — see CLAUDE.md "Hand-painted texture fill"), the two
+## COMPOSITE — the pattern is sampled (same wrapped-UV math as the pattern-only case below) then
+## multiplied component-wise by `paint[idx]`'s color at that point (the caller bakes `pattern_images
+## [idx]` NEUTRAL/white for this case specifically, so the multiply IS the tint). With no pattern,
+## `paint[idx]`'s result is used directly — the analytic per-pixel path a
 ## real gradient fill needs (`FaceGradient`'s `axis_t`-based sampling for a face, or a stroke's own
 ## cross-track model for a ribbon polygon — see `StrokeBoundarySampler`). Deliberately a `Callable`
 ## rather than a second typed array like `pattern_images`: a face gradient and a stroke gradient are
@@ -202,17 +206,29 @@ static func bake_color(polygons: Array[PackedVector2Array], colors: Array[Color]
 			var idx := nearest_polygon_index(p, polygons, bboxes)
 			var c: Color
 			var sampler: Callable = paint[idx] if idx < paint.size() else Callable()
-			if sampler.is_valid():
+			var pattern: Image = pattern_images[idx] if idx < pattern_images.size() else null
+			if sampler.is_valid() and pattern != null:
+				# NEW (2026-08-18): a gradient tint over a linked texture -- sample the pattern
+				# (same wrapped-UV math as the pattern-only branch below) then multiply it by the
+				# gradient's own per-pixel color at this point, component-wise. `pattern` was baked
+				# NEUTRAL/white by the caller specifically for this case (see
+				# AtlasExportCoordinator._build_pattern_arrays) so this multiply is the tint.
+				var raw_scale := pattern_uv_scale[idx] if idx < pattern_uv_scale.size() else 0.0001
+				var uv := p / maxf(raw_scale, 0.0001)
+				var px := clampi(int(fposmod(uv.x, 1.0) * pattern.get_width()), 0, pattern.get_width() - 1)
+				var py := clampi(int(fposmod(uv.y, 1.0) * pattern.get_height()), 0, pattern.get_height() - 1)
+				var pat_c := pattern.get_pixel(px, py)
+				var tint_c: Color = sampler.call(p)
+				c = Color(pat_c.r * tint_c.r, pat_c.g * tint_c.g, pat_c.b * tint_c.b, pat_c.a * tint_c.a)
+			elif sampler.is_valid():
 				c = sampler.call(p)
+			elif pattern != null:
+				var raw_scale := pattern_uv_scale[idx] if idx < pattern_uv_scale.size() else 0.0001
+				var uv := p / maxf(raw_scale, 0.0001)
+				var px := clampi(int(fposmod(uv.x, 1.0) * pattern.get_width()), 0, pattern.get_width() - 1)
+				var py := clampi(int(fposmod(uv.y, 1.0) * pattern.get_height()), 0, pattern.get_height() - 1)
+				c = pattern.get_pixel(px, py)
 			else:
-				var pattern: Image = pattern_images[idx] if idx < pattern_images.size() else null
-				if pattern != null:
-					var raw_scale := pattern_uv_scale[idx] if idx < pattern_uv_scale.size() else 0.0001
-					var uv := p / maxf(raw_scale, 0.0001)
-					var px := clampi(int(fposmod(uv.x, 1.0) * pattern.get_width()), 0, pattern.get_width() - 1)
-					var py := clampi(int(fposmod(uv.y, 1.0) * pattern.get_height()), 0, pattern.get_height() - 1)
-					c = pattern.get_pixel(px, py)
-				else:
-					c = colors[idx]
+				c = colors[idx]
 			img.set_pixel(x, y, Color(c.r * c.a, c.g * c.a, c.b * c.a, c.a))
 	return img

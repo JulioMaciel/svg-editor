@@ -1,10 +1,13 @@
 extends "res://tests/framework/test_case.gd"
-## PaintApply: the Paint column's "Set to Flat/Gradient/Texture" one-shot ops. Flat sets every
-## selected face's fill and clears any gradient/pattern, one undo step covering everything. Gradient
-## always fades current color -> solid black, fit to each face's OWN bounding box (curved-boundary-
-## aware), same-kind repaint keeps existing axis geometry and just replaces stops, different-kind (or
-## no prior gradient) repaint resets geometry to a fresh default -- covers every face in one undo
-## step. Texture links + tints the armed recipe, no-ops (no undo step) without one armed.
+## PaintApply: the Paint/Texture columns' "Paint as Flat/Gradient/Texture" one-shot ops (2026-08-18:
+## texture is an independent overlay, not a third alternative, see CLAUDE.md "Hand-painted texture
+## fill"). Flat sets every selected face's fill and clears any gradient (tint stays exclusive), one
+## undo step covering everything -- leaves a linked texture untouched. Gradient always fades current
+## color -> solid black, fit to each face's OWN bounding box (curved-boundary-aware), same-kind
+## repaint keeps existing axis geometry and just replaces stops, different-kind (or no prior
+## gradient) repaint resets geometry to a fresh default -- covers every face in one undo step, also
+## leaves a linked texture untouched. Texture links the armed recipe only, independent of tint,
+## no-ops (no undo step) without one armed.
 
 
 func _setup() -> Dictionary:
@@ -56,6 +59,18 @@ func test_apply_flat_noop_when_nothing_selected() -> void:
 	var ctx: ToolContext = s["ctx"]
 	PaintApply.apply_flat(ctx, [] as Array[int])
 	assert_false(ctx.history.can_undo())
+
+
+## Texture is an independent overlay now -- painting flat over a textured face must not unlink it.
+func test_apply_flat_leaves_linked_texture_untouched() -> void:
+	var s := _setup()
+	var doc: AssetDocument = s["doc"]
+	var ctx: ToolContext = s["ctx"]
+	var f := _triangle_face(doc)
+	doc.faces.set_pattern(f, 9)
+	PaintApply.apply_flat(ctx, [f] as Array[int])
+	assert_eq(doc.faces.get_face(f).pattern_recipe, 9)
+	assert_eq(doc.faces.get_face(f).fill, Color.GREEN)
 
 
 # --- apply_gradient ------------------------------------------------------------
@@ -154,8 +169,21 @@ func test_apply_gradient_noop_when_no_face_given() -> void:
 	assert_false(ctx.history.can_undo())
 
 
+## Texture is an independent overlay now -- painting a gradient over a textured face must not
+## unlink it.
+func test_apply_gradient_leaves_linked_texture_untouched() -> void:
+	var s := _setup()
+	var doc: AssetDocument = s["doc"]
+	var ctx: ToolContext = s["ctx"]
+	var f := _triangle_face(doc)
+	doc.faces.set_pattern(f, 9)
+	PaintApply.apply_gradient(ctx, [f] as Array[int])
+	assert_eq(doc.faces.get_face(f).pattern_recipe, 9)
+	assert_not_null(doc.faces.get_face(f).gradient)
+
+
 # --- apply_texture ---------------------------------------------------------------
-func test_apply_texture_links_recipe_and_tints_with_current_color() -> void:
+func test_apply_texture_links_recipe_only() -> void:
 	var s := _setup()
 	var doc: AssetDocument = s["doc"]
 	var ctx: ToolContext = s["ctx"]
@@ -164,11 +192,11 @@ func test_apply_texture_links_recipe_and_tints_with_current_color() -> void:
 	var applied := PaintApply.apply_texture(ctx, [f] as Array[int])
 	assert_true(applied)
 	assert_eq(doc.faces.get_face(f).pattern_recipe, 9)
-	assert_eq(doc.faces.get_face(f).fill, Color.GREEN)
 	assert_true(ctx.history.can_undo())
 
 
-func test_apply_texture_clears_existing_gradient() -> void:
+## Texture is independent of tint now -- linking one must not touch an existing gradient (or fill).
+func test_apply_texture_does_not_touch_existing_gradient() -> void:
 	var s := _setup()
 	var doc: AssetDocument = s["doc"]
 	var ctx: ToolContext = s["ctx"]
@@ -176,7 +204,7 @@ func test_apply_texture_clears_existing_gradient() -> void:
 	doc.faces.set_gradient(f, FaceGradient.make_default(FaceGradient.Kind.LINEAR, [], Rect2(Vector2.ZERO, Vector2(4, 4))))
 	ctx.pattern_recipe = 9
 	PaintApply.apply_texture(ctx, [f] as Array[int])
-	assert_null(doc.faces.get_face(f).gradient)
+	assert_not_null(doc.faces.get_face(f).gradient)
 	assert_eq(doc.faces.get_face(f).pattern_recipe, 9)
 
 

@@ -584,7 +584,11 @@ the shared game-facing atlas by Atlas Export (`AtlasExportCoordinator`, the one 
   `Ctrl+Shift+F`→`Shift+D` (freed by unbinding Duplicate & Scale Free); Grid Scale Up/Down moved
   from `[`/`]` to `F2`/`F1`. `tests/unit/shortcut_map_test.gd`'s defaults test now asserts a
   specific allow-list of actions are empty rather than requiring every action non-empty.
-- **Project file = source of truth; SVG = export artifact.** `.svgart` (JSON) preserves exact topology + layers for lossless re-edit; `SvgExporter` writes flat `.svg`/curved `<path>` for game. `AssetDocument.FORMAT_VERSION` is 41 (41's Lines/Outlines removal — see Standing decisions "Lines and Outlines were
+- **Project file = source of truth; SVG = export artifact.** `.svgart` (JSON) preserves exact topology + layers for lossless re-edit; `SvgExporter` writes flat `.svg`/curved `<path>` for game. `AssetDocument.FORMAT_VERSION` is 42 (42's hand-painted texture became an independent overlay instead of a third
+paint-kind alternative — see Standing decisions "Hand-painted texture fill: texture became an
+independent overlay" — a pure semantic change to `pattern_recipe`/`gradient`/`fill` coexistence, no
+field shape changed, no migration needed (an old file can never have both `gradient` and
+`pattern_recipe` set, so it loads identically). 41's Lines/Outlines removal — see Standing decisions "Lines and Outlines were
 fully removed" — dropped `FaceData.border_of` in (a new field: -1/not-a-border by default, no
 migration needed) and removed every `EdgeData` stroke-styling field (`stroke`, `width`, `roughness`,
 `bowing`, `sketch_passes`, `dash_length`, `dash_gap`, `cap`, `join`, `line_count`, `line_gap`,
@@ -906,6 +910,60 @@ array for per-shape z-order, see Standing decisions "Per-shape z-order" — an o
   winning section's button at construction, keeping both in sync from boot. Flat's content is now a
   bare `Control.new()` (nothing to show); Texture's content is now just `set_texture_target_label`'s
   `Label` directly (no wrapping hint text); Gradient's content is unchanged (`gradient_slot()`).
+  **Addendum, 2026-08-18: the whole 3-way accordion is gone — Texture moved out to the Textures
+  column entirely, and became an independent overlay rather than a third alternative to Flat/
+  Gradient (see "Hand-painted texture fill" below).** `PaintPanel` is no longer an accordion at all:
+  Flat is one plain full-width button ("Paint as Flat", no content/section of its own — recoloring
+  is just "drag the picker above, then click this"); Gradient is the column's one permanently-
+  expanded section (a plain `VBoxContainer`, not a `DockSection` — nothing left to collapse),
+  `size_flags_vertical = SIZE_EXPAND_FILL` so it grows to consume all leftover column height and its
+  own trailing "Paint as Gradient" button always lands pinned at the column's bottom edge. Both
+  buttons show a `"(N)"` suffix once more than one face is selected (`PaintPanel.set_selection_count`,
+  replacing `set_selection_active`/`expand_section`/`_enforce_single_open`/the `section_changed`
+  signal — all removed, there's no "which section is open" state left to track). Texture's own
+  trigger moved to a new `TextureApplyBar` (`ui/texture_apply_bar.gd`) at the top of the Textures
+  column, above the recipe list — same `"(N)"` count-suffix rule, plus an "Using: <recipe>" read-out
+  (which recipe a click will link) and the old "Linked: <recipe>" read-out for the current
+  selection's own state (moved verbatim from `PaintPanel.set_texture_target_label`). A Draw-dock
+  `TexturePanel` row click now *always* arms `ctx.pattern_recipe` (`TextureWorkspace
+  ._on_recipe_selected` dropped its old "which Paint-column section is open" branch entirely, along
+  with the `paint_color_selected` signal/the "pick this recipe's marker color instead" meaning a
+  click used to have) — `ctx.active_paint_kind` and `SettingsKeys.UI_PAINT_PANEL_SECTION` are both
+  gone, nothing consumes them anymore. `PaintApply.apply_texture`/`FaceStore.set_pattern` dropped
+  their `tint`/`ctx.color` argument outright — linking a texture no longer touches `fill`/`gradient`
+  at all (see "Hand-painted texture fill" below for the full data-model change this enabled). Flat's
+  live-recolor-on-drag (`_flat_recolor_session`) lost its "only while the Flat section is open" gate
+  for the same reason — it now always previews onto whichever selected faces are flat-tinted
+  (`gradient == null`), gated by nothing but the session's own inactive-empty-set no-op.
+- **Hand-painted texture fill: texture became an independent overlay, not a third paint-kind
+  alternative (2026-08-18) — a face can be linked to a texture recipe AND independently painted flat
+  or gradient at the same time, the tint painting OVER the texture instead of replacing it.** Reverses
+  the original v1 design's three-way mutual exclusion (`FaceStore.set_fill`/`set_gradient`/
+  `set_pattern` used to each null out the other two — now `set_fill`/`set_gradient` leave
+  `pattern_recipe` untouched, and `set_pattern` leaves `fill`/`gradient` untouched; tint itself stays
+  exclusive, flat XOR gradient, unchanged). `FaceData.PaintKind` dropped `PATTERN`; `paint_kind()` was
+  renamed `tint_kind()` (`FLAT`/`GRADIENT` only) and a new `has_texture() -> bool` reports the link
+  separately. Flat-tint-over-texture needed no rendering changes (it already worked — `TextureBaker
+  .get_texture(recipe, f.fill)`'s shader-uniform bake, unchanged). Gradient-tint-over-texture is
+  new — confirmed with the user as a true per-pixel spatial composite (the gradient sweeps across the
+  shape, not a flattened single color), needed in both places a textured face renders: **editor
+  preview** via a new `TexturedGradientBaker` (`features/textured_gradient_baker.gd`) that bakes the
+  recipe neutral/white once then rasterizes a composite `Image` over the face's world-space bbox,
+  multiplying each texel's wrapped pattern sample by the gradient's color at that same world point
+  (`fg.axis_t`/`fg.to_gradient().sample(t)`, the same idiom `StrokeBoundarySampler`'s atlas-export
+  "paint" callable already used) — `CanvasView._draw_face_fill` now checks `pattern_recipe` first and
+  branches on `gradient` presence, drawing the composite with plain bbox-relative UVs instead of
+  `_face_uvs`' tiled ones; and **Atlas Export baking** via an additive branch in `PolygonSdf
+  .bake_color` (when a pixel's face has both a valid `paint[idx]` gradient sampler AND a
+  `pattern_images[idx]`, they multiply instead of the old either/or), fed by
+  `StrokeBoundarySampler.build` now reporting `pattern_recipe_ids` unconditionally (no longer forced
+  to `-1` whenever a gradient is set) and `AtlasExportCoordinator._build_pattern_arrays` baking a
+  gradient-tinted face's pattern with `Color.WHITE` specifically so the multiply reproduces the tint
+  exactly. **Accepted tradeoff**: the composite always externally multiplies regardless of whether the
+  recipe's own graph wires a `Paint Color` node — flat-tint-over-texture is unaffected (still respects
+  the graph's own wiring). See `.claude/docs/HAND_PAINTED_TEXTURES.md` for the full writeup.
+  `AssetDocument.FORMAT_VERSION` bumped to 42 — pure semantic change (an old file can never have both
+  `gradient` and `pattern_recipe` set, so it loads identically under the relaxed model), no migration.
 - **Gradient fills** — per-face inline `FaceGradient`, no shared library (unlike
   Texturized colors); axis positioning on-canvas (Figma-style direct manipulation), everything else
   (type/stops/colors) in a panel embedded in the Paint column (was a floating panel before the Paint

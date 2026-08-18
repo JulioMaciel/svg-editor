@@ -8,7 +8,6 @@ extends Node
 
 signal repaint_needed  # a recipe's pixels/registry changed — canvas faces + preview are stale
 signal open_requested  # a recipe was opened for editing — the shell should show the Textures view
-signal paint_color_selected(color: Color)  # Draw-dock row click, Paint mode: paint with this marker color
 signal recipe_deleted(id: int)  # a recipe was removed — the shell should unlink it from the open document's faces
 
 # Fixed palette tried in order for a freshly-created recipe's starting marker color — `add()`
@@ -22,11 +21,11 @@ var library: TextureLibrary
 var baker: TextureBaker
 
 var _saver: Autosaver
-var _panel: TexturePanel  # Draw view's dock — row click picks the paint color (or links a pattern, in Pattern mode)
+var _panel: TexturePanel  # Draw view's dock — row click arms it as the texture to link, see _on_recipe_selected
 var _dock: TexturePanel  # Textures view's dock — row click loads the recipe for editing
 var _graph: TextureGraphEditor
 var _editing_id := -1
-var _ctx: ToolContext  # set via set_context — needed to tell Paint mode from Pattern mode on a Draw-dock row click
+var _ctx: ToolContext  # set via set_context — pattern_recipe is armed on it by _on_recipe_selected
 
 
 func _init(autosave_delay_sec: float) -> void:
@@ -50,7 +49,7 @@ func attach_ui(panel: TexturePanel, dock: TexturePanel, graph: TextureGraphEdito
 		p.recipe_rename_requested.connect(_on_rename)
 		p.new_texture_requested.connect(new_recipe)
 		p.display_settings_changed.connect(_on_display_settings_changed)
-	panel.set_active(Settings.get_int(SettingsKeys.SECTION_TEXTURE, SettingsKeys.TEXTURE_ACTIVE_RECIPE, -1))
+	panel.set_active(Settings.get_int(SettingsKeys.SECTION_TEXTURE, SettingsKeys.TEXTURE_ACTIVE_PATTERN_RECIPE, -1))
 	panel.recipe_selected.connect(_on_recipe_selected)
 	dock.recipe_selected.connect(edit_recipe)
 	var columns := Settings.get_int(SettingsKeys.SECTION_TEXTURE, SettingsKeys.TEXTURE_PANEL_COLUMNS, SettingsKeys.DEFAULT_TEXTURE_PANEL_COLUMNS)
@@ -61,10 +60,9 @@ func attach_ui(panel: TexturePanel, dock: TexturePanel, graph: TextureGraphEdito
 	graph.layout_changed.connect(_on_layout_changed)
 
 
-## Wires the shared ToolContext so a Draw-dock row click can tell Paint mode ("pick this marker
-## color") from Pattern mode ("link this recipe, tint separately") apart — see _on_recipe_selected.
-## Restores the last-active pattern-link recipe from Settings, mirroring how the toolbar's own
-## swatch/gradient template are seeded at boot.
+## Wires the shared ToolContext so a Draw-dock row click can arm ctx.pattern_recipe — see
+## _on_recipe_selected. Restores the last-armed recipe from Settings, mirroring how the toolbar's
+## own swatch/gradient template are seeded at boot.
 func set_context(ctx: ToolContext) -> void:
 	_ctx = ctx
 	_ctx.pattern_recipe = Settings.get_int(SettingsKeys.SECTION_TEXTURE, SettingsKeys.TEXTURE_ACTIVE_PATTERN_RECIPE, -1)
@@ -105,25 +103,19 @@ func new_recipe() -> void:
 	DebugLog.line("[texture] new recipe #%d" % id)
 
 
-## Selecting a recipe in the Draw dock means different things depending on which Paint-column
-## section is open: with Texture open, it links this recipe as the "apply next" hand-painted-texture
-## template (see PaintApply.apply_texture), leaving ctx.color (the separately-chosen tint) untouched;
-## otherwise (Flat/Gradient open) it just picks the recipe's marker color to paint with, unchanged
-## from before the Texture section existed.
+## Selecting a recipe in the Draw dock arms it as the "apply next" hand-painted-texture link (see
+## PaintApply.apply_texture) — the only thing a Draw-dock row click means now that texture is a
+## fully independent overlay (2026-08-18): a face's flat/gradient tint is untouched by this, and
+## paints over whatever gets linked, so there's no more "pick this recipe's marker color instead"
+## branch to choose between.
 func _on_recipe_selected(id: int) -> void:
 	var r := library.get_recipe(id)
-	if r == null:
+	if r == null or _ctx == null:
 		return
-	if _ctx != null and _ctx.active_paint_kind == FaceData.PaintKind.PATTERN:
-		_ctx.pattern_recipe = id
-		_panel.set_active(id)
-		Settings.set_int(SettingsKeys.SECTION_TEXTURE, SettingsKeys.TEXTURE_ACTIVE_PATTERN_RECIPE, id)
-		DebugLog.line("[texture] active pattern recipe -> %s" % r.name)
-		return
-	paint_color_selected.emit(r.marker_color)
+	_ctx.pattern_recipe = id
 	_panel.set_active(id)
-	Settings.set_int(SettingsKeys.SECTION_TEXTURE, SettingsKeys.TEXTURE_ACTIVE_RECIPE, id)
-	DebugLog.line("[texture] active recipe -> %s" % r.name)
+	Settings.set_int(SettingsKeys.SECTION_TEXTURE, SettingsKeys.TEXTURE_ACTIVE_PATTERN_RECIPE, id)
+	DebugLog.line("[texture] active pattern recipe -> %s" % r.name)
 
 
 ## TextureGraphEditor.changed: a node/param/field edit landed on the live library recipe — re-bake,

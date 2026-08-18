@@ -63,7 +63,7 @@ func test_pattern_recipe_ids_same_order_as_polygons_and_fill_colors() -> void:
 	var v6 := doc.vertices.add(Vector2i(12, 2))
 	var fa := doc.faces.add(PackedInt32Array([v1, v2, v3]), layer, Color.RED)
 	doc.faces.add(PackedInt32Array([v4, v5, v6]), layer, Color.BLUE)
-	doc.faces.set_pattern(fa, 5, Color.RED)
+	doc.faces.set_pattern(fa, 5)
 	assert_eq(FaceBoundarySampler.pattern_recipe_ids(doc), [5, -1])
 
 

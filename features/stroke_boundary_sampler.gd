@@ -40,7 +40,10 @@ static func _append_face(doc: AssetDocument, f: FaceData, offset: Vector2,
 		return
 	polygons.append(poly)
 	colors.append(f.fill)  # resolved-cache fallback -- unused whenever `paint`'s own entry is valid
-	pattern_recipe_ids.append(f.pattern_recipe if f.gradient == null else -1)
+	# Independent of `paint`/gradient now (2026-08-18, texture became an overlay, not a third
+	# alternative -- see CLAUDE.md "Hand-painted texture fill"): a face can have both set at once,
+	# which PolygonSdf.bake_color's own first branch (paint valid AND pattern present) composites.
+	pattern_recipe_ids.append(f.pattern_recipe)
 	if f.gradient == null:
 		paint.append(Callable())
 		return

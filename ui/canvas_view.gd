@@ -37,6 +37,7 @@ var _edit_focus_vertices: Dictionary = {}  # vertex id -> true; union of the Lay
 var _texture_library: TextureLibrary  # marker-color -> recipe lookup; null = no textured faces
 var _texture_baker: TextureBaker
 var _gradient_baker: GradientBaker
+var _textured_gradient_baker := TexturedGradientBaker.new()  # gradient-tint-over-texture composite, see features/textured_gradient_baker.gd
 var _base_cell_px := BASE_CELL_PX
 var _pan := Vector2(60, 60)
 var _zoom := 1.0
@@ -151,6 +152,7 @@ var _decimal_modifier_override = null  # test seam, mirrors EditTool's own set_m
 
 func _ready() -> void:
 	texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED  # so a textured face's UVs (which can run past 1.0) tile
+	_textured_gradient_baker.baked.connect(_on_textured_gradient_baked)
 
 
 ## Wires a TextureLibrary + TextureBaker so a painted face whose fill matches a registered marker
@@ -163,10 +165,15 @@ func set_texture_resolver(library: TextureLibrary, baker: TextureBaker) -> void:
 	_texture_baker = baker
 	if _texture_baker != null:
 		_texture_baker.baked.connect(_on_texture_baked)
+	_textured_gradient_baker.set_baker(baker)
 	queue_redraw()
 
 
 func _on_texture_baked(_recipe_id: int) -> void:
+	queue_redraw()
+
+
+func _on_textured_gradient_baked(_face_id: int) -> void:
 	queue_redraw()
 
 
@@ -1333,30 +1340,38 @@ func _draw_faces_and_edges() -> void:
 					_draw_one_edge(e, eid, layer_opacity)
 
 
-## The face's gradient pattern (if `f.gradient` is set); else, if `f.pattern_recipe` is linked, the
-## hand-painted-texture recipe's pattern tinted by `f.fill`; else, if `f.fill` matches a registered
-## TextureLibrary marker color, that recipe's baked procedural pattern (implicit, unlinked); else
-## flat `f.fill`. Each pattern branch falls back to the flat fill while its bake is still in
-## flight, or if a linked recipe id no longer resolves (deleted from another session). Gradient
-## always wins outright; an explicit pattern_recipe link wins over the implicit marker-color match
-## below it — an explicit user choice must never be silently reinterpreted by an unrelated color
-## coincidence (see CLAUDE.md "Texturized colors").
+## If `f.pattern_recipe` is linked: the recipe's pattern, tinted OVER by whichever tint the face
+## currently has (gradient wins over flat, same as the no-texture case below) — gradient tint is a
+## genuine per-pixel spatial composite (TexturedGradientBaker), flat tint is the recipe's own
+## shader-uniform bake, unchanged from before texture became an independent overlay (see CLAUDE.md
+## "Hand-painted texture fill"). Else, if `f.fill` matches a registered TextureLibrary marker color,
+## that recipe's baked procedural pattern (implicit, unlinked, Texturized colors' own separate
+## feature). Else the face's own tint alone: `f.gradient`'s pattern, or flat `f.fill`. Every pattern
+## branch falls back to the flat/gradient tint while its bake is still in flight, or if a linked
+## recipe id no longer resolves (deleted from another session).
 func _draw_face_fill(f: FaceData, pts: PackedVector2Array, fid: int, dim: float = 1.0) -> void:
+	if f.pattern_recipe != -1 and _texture_library != null and _texture_baker != null:
+		var linked: TextureRecipe = _texture_library.get_recipe(f.pattern_recipe)
+		if linked != null:
+			if f.gradient != null:
+				var bbox := _world_bbox(pts)
+				var ctex := _textured_gradient_baker.get_texture(fid, linked, f.gradient, bbox)
+				if ctex != null:
+					draw_colored_polygon(pts, Color(1.0, 1.0, 1.0, dim), _bbox_uvs(pts, bbox), ctex)
+					return
+			else:
+				var ltex := _texture_baker.get_texture(linked, f.fill)
+				if ltex != null:
+					draw_colored_polygon(pts, Color(1.0, 1.0, 1.0, dim), _face_uvs(pts, linked), ltex)
+					return
+		_draw_face_tint_fallback(f, pts, fid, dim)
+		return
 	if f.gradient != null and _gradient_baker != null:
 		if f.gradient.kind == FaceGradient.Kind.LINEAR:
 			_draw_linear_gradient_fill(pts, f.gradient, dim)
 		else:
 			var gtex := _gradient_baker.get_texture(fid, f.gradient)
 			draw_colored_polygon(pts, Color(1.0, 1.0, 1.0, dim), _gradient_uvs(pts, f.gradient), gtex)
-		return
-	if f.pattern_recipe != -1 and _texture_library != null and _texture_baker != null:
-		var linked: TextureRecipe = _texture_library.get_recipe(f.pattern_recipe)
-		if linked != null:
-			var ltex := _texture_baker.get_texture(linked, f.fill)
-			if ltex != null:
-				draw_colored_polygon(pts, Color(1.0, 1.0, 1.0, dim), _face_uvs(pts, linked), ltex)
-				return
-		draw_colored_polygon(pts, Color(f.fill.r, f.fill.g, f.fill.b, f.fill.a * dim))
 		return
 	var recipe: TextureRecipe = _texture_library.recipe_for_color(f.fill) if _texture_library != null else null
 	if recipe == null or _texture_baker == null:
@@ -1367,6 +1382,29 @@ func _draw_face_fill(f: FaceData, pts: PackedVector2Array, fid: int, dim: float 
 		draw_colored_polygon(pts, Color(f.fill.r, f.fill.g, f.fill.b, f.fill.a * dim))
 		return
 	draw_colored_polygon(pts, Color(1.0, 1.0, 1.0, dim), _face_uvs(pts, recipe), tex)
+
+
+## Fallback while a linked-texture bake is still in flight (or its recipe id no longer resolves):
+## draw the face's own tint alone, same "what it'll look like once flat, minus the texture" idiom
+## the old single-branch code always fell back to.
+func _draw_face_tint_fallback(f: FaceData, pts: PackedVector2Array, fid: int, dim: float) -> void:
+	if f.gradient != null and _gradient_baker != null:
+		if f.gradient.kind == FaceGradient.Kind.LINEAR:
+			_draw_linear_gradient_fill(pts, f.gradient, dim)
+		else:
+			var gtex := _gradient_baker.get_texture(fid, f.gradient)
+			draw_colored_polygon(pts, Color(1.0, 1.0, 1.0, dim), _gradient_uvs(pts, f.gradient), gtex)
+		return
+	draw_colored_polygon(pts, Color(f.fill.r, f.fill.g, f.fill.b, f.fill.a * dim))
+
+
+## World-space (grid cells) bounding box of a screen-space polygon -- the rect a linked-texture
+## gradient composite bake is rasterized into (TexturedGradientBaker.get_texture).
+func _world_bbox(pts: PackedVector2Array) -> Rect2:
+	var r := Rect2(_screen_to_world(pts[0]), Vector2.ZERO)
+	for p in pts:
+		r = r.expand(_screen_to_world(p))
+	return r
 
 
 ## LINEAR gradient fill, geometrically clipped at the axis's t=0/t=1 lines (FaceGradient
@@ -1453,6 +1491,19 @@ func _gradient_uvs(pts: PackedVector2Array, fg: FaceGradient) -> PackedVector2Ar
 	var uvs := PackedVector2Array()
 	for p in pts:
 		uvs.append(fg.uv_for(_screen_to_world(p)))
+	return uvs
+
+
+## Plain 0..1 UV across `bbox` -- used for a TexturedGradientBaker composite, since tiling/gradient
+## are already baked into that image at its own resolution; no need for _face_uvs' tiled-pattern
+## math on top.
+func _bbox_uvs(pts: PackedVector2Array, bbox: Rect2) -> PackedVector2Array:
+	var uvs := PackedVector2Array()
+	var sx := 1.0 / bbox.size.x if bbox.size.x > 0.0 else 0.0
+	var sy := 1.0 / bbox.size.y if bbox.size.y > 0.0 else 0.0
+	for p in pts:
+		var world := _screen_to_world(p)
+		uvs.append(Vector2((world.x - bbox.position.x) * sx, (world.y - bbox.position.y) * sy))
 	return uvs
 
 

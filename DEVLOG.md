@@ -5,6 +5,58 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-18 (3) — Paint column redesign; hand-painted texture became an independent overlay
+
+Two related changes, requested together: a Paint-column UI simplification, and a real architecture
+change making texture stop being a third alternative to Flat/Gradient painting.
+
+**UI**: `ui/paint_panel.gd`'s 3-way Flat/Gradient/Texture accordion is gone. Flat is now one plain
+"Paint as Flat" button (no content of its own). Gradient is the column's one permanently-expanded
+section (plain `VBoxContainer`, `SIZE_EXPAND_FILL`, no `DockSection`/collapse left) — its own
+"Paint as Gradient" button is pinned to the bottom via a trailing expand-fill spacer. Both buttons
+show a `"(N)"` suffix once more than one face is selected (`set_selection_count`, replacing
+`set_selection_active`/`expand_section`/`_enforce_single_open`/the `section_changed` signal
+outright). Texture moved out entirely, to a new `TextureApplyBar` (`ui/texture_apply_bar.gd`) at
+the top of the Textures column, above the recipe list — same count-suffix rule, plus "Using:
+<recipe>" (armed) and "Linked: <recipe>" (current selection) read-outs. A Draw-dock `TexturePanel`
+row click now always arms `ctx.pattern_recipe` (`TextureWorkspace._on_recipe_selected` dropped its
+old "which Paint-column section is open" branch and the `paint_color_selected`/marker-color-pick
+meaning a click used to have alongside it — deliberately: that dual-meaning was exactly the
+coupling this redesign removes).
+
+**Architecture**: texture became a fully independent overlay, painted OVER by whichever tint (flat
+or gradient) the face already has, instead of a third paint-kind mutually exclusive with them.
+`FaceStore.set_fill`/`set_gradient` stopped clearing `pattern_recipe`; `set_pattern` dropped its
+`tint` param and stopped touching `fill`/`gradient` (tint itself stays exclusive, flat XOR
+gradient, unchanged). `FaceData.PaintKind` dropped `PATTERN`; `paint_kind()` → `tint_kind()`; new
+`has_texture()`. `ctx.active_paint_kind` and `SettingsKeys.UI_PAINT_PANEL_SECTION` are both gone —
+nothing consumes them once the accordion doesn't exist.
+
+Flat-tint-over-texture needed zero rendering changes (already worked — a real `ShaderMaterial` bake
+respecting the recipe's own `Paint Color` node wiring). Gradient-tint-over-texture is new — user
+confirmed it should be a true per-pixel spatial composite, not a flattened single color, so it's
+needed in two places: **editor preview** via a new `features/textured_gradient_baker.gd`
+(`TexturedGradientBaker`) that bakes the recipe neutral/white once (reusing `TextureBaker.bake_now`)
+then rasterizes a composite `Image` over the face's world-space bbox, multiplying each texel's
+wrapped pattern sample by the gradient's color at that same world point — `CanvasView
+._draw_face_fill` now checks `pattern_recipe` first, branching on `gradient` presence, and draws the
+composite with plain bbox-relative UVs (`_bbox_uvs`) instead of the tiled `_face_uvs`; and **Atlas
+Export baking** via one additive branch in `PolygonSdf.bake_color` (when a pixel's face has both a
+valid gradient `paint[idx]` sampler AND a `pattern_images[idx]`, they multiply instead of the old
+either/or), fed by `StrokeBoundarySampler.build` reporting `pattern_recipe_ids` unconditionally now
+(no longer forced to `-1` whenever a gradient is set) and `AtlasExportCoordinator
+._build_pattern_arrays` baking a gradient-tinted face's pattern with `Color.WHITE` specifically so
+the multiply reproduces the tint exactly — a flat-tinted face's pattern still bakes with its own
+real tint color via the shader uniform, unchanged. Accepted tradeoff (confirmed with the user): the
+composite always externally multiplies regardless of whether the recipe's own graph wires a `Paint
+Color` node at all.
+
+`AssetDocument.FORMAT_VERSION` bumped 41→42 — pure semantic change (an old file can never have both
+`gradient` and `pattern_recipe` set, so it loads identically under the relaxed model), no migration
+code needed. Full design writeup: `.claude/docs/HAND_PAINTED_TEXTURES.md`.
+
+---
+
 ## 2026-08-18 (2) — Add-Line: idle hover preview, scroll-adjustable width, Shift decimal grid
 
 `LineTool` gained three additions, all reusing existing machinery rather than new mechanisms:

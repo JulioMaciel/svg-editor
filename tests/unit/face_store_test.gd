@@ -45,41 +45,43 @@ func test_set_fill_clears_existing_gradient() -> void:
 	assert_eq(s.get_face(f).fill, Color.BLUE)
 
 
-func test_set_pattern_syncs_fill_and_clears_gradient() -> void:
+## Texture is an independent overlay now (2026-08-18, see CLAUDE.md "Hand-painted texture fill") --
+## linking one leaves an existing gradient tint untouched, unlike the old mutually-exclusive model.
+func test_set_pattern_leaves_existing_gradient_untouched() -> void:
 	var s := FaceStore.new()
 	var f := s.add(PackedInt32Array([1, 2, 3]), 0, Color.WHITE)
 	s.set_gradient(f, FaceGradient.make_default(FaceGradient.Kind.LINEAR, [], Rect2(Vector2.ZERO, Vector2(2, 2))))
-	s.set_pattern(f, 9, Color.BLUE)
+	s.set_pattern(f, 9)
 	assert_true(s.has_pattern(f))
-	assert_false(s.has_gradient(f))
+	assert_true(s.has_gradient(f))
 	assert_eq(s.get_face(f).pattern_recipe, 9)
-	assert_eq(s.get_face(f).fill, Color.BLUE)
 
 
 func test_clear_pattern() -> void:
 	var s := FaceStore.new()
 	var f := s.add(PackedInt32Array([1, 2, 3]), 0, Color.WHITE)
-	s.set_pattern(f, 9, Color.BLUE)
+	s.set_fill(f, Color.BLUE)
+	s.set_pattern(f, 9)
 	s.clear_pattern(f)
 	assert_false(s.has_pattern(f))
-	assert_eq(s.get_face(f).fill, Color.BLUE)  # graceful freeze, mirrors clear_gradient
+	assert_eq(s.get_face(f).fill, Color.BLUE)  # tint untouched by link or unlink
 
 
-func test_set_fill_clears_existing_pattern() -> void:
+func test_set_fill_leaves_existing_pattern_untouched() -> void:
 	var s := FaceStore.new()
 	var f := s.add(PackedInt32Array([1, 2, 3]), 0, Color.WHITE)
-	s.set_pattern(f, 9, Color.BLUE)
+	s.set_pattern(f, 9)
 	s.set_fill(f, Color.RED)
-	assert_false(s.has_pattern(f))
+	assert_true(s.has_pattern(f))
 	assert_eq(s.get_face(f).fill, Color.RED)
 
 
-func test_set_gradient_clears_existing_pattern() -> void:
+func test_set_gradient_leaves_existing_pattern_untouched() -> void:
 	var s := FaceStore.new()
 	var f := s.add(PackedInt32Array([1, 2, 3]), 0, Color.WHITE)
-	s.set_pattern(f, 9, Color.BLUE)
+	s.set_pattern(f, 9)
 	s.set_gradient(f, FaceGradient.make_default(FaceGradient.Kind.LINEAR, [], Rect2(Vector2.ZERO, Vector2(2, 2))))
-	assert_false(s.has_pattern(f))
+	assert_true(s.has_pattern(f))
 	assert_true(s.has_gradient(f))
 
 

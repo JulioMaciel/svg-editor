@@ -3,19 +3,18 @@ extends RefCounted
 ## One filled face: an ordered closed loop of vertex ids, a layer, and a fill color. Plain data
 ## + JSON (de)serialization. Colors serialize as 8-char rgba hex.
 ##
-## `fill` is always the one resolved/displayed color. At most one of `gradient` / `pattern_recipe`
-## overrides how it actually paints, mutually exclusive (see FaceStore.set_fill/set_gradient/
-## set_pattern):
-## - `gradient` (null: none) is a FaceGradient — when set, `fill` is kept as a resolved-cache color
-##   (the gradient's first stop), since some code (ghost-copy preview, texture-marker matching)
-##   reads `fill` directly and would otherwise see a stale/meaningless color.
-## - `pattern_recipe` (-1: unlinked) is a TextureRecipe id — the hand-painted texture fill: an
-##   explicit link (mirrors EdgeData.style's id-link shape) to a node-graph pattern, tinted by
-##   `fill` at bake time (see CLAUDE.md "Texturized colors" / "Hand-painted texture fill"). Takes
-##   priority over the implicit marker-color match Texturized-colors otherwise resolves through —
-##   an explicit choice must never be silently reinterpreted by an unrelated color coincidence.
+## Two independent axes now (see CLAUDE.md "Hand-painted texture fill" — texture became an
+## overlay, not a third paint-kind alternative, 2026-08-18):
+## - TINT — `gradient` (null: none) vs flat `fill`, still mutually exclusive with each other (see
+##   FaceStore.set_fill/set_gradient). `fill` is always the one resolved/displayed color even when
+##   `gradient` is set (kept as a resolved-cache color, the gradient's first stop), since some code
+##   (ghost-copy preview, texture-marker matching) reads `fill` directly.
+## - TEXTURE — `pattern_recipe` (-1: unlinked) is a TextureRecipe id, fully independent of tint:
+##   linking one no longer clears `gradient`/`fill`, and setting either tint no longer clears it
+##   (see FaceStore.set_pattern). Whichever tint is active paints OVER the linked texture (see
+##   ui/canvas_view.gd's _draw_face_fill and features/polygon_sdf.gd's bake_color).
 
-enum PaintKind { FLAT, GRADIENT, PATTERN }
+enum PaintKind { FLAT, GRADIENT }
 
 var loop: PackedInt32Array
 var layer: int
@@ -27,15 +26,18 @@ var name: String = ""  # Layers panel shape-row custom name; "" falls back to th
 var border_of: int = -1  # -1: not a border. Otherwise the id of the parent face this is a live-linked 1-unit-outward Border for -- see .claude/docs/BORDER_SHAPES.md. Border geometry is derived (TopologyOps.resync_borders), never hand-edited.
 
 
-## Which of the three mutually-exclusive paint styles this face currently resolves to (see the
-## `gradient`/`pattern_recipe` doc comment above) — drives the Paint column's accordion + auto tool
-## switch (see PaintApply, main/editor_shell.gd's _sync_paint_target_from_selection).
-func paint_kind() -> int:
+## Which of the two mutually-exclusive TINT styles this face currently resolves to (texture is a
+## separate, independent axis — see has_texture()) — drives the Gradient tool auto-activate on
+## selection (main/editor_shell.gd's _on_selection_changed).
+func tint_kind() -> int:
 	if gradient != null:
 		return PaintKind.GRADIENT
-	if pattern_recipe != -1:
-		return PaintKind.PATTERN
 	return PaintKind.FLAT
+
+
+## Whether a hand-painted texture recipe is linked, independent of tint.
+func has_texture() -> bool:
+	return pattern_recipe != -1
 
 
 func _init(p_loop: PackedInt32Array = PackedInt32Array(), p_layer: int = 0, p_fill: Color = Color.WHITE) -> void:

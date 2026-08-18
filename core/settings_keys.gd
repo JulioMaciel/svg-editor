@@ -28,7 +28,6 @@ const EXPORT_CURVED_FACES := &"curved_faces"     # bool — default for new docs
 const UI_PAINT_COLOR := &"paint_color"           # Color — current paint color
 const UI_RECENT_COLORS := &"recent_colors"       # PackedStringArray — recent-colors history (8-char rgba hex, most-recent-first)
 const UI_GRADIENT_KIND := &"gradient_kind"       # int (FaceGradient.Kind) — which kind (Linear/Radial) the Gradient brush paints next
-const UI_PAINT_PANEL_SECTION := &"paint_panel_section"  # int (FaceData.PaintKind) — which Paint-column accordion section is open (seeds ToolContext.active_paint_kind at boot)
 const UI_CANVAS_CELL_PX := &"canvas_cell_px"     # int — on-screen px per grid cell (zoom base)
 const UI_WINDOW_SIZE := &"window_size"           # Vector2i — main window size (windowed mode)
 const UI_WINDOW_POSITION := &"window_position"   # Vector2i — main window position (windowed mode)
@@ -50,8 +49,7 @@ const DEBUG_LOG_ENABLED := &"log_enabled"        # bool — auto-logging on/off
 
 # --- texture ------------------------------------------------------------------
 const TEXTURE_LIBRARY_PATH := &"library_path"    # String — path to the texture_library.json
-const TEXTURE_ACTIVE_RECIPE := &"active_recipe"  # int — last recipe id picked for painting
-const TEXTURE_ACTIVE_PATTERN_RECIPE := &"active_pattern_recipe"  # int — last recipe id picked for the hand-painted texture link (independent of TEXTURE_ACTIVE_RECIPE — a user can have one active for each mode)
+const TEXTURE_ACTIVE_PATTERN_RECIPE := &"active_pattern_recipe"  # int — last recipe id armed for the hand-painted texture link (Textures column's own top trigger, see ui/texture_apply_bar.gd)
 const TEXTURE_PANEL_COLUMNS := &"panel_columns"  # int — shared display columns (1 = list)
 const TEXTURE_PANEL_SIZE := &"panel_size"        # int (TexturePanel.Size) — shared thumbnail size
 

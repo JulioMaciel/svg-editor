@@ -168,8 +168,8 @@ static func paste_selection(dest_doc: AssetDocument, blob: Dictionary, target_la
 			f.gradient.p0 += Vector2(offset)
 			f.gradient.p1 += Vector2(offset)
 			dest_doc.faces.set_gradient(nfid, f.gradient)
-		elif f.pattern_recipe != -1:
-			dest_doc.faces.set_pattern(nfid, f.pattern_recipe, f.fill)
+		if f.pattern_recipe != -1:
+			dest_doc.faces.set_pattern(nfid, f.pattern_recipe)
 		new_faces.append(nfid)
 	# `border_of` in the blob is a LOCAL face index (see _build_blob), not a doc id yet -- re-resolve
 	# it against `new_faces` (same order as `face_items`) now that every pasted face has a real id.

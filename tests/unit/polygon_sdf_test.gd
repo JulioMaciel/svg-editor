@@ -202,14 +202,33 @@ func test_bake_color_paint_callable_overrides_flat_color() -> void:
 	assert_eq(img.get_pixel(2, 2).b, 0.0)  # not the flat BLUE fallback
 
 
-func test_bake_color_paint_takes_priority_over_pattern_image() -> void:
+## When BOTH a valid paint callable AND a pattern image apply to the same face (a gradient-tinted
+## face with a linked hand-painted texture, 2026-08-18 -- see CLAUDE.md "Hand-painted texture
+## fill"), they COMPOSITE: the pattern is sampled, then multiplied component-wise by paint's color
+## at that point -- reverses the old "paint wins outright" priority this same scenario used to hit
+## (back when a face could never actually have both set at once).
+func test_bake_color_paint_and_pattern_composite_when_both_present() -> void:
 	var pattern := Image.create(2, 2, false, Image.FORMAT_RGBA8)
-	pattern.fill(Color.GREEN)
+	pattern.fill(Color.GREEN)  # (0, 1, 0, 1)
 	var patterns: Array[Image] = [pattern]
 	var scales: Array[float] = [2.0]
-	var paint: Array[Callable] = [func(_p: Vector2) -> Color: return Color.RED]
+	var paint: Array[Callable] = [func(_p: Vector2) -> Color: return Color.RED]  # (1, 0, 0, 1)
 	var img := PolygonSdf.bake_color([SQUARE], [Color.BLUE], 4, 4, 1.0, patterns, scales, paint)
-	assert_eq(img.get_pixel(0, 0), Color.RED)
+	# component-wise GREEN * RED = BLACK (opaque) -- neither channel survives the multiply.
+	assert_eq(img.get_pixel(0, 0), Color(0, 0, 0, 1))
+
+
+## The real-world shape of the composite above: AtlasExportCoordinator bakes a gradient-tinted
+## face's pattern NEUTRAL (white) specifically so this multiply reproduces the tint exactly, with
+## no darkening from the pattern's own color.
+func test_bake_color_neutral_white_pattern_reproduces_paint_color_exactly() -> void:
+	var pattern := Image.create(2, 2, false, Image.FORMAT_RGBA8)
+	pattern.fill(Color.WHITE)
+	var patterns: Array[Image] = [pattern]
+	var scales: Array[float] = [2.0]
+	var paint: Array[Callable] = [func(_p: Vector2) -> Color: return Color(0.2, 0.4, 0.6, 1.0)]
+	var img := PolygonSdf.bake_color([SQUARE], [Color.BLUE], 4, 4, 1.0, patterns, scales, paint)
+	assert_eq(img.get_pixel(0, 0), Color(0.2, 0.4, 0.6, 1.0))
 
 
 func test_bake_color_omitted_paint_arg_matches_previous_behavior() -> void:

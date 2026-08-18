@@ -111,6 +111,7 @@ var _toolbar: ToolBar
 var _filesystem: FileSystemPanel
 var _layers: LayersPanel
 var _textures: TexturePanel
+var _texture_apply_bar: TextureApplyBar  # "Paint as Texture" trigger, top of the Textures column
 var _reference: ReferencePanel
 # Whole-column ribbon hide/show (distinct from each DockSection's own header collapse — see
 # _wire_dock_column_toggles).
@@ -415,12 +416,16 @@ func _build_ui() -> void:
 	_toolbar.merge_vertices_requested.connect(_on_merge_vertices_requested)
 	_toolbar.refresh_keycaps(_shortcuts)
 	_paint_panel.refresh_keycaps(_shortcuts)
+	_texture_apply_bar.refresh_keycaps(_shortcuts)
 	_color_bar.set_paint_color(
 		Settings.get_color(SettingsKeys.SECTION_UI, SettingsKeys.UI_PAINT_COLOR, SettingsKeys.DEFAULT_PAINT_COLOR))
 	_refresh_color_warning(_color_bar.get_paint_color())
 	_color_bar.color_changed.connect(_on_color_changed)
 	_color_bar.color_committed.connect(_on_paint_color_committed)
 	_tex_ws.attach_ui(_textures, _textures_dock, _texture_graph)
+	_textures.recipe_selected.connect(_on_texture_recipe_armed)
+	if _ctx.pattern_recipe != -1:
+		_on_texture_recipe_armed(_ctx.pattern_recipe)
 	_reference.opacity_changed.connect(_on_ref_opacity)
 	_reference.scale_requested.connect(_on_ref_scale)
 	_reference.move_toggled.connect(_on_ref_move_toggled)
@@ -557,7 +562,6 @@ func _build_draw_view() -> HBoxContainer:
 	_paint_panel.color_slot().add_child(_color_bar)
 	_paint_panel.gradient_slot().add_child(_gradient_panel)
 	_paint_panel.action_selected.connect(_on_toolbar)
-	_paint_panel.section_changed.connect(_on_paint_panel_section_changed)
 	view.add_child(_paint_panel)
 
 	# Right dock: collapsible DockSections, each remembering its state via Settings.
@@ -576,6 +580,11 @@ func _build_draw_view() -> HBoxContainer:
 	view.add_child(_textures_col)
 	var textures_vb := VBoxContainer.new()
 	_textures_col.add_child(textures_vb)
+	# "Paint as Texture" trigger sits above the recipe list -- see ui/texture_apply_bar.gd. Texture
+	# is a fully independent overlay now (2026-08-18), not a third Paint-column accordion section.
+	_texture_apply_bar = TextureApplyBar.new()
+	textures_vb.add_child(_texture_apply_bar)
+	_texture_apply_bar.apply_pressed.connect(_apply_texture_to_selection)
 	_textures = TexturePanel.new()
 	_textures.embedded = true
 	textures_vb.add_child(DockSection.new("Textures", _textures, true, true, "textures_column"))
@@ -770,7 +779,6 @@ func _setup_tools() -> void:
 	_ctx.history = _history
 	_ctx.color = _color_bar.get_paint_color()
 	_ctx.gradient_kind = Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_GRADIENT_KIND, FaceGradient.Kind.LINEAR)
-	_ctx.active_paint_kind = Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_PAINT_PANEL_SECTION, FaceData.PaintKind.FLAT)
 	_ctx.model_changed.connect(_after_model_change)
 	_ctx.deselected_empty_click.connect(_layers.clear_selection)
 	_flat_recolor_session = RecolorSession.new(_ctx)
@@ -794,7 +802,6 @@ func _setup_textures() -> void:
 	add_child(_tex_ws)
 	_tex_ws.repaint_needed.connect(_on_texture_repaint)
 	_tex_ws.open_requested.connect(func() -> void: _set_view(View.TEXTURES))
-	_tex_ws.paint_color_selected.connect(func(c: Color) -> void: _ctx.color = c)
 	_tex_ws.recipe_deleted.connect(_on_pattern_recipe_deleted)
 	_tex_ws.set_context(_ctx)
 
@@ -1371,6 +1378,7 @@ func _apply_shortcut_change() -> void:
 	_shortcuts.save()
 	_toolbar.refresh_keycaps(_shortcuts)
 	_paint_panel.refresh_keycaps(_shortcuts)
+	_texture_apply_bar.refresh_keycaps(_shortcuts)
 	_settings_dialog.refresh_shortcuts()
 
 
@@ -1484,50 +1492,49 @@ func _on_selection_changed() -> void:
 	_queue_layers_refresh()
 
 
-## The sole selected face's paint kind drives the Paint column: expands the matching accordion
-## section, and (Gradient only) auto-switches the active tool so on-canvas axis handles appear
-## without an extra click. Multi-select or an empty/edge-only selection leaves the accordion/tool
-## wherever they already were — mirrors the sole-selected-face-wins precedent
+## The current selection drives the Paint/Texture columns' button labels + enabled state (both
+## columns' "Paint as X" buttons show a "(N)" suffix once more than one face is selected). The sole
+## selected face's TINT (only — texture is independent, see CLAUDE.md "Hand-painted texture fill")
+## also auto-switches the active tool so on-canvas gradient axis handles appear without an extra
+## click when it's gradient-tinted. Multi-select or an empty/edge-only selection leaves the active
+## tool wherever it already was — mirrors the sole-selected-face-wins precedent
 ## GradientHandleTool._gradient_handle_target already uses, no ambiguous "which one wins" for a
-## mixed-kind multi-select. An empty selection (nothing for any "Set to X" button to act on) instead
-## collapses the whole accordion and disables all 3 buttons — see PaintPanel.set_selection_active.
+## mixed-kind multi-select.
 func _sync_paint_target_from_selection() -> void:
 	var faces := _selection.of_kind(SelectionModel.Kind.FACE)
-	var edges := _selection.of_kind(SelectionModel.Kind.EDGE)
 	_refresh_texture_target_label()
-	_paint_panel.set_selection_active(not faces.is_empty() or not edges.is_empty())
+	_paint_panel.set_selection_count(faces.size())
+	_texture_apply_bar.set_selection_count(faces.size())
 	if faces.size() != 1:
 		return
 	var f := _doc.faces.get_face(faces[0])
 	if f == null:
 		return
-	var kind := f.paint_kind()
-	_paint_panel.expand_section(kind)
-	if kind == FaceData.PaintKind.GRADIENT:
+	if f.tint_kind() == FaceData.PaintKind.GRADIENT:
 		if _tools.active_id() != ToolController.Id.GRADIENT:
 			_tools.set_active(ToolController.Id.GRADIENT)
 	elif _tools.active_id() == ToolController.Id.GRADIENT:
 		_tools.deactivate_all()
 
 
-## Selection changed while the Flat accordion section is open — commits whatever was live-previewed
-## on the OLD selection (finalizing any in-flight drag so nothing is silently dropped), then begins a
-## fresh session over the NEW selection. No-op while a different section is open.
+## Selection changed — commits whatever was live-previewed on the OLD selection (finalizing any
+## in-flight drag so nothing is silently dropped), then begins a fresh session over the flat-tinted
+## faces of the NEW selection only (a gradient-tinted face's color is edited via GradientPanel's own
+## stop pickers instead, not this picker's live drag).
 func _resync_flat_recolor() -> void:
 	_flat_recolor_session.commit(_color_bar.get_paint_color())
-	if _ctx.active_paint_kind != FaceData.PaintKind.FLAT:
-		return
-	_flat_recolor_session.begin(_selection.of_kind(SelectionModel.Kind.FACE))
+	_flat_recolor_session.begin(_flat_faces_in_selection())
 
 
-## PaintPanel.section_changed — the open accordion section changed (header click or expand_section()).
-## Re-derives the Flat live-recolor arm state from the current selection immediately, so manually
-## opening Flat with a selection already present arms it right away rather than waiting for the next
-## selection change.
-func _on_paint_panel_section_changed(kind: int) -> void:
-	_ctx.active_paint_kind = kind
-	Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_PAINT_PANEL_SECTION, kind)
-	_resync_flat_recolor()
+## The currently-selected faces that are flat-tinted (gradient == null) — a gradient-tinted face's
+## color is edited via GradientPanel's own stop pickers instead, never this picker's live drag.
+func _flat_faces_in_selection() -> Array[int]:
+	var out: Array[int] = []
+	for fid in _selection.of_kind(SelectionModel.Kind.FACE):
+		var f := _doc.faces.get_face(fid)
+		if f != null and f.gradient == null:
+			out.append(fid)
+	return out
 
 
 ## Texture section's linked-recipe read-out — reflects the sole selected face's pattern_recipe, or
@@ -1535,14 +1542,23 @@ func _on_paint_panel_section_changed(kind: int) -> void:
 func _refresh_texture_target_label() -> void:
 	var faces := _selection.of_kind(SelectionModel.Kind.FACE)
 	if faces.size() != 1:
-		_paint_panel.set_texture_target_label("")
+		_texture_apply_bar.set_linked_label("")
 		return
 	var f := _doc.faces.get_face(faces[0])
 	if f == null or f.pattern_recipe == -1:
-		_paint_panel.set_texture_target_label("No texture linked")
+		_texture_apply_bar.set_linked_label("No texture linked")
 		return
 	var r := _tex_ws.library.get_recipe(f.pattern_recipe)
-	_paint_panel.set_texture_target_label("Linked: %s" % (r.name if r != null else "?"))
+	_texture_apply_bar.set_linked_label("Linked: %s" % (r.name if r != null else "?"))
+
+
+## The Textures column's row-click arms ctx.pattern_recipe (main/texture_workspace.gd
+## ._on_recipe_selected) -- this just keeps the "Using: <recipe>" read-out in sync, connected
+## straight to the Draw-dock TexturePanel's own recipe_selected signal alongside TextureWorkspace's
+## internal listener.
+func _on_texture_recipe_armed(id: int) -> void:
+	var r := _tex_ws.library.get_recipe(id)
+	_texture_apply_bar.set_armed_recipe_label(r.name if r != null else "")
 
 
 ## Coalesces bursts of `_selection.changed` (e.g. box-select emits once per added id) into a single
@@ -1736,46 +1752,43 @@ func _add_btn_for_shape() -> int:
 	return _BTN_TO_SHAPE.find_key(_tools.add_tool().shape_type)
 
 
-## "Set to Flat" -- PaintApply.apply_flat over the current selection's faces, one undo step.
+## "Paint as Flat" -- PaintApply.apply_flat over the current selection's faces, one undo step.
 ## No-op if nothing applicable is selected. Deactivates the Gradient tool first if it was active
-## (its target is about to stop being a gradient).
+## (its target is about to stop being a gradient). Leaves any linked texture untouched -- flat is
+## just the tint, painted over whatever's linked (see CLAUDE.md "Hand-painted texture fill").
 func _apply_flat_to_selection() -> void:
 	var faces := _selection.of_kind(SelectionModel.Kind.FACE)
 	if faces.is_empty():
-		DebugLog.line("[paint] Set to Flat: nothing selected, ignoring")
+		DebugLog.line("[paint] Paint as Flat: nothing selected, ignoring")
 		return
 	PaintApply.apply_flat(_ctx, faces)
 	_push_color_history(_ctx.color)
 	if _tools.active_id() == ToolController.Id.GRADIENT:
 		_tools.deactivate_all()
-	_paint_panel.expand_section(FaceData.PaintKind.FLAT)
 
 
-## "Set to Gradient" -- PaintApply.apply_gradient over the current selection's faces, one undo step,
-## then expands the Gradient section and switches the active tool so axis handles show immediately.
-## No-op if no face is selected.
+## "Paint as Gradient" -- PaintApply.apply_gradient over the current selection's faces, one undo
+## step, then switches the active tool so axis handles show immediately. No-op if no face is
+## selected. Leaves any linked texture untouched, same as Flat above.
 func _apply_gradient_to_selection() -> void:
 	var faces := _selection.of_kind(SelectionModel.Kind.FACE)
 	if faces.is_empty():
-		DebugLog.line("[paint] Set to Gradient: no face selected, ignoring")
+		DebugLog.line("[paint] Paint as Gradient: no face selected, ignoring")
 		return
 	PaintApply.apply_gradient(_ctx, faces)
-	_paint_panel.expand_section(FaceData.PaintKind.GRADIENT)
 	_tools.set_active(ToolController.Id.GRADIENT)
 
 
-## "Set to Texture" -- PaintApply.apply_texture over the current selection's faces, one undo step.
-## No-op if no face is selected or no recipe is armed (ctx.pattern_recipe, set by clicking a row in
-## the Textures dock while the Texture section is open).
+## "Paint as Texture" (Textures column's own top trigger, ui/texture_apply_bar.gd) --
+## PaintApply.apply_texture over the current selection's faces, one undo step. No-op if no face is
+## selected or no recipe is armed (ctx.pattern_recipe, set by clicking a row in the Textures column
+## below). Independent of tint -- leaves fill/gradient untouched, see CLAUDE.md "Hand-painted
+## texture fill".
 func _apply_texture_to_selection() -> void:
 	var faces := _selection.of_kind(SelectionModel.Kind.FACE)
 	if not PaintApply.apply_texture(_ctx, faces):
-		DebugLog.line("[paint] Set to Texture: no face selected or no recipe armed, ignoring")
+		DebugLog.line("[paint] Paint as Texture: no face selected or no recipe armed, ignoring")
 		return
-	_push_color_history(_ctx.color)
-	if _tools.active_id() == ToolController.Id.GRADIENT:
-		_tools.deactivate_all()
-	_paint_panel.expand_section(FaceData.PaintKind.PATTERN)
 	_refresh_texture_target_label()
 
 
@@ -2427,8 +2440,7 @@ func _on_color_changed(c: Color) -> void:
 	_ctx.color = c
 	Settings.set_color(SettingsKeys.SECTION_UI, SettingsKeys.UI_PAINT_COLOR, c)
 	_refresh_color_warning(c)
-	if _ctx.active_paint_kind == FaceData.PaintKind.FLAT:
-		_flat_recolor_session.preview(c)  # live feedback only, no undo step -- see _on_paint_color_committed
+	_flat_recolor_session.preview(c)  # live feedback only, no undo step -- see _on_paint_color_committed; no-ops if the session's inactive (nothing flat-tinted currently selected)
 
 
 ## ColorBar.color_committed — a color choice is final (picker popup closed, or a history swatch was
@@ -2437,11 +2449,9 @@ func _on_color_changed(c: Color) -> void:
 ## again (RecolorSession.commit() always ends the session, see recolor_session.gd) — then feeds the
 ## recent-colors history the same way PaintApply's own callers do, since this IS a paint action.
 func _on_paint_color_committed(c: Color) -> void:
-	if _ctx.active_paint_kind != FaceData.PaintKind.FLAT:
-		return
-	_flat_recolor_session.commit(c)
+	_flat_recolor_session.commit(c)  # no-ops if the session's inactive
 	_push_color_history(c)
-	_flat_recolor_session.begin(_selection.of_kind(SelectionModel.Kind.FACE))
+	_flat_recolor_session.begin(_flat_faces_in_selection())
 
 
 ## Warns (non-blocking) when the paint color matches a registered texture marker within the same
