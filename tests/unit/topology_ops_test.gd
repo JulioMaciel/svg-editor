@@ -2065,6 +2065,82 @@ func test_mirror_edge_curves_top_to_bottom_flips_y_offset() -> void:
 	assert_eq(b.cp1, Vector2(3, -1))
 
 
+## --- continue_curve_to_neighbor (Curve mode's Alt+click "continue the angle" gesture) ------------
+
+## STRAIGHT neighbor with an equal chord length gets promoted to QUAD, its lone control point placed
+## so the tangent at the shared vertex continues source's own tangent there in a straight line.
+func test_continue_curve_to_neighbor_promotes_straight_neighbor_to_matching_quad() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(4, 4))
+	var v2 := doc.vertices.add(Vector2i(12, 4))  # shared vertex
+	var v3 := doc.vertices.add(Vector2i(12, 12))
+	var src_eid := doc.edges.add(v1, v2, layer)
+	var tgt_eid := doc.edges.add(v2, v3, layer)
+	var src := doc.edges.get_edge(src_eid)
+	src.curve = EdgeData.CurveKind.QUAD
+	src.cp1 = Vector2(0, -3)  # control at (8, 1)
+	assert_true(TopologyOps.continue_curve_to_neighbor(doc, src_eid, tgt_eid))
+	var tgt := doc.edges.get_edge(tgt_eid)
+	assert_eq(tgt.curve, EdgeData.CurveKind.QUAD)
+	assert_eq(tgt.cp1, Vector2(4, -1))
+	# the source edge itself is never touched
+	assert_eq(src.curve, EdgeData.CurveKind.QUAD)
+	assert_eq(src.cp1, Vector2(0, -3))
+
+
+## A CUBIC target only has its near slot (the one anchored to the shared vertex) overwritten -- the
+## far slot, anchored to the target's other endpoint, is left exactly as it was.
+func test_continue_curve_to_neighbor_cubic_target_only_touches_near_slot() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(10, 0))  # shared vertex
+	var v3 := doc.vertices.add(Vector2i(20, 0))
+	var src_eid := doc.edges.add(v1, v2, layer)
+	var tgt_eid := doc.edges.add(v2, v3, layer)  # shared vertex is tgt.a
+	var src := doc.edges.get_edge(src_eid)
+	src.curve = EdgeData.CurveKind.QUAD
+	src.cp1 = Vector2(0, -4)  # control at (5, -4)
+	var tgt := doc.edges.get_edge(tgt_eid)
+	tgt.curve = EdgeData.CurveKind.CUBIC
+	tgt.cp1 = Vector2(1, 1)
+	tgt.cp2 = Vector2(-1, 1)
+	tgt.extra_cp1.append(Vector2(2, 2))
+	assert_true(TopologyOps.continue_curve_to_neighbor(doc, src_eid, tgt_eid))
+	assert_eq(tgt.curve, EdgeData.CurveKind.CUBIC)
+	assert_eq(tgt.cp1, Vector2(5, 4))
+	assert_empty(tgt.extra_cp1)  # the touched slot's own extras are cleared so cp1 alone is exact
+	assert_eq(tgt.cp2, Vector2(-1, 1))  # far slot, anchored to v3, untouched
+
+
+func test_continue_curve_to_neighbor_noop_when_source_is_straight() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(4, 4))
+	var v2 := doc.vertices.add(Vector2i(12, 4))
+	var v3 := doc.vertices.add(Vector2i(12, 12))
+	var src_eid := doc.edges.add(v1, v2, layer)
+	var tgt_eid := doc.edges.add(v2, v3, layer)
+	assert_false(TopologyOps.continue_curve_to_neighbor(doc, src_eid, tgt_eid))
+	assert_eq(doc.edges.get_edge(tgt_eid).curve, EdgeData.CurveKind.STRAIGHT)
+
+
+func test_continue_curve_to_neighbor_noop_when_edges_dont_share_a_vertex() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(10, 0))
+	var v3 := doc.vertices.add(Vector2i(0, 10))
+	var v4 := doc.vertices.add(Vector2i(10, 10))
+	var src_eid := doc.edges.add(v1, v2, layer)
+	var tgt_eid := doc.edges.add(v3, v4, layer)
+	doc.edges.get_edge(src_eid).curve = EdgeData.CurveKind.QUAD
+	doc.edges.get_edge(src_eid).cp1 = Vector2(0, -3)
+	assert_false(TopologyOps.continue_curve_to_neighbor(doc, src_eid, tgt_eid))
+	assert_eq(doc.edges.get_edge(tgt_eid).curve, EdgeData.CurveKind.STRAIGHT)
+
+
 ## --- "Group" = a sub-layer (see CLAUDE.md "Groups are sub-layers") -------------------------------
 ## create_group creates a sub-layer of `layer_id` and reassigns every selected member (face ids, per
 ## layer_shapes) onto it via move_shape_to_layer -- no separate GroupData/group_id bookkeeping

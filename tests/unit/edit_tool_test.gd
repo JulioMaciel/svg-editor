@@ -698,6 +698,55 @@ func test_cycle_curve_kind_noop_when_nothing_selected() -> void:
 		assert_false(doc.edges.get_edge(eid).is_curved())
 
 
+## Curve mode, Alt+click on a neighbor of the lone selected curved edge: bends the clicked edge onto
+## the selected one's tangent (TopologyOps.continue_curve_to_neighbor) instead of just selecting it,
+## then selects the now-curved neighbor, one undo.
+func test_alt_click_continues_curve_onto_neighbor_edge() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	var canvas: CanvasView = s["canvas"]
+	var ctx: ToolContext = s["ctx"]
+	edit.set_mode(EditTool.Mode.CURVE)
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(8, 4)))  # top edge midpoint
+	var top_eid: int = canvas.pick_at_cursor_mode(EditTool.Mode.CURVE)["id"]
+	var top := doc.edges.get_edge(top_eid)
+	top.curve = EdgeData.CurveKind.QUAD
+	top.cp1 = Vector2(0, -3)
+	sel.select_only(SelectionModel.Kind.EDGE, top_eid)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(12, 8)))  # right edge midpoint -- shares (12,4) with top
+	var right_eid: int = canvas.pick_at_cursor_mode(EditTool.Mode.CURVE)["id"]
+	assert_true(edit._try_continue_curve_to_neighbor(true))
+	var right := doc.edges.get_edge(right_eid)
+	assert_eq(right.curve, EdgeData.CurveKind.QUAD)
+	assert_eq(right.cp1, Vector2(4, -1))
+	assert_eq(sel.of_kind(SelectionModel.Kind.EDGE), [right_eid])  # replaced, not added to
+	var snap := ctx.history.undo(doc.snapshot())
+	doc.from_json(snap)
+	assert_eq(doc.edges.get_edge(right_eid).curve, EdgeData.CurveKind.STRAIGHT)  # one undo reverts it
+
+
+func test_alt_click_noop_without_alt_held() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	var canvas: CanvasView = s["canvas"]
+	edit.set_mode(EditTool.Mode.CURVE)
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(8, 4)))
+	var top_eid: int = canvas.pick_at_cursor_mode(EditTool.Mode.CURVE)["id"]
+	doc.edges.get_edge(top_eid).curve = EdgeData.CurveKind.QUAD
+	doc.edges.get_edge(top_eid).cp1 = Vector2(0, -3)
+	sel.select_only(SelectionModel.Kind.EDGE, top_eid)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(12, 8)))
+	var right_eid: int = canvas.pick_at_cursor_mode(EditTool.Mode.CURVE)["id"]
+	assert_false(edit._try_continue_curve_to_neighbor(false))
+	assert_eq(doc.edges.get_edge(right_eid).curve, EdgeData.CurveKind.STRAIGHT)
+
+
 func test_curve_mode_can_drag_cubics_second_handle_independently() -> void:
 	var s := _setup()
 	var edit: EditTool = s["edit"]

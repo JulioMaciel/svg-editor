@@ -1754,6 +1754,75 @@ static func mirror_edge_curves(doc: AssetDocument, edge_ids: Array, dir: int) ->
 	return touched
 
 
+## Curve mode's Alt+click "continue curve" gesture: bends `target_eid` (straight or already curved)
+## so its tangent at the vertex it shares with `source_eid` matches `source_eid`'s own tangent there
+## -- the bow continues across the shared vertex with no visible kink. `source_eid` must already be
+## curved (a straight edge has no tangent to continue) and the two edges must share exactly one
+## vertex. Promotes a STRAIGHT/QUAD target to QUAD (its one control point IS the tangent at both
+## ends, so setting the shared-vertex tangent is the whole job); a CUBIC target keeps its far handle
+## untouched and only the near slot (`cp1` if the shared vertex is `a`, `cp2` if `b`) is overwritten
+## -- whichever kind, the touched slot's extra "force" handles are cleared so the primary offset
+## alone (not a blend) satisfies the tangent exactly. The new handle's offset from the shared vertex
+## scales with `target_eid`'s own chord length relative to `source_eid`'s (same offset-to-chord-
+## length ratio as the source), so the bow looks proportioned instead of comically over/undersized on
+## a much longer/shorter neighbor. Returns false (no mutation) if the source isn't curved, the edges
+## don't share a vertex, or either chord/the source's own handle offset is degenerate (zero length --
+## direction undefined).
+static func continue_curve_to_neighbor(doc: AssetDocument, source_eid: int, target_eid: int) -> bool:
+	var src := doc.edges.get_edge(source_eid)
+	var tgt := doc.edges.get_edge(target_eid)
+	if src == null or tgt == null or src.curve == EdgeData.CurveKind.STRAIGHT:
+		return false
+	var shared := _edges_shared_vertex(src, tgt)
+	if shared == -1:
+		return false
+	var src_pa := doc.vertices.get_pos(src.a)
+	var src_pb := doc.vertices.get_pos(src.b)
+	var tgt_pa := doc.vertices.get_pos(tgt.a)
+	var tgt_pb := doc.vertices.get_pos(tgt.b)
+	var v_pos := doc.vertices.get_pos(shared)
+	var near_control := _edge_near_control(src, shared, src_pa, src_pb)
+	var d := v_pos - near_control  # direction continuing straight past the shared vertex, away from src
+	if d.length_squared() < 0.0001:
+		return false
+	var chord_src := (src_pb - src_pa).length()
+	var chord_tgt := (tgt_pb - tgt_pa).length()
+	if chord_src < 0.0001 or chord_tgt < 0.0001:
+		return false
+	var new_control := v_pos + d * (chord_tgt / chord_src)
+	if tgt.curve == EdgeData.CurveKind.CUBIC:
+		if shared == tgt.a:
+			tgt.cp1 = new_control - tgt_pa
+			tgt.extra_cp1.clear()
+		else:
+			tgt.cp2 = new_control - tgt_pb
+			tgt.extra_cp2.clear()
+	else:
+		tgt.curve = EdgeData.CurveKind.QUAD
+		tgt.cp1 = new_control - (tgt_pa + tgt_pb) * 0.5
+		tgt.extra_cp1.clear()
+	return true
+
+
+## The control point of curved edge `e` nearest shared vertex `v` -- QUAD has only the one (chord-
+## midpoint-anchored) control; CUBIC's `cp1`/`cp2` are each anchored to a specific endpoint (`a`/`b`
+## respectively), so whichever one touches `v` is the one that determines the tangent there.
+static func _edge_near_control(e: EdgeData, v: int, pa: Vector2, pb: Vector2) -> Vector2:
+	var controls := e.abs_controls(pa, pb)
+	if e.curve == EdgeData.CurveKind.CUBIC:
+		return controls[0] if v == e.a else controls[1]
+	return controls[0]
+
+
+## The vertex `e1`/`e2` share, or -1 if they share none (or share two -- a degenerate duplicate edge).
+static func _edges_shared_vertex(e1: EdgeData, e2: EdgeData) -> int:
+	if e1.a == e2.a or e1.a == e2.b:
+		return e1.a
+	if e1.b == e2.a or e1.b == e2.b:
+		return e1.b
+	return -1
+
+
 ## Rebuilds face `fid`'s own loop in place so its replace-side run of vertices becomes an exact
 ## mirror of its keep-side run, keeping the face a single loop (never split into two faces). A
 ## no-op (face left completely untouched, including every one of its boundary edges) unless the

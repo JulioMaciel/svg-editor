@@ -5,6 +5,38 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-18 (4) — Curve mode: Alt+click a neighbor edge to continue the selected curve's angle
+
+New Curve-mode gesture: with exactly one curved edge selected, Alt+clicking a neighbor edge (one
+sharing a vertex with it) bends that neighbor instead of just selecting it — its tangent at the
+shared vertex is set to continue the selected edge's own tangent there, so the bow carries on
+smoothly across the joint instead of kinking into a straight (or independently-curved) segment.
+
+`TopologyOps.continue_curve_to_neighbor(doc, source_eid, target_eid)` (`features/topology_ops.gd`)
+is the pure op: finds the shared vertex, reads the source's control point nearest it (QUAD's lone
+control, or CUBIC's `cp1`/`cp2` depending which endpoint the vertex is), and places the target's own
+near control on the straight-line continuation of that direction past the vertex — scaled by the
+target's chord length relative to the source's, so the bow stays proportioned instead of blowing up
+on a much longer/shorter neighbor. A STRAIGHT or QUAD target is (re)set as QUAD outright (its one
+control point IS the tangent at both ends); a CUBIC target only has its near slot overwritten, the
+far one left alone — either way the touched slot's extra "force" handles (CLAUDE.md "Multi-handle
+curved edges") are cleared so the primary offset alone satisfies the tangent exactly, not a blend.
+
+`EditTool._try_continue_curve_to_neighbor(alt_held)` (`features/edit_tool.gd`) is the gesture:
+checked first in `on_pressed`, ahead of `_try_grab_handle`, since a straight neighbor's own "handle"
+sits right at its chord midpoint — the same spot a click there would land. `alt_held` is threaded in
+as an explicit param (from the live `Input` state at the real call site) rather than polled inside,
+same test seam idiom `_try_add_extra_handle`'s `ctrl_held` already used. On success the target is
+selected (replacing the old selection), one undo step. Mentioned in the Curve toolbar button's own
+hover tooltip now, alongside a stale `(C)` cycle-kind key it was still advertising (the actual
+default moved to `0` back on 2026-08-03 — fixed as part of this same edit).
+
+Tests: `topology_ops_test.gd` covers the pure op (STRAIGHT→QUAD promotion, CUBIC near-slot-only,
+no-op on a straight source, no-op when the edges don't share a vertex); `edit_tool_test.gd` covers
+the gesture end-to-end (Alt+click bends + reselects + one undo; no Alt = no-op, falls through).
+
+---
+
 ## 2026-08-18 (3) — Paint column redesign; hand-painted texture became an independent overlay
 
 Two related changes, requested together: a Paint-column UI simplification, and a real architecture

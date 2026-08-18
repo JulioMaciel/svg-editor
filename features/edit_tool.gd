@@ -115,6 +115,12 @@ func on_pressed(cell: Vector2i, additive: bool) -> void:
 	if ctx.canvas != null:
 		ctx.canvas.clear_insert_preview()  # the press commits it; drop the ghost during the gesture
 		ctx.canvas.clear_fill_preview()
+	# Curve mode, Alt+click: instead of selecting the clicked neighbor edge outright, bend it to
+	# continue the lone selected edge's own curve angle across their shared vertex — checked first,
+	# ahead of _try_grab_handle, since the neighbor's own handle (a straight edge's sits mid-chord)
+	# would otherwise often sit right where the click lands.
+	if mode == Mode.CURVE and _try_continue_curve_to_neighbor(Input.is_key_pressed(KEY_ALT)):
+		return
 	# Curve mode only: pressing exactly on the shown handle bends the curve instead of
 	# selecting/moving the edge — checked first since a straight edge's handle sits ON the chord
 	# (its midpoint). Edge mode has no handle to grab, so a press there always selects/moves.
@@ -411,6 +417,35 @@ func _try_grab_handle() -> bool:
 	_handle_edge_id = hit["edge_id"]
 	_handle_idx = hit["handle_idx"]
 	_state = HANDLE
+	return true
+
+
+## Curve mode, Alt+click on a neighbor of the lone selected curved edge: bends the clicked edge
+## (TopologyOps.continue_curve_to_neighbor) so its own curve continues the selected edge's tangent
+## across their shared vertex, then selects it (replacing the old selection) so it's immediately
+## draggable/cyclable like any other freshly-picked curve. A no-op (falls through to the normal
+## grab-handle/select path) unless Alt is held, exactly one curved edge is selected, and the click
+## actually lands on a different edge.
+## `alt_held` is read from the live `Input` state at the `on_pressed` call site (not polled here
+## directly) so a test can drive this deterministically instead of faking global key state -- same
+## seam idiom `_try_add_extra_handle`'s `ctrl_held` uses.
+func _try_continue_curve_to_neighbor(alt_held: bool) -> bool:
+	if ctx.canvas == null or not alt_held:
+		return false
+	var sel := ctx.selection.of_kind(SelectionModel.Kind.EDGE)
+	if sel.size() != 1:
+		return false
+	var hit := _pick()
+	if hit["kind"] != SelectionModel.Kind.EDGE or hit["id"] == sel[0]:
+		return false
+	var target_id: int = hit["id"]
+	ctx.begin_change()
+	if not TopologyOps.continue_curve_to_neighbor(ctx.doc, sel[0], target_id):
+		ctx.end_change()
+		return false
+	ctx.selection.select_only(SelectionModel.Kind.EDGE, target_id)
+	ctx.end_change()
+	DebugLog.line("[edit] continue curve e%d -> e%d" % [sel[0], target_id])
 	return true
 
 

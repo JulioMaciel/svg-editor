@@ -260,7 +260,7 @@ the shared game-facing atlas by Atlas Export (`AtlasExportCoordinator`, the one 
   time it ran with `_active == null` (Esc's "return to no tool" step already reached this state pre-
   existing this change, just rarely, since most post-Esc actions went through the null-safe
   `set_active` path instead); now null-guarded. See `tests/unit/tool_controller_test.gd`.
-- **Curved edges (quadratic/cubic bezier) — bending is Curve mode's job only, never Edge mode's.** Reverses the old "straight lines only" deferral. An edge's `cp1`/`cp2` are fractional **offsets** (not positions) so a curve rides along for free when its vertices move/mirror — see Domain model above. **Curve mode** (toolbar/`5`) is the sole interaction path: shows the hovered/selected edge's handle(s) (a single chord-midpoint handle for QUAD, both endpoint-anchored handles for CUBIC — a fresh edge's offset is zero, so it's invisible until dragged), press-on-handle bends/drags it (lazy-undo, `EditTool._drag_handle`/`_try_grab_handle`), press elsewhere on the chord selects without moving the body, right-click straightens (`curve = STRAIGHT`, data kept in case you cycle back), and `C` cycles STRAIGHT→QUAD→CUBIC on the lone selected edge (`EditTool.cycle_curve_kind`). **Edge mode never shows or grabs a handle** — pressing anywhere on an edge there, including the old handle's exact spot, just selects/moves the edge body like any other point on the chord; switch to Curve mode to bend it. The handle drag always snaps to the nearest 0.1 grid cell (decimal-grid resolution, unconditional — no toggle, see "Curve/gradient handle drags always snap to the decimal grid" below) and magnet-snaps toward another curve handle's x/y in the same shape when close. Faces bow their fill to match a curved boundary (`AssetDocument.curved_faces`, Settings-seeded default + per-doc override, SettingsDialog checkbox) — **on by default** so a bowed edge never looks clipped by a flat fill; toggle off for the old flat-polygon-fill behavior.
+- **Curved edges (quadratic/cubic bezier) — bending is Curve mode's job only, never Edge mode's.** Reverses the old "straight lines only" deferral. An edge's `cp1`/`cp2` are fractional **offsets** (not positions) so a curve rides along for free when its vertices move/mirror — see Domain model above. **Curve mode** (toolbar/`5`) is the sole interaction path: shows the hovered/selected edge's handle(s) (a single chord-midpoint handle for QUAD, both endpoint-anchored handles for CUBIC — a fresh edge's offset is zero, so it's invisible until dragged), press-on-handle bends/drags it (lazy-undo, `EditTool._drag_handle`/`_try_grab_handle`), press elsewhere on the chord selects without moving the body, right-click straightens (`curve = STRAIGHT`, data kept in case you cycle back), and `0` cycles STRAIGHT→QUAD→CUBIC on the lone selected edge (`EditTool.cycle_curve_kind`). **Edge mode never shows or grabs a handle** — pressing anywhere on an edge there, including the old handle's exact spot, just selects/moves the edge body like any other point on the chord; switch to Curve mode to bend it. The handle drag always snaps to the nearest 0.1 grid cell (decimal-grid resolution, unconditional — no toggle, see "Curve/gradient handle drags always snap to the decimal grid" below) and magnet-snaps toward another curve handle's x/y in the same shape when close. Faces bow their fill to match a curved boundary (`AssetDocument.curved_faces`, Settings-seeded default + per-doc override, SettingsDialog checkbox) — **on by default** so a bowed edge never looks clipped by a flat fill; toggle off for the old flat-polygon-fill behavior.
 - **Multi-handle curved edges — optional extra "force" handles per curve slot, default off (a curve
   still has exactly its usual 1 (QUAD)/2 (CUBIC) handles until the user explicitly adds more).**
   `EdgeData.extra_cp1`/`extra_cp2` (`Array[Vector2]`, empty by default) hold additional offsets for
@@ -291,6 +291,21 @@ the shared game-facing atlas by Atlas Export (`AtlasExportCoordinator`, the one 
   extra handles into two consistent N-handle halves isn't well-defined the same way a single bezier
   split is, so this is an explicit simplification, not an oversight. `AssetDocument.FORMAT_VERSION`
   37.
+- **Continue curve angle — Curve mode, Alt+click a neighbor edge (2026-08-18).** With exactly one
+  curved edge selected, Alt+clicking an edge sharing a vertex with it bends that neighbor (instead of
+  just selecting it) so its tangent at the shared vertex continues the selected edge's own tangent
+  there — no kink where a bow meets the next edge. `TopologyOps.continue_curve_to_neighbor(doc,
+  source_eid, target_eid)` is the pure op: reads the source's control point nearest the shared vertex
+  (QUAD's lone control; CUBIC's `cp1`/`cp2` depending which endpoint it is), and places the target's
+  own near control on the straight-line continuation of that direction past the vertex, scaled by the
+  target's chord length relative to the source's (keeps the bow proportioned across differently-sized
+  neighbors). A STRAIGHT/QUAD target is (re)set as QUAD; a CUBIC target only has its near slot
+  overwritten, the far one untouched — either way the touched slot's extra "force" handles (see
+  "Multi-handle curved edges" above) are cleared so the primary offset alone satisfies the tangent
+  exactly. `EditTool._try_continue_curve_to_neighbor(alt_held)` is checked first in `on_pressed`,
+  ahead of `_try_grab_handle` (a straight neighbor's own handle sits right at its chord midpoint,
+  where a click would otherwise land); on success the target is selected (replacing the old
+  selection), one undo step. Mentioned in the Curve toolbar button's own hover tooltip.
 - **Per-shape z-order (bring to front / bring forward / send backward / send to back) — a "shape"
   (face + its boundary edges, same unit `boundary_edge_ids` already defines) reorders as one, even
   though `FaceStore` and `EdgeStore` keep independent paint orders.** Reverses the old "z-order is
