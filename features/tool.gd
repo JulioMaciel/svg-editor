@@ -35,6 +35,11 @@ func on_pressed(_cell: Vector2i, _additive: bool) -> void:
 	pass
 
 
+## Left-button double-click, in place of on_pressed for that press.
+func on_double_pressed(_cell: Vector2i) -> void:
+	pass
+
+
 func on_dragged(_cell: Vector2i) -> void:
 	pass
 

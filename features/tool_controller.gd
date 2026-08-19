@@ -42,6 +42,7 @@ func _init(ctx: ToolContext) -> void:
 
 func connect_canvas(canvas: CanvasView) -> void:
 	canvas.pointer_pressed.connect(_on_pressed)
+	canvas.pointer_double_clicked.connect(_on_double_pressed)
 	canvas.pointer_dragged.connect(_on_dragged)
 	canvas.pointer_released.connect(_on_released)
 	canvas.pointer_hovered.connect(_on_hover)
@@ -158,6 +159,11 @@ func _on_pressed(cell: Vector2i, additive: bool) -> void:
 			_ctx.selection.clear()
 	if _active != null:
 		_active.on_pressed(cell, additive)
+
+
+func _on_double_pressed(cell: Vector2i) -> void:
+	if _active != null:
+		_active.on_double_pressed(cell)
 
 
 func _on_dragged(cell: Vector2i) -> void:

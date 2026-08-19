@@ -306,6 +306,22 @@ the shared game-facing atlas by Atlas Export (`AtlasExportCoordinator`, the one 
   ahead of `_try_grab_handle` (a straight neighbor's own handle sits right at its chord midpoint,
   where a click would otherwise land); on success the target is selected (replacing the old
   selection), one undo step. Mentioned in the Curve toolbar button's own hover tooltip.
+- **Double-click chain-select — Edge/Curve mode, double-click an edge (2026-08-18).** Selects the
+  clicked edge plus every edge reachable by walking its shape's boundary loop outward in both
+  directions through "smooth" corners only — a shared vertex where the two edges' tangents turn
+  less than 45° keeps the chain going, 45° or more (an actual corner/point) stops it, so
+  double-clicking one segment of a rounded boundary (several short edges/arcs) selects the whole
+  rounded run without spilling onto the shape's real corners. `CanvasView.pointer_double_clicked`
+  (Godot's own `mb.double_click` flag on a left press, replacing `pointer_pressed` for that press
+  only) → `Tool.on_double_pressed` (no-op base hook, forwarded by `ToolController` like every other
+  pointer signal) → `EditTool.on_double_pressed`, the only override, scoped to Edge/Curve mode.
+  `_select_edge_chain`/`_walk_chain` scope the walk to the clicked edge's own shape
+  (`_shape_edges_for`, the same helper Curve mode's handle-alignment uses) and stop on a sharp
+  corner, a branch (more than one other in-scope edge at a vertex), or wrapping back onto an
+  already-selected edge (a fully-smooth closed loop selects everything without hanging).
+  `_corner_angle_deg`/`_edge_tangent_away` read each edge's true tangent at the shared vertex via
+  `EdgeData.sample()`'s first/last two points, not the straight chord, so a bowed edge's real
+  curvature decides the angle.
 - **Per-shape z-order (bring to front / bring forward / send backward / send to back) — a "shape"
   (face + its boundary edges, same unit `boundary_edge_ids` already defines) reorders as one, even
   though `FaceStore` and `EdgeStore` keep independent paint orders.** Reverses the old "z-order is

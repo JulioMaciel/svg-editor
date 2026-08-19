@@ -9,6 +9,7 @@ extends Control
 signal cursor_moved(cell: Vector2i)        # cell-granular: fires only when the snapped cell changes (status bar)
 signal view_changed
 signal pointer_pressed(cell: Vector2i, additive: bool)
+signal pointer_double_clicked(cell: Vector2i)  # left button double-click, in place of pointer_pressed for that press
 signal pointer_dragged(cell: Vector2i)
 signal pointer_released(cell: Vector2i)
 signal pointer_hovered(cell: Vector2i)     # per-motion: fires on every move so proximity hover re-picks continuously
@@ -1015,7 +1016,10 @@ func _handle_button(mb: InputEventMouseButton) -> void:
 		var cell := _cell_at(mb.position)
 		if mb.pressed:
 			_dragging = true
-			pointer_pressed.emit(cell, mb.shift_pressed)
+			if mb.double_click:
+				pointer_double_clicked.emit(cell)
+			else:
+				pointer_pressed.emit(cell, mb.shift_pressed)
 		else:
 			_dragging = false
 			pointer_released.emit(cell)

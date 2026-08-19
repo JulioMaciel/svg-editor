@@ -345,6 +345,87 @@ func on_secondary(cell: Vector2i) -> void:
 			DebugLog.line("[edit] straighten e%d" % hit["id"])
 
 
+## Corner turn angle (degrees) below which a double-click chain-select (see on_double_pressed)
+## keeps propagating through a shared vertex -- 0 = perfectly straight-through, 180 = a full
+## reversal. A sharp corner (a shape's actual "point") sits at or above this and stops the chain.
+const CHAIN_ANGLE_THRESHOLD_DEG := 45.0
+
+
+## Edge/Curve mode, double-click an edge: selects it plus every edge reachable by walking its
+## shape's boundary loop outward in both directions through "smooth" corners only (turn angle
+## below CHAIN_ANGLE_THRESHOLD_DEG at the shared vertex) -- so double-clicking one segment of a
+## rounded boundary selects the whole rounded run, stopping at the shape's actual sharp corners.
+## No-op outside Edge/Curve mode or off an edge.
+func on_double_pressed(_cell: Vector2i) -> void:
+	if mode != Mode.EDGE and mode != Mode.CURVE:
+		return
+	var hit := _pick()
+	if hit["kind"] != SelectionModel.Kind.EDGE:
+		return
+	_select_edge_chain(hit["id"])
+
+
+func _select_edge_chain(start_id: int) -> void:
+	var scope: Dictionary[int, bool] = {}
+	for eid in _shape_edges_for(start_id):
+		scope[eid] = true
+	var selected: Dictionary[int, bool] = {start_id: true}
+	var start_edge := ctx.doc.edges.get_edge(start_id)
+	_walk_chain(start_id, start_edge.a, scope, selected)
+	_walk_chain(start_id, start_edge.b, scope, selected)
+	ctx.selection.clear()
+	for eid in selected:
+		ctx.selection.add(SelectionModel.Kind.EDGE, eid)
+	DebugLog.line("[edit] double-click chain from e%d -> %d edges" % [start_id, selected.size()])
+
+
+## Walks outward from `cur_id` across shared vertex `v`, adding each next edge to `selected` as
+## long as its corner turn at the shared vertex stays under the threshold -- stops at a sharp
+## corner, a branch (the vertex touches anything other than exactly one other in-scope edge), or
+## a next edge already selected (closed loop wrapped all the way around).
+func _walk_chain(cur_id: int, v: int, scope: Dictionary[int, bool], selected: Dictionary[int, bool]) -> void:
+	while true:
+		var candidates: Array[int] = []
+		for eid in ctx.doc.edges.using_vertex(v):
+			if eid != cur_id and scope.has(eid):
+				candidates.append(eid)
+		if candidates.size() != 1:
+			return
+		var next_id: int = candidates[0]
+		if selected.has(next_id):
+			return
+		if _corner_angle_deg(cur_id, next_id, v) >= CHAIN_ANGLE_THRESHOLD_DEG:
+			return
+		selected[next_id] = true
+		var next_edge := ctx.doc.edges.get_edge(next_id)
+		cur_id = next_id
+		v = next_edge.a if next_edge.b == v else next_edge.b
+
+
+## The turn angle (degrees, 0..180) between edges `id_a` and `id_b` at their shared vertex `v`:
+## how far the path bends there, not the raw angle between the two rays -- 0 means the two edges
+## continue in a straight line through `v`.
+func _corner_angle_deg(id_a: int, id_b: int, v: int) -> float:
+	var dir_a := _edge_tangent_away(id_a, v)
+	var dir_b := _edge_tangent_away(id_b, v)
+	if dir_a == Vector2.ZERO or dir_b == Vector2.ZERO:
+		return 0.0
+	return rad_to_deg(PI - absf(dir_a.angle_to(dir_b)))
+
+
+## Unit direction this edge heads at endpoint `v`, pointing away from `v` into the edge -- read
+## from `sample()` (the one place all curve math lives, see EdgeData's header) so a curved edge's
+## true tangent is used, not its straight chord.
+func _edge_tangent_away(edge_id: int, v: int) -> Vector2:
+	var e := ctx.doc.edges.get_edge(edge_id)
+	var pa := Vector2(ctx.doc.vertices.get_pos(e.a))
+	var pb := Vector2(ctx.doc.vertices.get_pos(e.b))
+	var pts := e.sample(pa, pb, 8)
+	if v == e.a:
+		return (pts[1] - pts[0]).normalized()
+	return (pts[pts.size() - 2] - pts[pts.size() - 1]).normalized()
+
+
 ## Face-mode bucket-fill: if the cursor sits inside an enclosed (unfilled) edge loop, create a face
 ## filling it on the active layer with the current color (one undo) and select it. Returns true if a
 ## fill happened (so the caller skips box-select). The region is known empty here — the press hit

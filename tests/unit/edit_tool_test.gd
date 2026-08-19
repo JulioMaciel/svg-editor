@@ -1384,3 +1384,118 @@ func test_curve_mode_handle_drag_never_shows_alignment_guide() -> void:
 	assert_false(canvas.has_alignment_guide_x())
 	assert_false(canvas.has_alignment_guide_y())
 	edit.on_released(Vector2i(8, 1))
+
+
+## --- Double-click chain-select (Edge/Curve mode) ------------------------------------------------
+
+## A plain square's 4 corners all turn 90° -- above the 45° threshold, so double-clicking one edge
+## must not spread to its neighbors.
+func test_double_click_edge_on_square_selects_only_that_edge() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	var canvas: CanvasView = s["canvas"]
+	edit.set_mode(EditTool.Mode.EDGE)
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED)
+	var mid := Vector2i(8, 4)  # top edge
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(mid))
+	var eid: int = canvas.pick_at_cursor_mode(EditTool.Mode.EDGE)["id"]
+	edit.on_double_pressed(mid)
+	assert_eq(sel.of_kind(SelectionModel.Kind.EDGE), [eid])
+
+
+## A rectangle with an extra collinear vertex on the middle of its top and bottom edges: the two
+## halves of each long edge turn 0° at that midpoint (keep chaining) but every real corner still
+## turns 90° (stop). Double-clicking one bottom half must pick up only its collinear twin, not the
+## side edges past the 90° corners.
+func test_double_click_edge_stops_at_sharp_corner_but_crosses_collinear_split() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	var canvas: CanvasView = s["canvas"]
+	edit.set_mode(EditTool.Mode.EDGE)
+	var layer := doc.layers.order()[0]
+	var corners: Array[Vector2i] = [
+		Vector2i(0, 0), Vector2i(10, 0), Vector2i(20, 0),
+		Vector2i(20, 10), Vector2i(10, 10), Vector2i(0, 10),
+	]
+	TopologyOps.add_polygon_shape(doc, corners, layer, Color.RED)
+	var v0 := doc.vertices.find_at(Vector2(0, 0))
+	var v1 := doc.vertices.find_at(Vector2(10, 0))
+	var v2 := doc.vertices.find_at(Vector2(20, 0))
+	var e01 := doc.edges.find_between(v0, v1)
+	var e12 := doc.edges.find_between(v1, v2)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(5, 0)))
+	edit.on_double_pressed(Vector2i(5, 0))
+	var picked := sel.of_kind(SelectionModel.Kind.EDGE)
+	picked.sort()
+	var expected := [e01, e12]
+	expected.sort()
+	assert_eq(picked, expected)
+
+
+## A 12-gon's corners each turn 30° -- comfortably under the threshold -- so a double-click must
+## walk the whole way around the closed loop and select every edge, without hanging on the wrap-
+## around back to the starting edge.
+func test_double_click_edge_wraps_whole_smooth_polygon_loop() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	var canvas: CanvasView = s["canvas"]
+	edit.set_mode(EditTool.Mode.EDGE)
+	var layer := doc.layers.order()[0]
+	var n := 12
+	var corners: Array[Vector2i] = []
+	for i in n:
+		var ang := -PI * 0.5 + float(i) * (TAU / float(n))
+		corners.append(Vector2i(100, 100) + Vector2i(roundi(cos(ang) * 100.0), roundi(sin(ang) * 100.0)))
+	TopologyOps.add_polygon_shape(doc, corners, layer, Color.RED)
+	var mid := (doc.vertices.get_pos(doc.vertices.ids()[0]) + doc.vertices.get_pos(doc.vertices.ids()[1])) * 0.5
+	canvas.set_cursor_for_test(_screen_for(mid))
+	edit.on_double_pressed(Vector2i(mid))
+	assert_size(sel.of_kind(SelectionModel.Kind.EDGE), n)
+
+
+## Curve mode: a Circle shape's 4 CUBIC arcs are tangent-continuous at every cardinal vertex (the
+## whole point of the "magic kappa" bezier-circle approximation), so a double-click on one arc must
+## chain around the entire circle.
+func test_double_click_curved_edge_selects_whole_smooth_circle_loop() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	var canvas: CanvasView = s["canvas"]
+	edit.set_mode(EditTool.Mode.CURVE)
+	var layer := doc.layers.order()[0]
+	var half := 8
+	var corners := ShapeTypes.grid_corners(ShapeTypes.Type.CIRCLE, doc.tile_period, Vector2i(20, 20), half)
+	var edge_curves := ShapeTypes.circle_edge_curves(half)
+	TopologyOps.add_polygon_shape(doc, corners, layer, Color.RED, edge_curves)
+	var eid: int = doc.edges.ids()[0]
+	var e := doc.edges.get_edge(eid)
+	var pa := doc.vertices.get_pos(e.a)
+	var pb := doc.vertices.get_pos(e.b)
+	var mid := e.sample(pa, pb, 8)[4]  # t=0.5 point on the true arc, off the straight chord
+	canvas.set_cursor_for_test(_screen_for(mid))
+	edit.on_double_pressed(Vector2i(mid))
+	assert_size(sel.of_kind(SelectionModel.Kind.EDGE), 4)
+	assert_empty(sel.of_kind(SelectionModel.Kind.VERTEX))
+
+
+## Vertex/Face/Shape mode: double-click is scoped to Edge/Curve mode only, so it must not touch
+## selection elsewhere.
+func test_double_click_noop_outside_edge_and_curve_mode() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	var canvas: CanvasView = s["canvas"]
+	# mode is VERTEX by default (see _setup)
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED)
+	var mid := Vector2i(8, 4)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(mid))
+	edit.on_double_pressed(mid)
+	assert_true(sel.is_empty())

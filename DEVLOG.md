@@ -5,6 +5,41 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-18 (5) — Edge/Curve mode: double-click an edge to chain-select smooth neighbors
+
+New gesture: double-clicking an edge in Edge or Curve mode selects it plus every edge reachable by
+walking its shape's boundary loop outward in both directions through "smooth" corners only — a
+shared vertex where the two edges' tangents turn less than 45° stays in the chain, a vertex turning
+45° or more (an actual corner/point of the shape) stops it. So double-clicking one segment of a
+rounded boundary (several short edges/arcs approximating a curve) selects the whole rounded run in
+one click, without spilling onto the shape's real corners.
+
+`CanvasView.pointer_double_clicked(cell)` (`ui/canvas_view.gd`) is a new signal, emitted from
+`_handle_button` in place of `pointer_pressed` when Godot's own `mb.double_click` flag is set on a
+left-button press — so the normal single-click select/drag path never fires for that press.
+`Tool.on_double_pressed(cell)` (`features/tool.gd`) is a new no-op base hook; `ToolController`
+(`features/tool_controller.gd`) connects and forwards it to the active tool, same shape as every
+other pointer signal.
+
+`EditTool.on_double_pressed` (`features/edit_tool.gd`) is the only override, scoped to Edge/Curve
+mode. `_select_edge_chain(start_id)` scopes the walk to the clicked edge's own shape (`_shape_edges_for`,
+the same `face_owning_edge` + `boundary_edge_ids` helper Curve mode's handle-alignment already
+uses) and walks outward from each of the start edge's two endpoints (`_walk_chain`) — at each
+vertex, continuing only if there's exactly one other in-scope edge there (no branch) and its corner
+turn is under `CHAIN_ANGLE_THRESHOLD_DEG` (45°); stops on a sharp corner, a branch, or wrapping back
+onto an already-selected edge (so a fully-smooth closed loop selects everything without hanging).
+`_corner_angle_deg`/`_edge_tangent_away` compute the turn from each edge's true tangent at the
+shared vertex — read via `EdgeData.sample()`'s first/last two points (the one place curve math
+lives), not the straight chord, so a bowed edge's real curvature decides the angle, not its
+endpoints' raw positions.
+
+Tests: `edit_tool_test.gd` — a plain square's 90° corners stop immediately; a rectangle with an
+extra collinear midpoint on two sides crosses the 0° split but stops at the real 90° corners; a
+12-gon (30° corners) wraps the whole closed loop; a Circle shape's 4 tangent-continuous CUBIC arcs
+chain around the whole circle; no-op outside Edge/Curve mode.
+
+---
+
 ## 2026-08-18 (4) — Curve mode: Alt+click a neighbor edge to continue the selected curve's angle
 
 New Curve-mode gesture: with exactly one curved edge selected, Alt+clicking a neighbor edge (one
