@@ -20,6 +20,7 @@ func _init() -> void:
 	_label.bbcode_enabled = true
 	_label.fit_content = true
 	_label.scroll_active = false
+	_label.autowrap_mode = TextServer.AUTOWRAP_OFF  # no width to wrap against -- unset, it collapses to ~1 char/line, exploding height (the "thin full-height strip" bug)
 	_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_label.add_theme_font_size_override(&"normal_font_size", 12)
 	_label.add_theme_color_override(&"default_color", ThemeProvider.COLOR_TEXT)
