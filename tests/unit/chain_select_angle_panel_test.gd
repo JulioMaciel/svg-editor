@@ -1,26 +1,28 @@
 extends "res://tests/framework/node_test_case.gd"
-## ChainSelectAnglePanel: collapsed by default, expands to reveal the gauge, relays angle_changed on
-## slider drag, set_angle seeds silently.
+## ChainSelectAnglePanel: collapsed by default, expands to reveal the gauge, relays the embedded
+## AngleGauge's value_changed as angle_changed, set_angle seeds silently.
 
 
 func test_gauge_row_hidden_until_expanded() -> void:
 	var p := ChainSelectAnglePanel.new()
 	_mount(p)
-	assert_false(p.slider().get_parent().visible)
+	assert_false(p.gauge().get_parent().visible)
 	p.toggle_button().button_pressed = true
-	assert_true(p.slider().get_parent().visible)
+	assert_true(p.gauge().get_parent().visible)
 	p.toggle_button().button_pressed = false
-	assert_false(p.slider().get_parent().visible)
+	assert_false(p.gauge().get_parent().visible)
 
 
-func test_slider_change_relays_angle_changed() -> void:
+func test_gauge_change_relays_angle_changed() -> void:
 	var p := ChainSelectAnglePanel.new()
 	_mount(p)
+	p.gauge().size = Vector2(150, 84)  # bypass container/anchor layout timing
 	var got: Array[int] = []
 	p.angle_changed.connect(func(deg: int) -> void: got.append(deg))
-	p.slider().value = 60
-	assert_eq(got, [60])
-	assert_eq(p.angle(), 60)
+	var center := Vector2(p.gauge().size.x * 0.5, p.gauge().size.y - 4.0)
+	p.gauge().set_from_local_point(center + Vector2(60, 0))  # right end -- max
+	assert_eq(got, [360])
+	assert_eq(p.angle(), 360)
 
 
 func test_set_angle_seeds_without_emitting() -> void:
@@ -36,7 +38,7 @@ func test_set_angle_seeds_without_emitting() -> void:
 func test_set_angle_clamps_to_range() -> void:
 	var p := ChainSelectAnglePanel.new()
 	_mount(p)
-	p.set_angle(0)
+	p.set_angle(-30)
 	assert_eq(p.angle(), ChainSelectAnglePanel.MIN_DEG)
 	p.set_angle(999)
 	assert_eq(p.angle(), ChainSelectAnglePanel.MAX_DEG)

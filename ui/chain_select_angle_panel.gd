@@ -2,24 +2,23 @@ class_name ChainSelectAnglePanel
 extends PanelContainer
 ## Small floating overlay docked in the canvas's bottom-right corner, shown only while Edit tool is
 ## in Edge or Curve mode (editor_shell._refresh_tool_ui). Collapsed, it's a single icon-only toggle
-## button (protractor glyph); clicking it expands the panel LEFTWARD to reveal a 15°-stepped gauge
-## (a value label + HSlider) controlling EditTool's double-click chain-select corner-turn threshold
-## (ctx.chain_select_angle_deg -- see CLAUDE.md "Double-click chain-select"). Built entirely in
-## _init() (no .tscn), same off-tree-timing reason as ViewOptionsPanel (see its own header comment).
+## button (protractor glyph); clicking it expands the panel LEFTWARD to reveal an AngleGauge (a
+## semicircular click/drag dial, 15°-stepped, 0..360) controlling EditTool's double-click
+## chain-select corner-turn threshold (ctx.chain_select_angle_deg -- see CLAUDE.md "Double-click
+## chain-select"). Built entirely in _init() (no .tscn), same off-tree-timing reason as
+## ViewOptionsPanel (see its own header comment).
 
 signal angle_changed(deg: int)
 
-const MIN_DEG := 15
-const MAX_DEG := 90
+const MIN_DEG := 0
+const MAX_DEG := 360
 const STEP_DEG := 15
 const DEFAULT_DEG := 45
 const _BTN_SIZE := Vector2(32, 28)
-const _SLIDER_WIDTH := 96.0
 
 var _hb: HBoxContainer
 var _gauge_row: HBoxContainer
-var _slider := HSlider.new()
-var _value_label := Label.new()
+var _gauge := AngleGauge.new()
 var _toggle_btn := RichTooltipButton.new()
 var _margin := 8.0
 
@@ -31,20 +30,14 @@ func _init() -> void:
 	add_child(_hb)
 
 	_gauge_row = HBoxContainer.new()
-	_gauge_row.add_theme_constant_override(&"separation", 6)
 	_gauge_row.visible = false
-	_value_label.custom_minimum_size = Vector2(30, 0)
-	_value_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_gauge_row.add_child(_value_label)
-	_slider.min_value = MIN_DEG
-	_slider.max_value = MAX_DEG
-	_slider.step = STEP_DEG
-	_slider.value = DEFAULT_DEG
-	_slider.custom_minimum_size = Vector2(_SLIDER_WIDTH, 0)
-	_slider.focus_mode = Control.FOCUS_NONE
-	_slider.tooltip_text = "Corners at or above this angle stop the chain"
-	_slider.value_changed.connect(_on_slider_changed)
-	_gauge_row.add_child(_slider)
+	_gauge.min_value = MIN_DEG
+	_gauge.max_value = MAX_DEG
+	_gauge.step = STEP_DEG
+	_gauge.value = DEFAULT_DEG
+	_gauge.tooltip_text = "Corners at or above this angle stop the chain"
+	_gauge.value_changed.connect(_on_gauge_changed)
+	_gauge_row.add_child(_gauge)
 	_hb.add_child(_gauge_row)
 
 	_toggle_btn.toggle_mode = true
@@ -60,42 +53,33 @@ func _init() -> void:
 	_toggle_btn.add_child(glyph)
 	_hb.add_child(_toggle_btn)
 
-	_set_value_label(DEFAULT_DEG)
-
 
 func _on_toggle_toggled(on: bool) -> void:
 	_gauge_row.visible = on
 	_reanchor()
 
 
-func _on_slider_changed(v: float) -> void:
-	var deg := int(round(v))
-	_set_value_label(deg)
+func _on_gauge_changed(deg: int) -> void:
 	angle_changed.emit(deg)
-
-
-func _set_value_label(deg: int) -> void:
-	_value_label.text = "%d°" % deg
 
 
 ## Seeds the gauge's value (from Settings at boot) without emitting angle_changed.
 func set_angle(deg: int) -> void:
-	_slider.set_value_no_signal(clampi(deg, MIN_DEG, MAX_DEG))
-	_set_value_label(int(_slider.value))
+	_gauge.set_value(deg)
 
 
 func angle() -> int:
-	return int(_slider.value)
+	return _gauge.value
 
 
-## Test seams: the expand/collapse toggle button and the slider, so tests can drive/inspect them
+## Test seams: the expand/collapse toggle button and the dial, so tests can drive/inspect them
 ## directly (same idiom as ViewOptionsPanel.button_for).
 func toggle_button() -> Button:
 	return _toggle_btn
 
 
-func slider() -> HSlider:
-	return _slider
+func gauge() -> AngleGauge:
+	return _gauge
 
 
 ## Anchors to the parent's bottom-right corner, `margin` px in from both edges -- same "compute

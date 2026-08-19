@@ -62,6 +62,46 @@ UI: Paint column's existing buttons renamed for shape-scope clarity ("Paint as F
 edge expands to its 2 endpoint vertex ids at `editor_shell._vertex_color_target_ids`). No live-drag
 preview session for v1 (explicit click-to-apply only, matching what was asked for).
 
+## 2026-08-19 (2) — Chain-select angle control became a real speedometer-style dial, range 0..360
+
+Follow-up to the floating gauge below: swapped the plain `HSlider` (15..90) for a self-contained
+click/drag semicircular dial, and widened the range to the full 0..360 the corner-turn math can
+meaningfully use.
+
+`AngleGauge` (`ui/angle_gauge.gd`, new) is a standalone `Control` — colored red→orange→yellow→
+yellow-green→green band (6 solid-color `draw_arc` wedges, reference-image style), tick marks every
+90 value-degrees, a needle, and a digital "N°" read-out drawn at the pivot — with its own click/drag
+hit-testing (`_gui_input` → `_set_from_mouse`) rather than delegating to any native Range control.
+`_raw_theta(t)` is the one place the sweep-fraction↔on-screen-angle mapping lives, in Godot's native
+`draw_arc`/`Vector2(cos,sin)` convention (0 = right, increasing = clockwise since +Y is down): the
+dial sweeps left (t=0, raw -PI) through the top (t=0.5, raw -PI/2) to right (t=1, raw 0) — chosen so
+the drawing formula and the hit-test's inverse (`atan2(dy, dx)` against the same center) share the
+same convention by construction, rather than two independently-derived formulas that could disagree
+on a sign. A drag below center (outside the valid upper semicircle) clamps to whichever end (0/360)
+is nearer, split at the straight-down point (raw theta PI/2). `set_from_local_point(pos)` is a public
+test seam mirroring exactly what a real click/drag computes, since manually constructing
+`InputEventMouseButton`/`Motion` and driving them through `_gui_input` would just be re-testing
+Godot's own input plumbing, not this class's conversion logic — same "explicit param instead of
+faking global/engine state" idiom `EditTool.set_modifier_override_for_test` already uses.
+
+Range widened from 15..90 to `AngleGauge`'s new default 0..360 (`ChainSelectAnglePanel.MIN_DEG`/
+`MAX_DEG` follow suit) — meaningful at both new extremes since `EditTool._corner_angle_deg` can
+never exceed 180° in practice: 0 makes every double-click select just the clicked edge (chain never
+propagates), 360 makes the chain never stop on angle alone (only a branch or wrapping back to the
+start ends it) — "select the whole smooth run no matter how sharp its corners are."
+
+`ChainSelectAnglePanel` swapped its `_slider`/`_value_label` pair for one embedded `AngleGauge`
+(`gauge()` replaces the old `slider()` test seam) — the gauge draws its own value read-out now, so
+there's no separate label control left to keep in sync. Everything else (collapsed icon-only toggle,
+expand-leftward `anchor_bottom_right`, Settings persistence via `UI_CHAIN_SELECT_ANGLE_DEG`, only
+visible in Edge/Curve mode) is unchanged from the entry below.
+
+Tests: `angle_gauge_test.gd` (new) covers defaults, `set_value`'s silent seed + step-snap + clamp,
+and `set_from_local_point` at each cardinal direction (left/right/top exact values, both sides of
+the below-center clamp split, and a same-value click re-firing nothing). `chain_select_angle_panel_test.gd` updated to drive the embedded gauge instead of a slider.
+
+---
+
 ## 2026-08-19 — Edge/Curve mode: a floating gauge to adjust the chain-select angle limit
 
 The double-click chain-select threshold (2026-08-18 (5) below) was a fixed 45°. It's now

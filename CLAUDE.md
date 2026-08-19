@@ -329,7 +329,7 @@ the shared game-facing atlas by Atlas Export (`AtlasExportCoordinator`, the one 
   where a click would otherwise land); on success the target is selected (replacing the old
   selection), one undo step. Mentioned in the Curve toolbar button's own hover tooltip.
 - **Double-click chain-select — Edge/Curve mode, double-click an edge (2026-08-18, threshold made
-  user-adjustable 2026-08-19).** Selects the clicked edge plus every edge reachable by walking its
+  user-adjustable via a gauge 2026-08-19).** Selects the clicked edge plus every edge reachable by walking its
   shape's boundary loop outward in both directions through "smooth" corners only — a shared vertex
   where the two edges' tangents turn less than `ctx.chain_select_angle_deg` (default 45°, 15°-step
   adjustable, see below) keeps the chain going, at or above it (an actual corner/point) stops it, so
@@ -352,7 +352,13 @@ the shared game-facing atlas by Atlas Export (`AtlasExportCoordinator`, the one 
   `_mirror_curve_mode_active()` check). Collapsed it's one icon-only toggle; clicking it expands the
   panel LEFTWARD (its own `anchor_bottom_right`, mirroring `ViewOptionsPanel.anchor_top_right`'s
   math to the opposite corner, re-run on every expand/collapse since the panel's own size changes
-  then) to reveal a 15°-stepped `HSlider` (15..90).
+  then) to reveal `AngleGauge` (`ui/angle_gauge.gd`) — a self-contained semicircular click/drag dial
+  (colored red→green band, tick marks, needle, digital read-out), 15°-stepped over the full 0..360
+  range (0 = never chain past the first vertex either way; 360 = never stop on angle alone, only on
+  a branch or the loop wrapping back to the start — the turn angle `_corner_angle_deg` computes can
+  never exceed 180° in practice, so cranking the gauge past that is a deliberate "select the whole
+  smooth run no matter what" extreme, not a dead zone). A drag outside the dial's valid upper
+  semicircle clamps to whichever end (0/360) is nearer, split at the straight-down point.
 - **Per-shape z-order (bring to front / bring forward / send backward / send to back) — a "shape"
   (face + its boundary edges, same unit `boundary_edge_ids` already defines) reorders as one, even
   though `FaceStore` and `EdgeStore` keep independent paint orders.** Reverses the old "z-order is
