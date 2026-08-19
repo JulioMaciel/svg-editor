@@ -85,12 +85,26 @@ func _snap(v: int) -> int:
 	return clampi(stepped, min_value, max_value)
 
 
+## Draw and hit-test both size themselves off `custom_minimum_size`, NOT the live `size` --
+## nothing in this control's container chain ever grants it more room than its declared minimum
+## (no SIZE_EXPAND_FILL flag anywhere between it and ChainSelectAnglePanel), but a Container's
+## top-down child-resize pass is deferred a frame behind a visibility/size change that triggers it
+## (unlike the bottom-up get_combined_minimum_size() query, which is always fresh) -- reading
+## `size` here risked one real frame of drawing at a stale (often zero) size right after
+## ChainSelectAnglePanel expands. `custom_minimum_size` is set once in _init() and never changes,
+## so it's always correct immediately.
+func _gauge_size() -> Vector2:
+	return custom_minimum_size
+
+
 func _radius() -> float:
-	return minf(size.x * 0.5 - _SIDE_MARGIN, size.y - _BOTTOM_MARGIN - 6.0)
+	var s := _gauge_size()
+	return minf(s.x * 0.5 - _SIDE_MARGIN, s.y - _BOTTOM_MARGIN - 6.0)
 
 
 func _center() -> Vector2:
-	return Vector2(size.x * 0.5, size.y - _BOTTOM_MARGIN)
+	var s := _gauge_size()
+	return Vector2(s.x * 0.5, s.y - _BOTTOM_MARGIN)
 
 
 ## Gauge angle (Godot's native draw convention) for sweep fraction `t` (0 = left end, 1 = right
@@ -126,4 +140,4 @@ func _draw() -> void:
 	var font := get_theme_default_font()
 	if font != null:
 		draw_string(font, Vector2(0.0, center.y - 2.0), "%d°" % value,
-			HORIZONTAL_ALIGNMENT_CENTER, size.x, 12, ThemeProvider.COLOR_TEXT_BRIGHT)
+			HORIZONTAL_ALIGNMENT_CENTER, _gauge_size().x, 12, ThemeProvider.COLOR_TEXT_BRIGHT)

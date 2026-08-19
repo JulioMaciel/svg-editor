@@ -62,6 +62,46 @@ UI: Paint column's existing buttons renamed for shape-scope clarity ("Paint as F
 edge expands to its 2 endpoint vertex ids at `editor_shell._vertex_color_target_ids`). No live-drag
 preview session for v1 (explicit click-to-apply only, matching what was asked for).
 
+## 2026-08-19 (3) — Fixed: ChainSelectAnglePanel got stuck expanded on collapse; toggle shows text
+
+Two follow-ups from user feedback on the gauge below.
+
+**Bug: collapsing the panel back down didn't shrink it — it stayed stuck at the expanded size.**
+Root cause: `_reanchor()` used to assign `self.size = target` directly. `Control.size`'s setter
+clamps UP to `get_combined_minimum_size()` on `self` (the PanelContainer) — and that value is
+cached in a way that lags a step behind a child's own visibility flip, so right after collapsing
+(`_gauge_row.visible = false`), the freshly-computed SMALLER target size kept getting clamped back
+up to the stale, still-expanded cached minimum. `ViewOptionsPanel.anchor_top_right()` uses the same
+"assign `self.size` directly" pattern and never hit this, because its content never changes after
+boot — it only ever computes once, so there's no shrink transition to expose the staleness. Fixed
+by never assigning `self.size` at all: `_reanchor()` now only sets `offset_*`/`anchor_*` directly
+(computed from `_hb.get_combined_minimum_size()`, which is NOT the stale value — only `self`'s own
+PanelContainer-rolled-up minimum size was), letting Control derive `size` from those instead of
+going through the clamped setter. Regression test extended to also assert the collapse-back-down
+shrinks to the exact original collapsed size (it previously only checked the expand direction).
+
+**Feature: the collapsed toggle button now shows the current angle as text (e.g. "45°") instead of
+a protractor icon** — readable without expanding. `ChainSelectAnglePanel._toggle_btn` dropped its
+custom `_Glyph` draw-only child entirely in favor of plain `Button.text`, kept in sync in both
+places the value can change: `_on_gauge_changed` (a drag) and `set_angle` (external/Settings seed).
+`_BTN_SIZE` widened from `(32, 28)` to `(44, 28)` to comfortably fit "360°"; Button's own natural
+minimum size would have grown to fit the text regardless even without that, since
+`custom_minimum_size` is only ever a floor.
+
+**Unrelated hardening found while chasing the above, same session**: `AngleGauge`'s draw/hit-test
+math read the live `size` property, which — for the exact same "Container top-down resize is
+deferred a frame behind whatever triggered it" reason as the bug above — risked one real frame of
+drawing (or hit-testing) against a stale, often-zero size right after `ChainSelectAnglePanel`
+expands (this is the most likely explanation for the "big blank panel" screenshot in the bug
+report, alongside the stuck-expanded sizing bug). Since `AngleGauge` is a deliberately fixed-size
+widget, `_gauge_size()` (a new choke point `_center`/`_radius`/`_draw`'s text-width param all read
+through) now sources dimensions from `custom_minimum_size` instead — set once in `_init()`, always
+correct immediately, no dependency on container layout timing at all. Test helpers updated to
+compute their expected center from `custom_minimum_size` too, instead of manually forcing a `.size`
+to bypass the same timing hazard.
+
+---
+
 ## 2026-08-19 (2) — Chain-select angle control became a real speedometer-style dial, range 0..360
 
 Follow-up to the floating gauge below: swapped the plain `HSlider` (15..90) for a self-contained
