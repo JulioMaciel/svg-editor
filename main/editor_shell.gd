@@ -102,6 +102,7 @@ var _dispatch: Dictionary[StringName, Callable] = {}
 var _canvas: CanvasView
 var _canvas_host: Control  # expand-fill host around _canvas, same as any other dock
 var _view_options: ViewOptionsPanel  # floating top-right overlay: grid/edges/vertices/curve/gradient-angle-snap toggles
+var _chain_angle_panel: ChainSelectAnglePanel  # floating bottom-right overlay: Edge/Curve-mode-only double-click chain-select angle gauge
 var _color_bar: ColorBar  # embedded in the Paint column: paint color + recent-colors history
 var _paint_panel: PaintPanel  # dock column right after the canvas: every painting tool grouped in one place
 var _canvas_cell_px: int = 0  # tracks current base_cell_px for the zoom-fit math
@@ -255,6 +256,7 @@ func _schedule_startup_refit() -> void:
 	# resolved yet at that earlier synchronous point -- same "layout hasn't settled" reason this
 	# whole function already waits two frames before trusting _root_ui's minimum size above.
 	_view_options.anchor_top_right()
+	_chain_angle_panel.anchor_bottom_right()
 
 
 ## Grows the window (never shrinks it) so it's at least big enough for the whole UI's own combined
@@ -539,6 +541,15 @@ func _build_draw_view() -> HBoxContainer:
 	_canvas_host.add_child(_view_options)
 	# anchor_top_right() is deferred to _schedule_startup_refit (a couple frames later) -- see its
 	# comment there for why calling it this early bakes a wrong position/size.
+
+	var chain_select_angle_deg := Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_CHAIN_SELECT_ANGLE_DEG, SettingsKeys.DEFAULT_CHAIN_SELECT_ANGLE_DEG)
+	_ctx.chain_select_angle_deg = float(chain_select_angle_deg)
+	_chain_angle_panel = ChainSelectAnglePanel.new()
+	_chain_angle_panel.set_angle(chain_select_angle_deg)
+	_chain_angle_panel.angle_changed.connect(_on_chain_select_angle_changed)
+	_chain_angle_panel.visible = false  # only shown in Edge/Curve mode -- see _refresh_tool_ui
+	_canvas_host.add_child(_chain_angle_panel)
+	# anchor_bottom_right() is deferred to _schedule_startup_refit too, same reason as anchor_top_right() above.
 
 	_color_bar = ColorBar.new()
 
@@ -1696,6 +1707,14 @@ func _current_view_pref(option: int) -> bool:
 	return false
 
 
+## ChainSelectAnglePanel gauge — persists the double-click chain-select corner-turn threshold and
+## applies it immediately (EditTool reads it straight off ctx.chain_select_angle_deg on the next
+## double-click, no re-derive needed).
+func _on_chain_select_angle_changed(deg: int) -> void:
+	Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_CHAIN_SELECT_ANGLE_DEG, deg)
+	_ctx.chain_select_angle_deg = float(deg)
+
+
 ## AddShapeTool changed shape (one of the 5 dedicated buttons was picked) — persist it, so the next
 ## boot resumes with the same shape ready to drop.
 func _on_add_shape_type_changed(t: int) -> void:
@@ -2438,6 +2457,7 @@ func _refresh_tool_ui() -> void:
 	# Switching tools deactivates the old one, which exits any in-progress crop (ReferenceTool
 	# .deactivate() -> _exit_crop()) -- keep the panel's Move/Crop toggles in sync either way.
 	_sync_reference_toggles()
+	_chain_angle_panel.visible = _mirror_curve_mode_active()
 	_refresh_mirror_shape_enabled()
 	_refresh_flip_shape_enabled()
 	_refresh_mirror_curve_enabled()

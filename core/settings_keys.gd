@@ -42,6 +42,7 @@ const UI_VIEW_SHOW_VERTICES := &"view_show_vertices"           # bool — vertex
 const UI_VIEW_SHOW_CURVE_HANDLES := &"view_show_curve_handles" # bool — bezier curve handles visible (View Options panel)
 const UI_VIEW_GRADIENT_ANGLE_SNAP := &"view_gradient_angle_snap" # bool — gradient p1 handle drag snaps to 15° (View Options panel)
 const UI_LAYERS_PANEL_STATE := &"layers_panel_state"           # Dictionary — asset key -> LayersPanel expand/select state, see LayersPanel.set_asset_key
+const UI_CHAIN_SELECT_ANGLE_DEG := &"chain_select_angle_deg"   # int — EditTool double-click chain-select corner-turn threshold (ChainSelectAnglePanel)
 # No key for the decimal sub-grid -- deliberately session-only, never persisted (always boots off).
 
 # --- debug ------------------------------------------------------------------
@@ -75,6 +76,7 @@ const DEFAULT_VIEW_SHOW_EDGES := true
 const DEFAULT_VIEW_SHOW_VERTICES := false
 const DEFAULT_VIEW_SHOW_CURVE_HANDLES := true
 const DEFAULT_VIEW_GRADIENT_ANGLE_SNAP := true
+const DEFAULT_CHAIN_SELECT_ANGLE_DEG := 45
 const DEFAULT_TEXTURE_LIBRARY_PATH := "C:/Users/User/Documents/Godot/stronghold/assets/textures/texture_library.json"
 const DEFAULT_OUTLINE_LIBRARY_PATH := "C:/Users/User/Documents/Godot/stronghold/assets/textures/outline_styles.json"
 const DEFAULT_TEXTURE_PANEL_COLUMNS := 1          # list view

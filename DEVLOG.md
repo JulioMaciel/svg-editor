@@ -62,6 +62,43 @@ UI: Paint column's existing buttons renamed for shape-scope clarity ("Paint as F
 edge expands to its 2 endpoint vertex ids at `editor_shell._vertex_color_target_ids`). No live-drag
 preview session for v1 (explicit click-to-apply only, matching what was asked for).
 
+## 2026-08-19 — Edge/Curve mode: a floating gauge to adjust the chain-select angle limit
+
+The double-click chain-select threshold (2026-08-18 (5) below) was a fixed 45°. It's now
+user-adjustable, in 15° steps, via a new small floating panel docked in the canvas's bottom-right
+corner — visible only while Edit tool is in Edge or Curve mode (same `_mirror_curve_mode_active()`
+predicate the Copy Curve trigger button already uses).
+
+`ChainSelectAnglePanel` (`ui/chain_select_angle_panel.gd`) is a `PanelContainer` built entirely in
+`_init()` (no `.tscn`), same idiom as `ViewOptionsPanel`. Collapsed, it's a single icon-only toggle
+button (a protractor glyph); clicking it expands the panel LEFTWARD — the value label + a 15°-
+stepped `HSlider` (`min=15, max=90`) appear to the toggle's left inside the same `HBoxContainer`,
+and since the panel is anchored to the canvas host's bottom-right corner, growing that row's width
+only moves the LEFT edge outward, leaving the toggle pinned in place. `anchor_bottom_right(margin)`
+mirrors `ViewOptionsPanel.anchor_top_right`'s own math (mirrored to the opposite corner) — computed
+from `_hb`'s own combined minimum size plus the panel stylebox's content margins, not
+`get_combined_minimum_size()` on `self` (see that method's doc comment for the caching-lag bug that
+avoids). Unlike `anchor_top_right` (a one-time call from `editor_shell._schedule_startup_refit`,
+after layout settles post-boot), this panel also re-runs its own re-anchor internally on every
+expand/collapse toggle, since nothing external knows its size just changed.
+
+The threshold itself moved off `EditTool`'s old hardcoded constant onto `ToolContext
+.chain_select_angle_deg` (default 45.0, read directly by `EditTool._walk_chain`'s corner-angle
+compare) — session-wide tool state, same idiom as `ctx.gradient_angle_snap`. Persisted via
+`Settings` (`SettingsKeys.UI_CHAIN_SELECT_ANGLE_DEG`, default 45) and seeded into both `_ctx` and
+the panel at boot in `editor_shell._build_draw_view`; `_on_chain_select_angle_changed` writes both
+back on every slider drag, so a lower/higher threshold applies to the very next double-click with no
+extra step.
+
+Tests: `chain_select_angle_panel_test.gd` covers collapse/expand toggling the gauge row's
+visibility, `angle_changed` relay on drag, `set_angle`'s silent-seed + clamp, and — the real
+regression risk here — that `anchor_bottom_right` keeps the right/bottom edges pinned in place while
+expanding (grows only leftward), verified synchronously (no frame wait) since `_on_toggle_toggled`
+re-anchors synchronously and a bare `HBoxContainer`'s minimum size isn't subject to the stylebox-
+override caching lag `ViewOptionsPanel`'s own doc comment warns about.
+
+---
+
 ## 2026-08-18 (5) — Edge/Curve mode: double-click an edge to chain-select smooth neighbors
 
 New gesture: double-clicking an edge in Edge or Curve mode selects it plus every edge reachable by

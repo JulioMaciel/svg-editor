@@ -345,17 +345,12 @@ func on_secondary(cell: Vector2i) -> void:
 			DebugLog.line("[edit] straighten e%d" % hit["id"])
 
 
-## Corner turn angle (degrees) below which a double-click chain-select (see on_double_pressed)
-## keeps propagating through a shared vertex -- 0 = perfectly straight-through, 180 = a full
-## reversal. A sharp corner (a shape's actual "point") sits at or above this and stops the chain.
-const CHAIN_ANGLE_THRESHOLD_DEG := 45.0
-
-
 ## Edge/Curve mode, double-click an edge: selects it plus every edge reachable by walking its
 ## shape's boundary loop outward in both directions through "smooth" corners only (turn angle
-## below CHAIN_ANGLE_THRESHOLD_DEG at the shared vertex) -- so double-clicking one segment of a
-## rounded boundary selects the whole rounded run, stopping at the shape's actual sharp corners.
-## No-op outside Edge/Curve mode or off an edge.
+## below `ctx.chain_select_angle_deg` at the shared vertex, user-adjustable via the canvas's
+## bottom-right ChainSelectAnglePanel -- see CLAUDE.md "Double-click chain-select") -- so double-
+## clicking one segment of a rounded boundary selects the whole rounded run, stopping at the
+## shape's actual sharp corners. No-op outside Edge/Curve mode or off an edge.
 func on_double_pressed(_cell: Vector2i) -> void:
 	if mode != Mode.EDGE and mode != Mode.CURVE:
 		return
@@ -394,7 +389,7 @@ func _walk_chain(cur_id: int, v: int, scope: Dictionary[int, bool], selected: Di
 		var next_id: int = candidates[0]
 		if selected.has(next_id):
 			return
-		if _corner_angle_deg(cur_id, next_id, v) >= CHAIN_ANGLE_THRESHOLD_DEG:
+		if _corner_angle_deg(cur_id, next_id, v) >= ctx.chain_select_angle_deg:
 			return
 		selected[next_id] = true
 		var next_edge := ctx.doc.edges.get_edge(next_id)
