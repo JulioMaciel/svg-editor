@@ -1,11 +1,13 @@
 extends "res://tests/framework/node_test_case.gd"
 ## PaintPanel: the Paint column's own button wiring (2026-08-18 redesign -- texture moved out to
-## its own TextureApplyBar, see CLAUDE.md "Hand-painted texture fill"). Flat is one plain button;
-## Gradient is a permanently-expanded section with its own trailing button; both reuse
-## ToolBar.Btn's enum values on click (so editor_shell's existing _on_toolbar dispatch needs no
-## changes) and show a "(N)" suffix once more than one face is selected. The color/gradient slots
-## editor_shell parents ColorBar/GradientPanel into. Glyph/layout drawing is visual and verified by
-## running the EXE, same convention as toolbar_test.gd.
+## its own TextureApplyBar, see CLAUDE.md "Hand-painted texture fill"). Flat ("Fill Shape (Flat)")
+## is one plain button; Gradient is a permanently-expanded section with its own trailing button;
+## both reuse ToolBar.Btn's enum values on click (so editor_shell's existing _on_toolbar dispatch
+## needs no changes) and show a "(N)" suffix once more than one face is selected. A separate Vertex
+## Color section below them ("Paint Selected Vertices"/"Clear Vertex Color") emits its own two
+## signals instead, over a vertex/edge selection -- see CLAUDE.md "Vertex/edge color paint". The
+## color/gradient slots editor_shell parents ColorBar/GradientPanel into. Glyph/layout drawing is
+## visual and verified by running the EXE, same convention as toolbar_test.gd.
 
 
 func test_press_flat_emits_action_selected_with_paint_btn() -> void:
@@ -49,8 +51,8 @@ func test_set_selection_count_one_enables_buttons_with_no_suffix() -> void:
 	pp.set_selection_count(1)
 	assert_false(pp._flat_btn.disabled)
 	assert_false(pp._gradient_btn.disabled)
-	assert_eq(pp._flat_btn.text, "Paint as Flat")
-	assert_eq(pp._gradient_btn.text, "Paint as Gradient")
+	assert_eq(pp._flat_btn.text, "Fill Shape (Flat)")
+	assert_eq(pp._gradient_btn.text, "Fill Shape (Gradient)")
 
 
 ## More than one face selected -- both buttons show a "(N)" count suffix.
@@ -59,8 +61,8 @@ func test_set_selection_count_multi_shows_suffix() -> void:
 	_mount(pp)
 	pp.set_selection_count(3)
 	assert_false(pp._flat_btn.disabled)
-	assert_eq(pp._flat_btn.text, "Paint as Flat (3)")
-	assert_eq(pp._gradient_btn.text, "Paint as Gradient (3)")
+	assert_eq(pp._flat_btn.text, "Fill Shape (Flat) (3)")
+	assert_eq(pp._gradient_btn.text, "Fill Shape (Gradient) (3)")
 
 
 func test_refresh_keycaps_sets_tooltips_from_shortcuts() -> void:
@@ -92,3 +94,47 @@ func test_gradient_slot_always_visible() -> void:
 	var pp := PaintPanel.new()
 	_mount(pp)
 	assert_true(pp.gradient_slot().visible)
+
+
+# --- Vertex Color section (see CLAUDE.md "Vertex/edge color paint") -----------------
+func test_vertex_buttons_start_disabled() -> void:
+	var pp := PaintPanel.new()
+	_mount(pp)
+	assert_true(pp._vertex_paint_btn.disabled)
+	assert_true(pp._vertex_clear_btn.disabled)
+
+
+func test_press_paint_vertices_emits_vertex_paint_requested() -> void:
+	var pp := PaintPanel.new()
+	_mount(pp)
+	var fired: Array[bool] = []  # bare bools capture by value in a lambda -- use a reference type
+	pp.vertex_paint_requested.connect(func() -> void: fired.append(true))
+	pp._vertex_paint_btn.pressed.emit()
+	assert_size(fired, 1)
+
+
+func test_press_clear_vertex_color_emits_vertex_clear_requested() -> void:
+	var pp := PaintPanel.new()
+	_mount(pp)
+	var fired: Array[bool] = []
+	pp.vertex_clear_requested.connect(func() -> void: fired.append(true))
+	pp._vertex_clear_btn.pressed.emit()
+	assert_size(fired, 1)
+
+
+func test_set_vertex_selection_count_zero_disables_buttons() -> void:
+	var pp := PaintPanel.new()
+	_mount(pp)
+	pp.set_vertex_selection_count(2)
+	pp.set_vertex_selection_count(0)
+	assert_true(pp._vertex_paint_btn.disabled)
+	assert_true(pp._vertex_clear_btn.disabled)
+
+
+func test_set_vertex_selection_count_enables_buttons_and_shows_suffix() -> void:
+	var pp := PaintPanel.new()
+	_mount(pp)
+	pp.set_vertex_selection_count(4)
+	assert_false(pp._vertex_paint_btn.disabled)
+	assert_false(pp._vertex_clear_btn.disabled)
+	assert_eq(pp._vertex_paint_btn.text, "Paint Selected Vertices (4)")

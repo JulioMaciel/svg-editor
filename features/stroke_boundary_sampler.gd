@@ -44,11 +44,29 @@ static func _append_face(doc: AssetDocument, f: FaceData, offset: Vector2,
 	# alternative -- see CLAUDE.md "Hand-painted texture fill"): a face can have both set at once,
 	# which PolygonSdf.bake_color's own first branch (paint valid AND pattern present) composites.
 	pattern_recipe_ids.append(f.pattern_recipe)
-	if f.gradient == null:
-		paint.append(Callable())
+	if f.gradient != null:
+		var fg := f.gradient.clone()
+		fg.p0 += offset
+		fg.p1 += offset
+		var grad := fg.to_gradient()
+		paint.append(func(p: Vector2) -> Color: return grad.sample(fg.axis_t(p)))
 		return
-	var fg := f.gradient.clone()
-	fg.p0 += offset
-	fg.p1 += offset
-	var grad := fg.to_gradient()
-	paint.append(func(p: Vector2) -> Color: return grad.sample(fg.axis_t(p)))
+	if _has_vertex_color(doc, f):
+		var corners := PackedVector2Array()
+		var vcolors := PackedColorArray()
+		for vid in f.loop:
+			corners.append(doc.vertices.get_pos(int(vid)) + offset)
+			vcolors.append(doc.vertices.get_color(int(vid)) if doc.vertices.has_color(int(vid)) else f.fill)
+		paint.append(VertexColorField.build_sampler(corners, vcolors))
+		return
+	paint.append(Callable())
+
+
+## Whether any of `f`'s own corner vertices carries an explicit paint override -- see
+## VertexStore.set_color / CLAUDE.md "Vertex/edge color paint". A face with none renders/bakes
+## exactly as before (paint.append(Callable()) below), byte-identical to a pre-feature file.
+static func _has_vertex_color(doc: AssetDocument, f: FaceData) -> bool:
+	for vid in f.loop:
+		if doc.vertices.has_color(int(vid)):
+			return true
+	return false

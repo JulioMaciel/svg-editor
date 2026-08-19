@@ -37,7 +37,9 @@ Project knowledge split across in-repo, version-controlled files:
   id-link + tint, reusing `TEXTURES.md`'s authoring engine but baked into the atlas export instead of
   a runtime shader), `SESSION_LOG.md` (`DebugLog`'s per-launch `_logs/session_*.log`
   action trail for AI bug analysis — compact `[area] message` lines + coalesced `>> ctx` context
-  lines, and the workflow for adding/retiring temporary `[dbg:<tag>]` diagnostic lines). Spin a new one
+  lines, and the workflow for adding/retiring temporary `[dbg:<tag>]` diagnostic lines),
+  `VERTEX_COLORS.md` (explicit per-vertex color overrides that auto-interpolate across a face's own
+  corners, mesh-vertex-color style — see Standing decisions "Vertex/edge color paint"). Spin a new one
   out when a Standing decisions entry
   for a single feature grows past a few paragraphs, or (per a 2026-07-17 pass) when several already
   -written entries turn out to be one isolated cluster that's easier to read pulled together.
@@ -162,7 +164,8 @@ The accordion auto-syncs to the sole selected face's own paint kind
 **Shared-vertex** topology so moving one point updates every edge/face using it:
 - **Vertex** — `int id → Vector2` grid-space position, integer-valued by convention everywhere
   except Duplicate & Scale's Free mode, which can place a vertex genuinely off-grid — see Standing
-  decisions "Vertices stay integer grid coords, by convention".
+  decisions "Vertices stay integer grid coords, by convention". Also carries an optional, sparse
+  paint-override color (empty by default) — see Standing decisions "Vertex/edge color paint".
 - **Edge** — `id → { a, b, layer, curve:CurveKind, cp1:Vector2, cp2:Vector2, extra_cp1:Array[Vector2],
   extra_cp2:Array[Vector2], hidden:bool, name:String }`. Pure topology — an edge has no visual of its
   own (no stroke color/width/dash/cap/join/gradient) since the Lines/Outlines removal, see Standing
@@ -243,7 +246,26 @@ the shared game-facing atlas by Atlas Export (`AtlasExportCoordinator`, the one 
 - **Shared-vertex topological model.** Points, edges, faces reference shared vertex ids, so editing one vertex propagates to every edge/face using it. Pure `topology_ops` hold mutations (insert-on-edge, dissolve, delete-cascade, connected-component), the testable core.
 - **A "shape" = face (loop, fill) + its boundary edges (pure topology — an edge has no stroke of its own, see "Lines and Outlines were fully removed").** `add_polygon_shape` builds any N-corner shape (face + N edges); `add_default_shape` is its square wrapper; insert/dissolve ops keep edges + face loops in sync. A shape can get a Border afterward via the Layers panel's "Add Border" — see "Border shapes".
 - **Add-Line (the Line tool) commits a closed ribbon-shape FACE, not a standalone open edge chain — reverses the old "closed shapes only" deferral the opposite way from how it was first solved.** See "Add-Line tool" under "Lines and Outlines were fully removed" for the current design (`TopologyOps.add_line_shape`/`ribbon_loop_points`, perpendicular-offset width vertices, fixed black fill).
-- **Polygon2D-style direct manipulation, not click-to-place.** One `EditTool` with Vertex/Edge/Face/Shape/Curve modes (grab-on-press; drag deforms; box-select on empty space). Creation = drop a ready-made shape (`AddShapeTool`, default Square; Triangle/Diamond/Hexagon/Octagon via `ShapeTypes`) then deform. Vertex mode: press edge → insert vertex, drag it (one undo); right-click vertex → dissolve. Modeled on `polygon_2d_plus` addon's modes — borrow interaction, not its triangulation/per-vertex-color. Magnet snap-to-vertex unneeded: integer grid cells coincide exactly when overlapped. (Old pen/face/select tools removed.)
+- **Polygon2D-style direct manipulation, not click-to-place.** One `EditTool` with Vertex/Edge/Face/Shape/Curve modes (grab-on-press; drag deforms; box-select on empty space). Creation = drop a ready-made shape (`AddShapeTool`, default Square; Triangle/Diamond/Hexagon/Octagon via `ShapeTypes`) then deform. Vertex mode: press edge → insert vertex, drag it (one undo); right-click vertex → dissolve. Modeled on `polygon_2d_plus` addon's modes — borrow interaction; its per-vertex-color WAS originally left un-ported too, until "Vertex/edge color paint" below brought a version of it back (as an isolated, optional overlay, not by adopting the addon's own triangulation/rendering). Magnet snap-to-vertex unneeded: integer grid cells coincide exactly when overlapped. (Old pen/face/select tools removed.)
+- **Vertex/edge color paint (mesh-vertex-color style), 2026-08-19 — explicit per-vertex color
+  overrides that auto-interpolate across a face's own corners, additive and fully isolated from
+  flat/gradient/pattern fill.** `VertexStore` carries a sparse, empty-by-default color override map;
+  a face renders/bakes exactly as before unless ≥1 of its own loop vertices is painted — no new
+  `FaceData.PaintKind`, no per-face mode toggle. `features/vertex_color_field.gd`
+  (`VertexColorField.build_sampler`) triangulates the face's corners once and blends via plain
+  triangle-barycentric weights (not full mean-value coordinates — cheaper, and already exactly
+  continuous along every shared triangle edge, which is what gives the "auto-gradient between
+  connected vertices" behavior along a boundary edge for free). Rides `StrokeBoundarySampler`'s
+  existing `paint: Array[Callable]` extension point for the atlas bake, so `PolygonSdf.bake_color`,
+  `AtlasExportCoordinator`'s texture-composite/hi-res-bake detection, and the runtime shader all
+  needed **zero changes** — see `.claude/docs/VERTEX_COLORS.md` for the full design, including the
+  one accepted editor-preview-only gap (vertex-color + linked-texture on the same face shows
+  vertex-color alone live, though the exported atlas still composites both correctly). UI: Paint
+  column's `PaintApply.apply_vertex_color`/`clear_vertex_color`, one-shot ops over a VERTEX/EDGE
+  selection (an edge expands to its 2 endpoints) via new "Paint Selected Vertices"/"Clear Vertex
+  Color" buttons — existing "Paint as Flat"/"Paint as Gradient" renamed "Fill Shape (Flat)"/"Fill
+  Shape (Gradient)" for shape-scope clarity now that a vertex-scoped sibling exists in the same
+  column. `AssetDocument.FORMAT_VERSION` 43.
 - **No tool active is a real, first-class state — the app boots into it, and the 5 Edit-tool mode
   buttons (Vertex/Edge/Face/Shape/Curve) toggle off on a re-click, not just switch.** `editor_shell
   ._setup_tools()` calls `ToolController.deactivate_all()` right after construction (before the old

@@ -10,6 +10,7 @@ extends RefCounted
 
 var _pos: Dictionary[int, Vector2] = {}
 var _next_id: int = 1
+var _color: Dictionary[int, Color] = {}  # sparse -- only explicitly vertex-painted ids appear here, see CLAUDE.md "Vertex/edge color paint"
 
 
 func add(p: Vector2) -> int:
@@ -43,6 +44,26 @@ func set_pos(id: int, p: Vector2) -> void:
 
 func remove(id: int) -> void:
 	_pos.erase(id)
+	_color.erase(id)
+
+
+## Explicit per-vertex paint override -- absent (has_color == false) means "no override," so a face
+## touching this vertex falls back to its own flat fill there (see VertexColorField).
+func set_color(id: int, c: Color) -> void:
+	if _pos.has(id):
+		_color[id] = c
+
+
+func get_color(id: int) -> Color:
+	return _color.get(id, Color.WHITE)
+
+
+func has_color(id: int) -> bool:
+	return _color.has(id)
+
+
+func clear_color(id: int) -> void:
+	_color.erase(id)
 
 
 ## Returns the id of a vertex exactly (bit-for-bit) at `p`, or -1 if none (lets the pen tool
@@ -69,6 +90,7 @@ func size() -> int:
 
 func clear() -> void:
 	_pos.clear()
+	_color.clear()
 	_next_id = 1
 
 
@@ -77,7 +99,13 @@ func to_json() -> Dictionary:
 	for id in _pos:
 		var v: Vector2 = _pos[id]
 		items[str(id)] = [v.x, v.y]
-	return {"next_id": _next_id, "items": items}
+	var d := {"next_id": _next_id, "items": items}
+	if not _color.is_empty():
+		var colors: Dictionary = {}
+		for id in _color:
+			colors[str(id)] = (_color[id] as Color).to_html(true)
+		d["colors"] = colors
+	return d
 
 
 func from_json(d: Dictionary) -> void:
@@ -87,3 +115,6 @@ func from_json(d: Dictionary) -> void:
 	for key in items:
 		var arr: Array = items[key]
 		_pos[int(key)] = Vector2(float(arr[0]), float(arr[1]))
+	var colors: Dictionary = d.get("colors", {})
+	for key in colors:
+		_color[int(key)] = Color.html(String(colors[key]))

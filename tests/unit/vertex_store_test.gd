@@ -47,6 +47,59 @@ func test_json_round_trip() -> void:
 	assert_ne(s2.find_at(Vector2i(2, 3)), -1)
 
 
+## Vertex color: sparse override map, see CLAUDE.md "Vertex/edge color paint".
+func test_color_defaults_to_unset() -> void:
+	var s := VertexStore.new()
+	var a := s.add(Vector2i(0, 0))
+	assert_false(s.has_color(a))
+
+
+func test_set_get_clear_color() -> void:
+	var s := VertexStore.new()
+	var a := s.add(Vector2i(0, 0))
+	s.set_color(a, Color.RED)
+	assert_true(s.has_color(a))
+	assert_eq(s.get_color(a), Color.RED)
+	s.clear_color(a)
+	assert_false(s.has_color(a))
+
+
+func test_set_color_ignored_for_unknown_id() -> void:
+	var s := VertexStore.new()
+	s.set_color(999, Color.RED)
+	assert_false(s.has_color(999))
+
+
+func test_remove_vertex_also_clears_its_color() -> void:
+	var s := VertexStore.new()
+	var a := s.add(Vector2i(0, 0))
+	s.set_color(a, Color.RED)
+	s.remove(a)
+	assert_false(s.has_color(a))
+
+
+func test_color_json_round_trip() -> void:
+	var s := VertexStore.new()
+	var a := s.add(Vector2i(0, 0))
+	var b := s.add(Vector2i(1, 1))
+	s.set_color(a, Color.RED)
+	var d := s.to_json()
+	var s2 := VertexStore.new()
+	s2.from_json(d)
+	assert_true(s2.has_color(a))
+	assert_eq(s2.get_color(a), Color.RED)
+	assert_false(s2.has_color(b))
+
+
+## No vertex ever painted -- to_json must not even add a "colors" key, so an old-format file's JSON
+## shape is reproduced exactly (see AssetDocument.FORMAT_VERSION 43's own doc comment).
+func test_no_colors_key_when_nothing_painted() -> void:
+	var s := VertexStore.new()
+	s.add(Vector2i(0, 0))
+	var d := s.to_json()
+	assert_false(d.has("colors"))
+
+
 ## Duplicate & Scale's Free mode is the one caller that stores genuinely off-grid positions -- the
 ## store itself must hold and round-trip them exactly, with no silent rounding anywhere.
 func test_fractional_position_round_trips_exactly() -> void:

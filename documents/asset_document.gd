@@ -7,7 +7,12 @@ extends RefCounted
 
 signal changed
 
-const FORMAT_VERSION := 42  # 42: hand-painted texture became an independent overlay instead of a
+const FORMAT_VERSION := 43  # 43: VertexStore gained an optional per-vertex `colors` map -- explicit
+# paint overrides for mesh-vertex-color-style face fills (see CLAUDE.md "Vertex/edge color paint",
+# .claude/docs/VERTEX_COLORS.md). Purely additive/sparse: an old file has no "colors" key at all,
+# falling back to empty/no overrides -- every existing face renders/bakes byte-identical, no
+# migration needed.
+# 42: hand-painted texture became an independent overlay instead of a
 # third paint-kind alternative -- FaceData.pattern_recipe no longer mutually exclusive with
 # gradient/flat fill (FaceStore.set_fill/set_gradient/set_pattern each stopped clearing the other
 # two, see CLAUDE.md "Hand-painted texture fill"). Pure semantic change, no field shape changed --

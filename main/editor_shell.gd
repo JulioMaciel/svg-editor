@@ -562,6 +562,8 @@ func _build_draw_view() -> HBoxContainer:
 	_paint_panel.color_slot().add_child(_color_bar)
 	_paint_panel.gradient_slot().add_child(_gradient_panel)
 	_paint_panel.action_selected.connect(_on_toolbar)
+	_paint_panel.vertex_paint_requested.connect(_apply_vertex_color_to_selection)
+	_paint_panel.vertex_clear_requested.connect(_clear_vertex_color_selection)
 	view.add_child(_paint_panel)
 
 	# Right dock: collapsible DockSections, each remembering its state via Settings.
@@ -1505,6 +1507,7 @@ func _sync_paint_target_from_selection() -> void:
 	_refresh_texture_target_label()
 	_paint_panel.set_selection_count(faces.size())
 	_texture_apply_bar.set_selection_count(faces.size())
+	_paint_panel.set_vertex_selection_count(_vertex_color_target_ids().size())
 	if faces.size() != 1:
 		return
 	var f := _doc.faces.get_face(faces[0])
@@ -1790,6 +1793,45 @@ func _apply_texture_to_selection() -> void:
 		DebugLog.line("[paint] Paint as Texture: no face selected or no recipe armed, ignoring")
 		return
 	_refresh_texture_target_label()
+
+
+## The current selection's vertex ids for vertex-color paint/clear -- every directly selected VERTEX
+## plus both endpoints of every selected EDGE (so selecting an edge is shorthand for "both its
+## corners"), deduped. See CLAUDE.md "Vertex/edge color paint".
+func _vertex_color_target_ids() -> Array[int]:
+	var out: Dictionary[int, bool] = {}
+	for vid in _selection.of_kind(SelectionModel.Kind.VERTEX):
+		out[vid] = true
+	for eid in _selection.of_kind(SelectionModel.Kind.EDGE):
+		var e := _doc.edges.get_edge(eid)
+		if e != null:
+			out[e.a] = true
+			out[e.b] = true
+	var ids: Array[int] = []
+	for vid in out:
+		ids.append(vid)
+	return ids
+
+
+## "Paint Selected Vertices" -- PaintApply.apply_vertex_color over the current vertex/edge
+## selection, one undo step. No-op if nothing applicable is selected.
+func _apply_vertex_color_to_selection() -> void:
+	var ids := _vertex_color_target_ids()
+	if ids.is_empty():
+		DebugLog.line("[paint] Paint Vertices: nothing selected, ignoring")
+		return
+	PaintApply.apply_vertex_color(_ctx, ids)
+	_push_color_history(_ctx.color)
+
+
+## "Clear Vertex Color" -- PaintApply.clear_vertex_color over the current vertex/edge selection,
+## one undo step. No-op if nothing applicable is selected.
+func _clear_vertex_color_selection() -> void:
+	var ids := _vertex_color_target_ids()
+	if ids.is_empty():
+		DebugLog.line("[paint] Clear Vertex Color: nothing selected, ignoring")
+		return
+	PaintApply.clear_vertex_color(_ctx, ids)
 
 
 ## Any Paint binding (default G or B) applies Flat to the current selection; pressing it twice

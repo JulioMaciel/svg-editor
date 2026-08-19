@@ -122,6 +122,50 @@ func test_pattern_recipe_reported_when_no_gradient() -> void:
 ## Texture is independent of gradient now (2026-08-18, see CLAUDE.md "Hand-painted texture fill") --
 ## both `pattern_recipe_ids` AND `paint` are populated for the same face, which is exactly what
 ## PolygonSdf.bake_color's new composite branch looks for.
+## A face with an explicit color on every corner gets a valid `paint` callable that samples each
+## corner exactly at that corner's own position -- true regardless of which diagonal
+## Geometry2D.triangulate_polygon picks for the quad, since an exact corner point always resolves
+## to barycentric weight 1 for that corner in whichever triangle contains it (see
+## VertexColorField._sample). See CLAUDE.md "Vertex/edge color paint".
+func test_vertex_color_face_samples_each_painted_corner_exactly() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(10, 0))
+	var v3 := doc.vertices.add(Vector2i(10, 10))
+	var v4 := doc.vertices.add(Vector2i(0, 10))
+	var fid := doc.faces.add(PackedInt32Array([v1, v2, v3, v4]), layer, Color.WHITE)
+	doc.vertices.set_color(v1, Color.RED)
+	doc.vertices.set_color(v2, Color.GREEN)
+	doc.vertices.set_color(v3, Color.BLUE)
+	doc.vertices.set_color(v4, Color.YELLOW)
+	var built := StrokeBoundarySampler.build(doc)
+	var paint: Array[Callable] = built["paint"]
+	assert_true(paint[0].is_valid())
+	assert_eq(paint[0].call(Vector2(0, 0)), Color.RED)
+	assert_eq(paint[0].call(Vector2(10, 0)), Color.GREEN)
+	assert_eq(paint[0].call(Vector2(10, 10)), Color.BLUE)
+	assert_eq(paint[0].call(Vector2(0, 10)), Color.YELLOW)
+
+
+## Only some corners painted -- the rest fall back to the face's own flat fill (not left transparent
+## or defaulted to white), so a partially-painted face still looks sane.
+func test_partial_vertex_color_falls_back_to_face_fill_at_unpainted_corner() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 0))
+	var v3 := doc.vertices.add(Vector2i(4, 4))
+	var fid := doc.faces.add(PackedInt32Array([v1, v2, v3]), layer, Color.MAGENTA)
+	doc.vertices.set_color(v1, Color.RED)  # only v1 painted -- v2/v3 stay unpainted
+	var built := StrokeBoundarySampler.build(doc)
+	var paint: Array[Callable] = built["paint"]
+	assert_true(paint[0].is_valid())
+	assert_eq(paint[0].call(Vector2(0, 0)), Color.RED)
+	assert_eq(paint[0].call(Vector2(4, 0)), Color.MAGENTA)
+	assert_eq(paint[0].call(Vector2(4, 4)), Color.MAGENTA)
+
+
 func test_pattern_recipe_reported_alongside_gradient() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]

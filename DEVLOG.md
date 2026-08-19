@@ -5,6 +5,63 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-19 — Vertex/edge color paint (mesh-vertex-color style), additive/isolated
+
+New feature: explicit per-vertex color overrides that auto-interpolate across a face's own
+corners, like standard 3D mesh vertex-color painting. Reverses the "borrow interaction, not
+[polygon_2d_plus's] triangulation/per-vertex-color" carve-out from this project's original tool
+design (see CLAUDE.md's Domain model). Requested after evaluating whether it's safe/cheap for the
+atlas export + Godot runtime shader — it is, because it rides an extension point
+(`StrokeBoundarySampler`'s `paint: Array[Callable]`, and `PolygonSdf.bake_color`'s consumption of
+it) the codebase had already generalized for exactly this shape of addition. See
+`.claude/docs/VERTEX_COLORS.md` for the full design.
+
+`VertexStore` (`documents/vertex_store.gd`) gained a sparse `_color: Dictionary[int, Color]`
+alongside its existing `_pos` map — `set_color`/`get_color`/`has_color`/`clear_color`, JSON round-
+tripped via an optional `"colors"` key that's simply omitted when empty (`AssetDocument
+.FORMAT_VERSION` 42 → 43, additive-only, no migration). A face renders/bakes exactly as before
+unless at least one of its own loop vertices has an override — no new `FaceData.PaintKind`, no
+per-face mode toggle.
+
+`features/vertex_color_field.gd` (new, pure): `VertexColorField.build_sampler(corners, colors) ->
+Callable` triangulates the face's corner polygon once (`Geometry2D.triangulate_polygon`, the same
+call `ui/canvas_view.gd`'s own gradient-triangle rendering already used) and blends the containing
+triangle's 3 corner colors via plain barycentric weights — deliberately not full mean-value/
+generalized-barycentric coordinates (cheaper, no per-pixel trig, and already exactly continuous at
+every internal seam, which is what gives "auto-gradient between connected vertices" along every
+boundary edge for free).
+
+Bake side: `StrokeBoundarySampler._append_face` (`features/stroke_boundary_sampler.gd`) gained one
+new branch — any painted corner on a face builds a `VertexColorField` sampler and appends it as
+that face's `paint[i]` Callable (falling back to the face's own flat `fill` for any unpainted
+corner). Everything downstream — `PolygonSdf.bake_color`'s per-pixel evaluation,
+`AtlasExportCoordinator._build_pattern_arrays`' texture-composite detection, and its
+`needs_hi_res_color` check — already keyed off "is `paint[i]` a valid Callable" generically, so a
+vertex-color face gets correct texture-overlay compositing and hi-res-bake selection for free, zero
+changes to any of those three. The runtime shader (`CRISP_EDGE_ATLAS_SHADER_SRC`) needed no changes
+either — it only ever samples a flat pre-baked color texture, and all the new color math happens at
+bake time.
+
+Editor preview: `ui/canvas_view.gd` gained `_face_vertex_colors`/`_draw_vertex_color_fill`, wired as
+a third branch parallel to the existing `f.gradient != null` checks in `_draw_face_fill`/
+`_draw_face_tint_fallback` (3 touch points) — triangulates the already-boundary-sampled `pts` and
+submits one `canvas_item_add_triangle_array` call with each point's color evaluated from the same
+`VertexColorField` sampler, so the GPU's own per-pixel interpolation does the rest (same technique
+`_append_gradient_triangles` already relies on). One accepted, documented gap: a face with BOTH a
+linked hand-painted texture AND vertex colors shows the vertex-color fill alone in the *live editor
+canvas* (no pixel-space compositor equivalent to `TexturedGradientBaker` exists for this
+combination) — the *exported* atlas still composites both correctly, since that part rides the
+already-generic bake path above. Priority (both bake and editor): gradient wins outright if a face
+somehow has both gradient and painted vertices, same "wins outright" precedent gradient already has
+over pattern.
+
+UI: Paint column's existing buttons renamed for shape-scope clarity ("Paint as Flat" → "Fill Shape
+(Flat)", "Paint as Gradient" → "Fill Shape (Gradient)"); new "Vertex Color" section below them with
+"Paint Selected Vertices"/"Clear Vertex Color" — one-shot ops (`PaintApply.apply_vertex_color`/
+`clear_vertex_color`, mirroring `apply_flat`'s shape), accepting a VERTEX and/or EDGE selection (an
+edge expands to its 2 endpoint vertex ids at `editor_shell._vertex_color_target_ids`). No live-drag
+preview session for v1 (explicit click-to-apply only, matching what was asked for).
+
 ## 2026-08-18 (5) — Edge/Curve mode: double-click an edge to chain-select smooth neighbors
 
 New gesture: double-clicking an edge in Edge or Curve mode selects it plus every edge reachable by

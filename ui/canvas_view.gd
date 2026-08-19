@@ -1354,6 +1354,7 @@ func _draw_faces_and_edges() -> void:
 ## branch falls back to the flat/gradient tint while its bake is still in flight, or if a linked
 ## recipe id no longer resolves (deleted from another session).
 func _draw_face_fill(f: FaceData, pts: PackedVector2Array, fid: int, dim: float = 1.0) -> void:
+	var vcolors := _face_vertex_colors(f)
 	if f.pattern_recipe != -1 and _texture_library != null and _texture_baker != null:
 		var linked: TextureRecipe = _texture_library.get_recipe(f.pattern_recipe)
 		if linked != null:
@@ -1363,11 +1364,15 @@ func _draw_face_fill(f: FaceData, pts: PackedVector2Array, fid: int, dim: float 
 				if ctex != null:
 					draw_colored_polygon(pts, Color(1.0, 1.0, 1.0, dim), _bbox_uvs(pts, bbox), ctex)
 					return
-			else:
+			elif vcolors.is_empty():
 				var ltex := _texture_baker.get_texture(linked, f.fill)
 				if ltex != null:
 					draw_colored_polygon(pts, Color(1.0, 1.0, 1.0, dim), _face_uvs(pts, linked), ltex)
 					return
+			# Vertex-color + linked texture: editor preview shows the vertex-color fill alone (no
+			# pixel-space compositor exists here, unlike gradient's TexturedGradientBaker) -- the
+			# exported atlas still composites both correctly for free, see
+			# .claude/docs/VERTEX_COLORS.md. Falls through to _draw_face_tint_fallback below.
 		_draw_face_tint_fallback(f, pts, fid, dim)
 		return
 	if f.gradient != null and _gradient_baker != null:
@@ -1376,6 +1381,9 @@ func _draw_face_fill(f: FaceData, pts: PackedVector2Array, fid: int, dim: float 
 		else:
 			var gtex := _gradient_baker.get_texture(fid, f.gradient)
 			draw_colored_polygon(pts, Color(1.0, 1.0, 1.0, dim), _gradient_uvs(pts, f.gradient), gtex)
+		return
+	if not vcolors.is_empty():
+		_draw_vertex_color_fill(pts, f, vcolors, dim)
 		return
 	var recipe: TextureRecipe = _texture_library.recipe_for_color(f.fill) if _texture_library != null else null
 	if recipe == null or _texture_baker == null:
@@ -1390,7 +1398,8 @@ func _draw_face_fill(f: FaceData, pts: PackedVector2Array, fid: int, dim: float 
 
 ## Fallback while a linked-texture bake is still in flight (or its recipe id no longer resolves):
 ## draw the face's own tint alone, same "what it'll look like once flat, minus the texture" idiom
-## the old single-branch code always fell back to.
+## the old single-branch code always fell back to. Also the editor-preview landing spot for the
+## vertex-color + linked-texture combo (see _draw_face_fill above).
 func _draw_face_tint_fallback(f: FaceData, pts: PackedVector2Array, fid: int, dim: float) -> void:
 	if f.gradient != null and _gradient_baker != null:
 		if f.gradient.kind == FaceGradient.Kind.LINEAR:
@@ -1399,7 +1408,51 @@ func _draw_face_tint_fallback(f: FaceData, pts: PackedVector2Array, fid: int, di
 			var gtex := _gradient_baker.get_texture(fid, f.gradient)
 			draw_colored_polygon(pts, Color(1.0, 1.0, 1.0, dim), _gradient_uvs(pts, f.gradient), gtex)
 		return
+	var vcolors := _face_vertex_colors(f)
+	if not vcolors.is_empty():
+		_draw_vertex_color_fill(pts, f, vcolors, dim)
+		return
 	draw_colored_polygon(pts, Color(f.fill.r, f.fill.g, f.fill.b, f.fill.a * dim))
+
+
+## Whether `f` has any explicit per-vertex paint override -- see VertexStore.set_color. Empty
+## (inactive) means "render exactly as before this feature," the non-breaking guarantee this
+## feature relies on. Non-empty returns one color per f.loop entry, in order, falling back to the
+## face's own flat fill for any corner without its own override.
+func _face_vertex_colors(f: FaceData) -> PackedColorArray:
+	var any := false
+	var out := PackedColorArray()
+	for vid in f.loop:
+		var iv := int(vid)
+		if _doc.vertices.has_color(iv):
+			any = true
+			out.append(_doc.vertices.get_color(iv))
+		else:
+			out.append(f.fill)
+	return out if any else PackedColorArray()
+
+
+## Mesh-vertex-color style fill: triangulates the already-boundary-sampled `pts` (screen space --
+## same points a curved face's bowed boundary already produced) and gives each one a color from
+## VertexColorField's barycentric sampler evaluated at its world position, in one GPU triangle-array
+## draw call so interpolation across each triangle (and hence along every boundary edge, including a
+## curved one) is the GPU's own per-pixel work -- same technique _append_gradient_triangles already
+## relies on. `corner_colors` is f.loop-indexed (see _face_vertex_colors); the sampler itself needs
+## the face's true corner positions, not the (possibly denser, curve-sampled) `pts`.
+func _draw_vertex_color_fill(pts: PackedVector2Array, f: FaceData, corner_colors: PackedColorArray, dim: float) -> void:
+	var corners := PackedVector2Array()
+	for vid in f.loop:
+		corners.append(_doc.vertices.get_pos(int(vid)))
+	var sampler := VertexColorField.build_sampler(corners, corner_colors)
+	var tris := Geometry2D.triangulate_polygon(pts)
+	if tris.is_empty():
+		draw_colored_polygon(pts, Color(f.fill.r, f.fill.g, f.fill.b, f.fill.a * dim))
+		return
+	var colors := PackedColorArray()
+	for p in pts:
+		var c: Color = sampler.call(_screen_to_world(p))
+		colors.append(Color(c.r, c.g, c.b, c.a * dim))
+	RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), tris, pts, colors)
 
 
 ## World-space (grid cells) bounding box of a screen-space polygon -- the rect a linked-texture

@@ -227,3 +227,44 @@ func test_apply_texture_noop_when_no_face_given() -> void:
 	var applied := PaintApply.apply_texture(ctx, [] as Array[int])
 	assert_false(applied)
 	assert_false(ctx.history.can_undo())
+
+
+# --- apply_vertex_color / clear_vertex_color ------------------------------------
+func test_apply_vertex_color_sets_override_in_one_undo_step() -> void:
+	var s := _setup()
+	var doc: AssetDocument = s["doc"]
+	var ctx: ToolContext = s["ctx"]
+	var a := doc.vertices.add(Vector2i(0, 0))
+	var b := doc.vertices.add(Vector2i(1, 0))
+	PaintApply.apply_vertex_color(ctx, [a, b] as Array[int])
+	assert_eq(doc.vertices.get_color(a), Color.GREEN)
+	assert_eq(doc.vertices.get_color(b), Color.GREEN)
+	assert_true(ctx.history.can_undo())
+	var snap := ctx.history.undo(doc.snapshot())
+	doc.restore(snap)
+	assert_false(doc.vertices.has_color(a))
+
+
+func test_apply_vertex_color_noop_when_nothing_selected() -> void:
+	var s := _setup()
+	var ctx: ToolContext = s["ctx"]
+	PaintApply.apply_vertex_color(ctx, [] as Array[int])
+	assert_false(ctx.history.can_undo())
+
+
+func test_clear_vertex_color_removes_override() -> void:
+	var s := _setup()
+	var doc: AssetDocument = s["doc"]
+	var ctx: ToolContext = s["ctx"]
+	var a := doc.vertices.add(Vector2i(0, 0))
+	doc.vertices.set_color(a, Color.RED)
+	PaintApply.clear_vertex_color(ctx, [a] as Array[int])
+	assert_false(doc.vertices.has_color(a))
+	assert_true(ctx.history.can_undo())
+
+
+func test_clear_vertex_color_noop_when_nothing_selected() -> void:
+	var s := _setup()
+	var ctx: ToolContext = s["ctx"]
+	PaintApply.clear_vertex_color(ctx, [] as Array[int])
+	assert_false(ctx.history.can_undo())

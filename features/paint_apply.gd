@@ -59,6 +59,31 @@ static func apply_texture(ctx: ToolContext, face_ids: Array[int]) -> bool:
 	return true
 
 
+## Sets every given vertex's explicit color override to ctx.color (see VertexStore.set_color) --
+## a face touching one of these renders/bakes with the mesh-vertex-color interpolation instead of
+## its flat fill, wherever it has at least one painted corner (see CLAUDE.md "Vertex/edge color
+## paint"). No-op (no undo step) if vertex_ids is empty. An edge selection is expanded to its two
+## endpoint vertex ids by the caller (main/editor_shell.gd) before this is called.
+static func apply_vertex_color(ctx: ToolContext, vertex_ids: Array[int]) -> void:
+	if vertex_ids.is_empty():
+		return
+	ctx.begin_change()
+	for vid in vertex_ids:
+		ctx.doc.vertices.set_color(vid, ctx.color)
+	ctx.end_change()
+
+
+## Removes every given vertex's paint override, reverting any face touching it back toward its own
+## flat fill wherever no other corner still carries one. No-op (no undo step) if vertex_ids is empty.
+static func clear_vertex_color(ctx: ToolContext, vertex_ids: Array[int]) -> void:
+	if vertex_ids.is_empty():
+		return
+	ctx.begin_change()
+	for vid in vertex_ids:
+		ctx.doc.vertices.clear_color(vid)
+	ctx.end_change()
+
+
 ## Straight vertex-loop bbox undersizes any face with bowed boundary edges (a curved side can bulge
 ## well beyond its own two endpoints) -- the default axis this seeds must span the shape as actually
 ## rendered, so it samples the curved boundary whenever doc.curved_faces is on, same "what you see is
