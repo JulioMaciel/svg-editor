@@ -37,6 +37,21 @@ func _flat_store(names: Array[String]) -> AssetStore:
 	return store
 
 
+## Each spec: {"key", "category" (optional, "" = uncategorized), "family" (optional), "facing" (optional)}.
+func _tagged_store(specs: Array[Dictionary]) -> AssetStore:
+	var store := AssetStore.new()
+	for spec: Dictionary in specs:
+		var key: String = spec["key"]
+		var doc := AssetDocument.new()
+		doc.name = key
+		doc.render_category = String(spec.get("category", ""))
+		doc.creature_family = String(spec.get("family", ""))
+		doc.creature_facing = String(spec.get("facing", ""))
+		TopologyOps.add_default_shape(doc, Vector2i(2, 2), 2, doc.layers.order()[0], Color.RED)
+		store.serialize(key, doc)
+	return store
+
+
 func _gradient_store(names: Array[String]) -> AssetStore:
 	var store := AssetStore.new()
 	for n in names:
@@ -379,9 +394,12 @@ func test_sdf_page_bakes_at_render_multiplier_of_the_recorded_rect() -> void:
 
 # --- Generated asset-class codegen (AssetClassWriter) -------------------------------------------
 
-func test_run_export_writes_static_and_dynamic_asset_class_files() -> void:
+func test_run_export_generates_classes_from_doc_render_category_fields() -> void:
 	var c := _coordinator()
-	var store := _flat_store(["props/chair", "creatures/wolf/n"])
+	var store := _tagged_store([
+		{"key": "chair", "category": AssetClassNaming.RENDER_CATEGORY_PROP},
+		{"key": "wolf_n", "category": AssetClassNaming.RENDER_CATEGORY_CREATURE, "family": "wolf", "facing": "n"},
+	])
 	assert_true(await c.run_export(store))
 	assert_true(FileAccess.file_exists(_TARGET_DIR.path_join(AssetClassWriter.COMMON_FILENAME)))
 	assert_true(FileAccess.file_exists(_TARGET_DIR.path_join("static_assets.gd")))
@@ -392,11 +410,24 @@ func test_run_export_writes_static_and_dynamic_asset_class_files() -> void:
 	assert_contains(static_text, "class Chair extends MultiMeshInstance2D:")
 	var dynamic_text := FileAccess.get_file_as_string(_TARGET_DIR.path_join("dynamic_assets.gd"))
 	assert_contains(dynamic_text, "class Wolf extends Node2D:")
+	assert_contains(dynamic_text, "\"n\": {")
 
 
-func test_export_with_unsorted_asset_skips_codegen_gracefully() -> void:
+func test_export_with_untagged_asset_skips_codegen_gracefully() -> void:
 	var c := _coordinator()
-	assert_true(await c.run_export(_flat_store(["misc/unsorted_thing"])))
+	assert_true(await c.run_export(_flat_store(["unsorted_thing"])))  # render_category defaults to ""
+
+
+## Regression: the cache-hit branch sources render_category/creature_family/creature_facing from the
+## PREVIOUS manifest entry (old_entry), not a re-materialized doc -- confirms that path actually
+## preserves the tag through a cache hit, not just a fresh bake.
+func test_second_unchanged_export_preserves_render_category_through_cache_hit() -> void:
+	var c := _coordinator()
+	var store := _tagged_store([{"key": "chair", "category": AssetClassNaming.RENDER_CATEGORY_PROP}])
+	assert_true(await c.run_export(store))
+	assert_true(await c.run_export(store))
+	var static_text := FileAccess.get_file_as_string(_TARGET_DIR.path_join("static_assets.gd"))
+	assert_contains(static_text, "class Chair extends MultiMeshInstance2D:")
 
 
 func test_manifest_records_content_hash_and_exported_at() -> void:

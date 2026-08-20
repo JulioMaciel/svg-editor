@@ -7,7 +7,22 @@ extends RefCounted
 
 signal changed
 
-const FORMAT_VERSION := 43  # 43: VertexStore gained an optional per-vertex `colors` map -- explicit
+const FORMAT_VERSION := 44  # 44: gained `render_category`/`creature_family`/`creature_facing` --
+# explicit UI-driven fields (FileSystem dock's "Render Category…" popup, RenderCategoryPopup)
+# backing Atlas Export's game-class codegen, replacing AssetClassNaming's old AssetStore virtual-
+# path folder-convention parsing (category_for_path/variant_for_category/static_class_name/
+# dynamic_family/dynamic_member_key, all REMOVED outright -- full cutover, no path fallback). render_
+# category is one of "" (uncategorized -- skipped by codegen, same meaning the old "outside the known
+# folder convention" skip had) / "prop" / "wind_plant" / "fx" / "creature" -- 4 distinct stored
+# values even though codegen currently collapses prop+fx to the same "static/base" bucket, so a
+# user's FX pick doesn't silently alias to Prop in the saved data. creature_family is free text,
+# PascalCased at codegen time, not storage time. creature_facing is one of "" (unset) / "n"/"e"/"s"/
+# "w" (a fixed 4-way picker, never free text). An old file has none of these 3 keys, falling back to
+# ""/""/"" on all three -- purely additive, no migration needed. Every asset's AssetStore.
+# content_hash changes once on next save even for an untouched asset (it hashes the whole stored
+# dict and these 3 keys are now always present), so AtlasExportCoordinator's whole-asset export
+# cache naturally misses once, batch-wide, on the very next export after upgrading -- harmless.
+# 43: VertexStore gained an optional per-vertex `colors` map -- explicit
 # paint overrides for mesh-vertex-color-style face fills (see CLAUDE.md "Vertex/edge color paint",
 # .claude/docs/VERTEX_COLORS.md). Purely additive/sparse: an old file has no "colors" key at all,
 # falling back to empty/no overrides -- every existing face renders/bakes byte-identical, no
@@ -122,6 +137,16 @@ var name: String = "untitled"
 var tile_period: int = 0
 var px_per_cell: int = SettingsKeys.DEFAULT_PX_PER_CELL
 var curved_faces: bool = SettingsKeys.DEFAULT_CURVED_FACES
+## "" (uncategorized -- skipped by Atlas Export's codegen) / "prop" / "wind_plant" / "fx" /
+## "creature" -- set via the FileSystem dock's right-click "Render Category…" popup
+## (RenderCategoryPopup). See AssetClassNaming's RENDER_CATEGORY_* consts.
+var render_category: String = ""
+## Free text, only meaningful when render_category == "creature" -- PascalCased at codegen time
+## (AssetClassNaming.pascal_case), not storage time.
+var creature_family: String = ""
+## "" (unset) / "n"/"e"/"s"/"w" -- a fixed 4-way picker, never free text, only meaningful when
+## render_category == "creature".
+var creature_facing: String = ""
 
 var vertices := VertexStore.new()
 var edges := EdgeStore.new()
@@ -146,6 +171,9 @@ func to_json() -> Dictionary:
 		"tile_period": tile_period,
 		"px_per_cell": px_per_cell,
 		"curved_faces": curved_faces,
+		"render_category": render_category,
+		"creature_family": creature_family,
+		"creature_facing": creature_facing,
 		"vertices": vertices.to_json(),
 		"edges": edges.to_json(),
 		"faces": faces.to_json(),
@@ -169,6 +197,9 @@ func from_json(d: Dictionary) -> void:
 	tile_period = int(src.get("tile_period", 0))  # legacy canvas_cells is intentionally NOT migrated — every pre-existing file reopens freeform; a real tile asset needs tile_period re-declared once via SettingsDialog
 	px_per_cell = int(src.get("px_per_cell", SettingsKeys.DEFAULT_PX_PER_CELL))
 	curved_faces = bool(src.get("curved_faces", false))  # pre-curve files never bowed their fill
+	render_category = String(src.get("render_category", ""))
+	creature_family = String(src.get("creature_family", ""))
+	creature_facing = String(src.get("creature_facing", ""))
 	var vj: Dictionary = src.get("vertices", {})
 	var ej: Dictionary = src.get("edges", {})
 	var fj: Dictionary = src.get("faces", {})

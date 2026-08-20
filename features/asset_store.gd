@@ -101,16 +101,21 @@ func _walk(prefix: String, expanded: Dictionary, depth: int, result: Array[Dicti
 			"is_dir": true,
 			"depth": row_depth,
 			"has_children": true,  # a derived folder always has at least one key under it
+			"render_category": "",  # a folder is never itself a tagged asset
 		})
 		if expanded.get(full, false):
 			_walk(full + "/", expanded, row_depth, result)
 	for f in files:
+		var full_key := prefix + f
 		result.append({
-			"path": prefix + f,
+			"path": full_key,
 			"name": f,
 			"is_dir": false,
 			"depth": row_depth,
 			"has_children": false,
+			# Raw dict peek -- _entries[key] IS AssetDocument.to_json()'s output already, same idiom
+			# content_hash() uses, so no materialize()/AssetDocument construction needed per row.
+			"render_category": String((_entries[full_key] as Dictionary).get("render_category", "")),
 		})
 
 

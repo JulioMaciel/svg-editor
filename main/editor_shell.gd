@@ -124,6 +124,8 @@ var _tex_ws: TextureWorkspace  # owns the texture library/baker/graph-editing + 
 var _atlas_export: AtlasExportCoordinator  # owns the Atlas Export batch pipeline, run autonomously
 var _export_progress_dialog: AtlasExportProgressDialog  # opened around every _run_export() call
 var _color_popup: ColorEditPopup
+var _render_category_popup: RenderCategoryPopup
+var _editing_render_category_key := ""
 var _tile_grid_popup: TileGridScalePopup
 var _mirror_shape_popup: DirectionPickerPopup  # opened by the toolbar's single Mirror Shape trigger button
 var _flip_shape_popup: DirectionPickerPopup  # opened by the toolbar's single Flip Shape trigger button
@@ -332,6 +334,11 @@ func _build_ui() -> void:
 	_color_popup.color_committed.connect(_on_recolor_commit)
 	_color_popup.edit_cancelled.connect(_on_recolor_cancel)
 
+	_render_category_popup = RenderCategoryPopup.new()
+	add_child(_render_category_popup)
+	_render_category_popup.committed.connect(_on_render_category_committed)
+	_render_category_popup.cancelled.connect(_on_render_category_cancelled)
+
 	_opacity_popup = LayerOpacityPopup.new()
 	add_child(_opacity_popup)
 	_opacity_popup.opacity_previewed.connect(_on_layer_opacity_previewed)
@@ -472,6 +479,7 @@ func _build_ui() -> void:
 	_filesystem.rename_requested.connect(_on_fs_rename)
 	_filesystem.delete_requested.connect(_on_fs_delete)
 	_filesystem.duplicate_requested.connect(_on_fs_duplicate)
+	_filesystem.render_category_requested.connect(_on_fs_render_category_requested)
 
 
 ## The SVG drawing workspace: Assets browser | tool column (Vertex/Edge/Face/Shape/Curve modes +
@@ -2995,6 +3003,59 @@ func _on_fs_duplicate(key: String) -> void:
 	DebugLog.line("[fs] duplicated %s -> %s" % [key, new_key])
 	_mark_dirty()
 	_refresh_filesystem()
+
+
+## Opens RenderCategoryPopup seeded with `path`'s current render_category/creature_family/
+## creature_facing -- reads the live doc if it's the active asset, else a throwaway materialize()
+## (a one-off user action, not a per-row hot loop, so no need for AssetStore's cheap list_tree peek).
+func _on_fs_render_category_requested(path: String, at: Vector2) -> void:
+	_editing_render_category_key = path
+	var category := ""
+	var family := ""
+	var facing := ""
+	if path == _current_key:
+		category = _doc.render_category
+		family = _doc.creature_family
+		facing = _doc.creature_facing
+	else:
+		var doc := _store.materialize(path)
+		if doc != null:
+			category = doc.render_category
+			family = doc.creature_family
+			facing = doc.creature_facing
+	_render_category_popup.edit(category, family, facing, at)
+
+
+## Same persistence pattern as _on_fs_rename/_on_fs_delete/_on_fs_duplicate above: mutate the store
+## directly (or the live doc), then _mark_dirty() -- the debounced flush writes the WHOLE store, so
+## an out-of-band mutation to a non-active asset persists for free on the next tick even though
+## _write_current only explicitly re-serializes _current_key. No undo-history entry, no
+## _doc.emit_changed() -- this metadata has no on-canvas visual effect, same as the layer color-tag.
+func _on_render_category_committed(category: String, family: String, facing: String) -> void:
+	var path := _editing_render_category_key
+	_editing_render_category_key = ""
+	if path.is_empty():
+		return
+	if path == _current_key:
+		_doc.render_category = category
+		_doc.creature_family = family
+		_doc.creature_facing = facing
+	else:
+		var doc := _store.materialize(path)
+		if doc == null:
+			DebugLog.line("[fs] render category FAILED -- %s no longer exists" % path)
+			return
+		doc.render_category = category
+		doc.creature_family = family
+		doc.creature_facing = facing
+		_store.serialize(path, doc)
+	_mark_dirty()
+	DebugLog.line("[fs] render category -> %s: %s" % [path, category if not category.is_empty() else "(none)"])
+	_refresh_filesystem()  # badge needs to repaint immediately
+
+
+func _on_render_category_cancelled() -> void:
+	_editing_render_category_key = ""
 
 
 func _projects_dir() -> String:

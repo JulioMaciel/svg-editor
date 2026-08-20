@@ -1,7 +1,10 @@
 extends "res://tests/framework/node_test_case.gd"
 ## AssetClassWriter: generated static_assets.gd/dynamic_assets.gd/_render_common.gd source text,
 ## built from a fake Array[AtlasManifest.Entry] -- no real bake/export needed, matching
-## AtlasManifest's own test style (build_* is directly assertable, no disk round-trip).
+## AtlasManifest's own test style (build_* is directly assertable, no disk round-trip). Category/
+## family/facing are passed explicitly through `_entry()`'s trailing params (never encoded in
+## `source_path`, which is just an opaque store key now -- see AssetClassNaming/AssetClassWriter's
+## own doc comments for the cutover away from the old folder-path convention).
 ## `_DUMMY_COMMON` is a real, hand-written fixture standing in for a real export's generated
 ## _render_common.gd (which the static/dynamic builders preload() by path) -- see its own doc
 ## comment. `_DUMMY_SHADER`/`_DUMMY_TEXTURE` are real, always-present repo files used only by the
@@ -13,8 +16,9 @@ const _DUMMY_TEXTURE := "res://icon.svg"
 const _DUMMY_COMMON := "res://tests/fixtures/dummy_render_common.gd"
 
 
-func _entry(asset_name: String, source_path: String, page: int, rect: Rect2i) -> AtlasManifest.Entry:
-	return AtlasManifest.Entry.new(asset_name, source_path, page, rect, 0)
+func _entry(asset_name: String, source_path: String, page: int, rect: Rect2i,
+		render_category: String = "", creature_family: String = "", creature_facing: String = "") -> AtlasManifest.Entry:
+	return AtlasManifest.Entry.new(asset_name, source_path, page, rect, 0, render_category, creature_family, creature_facing)
 
 
 func _page_dims() -> Array[Vector2i]:
@@ -29,7 +33,7 @@ func _pages(n: int) -> PackedStringArray:
 
 
 func test_static_source_has_class_name_and_one_inner_class_per_prop() -> void:
-	var entries: Array[AtlasManifest.Entry] = [_entry("rock_a", "props/rock_a", 0, Rect2i(0, 0, 10, 10))]
+	var entries: Array[AtlasManifest.Entry] = [_entry("rock_a", "rock_a", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_PROP)]
 	var src := AssetClassWriter.build_static_assets_source(entries, _page_dims(), _DUMMY_COMMON)
 	assert_contains(src, "class_name StaticAssets")
 	assert_contains(src, "class RockA extends MultiMeshInstance2D:")
@@ -37,8 +41,8 @@ func test_static_source_has_class_name_and_one_inner_class_per_prop() -> void:
 
 func test_static_source_names_collide_get_auto_suffixed() -> void:
 	var entries: Array[AtlasManifest.Entry] = [
-		_entry("a", "props/rock", 0, Rect2i(0, 0, 10, 10)),
-		_entry("b", "plants/rock", 0, Rect2i(10, 0, 10, 10)),
+		_entry("rock", "a1", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_PROP),
+		_entry("rock", "a2", 0, Rect2i(10, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_WIND_PLANT),
 	]
 	var src := AssetClassWriter.build_static_assets_source(entries, _page_dims(), _DUMMY_COMMON)
 	assert_contains(src, "class Rock extends MultiMeshInstance2D:")
@@ -47,16 +51,23 @@ func test_static_source_names_collide_get_auto_suffixed() -> void:
 
 func test_static_source_plants_reference_wind_material_others_base() -> void:
 	var entries: Array[AtlasManifest.Entry] = [
-		_entry("fern", "plants/fern", 0, Rect2i(0, 0, 10, 10)),
-		_entry("rock_a", "props/rock_a", 0, Rect2i(10, 0, 10, 10)),
+		_entry("fern", "fern", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_WIND_PLANT),
+		_entry("rock_a", "rock_a", 0, Rect2i(10, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_PROP),
 	]
 	var src := AssetClassWriter.build_static_assets_source(entries, _page_dims(), _DUMMY_COMMON)
 	assert_contains(src, "const _VARIANT := \"wind\"")
 	assert_contains(src, "const _VARIANT := \"base\"")
 
 
-func test_unrecognized_top_folder_is_skipped_gracefully() -> void:
-	var entries: Array[AtlasManifest.Entry] = [_entry("thing", "misc/thing", 0, Rect2i(0, 0, 10, 10))]
+func test_fx_category_also_codegens_as_static_base() -> void:
+	var entries: Array[AtlasManifest.Entry] = [_entry("spark", "spark", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_FX)]
+	var src := AssetClassWriter.build_static_assets_source(entries, _page_dims(), _DUMMY_COMMON)
+	assert_contains(src, "class Spark extends MultiMeshInstance2D:")
+	assert_contains(src, "const _VARIANT := \"base\"")
+
+
+func test_uncategorized_entry_is_skipped_gracefully() -> void:
+	var entries: Array[AtlasManifest.Entry] = [_entry("thing", "thing", 0, Rect2i(0, 0, 10, 10))]
 	var static_src := AssetClassWriter.build_static_assets_source(entries, _page_dims(), _DUMMY_COMMON)
 	var dynamic_src := AssetClassWriter.build_dynamic_assets_source(entries, _page_dims(), _DUMMY_COMMON)
 	assert_false(static_src.contains("class Thing"))
@@ -65,8 +76,8 @@ func test_unrecognized_top_folder_is_skipped_gracefully() -> void:
 
 func test_dynamic_source_groups_facings_under_one_family_class() -> void:
 	var entries: Array[AtlasManifest.Entry] = [
-		_entry("wolf_n", "creatures/wolf/n", 0, Rect2i(0, 0, 10, 10)),
-		_entry("wolf_e", "creatures/wolf/e", 0, Rect2i(10, 0, 10, 10)),
+		_entry("wolf_n", "wolf_n", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_CREATURE, "wolf", "n"),
+		_entry("wolf_e", "wolf_e", 0, Rect2i(10, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_CREATURE, "wolf", "e"),
 	]
 	var src := AssetClassWriter.build_dynamic_assets_source(entries, _page_dims(), _DUMMY_COMMON)
 	assert_contains(src, "class_name DynamicAssets")
@@ -93,8 +104,8 @@ func test_generated_render_common_source_parses_cleanly() -> void:
 
 func test_generated_static_assets_source_parses_cleanly() -> void:
 	var entries: Array[AtlasManifest.Entry] = [
-		_entry("rock_a", "props/rock_a", 0, Rect2i(0, 0, 10, 10)),
-		_entry("fern", "plants/fern", 0, Rect2i(10, 0, 10, 10)),
+		_entry("rock_a", "rock_a", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_PROP),
+		_entry("fern", "fern", 0, Rect2i(10, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_WIND_PLANT),
 	]
 	var src := AssetClassWriter.build_static_assets_source(entries, _page_dims(), _DUMMY_COMMON)
 	var script := GDScript.new()
@@ -104,8 +115,8 @@ func test_generated_static_assets_source_parses_cleanly() -> void:
 
 func test_generated_dynamic_assets_source_parses_cleanly() -> void:
 	var entries: Array[AtlasManifest.Entry] = [
-		_entry("wolf_n", "creatures/wolf/n", 0, Rect2i(0, 0, 10, 10)),
-		_entry("wolf_e", "creatures/wolf/e", 0, Rect2i(10, 0, 10, 10)),
+		_entry("wolf_n", "wolf_n", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_CREATURE, "wolf", "n"),
+		_entry("wolf_e", "wolf_e", 0, Rect2i(10, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_CREATURE, "wolf", "e"),
 	]
 	var src := AssetClassWriter.build_dynamic_assets_source(entries, _page_dims(), _DUMMY_COMMON)
 	var script := GDScript.new()
@@ -117,7 +128,7 @@ func test_generated_dynamic_assets_source_parses_cleanly() -> void:
 ## including the instance_count-wipe trap the design has to work around (see
 ## AssetClassWriter._static_inner_class's own doc comment on _grow_to).
 func test_generated_static_asset_place_remove_reuses_slot() -> void:
-	var entries: Array[AtlasManifest.Entry] = [_entry("rock_a", "props/rock_a", 0, Rect2i(0, 0, 10, 10))]
+	var entries: Array[AtlasManifest.Entry] = [_entry("rock_a", "rock_a", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_PROP)]
 	var src := AssetClassWriter.build_static_assets_source(entries, _page_dims(), _DUMMY_COMMON)
 	var script := GDScript.new()
 	script.source_code = src
@@ -144,7 +155,7 @@ func test_generated_static_asset_place_remove_reuses_slot() -> void:
 ## correctness. `_capacity`/`_live_count` are plain (unenforced-private) script vars, readable via
 ## `.get()` for a real, in-environment check that growth actually happened.
 func test_generated_static_asset_grows_capacity_and_ids_stay_unique() -> void:
-	var entries: Array[AtlasManifest.Entry] = [_entry("rock_a", "props/rock_a", 0, Rect2i(0, 0, 10, 10))]
+	var entries: Array[AtlasManifest.Entry] = [_entry("rock_a", "rock_a", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_PROP)]
 	var src := AssetClassWriter.build_static_assets_source(entries, _page_dims(), _DUMMY_COMMON)
 	var script := GDScript.new()
 	script.source_code = src
@@ -166,8 +177,8 @@ func test_generated_static_asset_grows_capacity_and_ids_stay_unique() -> void:
 ## per-node .duplicate() must give each instance an independently-settable atlas_uv_rect uniform.
 func test_generated_dynamic_asset_set_facing_updates_own_material_uniform() -> void:
 	var entries: Array[AtlasManifest.Entry] = [
-		_entry("wolf_n", "creatures/wolf/n", 0, Rect2i(0, 0, 10, 10)),
-		_entry("wolf_e", "creatures/wolf/e", 0, Rect2i(10, 0, 10, 10)),
+		_entry("wolf_n", "wolf_n", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_CREATURE, "wolf", "n"),
+		_entry("wolf_e", "wolf_e", 0, Rect2i(10, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_CREATURE, "wolf", "e"),
 	]
 	var src := AssetClassWriter.build_dynamic_assets_source(entries, _page_dims(), _DUMMY_COMMON)
 	var script := GDScript.new()

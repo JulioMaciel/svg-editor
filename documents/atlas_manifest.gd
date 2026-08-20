@@ -25,6 +25,15 @@ extends RefCounted
 ## `-1` (the same "no hash recorded" sentinel TextureBaker/GradientBaker's own caches already use),
 ## so every asset just naturally misses cache once right after the format upgrade, no migration code
 ## needed.
+##
+## v6: each asset gains `render_category`/`creature_family`/`creature_facing` — sourced from the
+## matching `AssetDocument` fields at export-prep time (a fresh bake reads the materialized doc
+## directly; a whole-asset cache hit reuses the previous manifest entry's own values verbatim, since
+## a content-hash match already proves the doc — and thus these fields, now part of the hashed JSON —
+## is unchanged). Replaces AssetClassNaming's old AssetStore virtual-path folder-convention parsing
+## outright (see CLAUDE.md's Standing decision and `.claude/docs/GAME_ASSET_CLASSES.md`). A pre-v6
+## asset entry has none of the 3 keys — `parse` defaults all three to `""`, same graceful-degrade the
+## v5 `content_hash` bump already established.
 
 class Entry extends RefCounted:
 	var asset_name: String
@@ -32,13 +41,20 @@ class Entry extends RefCounted:
 	var page: int
 	var rect: Rect2i
 	var content_hash: int
+	var render_category: String
+	var creature_family: String
+	var creature_facing: String
 
-	func _init(p_asset_name: String, p_source_path: String, p_page: int, p_rect: Rect2i, p_content_hash: int) -> void:
+	func _init(p_asset_name: String, p_source_path: String, p_page: int, p_rect: Rect2i, p_content_hash: int,
+			p_render_category: String = "", p_creature_family: String = "", p_creature_facing: String = "") -> void:
 		asset_name = p_asset_name
 		source_path = p_source_path
 		page = p_page
 		rect = p_rect
 		content_hash = p_content_hash
+		render_category = p_render_category
+		creature_family = p_creature_family
+		creature_facing = p_creature_facing
 
 
 ## Builds the manifest Dictionary (no disk IO) — kept separate from `write` so the shape itself
@@ -52,6 +68,9 @@ static func build(entries: Array[Entry], sdf_page_files: PackedStringArray, colo
 			"page": e.page,
 			"rect": {"x": e.rect.position.x, "y": e.rect.position.y, "w": e.rect.size.x, "h": e.rect.size.y},
 			"content_hash": e.content_hash,
+			"render_category": e.render_category,
+			"creature_family": e.creature_family,
+			"creature_facing": e.creature_facing,
 		}
 	var sdf_pages: Array = []
 	for p in sdf_page_files:
@@ -63,7 +82,7 @@ static func build(entries: Array[Entry], sdf_page_files: PackedStringArray, colo
 	for d in page_dims:
 		dims.append({"w": d.x, "h": d.y})
 	return {
-		"version": 5,
+		"version": 6,
 		"page_size": page_size,
 		"page_dims": dims,
 		"shader": shader_filename,
@@ -119,7 +138,8 @@ static func parse(json_dict: Dictionary) -> Dictionary:
 		var r := a.get("rect", {}) as Dictionary
 		var rect := Rect2i(int(r.get("x", 0)), int(r.get("y", 0)), int(r.get("w", 0)), int(r.get("h", 0)))
 		entries[name as String] = Entry.new(name as String, String(a.get("source_path", "")),
-			int(a.get("page", 0)), rect, int(a.get("content_hash", -1)))
+			int(a.get("page", 0)), rect, int(a.get("content_hash", -1)),
+			String(a.get("render_category", "")), String(a.get("creature_family", "")), String(a.get("creature_facing", "")))
 
 	return {
 		"ok": true,

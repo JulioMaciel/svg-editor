@@ -2,10 +2,11 @@ class_name FileSystemPanel
 extends VBoxContainer
 ## Asset store browser dock: lists every asset in the AssetStore as custom-drawn rows (files) plus
 ## their derived virtual folders, with expand/collapse, active-doc highlight, hover-trash delete,
-## double-click inline rename, and a right-click context menu (Open / Rename / Duplicate / Delete). Pure view —
-## emits intent signals; the shell mutates the store and calls refresh(). `path` throughout this
-## file is a virtual store key (e.g. "props/chair"), not a real filesystem path — the panel doesn't
-## know or care that there's no file behind it.
+## double-click inline rename, a small per-row render-category badge, and a right-click context menu
+## (Open / Rename / Duplicate / Render Category… / Delete). Pure view — emits intent signals; the
+## shell mutates the store and calls refresh(). `path` throughout this file is a virtual store key
+## (e.g. "props/chair"), not a real filesystem path — the panel doesn't know or care that there's no
+## file behind it.
 
 signal open_requested(path: String)
 signal new_requested
@@ -13,6 +14,7 @@ signal refresh_requested
 signal rename_requested(path: String, new_name: String)
 signal delete_requested(path: String)
 signal duplicate_requested(path: String)
+signal render_category_requested(path: String, at: Vector2)
 
 var _list := VBoxContainer.new()
 var _popup: PopupMenu
@@ -21,8 +23,9 @@ var _active_path := ""
 var _store: AssetStore
 var _ctx_row: _Row
 var _ctx_path := ""
+var _ctx_pos: Vector2
 
-enum _MenuId { OPEN = 0, RENAME = 1, DUPLICATE = 2, DELETE = 3 }
+enum _MenuId { OPEN = 0, RENAME = 1, DUPLICATE = 2, RENDER_CATEGORY = 3, DELETE = 4 }
 
 
 func _ready() -> void:
@@ -82,6 +85,7 @@ func _make_row(e: Dictionary) -> _Row:
 		e["has_children"] as bool,
 		_expanded.get(path, false),
 		path == _active_path,
+		e.get("render_category", "") as String,
 	)
 	row.pressed.connect(_on_row_pressed.bind(row))
 	row.rename_committed.connect(func(new_name: String) -> void: rename_requested.emit(path, new_name))
@@ -105,12 +109,14 @@ func _on_row_pressed(row: _Row) -> void:
 func _on_context(row: _Row, screen_pos: Vector2) -> void:
 	_ctx_row = row
 	_ctx_path = row._path
+	_ctx_pos = screen_pos
 	_popup.clear()
 	if not row._is_dir:
 		_popup.add_item("Open", _MenuId.OPEN)
 	_popup.add_item("Rename", _MenuId.RENAME)
 	if not row._is_dir:
 		_popup.add_item("Duplicate", _MenuId.DUPLICATE)
+		_popup.add_item("Render Category…", _MenuId.RENDER_CATEGORY)
 	_popup.add_item("Delete", _MenuId.DELETE)
 	_popup.position = Vector2i(screen_pos)
 	_popup.popup()
@@ -125,6 +131,8 @@ func _on_popup_action(id: int) -> void:
 				_ctx_row.begin_rename()
 		_MenuId.DUPLICATE:
 			duplicate_requested.emit(_ctx_path)
+		_MenuId.RENDER_CATEGORY:
+			render_category_requested.emit(_ctx_path, _ctx_pos)
 		_MenuId.DELETE:
 			delete_requested.emit(_ctx_path)
 
@@ -138,15 +146,18 @@ class _Row extends PanelRow:
 	const INDENT := 14.0
 	const GLYPH_W := 16.0
 	const GLYPH_PAD := 4.0
+	const BADGE_GAP := 4.0
+	const BADGE_R := 5.0
 
 	var _path := ""
 	var _is_dir := false
 	var _depth := 0
 	var _has_children := false
 	var _expanded := false
+	var _render_category := ""
 
 
-	func setup(path: String, name: String, is_dir: bool, depth: int, has_children: bool, expanded: bool, active: bool) -> void:
+	func setup(path: String, name: String, is_dir: bool, depth: int, has_children: bool, expanded: bool, active: bool, render_category: String = "") -> void:
 		_path = path
 		_name = name
 		_is_dir = is_dir
@@ -154,6 +165,45 @@ class _Row extends PanelRow:
 		_has_children = has_children
 		_expanded = expanded
 		_is_active = active
+		_render_category = render_category
+
+
+	## Space reserved right of the trash column for the render-category badge — files only, a
+	## folder is never itself a tagged asset.
+	func _right_reserved_w() -> float:
+		return 0.0 if _is_dir else BADGE_GAP + BADGE_R * 2.0
+
+
+	func _badge_cx() -> float:
+		return size.x - TRASH_MARGIN - TRASH_W - BADGE_GAP - BADGE_R
+
+
+	static func _badge_color(cat: String) -> Color:
+		match cat:
+			AssetClassNaming.RENDER_CATEGORY_PROP:
+				return ThemeProvider.COLOR_CATEGORY_PROP
+			AssetClassNaming.RENDER_CATEGORY_WIND_PLANT:
+				return ThemeProvider.COLOR_CATEGORY_WIND_PLANT
+			AssetClassNaming.RENDER_CATEGORY_FX:
+				return ThemeProvider.COLOR_CATEGORY_FX
+			AssetClassNaming.RENDER_CATEGORY_CREATURE:
+				return ThemeProvider.COLOR_CATEGORY_CREATURE
+			_:
+				return Color(0, 0, 0, 0)
+
+
+	static func _badge_label(cat: String) -> String:
+		match cat:
+			AssetClassNaming.RENDER_CATEGORY_PROP:
+				return "Static Prop"
+			AssetClassNaming.RENDER_CATEGORY_WIND_PLANT:
+				return "Wind Plant"
+			AssetClassNaming.RENDER_CATEGORY_FX:
+				return "FX / Projectile"
+			AssetClassNaming.RENDER_CATEGORY_CREATURE:
+				return "Creature"
+			_:
+				return ""
 
 
 	func _glyph_x() -> float:
@@ -179,6 +229,11 @@ class _Row extends PanelRow:
 				_draw_chevron(Vector2(_glyph_x() + 1.0, mid_y), 3.0, _expanded)
 		else:
 			_draw_doc(gc, 6.0)
+			var badge_color := _badge_color(_render_category)
+			if badge_color.a > 0.001:
+				draw_circle(Vector2(_badge_cx(), mid_y), BADGE_R, badge_color)
+				draw_arc(Vector2(_badge_cx(), mid_y), BADGE_R, 0.0, TAU, 16, Color(0.0, 0.0, 0.0, 0.55), 1.2)
+				tooltip_text = "%s — %s" % [_name, _badge_label(_render_category)]
 
 
 	## Filled (not just outlined) and tinted a distinct warm tan — a folder needs to read as a

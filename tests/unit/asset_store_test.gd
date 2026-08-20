@@ -60,6 +60,28 @@ func test_list_tree_empty_store() -> void:
 	assert_empty(s.list_tree({}))
 
 
+func test_list_tree_includes_render_category_for_file_rows() -> void:
+	var s := AssetStore.new()
+	s.from_json({
+		"a/x": {"render_category": "creature"},
+		"b": {},
+	})
+	var rows := s.list_tree({"a": true})
+	var by_name: Dictionary = {}
+	for r: Dictionary in rows:
+		by_name[r["name"]] = r
+	assert_eq(String((by_name["x"] as Dictionary)["render_category"]), "creature")
+	assert_eq(String((by_name["b"] as Dictionary)["render_category"]), "")
+
+
+func test_list_tree_dir_rows_have_empty_render_category() -> void:
+	var s := AssetStore.new()
+	s.from_json({"a/x": {"render_category": "prop"}})
+	var rows := s.list_tree({})
+	assert_true(rows[0]["is_dir"])
+	assert_eq(String(rows[0]["render_category"]), "")
+
+
 func test_all_keys_finds_every_asset() -> void:
 	var s := _make_store()
 	var keys := s.all_keys()

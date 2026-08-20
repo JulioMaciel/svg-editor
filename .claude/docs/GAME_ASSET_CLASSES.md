@@ -26,13 +26,16 @@ MultiMesh instance is an anonymous array slot, not a handle worth driving gamepl
 creatures get a plain `Node2D` instead. `StaticAssets` covers the first group, `DynamicAssets` the
 second.
 
-**Category/grouping signal is the existing `AssetStore` virtual-path folder convention — no new
-`AssetDocument` schema field.** `AssetClassNaming.category_for_path`/`variant_for_category`
-(`documents/asset_class_naming.gd`) decode it: top segment `props/` or `fx/` → static/base; `plants/`
-→ static/wind (sways); `creatures/<family>/<member>` → dynamic, grouped by `family`, `member` (e.g.
-`n`/`e`/`s`/`w`) becomes a `set_facing()` key. Anything outside these four folders is silently
-skipped from codegen (not an error) — the existing `library.svgartdb` isn't yet organized this way
-for every asset, and doesn't need to be for export to keep working.
+**Category/grouping signal is a real, UI-driven `AssetDocument` field, not the asset's store path
+(2026-08-20, superseding this doc's original folder-convention design the same day — see "Manual
+category tagging" below).** `render_category`/`creature_family`/`creature_facing` are set per-asset
+via the FileSystem dock's right-click "Render Category…" popup (`RenderCategoryPopup`), never derived
+from the asset's virtual `/`-path — the store's folder tree remains a pure organizational convenience
+for the dock, with zero semantic meaning to codegen. `AssetClassNaming.codegen_category`/
+`codegen_variant` (`documents/asset_class_naming.gd`) decode the stored value: `render_category`
+`"prop"`/`"fx"` → static/base; `"wind_plant"` → static/wind (sways); `"creature"` → dynamic, grouped
+by `creature_family`, with `creature_facing` (a fixed `n`/`e`/`s`/`w`) becoming a `set_facing()` key.
+An empty/unrecognized `render_category` is silently skipped from codegen (not an error).
 
 **Why a third, common-only file.** The shared unit quad + per-page material caches (`shared_quad`,
 `get_static_material`, `get_dynamic_material_template`) were originally written as static members of
@@ -115,17 +118,38 @@ own explicit setting rather than computed.
 ## File map
 
 Data (`documents/`):
-- `AssetClassNaming` — pure folder-convention decoder (category/variant/PascalCase/family/member),
-  independent of `AssetStore`/`AtlasManifest` so the convention itself is unit-testable on its own.
+- `AssetClassNaming` — pure stored-value decoder (`codegen_category`/`codegen_variant`) plus
+  `pascal_case` identifier sanitization (shared by class-name and creature-family-name generation).
+  No longer touches `AssetStore`/paths at all.
 - `AssetClassWriter` — `build_render_common_source`/`build_static_assets_source`/
   `build_dynamic_assets_source` (pure text builders, directly assertable) + a thin `write` — same
   split as `AtlasManifest`. Reads only `Array[AtlasManifest.Entry]` + `page_dims` + filenames;
-  `Entry.source_path` already IS the `AssetStore` virtual key (confirmed in
-  `AtlasExportCoordinator.run_export`), so no separate `AssetStore` dependency is needed.
+  `Entry.render_category`/`creature_family`/`creature_facing` are sourced from `AssetDocument` at
+  export-prep time (a fresh bake reads the materialized doc directly; a whole-asset cache hit reuses
+  the previous manifest entry's own values verbatim).
+- `AssetDocument.render_category`/`creature_family`/`creature_facing` — the persisted fields
+  themselves (`FORMAT_VERSION` 44).
+- `AtlasManifest.Entry` — carries the same 3 fields (manifest v6) so a cache hit can reuse them
+  without re-materializing the doc.
 
 Feature (`features/`):
 - `GamePreviewRenderer` — owns all three shader source consts now (see "Standing decision" above),
   same file `PREVIEW_CRISP_EDGES.md` already documents for the base shader + bake-dims math.
+- `AssetStore._walk` — peeks each file entry's raw `render_category` (same "raw dict peek" idiom
+  `content_hash` uses) directly into `list_tree`'s row dict, for `FileSystemPanel`'s per-row badge —
+  no `materialize()` needed per row on every dock refresh.
+
+UI (`ui/`):
+- `RenderCategoryPopup` — the "Render Category…" editor (4 category buttons, hand-rolled exclusivity
+  so re-clicking the active one clears back to uncategorized; a family `LineEdit` + fixed N/E/S/W
+  facing buttons, visible only for Creature). Deliberately requires an explicit Confirm — clicking
+  outside CANCELS here, unlike `ColorEditPopup`/the layers-panel opacity popup, which both already
+  apply their value live on every drag tick and so treat an outside click as "keep what you saw."
+  This popup has no live preview, so an accidental outside click shouldn't silently mutate a
+  possibly-not-even-open asset's stored data.
+- `FileSystemPanel` — a small per-file-row badge (colored dot, `ThemeProvider.COLOR_CATEGORY_*`) plus
+  a "Render Category…" context-menu item (files only), reusing `PanelRow._right_reserved_w()`'s
+  existing badge-reservation seam (same technique `LayersPanel._Row`'s color-tag dot already uses).
 
 Coordinator (`main/`):
 - `AtlasExportCoordinator.run_export` — writes `crisp_edges_atlas_wind.gdshader`/
@@ -133,9 +157,31 @@ Coordinator (`main/`):
   `AssetClassWriter.write` right after the manifest write (everything it needs — `final_entries`,
   `page_dims`, page filenames — is already in scope there). All new write-step error codes fold into
   the run's overall `ok` result the same way the pre-existing shader/manifest/textures writes do.
+- `editor_shell.gd._on_fs_render_category_requested`/`_on_render_category_committed` — opens the
+  popup seeded from the live doc (if it's the active asset) or a throwaway `materialize()`, and
+  persists the commit via the exact same pattern `_on_fs_rename`/`_on_fs_delete`/`_on_fs_duplicate`
+  already use: mutate the store directly (or the live doc), then `_mark_dirty()` — the debounced
+  flush writes the WHOLE store, so an out-of-band mutation to a non-active asset persists for free.
+
+## 2026-08-20 (2): Manual category tagging replaced the folder convention
+
+The original design above (folder-prefixed virtual paths as the category/family/facing signal) was
+replaced the same day it shipped, after the user tried it and found manually typing
+`"props/rock_a"`-style names tedious and error-prone. Full cutover, no path fallback:
+`AssetClassNaming.category_for_path`/`variant_for_category`/`static_class_name`/`dynamic_family`/
+`dynamic_member_key` (and their private path-splitting helpers) were removed outright. 4 stored
+`render_category` values (`RENDER_CATEGORY_PROP`/`WIND_PLANT`/`FX`/`CREATURE`) even though Prop and
+FX still codegen identically as "static/base" today — kept distinct so a user's FX pick doesn't
+silently alias to Prop in the saved data if FX ever gets its own codegen treatment. `creature_facing`
+is a fixed N/E/S/W picker, never free text (by explicit user choice — narrower than "any named
+variant," but simpler UI). `AssetDocument.FORMAT_VERSION` 44, `AtlasManifest` v6 — see
+`documents/asset_document.gd`'s own dated comment block for the full field-by-field rationale.
 
 ## Related precedent this feature builds on
 
 - `ATLAS_EXPORT.md` — the packing/writing pipeline this codegen step rides alongside; read it first.
 - `PREVIEW_CRISP_EDGES.md` — the SDF baking technique + the original (still-current) MultiMesh-per-
   page consumption recipe this doc's per-asset/per-family recipes are a finer-grained sibling to.
+- `ColorEditPopup`/`LayersPanel`'s opacity/color-tag popups — the "anchor at a right-click screen
+  position, mutate-then-`_mark_dirty()`" UI idioms `RenderCategoryPopup` and its FileSystemPanel
+  wiring reuse.
