@@ -20,6 +20,58 @@ func _recipe(id: int) -> TextureRecipe:
 	return TextureRecipe.new(id, "Test", Color.GREEN, 16.0)
 
 
+## Mirrors the ACTUAL reported asset's face shape as closely as matters: a 10-vertex loop, 5
+## painted vertices, one linked recipe id, no gradient -- verified directly against
+## projects/library.svgartdb's own face "76" (fill ff50eaff, loop of 10, pattern_recipe 6, vertex
+## colors 28ff23ff/ff1414ff on 5 of its 10 loop vertices, no "gradient" key).
+func _decagon_doc() -> Dictionary:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var ids: Array[int] = []
+	for i in 10:
+		var angle := TAU * float(i) / 10.0
+		ids.append(doc.vertices.add(Vector2(cos(angle) * 5.0, sin(angle) * 5.0)))
+	var fid := doc.faces.add(PackedInt32Array(ids), layer, Color("ff50eaff"))
+	doc.vertices.set_color(ids[3], Color("28ff23ff"))
+	doc.vertices.set_color(ids[5], Color("ff1414ff"))
+	doc.vertices.set_color(ids[6], Color("ff1414ff"))
+	doc.vertices.set_color(ids[7], Color("ff1414ff"))
+	doc.vertices.set_color(ids[8], Color("ff1414ff"))
+	return {"doc": doc, "fid": fid, "ids": ids}
+
+
+## End-to-end regression for the reported "texture still not visible" bug. Every test above this
+## one only ever checks key/cache BOOKKEEPING -- none of them actually populate TextureBaker's own
+## cache, so get_texture always short-circuits to null before reaching any of the real compositing
+## code. This one simulates TextureBaker having already baked its neutral/white pattern (a solid,
+## easily-checked color standing in for the real GPU shader output -- this still can't exercise the
+## actual shader render itself, same carve-out every other *_baker_test.gd in this suite already
+## documents) and asserts get_texture returns a REAL, non-null, actually-composited texture once
+## that pattern is available -- proving the full chain (TextureBaker.get_texture -> local-frame
+## boundary sampling -> per-pixel multiply -> ImageTexture) runs without error end to end.
+func test_get_texture_composites_once_the_underlying_pattern_is_available() -> void:
+	var s := _decagon_doc()
+	var doc: AssetDocument = s["doc"]
+	var f := doc.faces.get_face(s["fid"])
+	var r := _recipe(6)
+	var tb := TextureBaker.new()
+	_mount(tb)
+	var pattern_img := Image.create(4, 4, false, Image.FORMAT_RGBA8)
+	pattern_img.fill(Color(0.0, 1.0, 0.0, 1.0))  # solid green stand-in for the real shader pattern
+	var pattern_tex := ImageTexture.create_from_image(pattern_img)
+	tb._cache[TextureBaker._key(r.id, Color.WHITE)] = {"hash": TextureBaker._graph_hash(r), "texture": pattern_tex}
+	var baker := TexturedVertexColorBaker.new()
+	baker.set_baker(tb)
+	var tex := baker.get_texture(s["fid"], doc, f, r)
+	assert_not_null(tex)
+	var bbox := baker.get_bbox(s["fid"], doc, f)
+	assert_gt(bbox.size.x, 0.0)
+	assert_gt(bbox.size.y, 0.0)
+	var img: Image = tex.get_image()
+	var center := img.get_pixel(img.get_width() / 2, img.get_height() / 2)
+	assert_gt(center.a, 0.9)  # a real composite, not a blank/transparent image
+
+
 func _doc_with_triangle() -> Dictionary:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
@@ -49,8 +101,10 @@ func test_get_texture_returns_null_while_pattern_not_yet_baked() -> void:
 	var s := _doc_with_triangle()
 	var doc: AssetDocument = s["doc"]
 	var f := doc.faces.get_face(s["fid"])
+	var tb := TextureBaker.new()
+	_mount(tb)  # a cache miss here queues a real TextureBaker bake -- needs _ready() to have built _viewport/_rect, or it errors once that queued coroutine resumes
 	var baker := TexturedVertexColorBaker.new()
-	baker.set_baker(TextureBaker.new())
+	baker.set_baker(tb)
 	assert_null(baker.get_texture(s["fid"], doc, f, _recipe(2)))
 
 
