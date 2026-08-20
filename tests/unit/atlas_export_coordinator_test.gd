@@ -377,6 +377,28 @@ func test_sdf_page_bakes_at_render_multiplier_of_the_recorded_rect() -> void:
 	assert_eq(sdf_page.get_size(), recorded_dims * mult)
 
 
+# --- Generated asset-class codegen (AssetClassWriter) -------------------------------------------
+
+func test_run_export_writes_static_and_dynamic_asset_class_files() -> void:
+	var c := _coordinator()
+	var store := _flat_store(["props/chair", "creatures/wolf/n"])
+	assert_true(await c.run_export(store))
+	assert_true(FileAccess.file_exists(_TARGET_DIR.path_join(AssetClassWriter.COMMON_FILENAME)))
+	assert_true(FileAccess.file_exists(_TARGET_DIR.path_join("static_assets.gd")))
+	assert_true(FileAccess.file_exists(_TARGET_DIR.path_join("dynamic_assets.gd")))
+	assert_true(FileAccess.file_exists(_TARGET_DIR.path_join(AtlasExportCoordinator.WIND_SHADER_FILENAME)))
+	assert_true(FileAccess.file_exists(_TARGET_DIR.path_join(AtlasExportCoordinator.SINGLE_SHADER_FILENAME)))
+	var static_text := FileAccess.get_file_as_string(_TARGET_DIR.path_join("static_assets.gd"))
+	assert_contains(static_text, "class Chair extends MultiMeshInstance2D:")
+	var dynamic_text := FileAccess.get_file_as_string(_TARGET_DIR.path_join("dynamic_assets.gd"))
+	assert_contains(dynamic_text, "class Wolf extends Node2D:")
+
+
+func test_export_with_unsorted_asset_skips_codegen_gracefully() -> void:
+	var c := _coordinator()
+	assert_true(await c.run_export(_flat_store(["misc/unsorted_thing"])))
+
+
 func test_manifest_records_content_hash_and_exported_at() -> void:
 	var c := _coordinator()
 	var store := _flat_store(["chair"])

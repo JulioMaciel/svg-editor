@@ -13,15 +13,17 @@ func test_open_seeds_controls_without_emitting() -> void:
 	d.canvas_px_changed.connect(func(_v: int) -> void: emitted = true)
 	d.page_size_changed.connect(func(_v: int) -> void: emitted = true)
 	d.target_dir_changed.connect(func(_v: String) -> void: emitted = true)
+	d.res_path_prefix_changed.connect(func(_v: String) -> void: emitted = true)
 	d.debug_log_changed.connect(func(_v: bool) -> void: emitted = true)
 	d.curved_faces_changed.connect(func(_v: bool) -> void: emitted = true)
-	d.open(48, 20, 32, 4096, "C:/some/dir", true, true)
+	d.open(48, 20, 32, 4096, "C:/some/dir", "res://assets/atlas/", true, true)
 	assert_false(emitted)
 	assert_eq(int(d._tile_period.value), 48)
 	assert_eq(int(d._px_per_cell.value), 20)
 	assert_eq(int(d._canvas_px.value), 32)
 	assert_eq(int(d._page_size.value), 4096)
 	assert_eq(d._target_dir.text, "C:/some/dir")
+	assert_eq(d._res_prefix.text, "res://assets/atlas/")
 	assert_true(d._debug_log.button_pressed)
 	assert_true(d._curved_faces.button_pressed)
 
@@ -89,6 +91,15 @@ func test_target_dir_submit_emits_string() -> void:
 	assert_eq(got, ["C:/other/dir"] as Array[String])
 
 
+func test_res_prefix_submit_emits_string() -> void:
+	var d := SettingsDialog.new()
+	_mount(d)
+	var got: Array[String] = []
+	d.res_path_prefix_changed.connect(func(v: String) -> void: got.append(v))
+	d._on_res_prefix_submitted("res://other/atlas/")
+	assert_eq(got, ["res://other/atlas/"] as Array[String])
+
+
 func test_dir_selected_updates_field_and_emits() -> void:
 	var d := SettingsDialog.new()
 	_mount(d)
@@ -122,7 +133,7 @@ func test_open_refreshes_embedded_shortcuts_section() -> void:
 	var d := SettingsDialog.new()
 	_mount(d)
 	d.setup_shortcuts(ShortcutMap.new())
-	d.open(48, 20, 32, 4096, "C:/some/dir", true, true)
+	d.open(48, 20, 32, 4096, "C:/some/dir", "res://assets/atlas/", true, true)
 	assert_true(d._shortcuts_section._rows.get_child_count() > 0)
 
 

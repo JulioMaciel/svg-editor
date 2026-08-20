@@ -14,6 +14,7 @@ signal px_per_cell_changed(v: int)
 signal canvas_px_changed(v: int)
 signal page_size_changed(v: int)
 signal target_dir_changed(dir: String)
+signal res_path_prefix_changed(prefix: String)
 signal debug_log_changed(on: bool)
 signal curved_faces_changed(on: bool)
 signal shortcut_rebind_requested(action: StringName, combos: PackedInt32Array)
@@ -25,6 +26,7 @@ var _px_per_cell := SpinBox.new()
 var _canvas_px := SpinBox.new()
 var _page_size := SpinBox.new()
 var _target_dir := LineEdit.new()
+var _res_prefix := LineEdit.new()
 var _browse_dialog := FileDialog.new()
 var _debug_log := CheckButton.new()
 var _curved_faces := CheckButton.new()
@@ -75,6 +77,7 @@ func _ready() -> void:
 	_page_size.step = 256
 	_page_size.value_changed.connect(_on_page_size)
 	atlas.add_child(_target_dir_row())
+	atlas.add_child(_res_prefix_row())
 	sections.add_child(DockSection.new("Atlas Export", atlas, false))
 
 	var display := VBoxContainer.new()
@@ -145,6 +148,22 @@ func _target_dir_row() -> HBoxContainer:
 	return row
 
 
+## The res://-relative mount point of the target dir above, as seen from inside the GAME project --
+## svg-editor can't derive this from an absolute filesystem path, so it's its own setting (see
+## SettingsKeys.ATLAS_RES_PATH_PREFIX). Baked into generated static_assets.gd/dynamic_assets.gd's
+## preload() calls.
+func _res_prefix_row() -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override(&"separation", 8)
+	var lbl := Label.new()
+	lbl.text = "Generated classes' res:// atlas path"
+	row.add_child(lbl)
+	_res_prefix.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_res_prefix.text_submitted.connect(_on_res_prefix_submitted)
+	row.add_child(_res_prefix)
+	return row
+
+
 func _on_tile_period(v: float) -> void:
 	tile_period_changed.emit(int(v))
 
@@ -173,6 +192,10 @@ func _on_target_dir_submitted(t: String) -> void:
 	target_dir_changed.emit(t)
 
 
+func _on_res_prefix_submitted(t: String) -> void:
+	res_path_prefix_changed.emit(t)
+
+
 func _on_browse() -> void:
 	_browse_dialog.current_dir = _target_dir.text
 	_browse_dialog.popup_centered()
@@ -197,12 +220,14 @@ func refresh_shortcuts() -> void:
 
 ## Seeds every control from the live values (Settings + current doc) without re-emitting, refreshes
 ## the shortcuts list, then pops the dialog centered (clamped to the viewport).
-func open(tile_period: int, px_per_cell: int, canvas_px: int, page_size: int, target_dir: String, log_on: bool, curved_faces_on: bool) -> void:
+func open(tile_period: int, px_per_cell: int, canvas_px: int, page_size: int, target_dir: String,
+		res_path_prefix: String, log_on: bool, curved_faces_on: bool) -> void:
 	_tile_period.set_value_no_signal(tile_period)
 	_px_per_cell.set_value_no_signal(px_per_cell)
 	_canvas_px.set_value_no_signal(canvas_px)
 	_page_size.set_value_no_signal(page_size)
 	_target_dir.text = target_dir
+	_res_prefix.text = res_path_prefix
 	_debug_log.set_pressed_no_signal(log_on)
 	_curved_faces.set_pressed_no_signal(curved_faces_on)
 	_shortcuts_section.refresh()

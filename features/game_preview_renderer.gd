@@ -111,7 +111,15 @@ static func hi_res_sdf_dims(sdf_dims: Dictionary) -> Dictionary:
 ## `MultiMesh.set_instance_custom_data`) carries that instance's own atlas rect in UV space (xy =
 ## origin, zw = size) — this is MultiMesh-only by design. See .claude/docs/PREVIEW_CRISP_EDGES.md's
 ## "Recommended in-game usage pattern" for the full MultiMesh2D setup.
-const CRISP_EDGE_ATLAS_SHADER_SRC := """
+##
+## Refactored into a shared `_ATLAS_COMMON_SRC` fragment (the sdf/color-sampling + coverage/
+## premultiply-unpack logic above — kept as exactly ONE copy given its own bug-fix history) plus
+## per-consumer `vertex()` variants, for AssetClassWriter's generated StaticAssets/DynamicAssets
+## render classes (.claude/docs/GAME_ASSET_CLASSES.md): `CRISP_EDGE_ATLAS_WIND_SHADER_SRC` adds
+## vertex-space sway for `plants/`-folder assets (still MultiMesh/`INSTANCE_CUSTOM`-driven), and
+## `CRISP_EDGE_SINGLE_SHADER_SRC` reads the same atlas rect from a real uniform instead, for
+## DynamicAssets' plain (non-MultiMesh) single-sprite nodes, which have no `INSTANCE_CUSTOM` channel.
+const _ATLAS_COMMON_SRC := """
 shader_type canvas_item;
 
 uniform sampler2D sdf_atlas : filter_linear;
@@ -120,13 +128,8 @@ uniform float spread_cells;
 
 varying vec4 atlas_rect;
 
-void vertex() {
-	atlas_rect = INSTANCE_CUSTOM;
-	// QuadMesh's own built-in UV is V-flipped relative to Godot's 2D CanvasItem convention (it's
-	// built for 3D Y-up use, not 2D Y-down) -- sampling it as-is renders every instance upside down
-	// in a MultiMeshInstance2D. Flip V back before remapping into this instance's atlas rect.
-	vec2 quad_uv = vec2(UV.x, 1.0 - UV.y);
-	UV = atlas_rect.xy + quad_uv * atlas_rect.zw;
+vec2 _atlas_remap(vec2 quad_uv) {
+	return atlas_rect.xy + quad_uv * atlas_rect.zw;
 }
 
 void fragment() {
@@ -140,6 +143,51 @@ void fragment() {
 	float aa = max(fwidth(d) * 0.25, 0.0001);
 	float face_coverage = 1.0 - smoothstep(-aa, aa, d);
 	COLOR = vec4(straight_rgb, face_coverage * fill.a);
+}
+"""
+
+const CRISP_EDGE_ATLAS_SHADER_SRC := _ATLAS_COMMON_SRC + """
+void vertex() {
+	atlas_rect = INSTANCE_CUSTOM;
+	// QuadMesh's own built-in UV is V-flipped relative to Godot's 2D CanvasItem convention (it's
+	// built for 3D Y-up use, not 2D Y-down) -- sampling it as-is renders every instance upside down
+	// in a MultiMeshInstance2D. Flip V back before remapping into this instance's atlas rect.
+	vec2 quad_uv = vec2(UV.x, 1.0 - UV.y);
+	UV = _atlas_remap(quad_uv);
+}
+"""
+
+## StaticAssets' `plants/`-folder variant — identical fragment(), plus vertex-space sway weighted by
+## local mesh height so the sprite's authored base/anchor point (`quad_uv.y == 1`, post V-flip) never
+## moves. `world_pos` (via `MODEL_MATRIX`, which is per-INSTANCE in a MultiMeshInstance2D) desyncs
+## neighboring instances' phase so a field of grass doesn't sway in unison.
+const CRISP_EDGE_ATLAS_WIND_SHADER_SRC := _ATLAS_COMMON_SRC + """
+uniform float wind_speed = 1.5;
+uniform float wind_strength = 0.08;
+uniform float wind_phase_scale = 0.35;
+
+void vertex() {
+	atlas_rect = INSTANCE_CUSTOM;
+	vec2 quad_uv = vec2(UV.x, 1.0 - UV.y);
+	UV = _atlas_remap(quad_uv);
+
+	float height_weight = 1.0 - quad_uv.y;
+	vec2 world_pos = (MODEL_MATRIX * vec4(VERTEX, 0.0, 1.0)).xy;
+	float phase = TIME * wind_speed + dot(world_pos, vec2(wind_phase_scale));
+	VERTEX.x += sin(phase) * wind_strength * height_weight;
+}
+"""
+
+## DynamicAssets' single-sprite variant (a plain MeshInstance2D, not MultiMesh) — no
+## `INSTANCE_CUSTOM` channel available, so the atlas rect comes from a real per-node uniform instead
+## (set via a duplicated ShaderMaterial, one per live creature — see AssetClassWriter).
+const CRISP_EDGE_SINGLE_SHADER_SRC := _ATLAS_COMMON_SRC + """
+uniform vec4 atlas_uv_rect;
+
+void vertex() {
+	atlas_rect = atlas_uv_rect;
+	vec2 quad_uv = vec2(UV.x, 1.0 - UV.y);
+	UV = _atlas_remap(quad_uv);
 }
 """
 

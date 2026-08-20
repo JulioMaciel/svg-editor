@@ -5,7 +5,9 @@ when working on this feature; `../../CLAUDE.md` itself keeps just short pointers
 and Standing decisions sections). This doc covers the packing/writing *infrastructure*
 (`AtlasPacker`/`AtlasWriter`/`AtlasManifest`/`AtlasExportCoordinator`) — for the
 SDF baking technique itself (what actually gets packed, and why) see `.claude/docs/
-PREVIEW_CRISP_EDGES.md`, which owns that side in depth.
+PREVIEW_CRISP_EDGES.md`, which owns that side in depth. For the generated game-side
+`StaticAssets`/`DynamicAssets` render classes this pipeline also now writes on every export, see
+`.claude/docs/GAME_ASSET_CLASSES.md`.
 
 ## What it is
 

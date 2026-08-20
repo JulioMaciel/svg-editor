@@ -54,3 +54,25 @@ func test_color_bake_dims_keeps_world_extent_identical_to_the_sdf_bake() -> void
 	var sdf_world_w: float = int(sdf_dims["bake_w"]) * float(sdf_dims["cell_size"])
 	var color_world_w: float = int(color_dims["bake_w"]) * float(color_dims["cell_size"])
 	assert_eq(sdf_world_w, color_world_w)
+
+
+# --- Shader variants (AssetClassWriter's generated StaticAssets/DynamicAssets consumers) ---------
+# Content assertions only -- this codebase's own established precedent is that actual shader
+# correctness (crispness, sway direction/pivot) is EXE-build-verified, not headless-unit-tested;
+# see .claude/docs/PREVIEW_CRISP_EDGES.md.
+
+func test_wind_and_single_shaders_share_the_common_fragment_logic() -> void:
+	assert_contains(GamePreviewRenderer.CRISP_EDGE_ATLAS_WIND_SHADER_SRC, "face_coverage")
+	assert_contains(GamePreviewRenderer.CRISP_EDGE_SINGLE_SHADER_SRC, "face_coverage")
+	assert_contains(GamePreviewRenderer.CRISP_EDGE_ATLAS_SHADER_SRC, "face_coverage")
+
+
+func test_wind_shader_reads_instance_custom_and_adds_sway_uniforms() -> void:
+	assert_contains(GamePreviewRenderer.CRISP_EDGE_ATLAS_WIND_SHADER_SRC, "INSTANCE_CUSTOM")
+	assert_contains(GamePreviewRenderer.CRISP_EDGE_ATLAS_WIND_SHADER_SRC, "wind_strength")
+	assert_contains(GamePreviewRenderer.CRISP_EDGE_ATLAS_WIND_SHADER_SRC, "wind_speed")
+
+
+func test_single_shader_reads_a_real_uniform_not_instance_custom() -> void:
+	assert_contains(GamePreviewRenderer.CRISP_EDGE_SINGLE_SHADER_SRC, "uniform vec4 atlas_uv_rect")
+	assert_false(GamePreviewRenderer.CRISP_EDGE_SINGLE_SHADER_SRC.contains("INSTANCE_CUSTOM"))

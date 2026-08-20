@@ -389,6 +389,7 @@ func _build_ui() -> void:
 	_settings_dialog.canvas_px_changed.connect(_on_canvas_px_changed)
 	_settings_dialog.page_size_changed.connect(_on_page_size_changed)
 	_settings_dialog.target_dir_changed.connect(_on_target_dir_changed)
+	_settings_dialog.res_path_prefix_changed.connect(_on_res_path_prefix_changed)
 	_settings_dialog.debug_log_changed.connect(_on_debug_log_changed)
 	_settings_dialog.curved_faces_changed.connect(_on_curved_faces_changed)
 	_settings_dialog.shortcut_rebind_requested.connect(_on_rebind)
@@ -1156,6 +1157,7 @@ func _open_settings() -> void:
 		Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_CANVAS_CELL_PX, SettingsKeys.DEFAULT_CANVAS_CELL_PX),
 		Settings.get_int(SettingsKeys.SECTION_ATLAS, SettingsKeys.ATLAS_PAGE_SIZE, SettingsKeys.DEFAULT_ATLAS_PAGE_SIZE),
 		_target_dir(),
+		Settings.get_string(SettingsKeys.SECTION_ATLAS, SettingsKeys.ATLAS_RES_PATH_PREFIX, SettingsKeys.DEFAULT_ATLAS_RES_PATH_PREFIX),
 		Settings.get_bool(SettingsKeys.SECTION_DEBUG, SettingsKeys.DEBUG_LOG_ENABLED, true),
 		_doc.curved_faces)
 
@@ -1199,6 +1201,11 @@ func _on_target_dir_changed(dir: String) -> void:
 func _on_page_size_changed(v: int) -> void:
 	Settings.set_int(SettingsKeys.SECTION_ATLAS, SettingsKeys.ATLAS_PAGE_SIZE, v)
 	_mark_dirty()
+
+
+func _on_res_path_prefix_changed(prefix: String) -> void:
+	Settings.set_string(SettingsKeys.SECTION_ATLAS, SettingsKeys.ATLAS_RES_PATH_PREFIX, prefix)
+	_mark_dirty()  # generated classes' preload() paths depend on this -- re-export to regenerate them
 
 
 func _on_debug_log_changed(on: bool) -> void:

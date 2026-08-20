@@ -9,8 +9,10 @@ extends Node
 ## packs the results ONCE with AtlasPacker (pure geometry — both textures in a pair are always the
 ## same size, so one packing pass places both), composes/writes TWO parallel atlas page sets via
 ## AtlasWriter (sdf pages + color pages, same placements, so they can never drift out of alignment),
-## writes the shared crisp_edges_atlas.gdshader once, and writes atlas_manifest.json via
-## AtlasManifest. This is the ONE export path — see CLAUDE.md "Atlas Export" for why the old flat-
+## writes the shared crisp_edges_atlas.gdshader (+ its wind/single-sprite variants) once, writes
+## atlas_manifest.json via AtlasManifest, and generates game-side StaticAssets/DynamicAssets render
+## classes via AssetClassWriter (see .claude/docs/GAME_ASSET_CLASSES.md). This is the ONE export
+## path — see CLAUDE.md "Atlas Export" for why the old flat-
 ## baked CanvasBaker/per-canvas SvgExporter export was retired in favor of this. Manual-only: the
 ## only two triggers are StatusBar's pending-export pill (`export_requested`) and Ctrl+E
 ## (`ShortcutActions.FILE_EXPORT`) — both flush `editor_shell._export_saver`, whose flush action
@@ -39,6 +41,8 @@ const PADDING_PX := 2
 const SDF_PAGE_BASE_NAME := "atlas_sdf"
 const COLOR_PAGE_BASE_NAME := "atlas_color"
 const SHADER_FILENAME := "crisp_edges_atlas.gdshader"
+const WIND_SHADER_FILENAME := "crisp_edges_atlas_wind.gdshader"
+const SINGLE_SHADER_FILENAME := "crisp_edges_atlas_single.gdshader"
 
 var _library: TextureLibrary
 ## Own TextureBaker instance for hand-painted-texture faces (see CLAUDE.md "Texturized colors" /
@@ -308,10 +312,24 @@ func run_export(store: AssetStore) -> bool:
 	var shader_err := _write_text(target_dir.path_join(SHADER_FILENAME), GamePreviewRenderer.CRISP_EDGE_ATLAS_SHADER_SRC)
 	if shader_err != OK:
 		DebugLog.line("[atlas] shader write FAILED (%d)" % shader_err)
+	var wind_shader_err := _write_text(target_dir.path_join(WIND_SHADER_FILENAME), GamePreviewRenderer.CRISP_EDGE_ATLAS_WIND_SHADER_SRC)
+	var single_shader_err := _write_text(target_dir.path_join(SINGLE_SHADER_FILENAME), GamePreviewRenderer.CRISP_EDGE_SINGLE_SHADER_SRC)
 
 	var exported_at := Time.get_datetime_string_from_system()
 	var manifest_err := AtlasManifest.write(final_entries, sdf_page_files, color_page_files, page_size,
 		page_dims, SHADER_FILENAME, GamePreviewRenderer.SDF_SPREAD_CELLS, exported_at, manifest_path)
+
+	# Generates game-side StaticAssets/DynamicAssets render classes from the same manifest data --
+	# see .claude/docs/GAME_ASSET_CLASSES.md. atlas_res_prefix is the res://-relative mount point of
+	# target_dir as seen from inside the GAME project (can't be derived from an absolute path).
+	var atlas_res_prefix := Settings.get_string(SettingsKeys.SECTION_ATLAS, SettingsKeys.ATLAS_RES_PATH_PREFIX, SettingsKeys.DEFAULT_ATLAS_RES_PATH_PREFIX)
+	var classes_err := AssetClassWriter.write(final_entries, page_dims, GamePreviewRenderer.SDF_SPREAD_CELLS,
+		SHADER_FILENAME, WIND_SHADER_FILENAME, SINGLE_SHADER_FILENAME,
+		sdf_page_files, color_page_files, atlas_res_prefix, target_dir)
+	if classes_err == OK:
+		DebugLog.line("[atlas] asset classes -> %s" % target_dir)
+	else:
+		DebugLog.line("[atlas] asset classes FAILED (%d)" % classes_err)
 
 	# Re-exports the marker-color shader + registry alongside the atlas — cheap, idempotent, so the
 	# game always has the current texture contract too. This is now the ONE export action, so it
@@ -330,7 +348,7 @@ func run_export(store: AssetStore) -> bool:
 		(" (%d skipped: too large)" % skipped_count) if skipped_count > 0 else ""]
 	DebugLog.line(summary)
 
-	var ok := shader_err == OK and manifest_err == OK and textures_err == OK
+	var ok := shader_err == OK and wind_shader_err == OK and single_shader_err == OK and manifest_err == OK and classes_err == OK and textures_err == OK
 	export_phase_progress.emit("write", 1, 1)
 	export_item_logged.emit(summary.trim_prefix("[atlas] "))
 	export_item_logged.emit("export finished: %s" % ("OK" if ok else "FAILED"))
