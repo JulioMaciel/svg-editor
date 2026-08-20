@@ -169,9 +169,30 @@ call the exact same corrected sampler, so this one fix covers both consumers.
 
 Fix (4), follow-up: (3) fixed the seams but colors were still only known at the face's few raw loop
 corners, so a whole painted curved edge didn't read as a colored rim, only its 2 endpoints did (see
-"`build_boundary_sampler` — the real entry point" above). `_draw_vertex_color_fill` now calls
-`VertexColorField.boundary_corners_and_colors(_doc, f)` directly instead of building corners from
-`f.loop` itself, feeding `VertexColorBaker` the same dense boundary data the export path now uses.
+"`build_boundary_sampler` — the real entry point" above). Fed `VertexColorBaker` the dense boundary
+data the export path now uses too.
+
+Fix (5), follow-up: (4) made a real, separate problem worse rather than causing it — a genuine
+perf regression ("the app got absurdly heavy and slow" once a document had vertex-color faces).
+`_draw_vertex_color_fill` runs on *every canvas redraw* (any hover, pan, or unrelated edit repaints
+the whole canvas, not just what changed), and (4) had it call
+`VertexColorField.boundary_corners_and_colors(_doc, f)` — the expensive dense curve-sampling walk —
+*unconditionally*, every single time, purely to hand `VertexColorBaker.get_texture` a `(corners,
+colors)` pair it would then usually throw away on a cache hit (having also just stringified those
+same dense arrays to build the cache-comparison key, itself not cheap at ~150+ points). So every
+vertex-color face was paying full boundary-resampling cost on every idle redraw, whether or not it
+had actually changed — not a bake-frequency problem, a "doing the expensive prep work before even
+checking the cache" problem.
+
+Fixed by moving that decision inside `VertexColorBaker` itself and keying it on something CHEAP to
+compute: `_key(doc, f, world_bbox)` reads only `f.loop`'s own vertex positions/colors (a handful)
+plus each boundary edge's raw curve fields via `EdgeData.to_json()` (same idiom `GradientBaker`
+already hashes a `FaceGradient` by) — no bezier sampling, no dense array, no large string. Only on
+an actual cache MISS does `get_texture` call `boundary_corners_and_colors` and re-bake.
+`CanvasView._draw_vertex_color_fill` now just passes `doc`/`f` straight through and never touches
+the dense boundary itself. The atlas-export path (`StrokeBoundarySampler`) is unaffected and
+unchanged — it only ever runs once per manual export, so its own unconditional
+`boundary_corners_and_colors` call was never the problem.
 
 Wired as a third branch parallel to the existing `f.gradient != null` checks at 3 touch points:
 `_draw_face_fill`'s pattern branch, its non-pattern tail, and `_draw_face_tint_fallback`.

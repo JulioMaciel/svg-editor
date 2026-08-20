@@ -269,7 +269,11 @@ the shared game-facing atlas by Atlas Export (`AtlasExportCoordinator`, the one 
   diagonals, and blending two very different corner colors along one reads as a hard visible seam
   (reported on a crescent-moon test shape; fixed 2026-08-19 (3), see
   `.claude/docs/VERTEX_COLORS.md`). Editor preview draws a `VertexColorBaker`-baked raster (small
-  offline `Image` bake, cached by content hash, mirroring `GradientBaker`) rather than a GPU
+  offline `Image` bake, cached by a CHEAP content key — just `f.loop`'s own vertex positions/colors
+  + each boundary edge's raw `to_json()` fields, deliberately never the dense sampled boundary
+  array itself, since `get_texture` runs on every canvas redraw (any hover/pan/unrelated edit) and
+  computing that dense array unconditionally just to usually discard it on a cache hit was a real,
+  reported perf regression ("absurdly heavy and slow") — fixed 2026-08-19 (5)) rather than a GPU
   per-vertex-color triangle draw — the same "non-linear color field breaks GPU triangle
   interpolation" fix RADIAL gradient and `TexturedGradientBaker` already needed; a first version of
   the editor path used the GPU-triangle technique too and it separately streaked in a

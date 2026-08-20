@@ -5,6 +5,36 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-19 (5) — Vertex color fill: fixed the perf regression (4) introduced
+
+Follow-up bug report: "worked, but also made the app absurdly heavy and slow." Root cause was in
+(4) below, not the mean-value-coordinate math itself. `CanvasView._draw_vertex_color_fill` runs on
+EVERY canvas redraw — any hover, pan, or unrelated edit repaints the whole canvas, not just what
+actually changed — and (4) had it call `VertexColorField.boundary_corners_and_colors(_doc, f)`
+(the expensive dense curve-sampling walk: `EdgeData.sample()` across every boundary edge)
+*unconditionally*, every single time, just to hand `VertexColorBaker.get_texture` a fresh `(corners,
+colors)` pair — which the baker would then usually throw away on a cache hit anyway, only AFTER
+also stringifying both of those same dense (~150+ point) arrays to build its comparison key. So
+every vertex-color face in a document paid full boundary-resampling cost on every idle redraw,
+whether or not anything about it had changed — not a "bakes too often" problem, a "does the
+expensive prep work before even checking whether it needs to" problem.
+
+Fixed by moving the cache-key computation inside `VertexColorBaker` itself and making it CHEAP:
+`_key(doc, f, world_bbox)` reads only `f.loop`'s own vertex positions/colors (a handful) plus each
+boundary edge's raw curve fields via `EdgeData.to_json()` (same idiom `GradientBaker` already
+hashes a `FaceGradient` by) — no bezier sampling, no dense array, no large string build. The
+expensive `boundary_corners_and_colors` call now only happens on an actual cache MISS.
+`get_texture`'s signature changed from `(face_id, corners, colors, world_bbox)` to `(face_id, doc,
+f, world_bbox)` so it can compute both the cheap key AND (on miss) the dense rebuild itself;
+`CanvasView._draw_vertex_color_fill` simplified to just pass `_doc`/`f` straight through.
+`tests/unit/vertex_color_baker_test.gd` rewritten around a real `AssetDocument` fixture (was raw
+corners/colors arrays) with a new explicit regression test,
+`test_cache_hit_ignores_unrelated_doc_state_changes` — a doc mutation that doesn't touch this
+face's own loop/edges at all must still be a cache hit. The atlas-export path
+(`StrokeBoundarySampler`) was never affected — it only runs once per manual export trigger, so its
+own always-rebuild call was never the actual problem. See `.claude/docs/VERTEX_COLORS.md` (updated)
+for the full writeup.
+
 ## 2026-08-19 (4) — Vertex color fill: whole painted edges now glow, not just their 2 endpoints
 
 Follow-up on (3): the crescent shape now blended smoothly with no seams, but still didn't match
