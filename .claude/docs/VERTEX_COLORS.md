@@ -96,13 +96,29 @@ CanvasBaker/per-canvas SvgExporter export was retired in favor of this"). Out of
 
 `ui/canvas_view.gd`: `_face_vertex_colors(f) -> PackedColorArray` (empty = inactive) mirrors the
 bake-side "any painted corner, `f.fill` fallback for the rest" logic. `_draw_vertex_color_fill`
-triangulates the already-boundary-sampled `pts` (screen space — same points a curved face's bowed
-boundary already produced) directly and submits one `canvas_item_add_triangle_array` call, each
-point's color evaluated from the shared `VertexColorField` sampler at its world position — the
-GPU's own per-pixel interpolation across each triangle does the rest, same technique
-`_append_gradient_triangles` already relies on for its own per-vertex gradient colors. No new Baker/
-`Image`-cache class was needed (unlike `GradientBaker`/`TexturedGradientBaker`) since this doesn't
-need an offline raster — the GPU triangle submission is cheap and immediate.
+draws the face's bbox-rasterized `VertexColorBaker` output via `draw_colored_polygon` +
+`_bbox_uvs`, same call shape RADIAL gradient and the linked-texture-composite branch already use.
+
+**This wasn't the first implementation.** v1 triangulated the already-boundary-sampled `pts`
+(screen space — same points a curved face's bowed boundary already produced) directly and
+submitted one `canvas_item_add_triangle_array` call, each point's color evaluated from the shared
+`VertexColorField` sampler — the same GPU-per-vertex-color technique
+`_append_gradient_triangles` uses for LINEAR gradient. That technique only produces correct
+results when the color function is affine/linear across the whole fill region, so *any*
+triangulation of it samples correctly regardless of which diagonals get picked. `VertexColorField`'s
+field is **not** globally linear — it's piecewise, one affine ramp per corner-triangle, with real
+slope discontinuities at the seams. On a concave/curved shape (many near-collinear boundary sample
+points, few real corners — reported on a crescent-moon test shape, `human_s/test/Shape 2`),
+`Geometry2D.triangulate_polygon(pts)` picked long, unstable diagonals, and interpolating a
+non-linear field across one of those diagonals produced visible streaking that changed with camera
+zoom (boundary sampling density — and hence the triangulation — isn't stable across zoom levels).
+Fixed by switching to `features/vertex_color_baker.gd` (`VertexColorBaker`), a small offline
+raster bake cached by content hash (mirrors `GradientBaker`/`TexturedGradientBaker`'s own
+cache-by-hash idiom) — same fix RADIAL gradient and `TexturedGradientBaker` already needed for the
+identical reason (their own color functions aren't linear either). **The exported atlas never had
+this bug**: `PolygonSdf.bake_color` already evaluates `VertexColorField`'s sampler once per output
+pixel directly (see above) — no triangulation of any kind is involved on that path, so only the
+live editor preview needed fixing.
 
 Wired as a third branch parallel to the existing `f.gradient != null` checks at 3 touch points:
 `_draw_face_fill`'s pattern branch, its non-pattern tail, and `_draw_face_tint_fallback`.

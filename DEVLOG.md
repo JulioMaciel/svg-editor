@@ -5,6 +5,35 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-19 (2) — Vertex color fill: fixed streaking on curved/concave shapes, editor-preview only
+
+Bug report: painting vertex colors on a concave, curved-boundary face (`human_s/test/Shape 2`, a
+crescent-moon shape) showed ugly red streaks fanning across the fill, and the streak pattern
+changed with camera zoom. Root cause: the first implementation (below) triangulated the dense,
+curve-sampled boundary polygon directly and fed per-vertex colors into a GPU triangle-array draw
+call — the same technique `_append_gradient_triangles` uses for LINEAR gradient. That only works
+when the color function is affine/linear everywhere (so any triangulation samples it correctly);
+`VertexColorField`'s field is piecewise (one affine ramp per corner-triangle, real slope breaks at
+the seams), so on a shape with many near-collinear boundary samples and few real corners,
+`Geometry2D.triangulate_polygon` picked long, unstable diagonals, and interpolating the non-linear
+field across one visibly streaked — worse, the boundary sampling density (and hence which
+diagonals got picked) isn't stable across zoom, explaining why the artifact looked different at
+different zoom levels.
+
+This is the exact same "non-linear color function breaks GPU triangle interpolation" problem
+RADIAL gradient and `TexturedGradientBaker` already solved by baking to an `Image` instead of
+trusting triangle interpolation — so the fix follows that precedent: new
+`features/vertex_color_baker.gd` (`VertexColorBaker`), a small raster bake over the face's
+world-space bbox, cached by content hash (mirrors `GradientBaker`'s cache-by-hash shape).
+`ui/canvas_view.gd`'s `_draw_vertex_color_fill` now draws that baked texture via
+`draw_colored_polygon` + `_bbox_uvs`, same call shape the RADIAL-gradient and linked-texture-
+composite branches already use, instead of building its own triangle array.
+
+**The exported atlas never had this bug** — `PolygonSdf.bake_color` already evaluates
+`VertexColorField`'s sampler once per output pixel directly (no triangulation of any kind on that
+path), so only the live editor canvas needed fixing. See `.claude/docs/VERTEX_COLORS.md`
+(updated) for the full before/after writeup.
+
 ## 2026-08-19 — Vertex/edge color paint (mesh-vertex-color style), additive/isolated
 
 New feature: explicit per-vertex color overrides that auto-interpolate across a face's own

@@ -39,6 +39,7 @@ var _texture_library: TextureLibrary  # marker-color -> recipe lookup; null = no
 var _texture_baker: TextureBaker
 var _gradient_baker: GradientBaker
 var _textured_gradient_baker := TexturedGradientBaker.new()  # gradient-tint-over-texture composite, see features/textured_gradient_baker.gd
+var _vertex_color_baker := VertexColorBaker.new()  # mesh-vertex-color fill raster bake, see features/vertex_color_baker.gd
 var _base_cell_px := BASE_CELL_PX
 var _pan := Vector2(60, 60)
 var _zoom := 1.0
@@ -1383,7 +1384,7 @@ func _draw_face_fill(f: FaceData, pts: PackedVector2Array, fid: int, dim: float 
 			draw_colored_polygon(pts, Color(1.0, 1.0, 1.0, dim), _gradient_uvs(pts, f.gradient), gtex)
 		return
 	if not vcolors.is_empty():
-		_draw_vertex_color_fill(pts, f, vcolors, dim)
+		_draw_vertex_color_fill(pts, f, vcolors, fid, dim)
 		return
 	var recipe: TextureRecipe = _texture_library.recipe_for_color(f.fill) if _texture_library != null else null
 	if recipe == null or _texture_baker == null:
@@ -1410,7 +1411,7 @@ func _draw_face_tint_fallback(f: FaceData, pts: PackedVector2Array, fid: int, di
 		return
 	var vcolors := _face_vertex_colors(f)
 	if not vcolors.is_empty():
-		_draw_vertex_color_fill(pts, f, vcolors, dim)
+		_draw_vertex_color_fill(pts, f, vcolors, fid, dim)
 		return
 	draw_colored_polygon(pts, Color(f.fill.r, f.fill.g, f.fill.b, f.fill.a * dim))
 
@@ -1432,27 +1433,22 @@ func _face_vertex_colors(f: FaceData) -> PackedColorArray:
 	return out if any else PackedColorArray()
 
 
-## Mesh-vertex-color style fill: triangulates the already-boundary-sampled `pts` (screen space --
-## same points a curved face's bowed boundary already produced) and gives each one a color from
-## VertexColorField's barycentric sampler evaluated at its world position, in one GPU triangle-array
-## draw call so interpolation across each triangle (and hence along every boundary edge, including a
-## curved one) is the GPU's own per-pixel work -- same technique _append_gradient_triangles already
-## relies on. `corner_colors` is f.loop-indexed (see _face_vertex_colors); the sampler itself needs
-## the face's true corner positions, not the (possibly denser, curve-sampled) `pts`.
-func _draw_vertex_color_fill(pts: PackedVector2Array, f: FaceData, corner_colors: PackedColorArray, dim: float) -> void:
+## Mesh-vertex-color style fill: draws the baked `VertexColorBaker` raster for this face over its
+## world-space bbox (see that class's own doc comment for why this is a raster bake, not a GPU
+## per-vertex-color triangle-array draw -- the naive triangulate-and-interpolate approach streaked
+## visibly on concave/curved shapes, since VertexColorField's field isn't globally linear the way a
+## LINEAR gradient's is). `corner_colors` is f.loop-indexed (see _face_vertex_colors); the sampler
+## needs the face's true corner positions, not the (possibly denser, curve-sampled) `pts`.
+func _draw_vertex_color_fill(pts: PackedVector2Array, f: FaceData, corner_colors: PackedColorArray, fid: int, dim: float) -> void:
 	var corners := PackedVector2Array()
 	for vid in f.loop:
 		corners.append(_doc.vertices.get_pos(int(vid)))
-	var sampler := VertexColorField.build_sampler(corners, corner_colors)
-	var tris := Geometry2D.triangulate_polygon(pts)
-	if tris.is_empty():
+	var bbox := _world_bbox(pts)
+	var tex := _vertex_color_baker.get_texture(fid, corners, corner_colors, bbox)
+	if tex == null:
 		draw_colored_polygon(pts, Color(f.fill.r, f.fill.g, f.fill.b, f.fill.a * dim))
 		return
-	var colors := PackedColorArray()
-	for p in pts:
-		var c: Color = sampler.call(_screen_to_world(p))
-		colors.append(Color(c.r, c.g, c.b, c.a * dim))
-	RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), tris, pts, colors)
+	draw_colored_polygon(pts, Color(1.0, 1.0, 1.0, dim), _bbox_uvs(pts, bbox), tex)
 
 
 ## World-space (grid cells) bounding box of a screen-space polygon -- the rect a linked-texture
