@@ -6,9 +6,11 @@ extends RefCounted
 ## wiring per asset. One inner `class <Name> extends MultiMeshInstance2D` per static-batchable asset
 ## in StaticAssets (a Prop/Wind Plant/FX-tagged asset -- see AssetClassNaming's `render_category`
 ## constants), one inner `class <Family> extends Node2D` per creature family in DynamicAssets. Category
-## and, for creatures, family/facing all come from each entry's own `AssetDocument`-sourced fields
-## (`AtlasManifest.Entry.render_category`/`creature_family`/`creature_facing`, set via the FileSystem
-## dock's "Render Category…" popup, RenderCategoryPopup) -- never derived from the asset's store path.
+## and, for creatures, facing come from each entry's own `AssetDocument`-sourced fields
+## (`AtlasManifest.Entry.render_category`/`creature_facing`, set via the FileSystem dock's "Render
+## Category…" popup, RenderCategoryPopup) -- never derived from the asset's store path. Family (which
+## entries group into one inner class) IS derived from the entry's own `asset_name`, though --
+## `AssetClassNaming.creature_family_from_name` strips a trailing "_<facing>" suffix.
 ## Pure `build_*` text builders (no disk IO, directly assertable in tests) + a thin `write` -- same
 ## split as AtlasManifest.
 ##
@@ -188,9 +190,9 @@ static func _static_inner_class(inner_name: String, page: int, variant: String, 
 
 
 ## Builds dynamic_assets.gd's full source text. Entries outside the dynamic category are skipped;
-## entries sharing the same stored `creature_family` collapse into one inner class with one
-## `_FACINGS` entry per `creature_facing`. `common_res_path` is `_render_common.gd`'s own res://
-## path, preloaded by every inner class.
+## entries whose `AssetClassNaming.creature_family_from_name(asset_name, creature_facing)` derives
+## the same family collapse into one inner class with one `_FACINGS` entry per `creature_facing`.
+## `common_res_path` is `_render_common.gd`'s own res:// path, preloaded by every inner class.
 static func build_dynamic_assets_source(entries: Array[AtlasManifest.Entry], page_dims: Array[Vector2i],
 		common_res_path: String) -> String:
 	var lines := PackedStringArray()
@@ -205,7 +207,7 @@ static func build_dynamic_assets_source(entries: Array[AtlasManifest.Entry], pag
 	for e in entries:
 		if AssetClassNaming.codegen_category(e.render_category) != AssetClassNaming.CATEGORY_DYNAMIC:
 			continue
-		var raw_family := e.creature_family
+		var raw_family := AssetClassNaming.creature_family_from_name(e.asset_name, e.creature_facing)
 		if raw_family.is_empty():
 			continue
 		var class_name_str: String

@@ -3005,25 +3005,22 @@ func _on_fs_duplicate(key: String) -> void:
 	_refresh_filesystem()
 
 
-## Opens RenderCategoryPopup seeded with `path`'s current render_category/creature_family/
-## creature_facing -- reads the live doc if it's the active asset, else a throwaway materialize()
-## (a one-off user action, not a per-row hot loop, so no need for AssetStore's cheap list_tree peek).
+## Opens RenderCategoryPopup seeded with `path`'s current render_category/creature_facing -- reads
+## the live doc if it's the active asset, else a throwaway materialize() (a one-off user action, not
+## a per-row hot loop, so no need for AssetStore's cheap list_tree peek).
 func _on_fs_render_category_requested(path: String, at: Vector2) -> void:
 	_editing_render_category_key = path
 	var category := ""
-	var family := ""
 	var facing := ""
 	if path == _current_key:
 		category = _doc.render_category
-		family = _doc.creature_family
 		facing = _doc.creature_facing
 	else:
 		var doc := _store.materialize(path)
 		if doc != null:
 			category = doc.render_category
-			family = doc.creature_family
 			facing = doc.creature_facing
-	_render_category_popup.edit(category, family, facing, at)
+	_render_category_popup.edit(category, facing, at)
 
 
 ## Same persistence pattern as _on_fs_rename/_on_fs_delete/_on_fs_duplicate above: mutate the store
@@ -3031,14 +3028,13 @@ func _on_fs_render_category_requested(path: String, at: Vector2) -> void:
 ## an out-of-band mutation to a non-active asset persists for free on the next tick even though
 ## _write_current only explicitly re-serializes _current_key. No undo-history entry, no
 ## _doc.emit_changed() -- this metadata has no on-canvas visual effect, same as the layer color-tag.
-func _on_render_category_committed(category: String, family: String, facing: String) -> void:
+func _on_render_category_committed(category: String, facing: String) -> void:
 	var path := _editing_render_category_key
 	_editing_render_category_key = ""
 	if path.is_empty():
 		return
 	if path == _current_key:
 		_doc.render_category = category
-		_doc.creature_family = family
 		_doc.creature_facing = facing
 	else:
 		var doc := _store.materialize(path)
@@ -3046,7 +3042,6 @@ func _on_render_category_committed(category: String, family: String, facing: Str
 			DebugLog.line("[fs] render category FAILED -- %s no longer exists" % path)
 			return
 		doc.render_category = category
-		doc.creature_family = family
 		doc.creature_facing = facing
 		_store.serialize(path, doc)
 	_mark_dirty()

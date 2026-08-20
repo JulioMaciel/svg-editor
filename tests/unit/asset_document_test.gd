@@ -50,28 +50,33 @@ func test_reference_image_round_trips_through_json() -> void:
 	assert_eq(doc2.reference.rect, doc.reference.rect)
 
 
-func test_format_version_is_44() -> void:
-	assert_eq(AssetDocument.FORMAT_VERSION, 44)
+func test_format_version_is_45() -> void:
+	assert_eq(AssetDocument.FORMAT_VERSION, 45)
 
 
 func test_render_category_fields_round_trip_through_json() -> void:
 	var doc := AssetDocument.new()
 	doc.render_category = "creature"
-	doc.creature_family = "wolf"
 	doc.creature_facing = "n"
 	var loaded := AssetDocument.new()
 	loaded.from_json(doc.to_json())
 	assert_eq(loaded.render_category, "creature")
-	assert_eq(loaded.creature_family, "wolf")
 	assert_eq(loaded.creature_facing, "n")
 
 
 func test_render_category_fields_default_to_uncategorized_on_old_file() -> void:
 	var doc := AssetDocument.new()
-	doc.from_json({"name": "legacy"})  # pre-44 file has none of the 3 keys
+	doc.from_json({"name": "legacy"})  # pre-44 file has none of these keys
 	assert_eq(doc.render_category, "")
-	assert_eq(doc.creature_family, "")
 	assert_eq(doc.creature_facing, "")
+
+
+## A pre-45 file's now-dead "creature_family" key is simply never read again.
+func test_legacy_creature_family_key_is_ignored() -> void:
+	var doc := AssetDocument.new()
+	doc.from_json({"name": "wolf_n", "render_category": "creature", "creature_family": "wolf", "creature_facing": "n"})
+	assert_eq(doc.render_category, "creature")
+	assert_eq(doc.creature_facing, "n")
 
 
 ## Groups (GroupData/GroupStore/group_id) were retired in favor of sub-layers (see CLAUDE.md

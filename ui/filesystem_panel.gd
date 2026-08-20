@@ -2,7 +2,8 @@ class_name FileSystemPanel
 extends VBoxContainer
 ## Asset store browser dock: lists every asset in the AssetStore as custom-drawn rows (files) plus
 ## their derived virtual folders, with expand/collapse, active-doc highlight, hover-trash delete,
-## double-click inline rename, a small per-row render-category badge, and a right-click context menu
+## double-click inline rename, a small per-row render-category badge (+ a facing letter for
+## creatures), and a right-click context menu
 ## (Open / Rename / Duplicate / Render Category… / Delete). Pure view — emits intent signals; the
 ## shell mutates the store and calls refresh(). `path` throughout this file is a virtual store key
 ## (e.g. "props/chair"), not a real filesystem path — the panel doesn't know or care that there's no
@@ -86,7 +87,6 @@ func _make_row(e: Dictionary) -> _Row:
 		_expanded.get(path, false),
 		path == _active_path,
 		e.get("render_category", "") as String,
-		e.get("creature_family", "") as String,
 		e.get("creature_facing", "") as String,
 	)
 	row.pressed.connect(_on_row_pressed.bind(row))
@@ -151,6 +151,8 @@ class _Row extends PanelRow:
 	const BADGE_GAP := 4.0
 	const BADGE_R := 6.0
 	const BADGE_INK := Color(0.08, 0.08, 0.1, 0.85)  # fixed dark glyph ink, contrasts against every pastel badge color
+	const FACING_LABEL_W := 11.0
+	const FACING_FONT_SIZE := 9
 
 	var _path := ""
 	var _is_dir := false
@@ -158,12 +160,11 @@ class _Row extends PanelRow:
 	var _has_children := false
 	var _expanded := false
 	var _render_category := ""
-	var _creature_family := ""
 	var _creature_facing := ""
 
 
 	func setup(path: String, name: String, is_dir: bool, depth: int, has_children: bool, expanded: bool, active: bool,
-			render_category: String = "", creature_family: String = "", creature_facing: String = "") -> void:
+			render_category: String = "", creature_facing: String = "") -> void:
 		_path = path
 		_name = name
 		_is_dir = is_dir
@@ -172,18 +173,32 @@ class _Row extends PanelRow:
 		_expanded = expanded
 		_is_active = active
 		_render_category = render_category
-		_creature_family = creature_family
 		_creature_facing = creature_facing
 
 
-	## Space reserved right of the trash column for the render-category badge — files only, a
-	## folder is never itself a tagged asset.
+	## Creature-only: does this row have a facing letter to draw next to its badge?
+	func _has_facing_label() -> bool:
+		return _render_category == AssetClassNaming.RENDER_CATEGORY_CREATURE and not _creature_facing.is_empty()
+
+
+	## Space reserved right of the trash column for the render-category badge (+ a creature's facing
+	## letter, when set) — files only, a folder is never itself a tagged asset.
 	func _right_reserved_w() -> float:
-		return 0.0 if _is_dir else BADGE_GAP + BADGE_R * 2.0
+		if _is_dir:
+			return 0.0
+		var w := BADGE_GAP + BADGE_R * 2.0
+		if _has_facing_label():
+			w += FACING_LABEL_W
+		return w
 
 
 	func _badge_cx() -> float:
 		return size.x - TRASH_MARGIN - TRASH_W - BADGE_GAP - BADGE_R
+
+
+	## Left of the badge, in the extra width _right_reserved_w() reserves when _has_facing_label().
+	func _facing_label_left_x() -> float:
+		return _badge_cx() - BADGE_R - FACING_LABEL_W
 
 
 	static func _badge_color(cat: String) -> Color:
@@ -214,17 +229,17 @@ class _Row extends PanelRow:
 				return ""
 
 
-	## The hover-tooltip's second line -- for Creature, also names the family + facing (if set) so
-	## hovering the badge reads as a complete description, not just the bare category.
-	static func _badge_tooltip(cat: String, family: String, facing: String) -> String:
+	## The hover-tooltip's second line -- for Creature, also names the facing (if set, drawn as its
+	## own letter label on the row already, but spelled out here too) so hovering the badge reads as
+	## a complete description, not just the bare category. No family here -- a creature's grouping
+	## family is derived from its own asset name (already shown as the row's own label), not stored.
+	static func _badge_tooltip(cat: String, facing: String) -> String:
 		var label := _badge_label(cat)
 		if cat != AssetClassNaming.RENDER_CATEGORY_CREATURE:
 			return label
-		if family.is_empty():
-			return label + " (no family set)"
 		if facing.is_empty():
-			return "%s — %s" % [label, family]
-		return "%s — %s (%s)" % [label, family, facing.to_upper()]
+			return label + " (no facing set)"
+		return "%s (%s)" % [label, facing.to_upper()]
 
 
 	func _glyph_x() -> float:
@@ -256,7 +271,12 @@ class _Row extends PanelRow:
 				draw_circle(bc, BADGE_R, badge_color)
 				draw_arc(bc, BADGE_R, 0.0, TAU, 16, Color(0.0, 0.0, 0.0, 0.55), 1.2)
 				_draw_category_glyph(_render_category, bc, BADGE_R)
-				tooltip_text = "%s\n%s" % [_name, _badge_tooltip(_render_category, _creature_family, _creature_facing)]
+				if _has_facing_label():
+					var font := get_theme_default_font()
+					if font != null:
+						draw_string(font, Vector2(_facing_label_left_x(), mid_y + 4.0), _creature_facing.to_upper(),
+							HORIZONTAL_ALIGNMENT_CENTER, FACING_LABEL_W, FACING_FONT_SIZE, ThemeProvider.COLOR_TEXT_BRIGHT)
+				tooltip_text = "%s\n%s" % [_name, _badge_tooltip(_render_category, _creature_facing)]
 
 
 	## Dispatches to a small per-category glyph, drawn in a fixed dark ink so it stays legible

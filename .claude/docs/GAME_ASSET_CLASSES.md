@@ -28,14 +28,21 @@ second.
 
 **Category/grouping signal is a real, UI-driven `AssetDocument` field, not the asset's store path
 (2026-08-20, superseding this doc's original folder-convention design the same day — see "Manual
-category tagging" below).** `render_category`/`creature_family`/`creature_facing` are set per-asset
-via the FileSystem dock's right-click "Render Category…" popup (`RenderCategoryPopup`), never derived
-from the asset's virtual `/`-path — the store's folder tree remains a pure organizational convenience
-for the dock, with zero semantic meaning to codegen. `AssetClassNaming.codegen_category`/
-`codegen_variant` (`documents/asset_class_naming.gd`) decode the stored value: `render_category`
-`"prop"`/`"fx"` → static/base; `"wind_plant"` → static/wind (sways); `"creature"` → dynamic, grouped
-by `creature_family`, with `creature_facing` (a fixed `n`/`e`/`s`/`w`) becoming a `set_facing()` key.
-An empty/unrecognized `render_category` is silently skipped from codegen (not an error).
+category tagging" below).** `render_category`/`creature_facing` are set per-asset via the FileSystem
+dock's right-click "Render Category…" popup (`RenderCategoryPopup`), never derived from the asset's
+virtual `/`-path — the store's folder tree remains a pure organizational convenience for the dock,
+with zero semantic meaning to codegen. `AssetClassNaming.codegen_category`/`codegen_variant`
+(`documents/asset_class_naming.gd`) decode the stored value: `render_category` `"prop"`/`"fx"` →
+static/base; `"wind_plant"` → static/wind (sways); `"creature"` → dynamic, with `creature_facing` (a
+fixed `n`/`e`/`s`/`w`) becoming a `set_facing()` key. An empty/unrecognized `render_category` is
+silently skipped from codegen (not an error). **Grouping family has no field of its own (removed
+2026-08-20, one bump after it was added) — `AssetClassNaming.creature_family_from_name(asset_name,
+creature_facing)` derives it straight from the asset's own name instead**, stripping a trailing
+`"_<facing>"` suffix (case-insensitive) when present — "wolf_n" + facing "n" → family "wolf" — same
+information the field carried, one less thing to fill in by hand, and matches the project's existing
+"a creature facing... each get their own file, sharing a filename prefix" naming convention
+(`CLAUDE.md`'s domain model). A name that doesn't carry the matching suffix falls back to being its
+own singleton family rather than erroring.
 
 **Why a third, common-only file.** The shared unit quad + per-page material caches (`shared_quad`,
 `get_static_material`, `get_dynamic_material_template`) were originally written as static members of
@@ -119,17 +126,17 @@ own explicit setting rather than computed.
 
 Data (`documents/`):
 - `AssetClassNaming` — pure stored-value decoder (`codegen_category`/`codegen_variant`) plus
-  `pascal_case` identifier sanitization (shared by class-name and creature-family-name generation).
-  No longer touches `AssetStore`/paths at all.
+  `creature_family_from_name` (name-based family derivation, see above) plus `pascal_case` identifier
+  sanitization. No longer touches `AssetStore`/paths at all.
 - `AssetClassWriter` — `build_render_common_source`/`build_static_assets_source`/
   `build_dynamic_assets_source` (pure text builders, directly assertable) + a thin `write` — same
   split as `AtlasManifest`. Reads only `Array[AtlasManifest.Entry]` + `page_dims` + filenames;
-  `Entry.render_category`/`creature_family`/`creature_facing` are sourced from `AssetDocument` at
-  export-prep time (a fresh bake reads the materialized doc directly; a whole-asset cache hit reuses
-  the previous manifest entry's own values verbatim).
-- `AssetDocument.render_category`/`creature_family`/`creature_facing` — the persisted fields
-  themselves (`FORMAT_VERSION` 44).
-- `AtlasManifest.Entry` — carries the same 3 fields (manifest v6) so a cache hit can reuse them
+  `Entry.render_category`/`creature_facing` are sourced from `AssetDocument` at export-prep time (a
+  fresh bake reads the materialized doc directly; a whole-asset cache hit reuses the previous
+  manifest entry's own values verbatim); `Entry.asset_name` feeds `creature_family_from_name`.
+- `AssetDocument.render_category`/`creature_facing` — the persisted fields themselves
+  (`FORMAT_VERSION` 45).
+- `AtlasManifest.Entry` — carries the same 2 fields (manifest v7) so a cache hit can reuse them
   without re-materializing the doc.
 
 Feature (`features/`):
@@ -141,20 +148,22 @@ Feature (`features/`):
 
 UI (`ui/`):
 - `RenderCategoryPopup` — the "Render Category…" editor (4 category buttons, hand-rolled exclusivity
-  so re-clicking the active one clears back to uncategorized; a family `LineEdit` + fixed N/E/S/W
-  facing buttons, visible only for Creature). Deliberately requires an explicit Confirm — clicking
-  outside CANCELS here, unlike `ColorEditPopup`/the layers-panel opacity popup, which both already
-  apply their value live on every drag tick and so treat an outside click as "keep what you saw."
-  This popup has no live preview, so an accidental outside click shouldn't silently mutate a
+  so re-clicking the active one clears back to uncategorized; fixed N/E/S/W facing buttons, visible
+  only for Creature — no family field, see above). Deliberately requires an explicit Confirm —
+  clicking outside CANCELS here, unlike `ColorEditPopup`/the layers-panel opacity popup, which both
+  already apply their value live on every drag tick and so treat an outside click as "keep what you
+  saw." This popup has no live preview, so an accidental outside click shouldn't silently mutate a
   possibly-not-even-open asset's stored data.
 - `FileSystemPanel` — a small per-file-row badge plus a "Render Category…" context-menu item (files
   only), reusing `PanelRow._right_reserved_w()`'s existing badge-reservation seam (same technique
   `LayersPanel._Row`'s color-tag dot already uses). The badge is colored (`ThemeProvider
   .COLOR_CATEGORY_*`) AND carries a small per-category glyph drawn in a fixed dark ink
   (`_Row._draw_glyph_prop`/`_wind_plant`/`_fx`/`_creature` — hexagon/grass-tuft/spark/paw-print) so
-  the category still reads without relying on color alone; hovering shows a two-line tooltip (name,
-  then `_Row._badge_tooltip` — for Creature, the family + uppercased facing too, e.g. "Creature —
-  wolf (N)").
+  the category still reads without relying on color alone. A Creature row with a facing set also
+  draws that facing as its own single-letter label (`_Row._has_facing_label`/`_facing_label_left_x`,
+  N/E/S/W) directly beside the badge, visible without hovering; hovering still shows a two-line
+  tooltip (name, then `_Row._badge_tooltip` — for Creature, the uppercased facing too, e.g. "Creature
+  (N)").
 
 Coordinator (`main/`):
 - `AtlasExportCoordinator.run_export` — writes `crisp_edges_atlas_wind.gdshader`/

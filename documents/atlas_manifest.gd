@@ -34,6 +34,10 @@ extends RefCounted
 ## outright (see CLAUDE.md's Standing decision and `.claude/docs/GAME_ASSET_CLASSES.md`). A pre-v6
 ## asset entry has none of the 3 keys — `parse` defaults all three to `""`, same graceful-degrade the
 ## v5 `content_hash` bump already established.
+##
+## v7: `creature_family` removed again — a creature's grouping family is now derived straight from
+## its own `asset_name` at codegen time (`AssetClassNaming.creature_family_from_name`), not stored
+## separately. A pre-v7 asset entry's now-dead `creature_family` key is simply never read again.
 
 class Entry extends RefCounted:
 	var asset_name: String
@@ -42,18 +46,16 @@ class Entry extends RefCounted:
 	var rect: Rect2i
 	var content_hash: int
 	var render_category: String
-	var creature_family: String
 	var creature_facing: String
 
 	func _init(p_asset_name: String, p_source_path: String, p_page: int, p_rect: Rect2i, p_content_hash: int,
-			p_render_category: String = "", p_creature_family: String = "", p_creature_facing: String = "") -> void:
+			p_render_category: String = "", p_creature_facing: String = "") -> void:
 		asset_name = p_asset_name
 		source_path = p_source_path
 		page = p_page
 		rect = p_rect
 		content_hash = p_content_hash
 		render_category = p_render_category
-		creature_family = p_creature_family
 		creature_facing = p_creature_facing
 
 
@@ -69,7 +71,6 @@ static func build(entries: Array[Entry], sdf_page_files: PackedStringArray, colo
 			"rect": {"x": e.rect.position.x, "y": e.rect.position.y, "w": e.rect.size.x, "h": e.rect.size.y},
 			"content_hash": e.content_hash,
 			"render_category": e.render_category,
-			"creature_family": e.creature_family,
 			"creature_facing": e.creature_facing,
 		}
 	var sdf_pages: Array = []
@@ -82,7 +83,7 @@ static func build(entries: Array[Entry], sdf_page_files: PackedStringArray, colo
 	for d in page_dims:
 		dims.append({"w": d.x, "h": d.y})
 	return {
-		"version": 6,
+		"version": 7,
 		"page_size": page_size,
 		"page_dims": dims,
 		"shader": shader_filename,
@@ -139,7 +140,7 @@ static func parse(json_dict: Dictionary) -> Dictionary:
 		var rect := Rect2i(int(r.get("x", 0)), int(r.get("y", 0)), int(r.get("w", 0)), int(r.get("h", 0)))
 		entries[name as String] = Entry.new(name as String, String(a.get("source_path", "")),
 			int(a.get("page", 0)), rect, int(a.get("content_hash", -1)),
-			String(a.get("render_category", "")), String(a.get("creature_family", "")), String(a.get("creature_facing", "")))
+			String(a.get("render_category", "")), String(a.get("creature_facing", "")))
 
 	return {
 		"ok": true,

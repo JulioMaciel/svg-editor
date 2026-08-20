@@ -27,3 +27,16 @@ func test_pascal_case_handles_separators_and_sanitizes() -> void:
 	assert_eq(AssetClassNaming.pascal_case(""), "_Asset")
 	assert_eq(AssetClassNaming.pascal_case("2legit"), "_2legit")
 	assert_eq(AssetClassNaming.pascal_case("a!!b??c"), "Abc")
+
+
+func test_creature_family_from_name_strips_matching_facing_suffix() -> void:
+	assert_eq(AssetClassNaming.creature_family_from_name("wolf_n", "n"), "wolf")
+	assert_eq(AssetClassNaming.creature_family_from_name("wolf_N", "n"), "wolf")  # case-insensitive
+	assert_eq(AssetClassNaming.creature_family_from_name("timber_wolf_e", "e"), "timber_wolf")
+
+
+func test_creature_family_from_name_falls_back_to_full_name_when_no_match() -> void:
+	assert_eq(AssetClassNaming.creature_family_from_name("wolf", "n"), "wolf")  # no suffix at all
+	assert_eq(AssetClassNaming.creature_family_from_name("wolf_e", "n"), "wolf_e")  # wrong facing
+	assert_eq(AssetClassNaming.creature_family_from_name("wolf", ""), "wolf")  # no facing set
+	assert_eq(AssetClassNaming.creature_family_from_name("_n", "n"), "_n")  # whole name IS the suffix -- don't strip to ""

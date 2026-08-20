@@ -1,12 +1,13 @@
 class_name AssetClassNaming
 extends RefCounted
-## Decodes an asset's stored `render_category`/`creature_family`/`creature_facing`
-## (`AssetDocument` fields, set via the FileSystem dock's "Render Category…" popup,
-## `RenderCategoryPopup`) into `AssetClassWriter`'s two codegen buckets (`CATEGORY_STATIC`/
-## `CATEGORY_DYNAMIC`) + the wind-vs-base static variant, plus `pascal_case` identifier sanitization
-## shared by both class-name and creature-family-name generation. Replaces the original folder-path-
-## convention decoder outright (full cutover, no path fallback — see CLAUDE.md's Standing decision
-## and .claude/docs/GAME_ASSET_CLASSES.md).
+## Decodes an asset's stored `render_category`/`creature_facing` (`AssetDocument` fields, set via
+## the FileSystem dock's "Render Category…" popup, `RenderCategoryPopup`) into `AssetClassWriter`'s
+## two codegen buckets (`CATEGORY_STATIC`/`CATEGORY_DYNAMIC`) + the wind-vs-base static variant, plus
+## `pascal_case` identifier sanitization shared by both class-name and creature-family-name
+## generation. Replaces the original folder-path-convention decoder outright (full cutover, no path
+## fallback — see CLAUDE.md's Standing decision and .claude/docs/GAME_ASSET_CLASSES.md). A creature's
+## grouping "family" has no field of its own — `creature_family_from_name` derives it from the
+## asset's own name instead (see that function's own doc comment).
 
 const CATEGORY_STATIC := "static"
 const CATEGORY_DYNAMIC := "dynamic"
@@ -42,6 +43,21 @@ static func codegen_category(render_category: String) -> String:
 ## ("base"); static-category concept only (a creature never sways in place).
 static func codegen_variant(render_category: String) -> String:
 	return "wind" if render_category == RENDER_CATEGORY_WIND_PLANT else "base"
+
+
+## Derives a creature's grouping "family" from its own asset name -- strips a trailing "_<facing>"
+## suffix (case-insensitive) if the name ends with exactly that, matching the project's existing
+## "a creature facing... each get their own file, sharing a filename prefix" naming convention (see
+## CLAUDE.md's domain model). "wolf_n" + facing "n" -> "wolf"; a name that doesn't carry the facing
+## suffix (or has no facing set) is returned unchanged, so it still codegens (as its own singleton
+## family) instead of erroring.
+static func creature_family_from_name(asset_name: String, facing: String) -> String:
+	if facing.is_empty():
+		return asset_name
+	var suffix := "_" + facing
+	if asset_name.length() > suffix.length() and asset_name.to_lower().ends_with(suffix.to_lower()):
+		return asset_name.substr(0, asset_name.length() - suffix.length())
+	return asset_name
 
 
 ## Sanitizes an arbitrary name/text fragment into a valid GDScript identifier in PascalCase --

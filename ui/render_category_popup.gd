@@ -1,12 +1,13 @@
 class_name RenderCategoryPopup
 extends PopupPanel
-## Editor for one asset's `render_category`/`creature_family`/`creature_facing` (AssetDocument
-## fields backing Atlas Export's game-class codegen, see AssetClassNaming/AssetClassWriter and
+## Editor for one asset's `render_category`/`creature_facing` (AssetDocument fields backing Atlas
+## Export's game-class codegen, see AssetClassNaming/AssetClassWriter and
 ## .claude/docs/GAME_ASSET_CLASSES.md) -- opened from the FileSystem dock's right-click "Render
 ## Category…" item. 4 category buttons (hand-rolled exclusivity, not a ButtonGroup, since clicking
 ## the already-selected one must clear back to uncategorized -- ButtonGroup's own toggle mode doesn't
-## allow that); a family LineEdit + fixed N/E/S/W facing buttons, visible only while Creature is
-## selected.
+## allow that); fixed N/E/S/W facing buttons, visible only while Creature is selected. No family
+## field -- a creature's grouping family is derived from its own asset name at codegen time
+## (AssetClassNaming.creature_family_from_name), not edited here.
 ##
 ## Deliberately DIFFERENT from ColorEditPopup/the layers-panel opacity popup: clicking outside the
 ## popup CANCELS here, it does not commit. Those two popups already apply their value live to the
@@ -14,17 +15,15 @@ extends PopupPanel
 ## wanted -- there's no live preview here (this is inert metadata, not a canvas effect), so an
 ## accidental outside-click while just glancing away shouldn't silently mutate a possibly-not-even-
 ## open asset's stored data. Only the explicit Confirm button (or nothing) commits. Enter is likewise
-## NOT wired to confirm (unlike ColorEditPopup) -- the family LineEdit's own Enter handling would be
-## ambiguous with committing the whole popup.
+## NOT wired to confirm (unlike ColorEditPopup).
 
-signal committed(category: String, creature_family: String, creature_facing: String)
+signal committed(category: String, creature_facing: String)
 signal cancelled
 
 enum { PENDING, CONFIRM, CANCEL }
 
 var _box := VBoxContainer.new()
 var _creature_box := VBoxContainer.new()
-var _family_edit := LineEdit.new()
 var _category_buttons: Dictionary[String, Button] = {}
 var _facing_buttons: Dictionary[String, Button] = {}
 var _category := ""
@@ -62,11 +61,6 @@ func _ready() -> void:
 
 	_creature_box.add_theme_constant_override(&"separation", 6)
 	_box.add_child(_creature_box)
-	var family_label := Label.new()
-	family_label.text = "Family"
-	_creature_box.add_child(family_label)
-	_family_edit.placeholder_text = "e.g. wolf"
-	_creature_box.add_child(_family_edit)
 	var facing_label := Label.new()
 	facing_label.text = "Facing"
 	_creature_box.add_child(facing_label)
@@ -126,11 +120,10 @@ func _add_facing_button(parent: Control, label: String, facing: String) -> void:
 ## Opens the editor seeded with the asset's current fields, anchored at `at` (a global screen
 ## position -- the right-click that triggered this) and clamped to the screen; `at` left at its
 ## sentinel default centers the popup instead.
-func edit(category: String, creature_family: String, creature_facing: String, at: Vector2 = Vector2(-1, -1)) -> void:
+func edit(category: String, creature_facing: String, at: Vector2 = Vector2(-1, -1)) -> void:
 	_result = PENDING
 	_category = category
 	_facing = creature_facing
-	_family_edit.text = creature_family
 	_sync_visuals()
 	_popup_sized(at)
 
@@ -199,8 +192,7 @@ func _on_hide() -> void:
 	var r := _result
 	_result = PENDING
 	if r == CONFIRM:
-		var family := _family_edit.text.strip_edges() if _category == AssetClassNaming.RENDER_CATEGORY_CREATURE else ""
 		var facing := _facing if _category == AssetClassNaming.RENDER_CATEGORY_CREATURE else ""
-		committed.emit(_category, family, facing)
+		committed.emit(_category, facing)
 	else:
 		cancelled.emit()  # CANCEL (Esc / Cancel button) *and* PENDING (clicked outside) both discard

@@ -6,8 +6,9 @@ extends "res://tests/framework/temp_dir_test_case.gd"
 ## the packing cap; `page_dims` is each page's actual cropped pixel size (AtlasWriter.trim_pages).
 ## `content_hash`/`exported_at` (v5) back AtlasExportCoordinator's whole-asset export cache -- `parse`/
 ## `read` are the reverse direction, letting run_export compare against the PREVIOUS export.
-## `render_category`/`creature_family`/`creature_facing` (v6) are sourced from AssetDocument fields at
-## export-prep time -- see AssetClassNaming/AssetClassWriter and CLAUDE.md's Standing decision.
+## `render_category`/`creature_facing` (v6, `creature_family` removed again at v7 -- see
+## AssetClassNaming.creature_family_from_name) are sourced from AssetDocument fields at export-prep
+## time -- see AssetClassNaming/AssetClassWriter and CLAUDE.md's Standing decision.
 
 
 func test_build_shape_multi_asset() -> void:
@@ -19,7 +20,7 @@ func test_build_shape_multi_asset() -> void:
 	var color_pages := PackedStringArray(["atlas_color_0.png", "atlas_color_1.png"])
 	var page_dims: Array[Vector2i] = [Vector2i(512, 512), Vector2i(256, 256)]
 	var d := AtlasManifest.build(entries, sdf_pages, color_pages, 4096, page_dims, "crisp_edges_atlas.gdshader", 1.0, "2026-08-16T12:00:00")
-	assert_eq(int(d["version"]), 6)
+	assert_eq(int(d["version"]), 7)
 	assert_eq(int(d["page_size"]), 4096)
 	assert_eq(String(d["shader"]), "crisp_edges_atlas.gdshader")
 	assert_eq(float(d["spread_cells"]), 1.0)
@@ -85,7 +86,7 @@ func test_parse_reconstructs_entries_from_built_json() -> void:
 		[Vector2i(128, 128)], "shader.gdshader", 1.5, "2026-08-16T09:00:00")
 	var parsed := AtlasManifest.parse(d)
 	assert_true(parsed["ok"])
-	assert_eq(int(parsed["version"]), 6)
+	assert_eq(int(parsed["version"]), 7)
 	assert_eq(int(parsed["page_size"]), 1024)
 	assert_eq(String(parsed["shader"]), "shader.gdshader")
 	assert_eq(float(parsed["spread_cells"]), 1.5)
@@ -105,25 +106,23 @@ func test_parse_reconstructs_entries_from_built_json() -> void:
 
 func test_build_and_parse_round_trip_render_category_fields() -> void:
 	var entries: Array[AtlasManifest.Entry] = [
-		AtlasManifest.Entry.new("wolf_n", "wolf_n", 0, Rect2i(0, 0, 16, 16), 1, "creature", "wolf", "n"),
+		AtlasManifest.Entry.new("wolf_n", "wolf_n", 0, Rect2i(0, 0, 16, 16), 1, "creature", "n"),
 	]
 	var d := AtlasManifest.build(entries, PackedStringArray(["s0.png"]), PackedStringArray(["c0.png"]), 1024,
 		[Vector2i(128, 128)], "shader.gdshader", 1.0, "2026-08-20T00:00:00")
 	var asset: Dictionary = (d["assets"] as Dictionary)["wolf_n"]
 	assert_eq(String(asset["render_category"]), "creature")
-	assert_eq(String(asset["creature_family"]), "wolf")
 	assert_eq(String(asset["creature_facing"]), "n")
 
 	var parsed := AtlasManifest.parse(d)
 	var reconstructed: Dictionary[String, AtlasManifest.Entry] = parsed["entries"]
 	var e: AtlasManifest.Entry = reconstructed["wolf_n"]
 	assert_eq(e.render_category, "creature")
-	assert_eq(e.creature_family, "wolf")
 	assert_eq(e.creature_facing, "n")
 
 
 func test_parse_defaults_missing_render_category_fields_to_empty() -> void:
-	# Hand-built v5-shaped dict -- no render_category/creature_family/creature_facing keys.
+	# Hand-built v5-shaped dict -- no render_category/creature_facing keys.
 	var v5_like := {
 		"version": 5, "assets": {
 			"chair": {"source_path": "chair", "page": 0, "rect": {"x": 0, "y": 0, "w": 8, "h": 8}, "content_hash": 1},
@@ -132,8 +131,21 @@ func test_parse_defaults_missing_render_category_fields_to_empty() -> void:
 	var parsed := AtlasManifest.parse(v5_like)
 	var entries: Dictionary[String, AtlasManifest.Entry] = parsed["entries"]
 	assert_eq(entries["chair"].render_category, "")
-	assert_eq(entries["chair"].creature_family, "")
 	assert_eq(entries["chair"].creature_facing, "")
+
+
+## A pre-v7 asset entry's now-dead "creature_family" key is simply never read again.
+func test_parse_ignores_legacy_creature_family_key() -> void:
+	var v6_like := {
+		"version": 6, "assets": {
+			"wolf_n": {"source_path": "wolf_n", "page": 0, "rect": {"x": 0, "y": 0, "w": 8, "h": 8}, "content_hash": 1,
+				"render_category": "creature", "creature_family": "wolf", "creature_facing": "n"},
+		},
+	}
+	var parsed := AtlasManifest.parse(v6_like)
+	var entries: Dictionary[String, AtlasManifest.Entry] = parsed["entries"]
+	assert_eq(entries["wolf_n"].render_category, "creature")
+	assert_eq(entries["wolf_n"].creature_facing, "n")
 
 
 func test_parse_defaults_missing_content_hash_to_sentinel() -> void:

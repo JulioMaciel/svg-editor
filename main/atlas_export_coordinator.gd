@@ -138,7 +138,7 @@ func run_export(store: AssetStore) -> bool:
 				var cached_name := _unique_asset_name(old_entry.asset_name, used_names)
 				items.append(AtlasPacker.Item.new(cached_name, old_entry.rect.size.x, old_entry.rect.size.y))
 				entries[cached_name] = AtlasManifest.Entry.new(cached_name, key, 0, Rect2i(), h,
-					old_entry.render_category, old_entry.creature_family, old_entry.creature_facing)
+					old_entry.render_category, old_entry.creature_facing)
 				sdf_images[cached_name] = cached["sdf"]
 				color_images[cached_name] = cached["color"]
 				done_steps += 2
@@ -206,7 +206,7 @@ func run_export(store: AssetStore) -> bool:
 		job_asset_names.append(asset_name)
 		items.append(AtlasPacker.Item.new(asset_name, bake_w, bake_h))
 		entries[asset_name] = AtlasManifest.Entry.new(asset_name, key, 0, Rect2i(), h,
-			doc.render_category, doc.creature_family, doc.creature_facing)
+			doc.render_category, doc.creature_facing)
 		done_steps += 1
 		export_progress.emit(done_steps, total_steps)
 		export_phase_progress.emit("prep", prep_count, keys.size())

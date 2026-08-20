@@ -7,7 +7,13 @@ extends RefCounted
 
 signal changed
 
-const FORMAT_VERSION := 44  # 44: gained `render_category`/`creature_family`/`creature_facing` --
+const FORMAT_VERSION := 45  # 45: `creature_family` field REMOVED again, one bump after it was
+# added -- codegen now derives a creature's grouping family straight from its own asset name
+# (AssetClassNaming.creature_family_from_name: strips a trailing "_<facing>" suffix, matching the
+# project's existing "facings share a filename prefix" naming convention, see CLAUDE.md) instead of
+# a separate free-text field, since the two carried the same information and the field was one more
+# thing to fill in by hand. An old file's now-dead `creature_family` key is simply never read again.
+# 44: gained `render_category`/`creature_family`/`creature_facing` --
 # explicit UI-driven fields (FileSystem dock's "Render Category…" popup, RenderCategoryPopup)
 # backing Atlas Export's game-class codegen, replacing AssetClassNaming's old AssetStore virtual-
 # path folder-convention parsing (category_for_path/variant_for_category/static_class_name/
@@ -15,12 +21,11 @@ const FORMAT_VERSION := 44  # 44: gained `render_category`/`creature_family`/`cr
 # category is one of "" (uncategorized -- skipped by codegen, same meaning the old "outside the known
 # folder convention" skip had) / "prop" / "wind_plant" / "fx" / "creature" -- 4 distinct stored
 # values even though codegen currently collapses prop+fx to the same "static/base" bucket, so a
-# user's FX pick doesn't silently alias to Prop in the saved data. creature_family is free text,
-# PascalCased at codegen time, not storage time. creature_facing is one of "" (unset) / "n"/"e"/"s"/
-# "w" (a fixed 4-way picker, never free text). An old file has none of these 3 keys, falling back to
-# ""/""/"" on all three -- purely additive, no migration needed. Every asset's AssetStore.
+# user's FX pick doesn't silently alias to Prop in the saved data. creature_facing is one of "" (unset) / "n"/"e"/"s"/
+# "w" (a fixed 4-way picker, never free text). An old file has none of these keys, falling back to
+# "" -- purely additive, no migration needed. Every asset's AssetStore.
 # content_hash changes once on next save even for an untouched asset (it hashes the whole stored
-# dict and these 3 keys are now always present), so AtlasExportCoordinator's whole-asset export
+# dict and these keys are now always present), so AtlasExportCoordinator's whole-asset export
 # cache naturally misses once, batch-wide, on the very next export after upgrading -- harmless.
 # 43: VertexStore gained an optional per-vertex `colors` map -- explicit
 # paint overrides for mesh-vertex-color-style face fills (see CLAUDE.md "Vertex/edge color paint",
@@ -141,11 +146,9 @@ var curved_faces: bool = SettingsKeys.DEFAULT_CURVED_FACES
 ## "creature" -- set via the FileSystem dock's right-click "Render Category…" popup
 ## (RenderCategoryPopup). See AssetClassNaming's RENDER_CATEGORY_* consts.
 var render_category: String = ""
-## Free text, only meaningful when render_category == "creature" -- PascalCased at codegen time
-## (AssetClassNaming.pascal_case), not storage time.
-var creature_family: String = ""
 ## "" (unset) / "n"/"e"/"s"/"w" -- a fixed 4-way picker, never free text, only meaningful when
-## render_category == "creature".
+## render_category == "creature". A creature's grouping "family" (for codegen) is derived from its
+## own asset `name` instead of a separate stored field -- see AssetClassNaming.creature_family_from_name.
 var creature_facing: String = ""
 
 var vertices := VertexStore.new()
@@ -172,7 +175,6 @@ func to_json() -> Dictionary:
 		"px_per_cell": px_per_cell,
 		"curved_faces": curved_faces,
 		"render_category": render_category,
-		"creature_family": creature_family,
 		"creature_facing": creature_facing,
 		"vertices": vertices.to_json(),
 		"edges": edges.to_json(),
@@ -198,7 +200,6 @@ func from_json(d: Dictionary) -> void:
 	px_per_cell = int(src.get("px_per_cell", SettingsKeys.DEFAULT_PX_PER_CELL))
 	curved_faces = bool(src.get("curved_faces", false))  # pre-curve files never bowed their fill
 	render_category = String(src.get("render_category", ""))
-	creature_family = String(src.get("creature_family", ""))
 	creature_facing = String(src.get("creature_facing", ""))
 	var vj: Dictionary = src.get("vertices", {})
 	var ej: Dictionary = src.get("edges", {})

@@ -37,7 +37,10 @@ func _flat_store(names: Array[String]) -> AssetStore:
 	return store
 
 
-## Each spec: {"key", "category" (optional, "" = uncategorized), "family" (optional), "facing" (optional)}.
+## Each spec: {"key", "category" (optional, "" = uncategorized), "facing" (optional)}. `key` doubles
+## as the doc's own `name` -- codegen derives a creature's grouping family from that name (a trailing
+## "_<facing>" suffix stripped), so a spec meant to group under family "wolf" needs a key like
+## "wolf_n"/"wolf_e", not a separate family value.
 func _tagged_store(specs: Array[Dictionary]) -> AssetStore:
 	var store := AssetStore.new()
 	for spec: Dictionary in specs:
@@ -45,7 +48,6 @@ func _tagged_store(specs: Array[Dictionary]) -> AssetStore:
 		var doc := AssetDocument.new()
 		doc.name = key
 		doc.render_category = String(spec.get("category", ""))
-		doc.creature_family = String(spec.get("family", ""))
 		doc.creature_facing = String(spec.get("facing", ""))
 		TopologyOps.add_default_shape(doc, Vector2i(2, 2), 2, doc.layers.order()[0], Color.RED)
 		store.serialize(key, doc)
@@ -398,7 +400,7 @@ func test_run_export_generates_classes_from_doc_render_category_fields() -> void
 	var c := _coordinator()
 	var store := _tagged_store([
 		{"key": "chair", "category": AssetClassNaming.RENDER_CATEGORY_PROP},
-		{"key": "wolf_n", "category": AssetClassNaming.RENDER_CATEGORY_CREATURE, "family": "wolf", "facing": "n"},
+		{"key": "wolf_n", "category": AssetClassNaming.RENDER_CATEGORY_CREATURE, "facing": "n"},
 	])
 	assert_true(await c.run_export(store))
 	assert_true(FileAccess.file_exists(_TARGET_DIR.path_join(AssetClassWriter.COMMON_FILENAME)))
@@ -418,9 +420,9 @@ func test_export_with_untagged_asset_skips_codegen_gracefully() -> void:
 	assert_true(await c.run_export(_flat_store(["unsorted_thing"])))  # render_category defaults to ""
 
 
-## Regression: the cache-hit branch sources render_category/creature_family/creature_facing from the
-## PREVIOUS manifest entry (old_entry), not a re-materialized doc -- confirms that path actually
-## preserves the tag through a cache hit, not just a fresh bake.
+## Regression: the cache-hit branch sources render_category/creature_facing from the PREVIOUS
+## manifest entry (old_entry), not a re-materialized doc -- confirms that path actually preserves
+## the tag through a cache hit, not just a fresh bake.
 func test_second_unchanged_export_preserves_render_category_through_cache_hit() -> void:
 	var c := _coordinator()
 	var store := _tagged_store([{"key": "chair", "category": AssetClassNaming.RENDER_CATEGORY_PROP}])
