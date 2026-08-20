@@ -327,15 +327,19 @@ static func _float_lit(v: float) -> String:
 	return "%.6f" % v
 
 
-## Auto-suffixes on a class-name collision (two different source paths pascal-casing to the same
-## name) so codegen keeps going rather than one asset's inner class silently overwriting another's --
-## same idiom as AtlasExportCoordinator._unique_asset_name.
+## Auto-suffixes on a class-name collision -- two different source paths pascal-casing to the same
+## name (so codegen keeps going rather than one asset's inner class silently overwriting another's,
+## same idiom as AtlasExportCoordinator._unique_asset_name), OR a pascal-cased name that happens to
+## match a real Godot engine class ("Tree", "Object", "Node", ...) -- an inner `class Tree extends
+## MultiMeshInstance2D:` compiles fine but shadows the native `Tree` everywhere else in the SAME
+## generated file (and shows the editor's own "hides a native class" warning), so it gets suffixed
+## exactly like a name collision would.
 static func _unique_name(base_name: String, used_names: Dictionary[String, int]) -> String:
 	var n0 := base_name if not base_name.is_empty() else "Asset"
-	if not used_names.has(n0):
+	if not used_names.has(n0) and not ClassDB.class_exists(n0):
 		used_names[n0] = 1
 		return n0
-	var n: int = used_names[n0] + 1
+	var n: int = int(used_names.get(n0, 1)) + 1
 	used_names[n0] = n
 	var suffixed := "%s_%d" % [n0, n]
 	DebugLog.line("[atlas] asset class name collision: '%s' -> '%s'" % [n0, suffixed])

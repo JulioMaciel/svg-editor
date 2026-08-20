@@ -52,6 +52,16 @@ func test_static_source_names_collide_get_auto_suffixed() -> void:
 	assert_contains(src, "class Rock_2 extends MultiMeshInstance2D:")
 
 
+## An asset named e.g. "tree" pascal-cases to "Tree", a real Godot engine class (Control) -- an inner
+## `class Tree extends ...:` compiles but shadows it and triggers the editor's own "hides a native
+## class" warning, so it must get auto-suffixed the same as a real name collision would.
+func test_static_source_name_colliding_with_native_class_gets_suffixed() -> void:
+	var entries: Array[AtlasManifest.Entry] = [_entry("tree", "tree", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_PROP)]
+	var src := AssetClassWriter.build_static_assets_source(entries, _page_dims(), _DUMMY_COMMON)
+	assert_false(src.contains("class Tree extends MultiMeshInstance2D:"))
+	assert_contains(src, "class Tree_2 extends MultiMeshInstance2D:")
+
+
 func test_static_source_plants_reference_wind_material_others_base() -> void:
 	var entries: Array[AtlasManifest.Entry] = [
 		_entry("fern", "fern", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_WIND_PLANT),
