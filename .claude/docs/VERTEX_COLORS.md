@@ -343,6 +343,37 @@ produce over the same world-space range. Doesn't exercise the real GPU bake (sam
 every `*_baker_test.gd` in this suite already documents) but does exercise the actual UV math that
 was wrong.
 
+### Fix (11) — scale was right (per (10)), resolution wasn't: fixed 128² bake vs. Godot's live shader
+
+Follow-up comparison, once (10) landed: much closer, but Godot's render still showed visibly
+more/smaller/crisper dots than the editor's. Worked out the concrete numbers from the reported
+face (`projects/library.svgartdb` face 76: recipe 5 "Speckled Stone", `tiling` 18px; doc
+`px_per_cell` 16; loop bbox ≈ 19×18 grid cells ⇒ ≈ 304×288 real pixels ⇒ ≈ 17 tile periods across
+the shape's width) to confirm the hypothesis before touching code, rather than guessing at another
+UV tweak.
+
+Root cause: both composite classes pre-rasterize into a **fixed 128×128** `Image` once, then
+stretch that over the shape's polygon via UVs — regardless of how many real screen/world pixels the
+shape actually spans. Godot's own `library_shader` instead evaluates the recipe function fresh **per
+screen pixel, every frame** — always at full display resolution, at any zoom. With ~17 periods
+packed into only 128 texels (≈7.5 texels/period at 1:1, worse once the editor's own zoom multiplies
+the on-screen size further), the editor's bake was a genuine downsample relative to Godot's
+effectively-unlimited resolution — visually softer, with adjacent dots partially blurring together.
+
+Fixed by deriving each composite's own bake resolution from the shape's real-pixel extent instead
+of a hardcoded constant: `size := clampi(int(max(bbox.size.x, bbox.size.y) * px_per_cell), 64, 512)`
+— `TexturedGradientBaker` from `world_bbox`, `TexturedVertexColorBaker` from its own `local_bbox`
+(same translation-invariant frame (8)/(10) already use). Clamped to bound memory/CPU cost for very
+large or very tiny shapes; still an approximation (resolution fixed at bake time, not re-derived
+live per zoom the way the shader is — an accepted editor-preview-only gap, same category as the
+pattern-phase-frozen-during-drag tradeoff (8) already documents), but now tracks actual content
+size rather than an arbitrary one-size-fits-all constant. No cache-key change needed — the derived
+size is purely a function of data (`world_bbox`/vertex positions) the key already covers, so a
+resize is naturally covered by the same invalidation that already fires on a real reshape. Both
+`const SIZE := 128`s were replaced with `MIN_SIZE`/`MAX_SIZE` bounds. Existing (10) regression tests
+needed no changes — they assert relative transition counts, which hold regardless of the exact
+output resolution.
+
 ## Paint / clear ops and UI
 
 `features/paint_apply.gd`: `apply_vertex_color(ctx, vertex_ids)` / `clear_vertex_color(ctx,

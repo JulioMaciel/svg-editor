@@ -46,8 +46,23 @@ extends RefCounted
 ## composite branch never had this bug -- its `p` is already in real pixel coordinates by
 ## construction, so no separate conversion was ever needed there. `TexturedGradientBaker` had the
 ## identical bug, fixed alongside this one -- see its own doc comment.
+##
+## **2026-08-20 (11) — bake resolution scales with the shape's real size, not a fixed 128².** Even
+## after (10)'s UV fix, the pattern still looked softer/lower-frequency than Godot's own live
+## per-pixel shader (reported: "much more 'dots' effect" in the Godot screenshot vs. the editor).
+## This composite pre-rasterizes into a fixed-size `Image` once and stretches it over the shape via
+## UVs, unlike `library_shader`, which evaluates the recipe function fresh per SCREEN pixel every
+## frame -- a shape with many tile repeats across its real pixel extent only got a fixed 128 texels
+## to represent all of them, well under the live shader's effective resolution, worse still at
+## higher editor zoom. `size` is now derived from the shape's own real-pixel extent (`local_bbox
+## .size * px_per_cell`), clamped to `[MIN_SIZE, MAX_SIZE]` to bound memory/CPU cost -- still an
+## approximation (fixed at bake time, not re-derived per zoom level), but tracks actual content size
+## instead of an arbitrary constant. No cache-key change needed: `size` is purely derived from data
+## the key already covers (vertex positions via `local_bbox`). `TexturedGradientBaker` had the
+## identical fix applied alongside this one.
 
-const SIZE := 128
+const MIN_SIZE := 64
+const MAX_SIZE := 512
 
 var _baker: TextureBaker  # shared with CanvasView's other pattern bakes
 var _cache: Dictionary[int, Dictionary] = {}  # face_id -> {"key": String, "texture": ImageTexture, "local_bbox": Rect2}
@@ -83,10 +98,11 @@ func get_texture(face_id: int, doc: AssetDocument, f: FaceData, recipe: TextureR
 	var sampler := VertexColorField.build_sampler(local_corners, colors)
 	var tiling := maxf(recipe.tiling, 0.0001)
 	var px_per_cell := float(doc.px_per_cell)
-	var img := Image.create(SIZE, SIZE, false, Image.FORMAT_RGBA8)
-	for y in SIZE:
-		for x in SIZE:
-			var uv := Vector2((float(x) + 0.5) / float(SIZE), (float(y) + 0.5) / float(SIZE))
+	var size := clampi(int(maxf(local_bbox.size.x, local_bbox.size.y) * px_per_cell), MIN_SIZE, MAX_SIZE)
+	var img := Image.create(size, size, false, Image.FORMAT_RGBA8)
+	for y in size:
+		for x in size:
+			var uv := Vector2((float(x) + 0.5) / float(size), (float(y) + 0.5) / float(size))
 			var local: Vector2 = local_bbox.position + uv * local_bbox.size
 			var world := local + origin  # pattern tiling is anchored to the world grid, not the shape
 			var pat_uv := (world * px_per_cell) / tiling

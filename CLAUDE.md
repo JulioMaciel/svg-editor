@@ -311,7 +311,15 @@ the shared game-facing atlas by Atlas Export (`AtlasExportCoordinator`, the one 
   compact pattern. `TexturedGradientBaker.get_texture`/`_key` gained a `px_per_cell: float` param
   (it has no `AssetDocument` of its own); `TexturedVertexColorBaker` reads `doc.px_per_cell` directly
   since it already takes `doc`. `PolygonSdf.bake_color`'s own export composite branch never had this
-  bug — its sample point is already in real pixel coordinates by construction. UI: Paint
+  bug — its sample point is already in real pixel coordinates by construction. **2026-08-20 (11)**
+  fixed a second, separate gap: both composites pre-rasterize into a fixed 128×128 `Image` regardless
+  of the shape's actual size, then stretch it over the polygon via UVs — Godot's live shader instead
+  evaluates the recipe function per screen pixel every frame, always at full resolution, so a shape
+  with many tile repeats across its real-pixel extent looked visibly softer/lower-frequency in the
+  editor than in-game. Bake resolution is now derived from the shape's own real-pixel extent
+  (`bbox.size * px_per_cell`, clamped `[64, 512]`) instead of a hardcoded constant — both `SIZE`
+  consts became `MIN_SIZE`/`MAX_SIZE` bounds; no cache-key change needed, the derived size is purely
+  a function of data the key already covers. UI: Paint
   column's `PaintApply.apply_vertex_color`/`clear_vertex_color`, one-shot ops over a VERTEX/EDGE
   selection (an edge expands to its 2 endpoints) via new "Paint Selected Vertices"/"Clear Vertex
   Color" buttons — existing "Paint as Flat"/"Paint as Gradient" renamed "Fill Shape (Flat)"/"Fill

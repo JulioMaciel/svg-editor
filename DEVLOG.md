@@ -5,6 +5,30 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-20 (11) — Fix (10)'s scale was right, resolution wasn't: fixed 128² bake vs. Godot's live per-pixel shader
+
+Next comparison screenshot, after (10)'s scale fix landed: much closer, but Godot's render still
+showed visibly more/smaller/crisper dots than the editor's — "probably just need a bit more of UV
+refinement" was the report, but the actual cause was resolution, not UV math. Worked out the real
+numbers from the reported face (`projects/library.svgartdb` face 76: recipe 5 "Speckled Stone",
+tiling 18px; doc `px_per_cell` 16; loop bbox ~19×18 grid cells ⇒ ~304×288 real pixels ⇒ ~17 tile
+periods across the shape's width) — `TexturedVertexColorBaker`/`TexturedGradientBaker` both
+pre-rasterize their composite into a fixed 128×128 `Image` regardless of how big the shape actually
+is on screen, then stretch that over the polygon via UVs. Godot's own `library_shader` instead
+evaluates the recipe function fresh per SCREEN pixel every frame, so it's always at full display
+resolution regardless of zoom — the editor's fixed-128 bake was a real downsampling relative to
+that, worse the more the user zoomed in (screen size grows, bake stays fixed).
+
+Fixed by deriving each composite's bake resolution from the shape's own real-pixel extent
+(`bbox.size * px_per_cell`, clamped `[64, 512]` to bound memory/CPU cost) instead of a hardcoded
+128 — still an approximation (fixed at bake time, not re-derived per zoom level the way the live
+shader is), but now tracks actual content size. No cache-key change needed, since the derived size
+is purely a function of data the key already covers. See `.claude/docs/VERTEX_COLORS.md` "Fix (11)"
+for the full writeup; existing regression tests from (10) already exercise this code path and still
+pass unchanged (resolution doesn't change what the tests assert, just how many texels back it).
+
+---
+
 ## 2026-08-20 (10) — Fix (9)'s composite appeared but wrong scale: missing `* px_per_cell`
 
 Once (9) made the vertex-color/gradient + linked-texture composite actually render, the next report

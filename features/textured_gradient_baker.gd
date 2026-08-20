@@ -39,8 +39,24 @@ extends RefCounted
 ## class has no `AssetDocument` reference of its own, unlike the vertex-color sibling).
 ## `PolygonSdf.bake_color`'s own export composite branch never had this bug -- its `p` is already in
 ## real pixel coordinates by construction.
+##
+## **2026-08-20 (11) — bake resolution scales with the shape's real size, not a fixed 128².** Even
+## after (10)'s UV fix, the pattern still looked visibly softer/lower-frequency in the editor than
+## Godot's own live per-pixel shader (reported: "much more 'dots' effect" in the Godot screenshot).
+## Root cause: this composite pre-rasterizes into a fixed-size `Image` once and stretches it over
+## the shape via UVs, unlike Godot's `library_shader`, which evaluates the recipe function fresh
+## per SCREEN pixel every frame -- so a shape with many tile repeats across its real pixel extent
+## (e.g. ~17 repeats of an 18px-tiling pattern across a 300px-wide shape) only got a fixed 128 texels
+## to represent all of them, well under Godot's effective per-pixel resolution, especially once the
+## editor's own zoom multiplies the on-screen size further. `size` is now derived from the shape's
+## own real-pixel extent (`world_bbox.size * px_per_cell`), clamped to `[MIN_SIZE, MAX_SIZE]` to
+## bound memory/CPU cost -- still an approximation (fixed at bake time, not re-derived per zoom
+## level the way the live shader is), but tracks actual content size instead of an arbitrary
+## constant. No cache-key change needed: `size` is purely derived from `world_bbox`, which the key
+## already covers.
 
-const SIZE := 128
+const MIN_SIZE := 64
+const MAX_SIZE := 512
 
 var _baker: TextureBaker  # shared with CanvasView's own flat-tint pattern bakes
 var _cache: Dictionary[int, Dictionary] = {}  # face_id -> {"key": String, "texture": ImageTexture}
@@ -68,10 +84,11 @@ func get_texture(face_id: int, recipe: TextureRecipe, fg: FaceGradient, world_bb
 	var pattern := pattern_tex.get_image()
 	var tiling := maxf(recipe.tiling, 0.0001)
 	var gradient := fg.to_gradient()
-	var img := Image.create(SIZE, SIZE, false, Image.FORMAT_RGBA8)
-	for y in SIZE:
-		for x in SIZE:
-			var uv := Vector2((float(x) + 0.5) / float(SIZE), (float(y) + 0.5) / float(SIZE))
+	var size := clampi(int(maxf(world_bbox.size.x, world_bbox.size.y) * px_per_cell), MIN_SIZE, MAX_SIZE)
+	var img := Image.create(size, size, false, Image.FORMAT_RGBA8)
+	for y in size:
+		for x in size:
+			var uv := Vector2((float(x) + 0.5) / float(size), (float(y) + 0.5) / float(size))
 			var world := world_bbox.position + uv * world_bbox.size
 			var pat_uv := (world * px_per_cell) / tiling
 			var px := clampi(int(fposmod(pat_uv.x, 1.0) * pattern.get_width()), 0, pattern.get_width() - 1)
