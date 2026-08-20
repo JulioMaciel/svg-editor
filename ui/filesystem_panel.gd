@@ -86,6 +86,8 @@ func _make_row(e: Dictionary) -> _Row:
 		_expanded.get(path, false),
 		path == _active_path,
 		e.get("render_category", "") as String,
+		e.get("creature_family", "") as String,
+		e.get("creature_facing", "") as String,
 	)
 	row.pressed.connect(_on_row_pressed.bind(row))
 	row.rename_committed.connect(func(new_name: String) -> void: rename_requested.emit(path, new_name))
@@ -147,7 +149,8 @@ class _Row extends PanelRow:
 	const GLYPH_W := 16.0
 	const GLYPH_PAD := 4.0
 	const BADGE_GAP := 4.0
-	const BADGE_R := 5.0
+	const BADGE_R := 6.0
+	const BADGE_INK := Color(0.08, 0.08, 0.1, 0.85)  # fixed dark glyph ink, contrasts against every pastel badge color
 
 	var _path := ""
 	var _is_dir := false
@@ -155,9 +158,12 @@ class _Row extends PanelRow:
 	var _has_children := false
 	var _expanded := false
 	var _render_category := ""
+	var _creature_family := ""
+	var _creature_facing := ""
 
 
-	func setup(path: String, name: String, is_dir: bool, depth: int, has_children: bool, expanded: bool, active: bool, render_category: String = "") -> void:
+	func setup(path: String, name: String, is_dir: bool, depth: int, has_children: bool, expanded: bool, active: bool,
+			render_category: String = "", creature_family: String = "", creature_facing: String = "") -> void:
 		_path = path
 		_name = name
 		_is_dir = is_dir
@@ -166,6 +172,8 @@ class _Row extends PanelRow:
 		_expanded = expanded
 		_is_active = active
 		_render_category = render_category
+		_creature_family = creature_family
+		_creature_facing = creature_facing
 
 
 	## Space reserved right of the trash column for the render-category badge — files only, a
@@ -206,6 +214,19 @@ class _Row extends PanelRow:
 				return ""
 
 
+	## The hover-tooltip's second line -- for Creature, also names the family + facing (if set) so
+	## hovering the badge reads as a complete description, not just the bare category.
+	static func _badge_tooltip(cat: String, family: String, facing: String) -> String:
+		var label := _badge_label(cat)
+		if cat != AssetClassNaming.RENDER_CATEGORY_CREATURE:
+			return label
+		if family.is_empty():
+			return label + " (no family set)"
+		if facing.is_empty():
+			return "%s — %s" % [label, family]
+		return "%s — %s (%s)" % [label, family, facing.to_upper()]
+
+
 	func _glyph_x() -> float:
 		return _depth * INDENT + GLYPH_PAD
 
@@ -231,9 +252,60 @@ class _Row extends PanelRow:
 			_draw_doc(gc, 6.0)
 			var badge_color := _badge_color(_render_category)
 			if badge_color.a > 0.001:
-				draw_circle(Vector2(_badge_cx(), mid_y), BADGE_R, badge_color)
-				draw_arc(Vector2(_badge_cx(), mid_y), BADGE_R, 0.0, TAU, 16, Color(0.0, 0.0, 0.0, 0.55), 1.2)
-				tooltip_text = "%s — %s" % [_name, _badge_label(_render_category)]
+				var bc := Vector2(_badge_cx(), mid_y)
+				draw_circle(bc, BADGE_R, badge_color)
+				draw_arc(bc, BADGE_R, 0.0, TAU, 16, Color(0.0, 0.0, 0.0, 0.55), 1.2)
+				_draw_category_glyph(_render_category, bc, BADGE_R)
+				tooltip_text = "%s\n%s" % [_name, _badge_tooltip(_render_category, _creature_family, _creature_facing)]
+
+
+	## Dispatches to a small per-category glyph, drawn in a fixed dark ink so it stays legible
+	## regardless of the badge's own (pastel) background color -- the badge color alone isn't
+	## enough for someone who can't distinguish hues, and a shape reads faster than the tooltip text.
+	func _draw_category_glyph(cat: String, c: Vector2, r: float) -> void:
+		match cat:
+			AssetClassNaming.RENDER_CATEGORY_PROP:
+				_draw_glyph_prop(c, r)
+			AssetClassNaming.RENDER_CATEGORY_WIND_PLANT:
+				_draw_glyph_wind_plant(c, r)
+			AssetClassNaming.RENDER_CATEGORY_FX:
+				_draw_glyph_fx(c, r)
+			AssetClassNaming.RENDER_CATEGORY_CREATURE:
+				_draw_glyph_creature(c, r)
+
+
+	## Small hexagon outline — reads as "object/crate".
+	func _draw_glyph_prop(c: Vector2, r: float) -> void:
+		var pts := PackedVector2Array()
+		for i in 6:
+			var a := TAU * float(i) / 6.0 - PI * 0.5
+			pts.append(c + Vector2(cos(a), sin(a)) * r * 0.72)
+		pts.append(pts[0])
+		draw_polyline(pts, BADGE_INK, 1.2)
+
+
+	## Three angled blades fanning from one base point — a small tuft of grass.
+	func _draw_glyph_wind_plant(c: Vector2, r: float) -> void:
+		var base := c + Vector2(0.0, r * 0.6)
+		draw_line(base, base + Vector2(-r * 0.5, -r * 1.2), BADGE_INK, 1.2)
+		draw_line(base, base + Vector2(0.0, -r * 1.3), BADGE_INK, 1.2)
+		draw_line(base, base + Vector2(r * 0.5, -r * 1.2), BADGE_INK, 1.2)
+
+
+	## 4-point spark/asterisk — fx/projectile.
+	func _draw_glyph_fx(c: Vector2, r: float) -> void:
+		draw_line(c + Vector2(-r * 0.75, 0.0), c + Vector2(r * 0.75, 0.0), BADGE_INK, 1.2)
+		draw_line(c + Vector2(0.0, -r * 0.75), c + Vector2(0.0, r * 0.75), BADGE_INK, 1.2)
+		draw_line(c + Vector2(-r * 0.52, -r * 0.52), c + Vector2(r * 0.52, r * 0.52), BADGE_INK, 1.2)
+		draw_line(c + Vector2(-r * 0.52, r * 0.52), c + Vector2(r * 0.52, -r * 0.52), BADGE_INK, 1.2)
+
+
+	## A tiny paw print — one pad + 3 toes.
+	func _draw_glyph_creature(c: Vector2, r: float) -> void:
+		draw_circle(c + Vector2(0.0, r * 0.28), r * 0.4, BADGE_INK)
+		draw_circle(c + Vector2(-r * 0.48, -r * 0.28), r * 0.2, BADGE_INK)
+		draw_circle(c + Vector2(0.0, -r * 0.52), r * 0.2, BADGE_INK)
+		draw_circle(c + Vector2(r * 0.48, -r * 0.28), r * 0.2, BADGE_INK)
 
 
 	## Filled (not just outlined) and tinted a distinct warm tan — a folder needs to read as a

@@ -116,6 +116,8 @@ func _walk(prefix: String, expanded: Dictionary, depth: int, result: Array[Dicti
 			# Raw dict peek -- _entries[key] IS AssetDocument.to_json()'s output already, same idiom
 			# content_hash() uses, so no materialize()/AssetDocument construction needed per row.
 			"render_category": String((_entries[full_key] as Dictionary).get("render_category", "")),
+			"creature_family": String((_entries[full_key] as Dictionary).get("creature_family", "")),
+			"creature_facing": String((_entries[full_key] as Dictionary).get("creature_facing", "")),
 		})
 
 
