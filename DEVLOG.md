@@ -5,6 +5,40 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-19 (7) — Vertex color fill: baked in a translation-invariant frame, fixing move (and the pattern behind 5/6)
+
+Follow-up report: "still quite broken" on moving a shape, plus a fair challenge — why does every
+report keep surfacing a NEW trigger for what's presumably the same underlying issue, and did this
+actually follow the pattern established siblings (`GradientBaker`) already use? Re-evaluated
+honestly: no, it hadn't. (5) and (6) each patched one reported symptom (idle-redraw frequency,
+zoom-tick bbox drift) without addressing the actual design flaw underneath: `VertexColorBaker`
+keyed AND rasterized its bake against every vertex's ABSOLUTE world position. Moving a shape —
+Shape/Face-mode drag, translating every vertex by the same delta, the single most common gesture on
+any shape — looked exactly like "the content changed" and forced the full expensive rebake on every
+drag frame, same as a genuine reshape would.
+
+The tell was sitting in the codebase already: `GradientBaker` never rebakes when a gradient-filled
+shape moves, because it doesn't bake position into its texture at all — it bakes a position-
+INDEPENDENT pattern (a plain 0..1 `GradientTexture2D` ramp) once, then positions it via cheap
+per-vertex UV math at draw time (`CanvasView._gradient_uvs`/`FaceGradient.uv_for`).
+`VertexColorBaker` baked literal world coordinates straight into its pixels, so the bake and the
+shape's absolute position were never actually decoupled — every fix so far had been patching a
+symptom of that coupling rather than removing it.
+
+Fixed by rewriting the bake/key to work in a translation-invariant LOCAL frame, relative to
+`f.loop[0]`'s own current position (the "origin"): a rigid translation shifts every vertex,
+including the origin, by the identical delta, so every RELATIVE position stays unchanged, the
+cache key stays unchanged, and moving a shape is now a pure cache hit — zero rebake. A new
+`get_bbox(face_id, doc, f)` cheaply reconstructs the CURRENT world-space rect (one vertex read + an
+add) from the cached local bbox and the current origin on every call, so placement stays correct
+even on cache-hit frames. Only a genuine reshape (one vertex moving relative to the others) or a
+recolor still triggers a real rebake, which is correct — the field actually changed then.
+`tests/unit/vertex_color_baker_test.gd` gained the definitive regression test,
+`test_translating_the_whole_face_is_a_cache_hit`, plus a sibling confirming a real reshape still
+rebuilds (`test_get_texture_rebuilds_on_a_genuine_reshape`). See `.claude/docs/VERTEX_COLORS.md`
+(updated, new "Fix (7)" section) for the full writeup, including why `EdgeData.cp1`/`cp2` needed no
+extra handling (already fractional offsets, not absolute positions, by the domain model itself).
+
 ## 2026-08-19 (6) — Vertex color fill: fixed continuous rebake while zooming, (5) missed this half
 
 Follow-up report on (5): "still quite broken on zooming." (5) fixed redraw-frequency (idle

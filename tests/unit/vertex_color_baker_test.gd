@@ -1,23 +1,18 @@
 extends "res://tests/framework/test_case.gd"
-## VertexColorBaker: cache-hit when a face's cheap content key is unchanged, rebuild when it
-## changes, invalidate bookkeeping, and pixel-content correctness. Regression coverage for the
-## streaking bug fixed 2026-08-19 (2) -- see CLAUDE.md "Vertex/edge color paint" and
-## .claude/docs/VERTEX_COLORS.md: the prior GPU-triangle-array implementation streaked on concave/
-## curved shapes, so this bakes to an Image instead (same fix RADIAL gradient/TexturedGradientBaker
-## already needed for the same "non-linear color function" reason).
+## VertexColorBaker: cache-hit when a face's content key is unchanged, rebuild when it changes,
+## invalidate bookkeeping, and pixel-content correctness. See CLAUDE.md "Vertex/edge color paint"
+## and .claude/docs/VERTEX_COLORS.md for the fuller history (2, 3, 4) — earlier bugs in the field
+## math itself (streaking, endpoints-only glow).
 ##
-## The cache key is deliberately cheap (2026-08-19 (5)) -- built from `f.loop`'s own vertex
-## positions/colors + each boundary edge's raw curve fields, NOT the dense curve-sampled point array
-## `VertexColorField.boundary_corners_and_colors` produces. `test_cache_hit_ignores_unrelated_doc_
-## state_changes` is that regression guard: a document mutation that doesn't touch this face's own
-## loop/edges at all must still be a cache hit.
-##
-## The bbox is computed INTERNALLY from world-space geometry now (2026-08-19 (6)), not passed in by
-## the caller -- `get_texture` no longer takes a `world_bbox` param at all, and `get_bbox` reads back
-## whatever it computed. This is what fixed the "still broken on zooming" report: a bbox derived from
-## the caller's own on-screen points (zoom-dependent sampling density) used to shift on every zoom
-## tick and force a continuous rebake. Since the signature no longer accepts an external bbox, that
-## whole class of bug is now structurally impossible, not just avoided by convention.
+## The definitive regression test here is `test_translating_the_whole_face_is_a_cache_hit`
+## (2026-08-19 (7)): the bake/key both work in a LOCAL frame relative to `f.loop[0]`'s own current
+## position, not absolute world coordinates — same architecture `GradientBaker` already uses (bake
+## a position-independent pattern once, position it cheaply at draw time). Two earlier, narrower
+## fixes ((5) a cheap redraw-frequency key, (6) an internally-computed zoom-stable bbox) each solved
+## one reported trigger (idle redraw, zooming) without fixing this — moving a shape, the single most
+## common gesture on any shape, still forced a full rebake, because the key and the baked pixels
+## were both tied to absolute position. `test_cache_hit_ignores_unrelated_doc_state_changes` covers
+## the (5)-era guard (a document mutation outside this face's own loop/edges is still a cache hit).
 
 
 func _doc_with_triangle() -> Dictionary:
@@ -50,6 +45,26 @@ func test_get_texture_is_a_cache_hit_when_unchanged() -> void:
 	assert_eq(tex1, tex2)
 
 
+## The definitive fix's own regression test: dragging the whole shape (every vertex shifted by the
+## same delta -- exactly what a Shape/Face-mode drag does) must NOT rebake at all, only the reported
+## world-space bbox should move. This is the case that motivated the (7) rewrite.
+func test_translating_the_whole_face_is_a_cache_hit() -> void:
+	var s := _doc_with_triangle()
+	var doc: AssetDocument = s["doc"]
+	var f := doc.faces.get_face(s["fid"])
+	var baker := VertexColorBaker.new()
+	var tex1 := baker.get_texture(s["fid"], doc, f)
+	var bbox1 := baker.get_bbox(s["fid"], doc, f)
+	var delta := Vector2(10, -3)
+	for key in ["a", "b", "c"]:
+		var vid: int = s[key]
+		doc.vertices.set_pos(vid, doc.vertices.get_pos(vid) + delta)
+	var tex2 := baker.get_texture(s["fid"], doc, f)
+	var bbox2 := baker.get_bbox(s["fid"], doc, f)
+	assert_eq(tex1, tex2)  # same shape, just moved -- no rebake needed
+	assert_eq(bbox2.position, bbox1.position + delta)
+
+
 func test_get_texture_rebuilds_when_a_vertex_color_changes() -> void:
 	var s := _doc_with_triangle()
 	var doc: AssetDocument = s["doc"]
@@ -61,7 +76,9 @@ func test_get_texture_rebuilds_when_a_vertex_color_changes() -> void:
 	assert_ne(tex1, tex2)
 
 
-func test_get_texture_rebuilds_when_a_vertex_moves() -> void:
+## Moving ONE vertex (not the whole shape) is a real reshape -- the triangle's own internal geometry
+## changed, so this must still rebuild, unlike a rigid translation of every vertex together above.
+func test_get_texture_rebuilds_on_a_genuine_reshape() -> void:
 	var s := _doc_with_triangle()
 	var doc: AssetDocument = s["doc"]
 	var f := doc.faces.get_face(s["fid"])
@@ -72,9 +89,9 @@ func test_get_texture_rebuilds_when_a_vertex_moves() -> void:
 	assert_ne(tex1, tex2)
 
 
-## The perf regression guard: a document mutation that doesn't touch this face's own loop
-## vertices/edges at all (a second, unrelated face's own color) must still hit the cache -- the
-## cheap key only ever reads THIS face's own loop, so it can't be perturbed by unrelated state.
+## A document mutation that doesn't touch this face's own loop vertices/edges at all (a second,
+## unrelated face's own color) must still hit the cache -- the key only ever reads THIS face's own
+## loop, so it can't be perturbed by unrelated state.
 func test_cache_hit_ignores_unrelated_doc_state_changes() -> void:
 	var s := _doc_with_triangle()
 	var doc: AssetDocument = s["doc"]
@@ -87,32 +104,17 @@ func test_cache_hit_ignores_unrelated_doc_state_changes() -> void:
 	assert_eq(tex1, tex2)
 
 
-## The zoom regression guard: get_texture has no way to accept a caller-supplied bbox at all, so
-## repeated calls against unchanged geometry must be cache hits AND report the same bbox every time
-## -- nothing about "how this happens to be viewed right now" can perturb either.
-func test_repeated_calls_report_the_same_bbox() -> void:
-	var s := _doc_with_triangle()
-	var doc: AssetDocument = s["doc"]
-	var f := doc.faces.get_face(s["fid"])
-	var baker := VertexColorBaker.new()
-	baker.get_texture(s["fid"], doc, f)
-	var bbox1 := baker.get_bbox(s["fid"])
-	baker.get_texture(s["fid"], doc, f)
-	var bbox2 := baker.get_bbox(s["fid"])
-	assert_eq(bbox1, bbox2)
-
-
-## The bbox reported must actually span the triangle's own corners -- a sanity check on the
-## internal world-space bbox derivation (VertexColorBaker._bbox_of over the dense boundary corners).
-## Compares position/end directly rather than Rect2.has_point, which excludes points exactly on the
-## rect's own far edge (half-open semantics) -- (4,4) is exactly that far corner here.
+## The bbox reported must actually span the triangle's own corners -- a sanity check on the local
+## bbox derivation (VertexColorBaker._bbox_of over the local-frame dense boundary corners) combined
+## back with the current origin in get_bbox. Compares position/end directly rather than
+## Rect2.has_point, which excludes points exactly on the rect's own far edge (half-open semantics).
 func test_bbox_spans_the_faces_own_corners() -> void:
 	var s := _doc_with_triangle()
 	var doc: AssetDocument = s["doc"]
 	var f := doc.faces.get_face(s["fid"])
 	var baker := VertexColorBaker.new()
 	baker.get_texture(s["fid"], doc, f)
-	var bbox := baker.get_bbox(s["fid"])
+	var bbox := baker.get_bbox(s["fid"], doc, f)
 	assert_eq(bbox.position, Vector2(0, 0))
 	assert_eq(bbox.end, Vector2(4, 4))
 

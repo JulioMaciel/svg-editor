@@ -204,10 +204,38 @@ slightly on every zoom tick, which changed `str(world_bbox)` in the key, which f
 expensive rebake continuously while zooming — not just once per zoom level, every single frame of a
 smooth scroll-wheel zoom gesture. Fixed by making `VertexColorBaker` compute its OWN bbox
 internally, from the same dense world-space boundary corners the bake already needs on a cache
-miss (`_bbox_of(corners)`) — `get_texture` no longer takes a `world_bbox` param at all, so this
-whole class of bug is now structurally impossible rather than merely avoided by convention. A new
+miss (`_bbox_of(corners)`) — `get_texture` no longer takes a `world_bbox` param at all. A new
 `get_bbox(face_id)` reads back the cached bbox right after a `get_texture` call, for the caller's
 own UV-mapping math (`_bbox_uvs`, unchanged).
+
+### Fix (7) — the actual root cause: baking in WORLD space at all, not just which trigger reported it
+
+Next report: "still quite broken" on *moving* a shape. (5) and (6) each fixed one reported trigger
+(idle redraw, zooming) without questioning the underlying design: the bake was keyed AND rasterized
+against every vertex's ABSOLUTE world position. Moving a shape — the single most common gesture on
+any shape, Shape/Face-mode drag translating every vertex by the same delta — looked exactly like
+"the content changed" and forced the full dense-boundary-resample-plus-128×128-mean-value-
+coordinate bake on every single drag frame, same as an actual reshape would.
+
+This is where checking how the closest SIBLING feature actually works would have caught the design
+flaw up front: `GradientBaker` never rebakes when a gradient-filled shape moves, because it doesn't
+bake position at all — it bakes a position-INDEPENDENT pattern (a plain 0..1 `GradientTexture2D`
+ramp) once, and positions it via cheap per-vertex UV math at DRAW time (`CanvasView._gradient_uvs`,
+`fg.uv_for(...)`). `VertexColorBaker` baked the opposite way: literal world coordinates baked
+directly into the pixels, so the bake and the shape's absolute position were never actually
+separable — every earlier fix in this file patched a symptom of that coupling without removing it.
+
+Fixed by baking in a translation-invariant LOCAL frame instead: `_key`/the bake itself both work
+relative to `f.loop[0]`'s own current position (the "origin"), not absolute coordinates. A rigid
+translation shifts every vertex — including the origin itself — by the identical delta, so every
+RELATIVE position is unchanged, the key is unchanged, and `get_texture` is a pure cache hit with
+zero rebake work. `get_bbox(face_id, doc, f)` reconstructs the CURRENT world-space rect cheaply
+(one vertex read + one add) from the cached local bbox and the current origin, on every call, so
+the drawn position is always correct even on frames where the bake itself was a cache hit. Only a
+genuine RESHAPE (a vertex moving relative to the others, not the whole shape moving together) or a
+recolor still triggers a real rebake — unavoidable, since the field genuinely changed then.
+`EdgeData.cp1`/`cp2` needed no special handling for this — they're already fractional OFFSETS, not
+absolute positions, per the domain model, so they were translation-invariant from the start.
 
 Wired as a third branch parallel to the existing `f.gradient != null` checks at 3 touch points:
 `_draw_face_fill`'s pattern branch, its non-pattern tail, and `_draw_face_tint_fallback`.

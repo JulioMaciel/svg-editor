@@ -4,80 +4,88 @@ extends RefCounted
 ## content hash (face_id -> a CHEAP key -> texture) so it only rebuilds when something actually
 ## changed. See CLAUDE.md "Vertex/edge color paint".
 ##
-## Why a raster bake instead of GPU per-vertex-color triangles (the technique
-## `CanvasView._append_gradient_triangles` uses for LINEAR gradient): that technique only produces
-## correct results when the underlying color function is affine/linear across the whole shape, so
-## ANY triangulation of the fill region samples it correctly. `VertexColorField`'s mean-value-
-## coordinate field is NOT globally linear. RADIAL gradient and `TexturedGradientBaker` already hit
-## this same "non-linear color function" problem and solved it the same way this class does: bake to
-## an Image, evaluate the true field per pixel, sample the baked texture instead of trusting triangle
-## interpolation. The atlas EXPORT path never had this bug -- `PolygonSdf.bake_color` already
-## evaluates `VertexColorField`'s sampler once per output pixel directly, no triangulation involved.
+## Why a raster bake instead of GPU per-vertex-color triangles: same reasoning `TexturedGradientBaker`
+## already documents for its own case -- `VertexColorField`'s mean-value-coordinate field isn't
+## globally linear, so GPU triangle interpolation isn't safe; bake to an Image and sample it instead.
 ##
-## Cache key is deliberately CHEAP (2026-08-19 (5)): it reads only `f.loop`'s own vertex
-## positions/colors + each boundary edge's raw curve fields (`to_json()`, same idiom `GradientBaker`
-## already hashes a `FaceGradient` by) -- no bezier sampling, no dense point array, no stringifying
-## hundreds of floats. `get_texture` is called on every single canvas redraw for every vertex-color
-## face in the document (any hover, pan, or unrelated edit triggers a full-canvas repaint), so the
-## MISS path (rebuild via `VertexColorField.boundary_corners_and_colors`, which DOES densely sample
-## every curved edge, then bakes `SIZE`x`SIZE` pixels through mean value coordinates) must never run
-## on a cache HIT.
+## **2026-08-19 (7) -- baked in a translation-invariant LOCAL frame, not world space.** Two earlier
+## fixes ((5) cheap redraw-frequency key, (6) internally-computed zoom-stable bbox) each patched one
+## reported trigger without addressing the actual design flaw: the bake was keyed AND rasterized
+## against each vertex's ABSOLUTE world position, so moving a shape -- dragging it, the single most
+## common gesture on any shape -- looked exactly like "the content changed" and forced a full
+## dense-boundary-resample-plus-128x128-mean-value-coordinate-bake on every single drag frame. That's
+## not how the closest sibling feature does it: `GradientBaker` bakes a POSITION-INDEPENDENT pattern
+## once (a plain 0..1 ramp) and positions it via cheap per-vertex UV math at draw time
+## (`CanvasView._gradient_uvs`) -- moving a gradient-filled shape never touches `GradientBaker` at
+## all. This class now follows that same shape: `_key`/the actual bake both work in a LOCAL frame
+## (every position relative to `f.loop[0]`'s own current position, the "origin"), so a rigid
+## translation -- every vertex shifting by the same delta, exactly what Shape/Face-mode drag does --
+## leaves every relative position identical, which is a cache HIT with zero rebake. `get_bbox`
+## reconstructs the CURRENT world-space rect cheaply (one vertex read + an add) from the cached
+## LOCAL bbox and the CURRENT origin, every call, so the drawn position is always correct even
+## between rebakes. Only an actual reshape (a vertex moving relative to the others) or a recolor
+## still triggers a real rebake -- which is unavoidable, since the field genuinely did change.
 ##
-## The bbox this bakes over is computed INTERNALLY, from the same dense world-space boundary corners
-## the bake already needs -- never passed in from the caller (2026-08-19 (6)). A first version took
-## `world_bbox` as a param, computed by the caller (`CanvasView._world_bbox(pts)`) from the currently
-## on-screen `pts` -- but a curved face's screen-space boundary is sampled at a ZOOM-DEPENDENT
-## density (`_curve_screen_points`'s own doc comment: "finely enough... to look smooth at any zoom"),
-## so that bbox's exact floating-point extent shifted slightly on every zoom tick, changing the cache
-## key (`str(world_bbox)` was part of it) and forcing a full expensive rebake continuously while
-## zooming -- reported as "still quite broken on zooming" after the (5) perf fix. Bboxing off this
-## class's own fixed-density world-space sample instead makes it depend only on actual face geometry
-## (positions/colors/curve fields), never on the current camera pan/zoom.
+## Cache key stays otherwise cheap (2026-08-19 (5)): loop vertex positions (now relative)/colors +
+## each boundary edge's raw curve fields (`to_json()`, same idiom `GradientBaker` hashes a
+## `FaceGradient` by -- and note `EdgeData.cp1`/`cp2` are already fractional OFFSETS, not absolute
+## positions, per the domain model, so they're translation-invariant with no extra work here). No
+## bezier sampling, no dense point array, no stringifying hundreds of floats on the cheap path.
 
 const SIZE := 128
 
-var _cache: Dictionary[int, Dictionary] = {}  # face_id -> {"key": String, "texture": ImageTexture, "bbox": Rect2}
+var _cache: Dictionary[int, Dictionary] = {}  # face_id -> {"key": String, "texture": ImageTexture, "local_bbox": Rect2}
 
 
-## The cached bake for `face_id`, rebuilding only if its cheap content key changed. Call `get_bbox`
-## right after to read back the world-space rect this texture covers (needed for UV-mapping the
-## draw call) -- it reads the same cache entry this just wrote/confirmed, no recomputation.
+## The cached bake for `face_id`, rebuilding only if its (translation-invariant) content key
+## changed. Call `get_bbox` right after for the current world-space rect this texture covers.
 func get_texture(face_id: int, doc: AssetDocument, f: FaceData) -> ImageTexture:
-	var key := _key(doc, f)
+	if f.loop.is_empty():
+		return null
+	var origin := doc.vertices.get_pos(int(f.loop[0]))
+	var key := _key(doc, f, origin)
 	var entry: Dictionary = _cache.get(face_id, {})
 	if entry.get("key", "") == key:
 		return entry.get("texture")
 	var bc := VertexColorField.boundary_corners_and_colors(doc, f)
-	var corners: PackedVector2Array = bc["corners"]
+	var world_corners: PackedVector2Array = bc["corners"]
 	var colors: PackedColorArray = bc["colors"]
-	var bbox := _bbox_of(corners)
-	var tex := _bake(corners, colors, bbox)
-	_cache[face_id] = {"key": key, "texture": tex, "bbox": bbox}
+	var local_corners := PackedVector2Array()
+	local_corners.resize(world_corners.size())
+	for i in world_corners.size():
+		local_corners[i] = world_corners[i] - origin
+	var local_bbox := _bbox_of(local_corners)
+	var tex := _bake(local_corners, colors, local_bbox)
+	_cache[face_id] = {"key": key, "texture": tex, "local_bbox": local_bbox}
 	return tex
 
 
-## The world-space rect the last-baked texture for `face_id` covers. Only meaningful right after a
-## `get_texture` call for the same `face_id` in the same draw pass.
-func get_bbox(face_id: int) -> Rect2:
+## The CURRENT world-space rect the last-baked texture for `face_id` covers -- cheap every call (one
+## vertex position read), so it's always correct even on a frame where get_texture was a cache hit
+## and the shape has since translated.
+func get_bbox(face_id: int, doc: AssetDocument, f: FaceData) -> Rect2:
 	var entry: Dictionary = _cache.get(face_id, {})
-	return entry.get("bbox", Rect2())
+	if not entry.has("local_bbox") or f.loop.is_empty():
+		return Rect2()
+	var origin := doc.vertices.get_pos(int(f.loop[0]))
+	var local_bbox: Rect2 = entry["local_bbox"]
+	return Rect2(local_bbox.position + origin, local_bbox.size)
 
 
 func invalidate(face_id: int) -> void:
 	_cache.erase(face_id)
 
 
-## O(loop size) -- every loop vertex's own position + resolved color, plus each boundary edge's raw
-## curve fields (covers curve kind, cp1/cp2, and any multi-handle extra_cp1/extra_cp2 -- to_json()
-## already serializes all of them, so nothing curve-shape-relevant can be missed). Deliberately never
-## walks a curve's own sampled points, and deliberately excludes anything view-dependent (camera
-## pan/zoom) -- both are exactly the expensive/unstable inputs this key exists to avoid.
-static func _key(doc: AssetDocument, f: FaceData) -> String:
+## O(loop size), translation-invariant -- every loop vertex's position relative to `origin`
+## (`f.loop[0]`'s own current world position) + its resolved color, plus each boundary edge's raw
+## curve fields. A rigid translation of the whole face shifts `origin` by the same delta as every
+## other vertex, so every relative position -- and hence this whole key -- is unchanged.
+static func _key(doc: AssetDocument, f: FaceData, origin: Vector2) -> String:
 	var parts := PackedStringArray()
 	var n := f.loop.size()
 	for i in n:
 		var va := int(f.loop[i])
-		var p := doc.vertices.get_pos(va)
+		var p := doc.vertices.get_pos(va) - origin
 		var c: Color = doc.vertices.get_color(va) if doc.vertices.has_color(va) else f.fill
 		parts.append("%s:%s" % [p, c.to_html(true)])
 		var vb := int(f.loop[(i + 1) % n])
@@ -96,13 +104,13 @@ static func _bbox_of(pts: PackedVector2Array) -> Rect2:
 	return r
 
 
-func _bake(corners: PackedVector2Array, colors: PackedColorArray, world_bbox: Rect2) -> ImageTexture:
-	var sampler := VertexColorField.build_sampler(corners, colors)
+func _bake(local_corners: PackedVector2Array, colors: PackedColorArray, local_bbox: Rect2) -> ImageTexture:
+	var sampler := VertexColorField.build_sampler(local_corners, colors)
 	var img := Image.create(SIZE, SIZE, false, Image.FORMAT_RGBA8)
 	for y in SIZE:
 		for x in SIZE:
 			var uv := Vector2((float(x) + 0.5) / float(SIZE), (float(y) + 0.5) / float(SIZE))
-			var world: Vector2 = world_bbox.position + uv * world_bbox.size
-			var c: Color = sampler.call(world)
+			var local: Vector2 = local_bbox.position + uv * local_bbox.size
+			var c: Color = sampler.call(local)
 			img.set_pixel(x, y, c)
 	return ImageTexture.create_from_image(img)

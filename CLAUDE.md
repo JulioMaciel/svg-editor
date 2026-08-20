@@ -271,13 +271,16 @@ the shared game-facing atlas by Atlas Export (`AtlasExportCoordinator`, the one 
   `.claude/docs/VERTEX_COLORS.md`). Editor preview draws a `VertexColorBaker`-baked raster (small
   offline `Image` bake, cached by a CHEAP content key — just `f.loop`'s own vertex positions/colors
   + each boundary edge's raw `to_json()` fields, deliberately never the dense sampled boundary
-  array itself, since `get_texture` runs on every canvas redraw (any hover/pan/unrelated edit) and
-  computing that dense array unconditionally just to usually discard it on a cache hit was a real,
-  reported perf regression ("absurdly heavy and slow") — fixed 2026-08-19 (5). The bake's own bbox
-  is computed internally too (from that same dense boundary, on a cache miss), never passed in by
-  the caller — a first cut took it from the caller's current on-screen points, whose curve-sampling
-  density is zoom-dependent, so its exact float extent (part of the key) shifted every zoom tick and
-  forced a continuous rebake while zooming; fixed 2026-08-19 (6)) rather than a GPU
+  array itself, since `get_texture` runs on every canvas redraw — fixed 2026-08-19 (5) after a real,
+  reported perf regression ("absurdly heavy and slow"). **Bakes/keys in a translation-invariant
+  LOCAL frame relative to `f.loop[0]`'s own current position, not absolute world coordinates**
+  (2026-08-19 (7), same architecture `GradientBaker` already uses: bake a position-independent
+  pattern once, position it cheaply via UV math at draw time) — moving a shape (Shape/Face-mode
+  drag, every vertex shifting by the same delta) is a pure cache hit, zero rebake; `get_bbox(face_
+  id, doc, f)` reconstructs the current world rect cheaply every call. Two earlier, narrower fixes
+  ((5)'s cheap key, and (6)'s internally-computed-but-still-world-space bbox to stop a continuous
+  rebake while zooming) each patched one reported trigger without removing the actual world-space-
+  baking coupling; (7) removed it outright) rather than a GPU
   per-vertex-color triangle draw — the same "non-linear color field breaks GPU triangle
   interpolation" fix RADIAL gradient and `TexturedGradientBaker` already needed; a first version of
   the editor path used the GPU-triangle technique too and it separately streaked in a
