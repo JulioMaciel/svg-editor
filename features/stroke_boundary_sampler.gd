@@ -52,12 +52,12 @@ static func _append_face(doc: AssetDocument, f: FaceData, offset: Vector2,
 		paint.append(func(p: Vector2) -> Color: return grad.sample(fg.axis_t(p)))
 		return
 	if _has_vertex_color(doc, f):
-		var corners := PackedVector2Array()
-		var vcolors := PackedColorArray()
-		for vid in f.loop:
-			corners.append(doc.vertices.get_pos(int(vid)) + offset)
-			vcolors.append(doc.vertices.get_color(int(vid)) if doc.vertices.has_color(int(vid)) else f.fill)
-		paint.append(VertexColorField.build_sampler(corners, vcolors))
+		var bc := VertexColorField.boundary_corners_and_colors(doc, f)
+		var corners: PackedVector2Array = bc["corners"]
+		if not offset.is_zero_approx():
+			for i in corners.size():
+				corners[i] += offset
+		paint.append(VertexColorField.build_sampler(corners, bc["colors"]))
 		return
 	paint.append(Callable())
 

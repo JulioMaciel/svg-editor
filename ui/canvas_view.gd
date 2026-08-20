@@ -1384,7 +1384,7 @@ func _draw_face_fill(f: FaceData, pts: PackedVector2Array, fid: int, dim: float 
 			draw_colored_polygon(pts, Color(1.0, 1.0, 1.0, dim), _gradient_uvs(pts, f.gradient), gtex)
 		return
 	if not vcolors.is_empty():
-		_draw_vertex_color_fill(pts, f, vcolors, fid, dim)
+		_draw_vertex_color_fill(pts, f, fid, dim)
 		return
 	var recipe: TextureRecipe = _texture_library.recipe_for_color(f.fill) if _texture_library != null else null
 	if recipe == null or _texture_baker == null:
@@ -1411,7 +1411,7 @@ func _draw_face_tint_fallback(f: FaceData, pts: PackedVector2Array, fid: int, di
 		return
 	var vcolors := _face_vertex_colors(f)
 	if not vcolors.is_empty():
-		_draw_vertex_color_fill(pts, f, vcolors, fid, dim)
+		_draw_vertex_color_fill(pts, f, fid, dim)
 		return
 	draw_colored_polygon(pts, Color(f.fill.r, f.fill.g, f.fill.b, f.fill.a * dim))
 
@@ -1437,14 +1437,15 @@ func _face_vertex_colors(f: FaceData) -> PackedColorArray:
 ## world-space bbox (see that class's own doc comment for why this is a raster bake, not a GPU
 ## per-vertex-color triangle-array draw -- the naive triangulate-and-interpolate approach streaked
 ## visibly on concave/curved shapes, since VertexColorField's field isn't globally linear the way a
-## LINEAR gradient's is). `corner_colors` is f.loop-indexed (see _face_vertex_colors); the sampler
-## needs the face's true corner positions, not the (possibly denser, curve-sampled) `pts`.
-func _draw_vertex_color_fill(pts: PackedVector2Array, f: FaceData, corner_colors: PackedColorArray, fid: int, dim: float) -> void:
-	var corners := PackedVector2Array()
-	for vid in f.loop:
-		corners.append(_doc.vertices.get_pos(int(vid)))
+## LINEAR gradient's is). Feeds the baker `VertexColorField.boundary_corners_and_colors`' dense,
+## curve-sampled boundary points (not just the face's few raw loop corners) so a whole painted edge
+## reads as a colored rim, not just its 2 endpoints -- see VertexColorField's own header comment.
+func _draw_vertex_color_fill(pts: PackedVector2Array, f: FaceData, fid: int, dim: float) -> void:
+	var bc := VertexColorField.boundary_corners_and_colors(_doc, f)
+	var corners: PackedVector2Array = bc["corners"]
+	var colors: PackedColorArray = bc["colors"]
 	var bbox := _world_bbox(pts)
-	var tex := _vertex_color_baker.get_texture(fid, corners, corner_colors, bbox)
+	var tex := _vertex_color_baker.get_texture(fid, corners, colors, bbox)
 	if tex == null:
 		draw_colored_polygon(pts, Color(f.fill.r, f.fill.g, f.fill.b, f.fill.a * dim))
 		return

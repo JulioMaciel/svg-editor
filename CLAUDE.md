@@ -252,14 +252,22 @@ the shared game-facing atlas by Atlas Export (`AtlasExportCoordinator`, the one 
   flat/gradient/pattern fill.** `VertexStore` carries a sparse, empty-by-default color override map;
   a face renders/bakes exactly as before unless ≥1 of its own loop vertices is painted — no new
   `FaceData.PaintKind`, no per-face mode toggle. `features/vertex_color_field.gd`
-  (`VertexColorField.build_sampler`) blends a face's own corner colors via **mean value
-  coordinates** (Hormann & Floater — every corner weighted by geometry alone, no triangulation of
-  any kind), which is exactly continuous everywhere inside the face, convex or concave, and gives
-  an exact 2-point linear blend on any straight boundary edge — that's what gives "auto-gradient
-  between connected vertices." A first version (2026-08-19) triangulated the corner polygon once
-  and did plain per-triangle barycentric blending instead — cheaper, but wrong on a concave shape:
-  ear-clipping invents internal diagonals, and blending two very different corner colors along one
-  reads as a hard visible seam (reported on a crescent-moon test shape; fixed 2026-08-19 (3), see
+  (`VertexColorField.build_sampler`) blends colors known at an arbitrary set of points via **mean
+  value coordinates** (Hormann & Floater — every point weighted by geometry alone, no triangulation
+  of any kind), which is exactly continuous everywhere inside the region, convex or concave, and
+  gives an exact 2-point linear blend on any straight edge between two of those points. Every real
+  consumer actually calls `build_boundary_sampler`/`boundary_corners_and_colors(doc, f)` instead of
+  feeding it the face's few raw loop corners directly — it densely samples each boundary EDGE
+  (`BOUNDARY_STEPS`, matching `FaceBoundarySampler.CURVE_STEPS`'s own render density) and
+  interpolates each sample's color along that edge's own curve parameter from its start vertex to
+  its end vertex, so two adjacent same-colored vertices make their WHOLE shared curve read as a
+  colored rim, not just those 2 points — that's what actually gives "auto-gradient between
+  connected vertices" on a curved shape (added 2026-08-19 (4), after (3) below fixed seams but a
+  painted edge still didn't visibly glow along its own curve). A first version (2026-08-19)
+  triangulated the corner polygon once and did plain per-triangle barycentric blending instead of
+  mean value coordinates — cheaper, but wrong on a concave shape: ear-clipping invents internal
+  diagonals, and blending two very different corner colors along one reads as a hard visible seam
+  (reported on a crescent-moon test shape; fixed 2026-08-19 (3), see
   `.claude/docs/VERTEX_COLORS.md`). Editor preview draws a `VertexColorBaker`-baked raster (small
   offline `Image` bake, cached by content hash, mirroring `GradientBaker`) rather than a GPU
   per-vertex-color triangle draw — the same "non-linear color field breaks GPU triangle

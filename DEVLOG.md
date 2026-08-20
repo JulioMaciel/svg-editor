@@ -5,6 +5,36 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-19 (4) — Vertex color fill: whole painted edges now glow, not just their 2 endpoints
+
+Follow-up on (3): the crescent shape now blended smoothly with no seams, but still didn't match
+what was actually expected — painting the whole inner curve's vertices red should make that WHOLE
+curved edge read as a red rim fading to pink outward, not just its handful of vertex points with
+the bowed curve between them left to whatever the interior mean-value blend produced from every
+OTHER corner too. Root cause: colors were only ever known at the face's few raw `f.loop` corner
+positions — a curved edge between two same-colored vertices had no way to make the CURVE ITSELF
+read as that color, since `VertexColorField.build_sampler` only ever saw the 2 endpoint colors, not
+anything in between.
+
+Fixed with a new `VertexColorField.build_boundary_sampler(doc, f)` /
+`boundary_corners_and_colors(doc, f)`: walks the face's loop the same way
+`FaceBoundarySampler.face_polygon` does for rendering, but samples each edge densely via
+`EdgeData.sample()` (`BOUNDARY_STEPS = 12`, matching `FaceBoundarySampler.CURVE_STEPS`'s own
+boundary-render density) instead of just its 2 endpoints, giving each sample a color linearly
+interpolated along that edge's own curve parameter from its loop-walk start vertex to its end
+vertex. Two adjacent same-colored vertices now produce a long, dense run of that color along their
+whole shared curve, which dominates the mean-value blend for nearby interior points (many nearby
+same-colored samples outweigh a few far ones) — giving the actual expected "whole curve glows,
+fades toward the opposite side" result. `build_sampler` itself (the pure MVC primitive) is
+unchanged; both real consumers (`StrokeBoundarySampler._append_face` for the atlas bake,
+`ui/canvas_view.gd`'s `_draw_vertex_color_fill` for the editor's `VertexColorBaker` raster) switched
+from manually building sparse loop-corner arrays to calling `boundary_corners_and_colors` directly.
+A straight-edged shape is unaffected — a straight edge's `sample()` call degrades to exactly its 2
+endpoints either way. `tests/unit/vertex_color_field_test.gd` gained 2 tests against a real curved
+(QUAD) edge: one confirming a same-colored pair produces many identically-colored samples along the
+curve (not just 2), one confirming a differently-colored pair blends exactly 50/50 at the curve's
+own midpoint sample. See `.claude/docs/VERTEX_COLORS.md` (updated) for the full writeup.
+
 ## 2026-08-19 (3) — Vertex color fill: switched to mean value coordinates, fixing seams (2) missed
 
 Follow-up bug report on (2) below, with a clearer repro: painting a crescent-moon shape's inner

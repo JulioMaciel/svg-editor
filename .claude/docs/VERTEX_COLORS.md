@@ -49,9 +49,33 @@ between connected vertices" along a face's own boundary.
 
 Accepted limitation: weights can go slightly negative near a reflex (concave) corner — a known,
 harmless property of mean value coordinates (the field stays continuous and well-defined, just not
-a strict 0..1 blend right at a sharp concave point). Also: colors are only ever known at the face's
-straight-line corner positions, never along a bowed boundary edge's own curve — an inherent limit
-of a per-vertex (not per-curve-point) color model, not something any interpolation scheme fixes.
+a strict 0..1 blend right at a sharp concave point).
+
+### `build_boundary_sampler` — the real entry point, not `build_sampler` directly
+
+`build_sampler` above takes colors known only at a fixed, caller-supplied set of points — feed it
+just the face's raw loop corners (as v1 through v3 all did) and colors are only ever known at those
+few straight-line corner positions, never along a bowed boundary edge's own curve between them.
+That undersells the feature on exactly the shapes it's meant for: painting both endpoints of one
+curved edge the same color made only those 2 points red, with the whole bowed curve between them
+left to whatever the *interior* MVC blend happened to produce from every OTHER corner too — not
+"this edge is red," which is what a user painting an edge red actually expects (reported after fix
+(3) below: a crescent's whole inner curve should read as a red rim, not just its handful of
+vertices).
+
+Fixed (2026-08-19 (4)) by `build_boundary_sampler(doc, f)` / `boundary_corners_and_colors(doc, f)`:
+walks the face's loop same as `FaceBoundarySampler.face_polygon` does for rendering, but instead of
+just the corner positions, samples each edge densely via `EdgeData.sample()` (`BOUNDARY_STEPS`
+segments — same density `FaceBoundarySampler.CURVE_STEPS` renders the boundary itself at) and gives
+each sample point a color LINEARLY interpolated along that edge's own curve parameter, from its
+loop-walk start vertex's color to its end vertex's (painted, else `f.fill` fallback). Two same-
+colored adjacent vertices now produce a long, dense run of that one color along their whole shared
+curve — which then dominates the MVC blend for any nearby interior point (many nearby same-colored
+boundary samples outweigh a few far ones) — giving the actual expected "whole inner curve glows
+red, fading toward the outer curve" result. A straight-edged shape is unaffected either way: a
+straight edge's own `sample()` call degrades to exactly its 2 endpoints, the same input
+`build_sampler` would've gotten directly, so nothing changes for a shape with no curves.
+`build_sampler` itself is unchanged and still used directly by tests as the pure primitive.
 
 ### v1 used triangulation instead — and it was wrong, not just a cheaper approximation
 
@@ -81,8 +105,8 @@ Switched outright 2026-08-19 (3), no partial/hybrid kept.
 `features/stroke_boundary_sampler.gd`'s `_append_face`: checked *after* the existing gradient
 check (gradient still wins outright if a face somehow has both — same "wins outright" precedent
 gradient already has over pattern). If any of `f.loop`'s vertices has `doc.vertices.has_color`,
-builds `corners` (loop positions, `+offset` same as the polygon build) and `colors` (painted color
-per vertex, `f.fill` fallback for an unpainted one) and appends
+calls `VertexColorField.boundary_corners_and_colors(doc, f)` for the dense boundary points/colors,
+translates the points by `offset` (same as the polygon build), and appends
 `VertexColorField.build_sampler(corners, colors)` as that face's `paint[i]` entry. A face with no
 painted corner falls through to the pre-existing `paint.append(Callable())`, unchanged.
 
@@ -142,6 +166,12 @@ Fix (3): switched `VertexColorField`'s own algorithm to mean value coordinates (
 algorithm" above) — no triangulation, no diagonals, so nothing left to be wrong on a concave shape.
 Both `VertexColorBaker`'s editor-preview raster and `PolygonSdf.bake_color`'s per-pixel export bake
 call the exact same corrected sampler, so this one fix covers both consumers.
+
+Fix (4), follow-up: (3) fixed the seams but colors were still only known at the face's few raw loop
+corners, so a whole painted curved edge didn't read as a colored rim, only its 2 endpoints did (see
+"`build_boundary_sampler` — the real entry point" above). `_draw_vertex_color_fill` now calls
+`VertexColorField.boundary_corners_and_colors(_doc, f)` directly instead of building corners from
+`f.loop` itself, feeding `VertexColorBaker` the same dense boundary data the export path now uses.
 
 Wired as a third branch parallel to the existing `f.gradient != null` checks at 3 touch points:
 `_draw_face_fill`'s pattern branch, its non-pattern tail, and `_draw_face_tint_fallback`.
