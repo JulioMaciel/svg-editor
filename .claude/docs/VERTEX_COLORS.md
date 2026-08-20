@@ -251,12 +251,9 @@ between the game runtime (textured correctly) and the editor canvas (flat, no te
 asset, so it moved from "revisit if this ever matters" to "fix now."
 
 `features/textured_vertex_color_baker.gd` (`TexturedVertexColorBaker`) closes it — mirrors
-`TexturedGradientBaker` exactly (bake the recipe's pattern NEUTRAL/white once via the shared
-`TextureBaker`, multiply it component-wise by the tint's own per-pixel color), just with
-`VertexColorField`'s sampler as the tint instead of a `FaceGradient`'s `axis_t`/`sample`. Same
-async/lazy-queued shape too (`baked(face_id)` signal, `_pending` dict, `get_texture` returns null
-while a fresh bake's in flight) since the underlying pattern bake is itself async
-(`TextureBaker.bake_now` awaits a SubViewport render).
+`TexturedGradientBaker` (bake the recipe's pattern NEUTRAL/white once via the shared `TextureBaker`,
+multiply it component-wise by the tint's own per-pixel color), just with `VertexColorField`'s
+sampler as the tint instead of a `FaceGradient`'s `axis_t`/`sample`.
 
 The TINT half is baked/keyed in the same translation-invariant LOCAL frame `VertexColorBaker`'s own
 (7) fix uses (moving this combo's shape must not force a rebake either — `tests/unit/textured_
@@ -270,6 +267,39 @@ re-link, not a plain move) rather than staying perfectly world-anchored during a
 editor-preview-only cosmetic approximation. The exported atlas is unaffected either way
 (`PolygonSdf.bake_color`'s existing composite branch already handles this per-pixel, exactly,
 with no such approximation).
+
+### Fix (9) — v1 of (8) shipped but never actually showed the texture: wrong `TextureBaker` entry point
+
+Follow-up report: "texture still not visible on app canvas" — (8) shipped a compositor, but nothing
+ever appeared. Root cause: `_bake()` called `TextureBaker.bake_now(recipe, Color.WHITE)`, a
+low-level primitive `TextureBaker`'s own doc comment explicitly scopes to *"a direct one-shot
+`await`... not the polling-cache shape `get_texture` is built for a redraw loop."* Calling it from
+an async method that's itself re-invoked on every canvas redraw is exactly what that comment warns
+against — it bypasses `TextureBaker`'s own queue/`_baking` serialization entirely, directly
+mutating the one shared `_rect.material`/`_viewport` that `TextureBaker`'s real queued bakes (used
+by every OTHER textured face on the canvas) are also actively touching, racing against them rather
+than sharing one orderly queue.
+
+**`TexturedGradientBaker` had the identical defect** — its own doc comment even claimed the neutral
+pattern bake was "via the shared TextureBaker so the two share one cache/queue," but its code also
+called `bake_now`, not `get_texture`. Whether this made the gradient+texture combo actually reliable
+in practice was never independently confirmed in this project; found while root-causing (9), fixed
+alongside rather than left as a second copy of the same mistake.
+
+Fixed in both classes by switching to `TextureBaker.get_texture(recipe, Color.WHITE)` — the real
+queued/cached, redraw-loop-safe entry point (its cache key already widens to include tint, so this
+call genuinely shares one cache entry with every other white-tint request, including a future
+gradient+texture composite on a different face using the same recipe). This made both classes
+**synchronous**: `get_texture` returns null immediately if the underlying pattern hasn't baked yet,
+with no bake of its own to await — `CanvasView` already redraws whenever `TextureBaker.baked` fires
+(`_on_texture_baked`), so the very next redraw after the underlying pattern lands naturally re-polls
+and composites, same frame. Both classes lost their own `_pending` dict and `baked` signal
+entirely (nothing left to signal — there's no async state of their own anymore), and `CanvasView`
+lost the now-pointless `_textured_gradient_baker.baked`/`_textured_vertex_color_baker.baked`
+connections in `_ready()`. Both `_key` functions gained a `pattern_tex: ImageTexture` parameter —
+its own identity (a fresh object only when `TextureBaker`'s cache entry actually changed) stands in
+for "recipe + tint + current graph content," so editing the linked recipe's graph is correctly
+picked up without this class needing to separately hash it.
 
 `ui/canvas_view.gd`: new `_textured_vertex_color_baker` field, wired identically to
 `_textured_gradient_baker` (`set_texture_resolver` calls `set_baker`, `_ready` connects `baked` to

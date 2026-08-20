@@ -4,56 +4,55 @@ extends RefCounted
 ## hand-painted texture (2026-08-18, see CLAUDE.md "Hand-painted texture fill") — the one
 ## combination flat-tint-over-texture's existing shader-uniform bake can't handle, since the tint
 ## has to vary per pixel across the shape instead of being one constant. Bakes the recipe's pattern
-## NEUTRAL (white, via the shared TextureBaker so the two share one cache/queue) once, then
-## rasterizes an output Image the size of the face's own world-space bounding box, multiplying each
-## texel's wrapped pattern sample by the gradient's color at that same world position (the same
-## `fg.axis_t(world)` + `fg.to_gradient().sample(t)` idiom features/stroke_boundary_sampler.gd's
-## atlas-export "paint" callable already uses) — component-wise, straight (non-premultiplied) alpha,
-## since this feeds an ordinary `draw_colored_polygon` call, not the analytic-SDF export path (that
-## one's own compositing, in features/polygon_sdf.gd, premultiplies on write for its own reasons).
+## NEUTRAL (white) once via the shared TextureBaker, then rasterizes an output Image the size of the
+## face's own world-space bounding box, multiplying each texel's wrapped pattern sample by the
+## gradient's color at that same world position (the same `fg.axis_t(world)` +
+## `fg.to_gradient().sample(t)` idiom features/stroke_boundary_sampler.gd's atlas-export "paint"
+## callable already uses) — component-wise, straight (non-premultiplied) alpha, since this feeds an
+## ordinary `draw_colored_polygon` call, not the analytic-SDF export path (that one's own
+## compositing, in features/polygon_sdf.gd, premultiplies on write for its own reasons).
 ##
-## Lazily queued + cached by content hash, same polling-cache shape TextureBaker/GradientBaker use:
-## get_texture returns null the first ask (or while a fresh bake's in flight) and emits `baked`
-## once ready, so CanvasView just queue_redraw()s on that signal.
-
-signal baked(face_id: int)
+## **2026-08-19 (9) — actually uses `TextureBaker.get_texture`, not `bake_now`.** This class's own
+## original doc comment claimed the neutral pattern bake was "via the shared TextureBaker so the two
+## share one cache/queue" — but the code called `TextureBaker.bake_now()`, a low-level primitive
+## `TextureBaker`'s OWN doc comment explicitly scopes to "a direct one-shot `await`... not the
+## polling-cache shape `get_texture` is built for a redraw loop." Calling it from THIS class's own
+## async `_bake`, itself invoked every redraw, is exactly the "redraw loop" `bake_now` says it's
+## NOT meant for — it bypasses `TextureBaker`'s own queue/`_baking` serialization entirely, racing
+## against whatever else that queue is doing to the one shared `_rect`/`_viewport`. Root-caused while
+## fixing the identical, newer bug in the vertex-color sibling `TexturedVertexColorBaker` (reported:
+## the composite never actually appeared in the editor canvas at all). Fixed by calling
+## `TextureBaker.get_texture(recipe, Color.WHITE)` instead — the REAL queued/cached/redraw-loop-safe
+## entry point, which also genuinely shares its cache with every other white-tint request now,
+## fulfilling what the original comment claimed. This makes the whole class synchronous: no more
+## `_pending`/`baked` signal of its own — CanvasView already redraws on `TextureBaker.baked`
+## (`_on_texture_baked`), so once the underlying pattern lands, the very next redraw naturally
+## re-polls `get_texture` here and composites synchronously, same frame.
 
 const SIZE := 128
 
 var _baker: TextureBaker  # shared with CanvasView's own flat-tint pattern bakes
-var _cache: Dictionary[int, Dictionary] = {}   # face_id -> {"key": String, "texture": ImageTexture}
-var _pending: Dictionary[int, String] = {}     # face_id -> key currently baking
+var _cache: Dictionary[int, Dictionary] = {}  # face_id -> {"key": String, "texture": ImageTexture}
 
 
 func set_baker(baker: TextureBaker) -> void:
 	_baker = baker
 
 
-## The cached composite for `face_id`, or null if none is ready yet.
+## The cached composite for `face_id`, or null if the underlying pattern hasn't baked yet (or no
+## baker is set) — `TextureBaker.baked` is already wired to redraw the canvas, so this gets
+## re-polled and resolved on a later frame automatically.
 func get_texture(face_id: int, recipe: TextureRecipe, fg: FaceGradient, world_bbox: Rect2) -> ImageTexture:
 	if _baker == null:
 		return null
-	var key := _key(recipe, fg, world_bbox)
+	var pattern_tex := _baker.get_texture(recipe, Color.WHITE)
+	if pattern_tex == null:
+		return null
+	var key := _key(recipe, pattern_tex, fg, world_bbox)
 	var entry: Dictionary = _cache.get(face_id, {})
 	if entry.get("key", "") == key:
 		return entry.get("texture")
-	if _pending.get(face_id, "") == key:
-		return null
-	_pending[face_id] = key
-	_bake(face_id, recipe, fg, world_bbox, key)
-	return null
-
-
-func invalidate(face_id: int) -> void:
-	_cache.erase(face_id)
-	_pending.erase(face_id)
-
-
-func _bake(face_id: int, recipe: TextureRecipe, fg: FaceGradient, world_bbox: Rect2, key: String) -> void:
-	var pattern: Image = await _baker.bake_now(recipe, Color.WHITE)  # neutral -- tint applied per-pixel below
-	if pattern == null:
-		_pending.erase(face_id)
-		return
+	var pattern := pattern_tex.get_image()
 	var tiling := maxf(recipe.tiling, 0.0001)
 	var gradient := fg.to_gradient()
 	var img := Image.create(SIZE, SIZE, false, Image.FORMAT_RGBA8)
@@ -67,10 +66,18 @@ func _bake(face_id: int, recipe: TextureRecipe, fg: FaceGradient, world_bbox: Re
 			var pat_c := pattern.get_pixel(px, py)
 			var tint_c := gradient.sample(fg.axis_t(world))
 			img.set_pixel(x, y, Color(pat_c.r * tint_c.r, pat_c.g * tint_c.g, pat_c.b * tint_c.b, pat_c.a * tint_c.a))
-	_cache[face_id] = {"key": key, "texture": ImageTexture.create_from_image(img)}
-	_pending.erase(face_id)
-	baked.emit(face_id)
+	var tex := ImageTexture.create_from_image(img)
+	_cache[face_id] = {"key": key, "texture": tex}
+	return tex
 
 
-static func _key(recipe: TextureRecipe, fg: FaceGradient, world_bbox: Rect2) -> String:
-	return "%d:%s:%s" % [recipe.id, JSON.stringify(fg.to_json()), str(world_bbox)]
+func invalidate(face_id: int) -> void:
+	_cache.erase(face_id)
+
+
+## `pattern_tex`'s own identity stands in for "recipe id + tint + current graph content" —
+## `TextureBaker.get_texture` returns the SAME object while its own cache entry is unchanged, and a
+## fresh object only once the recipe's graph (or the requested tint) actually changed, so this key
+## can't go stale even if the recipe's own pattern is edited after this class last composited it.
+static func _key(recipe: TextureRecipe, pattern_tex: ImageTexture, fg: FaceGradient, world_bbox: Rect2) -> String:
+	return "%d:%d:%s:%s" % [recipe.id, pattern_tex.get_instance_id(), JSON.stringify(fg.to_json()), str(world_bbox)]

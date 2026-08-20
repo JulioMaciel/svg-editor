@@ -293,11 +293,16 @@ the shared game-facing atlas by Atlas Export (`AtlasExportCoordinator`, the one 
   editor canvas even though the exported atlas already composited both correctly): new
   `TexturedVertexColorBaker` (`features/textured_vertex_color_baker.gd`) mirrors
   `TexturedGradientBaker` (bake the pattern NEUTRAL/white once, multiply by the tint's own
-  per-pixel color), same async/lazy-queued shape, tint half baked in the same translation-invariant
-  local frame `VertexColorBaker`'s (7) fix uses (so moving this combo's shape doesn't force a
-  rebake either) — the pattern half stays intentionally WORLD-anchored (tiling phase frozen to the
-  shape's position at its last real bake, not a live per-frame update), an accepted editor-preview-
-  only cosmetic tradeoff; the exported atlas is unaffected. UI: Paint
+  per-pixel color) — both now call `TextureBaker.get_texture(recipe, Color.WHITE)`, the real
+  queued/cached entry point, making both classes synchronous with no `_pending`/`baked` signal of
+  their own (fixed 2026-08-19 (9), after v1 of both called `TextureBaker.bake_now` instead — a
+  one-shot primitive not meant for a redraw loop, per its own doc comment — which is why the
+  texture silently never appeared in the editor canvas at all until this fix). Tint half baked in
+  the same translation-invariant local frame `VertexColorBaker`'s (7) fix uses (so moving this
+  combo's shape doesn't force a rebake either) — the pattern half stays intentionally
+  WORLD-anchored (tiling phase frozen to the shape's position at its last real bake, not a live
+  per-frame update), an accepted editor-preview-only cosmetic tradeoff; the exported atlas is
+  unaffected. UI: Paint
   column's `PaintApply.apply_vertex_color`/`clear_vertex_color`, one-shot ops over a VERTEX/EDGE
   selection (an edge expands to its 2 endpoints) via new "Paint Selected Vertices"/"Clear Vertex
   Color" buttons — existing "Paint as Flat"/"Paint as Gradient" renamed "Fill Shape (Flat)"/"Fill

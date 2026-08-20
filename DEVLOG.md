@@ -5,6 +5,37 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-19 (9) — Fix (8)'s real bug: wrong TextureBaker entry point, texture never appeared
+
+Follow-up report: "texture still not visible on app canvas" — (8) shipped a compositor but nothing
+ever showed up. Root cause: `TexturedVertexColorBaker._bake()` called `TextureBaker.bake_now(recipe,
+Color.WHITE)`, a low-level primitive `TextureBaker`'s own doc comment explicitly scopes to "a
+direct one-shot `await`... not the polling-cache shape `get_texture` is built for a redraw loop."
+Calling it from an async method that's itself re-invoked on every canvas redraw bypasses
+`TextureBaker`'s own queue/`_baking` serialization entirely, directly mutating the one shared
+`_rect.material`/`_viewport` that `TextureBaker`'s real queued bakes (every OTHER textured face on
+the canvas) are also actively touching — racing against them instead of sharing one orderly queue.
+
+`TexturedGradientBaker` had the identical defect — its own doc comment even claimed the neutral
+pattern bake was "via the shared TextureBaker so the two share one cache/queue," but the code also
+called `bake_now`, not `get_texture`. Found while root-causing this report, fixed alongside rather
+than left as a second copy of the same mistake, per the standing "check whether the sibling feature
+has the same bug" habit this whole vertex-color chain of fixes has been building.
+
+Fixed both by switching to `TextureBaker.get_texture(recipe, Color.WHITE)` — the real queued/
+cached, redraw-loop-safe entry point. This made both classes synchronous: no bake of their own to
+`await`, so no more `_pending` dict or `baked` signal — `get_texture` just returns null immediately
+if the underlying pattern isn't ready, and `CanvasView` already redraws off `TextureBaker.baked`
+(`_on_texture_baked`), so the next redraw after the pattern lands naturally re-polls and composites,
+same frame. `CanvasView._ready()` dropped the now-pointless `_textured_gradient_baker.baked`/
+`_textured_vertex_color_baker.baked` connections. Both `_key` functions gained a `pattern_tex:
+ImageTexture` param — its own identity (a fresh object only when `TextureBaker`'s own cache entry
+changed) stands in for "recipe + tint + current graph content," so a recipe graph edit is picked up
+correctly without either class needing to separately hash it. Both test files rewritten for the new
+signatures — genuinely testable now only up to "does the key/cache bookkeeping behave correctly";
+the actual pixel output still needs a real GPU render, verified by running the EXE, same carve-out
+`texture_baker_test.gd` already had. See `.claude/docs/VERTEX_COLORS.md` (new "Fix (9)" section).
+
 ## 2026-08-19 (8) — Vertex color + linked texture now composites in the editor too, not just export
 
 Reported gap, closed: a face with both a linked hand-painted texture AND painted vertices rendered

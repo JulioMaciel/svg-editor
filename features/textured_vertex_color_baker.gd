@@ -20,76 +20,46 @@ extends RefCounted
 ## either way (`PolygonSdf.bake_color`'s existing composite branch already handles this combination
 ## correctly, per-pixel, with no such approximation -- see .claude/docs/VERTEX_COLORS.md).
 ##
-## Lazily queued + cached, same async polling-cache shape `TextureBaker`/`TexturedGradientBaker`
-## use: `get_texture` returns null the first ask (or while a fresh bake's in flight) and emits
-## `baked` once ready, so `CanvasView` just `queue_redraw()`s on that signal.
-
-signal baked(face_id: int)
+## **2026-08-19 (9) — uses `TextureBaker.get_texture`, not `bake_now`.** v1 (2026-08-19 (8)) called
+## `TextureBaker.bake_now()`, mirroring `TexturedGradientBaker` at the time -- but `bake_now`'s own
+## doc comment scopes it to "a direct one-shot `await`... not the polling-cache shape `get_texture`
+## is built for a redraw loop." Called from an async `_bake()` invoked on every redraw, it bypassed
+## `TextureBaker`'s own queue/`_baking` serialization entirely, racing against whatever else that
+## queue was doing to the one shared `_rect`/`_viewport` -- the composite never reliably appeared at
+## all (reported: still not visible in the editor canvas after v1 shipped). Fixed by calling
+## `TextureBaker.get_texture(recipe, Color.WHITE)` instead -- the real queued/cached/redraw-loop-safe
+## entry point. This makes the whole class synchronous: no more `_pending`/`baked` signal of its
+## own -- CanvasView already redraws on `TextureBaker.baked` (`_on_texture_baked`), so once the
+## underlying pattern lands, the very next redraw naturally re-polls `get_texture` here and
+## composites synchronously, same frame. `TexturedGradientBaker` had the identical defect (its own
+## doc comment even claimed the shared-cache behavior this fix actually delivers) -- fixed alongside
+## this one rather than left as a second, still-broken copy of the same mistake.
 
 const SIZE := 128
 
 var _baker: TextureBaker  # shared with CanvasView's other pattern bakes
 var _cache: Dictionary[int, Dictionary] = {}  # face_id -> {"key": String, "texture": ImageTexture, "local_bbox": Rect2}
-var _pending: Dictionary[int, String] = {}    # face_id -> key currently baking
 
 
 func set_baker(baker: TextureBaker) -> void:
 	_baker = baker
 
 
-## The cached composite for `face_id`, or null if none is ready yet.
+## The cached composite for `face_id`, or null if the underlying pattern hasn't baked yet (or no
+## baker is set, or `f` has no loop) -- `TextureBaker.baked` is already wired to redraw the canvas,
+## so this gets re-polled and resolved on a later frame automatically.
 func get_texture(face_id: int, doc: AssetDocument, f: FaceData, recipe: TextureRecipe) -> ImageTexture:
 	if _baker == null or f.loop.is_empty():
 		return null
+	var pattern_tex := _baker.get_texture(recipe, Color.WHITE)
+	if pattern_tex == null:
+		return null
 	var origin := doc.vertices.get_pos(int(f.loop[0]))
-	var key := _key(doc, f, recipe, origin)
+	var key := _key(doc, f, recipe, pattern_tex, origin)
 	var entry: Dictionary = _cache.get(face_id, {})
 	if entry.get("key", "") == key:
 		return entry.get("texture")
-	if _pending.get(face_id, "") == key:
-		return null
-	_pending[face_id] = key
-	_bake(face_id, doc, f, recipe, origin, key)
-	return null
-
-
-## The CURRENT world-space rect the last-baked composite for `face_id` covers -- cheap every call,
-## same idiom as `VertexColorBaker.get_bbox`.
-func get_bbox(face_id: int, doc: AssetDocument, f: FaceData) -> Rect2:
-	var entry: Dictionary = _cache.get(face_id, {})
-	if not entry.has("local_bbox") or f.loop.is_empty():
-		return Rect2()
-	var origin := doc.vertices.get_pos(int(f.loop[0]))
-	var local_bbox: Rect2 = entry["local_bbox"]
-	return Rect2(local_bbox.position + origin, local_bbox.size)
-
-
-func invalidate(face_id: int) -> void:
-	_cache.erase(face_id)
-	_pending.erase(face_id)
-
-
-static func _key(doc: AssetDocument, f: FaceData, recipe: TextureRecipe, origin: Vector2) -> String:
-	var parts := PackedStringArray()
-	parts.append("%d:%s" % [recipe.id, str(recipe.tiling)])
-	var n := f.loop.size()
-	for i in n:
-		var va := int(f.loop[i])
-		var p := doc.vertices.get_pos(va) - origin
-		var c: Color = doc.vertices.get_color(va) if doc.vertices.has_color(va) else f.fill
-		parts.append("%s:%s" % [p, c.to_html(true)])
-		var vb := int(f.loop[(i + 1) % n])
-		var eid := doc.edges.find_between(va, vb)
-		if eid != -1:
-			parts.append(JSON.stringify(doc.edges.get_edge(eid).to_json()))
-	return "|".join(parts)
-
-
-func _bake(face_id: int, doc: AssetDocument, f: FaceData, recipe: TextureRecipe, origin: Vector2, key: String) -> void:
-	var pattern: Image = await _baker.bake_now(recipe, Color.WHITE)  # neutral -- tint applied per-pixel below
-	if pattern == null:
-		_pending.erase(face_id)
-		return
+	var pattern := pattern_tex.get_image()
 	var bc := VertexColorField.boundary_corners_and_colors(doc, f)
 	var world_corners: PackedVector2Array = bc["corners"]
 	var colors: PackedColorArray = bc["colors"]
@@ -112,6 +82,40 @@ func _bake(face_id: int, doc: AssetDocument, f: FaceData, recipe: TextureRecipe,
 			var pat_c := pattern.get_pixel(px, py)
 			var tint_c: Color = sampler.call(local)
 			img.set_pixel(x, y, Color(pat_c.r * tint_c.r, pat_c.g * tint_c.g, pat_c.b * tint_c.b, pat_c.a * tint_c.a))
-	_cache[face_id] = {"key": key, "texture": ImageTexture.create_from_image(img), "local_bbox": local_bbox}
-	_pending.erase(face_id)
-	baked.emit(face_id)
+	var tex := ImageTexture.create_from_image(img)
+	_cache[face_id] = {"key": key, "texture": tex, "local_bbox": local_bbox}
+	return tex
+
+
+## The CURRENT world-space rect the last-baked composite for `face_id` covers -- cheap every call,
+## same idiom as `VertexColorBaker.get_bbox`.
+func get_bbox(face_id: int, doc: AssetDocument, f: FaceData) -> Rect2:
+	var entry: Dictionary = _cache.get(face_id, {})
+	if not entry.has("local_bbox") or f.loop.is_empty():
+		return Rect2()
+	var origin := doc.vertices.get_pos(int(f.loop[0]))
+	var local_bbox: Rect2 = entry["local_bbox"]
+	return Rect2(local_bbox.position + origin, local_bbox.size)
+
+
+func invalidate(face_id: int) -> void:
+	_cache.erase(face_id)
+
+
+## `pattern_tex`'s own identity stands in for "recipe id + tint + current graph content" (see
+## `TexturedGradientBaker._key`'s own comment for why) -- combined with the translation-invariant
+## vertex/edge data `VertexColorBaker._key` already uses.
+static func _key(doc: AssetDocument, f: FaceData, recipe: TextureRecipe, pattern_tex: ImageTexture, origin: Vector2) -> String:
+	var parts := PackedStringArray()
+	parts.append("%d:%d" % [recipe.id, pattern_tex.get_instance_id()])
+	var n := f.loop.size()
+	for i in n:
+		var va := int(f.loop[i])
+		var p := doc.vertices.get_pos(va) - origin
+		var c: Color = doc.vertices.get_color(va) if doc.vertices.has_color(va) else f.fill
+		parts.append("%s:%s" % [p, c.to_html(true)])
+		var vb := int(f.loop[(i + 1) % n])
+		var eid := doc.edges.find_between(va, vb)
+		if eid != -1:
+			parts.append(JSON.stringify(doc.edges.get_edge(eid).to_json()))
+	return "|".join(parts)

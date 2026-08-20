@@ -155,13 +155,15 @@ var _decimal_modifier_override = null  # test seam, mirrors EditTool's own set_m
 
 func _ready() -> void:
 	texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED  # so a textured face's UVs (which can run past 1.0) tile
-	_textured_gradient_baker.baked.connect(_on_textured_gradient_baked)
-	_textured_vertex_color_baker.baked.connect(_on_textured_vertex_color_baked)
 
 
 ## Wires a TextureLibrary + TextureBaker so a painted face whose fill matches a registered marker
 ## color renders the recipe's baked procedural pattern instead of a flat fill — see CLAUDE.md
-## "Texturized colors". Redraws once a background bake lands (TextureBaker.baked).
+## "Texturized colors". Redraws once a background bake lands (TextureBaker.baked) -- this ALSO
+## covers TexturedGradientBaker/TexturedVertexColorBaker now (2026-08-19 (9)): both compose
+## synchronously off `TextureBaker.get_texture`'s own cache, so once the underlying neutral pattern
+## bake this signal announces lands, the very next redraw naturally re-polls and composites, same
+## frame -- neither needs its own separate `baked` signal/redraw wiring any more.
 func set_texture_resolver(library: TextureLibrary, baker: TextureBaker) -> void:
 	if _texture_baker != null and _texture_baker.baked.is_connected(_on_texture_baked):
 		_texture_baker.baked.disconnect(_on_texture_baked)
@@ -175,14 +177,6 @@ func set_texture_resolver(library: TextureLibrary, baker: TextureBaker) -> void:
 
 
 func _on_texture_baked(_recipe_id: int) -> void:
-	queue_redraw()
-
-
-func _on_textured_gradient_baked(_face_id: int) -> void:
-	queue_redraw()
-
-
-func _on_textured_vertex_color_baked(_face_id: int) -> void:
 	queue_redraw()
 
 
