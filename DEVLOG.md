@@ -5,6 +5,37 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-20 (10) — Fix (9)'s composite appeared but wrong scale: missing `* px_per_cell`
+
+Once (9) made the vertex-color/gradient + linked-texture composite actually render, the next report
+was scale, not visibility: "on the app the texture looks largely expanded and smooth, while on
+Godot, the texture looks hard and compacted." Diagnosed via a temporary `[dbg:vctex]` DebugLog line
+at the `CanvasView._draw_face_fill` decision point (per `.claude/docs/SESSION_LOG.md`'s workflow) —
+confirmed the composite branch WAS executing and returning a real texture every frame
+(`pattern_ready=true composite=true`, steady state), which narrowed the bug from "never composites"
+to "composites wrong," and a fresh screenshot request got the actual visual comparison needed to
+pin it down.
+
+Root cause: `TexturedVertexColorBaker`/`TexturedGradientBaker` both computed `pat_uv := world /
+tiling` with `world` in grid-cell units, but `recipe.tiling` is defined in real pixels
+(`ShaderCodegen`'s `pixel_uv / tiling` convention) — missing the `* px_per_cell` conversion
+`CanvasView._face_uvs` already does for the plain (non-composited) pattern path. Stretched the
+pattern `px_per_cell`x too large. `PolygonSdf.bake_color` (export) never had this bug — its sample
+point is already real pixel coordinates by construction, so no separate conversion was ever needed.
+
+Fixed by threading `px_per_cell` into both classes' UV math (`TexturedVertexColorBaker` reads
+`doc.px_per_cell` directly, already had `doc`; `TexturedGradientBaker.get_texture`/`_key` gained an
+explicit `px_per_cell: float` param). Added a frequency-based regression test to both
+`*_baker_test.gd` files: bake a synthetic checkerboard pattern with every tint pinned flat, assert
+the composite shows far more scanline transitions than the pre-fix math could produce. Also fixed an
+unrelated latent test-hygiene bug found while rerunning the suite:
+`textured_gradient_baker_test.gd`'s pattern-not-yet-baked test used an unmounted `TextureBaker`,
+crashing on `create_from_image(null)` when its queued bake coroutine resumed during teardown — same
+class of bug `textured_vertex_color_baker_test.gd` already had fixed via `_mount(tb)`, applied here
+too. See `.claude/docs/VERTEX_COLORS.md` "Fix (10)" for the full writeup.
+
+---
+
 ## 2026-08-19 (9) — Fix (8)'s real bug: wrong TextureBaker entry point, texture never appeared
 
 Follow-up report: "texture still not visible on app canvas" — (8) shipped a compositor but nothing

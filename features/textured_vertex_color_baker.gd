@@ -34,6 +34,18 @@ extends RefCounted
 ## composites synchronously, same frame. `TexturedGradientBaker` had the identical defect (its own
 ## doc comment even claimed the shared-cache behavior this fix actually delivers) -- fixed alongside
 ## this one rather than left as a second, still-broken copy of the same mistake.
+##
+## **2026-08-20 (10) — pattern UV missing `* px_per_cell`.** (9) fixed the composite never
+## appearing at all; once it did appear, the pattern was still wrong -- visibly stretched/smoothed
+## into big blobs in the editor vs. the correctly-scaled, compact dots the exported game asset
+## shows for the same recipe. `pat_uv` was computed as `world / tiling`, with `world` in GRID-CELL
+## units -- but `tiling` is defined in real PIXELS (`ShaderCodegen`'s `pixel_uv / tiling`
+## convention, same one `CanvasView._face_uvs` already converts for: `(world * px_per_cell) /
+## tiling`). Missing that conversion made the pattern repeat `px_per_cell` times less often than it
+## should, i.e. each tile stretched `px_per_cell`x too large. `PolygonSdf.bake_color`'s own export
+## composite branch never had this bug -- its `p` is already in real pixel coordinates by
+## construction, so no separate conversion was ever needed there. `TexturedGradientBaker` had the
+## identical bug, fixed alongside this one -- see its own doc comment.
 
 const SIZE := 128
 
@@ -70,13 +82,14 @@ func get_texture(face_id: int, doc: AssetDocument, f: FaceData, recipe: TextureR
 	var local_bbox := VertexColorField.bbox_of(local_corners)
 	var sampler := VertexColorField.build_sampler(local_corners, colors)
 	var tiling := maxf(recipe.tiling, 0.0001)
+	var px_per_cell := float(doc.px_per_cell)
 	var img := Image.create(SIZE, SIZE, false, Image.FORMAT_RGBA8)
 	for y in SIZE:
 		for x in SIZE:
 			var uv := Vector2((float(x) + 0.5) / float(SIZE), (float(y) + 0.5) / float(SIZE))
 			var local: Vector2 = local_bbox.position + uv * local_bbox.size
 			var world := local + origin  # pattern tiling is anchored to the world grid, not the shape
-			var pat_uv := world / tiling
+			var pat_uv := (world * px_per_cell) / tiling
 			var px := clampi(int(fposmod(pat_uv.x, 1.0) * pattern.get_width()), 0, pattern.get_width() - 1)
 			var py := clampi(int(fposmod(pat_uv.y, 1.0) * pattern.get_height()), 0, pattern.get_height() - 1)
 			var pat_c := pattern.get_pixel(px, py)
@@ -107,7 +120,7 @@ func invalidate(face_id: int) -> void:
 ## vertex/edge data `VertexColorBaker._key` already uses.
 static func _key(doc: AssetDocument, f: FaceData, recipe: TextureRecipe, pattern_tex: ImageTexture, origin: Vector2) -> String:
 	var parts := PackedStringArray()
-	parts.append("%d:%d" % [recipe.id, pattern_tex.get_instance_id()])
+	parts.append("%d:%d:%d" % [recipe.id, pattern_tex.get_instance_id(), doc.px_per_cell])
 	var n := f.loop.size()
 	for i in n:
 		var va := int(f.loop[i])

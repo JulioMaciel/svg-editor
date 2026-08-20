@@ -28,6 +28,17 @@ extends RefCounted
 ## `_pending`/`baked` signal of its own — CanvasView already redraws on `TextureBaker.baked`
 ## (`_on_texture_baked`), so once the underlying pattern lands, the very next redraw naturally
 ## re-polls `get_texture` here and composites synchronously, same frame.
+##
+## **2026-08-20 (10) — pattern UV missing `* px_per_cell`.** Root-caused while fixing the identical
+## bug in the vertex-color sibling `TexturedVertexColorBaker` (reported: once (9) made the composite
+## actually appear, it was visibly stretched into big smooth blobs in the editor vs. the correctly-
+## scaled compact pattern the exported game asset shows). `pat_uv` was `world / tiling`, with
+## `world` in GRID-CELL units -- but `tiling` is defined in real PIXELS (`ShaderCodegen`'s
+## `pixel_uv / tiling` convention, same one `CanvasView._face_uvs` already converts for:
+## `(world * px_per_cell) / tiling`). `get_texture` gained a `px_per_cell` param as a result (this
+## class has no `AssetDocument` reference of its own, unlike the vertex-color sibling).
+## `PolygonSdf.bake_color`'s own export composite branch never had this bug -- its `p` is already in
+## real pixel coordinates by construction.
 
 const SIZE := 128
 
@@ -41,14 +52,16 @@ func set_baker(baker: TextureBaker) -> void:
 
 ## The cached composite for `face_id`, or null if the underlying pattern hasn't baked yet (or no
 ## baker is set) — `TextureBaker.baked` is already wired to redraw the canvas, so this gets
-## re-polled and resolved on a later frame automatically.
-func get_texture(face_id: int, recipe: TextureRecipe, fg: FaceGradient, world_bbox: Rect2) -> ImageTexture:
+## re-polled and resolved on a later frame automatically. `px_per_cell` converts `world_bbox`'s
+## grid-cell units to the real pixels `recipe.tiling` is defined in (2026-08-20 (10) fix — see this
+## class's own header comment).
+func get_texture(face_id: int, recipe: TextureRecipe, fg: FaceGradient, world_bbox: Rect2, px_per_cell: float) -> ImageTexture:
 	if _baker == null:
 		return null
 	var pattern_tex := _baker.get_texture(recipe, Color.WHITE)
 	if pattern_tex == null:
 		return null
-	var key := _key(recipe, pattern_tex, fg, world_bbox)
+	var key := _key(recipe, pattern_tex, fg, world_bbox, px_per_cell)
 	var entry: Dictionary = _cache.get(face_id, {})
 	if entry.get("key", "") == key:
 		return entry.get("texture")
@@ -60,7 +73,7 @@ func get_texture(face_id: int, recipe: TextureRecipe, fg: FaceGradient, world_bb
 		for x in SIZE:
 			var uv := Vector2((float(x) + 0.5) / float(SIZE), (float(y) + 0.5) / float(SIZE))
 			var world := world_bbox.position + uv * world_bbox.size
-			var pat_uv := world / tiling
+			var pat_uv := (world * px_per_cell) / tiling
 			var px := clampi(int(fposmod(pat_uv.x, 1.0) * pattern.get_width()), 0, pattern.get_width() - 1)
 			var py := clampi(int(fposmod(pat_uv.y, 1.0) * pattern.get_height()), 0, pattern.get_height() - 1)
 			var pat_c := pattern.get_pixel(px, py)
@@ -79,5 +92,5 @@ func invalidate(face_id: int) -> void:
 ## `TextureBaker.get_texture` returns the SAME object while its own cache entry is unchanged, and a
 ## fresh object only once the recipe's graph (or the requested tint) actually changed, so this key
 ## can't go stale even if the recipe's own pattern is edited after this class last composited it.
-static func _key(recipe: TextureRecipe, pattern_tex: ImageTexture, fg: FaceGradient, world_bbox: Rect2) -> String:
-	return "%d:%d:%s:%s" % [recipe.id, pattern_tex.get_instance_id(), JSON.stringify(fg.to_json()), str(world_bbox)]
+static func _key(recipe: TextureRecipe, pattern_tex: ImageTexture, fg: FaceGradient, world_bbox: Rect2, px_per_cell: float) -> String:
+	return "%d:%d:%s:%s:%s" % [recipe.id, pattern_tex.get_instance_id(), JSON.stringify(fg.to_json()), str(world_bbox), px_per_cell]

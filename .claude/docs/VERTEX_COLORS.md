@@ -308,6 +308,41 @@ gradient-wins/flat-tint: `elif not vcolors.is_empty(): ...` calls the new baker,
 `_draw_face_tint_fallback` (vertex-color alone) while a fresh composite bake is still in flight —
 same "not ready yet" convention every other pattern branch already uses.
 
+### Fix (10) — composite appeared (per (9)) but the pattern was wrong scale: missing `* px_per_cell`
+
+Follow-up report, once (9) made the composite actually render: "on the app the texture looks largely
+expanded and smooth, while on Godot, the texture looks hard and compacted" — same recipe, same face,
+visibly different pattern scale between the editor canvas and the exported game asset.
+
+Root cause: both `TexturedVertexColorBaker.get_texture` and `TexturedGradientBaker.get_texture`
+computed `pat_uv := world / tiling`, with `world` in **grid-cell** units. But `recipe.tiling` is
+defined in real **pixels** — `ShaderCodegen.library_shader`'s actual runtime convention is
+`(pixel_uv * pattern_scale) / tiling`, and `CanvasView._face_uvs` (the plain flat-tint pattern path,
+which never showed this bug) already does the grid-cell→pixel conversion: `(_screen_to_world(p) *
+px_per_cell) / tiling`. Both composite bakers were missing that `* px_per_cell` factor entirely,
+making the pattern repeat `px_per_cell` times less often than it should — each tile stretched
+`px_per_cell`x too large, exactly matching the reported "expanded and smooth" look.
+
+`PolygonSdf.bake_color` (the export path) never had this bug: its sample point `p` is constructed
+directly in real pixel coordinates (`Vector2((x + 0.5) * cell_size, ...)`, where the caller's
+`cell_size` already carries the px-per-cell conversion), so `p / tiling` was correct there without
+any extra factor — the divergence was specific to these two editor-only composite classes.
+
+Fixed by threading `px_per_cell` into the pattern UV math in both classes:
+`TexturedVertexColorBaker` already takes `doc`, so it just reads `doc.px_per_cell` directly (no
+signature change) and folds it into `_key` too (a per-doc px-per-cell change now correctly busts the
+cache). `TexturedGradientBaker` has no `AssetDocument` reference of its own, so `get_texture`/`_key`
+both gained an explicit `px_per_cell: float` parameter — `CanvasView`'s one call site passes
+`float(_doc.px_per_cell)`.
+
+Regression coverage (both `*_baker_test.gd` files): a synthetic 2×2 black/white checkerboard pattern
+baked at a known `tiling`/`px_per_cell`, with every vertex/gradient stop pinned to flat white so only
+the pattern's own UV frequency drives variation — asserts the composite shows many more black/white
+transitions along a scanline than the pre-fix math (missing the `px_per_cell` factor) could ever
+produce over the same world-space range. Doesn't exercise the real GPU bake (same headless carve-out
+every `*_baker_test.gd` in this suite already documents) but does exercise the actual UV math that
+was wrong.
+
 ## Paint / clear ops and UI
 
 `features/paint_apply.gd`: `apply_vertex_color(ctx, vertex_ids)` / `clear_vertex_color(ctx,

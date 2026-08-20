@@ -12,6 +12,11 @@ extends "res://tests/framework/node_test_case.gd"
 ## entry point). The class is synchronous now -- no more `_pending`/`baked` signal of its own,
 ## CanvasView already redraws off `TextureBaker.baked` directly. `_key` gained a `pattern_tex` param
 ## (its identity stands in for "recipe + tint + current graph content").
+##
+## 2026-08-20 (10): `get_texture`/`_key` gained a `px_per_cell` param -- `pat_uv` must convert
+## `world_bbox`'s grid-cell units to real pixels before dividing by `recipe.tiling` (which is
+## defined in pixels), same conversion `CanvasView._face_uvs` already does. See this class's own
+## header comment for the full bug.
 
 
 func _recipe(id: int) -> TextureRecipe:
@@ -22,9 +27,59 @@ func _gradient() -> FaceGradient:
 	return FaceGradient.make_default(FaceGradient.Kind.LINEAR, [], Rect2(Vector2.ZERO, Vector2(4, 4)))
 
 
+## A LINEAR gradient whose every stop is the same flat color -- `to_gradient().sample(t)` is
+## constant regardless of `t`, isolating the pattern's own UV frequency from the tint sweep for
+## test_get_texture_scales_pattern_uv_by_px_per_cell below.
+func _flat_white_gradient() -> FaceGradient:
+	var fg := FaceGradient.new()
+	fg.kind = FaceGradient.Kind.LINEAR
+	fg.p0 = Vector2.ZERO
+	fg.p1 = Vector2(1, 0)
+	fg.add_stop(0.0, Color.WHITE)
+	fg.add_stop(1.0, Color.WHITE)
+	return fg
+
+
 func test_get_texture_returns_null_when_no_baker_set() -> void:
 	var b := TexturedGradientBaker.new()
-	assert_null(b.get_texture(1, _recipe(1), _gradient(), Rect2(Vector2.ZERO, Vector2(4, 4))))
+	assert_null(b.get_texture(1, _recipe(1), _gradient(), Rect2(Vector2.ZERO, Vector2(4, 4)), 16.0))
+
+
+## Regression for (10): `pat_uv` must scale by `px_per_cell` before dividing by `tiling`, or the
+## pattern repeats `px_per_cell` times less often than it should (reported: a linked texture showed
+## as one huge smoothed-out blob in the editor instead of the exported game asset's compact, correctly
+## -scaled pattern). A 2x2 black/white checkerboard pattern tiled across a 2-world-cell-wide bbox at
+## tiling=1.0/px_per_cell=4.0 should repeat 8 times across the bbox width -- far more black/white
+## transitions along a scanline than the pre-fix math (missing the px_per_cell factor entirely) could
+## ever produce over the same 2-cell range (at most ~4). Tint is pinned flat white so only the
+## pattern's own frequency drives the transition count.
+func test_get_texture_scales_pattern_uv_by_px_per_cell() -> void:
+	var r := _recipe(20)
+	r.tiling = 1.0
+	var tb := TextureBaker.new()
+	_mount(tb)
+	var pattern_img := Image.create(2, 2, false, Image.FORMAT_RGBA8)
+	pattern_img.set_pixel(0, 0, Color.BLACK)
+	pattern_img.set_pixel(1, 0, Color.WHITE)
+	pattern_img.set_pixel(0, 1, Color.WHITE)
+	pattern_img.set_pixel(1, 1, Color.BLACK)
+	var pattern_tex := ImageTexture.create_from_image(pattern_img)
+	tb._cache[TextureBaker._key(r.id, Color.WHITE)] = {"hash": TextureBaker._graph_hash(r), "texture": pattern_tex}
+	var b := TexturedGradientBaker.new()
+	b.set_baker(tb)
+	var bbox := Rect2(Vector2.ZERO, Vector2(2, 2))
+	var tex := b.get_texture(1, r, _flat_white_gradient(), bbox, 4.0)
+	assert_not_null(tex)
+	var img: Image = tex.get_image()
+	var y := img.get_height() / 2
+	var transitions := 0
+	var prev := img.get_pixel(0, y)
+	for x in range(1, img.get_width()):
+		var c := img.get_pixel(x, y)
+		if (c.r > 0.5) != (prev.r > 0.5):
+			transitions += 1
+		prev = c
+	assert_gt(transitions, 8)
 
 
 ## get_texture always asks TextureBaker.get_texture(recipe, WHITE) for the underlying pattern
@@ -42,9 +97,9 @@ func test_get_texture_returns_null_while_pattern_not_yet_baked_even_with_cache_p
 	var fg := _gradient()
 	var bbox := Rect2(Vector2.ZERO, Vector2(4, 4))
 	var pattern_tex := ImageTexture.new()
-	var key := TexturedGradientBaker._key(r, pattern_tex, fg, bbox)
+	var key := TexturedGradientBaker._key(r, pattern_tex, fg, bbox, 16.0)
 	b._cache[9] = {"key": key, "texture": ImageTexture.new()}
-	assert_null(b.get_texture(9, r, fg, bbox))
+	assert_null(b.get_texture(9, r, fg, bbox, 16.0))
 
 
 func test_invalidate_forgets_cached_entry() -> void:
@@ -53,7 +108,7 @@ func test_invalidate_forgets_cached_entry() -> void:
 	var fg := _gradient()
 	var bbox := Rect2(Vector2.ZERO, Vector2(4, 4))
 	var pattern_tex := ImageTexture.new()
-	b._cache[5] = {"key": TexturedGradientBaker._key(r, pattern_tex, fg, bbox), "texture": ImageTexture.new()}
+	b._cache[5] = {"key": TexturedGradientBaker._key(r, pattern_tex, fg, bbox, 16.0), "texture": ImageTexture.new()}
 	b.invalidate(5)
 	assert_false(b._cache.has(5))
 
@@ -62,7 +117,7 @@ func test_key_differs_by_recipe_id() -> void:
 	var fg := _gradient()
 	var bbox := Rect2(Vector2.ZERO, Vector2(4, 4))
 	var pattern_tex := ImageTexture.new()
-	assert_ne(TexturedGradientBaker._key(_recipe(10), pattern_tex, fg, bbox), TexturedGradientBaker._key(_recipe(11), pattern_tex, fg, bbox))
+	assert_ne(TexturedGradientBaker._key(_recipe(10), pattern_tex, fg, bbox, 16.0), TexturedGradientBaker._key(_recipe(11), pattern_tex, fg, bbox, 16.0))
 
 
 func test_key_differs_by_pattern_identity() -> void:
@@ -71,7 +126,7 @@ func test_key_differs_by_pattern_identity() -> void:
 	var bbox := Rect2(Vector2.ZERO, Vector2(4, 4))
 	var tex1 := ImageTexture.new()
 	var tex2 := ImageTexture.new()
-	assert_ne(TexturedGradientBaker._key(r, tex1, fg, bbox), TexturedGradientBaker._key(r, tex2, fg, bbox))
+	assert_ne(TexturedGradientBaker._key(r, tex1, fg, bbox, 16.0), TexturedGradientBaker._key(r, tex2, fg, bbox, 16.0))
 
 
 func test_key_differs_by_gradient_content() -> void:
@@ -81,7 +136,7 @@ func test_key_differs_by_gradient_content() -> void:
 	var fg1 := _gradient()
 	var fg2 := _gradient()
 	fg2.stops[0].color = Color.RED
-	assert_ne(TexturedGradientBaker._key(r, pattern_tex, fg1, bbox), TexturedGradientBaker._key(r, pattern_tex, fg2, bbox))
+	assert_ne(TexturedGradientBaker._key(r, pattern_tex, fg1, bbox, 16.0), TexturedGradientBaker._key(r, pattern_tex, fg2, bbox, 16.0))
 
 
 func test_key_differs_by_world_bbox() -> void:
@@ -90,4 +145,12 @@ func test_key_differs_by_world_bbox() -> void:
 	var pattern_tex := ImageTexture.new()
 	var bbox1 := Rect2(Vector2.ZERO, Vector2(4, 4))
 	var bbox2 := Rect2(Vector2.ZERO, Vector2(8, 8))
-	assert_ne(TexturedGradientBaker._key(r, pattern_tex, fg, bbox1), TexturedGradientBaker._key(r, pattern_tex, fg, bbox2))
+	assert_ne(TexturedGradientBaker._key(r, pattern_tex, fg, bbox1, 16.0), TexturedGradientBaker._key(r, pattern_tex, fg, bbox2, 16.0))
+
+
+func test_key_differs_by_px_per_cell() -> void:
+	var r := _recipe(15)
+	var fg := _gradient()
+	var pattern_tex := ImageTexture.new()
+	var bbox := Rect2(Vector2.ZERO, Vector2(4, 4))
+	assert_ne(TexturedGradientBaker._key(r, pattern_tex, fg, bbox, 16.0), TexturedGradientBaker._key(r, pattern_tex, fg, bbox, 32.0))

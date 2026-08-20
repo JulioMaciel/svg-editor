@@ -14,6 +14,11 @@ extends "res://tests/framework/node_test_case.gd"
 ## (the real queued/cached entry point). The class is synchronous now -- no more `_pending`/`baked`
 ## signal, `get_texture` gained a `pattern_tex` identity component in its key (see
 ## TexturedGradientBaker._key's own comment for why that's sufficient to also detect a graph edit).
+##
+## 2026-08-20 (10): `pat_uv` was missing a `* doc.px_per_cell` factor before dividing by
+## `recipe.tiling` (which is defined in real pixels, not grid cells) -- see this class's own header
+## comment for the full bug and test_get_texture_scales_pattern_uv_by_px_per_cell below for the
+## regression coverage.
 
 
 func _recipe(id: int) -> TextureRecipe:
@@ -83,6 +88,49 @@ func _doc_with_triangle() -> Dictionary:
 	doc.vertices.set_color(b, Color.GREEN)
 	doc.vertices.set_color(c, Color.BLUE)
 	return {"doc": doc, "fid": fid, "a": a, "b": b, "c": c}
+
+
+## Regression for (10): `pat_uv` must scale by `doc.px_per_cell` before dividing by `tiling`, or the
+## pattern repeats `px_per_cell` times less often than it should (reported: the linked texture showed
+## as one huge smoothed-out blob in the editor instead of the exported game asset's compact, correctly
+## -scaled pattern). Every corner is pinned to the same flat white so only the pattern's own UV
+## frequency drives the transition count, not the vertex-color tint. A 2x2 black/white checkerboard
+## pattern tiled at tiling=1.0/px_per_cell=4.0 across this triangle's 4x4-cell bbox should repeat
+## many times across a scanline -- far more black/white transitions than the pre-fix math (missing
+## the px_per_cell factor entirely) could ever produce over the same range.
+func test_get_texture_scales_pattern_uv_by_px_per_cell() -> void:
+	var s := _doc_with_triangle()
+	var doc: AssetDocument = s["doc"]
+	doc.px_per_cell = 4
+	var f := doc.faces.get_face(s["fid"])
+	doc.vertices.set_color(s["a"], Color.WHITE)
+	doc.vertices.set_color(s["b"], Color.WHITE)
+	doc.vertices.set_color(s["c"], Color.WHITE)
+	var r := _recipe(21)
+	r.tiling = 1.0
+	var tb := TextureBaker.new()
+	_mount(tb)
+	var pattern_img := Image.create(2, 2, false, Image.FORMAT_RGBA8)
+	pattern_img.set_pixel(0, 0, Color.BLACK)
+	pattern_img.set_pixel(1, 0, Color.WHITE)
+	pattern_img.set_pixel(0, 1, Color.WHITE)
+	pattern_img.set_pixel(1, 1, Color.BLACK)
+	var pattern_tex := ImageTexture.create_from_image(pattern_img)
+	tb._cache[TextureBaker._key(r.id, Color.WHITE)] = {"hash": TextureBaker._graph_hash(r), "texture": pattern_tex}
+	var baker := TexturedVertexColorBaker.new()
+	baker.set_baker(tb)
+	var tex := baker.get_texture(s["fid"], doc, f, r)
+	assert_not_null(tex)
+	var img: Image = tex.get_image()
+	var y := img.get_height() / 2
+	var transitions := 0
+	var prev := img.get_pixel(0, y)
+	for x in range(1, img.get_width()):
+		var c := img.get_pixel(x, y)
+		if (c.r > 0.5) != (prev.r > 0.5):
+			transitions += 1
+		prev = c
+	assert_gt(transitions, 16)
 
 
 func test_get_texture_returns_null_when_no_baker_set() -> void:

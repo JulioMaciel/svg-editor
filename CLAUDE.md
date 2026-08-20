@@ -302,7 +302,16 @@ the shared game-facing atlas by Atlas Export (`AtlasExportCoordinator`, the one 
   combo's shape doesn't force a rebake either) — the pattern half stays intentionally
   WORLD-anchored (tiling phase frozen to the shape's position at its last real bake, not a live
   per-frame update), an accepted editor-preview-only cosmetic tradeoff; the exported atlas is
-  unaffected. UI: Paint
+  unaffected. **2026-08-20 (10)** fixed a second bug (9) exposed once the composite actually started
+  appearing: `TexturedVertexColorBaker`/`TexturedGradientBaker` both computed `pat_uv` as
+  `world / tiling`, with `world` in grid-cell units — but `tiling` is defined in real pixels
+  (`ShaderCodegen`'s `pixel_uv / tiling` convention, same one `CanvasView._face_uvs` already converts
+  for). Missing that `* px_per_cell` factor stretched the pattern `px_per_cell`x too large — the
+  editor showed one huge smoothed blob where the exported game asset showed the correctly-scaled,
+  compact pattern. `TexturedGradientBaker.get_texture`/`_key` gained a `px_per_cell: float` param
+  (it has no `AssetDocument` of its own); `TexturedVertexColorBaker` reads `doc.px_per_cell` directly
+  since it already takes `doc`. `PolygonSdf.bake_color`'s own export composite branch never had this
+  bug — its sample point is already in real pixel coordinates by construction. UI: Paint
   column's `PaintApply.apply_vertex_color`/`clear_vertex_color`, one-shot ops over a VERTEX/EDGE
   selection (an edge expands to its 2 endpoints) via new "Paint Selected Vertices"/"Clear Vertex
   Color" buttons — existing "Paint as Flat"/"Paint as Gradient" renamed "Fill Shape (Flat)"/"Fill
