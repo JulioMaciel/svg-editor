@@ -35,7 +35,9 @@ func test_get_texture_returns_null_when_no_baker_set() -> void:
 ## assumptions. See test_invalidate_forgets_cached_entry for this class's own dictionary bookkeeping.
 func test_get_texture_returns_null_while_pattern_not_yet_baked_even_with_cache_populated() -> void:
 	var b := TexturedGradientBaker.new()
-	b.set_baker(TextureBaker.new())
+	var tb := TextureBaker.new()
+	_mount(tb)  # a cache miss here queues a real TextureBaker bake -- needs _ready() to have built _viewport/_rect, or it errors once that queued coroutine resumes
+	b.set_baker(tb)
 	var r := _recipe(2)
 	var fg := _gradient()
 	var bbox := Rect2(Vector2.ZERO, Vector2(4, 4))

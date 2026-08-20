@@ -1370,6 +1370,7 @@ func _draw_face_fill(f: FaceData, pts: PackedVector2Array, fid: int, dim: float 
 					return
 			elif not vcolors.is_empty():
 				var vctex := _textured_vertex_color_baker.get_texture(fid, _doc, f, linked)
+				DebugLog.line("[dbg:vctex] face=%d recipe=%d vcolors=%d pattern_ready=%s composite=%s" % [fid, linked.id, vcolors.size(), str(_texture_baker.get_texture(linked, Color.WHITE) != null), str(vctex != null)])
 				if vctex != null:
 					var vcbbox := _textured_vertex_color_baker.get_bbox(fid, _doc, f)
 					draw_colored_polygon(pts, Color(1.0, 1.0, 1.0, dim), _bbox_uvs(pts, vcbbox), vctex)
@@ -1379,6 +1380,8 @@ func _draw_face_fill(f: FaceData, pts: PackedVector2Array, fid: int, dim: float 
 				if ltex != null:
 					draw_colored_polygon(pts, Color(1.0, 1.0, 1.0, dim), _face_uvs(pts, linked), ltex)
 					return
+		else:
+			DebugLog.line("[dbg:vctex] face=%d pattern_recipe=%d linked=null vcolors=%d" % [fid, f.pattern_recipe, vcolors.size()])
 		_draw_face_tint_fallback(f, pts, fid, dim)
 		return
 	if f.gradient != null and _gradient_baker != null:
