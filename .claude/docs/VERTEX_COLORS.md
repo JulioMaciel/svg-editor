@@ -39,24 +39,42 @@ edge" here is really just its two vertices, same as a face's boundary is really 
 `build_sampler(corners: PackedVector2Array, colors: PackedColorArray) -> Callable(Vector2) ->
 Color`.
 
-Triangulates the face's corner polygon once via `Geometry2D.triangulate_polygon` (the same call
-`ui/canvas_view.gd`'s own linear-gradient rendering already uses for its clipped "band" region),
-then the returned sampler finds which triangle contains a given point and blends that triangle's 3
-corner colors via plain barycentric weights. A point outside every triangle (a curved boundary's
-bow can push a sampled point slightly past the straight corner polygon) falls back to the nearest
-triangle's clamped-barycentric blend.
+**Mean value coordinates** (Hormann & Floater) — for a query point `p`, each corner's weight comes
+from the tangent-half-angles `p` sees it under (`tan(θ/2)` terms from consecutive corner
+directions), normalized to sum to 1. No triangulation of any kind is involved. Two properties hold
+exactly (provable for mean value coordinates on any simple polygon): a query exactly at a corner
+returns that corner's own color, and a query on a straight boundary edge is the exact 2-point
+linear blend of that edge's two endpoint colors — the second one is what gives "auto-gradient
+between connected vertices" along a face's own boundary.
 
-Deliberately **not** full mean-value / generalized-barycentric coordinates (the textbook technique
-for arbitrary n-gon vertex-color interpolation): triangle-barycentric is cheaper (no per-pixel
-`tan`/`atan2`), reuses a technique already proven correct in this codebase, and is automatically
-continuous everywhere two triangles share an edge — barycentric interpolation *along* a triangle
-edge collapses to a plain 2-point linear blend of that edge's own two corner colors. That's exactly
-what gives "auto-gradient between connected vertices" along every boundary edge for free, with no
-special-casing of edges vs. interior. The one place this simpler scheme shows versus mean-value: a
-concave face's fill can show a subtle gradient-direction crease along the triangulation's internal
-diagonal (values still agree exactly at the diagonal, since both triangles share that edge's two
-corner colors — only the *direction* the color ramps can visibly kink there). Accepted tradeoff;
-revisit with mean-value coordinates only if this is reported as visible in practice.
+Accepted limitation: weights can go slightly negative near a reflex (concave) corner — a known,
+harmless property of mean value coordinates (the field stays continuous and well-defined, just not
+a strict 0..1 blend right at a sharp concave point). Also: colors are only ever known at the face's
+straight-line corner positions, never along a bowed boundary edge's own curve — an inherent limit
+of a per-vertex (not per-curve-point) color model, not something any interpolation scheme fixes.
+
+### v1 used triangulation instead — and it was wrong, not just a cheaper approximation
+
+The first implementation (2026-08-19) triangulated the corner polygon once via
+`Geometry2D.triangulate_polygon` (the same call `ui/canvas_view.gd`'s own linear-gradient
+rendering uses for its clipped "band" region), then found which triangle contained a point and
+blended that triangle's 3 corners via plain barycentric weights. The reasoning at the time: cheaper
+(no per-pixel trig), reuses a technique already proven in this codebase, and is continuous across
+any two triangles sharing an edge (so still gives the boundary-edge-exact property above).
+
+That reasoning missed the actual failure mode: **ear-clipping a concave polygon necessarily invents
+internal diagonals that bridge across the shape** (there's no way to triangulate a non-convex
+polygon using only edges between geometrically-adjacent points — some diagonal has to cut across).
+Linearly blending two very different corner colors along one of those diagonals is mathematically
+"continuous" (both triangles sharing it agree exactly at the diagonal) but reads as a hard, visible
+color *seam*, because the interpolation's gradient *direction* kinks there. Reported on a
+crescent-moon test shape (`human_s/test/Shape 2`, painted red on its inner curve fading to pink
+outward) as triangular wedge artifacts fanning across the fill — not subtle, and it affected BOTH
+the editor preview and the exported atlas equally, since both call the exact same sampler (see
+"Bake path" below). The "cheaper, no per-pixel trig" tradeoff wasn't worth it: every consumer only
+ever evaluates this sampler while baking a small offline `Image` (never per live frame — see
+"Editor canvas preview" below), so the per-pixel cost of mean value coordinates is irrelevant.
+Switched outright 2026-08-19 (3), no partial/hybrid kept.
 
 ## Bake path (atlas export)
 
@@ -99,26 +117,31 @@ bake-side "any painted corner, `f.fill` fallback for the rest" logic. `_draw_ver
 draws the face's bbox-rasterized `VertexColorBaker` output via `draw_colored_polygon` +
 `_bbox_uvs`, same call shape RADIAL gradient and the linked-texture-composite branch already use.
 
-**This wasn't the first implementation.** v1 triangulated the already-boundary-sampled `pts`
-(screen space — same points a curved face's bowed boundary already produced) directly and
-submitted one `canvas_item_add_triangle_array` call, each point's color evaluated from the shared
-`VertexColorField` sampler — the same GPU-per-vertex-color technique
-`_append_gradient_triangles` uses for LINEAR gradient. That technique only produces correct
-results when the color function is affine/linear across the whole fill region, so *any*
-triangulation of it samples correctly regardless of which diagonals get picked. `VertexColorField`'s
-field is **not** globally linear — it's piecewise, one affine ramp per corner-triangle, with real
-slope discontinuities at the seams. On a concave/curved shape (many near-collinear boundary sample
-points, few real corners — reported on a crescent-moon test shape, `human_s/test/Shape 2`),
-`Geometry2D.triangulate_polygon(pts)` picked long, unstable diagonals, and interpolating a
-non-linear field across one of those diagonals produced visible streaking that changed with camera
-zoom (boundary sampling density — and hence the triangulation — isn't stable across zoom levels).
-Fixed by switching to `features/vertex_color_baker.gd` (`VertexColorBaker`), a small offline
-raster bake cached by content hash (mirrors `GradientBaker`/`TexturedGradientBaker`'s own
-cache-by-hash idiom) — same fix RADIAL gradient and `TexturedGradientBaker` already needed for the
-identical reason (their own color functions aren't linear either). **The exported atlas never had
-this bug**: `PolygonSdf.bake_color` already evaluates `VertexColorField`'s sampler once per output
-pixel directly (see above) — no triangulation of any kind is involved on that path, so only the
-live editor preview needed fixing.
+**This wasn't the first implementation, and it took two fixes to get right.** v1 (2026-08-19)
+triangulated the already-boundary-sampled `pts` (screen space — same points a curved face's bowed
+boundary already produced) directly and submitted one `canvas_item_add_triangle_array` call, each
+point's color evaluated from the shared `VertexColorField` sampler — the same GPU-per-vertex-color
+technique `_append_gradient_triangles` uses for LINEAR gradient. That technique only produces
+correct results when the color function is affine/linear across the whole fill region, so *any*
+triangulation of it samples correctly regardless of which diagonals get picked.
+
+Fix (2), same day: switched to `features/vertex_color_baker.gd` (`VertexColorBaker`), a small
+offline raster bake cached by content hash (mirrors `GradientBaker`/`TexturedGradientBaker`'s own
+cache-by-hash idiom) — same fix RADIAL gradient and `TexturedGradientBaker` already needed, since
+their own color functions aren't affine/linear either. This removed the *zoom-dependent*
+instability (boundary sampling density, and hence which triangulation diagonals got picked, isn't
+stable across zoom levels) — but the underlying `VertexColorField` sampler being evaluated was
+`Geometry2D.triangulate_polygon(corners)` + barycentric internally, which is *itself* wrong on a
+concave polygon (see "v1 used triangulation instead" above) — so the bake was now stable/
+zoom-independent, but still baked a genuinely wrong, seamed field. **This part of the bug affected
+the exported atlas too**, not just the editor — `PolygonSdf.bake_color` evaluates that exact same
+sampler once per output pixel (see "Bake path" above), so the seams were baked into shipped assets
+as well, not just the live canvas.
+
+Fix (3): switched `VertexColorField`'s own algorithm to mean value coordinates (see "Interpolation
+algorithm" above) — no triangulation, no diagonals, so nothing left to be wrong on a concave shape.
+Both `VertexColorBaker`'s editor-preview raster and `PolygonSdf.bake_color`'s per-pixel export bake
+call the exact same corrected sampler, so this one fix covers both consumers.
 
 Wired as a third branch parallel to the existing `f.gradient != null` checks at 3 touch points:
 `_draw_face_fill`'s pattern branch, its non-pattern tail, and `_draw_face_tint_fallback`.

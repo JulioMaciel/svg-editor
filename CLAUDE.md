@@ -252,15 +252,26 @@ the shared game-facing atlas by Atlas Export (`AtlasExportCoordinator`, the one 
   flat/gradient/pattern fill.** `VertexStore` carries a sparse, empty-by-default color override map;
   a face renders/bakes exactly as before unless ≥1 of its own loop vertices is painted — no new
   `FaceData.PaintKind`, no per-face mode toggle. `features/vertex_color_field.gd`
-  (`VertexColorField.build_sampler`) triangulates the face's corners once and blends via plain
-  triangle-barycentric weights (not full mean-value coordinates — cheaper, and already exactly
-  continuous along every shared triangle edge, which is what gives the "auto-gradient between
-  connected vertices" behavior along a boundary edge for free). Rides `StrokeBoundarySampler`'s
-  existing `paint: Array[Callable]` extension point for the atlas bake, so `PolygonSdf.bake_color`,
-  `AtlasExportCoordinator`'s texture-composite/hi-res-bake detection, and the runtime shader all
-  needed **zero changes** — see `.claude/docs/VERTEX_COLORS.md` for the full design, including the
-  one accepted editor-preview-only gap (vertex-color + linked-texture on the same face shows
-  vertex-color alone live, though the exported atlas still composites both correctly). UI: Paint
+  (`VertexColorField.build_sampler`) blends a face's own corner colors via **mean value
+  coordinates** (Hormann & Floater — every corner weighted by geometry alone, no triangulation of
+  any kind), which is exactly continuous everywhere inside the face, convex or concave, and gives
+  an exact 2-point linear blend on any straight boundary edge — that's what gives "auto-gradient
+  between connected vertices." A first version (2026-08-19) triangulated the corner polygon once
+  and did plain per-triangle barycentric blending instead — cheaper, but wrong on a concave shape:
+  ear-clipping invents internal diagonals, and blending two very different corner colors along one
+  reads as a hard visible seam (reported on a crescent-moon test shape; fixed 2026-08-19 (3), see
+  `.claude/docs/VERTEX_COLORS.md`). Editor preview draws a `VertexColorBaker`-baked raster (small
+  offline `Image` bake, cached by content hash, mirroring `GradientBaker`) rather than a GPU
+  per-vertex-color triangle draw — the same "non-linear color field breaks GPU triangle
+  interpolation" fix RADIAL gradient and `TexturedGradientBaker` already needed; a first version of
+  the editor path used the GPU-triangle technique too and it separately streaked in a
+  zoom-dependent way, fixed 2026-08-19 (2), before the field-math bug above was found and fixed.
+  Rides `StrokeBoundarySampler`'s existing `paint: Array[Callable]` extension point for the atlas
+  bake, so `PolygonSdf.bake_color`, `AtlasExportCoordinator`'s texture-composite/hi-res-bake
+  detection, and the runtime shader all needed **zero changes** — see `.claude/docs/VERTEX_COLORS.md`
+  for the full design, including the one accepted editor-preview-only gap (vertex-color + linked-
+  texture on the same face shows vertex-color alone live, though the exported atlas still
+  composites both correctly). UI: Paint
   column's `PaintApply.apply_vertex_color`/`clear_vertex_color`, one-shot ops over a VERTEX/EDGE
   selection (an edge expands to its 2 endpoints) via new "Paint Selected Vertices"/"Clear Vertex
   Color" buttons — existing "Paint as Flat"/"Paint as Gradient" renamed "Fill Shape (Flat)"/"Fill

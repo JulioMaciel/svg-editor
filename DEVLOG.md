@@ -5,6 +5,34 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-19 (3) — Vertex color fill: switched to mean value coordinates, fixing seams (2) missed
+
+Follow-up bug report on (2) below, with a clearer repro: painting a crescent-moon shape's inner
+curve red, fading to pink outward, still showed hard triangular wedge seams even after (2)'s fix
+(baking to a stable `Image` instead of a zoom-unstable GPU triangle draw). The seams were stable
+now, but still there — because (2) only fixed the DRAW method; `VertexColorField`'s own field math
+was still `Geometry2D.triangulate_polygon(corners)` + per-triangle barycentric blending, and that's
+wrong on a concave polygon regardless of how it's drawn: ear-clipping a concave shape necessarily
+invents internal diagonals bridging across it (a crescent's inner-arm corners get bridged straight
+to its outer-arm corners), and linearly blending very different colors along one of those arbitrary
+diagonals is a hard, visible seam — not a rendering-technique problem, a genuine defect in the color
+FIELD itself. This affected the exported atlas too, not just the editor preview, since
+`PolygonSdf.bake_color` evaluates that exact same sampler per pixel.
+
+Fixed by rewriting `features/vertex_color_field.gd`'s `_sample` to use mean value coordinates
+(Hormann & Floater) instead of triangulate+barycentric — no triangulation, no diagonals, so nothing
+left to seam on a concave shape. Exact-corner and exact-boundary-edge-linear-blend properties are
+both preserved (both are provable properties of mean value coordinates, not special-cased). The
+"cheaper, no per-pixel trig" reasoning that picked triangulation originally was a bad tradeoff: the
+sampler is only ever evaluated while baking a small offline `Image` (`VertexColorBaker`,
+`PolygonSdf.bake_color`), never per live frame, so the extra trig cost is irrelevant. Both
+consumers needed zero changes beyond this one file, since both already called
+`VertexColorField.build_sampler` as their sole entry point. `tests/unit/vertex_color_field_test.gd`
+gained a concave-polygon regression test (two adjacent points straddling where a triangulation
+diagonal used to fall must get near-identical colors) and its centroid test switched to an
+equilateral triangle ("centroid = equal thirds" is a barycentric-coordinate property, not a general
+mean-value-coordinate one). See `.claude/docs/VERTEX_COLORS.md` (updated) for the full writeup.
+
 ## 2026-08-19 (2) — Vertex color fill: fixed streaking on curved/concave shapes, editor-preview only
 
 Bug report: painting vertex colors on a concave, curved-boundary face (`human_s/test/Shape 2`, a
