@@ -5,6 +5,29 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-19 (6) — Vertex color fill: fixed continuous rebake while zooming, (5) missed this half
+
+Follow-up report on (5): "still quite broken on zooming." (5) fixed redraw-frequency (idle
+hover/pan/unrelated edits no longer forced a rebake), but its cheap cache key still had one
+view-dependent ingredient — `world_bbox`, computed by `CanvasView._draw_vertex_color_fill` via
+`_world_bbox(pts)` from the currently on-screen `pts`. A curved face's screen-space boundary
+(`_curve_screen_points`) is sampled at a density that adapts to the current zoom ("finely enough…
+to look smooth at any zoom without over-sampling tiny edges," per its own doc comment) — so
+`world_bbox`'s exact floating-point extent shifted slightly on every zoom tick, `str(world_bbox)`
+being part of the key meant that alone forced a full expensive rebake, and it happened on every
+single frame of a smooth scroll-wheel zoom gesture, not once per discrete zoom level.
+
+Fixed by removing `world_bbox` as a `VertexColorBaker.get_texture` parameter entirely — it now
+computes its own bbox internally, from the same dense world-space boundary corners
+(`VertexColorField.boundary_corners_and_colors`) the bake already needs to build on a cache miss,
+via a new `_bbox_of(corners)` helper. Cached alongside the texture; a new `get_bbox(face_id)`
+reads it back for the caller's UV-mapping math. Since the signature no longer accepts an external
+bbox at all, this class of bug is now structurally impossible rather than merely fixed by
+convention — nothing about the current camera pan/zoom can reach into the cache key anymore.
+`tests/unit/vertex_color_baker_test.gd` updated for the new signature, with 2 new tests:
+`test_repeated_calls_report_the_same_bbox` and `test_bbox_contains_the_faces_own_corners`. See
+`.claude/docs/VERTEX_COLORS.md` (updated) for the full writeup.
+
 ## 2026-08-19 (5) — Vertex color fill: fixed the perf regression (4) introduced
 
 Follow-up bug report: "worked, but also made the app absurdly heavy and slow." Root cause was in

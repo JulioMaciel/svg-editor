@@ -1434,20 +1434,23 @@ func _face_vertex_colors(f: FaceData) -> PackedColorArray:
 
 
 ## Mesh-vertex-color style fill: draws the baked `VertexColorBaker` raster for this face over its
-## world-space bbox (see that class's own doc comment for why this is a raster bake, not a GPU
+## own world-space bbox (see that class's own doc comment for why this is a raster bake, not a GPU
 ## per-vertex-color triangle-array draw -- the naive triangulate-and-interpolate approach streaked
 ## visibly on concave/curved shapes, since VertexColorField's field isn't globally linear the way a
 ## LINEAR gradient's is). `VertexColorBaker` itself decides -- via a cheap key -- whether it needs
 ## to redo `VertexColorField.boundary_corners_and_colors`' dense, curve-sampled boundary walk (so a
 ## whole painted edge reads as a colored rim, not just its 2 endpoints) or can just return its
 ## cached texture; this call site must NOT do that dense walk itself on every redraw (regression
-## fixed 2026-08-19 (5) -- see VertexColorBaker's own header comment).
+## fixed 2026-08-19 (5)). The bbox itself now comes from the baker too, NOT from `_world_bbox(pts)`
+## -- that one is derived from the current on-screen `pts`, whose curve-sampling density is
+## zoom-dependent, which used to shift the cache key on every zoom tick and force a continuous
+## rebake while zooming (fixed 2026-08-19 (6), see VertexColorBaker's own header comment).
 func _draw_vertex_color_fill(pts: PackedVector2Array, f: FaceData, fid: int, dim: float) -> void:
-	var bbox := _world_bbox(pts)
-	var tex := _vertex_color_baker.get_texture(fid, _doc, f, bbox)
+	var tex := _vertex_color_baker.get_texture(fid, _doc, f)
 	if tex == null:
 		draw_colored_polygon(pts, Color(f.fill.r, f.fill.g, f.fill.b, f.fill.a * dim))
 		return
+	var bbox := _vertex_color_baker.get_bbox(fid)
 	draw_colored_polygon(pts, Color(1.0, 1.0, 1.0, dim), _bbox_uvs(pts, bbox), tex)
 
 

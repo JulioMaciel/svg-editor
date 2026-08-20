@@ -185,14 +185,29 @@ had actually changed — not a bake-frequency problem, a "doing the expensive pr
 checking the cache" problem.
 
 Fixed by moving that decision inside `VertexColorBaker` itself and keying it on something CHEAP to
-compute: `_key(doc, f, world_bbox)` reads only `f.loop`'s own vertex positions/colors (a handful)
-plus each boundary edge's raw curve fields via `EdgeData.to_json()` (same idiom `GradientBaker`
-already hashes a `FaceGradient` by) — no bezier sampling, no dense array, no large string. Only on
-an actual cache MISS does `get_texture` call `boundary_corners_and_colors` and re-bake.
+compute: `_key(doc, f)` reads only `f.loop`'s own vertex positions/colors (a handful) plus each
+boundary edge's raw curve fields via `EdgeData.to_json()` (same idiom `GradientBaker` already
+hashes a `FaceGradient` by) — no bezier sampling, no dense array, no large string. Only on an
+actual cache MISS does `get_texture` call `boundary_corners_and_colors` and re-bake.
 `CanvasView._draw_vertex_color_fill` now just passes `doc`/`f` straight through and never touches
 the dense boundary itself. The atlas-export path (`StrokeBoundarySampler`) is unaffected and
 unchanged — it only ever runs once per manual export, so its own unconditional
 `boundary_corners_and_colors` call was never the problem.
+
+Fix (6), follow-up: (5) fixed the redraw-frequency half of the perf problem but not zooming
+specifically — reported as "still quite broken on zooming." Root cause: (5)'s cheap key still had
+one view-dependent ingredient, `world_bbox`, computed by the CALLER via `CanvasView._world_bbox(pts)`
+from the currently on-screen `pts`. A curved face's screen-space boundary is sampled at a
+ZOOM-DEPENDENT density (`_curve_screen_points`'s own doc comment: "finely enough… to look smooth at
+any zoom without over-sampling tiny edges"), so `world_bbox`'s exact floating-point extent shifted
+slightly on every zoom tick, which changed `str(world_bbox)` in the key, which forced a full
+expensive rebake continuously while zooming — not just once per zoom level, every single frame of a
+smooth scroll-wheel zoom gesture. Fixed by making `VertexColorBaker` compute its OWN bbox
+internally, from the same dense world-space boundary corners the bake already needs on a cache
+miss (`_bbox_of(corners)`) — `get_texture` no longer takes a `world_bbox` param at all, so this
+whole class of bug is now structurally impossible rather than merely avoided by convention. A new
+`get_bbox(face_id)` reads back the cached bbox right after a `get_texture` call, for the caller's
+own UV-mapping math (`_bbox_uvs`, unchanged).
 
 Wired as a third branch parallel to the existing `f.gradient != null` checks at 3 touch points:
 `_draw_face_fill`'s pattern branch, its non-pattern tail, and `_draw_face_tint_fallback`.

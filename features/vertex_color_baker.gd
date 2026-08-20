@@ -14,36 +14,53 @@ extends RefCounted
 ## interpolation. The atlas EXPORT path never had this bug -- `PolygonSdf.bake_color` already
 ## evaluates `VertexColorField`'s sampler once per output pixel directly, no triangulation involved.
 ##
-## Cache key is deliberately CHEAP (2026-08-19 (5) perf fix): it reads only `f.loop`'s own vertex
+## Cache key is deliberately CHEAP (2026-08-19 (5)): it reads only `f.loop`'s own vertex
 ## positions/colors + each boundary edge's raw curve fields (`to_json()`, same idiom `GradientBaker`
 ## already hashes a `FaceGradient` by) -- no bezier sampling, no dense point array, no stringifying
 ## hundreds of floats. `get_texture` is called on every single canvas redraw for every vertex-color
 ## face in the document (any hover, pan, or unrelated edit triggers a full-canvas repaint), so the
 ## MISS path (rebuild via `VertexColorField.boundary_corners_and_colors`, which DOES densely sample
 ## every curved edge, then bakes `SIZE`x`SIZE` pixels through mean value coordinates) must never run
-## on a cache HIT. An earlier version keyed off the dense (corners, colors) arrays themselves --
-## correct, but building AND stringifying that dense array happened unconditionally on every redraw
-## regardless of whether anything changed, which is what made the whole app feel heavy once vertex-
-## color faces existed in a document (every idle redraw was paying full boundary-resampling cost for
-## every such face, not just the one actually being edited).
+## on a cache HIT.
+##
+## The bbox this bakes over is computed INTERNALLY, from the same dense world-space boundary corners
+## the bake already needs -- never passed in from the caller (2026-08-19 (6)). A first version took
+## `world_bbox` as a param, computed by the caller (`CanvasView._world_bbox(pts)`) from the currently
+## on-screen `pts` -- but a curved face's screen-space boundary is sampled at a ZOOM-DEPENDENT
+## density (`_curve_screen_points`'s own doc comment: "finely enough... to look smooth at any zoom"),
+## so that bbox's exact floating-point extent shifted slightly on every zoom tick, changing the cache
+## key (`str(world_bbox)` was part of it) and forcing a full expensive rebake continuously while
+## zooming -- reported as "still quite broken on zooming" after the (5) perf fix. Bboxing off this
+## class's own fixed-density world-space sample instead makes it depend only on actual face geometry
+## (positions/colors/curve fields), never on the current camera pan/zoom.
 
 const SIZE := 128
 
-var _cache: Dictionary[int, Dictionary] = {}  # face_id -> {"key": String, "texture": ImageTexture}
+var _cache: Dictionary[int, Dictionary] = {}  # face_id -> {"key": String, "texture": ImageTexture, "bbox": Rect2}
 
 
-## The cached bake for `face_id`, rebuilding only if its cheap content key changed.
-func get_texture(face_id: int, doc: AssetDocument, f: FaceData, world_bbox: Rect2) -> ImageTexture:
-	var key := _key(doc, f, world_bbox)
+## The cached bake for `face_id`, rebuilding only if its cheap content key changed. Call `get_bbox`
+## right after to read back the world-space rect this texture covers (needed for UV-mapping the
+## draw call) -- it reads the same cache entry this just wrote/confirmed, no recomputation.
+func get_texture(face_id: int, doc: AssetDocument, f: FaceData) -> ImageTexture:
+	var key := _key(doc, f)
 	var entry: Dictionary = _cache.get(face_id, {})
 	if entry.get("key", "") == key:
 		return entry.get("texture")
 	var bc := VertexColorField.boundary_corners_and_colors(doc, f)
 	var corners: PackedVector2Array = bc["corners"]
 	var colors: PackedColorArray = bc["colors"]
-	var tex := _bake(corners, colors, world_bbox)
-	_cache[face_id] = {"key": key, "texture": tex}
+	var bbox := _bbox_of(corners)
+	var tex := _bake(corners, colors, bbox)
+	_cache[face_id] = {"key": key, "texture": tex, "bbox": bbox}
 	return tex
+
+
+## The world-space rect the last-baked texture for `face_id` covers. Only meaningful right after a
+## `get_texture` call for the same `face_id` in the same draw pass.
+func get_bbox(face_id: int) -> Rect2:
+	var entry: Dictionary = _cache.get(face_id, {})
+	return entry.get("bbox", Rect2())
 
 
 func invalidate(face_id: int) -> void:
@@ -53,9 +70,9 @@ func invalidate(face_id: int) -> void:
 ## O(loop size) -- every loop vertex's own position + resolved color, plus each boundary edge's raw
 ## curve fields (covers curve kind, cp1/cp2, and any multi-handle extra_cp1/extra_cp2 -- to_json()
 ## already serializes all of them, so nothing curve-shape-relevant can be missed). Deliberately never
-## walks a curve's own sampled points -- that's exactly the expensive work this key exists to avoid
-## paying for on a cache hit.
-static func _key(doc: AssetDocument, f: FaceData, world_bbox: Rect2) -> String:
+## walks a curve's own sampled points, and deliberately excludes anything view-dependent (camera
+## pan/zoom) -- both are exactly the expensive/unstable inputs this key exists to avoid.
+static func _key(doc: AssetDocument, f: FaceData) -> String:
 	var parts := PackedStringArray()
 	var n := f.loop.size()
 	for i in n:
@@ -67,8 +84,16 @@ static func _key(doc: AssetDocument, f: FaceData, world_bbox: Rect2) -> String:
 		var eid := doc.edges.find_between(va, vb)
 		if eid != -1:
 			parts.append(JSON.stringify(doc.edges.get_edge(eid).to_json()))
-	parts.append(str(world_bbox))
 	return "|".join(parts)
+
+
+static func _bbox_of(pts: PackedVector2Array) -> Rect2:
+	if pts.is_empty():
+		return Rect2()
+	var r := Rect2(pts[0], Vector2.ZERO)
+	for p in pts:
+		r = r.expand(p)
+	return r
 
 
 func _bake(corners: PackedVector2Array, colors: PackedColorArray, world_bbox: Rect2) -> ImageTexture:
