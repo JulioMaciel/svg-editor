@@ -5,6 +5,38 @@ durable rules/architecture and `TODO.md` for forward-looking candidates.
 
 ---
 
+## 2026-08-19 (8) — Vertex color + linked texture now composites in the editor too, not just export
+
+Reported gap, closed: a face with both a linked hand-painted texture AND painted vertices rendered
+correctly in the Godot game runtime (texture visible under the vertex-color blend) but showed the
+vertex-color fill alone in the editor canvas — a real, visible discrepancy between the shipped
+asset and its own editor preview. Original shipping note called this an accepted gap ("no
+pixel-space compositor exists for this combination... revisit only if this turns out to be a real,
+common use case") — it did, so it's fixed now.
+
+New `features/textured_vertex_color_baker.gd` (`TexturedVertexColorBaker`) mirrors
+`TexturedGradientBaker` exactly: bakes the recipe's pattern NEUTRAL/white once via the shared
+`TextureBaker`, multiplies it component-wise by `VertexColorField`'s own per-pixel tint, same
+async/lazy-queued shape (`baked(face_id)` signal, `_pending` dict, null while a fresh bake's in
+flight — unavoidable since the underlying pattern bake awaits a SubViewport render). Learned from
+the (7) fix immediately above: the tint half is baked/keyed in the same translation-invariant LOCAL
+frame `VertexColorBaker` now uses, so moving this combo's shape doesn't force a rebake either. The
+pattern half deliberately keeps its WORLD-anchored tiling phase (linked-texture tiling is meant to
+stay fixed to the world grid, same convention the plain flat-tint case already uses) — accepted
+tradeoff: this composite's pattern phase is frozen to wherever the shape was at its last actual
+bake (a real reshape/recolor, not a plain move), a minor editor-preview-only cosmetic gap. The
+exported atlas is unaffected either way — its own composite path was never broken.
+
+`VertexColorField` gained a small shared `bbox_of(pts)` utility (moved out of `VertexColorBaker`'s
+own private copy) so both bakers use the one implementation. `ui/canvas_view.gd` wired the new
+baker identically to `_textured_gradient_baker` (same `set_texture_resolver`/`_ready`/`baked`→
+`queue_redraw()` shape) and added a third case to `_draw_face_fill`'s pattern branch. New
+`tests/unit/textured_vertex_color_baker_test.gd`, same "pure parts only" scoping as
+`textured_gradient_baker_test.gd` (the actual `bake_now` SubViewport render isn't exercised
+headless) — its `test_key_is_unchanged_by_translating_the_whole_face` is the direct regression
+test for the translation-invariance property. See `.claude/docs/VERTEX_COLORS.md` (updated, new
+"Fix (8)" section) for the full writeup.
+
 ## 2026-08-19 (7) — Vertex color fill: baked in a translation-invariant frame, fixing move (and the pattern behind 5/6)
 
 Follow-up report: "still quite broken" on moving a shape, plus a fair challenge — why does every

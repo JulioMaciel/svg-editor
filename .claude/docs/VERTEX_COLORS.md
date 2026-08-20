@@ -240,13 +240,43 @@ absolute positions, per the domain model, so they were translation-invariant fro
 Wired as a third branch parallel to the existing `f.gradient != null` checks at 3 touch points:
 `_draw_face_fill`'s pattern branch, its non-pattern tail, and `_draw_face_tint_fallback`.
 
-**Known, accepted gap**: a face with both a linked hand-painted texture AND painted vertices shows
-the vertex-color fill *alone* in the live editor canvas — there's no pixel-space compositor
-equivalent to `TexturedGradientBaker` for this specific combination, so it falls through to
-`_draw_face_tint_fallback` (texture skipped) rather than attempting a live composite. The
-*exported* atlas still composites both correctly, since export rides the already-generic
-`paint`-Callable path above, unaffected by this editor-only simplification. Revisit only if this
-combination turns out to be a real, common use case.
+### Fix (8) — vertex-color + linked texture now composites in the editor too, not just export
+
+Originally shipped with a known gap: a face with both a linked hand-painted texture AND painted
+vertices showed the vertex-color fill *alone* in the live editor canvas (no pixel-space compositor
+existed for this specific combination, so it fell through to `_draw_face_tint_fallback`, texture
+skipped) even though the *exported* atlas already composited both correctly (export rides the
+generic `paint`-Callable path above, which never had this gap). Reported as a real discrepancy
+between the game runtime (textured correctly) and the editor canvas (flat, no texture) on the same
+asset, so it moved from "revisit if this ever matters" to "fix now."
+
+`features/textured_vertex_color_baker.gd` (`TexturedVertexColorBaker`) closes it — mirrors
+`TexturedGradientBaker` exactly (bake the recipe's pattern NEUTRAL/white once via the shared
+`TextureBaker`, multiply it component-wise by the tint's own per-pixel color), just with
+`VertexColorField`'s sampler as the tint instead of a `FaceGradient`'s `axis_t`/`sample`. Same
+async/lazy-queued shape too (`baked(face_id)` signal, `_pending` dict, `get_texture` returns null
+while a fresh bake's in flight) since the underlying pattern bake is itself async
+(`TextureBaker.bake_now` awaits a SubViewport render).
+
+The TINT half is baked/keyed in the same translation-invariant LOCAL frame `VertexColorBaker`'s own
+(7) fix uses (moving this combo's shape must not force a rebake either — `tests/unit/textured_
+vertex_color_baker_test.gd`'s `test_key_is_unchanged_by_translating_the_whole_face` is the direct
+regression test). The PATTERN half deliberately does NOT get that same treatment: a linked
+texture's tiling is anchored to the world grid (`ShaderCodegen`'s `pixel_uv / tiling` convention,
+same as the plain flat-tint case's `CanvasView._face_uvs`), so its correct phase genuinely depends
+on the shape's absolute position. **Accepted tradeoff**: this composite's pattern phase is
+effectively frozen to wherever the shape was at its last actual bake (a genuine reshape/recolor/
+re-link, not a plain move) rather than staying perfectly world-anchored during a drag — a minor,
+editor-preview-only cosmetic approximation. The exported atlas is unaffected either way
+(`PolygonSdf.bake_color`'s existing composite branch already handles this per-pixel, exactly,
+with no such approximation).
+
+`ui/canvas_view.gd`: new `_textured_vertex_color_baker` field, wired identically to
+`_textured_gradient_baker` (`set_texture_resolver` calls `set_baker`, `_ready` connects `baked` to
+a `queue_redraw()` handler). `_draw_face_fill`'s pattern branch gained a third case alongside
+gradient-wins/flat-tint: `elif not vcolors.is_empty(): ...` calls the new baker, falling through to
+`_draw_face_tint_fallback` (vertex-color alone) while a fresh composite bake is still in flight —
+same "not ready yet" convention every other pattern branch already uses.
 
 ## Paint / clear ops and UI
 

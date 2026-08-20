@@ -119,6 +119,18 @@ static func _edge_points(doc: AssetDocument, va: int, vb: int) -> PackedVector2A
 	return seg
 
 
+## Bounding box of a point array -- shared by `VertexColorBaker`/`TexturedVertexColorBaker` (both
+## bake against this to size their offline Image), kept here as the one place that knows the shape
+## of "corners" this feature passes around.
+static func bbox_of(pts: PackedVector2Array) -> Rect2:
+	if pts.is_empty():
+		return Rect2()
+	var r := Rect2(pts[0], Vector2.ZERO)
+	for p in pts:
+		r = r.expand(p)
+	return r
+
+
 static func _sample(p: Vector2, corners: PackedVector2Array, colors: PackedColorArray) -> Color:
 	var n := corners.size()
 	if n == 0:

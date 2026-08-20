@@ -40,6 +40,7 @@ var _texture_baker: TextureBaker
 var _gradient_baker: GradientBaker
 var _textured_gradient_baker := TexturedGradientBaker.new()  # gradient-tint-over-texture composite, see features/textured_gradient_baker.gd
 var _vertex_color_baker := VertexColorBaker.new()  # mesh-vertex-color fill raster bake, see features/vertex_color_baker.gd
+var _textured_vertex_color_baker := TexturedVertexColorBaker.new()  # vertex-color-tint-over-texture composite, see features/textured_vertex_color_baker.gd
 var _base_cell_px := BASE_CELL_PX
 var _pan := Vector2(60, 60)
 var _zoom := 1.0
@@ -155,6 +156,7 @@ var _decimal_modifier_override = null  # test seam, mirrors EditTool's own set_m
 func _ready() -> void:
 	texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED  # so a textured face's UVs (which can run past 1.0) tile
 	_textured_gradient_baker.baked.connect(_on_textured_gradient_baked)
+	_textured_vertex_color_baker.baked.connect(_on_textured_vertex_color_baked)
 
 
 ## Wires a TextureLibrary + TextureBaker so a painted face whose fill matches a registered marker
@@ -168,6 +170,7 @@ func set_texture_resolver(library: TextureLibrary, baker: TextureBaker) -> void:
 	if _texture_baker != null:
 		_texture_baker.baked.connect(_on_texture_baked)
 	_textured_gradient_baker.set_baker(baker)
+	_textured_vertex_color_baker.set_baker(baker)
 	queue_redraw()
 
 
@@ -176,6 +179,10 @@ func _on_texture_baked(_recipe_id: int) -> void:
 
 
 func _on_textured_gradient_baked(_face_id: int) -> void:
+	queue_redraw()
+
+
+func _on_textured_vertex_color_baked(_face_id: int) -> void:
 	queue_redraw()
 
 
@@ -1346,14 +1353,16 @@ func _draw_faces_and_edges() -> void:
 
 
 ## If `f.pattern_recipe` is linked: the recipe's pattern, tinted OVER by whichever tint the face
-## currently has (gradient wins over flat, same as the no-texture case below) — gradient tint is a
-## genuine per-pixel spatial composite (TexturedGradientBaker), flat tint is the recipe's own
-## shader-uniform bake, unchanged from before texture became an independent overlay (see CLAUDE.md
-## "Hand-painted texture fill"). Else, if `f.fill` matches a registered TextureLibrary marker color,
-## that recipe's baked procedural pattern (implicit, unlinked, Texturized colors' own separate
-## feature). Else the face's own tint alone: `f.gradient`'s pattern, or flat `f.fill`. Every pattern
-## branch falls back to the flat/gradient tint while its bake is still in flight, or if a linked
-## recipe id no longer resolves (deleted from another session).
+## currently has (gradient wins over vertex-color wins over flat, same priority the no-texture case
+## below uses) — gradient tint (`TexturedGradientBaker`) and vertex-color tint
+## (`TexturedVertexColorBaker`) are both genuine per-pixel spatial composites, flat tint is the
+## recipe's own shader-uniform bake, unchanged from before texture became an independent overlay
+## (see CLAUDE.md "Hand-painted texture fill"). Else, if `f.fill` matches a registered
+## TextureLibrary marker color, that recipe's baked procedural pattern (implicit, unlinked,
+## Texturized colors' own separate feature). Else the face's own tint alone: `f.gradient`'s pattern,
+## vertex-color's own fill, or flat `f.fill`. Every pattern branch falls back to the flat/gradient/
+## vertex-color tint while its bake is still in flight, or if a linked recipe id no longer resolves
+## (deleted from another session).
 func _draw_face_fill(f: FaceData, pts: PackedVector2Array, fid: int, dim: float = 1.0) -> void:
 	var vcolors := _face_vertex_colors(f)
 	if f.pattern_recipe != -1 and _texture_library != null and _texture_baker != null:
@@ -1365,15 +1374,17 @@ func _draw_face_fill(f: FaceData, pts: PackedVector2Array, fid: int, dim: float 
 				if ctex != null:
 					draw_colored_polygon(pts, Color(1.0, 1.0, 1.0, dim), _bbox_uvs(pts, bbox), ctex)
 					return
-			elif vcolors.is_empty():
+			elif not vcolors.is_empty():
+				var vctex := _textured_vertex_color_baker.get_texture(fid, _doc, f, linked)
+				if vctex != null:
+					var vcbbox := _textured_vertex_color_baker.get_bbox(fid, _doc, f)
+					draw_colored_polygon(pts, Color(1.0, 1.0, 1.0, dim), _bbox_uvs(pts, vcbbox), vctex)
+					return
+			else:
 				var ltex := _texture_baker.get_texture(linked, f.fill)
 				if ltex != null:
 					draw_colored_polygon(pts, Color(1.0, 1.0, 1.0, dim), _face_uvs(pts, linked), ltex)
 					return
-			# Vertex-color + linked texture: editor preview shows the vertex-color fill alone (no
-			# pixel-space compositor exists here, unlike gradient's TexturedGradientBaker) -- the
-			# exported atlas still composites both correctly for free, see
-			# .claude/docs/VERTEX_COLORS.md. Falls through to _draw_face_tint_fallback below.
 		_draw_face_tint_fallback(f, pts, fid, dim)
 		return
 	if f.gradient != null and _gradient_baker != null:

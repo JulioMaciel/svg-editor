@@ -54,7 +54,7 @@ func get_texture(face_id: int, doc: AssetDocument, f: FaceData) -> ImageTexture:
 	local_corners.resize(world_corners.size())
 	for i in world_corners.size():
 		local_corners[i] = world_corners[i] - origin
-	var local_bbox := _bbox_of(local_corners)
+	var local_bbox := VertexColorField.bbox_of(local_corners)
 	var tex := _bake(local_corners, colors, local_bbox)
 	_cache[face_id] = {"key": key, "texture": tex, "local_bbox": local_bbox}
 	return tex
@@ -93,15 +93,6 @@ static func _key(doc: AssetDocument, f: FaceData, origin: Vector2) -> String:
 		if eid != -1:
 			parts.append(JSON.stringify(doc.edges.get_edge(eid).to_json()))
 	return "|".join(parts)
-
-
-static func _bbox_of(pts: PackedVector2Array) -> Rect2:
-	if pts.is_empty():
-		return Rect2()
-	var r := Rect2(pts[0], Vector2.ZERO)
-	for p in pts:
-		r = r.expand(p)
-	return r
 
 
 func _bake(local_corners: PackedVector2Array, colors: PackedColorArray, local_bbox: Rect2) -> ImageTexture:

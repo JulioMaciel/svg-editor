@@ -288,9 +288,16 @@ the shared game-facing atlas by Atlas Export (`AtlasExportCoordinator`, the one 
   Rides `StrokeBoundarySampler`'s existing `paint: Array[Callable]` extension point for the atlas
   bake, so `PolygonSdf.bake_color`, `AtlasExportCoordinator`'s texture-composite/hi-res-bake
   detection, and the runtime shader all needed **zero changes** — see `.claude/docs/VERTEX_COLORS.md`
-  for the full design, including the one accepted editor-preview-only gap (vertex-color + linked-
-  texture on the same face shows vertex-color alone live, though the exported atlas still
-  composites both correctly). UI: Paint
+  for the full design — 2026-08-19 (8) closed the one gap this originally shipped with (a face with
+  both a linked texture AND painted vertices used to show the vertex-color fill alone in the live
+  editor canvas even though the exported atlas already composited both correctly): new
+  `TexturedVertexColorBaker` (`features/textured_vertex_color_baker.gd`) mirrors
+  `TexturedGradientBaker` (bake the pattern NEUTRAL/white once, multiply by the tint's own
+  per-pixel color), same async/lazy-queued shape, tint half baked in the same translation-invariant
+  local frame `VertexColorBaker`'s (7) fix uses (so moving this combo's shape doesn't force a
+  rebake either) — the pattern half stays intentionally WORLD-anchored (tiling phase frozen to the
+  shape's position at its last real bake, not a live per-frame update), an accepted editor-preview-
+  only cosmetic tradeoff; the exported atlas is unaffected. UI: Paint
   column's `PaintApply.apply_vertex_color`/`clear_vertex_color`, one-shot ops over a VERTEX/EDGE
   selection (an edge expands to its 2 endpoints) via new "Paint Selected Vertices"/"Clear Vertex
   Color" buttons — existing "Paint as Flat"/"Paint as Gradient" renamed "Fill Shape (Flat)"/"Fill
