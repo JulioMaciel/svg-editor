@@ -501,6 +501,42 @@ value. This confirms — rather than just theorizes, as the (4) section above ha
 own standing caution about "don't introduce an untested GDScript const/collection edge case" was
 correct here specifically; `_ROWS`'s own literal data table stays exactly as it was.
 
+**Correction, same day, (6): the (5) conclusion above was half wrong — it conflated two different
+things into one combined experiment and blamed both for the single failure.** The user pushed back
+(a mockup showing `_ROWS` keyed by bare sibling `const` names like `TERRAIN:`, with `row_page`/
+`row_base`/etc. ALSO declared as same-file `const`s and used unqualified, never through a `_Common.`
+prefix) and asked directly why that pattern wasn't used everywhere. Re-tested with the two variables
+isolated:
+- A `const` dict-literal referencing an **already-declared sibling `const` from the SAME file/class**
+  as a dict key (`TERRAIN: {...}`) or value (`_VARIANT_WIND`) — **works fine.** This is what (5)'s
+  combined test never actually isolated; it was blamed alongside the other failure.
+- Qualified member access on **another preloaded resource** (`_Common.KEY_PAGE`) as a dict key or
+  value inside a `const` initializer — **still genuinely rejected**, exactly as (5) found
+  (`"Assigned value for constant '_ROWS' isn't a constant expression"`). This is a real GDScript
+  limitation: constant-folding a qualified property lookup through a `preload()`d resource doesn't
+  happen at compile time, only for the resource reference itself.
+
+`_ROWS`'s own literal data table is NOT hardcoded anymore, in either generated file — it went through
+the fix once this was isolated. `static_assets.gd`/`dynamic_assets.gd` each gained their OWN
+same-file-local `_KEY_PAGE`/`_KEY_VARIANT`/`_KEY_UV`/`_VARIANT_BASE`/`_VARIANT_WIND` (static) /
+`_KEY_FACINGS`/`_KEY_DEFAULT_FACING`/`_KEY_PAGE`/`_KEY_UV` (dynamic) constants, and `_ROWS` is keyed by
+the bare sibling `const NAME` identifier directly (e.g. `TERRAIN: {_KEY_PAGE: 0, _KEY_VARIANT:
+_VARIANT_BASE, _KEY_UV: Color(...)}`) instead of repeating `&"terrain"` as a literal a second time.
+The per-facing keys inside a dynamic row (`"n"`/`"e"`/`"s"`/`"w"`) and the `default_facing` VALUE stay
+raw literals still — genuine per-row DATA (which facing a member actually is), not a structural key
+name, so there's nothing to extract there.
+
+**A real, worthwhile simplification fell out of this too: `spawn()` no longer needs `_Common` at
+all.** (4)'s original design gave `spawn()` (outer-class-level code) its own second `const _Common :=
+preload(...)` specifically so it could reach `_Common.KEY_PAGE`-style constants for its `_ROWS`
+lookups. Once `spawn()` switched to the new same-file-local `_KEY_*` consts, that outer-level
+`_Common` preload became pure dead weight and was removed — the nested `Renderer` class keeps its own
+copy, unaffected, still needed for `shared_quad()`/`get_static_material()`/etc. `_render_common.gd`
+itself shed 3 constants that only existed for the old design (`KEY_VARIANT`/`KEY_FACINGS`/
+`KEY_DEFAULT_FACING`) — `KEY_PAGE`/`KEY_UV`/`VARIANT_WIND`/`PARAM_*` stay, since `DynamicAssets
+.Renderer` (a genuinely NESTED class, unlike `spawn()`) still has no lexical access to its own
+enclosing class's members and still needs the cross-file route for those.
+
 ## Related precedent this feature builds on
 
 - `ATLAS_EXPORT.md` — the packing/writing pipeline this codegen step rides alongside; read it first.

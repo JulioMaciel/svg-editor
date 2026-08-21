@@ -51,11 +51,15 @@ const _DEMO_SEED := 1234
 
 ## Builds `_render_common.gd`'s full source text -- the shared unit quad + per-page material caches
 ## both StaticAssets' and DynamicAssets' `Renderer` classes preload(). Also the shared home for the
-## KEY_*/PARAM_*/VARIANT_WIND StringName constants both files' `spawn()`/`Renderer` bodies read
-## `_ROWS` dict entries and set shader parameters through (2026-08-21 (4)) -- declared here, not on
-## StaticAssets/DynamicAssets themselves, specifically because DynamicAssets.Renderer (a NESTED class)
-## needs them too, and a nested class has no lexical access to its enclosing class's own members (see
-## this file's own top-of-file doc comment) -- a plain `preload()`d file has neither limitation.
+## KEY_PAGE/KEY_UV/VARIANT_WIND/PARAM_* StringName constants `DynamicAssets.Renderer` (a NESTED class)
+## reads through -- shared here, not on DynamicAssets itself, because a nested class has no lexical
+## access to its own enclosing class's members (see this file's own top-of-file doc comment) -- a
+## plain `preload()`d file has neither limitation (2026-08-21 (4)). `KEY_VARIANT`/`KEY_FACINGS`/
+## `KEY_DEFAULT_FACING` used to live here too, for `spawn()`'s own `_ROWS` lookups on the OUTER
+## StaticAssets/DynamicAssets classes -- moved to same-file-local `_KEY_*` consts instead
+## (2026-08-21 (6)), once it turned out `spawn()` never needed the cross-file indirection at all: a
+## `const` dict-literal CAN reference an already-declared sibling `const` from its OWN file, just not
+## qualified member access on ANOTHER preloaded resource -- see GAME_ASSET_CLASSES.md.
 static func build_render_common_source(spread_cells: float, base_shader_res_path: String,
 		wind_shader_res_path: String, single_shader_res_path: String,
 		sdf_page_res_paths: PackedStringArray, color_page_res_paths: PackedStringArray) -> String:
@@ -75,10 +79,7 @@ static func build_render_common_source(spread_cells: float, base_shader_res_path
 	lines.append("const _SPREAD_CELLS := %s" % _float_lit(spread_cells))
 	lines.append("")
 	lines.append("const KEY_PAGE := &\"page\"")
-	lines.append("const KEY_VARIANT := &\"variant\"")
 	lines.append("const KEY_UV := &\"uv\"")
-	lines.append("const KEY_FACINGS := &\"facings\"")
-	lines.append("const KEY_DEFAULT_FACING := &\"default_facing\"")
 	lines.append("const VARIANT_WIND := &\"wind\"")
 	lines.append("const PARAM_SDF_ATLAS := &\"sdf_atlas\"")
 	lines.append("const PARAM_COLOR_ATLAS := &\"color_atlas\"")
@@ -247,15 +248,19 @@ static func _collect_static_rows(entries: Array[AtlasManifest.Entry], page_dims:
 	return rows
 
 
-## One `_ROWS` dict-literal entry for one static asset row -- keyed by the raw `&"path"` literal
-## again (NOT a reference to the sibling `const NAME` declaration, and its own inner keys/values are
-## NOT `_Common.KEY_*`/`VARIANT_*` references either -- confirmed empirically, 2026-08-21 (5): GDScript
-## rejects both with "Assigned value for constant '_ROWS' isn't a constant expression," so a `const`
-## dict-literal initializer can only hold literals, not a reference to a sibling `const` or a qualified
-## member access on another preloaded resource. See GAME_ASSET_CLASSES.md.). Trailing `# NAME` comment
-## is documentation only.
+## One `_ROWS` dict-literal entry for one static asset row -- keyed by the sibling `const NAME`
+## declaration itself (a bare identifier, not `&"path"` repeated as a literal), with `_KEY_PAGE`/
+## `_KEY_VARIANT`/`_KEY_UV`/`_VARIANT_BASE`/`_VARIANT_WIND` (also same-file siblings, see
+## build_static_assets_source's own doc comment) as the inner dict's own keys/values instead of raw
+## string literals -- confirmed empirically, 2026-08-21 (6): a `const` dict-literal initializer CAN
+## reference an already-declared sibling `const` from the SAME file/class as both a key and a value
+## (this file's own earlier (5) entry wrongly concluded otherwise -- it conflated this with a
+## DIFFERENT, still-actually-broken case: qualified member access on ANOTHER preloaded resource, e.g.
+## `_Common.KEY_PAGE`, which GDScript genuinely does reject there -- see GAME_ASSET_CLASSES.md for the
+## corrected, isolated finding). No trailing comment needed -- the dict key already IS the row's name.
 static func _static_row_text(row: Dictionary) -> String:
-	return "\t&\"%s\": {\"page\": %d, \"variant\": \"%s\", \"uv\": %s},   # %s" % [row["path"], row["page"], row["variant"], _color_lit(row["uv"]), row["name"]]
+	var variant_const := "_VARIANT_WIND" if row["variant"] == "wind" else "_VARIANT_BASE"
+	return "\t%s: {_KEY_PAGE: %d, _KEY_VARIANT: %s, _KEY_UV: %s}," % [row["name"], row["page"], variant_const, _color_lit(row["uv"])]
 
 
 ## Builds static_assets.gd's full source text: one shared `Renderer`/`Data` pair (see this file's own
@@ -272,17 +277,22 @@ static func build_static_assets_source(entries: Array[AtlasManifest.Entry], page
 	lines.append("")
 	lines.append(_static_data_class())
 	lines.append(_static_renderer_class(common_res_path))
-	# Outer-class-level copy of _Common -- spawn() below reads _Common.KEY_*, but that's OUTER-class
-	# code, not inside the nested Renderer (which already has its own copy) -- an outer class has no
-	# automatic visibility into a nested class's own members either, so this needs its own preload().
-	lines.append("const _Common := preload(\"%s\")" % common_res_path)
-	lines.append("")
 
 	var rows := _collect_static_rows(entries, page_dims)
 	for row in rows:
 		lines.append("const %s := &\"%s\"" % [row["name"], row["path"]])
 	if not rows.is_empty():
 		lines.append("")
+	# Local to THIS file, not _Common's cross-file versions -- see this file's own doc comment on why
+	# _ROWS below needs same-file consts specifically (2026-08-21 (6)). spawn() also reads through
+	# these instead of _Common now, so there's no more reason for an outer-class-level _Common preload
+	# at all -- the nested Renderer class still has its own copy, untouched, for its own needs.
+	lines.append("const _KEY_PAGE := &\"page\"")
+	lines.append("const _KEY_VARIANT := &\"variant\"")
+	lines.append("const _KEY_UV := &\"uv\"")
+	lines.append("const _VARIANT_BASE := &\"base\"")
+	lines.append("const _VARIANT_WIND := &\"wind\"")
+	lines.append("")
 	if rows.is_empty():
 		lines.append("const _ROWS: Dictionary[StringName, Dictionary] = {}")
 	else:
@@ -293,7 +303,7 @@ static func build_static_assets_source(entries: Array[AtlasManifest.Entry], page
 	lines.append("")
 	lines.append("static func spawn(kind: StringName) -> Renderer:")
 	lines.append("\tvar row: Dictionary = _ROWS[kind]")
-	lines.append("\treturn Renderer.new(Data.new(row[_Common.KEY_PAGE], row[_Common.KEY_VARIANT], row[_Common.KEY_UV]))")
+	lines.append("\treturn Renderer.new(Data.new(row[_KEY_PAGE], row[_KEY_VARIANT], row[_KEY_UV]))")
 	return "\n".join(lines)
 
 
@@ -359,20 +369,21 @@ static func _dynamic_renderer_class(common_res_path: String) -> String:
 	return "\n".join(l)
 
 
-## One `_ROWS` dict-literal entry for one creature family row -- keyed by the raw `&"path"` literal
-## again, same reasoning as `_static_row_text` (confirmed empirically, not just theorized -- see its
-## own doc comment). One compact line per family with a nested `facings` dict + `default_facing` (the
-## alphabetically-first member key, unchanged rule from before this collapse); trailing `# NAME`
-## comment is documentation only.
-static func _dynamic_row_text(name: String, members: Dictionary, path: String) -> String:
+## One `_ROWS` dict-literal entry for one creature family row -- keyed by the sibling `const NAME`
+## declaration itself, same as `_static_row_text` (2026-08-21 (6)). One compact line per family with
+## a nested `facings` dict (`_KEY_PAGE`/`_KEY_UV` as its own keys) + `_KEY_DEFAULT_FACING`; the
+## per-facing keys ("n"/"e"/"s"/"w") and the `default_facing` VALUE stay raw string literals
+## deliberately -- real per-row DATA (which facing a given member actually is), not a structural key
+## name, so there's no shared constant for them to reference.
+static func _dynamic_row_text(name: String, members: Dictionary) -> String:
 	var keys: Array = members.keys()
 	keys.sort()
 	var default_key: String = (keys[0] as String) if not keys.is_empty() else "default"
 	var parts := PackedStringArray()
 	for k in keys:
 		var m: Dictionary = members[k]
-		parts.append("\"%s\": {\"page\": %d, \"uv\": %s}" % [k, int(m["page"]), _color_lit(m["uv"])])
-	return "\t&\"%s\": {\"facings\": {%s}, \"default_facing\": \"%s\"},   # %s" % [path, ", ".join(parts), default_key, name]
+		parts.append("\"%s\": {_KEY_PAGE: %d, _KEY_UV: %s}" % [k, int(m["page"]), _color_lit(m["uv"])])
+	return "\t%s: {_KEY_FACINGS: {%s}, _KEY_DEFAULT_FACING: \"%s\"}," % [name, ", ".join(parts), default_key]
 
 
 ## One row per resolved creature family (one `const NAME := &"path"` + one `_ROWS` entry) -- computed
@@ -433,27 +444,31 @@ static func build_dynamic_assets_source(entries: Array[AtlasManifest.Entry], pag
 	lines.append("")
 	lines.append(_dynamic_data_class())
 	lines.append(_dynamic_renderer_class(common_res_path))
-	# Outer-class-level copy of _Common -- see build_static_assets_source's own comment on its
-	# identical line for why this is needed (spawn() is outer-class code, not inside Renderer).
-	lines.append("const _Common := preload(\"%s\")" % common_res_path)
-	lines.append("")
 
 	var rows := _collect_dynamic_rows(entries, page_dims)
 	for row in rows:
 		lines.append("const %s := &\"%s\"" % [row["name"], row["path"]])
 	if not rows.is_empty():
 		lines.append("")
+	# Local to THIS file -- see build_static_assets_source's own comment on its identical block for
+	# why (2026-08-21 (6)). spawn() reads through these instead of _Common now, so there's no more
+	# reason for an outer-class-level _Common preload -- the nested Renderer keeps its own, unchanged.
+	lines.append("const _KEY_FACINGS := &\"facings\"")
+	lines.append("const _KEY_DEFAULT_FACING := &\"default_facing\"")
+	lines.append("const _KEY_PAGE := &\"page\"")
+	lines.append("const _KEY_UV := &\"uv\"")
+	lines.append("")
 	if rows.is_empty():
 		lines.append("const _ROWS: Dictionary[StringName, Dictionary] = {}")
 	else:
 		lines.append("const _ROWS: Dictionary[StringName, Dictionary] = {")
 		for row in rows:
-			lines.append(_dynamic_row_text(row["name"], row["members"], row["path"]))
+			lines.append(_dynamic_row_text(row["name"], row["members"]))
 		lines.append("}")
 	lines.append("")
 	lines.append("static func spawn(kind: StringName) -> Renderer:")
 	lines.append("\tvar row: Dictionary = _ROWS[kind]")
-	lines.append("\treturn Renderer.new(Data.new(row[_Common.KEY_FACINGS], row[_Common.KEY_DEFAULT_FACING]))")
+	lines.append("\treturn Renderer.new(Data.new(row[_KEY_FACINGS], row[_KEY_DEFAULT_FACING]))")
 	return "\n".join(lines)
 
 

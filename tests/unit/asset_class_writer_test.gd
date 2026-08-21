@@ -61,7 +61,7 @@ func test_static_source_has_class_name_and_one_const_per_prop() -> void:
 	var src := AssetClassWriter.build_static_assets_source(entries, _page_dims(), _DUMMY_COMMON)
 	assert_contains(src, "class_name StaticAssets")
 	assert_contains(src, "const ROCK_A := &\"rock_a\"")
-	assert_contains(src, "# ROCK_A")
+	assert_contains(src, "ROCK_A: {_KEY_PAGE:")
 
 
 func test_static_source_names_collide_get_auto_suffixed_but_paths_stay_distinct() -> void:
@@ -92,15 +92,15 @@ func test_static_source_plants_reference_wind_material_others_base() -> void:
 		_entry("rock_a", "rock_a", 0, Rect2i(10, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_PROP),
 	]
 	var src := AssetClassWriter.build_static_assets_source(entries, _page_dims(), _DUMMY_COMMON)
-	assert_contains(src, "\"variant\": \"wind\"")
-	assert_contains(src, "\"variant\": \"base\"")
+	assert_contains(src, "_KEY_VARIANT: _VARIANT_WIND")
+	assert_contains(src, "_KEY_VARIANT: _VARIANT_BASE")
 
 
 func test_fx_category_also_codegens_as_static_base() -> void:
 	var entries: Array[AtlasManifest.Entry] = [_entry("spark", "spark", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_FX)]
 	var src := AssetClassWriter.build_static_assets_source(entries, _page_dims(), _DUMMY_COMMON)
 	assert_contains(src, "const SPARK := &\"spark\"")
-	assert_contains(src, "\"variant\": \"base\"")
+	assert_contains(src, "_KEY_VARIANT: _VARIANT_BASE")
 
 
 func test_uncategorized_entry_is_skipped_gracefully() -> void:
@@ -121,7 +121,7 @@ func test_dynamic_source_groups_facings_under_one_family_row() -> void:
 	assert_contains(src, "const WOLF := &\"wolf\"")
 	assert_contains(src, "\"n\": {")
 	assert_contains(src, "\"e\": {")
-	assert_eq(src.count("# WOLF"), 1)
+	assert_eq(src.count("WOLF: {_KEY_FACINGS:"), 1)
 
 
 ## Cross-project reference gap: assets_demo.gd's own generated `_click_renderer: StaticAssets.Renderer`
@@ -181,17 +181,17 @@ func test_render_common_source_references_all_shader_and_page_paths() -> void:
 	assert_eq(src.count("preload(\"%s\")" % _DUMMY_TEXTURE), 4)
 
 
-## Locks in the shared KEY_*/PARAM_*/VARIANT_WIND StringName constant vocabulary (2026-08-21 (4)) --
-## both material-cache functions read shader parameter names and the variant check through these
-## instead of raw literals.
+## Locks in the shared KEY_PAGE/KEY_UV/VARIANT_WIND/PARAM_* StringName constant vocabulary
+## (2026-08-21 (4)/(6)) -- both material-cache functions read shader parameter names and the variant
+## check through these instead of raw literals. Only KEY_PAGE/KEY_UV, not KEY_VARIANT/KEY_FACINGS/
+## KEY_DEFAULT_FACING, live here -- those moved to same-file-local `_KEY_*` consts on
+## StaticAssets/DynamicAssets themselves once `spawn()` turned out not to need the cross-file
+## indirection at all (see test_spawn_and_rows_read_through_local_key_constants below).
 func test_render_common_source_declares_key_and_param_constants() -> void:
 	var src := AssetClassWriter.build_render_common_source(1.0,
 		_DUMMY_SHADER, _DUMMY_SHADER, _DUMMY_SHADER, _pages(1), _pages(1))
 	assert_contains(src, "const KEY_PAGE := &\"page\"")
-	assert_contains(src, "const KEY_VARIANT := &\"variant\"")
 	assert_contains(src, "const KEY_UV := &\"uv\"")
-	assert_contains(src, "const KEY_FACINGS := &\"facings\"")
-	assert_contains(src, "const KEY_DEFAULT_FACING := &\"default_facing\"")
 	assert_contains(src, "const VARIANT_WIND := &\"wind\"")
 	assert_contains(src, "const PARAM_SDF_ATLAS := &\"sdf_atlas\"")
 	assert_contains(src, "const PARAM_COLOR_ATLAS := &\"color_atlas\"")
@@ -202,22 +202,33 @@ func test_render_common_source_declares_key_and_param_constants() -> void:
 	assert_eq(src.count("\"sdf_atlas\""), 1, "the literal should appear exactly once -- inside PARAM_SDF_ATLAS's own declaration, never re-hardcoded at a call site")
 
 
-## Locks in that spawn()'s own body stopped reading `_ROWS` entries via raw string literals -- both
-## static and dynamic now go through the outer-class-level `_Common` copy (see
-## build_static_assets_source's own comment on why spawn() needs its own, separate from Renderer's).
-func test_spawn_reads_rows_through_common_key_constants_not_raw_literals() -> void:
+## Locks in that spawn()'s own body AND `_ROWS`'s own dict-literal keys/values read through
+## same-file-local `_KEY_*`/`_VARIANT_*` consts, not raw string literals -- and that there's no more
+## outer-class-level `_Common` preload at all (2026-08-21 (6); superseded (4)'s original design, which
+## went through `_Common` for this -- turned out unnecessary once it was confirmed a `const`
+## dict-literal CAN reference an already-declared sibling `const` from its own file, just not
+## qualified member access on ANOTHER preloaded resource -- see GAME_ASSET_CLASSES.md). The nested
+## `Renderer` class's own `_Common` copy (needed for `shared_quad()`/`get_static_material()`/etc.,
+## unrelated to this) is untouched, so `_Common := preload(...)` legitimately still appears once,
+## indented, inside `Renderer` -- just never a second time at the outer class level.
+func test_spawn_and_rows_read_through_local_key_constants() -> void:
 	var entries: Array[AtlasManifest.Entry] = [
 		_entry("rock_a", "rock_a", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_PROP),
 		_entry("wolf_n", "wolf_n", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_CREATURE, "n"),
 	]
 	var static_src := AssetClassWriter.build_static_assets_source(entries, _page_dims(), _DUMMY_COMMON)
-	assert_contains(static_src, "const _Common := preload(\"%s\")" % _DUMMY_COMMON)
-	assert_contains(static_src, "Data.new(row[_Common.KEY_PAGE], row[_Common.KEY_VARIANT], row[_Common.KEY_UV])")
+	assert_eq(static_src.count("const _Common := preload("), 1, "only the nested Renderer's own copy should remain, no outer-class-level one")
+	assert_contains(static_src, "const _KEY_PAGE := &\"page\"")
+	assert_contains(static_src, "Data.new(row[_KEY_PAGE], row[_KEY_VARIANT], row[_KEY_UV])")
 	assert_false(static_src.contains("row[\"page\"]"))
+	assert_false(static_src.contains("row[_Common."))
 
 	var dynamic_src := AssetClassWriter.build_dynamic_assets_source(entries, _page_dims(), _DUMMY_COMMON)
-	assert_contains(dynamic_src, "Data.new(row[_Common.KEY_FACINGS], row[_Common.KEY_DEFAULT_FACING])")
+	assert_eq(dynamic_src.count("const _Common := preload("), 1, "only the nested Renderer's own copy should remain, no outer-class-level one")
+	assert_contains(dynamic_src, "const _KEY_FACINGS := &\"facings\"")
+	assert_contains(dynamic_src, "Data.new(row[_KEY_FACINGS], row[_KEY_DEFAULT_FACING])")
 	assert_false(dynamic_src.contains("row[\"facings\"]"))
+	assert_false(dynamic_src.contains("row[_Common."))
 
 
 func test_generated_render_common_source_parses_cleanly() -> void:
