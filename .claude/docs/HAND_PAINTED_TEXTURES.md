@@ -163,9 +163,6 @@ blocking quit.)
 
 ## Known, accepted v1 gaps
 
-- **`tools/export_game_assets.gd`** (the standalone `--headless --script` dev tool) cannot support
-  this — Godot headless mode has no working GPU/`RenderingServer` context, a platform constraint, not
-  a design gap. A linked face there just degrades to its flat `fill`.
 - **The Preview dock's own Crisp toggle** (`GamePreviewRenderer`) still shows hand-painted-texture
   faces as a flat swatch — it calls the same `PolygonSdf.bake_color` but isn't wired to the new
   params yet. Small, mechanical follow-up (same `pattern_recipe_ids`/`bake_now` pieces) — the Preview

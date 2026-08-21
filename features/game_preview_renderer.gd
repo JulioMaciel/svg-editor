@@ -1,7 +1,7 @@
 class_name GamePreviewRenderer
 extends RefCounted
-## Shared SDF-bake math + the game-facing crisp-edge shader for Atlas Export (AtlasExportCoordinator
-## + its two duplicate call sites, tools/export_game_assets.gd). See .claude/docs/
+## Shared SDF-bake math + the game-facing crisp-edge shader for Atlas Export (AtlasExportCoordinator's
+## own two duplicate call sites -- the cache-hit and fresh-bake prep branches). See .claude/docs/
 ## PREVIEW_CRISP_EDGES.md for the full history of what was tried and rejected before this technique.
 
 ## How far (in grid cells) PolygonSdf.bake clamps/encodes distance — only needs headroom around the

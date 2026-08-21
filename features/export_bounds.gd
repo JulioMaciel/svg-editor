@@ -12,9 +12,8 @@ extends RefCounted
 ## BORDER_SHAPES.md -- a Border's own outward-offset vertices already extend the bounds on their
 ## own, no extra padding needed for it), rounded outward to whole cells.
 ##
-## Shared by SvgExporter, AtlasExportCoordinator (+ its two duplicate call sites,
-## tools/export_game_assets.gd) and StatusBar, so "what region does this doc export as" has exactly
-## one answer.
+## Shared by SvgExporter, AtlasExportCoordinator (its own two duplicate call sites) and StatusBar, so
+## "what region does this doc export as" has exactly one answer.
 
 ## Flat headroom beyond the stroke-half-width padding, for sketchy/dash/cap overhang.
 const SLACK_CELLS := 1.0

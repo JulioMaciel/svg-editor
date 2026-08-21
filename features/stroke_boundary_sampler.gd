@@ -6,9 +6,8 @@ extends RefCounted
 ## ribbon-shape line, or a Border face) is just a face's own fill, so this collapsed back to a thin
 ## wrapper over `FaceBoundarySampler`. Kept under its own name/signature (including the now-unused
 ## `texels_per_cell` param, which used to size `StrokeRibbon`'s cap-facet-count clamp) so
-## `AtlasExportCoordinator`/`tools/export_game_assets.gd` needed no changes. A Border face bakes
-## automatically here -- it's an ordinary `FaceData` in `doc.faces`, nothing bake-specific to do for
-## it.
+## `AtlasExportCoordinator` needed no changes. A Border face bakes automatically here -- it's an
+## ordinary `FaceData` in `doc.faces`, nothing bake-specific to do for it.
 
 ## `polygons`/`colors`/`paint`/`pattern_recipe_ids` — all index-parallel, same convention
 ## `FaceBoundarySampler` itself established. `offset` translates every output point (grid-cell
