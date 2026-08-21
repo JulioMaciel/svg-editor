@@ -121,6 +121,61 @@ func test_dynamic_source_groups_facings_under_one_family_data_constant() -> void
 	assert_eq(src.count("static var WOLF: Data"), 1)
 
 
+## Cross-project reference gap: assets_demo.gd's own generated `_click_renderer: StaticAssets.Renderer`
+## etc. reference `StaticAssets`/`DynamicAssets` as globals that only exist once a real export writes
+## them into the GAME project -- svg-editor's own project never has them, so unlike static_assets.gd/
+## dynamic_assets.gd (self-contained modulo one preload() of a real fixture file), this suite can only
+## assert on the generated TEXT, never `GDScript.new()+reload()` it (see AssetClassWriter's own top-of-
+## file doc comment) -- except the empty-entries branch below, which references neither class at all.
+func test_demo_scene_scatters_every_static_row_and_spawns_every_dynamic_family() -> void:
+	var entries: Array[AtlasManifest.Entry] = [
+		_entry("rock_a", "rock_a", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_PROP),
+		_entry("fern", "fern", 0, Rect2i(10, 0, 8, 12), AssetClassNaming.RENDER_CATEGORY_WIND_PLANT),
+		_entry("wolf_n", "wolf_n", 0, Rect2i(0, 20, 6, 6), AssetClassNaming.RENDER_CATEGORY_CREATURE, "n"),
+		_entry("wolf_e", "wolf_e", 0, Rect2i(6, 20, 6, 6), AssetClassNaming.RENDER_CATEGORY_CREATURE, "e"),
+	]
+	var src := AssetClassWriter.build_demo_scene_source(entries, _page_dims())
+	assert_contains(src, "extends Node2D")
+	assert_contains(src, "StaticAssets.ROCK_A")
+	assert_contains(src, "StaticAssets.FERN")
+	assert_contains(src, "DynamicAssets.WOLF")
+	assert_contains(src, "_click_renderer = s0")
+	assert_contains(src, "func _scatter_static(")
+	assert_contains(src, "func _unhandled_input(")
+
+
+## NOT reload()-compiled here -- even with zero entries the generated source still declares
+## `var _click_renderer: StaticAssets.Renderer` (correctly typed, since `StaticAssets` always exists
+## as a global class in the real target project regardless of whether it currently has any entries)
+## -- svg-editor's own project just never registers that class, so this hits the same cross-project
+## reference gap as every other demo-scene test (see this suite's own top-of-file doc comment).
+func test_demo_scene_empty_export_still_parses_and_hints() -> void:
+	var entries: Array[AtlasManifest.Entry] = []
+	var src := AssetClassWriter.build_demo_scene_source(entries, _page_dims())
+	assert_contains(src, "nothing exported yet")
+	assert_false(src.contains("_scatter_static(StaticAssets"))
+	assert_false(src.contains("DynamicAssets.spawn("))
+
+
+func test_demo_scene_names_match_the_real_static_and_dynamic_sources() -> void:
+	var entries: Array[AtlasManifest.Entry] = [
+		_entry("rock", "a1", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_PROP),
+		_entry("rock", "a2", 0, Rect2i(10, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_PROP),
+	]
+	var static_src := AssetClassWriter.build_static_assets_source(entries, _page_dims(), _DUMMY_COMMON)
+	var demo_src := AssetClassWriter.build_demo_scene_source(entries, _page_dims())
+	assert_contains(static_src, "static var ROCK: Data")
+	assert_contains(static_src, "static var ROCK_2: Data")
+	assert_contains(demo_src, "StaticAssets.ROCK,")
+	assert_contains(demo_src, "StaticAssets.ROCK_2,")
+
+
+func test_demo_scene_tscn_references_generated_script_path() -> void:
+	var tscn := AssetClassWriter.build_demo_scene_tscn("res://assets/atlas/assets_demo.gd")
+	assert_contains(tscn, "[gd_scene format=3]")
+	assert_contains(tscn, "res://assets/atlas/assets_demo.gd")
+
+
 func test_render_common_source_references_all_shader_and_page_paths() -> void:
 	var src := AssetClassWriter.build_render_common_source(1.0,
 		_DUMMY_SHADER, _DUMMY_SHADER, _DUMMY_SHADER, _pages(2), _pages(2))

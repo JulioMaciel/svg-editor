@@ -408,11 +408,16 @@ func test_run_export_generates_classes_from_doc_render_category_fields() -> void
 	assert_true(FileAccess.file_exists(_TARGET_DIR.path_join("dynamic_assets.gd")))
 	assert_true(FileAccess.file_exists(_TARGET_DIR.path_join(AtlasExportCoordinator.WIND_SHADER_FILENAME)))
 	assert_true(FileAccess.file_exists(_TARGET_DIR.path_join(AtlasExportCoordinator.SINGLE_SHADER_FILENAME)))
+	assert_true(FileAccess.file_exists(_TARGET_DIR.path_join(AssetClassWriter.DEMO_SCENE_SCRIPT_FILENAME)))
+	assert_true(FileAccess.file_exists(_TARGET_DIR.path_join(AssetClassWriter.DEMO_SCENE_TSCN_FILENAME)))
 	var static_text := FileAccess.get_file_as_string(_TARGET_DIR.path_join("static_assets.gd"))
 	assert_contains(static_text, "static var CHAIR: Data")
 	var dynamic_text := FileAccess.get_file_as_string(_TARGET_DIR.path_join("dynamic_assets.gd"))
 	assert_contains(dynamic_text, "static var WOLF: Data")
 	assert_contains(dynamic_text, "\"n\": {")
+	var demo_text := FileAccess.get_file_as_string(_TARGET_DIR.path_join(AssetClassWriter.DEMO_SCENE_SCRIPT_FILENAME))
+	assert_contains(demo_text, "StaticAssets.CHAIR")
+	assert_contains(demo_text, "DynamicAssets.WOLF")
 
 
 func test_export_with_untagged_asset_skips_codegen_gracefully() -> void:
