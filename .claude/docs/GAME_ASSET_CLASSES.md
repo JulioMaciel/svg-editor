@@ -431,6 +431,63 @@ static rows; the already-computed `raw_family` string for dynamic rows) alongsid
 `"name"`/`"size"` keys — no new derivation needed for the dynamic side, just stashing a value the loop
 already had in hand.
 
+## 2026-08-21 (4): hardcoded strings in the generated output became named StringName constants
+
+Same day, one more turn: the user asked for hardcoded string/StringName VALUES in the GENERATED
+`stronghold`-side code (not svg-editor's own source, which already follows this discipline) to become
+named `const` StringName constants — the classic "extract a magic string" cleanup, applied to what
+`AssetClassWriter` writes into another project rather than to this project's own code.
+
+**Scope: lookups and comparisons, not the literal data table itself.** `_ROWS`'s own per-row
+dictionaries (e.g. `{"page": 0, "variant": "base", "uv": Color(...)}`) keep their literal keys AND
+values — that's a data table, not a repeated magic string, and (more importantly) making `_ROWS`'s own
+`const` initializer reference an external symbol via qualified member access on another preloaded
+resource, as a dict KEY or VALUE inside its own top-level `const`, is exactly the kind of untested
+GDScript const-folding edge case this generator has deliberately avoided twice already this same day
+(enum-member-as-dict-key, const-referencing-sibling-const-as-dict-key) — no reason to risk a third for
+zero real benefit. What DID get extracted: every place the generated code reads a literal string to
+*look something up* — `row["page"]` in `spawn()`, `first["page"]`/`f["uv"]` in
+`DynamicAssets.Renderer`, the `set_shader_parameter("sdf_atlas"/"color_atlas"/"spread_cells"/
+"atlas_uv_rect", ...)` names, and the `variant == "wind"` comparison. These all live inside ordinary
+function BODIES, not `const` initializers, so referencing a constant there is unambiguously safe —
+the same pattern `_Common.shared_quad()`/`_Common.HIDDEN_XFORM` already used before this turn.
+
+`_render_common.gd` gained the shared vocabulary (`KEY_PAGE`/`KEY_VARIANT`/`KEY_UV`/`KEY_FACINGS`/
+`KEY_DEFAULT_FACING`/`VARIANT_WIND`/`PARAM_SDF_ATLAS`/`PARAM_COLOR_ATLAS`/`PARAM_SPREAD_CELLS`/
+`PARAM_ATLAS_UV_RECT`, all `&"..."` StringName literals, no leading underscore — same public tier as
+`HIDDEN_XFORM`, not the file-local `_BASE_SHADER`-style privates) rather than either `static_assets.gd`
+or `dynamic_assets.gd` — specifically because `DynamicAssets.Renderer` (a NESTED class) needs several
+of them too (`first[KEY_PAGE]`, `f[KEY_UV]`, the 3 `set_shader_parameter` names in `set_facing`), and a
+nested class has no lexical access to its own enclosing class's members (the same limitation that put
+`shared_quad()`/`HIDDEN_XFORM` there in the first place — see this doc's "Why a third, common-only
+file" section above). `_static_renderer_class` needed no changes at all — `Data` is a real typed
+`Resource`, so it only ever does `_data.page`/`_data.variant`/`_data.uv` property access, never a
+dict-key string literal.
+
+**`spawn()` (outer-class-level code on `StaticAssets`/`DynamicAssets` themselves, not inside
+`Renderer`) needed its OWN `const _Common := preload(common_res_path)`** — the copy inside `Renderer`
+is scoped to that nested class only; an outer class doesn't automatically see a nested class's own
+members either, so both `build_static_assets_source`/`build_dynamic_assets_source` now emit a second,
+identically-named `_Common` declaration at the outer level (harmless — nested-class scope and
+outer-class scope never collide). `spawn()` bodies became `Data.new(row[_Common.KEY_PAGE],
+row[_Common.KEY_VARIANT], row[_Common.KEY_UV])` (static) / `Data.new(row[_Common.KEY_FACINGS],
+row[_Common.KEY_DEFAULT_FACING])` (dynamic).
+
+A StringName key subscripting a plain String-keyed `Dictionary` (every `_ROWS` row's own inner dict
+was, and still is, written with quoted `"page"`-style String literal keys, not `&"page"`) works
+identically to a String key for Dictionary lookup — a documented Godot guarantee (`StringName`'s own
+class docs: "for e.g. dictionary lookup, StringName keys behave the same as String keys") —
+independently reconfirmed here by the SAME deep runtime tests this whole identifier evolution has
+relied on at every step (`test_generated_static_asset_place_remove_reuses_slot`, `..._grows_capacity`,
+`test_generated_dynamic_asset_set_facing_updates_own_material_uniform`): they exercise `spawn()` →
+`Data.new(...)` → `Renderer._init`/`set_facing` against REAL `MultiMesh`/`ShaderMaterial` objects, so
+any mistake in the `_Common.KEY_*`/`PARAM_*` wiring would have surfaced as a real runtime failure, not
+just a parse error. `tests/fixtures/dummy_render_common.gd` (the hand-written stand-in this suite uses
+for testing `build_static_assets_source`/`build_dynamic_assets_source` in isolation, since a real
+export's `common_res_path` points into the GAME project and wouldn't resolve from svg-editor's own
+`res://` root) had to gain the same 10 constants to keep working — a real, if small, "keep two files in
+sync" cost this design carries going forward, called out directly in that fixture's own doc comment.
+
 ## Related precedent this feature builds on
 
 - `ATLAS_EXPORT.md` — the packing/writing pipeline this codegen step rides alongside; read it first.

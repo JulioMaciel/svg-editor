@@ -50,7 +50,12 @@ const _DEMO_SEED := 1234
 
 
 ## Builds `_render_common.gd`'s full source text -- the shared unit quad + per-page material caches
-## both StaticAssets' and DynamicAssets' `Renderer` classes preload().
+## both StaticAssets' and DynamicAssets' `Renderer` classes preload(). Also the shared home for the
+## KEY_*/PARAM_*/VARIANT_WIND StringName constants both files' `spawn()`/`Renderer` bodies read
+## `_ROWS` dict entries and set shader parameters through (2026-08-21 (4)) -- declared here, not on
+## StaticAssets/DynamicAssets themselves, specifically because DynamicAssets.Renderer (a NESTED class)
+## needs them too, and a nested class has no lexical access to its enclosing class's own members (see
+## this file's own top-of-file doc comment) -- a plain `preload()`d file has neither limitation.
 static func build_render_common_source(spread_cells: float, base_shader_res_path: String,
 		wind_shader_res_path: String, single_shader_res_path: String,
 		sdf_page_res_paths: PackedStringArray, color_page_res_paths: PackedStringArray) -> String:
@@ -68,6 +73,17 @@ static func build_render_common_source(spread_cells: float, base_shader_res_path
 	lines.append("const _SDF_PAGES: Array[Texture2D] = [%s]" % _preload_list(sdf_page_res_paths))
 	lines.append("const _COLOR_PAGES: Array[Texture2D] = [%s]" % _preload_list(color_page_res_paths))
 	lines.append("const _SPREAD_CELLS := %s" % _float_lit(spread_cells))
+	lines.append("")
+	lines.append("const KEY_PAGE := &\"page\"")
+	lines.append("const KEY_VARIANT := &\"variant\"")
+	lines.append("const KEY_UV := &\"uv\"")
+	lines.append("const KEY_FACINGS := &\"facings\"")
+	lines.append("const KEY_DEFAULT_FACING := &\"default_facing\"")
+	lines.append("const VARIANT_WIND := &\"wind\"")
+	lines.append("const PARAM_SDF_ATLAS := &\"sdf_atlas\"")
+	lines.append("const PARAM_COLOR_ATLAS := &\"color_atlas\"")
+	lines.append("const PARAM_SPREAD_CELLS := &\"spread_cells\"")
+	lines.append("const PARAM_ATLAS_UV_RECT := &\"atlas_uv_rect\"")
 	lines.append("")
 	lines.append("static var _quad: QuadMesh")
 	lines.append("static var _static_materials: Dictionary[String, ShaderMaterial] = {}")
@@ -90,10 +106,10 @@ static func build_render_common_source(spread_cells: float, base_shader_res_path
 	lines.append("\tif _static_materials.has(key):")
 	lines.append("\t\treturn _static_materials[key]")
 	lines.append("\tvar mat := ShaderMaterial.new()")
-	lines.append("\tmat.shader = _WIND_SHADER if variant == \"wind\" else _BASE_SHADER")
-	lines.append("\tmat.set_shader_parameter(\"sdf_atlas\", _SDF_PAGES[page])")
-	lines.append("\tmat.set_shader_parameter(\"color_atlas\", _COLOR_PAGES[page])")
-	lines.append("\tmat.set_shader_parameter(\"spread_cells\", _SPREAD_CELLS)")
+	lines.append("\tmat.shader = _WIND_SHADER if variant == VARIANT_WIND else _BASE_SHADER")
+	lines.append("\tmat.set_shader_parameter(PARAM_SDF_ATLAS, _SDF_PAGES[page])")
+	lines.append("\tmat.set_shader_parameter(PARAM_COLOR_ATLAS, _COLOR_PAGES[page])")
+	lines.append("\tmat.set_shader_parameter(PARAM_SPREAD_CELLS, _SPREAD_CELLS)")
 	lines.append("\t_static_materials[key] = mat")
 	lines.append("\treturn mat")
 	lines.append("")
@@ -106,9 +122,9 @@ static func build_render_common_source(spread_cells: float, base_shader_res_path
 	lines.append("\t\treturn _dynamic_templates[page]")
 	lines.append("\tvar mat := ShaderMaterial.new()")
 	lines.append("\tmat.shader = _SINGLE_SHADER")
-	lines.append("\tmat.set_shader_parameter(\"sdf_atlas\", _SDF_PAGES[page])")
-	lines.append("\tmat.set_shader_parameter(\"color_atlas\", _COLOR_PAGES[page])")
-	lines.append("\tmat.set_shader_parameter(\"spread_cells\", _SPREAD_CELLS)")
+	lines.append("\tmat.set_shader_parameter(PARAM_SDF_ATLAS, _SDF_PAGES[page])")
+	lines.append("\tmat.set_shader_parameter(PARAM_COLOR_ATLAS, _COLOR_PAGES[page])")
+	lines.append("\tmat.set_shader_parameter(PARAM_SPREAD_CELLS, _SPREAD_CELLS)")
 	lines.append("\t_dynamic_templates[page] = mat")
 	lines.append("\treturn mat")
 	return "\n".join(lines)
@@ -253,6 +269,11 @@ static func build_static_assets_source(entries: Array[AtlasManifest.Entry], page
 	lines.append("")
 	lines.append(_static_data_class())
 	lines.append(_static_renderer_class(common_res_path))
+	# Outer-class-level copy of _Common -- spawn() below reads _Common.KEY_*, but that's OUTER-class
+	# code, not inside the nested Renderer (which already has its own copy) -- an outer class has no
+	# automatic visibility into a nested class's own members either, so this needs its own preload().
+	lines.append("const _Common := preload(\"%s\")" % common_res_path)
+	lines.append("")
 
 	var rows := _collect_static_rows(entries, page_dims)
 	for row in rows:
@@ -269,7 +290,7 @@ static func build_static_assets_source(entries: Array[AtlasManifest.Entry], page
 	lines.append("")
 	lines.append("static func spawn(kind: StringName) -> Renderer:")
 	lines.append("\tvar row: Dictionary = _ROWS[kind]")
-	lines.append("\treturn Renderer.new(Data.new(row[\"page\"], row[\"variant\"], row[\"uv\"]))")
+	lines.append("\treturn Renderer.new(Data.new(row[_Common.KEY_PAGE], row[_Common.KEY_VARIANT], row[_Common.KEY_UV]))")
 	return "\n".join(lines)
 
 
@@ -297,7 +318,9 @@ static func _dynamic_data_class() -> String:
 
 ## The one shared `Renderer` class every creature family spawns through `DynamicAssets.spawn(kind)` --
 ## identical `_init`/`set_facing` body to the old per-family inner class, just reading
-## `_data.facings`/`_data.default_facing` (injected at `_init`) instead of 2 baked consts.
+## `_data.facings`/`_data.default_facing` (injected at `_init`) instead of 2 baked consts. Reads its
+## `"page"`/`"uv"` dict-key lookups and `set_shader_parameter` names through `_Common`'s KEY_*/PARAM_*
+## StringName constants (2026-08-21 (4)) instead of raw string literals.
 static func _dynamic_renderer_class(common_res_path: String) -> String:
 	var l := PackedStringArray()
 	l.append("class Renderer extends Node2D:")
@@ -314,7 +337,7 @@ static func _dynamic_renderer_class(common_res_path: String) -> String:
 	l.append("\t\t_mesh_instance.mesh = _Common.shared_quad()")
 	l.append("\t\tadd_child(_mesh_instance)")
 	l.append("\t\tvar first: Dictionary = _data.facings[_data.default_facing]")
-	l.append("\t\t_material = (_Common.get_dynamic_material_template(int(first[\"page\"])) as ShaderMaterial).duplicate()")
+	l.append("\t\t_material = (_Common.get_dynamic_material_template(int(first[_Common.KEY_PAGE])) as ShaderMaterial).duplicate()")
 	l.append("\t\t_mesh_instance.material = _material")
 	l.append("\t\tset_facing(_data.default_facing)")
 	l.append("")
@@ -324,10 +347,10 @@ static func _dynamic_renderer_class(common_res_path: String) -> String:
 	l.append("\t\tif not _data.facings.has(facing_name) or facing_name == _facing:")
 	l.append("\t\t\treturn")
 	l.append("\t\tvar f: Dictionary = _data.facings[facing_name]")
-	l.append("\t\tvar page: int = f[\"page\"]")
-	l.append("\t\t_material.set_shader_parameter(\"sdf_atlas\", _Common.sdf_page(page))")
-	l.append("\t\t_material.set_shader_parameter(\"color_atlas\", _Common.color_page(page))")
-	l.append("\t\t_material.set_shader_parameter(\"atlas_uv_rect\", f[\"uv\"])")
+	l.append("\t\tvar page: int = f[_Common.KEY_PAGE]")
+	l.append("\t\t_material.set_shader_parameter(_Common.PARAM_SDF_ATLAS, _Common.sdf_page(page))")
+	l.append("\t\t_material.set_shader_parameter(_Common.PARAM_COLOR_ATLAS, _Common.color_page(page))")
+	l.append("\t\t_material.set_shader_parameter(_Common.PARAM_ATLAS_UV_RECT, f[_Common.KEY_UV])")
 	l.append("\t\t_facing = facing_name")
 	l.append("")
 	return "\n".join(l)
@@ -406,6 +429,10 @@ static func build_dynamic_assets_source(entries: Array[AtlasManifest.Entry], pag
 	lines.append("")
 	lines.append(_dynamic_data_class())
 	lines.append(_dynamic_renderer_class(common_res_path))
+	# Outer-class-level copy of _Common -- see build_static_assets_source's own comment on its
+	# identical line for why this is needed (spawn() is outer-class code, not inside Renderer).
+	lines.append("const _Common := preload(\"%s\")" % common_res_path)
+	lines.append("")
 
 	var rows := _collect_dynamic_rows(entries, page_dims)
 	for row in rows:
@@ -422,7 +449,7 @@ static func build_dynamic_assets_source(entries: Array[AtlasManifest.Entry], pag
 	lines.append("")
 	lines.append("static func spawn(kind: StringName) -> Renderer:")
 	lines.append("\tvar row: Dictionary = _ROWS[kind]")
-	lines.append("\treturn Renderer.new(Data.new(row[\"facings\"], row[\"default_facing\"]))")
+	lines.append("\treturn Renderer.new(Data.new(row[_Common.KEY_FACINGS], row[_Common.KEY_DEFAULT_FACING]))")
 	return "\n".join(lines)
 
 

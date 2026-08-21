@@ -181,6 +181,45 @@ func test_render_common_source_references_all_shader_and_page_paths() -> void:
 	assert_eq(src.count("preload(\"%s\")" % _DUMMY_TEXTURE), 4)
 
 
+## Locks in the shared KEY_*/PARAM_*/VARIANT_WIND StringName constant vocabulary (2026-08-21 (4)) --
+## both material-cache functions read shader parameter names and the variant check through these
+## instead of raw literals.
+func test_render_common_source_declares_key_and_param_constants() -> void:
+	var src := AssetClassWriter.build_render_common_source(1.0,
+		_DUMMY_SHADER, _DUMMY_SHADER, _DUMMY_SHADER, _pages(1), _pages(1))
+	assert_contains(src, "const KEY_PAGE := &\"page\"")
+	assert_contains(src, "const KEY_VARIANT := &\"variant\"")
+	assert_contains(src, "const KEY_UV := &\"uv\"")
+	assert_contains(src, "const KEY_FACINGS := &\"facings\"")
+	assert_contains(src, "const KEY_DEFAULT_FACING := &\"default_facing\"")
+	assert_contains(src, "const VARIANT_WIND := &\"wind\"")
+	assert_contains(src, "const PARAM_SDF_ATLAS := &\"sdf_atlas\"")
+	assert_contains(src, "const PARAM_COLOR_ATLAS := &\"color_atlas\"")
+	assert_contains(src, "const PARAM_SPREAD_CELLS := &\"spread_cells\"")
+	assert_contains(src, "const PARAM_ATLAS_UV_RECT := &\"atlas_uv_rect\"")
+	assert_contains(src, "variant == VARIANT_WIND")
+	assert_contains(src, "set_shader_parameter(PARAM_SDF_ATLAS,")
+	assert_eq(src.count("\"sdf_atlas\""), 1, "the literal should appear exactly once -- inside PARAM_SDF_ATLAS's own declaration, never re-hardcoded at a call site")
+
+
+## Locks in that spawn()'s own body stopped reading `_ROWS` entries via raw string literals -- both
+## static and dynamic now go through the outer-class-level `_Common` copy (see
+## build_static_assets_source's own comment on why spawn() needs its own, separate from Renderer's).
+func test_spawn_reads_rows_through_common_key_constants_not_raw_literals() -> void:
+	var entries: Array[AtlasManifest.Entry] = [
+		_entry("rock_a", "rock_a", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_PROP),
+		_entry("wolf_n", "wolf_n", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_CREATURE, "n"),
+	]
+	var static_src := AssetClassWriter.build_static_assets_source(entries, _page_dims(), _DUMMY_COMMON)
+	assert_contains(static_src, "const _Common := preload(\"%s\")" % _DUMMY_COMMON)
+	assert_contains(static_src, "Data.new(row[_Common.KEY_PAGE], row[_Common.KEY_VARIANT], row[_Common.KEY_UV])")
+	assert_false(static_src.contains("row[\"page\"]"))
+
+	var dynamic_src := AssetClassWriter.build_dynamic_assets_source(entries, _page_dims(), _DUMMY_COMMON)
+	assert_contains(dynamic_src, "Data.new(row[_Common.KEY_FACINGS], row[_Common.KEY_DEFAULT_FACING])")
+	assert_false(dynamic_src.contains("row[\"facings\"]"))
+
+
 func test_generated_render_common_source_parses_cleanly() -> void:
 	var src := AssetClassWriter.build_render_common_source(1.0,
 		_DUMMY_SHADER, _DUMMY_SHADER, _DUMMY_SHADER, _pages(1), _pages(1))
