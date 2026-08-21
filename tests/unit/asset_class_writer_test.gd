@@ -2,17 +2,19 @@ extends "res://tests/framework/node_test_case.gd"
 ## AssetClassWriter: generated static_assets.gd/dynamic_assets.gd/_render_common.gd source text,
 ## built from a fake Array[AtlasManifest.Entry] -- no real bake/export needed, matching
 ## AtlasManifest's own test style (build_* is directly assertable, no disk round-trip). Category/
-## facing are passed explicitly through `_entry()`'s trailing params (never encoded in
-## `source_path`, which is just an opaque store key now -- see AssetClassNaming/AssetClassWriter's
-## own doc comments for the cutover away from the old folder-path convention). Creature "family" has
-## no param of its own -- it's derived from `asset_name` itself (a trailing "_<facing>" suffix
-## stripped, see AssetClassNaming.creature_family_from_name), so `_entry()`'s `asset_name` values
-## below are deliberately name-prefixed like "wolf_n"/"wolf_e" wherever a test needs grouping.
+## facing are passed explicitly through `_entry()`'s trailing params. `_entry()`'s `source_path` param
+## (its 2nd) doubles as each row's actual StringName path value now (2026-08-21 (3), see
+## AssetClassWriter's own doc comment) -- deliberately distinct from `asset_name` in the collision
+## tests below, to prove the identifier can collide (const_case) while the path never does. Creature
+## "family" has no param of its own -- it's derived from `asset_name` itself (a trailing "_<facing>"
+## suffix stripped, see AssetClassNaming.creature_family_from_name), so `_entry()`'s `asset_name`
+## values below are deliberately name-prefixed like "wolf_n"/"wolf_e" wherever a test needs grouping.
 ##
 ## Each generated file now holds exactly ONE shared `Renderer`/`Data` pair (not one class per asset/
 ## family, see AssetClassWriter's own doc comment for the collapse) -- per-asset/family generated
-## output is just one unscoped `enum` member + one positional row in a shared `const _ROWS:
-## Array[Dictionary]` (2026-08-21 (2) -- replaced the earlier `static var NAME: Data` +
+## output is just one `const NAME := &"path"` StringName constant + one entry in a shared
+## `const _ROWS: Dictionary[StringName, Dictionary]` (2026-08-21 (3) -- replaced an `enum { ... }` +
+## positional `Array[Dictionary]` shape, itself replacing an earlier `static var NAME: Data` +
 ## `_static_init()` assignment shape; see AssetClassWriter's own doc comment).
 ## `_DUMMY_COMMON` is a real, hand-written fixture standing in for a real export's generated
 ## _render_common.gd (which the shared `Renderer` classes preload() by path) -- see its own doc
@@ -45,8 +47,8 @@ func _pages(n: int) -> PackedStringArray:
 ## GDScript.new()+source_code+reload() (no real class_name registration happens for a script loaded
 ## this way, the same reason _render_common.gd had to become an independent preloaded file rather
 ## than a nested-class-reachable member, see AssetClassWriter's own doc comment). Every per-asset
-## declaration is now a compile-time `enum`/`const` (2026-08-21 (2)), so unlike this helper's earlier
-## history there's no static-constructor call needed here at all -- `.new()` alone is enough.
+## declaration is a compile-time `const`, so there's no static-constructor call needed here at all --
+## `.new()` alone is enough.
 func _compiled_instance(src: String) -> RefCounted:
 	var script := GDScript.new()
 	script.source_code = src
@@ -54,32 +56,33 @@ func _compiled_instance(src: String) -> RefCounted:
 	return script.new()
 
 
-func test_static_source_has_class_name_and_one_enum_member_per_prop() -> void:
+func test_static_source_has_class_name_and_one_const_per_prop() -> void:
 	var entries: Array[AtlasManifest.Entry] = [_entry("rock_a", "rock_a", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_PROP)]
 	var src := AssetClassWriter.build_static_assets_source(entries, _page_dims(), _DUMMY_COMMON)
 	assert_contains(src, "class_name StaticAssets")
-	assert_contains(src, "enum { ROCK_A }")
+	assert_contains(src, "const ROCK_A := &\"rock_a\"")
 	assert_contains(src, "# ROCK_A")
 
 
-func test_static_source_names_collide_get_auto_suffixed() -> void:
+func test_static_source_names_collide_get_auto_suffixed_but_paths_stay_distinct() -> void:
 	var entries: Array[AtlasManifest.Entry] = [
 		_entry("rock", "a1", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_PROP),
 		_entry("rock", "a2", 0, Rect2i(10, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_WIND_PLANT),
 	]
 	var src := AssetClassWriter.build_static_assets_source(entries, _page_dims(), _DUMMY_COMMON)
-	assert_contains(src, "enum { ROCK, ROCK_2 }")
+	assert_contains(src, "const ROCK := &\"a1\"")
+	assert_contains(src, "const ROCK_2 := &\"a2\"")
 
 
 ## An asset named e.g. "tree" const-cases to "TREE" -- no longer risks shadowing Godot's native `Tree`
 ## class the way the old per-asset `class Tree extends ...:` codegen briefly did earlier this session,
-## since neither an enum member nor (before it) a `static var` identifier ever triggers the editor's
-## "hides a native class" warning. Locks in that the ClassDB.class_exists suffix guard was correctly
-## removed, not just forgotten.
+## since a plain member identifier (a `const`, formerly an `enum` member, formerly a `static var`)
+## never triggers the editor's "hides a native class" warning. Locks in that the ClassDB.class_exists
+## suffix guard was correctly removed, not just forgotten.
 func test_static_source_name_matching_native_class_name_is_not_suffixed() -> void:
 	var entries: Array[AtlasManifest.Entry] = [_entry("tree", "tree", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_PROP)]
 	var src := AssetClassWriter.build_static_assets_source(entries, _page_dims(), _DUMMY_COMMON)
-	assert_contains(src, "enum { TREE }")
+	assert_contains(src, "const TREE := &\"tree\"")
 	assert_false(src.contains("TREE_2"))
 
 
@@ -96,7 +99,7 @@ func test_static_source_plants_reference_wind_material_others_base() -> void:
 func test_fx_category_also_codegens_as_static_base() -> void:
 	var entries: Array[AtlasManifest.Entry] = [_entry("spark", "spark", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_FX)]
 	var src := AssetClassWriter.build_static_assets_source(entries, _page_dims(), _DUMMY_COMMON)
-	assert_contains(src, "enum { SPARK }")
+	assert_contains(src, "const SPARK := &\"spark\"")
 	assert_contains(src, "\"variant\": \"base\"")
 
 
@@ -115,7 +118,7 @@ func test_dynamic_source_groups_facings_under_one_family_row() -> void:
 	]
 	var src := AssetClassWriter.build_dynamic_assets_source(entries, _page_dims(), _DUMMY_COMMON)
 	assert_contains(src, "class_name DynamicAssets")
-	assert_contains(src, "enum { WOLF }")
+	assert_contains(src, "const WOLF := &\"wolf\"")
 	assert_contains(src, "\"n\": {")
 	assert_contains(src, "\"e\": {")
 	assert_eq(src.count("# WOLF"), 1)
@@ -140,7 +143,7 @@ func test_demo_scene_scatters_every_static_row_and_spawns_every_dynamic_family()
 	assert_contains(src, "StaticAssets.FERN")
 	assert_contains(src, "DynamicAssets.WOLF")
 	assert_contains(src, "_click_renderer = s0")
-	assert_contains(src, "func _scatter_static(kind: int,")
+	assert_contains(src, "func _scatter_static(kind: StringName,")
 	assert_contains(src, "func _unhandled_input(")
 
 
@@ -159,7 +162,8 @@ func test_demo_scene_names_match_the_real_static_and_dynamic_sources() -> void:
 	]
 	var static_src := AssetClassWriter.build_static_assets_source(entries, _page_dims(), _DUMMY_COMMON)
 	var demo_src := AssetClassWriter.build_demo_scene_source(entries, _page_dims())
-	assert_contains(static_src, "enum { ROCK, ROCK_2 }")
+	assert_contains(static_src, "const ROCK := &\"a1\"")
+	assert_contains(static_src, "const ROCK_2 := &\"a2\"")
 	assert_contains(demo_src, "StaticAssets.ROCK,")
 	assert_contains(demo_src, "StaticAssets.ROCK_2,")
 
@@ -207,14 +211,13 @@ func test_generated_dynamic_assets_source_parses_cleanly() -> void:
 	assert_eq(script.reload(), OK)
 
 
-## Locks in the empty-batch shape too -- `enum {}` / `const _ROWS: Array[Dictionary] = []` must still
-## be legal GDScript (spawn()'s own body is unconditional text now, no more "pass" placeholder branch
-## to separately verify).
+## Locks in the empty-batch shape too -- `const _ROWS: Dictionary[StringName, Dictionary] = {}` (with
+## no `const NAME := ...` declarations at all) must still be legal GDScript (spawn()'s own body is
+## unconditional text, no "pass" placeholder branch to separately verify).
 func test_generated_static_assets_source_parses_cleanly_when_empty() -> void:
 	var entries: Array[AtlasManifest.Entry] = []
 	var src := AssetClassWriter.build_static_assets_source(entries, _page_dims(), _DUMMY_COMMON)
-	assert_contains(src, "enum {}")
-	assert_contains(src, "const _ROWS: Array[Dictionary] = []")
+	assert_contains(src, "const _ROWS: Dictionary[StringName, Dictionary] = {}")
 	var script := GDScript.new()
 	script.source_code = src
 	assert_eq(script.reload(), OK)
@@ -222,9 +225,9 @@ func test_generated_static_assets_source_parses_cleanly_when_empty() -> void:
 
 ## Deepest check -- exercises the generated free-list logic against real MultiMesh semantics,
 ## including the instance_count-wipe trap the design has to work around (see
-## AssetClassWriter._static_renderer_class's own doc comment on _grow_to). `inst.ROCK_A` is now a
-## plain `int` (an unscoped enum member) rather than a pre-built `Data` object, but `spawn()` still
-## takes it positionally, so this call site is unchanged from before the enum collapse.
+## AssetClassWriter._static_renderer_class's own doc comment on _grow_to). `inst.ROCK_A` is a
+## `StringName` (its own real source_path, "rock_a") rather than a pre-built `Data` object or an int
+## ordinal, but `spawn()` still takes it positionally, so this call site is unaffected either way.
 func test_generated_static_asset_place_remove_reuses_slot() -> void:
 	var entries: Array[AtlasManifest.Entry] = [_entry("rock_a", "rock_a", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_PROP)]
 	var src := AssetClassWriter.build_static_assets_source(entries, _page_dims(), _DUMMY_COMMON)

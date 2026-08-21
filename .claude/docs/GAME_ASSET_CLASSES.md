@@ -16,12 +16,13 @@ GDScript files written into the same target dir on every export: `static_assets.
 render-class files holds
 exactly ONE shared `Renderer` class + ONE shared `Data` class (`extends Resource`, plain fields, no
 `@export`) — never one class per asset (collapsed 2026-08-20 (3), see "Codegen collapsed into shared
-Renderer/Data classes" below).** A static-batchable asset / creature family is just one unscoped
-`enum` member + one row in a shared `const _ROWS: Array[Dictionary]` lookup table (2026-08-21 (2),
-see "Per-asset identifiers became an enum + row table" below — replaced an earlier `static var NAME:
-Data` + `_static_init()` shape); game code calls the shared `StaticAssets.spawn(StaticAssets.ROCK_A)`
-/ `DynamicAssets.spawn(DynamicAssets.WOLF)` instead of hand-writing manifest-lookup + MultiMesh-wiring
-boilerplate per asset. Only two real
+Renderer/Data classes" below).** A static-batchable asset / creature family is just one
+`const NAME := &"unique/path"` StringName constant + one entry in a shared `const _ROWS:
+Dictionary[StringName, Dictionary]` lookup table (2026-08-21 (3), see "Identifiers became const
+StringName paths" below — replaced an intermediate unscoped-`enum`-+-positional-`Array` shape, itself
+replacing an earlier `static var NAME: Data` + `_static_init()` shape); game code calls the shared
+`StaticAssets.spawn(StaticAssets.ROCK_A)` / `DynamicAssets.spawn(DynamicAssets.WOLF)` instead of
+hand-writing manifest-lookup + MultiMesh-wiring boilerplate per asset. Only two real
 `class_name`s are ever registered regardless of library size (hundreds of assets would otherwise mean
 hundreds of global class names) — true both before and after the collapse, but the collapse also
 means the GENERATED FILE ITSELF no longer grows one duplicated ~35-line class per asset.
@@ -140,16 +141,17 @@ own explicit setting rather than computed.
 Data (`documents/`):
 - `AssetClassNaming` — pure stored-value decoder (`codegen_category`/`codegen_variant`) plus
   `creature_family_from_name` (name-based family derivation, see above) plus `const_case` identifier
-  sanitization (SCREAMING_SNAKE_CASE identifiers — an enum member name today, was a `static var` name
-  before 2026-08-21 (2), PascalCase CLASS names before that; `pascal_case` itself was removed with the
-  2026-08-20 (3) collapse below since there's no per-asset/family class left to name). No longer
-  touches `AssetStore`/paths at all.
+  sanitization (SCREAMING_SNAKE_CASE identifiers — a `const` name today, was an `enum` member before
+  2026-08-21 (3), a `static var` name before that, PascalCase CLASS names before that; `pascal_case`
+  itself was removed with the 2026-08-20 (3) collapse below since there's no per-asset/family class
+  left to name). No longer touches `AssetStore`/paths at all.
 - `AssetClassWriter` — `build_render_common_source` (unchanged) + `build_static_assets_source`/
   `build_dynamic_assets_source` (pure text builders, directly assertable, each emitting one shared
   `Renderer`/`Data` pair via `_static_data_class`/`_static_renderer_class`/`_dynamic_data_class`/
-  `_dynamic_renderer_class`, then one unscoped `enum` member + one positional `const _ROWS:
-  Array[Dictionary]` row per entry (2026-08-21 (2), via `_static_row_text`/`_dynamic_row_text`) — both
-  now read from `_collect_static_rows`/`_collect_dynamic_rows`, see "Generated demo scene" below) +
+  `_dynamic_renderer_class`, then one `const NAME := &"path"` StringName constant + one `const _ROWS:
+  Dictionary[StringName, Dictionary]` entry per asset/family (2026-08-21 (3), via
+  `_static_row_text`/`_dynamic_row_text`) — both now read from `_collect_static_rows`/
+  `_collect_dynamic_rows`, see "Generated demo scene" below) +
   `build_demo_scene_source`/`build_demo_scene_tscn` (same "Generated demo scene" section) + a thin
   `write` — same split as `AtlasManifest`. Reads only `Array[AtlasManifest.Entry]` + `page_dims` + filenames;
   `Entry.render_category`/`creature_facing` are sourced from `AssetDocument` at export-prep time (a
@@ -381,6 +383,53 @@ case anywhere in `AssetClassWriter`) — an empty batch is simply `enum {}` / `c
 Array[Dictionary] = []`, and `spawn()` would only ever be called with an out-of-range `kind` if game
 code passed one that was never a real declared member, which isn't this generator's problem to guard
 against (same "trust the caller" boundary the rest of this codebase's generated API already has).
+
+## 2026-08-21 (3): identifiers became const StringName paths
+
+Same day, one more turn: the user asked for the `enum` above to become `const` `StringName`
+constants instead, each value "a unique path for each asset" rather than an opaque `int` ordinal.
+Confirmed via AskUserQuestion: the path is the asset's own `AtlasManifest.Entry.source_path` — the
+stable AssetStore virtual path (e.g. `"props/rock_a"`), already guaranteed unique by the store itself,
+so no suffixing is ever needed at the VALUE level (unlike the const_case'd IDENTIFIER, which still can
+collide and still gets `_unique_name`-suffixed exactly as before — two different paths, e.g.
+`"props/rock-a"` and `"creatures/rock_a"`, can const-case to the same `ROCK_A`). A creature family
+(several facing entries merged into one row) has no single real `source_path` of its own, so it uses
+its own derived family string instead (e.g. `"wolf"`) — synthetic but still unique, since two
+different families never share a derived name (the same `_unique_name` guarantee that already applied
+to the family's IDENTIFIER now also covers its path).
+
+```gdscript
+const ROCK_A := &"props/rock_a"
+const FERN := &"plants/fern"
+
+const _ROWS: Dictionary[StringName, Dictionary] = {
+	&"props/rock_a": {"page": 0, "variant": "base", "uv": Color(...)},   # ROCK_A
+	&"plants/fern": {"page": 0, "variant": "wind", "uv": Color(...)},   # FERN
+}
+
+static func spawn(kind: StringName) -> Renderer:
+	var row: Dictionary = _ROWS[kind]
+	return Renderer.new(Data.new(row["page"], row["variant"], row["uv"]))
+```
+
+`_ROWS`'s own keys are the raw `&"..."` literal again, not a reference to the sibling `const ROCK_A`
+symbol — same "don't introduce an untested GDScript const/collection edge case" caution the (2) section
+above already applied when it chose a positional `Array` over a `Dictionary` keyed BY enum members; a
+const-to-const reference as a dict-literal key is normally unremarkable in GDScript (e.g. `const B :=
+A + 1`), but repeating one short literal string costs nothing and removes the question entirely. This
+also fully retires the ONE thing the enum design still needed bookkeeping for — row `i` in `_ROWS` had
+to correspond to enum member `i`, mitigated only by a non-load-bearing trailing comment; a dict keyed
+directly by each asset's own path has no positional dependency left at all (the `# NAME` comment stays,
+purely for human readability now).
+
+`Data`/`Renderer` are UNCHANGED again — only the identifier's own type changed (`StringName` instead
+of `int`), and `StaticAssets.ROCK_A`/`DynamicAssets.WOLF` call sites (this doc, the demo generator's
+own output, real game code) needed zero changes, same as every prior step of this identifier's
+evolution — a `const`, an unscoped `enum` member, and a `static var` are all just `ClassName.NAME`
+access. `_collect_static_rows`/`_collect_dynamic_rows` each gained a `"path"` key (`e.source_path` for
+static rows; the already-computed `raw_family` string for dynamic rows) alongside their existing
+`"name"`/`"size"` keys — no new derivation needed for the dynamic side, just stashing a value the loop
+already had in hand.
 
 ## Related precedent this feature builds on
 

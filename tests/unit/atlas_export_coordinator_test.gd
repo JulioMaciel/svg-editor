@@ -411,9 +411,9 @@ func test_run_export_generates_classes_from_doc_render_category_fields() -> void
 	assert_true(FileAccess.file_exists(_TARGET_DIR.path_join(AssetClassWriter.DEMO_SCENE_SCRIPT_FILENAME)))
 	assert_true(FileAccess.file_exists(_TARGET_DIR.path_join(AssetClassWriter.DEMO_SCENE_TSCN_FILENAME)))
 	var static_text := FileAccess.get_file_as_string(_TARGET_DIR.path_join("static_assets.gd"))
-	assert_contains(static_text, "enum { CHAIR }")
+	assert_contains(static_text, "const CHAIR := &\"chair\"")
 	var dynamic_text := FileAccess.get_file_as_string(_TARGET_DIR.path_join("dynamic_assets.gd"))
-	assert_contains(dynamic_text, "enum { WOLF }")
+	assert_contains(dynamic_text, "const WOLF := &\"wolf\"")
 	assert_contains(dynamic_text, "\"n\": {")
 	var demo_text := FileAccess.get_file_as_string(_TARGET_DIR.path_join(AssetClassWriter.DEMO_SCENE_SCRIPT_FILENAME))
 	assert_contains(demo_text, "StaticAssets.CHAIR")
@@ -434,7 +434,7 @@ func test_second_unchanged_export_preserves_render_category_through_cache_hit() 
 	assert_true(await c.run_export(store))
 	assert_true(await c.run_export(store))
 	var static_text := FileAccess.get_file_as_string(_TARGET_DIR.path_join("static_assets.gd"))
-	assert_contains(static_text, "enum { CHAIR }")
+	assert_contains(static_text, "const CHAIR := &\"chair\"")
 
 
 func test_manifest_records_content_hash_and_exported_at() -> void:
