@@ -8,8 +8,12 @@ extends "res://tests/framework/node_test_case.gd"
 ## no param of its own -- it's derived from `asset_name` itself (a trailing "_<facing>" suffix
 ## stripped, see AssetClassNaming.creature_family_from_name), so `_entry()`'s `asset_name` values
 ## below are deliberately name-prefixed like "wolf_n"/"wolf_e" wherever a test needs grouping.
+##
+## Each generated file now holds exactly ONE shared `Renderer`/`Data` pair (not one class per asset/
+## family, see AssetClassWriter's own doc comment for the collapse) -- per-asset/family generated
+## output is just a `static var NAME: Data` declaration + an assignment inside `_static_init()`.
 ## `_DUMMY_COMMON` is a real, hand-written fixture standing in for a real export's generated
-## _render_common.gd (which the static/dynamic builders preload() by path) -- see its own doc
+## _render_common.gd (which the shared `Renderer` classes preload() by path) -- see its own doc
 ## comment. `_DUMMY_SHADER`/`_DUMMY_TEXTURE` are real, always-present repo files used only by the
 ## build_render_common_source tests below, since a real export's res://... paths point into the
 ## GAME project and wouldn't resolve from svg-editor's own res:// root during tests.
@@ -35,11 +39,27 @@ func _pages(n: int) -> PackedStringArray:
 	return out
 
 
-func test_static_source_has_class_name_and_one_inner_class_per_prop() -> void:
+## Compiles `src` and returns a fresh instance, then explicitly re-runs _static_init() -- this suite
+## compiles via GDScript.new()+source_code+reload() (no real class_name registration happens for a
+## script loaded this way, the same reason _render_common.gd had to become an independent preloaded
+## file rather than a nested-class-reachable member, see AssetClassWriter's own doc comment), so
+## rather than trust Godot 4.4+'s "static constructor runs once automatically" timing for this
+## unusual load path, call it explicitly -- harmless since every static var assignment inside is
+## idempotent (a second call just reassigns the same values).
+func _compiled_instance(src: String) -> RefCounted:
+	var script := GDScript.new()
+	script.source_code = src
+	assert_eq(script.reload(), OK)
+	var inst: RefCounted = script.new()
+	inst._static_init()
+	return inst
+
+
+func test_static_source_has_class_name_and_one_static_var_per_prop() -> void:
 	var entries: Array[AtlasManifest.Entry] = [_entry("rock_a", "rock_a", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_PROP)]
 	var src := AssetClassWriter.build_static_assets_source(entries, _page_dims(), _DUMMY_COMMON)
 	assert_contains(src, "class_name StaticAssets")
-	assert_contains(src, "class RockA extends MultiMeshInstance2D:")
+	assert_contains(src, "static var ROCK_A: Data")
 
 
 func test_static_source_names_collide_get_auto_suffixed() -> void:
@@ -48,18 +68,19 @@ func test_static_source_names_collide_get_auto_suffixed() -> void:
 		_entry("rock", "a2", 0, Rect2i(10, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_WIND_PLANT),
 	]
 	var src := AssetClassWriter.build_static_assets_source(entries, _page_dims(), _DUMMY_COMMON)
-	assert_contains(src, "class Rock extends MultiMeshInstance2D:")
-	assert_contains(src, "class Rock_2 extends MultiMeshInstance2D:")
+	assert_contains(src, "static var ROCK: Data")
+	assert_contains(src, "static var ROCK_2: Data")
 
 
-## An asset named e.g. "tree" pascal-cases to "Tree", a real Godot engine class (Control) -- an inner
-## `class Tree extends ...:` compiles but shadows it and triggers the editor's own "hides a native
-## class" warning, so it must get auto-suffixed the same as a real name collision would.
-func test_static_source_name_colliding_with_native_class_gets_suffixed() -> void:
+## An asset named e.g. "tree" const-cases to "TREE" -- no longer risks shadowing Godot's native `Tree`
+## class the way the old per-asset `class Tree extends ...:` codegen briefly did earlier this session,
+## since a `static var` identifier never triggers the editor's "hides a native class" warning. Locks
+## in that the ClassDB.class_exists suffix guard was correctly removed, not just forgotten.
+func test_static_source_name_matching_native_class_name_is_not_suffixed() -> void:
 	var entries: Array[AtlasManifest.Entry] = [_entry("tree", "tree", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_PROP)]
 	var src := AssetClassWriter.build_static_assets_source(entries, _page_dims(), _DUMMY_COMMON)
-	assert_false(src.contains("class Tree extends MultiMeshInstance2D:"))
-	assert_contains(src, "class Tree_2 extends MultiMeshInstance2D:")
+	assert_contains(src, "static var TREE: Data")
+	assert_false(src.contains("TREE_2"))
 
 
 func test_static_source_plants_reference_wind_material_others_base() -> void:
@@ -68,36 +89,36 @@ func test_static_source_plants_reference_wind_material_others_base() -> void:
 		_entry("rock_a", "rock_a", 0, Rect2i(10, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_PROP),
 	]
 	var src := AssetClassWriter.build_static_assets_source(entries, _page_dims(), _DUMMY_COMMON)
-	assert_contains(src, "const _VARIANT := \"wind\"")
-	assert_contains(src, "const _VARIANT := \"base\"")
+	assert_contains(src, "Data.new(0, \"wind\", ")
+	assert_contains(src, "Data.new(0, \"base\", ")
 
 
 func test_fx_category_also_codegens_as_static_base() -> void:
 	var entries: Array[AtlasManifest.Entry] = [_entry("spark", "spark", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_FX)]
 	var src := AssetClassWriter.build_static_assets_source(entries, _page_dims(), _DUMMY_COMMON)
-	assert_contains(src, "class Spark extends MultiMeshInstance2D:")
-	assert_contains(src, "const _VARIANT := \"base\"")
+	assert_contains(src, "static var SPARK: Data")
+	assert_contains(src, "Data.new(0, \"base\", ")
 
 
 func test_uncategorized_entry_is_skipped_gracefully() -> void:
 	var entries: Array[AtlasManifest.Entry] = [_entry("thing", "thing", 0, Rect2i(0, 0, 10, 10))]
 	var static_src := AssetClassWriter.build_static_assets_source(entries, _page_dims(), _DUMMY_COMMON)
 	var dynamic_src := AssetClassWriter.build_dynamic_assets_source(entries, _page_dims(), _DUMMY_COMMON)
-	assert_false(static_src.contains("class Thing"))
-	assert_false(dynamic_src.contains("class Thing"))
+	assert_false(static_src.contains("THING"))
+	assert_false(dynamic_src.contains("THING"))
 
 
-func test_dynamic_source_groups_facings_under_one_family_class() -> void:
+func test_dynamic_source_groups_facings_under_one_family_data_constant() -> void:
 	var entries: Array[AtlasManifest.Entry] = [
 		_entry("wolf_n", "wolf_n", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_CREATURE, "n"),
 		_entry("wolf_e", "wolf_e", 0, Rect2i(10, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_CREATURE, "e"),
 	]
 	var src := AssetClassWriter.build_dynamic_assets_source(entries, _page_dims(), _DUMMY_COMMON)
 	assert_contains(src, "class_name DynamicAssets")
-	assert_contains(src, "class Wolf extends Node2D:")
+	assert_contains(src, "static var WOLF: Data")
 	assert_contains(src, "\"n\": {")
 	assert_contains(src, "\"e\": {")
-	assert_eq(src.count("class Wolf extends Node2D:"), 1)
+	assert_eq(src.count("static var WOLF: Data"), 1)
 
 
 func test_render_common_source_references_all_shader_and_page_paths() -> void:
@@ -139,16 +160,12 @@ func test_generated_dynamic_assets_source_parses_cleanly() -> void:
 
 ## Deepest check -- exercises the generated free-list logic against real MultiMesh semantics,
 ## including the instance_count-wipe trap the design has to work around (see
-## AssetClassWriter._static_inner_class's own doc comment on _grow_to).
+## AssetClassWriter._static_renderer_class's own doc comment on _grow_to).
 func test_generated_static_asset_place_remove_reuses_slot() -> void:
 	var entries: Array[AtlasManifest.Entry] = [_entry("rock_a", "rock_a", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_PROP)]
 	var src := AssetClassWriter.build_static_assets_source(entries, _page_dims(), _DUMMY_COMMON)
-	var script := GDScript.new()
-	script.source_code = src
-	assert_eq(script.reload(), OK)
-	var consts := script.get_script_constant_map()
-	var rock_a_class: GDScript = consts["RockA"]
-	var rock: MultiMeshInstance2D = rock_a_class.new()
+	var inst := _compiled_instance(src)
+	var rock: MultiMeshInstance2D = inst.spawn(inst.ROCK_A)
 	_mount(rock)
 	var id_a: int = rock.place(Transform2D())
 	var id_b: int = rock.place(Transform2D())
@@ -170,12 +187,8 @@ func test_generated_static_asset_place_remove_reuses_slot() -> void:
 func test_generated_static_asset_grows_capacity_and_ids_stay_unique() -> void:
 	var entries: Array[AtlasManifest.Entry] = [_entry("rock_a", "rock_a", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_PROP)]
 	var src := AssetClassWriter.build_static_assets_source(entries, _page_dims(), _DUMMY_COMMON)
-	var script := GDScript.new()
-	script.source_code = src
-	assert_eq(script.reload(), OK)
-	var consts := script.get_script_constant_map()
-	var rock_a_class: GDScript = consts["RockA"]
-	var rock: MultiMeshInstance2D = rock_a_class.new()
+	var inst := _compiled_instance(src)
+	var rock: MultiMeshInstance2D = inst.spawn(inst.ROCK_A)
 	_mount(rock)
 	var seen_ids: Dictionary[int, bool] = {}
 	for i in 21:
@@ -194,13 +207,9 @@ func test_generated_dynamic_asset_set_facing_updates_own_material_uniform() -> v
 		_entry("wolf_e", "wolf_e", 0, Rect2i(10, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_CREATURE, "e"),
 	]
 	var src := AssetClassWriter.build_dynamic_assets_source(entries, _page_dims(), _DUMMY_COMMON)
-	var script := GDScript.new()
-	script.source_code = src
-	assert_eq(script.reload(), OK)
-	var consts := script.get_script_constant_map()
-	var wolf_class: GDScript = consts["Wolf"]
-	var a: Node2D = wolf_class.new()
-	var b: Node2D = wolf_class.new()
+	var inst := _compiled_instance(src)
+	var a: Node2D = inst.spawn(inst.WOLF)
+	var b: Node2D = inst.spawn(inst.WOLF)
 	_mount(a)
 	_mount(b)
 	# Default facing is "e" (alphabetically first of "e"/"n") -- both start there, so `a` must move to

@@ -3,7 +3,7 @@ extends RefCounted
 ## Decodes an asset's stored `render_category`/`creature_facing` (`AssetDocument` fields, set via
 ## the FileSystem dock's "Render Category…" popup, `RenderCategoryPopup`) into `AssetClassWriter`'s
 ## two codegen buckets (`CATEGORY_STATIC`/`CATEGORY_DYNAMIC`) + the wind-vs-base static variant, plus
-## `pascal_case` identifier sanitization shared by both class-name and creature-family-name
+## `const_case` identifier sanitization shared by both static-var and creature-family-name
 ## generation. Replaces the original folder-path-convention decoder outright (full cutover, no path
 ## fallback — see CLAUDE.md's Standing decision and .claude/docs/GAME_ASSET_CLASSES.md). A creature's
 ## grouping "family" has no field of its own — `creature_family_from_name` derives it from the
@@ -60,20 +60,24 @@ static func creature_family_from_name(asset_name: String, facing: String) -> Str
 	return asset_name
 
 
-## Sanitizes an arbitrary name/text fragment into a valid GDScript identifier in PascalCase --
-## splits on '/', '_', '-', and whitespace, capitalizes each token, drops any character outside
-## [A-Za-z0-9], and prefixes an underscore if the result would start with a digit or be empty (a
-## GDScript identifier can't start with a digit).
-static func pascal_case(raw: String) -> String:
+## Sanitizes an arbitrary name/text fragment into a valid GDScript identifier in SCREAMING_SNAKE_CASE
+## -- splits on '/', '_', '-', and whitespace, uppercases each token and joins with '_', drops any
+## character outside [A-Za-z0-9], and prefixes an underscore if the result would start with a digit
+## or be empty (a GDScript identifier can't start with a digit). Used for the `static var` data-
+## constant names `AssetClassWriter` generates (one per static asset / creature family) -- there's no
+## per-asset/family CLASS anymore (see AssetClassWriter's own doc comment for the Renderer/Data
+## split), so PascalCase class-name sanitization (`pascal_case`, removed) no longer applies.
+static func const_case(raw: String) -> String:
 	var tokens := raw.replace("/", " ").replace("_", " ").replace("-", " ").split(" ", false)
-	var out := ""
+	var parts := PackedStringArray()
 	for t: String in tokens:
 		var clean := _only_alnum(t)
 		if clean.is_empty():
 			continue
-		out += clean.substr(0, 1).to_upper() + clean.substr(1)
-	if out.is_empty():
-		return "_Asset"
+		parts.append(clean.to_upper())
+	if parts.is_empty():
+		return "_ASSET"
+	var out := "_".join(parts)
 	if out.substr(0, 1) >= "0" and out.substr(0, 1) <= "9":
 		out = "_" + out
 	return out

@@ -11,11 +11,16 @@ doc only covers what's layered on top of it.
 2026-08-20: Atlas Export gained a third artifact type beyond atlas pages + `atlas_manifest.json` —
 three GDScript files, written into the same target dir on every export: `static_assets.gd`
 (`class_name StaticAssets`), `dynamic_assets.gd` (`class_name DynamicAssets`), and `_render_common.gd`
-(no `class_name` — see "Why a third, common-only file" below). The two named files each hold one
-INNER class per asset (or, for creatures, per asset FAMILY) — game code `preload()`s the file and
-instantiates an inner class directly instead of hand-writing manifest-lookup + MultiMesh-wiring
-boilerplate per asset. Only two real `class_name`s are ever registered regardless of library size
-(hundreds of assets would otherwise mean hundreds of global class names).
+(no `class_name` — see "Why a third, common-only file" below). **Each of the two named files holds
+exactly ONE shared `Renderer` class + ONE shared `Data` class (`extends Resource`, plain fields, no
+`@export`) — never one class per asset (collapsed 2026-08-20 (3), see "Codegen collapsed into shared
+Renderer/Data classes" below).** A static-batchable asset / creature family is just one
+`static var NAME: Data` declaration + one assignment line inside a shared `_static_init()`; game code
+calls the shared `StaticAssets.spawn(StaticAssets.ROCK_A)` / `DynamicAssets.spawn(DynamicAssets.WOLF)`
+instead of hand-writing manifest-lookup + MultiMesh-wiring boilerplate per asset. Only two real
+`class_name`s are ever registered regardless of library size (hundreds of assets would otherwise mean
+hundreds of global class names) — true both before and after the collapse, but the collapse also
+means the GENERATED FILE ITSELF no longer grows one duplicated ~35-line class per asset.
 
 **Why two files, not one.** `MultiMeshInstance2D` batches *many same-looking instances* into one
 draw call — the right fit for anything placed repeatedly and rarely changing appearance once placed:
@@ -54,15 +59,17 @@ checkout, and the exact failure this feature's own test suite hit immediately (`
 GDScript nested classes also have no LEXICAL access to their enclosing class's members (an unqualified
 call from inside a nested class fails too — confirmed empirically, not assumed). `_render_common.gd`
 sidesteps both: it's an independent file with no self-reference of its own, reached via a plain
-`preload()` from inside every inner class (in both `static_assets.gd` and `dynamic_assets.gd`) — a
-preload of a genuinely different file needs neither the global class table nor any nested-class
-scoping trick, so it works identically whether the hosting project has scanned anything yet or not.
+`preload()` from inside the shared `Renderer` class (in both `static_assets.gd` and
+`dynamic_assets.gd` — now just ONE `preload()` site per file instead of one per asset/family, since
+2026-08-20 (3)'s collapse) — a preload of a genuinely different file needs neither the global class
+table nor any nested-class scoping trick, so it works identically whether the hosting project has
+scanned anything yet or not.
 
 ## Standing decision
 
-**`StaticAssets` inner classes: grow-only slot array + tombstones + a free-list, never
-swap-and-shrink.** `place(xform) -> int` returns a PERMANENT slot index — never remapped by another
-instance's `remove()`. This is the correct simple choice specifically because
+**`StaticAssets.Renderer` (one shared class, not one per asset): grow-only slot array + tombstones +
+a free-list, never swap-and-shrink.** `place(xform) -> int` returns a PERMANENT slot index — never
+remapped by another instance's `remove()`. This is the correct simple choice specifically because
 `MultiMesh.instance_count`'s setter reallocates and WIPES the whole transform/custom-data buffer on
 any capacity change — a swap-with-last-visible-slot scheme would need its own handle-indirection
 table on top of that same unavoidable reallocation cost, for no benefit. A removed instance is hidden
@@ -74,28 +81,30 @@ resize wipes them. **This same class covers bullets/projectiles for free** — r
 `place()`/`remove()` churn just recycles free-list slots; no separate pooling wrapper exists or is
 needed.
 
-Each inner class's own atlas UV rect never varies per instance (unlike the page-batching recipe
+A `Renderer` instance's own atlas UV rect never varies per instance (unlike the page-batching recipe
 `PREVIEW_CRISP_EDGES.md` documents, where `INSTANCE_CUSTOM` differs per instance because many
-DIFFERENT assets share one draw call) — it's baked as a `const _UV` and stamped identically onto
-every slot. `_render_common.gd`'s `get_static_material(page, variant)` is a lazy cache keyed by
-`(page, "base"|"wind")`, so every asset class on the same page/variant shares one `ShaderMaterial` —
+DIFFERENT assets share one draw call) — it's read from the injected `Data.uv` (was a baked `const _UV`
+per asset class before the 2026-08-20 (3) collapse) and stamped identically onto every slot.
+`_render_common.gd`'s `get_static_material(page, variant)` is a lazy cache keyed by `(page,
+"base"|"wind")`, so every `Renderer` instance on the same page/variant shares one `ShaderMaterial` —
 safe because the only thing that varies per instance (the UV rect) already travels via
 `INSTANCE_CUSTOM`, not a uniform.
 
-**`DynamicAssets` inner classes: `MeshInstance2D` + `QuadMesh` + a per-node
-`ShaderMaterial.duplicate()`.** A `ShaderMaterial`'s uniforms are global to that one Resource, so a
-shared material can't hold a different `atlas_uv_rect` per creature. `Resource.duplicate()` (default,
-`subresources = false`) deep-copies just the material's own `shader_parameter/*` overrides while
-leaving the referenced `Shader` and page `Texture2D`s shared — every creature gets an independently-
-settable UV uniform with zero duplicate texture loads or shader compiles.
-`_render_common.gd`'s `get_dynamic_material_template(page)` is a per-page cache of a TEMPLATE material
-that's never assigned to a live node directly, only ever `.duplicate()`d from. `set_facing(name)` swaps which
-`_FACINGS` entry (baked at codegen time from all of that family's manifest entries) drives the
-uniform; `_DEFAULT_FACING` is the alphabetically-first member key — **open question, not yet
-resolved**: a top-down game may prefer defaulting to a south/down-facing member when present. Revisit
-once real creature assets exist rather than guessing at a heuristic now. Sizing/placement is plain
-inherited `Node2D.position`/`rotation`/`scale` — no wrapper API, matching how `StaticAssets.place()`
-also bakes size into the caller-supplied `Transform2D`.
+**`DynamicAssets.Renderer` (one shared class, not one per family): `MeshInstance2D` + `QuadMesh` + a
+per-node `ShaderMaterial.duplicate()`.** A `ShaderMaterial`'s uniforms are global to that one
+Resource, so a shared material can't hold a different `atlas_uv_rect` per creature.
+`Resource.duplicate()` (default, `subresources = false`) deep-copies just the material's own
+`shader_parameter/*` overrides while leaving the referenced `Shader` and page `Texture2D`s shared —
+every creature gets an independently-settable UV uniform with zero duplicate texture loads or shader
+compiles. `_render_common.gd`'s `get_dynamic_material_template(page)` is a per-page cache of a
+TEMPLATE material that's never assigned to a live node directly, only ever `.duplicate()`d from.
+`set_facing(name)` swaps which `Data.facings` entry (baked at codegen time from all of that family's
+manifest entries, injected into `Renderer._init` — was a per-family `const _FACINGS` before the
+collapse) drives the uniform; `Data.default_facing` is the alphabetically-first member key — **open
+question, not yet resolved**: a top-down game may prefer defaulting to a south/down-facing member
+when present. Revisit once real creature assets exist rather than guessing at a heuristic now.
+Sizing/placement is plain inherited `Node2D.position`/`rotation`/`scale` — no wrapper API, matching
+how `StaticAssets.Renderer.place()` also bakes size into the caller-supplied `Transform2D`.
 
 **Three shader variants, one shared fragment.** `GamePreviewRenderer._ATLAS_COMMON_SRC` (renamed from
 the old monolithic `CRISP_EDGE_ATLAS_SHADER_SRC`, 2026-08-20) holds the sdf/color-sampling +
@@ -126,11 +135,15 @@ own explicit setting rather than computed.
 
 Data (`documents/`):
 - `AssetClassNaming` — pure stored-value decoder (`codegen_category`/`codegen_variant`) plus
-  `creature_family_from_name` (name-based family derivation, see above) plus `pascal_case` identifier
-  sanitization. No longer touches `AssetStore`/paths at all.
-- `AssetClassWriter` — `build_render_common_source`/`build_static_assets_source`/
-  `build_dynamic_assets_source` (pure text builders, directly assertable) + a thin `write` — same
-  split as `AtlasManifest`. Reads only `Array[AtlasManifest.Entry]` + `page_dims` + filenames;
+  `creature_family_from_name` (name-based family derivation, see above) plus `const_case` identifier
+  sanitization (SCREAMING_SNAKE_CASE `static var` data-constant names — `pascal_case`, which built
+  PascalCase CLASS names, was removed with the 2026-08-20 (3) collapse below since there's no
+  per-asset/family class left to name). No longer touches `AssetStore`/paths at all.
+- `AssetClassWriter` — `build_render_common_source` (unchanged) + `build_static_assets_source`/
+  `build_dynamic_assets_source` (pure text builders, directly assertable, each emitting one shared
+  `Renderer`/`Data` pair via `_static_data_class`/`_static_renderer_class`/`_dynamic_data_class`/
+  `_dynamic_renderer_class`, then one `static var`/`_static_init()` line per entry) + a thin `write` —
+  same split as `AtlasManifest`. Reads only `Array[AtlasManifest.Entry]` + `page_dims` + filenames;
   `Entry.render_category`/`creature_facing` are sourced from `AssetDocument` at export-prep time (a
   fresh bake reads the materialized doc directly; a whole-asset cache hit reuses the previous
   manifest entry's own values verbatim); `Entry.asset_name` feeds `creature_family_from_name`.
@@ -190,6 +203,53 @@ silently alias to Prop in the saved data if FX ever gets its own codegen treatme
 is a fixed N/E/S/W picker, never free text (by explicit user choice — narrower than "any named
 variant," but simpler UI). `AssetDocument.FORMAT_VERSION` 44, `AtlasManifest` v6 — see
 `documents/asset_document.gd`'s own dated comment block for the full field-by-field rationale.
+
+## 2026-08-20 (3): Codegen collapsed into shared Renderer/Data classes
+
+The original one-`class`-per-asset (StaticAssets) / one-`class`-per-family (DynamicAssets) design —
+each generated inner class ~25-35 lines, byte-identical except 3-4 baked `const`s — was flagged as
+duplicated generated code (a real screenshot of `static_assets.gd`'s repeated `class Rock extends
+MultiMeshInstance2D:` boilerplate) and replaced the same day with Godot Resources decoupling data from
+logic, at the user's explicit request. Each generated file now holds exactly ONE shared `Renderer`
+class (`extends MultiMeshInstance2D`/`Node2D`, all the place/move/remove/clear or set_facing logic,
+written once) + ONE shared `Data` class (`extends Resource`, plain `var` fields, deliberately no
+`@export` — matches the sibling stronghold project's own existing Resource-based data-blueprint
+convention, `bp_gd/bp_plant.gd` et al, confirmed by reading it before choosing this shape). A static
+asset / creature family is now just `static var NAME: Data` + one `Data.new(...)` assignment inside a
+shared `static func _static_init() -> void:` (Godot 4.4+'s static-constructor hook, available at this
+project's 4.7.1 target) — game code calls the shared `StaticAssets.spawn(StaticAssets.ROCK_A) ->
+Renderer` / `DynamicAssets.spawn(DynamicAssets.WOLF) -> Renderer`, replacing the old
+`StaticAssets.RockA.new()`/`DynamicAssets.Wolf.new()` per-asset-class call.
+
+Per-asset/family identifiers changed from PascalCase class names (`pascal_case`) to SCREAMING_SNAKE
+`static var` names (`AssetClassNaming.const_case`, same tokenization, upcased-and-`_`-joined instead
+of capitalized-and-concatenated) — collision suffixing (`AssetClassWriter._unique_name`) is otherwise
+unchanged, MINUS its brief `ClassDB.class_exists` native-class-collision guard (added earlier the same
+session for a real reported bug: an asset named "tree" generating `class Tree extends
+MultiMeshInstance2D:`, silently shadowing Godot's own `Tree` control and tripping its "hides a native
+class" editor warning) — that guard is now dead weight and was removed, since a `static var` never
+triggers that warning; a `test_static_source_name_matching_native_class_name_is_not_suffixed`
+regression test locks in the removal (a "tree"-named asset now correctly stays unsuffixed).
+
+Declaration order in generated output is `Data` before `Renderer` in both files (not the reverse) —
+`Renderer._init(data: Data)`/`spawn(data: Data) -> Renderer` type-reference the sibling nested class,
+and while outer-method-referencing-its-own-nested-classes is the well-established-safe GDScript
+direction (the documented broken case, above, is nested-class-reaching-INTO-its-ENCLOSING-class, not
+sibling-to-sibling), ordering data first removes even the theoretical risk for zero cost.
+
+`tests/unit/asset_class_writer_test.gd`'s 3 "exercise real MultiMesh/ShaderMaterial semantics" tests
+needed a new invocation pattern since there's no more per-asset nested class to pull via
+`script.get_script_constant_map()`: `_compiled_instance(src)` compiles the source via the suite's
+existing `GDScript.new()`+`source_code`+`reload()` path, then EXPLICITLY calls `._static_init()` on
+the resulting instance before returning it — rather than trust Godot's "runs once automatically" static-
+constructor timing for this unusual anonymous-script load path (the same path whose lack of real
+`class_name` registration is why `_render_common.gd` had to be an independent file in the first
+place), the explicit call removes the doubt outright (harmless — every `_static_init()` assignment is
+idempotent). Direct member access on the `RefCounted`-typed instance local (`inst.ROCK_A`,
+`inst.spawn(...)`) works fine despite the declared static type not knowing those members — confirmed
+empirically by the passing suite, the same "duck-type through a script-extended base type" mechanic
+the PRE-EXISTING suite already relied on (`rock.place(...)` on a plain `MultiMeshInstance2D`-typed
+local).
 
 ## Related precedent this feature builds on
 

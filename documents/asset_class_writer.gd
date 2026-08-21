@@ -2,23 +2,29 @@ class_name AssetClassWriter
 extends RefCounted
 ## Generates static_assets.gd / dynamic_assets.gd -- ready-to-use game-side GDScript render classes
 ## shipped alongside Atlas Export's existing atlas pages/manifest/shader, so game code can
-## preload()+instantiate an asset's render class instead of hand-writing manifest-reading/MultiMesh
-## wiring per asset. One inner `class <Name> extends MultiMeshInstance2D` per static-batchable asset
-## in StaticAssets (a Prop/Wind Plant/FX-tagged asset -- see AssetClassNaming's `render_category`
-## constants), one inner `class <Family> extends Node2D` per creature family in DynamicAssets. Category
+## preload()+use an asset's data without hand-writing manifest-reading/MultiMesh wiring per asset.
+## Each generated file holds exactly ONE shared `Renderer` class (all the place/move/remove/clear
+## logic, written once) and ONE shared `Data` class (`extends Resource`, plain per-asset fields -- no
+## `@export`, matching the sibling game project's own Resource-based data-blueprint convention, e.g.
+## `bp_gd/bp_plant.gd`). A static-batchable asset in StaticAssets (a Prop/Wind Plant/FX-tagged asset
+## -- see AssetClassNaming's `render_category` constants) or a creature family in DynamicAssets is
+## then just one `static var NAME: Data` + one assignment line inside a shared `_static_init()`, not a
+## whole hand-duplicated class (reverses this file's original one-inner-class-per-asset/family design
+## -- see CLAUDE.md's Standing decision for why). Game code calls the shared
+## `StaticAssets.spawn(StaticAssets.ROCK_A)` / `DynamicAssets.spawn(DynamicAssets.WOLF)`. Category
 ## and, for creatures, facing come from each entry's own `AssetDocument`-sourced fields
 ## (`AtlasManifest.Entry.render_category`/`creature_facing`, set via the FileSystem dock's "Render
 ## Category…" popup, RenderCategoryPopup) -- never derived from the asset's store path. Family (which
-## entries group into one inner class) IS derived from the entry's own `asset_name`, though --
+## entries group into one `Data` constant) IS derived from the entry's own `asset_name`, though --
 ## `AssetClassNaming.creature_family_from_name` strips a trailing "_<facing>" suffix.
 ## Pure `build_*` text builders (no disk IO, directly assertable in tests) + a thin `write` -- same
 ## split as AtlasManifest.
 ##
 ## A third generated file, `_render_common.gd`, holds the shared unit-quad + per-page material-cache
-## logic BOTH StaticAssets' and DynamicAssets' inner classes need. It's deliberately its OWN file
-## with no `class_name`, reached via a plain `preload()` from inside each inner class, rather than
-## living as static members on StaticAssets/DynamicAssets themselves -- GDScript nested classes have
-## no lexical access to their enclosing class's members (an unqualified call from a nested class
+## logic BOTH StaticAssets' and DynamicAssets' `Renderer` classes need. It's deliberately its OWN file
+## with no `class_name`, reached via a plain `preload()` from inside each `Renderer` class, rather
+## than living as static members on StaticAssets/DynamicAssets themselves -- GDScript nested classes
+## have no lexical access to their enclosing class's members (an unqualified call from a nested class
 ## fails to resolve), and qualifying by the outer class's own `class_name` only resolves once the
 ## hosting project's global class scan has actually run over that file (true for a real project file
 ## after a normal editor scan, but NOT true for e.g. a freshly-generated file within the same process
@@ -31,7 +37,7 @@ const COMMON_FILENAME := "_render_common.gd"
 
 
 ## Builds `_render_common.gd`'s full source text -- the shared unit quad + per-page material caches
-## both StaticAssets' and DynamicAssets' inner classes preload().
+## both StaticAssets' and DynamicAssets' `Renderer` classes preload().
 static func build_render_common_source(spread_cells: float, base_shader_res_path: String,
 		wind_shader_res_path: String, single_shader_res_path: String,
 		sdf_page_res_paths: PackedStringArray, color_page_res_paths: PackedStringArray) -> String:
@@ -79,9 +85,9 @@ static func build_render_common_source(spread_cells: float, base_shader_res_path
 	lines.append("\treturn mat")
 	lines.append("")
 	lines.append("## Returns a per-page TEMPLATE material -- never assign this directly to a live node,")
-	lines.append("## only ever .duplicate() it (see DynamicAssets' per-family _init()), so every creature")
-	lines.append("## gets its own independently-settable atlas_uv_rect uniform while still sharing the")
-	lines.append("## compiled shader and page textures.")
+	lines.append("## only ever .duplicate() it (see DynamicAssets.Renderer's own _init()), so every")
+	lines.append("## creature gets its own independently-settable atlas_uv_rect uniform while still")
+	lines.append("## sharing the compiled shader and page textures.")
 	lines.append("static func get_dynamic_material_template(page: int) -> ShaderMaterial:")
 	lines.append("\tif _dynamic_templates.has(page):")
 	lines.append("\t\treturn _dynamic_templates[page]")
@@ -95,54 +101,49 @@ static func build_render_common_source(spread_cells: float, base_shader_res_path
 	return "\n".join(lines)
 
 
-## Builds static_assets.gd's full source text. `entries` outside the static category (see
-## AssetClassNaming.codegen_category, driven by each entry's own stored `render_category`) are
-## skipped, not an error. `common_res_path` is `_render_common.gd`'s own res:// path, preloaded by
-## every inner class.
-static func build_static_assets_source(entries: Array[AtlasManifest.Entry], page_dims: Array[Vector2i],
-		common_res_path: String) -> String:
-	var lines := PackedStringArray()
-	lines.append(_GENERATED_HEADER)
-	lines.append("class_name StaticAssets")
-	lines.append("extends RefCounted")
-	lines.append("")
-
-	var used_names: Dictionary[String, int] = {}
-	for e in entries:
-		if AssetClassNaming.codegen_category(e.render_category) != AssetClassNaming.CATEGORY_STATIC:
-			continue
-		var dims := page_dims[e.page] if e.page < page_dims.size() else Vector2i.ONE
-		var base_name := AssetClassNaming.pascal_case(e.asset_name)
-		var class_name_str := _unique_name(base_name, used_names)
-		var variant := AssetClassNaming.codegen_variant(e.render_category)
-		var uv := _uv_color(e.rect, dims)
-		lines.append(_static_inner_class(class_name_str, e.page, variant, uv, common_res_path))
-	return "\n".join(lines)
-
-
-static func _static_inner_class(inner_name: String, page: int, variant: String, uv: Color, common_res_path: String) -> String:
+## The one shared `Data` class every static asset's `static var` points to -- plain fields, no
+## `@export` (see this file's own doc comment for why), a light Resource wrapper around what used to
+## be 3 baked `const`s per generated inner class.
+static func _static_data_class() -> String:
 	var l := PackedStringArray()
-	l.append("class %s extends MultiMeshInstance2D:" % inner_name)
-	l.append("\tconst _Common := preload(\"%s\")" % common_res_path)
-	l.append("\tconst _PAGE := %d" % page)
-	l.append("\tconst _VARIANT := \"%s\"" % variant)
-	l.append("\tconst _UV := %s" % _color_lit(uv))
+	l.append("class Data extends Resource:")
+	l.append("\tvar page: int")
+	l.append("\tvar variant: String")
+	l.append("\tvar uv: Color")
 	l.append("")
+	l.append("\tfunc _init(p_page: int = 0, p_variant: String = \"\", p_uv: Color = Color()) -> void:")
+	l.append("\t\tpage = p_page")
+	l.append("\t\tvariant = p_variant")
+	l.append("\t\tuv = p_uv")
+	l.append("")
+	return "\n".join(l)
+
+
+## The one shared `Renderer` class every static asset spawns through `StaticAssets.spawn(data)` --
+## identical body to the old per-asset inner class, just reading `_data.page`/`_data.variant`/
+## `_data.uv` (injected at `_init`) instead of 3 baked consts.
+static func _static_renderer_class(common_res_path: String) -> String:
+	var l := PackedStringArray()
+	l.append("class Renderer extends MultiMeshInstance2D:")
+	l.append("\tconst _Common := preload(\"%s\")" % common_res_path)
+	l.append("")
+	l.append("\tvar _data: Data")
 	l.append("\tvar _capacity := 8")
 	l.append("\tvar _live_count := 0")
 	l.append("\tvar _free_list: Array[int] = []")
 	l.append("")
-	l.append("\tfunc _init() -> void:")
+	l.append("\tfunc _init(data: Data) -> void:")
+	l.append("\t\t_data = data")
 	l.append("\t\tvar mm := MultiMesh.new()")
 	l.append("\t\tmm.transform_format = MultiMesh.TRANSFORM_2D")
 	l.append("\t\tmm.use_custom_data = true")
 	l.append("\t\tmm.mesh = _Common.shared_quad()")
 	l.append("\t\tmm.instance_count = _capacity")
 	l.append("\t\tfor i in _capacity:")
-	l.append("\t\t\tmm.set_instance_custom_data(i, _UV)")
+	l.append("\t\t\tmm.set_instance_custom_data(i, _data.uv)")
 	l.append("\t\t\tmm.set_instance_transform_2d(i, _Common.HIDDEN_XFORM)")
 	l.append("\t\tmultimesh = mm")
-	l.append("\t\tmaterial = _Common.get_static_material(_PAGE, _VARIANT)")
+	l.append("\t\tmaterial = _Common.get_static_material(_data.page, _data.variant)")
 	l.append("")
 	l.append("\t## Places a new copy at `xform`, returning a stable handle for move()/remove(). Reuses a")
 	l.append("\t## freed slot (see remove()) before growing -- this same call is what a bullet/projectile")
@@ -180,7 +181,7 @@ static func _static_inner_class(inner_name: String, page: int, variant: String, 
 	l.append("\t\t\tsaved.append(multimesh.get_instance_transform_2d(i))")
 	l.append("\t\tmultimesh.instance_count = new_capacity")
 	l.append("\t\tfor i in new_capacity:")
-	l.append("\t\t\tmultimesh.set_instance_custom_data(i, _UV)")
+	l.append("\t\t\tmultimesh.set_instance_custom_data(i, _data.uv)")
 	l.append("\t\t\tmultimesh.set_instance_transform_2d(i, _Common.HIDDEN_XFORM)")
 	l.append("\t\tfor i in _live_count:")
 	l.append("\t\t\tmultimesh.set_instance_transform_2d(i, saved[i])")
@@ -189,78 +190,90 @@ static func _static_inner_class(inner_name: String, page: int, variant: String, 
 	return "\n".join(l)
 
 
-## Builds dynamic_assets.gd's full source text. Entries outside the dynamic category are skipped;
-## entries whose `AssetClassNaming.creature_family_from_name(asset_name, creature_facing)` derives
-## the same family collapse into one inner class with one `_FACINGS` entry per `creature_facing`.
-## `common_res_path` is `_render_common.gd`'s own res:// path, preloaded by every inner class.
-static func build_dynamic_assets_source(entries: Array[AtlasManifest.Entry], page_dims: Array[Vector2i],
+## Builds static_assets.gd's full source text: one shared `Renderer`/`Data` pair (see this file's own
+## doc comment), then one `static var NAME: Data` + one `_static_init()` assignment line per static
+## asset (see AssetClassNaming.codegen_category, driven by each entry's own stored `render_category`)
+## -- entries outside the static category are skipped, not an error. `common_res_path` is
+## `_render_common.gd`'s own res:// path, preloaded once by the shared `Renderer` class.
+static func build_static_assets_source(entries: Array[AtlasManifest.Entry], page_dims: Array[Vector2i],
 		common_res_path: String) -> String:
 	var lines := PackedStringArray()
 	lines.append(_GENERATED_HEADER)
-	lines.append("class_name DynamicAssets")
+	lines.append("class_name StaticAssets")
 	lines.append("extends RefCounted")
 	lines.append("")
+	lines.append(_static_data_class())
+	lines.append(_static_renderer_class(common_res_path))
 
-	var families: Dictionary[String, Dictionary] = {}          # class name -> {member_key: {"page","uv"}}
-	var family_class_by_raw: Dictionary[String, String] = {}   # raw family string -> resolved class name
-	var family_used_names: Dictionary[String, int] = {}
+	var used_names: Dictionary[String, int] = {}
+	var var_decls := PackedStringArray()
+	var init_lines := PackedStringArray()
+	init_lines.append("static func _static_init() -> void:")
 	for e in entries:
-		if AssetClassNaming.codegen_category(e.render_category) != AssetClassNaming.CATEGORY_DYNAMIC:
+		if AssetClassNaming.codegen_category(e.render_category) != AssetClassNaming.CATEGORY_STATIC:
 			continue
-		var raw_family := AssetClassNaming.creature_family_from_name(e.asset_name, e.creature_facing)
-		if raw_family.is_empty():
-			continue
-		var class_name_str: String
-		if family_class_by_raw.has(raw_family):
-			class_name_str = family_class_by_raw[raw_family]
-		else:
-			class_name_str = _unique_name(AssetClassNaming.pascal_case(raw_family), family_used_names)
-			family_class_by_raw[raw_family] = class_name_str
-		if not families.has(class_name_str):
-			families[class_name_str] = {}
-		var member_key := e.creature_facing if not e.creature_facing.is_empty() else "default"
 		var dims := page_dims[e.page] if e.page < page_dims.size() else Vector2i.ONE
-		var member: Dictionary = families[class_name_str]
-		member[member_key] = {"page": e.page, "uv": _uv_color(e.rect, dims)}
-
-	for class_name_str: String in families:
-		lines.append(_dynamic_inner_class(class_name_str, families[class_name_str], common_res_path))
+		var name := _unique_name(AssetClassNaming.const_case(e.asset_name), used_names)
+		var variant := AssetClassNaming.codegen_variant(e.render_category)
+		var uv := _uv_color(e.rect, dims)
+		var_decls.append("static var %s: Data" % name)
+		init_lines.append("\t%s = Data.new(%d, \"%s\", %s)" % [name, e.page, variant, _color_lit(uv)])
+	if var_decls.is_empty():
+		init_lines.append("\tpass")  # empty batch still needs a legal function body
+	lines.append_array(var_decls)
+	lines.append("")
+	lines.append_array(init_lines)
+	lines.append("")
+	lines.append("static func spawn(data: Data) -> Renderer:")
+	lines.append("\treturn Renderer.new(data)")
 	return "\n".join(lines)
 
 
-static func _dynamic_inner_class(inner_name: String, members: Dictionary, common_res_path: String) -> String:
-	var keys: Array = members.keys()
-	keys.sort()
-	var default_key: String = (keys[0] as String) if not keys.is_empty() else "default"
+## The one shared `Data` class every creature family's `static var` points to -- `facings` maps a
+## facing key ("n"/"e"/"s"/"w"/"default") to `{"page":int,"uv":Color}`, `default_facing` is the
+## initial facing `Renderer._init` shows.
+static func _dynamic_data_class() -> String:
 	var l := PackedStringArray()
-	l.append("class %s extends Node2D:" % inner_name)
-	l.append("\tconst _Common := preload(\"%s\")" % common_res_path)
-	l.append("\tconst _FACINGS: Dictionary[String, Dictionary] = {")
-	for k in keys:
-		var m: Dictionary = members[k]
-		l.append("\t\t\"%s\": {\"page\": %d, \"uv\": %s}," % [k, int(m["page"]), _color_lit(m["uv"])])
-	l.append("\t}")
-	l.append("\tconst _DEFAULT_FACING := \"%s\"" % default_key)
+	l.append("class Data extends Resource:")
+	l.append("\tvar facings: Dictionary[String, Dictionary]")
+	l.append("\tvar default_facing: String")
 	l.append("")
+	l.append("\tfunc _init(p_facings: Dictionary[String, Dictionary], p_default_facing: String) -> void:")
+	l.append("\t\tfacings = p_facings")
+	l.append("\t\tdefault_facing = p_default_facing")
+	l.append("")
+	return "\n".join(l)
+
+
+## The one shared `Renderer` class every creature family spawns through `DynamicAssets.spawn(data)` --
+## identical `_init`/`set_facing` body to the old per-family inner class, just reading
+## `_data.facings`/`_data.default_facing` (injected at `_init`) instead of 2 baked consts.
+static func _dynamic_renderer_class(common_res_path: String) -> String:
+	var l := PackedStringArray()
+	l.append("class Renderer extends Node2D:")
+	l.append("\tconst _Common := preload(\"%s\")" % common_res_path)
+	l.append("")
+	l.append("\tvar _data: Data")
 	l.append("\tvar _mesh_instance: MeshInstance2D")
 	l.append("\tvar _material: ShaderMaterial")
 	l.append("\tvar _facing := \"\"")
 	l.append("")
-	l.append("\tfunc _init() -> void:")
+	l.append("\tfunc _init(data: Data) -> void:")
+	l.append("\t\t_data = data")
 	l.append("\t\t_mesh_instance = MeshInstance2D.new()")
 	l.append("\t\t_mesh_instance.mesh = _Common.shared_quad()")
 	l.append("\t\tadd_child(_mesh_instance)")
-	l.append("\t\tvar first: Dictionary = _FACINGS[_DEFAULT_FACING]")
+	l.append("\t\tvar first: Dictionary = _data.facings[_data.default_facing]")
 	l.append("\t\t_material = (_Common.get_dynamic_material_template(int(first[\"page\"])) as ShaderMaterial).duplicate()")
 	l.append("\t\t_mesh_instance.material = _material")
-	l.append("\t\tset_facing(_DEFAULT_FACING)")
+	l.append("\t\tset_facing(_data.default_facing)")
 	l.append("")
 	l.append("\t## Swaps which baked atlas sub-rect this creature shows (e.g. a facing change) -- no-op")
 	l.append("\t## if `facing_name` isn't one of this family's known members.")
 	l.append("\tfunc set_facing(facing_name: String) -> void:")
-	l.append("\t\tif not _FACINGS.has(facing_name) or facing_name == _facing:")
+	l.append("\t\tif not _data.facings.has(facing_name) or facing_name == _facing:")
 	l.append("\t\t\treturn")
-	l.append("\t\tvar f: Dictionary = _FACINGS[facing_name]")
+	l.append("\t\tvar f: Dictionary = _data.facings[facing_name]")
 	l.append("\t\tvar page: int = f[\"page\"]")
 	l.append("\t\t_material.set_shader_parameter(\"sdf_atlas\", _Common.sdf_page(page))")
 	l.append("\t\t_material.set_shader_parameter(\"color_atlas\", _Common.color_page(page))")
@@ -268,6 +281,77 @@ static func _dynamic_inner_class(inner_name: String, members: Dictionary, common
 	l.append("\t\t_facing = facing_name")
 	l.append("")
 	return "\n".join(l)
+
+
+## The `_static_init()` assignment line(s) for one creature family's `Data` constant -- the per-family
+## multi-line facings dict literal, now an inline argument to `Data.new({...}, "default_key")` instead
+## of the old per-family `const _FACINGS: Dictionary[String, Dictionary] = {...}`.
+static func _dynamic_init_assignment(name: String, members: Dictionary) -> PackedStringArray:
+	var keys: Array = members.keys()
+	keys.sort()
+	var default_key: String = (keys[0] as String) if not keys.is_empty() else "default"
+	var l := PackedStringArray()
+	l.append("\t%s = Data.new({" % name)
+	for k in keys:
+		var m: Dictionary = members[k]
+		l.append("\t\t\"%s\": {\"page\": %d, \"uv\": %s}," % [k, int(m["page"]), _color_lit(m["uv"])])
+	l.append("\t}, \"%s\")" % default_key)
+	return l
+
+
+## Builds dynamic_assets.gd's full source text: one shared `Renderer`/`Data` pair, then one
+## `static var NAME: Data` + one `_static_init()` assignment per creature family -- entries outside
+## the dynamic category are skipped; entries whose `AssetClassNaming.creature_family_from_name
+## (asset_name, creature_facing)` derives the same family collapse into one `Data` constant, with one
+## `facings` entry per `creature_facing`. `common_res_path` is `_render_common.gd`'s own res:// path,
+## preloaded once by the shared `Renderer` class.
+static func build_dynamic_assets_source(entries: Array[AtlasManifest.Entry], page_dims: Array[Vector2i],
+		common_res_path: String) -> String:
+	var lines := PackedStringArray()
+	lines.append(_GENERATED_HEADER)
+	lines.append("class_name DynamicAssets")
+	lines.append("extends RefCounted")
+	lines.append("")
+	lines.append(_dynamic_data_class())
+	lines.append(_dynamic_renderer_class(common_res_path))
+
+	var families: Dictionary[String, Dictionary] = {}         # data-var name -> {member_key: {"page","uv"}}
+	var family_name_by_raw: Dictionary[String, String] = {}   # raw family string -> resolved data-var name
+	var family_used_names: Dictionary[String, int] = {}
+	for e in entries:
+		if AssetClassNaming.codegen_category(e.render_category) != AssetClassNaming.CATEGORY_DYNAMIC:
+			continue
+		var raw_family := AssetClassNaming.creature_family_from_name(e.asset_name, e.creature_facing)
+		if raw_family.is_empty():
+			continue
+		var name: String
+		if family_name_by_raw.has(raw_family):
+			name = family_name_by_raw[raw_family]
+		else:
+			name = _unique_name(AssetClassNaming.const_case(raw_family), family_used_names)
+			family_name_by_raw[raw_family] = name
+		if not families.has(name):
+			families[name] = {}
+		var member_key := e.creature_facing if not e.creature_facing.is_empty() else "default"
+		var dims := page_dims[e.page] if e.page < page_dims.size() else Vector2i.ONE
+		var member: Dictionary = families[name]
+		member[member_key] = {"page": e.page, "uv": _uv_color(e.rect, dims)}
+
+	var var_decls := PackedStringArray()
+	var init_lines := PackedStringArray()
+	init_lines.append("static func _static_init() -> void:")
+	for name: String in families:
+		var_decls.append("static var %s: Data" % name)
+		init_lines.append_array(_dynamic_init_assignment(name, families[name]))
+	if var_decls.is_empty():
+		init_lines.append("\tpass")  # empty batch still needs a legal function body
+	lines.append_array(var_decls)
+	lines.append("")
+	lines.append_array(init_lines)
+	lines.append("")
+	lines.append("static func spawn(data: Data) -> Renderer:")
+	lines.append("\treturn Renderer.new(data)")
+	return "\n".join(lines)
 
 
 ## Writes all three generated files into `target_dir`, alongside the atlas pages/shaders/manifest
@@ -327,19 +411,19 @@ static func _float_lit(v: float) -> String:
 	return "%.6f" % v
 
 
-## Auto-suffixes on a class-name collision -- two different source paths pascal-casing to the same
-## name (so codegen keeps going rather than one asset's inner class silently overwriting another's,
-## same idiom as AtlasExportCoordinator._unique_asset_name), OR a pascal-cased name that happens to
-## match a real Godot engine class ("Tree", "Object", "Node", ...) -- an inner `class Tree extends
-## MultiMeshInstance2D:` compiles fine but shadows the native `Tree` everywhere else in the SAME
-## generated file (and shows the editor's own "hides a native class" warning), so it gets suffixed
-## exactly like a name collision would.
+## Auto-suffixes on a name collision -- two different entries const-casing to the same identifier (so
+## codegen keeps going rather than one asset's `static var` silently overwriting another's) -- same
+## idiom as AtlasExportCoordinator._unique_asset_name. Unlike this function's brief history earlier
+## this session, there's no longer a native-Godot-class-name check here: that guarded against a
+## generated `class Tree extends ...:` shadowing the engine's own `Tree` class, a risk that no longer
+## exists now that codegen emits `static var` data constants instead of a class per asset/family (a
+## `static var` identifier never triggers that "hides a native class" warning).
 static func _unique_name(base_name: String, used_names: Dictionary[String, int]) -> String:
-	var n0 := base_name if not base_name.is_empty() else "Asset"
-	if not used_names.has(n0) and not ClassDB.class_exists(n0):
+	var n0 := base_name if not base_name.is_empty() else "ASSET"
+	if not used_names.has(n0):
 		used_names[n0] = 1
 		return n0
-	var n: int = int(used_names.get(n0, 1)) + 1
+	var n: int = used_names[n0] + 1
 	used_names[n0] = n
 	var suffixed := "%s_%d" % [n0, n]
 	DebugLog.line("[atlas] asset class name collision: '%s' -> '%s'" % [n0, suffixed])
