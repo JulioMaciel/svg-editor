@@ -248,9 +248,12 @@ static func _collect_static_rows(entries: Array[AtlasManifest.Entry], page_dims:
 
 
 ## One `_ROWS` dict-literal entry for one static asset row -- keyed by the raw `&"path"` literal
-## again (NOT a reference to the sibling `const NAME` declaration -- deliberately avoids relying on
-## "can a `const` reference another `const` as a dict-literal key," an untested GDScript edge case in
-## this codebase; a literal is unambiguously safe). Trailing `# NAME` comment is documentation only.
+## again (NOT a reference to the sibling `const NAME` declaration, and its own inner keys/values are
+## NOT `_Common.KEY_*`/`VARIANT_*` references either -- confirmed empirically, 2026-08-21 (5): GDScript
+## rejects both with "Assigned value for constant '_ROWS' isn't a constant expression," so a `const`
+## dict-literal initializer can only hold literals, not a reference to a sibling `const` or a qualified
+## member access on another preloaded resource. See GAME_ASSET_CLASSES.md.). Trailing `# NAME` comment
+## is documentation only.
 static func _static_row_text(row: Dictionary) -> String:
 	return "\t&\"%s\": {\"page\": %d, \"variant\": \"%s\", \"uv\": %s},   # %s" % [row["path"], row["page"], row["variant"], _color_lit(row["uv"]), row["name"]]
 
@@ -357,9 +360,10 @@ static func _dynamic_renderer_class(common_res_path: String) -> String:
 
 
 ## One `_ROWS` dict-literal entry for one creature family row -- keyed by the raw `&"path"` literal
-## again, same reasoning as `_static_row_text`. One compact line per family with a nested `facings`
-## dict + `default_facing` (the alphabetically-first member key, unchanged rule from before this
-## collapse); trailing `# NAME` comment is documentation only.
+## again, same reasoning as `_static_row_text` (confirmed empirically, not just theorized -- see its
+## own doc comment). One compact line per family with a nested `facings` dict + `default_facing` (the
+## alphabetically-first member key, unchanged rule from before this collapse); trailing `# NAME`
+## comment is documentation only.
 static func _dynamic_row_text(name: String, members: Dictionary, path: String) -> String:
 	var keys: Array = members.keys()
 	keys.sort()

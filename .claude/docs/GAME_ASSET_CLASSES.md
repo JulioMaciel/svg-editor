@@ -488,6 +488,19 @@ export's `common_res_path` points into the GAME project and wouldn't resolve fro
 `res://` root) had to gain the same 10 constants to keep working — a real, if small, "keep two files in
 sync" cost this design carries going forward, called out directly in that fixture's own doc comment.
 
+**2026-08-21 (5), same day, confirmed by actually trying it**: the user asked whether `_ROWS`'s own
+literal data table (still hardcoded `"page"`/`"variant"`/`"uv"` keys and `"base"`/`"wind"` values,
+plus repeating each row's own `&"path"` literal a second time right below its sibling `const NAME`)
+could also be routed through constants — either the sibling `const NAME` as the dict KEY, or
+`_Common.KEY_PAGE`/`_Common.VARIANT_WIND` as the inner keys/values. Tried directly: GDScript's
+compiler rejects BOTH with `"Assigned value for constant '_ROWS' isn't a constant expression."` — a
+`const` dict-literal initializer can only ever hold actual literals (or expressions the compiler can
+fold from literals, like `preload()`), never a reference to a sibling `const` used as a dict key, and
+never qualified member access on another preloaded resource (`_Common.KEY_PAGE`) as either a key or a
+value. This confirms — rather than just theorizes, as the (4) section above had to — that this file's
+own standing caution about "don't introduce an untested GDScript const/collection edge case" was
+correct here specifically; `_ROWS`'s own literal data table stays exactly as it was.
+
 ## Related precedent this feature builds on
 
 - `ATLAS_EXPORT.md` — the packing/writing pipeline this codegen step rides alongside; read it first.
