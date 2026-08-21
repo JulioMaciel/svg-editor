@@ -11,10 +11,14 @@ extends RefCounted
 ## `@export`, matching the sibling game project's own Resource-based data-blueprint convention, e.g.
 ## `bp_gd/bp_plant.gd`). A static-batchable asset in StaticAssets (a Prop/Wind Plant/FX-tagged asset
 ## -- see AssetClassNaming's `render_category` constants) or a creature family in DynamicAssets is
-## then just one `static var NAME: Data` + one assignment line inside a shared `_static_init()`, not a
-## whole hand-duplicated class (reverses this file's original one-inner-class-per-asset/family design
-## -- see CLAUDE.md's Standing decision for why). Game code calls the shared
-## `StaticAssets.spawn(StaticAssets.ROCK_A)` / `DynamicAssets.spawn(DynamicAssets.WOLF)`. Category
+## then just one unscoped `enum` member (`ROCK_A`, `WOLF`, ...) plus one row in a shared `const _ROWS:
+## Array[Dictionary]` lookup table, not a whole hand-duplicated class (reverses this file's original
+## one-inner-class-per-asset/family design -- see CLAUDE.md's Standing decision for why) and not even
+## a per-asset `static var` + `_static_init()` assignment (2026-08-21 (2) collapsed that further --
+## see GAME_ASSET_CLASSES.md). Game code calls the shared
+## `StaticAssets.spawn(StaticAssets.ROCK_A)` / `DynamicAssets.spawn(DynamicAssets.WOLF)` exactly as
+## before -- an unscoped enum member and a `static var` are both just `ClassName.NAME` access, so this
+## identifier-storage change needed zero updates at any call site. Category
 ## and, for creatures, facing come from each entry's own `AssetDocument`-sourced fields
 ## (`AtlasManifest.Entry.render_category`/`creature_facing`, set via the FileSystem dock's "Render
 ## Category…" popup, RenderCategoryPopup) -- never derived from the asset's store path. Family (which
@@ -109,7 +113,8 @@ static func build_render_common_source(spread_cells: float, base_shader_res_path
 	return "\n".join(lines)
 
 
-## The one shared `Data` class every static asset's `static var` points to -- plain fields, no
+## The one shared `Data` class every static asset's `_ROWS` row is turned into at `spawn()` time --
+## plain fields, no
 ## `@export` (see this file's own doc comment for why), a light Resource wrapper around what used to
 ## be 3 baked `const`s per generated inner class.
 static func _static_data_class() -> String:
@@ -127,7 +132,7 @@ static func _static_data_class() -> String:
 	return "\n".join(l)
 
 
-## The one shared `Renderer` class every static asset spawns through `StaticAssets.spawn(data)` --
+## The one shared `Renderer` class every static asset spawns through `StaticAssets.spawn(kind)` --
 ## identical body to the old per-asset inner class, just reading `_data.page`/`_data.variant`/
 ## `_data.uv` (injected at `_init`) instead of 3 baked consts.
 static func _static_renderer_class(common_res_path: String) -> String:
@@ -198,12 +203,13 @@ static func _static_renderer_class(common_res_path: String) -> String:
 	return "\n".join(l)
 
 
-## One row per resolved static `static var` -- computed once so build_static_assets_source and
-## build_demo_scene_source below reference identical (collision-suffixed) names without duplicating
-## the collection/suffixing logic. "size" (the entry's own rect size -- already the correct real
-## on-screen pixel size, see build_demo_scene_source's own doc comment) has no consumer here besides
-## the demo builder; static_assets.gd itself never bakes size in (see CLAUDE.md/GAME_ASSET_CLASSES.md
-## "no wrapper API... size baked into the caller-supplied Transform2D").
+## One row per resolved static asset (one enum member + one `_ROWS` array entry) -- computed once so
+## build_static_assets_source and build_demo_scene_source below reference identical (collision-
+## suffixed) names without duplicating the collection/suffixing logic. "size" (the entry's own rect
+## size -- already the correct real on-screen pixel size, see build_demo_scene_source's own doc
+## comment) has no consumer here besides the demo builder; static_assets.gd itself never bakes size in
+## (see CLAUDE.md/GAME_ASSET_CLASSES.md "no wrapper API... size baked into the caller-supplied
+## Transform2D").
 static func _collect_static_rows(entries: Array[AtlasManifest.Entry], page_dims: Array[Vector2i]) -> Array[Dictionary]:
 	var used_names: Dictionary[String, int] = {}
 	var rows: Array[Dictionary] = []
@@ -219,11 +225,19 @@ static func _collect_static_rows(entries: Array[AtlasManifest.Entry], page_dims:
 	return rows
 
 
+## One `_ROWS` array-literal line for one static asset row -- positional (index == its enum member's
+## ordinal, see build_static_assets_source's own doc comment), trailing `# NAME` comment documents
+## which enum member the position corresponds to (not load-bearing -- the array's own position is what
+## actually matters).
+static func _static_row_text(row: Dictionary) -> String:
+	return "\t{\"page\": %d, \"variant\": \"%s\", \"uv\": %s},   # %s" % [row["page"], row["variant"], _color_lit(row["uv"]), row["name"]]
+
+
 ## Builds static_assets.gd's full source text: one shared `Renderer`/`Data` pair (see this file's own
-## doc comment), then one `static var NAME: Data` + one `_static_init()` assignment line per static
-## asset (see AssetClassNaming.codegen_category, driven by each entry's own stored `render_category`)
-## -- entries outside the static category are skipped, not an error. `common_res_path` is
-## `_render_common.gd`'s own res:// path, preloaded once by the shared `Renderer` class.
+## doc comment), then one unscoped `enum` member + one positional `_ROWS` row per static asset (see
+## AssetClassNaming.codegen_category, driven by each entry's own stored `render_category`) -- entries
+## outside the static category are skipped, not an error. `common_res_path` is `_render_common.gd`'s
+## own res:// path, preloaded once by the shared `Renderer` class.
 static func build_static_assets_source(entries: Array[AtlasManifest.Entry], page_dims: Array[Vector2i],
 		common_res_path: String) -> String:
 	var lines := PackedStringArray()
@@ -235,40 +249,48 @@ static func build_static_assets_source(entries: Array[AtlasManifest.Entry], page
 	lines.append(_static_renderer_class(common_res_path))
 
 	var rows := _collect_static_rows(entries, page_dims)
-	var var_decls := PackedStringArray()
-	var init_lines := PackedStringArray()
-	init_lines.append("static func _static_init() -> void:")
+	var names := PackedStringArray()
 	for row in rows:
-		var_decls.append("static var %s: Data" % row["name"])
-		init_lines.append("\t%s = Data.new(%d, \"%s\", %s)" % [row["name"], row["page"], row["variant"], _color_lit(row["uv"])])
-	if var_decls.is_empty():
-		init_lines.append("\tpass")  # empty batch still needs a legal function body
-	lines.append_array(var_decls)
+		names.append(row["name"])
+	lines.append("enum {}" if names.is_empty() else "enum { %s }" % ", ".join(names))
 	lines.append("")
-	lines.append_array(init_lines)
+	if rows.is_empty():
+		lines.append("const _ROWS: Array[Dictionary] = []")
+	else:
+		lines.append("const _ROWS: Array[Dictionary] = [")
+		for row in rows:
+			lines.append(_static_row_text(row))
+		lines.append("]")
 	lines.append("")
-	lines.append("static func spawn(data: Data) -> Renderer:")
-	lines.append("\treturn Renderer.new(data)")
+	lines.append("static func spawn(kind: int) -> Renderer:")
+	lines.append("\tvar row: Dictionary = _ROWS[kind]")
+	lines.append("\treturn Renderer.new(Data.new(row[\"page\"], row[\"variant\"], row[\"uv\"]))")
 	return "\n".join(lines)
 
 
-## The one shared `Data` class every creature family's `static var` points to -- `facings` maps a
+## The one shared `Data` class every creature family's `_ROWS` row is turned into at `spawn()` time --
+## `facings` maps a
 ## facing key ("n"/"e"/"s"/"w"/"default") to `{"page":int,"uv":Color}`, `default_facing` is the
 ## initial facing `Renderer._init` shows.
 static func _dynamic_data_class() -> String:
 	var l := PackedStringArray()
 	l.append("class Data extends Resource:")
-	l.append("\tvar facings: Dictionary[String, Dictionary]")
+	# NOT Dictionary[String, Dictionary] -- see spawn()'s own doc comment in build_dynamic_assets_source:
+	# a typed Dictionary can't be built at runtime from a plain Dictionary pulled out of _ROWS, neither
+	# via a direct call argument nor a typed variable assignment (only a literal expression the compiler
+	# can statically match works). Every real access (`.has()`/`[key]`) works identically on a plain
+	# Dictionary, so this loosening costs nothing in practice.
+	l.append("\tvar facings: Dictionary")
 	l.append("\tvar default_facing: String")
 	l.append("")
-	l.append("\tfunc _init(p_facings: Dictionary[String, Dictionary], p_default_facing: String) -> void:")
+	l.append("\tfunc _init(p_facings: Dictionary, p_default_facing: String) -> void:")
 	l.append("\t\tfacings = p_facings")
 	l.append("\t\tdefault_facing = p_default_facing")
 	l.append("")
 	return "\n".join(l)
 
 
-## The one shared `Renderer` class every creature family spawns through `DynamicAssets.spawn(data)` --
+## The one shared `Renderer` class every creature family spawns through `DynamicAssets.spawn(kind)` --
 ## identical `_init`/`set_facing` body to the old per-family inner class, just reading
 ## `_data.facings`/`_data.default_facing` (injected at `_init`) instead of 2 baked consts.
 static func _dynamic_renderer_class(common_res_path: String) -> String:
@@ -306,27 +328,28 @@ static func _dynamic_renderer_class(common_res_path: String) -> String:
 	return "\n".join(l)
 
 
-## The `_static_init()` assignment line(s) for one creature family's `Data` constant -- the per-family
-## multi-line facings dict literal, now an inline argument to `Data.new({...}, "default_key")` instead
-## of the old per-family `const _FACINGS: Dictionary[String, Dictionary] = {...}`.
-static func _dynamic_init_assignment(name: String, members: Dictionary) -> PackedStringArray:
+## One `_ROWS` array-literal line for one creature family row -- positional (index == its enum
+## member's ordinal, see build_dynamic_assets_source's own doc comment), one compact line per family
+## with a nested `facings` dict + `default_facing` (the alphabetically-first member key, unchanged
+## rule from before this collapse), trailing `# NAME` comment documents which enum member this
+## position corresponds to (not load-bearing).
+static func _dynamic_row_text(name: String, members: Dictionary) -> String:
 	var keys: Array = members.keys()
 	keys.sort()
 	var default_key: String = (keys[0] as String) if not keys.is_empty() else "default"
-	var l := PackedStringArray()
-	l.append("\t%s = Data.new({" % name)
+	var parts := PackedStringArray()
 	for k in keys:
 		var m: Dictionary = members[k]
-		l.append("\t\t\"%s\": {\"page\": %d, \"uv\": %s}," % [k, int(m["page"]), _color_lit(m["uv"])])
-	l.append("\t}, \"%s\")" % default_key)
-	return l
+		parts.append("\"%s\": {\"page\": %d, \"uv\": %s}" % [k, int(m["page"]), _color_lit(m["uv"])])
+	return "\t{\"facings\": {%s}, \"default_facing\": \"%s\"},   # %s" % [", ".join(parts), default_key, name]
 
 
-## One row per resolved creature-family `static var` -- computed once so build_dynamic_assets_source
-## and build_demo_scene_source below reference identical (collision-suffixed) names without
-## duplicating the family-grouping/suffixing logic. "size" is one representative member's rect size
-## (last-write-wins across facings -- every facing is the same creature, so any one is an adequate
-## stand-in for demo placement/scale; see build_demo_scene_source's own doc comment).
+## One row per resolved creature family (one enum member + one `_ROWS` array entry) -- computed once
+## so build_dynamic_assets_source and build_demo_scene_source below reference identical (collision-
+## suffixed) names without duplicating the family-grouping/suffixing logic. "size" is one
+## representative member's rect size (last-write-wins across facings -- every facing is the same
+## creature, so any one is an adequate stand-in for demo placement/scale; see build_demo_scene_source's
+## own doc comment).
 static func _collect_dynamic_rows(entries: Array[AtlasManifest.Entry], page_dims: Array[Vector2i]) -> Array[Dictionary]:
 	var families: Dictionary[String, Dictionary] = {}         # data-var name -> {member_key: {"page","uv"}}
 	var family_name_by_raw: Dictionary[String, String] = {}   # raw family string -> resolved data-var name
@@ -358,12 +381,12 @@ static func _collect_dynamic_rows(entries: Array[AtlasManifest.Entry], page_dims
 	return rows
 
 
-## Builds dynamic_assets.gd's full source text: one shared `Renderer`/`Data` pair, then one
-## `static var NAME: Data` + one `_static_init()` assignment per creature family -- entries outside
-## the dynamic category are skipped; entries whose `AssetClassNaming.creature_family_from_name
-## (asset_name, creature_facing)` derives the same family collapse into one `Data` constant, with one
-## `facings` entry per `creature_facing`. `common_res_path` is `_render_common.gd`'s own res:// path,
-## preloaded once by the shared `Renderer` class.
+## Builds dynamic_assets.gd's full source text: one shared `Renderer`/`Data` pair, then one unscoped
+## `enum` member + one positional `_ROWS` row per creature family -- entries outside the dynamic
+## category are skipped; entries whose `AssetClassNaming.creature_family_from_name(asset_name,
+## creature_facing)` derives the same family collapse into one row, with one `facings` entry per
+## `creature_facing`. `common_res_path` is `_render_common.gd`'s own res:// path, preloaded once by
+## the shared `Renderer` class.
 static func build_dynamic_assets_source(entries: Array[AtlasManifest.Entry], page_dims: Array[Vector2i],
 		common_res_path: String) -> String:
 	var lines := PackedStringArray()
@@ -375,20 +398,22 @@ static func build_dynamic_assets_source(entries: Array[AtlasManifest.Entry], pag
 	lines.append(_dynamic_renderer_class(common_res_path))
 
 	var rows := _collect_dynamic_rows(entries, page_dims)
-	var var_decls := PackedStringArray()
-	var init_lines := PackedStringArray()
-	init_lines.append("static func _static_init() -> void:")
+	var names := PackedStringArray()
 	for row in rows:
-		var_decls.append("static var %s: Data" % row["name"])
-		init_lines.append_array(_dynamic_init_assignment(row["name"], row["members"]))
-	if var_decls.is_empty():
-		init_lines.append("\tpass")  # empty batch still needs a legal function body
-	lines.append_array(var_decls)
+		names.append(row["name"])
+	lines.append("enum {}" if names.is_empty() else "enum { %s }" % ", ".join(names))
 	lines.append("")
-	lines.append_array(init_lines)
+	if rows.is_empty():
+		lines.append("const _ROWS: Array[Dictionary] = []")
+	else:
+		lines.append("const _ROWS: Array[Dictionary] = [")
+		for row in rows:
+			lines.append(_dynamic_row_text(row["name"], row["members"]))
+		lines.append("]")
 	lines.append("")
-	lines.append("static func spawn(data: Data) -> Renderer:")
-	lines.append("\treturn Renderer.new(data)")
+	lines.append("static func spawn(kind: int) -> Renderer:")
+	lines.append("\tvar row: Dictionary = _ROWS[kind]")
+	lines.append("\treturn Renderer.new(Data.new(row[\"facings\"], row[\"default_facing\"]))")
 	return "\n".join(lines)
 
 
@@ -463,8 +488,8 @@ static func build_demo_scene_source(entries: Array[AtlasManifest.Entry], page_di
 		lines.append("\tprint(\"AssetsDemo: left-click place, right-click remove the last placed (StaticAssets.Renderer.place/remove)\")")
 	lines.append("")
 	lines.append("")
-	lines.append("func _scatter_static(data: StaticAssets.Data, size: Vector2, count: int, rng: RandomNumberGenerator) -> StaticAssets.Renderer:")
-	lines.append("\tvar renderer := StaticAssets.spawn(data)")
+	lines.append("func _scatter_static(kind: int, size: Vector2, count: int, rng: RandomNumberGenerator) -> StaticAssets.Renderer:")
+	lines.append("\tvar renderer := StaticAssets.spawn(kind)")
 	lines.append("\tfor _i in count:")
 	lines.append("\t\tvar pos := Vector2(rng.randf_range(0.0, WORLD_SIZE.x), rng.randf_range(0.0, WORLD_SIZE.y))")
 	lines.append("\t\trenderer.place(Transform2D(0.0, size, 0.0, pos))")
@@ -569,12 +594,12 @@ static func _vector2_lit(v: Vector2) -> String:
 
 
 ## Auto-suffixes on a name collision -- two different entries const-casing to the same identifier (so
-## codegen keeps going rather than one asset's `static var` silently overwriting another's) -- same
+## codegen keeps going rather than one asset's enum member silently colliding with another's) -- same
 ## idiom as AtlasExportCoordinator._unique_asset_name. Unlike this function's brief history earlier
 ## this session, there's no longer a native-Godot-class-name check here: that guarded against a
 ## generated `class Tree extends ...:` shadowing the engine's own `Tree` class, a risk that no longer
-## exists now that codegen emits `static var` data constants instead of a class per asset/family (a
-## `static var` identifier never triggers that "hides a native class" warning).
+## exists now that codegen emits a plain member identifier (enum member, formerly a `static var`)
+## instead of a class per asset/family -- neither ever triggers that "hides a native class" warning.
 static func _unique_name(base_name: String, used_names: Dictionary[String, int]) -> String:
 	var n0 := base_name if not base_name.is_empty() else "ASSET"
 	if not used_names.has(n0):

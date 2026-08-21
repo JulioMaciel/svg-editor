@@ -16,10 +16,12 @@ GDScript files written into the same target dir on every export: `static_assets.
 render-class files holds
 exactly ONE shared `Renderer` class + ONE shared `Data` class (`extends Resource`, plain fields, no
 `@export`) — never one class per asset (collapsed 2026-08-20 (3), see "Codegen collapsed into shared
-Renderer/Data classes" below).** A static-batchable asset / creature family is just one
-`static var NAME: Data` declaration + one assignment line inside a shared `_static_init()`; game code
-calls the shared `StaticAssets.spawn(StaticAssets.ROCK_A)` / `DynamicAssets.spawn(DynamicAssets.WOLF)`
-instead of hand-writing manifest-lookup + MultiMesh-wiring boilerplate per asset. Only two real
+Renderer/Data classes" below).** A static-batchable asset / creature family is just one unscoped
+`enum` member + one row in a shared `const _ROWS: Array[Dictionary]` lookup table (2026-08-21 (2),
+see "Per-asset identifiers became an enum + row table" below — replaced an earlier `static var NAME:
+Data` + `_static_init()` shape); game code calls the shared `StaticAssets.spawn(StaticAssets.ROCK_A)`
+/ `DynamicAssets.spawn(DynamicAssets.WOLF)` instead of hand-writing manifest-lookup + MultiMesh-wiring
+boilerplate per asset. Only two real
 `class_name`s are ever registered regardless of library size (hundreds of assets would otherwise mean
 hundreds of global class names) — true both before and after the collapse, but the collapse also
 means the GENERATED FILE ITSELF no longer grows one duplicated ~35-line class per asset.
@@ -138,14 +140,16 @@ own explicit setting rather than computed.
 Data (`documents/`):
 - `AssetClassNaming` — pure stored-value decoder (`codegen_category`/`codegen_variant`) plus
   `creature_family_from_name` (name-based family derivation, see above) plus `const_case` identifier
-  sanitization (SCREAMING_SNAKE_CASE `static var` data-constant names — `pascal_case`, which built
-  PascalCase CLASS names, was removed with the 2026-08-20 (3) collapse below since there's no
-  per-asset/family class left to name). No longer touches `AssetStore`/paths at all.
+  sanitization (SCREAMING_SNAKE_CASE identifiers — an enum member name today, was a `static var` name
+  before 2026-08-21 (2), PascalCase CLASS names before that; `pascal_case` itself was removed with the
+  2026-08-20 (3) collapse below since there's no per-asset/family class left to name). No longer
+  touches `AssetStore`/paths at all.
 - `AssetClassWriter` — `build_render_common_source` (unchanged) + `build_static_assets_source`/
   `build_dynamic_assets_source` (pure text builders, directly assertable, each emitting one shared
   `Renderer`/`Data` pair via `_static_data_class`/`_static_renderer_class`/`_dynamic_data_class`/
-  `_dynamic_renderer_class`, then one `static var`/`_static_init()` line per entry — both now read
-  from `_collect_static_rows`/`_collect_dynamic_rows`, see "Generated demo scene" below) +
+  `_dynamic_renderer_class`, then one unscoped `enum` member + one positional `const _ROWS:
+  Array[Dictionary]` row per entry (2026-08-21 (2), via `_static_row_text`/`_dynamic_row_text`) — both
+  now read from `_collect_static_rows`/`_collect_dynamic_rows`, see "Generated demo scene" below) +
   `build_demo_scene_source`/`build_demo_scene_tscn` (same "Generated demo scene" section) + a thin
   `write` — same split as `AtlasManifest`. Reads only `Array[AtlasManifest.Entry]` + `page_dims` + filenames;
   `Entry.render_category`/`creature_facing` are sourced from `AssetDocument` at export-prep time (a
@@ -313,7 +317,7 @@ a real export — svg-editor's own project never registers those class names, so
 attempt fails with an unresolved identifier regardless of correctness — even the zero-entries branch
 still declares `var _click_renderer: StaticAssets.Renderer` at the field level (correctly, since
 `StaticAssets` always exists as a global class in the real target project regardless of whether it
-currently has any `static var` entries), so there's no branch of this generator whose output can be
+currently has any entries), so there's no branch of this generator whose output can be
 `reload()`-compiled from inside svg-editor's own project. Test coverage for `build_demo_scene_source`
 is therefore substring/structural assertions only — the same "can only be verified in the real target
 project" boundary this doc already documents for shader sway correctness and MultiMesh transform
@@ -321,6 +325,62 @@ readback under the headless dummy driver. Verify a real export's
 output by regenerating `stronghold/assets/atlas/assets_demo.gd`/`.tscn` for real and headless-running
 it a few frames (`Godot ... --headless --path . --quit-after 60` from inside `stronghold/`) to confirm
 no runtime errors against whatever the current real library actually contains.
+
+## 2026-08-21 (2): per-asset identifiers became an enum + row table
+
+From a screenshot of the generated `static_assets.gd`'s `static var TERRAIN: Data` / `static var
+ROCK_LARGE: Data` / ... block, the user pointed out every one of these is the same type, and asked for
+them to become enum items instead, minimizing the parameters needed to instance one. The call shape
+was already right (`StaticAssets.spawn(StaticAssets.ROCK_A)`), but getting there needed TWO generated
+declarations per asset — a `static var ROCK_A: Data` plus a `ROCK_A = Data.new(...)` line inside a
+shared `static func _static_init() -> void:` — and that `_static_init()` static-constructor mechanism
+was the trickiest part of the 2026-08-20 (3) collapse below (its "runs once automatically" timing
+isn't trustworthy for an anonymously-compiled script, the reason `asset_class_writer_test.gd`'s
+`_compiled_instance` helper used to call it explicitly).
+
+Per-asset/family identifiers are now a plain unscoped `enum { ROCK_A, FERN }` (no enum type name —
+just int constants directly on the class) plus a positional `const _ROWS: Array[Dictionary]`, index
+`i` holding row `i`'s own asset data:
+```gdscript
+enum { ROCK_A, FERN }
+
+const _ROWS: Array[Dictionary] = [
+	{"page": 0, "variant": "base", "uv": Color(...)},   # ROCK_A
+	{"page": 0, "variant": "wind", "uv": Color(...)},   # FERN
+]
+
+static func spawn(kind: int) -> Renderer:
+	var row: Dictionary = _ROWS[kind]
+	return Renderer.new(Data.new(row["page"], row["variant"], row["uv"]))
+```
+An `Array[Dictionary]` indexed by the enum member's own ordinal, not a `Dictionary[int, Dictionary]`
+keyed BY the enum members — deliberately, to avoid relying on "are enum members legal as `const`
+dict-literal keys" (untested in this codebase); positional indexing has no such question, since both
+the enum and the array are built from the exact same `rows` list in the exact same order
+(`_collect_static_rows`/`_collect_dynamic_rows`, added in the "Generated demo scene" section above,
+unaffected by this change). The trailing `# NAME` comment on each row is documentation only.
+
+**`Data`/`Renderer` are UNCHANGED — only identifier STORAGE collapsed further, not the logic/data
+split itself.** `Data` stays a real `Resource` (the user's own explicit choice earlier in this same
+session, matching `bp_gd/bp_plant.gd`'s convention) — `spawn(kind: int)` just builds one on demand
+from the looked-up row instead of the caller (or `_static_init()`) having pre-built one. `spawn`'s own
+signature is the only thing that changed, from `spawn(data: Data) -> Renderer` to `spawn(kind: int) ->
+Renderer` — every existing `StaticAssets.NAME`/`DynamicAssets.NAME` reference (this doc, the demo
+generator's own output, real game code already written against the old shape) needed ZERO call-site
+changes, since an unscoped enum member and a `static var` are both just plain `ClassName.NAME` access.
+
+**The whole `_static_init()` static-constructor-timing question is gone, not just worked around.**
+Every per-asset declaration is now a compile-time `enum`/`const`, available the instant the script
+loads — no constructor call needed in ANY context, including `asset_class_writer_test.gd`'s own
+`GDScript.new()+reload()` compiles. `_compiled_instance`'s explicit `inst._static_init()` call was
+deleted outright (there's nothing left to call); its 3 downstream tests (`place`/`remove`/growth,
+facing-swap) needed no other changes — `inst.ROCK_A`/`inst.spawn(...)` duck-type exactly as before,
+`ROCK_A` now just resolves to an `int` instead of a pre-built `Data` object. `spawn()`'s body text is
+also now unconditional regardless of row count (no more `if rows.is_empty(): append("\tpass")` special
+case anywhere in `AssetClassWriter`) — an empty batch is simply `enum {}` / `const _ROWS:
+Array[Dictionary] = []`, and `spawn()` would only ever be called with an out-of-range `kind` if game
+code passed one that was never a real declared member, which isn't this generator's problem to guard
+against (same "trust the caller" boundary the rest of this codebase's generated API already has).
 
 ## Related precedent this feature builds on
 
