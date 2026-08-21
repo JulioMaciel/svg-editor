@@ -11,7 +11,6 @@ const SECTION_EXPORT := &"export"
 const SECTION_DEBUG := &"debug"
 const SECTION_INPUT := &"input"               # keyboard bindings; keys are ShortcutActions ids (dynamic)
 const SECTION_TEXTURE := &"texture"
-const SECTION_OUTLINE := &"outline"
 const SECTION_ATLAS := &"atlas"
 
 # --- editor -----------------------------------------------------------------
@@ -54,9 +53,6 @@ const TEXTURE_ACTIVE_PATTERN_RECIPE := &"active_pattern_recipe"  # int — last 
 const TEXTURE_PANEL_COLUMNS := &"panel_columns"  # int — shared display columns (1 = list)
 const TEXTURE_PANEL_SIZE := &"panel_size"        # int (TexturePanel.Size) — shared thumbnail size
 
-# --- outline ------------------------------------------------------------------
-const OUTLINE_LIBRARY_PATH := &"library_path"     # String — path to the outline_styles.json
-
 # --- atlas ----------------------------------------------------------------------
 const ATLAS_TARGET_DIR := &"target_dir"          # String — output dir for atlas pages + manifest
 const ATLAS_PAGE_SIZE := &"page_size"            # int — max square atlas page dimension, px
@@ -79,7 +75,6 @@ const DEFAULT_VIEW_SHOW_CURVE_HANDLES := true
 const DEFAULT_VIEW_GRADIENT_ANGLE_SNAP := true
 const DEFAULT_CHAIN_SELECT_ANGLE_DEG := 45
 const DEFAULT_TEXTURE_LIBRARY_PATH := "C:/Users/User/Documents/Godot/stronghold/assets/textures/texture_library.json"
-const DEFAULT_OUTLINE_LIBRARY_PATH := "C:/Users/User/Documents/Godot/stronghold/assets/textures/outline_styles.json"
 const DEFAULT_TEXTURE_PANEL_COLUMNS := 1          # list view
 const DEFAULT_TEXTURE_PANEL_SIZE := 2             # TexturePanel.Size.LARGE
 const DEFAULT_ATLAS_TARGET_DIR := "C:/Users/User/Documents/Godot/stronghold/assets/atlas"
