@@ -481,6 +481,7 @@ func _build_ui() -> void:
 	_filesystem.delete_requested.connect(_on_fs_delete)
 	_filesystem.duplicate_requested.connect(_on_fs_duplicate)
 	_filesystem.render_category_requested.connect(_on_fs_render_category_requested)
+	_filesystem.render_category_drop_requested.connect(_on_fs_category_drop)
 
 
 ## The SVG drawing workspace: Assets browser | tool column (Vertex/Edge/Face/Shape/Curve modes +
@@ -2964,9 +2965,20 @@ func _file_button(text: String, cb: Callable) -> Button:
 	return b
 
 
+## Deferred until any held left mouse button releases -- refresh() frees and recreates every
+## FileSystemPanel row (see FileSystemPanel.refresh()), and a file row's own press is what starts a
+## category drag (see FileSystemPanel._Row._get_drag_data). Calling this synchronously from that same
+## press (e.g. open_requested firing on mouse-DOWN, before any drag-threshold motion) would free the
+## very Control the engine's drag machinery needs to stay alive to see that motion and start the drag
+## -- same root cause, same fix, as LayersPanel._deferred_refresh/_refresh_once_mouse_released. Every
+## existing call site already calls this as a plain fire-and-forget statement, so turning it into a
+## coroutine changes nothing at the call sites.
 func _refresh_filesystem() -> void:
-	if _filesystem != null:
-		_filesystem.refresh(_store, _current_key)
+	if _filesystem == null:
+		return
+	while Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		await get_tree().process_frame
+	_filesystem.refresh(_store, _current_key)
 
 
 func _on_fs_rename(path: String, new_name: String) -> void:
@@ -3023,22 +3035,36 @@ func _on_fs_duplicate(key: String) -> void:
 	_refresh_filesystem()
 
 
-## Opens RenderCategoryPopup seeded with `path`'s current render_category/creature_facing -- reads
-## the live doc if it's the active asset, else a throwaway materialize() (a one-off user action, not
-## a per-row hot loop, so no need for AssetStore's cheap list_tree peek).
+## Reads `path`'s current render_category/creature_facing -- the live doc if it's the active asset,
+## else a throwaway materialize() (a one-off/rare-event read, not a per-row hot loop, so no need for
+## AssetStore's cheap list_tree peek). {"category": "", "facing": ""} if `path` no longer exists.
+func _read_render_category(path: String) -> Dictionary:
+	if path == _current_key:
+		return {"category": _doc.render_category, "facing": _doc.creature_facing}
+	var doc := _store.materialize(path)
+	if doc == null:
+		return {"category": "", "facing": ""}
+	return {"category": doc.render_category, "facing": doc.creature_facing}
+
+
+## Opens RenderCategoryPopup seeded with `path`'s current fields.
 func _on_fs_render_category_requested(path: String, at: Vector2) -> void:
 	_editing_render_category_key = path
-	var category := ""
+	var cur := _read_render_category(path)
+	_render_category_popup.edit(String(cur["category"]), String(cur["facing"]), at)
+
+
+## A file row was dragged onto a different category section (see FileSystemPanel.
+## render_category_drop_requested) -- the drag itself carries no facing choice, so a drop landing in
+## Creature preserves whatever facing was already stored (possibly none) rather than inventing one;
+## RenderCategoryPopup's own "never silently invent a facing the user didn't see highlighted" rule
+## (see that file's _on_category_pressed) applies even harder here, since drag-drop shows no facing
+## UI at all. Leaving Creature always clears facing -- it's only meaningful while categorized there.
+func _on_fs_category_drop(path: String, category: String) -> void:
 	var facing := ""
-	if path == _current_key:
-		category = _doc.render_category
-		facing = _doc.creature_facing
-	else:
-		var doc := _store.materialize(path)
-		if doc != null:
-			category = doc.render_category
-			facing = doc.creature_facing
-	_render_category_popup.edit(category, facing, at)
+	if category == AssetClassNaming.RENDER_CATEGORY_CREATURE:
+		facing = String(_read_render_category(path)["facing"])
+	_apply_render_category(path, category, facing)
 
 
 ## Same persistence pattern as _on_fs_rename/_on_fs_delete/_on_fs_duplicate above: mutate the store
@@ -3046,11 +3072,7 @@ func _on_fs_render_category_requested(path: String, at: Vector2) -> void:
 ## an out-of-band mutation to a non-active asset persists for free on the next tick even though
 ## _write_current only explicitly re-serializes _current_key. No undo-history entry, no
 ## _doc.emit_changed() -- this metadata has no on-canvas visual effect, same as the layer color-tag.
-func _on_render_category_committed(category: String, facing: String) -> void:
-	var path := _editing_render_category_key
-	_editing_render_category_key = ""
-	if path.is_empty():
-		return
+func _apply_render_category(path: String, category: String, facing: String) -> void:
 	if path == _current_key:
 		_doc.render_category = category
 		_doc.creature_facing = facing
@@ -3064,7 +3086,15 @@ func _on_render_category_committed(category: String, facing: String) -> void:
 		_store.serialize(path, doc)
 	_mark_dirty()
 	DebugLog.line("[fs] render category -> %s: %s" % [path, category if not category.is_empty() else "(none)"])
-	_refresh_filesystem()  # badge needs to repaint immediately
+	_refresh_filesystem()  # section/badge need to repaint immediately
+
+
+func _on_render_category_committed(category: String, facing: String) -> void:
+	var path := _editing_render_category_key
+	_editing_render_category_key = ""
+	if path.is_empty():
+		return
+	_apply_render_category(path, category, facing)
 
 
 func _on_render_category_cancelled() -> void:

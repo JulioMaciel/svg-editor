@@ -182,3 +182,95 @@ func test_category_row_has_no_trash_and_cannot_be_renamed() -> void:
 	row.setup("prop", 3, true)
 	assert_false(row._show_trash())
 	assert_false(row._rename_enabled())
+
+
+func test_file_row_get_drag_data_returns_path_payload() -> void:
+	var panel := _panel_with_store({"chair": {"render_category": "prop"}})
+	var row := _find_row(panel, "chair")
+	row.size = Vector2(200.0, FileSystemPanel._Row.ROW_H)
+	var data: Variant = row._get_drag_data(Vector2(60.0, 13.0))
+	assert_true(data is Dictionary)
+	assert_eq(String((data as Dictionary)["asset_row_path"]), "chair")
+
+
+func test_folder_row_get_drag_data_returns_null() -> void:
+	var panel := _panel_with_store({"a/x": {}})
+	var row := _find_row(panel, "a")
+	row.size = Vector2(200.0, FileSystemPanel._Row.ROW_H)
+	assert_null(row._get_drag_data(Vector2(60.0, 13.0)))
+
+
+func test_file_row_get_drag_data_from_trash_glyph_returns_null() -> void:
+	var panel := _panel_with_store({"chair": {}})
+	var row := _find_row(panel, "chair")
+	row.size = Vector2(200.0, FileSystemPanel._Row.ROW_H)
+	var trash_center := Vector2(row.size.x - FileSystemPanel._Row.TRASH_MARGIN - FileSystemPanel._Row.TRASH_W * 0.5, 13.0)
+	assert_null(row._get_drag_data(trash_center))
+
+
+func test_file_row_can_drop_data_accepts_a_different_row_and_rejects_self() -> void:
+	var panel := _panel_with_store({
+		"chair": {"render_category": "prop"},
+		"table": {"render_category": "prop"},
+	})
+	var target := _find_row(panel, "table")
+	target.size = Vector2(200.0, FileSystemPanel._Row.ROW_H)
+	assert_true(target._can_drop_data(Vector2.ZERO, {"asset_row_path": "chair"}))
+	assert_false(target._can_drop_data(Vector2.ZERO, {"asset_row_path": "table"}))
+	assert_false(target._can_drop_data(Vector2.ZERO, {"not_a_path": "chair"}))
+	assert_false(target._can_drop_data(Vector2.ZERO, "chair"))
+
+
+func test_file_row_drop_data_emits_category_drop_requested_with_its_own_section() -> void:
+	var panel := _panel_with_store({
+		"chair": {},
+		"wolf": {"render_category": "creature"},
+	})
+	var target := _find_row(panel, "wolf")
+	var got: Array = []
+	target.category_drop_requested.connect(func(path: String, category: String) -> void: got.append([path, category]))
+	target._drop_data(Vector2.ZERO, {"asset_row_path": "chair"})
+	assert_eq(got.size(), 1)
+	assert_eq(String(got[0][0]), "chair")
+	assert_eq(String(got[0][1]), "creature")
+
+
+func test_category_header_can_drop_data_accepts_any_row_payload() -> void:
+	var panel := _panel_with_store({"chair": {}})
+	var header := _find_category_row(panel, "prop")
+	assert_true(header._can_drop_data(Vector2.ZERO, {"asset_row_path": "chair"}))
+	assert_false(header._can_drop_data(Vector2.ZERO, {}))
+
+
+func test_category_header_drop_data_emits_category_drop_requested_with_its_own_category() -> void:
+	var panel := _panel_with_store({"chair": {}})
+	var header := _find_category_row(panel, "creature")
+	var got: Array = []
+	header.category_drop_requested.connect(func(path: String, category: String) -> void: got.append([path, category]))
+	header._drop_data(Vector2.ZERO, {"asset_row_path": "chair"})
+	assert_eq(got.size(), 1)
+	assert_eq(String(got[0][0]), "chair")
+	assert_eq(String(got[0][1]), "creature")
+
+
+func test_panel_forwards_row_drop_as_render_category_drop_requested() -> void:
+	var panel := _panel_with_store({
+		"chair": {},
+		"table": {},
+	})
+	var got: Array = []
+	panel.render_category_drop_requested.connect(func(path: String, category: String) -> void: got.append([path, category]))
+	_find_row(panel, "table")._drop_data(Vector2.ZERO, {"asset_row_path": "chair"})
+	assert_eq(got.size(), 1)
+	assert_eq(String(got[0][0]), "chair")
+	assert_eq(String(got[0][1]), "")
+
+
+func test_panel_forwards_category_header_drop_as_render_category_drop_requested() -> void:
+	var panel := _panel_with_store({"chair": {}})
+	var got: Array = []
+	panel.render_category_drop_requested.connect(func(path: String, category: String) -> void: got.append([path, category]))
+	_find_category_row(panel, "fx")._drop_data(Vector2.ZERO, {"asset_row_path": "chair"})
+	assert_eq(got.size(), 1)
+	assert_eq(String(got[0][0]), "chair")
+	assert_eq(String(got[0][1]), "fx")

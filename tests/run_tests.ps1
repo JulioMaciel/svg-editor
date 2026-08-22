@@ -17,7 +17,7 @@ param(
 $ErrorActionPreference = "Stop"
 
 $godot = if ($env:GODOT_BIN) { $env:GODOT_BIN } else {
-	"C:\Users\User\Documents\Godot\exe\Godot_v4.6.1-stable_win64.exe"
+	"C:\Users\User\Documents\Godot\exe\Godot_v4.7.1-stable_win64.exe"
 }
 if (-not (Test-Path $godot)) {
 	Write-Error "Godot binary not found: $godot  (set `$env:GODOT_BIN to override)"
