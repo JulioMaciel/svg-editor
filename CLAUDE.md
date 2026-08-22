@@ -40,7 +40,10 @@ Project knowledge split across in-repo, version-controlled files:
   `VERTEX_COLORS.md` (explicit per-vertex color overrides that auto-interpolate across a face's own
   corners, mesh-vertex-color style — see Standing decisions "Vertex/edge color paint"),
   `GAME_ASSET_CLASSES.md` (Atlas Export's codegen of `StaticAssets`/`DynamicAssets` — ready-to-use
-  GDScript render classes written into the export target dir alongside the atlas pages/manifest).
+  GDScript render classes written into the export target dir alongside the atlas pages/manifest),
+  `CREATURE_COLOR_VARIANTS.md` (`DynamicAssets` is MultiMesh-batched, not per-node — see its own
+  Standing decision — enabling zero-runtime-cost baked skin-tone/color variants per creature family,
+  plus per-instance shader uniforms documented there as a considered-not-implemented alternative).
   Spin a new one
   out when a Standing decisions entry
   for a single feature grows past a few paragraphs, or (per a 2026-07-17 pass) when several already

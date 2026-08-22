@@ -20,6 +20,12 @@ func test_edit_seeds_category_and_shows_creature_box_only_for_creature() -> void
 	assert_true((p._facing_buttons[AssetClassNaming.FACING_N] as Button).button_pressed)
 
 
+func test_edit_seeds_variant_spin_value() -> void:
+	var p := _popup()
+	p.edit(AssetClassNaming.RENDER_CATEGORY_CREATURE, "n", 3)
+	assert_eq(int(p._variant_spin.value), 3)
+
+
 func test_edit_non_creature_hides_creature_box() -> void:
 	var p := _popup()
 	p.edit(AssetClassNaming.RENDER_CATEGORY_PROP, "")
@@ -31,25 +37,36 @@ func test_confirm_emits_committed_with_chosen_category() -> void:
 	var p := _popup()
 	p.edit("", "")
 	var got: Array = []
-	p.committed.connect(func(cat: String, fac: String) -> void: got.append([cat, fac]))
+	p.committed.connect(func(cat: String, fac: String, vc: int) -> void: got.append([cat, fac, vc]))
 	p._on_category_pressed(AssetClassNaming.RENDER_CATEGORY_PROP)
 	p._on_confirm_pressed()
 	assert_eq(got.size(), 1)
 	assert_eq(String(got[0][0]), AssetClassNaming.RENDER_CATEGORY_PROP)
 	assert_eq(String(got[0][1]), "")
+	assert_eq(int(got[0][2]), 0)
 
 
 func test_confirm_creature_emits_facing() -> void:
 	var p := _popup()
 	p.edit("", "")
 	var got: Array = []
-	p.committed.connect(func(cat: String, fac: String) -> void: got.append([cat, fac]))
+	p.committed.connect(func(cat: String, fac: String, vc: int) -> void: got.append([cat, fac, vc]))
 	p._on_category_pressed(AssetClassNaming.RENDER_CATEGORY_CREATURE)
 	p._on_facing_pressed(AssetClassNaming.FACING_E)
 	p._on_confirm_pressed()
 	assert_eq(got.size(), 1)
 	assert_eq(String(got[0][0]), AssetClassNaming.RENDER_CATEGORY_CREATURE)
 	assert_eq(String(got[0][1]), AssetClassNaming.FACING_E)
+	assert_eq(int(got[0][2]), 1)  # default variant count
+
+
+func test_confirm_creature_emits_variant_count() -> void:
+	var p := _popup()
+	p.edit(AssetClassNaming.RENDER_CATEGORY_CREATURE, AssetClassNaming.FACING_N, 5)
+	var got: Array = []
+	p.committed.connect(func(_cat: String, _fac: String, vc: int) -> void: got.append(vc))
+	p._on_confirm_pressed()
+	assert_eq(got, [5])
 
 
 func test_clicking_already_selected_category_clears_it() -> void:
@@ -57,7 +74,7 @@ func test_clicking_already_selected_category_clears_it() -> void:
 	p.edit(AssetClassNaming.RENDER_CATEGORY_PROP, "")
 	p._on_category_pressed(AssetClassNaming.RENDER_CATEGORY_PROP)
 	var got: Array = []
-	p.committed.connect(func(cat: String, _fac: String) -> void: got.append(cat))
+	p.committed.connect(func(cat: String, _fac: String, _vc: int) -> void: got.append(cat))
 	p._on_confirm_pressed()
 	assert_eq(got, [""])
 
@@ -70,7 +87,7 @@ func test_cancel_button_emits_cancelled_not_committed() -> void:
 	# test suite already uses for exactly this reason).
 	var committed_fired := [false]
 	var cancelled_fired := [false]
-	p.committed.connect(func(_a: String, _b: String) -> void: committed_fired[0] = true)
+	p.committed.connect(func(_a: String, _b: String, _c: int) -> void: committed_fired[0] = true)
 	p.cancelled.connect(func() -> void: cancelled_fired[0] = true)
 	p._on_cancel_pressed()
 	assert_false(committed_fired[0])
@@ -84,7 +101,7 @@ func test_hide_without_confirm_cancels_not_commits() -> void:
 	p.edit(AssetClassNaming.RENDER_CATEGORY_PROP, "")
 	var committed_fired := [false]
 	var cancelled_fired := [false]
-	p.committed.connect(func(_a: String, _b: String) -> void: committed_fired[0] = true)
+	p.committed.connect(func(_a: String, _b: String, _c: int) -> void: committed_fired[0] = true)
 	p.cancelled.connect(func() -> void: cancelled_fired[0] = true)
 	p.hide()
 	assert_false(committed_fired[0])

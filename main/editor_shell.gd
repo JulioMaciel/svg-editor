@@ -473,6 +473,7 @@ func _build_ui() -> void:
 	_layers.shape_move_to_layer_requested.connect(_on_shape_move_to_layer_requested)
 	_layers.shape_add_border_requested.connect(_on_shape_add_border_requested)
 	_layers.shape_remove_border_requested.connect(_on_shape_remove_border_requested)
+	_layers.shape_tint_target_requested.connect(_on_shape_tint_target_requested)
 	_layers.group_requested.connect(_on_group_requested)
 	_filesystem.open_requested.connect(_do_open)
 	_filesystem.new_requested.connect(_new)
@@ -2343,6 +2344,16 @@ func _on_shape_remove_border_requested(seed_id: int) -> void:
 	DebugLog.line("[layers] removed border seed=%d" % seed_id)
 
 
+## Layers panel "Mark as Tint Target"/"Remove Tint Target" -- same "no undo, no emit_changed" pattern
+## as render_category (_apply_render_category): inert metadata with no on-canvas visual effect, only
+## consumed by Atlas Export's color-variant bake. See .claude/docs/CREATURE_COLOR_VARIANTS.md.
+func _on_shape_tint_target_requested(seed_id: int, value: bool) -> void:
+	_doc.faces.set_tint_target(seed_id, value)
+	_mark_dirty()
+	_refresh_layers()
+	DebugLog.line("[layers] tint_target seed=%d -> %s" % [seed_id, value])
+
+
 ## A live view tweak (like layer visibility) — not its own undo step.
 func _on_ref_opacity(v: float) -> void:
 	_doc.reference.opacity = v
@@ -3035,36 +3046,41 @@ func _on_fs_duplicate(key: String) -> void:
 	_refresh_filesystem()
 
 
-## Reads `path`'s current render_category/creature_facing -- the live doc if it's the active asset,
-## else a throwaway materialize() (a one-off/rare-event read, not a per-row hot loop, so no need for
-## AssetStore's cheap list_tree peek). {"category": "", "facing": ""} if `path` no longer exists.
+## Reads `path`'s current render_category/creature_facing/color_variant_count -- the live doc if it's
+## the active asset, else a throwaway materialize() (a one-off/rare-event read, not a per-row hot
+## loop, so no need for AssetStore's cheap list_tree peek). {"category": "", "facing": "",
+## "variant_count": 0} if `path` no longer exists.
 func _read_render_category(path: String) -> Dictionary:
 	if path == _current_key:
-		return {"category": _doc.render_category, "facing": _doc.creature_facing}
+		return {"category": _doc.render_category, "facing": _doc.creature_facing, "variant_count": _doc.color_variant_count}
 	var doc := _store.materialize(path)
 	if doc == null:
-		return {"category": "", "facing": ""}
-	return {"category": doc.render_category, "facing": doc.creature_facing}
+		return {"category": "", "facing": "", "variant_count": 0}
+	return {"category": doc.render_category, "facing": doc.creature_facing, "variant_count": doc.color_variant_count}
 
 
 ## Opens RenderCategoryPopup seeded with `path`'s current fields.
 func _on_fs_render_category_requested(path: String, at: Vector2) -> void:
 	_editing_render_category_key = path
 	var cur := _read_render_category(path)
-	_render_category_popup.edit(String(cur["category"]), String(cur["facing"]), at)
+	_render_category_popup.edit(String(cur["category"]), String(cur["facing"]), int(cur["variant_count"]), at)
 
 
 ## A file row was dragged onto a different category section (see FileSystemPanel.
-## render_category_drop_requested) -- the drag itself carries no facing choice, so a drop landing in
-## Creature preserves whatever facing was already stored (possibly none) rather than inventing one;
-## RenderCategoryPopup's own "never silently invent a facing the user didn't see highlighted" rule
-## (see that file's _on_category_pressed) applies even harder here, since drag-drop shows no facing
-## UI at all. Leaving Creature always clears facing -- it's only meaningful while categorized there.
+## render_category_drop_requested) -- the drag itself carries no facing/variant-count choice, so a
+## drop landing in Creature preserves whatever facing/color_variant_count was already stored
+## (possibly none) rather than inventing one; RenderCategoryPopup's own "never silently invent a
+## facing the user didn't see highlighted" rule (see that file's _on_category_pressed) applies even
+## harder here, since drag-drop shows no facing/variant UI at all. Leaving Creature always clears
+## both -- they're only meaningful while categorized there.
 func _on_fs_category_drop(path: String, category: String) -> void:
 	var facing := ""
+	var variant_count := 0
 	if category == AssetClassNaming.RENDER_CATEGORY_CREATURE:
-		facing = String(_read_render_category(path)["facing"])
-	_apply_render_category(path, category, facing)
+		var cur := _read_render_category(path)
+		facing = String(cur["facing"])
+		variant_count = int(cur["variant_count"])
+	_apply_render_category(path, category, facing, variant_count)
 
 
 ## Same persistence pattern as _on_fs_rename/_on_fs_delete/_on_fs_duplicate above: mutate the store
@@ -3072,10 +3088,11 @@ func _on_fs_category_drop(path: String, category: String) -> void:
 ## an out-of-band mutation to a non-active asset persists for free on the next tick even though
 ## _write_current only explicitly re-serializes _current_key. No undo-history entry, no
 ## _doc.emit_changed() -- this metadata has no on-canvas visual effect, same as the layer color-tag.
-func _apply_render_category(path: String, category: String, facing: String) -> void:
+func _apply_render_category(path: String, category: String, facing: String, variant_count: int = 0) -> void:
 	if path == _current_key:
 		_doc.render_category = category
 		_doc.creature_facing = facing
+		_doc.color_variant_count = variant_count
 	else:
 		var doc := _store.materialize(path)
 		if doc == null:
@@ -3083,18 +3100,19 @@ func _apply_render_category(path: String, category: String, facing: String) -> v
 			return
 		doc.render_category = category
 		doc.creature_facing = facing
+		doc.color_variant_count = variant_count
 		_store.serialize(path, doc)
 	_mark_dirty()
 	DebugLog.line("[fs] render category -> %s: %s" % [path, category if not category.is_empty() else "(none)"])
 	_refresh_filesystem()  # section/badge need to repaint immediately
 
 
-func _on_render_category_committed(category: String, facing: String) -> void:
+func _on_render_category_committed(category: String, facing: String, variant_count: int) -> void:
 	var path := _editing_render_category_key
 	_editing_render_category_key = ""
 	if path.is_empty():
 		return
-	_apply_render_category(path, category, facing)
+	_apply_render_category(path, category, facing, variant_count)
 
 
 func _on_render_category_cancelled() -> void:

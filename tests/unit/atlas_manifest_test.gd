@@ -8,7 +8,9 @@ extends "res://tests/framework/temp_dir_test_case.gd"
 ## `read` are the reverse direction, letting run_export compare against the PREVIOUS export.
 ## `render_category`/`creature_facing` (v6, `creature_family` removed again at v7 -- see
 ## AssetClassNaming.creature_family_from_name) are sourced from AssetDocument fields at export-prep
-## time -- see AssetClassNaming/AssetClassWriter and CLAUDE.md's Standing decision.
+## time -- see AssetClassNaming/AssetClassWriter and CLAUDE.md's Standing decision. `variant_index`
+## (v8, default -1) lets one source_path bake N color-variant sibling entries -- see
+## .claude/docs/CREATURE_COLOR_VARIANTS.md.
 
 
 func test_build_shape_multi_asset() -> void:
@@ -20,7 +22,7 @@ func test_build_shape_multi_asset() -> void:
 	var color_pages := PackedStringArray(["atlas_color_0.png", "atlas_color_1.png"])
 	var page_dims: Array[Vector2i] = [Vector2i(512, 512), Vector2i(256, 256)]
 	var d := AtlasManifest.build(entries, sdf_pages, color_pages, 4096, page_dims, "crisp_edges_atlas.gdshader", 1.0, "2026-08-16T12:00:00")
-	assert_eq(int(d["version"]), 7)
+	assert_eq(int(d["version"]), 8)
 	assert_eq(int(d["page_size"]), 4096)
 	assert_eq(String(d["shader"]), "crisp_edges_atlas.gdshader")
 	assert_eq(float(d["spread_cells"]), 1.0)
@@ -86,7 +88,7 @@ func test_parse_reconstructs_entries_from_built_json() -> void:
 		[Vector2i(128, 128)], "shader.gdshader", 1.5, "2026-08-16T09:00:00")
 	var parsed := AtlasManifest.parse(d)
 	assert_true(parsed["ok"])
-	assert_eq(int(parsed["version"]), 7)
+	assert_eq(int(parsed["version"]), 8)
 	assert_eq(int(parsed["page_size"]), 1024)
 	assert_eq(String(parsed["shader"]), "shader.gdshader")
 	assert_eq(float(parsed["spread_cells"]), 1.5)
@@ -119,6 +121,35 @@ func test_build_and_parse_round_trip_render_category_fields() -> void:
 	var e: AtlasManifest.Entry = reconstructed["wolf_n"]
 	assert_eq(e.render_category, "creature")
 	assert_eq(e.creature_facing, "n")
+
+
+func test_build_and_parse_round_trip_variant_index() -> void:
+	var entries: Array[AtlasManifest.Entry] = [
+		AtlasManifest.Entry.new("human__v0", "human.svgart", 0, Rect2i(0, 0, 16, 16), 1, "creature", "", 0),
+		AtlasManifest.Entry.new("human__v1", "human.svgart", 0, Rect2i(16, 0, 16, 16), 1, "creature", "", 1),
+	]
+	var d := AtlasManifest.build(entries, PackedStringArray(["s0.png"]), PackedStringArray(["c0.png"]), 1024,
+		[Vector2i(128, 128)], "shader.gdshader", 1.0, "2026-08-22T00:00:00")
+	var assets: Dictionary = d["assets"]
+	assert_eq(int((assets["human__v0"] as Dictionary)["variant_index"]), 0)
+	assert_eq(int((assets["human__v1"] as Dictionary)["variant_index"]), 1)
+
+	var parsed := AtlasManifest.parse(d)
+	var reconstructed: Dictionary[String, AtlasManifest.Entry] = parsed["entries"]
+	assert_eq((reconstructed["human__v0"] as AtlasManifest.Entry).variant_index, 0)
+	assert_eq((reconstructed["human__v1"] as AtlasManifest.Entry).variant_index, 1)
+
+
+## A pre-v8 asset entry has no "variant_index" key -- defaults to -1 (the "no variants" sentinel).
+func test_parse_defaults_missing_variant_index_to_sentinel() -> void:
+	var v7_like := {
+		"version": 7, "assets": {
+			"chair": {"source_path": "chair", "page": 0, "rect": {"x": 0, "y": 0, "w": 8, "h": 8}, "content_hash": 1},
+		},
+	}
+	var parsed := AtlasManifest.parse(v7_like)
+	var entries: Dictionary[String, AtlasManifest.Entry] = parsed["entries"]
+	assert_eq(entries["chair"].variant_index, -1)
 
 
 func test_parse_defaults_missing_render_category_fields_to_empty() -> void:

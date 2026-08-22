@@ -2,21 +2,18 @@
 ## documents/asset_class_writer.gd / documents/asset_class_writer_test.gd) -- not itself under test,
 ## just needs to expose the same shape StaticAssets'/DynamicAssets' generated inner classes call
 ## into, using only files this repo actually ships (res://icon.svg, res://tests/fixtures/dummy.gdshader).
-## Must keep its KEY_PAGE/KEY_UV/VARIANT_WIND/PARAM_* constants in sync with
-## build_render_common_source's own (2026-08-21 (4)/(6)) -- `DynamicAssets.Renderer`'s generated body
-## reads through these (`spawn()` itself now uses same-file-local `_KEY_*` consts instead, see
-## GAME_ASSET_CLASSES.md, so this fixture no longer needs KEY_VARIANT/KEY_FACINGS/KEY_DEFAULT_FACING).
+## DynamicAssets is MultiMesh-batched now too (2026-08-22, see .claude/docs/CREATURE_COLOR_VARIANTS.md)
+## and calls `get_static_material` directly, same as StaticAssets -- no more separate per-instance-
+## duplicated-material template function or `atlas_uv_rect` uniform.
 extends RefCounted
 
 const HIDDEN_XFORM := Transform2D(0.0, Vector2.ZERO, 0.0, Vector2.ZERO)
 
 const KEY_PAGE := &"page"
-const KEY_UV := &"uv"
 const VARIANT_WIND := &"wind"
 const PARAM_SDF_ATLAS := &"sdf_atlas"
 const PARAM_COLOR_ATLAS := &"color_atlas"
 const PARAM_SPREAD_CELLS := &"spread_cells"
-const PARAM_ATLAS_UV_RECT := &"atlas_uv_rect"
 const PARAM_WIND_SPEED := &"wind_speed"
 const PARAM_WIND_STRENGTH := &"wind_strength"
 const PARAM_WIND_PHASE_SCALE := &"wind_phase_scale"
@@ -48,7 +45,3 @@ static func get_static_material(page: int, variant: String) -> ShaderMaterial:
 	mat.shader = preload("res://tests/fixtures/dummy.gdshader")
 	_materials[key] = mat
 	return mat
-
-
-static func get_dynamic_material_template(page: int) -> ShaderMaterial:
-	return get_static_material(page, "base")

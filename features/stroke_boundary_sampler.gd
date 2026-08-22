@@ -9,16 +9,17 @@ extends RefCounted
 ## `AtlasExportCoordinator` needed no changes. A Border face bakes automatically here -- it's an
 ## ordinary `FaceData` in `doc.faces`, nothing bake-specific to do for it.
 
-## `polygons`/`colors`/`paint`/`pattern_recipe_ids` — all index-parallel, same convention
-## `FaceBoundarySampler` itself established. `offset` translates every output point (grid-cell
-## space) by a fixed amount — applied consistently to polygon geometry AND every captured gradient
-## axis, so a caller pre-translating into an export-bounds-local frame (e.g.
+## `polygons`/`colors`/`paint`/`pattern_recipe_ids`/`tint_target` — all index-parallel, same
+## convention `FaceBoundarySampler` itself established. `offset` translates every output point
+## (grid-cell space) by a fixed amount — applied consistently to polygon geometry AND every
+## captured gradient axis, so a caller pre-translating into an export-bounds-local frame (e.g.
 ## `-Vector2(ExportBounds.compute(doc).position)`) never desyncs a gradient from its own shape.
 static func build(doc: AssetDocument, offset: Vector2 = Vector2.ZERO, _texels_per_cell: float = 1.0) -> Dictionary:
 	var polygons: Array[PackedVector2Array] = []
 	var colors: Array[Color] = []
 	var paint: Array[Callable] = []
 	var pattern_recipe_ids: Array[int] = []
+	var tint_target: Array[bool] = []
 	for layer_id in doc.layers.order():
 		if not doc.layers.is_visible(layer_id):
 			continue
@@ -26,12 +27,13 @@ static func build(doc: AssetDocument, offset: Vector2 = Vector2.ZERO, _texels_pe
 			var f := doc.faces.get_face(fid)
 			if f == null or f.hidden:
 				continue
-			_append_face(doc, f, offset, polygons, colors, paint, pattern_recipe_ids)
-	return {"polygons": polygons, "colors": colors, "paint": paint, "pattern_recipe_ids": pattern_recipe_ids}
+			_append_face(doc, f, offset, polygons, colors, paint, pattern_recipe_ids, tint_target)
+	return {"polygons": polygons, "colors": colors, "paint": paint, "pattern_recipe_ids": pattern_recipe_ids, "tint_target": tint_target}
 
 
 static func _append_face(doc: AssetDocument, f: FaceData, offset: Vector2,
-		polygons: Array[PackedVector2Array], colors: Array[Color], paint: Array[Callable], pattern_recipe_ids: Array[int]) -> void:
+		polygons: Array[PackedVector2Array], colors: Array[Color], paint: Array[Callable], pattern_recipe_ids: Array[int],
+		tint_target: Array[bool]) -> void:
 	var poly := PackedVector2Array()
 	for p in FaceBoundarySampler.face_polygon(doc, f):
 		poly.append(p + offset)
@@ -43,6 +45,12 @@ static func _append_face(doc: AssetDocument, f: FaceData, offset: Vector2,
 	# alternative -- see CLAUDE.md "Hand-painted texture fill"): a face can have both set at once,
 	# which PolygonSdf.bake_color's own first branch (paint valid AND pattern present) composites.
 	pattern_recipe_ids.append(f.pattern_recipe)
+	# A color-variant tint (AtlasExportCoordinator) only ever overrides `colors[idx]` -- the flat-
+	# fill fallback -- so it's only honored when nothing else (gradient, per-vertex color override,
+	# hand-painted pattern) already bypasses that fallback in PolygonSdf.bake_color. Silently
+	# downgrades otherwise, matching this file's/this codebase's established graceful-degrade
+	# convention (see .claude/docs/CREATURE_COLOR_VARIANTS.md).
+	tint_target.append(f.tint_target and f.gradient == null and f.pattern_recipe == -1 and not _has_vertex_color(doc, f))
 	if f.gradient != null:
 		var fg := f.gradient.clone()
 		fg.p0 += offset

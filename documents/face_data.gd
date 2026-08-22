@@ -24,6 +24,7 @@ var pattern_recipe: int = -1
 var hidden: bool = false  # Layers panel shape-row eye toggle -- editor-only (canvas draw + picking), still exports/bakes
 var name: String = ""  # Layers panel shape-row custom name; "" falls back to the auto "Shape N" label
 var border_of: int = -1  # -1: not a border. Otherwise the id of the parent face this is a live-linked 1-unit-outward Border for -- see .claude/docs/BORDER_SHAPES.md. Border geometry is derived (TopologyOps.resync_borders), never hand-edited.
+var tint_target: bool = false  # Atlas Export: this face's fill is replaced per color-variant bake (e.g. creature skin) -- see .claude/docs/CREATURE_COLOR_VARIANTS.md. Only honored when flat-fill (gradient == null and pattern_recipe == -1); silently ignored otherwise.
 
 
 ## Which of the two mutually-exclusive TINT styles this face currently resolves to (texture is a
@@ -65,6 +66,8 @@ func to_json() -> Dictionary:
 		d["name"] = name
 	if border_of != -1:
 		d["border_of"] = border_of
+	if tint_target:
+		d["tint_target"] = true
 	return d
 
 
@@ -80,4 +83,5 @@ static func from_json(d: Dictionary) -> FaceData:
 	f.hidden = bool(d.get("hidden", false))
 	f.name = String(d.get("name", ""))
 	f.border_of = int(d.get("border_of", -1))
+	f.tint_target = bool(d.get("tint_target", false))
 	return f

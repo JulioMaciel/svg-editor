@@ -37,10 +37,11 @@ func _flat_store(names: Array[String]) -> AssetStore:
 	return store
 
 
-## Each spec: {"key", "category" (optional, "" = uncategorized), "facing" (optional)}. `key` doubles
-## as the doc's own `name` -- codegen derives a creature's grouping family from that name (a trailing
-## "_<facing>" suffix stripped), so a spec meant to group under family "wolf" needs a key like
-## "wolf_n"/"wolf_e", not a separate family value.
+## Each spec: {"key", "category" (optional, "" = uncategorized), "facing" (optional), "variant_count"
+## (optional, AssetDocument.color_variant_count), "tint_target" (optional, tags the one default
+## shape's face)}. `key` doubles as the doc's own `name` -- codegen derives a creature's grouping
+## family from that name (a trailing "_<facing>" suffix stripped), so a spec meant to group under
+## family "wolf" needs a key like "wolf_n"/"wolf_e", not a separate family value.
 func _tagged_store(specs: Array[Dictionary]) -> AssetStore:
 	var store := AssetStore.new()
 	for spec: Dictionary in specs:
@@ -49,9 +50,17 @@ func _tagged_store(specs: Array[Dictionary]) -> AssetStore:
 		doc.name = key
 		doc.render_category = String(spec.get("category", ""))
 		doc.creature_facing = String(spec.get("facing", ""))
-		TopologyOps.add_default_shape(doc, Vector2i(2, 2), 2, doc.layers.order()[0], Color.RED)
+		doc.color_variant_count = int(spec.get("variant_count", 0))
+		var fid := TopologyOps.add_default_shape(doc, Vector2i(2, 2), 2, doc.layers.order()[0], Color.RED)
+		if bool(spec.get("tint_target", false)):
+			doc.faces.set_tint_target(fid, true)
 		store.serialize(key, doc)
 	return store
+
+
+func _center_pixel(page: Image, entry: AtlasManifest.Entry, mult: int) -> Color:
+	var rect := Rect2i(entry.rect.position * mult, entry.rect.size * mult)
+	return page.get_pixel(rect.position.x + rect.size.x / 2, rect.position.y + rect.size.y / 2)
 
 
 func _gradient_store(names: Array[String]) -> AssetStore:
@@ -407,15 +416,14 @@ func test_run_export_generates_classes_from_doc_render_category_fields() -> void
 	assert_true(FileAccess.file_exists(_TARGET_DIR.path_join("static_assets.gd")))
 	assert_true(FileAccess.file_exists(_TARGET_DIR.path_join("dynamic_assets.gd")))
 	assert_true(FileAccess.file_exists(_TARGET_DIR.path_join(AtlasExportCoordinator.WIND_SHADER_FILENAME)))
-	assert_true(FileAccess.file_exists(_TARGET_DIR.path_join(AtlasExportCoordinator.SINGLE_SHADER_FILENAME)))
 	assert_true(FileAccess.file_exists(_TARGET_DIR.path_join(AssetClassWriter.DEMO_SCENE_SCRIPT_FILENAME)))
 	assert_true(FileAccess.file_exists(_TARGET_DIR.path_join(AssetClassWriter.DEMO_SCENE_TSCN_FILENAME)))
 	assert_true(FileAccess.file_exists(_TARGET_DIR.path_join(AssetClassWriter.VISUAL_ASSET_FILENAME)))
 	var static_text := FileAccess.get_file_as_string(_TARGET_DIR.path_join("static_assets.gd"))
 	assert_contains(static_text, "&\"chair\": {_KEY_PAGE:")
 	var dynamic_text := FileAccess.get_file_as_string(_TARGET_DIR.path_join("dynamic_assets.gd"))
-	assert_contains(dynamic_text, "&\"wolf\": {_KEY_FACINGS:")
-	assert_contains(dynamic_text, "\"n\": {")
+	assert_contains(dynamic_text, "&\"wolf\": {_KEY_PAGE:")
+	assert_contains(dynamic_text, "\"n\": [Color(")
 	var visual_text := FileAccess.get_file_as_string(_TARGET_DIR.path_join(AssetClassWriter.VISUAL_ASSET_FILENAME))
 	assert_contains(visual_text, "\tchair,")
 	assert_contains(visual_text, "\twolf,")
@@ -439,6 +447,105 @@ func test_second_unchanged_export_preserves_render_category_through_cache_hit() 
 	assert_true(await c.run_export(store))
 	var static_text := FileAccess.get_file_as_string(_TARGET_DIR.path_join("static_assets.gd"))
 	assert_contains(static_text, "&\"chair\": {_KEY_PAGE:")
+
+
+# --- Creature color variants (see .claude/docs/CREATURE_COLOR_VARIANTS.md) ----------------------
+
+func test_creature_with_tint_target_bakes_n_color_variant_entries_with_distinct_pixels() -> void:
+	var c := _coordinator()
+	var store := _tagged_store([
+		{"key": "human", "category": AssetClassNaming.RENDER_CATEGORY_CREATURE, "variant_count": 3, "tint_target": true},
+	])
+	assert_true(await c.run_export(store))
+	var manifest := AtlasManifest.read(_TARGET_DIR.path_join("atlas_manifest.json"))
+	assert_true(manifest["ok"])
+	var entries: Dictionary[String, AtlasManifest.Entry] = manifest["entries"]
+	assert_eq(entries.size(), 3)
+	assert_eq(entries["human__v0"].variant_index, 0)
+	assert_eq(entries["human__v1"].variant_index, 1)
+	assert_eq(entries["human__v2"].variant_index, 2)
+
+	var color_page := Image.new()
+	assert_eq(color_page.load(_TARGET_DIR.path_join("atlas_color_0.png")), OK)
+	var mult := GamePreviewRenderer.COLOR_BAKE_MULTIPLIER
+	var px0 := _center_pixel(color_page, entries["human__v0"], mult)
+	var px1 := _center_pixel(color_page, entries["human__v1"], mult)
+	var px2 := _center_pixel(color_page, entries["human__v2"], mult)
+	assert_ne(px0, px1)
+	assert_ne(px1, px2)
+
+
+func test_creature_variant_count_without_tint_target_face_exports_one_entry() -> void:
+	var c := _coordinator()
+	var store := _tagged_store([
+		{"key": "human", "category": AssetClassNaming.RENDER_CATEGORY_CREATURE, "variant_count": 3},
+	])
+	assert_true(await c.run_export(store))
+	var manifest := AtlasManifest.read(_TARGET_DIR.path_join("atlas_manifest.json"))
+	var entries: Dictionary[String, AtlasManifest.Entry] = manifest["entries"]
+	assert_eq(entries.size(), 1)
+	assert_true(entries.has("human"))
+	assert_eq(entries["human"].variant_index, -1)
+
+
+func test_non_creature_ignores_color_variant_count() -> void:
+	var c := _coordinator()
+	var store := _tagged_store([
+		{"key": "rock", "category": AssetClassNaming.RENDER_CATEGORY_PROP, "variant_count": 4, "tint_target": true},
+	])
+	assert_true(await c.run_export(store))
+	var manifest := AtlasManifest.read(_TARGET_DIR.path_join("atlas_manifest.json"))
+	var entries: Dictionary[String, AtlasManifest.Entry] = manifest["entries"]
+	assert_eq(entries.size(), 1)
+	assert_true(entries.has("rock"))
+
+
+func test_second_export_of_unchanged_variant_creature_caches_all_siblings() -> void:
+	var c := _coordinator()
+	var store := _tagged_store([
+		{"key": "human", "category": AssetClassNaming.RENDER_CATEGORY_CREATURE, "variant_count": 3, "tint_target": true},
+	])
+	assert_true(await c.run_export(store))
+	var lines: Array[String] = []
+	c.export_item_logged.connect(func(m: String) -> void: lines.append(m))
+	assert_true(await c.run_export(store))
+	var saw_cached := false
+	var saw_baked := false
+	for l in lines:
+		if l.begins_with("cached human"):
+			saw_cached = true
+			assert_contains(l, "3 variants")
+		if l.begins_with("baked human"):
+			saw_baked = true
+	assert_true(saw_cached)
+	assert_false(saw_baked)
+
+
+## Bake once, wipe the target dir, bake fresh again -- the variant colors must land pixel-identical
+## both times (seed = stable AssetStore key + variant index, never wall-clock/doc name), or re-
+## exporting an unchanged library would visually shuffle every creature's skin tones on every export.
+func test_variant_colors_are_deterministic_across_fresh_exports() -> void:
+	var store := _tagged_store([
+		{"key": "human", "category": AssetClassNaming.RENDER_CATEGORY_CREATURE, "variant_count": 3, "tint_target": true},
+	])
+	var c1 := _coordinator()
+	assert_true(await c1.run_export(store))
+	var manifest1 := AtlasManifest.read(_TARGET_DIR.path_join("atlas_manifest.json"))
+	var entries1: Dictionary[String, AtlasManifest.Entry] = manifest1["entries"]
+	var page1 := Image.new()
+	assert_eq(page1.load(_TARGET_DIR.path_join("atlas_color_0.png")), OK)
+	var mult := GamePreviewRenderer.COLOR_BAKE_MULTIPLIER
+	var px1 := _center_pixel(page1, entries1["human__v1"], mult)
+
+	_rmtree(_TARGET_DIR)  # force a fully fresh bake, not a cache hit
+	var c2 := _coordinator()
+	assert_true(await c2.run_export(store))
+	var manifest2 := AtlasManifest.read(_TARGET_DIR.path_join("atlas_manifest.json"))
+	var entries2: Dictionary[String, AtlasManifest.Entry] = manifest2["entries"]
+	var page2 := Image.new()
+	assert_eq(page2.load(_TARGET_DIR.path_join("atlas_color_0.png")), OK)
+	var px2 := _center_pixel(page2, entries2["human__v1"], mult)
+	assert_eq(px1, px2)
 
 
 func test_manifest_records_content_hash_and_exported_at() -> void:

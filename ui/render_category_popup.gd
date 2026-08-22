@@ -1,12 +1,13 @@
 class_name RenderCategoryPopup
 extends PopupPanel
-## Editor for one asset's `render_category`/`creature_facing` (AssetDocument fields backing Atlas
-## Export's game-class codegen, see AssetClassNaming/AssetClassWriter and
-## .claude/docs/GAME_ASSET_CLASSES.md) -- opened from the FileSystem dock's right-click "Render
-## Category…" item. 4 category buttons (hand-rolled exclusivity, not a ButtonGroup, since clicking
-## the already-selected one must clear back to uncategorized -- ButtonGroup's own toggle mode doesn't
-## allow that); fixed N/E/S/W facing buttons, visible only while Creature is selected. No family
-## field -- a creature's grouping family is derived from its own asset name at codegen time
+## Editor for one asset's `render_category`/`creature_facing`/`color_variant_count` (AssetDocument
+## fields backing Atlas Export's game-class codegen, see AssetClassNaming/AssetClassWriter and
+## .claude/docs/GAME_ASSET_CLASSES.md / .claude/docs/CREATURE_COLOR_VARIANTS.md) -- opened from the
+## FileSystem dock's right-click "Render Category…" item. 4 category buttons (hand-rolled
+## exclusivity, not a ButtonGroup, since clicking the already-selected one must clear back to
+## uncategorized -- ButtonGroup's own toggle mode doesn't allow that); fixed N/E/S/W facing buttons
+## and a Color Variants spinbox, both visible only while Creature is selected. No family field -- a
+## creature's grouping family is derived from its own asset name at codegen time
 ## (AssetClassNaming.creature_family_from_name), not edited here.
 ##
 ## Deliberately DIFFERENT from ColorEditPopup/the layers-panel opacity popup: clicking outside the
@@ -17,17 +18,19 @@ extends PopupPanel
 ## open asset's stored data. Only the explicit Confirm button (or nothing) commits. Enter is likewise
 ## NOT wired to confirm (unlike ColorEditPopup).
 
-signal committed(category: String, creature_facing: String)
+signal committed(category: String, creature_facing: String, color_variant_count: int)
 signal cancelled
 
 enum { PENDING, CONFIRM, CANCEL }
 
 var _box := VBoxContainer.new()
 var _creature_box := VBoxContainer.new()
+var _variant_spin := SpinBox.new()
 var _category_buttons: Dictionary[String, Button] = {}
 var _facing_buttons: Dictionary[String, Button] = {}
 var _category := ""
 var _facing := ""
+var _variant_count := 1
 var _result: int = PENDING
 
 
@@ -71,6 +74,20 @@ func _ready() -> void:
 	_add_facing_button(facing_row, "E", AssetClassNaming.FACING_E)
 	_add_facing_button(facing_row, "S", AssetClassNaming.FACING_S)
 	_add_facing_button(facing_row, "W", AssetClassNaming.FACING_W)
+
+	var variant_label := Label.new()
+	variant_label.text = "Color Variants"
+	_creature_box.add_child(variant_label)
+	var variant_row := HBoxContainer.new()
+	variant_row.add_theme_constant_override(&"separation", 4)
+	_creature_box.add_child(variant_row)
+	_variant_spin.min_value = 1
+	_variant_spin.max_value = 8
+	_variant_spin.step = 1
+	_variant_spin.value = 1
+	_variant_spin.custom_minimum_size = Vector2(72.0, 0.0)
+	_variant_spin.value_changed.connect(func(v: float) -> void: _variant_count = int(v))
+	variant_row.add_child(_variant_spin)
 
 	var footer := HBoxContainer.new()
 	footer.add_theme_constant_override(&"separation", 8)
@@ -120,10 +137,12 @@ func _add_facing_button(parent: Control, label: String, facing: String) -> void:
 ## Opens the editor seeded with the asset's current fields, anchored at `at` (a global screen
 ## position -- the right-click that triggered this) and clamped to the screen; `at` left at its
 ## sentinel default centers the popup instead.
-func edit(category: String, creature_facing: String, at: Vector2 = Vector2(-1, -1)) -> void:
+func edit(category: String, creature_facing: String, color_variant_count: int = 1, at: Vector2 = Vector2(-1, -1)) -> void:
 	_result = PENDING
 	_category = category
 	_facing = creature_facing
+	_variant_count = maxi(1, color_variant_count)
+	_variant_spin.value = _variant_count
 	_sync_visuals()
 	_popup_sized(at)
 
@@ -192,7 +211,9 @@ func _on_hide() -> void:
 	var r := _result
 	_result = PENDING
 	if r == CONFIRM:
-		var facing := _facing if _category == AssetClassNaming.RENDER_CATEGORY_CREATURE else ""
-		committed.emit(_category, facing)
+		var is_creature := _category == AssetClassNaming.RENDER_CATEGORY_CREATURE
+		var facing := _facing if is_creature else ""
+		var variant_count := _variant_count if is_creature else 0
+		committed.emit(_category, facing, variant_count)
 	else:
 		cancelled.emit()  # CANCEL (Esc / Cancel button) *and* PENDING (clicked outside) both discard

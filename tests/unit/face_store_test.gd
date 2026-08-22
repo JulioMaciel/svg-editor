@@ -93,6 +93,16 @@ func test_set_layer_reassigns() -> void:
 	assert_eq(s.ids_in_layer(5), [f])
 
 
+func test_set_tint_target() -> void:
+	var s := FaceStore.new()
+	var f := s.add(PackedInt32Array([1, 2, 3]), 0, Color.WHITE)
+	assert_false(s.get_face(f).tint_target)
+	s.set_tint_target(f, true)
+	assert_true(s.get_face(f).tint_target)
+	s.set_tint_target(f, false)
+	assert_false(s.get_face(f).tint_target)
+
+
 func test_json_round_trip() -> void:
 	var s := FaceStore.new()
 	s.add(PackedInt32Array([1, 2, 3, 4]), 2, Color(0.5, 0.5, 0.5, 1.0))

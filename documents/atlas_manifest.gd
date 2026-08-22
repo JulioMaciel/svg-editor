@@ -38,6 +38,14 @@ extends RefCounted
 ## v7: `creature_family` removed again — a creature's grouping family is now derived straight from
 ## its own `asset_name` at codegen time (`AssetClassNaming.creature_family_from_name`), not stored
 ## separately. A pre-v7 asset entry's now-dead `creature_family` key is simply never read again.
+##
+## v8: gained `variant_index` (-1: not a color-variant bake) — a creature asset with
+## `AssetDocument.color_variant_count > 1` and at least one `tint_target` face now bakes N sibling
+## entries sharing one `source_path` (one per color variant, see AtlasExportCoordinator's per-key
+## bake loop and .claude/docs/CREATURE_COLOR_VARIANTS.md), instead of the previous strict 1
+## source_path : 1 entry assumption. Grouping siblings back together needs no new field beyond this
+## one — filter entries by shared `source_path` at read time. A pre-v8 entry has no `variant_index`
+## key, `parse` defaults it to `-1`, same graceful-degrade every prior version bump here used.
 
 class Entry extends RefCounted:
 	var asset_name: String
@@ -47,9 +55,10 @@ class Entry extends RefCounted:
 	var content_hash: int
 	var render_category: String
 	var creature_facing: String
+	var variant_index: int
 
 	func _init(p_asset_name: String, p_source_path: String, p_page: int, p_rect: Rect2i, p_content_hash: int,
-			p_render_category: String = "", p_creature_facing: String = "") -> void:
+			p_render_category: String = "", p_creature_facing: String = "", p_variant_index: int = -1) -> void:
 		asset_name = p_asset_name
 		source_path = p_source_path
 		page = p_page
@@ -57,6 +66,7 @@ class Entry extends RefCounted:
 		content_hash = p_content_hash
 		render_category = p_render_category
 		creature_facing = p_creature_facing
+		variant_index = p_variant_index
 
 
 ## Builds the manifest Dictionary (no disk IO) — kept separate from `write` so the shape itself
@@ -72,6 +82,7 @@ static func build(entries: Array[Entry], sdf_page_files: PackedStringArray, colo
 			"content_hash": e.content_hash,
 			"render_category": e.render_category,
 			"creature_facing": e.creature_facing,
+			"variant_index": e.variant_index,
 		}
 	var sdf_pages: Array = []
 	for p in sdf_page_files:
@@ -83,7 +94,7 @@ static func build(entries: Array[Entry], sdf_page_files: PackedStringArray, colo
 	for d in page_dims:
 		dims.append({"w": d.x, "h": d.y})
 	return {
-		"version": 7,
+		"version": 8,
 		"page_size": page_size,
 		"page_dims": dims,
 		"shader": shader_filename,
@@ -140,7 +151,8 @@ static func parse(json_dict: Dictionary) -> Dictionary:
 		var rect := Rect2i(int(r.get("x", 0)), int(r.get("y", 0)), int(r.get("w", 0)), int(r.get("h", 0)))
 		entries[name as String] = Entry.new(name as String, String(a.get("source_path", "")),
 			int(a.get("page", 0)), rect, int(a.get("content_hash", -1)),
-			String(a.get("render_category", "")), String(a.get("creature_facing", "")))
+			String(a.get("render_category", "")), String(a.get("creature_facing", "")),
+			int(a.get("variant_index", -1)))
 
 	return {
 		"ok": true,

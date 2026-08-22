@@ -13,6 +13,7 @@ func test_empty_doc_produces_no_polygons() -> void:
 	assert_size(built["colors"], 0)
 	assert_size(built["paint"], 0)
 	assert_size(built["pattern_recipe_ids"], 0)
+	assert_size(built["tint_target"], 0)
 
 
 func test_flat_face_produces_one_polygon_with_no_paint_override() -> void:
@@ -164,6 +165,67 @@ func test_partial_vertex_color_falls_back_to_face_fill_at_unpainted_corner() -> 
 	assert_eq(paint[0].call(Vector2(0, 0)), Color.RED)
 	assert_eq(paint[0].call(Vector2(4, 0)), Color.MAGENTA)
 	assert_eq(paint[0].call(Vector2(4, 4)), Color.MAGENTA)
+
+
+## Atlas Export's color-variant tint (see .claude/docs/CREATURE_COLOR_VARIANTS.md) only ever
+## overrides the flat-fill fallback -- `tint_target` reflects FaceData.tint_target verbatim for a
+## plain flat-fill face.
+func test_tint_target_reflects_face_data_for_flat_fill() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(5, 5), 5, layer, Color.RED)
+	doc.faces.set_tint_target(fid, true)
+	var built := StrokeBoundarySampler.build(doc)
+	var tint_target: Array[bool] = built["tint_target"]
+	assert_eq(tint_target[0], true)
+
+
+func test_tint_target_defaults_false() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	TopologyOps.add_default_shape(doc, Vector2i(5, 5), 5, layer, Color.RED)
+	var built := StrokeBoundarySampler.build(doc)
+	var tint_target: Array[bool] = built["tint_target"]
+	assert_eq(tint_target[0], false)
+
+
+## A tagged face whose flat-fill fallback is bypassed by something else (gradient, pattern, or a
+## per-vertex color override) downgrades to false -- the tint would silently never apply otherwise,
+## since PolygonSdf.bake_color only falls through to `colors[idx]` when nothing else claims the pixel.
+func test_tint_target_downgrades_when_gradient_active() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(5, 5), 5, layer, Color.RED)
+	doc.faces.set_tint_target(fid, true)
+	doc.faces.set_gradient(fid, FaceGradient.make_default(FaceGradient.Kind.LINEAR, [], Rect2(Vector2.ZERO, Vector2(2, 2))))
+	var built := StrokeBoundarySampler.build(doc)
+	var tint_target: Array[bool] = built["tint_target"]
+	assert_eq(tint_target[0], false)
+
+
+func test_tint_target_downgrades_when_pattern_linked() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(5, 5), 5, layer, Color.RED)
+	doc.faces.set_tint_target(fid, true)
+	doc.faces.set_pattern(fid, 3)
+	var built := StrokeBoundarySampler.build(doc)
+	var tint_target: Array[bool] = built["tint_target"]
+	assert_eq(tint_target[0], false)
+
+
+func test_tint_target_downgrades_when_vertex_color_overridden() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 0))
+	var v3 := doc.vertices.add(Vector2i(4, 4))
+	var fid := doc.faces.add(PackedInt32Array([v1, v2, v3]), layer, Color.RED)
+	doc.faces.set_tint_target(fid, true)
+	doc.vertices.set_color(v1, Color.BLUE)
+	var built := StrokeBoundarySampler.build(doc)
+	var tint_target: Array[bool] = built["tint_target"]
+	assert_eq(tint_target[0], false)
 
 
 func test_pattern_recipe_reported_alongside_gradient() -> void:

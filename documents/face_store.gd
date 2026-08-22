@@ -137,6 +137,14 @@ func set_name(id: int, new_name: String) -> void:
 		f.name = new_name
 
 
+## Marks/unmarks `id` as an Atlas Export color-variant tint target (e.g. creature skin) --
+## see .claude/docs/CREATURE_COLOR_VARIANTS.md.
+func set_tint_target(id: int, value: bool) -> void:
+	var f := get_face(id)
+	if f != null:
+		f.tint_target = value
+
+
 func size() -> int:
 	return _faces.size()
 

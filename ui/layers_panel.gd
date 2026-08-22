@@ -99,12 +99,15 @@ signal shape_select_kind_requested(seed_id: int, select_kind: int)
 signal shape_add_border_requested(seed_id: int)
 ## Right-click "Remove Border" on a Border's own row -- deletes just that face (no cascade upward).
 signal shape_remove_border_requested(seed_id: int)
+## Right-click "Mark as Tint Target"/"Remove Tint Target" on a single shape row -- see
+## FaceStore.set_tint_target / .claude/docs/CREATURE_COLOR_VARIANTS.md.
+signal shape_tint_target_requested(seed_id: int, value: bool)
 
 const SELECT_ALL := -1  # shape_select_kind_requested's select_kind sentinel for "the whole shape"
 
 enum _MenuId { SELECT_ALL, DUPLICATE, COPY, MERGE_DOWN, MOVE_SELECTION, ADD_SUBLAYER, OPACITY, COLOR_TAG, CLEAR_TAG, DELETE }
 enum _ShapePopupMode { MULTI, SINGLE }
-enum _ShapeMenuId { DUPLICATE, DELETE, SELECT_VERTICES, SELECT_EDGES, SELECT_FACES, SELECT_SHAPE, ADD_BORDER, REMOVE_BORDER }
+enum _ShapeMenuId { DUPLICATE, DELETE, SELECT_VERTICES, SELECT_EDGES, SELECT_FACES, SELECT_SHAPE, ADD_BORDER, REMOVE_BORDER, MARK_TINT_TARGET, UNMARK_TINT_TARGET }
 enum _MultiMenuId { GROUP }
 
 var _list := VBoxContainer.new()
@@ -488,9 +491,11 @@ func _on_shape_multi_toggle(layer_id: int, seed_id: int) -> void:
 ## Right-click on a shape row: if it isn't already part of the multi-select, right-clicking it
 ## replaces the multi-select with just this row (mirrors common "right-click selects first" UX).
 ## A lone selected row offers "Duplicate"/"Delete" (TopologyOps.shape_component's own-row-only unit --
-## see editor_shell._on_layer_shape_duplicate/_on_layer_shape_delete), the "Select ..." family, and
-## either "Add Border" (no border yet) or "Remove Border" (this row IS a border); "Group" is offered
-## instead once the (possibly just-replaced) multi-select is ≥2 rows, all on this same layer.
+## see editor_shell._on_layer_shape_duplicate/_on_layer_shape_delete), the "Select ..." family,
+## either "Add Border" (no border yet) or "Remove Border" (this row IS a border), and either "Mark as
+## Tint Target" (flat fill only) or "Remove Tint Target" (already marked) -- see FaceStore.
+## set_tint_target / .claude/docs/CREATURE_COLOR_VARIANTS.md; "Group" is offered instead once the
+## (possibly just-replaced) multi-select is ≥2 rows, all on this same layer.
 func _on_shape_context(layer_id: int, seed_id: int, screen_pos: Vector2) -> void:
 	var key := _shape_key(layer_id, seed_id)
 	if not _selected_shape_keys.has(key):
@@ -515,6 +520,12 @@ func _on_shape_context(layer_id: int, seed_id: int, screen_pos: Vector2) -> void
 			_shape_popup.add_item("Remove Border", _ShapeMenuId.REMOVE_BORDER)
 		elif not TopologyOps.has_border(_doc, seed_id):
 			_shape_popup.add_item("Add Border", _ShapeMenuId.ADD_BORDER)
+		var tint_face := _doc.faces.get_face(seed_id)
+		if tint_face != null:
+			if tint_face.tint_target:
+				_shape_popup.add_item("Remove Tint Target", _ShapeMenuId.UNMARK_TINT_TARGET)
+			elif tint_face.gradient == null and tint_face.pattern_recipe == -1:
+				_shape_popup.add_item("Mark as Tint Target", _ShapeMenuId.MARK_TINT_TARGET)
 		_shape_popup.position = Vector2i(screen_pos)
 		_shape_popup.popup()
 		return
@@ -572,6 +583,10 @@ func _on_shape_popup_action(id: int) -> void:
 					shape_add_border_requested.emit(seed_id)
 				_ShapeMenuId.REMOVE_BORDER:
 					shape_remove_border_requested.emit(seed_id)
+				_ShapeMenuId.MARK_TINT_TARGET:
+					shape_tint_target_requested.emit(seed_id, true)
+				_ShapeMenuId.UNMARK_TINT_TARGET:
+					shape_tint_target_requested.emit(seed_id, false)
 
 
 func _on_shape_row_drop(dragged_layer_id: int, dragged_seed_id: int, target_layer_id: int, target_seed_id: int, before: bool) -> void:

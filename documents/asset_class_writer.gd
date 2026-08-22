@@ -57,19 +57,14 @@ const _DEMO_SCATTER_COUNT := 10
 const _DEMO_SEED := 1234
 
 
-## Builds `_render_common.gd`'s full source text -- the shared unit quad + per-page material caches
-## both StaticAssets' and DynamicAssets' `Renderer` classes preload(). Also the shared home for the
-## KEY_PAGE/KEY_UV/VARIANT_WIND/PARAM_* StringName constants `DynamicAssets.Renderer` (a NESTED class)
-## reads through -- shared here, not on DynamicAssets itself, because a nested class has no lexical
-## access to its own enclosing class's members (see this file's own top-of-file doc comment) -- a
-## plain `preload()`d file has neither limitation (2026-08-21 (4)). `KEY_VARIANT`/`KEY_FACINGS`/
-## `KEY_DEFAULT_FACING` used to live here too, for `spawn()`'s own `_ROWS` lookups on the OUTER
-## StaticAssets/DynamicAssets classes -- moved to same-file-local `_KEY_*` consts instead
-## (2026-08-21 (6)), once it turned out `spawn()` never needed the cross-file indirection at all: a
-## `const` dict-literal CAN reference an already-declared sibling `const` from its OWN file, just not
-## qualified member access on ANOTHER preloaded resource -- see GAME_ASSET_CLASSES.md.
+## Builds `_render_common.gd`'s full source text -- the shared unit quad + per-page material cache
+## both StaticAssets' and DynamicAssets' `Renderer` classes preload(). DynamicAssets is MultiMesh-
+## batched now too (see .claude/docs/CREATURE_COLOR_VARIANTS.md) and calls `get_static_material`
+## directly, same as StaticAssets -- there's no separate per-instance-duplicated-material path or
+## `PARAM_ATLAS_UV_RECT` uniform anymore. See GAME_ASSET_CLASSES.md for why StaticAssets/DynamicAssets
+## each still declare their own same-file-local `_KEY_*` consts rather than reading `_Common`'s.
 static func build_render_common_source(spread_cells: float, base_shader_res_path: String,
-		wind_shader_res_path: String, single_shader_res_path: String,
+		wind_shader_res_path: String,
 		sdf_page_res_paths: PackedStringArray, color_page_res_paths: PackedStringArray) -> String:
 	var lines := PackedStringArray()
 	lines.append(_GENERATED_HEADER)
@@ -81,7 +76,6 @@ static func build_render_common_source(spread_cells: float, base_shader_res_path
 	lines.append("")
 	lines.append("const _BASE_SHADER := preload(\"%s\")" % base_shader_res_path)
 	lines.append("const _WIND_SHADER := preload(\"%s\")" % wind_shader_res_path)
-	lines.append("const _SINGLE_SHADER := preload(\"%s\")" % single_shader_res_path)
 	lines.append("const _SDF_PAGES: Array[Texture2D] = [%s]" % _preload_list(sdf_page_res_paths))
 	lines.append("const _COLOR_PAGES: Array[Texture2D] = [%s]" % _preload_list(color_page_res_paths))
 	lines.append("const _SPREAD_CELLS := %s" % _float_lit(spread_cells))
@@ -92,14 +86,12 @@ static func build_render_common_source(spread_cells: float, base_shader_res_path
 	lines.append("const PARAM_SDF_ATLAS := &\"sdf_atlas\"")
 	lines.append("const PARAM_COLOR_ATLAS := &\"color_atlas\"")
 	lines.append("const PARAM_SPREAD_CELLS := &\"spread_cells\"")
-	lines.append("const PARAM_ATLAS_UV_RECT := &\"atlas_uv_rect\"")
 	lines.append("const PARAM_WIND_SPEED := &\"wind_speed\"")
 	lines.append("const PARAM_WIND_STRENGTH := &\"wind_strength\"")
 	lines.append("const PARAM_WIND_PHASE_SCALE := &\"wind_phase_scale\"")
 	lines.append("")
 	lines.append("static var _quad: QuadMesh")
 	lines.append("static var _static_materials: Dictionary[String, ShaderMaterial] = {}")
-	lines.append("static var _dynamic_templates: Dictionary[int, ShaderMaterial] = {}")
 	lines.append("")
 	lines.append("static func shared_quad() -> QuadMesh:")
 	lines.append("\tif _quad == null:")
@@ -123,21 +115,6 @@ static func build_render_common_source(spread_cells: float, base_shader_res_path
 	lines.append("\tmat.set_shader_parameter(PARAM_COLOR_ATLAS, _COLOR_PAGES[page])")
 	lines.append("\tmat.set_shader_parameter(PARAM_SPREAD_CELLS, _SPREAD_CELLS)")
 	lines.append("\t_static_materials[key] = mat")
-	lines.append("\treturn mat")
-	lines.append("")
-	lines.append("## Returns a per-page TEMPLATE material -- never assign this directly to a live node,")
-	lines.append("## only ever .duplicate() it (see DynamicAssets.Renderer's own _init()), so every")
-	lines.append("## creature gets its own independently-settable atlas_uv_rect uniform while still")
-	lines.append("## sharing the compiled shader and page textures.")
-	lines.append("static func get_dynamic_material_template(page: int) -> ShaderMaterial:")
-	lines.append("\tif _dynamic_templates.has(page):")
-	lines.append("\t\treturn _dynamic_templates[page]")
-	lines.append("\tvar mat := ShaderMaterial.new()")
-	lines.append("\tmat.shader = _SINGLE_SHADER")
-	lines.append("\tmat.set_shader_parameter(PARAM_SDF_ATLAS, _SDF_PAGES[page])")
-	lines.append("\tmat.set_shader_parameter(PARAM_COLOR_ATLAS, _COLOR_PAGES[page])")
-	lines.append("\tmat.set_shader_parameter(PARAM_SPREAD_CELLS, _SPREAD_CELLS)")
-	lines.append("\t_dynamic_templates[page] = mat")
 	lines.append("\treturn mat")
 	return "\n".join(lines)
 
@@ -315,12 +292,15 @@ static func build_static_assets_source(entries: Array[AtlasManifest.Entry], page
 
 
 ## The one shared `Data` class every creature family's `_ROWS` row is turned into at `spawn()` time --
-## `facings` maps a
-## facing key ("n"/"e"/"s"/"w"/"default") to `{"page":int,"uv":Color}`, `default_facing` is the
-## initial facing `Renderer._init` shows.
+## `page` is family-level (a MultiMeshInstance2D binds ONE ShaderMaterial/page pair for its whole
+## life, unlike the old per-instance-duplicated-material design -- see `_collect_dynamic_rows`'s own
+## doc comment), `facings` maps a facing key ("n"/"e"/"s"/"w"/"default") to an `Array[Color]` of uv
+## rects (one per color variant; size 1 when the asset has no variants), `default_facing` is the
+## initial facing `place()` shows when called with an unknown/empty facing name.
 static func _dynamic_data_class() -> String:
 	var l := PackedStringArray()
 	l.append("class Data extends Resource:")
+	l.append("\tvar page: int")
 	# NOT Dictionary[String, Dictionary] -- see spawn()'s own doc comment in build_dynamic_assets_source:
 	# a typed Dictionary can't be built at runtime from a plain Dictionary pulled out of _ROWS, neither
 	# via a direct call argument nor a typed variable assignment (only a literal expression the compiler
@@ -329,7 +309,8 @@ static func _dynamic_data_class() -> String:
 	l.append("\tvar facings: Dictionary")
 	l.append("\tvar default_facing: String")
 	l.append("")
-	l.append("\tfunc _init(p_facings: Dictionary, p_default_facing: String) -> void:")
+	l.append("\tfunc _init(p_page: int = 0, p_facings: Dictionary = {}, p_default_facing: String = \"\") -> void:")
+	l.append("\t\tpage = p_page")
 	l.append("\t\tfacings = p_facings")
 	l.append("\t\tdefault_facing = p_default_facing")
 	l.append("")
@@ -337,79 +318,150 @@ static func _dynamic_data_class() -> String:
 
 
 ## The one shared `Renderer` class every creature family spawns through `DynamicAssets.spawn(kind)` --
-## identical `_init`/`set_facing` body to the old per-family inner class, just reading
-## `_data.facings`/`_data.default_facing` (injected at `_init`) instead of 2 baked consts. Reads its
-## `"page"`/`"uv"` dict-key lookups and `set_shader_parameter` names through `_Common`'s KEY_*/PARAM_*
-## StringName constants (2026-08-21 (4)) instead of raw string literals.
+## MultiMesh-batched now (2026-08-22, see .claude/docs/CREATURE_COLOR_VARIANTS.md), structurally the
+## same place()/move()/remove()/clear()/_alloc_slot()/_grow_to() shape `_static_renderer_class` already
+## established, plus a per-instance `custom_data` uv that VARIES per slot (unlike the static side,
+## which still stamps one fixed `_data.uv` everywhere) -- a color variant or facing change is just a
+## different pre-baked sub-image, selected the exact same way an atlas rect always has been, so it
+## costs zero extra draw calls/materials/shaders regardless of how many facings/variants a family has.
 static func _dynamic_renderer_class(common_res_path: String) -> String:
 	var l := PackedStringArray()
-	l.append("class Renderer extends Node2D:")
+	l.append("class Renderer extends MultiMeshInstance2D:")
 	l.append("\tconst _Common := preload(\"%s\")" % common_res_path)
 	l.append("")
 	l.append("\tvar _data: Data")
-	l.append("\tvar _mesh_instance: MeshInstance2D")
-	l.append("\tvar _material: ShaderMaterial")
-	l.append("\tvar _facing := \"\"")
+	l.append("\tvar _capacity := 8")
+	l.append("\tvar _live_count := 0")
+	l.append("\tvar _free_list: Array[int] = []")
 	l.append("")
 	l.append("\tfunc _init(data: Data) -> void:")
 	l.append("\t\t_data = data")
-	l.append("\t\t_mesh_instance = MeshInstance2D.new()")
-	l.append("\t\t_mesh_instance.mesh = _Common.shared_quad()")
-	l.append("\t\tadd_child(_mesh_instance)")
-	l.append("\t\tvar first: Dictionary = _data.facings[_data.default_facing]")
-	l.append("\t\t_material = (_Common.get_dynamic_material_template(int(first[_Common.KEY_PAGE])) as ShaderMaterial).duplicate()")
-	l.append("\t\t_mesh_instance.material = _material")
-	l.append("\t\tset_facing(_data.default_facing)")
+	l.append("\t\tvar mm := MultiMesh.new()")
+	l.append("\t\tmm.transform_format = MultiMesh.TRANSFORM_2D")
+	l.append("\t\tmm.use_custom_data = true")
+	l.append("\t\tmm.mesh = _Common.shared_quad()")
+	l.append("\t\tmm.instance_count = _capacity")
+	l.append("\t\tfor i in _capacity:")
+	l.append("\t\t\tmm.set_instance_custom_data(i, Color())")
+	l.append("\t\t\tmm.set_instance_transform_2d(i, _Common.HIDDEN_XFORM)")
+	l.append("\t\tmultimesh = mm")
+	l.append("\t\tmaterial = _Common.get_static_material(_data.page, \"base\")")
 	l.append("")
-	l.append("\t## Swaps which baked atlas sub-rect this creature shows (e.g. a facing change) -- no-op")
-	l.append("\t## if `facing_name` isn't one of this family's known members.")
-	l.append("\tfunc set_facing(facing_name: String) -> void:")
-	l.append("\t\tif not _data.facings.has(facing_name) or facing_name == _facing:")
-	l.append("\t\t\treturn")
-	l.append("\t\tvar f: Dictionary = _data.facings[facing_name]")
-	l.append("\t\tvar page: int = f[_Common.KEY_PAGE]")
-	l.append("\t\t_material.set_shader_parameter(_Common.PARAM_SDF_ATLAS, _Common.sdf_page(page))")
-	l.append("\t\t_material.set_shader_parameter(_Common.PARAM_COLOR_ATLAS, _Common.color_page(page))")
-	l.append("\t\t_material.set_shader_parameter(_Common.PARAM_ATLAS_UV_RECT, f[_Common.KEY_UV])")
-	l.append("\t\t_facing = facing_name")
+	l.append("\t## Places a new copy at `xform` showing `facing_name`/`variant_index` (an empty/unknown")
+	l.append("\t## `facing_name` falls back to this family's default facing), returning a stable handle for")
+	l.append("\t## move()/set_uv()/remove(). Reuses a freed slot (see remove()) before growing.")
+	l.append("\tfunc place(xform: Transform2D, facing_name: String = \"\", variant_index: int = 0) -> int:")
+	l.append("\t\tvar slot: int = _free_list.pop_back() if not _free_list.is_empty() else _alloc_slot()")
+	l.append("\t\tmultimesh.set_instance_transform_2d(slot, xform)")
+	l.append("\t\tmultimesh.set_instance_custom_data(slot, _uv_for(facing_name, variant_index))")
+	l.append("\t\treturn slot")
+	l.append("")
+	l.append("\tfunc move(id: int, xform: Transform2D) -> void:")
+	l.append("\t\tmultimesh.set_instance_transform_2d(id, xform)")
+	l.append("")
+	l.append("\t## Swaps which baked facing/variant an already-placed instance shows (e.g. a facing change")
+	l.append("\t## as a creature turns) -- replaces the old per-node set_facing().")
+	l.append("\tfunc set_uv(id: int, facing_name: String, variant_index: int = 0) -> void:")
+	l.append("\t\tmultimesh.set_instance_custom_data(id, _uv_for(facing_name, variant_index))")
+	l.append("")
+	l.append("\tfunc remove(id: int) -> void:")
+	l.append("\t\tmultimesh.set_instance_transform_2d(id, _Common.HIDDEN_XFORM)")
+	l.append("\t\t_free_list.append(id)")
+	l.append("")
+	l.append("\tfunc clear() -> void:")
+	l.append("\t\tfor i in _live_count:")
+	l.append("\t\t\tmultimesh.set_instance_transform_2d(i, _Common.HIDDEN_XFORM)")
+	l.append("\t\t_live_count = 0")
+	l.append("\t\t_free_list.clear()")
+	l.append("")
+	l.append("\tfunc _alloc_slot() -> int:")
+	l.append("\t\tif _live_count >= _capacity:")
+	l.append("\t\t\t_grow_to(_capacity * 2)")
+	l.append("\t\tvar slot := _live_count")
+	l.append("\t\t_live_count += 1")
+	l.append("\t\treturn slot")
+	l.append("")
+	l.append("\t## MultiMesh.instance_count wipes the whole transform/custom-data buffer on any capacity")
+	l.append("\t## change -- save every live transform AND custom-data first, resize, then restore.")
+	l.append("\tfunc _grow_to(new_capacity: int) -> void:")
+	l.append("\t\tvar saved_xform: Array[Transform2D] = []")
+	l.append("\t\tvar saved_uv: Array[Color] = []")
+	l.append("\t\tfor i in _live_count:")
+	l.append("\t\t\tsaved_xform.append(multimesh.get_instance_transform_2d(i))")
+	l.append("\t\t\tsaved_uv.append(multimesh.get_instance_custom_data(i))")
+	l.append("\t\tmultimesh.instance_count = new_capacity")
+	l.append("\t\tfor i in new_capacity:")
+	l.append("\t\t\tmultimesh.set_instance_custom_data(i, Color())")
+	l.append("\t\t\tmultimesh.set_instance_transform_2d(i, _Common.HIDDEN_XFORM)")
+	l.append("\t\tfor i in _live_count:")
+	l.append("\t\t\tmultimesh.set_instance_transform_2d(i, saved_xform[i])")
+	l.append("\t\t\tmultimesh.set_instance_custom_data(i, saved_uv[i])")
+	l.append("\t\t_capacity = new_capacity")
+	l.append("")
+	l.append("\tfunc _uv_for(facing_name: String, variant_index: int) -> Color:")
+	l.append("\t\tvar key := facing_name if _data.facings.has(facing_name) else _data.default_facing")
+	l.append("\t\tvar variants: Array = _data.facings.get(key, [])")
+	l.append("\t\tif variants.is_empty():")
+	l.append("\t\t\treturn Color()")
+	l.append("\t\treturn variants[clampi(variant_index, 0, variants.size() - 1)]")
 	l.append("")
 	return "\n".join(l)
 
 
 ## One `_ROWS` dict-literal entry for one creature family row -- keyed by a literal `&"name"`
-## StringName, same as `_static_row_text` (2026-08-22: no more sibling `const NAME` to reference
-## instead). One compact line per family with a nested `facings` dict (`_KEY_PAGE`/`_KEY_UV` as its own
-## keys) + `_KEY_DEFAULT_FACING`; the per-facing keys ("n"/"e"/"s"/"w") and the `default_facing` VALUE
-## stay raw string literals deliberately -- real per-row DATA (which facing a given member actually
-## is), not a structural key name, so there's no shared constant for them to reference.
-static func _dynamic_row_text(name: String, members: Dictionary) -> String:
+## StringName, same as `_static_row_text`. One compact line per family with `_KEY_PAGE` (family-level
+## now -- a MultiMeshInstance2D binds one material/page for its whole life, see `_collect_dynamic_rows`'s
+## own doc comment) + a nested `facings` dict (`_KEY_DEFAULT_FACING` picks the initial one) whose values
+## are `Array[Color]` literals -- one uv rect per color variant (size 1 when the asset has none). The
+## per-facing keys ("n"/"e"/"s"/"w") and the `default_facing` VALUE stay raw string literals
+## deliberately -- real per-row DATA, not a structural key name, so there's no shared constant for them.
+static func _dynamic_row_text(name: String, page: int, members: Dictionary) -> String:
 	var keys: Array = members.keys()
 	keys.sort()
 	var default_key: String = (keys[0] as String) if not keys.is_empty() else "default"
 	var parts := PackedStringArray()
 	for k in keys:
-		var m: Dictionary = members[k]
-		parts.append("\"%s\": {_KEY_PAGE: %d, _KEY_UV: %s}" % [k, int(m["page"]), _color_lit(m["uv"])])
-	return "\t&\"%s\": {_KEY_FACINGS: {%s}, _KEY_DEFAULT_FACING: \"%s\"}," % [name, ", ".join(parts), default_key]
+		var variants: Array = members[k]
+		var lits := PackedStringArray()
+		for c in variants:
+			lits.append(_color_lit(c))
+		parts.append("\"%s\": [%s]" % [k, ", ".join(lits)])
+	return "\t&\"%s\": {_KEY_PAGE: %d, _KEY_FACINGS: {%s}, _KEY_DEFAULT_FACING: \"%s\"}," % [name, page, ", ".join(parts), default_key]
 
 
 ## One row per resolved creature family, one `_ROWS` entry -- computed once so
 ## build_dynamic_assets_source and build_demo_scene_source/build_visual_asset_source below reference
 ## identical (collision-suffixed) names without duplicating the family-grouping/suffixing logic.
 ## "name" (the `snake_case`'d GDScript identifier, `_unique_name`-suffixed the same as the static side)
-## IS the literal StringName `_ROWS` is keyed by too (2026-08-22 -- no separate real/synthetic "path"
-## value kept anymore, see this file's own top-of-file doc comment). "size" is one representative
-## member's rect size (last-write-wins across facings -- every facing is the same creature, so any one
-## is an adequate stand-in for demo placement/scale; see build_demo_scene_source's own doc comment).
+## IS the literal StringName `_ROWS` is keyed by too. "size" is one representative member's rect size
+## (last-write-wins across facings/variants -- every one is the same creature, so any one is an
+## adequate stand-in for demo placement/scale; see build_demo_scene_source's own doc comment).
+##
+## A `Renderer` is one shared `MultiMeshInstance2D` per family now (2026-08-22, see .claude/docs/
+## CREATURE_COLOR_VARIANTS.md) -- it binds exactly ONE ShaderMaterial (one sdf_atlas/color_atlas page
+## pair) for its whole life, unlike the old per-instance-duplicated-material design where each creature
+## could independently point at any page. So every facing/variant image belonging to one family must
+## land on the SAME atlas page: `page` picks whichever page the MOST entries for a family actually
+## landed on (`_dominant_page`); any facing/variant on a different page is dropped with a logged
+## warning rather than attempted -- there is no way to render it through this family's one shared
+## material. A future fix, if this bites on a real large export, is packing each creature family as
+## one atomic block so this can never happen; not attempted here.
 static func _collect_dynamic_rows(entries: Array[AtlasManifest.Entry], page_dims: Array[Vector2i]) -> Array[Dictionary]:
-	var families: Dictionary[String, Dictionary] = {}         # data-var name -> {member_key: {"page","uv"}}
-	var family_name_by_raw: Dictionary[String, String] = {}   # raw family string -> resolved data-var name
+	var families: Dictionary[String, Dictionary] = {}            # name -> {member_key: Array[{"variant_index","page","uv"}]}
+	var family_name_by_raw: Dictionary[String, String] = {}      # raw family string -> resolved data-var name
 	var family_used_names: Dictionary[String, int] = {}
-	var family_size: Dictionary[String, Vector2] = {}         # data-var name -> representative px size
+	var family_size: Dictionary[String, Vector2] = {}            # name -> representative px size
+	var family_page_counts: Dictionary[String, Dictionary] = {}  # name -> {page:int -> count:int}
 	for e in entries:
 		if AssetClassNaming.codegen_category(e.render_category) != AssetClassNaming.CATEGORY_DYNAMIC:
 			continue
-		var raw_family := AssetClassNaming.creature_family_from_name(e.asset_name, e.creature_facing)
+		# A color-variant sibling's asset_name carries a "__v<N>" suffix (AtlasExportCoordinator) --
+		# strip it via the typed `variant_index` field (not a string/regex guess) BEFORE deriving the
+		# family, since AssetClassNaming.creature_family_from_name only strips a trailing "_<facing>".
+		var base_name := e.asset_name
+		if e.variant_index != -1:
+			base_name = base_name.trim_suffix("__v%d" % e.variant_index)
+		var raw_family := AssetClassNaming.creature_family_from_name(base_name, e.creature_facing)
 		if raw_family.is_empty():
 			continue
 		var name: String
@@ -420,16 +472,49 @@ static func _collect_dynamic_rows(entries: Array[AtlasManifest.Entry], page_dims
 			family_name_by_raw[raw_family] = name
 		if not families.has(name):
 			families[name] = {}
+			family_page_counts[name] = {}
 		var member_key := e.creature_facing if not e.creature_facing.is_empty() else "default"
 		var dims := page_dims[e.page] if e.page < page_dims.size() else Vector2i.ONE
 		var member: Dictionary = families[name]
-		member[member_key] = {"page": e.page, "uv": _uv_color(e.rect, dims)}
+		if not member.has(member_key):
+			member[member_key] = [] as Array[Dictionary]
+		(member[member_key] as Array).append({"variant_index": maxi(e.variant_index, 0), "page": e.page, "uv": _uv_color(e.rect, dims)})
 		family_size[name] = Vector2(e.rect.size)
+		var counts: Dictionary = family_page_counts[name]
+		counts[e.page] = int(counts.get(e.page, 0)) + 1
 
 	var rows: Array[Dictionary] = []
 	for name: String in families:
-		rows.append({"name": name, "members": families[name], "size": family_size[name]})
+		var dominant_page := _dominant_page(family_page_counts[name] as Dictionary)
+		var cleaned: Dictionary = {}
+		for member_key: String in (families[name] as Dictionary):
+			var variants: Array = (families[name] as Dictionary)[member_key]
+			variants.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a["variant_index"]) < int(b["variant_index"]))
+			var kept: Array[Color] = []
+			for v: Dictionary in variants:
+				if int(v["page"]) == dominant_page:
+					kept.append(v["uv"])
+				else:
+					DebugLog.line("[atlas] creature family '%s' facing '%s' variant %d: dropped -- lands on atlas page %d, family renders from page %d" % [
+						name, member_key, int(v["variant_index"]), int(v["page"]), dominant_page])
+			if not kept.is_empty():
+				cleaned[member_key] = kept
+		if not cleaned.is_empty():
+			rows.append({"name": name, "page": dominant_page, "members": cleaned, "size": family_size[name]})
 	return rows
+
+
+## Whichever atlas page the most entries for one creature family actually landed on -- see
+## `_collect_dynamic_rows`'s own doc comment for why a family's `Renderer` can only ever render from
+## one page.
+static func _dominant_page(page_counts: Dictionary) -> int:
+	var best_page := 0
+	var best_count := -1
+	for page: int in page_counts:
+		if int(page_counts[page]) > best_count:
+			best_count = int(page_counts[page])
+			best_page = page
+	return best_page
 
 
 ## Builds dynamic_assets.gd's full source text: one shared `Renderer`/`Data` pair, then one `_ROWS`
@@ -454,22 +539,21 @@ static func build_dynamic_assets_source(entries: Array[AtlasManifest.Entry], pag
 	# Local to THIS file -- see build_static_assets_source's own comment on its identical block for
 	# why (2026-08-21 (6)). spawn() reads through these instead of _Common now, so there's no more
 	# reason for an outer-class-level _Common preload -- the nested Renderer keeps its own, unchanged.
+	lines.append("const _KEY_PAGE := &\"page\"")
 	lines.append("const _KEY_FACINGS := &\"facings\"")
 	lines.append("const _KEY_DEFAULT_FACING := &\"default_facing\"")
-	lines.append("const _KEY_PAGE := &\"page\"")
-	lines.append("const _KEY_UV := &\"uv\"")
 	lines.append("")
 	if rows.is_empty():
 		lines.append("const _ROWS: Dictionary[StringName, Dictionary] = {}")
 	else:
 		lines.append("const _ROWS: Dictionary[StringName, Dictionary] = {")
 		for row in rows:
-			lines.append(_dynamic_row_text(row["name"], row["members"]))
+			lines.append(_dynamic_row_text(row["name"], row["page"], row["members"]))
 		lines.append("}")
 	lines.append("")
 	lines.append("static func spawn(kind: StringName) -> Renderer:")
 	lines.append("\tvar row: Dictionary = _ROWS[kind]")
-	lines.append("\treturn Renderer.new(Data.new(row[_KEY_FACINGS], row[_KEY_DEFAULT_FACING]))")
+	lines.append("\treturn Renderer.new(Data.new(row[_KEY_PAGE], row[_KEY_FACINGS], row[_KEY_DEFAULT_FACING]))")
 	return "\n".join(lines)
 
 
@@ -583,8 +667,7 @@ static func build_demo_scene_source(entries: Array[AtlasManifest.Entry], page_di
 		var pos := Vector2((i + 1) * 200.0, _DEMO_WORLD_SIZE.y * 0.5)
 		lines.append("\tvar d%d := DynamicAssets.spawn(Visual_asset.get_mesh_move_path(Visual_asset.Mesh_move.%s))" % [i, row["name"]])
 		lines.append("\tadd_child(d%d)" % i)
-		lines.append("\td%d.position = %s" % [i, _vector2_lit(pos)])
-		lines.append("\td%d.scale = %s" % [i, _vector2_lit(row["size"])])
+		lines.append("\td%d.place(Transform2D(0.0, %s, 0.0, %s))" % [i, _vector2_lit(row["size"]), _vector2_lit(pos)])
 	if not dynamic_rows.is_empty():
 		lines.append("")
 	if not static_rows.is_empty():
@@ -789,7 +872,7 @@ static func build_visual_asset_source(entries: Array[AtlasManifest.Entry], page_
 ## scene's runtime wind-panel sliders (see build_demo_scene_source's own doc comment) -- sourced from
 ## GamePreviewRenderer.WIND_SPEED_DEFAULT/etc., the single source of truth for those numbers.
 static func write(entries: Array[AtlasManifest.Entry], page_dims: Array[Vector2i], spread_cells: float,
-		base_shader_filename: String, wind_shader_filename: String, single_shader_filename: String,
+		base_shader_filename: String, wind_shader_filename: String,
 		sdf_page_files: PackedStringArray, color_page_files: PackedStringArray,
 		atlas_res_prefix: String, target_dir: String, wind_speed_default: float,
 		wind_strength_default: float, wind_phase_scale_default: float) -> Error:
@@ -799,7 +882,7 @@ static func write(entries: Array[AtlasManifest.Entry], page_dims: Array[Vector2i
 
 	var common_src := build_render_common_source(spread_cells,
 		atlas_res_prefix.path_join(base_shader_filename), atlas_res_prefix.path_join(wind_shader_filename),
-		atlas_res_prefix.path_join(single_shader_filename), sdf_res_paths, color_res_paths)
+		sdf_res_paths, color_res_paths)
 	var static_src := build_static_assets_source(entries, page_dims, common_res_path)
 	var dynamic_src := build_dynamic_assets_source(entries, page_dims, common_res_path)
 	var demo_src := build_demo_scene_source(entries, page_dims, common_res_path,

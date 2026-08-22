@@ -9,7 +9,7 @@ extends Node
 ## packs the results ONCE with AtlasPacker (pure geometry — both textures in a pair are always the
 ## same size, so one packing pass places both), composes/writes TWO parallel atlas page sets via
 ## AtlasWriter (sdf pages + color pages, same placements, so they can never drift out of alignment),
-## writes the shared crisp_edges_atlas.gdshader (+ its wind/single-sprite variants) once, writes
+## writes the shared crisp_edges_atlas.gdshader (+ its wind variant) once, writes
 ## atlas_manifest.json via AtlasManifest, and generates game-side StaticAssets/DynamicAssets render
 ## classes via AssetClassWriter (see .claude/docs/GAME_ASSET_CLASSES.md). This is the ONE export
 ## path — see CLAUDE.md "Atlas Export" for why the old flat-
@@ -42,7 +42,6 @@ const SDF_PAGE_BASE_NAME := "atlas_sdf"
 const COLOR_PAGE_BASE_NAME := "atlas_color"
 const SHADER_FILENAME := "crisp_edges_atlas.gdshader"
 const WIND_SHADER_FILENAME := "crisp_edges_atlas_wind.gdshader"
-const SINGLE_SHADER_FILENAME := "crisp_edges_atlas_single.gdshader"
 
 var _library: TextureLibrary
 ## Own TextureBaker instance for hand-painted-texture faces (see CLAUDE.md "Texturized colors" /
@@ -99,12 +98,19 @@ func run_export(store: AssetStore) -> bool:
 	# Whole-asset export cache: read back what the PREVIOUS run recorded -- a missing/corrupt/absent
 	# manifest just means every asset misses cache (AtlasManifest.read never throws). Keyed by
 	# `source_path` (the stable AssetStore key), NOT `asset_name` (which can be collision-suffixed
-	# differently run to run) -- see AtlasManifest's own v5 doc comment.
+	# differently run to run) -- see AtlasManifest's own v5 doc comment. A source now maps to an
+	# ARRAY of entries, not one -- a creature with color_variant_count > 1 bakes N sibling entries
+	# sharing one source_path (see AtlasManifest's own v8 doc comment), sorted by variant_index so a
+	# cache hit recovers every sibling in a stable, deterministic order.
 	var old := AtlasManifest.read(manifest_path)
-	var old_by_key: Dictionary[String, AtlasManifest.Entry] = {}
+	var old_by_key: Dictionary[String, Array] = {}
 	if old["ok"]:
 		for entry: AtlasManifest.Entry in (old["entries"] as Dictionary).values():
-			old_by_key[entry.source_path] = entry
+			if not old_by_key.has(entry.source_path):
+				old_by_key[entry.source_path] = [] as Array[AtlasManifest.Entry]
+			(old_by_key[entry.source_path] as Array).append(entry)
+		for k: String in old_by_key:
+			(old_by_key[k] as Array).sort_custom(func(a: AtlasManifest.Entry, b: AtlasManifest.Entry) -> bool: return a.variant_index < b.variant_index)
 	var old_page_cache: Dictionary = {}  # page filename -> Image, memoized across this whole run
 
 	# Assumed 1:1 prep-step-to-bake-step budget -- a materialize failure (or a cache hit, which also
@@ -129,28 +135,45 @@ func run_export(store: AssetStore) -> bool:
 	for key in keys:
 		prep_count += 1
 		var h := store.content_hash(key)
-		var old_entry: AtlasManifest.Entry = old_by_key.get(key)
+		var old_entries: Array = old_by_key.get(key, [])
 		var cache_tag := ""
 
-		if old_entry != null and old_entry.content_hash == h:
-			var cached := _load_cached_images(old_entry, old["sdf_pages"], old["color_pages"], target_dir, old_page_cache)
-			if cached["ok"]:
-				var cached_name := _unique_asset_name(old_entry.asset_name, used_names)
-				items.append(AtlasPacker.Item.new(cached_name, old_entry.rect.size.x, old_entry.rect.size.y))
-				entries[cached_name] = AtlasManifest.Entry.new(cached_name, key, 0, Rect2i(), h,
-					old_entry.render_category, old_entry.creature_facing)
-				sdf_images[cached_name] = cached["sdf"]
-				color_images[cached_name] = cached["color"]
+		if not old_entries.is_empty() and (old_entries[0] as AtlasManifest.Entry).content_hash == h:
+			var all_cached := true
+			var recovered: Array[Dictionary] = []
+			for oe: AtlasManifest.Entry in old_entries:
+				var cached := _load_cached_images(oe, old["sdf_pages"], old["color_pages"], target_dir, old_page_cache)
+				if not cached["ok"]:
+					all_cached = false
+					break
+				recovered.append({"entry": oe, "sdf": cached["sdf"], "color": cached["color"]})
+			if all_cached:
+				var last_cached_name := ""
+				var last_size := Vector2i.ZERO
+				for rv: Dictionary in recovered:
+					var oe: AtlasManifest.Entry = rv["entry"]
+					var cached_name := _unique_asset_name(oe.asset_name, used_names)
+					items.append(AtlasPacker.Item.new(cached_name, oe.rect.size.x, oe.rect.size.y))
+					entries[cached_name] = AtlasManifest.Entry.new(cached_name, key, 0, Rect2i(), h,
+						oe.render_category, oe.creature_facing, oe.variant_index)
+					sdf_images[cached_name] = rv["sdf"]
+					color_images[cached_name] = rv["color"]
+					last_cached_name = cached_name
+					last_size = oe.rect.size
 				done_steps += 2
 				export_progress.emit(done_steps, total_steps)
 				export_phase_progress.emit("prep", prep_count, keys.size())
-				export_item_logged.emit("cached %s  (sdf %dx%d) -- unchanged since last export" % [
-					cached_name, old_entry.rect.size.x, old_entry.rect.size.y])
+				if recovered.size() == 1:
+					export_item_logged.emit("cached %s  (sdf %dx%d) -- unchanged since last export" % [
+						last_cached_name, last_size.x, last_size.y])
+				else:
+					export_item_logged.emit("cached %s  (%d variants, sdf %dx%d) -- unchanged since last export" % [
+						key, recovered.size(), last_size.x, last_size.y])
 				await get_tree().process_frame
 				continue
-			cache_tag = " [cache: stale]"  # hash matched but the old page/rect couldn't be recovered
+			cache_tag = " [cache: stale]"  # hash matched but not every sibling's old page/rect could be recovered
 		elif old["ok"]:
-			cache_tag = " [cache: new]" if old_entry == null else " [cache: changed]"
+			cache_tag = " [cache: new]" if old_entries.is_empty() else " [cache: changed]"
 		# else: no prior manifest at all -- leave cache_tag empty, no per-asset noise on a first export
 
 		var doc: AssetDocument = store.materialize(key)
@@ -161,7 +184,7 @@ func run_export(store: AssetStore) -> bool:
 			export_progress.emit(done_steps, total_steps)
 			export_phase_progress.emit("prep", prep_count, keys.size())
 			continue
-		var asset_name := _unique_asset_name(doc.name, used_names)
+		var base_asset_name := _unique_asset_name(doc.name, used_names)
 		var bounds := ExportBounds.compute(doc)
 		var dims := GamePreviewRenderer.sdf_bake_dims(bounds.size.x, bounds.size.y)
 		var bake_w: int = dims["bake_w"]
@@ -174,9 +197,14 @@ func run_export(store: AssetStore) -> bool:
 		var texels_per_cell := 1.0 / maxf(cell_size, 0.0001)
 		var built := StrokeBoundarySampler.build(doc, -Vector2(bounds.position), texels_per_cell)
 		var polygons: Array[PackedVector2Array] = built["polygons"]
-		var colors: Array[Color] = built["colors"]
+		var base_colors: Array[Color] = built["colors"]
 		var paint: Array[Callable] = built["paint"]
-		var pattern := await _build_pattern_arrays(doc, built["pattern_recipe_ids"], colors, paint, pattern_cache)
+		var tint_target: Array[bool] = built["tint_target"]
+		for fid in doc.faces.ids():
+			var tf := doc.faces.get_face(fid)
+			if tf != null and tf.tint_target and (tf.gradient != null or tf.pattern_recipe != -1):
+				export_item_logged.emit("WARNING: %s face %d tagged tint_target but has a gradient/pattern -- ignored" % [key, fid])
+		var pattern := await _build_pattern_arrays(doc, built["pattern_recipe_ids"], base_colors, paint, pattern_cache)
 		var color_dims := GamePreviewRenderer.color_bake_dims(dims)
 		var sdf_render_dims := GamePreviewRenderer.hi_res_sdf_dims(dims)
 		# Whether this asset actually needs the color pass's own supersampled resolution -- a flat
@@ -194,24 +222,41 @@ func run_export(store: AssetStore) -> bool:
 				if rid != -1:
 					needs_hi_res_color = true
 					break
-		jobs.append({
-			"polygons": polygons, "colors": colors, "paint": paint,
-			"pattern_images": pattern["images"], "pattern_uv_scale": pattern["uv_scale"],
-			"bake_w": bake_w, "bake_h": bake_h, "cell_size": cell_size,
-			"color_bake_w": color_dims["bake_w"], "color_bake_h": color_dims["bake_h"],
-			"color_cell_size": color_dims["cell_size"], "needs_hi_res_color": needs_hi_res_color,
-			"sdf_render_w": sdf_render_dims["bake_w"], "sdf_render_h": sdf_render_dims["bake_h"],
-			"sdf_render_cell_size": sdf_render_dims["cell_size"],
-		})
-		job_asset_names.append(asset_name)
-		items.append(AtlasPacker.Item.new(asset_name, bake_w, bake_h))
-		entries[asset_name] = AtlasManifest.Entry.new(asset_name, key, 0, Rect2i(), h,
-			doc.render_category, doc.creature_facing)
+
+		# Color-variant bake: N siblings of the same geometry, differing only in `colors[idx]` for
+		# every tint_target face -- polygons/paint/pattern/bake-dims above are variant-invariant and
+		# computed exactly once regardless of N. See .claude/docs/CREATURE_COLOR_VARIANTS.md.
+		var variant_count := _effective_variant_count(doc, tint_target)
+		for variant_index in variant_count:
+			var colors: Array[Color] = base_colors.duplicate()
+			if variant_count > 1:
+				var t := (float(variant_index) + 0.5) / float(variant_count)  # stratified, not pure-random -- offline bake, coverage over randomness
+				var jitter_seed := hash("%s#%d" % [key, variant_index])  # stable AssetStore key + index, NEVER wall-clock/doc name -- re-exports of an unchanged doc stay pixel-identical
+				var variant_color := SkinTonePalette.sample(t, jitter_seed)
+				for idx in colors.size():
+					if tint_target[idx]:
+						colors[idx] = variant_color
+			var asset_name := base_asset_name if variant_count <= 1 else _unique_asset_name("%s__v%d" % [base_asset_name, variant_index], used_names)
+			jobs.append({
+				"polygons": polygons, "colors": colors, "paint": paint,
+				"pattern_images": pattern["images"], "pattern_uv_scale": pattern["uv_scale"],
+				"bake_w": bake_w, "bake_h": bake_h, "cell_size": cell_size,
+				"color_bake_w": color_dims["bake_w"], "color_bake_h": color_dims["bake_h"],
+				"color_cell_size": color_dims["cell_size"], "needs_hi_res_color": needs_hi_res_color,
+				"sdf_render_w": sdf_render_dims["bake_w"], "sdf_render_h": sdf_render_dims["bake_h"],
+				"sdf_render_cell_size": sdf_render_dims["cell_size"],
+			})
+			job_asset_names.append(asset_name)
+			items.append(AtlasPacker.Item.new(asset_name, bake_w, bake_h))
+			var vi := variant_index if variant_count > 1 else -1
+			entries[asset_name] = AtlasManifest.Entry.new(asset_name, key, 0, Rect2i(), h,
+				doc.render_category, doc.creature_facing, vi)
 		done_steps += 1
 		export_progress.emit(done_steps, total_steps)
 		export_phase_progress.emit("prep", prep_count, keys.size())
-		export_item_logged.emit("prepped %s  (sdf %dx%d, color %dx%d%s, %d polygon(s))%s" % [
-			asset_name, sdf_render_dims["bake_w"], sdf_render_dims["bake_h"], color_dims["bake_w"], color_dims["bake_h"],
+		var variant_note := "" if variant_count <= 1 else "%d variants, " % variant_count
+		export_item_logged.emit("prepped %s  (%ssdf %dx%d, color %dx%d%s, %d polygon(s))%s" % [
+			base_asset_name, variant_note, sdf_render_dims["bake_w"], sdf_render_dims["bake_h"], color_dims["bake_w"], color_dims["bake_h"],
 			"" if needs_hi_res_color else " [fast: flat, baked at sdf res]", polygons.size(), cache_tag])
 		await get_tree().process_frame
 
@@ -315,7 +360,6 @@ func run_export(store: AssetStore) -> bool:
 	if shader_err != OK:
 		DebugLog.line("[atlas] shader write FAILED (%d)" % shader_err)
 	var wind_shader_err := _write_text(target_dir.path_join(WIND_SHADER_FILENAME), GamePreviewRenderer.CRISP_EDGE_ATLAS_WIND_SHADER_SRC)
-	var single_shader_err := _write_text(target_dir.path_join(SINGLE_SHADER_FILENAME), GamePreviewRenderer.CRISP_EDGE_SINGLE_SHADER_SRC)
 
 	var exported_at := Time.get_datetime_string_from_system()
 	var manifest_err := AtlasManifest.write(final_entries, sdf_page_files, color_page_files, page_size,
@@ -326,7 +370,7 @@ func run_export(store: AssetStore) -> bool:
 	# target_dir as seen from inside the GAME project (can't be derived from an absolute path).
 	var atlas_res_prefix := Settings.get_string(SettingsKeys.SECTION_ATLAS, SettingsKeys.ATLAS_RES_PATH_PREFIX, SettingsKeys.DEFAULT_ATLAS_RES_PATH_PREFIX)
 	var classes_err := AssetClassWriter.write(final_entries, page_dims, GamePreviewRenderer.SDF_SPREAD_CELLS,
-		SHADER_FILENAME, WIND_SHADER_FILENAME, SINGLE_SHADER_FILENAME,
+		SHADER_FILENAME, WIND_SHADER_FILENAME,
 		sdf_page_files, color_page_files, atlas_res_prefix, target_dir,
 		GamePreviewRenderer.WIND_SPEED_DEFAULT, GamePreviewRenderer.WIND_STRENGTH_DEFAULT,
 		GamePreviewRenderer.WIND_PHASE_SCALE_DEFAULT)
@@ -352,7 +396,7 @@ func run_export(store: AssetStore) -> bool:
 		(" (%d skipped: too large)" % skipped_count) if skipped_count > 0 else ""]
 	DebugLog.line(summary)
 
-	var ok := shader_err == OK and wind_shader_err == OK and single_shader_err == OK and manifest_err == OK and classes_err == OK and textures_err == OK
+	var ok := shader_err == OK and wind_shader_err == OK and manifest_err == OK and classes_err == OK and textures_err == OK
 	export_phase_progress.emit("write", 1, 1)
 	export_item_logged.emit(summary.trim_prefix("[atlas] "))
 	export_item_logged.emit("export finished: %s" % ("OK" if ok else "FAILED"))
@@ -461,6 +505,20 @@ func _build_pattern_arrays(doc: AssetDocument, pattern_ids: Array[int], colors: 
 		images.append(cache[cache_key])
 		uv_scale.append(recipe.tiling / float(maxi(1, doc.px_per_cell)))
 	return {"images": images, "uv_scale": uv_scale}
+
+
+## Returns 1 (no variants) unless `doc` is a creature with `color_variant_count > 1` AND at least one
+## face is a valid tint target -- avoids baking N pixel-identical images when variant_count is set but
+## nothing is actually tagged to vary. See .claude/docs/CREATURE_COLOR_VARIANTS.md.
+static func _effective_variant_count(doc: AssetDocument, tint_target: Array[bool]) -> int:
+	if doc.render_category != AssetClassNaming.RENDER_CATEGORY_CREATURE:
+		return 1
+	if doc.color_variant_count <= 1:
+		return 1
+	for t in tint_target:
+		if t:
+			return doc.color_variant_count
+	return 1
 
 
 ## Auto-suffixes on asset-name collision (two different source files resolving to the same name)

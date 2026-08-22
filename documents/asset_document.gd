@@ -7,7 +7,13 @@ extends RefCounted
 
 signal changed
 
-const FORMAT_VERSION := 45  # 45: `creature_family` field REMOVED again, one bump after it was
+const FORMAT_VERSION := 46  # 46: gained `color_variant_count` (document) and FaceData gained
+# `tint_target` -- Atlas Export can now bake N color-variant siblings of a creature asset (e.g.
+# randomized skin tone) when render_category == "creature", color_variant_count > 1, and at least
+# one face is tagged tint_target (FaceStore.set_tint_target, Layers panel shape-row context menu);
+# see .claude/docs/CREATURE_COLOR_VARIANTS.md. An old file has neither key, falling back to 0
+# variants / no tagged faces -- purely additive, no migration needed, same as every prior bump here.
+# 45: `creature_family` field REMOVED again, one bump after it was
 # added -- codegen now derives a creature's grouping family straight from its own asset name
 # (AssetClassNaming.creature_family_from_name: strips a trailing "_<facing>" suffix, matching the
 # project's existing "facings share a filename prefix" naming convention, see CLAUDE.md) instead of
@@ -150,6 +156,10 @@ var render_category: String = ""
 ## render_category == "creature". A creature's grouping "family" (for codegen) is derived from its
 ## own asset `name` instead of a separate stored field -- see AssetClassNaming.creature_family_from_name.
 var creature_facing: String = ""
+## 0/1 = no color variants baked. >1 = how many color-variant siblings Atlas Export bakes for this
+## asset (only meaningful when render_category == "creature" AND at least one face is tint_target --
+## see FaceData.tint_target / .claude/docs/CREATURE_COLOR_VARIANTS.md).
+var color_variant_count: int = 0
 
 var vertices := VertexStore.new()
 var edges := EdgeStore.new()
@@ -176,6 +186,7 @@ func to_json() -> Dictionary:
 		"curved_faces": curved_faces,
 		"render_category": render_category,
 		"creature_facing": creature_facing,
+		"color_variant_count": color_variant_count,
 		"vertices": vertices.to_json(),
 		"edges": edges.to_json(),
 		"faces": faces.to_json(),
@@ -201,6 +212,7 @@ func from_json(d: Dictionary) -> void:
 	curved_faces = bool(src.get("curved_faces", false))  # pre-curve files never bowed their fill
 	render_category = String(src.get("render_category", ""))
 	creature_facing = String(src.get("creature_facing", ""))
+	color_variant_count = int(src.get("color_variant_count", 0))
 	var vj: Dictionary = src.get("vertices", {})
 	var ej: Dictionary = src.get("edges", {})
 	var fj: Dictionary = src.get("faces", {})

@@ -116,9 +116,10 @@ static func hi_res_sdf_dims(sdf_dims: Dictionary) -> Dictionary:
 ## premultiply-unpack logic above — kept as exactly ONE copy given its own bug-fix history) plus
 ## per-consumer `vertex()` variants, for AssetClassWriter's generated StaticAssets/DynamicAssets
 ## render classes (.claude/docs/GAME_ASSET_CLASSES.md): `CRISP_EDGE_ATLAS_WIND_SHADER_SRC` adds
-## vertex-space sway for `plants/`-folder assets (still MultiMesh/`INSTANCE_CUSTOM`-driven), and
-## `CRISP_EDGE_SINGLE_SHADER_SRC` reads the same atlas rect from a real uniform instead, for
-## DynamicAssets' plain (non-MultiMesh) single-sprite nodes, which have no `INSTANCE_CUSTOM` channel.
+## vertex-space sway for `plants/`-folder assets (still MultiMesh/`INSTANCE_CUSTOM`-driven).
+## DynamicAssets (creatures) is MultiMesh-batched too now (see .claude/docs/CREATURE_COLOR_VARIANTS.md)
+## and reuses the plain `CRISP_EDGE_ATLAS_SHADER_SRC` variant directly -- there is no single-sprite,
+## per-node-uniform shader variant anymore.
 const _ATLAS_COMMON_SRC := """
 shader_type canvas_item;
 
@@ -189,19 +190,6 @@ void vertex() {
 const WIND_SPEED_DEFAULT := 1.5
 const WIND_STRENGTH_DEFAULT := 0.08
 const WIND_PHASE_SCALE_DEFAULT := 0.35
-
-## DynamicAssets' single-sprite variant (a plain MeshInstance2D, not MultiMesh) — no
-## `INSTANCE_CUSTOM` channel available, so the atlas rect comes from a real per-node uniform instead
-## (set via a duplicated ShaderMaterial, one per live creature — see AssetClassWriter).
-const CRISP_EDGE_SINGLE_SHADER_SRC := _ATLAS_COMMON_SRC + """
-uniform vec4 atlas_uv_rect;
-
-void vertex() {
-	atlas_rect = atlas_uv_rect;
-	vec2 quad_uv = vec2(UV.x, 1.0 - UV.y);
-	UV = _atlas_remap(quad_uv);
-}
-"""
 
 
 ## The SDF/color control-texture bake dimensions for a given `cells_w`x`cells_h` export frame (see

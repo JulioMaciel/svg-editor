@@ -50,8 +50,8 @@ func test_reference_image_round_trips_through_json() -> void:
 	assert_eq(doc2.reference.rect, doc.reference.rect)
 
 
-func test_format_version_is_45() -> void:
-	assert_eq(AssetDocument.FORMAT_VERSION, 45)
+func test_format_version_is_46() -> void:
+	assert_eq(AssetDocument.FORMAT_VERSION, 46)
 
 
 func test_render_category_fields_round_trip_through_json() -> void:
@@ -69,6 +69,20 @@ func test_render_category_fields_default_to_uncategorized_on_old_file() -> void:
 	doc.from_json({"name": "legacy"})  # pre-44 file has none of these keys
 	assert_eq(doc.render_category, "")
 	assert_eq(doc.creature_facing, "")
+
+
+func test_color_variant_count_round_trips_through_json() -> void:
+	var doc := AssetDocument.new()
+	doc.color_variant_count = 4
+	var loaded := AssetDocument.new()
+	loaded.from_json(doc.to_json())
+	assert_eq(loaded.color_variant_count, 4)
+
+
+func test_color_variant_count_defaults_to_zero_on_old_file() -> void:
+	var doc := AssetDocument.new()
+	doc.from_json({"name": "legacy"})  # pre-46 file has no color_variant_count key
+	assert_eq(doc.color_variant_count, 0)
 
 
 ## A pre-45 file's now-dead "creature_family" key is simply never read again.

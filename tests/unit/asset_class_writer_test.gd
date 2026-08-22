@@ -29,8 +29,8 @@ const _DUMMY_COMMON := "res://tests/fixtures/dummy_render_common.gd"
 
 
 func _entry(asset_name: String, source_path: String, page: int, rect: Rect2i,
-		render_category: String = "", creature_facing: String = "") -> AtlasManifest.Entry:
-	return AtlasManifest.Entry.new(asset_name, source_path, page, rect, 0, render_category, creature_facing)
+		render_category: String = "", creature_facing: String = "", variant_index: int = -1) -> AtlasManifest.Entry:
+	return AtlasManifest.Entry.new(asset_name, source_path, page, rect, 0, render_category, creature_facing, variant_index)
 
 
 func _page_dims() -> Array[Vector2i]:
@@ -106,9 +106,49 @@ func test_dynamic_source_groups_facings_under_one_family_row() -> void:
 	]
 	var src := AssetClassWriter.build_dynamic_assets_source(entries, _page_dims(), _DUMMY_COMMON)
 	assert_contains(src, "class_name DynamicAssets")
-	assert_contains(src, "\"n\": {")
-	assert_contains(src, "\"e\": {")
-	assert_eq(src.count("&\"wolf\": {_KEY_FACINGS:"), 1)
+	assert_contains(src, "\"n\": [Color(")
+	assert_contains(src, "\"e\": [Color(")
+	assert_eq(src.count("&\"wolf\": {_KEY_PAGE: 0, _KEY_FACINGS:"), 1)
+
+
+## Every source path/rect combo across all N color variants shares one family, all landing on the
+## same page -- each facing collapses two variant siblings into ONE `Array[Color]` of 2 uv rects
+## (see .claude/docs/CREATURE_COLOR_VARIANTS.md) rather than two separate `_ROWS` entries.
+func test_dynamic_source_multiple_variants_produce_array_of_uv_rects_for_one_facing() -> void:
+	var entries: Array[AtlasManifest.Entry] = [
+		_entry("human__v0", "human", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_CREATURE, "", 0),
+		_entry("human__v1", "human", 0, Rect2i(10, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_CREATURE, "", 1),
+	]
+	var src := AssetClassWriter.build_dynamic_assets_source(entries, _page_dims(), _DUMMY_COMMON)
+	assert_eq(src.count("&\"human\": {_KEY_PAGE:"), 1)
+	assert_contains(src, "\"default\": [Color(")
+	# Isolate the row's own line -- the Renderer body itself legitimately has its own "Color()"
+	# occurrences (empty-slot placeholders in _init/_grow_to/_uv_for), unrelated to this row's data.
+	var row_line := ""
+	for line in src.split("\n"):
+		if line.begins_with("\t&\"human\":"):
+			row_line = line
+	assert_not_empty(row_line)
+	assert_eq(row_line.count("Color("), 2)
+
+
+## A family's facings/variants must all render from ONE atlas page (a MultiMeshInstance2D binds one
+## material for its whole life) -- when packing puts some of a family's images on a different page
+## than the rest, the minority is dropped (with a logged warning) rather than attempted, since
+## there's no way to render it through the shared material. See
+## .claude/docs/CREATURE_COLOR_VARIANTS.md.
+func test_dynamic_rows_drop_facing_on_non_dominant_page() -> void:
+	var entries: Array[AtlasManifest.Entry] = [
+		_entry("wolf_n", "wolf_n", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_CREATURE, "n"),
+		_entry("wolf_e", "wolf_e", 0, Rect2i(10, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_CREATURE, "e"),
+		_entry("wolf_s", "wolf_s", 1, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_CREATURE, "s"),
+	]
+	var dims: Array[Vector2i] = [Vector2i(100, 100), Vector2i(100, 100)]
+	var src := AssetClassWriter.build_dynamic_assets_source(entries, dims, _DUMMY_COMMON)
+	assert_contains(src, "&\"wolf\": {_KEY_PAGE: 0,")
+	assert_contains(src, "\"n\": [Color(")
+	assert_contains(src, "\"e\": [Color(")
+	assert_false(src.contains("\"s\": ["))
 
 
 ## Cross-project reference gap: assets_demo.gd's own generated `_click_renderer: StaticAssets.Renderer`
@@ -141,6 +181,11 @@ func test_demo_scene_scatters_every_static_row_and_spawns_every_dynamic_family()
 	assert_contains(src, "_Common.PARAM_WIND_STRENGTH")
 	assert_contains(src, "_Common.PARAM_WIND_PHASE_SCALE")
 	assert_contains(src, "\t_build_wind_panel()")
+	# DynamicAssets is MultiMesh-batched now (2026-08-22) -- one .place() call per family, not
+	# .position=/.scale= on a per-creature node.
+	assert_contains(src, "d0.place(Transform2D(0.0,")
+	assert_false(src.contains("d0.position ="))
+	assert_false(src.contains("d0.scale ="))
 
 
 ## No wind-tagged row at all (only a plain Prop) -- the wind panel must be omitted entirely, no dead
@@ -190,8 +235,8 @@ func test_demo_scene_tscn_references_generated_script_path() -> void:
 
 func test_render_common_source_references_all_shader_and_page_paths() -> void:
 	var src := AssetClassWriter.build_render_common_source(1.0,
-		_DUMMY_SHADER, _DUMMY_SHADER, _DUMMY_SHADER, _pages(2), _pages(2))
-	assert_eq(src.count("preload(\"%s\")" % _DUMMY_SHADER), 3)
+		_DUMMY_SHADER, _DUMMY_SHADER, _pages(2), _pages(2))
+	assert_eq(src.count("preload(\"%s\")" % _DUMMY_SHADER), 2)
 	assert_eq(src.count("preload(\"%s\")" % _DUMMY_TEXTURE), 4)
 
 
@@ -200,20 +245,23 @@ func test_render_common_source_references_all_shader_and_page_paths() -> void:
 ## check through these instead of raw literals. Only KEY_PAGE/KEY_UV, not KEY_VARIANT/KEY_FACINGS/
 ## KEY_DEFAULT_FACING, live here -- those moved to same-file-local `_KEY_*` consts on
 ## StaticAssets/DynamicAssets themselves once `spawn()` turned out not to need the cross-file
-## indirection at all (see test_spawn_and_rows_read_through_local_key_constants below).
+## indirection at all (see test_spawn_and_rows_read_through_local_key_constants below). No
+## `PARAM_ATLAS_UV_RECT`/single-shader material template anymore (2026-08-22) -- DynamicAssets is
+## MultiMesh-batched now too and calls `get_static_material` directly, same as StaticAssets.
 func test_render_common_source_declares_key_and_param_constants() -> void:
 	var src := AssetClassWriter.build_render_common_source(1.0,
-		_DUMMY_SHADER, _DUMMY_SHADER, _DUMMY_SHADER, _pages(1), _pages(1))
+		_DUMMY_SHADER, _DUMMY_SHADER, _pages(1), _pages(1))
 	assert_contains(src, "const KEY_PAGE := &\"page\"")
 	assert_contains(src, "const KEY_UV := &\"uv\"")
 	assert_contains(src, "const VARIANT_WIND := &\"wind\"")
 	assert_contains(src, "const PARAM_SDF_ATLAS := &\"sdf_atlas\"")
 	assert_contains(src, "const PARAM_COLOR_ATLAS := &\"color_atlas\"")
 	assert_contains(src, "const PARAM_SPREAD_CELLS := &\"spread_cells\"")
-	assert_contains(src, "const PARAM_ATLAS_UV_RECT := &\"atlas_uv_rect\"")
 	assert_contains(src, "const PARAM_WIND_SPEED := &\"wind_speed\"")
 	assert_contains(src, "const PARAM_WIND_STRENGTH := &\"wind_strength\"")
 	assert_contains(src, "const PARAM_WIND_PHASE_SCALE := &\"wind_phase_scale\"")
+	assert_false(src.contains("PARAM_ATLAS_UV_RECT"))
+	assert_false(src.contains("get_dynamic_material_template"))
 	assert_contains(src, "variant == VARIANT_WIND")
 	assert_contains(src, "set_shader_parameter(PARAM_SDF_ATLAS,")
 	assert_eq(src.count("\"sdf_atlas\""), 1, "the literal should appear exactly once -- inside PARAM_SDF_ATLAS's own declaration, never re-hardcoded at a call site")
@@ -243,14 +291,14 @@ func test_spawn_and_rows_read_through_local_key_constants() -> void:
 	var dynamic_src := AssetClassWriter.build_dynamic_assets_source(entries, _page_dims(), _DUMMY_COMMON)
 	assert_eq(dynamic_src.count("const _Common := preload("), 1, "only the nested Renderer's own copy should remain, no outer-class-level one")
 	assert_contains(dynamic_src, "const _KEY_FACINGS := &\"facings\"")
-	assert_contains(dynamic_src, "Data.new(row[_KEY_FACINGS], row[_KEY_DEFAULT_FACING])")
+	assert_contains(dynamic_src, "Data.new(row[_KEY_PAGE], row[_KEY_FACINGS], row[_KEY_DEFAULT_FACING])")
 	assert_false(dynamic_src.contains("row[\"facings\"]"))
 	assert_false(dynamic_src.contains("row[_Common."))
 
 
 func test_generated_render_common_source_parses_cleanly() -> void:
 	var src := AssetClassWriter.build_render_common_source(1.0,
-		_DUMMY_SHADER, _DUMMY_SHADER, _DUMMY_SHADER, _pages(1), _pages(1))
+		_DUMMY_SHADER, _DUMMY_SHADER, _pages(1), _pages(1))
 	var script := GDScript.new()
 	script.source_code = src
 	assert_eq(script.reload(), OK)
@@ -334,28 +382,48 @@ func test_generated_static_asset_grows_capacity_and_ids_stay_unique() -> void:
 	assert_true(int(rock.get("_capacity")) >= 21, "capacity must have grown past the initial 8 to hold 21 live instances")
 
 
-## Exercises DynamicAssets' generated facing-swap against real ShaderMaterial semantics -- the
-## per-node .duplicate() must give each instance an independently-settable atlas_uv_rect uniform.
-## `spawn()` is called with a bare `&"wolf"` StringName literal, same reasoning as the static test above.
-func test_generated_dynamic_asset_set_facing_updates_own_material_uniform() -> void:
+## DynamicAssets is MultiMesh-batched now too (2026-08-22, see .claude/docs/CREATURE_COLOR_VARIANTS.md)
+## -- exercises the generated free-list logic against real MultiMesh semantics, same style as the
+## static side's own test above. Deliberately does NOT assert on get_instance_custom_data readback --
+## confirmed empirically (same limitation the static side's own test above already documents for
+## get_instance_transform_2d) that MultiMesh per-instance buffer storage doesn't round-trip AT ALL
+## under the headless dummy rendering driver, custom_data included -- same "verify visually via the
+## EXE build" boundary GAME_ASSET_CLASSES.md already documents for shader correctness.
+func test_generated_dynamic_asset_place_set_uv_reuses_slot() -> void:
 	var entries: Array[AtlasManifest.Entry] = [
 		_entry("wolf_n", "wolf_n", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_CREATURE, "n"),
 		_entry("wolf_e", "wolf_e", 0, Rect2i(10, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_CREATURE, "e"),
 	]
 	var src := AssetClassWriter.build_dynamic_assets_source(entries, _page_dims(), _DUMMY_COMMON)
 	var inst := _compiled_instance(src)
-	var a: Node2D = inst.spawn(&"wolf")
-	var b: Node2D = inst.spawn(&"wolf")
-	_mount(a)
-	_mount(b)
-	# Default facing is "e" (alphabetically first of "e"/"n") -- both start there, so `a` must move to
-	# a DIFFERENT facing than `b`'s (untouched) default for this test to mean anything.
-	a.set_facing("n")
-	var mesh_a: MeshInstance2D = a.get_child(0)
-	var mesh_b: MeshInstance2D = b.get_child(0)
-	var mat_a: ShaderMaterial = mesh_a.material
-	var mat_b: ShaderMaterial = mesh_b.material
-	assert_ne(mat_a.get_shader_parameter("atlas_uv_rect"), mat_b.get_shader_parameter("atlas_uv_rect"))
+	var wolf: MultiMeshInstance2D = inst.spawn(&"wolf")
+	_mount(wolf)
+	var id_n: int = wolf.place(Transform2D(), "n")
+	var id_e: int = wolf.place(Transform2D(), "e")
+	assert_ne(id_e, id_n)
+	wolf.set_uv(id_n, "e")  # exercises the call path -- effect unreadable here, see doc comment above
+	wolf.remove(id_n)
+	var id_c: int = wolf.place(Transform2D(), "e")
+	assert_eq(id_c, id_n, "tombstoned slot should be reused, not a fresh one")
+
+
+## Same growth/resize risk as the static side's own test (MultiMesh.instance_count wipes the whole
+## buffer on any capacity change) -- verifies it doesn't crash and ids stay unique across a resize.
+func test_generated_dynamic_asset_grows_capacity_and_ids_stay_unique() -> void:
+	var entries: Array[AtlasManifest.Entry] = [
+		_entry("wolf_n", "wolf_n", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_CREATURE, "n"),
+	]
+	var src := AssetClassWriter.build_dynamic_assets_source(entries, _page_dims(), _DUMMY_COMMON)
+	var inst := _compiled_instance(src)
+	var wolf: MultiMeshInstance2D = inst.spawn(&"wolf")
+	_mount(wolf)
+	var seen_ids: Dictionary[int, bool] = {}
+	for i in 21:
+		var id: int = wolf.place(Transform2D(0.0, Vector2(i, i)), "n")
+		assert_false(seen_ids.has(id), "place() should never hand out a live id twice")
+		seen_ids[id] = true
+	assert_eq(seen_ids.size(), 21)
+	assert_true(int(wolf.get("_capacity")) >= 21, "capacity must have grown past the initial 8 to hold 21 live instances")
 
 
 ## visual_asset.gd: a thin, fully self-contained enum facade (no preload(), no reference to
