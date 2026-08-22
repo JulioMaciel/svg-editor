@@ -74,6 +74,9 @@ signal shape_select_requested(layer_id: int, seed_id: int)
 signal panel_selection_changed(shapes: Array[Dictionary])
 signal shape_hover_requested(seed_id: int)
 signal shape_hover_cleared
+## Hovering a layer or sub-layer row -- preview all its own direct shapes at once, same idiom as
+## shape_hover_requested (shares shape_hover_cleared for the unhover side).
+signal layer_hover_requested(layer_id: int)
 signal shape_visibility_set(seed_id: int, visible: bool)
 signal shape_rename_requested(seed_id: int, new_name: String)
 signal shape_reorder_requested(layer_id: int, seed_id: int, target_seed_id: int, before: bool)
@@ -338,6 +341,8 @@ func _make_row(layer_id: int, l: LayerData, is_active: bool, has_shapes: bool, e
 	row.shape_layer_drop_requested.connect(func(seed_id: int) -> void: shape_move_to_layer_requested.emit(seed_id, layer_id))
 	row.context_requested.connect(func(screen_pos: Vector2) -> void: _on_context(row, screen_pos))
 	row.chevron_toggled.connect(func() -> void: _toggle_expanded(layer_id))
+	row.hover_entered.connect(func() -> void: layer_hover_requested.emit(layer_id))
+	row.hover_exited.connect(func() -> void: shape_hover_cleared.emit())
 	return row
 
 
@@ -670,6 +675,8 @@ class _Row extends PanelRow:
 	signal context_requested(screen_pos: Vector2)
 	signal chevron_toggled
 	signal multi_toggle_requested
+	signal hover_entered
+	signal hover_exited
 
 	const CHEVRON_X := 6.0
 	const CHEVRON_W := 14.0
@@ -724,6 +731,12 @@ class _Row extends PanelRow:
 		_drag_marker = DROP_NONE
 		_drop_hover = false
 		super()
+		hover_exited.emit()
+
+
+	func _on_mouse_entered() -> void:
+		super()
+		hover_entered.emit()
 
 
 	func _notification(what: int) -> void:

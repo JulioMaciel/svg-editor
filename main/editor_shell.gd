@@ -466,6 +466,7 @@ func _build_ui() -> void:
 	_layers.shape_delete_requested.connect(_on_layer_shape_delete)
 	_layers.shape_hover_requested.connect(_on_layer_shape_hover)
 	_layers.shape_hover_cleared.connect(_on_layer_shape_hover_cleared)
+	_layers.layer_hover_requested.connect(_on_layer_hover)
 	_layers.shape_visibility_set.connect(_on_shape_visibility_set)
 	_layers.shape_rename_requested.connect(_on_shape_rename_requested)
 	_layers.shape_reorder_requested.connect(_on_shape_reorder_requested)
@@ -2677,6 +2678,23 @@ func _on_layer_shape_hover(seed_id: int) -> void:
 
 func _on_layer_shape_hover_cleared() -> void:
 	_canvas.clear_hover_preview()
+
+
+## Hovering a layer or sub-layer row: preview every direct child shape's own connected geometry at
+## once, unioned into one hover-preview set (same styling, just wider than a single shape row).
+func _on_layer_hover(layer_id: int) -> void:
+	var verts: Dictionary = {}
+	var edges: Dictionary = {}
+	var faces: Dictionary = {}
+	for shape in TopologyOps.layer_shapes(_doc, layer_id):
+		var comp := TopologyOps.connected_component(_doc, SelectionModel.Kind.FACE, shape["seed_id"])
+		for v in comp["vertices"]:
+			verts[v] = true
+		for e in comp["edges"]:
+			edges[e] = true
+		for f in comp["faces"]:
+			faces[f] = true
+	_canvas.set_hover_preview({"vertices": verts.keys(), "edges": edges.keys(), "faces": faces.keys()})
 
 
 ## Shape row eye toggle — editor-only draw/pick hide, live like layer visibility (no undo step).
