@@ -537,6 +537,48 @@ itself shed 3 constants that only existed for the old design (`KEY_VARIANT`/`KEY
 .Renderer` (a genuinely NESTED class, unlike `spawn()`) still has no lexical access to its own
 enclosing class's members and still needs the cross-file route for those.
 
+## 2026-08-21 (5): runtime wind-effect control panel in the generated demo scene
+
+The user asked to be able to tune wind-swayed plants' `wind_speed`/`wind_strength`/`wind_phase_scale`
+uniforms (`CRISP_EDGE_ATLAS_WIND_SHADER_SRC`, "Three shader variants, one shared fragment" above) while
+the game is actually running, not just at shader-compile-time. Since all wind-tagged static assets on
+one atlas page already share ONE cached `ShaderMaterial` (`get_static_material(page, "wind")`), there's
+no per-instance state to manage — a runtime panel just needs to poke that shared material's uniforms.
+
+`AssetClassWriter.build_demo_scene_source` gained a private `_wind_pages(static_rows) -> Array[int]`
+(distinct pages touched by ≥1 wind-variant row, first-encounter order) and, **only when that's
+non-empty**, generates a small runtime panel into `assets_demo.gd`: a toggle `Button` ("Wind") + a
+`CanvasLayer`-hosted `PanelContainer` of 3 `HSlider`s (Speed `[0,5]`/Strength `[0,0.3]`/Phase Scale
+`[0,1]`), each wired to `_set_wind_param(param, value)`, which loops `_WIND_PAGES` calling
+`_Common.get_static_material(page, _Common.VARIANT_WIND).set_shader_parameter(param, value)` — a drag
+immediately re-sways every currently-placed wind instance on that page, since they all share that one
+material object. No dead UI for a library with nothing wind-tagged exported — the whole block (consts,
+`_ready()`'s trailing `_build_wind_panel()` call, and the 6 generated functions) is omitted outright
+when `_wind_pages` is empty.
+
+`_render_common.gd` gained 3 more shared `PARAM_WIND_SPEED`/`PARAM_WIND_STRENGTH`/
+`PARAM_WIND_PHASE_SCALE` StringName constants (same vocabulary as the existing `PARAM_SDF_ATLAS`/etc.
+block, 2026-08-21 (4)'s idiom) — the demo script's own `const _Common := preload(common_res_path)` is a
+NEW preload just for this feature (`build_demo_scene_source` never needed `_Common` before; `spawn()`
+itself dropped its own cross-file `_Common` need at (6) above, unrelated).
+
+Slider default values (`WIND_SPEED_DEFAULT`/`WIND_STRENGTH_DEFAULT`/`WIND_PHASE_SCALE_DEFAULT`, 1.5/
+0.08/0.35) live as named consts on `GamePreviewRenderer`, next to the wind shader source, threaded
+through `AtlasExportCoordinator.run_export` → `AssetClassWriter.write` → `build_demo_scene_source` and
+baked as literal starting slider values. They're a deliberately flagged DUPLICATE of the shader
+string's own literal `uniform float wind_speed = 1.5;` defaults, not derived from them — confirmed
+(same as the const-folding history throughout this doc) that a `const` initializer can't reference a
+sibling const through the `%` string-format operator, so the shader source keeps its own literals and
+these are called out via doc comment as needing manual sync on future edits, same "keep two files in
+sync" cost `dummy_render_common.gd`'s own header already accepts elsewhere in this feature.
+
+Not headless-testable end-to-end for the same reason the wind shader's own sway direction isn't (see
+"Three shader variants, one shared fragment" above, and `build_demo_scene_source`'s own established
+"can't be `reload()`-compiled... only substring/structural assertions" boundary) — `tests/unit/
+asset_class_writer_test.gd` covers the generated TEXT (panel present/wired when a wind row exists,
+absent when none does), not runtime slider-drag behavior; verify that visually against a real export
+via the mandated EXE build.
+
 ## Related precedent this feature builds on
 
 - `ATLAS_EXPORT.md` — the packing/writing pipeline this codegen step rides alongside; read it first.

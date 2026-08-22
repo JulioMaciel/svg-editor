@@ -137,7 +137,9 @@ func test_demo_scene_scatters_every_static_row_and_spawns_every_dynamic_family()
 		_entry("wolf_n", "wolf_n", 0, Rect2i(0, 20, 6, 6), AssetClassNaming.RENDER_CATEGORY_CREATURE, "n"),
 		_entry("wolf_e", "wolf_e", 0, Rect2i(6, 20, 6, 6), AssetClassNaming.RENDER_CATEGORY_CREATURE, "e"),
 	]
-	var src := AssetClassWriter.build_demo_scene_source(entries, _page_dims())
+	var src := AssetClassWriter.build_demo_scene_source(entries, _page_dims(), _DUMMY_COMMON,
+		GamePreviewRenderer.WIND_SPEED_DEFAULT, GamePreviewRenderer.WIND_STRENGTH_DEFAULT,
+		GamePreviewRenderer.WIND_PHASE_SCALE_DEFAULT)
 	assert_contains(src, "extends Node2D")
 	assert_contains(src, "StaticAssets.ROCK_A")
 	assert_contains(src, "StaticAssets.FERN")
@@ -145,11 +147,34 @@ func test_demo_scene_scatters_every_static_row_and_spawns_every_dynamic_family()
 	assert_contains(src, "_click_renderer = s0")
 	assert_contains(src, "func _scatter_static(kind: StringName,")
 	assert_contains(src, "func _unhandled_input(")
+	# fern is wind-tagged -- the runtime wind panel must be generated and wired to its own page.
+	assert_contains(src, "func _build_wind_panel() -> void:")
+	assert_contains(src, "const _WIND_PAGES: Array[int] = [0]")
+	assert_contains(src, "_Common.PARAM_WIND_SPEED")
+	assert_contains(src, "_Common.PARAM_WIND_STRENGTH")
+	assert_contains(src, "_Common.PARAM_WIND_PHASE_SCALE")
+	assert_contains(src, "\t_build_wind_panel()")
+
+
+## No wind-tagged row at all (only a plain Prop) -- the wind panel must be omitted entirely, no dead
+## UI for a library with nothing to control.
+func test_demo_scene_omits_wind_panel_when_nothing_wind_tagged() -> void:
+	var entries: Array[AtlasManifest.Entry] = [
+		_entry("rock_a", "rock_a", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_PROP),
+	]
+	var src := AssetClassWriter.build_demo_scene_source(entries, _page_dims(), _DUMMY_COMMON,
+		GamePreviewRenderer.WIND_SPEED_DEFAULT, GamePreviewRenderer.WIND_STRENGTH_DEFAULT,
+		GamePreviewRenderer.WIND_PHASE_SCALE_DEFAULT)
+	assert_false(src.contains("_build_wind_panel"))
+	assert_false(src.contains("_WIND_PAGES"))
+	assert_false(src.contains("_Common"))
 
 
 func test_demo_scene_empty_export_still_parses_and_hints() -> void:
 	var entries: Array[AtlasManifest.Entry] = []
-	var src := AssetClassWriter.build_demo_scene_source(entries, _page_dims())
+	var src := AssetClassWriter.build_demo_scene_source(entries, _page_dims(), _DUMMY_COMMON,
+		GamePreviewRenderer.WIND_SPEED_DEFAULT, GamePreviewRenderer.WIND_STRENGTH_DEFAULT,
+		GamePreviewRenderer.WIND_PHASE_SCALE_DEFAULT)
 	assert_contains(src, "nothing exported yet")
 	assert_false(src.contains("_scatter_static(StaticAssets"))
 	assert_false(src.contains("DynamicAssets.spawn("))
@@ -161,7 +186,9 @@ func test_demo_scene_names_match_the_real_static_and_dynamic_sources() -> void:
 		_entry("rock", "a2", 0, Rect2i(10, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_PROP),
 	]
 	var static_src := AssetClassWriter.build_static_assets_source(entries, _page_dims(), _DUMMY_COMMON)
-	var demo_src := AssetClassWriter.build_demo_scene_source(entries, _page_dims())
+	var demo_src := AssetClassWriter.build_demo_scene_source(entries, _page_dims(), _DUMMY_COMMON,
+		GamePreviewRenderer.WIND_SPEED_DEFAULT, GamePreviewRenderer.WIND_STRENGTH_DEFAULT,
+		GamePreviewRenderer.WIND_PHASE_SCALE_DEFAULT)
 	assert_contains(static_src, "const ROCK := &\"a1\"")
 	assert_contains(static_src, "const ROCK_2 := &\"a2\"")
 	assert_contains(demo_src, "StaticAssets.ROCK,")
@@ -197,6 +224,9 @@ func test_render_common_source_declares_key_and_param_constants() -> void:
 	assert_contains(src, "const PARAM_COLOR_ATLAS := &\"color_atlas\"")
 	assert_contains(src, "const PARAM_SPREAD_CELLS := &\"spread_cells\"")
 	assert_contains(src, "const PARAM_ATLAS_UV_RECT := &\"atlas_uv_rect\"")
+	assert_contains(src, "const PARAM_WIND_SPEED := &\"wind_speed\"")
+	assert_contains(src, "const PARAM_WIND_STRENGTH := &\"wind_strength\"")
+	assert_contains(src, "const PARAM_WIND_PHASE_SCALE := &\"wind_phase_scale\"")
 	assert_contains(src, "variant == VARIANT_WIND")
 	assert_contains(src, "set_shader_parameter(PARAM_SDF_ATLAS,")
 	assert_eq(src.count("\"sdf_atlas\""), 1, "the literal should appear exactly once -- inside PARAM_SDF_ATLAS's own declaration, never re-hardcoded at a call site")

@@ -178,6 +178,18 @@ void vertex() {
 }
 """
 
+## Default wind-effect uniform values -- must be kept in sync BY HAND with the literal defaults baked
+## into CRISP_EDGE_ATLAS_WIND_SHADER_SRC's own `uniform float wind_speed = ...` declarations above.
+## A GDScript `const` initializer can't reference another sibling const through the `%` string-format
+## operator (not a constant expression -- confirmed empirically, see GAME_ASSET_CLASSES.md's own
+## "don't introduce an untested GDScript const-folding edge case" history), so the shader string keeps
+## its own literals and these are a deliberately flagged, doc-commented duplicate. Read by
+## AtlasExportCoordinator and threaded into AssetClassWriter.write -> build_demo_scene_source, which
+## bakes them as the generated demo scene's wind-panel slider starting values.
+const WIND_SPEED_DEFAULT := 1.5
+const WIND_STRENGTH_DEFAULT := 0.08
+const WIND_PHASE_SCALE_DEFAULT := 0.35
+
 ## DynamicAssets' single-sprite variant (a plain MeshInstance2D, not MultiMesh) — no
 ## `INSTANCE_CUSTOM` channel available, so the atlas rect comes from a real per-node uniform instead
 ## (set via a duplicated ShaderMaterial, one per live creature — see AssetClassWriter).

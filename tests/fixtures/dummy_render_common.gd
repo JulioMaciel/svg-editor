@@ -17,6 +17,9 @@ const PARAM_SDF_ATLAS := &"sdf_atlas"
 const PARAM_COLOR_ATLAS := &"color_atlas"
 const PARAM_SPREAD_CELLS := &"spread_cells"
 const PARAM_ATLAS_UV_RECT := &"atlas_uv_rect"
+const PARAM_WIND_SPEED := &"wind_speed"
+const PARAM_WIND_STRENGTH := &"wind_strength"
+const PARAM_WIND_PHASE_SCALE := &"wind_phase_scale"
 
 static var _quad: QuadMesh
 static var _materials: Dictionary[String, ShaderMaterial] = {}

@@ -85,6 +85,9 @@ static func build_render_common_source(spread_cells: float, base_shader_res_path
 	lines.append("const PARAM_COLOR_ATLAS := &\"color_atlas\"")
 	lines.append("const PARAM_SPREAD_CELLS := &\"spread_cells\"")
 	lines.append("const PARAM_ATLAS_UV_RECT := &\"atlas_uv_rect\"")
+	lines.append("const PARAM_WIND_SPEED := &\"wind_speed\"")
+	lines.append("const PARAM_WIND_STRENGTH := &\"wind_strength\"")
+	lines.append("const PARAM_WIND_PHASE_SCALE := &\"wind_phase_scale\"")
 	lines.append("")
 	lines.append("static var _quad: QuadMesh")
 	lines.append("static var _static_materials: Dictionary[String, ShaderMaterial] = {}")
@@ -472,6 +475,19 @@ static func build_dynamic_assets_source(entries: Array[AtlasManifest.Entry], pag
 	return "\n".join(lines)
 
 
+## Distinct atlas pages touched by at least one wind-variant static row (from `_collect_static_rows`),
+## in first-encounter order -- the generated demo scene's wind panel only needs to reach these pages'
+## own shared "wind" material (`_render_common.gd`'s `get_static_material(page, "wind")` caches one
+## per page, shared by every wind-tagged instance on it, so touching the material live-updates all of
+## them at once -- see GAME_ASSET_CLASSES.md's runtime wind panel section).
+static func _wind_pages(static_rows: Array[Dictionary]) -> Array[int]:
+	var pages: Array[int] = []
+	for row in static_rows:
+		if row["variant"] == "wind" and not pages.has(row["page"]):
+			pages.append(row["page"])
+	return pages
+
+
 ## Builds assets_demo.gd's full source text -- a self-contained Node2D script (builds its own
 ## Camera2D in _ready(), zero dependency on any stronghold-authored file) that scatters every
 ## resolved static row (`_collect_static_rows`) via `StaticAssets.spawn(...).place()` and spawns
@@ -487,9 +503,17 @@ static func build_dynamic_assets_source(entries: Array[AtlasManifest.Entry], pag
 ## way a hand-written demo would have to (e.g. re-parsing atlas_manifest.json just for sizing).
 ## With zero rows of either kind (nothing exported yet) this still compiles and runs, printing a hint
 ## instead of erroring -- the "correct format for the new exporting" starting from an empty library.
-static func build_demo_scene_source(entries: Array[AtlasManifest.Entry], page_dims: Array[Vector2i]) -> String:
+## If at least one static row is wind-tagged, also generates a runtime wind-control panel (a toggle
+## Button + 3 sliders for wind_speed/wind_strength/wind_phase_scale) that live-pokes the shared "wind"
+## ShaderMaterial(s) via `_Common.get_static_material` -- omitted entirely when nothing wind-tagged
+## was exported, so there's no dead UI. `common_res_path`/`wind_*_default` are only used by that
+## branch; `write()` already has both in hand (see its own doc comment).
+static func build_demo_scene_source(entries: Array[AtlasManifest.Entry], page_dims: Array[Vector2i],
+		common_res_path: String, wind_speed_default: float, wind_strength_default: float,
+		wind_phase_scale_default: float) -> String:
 	var static_rows := _collect_static_rows(entries, page_dims)
 	var dynamic_rows := _collect_dynamic_rows(entries, page_dims)
+	var wind_pages := _wind_pages(static_rows)
 
 	var lines := PackedStringArray()
 	lines.append(_GENERATED_HEADER)
@@ -502,6 +526,15 @@ static func build_demo_scene_source(entries: Array[AtlasManifest.Entry], page_di
 	lines.append("const WORLD_SIZE := %s" % _vector2_lit(_DEMO_WORLD_SIZE))
 	lines.append("const SCATTER_COUNT := %d" % _DEMO_SCATTER_COUNT)
 	lines.append("const SEED := %d" % _DEMO_SEED)
+	if not wind_pages.is_empty():
+		var wind_pages_lit := PackedStringArray()
+		for p in wind_pages:
+			wind_pages_lit.append(str(p))
+		lines.append("const _Common := preload(\"%s\")" % common_res_path)
+		lines.append("const _WIND_PAGES: Array[int] = [%s]" % ", ".join(wind_pages_lit))
+		lines.append("const _WIND_SPEED_DEFAULT := %s" % _float_lit(wind_speed_default))
+		lines.append("const _WIND_STRENGTH_DEFAULT := %s" % _float_lit(wind_strength_default))
+		lines.append("const _WIND_PHASE_SCALE_DEFAULT := %s" % _float_lit(wind_phase_scale_default))
 	lines.append("")
 	lines.append("var _click_renderer: StaticAssets.Renderer")
 	lines.append("var _click_size := Vector2.ONE")
@@ -541,6 +574,8 @@ static func build_demo_scene_source(entries: Array[AtlasManifest.Entry], page_di
 		lines.append("")
 	if not static_rows.is_empty():
 		lines.append("\tprint(\"AssetsDemo: left-click place, right-click remove the last placed (StaticAssets.Renderer.place/remove)\")")
+	if not wind_pages.is_empty():
+		lines.append("\t_build_wind_panel()")
 	lines.append("")
 	lines.append("")
 	lines.append("func _scatter_static(kind: StringName, size: Vector2, count: int, rng: RandomNumberGenerator) -> StaticAssets.Renderer:")
@@ -560,7 +595,82 @@ static func build_demo_scene_source(entries: Array[AtlasManifest.Entry], page_di
 	lines.append("\t\t_placed_ids.append(_click_renderer.place(Transform2D(0.0, _click_size, 0.0, camera.get_global_mouse_position())))")
 	lines.append("\telif event.button_index == MOUSE_BUTTON_RIGHT and not _placed_ids.is_empty():")
 	lines.append("\t\t_click_renderer.remove(_placed_ids.pop_back())")
+	if not wind_pages.is_empty():
+		lines.append("")
+		lines.append("")
+		lines.append(_wind_panel_funcs())
 	return "\n".join(lines)
+
+
+## The runtime wind-control panel functions appended to assets_demo.gd when at least one wind-tagged
+## static row was exported (see build_demo_scene_source's own doc comment). A toggle Button shows/
+## hides a small Panel of 3 sliders (speed/strength/phase scale); each drag immediately re-pokes the
+## shared "wind" ShaderMaterial(s) for every page a wind asset lives on (`_set_wind_param`), which
+## live-affects every currently-placed wind instance since they all share that one cached material
+## object (`_Common.get_static_material`'s own per-(page,variant) cache).
+static func _wind_panel_funcs() -> String:
+	var l := PackedStringArray()
+	l.append("func _build_wind_panel() -> void:")
+	l.append("\tvar layer := CanvasLayer.new()")
+	l.append("\tadd_child(layer)")
+	l.append("\tvar toggle := Button.new()")
+	l.append("\ttoggle.text = \"Wind\"")
+	l.append("\ttoggle.position = Vector2(16, 16)")
+	l.append("\tlayer.add_child(toggle)")
+	l.append("\tvar panel := PanelContainer.new()")
+	l.append("\tpanel.position = Vector2(16, 52)")
+	l.append("\tpanel.visible = false")
+	l.append("\tlayer.add_child(panel)")
+	l.append("\tvar box := VBoxContainer.new()")
+	l.append("\tpanel.add_child(box)")
+	l.append("\tvar title := Label.new()")
+	l.append("\ttitle.text = \"Wind Controls\"")
+	l.append("\tbox.add_child(title)")
+	l.append("\t_add_wind_slider(box, \"Speed\", 0.0, 5.0, _WIND_SPEED_DEFAULT, _on_wind_speed_changed)")
+	l.append("\t_add_wind_slider(box, \"Strength\", 0.0, 0.3, _WIND_STRENGTH_DEFAULT, _on_wind_strength_changed)")
+	l.append("\t_add_wind_slider(box, \"Phase Scale\", 0.0, 1.0, _WIND_PHASE_SCALE_DEFAULT, _on_wind_phase_changed)")
+	l.append("\ttoggle.pressed.connect(func() -> void: panel.visible = not panel.visible)")
+	l.append("")
+	l.append("")
+	l.append("func _add_wind_slider(parent: VBoxContainer, label_text: String, min_v: float, max_v: float, default_v: float, on_changed: Callable) -> void:")
+	l.append("\tvar row := HBoxContainer.new()")
+	l.append("\tparent.add_child(row)")
+	l.append("\tvar label := Label.new()")
+	l.append("\tlabel.text = label_text")
+	l.append("\tlabel.custom_minimum_size.x = 90")
+	l.append("\trow.add_child(label)")
+	l.append("\tvar slider := HSlider.new()")
+	l.append("\tslider.min_value = min_v")
+	l.append("\tslider.max_value = max_v")
+	l.append("\tslider.step = (max_v - min_v) / 100.0")
+	l.append("\tslider.value = default_v")
+	l.append("\tslider.custom_minimum_size.x = 160")
+	l.append("\trow.add_child(slider)")
+	l.append("\tvar readout := Label.new()")
+	l.append("\treadout.text = \"%.3f\" % default_v")
+	l.append("\treadout.custom_minimum_size.x = 50")
+	l.append("\trow.add_child(readout)")
+	l.append("\tslider.value_changed.connect(func(v: float) -> void:")
+	l.append("\t\treadout.text = \"%.3f\" % v")
+	l.append("\t\ton_changed.call(v))")
+	l.append("")
+	l.append("")
+	l.append("func _on_wind_speed_changed(v: float) -> void:")
+	l.append("\t_set_wind_param(_Common.PARAM_WIND_SPEED, v)")
+	l.append("")
+	l.append("")
+	l.append("func _on_wind_strength_changed(v: float) -> void:")
+	l.append("\t_set_wind_param(_Common.PARAM_WIND_STRENGTH, v)")
+	l.append("")
+	l.append("")
+	l.append("func _on_wind_phase_changed(v: float) -> void:")
+	l.append("\t_set_wind_param(_Common.PARAM_WIND_PHASE_SCALE, v)")
+	l.append("")
+	l.append("")
+	l.append("func _set_wind_param(param: StringName, value: float) -> void:")
+	l.append("\tfor page in _WIND_PAGES:")
+	l.append("\t\t_Common.get_static_material(page, _Common.VARIANT_WIND).set_shader_parameter(param, value)")
+	return "\n".join(l)
 
 
 ## Builds assets_demo.tscn's full source text -- trivial: one Node2D root with the generated script
@@ -584,11 +694,14 @@ static func build_demo_scene_tscn(demo_script_res_path: String) -> String:
 ## plain filenames (as AtlasWriter/AtlasExportCoordinator already produce them); `atlas_res_prefix`
 ## (e.g. "res://assets/atlas/") is the res://-relative mount point of `target_dir` as seen from
 ## inside the GAME project -- svg-editor can't derive that from its own absolute target_dir, so it's
-## a separate Settings value (SettingsKeys.ATLAS_RES_PATH_PREFIX).
+## a separate Settings value (SettingsKeys.ATLAS_RES_PATH_PREFIX). `wind_*_default` seed the demo
+## scene's runtime wind-panel sliders (see build_demo_scene_source's own doc comment) -- sourced from
+## GamePreviewRenderer.WIND_SPEED_DEFAULT/etc., the single source of truth for those numbers.
 static func write(entries: Array[AtlasManifest.Entry], page_dims: Array[Vector2i], spread_cells: float,
 		base_shader_filename: String, wind_shader_filename: String, single_shader_filename: String,
 		sdf_page_files: PackedStringArray, color_page_files: PackedStringArray,
-		atlas_res_prefix: String, target_dir: String) -> Error:
+		atlas_res_prefix: String, target_dir: String, wind_speed_default: float,
+		wind_strength_default: float, wind_phase_scale_default: float) -> Error:
 	var sdf_res_paths := _res_paths(sdf_page_files, atlas_res_prefix)
 	var color_res_paths := _res_paths(color_page_files, atlas_res_prefix)
 	var common_res_path := atlas_res_prefix.path_join(COMMON_FILENAME)
@@ -598,7 +711,8 @@ static func write(entries: Array[AtlasManifest.Entry], page_dims: Array[Vector2i
 		atlas_res_prefix.path_join(single_shader_filename), sdf_res_paths, color_res_paths)
 	var static_src := build_static_assets_source(entries, page_dims, common_res_path)
 	var dynamic_src := build_dynamic_assets_source(entries, page_dims, common_res_path)
-	var demo_src := build_demo_scene_source(entries, page_dims)
+	var demo_src := build_demo_scene_source(entries, page_dims, common_res_path,
+		wind_speed_default, wind_strength_default, wind_phase_scale_default)
 	var demo_tscn := build_demo_scene_tscn(atlas_res_prefix.path_join(DEMO_SCENE_SCRIPT_FILENAME))
 
 	var err := _write_text(target_dir.path_join(COMMON_FILENAME), common_src)

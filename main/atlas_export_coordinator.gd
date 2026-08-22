@@ -327,7 +327,9 @@ func run_export(store: AssetStore) -> bool:
 	var atlas_res_prefix := Settings.get_string(SettingsKeys.SECTION_ATLAS, SettingsKeys.ATLAS_RES_PATH_PREFIX, SettingsKeys.DEFAULT_ATLAS_RES_PATH_PREFIX)
 	var classes_err := AssetClassWriter.write(final_entries, page_dims, GamePreviewRenderer.SDF_SPREAD_CELLS,
 		SHADER_FILENAME, WIND_SHADER_FILENAME, SINGLE_SHADER_FILENAME,
-		sdf_page_files, color_page_files, atlas_res_prefix, target_dir)
+		sdf_page_files, color_page_files, atlas_res_prefix, target_dir,
+		GamePreviewRenderer.WIND_SPEED_DEFAULT, GamePreviewRenderer.WIND_STRENGTH_DEFAULT,
+		GamePreviewRenderer.WIND_PHASE_SCALE_DEFAULT)
 	if classes_err == OK:
 		DebugLog.line("[atlas] asset classes -> %s" % target_dir)
 	else:
