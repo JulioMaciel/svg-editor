@@ -11,8 +11,10 @@ doc only covers what's layered on top of it.
 2026-08-20: Atlas Export gained a third artifact type beyond atlas pages + `atlas_manifest.json` —
 GDScript files written into the same target dir on every export: `static_assets.gd`
 (`class_name StaticAssets`), `dynamic_assets.gd` (`class_name DynamicAssets`), `_render_common.gd`
-(no `class_name` — see "Why a third, common-only file" below), and (2026-08-21) `assets_demo.gd`/
-`.tscn`, a generic usage-reference scene — see "Generated demo scene" below. **Each of the two named
+(no `class_name` — see "Why a third, common-only file" below), (2026-08-21) `assets_demo.gd`/
+`.tscn`, a generic usage-reference scene — see "Generated demo scene" below — and (2026-08-22)
+`visual_asset.gd` (`class_name Visual_asset`), a thin enum facade — see "Visual_asset: enum facade
+over StaticAssets/DynamicAssets" below. **Each of the two named
 render-class files holds
 exactly ONE shared `Renderer` class + ONE shared `Data` class (`extends Resource`, plain fields, no
 `@export`) — never one class per asset (collapsed 2026-08-20 (3), see "Codegen collapsed into shared
@@ -578,6 +580,74 @@ Not headless-testable end-to-end for the same reason the wind shader's own sway 
 asset_class_writer_test.gd` covers the generated TEXT (panel present/wired when a wind row exists,
 absent when none does), not runtime slider-drag behavior; verify that visually against a real export
 via the mandated EXE build.
+
+## 2026-08-22: `Visual_asset` — enum facade over StaticAssets/DynamicAssets
+
+The user had hand-drafted `stronghold/assets/atlas/visual_asset.gd` as a wanted-shape stub (4 enums
+grouping assets by how they move, each with a `get_*_path()` returning `&""` behind a `# TODO: read
+from static_assets.gd`) and asked for Atlas Export's own codegen to generate it for real, so game code
+can write `Visual_asset.Static.ROCK_A` — compiler-checked autocomplete/range-checking — instead of a
+raw StringName path literal. `AssetClassWriter.build_visual_asset_source(entries) -> String` now
+generates it as a 6th artifact, written by `write()` alongside the other 5 (`VISUAL_ASSET_FILENAME :=
+"visual_asset.gd"`), overwriting the hand-drafted stub in place under the same "AUTO-GENERATED... do
+not hand-edit" contract every other generated file already has.
+
+**Pure additive facade — `StaticAssets`/`DynamicAssets`'s own StringName-keyed internals are
+untouched.** `Visual_asset` has no `preload()` and no reference to either class; it only maps an enum
+member to the same StringName path value those classes' own `const NAME := &"path"` declarations
+already carry. Game code still calls the real spawn functions itself:
+`StaticAssets.spawn(Visual_asset.get_immutable_path(Visual_asset.Static.ROCK_A))` /
+`DynamicAssets.spawn(Visual_asset.get_mesh_move_path(Visual_asset.Mesh_move.WOLF))`.
+
+**Category mapping — confirmed with the user via AskUserQuestion, one enum per existing
+`AssetClassNaming.RENDER_CATEGORY_*` value, no new render_category added:**
+- `RENDER_CATEGORY_PROP` → `Static` ("like rocks") — `get_immutable_path`
+- `RENDER_CATEGORY_WIND_PLANT` → `Shader_move` ("like plants, moved by wind") — `get_shader_move_path`
+- `RENDER_CATEGORY_CREATURE` → `Mesh_move` ("like walking creatures") — `get_mesh_move_path`, one
+  member per creature FAMILY (`AssetClassNaming.creature_family_from_name`), not per facing entry —
+  same grouping `DynamicAssets` itself uses, so the returned path always matches a real
+  `DynamicAssets` const
+- `RENDER_CATEGORY_FX` → `VX` ("like bullets and spells") — `get_vx_path`. This finally gives FX a
+  real distinct treatment in generated output — it still codegens identically to Prop inside
+  `StaticAssets` itself (`AssetClassNaming.codegen_variant` collapses both to `"base"`), but now reads
+  as its own category at the facade layer, so a stronghold dev can't mix up a decorative prop and a
+  bullet/spell asset by accident.
+
+**Identifiers kept verbatim from the user's own stub, not normalized to this generator's usual
+PascalCase** (`StaticAssets`/`DynamicAssets`) — confirmed with the user: `class_name Visual_asset`,
+enum names `Static`/`Shader_move`/`Mesh_move`/`VX`, getter names `get_immutable_path`/
+`get_shader_move_path`/`get_mesh_move_path`/`get_vx_path`, matching the file the user had already
+written against.
+
+**`none` is a PERMANENT index-0 sentinel in every enum, even once real rows exist — confirmed with the
+user.** A default-constructed `var s: Visual_asset.Static` is `0` in GDScript; keeping `none` pinned to
+index 0 means an uninitialized/unset selection reads safely as "nothing" instead of silently aliasing
+whatever the first real asset happens to be. Every getter returns `&""` for `none`. An empty category
+(nothing of that render_category exported yet) is just `enum { none }` + a 1-element path array —
+matches the stub's own pre-export state exactly.
+
+**Path lookup is a positional `Array[StringName]` indexed by the enum's own ordinal, not a
+`Dictionary` keyed by enum member** — deliberately, the same caution `_static_row_text`'s own doc
+comment already applies elsewhere in this file: an enum member used as a `const` dict-literal key is
+an untested GDScript edge case this generator has avoided since the 2026-08-21 (2) entry above (it's
+exactly why static/dynamic identifiers moved OFF an unscoped `enum` in the first place, toward the
+StringName-`const` shape they have today). Positional-by-ordinal sidesteps the question entirely —
+`_STATIC_PATHS[Static.ROCK_A]` is plain array indexing, no const-folding involved — and mirrors that
+same 2026-08-21 (2) design (an `enum` + positional `Array`), just index-shifted by 1 for the `none`
+sentinel.
+
+**Two new small row-collectors in `AssetClassWriter`, deliberately separate from
+`_collect_static_rows`/`_collect_dynamic_rows`** (those merge prop+fx+wind_plant into one "static"
+bucket and need uv/page/size for the real `Renderer` data this facade never returns):
+`_collect_visual_rows_by_render_category(entries, render_category)` (exact-match filter, used for
+Static/Shader_move/VX) and `_collect_visual_mesh_move_rows(entries)` (creature family grouping, a
+small standalone pass rather than threading `page_dims` through just to reuse
+`_collect_dynamic_rows`).
+
+**Fully self-contained, unlike `assets_demo.gd`** — no external class reference at all, so
+`tests/unit/asset_class_writer_test.gd` can real `GDScript.new()+source_code+reload()`-compile it and
+call its getters directly (same as `static_assets.gd`/`dynamic_assets.gd`), rather than being limited
+to substring/structural assertions the way the demo scene's tests are.
 
 ## Related precedent this feature builds on
 

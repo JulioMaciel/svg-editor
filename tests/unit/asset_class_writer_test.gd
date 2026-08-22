@@ -367,3 +367,86 @@ func test_generated_dynamic_asset_set_facing_updates_own_material_uniform() -> v
 	var mat_a: ShaderMaterial = mesh_a.material
 	var mat_b: ShaderMaterial = mesh_b.material
 	assert_ne(mat_a.get_shader_parameter("atlas_uv_rect"), mat_b.get_shader_parameter("atlas_uv_rect"))
+
+
+## visual_asset.gd: a thin, fully self-contained enum facade (no preload(), no reference to
+## StaticAssets/DynamicAssets) over the 4 render_category values -- prop->Static, wind_plant->
+## Shader_move, creature->Mesh_move, fx->VX (see build_visual_asset_source's own doc comment). Being
+## self-contained means (unlike assets_demo.gd) this suite can real GDScript.new()+reload()-compile it
+## and call its getters directly, same as static_assets.gd/dynamic_assets.gd.
+func test_visual_asset_source_has_class_name_and_four_enums() -> void:
+	var entries: Array[AtlasManifest.Entry] = []
+	var src := AssetClassWriter.build_visual_asset_source(entries)
+	assert_contains(src, "class_name Visual_asset")
+	assert_contains(src, "enum Static {")
+	assert_contains(src, "enum Shader_move {")
+	assert_contains(src, "enum Mesh_move {")
+	assert_contains(src, "enum VX {")
+
+
+func test_visual_asset_source_maps_each_render_category_to_its_own_enum() -> void:
+	var entries: Array[AtlasManifest.Entry] = [
+		_entry("rock_a", "props/rock_a", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_PROP),
+		_entry("fern", "plants/fern", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_WIND_PLANT),
+		_entry("wolf_n", "wolf_n", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_CREATURE, "n"),
+		_entry("wolf_e", "wolf_e", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_CREATURE, "e"),
+		_entry("spark", "fx/spark", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_FX),
+	]
+	var src := AssetClassWriter.build_visual_asset_source(entries)
+	var inst := _compiled_instance(src)
+	assert_eq(inst.get_immutable_path(inst.Static.ROCK_A), &"props/rock_a")
+	assert_eq(inst.get_shader_move_path(inst.Shader_move.FERN), &"plants/fern")
+	assert_eq(inst.get_vx_path(inst.VX.SPARK), &"fx/spark")
+	# wolf_n/wolf_e collapse into ONE Mesh_move member, same family grouping DynamicAssets uses.
+	assert_eq(inst.get_mesh_move_path(inst.Mesh_move.WOLF), &"wolf")
+	assert_false(src.contains("WOLF_N"))
+	assert_false(src.contains("WOLF_E"))
+
+
+## `none` is a PERMANENT index-0 sentinel in every enum, even with real rows present -- a
+## default-constructed `var s: Static` is `0` in GDScript, so it must read as "nothing selected"
+## rather than aliasing whatever the first real asset happens to be.
+func test_visual_asset_source_none_sentinel_returns_empty_path() -> void:
+	var entries: Array[AtlasManifest.Entry] = [_entry("rock_a", "props/rock_a", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_PROP)]
+	var src := AssetClassWriter.build_visual_asset_source(entries)
+	var inst := _compiled_instance(src)
+	assert_eq(inst.get_immutable_path(inst.Static.none), &"")
+	assert_eq(inst.get_shader_move_path(inst.Shader_move.none), &"")
+	assert_eq(inst.get_mesh_move_path(inst.Mesh_move.none), &"")
+	assert_eq(inst.get_vx_path(inst.VX.none), &"")
+
+
+## Empty export -- every enum must still compile with only `none`, and every getter must still return
+## a valid (empty) StringName, not crash on an out-of-range array index.
+func test_visual_asset_source_empty_export_still_parses_and_returns_empty_paths() -> void:
+	var entries: Array[AtlasManifest.Entry] = []
+	var src := AssetClassWriter.build_visual_asset_source(entries)
+	var inst := _compiled_instance(src)
+	assert_eq(inst.get_immutable_path(inst.Static.none), &"")
+	assert_eq(inst.get_shader_move_path(inst.Shader_move.none), &"")
+	assert_eq(inst.get_mesh_move_path(inst.Mesh_move.none), &"")
+	assert_eq(inst.get_vx_path(inst.VX.none), &"")
+
+
+## Name collisions get auto-suffixed per category, same as StaticAssets/DynamicAssets -- two Prop
+## entries both named "rock" must not collide into one enum member.
+func test_visual_asset_source_names_collide_get_auto_suffixed() -> void:
+	var entries: Array[AtlasManifest.Entry] = [
+		_entry("rock", "a1", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_PROP),
+		_entry("rock", "a2", 0, Rect2i(10, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_PROP),
+	]
+	var src := AssetClassWriter.build_visual_asset_source(entries)
+	var inst := _compiled_instance(src)
+	assert_eq(inst.get_immutable_path(inst.Static.ROCK), &"a1")
+	assert_eq(inst.get_immutable_path(inst.Static.ROCK_2), &"a2")
+
+
+func test_generated_visual_asset_source_parses_cleanly() -> void:
+	var entries: Array[AtlasManifest.Entry] = [
+		_entry("rock_a", "props/rock_a", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_PROP),
+		_entry("wolf_n", "wolf_n", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_CREATURE, "n"),
+	]
+	var src := AssetClassWriter.build_visual_asset_source(entries)
+	var script := GDScript.new()
+	script.source_code = src
+	assert_eq(script.reload(), OK)
