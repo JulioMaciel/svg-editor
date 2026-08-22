@@ -649,6 +649,82 @@ small standalone pass rather than threading `page_dims` through just to reuse
 call its getters directly (same as `static_assets.gd`/`dynamic_assets.gd`), rather than being limited
 to substring/structural assertions the way the demo scene's tests are.
 
+## 2026-08-22 (2): lowercase identifiers everywhere + the redundant path array removed
+
+Same day, one more round of user feedback on the `Visual_asset` facade above, once it existed to react
+to: (1) enum values/identifiers across ALL the generated scripts should be lowercase, not
+SCREAMING_SNAKE_CASE; (2) `Visual_asset`'s per-category `Array[StringName]` path table is redundant —
+GDScript's named enums are themselves Dictionary-like at runtime, so the path can be read straight back
+off the enum member's own declared name; (3) once that's true, `StaticAssets`/`DynamicAssets` no longer
+need their own per-asset `const NAME := &"path"` declarations either — `Visual_asset` can be the only
+place a per-asset symbol is declared at all.
+
+**Confirmed the enum-as-Dictionary claim empirically before relying on it** (`--headless --script`
+against a throwaway probe script, not assumed): a named GDScript enum `enum Foo { none, rock_a }`
+supports `Foo.keys()`, `Foo.values()`, and — the one this design uses — `Foo.find_key(1) == "rock_a"`.
+`StringName(Foo.find_key(member))` is therefore a complete, allocation-free replacement for a parallel
+lookup array.
+
+**`AssetClassNaming.const_case` renamed to `snake_case` and now lowercases instead of upcasing** — same
+sanitization (split on `/`/`_`/`-`/whitespace, drop non-alnum, prefix `_` if the result would start
+with a digit or be empty), just `.to_lower()` instead of `.to_upper()`. `"rock_a"` → `"rock_a"` (was
+`"ROCK_A"`), `""` → `"_asset"` (was `"_ASSET"`).
+
+**`name` and `path` collapsed into ONE value everywhere — the `snake_case`'d identifier itself IS the
+literal StringName `_ROWS` is keyed by now, not a separate real/synthetic store path.**
+`_collect_static_rows`/`_collect_dynamic_rows` (in `AssetClassWriter`) no longer carry a `path` field
+at all — `AtlasManifest.Entry.source_path` is still read as the collision-suffixing SEED for a static
+row's identifier (via `asset_name`, unchanged), but the real AssetStore path string itself (e.g.
+"props/rock_a", preserving the folder) is no longer what game code ultimately spawns with; only the
+sanitized lowercase identifier is. This is an internal-key semantics change, not a player- or
+dev-visible one — the key was always an opaque `_ROWS` lookup value, never shown anywhere, and
+uniqueness is still guaranteed (now entirely by `_unique_name`'s collision suffixing, the same
+mechanism that already guarded the identifier tier before this change).
+
+**`StaticAssets`/`DynamicAssets` no longer emit per-asset `const NAME := &"path"` declarations at
+all** — `build_static_assets_source`/`build_dynamic_assets_source`'s per-row loop that used to emit
+those is gone; `_ROWS` is now built directly with a literal `&"name"` StringName as each entry's key
+(`_static_row_text`/`_dynamic_row_text`), since there's no more sibling `const` to reference the way
+2026-08-21 (6) relied on. `Visual_asset` is now the ONLY place a per-asset/family symbol is declared —
+game code gets the StringName by calling e.g. `Visual_asset.get_immutable_path(Visual_asset.Static
+.rock_a)`, never `StaticAssets.rock_a` directly (that symbol no longer exists).
+
+**`Visual_asset`'s two bespoke `_collect_visual_*` row-collectors (2026-08-22, above) were deleted —
+`build_visual_asset_source` now reuses `_collect_static_rows`/`_collect_dynamic_rows` directly, the
+SAME calls `build_static_assets_source`/`build_dynamic_assets_source` make**, then buckets the
+already-computed static rows into Static/Shader_move/VX by each row's own (newly-added) raw
+`render_category` field. This is more than a simplification — it fixes a real correctness gap the
+first design had: `StaticAssets._ROWS` shares ONE collision-suffixing namespace across prop+wind_plant+
+fx (they're all "static" underneath), but the original `_collect_visual_rows_by_render_category`
+suffixed each of Static/Shader_move/VX INDEPENDENTLY, so two same-named assets in different categories
+(e.g. a prop "rock" and an fx "rock") could each resolve to the SAME un-suffixed identifier in their
+own enum while silently colliding with each other inside `StaticAssets._ROWS` (last-write-wins,
+losing one asset's row entirely). Reusing the exact same row list `StaticAssets` itself was built from
+makes a `Visual_asset` enum member's name provably identical, by construction, to the real `_ROWS` key
+— `test_visual_asset_source_collision_spans_categories_sharing_static_rows` locks this in. Mesh_move
+has no such risk (creature families are the DynamicAssets category's own single namespace already),
+but reuses `_collect_dynamic_rows` the same way for consistency/DRY.
+
+**The redundant `Array[StringName]` per category is gone; each getter is now 2 lines.**
+`_visual_category_source` no longer takes an `array_const` param — `get_immutable_path(s: Static) ->
+StringName: return StringName(Static.find_key(s))`, and equivalently for the other 3. `none`'s getter
+behavior changed as a direct consequence: it used to return `&""` (a hand-written special case in the
+array's own index-0 slot); now, with no special-casing at all, `find_key(0)` legitimately returns the
+literal string `"none"` itself. A caller that spawns with that StringName hits the exact same
+`_ROWS[kind]` KeyError every other invalid `kind` already produces (`spawn()`'s established
+"trust the caller" boundary, see the 2026-08-21 (2)/(3) entries above) — no worse than the old `&""`
+behavior, which also had no matching `_ROWS` entry and would ALSO have KeyError'd on an actual spawn
+attempt.
+
+**`assets_demo.gd`'s generated scatter/spawn calls now route through `Visual_asset` too** — was
+`StaticAssets.spawn(StaticAssets.ROCK_A)`/`DynamicAssets.spawn(DynamicAssets.WOLF)`, now
+`StaticAssets.spawn(Visual_asset.get_immutable_path(Visual_asset.Static.rock_a))` (or the
+Shader_move/VX equivalent, picked per row via a new small `_visual_ref_for_render_category(render
+_category) -> PackedStringArray` returning `[enum_name, getter_name]`) /
+`DynamicAssets.spawn(Visual_asset.get_mesh_move_path(Visual_asset.Mesh_move.wolf))` — the demo scene
+is meant to be a real usage reference, so it has to reflect the same call shape real game code now
+uses.
+
 ## Related precedent this feature builds on
 
 - `ATLAS_EXPORT.md` — the packing/writing pipeline this codegen step rides alongside; read it first.

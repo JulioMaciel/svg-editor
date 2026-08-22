@@ -1,6 +1,6 @@
 extends "res://tests/framework/test_case.gd"
 ## AssetClassNaming: decodes a stored render_category into codegen's two buckets + variant, plus
-## const_case identifier sanitization. Pure String -> String helpers, no fixtures needed.
+## snake_case identifier sanitization. Pure String -> String helpers, no fixtures needed.
 
 func test_codegen_category_maps_stored_values_to_static_or_dynamic() -> void:
 	assert_eq(AssetClassNaming.codegen_category(AssetClassNaming.RENDER_CATEGORY_PROP), AssetClassNaming.CATEGORY_STATIC)
@@ -19,14 +19,14 @@ func test_codegen_variant_wind_plant_gets_wind_others_get_base() -> void:
 	assert_eq(AssetClassNaming.codegen_variant(""), "base")
 
 
-func test_const_case_handles_separators_and_sanitizes() -> void:
-	assert_eq(AssetClassNaming.const_case("rock_a"), "ROCK_A")
-	assert_eq(AssetClassNaming.const_case("rock-a"), "ROCK_A")
-	assert_eq(AssetClassNaming.const_case("furniture/chair"), "FURNITURE_CHAIR")
-	assert_eq(AssetClassNaming.const_case("  spaced  out "), "SPACED_OUT")
-	assert_eq(AssetClassNaming.const_case(""), "_ASSET")
-	assert_eq(AssetClassNaming.const_case("2legit"), "_2LEGIT")
-	assert_eq(AssetClassNaming.const_case("a!!b??c"), "ABC")
+func test_snake_case_handles_separators_and_sanitizes() -> void:
+	assert_eq(AssetClassNaming.snake_case("rock_a"), "rock_a")
+	assert_eq(AssetClassNaming.snake_case("rock-a"), "rock_a")
+	assert_eq(AssetClassNaming.snake_case("furniture/chair"), "furniture_chair")
+	assert_eq(AssetClassNaming.snake_case("  spaced  out "), "spaced_out")
+	assert_eq(AssetClassNaming.snake_case(""), "_asset")
+	assert_eq(AssetClassNaming.snake_case("2legit"), "_2legit")
+	assert_eq(AssetClassNaming.snake_case("a!!b??c"), "abc")
 
 
 func test_creature_family_from_name_strips_matching_facing_suffix() -> void:

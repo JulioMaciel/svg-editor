@@ -410,14 +410,18 @@ func test_run_export_generates_classes_from_doc_render_category_fields() -> void
 	assert_true(FileAccess.file_exists(_TARGET_DIR.path_join(AtlasExportCoordinator.SINGLE_SHADER_FILENAME)))
 	assert_true(FileAccess.file_exists(_TARGET_DIR.path_join(AssetClassWriter.DEMO_SCENE_SCRIPT_FILENAME)))
 	assert_true(FileAccess.file_exists(_TARGET_DIR.path_join(AssetClassWriter.DEMO_SCENE_TSCN_FILENAME)))
+	assert_true(FileAccess.file_exists(_TARGET_DIR.path_join(AssetClassWriter.VISUAL_ASSET_FILENAME)))
 	var static_text := FileAccess.get_file_as_string(_TARGET_DIR.path_join("static_assets.gd"))
-	assert_contains(static_text, "const CHAIR := &\"chair\"")
+	assert_contains(static_text, "&\"chair\": {_KEY_PAGE:")
 	var dynamic_text := FileAccess.get_file_as_string(_TARGET_DIR.path_join("dynamic_assets.gd"))
-	assert_contains(dynamic_text, "const WOLF := &\"wolf\"")
+	assert_contains(dynamic_text, "&\"wolf\": {_KEY_FACINGS:")
 	assert_contains(dynamic_text, "\"n\": {")
+	var visual_text := FileAccess.get_file_as_string(_TARGET_DIR.path_join(AssetClassWriter.VISUAL_ASSET_FILENAME))
+	assert_contains(visual_text, "\tchair,")
+	assert_contains(visual_text, "\twolf,")
 	var demo_text := FileAccess.get_file_as_string(_TARGET_DIR.path_join(AssetClassWriter.DEMO_SCENE_SCRIPT_FILENAME))
-	assert_contains(demo_text, "StaticAssets.CHAIR")
-	assert_contains(demo_text, "DynamicAssets.WOLF")
+	assert_contains(demo_text, "Visual_asset.get_immutable_path(Visual_asset.Static.chair)")
+	assert_contains(demo_text, "Visual_asset.get_mesh_move_path(Visual_asset.Mesh_move.wolf)")
 
 
 func test_export_with_untagged_asset_skips_codegen_gracefully() -> void:
@@ -434,7 +438,7 @@ func test_second_unchanged_export_preserves_render_category_through_cache_hit() 
 	assert_true(await c.run_export(store))
 	assert_true(await c.run_export(store))
 	var static_text := FileAccess.get_file_as_string(_TARGET_DIR.path_join("static_assets.gd"))
-	assert_contains(static_text, "const CHAIR := &\"chair\"")
+	assert_contains(static_text, "&\"chair\": {_KEY_PAGE:")
 
 
 func test_manifest_records_content_hash_and_exported_at() -> void:
