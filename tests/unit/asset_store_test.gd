@@ -82,6 +82,80 @@ func test_list_tree_dir_rows_have_empty_render_category() -> void:
 	assert_eq(String(rows[0]["render_category"]), "")
 
 
+func test_list_tree_for_category_filters_to_matching_files_only() -> void:
+	var s := AssetStore.new()
+	s.from_json({
+		"chair": {"render_category": "prop"},
+		"wolf": {"render_category": "creature"},
+		"rock": {},
+	})
+	var rows := s.list_tree_for_category("prop", {})
+	assert_size(rows, 1)
+	assert_eq(rows[0]["name"], "chair")
+
+
+func test_list_tree_for_category_uncategorized_means_empty_string_not_unfiltered() -> void:
+	var s := AssetStore.new()
+	s.from_json({
+		"chair": {"render_category": "prop"},
+		"rock": {},
+	})
+	var rows := s.list_tree_for_category("", {})
+	assert_size(rows, 1)
+	assert_eq(rows[0]["name"], "rock")
+
+
+func test_list_tree_for_category_prunes_folder_with_no_matching_descendants() -> void:
+	var s := AssetStore.new()
+	s.from_json({
+		"props/chair": {"render_category": "prop"},
+		"creatures/wolf": {"render_category": "creature"},
+	})
+	var rows := s.list_tree_for_category("prop", {"props": true, "creatures": true})
+	# Only the "props" folder (and its matching child) should appear -- "creatures" has zero
+	# prop-category descendants, so it's pruned entirely, not shown empty.
+	var names: Array = []
+	for r: Dictionary in rows:
+		names.append(r["name"])
+	assert_has(names, "props")
+	assert_has(names, "chair")
+	assert_false(names.has("creatures"))
+
+
+func test_list_tree_for_category_folder_with_mixed_descendants_keeps_only_matching() -> void:
+	var s := AssetStore.new()
+	s.from_json({
+		"a/chair": {"render_category": "prop"},
+		"a/wolf": {"render_category": "creature"},
+	})
+	var rows := s.list_tree_for_category("prop", {"a": true})
+	var names: Array = []
+	for r: Dictionary in rows:
+		names.append(r["name"])
+	assert_has(names, "a")
+	assert_has(names, "chair")
+	assert_false(names.has("wolf"))
+
+
+func test_category_counts_buckets_every_asset_including_uncategorized() -> void:
+	var s := AssetStore.new()
+	s.from_json({
+		"chair": {"render_category": "prop"},
+		"table": {"render_category": "prop"},
+		"wolf": {"render_category": "creature"},
+		"rock": {},
+	})
+	var counts := s.category_counts()
+	assert_eq(int(counts["prop"]), 2)
+	assert_eq(int(counts["creature"]), 1)
+	assert_eq(int(counts[""]), 1)
+
+
+func test_category_counts_empty_store() -> void:
+	var s := AssetStore.new()
+	assert_true(s.category_counts().is_empty())
+
+
 func test_all_keys_finds_every_asset() -> void:
 	var s := _make_store()
 	var keys := s.all_keys()

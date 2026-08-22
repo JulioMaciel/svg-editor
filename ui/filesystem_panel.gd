@@ -1,9 +1,11 @@
 class_name FileSystemPanel
 extends VBoxContainer
-## Asset store browser dock: lists every asset in the AssetStore as custom-drawn rows (files) plus
-## their derived virtual folders, with expand/collapse, active-doc highlight, hover-trash delete,
-## double-click inline rename, a small per-row render-category badge (+ a facing letter for
-## creatures), and a right-click context menu
+## Asset store browser dock: every asset in the AssetStore, organized into 5 fixed category
+## sections (Uncategorized, Static Prop, Wind Plant, FX/Projectile, Creature — _CATEGORY_ORDER),
+## each an independently expandable _CategoryRow header. Inside each section, assets render as the
+## same derived virtual-folder tree as before (AssetStore.list_tree_for_category), with
+## expand/collapse, active-doc highlight, hover-trash delete, double-click inline rename, a small
+## per-row render-category badge (+ a facing letter for creatures), and a right-click context menu
 ## (Open / Rename / Duplicate / Render Category… / Delete). Pure view — emits intent signals; the
 ## shell mutates the store and calls refresh(). `path` throughout this file is a virtual store key
 ## (e.g. "props/chair"), not a real filesystem path — the panel doesn't know or care that there's no
@@ -17,9 +19,20 @@ signal delete_requested(path: String)
 signal duplicate_requested(path: String)
 signal render_category_requested(path: String, at: Vector2)
 
+## Fixed section order: Uncategorized first (new assets always start there), then
+## AssetClassNaming.RENDER_CATEGORIES' own order.
+const _CATEGORY_ORDER: Array[String] = [
+	"",
+	AssetClassNaming.RENDER_CATEGORY_PROP,
+	AssetClassNaming.RENDER_CATEGORY_WIND_PLANT,
+	AssetClassNaming.RENDER_CATEGORY_FX,
+	AssetClassNaming.RENDER_CATEGORY_CREATURE,
+]
+
 var _list := VBoxContainer.new()
 var _popup: PopupMenu
 var _expanded: Dictionary = {}  # folder key -> true (expanded)
+var _category_expanded: Dictionary = {"": true, "prop": true, "wind_plant": true, "fx": true, "creature": true}
 var _active_path := ""
 var _store: AssetStore
 var _ctx_row: _Row
@@ -69,9 +82,24 @@ func refresh(store: AssetStore, active_path: String) -> void:
 	_active_path = active_path
 	for child in _list.get_children():
 		child.queue_free()
-	var entries := _store.list_tree(_expanded)
-	for e: Dictionary in entries:
-		_list.add_child(_make_row(e))
+	var counts := _store.category_counts()
+	for cat in _CATEGORY_ORDER:
+		_list.add_child(_make_category_row(cat, int(counts.get(cat, 0))))
+		if _category_expanded.get(cat, true):
+			for e: Dictionary in _store.list_tree_for_category(cat, _expanded):
+				_list.add_child(_make_row(e))
+
+
+func _make_category_row(cat: String, count: int) -> _CategoryRow:
+	var row := _CategoryRow.new()
+	row.setup(cat, count, _category_expanded.get(cat, true))
+	row.pressed.connect(_on_category_row_pressed.bind(cat))
+	return row
+
+
+func _on_category_row_pressed(cat: String) -> void:
+	_category_expanded[cat] = not _category_expanded.get(cat, true)
+	refresh(_store, _active_path)
 
 
 func _make_row(e: Dictionary) -> _Row:
@@ -270,7 +298,7 @@ class _Row extends PanelRow:
 				var bc := Vector2(_badge_cx(), mid_y)
 				draw_circle(bc, BADGE_R, badge_color)
 				draw_arc(bc, BADGE_R, 0.0, TAU, 16, Color(0.0, 0.0, 0.0, 0.55), 1.2)
-				_draw_category_glyph(_render_category, bc, BADGE_R)
+				_draw_category_glyph(self, _render_category, bc, BADGE_R)
 				if _has_facing_label():
 					var font := get_theme_default_font()
 					if font != null:
@@ -282,50 +310,54 @@ class _Row extends PanelRow:
 	## Dispatches to a small per-category glyph, drawn in a fixed dark ink so it stays legible
 	## regardless of the badge's own (pastel) background color -- the badge color alone isn't
 	## enough for someone who can't distinguish hues, and a shape reads faster than the tooltip text.
-	func _draw_category_glyph(cat: String, c: Vector2, r: float) -> void:
+	## Static + an explicit CanvasItem target (rather than implicit self) so both this row's own file
+	## badge AND _CategoryRow's section-header dot can share one glyph definition per category —
+	## Godot's draw_* calls always paint onto whichever object they're called ON, so a shared drawer
+	## must take that object as a parameter instead of assuming self.
+	static func _draw_category_glyph(ci: CanvasItem, cat: String, c: Vector2, r: float) -> void:
 		match cat:
 			AssetClassNaming.RENDER_CATEGORY_PROP:
-				_draw_glyph_prop(c, r)
+				_draw_glyph_prop(ci, c, r)
 			AssetClassNaming.RENDER_CATEGORY_WIND_PLANT:
-				_draw_glyph_wind_plant(c, r)
+				_draw_glyph_wind_plant(ci, c, r)
 			AssetClassNaming.RENDER_CATEGORY_FX:
-				_draw_glyph_fx(c, r)
+				_draw_glyph_fx(ci, c, r)
 			AssetClassNaming.RENDER_CATEGORY_CREATURE:
-				_draw_glyph_creature(c, r)
+				_draw_glyph_creature(ci, c, r)
 
 
 	## Small hexagon outline — reads as "object/crate".
-	func _draw_glyph_prop(c: Vector2, r: float) -> void:
+	static func _draw_glyph_prop(ci: CanvasItem, c: Vector2, r: float) -> void:
 		var pts := PackedVector2Array()
 		for i in 6:
 			var a := TAU * float(i) / 6.0 - PI * 0.5
 			pts.append(c + Vector2(cos(a), sin(a)) * r * 0.72)
 		pts.append(pts[0])
-		draw_polyline(pts, BADGE_INK, 1.2)
+		ci.draw_polyline(pts, BADGE_INK, 1.2)
 
 
 	## Three angled blades fanning from one base point — a small tuft of grass.
-	func _draw_glyph_wind_plant(c: Vector2, r: float) -> void:
+	static func _draw_glyph_wind_plant(ci: CanvasItem, c: Vector2, r: float) -> void:
 		var base := c + Vector2(0.0, r * 0.6)
-		draw_line(base, base + Vector2(-r * 0.5, -r * 1.2), BADGE_INK, 1.2)
-		draw_line(base, base + Vector2(0.0, -r * 1.3), BADGE_INK, 1.2)
-		draw_line(base, base + Vector2(r * 0.5, -r * 1.2), BADGE_INK, 1.2)
+		ci.draw_line(base, base + Vector2(-r * 0.5, -r * 1.2), BADGE_INK, 1.2)
+		ci.draw_line(base, base + Vector2(0.0, -r * 1.3), BADGE_INK, 1.2)
+		ci.draw_line(base, base + Vector2(r * 0.5, -r * 1.2), BADGE_INK, 1.2)
 
 
 	## 4-point spark/asterisk — fx/projectile.
-	func _draw_glyph_fx(c: Vector2, r: float) -> void:
-		draw_line(c + Vector2(-r * 0.75, 0.0), c + Vector2(r * 0.75, 0.0), BADGE_INK, 1.2)
-		draw_line(c + Vector2(0.0, -r * 0.75), c + Vector2(0.0, r * 0.75), BADGE_INK, 1.2)
-		draw_line(c + Vector2(-r * 0.52, -r * 0.52), c + Vector2(r * 0.52, r * 0.52), BADGE_INK, 1.2)
-		draw_line(c + Vector2(-r * 0.52, r * 0.52), c + Vector2(r * 0.52, -r * 0.52), BADGE_INK, 1.2)
+	static func _draw_glyph_fx(ci: CanvasItem, c: Vector2, r: float) -> void:
+		ci.draw_line(c + Vector2(-r * 0.75, 0.0), c + Vector2(r * 0.75, 0.0), BADGE_INK, 1.2)
+		ci.draw_line(c + Vector2(0.0, -r * 0.75), c + Vector2(0.0, r * 0.75), BADGE_INK, 1.2)
+		ci.draw_line(c + Vector2(-r * 0.52, -r * 0.52), c + Vector2(r * 0.52, r * 0.52), BADGE_INK, 1.2)
+		ci.draw_line(c + Vector2(-r * 0.52, r * 0.52), c + Vector2(r * 0.52, -r * 0.52), BADGE_INK, 1.2)
 
 
 	## A tiny paw print — one pad + 3 toes.
-	func _draw_glyph_creature(c: Vector2, r: float) -> void:
-		draw_circle(c + Vector2(0.0, r * 0.28), r * 0.4, BADGE_INK)
-		draw_circle(c + Vector2(-r * 0.48, -r * 0.28), r * 0.2, BADGE_INK)
-		draw_circle(c + Vector2(0.0, -r * 0.52), r * 0.2, BADGE_INK)
-		draw_circle(c + Vector2(r * 0.48, -r * 0.28), r * 0.2, BADGE_INK)
+	static func _draw_glyph_creature(ci: CanvasItem, c: Vector2, r: float) -> void:
+		ci.draw_circle(c + Vector2(0.0, r * 0.28), r * 0.4, BADGE_INK)
+		ci.draw_circle(c + Vector2(-r * 0.48, -r * 0.28), r * 0.2, BADGE_INK)
+		ci.draw_circle(c + Vector2(0.0, -r * 0.52), r * 0.2, BADGE_INK)
+		ci.draw_circle(c + Vector2(r * 0.48, -r * 0.28), r * 0.2, BADGE_INK)
 
 
 	## Filled (not just outlined) and tinted a distinct warm tan — a folder needs to read as a
@@ -381,6 +413,74 @@ class _Row extends PanelRow:
 			context_requested.emit(get_screen_position() + mb.position)
 			return true
 		return false
+
+
+	func _on_row_pressed() -> void:
+		pressed.emit()
+
+
+## One category section header — a synthetic bucket row, not a real store entry: groups every asset
+## sharing one render_category value (or "" for Uncategorized). Expand/collapse only; no
+## rename/delete/context menu — a category isn't a real path to rename or an entity to delete,
+## tagging stays per-file via each _Row's own "Render Category…" menu item.
+class _CategoryRow extends PanelRow:
+	signal pressed
+
+	const CHEVRON_R := 3.0
+	const DOT_R := 5.0
+	const DOT_GAP := 6.0
+
+	var _category := ""
+	var _count := 0
+	var _row_expanded := true
+
+
+	func setup(category: String, count: int, expanded: bool) -> void:
+		_category = category
+		_count = count
+		_row_expanded = expanded
+		var label := "Uncategorized" if category.is_empty() else _Row._badge_label(category)
+		_name = "%s (%d)" % [label, count]
+
+
+	func _show_trash() -> bool:
+		return false
+
+
+	func _rename_enabled() -> bool:
+		return false
+
+
+	func _name_x() -> float:
+		return CHEVRON_R * 2.0 + DOT_GAP + DOT_R * 2.0 + DOT_GAP
+
+
+	func _draw_content(mid_y: float) -> void:
+		_draw_chevron(Vector2(1.0, mid_y), CHEVRON_R, _row_expanded)
+		var dc := Vector2(CHEVRON_R * 2.0 + DOT_GAP + DOT_R, mid_y)
+		var color := _Row._badge_color(_category)
+		if color.a > 0.001:
+			draw_circle(dc, DOT_R, color)
+			draw_arc(dc, DOT_R, 0.0, TAU, 16, Color(0.0, 0.0, 0.0, 0.55), 1.0)
+			_Row._draw_category_glyph(self, _category, dc, DOT_R)
+		else:
+			draw_arc(dc, DOT_R, 0.0, TAU, 16, ThemeProvider.COLOR_TEXT, 1.0)
+
+
+	## Same 3-point-triangle chevron as _Row's own (copied, not shared, to keep this a same-file
+	## change small — same idiom LayersPanel's own chevron copy uses relative to this file).
+	func _draw_chevron(origin: Vector2, r: float, is_expanded: bool) -> void:
+		var col := ThemeProvider.COLOR_TEXT
+		var pts := PackedVector2Array()
+		if is_expanded:
+			pts.append(origin + Vector2(0.0, r * 0.5))
+			pts.append(origin + Vector2(r * 1.6, r * 0.5))
+			pts.append(origin + Vector2(r * 0.8, r * 1.8))
+		else:
+			pts.append(origin + Vector2(r * 0.4, 0.0))
+			pts.append(origin + Vector2(r * 0.4, r * 2.0))
+			pts.append(origin + Vector2(r * 1.8, r * 1.0))
+		draw_colored_polygon(pts, col)
 
 
 	func _on_row_pressed() -> void:

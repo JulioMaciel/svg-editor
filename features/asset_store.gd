@@ -69,19 +69,43 @@ func size() -> int:
 ## expanded.get(path, false) is true — same shape/contract the old disk-backed ProjectBrowser had.
 func list_tree(expanded: Dictionary) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
-	_walk("", expanded, -1, result)
+	_walk("", all_keys(), expanded, -1, result)
 	return result
 
 
-func _walk(prefix: String, expanded: Dictionary, depth: int, result: Array[Dictionary]) -> void:
+## Same row shape as list_tree, scoped to files whose stored render_category == category_filter
+## ("" means uncategorized, not "unfiltered" -- use list_tree for that). Backs the Assets panel's
+## per-category sections (see FileSystemPanel). A folder only appears if it still has >=1 matching
+## descendant after filtering -- pruning falls out of _walk deriving dirs purely from the filtered
+## key pool, no separate prune pass needed.
+func list_tree_for_category(category_filter: String, expanded: Dictionary) -> Array[Dictionary]:
+	var keys: Array[String] = []
+	for k in _entries:
+		if String((_entries[k] as Dictionary).get("render_category", "")) == category_filter:
+			keys.append(k as String)
+	var result: Array[Dictionary] = []
+	_walk("", keys, expanded, -1, result)
+	return result
+
+
+## category -> asset count (files only; a "" key covers uncategorized). Backs the Assets panel's
+## section header counts.
+func category_counts() -> Dictionary:
+	var counts: Dictionary = {}
+	for k in _entries:
+		var cat := String((_entries[k] as Dictionary).get("render_category", ""))
+		counts[cat] = int(counts.get(cat, 0)) + 1
+	return counts
+
+
+func _walk(prefix: String, keys: Array[String], expanded: Dictionary, depth: int, result: Array[Dictionary]) -> void:
 	var dirs: Array[String] = []
 	var files: Array[String] = []
 	var seen_dirs: Dictionary = {}
-	for key in _entries:
-		var k := key as String
-		if not k.begins_with(prefix):
+	for key in keys:
+		if not key.begins_with(prefix):
 			continue
-		var rest: String = k.substr(prefix.length())
+		var rest: String = key.substr(prefix.length())
 		var slash := rest.find("/")
 		if slash == -1:
 			files.append(rest)
@@ -104,7 +128,7 @@ func _walk(prefix: String, expanded: Dictionary, depth: int, result: Array[Dicti
 			"render_category": "",  # a folder is never itself a tagged asset
 		})
 		if expanded.get(full, false):
-			_walk(full + "/", expanded, row_depth, result)
+			_walk(full + "/", keys, expanded, row_depth, result)
 	for f in files:
 		var full_key := prefix + f
 		result.append({

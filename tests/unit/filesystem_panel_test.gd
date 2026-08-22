@@ -1,9 +1,12 @@
 extends "res://tests/framework/node_test_case.gd"
-## FileSystemPanel: refresh() threads each file row's stored render_category/creature_facing
-## through to its row (badge draw data + reserved width + hover-tooltip text); folders never carry a
-## category; right-click on a file row offers "Render Category…" and emits render_category_requested,
-## a folder row's menu never does. No creature_family -- a creature's grouping family is derived
-## from its own asset name at codegen time (AssetClassNaming.creature_family_from_name), not stored.
+## FileSystemPanel: refresh() organizes assets into 5 fixed category sections (_CATEGORY_ORDER --
+## Uncategorized, Prop, Wind Plant, FX, Creature), each an independently expandable _CategoryRow
+## header; inside a section the existing per-file/folder tree renders as before. refresh() threads
+## each file row's stored render_category/creature_facing through to its row (badge draw data +
+## reserved width + hover-tooltip text); folders never carry a category; right-click on a file row
+## offers "Render Category…" and emits render_category_requested, a folder row's menu never does.
+## No creature_family -- a creature's grouping family is derived from its own asset name at codegen
+## time (AssetClassNaming.creature_family_from_name), not stored.
 
 
 func _right_click(pos: Vector2) -> InputEventMouseButton:
@@ -23,22 +26,38 @@ func _panel_with_store(json: Dictionary) -> FileSystemPanel:
 	return panel
 
 
+## Category sections always render (even empty), so a store's one row of interest never sits at a
+## fixed child index -- find it by its store key instead.
+func _find_row(panel: FileSystemPanel, path: String) -> FileSystemPanel._Row:
+	for child in panel._list.get_children():
+		if child is FileSystemPanel._Row and (child as FileSystemPanel._Row)._path == path:
+			return child
+	return null
+
+
+func _find_category_row(panel: FileSystemPanel, category: String) -> FileSystemPanel._CategoryRow:
+	for child in panel._list.get_children():
+		if child is FileSystemPanel._CategoryRow and (child as FileSystemPanel._CategoryRow)._category == category:
+			return child
+	return null
+
+
 func test_refresh_sets_row_render_category_and_reserves_badge_width() -> void:
 	var panel := _panel_with_store({"chair": {"render_category": "prop"}})
-	var row: FileSystemPanel._Row = panel._list.get_child(0)
+	var row := _find_row(panel, "chair")
 	assert_eq(row._render_category, "prop")
 	assert_true(row._right_reserved_w() > 0.0)
 
 
 func test_untagged_file_row_reserves_no_badge_width() -> void:
 	var panel := _panel_with_store({"chair": {}})
-	var row: FileSystemPanel._Row = panel._list.get_child(0)
+	var row := _find_row(panel, "chair")
 	assert_eq(row._render_category, "")
 
 
 func test_refresh_threads_creature_facing_onto_the_row() -> void:
 	var panel := _panel_with_store({"wolf_n": {"render_category": "creature", "creature_facing": "n"}})
-	var row: FileSystemPanel._Row = panel._list.get_child(0)
+	var row := _find_row(panel, "wolf_n")
 	assert_eq(row._creature_facing, "n")
 
 
@@ -62,8 +81,8 @@ func test_badge_tooltip_creature_without_facing_flags_it() -> void:
 func test_creature_row_with_facing_reserves_extra_width_for_the_letter_label() -> void:
 	var with_facing := _panel_with_store({"wolf_n": {"render_category": "creature", "creature_facing": "n"}})
 	var without_facing := _panel_with_store({"wolf": {"render_category": "creature"}})
-	var row_with: FileSystemPanel._Row = with_facing._list.get_child(0)
-	var row_without: FileSystemPanel._Row = without_facing._list.get_child(0)
+	var row_with := _find_row(with_facing, "wolf_n")
+	var row_without := _find_row(without_facing, "wolf")
 	assert_true(row_with._has_facing_label())
 	assert_false(row_without._has_facing_label())
 	assert_true(row_with._right_reserved_w() > row_without._right_reserved_w())
@@ -77,7 +96,7 @@ func test_non_creature_row_never_reserves_the_facing_label_width_even_if_facing_
 
 func test_folder_row_never_reserves_badge_width() -> void:
 	var panel := _panel_with_store({"a/x": {"render_category": "prop"}})
-	var row: FileSystemPanel._Row = panel._list.get_child(0)
+	var row := _find_row(panel, "a")
 	assert_true(row._is_dir)
 	assert_eq(row._right_reserved_w(), 0.0)
 
@@ -86,7 +105,7 @@ func test_folder_row_never_reserves_badge_width() -> void:
 ## "Render Category…" item is actually picked (mirrors how a real PopupMenu.id_pressed click works).
 func test_picking_render_category_menu_item_emits_render_category_requested() -> void:
 	var panel := _panel_with_store({"chair": {}})
-	var row: FileSystemPanel._Row = panel._list.get_child(0)
+	var row := _find_row(panel, "chair")
 	row.size = Vector2(200.0, FileSystemPanel._Row.ROW_H)
 	var got: Array = []
 	panel.render_category_requested.connect(func(path: String, at: Vector2) -> void: got.append([path, at]))
@@ -98,7 +117,7 @@ func test_picking_render_category_menu_item_emits_render_category_requested() ->
 
 func test_right_click_file_row_context_menu_offers_render_category() -> void:
 	var panel := _panel_with_store({"chair": {}})
-	var row: FileSystemPanel._Row = panel._list.get_child(0)
+	var row := _find_row(panel, "chair")
 	row.size = Vector2(200.0, FileSystemPanel._Row.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	assert_true(panel._popup.get_item_index(FileSystemPanel._MenuId.RENDER_CATEGORY) != -1)
@@ -106,8 +125,60 @@ func test_right_click_file_row_context_menu_offers_render_category() -> void:
 
 func test_right_click_folder_row_context_menu_has_no_render_category_item() -> void:
 	var panel := _panel_with_store({"a/x": {}})
-	var row: FileSystemPanel._Row = panel._list.get_child(0)
+	var row := _find_row(panel, "a")
 	assert_true(row._is_dir)
 	row.size = Vector2(200.0, FileSystemPanel._Row.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	assert_eq(panel._popup.get_item_index(FileSystemPanel._MenuId.RENDER_CATEGORY), -1)
+
+
+func test_refresh_renders_all_5_category_sections_in_fixed_order() -> void:
+	var panel := _panel_with_store({"chair": {"render_category": "prop"}})
+	var cats: Array = []
+	for child in panel._list.get_children():
+		if child is FileSystemPanel._CategoryRow:
+			cats.append((child as FileSystemPanel._CategoryRow)._category)
+	assert_eq(cats, ["", "prop", "wind_plant", "fx", "creature"])
+
+
+func test_category_section_header_shows_label_and_count() -> void:
+	var panel := _panel_with_store({
+		"chair": {"render_category": "prop"},
+		"table": {"render_category": "prop"},
+	})
+	var header := _find_category_row(panel, "prop")
+	assert_eq(header._name, "Static Prop (2)")
+
+
+func test_uncategorized_section_header_labeled_and_counted() -> void:
+	var panel := _panel_with_store({"rock": {}})
+	var header := _find_category_row(panel, "")
+	assert_eq(header._name, "Uncategorized (1)")
+
+
+func test_empty_category_section_still_renders_with_zero_count() -> void:
+	var panel := _panel_with_store({"chair": {"render_category": "prop"}})
+	var header := _find_category_row(panel, "creature")
+	assert_not_null(header)
+	assert_eq(header._name, "Creature (0)")
+
+
+## refresh() frees old rows via queue_free() (deferred, not immediate) -- a frame must pass before
+## get_children() stops returning them, same as any other queue_free()-based rebuild in this codebase
+## (e.g. LayersPanel.refresh()).
+func test_collapsing_category_header_hides_its_rows_on_refresh() -> void:
+	var panel := _panel_with_store({"chair": {"render_category": "prop"}})
+	assert_not_null(_find_row(panel, "chair"))
+	_find_category_row(panel, "prop").pressed.emit()
+	await _await_frames(1)
+	assert_null(_find_row(panel, "chair"))
+	_find_category_row(panel, "prop").pressed.emit()
+	await _await_frames(1)
+	assert_not_null(_find_row(panel, "chair"))
+
+
+func test_category_row_has_no_trash_and_cannot_be_renamed() -> void:
+	var row := FileSystemPanel._CategoryRow.new()
+	row.setup("prop", 3, true)
+	assert_false(row._show_trash())
+	assert_false(row._rename_enabled())
