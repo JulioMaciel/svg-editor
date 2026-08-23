@@ -5,7 +5,7 @@ extends Button
 ## polygon_2d_plus addon's icon-on-top mode buttons (we draw glyphs instead of pulling EditorIcons).
 ## Drawing lives in a mouse-ignoring child Control so the glyph always paints above the button bg.
 
-enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT, PATTERN, REFERENCE, SETTINGS, LINE, RESIZE, TILE_GRID, CENTER_VIEW, GRID_SCALE_UP, GRID_SCALE_DOWN, DUP_SCALE, DUP_SCALE_FREE, MIRROR_SHAPE, MAKE_SHAPE, MERGE_VERTICES, MIRROR_CURVE, MIRROR_SHAPE_MENU, MIRROR_CURVE_MENU, FLIP, FLIP_MENU, DECIMAL_GRID }
+enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, LAYER, PAINT, GRADIENT, PATTERN, REFERENCE, SETTINGS, LINE, RESIZE, TILE_GRID, CENTER_VIEW, GRID_SCALE_UP, GRID_SCALE_DOWN, DUP_SCALE, DUP_SCALE_FREE, MIRROR_SHAPE, MAKE_SHAPE, MERGE_VERTICES, MIRROR_CURVE, MIRROR_SHAPE_MENU, MIRROR_CURVE_MENU, FLIP, FLIP_MENU, DECIMAL_GRID }
 
 const BTN_SIZE := Vector2(96, 52)
 
@@ -160,6 +160,12 @@ class _Glyph extends Control:
 					pts.append(p0.lerp(ctrl, t).lerp(ctrl.lerp(p2, t), t))
 				draw_polyline(pts, col, 2.0)
 				draw_circle(ctrl, 2.5, col)
+			ToolButton.Glyph.LAYER:
+				# Three stacked offset squares, the standard "layers" icon -- distinct from SHAPE's
+				# single hexagon outline.
+				for i in 3:
+					var off := Vector2(0.0, float(i - 1) * r * 0.45)
+					draw_rect(Rect2(c + off - Vector2(r * 0.75, r * 0.32), Vector2(r * 1.5, r * 0.64)), col, false, 2.0)
 			ToolButton.Glyph.LINE:
 				# An open 3-segment zigzag with a dot at each vertex — distinct from EDGE's single
 				# straight segment (2 dots) and CURVE's bowed arc (1 control dot).

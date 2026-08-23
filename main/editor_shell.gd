@@ -36,6 +36,7 @@ const _BTN_TO_MODE: Dictionary[int, int] = {
 	ToolBar.Btn.FACE: EditTool.Mode.FACE,
 	ToolBar.Btn.SHAPE: EditTool.Mode.SHAPE,
 	ToolBar.Btn.CURVE: EditTool.Mode.CURVE,
+	ToolBar.Btn.LAYER: EditTool.Mode.LAYER,
 }
 ## Which ShapeTypes.Type each Add-shape toolbar button drops -- all 7 buttons share Id.ADD
 ## (_BTN_TO_TOOL above), so _on_toolbar/_current_btn disambiguate via this table.
@@ -58,7 +59,7 @@ const _TOOL_ID_LABEL: Dictionary[int, String] = {
 }
 const _EDIT_MODE_LABEL: Dictionary[int, String] = {
 	EditTool.Mode.VERTEX: "VERTEX", EditTool.Mode.EDGE: "EDGE", EditTool.Mode.FACE: "FACE",
-	EditTool.Mode.SHAPE: "SHAPE", EditTool.Mode.CURVE: "CURVE",
+	EditTool.Mode.SHAPE: "SHAPE", EditTool.Mode.CURVE: "CURVE", EditTool.Mode.LAYER: "LAYER",
 }
 ## Right-click arrange menu item order (index = PopupMenu item id) -> ShortcutActions id, so the
 ## same _dispatch table built for the keyboard drives the menu too.
@@ -1123,6 +1124,7 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.MODE_FACE] = func() -> void: _on_toolbar(ToolBar.Btn.FACE)
 	d[ShortcutActions.MODE_SHAPE] = func() -> void: _on_toolbar(ToolBar.Btn.SHAPE)
 	d[ShortcutActions.MODE_CURVE] = func() -> void: _on_toolbar(ToolBar.Btn.CURVE)
+	d[ShortcutActions.MODE_LAYER] = func() -> void: _on_toolbar(ToolBar.Btn.LAYER)
 	d[ShortcutActions.CURVE_CYCLE_KIND] = func() -> void: _tools.edit_tool().cycle_curve_kind()
 	d[ShortcutActions.TOOL_PAINT] = func() -> void: _paint_key(true)  # double-tap opens the picker
 	d[ShortcutActions.TOOL_GRADIENT] = func() -> void: _on_toolbar(ToolBar.Btn.GRADIENT)
@@ -2808,10 +2810,14 @@ func _on_layer_rename(id: int, new_name: String) -> void:
 
 func _on_layer_select_all(id: int) -> void:
 	_selection.clear()
-	for eid in _doc.edges.ids_in_layer(id):
-		_selection.add(SelectionModel.Kind.EDGE, eid)
-	for fid in _doc.faces.ids_in_layer(id):
-		_selection.add(SelectionModel.Kind.FACE, fid)
+	var comp := TopologyOps.layer_component(_doc, id)
+	for v in comp["vertices"]:
+		_selection.add(SelectionModel.Kind.VERTEX, int(v))
+	for eid in comp["edges"]:
+		_selection.add(SelectionModel.Kind.EDGE, int(eid))
+	for fid in comp["faces"]:
+		_selection.add(SelectionModel.Kind.FACE, int(fid))
+	_tools.set_edit_mode(EditTool.Mode.LAYER)
 
 
 ## Layers panel shape row click: joins the row into the panel's own multi-select (see

@@ -547,6 +547,47 @@ func test_layer_shapes_excludes_border_faces() -> void:
 	assert_eq(shapes[0]["seed_id"], fid)
 
 
+func test_layer_of_edge_and_face_return_owning_layer() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var eid := TopologyOps.boundary_edge_ids(doc, fid)[0]
+	assert_eq(TopologyOps.layer_of(doc, SelectionModel.Kind.FACE, fid), layer)
+	assert_eq(TopologyOps.layer_of(doc, SelectionModel.Kind.EDGE, eid), layer)
+
+
+func test_layer_of_vertex_returns_minus_one() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var vid := doc.faces.get_face(fid).loop[0]
+	assert_eq(TopologyOps.layer_of(doc, SelectionModel.Kind.VERTEX, int(vid)), -1)
+
+
+func test_layer_component_returns_only_that_layers_own_geometry() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var other := doc.layers.add("Other")
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	TopologyOps.add_default_shape(doc, Vector2i(40, 40), 4, other, Color.BLUE)  # noise, different layer
+
+	var comp := TopologyOps.layer_component(doc, layer)
+	assert_eq(comp["faces"], [fid] as Array[int])
+	assert_size(comp["edges"], 4)
+	assert_size(comp["vertices"], 4)
+
+
+func test_layer_component_sub_layer_is_scoped_to_its_own_members_only() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var sub := doc.layers.add_sub_layer(layer, "Group")
+	var sub_fid := TopologyOps.add_default_shape(doc, Vector2i(40, 40), 4, sub, Color.BLUE)
+
+	assert_eq(TopologyOps.layer_component(doc, layer)["faces"], [fid] as Array[int])
+	assert_eq(TopologyOps.layer_component(doc, sub)["faces"], [sub_fid] as Array[int])
+
+
 func test_set_shape_hidden_cascades_to_boundary_edges() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]

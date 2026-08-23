@@ -1,6 +1,6 @@
 class_name EditTool
 extends Tool
-## Polygon2D-style direct manipulation with four sub-modes (Vertex/Edge/Face/Shape). Grab-on-press:
+## Polygon2D-style direct manipulation with six sub-modes (Vertex/Edge/Face/Shape/Curve/Layer). Grab-on-press:
 ## pressing a target drags it; a click that doesn't move just selects (Shift = add/toggle); pressing
 ## empty space starts a box-select. In Vertex mode, pressing an EDGE inserts a vertex there and
 ## immediately drags it (one undo); right-click dissolves a vertex. Edges/faces follow their
@@ -12,7 +12,7 @@ extends Tool
 ## `_draw_vertices`'s handle-visibility gating (see CLAUDE.md "Layers panel drives handle
 ## visibility, not selection").
 
-enum Mode { VERTEX, EDGE, FACE, SHAPE, CURVE }
+enum Mode { VERTEX, EDGE, FACE, SHAPE, CURVE, LAYER }
 enum { IDLE, MOVE, BOX, HANDLE }
 
 var mode: int = Mode.VERTEX
@@ -77,9 +77,11 @@ func on_hover(cell: Vector2i) -> void:
 	# vertex>edge>face priority happened to land on (e.g. an edge/curve handle sitting on top of the
 	# shape's face), or hovering near an edge would preview just that edge while Face/Vertex mode
 	# hovers over the same spot preview correctly.
-	if mode == Mode.SHAPE and hit["kind"] != Picker.NONE:
+	if (mode == Mode.SHAPE or mode == Mode.LAYER) and hit["kind"] != Picker.NONE:
 		ctx.canvas.clear_hover()
-		ctx.canvas.set_hover_preview(TopologyOps.connected_component(ctx.doc, hit["kind"], hit["id"]))
+		var hover_comp := TopologyOps.connected_component(ctx.doc, hit["kind"], hit["id"]) if mode == Mode.SHAPE \
+			else TopologyOps.layer_component(ctx.doc, TopologyOps.layer_of(ctx.doc, hit["kind"], hit["id"]))
+		ctx.canvas.set_hover_preview(hover_comp)
 	else:
 		ctx.canvas.clear_hover_preview()
 		ctx.canvas.set_hover(hit["kind"], hit["id"])
@@ -667,8 +669,9 @@ func ensure_selected(kind: int, id: int) -> void:
 
 
 func _select_target(kind: int, id: int, additive: bool) -> void:
-	if mode == Mode.SHAPE:
-		var comp := TopologyOps.connected_component(ctx.doc, kind, id)
+	if mode == Mode.SHAPE or mode == Mode.LAYER:
+		var comp := TopologyOps.connected_component(ctx.doc, kind, id) if mode == Mode.SHAPE \
+			else TopologyOps.layer_component(ctx.doc, TopologyOps.layer_of(ctx.doc, kind, id))
 		if not additive and _component_fully_selected(comp):
 			return  # the whole clicked shape (not just the one picked primitive) is already part of
 			# the (possibly multi-shape) selection -- keep it intact for drag
@@ -807,6 +810,8 @@ func _apply_box(end_cell: Vector2i) -> void:
 			_box_faces(end_cell)
 		Mode.SHAPE:
 			_box_shapes(end_cell)
+		Mode.LAYER:
+			_box_layers(end_cell)
 
 
 ## Every _box_* below scope-checks (`CanvasView.is_in_edit_scope`) against candidates gathered
@@ -881,6 +886,35 @@ func _box_shapes(end_cell: Vector2i) -> void:
 		ctx.selection.add(SelectionModel.Kind.EDGE, e)
 	for f in hit_f:
 		ctx.selection.add(SelectionModel.Kind.FACE, f)
+
+
+## Layer mode: every layer/sub-layer touched by an edge or face inside the box gets its whole
+## layer_component unioned into the selection (scan-then-commit-once, same reason as _box_shapes'
+## own comment above).
+func _box_layers(end_cell: Vector2i) -> void:
+	var layer_ids: Dictionary[int, bool] = {}
+	for layer_id in ctx.doc.layers.order():
+		if not ctx.doc.layers.is_visible(layer_id) or ctx.doc.layers.is_locked(layer_id):
+			continue
+		for eid in ctx.doc.edges.ids_in_layer(layer_id):
+			if ctx.canvas != null and not ctx.canvas.is_in_edit_scope(SelectionModel.Kind.EDGE, eid):
+				continue
+			var e := ctx.doc.edges.get_edge(eid)
+			if _in_rect(ctx.doc.vertices.get_pos(e.a), _press_cell, end_cell) and _in_rect(ctx.doc.vertices.get_pos(e.b), _press_cell, end_cell):
+				layer_ids[layer_id] = true
+		for fid in ctx.doc.faces.ids_in_layer(layer_id):
+			if ctx.canvas != null and not ctx.canvas.is_in_edit_scope(SelectionModel.Kind.FACE, fid):
+				continue
+			if _loop_in_rect(ctx.doc.faces.get_face(fid).loop, _press_cell, end_cell):
+				layer_ids[layer_id] = true
+	for lid in layer_ids:
+		var comp := TopologyOps.layer_component(ctx.doc, int(lid))
+		for v in comp["vertices"]:
+			ctx.selection.add(SelectionModel.Kind.VERTEX, int(v))
+		for e in comp["edges"]:
+			ctx.selection.add(SelectionModel.Kind.EDGE, int(e))
+		for f in comp["faces"]:
+			ctx.selection.add(SelectionModel.Kind.FACE, int(f))
 
 
 func _loop_in_rect(loop: PackedInt32Array, a: Vector2i, b: Vector2i) -> bool:

@@ -25,7 +25,7 @@ signal merge_vertices_requested                     ## Merge Vertices button pre
 signal add_shape_menu_requested(global_rect: Rect2)  ## right-click on Add Square -- shell opens ShapePickerPopup near global_rect
 signal add_capsule_vertical_requested                ## right-click on Add Capsule -- places the alternate (vertical) orientation instead
 
-enum Btn { ADD_SQUARE, ADD_TRIANGLE, ADD_DIAMOND, ADD_HEXAGON, ADD_OCTAGON, ADD_CIRCLE, ADD_CAPSULE, VERTEX, EDGE, FACE, SHAPE, CURVE, PAINT, GRADIENT, PATTERN, REFERENCE, LINE, DUP_SCALE, DUP_SCALE_FREE }
+enum Btn { ADD_SQUARE, ADD_TRIANGLE, ADD_DIAMOND, ADD_HEXAGON, ADD_OCTAGON, ADD_CIRCLE, ADD_CAPSULE, VERTEX, EDGE, FACE, SHAPE, CURVE, LAYER, PAINT, GRADIENT, PATTERN, REFERENCE, LINE, DUP_SCALE, DUP_SCALE_FREE }
 
 # Which ShortcutActions id drives each button's keycaps (so a rebind refreshes the right badge).
 const BTN_ACTION := {
@@ -41,6 +41,7 @@ const BTN_ACTION := {
 	Btn.FACE: ShortcutActions.MODE_FACE,
 	Btn.SHAPE: ShortcutActions.MODE_SHAPE,
 	Btn.CURVE: ShortcutActions.MODE_CURVE,
+	Btn.LAYER: ShortcutActions.MODE_LAYER,
 	Btn.LINE: ShortcutActions.TOOL_LINE,
 	Btn.DUP_SCALE: ShortcutActions.TOOL_DUP_SCALE,
 	Btn.DUP_SCALE_FREE: ShortcutActions.TOOL_DUP_SCALE_FREE,
@@ -97,6 +98,7 @@ func _ready() -> void:
 	var curve_tip := "Curve %s\nCycle kind: %s\n%s neighbor edge to match its curve angle" % [
 		RichTooltip.key("(5)"), RichTooltip.key("0"), RichTooltip.key("Alt+click")]
 	_add(vb, Btn.CURVE, ToolButton.Glyph.CURVE, "Curve", PackedStringArray(["5"]), curve_tip)
+	_add(vb, Btn.LAYER, ToolButton.Glyph.LAYER, "Layer", PackedStringArray(["6"]), "Layer " + RichTooltip.key("(6)"))
 	var make_shape := ToolButton.new()
 	make_shape.setup(ToolButton.Glyph.MAKE_SHAPE, "Make Shape", PackedStringArray(["Ctrl+Shift+F"]),
 		RichTooltip.req("Needs 3+ vertices (Vertex mode)") + "\nBuilds a new shape, ordered around their centroid")

@@ -1182,6 +1182,39 @@ static func delete_shape(doc: AssetDocument, seed_id: int) -> Dictionary:
 	return {"vertices": comp["vertices"], "edges": deleted_edges, "faces": all_face_ids}
 
 
+## Which layer/sub-layer directly owns a picked vertex/edge/face -- -1 for VERTEX (vertices are
+## shared/layer-agnostic, see Picker's own note) or an unknown id.
+static func layer_of(doc: AssetDocument, kind: int, id: int) -> int:
+	if kind == SelectionModel.Kind.EDGE:
+		var e := doc.edges.get_edge(id)
+		return e.layer if e != null else -1
+	if kind == SelectionModel.Kind.FACE:
+		var f := doc.faces.get_face(id)
+		return f.layer if f != null else -1
+	return -1
+
+
+## Every vertex/edge/face directly on `layer_id` (top-level or sub-layer, ids_in_layer already
+## treats both the same) -- same {"vertices","edges","faces"} shape as connected_component, but
+## membership-based instead of a shared-vertex flood. Used by Layer mode.
+static func layer_component(doc: AssetDocument, layer_id: int) -> Dictionary:
+	var edges := doc.edges.ids_in_layer(layer_id)
+	var faces := doc.faces.ids_in_layer(layer_id)
+	var vset: Dictionary[int, bool] = {}
+	for eid in edges:
+		var e := doc.edges.get_edge(eid)
+		vset[e.a] = true
+		vset[e.b] = true
+	for fid in faces:
+		var f := doc.faces.get_face(fid)
+		for v in f.loop:
+			vset[int(v)] = true
+	var vertices: Array[int] = []
+	for v in vset:
+		vertices.append(int(v))
+	return {"vertices": vertices, "edges": edges, "faces": faces}
+
+
 ## One entry per face-shape in `layer_id` (paint order via `ids_in_layer`), each its own boundary
 ## edges: {"seed_id": int, "edge_ids": Array[int]}. `seed_id` feeds straight into
 ## `connected_component` to reproduce Shape mode's click-select exactly. Backs the Layers panel's

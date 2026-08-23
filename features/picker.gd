@@ -11,12 +11,13 @@ extends RefCounted
 
 const NONE := -1
 
-# Mode values mirror EditTool.Mode (VERTEX=0, EDGE=1, FACE=2, SHAPE=3, CURVE=4).
+# Mode values mirror EditTool.Mode (VERTEX=0, EDGE=1, FACE=2, SHAPE=3, CURVE=4, LAYER=5).
 const MODE_VERTEX := 0
 const MODE_EDGE := 1
 const MODE_FACE := 2
 const MODE_SHAPE := 3
 const MODE_CURVE := 4
+const MODE_LAYER := 5
 
 const CURVE_PICK_STEPS := 24  # polyline resolution used to hit-test a curved edge
 
@@ -60,6 +61,14 @@ static func pick_for_mode(doc: AssetDocument, screen: Vector2, pan: Vector2, zoo
 			return {"kind": SelectionModel.Kind.EDGE, "id": e}
 		return {"kind": NONE, "id": -1}
 	if mode == MODE_FACE:
+		var f := topmost_face(doc, screen, pan, zoom, cell_px, _bind_kind(allow, SelectionModel.Kind.FACE))
+		if f != -1:
+			return {"kind": SelectionModel.Kind.FACE, "id": f}
+		return {"kind": NONE, "id": -1}
+	if mode == MODE_LAYER:
+		var e := nearest_edge(doc, screen, pan, zoom, cell_px, tol, _bind_kind(allow, SelectionModel.Kind.EDGE))
+		if e != -1:
+			return {"kind": SelectionModel.Kind.EDGE, "id": e}
 		var f := topmost_face(doc, screen, pan, zoom, cell_px, _bind_kind(allow, SelectionModel.Kind.FACE))
 		if f != -1:
 			return {"kind": SelectionModel.Kind.FACE, "id": f}

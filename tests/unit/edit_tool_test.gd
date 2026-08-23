@@ -564,6 +564,100 @@ func test_edge_mode_box_select_skips_locked_layer() -> void:
 	assert_empty(sel.of_kind(SelectionModel.Kind.EDGE))   # locked layer's edges are not boxable
 
 
+func test_layer_mode_click_selects_every_shape_on_the_layer() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	var canvas: CanvasView = s["canvas"]
+	edit.set_mode(EditTool.Mode.LAYER)
+	var layer := doc.layers.order()[0]
+	var fid_a := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var fid_b := TopologyOps.add_default_shape(doc, Vector2i(24, 8), 4, layer, Color.RED)  # disjoint, still in-tile (period 32)
+	var center := Vector2i(8, 8)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(center))
+	edit.on_pressed(center, false)
+	assert_true(sel.has(SelectionModel.Kind.FACE, fid_a))
+	assert_true(sel.has(SelectionModel.Kind.FACE, fid_b))
+	assert_size(sel.of_kind(SelectionModel.Kind.FACE), 2)
+	assert_size(sel.of_kind(SelectionModel.Kind.EDGE), 8)
+	assert_size(sel.of_kind(SelectionModel.Kind.VERTEX), 8)
+
+
+func test_layer_mode_click_on_sub_layer_scopes_selection_to_it_only() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	var canvas: CanvasView = s["canvas"]
+	edit.set_mode(EditTool.Mode.LAYER)
+	var layer := doc.layers.order()[0]
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)  # sibling on the parent layer
+	var sub := doc.layers.add_sub_layer(layer, "Group")
+	var sub_fid := TopologyOps.add_default_shape(doc, Vector2i(24, 24), 4, sub, Color.BLUE)  # in-tile (period 32)
+	var center := Vector2i(24, 24)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(center))
+	edit.on_pressed(center, false)
+	assert_eq(sel.of_kind(SelectionModel.Kind.FACE), [sub_fid])
+	assert_size(sel.of_kind(SelectionModel.Kind.EDGE), 4)
+
+
+func test_layer_mode_drag_moves_every_shape_on_the_layer_together() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	edit.set_mode(EditTool.Mode.LAYER)
+	var layer := doc.layers.order()[0]
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var fid_b := TopologyOps.add_default_shape(doc, Vector2i(24, 8), 4, layer, Color.RED)  # in-tile (period 32)
+	var vb0 := int(doc.faces.get_face(fid_b).loop[0])
+	var before := doc.vertices.get_pos(vb0)
+	var center := Vector2i(8, 8)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(center))
+	edit.on_pressed(center, false)
+	edit.on_dragged(center + Vector2i(4, 0))
+	edit.on_released(center + Vector2i(4, 0))
+	assert_eq(doc.vertices.get_pos(vb0), before + Vector2(4, 0))  # shape B rides along, untouched by the cursor
+
+
+func test_layer_mode_box_select_unions_every_layer_touched() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	var canvas: CanvasView = s["canvas"]
+	edit.set_mode(EditTool.Mode.LAYER)
+	var layer_a := doc.layers.order()[0]
+	var layer_b := doc.layers.add()
+	var fid_a := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer_a, Color.RED)
+	var fid_b := TopologyOps.add_default_shape(doc, Vector2i(24, 8), 4, layer_b, Color.BLUE)
+	var far_fid := TopologyOps.add_default_shape(doc, Vector2i(8, 26), 4, layer_a, Color.RED)  # same layer as A, outside the box (all coords in-tile, period 32)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(0, 0)))
+	edit.on_pressed(Vector2i(0, 0), false)  # empty space -> box-select
+	edit.on_dragged(Vector2i(30, 14))       # box covers fid_a and fid_b, not far_fid
+	edit.on_released(Vector2i(30, 14))
+	assert_true(sel.has(SelectionModel.Kind.FACE, fid_a))
+	assert_true(sel.has(SelectionModel.Kind.FACE, fid_b))
+	assert_true(sel.has(SelectionModel.Kind.FACE, far_fid))  # same layer as fid_a -> whole layer comes along
+	assert_size(sel.of_kind(SelectionModel.Kind.FACE), 3)
+
+
+func test_layer_mode_hover_previews_every_shape_on_the_layer() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	edit.set_mode(EditTool.Mode.LAYER)
+	var layer := doc.layers.order()[0]
+	var fid_a := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var fid_b := TopologyOps.add_default_shape(doc, Vector2i(24, 8), 4, layer, Color.RED)  # in-tile (period 32)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(8, 8)))
+	edit.on_hover(Vector2i(8, 8))
+	assert_true(canvas._hover_preview_f.has(fid_a))
+	assert_true(canvas._hover_preview_f.has(fid_b))
+
+
 func test_edge_mode_right_click_inserts_vertex() -> void:
 	var s := _setup()
 	var edit: EditTool = s["edit"]
