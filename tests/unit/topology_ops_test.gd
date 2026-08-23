@@ -1226,6 +1226,46 @@ func test_commit_duplicate_scaled_uniform_scales_positions_and_carries_curve_and
 	assert_not_null(new_face.gradient)
 
 
+## A custom-named source face carries its name onto the duplicate, bumped with an incremental
+## suffix -- an unnamed source ("") leaves the duplicate unnamed too (its "Shape N" label is a
+## transient per-layer row index, nothing stable to copy).
+func test_commit_duplicate_scaled_names_copy_named_faces_with_incremental_suffix() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	doc.faces.get_face(fid).name = "Chair"
+	var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
+	var cr := TopologyOps.centroid_and_radius(doc, comp["vertices"])
+	var new_ids := TopologyOps.commit_duplicate_scaled(doc, comp, cr["center"], cr["radius"], 1.0, TopologyOps.ScaleMode.UNIFORM)
+	var new_faces: Array = new_ids["faces"]
+	assert_eq(doc.faces.get_face(int(new_faces[0])).name, "Chair 2")
+
+
+## Duplicating an already-suffixed copy bumps the existing counter instead of stacking a second one.
+func test_commit_duplicate_scaled_names_bump_existing_counter_not_stack_suffixes() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	doc.faces.get_face(fid).name = "Chair 2"
+	var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
+	var cr := TopologyOps.centroid_and_radius(doc, comp["vertices"])
+	var new_ids := TopologyOps.commit_duplicate_scaled(doc, comp, cr["center"], cr["radius"], 1.0, TopologyOps.ScaleMode.UNIFORM)
+	var new_faces: Array = new_ids["faces"]
+	assert_eq(doc.faces.get_face(int(new_faces[0])).name, "Chair 3")
+
+
+## An unnamed source stays unnamed on the duplicate.
+func test_commit_duplicate_scaled_leaves_unnamed_face_unnamed() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
+	var cr := TopologyOps.centroid_and_radius(doc, comp["vertices"])
+	var new_ids := TopologyOps.commit_duplicate_scaled(doc, comp, cr["center"], cr["radius"], 1.0, TopologyOps.ScaleMode.UNIFORM)
+	var new_faces: Array = new_ids["faces"]
+	assert_eq(doc.faces.get_face(int(new_faces[0])).name, "")
+
+
 func test_commit_duplicate_scaled_negative_shrink_grows_bigger_than_original() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]

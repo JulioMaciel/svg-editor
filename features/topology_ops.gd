@@ -580,8 +580,37 @@ static func commit_duplicate_scaled(doc: AssetDocument, target: Dictionary, cent
 			g.p0 = center + (g.p0 - center) * factor
 			g.p1 = center + (g.p1 - center) * factor
 			doc.faces.set_gradient(nfid, g)
+		# Only a face with its own explicit Layers-panel name gets one carried onto its duplicate --
+		# an unnamed source has nothing stable to copy (its "Shape N" label is a transient per-layer
+		# row index, not real state), so the duplicate just keeps its own fresh auto label too.
+		if f.name != "":
+			doc.faces.set_name(nfid, _incremented_shape_name(doc, f.name))
 		new_faces.append(nfid)
 	return {"vertices": new_vertices, "edges": new_edges, "faces": new_faces}
+
+
+## Appends/bumps a trailing " <N>" counter on `base_name` until the result is unused by any face in
+## `doc` -- "Chair" -> "Chair 2"; duplicating that copy again bumps the existing counter ("Chair 2"
+## -> "Chair 3") instead of stacking a second one ("Chair 2 2"). Scans the whole document (not just
+## `base_name`'s own layer) since Layers-panel shape names have no other uniqueness scope.
+static func _incremented_shape_name(doc: AssetDocument, base_name: String) -> String:
+	var re := RegEx.new()
+	re.compile("^(.*) (\\d+)$")
+	var m := re.search(base_name)
+	var root := base_name
+	var n := 1
+	if m != null:
+		root = m.get_string(1)
+		n = int(m.get_string(2))
+	var existing: Dictionary[String, bool] = {}
+	for fid in doc.faces.ids():
+		existing[doc.faces.get_face(fid).name] = true
+	n += 1
+	var candidate := "%s %d" % [root, n]
+	while existing.has(candidate):
+		n += 1
+		candidate = "%s %d" % [root, n]
+	return candidate
 
 
 ## Insets a closed polygon loop (`pts`, in order) inward by `dist` grid units (negative `dist`
