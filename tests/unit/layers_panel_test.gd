@@ -128,6 +128,14 @@ func test_shape_row_draw_content_clears_tooltip() -> void:
 	assert_eq(row.tooltip_text, "")
 
 
+func test_shape_row_tint_target_sets_explanatory_tooltip() -> void:
+	var row := LayersPanel._ShapeRow.new()
+	row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	row.setup(0, 1, "skin", false, false, false, true)
+	row._draw_content(13.0)
+	assert_contains(row.tooltip_text, "Tint target")
+
+
 func test_delete_layer_context_item_emits_delete_requested() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)

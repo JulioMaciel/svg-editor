@@ -356,9 +356,10 @@ func _make_shape_row(layer_id: int, item: Dictionary, sel_faces: Dictionary, sel
 	var hidden := f.hidden if f != null else false
 	var fallback_name: String = item["fallback_name"]
 	var is_border := f != null and f.border_of != -1
+	var tint_target := f != null and f.tint_target
 	var row := _ShapeRow.new()
 	row.setup(layer_id, seed_id, custom_name if not custom_name.is_empty() else fallback_name, hidden,
-		_shape_selected(layer_id, item, sel_faces, sel_edges, sel_verts), is_border)
+		_shape_selected(layer_id, item, sel_faces, sel_edges, sel_verts), is_border, tint_target)
 	row.set_indent(item["indent"])
 	row.set_is_last(is_last)
 	row.pressed.connect(func() -> void: _on_shape_row_selected(layer_id, seed_id))
@@ -981,6 +982,8 @@ class _ShapeRow extends PanelRow:
 
 	const EYE_W := 16.0
 	const NAME_X := 40.0
+	const TINT_ICON_R := 5.0
+	const TINT_GAP := 6.0  # gap between the tint-target badge and the eye icon
 	const _TREE_GUIDE_X0 := 12.0  # guide-line X for an indent-0 (top-level) row; a sub-layer's own indent shifts it right by exactly its indent, see _draw_tree_guide
 	enum { DROP_NONE, DROP_BEFORE, DROP_AFTER }
 
@@ -988,6 +991,7 @@ class _ShapeRow extends PanelRow:
 	var seed_id := -1
 	var _visible_on := true
 	var is_border := false
+	var _tint_target := false
 	var _drag_marker := DROP_NONE
 	var _indent := 0.0
 	var _is_last := true
@@ -997,13 +1001,14 @@ class _ShapeRow extends PanelRow:
 	## canvas SelectionModel (owns a currently-selected element) OR is part of the Layers panel's own
 	## persistent multi-select (LayersPanel._selected_shape_keys) -- see CLAUDE.md "Layers panel
 	## drives handle visibility, not selection".
-	func setup(p_layer_id: int, p_seed_id: int, p_name: String, hidden: bool, selected: bool = false, p_is_border: bool = false) -> void:
+	func setup(p_layer_id: int, p_seed_id: int, p_name: String, hidden: bool, selected: bool = false, p_is_border: bool = false, p_tint_target: bool = false) -> void:
 		layer_id = p_layer_id
 		seed_id = p_seed_id
 		_name = p_name
 		_visible_on = not hidden
 		_is_active = selected
 		is_border = p_is_border
+		_tint_target = p_tint_target
 
 
 	## Extra indent (px) for a row nested one level deeper than usual (a sub-layer's own shapes, or a
@@ -1024,8 +1029,13 @@ class _ShapeRow extends PanelRow:
 		return size.x - TRASH_MARGIN - EYE_W
 
 
+	## Tint-target badge's own slot, left of the eye icon -- see _draw_tint_badge.
+	func _tint_cx() -> float:
+		return _eye_x() - TINT_GAP - TINT_ICON_R
+
+
 	func _right_reserved_w() -> float:
-		return EYE_W
+		return EYE_W + TINT_GAP + TINT_ICON_R * 2.0
 
 
 	func _name_x() -> float:
@@ -1053,9 +1063,13 @@ class _ShapeRow extends PanelRow:
 
 
 	func _draw_content(mid_y: float) -> void:
-		tooltip_text = ""  # the row's name is already drawn in full/ellipsized -- a hover tooltip just repeats it
+		# the row's name is already drawn in full/ellipsized -- a hover tooltip would just repeat it,
+		# except when a tint badge is showing, where the tooltip is the badge's only explanation
+		tooltip_text = "Tint target -- recolored per creature color variant at export" if _tint_target else ""
 		_draw_tree_guide(mid_y)
 		_draw_eye(Vector2(_eye_x() + EYE_W * 0.5, mid_y), 6.0, _visible_on)
+		if _tint_target:
+			_draw_tint_badge(Vector2(_tint_cx(), mid_y))
 		if _drag_marker != DROP_NONE:
 			var y := 0.0 if _drag_marker == DROP_BEFORE else size.y - 2.0
 			draw_rect(Rect2(_name_x() - 4.0, y, size.x - _name_x(), 2.0), ThemeProvider.COLOR_ACCENT, true)
@@ -1092,6 +1106,21 @@ class _ShapeRow extends PanelRow:
 
 	func _eye_rect() -> Rect2:
 		return Rect2(_eye_x(), 0.0, EYE_W, size.y)
+
+
+	## Small water-drop glyph (pointed top, round belly) marking a face tagged FaceData.tint_target --
+	## see CLAUDE.md/.claude/docs/CREATURE_COLOR_VARIANTS.md. Explanation lives in the row's own
+	## tooltip_text (set in _draw_content) since there's no room for a label here.
+	func _draw_tint_badge(c: Vector2) -> void:
+		var col := ThemeProvider.COLOR_ACCENT
+		var r := TINT_ICON_R
+		draw_circle(c + Vector2(0.0, r * 0.25), r * 0.75, col)
+		var tri := PackedVector2Array([
+			c + Vector2(0.0, -r * 1.3),
+			c + Vector2(-r * 0.55, -r * 0.05),
+			c + Vector2(r * 0.55, -r * 0.05),
+		])
+		draw_colored_polygon(tri, col)
 
 
 	func _pre_input(mb: InputEventMouseButton) -> bool:
