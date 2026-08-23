@@ -570,6 +570,16 @@ static func _wind_pages(static_rows: Array[Dictionary]) -> Array[int]:
 	return pages
 
 
+## The largest per-facing uv-rect array size in `row["members"]` -- 1 for an ordinary creature (no
+## color variants baked), N for one with `color_variant_count == N` (see .claude/docs/
+## CREATURE_COLOR_VARIANTS.md). Backs build_demo_scene_source's variant showcase below.
+static func _dynamic_row_variant_count(row: Dictionary) -> int:
+	var count := 1
+	for k: String in (row["members"] as Dictionary):
+		count = maxi(count, ((row["members"] as Dictionary)[k] as Array).size())
+	return count
+
+
 ## `[enum_name, getter_name]` on `Visual_asset` for a static row's raw `render_category` -- prop (the
 ## default/fallback) and fx/wind_plant map onto `Visual_asset`'s Static/VX/Shader_move respectively
 ## (see build_visual_asset_source's own doc comment for the full category mapping). Only ever called
@@ -600,6 +610,12 @@ static func _visual_ref_for_render_category(render_category: String) -> PackedSt
 ## way a hand-written demo would have to (e.g. re-parsing atlas_manifest.json just for sizing).
 ## With zero rows of either kind (nothing exported yet) this still compiles and runs, printing a hint
 ## instead of erroring -- the "correct format for the new exporting" starting from an empty library.
+## A creature family with baked color variants (`AssetDocument.color_variant_count > 1`, see .claude/
+## docs/CREATURE_COLOR_VARIANTS.md) gets one placed instance PER variant, stacked vertically below the
+## family's usual spot, each `place()` call passing an explicit `variant_index` -- makes the feature
+## visibly obvious in the demo instead of every instance silently defaulting to variant 0
+## (`_dynamic_row_variant_count`). A family with no variants (the common case) keeps the original
+## single-instance `.place()` call, unchanged.
 ## If at least one static row is wind-tagged, also generates a runtime wind-control panel (a toggle
 ## Button + 3 sliders for wind_speed/wind_strength/wind_phase_scale) that live-pokes the shared "wind"
 ## ShaderMaterial(s) via `_Common.get_static_material` -- omitted entirely when nothing wind-tagged
@@ -665,9 +681,21 @@ static func build_demo_scene_source(entries: Array[AtlasManifest.Entry], page_di
 	for i in dynamic_rows.size():
 		var row: Dictionary = dynamic_rows[i]
 		var pos := Vector2((i + 1) * 200.0, _DEMO_WORLD_SIZE.y * 0.5)
+		var variant_count := _dynamic_row_variant_count(row)
 		lines.append("\tvar d%d := DynamicAssets.spawn(Visual_asset.get_mesh_move_path(Visual_asset.Mesh_move.%s))" % [i, row["name"]])
 		lines.append("\tadd_child(d%d)" % i)
-		lines.append("\td%d.place(Transform2D(0.0, %s, 0.0, %s))" % [i, _vector2_lit(row["size"]), _vector2_lit(pos)])
+		if variant_count > 1:
+			# Baked color variants (see .claude/docs/CREATURE_COLOR_VARIANTS.md) -- one placed instance
+			# per variant, stacked vertically, so the demo actually SHOWS the feature instead of always
+			# rendering variant 0. place()'s 3rd arg picks which pre-baked color shows -- same instance/
+			# draw-call cost regardless of how many variants a family has.
+			lines.append("\t# %d baked color variants -- place()'s 3rd arg picks which pre-baked color shows" % variant_count)
+			var row_size: Vector2 = row["size"]
+			for v in variant_count:
+				var vpos := pos + Vector2(0.0, v * row_size.y * 1.5)
+				lines.append("\td%d.place(Transform2D(0.0, %s, 0.0, %s), \"\", %d)" % [i, _vector2_lit(row_size), _vector2_lit(vpos), v])
+		else:
+			lines.append("\td%d.place(Transform2D(0.0, %s, 0.0, %s))" % [i, _vector2_lit(row["size"]), _vector2_lit(pos)])
 	if not dynamic_rows.is_empty():
 		lines.append("")
 	if not static_rows.is_empty():

@@ -188,6 +188,41 @@ func test_demo_scene_scatters_every_static_row_and_spawns_every_dynamic_family()
 	assert_false(src.contains("d0.scale ="))
 
 
+## A creature family with baked color variants gets one placed instance PER variant (stacked
+## vertically), each with an explicit variant_index -- unlike a plain family (single instance, no
+## 3rd arg), so the demo actually shows the feature working instead of always defaulting to variant 0.
+func test_demo_scene_shows_one_placed_instance_per_color_variant() -> void:
+	var entries: Array[AtlasManifest.Entry] = [
+		_entry("human__v0", "human", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_CREATURE, "", 0),
+		_entry("human__v1", "human", 0, Rect2i(10, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_CREATURE, "", 1),
+		_entry("human__v2", "human", 0, Rect2i(20, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_CREATURE, "", 2),
+	]
+	var src := AssetClassWriter.build_demo_scene_source(entries, _page_dims(), _DUMMY_COMMON,
+		GamePreviewRenderer.WIND_SPEED_DEFAULT, GamePreviewRenderer.WIND_STRENGTH_DEFAULT,
+		GamePreviewRenderer.WIND_PHASE_SCALE_DEFAULT)
+	assert_contains(src, "3 baked color variants")
+	assert_contains(src, "d0.place(Transform2D(0.0, Vector2(10.000000, 10.000000), 0.0, ")
+	assert_eq(src.count("d0.place(Transform2D(0.0,"), 3)
+	assert_contains(src, "\"\", 0)")
+	assert_contains(src, "\"\", 1)")
+	assert_contains(src, "\"\", 2)")
+
+
+## A plain creature family (no variants) keeps the single-instance `.place()` call unchanged -- no
+## 3rd arg, no "baked color variants" comment.
+func test_demo_scene_plain_creature_family_keeps_single_instance_place() -> void:
+	var entries: Array[AtlasManifest.Entry] = [
+		_entry("wolf_n", "wolf_n", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_CREATURE, "n"),
+	]
+	var src := AssetClassWriter.build_demo_scene_source(entries, _page_dims(), _DUMMY_COMMON,
+		GamePreviewRenderer.WIND_SPEED_DEFAULT, GamePreviewRenderer.WIND_STRENGTH_DEFAULT,
+		GamePreviewRenderer.WIND_PHASE_SCALE_DEFAULT)
+	assert_false(src.contains("baked color variants"))
+	assert_eq(src.count("d0.place(Transform2D(0.0,"), 1)
+	# World size (1600,1200) -> family index 0's anchor pos is (200, 600); no 3rd arg at all.
+	assert_contains(src, "\td0.place(Transform2D(0.0, Vector2(10.000000, 10.000000), 0.0, Vector2(200.000000, 600.000000)))")
+
+
 ## No wind-tagged row at all (only a plain Prop) -- the wind panel must be omitted entirely, no dead
 ## UI for a library with nothing to control.
 func test_demo_scene_omits_wind_panel_when_nothing_wind_tagged() -> void:

@@ -1,0 +1,6 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://tools/seed_creature_color_variant_demo.gd" id="1_seed"]
+
+[node name="SeedCreatureColorVariantDemo" type="Node"]
+script = ExtResource("1_seed")
