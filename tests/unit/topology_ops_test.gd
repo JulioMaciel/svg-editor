@@ -980,6 +980,47 @@ func test_resync_borders_follows_parent_vertex_move() -> void:
 		assert_lt(after[i].distance_to(before[i] + Vector2(10, 0)), 0.001)
 
 
+## A bowed parent edge must make its Border bow too (a straight-chord offset would cut inside the
+## parent's own bulge) -- see BORDER_SHAPES.md "Creation" step 5 / `_copy_border_edge_curve`.
+func test_add_border_carries_parent_curve_onto_matching_border_edge() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var f := doc.faces.get_face(fid)
+	var eid := doc.edges.find_between(int(f.loop[0]), int(f.loop[1]))
+	var e := doc.edges.get_edge(eid)
+	e.curve = EdgeData.CurveKind.QUAD
+	e.cp1 = Vector2(0.0, -2.0)
+	var border_id := TopologyOps.add_border(doc, fid)
+	var bf := doc.faces.get_face(border_id)
+	var beid := doc.edges.find_between(int(bf.loop[0]), int(bf.loop[1]))
+	var be := doc.edges.get_edge(beid)
+	assert_eq(be.curve, EdgeData.CurveKind.QUAD)
+	assert_lt(be.cp1.distance_to(Vector2(0.0, -2.0)), 0.001)
+
+
+## resync_borders re-derives curve, not just position, so re-bending a parent edge after the Border
+## already exists keeps following it live.
+func test_resync_borders_follows_parent_curve_change() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var border_id := TopologyOps.add_border(doc, fid)
+	var f := doc.faces.get_face(fid)
+	var eid := doc.edges.find_between(int(f.loop[0]), int(f.loop[1]))
+	var e := doc.edges.get_edge(eid)
+	e.curve = EdgeData.CurveKind.CUBIC
+	e.cp1 = Vector2(1.0, 0.0)
+	e.cp2 = Vector2(-1.0, 0.0)
+	TopologyOps.resync_borders(doc)
+	var bf := doc.faces.get_face(border_id)
+	var beid := doc.edges.find_between(int(bf.loop[0]), int(bf.loop[1]))
+	var be := doc.edges.get_edge(beid)
+	assert_eq(be.curve, EdgeData.CurveKind.CUBIC)
+	assert_lt(be.cp1.distance_to(Vector2(1.0, 0.0)), 0.001)
+	assert_lt(be.cp2.distance_to(Vector2(-1.0, 0.0)), 0.001)
+
+
 func test_duplicate_layer_relinks_border_of_to_the_new_parent() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]

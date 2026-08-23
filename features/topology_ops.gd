@@ -862,6 +862,52 @@ static func _line_point_normal(cells: Array[Vector2], i: int) -> Vector2:
 	return Vector2(-tangent.y, tangent.x)
 
 
+## Copies edge-curve data (kind + control-point offsets) from the parent-shape edge running
+## `parent_from` -> `parent_to` onto the corresponding border edge running `border_from` ->
+## `border_to`, so a bowed parent edge makes its Border bow too instead of cutting a straight chord
+## across the bulge -- cp1/cp2 are stored as *relative* offsets (see EdgeData's class doc), so
+## copying them verbatim reproduces the same relative bow at the border edge's own (offset)
+## endpoints for free, already on the decimal grid the parent's handles were already snapped to. No
+## real curve-offset math (Minkowski sum) is attempted, same "cheap approximation" every other
+## offset helper in this file (`_inset_loop`, `ribbon_loop_points`) accepts. QUAD's single control
+## point is anchored to the chord midpoint, so it copies as-is regardless of either edge's stored
+## a/b direction; CUBIC's two handles are each anchored to a specific endpoint (Inkscape-style), so
+## they're swapped whenever the parent and border edges disagree on which way they're stored
+## relative to the shared loop-walk direction. No-op if either edge is missing.
+static func _copy_border_edge_curve(doc: AssetDocument, parent_from: int, parent_to: int,
+		border_from: int, border_to: int) -> void:
+	var parent_eid := doc.edges.find_between(parent_from, parent_to)
+	var border_eid := doc.edges.find_between(border_from, border_to)
+	if parent_eid == -1 or border_eid == -1:
+		return
+	var pe := doc.edges.get_edge(parent_eid)
+	var be := doc.edges.get_edge(border_eid)
+	be.curve = pe.curve
+	if pe.curve == EdgeData.CurveKind.STRAIGHT:
+		be.cp1 = Vector2.ZERO
+		be.cp2 = Vector2.ZERO
+		be.extra_cp1.clear()
+		be.extra_cp2.clear()
+		return
+	if pe.curve == EdgeData.CurveKind.QUAD:
+		be.cp1 = pe.cp1
+		be.cp2 = Vector2.ZERO
+		be.extra_cp1 = pe.extra_cp1.duplicate()
+		be.extra_cp2.clear()
+		return
+	var flip := (pe.a != parent_from) != (be.a != border_from)
+	if flip:
+		be.cp1 = pe.cp2
+		be.cp2 = pe.cp1
+		be.extra_cp1 = pe.extra_cp2.duplicate()
+		be.extra_cp2 = pe.extra_cp1.duplicate()
+	else:
+		be.cp1 = pe.cp1
+		be.cp2 = pe.cp2
+		be.extra_cp1 = pe.extra_cp1.duplicate()
+		be.extra_cp2 = pe.extra_cp2.duplicate()
+
+
 ## Adds a Border for `face_id` -- a second face offset 1 grid unit outward from its parent's own
 ## boundary, painted immediately behind it, live-linked (see `resync_borders`). One border per
 ## shape max: a no-op (-1) if `face_id` already has one (`has_border`) or doesn't exist / has too
@@ -879,8 +925,11 @@ static func add_border(doc: AssetDocument, face_id: int) -> int:
 	var loop := PackedInt32Array()
 	for p in offset_pts:
 		loop.append(vertex_at_or_create(doc, snap_decimal(p)))
-	for i in loop.size():
-		connect_vertices(doc, loop[i], loop[(i + 1) % loop.size()], f.layer)
+	var n := loop.size()
+	for i in n:
+		connect_vertices(doc, loop[i], loop[(i + 1) % n], f.layer)
+	for i in n:
+		_copy_border_edge_curve(doc, int(f.loop[i]), int(f.loop[(i + 1) % n]), loop[i], loop[(i + 1) % n])
 	var border_id := doc.faces.add(loop, f.layer, f.fill)
 	var bf := doc.faces.get_face(border_id)
 	bf.border_of = face_id
@@ -906,14 +955,15 @@ static func is_border_face(doc: AssetDocument, face_id: int) -> bool:
 	return f != null and f.border_of != -1
 
 
-## Recomputes every Border face's vertex positions from its current parent's boundary -- a full
-## live re-derive pass, not an incremental per-vertex hook (no single choke point exists for
-## vertex-position mutation: EditTool drag, nudge, mirror/flip, grid scale, and alignment snap all
-## write straight to VertexStore, see .claude/docs/BORDER_SHAPES.md). Cheap polygon math per
-## border; safe to call on every live-change tick. Silently skips a border whose parent is gone
-## (deletion should have removed it too, see `delete_shape`'s cascade) or whose loop size no longer
-## matches its parent's (e.g. a vertex was inserted on the parent without a matching border rebuild
-## -- a known limitation, see the doc) rather than guessing at a mismatched mapping.
+## Recomputes every Border face's vertex positions AND per-edge curve (kind + control points) from
+## its current parent's boundary -- a full live re-derive pass, not an incremental per-vertex hook
+## (no single choke point exists for vertex-position mutation: EditTool drag, nudge, mirror/flip,
+## grid scale, and alignment snap all write straight to VertexStore, see
+## .claude/docs/BORDER_SHAPES.md). Cheap polygon math per border; safe to call on every live-change
+## tick. Silently skips a border whose parent is gone (deletion should have removed it too, see
+## `delete_shape`'s cascade) or whose loop size no longer matches its parent's (e.g. a vertex was
+## inserted on the parent without a matching border rebuild -- a known limitation, see the doc)
+## rather than guessing at a mismatched mapping.
 static func resync_borders(doc: AssetDocument) -> void:
 	for fid in doc.faces.ids():
 		var f := doc.faces.get_face(fid)
@@ -926,8 +976,12 @@ static func resync_borders(doc: AssetDocument) -> void:
 		for v in parent.loop:
 			pts.append(doc.vertices.get_pos(int(v)))
 		var offset_pts := _inset_loop(pts, -1.0)
-		for i in f.loop.size():
+		var n := f.loop.size()
+		for i in n:
 			doc.vertices.set_pos(int(f.loop[i]), snap_decimal(offset_pts[i]))
+		for i in n:
+			_copy_border_edge_curve(doc, int(parent.loop[i]), int(parent.loop[(i + 1) % n]),
+					int(f.loop[i]), int(f.loop[(i + 1) % n]))
 
 
 ## Fills the cycle enclosing grid-space point `p` with a new face on `layer`, returning its id — or

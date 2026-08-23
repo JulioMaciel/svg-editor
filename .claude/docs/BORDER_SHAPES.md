@@ -40,9 +40,21 @@ that one field.
 4. Builds a fresh closed face + boundary edges from those points (`vertex_at_or_create` +
    `connect_vertices` per side, then `doc.faces.add`) — genuinely new vertex/edge ids, never sharing
    the parent's own.
-5. Sets the new face's `border_of = face_id`, `name = "Border"`, and fill = a copy of the parent's
+5. Each new border edge then has the *corresponding* parent edge's curve carried onto it
+   (`TopologyOps._copy_border_edge_curve`) if that parent edge is bowed — a straight-chord offset
+   across a curved parent edge would cut inside the parent's own bulge, so a bowed parent edge makes
+   its Border bow too. No real curve-offset math (Minkowski sum) is attempted: `cp1`/`cp2` are
+   stored as *relative* offsets from the edge's own endpoints/chord-midpoint (see `EdgeData`'s class
+   doc), so copying them verbatim reproduces the same relative bow at the border edge's own (offset)
+   endpoints for free, already on the decimal grid the parent's handles were already snapped to —
+   same "cheap approximation" every other offset helper in this file (`_inset_loop`,
+   `ribbon_loop_points`) accepts. CUBIC's two handles are each anchored to a specific endpoint
+   (Inkscape-style), so they're swapped when the parent and border edges disagree on which way
+   they're stored relative to the shared loop-walk direction; QUAD's single handle is chord-midpoint-
+   anchored and copies as-is either way.
+6. Sets the new face's `border_of = face_id`, `name = "Border"`, and fill = a copy of the parent's
    current `fill` (simplest rule; refine later if a visually-distinct default is wanted).
-6. `doc.faces.send_backward(border_id)` — a freshly-added face starts frontmost, one step back lands
+7. `doc.faces.send_backward(border_id)` — a freshly-added face starts frontmost, one step back lands
    it directly behind its parent (assuming nothing else was inserted between them, the normal case
    right after `add_border` runs) — see "Per-shape z-order" for the underlying single-step primitive.
 
@@ -116,6 +128,13 @@ onto its parent.
   border and its parent are always pasted together, sharing one `vmap`-equivalent), the copied
   border's `border_of` naturally lands on the copied parent already — no separate remap pass needed
   there the way `duplicate_layer`'s independent-per-face id minting requires one.
+
+## Live link also re-derives curves, not just positions
+
+`resync_borders` re-runs `_copy_border_edge_curve` for every parent/border edge pair on each pass
+too (right after re-deriving vertex positions), so bending a parent edge mid-drag (or cycling its
+curve kind, or letting Grid Scale/Mirror move it) keeps the Border's matching edge in sync the same
+tick, not just re-snapped straight-line geometry.
 
 ## Layers panel — a nested, always-visible child row
 
