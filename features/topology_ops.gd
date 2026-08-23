@@ -197,14 +197,26 @@ static func delete_face(doc: AssetDocument, id: int) -> void:
 
 ## Deletes a layer and all edges/faces assigned to it -- cascading first into any sub-layers of
 ## `layer_id` (one level only, so this never recurses past a single nested call; a sub-layer itself
-## has no children of its own, see LayerData.parent_id).
+## has no children of its own, see LayerData.parent_id). Unlike delete_edge/delete_face, the removed
+## edges/faces here aren't routed through those per-item ops, so their own vertices are pruned
+## directly afterward (via _prune_if_orphaned) -- otherwise a vertex used only by this layer's
+## geometry would strand as an edit-mode-only orphan point with no shape left using it.
 static func delete_layer(doc: AssetDocument, layer_id: int) -> void:
 	for child_id in doc.layers.children_of(layer_id):
 		delete_layer(doc, child_id)
+	var touched_vertices: Dictionary[int, bool] = {}
 	for eid in doc.edges.ids_in_layer(layer_id):
+		var e := doc.edges.get_edge(eid)
+		touched_vertices[e.a] = true
+		touched_vertices[e.b] = true
 		doc.edges.remove(eid)
 	for fid in doc.faces.ids_in_layer(layer_id):
+		var f := doc.faces.get_face(fid)
+		for v in f.loop:
+			touched_vertices[int(v)] = true
 		doc.faces.remove(fid)
+	for vid in touched_vertices:
+		_prune_if_orphaned(doc, vid)
 	doc.layers.remove(layer_id)
 
 

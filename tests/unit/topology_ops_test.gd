@@ -1106,6 +1106,30 @@ func test_delete_layer_on_a_sub_layer_only_removes_itself() -> void:
 	assert_false(doc.layers.has(sub))
 
 
+## Regression: delete_layer must prune vertices left with no remaining edge/face after the whole
+## layer's own edges/faces are gone -- unlike delete_edge/delete_face, the removed entities here
+## don't go through those per-item ops (which already prune their own endpoints), so delete_layer
+## has to do it itself. A vertex shared with a face/edge on ANOTHER still-existing layer must
+## survive untouched.
+func test_delete_layer_prunes_orphaned_vertices() -> void:
+	var doc := AssetDocument.new()
+	var base := doc.layers.order()[0]
+	var extra := doc.layers.add()
+	var v0 := doc.vertices.add(Vector2i(0, 0))
+	var v1 := doc.vertices.add(Vector2i(1, 0))
+	var v2 := doc.vertices.add(Vector2i(1, 1))
+	doc.edges.add(v0, v1, extra)
+	doc.edges.add(v1, v2, extra)
+	# v1 also belongs to a shape kept on `base` -- must survive the delete.
+	var shared := doc.vertices.add(Vector2i(5, 0))
+	doc.edges.add(v0, shared, base)
+	TopologyOps.delete_layer(doc, extra)
+	assert_false(doc.vertices.has(v1))
+	assert_false(doc.vertices.has(v2))
+	assert_true(doc.vertices.has(v0))
+	assert_true(doc.vertices.has(shared))
+
+
 func test_centroid_and_radius_of_square() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
