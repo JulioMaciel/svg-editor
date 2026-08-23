@@ -20,6 +20,24 @@ var opacity: float = 1.0
 var color_tag: Color = Color(0, 0, 0, 0)  # alpha 0 = no tag; a real tag is always alpha 1
 var parent_id: int = -1  # -1 = top-level layer; otherwise the owning layer's id (one level only)
 
+## Component/Instance (see .claude/docs/COMPONENTS.md) -- reusable layer/sub-layer trees, live-
+## synced the way a Border stays synced to its parent face (ComponentOps.resync_instances, hooked
+## the same way TopologyOps.resync_borders is).
+var component_master: bool = false  # explicit marker: this layer is a reusable component root
+var instance_of: int = -1  # ROOT-only: the master ROOT layer id this tree is a live instance of
+var instance_root: int = -1  # every layer belonging to an instance tree (root points at itself,
+	# a cloned sub-layer points at its tree's root) -- the one field answering "is this layer part
+	# of an instance, and which tree"
+var instance_offset: Vector2i = Vector2i.ZERO  # root-only
+var instance_flip_h: bool = false  # root-only
+var instance_unlocked: bool = false  # root-only: false = readonly (position/flip only)
+var instance_layer_map: Dictionary[int, int] = {}  # root-only: master layer id -> this tree's layer id (covers root->root + every cloned sub-layer)
+var instance_vertex_map: Dictionary[int, int] = {}  # root-only, global across the whole tree: master vertex id -> instance vertex id
+var instance_edge_map: Dictionary[int, int] = {}  # root-only: master edge id -> instance edge id
+var instance_face_map: Dictionary[int, int] = {}  # root-only: master face id -> instance face id
+var instance_color_overrides: Dictionary[int, Color] = {}  # root-only, sparse: master face id -> override flat-fill color (flat-fill masters only)
+var instance_vertex_color_overrides: Dictionary[int, Color] = {}  # root-only, sparse: master vertex id -> override paint color
+
 
 func _init(p_id: int = 0, p_name: String = "") -> void:
 	id = p_id
@@ -27,8 +45,31 @@ func _init(p_id: int = 0, p_name: String = "") -> void:
 
 
 func to_json() -> Dictionary:
-	return {"id": id, "name": name, "visible": visible, "locked": locked,
+	var d := {"id": id, "name": name, "visible": visible, "locked": locked,
 		"opacity": opacity, "color_tag": color_tag.to_html(true), "parent_id": parent_id}
+	if component_master:
+		d["component_master"] = true
+	if instance_of != -1 or instance_root != -1:
+		d["instance_of"] = instance_of
+		d["instance_root"] = instance_root
+		d["instance_offset"] = [instance_offset.x, instance_offset.y]
+		d["instance_flip_h"] = instance_flip_h
+		d["instance_unlocked"] = instance_unlocked
+		d["instance_layer_map"] = _int_dict_to_json(instance_layer_map)
+		d["instance_vertex_map"] = _int_dict_to_json(instance_vertex_map)
+		d["instance_edge_map"] = _int_dict_to_json(instance_edge_map)
+		d["instance_face_map"] = _int_dict_to_json(instance_face_map)
+		if not instance_color_overrides.is_empty():
+			var co: Dictionary = {}
+			for fid in instance_color_overrides:
+				co[str(fid)] = (instance_color_overrides[fid] as Color).to_html(true)
+			d["instance_color_overrides"] = co
+		if not instance_vertex_color_overrides.is_empty():
+			var vo: Dictionary = {}
+			for vid in instance_vertex_color_overrides:
+				vo[str(vid)] = (instance_vertex_color_overrides[vid] as Color).to_html(true)
+			d["instance_vertex_color_overrides"] = vo
+	return d
 
 
 static func from_json(d: Dictionary) -> LayerData:
@@ -38,4 +79,36 @@ static func from_json(d: Dictionary) -> LayerData:
 	l.opacity = float(d.get("opacity", 1.0))
 	l.color_tag = Color.html(String(d.get("color_tag", "00000000")))
 	l.parent_id = int(d.get("parent_id", -1))
+	l.component_master = bool(d.get("component_master", false))
+	l.instance_of = int(d.get("instance_of", -1))
+	l.instance_root = int(d.get("instance_root", -1))
+	if d.has("instance_offset"):
+		var off: Array = d["instance_offset"]
+		l.instance_offset = Vector2i(int(off[0]), int(off[1]))
+	l.instance_flip_h = bool(d.get("instance_flip_h", false))
+	l.instance_unlocked = bool(d.get("instance_unlocked", false))
+	l.instance_layer_map = _int_dict_from_json(d.get("instance_layer_map", {}))
+	l.instance_vertex_map = _int_dict_from_json(d.get("instance_vertex_map", {}))
+	l.instance_edge_map = _int_dict_from_json(d.get("instance_edge_map", {}))
+	l.instance_face_map = _int_dict_from_json(d.get("instance_face_map", {}))
+	var co: Dictionary = d.get("instance_color_overrides", {})
+	for key in co:
+		l.instance_color_overrides[int(key)] = Color.html(String(co[key]))
+	var vo: Dictionary = d.get("instance_vertex_color_overrides", {})
+	for key in vo:
+		l.instance_vertex_color_overrides[int(key)] = Color.html(String(vo[key]))
 	return l
+
+
+static func _int_dict_to_json(m: Dictionary) -> Dictionary:
+	var out: Dictionary = {}
+	for key in m:
+		out[str(key)] = int(m[key])
+	return out
+
+
+static func _int_dict_from_json(d: Dictionary) -> Dictionary:
+	var out: Dictionary[int, int] = {}
+	for key in d:
+		out[int(key)] = int(d[key])
+	return out

@@ -50,8 +50,8 @@ func test_reference_image_round_trips_through_json() -> void:
 	assert_eq(doc2.reference.rect, doc.reference.rect)
 
 
-func test_format_version_is_46() -> void:
-	assert_eq(AssetDocument.FORMAT_VERSION, 46)
+func test_format_version_is_47() -> void:
+	assert_eq(AssetDocument.FORMAT_VERSION, 47)
 
 
 func test_render_category_fields_round_trip_through_json() -> void:
@@ -279,3 +279,28 @@ func test_gradient_face_survives_snapshot_restore() -> void:
 	assert_false(doc.faces.has_gradient(fid))
 	doc.restore(snap)
 	assert_true(doc.faces.has_gradient(fid))
+
+
+## Component/Instance state (see .claude/docs/COMPONENTS.md) survives a full to_json/from_json
+## round trip (and therefore undo/redo, which reuses the same path via snapshot/restore) with no
+## extra plumbing -- LayerData's own to_json/from_json is the only choke point involved.
+func test_component_and_instance_state_survives_snapshot_restore() -> void:
+	var doc := AssetDocument.new()
+	var master := doc.layers.add("eye")
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 2, master, Color.RED)
+	ComponentOps.set_component_master(doc, master, true)
+	var inst := ComponentOps.add_instance(doc, master)
+	ComponentOps.set_instance_unlocked(doc, inst, true)
+	var inst_fid: int = doc.faces.ids_in_layer(inst)[0]
+	ComponentOps.record_overrides(doc, [inst_fid], Color.BLUE)
+	var snap := doc.snapshot()
+
+	var loaded := AssetDocument.new()
+	loaded.restore(snap)
+	assert_true(ComponentOps.is_component(loaded, master))
+	assert_true(ComponentOps.is_instance(loaded, inst))
+	var l := loaded.layers.get_layer(inst)
+	assert_true(l.instance_unlocked)
+	assert_eq(l.instance_color_overrides[fid], Color.BLUE)
+	ComponentOps.resync_instances(loaded)
+	assert_eq(loaded.faces.get_face(loaded.faces.ids_in_layer(inst)[0]).fill, Color.BLUE)

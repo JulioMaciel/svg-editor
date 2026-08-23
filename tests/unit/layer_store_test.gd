@@ -230,6 +230,58 @@ func test_is_locked_cascades_from_locked_parent() -> void:
 	assert_false(s.get_layer(sub).locked)  # own flag untouched
 
 
+## Component/Instance fields (see .claude/docs/COMPONENTS.md) round-trip through LayerData's own
+## to_json/from_json, the same choke point LayerStore's own JSON already funnels through.
+func test_json_round_trip_includes_component_and_instance_fields() -> void:
+	var s := LayerStore.new()
+	var master := s.add("eye")
+	s.get_layer(master).component_master = true
+	var inst := s.add("eye instance")
+	var l := s.get_layer(inst)
+	l.instance_of = master
+	l.instance_root = inst
+	l.instance_offset = Vector2i(3, -2)
+	l.instance_flip_h = true
+	l.instance_unlocked = true
+	l.instance_layer_map = {master: inst}
+	l.instance_vertex_map = {10: 20}
+	l.instance_edge_map = {11: 21}
+	l.instance_face_map = {12: 22}
+	l.instance_color_overrides = {12: Color.RED}
+	l.instance_vertex_color_overrides = {10: Color.BLUE}
+	var d := s.to_json()
+	var s2 := LayerStore.new()
+	s2.from_json(d)
+	assert_true(s2.get_layer(master).component_master)
+	var l2 := s2.get_layer(inst)
+	assert_eq(l2.instance_of, master)
+	assert_eq(l2.instance_root, inst)
+	assert_eq(l2.instance_offset, Vector2i(3, -2))
+	assert_true(l2.instance_flip_h)
+	assert_true(l2.instance_unlocked)
+	assert_eq(int(l2.instance_layer_map[master]), inst)
+	assert_eq(int(l2.instance_vertex_map[10]), 20)
+	assert_eq(int(l2.instance_edge_map[11]), 21)
+	assert_eq(int(l2.instance_face_map[12]), 22)
+	assert_eq(l2.instance_color_overrides[12], Color.RED)
+	assert_eq(l2.instance_vertex_color_overrides[10], Color.BLUE)
+
+
+## A plain layer with none of the fields touched omits every Component/Instance key entirely
+## (sparse, same convention border_of/gradient already use) -- verified via a fresh default-field
+## round trip rather than inspecting to_json()'s dict directly, so this stays robust to key renames.
+func test_json_round_trip_plain_layer_has_no_component_instance_state() -> void:
+	var s := LayerStore.new()
+	var a := s.add("plain")
+	var d := s.to_json()
+	var s2 := LayerStore.new()
+	s2.from_json(d)
+	var l2 := s2.get_layer(a)
+	assert_false(l2.component_master)
+	assert_eq(l2.instance_of, -1)
+	assert_eq(l2.instance_root, -1)
+
+
 func test_from_json_repairs_interleaved_family() -> void:
 	var s := LayerStore.new()
 	# Simulates a save corrupted by the pre-fix flat reorder: sub-layers end up BELOW their own

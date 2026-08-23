@@ -36,22 +36,27 @@ func begin_change() -> void:
 
 
 ## Signal that the model changed: redraw the canvas and refresh dependent UI. Also re-derives every
-## Border face's geometry from its (possibly just-moved) parent (TopologyOps.resync_borders) --
+## Border face's geometry from its (possibly just-moved) parent (TopologyOps.resync_borders) and
+## every Component Instance's geometry/colors from its master (ComponentOps.resync_instances) --
 ## there's no single vertex-mutation choke point to hook instead (EditTool drag, nudge, mirror/flip,
 ## grid scale, and alignment snap all write straight to VertexStore), so this is a full re-derive
-## pass, not an incremental one. See .claude/docs/BORDER_SHAPES.md.
+## pass, not an incremental one. Borders resync first so an instance cloning a bordered master picks
+## up the master's already-fresh border geometry the same tick. See .claude/docs/BORDER_SHAPES.md /
+## .claude/docs/COMPONENTS.md.
 func end_change() -> void:
 	if doc != null:
 		TopologyOps.resync_borders(doc)
+		ComponentOps.resync_instances(doc)
 		doc.emit_changed()
 	model_changed.emit()
 
 
 ## Mid-drag equivalent of end_change() for tools that emit doc.changed on every motion event
-## instead of once on release -- also resyncs Border geometry every tick (see end_change's own doc
-## comment) so a Border visibly follows its parent live, not just once the drag/edit finishes.
+## instead of once on release -- also resyncs Border/Instance geometry every tick (see end_change's
+## own doc comment) so they visibly follow their source live, not just once the drag/edit finishes.
 func emit_live_change() -> void:
 	if doc == null:
 		return
 	TopologyOps.resync_borders(doc)
+	ComponentOps.resync_instances(doc)
 	doc.emit_changed()

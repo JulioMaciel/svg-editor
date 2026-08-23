@@ -7,7 +7,19 @@ extends RefCounted
 
 signal changed
 
-const FORMAT_VERSION := 46  # 46: gained `color_variant_count` (document) and FaceData gained
+const FORMAT_VERSION := 47  # 47: LayerData gained Component/Instance fields (`component_master`,
+# `instance_of`, `instance_root`, `instance_offset`, `instance_flip_h`, `instance_unlocked`,
+# `instance_layer_map`/`instance_vertex_map`/`instance_edge_map`, `instance_color_overrides`,
+# `instance_vertex_color_overrides`) -- a reusable layer/sub-layer tree (a "Component") can now have
+# one or more live-linked "Instance" copies elsewhere in the same asset, kept in sync with the
+# master's topology every tool tick the same way a Border stays synced to its parent face
+# (ComponentOps.resync_instances, hooked into ToolContext.end_change()/emit_live_change() alongside
+# TopologyOps.resync_borders). An instance can be moved/flipped independently and, once unlocked, can
+# override its own faces' flat-fill color and vertex-paint color without touching the master or any
+# other instance -- textures/gradients always follow the master. See .claude/docs/COMPONENTS.md. An
+# old file has none of these keys on any layer, falling back to "not a component, not an instance"
+# for every layer -- purely additive, no migration needed, same as every prior bump here.
+# 46: gained `color_variant_count` (document) and FaceData gained
 # `tint_target` -- Atlas Export can now bake N color-variant siblings of a creature asset (e.g.
 # randomized skin tone) when render_category == "creature", color_variant_count > 1, and at least
 # one face is tagged tint_target (FaceStore.set_tint_target, Layers panel shape-row context menu);

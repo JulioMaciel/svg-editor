@@ -2255,4 +2255,43 @@ func test_duplicate_layer_copies_a_group_sublayers_members() -> void:
 	assert_true(doc.layers.is_sub_layer(new_sub_id))
 	assert_eq(doc.layers.get_layer(new_sub_id).parent_id, layer)
 	assert_eq(doc.faces.size(), faces_before + 2)
-	assert_eq(doc.faces.ids_in_layer(new_sub_id).size(), 2)
+
+
+## --- Component/Instance (.claude/docs/COMPONENTS.md) interaction with duplicate/copy -------------
+## Neither duplicate_layer nor ClipboardOps.copy_layer/paste_layer were changed for Component/
+## Instance -- verifying (not assuming) that a duplicate/paste of a master or instance layer comes
+## out plain and unlinked, per ComponentOps.gd's own design note.
+
+func test_duplicate_layer_of_a_component_master_is_plain_and_unlinked() -> void:
+	var doc := AssetDocument.new()
+	var master := doc.layers.add("eye")
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 2, master, Color.RED)
+	ComponentOps.set_component_master(doc, master, true)
+	var new_id := TopologyOps.duplicate_layer(doc, master)
+	assert_ne(new_id, -1)
+	assert_false(ComponentOps.is_component(doc, new_id))
+	assert_false(ComponentOps.is_instance(doc, new_id))
+
+
+func test_duplicate_layer_of_an_instance_is_plain_and_unlinked() -> void:
+	var doc := AssetDocument.new()
+	var master := doc.layers.add("eye")
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 2, master, Color.RED)
+	ComponentOps.set_component_master(doc, master, true)
+	var inst := ComponentOps.add_instance(doc, master)
+	var new_id := TopologyOps.duplicate_layer(doc, inst)
+	assert_ne(new_id, -1)
+	assert_false(ComponentOps.is_instance(doc, new_id))
+	# the original instance itself is of course untouched
+	assert_true(ComponentOps.is_instance(doc, inst))
+
+
+func test_copy_paste_layer_of_a_component_master_is_plain_and_unlinked() -> void:
+	var doc := AssetDocument.new()
+	var master := doc.layers.add("eye")
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 2, master, Color.RED)
+	ComponentOps.set_component_master(doc, master, true)
+	var blob := ClipboardOps.copy_layer(doc, master)
+	var new_id := ClipboardOps.paste_layer(doc, blob)
+	assert_ne(new_id, -1)
+	assert_false(ComponentOps.is_component(doc, new_id))

@@ -136,6 +136,35 @@ func test_shape_row_tint_target_sets_explanatory_tooltip() -> void:
 	assert_contains(row.tooltip_text, "Tint target")
 
 
+## --- Component/Instance row badges (.claude/docs/COMPONENTS.md) ----------------------------------
+
+func test_layer_row_component_badge_sets_explanatory_tooltip() -> void:
+	var row := LayersPanel._Row.new()
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row.setup(0, "eye", true, false, false, Color(0, 0, 0, 0), false, false, true, false, false)
+	row._draw_content(13.0)
+	assert_eq(row.tooltip_text, "Component")
+
+
+func test_layer_row_instance_badge_tooltip_reflects_lock_state() -> void:
+	var row := LayersPanel._Row.new()
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row.setup(0, "eye instance", true, false, false, Color(0, 0, 0, 0), false, false, false, true, false)
+	row._draw_content(13.0)
+	assert_contains(row.tooltip_text, "locked")
+	row.setup(0, "eye instance", true, false, false, Color(0, 0, 0, 0), false, false, false, true, true)
+	row._draw_content(13.0)
+	assert_contains(row.tooltip_text, "unlocked")
+
+
+func test_layer_row_plain_layer_has_no_badge_tooltip() -> void:
+	var row := LayersPanel._Row.new()
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row.setup(0, "plain", true, false, false)
+	row._draw_content(13.0)
+	assert_eq(row.tooltip_text, "")
+
+
 func test_delete_layer_context_item_emits_delete_requested() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
@@ -239,6 +268,146 @@ func test_add_sublayer_context_item_emits_add_sub_layer_requested() -> void:
 	panel.add_sub_layer_requested.connect(func(pid: int) -> void: got.append(pid))
 	panel._on_popup_action(LayersPanel._MenuId.ADD_SUBLAYER)
 	assert_eq(got, [id])
+
+
+## --- Component/Instance context menu (.claude/docs/COMPONENTS.md) -------------------------------
+
+func test_make_component_item_appears_for_eligible_layer() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_right_click(Vector2(60.0, 13.0)))
+	assert_true(panel._popup.get_item_index(LayersPanel._MenuId.MAKE_COMPONENT) != -1)
+	assert_eq(panel._popup.get_item_index(LayersPanel._MenuId.ADD_INSTANCE), -1)
+
+
+func test_make_component_action_emits_component_master_requested_true() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_right_click(Vector2(60.0, 13.0)))
+	var got: Array = []
+	panel.component_master_requested.connect(func(lid: int, value: bool) -> void: got.append([lid, value]))
+	panel._on_popup_action(LayersPanel._MenuId.MAKE_COMPONENT)
+	assert_eq(got, [[id, true]])
+
+
+func test_master_row_shows_add_instance_and_remove_component() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	ComponentOps.set_component_master(doc, id, true)
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_right_click(Vector2(60.0, 13.0)))
+	assert_true(panel._popup.get_item_index(LayersPanel._MenuId.ADD_INSTANCE) != -1)
+	assert_true(panel._popup.get_item_index(LayersPanel._MenuId.REMOVE_COMPONENT) != -1)
+	assert_false(panel._popup.is_item_disabled(panel._popup.get_item_index(LayersPanel._MenuId.REMOVE_COMPONENT)))
+
+
+func test_master_row_remove_component_disabled_while_instances_exist() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 2, id, Color.RED)
+	ComponentOps.set_component_master(doc, id, true)
+	ComponentOps.add_instance(doc, id)
+	panel.refresh(doc, id)
+	var row := _find_row(panel, id)  # the instance's own row now sits above it in z-order, see _find_row
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_right_click(Vector2(60.0, 13.0)))
+	assert_true(panel._popup.is_item_disabled(panel._popup.get_item_index(LayersPanel._MenuId.REMOVE_COMPONENT)))
+
+
+func test_add_instance_action_emits_add_instance_requested() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	ComponentOps.set_component_master(doc, id, true)
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_right_click(Vector2(60.0, 13.0)))
+	var got: Array[int] = []
+	panel.add_instance_requested.connect(func(lid: int) -> void: got.append(lid))
+	panel._on_popup_action(LayersPanel._MenuId.ADD_INSTANCE)
+	assert_eq(got, [id])
+
+
+func test_instance_root_row_shows_transform_lock_and_detach_items() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var master := doc.layers.order()[0]
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 2, master, Color.RED)
+	ComponentOps.set_component_master(doc, master, true)
+	var inst := ComponentOps.add_instance(doc, master)
+	panel.refresh(doc, master)
+	var row := _find_row(panel, inst)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_right_click(Vector2(60.0, 13.0)))
+	assert_true(panel._popup.get_item_index(LayersPanel._MenuId.INSTANCE_TRANSFORM) != -1)
+	assert_true(panel._popup.get_item_index(LayersPanel._MenuId.ALLOW_OVERRIDES) != -1)
+	assert_eq(panel._popup.get_item_index(LayersPanel._MenuId.LOCK_COLORS), -1)
+	assert_true(panel._popup.get_item_index(LayersPanel._MenuId.DETACH_INSTANCE) != -1)
+	assert_eq(panel._popup.get_item_index(LayersPanel._MenuId.MAKE_COMPONENT), -1)
+
+
+func test_instance_root_row_shows_lock_colors_once_unlocked() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var master := doc.layers.order()[0]
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 2, master, Color.RED)
+	ComponentOps.set_component_master(doc, master, true)
+	var inst := ComponentOps.add_instance(doc, master)
+	ComponentOps.set_instance_unlocked(doc, inst, true)
+	panel.refresh(doc, master)
+	var row := _find_row(panel, inst)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_right_click(Vector2(60.0, 13.0)))
+	assert_true(panel._popup.get_item_index(LayersPanel._MenuId.LOCK_COLORS) != -1)
+	assert_eq(panel._popup.get_item_index(LayersPanel._MenuId.ALLOW_OVERRIDES), -1)
+
+
+func test_detach_instance_action_emits_detach_instance_requested() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var master := doc.layers.order()[0]
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 2, master, Color.RED)
+	ComponentOps.set_component_master(doc, master, true)
+	var inst := ComponentOps.add_instance(doc, master)
+	panel.refresh(doc, master)
+	var row := _find_row(panel, inst)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_right_click(Vector2(60.0, 13.0)))
+	var got: Array[int] = []
+	panel.detach_instance_requested.connect(func(lid: int) -> void: got.append(lid))
+	panel._on_popup_action(LayersPanel._MenuId.DETACH_INSTANCE)
+	assert_eq(got, [inst])
+
+
+## Finds `layer_id`'s own row among the panel's currently-built children -- an instance root lands
+## at whatever z-order slot add_instance placed it at, not always index 0, unlike the fixed-index
+## helpers the rest of this file uses for a document with exactly one plain layer.
+func _find_row(panel: LayersPanel, layer_id: int) -> LayersPanel._Row:
+	for child in panel._list.get_children():
+		if child is LayersPanel._Row and (child as LayersPanel._Row).layer_id == layer_id:
+			return child
+	return null
 
 
 ## A collapsed top-level layer with a sub-layer still shows just its own row -- same "collapsed by

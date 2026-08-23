@@ -102,10 +102,23 @@ signal shape_remove_border_requested(seed_id: int)
 ## Right-click "Mark as Tint Target"/"Remove Tint Target" on a single shape row -- see
 ## FaceStore.set_tint_target / .claude/docs/CREATURE_COLOR_VARIANTS.md.
 signal shape_tint_target_requested(seed_id: int, value: bool)
+## Right-click "Make Component"/"Remove Component" on a single layer/sub-layer row -- see
+## ComponentOps.set_component_master / .claude/docs/COMPONENTS.md.
+signal component_master_requested(id: int, value: bool)
+## Right-click "Add Instance" on a component-master row -- see ComponentOps.add_instance.
+signal add_instance_requested(id: int)
+## Right-click "Instance Offset/Flip…" on an instance root row -- opens InstanceTransformPopup.
+signal instance_transform_requested(id: int, at: Vector2)
+## Right-click "Allow Color Overrides"/"Lock Colors" on an instance root row -- see
+## ComponentOps.set_instance_unlocked.
+signal instance_unlocked_requested(id: int, value: bool)
+## Right-click "Detach from Component" on an instance root row -- see ComponentOps.detach_instance.
+signal detach_instance_requested(id: int)
 
 const SELECT_ALL := -1  # shape_select_kind_requested's select_kind sentinel for "the whole shape"
 
-enum _MenuId { SELECT_ALL, DUPLICATE, COPY, MERGE_DOWN, MOVE_SELECTION, ADD_SUBLAYER, OPACITY, COLOR_TAG, CLEAR_TAG, DELETE }
+enum _MenuId { SELECT_ALL, DUPLICATE, COPY, MERGE_DOWN, MOVE_SELECTION, ADD_SUBLAYER, OPACITY, COLOR_TAG, CLEAR_TAG, DELETE,
+	MAKE_COMPONENT, REMOVE_COMPONENT, ADD_INSTANCE, INSTANCE_TRANSFORM, ALLOW_OVERRIDES, LOCK_COLORS, DETACH_INSTANCE }
 enum _ShapePopupMode { MULTI, SINGLE }
 enum _ShapeMenuId { DUPLICATE, DELETE, SELECT_VERTICES, SELECT_EDGES, SELECT_FACES, SELECT_SHAPE, ADD_BORDER, REMOVE_BORDER, MARK_TINT_TARGET, UNMARK_TINT_TARGET }
 enum _MultiMenuId { GROUP }
@@ -334,7 +347,8 @@ func _shape_selected(layer_id: int, shape: Dictionary, sel_faces: Dictionary, se
 
 func _make_row(layer_id: int, l: LayerData, is_active: bool, has_shapes: bool, expanded: bool) -> _Row:
 	var row := _Row.new()
-	row.setup(layer_id, l.name, l.visible, l.locked, is_active, l.color_tag, has_shapes, expanded)
+	row.setup(layer_id, l.name, l.visible, l.locked, is_active, l.color_tag, has_shapes, expanded,
+		l.component_master, l.instance_of != -1, l.instance_unlocked)
 	row.selected.connect(func() -> void: _on_layer_row_selected(layer_id))
 	row.multi_toggle_requested.connect(func() -> void: _on_layer_row_multi_toggle(layer_id))
 	row.toggled_visible.connect(func(on: bool) -> void: visibility_set.emit(layer_id, on))
@@ -626,6 +640,24 @@ func _on_context(row: _Row, screen_pos: Vector2) -> void:
 	_popup.add_item("Move Selection Here", _MenuId.MOVE_SELECTION)
 	if not _doc.layers.is_sub_layer(row.layer_id):
 		_popup.add_item("Add Sub-layer", _MenuId.ADD_SUBLAYER)
+	var l := _doc.layers.get_layer(row.layer_id)
+	if l != null and l.instance_of != -1:
+		_popup.add_separator()
+		_popup.add_item("Instance Offset/Flip…", _MenuId.INSTANCE_TRANSFORM)
+		if l.instance_unlocked:
+			_popup.add_item("Lock Colors", _MenuId.LOCK_COLORS)
+		else:
+			_popup.add_item("Allow Color Overrides", _MenuId.ALLOW_OVERRIDES)
+		_popup.add_item("Detach from Component", _MenuId.DETACH_INSTANCE)
+	elif l != null and l.component_master:
+		_popup.add_separator()
+		_popup.add_item("Add Instance", _MenuId.ADD_INSTANCE)
+		_popup.add_item("Remove Component", _MenuId.REMOVE_COMPONENT)
+		_popup.set_item_disabled(_popup.get_item_index(_MenuId.REMOVE_COMPONENT),
+			not ComponentOps.find_instances(_doc, row.layer_id).is_empty())
+	elif ComponentOps.can_become_component(_doc, row.layer_id):
+		_popup.add_separator()
+		_popup.add_item("Make Component", _MenuId.MAKE_COMPONENT)
 	_popup.add_separator()
 	_popup.add_item("Opacity…", _MenuId.OPACITY)
 	_popup.add_item("Color Tag…", _MenuId.COLOR_TAG)
@@ -662,6 +694,20 @@ func _on_popup_action(id: int) -> void:
 			color_tag_cleared.emit(lid)
 		_MenuId.DELETE:
 			delete_requested.emit(lid)
+		_MenuId.MAKE_COMPONENT:
+			component_master_requested.emit(lid, true)
+		_MenuId.REMOVE_COMPONENT:
+			component_master_requested.emit(lid, false)
+		_MenuId.ADD_INSTANCE:
+			add_instance_requested.emit(lid)
+		_MenuId.INSTANCE_TRANSFORM:
+			instance_transform_requested.emit(lid, _ctx_pos)
+		_MenuId.ALLOW_OVERRIDES:
+			instance_unlocked_requested.emit(lid, true)
+		_MenuId.LOCK_COLORS:
+			instance_unlocked_requested.emit(lid, false)
+		_MenuId.DETACH_INSTANCE:
+			detach_instance_requested.emit(lid)
 
 
 ## A row was dropped onto `target_id`: `dragged_id` moves to just before/after it in the top-first
@@ -700,6 +746,8 @@ class _Row extends PanelRow:
 	const ICON_W := 18.0
 	const DOT_GAP := 6.0  # gap between the color-tag dot and the eye icon, see _dot_cx
 	const DOT_R := 6.0
+	const BADGE_ICON_R := 5.0
+	const BADGE_GAP := 6.0  # gap between the Component/Instance badge and the color-tag dot slot, see _badge_cx
 	enum { DROP_NONE, DROP_BEFORE, DROP_AFTER }
 
 	var layer_id := -1
@@ -711,12 +759,16 @@ class _Row extends PanelRow:
 	var _color_tag := Color(0, 0, 0, 0)
 	var _has_shapes := false
 	var _shape_expanded := false
+	var _is_component := false  # see ComponentOps.is_component / .claude/docs/COMPONENTS.md
+	var _is_instance_root := false  # see ComponentOps.is_instance
+	var _instance_unlocked := false  # only meaningful when _is_instance_root
 	## Extra indent (px) for a sub-layer row, one tree-depth step past a top-level layer -- see
 	## LayersPanel._SUBLAYER_INDENT. 0 for a top-level row.
 	var _indent := 0.0
 
 
-	func setup(id: int, l_name: String, vis: bool, locked: bool, active: bool, color_tag: Color = Color(0, 0, 0, 0), has_shapes: bool = false, expanded: bool = false) -> void:
+	func setup(id: int, l_name: String, vis: bool, locked: bool, active: bool, color_tag: Color = Color(0, 0, 0, 0), has_shapes: bool = false, expanded: bool = false,
+			is_component: bool = false, is_instance_root: bool = false, instance_unlocked: bool = false) -> void:
 		layer_id = id
 		_name = l_name
 		_visible_on = vis
@@ -725,6 +777,9 @@ class _Row extends PanelRow:
 		_color_tag = color_tag
 		_has_shapes = has_shapes
 		_shape_expanded = expanded
+		_is_component = is_component
+		_is_instance_root = is_instance_root
+		_instance_unlocked = instance_unlocked
 
 
 	func set_indent(v: float) -> void:
@@ -763,7 +818,7 @@ class _Row extends PanelRow:
 
 
 	func _draw_content(mid_y: float) -> void:
-		tooltip_text = ""  # the row's name is already drawn in full/ellipsized -- a hover tooltip just repeats it
+		tooltip_text = ""  # the row's name is already drawn in full/ellipsized -- a hover tooltip just repeats it, except for a Component/Instance badge below
 		if _indent > 0.0:
 			_draw_tree_guide(mid_y)
 		if _has_shapes:
@@ -773,6 +828,12 @@ class _Row extends PanelRow:
 		if _color_tag.a > 0.001:
 			draw_circle(Vector2(_dot_cx(), mid_y), DOT_R, _color_tag)
 			draw_arc(Vector2(_dot_cx(), mid_y), DOT_R, 0.0, TAU, 16, Color(0.0, 0.0, 0.0, 0.55), 1.2)
+		if _is_component:
+			tooltip_text = "Component"
+			_draw_component_badge(Vector2(_badge_cx(), mid_y))
+		elif _is_instance_root:
+			tooltip_text = "Instance -- " + ("unlocked (colors editable)" if _instance_unlocked else "locked (readonly)")
+			_draw_instance_badge(Vector2(_badge_cx(), mid_y), _instance_unlocked)
 		if _drag_marker != DROP_NONE:
 			var y := 0.0 if _drag_marker == DROP_BEFORE else size.y - 2.0
 			draw_rect(Rect2(_name_x() - 4.0, y, size.x - _name_x(), 2.0), ThemeProvider.COLOR_ACCENT, true)
@@ -850,8 +911,35 @@ class _Row extends PanelRow:
 		return _eye_x() - DOT_GAP - DOT_R
 
 
+	## The Component/Instance badge's own slot, left of the color-tag dot slot -- same "always
+	## reserved, only drawn when relevant" convention as _dot_cx (see _right_reserved_w).
+	func _badge_cx() -> float:
+		return _dot_cx() - DOT_R - BADGE_GAP - BADGE_ICON_R
+
+
 	func _right_reserved_w() -> float:
-		return ICON_W * 2.0 + DOT_GAP + DOT_R * 2.0
+		return ICON_W * 2.0 + DOT_GAP + DOT_R * 2.0 + BADGE_GAP + BADGE_ICON_R * 2.0
+
+
+	## Small filled diamond marking a Component master row -- see ComponentOps.is_component /
+	## .claude/docs/COMPONENTS.md. Explanation lives in the row's own tooltip_text (set in
+	## _draw_content) since there's no room for a label here.
+	func _draw_component_badge(c: Vector2) -> void:
+		var col := ThemeProvider.COLOR_ACCENT
+		var r := BADGE_ICON_R
+		var pts := PackedVector2Array([c + Vector2(0.0, -r), c + Vector2(r, 0.0), c + Vector2(0.0, r), c + Vector2(-r, 0.0)])
+		draw_colored_polygon(pts, col)
+
+
+	## Hollow diamond marking an Instance root row -- filled center dot while locked (readonly),
+	## empty while unlocked (colors editable) -- see ComponentOps.is_instance/instance_unlocked.
+	func _draw_instance_badge(c: Vector2, unlocked: bool) -> void:
+		var col := ThemeProvider.COLOR_ACCENT
+		var r := BADGE_ICON_R
+		var pts := PackedVector2Array([c + Vector2(0.0, -r), c + Vector2(r, 0.0), c + Vector2(0.0, r), c + Vector2(-r, 0.0), c + Vector2(0.0, -r)])
+		draw_polyline(pts, col, 1.3)
+		if not unlocked:
+			draw_circle(c, r * 0.32, col)
 
 
 	func _chevron_rect() -> Rect2:

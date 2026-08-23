@@ -95,6 +95,15 @@ var _editing_layer_tag_id := -1  # -1: no popup-driven layer-color-tag edit in p
 var _opacity_popup: LayerOpacityPopup
 var _editing_opacity_layer_id := -1
 var _opacity_orig := 1.0
+var _component_delete_dialog: ComponentDeleteDialog
+var _pending_delete_layer_id := -1  # -1: no ComponentDeleteDialog-gated layer delete in progress
+var _pending_delete_masters: Array[int] = []
+var _instance_transform_popup: InstanceTransformPopup
+var _editing_instance_root_id := -1  # -1: no InstanceTransformPopup-driven edit in progress
+var _instance_transform_orig_offset := Vector2i.ZERO
+var _instance_transform_orig_flip := false
+var _instance_transform_last_offset := Vector2i.ZERO
+var _instance_transform_last_flip := false
 
 var _shortcuts := ShortcutMap.new()
 var _dispatch: Dictionary[StringName, Callable] = {}
@@ -345,6 +354,18 @@ func _build_ui() -> void:
 	_opacity_popup.opacity_committed.connect(_on_layer_opacity_committed)
 	_opacity_popup.opacity_cancelled.connect(_on_layer_opacity_cancelled)
 
+	_component_delete_dialog = ComponentDeleteDialog.new()
+	add_child(_component_delete_dialog)
+	_component_delete_dialog.cascade_delete_confirmed.connect(_on_component_delete_cascade)
+	_component_delete_dialog.detach_confirmed.connect(_on_component_delete_detach)
+	_component_delete_dialog.cancelled.connect(_on_component_delete_cancelled)
+
+	_instance_transform_popup = InstanceTransformPopup.new()
+	add_child(_instance_transform_popup)
+	_instance_transform_popup.transform_previewed.connect(_on_instance_transform_previewed)
+	_instance_transform_popup.committed.connect(_on_instance_transform_committed)
+	_instance_transform_popup.cancelled.connect(_on_instance_transform_cancelled)
+
 	_tile_grid_popup = TileGridScalePopup.new()
 	add_child(_tile_grid_popup)
 	_tile_grid_popup.scale_chosen.connect(_on_tile_grid_scale_chosen)
@@ -474,6 +495,11 @@ func _build_ui() -> void:
 	_layers.shape_add_border_requested.connect(_on_shape_add_border_requested)
 	_layers.shape_remove_border_requested.connect(_on_shape_remove_border_requested)
 	_layers.shape_tint_target_requested.connect(_on_shape_tint_target_requested)
+	_layers.component_master_requested.connect(_on_component_master_requested)
+	_layers.add_instance_requested.connect(_on_add_instance_requested)
+	_layers.instance_transform_requested.connect(_on_instance_transform_requested)
+	_layers.instance_unlocked_requested.connect(_on_instance_unlocked_requested)
+	_layers.detach_instance_requested.connect(_on_detach_instance_requested)
 	_layers.group_requested.connect(_on_group_requested)
 	_filesystem.open_requested.connect(_do_open)
 	_filesystem.new_requested.connect(_new)
@@ -2354,6 +2380,147 @@ func _on_shape_tint_target_requested(seed_id: int, value: bool) -> void:
 	DebugLog.line("[layers] tint_target seed=%d -> %s" % [seed_id, value])
 
 
+## Layers panel "Make Component"/"Remove Component" -- see ComponentOps.set_component_master /
+## .claude/docs/COMPONENTS.md.
+func _on_component_master_requested(id: int, value: bool) -> void:
+	if not ComponentOps.set_component_master(_doc, id, value):
+		return
+	_mark_dirty()
+	_refresh_layers()
+	DebugLog.line("[components] component_master l%d -> %s" % [id, value])
+
+
+## Layers panel "Add Instance" on a component-master row -- see ComponentOps.add_instance.
+func _on_add_instance_requested(id: int) -> void:
+	_ctx.begin_change()
+	var new_id := ComponentOps.add_instance(_doc, id)
+	_ctx.end_change()
+	if new_id != -1:
+		_set_active_layer(new_id)
+		DebugLog.line("[components] added instance l%d of master l%d" % [new_id, id])
+	_refresh_layers()
+
+
+## Layers panel "Instance Offset/Flip…" -- opens InstanceTransformPopup seeded with the instance's
+## current offset/flip.
+func _on_instance_transform_requested(id: int, at: Vector2) -> void:
+	var l := _doc.layers.get_layer(id)
+	if l == null or l.instance_of == -1:
+		return
+	_editing_instance_root_id = id
+	_instance_transform_orig_offset = l.instance_offset
+	_instance_transform_orig_flip = l.instance_flip_h
+	_instance_transform_last_offset = l.instance_offset
+	_instance_transform_last_flip = l.instance_flip_h
+	_instance_transform_popup.edit(l.instance_offset, l.instance_flip_h, at)
+
+
+func _on_instance_transform_previewed(offset: Vector2i, flip_h: bool) -> void:
+	if _editing_instance_root_id == -1:
+		return
+	_instance_transform_last_offset = offset
+	_instance_transform_last_flip = flip_h
+	ComponentOps.set_instance_offset(_doc, _editing_instance_root_id, offset)
+	ComponentOps.set_instance_flip(_doc, _editing_instance_root_id, flip_h)
+	_ctx.emit_live_change()
+
+
+## Collapses the whole live-previewed drag into one undo step -- same "rewind to the pre-drag state,
+## then reapply inside begin_change/end_change" technique RecolorSession.commit() uses, since the
+## live preview above already mutated the model without pushing any undo snapshot.
+func _on_instance_transform_committed() -> void:
+	var id := _editing_instance_root_id
+	_editing_instance_root_id = -1
+	if id == -1:
+		return
+	ComponentOps.set_instance_offset(_doc, id, _instance_transform_orig_offset)
+	ComponentOps.set_instance_flip(_doc, id, _instance_transform_orig_flip)
+	_ctx.begin_change()
+	ComponentOps.set_instance_offset(_doc, id, _instance_transform_last_offset)
+	ComponentOps.set_instance_flip(_doc, id, _instance_transform_last_flip)
+	_ctx.end_change()
+	_refresh_layers()
+
+
+func _on_instance_transform_cancelled() -> void:
+	var id := _editing_instance_root_id
+	_editing_instance_root_id = -1
+	if id == -1:
+		return
+	ComponentOps.set_instance_offset(_doc, id, _instance_transform_orig_offset)
+	ComponentOps.set_instance_flip(_doc, id, _instance_transform_orig_flip)
+	_ctx.emit_live_change()
+
+
+## Layers panel "Allow Color Overrides"/"Lock Colors" on an instance root row -- see
+## ComponentOps.set_instance_unlocked (locking discards any color overrides, reverting to the
+## master's own colors on the next resync).
+func _on_instance_unlocked_requested(id: int, value: bool) -> void:
+	_ctx.begin_change()
+	ComponentOps.set_instance_unlocked(_doc, id, value)
+	_ctx.end_change()
+	_refresh_layers()
+	DebugLog.line("[components] instance_unlocked l%d -> %s" % [id, value])
+
+
+## Layers panel "Detach from Component" on an instance root row -- see ComponentOps.detach_instance.
+func _on_detach_instance_requested(id: int) -> void:
+	_ctx.begin_change()
+	ComponentOps.detach_instance(_doc, id)
+	_ctx.end_change()
+	_refresh_layers()
+	DebugLog.line("[components] detached instance l%d" % id)
+
+
+## ComponentDeleteDialog resolved "Delete Instances Too" -- cascades into every instance of every
+## master `_on_layer_delete` was about to remove, then proceeds with the original delete, all as one
+## undo step.
+func _on_component_delete_cascade() -> void:
+	var id := _pending_delete_layer_id
+	var masters := _pending_delete_masters
+	_pending_delete_layer_id = -1
+	_pending_delete_masters = []
+	if id == -1:
+		return
+	_ctx.begin_change()
+	for m in masters:
+		for inst in ComponentOps.find_instances(_doc, m):
+			TopologyOps.delete_layer(_doc, inst)
+	TopologyOps.delete_layer(_doc, id)
+	_ctx.end_change()
+	if not _doc.layers.has(_active_layer):
+		_set_active_layer(_top_layer())
+	_refresh_layers()
+	DebugLog.line("[components] cascade-deleted l%d and its instances" % id)
+
+
+## ComponentDeleteDialog resolved "Detach Instances" -- freezes every instance of every master
+## `_on_layer_delete` was about to remove into a plain independent layer first, then proceeds with
+## the original delete, all as one undo step.
+func _on_component_delete_detach() -> void:
+	var id := _pending_delete_layer_id
+	var masters := _pending_delete_masters
+	_pending_delete_layer_id = -1
+	_pending_delete_masters = []
+	if id == -1:
+		return
+	_ctx.begin_change()
+	for m in masters:
+		for inst in ComponentOps.find_instances(_doc, m):
+			ComponentOps.detach_instance(_doc, inst)
+	TopologyOps.delete_layer(_doc, id)
+	_ctx.end_change()
+	if not _doc.layers.has(_active_layer):
+		_set_active_layer(_top_layer())
+	_refresh_layers()
+	DebugLog.line("[components] deleted l%d, detached its instances" % id)
+
+
+func _on_component_delete_cancelled() -> void:
+	_pending_delete_layer_id = -1
+	_pending_delete_masters = []
+
+
 ## A live view tweak (like layer visibility) — not its own undo step.
 func _on_ref_opacity(v: float) -> void:
 	_doc.reference.opacity = v
@@ -2583,9 +2750,19 @@ func _on_layer_add_sub(parent_id: int) -> void:
 ## Deleting `id` cascades into its own sub-layers too (TopologyOps.delete_layer) -- the "always keep
 ## at least one layer" guard must therefore compare against however many layers this delete would
 ## actually remove (1 + `id`'s current sub-layer count), not just 1.
+## Deleting `id` cascades into its own sub-layers (TopologyOps.delete_layer) -- if `id`, or any of
+## those sub-layers, is a Component master with live instances, that would silently orphan them, so
+## a ComponentDeleteDialog asks whether to cascade-delete the instances too or detach them first
+## (see ComponentOps.masters_removed_by_layer_delete) instead of proceeding immediately.
 func _on_layer_delete(id: int) -> void:
 	var remove_count := 1 + _doc.layers.children_of(id).size()
 	if _doc.layers.count() <= remove_count:
+		return
+	var masters := ComponentOps.masters_removed_by_layer_delete(_doc, id)
+	if not masters.is_empty():
+		_pending_delete_layer_id = id
+		_pending_delete_masters = masters
+		_component_delete_dialog.open(masters.size(), ComponentOps.instances_of_any(_doc, masters).size())
 		return
 	_ctx.begin_change()
 	TopologyOps.delete_layer(_doc, id)

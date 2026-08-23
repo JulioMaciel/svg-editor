@@ -68,6 +68,7 @@ func commit(c: Color) -> void:
 	_restore()
 	_ctx.begin_change()
 	_apply(c)
+	ComponentOps.record_overrides(_ctx.doc, _faces.keys(), c)
 	_ctx.end_change()
 
 
