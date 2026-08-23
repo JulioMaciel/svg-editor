@@ -1,6 +1,6 @@
 extends "res://tests/framework/node_test_case.gd"
 ## FileSystemPanel: refresh() organizes assets into 5 fixed category sections (_CATEGORY_ORDER --
-## Uncategorized, Prop, Wind Plant, FX, Creature), each an independently expandable _CategoryRow
+## Uncategorized, Static, Shader Move, VX, Mesh Move), each an independently expandable _CategoryRow
 ## header; inside a section the existing per-file/folder tree renders as before. refresh() threads
 ## each file row's stored render_category/creature_facing through to its row (badge draw data +
 ## reserved width + hover-tooltip text); folders never carry a category; right-click on a file row
@@ -62,14 +62,14 @@ func test_refresh_threads_creature_facing_onto_the_row() -> void:
 
 
 func test_badge_tooltip_plain_category_is_just_the_label() -> void:
-	assert_eq(FileSystemPanel._Row._badge_tooltip(AssetClassNaming.RENDER_CATEGORY_PROP, ""), "Static Prop")
-	assert_eq(FileSystemPanel._Row._badge_tooltip(AssetClassNaming.RENDER_CATEGORY_WIND_PLANT, ""), "Wind Plant")
-	assert_eq(FileSystemPanel._Row._badge_tooltip(AssetClassNaming.RENDER_CATEGORY_FX, ""), "FX / Projectile")
+	assert_eq(FileSystemPanel._Row._badge_tooltip(AssetClassNaming.RENDER_CATEGORY_PROP, ""), "Static")
+	assert_eq(FileSystemPanel._Row._badge_tooltip(AssetClassNaming.RENDER_CATEGORY_WIND_PLANT, ""), "Shader Move")
+	assert_eq(FileSystemPanel._Row._badge_tooltip(AssetClassNaming.RENDER_CATEGORY_FX, ""), "VX")
 
 
 func test_badge_tooltip_creature_includes_uppercased_facing() -> void:
 	var t := FileSystemPanel._Row._badge_tooltip(AssetClassNaming.RENDER_CATEGORY_CREATURE, "n")
-	assert_contains(t, "Creature")
+	assert_contains(t, "Mesh Move")
 	assert_contains(t, "N")
 
 
@@ -147,7 +147,7 @@ func test_category_section_header_shows_label_and_count() -> void:
 		"table": {"render_category": "prop"},
 	})
 	var header := _find_category_row(panel, "prop")
-	assert_eq(header._name, "Static Prop (2)")
+	assert_eq(header._name, "Static (2)")
 
 
 func test_uncategorized_section_header_labeled_and_counted() -> void:
@@ -160,7 +160,7 @@ func test_empty_category_section_still_renders_with_zero_count() -> void:
 	var panel := _panel_with_store({"chair": {"render_category": "prop"}})
 	var header := _find_category_row(panel, "creature")
 	assert_not_null(header)
-	assert_eq(header._name, "Creature (0)")
+	assert_eq(header._name, "Mesh Move (0)")
 
 
 ## refresh() frees old rows via queue_free() (deferred, not immediate) -- a frame must pass before

@@ -1,7 +1,7 @@
 class_name FileSystemPanel
 extends VBoxContainer
 ## Asset store browser dock: every asset in the AssetStore, organized into 5 fixed category
-## sections (Uncategorized, Static Prop, Wind Plant, FX/Projectile, Creature — _CATEGORY_ORDER),
+## sections (Uncategorized, Static, Shader Move, VX, Mesh Move — _CATEGORY_ORDER),
 ## each an independently expandable _CategoryRow header. Inside each section, assets render as the
 ## same derived virtual-folder tree as before (AssetStore.list_tree_for_category), with
 ## expand/collapse, active-doc highlight, hover-trash delete, double-click inline rename, a small
@@ -264,13 +264,13 @@ class _Row extends PanelRow:
 	static func _badge_label(cat: String) -> String:
 		match cat:
 			AssetClassNaming.RENDER_CATEGORY_PROP:
-				return "Static Prop"
+				return "Static"
 			AssetClassNaming.RENDER_CATEGORY_WIND_PLANT:
-				return "Wind Plant"
+				return "Shader Move"
 			AssetClassNaming.RENDER_CATEGORY_FX:
-				return "FX / Projectile"
+				return "VX"
 			AssetClassNaming.RENDER_CATEGORY_CREATURE:
-				return "Creature"
+				return "Mesh Move"
 			_:
 				return ""
 
