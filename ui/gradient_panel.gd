@@ -28,8 +28,11 @@ signal stop_color_previewed(idx: int, c: Color)
 signal stop_color_committed(idx: int, c: Color)
 ## App-only preview helper, NOT a model mutation -- forwarded straight to CanvasView so an artist
 ## can dial back a gradient's on-canvas opacity to see a reference image underneath while painting.
-## Never touches FaceGradient/GradientEditSession, isn't persisted (Settings or otherwise), and is
-## excluded from atlas export -- the bakers never read it, only CanvasView's own live draw does.
+## CanvasView applies it only to the one face this panel is currently targeting (editor_shell keeps
+## it in sync via set_gradient_preview_target, alongside set_gradient() above) -- every other
+## gradient-filled face in the document draws unaffected. Never touches FaceGradient/
+## GradientEditSession, isn't persisted (Settings or otherwise), and is excluded from atlas export
+## -- the bakers never read it, only CanvasView's own live draw does.
 signal preview_alpha_changed(v: float)
 
 const PANEL_WIDTH := 240.0

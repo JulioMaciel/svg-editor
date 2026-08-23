@@ -961,6 +961,7 @@ func _refresh_for_document() -> void:
 	# changes auto-activate the Gradient tool (see _sync_paint_target_from_selection).
 	_tools.deactivate_all()
 	_gradient_panel_face_id = -1
+	_canvas.set_gradient_preview_target(-1)
 	_set_active_layer(_top_layer())
 	_canvas.set_document(_doc)
 	_canvas.frame_default_view(_canvas_host.size)
@@ -2046,13 +2047,16 @@ func _on_gradient_target_changed(face_id: int) -> void:
 		return
 	if face_id == -1:
 		_gradient_panel_face_id = -1
+		_canvas.set_gradient_preview_target(-1)
 		return
 	var f := _doc.faces.get_face(face_id)
 	if f == null or f.gradient == null:
 		_gradient_panel_face_id = -1
+		_canvas.set_gradient_preview_target(-1)
 		return
 	_gradient_panel_face_id = face_id
 	_gradient_panel.set_gradient(f.gradient.kind, f.gradient.stops)
+	_canvas.set_gradient_preview_target(face_id)
 
 
 ## Re-seeds the panel from the model whenever it's tracking a target — called from

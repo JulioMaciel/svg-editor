@@ -590,6 +590,30 @@ func test_set_gradient_preview_alpha_stores_value() -> void:
 	assert_eq(c._gradient_preview_alpha, 0.4)
 
 
+func test_set_gradient_preview_target_stores_value() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())
+	assert_eq(c._gradient_preview_face_id, -1)
+	c.set_gradient_preview_target(7)
+	assert_eq(c._gradient_preview_face_id, 7)
+
+
+## Regression: the slider used to dim EVERY gradient-filled face in the document at once, not just
+## the one shape the Gradient panel is targeting -- _gradient_preview_dim is the single choke point
+## every gradient draw call routes through, so this pins its per-face gating directly.
+func test_gradient_preview_dim_only_applies_to_target_face() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())
+	c.set_gradient_preview_target(7)
+	c.set_gradient_preview_alpha(0.4)
+	assert_eq(c._gradient_preview_dim(7, 1.0), 0.4)
+	assert_eq(c._gradient_preview_dim(8, 1.0), 1.0)
+	c.set_gradient_preview_target(-1)
+	assert_eq(c._gradient_preview_dim(7, 1.0), 1.0)
+
+
 func test_gradient_handles_set_and_clear() -> void:
 	var c := CanvasView.new()
 	_mount(c)
