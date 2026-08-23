@@ -22,9 +22,12 @@ extends RefCounted
 ## `const NAME := &"path"` declaration ON StaticAssets/DynamicAssets themselves -- that identifier now
 ## lives in exactly ONE place, `Visual_asset`'s own enum member name (see `build_visual_asset_source`'s
 ## doc comment and GAME_ASSET_CLASSES.md). Game code calls
-## `StaticAssets.spawn(Visual_asset.get_immutable_path(Visual_asset.Static.rock_a))` /
-## `DynamicAssets.spawn(Visual_asset.get_mesh_move_path(Visual_asset.Mesh_move.wolf))` -- `Visual_asset`
-## reads the StringName straight back off its own enum member's name via reflection
+## `StaticAssets.spawn_immutable(Visual_asset.Static.rock_a)` /
+## `DynamicAssets.spawn_mesh_move(Visual_asset.Mesh_move.wolf)` (2026-08-23 `spawn_*` convenience
+## methods, one per `Visual_asset` category, folding the old `spawn(Visual_asset.get_..._path(...))`
+## two-call chain into one -- deliberately added to StaticAssets/DynamicAssets rather than
+## `Visual_asset` itself, which stays a thin facade with zero reference to either render class) --
+## `Visual_asset` reads the StringName straight back off its own enum member's name via reflection
 ## (`EnumType.find_key(member)`), so it never needs a redundant per-asset lookup table of its own
 ## either. Category
 ## and, for creatures, facing come from each entry's own `AssetDocument`-sourced fields
@@ -52,7 +55,9 @@ const COMMON_FILENAME := "_render_common.gd"
 const DEMO_SCENE_SCRIPT_FILENAME := "assets_demo.gd"
 const DEMO_SCENE_TSCN_FILENAME := "assets_demo.tscn"
 const VISUAL_ASSET_FILENAME := "visual_asset.gd"
-const _DEMO_WORLD_SIZE := Vector2(1600, 1200)
+const _DEMO_GRID_CELLS := 128
+const _DEMO_CELL_SIZE := 32.0
+const _DEMO_WORLD_SIZE := Vector2(_DEMO_GRID_CELLS, _DEMO_GRID_CELLS) * _DEMO_CELL_SIZE
 const _DEMO_SCATTER_COUNT := 10
 const _DEMO_SEED := 1234
 
@@ -255,9 +260,13 @@ static func _static_row_text(row: Dictionary) -> String:
 ## (2026-08-22, see this file's own top-of-file doc comment) -- `Visual_asset` is the only place a
 ## per-asset symbol is declared now; game code gets the StringName `_ROWS` key from there.
 ## `common_res_path` is `_render_common.gd`'s own res:// path, preloaded once by the shared `Renderer`
-## class.
+## class. `visual_asset_res_path` is `visual_asset.gd`'s own res:// path, preloaded once as `_VisualAsset`
+## for the `spawn_*` convenience methods below (2026-08-23) -- a preload() rather than a bare
+## `Visual_asset` reference deliberately, so this file stays independently reload()-able (this file's
+## own test suite validates the generated source exactly this way, standalone, with no project-wide
+## global-class-scan dependency -- see `tests/fixtures/dummy_visual_asset.gd`'s own doc comment).
 static func build_static_assets_source(entries: Array[AtlasManifest.Entry], page_dims: Array[Vector2i],
-		common_res_path: String) -> String:
+		common_res_path: String, visual_asset_res_path: String) -> String:
 	var lines := PackedStringArray()
 	lines.append(_GENERATED_HEADER)
 	lines.append("class_name StaticAssets")
@@ -271,6 +280,7 @@ static func build_static_assets_source(entries: Array[AtlasManifest.Entry], page
 	# _ROWS below needs same-file consts specifically (2026-08-21 (6)). spawn() also reads through
 	# these instead of _Common now, so there's no more reason for an outer-class-level _Common preload
 	# at all -- the nested Renderer class still has its own copy, untouched, for its own needs.
+	lines.append("const _VisualAsset := preload(\"%s\")" % visual_asset_res_path)
 	lines.append("const _KEY_PAGE := &\"page\"")
 	lines.append("const _KEY_VARIANT := &\"variant\"")
 	lines.append("const _KEY_UV := &\"uv\"")
@@ -288,6 +298,15 @@ static func build_static_assets_source(entries: Array[AtlasManifest.Entry], page
 	lines.append("static func spawn(kind: StringName) -> Renderer:")
 	lines.append("\tvar row: Dictionary = _ROWS[kind]")
 	lines.append("\treturn Renderer.new(Data.new(row[_KEY_PAGE], row[_KEY_VARIANT], row[_KEY_UV]))")
+	lines.append("")
+	lines.append("static func spawn_immutable(kind: _VisualAsset.Static) -> Renderer:")
+	lines.append("\treturn spawn(_VisualAsset.get_immutable_path(kind))")
+	lines.append("")
+	lines.append("static func spawn_shader_move(kind: _VisualAsset.Shader_move) -> Renderer:")
+	lines.append("\treturn spawn(_VisualAsset.get_shader_move_path(kind))")
+	lines.append("")
+	lines.append("static func spawn_vx(kind: _VisualAsset.VX) -> Renderer:")
+	lines.append("\treturn spawn(_VisualAsset.get_vx_path(kind))")
 	return "\n".join(lines)
 
 
@@ -524,9 +543,11 @@ static func _dominant_page(page_counts: Dictionary) -> int:
 ## `creature_facing`. No per-family `const` declarations anymore (2026-08-22, see this file's own
 ## top-of-file doc comment) -- `Visual_asset` is the only place a per-family symbol is declared now.
 ## `common_res_path` is `_render_common.gd`'s own res:// path, preloaded once by the shared `Renderer`
-## class.
+## class. `visual_asset_res_path` is `visual_asset.gd`'s own res:// path, preloaded once as
+## `_VisualAsset` for `spawn_mesh_move` below -- see build_static_assets_source's own doc comment on
+## its identical `_VisualAsset` preload for why (2026-08-23).
 static func build_dynamic_assets_source(entries: Array[AtlasManifest.Entry], page_dims: Array[Vector2i],
-		common_res_path: String) -> String:
+		common_res_path: String, visual_asset_res_path: String) -> String:
 	var lines := PackedStringArray()
 	lines.append(_GENERATED_HEADER)
 	lines.append("class_name DynamicAssets")
@@ -539,6 +560,7 @@ static func build_dynamic_assets_source(entries: Array[AtlasManifest.Entry], pag
 	# Local to THIS file -- see build_static_assets_source's own comment on its identical block for
 	# why (2026-08-21 (6)). spawn() reads through these instead of _Common now, so there's no more
 	# reason for an outer-class-level _Common preload -- the nested Renderer keeps its own, unchanged.
+	lines.append("const _VisualAsset := preload(\"%s\")" % visual_asset_res_path)
 	lines.append("const _KEY_PAGE := &\"page\"")
 	lines.append("const _KEY_FACINGS := &\"facings\"")
 	lines.append("const _KEY_DEFAULT_FACING := &\"default_facing\"")
@@ -554,6 +576,9 @@ static func build_dynamic_assets_source(entries: Array[AtlasManifest.Entry], pag
 	lines.append("static func spawn(kind: StringName) -> Renderer:")
 	lines.append("\tvar row: Dictionary = _ROWS[kind]")
 	lines.append("\treturn Renderer.new(Data.new(row[_KEY_PAGE], row[_KEY_FACINGS], row[_KEY_DEFAULT_FACING]))")
+	lines.append("")
+	lines.append("static func spawn_mesh_move(kind: _VisualAsset.Mesh_move) -> Renderer:")
+	lines.append("\treturn spawn(_VisualAsset.get_mesh_move_path(kind))")
 	return "\n".join(lines)
 
 
@@ -593,11 +618,20 @@ static func _visual_ref_for_render_category(render_category: String) -> PackedSt
 	return PackedStringArray(["Static", "get_immutable_path"])
 
 
+## Derives a `spawn_*` convenience-method name from a `Visual_asset` getter name 1:1
+## (`get_immutable_path` -> `spawn_immutable`) -- see build_static_assets_source's/
+## build_dynamic_assets_source's own doc comments for why these live on StaticAssets/DynamicAssets
+## rather than on Visual_asset itself.
+static func _spawn_method_name(getter_name: String) -> String:
+	return "spawn_%s" % getter_name.trim_prefix("get_").trim_suffix("_path")
+
+
 ## Builds assets_demo.gd's full source text -- a self-contained Node2D script (builds its own
 ## Camera2D in _ready(), zero dependency on any stronghold-authored file) that scatters every
-## resolved static row (`_collect_static_rows`) via `StaticAssets.spawn(...).place()` and spawns
-## every resolved dynamic row (`_collect_dynamic_rows`) via `DynamicAssets.spawn(...)`, reading each
-## asset's StringName kind through `Visual_asset` (`_visual_ref_for_render_category`) rather than a
+## resolved static row (`_collect_static_rows`) via `StaticAssets.spawn_immutable(...)`/
+## `spawn_shader_move(...)`/`spawn_vx(...)` + `.place()` and spawns every resolved dynamic row
+## (`_collect_dynamic_rows`) via `DynamicAssets.spawn_mesh_move(...)`, picking which one per row
+## through `_visual_ref_for_render_category`/`_spawn_method_name` (2026-08-23) rather than a
 ## per-asset const on StaticAssets/DynamicAssets themselves (removed 2026-08-22), then
 ## demonstrates the live `place()`/`remove()` API via left/right click on the FIRST static row --
 ## deliberately not name-specific, this is a real usage reference for whatever the current export
@@ -636,7 +670,9 @@ static func build_demo_scene_source(entries: Array[AtlasManifest.Entry], page_di
 	lines.append("## click on the first static asset. Safe to open with nothing exported yet (prints a hint).")
 	lines.append("extends Node2D")
 	lines.append("")
-	lines.append("const WORLD_SIZE := %s" % _vector2_lit(_DEMO_WORLD_SIZE))
+	lines.append("const GRID_CELLS := %d" % _DEMO_GRID_CELLS)
+	lines.append("const CELL_SIZE := %s" % _float_lit(_DEMO_CELL_SIZE))
+	lines.append("const WORLD_SIZE := Vector2(GRID_CELLS, GRID_CELLS) * CELL_SIZE")
 	lines.append("const SCATTER_COUNT := %d" % _DEMO_SCATTER_COUNT)
 	lines.append("const SEED := %d" % _DEMO_SEED)
 	if not wind_pages.is_empty():
@@ -671,8 +707,8 @@ static func build_demo_scene_source(entries: Array[AtlasManifest.Entry], page_di
 	for i in static_rows.size():
 		var row: Dictionary = static_rows[i]
 		var ve := _visual_ref_for_render_category(row["render_category"])
-		var kind_expr := "Visual_asset.%s(Visual_asset.%s.%s)" % [ve[1], ve[0], row["name"]]
-		lines.append("\tvar s%d := _scatter_static(%s, %s, SCATTER_COUNT, rng)" % [i, kind_expr, _vector2_lit(row["size"])])
+		var spawn_expr := "StaticAssets.%s(Visual_asset.%s.%s)" % [_spawn_method_name(ve[1]), ve[0], row["name"]]
+		lines.append("\tvar s%d := _scatter_static(%s, %s, SCATTER_COUNT, rng)" % [i, spawn_expr, _vector2_lit(row["size"])])
 		if i == 0:
 			lines.append("\t_click_renderer = s0")
 			lines.append("\t_click_size = %s" % _vector2_lit(row["size"]))
@@ -682,7 +718,7 @@ static func build_demo_scene_source(entries: Array[AtlasManifest.Entry], page_di
 		var row: Dictionary = dynamic_rows[i]
 		var pos := Vector2((i + 1) * 200.0, _DEMO_WORLD_SIZE.y * 0.5)
 		var variant_count := _dynamic_row_variant_count(row)
-		lines.append("\tvar d%d := DynamicAssets.spawn(Visual_asset.get_mesh_move_path(Visual_asset.Mesh_move.%s))" % [i, row["name"]])
+		lines.append("\tvar d%d := DynamicAssets.spawn_mesh_move(Visual_asset.Mesh_move.%s)" % [i, row["name"]])
 		lines.append("\tadd_child(d%d)" % i)
 		if variant_count > 1:
 			# Baked color variants (see .claude/docs/CREATURE_COLOR_VARIANTS.md) -- one placed instance
@@ -704,10 +740,9 @@ static func build_demo_scene_source(entries: Array[AtlasManifest.Entry], page_di
 		lines.append("\t_build_wind_panel()")
 	lines.append("")
 	lines.append("")
-	lines.append("func _scatter_static(kind: StringName, size: Vector2, count: int, rng: RandomNumberGenerator) -> StaticAssets.Renderer:")
-	lines.append("\tvar renderer := StaticAssets.spawn(kind)")
+	lines.append("func _scatter_static(renderer: StaticAssets.Renderer, size: Vector2, count: int, rng: RandomNumberGenerator) -> StaticAssets.Renderer:")
 	lines.append("\tfor _i in count:")
-	lines.append("\t\tvar pos := Vector2(rng.randf_range(0.0, WORLD_SIZE.x), rng.randf_range(0.0, WORLD_SIZE.y))")
+	lines.append("\t\tvar pos := Vector2(floor(rng.randf_range(0.0, GRID_CELLS)) * CELL_SIZE + CELL_SIZE * 0.5, floor(rng.randf_range(0.0, GRID_CELLS)) * CELL_SIZE + CELL_SIZE * 0.5)")
 	lines.append("\t\trenderer.place(Transform2D(0.0, size, 0.0, pos))")
 	lines.append("\tadd_child(renderer)")
 	lines.append("\treturn renderer")
@@ -907,12 +942,13 @@ static func write(entries: Array[AtlasManifest.Entry], page_dims: Array[Vector2i
 	var sdf_res_paths := _res_paths(sdf_page_files, atlas_res_prefix)
 	var color_res_paths := _res_paths(color_page_files, atlas_res_prefix)
 	var common_res_path := atlas_res_prefix.path_join(COMMON_FILENAME)
+	var visual_asset_res_path := atlas_res_prefix.path_join(VISUAL_ASSET_FILENAME)
 
 	var common_src := build_render_common_source(spread_cells,
 		atlas_res_prefix.path_join(base_shader_filename), atlas_res_prefix.path_join(wind_shader_filename),
 		sdf_res_paths, color_res_paths)
-	var static_src := build_static_assets_source(entries, page_dims, common_res_path)
-	var dynamic_src := build_dynamic_assets_source(entries, page_dims, common_res_path)
+	var static_src := build_static_assets_source(entries, page_dims, common_res_path, visual_asset_res_path)
+	var dynamic_src := build_dynamic_assets_source(entries, page_dims, common_res_path, visual_asset_res_path)
 	var demo_src := build_demo_scene_source(entries, page_dims, common_res_path,
 		wind_speed_default, wind_strength_default, wind_phase_scale_default)
 	var demo_tscn := build_demo_scene_tscn(atlas_res_prefix.path_join(DEMO_SCENE_SCRIPT_FILENAME))
@@ -961,7 +997,14 @@ static func _color_lit(c: Color) -> String:
 
 
 static func _float_lit(v: float) -> String:
-	return "%.6f" % v
+	if v == roundf(v):
+		return "%d" % int(v)
+	var s := "%.6f" % v
+	while s.ends_with("0"):
+		s = s.left(s.length() - 1)
+	if s.ends_with("."):
+		s = s.left(s.length() - 1)
+	return s
 
 
 static func _vector2_lit(v: Vector2) -> String:

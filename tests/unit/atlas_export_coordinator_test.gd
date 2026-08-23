@@ -428,8 +428,8 @@ func test_run_export_generates_classes_from_doc_render_category_fields() -> void
 	assert_contains(visual_text, "\tchair,")
 	assert_contains(visual_text, "\twolf,")
 	var demo_text := FileAccess.get_file_as_string(_TARGET_DIR.path_join(AssetClassWriter.DEMO_SCENE_SCRIPT_FILENAME))
-	assert_contains(demo_text, "Visual_asset.get_immutable_path(Visual_asset.Static.chair)")
-	assert_contains(demo_text, "Visual_asset.get_mesh_move_path(Visual_asset.Mesh_move.wolf)")
+	assert_contains(demo_text, "StaticAssets.spawn_immutable(Visual_asset.Static.chair)")
+	assert_contains(demo_text, "DynamicAssets.spawn_mesh_move(Visual_asset.Mesh_move.wolf)")
 
 
 func test_export_with_untagged_asset_skips_codegen_gracefully() -> void:

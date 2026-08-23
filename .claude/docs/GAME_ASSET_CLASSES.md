@@ -725,6 +725,49 @@ _category) -> PackedStringArray` returning `[enum_name, getter_name]`) /
 is meant to be a real usage reference, so it has to reflect the same call shape real game code now
 uses.
 
+## 2026-08-23: `spawn_*` convenience methods, trimmed float literals, 128×128 demo grid
+
+User feedback on the generated `assets_demo.gd`: the instantiate-one-asset call was too verbose
+(`_scatter_static(Visual_asset.get_immutable_path(Visual_asset.Static.terrain_dirt), Vector2(256.000000, 256.000000), SCATTER_COUNT, rng)`),
+`Vector2`/float literals padded whole numbers with `.000000`, and the demo's world should be a
+128×128 grid rather than an arbitrary 1600×1200 pixel canvas.
+
+**`spawn_*` convenience methods, one per `Visual_asset` category, added to `StaticAssets`/
+`DynamicAssets` (not to `Visual_asset` itself).** `StaticAssets` gets `spawn_immutable(kind:
+Visual_asset.Static)`/`spawn_shader_move(kind: Visual_asset.Shader_move)`/`spawn_vx(kind:
+Visual_asset.VX)` (it renders all 3 static-ish categories through one shared `_ROWS`/`Renderer`,
+but `Visual_asset` splits them into 3 differently-typed enums for naming purposes, so 3 distinctly-
+named methods are needed — GDScript has no method overloading); `DynamicAssets` gets just
+`spawn_mesh_move(kind: Visual_asset.Mesh_move)`. Each is a 1-line
+`return spawn(Visual_asset.get_..._path(kind))`, named 1:1 off the getter it wraps via a new
+`_spawn_method_name(getter_name)` helper (`get_immutable_path` -> `spawn_immutable`). Considered
+putting a `Render()`-style method on `Visual_asset` instead (what the user first asked for by name)
+— rejected: `Visual_asset` is deliberately a thin facade with **zero reference** to either render
+class (see its own doc comment above), and confirmed with the user to keep it that way; the
+convenience instead lives on the classes that already own spawning, which also means the shorter
+call works in real game code, not just the generated demo. Net effect: `StaticAssets.spawn(
+Visual_asset.get_immutable_path(Visual_asset.Static.rock_a))` shrinks to
+`StaticAssets.spawn_immutable(Visual_asset.Static.rock_a)`.
+
+**`_float_lit` trims trailing zeros/the decimal point instead of always padding to 6 places.** A
+whole number (`v == roundf(v)`) emits as a bare int (`256` not `256.000000`); a fractional value
+keeps `%.6f` precision but strips trailing zeros (`0.5` not `0.500000`). Applies everywhere a float
+gets baked into generated source — `Vector2`/`Color` literals, wind defaults, `spread_cells` — not
+just the demo scene.
+
+**The demo scene's world is now a 128×128 grid of 32px cells (4096×4096 total), replacing the old
+hardcoded `Vector2(1600, 1200)`.** No tile/cell-size constant exists anywhere else in stronghold
+yet — this is scoped to the demo scene only, not a project-wide convention. The generated file
+declares `GRID_CELLS`/`CELL_SIZE` and derives `WORLD_SIZE := Vector2(GRID_CELLS, GRID_CELLS) *
+CELL_SIZE` itself (not just a baked pixel size), and `_scatter_static`'s random placement snaps to
+grid-cell centers (`floor(rng.randf_range(0.0, GRID_CELLS)) * CELL_SIZE + CELL_SIZE * 0.5` per
+axis) instead of floating anywhere in `WORLD_SIZE` — confirmed with the user this scatter-snapping
+was in scope, the single-instance dynamic-family placement and the camera centering/zoom were not
+(both already derive from `WORLD_SIZE` and pick up the new bounds automatically). `_scatter_static`
+itself now takes an already-spawned `renderer: StaticAssets.Renderer` instead of a raw `kind:
+StringName` — the caller spawns via the new `spawn_*` method and passes the `Renderer` straight in,
+since spawning is no longer something `_scatter_static` needs to do itself.
+
 ## Related precedent this feature builds on
 
 - `ATLAS_EXPORT.md` — the packing/writing pipeline this codegen step rides alongside; read it first.
