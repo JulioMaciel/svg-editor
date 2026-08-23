@@ -25,7 +25,7 @@ signal merge_vertices_requested                     ## Merge Vertices button pre
 signal add_shape_menu_requested(global_rect: Rect2)  ## right-click on Add Square -- shell opens ShapePickerPopup near global_rect
 signal add_capsule_vertical_requested                ## right-click on Add Capsule -- places the alternate (vertical) orientation instead
 
-enum Btn { ADD_SQUARE, ADD_TRIANGLE, ADD_DIAMOND, ADD_HEXAGON, ADD_OCTAGON, ADD_CIRCLE, ADD_CAPSULE, VERTEX, EDGE, FACE, SHAPE, CURVE, LAYER, PAINT, GRADIENT, PATTERN, REFERENCE, LINE, DUP_SCALE, DUP_SCALE_FREE }
+enum Btn { ADD_SQUARE, ADD_TRIANGLE, ADD_DIAMOND, ADD_HEXAGON, ADD_OCTAGON, ADD_CIRCLE, ADD_CAPSULE, VERTEX, EDGE, FACE, SHAPE, CURVE, LAYER, PAINT, GRADIENT, PATTERN, REFERENCE, LINE, DUP_SCALE }
 
 # Which ShortcutActions id drives each button's keycaps (so a rebind refreshes the right badge).
 const BTN_ACTION := {
@@ -44,7 +44,6 @@ const BTN_ACTION := {
 	Btn.LAYER: ShortcutActions.MODE_LAYER,
 	Btn.LINE: ShortcutActions.TOOL_LINE,
 	Btn.DUP_SCALE: ShortcutActions.TOOL_DUP_SCALE,
-	Btn.DUP_SCALE_FREE: ShortcutActions.TOOL_DUP_SCALE_FREE,
 }
 
 var _group := ButtonGroup.new()
@@ -170,10 +169,8 @@ func _ready() -> void:
 
 	var dup_scale_gesture := "%s to resize (%s: decimal steps)\n%s: Uniform/Inset\n%s/click to commit, %s cancels" % [
 		RichTooltip.key("Scroll"), RichTooltip.key("Alt"), RichTooltip.key("Right-click"), RichTooltip.key("Enter"), RichTooltip.key("Esc")]
-	_add(vb, Btn.DUP_SCALE, ToolButton.Glyph.DUP_SCALE, "Dup Snap", PackedStringArray(),
-		RichTooltip.req("Mouse-only") + "\nDuplicates around center, each vertex snapped to grid\n" + dup_scale_gesture)
-	_add(vb, Btn.DUP_SCALE_FREE, ToolButton.Glyph.DUP_SCALE_FREE, "Dup Free", PackedStringArray(),
-		RichTooltip.req("Mouse-only") + "\nLike Snap, but scales as one rigid unit (keeps proportions)\n" + dup_scale_gesture)
+	_add(vb, Btn.DUP_SCALE, ToolButton.Glyph.DUP_SCALE, "Dup Scale", PackedStringArray(),
+		RichTooltip.req("Mouse-only") + "\nDuplicates around center, previewed live -- see the Decimal Grid panel for placement options\n" + dup_scale_gesture)
 
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL

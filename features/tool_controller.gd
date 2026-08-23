@@ -9,11 +9,12 @@ extends RefCounted
 ## CLAUDE.md's Paint column standing decision) — narrowed to just GradientHandleTool's on-canvas
 ## axis-handle editing; converting a face's paint kind is a one-shot PaintApply call from the Paint
 ## column now, not a tool.
-## DUP_SCALE and DUP_SCALE_FREE are the same paired-mode pattern as before, over DuplicateScaleTool:
-## ToolContext.dup_scale_free picks Snap (rounds every vertex to the grid) vs. Free (genuinely
-## off-grid placement, no rounding at all) — see TopologyOps._snap_positions.
+## DUP_SCALE resets ToolContext.dup_scale_free to false (Snap: rounds every vertex to the grid) on
+## every activation; DupScalePanel's "Decimal Grid" checkbox flips it live via DuplicateScaleTool
+## .set_free() for Free (genuinely off-grid placement, no rounding at all) — see
+## TopologyOps._snap_positions.
 
-enum Id { EDIT, ADD, GRADIENT, REFERENCE, LINE, DUP_SCALE, DUP_SCALE_FREE }
+enum Id { EDIT, ADD, GRADIENT, REFERENCE, LINE, DUP_SCALE }
 
 signal changed
 
@@ -65,9 +66,6 @@ func set_active(id: int) -> void:
 		Id.DUP_SCALE:
 			_active = _dup_scale
 			_ctx.dup_scale_free = false
-		Id.DUP_SCALE_FREE:
-			_active = _dup_scale
-			_ctx.dup_scale_free = true
 		_:
 			_active = _edit
 	_active_id = id

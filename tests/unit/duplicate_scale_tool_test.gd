@@ -72,7 +72,7 @@ func test_scroll_allows_growth_and_clamps_shrink_near_radius() -> void:
 	assert_gt(tool.current_shrink(), tool.current_radius() - 1.0)
 
 
-## ctx.dup_scale_free is forced by ToolController.set_active (see tool_controller_test.gd),
+## ctx.dup_scale_free is reset false by ToolController.set_active (see tool_controller_test.gd),
 ## not tool-local state -- the tool just reads it fresh at every preview/commit.
 func test_current_free_reflects_ctx_flag() -> void:
 	var s := _setup()
@@ -82,6 +82,20 @@ func test_current_free_reflects_ctx_flag() -> void:
 	assert_false(tool.current_free())
 	ctx.dup_scale_free = true
 	assert_true(tool.current_free())
+
+
+## set_free() is DupScalePanel's Decimal Grid checkbox entry point -- sets ctx.dup_scale_free AND
+## refreshes the already-visible preview, unlike setting ctx.dup_scale_free directly above.
+func test_set_free_updates_ctx_and_keeps_preview_live() -> void:
+	var s := _setup()
+	var tool: DuplicateScaleTool = s["tool"]
+	var ctx: ToolContext = s["ctx"]
+	var canvas: CanvasView = s["canvas"]
+	tool.activate()
+	tool.set_free(true)
+	assert_true(ctx.dup_scale_free)
+	assert_true(tool.current_free())
+	assert_true(canvas.has_dup_scale_preview())
 
 
 ## Free mode commits genuinely off-grid vertices -- the default shrink (1.0) against a square's

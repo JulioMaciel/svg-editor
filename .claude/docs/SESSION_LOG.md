@@ -52,7 +52,7 @@ The `tool=NONE`/`asset=untitled` line right after boot (before a real document i
 `ToolController.deactivate_all()` has run) is expected every session — not a bug.
 
 Tool labels: `TOOL` or `TOOL/MODE` (`EDIT/VERTEX`, `EDIT/CURVE`, `ADD/SQUARE`, `ADD/CAPSULE`,
-`PAINT`, `GRADIENT`, `PATTERN`, `REFERENCE`, `LINE`, `DUP_SCALE`, `DUP_SCALE_FREE`, `NONE`) — see
+`PAINT`, `GRADIENT`, `PATTERN`, `REFERENCE`, `LINE`, `DUP_SCALE`, `NONE`) — see
 `_tool_context_label()` in `editor_shell.gd`.
 
 ## Workflow: adding temporary diagnostic lines during bug analysis

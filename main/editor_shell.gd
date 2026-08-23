@@ -28,7 +28,6 @@ const _BTN_TO_TOOL: Dictionary[int, int] = {
 	ToolBar.Btn.REFERENCE: ToolController.Id.REFERENCE,
 	ToolBar.Btn.LINE: ToolController.Id.LINE,
 	ToolBar.Btn.DUP_SCALE: ToolController.Id.DUP_SCALE,
-	ToolBar.Btn.DUP_SCALE_FREE: ToolController.Id.DUP_SCALE_FREE,
 }
 const _BTN_TO_MODE: Dictionary[int, int] = {
 	ToolBar.Btn.VERTEX: EditTool.Mode.VERTEX,
@@ -55,7 +54,7 @@ const _TOOL_ID_LABEL: Dictionary[int, String] = {
 	ToolController.Id.EDIT: "EDIT", ToolController.Id.ADD: "ADD",
 	ToolController.Id.GRADIENT: "GRADIENT",
 	ToolController.Id.REFERENCE: "REFERENCE", ToolController.Id.LINE: "LINE",
-	ToolController.Id.DUP_SCALE: "DUP_SCALE", ToolController.Id.DUP_SCALE_FREE: "DUP_SCALE_FREE",
+	ToolController.Id.DUP_SCALE: "DUP_SCALE",
 }
 const _EDIT_MODE_LABEL: Dictionary[int, String] = {
 	EditTool.Mode.VERTEX: "VERTEX", EditTool.Mode.EDGE: "EDGE", EditTool.Mode.FACE: "FACE",
@@ -113,6 +112,7 @@ var _canvas: CanvasView
 var _canvas_host: Control  # expand-fill host around _canvas, same as any other dock
 var _view_options: ViewOptionsPanel  # floating top-right overlay: grid/edges/vertices/curve/gradient-angle-snap toggles
 var _chain_angle_panel: ChainSelectAnglePanel  # floating bottom-right overlay: Edge/Curve-mode-only double-click chain-select angle gauge
+var _dup_scale_panel: DupScalePanel  # floating bottom-left overlay: Dup Scale-tool-only Decimal Grid (Snap/Free) checkbox
 var _color_bar: ColorBar  # embedded in the Paint column: paint color + recent-colors history
 var _paint_panel: PaintPanel  # dock column right after the canvas: every painting tool grouped in one place
 var _canvas_cell_px: int = 0  # tracks current base_cell_px for the zoom-fit math
@@ -269,6 +269,7 @@ func _schedule_startup_refit() -> void:
 	# whole function already waits two frames before trusting _root_ui's minimum size above.
 	_view_options.anchor_top_right()
 	_chain_angle_panel.anchor_bottom_right()
+	_dup_scale_panel.anchor_bottom_left()
 
 
 ## Grows the window (never shrinks it) so it's at least big enough for the whole UI's own combined
@@ -589,6 +590,12 @@ func _build_draw_view() -> HBoxContainer:
 	_chain_angle_panel.visible = false  # only shown in Edge/Curve mode -- see _refresh_tool_ui
 	_canvas_host.add_child(_chain_angle_panel)
 	# anchor_bottom_right() is deferred to _schedule_startup_refit too, same reason as anchor_top_right() above.
+
+	_dup_scale_panel = DupScalePanel.new()
+	_dup_scale_panel.decimal_grid_toggled.connect(_on_dup_scale_decimal_grid_toggled)
+	_dup_scale_panel.visible = false  # only shown while Dup Scale is the active tool -- see _refresh_tool_ui
+	_canvas_host.add_child(_dup_scale_panel)
+	# anchor_bottom_left() is deferred to _schedule_startup_refit too, same reason as anchor_top_right() above.
 
 	_color_bar = ColorBar.new()
 
@@ -1142,7 +1149,6 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.MIRROR_CURVE_TOP_TO_BOTTOM] = func() -> void: _on_mirror_edge_curves_requested(TopologyOps.MirrorShapeDir.TOP_TO_BOTTOM)
 	d[ShortcutActions.MIRROR_CURVE_BOTTOM_TO_TOP] = func() -> void: _on_mirror_edge_curves_requested(TopologyOps.MirrorShapeDir.BOTTOM_TO_TOP)
 	d[ShortcutActions.TOOL_DUP_SCALE] = func() -> void: _on_toolbar(ToolBar.Btn.DUP_SCALE)
-	d[ShortcutActions.TOOL_DUP_SCALE_FREE] = func() -> void: _on_toolbar(ToolBar.Btn.DUP_SCALE_FREE)
 	# ColorBar's picker is permanently embedded/visible in the Paint column now (2026-08-10) -- there's
 	# nothing left to "open", so this action (still real/rebindable, see ShortcutActions) is inert.
 	d[ShortcutActions.TOOL_CHANGE_COLOR] = func() -> void: pass
@@ -1761,6 +1767,12 @@ func _on_chain_select_angle_changed(deg: int) -> void:
 	_ctx.chain_select_angle_deg = float(deg)
 
 
+## DupScalePanel's Decimal Grid checkbox -- live-toggles Snap/Free placement and refreshes the
+## already-visible Dup Scale preview, same idea as the chain-select gauge above.
+func _on_dup_scale_decimal_grid_toggled(on: bool) -> void:
+	_tools.dup_scale_tool().set_free(on)
+
+
 ## AddShapeTool changed shape (one of the 5 dedicated buttons was picked) — persist it, so the next
 ## boot resumes with the same shape ready to drop.
 func _on_add_shape_type_changed(t: int) -> void:
@@ -1778,10 +1790,8 @@ func _on_dup_scale_duplicated(ids: Dictionary) -> void:
 	_on_toolbar(return_btn)
 
 
-## True for either Dup+Scale variant (Snap or Free) -- they share one DuplicateScaleTool instance
-## and both need the same empty-selection guard / return-button bookkeeping.
 func _is_dup_scale_btn(btn: int) -> bool:
-	return btn == ToolBar.Btn.DUP_SCALE or btn == ToolBar.Btn.DUP_SCALE_FREE
+	return btn == ToolBar.Btn.DUP_SCALE
 
 
 func _on_toolbar(btn: int) -> void:
@@ -2655,6 +2665,9 @@ func _refresh_tool_ui() -> void:
 	# .deactivate() -> _exit_crop()) -- keep the panel's Move/Crop toggles in sync either way.
 	_sync_reference_toggles()
 	_chain_angle_panel.visible = _mirror_curve_mode_active()
+	_dup_scale_panel.visible = _tools.active_id() == ToolController.Id.DUP_SCALE
+	if _dup_scale_panel.visible:
+		_dup_scale_panel.set_decimal_grid(false)  # every activation resets ctx.dup_scale_free to false (ToolController.set_active) -- keep the checkbox in sync
 	_refresh_mirror_shape_enabled()
 	_refresh_flip_shape_enabled()
 	_refresh_mirror_curve_enabled()

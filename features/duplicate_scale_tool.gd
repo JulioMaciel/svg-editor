@@ -9,10 +9,10 @@ extends Tool
 ## commits the duplicate as one undo step and emits `duplicated` so the shell can select the new
 ## geometry and restore whatever tool/mode was active before this one was picked. Esc cancels —
 ## nothing is written to the document until commit, so cancelling just drops the preview state.
-## Backs two toolbar buttons (Snap / Free) sharing this one instance — ctx.dup_scale_free, forced by
-## ToolController.set_active, picks whether the commit/preview rounds each vertex independently to
-## the grid (Snap) or leaves every vertex at its exact fractional position, genuinely off-grid
-## (Free) — see TopologyOps._snap_positions for the actual math.
+## Backs the single Dup Scale toolbar button — ctx.dup_scale_free defaults false (Snap: every vertex
+## rounded to the grid) on each activate(), and DupScalePanel's "Decimal Grid" checkbox flips it live
+## via set_free() (Free: every vertex left at its exact fractional position, genuinely off-grid) —
+## see TopologyOps._snap_positions for the actual math.
 
 signal duplicated(ids: Dictionary)
 
@@ -129,10 +129,18 @@ func current_radius() -> float:
 
 
 ## Test/introspection seam: whether the next commit places vertices Free (exact fractional
-## position, no rounding) instead of Snap (rounded to the grid) — forced by ToolController
-## .set_active, not tool-local state.
+## position, no rounding) instead of Snap (rounded to the grid) — driven by DupScalePanel's
+## checkbox via set_free(), not tool-local state.
 func current_free() -> bool:
 	return ctx.dup_scale_free
+
+
+## DupScalePanel's "Decimal Grid" checkbox — live-toggles Snap/Free and refreshes the preview so the
+## canvas reflects the new placement immediately, same "no undo until commit" preview as scroll/
+## right-click.
+func set_free(v: bool) -> void:
+	ctx.dup_scale_free = v
+	_refresh_preview()
 
 
 ## Unions the connected "shape" (TopologyOps.connected_component) reachable from every currently

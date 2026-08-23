@@ -40,17 +40,15 @@ func test_reference_tool_getter_returns_active_instance() -> void:
 	assert_true(ref_tool.is_cropping())
 
 
-## DUP_SCALE and DUP_SCALE_FREE share one DuplicateScaleTool instance -- set_active forces
-## ctx.dup_scale_free before activating.
-func test_set_active_dup_scale_variants_force_ctx_free_flag() -> void:
+## set_active resets ctx.dup_scale_free to false on every DUP_SCALE activation -- DupScalePanel's
+## Decimal Grid checkbox is what flips it true afterward, via DuplicateScaleTool.set_free().
+func test_set_active_dup_scale_resets_ctx_free_flag() -> void:
 	var ctx := _ctx()
 	var tc := ToolController.new(ctx)
+	ctx.dup_scale_free = true
 	tc.set_active(ToolController.Id.DUP_SCALE)
 	assert_eq(tc.active_id(), ToolController.Id.DUP_SCALE)
 	assert_false(ctx.dup_scale_free)
-	tc.set_active(ToolController.Id.DUP_SCALE_FREE)
-	assert_eq(tc.active_id(), ToolController.Id.DUP_SCALE_FREE)
-	assert_true(ctx.dup_scale_free)
 
 
 func _ctx_with_canvas() -> ToolContext:

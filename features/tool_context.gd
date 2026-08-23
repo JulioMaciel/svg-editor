@@ -26,7 +26,7 @@ var pattern_recipe: int = -1  # hand-painted-texture recipe armed by clicking a 
 var gradient_kind: int = FaceGradient.Kind.LINEAR  # which kind (Linear/Radial) "Set to Gradient" applies next — stops are never templated/remembered, PaintApply.apply_gradient always rebuilds them fresh from `color` (start) and black (end) on every apply
 var gradient_angle_snap: bool = true  # while dragging a gradient's p1 handle, snap its angle around p0 to 15°
 var chain_select_angle_deg: float = 45.0  # EditTool.on_double_pressed's corner-turn threshold -- user-adjustable via ChainSelectAnglePanel
-var dup_scale_free: bool = false  # forced by ToolController.set_active: Snap (false, rounds to grid) vs Free (true, genuinely off-grid) placement for DuplicateScaleTool
+var dup_scale_free: bool = false  # reset false by ToolController.set_active, live-toggled by DupScalePanel's Decimal Grid checkbox via DuplicateScaleTool.set_free(): Snap (false, rounds to grid) vs Free (true, genuinely off-grid) placement
 
 
 ## Push a pre-change undo snapshot. Call once, before the first mutation of an action.

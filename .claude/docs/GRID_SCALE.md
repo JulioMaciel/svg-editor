@@ -14,8 +14,8 @@ sticky per-doc flag and the drag-time coarsening logic are gone — see "What ch
 
 ## What it is
 
-A toolbar button pair (`Grid+`/`Grid-`, next to Curve mode, half-width sharing one slot like
-`DUP_SCALE`/`DUP_SCALE_FREE`) plus a Ctrl+MouseWheel shortcut (wheel up = scale up, wheel down =
+A toolbar button pair (`Grid+`/`Grid-`, next to Curve mode, half-width sharing one slot) plus a
+Ctrl+MouseWheel shortcut (wheel up = scale up, wheel down =
 scale down) that doubles or halves the active document's coordinate resolution — useful for refining
 a shape whose existing geometry already uses the full grid resolution and needs a point somewhere in
 between, or for undoing that once it's no longer needed.
