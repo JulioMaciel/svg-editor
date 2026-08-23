@@ -87,6 +87,19 @@ func test_get_opacity_and_color_tag_default_for_missing_layer() -> void:
 	assert_eq(s.get_color_tag(999), Color(0, 0, 0, 0))
 
 
+func test_side_default_empty_then_set() -> void:
+	var s := LayerStore.new()
+	var a := s.add()
+	assert_eq(s.get_side(a), "")
+	s.set_side(a, "left")
+	assert_eq(s.get_side(a), "left")
+
+
+func test_get_side_default_for_missing_layer() -> void:
+	var s := LayerStore.new()
+	assert_eq(s.get_side(999), "")
+
+
 func test_json_round_trip_includes_opacity_and_color_tag() -> void:
 	var s := LayerStore.new()
 	var a := s.add("Outline")
@@ -105,6 +118,18 @@ func test_json_from_json_defaults_opacity_and_tag_when_absent() -> void:
 	s.from_json({"next_id": 1, "order": [{"id": 0, "name": "Old", "visible": true, "locked": false}]})
 	assert_eq(s.get_opacity(0), 1.0)
 	assert_false(s.has_color_tag(0))
+	assert_eq(s.get_side(0), "")
+
+
+func test_json_round_trip_includes_side() -> void:
+	var s := LayerStore.new()
+	var a := s.add("eye")
+	s.set_side(a, "right")
+	var d := s.to_json()
+	var s2 := LayerStore.new()
+	s2.from_json(d)
+	var id := s2.order()[0]
+	assert_eq(s2.get_side(id), "right")
 
 
 func test_add_sub_layer_inserts_directly_above_parent() -> void:

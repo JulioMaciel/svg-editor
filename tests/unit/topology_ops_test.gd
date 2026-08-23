@@ -1266,6 +1266,19 @@ func test_commit_duplicate_scaled_leaves_unnamed_face_unnamed() -> void:
 	assert_eq(doc.faces.get_face(int(new_faces[0])).name, "")
 
 
+## Plain carry, no opposite -- shapes have no auto-swap (unlike LayerData.side).
+func test_commit_duplicate_scaled_carries_side_tag_verbatim() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	doc.faces.set_side(fid, "left")
+	var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
+	var cr := TopologyOps.centroid_and_radius(doc, comp["vertices"])
+	var new_ids := TopologyOps.commit_duplicate_scaled(doc, comp, cr["center"], cr["radius"], 1.0, TopologyOps.ScaleMode.UNIFORM)
+	var new_faces: Array = new_ids["faces"]
+	assert_eq(doc.faces.get_side(int(new_faces[0])), "left")
+
+
 func test_commit_duplicate_scaled_negative_shrink_grows_bigger_than_original() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
@@ -1481,6 +1494,12 @@ func test_opposite_directional_name_ignores_run_together_letters() -> void:
 	assert_eq(TopologyOps.opposite_directional_name("torso"), "")
 
 
+func test_opposite_side_swaps_left_and_right_and_passes_through_empty() -> void:
+	assert_eq(TopologyOps.opposite_side("left"), "right")
+	assert_eq(TopologyOps.opposite_side("right"), "left")
+	assert_eq(TopologyOps.opposite_side(""), "")
+
+
 func test_duplicate_layer_clones_curve_fields() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
@@ -1565,6 +1584,51 @@ func test_duplicate_layer_directional_name_flips_geometry_and_renames() -> void:
 	for v in loop:
 		var op := doc.vertices.get_pos(int(v))
 		assert_true(new_positions.has(Vector2(10 - op.x, op.y)))
+
+
+func test_duplicate_layer_explicit_side_tag_flips_geometry_keeps_name() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.add("eye")
+	doc.layers.set_side(layer, "left")
+	var v_left := doc.vertices.add(Vector2i(0, 0))
+	var v_right := doc.vertices.add(Vector2i(10, 0))
+	var v_bottom := doc.vertices.add(Vector2i(5, 10))
+	var loop := PackedInt32Array([v_left, v_right, v_bottom])
+	for i in loop.size():
+		doc.edges.add(loop[i], loop[(i + 1) % loop.size()], layer)
+	doc.faces.add(loop, layer, Color.RED)
+
+	var new_id := TopologyOps.duplicate_layer(doc, layer)
+	assert_eq(doc.layers.get_layer(new_id).name, "eye")  # name untouched -- icon carries the distinction
+	assert_eq(doc.layers.get_side(new_id), "right")
+	var new_fid := doc.faces.ids_in_layer(new_id)[0]
+	var new_loop := doc.faces.get_face(new_fid).loop
+	var new_positions: Array[Vector2] = []
+	for v in new_loop:
+		new_positions.append(doc.vertices.get_pos(int(v)))
+	# bbox x range 0..10 -> axis2 = 10, so each original (x, y) mirrors to (10 - x, y)
+	for v in loop:
+		var op := doc.vertices.get_pos(int(v))
+		assert_true(new_positions.has(Vector2(10 - op.x, op.y)))
+
+
+## An explicit tag takes priority over old name text -- the copy's tag/geometry swap fires even
+## though the name itself has no directional word to match.
+func test_duplicate_layer_explicit_side_tag_ignores_untagged_side_in_name() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.add("Wing")
+	doc.layers.set_side(layer, "right")
+	var new_id := TopologyOps.duplicate_layer(doc, layer)
+	assert_eq(doc.layers.get_layer(new_id).name, "Wing")
+	assert_eq(doc.layers.get_side(new_id), "left")
+
+
+func test_duplicate_layer_untagged_falls_back_to_plain_copy_suffix() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.add("Wing")
+	var new_id := TopologyOps.duplicate_layer(doc, layer)
+	assert_eq(doc.layers.get_layer(new_id).name, "Wing copy")
+	assert_eq(doc.layers.get_side(new_id), "")
 
 
 func test_duplicate_layer_deep_copies_gradient() -> void:

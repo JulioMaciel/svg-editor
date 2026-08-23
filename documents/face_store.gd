@@ -145,6 +145,17 @@ func set_tint_target(id: int, value: bool) -> void:
 		f.tint_target = value
 
 
+func set_side(id: int, v: String) -> void:
+	var f := get_face(id)
+	if f != null:
+		f.side = v
+
+
+func get_side(id: int) -> String:
+	var f := get_face(id)
+	return f.side if f != null else ""
+
+
 func size() -> int:
 	return _faces.size()
 

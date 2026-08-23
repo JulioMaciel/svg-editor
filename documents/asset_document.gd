@@ -7,7 +7,12 @@ extends RefCounted
 
 signal changed
 
-const FORMAT_VERSION := 47  # 47: LayerData gained Component/Instance fields (`component_master`,
+const FORMAT_VERSION := 48  # 48: LayerData and FaceData gained `side` ("", "left", "right") -- an
+# explicit Layers-panel side tag (context menu), shown as an icon instead of hand-typed "L"/"R"
+# name text. TopologyOps.duplicate_layer/ComponentOps.add_instance prefer it over their old name-
+# regex detection when set, falling back to that regex when "" -- old files have it "" on every
+# layer/face, same as every prior bump here.
+# 47: LayerData gained Component/Instance fields (`component_master`,
 # `instance_of`, `instance_root`, `instance_offset`, `instance_flip_h`, `instance_unlocked`,
 # `instance_layer_map`/`instance_vertex_map`/`instance_edge_map`, `instance_color_overrides`,
 # `instance_vertex_color_overrides`) -- a reusable layer/sub-layer tree (a "Component") can now have

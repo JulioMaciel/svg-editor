@@ -126,6 +126,21 @@ Standalone Godot app; **pure GDScript**; GL Compatibility renderer. SRP-decouple
   `[area] message` lines + coalesced `>> ctx asset=.../tool=.../layer=...` context lines, see
   `.claude/docs/SESSION_LOG.md`); `Autosaver` (debounced dirty-flag writer — one instance per persisted thing: document in the shell, each game-wide library inside its coordinator; a flush action returning `false` keeps the dirty flag so the write is retried). Session = last `.svgart` path stored in Settings, reopened on launch.
 
+# Standing decisions
+
+**Directional duplicate naming.** `TopologyOps.duplicate_layer`/`ComponentOps.add_instance`
+auto-derive the opposite side when copying a layer/making a component's first instance. Two
+sources feed this, explicit tag first: `LayerData.side`/`FaceData.side` (`""`, `"left"`,
+`"right"`) — set via the Layers panel row context menu's "Left"/"Right" items, shown as a small
+"L"/"R" icon next to the row instead of hand-typed name text — take priority when set (copy gets
+the opposite tag, name unchanged); otherwise both functions fall back to detecting a lone
+left/right word already in the source name via regex
+(`TopologyOps.opposite_directional_name`/`ComponentOps._opposite_directional_name`) and text-
+swapping it, unchanged legacy behavior for untagged assets. `duplicate_layer` also flips the
+duplicated geometry horizontally whenever either path fires. Shapes (`FaceData.side`) have no
+auto-derivation of their own — tag + icon only, plain carry-over on duplicate (e.g.
+`TopologyOps.commit_duplicate_scaled`), same as a shape's custom name.
+
 # Response Rules
 - Be terse. No filler.
 - One-sentence answers when possible.

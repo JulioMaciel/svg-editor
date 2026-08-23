@@ -145,6 +145,29 @@ func test_add_instance_swaps_full_word_directions_too() -> void:
 	assert_eq(doc.layers.get_layer(inst).name, "arm bottom")
 
 
+## An explicit LayerData.side tag takes priority over name text: the instance keeps the master's
+## own name (no " instance" suffix, icon carries the distinction) and gets the opposite tag.
+func test_add_instance_first_instance_with_explicit_side_tag_keeps_name_swaps_tag() -> void:
+	var doc := AssetDocument.new()
+	var master := doc.layers.add("eye")
+	doc.layers.set_side(master, "left")
+	ComponentOps.set_component_master(doc, master, true)
+	var inst := ComponentOps.add_instance(doc, master)
+	assert_eq(doc.layers.get_layer(inst).name, "eye")
+	assert_eq(doc.layers.get_side(inst), "right")
+
+
+## Explicit tag wins even when the untagged name would otherwise match the legacy regex.
+func test_add_instance_first_instance_explicit_side_tag_ignores_name_text() -> void:
+	var doc := AssetDocument.new()
+	var master := doc.layers.add("Wing")
+	doc.layers.set_side(master, "right")
+	ComponentOps.set_component_master(doc, master, true)
+	var inst := ComponentOps.add_instance(doc, master)
+	assert_eq(doc.layers.get_layer(inst).name, "Wing")
+	assert_eq(doc.layers.get_side(inst), "left")
+
+
 ## A second instance of the same master can't also be "the opposite" -- falls back to the plain
 ## "<name> instance" suffix, same as a directionless name would.
 func test_add_instance_second_instance_falls_back_to_plain_suffix() -> void:
@@ -154,6 +177,19 @@ func test_add_instance_second_instance_falls_back_to_plain_suffix() -> void:
 	ComponentOps.add_instance(doc, master)
 	var second := ComponentOps.add_instance(doc, master)
 	assert_eq(doc.layers.get_layer(second).name, "eye L instance")
+
+
+## "Opposite" only makes sense once even for an explicit tag -- a second instance of a tagged
+## master also falls back to the plain "<name> instance" suffix, with no side tag of its own.
+func test_add_instance_second_instance_with_explicit_side_tag_falls_back_to_plain_suffix() -> void:
+	var doc := AssetDocument.new()
+	var master := doc.layers.add("eye")
+	doc.layers.set_side(master, "left")
+	ComponentOps.set_component_master(doc, master, true)
+	ComponentOps.add_instance(doc, master)
+	var second := ComponentOps.add_instance(doc, master)
+	assert_eq(doc.layers.get_layer(second).name, "eye instance")
+	assert_eq(doc.layers.get_side(second), "")
 
 
 ## --- Live resync ---------------------------------------------------------------------------------

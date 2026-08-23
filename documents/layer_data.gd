@@ -19,6 +19,10 @@ var locked: bool = false
 var opacity: float = 1.0
 var color_tag: Color = Color(0, 0, 0, 0)  # alpha 0 = no tag; a real tag is always alpha 1
 var parent_id: int = -1  # -1 = top-level layer; otherwise the owning layer's id (one level only)
+var side: String = ""  # "", "left", "right" -- explicit Layers-panel side tag (context menu), shown
+	# as an icon instead of hand-typed name text. Read by TopologyOps.duplicate_layer/
+	# ComponentOps.add_instance to auto-tag+flip the opposite side; falls back to their old name-
+	# regex detection when "" (untagged layers keep working exactly as before).
 
 ## Component/Instance (see .claude/docs/COMPONENTS.md) -- reusable layer/sub-layer trees, live-
 ## synced the way a Border stays synced to its parent face (ComponentOps.resync_instances, hooked
@@ -47,6 +51,8 @@ func _init(p_id: int = 0, p_name: String = "") -> void:
 func to_json() -> Dictionary:
 	var d := {"id": id, "name": name, "visible": visible, "locked": locked,
 		"opacity": opacity, "color_tag": color_tag.to_html(true), "parent_id": parent_id}
+	if side != "":
+		d["side"] = side
 	if component_master:
 		d["component_master"] = true
 	if instance_of != -1 or instance_root != -1:
@@ -79,6 +85,7 @@ static func from_json(d: Dictionary) -> LayerData:
 	l.opacity = float(d.get("opacity", 1.0))
 	l.color_tag = Color.html(String(d.get("color_tag", "00000000")))
 	l.parent_id = int(d.get("parent_id", -1))
+	l.side = String(d.get("side", ""))
 	l.component_master = bool(d.get("component_master", false))
 	l.instance_of = int(d.get("instance_of", -1))
 	l.instance_root = int(d.get("instance_root", -1))

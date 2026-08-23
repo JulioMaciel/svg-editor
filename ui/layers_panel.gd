@@ -61,6 +61,9 @@ signal move_selection_requested(id: int)
 signal opacity_requested(id: int, at: Vector2)
 signal color_tag_requested(id: int, at: Vector2)
 signal color_tag_cleared(id: int)
+## Right-click "Left"/"Right" on a layer row -- see LayerData.side. Clicking the already-set side
+## clears it back to "" (empty string); `side` is always "left" or "right" here, never "".
+signal side_requested(id: int, side: String)
 ## A plain shape-row click -- besides joining this panel's own multi-select (see
 ## panel_selection_changed), also marks `layer_id` the active layer for new shape creation
 ## (editor_shell._set_active_layer), same as clicking the layer row itself would. Deliberately
@@ -102,6 +105,9 @@ signal shape_remove_border_requested(seed_id: int)
 ## Right-click "Mark as Tint Target"/"Remove Tint Target" on a single shape row -- see
 ## FaceStore.set_tint_target / .claude/docs/CREATURE_COLOR_VARIANTS.md.
 signal shape_tint_target_requested(seed_id: int, value: bool)
+## Right-click "Left"/"Right" on a single shape row -- see FaceData.side. Clicking the already-set
+## side clears it back to "" (empty string); `side` is always "left" or "right" here, never "".
+signal shape_side_requested(seed_id: int, side: String)
 ## Right-click "Make Component"/"Remove Component" on a single layer/sub-layer row -- see
 ## ComponentOps.set_component_master / .claude/docs/COMPONENTS.md.
 signal component_master_requested(id: int, value: bool)
@@ -117,10 +123,10 @@ signal detach_instance_requested(id: int)
 
 const SELECT_ALL := -1  # shape_select_kind_requested's select_kind sentinel for "the whole shape"
 
-enum _MenuId { SELECT_ALL, DUPLICATE, COPY, MERGE_DOWN, MOVE_SELECTION, ADD_SUBLAYER, OPACITY, COLOR_TAG, CLEAR_TAG, DELETE,
+enum _MenuId { SELECT_ALL, DUPLICATE, COPY, MERGE_DOWN, MOVE_SELECTION, ADD_SUBLAYER, OPACITY, COLOR_TAG, CLEAR_TAG, SIDE_LEFT, SIDE_RIGHT, DELETE,
 	MAKE_COMPONENT, REMOVE_COMPONENT, ADD_INSTANCE, INSTANCE_TRANSFORM, ALLOW_OVERRIDES, LOCK_COLORS, DETACH_INSTANCE }
 enum _ShapePopupMode { MULTI, SINGLE }
-enum _ShapeMenuId { DUPLICATE, DELETE, SELECT_VERTICES, SELECT_EDGES, SELECT_FACES, SELECT_SHAPE, ADD_BORDER, REMOVE_BORDER, MARK_TINT_TARGET, UNMARK_TINT_TARGET }
+enum _ShapeMenuId { DUPLICATE, DELETE, SELECT_VERTICES, SELECT_EDGES, SELECT_FACES, SELECT_SHAPE, ADD_BORDER, REMOVE_BORDER, MARK_TINT_TARGET, UNMARK_TINT_TARGET, SIDE_LEFT, SIDE_RIGHT }
 enum _MultiMenuId { GROUP }
 
 var _list := VBoxContainer.new()
@@ -348,7 +354,7 @@ func _shape_selected(layer_id: int, shape: Dictionary, sel_faces: Dictionary, se
 func _make_row(layer_id: int, l: LayerData, is_active: bool, has_shapes: bool, expanded: bool) -> _Row:
 	var row := _Row.new()
 	row.setup(layer_id, l.name, l.visible, l.locked, is_active, l.color_tag, has_shapes, expanded,
-		l.component_master, l.instance_of != -1, l.instance_unlocked)
+		l.component_master, l.instance_of != -1, l.instance_unlocked, l.side)
 	row.selected.connect(func() -> void: _on_layer_row_selected(layer_id))
 	row.multi_toggle_requested.connect(func() -> void: _on_layer_row_multi_toggle(layer_id))
 	row.toggled_visible.connect(func(on: bool) -> void: visibility_set.emit(layer_id, on))
@@ -371,9 +377,10 @@ func _make_shape_row(layer_id: int, item: Dictionary, sel_faces: Dictionary, sel
 	var fallback_name: String = item["fallback_name"]
 	var is_border := f != null and f.border_of != -1
 	var tint_target := f != null and f.tint_target
+	var side := f.side if f != null else ""
 	var row := _ShapeRow.new()
 	row.setup(layer_id, seed_id, custom_name if not custom_name.is_empty() else fallback_name, hidden,
-		_shape_selected(layer_id, item, sel_faces, sel_edges, sel_verts), is_border, tint_target)
+		_shape_selected(layer_id, item, sel_faces, sel_edges, sel_verts), is_border, tint_target, side)
 	row.set_indent(item["indent"])
 	row.set_is_last(is_last)
 	row.pressed.connect(func() -> void: _on_shape_row_selected(layer_id, seed_id))
@@ -541,6 +548,12 @@ func _on_shape_context(layer_id: int, seed_id: int, screen_pos: Vector2) -> void
 				_shape_popup.add_item("Remove Tint Target", _ShapeMenuId.UNMARK_TINT_TARGET)
 			elif tint_face.gradient == null and tint_face.pattern_recipe == -1:
 				_shape_popup.add_item("Mark as Tint Target", _ShapeMenuId.MARK_TINT_TARGET)
+		_shape_popup.add_separator()
+		var shape_side := tint_face.side if tint_face != null else ""
+		_shape_popup.add_radio_check_item("Left", _ShapeMenuId.SIDE_LEFT)
+		_shape_popup.set_item_checked(_shape_popup.get_item_index(_ShapeMenuId.SIDE_LEFT), shape_side == "left")
+		_shape_popup.add_radio_check_item("Right", _ShapeMenuId.SIDE_RIGHT)
+		_shape_popup.set_item_checked(_shape_popup.get_item_index(_ShapeMenuId.SIDE_RIGHT), shape_side == "right")
 		_shape_popup.position = Vector2i(screen_pos)
 		_shape_popup.popup()
 		return
@@ -602,6 +615,10 @@ func _on_shape_popup_action(id: int) -> void:
 					shape_tint_target_requested.emit(seed_id, true)
 				_ShapeMenuId.UNMARK_TINT_TARGET:
 					shape_tint_target_requested.emit(seed_id, false)
+				_ShapeMenuId.SIDE_LEFT:
+					shape_side_requested.emit(seed_id, "" if _doc.faces.get_side(seed_id) == "left" else "left")
+				_ShapeMenuId.SIDE_RIGHT:
+					shape_side_requested.emit(seed_id, "" if _doc.faces.get_side(seed_id) == "right" else "right")
 
 
 func _on_shape_row_drop(dragged_layer_id: int, dragged_seed_id: int, target_layer_id: int, target_seed_id: int, before: bool) -> void:
@@ -663,6 +680,10 @@ func _on_context(row: _Row, screen_pos: Vector2) -> void:
 	_popup.add_item("Color Tag…", _MenuId.COLOR_TAG)
 	_popup.add_item("Clear Tag", _MenuId.CLEAR_TAG)
 	_popup.set_item_disabled(_popup.get_item_index(_MenuId.CLEAR_TAG), row._color_tag.a <= 0.0)
+	_popup.add_radio_check_item("Left", _MenuId.SIDE_LEFT)
+	_popup.set_item_checked(_popup.get_item_index(_MenuId.SIDE_LEFT), row._side == "left")
+	_popup.add_radio_check_item("Right", _MenuId.SIDE_RIGHT)
+	_popup.set_item_checked(_popup.get_item_index(_MenuId.SIDE_RIGHT), row._side == "right")
 	_popup.add_separator()
 	_popup.add_item("Delete Layer", _MenuId.DELETE)
 	var remove_count := 1 + _doc.layers.children_of(row.layer_id).size()
@@ -692,6 +713,10 @@ func _on_popup_action(id: int) -> void:
 			color_tag_requested.emit(lid, _ctx_pos)
 		_MenuId.CLEAR_TAG:
 			color_tag_cleared.emit(lid)
+		_MenuId.SIDE_LEFT:
+			side_requested.emit(lid, "" if _ctx_row._side == "left" else "left")
+		_MenuId.SIDE_RIGHT:
+			side_requested.emit(lid, "" if _ctx_row._side == "right" else "right")
 		_MenuId.DELETE:
 			delete_requested.emit(lid)
 		_MenuId.MAKE_COMPONENT:
@@ -748,6 +773,9 @@ class _Row extends PanelRow:
 	const DOT_R := 6.0
 	const BADGE_ICON_R := 5.0
 	const BADGE_GAP := 6.0  # gap between the Component/Instance badge and the color-tag dot slot, see _badge_cx
+	const SIDE_LABEL_W := 11.0  # same idiom as FileSystemPanel's creature-facing letter badge
+	const SIDE_FONT_SIZE := 9
+	const SIDE_GAP := 6.0  # gap between the L/R side-tag letter and the Component/Instance badge slot, see _side_cx
 	enum { DROP_NONE, DROP_BEFORE, DROP_AFTER }
 
 	var layer_id := -1
@@ -762,13 +790,14 @@ class _Row extends PanelRow:
 	var _is_component := false  # see ComponentOps.is_component / .claude/docs/COMPONENTS.md
 	var _is_instance_root := false  # see ComponentOps.is_instance
 	var _instance_unlocked := false  # only meaningful when _is_instance_root
+	var _side := ""  # "", "left", "right" -- see LayerData.side
 	## Extra indent (px) for a sub-layer row, one tree-depth step past a top-level layer -- see
 	## LayersPanel._SUBLAYER_INDENT. 0 for a top-level row.
 	var _indent := 0.0
 
 
 	func setup(id: int, l_name: String, vis: bool, locked: bool, active: bool, color_tag: Color = Color(0, 0, 0, 0), has_shapes: bool = false, expanded: bool = false,
-			is_component: bool = false, is_instance_root: bool = false, instance_unlocked: bool = false) -> void:
+			is_component: bool = false, is_instance_root: bool = false, instance_unlocked: bool = false, side: String = "") -> void:
 		layer_id = id
 		_name = l_name
 		_visible_on = vis
@@ -780,6 +809,7 @@ class _Row extends PanelRow:
 		_is_component = is_component
 		_is_instance_root = is_instance_root
 		_instance_unlocked = instance_unlocked
+		_side = side
 
 
 	func set_indent(v: float) -> void:
@@ -834,6 +864,10 @@ class _Row extends PanelRow:
 		elif _is_instance_root:
 			tooltip_text = "Instance -- " + ("unlocked (colors editable)" if _instance_unlocked else "locked (readonly)")
 			_draw_instance_badge(Vector2(_badge_cx(), mid_y), _instance_unlocked)
+		if _side != "":
+			var side_label := "Left" if _side == "left" else "Right"
+			tooltip_text = side_label if tooltip_text == "" else tooltip_text + " -- " + side_label
+			_draw_side_badge(mid_y, _side)
 		if _drag_marker != DROP_NONE:
 			var y := 0.0 if _drag_marker == DROP_BEFORE else size.y - 2.0
 			draw_rect(Rect2(_name_x() - 4.0, y, size.x - _name_x(), 2.0), ThemeProvider.COLOR_ACCENT, true)
@@ -917,8 +951,15 @@ class _Row extends PanelRow:
 		return _dot_cx() - DOT_R - BADGE_GAP - BADGE_ICON_R
 
 
+	## The L/R side-tag letter's own slot (its right edge), left of the Component/Instance badge
+	## slot -- same "always reserved, only drawn when relevant" convention as _dot_cx (see
+	## _right_reserved_w).
+	func _side_label_right_x() -> float:
+		return _badge_cx() - BADGE_ICON_R - SIDE_GAP
+
+
 	func _right_reserved_w() -> float:
-		return ICON_W * 2.0 + DOT_GAP + DOT_R * 2.0 + BADGE_GAP + BADGE_ICON_R * 2.0
+		return ICON_W * 2.0 + DOT_GAP + DOT_R * 2.0 + BADGE_GAP + BADGE_ICON_R * 2.0 + SIDE_GAP + SIDE_LABEL_W
 
 
 	## Small filled diamond marking a Component master row -- see ComponentOps.is_component /
@@ -929,6 +970,17 @@ class _Row extends PanelRow:
 		var r := BADGE_ICON_R
 		var pts := PackedVector2Array([c + Vector2(0.0, -r), c + Vector2(r, 0.0), c + Vector2(0.0, r), c + Vector2(-r, 0.0)])
 		draw_colored_polygon(pts, col)
+
+
+	## Single-letter "L"/"R" glyph marking an explicit LayerData.side tag -- same idiom as
+	## FileSystemPanel's creature-facing badge letter. Explanation lives in the row's own
+	## tooltip_text (set in _draw_content) since there's no room for a label here.
+	func _draw_side_badge(mid_y: float, side: String) -> void:
+		var font := get_theme_default_font()
+		if font == null:
+			return
+		draw_string(font, Vector2(_side_label_right_x() - SIDE_LABEL_W, mid_y + 4.0), side.left(1).to_upper(),
+			HORIZONTAL_ALIGNMENT_CENTER, SIDE_LABEL_W, SIDE_FONT_SIZE, ThemeProvider.COLOR_TEXT)
 
 
 	## Hollow diamond marking an Instance root row -- filled center dot while locked (readonly),
@@ -1072,6 +1124,9 @@ class _ShapeRow extends PanelRow:
 	const NAME_X := 40.0
 	const TINT_ICON_R := 5.0
 	const TINT_GAP := 6.0  # gap between the tint-target badge and the eye icon
+	const SIDE_LABEL_W := 11.0  # same idiom as FileSystemPanel's creature-facing letter badge
+	const SIDE_FONT_SIZE := 9
+	const SIDE_GAP := 6.0  # gap between the L/R side-tag letter and the tint-target badge slot, see _side_label_right_x
 	const _TREE_GUIDE_X0 := 12.0  # guide-line X for an indent-0 (top-level) row; a sub-layer's own indent shifts it right by exactly its indent, see _draw_tree_guide
 	enum { DROP_NONE, DROP_BEFORE, DROP_AFTER }
 
@@ -1080,6 +1135,7 @@ class _ShapeRow extends PanelRow:
 	var _visible_on := true
 	var is_border := false
 	var _tint_target := false
+	var _side := ""  # "", "left", "right" -- see FaceData.side
 	var _drag_marker := DROP_NONE
 	var _indent := 0.0
 	var _is_last := true
@@ -1089,7 +1145,7 @@ class _ShapeRow extends PanelRow:
 	## canvas SelectionModel (owns a currently-selected element) OR is part of the Layers panel's own
 	## persistent multi-select (LayersPanel._selected_shape_keys) -- see CLAUDE.md "Layers panel
 	## drives handle visibility, not selection".
-	func setup(p_layer_id: int, p_seed_id: int, p_name: String, hidden: bool, selected: bool = false, p_is_border: bool = false, p_tint_target: bool = false) -> void:
+	func setup(p_layer_id: int, p_seed_id: int, p_name: String, hidden: bool, selected: bool = false, p_is_border: bool = false, p_tint_target: bool = false, p_side: String = "") -> void:
 		layer_id = p_layer_id
 		seed_id = p_seed_id
 		_name = p_name
@@ -1097,6 +1153,7 @@ class _ShapeRow extends PanelRow:
 		_is_active = selected
 		is_border = p_is_border
 		_tint_target = p_tint_target
+		_side = p_side
 
 
 	## Extra indent (px) for a row nested one level deeper than usual (a sub-layer's own shapes, or a
@@ -1122,8 +1179,14 @@ class _ShapeRow extends PanelRow:
 		return _eye_x() - TINT_GAP - TINT_ICON_R
 
 
+	## The L/R side-tag letter's own slot (its right edge), left of the tint-target badge slot --
+	## same "always reserved, only drawn when relevant" convention as _tint_cx.
+	func _side_label_right_x() -> float:
+		return _tint_cx() - TINT_ICON_R - SIDE_GAP
+
+
 	func _right_reserved_w() -> float:
-		return EYE_W + TINT_GAP + TINT_ICON_R * 2.0
+		return EYE_W + TINT_GAP + TINT_ICON_R * 2.0 + SIDE_GAP + SIDE_LABEL_W
 
 
 	func _name_x() -> float:
@@ -1152,12 +1215,16 @@ class _ShapeRow extends PanelRow:
 
 	func _draw_content(mid_y: float) -> void:
 		# the row's name is already drawn in full/ellipsized -- a hover tooltip would just repeat it,
-		# except when a tint badge is showing, where the tooltip is the badge's only explanation
+		# except when a tint badge or side tag is showing, where the tooltip is their own explanation
 		tooltip_text = "Tint target -- recolored per creature color variant at export" if _tint_target else ""
 		_draw_tree_guide(mid_y)
 		_draw_eye(Vector2(_eye_x() + EYE_W * 0.5, mid_y), 6.0, _visible_on)
 		if _tint_target:
 			_draw_tint_badge(Vector2(_tint_cx(), mid_y))
+		if _side != "":
+			var side_label := "Left" if _side == "left" else "Right"
+			tooltip_text = side_label if tooltip_text == "" else tooltip_text + " -- " + side_label
+			_draw_side_badge(mid_y, _side)
 		if _drag_marker != DROP_NONE:
 			var y := 0.0 if _drag_marker == DROP_BEFORE else size.y - 2.0
 			draw_rect(Rect2(_name_x() - 4.0, y, size.x - _name_x(), 2.0), ThemeProvider.COLOR_ACCENT, true)
@@ -1209,6 +1276,17 @@ class _ShapeRow extends PanelRow:
 			c + Vector2(r * 0.55, -r * 0.05),
 		])
 		draw_colored_polygon(tri, col)
+
+
+	## Single-letter "L"/"R" glyph marking an explicit FaceData.side tag -- same idiom as
+	## FileSystemPanel's creature-facing badge letter. Explanation lives in the row's own
+	## tooltip_text (set in _draw_content) since there's no room for a label here.
+	func _draw_side_badge(mid_y: float, side: String) -> void:
+		var font := get_theme_default_font()
+		if font == null:
+			return
+		draw_string(font, Vector2(_side_label_right_x() - SIDE_LABEL_W, mid_y + 4.0), side.left(1).to_upper(),
+			HORIZONTAL_ALIGNMENT_CENTER, SIDE_LABEL_W, SIDE_FONT_SIZE, ThemeProvider.COLOR_TEXT)
 
 
 	func _pre_input(mb: InputEventMouseButton) -> bool:

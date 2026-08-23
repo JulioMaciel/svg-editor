@@ -482,6 +482,7 @@ func _build_ui() -> void:
 	_layers.opacity_requested.connect(_on_layer_opacity_requested)
 	_layers.color_tag_requested.connect(_on_layer_color_tag_requested)
 	_layers.color_tag_cleared.connect(_on_layer_color_tag_cleared)
+	_layers.side_requested.connect(_on_layer_side_requested)
 	_layers.shape_select_requested.connect(_on_layer_shape_select)
 	_layers.panel_selection_changed.connect(_on_panel_selection_changed)
 	_layers.shape_select_kind_requested.connect(_on_layer_shape_select_kind)
@@ -497,6 +498,7 @@ func _build_ui() -> void:
 	_layers.shape_add_border_requested.connect(_on_shape_add_border_requested)
 	_layers.shape_remove_border_requested.connect(_on_shape_remove_border_requested)
 	_layers.shape_tint_target_requested.connect(_on_shape_tint_target_requested)
+	_layers.shape_side_requested.connect(_on_shape_side_requested)
 	_layers.component_master_requested.connect(_on_component_master_requested)
 	_layers.add_instance_requested.connect(_on_add_instance_requested)
 	_layers.instance_transform_requested.connect(_on_instance_transform_requested)
@@ -2392,6 +2394,14 @@ func _on_shape_tint_target_requested(seed_id: int, value: bool) -> void:
 	DebugLog.line("[layers] tint_target seed=%d -> %s" % [seed_id, value])
 
 
+## Layers panel shape-row "Left"/"Right" -- see FaceData.side.
+func _on_shape_side_requested(seed_id: int, side: String) -> void:
+	_doc.faces.set_side(seed_id, side)
+	_mark_dirty()
+	_refresh_layers()
+	DebugLog.line("[layers] side seed=%d -> '%s'" % [seed_id, side])
+
+
 ## Layers panel "Make Component"/"Remove Component" -- see ComponentOps.set_component_master /
 ## .claude/docs/COMPONENTS.md.
 func _on_component_master_requested(id: int, value: bool) -> void:
@@ -3061,6 +3071,14 @@ func _on_layer_color_tag_cleared(id: int) -> void:
 	_doc.layers.set_color_tag(id, Color(0, 0, 0, 0))
 	_mark_dirty()
 	_refresh_layers()
+
+
+## Layers panel "Left"/"Right" -- see LayerData.side.
+func _on_layer_side_requested(id: int, side: String) -> void:
+	_doc.layers.set_side(id, side)
+	_mark_dirty()
+	_refresh_layers()
+	DebugLog.line("[layers] side l%d -> '%s'" % [id, side])
 
 
 # --- Helpers ----------------------------------------------------------------

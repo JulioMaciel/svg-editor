@@ -242,21 +242,31 @@ static func instances_of_any(doc: AssetDocument, master_root_ids: Array[int]) ->
 ## TopologyOps.duplicate_layer uses), linked and fully synced once. Returns the new instance root id,
 ## or -1 on refusal (unknown/non-master master, or the master is itself an instance).
 ##
-## Naming: if this is the FIRST instance of this master AND the master's name carries a lone
+## Naming: if this is the FIRST instance of this master AND the master has an explicit
+## LayerData.side tag set, the instance gets the opposite tag and keeps the master's own name (the
+## icon carries the distinction, no text swap). Otherwise, if the master's name carries a lone
 ## directional cue (left/right/l/r/up/down/top/bottom), the instance is named with the opposite term
-## instead of "<name> instance" -- e.g. "eye L" -> "eye R", matching the same "Directional duplicate
-## naming" convention TopologyOps.duplicate_layer already uses (CLAUDE.md), so the flagship symmetric-
-## parts use case (two eyes) reads naturally. A SECOND instance of the same master falls back to the
-## plain "<name> instance" suffix -- "opposite" only makes sense once. Deliberately does NOT also
-## auto-flip (unlike duplicate_layer's own swap) -- flip is a separate, manually-set instance
-## transform (see set_instance_flip / "Instance Offset/Flip…"), not tied to the name swap here.
+## instead of "<name> instance" -- e.g. "eye L" -> "eye R" (legacy behavior for an untagged master,
+## unchanged), matching the same "Directional duplicate naming" convention TopologyOps.duplicate_layer
+## already uses (CLAUDE.md), so the flagship symmetric-parts use case (two eyes) reads naturally. A
+## SECOND instance of the same master falls back to the plain "<name> instance" suffix -- "opposite"
+## only makes sense once. Deliberately does NOT also auto-flip (unlike duplicate_layer's own swap) --
+## flip is a separate, manually-set instance transform (see set_instance_flip / "Instance
+## Offset/Flip…"), not tied to the name/tag swap here.
 static func add_instance(doc: AssetDocument, master_root_id: int) -> int:
 	var master := doc.layers.get_layer(master_root_id)
 	if master == null or not master.component_master or master.instance_root != -1:
 		return -1
 	var is_first_instance := find_instances(doc, master_root_id).is_empty()
-	var swapped_name := _opposite_directional_name(master.name) if is_first_instance else ""
-	var new_name := swapped_name if swapped_name != "" else master.name + " instance"
+	var new_side := ""
+	var new_name := master.name + " instance"
+	if is_first_instance and master.side != "":
+		new_side = TopologyOps.opposite_side(master.side)
+		new_name = master.name
+	elif is_first_instance:
+		var swapped_name := _opposite_directional_name(master.name)
+		if swapped_name != "":
+			new_name = swapped_name
 	var new_id: int
 	if master.parent_id != -1:
 		new_id = doc.layers.add_sub_layer(master.parent_id, new_name)
@@ -266,6 +276,7 @@ static func add_instance(doc: AssetDocument, master_root_id: int) -> int:
 		return -1
 	doc.layers.reorder(new_id, doc.layers.index_of(master_root_id) + 1)
 	var l := doc.layers.get_layer(new_id)
+	l.side = new_side
 	l.instance_of = master_root_id
 	l.instance_root = new_id
 	l.instance_offset = Vector2i(1, 1)

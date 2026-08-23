@@ -103,6 +103,19 @@ func test_set_tint_target() -> void:
 	assert_false(s.get_face(f).tint_target)
 
 
+func test_set_and_get_side() -> void:
+	var s := FaceStore.new()
+	var f := s.add(PackedInt32Array([1, 2, 3]), 0, Color.WHITE)
+	assert_eq(s.get_side(f), "")
+	s.set_side(f, "left")
+	assert_eq(s.get_side(f), "left")
+
+
+func test_get_side_default_for_missing_face() -> void:
+	var s := FaceStore.new()
+	assert_eq(s.get_side(999), "")
+
+
 func test_json_round_trip() -> void:
 	var s := FaceStore.new()
 	s.add(PackedInt32Array([1, 2, 3, 4]), 2, Color(0.5, 0.5, 0.5, 1.0))

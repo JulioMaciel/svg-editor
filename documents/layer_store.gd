@@ -144,6 +144,17 @@ func get_color_tag(id: int) -> Color:
 	return l.color_tag if l != null else Color(0, 0, 0, 0)
 
 
+func set_side(id: int, v: String) -> void:
+	var l := get_layer(id)
+	if l != null:
+		l.side = v
+
+
+func get_side(id: int) -> String:
+	var l := get_layer(id)
+	return l.side if l != null else ""
+
+
 func has_color_tag(id: int) -> bool:
 	return get_color_tag(id).a > 0.0
 

@@ -23,6 +23,9 @@ var gradient: FaceGradient = null
 var pattern_recipe: int = -1
 var hidden: bool = false  # Layers panel shape-row eye toggle -- editor-only (canvas draw + picking), still exports/bakes
 var name: String = ""  # Layers panel shape-row custom name; "" falls back to the auto "Shape N" label
+var side: String = ""  # "", "left", "right" -- explicit Layers-panel side tag (context menu), shown
+	# as an icon instead of hand-typed name text. Manual only -- no shape-level auto-opposite
+	# duplication exists (unlike LayerData.side), just plain carry-over in commit_duplicate_scaled.
 var border_of: int = -1  # -1: not a border. Otherwise the id of the parent face this is a live-linked 1-unit-outward Border for -- see .claude/docs/BORDER_SHAPES.md. Border geometry is derived (TopologyOps.resync_borders), never hand-edited.
 var tint_target: bool = false  # Atlas Export: this face's fill is replaced per color-variant bake (e.g. creature skin) -- see .claude/docs/CREATURE_COLOR_VARIANTS.md. Only honored when flat-fill (gradient == null and pattern_recipe == -1); silently ignored otherwise.
 
@@ -64,6 +67,8 @@ func to_json() -> Dictionary:
 		d["hidden"] = true
 	if not name.is_empty():
 		d["name"] = name
+	if not side.is_empty():
+		d["side"] = side
 	if border_of != -1:
 		d["border_of"] = border_of
 	if tint_target:
@@ -82,6 +87,7 @@ static func from_json(d: Dictionary) -> FaceData:
 	f.pattern_recipe = int(d.get("pattern_recipe", -1))
 	f.hidden = bool(d.get("hidden", false))
 	f.name = String(d.get("name", ""))
+	f.side = String(d.get("side", ""))
 	f.border_of = int(d.get("border_of", -1))
 	f.tint_target = bool(d.get("tint_target", false))
 	return f

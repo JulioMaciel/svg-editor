@@ -51,6 +51,23 @@ func test_legacy_dict_without_pattern_recipe_key_loads_unlinked() -> void:
 	assert_eq(f2.pattern_recipe, -1)
 
 
+func test_side_omitted_when_empty() -> void:
+	var f := FaceData.new(PackedInt32Array([1, 2, 3]), 0, Color.RED)
+	var d := f.to_json()
+	assert_false(d.has("side"))
+	var f2 := FaceData.from_json(d)
+	assert_eq(f2.side, "")
+
+
+func test_side_round_trips() -> void:
+	var f := FaceData.new(PackedInt32Array([1, 2, 3]), 0, Color.RED)
+	f.side = "left"
+	var d := f.to_json()
+	assert_eq(d.get("side"), "left")
+	var f2 := FaceData.from_json(d)
+	assert_eq(f2.side, "left")
+
+
 func test_gradient_round_trips() -> void:
 	var f := FaceData.new(PackedInt32Array([1, 2, 3]), 0, Color.WHITE)
 	f.gradient = FaceGradient.make_default(FaceGradient.Kind.LINEAR, [], Rect2(Vector2.ZERO, Vector2(2, 2)))
