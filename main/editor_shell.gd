@@ -612,6 +612,7 @@ func _build_draw_view() -> HBoxContainer:
 	_gradient_panel.stop_offset_committed.connect(_on_gradient_panel_offset_committed)
 	_gradient_panel.stop_color_previewed.connect(_on_gradient_panel_color_previewed)
 	_gradient_panel.stop_color_committed.connect(_on_gradient_panel_color_committed)
+	_gradient_panel.preview_alpha_changed.connect(_on_gradient_panel_preview_alpha_changed)
 
 	# Paint column: every painting tool grouped in one place, right after the canvas. Doesn't own
 	# ColorBar/GradientPanel -- they're parented into its slots here, keeping every existing setter/
@@ -2065,6 +2066,12 @@ func _refresh_gradient_panel() -> void:
 		_gradient_panel_face_id = -1
 		return
 	_gradient_panel.set_gradient(f.gradient.kind, f.gradient.stops)
+
+
+## App-only helper (GradientPanel's Alpha slider): forwarded straight to CanvasView, never touches
+## FaceGradient/GradientEditSession, no Settings write -- not persisted, not exported.
+func _on_gradient_panel_preview_alpha_changed(v: float) -> void:
+	_canvas.set_gradient_preview_alpha(v)
 
 
 func _on_gradient_panel_kind_changed(kind: int) -> void:

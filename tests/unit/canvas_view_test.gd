@@ -579,6 +579,17 @@ func test_set_gradient_baker_is_safe_to_call() -> void:
 	assert_true(true)
 
 
+## GradientPanel's app-only Alpha slider (see gradient_panel.gd's preview_alpha_changed doc) --
+## just a stored multiplier CanvasView's own draw reads, no model/Settings involved.
+func test_set_gradient_preview_alpha_stores_value() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())
+	assert_eq(c._gradient_preview_alpha, 1.0)
+	c.set_gradient_preview_alpha(0.4)
+	assert_eq(c._gradient_preview_alpha, 0.4)
+
+
 func test_gradient_handles_set_and_clear() -> void:
 	var c := CanvasView.new()
 	_mount(c)
