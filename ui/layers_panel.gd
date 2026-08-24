@@ -995,6 +995,15 @@ class _Row extends PanelRow:
 		return Rect2(_eye_x(), 0.0, ICON_W, size.y)
 
 
+	## Overrides the plain `tooltip_text` (set per-row in _draw_content, e.g. the Component/Instance/
+	## side badges below) with a hint specific to the eye icon while the mouse sits over it -- native
+	## Godot hover tooltip, not a custom Control, see PreviewAlphaPopup.
+	func _get_tooltip(at_position: Vector2) -> String:
+		if _eye_rect().has_point(at_position):
+			return "Right-click to set preview alpha"
+		return tooltip_text
+
+
 	func _lock_rect() -> Rect2:
 		return Rect2(_lock_x(), 0.0, ICON_W, size.y)
 
@@ -1338,6 +1347,14 @@ class _ShapeRow extends PanelRow:
 
 	func _eye_rect() -> Rect2:
 		return Rect2(_eye_x(), 0.0, EYE_W, size.y)
+
+
+	## See _Row._get_tooltip's doc -- same eye-icon-specific hint, mirrored here since this is a
+	## separate row class.
+	func _get_tooltip(at_position: Vector2) -> String:
+		if _eye_rect().has_point(at_position):
+			return "Right-click to set preview alpha"
+		return tooltip_text
 
 
 	## Small water-drop glyph (pointed top, round belly) marking a face tagged FaceData.tint_target --

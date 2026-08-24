@@ -97,6 +97,8 @@ static func make_theme() -> Theme:
 	# them instead of each popup repeating its own StyleBoxFlat.
 	var popup_panel := StyleBoxFlat.new()
 	popup_panel.bg_color = COLOR_PANEL_BG
+	popup_panel.border_color = COLOR_ISLAND_BORDER
+	popup_panel.set_border_width_all(1)
 	popup_panel.set_corner_radius_all(4)
 	popup_panel.content_margin_left = 8.0
 	popup_panel.content_margin_right = 8.0
