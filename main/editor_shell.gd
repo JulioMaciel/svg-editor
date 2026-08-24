@@ -3093,6 +3093,13 @@ func _on_shape_preview_alpha_requested(seed_id: int, at: Vector2) -> void:
 ## Every slider tick applies immediately and IS the final value -- no undo, no _doc.emit_changed()/
 ## _mark_dirty() (unlike _on_layer_opacity_previewed/_committed above), since this never touches the
 ## document at all.
+##
+## A shape's own Border (TopologyOps.find_border, see .claude/docs/BORDER_SHAPES.md) cascades to
+## the same alpha -- a Border is a separate, fully opaque face painted directly BEHIND its parent's
+## own silhouette, so dimming only the parent left the Border solidly visible behind it: it never
+## read as "see-through", it read as "the parent turned into the Border's flat fill color". The
+## Layers panel shows the Border as an indented child row right under its parent shape for the same
+## reason (see LayersPanel._add_shape_rows), so this mirrors that parent/child relationship.
 func _on_preview_alpha_changed(v: float) -> void:
 	if _preview_alpha_target_kind == "layer":
 		_layers.set_layer_preview_alpha(_preview_alpha_target_id, v)
@@ -3100,6 +3107,10 @@ func _on_preview_alpha_changed(v: float) -> void:
 	else:
 		_layers.set_shape_preview_alpha(_preview_alpha_target_id, v)
 		_canvas.set_face_preview_alpha(_preview_alpha_target_id, v)
+		var border_id := TopologyOps.find_border(_doc, _preview_alpha_target_id)
+		if border_id != -1:
+			_layers.set_shape_preview_alpha(border_id, v)
+			_canvas.set_face_preview_alpha(border_id, v)
 
 
 func _on_layer_color_tag_requested(id: int, at: Vector2) -> void:

@@ -154,7 +154,11 @@ eye-icon redraw) — both cleared on every document switch since layer/face ids 
 each new `AssetDocument`. Layer-level dimming folds into the same `layer_opacity` value already
 shared by fill and edge draws, so it dims both; shape-level dimming is fill-only (boundary edges
 can be shared between two adjacent faces, so "which shape's dim wins" is ambiguous — not worth
-resolving for a viewing aid).
+resolving for a viewing aid). A shape's own Border (`TopologyOps.find_border`) cascades to the same
+alpha automatically (`editor_shell._on_preview_alpha_changed`) — a Border sits fully opaque directly
+behind its parent, so dimming only the parent just revealed the Border's own flat fill instead of
+true transparency; the Border's Layers-panel row (an indented child right under its parent, see
+`LayersPanel._add_shape_rows`) updates its eye icon to match too.
 
 # Response Rules
 - Be terse. No filler.
