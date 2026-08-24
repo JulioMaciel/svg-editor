@@ -95,6 +95,9 @@ var _editing_layer_tag_id := -1  # -1: no popup-driven layer-color-tag edit in p
 var _opacity_popup: LayerOpacityPopup
 var _editing_opacity_layer_id := -1
 var _opacity_orig := 1.0
+var _preview_alpha_popup: PreviewAlphaPopup
+var _preview_alpha_target_kind := ""  # "layer" or "shape" -- which _layers/_canvas setter pair to call
+var _preview_alpha_target_id := -1
 var _component_delete_dialog: ComponentDeleteDialog
 var _pending_delete_layer_id := -1  # -1: no ComponentDeleteDialog-gated layer delete in progress
 var _pending_delete_masters: Array[int] = []
@@ -356,6 +359,10 @@ func _build_ui() -> void:
 	_opacity_popup.opacity_committed.connect(_on_layer_opacity_committed)
 	_opacity_popup.opacity_cancelled.connect(_on_layer_opacity_cancelled)
 
+	_preview_alpha_popup = PreviewAlphaPopup.new()
+	add_child(_preview_alpha_popup)
+	_preview_alpha_popup.alpha_changed.connect(_on_preview_alpha_changed)
+
 	_component_delete_dialog = ComponentDeleteDialog.new()
 	add_child(_component_delete_dialog)
 	_component_delete_dialog.cascade_delete_confirmed.connect(_on_component_delete_cascade)
@@ -480,6 +487,7 @@ func _build_ui() -> void:
 	_layers.merge_down_requested.connect(_on_layer_merge_down)
 	_layers.move_selection_requested.connect(_on_layer_move_selection)
 	_layers.opacity_requested.connect(_on_layer_opacity_requested)
+	_layers.layer_preview_alpha_requested.connect(_on_layer_preview_alpha_requested)
 	_layers.color_tag_requested.connect(_on_layer_color_tag_requested)
 	_layers.color_tag_cleared.connect(_on_layer_color_tag_cleared)
 	_layers.side_requested.connect(_on_layer_side_requested)
@@ -492,6 +500,7 @@ func _build_ui() -> void:
 	_layers.shape_hover_cleared.connect(_on_layer_shape_hover_cleared)
 	_layers.layer_hover_requested.connect(_on_layer_hover)
 	_layers.shape_visibility_set.connect(_on_shape_visibility_set)
+	_layers.shape_preview_alpha_requested.connect(_on_shape_preview_alpha_requested)
 	_layers.shape_rename_requested.connect(_on_shape_rename_requested)
 	_layers.shape_reorder_requested.connect(_on_shape_reorder_requested)
 	_layers.shape_move_to_layer_requested.connect(_on_shape_move_to_layer_requested)
@@ -612,7 +621,6 @@ func _build_draw_view() -> HBoxContainer:
 	_gradient_panel.stop_offset_committed.connect(_on_gradient_panel_offset_committed)
 	_gradient_panel.stop_color_previewed.connect(_on_gradient_panel_color_previewed)
 	_gradient_panel.stop_color_committed.connect(_on_gradient_panel_color_committed)
-	_gradient_panel.preview_alpha_changed.connect(_on_gradient_panel_preview_alpha_changed)
 
 	# Paint column: every painting tool grouped in one place, right after the canvas. Doesn't own
 	# ColorBar/GradientPanel -- they're parented into its slots here, keeping every existing setter/
@@ -958,10 +966,13 @@ func _adopt_document(doc: AssetDocument, key: String) -> void:
 func _refresh_for_document() -> void:
 	# A stale Gradient-tool target (or GradientPanel seed) from the PREVIOUS document would otherwise
 	# point at a face id that means nothing in the new one -- more likely to bite now that selection
-	# changes auto-activate the Gradient tool (see _sync_paint_target_from_selection).
+	# changes auto-activate the Gradient tool (see _sync_paint_target_from_selection). Same reasoning
+	# for the Layers panel's own preview-alpha maps: layer/face ids restart from 0/1 in every new
+	# AssetDocument, so a stale entry would otherwise silently re-apply to an unrelated element.
 	_tools.deactivate_all()
 	_gradient_panel_face_id = -1
-	_canvas.set_gradient_preview_target(-1)
+	_canvas.clear_preview_alpha()
+	_layers.clear_preview_alpha()
 	_set_active_layer(_top_layer())
 	_canvas.set_document(_doc)
 	_canvas.frame_default_view(_canvas_host.size)
@@ -2047,16 +2058,13 @@ func _on_gradient_target_changed(face_id: int) -> void:
 		return
 	if face_id == -1:
 		_gradient_panel_face_id = -1
-		_canvas.set_gradient_preview_target(-1)
 		return
 	var f := _doc.faces.get_face(face_id)
 	if f == null or f.gradient == null:
 		_gradient_panel_face_id = -1
-		_canvas.set_gradient_preview_target(-1)
 		return
 	_gradient_panel_face_id = face_id
 	_gradient_panel.set_gradient(f.gradient.kind, f.gradient.stops)
-	_canvas.set_gradient_preview_target(face_id)
 
 
 ## Re-seeds the panel from the model whenever it's tracking a target — called from
@@ -2070,12 +2078,6 @@ func _refresh_gradient_panel() -> void:
 		_gradient_panel_face_id = -1
 		return
 	_gradient_panel.set_gradient(f.gradient.kind, f.gradient.stops)
-
-
-## App-only helper (GradientPanel's Alpha slider): forwarded straight to CanvasView, never touches
-## FaceGradient/GradientEditSession, no Settings write -- not persisted, not exported.
-func _on_gradient_panel_preview_alpha_changed(v: float) -> void:
-	_canvas.set_gradient_preview_alpha(v)
 
 
 func _on_gradient_panel_kind_changed(kind: int) -> void:
@@ -3070,6 +3072,34 @@ func _on_layer_opacity_cancelled() -> void:
 	_doc.layers.set_opacity(_editing_opacity_layer_id, _opacity_orig)
 	_doc.emit_changed()
 	_editing_opacity_layer_id = -1
+
+
+## Right-click a layer/shape row's own eye icon (LayersPanel.layer_preview_alpha_requested/
+## shape_preview_alpha_requested) -- app-only viewing aid, distinct from the real, persisted,
+## exported opacity handlers above. CanvasView is the seed-value source (LayersPanel has no public
+## getters of its own, see its class doc).
+func _on_layer_preview_alpha_requested(id: int, at: Vector2) -> void:
+	_preview_alpha_target_kind = "layer"
+	_preview_alpha_target_id = id
+	_preview_alpha_popup.edit(_canvas.get_layer_preview_alpha(id), at)
+
+
+func _on_shape_preview_alpha_requested(seed_id: int, at: Vector2) -> void:
+	_preview_alpha_target_kind = "shape"
+	_preview_alpha_target_id = seed_id
+	_preview_alpha_popup.edit(_canvas.get_face_preview_alpha(seed_id), at)
+
+
+## Every slider tick applies immediately and IS the final value -- no undo, no _doc.emit_changed()/
+## _mark_dirty() (unlike _on_layer_opacity_previewed/_committed above), since this never touches the
+## document at all.
+func _on_preview_alpha_changed(v: float) -> void:
+	if _preview_alpha_target_kind == "layer":
+		_layers.set_layer_preview_alpha(_preview_alpha_target_id, v)
+		_canvas.set_layer_preview_alpha(_preview_alpha_target_id, v)
+	else:
+		_layers.set_shape_preview_alpha(_preview_alpha_target_id, v)
+		_canvas.set_face_preview_alpha(_preview_alpha_target_id, v)
 
 
 func _on_layer_color_tag_requested(id: int, at: Vector2) -> void:

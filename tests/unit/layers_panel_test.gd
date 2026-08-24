@@ -592,6 +592,23 @@ func test_row_right_click_emits_context_requested() -> void:
 	assert_eq(panel._ctx_row, row)
 
 
+## Right-click on the eye icon specifically opens PreviewAlphaPopup instead of the normal context
+## menu -- a narrower carve-out checked before the row-wide context_requested branch.
+func test_row_eye_right_click_emits_layer_preview_alpha_requested_not_context() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	var got: Array = []
+	panel.layer_preview_alpha_requested.connect(func(lid: int, at: Vector2) -> void: got.append(lid))
+	row._gui_input(_right_click(Vector2(row._eye_x() + 2.0, 13.0)))
+	assert_eq(got, [id])
+	assert_null(panel._ctx_row)  # the normal context menu never opened
+
+
 func test_select_all_context_item_emits_signal() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
@@ -970,6 +987,58 @@ func test_shape_row_eye_click_emits_shape_visibility_set() -> void:
 	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
 	shape_row._gui_input(_click(Vector2(shape_row._eye_x() + 2.0, 13.0)))
 	assert_eq(got, [[fid, false]])   # was visible by default -> toggles off
+
+
+## Right-click on a shape row's eye icon specifically opens PreviewAlphaPopup instead of the
+## normal shape context menu (which would otherwise also force-select the row).
+func test_shape_row_eye_right_click_emits_shape_preview_alpha_requested_not_context() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	var got: Array = []
+	panel.shape_preview_alpha_requested.connect(func(seed_id: int, at: Vector2) -> void: got.append(seed_id))
+	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
+	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	shape_row._gui_input(_right_click(Vector2(shape_row._eye_x() + 2.0, 13.0)))
+	assert_eq(got, [fid])
+
+
+## set_layer_preview_alpha/set_shape_preview_alpha update the matching LIVE row's eye-icon alpha
+## directly, without triggering a full refresh() (row identity survives the call).
+func test_set_layer_preview_alpha_updates_live_row_without_rebuild() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	panel.set_layer_preview_alpha(id, 0.4)
+	assert_eq(panel._list.get_child(0), row)  # same row instance, not rebuilt
+	assert_eq(row._preview_alpha, 0.4)
+
+
+func test_set_shape_preview_alpha_updates_live_row_without_rebuild() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
+	panel.set_shape_preview_alpha(fid, 0.6)
+	assert_eq(panel._list.get_child(1), shape_row)  # same row instance, not rebuilt
+	assert_eq(shape_row._preview_alpha, 0.6)
 
 
 func test_shape_row_rename_commit_emits_shape_rename_requested() -> void:

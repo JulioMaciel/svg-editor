@@ -26,24 +26,13 @@ signal stop_offset_previewed(idx: int, t: float)
 signal stop_offset_committed(idx: int, t: float)
 signal stop_color_previewed(idx: int, c: Color)
 signal stop_color_committed(idx: int, c: Color)
-## App-only preview helper, NOT a model mutation -- forwarded straight to CanvasView so an artist
-## can dial back a gradient's on-canvas opacity to see a reference image underneath while painting.
-## CanvasView applies it only to the one face this panel is currently targeting (editor_shell keeps
-## it in sync via set_gradient_preview_target, alongside set_gradient() above) -- every other
-## gradient-filled face in the document draws unaffected. Never touches FaceGradient/
-## GradientEditSession, isn't persisted (Settings or otherwise), and is excluded from atlas export
-## -- the bakers never read it, only CanvasView's own live draw does.
-signal preview_alpha_changed(v: float)
 
 const PANEL_WIDTH := 240.0
 const SWATCH_SIZE := Vector2(24, 24)
-const PREVIEW_ALPHA_STEP := 0.1
 
 var _root := VBoxContainer.new()
 var _kind_option := OptionButton.new()
 var _reverse_btn := Button.new()
-var _preview_alpha_slider := HSlider.new()
-var _preview_alpha_label := Label.new()
 var _bar := _GradientBar.new()
 var _add_btn := Button.new()
 var _stops_list := VBoxContainer.new()
@@ -69,8 +58,6 @@ func _init() -> void:
 	header.add_child(_reverse_btn)
 	_root.add_child(header)
 
-	_root.add_child(_build_preview_alpha_row())
-
 	_bar.stop_selected.connect(_highlight_row)
 	_bar.offset_previewed.connect(func(i: int, t: float) -> void: stop_offset_previewed.emit(i, t))
 	_bar.offset_committed.connect(func(i: int, t: float) -> void: stop_offset_committed.emit(i, t))
@@ -89,37 +76,6 @@ func _init() -> void:
 	_root.add_child(stops_header)
 
 	_root.add_child(_stops_list)
-
-
-## Same Label + HSlider + "%" Label layout as ColorPickerExtras' own Alpha row, so it reads as the
-## same control app-wide -- but standalone here, not attached to a ColorPicker: this dims the whole
-## gradient on canvas as a viewing aid, it does not edit any stop's own color/alpha (see
-## preview_alpha_changed's doc above).
-func _build_preview_alpha_row() -> Control:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override(&"separation", 4)
-
-	var label := Label.new()
-	label.text = "Alpha"
-	row.add_child(label)
-
-	_preview_alpha_slider.min_value = 0.0
-	_preview_alpha_slider.max_value = 1.0
-	_preview_alpha_slider.step = PREVIEW_ALPHA_STEP
-	_preview_alpha_slider.value = 1.0
-	_preview_alpha_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_preview_alpha_slider.tooltip_text = "Preview-only: dims the gradient on canvas so a reference image shows through. Not saved, not exported."
-	row.add_child(_preview_alpha_slider)
-
-	_preview_alpha_label.custom_minimum_size = Vector2(36, 0)
-	_preview_alpha_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_preview_alpha_label.text = "100%"
-	row.add_child(_preview_alpha_label)
-
-	_preview_alpha_slider.value_changed.connect(func(v: float) -> void:
-		_preview_alpha_label.text = "%d%%" % int(round(v * 100.0))
-		preview_alpha_changed.emit(v))
-	return row
 
 
 func set_baker(baker: GradientBaker) -> void:

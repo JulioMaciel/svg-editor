@@ -59,6 +59,10 @@ signal copy_requested(id: int)
 signal merge_down_requested(id: int)
 signal move_selection_requested(id: int)
 signal opacity_requested(id: int, at: Vector2)
+## Right-click a layer/sub-layer row's own EYE icon specifically (not the row body) -- opens
+## PreviewAlphaPopup, an app-only viewing aid separate from `opacity_requested`'s real, persisted,
+## exported LayerData.opacity. See set_layer_preview_alpha's doc.
+signal layer_preview_alpha_requested(id: int, at: Vector2)
 signal color_tag_requested(id: int, at: Vector2)
 signal color_tag_cleared(id: int)
 ## Right-click "Left"/"Right" on a layer row -- see LayerData.side. Clicking the already-set side
@@ -81,6 +85,9 @@ signal shape_hover_cleared
 ## shape_hover_requested (shares shape_hover_cleared for the unhover side).
 signal layer_hover_requested(layer_id: int)
 signal shape_visibility_set(seed_id: int, visible: bool)
+## Right-click a shape/Border row's own EYE icon specifically (not the row body) -- opens
+## PreviewAlphaPopup, an app-only viewing aid. See set_shape_preview_alpha's doc.
+signal shape_preview_alpha_requested(seed_id: int, at: Vector2)
 signal shape_rename_requested(seed_id: int, new_name: String)
 signal shape_reorder_requested(layer_id: int, seed_id: int, target_seed_id: int, before: bool)
 ## A _ShapeRow was dragged from a different layer and dropped directly on `target_layer_id`'s own row
@@ -137,6 +144,15 @@ var _ctx_row: _Row
 var _ctx_pos: Vector2
 var _doc: AssetDocument
 var _asset_key := ""  # current asset's store key -- persistence bucket for the state below, see set_asset_key
+## App-only per-row viewing aid (PreviewAlphaPopup, right-click a row's eye icon) -- absent key =
+## 1.0 (no override). Deliberately NOT run through _persist_state()/set_asset_key()'s Settings
+## bucket like _expanded below: session-only, mirrors CanvasView's own copy (the real source of
+## truth, see CanvasView.set_layer_preview_alpha's doc) purely so a freshly-rebuilt row (refresh()
+## tears down and recreates every row) can redraw its eye icon at the right dimmed alpha without a
+## round-trip through editor_shell. Cleared alongside CanvasView's copy on every document switch,
+## see clear_preview_alpha.
+var _layer_preview_alpha: Dictionary[int, float] = {}
+var _shape_preview_alpha: Dictionary[int, float] = {}
 var _expanded: Dictionary = {}  # layer id -> true, persisted per asset_key (Settings.UI_LAYERS_PANEL_STATE)
 ## Layer ids force-expanded because a selection currently lands inside them -- tracked separately
 ## from `_expanded` so that force only fires once per "selection enters this layer" transition,
@@ -241,6 +257,33 @@ func _persist_state() -> void:
 ## select. A layer row is drawn selected purely from `_selected_layer_ids` -- a DIRECT fact set by
 ## clicking/ctrl-clicking that row itself (see _on_layer_row_selected/_on_layer_row_multi_toggle), NOT
 ## inferred from whether all of its current children happen to also be individually selected.
+## Called by editor_shell once PreviewAlphaPopup's alpha_changed fires -- writes the panel's own
+## mirror dict, then updates the matching LIVE row's eye-icon alpha directly (a linear scan over
+## `_list.get_children()`, which is flat -- no per-row wrapper -- so this is cheap) rather than
+## triggering a full refresh() mid-drag, which would tear down and rebuild every row.
+func set_layer_preview_alpha(layer_id: int, alpha: float) -> void:
+	_layer_preview_alpha[layer_id] = alpha
+	for child in _list.get_children():
+		if child is _Row and (child as _Row).layer_id == layer_id:
+			(child as _Row).set_preview_alpha(alpha)
+			break
+
+
+func set_shape_preview_alpha(seed_id: int, alpha: float) -> void:
+	_shape_preview_alpha[seed_id] = alpha
+	for child in _list.get_children():
+		if child is _ShapeRow and (child as _ShapeRow).seed_id == seed_id:
+			(child as _ShapeRow).set_preview_alpha(alpha)
+			break
+
+
+## See _layer_preview_alpha's doc -- called by editor_shell whenever a new document is adopted,
+## alongside CanvasView.clear_preview_alpha.
+func clear_preview_alpha() -> void:
+	_layer_preview_alpha.clear()
+	_shape_preview_alpha.clear()
+
+
 func refresh(doc: AssetDocument, active_id: int, selected_faces: Array[int] = [], selected_edges: Array[int] = [], selected_vertices: Array[int] = []) -> void:
 	_doc = doc
 	_active_id = active_id
@@ -363,9 +406,11 @@ func _make_row(layer_id: int, l: LayerData, is_active: bool, has_shapes: bool, e
 	row.reorder_drop.connect(_on_row_drop)
 	row.shape_layer_drop_requested.connect(func(seed_id: int) -> void: shape_move_to_layer_requested.emit(seed_id, layer_id))
 	row.context_requested.connect(func(screen_pos: Vector2) -> void: _on_context(row, screen_pos))
+	row.preview_alpha_requested.connect(func(at: Vector2) -> void: layer_preview_alpha_requested.emit(layer_id, at))
 	row.chevron_toggled.connect(func() -> void: _toggle_expanded(layer_id))
 	row.hover_entered.connect(func() -> void: layer_hover_requested.emit(layer_id))
 	row.hover_exited.connect(func() -> void: shape_hover_cleared.emit())
+	row.set_preview_alpha(_layer_preview_alpha.get(layer_id, 1.0))
 	return row
 
 
@@ -391,6 +436,8 @@ func _make_shape_row(layer_id: int, item: Dictionary, sel_faces: Dictionary, sel
 	row.reorder_drop.connect(_on_shape_row_drop)
 	row.multi_toggle_requested.connect(func() -> void: _on_shape_multi_toggle(layer_id, seed_id))
 	row.context_requested.connect(func(screen_pos: Vector2) -> void: _on_shape_context(layer_id, seed_id, screen_pos))
+	row.preview_alpha_requested.connect(func(at: Vector2) -> void: shape_preview_alpha_requested.emit(seed_id, at))
+	row.set_preview_alpha(_shape_preview_alpha.get(seed_id, 1.0))
 	return row
 
 
@@ -760,6 +807,8 @@ class _Row extends PanelRow:
 	## shape children) -- moves the whole shape unit onto this layer, see LayersPanel.shape_layer_drop_requested.
 	signal shape_layer_drop_requested(seed_id: int)
 	signal context_requested(screen_pos: Vector2)
+	## Right-click landed on the eye icon specifically -- see LayersPanel.layer_preview_alpha_requested.
+	signal preview_alpha_requested(screen_pos: Vector2)
 	signal chevron_toggled
 	signal multi_toggle_requested
 	signal hover_entered
@@ -781,6 +830,7 @@ class _Row extends PanelRow:
 	var layer_id := -1
 	var _visible_on := true
 	var _locked := false
+	var _preview_alpha := 1.0  # app-only, see LayersPanel._layer_preview_alpha
 	var _drag_marker := DROP_NONE
 	## Accent-outlines the row while a cross-layer shape drag hovers over it.
 	var _drop_hover := false
@@ -888,9 +938,20 @@ class _Row extends PanelRow:
 		draw_dashed_line(Vector2(x, mid_y), Vector2(_name_x() - 4.0, mid_y), col, 1.0, 3.0)
 
 
+	## See LayersPanel.set_layer_preview_alpha's doc -- app-only, purely a draw-time dim of the eye
+	## glyph itself, not a model mutation.
+	func set_preview_alpha(v: float) -> void:
+		_preview_alpha = v
+		queue_redraw()
+
+
 	func _draw_eye(c: Vector2, r: float) -> void:
 		var t := ThemeProvider.COLOR_TEXT
 		var col := t if _visible_on else Color(t.r, t.g, t.b, 0.35)
+		# Compounds with the already-dimmed OFF-state alpha above when both apply (e.g. 0.35 * 0.2)
+		# -- intentional, not a bug: the row is already hidden, so a further-dimmed slash glyph is
+		# harmless and still reads correctly as "off".
+		col.a *= _preview_alpha
 		if _visible_on:
 			var pts := PackedVector2Array()
 			for i in 17:
@@ -1015,10 +1076,15 @@ class _Row extends PanelRow:
 
 
 	## Eye/lock/chevron hit-rects get first shot so toggling them doesn't also select/drag the row. A
-	## right-click opens the layer actions context menu instead (checked before the left-button-only
-	## eye/lock/chevron logic below).
+	## right-click on the eye icon specifically opens PreviewAlphaPopup instead of the row's normal
+	## context menu (checked first, since it's a narrower rect within the row this right-click branch
+	## would otherwise always win); right-click anywhere else on the row opens the layer actions
+	## context menu as before (checked before the left-button-only eye/lock/chevron logic below).
 	func _pre_input(mb: InputEventMouseButton) -> bool:
 		if mb.button_index == MOUSE_BUTTON_RIGHT:
+			if _eye_rect().has_point(mb.position):
+				preview_alpha_requested.emit(get_screen_position() + mb.position)
+				return true
 			context_requested.emit(get_screen_position() + mb.position)
 			return true
 		if mb.button_index != MOUSE_BUTTON_LEFT:
@@ -1115,6 +1181,8 @@ class _ShapeRow extends PanelRow:
 	signal hover_exited
 	signal toggled_visible(on: bool)
 	signal context_requested(screen_pos: Vector2)
+	## Right-click landed on the eye icon specifically -- see LayersPanel.shape_preview_alpha_requested.
+	signal preview_alpha_requested(screen_pos: Vector2)
 	signal multi_toggle_requested
 	## dragged_layer_id/seed_id describe the row that was picked up; target_seed_id is this row's own
 	## -- LayersPanel resolves `before` into an actual reorder from these.
@@ -1133,6 +1201,7 @@ class _ShapeRow extends PanelRow:
 	var layer_id := -1
 	var seed_id := -1
 	var _visible_on := true
+	var _preview_alpha := 1.0  # app-only, see LayersPanel._shape_preview_alpha
 	var is_border := false
 	var _tint_target := false
 	var _side := ""  # "", "left", "right" -- see FaceData.side
@@ -1245,9 +1314,17 @@ class _ShapeRow extends PanelRow:
 
 	## Same shape as _Row._draw_eye (copied, not shared -- these are separate nested classes; see
 	## the chevron-drawing precedent on _Row for why a same-file duplicate beats a shared helper here).
+	## See LayersPanel.set_shape_preview_alpha's doc -- app-only, purely a draw-time dim of the eye
+	## glyph itself, not a model mutation.
+	func set_preview_alpha(v: float) -> void:
+		_preview_alpha = v
+		queue_redraw()
+
+
 	func _draw_eye(c: Vector2, r: float, on: bool) -> void:
 		var t := ThemeProvider.COLOR_TEXT
 		var col := t if on else Color(t.r, t.g, t.b, 0.35)
+		col.a *= _preview_alpha  # see _Row._draw_eye's comment on compounding with the OFF-state alpha
 		if on:
 			var pts := PackedVector2Array()
 			for i in 17:
@@ -1289,8 +1366,16 @@ class _ShapeRow extends PanelRow:
 			HORIZONTAL_ALIGNMENT_CENTER, SIDE_LABEL_W, SIDE_FONT_SIZE, ThemeProvider.COLOR_TEXT)
 
 
+	## Right-click on the eye icon specifically opens PreviewAlphaPopup instead of the normal shape
+	## context menu (checked first, same reasoning as _Row._pre_input). Note this is a real, if
+	## minor, behavior change: right-clicking anywhere on the row (including what's now the eye's
+	## hit-rect) used to force-select it into the panel's multi-select via _on_shape_context before
+	## opening the menu -- landing on the eye now skips that implicit select.
 	func _pre_input(mb: InputEventMouseButton) -> bool:
 		if mb.button_index == MOUSE_BUTTON_RIGHT:
+			if _eye_rect().has_point(mb.position):
+				preview_alpha_requested.emit(get_screen_position() + mb.position)
+				return true
 			context_requested.emit(get_screen_position() + mb.position)
 			return true
 		if mb.button_index != MOUSE_BUTTON_LEFT:

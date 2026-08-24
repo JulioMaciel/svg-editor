@@ -38,17 +38,15 @@ var _edit_focus_vertices: Dictionary = {}  # vertex id -> true; union of the Lay
 var _texture_library: TextureLibrary  # marker-color -> recipe lookup; null = no textured faces
 var _texture_baker: TextureBaker
 var _gradient_baker: GradientBaker
-## App-only viewing aid (GradientPanel's Alpha slider, see its preview_alpha_changed doc) -- extra
-## multiplier applied ONLY to `_gradient_preview_face_id`'s own on-canvas draw (never every gradient
-## face in the document -- dimming the whole document at once defeats the point, since it's meant to
-## reveal what's BEHIND the one shape currently being painted, not blank the whole canvas), so a
-## reference image underneath shows through while painting that face's gradient. Session-only
-## (never Settings-persisted) and never read by any exporter/baker -- it's a live-draw dim, not a
-## FaceGradient/model property.
-var _gradient_preview_alpha := 1.0
-## Which face `_gradient_preview_alpha` applies to (-1: none) -- kept in sync with GradientPanel's
-## own target face by editor_shell._on_gradient_target_changed/_refresh_for_document.
-var _gradient_preview_face_id := -1
+## App-only viewing aid, set by editor_shell whenever the Layers panel's right-click-the-eye popup
+## (ui/preview_alpha_popup.gd) changes a layer's or shape's preview alpha -- dims that one element's
+## on-canvas render so a reference image underneath shows through. Absent key = 1.0 (no override).
+## Session-only (never Settings-persisted) and never read by any exporter/baker -- it's a live-draw
+## dim, not a LayerData/FaceData model property. Cleared on every document switch (clear_preview_alpha,
+## called by editor_shell._refresh_for_document) since layer/face ids restart from 0/1 in every new
+## AssetDocument -- a stale entry would otherwise silently re-apply to an unrelated element.
+var _layer_preview_alpha: Dictionary[int, float] = {}
+var _face_preview_alpha: Dictionary[int, float] = {}
 var _textured_gradient_baker := TexturedGradientBaker.new()  # gradient-tint-over-texture composite, see features/textured_gradient_baker.gd
 var _vertex_color_baker := VertexColorBaker.new()  # mesh-vertex-color fill raster bake, see features/vertex_color_baker.gd
 var _textured_vertex_color_baker := TexturedVertexColorBaker.new()  # vertex-color-tint-over-texture composite, see features/textured_vertex_color_baker.gd
@@ -206,29 +204,41 @@ func _on_gradient_baked() -> void:
 	queue_redraw()
 
 
-## See _gradient_preview_alpha's doc -- forwarded from GradientPanel's Alpha slider.
-func set_gradient_preview_alpha(v: float) -> void:
-	if is_equal_approx(v, _gradient_preview_alpha):
-		return
-	_gradient_preview_alpha = v
+## See _layer_preview_alpha's doc -- forwarded from editor_shell's PreviewAlphaPopup handler.
+func set_layer_preview_alpha(layer_id: int, alpha: float) -> void:
+	if is_equal_approx(alpha, 1.0):
+		_layer_preview_alpha.erase(layer_id)
+	else:
+		_layer_preview_alpha[layer_id] = alpha
 	queue_redraw()
 
 
-## See _gradient_preview_face_id's doc -- forwarded from editor_shell whenever the Gradient panel's
-## own target face changes (or clears).
-func set_gradient_preview_target(face_id: int) -> void:
-	if face_id == _gradient_preview_face_id:
-		return
-	_gradient_preview_face_id = face_id
+## See _face_preview_alpha's doc -- forwarded from editor_shell's PreviewAlphaPopup handler.
+func set_face_preview_alpha(face_id: int, alpha: float) -> void:
+	if is_equal_approx(alpha, 1.0):
+		_face_preview_alpha.erase(face_id)
+	else:
+		_face_preview_alpha[face_id] = alpha
 	queue_redraw()
 
 
-## `dim`, extra-multiplied by the preview Alpha slider ONLY when `fid` is the one face it targets --
-## every other gradient-filled face draws at plain `dim`, unaffected. See _gradient_preview_face_id.
-func _gradient_preview_dim(fid: int, dim: float) -> float:
-	if fid == _gradient_preview_face_id:
-		return dim * _gradient_preview_alpha
-	return dim
+## Seeds PreviewAlphaPopup's starting slider position -- CanvasView is the sole source of truth for
+## the current value (LayersPanel only mirrors it for eye-icon drawing, see its own doc).
+func get_layer_preview_alpha(layer_id: int) -> float:
+	return _layer_preview_alpha.get(layer_id, 1.0)
+
+
+func get_face_preview_alpha(face_id: int) -> float:
+	return _face_preview_alpha.get(face_id, 1.0)
+
+
+## Clears both preview-alpha maps -- called whenever the shell adopts a new document (see
+## editor_shell._refresh_for_document). Layer/face ids restart from 0/1 in every new AssetDocument
+## (LayerStore/FaceStore each own an independent _next_id counter), so a stale entry keyed by a
+## small id would otherwise silently re-apply to an unrelated element in the newly opened asset.
+func clear_preview_alpha() -> void:
+	_layer_preview_alpha.clear()
+	_face_preview_alpha.clear()
 
 
 func set_document(doc: AssetDocument) -> void:
@@ -1346,7 +1356,7 @@ func _draw_faces_and_edges() -> void:
 	for layer_id in _doc.layers.order():
 		if not _doc.layers.is_visible(layer_id):
 			continue
-		var layer_opacity := _doc.layers.get_opacity(layer_id)
+		var layer_opacity: float = _doc.layers.get_opacity(layer_id) * _layer_preview_alpha.get(layer_id, 1.0)
 		var covered: Dictionary[int, bool] = {}
 		for fid in _doc.faces.ids_in_layer(layer_id):
 			var f := _doc.faces.get_face(fid)
@@ -1355,7 +1365,12 @@ func _draw_faces_and_edges() -> void:
 			var pts := _face_points(f)
 			if pts.size() < 3:
 				continue
-			_draw_face_fill(f, pts, fid, layer_opacity)
+			# Shape-level preview alpha dims the fill only, not this face's boundary edges below --
+			# a boundary edge can be shared between two adjacent faces (see the `covered` dedup
+			# right here), so "which shape's dim wins" on a shared edge is genuinely ambiguous; not
+			# worth resolving for what's fundamentally a "see through the fill" viewing aid.
+			var face_dim: float = layer_opacity * _face_preview_alpha.get(fid, 1.0)
+			_draw_face_fill(f, pts, fid, face_dim)
 			if (_hover_kind == SelectionModel.Kind.FACE and _hover_id == fid) or _hover_preview_f.has(fid):
 				draw_colored_polygon(pts, ThemeProvider.COLOR_FACE_HOVER)
 				var hovered_loop: PackedVector2Array = pts.duplicate()
@@ -1382,11 +1397,6 @@ func _draw_faces_and_edges() -> void:
 					_draw_one_edge(e, eid, layer_opacity)
 
 
-## Every gradient branch below also multiplies in `_gradient_preview_alpha`, but ONLY for
-## `_gradient_preview_face_id` itself -- GradientPanel's app-only Alpha slider, on top of `dim`
-## (layer opacity). See _gradient_preview_face_id's doc for why every OTHER face's gradient is left
-## alone.
-##
 ## If `f.pattern_recipe` is linked: the recipe's pattern, tinted OVER by whichever tint the face
 ## currently has (gradient wins over vertex-color wins over flat, same priority the no-texture case
 ## below uses) — gradient tint (`TexturedGradientBaker`) and vertex-color tint
@@ -1407,7 +1417,7 @@ func _draw_face_fill(f: FaceData, pts: PackedVector2Array, fid: int, dim: float 
 				var bbox := _world_bbox(pts)
 				var ctex := _textured_gradient_baker.get_texture(fid, linked, f.gradient, bbox, float(_doc.px_per_cell))
 				if ctex != null:
-					draw_colored_polygon(pts, Color(1.0, 1.0, 1.0, _gradient_preview_dim(fid, dim)), _bbox_uvs(pts, bbox), ctex)
+					draw_colored_polygon(pts, Color(1.0, 1.0, 1.0, dim), _bbox_uvs(pts, bbox), ctex)
 					return
 			elif not vcolors.is_empty():
 				var vctex := _textured_vertex_color_baker.get_texture(fid, _doc, f, linked)
@@ -1424,10 +1434,10 @@ func _draw_face_fill(f: FaceData, pts: PackedVector2Array, fid: int, dim: float 
 		return
 	if f.gradient != null and _gradient_baker != null:
 		if f.gradient.kind == FaceGradient.Kind.LINEAR:
-			_draw_linear_gradient_fill(pts, f.gradient, _gradient_preview_dim(fid, dim))
+			_draw_linear_gradient_fill(pts, f.gradient, dim)
 		else:
 			var gtex := _gradient_baker.get_texture(fid, f.gradient)
-			draw_colored_polygon(pts, Color(1.0, 1.0, 1.0, _gradient_preview_dim(fid, dim)), _gradient_uvs(pts, f.gradient), gtex)
+			draw_colored_polygon(pts, Color(1.0, 1.0, 1.0, dim), _gradient_uvs(pts, f.gradient), gtex)
 		return
 	if not vcolors.is_empty():
 		_draw_vertex_color_fill(pts, f, fid, dim)
@@ -1450,10 +1460,10 @@ func _draw_face_fill(f: FaceData, pts: PackedVector2Array, fid: int, dim: float 
 func _draw_face_tint_fallback(f: FaceData, pts: PackedVector2Array, fid: int, dim: float) -> void:
 	if f.gradient != null and _gradient_baker != null:
 		if f.gradient.kind == FaceGradient.Kind.LINEAR:
-			_draw_linear_gradient_fill(pts, f.gradient, _gradient_preview_dim(fid, dim))
+			_draw_linear_gradient_fill(pts, f.gradient, dim)
 		else:
 			var gtex := _gradient_baker.get_texture(fid, f.gradient)
-			draw_colored_polygon(pts, Color(1.0, 1.0, 1.0, _gradient_preview_dim(fid, dim)), _gradient_uvs(pts, f.gradient), gtex)
+			draw_colored_polygon(pts, Color(1.0, 1.0, 1.0, dim), _gradient_uvs(pts, f.gradient), gtex)
 		return
 	var vcolors := _face_vertex_colors(f)
 	if not vcolors.is_empty():

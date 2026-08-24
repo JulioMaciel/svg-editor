@@ -579,39 +579,59 @@ func test_set_gradient_baker_is_safe_to_call() -> void:
 	assert_true(true)
 
 
-## GradientPanel's app-only Alpha slider (see gradient_panel.gd's preview_alpha_changed doc) --
-## just a stored multiplier CanvasView's own draw reads, no model/Settings involved.
-func test_set_gradient_preview_alpha_stores_value() -> void:
+## App-only per-row viewing aid, set via the Layers panel's right-click-the-eye popup
+## (PreviewAlphaPopup) -- a plain stored multiplier CanvasView's own draw reads, no model/Settings
+## involved. 1.0 (the default/no-override value) erases the dict entry rather than storing it.
+func test_set_layer_preview_alpha_stores_and_erases_at_default() -> void:
 	var c := CanvasView.new()
 	_mount(c)
 	c.set_document(AssetDocument.new())
-	assert_eq(c._gradient_preview_alpha, 1.0)
-	c.set_gradient_preview_alpha(0.4)
-	assert_eq(c._gradient_preview_alpha, 0.4)
+	assert_eq(c.get_layer_preview_alpha(3), 1.0)
+	c.set_layer_preview_alpha(3, 0.4)
+	assert_eq(c.get_layer_preview_alpha(3), 0.4)
+	assert_true(c._layer_preview_alpha.has(3))
+	c.set_layer_preview_alpha(3, 1.0)
+	assert_eq(c.get_layer_preview_alpha(3), 1.0)
+	assert_false(c._layer_preview_alpha.has(3))
 
 
-func test_set_gradient_preview_target_stores_value() -> void:
+func test_set_face_preview_alpha_stores_and_erases_at_default() -> void:
 	var c := CanvasView.new()
 	_mount(c)
 	c.set_document(AssetDocument.new())
-	assert_eq(c._gradient_preview_face_id, -1)
-	c.set_gradient_preview_target(7)
-	assert_eq(c._gradient_preview_face_id, 7)
+	assert_eq(c.get_face_preview_alpha(7), 1.0)
+	c.set_face_preview_alpha(7, 0.2)
+	assert_eq(c.get_face_preview_alpha(7), 0.2)
+	assert_true(c._face_preview_alpha.has(7))
+	c.set_face_preview_alpha(7, 1.0)
+	assert_false(c._face_preview_alpha.has(7))
 
 
-## Regression: the slider used to dim EVERY gradient-filled face in the document at once, not just
-## the one shape the Gradient panel is targeting -- _gradient_preview_dim is the single choke point
-## every gradient draw call routes through, so this pins its per-face gating directly.
-func test_gradient_preview_dim_only_applies_to_target_face() -> void:
+## Regression guard for the old feature's bug: a layer's own preview alpha must not bleed into an
+## unrelated face's, and vice versa -- each dict is keyed independently.
+func test_layer_and_face_preview_alpha_are_independent() -> void:
 	var c := CanvasView.new()
 	_mount(c)
 	c.set_document(AssetDocument.new())
-	c.set_gradient_preview_target(7)
-	c.set_gradient_preview_alpha(0.4)
-	assert_eq(c._gradient_preview_dim(7, 1.0), 0.4)
-	assert_eq(c._gradient_preview_dim(8, 1.0), 1.0)
-	c.set_gradient_preview_target(-1)
-	assert_eq(c._gradient_preview_dim(7, 1.0), 1.0)
+	c.set_layer_preview_alpha(1, 0.6)
+	c.set_face_preview_alpha(1, 0.2)  # same numeric id, different dict -- must not collide
+	assert_eq(c.get_layer_preview_alpha(1), 0.6)
+	assert_eq(c.get_face_preview_alpha(1), 0.2)
+
+
+## Layer/face ids restart from 0/1 in every new AssetDocument, so a stale entry from a previous
+## document must not silently re-apply to an unrelated element after a document switch.
+func test_clear_preview_alpha_empties_both_maps() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())
+	c.set_layer_preview_alpha(1, 0.4)
+	c.set_face_preview_alpha(2, 0.4)
+	c.clear_preview_alpha()
+	assert_eq(c.get_layer_preview_alpha(1), 1.0)
+	assert_eq(c.get_face_preview_alpha(2), 1.0)
+	assert_true(c._layer_preview_alpha.is_empty())
+	assert_true(c._face_preview_alpha.is_empty())
 
 
 func test_gradient_handles_set_and_clear() -> void:

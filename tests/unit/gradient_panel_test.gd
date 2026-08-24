@@ -1,11 +1,9 @@
 extends "res://tests/framework/node_test_case.gd"
 ## GradientPanel: pure view + intent emitter over a face's FaceGradient. set_gradient() seeds the
 ## kind dropdown/bar/stop-row list (clamping, not resetting, the bar's selected index across a
-## reseed); every control emits its own intent signal rather than mutating anything itself. Each
-## stop's own alpha is edited via the swatch's own ColorPickerButton popup (edit_alpha=true) — the
-## panel-level Alpha slider (preview_alpha_changed) is a separate, app-only viewing aid that dims
-## the whole gradient on canvas and never touches any stop's color. Each row's up/down buttons emit
-## stop_move_requested(idx, delta), disabled at
+## reseed); every control emits its own intent signal rather than mutating anything itself. Alpha
+## is edited via the swatch's own ColorPickerButton popup (edit_alpha=true) — there's no separate
+## opacity field. Each row's up/down buttons emit stop_move_requested(idx, delta), disabled at
 ## whichever end of the list has no such neighbor. Built in _init() -- same "mounted, not
 ## constructed-then-tested-cold" idiom as color_bar_test.gd. Embedded in PaintPanel since the
 ## 2026-08-10 painting-tools reorg (was a floating top-left overlay before — anchor_top_left() is
@@ -95,17 +93,6 @@ func test_reverse_button_emits_reverse_requested() -> void:
 	gp.reverse_requested.connect(func() -> void: got.append(true))
 	gp._reverse_btn.pressed.emit()
 	assert_eq(got, [true])
-
-
-func test_preview_alpha_slider_emits_preview_alpha_changed() -> void:
-	var gp := GradientPanel.new()
-	_mount(gp)
-	gp.set_gradient(FaceGradient.Kind.LINEAR, _stops())
-	var got: Array[float] = []
-	gp.preview_alpha_changed.connect(func(v: float) -> void: got.append(v))
-	gp._preview_alpha_slider.value = 0.4
-	assert_eq(got, [0.4])
-	assert_eq(gp._preview_alpha_label.text, "40%")
 
 
 func test_add_button_emits_stop_add_requested_with_sentinel() -> void:
