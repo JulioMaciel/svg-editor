@@ -141,6 +141,21 @@ duplicated geometry horizontally whenever either path fires. Shapes (`FaceData.s
 auto-derivation of their own — tag + icon only, plain carry-over on duplicate (e.g.
 `TopologyOps.commit_duplicate_scaled`), same as a shape's custom name.
 
+**Layers panel per-row preview alpha.** Right-click a layer or shape row's own eye icon (not the
+row body — that still opens the normal context menu) to open `PreviewAlphaPopup`
+(`ui/preview_alpha_popup.gd`): a floating slider, 20/40/60/80/100%, that dims that one element's
+on-canvas render and fades its own eye icon to match. Purely an app-only viewing aid (e.g. to see a
+reference image through a shape while painting) — never written to the document, excluded from
+SVG/atlas export, not persisted across sessions; distinct from a layer row's separate "Opacity…"
+context-menu item, which edits the real, persisted, exported `LayerData.opacity`. Lives as two
+id-keyed dicts in `CanvasView` (`_layer_preview_alpha`/`_face_preview_alpha`, the source of truth,
+read by `_draw_faces_and_edges`) mirrored into `LayersPanel`'s own dicts (write-only, just for
+eye-icon redraw) — both cleared on every document switch since layer/face ids restart from 0/1 in
+each new `AssetDocument`. Layer-level dimming folds into the same `layer_opacity` value already
+shared by fill and edge draws, so it dims both; shape-level dimming is fill-only (boundary edges
+can be shared between two adjacent faces, so "which shape's dim wins" is ambiguous — not worth
+resolving for a viewing aid).
+
 # Response Rules
 - Be terse. No filler.
 - One-sentence answers when possible.
