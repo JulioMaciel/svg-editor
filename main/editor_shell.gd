@@ -621,6 +621,13 @@ func _build_draw_view() -> HBoxContainer:
 	_gradient_panel.stop_offset_committed.connect(_on_gradient_panel_offset_committed)
 	_gradient_panel.stop_color_previewed.connect(_on_gradient_panel_color_previewed)
 	_gradient_panel.stop_color_committed.connect(_on_gradient_panel_color_committed)
+	_gradient_panel.handles_transparent_toggled.connect(_on_gradient_handles_transparent_toggled)
+	_gradient_panel.handles_transparent_on_approach_toggled.connect(_on_gradient_handles_transparent_on_approach_toggled)
+	var gradient_handles_transparent_on := Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_GRADIENT_HANDLES_TRANSPARENT, SettingsKeys.DEFAULT_GRADIENT_HANDLES_TRANSPARENT)
+	var gradient_handles_transparent_on_approach_on := Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_GRADIENT_HANDLES_TRANSPARENT_ON_APPROACH, SettingsKeys.DEFAULT_GRADIENT_HANDLES_TRANSPARENT_ON_APPROACH)
+	_gradient_panel.set_handle_transparency_state(gradient_handles_transparent_on, gradient_handles_transparent_on_approach_on)
+	_canvas.set_gradient_handles_fully_transparent(gradient_handles_transparent_on)
+	_canvas.set_gradient_handles_transparent_on_approach(gradient_handles_transparent_on_approach_on)
 
 	# Paint column: every painting tool grouped in one place, right after the canvas. Doesn't own
 	# ColorBar/GradientPanel -- they're parented into its slots here, keeping every existing setter/
@@ -2078,6 +2085,16 @@ func _refresh_gradient_panel() -> void:
 		_gradient_panel_face_id = -1
 		return
 	_gradient_panel.set_gradient(f.gradient.kind, f.gradient.stops)
+
+
+func _on_gradient_handles_transparent_toggled(on: bool) -> void:
+	Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_GRADIENT_HANDLES_TRANSPARENT, on)
+	_canvas.set_gradient_handles_fully_transparent(on)
+
+
+func _on_gradient_handles_transparent_on_approach_toggled(on: bool) -> void:
+	Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_GRADIENT_HANDLES_TRANSPARENT_ON_APPROACH, on)
+	_canvas.set_gradient_handles_transparent_on_approach(on)
 
 
 func _on_gradient_panel_kind_changed(kind: int) -> void:

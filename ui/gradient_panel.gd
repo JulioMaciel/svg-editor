@@ -26,6 +26,8 @@ signal stop_offset_previewed(idx: int, t: float)
 signal stop_offset_committed(idx: int, t: float)
 signal stop_color_previewed(idx: int, c: Color)
 signal stop_color_committed(idx: int, c: Color)
+signal handles_transparent_toggled(on: bool)
+signal handles_transparent_on_approach_toggled(on: bool)
 
 const PANEL_WIDTH := 240.0
 const SWATCH_SIZE := Vector2(24, 24)
@@ -37,6 +39,8 @@ var _bar := _GradientBar.new()
 var _add_btn := Button.new()
 var _stops_list := VBoxContainer.new()
 var _stops: Array[FaceGradient.Stop] = []
+var _transparent_check := CheckBox.new()
+var _transparent_on_approach_check := CheckBox.new()
 
 
 func _init() -> void:
@@ -57,6 +61,16 @@ func _init() -> void:
 	_reverse_btn.pressed.connect(func() -> void: reverse_requested.emit())
 	header.add_child(_reverse_btn)
 	_root.add_child(header)
+
+	_transparent_check.text = "Transparent handles"
+	_transparent_check.tooltip_text = "On-canvas gradient handles rest fully invisible instead of dimmed"
+	_transparent_check.toggled.connect(func(on: bool) -> void: handles_transparent_toggled.emit(on))
+	_root.add_child(_transparent_check)
+
+	_transparent_on_approach_check.text = "Stay transparent on approach"
+	_transparent_on_approach_check.tooltip_text = "Cursor approaching the handles no longer solidifies them"
+	_transparent_on_approach_check.toggled.connect(func(on: bool) -> void: handles_transparent_on_approach_toggled.emit(on))
+	_root.add_child(_transparent_on_approach_check)
 
 	_bar.stop_selected.connect(_highlight_row)
 	_bar.offset_previewed.connect(func(i: int, t: float) -> void: stop_offset_previewed.emit(i, t))
@@ -80,6 +94,12 @@ func _init() -> void:
 
 func set_baker(baker: GradientBaker) -> void:
 	_bar.set_baker(baker)
+
+
+## Seeds both handle-transparency checkboxes from Settings without emitting their toggled signals.
+func set_handle_transparency_state(fully_transparent: bool, transparent_on_approach: bool) -> void:
+	_transparent_check.set_pressed_no_signal(fully_transparent)
+	_transparent_on_approach_check.set_pressed_no_signal(transparent_on_approach)
 
 
 ## Shows/hides the Linear/Radial dropdown -- edges are linear-only with no draggable axis to

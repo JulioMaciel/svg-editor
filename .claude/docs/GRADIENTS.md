@@ -348,6 +348,19 @@ Feature (`features/`):
   handle to the whole grid and defaulted OFF — since retired outright, see CLAUDE.md "Curve/gradient
   handle drags always snap to the decimal grid") — this snaps angle rather than grid position, and
   per the user's explicit ask sits in the top-right canvas panel instead.
+- **Handle dim/solid + transparency checkboxes (2026-08-24)** — `_draw_gradient_handles` dims the
+  axis line + both p0/p1 handles to a shared rest alpha (`CanvasView.GRADIENT_HANDLE_DIM_ALPHA`,
+  0.2) that ramps to fully solid as the cursor nears either handle
+  (`GRADIENT_HANDLE_APPROACH_RADIUS`, 40px; `_gradient_handle_approach_alpha`) — one shared value
+  (`maxf` of both handles' own proximity) so approaching one end solidifies the whole axis, not just
+  the nearer corner. `GradientPanel` adds two checkboxes below its header wired straight to
+  `CanvasView`, both default OFF, persisted via `SettingsKeys.UI_GRADIENT_HANDLES_TRANSPARENT`/
+  `UI_GRADIENT_HANDLES_TRANSPARENT_ON_APPROACH`: "Transparent handles"
+  (`set_gradient_handles_fully_transparent`) drops rest alpha to 0.0 instead of 0.2; "Stay
+  transparent on approach" (`set_gradient_handles_transparent_on_approach`) additionally disables
+  the proximity ramp entirely, pinning the handles at rest alpha no matter how close the cursor
+  gets. Same viewing-aid framing as the Layers panel's per-row preview alpha (CLAUDE.md) — app-only,
+  never persisted into the document or exported.
 
 UI (`ui/`):
 - `ToolBar` — the Gradient action lives in `PaintPanel` now (`Btn.GRADIENT`/`Glyph.GRADIENT`,

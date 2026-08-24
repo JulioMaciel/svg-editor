@@ -24,6 +24,8 @@ const MAX_ZOOM := 8.0
 const VERTEX_RADIUS := 3.5
 const VERTEX_RADIUS_SELECTED := 5.0
 const GRADIENT_HANDLE_RADIUS := 6.0  # p0 (circle) / p1 (square) axis handles
+const GRADIENT_HANDLE_DIM_ALPHA := 0.2  # each handle's own alpha when cursor is far
+const GRADIENT_HANDLE_APPROACH_RADIUS := 40.0  # px: cursor distance where a handle starts solidifying
 const PICK_TOL := 9.0
 const GRADIENT_PICK_TOL := 14.0  # bigger than PICK_TOL — gradient handles are otherwise fiddly to land a click on
 const MIDDLE_CLICK_MOVE_TOL := 4.0  # px moved during a middle-button press before it counts as a pan drag, not a click
@@ -120,6 +122,11 @@ var _handle_edge_id := -1
 # Gradient handle overlay: the one face (if any) whose gradient axis handles are shown/grabbable
 # right now — set by the Paint tool while hovering/dragging a gradient-filled face.
 var _gradient_handle_face_id := -1
+# Both persisted via Settings, seeded by editor_shell from the Gradient panel's own two checkboxes
+# (see ui/gradient_panel.gd) -- rest alpha and whether cursor approach may override it, see
+# _gradient_handle_approach_alpha.
+var _gradient_handles_fully_transparent := false
+var _gradient_handles_transparent_on_approach := false
 
 # Alignment guide overlay: Figma-style smart snap guides drawn while EditTool drags a vertex/edge/
 # face/shape selection (Vertex/Edge/Face/Shape modes only — Curve mode's bend-handle drag never sets
@@ -730,6 +737,19 @@ func set_gradient_handles(face_id: int) -> void:
 
 func clear_gradient_handles() -> void:
 	set_gradient_handles(-1)
+
+
+## Gradient panel's "fully transparent" checkbox: rest alpha is 0.0 instead of the dimmed default.
+func set_gradient_handles_fully_transparent(on: bool) -> void:
+	_gradient_handles_fully_transparent = on
+	queue_redraw()
+
+
+## Gradient panel's "stay transparent on approach" checkbox: cursor proximity no longer solidifies
+## the handles -- they hold at rest alpha regardless of distance.
+func set_gradient_handles_transparent_on_approach(on: bool) -> void:
+	_gradient_handles_transparent_on_approach = on
+	queue_redraw()
 
 
 ## Test seam: which face (if any) currently has its gradient handles shown.
@@ -1805,13 +1825,34 @@ func _draw_gradient_handles() -> void:
 	var fg := f.gradient
 	var p0_screen := _world_screen(fg.p0)
 	var p1_screen := _world_screen(fg.p1)
-	draw_line(p0_screen, p1_screen, ThemeProvider.COLOR_GRADIENT_HANDLE_LINE, 1.5)
+	# The whole axis (line + both handles) sits near-transparent until the cursor approaches
+	# either end, then solidifies together -- keeps it from competing with the fill underneath
+	# while resting, without approaching one end leaving the line or other end looking abandoned.
+	var approach := maxf(_gradient_handle_approach_alpha(p0_screen), _gradient_handle_approach_alpha(p1_screen))
+	var line_color := ThemeProvider.COLOR_GRADIENT_HANDLE_LINE
+	line_color.a *= approach
+	draw_line(p0_screen, p1_screen, line_color, 1.5)
 	if fg.kind == FaceGradient.Kind.RADIAL:
 		draw_arc(p0_screen, p0_screen.distance_to(p1_screen), 0.0, TAU, 32, ThemeProvider.COLOR_GRADIENT_RADIUS_GUIDE, 1.0)
 	# p0 (origin — "move the whole axis") is a circle; p1 (direction + radius — "resize/rotate") is
 	# a square, mirroring how Figma's own on-canvas gradient handles differentiate the two roles.
-	draw_circle(p0_screen, GRADIENT_HANDLE_RADIUS, ThemeProvider.COLOR_GRADIENT_HANDLE)
-	draw_rect(Rect2(p1_screen - Vector2(GRADIENT_HANDLE_RADIUS, GRADIENT_HANDLE_RADIUS), Vector2(GRADIENT_HANDLE_RADIUS, GRADIENT_HANDLE_RADIUS) * 2.0), ThemeProvider.COLOR_GRADIENT_HANDLE, true)
+	var handle_color := ThemeProvider.COLOR_GRADIENT_HANDLE
+	handle_color.a *= approach
+	draw_circle(p0_screen, GRADIENT_HANDLE_RADIUS, handle_color)
+	draw_rect(Rect2(p1_screen - Vector2(GRADIENT_HANDLE_RADIUS, GRADIENT_HANDLE_RADIUS), Vector2(GRADIENT_HANDLE_RADIUS, GRADIENT_HANDLE_RADIUS) * 2.0), handle_color, true)
+
+
+## Dim-to-solid alpha for one gradient axis handle: rest alpha (`GRADIENT_HANDLE_DIM_ALPHA`, or 0.0
+## if the Gradient panel's "fully transparent" checkbox is on) ramping to 1.0 as `_cursor_screen`
+## closes in over `GRADIENT_HANDLE_APPROACH_RADIUS` px -- unless "stay transparent on approach" is
+## also on, which pins the result at rest alpha regardless of cursor distance.
+func _gradient_handle_approach_alpha(handle_screen: Vector2) -> float:
+	var rest_alpha := 0.0 if _gradient_handles_fully_transparent else GRADIENT_HANDLE_DIM_ALPHA
+	if _gradient_handles_transparent_on_approach:
+		return rest_alpha
+	var dist := _cursor_screen.distance_to(handle_screen)
+	var t := 1.0 - clampf(dist / GRADIENT_HANDLE_APPROACH_RADIUS, 0.0, 1.0)
+	return lerpf(rest_alpha, 1.0, t)
 
 
 ## A hollow ghost handle with a "+" at the cell where a press would drop a new vertex — shown while
