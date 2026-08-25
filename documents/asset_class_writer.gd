@@ -6,8 +6,8 @@ extends RefCounted
 ## Also generates assets_demo.gd/.tscn, a generic (never asset-name-specific) usage-reference scene
 ## exercising both classes' real API against whatever the current export actually contains -- see
 ## `build_demo_scene_source`'s own doc comment and .claude/docs/GAME_ASSET_CLASSES.md. Also generates
-## visual_asset.gd, a thin self-contained enum facade (`Visual_asset.Static`/`Shader_move`/
-## `Mesh_move`/`VX`) over StaticAssets/DynamicAssets's own StringName paths -- see
+## visual_asset.gd, a thin self-contained enum facade (`VisualAsset.Static`/`ShaderMove`/
+## `MeshMove`/`Vx`) over StaticAssets/DynamicAssets's own StringName paths -- see
 ## `build_visual_asset_source`'s own doc comment.
 ## Each generated file holds exactly ONE shared `Renderer` class (all the place/move/remove/clear
 ## logic, written once) and ONE shared `Data` class (`extends Resource`, plain per-asset fields -- no
@@ -15,19 +15,19 @@ extends RefCounted
 ## `bp_gd/bp_plant.gd`). A static-batchable asset in StaticAssets (a Prop/Wind Plant/FX-tagged asset
 ## -- see AssetClassNaming's `render_category` constants) or a creature family in DynamicAssets is
 ## then just one row in a shared `const _ROWS: Dictionary[StringName, Dictionary]` lookup table, keyed
-## by a literal lowercase StringName (`&"rock_a"`, `&"wolf"`, ...) -- not a whole hand-duplicated class
-## (reverses this file's original one-inner-class-per-asset/family design -- see CLAUDE.md's Standing
-## decision for why), not a per-asset `static var` + `_static_init()` assignment or an `enum` member
-## (2026-08-21 (2)/(3) collapsed that further), and (2026-08-22) no longer even a per-asset
+## by a literal CONSTANT_CASE StringName (`&"ROCK_A"`, `&"WOLF"`, ...) -- not a whole hand-duplicated
+## class (reverses this file's original one-inner-class-per-asset/family design -- see CLAUDE.md's
+## Standing decision for why), not a per-asset `static var` + `_static_init()` assignment or an `enum`
+## member (2026-08-21 (2)/(3) collapsed that further), and (2026-08-22) no longer even a per-asset
 ## `const NAME := &"path"` declaration ON StaticAssets/DynamicAssets themselves -- that identifier now
-## lives in exactly ONE place, `Visual_asset`'s own enum member name (see `build_visual_asset_source`'s
+## lives in exactly ONE place, `VisualAsset`'s own enum member name (see `build_visual_asset_source`'s
 ## doc comment and GAME_ASSET_CLASSES.md). Game code calls
-## `StaticAssets.spawn_immutable(Visual_asset.Static.rock_a)` /
-## `DynamicAssets.spawn_mesh_move(Visual_asset.Mesh_move.wolf)` (2026-08-23 `spawn_*` convenience
-## methods, one per `Visual_asset` category, folding the old `spawn(Visual_asset.get_..._path(...))`
+## `StaticAssets.spawn_immutable(VisualAsset.Static.ROCK_A)` /
+## `DynamicAssets.spawn_mesh_move(VisualAsset.MeshMove.WOLF)` (2026-08-23 `spawn_*` convenience
+## methods, one per `VisualAsset` category, folding the old `spawn(VisualAsset.get_..._path(...))`
 ## two-call chain into one -- deliberately added to StaticAssets/DynamicAssets rather than
-## `Visual_asset` itself, which stays a thin facade with zero reference to either render class) --
-## `Visual_asset` reads the StringName straight back off its own enum member's name via reflection
+## `VisualAsset` itself, which stays a thin facade with zero reference to either render class) --
+## `VisualAsset` reads the StringName straight back off its own enum member's name via reflection
 ## (`EnumType.find_key(member)`), so it never needs a redundant per-asset lookup table of its own
 ## either. Category
 ## and, for creatures, facing come from each entry's own `AssetDocument`-sourced fields
@@ -216,14 +216,14 @@ static func _static_renderer_class(common_res_path: String) -> String:
 
 ## One row per resolved static asset, one `_ROWS` entry -- computed once so build_static_assets_source
 ## and build_demo_scene_source/build_visual_asset_source below reference identical (collision-suffixed)
-## names without duplicating the collection/suffixing logic. "name" is the `snake_case`'d GDScript
+## names without duplicating the collection/suffixing logic. "name" is the `const_case`'d GDScript
 ## identifier (still needs `_unique_name` suffixing -- two different assets can sanitize to the same
-## lower_snake_case identifier even though their store paths never collide) -- and, since 2026-08-22,
+## CONSTANT_CASE identifier even though their store paths never collide) -- and, since 2026-08-22,
 ## IS the literal StringName `_ROWS` is keyed by too (no separate "real store path" value kept
 ## anymore -- see this file's own top-of-file doc comment and GAME_ASSET_CLASSES.md). "render_category"
 ## is the raw stored value (not just the collapsed "base"/"wind" `variant`) -- kept so
-## build_visual_asset_source/build_demo_scene_source can bucket a row into the right `Visual_asset`
-## enum (prop->Static, wind_plant->Shader_move, fx->VX). "size" (the entry's own rect size -- already
+## build_visual_asset_source/build_demo_scene_source can bucket a row into the right `VisualAsset`
+## enum (prop->Static, wind_plant->ShaderMove, fx->Vx). "size" (the entry's own rect size -- already
 ## the correct real on-screen pixel size, see build_demo_scene_source's own doc comment) has no
 ## consumer here besides the demo builder; static_assets.gd itself never bakes size in (see
 ## CLAUDE.md/GAME_ASSET_CLASSES.md "no wrapper API... size baked into the caller-supplied Transform2D").
@@ -234,7 +234,7 @@ static func _collect_static_rows(entries: Array[AtlasManifest.Entry], page_dims:
 		if AssetClassNaming.codegen_category(e.render_category) != AssetClassNaming.CATEGORY_STATIC:
 			continue
 		var dims := page_dims[e.page] if e.page < page_dims.size() else Vector2i.ONE
-		var name := _unique_name(AssetClassNaming.snake_case(e.asset_name), used_names)
+		var name := _unique_name(AssetClassNaming.const_case(e.asset_name), used_names)
 		rows.append({
 			"name": name, "page": e.page, "render_category": e.render_category,
 			"variant": AssetClassNaming.codegen_variant(e.render_category),
@@ -243,7 +243,7 @@ static func _collect_static_rows(entries: Array[AtlasManifest.Entry], page_dims:
 	return rows
 
 
-## One `_ROWS` dict-literal entry for one static asset row -- keyed by a literal `&"name"` StringName
+## One `_ROWS` dict-literal entry for one static asset row -- keyed by a literal `&"NAME"` StringName
 ## (2026-08-22: no more sibling `const NAME` declaration to reference instead -- see this file's own
 ## top-of-file doc comment), with `_KEY_PAGE`/`_KEY_VARIANT`/`_KEY_UV`/`_VARIANT_BASE`/`_VARIANT_WIND`
 ## (same-file siblings, see build_static_assets_source's own doc comment) as the inner dict's own
@@ -254,15 +254,15 @@ static func _static_row_text(row: Dictionary) -> String:
 
 
 ## Builds static_assets.gd's full source text: one shared `Renderer`/`Data` pair (see this file's own
-## doc comment), then one `_ROWS` entry (keyed by a literal lowercase StringName) per static asset (see
-## AssetClassNaming.codegen_category, driven by each entry's own stored `render_category`) -- entries
-## outside the static category are skipped, not an error. No per-asset `const` declarations anymore
-## (2026-08-22, see this file's own top-of-file doc comment) -- `Visual_asset` is the only place a
+## doc comment), then one `_ROWS` entry (keyed by a literal CONSTANT_CASE StringName) per static asset
+## (see AssetClassNaming.codegen_category, driven by each entry's own stored `render_category`) --
+## entries outside the static category are skipped, not an error. No per-asset `const` declarations
+## anymore (2026-08-22, see this file's own top-of-file doc comment) -- `VisualAsset` is the only place a
 ## per-asset symbol is declared now; game code gets the StringName `_ROWS` key from there.
 ## `common_res_path` is `_render_common.gd`'s own res:// path, preloaded once by the shared `Renderer`
 ## class. `visual_asset_res_path` is `visual_asset.gd`'s own res:// path, preloaded once as `_VisualAsset`
 ## for the `spawn_*` convenience methods below (2026-08-23) -- a preload() rather than a bare
-## `Visual_asset` reference deliberately, so this file stays independently reload()-able (this file's
+## `VisualAsset` reference deliberately, so this file stays independently reload()-able (this file's
 ## own test suite validates the generated source exactly this way, standalone, with no project-wide
 ## global-class-scan dependency -- see `tests/fixtures/dummy_visual_asset.gd`'s own doc comment).
 static func build_static_assets_source(entries: Array[AtlasManifest.Entry], page_dims: Array[Vector2i],
@@ -302,10 +302,10 @@ static func build_static_assets_source(entries: Array[AtlasManifest.Entry], page
 	lines.append("static func spawn_immutable(kind: _VisualAsset.Static) -> Renderer:")
 	lines.append("\treturn spawn(_VisualAsset.get_immutable_path(kind))")
 	lines.append("")
-	lines.append("static func spawn_shader_move(kind: _VisualAsset.Shader_move) -> Renderer:")
+	lines.append("static func spawn_shader_move(kind: _VisualAsset.ShaderMove) -> Renderer:")
 	lines.append("\treturn spawn(_VisualAsset.get_shader_move_path(kind))")
 	lines.append("")
-	lines.append("static func spawn_vx(kind: _VisualAsset.VX) -> Renderer:")
+	lines.append("static func spawn_vx(kind: _VisualAsset.Vx) -> Renderer:")
 	lines.append("\treturn spawn(_VisualAsset.get_vx_path(kind))")
 	return "\n".join(lines)
 
@@ -451,7 +451,7 @@ static func _dynamic_row_text(name: String, page: int, members: Dictionary) -> S
 ## One row per resolved creature family, one `_ROWS` entry -- computed once so
 ## build_dynamic_assets_source and build_demo_scene_source/build_visual_asset_source below reference
 ## identical (collision-suffixed) names without duplicating the family-grouping/suffixing logic.
-## "name" (the `snake_case`'d GDScript identifier, `_unique_name`-suffixed the same as the static side)
+## "name" (the `const_case`'d GDScript identifier, `_unique_name`-suffixed the same as the static side)
 ## IS the literal StringName `_ROWS` is keyed by too. "size" is one representative member's rect size
 ## (last-write-wins across facings/variants -- every one is the same creature, so any one is an
 ## adequate stand-in for demo placement/scale; see build_demo_scene_source's own doc comment).
@@ -487,7 +487,7 @@ static func _collect_dynamic_rows(entries: Array[AtlasManifest.Entry], page_dims
 		if family_name_by_raw.has(raw_family):
 			name = family_name_by_raw[raw_family]
 		else:
-			name = _unique_name(AssetClassNaming.snake_case(raw_family), family_used_names)
+			name = _unique_name(AssetClassNaming.const_case(raw_family), family_used_names)
 			family_name_by_raw[raw_family] = name
 		if not families.has(name):
 			families[name] = {}
@@ -537,11 +537,11 @@ static func _dominant_page(page_counts: Dictionary) -> int:
 
 
 ## Builds dynamic_assets.gd's full source text: one shared `Renderer`/`Data` pair, then one `_ROWS`
-## entry (keyed by a literal lowercase StringName) per creature family -- entries outside the dynamic
-## category are skipped; entries whose `AssetClassNaming.creature_family_from_name(asset_name,
+## entry (keyed by a literal CONSTANT_CASE StringName) per creature family -- entries outside the
+## dynamic category are skipped; entries whose `AssetClassNaming.creature_family_from_name(asset_name,
 ## creature_facing)` derives the same family collapse into one row, with one `facings` entry per
 ## `creature_facing`. No per-family `const` declarations anymore (2026-08-22, see this file's own
-## top-of-file doc comment) -- `Visual_asset` is the only place a per-family symbol is declared now.
+## top-of-file doc comment) -- `VisualAsset` is the only place a per-family symbol is declared now.
 ## `common_res_path` is `_render_common.gd`'s own res:// path, preloaded once by the shared `Renderer`
 ## class. `visual_asset_res_path` is `visual_asset.gd`'s own res:// path, preloaded once as
 ## `_VisualAsset` for `spawn_mesh_move` below -- see build_static_assets_source's own doc comment on
@@ -577,7 +577,7 @@ static func build_dynamic_assets_source(entries: Array[AtlasManifest.Entry], pag
 	lines.append("\tvar row: Dictionary = _ROWS[kind]")
 	lines.append("\treturn Renderer.new(Data.new(row[_KEY_PAGE], row[_KEY_FACINGS], row[_KEY_DEFAULT_FACING]))")
 	lines.append("")
-	lines.append("static func spawn_mesh_move(kind: _VisualAsset.Mesh_move) -> Renderer:")
+	lines.append("static func spawn_mesh_move(kind: _VisualAsset.MeshMove) -> Renderer:")
 	lines.append("\treturn spawn(_VisualAsset.get_mesh_move_path(kind))")
 	return "\n".join(lines)
 
@@ -605,23 +605,23 @@ static func _dynamic_row_variant_count(row: Dictionary) -> int:
 	return count
 
 
-## `[enum_name, getter_name]` on `Visual_asset` for a static row's raw `render_category` -- prop (the
-## default/fallback) and fx/wind_plant map onto `Visual_asset`'s Static/VX/Shader_move respectively
+## `[enum_name, getter_name]` on `VisualAsset` for a static row's raw `render_category` -- prop (the
+## default/fallback) and fx/wind_plant map onto `VisualAsset`'s Static/Vx/ShaderMove respectively
 ## (see build_visual_asset_source's own doc comment for the full category mapping). Only ever called
 ## with a row that already passed `AssetClassNaming.codegen_category(...) == CATEGORY_STATIC`, so
 ## "prop" is a safe fallback -- never actually reached by a creature row.
 static func _visual_ref_for_render_category(render_category: String) -> PackedStringArray:
 	if render_category == AssetClassNaming.RENDER_CATEGORY_WIND_PLANT:
-		return PackedStringArray(["Shader_move", "get_shader_move_path"])
+		return PackedStringArray(["ShaderMove", "get_shader_move_path"])
 	if render_category == AssetClassNaming.RENDER_CATEGORY_FX:
-		return PackedStringArray(["VX", "get_vx_path"])
+		return PackedStringArray(["Vx", "get_vx_path"])
 	return PackedStringArray(["Static", "get_immutable_path"])
 
 
-## Derives a `spawn_*` convenience-method name from a `Visual_asset` getter name 1:1
+## Derives a `spawn_*` convenience-method name from a `VisualAsset` getter name 1:1
 ## (`get_immutable_path` -> `spawn_immutable`) -- see build_static_assets_source's/
 ## build_dynamic_assets_source's own doc comments for why these live on StaticAssets/DynamicAssets
-## rather than on Visual_asset itself.
+## rather than on VisualAsset itself.
 static func _spawn_method_name(getter_name: String) -> String:
 	return "spawn_%s" % getter_name.trim_prefix("get_").trim_suffix("_path")
 
@@ -707,7 +707,7 @@ static func build_demo_scene_source(entries: Array[AtlasManifest.Entry], page_di
 	for i in static_rows.size():
 		var row: Dictionary = static_rows[i]
 		var ve := _visual_ref_for_render_category(row["render_category"])
-		var spawn_expr := "StaticAssets.%s(Visual_asset.%s.%s)" % [_spawn_method_name(ve[1]), ve[0], row["name"]]
+		var spawn_expr := "StaticAssets.%s(VisualAsset.%s.%s)" % [_spawn_method_name(ve[1]), ve[0], row["name"]]
 		lines.append("\tvar s%d := _scatter_static(%s, %s, SCATTER_COUNT, rng)" % [i, spawn_expr, _vector2_lit(row["size"])])
 		if i == 0:
 			lines.append("\t_click_renderer = s0")
@@ -718,7 +718,7 @@ static func build_demo_scene_source(entries: Array[AtlasManifest.Entry], page_di
 		var row: Dictionary = dynamic_rows[i]
 		var pos := Vector2((i + 1) * 200.0, _DEMO_WORLD_SIZE.y * 0.5)
 		var variant_count := _dynamic_row_variant_count(row)
-		lines.append("\tvar d%d := DynamicAssets.spawn_mesh_move(Visual_asset.Mesh_move.%s)" % [i, row["name"]])
+		lines.append("\tvar d%d := DynamicAssets.spawn_mesh_move(VisualAsset.MeshMove.%s)" % [i, row["name"]])
 		lines.append("\tadd_child(d%d)" % i)
 		if variant_count > 1:
 			# Baked color variants (see .claude/docs/CREATURE_COLOR_VARIANTS.md) -- one placed instance
@@ -850,7 +850,7 @@ static func build_demo_scene_tscn(demo_script_res_path: String) -> String:
 	return "\n".join(l)
 
 
-## One `Visual_asset` category's full enum + getter block. `none` is a PERMANENT index-0 sentinel
+## One `VisualAsset` category's full enum + getter block. `none` is a PERMANENT index-0 sentinel
 ## (present even with real rows) -- an uninitialized `var s: Static` defaults to `0` in GDScript, so
 ## `none` there means "nothing selected" reads safely instead of silently aliasing whatever the first
 ## real asset happens to be (the getter has no special case for it -- `Static.find_key(0)` legitimately
@@ -880,21 +880,21 @@ static func _visual_category_source(enum_name: String, doc_comment: String, gett
 
 ## Builds visual_asset.gd's full source text -- a thin, fully self-contained enum facade over
 ## `StaticAssets`/`DynamicAssets` (no `preload()`, no reference to either class) so a stronghold dev
-## can write `Visual_asset.Static.rock_a` instead of a raw StringName path, with compiler-checked
+## can write `VisualAsset.Static.ROCK_A` instead of a raw StringName path, with compiler-checked
 ## autocomplete/range-checking. 4 enums group assets by how they move, one per existing
-## `AssetClassNaming.RENDER_CATEGORY_*` value: prop->Static ("like rocks"), wind_plant->Shader_move
-## ("like plants, moved by wind"), creature->Mesh_move ("like walking creatures"), fx->VX ("like
+## `AssetClassNaming.RENDER_CATEGORY_*` value: prop->Static ("like rocks"), wind_plant->ShaderMove
+## ("like plants, moved by wind"), creature->MeshMove ("like walking creatures"), fx->Vx ("like
 ## bullets and spells"). This is a pure additive facade on top of `StaticAssets`/`DynamicAssets`'s own
 ## StringName-keyed internals, which stay untouched -- game code still calls
-## `StaticAssets.spawn(Visual_asset.get_immutable_path(Visual_asset.Static.rock_a))` (or the
-## Shader_move/VX equivalent) / `DynamicAssets.spawn(Visual_asset.get_mesh_move_path(...))`. Replaces
+## `StaticAssets.spawn(VisualAsset.get_immutable_path(VisualAsset.Static.ROCK_A))` (or the
+## ShaderMove/Vx equivalent) / `DynamicAssets.spawn(VisualAsset.get_mesh_move_path(...))`. Replaces
 ## the user's own hand-drafted stub of the same name/shape in place -- see GAME_ASSET_CLASSES.md.
 ##
 ## Reuses `_collect_static_rows`/`_collect_dynamic_rows` (the SAME calls `build_static_assets_source`/
 ## `build_dynamic_assets_source` make, not a separate collector) rather than recomputing row names
 ## independently per category -- both are pure functions of `(entries, page_dims)`, so calling them
 ## again here is deterministic/free of drift (same idiom `build_demo_scene_source` already relies on),
-## and critically it means a `Visual_asset` enum member's name is GUARANTEED identical to the literal
+## and critically it means a `VisualAsset` enum member's name is GUARANTEED identical to the literal
 ## StringName key `StaticAssets`/`DynamicAssets`'s own `_ROWS` uses for that same asset -- collision
 ## suffixing for the 3 static-ish categories (prop/wind_plant/fx) happens ONCE, across all three
 ## together, exactly matching `StaticAssets._ROWS`'s own single shared namespace; splitting them into
@@ -917,12 +917,12 @@ static func build_visual_asset_source(entries: Array[AtlasManifest.Entry], page_
 
 	var lines := PackedStringArray()
 	lines.append(_GENERATED_HEADER)
-	lines.append("class_name Visual_asset")
+	lines.append("class_name VisualAsset")
 	lines.append("")
 	lines.append(_visual_category_source("Static", "like rocks", "get_immutable_path", "s", static_rows))
-	lines.append(_visual_category_source("Shader_move", "like plants, moved by wind", "get_shader_move_path", "sm", shader_move_rows))
-	lines.append(_visual_category_source("Mesh_move", "like walking creatures", "get_mesh_move_path", "mm", mesh_move_rows))
-	lines.append(_visual_category_source("VX", "like bullets and spells", "get_vx_path", "v", vx_rows))
+	lines.append(_visual_category_source("ShaderMove", "like plants, moved by wind", "get_shader_move_path", "sm", shader_move_rows))
+	lines.append(_visual_category_source("MeshMove", "like walking creatures", "get_mesh_move_path", "mm", mesh_move_rows))
+	lines.append(_visual_category_source("Vx", "like bullets and spells", "get_vx_path", "v", vx_rows))
 	return "\n".join(lines)
 
 

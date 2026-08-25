@@ -13,7 +13,7 @@ GDScript files written into the same target dir on every export: `static_assets.
 (`class_name StaticAssets`), `dynamic_assets.gd` (`class_name DynamicAssets`), `_render_common.gd`
 (no `class_name` — see "Why a third, common-only file" below), (2026-08-21) `assets_demo.gd`/
 `.tscn`, a generic usage-reference scene — see "Generated demo scene" below — and (2026-08-22)
-`visual_asset.gd` (`class_name Visual_asset`), a thin enum facade — see "Visual_asset: enum facade
+`visual_asset.gd` (`class_name VisualAsset`), a thin enum facade — see "VisualAsset: enum facade
 over StaticAssets/DynamicAssets" below. **Each of the two named
 render-class files holds
 exactly ONE shared `Renderer` class + ONE shared `Data` class (`extends Resource`, plain fields, no
@@ -581,46 +581,46 @@ asset_class_writer_test.gd` covers the generated TEXT (panel present/wired when 
 absent when none does), not runtime slider-drag behavior; verify that visually against a real export
 via the mandated EXE build.
 
-## 2026-08-22: `Visual_asset` — enum facade over StaticAssets/DynamicAssets
+## 2026-08-22: `VisualAsset` — enum facade over StaticAssets/DynamicAssets
 
 The user had hand-drafted `stronghold/assets/atlas/visual_asset.gd` as a wanted-shape stub (4 enums
 grouping assets by how they move, each with a `get_*_path()` returning `&""` behind a `# TODO: read
 from static_assets.gd`) and asked for Atlas Export's own codegen to generate it for real, so game code
-can write `Visual_asset.Static.ROCK_A` — compiler-checked autocomplete/range-checking — instead of a
+can write `VisualAsset.Static.ROCK_A` — compiler-checked autocomplete/range-checking — instead of a
 raw StringName path literal. `AssetClassWriter.build_visual_asset_source(entries) -> String` now
 generates it as a 6th artifact, written by `write()` alongside the other 5 (`VISUAL_ASSET_FILENAME :=
 "visual_asset.gd"`), overwriting the hand-drafted stub in place under the same "AUTO-GENERATED... do
 not hand-edit" contract every other generated file already has.
 
 **Pure additive facade — `StaticAssets`/`DynamicAssets`'s own StringName-keyed internals are
-untouched.** `Visual_asset` has no `preload()` and no reference to either class; it only maps an enum
+untouched.** `VisualAsset` has no `preload()` and no reference to either class; it only maps an enum
 member to the same StringName path value those classes' own `const NAME := &"path"` declarations
 already carry. Game code still calls the real spawn functions itself:
-`StaticAssets.spawn(Visual_asset.get_immutable_path(Visual_asset.Static.ROCK_A))` /
-`DynamicAssets.spawn(Visual_asset.get_mesh_move_path(Visual_asset.Mesh_move.WOLF))`.
+`StaticAssets.spawn(VisualAsset.get_immutable_path(VisualAsset.Static.ROCK_A))` /
+`DynamicAssets.spawn(VisualAsset.get_mesh_move_path(VisualAsset.MeshMove.WOLF))`.
 
 **Category mapping — confirmed with the user via AskUserQuestion, one enum per existing
 `AssetClassNaming.RENDER_CATEGORY_*` value, no new render_category added:**
 - `RENDER_CATEGORY_PROP` → `Static` ("like rocks") — `get_immutable_path`
-- `RENDER_CATEGORY_WIND_PLANT` → `Shader_move` ("like plants, moved by wind") — `get_shader_move_path`
-- `RENDER_CATEGORY_CREATURE` → `Mesh_move` ("like walking creatures") — `get_mesh_move_path`, one
+- `RENDER_CATEGORY_WIND_PLANT` → `ShaderMove` ("like plants, moved by wind") — `get_shader_move_path`
+- `RENDER_CATEGORY_CREATURE` → `MeshMove` ("like walking creatures") — `get_mesh_move_path`, one
   member per creature FAMILY (`AssetClassNaming.creature_family_from_name`), not per facing entry —
   same grouping `DynamicAssets` itself uses, so the returned path always matches a real
   `DynamicAssets` const
-- `RENDER_CATEGORY_FX` → `VX` ("like bullets and spells") — `get_vx_path`. This finally gives FX a
+- `RENDER_CATEGORY_FX` → `Vx` ("like bullets and spells") — `get_vx_path`. This finally gives FX a
   real distinct treatment in generated output — it still codegens identically to Prop inside
   `StaticAssets` itself (`AssetClassNaming.codegen_variant` collapses both to `"base"`), but now reads
   as its own category at the facade layer, so a stronghold dev can't mix up a decorative prop and a
   bullet/spell asset by accident.
 
 **Identifiers kept verbatim from the user's own stub, not normalized to this generator's usual
-PascalCase** (`StaticAssets`/`DynamicAssets`) — confirmed with the user: `class_name Visual_asset`,
-enum names `Static`/`Shader_move`/`Mesh_move`/`VX`, getter names `get_immutable_path`/
+PascalCase** (`StaticAssets`/`DynamicAssets`) — confirmed with the user: `class_name VisualAsset`,
+enum names `Static`/`ShaderMove`/`MeshMove`/`Vx`, getter names `get_immutable_path`/
 `get_shader_move_path`/`get_mesh_move_path`/`get_vx_path`, matching the file the user had already
 written against.
 
 **`none` is a PERMANENT index-0 sentinel in every enum, even once real rows exist — confirmed with the
-user.** A default-constructed `var s: Visual_asset.Static` is `0` in GDScript; keeping `none` pinned to
+user.** A default-constructed `var s: VisualAsset.Static` is `0` in GDScript; keeping `none` pinned to
 index 0 means an uninitialized/unset selection reads safely as "nothing" instead of silently aliasing
 whatever the first real asset happens to be. Every getter returns `&""` for `none`. An empty category
 (nothing of that render_category exported yet) is just `enum { none }` + a 1-element path array —
@@ -640,7 +640,7 @@ sentinel.
 `_collect_static_rows`/`_collect_dynamic_rows`** (those merge prop+fx+wind_plant into one "static"
 bucket and need uv/page/size for the real `Renderer` data this facade never returns):
 `_collect_visual_rows_by_render_category(entries, render_category)` (exact-match filter, used for
-Static/Shader_move/VX) and `_collect_visual_mesh_move_rows(entries)` (creature family grouping, a
+Static/ShaderMove/Vx) and `_collect_visual_mesh_move_rows(entries)` (creature family grouping, a
 small standalone pass rather than threading `page_dims` through just to reuse
 `_collect_dynamic_rows`).
 
@@ -651,12 +651,12 @@ to substring/structural assertions the way the demo scene's tests are.
 
 ## 2026-08-22 (2): lowercase identifiers everywhere + the redundant path array removed
 
-Same day, one more round of user feedback on the `Visual_asset` facade above, once it existed to react
+Same day, one more round of user feedback on the `VisualAsset` facade above, once it existed to react
 to: (1) enum values/identifiers across ALL the generated scripts should be lowercase, not
-SCREAMING_SNAKE_CASE; (2) `Visual_asset`'s per-category `Array[StringName]` path table is redundant —
+SCREAMING_SNAKE_CASE; (2) `VisualAsset`'s per-category `Array[StringName]` path table is redundant —
 GDScript's named enums are themselves Dictionary-like at runtime, so the path can be read straight back
 off the enum member's own declared name; (3) once that's true, `StaticAssets`/`DynamicAssets` no longer
-need their own per-asset `const NAME := &"path"` declarations either — `Visual_asset` can be the only
+need their own per-asset `const NAME := &"path"` declarations either — `VisualAsset` can be the only
 place a per-asset symbol is declared at all.
 
 **Confirmed the enum-as-Dictionary claim empirically before relying on it** (`--headless --script`
@@ -685,23 +685,23 @@ mechanism that already guarded the identifier tier before this change).
 all** — `build_static_assets_source`/`build_dynamic_assets_source`'s per-row loop that used to emit
 those is gone; `_ROWS` is now built directly with a literal `&"name"` StringName as each entry's key
 (`_static_row_text`/`_dynamic_row_text`), since there's no more sibling `const` to reference the way
-2026-08-21 (6) relied on. `Visual_asset` is now the ONLY place a per-asset/family symbol is declared —
-game code gets the StringName by calling e.g. `Visual_asset.get_immutable_path(Visual_asset.Static
-.rock_a)`, never `StaticAssets.rock_a` directly (that symbol no longer exists).
+2026-08-21 (6) relied on. `VisualAsset` is now the ONLY place a per-asset/family symbol is declared —
+game code gets the StringName by calling e.g. `VisualAsset.get_immutable_path(VisualAsset.Static
+.ROCK_A)`, never `StaticAssets.ROCK_A` directly (that symbol no longer exists).
 
-**`Visual_asset`'s two bespoke `_collect_visual_*` row-collectors (2026-08-22, above) were deleted —
+**`VisualAsset`'s two bespoke `_collect_visual_*` row-collectors (2026-08-22, above) were deleted —
 `build_visual_asset_source` now reuses `_collect_static_rows`/`_collect_dynamic_rows` directly, the
 SAME calls `build_static_assets_source`/`build_dynamic_assets_source` make**, then buckets the
-already-computed static rows into Static/Shader_move/VX by each row's own (newly-added) raw
+already-computed static rows into Static/ShaderMove/Vx by each row's own (newly-added) raw
 `render_category` field. This is more than a simplification — it fixes a real correctness gap the
 first design had: `StaticAssets._ROWS` shares ONE collision-suffixing namespace across prop+wind_plant+
 fx (they're all "static" underneath), but the original `_collect_visual_rows_by_render_category`
-suffixed each of Static/Shader_move/VX INDEPENDENTLY, so two same-named assets in different categories
+suffixed each of Static/ShaderMove/Vx INDEPENDENTLY, so two same-named assets in different categories
 (e.g. a prop "rock" and an fx "rock") could each resolve to the SAME un-suffixed identifier in their
 own enum while silently colliding with each other inside `StaticAssets._ROWS` (last-write-wins,
 losing one asset's row entirely). Reusing the exact same row list `StaticAssets` itself was built from
-makes a `Visual_asset` enum member's name provably identical, by construction, to the real `_ROWS` key
-— `test_visual_asset_source_collision_spans_categories_sharing_static_rows` locks this in. Mesh_move
+makes a `VisualAsset` enum member's name provably identical, by construction, to the real `_ROWS` key
+— `test_visual_asset_source_collision_spans_categories_sharing_static_rows` locks this in. MeshMove
 has no such risk (creature families are the DynamicAssets category's own single namespace already),
 but reuses `_collect_dynamic_rows` the same way for consistency/DRY.
 
@@ -716,38 +716,38 @@ literal string `"none"` itself. A caller that spawns with that StringName hits t
 behavior, which also had no matching `_ROWS` entry and would ALSO have KeyError'd on an actual spawn
 attempt.
 
-**`assets_demo.gd`'s generated scatter/spawn calls now route through `Visual_asset` too** — was
+**`assets_demo.gd`'s generated scatter/spawn calls now route through `VisualAsset` too** — was
 `StaticAssets.spawn(StaticAssets.ROCK_A)`/`DynamicAssets.spawn(DynamicAssets.WOLF)`, now
-`StaticAssets.spawn(Visual_asset.get_immutable_path(Visual_asset.Static.rock_a))` (or the
-Shader_move/VX equivalent, picked per row via a new small `_visual_ref_for_render_category(render
+`StaticAssets.spawn(VisualAsset.get_immutable_path(VisualAsset.Static.ROCK_A))` (or the
+ShaderMove/Vx equivalent, picked per row via a new small `_visual_ref_for_render_category(render
 _category) -> PackedStringArray` returning `[enum_name, getter_name]`) /
-`DynamicAssets.spawn(Visual_asset.get_mesh_move_path(Visual_asset.Mesh_move.wolf))` — the demo scene
+`DynamicAssets.spawn(VisualAsset.get_mesh_move_path(VisualAsset.MeshMove.WOLF))` — the demo scene
 is meant to be a real usage reference, so it has to reflect the same call shape real game code now
 uses.
 
 ## 2026-08-23: `spawn_*` convenience methods, trimmed float literals, 128×128 demo grid
 
 User feedback on the generated `assets_demo.gd`: the instantiate-one-asset call was too verbose
-(`_scatter_static(Visual_asset.get_immutable_path(Visual_asset.Static.terrain_dirt), Vector2(256.000000, 256.000000), SCATTER_COUNT, rng)`),
+(`_scatter_static(VisualAsset.get_immutable_path(VisualAsset.Static.TERRAIN_DIRT), Vector2(256.000000, 256.000000), SCATTER_COUNT, rng)`),
 `Vector2`/float literals padded whole numbers with `.000000`, and the demo's world should be a
 128×128 grid rather than an arbitrary 1600×1200 pixel canvas.
 
-**`spawn_*` convenience methods, one per `Visual_asset` category, added to `StaticAssets`/
-`DynamicAssets` (not to `Visual_asset` itself).** `StaticAssets` gets `spawn_immutable(kind:
-Visual_asset.Static)`/`spawn_shader_move(kind: Visual_asset.Shader_move)`/`spawn_vx(kind:
-Visual_asset.VX)` (it renders all 3 static-ish categories through one shared `_ROWS`/`Renderer`,
-but `Visual_asset` splits them into 3 differently-typed enums for naming purposes, so 3 distinctly-
+**`spawn_*` convenience methods, one per `VisualAsset` category, added to `StaticAssets`/
+`DynamicAssets` (not to `VisualAsset` itself).** `StaticAssets` gets `spawn_immutable(kind:
+VisualAsset.Static)`/`spawn_shader_move(kind: VisualAsset.ShaderMove)`/`spawn_vx(kind:
+VisualAsset.Vx)` (it renders all 3 static-ish categories through one shared `_ROWS`/`Renderer`,
+but `VisualAsset` splits them into 3 differently-typed enums for naming purposes, so 3 distinctly-
 named methods are needed — GDScript has no method overloading); `DynamicAssets` gets just
-`spawn_mesh_move(kind: Visual_asset.Mesh_move)`. Each is a 1-line
-`return spawn(Visual_asset.get_..._path(kind))`, named 1:1 off the getter it wraps via a new
+`spawn_mesh_move(kind: VisualAsset.MeshMove)`. Each is a 1-line
+`return spawn(VisualAsset.get_..._path(kind))`, named 1:1 off the getter it wraps via a new
 `_spawn_method_name(getter_name)` helper (`get_immutable_path` -> `spawn_immutable`). Considered
-putting a `Render()`-style method on `Visual_asset` instead (what the user first asked for by name)
-— rejected: `Visual_asset` is deliberately a thin facade with **zero reference** to either render
+putting a `Render()`-style method on `VisualAsset` instead (what the user first asked for by name)
+— rejected: `VisualAsset` is deliberately a thin facade with **zero reference** to either render
 class (see its own doc comment above), and confirmed with the user to keep it that way; the
 convenience instead lives on the classes that already own spawning, which also means the shorter
 call works in real game code, not just the generated demo. Net effect: `StaticAssets.spawn(
-Visual_asset.get_immutable_path(Visual_asset.Static.rock_a))` shrinks to
-`StaticAssets.spawn_immutable(Visual_asset.Static.rock_a)`.
+VisualAsset.get_immutable_path(VisualAsset.Static.ROCK_A))` shrinks to
+`StaticAssets.spawn_immutable(VisualAsset.Static.ROCK_A)`.
 
 **`_float_lit` trims trailing zeros/the decimal point instead of always padding to 6 places.** A
 whole number (`v == roundf(v)`) emits as a bare int (`256` not `256.000000`); a fractional value
@@ -767,6 +767,36 @@ was in scope, the single-instance dynamic-family placement and the camera center
 itself now takes an already-spawned `renderer: StaticAssets.Renderer` instead of a raw `kind:
 StringName` — the caller spawns via the new `spawn_*` method and passes the `Renderer` straight in,
 since spawning is no longer something `_scatter_static` needs to do itself.
+
+## 2026-08-25: Reverted to Godot's default naming convention
+
+The user asked to drop the ad hoc casing choices from 2026-08-22/2026-08-22 (2) above and go back
+to Godot's default style-guide casing for everything this feature generates — this was a pure
+identifier-casing revert, not an architecture change (the enum-facade shape, positional/StringName-
+keyed `_ROWS` lookups, `spawn_*` convenience methods, the `none` sentinel, and row-collection reuse
+are all untouched).
+
+**Both prior customizations reverted, confirmed via AskUserQuestion:**
+- The `VisualAsset`-family identifiers kept verbatim from the user's hand-drafted stub ("Identifiers
+  kept verbatim..." above) go back to this generator's normal PascalCase: `Visual_asset` →
+  `VisualAsset`, `Shader_move` → `ShaderMove`, `Mesh_move` → `MeshMove`. `VX` becomes strict
+  PascalCase `Vx` (confirmed with the user rather than kept as an all-caps acronym) — `Static` was
+  already PascalCase, unaffected. Getter names (`get_immutable_path` etc.) are functions, already
+  snake_case under Godot's default convention, so they don't change.
+- `AssetClassNaming.snake_case` (2026-08-22 (2), lowercasing) reverted to its original name and
+  behavior, `const_case`, emitting `CONSTANT_CASE` again — Godot's default for consts/enum values.
+  This flows through to every per-asset/family `_ROWS` key and `VisualAsset` enum member: `rock_a` →
+  `ROCK_A`, `wolf` → `WOLF`, etc. `none` stays a permanent lowercase literal sentinel, unaffected —
+  it was never derived from `const_case` in the first place.
+
+Purely mechanical everywhere it touched: the 2 `AssetClassNaming.const_case` call sites in
+`_collect_static_rows`/`_collect_dynamic_rows`, the enum-name string literals in
+`build_visual_asset_source`/`_visual_ref_for_render_category`, and every generated-source string
+referencing `_VisualAsset.Static`/`.ShaderMove`/`.MeshMove`/`.Vx` across
+`build_static_assets_source`/`build_dynamic_assets_source`/`build_demo_scene_source`. Tests
+(`asset_class_naming_test.gd`, `asset_class_writer_test.gd`, `atlas_export_coordinator_test.gd`,
+`tests/fixtures/dummy_visual_asset.gd`) updated to match — same coverage, new expected casing, no
+new test cases needed since this changed no behavior beyond spelling.
 
 ## Related precedent this feature builds on
 

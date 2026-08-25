@@ -3,8 +3,8 @@ extends RefCounted
 ## Decodes an asset's stored `render_category`/`creature_facing` (`AssetDocument` fields, set via
 ## the FileSystem dock's "Render Category…" popup, `RenderCategoryPopup`) into `AssetClassWriter`'s
 ## two codegen buckets (`CATEGORY_STATIC`/`CATEGORY_DYNAMIC`) + the wind-vs-base static variant, plus
-## `snake_case` identifier sanitization shared by static-row/creature-family-name generation AND
-## `Visual_asset`'s enum member names. Replaces the original folder-path-convention decoder outright (full cutover, no path
+## `const_case` identifier sanitization shared by static-row/creature-family-name generation AND
+## `VisualAsset`'s enum member names. Replaces the original folder-path-convention decoder outright (full cutover, no path
 ## fallback — see CLAUDE.md's Standing decision and .claude/docs/GAME_ASSET_CLASSES.md). A creature's
 ## grouping "family" has no field of its own — `creature_family_from_name` derives it from the
 ## asset's own name instead (see that function's own doc comment).
@@ -60,28 +60,28 @@ static func creature_family_from_name(asset_name: String, facing: String) -> Str
 	return asset_name
 
 
-## Sanitizes an arbitrary name/text fragment into a valid GDScript identifier in lower_snake_case --
-## splits on '/', '_', '-', and whitespace, lowercases each token and joins with '_', drops any
+## Sanitizes an arbitrary name/text fragment into a valid GDScript identifier in CONSTANT_CASE --
+## splits on '/', '_', '-', and whitespace, uppercases each token and joins with '_', drops any
 ## character outside [A-Za-z0-9], and prefixes an underscore if the result would start with a digit
 ## or be empty (a GDScript identifier can't start with a digit). Used both for `AssetClassWriter`'s
 ## per-asset/family `_ROWS` StringName keys (`static_assets.gd`/`dynamic_assets.gd` -- one per static
 ## asset / creature family, no per-asset/family CLASS, see AssetClassWriter's own doc comment for the
-## Renderer/Data split) and for `Visual_asset`'s enum member names (`visual_asset.gd`) -- the SAME
-## sanitized string is used as both, by design: `Visual_asset`'s getters read a path straight back off
+## Renderer/Data split) and for `VisualAsset`'s enum member names (`visual_asset.gd`) -- the SAME
+## sanitized string is used as both, by design: `VisualAsset`'s getters read a path straight back off
 ## the enum member's own name via reflection (`EnumType.find_key(member)`), so there's no separate
-## per-asset path table to keep in sync (see GAME_ASSET_CLASSES.md's "Visual_asset" section).
-## Lowercase (not the SCREAMING_SNAKE_CASE this used to produce) at the user's explicit request, so
-## exported enum values/identifiers read lowercase throughout.
-static func snake_case(raw: String) -> String:
+## per-asset path table to keep in sync (see GAME_ASSET_CLASSES.md's "VisualAsset" section).
+## Godot's default `CONSTANT_CASE` for consts/enum values -- exported enum values/identifiers read
+## uppercase throughout, matching the rest of the generated files' PascalCase classes/enum types.
+static func const_case(raw: String) -> String:
 	var tokens := raw.replace("/", " ").replace("_", " ").replace("-", " ").split(" ", false)
 	var parts := PackedStringArray()
 	for t: String in tokens:
 		var clean := _only_alnum(t)
 		if clean.is_empty():
 			continue
-		parts.append(clean.to_lower())
+		parts.append(clean.to_upper())
 	if parts.is_empty():
-		return "_asset"
+		return "_ASSET"
 	var out := "_".join(parts)
 	if out.substr(0, 1) >= "0" and out.substr(0, 1) <= "9":
 		out = "_" + out
