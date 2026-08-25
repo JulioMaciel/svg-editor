@@ -1,5 +1,5 @@
 extends "res://tests/framework/node_test_case.gd"
-## AssetClassWriter: generated static_assets.gd/dynamic_assets.gd/_render_common.gd/visual_asset.gd
+## AssetClassWriter: generated static_assets.gd/dynamic_assets.gd/_render_common.gd/visual_assets.gd
 ## source text, built from a fake Array[AtlasManifest.Entry] -- no real bake/export needed, matching
 ## AtlasManifest's own test style (build_* is directly assertable, no disk round-trip). Category/
 ## facing are passed explicitly through `_entry()`'s trailing params. `_entry()`'s `source_path` param
@@ -15,7 +15,7 @@ extends "res://tests/framework/node_test_case.gd"
 ## family, see AssetClassWriter's own doc comment for the collapse) -- per-asset/family generated
 ## output is just one entry in a shared `const _ROWS: Dictionary[StringName, Dictionary]`, keyed by a
 ## literal CONSTANT_CASE StringName (2026-08-22 -- no more per-asset `const NAME := &"path"` declaration
-## on StaticAssets/DynamicAssets themselves; that identifier now lives in exactly one place, `VisualAsset`'s
+## on StaticAssets/DynamicAssets themselves; that identifier now lives in exactly one place, `VisualAssets`'s
 ## own enum member name, see AssetClassWriter's own doc comment and GAME_ASSET_CLASSES.md).
 ## `_DUMMY_COMMON` is a real, hand-written fixture standing in for a real export's generated
 ## _render_common.gd (which the shared `Renderer` classes preload() by path) -- see its own doc
@@ -26,7 +26,7 @@ extends "res://tests/framework/node_test_case.gd"
 const _DUMMY_SHADER := "res://tests/fixtures/dummy.gdshader"
 const _DUMMY_TEXTURE := "res://icon.svg"
 const _DUMMY_COMMON := "res://tests/fixtures/dummy_render_common.gd"
-const _DUMMY_VISUAL_ASSET := "res://tests/fixtures/dummy_visual_asset.gd"
+const _DUMMY_VISUAL_ASSETS := "res://tests/fixtures/dummy_visual_assets.gd"
 
 
 func _entry(asset_name: String, source_path: String, page: int, rect: Rect2i,
@@ -60,7 +60,7 @@ func _compiled_instance(src: String) -> RefCounted:
 
 func test_static_source_has_class_name_and_one_row_per_prop() -> void:
 	var entries: Array[AtlasManifest.Entry] = [_entry("rock_a", "rock_a", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_PROP)]
-	var src := AssetClassWriter.build_static_assets_source(entries, _page_dims(), _DUMMY_COMMON, _DUMMY_VISUAL_ASSET)
+	var src := AssetClassWriter.build_static_assets_source(entries, _page_dims(), _DUMMY_COMMON, _DUMMY_VISUAL_ASSETS)
 	assert_contains(src, "class_name StaticAssets")
 	assert_contains(src, "&\"ROCK_A\": {_KEY_PAGE:")
 
@@ -69,24 +69,24 @@ func test_static_source_has_class_name_and_one_row_per_prop() -> void:
 ## numbers emit as bare ints, fractional values keep only the digits they need.
 func test_float_literals_trim_trailing_zeros() -> void:
 	var entries: Array[AtlasManifest.Entry] = [_entry("rock_a", "rock_a", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_PROP)]
-	var src := AssetClassWriter.build_static_assets_source(entries, _page_dims(), _DUMMY_COMMON, _DUMMY_VISUAL_ASSET)
+	var src := AssetClassWriter.build_static_assets_source(entries, _page_dims(), _DUMMY_COMMON, _DUMMY_VISUAL_ASSETS)
 	# uv = Color(0/100, 0/100, 10/100, 10/100) -- 0 drops to bare int, 0.1 keeps just what it needs.
 	assert_contains(src, "_KEY_UV: Color(0, 0, 0.1, 0.1)")
 
 
-## StaticAssets gets one `spawn_*` convenience method per VisualAsset category it can render
-## (prop/wind_plant/fx all share StaticAssets' _ROWS/Renderer, but VisualAsset splits them into 3
+## StaticAssets gets one `spawn_*` convenience method per VisualAssets category it can render
+## (prop/wind_plant/fx all share StaticAssets' _ROWS/Renderer, but VisualAssets splits them into 3
 ## differently-typed enums for naming purposes -- see AssetClassWriter's own top-of-file doc
-## comment) -- each just folds `spawn(VisualAsset.get_..._path(kind))` into one call.
-func test_static_source_has_spawn_convenience_methods_typed_to_visual_asset() -> void:
+## comment) -- each just folds `spawn(VisualAssets.get_..._path(kind))` into one call.
+func test_static_source_has_spawn_convenience_methods_typed_to_visual_assets() -> void:
 	var entries: Array[AtlasManifest.Entry] = [_entry("rock_a", "rock_a", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_PROP)]
-	var src := AssetClassWriter.build_static_assets_source(entries, _page_dims(), _DUMMY_COMMON, _DUMMY_VISUAL_ASSET)
-	assert_contains(src, "static func spawn_immutable(kind: _VisualAsset.Static) -> Renderer:")
-	assert_contains(src, "\treturn spawn(_VisualAsset.get_immutable_path(kind))")
-	assert_contains(src, "static func spawn_shader_move(kind: _VisualAsset.ShaderMove) -> Renderer:")
-	assert_contains(src, "\treturn spawn(_VisualAsset.get_shader_move_path(kind))")
-	assert_contains(src, "static func spawn_vx(kind: _VisualAsset.Vx) -> Renderer:")
-	assert_contains(src, "\treturn spawn(_VisualAsset.get_vx_path(kind))")
+	var src := AssetClassWriter.build_static_assets_source(entries, _page_dims(), _DUMMY_COMMON, _DUMMY_VISUAL_ASSETS)
+	assert_contains(src, "static func spawn_immutable(kind: _VisualAssets.Static) -> Renderer:")
+	assert_contains(src, "\treturn spawn(_VisualAssets.get_immutable_path(kind))")
+	assert_contains(src, "static func spawn_shader_move(kind: _VisualAssets.ShaderMove) -> Renderer:")
+	assert_contains(src, "\treturn spawn(_VisualAssets.get_shader_move_path(kind))")
+	assert_contains(src, "static func spawn_vx(kind: _VisualAssets.Vx) -> Renderer:")
+	assert_contains(src, "\treturn spawn(_VisualAssets.get_vx_path(kind))")
 
 
 func test_static_source_names_collide_get_auto_suffixed() -> void:
@@ -94,7 +94,7 @@ func test_static_source_names_collide_get_auto_suffixed() -> void:
 		_entry("rock", "a1", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_PROP),
 		_entry("rock", "a2", 0, Rect2i(10, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_WIND_PLANT),
 	]
-	var src := AssetClassWriter.build_static_assets_source(entries, _page_dims(), _DUMMY_COMMON, _DUMMY_VISUAL_ASSET)
+	var src := AssetClassWriter.build_static_assets_source(entries, _page_dims(), _DUMMY_COMMON, _DUMMY_VISUAL_ASSETS)
 	assert_contains(src, "&\"ROCK\": {_KEY_PAGE:")
 	assert_contains(src, "&\"ROCK_2\": {_KEY_PAGE:")
 
@@ -104,22 +104,22 @@ func test_static_source_plants_reference_wind_material_others_base() -> void:
 		_entry("fern", "fern", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_WIND_PLANT),
 		_entry("rock_a", "rock_a", 0, Rect2i(10, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_PROP),
 	]
-	var src := AssetClassWriter.build_static_assets_source(entries, _page_dims(), _DUMMY_COMMON, _DUMMY_VISUAL_ASSET)
+	var src := AssetClassWriter.build_static_assets_source(entries, _page_dims(), _DUMMY_COMMON, _DUMMY_VISUAL_ASSETS)
 	assert_contains(src, "_KEY_VARIANT: _VARIANT_WIND")
 	assert_contains(src, "_KEY_VARIANT: _VARIANT_BASE")
 
 
 func test_fx_category_also_codegens_as_static_base() -> void:
 	var entries: Array[AtlasManifest.Entry] = [_entry("spark", "spark", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_FX)]
-	var src := AssetClassWriter.build_static_assets_source(entries, _page_dims(), _DUMMY_COMMON, _DUMMY_VISUAL_ASSET)
+	var src := AssetClassWriter.build_static_assets_source(entries, _page_dims(), _DUMMY_COMMON, _DUMMY_VISUAL_ASSETS)
 	assert_contains(src, "&\"SPARK\": {_KEY_PAGE:")
 	assert_contains(src, "_KEY_VARIANT: _VARIANT_BASE")
 
 
 func test_uncategorized_entry_is_skipped_gracefully() -> void:
 	var entries: Array[AtlasManifest.Entry] = [_entry("thing", "thing", 0, Rect2i(0, 0, 10, 10))]
-	var static_src := AssetClassWriter.build_static_assets_source(entries, _page_dims(), _DUMMY_COMMON, _DUMMY_VISUAL_ASSET)
-	var dynamic_src := AssetClassWriter.build_dynamic_assets_source(entries, _page_dims(), _DUMMY_COMMON, _DUMMY_VISUAL_ASSET)
+	var static_src := AssetClassWriter.build_static_assets_source(entries, _page_dims(), _DUMMY_COMMON, _DUMMY_VISUAL_ASSETS)
+	var dynamic_src := AssetClassWriter.build_dynamic_assets_source(entries, _page_dims(), _DUMMY_COMMON, _DUMMY_VISUAL_ASSETS)
 	assert_false(static_src.contains("thing"))
 	assert_false(dynamic_src.contains("thing"))
 
@@ -129,23 +129,23 @@ func test_dynamic_source_groups_facings_under_one_family_row() -> void:
 		_entry("wolf_n", "wolf_n", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_CREATURE, "n"),
 		_entry("wolf_e", "wolf_e", 0, Rect2i(10, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_CREATURE, "e"),
 	]
-	var src := AssetClassWriter.build_dynamic_assets_source(entries, _page_dims(), _DUMMY_COMMON, _DUMMY_VISUAL_ASSET)
+	var src := AssetClassWriter.build_dynamic_assets_source(entries, _page_dims(), _DUMMY_COMMON, _DUMMY_VISUAL_ASSETS)
 	assert_contains(src, "class_name DynamicAssets")
 	assert_contains(src, "\"n\": [Color(")
 	assert_contains(src, "\"e\": [Color(")
 	assert_eq(src.count("&\"WOLF\": {_KEY_PAGE: 0, _KEY_FACINGS:"), 1)
 
 
-## DynamicAssets only ever renders `VisualAsset.MeshMove` rows, so it gets exactly one
-## convenience method (unlike StaticAssets' 3) -- folds spawn(VisualAsset.get_mesh_move_path(kind))
+## DynamicAssets only ever renders `VisualAssets.MeshMove` rows, so it gets exactly one
+## convenience method (unlike StaticAssets' 3) -- folds spawn(VisualAssets.get_mesh_move_path(kind))
 ## into one call.
 func test_dynamic_source_has_spawn_mesh_move_convenience_method() -> void:
 	var entries: Array[AtlasManifest.Entry] = [
 		_entry("wolf_n", "wolf_n", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_CREATURE, "n"),
 	]
-	var src := AssetClassWriter.build_dynamic_assets_source(entries, _page_dims(), _DUMMY_COMMON, _DUMMY_VISUAL_ASSET)
-	assert_contains(src, "static func spawn_mesh_move(kind: _VisualAsset.MeshMove) -> Renderer:")
-	assert_contains(src, "\treturn spawn(_VisualAsset.get_mesh_move_path(kind))")
+	var src := AssetClassWriter.build_dynamic_assets_source(entries, _page_dims(), _DUMMY_COMMON, _DUMMY_VISUAL_ASSETS)
+	assert_contains(src, "static func spawn_mesh_move(kind: _VisualAssets.MeshMove) -> Renderer:")
+	assert_contains(src, "\treturn spawn(_VisualAssets.get_mesh_move_path(kind))")
 
 
 ## Every source path/rect combo across all N color variants shares one family, all landing on the
@@ -156,7 +156,7 @@ func test_dynamic_source_multiple_variants_produce_array_of_uv_rects_for_one_fac
 		_entry("human__v0", "human", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_CREATURE, "", 0),
 		_entry("human__v1", "human", 0, Rect2i(10, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_CREATURE, "", 1),
 	]
-	var src := AssetClassWriter.build_dynamic_assets_source(entries, _page_dims(), _DUMMY_COMMON, _DUMMY_VISUAL_ASSET)
+	var src := AssetClassWriter.build_dynamic_assets_source(entries, _page_dims(), _DUMMY_COMMON, _DUMMY_VISUAL_ASSETS)
 	assert_eq(src.count("&\"HUMAN\": {_KEY_PAGE:"), 1)
 	assert_contains(src, "\"default\": [Color(")
 	# Isolate the row's own line -- the Renderer body itself legitimately has its own "Color()"
@@ -181,7 +181,7 @@ func test_dynamic_rows_drop_facing_on_non_dominant_page() -> void:
 		_entry("wolf_s", "wolf_s", 1, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_CREATURE, "s"),
 	]
 	var dims: Array[Vector2i] = [Vector2i(100, 100), Vector2i(100, 100)]
-	var src := AssetClassWriter.build_dynamic_assets_source(entries, dims, _DUMMY_COMMON, _DUMMY_VISUAL_ASSET)
+	var src := AssetClassWriter.build_dynamic_assets_source(entries, dims, _DUMMY_COMMON, _DUMMY_VISUAL_ASSETS)
 	assert_contains(src, "&\"WOLF\": {_KEY_PAGE: 0,")
 	assert_contains(src, "\"n\": [Color(")
 	assert_contains(src, "\"e\": [Color(")
@@ -189,9 +189,9 @@ func test_dynamic_rows_drop_facing_on_non_dominant_page() -> void:
 
 
 ## Cross-project reference gap: assets_demo.gd's own generated `_click_renderer: StaticAssets.Renderer`
-## etc. reference `StaticAssets`/`DynamicAssets`/`VisualAsset` as globals that only exist once a real
+## etc. reference `StaticAssets`/`DynamicAssets`/`VisualAssets` as globals that only exist once a real
 ## export writes them into the GAME project -- svg-editor's own project never has them, so unlike
-## static_assets.gd/dynamic_assets.gd/visual_asset.gd (self-contained modulo one preload() of a real
+## static_assets.gd/dynamic_assets.gd/visual_assets.gd (self-contained modulo one preload() of a real
 ## fixture file), this suite can only assert on the generated TEXT, never `GDScript.new()+reload()` it
 ## (see AssetClassWriter's own top-of-file doc comment).
 func test_demo_scene_scatters_every_static_row_and_spawns_every_dynamic_family() -> void:
@@ -205,9 +205,9 @@ func test_demo_scene_scatters_every_static_row_and_spawns_every_dynamic_family()
 		GamePreviewRenderer.WIND_SPEED_DEFAULT, GamePreviewRenderer.WIND_STRENGTH_DEFAULT,
 		GamePreviewRenderer.WIND_PHASE_SCALE_DEFAULT)
 	assert_contains(src, "extends Node2D")
-	assert_contains(src, "StaticAssets.spawn_immutable(VisualAsset.Static.ROCK_A)")
-	assert_contains(src, "StaticAssets.spawn_shader_move(VisualAsset.ShaderMove.FERN)")
-	assert_contains(src, "DynamicAssets.spawn_mesh_move(VisualAsset.MeshMove.WOLF)")
+	assert_contains(src, "StaticAssets.spawn_immutable(VisualAssets.Static.ROCK_A)")
+	assert_contains(src, "StaticAssets.spawn_shader_move(VisualAssets.ShaderMove.FERN)")
+	assert_contains(src, "DynamicAssets.spawn_mesh_move(VisualAssets.MeshMove.WOLF)")
 	assert_contains(src, "_click_renderer = s0")
 	assert_contains(src, "func _scatter_static(renderer: StaticAssets.Renderer,")
 	assert_contains(src, "func _unhandled_input(")
@@ -289,14 +289,14 @@ func test_demo_scene_names_match_the_real_static_and_dynamic_sources() -> void:
 		_entry("rock", "a1", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_PROP),
 		_entry("rock", "a2", 0, Rect2i(10, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_PROP),
 	]
-	var static_src := AssetClassWriter.build_static_assets_source(entries, _page_dims(), _DUMMY_COMMON, _DUMMY_VISUAL_ASSET)
+	var static_src := AssetClassWriter.build_static_assets_source(entries, _page_dims(), _DUMMY_COMMON, _DUMMY_VISUAL_ASSETS)
 	var demo_src := AssetClassWriter.build_demo_scene_source(entries, _page_dims(), _DUMMY_COMMON,
 		GamePreviewRenderer.WIND_SPEED_DEFAULT, GamePreviewRenderer.WIND_STRENGTH_DEFAULT,
 		GamePreviewRenderer.WIND_PHASE_SCALE_DEFAULT)
 	assert_contains(static_src, "&\"ROCK\": {_KEY_PAGE:")
 	assert_contains(static_src, "&\"ROCK_2\": {_KEY_PAGE:")
-	assert_contains(demo_src, "VisualAsset.Static.ROCK)")
-	assert_contains(demo_src, "VisualAsset.Static.ROCK_2)")
+	assert_contains(demo_src, "VisualAssets.Static.ROCK)")
+	assert_contains(demo_src, "VisualAssets.Static.ROCK_2)")
 
 
 ## Demo world is a 128x128 grid of 32px cells (4096x4096 total) -- WORLD_SIZE is derived from
@@ -367,14 +367,14 @@ func test_spawn_and_rows_read_through_local_key_constants() -> void:
 		_entry("rock_a", "rock_a", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_PROP),
 		_entry("wolf_n", "wolf_n", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_CREATURE, "n"),
 	]
-	var static_src := AssetClassWriter.build_static_assets_source(entries, _page_dims(), _DUMMY_COMMON, _DUMMY_VISUAL_ASSET)
+	var static_src := AssetClassWriter.build_static_assets_source(entries, _page_dims(), _DUMMY_COMMON, _DUMMY_VISUAL_ASSETS)
 	assert_eq(static_src.count("const _Common := preload("), 1, "only the nested Renderer's own copy should remain, no outer-class-level one")
 	assert_contains(static_src, "const _KEY_PAGE := &\"page\"")
 	assert_contains(static_src, "Data.new(row[_KEY_PAGE], row[_KEY_VARIANT], row[_KEY_UV])")
 	assert_false(static_src.contains("row[\"page\"]"))
 	assert_false(static_src.contains("row[_Common."))
 
-	var dynamic_src := AssetClassWriter.build_dynamic_assets_source(entries, _page_dims(), _DUMMY_COMMON, _DUMMY_VISUAL_ASSET)
+	var dynamic_src := AssetClassWriter.build_dynamic_assets_source(entries, _page_dims(), _DUMMY_COMMON, _DUMMY_VISUAL_ASSETS)
 	assert_eq(dynamic_src.count("const _Common := preload("), 1, "only the nested Renderer's own copy should remain, no outer-class-level one")
 	assert_contains(dynamic_src, "const _KEY_FACINGS := &\"facings\"")
 	assert_contains(dynamic_src, "Data.new(row[_KEY_PAGE], row[_KEY_FACINGS], row[_KEY_DEFAULT_FACING])")
@@ -395,7 +395,7 @@ func test_generated_static_assets_source_parses_cleanly() -> void:
 		_entry("rock_a", "rock_a", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_PROP),
 		_entry("fern", "fern", 0, Rect2i(10, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_WIND_PLANT),
 	]
-	var src := AssetClassWriter.build_static_assets_source(entries, _page_dims(), _DUMMY_COMMON, _DUMMY_VISUAL_ASSET)
+	var src := AssetClassWriter.build_static_assets_source(entries, _page_dims(), _DUMMY_COMMON, _DUMMY_VISUAL_ASSETS)
 	var script := GDScript.new()
 	script.source_code = src
 	assert_eq(script.reload(), OK)
@@ -406,7 +406,7 @@ func test_generated_dynamic_assets_source_parses_cleanly() -> void:
 		_entry("wolf_n", "wolf_n", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_CREATURE, "n"),
 		_entry("wolf_e", "wolf_e", 0, Rect2i(10, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_CREATURE, "e"),
 	]
-	var src := AssetClassWriter.build_dynamic_assets_source(entries, _page_dims(), _DUMMY_COMMON, _DUMMY_VISUAL_ASSET)
+	var src := AssetClassWriter.build_dynamic_assets_source(entries, _page_dims(), _DUMMY_COMMON, _DUMMY_VISUAL_ASSETS)
 	var script := GDScript.new()
 	script.source_code = src
 	assert_eq(script.reload(), OK)
@@ -417,7 +417,7 @@ func test_generated_dynamic_assets_source_parses_cleanly() -> void:
 ## unconditional text, no "pass" placeholder branch to separately verify).
 func test_generated_static_assets_source_parses_cleanly_when_empty() -> void:
 	var entries: Array[AtlasManifest.Entry] = []
-	var src := AssetClassWriter.build_static_assets_source(entries, _page_dims(), _DUMMY_COMMON, _DUMMY_VISUAL_ASSET)
+	var src := AssetClassWriter.build_static_assets_source(entries, _page_dims(), _DUMMY_COMMON, _DUMMY_VISUAL_ASSETS)
 	assert_contains(src, "const _ROWS: Dictionary[StringName, Dictionary] = {}")
 	var script := GDScript.new()
 	script.source_code = src
@@ -428,11 +428,11 @@ func test_generated_static_assets_source_parses_cleanly_when_empty() -> void:
 ## including the instance_count-wipe trap the design has to work around (see
 ## AssetClassWriter._static_renderer_class's own doc comment on _grow_to). `spawn()` is called with a
 ## bare `&"ROCK_A"` StringName literal directly -- there's no more `inst.ROCK_A` const to read it off
-## of (removed 2026-08-22; that identifier now lives only on `VisualAsset`, which this suite doesn't
+## of (removed 2026-08-22; that identifier now lives only on `VisualAssets`, which this suite doesn't
 ## need here since the literal value is already known).
 func test_generated_static_asset_place_remove_reuses_slot() -> void:
 	var entries: Array[AtlasManifest.Entry] = [_entry("rock_a", "rock_a", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_PROP)]
-	var src := AssetClassWriter.build_static_assets_source(entries, _page_dims(), _DUMMY_COMMON, _DUMMY_VISUAL_ASSET)
+	var src := AssetClassWriter.build_static_assets_source(entries, _page_dims(), _DUMMY_COMMON, _DUMMY_VISUAL_ASSETS)
 	var inst := _compiled_instance(src)
 	var rock: MultiMeshInstance2D = inst.spawn(&"ROCK_A")
 	_mount(rock)
@@ -455,7 +455,7 @@ func test_generated_static_asset_place_remove_reuses_slot() -> void:
 ## `.get()` for a real, in-environment check that growth actually happened.
 func test_generated_static_asset_grows_capacity_and_ids_stay_unique() -> void:
 	var entries: Array[AtlasManifest.Entry] = [_entry("rock_a", "rock_a", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_PROP)]
-	var src := AssetClassWriter.build_static_assets_source(entries, _page_dims(), _DUMMY_COMMON, _DUMMY_VISUAL_ASSET)
+	var src := AssetClassWriter.build_static_assets_source(entries, _page_dims(), _DUMMY_COMMON, _DUMMY_VISUAL_ASSETS)
 	var inst := _compiled_instance(src)
 	var rock: MultiMeshInstance2D = inst.spawn(&"ROCK_A")
 	_mount(rock)
@@ -480,7 +480,7 @@ func test_generated_dynamic_asset_place_set_uv_reuses_slot() -> void:
 		_entry("wolf_n", "wolf_n", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_CREATURE, "n"),
 		_entry("wolf_e", "wolf_e", 0, Rect2i(10, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_CREATURE, "e"),
 	]
-	var src := AssetClassWriter.build_dynamic_assets_source(entries, _page_dims(), _DUMMY_COMMON, _DUMMY_VISUAL_ASSET)
+	var src := AssetClassWriter.build_dynamic_assets_source(entries, _page_dims(), _DUMMY_COMMON, _DUMMY_VISUAL_ASSETS)
 	var inst := _compiled_instance(src)
 	var wolf: MultiMeshInstance2D = inst.spawn(&"WOLF")
 	_mount(wolf)
@@ -499,7 +499,7 @@ func test_generated_dynamic_asset_grows_capacity_and_ids_stay_unique() -> void:
 	var entries: Array[AtlasManifest.Entry] = [
 		_entry("wolf_n", "wolf_n", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_CREATURE, "n"),
 	]
-	var src := AssetClassWriter.build_dynamic_assets_source(entries, _page_dims(), _DUMMY_COMMON, _DUMMY_VISUAL_ASSET)
+	var src := AssetClassWriter.build_dynamic_assets_source(entries, _page_dims(), _DUMMY_COMMON, _DUMMY_VISUAL_ASSETS)
 	var inst := _compiled_instance(src)
 	var wolf: MultiMeshInstance2D = inst.spawn(&"WOLF")
 	_mount(wolf)
@@ -512,26 +512,26 @@ func test_generated_dynamic_asset_grows_capacity_and_ids_stay_unique() -> void:
 	assert_true(int(wolf.get("_capacity")) >= 21, "capacity must have grown past the initial 8 to hold 21 live instances")
 
 
-## visual_asset.gd: a thin, fully self-contained enum facade (no preload(), no reference to
+## visual_assets.gd: a thin, fully self-contained enum facade (no preload(), no reference to
 ## StaticAssets/DynamicAssets) over the 4 render_category values -- prop->Static, wind_plant->
-## ShaderMove, creature->MeshMove, fx->Vx (see build_visual_asset_source's own doc comment). Being
+## ShaderMove, creature->MeshMove, fx->Vx (see build_visual_assets_source's own doc comment). Being
 ## self-contained means (unlike assets_demo.gd) this suite can real GDScript.new()+reload()-compile it
 ## and call its getters directly, same as static_assets.gd/dynamic_assets.gd. Enum member names are
 ## CONSTANT_CASE (Godot's default for enum values -- reverted 2026-08-25 from the lowercase style
 ## tried 2026-08-22, see GAME_ASSET_CLASSES.md) and each getter reads its path straight back off the
 ## enum member's own declared name via `EnumType.find_key()` reflection, not a separate parallel array
 ## -- confirmed empirically (a named GDScript enum is itself Dictionary-like at runtime).
-func test_visual_asset_source_has_class_name_and_four_enums() -> void:
+func test_visual_assets_source_has_class_name_and_four_enums() -> void:
 	var entries: Array[AtlasManifest.Entry] = []
-	var src := AssetClassWriter.build_visual_asset_source(entries, _page_dims())
-	assert_contains(src, "class_name VisualAsset")
+	var src := AssetClassWriter.build_visual_assets_source(entries, _page_dims())
+	assert_contains(src, "class_name VisualAssets")
 	assert_contains(src, "enum Static {")
 	assert_contains(src, "enum ShaderMove {")
 	assert_contains(src, "enum MeshMove {")
 	assert_contains(src, "enum Vx {")
 
 
-func test_visual_asset_source_maps_each_render_category_to_its_own_enum() -> void:
+func test_visual_assets_source_maps_each_render_category_to_its_own_enum() -> void:
 	var entries: Array[AtlasManifest.Entry] = [
 		_entry("rock_a", "props/rock_a", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_PROP),
 		_entry("fern", "plants/fern", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_WIND_PLANT),
@@ -539,7 +539,7 @@ func test_visual_asset_source_maps_each_render_category_to_its_own_enum() -> voi
 		_entry("wolf_e", "wolf_e", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_CREATURE, "e"),
 		_entry("spark", "fx/spark", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_FX),
 	]
-	var src := AssetClassWriter.build_visual_asset_source(entries, _page_dims())
+	var src := AssetClassWriter.build_visual_assets_source(entries, _page_dims())
 	var inst := _compiled_instance(src)
 	# The real store path ("props/rock_a" etc) is no longer what's returned -- codegen never reads
 	# source_path at all now, only asset_name (see this file's own top-of-file doc comment).
@@ -556,11 +556,11 @@ func test_visual_asset_source_maps_each_render_category_to_its_own_enum() -> voi
 ## default-constructed `var s: Static` is `0` in GDScript, so it must read as "nothing selected"
 ## rather than aliasing whatever the first real asset happens to be. The getter has no special case for
 ## it, though -- `find_key(0)` legitimately returns the literal member name "none" itself, same "trust
-## the caller" boundary spawn() already has for an unknown kind (see build_visual_asset_source's own
+## the caller" boundary spawn() already has for an unknown kind (see build_visual_assets_source's own
 ## doc comment).
-func test_visual_asset_source_none_sentinel_returns_its_own_literal_name() -> void:
+func test_visual_assets_source_none_sentinel_returns_its_own_literal_name() -> void:
 	var entries: Array[AtlasManifest.Entry] = [_entry("rock_a", "rock_a", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_PROP)]
-	var src := AssetClassWriter.build_visual_asset_source(entries, _page_dims())
+	var src := AssetClassWriter.build_visual_assets_source(entries, _page_dims())
 	var inst := _compiled_instance(src)
 	assert_eq(inst.get_immutable_path(inst.Static.none), &"none")
 	assert_eq(inst.get_shader_move_path(inst.ShaderMove.none), &"none")
@@ -571,9 +571,9 @@ func test_visual_asset_source_none_sentinel_returns_its_own_literal_name() -> vo
 ## Empty export -- every enum must still compile with only `none`, and every getter must still return
 ## without crashing (no array to index out-of-range on anymore -- `find_key` reflection has no such
 ## failure mode at all).
-func test_visual_asset_source_empty_export_still_parses_and_getters_still_work() -> void:
+func test_visual_assets_source_empty_export_still_parses_and_getters_still_work() -> void:
 	var entries: Array[AtlasManifest.Entry] = []
-	var src := AssetClassWriter.build_visual_asset_source(entries, _page_dims())
+	var src := AssetClassWriter.build_visual_assets_source(entries, _page_dims())
 	var inst := _compiled_instance(src)
 	assert_eq(inst.get_immutable_path(inst.Static.none), &"none")
 	assert_eq(inst.get_shader_move_path(inst.ShaderMove.none), &"none")
@@ -583,30 +583,30 @@ func test_visual_asset_source_empty_export_still_parses_and_getters_still_work()
 
 ## Name collisions get auto-suffixed per category, same as StaticAssets/DynamicAssets -- two Prop
 ## entries both named "rock" must not collide into one enum member.
-func test_visual_asset_source_names_collide_get_auto_suffixed() -> void:
+func test_visual_assets_source_names_collide_get_auto_suffixed() -> void:
 	var entries: Array[AtlasManifest.Entry] = [
 		_entry("rock", "a1", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_PROP),
 		_entry("rock", "a2", 0, Rect2i(10, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_PROP),
 	]
-	var src := AssetClassWriter.build_visual_asset_source(entries, _page_dims())
+	var src := AssetClassWriter.build_visual_assets_source(entries, _page_dims())
 	var inst := _compiled_instance(src)
 	assert_eq(inst.get_immutable_path(inst.Static.ROCK), &"ROCK")
 	assert_eq(inst.get_immutable_path(inst.Static.ROCK_2), &"ROCK_2")
 
 
 ## Two DIFFERENT static-ish categories (prop and fx) both containing an asset named "rock" must still
-## suffix against EACH OTHER, not just within their own `VisualAsset` enum -- because both ultimately
+## suffix against EACH OTHER, not just within their own `VisualAssets` enum -- because both ultimately
 ## share ONE `StaticAssets._ROWS` namespace (prop+wind_plant+fx are all "static" underneath). Locks in
-## that build_visual_asset_source reuses `_collect_static_rows`'s own single collision pass instead of
+## that build_visual_assets_source reuses `_collect_static_rows`'s own single collision pass instead of
 ## suffixing each of Static/ShaderMove/Vx independently (which would let two different categories both
 ## resolve to the same un-suffixed "ROCK" and silently collide in StaticAssets._ROWS).
-func test_visual_asset_source_collision_spans_categories_sharing_static_rows() -> void:
+func test_visual_assets_source_collision_spans_categories_sharing_static_rows() -> void:
 	var entries: Array[AtlasManifest.Entry] = [
 		_entry("rock", "a1", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_PROP),
 		_entry("rock", "a2", 0, Rect2i(10, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_FX),
 	]
-	var static_src := AssetClassWriter.build_static_assets_source(entries, _page_dims(), _DUMMY_COMMON, _DUMMY_VISUAL_ASSET)
-	var visual_src := AssetClassWriter.build_visual_asset_source(entries, _page_dims())
+	var static_src := AssetClassWriter.build_static_assets_source(entries, _page_dims(), _DUMMY_COMMON, _DUMMY_VISUAL_ASSETS)
+	var visual_src := AssetClassWriter.build_visual_assets_source(entries, _page_dims())
 	assert_contains(static_src, "&\"ROCK\": {_KEY_PAGE:")
 	assert_contains(static_src, "&\"ROCK_2\": {_KEY_PAGE:")
 	var inst := _compiled_instance(visual_src)
@@ -614,12 +614,12 @@ func test_visual_asset_source_collision_spans_categories_sharing_static_rows() -
 	assert_eq(inst.get_vx_path(inst.Vx.ROCK_2), &"ROCK_2")
 
 
-func test_generated_visual_asset_source_parses_cleanly() -> void:
+func test_generated_visual_assets_source_parses_cleanly() -> void:
 	var entries: Array[AtlasManifest.Entry] = [
 		_entry("rock_a", "rock_a", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_PROP),
 		_entry("wolf_n", "wolf_n", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_CREATURE, "n"),
 	]
-	var src := AssetClassWriter.build_visual_asset_source(entries, _page_dims())
+	var src := AssetClassWriter.build_visual_assets_source(entries, _page_dims())
 	var script := GDScript.new()
 	script.source_code = src
 	assert_eq(script.reload(), OK)

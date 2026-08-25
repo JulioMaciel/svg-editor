@@ -418,18 +418,18 @@ func test_run_export_generates_classes_from_doc_render_category_fields() -> void
 	assert_true(FileAccess.file_exists(_TARGET_DIR.path_join(AtlasExportCoordinator.WIND_SHADER_FILENAME)))
 	assert_true(FileAccess.file_exists(_TARGET_DIR.path_join(AssetClassWriter.DEMO_SCENE_SCRIPT_FILENAME)))
 	assert_true(FileAccess.file_exists(_TARGET_DIR.path_join(AssetClassWriter.DEMO_SCENE_TSCN_FILENAME)))
-	assert_true(FileAccess.file_exists(_TARGET_DIR.path_join(AssetClassWriter.VISUAL_ASSET_FILENAME)))
+	assert_true(FileAccess.file_exists(_TARGET_DIR.path_join(AssetClassWriter.VISUAL_ASSETS_FILENAME)))
 	var static_text := FileAccess.get_file_as_string(_TARGET_DIR.path_join("static_assets.gd"))
 	assert_contains(static_text, "&\"CHAIR\": {_KEY_PAGE:")
 	var dynamic_text := FileAccess.get_file_as_string(_TARGET_DIR.path_join("dynamic_assets.gd"))
 	assert_contains(dynamic_text, "&\"WOLF\": {_KEY_PAGE:")
 	assert_contains(dynamic_text, "\"n\": [Color(")
-	var visual_text := FileAccess.get_file_as_string(_TARGET_DIR.path_join(AssetClassWriter.VISUAL_ASSET_FILENAME))
+	var visual_text := FileAccess.get_file_as_string(_TARGET_DIR.path_join(AssetClassWriter.VISUAL_ASSETS_FILENAME))
 	assert_contains(visual_text, "\tCHAIR,")
 	assert_contains(visual_text, "\tWOLF,")
 	var demo_text := FileAccess.get_file_as_string(_TARGET_DIR.path_join(AssetClassWriter.DEMO_SCENE_SCRIPT_FILENAME))
-	assert_contains(demo_text, "StaticAssets.spawn_immutable(VisualAsset.Static.CHAIR)")
-	assert_contains(demo_text, "DynamicAssets.spawn_mesh_move(VisualAsset.MeshMove.WOLF)")
+	assert_contains(demo_text, "StaticAssets.spawn_immutable(VisualAssets.Static.CHAIR)")
+	assert_contains(demo_text, "DynamicAssets.spawn_mesh_move(VisualAssets.MeshMove.WOLF)")
 
 
 func test_export_with_untagged_asset_skips_codegen_gracefully() -> void:
