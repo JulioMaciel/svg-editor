@@ -18,19 +18,22 @@ extends PanelContainer
 ## between Flat (no content of its own — recoloring is just "drag the picker above, then click
 ## this") and Gradient (the only section with real content) — so Flat is now one plain button and
 ## Gradient is the column's one permanently-expanded section, growing to fill the rest of the
-## column's height so its own "Paint as Gradient" button lands pinned at the very bottom.
+## column's height.
 ##
-## Both buttons show a "(N)" suffix once more than one face is selected (set_selection_count) —
-## mirrors TextureApplyBar's own "Paint as Texture" button, same rule.
+## The Flat button shows a "(N)" suffix once more than one face is selected (set_selection_count) —
+## mirrors TextureApplyBar's own "Paint as Texture" button, same rule. Gradient has no such button
+## anymore — the "Use Gradient" checkbox next to its header (2026-08-26) replaced it, converting/
+## reverting the selection directly on toggle (see editor_shell._on_use_gradient_toggled).
 
-signal action_selected(btn: int)  ## "Fill Shape (Flat)"/"Fill Shape (Gradient)" was clicked -- same shape as ToolBar.action_selected, reuses ToolBar.Btn values
+signal action_selected(btn: int)  ## "Fill Shape (Flat)" was clicked -- same shape as ToolBar.action_selected, reuses ToolBar.Btn values
 signal vertex_paint_requested  ## "Paint Selected Vertices" was clicked -- see CLAUDE.md "Vertex/edge color paint"
 signal vertex_clear_requested  ## "Clear Vertex Color" was clicked
+signal use_gradient_toggled(on: bool)  ## "Use Gradient" header checkbox -- checking converts the selection to a gradient, unchecking reverts it to flat (see editor_shell._on_use_gradient_toggled)
 
 var _color_slot := VBoxContainer.new()
 var _gradient_slot := VBoxContainer.new()
 var _flat_btn := Button.new()
-var _gradient_btn := Button.new()
+var _use_gradient_check := CheckBox.new()
 var _vertex_paint_btn := Button.new()
 var _vertex_clear_btn := Button.new()
 
@@ -54,32 +57,30 @@ func _init() -> void:
 	vb.add_child(HSeparator.new())
 
 	# Gradient section -- a plain, permanently-expanded VBoxContainer (not a collapsible DockSection,
-	# nothing to peek/hide anymore) that grows to consume all leftover column height, so its own
-	# trailing "Paint as Gradient" button always lands pinned at the column's bottom edge regardless
-	# of how tall the stop editor above it happens to be.
+	# nothing to peek/hide anymore) that grows to consume all leftover column height.
 	var grad_section := VBoxContainer.new()
 	grad_section.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	grad_section.add_theme_constant_override(&"separation", 6)
 	vb.add_child(grad_section)
 
+	var grad_header := HBoxContainer.new()
+	grad_header.add_theme_constant_override(&"separation", 4)
 	var grad_label := Label.new()
 	grad_label.text = "Gradient"
 	grad_label.add_theme_color_override(&"font_color", ThemeProvider.COLOR_TEXT_BRIGHT)
 	grad_label.add_theme_font_size_override(&"font_size", 19)
-	grad_section.add_child(grad_label)
+	grad_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grad_header.add_child(grad_label)
+	_use_gradient_check.text = "Use Gradient"
+	_use_gradient_check.disabled = true  # shell enables once something's selected -- see set_use_gradient_state
+	_use_gradient_check.tooltip_text = "Converts the selection to a gradient fill, fit to each shape's own bounds -- unchecking reverts to flat"
+	_use_gradient_check.toggled.connect(func(on: bool) -> void: use_gradient_toggled.emit(on))
+	grad_header.add_child(_use_gradient_check)
+	grad_section.add_child(grad_header)
 
 	_gradient_slot.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_gradient_slot.add_theme_constant_override(&"separation", 8)
 	grad_section.add_child(_gradient_slot)
-
-	var spacer := Control.new()
-	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	grad_section.add_child(spacer)
-
-	_gradient_btn.text = "Fill Shape (Gradient)"
-	_gradient_btn.disabled = true
-	_gradient_btn.pressed.connect(func() -> void: action_selected.emit(ToolBar.Btn.GRADIENT))
-	grad_section.add_child(_gradient_btn)
 
 	vb.add_child(HSeparator.new())
 
@@ -113,13 +114,11 @@ func gradient_slot() -> VBoxContainer:
 	return _gradient_slot
 
 
-## Updates both buttons' enabled state (disabled with nothing selected) and label (appends "(N)"
+## Updates the Flat button's enabled state (disabled with nothing selected) and label (appends "(N)"
 ## once more than one face is selected) — called from editor_shell on every selection change.
 func set_selection_count(n: int) -> void:
 	_flat_btn.disabled = n == 0
-	_gradient_btn.disabled = n == 0
 	_flat_btn.text = "Fill Shape (Flat)" if n <= 1 else "Fill Shape (Flat) (%d)" % n
-	_gradient_btn.text = "Fill Shape (Gradient)" if n <= 1 else "Fill Shape (Gradient) (%d)" % n
 
 
 ## Updates the Vertex Color buttons' enabled state -- called from editor_shell on every selection
@@ -131,7 +130,16 @@ func set_vertex_selection_count(n: int) -> void:
 	_vertex_paint_btn.text = "Paint Selected Vertices" if n <= 1 else "Paint Selected Vertices (%d)" % n
 
 
+## Updates the "Use Gradient" checkbox's enabled state and, without emitting toggled, its checked
+## state -- called from editor_shell on every selection/model change (editor_shell
+## ._refresh_use_gradient_checkbox) so it always reflects the selection's ACTUAL current paint kind,
+## never a stale value. `selectable` false (nothing selected) also disables it; `checked` reflects
+## whether every selected face is currently a gradient.
+func set_use_gradient_state(selectable: bool, checked: bool) -> void:
+	_use_gradient_check.disabled = not selectable
+	_use_gradient_check.set_pressed_no_signal(checked)
+
+
 ## Repaint this panel's buttons' shortcut tooltips from the live bindings (after a rebind).
 func refresh_keycaps(shortcuts: ShortcutMap) -> void:
 	_flat_btn.tooltip_text = "Set to Flat (%s) -- sets the current selection's fill to the current color" % ", ".join(shortcuts.display_strings(ShortcutActions.TOOL_PAINT))
-	_gradient_btn.tooltip_text = "Set to Gradient (%s) -- converts the current selection to a gradient, fit to each shape's own bounds" % ", ".join(shortcuts.display_strings(ShortcutActions.TOOL_GRADIENT))

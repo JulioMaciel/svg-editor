@@ -41,6 +41,7 @@ var _stops_list := VBoxContainer.new()
 var _stops: Array[FaceGradient.Stop] = []
 var _transparent_check := CheckBox.new()
 var _transparent_on_approach_check := CheckBox.new()
+var _editing_enabled := true  # class-level default is enabled; editor_shell disables at boot (see set_editing_enabled)
 
 
 func _init() -> void:
@@ -65,12 +66,10 @@ func _init() -> void:
 	_transparent_check.text = "Transparent handles"
 	_transparent_check.tooltip_text = "On-canvas gradient handles rest fully invisible instead of dimmed"
 	_transparent_check.toggled.connect(func(on: bool) -> void: handles_transparent_toggled.emit(on))
-	_root.add_child(_transparent_check)
 
 	_transparent_on_approach_check.text = "Stay transparent on approach"
 	_transparent_on_approach_check.tooltip_text = "Cursor approaching the handles no longer solidifies them"
 	_transparent_on_approach_check.toggled.connect(func(on: bool) -> void: handles_transparent_on_approach_toggled.emit(on))
-	_root.add_child(_transparent_on_approach_check)
 
 	_bar.stop_selected.connect(_highlight_row)
 	_bar.offset_previewed.connect(func(i: int, t: float) -> void: stop_offset_previewed.emit(i, t))
@@ -91,6 +90,9 @@ func _init() -> void:
 
 	_root.add_child(_stops_list)
 
+	_root.add_child(_transparent_check)
+	_root.add_child(_transparent_on_approach_check)
+
 
 func set_baker(baker: GradientBaker) -> void:
 	_bar.set_baker(baker)
@@ -100,6 +102,19 @@ func set_baker(baker: GradientBaker) -> void:
 func set_handle_transparency_state(fully_transparent: bool, transparent_on_approach: bool) -> void:
 	_transparent_check.set_pressed_no_signal(fully_transparent)
 	_transparent_on_approach_check.set_pressed_no_signal(transparent_on_approach)
+
+
+## Gates every editing control (kind dropdown, reverse, bar, add button, every stop row's own
+## controls) behind the "Use Gradient" checkbox in the paint column header (see PaintPanel) --
+## disabled means the panel is visible but inert, not hidden. Rebuilds the stop rows so their
+## per-control disabled state picks up the change immediately.
+func set_editing_enabled(enabled: bool) -> void:
+	_editing_enabled = enabled
+	_kind_option.disabled = not enabled
+	_reverse_btn.disabled = not enabled
+	_add_btn.disabled = not enabled
+	_bar.set_enabled(enabled)
+	_rebuild_stops_list()
 
 
 ## Shows/hides the Linear/Radial dropdown -- edges are linear-only with no draggable axis to
@@ -198,6 +213,7 @@ func _make_stop_row(i: int) -> Control:
 	var swatch := ColorPickerButton.new()
 	swatch.custom_minimum_size = SWATCH_SIZE
 	swatch.color = stop.color
+	swatch.disabled = not _editing_enabled
 	ColorPickerExtras.setup(swatch.get_picker())
 	swatch.color_changed.connect(func(c: Color) -> void:
 		_highlight_row(i)
@@ -209,6 +225,7 @@ func _make_stop_row(i: int) -> Control:
 	var hex := LineEdit.new()
 	hex.custom_minimum_size = Vector2(64, 0)
 	hex.max_length = 6
+	hex.editable = _editing_enabled
 	hex.text = stop.color.to_html(false).to_upper()
 	var commit_hex := func() -> void:
 		var t := hex.text.strip_edges()
@@ -226,7 +243,7 @@ func _make_stop_row(i: int) -> Control:
 	up_btn.text = "↑"
 	up_btn.focus_mode = Control.FOCUS_NONE
 	up_btn.tooltip_text = "Swap with the stop above"
-	up_btn.disabled = i == 0
+	up_btn.disabled = not _editing_enabled or i == 0
 	up_btn.pressed.connect(func() -> void: stop_move_requested.emit(i, -1))
 	hb.add_child(up_btn)
 
@@ -234,7 +251,7 @@ func _make_stop_row(i: int) -> Control:
 	down_btn.text = "↓"
 	down_btn.focus_mode = Control.FOCUS_NONE
 	down_btn.tooltip_text = "Swap with the stop below"
-	down_btn.disabled = i == _stops.size() - 1
+	down_btn.disabled = not _editing_enabled or i == _stops.size() - 1
 	down_btn.pressed.connect(func() -> void: stop_move_requested.emit(i, 1))
 	hb.add_child(down_btn)
 
@@ -242,7 +259,7 @@ func _make_stop_row(i: int) -> Control:
 	remove_btn.text = "—"
 	remove_btn.focus_mode = Control.FOCUS_NONE
 	remove_btn.tooltip_text = "Remove stop"
-	remove_btn.disabled = _stops.size() <= 2
+	remove_btn.disabled = not _editing_enabled or _stops.size() <= 2
 	remove_btn.pressed.connect(func() -> void: stop_remove_requested.emit(i))
 	hb.add_child(remove_btn)
 
@@ -270,6 +287,7 @@ class _GradientBar extends Control:
 	var _baker: GradientBaker
 	var _selected_idx := 0
 	var _dragging_idx := -1
+	var _enabled := true
 	var _tex_fg := FaceGradient.new()  # throwaway, only .stops ever changes -- see get_preview_texture
 
 
@@ -280,6 +298,15 @@ class _GradientBar extends Control:
 
 	func set_baker(baker: GradientBaker) -> void:
 		_baker = baker
+
+
+	## Gated by GradientPanel.set_editing_enabled -- a disabled bar ignores drag/click input and
+	## dims itself, mirroring how the row controls go .disabled instead of hiding.
+	func set_enabled(enabled: bool) -> void:
+		_enabled = enabled
+		mouse_filter = Control.MOUSE_FILTER_STOP if enabled else Control.MOUSE_FILTER_IGNORE
+		modulate.a = 1.0 if enabled else 0.4
+		queue_redraw()
 
 
 	func set_stops(stops: Array[FaceGradient.Stop]) -> void:
@@ -330,6 +357,8 @@ class _GradientBar extends Control:
 
 
 	func _gui_input(event: InputEvent) -> void:
+		if not _enabled:
+			return
 		if event is InputEventMouseButton:
 			var mb := event as InputEventMouseButton
 			if mb.button_index != MOUSE_BUTTON_LEFT:

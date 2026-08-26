@@ -628,6 +628,7 @@ func _build_draw_view() -> HBoxContainer:
 	_gradient_panel.set_handle_transparency_state(gradient_handles_transparent_on, gradient_handles_transparent_on_approach_on)
 	_canvas.set_gradient_handles_fully_transparent(gradient_handles_transparent_on)
 	_canvas.set_gradient_handles_transparent_on_approach(gradient_handles_transparent_on_approach_on)
+	_gradient_panel.set_editing_enabled(false)  # nothing selected yet -- see _refresh_use_gradient_checkbox
 
 	# Paint column: every painting tool grouped in one place, right after the canvas. Doesn't own
 	# ColorBar/GradientPanel -- they're parented into its slots here, keeping every existing setter/
@@ -639,6 +640,9 @@ func _build_draw_view() -> HBoxContainer:
 	_paint_panel.action_selected.connect(_on_toolbar)
 	_paint_panel.vertex_paint_requested.connect(_apply_vertex_color_to_selection)
 	_paint_panel.vertex_clear_requested.connect(_clear_vertex_color_selection)
+	_paint_panel.use_gradient_toggled.connect(_on_use_gradient_toggled)
+	var use_gradient_default := Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_GRADIENT_USE_GRADIENT, SettingsKeys.DEFAULT_GRADIENT_USE_GRADIENT)
+	_paint_panel.set_use_gradient_state(false, use_gradient_default)  # false: nothing selected yet
 	view.add_child(_paint_panel)
 
 	# Right dock: collapsible DockSections, each remembering its state via Settings.
@@ -1593,6 +1597,7 @@ func _sync_paint_target_from_selection() -> void:
 	_paint_panel.set_selection_count(faces.size())
 	_texture_apply_bar.set_selection_count(faces.size())
 	_paint_panel.set_vertex_selection_count(_vertex_color_target_ids().size())
+	_refresh_use_gradient_checkbox()
 	if faces.size() != 1:
 		return
 	var f := _doc.faces.get_face(faces[0])
@@ -2085,6 +2090,40 @@ func _refresh_gradient_panel() -> void:
 		_gradient_panel_face_id = -1
 		return
 	_gradient_panel.set_gradient(f.gradient.kind, f.gradient.stops)
+
+
+## "Use Gradient" header checkbox (ui/paint_panel.gd) -- checking converts the current selection to
+## a gradient (same op the old "Fill Shape (Gradient)" button ran), unchecking reverts it to flat
+## (same op "Fill Shape (Flat)" runs). Persists to Settings purely as the boot-time default for
+## before anything's selected -- _refresh_use_gradient_checkbox always overrides it from the actual
+## selection afterward.
+func _on_use_gradient_toggled(on: bool) -> void:
+	Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_GRADIENT_USE_GRADIENT, on)
+	if on:
+		_apply_gradient_to_selection()
+	else:
+		_apply_flat_to_selection()
+
+
+## Seeds the "Use Gradient" checkbox (and the embedded GradientPanel's editing-enabled gate) from
+## the ACTUAL selection's paint kind -- called on every selection change and every model change (the
+## latter covers this checkbox's own apply_gradient/apply_flat calls above, plus Undo/Redo, plus any
+## other edit that changes a selected face's paint kind). Checked only once every selected face is
+## already a gradient; disabled entirely with no face selected.
+func _refresh_use_gradient_checkbox() -> void:
+	var faces := _selection.of_kind(SelectionModel.Kind.FACE)
+	if faces.is_empty():
+		_paint_panel.set_use_gradient_state(false, false)
+		_gradient_panel.set_editing_enabled(false)
+		return
+	var all_gradient := true
+	for fid in faces:
+		var f := _doc.faces.get_face(fid)
+		if f == null or f.tint_kind() != FaceData.PaintKind.GRADIENT:
+			all_gradient = false
+			break
+	_paint_panel.set_use_gradient_state(true, all_gradient)
+	_gradient_panel.set_editing_enabled(all_gradient)
 
 
 func _on_gradient_handles_transparent_toggled(on: bool) -> void:
@@ -3166,6 +3205,7 @@ func _after_model_change() -> void:
 	_refresh_make_shape_enabled()
 	_refresh_merge_vertices_enabled()
 	_refresh_gradient_panel()
+	_refresh_use_gradient_checkbox()
 
 
 func _selected_vertex_set() -> Dictionary:

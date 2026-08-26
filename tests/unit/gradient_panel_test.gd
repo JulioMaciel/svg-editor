@@ -301,3 +301,100 @@ func test_bar_background_click_emits_add_requested_with_click_position() -> void
 	press.position = Vector2(100, 8)  # far from either marker
 	gp._bar._gui_input(press)
 	assert_eq(got, [0.5])
+
+
+# --- Editing-enabled gate (the "Use Gradient" checkbox in PaintPanel drives this via
+# editor_shell.set_editing_enabled) --------------------------------------------------------------
+
+## The class's own default is enabled -- every test above relies on this. The app-level "disabled
+## until checked" behavior is an editor_shell boot call (set_editing_enabled(false)), not a class
+## default, so a bare GradientPanel (as every test above constructs) stays fully interactive.
+func test_editing_enabled_by_default() -> void:
+	var gp := GradientPanel.new()
+	_mount(gp)
+	assert_false(gp._kind_option.disabled)
+	assert_false(gp._reverse_btn.disabled)
+	assert_false(gp._add_btn.disabled)
+
+
+func test_set_editing_enabled_false_disables_header_and_bar_controls() -> void:
+	var gp := GradientPanel.new()
+	_mount(gp)
+	gp.set_editing_enabled(false)
+	assert_true(gp._kind_option.disabled)
+	assert_true(gp._reverse_btn.disabled)
+	assert_true(gp._add_btn.disabled)
+	assert_false(gp._bar._enabled)
+
+
+func test_set_editing_enabled_true_restores_header_and_bar_controls() -> void:
+	var gp := GradientPanel.new()
+	_mount(gp)
+	gp.set_editing_enabled(false)
+	gp.set_editing_enabled(true)
+	assert_false(gp._kind_option.disabled)
+	assert_false(gp._reverse_btn.disabled)
+	assert_false(gp._add_btn.disabled)
+	assert_true(gp._bar._enabled)
+
+
+## Disabling gates every stop row's controls regardless of the existing count/position-based rule
+## (e.g. the middle row's up/down are normally both enabled) -- editing_enabled wins. Disables
+## BEFORE seeding stops (not after) -- _rebuild_stops_list()'s old rows are only queue_free()'d, not
+## synchronously removed (see test_remove_button_disabled_at_two_stops_enabled_at_three's own note
+## above), so disabling after set_gradient() would still read back the stale pre-disable row here.
+func test_set_editing_enabled_false_disables_every_row_control() -> void:
+	var gp := GradientPanel.new()
+	_mount(gp)
+	gp.set_editing_enabled(false)
+	var three: Array[FaceGradient.Stop] = [
+		FaceGradient.Stop.new(0.0, Color.RED),
+		FaceGradient.Stop.new(0.5, Color.GREEN),
+		FaceGradient.Stop.new(1.0, Color.BLUE),
+	]
+	gp.set_gradient(FaceGradient.Kind.LINEAR, three)
+	var hb := _row_hb(gp, 1)
+	assert_true((hb.get_child(0) as ColorPickerButton).disabled)
+	assert_false((hb.get_child(1) as LineEdit).editable)
+	assert_true((hb.get_child(2) as Button).disabled)  # up -- normally enabled on the middle row
+	assert_true((hb.get_child(3) as Button).disabled)  # down -- normally enabled on the middle row
+	assert_true((hb.get_child(4) as Button).disabled)  # remove -- normally enabled at 3 stops
+
+
+## Re-enabling restores the existing count/position-based rule instead of just flipping every
+## control back on -- the remove button must stay disabled at the 2-stop floor even once re-enabled.
+func test_set_editing_enabled_true_still_respects_two_stop_remove_floor() -> void:
+	var gp := GradientPanel.new()
+	_mount(gp)
+	gp.set_gradient(FaceGradient.Kind.LINEAR, _stops())
+	gp.set_editing_enabled(false)
+	gp.set_editing_enabled(true)
+	assert_true((_row_hb(gp, 0).get_child(4) as Button).disabled)
+
+
+## A disabled bar ignores drag/click input entirely rather than merely looking dim.
+func test_disabled_bar_ignores_background_click() -> void:
+	var gp := GradientPanel.new()
+	_mount(gp)
+	gp.set_gradient(FaceGradient.Kind.LINEAR, _stops())
+	gp._bar.size = Vector2(200, 40)
+	gp.set_editing_enabled(false)
+	var got: Array[float] = []
+	gp.stop_add_requested.connect(func(t: float) -> void: got.append(t))
+	var press := InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.pressed = true
+	press.position = Vector2(100, 8)
+	gp._bar._gui_input(press)
+	assert_empty(got)
+
+
+# --- Transparency checkboxes moved to the bottom of the panel (2026-08-26) -----------------------
+
+## Were right after the header row; now the last two children so they sit below the Stops list.
+func test_transparency_checkboxes_are_last_two_root_children() -> void:
+	var gp := GradientPanel.new()
+	_mount(gp)
+	var n := gp._root.get_child_count()
+	assert_eq(gp._root.get_child(n - 2), gp._transparent_check)
+	assert_eq(gp._root.get_child(n - 1), gp._transparent_on_approach_check)
