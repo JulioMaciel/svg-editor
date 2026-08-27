@@ -50,6 +50,7 @@ var _gradient_baker: GradientBaker
 var _layer_preview_alpha: Dictionary[int, float] = {}
 var _face_preview_alpha: Dictionary[int, float] = {}
 var _textured_gradient_baker := TexturedGradientBaker.new()  # gradient-tint-over-texture composite, see features/textured_gradient_baker.gd
+var _inner_border_gradient_baker := InnerBorderGradientBaker.new()  # INNER_BORDER raster bake, see features/inner_border_gradient_baker.gd
 var _vertex_color_baker := VertexColorBaker.new()  # mesh-vertex-color fill raster bake, see features/vertex_color_baker.gd
 var _textured_vertex_color_baker := TexturedVertexColorBaker.new()  # vertex-color-tint-over-texture composite, see features/textured_vertex_color_baker.gd
 var _base_cell_px := BASE_CELL_PX
@@ -1435,7 +1436,8 @@ func _draw_face_fill(f: FaceData, pts: PackedVector2Array, fid: int, dim: float 
 		if linked != null:
 			if f.gradient != null:
 				var bbox := _world_bbox(pts)
-				var ctex := _textured_gradient_baker.get_texture(fid, linked, f.gradient, bbox, float(_doc.px_per_cell))
+				var poly := _world_polygon(pts)
+				var ctex := _textured_gradient_baker.get_texture(fid, linked, f.gradient, bbox, poly, float(_doc.px_per_cell))
 				if ctex != null:
 					draw_colored_polygon(pts, Color(1.0, 1.0, 1.0, dim), _bbox_uvs(pts, bbox), ctex)
 					return
@@ -1455,6 +1457,12 @@ func _draw_face_fill(f: FaceData, pts: PackedVector2Array, fid: int, dim: float 
 	if f.gradient != null and _gradient_baker != null:
 		if f.gradient.kind == FaceGradient.Kind.LINEAR:
 			_draw_linear_gradient_fill(pts, f.gradient, dim)
+		elif f.gradient.kind == FaceGradient.Kind.INNER_BORDER:
+			var ibbox := _world_bbox(pts)
+			var ipoly := _world_polygon(pts)
+			var itex := _inner_border_gradient_baker.get_texture(fid, f.gradient, ibbox, ipoly, float(_doc.px_per_cell))
+			if itex != null:
+				draw_colored_polygon(pts, Color(1.0, 1.0, 1.0, dim), _bbox_uvs(pts, ibbox), itex)
 		else:
 			var gtex := _gradient_baker.get_texture(fid, f.gradient)
 			draw_colored_polygon(pts, Color(1.0, 1.0, 1.0, dim), _gradient_uvs(pts, f.gradient), gtex)
@@ -1481,6 +1489,12 @@ func _draw_face_tint_fallback(f: FaceData, pts: PackedVector2Array, fid: int, di
 	if f.gradient != null and _gradient_baker != null:
 		if f.gradient.kind == FaceGradient.Kind.LINEAR:
 			_draw_linear_gradient_fill(pts, f.gradient, dim)
+		elif f.gradient.kind == FaceGradient.Kind.INNER_BORDER:
+			var ibbox := _world_bbox(pts)
+			var ipoly := _world_polygon(pts)
+			var itex := _inner_border_gradient_baker.get_texture(fid, f.gradient, ibbox, ipoly, float(_doc.px_per_cell))
+			if itex != null:
+				draw_colored_polygon(pts, Color(1.0, 1.0, 1.0, dim), _bbox_uvs(pts, ibbox), itex)
 		else:
 			var gtex := _gradient_baker.get_texture(fid, f.gradient)
 			draw_colored_polygon(pts, Color(1.0, 1.0, 1.0, dim), _gradient_uvs(pts, f.gradient), gtex)
@@ -1532,6 +1546,15 @@ func _world_bbox(pts: PackedVector2Array) -> Rect2:
 	for p in pts:
 		r = r.expand(_screen_to_world(p))
 	return r
+
+
+## World-space (grid cells) polygon matching a screen-space one — the boundary an INNER_BORDER
+## gradient bake (InnerBorderGradientBaker) measures distance-to-edge against.
+func _world_polygon(pts: PackedVector2Array) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for p in pts:
+		out.append(_screen_to_world(p))
+	return out
 
 
 ## LINEAR gradient fill, geometrically clipped at the axis's t=0/t=1 lines (FaceGradient

@@ -322,3 +322,64 @@ func test_next_stop_offset_picks_the_largest_gaps_midpoint() -> void:
 	fg.add_stop(0.9, Color.BLUE)
 	fg.add_stop(1.0, Color.BLACK)
 	assert_eq(fg.next_stop_offset(), 0.55)
+
+
+func test_axis_t_inner_border_is_distance_to_boundary_ratio() -> void:
+	var fg := FaceGradient.new()
+	fg.kind = FaceGradient.Kind.INNER_BORDER
+	fg.p0 = Vector2(2, 2)
+	fg.p1 = Vector2(3, 2)  # width = 1
+	var square := PackedVector2Array([Vector2(0, 0), Vector2(4, 0), Vector2(4, 4), Vector2(0, 4)])
+	assert_eq(fg.axis_t(Vector2(0, 2), square), 0.0)  # on the boundary
+	assert_eq(fg.axis_t(Vector2(0.5, 2), square), 0.5)  # half a width deep
+	assert_eq(fg.axis_t(Vector2(1, 2), square), 1.0)  # exactly a width deep
+
+
+func test_axis_t_inner_border_clamps_beyond_width() -> void:
+	var fg := FaceGradient.new()
+	fg.kind = FaceGradient.Kind.INNER_BORDER
+	fg.p0 = Vector2(2, 2)
+	fg.p1 = Vector2(2.5, 2)  # width = 0.5
+	var square := PackedVector2Array([Vector2(0, 0), Vector2(4, 0), Vector2(4, 4), Vector2(0, 4)])
+	assert_eq(fg.axis_t(Vector2(2, 2), square), 1.0)  # 2 deep, way past a 0.5 width
+
+
+## The whole point of picking fixed-width-band over shape-normalized-radial: a point at a concave
+## notch's corner must read the same t as a point mid-edge at the same true distance-to-boundary --
+## band thickness stays constant regardless of local shape width, unlike a center-distance-ratio
+## metric which would pinch near a notch.
+func test_axis_t_inner_border_hugs_concave_corner() -> void:
+	var fg := FaceGradient.new()
+	fg.kind = FaceGradient.Kind.INNER_BORDER
+	fg.p0 = Vector2(0, 0)
+	fg.p1 = Vector2(1, 0)  # width = 1
+	# An L-shape: a 6x6 square with a 3x3 notch bitten out of its top-right corner.
+	var l_shape := PackedVector2Array([
+		Vector2(0, 0), Vector2(6, 0), Vector2(6, 3), Vector2(3, 3), Vector2(3, 6), Vector2(0, 6),
+	])
+	var mid_edge := fg.axis_t(Vector2(3, 0.5), l_shape)  # 0.5 deep from the bottom edge
+	var near_notch := Vector2(3, 3) - Vector2(1, 1).normalized() * 0.5  # 0.5 deep from the inner (concave) corner
+	var at_notch_corner := fg.axis_t(near_notch, l_shape)
+	assert_lt(absf(mid_edge - at_notch_corner), 0.0001)
+
+
+func test_make_default_inner_border_sets_width_from_bbox() -> void:
+	var bbox := Rect2(Vector2(0, 0), Vector2(4, 2))
+	var fg := FaceGradient.make_default(FaceGradient.Kind.INNER_BORDER, [], bbox)
+	assert_eq(fg.p0, Vector2(2, 1))
+	assert_lt(absf(fg.p0.distance_to(fg.p1) - 2.0 * 0.15), 0.0001)
+
+
+func test_json_round_trip_inner_border() -> void:
+	var fg := FaceGradient.new()
+	fg.kind = FaceGradient.Kind.INNER_BORDER
+	fg.stops.clear()
+	fg.add_stop(0.0, Color.RED)
+	fg.add_stop(1.0, Color.BLUE)
+	fg.p0 = Vector2(1, 2)
+	fg.p1 = Vector2(3, 4)
+	var d := fg.to_json()
+	var fg2 := FaceGradient.from_json(d)
+	assert_eq(fg2.kind, FaceGradient.Kind.INNER_BORDER)
+	assert_eq(fg2.p0, Vector2(1, 2))
+	assert_eq(fg2.p1, Vector2(3, 4))

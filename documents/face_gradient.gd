@@ -1,7 +1,8 @@
 class_name FaceGradient
 extends RefCounted
 ## A face's gradient fill: an ordered list of color stops plus geometry (two points defining a
-## linear axis, or a center + edge point defining a radial center+radius). Points are absolute
+## linear axis, a center + edge point defining a radial center+radius, or a center + width point
+## defining an INNER_BORDER band whose thickness follows the actual polygon boundary). Points are absolute
 ## fractional grid-cell coordinates — unlike EdgeData's cp1/cp2 (vertex-relative offsets), a fill
 ## gradient has no natural anchor vertex, so it behaves like ReferenceImage.rect: a guide placed
 ## on top of the shape, not vertex-relative art geometry. Reshaping the face (EditTool dragging a
@@ -9,7 +10,7 @@ extends RefCounted
 ## the WHOLE shape (every loop vertex dragged at once, same as mirror_shape/flip_shape/duplicate/
 ## paste already did) carries p0/p1 along by the same delta, so the axis doesn't get left behind.
 
-enum Kind { LINEAR, RADIAL }
+enum Kind { LINEAR, RADIAL, INNER_BORDER }
 
 class Stop extends RefCounted:
 	var offset: float
@@ -88,12 +89,40 @@ func to_gradient() -> Gradient:
 
 ## Projects a world (grid-cell) position to the gradient's 0..1 parameter t (clamped): for LINEAR,
 ## the dot-product projection onto the p0->p1 axis; for RADIAL, the distance ratio from p0 towards
-## p1. Shared by `uv_for` (rendering) and on-canvas stop add/drag (GradientHandleTool).
-func axis_t(world: Vector2) -> float:
+## p1; for INNER_BORDER, the ratio of `world`'s distance to the nearest polygon edge over the band
+## `width` (= p0.distance_to(p1), same encoding RADIAL uses for its radius) -- 0 at the boundary, 1
+## once `width` deep inside, clamped flat beyond. Needs `polygon` (the face's own boundary, world/
+## grid-cell space) to know where "the edge" is; every other kind ignores it. Shared by `uv_for`
+## (rendering) and on-canvas stop add/drag (GradientHandleTool).
+func axis_t(world: Vector2, polygon: PackedVector2Array = PackedVector2Array()) -> float:
 	if kind == Kind.RADIAL:
 		var radius := maxf(p0.distance_to(p1), 0.0001)
 		return clampf(world.distance_to(p0) / radius, 0.0, 1.0)
+	if kind == Kind.INNER_BORDER:
+		var width := maxf(p0.distance_to(p1), 0.0001)
+		var dist := maxf(-_dist_to_boundary(world, polygon), 0.0)
+		return clampf(dist / width, 0.0, 1.0)
 	return clampf(raw_axis_t(world), 0.0, 1.0)
+
+
+## Signed distance from `p` to the nearest edge of closed polygon `poly`: negative inside, positive
+## outside, magnitude = true distance to the nearest boundary segment. An intentional duplicate of
+## PolygonSdf.polygon_signed_distance (features/polygon_sdf.gd) kept local to this class rather than
+## reached for cross-folder -- this codebase's documents/ never depends on features/, only the
+## reverse, and this is the one place documents/ needs the math. `poly` needs >= 2 points; a
+## degenerate polygon contributes no influence (+INF).
+static func _dist_to_boundary(p: Vector2, poly: PackedVector2Array) -> float:
+	var n := poly.size()
+	if n < 2:
+		return INF
+	var best := INF
+	for i in n:
+		var a := poly[i]
+		var b := poly[(i + 1) % n]
+		var closest: Vector2 = Geometry2D.get_closest_point_to_segment(p, a, b)
+		best = minf(best, p.distance_to(closest))
+	var sign := -1.0 if Geometry2D.is_point_in_polygon(p, poly) else 1.0
+	return best * sign
 
 
 ## LINEAR only: `axis_t`'s own dot-product projection, WITHOUT the 0..1 clamp -- `clip_linear_
@@ -125,6 +154,12 @@ func stop_points() -> PackedVector2Array:
 
 ## Projects a world (grid-cell) position to a 0..1 gradient UV, clamped so it never leaves
 ## [0,1]^2 regardless of CanvasView's tiling-driven TEXTURE_REPEAT_ENABLED setting.
+##
+## INNER_BORDER never calls this -- its canvas render goes through a dedicated raster bake
+## (InnerBorderGradientBaker) instead, since its falloff (distance to an arbitrary polygon's edge)
+## isn't affine and can't be reconstructed by per-vertex UV interpolation, the same problem this
+## method's own RADIAL branch exists to solve for a circle. Untouched default branch below still
+## returns something harmless if ever hit.
 ##
 ## RADIAL preserves the full 2D offset direction from p0 (not just axis_t's distance *ratio*) so
 ## the mapping stays affine in world position within the radius (a pure scale+translate of
@@ -237,7 +272,8 @@ static func from_json(d: Dictionary) -> FaceGradient:
 
 ## A default gradient for `bbox` (a face's vertex bounding box, in grid cells): LINEAR spans the
 ## bbox left-to-right through its vertical center; RADIAL centers on the bbox with radius = half
-## its width. `template_stops` seeds the stop list (cloned); an empty template falls back to
+## its width; INNER_BORDER centers on the bbox with a starting band width = 15% of its shorter
+## dimension. `template_stops` seeds the stop list (cloned); an empty template falls back to
 ## white -> transparent white.
 static func make_default(kind: int, template_stops: Array[Stop], bbox: Rect2) -> FaceGradient:
 	var fg := FaceGradient.new()
@@ -258,6 +294,9 @@ static func make_default(kind: int, template_stops: Array[Stop], bbox: Rect2) ->
 		Kind.RADIAL:
 			fg.p0 = center
 			fg.p1 = center + Vector2(size.x * 0.5, 0.0)
+		Kind.INNER_BORDER:
+			fg.p0 = center
+			fg.p1 = center + Vector2(minf(size.x, size.y) * 0.15, 0.0)
 		_:
 			fg.p0 = center - Vector2(size.x * 0.5, 0.0)
 			fg.p1 = center + Vector2(size.x * 0.5, 0.0)

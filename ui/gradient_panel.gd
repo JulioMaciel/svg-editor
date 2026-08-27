@@ -53,6 +53,7 @@ func _init() -> void:
 	header.add_theme_constant_override(&"separation", 4)
 	_kind_option.add_item("Linear", FaceGradient.Kind.LINEAR)
 	_kind_option.add_item("Radial", FaceGradient.Kind.RADIAL)
+	_kind_option.add_item("Inner Border", FaceGradient.Kind.INNER_BORDER)
 	_kind_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_kind_option.item_selected.connect(_on_kind_selected)
 	header.add_child(_kind_option)

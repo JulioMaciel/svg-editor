@@ -71,13 +71,13 @@ func set_baker(baker: TextureBaker) -> void:
 ## re-polled and resolved on a later frame automatically. `px_per_cell` converts `world_bbox`'s
 ## grid-cell units to the real pixels `recipe.tiling` is defined in (2026-08-20 (10) fix — see this
 ## class's own header comment).
-func get_texture(face_id: int, recipe: TextureRecipe, fg: FaceGradient, world_bbox: Rect2, px_per_cell: float) -> ImageTexture:
+func get_texture(face_id: int, recipe: TextureRecipe, fg: FaceGradient, world_bbox: Rect2, polygon: PackedVector2Array, px_per_cell: float) -> ImageTexture:
 	if _baker == null:
 		return null
 	var pattern_tex := _baker.get_texture(recipe, Color.WHITE)
 	if pattern_tex == null:
 		return null
-	var key := _key(recipe, pattern_tex, fg, world_bbox, px_per_cell)
+	var key := _key(recipe, pattern_tex, fg, world_bbox, polygon, px_per_cell)
 	var entry: Dictionary = _cache.get(face_id, {})
 	if entry.get("key", "") == key:
 		return entry.get("texture")
@@ -94,7 +94,7 @@ func get_texture(face_id: int, recipe: TextureRecipe, fg: FaceGradient, world_bb
 			var px := clampi(int(fposmod(pat_uv.x, 1.0) * pattern.get_width()), 0, pattern.get_width() - 1)
 			var py := clampi(int(fposmod(pat_uv.y, 1.0) * pattern.get_height()), 0, pattern.get_height() - 1)
 			var pat_c := pattern.get_pixel(px, py)
-			var tint_c := gradient.sample(fg.axis_t(world))
+			var tint_c := gradient.sample(fg.axis_t(world, polygon))
 			img.set_pixel(x, y, Color(pat_c.r * tint_c.r, pat_c.g * tint_c.g, pat_c.b * tint_c.b, pat_c.a * tint_c.a))
 	var tex := ImageTexture.create_from_image(img)
 	_cache[face_id] = {"key": key, "texture": tex}
@@ -109,5 +109,5 @@ func invalidate(face_id: int) -> void:
 ## `TextureBaker.get_texture` returns the SAME object while its own cache entry is unchanged, and a
 ## fresh object only once the recipe's graph (or the requested tint) actually changed, so this key
 ## can't go stale even if the recipe's own pattern is edited after this class last composited it.
-static func _key(recipe: TextureRecipe, pattern_tex: ImageTexture, fg: FaceGradient, world_bbox: Rect2, px_per_cell: float) -> String:
-	return "%d:%d:%s:%s:%s" % [recipe.id, pattern_tex.get_instance_id(), JSON.stringify(fg.to_json()), str(world_bbox), px_per_cell]
+static func _key(recipe: TextureRecipe, pattern_tex: ImageTexture, fg: FaceGradient, world_bbox: Rect2, polygon: PackedVector2Array, px_per_cell: float) -> String:
+	return "%d:%d:%s:%s:%s:%s" % [recipe.id, pattern_tex.get_instance_id(), JSON.stringify(fg.to_json()), str(world_bbox), str(polygon), px_per_cell]

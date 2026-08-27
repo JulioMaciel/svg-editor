@@ -56,7 +56,7 @@ static func _append_face(doc: AssetDocument, f: FaceData, offset: Vector2,
 		fg.p0 += offset
 		fg.p1 += offset
 		var grad := fg.to_gradient()
-		paint.append(func(p: Vector2) -> Color: return grad.sample(fg.axis_t(p)))
+		paint.append(func(p: Vector2) -> Color: return grad.sample(fg.axis_t(p, poly)))
 		return
 	if _has_vertex_color(doc, f):
 		var bc := VertexColorField.boundary_corners_and_colors(doc, f)

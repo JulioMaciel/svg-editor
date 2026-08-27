@@ -23,6 +23,13 @@ func _row_hb(gp: GradientPanel, i: int) -> HBoxContainer:
 	return row.get_child(0) as HBoxContainer
 
 
+func test_kind_option_includes_inner_border() -> void:
+	var gp := GradientPanel.new()
+	_mount(gp)
+	gp.set_gradient(FaceGradient.Kind.INNER_BORDER, _stops())
+	assert_eq(gp._kind_option.get_selected_id(), FaceGradient.Kind.INNER_BORDER)
+
+
 func test_set_gradient_seeds_dropdown_and_bar_and_rows() -> void:
 	var gp := GradientPanel.new()
 	_mount(gp)

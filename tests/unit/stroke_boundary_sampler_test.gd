@@ -111,6 +111,33 @@ func test_gradient_axis_and_polygon_stay_aligned_after_translation() -> void:
 	assert_eq(got, expected)
 
 
+## INNER_BORDER's paint callable must sample using the polygon in the SAME (offset-applied) frame
+## as the axis geometry -- unlike LINEAR/RADIAL, its axis_t needs the actual boundary, not just p0/p1.
+func test_inner_border_gradient_paint_matches_axis_t_with_polygon() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(10, 0))
+	var v3 := doc.vertices.add(Vector2i(10, 10))
+	var v4 := doc.vertices.add(Vector2i(0, 10))
+	var fid := doc.faces.add(PackedInt32Array([v1, v2, v3, v4]), layer, Color.WHITE)
+	var fg := FaceGradient.new()
+	fg.kind = FaceGradient.Kind.INNER_BORDER
+	fg.stops = [FaceGradient.Stop.new(0.0, Color.RED), FaceGradient.Stop.new(1.0, Color.BLUE)]
+	fg.p0 = Vector2(5, 5)
+	fg.p1 = Vector2(6, 5)  # width = 1
+	doc.faces.set_gradient(fid, fg)
+	var offset := Vector2(-3, -7)
+	var built := StrokeBoundarySampler.build(doc, offset)
+	var paint: Array[Callable] = built["paint"]
+	var poly: PackedVector2Array = built["polygons"][0]
+	var world := Vector2(0.5, 5) + offset  # 0.5 deep from the x=0 edge, width=1 -> a partial blend
+	var got: Color = paint[0].call(world)
+	var expected := fg.to_gradient().sample(fg.axis_t(world, poly))
+	assert_eq(got, expected)
+	assert_ne(expected, fg.to_gradient().sample(0.0))  # sanity: not trivially edge-color everywhere
+
+
 func test_pattern_recipe_reported_when_no_gradient() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]

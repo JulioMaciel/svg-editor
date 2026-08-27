@@ -34,9 +34,11 @@ static func to_svg(doc: AssetDocument) -> String:
 	return "\n".join(lines) + "\n"
 
 
-## One `<linearGradient>`/`<radialGradient>` per gradient-filled face across all VISIBLE layers,
-## wrapped in a single `<defs>` — omitted entirely (empty string) if no face has a gradient, so
-## pre-feature documents export byte-identical SVG.
+## One `<linearGradient>`/`<radialGradient>` per LINEAR/RADIAL gradient-filled face across all
+## VISIBLE layers, wrapped in a single `<defs>` — omitted entirely (empty string) if no face has
+## one, so pre-feature documents export byte-identical SVG. INNER_BORDER has no SVG primitive (its
+## `p0`/`p1` encode a width vector, not axis/center-radius endpoints) — see `_face_svg`'s own flat-
+## last-stop-color fallback for that kind instead.
 static func _gradient_defs(doc: AssetDocument, offset: Vector2) -> String:
 	var defs: Array[String] = []
 	for layer_id in doc.layers.order():
@@ -47,7 +49,7 @@ static func _gradient_defs(doc: AssetDocument, offset: Vector2) -> String:
 			var f := doc.faces.get_face(fid)
 			if f.hidden:
 				continue
-			if f.gradient != null:
+			if f.gradient != null and f.gradient.kind != FaceGradient.Kind.INNER_BORDER:
 				defs.append(_gradient_def_svg(doc, fid, f.gradient, offset))
 	if defs.is_empty():
 		return ""
@@ -77,8 +79,11 @@ static func _face_svg(doc: AssetDocument, f: FaceData, fid: int, offset: Vector2
 	for vid in f.loop:
 		var p := doc.vertices.get_pos(vid) - offset
 		pts.append(_fmt_point(p * doc.px_per_cell))
-	if f.gradient != null:
+	if f.gradient != null and f.gradient.kind != FaceGradient.Kind.INNER_BORDER:
 		return '    <polygon points="%s" fill="url(#grad%d)" />' % [" ".join(pts), fid]
+	if f.gradient != null:
+		var base := f.gradient.stops[-1].color
+		return '    <polygon points="%s" fill="%s" fill-opacity="%s" />' % [" ".join(pts), _rgb(base), _alpha(base)]
 	return '    <polygon points="%s" fill="%s" fill-opacity="%s" />' % [" ".join(pts), _rgb(f.fill), _alpha(f.fill)]
 
 
@@ -104,8 +109,11 @@ static func _curved_face_svg(doc: AssetDocument, f: FaceData, fid: int, offset: 
 		var pb_pos := doc.vertices.get_pos(e.b) - offset
 		parts.append(e.oriented_svg_tail(va, pa_pos, pb_pos, scale))
 	parts.append("Z")
-	if f.gradient != null:
+	if f.gradient != null and f.gradient.kind != FaceGradient.Kind.INNER_BORDER:
 		return '    <path d="%s" fill="url(#grad%d)" />' % [" ".join(parts), fid]
+	if f.gradient != null:
+		var base := f.gradient.stops[-1].color
+		return '    <path d="%s" fill="%s" fill-opacity="%s" />' % [" ".join(parts), _rgb(base), _alpha(base)]
 	return '    <path d="%s" fill="%s" fill-opacity="%s" />' % [" ".join(parts), _rgb(f.fill), _alpha(f.fill)]
 
 

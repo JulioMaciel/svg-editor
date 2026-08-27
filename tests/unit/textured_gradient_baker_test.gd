@@ -2,7 +2,7 @@ extends "res://tests/framework/node_test_case.gd"
 ## TexturedGradientBaker: pure parts only, same scoping as texture_baker_test.gd -- the actual bake
 ## (TextureBaker.get_texture -> SubViewport render) needs real GPU rendering and isn't exercised
 ## under the headless dummy renderer; verified by running the EXE instead. Covered here: the
-## cache-key composition (recipe/pattern identity/gradient/bbox all feed it, so any change
+## cache-key composition (recipe/pattern identity/gradient/bbox/polygon all feed it, so any change
 ## invalidates) and the cache-hit / invalidate / no-baker-set bookkeeping (none of which fall
 ## through to an actual bake).
 ##
@@ -17,6 +17,11 @@ extends "res://tests/framework/node_test_case.gd"
 ## `world_bbox`'s grid-cell units to real pixels before dividing by `recipe.tiling` (which is
 ## defined in pixels), same conversion `CanvasView._face_uvs` already does. See this class's own
 ## header comment for the full bug.
+##
+## `get_texture`/`_key` also gained a `polygon` param alongside INNER_BORDER's addition to
+## FaceGradient -- axis_t's INNER_BORDER branch needs the actual boundary, not just fg/world_bbox,
+## so a reshape that doesn't move the bbox extremes must still bust the cache. Existing LINEAR/
+## RADIAL callers pass an arbitrary (possibly empty) polygon here since it's unused for those kinds.
 
 
 func _recipe(id: int) -> TextureRecipe:
@@ -42,7 +47,7 @@ func _flat_white_gradient() -> FaceGradient:
 
 func test_get_texture_returns_null_when_no_baker_set() -> void:
 	var b := TexturedGradientBaker.new()
-	assert_null(b.get_texture(1, _recipe(1), _gradient(), Rect2(Vector2.ZERO, Vector2(4, 4)), 16.0))
+	assert_null(b.get_texture(1, _recipe(1), _gradient(), Rect2(Vector2.ZERO, Vector2(4, 4)), PackedVector2Array(), 16.0))
 
 
 ## Regression for (10): `pat_uv` must scale by `px_per_cell` before dividing by `tiling`, or the
@@ -68,7 +73,7 @@ func test_get_texture_scales_pattern_uv_by_px_per_cell() -> void:
 	var b := TexturedGradientBaker.new()
 	b.set_baker(tb)
 	var bbox := Rect2(Vector2.ZERO, Vector2(2, 2))
-	var tex := b.get_texture(1, r, _flat_white_gradient(), bbox, 4.0)
+	var tex := b.get_texture(1, r, _flat_white_gradient(), bbox, PackedVector2Array(), 4.0)
 	assert_not_null(tex)
 	var img: Image = tex.get_image()
 	var y := img.get_height() / 2
@@ -97,9 +102,9 @@ func test_get_texture_returns_null_while_pattern_not_yet_baked_even_with_cache_p
 	var fg := _gradient()
 	var bbox := Rect2(Vector2.ZERO, Vector2(4, 4))
 	var pattern_tex := ImageTexture.new()
-	var key := TexturedGradientBaker._key(r, pattern_tex, fg, bbox, 16.0)
+	var key := TexturedGradientBaker._key(r, pattern_tex, fg, bbox, PackedVector2Array(), 16.0)
 	b._cache[9] = {"key": key, "texture": ImageTexture.new()}
-	assert_null(b.get_texture(9, r, fg, bbox, 16.0))
+	assert_null(b.get_texture(9, r, fg, bbox, PackedVector2Array(), 16.0))
 
 
 func test_invalidate_forgets_cached_entry() -> void:
@@ -108,7 +113,7 @@ func test_invalidate_forgets_cached_entry() -> void:
 	var fg := _gradient()
 	var bbox := Rect2(Vector2.ZERO, Vector2(4, 4))
 	var pattern_tex := ImageTexture.new()
-	b._cache[5] = {"key": TexturedGradientBaker._key(r, pattern_tex, fg, bbox, 16.0), "texture": ImageTexture.new()}
+	b._cache[5] = {"key": TexturedGradientBaker._key(r, pattern_tex, fg, bbox, PackedVector2Array(), 16.0), "texture": ImageTexture.new()}
 	b.invalidate(5)
 	assert_false(b._cache.has(5))
 
@@ -117,7 +122,7 @@ func test_key_differs_by_recipe_id() -> void:
 	var fg := _gradient()
 	var bbox := Rect2(Vector2.ZERO, Vector2(4, 4))
 	var pattern_tex := ImageTexture.new()
-	assert_ne(TexturedGradientBaker._key(_recipe(10), pattern_tex, fg, bbox, 16.0), TexturedGradientBaker._key(_recipe(11), pattern_tex, fg, bbox, 16.0))
+	assert_ne(TexturedGradientBaker._key(_recipe(10), pattern_tex, fg, bbox, PackedVector2Array(), 16.0), TexturedGradientBaker._key(_recipe(11), pattern_tex, fg, bbox, PackedVector2Array(), 16.0))
 
 
 func test_key_differs_by_pattern_identity() -> void:
@@ -126,7 +131,7 @@ func test_key_differs_by_pattern_identity() -> void:
 	var bbox := Rect2(Vector2.ZERO, Vector2(4, 4))
 	var tex1 := ImageTexture.new()
 	var tex2 := ImageTexture.new()
-	assert_ne(TexturedGradientBaker._key(r, tex1, fg, bbox, 16.0), TexturedGradientBaker._key(r, tex2, fg, bbox, 16.0))
+	assert_ne(TexturedGradientBaker._key(r, tex1, fg, bbox, PackedVector2Array(), 16.0), TexturedGradientBaker._key(r, tex2, fg, bbox, PackedVector2Array(), 16.0))
 
 
 func test_key_differs_by_gradient_content() -> void:
@@ -136,7 +141,7 @@ func test_key_differs_by_gradient_content() -> void:
 	var fg1 := _gradient()
 	var fg2 := _gradient()
 	fg2.stops[0].color = Color.RED
-	assert_ne(TexturedGradientBaker._key(r, pattern_tex, fg1, bbox, 16.0), TexturedGradientBaker._key(r, pattern_tex, fg2, bbox, 16.0))
+	assert_ne(TexturedGradientBaker._key(r, pattern_tex, fg1, bbox, PackedVector2Array(), 16.0), TexturedGradientBaker._key(r, pattern_tex, fg2, bbox, PackedVector2Array(), 16.0))
 
 
 func test_key_differs_by_world_bbox() -> void:
@@ -145,7 +150,7 @@ func test_key_differs_by_world_bbox() -> void:
 	var pattern_tex := ImageTexture.new()
 	var bbox1 := Rect2(Vector2.ZERO, Vector2(4, 4))
 	var bbox2 := Rect2(Vector2.ZERO, Vector2(8, 8))
-	assert_ne(TexturedGradientBaker._key(r, pattern_tex, fg, bbox1, 16.0), TexturedGradientBaker._key(r, pattern_tex, fg, bbox2, 16.0))
+	assert_ne(TexturedGradientBaker._key(r, pattern_tex, fg, bbox1, PackedVector2Array(), 16.0), TexturedGradientBaker._key(r, pattern_tex, fg, bbox2, PackedVector2Array(), 16.0))
 
 
 func test_key_differs_by_px_per_cell() -> void:
@@ -153,4 +158,17 @@ func test_key_differs_by_px_per_cell() -> void:
 	var fg := _gradient()
 	var pattern_tex := ImageTexture.new()
 	var bbox := Rect2(Vector2.ZERO, Vector2(4, 4))
-	assert_ne(TexturedGradientBaker._key(r, pattern_tex, fg, bbox, 16.0), TexturedGradientBaker._key(r, pattern_tex, fg, bbox, 32.0))
+	assert_ne(TexturedGradientBaker._key(r, pattern_tex, fg, bbox, PackedVector2Array(), 16.0), TexturedGradientBaker._key(r, pattern_tex, fg, bbox, PackedVector2Array(), 32.0))
+
+
+## For INNER_BORDER, axis_t depends on the actual polygon shape (not just fg/world_bbox), so the key
+## must fold in the polygon too -- otherwise a face reshaped without moving its bbox extremes (e.g.
+## dragging one vertex inward) would silently reuse a stale composite.
+func test_key_differs_by_polygon_content() -> void:
+	var r := _recipe(16)
+	var fg := _gradient()
+	var pattern_tex := ImageTexture.new()
+	var bbox := Rect2(Vector2.ZERO, Vector2(4, 4))
+	var poly1 := PackedVector2Array([Vector2(0, 0), Vector2(4, 0), Vector2(4, 4), Vector2(0, 4)])
+	var poly2 := PackedVector2Array([Vector2(0, 0), Vector2(4, 0), Vector2(2, 2), Vector2(0, 4)])
+	assert_ne(TexturedGradientBaker._key(r, pattern_tex, fg, bbox, poly1, 16.0), TexturedGradientBaker._key(r, pattern_tex, fg, bbox, poly2, 16.0))

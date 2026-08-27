@@ -171,6 +171,29 @@ func test_radial_gradient_face_emits_cx_cy_r() -> void:
 	assert_contains(svg, 'cx="10" cy="10" r="10"')  # center (1,1)*10, radius 1*10
 
 
+## No SVG primitive exists for a polygon-hugging inset band -- falls back to a flat fill using the
+## last stop's (base/interior) color instead, same "silently drop what pure vector can't express"
+## precedent this exporter already has for hand-painted textures.
+func test_inner_border_gradient_face_falls_back_to_flat_last_stop_color() -> void:
+	var doc := _square_doc()
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(2, 0))
+	var v3 := doc.vertices.add(Vector2i(2, 2))
+	var fid := doc.faces.add(PackedInt32Array([v1, v2, v3]), doc.layers.order()[0], Color.WHITE)
+	var fg := FaceGradient.new()
+	fg.kind = FaceGradient.Kind.INNER_BORDER
+	fg.stops.clear()
+	fg.add_stop(0.0, Color(1, 0, 0, 1))
+	fg.add_stop(1.0, Color(0, 1, 0, 1))
+	fg.p0 = Vector2(1, 1)
+	fg.p1 = Vector2(1.3, 1)
+	doc.faces.set_gradient(fid, fg)
+	var svg := SvgExporter.to_svg(doc)
+	assert_false(svg.contains("<defs>"))
+	assert_false(svg.contains("url(#grad%d)" % fid))
+	assert_contains(svg, 'fill="#00ff00" fill-opacity="1.0"')
+
+
 func test_gradient_alpha_stop_emits_stop_opacity() -> void:
 	var doc := _square_doc()
 	var v1 := doc.vertices.add(Vector2i(0, 0))
