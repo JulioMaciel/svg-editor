@@ -1089,6 +1089,91 @@ func test_shape_row_rename_commit_emits_shape_rename_requested() -> void:
 	assert_eq(got, [[fid, "Body"]])
 
 
+## F2 (editor_shell._unhandled_key_input) resolves to LayersPanel.try_rename_selected() --
+## _selected_single_row() is the piece that picks which row that targets: exactly one row in this
+## panel's own multi-select, shape or (childless) layer, null otherwise.
+func test_selected_single_row_null_with_nothing_selected() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	_two_shapes_expanded(panel)
+	await _await_frames(1)
+	assert_null(panel._selected_single_row())
+
+
+func test_selected_single_row_returns_the_one_selected_shape_row() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	_two_shapes_expanded(panel)
+	await _await_frames(1)
+	var row1: LayersPanel._ShapeRow = panel._list.get_child(1)
+	row1.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	row1._gui_input(_click(Vector2(row1._name_x() + 5.0, 13.0)))
+	await _await_frames(1)
+	var refreshed: LayersPanel._ShapeRow = panel._list.get_child(1)
+	assert_eq(panel._selected_single_row(), refreshed)
+
+
+func test_selected_single_row_null_when_two_shapes_selected() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	_two_shapes_expanded(panel)
+	await _await_frames(1)
+	var row1: LayersPanel._ShapeRow = panel._list.get_child(1)
+	row1.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	row1._gui_input(_ctrl_click(Vector2(row1._name_x() + 5.0, 13.0)))
+	await _await_frames(1)
+	var row2: LayersPanel._ShapeRow = panel._list.get_child(2)
+	row2.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	row2._gui_input(_ctrl_click(Vector2(row2._name_x() + 5.0, 13.0)))
+	await _await_frames(1)
+	assert_null(panel._selected_single_row())
+
+
+func test_selected_single_row_returns_the_one_selected_empty_layer_row() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]  # no shapes at all
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.NAME_X + 10.0, 13.0)))
+	await _await_frames(1)
+	assert_eq(panel._selected_single_row(), panel._list.get_child(0))
+
+
+## try_rename_selected() gates on `_mouse_over` (set via mouse_entered/exited, same idiom as every
+## row's own `_hovered` -- see its doc for why: stops it stealing editor_shell's F2 dispatch when the
+## mouse is elsewhere). Unset by default, so even a valid single selection must not rename yet.
+func test_try_rename_selected_false_when_mouse_not_over_panel() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	_two_shapes_expanded(panel)
+	await _await_frames(1)
+	var row1: LayersPanel._ShapeRow = panel._list.get_child(1)
+	row1.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	row1._gui_input(_click(Vector2(row1._name_x() + 5.0, 13.0)))
+	await _await_frames(1)
+	assert_false(panel.try_rename_selected())
+	var refreshed: LayersPanel._ShapeRow = panel._list.get_child(1)
+	assert_false(refreshed._renaming)
+
+
+func test_try_rename_selected_starts_rename_on_the_one_selected_shape_row() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	_two_shapes_expanded(panel)
+	await _await_frames(1)
+	var row1: LayersPanel._ShapeRow = panel._list.get_child(1)
+	row1.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	row1._gui_input(_click(Vector2(row1._name_x() + 5.0, 13.0)))
+	await _await_frames(1)
+	panel.mouse_entered.emit()
+	var refreshed: LayersPanel._ShapeRow = panel._list.get_child(1)
+	assert_true(panel.try_rename_selected())
+	assert_true(refreshed._renaming)
+
+
 func test_shape_row_drop_same_layer_emits_shape_reorder_requested() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)

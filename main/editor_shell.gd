@@ -1118,6 +1118,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	var k := event as InputEventKey
 	if not k.pressed or k.echo:
 		return
+	if k.keycode == KEY_F2 and _layers.try_rename_selected():
+		get_viewport().set_input_as_handled()
+		return
 	var action := _shortcuts.resolve(k.get_keycode_with_modifiers())
 	if action != &"" and _dispatch.has(action):
 		_dispatch[action].call()

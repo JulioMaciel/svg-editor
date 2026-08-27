@@ -172,6 +172,7 @@ var _selected_shape_keys: Dictionary = {}  # "layer:seed" -> {"layer_id","seed_i
 var _selected_layer_ids: Dictionary = {}  # layer_id -> true; ONLY meaningful for a childless layer (nothing to expand a selection into)
 var _shape_popup: PopupMenu
 var _shape_popup_mode := _ShapePopupMode.SINGLE
+var _mouse_over := false  # see try_rename_selected's doc
 
 
 func _notification(what: int) -> void:
@@ -180,6 +181,8 @@ func _notification(what: int) -> void:
 
 
 func _ready() -> void:
+	mouse_entered.connect(func() -> void: _mouse_over = true)
+	mouse_exited.connect(func() -> void: _mouse_over = false)
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -240,6 +243,44 @@ func _persist_state() -> void:
 		"selected_layer_ids": _selected_layer_ids.duplicate(),
 	}
 	Settings.set_dictionary(SettingsKeys.SECTION_UI, SettingsKeys.UI_LAYERS_PANEL_STATE, all_state)
+
+
+## Starts an inline rename (same edit double-clicking a row starts) on the single row currently
+## selected in this panel's own multi-select (`_selected_shape_keys`/`_selected_layer_ids`) -- but
+## only while the mouse is actually over this panel (`_mouse_over`, tracked via mouse_entered/exited
+## same as every row's own `_hovered`). editor_shell calls this first on every F2 press, before its
+## normal ShortcutActions dispatch (F2 defaults to GRID_SCALE_UP) -- the mouse-over gate is what
+## keeps this from stealing that global binding when the mouse is elsewhere. Returns true if a
+## rename was started (caller should treat the key as consumed).
+func try_rename_selected() -> bool:
+	if not _mouse_over:
+		return false
+	var row := _selected_single_row()
+	if row == null:
+		return false
+	row.begin_rename()
+	return true
+
+
+## The one row matching this panel's own multi-select when it holds exactly one entry (a layer or a
+## shape/Border) -- null on an empty or multi-selection. Rows aren't cached across refresh() (it
+## tears down and rebuilds the whole list), so this is a linear scan, same idiom as
+## set_layer_preview_alpha/set_shape_preview_alpha above.
+func _selected_single_row() -> PanelRow:
+	if _selected_shape_keys.size() + _selected_layer_ids.size() != 1:
+		return null
+	if not _selected_layer_ids.is_empty():
+		var layer_id: int = _selected_layer_ids.keys()[0]
+		for child in _list.get_children():
+			if child is _Row and (child as _Row).layer_id == layer_id:
+				return child
+		return null
+	var only_key: String = _selected_shape_keys.keys()[0]
+	var seed_id: int = (_selected_shape_keys[only_key] as Dictionary)["seed_id"]
+	for child in _list.get_children():
+		if child is _ShapeRow and (child as _ShapeRow).seed_id == seed_id:
+			return child
+	return null
 
 
 ## Rebuilds the list from `doc`. `active_id` (editor_shell's "new shapes go here" target layer) is
