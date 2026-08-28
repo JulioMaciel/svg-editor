@@ -2351,6 +2351,110 @@ func test_continue_curve_to_neighbor_noop_when_edges_dont_share_a_vertex() -> vo
 	assert_eq(doc.edges.get_edge(tgt_eid).curve, EdgeData.CurveKind.STRAIGHT)
 
 
+## --- auto_fit_curve_from_neighbors / has_curved_neighbor (Curve mode's plain-click auto-continue) -
+
+## Only the `a`-end neighbor is curved -> promoted to QUAD matching its tangent, same math as
+## continue_curve_to_neighbor's single-neighbor case (delegated to internally).
+func test_auto_fit_curve_from_neighbors_promotes_to_quad_from_a_side() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(4, 4))
+	var v2 := doc.vertices.add(Vector2i(12, 4))  # shared vertex is e.a
+	var v3 := doc.vertices.add(Vector2i(12, 12))
+	var nbr_eid := doc.edges.add(v1, v2, layer)
+	var eid := doc.edges.add(v2, v3, layer)
+	var nbr := doc.edges.get_edge(nbr_eid)
+	nbr.curve = EdgeData.CurveKind.QUAD
+	nbr.cp1 = Vector2(0, -3)  # control at (8, 1)
+	assert_true(TopologyOps.has_curved_neighbor(doc, eid))
+	assert_true(TopologyOps.auto_fit_curve_from_neighbors(doc, eid))
+	var e := doc.edges.get_edge(eid)
+	assert_eq(e.curve, EdgeData.CurveKind.QUAD)
+	assert_eq(e.cp1, Vector2(4, -1))
+
+
+## Only the `b`-end neighbor is curved -> promoted to QUAD matching its tangent.
+func test_auto_fit_curve_from_neighbors_promotes_to_quad_from_b_side() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(4, 4))
+	var v2 := doc.vertices.add(Vector2i(12, 4))  # shared vertex is e.b
+	var v3 := doc.vertices.add(Vector2i(12, 12))
+	var eid := doc.edges.add(v1, v2, layer)
+	var nbr_eid := doc.edges.add(v2, v3, layer)
+	var nbr := doc.edges.get_edge(nbr_eid)
+	nbr.curve = EdgeData.CurveKind.QUAD
+	nbr.cp1 = Vector2(4, 0)  # control at (16, 8); reflects through v2 to new control (8, 0)
+	assert_true(TopologyOps.auto_fit_curve_from_neighbors(doc, eid))
+	var e := doc.edges.get_edge(eid)
+	assert_eq(e.curve, EdgeData.CurveKind.QUAD)
+	assert_eq(e.cp1, Vector2(0, -4))
+
+
+## Both ends have a curved neighbor -> promoted to CUBIC, cp1/cp2 set independently to match each
+## neighbor's own tangent at its own end (far slots untouched by either neighbor's math).
+## Chord lengths are chosen as power-of-two ratios to `e`'s own chord (16 and 4, vs. e's 8) so the
+## scaled control-point math lands on exact float values -- avoids flakiness from asserting exact
+## Vector2 equality against a non-power-of-two division result.
+func test_auto_fit_curve_from_neighbors_promotes_to_cubic_from_both_sides() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v0 := doc.vertices.add(Vector2i(-16, 0))
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(8, 0))
+	var v3 := doc.vertices.add(Vector2i(12, 0))
+	var nbr_a_eid := doc.edges.add(v0, v1, layer)  # chord 16, shares v1 == e.a
+	var eid := doc.edges.add(v1, v2, layer)  # chord 8
+	var nbr_b_eid := doc.edges.add(v2, v3, layer)  # chord 4, shares v2 == e.b
+	var nbr_a := doc.edges.get_edge(nbr_a_eid)
+	nbr_a.curve = EdgeData.CurveKind.QUAD
+	nbr_a.cp1 = Vector2(4, 6)  # control at (-4, 6); d = v1 - control = (4, -6)
+	var nbr_b := doc.edges.get_edge(nbr_b_eid)
+	nbr_b.curve = EdgeData.CurveKind.QUAD
+	nbr_b.cp1 = Vector2(-4, -4)  # control at (6, -4); d = v2 - control = (2, 4)
+	assert_true(TopologyOps.has_curved_neighbor(doc, eid))
+	assert_true(TopologyOps.auto_fit_curve_from_neighbors(doc, eid))
+	var e := doc.edges.get_edge(eid)
+	assert_eq(e.curve, EdgeData.CurveKind.CUBIC)
+	# cp1 = d_a * (chord_e / chord_nbr_a) = (4,-6) * (8/16) = (2, -3)
+	assert_eq(e.cp1, Vector2(2, -3))
+	# cp2 = d_b * (chord_e / chord_nbr_b) = (2,4) * (8/4) = (4, 8)
+	assert_eq(e.cp2, Vector2(4, 8))
+	assert_empty(e.extra_cp1)
+	assert_empty(e.extra_cp2)
+
+
+func test_auto_fit_curve_from_neighbors_noop_when_no_curved_neighbor() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(10, 0))
+	var v3 := doc.vertices.add(Vector2i(20, 0))
+	var eid := doc.edges.add(v1, v2, layer)
+	doc.edges.add(v2, v3, layer)  # straight neighbor, doesn't count
+	assert_false(TopologyOps.has_curved_neighbor(doc, eid))
+	assert_false(TopologyOps.auto_fit_curve_from_neighbors(doc, eid))
+	assert_eq(doc.edges.get_edge(eid).curve, EdgeData.CurveKind.STRAIGHT)
+
+
+func test_auto_fit_curve_from_neighbors_noop_when_edge_already_curved() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(4, 4))
+	var v2 := doc.vertices.add(Vector2i(12, 4))
+	var v3 := doc.vertices.add(Vector2i(12, 12))
+	var nbr_eid := doc.edges.add(v1, v2, layer)
+	var eid := doc.edges.add(v2, v3, layer)
+	doc.edges.get_edge(nbr_eid).curve = EdgeData.CurveKind.QUAD
+	doc.edges.get_edge(nbr_eid).cp1 = Vector2(0, -3)
+	var e := doc.edges.get_edge(eid)
+	e.curve = EdgeData.CurveKind.QUAD
+	e.cp1 = Vector2(1, 1)
+	assert_false(TopologyOps.has_curved_neighbor(doc, eid))
+	assert_false(TopologyOps.auto_fit_curve_from_neighbors(doc, eid))
+	assert_eq(e.cp1, Vector2(1, 1))
+
+
 ## --- "Group" = a sub-layer (see CLAUDE.md "Groups are sub-layers") -------------------------------
 ## create_group creates a sub-layer of `layer_id` and reassigns every selected member (face ids, per
 ## layer_shapes) onto it via move_shape_to_layer -- no separate GroupData/group_id bookkeeping

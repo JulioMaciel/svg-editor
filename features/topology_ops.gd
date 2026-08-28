@@ -1975,6 +1975,81 @@ static func _edges_shared_vertex(e1: EdgeData, e2: EdgeData) -> int:
 	return -1
 
 
+## First curved edge touching vertex `v` (other than `exclude_eid`), by EdgeStore.using_vertex's
+## scan order -- or -1 if none. Used by auto_fit_curve_from_neighbors/has_curved_neighbor below to
+## find a tangent to continue; if more than one curved edge shares `v`, the first one found wins
+## (no precedent elsewhere in the codebase for picking among several).
+static func _first_curved_neighbor(doc: AssetDocument, v: int, exclude_eid: int) -> int:
+	for eid in doc.edges.using_vertex(v):
+		if eid == exclude_eid:
+			continue
+		var e: EdgeData = doc.edges.get_edge(eid)
+		if e.curve != EdgeData.CurveKind.STRAIGHT:
+			return eid
+	return -1
+
+
+## Cheap, read-only check for whether auto_fit_curve_from_neighbors(doc, edge_id) would actually
+## change anything -- lets a plain-click gesture decide whether to open an undo change *before*
+## calling it, since ctx.begin_change() unconditionally snapshots (no diff-after check exists).
+static func has_curved_neighbor(doc: AssetDocument, edge_id: int) -> bool:
+	var e := doc.edges.get_edge(edge_id)
+	if e == null or e.curve != EdgeData.CurveKind.STRAIGHT:
+		return false
+	return _first_curved_neighbor(doc, e.a, edge_id) != -1 or _first_curved_neighbor(doc, e.b, edge_id) != -1
+
+
+## Curve mode's plain-click auto-continue: bends a still-STRAIGHT edge to match its curved
+## neighbor(s)' tangent(s) at their shared vertex/vertices, so clicking an edge next to an already-
+## bowed run continues the bow with no extra input -- unlike continue_curve_to_neighbor above, this
+## needs no pre-selected source edge or Alt held; it looks at `edge_id`'s own two endpoints.
+## If only one endpoint has a curved neighbor, delegates straight to continue_curve_to_neighbor
+## (promotes to QUAD, one shared tangent -- identical case, no new math needed). If both endpoints
+## do, promotes to CUBIC and sets cp1/cp2 independently, each mirroring continue_curve_to_neighbor's
+## reflect-through-the-vertex construction against its own neighbor and scaled by this edge's chord
+## length relative to that neighbor's own. Returns false (no mutation) if the edge is already
+## curved, has no curved neighbor at either end, or a chord involved (this edge's or a neighbor's)
+## is degenerate.
+static func auto_fit_curve_from_neighbors(doc: AssetDocument, edge_id: int) -> bool:
+	var e := doc.edges.get_edge(edge_id)
+	if e == null or e.curve != EdgeData.CurveKind.STRAIGHT:
+		return false
+	var pa := doc.vertices.get_pos(e.a)
+	var pb := doc.vertices.get_pos(e.b)
+	var chord := (pb - pa).length()
+	if chord < 0.0001:
+		return false
+	var nbr_a := _first_curved_neighbor(doc, e.a, edge_id)
+	var nbr_b := _first_curved_neighbor(doc, e.b, edge_id)
+	if nbr_a == -1 and nbr_b == -1:
+		return false
+	if nbr_a == -1 or nbr_b == -1:
+		return continue_curve_to_neighbor(doc, nbr_a if nbr_a != -1 else nbr_b, edge_id)
+
+	var na := doc.edges.get_edge(nbr_a)
+	var na_pa := doc.vertices.get_pos(na.a)
+	var na_pb := doc.vertices.get_pos(na.b)
+	var chord_na := (na_pb - na_pa).length()
+	var d_a := pa - _edge_near_control(na, e.a, na_pa, na_pb)
+	if chord_na < 0.0001 or d_a.length_squared() < 0.0001:
+		return false
+
+	var nb := doc.edges.get_edge(nbr_b)
+	var nb_pa := doc.vertices.get_pos(nb.a)
+	var nb_pb := doc.vertices.get_pos(nb.b)
+	var chord_nb := (nb_pb - nb_pa).length()
+	var d_b := pb - _edge_near_control(nb, e.b, nb_pa, nb_pb)
+	if chord_nb < 0.0001 or d_b.length_squared() < 0.0001:
+		return false
+
+	e.curve = EdgeData.CurveKind.CUBIC
+	e.cp1 = d_a * (chord / chord_na)
+	e.cp2 = d_b * (chord / chord_nb)
+	e.extra_cp1.clear()
+	e.extra_cp2.clear()
+	return true
+
+
 ## Rebuilds face `fid`'s own loop in place so its replace-side run of vertices becomes an exact
 ## mirror of its keep-side run, keeping the face a single loop (never split into two faces). A
 ## no-op (face left completely untouched, including every one of its boundary edges) unless the

@@ -158,6 +158,20 @@ func on_pressed(cell: Vector2i, additive: bool) -> void:
 		DebugLog.line("[edit] insert v%d on e%d" % [v, id])
 		return
 
+	# Curve mode, plain click on a still-straight edge next to an already-bowed neighbor: auto-bend
+	# it to continue that neighbor's tangent (both neighbors, if both curved) before selecting --
+	# same math as the explicit Alt+click gesture above, just triggered by an ordinary click instead
+	# of needing a pre-selected curved edge. Gated on has_curved_neighbor (read-only) so begin_change
+	# only opens on the few clicks that actually mutate something -- otherwise every plain edge click
+	# in Curve mode would push a wasted undo snapshot, breaking the "click alone costs no undo step"
+	# contract the handle-drag path (below) also relies on.
+	if mode == Mode.CURVE and kind == SelectionModel.Kind.EDGE \
+			and TopologyOps.has_curved_neighbor(ctx.doc, id):
+		ctx.begin_change()
+		TopologyOps.auto_fit_curve_from_neighbors(ctx.doc, id)
+		ctx.end_change()
+		DebugLog.line("[edit] auto-fit curve e%d from neighbor(s)" % id)
+
 	_select_target(kind, id, additive)
 	# Curve mode only selects — it never drags the edge body, just its handle(s) (above).
 	if mode != Mode.CURVE:
