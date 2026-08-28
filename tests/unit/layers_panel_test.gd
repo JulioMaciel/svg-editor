@@ -1503,8 +1503,9 @@ func test_shape_row_right_click_single_selection_shows_expected_menu() -> void:
 	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
 	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
-	# no border yet, flat fill -- Duplicate/Delete/sep/4 Select .../sep/Add Border/Mark as Tint Target/sep/Left/Right
-	assert_eq(panel._shape_popup.item_count, 13)
+	# no border yet, flat fill -- Duplicate/Delete/sep/4 Select .../sep/Add Border/Mark as Tint Target/
+	# sep/Copy Painting/Paste Painting/sep/Left/Right
+	assert_eq(panel._shape_popup.item_count, 16)
 	assert_eq(panel._shape_popup.get_item_text(0), "Duplicate")
 	assert_eq(panel._shape_popup.get_item_text(1), "Delete")
 	assert_eq(panel._shape_popup.get_item_text(3), "Select Vertices")
@@ -1513,6 +1514,57 @@ func test_shape_row_right_click_single_selection_shows_expected_menu() -> void:
 	assert_eq(panel._shape_popup.get_item_text(6), "Select Shape")
 	assert_eq(panel._shape_popup.get_item_text(8), "Add Border")
 	assert_eq(panel._shape_popup.get_item_text(9), "Mark as Tint Target")
+	assert_eq(panel._shape_popup.get_item_text(11), "Copy Painting")
+	assert_eq(panel._shape_popup.get_item_text(12), "Paste Painting")
+
+
+func test_shape_row_context_menu_disables_paste_painting_until_something_copied() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
+	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
+	var paste_idx := panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.PASTE_PAINTING)
+	assert_true(panel._shape_popup.is_item_disabled(paste_idx))
+
+	panel.has_painting_clipboard = true
+	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
+	paste_idx = panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.PASTE_PAINTING)
+	assert_false(panel._shape_popup.is_item_disabled(paste_idx))
+
+
+func test_shape_row_copy_and_paste_painting_actions_emit_requests() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
+	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
+	var copy_got: Array[int] = []
+	panel.shape_copy_painting_requested.connect(func(seed_id: int) -> void: copy_got.append(seed_id))
+	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.COPY_PAINTING)
+	assert_eq(copy_got, [fid])
+
+	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
+	var paste_got: Array[int] = []
+	panel.shape_paste_painting_requested.connect(func(seed_id: int) -> void: paste_got.append(seed_id))
+	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.PASTE_PAINTING)
+	assert_eq(paste_got, [fid])
 
 
 func test_shape_row_duplicate_action_emits_shape_duplicate_requested() -> void:
@@ -1752,7 +1804,7 @@ func test_shape_row_context_menu_omits_border_item_once_shape_already_has_one() 
 	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)  # the parent shape's own row
 	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
-	assert_eq(panel._shape_popup.item_count, 12)  # no border-related item, still Mark as Tint Target (flat fill), plus sep/Left/Right
+	assert_eq(panel._shape_popup.item_count, 15)  # no border-related item, still Mark as Tint Target (flat fill), plus sep/Copy+Paste Painting/sep/Left/Right
 	assert_eq(panel._shape_popup.get_item_text(8), "Mark as Tint Target")
 
 
@@ -1772,7 +1824,7 @@ func test_border_row_right_click_shows_remove_border_item() -> void:
 	assert_true(border_row.is_border)
 	border_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
 	border_row._gui_input(_right_click(Vector2(border_row._name_x() + 5.0, 13.0)))
-	assert_eq(panel._shape_popup.item_count, 13)
+	assert_eq(panel._shape_popup.item_count, 16)
 	assert_eq(panel._shape_popup.get_item_text(8), "Remove Border")
 	assert_eq(panel._shape_popup.get_item_text(9), "Mark as Tint Target")
 	var got: Array[int] = []

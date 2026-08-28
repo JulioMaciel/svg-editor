@@ -115,6 +115,12 @@ signal shape_tint_target_requested(seed_id: int, value: bool)
 ## Right-click "Left"/"Right" on a single shape row -- see FaceData.side. Clicking the already-set
 ## side clears it back to "" (empty string); `side` is always "left" or "right" here, never "".
 signal shape_side_requested(seed_id: int, side: String)
+## Right-click "Copy Painting" on a single shape row -- stashes fill/gradient/pattern_recipe from
+## this face into editor_shell's session-only clipboard. See has_painting_clipboard below.
+signal shape_copy_painting_requested(seed_id: int)
+## Right-click "Paste Painting" on a single shape row -- only offered (enabled) once something's
+## been copied this session, see has_painting_clipboard.
+signal shape_paste_painting_requested(seed_id: int)
 ## Right-click "Make Component"/"Remove Component" on a single layer/sub-layer row -- see
 ## ComponentOps.set_component_master / .claude/docs/COMPONENTS.md.
 signal component_master_requested(id: int, value: bool)
@@ -133,7 +139,7 @@ const SELECT_ALL := -1  # shape_select_kind_requested's select_kind sentinel for
 enum _MenuId { SELECT_ALL, DUPLICATE, COPY, MERGE_DOWN, MOVE_SELECTION, ADD_SUBLAYER, OPACITY, COLOR_TAG, CLEAR_TAG, SIDE_LEFT, SIDE_RIGHT, DELETE,
 	MAKE_COMPONENT, REMOVE_COMPONENT, ADD_INSTANCE, INSTANCE_TRANSFORM, ALLOW_OVERRIDES, LOCK_COLORS, DETACH_INSTANCE }
 enum _ShapePopupMode { MULTI, SINGLE }
-enum _ShapeMenuId { DUPLICATE, DELETE, SELECT_VERTICES, SELECT_EDGES, SELECT_FACES, SELECT_SHAPE, ADD_BORDER, REMOVE_BORDER, MARK_TINT_TARGET, UNMARK_TINT_TARGET, SIDE_LEFT, SIDE_RIGHT }
+enum _ShapeMenuId { DUPLICATE, DELETE, SELECT_VERTICES, SELECT_EDGES, SELECT_FACES, SELECT_SHAPE, ADD_BORDER, REMOVE_BORDER, MARK_TINT_TARGET, UNMARK_TINT_TARGET, SIDE_LEFT, SIDE_RIGHT, COPY_PAINTING, PASTE_PAINTING }
 enum _MultiMenuId { GROUP }
 
 var _list := VBoxContainer.new()
@@ -170,6 +176,11 @@ var _last_sel_edges: Array[int] = []
 var _last_sel_verts: Array[int] = []
 var _selected_shape_keys: Dictionary = {}  # "layer:seed" -> {"layer_id","seed_id"}, this panel's own persistent multi-select
 var _selected_layer_ids: Dictionary = {}  # layer_id -> true; ONLY meaningful for a childless layer (nothing to expand a selection into)
+## Whether editor_shell's session-only paint clipboard currently holds anything -- pushed down by
+## the shell right after a Copy/Paste Painting action (never read from `_doc`, since the clipboard
+## itself lives on the shell, not the document). Gates whether "Paste Painting" is enabled next
+## time the context menu is built.
+var has_painting_clipboard: bool = false
 var _shape_popup: PopupMenu
 var _shape_popup_mode := _ShapePopupMode.SINGLE
 var _mouse_over := false  # see try_rename_selected's doc
@@ -604,7 +615,8 @@ func _on_shape_multi_toggle(layer_id: int, seed_id: int) -> void:
 ## see editor_shell._on_layer_shape_duplicate/_on_layer_shape_delete), the "Select ..." family,
 ## either "Add Border" (no border yet) or "Remove Border" (this row IS a border), and either "Mark as
 ## Tint Target" (flat fill only) or "Remove Tint Target" (already marked) -- see FaceStore.
-## set_tint_target / .claude/docs/CREATURE_COLOR_VARIANTS.md; "Group" is offered instead once the
+## set_tint_target / .claude/docs/CREATURE_COLOR_VARIANTS.md; "Copy Painting"/"Paste Painting"
+## (the latter disabled until has_painting_clipboard is true); "Group" is offered instead once the
 ## (possibly just-replaced) multi-select is ≥2 rows, all on this same layer.
 func _on_shape_context(layer_id: int, seed_id: int, screen_pos: Vector2) -> void:
 	var key := _shape_key(layer_id, seed_id)
@@ -636,6 +648,10 @@ func _on_shape_context(layer_id: int, seed_id: int, screen_pos: Vector2) -> void
 				_shape_popup.add_item("Remove Tint Target", _ShapeMenuId.UNMARK_TINT_TARGET)
 			elif tint_face.gradient == null and tint_face.pattern_recipe == -1:
 				_shape_popup.add_item("Mark as Tint Target", _ShapeMenuId.MARK_TINT_TARGET)
+		_shape_popup.add_separator()
+		_shape_popup.add_item("Copy Painting", _ShapeMenuId.COPY_PAINTING)
+		_shape_popup.add_item("Paste Painting", _ShapeMenuId.PASTE_PAINTING)
+		_shape_popup.set_item_disabled(_shape_popup.get_item_index(_ShapeMenuId.PASTE_PAINTING), not has_painting_clipboard)
 		_shape_popup.add_separator()
 		var shape_side := tint_face.side if tint_face != null else ""
 		_shape_popup.add_radio_check_item("Left", _ShapeMenuId.SIDE_LEFT)
@@ -707,6 +723,10 @@ func _on_shape_popup_action(id: int) -> void:
 					shape_side_requested.emit(seed_id, "" if _doc.faces.get_side(seed_id) == "left" else "left")
 				_ShapeMenuId.SIDE_RIGHT:
 					shape_side_requested.emit(seed_id, "" if _doc.faces.get_side(seed_id) == "right" else "right")
+				_ShapeMenuId.COPY_PAINTING:
+					shape_copy_painting_requested.emit(seed_id)
+				_ShapeMenuId.PASTE_PAINTING:
+					shape_paste_painting_requested.emit(seed_id)
 
 
 func _on_shape_row_drop(dragged_layer_id: int, dragged_seed_id: int, target_layer_id: int, target_seed_id: int, before: bool) -> void:

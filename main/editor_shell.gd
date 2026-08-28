@@ -87,6 +87,10 @@ var _gradient_edit: GradientEditSession
 var _gradient_baker: GradientBaker
 var _gradient_panel: GradientPanel  # embedded in the Paint column's Gradient section: type/reverse/bar/stop-list editing
 var _gradient_panel_face_id := -1  # which face the panel is currently showing/editing, -1: hidden
+## Layers panel "Copy Painting"/"Paste Painting" -- {"fill": Color, "gradient": FaceGradient/null,
+## "pattern_recipe": int}, session-only (never persisted, never part of the document), cleared on
+## every document switch (see _refresh_for_document). Empty Dictionary = nothing copied yet.
+var _painting_clipboard: Dictionary = {}
 var _gradient_panel_change_open := false  # true mid-gesture (bar drag or swatch drag) after
 # _gradient_edit.begin() but before commit() -- mirrors GradientHandleTool._change_open's lazy-begin idiom;
 # one flag covers both gesture sources since Godot's exclusive mouse capture means they can't interleave
@@ -508,6 +512,8 @@ func _build_ui() -> void:
 	_layers.shape_remove_border_requested.connect(_on_shape_remove_border_requested)
 	_layers.shape_tint_target_requested.connect(_on_shape_tint_target_requested)
 	_layers.shape_side_requested.connect(_on_shape_side_requested)
+	_layers.shape_copy_painting_requested.connect(_on_shape_copy_painting_requested)
+	_layers.shape_paste_painting_requested.connect(_on_shape_paste_painting_requested)
 	_layers.component_master_requested.connect(_on_component_master_requested)
 	_layers.add_instance_requested.connect(_on_add_instance_requested)
 	_layers.instance_transform_requested.connect(_on_instance_transform_requested)
@@ -984,6 +990,8 @@ func _refresh_for_document() -> void:
 	_gradient_panel_face_id = -1
 	_canvas.clear_preview_alpha()
 	_layers.clear_preview_alpha()
+	_painting_clipboard = {}
+	_layers.has_painting_clipboard = false
 	_set_active_layer(_top_layer())
 	_canvas.set_document(_doc)
 	_canvas.frame_default_view(_canvas_host.size)
@@ -2472,6 +2480,42 @@ func _on_shape_side_requested(seed_id: int, side: String) -> void:
 	_mark_dirty()
 	_refresh_layers()
 	DebugLog.line("[layers] side seed=%d -> '%s'" % [seed_id, side])
+
+
+## Layers panel "Copy Painting" -- stashes fill/gradient(cloned)/pattern_recipe from this face into
+## `_painting_clipboard`, a session-only field (never persisted, never part of the document). Not a
+## mutation, so no _ctx.begin_change()/_mark_dirty() -- just pushes the "something's copied" flag
+## down to the panel so it can enable "Paste Painting" next time its context menu builds.
+func _on_shape_copy_painting_requested(seed_id: int) -> void:
+	var f := _doc.faces.get_face(seed_id)
+	if f == null:
+		return
+	_painting_clipboard = {
+		"fill": f.fill,
+		"gradient": f.gradient.clone() if f.gradient != null else null,
+		"pattern_recipe": f.pattern_recipe,
+	}
+	_layers.has_painting_clipboard = true
+	DebugLog.line("[layers] copied painting from seed=%d" % seed_id)
+
+
+## Layers panel "Paste Painting" -- applies the fill/gradient/pattern_recipe stashed by
+## _on_shape_copy_painting_requested onto this face. Unlike side/tint_target above, this is a real
+## visual mutation, so it goes through _ctx.begin_change()/end_change() like PaintApply's
+## apply_flat/apply_gradient, making it a normal undoable history entry.
+func _on_shape_paste_painting_requested(seed_id: int) -> void:
+	if _painting_clipboard.is_empty() or not _doc.faces.has(seed_id):
+		return
+	_ctx.begin_change()
+	var g: FaceGradient = _painting_clipboard["gradient"]
+	if g != null:
+		_doc.faces.set_gradient(seed_id, g.clone())
+	else:
+		_doc.faces.set_fill(seed_id, _painting_clipboard["fill"])
+	_doc.faces.set_pattern(seed_id, _painting_clipboard["pattern_recipe"])
+	_ctx.end_change()
+	_refresh_layers()
+	DebugLog.line("[layers] pasted painting onto seed=%d" % seed_id)
 
 
 ## Layers panel "Make Component"/"Remove Component" -- see ComponentOps.set_component_master /
