@@ -1905,6 +1905,8 @@ func test_shape_row_use_parent_name_item_disabled_when_layer_forces_it() -> void
 
 ## --- Parent-name pattern: display, dimming, and validation-rejection flash ----------------------
 
+## Prefix only -- the side-tag suffix is shown as its own badge next to the name (see
+## _draw_side_badge), not folded into the name text itself.
 func test_shape_row_displays_composed_name_when_pattern_active() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
@@ -1920,7 +1922,7 @@ func test_shape_row_displays_composed_name_when_pattern_active() -> void:
 	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
 	await _await_frames(1)
 	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
-	assert_eq(shape_row._name, "Arm Left")
+	assert_eq(shape_row._name, "Arm")
 	assert_true(shape_row._uses_parent_name_pattern)
 
 
@@ -1943,12 +1945,12 @@ func test_shape_row_composed_name_follows_layer_rename() -> void:
 	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
 	await _await_frames(1)
 	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
-	assert_eq(shape_row._name, "Wing Left")
+	assert_eq(shape_row._name, "Wing")
 
 
 func test_shape_row_name_color_dims_when_pattern_active() -> void:
 	var row := LayersPanel._ShapeRow.new()
-	row.setup(0, 1, "Arm Left", false, false, false, false, "left", "", "", true)
+	row.setup(0, 1, "Arm", false, false, false, false, "left", "", "", true)
 	var base := Color(1.0, 1.0, 1.0, 1.0)
 	var dimmed := row._name_color(base)
 	assert_lt(dimmed.a, base.a)

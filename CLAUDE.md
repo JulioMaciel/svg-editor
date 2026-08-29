@@ -152,10 +152,13 @@ regardless of axis. Shapes (`FaceData.side`/`side_v`/`side_r`) have no auto-deri
 own — tag + badge only, plain carry-over on duplicate (e.g. `TopologyOps.commit_duplicate_scaled`,
 `duplicate_layer`'s own per-shape loop), same as a shape's custom name.
 
-**Parent-name pattern.** A shape's display name can be auto-composed as `<owning layer's name>
-<side-tag suffix>` (e.g. layer "Arm" + a shape tagged left → "Arm Left") instead of a hand-typed
-name — see `TopologyOps.shape_uses_parent_name`. Only takes effect while the shape actually
-carries at least one side tag; turned on either per-shape (`FaceData.use_parent_name`, the
+**Parent-name pattern.** A shape's display name can be auto-composed as its owning layer's own
+name verbatim (e.g. layer "Arm" → shape name "Arm"), prefix ONLY — never the side-tag suffix too,
+since that's already shown as its own badge right next to the name (`_draw_side_badge`); folding
+it into the text as well would just duplicate it — see `TopologyOps.shape_uses_parent_name`. Only
+takes effect while the shape actually carries at least one side tag (the badge is what the suffix
+means; an untagged shape has nothing for the pattern to distinguish); turned on either per-shape
+(`FaceData.use_parent_name`, the
 shape row's "Use Parent Name" context-menu item) or forced for EVERY direct shape child of a
 layer at once (`LayerData.force_children_names`, the layer row's "Auto-name Children" item —
 overrides each child's own flag, shown disabled+checked on a child while active). Renaming the

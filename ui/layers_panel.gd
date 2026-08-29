@@ -476,22 +476,6 @@ func _make_row(layer_id: int, l: LayerData, is_active: bool, has_shapes: bool, e
 	return row
 
 
-## Word-joined suffix from a shape's 3 side-tag values, vertical-then-horizontal-then-radial order
-## (e.g. "Top Left", "Center", "Inner") -- used to compose a parent-name-pattern shape's display
-## name (see TopologyOps.shape_uses_parent_name). A fresh small helper, not shared with
-## `_Row`/`_ShapeRow`'s own near-identical `_side_label()` methods -- same "small duplicate beats
-## cross-dependency" precedent already used for this file's badge/tooltip helpers.
-static func _side_suffix_text(h: String, v: String, r: String) -> String:
-	var parts := PackedStringArray()
-	if v != "":
-		parts.append(v.capitalize())
-	if h != "":
-		parts.append(h.capitalize())
-	if r != "":
-		parts.append(r.capitalize())
-	return " ".join(parts)
-
-
 ## Briefly outlines shape `seed_id`'s own row in warning red + tooltip -- used when editor_shell
 ## rejects a side-tag/use-parent-name change because it would collide with a sibling's composed
 ## name (see PanelRow.flash_warning). No-op if the row isn't currently built (e.g. its layer is
@@ -528,8 +512,7 @@ func _make_shape_row(layer_id: int, item: Dictionary, sel_faces: Dictionary, sel
 	if uses_parent_name:
 		var layer := _doc.layers.get_layer(layer_id)
 		if layer != null:
-			var suffix := _side_suffix_text(side, side_v, side_r)
-			display_name = layer.name + (" " + suffix if suffix != "" else "")
+			display_name = layer.name  # prefix only -- the side-tag suffix is already shown as its own badge next to the name, see _draw_side_badge
 	var row := _ShapeRow.new()
 	row.setup(layer_id, seed_id, display_name, hidden,
 		_shape_selected(layer_id, item, sel_faces, sel_edges, sel_verts), is_border, tint_target, side, side_v, side_r, uses_parent_name)
