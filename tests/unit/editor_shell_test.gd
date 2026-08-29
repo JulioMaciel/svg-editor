@@ -1,0 +1,87 @@
+extends "res://tests/framework/node_test_case.gd"
+## Coordination-logic coverage for EditorShell -- the root UI coordinator that wires
+## CanvasView/LayersPanel/ToolController/tools together. Deliberately scoped to the signal-handler
+## glue (toolbar mode switches, Layers panel row clicks, layer/shape mutual exclusion) rather than
+## window geometry, dialog construction, atlas export, or texture workspace behavior -- see
+## CLAUDE.md's per-feature docs for those. Grow incrementally rather than chasing full coverage of
+## this 3500+ line file in one pass.
+##
+## EditorShell._store_path()/_projects_dir() read through Settings (see SettingsKeys
+## .EDITOR_STORE_PATH/.EDITOR_PROJECTS_DIR) specifically so a test can point them at a path that
+## doesn't exist -- AssetStoreIO.open() (documents/asset_store_io.gd) returns a fresh empty
+## AssetStore for a missing file, and Autosaver never writes until something's actually dirty, so
+## mounting a shell in a test never touches real disk. _ready() also unconditionally re-enables
+## DebugLog off Settings (default true) -- before_test()/after_test() force it back off around
+## test_runner.gd's own suite-wide DebugLog.set_enabled(false), so a mounted shell can't leak real
+## _logs/ writes into the rest of the run.
+
+
+func before_test() -> void:
+	super.before_test()
+	Settings.set_string(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_STORE_PATH, "user://svgedit_tmp_test/library.svgartdb")
+	Settings.set_bool(SettingsKeys.SECTION_DEBUG, SettingsKeys.DEBUG_LOG_ENABLED, false)
+
+
+func after_test() -> void:
+	DebugLog.set_enabled(false)  # belt-and-suspenders: undo _ready()'s re-enable even if a test fails before reaching teardown
+	super.after_test()
+
+
+func _mount_shell() -> EditorShell:
+	var shell: EditorShell = _mount(EditorShell.new())
+	await _await_frames(3)  # settles _ready()'s post-await tail (_restore_window_state -> _schedule_startup_refit)
+	return shell
+
+
+func test_toolbar_switch_to_vertex_mode_clears_selection() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer_id, Color.RED)
+	shell._selection.add(SelectionModel.Kind.FACE, fid)
+	shell._on_toolbar(ToolBar.Btn.VERTEX)
+	assert_true(shell._selection.is_empty())
+	assert_eq(shell._tools.edit_mode(), EditTool.Mode.VERTEX)
+
+
+func test_toolbar_switch_to_shape_mode_keeps_selection() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer_id, Color.RED)
+	shell._selection.add(SelectionModel.Kind.FACE, fid)
+	shell._on_toolbar(ToolBar.Btn.SHAPE)
+	assert_true(shell._selection.has(SelectionModel.Kind.FACE, fid))
+	assert_eq(shell._tools.edit_mode(), EditTool.Mode.SHAPE)
+
+
+func test_layer_row_click_switches_to_layer_mode() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	shell._on_layer_select(layer_id)
+	assert_eq(shell._tools.edit_mode(), EditTool.Mode.LAYER)
+
+
+func test_shape_row_click_switches_to_shape_mode() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer_id, Color.RED)
+	shell._on_layer_shape_select(layer_id, fid)
+	assert_eq(shell._tools.edit_mode(), EditTool.Mode.SHAPE)
+
+
+## Drives the real, mounted LayersPanel's own row-click handlers (not editor_shell's directly) so
+## this exercises the full signal chain: LayersPanel's own multi-select dicts -> its
+## panel_selection_changed/shape_select_requested signals -> editor_shell's handlers -> _selection
+## and _tools.edit_mode(). LayersPanel's own dict-level mutual exclusion is already covered in
+## isolation by layers_panel_test.gd; this confirms it still holds end-to-end through the real
+## coordinator wiring.
+func test_selecting_layer_deselects_shape_and_vice_versa() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer_id, Color.RED)
+	shell._layers._on_shape_row_selected(layer_id, fid)
+	assert_eq(shell._tools.edit_mode(), EditTool.Mode.SHAPE)
+	assert_true(shell._selection.has(SelectionModel.Kind.FACE, fid))
+	shell._layers._on_layer_row_selected(layer_id)
+	assert_eq(shell._tools.edit_mode(), EditTool.Mode.LAYER)
+	assert_false(shell._selection.has(SelectionModel.Kind.FACE, fid))
+	assert_true(shell._layers._selected_shape_keys.is_empty())

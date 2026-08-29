@@ -1,3 +1,4 @@
+class_name EditorShell
 extends Control
 ## Top-level coordinator — the only place that wires the file bar, toolbar, panels, tools, document,
 ## and canvas together (SRP: everything else stays decoupled, talking through signals and
@@ -939,8 +940,10 @@ func _load_store() -> void:
 func _setup_autosave() -> void:
 	_doc_saver = Autosaver.new(_write_current, AUTOSAVE_DELAY_SEC)
 	add_child(_doc_saver)
-	_export_saver = Autosaver.new(_run_export, 0.0)  # delay unused -- flush() only ever called
-	add_child(_export_saver)  # explicitly (status bar click / Ctrl+E), never on a timer
+	_export_saver = Autosaver.new(_run_export, 1.0)  # delay unused -- flush() only ever called
+	add_child(_export_saver)  # explicitly (status bar click / Ctrl+E), never on a timer -- Timer
+	# rejects a wait_time of 0 (ERROR: "Time should be greater than zero"), so this must stay > 0
+	# even though _export_saver's timer itself never starts (see the two flush() call sites)
 
 
 ## Marks the document dirty (fast, ~1s debounced disk save) and flags the atlas export as pending --
@@ -3499,11 +3502,11 @@ func _on_render_category_cancelled() -> void:
 
 
 func _projects_dir() -> String:
-	return SettingsKeys.DEFAULT_PROJECTS_DIR
+	return Settings.get_string(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_PROJECTS_DIR, SettingsKeys.DEFAULT_PROJECTS_DIR)
 
 
 func _store_path() -> String:
-	return SettingsKeys.DEFAULT_STORE_PATH
+	return Settings.get_string(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_STORE_PATH, SettingsKeys.DEFAULT_STORE_PATH)
 
 
 ## A new/imported document needs a key immediately (autosave has nowhere to write otherwise) — find
