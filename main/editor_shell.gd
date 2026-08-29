@@ -1568,10 +1568,10 @@ func _nudge(dir: Vector2i) -> void:
 	_ctx.begin_change()
 	if shape_inst != -1:
 		var f := _doc.faces.get_face(shape_inst)
-		ShapeComponentOps.set_shape_instance_offset(_doc, shape_inst, f.instance_offset + Vector2i(roundi(delta.x), roundi(delta.y)))
+		ShapeComponentOps.set_shape_instance_offset(_doc, shape_inst, f.instance_offset + delta)
 	elif layer_inst != -1:
 		var l := _doc.layers.get_layer(layer_inst)
-		ComponentOps.set_instance_offset(_doc, layer_inst, l.instance_offset + Vector2i(roundi(delta.x), roundi(delta.y)))
+		ComponentOps.set_instance_offset(_doc, layer_inst, l.instance_offset + delta)
 	else:
 		for vid in vset:
 			var id := int(vid)

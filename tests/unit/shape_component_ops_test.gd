@@ -185,18 +185,40 @@ func test_add_shape_instance_second_instance_falls_back_to_plain_suffix() -> voi
 
 ## --- Live resync ---------------------------------------------------------------------------------
 
-func test_resync_propagates_vertex_move() -> void:
+## Moving the WHOLE master as a rigid translation must NOT move its instance -- instance_offset is
+## an ABSOLUTE anchor, independent of the master's live position (see
+## ShapeComponentOps._transform_point / .claude/docs/COMPONENTS.md's "Moving an instance"). Only
+## the master's own SHAPE changing (a reshape, see the next test) or an explicit instance
+## move/nudge changes the instance's resolved position.
+func test_resync_does_not_follow_pure_master_translation() -> void:
 	var doc := AssetDocument.new()
 	var l := doc.layers.add("head")
 	var fid := _square(doc, l, Vector2i(8, 8))
 	ShapeComponentOps.set_shape_component_master(doc, fid, true)
 	var inst := ShapeComponentOps.add_shape_instance(doc, fid)
+	var before := doc.vertices.get_pos(int(doc.faces.get_face(inst).loop[0]))
 	for v in doc.faces.get_face(fid).loop:
 		doc.vertices.set_pos(int(v), doc.vertices.get_pos(int(v)) + Vector2(10, 0))
 	ShapeComponentOps.resync_shape_instances(doc)
-	var mp := doc.vertices.get_pos(int(doc.faces.get_face(fid).loop[0]))
-	var ip := doc.vertices.get_pos(int(doc.faces.get_face(inst).loop[0]))
-	assert_lt(ip.distance_to(mp + Vector2(1, 1)), 0.001)  # offset preserved through the move
+	var after := doc.vertices.get_pos(int(doc.faces.get_face(inst).loop[0]))
+	assert_lt(after.distance_to(before), 0.001)
+
+
+## A RESHAPE (one vertex moves relative to the rest, changing the shape) DOES propagate, even
+## though a pure translation (above) doesn't.
+func test_resync_propagates_a_reshape() -> void:
+	var doc := AssetDocument.new()
+	var l := doc.layers.add("head")
+	var fid := _square(doc, l, Vector2i(8, 8), 2)
+	ShapeComponentOps.set_shape_component_master(doc, fid, true)
+	var inst := ShapeComponentOps.add_shape_instance(doc, fid)
+	var moved_vid := int(doc.faces.get_face(fid).loop[0])
+	var inst_vid := int(doc.faces.get_face(inst).instance_vertex_map[moved_vid])
+	var before := doc.vertices.get_pos(inst_vid)
+	doc.vertices.set_pos(moved_vid, doc.vertices.get_pos(moved_vid) + Vector2(4, 0))  # stretch just one corner
+	ShapeComponentOps.resync_shape_instances(doc)
+	var after := doc.vertices.get_pos(inst_vid)
+	assert_gt(before.distance_to(after), 0.001)
 
 
 func test_resync_propagates_fill_change() -> void:
@@ -290,44 +312,49 @@ func test_flip_reverses_face_loop_winding() -> void:
 	assert_eq(inst_f.loop, expected)
 
 
+## anchor=(0,0), bbox min=(6,6), min.x+max.x=16 -- resolved = anchor + (local - bbox.min), where
+## local.x = 16 - p.x when flipped -- i.e. Vector2(10 - p.x, p.y - 6).
 func test_flip_mirrors_vertex_positions_about_master_bbox() -> void:
 	var doc := AssetDocument.new()
 	var l := doc.layers.add("head")
-	var fid := _square(doc, l, Vector2i(8, 8), 2)  # corners (6,6)-(10,10), bbox min.x+max.x = 16
+	var fid := _square(doc, l, Vector2i(8, 8), 2)  # corners (6,6)-(10,10)
 	ShapeComponentOps.set_shape_component_master(doc, fid, true)
 	var inst := ShapeComponentOps.add_shape_instance(doc, fid)
-	ShapeComponentOps.set_shape_instance_offset(doc, inst, Vector2i.ZERO)
+	ShapeComponentOps.set_shape_instance_offset(doc, inst, Vector2.ZERO)
 	ShapeComponentOps.set_shape_instance_flip(doc, inst, true)
 	ShapeComponentOps.resync_shape_instances(doc)
 	var vmap: Dictionary = doc.faces.get_face(inst).instance_vertex_map
 	for v in doc.faces.get_face(fid).loop:
 		var mp := doc.vertices.get_pos(int(v))
 		var ip := doc.vertices.get_pos(int(vmap[int(v)]))
-		assert_lt(ip.distance_to(Vector2(16.0 - mp.x, mp.y)), 0.001)
+		assert_lt(ip.distance_to(Vector2(10.0 - mp.x, mp.y - 6.0)), 0.001)
 
 
+## anchor=(5,-3), bbox min=(6,6) -- resolved = anchor + (p - bbox.min) = Vector2(p.x - 1, p.y - 9).
 func test_offset_translates_every_vertex() -> void:
 	var doc := AssetDocument.new()
 	var l := doc.layers.add("head")
-	var fid := _square(doc, l, Vector2i(8, 8))
+	var fid := _square(doc, l, Vector2i(8, 8))  # corners (6,6)-(10,10)
 	ShapeComponentOps.set_shape_component_master(doc, fid, true)
 	var inst := ShapeComponentOps.add_shape_instance(doc, fid)
-	ShapeComponentOps.set_shape_instance_offset(doc, inst, Vector2i(5, -3))
+	ShapeComponentOps.set_shape_instance_offset(doc, inst, Vector2(5, -3))
 	ShapeComponentOps.resync_shape_instances(doc)
 	var mf := doc.faces.get_face(fid)
 	var inst_f := doc.faces.get_face(inst)
 	for i in mf.loop.size():
 		var mp := doc.vertices.get_pos(int(mf.loop[i]))
 		var ip := doc.vertices.get_pos(int(inst_f.loop[i]))
-		assert_lt(ip.distance_to(mp + Vector2(5, -3)), 0.001)
+		assert_lt(ip.distance_to(Vector2(mp.x - 1.0, mp.y - 9.0)), 0.001)
 
 
 ## --- Border integration (composes for free via hook ordering, not shared code) -------------------
 
 ## A Border added directly on the instance face derives from the instance's OWN already-synced
 ## geometry (see .claude/docs/COMPONENTS.md's "No Border-specific code" -- calling shape-instance
-## resync before Border resync is what makes this correct, not any Border-aware code here).
-func test_border_added_directly_on_instance_tracks_its_own_offset() -> void:
+## resync before Border resync is what makes this correct, not any Border-aware code here) -- a
+## master edit (even one that, per the translation-invariance rule, doesn't move the instance
+## itself) must not desync the instance's own Border loop from it.
+func test_border_added_directly_on_instance_stays_in_sync_after_a_master_edit() -> void:
 	var doc := AssetDocument.new()
 	var l := doc.layers.add("head")
 	var fid := _square(doc, l, Vector2i(8, 8))

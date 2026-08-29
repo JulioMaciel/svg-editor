@@ -91,7 +91,7 @@ static func instance_root_of(doc: AssetDocument, layer_id: int) -> int:
 	return l.instance_root if l != null else -1
 
 
-static func set_instance_offset(doc: AssetDocument, instance_root_id: int, offset: Vector2i) -> void:
+static func set_instance_offset(doc: AssetDocument, instance_root_id: int, offset: Vector2) -> void:
 	var l := doc.layers.get_layer(instance_root_id)
 	if l != null and l.instance_of != -1:
 		l.instance_offset = offset
@@ -234,7 +234,7 @@ static func detach_instance(doc: AssetDocument, instance_root_id: int) -> void:
 			ml.instance_root = -1
 	l.instance_of = -1
 	l.instance_root = -1
-	l.instance_offset = Vector2i.ZERO
+	l.instance_offset = Vector2.ZERO
 	l.instance_flip_h = false
 	l.instance_unlocked = false
 	l.instance_layer_map.clear()
@@ -269,7 +269,9 @@ static func instances_of_any(doc: AssetDocument, master_root_ids: Array[int]) ->
 ## Creates a new instance of component master `master_root_id`: a fresh sibling layer directly
 ## above it (a sub-layer of the same parent if the master is one, else top-level -- same placement
 ## TopologyOps.duplicate_layer uses), linked and fully synced once. Returns the new instance root id,
-## or -1 on refusal (unknown/non-master master, or the master is itself an instance).
+## or -1 on refusal (unknown/non-master master, or the master is itself an instance). Default
+## `instance_offset` is the master's own current bbox top-left corner +(1,1) -- see
+## LayerData.instance_offset's own doc comment for why that's an ABSOLUTE anchor, not a delta.
 ##
 ## Naming: if this is the FIRST instance of this master AND the master has any explicit side tag
 ## set (horizontal `side`, vertical `side_v`, and/or radial `side_r`), the instance gets each
@@ -315,7 +317,7 @@ static func add_instance(doc: AssetDocument, master_root_id: int) -> int:
 	l.side_r = new_side_r
 	l.instance_of = master_root_id
 	l.instance_root = new_id
-	l.instance_offset = Vector2i(1, 1)
+	l.instance_offset = _default_instance_anchor(doc, _master_layer_ids(doc, master_root_id))
 	l.instance_flip_h = false
 	l.instance_unlocked = false
 	_resync_one_instance(doc, new_id)
@@ -341,6 +343,31 @@ static func _master_layer_ids(doc: AssetDocument, master_root_id: int) -> Array[
 	var out: Array[int] = [master_root_id]
 	out.append_array(doc.layers.children_of(master_root_id))
 	return out
+
+
+## Absolute anchor for a freshly created instance: the master's own current bbox top-left corner,
+## offset by (1, 1) so a fresh instance sits visible right next to its master by default (mirrors
+## ClipboardOps.PASTE_OFFSET) -- see LayerData.instance_offset's own doc comment for why this is an
+## ABSOLUTE anchor rather than a delta: once set, it never moves just because the master
+## translates, only because the master's own SHAPE changes or the user explicitly moves/nudges the
+## instance. Small duplicate of _resync_one_instance's own vertex-gathering loop rather than a
+## shared helper -- add_instance runs once, before any id map exists, so there's nothing to prune/
+## reuse here, just a bbox.
+static func _default_instance_anchor(doc: AssetDocument, master_layer_ids: Array[int]) -> Vector2:
+	var vertex_set: Dictionary[int, bool] = {}
+	for mid in master_layer_ids:
+		for eid in doc.edges.ids_in_layer(mid):
+			var e := doc.edges.get_edge(eid)
+			vertex_set[e.a] = true
+			vertex_set[e.b] = true
+		for fid in doc.faces.ids_in_layer(mid):
+			var f := doc.faces.get_face(fid)
+			for v in f.loop:
+				vertex_set[int(v)] = true
+	var vertex_ids: Array[int] = []
+	for vid in vertex_set:
+		vertex_ids.append(int(vid))
+	return (_bbox_of(doc, vertex_ids)["min"] as Vector2) + Vector2(1, 1)
 
 
 static func _resync_one_instance(doc: AssetDocument, instance_root_id: int) -> void:
@@ -579,13 +606,20 @@ static func _bbox_of(doc: AssetDocument, vertex_ids: Array[int]) -> Dictionary:
 	return {"min": min_v, "max": max_v}
 
 
-## `p` reflected about `bbox`'s own horizontal midline when `flip_h`, then translated by `offset` --
-## the one transform every instance vertex/gradient-point goes through every resync tick.
-static func _transform_point(p: Vector2, bbox: Dictionary, flip_h: bool, offset: Vector2i) -> Vector2:
-	var out := p
+## `p` (a live master vertex/gradient-point position), reflected about `bbox`'s own horizontal
+## midline first when `flip_h`, then re-expressed relative to `bbox`'s own top-left corner --
+## `local - bbox.min` is the shape's own TRANSLATION-INVARIANT local coordinate: unchanged if the
+## master moves as a rigid whole (bbox.min moves right along with every vertex, so the difference
+## cancels), but it DOES change when the master's own SHAPE changes (a reshape shifts vertices
+## relative to each other, and/or the bbox itself). `anchor + (local - bbox.min)` is the one
+## transform every instance vertex/gradient-point goes through every resync tick -- `anchor`
+## (LayerData.instance_offset) only changes when the user explicitly moves/nudges the INSTANCE
+## itself (EditTool drag / editor_shell._nudge), never as a side effect of the master translating.
+static func _transform_point(p: Vector2, bbox: Dictionary, flip_h: bool, anchor: Vector2) -> Vector2:
+	var min_v: Vector2 = bbox["min"]
+	var max_v: Vector2 = bbox["max"]
+	var local := p
 	if flip_h:
-		var min_v: Vector2 = bbox["min"]
-		var max_v: Vector2 = bbox["max"]
 		var axis2 := min_v.x + max_v.x
-		out = Vector2(axis2 - p.x, p.y)
-	return out + Vector2(offset)
+		local = Vector2(axis2 - p.x, p.y)
+	return anchor + (local - min_v)

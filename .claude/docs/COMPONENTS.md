@@ -32,7 +32,7 @@ var component_master: bool = false        # explicit marker: this layer is a reu
 var instance_of: int = -1                 # ROOT-only: the master ROOT layer id this tree instances
 var instance_root: int = -1               # every layer in an instance tree (root points at itself,
                                            # a cloned sub-layer points at its tree's root)
-var instance_offset: Vector2i = Vector2i.ZERO   # root-only
+var instance_offset: Vector2 = Vector2.ZERO     # root-only, an ABSOLUTE anchor -- see below
 var instance_flip_h: bool = false               # root-only
 var instance_unlocked: bool = false             # root-only: false = readonly (position/flip only)
 var instance_layer_map: Dictionary[int, int] = {}   # root-only: master layer id -> this tree's layer id
@@ -66,7 +66,8 @@ feature.
 Refuses (`-1`) if the master isn't `component_master`, or is itself instance-linked (no nested
 instancing). Creates the instance root as a sibling directly above the master (`doc.layers.add`/
 `add_sub_layer` + `reorder`, same placement `TopologyOps.duplicate_layer` uses), sets the link fields,
-default offset `Vector2i(1, 1)` (visible by default, mirrors `ClipboardOps.PASTE_OFFSET`), then calls
+default anchor = the master's own current bbox top-left corner + `(1, 1)` (visible by default,
+mirrors `ClipboardOps.PASTE_OFFSET`) via `_default_instance_anchor`, then calls
 `_resync_one_instance` once — creation and every later tick share one code path.
 
 **Naming**: if this is the FIRST instance of this master and the master's name carries a lone
@@ -99,8 +100,10 @@ Per instance, `_resync_one_instance` does, in order:
 3. **Attribute sync**, every surviving mapped element, unconditionally overwritten from the master (or
    an override dict) every tick:
    - Vertex position: reflected about the tree's own **live** bounding-box midline when
-     `instance_flip_h`, then translated by `instance_offset` — recomputed fresh every tick, so a flip
-     stays anchored to the master's CURRENT shape, never a stale creation-time bbox.
+     `instance_flip_h`, then re-expressed as a coordinate LOCAL to that live bbox (`local -
+     bbox.min`) before adding `instance_offset` — see "Moving an instance" below for why this
+     local-coordinate step (not a plain translate) is what keeps an instance's position
+     independent of the master's own translation.
    - Edge curve/`cp1`/`cp2`/`extra_cp1`/`extra_cp2`: copied from master, X-negated when flipped (an
      offset, so translation never applies to it — already fully captured by the transformed endpoints).
    - Face loop: rebuilt through the vertex map, **reversed when flipped** (winding correctness, same as
@@ -205,14 +208,43 @@ WASD/arrow keys. There's no dedicated "move" UI — `EditTool`'s drag (`on_dragg
 `ShapeComponentOps.instance_owning_exact_vertex_set`/`ComponentOps.instance_owning_exact_vertex_set`:
 if the vertex set about to move is EXACTLY one instance's own vertex set (same members, same
 count — `instance_vertex_map.values()`), the gesture's delta is redirected into that instance's
-`instance_offset` (rounded to whole grid cells) instead of writing raw `VertexStore` positions;
-resync then recomputes the correct final positions from the new offset the same frame/keypress.
-A PARTIAL instance selection (say, one face out of a multi-face layer-instance's tree), or a
-selection mixing instance-owned and ordinary vertices, doesn't match exactly — it falls through to
-the ordinary raw-write path, which resync's self-healing overwrite reverts next tick, same as
-before this existed. `EditTool` snapshots the instance's offset at press time
-(`_move_instance_orig_offset`, mirroring `_orig_pos`'s per-vertex role) so the whole drag computes
-`orig_offset + delta` every frame, exactly like an ordinary vertex drag computes `orig_pos + delta`.
+`instance_offset` instead of writing raw `VertexStore` positions; resync then recomputes the
+correct final positions from the new offset the same frame/keypress. A PARTIAL instance selection
+(say, one face out of a multi-face layer-instance's tree), or a selection mixing instance-owned and
+ordinary vertices, doesn't match exactly — it falls through to the ordinary raw-write path, which
+resync's self-healing overwrite reverts next tick, same as before this existed. `EditTool`
+snapshots the instance's offset at press time (`_move_instance_orig_offset`, mirroring
+`_orig_pos`'s per-vertex role) so the whole drag computes `orig_offset + delta` every frame, exactly
+like an ordinary vertex drag computes `orig_pos + delta` — no rounding: `instance_offset` is a
+`Vector2` (not `Vector2i`) specifically so a fractional/decimal-grid drag (the Alt-held modifier,
+see `EditTool._decimal_active`) lands precisely on the instance too, same precision an ordinary
+vertex drag already gets.
+
+**`instance_offset` is an ABSOLUTE anchor, not a delta from the master's live position** — this is
+the one property that makes "move the master" and "move the instance" independent operations.
+`ComponentOps._transform_point`/`ShapeComponentOps._transform_point` compute, every resync tick:
+
+```
+local = flip_h ? (bbox.min.x + bbox.max.x - p.x, p.y) : p        # p mirrored about the LIVE bbox, if flipped
+resolved = instance_offset + (local - bbox.min)                  # anchor + a TRANSLATION-INVARIANT local coordinate
+```
+
+`local - bbox.min` doesn't change when the master translates as a rigid whole (bbox.min moves right
+along with every vertex, so the difference cancels) — it only changes when the master's own SHAPE
+changes (a vertex moves relative to the others, reshaping it) or when `flip_h` toggles. So:
+- **Dragging/nudging the MASTER around the canvas does NOT drag its instances along** — only the
+  master's own shape edits propagate, never its position. (An earlier version of this formula added
+  `instance_offset` directly to the master's live position, which meant moving a component visibly
+  dragged every instance of it along for the ride — a bug, not a feature; fixed by this local-
+  coordinate step.)
+- **Dragging/nudging an INSTANCE moves just that one anchor**, independent of every sibling instance
+  and the master itself.
+- **Reshaping the master** (not just translating it) still visibly reshapes every instance too,
+  same as any other master-attribute sync in this file.
+
+See `tests/unit/component_ops_test.gd`/`tests/unit/shape_component_ops_test.gd`'s
+`test_resync_does_not_follow_pure_master_translation`/`test_resync_propagates_a_reshape` pairs for
+the two properties proven side by side.
 
 Flip is still a separate, explicit toggle (see `set_instance_flip` above) — a **"Swap
 Horizontally"** context-menu item on the instance's own row, applied immediately
@@ -274,7 +306,7 @@ layer-level one:
 ```gdscript
 var component_master: bool = false   # explicit marker: this shape is a reusable component
 var instance_of: int = -1            # the master face id this face is a live instance of, or -1
-var instance_offset: Vector2i = Vector2i.ZERO
+var instance_offset: Vector2 = Vector2.ZERO  # an ABSOLUTE anchor, same as LayerData's -- see "Moving an instance" above
 var instance_flip_h: bool = false
 var instance_unlocked: bool = false  # false = readonly (position/flip only), same as LayerData's
 var instance_vertex_map: Dictionary[int, int] = {}  # master vertex id -> this face's vertex id
@@ -299,13 +331,15 @@ also refuses a face whose owning layer is part of a layer-level Component **inst
 resync every tick, so a second independent derivation on top would fight it. Being inside a
 layer-level Component **master**'s tree is fine.
 
-`add_shape_instance(doc, master_fid)` always creates the new face on `master.layer`.
-`resync_shape_instances(doc)` mints/prunes the instance's own vertices (from `master.loop`) and
-edges (from `TopologyOps.boundary_edge_ids(doc, master_fid)`), transforms them through the same
-flip-about-bbox-then-offset rule as the layer version, and rebuilds the instance's own `loop`
-through the vertex map. Hooked into `ToolContext.end_change()`/`emit_live_change()` as the FIRST
-resync call, ahead of `TopologyOps.resync_borders` and `ComponentOps.resync_instances` (see "No
-Border-specific code" above for why the order matters).
+`add_shape_instance(doc, master_fid)` always creates the new face on `master.layer`, with a default
+anchor from `_default_instance_anchor` (master's own current bbox top-left + `(1,1)`, same as the
+layer version's). `resync_shape_instances(doc)` mints/prunes the instance's own vertices (from
+`master.loop`) and edges (from `TopologyOps.boundary_edge_ids(doc, master_fid)`), transforms them
+through the same translation-invariant-local-coordinate-then-anchor rule as the layer version (see
+"Moving an instance" above), and rebuilds the instance's own `loop` through the vertex map. Hooked
+into `ToolContext.end_change()`/`emit_live_change()` as the FIRST resync call, ahead of
+`TopologyOps.resync_borders` and `ComponentOps.resync_instances` (see "No Border-specific code"
+above for why the order matters).
 
 Override flow mirrors `ComponentOps`'s 3 one-line hooks in `features/paint_apply.gd`/
 `features/recolor_session.gd`, but `record_fill_override` needs no `owning_instance_face`-style

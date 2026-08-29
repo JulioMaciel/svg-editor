@@ -71,7 +71,7 @@ static func find_shape_instances(doc: AssetDocument, master_fid: int) -> Array[i
 	return out
 
 
-static func set_shape_instance_offset(doc: AssetDocument, instance_fid: int, offset: Vector2i) -> void:
+static func set_shape_instance_offset(doc: AssetDocument, instance_fid: int, offset: Vector2) -> void:
 	var f := doc.faces.get_face(instance_fid)
 	if f != null and f.instance_of != -1:
 		f.instance_offset = offset
@@ -190,7 +190,7 @@ static func detach_shape_instance(doc: AssetDocument, instance_fid: int) -> void
 	if f == null or f.instance_of == -1:
 		return
 	f.instance_of = -1
-	f.instance_offset = Vector2i.ZERO
+	f.instance_offset = Vector2.ZERO
 	f.instance_flip_h = false
 	f.instance_unlocked = false
 	f.instance_vertex_map.clear()
@@ -237,7 +237,7 @@ static func add_shape_instance(doc: AssetDocument, master_fid: int) -> int:
 	f.side_v = new_side_v
 	f.side_r = new_side_r
 	f.instance_of = master_fid
-	f.instance_offset = Vector2i(1, 1)
+	f.instance_offset = _default_instance_anchor(doc, master)
 	f.instance_flip_h = false
 	f.instance_unlocked = false
 	_resync_one_shape_instance(doc, new_id)
@@ -384,13 +384,30 @@ static func _bbox_of(doc: AssetDocument, vertex_ids: Array[int]) -> Dictionary:
 	return {"min": min_v, "max": max_v}
 
 
-## `p` reflected about `bbox`'s own horizontal midline when `flip_h`, then translated by `offset`
-## -- the one transform every instance vertex/gradient-point goes through every resync tick.
-static func _transform_point(p: Vector2, bbox: Dictionary, flip_h: bool, offset: Vector2i) -> Vector2:
+## `p` (a live master vertex/gradient-point position), reflected about `bbox`'s own horizontal
+## midline first when `flip_h`, then re-expressed relative to `bbox`'s own top-left corner --
+## `local - bbox.min` is the shape's own TRANSLATION-INVARIANT local coordinate: unchanged if the
+## master moves as a rigid whole (bbox.min moves right along with every vertex, so the difference
+## cancels), but it DOES change when the master's own SHAPE changes. `anchor + (local - bbox.min)`
+## is the one transform every instance vertex/gradient-point goes through every resync tick --
+## `anchor` (FaceData.instance_offset) only changes when the user explicitly moves/nudges the
+## INSTANCE itself, never as a side effect of the master translating.
+static func _transform_point(p: Vector2, bbox: Dictionary, flip_h: bool, anchor: Vector2) -> Vector2:
+	var min_v: Vector2 = bbox["min"]
 	var out := p
 	if flip_h:
-		var min_v: Vector2 = bbox["min"]
 		var max_v: Vector2 = bbox["max"]
 		var axis2 := min_v.x + max_v.x
 		out = Vector2(axis2 - p.x, p.y)
-	return out + Vector2(offset)
+	return anchor + (out - min_v)
+
+
+## Absolute anchor for a freshly created instance: the master's own current bbox top-left corner,
+## offset by (1, 1) so a fresh instance sits visible right next to its master by default (mirrors
+## ClipboardOps.PASTE_OFFSET) -- see FaceData.instance_offset's own doc comment for why this is an
+## ABSOLUTE anchor rather than a delta.
+static func _default_instance_anchor(doc: AssetDocument, master: FaceData) -> Vector2:
+	var vertex_ids: Array[int] = []
+	for v in master.loop:
+		vertex_ids.append(int(v))
+	return (_bbox_of(doc, vertex_ids)["min"] as Vector2) + Vector2(1, 1)

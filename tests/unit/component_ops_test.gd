@@ -208,19 +208,43 @@ func test_add_instance_second_instance_with_explicit_side_tag_falls_back_to_plai
 
 ## --- Live resync ---------------------------------------------------------------------------------
 
-func test_resync_propagates_vertex_move() -> void:
+## Moving the WHOLE master as a rigid translation must NOT move its instance -- instance_offset is
+## an ABSOLUTE anchor, independent of the master's live position (see
+## ComponentOps._transform_point / .claude/docs/COMPONENTS.md's "Moving an instance"). Only the
+## master's own SHAPE changing (a reshape, see the next test) or an explicit instance move/nudge
+## changes the instance's resolved position.
+func test_resync_does_not_follow_pure_master_translation() -> void:
 	var doc := AssetDocument.new()
 	var master := doc.layers.add("eye")
 	var fid := _square(doc, master, Vector2i(8, 8))
 	ComponentOps.set_component_master(doc, master, true)
 	var inst := ComponentOps.add_instance(doc, master)
+	var inst_fid: int = doc.faces.ids_in_layer(inst)[0]
+	var before := doc.vertices.get_pos(int(doc.faces.get_face(inst_fid).loop[0]))
 	for v in doc.faces.get_face(fid).loop:
 		doc.vertices.set_pos(int(v), doc.vertices.get_pos(int(v)) + Vector2(10, 0))
 	ComponentOps.resync_instances(doc)
-	var mp := doc.vertices.get_pos(int(doc.faces.get_face(fid).loop[0]))
-	var inst_fid: int = doc.faces.ids_in_layer(inst)[0]
-	var ip := doc.vertices.get_pos(int(doc.faces.get_face(inst_fid).loop[0]))
-	assert_lt(ip.distance_to(mp + Vector2(1, 1)), 0.001)  # offset preserved through the move
+	var after := doc.vertices.get_pos(int(doc.faces.get_face(inst_fid).loop[0]))
+	assert_lt(after.distance_to(before), 0.001)
+
+
+## A RESHAPE (one vertex moves relative to the rest, changing the shape) DOES propagate, even
+## though a pure translation (above) doesn't -- the distinction is translation- vs shape-invariance,
+## not "any vertex write reverts."
+func test_resync_propagates_a_reshape() -> void:
+	var doc := AssetDocument.new()
+	var master := doc.layers.add("eye")
+	var fid := _square(doc, master, Vector2i(8, 8), 2)
+	ComponentOps.set_component_master(doc, master, true)
+	var inst := ComponentOps.add_instance(doc, master)
+	var moved_vid := int(doc.faces.get_face(fid).loop[0])
+	var vmap: Dictionary = doc.layers.get_layer(inst).instance_vertex_map
+	var inst_vid := int(vmap[moved_vid])
+	var before := doc.vertices.get_pos(inst_vid)
+	doc.vertices.set_pos(moved_vid, doc.vertices.get_pos(moved_vid) + Vector2(4, 0))  # stretch just one corner
+	ComponentOps.resync_instances(doc)
+	var after := doc.vertices.get_pos(inst_vid)
+	assert_gt(before.distance_to(after), 0.001)
 
 
 ## Bug regression: an instance's own shape name (FaceData.name, the Layers panel's shape-row custom
@@ -343,41 +367,48 @@ func test_flip_reverses_face_loop_winding() -> void:
 	assert_eq(inst_f.loop, expected)
 
 
+## anchor=(0,0), bbox min=(6,6), min.x+max.x=16 -- resolved = anchor + (local - bbox.min), where
+## local.x = 16 - p.x when flipped -- i.e. Vector2(10 - p.x, p.y - 6).
 func test_flip_mirrors_vertex_positions_about_master_bbox() -> void:
 	var doc := AssetDocument.new()
 	var master := doc.layers.add("eye")
-	var fid := _square(doc, master, Vector2i(8, 8), 2)  # corners (6,6)-(10,10), bbox min.x+max.x = 16
+	var fid := _square(doc, master, Vector2i(8, 8), 2)  # corners (6,6)-(10,10)
 	ComponentOps.set_component_master(doc, master, true)
 	var inst := ComponentOps.add_instance(doc, master)
-	ComponentOps.set_instance_offset(doc, inst, Vector2i.ZERO)
+	ComponentOps.set_instance_offset(doc, inst, Vector2.ZERO)
 	ComponentOps.set_instance_flip(doc, inst, true)
 	ComponentOps.resync_instances(doc)
 	var vmap: Dictionary = doc.layers.get_layer(inst).instance_vertex_map
 	for v in doc.faces.get_face(fid).loop:
 		var mp := doc.vertices.get_pos(int(v))
 		var ip := doc.vertices.get_pos(int(vmap[int(v)]))
-		assert_lt(ip.distance_to(Vector2(16.0 - mp.x, mp.y)), 0.001)
+		assert_lt(ip.distance_to(Vector2(10.0 - mp.x, mp.y - 6.0)), 0.001)
 
 
+## anchor=(5,-3), bbox min=(6,6) -- resolved = anchor + (p - bbox.min) = Vector2(p.x - 1, p.y - 9).
 func test_offset_translates_every_vertex() -> void:
 	var doc := AssetDocument.new()
 	var master := doc.layers.add("eye")
-	var fid := _square(doc, master, Vector2i(8, 8))
+	var fid := _square(doc, master, Vector2i(8, 8))  # corners (6,6)-(10,10)
 	ComponentOps.set_component_master(doc, master, true)
 	var inst := ComponentOps.add_instance(doc, master)
-	ComponentOps.set_instance_offset(doc, inst, Vector2i(5, -3))
+	ComponentOps.set_instance_offset(doc, inst, Vector2(5, -3))
 	ComponentOps.resync_instances(doc)
 	var mf := doc.faces.get_face(fid)
 	var inst_f := doc.faces.get_face(doc.faces.ids_in_layer(inst)[0])
 	for i in mf.loop.size():
 		var mp := doc.vertices.get_pos(int(mf.loop[i]))
 		var ip := doc.vertices.get_pos(int(inst_f.loop[i]))
-		assert_lt(ip.distance_to(mp + Vector2(5, -3)), 0.001)
+		assert_lt(ip.distance_to(Vector2(mp.x - 1.0, mp.y - 9.0)), 0.001)
 
 
 ## --- Border integration (.claude/docs/BORDER_SHAPES.md composition) -----------------------------
 
-func test_border_on_master_is_cloned_and_tracks_parent_move_on_the_instance() -> void:
+## Composition holds even under the translation-invariant redesign: a pure rigid translation of the
+## master (parent face + its own Border, both shift uniformly) leaves the instance's cloned Border
+## exactly where it was -- same "doesn't follow pure translation" property as the plain-shape case
+## (test_resync_does_not_follow_pure_master_translation), just proven through Border composition.
+func test_border_on_master_is_cloned_and_does_not_follow_pure_parent_translation() -> void:
 	var doc := AssetDocument.new()
 	var master := doc.layers.add("eye")
 	var fid := _square(doc, master, Vector2i(8, 8))
@@ -406,7 +437,7 @@ func test_border_on_master_is_cloned_and_tracks_parent_move_on_the_instance() ->
 	for v in doc.faces.get_face(border_fid).loop:
 		after.append(doc.vertices.get_pos(int(v)))
 	for i in before.size():
-		assert_lt(after[i].distance_to(before[i] + Vector2(10, 0)), 0.001)
+		assert_lt(after[i].distance_to(before[i]), 0.001)
 
 
 ## --- Color overrides + lock/reset lifecycle -------------------------------------------------------

@@ -310,7 +310,7 @@ func test_json_round_trip_includes_component_and_instance_fields() -> void:
 	var l := s.get_layer(inst)
 	l.instance_of = master
 	l.instance_root = inst
-	l.instance_offset = Vector2i(3, -2)
+	l.instance_offset = Vector2(3, -2)
 	l.instance_flip_h = true
 	l.instance_unlocked = true
 	l.instance_layer_map = {master: inst}
@@ -326,7 +326,7 @@ func test_json_round_trip_includes_component_and_instance_fields() -> void:
 	var l2 := s2.get_layer(inst)
 	assert_eq(l2.instance_of, master)
 	assert_eq(l2.instance_root, inst)
-	assert_eq(l2.instance_offset, Vector2i(3, -2))
+	assert_eq(l2.instance_offset, Vector2(3, -2))
 	assert_true(l2.instance_flip_h)
 	assert_true(l2.instance_unlocked)
 	assert_eq(int(l2.instance_layer_map[master]), inst)

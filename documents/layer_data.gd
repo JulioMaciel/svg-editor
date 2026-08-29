@@ -42,7 +42,15 @@ var instance_of: int = -1  # ROOT-only: the master ROOT layer id this tree is a 
 var instance_root: int = -1  # every layer belonging to an instance tree (root points at itself,
 	# a cloned sub-layer points at its tree's root) -- the one field answering "is this layer part
 	# of an instance, and which tree"
-var instance_offset: Vector2i = Vector2i.ZERO  # root-only
+var instance_offset: Vector2 = Vector2.ZERO  # root-only -- an ABSOLUTE anchor (the instance
+	# tree's own target top-left-bbox-corner position), NOT a delta from the master's current
+	# position -- ComponentOps._transform_point expresses each master vertex as a translation-
+	# invariant LOCAL coordinate (relative to the master's own live bbox) before adding this, so
+	# translating the master doesn't drag its instances along; only the master's own SHAPE
+	# changing, or the user explicitly moving/nudging the instance (EditTool drag/
+	# editor_shell._nudge), changes an instance's resolved position. Float (not Vector2i) so a
+	# fractional/decimal-grid drag on the instance itself lands precisely, same as an ordinary
+	# vertex would.
 var instance_flip_h: bool = false  # root-only
 var instance_unlocked: bool = false  # root-only: false = readonly (position/flip only)
 var instance_layer_map: Dictionary[int, int] = {}  # root-only: master layer id -> this tree's layer id (covers root->root + every cloned sub-layer)
@@ -110,7 +118,7 @@ static func from_json(d: Dictionary) -> LayerData:
 	l.instance_root = int(d.get("instance_root", -1))
 	if d.has("instance_offset"):
 		var off: Array = d["instance_offset"]
-		l.instance_offset = Vector2i(int(off[0]), int(off[1]))
+		l.instance_offset = Vector2(float(off[0]), float(off[1]))
 	l.instance_flip_h = bool(d.get("instance_flip_h", false))
 	l.instance_unlocked = bool(d.get("instance_unlocked", false))
 	l.instance_layer_map = _int_dict_from_json(d.get("instance_layer_map", {}))

@@ -32,7 +32,7 @@ var _move_instance_kind := ""  # "", "shape", or "layer" -- set when _move_verti
 # .instance_owning_exact_vertex_set), so on_dragged redirects the move into instance_offset
 # instead of raw VertexStore writes that resync would otherwise just revert.
 var _move_instance_id := -1  # instance root layer id ("layer") or instance face id ("shape")
-var _move_instance_orig_offset := Vector2i.ZERO  # snapshot at press time, mirrors _orig_pos's role
+var _move_instance_orig_offset := Vector2.ZERO  # snapshot at press time, mirrors _orig_pos's role
 var _align_candidates: Array[int] = []
 var _align_own_shape: Dictionary[int, bool] = {}  # vertex ids TopologyOps.connected_component floods
 # to from any dragged vertex -- "same shape as what's being dragged" for the guide-color split
@@ -196,7 +196,7 @@ func on_dragged(cell: Vector2i) -> void:
 			ctx.begin_change()
 			_change_open = true
 		if _move_instance_kind != "":
-			var new_offset := _move_instance_orig_offset + Vector2i(roundi(delta.x), roundi(delta.y))
+			var new_offset := _move_instance_orig_offset + delta
 			if _move_instance_kind == "shape":
 				ShapeComponentOps.set_shape_instance_offset(ctx.doc, _move_instance_id, new_offset)
 			else:

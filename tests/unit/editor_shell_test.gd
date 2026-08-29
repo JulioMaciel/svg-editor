@@ -161,9 +161,9 @@ func test_shape_rename_requested_clears_use_parent_name() -> void:
 func test_nudge_moves_whole_shape_instance_via_offset() -> void:
 	var shell := await _mount_shell()
 	var layer_id: int = shell._doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 2, layer_id, Color.RED)
+	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 2, layer_id, Color.RED)  # corners (6,6)-(10,10)
 	ShapeComponentOps.set_shape_component_master(shell._doc, fid, true)
-	var inst := ShapeComponentOps.add_shape_instance(shell._doc, fid)  # default offset (1,1)
+	var inst := ShapeComponentOps.add_shape_instance(shell._doc, fid)  # default anchor = bbox min (6,6) + (1,1) = (7,7)
 	var comp := TopologyOps.shape_component(shell._doc, inst)
 	for v in comp["vertices"]:
 		shell._selection.add(SelectionModel.Kind.VERTEX, int(v))
@@ -172,15 +172,15 @@ func test_nudge_moves_whole_shape_instance_via_offset() -> void:
 	for f in comp["faces"]:
 		shell._selection.add(SelectionModel.Kind.FACE, int(f))
 	shell._nudge(Vector2i(1, 0))
-	assert_eq(shell._doc.faces.get_face(inst).instance_offset, Vector2i(2, 1))
+	assert_eq(shell._doc.faces.get_face(inst).instance_offset, Vector2(8, 7))
 
 
 func test_nudge_moves_whole_layer_instance_via_offset() -> void:
 	var shell := await _mount_shell()
 	var master := shell._doc.layers.add("head")
-	TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 2, master, Color.RED)
+	TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 2, master, Color.RED)  # corners (6,6)-(10,10)
 	ComponentOps.set_component_master(shell._doc, master, true)
-	var inst := ComponentOps.add_instance(shell._doc, master)  # default offset (1,1)
+	var inst := ComponentOps.add_instance(shell._doc, master)  # default anchor = bbox min (6,6) + (1,1) = (7,7)
 	var comp := TopologyOps.layer_component(shell._doc, inst)
 	for v in comp["vertices"]:
 		shell._selection.add(SelectionModel.Kind.VERTEX, int(v))
@@ -189,7 +189,7 @@ func test_nudge_moves_whole_layer_instance_via_offset() -> void:
 	for f in comp["faces"]:
 		shell._selection.add(SelectionModel.Kind.FACE, int(f))
 	shell._nudge(Vector2i(0, -1))
-	assert_eq(shell._doc.layers.get_layer(inst).instance_offset, Vector2i(1, 0))
+	assert_eq(shell._doc.layers.get_layer(inst).instance_offset, Vector2(7, 6))
 
 
 ## Regression guard: nudging only PART of a multi-face layer-instance's tree (its root's own face,

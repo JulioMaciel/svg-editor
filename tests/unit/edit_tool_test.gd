@@ -1698,16 +1698,16 @@ func test_shape_mode_drag_of_whole_shape_instance_moves_via_offset() -> void:
 	var doc: AssetDocument = s["doc"]
 	var canvas: CanvasView = s["canvas"]
 	var layer := doc.layers.order()[0]
-	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 2, layer, Color.RED)
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 2, layer, Color.RED)  # corners (6,6)-(10,10)
 	ShapeComponentOps.set_shape_component_master(doc, fid, true)
-	var inst := ShapeComponentOps.add_shape_instance(doc, fid)  # default offset (1,1)
+	var inst := ShapeComponentOps.add_shape_instance(doc, fid)  # default anchor = bbox min (6,6) + (1,1) = (7,7)
 	edit.set_mode(EditTool.Mode.SHAPE)
-	var center := Vector2i(9, 9)  # instance's own center: master center (8,8) + default offset
+	var center := Vector2i(9, 9)  # instance's own center: master center (8,8) + default anchor's (1,1) part
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(center))
 	edit.on_pressed(center, false)
 	edit.on_dragged(Vector2i(12, 11))  # delta (3, 2)
 	edit.on_released(Vector2i(12, 11))
-	assert_eq(doc.faces.get_face(inst).instance_offset, Vector2i(4, 3))
+	assert_eq(doc.faces.get_face(inst).instance_offset, Vector2(10, 9))
 
 
 ## Layer mode, dragging a whole layer-instance's tree, redirects into LayerData.instance_offset.
@@ -1717,16 +1717,16 @@ func test_layer_mode_drag_of_whole_layer_instance_moves_via_offset() -> void:
 	var doc: AssetDocument = s["doc"]
 	var canvas: CanvasView = s["canvas"]
 	var master := doc.layers.add("head")
-	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 2, master, Color.RED)
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 2, master, Color.RED)  # corners (6,6)-(10,10)
 	ComponentOps.set_component_master(doc, master, true)
-	var inst := ComponentOps.add_instance(doc, master)  # default offset (1,1)
+	var inst := ComponentOps.add_instance(doc, master)  # default anchor = bbox min (6,6) + (1,1) = (7,7)
 	edit.set_mode(EditTool.Mode.LAYER)
 	var center := Vector2i(9, 9)
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(center))
 	edit.on_pressed(center, false)
 	edit.on_dragged(Vector2i(14, 4))  # delta (5, -5)
 	edit.on_released(Vector2i(14, 4))
-	assert_eq(doc.layers.get_layer(inst).instance_offset, Vector2i(6, -4))
+	assert_eq(doc.layers.get_layer(inst).instance_offset, Vector2(12, 2))
 
 
 ## Regression guard: dragging only PART of a multi-face layer-instance's tree (its root's own face,

@@ -47,7 +47,10 @@ var tint_target: bool = false  # Atlas Export: this face's fill is replaced per 
 ## a tree of many.
 var component_master: bool = false  # explicit marker: this shape is a reusable component
 var instance_of: int = -1  # the master face id this face is a live instance of, or -1
-var instance_offset: Vector2i = Vector2i.ZERO
+var instance_offset: Vector2 = Vector2.ZERO  # an ABSOLUTE anchor (this instance's own target
+	# top-left-bbox-corner position), NOT a delta from the master's current position -- see
+	# LayerData.instance_offset's own doc comment for the full reasoning (same idiom here, scoped
+	# to one face). Float so a fractional/decimal-grid drag on the instance lands precisely.
 var instance_flip_h: bool = false
 var instance_unlocked: bool = false  # false = readonly (position/flip only), same as LayerData's
 var instance_vertex_map: Dictionary[int, int] = {}  # master vertex id -> this face's vertex id
@@ -153,7 +156,7 @@ static func from_json(d: Dictionary) -> FaceData:
 	f.instance_of = int(d.get("instance_of", -1))
 	if d.has("instance_offset"):
 		var off: Array = d["instance_offset"]
-		f.instance_offset = Vector2i(int(off[0]), int(off[1]))
+		f.instance_offset = Vector2(float(off[0]), float(off[1]))
 	f.instance_flip_h = bool(d.get("instance_flip_h", false))
 	f.instance_unlocked = bool(d.get("instance_unlocked", false))
 	var vm: Dictionary = d.get("instance_vertex_map", {})
