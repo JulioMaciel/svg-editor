@@ -503,17 +503,6 @@ func _shape_key(layer_id: int, seed_id: int) -> String:
 	return "%d:%d" % [layer_id, seed_id]
 
 
-func _select_layer_children(layer_id: int, shapes: Array) -> void:
-	for shape in shapes:
-		var seed_id: int = shape["seed_id"]
-		_selected_shape_keys[_shape_key(layer_id, seed_id)] = {"layer_id": layer_id, "seed_id": seed_id}
-
-
-func _deselect_layer_children(layer_id: int, shapes: Array) -> void:
-	for shape in shapes:
-		_selected_shape_keys.erase(_shape_key(layer_id, int(shape["seed_id"])))
-
-
 ## Resolves this panel's current multi-select into `panel_selection_changed` -- called after every
 ## selection mutation so editor_shell can recompute CanvasView's edit focus.
 func _emit_panel_selection() -> void:
@@ -525,38 +514,30 @@ func _emit_panel_selection() -> void:
 
 
 ## Plain click on a layer row: also marks it the active layer (unrelated "new shapes go here"
-## concept, unchanged) and replaces this panel's whole multi-select with just this layer's current
-## children, PLUS a direct marker in `_selected_layer_ids` for the row itself -- that marker (not an
-## "are all children selected" inference) is the row's own highlight, so it stays independent of
-## whatever happens to its children afterward (see refresh()'s doc comment).
+## concept, unchanged) and replaces this panel's whole multi-select with just a direct marker in
+## `_selected_layer_ids` for the row itself. Layers and shapes are mutually exclusive in this
+## multi-select -- clears `_selected_shape_keys` outright rather than folding the layer's children
+## into it.
 func _on_layer_row_selected(layer_id: int) -> void:
 	select_requested.emit(layer_id)
 	_selected_shape_keys.clear()
 	_selected_layer_ids.clear()
 	_selected_layer_ids[layer_id] = true
-	var shapes := TopologyOps.layer_shapes(_doc, layer_id)
-	if not shapes.is_empty():
-		_select_layer_children(layer_id, shapes)
 	_emit_panel_selection()
 	_persist_state()
 	_deferred_refresh()
 
 
-## Ctrl/shift-click on a layer row: toggles the whole layer (itself, via `_selected_layer_ids`, plus
-## every current child) in/out of the multi-select at once, without touching anything else already
-## selected -- lets a user combine a whole layer with individual shapes from elsewhere, or with other
-## whole layers. `_selected_layer_ids.has(layer_id)` (a direct fact set by this same function) is the
-## toggle's own on/off state, not a derived "are all children still selected" check.
+## Ctrl/shift-click on a layer row: toggles just this layer (via `_selected_layer_ids`) in/out of
+## the multi-select, without touching other layers already selected. Layers and shapes are mutually
+## exclusive -- turning a layer ON clears `_selected_shape_keys` outright (any individually-selected
+## shapes are dropped), same rule `_on_shape_multi_toggle` enforces in the other direction.
 func _on_layer_row_multi_toggle(layer_id: int) -> void:
-	var shapes := TopologyOps.layer_shapes(_doc, layer_id)
 	if _selected_layer_ids.has(layer_id):
 		_selected_layer_ids.erase(layer_id)
-		if not shapes.is_empty():
-			_deselect_layer_children(layer_id, shapes)
 	else:
+		_selected_shape_keys.clear()
 		_selected_layer_ids[layer_id] = true
-		if not shapes.is_empty():
-			_select_layer_children(layer_id, shapes)
 	_emit_panel_selection()
 	_persist_state()
 	_deferred_refresh()
@@ -598,11 +579,16 @@ func _on_shape_row_selected(layer_id: int, seed_id: int) -> void:
 	_deferred_refresh()
 
 
+## Ctrl/shift-click on a shape row: toggles just this shape in/out of the multi-select. Layers and
+## shapes are mutually exclusive -- selecting a shape clears `_selected_layer_ids` outright (any
+## selected layer is dropped), same rule `_on_layer_row_multi_toggle` enforces in the other
+## direction.
 func _on_shape_multi_toggle(layer_id: int, seed_id: int) -> void:
 	var key := _shape_key(layer_id, seed_id)
 	if _selected_shape_keys.has(key):
 		_selected_shape_keys.erase(key)
 	else:
+		_selected_layer_ids.clear()
 		_selected_shape_keys[key] = {"layer_id": layer_id, "seed_id": seed_id}
 	_emit_panel_selection()
 	_persist_state()

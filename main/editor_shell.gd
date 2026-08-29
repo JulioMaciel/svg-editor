@@ -2780,6 +2780,11 @@ func _refresh_tool_ui() -> void:
 	# -- see EditTool._drag_handle).
 	var edit_mode := _tools.edit_mode() if _tools.active_id() == ToolController.Id.EDIT else -1
 	_canvas.set_decimal_grid_capable(edit_mode != -1 and edit_mode != EditTool.Mode.CURVE)
+	# Golden face-selection outline: hidden in Vertex/Edge/Curve mode, where the fine-grained
+	# handles are the whole editing affordance and a whole-shape outline is just clutter; stays
+	# visible in Face/Shape/Layer mode and whenever Edit tool isn't even the active tool.
+	_canvas.set_face_outline_capable(not (edit_mode == EditTool.Mode.VERTEX
+		or edit_mode == EditTool.Mode.EDGE or edit_mode == EditTool.Mode.CURVE))
 	_canvas.clear_hover()
 	# Curve handles are Curve mode's own overlay (EditTool.on_hover only ever sets them there) --
 	# belt-and-suspenders clear here too, same spot vertices/hover already get reset on every
@@ -2916,6 +2921,7 @@ func _on_layer_delete(id: int) -> void:
 func _on_layer_select(id: int) -> void:
 	_selection.clear()  # drop any stale selection so the panel's own focus scope actually shows
 	_set_active_layer(id)
+	_tools.set_edit_mode(EditTool.Mode.LAYER)
 	_deferred_refresh_layers()
 
 
@@ -2961,12 +2967,13 @@ func _on_layer_select_all(id: int) -> void:
 
 ## Layers panel shape row click: joins the row into the panel's own multi-select (see
 ## LayersPanel.panel_selection_changed / _on_panel_selection_changed below, which actually resolves
-## the canvas edit-focus) and marks its layer active (unrelated "new shapes go here" concept) --
-## deliberately does NOT populate `_selection`; use the row's right-click "Select ..." actions
-## (_on_layer_shape_select_kind) to actually select.
+## the canvas edit-focus AND mirrors it into `_selection`) and marks its layer active (unrelated
+## "new shapes go here" concept), plus switches the Edit tool to Shape mode -- same as clicking the
+## Shape toolbar button.
 func _on_layer_shape_select(layer_id: int, _seed_id: int) -> void:
 	_selection.clear()  # drop any stale selection so the panel's own focus scope actually shows
 	_set_active_layer(layer_id)
+	_tools.set_edit_mode(EditTool.Mode.SHAPE)
 	_deferred_refresh_layers()
 
 
@@ -3087,9 +3094,9 @@ func _on_group_requested(layer_id: int, member_ids: Array[int]) -> void:
 ## shape's own TopologyOps.shape_component, deliberately NOT the flooded connected_component above:
 ## flooding through a shared vertex used to pull in whatever else that vertex touched too, so a
 ## later drag/nudge moved far more than the clicked rows and stretched neighboring curves (real bug,
-## see DEVLOG 2026-08-11 (5)/(6)). Does NOT force Edit tool mode -- selection highlighting is
-## mode-independent; only the row's right-click "Select ..." actions (_on_layer_shape_select_kind)
-## switch mode, matching a plain canvas click.
+## see DEVLOG 2026-08-11 (5)/(6)). Does NOT itself force Edit tool mode -- that happens one step
+## earlier, in the row-click handler that fired first (_on_layer_select / _on_layer_shape_select),
+## same as the row's right-click "Select ..." actions (_on_layer_shape_select_kind) do explicitly.
 func _on_panel_selection_changed(shapes: Array) -> void:
 	var verts: Dictionary[int, bool] = {}
 	var own_verts: Dictionary[int, bool] = {}

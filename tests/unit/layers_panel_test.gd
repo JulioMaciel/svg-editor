@@ -1329,8 +1329,10 @@ func test_ctrl_click_shape_row_toggles_multi_select_without_selecting() -> void:
 	assert_eq(panel._selected_shape_keys.size(), 0)  # toggling again clears it
 
 
-## --- Panel multi-select (2026-08-02): plain click selects+highlights, ctrl/shift toggles, a --
-## --- layer row is shorthand for all its children, highlighted only when ALL are selected -----
+## --- Panel multi-select (2026-08-02): plain click selects+highlights, ctrl/shift toggles. -----
+## --- Layers and shapes are mutually exclusive (2026-08-29): selecting either kind, under any --
+## --- interaction, clears every selection of the other kind -- a layer row no longer pulls its --
+## --- children into the shape multi-select at all. --------------------------------------------
 
 func test_shape_row_plain_click_selects_and_highlights() -> void:
 	var panel := LayersPanel.new()
@@ -1389,7 +1391,7 @@ func test_clear_selection_drops_multi_select_and_emits_empty() -> void:
 	assert_empty(got[-1])
 
 
-func test_layer_row_plain_click_selects_all_children_and_highlights_layer() -> void:
+func test_layer_row_plain_click_highlights_layer_and_clears_shape_selection() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
 	_two_shapes_expanded(panel)
@@ -1400,8 +1402,8 @@ func test_layer_row_plain_click_selects_all_children_and_highlights_layer() -> v
 	panel.panel_selection_changed.connect(func(shapes: Array) -> void: got.append(shapes))
 	row._gui_input(_click(Vector2(LayersPanel._Row.NAME_X + 10.0, 13.0)))
 	await _await_frames(1)
-	assert_eq(panel._selected_shape_keys.size(), 2)  # both shapes on this layer
-	assert_eq(got[-1].size(), 2)
+	assert_empty(panel._selected_shape_keys)  # layers and shapes are mutually exclusive
+	assert_empty(got[-1])
 	assert_true((panel._list.get_child(0) as LayersPanel._Row)._is_active)
 
 
@@ -1426,27 +1428,26 @@ func test_layer_row_partial_child_selection_leaves_layer_unhighlighted() -> void
 	assert_false((panel._list.get_child(1) as LayersPanel._Row)._is_active)
 
 
-## Reversed 2026-08-07: a layer row's highlight is now a DIRECT fact (_selected_layer_ids), set only
-## by clicking/ctrl-clicking the row itself -- no longer inferred from "are all children still
-## selected". Deselecting one of its children (a plain click/ctrl-click on the CHILD row, not the
-## layer row) must NOT silently clear the layer row's own highlight anymore.
-func test_deselecting_one_child_leaves_layer_still_highlighted() -> void:
+## Layers and shapes are mutually exclusive (2026-08-29): ctrl-clicking a shape row while a layer
+## is highlighted must clear the layer's own highlight, not combine with it.
+func test_shape_row_ctrl_click_clears_layer_highlight() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
 	_two_shapes_expanded(panel)
 	var row: LayersPanel._Row = panel._list.get_child(0)
 	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row._gui_input(_click(Vector2(LayersPanel._Row.NAME_X + 10.0, 13.0)))  # selects both shapes, and becomes the active layer
+	row._gui_input(_click(Vector2(LayersPanel._Row.NAME_X + 10.0, 13.0)))  # highlights the layer
 	await _await_frames(1)
 	assert_true((panel._list.get_child(0) as LayersPanel._Row)._is_active)
 	var row1: LayersPanel._ShapeRow = panel._list.get_child(1)
 	row1.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
-	row1._gui_input(_ctrl_click(Vector2(row1._name_x() + 5.0, 13.0)))  # deselect just one shape
+	row1._gui_input(_ctrl_click(Vector2(row1._name_x() + 5.0, 13.0)))  # select a shape
 	await _await_frames(1)
-	assert_true((panel._list.get_child(0) as LayersPanel._Row)._is_active)  # still highlighted -- direct fact, not derived
+	assert_false((panel._list.get_child(0) as LayersPanel._Row)._is_active)  # layer highlight dropped
+	assert_eq(panel._selected_shape_keys.size(), 1)
 
 
-func test_layer_row_ctrl_click_adds_whole_layer_to_existing_selection() -> void:
+func test_layer_row_ctrl_click_clears_existing_shape_selection() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
 	var doc := AssetDocument.new()
@@ -1467,10 +1468,10 @@ func test_layer_row_ctrl_click_adds_whole_layer_to_existing_selection() -> void:
 	assert_eq(panel._selected_shape_keys.size(), 1)
 	var row_b: LayersPanel._Row = panel._list.get_child(0)
 	row_b.size = Vector2(200.0, LayersPanel._Row.ROW_H)
-	row_b._gui_input(_ctrl_click(Vector2(LayersPanel._Row.NAME_X + 10.0, 13.0)))  # add whole layer_b too
+	row_b._gui_input(_ctrl_click(Vector2(LayersPanel._Row.NAME_X + 10.0, 13.0)))  # layers and shapes are mutually exclusive
 	await _await_frames(1)
-	assert_eq(panel._selected_shape_keys.size(), 2)  # layer_a's shape AND layer_b's shape, both kept
-	assert_true((panel._list.get_child(0) as LayersPanel._Row)._is_active)  # layer_b's only child selected
+	assert_empty(panel._selected_shape_keys)  # shape_a's selection dropped, not combined
+	assert_true((panel._list.get_child(0) as LayersPanel._Row)._is_active)  # layer_b now highlighted
 
 
 func test_empty_layer_row_click_marks_selected_layer_and_highlights() -> void:
