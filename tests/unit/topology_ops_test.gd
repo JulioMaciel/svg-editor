@@ -1570,6 +1570,110 @@ func test_opposite_side_r_swaps_inner_and_outer_and_passes_through_empty() -> vo
 	assert_eq(TopologyOps.opposite_side_r(""), "")
 
 
+## --- shape_uses_parent_name / parent_name_conflict / layer_force_children_names_conflicts ------
+
+func test_shape_uses_parent_name_false_when_untagged_even_with_flag_on() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	doc.faces.set_use_parent_name(fid, true)
+	assert_false(TopologyOps.shape_uses_parent_name(doc, doc.faces.get_face(fid)))
+
+
+func test_shape_uses_parent_name_true_when_tagged_and_own_flag_set() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	doc.faces.set_side(fid, "left")
+	doc.faces.set_use_parent_name(fid, true)
+	assert_true(TopologyOps.shape_uses_parent_name(doc, doc.faces.get_face(fid)))
+
+
+func test_shape_uses_parent_name_true_when_tagged_and_layer_force_only() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	doc.faces.set_side(fid, "left")
+	doc.layers.set_force_children_names(layer, true)
+	assert_true(TopologyOps.shape_uses_parent_name(doc, doc.faces.get_face(fid)))
+
+
+func test_shape_uses_parent_name_false_for_border_face_even_if_tagged_and_flagged() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var border_id := TopologyOps.add_border(doc, fid)
+	doc.faces.set_side(border_id, "left")
+	doc.faces.set_use_parent_name(border_id, true)
+	assert_false(TopologyOps.shape_uses_parent_name(doc, doc.faces.get_face(border_id)))
+
+
+func test_parent_name_conflict_finds_matching_sibling_using_the_pattern() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var b := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	doc.faces.set_side(a, "left")
+	doc.faces.set_use_parent_name(a, true)
+	assert_eq(TopologyOps.parent_name_conflict(doc, layer, b, "left", "", ""), a)
+
+
+func test_parent_name_conflict_ignores_non_matching_tags() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var b := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	doc.faces.set_side(a, "left")
+	doc.faces.set_use_parent_name(a, true)
+	assert_eq(TopologyOps.parent_name_conflict(doc, layer, b, "right", "", ""), -1)
+
+
+func test_parent_name_conflict_untagged_candidate_never_conflicts() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var b := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	doc.faces.set_use_parent_name(a, true)
+	assert_eq(TopologyOps.parent_name_conflict(doc, layer, b, "", "", ""), -1)
+
+
+func test_parent_name_conflict_ignores_sibling_not_using_the_pattern() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var b := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	doc.faces.set_side(a, "left")  # tagged but use_parent_name never set, and layer isn't forcing
+	assert_eq(TopologyOps.parent_name_conflict(doc, layer, b, "left", "", ""), -1)
+
+
+func test_layer_force_children_names_conflicts_false_for_untagged_children() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	assert_false(TopologyOps.layer_force_children_names_conflicts(doc, layer))
+
+
+func test_layer_force_children_names_conflicts_true_for_identical_tags() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var b := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	doc.faces.set_side(a, "left")
+	doc.faces.set_side(b, "left")
+	assert_true(TopologyOps.layer_force_children_names_conflicts(doc, layer))
+
+
+func test_layer_force_children_names_conflicts_false_for_different_tags() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var a := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var b := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	doc.faces.set_side(a, "left")
+	doc.faces.set_side(b, "right")
+	assert_false(TopologyOps.layer_force_children_names_conflicts(doc, layer))
+
+
 func test_duplicate_layer_clones_curve_fields() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]

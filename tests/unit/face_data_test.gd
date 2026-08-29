@@ -84,6 +84,17 @@ func test_side_v_and_side_r_round_trip() -> void:
 	assert_eq(f2.side_r, "inner")
 
 
+func test_use_parent_name_omitted_when_false_and_round_trips_when_true() -> void:
+	var f := FaceData.new(PackedInt32Array([1, 2, 3]), 0, Color.RED)
+	var d := f.to_json()
+	assert_false(d.has("use_parent_name"))
+	f.use_parent_name = true
+	d = f.to_json()
+	assert_eq(d.get("use_parent_name"), true)
+	var f2 := FaceData.from_json(d)
+	assert_true(f2.use_parent_name)
+
+
 func test_gradient_round_trips() -> void:
 	var f := FaceData.new(PackedInt32Array([1, 2, 3]), 0, Color.WHITE)
 	f.gradient = FaceGradient.make_default(FaceGradient.Kind.LINEAR, [], Rect2(Vector2.ZERO, Vector2(2, 2)))

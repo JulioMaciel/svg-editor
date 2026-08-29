@@ -827,6 +827,35 @@ func test_side_v_and_side_r_context_items_emit_on_their_own_axis() -> void:
 	assert_eq(got, [[id, "v", "top"], [id, "r", "inner"]])
 
 
+func test_force_children_names_context_item_toggles_and_emits() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_right_click(Vector2(60.0, 13.0)))
+	assert_false(panel._popup.is_item_checked(panel._popup.get_item_index(LayersPanel._MenuId.FORCE_CHILDREN_NAMES)))
+	var got: Array = []
+	panel.force_children_names_requested.connect(func(lid: int, value: bool) -> void: got.append([lid, value]))
+	panel._on_popup_action(LayersPanel._MenuId.FORCE_CHILDREN_NAMES)
+	assert_eq(got, [[id, true]])
+
+
+func test_force_children_names_context_item_checked_when_already_set() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	doc.layers.set_force_children_names(id, true)
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_right_click(Vector2(60.0, 13.0)))
+	assert_true(panel._popup.is_item_checked(panel._popup.get_item_index(LayersPanel._MenuId.FORCE_CHILDREN_NAMES)))
+
+
 func test_merge_down_disabled_when_bottom_most_layer() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
@@ -1541,8 +1570,9 @@ func test_shape_row_right_click_single_selection_shows_expected_menu() -> void:
 	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
 	# no border yet, flat fill -- Duplicate/Delete/sep/4 Select .../sep/Add Border/Mark as Tint Target/
-	# sep/Copy Painting/Paste Painting/sep/Left/Center/Right/sep/Top/Center/Bottom/sep/Inner/Outer
-	assert_eq(panel._shape_popup.item_count, 24)
+	# sep/Copy Painting/Paste Painting/sep/Left/Center/Right/sep/Top/Center/Bottom/sep/Inner/Outer/
+	# sep/Use Parent Name
+	assert_eq(panel._shape_popup.item_count, 26)
 	assert_eq(panel._shape_popup.get_item_text(0), "Duplicate")
 	assert_eq(panel._shape_popup.get_item_text(1), "Delete")
 	assert_eq(panel._shape_popup.get_item_text(3), "Select Vertices")
@@ -1830,6 +1860,140 @@ func test_shape_row_side_v_and_side_r_actions_emit_on_their_own_axis() -> void:
 	assert_eq(got, [[fid, "v", "bottom"]])
 
 
+func test_shape_row_use_parent_name_action_toggles_and_emits() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
+	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
+	assert_false(panel._shape_popup.is_item_checked(panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.USE_PARENT_NAME)))
+	var got: Array = []
+	panel.shape_use_parent_name_requested.connect(func(seed_id: int, value: bool) -> void: got.append([seed_id, value]))
+	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.USE_PARENT_NAME)
+	assert_eq(got, [[fid, true]])
+
+
+## Forced by the owning layer -- the item shows checked but disabled (redundant to toggle
+## individually).
+func test_shape_row_use_parent_name_item_disabled_when_layer_forces_it() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
+	doc.layers.set_force_children_names(id, true)
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
+	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
+	var item_idx := panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.USE_PARENT_NAME)
+	assert_true(panel._shape_popup.is_item_checked(item_idx))
+	assert_true(panel._shape_popup.is_item_disabled(item_idx))
+
+
+## --- Parent-name pattern: display, dimming, and validation-rejection flash ----------------------
+
+func test_shape_row_displays_composed_name_when_pattern_active() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	doc.layers.rename(id, "Arm")
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
+	doc.faces.set_side(fid, "left")
+	doc.faces.set_use_parent_name(fid, true)
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
+	assert_eq(shape_row._name, "Arm Left")
+	assert_true(shape_row._uses_parent_name_pattern)
+
+
+## Renaming the parent layer live-updates the composed name on the next refresh -- no extra
+## propagation hook, refresh() already rebuilds every row from `doc` fresh.
+func test_shape_row_composed_name_follows_layer_rename() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	doc.layers.rename(id, "Arm")
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
+	doc.faces.set_side(fid, "left")
+	doc.faces.set_use_parent_name(fid, true)
+	panel.refresh(doc, id)
+	doc.layers.rename(id, "Wing")
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
+	assert_eq(shape_row._name, "Wing Left")
+
+
+func test_shape_row_name_color_dims_when_pattern_active() -> void:
+	var row := LayersPanel._ShapeRow.new()
+	row.setup(0, 1, "Arm Left", false, false, false, false, "left", "", "", true)
+	var base := Color(1.0, 1.0, 1.0, 1.0)
+	var dimmed := row._name_color(base)
+	assert_lt(dimmed.a, base.a)
+	assert_eq(dimmed.r, base.r)
+	assert_eq(dimmed.g, base.g)
+	assert_eq(dimmed.b, base.b)
+	row.setup(0, 1, "Custom", false, false, false, false, "", "", "", false)
+	assert_eq(row._name_color(base), base)
+
+
+func test_flash_shape_warning_finds_live_row_and_sets_warning() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
+	panel.flash_shape_warning(fid, "collides")
+	assert_eq(shape_row._warning_text, "collides")
+
+
+func test_flash_layer_warning_finds_live_row_and_sets_warning() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	panel.refresh(doc, id)
+	panel.flash_layer_warning(id, "collides")
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	assert_eq(row._warning_text, "collides")
+
+
+## flash_warning called directly on an unmounted row (no SceneTree) just sets the state -- no
+## scheduled auto-clear timer, and no error from a null get_tree().
+func test_flash_warning_on_unmounted_row_degrades_without_error() -> void:
+	var row := LayersPanel._ShapeRow.new()
+	row.flash_warning("no tree here")
+	assert_eq(row._warning_text, "no tree here")
+
+
 ## A gradient-filled face can't be a tint target (Atlas Export's color-variant override only ever
 ## replaces the flat-fill fallback -- see StrokeBoundarySampler/.claude/docs/CREATURE_COLOR_VARIANTS.md)
 ## so the menu item is omitted entirely rather than offered and silently ignored.
@@ -1870,7 +2034,7 @@ func test_shape_row_context_menu_omits_border_item_once_shape_already_has_one() 
 	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)  # the parent shape's own row
 	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
-	assert_eq(panel._shape_popup.item_count, 23)  # no border-related item, still Mark as Tint Target (flat fill), plus sep/Copy+Paste Painting/sep/Left/Center/Right/sep/Top/Center/Bottom/sep/Inner/Outer
+	assert_eq(panel._shape_popup.item_count, 25)  # no border-related item, still Mark as Tint Target (flat fill), plus sep/Copy+Paste Painting/sep/Left/Center/Right/sep/Top/Center/Bottom/sep/Inner/Outer/sep/Use Parent Name
 	assert_eq(panel._shape_popup.get_item_text(8), "Mark as Tint Target")
 
 
@@ -1890,7 +2054,7 @@ func test_border_row_right_click_shows_remove_border_item() -> void:
 	assert_true(border_row.is_border)
 	border_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
 	border_row._gui_input(_right_click(Vector2(border_row._name_x() + 5.0, 13.0)))
-	assert_eq(panel._shape_popup.item_count, 24)
+	assert_eq(panel._shape_popup.item_count, 26)
 	assert_eq(panel._shape_popup.get_item_text(8), "Remove Border")
 	assert_eq(panel._shape_popup.get_item_text(9), "Mark as Tint Target")
 	var got: Array[int] = []

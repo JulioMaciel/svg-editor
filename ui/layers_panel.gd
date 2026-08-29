@@ -117,6 +117,9 @@ signal shape_tint_target_requested(seed_id: int, value: bool)
 ## Right-click a side-tag item on a single shape row -- see FaceData.side/side_v/side_r. Same
 ## "h"/"v"/"r" axis convention as `side_requested` above.
 signal shape_side_requested(seed_id: int, axis: String, side: String)
+## Right-click "Use Parent Name" on a single shape row -- see FaceData.use_parent_name/
+## TopologyOps.shape_uses_parent_name.
+signal shape_use_parent_name_requested(seed_id: int, value: bool)
 ## Right-click "Copy Painting" on a single shape row -- stashes fill/gradient/pattern_recipe from
 ## this face into editor_shell's session-only clipboard. See has_painting_clipboard below.
 signal shape_copy_painting_requested(seed_id: int)
@@ -135,15 +138,18 @@ signal instance_transform_requested(id: int, at: Vector2)
 signal instance_unlocked_requested(id: int, value: bool)
 ## Right-click "Detach from Component" on an instance root row -- see ComponentOps.detach_instance.
 signal detach_instance_requested(id: int)
+## Right-click "Auto-name Children" on a layer row -- see LayerData.force_children_names/
+## TopologyOps.shape_uses_parent_name.
+signal force_children_names_requested(id: int, value: bool)
 
 const SELECT_ALL := -1  # shape_select_kind_requested's select_kind sentinel for "the whole shape"
 
 enum _MenuId { SELECT_ALL, DUPLICATE, COPY, MERGE_DOWN, MOVE_SELECTION, ADD_SUBLAYER, OPACITY, COLOR_TAG, CLEAR_TAG,
-	SIDE_H_LEFT, SIDE_H_CENTER, SIDE_H_RIGHT, SIDE_V_TOP, SIDE_V_CENTER, SIDE_V_BOTTOM, SIDE_R_INNER, SIDE_R_OUTER, DELETE,
+	SIDE_H_LEFT, SIDE_H_CENTER, SIDE_H_RIGHT, SIDE_V_TOP, SIDE_V_CENTER, SIDE_V_BOTTOM, SIDE_R_INNER, SIDE_R_OUTER, FORCE_CHILDREN_NAMES, DELETE,
 	MAKE_COMPONENT, REMOVE_COMPONENT, ADD_INSTANCE, INSTANCE_TRANSFORM, ALLOW_OVERRIDES, LOCK_COLORS, DETACH_INSTANCE }
 enum _ShapePopupMode { MULTI, SINGLE }
 enum _ShapeMenuId { DUPLICATE, DELETE, SELECT_VERTICES, SELECT_EDGES, SELECT_FACES, SELECT_SHAPE, ADD_BORDER, REMOVE_BORDER, MARK_TINT_TARGET, UNMARK_TINT_TARGET,
-	SIDE_H_LEFT, SIDE_H_CENTER, SIDE_H_RIGHT, SIDE_V_TOP, SIDE_V_CENTER, SIDE_V_BOTTOM, SIDE_R_INNER, SIDE_R_OUTER, COPY_PAINTING, PASTE_PAINTING }
+	SIDE_H_LEFT, SIDE_H_CENTER, SIDE_H_RIGHT, SIDE_V_TOP, SIDE_V_CENTER, SIDE_V_BOTTOM, SIDE_R_INNER, SIDE_R_OUTER, USE_PARENT_NAME, COPY_PAINTING, PASTE_PAINTING }
 enum _MultiMenuId { GROUP }
 
 var _list := VBoxContainer.new()
@@ -470,6 +476,42 @@ func _make_row(layer_id: int, l: LayerData, is_active: bool, has_shapes: bool, e
 	return row
 
 
+## Word-joined suffix from a shape's 3 side-tag values, vertical-then-horizontal-then-radial order
+## (e.g. "Top Left", "Center", "Inner") -- used to compose a parent-name-pattern shape's display
+## name (see TopologyOps.shape_uses_parent_name). A fresh small helper, not shared with
+## `_Row`/`_ShapeRow`'s own near-identical `_side_label()` methods -- same "small duplicate beats
+## cross-dependency" precedent already used for this file's badge/tooltip helpers.
+static func _side_suffix_text(h: String, v: String, r: String) -> String:
+	var parts := PackedStringArray()
+	if v != "":
+		parts.append(v.capitalize())
+	if h != "":
+		parts.append(h.capitalize())
+	if r != "":
+		parts.append(r.capitalize())
+	return " ".join(parts)
+
+
+## Briefly outlines shape `seed_id`'s own row in warning red + tooltip -- used when editor_shell
+## rejects a side-tag/use-parent-name change because it would collide with a sibling's composed
+## name (see PanelRow.flash_warning). No-op if the row isn't currently built (e.g. its layer is
+## collapsed) -- the rejection is still fully logged via DebugLog regardless.
+func flash_shape_warning(seed_id: int, text: String) -> void:
+	for child in _list.get_children():
+		if child is _ShapeRow and (child as _ShapeRow).seed_id == seed_id:
+			(child as _ShapeRow).flash_warning(text)
+			return
+
+
+## Same as flash_shape_warning, for a layer row -- used when a force_children_names toggle is
+## rejected because 2+ of its children already share the same tags.
+func flash_layer_warning(layer_id: int, text: String) -> void:
+	for child in _list.get_children():
+		if child is _Row and (child as _Row).layer_id == layer_id:
+			(child as _Row).flash_warning(text)
+			return
+
+
 func _make_shape_row(layer_id: int, item: Dictionary, sel_faces: Dictionary, sel_edges: Dictionary, sel_verts: Dictionary, is_last: bool = true) -> _ShapeRow:
 	var seed_id: int = item["seed_id"]
 	var f := _doc.faces.get_face(seed_id)
@@ -481,9 +523,16 @@ func _make_shape_row(layer_id: int, item: Dictionary, sel_faces: Dictionary, sel
 	var side := f.side if f != null else ""
 	var side_v := f.side_v if f != null else ""
 	var side_r := f.side_r if f != null else ""
+	var uses_parent_name := TopologyOps.shape_uses_parent_name(_doc, f)
+	var display_name := custom_name if not custom_name.is_empty() else fallback_name
+	if uses_parent_name:
+		var layer := _doc.layers.get_layer(layer_id)
+		if layer != null:
+			var suffix := _side_suffix_text(side, side_v, side_r)
+			display_name = layer.name + (" " + suffix if suffix != "" else "")
 	var row := _ShapeRow.new()
-	row.setup(layer_id, seed_id, custom_name if not custom_name.is_empty() else fallback_name, hidden,
-		_shape_selected(layer_id, item, sel_faces, sel_edges, sel_verts), is_border, tint_target, side, side_v, side_r)
+	row.setup(layer_id, seed_id, display_name, hidden,
+		_shape_selected(layer_id, item, sel_faces, sel_edges, sel_verts), is_border, tint_target, side, side_v, side_r, uses_parent_name)
 	row.set_indent(item["indent"])
 	row.set_is_last(is_last)
 	row.pressed.connect(func() -> void: _on_shape_row_selected(layer_id, seed_id))
@@ -666,6 +715,13 @@ func _on_shape_context(layer_id: int, seed_id: int, screen_pos: Vector2) -> void
 		_shape_popup.set_item_checked(_shape_popup.get_item_index(_ShapeMenuId.SIDE_R_INNER), shape_side_r == "inner")
 		_shape_popup.add_radio_check_item("Outer", _ShapeMenuId.SIDE_R_OUTER)
 		_shape_popup.set_item_checked(_shape_popup.get_item_index(_ShapeMenuId.SIDE_R_OUTER), shape_side_r == "outer")
+		_shape_popup.add_separator()
+		var owning_layer := _doc.layers.get_layer(layer_id)
+		var forced := owning_layer != null and owning_layer.force_children_names
+		_shape_popup.add_check_item("Use Parent Name", _ShapeMenuId.USE_PARENT_NAME)
+		_shape_popup.set_item_checked(_shape_popup.get_item_index(_ShapeMenuId.USE_PARENT_NAME),
+			forced or (tint_face != null and tint_face.use_parent_name))
+		_shape_popup.set_item_disabled(_shape_popup.get_item_index(_ShapeMenuId.USE_PARENT_NAME), forced)
 		_shape_popup.position = Vector2i(screen_pos)
 		_shape_popup.popup()
 		return
@@ -743,6 +799,8 @@ func _on_shape_popup_action(id: int) -> void:
 					shape_side_requested.emit(seed_id, "r", "" if _doc.faces.get_side_r(seed_id) == "inner" else "inner")
 				_ShapeMenuId.SIDE_R_OUTER:
 					shape_side_requested.emit(seed_id, "r", "" if _doc.faces.get_side_r(seed_id) == "outer" else "outer")
+				_ShapeMenuId.USE_PARENT_NAME:
+					shape_use_parent_name_requested.emit(seed_id, not _doc.faces.get_use_parent_name(seed_id))
 				_ShapeMenuId.COPY_PAINTING:
 					shape_copy_painting_requested.emit(seed_id)
 				_ShapeMenuId.PASTE_PAINTING:
@@ -827,6 +885,9 @@ func _on_context(row: _Row, screen_pos: Vector2) -> void:
 	_popup.add_radio_check_item("Outer", _MenuId.SIDE_R_OUTER)
 	_popup.set_item_checked(_popup.get_item_index(_MenuId.SIDE_R_OUTER), row._side_r == "outer")
 	_popup.add_separator()
+	_popup.add_check_item("Auto-name Children", _MenuId.FORCE_CHILDREN_NAMES)
+	_popup.set_item_checked(_popup.get_item_index(_MenuId.FORCE_CHILDREN_NAMES), l != null and l.force_children_names)
+	_popup.add_separator()
 	_popup.add_item("Delete Layer", _MenuId.DELETE)
 	var remove_count := 1 + _doc.layers.children_of(row.layer_id).size()
 	_popup.set_item_disabled(_popup.get_item_index(_MenuId.DELETE), _doc.layers.count() <= remove_count)
@@ -871,6 +932,8 @@ func _on_popup_action(id: int) -> void:
 			side_requested.emit(lid, "r", "" if _ctx_row._side_r == "inner" else "inner")
 		_MenuId.SIDE_R_OUTER:
 			side_requested.emit(lid, "r", "" if _ctx_row._side_r == "outer" else "outer")
+		_MenuId.FORCE_CHILDREN_NAMES:
+			force_children_names_requested.emit(lid, not _doc.layers.get_force_children_names(lid))
 		_MenuId.DELETE:
 			delete_requested.emit(lid)
 		_MenuId.MAKE_COMPONENT:
@@ -1356,6 +1419,9 @@ class _ShapeRow extends PanelRow:
 	var _side_h := ""  # horizontal axis: "", "left", "center", "right" -- see FaceData.side
 	var _side_v := ""  # vertical axis: "", "top", "center", "bottom" -- see FaceData.side_v
 	var _side_r := ""  # radial axis: "", "inner", "outer" -- see FaceData.side_r
+	var _uses_parent_name_pattern := false  # see TopologyOps.shape_uses_parent_name -- dims the
+		# name text (_name_color) and notes it in the tooltip; the displayed _name itself is
+		# already the composed text, computed by the caller (LayersPanel._make_shape_row).
 	var _drag_marker := DROP_NONE
 	var _indent := 0.0
 	var _is_last := true
@@ -1366,7 +1432,7 @@ class _ShapeRow extends PanelRow:
 	## persistent multi-select (LayersPanel._selected_shape_keys) -- see CLAUDE.md "Layers panel
 	## drives handle visibility, not selection".
 	func setup(p_layer_id: int, p_seed_id: int, p_name: String, hidden: bool, selected: bool = false, p_is_border: bool = false, p_tint_target: bool = false,
-			p_side_h: String = "", p_side_v: String = "", p_side_r: String = "") -> void:
+			p_side_h: String = "", p_side_v: String = "", p_side_r: String = "", p_uses_parent_name_pattern: bool = false) -> void:
 		layer_id = p_layer_id
 		seed_id = p_seed_id
 		_name = p_name
@@ -1377,6 +1443,17 @@ class _ShapeRow extends PanelRow:
 		_side_h = p_side_h
 		_side_v = p_side_v
 		_side_r = p_side_r
+		_uses_parent_name_pattern = p_uses_parent_name_pattern
+
+
+	## Grays out an auto-composed name (see TopologyOps.shape_uses_parent_name) so it visually
+	## reads as computed rather than hand-typed -- alpha-multiplies whatever color the row would
+	## otherwise use, matching this codebase's existing "dim via alpha, no new color constant"
+	## convention (e.g. ui/tool_button.gd's own dim).
+	func _name_color(base: Color) -> Color:
+		if _uses_parent_name_pattern:
+			return Color(base.r, base.g, base.b, base.a * 0.6)
+		return base
 
 
 	## Extra indent (px) for a row nested one level deeper than usual (a sub-layer's own shapes, or a
@@ -1448,6 +1525,8 @@ class _ShapeRow extends PanelRow:
 			var side_label := _side_label()
 			tooltip_text = side_label if tooltip_text == "" else tooltip_text + " -- " + side_label
 			_draw_side_badge(mid_y, _side_badge_text())
+		if _uses_parent_name_pattern:
+			tooltip_text = "auto-named from layer" if tooltip_text == "" else tooltip_text + " -- auto-named from layer"
 		if _drag_marker != DROP_NONE:
 			var y := 0.0 if _drag_marker == DROP_BEFORE else size.y - 2.0
 			draw_rect(Rect2(_name_x() - 4.0, y, size.x - _name_x(), 2.0), ThemeProvider.COLOR_ACCENT, true)

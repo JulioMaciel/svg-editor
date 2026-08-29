@@ -496,6 +496,7 @@ func _build_ui() -> void:
 	_layers.color_tag_requested.connect(_on_layer_color_tag_requested)
 	_layers.color_tag_cleared.connect(_on_layer_color_tag_cleared)
 	_layers.side_requested.connect(_on_layer_side_requested)
+	_layers.force_children_names_requested.connect(_on_force_children_names_requested)
 	_layers.shape_select_requested.connect(_on_layer_shape_select)
 	_layers.panel_selection_changed.connect(_on_panel_selection_changed)
 	_layers.shape_select_kind_requested.connect(_on_layer_shape_select_kind)
@@ -513,6 +514,7 @@ func _build_ui() -> void:
 	_layers.shape_remove_border_requested.connect(_on_shape_remove_border_requested)
 	_layers.shape_tint_target_requested.connect(_on_shape_tint_target_requested)
 	_layers.shape_side_requested.connect(_on_shape_side_requested)
+	_layers.shape_use_parent_name_requested.connect(_on_shape_use_parent_name_requested)
 	_layers.shape_copy_painting_requested.connect(_on_shape_copy_painting_requested)
 	_layers.shape_paste_painting_requested.connect(_on_shape_paste_painting_requested)
 	_layers.component_master_requested.connect(_on_component_master_requested)
@@ -2485,7 +2487,27 @@ func _on_shape_tint_target_requested(seed_id: int, value: bool) -> void:
 
 
 ## Layers panel shape-row side-tag menu -- see FaceData.side/side_v/side_r. `axis` is "h"/"v"/"r".
+## Rejected (no-op, row flashes a warning) if the shape uses the parent-name pattern (own
+## use_parent_name or its layer's force_children_names) and the candidate tags would collide with
+## a sibling already using the pattern -- see TopologyOps.shape_uses_parent_name/
+## parent_name_conflict.
 func _on_shape_side_requested(seed_id: int, axis: String, side: String) -> void:
+	var f := _doc.faces.get_face(seed_id)
+	if f == null:
+		return
+	var side_h := f.side
+	var side_v := f.side_v
+	var side_r := f.side_r
+	match axis:
+		"h": side_h = side
+		"v": side_v = side
+		"r": side_r = side
+	var layer := _doc.layers.get_layer(f.layer)
+	var will_use_pattern := f.use_parent_name or (layer != null and layer.force_children_names)
+	if will_use_pattern and TopologyOps.parent_name_conflict(_doc, f.layer, seed_id, side_h, side_v, side_r) != -1:
+		DebugLog.line("[layers] side seed=%d axis=%s -> '%s' REJECTED -- would collide with a sibling's auto-name" % [seed_id, axis, side])
+		_layers.flash_shape_warning(seed_id, "Would match another shape's auto-name here")
+		return
 	match axis:
 		"h": _doc.faces.set_side(seed_id, side)
 		"v": _doc.faces.set_side_v(seed_id, side)
@@ -2493,6 +2515,36 @@ func _on_shape_side_requested(seed_id: int, axis: String, side: String) -> void:
 	_mark_dirty()
 	_refresh_layers()
 	DebugLog.line("[layers] side seed=%d axis=%s -> '%s'" % [seed_id, axis, side])
+
+
+## Layers panel shape-row "Use Parent Name" -- see FaceData.use_parent_name/
+## TopologyOps.shape_uses_parent_name. Rejected (no-op, row flashes a warning) if turning it on
+## would collide with a sibling already using the pattern.
+func _on_shape_use_parent_name_requested(seed_id: int, value: bool) -> void:
+	var f := _doc.faces.get_face(seed_id)
+	if f == null:
+		return
+	if value and TopologyOps.parent_name_conflict(_doc, f.layer, seed_id, f.side, f.side_v, f.side_r) != -1:
+		DebugLog.line("[layers] use_parent_name seed=%d REJECTED -- would collide with a sibling" % seed_id)
+		_layers.flash_shape_warning(seed_id, "Would match another shape's auto-name here")
+		return
+	_doc.faces.set_use_parent_name(seed_id, value)
+	_mark_dirty()
+	_refresh_layers()
+
+
+## Layers panel layer-row "Auto-name Children" -- see LayerData.force_children_names/
+## TopologyOps.shape_uses_parent_name. Rejected (no-op, row flashes a warning) if 2+ of this
+## layer's own tagged shape children already share the same tags (they'd compose to the same name
+## the instant every one of them starts using the pattern at once).
+func _on_force_children_names_requested(id: int, value: bool) -> void:
+	if value and TopologyOps.layer_force_children_names_conflicts(_doc, id):
+		DebugLog.line("[layers] force_children_names l%d REJECTED -- sibling shapes share the same tags" % id)
+		_layers.flash_layer_warning(id, "Two or more shapes here already share the same tags")
+		return
+	_doc.layers.set_force_children_names(id, value)
+	_mark_dirty()
+	_refresh_layers()
 
 
 ## Layers panel "Copy Painting" -- stashes fill/gradient(cloned)/pattern_recipe from this face into
@@ -3056,6 +3108,8 @@ func _on_shape_visibility_set(seed_id: int, visible: bool) -> void:
 func _on_shape_rename_requested(seed_id: int, new_name: String) -> void:
 	if new_name.strip_edges().is_empty():
 		return
+	if _doc.faces.get_use_parent_name(seed_id):
+		_doc.faces.set_use_parent_name(seed_id, false)  # a deliberate manual edit opts back out
 	TopologyOps.set_shape_name(_doc, seed_id, new_name)
 	_mark_dirty()
 	_refresh_layers()

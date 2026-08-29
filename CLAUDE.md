@@ -152,6 +152,28 @@ regardless of axis. Shapes (`FaceData.side`/`side_v`/`side_r`) have no auto-deri
 own — tag + badge only, plain carry-over on duplicate (e.g. `TopologyOps.commit_duplicate_scaled`,
 `duplicate_layer`'s own per-shape loop), same as a shape's custom name.
 
+**Parent-name pattern.** A shape's display name can be auto-composed as `<owning layer's name>
+<side-tag suffix>` (e.g. layer "Arm" + a shape tagged left → "Arm Left") instead of a hand-typed
+name — see `TopologyOps.shape_uses_parent_name`. Only takes effect while the shape actually
+carries at least one side tag; turned on either per-shape (`FaceData.use_parent_name`, the
+shape row's "Use Parent Name" context-menu item) or forced for EVERY direct shape child of a
+layer at once (`LayerData.force_children_names`, the layer row's "Auto-name Children" item —
+overrides each child's own flag, shown disabled+checked on a child while active). Renaming the
+owning layer live-updates every child using the pattern for free — `ui/layers_panel.gd`'s
+`_make_shape_row` reads the layer's name fresh on every `refresh()`, and a layer rename already
+triggers one. Two sibling shapes under the pattern can never end up with the identical tag combo
+(same composed name): `TopologyOps.parent_name_conflict`/`layer_force_children_names_conflicts`
+gate every tag change, `use_parent_name` toggle, and `force_children_names` toggle in
+`main/editor_shell.gd` — a rejected change is a no-op that flashes the row red
+(`PanelRow.flash_warning`, the same inline-warning idiom as `color_bar.gd`/
+`texture_graph_editor.gd`) rather than mutating anything. Renaming a shape that has
+`use_parent_name` on clears the flag (a deliberate manual edit opts back out). Deliberately NOT
+deduped: shape duplication (Layers-panel "Duplicate", `commit_duplicate_scaled`) already
+plain-carries side tags onto the copy with no uniqueness pass — a duplicated shape using the
+pattern collides with its own source immediately, same as duplicating any hand-typed name today;
+the user retags one copy manually. Auto-named rows draw their name dimmed (`PanelRow._name_color`
+hook, alpha ×0.6) to read as computed rather than hand-typed.
+
 **Layers panel per-row preview alpha.** Right-click a layer or shape row's own eye icon (not the
 row body — that still opens the normal context menu) to open `PreviewAlphaPopup`
 (`ui/preview_alpha_popup.gd`): a floating slider, 20/40/60/80/100%, that dims that one element's

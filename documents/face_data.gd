@@ -31,6 +31,11 @@ var side_v: String = ""  # vertical axis: "", "top", "center", "bottom" -- same 
 	# independent field, manual only (see `side` above).
 var side_r: String = ""  # radial axis: "", "inner", "outer" -- same idiom as `side`, no "center",
 	# manual only (see `side` above).
+var use_parent_name: bool = false  # opts this shape into TopologyOps.shape_uses_parent_name's
+	# pattern -- its display name becomes "<owning layer's name> <side-tag suffix>" instead of
+	# `name`/the "Shape N" fallback. Only takes effect while at least one side tag above is set
+	# (see shape_uses_parent_name); also forced on regardless of this flag when the owning
+	# LayerData.force_children_names is set.
 var border_of: int = -1  # -1: not a border. Otherwise the id of the parent face this is a live-linked 1-unit-outward Border for -- see .claude/docs/BORDER_SHAPES.md. Border geometry is derived (TopologyOps.resync_borders), never hand-edited.
 var tint_target: bool = false  # Atlas Export: this face's fill is replaced per color-variant bake (e.g. creature skin) -- see .claude/docs/CREATURE_COLOR_VARIANTS.md. Only honored when flat-fill (gradient == null and pattern_recipe == -1); silently ignored otherwise.
 
@@ -78,6 +83,8 @@ func to_json() -> Dictionary:
 		d["side_v"] = side_v
 	if not side_r.is_empty():
 		d["side_r"] = side_r
+	if use_parent_name:
+		d["use_parent_name"] = true
 	if border_of != -1:
 		d["border_of"] = border_of
 	if tint_target:
@@ -99,6 +106,7 @@ static func from_json(d: Dictionary) -> FaceData:
 	f.side = String(d.get("side", ""))
 	f.side_v = String(d.get("side_v", ""))
 	f.side_r = String(d.get("side_r", ""))
+	f.use_parent_name = bool(d.get("use_parent_name", false))
 	f.border_of = int(d.get("border_of", -1))
 	f.tint_target = bool(d.get("tint_target", false))
 	return f

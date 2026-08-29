@@ -19,6 +19,7 @@ var _hovered := false
 var _renaming := false
 var _rename_cancelled := false
 var _edit: LineEdit
+var _warning_text := ""  # see flash_warning
 
 
 func _init() -> void:
@@ -54,6 +55,13 @@ func _right_reserved_w() -> float:
 ## Whether double-click starts an inline rename (e.g. directories don't rename in place).
 func _rename_enabled() -> bool:
 	return true
+
+
+## Subclass hook: tint the name text color drawn in _draw() (e.g. gray out an auto-composed
+## name) -- identity by default. `base` is already the active/hover-resolved COLOR_TEXT_BRIGHT/
+## COLOR_TEXT pick.
+func _name_color(base: Color) -> Color:
+	return base
 
 
 ## Whether this row can be deleted at all (gates both the hover-draw of the trash glyph and its
@@ -95,10 +103,13 @@ func _draw() -> void:
 
 	var mid_y := size.y * 0.5
 	_draw_content(mid_y)
+	if _warning_text != "":
+		tooltip_text = _warning_text if tooltip_text.is_empty() else tooltip_text + " -- " + _warning_text
+		draw_rect(Rect2(Vector2.ZERO, size), ThemeProvider.COLOR_WARNING, false, 1.5)
 	if _hovered and _show_trash():
 		_draw_trash(Vector2(size.x - TRASH_MARGIN - TRASH_W * 0.5, mid_y), _trash_glyph_r())
 	if not _renaming:
-		var col := ThemeProvider.COLOR_TEXT_BRIGHT if _is_active else ThemeProvider.COLOR_TEXT
+		var col := _name_color(ThemeProvider.COLOR_TEXT_BRIGHT if _is_active else ThemeProvider.COLOR_TEXT)
 		var font := get_theme_default_font()
 		if font != null:
 			var fsize := _font_size()
@@ -141,6 +152,28 @@ func _draw_trash(c: Vector2, r: float) -> void:
 
 func _trash_rect() -> Rect2:
 	return Rect2(size.x - TRASH_MARGIN - TRASH_W, 0.0, TRASH_W, size.y)
+
+
+# --- Validation-rejected warning flash -------------------------------------------
+## Briefly outlines this row in ThemeProvider.COLOR_WARNING and appends `text` to its tooltip --
+## used when a caller-side validation rejects an action on this specific row (e.g. a side-tag
+## change that would collide with a sibling's composed name; see LayersPanel.flash_shape_warning/
+## flash_layer_warning). Auto-clears after ~1.6s when mounted in a live SceneTree; if called
+## outside one (e.g. a unit test that never mounted the row) it just sets the state with no
+## scheduled clear.
+func flash_warning(text: String) -> void:
+	_warning_text = text
+	queue_redraw()
+	var tree := get_tree()
+	if tree != null:
+		tree.create_timer(1.6).timeout.connect(_clear_warning)
+
+
+func _clear_warning() -> void:
+	if _warning_text == "":
+		return
+	_warning_text = ""
+	queue_redraw()
 
 
 # --- Input ----------------------------------------------------------------------

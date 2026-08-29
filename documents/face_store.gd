@@ -178,6 +178,17 @@ func get_side_r(id: int) -> String:
 	return f.side_r if f != null else ""
 
 
+func set_use_parent_name(id: int, v: bool) -> void:
+	var f := get_face(id)
+	if f != null:
+		f.use_parent_name = v
+
+
+func get_use_parent_name(id: int) -> bool:
+	var f := get_face(id)
+	return f.use_parent_name if f != null else false
+
+
 func size() -> int:
 	return _faces.size()
 

@@ -29,6 +29,10 @@ var side_v: String = ""  # vertical axis: "", "top", "center", "bottom" -- same 
 	# "top-left"). TopologyOps.duplicate_layer flips vertically when this is "top"/"bottom".
 var side_r: String = ""  # radial axis: "", "inner", "outer" -- same idiom as `side`, no "center"
 	# (no meaningful inner/outer midpoint). Never drives a flip, only a tag swap on duplicate.
+var force_children_names: bool = false  # forces EVERY direct shape child of this layer into
+	# TopologyOps.shape_uses_parent_name's pattern regardless of each shape's own FaceData
+	# .use_parent_name -- see that function. Only actually renames a child that has at least one
+	# side tag set; an untagged child is unaffected.
 
 ## Component/Instance (see .claude/docs/COMPONENTS.md) -- reusable layer/sub-layer trees, live-
 ## synced the way a Border stays synced to its parent face (ComponentOps.resync_instances, hooked
@@ -63,6 +67,8 @@ func to_json() -> Dictionary:
 		d["side_v"] = side_v
 	if side_r != "":
 		d["side_r"] = side_r
+	if force_children_names:
+		d["force_children_names"] = true
 	if component_master:
 		d["component_master"] = true
 	if instance_of != -1 or instance_root != -1:
@@ -98,6 +104,7 @@ static func from_json(d: Dictionary) -> LayerData:
 	l.side = String(d.get("side", ""))
 	l.side_v = String(d.get("side_v", ""))
 	l.side_r = String(d.get("side_r", ""))
+	l.force_children_names = bool(d.get("force_children_names", false))
 	l.component_master = bool(d.get("component_master", false))
 	l.instance_of = int(d.get("instance_of", -1))
 	l.instance_root = int(d.get("instance_root", -1))

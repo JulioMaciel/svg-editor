@@ -277,6 +277,62 @@ static func opposite_side_r(side: String) -> String:
 	return side
 
 
+## Whether `f`'s display name is auto-composed from its owning layer's name + its own side-tag
+## suffix (see ui/layers_panel.gd's Layers-panel row display) -- true when EITHER
+## `f.use_parent_name` or its owning layer's `LayerData.force_children_names` is set, AND `f`
+## actually carries at least one non-empty side tag (an untagged shape has no suffix to compose,
+## so it keeps its normal manual/fallback name even with the flag on). Border faces
+## (`f.border_of != -1`) never participate -- their own Layers-panel row shows a fixed "Border"
+## label, unrelated to this pattern.
+static func shape_uses_parent_name(doc: AssetDocument, f: FaceData) -> bool:
+	if f == null or f.border_of != -1:
+		return false
+	if f.side == "" and f.side_v == "" and f.side_r == "":
+		return false
+	if f.use_parent_name:
+		return true
+	var layer := doc.layers.get_layer(f.layer)
+	return layer != null and layer.force_children_names
+
+
+## Seed id of a sibling shape (same owning layer `layer_id`, already using the parent-name pattern
+## per shape_uses_parent_name) whose (side, side_v, side_r) exactly matches the CANDIDATE values
+## given -- i.e. would compose to the identical full name once the candidate change is applied.
+## Excludes `exclude_seed_id` (the shape being edited itself). Returns -1 if no conflict; an
+## untagged candidate never conflicts (nothing composes from an empty suffix).
+static func parent_name_conflict(doc: AssetDocument, layer_id: int, exclude_seed_id: int, side: String, side_v: String, side_r: String) -> int:
+	if side == "" and side_v == "" and side_r == "":
+		return -1
+	for fid in doc.faces.ids_in_layer(layer_id):
+		if fid == exclude_seed_id:
+			continue
+		var f := doc.faces.get_face(fid)
+		if not shape_uses_parent_name(doc, f):
+			continue
+		if f.side == side and f.side_v == side_v and f.side_r == side_r:
+			return fid
+	return -1
+
+
+## True if turning `layer_id`'s LayerData.force_children_names ON would put 2 or more of its own
+## tagged, non-Border shape children at the same (side, side_v, side_r) -- checked BEFORE the flag
+## is actually set, since flipping it on makes every tagged child use the pattern simultaneously
+## (see shape_uses_parent_name).
+static func layer_force_children_names_conflicts(doc: AssetDocument, layer_id: int) -> bool:
+	var seen: Dictionary = {}
+	for fid in doc.faces.ids_in_layer(layer_id):
+		var f := doc.faces.get_face(fid)
+		if f == null or f.border_of != -1:
+			continue
+		if f.side == "" and f.side_v == "" and f.side_r == "":
+			continue
+		var key := "%s|%s|%s" % [f.side, f.side_v, f.side_r]
+		if seen.has(key):
+			return true
+		seen[key] = true
+	return false
+
+
 ## Maps `seed_id` (a `TopologyOps.shape_component`-shaped `comp`'s own face seed) to its duplicate
 ## inside `new_ids` -- the `{"vertices","edges","faces"}` Dictionary `ClipboardOps.paste_selection`
 ## returns. Relies on `comp`/`new_ids` sharing the same index order (paste_selection rebuilds each

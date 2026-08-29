@@ -177,6 +177,17 @@ func get_side_r(id: int) -> String:
 	return l.side_r if l != null else ""
 
 
+func set_force_children_names(id: int, v: bool) -> void:
+	var l := get_layer(id)
+	if l != null:
+		l.force_children_names = v
+
+
+func get_force_children_names(id: int) -> bool:
+	var l := get_layer(id)
+	return l.force_children_names if l != null else false
+
+
 func has_color_tag(id: int) -> bool:
 	return get_color_tag(id).a > 0.0
 

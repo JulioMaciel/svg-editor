@@ -85,3 +85,71 @@ func test_selecting_layer_deselects_shape_and_vice_versa() -> void:
 	assert_eq(shell._tools.edit_mode(), EditTool.Mode.LAYER)
 	assert_false(shell._selection.has(SelectionModel.Kind.FACE, fid))
 	assert_true(shell._layers._selected_shape_keys.is_empty())
+
+
+## --- Parent-name pattern coordination (TopologyOps.shape_uses_parent_name) ----------------------
+
+func test_shape_use_parent_name_requested_accepts_when_no_conflict() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer_id, Color.RED)
+	shell._doc.faces.set_side(fid, "left")
+	shell._on_shape_use_parent_name_requested(fid, true)
+	assert_true(shell._doc.faces.get_use_parent_name(fid))
+
+
+func test_shape_use_parent_name_requested_rejected_when_it_would_collide() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	var a := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer_id, Color.RED)
+	var b := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer_id, Color.RED)
+	shell._doc.faces.set_side(a, "left")
+	shell._doc.faces.set_use_parent_name(a, true)
+	shell._doc.faces.set_side(b, "left")
+	shell._on_shape_use_parent_name_requested(b, true)
+	assert_false(shell._doc.faces.get_use_parent_name(b))
+
+
+func test_force_children_names_requested_accepts_when_no_conflict() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	var a := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer_id, Color.RED)
+	var b := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer_id, Color.RED)
+	shell._doc.faces.set_side(a, "left")
+	shell._doc.faces.set_side(b, "right")
+	shell._on_force_children_names_requested(layer_id, true)
+	assert_true(shell._doc.layers.get_force_children_names(layer_id))
+
+
+func test_force_children_names_requested_rejected_when_children_share_tags() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	var a := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer_id, Color.RED)
+	var b := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer_id, Color.RED)
+	shell._doc.faces.set_side(a, "left")
+	shell._doc.faces.set_side(b, "left")
+	shell._on_force_children_names_requested(layer_id, true)
+	assert_false(shell._doc.layers.get_force_children_names(layer_id))
+
+
+func test_shape_side_requested_rejected_when_candidate_tags_would_collide() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	var a := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer_id, Color.RED)
+	var b := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer_id, Color.RED)
+	shell._doc.faces.set_side(a, "left")
+	shell._doc.faces.set_use_parent_name(a, true)
+	shell._doc.faces.set_use_parent_name(b, true)
+	shell._on_shape_side_requested(b, "h", "left")
+	assert_eq(shell._doc.faces.get_side(b), "")
+
+
+func test_shape_rename_requested_clears_use_parent_name() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer_id, Color.RED)
+	shell._doc.faces.set_side(fid, "left")
+	shell._doc.faces.set_use_parent_name(fid, true)
+	shell._on_shape_rename_requested(fid, "Custom Name")
+	assert_false(shell._doc.faces.get_use_parent_name(fid))
+	assert_eq(shell._doc.faces.get_face(fid).name, "Custom Name")

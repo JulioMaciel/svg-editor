@@ -7,7 +7,12 @@ extends RefCounted
 
 signal changed
 
-const FORMAT_VERSION := 49  # 49: LayerData and FaceData gained `side_v` ("", "top", "center",
+const FORMAT_VERSION := 50  # 50: FaceData gained `use_parent_name` (bool) and LayerData gained
+# `force_children_names` (bool) -- opt a shape (or force ALL of a layer's direct shape children)
+# into TopologyOps.shape_uses_parent_name's pattern: the shape's display name becomes "<owning
+# layer's name> <side-tag suffix>" instead of a hand-typed name, only while the shape actually
+# carries a side tag. Old files default both to false, same as every prior bump here.
+# 49: LayerData and FaceData gained `side_v` ("", "top", "center",
 # "bottom") and `side_r` ("", "inner", "outer") alongside the existing `side` (now explicitly the
 # horizontal axis: "", "left", "center", "right") -- 3 independent axis tags instead of 1, so a
 # layer/shape can carry a horizontal AND vertical AND radial tag at once (e.g. "top-left"). Old

@@ -158,6 +158,25 @@ func test_json_round_trip_includes_side_v_and_side_r() -> void:
 	assert_eq(s2.get_side_r(id), "outer")
 
 
+func test_force_children_names_default_false_then_set() -> void:
+	var s := LayerStore.new()
+	var a := s.add()
+	assert_false(s.get_force_children_names(a))
+	s.set_force_children_names(a, true)
+	assert_true(s.get_force_children_names(a))
+
+
+func test_json_round_trip_includes_force_children_names() -> void:
+	var s := LayerStore.new()
+	var a := s.add("Arm")
+	s.set_force_children_names(a, true)
+	var d := s.to_json()
+	var s2 := LayerStore.new()
+	s2.from_json(d)
+	var id := s2.order()[0]
+	assert_true(s2.get_force_children_names(id))
+
+
 func test_add_sub_layer_inserts_directly_above_parent() -> void:
 	var s := LayerStore.new()
 	var a := s.add("A")
