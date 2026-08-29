@@ -168,6 +168,20 @@ func test_add_instance_first_instance_explicit_side_tag_ignores_name_text() -> v
 	assert_eq(doc.layers.get_side(inst), "left")
 
 
+## Vertical and radial axis tags swap the same way as the horizontal one -- and, unlike
+## duplicate_layer, add_instance never flips geometry regardless of axis (see its own doc comment).
+func test_add_instance_first_instance_swaps_side_v_and_side_r_without_flipping() -> void:
+	var doc := AssetDocument.new()
+	var master := doc.layers.add("panel")
+	doc.layers.set_side_v(master, "top")
+	doc.layers.set_side_r(master, "inner")
+	ComponentOps.set_component_master(doc, master, true)
+	var inst := ComponentOps.add_instance(doc, master)
+	assert_eq(doc.layers.get_layer(inst).name, "panel")
+	assert_eq(doc.layers.get_side_v(inst), "bottom")
+	assert_eq(doc.layers.get_side_r(inst), "outer")
+
+
 ## A second instance of the same master can't also be "the opposite" -- falls back to the plain
 ## "<name> instance" suffix, same as a directionless name would.
 func test_add_instance_second_instance_falls_back_to_plain_suffix() -> void:

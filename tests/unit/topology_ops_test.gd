@@ -1320,6 +1320,21 @@ func test_commit_duplicate_scaled_carries_side_tag_verbatim() -> void:
 	assert_eq(doc.faces.get_side(int(new_faces[0])), "left")
 
 
+## Same plain carry-over, for the vertical and radial axes.
+func test_commit_duplicate_scaled_carries_side_v_and_side_r_verbatim() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	doc.faces.set_side_v(fid, "top")
+	doc.faces.set_side_r(fid, "inner")
+	var comp := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
+	var cr := TopologyOps.centroid_and_radius(doc, comp["vertices"])
+	var new_ids := TopologyOps.commit_duplicate_scaled(doc, comp, cr["center"], cr["radius"], 1.0, TopologyOps.ScaleMode.UNIFORM)
+	var new_faces: Array = new_ids["faces"]
+	assert_eq(doc.faces.get_side_v(int(new_faces[0])), "top")
+	assert_eq(doc.faces.get_side_r(int(new_faces[0])), "inner")
+
+
 func test_commit_duplicate_scaled_negative_shrink_grows_bigger_than_original() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]
@@ -1535,10 +1550,24 @@ func test_opposite_directional_name_ignores_run_together_letters() -> void:
 	assert_eq(TopologyOps.opposite_directional_name("torso"), "")
 
 
-func test_opposite_side_swaps_left_and_right_and_passes_through_empty() -> void:
-	assert_eq(TopologyOps.opposite_side("left"), "right")
-	assert_eq(TopologyOps.opposite_side("right"), "left")
-	assert_eq(TopologyOps.opposite_side(""), "")
+func test_opposite_side_h_swaps_left_and_right_and_passes_through_empty_and_center() -> void:
+	assert_eq(TopologyOps.opposite_side_h("left"), "right")
+	assert_eq(TopologyOps.opposite_side_h("right"), "left")
+	assert_eq(TopologyOps.opposite_side_h(""), "")
+	assert_eq(TopologyOps.opposite_side_h("center"), "center")
+
+
+func test_opposite_side_v_swaps_top_and_bottom_and_passes_through_empty_and_center() -> void:
+	assert_eq(TopologyOps.opposite_side_v("top"), "bottom")
+	assert_eq(TopologyOps.opposite_side_v("bottom"), "top")
+	assert_eq(TopologyOps.opposite_side_v(""), "")
+	assert_eq(TopologyOps.opposite_side_v("center"), "center")
+
+
+func test_opposite_side_r_swaps_inner_and_outer_and_passes_through_empty() -> void:
+	assert_eq(TopologyOps.opposite_side_r("inner"), "outer")
+	assert_eq(TopologyOps.opposite_side_r("outer"), "inner")
+	assert_eq(TopologyOps.opposite_side_r(""), "")
 
 
 func test_duplicate_layer_clones_curve_fields() -> void:
@@ -1670,6 +1699,99 @@ func test_duplicate_layer_untagged_falls_back_to_plain_copy_suffix() -> void:
 	var new_id := TopologyOps.duplicate_layer(doc, layer)
 	assert_eq(doc.layers.get_layer(new_id).name, "Wing copy")
 	assert_eq(doc.layers.get_side(new_id), "")
+
+
+## Top/Bottom mirrors Left/Right's behavior exactly, on the vertical axis: opposite tag + a
+## vertical (not horizontal) flip.
+func test_duplicate_layer_side_v_tag_flips_geometry_vertically() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.add("roof")
+	doc.layers.set_side_v(layer, "top")
+	var v_a := doc.vertices.add(Vector2i(0, 0))
+	var v_b := doc.vertices.add(Vector2i(10, 0))
+	var v_c := doc.vertices.add(Vector2i(5, 10))
+	var loop := PackedInt32Array([v_a, v_b, v_c])
+	for i in loop.size():
+		doc.edges.add(loop[i], loop[(i + 1) % loop.size()], layer)
+	doc.faces.add(loop, layer, Color.RED)
+
+	var new_id := TopologyOps.duplicate_layer(doc, layer)
+	assert_eq(doc.layers.get_layer(new_id).name, "roof")
+	assert_eq(doc.layers.get_side_v(new_id), "bottom")
+	var new_fid := doc.faces.ids_in_layer(new_id)[0]
+	var new_loop := doc.faces.get_face(new_fid).loop
+	var new_positions: Array[Vector2] = []
+	for v in new_loop:
+		new_positions.append(doc.vertices.get_pos(int(v)))
+	# bbox y range 0..10 -> axis2 = 10, so each original (x, y) mirrors to (x, 10 - y)
+	for v in loop:
+		var op := doc.vertices.get_pos(int(v))
+		assert_true(new_positions.has(Vector2(op.x, 10 - op.y)))
+
+
+## Inner/Outer swaps the tag on duplicate but never flips -- no mirror axis makes sense for it.
+func test_duplicate_layer_side_r_tag_swaps_without_flipping() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.add("wall")
+	doc.layers.set_side_r(layer, "inner")
+	var v_a := doc.vertices.add(Vector2i(0, 0))
+	var v_b := doc.vertices.add(Vector2i(10, 0))
+	var v_c := doc.vertices.add(Vector2i(5, 10))
+	var loop := PackedInt32Array([v_a, v_b, v_c])
+	for i in loop.size():
+		doc.edges.add(loop[i], loop[(i + 1) % loop.size()], layer)
+	doc.faces.add(loop, layer, Color.RED)
+
+	var new_id := TopologyOps.duplicate_layer(doc, layer)
+	assert_eq(doc.layers.get_side_r(new_id), "outer")
+	var new_fid := doc.faces.ids_in_layer(new_id)[0]
+	var new_loop := doc.faces.get_face(new_fid).loop
+	var new_positions: Array[Vector2] = []
+	for v in new_loop:
+		new_positions.append(doc.vertices.get_pos(int(v)))
+	# not flipped -- original positions carry straight over, just at new vertex ids
+	for v in loop:
+		assert_true(new_positions.has(doc.vertices.get_pos(int(v))))
+
+
+## Center maps to itself on both axes it applies to, and never flips.
+func test_duplicate_layer_center_tag_maps_to_itself_without_flipping() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.add("belt")
+	doc.layers.set_side(layer, "center")
+	doc.layers.set_side_v(layer, "center")
+	var new_id := TopologyOps.duplicate_layer(doc, layer)
+	assert_eq(doc.layers.get_side(new_id), "center")
+	assert_eq(doc.layers.get_side_v(new_id), "center")
+
+
+## A layer tagged on both the horizontal AND vertical axis at once (e.g. "top-left") flips on
+## BOTH axes independently, producing a diagonally-mirrored copy (e.g. "bottom-right").
+func test_duplicate_layer_combined_h_and_v_tags_flip_both_axes() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.add("corner")
+	doc.layers.set_side(layer, "left")
+	doc.layers.set_side_v(layer, "top")
+	var v_a := doc.vertices.add(Vector2i(0, 0))
+	var v_b := doc.vertices.add(Vector2i(10, 0))
+	var v_c := doc.vertices.add(Vector2i(5, 10))
+	var loop := PackedInt32Array([v_a, v_b, v_c])
+	for i in loop.size():
+		doc.edges.add(loop[i], loop[(i + 1) % loop.size()], layer)
+	doc.faces.add(loop, layer, Color.RED)
+
+	var new_id := TopologyOps.duplicate_layer(doc, layer)
+	assert_eq(doc.layers.get_side(new_id), "right")
+	assert_eq(doc.layers.get_side_v(new_id), "bottom")
+	var new_fid := doc.faces.ids_in_layer(new_id)[0]
+	var new_loop := doc.faces.get_face(new_fid).loop
+	var new_positions: Array[Vector2] = []
+	for v in new_loop:
+		new_positions.append(doc.vertices.get_pos(int(v)))
+	# bbox 0..10 on both axes -> each original (x, y) mirrors to (10 - x, 10 - y)
+	for v in loop:
+		var op := doc.vertices.get_pos(int(v))
+		assert_true(new_positions.has(Vector2(10 - op.x, 10 - op.y)))
 
 
 func test_duplicate_layer_deep_copies_gradient() -> void:

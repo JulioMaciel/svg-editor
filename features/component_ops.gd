@@ -242,11 +242,12 @@ static func instances_of_any(doc: AssetDocument, master_root_ids: Array[int]) ->
 ## TopologyOps.duplicate_layer uses), linked and fully synced once. Returns the new instance root id,
 ## or -1 on refusal (unknown/non-master master, or the master is itself an instance).
 ##
-## Naming: if this is the FIRST instance of this master AND the master has an explicit
-## LayerData.side tag set, the instance gets the opposite tag and keeps the master's own name (the
-## icon carries the distinction, no text swap). Otherwise, if the master's name carries a lone
-## directional cue (left/right/l/r/up/down/top/bottom), the instance is named with the opposite term
-## instead of "<name> instance" -- e.g. "eye L" -> "eye R" (legacy behavior for an untagged master,
+## Naming: if this is the FIRST instance of this master AND the master has any explicit side tag
+## set (horizontal `side`, vertical `side_v`, and/or radial `side_r`), the instance gets each
+## axis's opposite tag and keeps the master's own name (the icon carries the distinction, no text
+## swap). Otherwise, if the master's name carries a lone directional cue
+## (left/right/l/r/up/down/top/bottom), the instance is named with the opposite term instead of
+## "<name> instance" -- e.g. "eye L" -> "eye R" (legacy behavior for an untagged master,
 ## unchanged), matching the same "Directional duplicate naming" convention TopologyOps.duplicate_layer
 ## already uses (CLAUDE.md), so the flagship symmetric-parts use case (two eyes) reads naturally. A
 ## SECOND instance of the same master falls back to the plain "<name> instance" suffix -- "opposite"
@@ -259,9 +260,13 @@ static func add_instance(doc: AssetDocument, master_root_id: int) -> int:
 		return -1
 	var is_first_instance := find_instances(doc, master_root_id).is_empty()
 	var new_side := ""
+	var new_side_v := ""
+	var new_side_r := ""
 	var new_name := master.name + " instance"
-	if is_first_instance and master.side != "":
-		new_side = TopologyOps.opposite_side(master.side)
+	if is_first_instance and (master.side != "" or master.side_v != "" or master.side_r != ""):
+		new_side = TopologyOps.opposite_side_h(master.side)
+		new_side_v = TopologyOps.opposite_side_v(master.side_v)
+		new_side_r = TopologyOps.opposite_side_r(master.side_r)
 		new_name = master.name
 	elif is_first_instance:
 		var swapped_name := _opposite_directional_name(master.name)
@@ -277,6 +282,8 @@ static func add_instance(doc: AssetDocument, master_root_id: int) -> int:
 	doc.layers.reorder(new_id, doc.layers.index_of(master_root_id) + 1)
 	var l := doc.layers.get_layer(new_id)
 	l.side = new_side
+	l.side_v = new_side_v
+	l.side_r = new_side_r
 	l.instance_of = master_root_id
 	l.instance_root = new_id
 	l.instance_offset = Vector2i(1, 1)

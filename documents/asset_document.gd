@@ -7,7 +7,12 @@ extends RefCounted
 
 signal changed
 
-const FORMAT_VERSION := 48  # 48: LayerData and FaceData gained `side` ("", "left", "right") -- an
+const FORMAT_VERSION := 49  # 49: LayerData and FaceData gained `side_v` ("", "top", "center",
+# "bottom") and `side_r` ("", "inner", "outer") alongside the existing `side` (now explicitly the
+# horizontal axis: "", "left", "center", "right") -- 3 independent axis tags instead of 1, so a
+# layer/shape can carry a horizontal AND vertical AND radial tag at once (e.g. "top-left"). Old
+# files have side_v/side_r "" on every layer/face, same as every prior bump here.
+# 48: LayerData and FaceData gained `side` ("", "left", "right") -- an
 # explicit Layers-panel side tag (context menu), shown as an icon instead of hand-typed "L"/"R"
 # name text. TopologyOps.duplicate_layer/ComponentOps.add_instance prefer it over their old name-
 # regex detection when set, falling back to that regex when "" -- old files have it "" on every

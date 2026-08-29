@@ -156,6 +156,28 @@ func get_side(id: int) -> String:
 	return f.side if f != null else ""
 
 
+func set_side_v(id: int, v: String) -> void:
+	var f := get_face(id)
+	if f != null:
+		f.side_v = v
+
+
+func get_side_v(id: int) -> String:
+	var f := get_face(id)
+	return f.side_v if f != null else ""
+
+
+func set_side_r(id: int, v: String) -> void:
+	var f := get_face(id)
+	if f != null:
+		f.side_r = v
+
+
+func get_side_r(id: int) -> String:
+	var f := get_face(id)
+	return f.side_r if f != null else ""
+
+
 func size() -> int:
 	return _faces.size()
 

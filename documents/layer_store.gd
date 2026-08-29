@@ -155,6 +155,28 @@ func get_side(id: int) -> String:
 	return l.side if l != null else ""
 
 
+func set_side_v(id: int, v: String) -> void:
+	var l := get_layer(id)
+	if l != null:
+		l.side_v = v
+
+
+func get_side_v(id: int) -> String:
+	var l := get_layer(id)
+	return l.side_v if l != null else ""
+
+
+func set_side_r(id: int, v: String) -> void:
+	var l := get_layer(id)
+	if l != null:
+		l.side_r = v
+
+
+func get_side_r(id: int) -> String:
+	var l := get_layer(id)
+	return l.side_r if l != null else ""
+
+
 func has_color_tag(id: int) -> bool:
 	return get_color_tag(id).a > 0.0
 

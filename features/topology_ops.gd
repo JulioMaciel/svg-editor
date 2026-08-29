@@ -247,14 +247,34 @@ static func opposite_directional_name(name: String) -> String:
 	return name.substr(0, start) + opposite + name.substr(end)
 
 
-## "left"<->"right" lookup backing LayerData.side auto-tagging (duplicate_layer,
-## ComponentOps.add_instance) -- "" (untagged) maps to "".
-static func opposite_side(side: String) -> String:
+## "left"<->"right" lookup backing LayerData.side (horizontal axis) auto-tagging (duplicate_layer,
+## ComponentOps.add_instance) -- "" and "center" (untagged / no opposite) map to themselves.
+static func opposite_side_h(side: String) -> String:
 	if side == "left":
 		return "right"
 	if side == "right":
 		return "left"
-	return ""
+	return side
+
+
+## "top"<->"bottom" lookup backing LayerData.side_v auto-tagging -- same idiom as
+## opposite_side_h, "" and "center" map to themselves.
+static func opposite_side_v(side: String) -> String:
+	if side == "top":
+		return "bottom"
+	if side == "bottom":
+		return "top"
+	return side
+
+
+## "inner"<->"outer" lookup backing LayerData.side_r auto-tagging -- same idiom as
+## opposite_side_h. No "center" value on this axis (no meaningful inner/outer midpoint).
+static func opposite_side_r(side: String) -> String:
+	if side == "inner":
+		return "outer"
+	if side == "outer":
+		return "inner"
+	return side
 
 
 ## Maps `seed_id` (a `TopologyOps.shape_component`-shaped `comp`'s own face seed) to its duplicate
@@ -280,26 +300,35 @@ static func mapped_new_seed(seed_id: int, comp: Dictionary, new_ids: Dictionary)
 ## doesn't exist. If `layer_id` is itself a sub-layer, the copy is a sub-layer of the same parent
 ## (never promoted to top-level) -- does NOT duplicate a top-level layer's own sub-layers, only its
 ## direct shapes, same as before. See "Directional duplicate naming" (CLAUDE.md): if the source
-## layer has an explicit LayerData.side tag set, the copy gets the opposite tag and keeps the same
-## name (the icon carries the distinction, no text swap); otherwise, if the name itself carries a
-## lone left/right cue, the copy is named with the opposite term instead (legacy behavior for
-## untagged layers, unchanged). Either way the whole duplicated geometry is flipped horizontally in
-## place (`flip_shape`, about its own bounding-box center) -- e.g. "eye" tagged Left duplicates
-## straight into a correctly mirrored "eye" tagged Right, not a second left eye.
+## layer has any explicit side tag set (horizontal `side`, vertical `side_v`, and/or radial
+## `side_r`), the copy gets each axis's opposite tag and keeps the same name (the icon carries the
+## distinction, no text swap); otherwise, if the name itself carries a lone left/right cue, the
+## copy is named with the opposite term instead (legacy behavior for untagged layers, unchanged).
+## The duplicated geometry is then flipped in place (`flip_shape`, about its own bounding-box
+## center) on whichever axes actually swapped -- horizontally when `side` was left/right, and
+## independently vertically when `side_v` was top/bottom (both can fire for a shape tagged on both
+## axes, e.g. "top-left" duplicates into a diagonally-mirrored "bottom-right"); `side_r`
+## (inner/outer) and "center" swap their tag but never flip -- no mirror axis makes sense for them.
 static func duplicate_layer(doc: AssetDocument, layer_id: int) -> int:
 	if not doc.layers.has(layer_id):
 		return -1
 	var src := doc.layers.get_layer(layer_id)
 	var new_side := ""
+	var new_side_v := ""
+	var new_side_r := ""
 	var new_name := src.name
-	var did_swap := false
-	if src.side != "":
-		new_side = opposite_side(src.side)
-		did_swap = true
+	var flip_h := false
+	var flip_v := false
+	if src.side != "" or src.side_v != "" or src.side_r != "":
+		new_side = opposite_side_h(src.side)
+		new_side_v = opposite_side_v(src.side_v)
+		new_side_r = opposite_side_r(src.side_r)
+		flip_h = src.side == "left" or src.side == "right"
+		flip_v = src.side_v == "top" or src.side_v == "bottom"
 	else:
 		var swapped_name := opposite_directional_name(src.name)
 		new_name = swapped_name if swapped_name != "" else src.name + " copy"
-		did_swap = swapped_name != ""
+		flip_h = swapped_name != ""
 	var new_id := doc.layers.add_sub_layer(src.parent_id, new_name) if src.parent_id != -1 \
 		else doc.layers.add(new_name)
 	doc.layers.reorder(new_id, doc.layers.index_of(layer_id) + 1)
@@ -307,6 +336,8 @@ static func duplicate_layer(doc: AssetDocument, layer_id: int) -> int:
 	nl.visible = src.visible
 	nl.opacity = src.opacity
 	nl.side = new_side
+	nl.side_v = new_side_v
+	nl.side_r = new_side_r
 	var vmap: Dictionary[int, int] = {}
 	var new_edge_ids: Array[int] = []
 	var new_face_ids: Array[int] = []
@@ -334,6 +365,8 @@ static func duplicate_layer(doc: AssetDocument, layer_id: int) -> int:
 			doc.faces.set_gradient(nfid, f.gradient.clone())
 		doc.faces.get_face(nfid).name = f.name
 		doc.faces.get_face(nfid).side = f.side
+		doc.faces.get_face(nfid).side_v = f.side_v
+		doc.faces.get_face(nfid).side_r = f.side_r
 		fmap[fid] = nfid
 		new_face_ids.append(nfid)
 	# A border's `border_of` must repoint at its own parent's copy, not the original -- otherwise
@@ -342,8 +375,10 @@ static func duplicate_layer(doc: AssetDocument, layer_id: int) -> int:
 		var f := doc.faces.get_face(int(fid))
 		if f.border_of != -1 and fmap.has(f.border_of):
 			doc.faces.get_face(int(fmap[fid])).border_of = int(fmap[f.border_of])
-	if did_swap:
+	if flip_h:
 		flip_shape(doc, {"vertices": vmap.values(), "edges": new_edge_ids, "faces": new_face_ids}, FlipDir.HORIZONTAL)
+	if flip_v:
+		flip_shape(doc, {"vertices": vmap.values(), "edges": new_edge_ids, "faces": new_face_ids}, FlipDir.VERTICAL)
 	return new_id
 
 
@@ -608,6 +643,10 @@ static func commit_duplicate_scaled(doc: AssetDocument, target: Dictionary, cent
 			doc.faces.set_name(nfid, _incremented_shape_name(doc, f.name))
 		if f.side != "":
 			doc.faces.set_side(nfid, f.side)  # plain carry, no opposite -- shapes have no auto-swap
+		if f.side_v != "":
+			doc.faces.set_side_v(nfid, f.side_v)
+		if f.side_r != "":
+			doc.faces.set_side_r(nfid, f.side_r)
 		new_faces.append(nfid)
 	return {"vertices": new_vertices, "edges": new_edges, "faces": new_faces}
 

@@ -95,9 +95,22 @@ func test_side_default_empty_then_set() -> void:
 	assert_eq(s.get_side(a), "left")
 
 
+func test_side_v_and_side_r_default_empty_then_set() -> void:
+	var s := LayerStore.new()
+	var a := s.add()
+	assert_eq(s.get_side_v(a), "")
+	assert_eq(s.get_side_r(a), "")
+	s.set_side_v(a, "top")
+	s.set_side_r(a, "inner")
+	assert_eq(s.get_side_v(a), "top")
+	assert_eq(s.get_side_r(a), "inner")
+
+
 func test_get_side_default_for_missing_layer() -> void:
 	var s := LayerStore.new()
 	assert_eq(s.get_side(999), "")
+	assert_eq(s.get_side_v(999), "")
+	assert_eq(s.get_side_r(999), "")
 
 
 func test_json_round_trip_includes_opacity_and_color_tag() -> void:
@@ -130,6 +143,19 @@ func test_json_round_trip_includes_side() -> void:
 	s2.from_json(d)
 	var id := s2.order()[0]
 	assert_eq(s2.get_side(id), "right")
+
+
+func test_json_round_trip_includes_side_v_and_side_r() -> void:
+	var s := LayerStore.new()
+	var a := s.add("roof")
+	s.set_side_v(a, "top")
+	s.set_side_r(a, "outer")
+	var d := s.to_json()
+	var s2 := LayerStore.new()
+	s2.from_json(d)
+	var id := s2.order()[0]
+	assert_eq(s2.get_side_v(id), "top")
+	assert_eq(s2.get_side_r(id), "outer")
 
 
 func test_add_sub_layer_inserts_directly_above_parent() -> void:

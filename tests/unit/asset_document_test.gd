@@ -50,8 +50,8 @@ func test_reference_image_round_trips_through_json() -> void:
 	assert_eq(doc2.reference.rect, doc.reference.rect)
 
 
-func test_format_version_is_48() -> void:
-	assert_eq(AssetDocument.FORMAT_VERSION, 48)
+func test_format_version_is_49() -> void:
+	assert_eq(AssetDocument.FORMAT_VERSION, 49)
 
 
 func test_render_category_fields_round_trip_through_json() -> void:

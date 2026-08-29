@@ -19,10 +19,16 @@ var locked: bool = false
 var opacity: float = 1.0
 var color_tag: Color = Color(0, 0, 0, 0)  # alpha 0 = no tag; a real tag is always alpha 1
 var parent_id: int = -1  # -1 = top-level layer; otherwise the owning layer's id (one level only)
-var side: String = ""  # "", "left", "right" -- explicit Layers-panel side tag (context menu), shown
-	# as an icon instead of hand-typed name text. Read by TopologyOps.duplicate_layer/
-	# ComponentOps.add_instance to auto-tag+flip the opposite side; falls back to their old name-
-	# regex detection when "" (untagged layers keep working exactly as before).
+var side: String = ""  # horizontal axis: "", "left", "center", "right" -- explicit Layers-panel
+	# side tag (context menu), shown as an icon instead of hand-typed name text. Read by
+	# TopologyOps.duplicate_layer/ComponentOps.add_instance to auto-tag+flip the opposite side;
+	# falls back to their old name-regex detection when all 3 axes are "" (untagged layers keep
+	# working exactly as before).
+var side_v: String = ""  # vertical axis: "", "top", "center", "bottom" -- same idiom as `side`,
+	# independent field so a layer can carry both a horizontal and a vertical tag at once (e.g.
+	# "top-left"). TopologyOps.duplicate_layer flips vertically when this is "top"/"bottom".
+var side_r: String = ""  # radial axis: "", "inner", "outer" -- same idiom as `side`, no "center"
+	# (no meaningful inner/outer midpoint). Never drives a flip, only a tag swap on duplicate.
 
 ## Component/Instance (see .claude/docs/COMPONENTS.md) -- reusable layer/sub-layer trees, live-
 ## synced the way a Border stays synced to its parent face (ComponentOps.resync_instances, hooked
@@ -53,6 +59,10 @@ func to_json() -> Dictionary:
 		"opacity": opacity, "color_tag": color_tag.to_html(true), "parent_id": parent_id}
 	if side != "":
 		d["side"] = side
+	if side_v != "":
+		d["side_v"] = side_v
+	if side_r != "":
+		d["side_r"] = side_r
 	if component_master:
 		d["component_master"] = true
 	if instance_of != -1 or instance_root != -1:
@@ -86,6 +96,8 @@ static func from_json(d: Dictionary) -> LayerData:
 	l.color_tag = Color.html(String(d.get("color_tag", "00000000")))
 	l.parent_id = int(d.get("parent_id", -1))
 	l.side = String(d.get("side", ""))
+	l.side_v = String(d.get("side_v", ""))
+	l.side_r = String(d.get("side_r", ""))
 	l.component_master = bool(d.get("component_master", false))
 	l.instance_of = int(d.get("instance_of", -1))
 	l.instance_root = int(d.get("instance_root", -1))

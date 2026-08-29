@@ -111,9 +111,22 @@ func test_set_and_get_side() -> void:
 	assert_eq(s.get_side(f), "left")
 
 
+func test_set_and_get_side_v_and_side_r() -> void:
+	var s := FaceStore.new()
+	var f := s.add(PackedInt32Array([1, 2, 3]), 0, Color.WHITE)
+	assert_eq(s.get_side_v(f), "")
+	assert_eq(s.get_side_r(f), "")
+	s.set_side_v(f, "top")
+	s.set_side_r(f, "outer")
+	assert_eq(s.get_side_v(f), "top")
+	assert_eq(s.get_side_r(f), "outer")
+
+
 func test_get_side_default_for_missing_face() -> void:
 	var s := FaceStore.new()
 	assert_eq(s.get_side(999), "")
+	assert_eq(s.get_side_v(999), "")
+	assert_eq(s.get_side_r(999), "")
 
 
 func test_json_round_trip() -> void:

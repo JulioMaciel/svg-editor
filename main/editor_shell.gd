@@ -2484,12 +2484,15 @@ func _on_shape_tint_target_requested(seed_id: int, value: bool) -> void:
 	DebugLog.line("[layers] tint_target seed=%d -> %s" % [seed_id, value])
 
 
-## Layers panel shape-row "Left"/"Right" -- see FaceData.side.
-func _on_shape_side_requested(seed_id: int, side: String) -> void:
-	_doc.faces.set_side(seed_id, side)
+## Layers panel shape-row side-tag menu -- see FaceData.side/side_v/side_r. `axis` is "h"/"v"/"r".
+func _on_shape_side_requested(seed_id: int, axis: String, side: String) -> void:
+	match axis:
+		"h": _doc.faces.set_side(seed_id, side)
+		"v": _doc.faces.set_side_v(seed_id, side)
+		"r": _doc.faces.set_side_r(seed_id, side)
 	_mark_dirty()
 	_refresh_layers()
-	DebugLog.line("[layers] side seed=%d -> '%s'" % [seed_id, side])
+	DebugLog.line("[layers] side seed=%d axis=%s -> '%s'" % [seed_id, axis, side])
 
 
 ## Layers panel "Copy Painting" -- stashes fill/gradient(cloned)/pattern_recipe from this face into
@@ -3240,12 +3243,15 @@ func _on_layer_color_tag_cleared(id: int) -> void:
 	_refresh_layers()
 
 
-## Layers panel "Left"/"Right" -- see LayerData.side.
-func _on_layer_side_requested(id: int, side: String) -> void:
-	_doc.layers.set_side(id, side)
+## Layers panel side-tag menu -- see LayerData.side/side_v/side_r. `axis` is "h"/"v"/"r".
+func _on_layer_side_requested(id: int, axis: String, side: String) -> void:
+	match axis:
+		"h": _doc.layers.set_side(id, side)
+		"v": _doc.layers.set_side_v(id, side)
+		"r": _doc.layers.set_side_r(id, side)
 	_mark_dirty()
 	_refresh_layers()
-	DebugLog.line("[layers] side l%d -> '%s'" % [id, side])
+	DebugLog.line("[layers] side l%d axis=%s -> '%s'" % [id, axis, side])
 
 
 # --- Helpers ----------------------------------------------------------------

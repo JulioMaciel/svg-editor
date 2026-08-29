@@ -23,9 +23,14 @@ var gradient: FaceGradient = null
 var pattern_recipe: int = -1
 var hidden: bool = false  # Layers panel shape-row eye toggle -- editor-only (canvas draw + picking), still exports/bakes
 var name: String = ""  # Layers panel shape-row custom name; "" falls back to the auto "Shape N" label
-var side: String = ""  # "", "left", "right" -- explicit Layers-panel side tag (context menu), shown
-	# as an icon instead of hand-typed name text. Manual only -- no shape-level auto-opposite
-	# duplication exists (unlike LayerData.side), just plain carry-over in commit_duplicate_scaled.
+var side: String = ""  # horizontal axis: "", "left", "center", "right" -- explicit Layers-panel
+	# side tag (context menu), shown as an icon instead of hand-typed name text. Manual only --
+	# no shape-level auto-opposite duplication exists (unlike LayerData.side), just plain
+	# carry-over in commit_duplicate_scaled/duplicate_layer.
+var side_v: String = ""  # vertical axis: "", "top", "center", "bottom" -- same idiom as `side`,
+	# independent field, manual only (see `side` above).
+var side_r: String = ""  # radial axis: "", "inner", "outer" -- same idiom as `side`, no "center",
+	# manual only (see `side` above).
 var border_of: int = -1  # -1: not a border. Otherwise the id of the parent face this is a live-linked 1-unit-outward Border for -- see .claude/docs/BORDER_SHAPES.md. Border geometry is derived (TopologyOps.resync_borders), never hand-edited.
 var tint_target: bool = false  # Atlas Export: this face's fill is replaced per color-variant bake (e.g. creature skin) -- see .claude/docs/CREATURE_COLOR_VARIANTS.md. Only honored when flat-fill (gradient == null and pattern_recipe == -1); silently ignored otherwise.
 
@@ -69,6 +74,10 @@ func to_json() -> Dictionary:
 		d["name"] = name
 	if not side.is_empty():
 		d["side"] = side
+	if not side_v.is_empty():
+		d["side_v"] = side_v
+	if not side_r.is_empty():
+		d["side_r"] = side_r
 	if border_of != -1:
 		d["border_of"] = border_of
 	if tint_target:
@@ -88,6 +97,8 @@ static func from_json(d: Dictionary) -> FaceData:
 	f.hidden = bool(d.get("hidden", false))
 	f.name = String(d.get("name", ""))
 	f.side = String(d.get("side", ""))
+	f.side_v = String(d.get("side_v", ""))
+	f.side_r = String(d.get("side_r", ""))
 	f.border_of = int(d.get("border_of", -1))
 	f.tint_target = bool(d.get("tint_target", false))
 	return f

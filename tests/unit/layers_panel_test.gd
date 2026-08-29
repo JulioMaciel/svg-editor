@@ -754,9 +754,9 @@ func test_side_left_context_item_emits_side_requested_with_left() -> void:
 	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	var got: Array = []
-	panel.side_requested.connect(func(lid: int, side: String) -> void: got.append([lid, side]))
-	panel._on_popup_action(LayersPanel._MenuId.SIDE_LEFT)
-	assert_eq(got, [[id, "left"]])
+	panel.side_requested.connect(func(lid: int, axis: String, side: String) -> void: got.append([lid, axis, side]))
+	panel._on_popup_action(LayersPanel._MenuId.SIDE_H_LEFT)
+	assert_eq(got, [[id, "h", "left"]])
 
 
 ## Clicking the already-set side clears it back to "".
@@ -771,9 +771,9 @@ func test_side_left_context_item_toggles_off_when_already_left() -> void:
 	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	var got: Array = []
-	panel.side_requested.connect(func(lid: int, side: String) -> void: got.append([lid, side]))
-	panel._on_popup_action(LayersPanel._MenuId.SIDE_LEFT)
-	assert_eq(got, [[id, ""]])
+	panel.side_requested.connect(func(lid: int, axis: String, side: String) -> void: got.append([lid, axis, side]))
+	panel._on_popup_action(LayersPanel._MenuId.SIDE_H_LEFT)
+	assert_eq(got, [[id, "h", ""]])
 
 
 func test_side_right_context_item_emits_side_requested_with_right() -> void:
@@ -786,9 +786,45 @@ func test_side_right_context_item_emits_side_requested_with_right() -> void:
 	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
 	var got: Array = []
-	panel.side_requested.connect(func(lid: int, side: String) -> void: got.append([lid, side]))
-	panel._on_popup_action(LayersPanel._MenuId.SIDE_RIGHT)
-	assert_eq(got, [[id, "right"]])
+	panel.side_requested.connect(func(lid: int, axis: String, side: String) -> void: got.append([lid, axis, side]))
+	panel._on_popup_action(LayersPanel._MenuId.SIDE_H_RIGHT)
+	assert_eq(got, [[id, "h", "right"]])
+
+
+## Center is the exception to the opposite-pair idea: it appears once in the horizontal group and
+## once in the vertical group rather than being paired against an opposite of its own.
+func test_side_center_context_items_emit_on_their_own_axis() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_right_click(Vector2(60.0, 13.0)))
+	var got: Array = []
+	panel.side_requested.connect(func(lid: int, axis: String, side: String) -> void: got.append([lid, axis, side]))
+	panel._on_popup_action(LayersPanel._MenuId.SIDE_H_CENTER)
+	panel._on_popup_action(LayersPanel._MenuId.SIDE_V_CENTER)
+	assert_eq(got, [[id, "h", "center"], [id, "v", "center"]])
+
+
+## Setting the vertical axis doesn't touch the horizontal one, and vice versa -- the two axes are
+## independent fields, so a shape can carry both a horizontal AND a vertical tag at once.
+func test_side_v_and_side_r_context_items_emit_on_their_own_axis() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_right_click(Vector2(60.0, 13.0)))
+	var got: Array = []
+	panel.side_requested.connect(func(lid: int, axis: String, side: String) -> void: got.append([lid, axis, side]))
+	panel._on_popup_action(LayersPanel._MenuId.SIDE_V_TOP)
+	panel._on_popup_action(LayersPanel._MenuId.SIDE_R_INNER)
+	assert_eq(got, [[id, "v", "top"], [id, "r", "inner"]])
 
 
 func test_merge_down_disabled_when_bottom_most_layer() -> void:
@@ -1505,8 +1541,8 @@ func test_shape_row_right_click_single_selection_shows_expected_menu() -> void:
 	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
 	# no border yet, flat fill -- Duplicate/Delete/sep/4 Select .../sep/Add Border/Mark as Tint Target/
-	# sep/Copy Painting/Paste Painting/sep/Left/Right
-	assert_eq(panel._shape_popup.item_count, 16)
+	# sep/Copy Painting/Paste Painting/sep/Left/Center/Right/sep/Top/Center/Bottom/sep/Inner/Outer
+	assert_eq(panel._shape_popup.item_count, 24)
 	assert_eq(panel._shape_popup.get_item_text(0), "Duplicate")
 	assert_eq(panel._shape_popup.get_item_text(1), "Delete")
 	assert_eq(panel._shape_popup.get_item_text(3), "Select Vertices")
@@ -1517,6 +1553,14 @@ func test_shape_row_right_click_single_selection_shows_expected_menu() -> void:
 	assert_eq(panel._shape_popup.get_item_text(9), "Mark as Tint Target")
 	assert_eq(panel._shape_popup.get_item_text(11), "Copy Painting")
 	assert_eq(panel._shape_popup.get_item_text(12), "Paste Painting")
+	assert_eq(panel._shape_popup.get_item_text(14), "Left")
+	assert_eq(panel._shape_popup.get_item_text(15), "Center")
+	assert_eq(panel._shape_popup.get_item_text(16), "Right")
+	assert_eq(panel._shape_popup.get_item_text(18), "Top")
+	assert_eq(panel._shape_popup.get_item_text(19), "Center")
+	assert_eq(panel._shape_popup.get_item_text(20), "Bottom")
+	assert_eq(panel._shape_popup.get_item_text(22), "Inner")
+	assert_eq(panel._shape_popup.get_item_text(23), "Outer")
 
 
 func test_shape_row_context_menu_disables_paste_painting_until_something_copied() -> void:
@@ -1738,9 +1782,9 @@ func test_shape_row_side_left_action_emits_shape_side_requested_with_left() -> v
 	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
 	var got: Array = []
-	panel.shape_side_requested.connect(func(seed_id: int, side: String) -> void: got.append([seed_id, side]))
-	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.SIDE_LEFT)
-	assert_eq(got, [[fid, "left"]])
+	panel.shape_side_requested.connect(func(seed_id: int, axis: String, side: String) -> void: got.append([seed_id, axis, side]))
+	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.SIDE_H_LEFT)
+	assert_eq(got, [[fid, "h", "left"]])
 
 
 ## Clicking the already-set side clears it back to "".
@@ -1760,9 +1804,30 @@ func test_shape_row_side_right_action_toggles_off_when_already_right() -> void:
 	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
 	var got: Array = []
-	panel.shape_side_requested.connect(func(seed_id: int, side: String) -> void: got.append([seed_id, side]))
-	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.SIDE_RIGHT)
-	assert_eq(got, [[fid, ""]])
+	panel.shape_side_requested.connect(func(seed_id: int, axis: String, side: String) -> void: got.append([seed_id, axis, side]))
+	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.SIDE_H_RIGHT)
+	assert_eq(got, [[fid, "h", ""]])
+
+
+## Vertical and radial axis items write their own field, independent of the horizontal one.
+func test_shape_row_side_v_and_side_r_actions_emit_on_their_own_axis() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
+	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
+	var got: Array = []
+	panel.shape_side_requested.connect(func(seed_id: int, axis: String, side: String) -> void: got.append([seed_id, axis, side]))
+	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.SIDE_V_BOTTOM)
+	assert_eq(got, [[fid, "v", "bottom"]])
 
 
 ## A gradient-filled face can't be a tint target (Atlas Export's color-variant override only ever
@@ -1805,7 +1870,7 @@ func test_shape_row_context_menu_omits_border_item_once_shape_already_has_one() 
 	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)  # the parent shape's own row
 	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
-	assert_eq(panel._shape_popup.item_count, 15)  # no border-related item, still Mark as Tint Target (flat fill), plus sep/Copy+Paste Painting/sep/Left/Right
+	assert_eq(panel._shape_popup.item_count, 23)  # no border-related item, still Mark as Tint Target (flat fill), plus sep/Copy+Paste Painting/sep/Left/Center/Right/sep/Top/Center/Bottom/sep/Inner/Outer
 	assert_eq(panel._shape_popup.get_item_text(8), "Mark as Tint Target")
 
 
@@ -1825,7 +1890,7 @@ func test_border_row_right_click_shows_remove_border_item() -> void:
 	assert_true(border_row.is_border)
 	border_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
 	border_row._gui_input(_right_click(Vector2(border_row._name_x() + 5.0, 13.0)))
-	assert_eq(panel._shape_popup.item_count, 16)
+	assert_eq(panel._shape_popup.item_count, 24)
 	assert_eq(panel._shape_popup.get_item_text(8), "Remove Border")
 	assert_eq(panel._shape_popup.get_item_text(9), "Mark as Tint Target")
 	var got: Array[int] = []

@@ -55,8 +55,12 @@ func test_side_omitted_when_empty() -> void:
 	var f := FaceData.new(PackedInt32Array([1, 2, 3]), 0, Color.RED)
 	var d := f.to_json()
 	assert_false(d.has("side"))
+	assert_false(d.has("side_v"))
+	assert_false(d.has("side_r"))
 	var f2 := FaceData.from_json(d)
 	assert_eq(f2.side, "")
+	assert_eq(f2.side_v, "")
+	assert_eq(f2.side_r, "")
 
 
 func test_side_round_trips() -> void:
@@ -66,6 +70,18 @@ func test_side_round_trips() -> void:
 	assert_eq(d.get("side"), "left")
 	var f2 := FaceData.from_json(d)
 	assert_eq(f2.side, "left")
+
+
+func test_side_v_and_side_r_round_trip() -> void:
+	var f := FaceData.new(PackedInt32Array([1, 2, 3]), 0, Color.RED)
+	f.side_v = "top"
+	f.side_r = "inner"
+	var d := f.to_json()
+	assert_eq(d.get("side_v"), "top")
+	assert_eq(d.get("side_r"), "inner")
+	var f2 := FaceData.from_json(d)
+	assert_eq(f2.side_v, "top")
+	assert_eq(f2.side_r, "inner")
 
 
 func test_gradient_round_trips() -> void:

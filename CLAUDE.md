@@ -130,16 +130,27 @@ Standalone Godot app; **pure GDScript**; GL Compatibility renderer. SRP-decouple
 
 **Directional duplicate naming.** `TopologyOps.duplicate_layer`/`ComponentOps.add_instance`
 auto-derive the opposite side when copying a layer/making a component's first instance. Two
-sources feed this, explicit tag first: `LayerData.side`/`FaceData.side` (`""`, `"left"`,
-`"right"`) — set via the Layers panel row context menu's "Left"/"Right" items, shown as a small
-"L"/"R" icon next to the row instead of hand-typed name text — take priority when set (copy gets
-the opposite tag, name unchanged); otherwise both functions fall back to detecting a lone
-left/right word already in the source name via regex
-(`TopologyOps.opposite_directional_name`/`ComponentOps._opposite_directional_name`) and text-
-swapping it, unchanged legacy behavior for untagged assets. `duplicate_layer` also flips the
-duplicated geometry horizontally whenever either path fires. Shapes (`FaceData.side`) have no
-auto-derivation of their own — tag + icon only, plain carry-over on duplicate (e.g.
-`TopologyOps.commit_duplicate_scaled`), same as a shape's custom name.
+sources feed this, explicit tag first: 3 independent axis tags on `LayerData`/`FaceData` — `side`
+(horizontal: `""`/`"left"`/`"center"`/`"right"`), `side_v` (vertical: `""`/`"top"`/`"center"`/
+`"bottom"`), `side_r` (radial: `""`/`"inner"`/`"outer"`) — set via the Layers panel row context
+menu's 3 separator-delimited radio-item groups (Left/Center/Right, Top/Center/Bottom,
+Inner/Outer; "Center" appears in both the horizontal and vertical group since it's the neutral
+midpoint of either axis, not paired against an opposite the way the other values are), shown as a
+compact multi-letter badge next to the row (e.g. "TL" for top-left) instead of hand-typed name
+text — any axis tag being set takes priority over the name-text fallback (copy gets each axis's
+own opposite value via `TopologyOps.opposite_side_h`/`_v`/`_r`, name unchanged); only when ALL 3
+axes are untagged do both functions fall back to detecting a lone left/right word already in the
+source name via regex (`TopologyOps.opposite_directional_name`/
+`ComponentOps._opposite_directional_name`, left/right/l/r only — NOT extended to top/bottom/
+inner/outer, legacy behavior unchanged) and text-swapping it. `duplicate_layer` flips the
+duplicated geometry on whichever axis actually swapped — horizontally when `side` was
+left/right, independently vertically when `side_v` was top/bottom (both can fire at once for a
+shape tagged on both axes, e.g. "top-left" duplicates into a diagonally-mirrored "bottom-right");
+`side_r` (inner/outer) and "center" swap their tag but never flip, no mirror axis applies to them.
+`add_instance` swaps all 3 axis tags the same way but, per its own doc comment, never flips
+regardless of axis. Shapes (`FaceData.side`/`side_v`/`side_r`) have no auto-derivation of their
+own — tag + badge only, plain carry-over on duplicate (e.g. `TopologyOps.commit_duplicate_scaled`,
+`duplicate_layer`'s own per-shape loop), same as a shape's custom name.
 
 **Layers panel per-row preview alpha.** Right-click a layer or shape row's own eye icon (not the
 row body — that still opens the normal context menu) to open `PreviewAlphaPopup`
