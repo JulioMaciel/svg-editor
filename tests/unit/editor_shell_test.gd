@@ -153,3 +153,64 @@ func test_shape_rename_requested_clears_use_parent_name() -> void:
 	shell._on_shape_rename_requested(fid, "Custom Name")
 	assert_false(shell._doc.faces.get_use_parent_name(fid))
 	assert_eq(shell._doc.faces.get_face(fid).name, "Custom Name")
+
+
+## --- WASD nudge + Component Instance movement (see .claude/docs/COMPONENTS.md's "Moving an
+## instance" -- same redirect EditTool's drag uses, see edit_tool_test.gd's own coverage) ----------
+
+func test_nudge_moves_whole_shape_instance_via_offset() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 2, layer_id, Color.RED)
+	ShapeComponentOps.set_shape_component_master(shell._doc, fid, true)
+	var inst := ShapeComponentOps.add_shape_instance(shell._doc, fid)  # default offset (1,1)
+	var comp := TopologyOps.shape_component(shell._doc, inst)
+	for v in comp["vertices"]:
+		shell._selection.add(SelectionModel.Kind.VERTEX, int(v))
+	for e in comp["edges"]:
+		shell._selection.add(SelectionModel.Kind.EDGE, int(e))
+	for f in comp["faces"]:
+		shell._selection.add(SelectionModel.Kind.FACE, int(f))
+	shell._nudge(Vector2i(1, 0))
+	assert_eq(shell._doc.faces.get_face(inst).instance_offset, Vector2i(2, 1))
+
+
+func test_nudge_moves_whole_layer_instance_via_offset() -> void:
+	var shell := await _mount_shell()
+	var master := shell._doc.layers.add("head")
+	TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 2, master, Color.RED)
+	ComponentOps.set_component_master(shell._doc, master, true)
+	var inst := ComponentOps.add_instance(shell._doc, master)  # default offset (1,1)
+	var comp := TopologyOps.layer_component(shell._doc, inst)
+	for v in comp["vertices"]:
+		shell._selection.add(SelectionModel.Kind.VERTEX, int(v))
+	for e in comp["edges"]:
+		shell._selection.add(SelectionModel.Kind.EDGE, int(e))
+	for f in comp["faces"]:
+		shell._selection.add(SelectionModel.Kind.FACE, int(f))
+	shell._nudge(Vector2i(0, -1))
+	assert_eq(shell._doc.layers.get_layer(inst).instance_offset, Vector2i(1, 0))
+
+
+## Regression guard: nudging only PART of a multi-face layer-instance's tree (its root's own face,
+## not the whole tree) does NOT match instance_owning_exact_vertex_set, so it falls through to the
+## ordinary raw-write path -- which the resync inside end_change() then reverts.
+func test_nudge_of_partial_layer_instance_selection_still_reverts_on_resync() -> void:
+	var shell := await _mount_shell()
+	var master := shell._doc.layers.add("head")
+	TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 2, master, Color.RED)
+	var sub := shell._doc.layers.add_sub_layer(master, "eye")
+	TopologyOps.add_default_shape(shell._doc, Vector2i(20, 8), 1, sub, Color.BLUE)
+	ComponentOps.set_component_master(shell._doc, master, true)
+	var inst := ComponentOps.add_instance(shell._doc, master)
+	var inst_root_fid: int = shell._doc.faces.ids_in_layer(inst)[0]
+	var before := shell._doc.vertices.get_pos(int(shell._doc.faces.get_face(inst_root_fid).loop[0]))
+	var comp := TopologyOps.layer_component(shell._doc, inst)  # just the root's own face, not the sub
+	for v in comp["vertices"]:
+		shell._selection.add(SelectionModel.Kind.VERTEX, int(v))
+	for e in comp["edges"]:
+		shell._selection.add(SelectionModel.Kind.EDGE, int(e))
+	for f in comp["faces"]:
+		shell._selection.add(SelectionModel.Kind.FACE, int(f))
+	shell._nudge(Vector2i(1, 1))
+	assert_eq(shell._doc.vertices.get_pos(int(shell._doc.faces.get_face(inst_root_fid).loop[0])), before)

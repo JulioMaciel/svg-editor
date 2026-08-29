@@ -77,7 +77,8 @@ named with the opposite term instead of `"<name> instance"` — e.g. `"eye L"` �
 `duplicate_layer`'s automatic horizontal flip on a match — a vertical up/down/top/bottom pair would
 need a different flip axis there, out of scope for that call site). `add_instance` never auto-flips —
 unlike `duplicate_layer`'s pairing of name-swap + flip, an instance's flip stays a separate, manually-
-set transform (`set_instance_flip`/"Instance Offset/Flip…"). A SECOND instance of the same master
+set transform (`set_instance_flip`/"Swap Horizontally") -- position instead moves via ordinary
+canvas drag/nudge, see "Moving an instance" below. A SECOND instance of the same master
 can't also be "the opposite," so it falls back to the plain `"<name> instance"` suffix, same as a
 directionless name would from the first instance onward.
 
@@ -195,21 +196,38 @@ repoints it at the instance's own cloned parent. No Border-aware code exists any
 `component_ops.gd` beyond that ordinary `border_of` field copy — see
 `tests/unit/component_ops_test.gd`'s border-integration test for the composition proven end-to-end.
 
+## Moving an instance — ordinary canvas drag/nudge, not a popup
+
+An instance's `instance_offset` moves the same way any other shape/layer does: drag it (Shape mode
+for a shape instance's own face, Layer mode for a layer instance's own tree) or nudge it with
+WASD/arrow keys. There's no dedicated "move" UI — `EditTool`'s drag (`on_dragged`) and
+`editor_shell.gd`'s `_nudge` each check, once per gesture,
+`ShapeComponentOps.instance_owning_exact_vertex_set`/`ComponentOps.instance_owning_exact_vertex_set`:
+if the vertex set about to move is EXACTLY one instance's own vertex set (same members, same
+count — `instance_vertex_map.values()`), the gesture's delta is redirected into that instance's
+`instance_offset` (rounded to whole grid cells) instead of writing raw `VertexStore` positions;
+resync then recomputes the correct final positions from the new offset the same frame/keypress.
+A PARTIAL instance selection (say, one face out of a multi-face layer-instance's tree), or a
+selection mixing instance-owned and ordinary vertices, doesn't match exactly — it falls through to
+the ordinary raw-write path, which resync's self-healing overwrite reverts next tick, same as
+before this existed. `EditTool` snapshots the instance's offset at press time
+(`_move_instance_orig_offset`, mirroring `_orig_pos`'s per-vertex role) so the whole drag computes
+`orig_offset + delta` every frame, exactly like an ordinary vertex drag computes `orig_pos + delta`.
+
+Flip is still a separate, explicit toggle (see `set_instance_flip` above) — a **"Swap
+Horizontally"** context-menu item on the instance's own row, applied immediately
+(`begin_change()`/mutate/`end_change()`, no popup, no live-preview state), same idiom as the
+adjacent "Allow Color Overrides"/"Lock Colors" toggle.
+
 ## Layers panel — explicit context-menu actions + a row badge
 
 `ui/layers_panel.gd`'s layer-row context menu (`_on_context`, shared by top-level and sub-layer rows):
 - Eligible, unmarked row: **"Make Component"**.
 - Component-master row: **"Add Instance"** (no per-master cap, unlike Border's one-per-shape limit) and
   **"Remove Component"** (disabled with a tooltip while any instance still exists).
-- Instance-root row: **"Instance Offset/Flip…"** (opens `ui/instance_transform_popup.gd`), **"Allow
+- Instance-root row: **"Swap Horizontally"** (see "Moving an instance" above), **"Allow
   Color Overrides"/"Lock Colors"** (toggles `instance_unlocked`), and **"Detach from Component"** (a
   manual single-instance version of the delete dialog's Detach path).
-
-`InstanceTransformPopup` (two integer `SpinBox`es for X/Y offset + a flip `CheckButton`) follows
-`RecolorSession`'s live-preview/commit/cancel technique rather than `LayerOpacityPopup`'s no-undo one —
-offset/flip is real document data, so committing rewinds to the pre-edit values, then reapplies inside
-one `begin_change()`/`end_change()` bracket, collapsing the whole live-previewed drag into one undo
-step.
 
 `_Row` (`ui/layers_panel.gd`) gained a badge slot left of the color-tag dot (`_badge_cx`, reserved
 unconditionally in `_right_reserved_w`, same "always reserved, only drawn when relevant" convention the
@@ -297,15 +315,13 @@ target rather than a root holding overrides for many faces.
 ## Layers panel — same actions, one shape row at a time
 
 `ui/layers_panel.gd`'s shape-row context menu gets the same "Make Component" / "Add Instance" +
-"Remove Component" / "Instance Offset/Flip…" + "Allow Color Overrides"/"Lock Colors" +
+"Remove Component" / "Swap Horizontally" + "Allow Color Overrides"/"Lock Colors" +
 "Detach from Component" set the layer-row menu has (see `_on_shape_context`'s SINGLE branch),
 dispatched through new `shape_component_master_requested`/`add_shape_instance_requested`/
-`shape_instance_transform_requested`/`shape_instance_unlocked_requested`/
-`detach_shape_instance_requested` signals. The Offset/Flip popup reuses the SAME
-`InstanceTransformPopup` widget the layer version opens (it's generic: two integer spinboxes + a
-flip checkbutton) — `main/editor_shell.gd` just tracks which kind of target
-(`_editing_instance_root_id` vs `_editing_shape_instance_id`) the shared preview/commit/cancel
-handlers should write back to.
+`shape_instance_swap_horizontal_requested`/`shape_instance_unlocked_requested`/
+`detach_shape_instance_requested` signals. Position moves via the same ordinary canvas drag/nudge
+redirect described in "Moving an instance" above —
+`ShapeComponentOps.instance_owning_exact_vertex_set` is the shape-scoped half of that same check.
 
 `_ShapeRow` gained the same filled-diamond-master / hollow-diamond-instance badge `_Row` already
 draws for layer rows (small duplicate into this sibling row class, same precedent `_draw_side_badge`/

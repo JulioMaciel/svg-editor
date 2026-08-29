@@ -139,6 +139,35 @@ static func record_vertex_overrides(doc: AssetDocument, vertex_ids: Array[int], 
 		f.instance_vertex_color_overrides[int(info["master_vertex_id"])] = color
 
 
+## Face id of the single shape instance whose OWN vertex set (`instance_vertex_map.values()`) is
+## EXACTLY `vertex_ids` (same members, same count) -- -1 if nothing matches exactly (a partial
+## selection, a mix of several shapes/instances, or no instance at all). Used by EditTool's drag
+## and editor_shell's WASD nudge to redirect a whole-instance rigid move into `instance_offset`
+## instead of raw VertexStore writes that resync would just revert -- see
+## .claude/docs/COMPONENTS.md.
+static func instance_owning_exact_vertex_set(doc: AssetDocument, vertex_ids: Array[int]) -> int:
+	if vertex_ids.is_empty():
+		return -1
+	for id in doc.faces.ids():
+		var f := doc.faces.get_face(id)
+		if f == null or f.instance_of == -1:
+			continue
+		var owned := f.instance_vertex_map.values()
+		if owned.size() != vertex_ids.size():
+			continue
+		var owned_set: Dictionary[int, bool] = {}
+		for v in owned:
+			owned_set[int(v)] = true
+		var all_match := true
+		for v in vertex_ids:
+			if not owned_set.has(int(v)):
+				all_match = false
+				break
+		if all_match:
+			return id
+	return -1
+
+
 ## Erases a vertex-paint override (if any) for whichever of `vertex_ids` resolve to an unlocked
 ## shape instance's mapped vertex.
 static func clear_vertex_overrides(doc: AssetDocument, vertex_ids: Array[int]) -> void:

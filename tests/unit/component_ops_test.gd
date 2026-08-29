@@ -525,3 +525,43 @@ func test_masters_removed_by_layer_delete_empty_when_no_instances() -> void:
 	var doc := AssetDocument.new()
 	var l := doc.layers.add("plain")
 	assert_true(ComponentOps.masters_removed_by_layer_delete(doc, l).is_empty())
+
+
+## --- instance_owning_exact_vertex_set (backs EditTool drag / editor_shell nudge redirect) --------
+
+func test_instance_owning_exact_vertex_set_matches_whole_tree() -> void:
+	var doc := AssetDocument.new()
+	var master := doc.layers.add("eye")
+	_square(doc, master, Vector2i(8, 8))
+	ComponentOps.set_component_master(doc, master, true)
+	var inst := ComponentOps.add_instance(doc, master)
+	var vertex_ids: Array[int] = doc.layers.get_layer(inst).instance_vertex_map.values()
+	assert_eq(ComponentOps.instance_owning_exact_vertex_set(doc, vertex_ids), inst)
+
+
+func test_instance_owning_exact_vertex_set_returns_minus_one_for_partial_subset() -> void:
+	var doc := AssetDocument.new()
+	var master := doc.layers.add("eye")
+	_square(doc, master, Vector2i(8, 8))
+	ComponentOps.set_component_master(doc, master, true)
+	var inst := ComponentOps.add_instance(doc, master)
+	var full: Array = doc.layers.get_layer(inst).instance_vertex_map.values()
+	var partial: Array[int] = []
+	for i in full.size() - 1:
+		partial.append(int(full[i]))
+	assert_eq(ComponentOps.instance_owning_exact_vertex_set(doc, partial), -1)
+
+
+func test_instance_owning_exact_vertex_set_returns_minus_one_across_two_instances() -> void:
+	var doc := AssetDocument.new()
+	var master := doc.layers.add("eye")
+	_square(doc, master, Vector2i(8, 8))
+	ComponentOps.set_component_master(doc, master, true)
+	var a := ComponentOps.add_instance(doc, master)
+	var b := ComponentOps.add_instance(doc, master)
+	var combined: Array[int] = []
+	for v in doc.layers.get_layer(a).instance_vertex_map.values():
+		combined.append(int(v))
+	for v in doc.layers.get_layer(b).instance_vertex_map.values():
+		combined.append(int(v))
+	assert_eq(ComponentOps.instance_owning_exact_vertex_set(doc, combined), -1)

@@ -388,7 +388,7 @@ func test_add_instance_action_emits_add_instance_requested() -> void:
 	assert_eq(got, [id])
 
 
-func test_instance_root_row_shows_transform_lock_and_detach_items() -> void:
+func test_instance_root_row_shows_swap_lock_and_detach_items() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
 	var doc := AssetDocument.new()
@@ -400,11 +400,29 @@ func test_instance_root_row_shows_transform_lock_and_detach_items() -> void:
 	var row := _find_row(panel, inst)
 	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
 	row._gui_input(_right_click(Vector2(60.0, 13.0)))
-	assert_true(panel._popup.get_item_index(LayersPanel._MenuId.INSTANCE_TRANSFORM) != -1)
+	assert_true(panel._popup.get_item_index(LayersPanel._MenuId.SWAP_HORIZONTAL) != -1)
 	assert_true(panel._popup.get_item_index(LayersPanel._MenuId.ALLOW_OVERRIDES) != -1)
 	assert_eq(panel._popup.get_item_index(LayersPanel._MenuId.LOCK_COLORS), -1)
 	assert_true(panel._popup.get_item_index(LayersPanel._MenuId.DETACH_INSTANCE) != -1)
 	assert_eq(panel._popup.get_item_index(LayersPanel._MenuId.MAKE_COMPONENT), -1)
+
+
+func test_swap_horizontal_action_emits_instance_swap_horizontal_requested() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var master := doc.layers.order()[0]
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 2, master, Color.RED)
+	ComponentOps.set_component_master(doc, master, true)
+	var inst := ComponentOps.add_instance(doc, master)
+	panel.refresh(doc, master)
+	var row := _find_row(panel, inst)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_right_click(Vector2(60.0, 13.0)))
+	var got: Array[int] = []
+	panel.instance_swap_horizontal_requested.connect(func(lid: int) -> void: got.append(lid))
+	panel._on_popup_action(LayersPanel._MenuId.SWAP_HORIZONTAL)
+	assert_eq(got, [inst])
 
 
 func test_instance_root_row_shows_lock_colors_once_unlocked() -> void:

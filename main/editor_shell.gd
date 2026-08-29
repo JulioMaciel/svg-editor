@@ -106,13 +106,6 @@ var _preview_alpha_target_id := -1
 var _component_delete_dialog: ComponentDeleteDialog
 var _pending_delete_layer_id := -1  # -1: no ComponentDeleteDialog-gated layer delete in progress
 var _pending_delete_masters: Array[int] = []
-var _instance_transform_popup: InstanceTransformPopup
-var _editing_instance_root_id := -1  # -1: no InstanceTransformPopup-driven edit in progress
-var _editing_shape_instance_id := -1  # -1: not editing a Shape Instance's offset/flip -- mutually exclusive with _editing_instance_root_id, same popup widget shared by both (it's generic: offset + flip only)
-var _instance_transform_orig_offset := Vector2i.ZERO
-var _instance_transform_orig_flip := false
-var _instance_transform_last_offset := Vector2i.ZERO
-var _instance_transform_last_flip := false
 
 var _shortcuts := ShortcutMap.new()
 var _dispatch: Dictionary[StringName, Callable] = {}
@@ -375,12 +368,6 @@ func _build_ui() -> void:
 	_component_delete_dialog.detach_confirmed.connect(_on_component_delete_detach)
 	_component_delete_dialog.cancelled.connect(_on_component_delete_cancelled)
 
-	_instance_transform_popup = InstanceTransformPopup.new()
-	add_child(_instance_transform_popup)
-	_instance_transform_popup.transform_previewed.connect(_on_instance_transform_previewed)
-	_instance_transform_popup.committed.connect(_on_instance_transform_committed)
-	_instance_transform_popup.cancelled.connect(_on_instance_transform_cancelled)
-
 	_tile_grid_popup = TileGridScalePopup.new()
 	add_child(_tile_grid_popup)
 	_tile_grid_popup.scale_chosen.connect(_on_tile_grid_scale_chosen)
@@ -520,12 +507,12 @@ func _build_ui() -> void:
 	_layers.shape_paste_painting_requested.connect(_on_shape_paste_painting_requested)
 	_layers.component_master_requested.connect(_on_component_master_requested)
 	_layers.add_instance_requested.connect(_on_add_instance_requested)
-	_layers.instance_transform_requested.connect(_on_instance_transform_requested)
+	_layers.instance_swap_horizontal_requested.connect(_on_instance_swap_horizontal_requested)
 	_layers.instance_unlocked_requested.connect(_on_instance_unlocked_requested)
 	_layers.detach_instance_requested.connect(_on_detach_instance_requested)
 	_layers.shape_component_master_requested.connect(_on_shape_component_master_requested)
 	_layers.add_shape_instance_requested.connect(_on_add_shape_instance_requested)
-	_layers.shape_instance_transform_requested.connect(_on_shape_instance_transform_requested)
+	_layers.shape_instance_swap_horizontal_requested.connect(_on_shape_instance_swap_horizontal_requested)
 	_layers.shape_instance_unlocked_requested.connect(_on_shape_instance_unlocked_requested)
 	_layers.detach_shape_instance_requested.connect(_on_detach_shape_instance_requested)
 	_layers.group_requested.connect(_on_group_requested)
@@ -1573,14 +1560,26 @@ func _nudge(dir: Vector2i) -> void:
 	if Input.is_key_pressed(KEY_SHIFT):
 		delta *= 8.0
 		delta *= 0.1
-	_ctx.begin_change()
+	var vertex_ids: Array[int] = []
 	for vid in vset:
-		var id := int(vid)
-		_doc.vertices.set_pos(id, _doc.vertices.get_pos(id) + delta)
-	for fid in TopologyOps.gradient_faces_fully_in(_doc, vset):
-		var f := _doc.faces.get_face(fid)
-		f.gradient.p0 += delta
-		f.gradient.p1 += delta
+		vertex_ids.append(int(vid))
+	var shape_inst := ShapeComponentOps.instance_owning_exact_vertex_set(_doc, vertex_ids)
+	var layer_inst := -1 if shape_inst != -1 else ComponentOps.instance_owning_exact_vertex_set(_doc, vertex_ids)
+	_ctx.begin_change()
+	if shape_inst != -1:
+		var f := _doc.faces.get_face(shape_inst)
+		ShapeComponentOps.set_shape_instance_offset(_doc, shape_inst, f.instance_offset + Vector2i(roundi(delta.x), roundi(delta.y)))
+	elif layer_inst != -1:
+		var l := _doc.layers.get_layer(layer_inst)
+		ComponentOps.set_instance_offset(_doc, layer_inst, l.instance_offset + Vector2i(roundi(delta.x), roundi(delta.y)))
+	else:
+		for vid in vset:
+			var id := int(vid)
+			_doc.vertices.set_pos(id, _doc.vertices.get_pos(id) + delta)
+		for fid in TopologyOps.gradient_faces_fully_in(_doc, vset):
+			var f2 := _doc.faces.get_face(fid)
+			f2.gradient.p0 += delta
+			f2.gradient.p1 += delta
 	_ctx.end_change()
 
 
@@ -2613,96 +2612,29 @@ func _on_add_instance_requested(id: int) -> void:
 	_refresh_layers()
 
 
-## Layers panel "Instance Offset/Flip…" -- opens InstanceTransformPopup seeded with the instance's
-## current offset/flip.
-func _on_instance_transform_requested(id: int, at: Vector2) -> void:
+## Layers panel "Swap Horizontally" on an instance root row -- immediate one-click toggle of
+## ComponentOps.set_instance_flip, no popup/preview state (position now moves via ordinary canvas
+## drag/nudge, see EditTool._move_instance_kind / editor_shell._nudge).
+func _on_instance_swap_horizontal_requested(id: int) -> void:
 	var l := _doc.layers.get_layer(id)
 	if l == null or l.instance_of == -1:
 		return
-	_editing_instance_root_id = id
-	_instance_transform_orig_offset = l.instance_offset
-	_instance_transform_orig_flip = l.instance_flip_h
-	_instance_transform_last_offset = l.instance_offset
-	_instance_transform_last_flip = l.instance_flip_h
-	_instance_transform_popup.edit(l.instance_offset, l.instance_flip_h, at)
-
-
-## Layers panel shape-row "Instance Offset/Flip…" -- same InstanceTransformPopup widget the
-## layer-level version above uses (it's generic: offset + flip only), tracked via
-## _editing_shape_instance_id instead of _editing_instance_root_id so the shared preview/commit/
-## cancel handlers below know which kind of target to write back to.
-func _on_shape_instance_transform_requested(seed_id: int, at: Vector2) -> void:
-	var f := _doc.faces.get_face(seed_id)
-	if f == null or f.instance_of == -1:
-		return
-	_editing_shape_instance_id = seed_id
-	_instance_transform_orig_offset = f.instance_offset
-	_instance_transform_orig_flip = f.instance_flip_h
-	_instance_transform_last_offset = f.instance_offset
-	_instance_transform_last_flip = f.instance_flip_h
-	_instance_transform_popup.edit(f.instance_offset, f.instance_flip_h, at)
-
-
-func _on_instance_transform_previewed(offset: Vector2i, flip_h: bool) -> void:
-	if _editing_shape_instance_id != -1:
-		_instance_transform_last_offset = offset
-		_instance_transform_last_flip = flip_h
-		ShapeComponentOps.set_shape_instance_offset(_doc, _editing_shape_instance_id, offset)
-		ShapeComponentOps.set_shape_instance_flip(_doc, _editing_shape_instance_id, flip_h)
-		_ctx.emit_live_change()
-		return
-	if _editing_instance_root_id == -1:
-		return
-	_instance_transform_last_offset = offset
-	_instance_transform_last_flip = flip_h
-	ComponentOps.set_instance_offset(_doc, _editing_instance_root_id, offset)
-	ComponentOps.set_instance_flip(_doc, _editing_instance_root_id, flip_h)
-	_ctx.emit_live_change()
-
-
-## Collapses the whole live-previewed drag into one undo step -- same "rewind to the pre-drag state,
-## then reapply inside begin_change/end_change" technique RecolorSession.commit() uses, since the
-## live preview above already mutated the model without pushing any undo snapshot.
-func _on_instance_transform_committed() -> void:
-	if _editing_shape_instance_id != -1:
-		var sid := _editing_shape_instance_id
-		_editing_shape_instance_id = -1
-		ShapeComponentOps.set_shape_instance_offset(_doc, sid, _instance_transform_orig_offset)
-		ShapeComponentOps.set_shape_instance_flip(_doc, sid, _instance_transform_orig_flip)
-		_ctx.begin_change()
-		ShapeComponentOps.set_shape_instance_offset(_doc, sid, _instance_transform_last_offset)
-		ShapeComponentOps.set_shape_instance_flip(_doc, sid, _instance_transform_last_flip)
-		_ctx.end_change()
-		_refresh_layers()
-		return
-	var id := _editing_instance_root_id
-	_editing_instance_root_id = -1
-	if id == -1:
-		return
-	ComponentOps.set_instance_offset(_doc, id, _instance_transform_orig_offset)
-	ComponentOps.set_instance_flip(_doc, id, _instance_transform_orig_flip)
 	_ctx.begin_change()
-	ComponentOps.set_instance_offset(_doc, id, _instance_transform_last_offset)
-	ComponentOps.set_instance_flip(_doc, id, _instance_transform_last_flip)
+	ComponentOps.set_instance_flip(_doc, id, not l.instance_flip_h)
 	_ctx.end_change()
 	_refresh_layers()
 
 
-func _on_instance_transform_cancelled() -> void:
-	if _editing_shape_instance_id != -1:
-		var sid := _editing_shape_instance_id
-		_editing_shape_instance_id = -1
-		ShapeComponentOps.set_shape_instance_offset(_doc, sid, _instance_transform_orig_offset)
-		ShapeComponentOps.set_shape_instance_flip(_doc, sid, _instance_transform_orig_flip)
-		_ctx.emit_live_change()
+## Layers panel shape-row "Swap Horizontally" -- same immediate one-click idiom as
+## _on_instance_swap_horizontal_requested above, for a Shape Instance.
+func _on_shape_instance_swap_horizontal_requested(seed_id: int) -> void:
+	var f := _doc.faces.get_face(seed_id)
+	if f == null or f.instance_of == -1:
 		return
-	var id := _editing_instance_root_id
-	_editing_instance_root_id = -1
-	if id == -1:
-		return
-	ComponentOps.set_instance_offset(_doc, id, _instance_transform_orig_offset)
-	ComponentOps.set_instance_flip(_doc, id, _instance_transform_orig_flip)
-	_ctx.emit_live_change()
+	_ctx.begin_change()
+	ShapeComponentOps.set_shape_instance_flip(_doc, seed_id, not f.instance_flip_h)
+	_ctx.end_change()
+	_refresh_layers()
 
 
 ## Layers panel "Allow Color Overrides"/"Lock Colors" on an instance root row -- see

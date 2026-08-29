@@ -131,8 +131,10 @@ signal shape_paste_painting_requested(seed_id: int)
 signal component_master_requested(id: int, value: bool)
 ## Right-click "Add Instance" on a component-master row -- see ComponentOps.add_instance.
 signal add_instance_requested(id: int)
-## Right-click "Instance Offset/Flip…" on an instance root row -- opens InstanceTransformPopup.
-signal instance_transform_requested(id: int, at: Vector2)
+## Right-click "Swap Horizontally" on an instance root row -- immediate toggle, see
+## ComponentOps.set_instance_flip. Position moves via ordinary canvas drag/nudge instead (see
+## EditTool/editor_shell._nudge), not a menu action.
+signal instance_swap_horizontal_requested(id: int)
 ## Right-click "Allow Color Overrides"/"Lock Colors" on an instance root row -- see
 ## ComponentOps.set_instance_unlocked.
 signal instance_unlocked_requested(id: int, value: bool)
@@ -148,9 +150,9 @@ signal shape_component_master_requested(seed_id: int, value: bool)
 ## Right-click "Add Instance" on a Shape Component row -- see ShapeComponentOps.add_shape_instance.
 ## Always lands on the master's own layer -- no target to choose, unlike add_instance_requested.
 signal add_shape_instance_requested(seed_id: int)
-## Right-click "Instance Offset/Flip…" on a Shape Instance row -- opens the same
-## InstanceTransformPopup instance_transform_requested above uses.
-signal shape_instance_transform_requested(seed_id: int, at: Vector2)
+## Right-click "Swap Horizontally" on a Shape Instance row -- same immediate-toggle idiom as
+## instance_swap_horizontal_requested above, see ShapeComponentOps.set_shape_instance_flip.
+signal shape_instance_swap_horizontal_requested(seed_id: int)
 ## Right-click "Allow Color Overrides"/"Lock Colors" on a Shape Instance row -- see
 ## ShapeComponentOps.set_shape_instance_unlocked.
 signal shape_instance_unlocked_requested(seed_id: int, value: bool)
@@ -162,11 +164,11 @@ const SELECT_ALL := -1  # shape_select_kind_requested's select_kind sentinel for
 
 enum _MenuId { SELECT_ALL, DUPLICATE, COPY, MERGE_DOWN, MOVE_SELECTION, ADD_SUBLAYER, OPACITY, COLOR_TAG, CLEAR_TAG,
 	SIDE_H_LEFT, SIDE_H_CENTER, SIDE_H_RIGHT, SIDE_V_TOP, SIDE_V_CENTER, SIDE_V_BOTTOM, SIDE_R_INNER, SIDE_R_OUTER, FORCE_CHILDREN_NAMES, DELETE,
-	MAKE_COMPONENT, REMOVE_COMPONENT, ADD_INSTANCE, INSTANCE_TRANSFORM, ALLOW_OVERRIDES, LOCK_COLORS, DETACH_INSTANCE }
+	MAKE_COMPONENT, REMOVE_COMPONENT, ADD_INSTANCE, SWAP_HORIZONTAL, ALLOW_OVERRIDES, LOCK_COLORS, DETACH_INSTANCE }
 enum _ShapePopupMode { MULTI, SINGLE }
 enum _ShapeMenuId { DUPLICATE, DELETE, SELECT_VERTICES, SELECT_EDGES, SELECT_FACES, SELECT_SHAPE, ADD_BORDER, REMOVE_BORDER, MARK_TINT_TARGET, UNMARK_TINT_TARGET,
 	SIDE_H_LEFT, SIDE_H_CENTER, SIDE_H_RIGHT, SIDE_V_TOP, SIDE_V_CENTER, SIDE_V_BOTTOM, SIDE_R_INNER, SIDE_R_OUTER, USE_PARENT_NAME, COPY_PAINTING, PASTE_PAINTING,
-	MAKE_SHAPE_COMPONENT, REMOVE_SHAPE_COMPONENT, ADD_SHAPE_INSTANCE, SHAPE_INSTANCE_TRANSFORM, SHAPE_ALLOW_OVERRIDES, SHAPE_LOCK_COLORS, DETACH_SHAPE_INSTANCE }
+	MAKE_SHAPE_COMPONENT, REMOVE_SHAPE_COMPONENT, ADD_SHAPE_INSTANCE, SHAPE_SWAP_HORIZONTAL, SHAPE_ALLOW_OVERRIDES, SHAPE_LOCK_COLORS, DETACH_SHAPE_INSTANCE }
 enum _MultiMenuId { GROUP }
 
 var _list := VBoxContainer.new()
@@ -175,7 +177,6 @@ var _ui_order: Array[int] = []  # top-first ids from the last refresh, cached fo
 var _popup: PopupMenu
 var _ctx_row: _Row
 var _ctx_pos: Vector2
-var _shape_ctx_pos: Vector2  # screen_pos from the last _on_shape_context call, see shape_instance_transform_requested
 var _doc: AssetDocument
 var _asset_key := ""  # current asset's store key -- persistence bucket for the state below, see set_asset_key
 ## App-only per-row viewing aid (PreviewAlphaPopup, right-click a row's eye icon) -- absent key =
@@ -665,7 +666,6 @@ func _on_shape_multi_toggle(layer_id: int, seed_id: int) -> void:
 ## (the latter disabled until has_painting_clipboard is true); "Group" is offered instead once the
 ## (possibly just-replaced) multi-select is ≥2 rows, all on this same layer.
 func _on_shape_context(layer_id: int, seed_id: int, screen_pos: Vector2) -> void:
-	_shape_ctx_pos = screen_pos
 	var key := _shape_key(layer_id, seed_id)
 	if not _selected_shape_keys.has(key):
 		_selected_shape_keys.clear()
@@ -730,7 +730,7 @@ func _on_shape_context(layer_id: int, seed_id: int, screen_pos: Vector2) -> void
 		_shape_popup.set_item_disabled(_shape_popup.get_item_index(_ShapeMenuId.USE_PARENT_NAME), forced)
 		if tint_face != null and tint_face.instance_of != -1:
 			_shape_popup.add_separator()
-			_shape_popup.add_item("Instance Offset/Flip…", _ShapeMenuId.SHAPE_INSTANCE_TRANSFORM)
+			_shape_popup.add_item("Swap Horizontally", _ShapeMenuId.SHAPE_SWAP_HORIZONTAL)
 			if tint_face.instance_unlocked:
 				_shape_popup.add_item("Lock Colors", _ShapeMenuId.SHAPE_LOCK_COLORS)
 			else:
@@ -834,8 +834,8 @@ func _on_shape_popup_action(id: int) -> void:
 					shape_component_master_requested.emit(seed_id, false)
 				_ShapeMenuId.ADD_SHAPE_INSTANCE:
 					add_shape_instance_requested.emit(seed_id)
-				_ShapeMenuId.SHAPE_INSTANCE_TRANSFORM:
-					shape_instance_transform_requested.emit(seed_id, _shape_ctx_pos)
+				_ShapeMenuId.SHAPE_SWAP_HORIZONTAL:
+					shape_instance_swap_horizontal_requested.emit(seed_id)
 				_ShapeMenuId.SHAPE_ALLOW_OVERRIDES:
 					shape_instance_unlocked_requested.emit(seed_id, true)
 				_ShapeMenuId.SHAPE_LOCK_COLORS:
@@ -883,7 +883,7 @@ func _on_context(row: _Row, screen_pos: Vector2) -> void:
 	var l := _doc.layers.get_layer(row.layer_id)
 	if l != null and l.instance_of != -1:
 		_popup.add_separator()
-		_popup.add_item("Instance Offset/Flip…", _MenuId.INSTANCE_TRANSFORM)
+		_popup.add_item("Swap Horizontally", _MenuId.SWAP_HORIZONTAL)
 		if l.instance_unlocked:
 			_popup.add_item("Lock Colors", _MenuId.LOCK_COLORS)
 		else:
@@ -979,8 +979,8 @@ func _on_popup_action(id: int) -> void:
 			component_master_requested.emit(lid, false)
 		_MenuId.ADD_INSTANCE:
 			add_instance_requested.emit(lid)
-		_MenuId.INSTANCE_TRANSFORM:
-			instance_transform_requested.emit(lid, _ctx_pos)
+		_MenuId.SWAP_HORIZONTAL:
+			instance_swap_horizontal_requested.emit(lid)
 		_MenuId.ALLOW_OVERRIDES:
 			instance_unlocked_requested.emit(lid, true)
 		_MenuId.LOCK_COLORS:

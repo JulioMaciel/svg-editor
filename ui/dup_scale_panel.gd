@@ -3,8 +3,8 @@ extends PanelContainer
 ## Small floating overlay docked in the canvas's bottom-left corner, shown only while DuplicateScaleTool
 ## is active (editor_shell._refresh_tool_ui) -- one "Decimal Grid" CheckButton controlling
 ## ctx.dup_scale_free. Toggling it live-refreshes the on-canvas preview via
-## DuplicateScaleTool.set_free() (same already-visible-preview idea as InstanceTransformPopup's
-## live fields) -- commit still happens the usual way (Enter or a left-click on the grid), this panel
+## DuplicateScaleTool.set_free() (same already-visible-preview idea a live-previewed popup would
+## use) -- commit still happens the usual way (Enter or a left-click on the grid), this panel
 ## only ever picks Snap vs Free placement before that click lands. Built entirely in _init() (no
 ## .tscn), same off-tree-timing reason as ViewOptionsPanel (see its own header comment).
 
