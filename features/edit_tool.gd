@@ -355,7 +355,12 @@ func on_secondary(cell: Vector2i) -> void:
 		var hit := _pick()
 		if hit["kind"] == SelectionModel.Kind.EDGE:
 			ctx.begin_change()
-			ctx.doc.edges.get_edge(hit["id"]).curve = EdgeData.CurveKind.STRAIGHT
+			var se := ctx.doc.edges.get_edge(hit["id"])
+			se.curve = EdgeData.CurveKind.STRAIGHT
+			se.cp1 = Vector2.ZERO
+			se.cp2 = Vector2.ZERO
+			se.extra_cp1.clear()
+			se.extra_cp2.clear()
 			ctx.selection.select_only(SelectionModel.Kind.EDGE, hit["id"])
 			ctx.end_change()
 			DebugLog.line("[edit] straighten e%d" % hit["id"])
