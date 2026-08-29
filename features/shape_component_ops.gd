@@ -265,12 +265,14 @@ static func _resync_one_shape_instance(doc: AssetDocument, instance_fid: int) ->
 		return
 	var master := doc.faces.get_face(inst.instance_of)
 	if master == null:
+		DebugLog.line("[dbg:inst-move] shape resync inst=%d SKIP master=%d gone" % [instance_fid, inst.instance_of])
 		return  # master is gone -- self-healing: leave the instance frozen as plain data, same idiom TopologyOps.resync_borders uses for a parent-less border
 
 	var master_vertex_ids: Array[int] = []
 	for v in master.loop:
 		master_vertex_ids.append(int(v))
 	var master_edge_ids := TopologyOps.boundary_edge_ids(doc, inst.instance_of)
+	DebugLog.line("[dbg:inst-move] shape resync inst=%d master=%d mv=%d me=%d map_before=%d offset=%s flip=%s" % [instance_fid, inst.instance_of, master_vertex_ids.size(), master_edge_ids.size(), inst.instance_vertex_map.size(), str(inst.instance_offset), inst.instance_flip_h])
 
 	_prune_stale(doc, inst, master_vertex_ids, master_edge_ids)
 
@@ -322,6 +324,7 @@ static func _prune_stale(doc: AssetDocument, inst: FaceData, master_vertex_ids: 
 	for master_vid in inst.instance_vertex_map.keys():
 		if vertex_set.has(master_vid):
 			continue
+		DebugLog.line("[dbg:inst-move] PRUNE vertex master_vid=%d inst_vid=%d" % [master_vid, int(inst.instance_vertex_map[master_vid])])
 		doc.vertices.remove(int(inst.instance_vertex_map[master_vid]))
 		inst.instance_vertex_map.erase(master_vid)
 		inst.instance_vertex_color_overrides.erase(master_vid)

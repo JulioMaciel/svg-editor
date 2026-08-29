@@ -1565,6 +1565,7 @@ func _nudge(dir: Vector2i) -> void:
 		vertex_ids.append(int(vid))
 	var shape_inst := ShapeComponentOps.instance_owning_exact_vertex_set(_doc, vertex_ids)
 	var layer_inst := -1 if shape_inst != -1 else ComponentOps.instance_owning_exact_vertex_set(_doc, vertex_ids)
+	DebugLog.line("[dbg:inst-move] nudge vcount=%d shape_inst=%d layer_inst=%d delta=%s" % [vertex_ids.size(), shape_inst, layer_inst, str(delta)])
 	_ctx.begin_change()
 	if shape_inst != -1:
 		var f := _doc.faces.get_face(shape_inst)

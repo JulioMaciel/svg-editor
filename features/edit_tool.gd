@@ -197,6 +197,7 @@ func on_dragged(cell: Vector2i) -> void:
 			_change_open = true
 		if _move_instance_kind != "":
 			var new_offset := _move_instance_orig_offset + delta
+			DebugLog.line("[dbg:inst-move] drag kind=%s id=%d delta=%s new_offset=%s" % [_move_instance_kind, _move_instance_id, str(delta), str(new_offset)])
 			if _move_instance_kind == "shape":
 				ShapeComponentOps.set_shape_instance_offset(ctx.doc, _move_instance_id, new_offset)
 			else:
@@ -787,6 +788,7 @@ func _begin_move_from_selection() -> void:
 	_state = MOVE if not _move_vertices.is_empty() else IDLE
 	if _state == MOVE:
 		_gather_align_candidates()
+	DebugLog.line("[dbg:inst-move] press mode=%d vcount=%d kind=%s id=%d orig_offset=%s" % [mode, _move_vertices.size(), _move_instance_kind, _move_instance_id, str(_move_instance_orig_offset)])
 
 
 ## Candidate vertices this MOVE gesture's alignment snapping can match against: every vertex NOT in
