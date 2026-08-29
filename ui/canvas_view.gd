@@ -169,12 +169,6 @@ var _pref_vertices := false  # AND-gated with the tool-driven _show_vertices abo
 var _decimal_grid_capable := false
 var _decimal_modifier_override = null  # test seam, mirrors EditTool's own set_modifier_override_for_test
 
-# Golden face-selection outline (ThemeProvider.COLOR_FACE_SELECTED_OUTLINE): pushed by
-# editor_shell after every tool/mode switch (same idiom as _decimal_grid_capable) -- false in
-# Vertex/Edge/Curve mode, where the fine-grained handles are the whole editing affordance and a
-# whole-shape outline is just clutter. See _draw_faces_and_edges.
-var _face_outline_capable := true
-
 
 func _ready() -> void:
 	texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED  # so a textured face's UVs (which can run past 1.0) tile
@@ -938,13 +932,6 @@ func set_decimal_grid_capable(on: bool) -> void:
 	queue_redraw()
 
 
-func set_face_outline_capable(on: bool) -> void:
-	if on == _face_outline_capable:
-		return
-	_face_outline_capable = on
-	queue_redraw()
-
-
 ## Whether the 0.1-cell dotted sub-grid should be showing right now: capable mode + a live
 ## Alt/Ctrl/Shift hold -- shows on hover, before any drag starts, so the user gets feedback ahead of
 ## pressing.
@@ -1410,7 +1397,7 @@ func _draw_faces_and_edges() -> void:
 				var hovered_loop: PackedVector2Array = pts.duplicate()
 				hovered_loop.append(pts[0])
 				draw_polyline(hovered_loop, ThemeProvider.COLOR_FACE_HOVER_OUTLINE, 3.0)
-			if _selection != null and _selection.has(SelectionModel.Kind.FACE, fid) and _face_outline_capable:
+			if _selection != null and _selection.has(SelectionModel.Kind.FACE, fid):
 				var closed: PackedVector2Array = pts.duplicate()
 				closed.append(pts[0])
 				draw_polyline(closed, ThemeProvider.COLOR_FACE_SELECTED_OUTLINE, 2.0)

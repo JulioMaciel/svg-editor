@@ -1859,6 +1859,13 @@ func _on_toolbar(btn: int) -> void:
 		if _tools.active_id() == ToolController.Id.EDIT and _tools.edit_mode() == mode:
 			_tools.deactivate_all()  # re-clicking the active mode turns editing off, not a no-op
 		else:
+			# Vertex/Edge/Curve mode edit their own fine-grained elements -- a whole-shape
+			# selection left over from Shape/Face/Layer mode (or a Layers panel row click, see
+			# _on_layer_shape_select) would otherwise keep drawing that shape's golden
+			# face-selection outline and amber-selected edges on top of the handles. Face/Shape/
+			# Layer mode keep whatever's selected, since those operate at shape granularity.
+			if mode == EditTool.Mode.VERTEX or mode == EditTool.Mode.EDGE or mode == EditTool.Mode.CURVE:
+				_selection.clear()
 			_tools.set_edit_mode(mode)
 
 
@@ -2780,11 +2787,6 @@ func _refresh_tool_ui() -> void:
 	# -- see EditTool._drag_handle).
 	var edit_mode := _tools.edit_mode() if _tools.active_id() == ToolController.Id.EDIT else -1
 	_canvas.set_decimal_grid_capable(edit_mode != -1 and edit_mode != EditTool.Mode.CURVE)
-	# Golden face-selection outline: hidden in Vertex/Edge/Curve mode, where the fine-grained
-	# handles are the whole editing affordance and a whole-shape outline is just clutter; stays
-	# visible in Face/Shape/Layer mode and whenever Edit tool isn't even the active tool.
-	_canvas.set_face_outline_capable(not (edit_mode == EditTool.Mode.VERTEX
-		or edit_mode == EditTool.Mode.EDGE or edit_mode == EditTool.Mode.CURVE))
 	_canvas.clear_hover()
 	# Curve handles are Curve mode's own overlay (EditTool.on_hover only ever sets them there) --
 	# belt-and-suspenders clear here too, same spot vertices/hover already get reset on every
