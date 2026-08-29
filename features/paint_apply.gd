@@ -18,6 +18,7 @@ static func apply_flat(ctx: ToolContext, face_ids: Array[int]) -> void:
 	for fid in face_ids:
 		ctx.doc.faces.set_fill(fid, ctx.color)
 	ComponentOps.record_overrides(ctx.doc, face_ids, ctx.color)
+	ShapeComponentOps.record_fill_override(ctx.doc, face_ids, ctx.color)
 	ctx.end_change()
 
 
@@ -72,6 +73,7 @@ static func apply_vertex_color(ctx: ToolContext, vertex_ids: Array[int]) -> void
 	for vid in vertex_ids:
 		ctx.doc.vertices.set_color(vid, ctx.color)
 	ComponentOps.record_vertex_overrides(ctx.doc, vertex_ids, ctx.color)
+	ShapeComponentOps.record_vertex_overrides(ctx.doc, vertex_ids, ctx.color)
 	ctx.end_change()
 
 
@@ -84,6 +86,7 @@ static func clear_vertex_color(ctx: ToolContext, vertex_ids: Array[int]) -> void
 	for vid in vertex_ids:
 		ctx.doc.vertices.clear_color(vid)
 	ComponentOps.clear_vertex_overrides(ctx.doc, vertex_ids)
+	ShapeComponentOps.clear_vertex_overrides(ctx.doc, vertex_ids)
 	ctx.end_change()
 
 

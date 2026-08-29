@@ -141,6 +141,22 @@ signal detach_instance_requested(id: int)
 ## Right-click "Auto-name Children" on a layer row -- see LayerData.force_children_names/
 ## TopologyOps.shape_uses_parent_name.
 signal force_children_names_requested(id: int, value: bool)
+## Right-click "Make Component"/"Remove Component" on a single shape row -- see
+## ShapeComponentOps.set_shape_component_master / .claude/docs/COMPONENTS.md's "Shape
+## Components" section. Same idea as component_master_requested above, one shape at a time.
+signal shape_component_master_requested(seed_id: int, value: bool)
+## Right-click "Add Instance" on a Shape Component row -- see ShapeComponentOps.add_shape_instance.
+## Always lands on the master's own layer -- no target to choose, unlike add_instance_requested.
+signal add_shape_instance_requested(seed_id: int)
+## Right-click "Instance Offset/Flip…" on a Shape Instance row -- opens the same
+## InstanceTransformPopup instance_transform_requested above uses.
+signal shape_instance_transform_requested(seed_id: int, at: Vector2)
+## Right-click "Allow Color Overrides"/"Lock Colors" on a Shape Instance row -- see
+## ShapeComponentOps.set_shape_instance_unlocked.
+signal shape_instance_unlocked_requested(seed_id: int, value: bool)
+## Right-click "Detach from Component" on a Shape Instance row -- see
+## ShapeComponentOps.detach_shape_instance.
+signal detach_shape_instance_requested(seed_id: int)
 
 const SELECT_ALL := -1  # shape_select_kind_requested's select_kind sentinel for "the whole shape"
 
@@ -149,7 +165,8 @@ enum _MenuId { SELECT_ALL, DUPLICATE, COPY, MERGE_DOWN, MOVE_SELECTION, ADD_SUBL
 	MAKE_COMPONENT, REMOVE_COMPONENT, ADD_INSTANCE, INSTANCE_TRANSFORM, ALLOW_OVERRIDES, LOCK_COLORS, DETACH_INSTANCE }
 enum _ShapePopupMode { MULTI, SINGLE }
 enum _ShapeMenuId { DUPLICATE, DELETE, SELECT_VERTICES, SELECT_EDGES, SELECT_FACES, SELECT_SHAPE, ADD_BORDER, REMOVE_BORDER, MARK_TINT_TARGET, UNMARK_TINT_TARGET,
-	SIDE_H_LEFT, SIDE_H_CENTER, SIDE_H_RIGHT, SIDE_V_TOP, SIDE_V_CENTER, SIDE_V_BOTTOM, SIDE_R_INNER, SIDE_R_OUTER, USE_PARENT_NAME, COPY_PAINTING, PASTE_PAINTING }
+	SIDE_H_LEFT, SIDE_H_CENTER, SIDE_H_RIGHT, SIDE_V_TOP, SIDE_V_CENTER, SIDE_V_BOTTOM, SIDE_R_INNER, SIDE_R_OUTER, USE_PARENT_NAME, COPY_PAINTING, PASTE_PAINTING,
+	MAKE_SHAPE_COMPONENT, REMOVE_SHAPE_COMPONENT, ADD_SHAPE_INSTANCE, SHAPE_INSTANCE_TRANSFORM, SHAPE_ALLOW_OVERRIDES, SHAPE_LOCK_COLORS, DETACH_SHAPE_INSTANCE }
 enum _MultiMenuId { GROUP }
 
 var _list := VBoxContainer.new()
@@ -158,6 +175,7 @@ var _ui_order: Array[int] = []  # top-first ids from the last refresh, cached fo
 var _popup: PopupMenu
 var _ctx_row: _Row
 var _ctx_pos: Vector2
+var _shape_ctx_pos: Vector2  # screen_pos from the last _on_shape_context call, see shape_instance_transform_requested
 var _doc: AssetDocument
 var _asset_key := ""  # current asset's store key -- persistence bucket for the state below, see set_asset_key
 ## App-only per-row viewing aid (PreviewAlphaPopup, right-click a row's eye icon) -- absent key =
@@ -508,6 +526,9 @@ func _make_shape_row(layer_id: int, item: Dictionary, sel_faces: Dictionary, sel
 	var side_v := f.side_v if f != null else ""
 	var side_r := f.side_r if f != null else ""
 	var uses_parent_name := TopologyOps.shape_uses_parent_name(_doc, f)
+	var is_shape_component := f != null and f.component_master
+	var is_shape_instance := f != null and f.instance_of != -1
+	var shape_instance_unlocked := f != null and f.instance_unlocked
 	var display_name := custom_name if not custom_name.is_empty() else fallback_name
 	if uses_parent_name:
 		var layer := _doc.layers.get_layer(layer_id)
@@ -515,7 +536,8 @@ func _make_shape_row(layer_id: int, item: Dictionary, sel_faces: Dictionary, sel
 			display_name = layer.name  # prefix only -- the side-tag suffix is already shown as its own badge next to the name, see _draw_side_badge
 	var row := _ShapeRow.new()
 	row.setup(layer_id, seed_id, display_name, hidden,
-		_shape_selected(layer_id, item, sel_faces, sel_edges, sel_verts), is_border, tint_target, side, side_v, side_r, uses_parent_name)
+		_shape_selected(layer_id, item, sel_faces, sel_edges, sel_verts), is_border, tint_target, side, side_v, side_r, uses_parent_name,
+		is_shape_component, is_shape_instance, shape_instance_unlocked)
 	row.set_indent(item["indent"])
 	row.set_is_last(is_last)
 	row.pressed.connect(func() -> void: _on_shape_row_selected(layer_id, seed_id))
@@ -643,6 +665,7 @@ func _on_shape_multi_toggle(layer_id: int, seed_id: int) -> void:
 ## (the latter disabled until has_painting_clipboard is true); "Group" is offered instead once the
 ## (possibly just-replaced) multi-select is ≥2 rows, all on this same layer.
 func _on_shape_context(layer_id: int, seed_id: int, screen_pos: Vector2) -> void:
+	_shape_ctx_pos = screen_pos
 	var key := _shape_key(layer_id, seed_id)
 	if not _selected_shape_keys.has(key):
 		_selected_shape_keys.clear()
@@ -705,6 +728,23 @@ func _on_shape_context(layer_id: int, seed_id: int, screen_pos: Vector2) -> void
 		_shape_popup.set_item_checked(_shape_popup.get_item_index(_ShapeMenuId.USE_PARENT_NAME),
 			forced or (tint_face != null and tint_face.use_parent_name))
 		_shape_popup.set_item_disabled(_shape_popup.get_item_index(_ShapeMenuId.USE_PARENT_NAME), forced)
+		if tint_face != null and tint_face.instance_of != -1:
+			_shape_popup.add_separator()
+			_shape_popup.add_item("Instance Offset/Flip…", _ShapeMenuId.SHAPE_INSTANCE_TRANSFORM)
+			if tint_face.instance_unlocked:
+				_shape_popup.add_item("Lock Colors", _ShapeMenuId.SHAPE_LOCK_COLORS)
+			else:
+				_shape_popup.add_item("Allow Color Overrides", _ShapeMenuId.SHAPE_ALLOW_OVERRIDES)
+			_shape_popup.add_item("Detach from Component", _ShapeMenuId.DETACH_SHAPE_INSTANCE)
+		elif tint_face != null and tint_face.component_master:
+			_shape_popup.add_separator()
+			_shape_popup.add_item("Add Instance", _ShapeMenuId.ADD_SHAPE_INSTANCE)
+			_shape_popup.add_item("Remove Component", _ShapeMenuId.REMOVE_SHAPE_COMPONENT)
+			_shape_popup.set_item_disabled(_shape_popup.get_item_index(_ShapeMenuId.REMOVE_SHAPE_COMPONENT),
+				not ShapeComponentOps.find_shape_instances(_doc, seed_id).is_empty())
+		elif ShapeComponentOps.can_become_shape_component(_doc, seed_id):
+			_shape_popup.add_separator()
+			_shape_popup.add_item("Make Component", _ShapeMenuId.MAKE_SHAPE_COMPONENT)
 		_shape_popup.position = Vector2i(screen_pos)
 		_shape_popup.popup()
 		return
@@ -788,6 +828,20 @@ func _on_shape_popup_action(id: int) -> void:
 					shape_copy_painting_requested.emit(seed_id)
 				_ShapeMenuId.PASTE_PAINTING:
 					shape_paste_painting_requested.emit(seed_id)
+				_ShapeMenuId.MAKE_SHAPE_COMPONENT:
+					shape_component_master_requested.emit(seed_id, true)
+				_ShapeMenuId.REMOVE_SHAPE_COMPONENT:
+					shape_component_master_requested.emit(seed_id, false)
+				_ShapeMenuId.ADD_SHAPE_INSTANCE:
+					add_shape_instance_requested.emit(seed_id)
+				_ShapeMenuId.SHAPE_INSTANCE_TRANSFORM:
+					shape_instance_transform_requested.emit(seed_id, _shape_ctx_pos)
+				_ShapeMenuId.SHAPE_ALLOW_OVERRIDES:
+					shape_instance_unlocked_requested.emit(seed_id, true)
+				_ShapeMenuId.SHAPE_LOCK_COLORS:
+					shape_instance_unlocked_requested.emit(seed_id, false)
+				_ShapeMenuId.DETACH_SHAPE_INSTANCE:
+					detach_shape_instance_requested.emit(seed_id)
 
 
 func _on_shape_row_drop(dragged_layer_id: int, dragged_seed_id: int, target_layer_id: int, target_seed_id: int, before: bool) -> void:
@@ -1387,9 +1441,11 @@ class _ShapeRow extends PanelRow:
 	const NAME_X := 40.0
 	const TINT_ICON_R := 5.0
 	const TINT_GAP := 6.0  # gap between the tint-target badge and the eye icon
+	const BADGE_ICON_R := 5.0
+	const BADGE_GAP := 6.0  # gap between the Shape Component/Instance badge and the tint-target badge slot
 	const SIDE_LABEL_W := 22.0  # widened to fit up to 3 axis-letters, e.g. "TLI" -- same idiom as FileSystemPanel's creature-facing letter badge
 	const SIDE_FONT_SIZE := 9
-	const SIDE_GAP := 6.0  # gap between the side-tag letters and the tint-target badge slot, see _side_label_right_x
+	const SIDE_GAP := 6.0  # gap between the side-tag letters and the Shape Component/Instance badge slot, see _side_label_right_x
 	const _TREE_GUIDE_X0 := 12.0  # guide-line X for an indent-0 (top-level) row; a sub-layer's own indent shifts it right by exactly its indent, see _draw_tree_guide
 	enum { DROP_NONE, DROP_BEFORE, DROP_AFTER }
 
@@ -1399,6 +1455,9 @@ class _ShapeRow extends PanelRow:
 	var _preview_alpha := 1.0  # app-only, see LayersPanel._shape_preview_alpha
 	var is_border := false
 	var _tint_target := false
+	var _is_shape_component := false  # see ShapeComponentOps.is_shape_component
+	var _is_shape_instance := false  # see ShapeComponentOps.is_shape_instance
+	var _shape_instance_unlocked := false  # only meaningful when _is_shape_instance
 	var _side_h := ""  # horizontal axis: "", "left", "center", "right" -- see FaceData.side
 	var _side_v := ""  # vertical axis: "", "top", "center", "bottom" -- see FaceData.side_v
 	var _side_r := ""  # radial axis: "", "inner", "outer" -- see FaceData.side_r
@@ -1415,7 +1474,8 @@ class _ShapeRow extends PanelRow:
 	## persistent multi-select (LayersPanel._selected_shape_keys) -- see CLAUDE.md "Layers panel
 	## drives handle visibility, not selection".
 	func setup(p_layer_id: int, p_seed_id: int, p_name: String, hidden: bool, selected: bool = false, p_is_border: bool = false, p_tint_target: bool = false,
-			p_side_h: String = "", p_side_v: String = "", p_side_r: String = "", p_uses_parent_name_pattern: bool = false) -> void:
+			p_side_h: String = "", p_side_v: String = "", p_side_r: String = "", p_uses_parent_name_pattern: bool = false,
+			p_is_shape_component: bool = false, p_is_shape_instance: bool = false, p_shape_instance_unlocked: bool = false) -> void:
 		layer_id = p_layer_id
 		seed_id = p_seed_id
 		_name = p_name
@@ -1427,6 +1487,9 @@ class _ShapeRow extends PanelRow:
 		_side_v = p_side_v
 		_side_r = p_side_r
 		_uses_parent_name_pattern = p_uses_parent_name_pattern
+		_is_shape_component = p_is_shape_component
+		_is_shape_instance = p_is_shape_instance
+		_shape_instance_unlocked = p_shape_instance_unlocked
 
 
 	## Grays out an auto-composed name (see TopologyOps.shape_uses_parent_name) so it visually
@@ -1462,14 +1525,20 @@ class _ShapeRow extends PanelRow:
 		return _eye_x() - TINT_GAP - TINT_ICON_R
 
 
-	## The L/R side-tag letter's own slot (its right edge), left of the tint-target badge slot --
-	## same "always reserved, only drawn when relevant" convention as _tint_cx.
+	## The Shape Component/Instance badge's own slot, left of the tint-target badge slot -- same
+	## "always reserved, only drawn when relevant" convention as _tint_cx.
+	func _badge_cx() -> float:
+		return _tint_cx() - TINT_ICON_R - BADGE_GAP - BADGE_ICON_R
+
+
+	## The L/R side-tag letter's own slot (its right edge), left of the Shape Component/Instance
+	## badge slot -- same "always reserved, only drawn when relevant" convention as _tint_cx.
 	func _side_label_right_x() -> float:
-		return _tint_cx() - TINT_ICON_R - SIDE_GAP
+		return _badge_cx() - BADGE_ICON_R - SIDE_GAP
 
 
 	func _right_reserved_w() -> float:
-		return EYE_W + TINT_GAP + TINT_ICON_R * 2.0 + SIDE_GAP + SIDE_LABEL_W
+		return EYE_W + TINT_GAP + TINT_ICON_R * 2.0 + BADGE_GAP + BADGE_ICON_R * 2.0 + SIDE_GAP + SIDE_LABEL_W
 
 
 	func _name_x() -> float:
@@ -1504,12 +1573,18 @@ class _ShapeRow extends PanelRow:
 		_draw_eye(Vector2(_eye_x() + EYE_W * 0.5, mid_y), 6.0, _visible_on)
 		if _tint_target:
 			_draw_tint_badge(Vector2(_tint_cx(), mid_y))
+		if _is_shape_component:
+			tooltip_text = "Shape Component" if tooltip_text == "" else tooltip_text + " -- Shape Component"
+			_draw_component_badge(Vector2(_badge_cx(), mid_y))
+		elif _is_shape_instance:
+			tooltip_text = "Shape Instance" if tooltip_text == "" else tooltip_text + " -- Shape Instance"
+			_draw_instance_badge(Vector2(_badge_cx(), mid_y), _shape_instance_unlocked)
 		if _side_h != "" or _side_v != "" or _side_r != "":
 			var side_label := _side_label()
-			tooltip_text = side_label if tooltip_text == "" else tooltip_text + " -- " + side_label
+			tooltip_text = side_label if tooltip_text == "" else tooltip_text + " " + side_label
 			_draw_side_badge(mid_y, _side_badge_text())
 		if _uses_parent_name_pattern:
-			tooltip_text = "auto-named from layer" if tooltip_text == "" else tooltip_text + " -- auto-named from layer"
+			tooltip_text = "auto-named" if tooltip_text == "" else tooltip_text + " auto-named"
 		if _drag_marker != DROP_NONE:
 			var y := 0.0 if _drag_marker == DROP_BEFORE else size.y - 2.0
 			draw_rect(Rect2(_name_x() - 4.0, y, size.x - _name_x(), 2.0), ThemeProvider.COLOR_ACCENT, true)
@@ -1577,6 +1652,30 @@ class _ShapeRow extends PanelRow:
 			c + Vector2(r * 0.55, -r * 0.05),
 		])
 		draw_colored_polygon(tri, col)
+
+
+	## Small filled diamond marking a Shape Component master row -- see
+	## ShapeComponentOps.is_shape_component / .claude/docs/COMPONENTS.md's "Shape Components"
+	## section. Same glyph as _Row._draw_component_badge (small duplicate into this sibling row
+	## class, same precedent _draw_side_badge/_draw_eye already set).
+	func _draw_component_badge(c: Vector2) -> void:
+		var col := ThemeProvider.COLOR_ACCENT
+		var r := BADGE_ICON_R
+		var pts := PackedVector2Array([c + Vector2(0.0, -r), c + Vector2(r, 0.0), c + Vector2(0.0, r), c + Vector2(-r, 0.0)])
+		draw_colored_polygon(pts, col)
+
+
+	## Hollow diamond marking a Shape Instance row -- filled center dot while locked (readonly),
+	## empty while unlocked (colors editable) -- see ShapeComponentOps.is_shape_instance/
+	## instance_unlocked. Same glyph as _Row._draw_instance_badge (small duplicate, see
+	## _draw_component_badge above).
+	func _draw_instance_badge(c: Vector2, unlocked: bool) -> void:
+		var col := ThemeProvider.COLOR_ACCENT
+		var r := BADGE_ICON_R
+		var pts := PackedVector2Array([c + Vector2(0.0, -r), c + Vector2(r, 0.0), c + Vector2(0.0, r), c + Vector2(-r, 0.0), c + Vector2(0.0, -r)])
+		draw_polyline(pts, col, 1.3)
+		if not unlocked:
+			draw_circle(c, r * 0.32, col)
 
 
 	## Human label for the row's own tooltip -- joins whichever of the 3 axis tags are set (e.g.

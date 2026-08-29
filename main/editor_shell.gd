@@ -108,6 +108,7 @@ var _pending_delete_layer_id := -1  # -1: no ComponentDeleteDialog-gated layer d
 var _pending_delete_masters: Array[int] = []
 var _instance_transform_popup: InstanceTransformPopup
 var _editing_instance_root_id := -1  # -1: no InstanceTransformPopup-driven edit in progress
+var _editing_shape_instance_id := -1  # -1: not editing a Shape Instance's offset/flip -- mutually exclusive with _editing_instance_root_id, same popup widget shared by both (it's generic: offset + flip only)
 var _instance_transform_orig_offset := Vector2i.ZERO
 var _instance_transform_orig_flip := false
 var _instance_transform_last_offset := Vector2i.ZERO
@@ -522,6 +523,11 @@ func _build_ui() -> void:
 	_layers.instance_transform_requested.connect(_on_instance_transform_requested)
 	_layers.instance_unlocked_requested.connect(_on_instance_unlocked_requested)
 	_layers.detach_instance_requested.connect(_on_detach_instance_requested)
+	_layers.shape_component_master_requested.connect(_on_shape_component_master_requested)
+	_layers.add_shape_instance_requested.connect(_on_add_shape_instance_requested)
+	_layers.shape_instance_transform_requested.connect(_on_shape_instance_transform_requested)
+	_layers.shape_instance_unlocked_requested.connect(_on_shape_instance_unlocked_requested)
+	_layers.detach_shape_instance_requested.connect(_on_detach_shape_instance_requested)
 	_layers.group_requested.connect(_on_group_requested)
 	_filesystem.open_requested.connect(_do_open)
 	_filesystem.new_requested.connect(_new)
@@ -2438,6 +2444,9 @@ func _on_layer_shape_duplicate(seed_id: int) -> void:
 ## connected_component -- a touching-but-separate shape (sharing just a vertex, or even a whole
 ## boundary edge with a neighboring face) must not get swept in or corrupted.
 func _on_layer_shape_delete(seed_id: int) -> void:
+	if not ShapeComponentOps.find_shape_instances(_doc, seed_id).is_empty():
+		_layers.flash_shape_warning(seed_id, "Delete or detach its instances first")
+		return
 	var comp := TopologyOps.shape_component(_doc, seed_id)
 	if (comp["edges"] as Array).is_empty() and (comp["faces"] as Array).is_empty():
 		return
@@ -2618,7 +2627,30 @@ func _on_instance_transform_requested(id: int, at: Vector2) -> void:
 	_instance_transform_popup.edit(l.instance_offset, l.instance_flip_h, at)
 
 
+## Layers panel shape-row "Instance Offset/Flip…" -- same InstanceTransformPopup widget the
+## layer-level version above uses (it's generic: offset + flip only), tracked via
+## _editing_shape_instance_id instead of _editing_instance_root_id so the shared preview/commit/
+## cancel handlers below know which kind of target to write back to.
+func _on_shape_instance_transform_requested(seed_id: int, at: Vector2) -> void:
+	var f := _doc.faces.get_face(seed_id)
+	if f == null or f.instance_of == -1:
+		return
+	_editing_shape_instance_id = seed_id
+	_instance_transform_orig_offset = f.instance_offset
+	_instance_transform_orig_flip = f.instance_flip_h
+	_instance_transform_last_offset = f.instance_offset
+	_instance_transform_last_flip = f.instance_flip_h
+	_instance_transform_popup.edit(f.instance_offset, f.instance_flip_h, at)
+
+
 func _on_instance_transform_previewed(offset: Vector2i, flip_h: bool) -> void:
+	if _editing_shape_instance_id != -1:
+		_instance_transform_last_offset = offset
+		_instance_transform_last_flip = flip_h
+		ShapeComponentOps.set_shape_instance_offset(_doc, _editing_shape_instance_id, offset)
+		ShapeComponentOps.set_shape_instance_flip(_doc, _editing_shape_instance_id, flip_h)
+		_ctx.emit_live_change()
+		return
 	if _editing_instance_root_id == -1:
 		return
 	_instance_transform_last_offset = offset
@@ -2632,6 +2664,17 @@ func _on_instance_transform_previewed(offset: Vector2i, flip_h: bool) -> void:
 ## then reapply inside begin_change/end_change" technique RecolorSession.commit() uses, since the
 ## live preview above already mutated the model without pushing any undo snapshot.
 func _on_instance_transform_committed() -> void:
+	if _editing_shape_instance_id != -1:
+		var sid := _editing_shape_instance_id
+		_editing_shape_instance_id = -1
+		ShapeComponentOps.set_shape_instance_offset(_doc, sid, _instance_transform_orig_offset)
+		ShapeComponentOps.set_shape_instance_flip(_doc, sid, _instance_transform_orig_flip)
+		_ctx.begin_change()
+		ShapeComponentOps.set_shape_instance_offset(_doc, sid, _instance_transform_last_offset)
+		ShapeComponentOps.set_shape_instance_flip(_doc, sid, _instance_transform_last_flip)
+		_ctx.end_change()
+		_refresh_layers()
+		return
 	var id := _editing_instance_root_id
 	_editing_instance_root_id = -1
 	if id == -1:
@@ -2646,6 +2689,13 @@ func _on_instance_transform_committed() -> void:
 
 
 func _on_instance_transform_cancelled() -> void:
+	if _editing_shape_instance_id != -1:
+		var sid := _editing_shape_instance_id
+		_editing_shape_instance_id = -1
+		ShapeComponentOps.set_shape_instance_offset(_doc, sid, _instance_transform_orig_offset)
+		ShapeComponentOps.set_shape_instance_flip(_doc, sid, _instance_transform_orig_flip)
+		_ctx.emit_live_change()
+		return
 	var id := _editing_instance_root_id
 	_editing_instance_root_id = -1
 	if id == -1:
@@ -2673,6 +2723,48 @@ func _on_detach_instance_requested(id: int) -> void:
 	_ctx.end_change()
 	_refresh_layers()
 	DebugLog.line("[components] detached instance l%d" % id)
+
+
+## Layers panel shape-row "Make Component"/"Remove Component" -- see
+## ShapeComponentOps.set_shape_component_master / .claude/docs/COMPONENTS.md's "Shape
+## Components" section.
+func _on_shape_component_master_requested(seed_id: int, value: bool) -> void:
+	if not ShapeComponentOps.set_shape_component_master(_doc, seed_id, value):
+		return
+	_mark_dirty()
+	_refresh_layers()
+	DebugLog.line("[components] shape_component_master seed=%d -> %s" % [seed_id, value])
+
+
+## Layers panel shape-row "Add Instance" on a Shape Component row -- see
+## ShapeComponentOps.add_shape_instance. Always lands on the master's own layer.
+func _on_add_shape_instance_requested(seed_id: int) -> void:
+	_ctx.begin_change()
+	var new_id := ShapeComponentOps.add_shape_instance(_doc, seed_id)
+	_ctx.end_change()
+	if new_id != -1:
+		DebugLog.line("[components] added shape instance seed=%d of master seed=%d" % [new_id, seed_id])
+	_refresh_layers()
+
+
+## Layers panel shape-row "Allow Color Overrides"/"Lock Colors" -- see
+## ShapeComponentOps.set_shape_instance_unlocked (locking discards any color overrides,
+## reverting to the master's own colors on the next resync).
+func _on_shape_instance_unlocked_requested(seed_id: int, value: bool) -> void:
+	_ctx.begin_change()
+	ShapeComponentOps.set_shape_instance_unlocked(_doc, seed_id, value)
+	_ctx.end_change()
+	_refresh_layers()
+	DebugLog.line("[components] shape_instance_unlocked seed=%d -> %s" % [seed_id, value])
+
+
+## Layers panel shape-row "Detach from Component" -- see ShapeComponentOps.detach_shape_instance.
+func _on_detach_shape_instance_requested(seed_id: int) -> void:
+	_ctx.begin_change()
+	ShapeComponentOps.detach_shape_instance(_doc, seed_id)
+	_ctx.end_change()
+	_refresh_layers()
+	DebugLog.line("[components] detached shape instance seed=%d" % seed_id)
 
 
 ## ComponentDeleteDialog resolved "Delete Instances Too" -- cascades into every instance of every
@@ -3126,6 +3218,9 @@ func _on_shape_reorder_requested(layer_id: int, seed_id: int, target_seed_id: in
 ## Layers panel: a shape row was dragged from a different layer and dropped directly on a layer row
 ## (not one of its shape children) -- moves the whole shape unit there.
 func _on_shape_move_to_layer_requested(seed_id: int, target_layer_id: int) -> void:
+	if ShapeComponentOps.is_shape_component(_doc, seed_id) or ShapeComponentOps.is_shape_instance(_doc, seed_id):
+		_layers.flash_shape_warning(seed_id, "A Shape Component/Instance must stay on its own layer")
+		return
 	_ctx.begin_change()
 	var moved := TopologyOps.move_shape_to_layer(_doc, seed_id, target_layer_id)
 	_ctx.end_change()

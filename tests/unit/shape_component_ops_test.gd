@@ -1,0 +1,460 @@
+extends "res://tests/framework/test_case.gd"
+## ShapeComponentOps: Shape Component master marking, Instance creation (always same-layer),
+## live resync (position/vertex+edge mint-prune/curve), flip/offset transform, color-override
+## eligibility + lock/reset lifecycle, detach, and the two same-layer invariant guards. See
+## .claude/docs/COMPONENTS.md's "Shape Components" section -- this mirrors component_ops_test.gd
+## wherever the two overlap, dropped down to single-face scope.
+
+
+func _square(doc: AssetDocument, layer: int, center: Vector2i, half: int = 2, fill: Color = Color.RED) -> int:
+	return TopologyOps.add_default_shape(doc, center, half, layer, fill)
+
+
+## --- Eligibility / marking -------------------------------------------------------------------
+
+func test_can_become_shape_component_true_for_plain_shape() -> void:
+	var doc := AssetDocument.new()
+	var l := doc.layers.add("head")
+	var fid := _square(doc, l, Vector2i(8, 8))
+	assert_true(ShapeComponentOps.can_become_shape_component(doc, fid))
+
+
+func test_can_become_shape_component_false_once_already_marked() -> void:
+	var doc := AssetDocument.new()
+	var l := doc.layers.add("head")
+	var fid := _square(doc, l, Vector2i(8, 8))
+	ShapeComponentOps.set_shape_component_master(doc, fid, true)
+	assert_false(ShapeComponentOps.can_become_shape_component(doc, fid))
+
+
+func test_can_become_shape_component_false_for_instance_member() -> void:
+	var doc := AssetDocument.new()
+	var l := doc.layers.add("head")
+	var fid := _square(doc, l, Vector2i(8, 8))
+	ShapeComponentOps.set_shape_component_master(doc, fid, true)
+	var inst := ShapeComponentOps.add_shape_instance(doc, fid)
+	assert_false(ShapeComponentOps.can_become_shape_component(doc, inst))
+
+
+func test_can_become_shape_component_false_for_border_face() -> void:
+	var doc := AssetDocument.new()
+	var l := doc.layers.add("head")
+	var fid := _square(doc, l, Vector2i(8, 8))
+	var border_id := TopologyOps.add_border(doc, fid)
+	assert_false(ShapeComponentOps.can_become_shape_component(doc, border_id))
+
+
+## Cross-feature exclusion: a face whose owning layer is part of a layer-level Component
+## INSTANCE tree is already fully geometry-derived by ComponentOps every tick -- a second
+## independent shape-instance derivation on top of that would fight it.
+func test_can_become_shape_component_false_inside_a_layer_instance_tree() -> void:
+	var doc := AssetDocument.new()
+	var master_layer := doc.layers.add("eye")
+	_square(doc, master_layer, Vector2i(8, 8))
+	ComponentOps.set_component_master(doc, master_layer, true)
+	var inst_layer := ComponentOps.add_instance(doc, master_layer)
+	var inst_fid: int = doc.faces.ids_in_layer(inst_layer)[0]
+	assert_false(ShapeComponentOps.can_become_shape_component(doc, inst_fid))
+
+
+func test_set_shape_component_master_toggles_on_and_off() -> void:
+	var doc := AssetDocument.new()
+	var l := doc.layers.add("head")
+	var fid := _square(doc, l, Vector2i(8, 8))
+	assert_true(ShapeComponentOps.set_shape_component_master(doc, fid, true))
+	assert_true(ShapeComponentOps.is_shape_component(doc, fid))
+	assert_true(ShapeComponentOps.set_shape_component_master(doc, fid, false))
+	assert_false(ShapeComponentOps.is_shape_component(doc, fid))
+
+
+func test_set_shape_component_master_false_refused_while_instances_exist() -> void:
+	var doc := AssetDocument.new()
+	var l := doc.layers.add("head")
+	var fid := _square(doc, l, Vector2i(8, 8))
+	ShapeComponentOps.set_shape_component_master(doc, fid, true)
+	ShapeComponentOps.add_shape_instance(doc, fid)
+	assert_false(ShapeComponentOps.set_shape_component_master(doc, fid, false))
+	assert_true(ShapeComponentOps.is_shape_component(doc, fid))
+
+
+## --- Instance creation (always same-layer) ------------------------------------------------------
+
+func test_add_shape_instance_refuses_non_master() -> void:
+	var doc := AssetDocument.new()
+	var l := doc.layers.add("head")
+	var fid := _square(doc, l, Vector2i(8, 8))
+	assert_eq(ShapeComponentOps.add_shape_instance(doc, fid), -1)
+
+
+func test_add_shape_instance_refuses_instance_as_master() -> void:
+	var doc := AssetDocument.new()
+	var l := doc.layers.add("head")
+	var fid := _square(doc, l, Vector2i(8, 8))
+	ShapeComponentOps.set_shape_component_master(doc, fid, true)
+	var inst := ShapeComponentOps.add_shape_instance(doc, fid)
+	assert_eq(ShapeComponentOps.add_shape_instance(doc, inst), -1)
+
+
+## The whole point of this feature: the instance always lands on the master's own layer, never
+## anywhere else -- no target parameter even exists.
+func test_add_shape_instance_always_lands_on_masters_own_layer() -> void:
+	var doc := AssetDocument.new()
+	var l := doc.layers.add("head")
+	var fid := _square(doc, l, Vector2i(8, 8))
+	ShapeComponentOps.set_shape_component_master(doc, fid, true)
+	var inst := ShapeComponentOps.add_shape_instance(doc, fid)
+	assert_ne(inst, -1)
+	assert_eq(doc.faces.get_face(inst).layer, l)
+
+
+func test_add_shape_instance_clones_shape_offset_by_default() -> void:
+	var doc := AssetDocument.new()
+	var l := doc.layers.add("head")
+	var fid := _square(doc, l, Vector2i(8, 8))
+	ShapeComponentOps.set_shape_component_master(doc, fid, true)
+	var inst := ShapeComponentOps.add_shape_instance(doc, fid)
+	assert_true(ShapeComponentOps.is_shape_instance(doc, inst))
+	var master_f := doc.faces.get_face(fid)
+	var inst_f := doc.faces.get_face(inst)
+	assert_ne(int(inst_f.loop[0]), int(master_f.loop[0]))  # genuinely new vertex ids, not shared
+	var mp := doc.vertices.get_pos(int(master_f.loop[0]))
+	var ip := doc.vertices.get_pos(int(inst_f.loop[0]))
+	assert_lt(ip.distance_to(mp + Vector2(1, 1)), 0.001)  # default offset (1,1)
+
+
+func test_find_shape_instances_and_is_shape_instance() -> void:
+	var doc := AssetDocument.new()
+	var l := doc.layers.add("head")
+	var fid := _square(doc, l, Vector2i(8, 8))
+	ShapeComponentOps.set_shape_component_master(doc, fid, true)
+	var a := ShapeComponentOps.add_shape_instance(doc, fid)
+	var b := ShapeComponentOps.add_shape_instance(doc, fid)
+	var found := ShapeComponentOps.find_shape_instances(doc, fid)
+	assert_eq(found.size(), 2)
+	assert_true(found.has(a))
+	assert_true(found.has(b))
+	assert_false(ShapeComponentOps.is_shape_instance(doc, fid))
+
+
+## --- First-instance directional naming (same convention as ComponentOps.add_instance) -----------
+
+func test_add_shape_instance_plain_name_gets_instance_suffix() -> void:
+	var doc := AssetDocument.new()
+	var l := doc.layers.add("head")
+	var fid := _square(doc, l, Vector2i(8, 8))
+	doc.faces.set_name(fid, "eye")
+	ShapeComponentOps.set_shape_component_master(doc, fid, true)
+	var inst := ShapeComponentOps.add_shape_instance(doc, fid)
+	assert_eq(doc.faces.get_face(inst).name, "eye instance")
+
+
+func test_add_shape_instance_first_instance_swaps_directional_word() -> void:
+	var doc := AssetDocument.new()
+	var l := doc.layers.add("head")
+	var fid := _square(doc, l, Vector2i(8, 8))
+	doc.faces.set_name(fid, "eye L")
+	ShapeComponentOps.set_shape_component_master(doc, fid, true)
+	var inst := ShapeComponentOps.add_shape_instance(doc, fid)
+	assert_eq(doc.faces.get_face(inst).name, "eye R")
+
+
+## An explicit FaceData.side tag takes priority over name text: the instance keeps the master's
+## own name (no " instance" suffix, badge carries the distinction) and gets the opposite tag.
+func test_add_shape_instance_first_instance_with_explicit_side_tag_keeps_name_swaps_tag() -> void:
+	var doc := AssetDocument.new()
+	var l := doc.layers.add("head")
+	var fid := _square(doc, l, Vector2i(8, 8))
+	doc.faces.set_name(fid, "eye")
+	doc.faces.set_side(fid, "left")
+	ShapeComponentOps.set_shape_component_master(doc, fid, true)
+	var inst := ShapeComponentOps.add_shape_instance(doc, fid)
+	assert_eq(doc.faces.get_face(inst).name, "eye")
+	assert_eq(doc.faces.get_face(inst).side, "right")
+
+
+func test_add_shape_instance_second_instance_falls_back_to_plain_suffix() -> void:
+	var doc := AssetDocument.new()
+	var l := doc.layers.add("head")
+	var fid := _square(doc, l, Vector2i(8, 8))
+	doc.faces.set_name(fid, "eye L")
+	ShapeComponentOps.set_shape_component_master(doc, fid, true)
+	ShapeComponentOps.add_shape_instance(doc, fid)
+	var second := ShapeComponentOps.add_shape_instance(doc, fid)
+	assert_eq(doc.faces.get_face(second).name, "eye L instance")
+
+
+## --- Live resync ---------------------------------------------------------------------------------
+
+func test_resync_propagates_vertex_move() -> void:
+	var doc := AssetDocument.new()
+	var l := doc.layers.add("head")
+	var fid := _square(doc, l, Vector2i(8, 8))
+	ShapeComponentOps.set_shape_component_master(doc, fid, true)
+	var inst := ShapeComponentOps.add_shape_instance(doc, fid)
+	for v in doc.faces.get_face(fid).loop:
+		doc.vertices.set_pos(int(v), doc.vertices.get_pos(int(v)) + Vector2(10, 0))
+	ShapeComponentOps.resync_shape_instances(doc)
+	var mp := doc.vertices.get_pos(int(doc.faces.get_face(fid).loop[0]))
+	var ip := doc.vertices.get_pos(int(doc.faces.get_face(inst).loop[0]))
+	assert_lt(ip.distance_to(mp + Vector2(1, 1)), 0.001)  # offset preserved through the move
+
+
+func test_resync_propagates_fill_change() -> void:
+	var doc := AssetDocument.new()
+	var l := doc.layers.add("head")
+	var fid := _square(doc, l, Vector2i(8, 8), 2, Color.RED)
+	ShapeComponentOps.set_shape_component_master(doc, fid, true)
+	var inst := ShapeComponentOps.add_shape_instance(doc, fid)
+	doc.faces.set_fill(fid, Color.GREEN)
+	ShapeComponentOps.resync_shape_instances(doc)
+	assert_eq(doc.faces.get_face(inst).fill, Color.GREEN)
+
+
+func test_resync_propagates_edge_curve() -> void:
+	var doc := AssetDocument.new()
+	var l := doc.layers.add("head")
+	var fid := _square(doc, l, Vector2i(8, 8))
+	ShapeComponentOps.set_shape_component_master(doc, fid, true)
+	var inst := ShapeComponentOps.add_shape_instance(doc, fid)
+	var master_f := doc.faces.get_face(fid)
+	var eid := doc.edges.find_between(int(master_f.loop[0]), int(master_f.loop[1]))
+	var e := doc.edges.get_edge(eid)
+	e.curve = EdgeData.CurveKind.QUAD
+	e.cp1 = Vector2(0.5, 0.5)
+	ShapeComponentOps.resync_shape_instances(doc)
+	var inst_f := doc.faces.get_face(inst)
+	var inst_eid := doc.edges.find_between(int(inst_f.loop[0]), int(inst_f.loop[1]))
+	var inst_e := doc.edges.get_edge(inst_eid)
+	assert_eq(inst_e.curve, EdgeData.CurveKind.QUAD)
+	assert_lt(inst_e.cp1.distance_to(Vector2(0.5, 0.5)), 0.001)
+
+
+func test_resync_recreates_deleted_instance_vertex_and_edge() -> void:
+	var doc := AssetDocument.new()
+	var l := doc.layers.add("head")
+	var fid := _square(doc, l, Vector2i(8, 8))
+	ShapeComponentOps.set_shape_component_master(doc, fid, true)
+	var inst := ShapeComponentOps.add_shape_instance(doc, fid)
+	var inst_f := doc.faces.get_face(inst)
+	var removed_vid := int(inst_f.loop[0])
+	doc.vertices.remove(removed_vid)
+	ShapeComponentOps.resync_shape_instances(doc)
+	assert_false(doc.vertices.has(removed_vid))  # old id is gone, a fresh one was minted in its place
+	assert_eq(doc.faces.get_face(inst).loop.size(), doc.faces.get_face(fid).loop.size())
+
+
+## --- Self-healing (the "no gating code needed anywhere else" claim) -----------------------------
+
+func test_self_healing_reverts_locked_instance_face_edit() -> void:
+	var doc := AssetDocument.new()
+	var l := doc.layers.add("head")
+	var fid := _square(doc, l, Vector2i(8, 8), 2, Color.RED)
+	ShapeComponentOps.set_shape_component_master(doc, fid, true)
+	var inst := ShapeComponentOps.add_shape_instance(doc, fid)  # readonly by default
+	doc.faces.set_fill(inst, Color.BLUE)  # direct mutation, bypassing record_fill_override entirely
+	ShapeComponentOps.resync_shape_instances(doc)
+	assert_eq(doc.faces.get_face(inst).fill, Color.RED)
+
+
+## A deleted master leaves the instance frozen as plain data instead of erroring -- same "silently
+## skip a border whose parent is gone" precedent TopologyOps.resync_borders sets.
+func test_resync_silently_skips_instance_whose_master_is_gone() -> void:
+	var doc := AssetDocument.new()
+	var l := doc.layers.add("head")
+	var fid := _square(doc, l, Vector2i(8, 8), 2, Color.RED)
+	ShapeComponentOps.set_shape_component_master(doc, fid, true)
+	var inst := ShapeComponentOps.add_shape_instance(doc, fid)
+	TopologyOps.delete_shape(doc, fid)
+	ShapeComponentOps.resync_shape_instances(doc)  # must not error
+	assert_true(doc.faces.has(inst))
+	assert_eq(doc.faces.get_face(inst).fill, Color.RED)
+
+
+## --- Flip / offset transform ---------------------------------------------------------------------
+
+func test_flip_reverses_face_loop_winding() -> void:
+	var doc := AssetDocument.new()
+	var l := doc.layers.add("head")
+	var fid := _square(doc, l, Vector2i(8, 8))
+	ShapeComponentOps.set_shape_component_master(doc, fid, true)
+	var inst := ShapeComponentOps.add_shape_instance(doc, fid)
+	ShapeComponentOps.set_shape_instance_flip(doc, inst, true)
+	ShapeComponentOps.resync_shape_instances(doc)
+	var mf := doc.faces.get_face(fid)
+	var inst_f := doc.faces.get_face(inst)
+	var vmap: Dictionary = inst_f.instance_vertex_map
+	var n := mf.loop.size()
+	var expected := PackedInt32Array()
+	for i in n:
+		expected.append(int(vmap[int(mf.loop[n - 1 - i])]))
+	assert_eq(inst_f.loop, expected)
+
+
+func test_flip_mirrors_vertex_positions_about_master_bbox() -> void:
+	var doc := AssetDocument.new()
+	var l := doc.layers.add("head")
+	var fid := _square(doc, l, Vector2i(8, 8), 2)  # corners (6,6)-(10,10), bbox min.x+max.x = 16
+	ShapeComponentOps.set_shape_component_master(doc, fid, true)
+	var inst := ShapeComponentOps.add_shape_instance(doc, fid)
+	ShapeComponentOps.set_shape_instance_offset(doc, inst, Vector2i.ZERO)
+	ShapeComponentOps.set_shape_instance_flip(doc, inst, true)
+	ShapeComponentOps.resync_shape_instances(doc)
+	var vmap: Dictionary = doc.faces.get_face(inst).instance_vertex_map
+	for v in doc.faces.get_face(fid).loop:
+		var mp := doc.vertices.get_pos(int(v))
+		var ip := doc.vertices.get_pos(int(vmap[int(v)]))
+		assert_lt(ip.distance_to(Vector2(16.0 - mp.x, mp.y)), 0.001)
+
+
+func test_offset_translates_every_vertex() -> void:
+	var doc := AssetDocument.new()
+	var l := doc.layers.add("head")
+	var fid := _square(doc, l, Vector2i(8, 8))
+	ShapeComponentOps.set_shape_component_master(doc, fid, true)
+	var inst := ShapeComponentOps.add_shape_instance(doc, fid)
+	ShapeComponentOps.set_shape_instance_offset(doc, inst, Vector2i(5, -3))
+	ShapeComponentOps.resync_shape_instances(doc)
+	var mf := doc.faces.get_face(fid)
+	var inst_f := doc.faces.get_face(inst)
+	for i in mf.loop.size():
+		var mp := doc.vertices.get_pos(int(mf.loop[i]))
+		var ip := doc.vertices.get_pos(int(inst_f.loop[i]))
+		assert_lt(ip.distance_to(mp + Vector2(5, -3)), 0.001)
+
+
+## --- Border integration (composes for free via hook ordering, not shared code) -------------------
+
+## A Border added directly on the instance face derives from the instance's OWN already-synced
+## geometry (see .claude/docs/COMPONENTS.md's "No Border-specific code" -- calling shape-instance
+## resync before Border resync is what makes this correct, not any Border-aware code here).
+func test_border_added_directly_on_instance_tracks_its_own_offset() -> void:
+	var doc := AssetDocument.new()
+	var l := doc.layers.add("head")
+	var fid := _square(doc, l, Vector2i(8, 8))
+	ShapeComponentOps.set_shape_component_master(doc, fid, true)
+	var inst := ShapeComponentOps.add_shape_instance(doc, fid)
+	ShapeComponentOps.resync_shape_instances(doc)
+	var border_id := TopologyOps.add_border(doc, inst)
+	assert_ne(border_id, -1)
+	for v in doc.faces.get_face(fid).loop:
+		doc.vertices.set_pos(int(v), doc.vertices.get_pos(int(v)) + Vector2(20, 0))
+	ShapeComponentOps.resync_shape_instances(doc)
+	TopologyOps.resync_borders(doc)
+	var border_f := doc.faces.get_face(border_id)
+	assert_eq(border_f.loop.size(), doc.faces.get_face(inst).loop.size())
+
+
+## --- Color overrides + lock/reset lifecycle -------------------------------------------------------
+
+func test_record_fill_override_ignored_while_locked_applied_once_unlocked() -> void:
+	var doc := AssetDocument.new()
+	var l := doc.layers.add("head")
+	var fid := _square(doc, l, Vector2i(8, 8), 2, Color.RED)
+	ShapeComponentOps.set_shape_component_master(doc, fid, true)
+	var inst := ShapeComponentOps.add_shape_instance(doc, fid)
+	ShapeComponentOps.record_fill_override(doc, [inst], Color.BLUE)
+	assert_false(doc.faces.get_face(inst).instance_fill_override)
+	ShapeComponentOps.set_shape_instance_unlocked(doc, inst, true)
+	ShapeComponentOps.record_fill_override(doc, [inst], Color.BLUE)
+	assert_true(doc.faces.get_face(inst).instance_fill_override)
+	ShapeComponentOps.resync_shape_instances(doc)
+	assert_eq(doc.faces.get_face(inst).fill, Color.BLUE)
+
+
+func test_record_fill_override_ignored_for_gradient_master_face() -> void:
+	var doc := AssetDocument.new()
+	var l := doc.layers.add("head")
+	var fid := _square(doc, l, Vector2i(8, 8))
+	var stops: Array[FaceGradient.Stop] = []
+	doc.faces.set_gradient(fid, FaceGradient.make_default(FaceGradient.Kind.LINEAR, stops, Rect2(Vector2(6, 6), Vector2(4, 4))))
+	ShapeComponentOps.set_shape_component_master(doc, fid, true)
+	var inst := ShapeComponentOps.add_shape_instance(doc, fid)
+	ShapeComponentOps.set_shape_instance_unlocked(doc, inst, true)
+	ShapeComponentOps.record_fill_override(doc, [inst], Color.BLUE)
+	assert_false(doc.faces.get_face(inst).instance_fill_override)
+
+
+func test_lock_clears_fill_override_and_reverts_color_on_resync() -> void:
+	var doc := AssetDocument.new()
+	var l := doc.layers.add("head")
+	var fid := _square(doc, l, Vector2i(8, 8), 2, Color.RED)
+	ShapeComponentOps.set_shape_component_master(doc, fid, true)
+	var inst := ShapeComponentOps.add_shape_instance(doc, fid)
+	ShapeComponentOps.set_shape_instance_unlocked(doc, inst, true)
+	ShapeComponentOps.record_fill_override(doc, [inst], Color.BLUE)
+	ShapeComponentOps.resync_shape_instances(doc)
+	assert_eq(doc.faces.get_face(inst).fill, Color.BLUE)
+	ShapeComponentOps.set_shape_instance_unlocked(doc, inst, false)
+	assert_false(doc.faces.get_face(inst).instance_fill_override)
+	ShapeComponentOps.resync_shape_instances(doc)
+	assert_eq(doc.faces.get_face(inst).fill, Color.RED)
+
+
+func test_record_and_clear_vertex_overrides() -> void:
+	var doc := AssetDocument.new()
+	var l := doc.layers.add("head")
+	var fid := _square(doc, l, Vector2i(8, 8))
+	ShapeComponentOps.set_shape_component_master(doc, fid, true)
+	var inst := ShapeComponentOps.add_shape_instance(doc, fid)
+	ShapeComponentOps.set_shape_instance_unlocked(doc, inst, true)
+	var master_vid := int(doc.faces.get_face(fid).loop[0])
+	var inst_vid := int(doc.faces.get_face(inst).instance_vertex_map[master_vid])
+	ShapeComponentOps.record_vertex_overrides(doc, [inst_vid], Color.GREEN)
+	ShapeComponentOps.resync_shape_instances(doc)
+	assert_true(doc.vertices.has_color(inst_vid))
+	assert_eq(doc.vertices.get_color(inst_vid), Color.GREEN)
+	ShapeComponentOps.clear_vertex_overrides(doc, [inst_vid])
+	ShapeComponentOps.resync_shape_instances(doc)
+	assert_false(doc.vertices.has_color(inst_vid))  # master vertex was never painted either
+
+
+func test_vertex_override_ignored_while_locked() -> void:
+	var doc := AssetDocument.new()
+	var l := doc.layers.add("head")
+	var fid := _square(doc, l, Vector2i(8, 8))
+	ShapeComponentOps.set_shape_component_master(doc, fid, true)
+	var inst := ShapeComponentOps.add_shape_instance(doc, fid)  # readonly
+	var master_vid := int(doc.faces.get_face(fid).loop[0])
+	var inst_vid := int(doc.faces.get_face(inst).instance_vertex_map[master_vid])
+	ShapeComponentOps.record_vertex_overrides(doc, [inst_vid], Color.GREEN)
+	assert_false(doc.faces.get_face(inst).instance_vertex_color_overrides.has(master_vid))
+
+
+## --- Detach ----------------------------------------------------------------------------------
+
+func test_detach_shape_instance_freezes_geometry_and_stops_sync() -> void:
+	var doc := AssetDocument.new()
+	var l := doc.layers.add("head")
+	var fid := _square(doc, l, Vector2i(8, 8), 2, Color.RED)
+	ShapeComponentOps.set_shape_component_master(doc, fid, true)
+	var inst := ShapeComponentOps.add_shape_instance(doc, fid)
+	ShapeComponentOps.detach_shape_instance(doc, inst)
+	assert_false(ShapeComponentOps.is_shape_instance(doc, inst))
+	assert_eq(doc.faces.get_face(inst).fill, Color.RED)  # frozen at whatever it last resolved to
+	doc.faces.set_fill(fid, Color.BLUE)
+	for v in doc.faces.get_face(fid).loop:
+		doc.vertices.set_pos(int(v), doc.vertices.get_pos(int(v)) + Vector2(50, 0))
+	ShapeComponentOps.resync_shape_instances(doc)
+	assert_eq(doc.faces.get_face(inst).fill, Color.RED)  # no longer tracks the master at all
+
+
+## --- Same-layer invariant guards (TopologyOps.move_shape_to_layer / delete_shape gating lives in
+## main/editor_shell.gd -- these test the pure ShapeComponentOps predicates that gate them) --------
+
+func test_move_to_layer_guard_predicate_true_for_master_and_instance() -> void:
+	var doc := AssetDocument.new()
+	var l := doc.layers.add("head")
+	var fid := _square(doc, l, Vector2i(8, 8))
+	ShapeComponentOps.set_shape_component_master(doc, fid, true)
+	var inst := ShapeComponentOps.add_shape_instance(doc, fid)
+	assert_true(ShapeComponentOps.is_shape_component(doc, fid))
+	assert_true(ShapeComponentOps.is_shape_instance(doc, inst))
+
+
+func test_delete_guard_predicate_nonempty_while_instances_exist() -> void:
+	var doc := AssetDocument.new()
+	var l := doc.layers.add("head")
+	var fid := _square(doc, l, Vector2i(8, 8))
+	ShapeComponentOps.set_shape_component_master(doc, fid, true)
+	ShapeComponentOps.add_shape_instance(doc, fid)
+	assert_false(ShapeComponentOps.find_shape_instances(doc, fid).is_empty())

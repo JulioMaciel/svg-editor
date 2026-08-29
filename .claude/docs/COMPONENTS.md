@@ -223,3 +223,96 @@ Because resync writes ordinary, resolved `FaceData`/`EdgeData`/`VertexStore` ent
 renderer/exporter (`CanvasView`, `SvgExporter`, the atlas bakers) sees an instance's geometry as just
 more ordinary faces/edges at their own layer/z-order slot — the same "a Border is just another face"
 property Border rendering already has. No Component/Instance awareness exists in any of them.
+
+## Shape Components — the same idea, one shape at a time
+
+A second, narrower version of the same mechanism, one level down: any single shape (face) can be
+marked a Shape Component (`FaceData.component_master`); "Add Instance" clones just that one face,
+live-synced the same way. The one deliberate difference from the layer-level version above: a shape
+instance **always lives on the master's own layer** — same direct-parent-shape siblings only, e.g.
+two eye shapes inside one "Head" layer. There is no target to choose, and the layer-level system's
+whole cross-layer story (any layer anywhere in the asset) simply doesn't apply here.
+
+That restriction isn't just narrower UX — it's what makes this version so much smaller than the
+layer-level one:
+- **No layer-tree reconciliation.** A shape-component's master is exactly one face — no sub-layer
+  tree to mint/prune (`ComponentOps._sync_layers` and its whole tier have no counterpart here).
+- **No delete-cascade dialog.** Master and every instance always share one `LayerData`, so deleting
+  that layer already takes all of them out together via the ordinary cascade — nothing can be
+  orphaned by a *different* layer's deletion the way a layer-level instance elsewhere in the asset
+  could be. Deleting just the master face directly (not the whole layer) while instances still exist
+  is simply refused (same "detach/delete those first" idiom `ComponentOps.set_component_master`
+  already uses for unmarking a master), no dialog needed.
+- **No face/layer id map.** The instance IS the mapped target (there's only ever one target face),
+  so only its own vertices/edges need remembering across ticks — two maps instead of `LayerData`'s
+  four, and no override *dict* for fill either (one face, so two scalar fields do it).
+- **No Border-specific code.** Ordering matters instead: `ShapeComponentOps.resync_shape_instances`
+  runs BEFORE `TopologyOps.resync_borders` (the opposite order from the layer-level composition
+  below), so a Border added directly on a shape-instance face derives from that face's already-fresh
+  geometry the same tick — Border and Shape Component compose for free, no shared code at all.
+
+## Data model — new fields on `FaceData` (`documents/face_data.gd`)
+
+```gdscript
+var component_master: bool = false   # explicit marker: this shape is a reusable component
+var instance_of: int = -1            # the master face id this face is a live instance of, or -1
+var instance_offset: Vector2i = Vector2i.ZERO
+var instance_flip_h: bool = false
+var instance_unlocked: bool = false  # false = readonly (position/flip only), same as LayerData's
+var instance_vertex_map: Dictionary[int, int] = {}  # master vertex id -> this face's vertex id
+var instance_edge_map: Dictionary[int, int] = {}    # master edge id -> this face's edge id
+var instance_fill_override: bool = false            # unlocked override, flat-fill masters only
+var instance_fill_override_color: Color = Color.WHITE
+var instance_vertex_color_overrides: Dictionary[int, Color] = {}  # master vertex id -> color
+```
+
+`name`/`side`/`side_v`/`side_r`/`hidden`/`use_parent_name`/`border_of`/`tint_target` are all
+independent per shape, never forced by resync — same precedent as the layer version's instance ROOT
+layer (only a cloned *child* face's name gets force-copied there; a shape-component's master/instance
+*is* the identity-bearing row, exactly like an instance root layer is). First-instance naming reuses
+the exact same "Directional duplicate naming" convention (opposite side tag, or a swapped
+left/right word in the name) via `TopologyOps.opposite_side_h/_v/_r`/`opposite_directional_name`.
+
+## Sync engine — `features/shape_component_ops.gd` (`class_name ShapeComponentOps`)
+
+Structured directly on `ComponentOps`, dropping the whole layer-tree tier. `can_become_shape_component`
+also refuses a face whose owning layer is part of a layer-level Component **instance** tree
+(`ComponentOps.is_instance`) — that face's geometry is already fully derived by the layer-level
+resync every tick, so a second independent derivation on top would fight it. Being inside a
+layer-level Component **master**'s tree is fine.
+
+`add_shape_instance(doc, master_fid)` always creates the new face on `master.layer`.
+`resync_shape_instances(doc)` mints/prunes the instance's own vertices (from `master.loop`) and
+edges (from `TopologyOps.boundary_edge_ids(doc, master_fid)`), transforms them through the same
+flip-about-bbox-then-offset rule as the layer version, and rebuilds the instance's own `loop`
+through the vertex map. Hooked into `ToolContext.end_change()`/`emit_live_change()` as the FIRST
+resync call, ahead of `TopologyOps.resync_borders` and `ComponentOps.resync_instances` (see "No
+Border-specific code" above for why the order matters).
+
+Override flow mirrors `ComponentOps`'s 3 one-line hooks in `features/paint_apply.gd`/
+`features/recolor_session.gd`, but `record_fill_override` needs no `owning_instance_face`-style
+indirection — the override always targets the face itself, since a shape instance IS the mapped
+target rather than a root holding overrides for many faces.
+
+## Layers panel — same actions, one shape row at a time
+
+`ui/layers_panel.gd`'s shape-row context menu gets the same "Make Component" / "Add Instance" +
+"Remove Component" / "Instance Offset/Flip…" + "Allow Color Overrides"/"Lock Colors" +
+"Detach from Component" set the layer-row menu has (see `_on_shape_context`'s SINGLE branch),
+dispatched through new `shape_component_master_requested`/`add_shape_instance_requested`/
+`shape_instance_transform_requested`/`shape_instance_unlocked_requested`/
+`detach_shape_instance_requested` signals. The Offset/Flip popup reuses the SAME
+`InstanceTransformPopup` widget the layer version opens (it's generic: two integer spinboxes + a
+flip checkbutton) — `main/editor_shell.gd` just tracks which kind of target
+(`_editing_instance_root_id` vs `_editing_shape_instance_id`) the shared preview/commit/cancel
+handlers should write back to.
+
+`_ShapeRow` gained the same filled-diamond-master / hollow-diamond-instance badge `_Row` already
+draws for layer rows (small duplicate into this sibling row class, same precedent `_draw_side_badge`/
+`_draw_eye` already set), placed left of the existing tint-target badge slot.
+
+Two existing shape actions gate on the same-layer invariant, checked in `main/editor_shell.gd`
+before calling into `TopologyOps` (see `ShapeComponentOps.find_shape_instances`/
+`is_shape_component`/`is_shape_instance`): deleting a master shape with live instances, and moving
+a master or instance shape to a different layer, are both refused with a flash warning instead of
+proceeding.

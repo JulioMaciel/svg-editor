@@ -69,6 +69,7 @@ func commit(c: Color) -> void:
 	_ctx.begin_change()
 	_apply(c)
 	ComponentOps.record_overrides(_ctx.doc, _faces.keys(), c)
+	ShapeComponentOps.record_fill_override(_ctx.doc, _faces.keys(), c)
 	_ctx.end_change()
 
 

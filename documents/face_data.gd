@@ -39,6 +39,23 @@ var use_parent_name: bool = false  # opts this shape into TopologyOps.shape_uses
 var border_of: int = -1  # -1: not a border. Otherwise the id of the parent face this is a live-linked 1-unit-outward Border for -- see .claude/docs/BORDER_SHAPES.md. Border geometry is derived (TopologyOps.resync_borders), never hand-edited.
 var tint_target: bool = false  # Atlas Export: this face's fill is replaced per color-variant bake (e.g. creature skin) -- see .claude/docs/CREATURE_COLOR_VARIANTS.md. Only honored when flat-fill (gradient == null and pattern_recipe == -1); silently ignored otherwise.
 
+## Shape Component/Instance (see .claude/docs/COMPONENTS.md's "Shape Components" section) --
+## same idea as LayerData's component_master/instance_of, scoped to exactly one face instead of
+## a whole layer/sub-layer tree, and restricted to same-layer instancing only. No face/layer map
+## needed (the instance IS the mapped target), and no override dict for fill (one face, so two
+## scalar fields do it) -- both simplifications only possible because the scope is one face, not
+## a tree of many.
+var component_master: bool = false  # explicit marker: this shape is a reusable component
+var instance_of: int = -1  # the master face id this face is a live instance of, or -1
+var instance_offset: Vector2i = Vector2i.ZERO
+var instance_flip_h: bool = false
+var instance_unlocked: bool = false  # false = readonly (position/flip only), same as LayerData's
+var instance_vertex_map: Dictionary[int, int] = {}  # master vertex id -> this face's vertex id
+var instance_edge_map: Dictionary[int, int] = {}  # master edge id -> this face's edge id
+var instance_fill_override: bool = false  # unlocked override, flat-fill masters only
+var instance_fill_override_color: Color = Color.WHITE
+var instance_vertex_color_overrides: Dictionary[int, Color] = {}  # master vertex id -> color
+
 
 ## Which of the two mutually-exclusive TINT styles this face currently resolves to (texture is a
 ## separate, independent axis — see has_texture()) — drives the Gradient tool auto-activate on
@@ -89,6 +106,29 @@ func to_json() -> Dictionary:
 		d["border_of"] = border_of
 	if tint_target:
 		d["tint_target"] = true
+	if component_master:
+		d["component_master"] = true
+	if instance_of != -1:
+		d["instance_of"] = instance_of
+		d["instance_offset"] = [instance_offset.x, instance_offset.y]
+		d["instance_flip_h"] = instance_flip_h
+		d["instance_unlocked"] = instance_unlocked
+		var vm: Dictionary = {}
+		for key in instance_vertex_map:
+			vm[str(key)] = int(instance_vertex_map[key])
+		d["instance_vertex_map"] = vm
+		var em: Dictionary = {}
+		for key in instance_edge_map:
+			em[str(key)] = int(instance_edge_map[key])
+		d["instance_edge_map"] = em
+		if instance_fill_override:
+			d["instance_fill_override"] = true
+			d["instance_fill_override_color"] = instance_fill_override_color.to_html(true)
+		if not instance_vertex_color_overrides.is_empty():
+			var vo: Dictionary = {}
+			for vid in instance_vertex_color_overrides:
+				vo[str(vid)] = (instance_vertex_color_overrides[vid] as Color).to_html(true)
+			d["instance_vertex_color_overrides"] = vo
 	return d
 
 
@@ -109,4 +149,23 @@ static func from_json(d: Dictionary) -> FaceData:
 	f.use_parent_name = bool(d.get("use_parent_name", false))
 	f.border_of = int(d.get("border_of", -1))
 	f.tint_target = bool(d.get("tint_target", false))
+	f.component_master = bool(d.get("component_master", false))
+	f.instance_of = int(d.get("instance_of", -1))
+	if d.has("instance_offset"):
+		var off: Array = d["instance_offset"]
+		f.instance_offset = Vector2i(int(off[0]), int(off[1]))
+	f.instance_flip_h = bool(d.get("instance_flip_h", false))
+	f.instance_unlocked = bool(d.get("instance_unlocked", false))
+	var vm: Dictionary = d.get("instance_vertex_map", {})
+	for key in vm:
+		f.instance_vertex_map[int(key)] = int(vm[key])
+	var em: Dictionary = d.get("instance_edge_map", {})
+	for key in em:
+		f.instance_edge_map[int(key)] = int(em[key])
+	f.instance_fill_override = bool(d.get("instance_fill_override", false))
+	if d.has("instance_fill_override_color"):
+		f.instance_fill_override_color = Color.html(String(d["instance_fill_override_color"]))
+	var vo: Dictionary = d.get("instance_vertex_color_overrides", {})
+	for key in vo:
+		f.instance_vertex_color_overrides[int(key)] = Color.html(String(vo[key]))
 	return f

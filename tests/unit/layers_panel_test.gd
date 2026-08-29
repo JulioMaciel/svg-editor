@@ -1571,8 +1571,8 @@ func test_shape_row_right_click_single_selection_shows_expected_menu() -> void:
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
 	# no border yet, flat fill -- Duplicate/Delete/sep/4 Select .../sep/Add Border/Mark as Tint Target/
 	# sep/Copy Painting/Paste Painting/sep/Left/Center/Right/sep/Top/Center/Bottom/sep/Inner/Outer/
-	# sep/Use Parent Name
-	assert_eq(panel._shape_popup.item_count, 26)
+	# sep/Use Parent Name/sep/Make Component (eligible, see ShapeComponentOps.can_become_shape_component)
+	assert_eq(panel._shape_popup.item_count, 28)
 	assert_eq(panel._shape_popup.get_item_text(0), "Duplicate")
 	assert_eq(panel._shape_popup.get_item_text(1), "Delete")
 	assert_eq(panel._shape_popup.get_item_text(3), "Select Vertices")
@@ -2036,7 +2036,7 @@ func test_shape_row_context_menu_omits_border_item_once_shape_already_has_one() 
 	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)  # the parent shape's own row
 	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
-	assert_eq(panel._shape_popup.item_count, 25)  # no border-related item, still Mark as Tint Target (flat fill), plus sep/Copy+Paste Painting/sep/Left/Center/Right/sep/Top/Center/Bottom/sep/Inner/Outer/sep/Use Parent Name
+	assert_eq(panel._shape_popup.item_count, 27)  # no border-related item, still Mark as Tint Target (flat fill), plus sep/Copy+Paste Painting/sep/Left/Center/Right/sep/Top/Center/Bottom/sep/Inner/Outer/sep/Use Parent Name/sep/Make Component
 	assert_eq(panel._shape_popup.get_item_text(8), "Mark as Tint Target")
 
 

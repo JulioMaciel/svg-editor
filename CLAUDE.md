@@ -47,7 +47,9 @@ Project knowledge split across in-repo, version-controlled files:
   `COMPONENTS.md` (Components & Instances — reusable, live-synced layer/sub-layer trees, added via
   the Layers panel's "Make Component"/"Add Instance" — the Border precedent's live-resync idea
   extended from one derived face to a whole cloned tree with a persisted id map; an instance can be
-  offset/flipped and, once unlocked, recolored independently, but never re-textured).
+  offset/flipped and, once unlocked, recolored independently, but never re-textured — also covers
+  Shape Components, the same idea scoped to a single shape and restricted to same-layer instancing
+  only).
   Spin a new one
   out when a Standing decisions entry
   for a single feature grows past a few paragraphs, or (per a 2026-07-17 pass) when several already

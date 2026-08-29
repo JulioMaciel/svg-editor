@@ -1,0 +1,367 @@
+class_name ShapeComponentOps
+extends RefCounted
+## Shape Component/Instance: a reusable single FACE ("Shape Component", FaceData.component_master)
+## can have one or more live-linked "Instance" copies -- but ALWAYS on the same layer as the
+## master (FaceData.instance_of + FaceData.layer, see .claude/docs/COMPONENTS.md's "Shape
+## Components" section). This is the one-shape-scoped sibling of ComponentOps (layer/sub-layer
+## trees, any layer in the asset) -- same live-sync idea, dropped down to a single face so the
+## whole layer-tree reconciliation tier (_sync_layers, the four id maps, the delete-cascade
+## dialog) simply doesn't apply: master and every instance always live in the same LayerData, so
+## deleting that layer already takes all of them out together.
+##
+## Self-healing by construction, same as ComponentOps: every mapped instance vertex/edge/the
+## instance face's own loop/fill/gradient/pattern_recipe/vertex-paint are OVERWRITTEN
+## unconditionally from the master (or an override field) on every resync tick. A LOCKED
+## instance is therefore protected with zero gating code anywhere else in the codebase. The only
+## state that must persist across ticks beyond the two id maps is the fill-override pair and the
+## vertex-color-override dict, written only via record_fill_override/record_vertex_overrides,
+## and only while that instance is unlocked -- re-locking (set_shape_instance_unlocked(false))
+## clears both outright.
+
+
+## True if `seed_id` is eligible to become a shape component: it exists, isn't already one,
+## isn't itself part of any instance chain, isn't a Border (a Border's geometry is already
+## derived from its own parent, see TopologyOps.resync_borders -- layering shape-instance sync on
+## top of that would fight it), and its owning layer isn't part of a layer-level Component
+## INSTANCE tree (ComponentOps.resync_instances already fully overwrites that face's geometry
+## every tick from a different master -- a second independent derivation on top would fight it
+## too). Being inside a layer-level Component MASTER's tree is fine.
+static func can_become_shape_component(doc: AssetDocument, seed_id: int) -> bool:
+	var f := doc.faces.get_face(seed_id)
+	if f == null or f.component_master or f.instance_of != -1 or f.border_of != -1:
+		return false
+	return not ComponentOps.is_instance(doc, f.layer)
+
+
+## Marks/unmarks `seed_id` as a shape component. Marking refuses (false) unless
+## can_become_shape_component; unmarking refuses (false) while any instance of it still exists
+## (detach or delete those first).
+static func set_shape_component_master(doc: AssetDocument, seed_id: int, value: bool) -> bool:
+	var f := doc.faces.get_face(seed_id)
+	if f == null:
+		return false
+	if value:
+		if not can_become_shape_component(doc, seed_id):
+			return false
+		f.component_master = true
+		return true
+	if not find_shape_instances(doc, seed_id).is_empty():
+		return false
+	f.component_master = false
+	return true
+
+
+static func is_shape_component(doc: AssetDocument, seed_id: int) -> bool:
+	var f := doc.faces.get_face(seed_id)
+	return f != null and f.component_master
+
+
+static func is_shape_instance(doc: AssetDocument, seed_id: int) -> bool:
+	var f := doc.faces.get_face(seed_id)
+	return f != null and f.instance_of != -1
+
+
+## Every instance face id currently linked to master face `master_fid`.
+static func find_shape_instances(doc: AssetDocument, master_fid: int) -> Array[int]:
+	var out: Array[int] = []
+	for id in doc.faces.ids():
+		var f := doc.faces.get_face(id)
+		if f != null and f.instance_of == master_fid:
+			out.append(id)
+	return out
+
+
+static func set_shape_instance_offset(doc: AssetDocument, instance_fid: int, offset: Vector2i) -> void:
+	var f := doc.faces.get_face(instance_fid)
+	if f != null and f.instance_of != -1:
+		f.instance_offset = offset
+
+
+static func set_shape_instance_flip(doc: AssetDocument, instance_fid: int, flip_h: bool) -> void:
+	var f := doc.faces.get_face(instance_fid)
+	if f != null and f.instance_of != -1:
+		f.instance_flip_h = flip_h
+
+
+## `unlocked == false` also clears the fill override and every vertex-color override (re-locking
+## discards them outright, snapping back to the master's own colors on the next resync).
+static func set_shape_instance_unlocked(doc: AssetDocument, instance_fid: int, unlocked: bool) -> void:
+	var f := doc.faces.get_face(instance_fid)
+	if f == null or f.instance_of == -1:
+		return
+	f.instance_unlocked = unlocked
+	if not unlocked:
+		f.instance_fill_override = false
+		f.instance_vertex_color_overrides.clear()
+
+
+## `vertex_id` -> `{"instance_face_id": int, "master_vertex_id": int}` if it's a mapped vertex of
+## some shape instance, else `{}`. Linear scan, same idiom as ComponentOps.owning_instance_vertex
+## -- a vertex can be shared by several faces' loops, so there's no faster lookup than a scan.
+static func owning_instance_vertex(doc: AssetDocument, vertex_id: int) -> Dictionary:
+	for id in doc.faces.ids():
+		var f := doc.faces.get_face(id)
+		if f == null or f.instance_of == -1:
+			continue
+		for master_vid in f.instance_vertex_map:
+			if int(f.instance_vertex_map[master_vid]) == vertex_id:
+				return {"instance_face_id": id, "master_vertex_id": int(master_vid)}
+	return {}
+
+
+## Records a flat-fill override for whichever of `face_ids` are themselves an unlocked instance
+## face AND whose master face is flat-filled (gradient == null) -- mirrors
+## ComponentOps.record_overrides' own eligibility. No indirection needed (unlike the layer
+## version): the override always targets the face itself, since a shape instance IS the mapped
+## target, not a root holding overrides for many faces.
+static func record_fill_override(doc: AssetDocument, face_ids: Array[int], color: Color) -> void:
+	for fid in face_ids:
+		var f := doc.faces.get_face(fid)
+		if f == null or f.instance_of == -1 or not f.instance_unlocked:
+			continue
+		var master := doc.faces.get_face(f.instance_of)
+		if master == null or master.gradient != null:
+			continue
+		f.instance_fill_override = true
+		f.instance_fill_override_color = color
+
+
+## Records a vertex-paint override for whichever of `vertex_ids` resolve to an unlocked shape
+## instance's mapped vertex.
+static func record_vertex_overrides(doc: AssetDocument, vertex_ids: Array[int], color: Color) -> void:
+	for vid in vertex_ids:
+		var info := owning_instance_vertex(doc, vid)
+		if info.is_empty():
+			continue
+		var f := doc.faces.get_face(int(info["instance_face_id"]))
+		if f == null or not f.instance_unlocked:
+			continue
+		f.instance_vertex_color_overrides[int(info["master_vertex_id"])] = color
+
+
+## Erases a vertex-paint override (if any) for whichever of `vertex_ids` resolve to an unlocked
+## shape instance's mapped vertex.
+static func clear_vertex_overrides(doc: AssetDocument, vertex_ids: Array[int]) -> void:
+	for vid in vertex_ids:
+		var info := owning_instance_vertex(doc, vid)
+		if info.is_empty():
+			continue
+		var f := doc.faces.get_face(int(info["instance_face_id"]))
+		if f == null or not f.instance_unlocked:
+			continue
+		f.instance_vertex_color_overrides.erase(int(info["master_vertex_id"]))
+
+
+## Unlinks `instance_fid` from its master: clears every instance_* field back to defaults. No
+## geometry/color copying needed -- resync already writes real, resolved values into the
+## instance's own FaceData/VertexStore entries every tick (never references), so "freeze as plain
+## data" is already true the instant the link is cleared.
+static func detach_shape_instance(doc: AssetDocument, instance_fid: int) -> void:
+	var f := doc.faces.get_face(instance_fid)
+	if f == null or f.instance_of == -1:
+		return
+	f.instance_of = -1
+	f.instance_offset = Vector2i.ZERO
+	f.instance_flip_h = false
+	f.instance_unlocked = false
+	f.instance_vertex_map.clear()
+	f.instance_edge_map.clear()
+	f.instance_fill_override = false
+	f.instance_vertex_color_overrides.clear()
+
+
+## Creates a new instance of shape component `master_fid`: a fresh face ALWAYS on the master's
+## own layer (the whole point of this feature -- no target parameter exists), linked and fully
+## synced once. Returns the new instance face id, or -1 on refusal (unknown/non-master master, or
+## the master is itself an instance).
+##
+## Naming: same "Directional duplicate naming" convention as ComponentOps.add_instance -- if this
+## is the FIRST instance of this master AND the master has any explicit side tag set, the
+## instance gets each axis's opposite tag and keeps the master's own name; otherwise, if the
+## master's name carries a lone left/right cue, the instance is named with the opposite term
+## instead of "<name> instance" (TopologyOps.opposite_directional_name directly -- no need for a
+## wider word set here, since nothing at shape scope drives an auto-flip off it the way
+## duplicate_layer's own vertical pairing does). A SECOND instance falls back to the plain
+## "<name> instance" suffix, same as an untagged master would from the first instance onward.
+static func add_shape_instance(doc: AssetDocument, master_fid: int) -> int:
+	var master := doc.faces.get_face(master_fid)
+	if master == null or not master.component_master or master.instance_of != -1:
+		return -1
+	var is_first_instance := find_shape_instances(doc, master_fid).is_empty()
+	var new_side := ""
+	var new_side_v := ""
+	var new_side_r := ""
+	var new_name := master.name + " instance"
+	if is_first_instance and (master.side != "" or master.side_v != "" or master.side_r != ""):
+		new_side = TopologyOps.opposite_side_h(master.side)
+		new_side_v = TopologyOps.opposite_side_v(master.side_v)
+		new_side_r = TopologyOps.opposite_side_r(master.side_r)
+		new_name = master.name
+	elif is_first_instance:
+		var swapped_name := TopologyOps.opposite_directional_name(master.name)
+		if swapped_name != "":
+			new_name = swapped_name
+	var new_id := doc.faces.add(PackedInt32Array(), master.layer, master.fill)
+	var f := doc.faces.get_face(new_id)
+	f.name = new_name
+	f.side = new_side
+	f.side_v = new_side_v
+	f.side_r = new_side_r
+	f.instance_of = master_fid
+	f.instance_offset = Vector2i(1, 1)
+	f.instance_flip_h = false
+	f.instance_unlocked = false
+	_resync_one_shape_instance(doc, new_id)
+	return new_id
+
+
+## Re-derives every shape instance's geometry/colors from its master, live -- the public entry
+## point, hooked into ToolContext.end_change()/emit_live_change() BEFORE TopologyOps
+## .resync_borders (see that function's own doc comment for why the order matters). Collects the
+## current instance face set up front since minting/pruning mutates VertexStore/EdgeStore, not
+## the face list itself, but the same "don't iterate while mutating" caution applies.
+static func resync_shape_instances(doc: AssetDocument) -> void:
+	var instance_ids: Array[int] = []
+	for id in doc.faces.ids():
+		var f := doc.faces.get_face(id)
+		if f != null and f.instance_of != -1:
+			instance_ids.append(id)
+	for fid in instance_ids:
+		_resync_one_shape_instance(doc, fid)
+
+
+static func _resync_one_shape_instance(doc: AssetDocument, instance_fid: int) -> void:
+	var inst := doc.faces.get_face(instance_fid)
+	if inst == null or inst.instance_of == -1:
+		return
+	var master := doc.faces.get_face(inst.instance_of)
+	if master == null:
+		return  # master is gone -- self-healing: leave the instance frozen as plain data, same idiom TopologyOps.resync_borders uses for a parent-less border
+
+	var master_vertex_ids: Array[int] = []
+	for v in master.loop:
+		master_vertex_ids.append(int(v))
+	var master_edge_ids := TopologyOps.boundary_edge_ids(doc, inst.instance_of)
+
+	_prune_stale(doc, inst, master_vertex_ids, master_edge_ids)
+
+	var bbox := _bbox_of(doc, master_vertex_ids)
+	for master_vid in master_vertex_ids:
+		var inst_vid := _mint_or_get_vertex(doc, inst, master_vid)
+		doc.vertices.set_pos(inst_vid, _transform_point(doc.vertices.get_pos(master_vid), bbox, inst.instance_flip_h, inst.instance_offset))
+		if inst.instance_vertex_color_overrides.has(master_vid):
+			doc.vertices.set_color(inst_vid, inst.instance_vertex_color_overrides[master_vid])
+		elif doc.vertices.has_color(master_vid):
+			doc.vertices.set_color(inst_vid, doc.vertices.get_color(master_vid))
+		else:
+			doc.vertices.clear_color(inst_vid)
+
+	for master_eid in master_edge_ids:
+		var me := doc.edges.get_edge(master_eid)
+		var inst_eid := _mint_or_get_edge(doc, inst, master_eid, inst.layer)
+		var ie := doc.edges.get_edge(inst_eid)
+		ie.layer = inst.layer
+		ie.curve = me.curve
+		ie.cp1 = _mirror_offset_x(me.cp1, inst.instance_flip_h)
+		ie.cp2 = _mirror_offset_x(me.cp2, inst.instance_flip_h)
+		ie.extra_cp1 = _mirror_offsets_x(me.extra_cp1, inst.instance_flip_h)
+		ie.extra_cp2 = _mirror_offsets_x(me.extra_cp2, inst.instance_flip_h)
+
+	var new_loop := PackedInt32Array()
+	for v in master.loop:
+		new_loop.append(int(inst.instance_vertex_map[int(v)]))
+	if inst.instance_flip_h:
+		new_loop.reverse()
+	inst.loop = new_loop
+	inst.pattern_recipe = master.pattern_recipe
+	if master.gradient != null:
+		var g := master.gradient.clone()
+		g.p0 = _transform_point(g.p0, bbox, inst.instance_flip_h, inst.instance_offset)
+		g.p1 = _transform_point(g.p1, bbox, inst.instance_flip_h, inst.instance_offset)
+		doc.faces.set_gradient(instance_fid, g)
+	else:
+		var color: Color = inst.instance_fill_override_color if inst.instance_fill_override else master.fill
+		doc.faces.set_fill(instance_fid, color)
+
+
+## Removes any instance-owned vertex/edge whose master counterpart no longer exists, pruning the
+## matching map entry (and, for vertices, any stale vertex-color-override entry).
+static func _prune_stale(doc: AssetDocument, inst: FaceData, master_vertex_ids: Array[int], master_edge_ids: Array[int]) -> void:
+	var vertex_set: Dictionary[int, bool] = {}
+	for vid in master_vertex_ids:
+		vertex_set[vid] = true
+	for master_vid in inst.instance_vertex_map.keys():
+		if vertex_set.has(master_vid):
+			continue
+		doc.vertices.remove(int(inst.instance_vertex_map[master_vid]))
+		inst.instance_vertex_map.erase(master_vid)
+		inst.instance_vertex_color_overrides.erase(master_vid)
+
+	var edge_set: Dictionary[int, bool] = {}
+	for eid in master_edge_ids:
+		edge_set[eid] = true
+	for master_eid in inst.instance_edge_map.keys():
+		if edge_set.has(master_eid):
+			continue
+		doc.edges.remove(int(inst.instance_edge_map[master_eid]))
+		inst.instance_edge_map.erase(master_eid)
+
+
+static func _mint_or_get_vertex(doc: AssetDocument, inst: FaceData, master_vid: int) -> int:
+	if inst.instance_vertex_map.has(master_vid) and doc.vertices.has(int(inst.instance_vertex_map[master_vid])):
+		return int(inst.instance_vertex_map[master_vid])
+	var new_vid := doc.vertices.add(doc.vertices.get_pos(master_vid))
+	inst.instance_vertex_map[master_vid] = new_vid
+	return new_vid
+
+
+static func _mint_or_get_edge(doc: AssetDocument, inst: FaceData, master_eid: int, target_layer: int) -> int:
+	if inst.instance_edge_map.has(master_eid) and doc.edges.has(int(inst.instance_edge_map[master_eid])):
+		return int(inst.instance_edge_map[master_eid])
+	var me := doc.edges.get_edge(master_eid)
+	var ia := int(inst.instance_vertex_map[me.a])
+	var ib := int(inst.instance_vertex_map[me.b])
+	var new_eid := doc.edges.add(ia, ib, target_layer)
+	inst.instance_edge_map[master_eid] = new_eid
+	return new_eid
+
+
+static func _mirror_offset_x(v: Vector2, flip_h: bool) -> Vector2:
+	return Vector2(-v.x, v.y) if flip_h else v
+
+
+static func _mirror_offsets_x(arr: Array[Vector2], flip_h: bool) -> Array[Vector2]:
+	var out: Array[Vector2] = []
+	for v in arr:
+		out.append(_mirror_offset_x(v, flip_h))
+	return out
+
+
+## Axis-aligned min/max over a set of vertex ids -- local duplicate of ComponentOps' own
+## _bbox_of/TopologyOps' private _bbox (small duplicate beats reaching into another file's
+## underscore-prefixed internals, same precedent ComponentOps._bbox_of itself already set).
+static func _bbox_of(doc: AssetDocument, vertex_ids: Array[int]) -> Dictionary:
+	if vertex_ids.is_empty():
+		return {"min": Vector2.ZERO, "max": Vector2.ZERO}
+	var first := doc.vertices.get_pos(vertex_ids[0])
+	var min_v := first
+	var max_v := first
+	for vid in vertex_ids:
+		var p := doc.vertices.get_pos(vid)
+		min_v.x = minf(min_v.x, p.x)
+		min_v.y = minf(min_v.y, p.y)
+		max_v.x = maxf(max_v.x, p.x)
+		max_v.y = maxf(max_v.y, p.y)
+	return {"min": min_v, "max": max_v}
+
+
+## `p` reflected about `bbox`'s own horizontal midline when `flip_h`, then translated by `offset`
+## -- the one transform every instance vertex/gradient-point goes through every resync tick.
+static func _transform_point(p: Vector2, bbox: Dictionary, flip_h: bool, offset: Vector2i) -> Vector2:
+	var out := p
+	if flip_h:
+		var min_v: Vector2 = bbox["min"]
+		var max_v: Vector2 = bbox["max"]
+		var axis2 := min_v.x + max_v.x
+		out = Vector2(axis2 - p.x, p.y)
+	return out + Vector2(offset)
