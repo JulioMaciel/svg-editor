@@ -36,7 +36,9 @@ Project knowledge split across in-repo, version-controlled files:
   id-link + tint, reusing `TEXTURES.md`'s authoring engine but baked into the atlas export instead of
   a runtime shader), `SESSION_LOG.md` (`DebugLog`'s per-launch `_logs/session_*.log`
   action trail for AI bug analysis — compact `[area] message` lines + coalesced `>> ctx` context
-  lines, and the workflow for adding/retiring temporary `[dbg:<tag>]` diagnostic lines),
+  lines, the workflow for adding/retiring temporary `[dbg:<tag>]` diagnostic lines, and the opt-in
+  "Verbose log" StatusBar toggle for a recurring bug hunt — check whether the user has that on
+  before reaching for a throwaway `[dbg:tag]` line),
   `VERTEX_COLORS.md` (explicit per-vertex color overrides that auto-interpolate across a face's own
   corners, mesh-vertex-color style — see Standing decisions "Vertex/edge color paint"),
   `GAME_ASSET_CLASSES.md` (Atlas Export's codegen of `StaticAssets`/`DynamicAssets` — ready-to-use
