@@ -181,9 +181,11 @@ func on_pressed(cell: Vector2i, additive: bool) -> void:
 		DebugLog.line("[edit] auto-fit curve e%d from neighbor(s)" % id)
 
 	# Selecting a lone gradient-tinted face synchronously auto-switches the active tool to GRADIENT
-	# (editor_shell._sync_paint_target_from_selection) -- suppressed for this instant so that switch
-	# can't hand the rest of this very gesture's on_dragged/on_released to GradientHandleTool instead
-	# (see ToolContext.selecting_for_move). Re-synced explicitly on release below.
+	# (editor_shell._sync_paint_target_from_selection) -- suppressed for this instant so a plain
+	# canvas click/drag select can never trigger it: it would otherwise hand this very gesture's
+	# on_dragged/on_released to GradientHandleTool instead (silently cancelling the move), or yank
+	# the user out of Shape/Vertex/etc. mode the moment they drop it (see ToolContext
+	# .selecting_for_move) -- deliberately NOT re-synced after the gesture ends either.
 	ctx.selecting_for_move = true
 	_select_target(kind, id, additive)
 	# Curve mode only selects — it never drags the edge body, just its handle(s) (above).
@@ -335,11 +337,6 @@ func on_released(_cell: Vector2i) -> void:
 		if ctx.canvas != null:
 			ctx.canvas.clear_alignment_guides()
 			ctx.canvas.clear_handle_alignment_guides()
-		if _state == MOVE:
-			# The press that started this gesture suppressed the gradient-auto-switch tool steal
-			# (see on_pressed/ToolContext.selecting_for_move) -- re-fire now that the gesture (click
-			# or drag) is fully over so a lone gradient-tinted selection still gets its axis handles.
-			ctx.selection.changed.emit()
 	elif _state == BOX:
 		# Face mode, a plain click (no drag) on empty enclosed space fills that loop instead of
 		# box-selecting; otherwise apply the box.

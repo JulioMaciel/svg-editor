@@ -1612,10 +1612,12 @@ func _on_selection_changed() -> void:
 ## tool wherever it already was — mirrors the sole-selected-face-wins precedent
 ## GradientHandleTool._gradient_handle_target already uses, no ambiguous "which one wins" for a
 ## mixed-kind multi-select. The switch is skipped while `_ctx.selecting_for_move` is true —
-## EditTool.on_pressed sets it for the instant a Shape/Layer-mode click selects a gradient-tinted
-## shape right before arming a drag, since stealing the active tool mid-press would hand the rest
-## of that gesture to GradientHandleTool and silently cancel the move; EditTool re-fires
-## `selection.changed` on release so the switch still lands once the click/drag is over.
+## EditTool.on_pressed sets it for the instant any canvas click selects a gradient-tinted shape
+## right before arming a drag, since stealing the active tool would either hand the rest of a drag
+## to GradientHandleTool (silently cancelling the move) or yank the user out of Shape/Vertex/etc.
+## mode the moment they drop a gradient-tinted shape. A canvas click/drag selection never gets this
+## auto-switch as a result — only a selection made some other way (e.g. a Layers panel row's
+## right-click "Select Shape") still auto-shows gradient handles.
 func _sync_paint_target_from_selection() -> void:
 	var faces := _selection.of_kind(SelectionModel.Kind.FACE)
 	_refresh_texture_target_label()
