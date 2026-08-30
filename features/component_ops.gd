@@ -141,33 +141,30 @@ static func owning_instance_vertex(doc: AssetDocument, vertex_id: int) -> Dictio
 	return {}
 
 
-## Root id of the single Instance whose OWN vertex set (`instance_vertex_map.values()`, spanning
-## its whole tree) is EXACTLY `vertex_ids` (same members, same count) -- -1 if nothing matches
-## exactly (a partial selection, a mix of several shapes/instances, or no instance at all). Used
-## by EditTool's drag and editor_shell's WASD nudge to redirect a whole-instance rigid move into
-## `instance_offset` instead of raw VertexStore writes that resync would just revert -- see
-## .claude/docs/COMPONENTS.md.
-static func instance_owning_exact_vertex_set(doc: AssetDocument, vertex_ids: Array[int]) -> int:
+## Every instance ROOT id whose own vertex set (`instance_vertex_map.values()`, spanning its whole
+## tree) shares AT LEAST ONE member with `vertex_ids` -- a whole-instance selection matches (one id
+## back), same as a PARTIAL one (say, one face out of a multi-face instance's tree) or a MIXED one
+## that also includes ordinary/master vertices (e.g. dragging a whole parent layer that holds a
+## master and one of its own instances together). Used by EditTool's drag and editor_shell's WASD
+## nudge to redirect each matched instance's share of the gesture's delta into its own
+## `instance_offset` instead of raw VertexStore writes, which the next resync would otherwise just
+## revert -- see .claude/docs/COMPONENTS.md "Moving an instance".
+static func instances_intersecting_vertex_set(doc: AssetDocument, vertex_ids: Array[int]) -> Array[int]:
 	if vertex_ids.is_empty():
-		return -1
+		return []
+	var vset: Dictionary[int, bool] = {}
+	for v in vertex_ids:
+		vset[int(v)] = true
+	var out: Array[int] = []
 	for id in doc.layers.order():
 		var l := doc.layers.get_layer(id)
 		if l == null or l.instance_of == -1:
 			continue
-		var owned := l.instance_vertex_map.values()
-		if owned.size() != vertex_ids.size():
-			continue
-		var owned_set: Dictionary[int, bool] = {}
-		for v in owned:
-			owned_set[int(v)] = true
-		var all_match := true
-		for v in vertex_ids:
-			if not owned_set.has(int(v)):
-				all_match = false
+		for master_vid in l.instance_vertex_map:
+			if vset.has(int(l.instance_vertex_map[master_vid])):
+				out.append(id)
 				break
-		if all_match:
-			return id
-	return -1
+	return out
 
 
 ## Records a flat-fill color override for whichever of `face_ids` resolve to an unlocked instance's

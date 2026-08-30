@@ -1690,7 +1690,7 @@ func test_double_click_noop_outside_edge_and_curve_mode() -> void:
 ## --- Component Instance movement (see .claude/docs/COMPONENTS.md's "Moving an instance") -------
 
 ## Shape mode, dragging a whole shape-instance's own face, redirects into FaceData.instance_offset
-## instead of raw VertexStore writes -- ShapeComponentOps.instance_owning_exact_vertex_set matches
+## instead of raw VertexStore writes -- ShapeComponentOps.instances_intersecting_vertex_set matches
 ## because the whole (and only) face is selected.
 func test_shape_mode_drag_of_whole_shape_instance_moves_via_offset() -> void:
 	var s := _setup()
@@ -1729,14 +1729,16 @@ func test_layer_mode_drag_of_whole_layer_instance_moves_via_offset() -> void:
 	assert_eq(doc.layers.get_layer(inst).instance_offset, Vector2(12, 2))
 
 
-## Regression guard: dragging only PART of a multi-face layer-instance's tree (its root's own face,
-## not the whole tree) does NOT match instance_owning_exact_vertex_set, so it falls through to the
-## ordinary raw-write path -- which the resync inside end_change() then reverts, same as before
-## this feature existed. Selection is seeded directly (bypassing on_pressed's Picker hit-test) since
-## the instance visually overlaps its own master at the default (1,1) offset -- this isolates the
-## exact-match predicate itself from picking ambiguity, same reasoning
+## Dragging only PART of a multi-face layer-instance's tree (its root's own face, not the whole
+## tree) still redirects that face's own vertices into instance_offset -- instances_intersecting_
+## vertex_set matches on any overlap, not just a whole/exact selection, so this no longer falls
+## through to the raw-write path the way an exact-match-only check used to (that used to make the
+## instance's own face silently snap back on resync -- see .claude/docs/COMPONENTS.md "Moving an
+## instance"). Selection is seeded directly (bypassing on_pressed's Picker hit-test) since the
+## instance visually overlaps its own master at the default (1,1) offset -- this isolates the
+## intersecting-vertex-set redirect itself from picking ambiguity, same reasoning
 ## editor_shell_test.gd's own nudge equivalent already applies (nudge never picks at all).
-func test_dragging_partial_layer_instance_selection_still_reverts_on_resync() -> void:
+func test_dragging_partial_layer_instance_selection_moves_via_offset() -> void:
 	var s := _setup()
 	var edit: EditTool = s["edit"]
 	var doc: AssetDocument = s["doc"]
@@ -1746,9 +1748,8 @@ func test_dragging_partial_layer_instance_selection_still_reverts_on_resync() ->
 	var sub := doc.layers.add_sub_layer(master, "eye")
 	TopologyOps.add_default_shape(doc, Vector2i(20, 8), 1, sub, Color.BLUE)
 	ComponentOps.set_component_master(doc, master, true)
-	var inst := ComponentOps.add_instance(doc, master)
+	var inst := ComponentOps.add_instance(doc, master)  # default anchor = bbox min (6,6) + (1,1) = (7,7)
 	var inst_root_fid: int = doc.faces.ids_in_layer(inst)[0]
-	var before := doc.vertices.get_pos(int(doc.faces.get_face(inst_root_fid).loop[0]))
 	edit.set_mode(EditTool.Mode.LAYER)
 	var comp := TopologyOps.layer_component(doc, inst)  # just the root's own face, not the sub
 	for v in comp["vertices"]:
@@ -1759,6 +1760,35 @@ func test_dragging_partial_layer_instance_selection_still_reverts_on_resync() ->
 		sel.add(SelectionModel.Kind.FACE, int(f))
 	edit._press_cell = Vector2i(9, 9)
 	edit._begin_move_from_selection()
-	edit.on_dragged(Vector2i(15, 15))
+	edit.on_dragged(Vector2i(15, 15))  # delta (6, 6)
 	edit.on_released(Vector2i(15, 15))
-	assert_eq(doc.vertices.get_pos(int(doc.faces.get_face(inst_root_fid).loop[0])), before)
+	assert_eq(doc.layers.get_layer(inst).instance_offset, Vector2(13, 13))
+
+
+## Reproduces the reported bug directly: Layer mode dragging a WHOLE layer that holds a plain shape
+## and a Shape Component Instance TOGETHER (e.g. a "nose" layer with an L/R pair plus a couple of
+## mirrored instance shapes) used to leave the instance shape behind while every other shape in the
+## layer moved -- the instance's own vertices were part of the mixed selection's raw VertexStore
+## write, same as the plain shape's, but the very next resync (same frame, via emit_live_change)
+## silently reverted just the instance's portion back to its old anchor since nothing had told it
+## to move. Now the instance's own overlap with the drag is detected and its instance_offset is
+## bumped by the same delta, so it translates along with the rest of the layer instead.
+func test_layer_mode_drag_of_mixed_layer_moves_shape_instance_too() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	var layer := doc.layers.order()[0]
+	var master_fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 2, layer, Color.RED)  # corners (6,6)-(10,10)
+	ShapeComponentOps.set_shape_component_master(doc, master_fid, true)
+	var inst_fid := ShapeComponentOps.add_shape_instance(doc, master_fid)  # default anchor (7,7)
+	TopologyOps.add_default_shape(doc, Vector2i(20, 8), 2, layer, Color.BLUE)  # unrelated plain shape, same layer
+	var inst_before := doc.vertices.get_pos(int(doc.faces.get_face(inst_fid).loop[0]))
+	edit.set_mode(EditTool.Mode.LAYER)
+	var pick := Vector2i(20, 8)  # click the plain shape -- Layer mode selects/drags the WHOLE layer's component
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(pick))
+	edit.on_pressed(pick, false)
+	edit.on_dragged(Vector2i(23, 11))  # delta (3, 3)
+	edit.on_released(Vector2i(23, 11))
+	assert_eq(doc.faces.get_face(inst_fid).instance_offset, Vector2(10, 10))
+	assert_eq(doc.vertices.get_pos(int(doc.faces.get_face(inst_fid).loop[0])), inst_before + Vector2(3, 3))

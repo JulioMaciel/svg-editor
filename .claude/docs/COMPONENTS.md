@@ -203,22 +203,30 @@ repoints it at the instance's own cloned parent. No Border-aware code exists any
 
 An instance's `instance_offset` moves the same way any other shape/layer does: drag it (Shape mode
 for a shape instance's own face, Layer mode for a layer instance's own tree) or nudge it with
-WASD/arrow keys. There's no dedicated "move" UI — `EditTool`'s drag (`on_dragged`) and
+WASD/arrow keys — including as PART of a larger drag/nudge that also touches other, unrelated
+geometry (e.g. Layer mode dragging a whole layer that holds a plain shape and a Shape Component
+Instance side by side, or a parent layer whose sub-layers mix a Component master/instance with
+plain sub-layers). There's no dedicated "move" UI — `EditTool`'s drag (`on_dragged`) and
 `editor_shell.gd`'s `_nudge` each check, once per gesture,
-`ShapeComponentOps.instance_owning_exact_vertex_set`/`ComponentOps.instance_owning_exact_vertex_set`:
-if the vertex set about to move is EXACTLY one instance's own vertex set (same members, same
-count — `instance_vertex_map.values()`), the gesture's delta is redirected into that instance's
-`instance_offset` instead of writing raw `VertexStore` positions; resync then recomputes the
-correct final positions from the new offset the same frame/keypress. A PARTIAL instance selection
-(say, one face out of a multi-face layer-instance's tree), or a selection mixing instance-owned and
-ordinary vertices, doesn't match exactly — it falls through to the ordinary raw-write path, which
-resync's self-healing overwrite reverts next tick, same as before this existed. `EditTool`
-snapshots the instance's offset at press time (`_move_instance_orig_offset`, mirroring
-`_orig_pos`'s per-vertex role) so the whole drag computes `orig_offset + delta` every frame, exactly
-like an ordinary vertex drag computes `orig_pos + delta` — no rounding: `instance_offset` is a
-`Vector2` (not `Vector2i`) specifically so a fractional/decimal-grid drag (the Alt-held modifier,
-see `EditTool._decimal_active`) lands precisely on the instance too, same precision an ordinary
-vertex drag already gets.
+`ShapeComponentOps.instances_intersecting_vertex_set`/`ComponentOps.instances_intersecting_vertex_set`:
+every instance whose own vertex set (`instance_vertex_map.values()`) shares AT LEAST ONE member
+with the vertex set about to move — a whole selection, a PARTIAL one (say, one face out of a
+multi-face layer-instance's tree), or a MIXED one that also includes ordinary/master vertices —
+gets its own share of the gesture's delta redirected into its `instance_offset` instead of relying
+on the raw `VertexStore` write every touched vertex still gets; resync then recomputes the correct
+final positions from the new offset the same frame/keypress, and simply overwrites whatever the raw
+write left on the instance's own vertices in the process. (An earlier version of this matched only
+an EXACT whole-instance selection via `instance_owning_exact_vertex_set` — a partial or mixed
+selection fell through to the raw-write path alone, which the very next resync's self-healing
+overwrite then reverted, so an instance dragged only as part of a bigger selection appeared to not
+move at all. That predicate is gone now; every match runs through the same offset-redirect.)
+`EditTool` snapshots each matched instance's offset at press time
+(`_move_shape_instances`/`_move_layer_instances`, mirroring `_orig_pos`'s per-vertex role) so the
+whole drag computes `orig_offset + delta` every frame for each one independently, exactly like an
+ordinary vertex drag computes `orig_pos + delta` — no rounding: `instance_offset` is a `Vector2`
+(not `Vector2i`) specifically so a fractional/decimal-grid drag (the Alt-held modifier, see
+`EditTool._decimal_active`) lands precisely on the instance too, same precision an ordinary vertex
+drag already gets.
 
 **`instance_offset` is an ABSOLUTE anchor, not a delta from the master's live position** — this is
 the one property that makes "move the master" and "move the instance" independent operations.
@@ -355,7 +363,7 @@ dispatched through new `shape_component_master_requested`/`add_shape_instance_re
 `shape_instance_swap_horizontal_requested`/`shape_instance_unlocked_requested`/
 `detach_shape_instance_requested` signals. Position moves via the same ordinary canvas drag/nudge
 redirect described in "Moving an instance" above —
-`ShapeComponentOps.instance_owning_exact_vertex_set` is the shape-scoped half of that same check.
+`ShapeComponentOps.instances_intersecting_vertex_set` is the shape-scoped half of that same check.
 
 `_ShapeRow` gained the same filled-diamond-master / hollow-diamond-instance badge `_Row` already
 draws for layer rows (small duplicate into this sibling row class, same precedent `_draw_side_badge`/

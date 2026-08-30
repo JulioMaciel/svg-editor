@@ -487,32 +487,30 @@ func test_delete_guard_predicate_nonempty_while_instances_exist() -> void:
 	assert_false(ShapeComponentOps.find_shape_instances(doc, fid).is_empty())
 
 
-## --- instance_owning_exact_vertex_set (backs EditTool drag / editor_shell nudge redirect) --------
+## --- instances_intersecting_vertex_set (backs EditTool drag / editor_shell nudge redirect) -------
 
-func test_instance_owning_exact_vertex_set_matches_whole_face() -> void:
+func test_instances_intersecting_vertex_set_matches_whole_face() -> void:
 	var doc := AssetDocument.new()
 	var l := doc.layers.add("head")
 	var fid := _square(doc, l, Vector2i(8, 8))
 	ShapeComponentOps.set_shape_component_master(doc, fid, true)
 	var inst := ShapeComponentOps.add_shape_instance(doc, fid)
 	var vertex_ids: Array[int] = doc.faces.get_face(inst).instance_vertex_map.values()
-	assert_eq(ShapeComponentOps.instance_owning_exact_vertex_set(doc, vertex_ids), inst)
+	assert_eq(ShapeComponentOps.instances_intersecting_vertex_set(doc, vertex_ids), [inst])
 
 
-func test_instance_owning_exact_vertex_set_returns_minus_one_for_partial_subset() -> void:
+func test_instances_intersecting_vertex_set_matches_partial_subset() -> void:
 	var doc := AssetDocument.new()
 	var l := doc.layers.add("head")
 	var fid := _square(doc, l, Vector2i(8, 8))
 	ShapeComponentOps.set_shape_component_master(doc, fid, true)
 	var inst := ShapeComponentOps.add_shape_instance(doc, fid)
 	var full: Array = doc.faces.get_face(inst).instance_vertex_map.values()
-	var partial: Array[int] = []
-	for i in full.size() - 1:
-		partial.append(int(full[i]))
-	assert_eq(ShapeComponentOps.instance_owning_exact_vertex_set(doc, partial), -1)
+	var partial: Array[int] = [int(full[0])]
+	assert_eq(ShapeComponentOps.instances_intersecting_vertex_set(doc, partial), [inst])
 
 
-func test_instance_owning_exact_vertex_set_returns_minus_one_across_two_instances() -> void:
+func test_instances_intersecting_vertex_set_matches_both_across_two_instances() -> void:
 	var doc := AssetDocument.new()
 	var l := doc.layers.add("head")
 	var fid := _square(doc, l, Vector2i(8, 8))
@@ -524,4 +522,4 @@ func test_instance_owning_exact_vertex_set_returns_minus_one_across_two_instance
 		combined.append(int(v))
 	for v in doc.faces.get_face(b).instance_vertex_map.values():
 		combined.append(int(v))
-	assert_eq(ShapeComponentOps.instance_owning_exact_vertex_set(doc, combined), -1)
+	assert_has_all(ShapeComponentOps.instances_intersecting_vertex_set(doc, combined), [a, b])

@@ -558,32 +558,30 @@ func test_masters_removed_by_layer_delete_empty_when_no_instances() -> void:
 	assert_true(ComponentOps.masters_removed_by_layer_delete(doc, l).is_empty())
 
 
-## --- instance_owning_exact_vertex_set (backs EditTool drag / editor_shell nudge redirect) --------
+## --- instances_intersecting_vertex_set (backs EditTool drag / editor_shell nudge redirect) -------
 
-func test_instance_owning_exact_vertex_set_matches_whole_tree() -> void:
+func test_instances_intersecting_vertex_set_matches_whole_tree() -> void:
 	var doc := AssetDocument.new()
 	var master := doc.layers.add("eye")
 	_square(doc, master, Vector2i(8, 8))
 	ComponentOps.set_component_master(doc, master, true)
 	var inst := ComponentOps.add_instance(doc, master)
 	var vertex_ids: Array[int] = doc.layers.get_layer(inst).instance_vertex_map.values()
-	assert_eq(ComponentOps.instance_owning_exact_vertex_set(doc, vertex_ids), inst)
+	assert_eq(ComponentOps.instances_intersecting_vertex_set(doc, vertex_ids), [inst])
 
 
-func test_instance_owning_exact_vertex_set_returns_minus_one_for_partial_subset() -> void:
+func test_instances_intersecting_vertex_set_matches_partial_subset() -> void:
 	var doc := AssetDocument.new()
 	var master := doc.layers.add("eye")
 	_square(doc, master, Vector2i(8, 8))
 	ComponentOps.set_component_master(doc, master, true)
 	var inst := ComponentOps.add_instance(doc, master)
 	var full: Array = doc.layers.get_layer(inst).instance_vertex_map.values()
-	var partial: Array[int] = []
-	for i in full.size() - 1:
-		partial.append(int(full[i]))
-	assert_eq(ComponentOps.instance_owning_exact_vertex_set(doc, partial), -1)
+	var partial: Array[int] = [int(full[0])]
+	assert_eq(ComponentOps.instances_intersecting_vertex_set(doc, partial), [inst])
 
 
-func test_instance_owning_exact_vertex_set_returns_minus_one_across_two_instances() -> void:
+func test_instances_intersecting_vertex_set_matches_both_across_two_instances() -> void:
 	var doc := AssetDocument.new()
 	var master := doc.layers.add("eye")
 	_square(doc, master, Vector2i(8, 8))
@@ -595,4 +593,18 @@ func test_instance_owning_exact_vertex_set_returns_minus_one_across_two_instance
 		combined.append(int(v))
 	for v in doc.layers.get_layer(b).instance_vertex_map.values():
 		combined.append(int(v))
-	assert_eq(ComponentOps.instance_owning_exact_vertex_set(doc, combined), -1)
+	assert_has_all(ComponentOps.instances_intersecting_vertex_set(doc, combined), [a, b])
+
+
+func test_instances_intersecting_vertex_set_empty_for_unrelated_vertices() -> void:
+	var doc := AssetDocument.new()
+	var master := doc.layers.add("eye")
+	_square(doc, master, Vector2i(8, 8))
+	ComponentOps.set_component_master(doc, master, true)
+	ComponentOps.add_instance(doc, master)
+	var plain := doc.layers.add("plain")
+	var fid := _square(doc, plain, Vector2i(20, 8))
+	var vertex_ids: Array[int] = []
+	for v in doc.faces.get_face(fid).loop:
+		vertex_ids.append(int(v))
+	assert_empty(ComponentOps.instances_intersecting_vertex_set(doc, vertex_ids))

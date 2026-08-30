@@ -139,33 +139,28 @@ static func record_vertex_overrides(doc: AssetDocument, vertex_ids: Array[int], 
 		f.instance_vertex_color_overrides[int(info["master_vertex_id"])] = color
 
 
-## Face id of the single shape instance whose OWN vertex set (`instance_vertex_map.values()`) is
-## EXACTLY `vertex_ids` (same members, same count) -- -1 if nothing matches exactly (a partial
-## selection, a mix of several shapes/instances, or no instance at all). Used by EditTool's drag
-## and editor_shell's WASD nudge to redirect a whole-instance rigid move into `instance_offset`
-## instead of raw VertexStore writes that resync would just revert -- see
-## .claude/docs/COMPONENTS.md.
-static func instance_owning_exact_vertex_set(doc: AssetDocument, vertex_ids: Array[int]) -> int:
+## Every instance face id whose OWN vertex set (`instance_vertex_map.values()`) shares AT LEAST ONE
+## member with `vertex_ids` -- a whole-instance selection matches (one id back), same as a PARTIAL
+## one or a MIXED one that also includes ordinary/master vertices. Used by EditTool's drag and
+## editor_shell's WASD nudge to redirect each matched instance's share of the gesture's delta into
+## its own `instance_offset` instead of raw VertexStore writes, which the next resync would
+## otherwise just revert -- see .claude/docs/COMPONENTS.md "Moving an instance".
+static func instances_intersecting_vertex_set(doc: AssetDocument, vertex_ids: Array[int]) -> Array[int]:
 	if vertex_ids.is_empty():
-		return -1
+		return []
+	var vset: Dictionary[int, bool] = {}
+	for v in vertex_ids:
+		vset[int(v)] = true
+	var out: Array[int] = []
 	for id in doc.faces.ids():
 		var f := doc.faces.get_face(id)
 		if f == null or f.instance_of == -1:
 			continue
-		var owned := f.instance_vertex_map.values()
-		if owned.size() != vertex_ids.size():
-			continue
-		var owned_set: Dictionary[int, bool] = {}
-		for v in owned:
-			owned_set[int(v)] = true
-		var all_match := true
-		for v in vertex_ids:
-			if not owned_set.has(int(v)):
-				all_match = false
+		for master_vid in f.instance_vertex_map:
+			if vset.has(int(f.instance_vertex_map[master_vid])):
+				out.append(id)
 				break
-		if all_match:
-			return id
-	return -1
+	return out
 
 
 ## Erases a vertex-paint override (if any) for whichever of `vertex_ids` resolve to an unlocked

@@ -1563,23 +1563,22 @@ func _nudge(dir: Vector2i) -> void:
 	var vertex_ids: Array[int] = []
 	for vid in vset:
 		vertex_ids.append(int(vid))
-	var shape_inst := ShapeComponentOps.instance_owning_exact_vertex_set(_doc, vertex_ids)
-	var layer_inst := -1 if shape_inst != -1 else ComponentOps.instance_owning_exact_vertex_set(_doc, vertex_ids)
+	var shape_insts := ShapeComponentOps.instances_intersecting_vertex_set(_doc, vertex_ids)
+	var layer_insts := ComponentOps.instances_intersecting_vertex_set(_doc, vertex_ids)
 	_ctx.begin_change()
-	if shape_inst != -1:
-		var f := _doc.faces.get_face(shape_inst)
-		ShapeComponentOps.set_shape_instance_offset(_doc, shape_inst, f.instance_offset + delta)
-	elif layer_inst != -1:
-		var l := _doc.layers.get_layer(layer_inst)
-		ComponentOps.set_instance_offset(_doc, layer_inst, l.instance_offset + delta)
-	else:
-		for vid in vset:
-			var id := int(vid)
-			_doc.vertices.set_pos(id, _doc.vertices.get_pos(id) + delta)
-		for fid in TopologyOps.gradient_faces_fully_in(_doc, vset):
-			var f2 := _doc.faces.get_face(fid)
-			f2.gradient.p0 += delta
-			f2.gradient.p1 += delta
+	for fid in shape_insts:
+		var f := _doc.faces.get_face(fid)
+		ShapeComponentOps.set_shape_instance_offset(_doc, fid, f.instance_offset + delta)
+	for lid in layer_insts:
+		var l := _doc.layers.get_layer(lid)
+		ComponentOps.set_instance_offset(_doc, lid, l.instance_offset + delta)
+	for vid in vset:
+		var id := int(vid)
+		_doc.vertices.set_pos(id, _doc.vertices.get_pos(id) + delta)
+	for fid in TopologyOps.gradient_faces_fully_in(_doc, vset):
+		var f2 := _doc.faces.get_face(fid)
+		f2.gradient.p0 += delta
+		f2.gradient.p1 += delta
 	_ctx.end_change()
 
 
@@ -2620,7 +2619,7 @@ func _on_add_instance_requested(id: int) -> void:
 
 ## Layers panel "Swap Horizontally" on an instance root row -- immediate one-click toggle of
 ## ComponentOps.set_instance_flip, no popup/preview state (position now moves via ordinary canvas
-## drag/nudge, see EditTool._move_instance_kind / editor_shell._nudge).
+## drag/nudge, see EditTool._move_layer_instances / editor_shell._nudge).
 func _on_instance_swap_horizontal_requested(id: int) -> void:
 	var l := _doc.layers.get_layer(id)
 	if l == null or l.instance_of == -1:

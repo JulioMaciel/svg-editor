@@ -192,19 +192,17 @@ func test_nudge_moves_whole_layer_instance_via_offset() -> void:
 	assert_eq(shell._doc.layers.get_layer(inst).instance_offset, Vector2(7, 6))
 
 
-## Regression guard: nudging only PART of a multi-face layer-instance's tree (its root's own face,
-## not the whole tree) does NOT match instance_owning_exact_vertex_set, so it falls through to the
-## ordinary raw-write path -- which the resync inside end_change() then reverts.
-func test_nudge_of_partial_layer_instance_selection_still_reverts_on_resync() -> void:
+## Nudging only PART of a multi-face layer-instance's tree (its root's own face, not the whole
+## tree) still redirects that face's own vertices into instance_offset -- instances_intersecting_
+## vertex_set matches on any overlap, not just an exact whole-instance selection.
+func test_nudge_of_partial_layer_instance_selection_moves_via_offset() -> void:
 	var shell := await _mount_shell()
 	var master := shell._doc.layers.add("head")
 	TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 2, master, Color.RED)
 	var sub := shell._doc.layers.add_sub_layer(master, "eye")
 	TopologyOps.add_default_shape(shell._doc, Vector2i(20, 8), 1, sub, Color.BLUE)
 	ComponentOps.set_component_master(shell._doc, master, true)
-	var inst := ComponentOps.add_instance(shell._doc, master)
-	var inst_root_fid: int = shell._doc.faces.ids_in_layer(inst)[0]
-	var before := shell._doc.vertices.get_pos(int(shell._doc.faces.get_face(inst_root_fid).loop[0]))
+	var inst := ComponentOps.add_instance(shell._doc, master)  # default anchor (7,7)
 	var comp := TopologyOps.layer_component(shell._doc, inst)  # just the root's own face, not the sub
 	for v in comp["vertices"]:
 		shell._selection.add(SelectionModel.Kind.VERTEX, int(v))
@@ -213,4 +211,4 @@ func test_nudge_of_partial_layer_instance_selection_still_reverts_on_resync() ->
 	for f in comp["faces"]:
 		shell._selection.add(SelectionModel.Kind.FACE, int(f))
 	shell._nudge(Vector2i(1, 1))
-	assert_eq(shell._doc.vertices.get_pos(int(shell._doc.faces.get_face(inst_root_fid).loop[0])), before)
+	assert_eq(shell._doc.layers.get_layer(inst).instance_offset, Vector2(8, 8))

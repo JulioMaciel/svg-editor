@@ -27,12 +27,14 @@ var _orig_gradient: Dictionary[int, Dictionary] = {}  # face id -> {p0, p1} for 
 # _move_vertices (a whole-shape drag), so a gradient face's axis rides along with the shape instead
 # of staying pinned at its old world position -- see CLAUDE.md "Gradient fills" / FaceGradient's own
 # header comment: p0/p1 are ABSOLUTE positions, unlike a vertex-relative curve cp1/cp2 offset.
-var _move_instance_kind := ""  # "", "shape", or "layer" -- set when _move_vertices is EXACTLY one
-# Component Instance's own vertex set (see ComponentOps/ShapeComponentOps
-# .instance_owning_exact_vertex_set), so on_dragged redirects the move into instance_offset
-# instead of raw VertexStore writes that resync would otherwise just revert.
-var _move_instance_id := -1  # instance root layer id ("layer") or instance face id ("shape")
-var _move_instance_orig_offset := Vector2.ZERO  # snapshot at press time, mirrors _orig_pos's role
+var _move_shape_instances: Dictionary[int, Vector2] = {}  # instance face id -> instance_offset
+# snapshot at press time, for every Shape Component Instance whose own vertex set overlaps this
+# drag's _move_vertices at all -- whole, partial, or mixed with ordinary/master vertices (see
+# ShapeComponentOps.instances_intersecting_vertex_set), mirrors _orig_pos's per-vertex role.
+# on_dragged redirects each one's own delta into instance_offset in addition to the raw VertexStore
+# writes below (harmless there -- the same-frame resync overwrites an instance's own vertices from
+# the new offset anyway).
+var _move_layer_instances: Dictionary[int, Vector2] = {}  # same, for layer-level Component Instances
 var _align_candidates: Array[int] = []
 var _align_own_shape: Dictionary[int, bool] = {}  # vertex ids TopologyOps.connected_component floods
 # to from any dragged vertex -- "same shape as what's being dragged" for the guide-color split
@@ -158,8 +160,8 @@ func on_pressed(cell: Vector2i, additive: bool) -> void:
 		_move_vertices = [v]
 		_orig_pos = {v: ctx.doc.vertices.get_pos(v)}
 		_orig_gradient.clear()
-		_move_instance_kind = ""  # a freshly minted vertex is never instance-owned
-		_move_instance_id = -1
+		_move_shape_instances.clear()  # a freshly minted vertex is never instance-owned
+		_move_layer_instances.clear()
 		_state = MOVE
 		_gather_align_candidates()
 		ctx.emit_live_change()
@@ -203,21 +205,18 @@ func on_dragged(cell: Vector2i) -> void:
 		if not _change_open:
 			ctx.begin_change()
 			_change_open = true
-		if _move_instance_kind != "":
-			var new_offset := _move_instance_orig_offset + delta
-			if _move_instance_kind == "shape":
-				ShapeComponentOps.set_shape_instance_offset(ctx.doc, _move_instance_id, new_offset)
-			else:
-				ComponentOps.set_instance_offset(ctx.doc, _move_instance_id, new_offset)
-		else:
-			for vid in _move_vertices:
-				ctx.doc.vertices.set_pos(vid, _orig_pos[vid] + delta)
-			for fid in _orig_gradient:
-				var f := ctx.doc.faces.get_face(int(fid))
-				if f != null and f.gradient != null:
-					var orig: Dictionary = _orig_gradient[fid]
-					f.gradient.p0 = orig["p0"] + delta
-					f.gradient.p1 = orig["p1"] + delta
+		for fid in _move_shape_instances:
+			ShapeComponentOps.set_shape_instance_offset(ctx.doc, int(fid), _move_shape_instances[fid] + delta)
+		for lid in _move_layer_instances:
+			ComponentOps.set_instance_offset(ctx.doc, int(lid), _move_layer_instances[lid] + delta)
+		for vid in _move_vertices:
+			ctx.doc.vertices.set_pos(vid, _orig_pos[vid] + delta)
+		for fid in _orig_gradient:
+			var f := ctx.doc.faces.get_face(int(fid))
+			if f != null and f.gradient != null:
+				var orig: Dictionary = _orig_gradient[fid]
+				f.gradient.p0 = orig["p0"] + delta
+				f.gradient.p1 = orig["p1"] + delta
 		ctx.emit_live_change()
 	elif _state == BOX:
 		ctx.canvas.set_select_box(_press_cell, cell)
@@ -779,19 +778,12 @@ func _begin_move_from_selection() -> void:
 	for fid in TopologyOps.gradient_faces_fully_in(ctx.doc, vset):
 		var f := ctx.doc.faces.get_face(fid)
 		_orig_gradient[fid] = {"p0": f.gradient.p0, "p1": f.gradient.p1}
-	_move_instance_kind = ""
-	_move_instance_id = -1
-	var shape_inst := ShapeComponentOps.instance_owning_exact_vertex_set(ctx.doc, _move_vertices)
-	if shape_inst != -1:
-		_move_instance_kind = "shape"
-		_move_instance_id = shape_inst
-		_move_instance_orig_offset = ctx.doc.faces.get_face(shape_inst).instance_offset
-	else:
-		var layer_inst := ComponentOps.instance_owning_exact_vertex_set(ctx.doc, _move_vertices)
-		if layer_inst != -1:
-			_move_instance_kind = "layer"
-			_move_instance_id = layer_inst
-			_move_instance_orig_offset = ctx.doc.layers.get_layer(layer_inst).instance_offset
+	_move_shape_instances.clear()
+	for fid in ShapeComponentOps.instances_intersecting_vertex_set(ctx.doc, _move_vertices):
+		_move_shape_instances[fid] = ctx.doc.faces.get_face(fid).instance_offset
+	_move_layer_instances.clear()
+	for lid in ComponentOps.instances_intersecting_vertex_set(ctx.doc, _move_vertices):
+		_move_layer_instances[lid] = ctx.doc.layers.get_layer(lid).instance_offset
 	_state = MOVE if not _move_vertices.is_empty() else IDLE
 	if _state == MOVE:
 		_gather_align_candidates()
