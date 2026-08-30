@@ -16,6 +16,7 @@ func before_test() -> void:
 
 func after_test() -> void:
 	DebugLog.set_enabled(false)
+	DebugLog.set_verbose(false)
 	DebugLog.use_log_dir_for_test(DebugLog.DEFAULT_LOG_DIR)
 	super.after_test()
 
@@ -83,6 +84,28 @@ func test_toggling_enabled_off_then_on_resumes_same_session_file() -> void:
 	var content := _read_only_session_file()
 	assert_contains(content, "[area] first")
 	assert_contains(content, "[area] second")
+
+
+func test_is_verbose_reflects_set_verbose() -> void:
+	assert_false(DebugLog.is_verbose())
+	DebugLog.set_verbose(true)
+	assert_true(DebugLog.is_verbose())
+
+
+func test_verbose_line_noop_when_verbose_off() -> void:
+	DebugLog.set_enabled(true)
+	DebugLog.line("[area] baseline")
+	DebugLog.verbose_line("[area] should not appear")
+	var content := _read_only_session_file()
+	assert_false(content.contains("should not appear"))
+
+
+func test_verbose_line_writes_when_enabled_and_verbose() -> void:
+	DebugLog.set_enabled(true)
+	DebugLog.set_verbose(true)
+	DebugLog.verbose_line("[area] full detail")
+	var content := _read_only_session_file()
+	assert_contains(content, "[area] full detail")
 
 
 func _session_files() -> Array[String]:

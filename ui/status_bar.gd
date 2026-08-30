@@ -4,6 +4,7 @@ extends PanelContainer
 ## display — the shell pushes updates via the set_* methods.
 
 signal export_requested  ## the pending-export pill button was clicked
+signal verbose_log_toggled(on: bool)  ## the "Verbose log" checkbox changed
 
 var _cursor := Label.new()
 var _zoom := Label.new()
@@ -15,6 +16,7 @@ var _tiling := Label.new()
 var _export := Label.new()
 var _export_btn := Button.new()
 var _export_progress := ProgressBar.new()
+var _verbose_log := CheckButton.new()
 
 
 func _ready() -> void:
@@ -31,8 +33,10 @@ func _ready() -> void:
 	hb.add_child(_export)
 	hb.add_child(_export_btn)
 	hb.add_child(_export_progress)
+	hb.add_child(_verbose_log)
 	_setup_export_btn()
 	_setup_export_progress()
+	_setup_verbose_log()
 	set_cursor_cell(Vector2i.ZERO)
 	set_zoom(1.0)
 	set_selection_count(0)
@@ -112,6 +116,22 @@ func set_export_progress(done: int, total: int) -> void:
 		return
 	_export_progress.max_value = total
 	_export_progress.value = done
+
+
+## One-click alternative to the SettingsDialog debug-log checkbox: flips DebugLog's verbose mode
+## on right when a bug reproduces, no dialog needed. Off by default (see SettingsKeys
+## .DEBUG_VERBOSE_LOG_ENABLED) — lines logged through it are meant to stick around across bug
+## fixes, unlike a throwaway `[dbg:tag]` line (see .claude/docs/SESSION_LOG.md).
+func _setup_verbose_log() -> void:
+	_verbose_log.text = "Verbose log"
+	_verbose_log.tooltip_text = "Log full input/output detail for an active bug hunt (kept in the session log afterward). Off by default."
+	_verbose_log.focus_mode = Control.FOCUS_NONE
+	_verbose_log.toggled.connect(func(on: bool) -> void: verbose_log_toggled.emit(on))
+
+
+## Boot-time seed from Settings, without emitting verbose_log_toggled.
+func set_verbose_log(on: bool) -> void:
+	_verbose_log.set_pressed_no_signal(on)
 
 
 func set_cursor_cell(c: Vector2i) -> void:

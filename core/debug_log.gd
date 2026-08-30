@@ -4,7 +4,9 @@ class_name DebugLog
 ## before a reported bug — see `.claude/docs/SESSION_LOG.md`. Action lines are tagged
 ## `[area] message` (e.g. `[edit] insert v41 on e17`); a coalesced `>> ctx asset=.../tool=.../
 ## layer=...` line is written only when that context actually changes, so ordinary lines never
-## need to restate it. Flushing per line means the log survives a crash.
+## need to restate it. Flushing per line means the log survives a crash. An opt-in verbose mode
+## (StatusBar "Verbose log" toggle, `verbose_line`) exists for recurring bug hunts that need more
+## than the compact baseline — see .claude/docs/SESSION_LOG.md.
 
 const DEFAULT_LOG_DIR := "C:/Users/User/Documents/Godot/svg-editor/_logs"
 const MAX_SESSIONS := 20  # newest sessions kept; oldest pruned on each new launch
@@ -13,6 +15,7 @@ static var _log_dir := DEFAULT_LOG_DIR
 static var _session_path := ""
 static var _file: FileAccess
 static var _enabled: bool = true
+static var _verbose: bool = false  # driven by the `debug/verbose_log_enabled` setting
 
 static var _ctx_asset := ""
 static var _ctx_tool := ""
@@ -39,6 +42,27 @@ static func line(text: String) -> void:
 		_file.flush()
 
 
+## Enable/disable verbose mode (driven by the StatusBar "Verbose log" toggle). Gates `verbose_line`
+## on top of `_enabled` — a bug hunt that needs full input/output detail flips this on for the
+## duration, then future investigations reuse whatever verbose_line call sites already exist. See
+## .claude/docs/SESSION_LOG.md.
+static func set_verbose(enabled: bool) -> void:
+	_verbose = enabled
+
+
+static func is_verbose() -> bool:
+	return _verbose
+
+
+## Like `line()` but only writes when verbose mode is also on — the entry point for call sites
+## added during a recurring bug hunt that are meant to stay (not be stripped once fixed, unlike a
+## throwaway `[dbg:tag]` line).
+static func verbose_line(text: String) -> void:
+	if not _verbose:
+		return
+	line(text)
+
+
 ## Writes a `>> ctx` line only when the asset/tool/layer tuple differs from the last one written
 ## — callers just pass current state on every tool/layer/asset switch, no diffing needed on their
 ## end. Keeps ordinary action lines from having to restate context that hasn't changed.
@@ -54,7 +78,7 @@ static func set_context(asset: String, tool: String, layer: int) -> void:
 
 ## Test-only seam (mirrors Settings.use_config_for_test): redirect session files to `dir` and
 ## reset in-memory state (open handle, session path, context cache) so a suite starts clean.
-## Pass DEFAULT_LOG_DIR to restore the live location. Does not touch `_enabled`.
+## Pass DEFAULT_LOG_DIR to restore the live location. Does not touch `_enabled`/`_verbose`.
 static func use_log_dir_for_test(dir: String) -> void:
 	_log_dir = dir
 	_file = null  # FileAccess is RefCounted; dropping the ref closes the handle

@@ -168,6 +168,7 @@ var _textures_dock: TexturePanel
 
 func _ready() -> void:
 	DebugLog.set_enabled(Settings.get_bool(SettingsKeys.SECTION_DEBUG, SettingsKeys.DEBUG_LOG_ENABLED, true))
+	DebugLog.set_verbose(Settings.get_bool(SettingsKeys.SECTION_DEBUG, SettingsKeys.DEBUG_VERBOSE_LOG_ENABLED, false))
 	DebugLog.line("[boot] svg-editor shell ready")
 	theme = ThemeProvider.make_theme()
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -327,6 +328,8 @@ func _build_ui() -> void:
 	_status = StatusBar.new()
 	root.add_child(_status)
 	_status.export_requested.connect(_on_export_requested)
+	_status.verbose_log_toggled.connect(_on_verbose_log_toggled)
+	_status.set_verbose_log(Settings.get_bool(SettingsKeys.SECTION_DEBUG, SettingsKeys.DEBUG_VERBOSE_LOG_ENABLED, false))
 
 	_export_progress_dialog = AtlasExportProgressDialog.new()
 	add_child(_export_progress_dialog)
@@ -1291,6 +1294,14 @@ func _on_res_path_prefix_changed(prefix: String) -> void:
 func _on_debug_log_changed(on: bool) -> void:
 	Settings.set_bool(SettingsKeys.SECTION_DEBUG, SettingsKeys.DEBUG_LOG_ENABLED, on)
 	DebugLog.set_enabled(on)
+
+
+## StatusBar's "Verbose log" checkbox — logs the toggle itself via the existing [boot] tag so the
+## session log shows exactly when a verbose window started/ended.
+func _on_verbose_log_toggled(on: bool) -> void:
+	Settings.set_bool(SettingsKeys.SECTION_DEBUG, SettingsKeys.DEBUG_VERBOSE_LOG_ENABLED, on)
+	DebugLog.set_verbose(on)
+	DebugLog.line("[boot] verbose log %s" % ("ON" if on else "OFF"))
 
 
 ## Toolbar Grid Scale Up/Down buttons + Ctrl+Wheel both land here (see ToolBar.grid_scale_requested/

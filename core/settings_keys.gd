@@ -51,6 +51,7 @@ const UI_CHAIN_SELECT_ANGLE_DEG := &"chain_select_angle_deg"   # int — EditToo
 
 # --- debug ------------------------------------------------------------------
 const DEBUG_LOG_ENABLED := &"log_enabled"        # bool — auto-logging on/off
+const DEBUG_VERBOSE_LOG_ENABLED := &"verbose_log_enabled" # bool — extra-detail logging on top of log_enabled, off by default
 
 # --- texture ------------------------------------------------------------------
 const TEXTURE_LIBRARY_PATH := &"library_path"    # String — path to the texture_library.json

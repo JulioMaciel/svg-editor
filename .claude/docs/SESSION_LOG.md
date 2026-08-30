@@ -69,8 +69,8 @@ This is the operational reason this doc exists.
    so it won't collide with a future unrelated investigation and stays easy to find again later.
 3. Ask the user to reproduce, then re-read the new session log.
 4. Once the bug is understood/fixed, **choose one of two outcomes** — a judgment call, not a
-   runtime flag or config toggle (this project avoids that kind of infra for a single-purpose
-   need):
+   runtime flag or config toggle for a single one-off probe (see "Verbose mode" below for the one
+   deliberate exception, aimed at a different, recurring situation):
    - **Remove** the line entirely if it was purely exploratory and unlikely to matter again.
    - **Comment it out in place**, directly above the disabled call, with a greppable marker so a
      future recurrence is fast to re-enable — left right next to the code it observes, not moved
@@ -91,6 +91,30 @@ selection-change visibility, that's exactly the case for step 2 above: add `[dbg
 `SelectionModel`'s mutators for the duration of that investigation, then remove or disable them
 per step 4 once done — don't re-add it as a permanent call site without re-deriving this tradeoff.
 
+## Verbose mode — the exception to "no runtime flag"
+
+The workflow above is for a narrow, one-off probe: add a `[dbg:tag]` line, reproduce, then remove
+or `DIAG(...)`-comment it. It doesn't fit a different situation — an active, possibly multi-session
+manual-test bug hunt where the compact baseline just isn't enough detail and the user wants a lot
+more input/output visibility without a dialog trip every time they reproduce.
+
+For that case: `DebugLog.set_verbose(bool)`/`is_verbose()` gate a second entry point,
+`DebugLog.verbose_line(text)`, on top of the normal `_enabled` gate. It's driven by a one-click
+`CheckButton` in `StatusBar` ("Verbose log", `ui/status_bar.gd`), persisted at
+`SettingsKeys.DEBUG_VERBOSE_LOG_ENABLED` (`debug/verbose_log_enabled`), **off by default**. Toggling
+it logs a `[boot] verbose log ON`/`OFF` marker via the normal `line()` path, so the session log shows
+exactly when a verbose window was active.
+
+Call sites added under this mode are **not** throwaway — unlike step 4 above, don't remove or
+`DIAG`-comment a `verbose_line()` call once its bug is fixed. Leave it in place so the next
+investigation (of that bug recurring, or an unrelated one at the same call site) already has the
+detail available the moment verbose mode is flipped back on. This is the project's one deliberate
+exception to "avoid infra for a single-purpose need" — because the need here isn't single-purpose,
+it's the recurring cost of manual-test bug hunting.
+
+As of this writing no `verbose_line()` call sites exist yet — the toggle/API landed first,
+call sites get added the next time a bug hunt actually needs them.
+
 ## Housekeeping
 
 - `.gitignore` covers `/_logs/`; `export_presets.cfg`'s `exclude_filter` excludes `_logs/*` from
@@ -102,9 +126,11 @@ per step 4 once done — don't re-add it as a permanent call site without re-der
 ## Testing
 
 `tests/unit/debug_log_test.gd` covers filename generation/pattern, the `>> ctx` dedup rule,
-retention pruning, and enable/disable-resumes-same-file behavior, using
+retention pruning, enable/disable-resumes-same-file behavior, and verbose-mode gating
+(`verbose_line` no-ops unless both `_enabled` and `_verbose` are on), using
 `DebugLog.use_log_dir_for_test(dir)` (mirrors `Settings.use_config_for_test`) to redirect off the
-real hardcoded `_logs/` dir. `tests/framework/test_runner.gd` disables `DebugLog` by default
+real hardcoded `_logs/` dir. `tests/unit/status_bar_test.gd` covers the "Verbose log" `CheckButton`
+seeding/emit. `tests/framework/test_runner.gd` disables `DebugLog` by default
 (`DebugLog.set_enabled(false)` at the top of `_ready()`) so an ordinary tool-test suite exercising
 `DebugLog.line()` incidentally never writes into a real session file — before this fix, every test
 run silently wrote into the live debug log (a real pre-existing gotcha, fixed alongside this
