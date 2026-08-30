@@ -275,7 +275,9 @@ static func _face_screen_points(doc: AssetDocument, f: FaceData, pan: Vector2, z
 			seg = PackedVector2Array([pa, pb])
 		else:
 			var e := doc.edges.get_edge(eid)
-			seg = e.sample(pa, pb, CURVE_PICK_STEPS)
+			var e_pa := Vector2(doc.vertices.get_pos(e.a))
+			var e_pb := Vector2(doc.vertices.get_pos(e.b))
+			seg = e.sample(e_pa, e_pb, CURVE_PICK_STEPS)
 			if e.a != va:
 				seg.reverse()
 		var start_idx := 1 if not out.is_empty() else 0
