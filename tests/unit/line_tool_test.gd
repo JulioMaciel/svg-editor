@@ -8,6 +8,7 @@ extends "res://tests/framework/node_test_case.gd"
 func _setup() -> Dictionary:
 	var canvas := CanvasView.new()
 	_mount(canvas)
+	canvas.set_pref_decimal_grid(false)  # tests assume whole-cell snapping unless they opt in via set_modifier_override_for_test
 	var doc := AssetDocument.new()
 	doc.tile_period = 32
 	var sel := SelectionModel.new()

@@ -8,13 +8,13 @@ extends PanelContainer
 ## during boot, and _ready() wouldn't have fired yet at that point (same reason ToolBar's analogous
 ## setters null-guard their _ready()-built controls; _init() sidesteps the whole class of bug).
 
-enum Option { GRID, EDGES, VERTICES, CURVE_HANDLES, TILE_GRID, GRADIENT_ANGLE_SNAP }
+enum Option { GRID, EDGES, VERTICES, CURVE_HANDLES, TILE_GRID, GRADIENT_ANGLE_SNAP, DECIMAL_GRID }
 
 signal option_toggled(option: int, on: bool)  # option is an Option value
 signal tile_grid_scale_requested(global_rect: Rect2)  ## right-click on Tile Grid -> open the scale picker
 
 const BTN_SIZE := Vector2(28, 28)
-const _ORDER: Array[int] = [Option.GRID, Option.EDGES, Option.VERTICES, Option.CURVE_HANDLES, Option.TILE_GRID, Option.GRADIENT_ANGLE_SNAP]
+const _ORDER: Array[int] = [Option.GRID, Option.EDGES, Option.VERTICES, Option.CURVE_HANDLES, Option.TILE_GRID, Option.GRADIENT_ANGLE_SNAP, Option.DECIMAL_GRID]
 const _TOOLTIP := {
 	Option.GRID: "Show grid",
 	Option.EDGES: "Show edges",
@@ -22,6 +22,7 @@ const _TOOLTIP := {
 	Option.CURVE_HANDLES: "Show curve handles",
 	Option.TILE_GRID: "Show tile-boundary guide lines · right-click to pick tile size",
 	Option.GRADIENT_ANGLE_SNAP: "Snap gradient handle angle to 15°",
+	Option.DECIMAL_GRID: "Show 0.1-cell decimal sub-grid while editing",
 }
 
 var _buttons: Dictionary = {}  # Option -> Button
@@ -69,13 +70,14 @@ func anchor_top_right(margin: float = 8.0) -> void:
 
 
 ## Seeds initial toggle states (from Settings) without emitting option_toggled.
-func set_state(show_grid: bool, show_edges: bool, show_vertices: bool, show_curve_handles: bool, tile_grid_on: bool, gradient_angle_snap_on: bool) -> void:
+func set_state(show_grid: bool, show_edges: bool, show_vertices: bool, show_curve_handles: bool, tile_grid_on: bool, gradient_angle_snap_on: bool, decimal_grid_on: bool) -> void:
 	_set_pressed_silent(Option.GRID, show_grid)
 	_set_pressed_silent(Option.EDGES, show_edges)
 	_set_pressed_silent(Option.VERTICES, show_vertices)
 	_set_pressed_silent(Option.CURVE_HANDLES, show_curve_handles)
 	_set_pressed_silent(Option.TILE_GRID, tile_grid_on)
 	_set_pressed_silent(Option.GRADIENT_ANGLE_SNAP, gradient_angle_snap_on)
+	_set_pressed_silent(Option.DECIMAL_GRID, decimal_grid_on)
 
 
 ## Resyncs just the Tile Grid button's pressed look (e.g. after picking a scale from the popup),
@@ -171,3 +173,11 @@ class _Glyph extends Control:
 					var dir := Vector2(cos(a), sin(a))
 					draw_line(c + dir * (r - 3.0), c + dir * r, col, 1.5)
 				draw_line(c, c + Vector2(cos(-PI * 0.25), sin(-PI * 0.25)) * r, col, 2.0)
+			ViewOptionsPanel.Option.DECIMAL_GRID:
+				# Same square outline as GRID, but 4 small dots at the quarter-positions instead of
+				# a crosshair -- reads as "subdivided/decimal grid", distinct from GRID's crosshair
+				# and TILE_GRID's 4 separated squares.
+				draw_rect(Rect2(c - Vector2(r, r), Vector2(r * 2.0, r * 2.0)), col, false, 1.5)
+				for dx in [-0.5, 0.5]:
+					for dy in [-0.5, 0.5]:
+						draw_circle(c + Vector2(dx, dy) * r, 1.3, col)

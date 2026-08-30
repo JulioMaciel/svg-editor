@@ -225,7 +225,7 @@ func on_dragged(cell: Vector2i) -> void:
 
 
 ## This frame's move delta: whole-cell (grid-snapped) normally, or 0.1-cell fractional while
-## Alt/Ctrl/Shift is held (see _decimal_active) -- reads the live fractional cursor position instead
+## the decimal grid toggle is on (see _decimal_active) -- reads the live fractional cursor position instead
 ## of the pre-rounded integer `cell` param in that case, so a drag can land between whole cells. Shift
 ## still locks to the nearest cardinal/45° direction either way.
 func _drag_delta(cell: Vector2i) -> Vector2:
@@ -320,7 +320,7 @@ func _apply_alignment(delta: Vector2) -> Vector2:
 
 ## Where a Vertex-mode press-on-edge / Edge-mode right-click-insert actually places the new vertex:
 ## the raw integer `cell` normally, or the live cursor position snapped to the nearest 0.1 while
-## Alt/Ctrl/Shift is held (see _decimal_active) -- same "read cursor_world() instead of the
+## the decimal grid toggle is on (see _decimal_active) -- same "read cursor_world() instead of the
 ## pre-rounded cell" idiom as _drag_delta, so the insert preview ghost and the actual insert always
 ## agree.
 func _insert_point(cell: Vector2i) -> Vector2:
@@ -643,7 +643,7 @@ func cycle_curve_kind() -> void:
 
 
 ## Sets the dragged handle to the live cursor position, always snapped to the nearest 0.1-cell
-## (decimal grid) -- same resolution a modifier-held vertex drag gets (see _decimal_active), but
+## (decimal grid) -- same resolution a decimal-grid-toggled vertex drag gets (see _decimal_active), but
 ## unconditional here: a curve handle's exact grid alignment matters far less than a vertex's, so
 ## there's no reason to make the user opt in. Also magnet-snaps toward another curve handle's x/y in
 ## the same shape (see _apply_handle_alignment) within the match tolerance. Lazily opens the undo step on the first
@@ -1002,13 +1002,14 @@ func _constrain_fractional(d: Vector2) -> Vector2:
 
 
 ## Whether this frame's drag/insert should snap to 0.1 (true) or the whole integer grid (false).
-## Live-polled every call, same idiom as the Shift-cardinal-lock check in _drag_delta. Any of
-## Alt/Ctrl/Shift activates it. Never evaluated while mode == CURVE (unreachable from that mode's
-## call sites, which never gate on grid alignment at all), so no explicit mode check is needed here.
+## Reads the user's persisted View Options "decimal grid" toggle (CanvasView.is_pref_decimal_grid) --
+## same toggle that drives the canvas's own decimal sub-grid overlay. Never evaluated while
+## mode == CURVE (unreachable from that mode's call sites, which never gate on grid alignment at
+## all), so no explicit mode check is needed here.
 func _decimal_active() -> bool:
 	if _modifier_override != null:
 		return _modifier_override
-	return Input.is_key_pressed(KEY_ALT) or Input.is_key_pressed(KEY_CTRL) or Input.is_key_pressed(KEY_SHIFT)
+	return ctx.canvas != null and ctx.canvas.is_pref_decimal_grid()
 
 
 ## Test seam: forces _decimal_active()'s result instead of depending on the global Input singleton's

@@ -15,10 +15,10 @@ extends Tool
 ## AddShapeTool's ghost gives from the moment the tool is picked.
 ##
 ## Wheel resizes the ribbon's half-width, same scroll-to-resize convention AddShapeTool's shapes
-## use. Holding Shift switches point placement (and its live preview) to the 0.1 decimal grid,
-## reading the canvas's live fractional cursor position instead of the pre-rounded whole cell --
-## same "read cursor_world() instead of the snapped cell" idiom EditTool's decimal-drag path uses,
-## narrowed to just Shift (not the Alt/Ctrl/Shift triad EditTool's own gesture answers to).
+## use. The View Options decimal-grid toggle (CanvasView.is_pref_decimal_grid) switches point
+## placement (and its live preview) to the 0.1 decimal grid, reading the canvas's live fractional
+## cursor position instead of the pre-rounded whole cell -- same "read cursor_world() instead of
+## the snapped cell" idiom EditTool's decimal-drag path uses, same toggle both tools now share.
 
 const DEFAULT_HALF_WIDTH := 1.0
 const MAX_HALF_WIDTH := 32.0  # upper clamp for scroll-resizing
@@ -26,7 +26,7 @@ const MAX_HALF_WIDTH := 32.0  # upper clamp for scroll-resizing
 var _cells: Array[Vector2] = []
 var _cursor_point := Vector2.ZERO
 var _half_width: float = DEFAULT_HALF_WIDTH  # current preview/placement half-width; scroll-adjusted, reset in deactivate()
-var _modifier_override = null  # test seam: null = poll live Input (Shift), true/false = forced result
+var _modifier_override = null  # test seam: null = read CanvasView.is_pref_decimal_grid, true/false = forced result
 
 
 func activate() -> void:
@@ -118,7 +118,7 @@ func _refresh_preview() -> void:
 
 
 ## This press/hover's point: whole-cell normally, or the live 0.1-cell fractional cursor position
-## while Shift is held -- see _decimal_active.
+## while the decimal grid toggle is on -- see _decimal_active.
 func _point_for(cell: Vector2i) -> Vector2:
 	if _decimal_active() and ctx.canvas != null:
 		return (ctx.canvas.cursor_world() * 10.0).round() / 10.0
@@ -128,10 +128,10 @@ func _point_for(cell: Vector2i) -> Vector2:
 func _decimal_active() -> bool:
 	if _modifier_override != null:
 		return _modifier_override
-	return Input.is_key_pressed(KEY_SHIFT)
+	return ctx.canvas != null and ctx.canvas.is_pref_decimal_grid()
 
 
-## Test seam: forces _decimal_active()'s result instead of depending on the global Input
-## singleton's live key state (headless tests can't press real keys).
+## Test seam: forces _decimal_active()'s result instead of depending on the live
+## CanvasView.is_pref_decimal_grid() state.
 func set_modifier_override_for_test(v) -> void:
 	_modifier_override = v

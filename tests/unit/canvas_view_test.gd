@@ -475,18 +475,19 @@ func test_view_option_prefs_toggle() -> void:
 
 
 ## decimal_grid_visible() requires BOTH a capable mode (Vertex/Edge/Face/Shape, pushed by
-## editor_shell) AND a live Alt/Ctrl/Shift hold -- either alone is not enough.
-func test_decimal_grid_visible_requires_capable_and_modifier() -> void:
+## editor_shell) AND the persisted decimal-grid pref -- either alone is not enough.
+func test_decimal_grid_visible_requires_capable_and_pref() -> void:
 	var c := CanvasView.new()
 	_mount(c)
 	c.set_document(AssetDocument.new())
-	assert_false(c.decimal_grid_visible())
+	assert_false(c.decimal_grid_visible())   # not capable yet
 	c.set_decimal_grid_capable(true)
-	assert_false(c.decimal_grid_visible())   # capable, but no modifier held
-	c.set_decimal_modifier_override_for_test(true)
-	assert_true(c.decimal_grid_visible())
+	assert_true(c.decimal_grid_visible())    # capable + pref defaults on
+	c.set_pref_decimal_grid(false)
+	assert_false(c.decimal_grid_visible())   # capable, but pref off
+	c.set_pref_decimal_grid(true)
 	c.set_decimal_grid_capable(false)
-	assert_false(c.decimal_grid_visible())   # modifier held, but not capable (e.g. Curve mode)
+	assert_false(c.decimal_grid_visible())   # pref on, but not capable (e.g. Curve mode)
 
 
 func test_vertices_visible_is_and_gated() -> void:

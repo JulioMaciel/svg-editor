@@ -7,7 +7,7 @@ func test_set_state_seeds_without_emitting() -> void:
 	_mount(p)
 	var got: Array[int] = []
 	p.option_toggled.connect(func(opt: int, _on: bool) -> void: got.append(opt))
-	p.set_state(false, true, true, false, true, false)
+	p.set_state(false, true, true, false, true, false, true)
 	assert_empty(got)
 	assert_false(p.button_for(ViewOptionsPanel.Option.GRID).button_pressed)
 	assert_true(p.button_for(ViewOptionsPanel.Option.EDGES).button_pressed)
@@ -15,6 +15,7 @@ func test_set_state_seeds_without_emitting() -> void:
 	assert_false(p.button_for(ViewOptionsPanel.Option.CURVE_HANDLES).button_pressed)
 	assert_true(p.button_for(ViewOptionsPanel.Option.TILE_GRID).button_pressed)
 	assert_false(p.button_for(ViewOptionsPanel.Option.GRADIENT_ANGLE_SNAP).button_pressed)
+	assert_true(p.button_for(ViewOptionsPanel.Option.DECIMAL_GRID).button_pressed)
 
 
 ## Regression: anchor_top_right() must be called after the panel is mounted and settled (which is
@@ -58,6 +59,17 @@ func test_gradient_angle_snap_toggling_relays_option_toggled() -> void:
 	assert_eq(got, [[ViewOptionsPanel.Option.GRADIENT_ANGLE_SNAP, true]])
 	p.button_for(ViewOptionsPanel.Option.GRADIENT_ANGLE_SNAP).button_pressed = false
 	assert_eq(got, [[ViewOptionsPanel.Option.GRADIENT_ANGLE_SNAP, true], [ViewOptionsPanel.Option.GRADIENT_ANGLE_SNAP, false]])
+
+
+func test_decimal_grid_toggling_relays_option_toggled() -> void:
+	var p := ViewOptionsPanel.new()
+	_mount(p)
+	var got: Array = []
+	p.option_toggled.connect(func(opt: int, on: bool) -> void: got.append([opt, on]))
+	p.button_for(ViewOptionsPanel.Option.DECIMAL_GRID).button_pressed = true
+	assert_eq(got, [[ViewOptionsPanel.Option.DECIMAL_GRID, true]])
+	p.button_for(ViewOptionsPanel.Option.DECIMAL_GRID).button_pressed = false
+	assert_eq(got, [[ViewOptionsPanel.Option.DECIMAL_GRID, true], [ViewOptionsPanel.Option.DECIMAL_GRID, false]])
 
 
 func test_tile_grid_toggling_relays_option_toggled() -> void:

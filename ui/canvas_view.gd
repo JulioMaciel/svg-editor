@@ -161,13 +161,13 @@ var _pref_grid := true
 var _pref_edges := true
 var _pref_curve_handles := true
 var _pref_vertices := false  # AND-gated with the tool-driven _show_vertices above
+var _pref_decimal_grid := true  # AND-gated with _decimal_grid_capable below, same idiom
 
 # Decimal sub-grid: pushed by editor_shell after every tool/mode switch (same idiom as
 # set_show_vertices) -- true iff Edit tool is active in Vertex/Edge/Face/Shape mode (Curve excluded,
 # its handles always snap to 0.1 unconditionally already). The overlay/drag-precision itself is
-# gated further by a LIVE Alt/Ctrl/Shift hold -- see decimal_grid_visible().
+# gated further by the user's persisted View Options toggle -- see decimal_grid_visible().
 var _decimal_grid_capable := false
-var _decimal_modifier_override = null  # test seam, mirrors EditTool's own set_modifier_override_for_test
 
 
 func _ready() -> void:
@@ -924,6 +924,17 @@ func is_pref_vertices() -> bool:
 	return _pref_vertices
 
 
+func set_pref_decimal_grid(on: bool) -> void:
+	if on == _pref_decimal_grid:
+		return
+	_pref_decimal_grid = on
+	queue_redraw()
+
+
+func is_pref_decimal_grid() -> bool:
+	return _pref_decimal_grid
+
+
 ## Pushed by editor_shell after every tool/mode switch -- see set_show_vertices for the identical idiom.
 func set_decimal_grid_capable(on: bool) -> void:
 	if on == _decimal_grid_capable:
@@ -932,21 +943,11 @@ func set_decimal_grid_capable(on: bool) -> void:
 	queue_redraw()
 
 
-## Whether the 0.1-cell dotted sub-grid should be showing right now: capable mode + a live
-## Alt/Ctrl/Shift hold -- shows on hover, before any drag starts, so the user gets feedback ahead of
-## pressing.
+## Whether the 0.1-cell dotted sub-grid should be showing right now: capable mode + the user's
+## persisted View Options toggle -- shows on hover, before any drag starts, so the user gets
+## feedback ahead of pressing.
 func decimal_grid_visible() -> bool:
-	return _decimal_grid_capable and _decimal_modifier_held()
-
-
-func _decimal_modifier_held() -> bool:
-	if _decimal_modifier_override != null:
-		return _decimal_modifier_override
-	return Input.is_key_pressed(KEY_ALT) or Input.is_key_pressed(KEY_CTRL) or Input.is_key_pressed(KEY_SHIFT)
-
-
-func set_decimal_modifier_override_for_test(v) -> void:
-	_decimal_modifier_override = v
+	return _decimal_grid_capable and _pref_decimal_grid
 
 
 ## Combines the tool-driven auto-show (_show_vertices) with the user's manual View Options
@@ -1022,17 +1023,6 @@ func set_reference_edit(on: bool) -> void:
 
 func is_reference_edit() -> bool:
 	return _reference_edit
-
-
-# --- Input ------------------------------------------------------------------
-## A bare Alt/Ctrl/Shift press or release must redraw the decimal sub-grid overlay immediately, even
-## with the mouse sitting perfectly still -- _gui_input's mouse-motion-driven redraws (see
-## _handle_motion) can't detect that on their own. See CLAUDE.md "Draw-only overlays" gotcha.
-func _input(event: InputEvent) -> void:
-	if not _decimal_grid_capable:
-		return
-	if event is InputEventKey and not event.echo and event.keycode in [KEY_ALT, KEY_CTRL, KEY_SHIFT]:
-		queue_redraw()
 
 
 func _gui_input(event: InputEvent) -> void:
