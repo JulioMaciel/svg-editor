@@ -2,12 +2,16 @@ class_name Picker
 extends RefCounted
 ## Pure screen-space hit-testing over an AssetDocument. Returns the entity near a screen point as
 ## {"kind": SelectionModel.Kind, "id": int} (or kind == NONE). `pick` uses vertex > edge > face
-## priority; `pick_for_mode` narrows targets per edit mode. Only visible layers are considered for
-## edges/faces; vertices are shared/layer-agnostic so always pickable. Locked layers are skipped the
-## same way hidden ones are — vertices stay pickable since a shared vertex can belong to other,
-## unlocked shapes too (a locked "Group" is just a locked sub-layer, see CLAUDE.md "Groups are
-## sub-layers" — covered by this same layer-lock check, no separate group check needed). View params
-## (pan/zoom/cell_px) are passed in so it stays pure and testable.
+## priority; `pick_for_mode` narrows targets per edit mode. Only visible, unlocked layers are
+## considered for edges/faces; vertices are shared/layer-agnostic so stay pickable across a
+## locked layer too, AS LONG AS at least one owning edge/face still sits on a visible, unlocked
+## layer and isn't itself hidden (see `_vertex_pickable`) — a vertex owned ONLY by hidden/locked
+## geometry must never be picked, or Shape mode's vertex-first flood
+## (TopologyOps.connected_component) would select a fully invisible shape just because it happens
+## to share a corner vertex with visible geometry nearby (a locked "Group" is just a locked
+## sub-layer, see CLAUDE.md "Groups are sub-layers" — covered by this same layer-lock check, no
+## separate group check needed). View params (pan/zoom/cell_px) are passed in so it stays pure and
+## testable.
 
 const NONE := -1
 
@@ -76,10 +80,33 @@ static func pick_for_mode(doc: AssetDocument, screen: Vector2, pan: Vector2, zoo
 	return pick(doc, screen, pan, zoom, cell_px, tol, allow)  # SHAPE: any
 
 
+## Whether `vid` may ever be picked: true for an orphan vertex (no owning edge/face at all -- same
+## "always shown" rule CanvasView._vertex_on_visible_layer uses for rendering), or when at least one
+## owning edge/face sits on a visible, unlocked layer and isn't itself hidden. False only when EVERY
+## owner is hidden/on a hidden-or-locked layer -- see this file's header comment for why that case
+## must never be pickable.
+static func _vertex_pickable(doc: AssetDocument, vid: int) -> bool:
+	var edges := doc.edges.using_vertex(vid)
+	var faces := doc.faces.using_vertex(vid)
+	if edges.is_empty() and faces.is_empty():
+		return true
+	for eid in edges:
+		var e := doc.edges.get_edge(eid)
+		if e != null and not e.hidden and doc.layers.is_visible(e.layer) and not doc.layers.is_locked(e.layer):
+			return true
+	for fid in faces:
+		var f := doc.faces.get_face(fid)
+		if f != null and not f.hidden and doc.layers.is_visible(f.layer) and not doc.layers.is_locked(f.layer):
+			return true
+	return false
+
+
 static func nearest_vertex(doc: AssetDocument, screen: Vector2, pan: Vector2, zoom: float, cell_px: float, tol: float, allow: Callable = Callable()) -> int:
 	var best := -1
 	var best_d := tol
 	for vid in doc.vertices.ids():
+		if not _vertex_pickable(doc, vid):
+			continue
 		if allow.is_valid() and not allow.call(vid):
 			continue
 		var p := GridSnapper.world_to_screen(doc.vertices.get_pos(vid), pan, zoom, cell_px)
