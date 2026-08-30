@@ -180,10 +180,16 @@ func on_pressed(cell: Vector2i, additive: bool) -> void:
 		ctx.end_change()
 		DebugLog.line("[edit] auto-fit curve e%d from neighbor(s)" % id)
 
+	# Selecting a lone gradient-tinted face synchronously auto-switches the active tool to GRADIENT
+	# (editor_shell._sync_paint_target_from_selection) -- suppressed for this instant so that switch
+	# can't hand the rest of this very gesture's on_dragged/on_released to GradientHandleTool instead
+	# (see ToolContext.selecting_for_move). Re-synced explicitly on release below.
+	ctx.selecting_for_move = true
 	_select_target(kind, id, additive)
 	# Curve mode only selects — it never drags the edge body, just its handle(s) (above).
 	if mode != Mode.CURVE:
 		_begin_move_from_selection()
+	ctx.selecting_for_move = false
 
 
 func on_dragged(cell: Vector2i) -> void:
@@ -197,7 +203,6 @@ func on_dragged(cell: Vector2i) -> void:
 			_change_open = true
 		if _move_instance_kind != "":
 			var new_offset := _move_instance_orig_offset + delta
-			DebugLog.line("[dbg:inst-move] drag kind=%s id=%d delta=%s new_offset=%s" % [_move_instance_kind, _move_instance_id, str(delta), str(new_offset)])
 			if _move_instance_kind == "shape":
 				ShapeComponentOps.set_shape_instance_offset(ctx.doc, _move_instance_id, new_offset)
 			else:
@@ -330,6 +335,11 @@ func on_released(_cell: Vector2i) -> void:
 		if ctx.canvas != null:
 			ctx.canvas.clear_alignment_guides()
 			ctx.canvas.clear_handle_alignment_guides()
+		if _state == MOVE:
+			# The press that started this gesture suppressed the gradient-auto-switch tool steal
+			# (see on_pressed/ToolContext.selecting_for_move) -- re-fire now that the gesture (click
+			# or drag) is fully over so a lone gradient-tinted selection still gets its axis handles.
+			ctx.selection.changed.emit()
 	elif _state == BOX:
 		# Face mode, a plain click (no drag) on empty enclosed space fills that loop instead of
 		# box-selecting; otherwise apply the box.
@@ -788,7 +798,6 @@ func _begin_move_from_selection() -> void:
 	_state = MOVE if not _move_vertices.is_empty() else IDLE
 	if _state == MOVE:
 		_gather_align_candidates()
-	DebugLog.line("[dbg:inst-move] press mode=%d vcount=%d kind=%s id=%d orig_offset=%s" % [mode, _move_vertices.size(), _move_instance_kind, _move_instance_id, str(_move_instance_orig_offset)])
 
 
 ## Candidate vertices this MOVE gesture's alignment snapping can match against: every vertex NOT in

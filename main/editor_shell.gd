@@ -1565,7 +1565,6 @@ func _nudge(dir: Vector2i) -> void:
 		vertex_ids.append(int(vid))
 	var shape_inst := ShapeComponentOps.instance_owning_exact_vertex_set(_doc, vertex_ids)
 	var layer_inst := -1 if shape_inst != -1 else ComponentOps.instance_owning_exact_vertex_set(_doc, vertex_ids)
-	DebugLog.line("[dbg:inst-move] nudge vcount=%d shape_inst=%d layer_inst=%d delta=%s" % [vertex_ids.size(), shape_inst, layer_inst, str(delta)])
 	_ctx.begin_change()
 	if shape_inst != -1:
 		var f := _doc.faces.get_face(shape_inst)
@@ -1612,7 +1611,11 @@ func _on_selection_changed() -> void:
 ## click when it's gradient-tinted. Multi-select or an empty/edge-only selection leaves the active
 ## tool wherever it already was — mirrors the sole-selected-face-wins precedent
 ## GradientHandleTool._gradient_handle_target already uses, no ambiguous "which one wins" for a
-## mixed-kind multi-select.
+## mixed-kind multi-select. The switch is skipped while `_ctx.selecting_for_move` is true —
+## EditTool.on_pressed sets it for the instant a Shape/Layer-mode click selects a gradient-tinted
+## shape right before arming a drag, since stealing the active tool mid-press would hand the rest
+## of that gesture to GradientHandleTool and silently cancel the move; EditTool re-fires
+## `selection.changed` on release so the switch still lands once the click/drag is over.
 func _sync_paint_target_from_selection() -> void:
 	var faces := _selection.of_kind(SelectionModel.Kind.FACE)
 	_refresh_texture_target_label()
@@ -1626,7 +1629,7 @@ func _sync_paint_target_from_selection() -> void:
 	if f == null:
 		return
 	if f.tint_kind() == FaceData.PaintKind.GRADIENT:
-		if _tools.active_id() != ToolController.Id.GRADIENT:
+		if not _ctx.selecting_for_move and _tools.active_id() != ToolController.Id.GRADIENT:
 			_tools.set_active(ToolController.Id.GRADIENT)
 	elif _tools.active_id() == ToolController.Id.GRADIENT:
 		_tools.deactivate_all()

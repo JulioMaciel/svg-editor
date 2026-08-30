@@ -376,7 +376,6 @@ static func _resync_one_instance(doc: AssetDocument, instance_root_id: int) -> v
 		return
 	var master_root_id := root.instance_of
 	if not doc.layers.has(master_root_id):
-		DebugLog.line("[dbg:inst-move] layer resync root=%d SKIP master=%d gone" % [instance_root_id, master_root_id])
 		return  # master is gone -- delete/detach should already have unlinked this instance
 	var master_layer_ids := _master_layer_ids(doc, master_root_id)
 	_sync_layers(doc, root, instance_root_id, master_layer_ids)
@@ -395,7 +394,6 @@ static func _resync_one_instance(doc: AssetDocument, instance_root_id: int) -> v
 		var f := doc.faces.get_face(fid)
 		for v in f.loop:
 			master_vertex_set[int(v)] = true
-	DebugLog.line("[dbg:inst-move] layer resync root=%d master=%d mv=%d me=%d mf=%d map_before=%d offset=%s flip=%s" % [instance_root_id, master_root_id, master_vertex_set.size(), master_edge_ids.size(), master_face_ids.size(), root.instance_vertex_map.size(), str(root.instance_offset), root.instance_flip_h])
 
 	_prune_stale(doc, root, master_vertex_set, master_edge_ids, master_face_ids)
 
@@ -500,7 +498,6 @@ static func _prune_stale(doc: AssetDocument, root: LayerData, master_vertex_set:
 	for master_fid in root.instance_face_map.keys():
 		if face_set.has(master_fid):
 			continue
-		DebugLog.line("[dbg:inst-move] PRUNE face master_fid=%d inst_fid=%d" % [master_fid, int(root.instance_face_map[master_fid])])
 		doc.faces.remove(int(root.instance_face_map[master_fid]))
 		root.instance_face_map.erase(master_fid)
 		root.instance_color_overrides.erase(master_fid)
@@ -517,7 +514,6 @@ static func _prune_stale(doc: AssetDocument, root: LayerData, master_vertex_set:
 	for master_vid in root.instance_vertex_map.keys():
 		if master_vertex_set.has(master_vid):
 			continue
-		DebugLog.line("[dbg:inst-move] PRUNE vertex master_vid=%d inst_vid=%d" % [master_vid, int(root.instance_vertex_map[master_vid])])
 		doc.vertices.remove(int(root.instance_vertex_map[master_vid]))
 		root.instance_vertex_map.erase(master_vid)
 		root.instance_vertex_color_overrides.erase(master_vid)
