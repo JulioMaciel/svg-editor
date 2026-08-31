@@ -1,8 +1,8 @@
 extends "res://tests/framework/test_case.gd"
 ## VertexStore: id allocation, position queries, find_at reuse, JSON round-trip. Stores Vector2
-## (float) positions -- every tool except Duplicate & Scale's Free mode only ever writes whole
-## integers, but the store itself doesn't enforce that (see CLAUDE.md "Vertices stay integer grid
-## coords, always").
+## (float) positions -- whole integers are still the norm, but decimal-grid drag/nudge/insertion
+## and Duplicate & Scale's Free mode all produce off-grid positions too; the store doesn't enforce
+## integers.
 
 
 func test_add_returns_unique_ids() -> void:
@@ -111,3 +111,11 @@ func test_fractional_position_round_trips_exactly() -> void:
 	s2.from_json(d)
 	assert_eq(s2.get_pos(a), Vector2(3.5, 2.25))
 	assert_eq(s2.find_at(Vector2(3.5, 2.25)), a)
+
+
+func test_is_decimal() -> void:
+	var s := VertexStore.new()
+	var a := s.add(Vector2i(3, 2))
+	var b := s.add(Vector2(3.5, 2.0))
+	assert_false(s.is_decimal(a))
+	assert_true(s.is_decimal(b))

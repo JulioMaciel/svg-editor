@@ -1689,6 +1689,8 @@ func _draw_vertices() -> void:
 			draw_circle(p, r + 6.0, ThemeProvider.COLOR_VERTEX_HOVER_GLOW)
 			draw_arc(p, r + 4.0, 0.0, TAU, 28, ThemeProvider.COLOR_VERTEX_HOVER, 2.0)
 			r += 1.0
+		if _doc.vertices.is_decimal(vid):
+			draw_arc(p, r + 2.0, 0.0, TAU, 20, ThemeProvider.COLOR_VERTEX_DECIMAL, 1.0)
 		draw_circle(p, r, color)
 
 

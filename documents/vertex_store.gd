@@ -4,9 +4,9 @@ extends RefCounted
 ## queries; no UI. Edges and faces reference these ids (shared-vertex topology), so moving/deleting
 ## a vertex propagates via EdgeStore/FaceStore queries (see TopologyOps).
 ##
-## Every tool except Duplicate & Scale's Free mode only ever writes whole-integer values here — the
-## grid is still the norm, this is float storage, not a float *model*. See CLAUDE.md's Domain model
-## and "Vertices stay integer grid coords, always" for the full picture.
+## Whole-integer values are still the norm, but off-grid positions are an expected, normal outcome
+## of several tools now (decimal-grid drag, WASD nudge, decimal-grid insertion, Duplicate & Scale's
+## Free mode) — this is float storage, not integer-enforcing.
 
 var _pos: Dictionary[int, Vector2] = {}
 var _next_id: int = 1
@@ -40,6 +40,13 @@ func get_pos(id: int) -> Vector2:
 func set_pos(id: int, p: Vector2) -> void:
 	if _pos.has(id):
 		_pos[id] = p
+
+
+## True if either axis of this vertex's position is off the integer grid (decimal-grid drag,
+## WASD nudge, decimal-grid insertion, or Duplicate & Scale Free mode can all produce this).
+func is_decimal(id: int) -> bool:
+	var p := get_pos(id)
+	return not is_equal_approx(p.x, round(p.x)) or not is_equal_approx(p.y, round(p.y))
 
 
 func remove(id: int) -> void:
