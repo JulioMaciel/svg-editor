@@ -172,7 +172,7 @@ func test_nudge_moves_whole_shape_instance_via_offset() -> void:
 	for f in comp["faces"]:
 		shell._selection.add(SelectionModel.Kind.FACE, int(f))
 	shell._nudge(Vector2i(1, 0))
-	assert_eq(shell._doc.faces.get_face(inst).instance_offset, Vector2(8, 7))
+	assert_eq(shell._doc.faces.get_face(inst).instance_offset, Vector2(7.1, 7))
 
 
 func test_nudge_moves_whole_layer_instance_via_offset() -> void:
@@ -189,7 +189,7 @@ func test_nudge_moves_whole_layer_instance_via_offset() -> void:
 	for f in comp["faces"]:
 		shell._selection.add(SelectionModel.Kind.FACE, int(f))
 	shell._nudge(Vector2i(0, -1))
-	assert_eq(shell._doc.layers.get_layer(inst).instance_offset, Vector2(7, 6))
+	assert_eq(shell._doc.layers.get_layer(inst).instance_offset, Vector2(7, 6.9))
 
 
 ## Nudging only PART of a multi-face layer-instance's tree (its root's own face, not the whole
@@ -211,4 +211,4 @@ func test_nudge_of_partial_layer_instance_selection_moves_via_offset() -> void:
 	for f in comp["faces"]:
 		shell._selection.add(SelectionModel.Kind.FACE, int(f))
 	shell._nudge(Vector2i(1, 1))
-	assert_eq(shell._doc.layers.get_layer(inst).instance_offset, Vector2(8, 8))
+	assert_eq(shell._doc.layers.get_layer(inst).instance_offset, Vector2(7.1, 7.1))

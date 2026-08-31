@@ -1562,17 +1562,16 @@ func _apply_order_op(op: Callable) -> void:
 	_ctx.end_change()
 
 
-## Shift held = both a fast-nudge (8x step) AND decimal precision (0.1 step) together -- 0.8 cell per
-## press. Ctrl/Alt can't drive nudge's own decimal mode the way they do EditTool's drag gesture:
-## Ctrl+arrow-adjacent combos collide with existing shortcuts (Ctrl+D Duplicate, Ctrl+S Save), so
-## Shift alone does double duty here.
+## Default = decimal-grid nudge (0.1 cell/press). Shift held = integer-grid nudge (1 cell/press).
+## Ctrl/Alt can't drive nudge's grid mode the way they do EditTool's drag gesture: Ctrl+arrow-
+## adjacent combos collide with existing shortcuts (Ctrl+D Duplicate, Ctrl+S Save), so Shift alone
+## does the switch here.
 func _nudge(dir: Vector2i) -> void:
 	var vset := _selected_vertex_set()
 	if vset.is_empty():
 		return
 	var delta := Vector2(dir)
-	if Input.is_key_pressed(KEY_SHIFT):
-		delta *= 8.0
+	if not Input.is_key_pressed(KEY_SHIFT):
 		delta *= 0.1
 	var vertex_ids: Array[int] = []
 	for vid in vset:
