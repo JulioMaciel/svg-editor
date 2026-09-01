@@ -1,7 +1,7 @@
 class_name FileSystemPanel
 extends VBoxContainer
-## Asset store browser dock: every asset in the AssetStore, organized into 5 fixed category
-## sections (Uncategorized, Static, Shader Move, VX, Mesh Move — _CATEGORY_ORDER),
+## Asset store browser dock: every asset in the AssetStore, organized into 6 fixed category
+## sections (Uncategorized, Static, Shader Move, VX, Mesh Move, Terrain — _CATEGORY_ORDER),
 ## each an independently expandable _CategoryRow header. Inside each section, assets render as the
 ## same derived virtual-folder tree as before (AssetStore.list_tree_for_category), with
 ## expand/collapse, active-doc highlight, hover-trash delete, double-click inline rename, a small
@@ -33,12 +33,13 @@ const _CATEGORY_ORDER: Array[String] = [
 	AssetClassNaming.RENDER_CATEGORY_WIND_PLANT,
 	AssetClassNaming.RENDER_CATEGORY_FX,
 	AssetClassNaming.RENDER_CATEGORY_CREATURE,
+	AssetClassNaming.RENDER_CATEGORY_TERRAIN,
 ]
 
 var _list := VBoxContainer.new()
 var _popup: PopupMenu
 var _expanded: Dictionary = {}  # folder key -> true (expanded)
-var _category_expanded: Dictionary = {"": true, "prop": true, "wind_plant": true, "fx": true, "creature": true}
+var _category_expanded: Dictionary = {"": true, "prop": true, "wind_plant": true, "fx": true, "creature": true, "terrain": true}
 var _active_path := ""
 var _store: AssetStore
 var _ctx_row: _Row
@@ -257,6 +258,8 @@ class _Row extends PanelRow:
 				return ThemeProvider.COLOR_CATEGORY_FX
 			AssetClassNaming.RENDER_CATEGORY_CREATURE:
 				return ThemeProvider.COLOR_CATEGORY_CREATURE
+			AssetClassNaming.RENDER_CATEGORY_TERRAIN:
+				return ThemeProvider.COLOR_CATEGORY_TERRAIN
 			_:
 				return Color(0, 0, 0, 0)
 
@@ -271,6 +274,8 @@ class _Row extends PanelRow:
 				return "VX"
 			AssetClassNaming.RENDER_CATEGORY_CREATURE:
 				return "Mesh Move"
+			AssetClassNaming.RENDER_CATEGORY_TERRAIN:
+				return "Terrain"
 			_:
 				return ""
 
@@ -344,6 +349,8 @@ class _Row extends PanelRow:
 				_draw_glyph_fx(ci, c, r)
 			AssetClassNaming.RENDER_CATEGORY_CREATURE:
 				_draw_glyph_creature(ci, c, r)
+			AssetClassNaming.RENDER_CATEGORY_TERRAIN:
+				_draw_glyph_terrain(ci, c, r)
 
 
 	## Small hexagon outline — reads as "object/crate".
@@ -378,6 +385,15 @@ class _Row extends PanelRow:
 		ci.draw_circle(c + Vector2(-r * 0.48, -r * 0.28), r * 0.2, BADGE_INK)
 		ci.draw_circle(c + Vector2(0.0, -r * 0.52), r * 0.2, BADGE_INK)
 		ci.draw_circle(c + Vector2(r * 0.48, -r * 0.28), r * 0.2, BADGE_INK)
+
+
+	## A 2x2 checkerboard outline — reads as "tiled ground".
+	static func _draw_glyph_terrain(ci: CanvasItem, c: Vector2, r: float) -> void:
+		var w := r * 0.72
+		var square := Rect2(c - Vector2(w, w), Vector2(w, w) * 2.0)
+		ci.draw_rect(square, BADGE_INK, false, 1.2)
+		ci.draw_line(c - Vector2(w, 0.0), c + Vector2(w, 0.0), BADGE_INK, 1.2)
+		ci.draw_line(c - Vector2(0.0, w), c + Vector2(0.0, w), BADGE_INK, 1.2)
 
 
 	## Filled (not just outlined) and tinted a distinct warm tan — a folder needs to read as a

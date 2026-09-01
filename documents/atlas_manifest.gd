@@ -46,6 +46,14 @@ extends RefCounted
 ## source_path : 1 entry assumption. Grouping siblings back together needs no new field beyond this
 ## one — filter entries by shared `source_path` at read time. A pre-v8 entry has no `variant_index`
 ## key, `parse` defaults it to `-1`, same graceful-degrade every prior version bump here used.
+##
+## v9: gained `tile_period` (int, default 0) / `terrain_family` (String, default "") -- sourced from
+## the matching AssetDocument fields (see v6's own doc-comment paragraph for the general "fresh bake
+## reads the doc, cache hit reuses the previous entry verbatim" pattern), read by AssetClassWriter's
+## TerrainAssets codegen (AssetClassNaming.terrain_family_of) -- only meaningful when
+## render_category == AssetClassNaming.RENDER_CATEGORY_TERRAIN. A pre-v9 entry has neither key --
+## `parse` defaults tile_period to 0 and terrain_family to "", same graceful-degrade every prior
+## version bump here used.
 
 class Entry extends RefCounted:
 	var asset_name: String
@@ -56,9 +64,12 @@ class Entry extends RefCounted:
 	var render_category: String
 	var creature_facing: String
 	var variant_index: int
+	var tile_period: int
+	var terrain_family: String
 
 	func _init(p_asset_name: String, p_source_path: String, p_page: int, p_rect: Rect2i, p_content_hash: int,
-			p_render_category: String = "", p_creature_facing: String = "", p_variant_index: int = -1) -> void:
+			p_render_category: String = "", p_creature_facing: String = "", p_variant_index: int = -1,
+			p_tile_period: int = 0, p_terrain_family: String = "") -> void:
 		asset_name = p_asset_name
 		source_path = p_source_path
 		page = p_page
@@ -67,6 +78,8 @@ class Entry extends RefCounted:
 		render_category = p_render_category
 		creature_facing = p_creature_facing
 		variant_index = p_variant_index
+		tile_period = p_tile_period
+		terrain_family = p_terrain_family
 
 
 ## Builds the manifest Dictionary (no disk IO) — kept separate from `write` so the shape itself
@@ -83,6 +96,8 @@ static func build(entries: Array[Entry], sdf_page_files: PackedStringArray, colo
 			"render_category": e.render_category,
 			"creature_facing": e.creature_facing,
 			"variant_index": e.variant_index,
+			"tile_period": e.tile_period,
+			"terrain_family": e.terrain_family,
 		}
 	var sdf_pages: Array = []
 	for p in sdf_page_files:
@@ -94,7 +109,7 @@ static func build(entries: Array[Entry], sdf_page_files: PackedStringArray, colo
 	for d in page_dims:
 		dims.append({"w": d.x, "h": d.y})
 	return {
-		"version": 8,
+		"version": 9,
 		"page_size": page_size,
 		"page_dims": dims,
 		"shader": shader_filename,
@@ -152,7 +167,7 @@ static func parse(json_dict: Dictionary) -> Dictionary:
 		entries[name as String] = Entry.new(name as String, String(a.get("source_path", "")),
 			int(a.get("page", 0)), rect, int(a.get("content_hash", -1)),
 			String(a.get("render_category", "")), String(a.get("creature_facing", "")),
-			int(a.get("variant_index", -1)))
+			int(a.get("variant_index", -1)), int(a.get("tile_period", 0)), String(a.get("terrain_family", "")))
 
 	return {
 		"ok": true,

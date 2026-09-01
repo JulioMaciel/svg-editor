@@ -7,6 +7,7 @@ func test_codegen_category_maps_stored_values_to_static_or_dynamic() -> void:
 	assert_eq(AssetClassNaming.codegen_category(AssetClassNaming.RENDER_CATEGORY_WIND_PLANT), AssetClassNaming.CATEGORY_STATIC)
 	assert_eq(AssetClassNaming.codegen_category(AssetClassNaming.RENDER_CATEGORY_FX), AssetClassNaming.CATEGORY_STATIC)
 	assert_eq(AssetClassNaming.codegen_category(AssetClassNaming.RENDER_CATEGORY_CREATURE), AssetClassNaming.CATEGORY_DYNAMIC)
+	assert_eq(AssetClassNaming.codegen_category(AssetClassNaming.RENDER_CATEGORY_TERRAIN), AssetClassNaming.CATEGORY_TERRAIN)
 	assert_eq(AssetClassNaming.codegen_category(""), "")
 	assert_eq(AssetClassNaming.codegen_category("bogus"), "")
 
@@ -16,6 +17,7 @@ func test_codegen_variant_wind_plant_gets_wind_others_get_base() -> void:
 	assert_eq(AssetClassNaming.codegen_variant(AssetClassNaming.RENDER_CATEGORY_PROP), "base")
 	assert_eq(AssetClassNaming.codegen_variant(AssetClassNaming.RENDER_CATEGORY_FX), "base")
 	assert_eq(AssetClassNaming.codegen_variant(AssetClassNaming.RENDER_CATEGORY_CREATURE), "base")
+	assert_eq(AssetClassNaming.codegen_variant(AssetClassNaming.RENDER_CATEGORY_TERRAIN), "base")
 	assert_eq(AssetClassNaming.codegen_variant(""), "base")
 
 
@@ -40,3 +42,11 @@ func test_creature_family_from_name_falls_back_to_full_name_when_no_match() -> v
 	assert_eq(AssetClassNaming.creature_family_from_name("wolf_e", "n"), "wolf_e")  # wrong facing
 	assert_eq(AssetClassNaming.creature_family_from_name("wolf", ""), "wolf")  # no facing set
 	assert_eq(AssetClassNaming.creature_family_from_name("_n", "n"), "_n")  # whole name IS the suffix -- don't strip to ""
+
+
+func test_terrain_family_of_prefers_explicit_field_over_name() -> void:
+	assert_eq(AssetClassNaming.terrain_family_of("grass_a", "grass"), "grass")
+
+
+func test_terrain_family_of_falls_back_to_name_when_unset() -> void:
+	assert_eq(AssetClassNaming.terrain_family_of("grass_a", ""), "grass_a")

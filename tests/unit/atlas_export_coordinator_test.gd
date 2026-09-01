@@ -39,9 +39,11 @@ func _flat_store(names: Array[String]) -> AssetStore:
 
 ## Each spec: {"key", "category" (optional, "" = uncategorized), "facing" (optional), "variant_count"
 ## (optional, AssetDocument.color_variant_count), "tint_target" (optional, tags the one default
-## shape's face)}. `key` doubles as the doc's own `name` -- codegen derives a creature's grouping
-## family from that name (a trailing "_<facing>" suffix stripped), so a spec meant to group under
-## family "wolf" needs a key like "wolf_n"/"wolf_e", not a separate family value.
+## shape's face), "tile_period" (optional), "terrain_family" (optional)}. `key` doubles as the doc's
+## own `name` -- codegen derives a creature's grouping family from that name (a trailing
+## "_<facing>" suffix stripped), so a spec meant to group under family "wolf" needs a key like
+## "wolf_n"/"wolf_e", not a separate family value. Terrain's own family, unlike creature's, is
+## always the explicit "terrain_family" key -- see AssetClassNaming.terrain_family_of.
 func _tagged_store(specs: Array[Dictionary]) -> AssetStore:
 	var store := AssetStore.new()
 	for spec: Dictionary in specs:
@@ -51,6 +53,8 @@ func _tagged_store(specs: Array[Dictionary]) -> AssetStore:
 		doc.render_category = String(spec.get("category", ""))
 		doc.creature_facing = String(spec.get("facing", ""))
 		doc.color_variant_count = int(spec.get("variant_count", 0))
+		doc.tile_period = int(spec.get("tile_period", 0))
+		doc.terrain_family = String(spec.get("terrain_family", ""))
 		var fid := TopologyOps.add_default_shape(doc, Vector2i(2, 2), 2, doc.layers.order()[0], Color.RED)
 		if bool(spec.get("tint_target", false)):
 			doc.faces.set_tint_target(fid, true)
@@ -557,3 +561,86 @@ func test_manifest_records_content_hash_and_exported_at() -> void:
 	var entries: Dictionary[String, AtlasManifest.Entry] = manifest["entries"]
 	assert_eq(entries["chair"].content_hash, store.content_hash("chair"))
 	assert_not_empty(String(manifest["exported_at"]))
+
+
+# --- Terrain (see .claude/docs/TERRAINS.md) --------------------------------------------------
+
+## Builds a store with one terrain asset whose single square face spans `[0, period]` exactly
+## (`full_cover` true) or a smaller centered square leaving a gap at the tile border
+## (`full_cover` false, for exercising the coverage warning below) -- `add_default_shape` itself
+## clamps corners to `[0, doc.tile_period]`, so `half >= period` always yields the exact full square.
+func _terrain_store(key: String, period: int, family: String = "", full_cover: bool = true) -> AssetStore:
+	var store := AssetStore.new()
+	var doc := AssetDocument.new()
+	doc.name = key
+	doc.render_category = AssetClassNaming.RENDER_CATEGORY_TERRAIN
+	doc.tile_period = period
+	doc.terrain_family = family
+	var half := period if full_cover else maxi(1, period / 4)
+	var center := Vector2i(period / 2, period / 2)
+	TopologyOps.add_default_shape(doc, center, half, doc.layers.order()[0], Color.RED)
+	store.serialize(key, doc)
+	return store
+
+
+func test_terrain_without_tile_period_is_skipped_with_warning() -> void:
+	var c := _coordinator()
+	var store := _terrain_store("grass", 0)
+	var lines: Array[String] = []
+	c.export_item_logged.connect(func(m: String) -> void: lines.append(m))
+	assert_true(await c.run_export(store))
+	var saw_skip := false
+	for l in lines:
+		if l.begins_with("SKIPPED grass"):
+			saw_skip = true
+	assert_true(saw_skip)
+	var manifest := AtlasManifest.read(_TARGET_DIR.path_join("atlas_manifest.json"))
+	var entries: Dictionary[String, AtlasManifest.Entry] = manifest["entries"]
+	assert_false(entries.has("grass"))
+
+
+func test_terrain_exports_and_records_tile_period_and_family() -> void:
+	var c := _coordinator()
+	var store := _terrain_store("grass_a", 16, "grass")
+	assert_true(await c.run_export(store))
+	var manifest := AtlasManifest.read(_TARGET_DIR.path_join("atlas_manifest.json"))
+	assert_true(manifest["ok"])
+	var entries: Dictionary[String, AtlasManifest.Entry] = manifest["entries"]
+	assert_true(entries.has("grass_a"))
+	assert_eq(entries["grass_a"].tile_period, 16)
+	assert_eq(entries["grass_a"].terrain_family, "grass")
+
+
+func test_terrain_generates_terrain_assets_class() -> void:
+	var c := _coordinator()
+	var store := _terrain_store("grass_a", 16, "grass")
+	assert_true(await c.run_export(store))
+	assert_true(FileAccess.file_exists(_TARGET_DIR.path_join("terrain_assets.gd")))
+	var text := FileAccess.get_file_as_string(_TARGET_DIR.path_join("terrain_assets.gd"))
+	assert_contains(text, "class_name TerrainAssets")
+	assert_contains(text, "&\"GRASS\": {_KEY_PAGE:")
+
+
+## Full end-to-end proof that TerrainWrap's seam-wrapped bake actually eliminates the fade-to-
+## transparent a naive (unwrapped) bake of a full-square fill would show at its own tile edge.
+func test_terrain_full_cover_logs_no_coverage_warning() -> void:
+	var c := _coordinator()
+	var store := _terrain_store("grass_a", 16, "grass", true)
+	var lines: Array[String] = []
+	c.export_item_logged.connect(func(m: String) -> void: lines.append(m))
+	assert_true(await c.run_export(store))
+	for l in lines:
+		assert_false(l.contains("does not fully cover"), l)
+
+
+func test_terrain_undersized_fill_logs_coverage_warning() -> void:
+	var c := _coordinator()
+	var store := _terrain_store("grass_a", 16, "grass", false)
+	var lines: Array[String] = []
+	c.export_item_logged.connect(func(m: String) -> void: lines.append(m))
+	assert_true(await c.run_export(store))
+	var saw_warning := false
+	for l in lines:
+		if l.contains("does not fully cover"):
+			saw_warning = true
+	assert_true(saw_warning)

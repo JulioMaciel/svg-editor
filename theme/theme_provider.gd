@@ -63,12 +63,13 @@ const COLOR_KEYCAP_BG := Color(0.0, 0.0, 0.0, 0.38)   # small shortcut badge on 
 const COLOR_KEYCAP_TEXT := Color("9aa0aa")
 const COLOR_WARNING := Color(1.0, 0.4, 0.4)
 const COLOR_FOLDER := Color("caa06c")  # muted tan — FileSystemPanel folder glyph, distinct from a file's neutral outline
-## FileSystemPanel's per-row render-category badge dot (RenderCategoryPopup) — 4 genuinely new hues,
+## FileSystemPanel's per-row render-category badge dot (RenderCategoryPopup) — 5 genuinely new hues,
 ## deliberately not reusing COLOR_FOLDER (would visually collide with the folder glyph).
 const COLOR_CATEGORY_PROP := Color("7fb0d8")      # cool blue — static prop
 const COLOR_CATEGORY_WIND_PLANT := Color("8fce8f") # green — wind plant
 const COLOR_CATEGORY_FX := Color("e0a45c")         # warm orange — fx/projectile
 const COLOR_CATEGORY_CREATURE := Color("d488c9")   # magenta — creature
+const COLOR_CATEGORY_TERRAIN := Color("8a6642")    # earthy brown — seamless ground fill, distinct from COLOR_FOLDER's paler tan
 ## Rich hover-tooltip palette (see RichTooltip) — darker than every other panel bg in the app so a
 ## tooltip pops as "temporary overlay", not just another dock panel. REQ = a mode/selection
 ## prerequisite clause (reuses the "selection" amber, COLOR_SELECTED); KEY = a literal key/mouse

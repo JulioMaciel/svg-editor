@@ -50,6 +50,61 @@ func test_edge_extend_duplicates_border_pixels_into_padding() -> void:
 	assert_eq(pages[0].get_pixel(0, 0), Color(0, 0, 0, 0))
 
 
+## Distinctive per-edge colors (not a solid fill) so a wrap-vs-edge-extend gutter test can tell
+## which edge a given gutter pixel's content actually came from. Corners belong to whichever loop
+## runs last (top/bottom), matching this function's own construction order.
+func _bordered(w: int, h: int) -> Image:
+	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0.5, 0.5, 0.5, 1.0))
+	for y in h:
+		img.set_pixel(0, y, Color.RED)
+		img.set_pixel(w - 1, y, Color.BLUE)
+	for x in w:
+		img.set_pixel(x, 0, Color.GREEN)
+		img.set_pixel(x, h - 1, Color.YELLOW)
+	return img
+
+
+## A terrain placement (key in `wrap_keys`) wraps its gutter to its own OPPOSITE edge instead of
+## duplicating the nearest edge pixel -- see AtlasWriter._wrap_extend's own doc comment. Uses
+## `_bordered` (not a solid fill) specifically so edge-extend and wrap produce DIFFERENT, both
+## individually plausible-looking results, and only wrap's is correct here.
+func test_wrap_extend_pulls_from_opposite_edge() -> void:
+	var rect := Rect2i(4, 4, 8, 8)
+	var placements: Array[AtlasPacker.Placement] = [AtlasPacker.Placement.new("grass", 0, rect)]
+	var images: Dictionary = {"grass": _bordered(8, 8)}
+	var pages := AtlasWriter.compose_pages(placements, images, 1, 32, 2, {"grass": true})
+	# Immediately left of the rect: must be the rect's own RIGHT edge color (wrap), not its LEFT
+	# edge color (which edge-extend would have produced here).
+	assert_eq(pages[0].get_pixel(3, 8), Color.BLUE)
+	# Immediately right of the rect: must be the rect's own LEFT edge color.
+	assert_eq(pages[0].get_pixel(12, 8), Color.RED)
+	# Immediately above: the rect's own BOTTOM edge color.
+	assert_eq(pages[0].get_pixel(8, 3), Color.YELLOW)
+	# Immediately below: the rect's own TOP edge color.
+	assert_eq(pages[0].get_pixel(8, 12), Color.GREEN)
+	# Diagonal corner gutter wraps in BOTH axes at once -- the top-left gutter corner must equal
+	# the rect's own bottom-right corner (YELLOW, per _bordered's construction order), not a
+	# straight duplicate of the rect's own top-left corner.
+	assert_eq(pages[0].get_pixel(3, 3), Color.YELLOW)
+
+
+## The same placement, key NOT in `wrap_keys` -- must still edge-extend (regression guard: adding
+## wrap-mode must not change behavior for every existing non-terrain asset).
+func test_non_wrap_key_still_edge_extends_alongside_wrap_key() -> void:
+	var placements: Array[AtlasPacker.Placement] = [
+		AtlasPacker.Placement.new("grass", 0, Rect2i(4, 4, 8, 8)),
+		AtlasPacker.Placement.new("rock", 0, Rect2i(16, 4, 8, 8)),
+	]
+	var images: Dictionary = {"grass": _bordered(8, 8), "rock": _solid(Color.RED)}
+	var pages := AtlasWriter.compose_pages(placements, images, 1, 32, 2, {"grass": true})
+	# "rock" is solid red everywhere, so edge-extend vs wrap are indistinguishable by color alone --
+	# this only guards that passing a non-empty wrap_keys doesn't crash/misroute an unrelated
+	# placement's own gutter fill; the real edge-extend behavior is covered by the pre-existing
+	# test_edge_extend_duplicates_border_pixels_into_padding above.
+	assert_eq(pages[0].get_pixel(15, 8), Color.RED)
+
+
 func test_trim_pages_crops_to_single_placement_padded_bounds() -> void:
 	var placements: Array[AtlasPacker.Placement] = [
 		AtlasPacker.Placement.new("red", 0, Rect2i(4, 4, 8, 8)),

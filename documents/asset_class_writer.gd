@@ -881,13 +881,14 @@ static func _visual_category_source(enum_name: String, doc_comment: String, gett
 ## Builds visual_assets.gd's full source text -- a thin, fully self-contained enum facade over
 ## `StaticAssets`/`DynamicAssets` (no `preload()`, no reference to either class) so a stronghold dev
 ## can write `VisualAssets.Static.ROCK_A` instead of a raw StringName path, with compiler-checked
-## autocomplete/range-checking. 4 enums group assets by how they move, one per existing
+## autocomplete/range-checking. 5 enums group assets by how they move, one per existing
 ## `AssetClassNaming.RENDER_CATEGORY_*` value: prop->Static ("like rocks"), wind_plant->ShaderMove
 ## ("like plants, moved by wind"), creature->MeshMove ("like walking creatures"), fx->Vx ("like
-## bullets and spells"). This is a pure additive facade on top of `StaticAssets`/`DynamicAssets`'s own
-## StringName-keyed internals, which stay untouched -- game code still calls
+## bullets and spells"), terrain->Terrain ("seamless-tileable ground fills"). This is a pure additive
+## facade on top of `StaticAssets`/`DynamicAssets`/`TerrainAssets`'s own StringName-keyed internals,
+## which stay untouched -- game code still calls
 ## `StaticAssets.spawn(VisualAssets.get_immutable_path(VisualAssets.Static.ROCK_A))` (or the
-## ShaderMove/Vx equivalent) / `DynamicAssets.spawn(VisualAssets.get_mesh_move_path(...))`. Replaces
+## ShaderMove/Vx/Terrain equivalent) / `DynamicAssets.spawn(VisualAssets.get_mesh_move_path(...))`. Replaces
 ## the user's own hand-drafted stub of the same name/shape in place -- see GAME_ASSET_CLASSES.md.
 ##
 ## Reuses `_collect_static_rows`/`_collect_dynamic_rows` (the SAME calls `build_static_assets_source`/
@@ -903,6 +904,7 @@ static func _visual_category_source(enum_name: String, doc_comment: String, gett
 static func build_visual_assets_source(entries: Array[AtlasManifest.Entry], page_dims: Array[Vector2i]) -> String:
 	var static_all_rows := _collect_static_rows(entries, page_dims)
 	var mesh_move_rows := _collect_dynamic_rows(entries, page_dims)
+	var terrain_rows := _collect_terrain_rows(entries, page_dims)
 
 	var static_rows: Array[Dictionary] = []
 	var shader_move_rows: Array[Dictionary] = []
@@ -923,6 +925,7 @@ static func build_visual_assets_source(entries: Array[AtlasManifest.Entry], page
 	lines.append(_visual_category_source("ShaderMove", "like plants, moved by wind", "get_shader_move_path", "sm", shader_move_rows))
 	lines.append(_visual_category_source("MeshMove", "like walking creatures", "get_mesh_move_path", "mm", mesh_move_rows))
 	lines.append(_visual_category_source("Vx", "like bullets and spells", "get_vx_path", "v", vx_rows))
+	lines.append(_visual_category_source("Terrain", "seamless-tileable ground fills", "get_terrain_path", "t", terrain_rows))
 	return "\n".join(lines)
 
 
@@ -949,6 +952,7 @@ static func write(entries: Array[AtlasManifest.Entry], page_dims: Array[Vector2i
 		sdf_res_paths, color_res_paths)
 	var static_src := build_static_assets_source(entries, page_dims, common_res_path, visual_assets_res_path)
 	var dynamic_src := build_dynamic_assets_source(entries, page_dims, common_res_path, visual_assets_res_path)
+	var terrain_src := build_terrain_assets_source(entries, page_dims, common_res_path, visual_assets_res_path)
 	var demo_src := build_demo_scene_source(entries, page_dims, common_res_path,
 		wind_speed_default, wind_strength_default, wind_phase_scale_default)
 	var demo_tscn := build_demo_scene_tscn(atlas_res_prefix.path_join(DEMO_SCENE_SCRIPT_FILENAME))
@@ -961,6 +965,9 @@ static func write(entries: Array[AtlasManifest.Entry], page_dims: Array[Vector2i
 	if err != OK:
 		return err
 	err = _write_text(target_dir.path_join("dynamic_assets.gd"), dynamic_src)
+	if err != OK:
+		return err
+	err = _write_text(target_dir.path_join("terrain_assets.gd"), terrain_src)
 	if err != OK:
 		return err
 	err = _write_text(target_dir.path_join(DEMO_SCENE_SCRIPT_FILENAME), demo_src)
@@ -1040,3 +1047,197 @@ static func _write_text(path: String, text: String) -> Error:
 	f.store_string(text)
 	f.close()
 	return OK
+
+
+## The one shared `Data` class every terrain family row in `_ROWS` is turned into at `spawn()` time --
+## `page`/`period` are family-level (same one-shared-material-per-family constraint documented on
+## `_dynamic_data_class`), `variants` is a plain `Array` (NOT `Array[Color]`) -- one baked atlas uv
+## rect per family member, in deterministic asset-name order (see `_collect_terrain_rows`). Loosened
+## to plain `Array` for the same reason `DynamicAssets.Data.facings` is a plain `Dictionary`, not
+## `Dictionary[String, Dictionary]` -- see that class's own doc comment: a nested typed container
+## pulled out of a `const _ROWS` dict-of-array literal carries no per-element type metadata, so a
+## typed `Array[Color]` target here would need the same "only works via a fresh literal expression"
+## restriction. Every real access (`.size()`/`[index]`) works identically on a plain Array.
+static func _terrain_data_class() -> String:
+	var l := PackedStringArray()
+	l.append("class Data extends Resource:")
+	l.append("\tvar page: int")
+	l.append("\tvar period: int")
+	l.append("\tvar variants: Array")
+	l.append("")
+	l.append("\tfunc _init(p_page: int = 0, p_period: int = 1, p_variants: Array = []) -> void:")
+	l.append("\t\tpage = p_page")
+	l.append("\t\tperiod = p_period")
+	l.append("\t\tvariants = p_variants")
+	l.append("")
+	return "\n".join(l)
+
+
+## The one shared `Renderer` class every terrain family fills through `TerrainAssets.spawn(kind)` --
+## unlike StaticAssets/DynamicAssets' incremental place()/move()/remove() API (individually placed
+## instances), terrain is authored as one full-region fill: `fill()` replaces the whole multimesh on
+## every call, sized exactly to however many tile-period squares intersect `region`. A copy whose own
+## square would overhang `region`'s edge is drawn at a proportionally shrunk size with a matching
+## cropped atlas UV sub-rect instead of drawn full-size and left for the GPU to clip -- so the map's
+## outer border never shows overhang from a tile that does not fit evenly into the region.
+static func _terrain_renderer_class(common_res_path: String) -> String:
+	var l := PackedStringArray()
+	l.append("class Renderer extends MultiMeshInstance2D:")
+	l.append("\tconst _Common := preload(\"%s\")" % common_res_path)
+	l.append("")
+	l.append("\tvar _data: Data")
+	l.append("")
+	l.append("\tfunc _init(data: Data) -> void:")
+	l.append("\t\t_data = data")
+	l.append("\t\tvar mm := MultiMesh.new()")
+	l.append("\t\tmm.transform_format = MultiMesh.TRANSFORM_2D")
+	l.append("\t\tmm.use_custom_data = true")
+	l.append("\t\tmm.mesh = _Common.shared_quad()")
+	l.append("\t\tmm.instance_count = 0")
+	l.append("\t\tmultimesh = mm")
+	l.append("\t\tmaterial = _Common.get_static_material(_data.page, \"base\")")
+	l.append("")
+	l.append("\t## Fills `region` (grid cells) with clipped copies of this terrain's own tile square,")
+	l.append("\t## `cell_size` px per cell -- a copy overhanging `region`'s edge is drawn at a")
+	l.append("\t## proportionally shrunk size with a matching cropped atlas UV sub-rect instead of drawn")
+	l.append("\t## full-size and left for the GPU to clip. `seed` (with each copy's own tile coordinate)")
+	l.append("\t## picks a stable variant per copy when this terrain has more than one -- the same")
+	l.append("\t## (region, cell_size, seed) always re-fills identically. Replaces the WHOLE multimesh")
+	l.append("\t## on every call, unlike StaticAssets/DynamicAssets' incremental place()/move()/remove().")
+	l.append("\tfunc fill(region: Rect2i, cell_size: float, seed: int = 0) -> void:")
+	l.append("\t\tvar period := maxi(1, _data.period)")
+	l.append("\t\tvar tx0 := int(floor(float(region.position.x) / period))")
+	l.append("\t\tvar tx1 := int(ceil(float(region.position.x + region.size.x) / period))")
+	l.append("\t\tvar ty0 := int(floor(float(region.position.y) / period))")
+	l.append("\t\tvar ty1 := int(ceil(float(region.position.y + region.size.y) / period))")
+	l.append("\t\tvar cols := maxi(0, tx1 - tx0)")
+	l.append("\t\tvar tile_rows := maxi(0, ty1 - ty0)")
+	l.append("\t\tmultimesh.instance_count = cols * tile_rows")
+	l.append("\t\tvar i := 0")
+	l.append("\t\tfor ty in range(ty0, ty1):")
+	l.append("\t\t\tfor tx in range(tx0, tx1):")
+	l.append("\t\t\t\tvar tile_rect := Rect2i(tx * period, ty * period, period, period)")
+	l.append("\t\t\t\tvar overlap: Rect2i = tile_rect.intersection(region)")
+	l.append("\t\t\t\tvar uv: Color = _pick_variant(tx, ty, seed)")
+	l.append("\t\t\t\tvar frac_pos := Vector2(overlap.position - tile_rect.position) / float(period)")
+	l.append("\t\t\t\tvar frac_size := Vector2(overlap.size) / float(period)")
+	l.append("\t\t\t\tmultimesh.set_instance_custom_data(i, Color(")
+	l.append("\t\t\t\t\tuv.r + frac_pos.x * uv.b, uv.g + frac_pos.y * uv.a,")
+	l.append("\t\t\t\t\tfrac_size.x * uv.b, frac_size.y * uv.a))")
+	l.append("\t\t\t\tvar center := (Vector2(overlap.position) + Vector2(overlap.size) * 0.5) * cell_size")
+	l.append("\t\t\t\tmultimesh.set_instance_transform_2d(i, Transform2D(")
+	l.append("\t\t\t\t\tVector2(overlap.size.x * cell_size, 0.0), Vector2(0.0, overlap.size.y * cell_size), center))")
+	l.append("\t\t\t\ti += 1")
+	l.append("")
+	l.append("\tfunc _pick_variant(tx: int, ty: int, seed: int) -> Color:")
+	l.append("\t\tif _data.variants.is_empty():")
+	l.append("\t\t\treturn Color()")
+	l.append("\t\tif _data.variants.size() == 1:")
+	l.append("\t\t\treturn _data.variants[0]")
+	l.append("\t\tvar h := hash(\"%d:%d:%d\" % [tx, ty, seed])")
+	l.append("\t\treturn _data.variants[posmod(h, _data.variants.size())]")
+	l.append("")
+	return "\n".join(l)
+
+
+## One `_ROWS` dict-literal entry for one terrain family row -- keyed by a literal `&"NAME"`
+## StringName, same idiom as `_static_row_text`/`_dynamic_row_text`. `variants` is a plain array
+## literal of `Color` uv rects (see `_terrain_data_class`'s own doc comment for why `Data.variants`
+## reads it back as a plain `Array`), in the same deterministic order `_collect_terrain_rows` sorted
+## them.
+static func _terrain_row_text(row: Dictionary) -> String:
+	var variants: Array = row["variants"]
+	var lits := PackedStringArray()
+	for c in variants:
+		lits.append(_color_lit(c))
+	return "\t&\"%s\": {_KEY_PAGE: %d, _KEY_PERIOD: %d, _KEY_VARIANTS: [%s]}," % [row["name"], row["page"], row["period"], ", ".join(lits)]
+
+
+## One row per resolved terrain family, one `_ROWS` entry -- computed once so build_terrain_assets_source
+## and build_visual_assets_source below reference identical (collision-suffixed) names without
+## duplicating the family-grouping/suffixing logic. Family grouping uses
+## `AssetClassNaming.terrain_family_of` (an explicit stored field, unlike creature's name-suffix guess
+## -- see that function's own doc comment) -- members sorted by their own `asset_name` before
+## collecting `variants`, so re-exporting an unchanged store always produces the identical variant
+## order (no dependency on AssetStore's own iteration order). A `Renderer` binds exactly ONE
+## ShaderMaterial (one page) for its whole life, same constraint `_collect_dynamic_rows` documents for
+## creature families -- `_dominant_page` picks whichever page most of a family's members actually
+## landed on; any member on a different page is dropped with a logged warning rather than attempted.
+static func _collect_terrain_rows(entries: Array[AtlasManifest.Entry], page_dims: Array[Vector2i]) -> Array[Dictionary]:
+	var families: Dictionary[String, Array] = {}                # name -> Array[{"page","uv","asset_name"}]
+	var family_name_by_raw: Dictionary[String, String] = {}
+	var family_used_names: Dictionary[String, int] = {}
+	var family_period: Dictionary[String, int] = {}
+	var family_page_counts: Dictionary[String, Dictionary] = {}
+	for e in entries:
+		if AssetClassNaming.codegen_category(e.render_category) != AssetClassNaming.CATEGORY_TERRAIN:
+			continue
+		var raw_family := AssetClassNaming.terrain_family_of(e.asset_name, e.terrain_family)
+		var name: String
+		if family_name_by_raw.has(raw_family):
+			name = family_name_by_raw[raw_family]
+		else:
+			name = _unique_name(AssetClassNaming.const_case(raw_family), family_used_names)
+			family_name_by_raw[raw_family] = name
+		if not families.has(name):
+			families[name] = [] as Array[Dictionary]
+			family_page_counts[name] = {}
+		var dims := page_dims[e.page] if e.page < page_dims.size() else Vector2i.ONE
+		(families[name] as Array).append({"page": e.page, "uv": _uv_color(e.rect, dims), "asset_name": e.asset_name})
+		family_period[name] = e.tile_period
+		var counts: Dictionary = family_page_counts[name]
+		counts[e.page] = int(counts.get(e.page, 0)) + 1
+
+	var rows: Array[Dictionary] = []
+	for name: String in families:
+		var members: Array = families[name]
+		members.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return String(a["asset_name"]) < String(b["asset_name"]))
+		var dominant_page := _dominant_page(family_page_counts[name] as Dictionary)
+		var kept: Array[Color] = []
+		for v: Dictionary in members:
+			if int(v["page"]) == dominant_page:
+				kept.append(v["uv"])
+			else:
+				DebugLog.line("[atlas] terrain family %s: dropped a member -- lands on atlas page %d, family renders from page %d" % [
+					name, int(v["page"]), dominant_page])
+		if not kept.is_empty():
+			rows.append({"name": name, "page": dominant_page, "period": family_period[name], "variants": kept})
+	return rows
+
+
+## Builds terrain_assets.gd's full source text: one shared `Renderer`/`Data` pair (see this file's
+## own doc comment), then one `_ROWS` entry (keyed by a literal CONSTANT_CASE StringName) per terrain
+## family (see AssetClassNaming.codegen_category / .terrain_family_of) -- entries outside the terrain
+## category are skipped. `common_res_path`/`visual_assets_res_path` -- same roles as
+## build_static_assets_source's own identical parameters.
+static func build_terrain_assets_source(entries: Array[AtlasManifest.Entry], page_dims: Array[Vector2i],
+		common_res_path: String, visual_assets_res_path: String) -> String:
+	var lines := PackedStringArray()
+	lines.append(_GENERATED_HEADER)
+	lines.append("class_name TerrainAssets")
+	lines.append("extends RefCounted")
+	lines.append("")
+	lines.append(_terrain_data_class())
+	lines.append(_terrain_renderer_class(common_res_path))
+
+	var rows := _collect_terrain_rows(entries, page_dims)
+	lines.append("const _VisualAssets := preload(\"%s\")" % visual_assets_res_path)
+	lines.append("const _KEY_PAGE := &\"page\"")
+	lines.append("const _KEY_PERIOD := &\"period\"")
+	lines.append("const _KEY_VARIANTS := &\"variants\"")
+	lines.append("")
+	if rows.is_empty():
+		lines.append("const _ROWS: Dictionary[StringName, Dictionary] = {}")
+	else:
+		lines.append("const _ROWS: Dictionary[StringName, Dictionary] = {")
+		for row in rows:
+			lines.append(_terrain_row_text(row))
+		lines.append("}")
+	lines.append("")
+	lines.append("static func spawn(kind: StringName) -> Renderer:")
+	lines.append("\tvar row: Dictionary = _ROWS[kind]")
+	lines.append("\treturn Renderer.new(Data.new(row[_KEY_PAGE], row[_KEY_PERIOD], row[_KEY_VARIANTS]))")
+	lines.append("")
+	lines.append("static func spawn_terrain(kind: _VisualAssets.Terrain) -> Renderer:")
+	lines.append("\treturn spawn(_VisualAssets.get_terrain_path(kind))")
+	return "\n".join(lines)

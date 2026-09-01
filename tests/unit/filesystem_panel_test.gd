@@ -1,6 +1,6 @@
 extends "res://tests/framework/node_test_case.gd"
-## FileSystemPanel: refresh() organizes assets into 5 fixed category sections (_CATEGORY_ORDER --
-## Uncategorized, Static, Shader Move, VX, Mesh Move), each an independently expandable _CategoryRow
+## FileSystemPanel: refresh() organizes assets into 6 fixed category sections (_CATEGORY_ORDER --
+## Uncategorized, Static, Shader Move, VX, Mesh Move, Terrain), each an independently expandable _CategoryRow
 ## header; inside a section the existing per-file/folder tree renders as before. refresh() threads
 ## each file row's stored render_category/creature_facing through to its row (badge draw data +
 ## reserved width + hover-tooltip text); folders never carry a category; right-click on a file row
@@ -132,13 +132,13 @@ func test_right_click_folder_row_context_menu_has_no_render_category_item() -> v
 	assert_eq(panel._popup.get_item_index(FileSystemPanel._MenuId.RENDER_CATEGORY), -1)
 
 
-func test_refresh_renders_all_5_category_sections_in_fixed_order() -> void:
+func test_refresh_renders_all_6_category_sections_in_fixed_order() -> void:
 	var panel := _panel_with_store({"chair": {"render_category": "prop"}})
 	var cats: Array = []
 	for child in panel._list.get_children():
 		if child is FileSystemPanel._CategoryRow:
 			cats.append((child as FileSystemPanel._CategoryRow)._category)
-	assert_eq(cats, ["", "prop", "wind_plant", "fx", "creature"])
+	assert_eq(cats, ["", "prop", "wind_plant", "fx", "creature", "terrain"])
 
 
 func test_category_section_header_shows_label_and_count() -> void:

@@ -11,15 +11,20 @@ extends RefCounted
 
 const CATEGORY_STATIC := "static"
 const CATEGORY_DYNAMIC := "dynamic"
+const CATEGORY_TERRAIN := "terrain"
 
-## Stored `AssetDocument.render_category` values -- 4 distinct choices even though `codegen_variant`
+## Stored `AssetDocument.render_category` values -- 5 distinct choices even though `codegen_variant`
 ## currently collapses PROP and FX to the same "base" bucket, so a user's FX pick doesn't silently
 ## alias to Prop in the saved data if FX ever gets its own codegen treatment later.
 const RENDER_CATEGORY_PROP := "prop"
 const RENDER_CATEGORY_WIND_PLANT := "wind_plant"
 const RENDER_CATEGORY_FX := "fx"
 const RENDER_CATEGORY_CREATURE := "creature"
-const RENDER_CATEGORIES: Array[String] = [RENDER_CATEGORY_PROP, RENDER_CATEGORY_WIND_PLANT, RENDER_CATEGORY_FX, RENDER_CATEGORY_CREATURE]
+## A seamless-tileable terrain patch (AssetDocument.tile_period > 0 required, enforced at export --
+## see .claude/docs/TERRAINS.md) -- baked with wrapped-seam geometry, clipped-tile game codegen
+## (TerrainAssets), never a "wind"/"base" variant split (terrain never sways in place).
+const RENDER_CATEGORY_TERRAIN := "terrain"
+const RENDER_CATEGORIES: Array[String] = [RENDER_CATEGORY_PROP, RENDER_CATEGORY_WIND_PLANT, RENDER_CATEGORY_FX, RENDER_CATEGORY_CREATURE, RENDER_CATEGORY_TERRAIN]
 
 ## Stored `AssetDocument.creature_facing` values -- a fixed 4-way picker, never free text.
 const FACING_N := "n"
@@ -29,11 +34,13 @@ const FACING_W := "w"
 const FACINGS: Array[String] = [FACING_N, FACING_E, FACING_S, FACING_W]
 
 
-## "" (uncategorized -- skipped by codegen) / CATEGORY_STATIC / CATEGORY_DYNAMIC, from a stored
+## "" (uncategorized -- skipped by codegen) / CATEGORY_STATIC / CATEGORY_DYNAMIC / CATEGORY_TERRAIN, from a stored
 ## `render_category` value.
 static func codegen_category(render_category: String) -> String:
 	if render_category == RENDER_CATEGORY_CREATURE:
 		return CATEGORY_DYNAMIC
+	if render_category == RENDER_CATEGORY_TERRAIN:
+		return CATEGORY_TERRAIN
 	if render_category == RENDER_CATEGORY_PROP or render_category == RENDER_CATEGORY_FX or render_category == RENDER_CATEGORY_WIND_PLANT:
 		return CATEGORY_STATIC
 	return ""
@@ -58,6 +65,16 @@ static func creature_family_from_name(asset_name: String, facing: String) -> Str
 	if asset_name.length() > suffix.length() and asset_name.to_lower().ends_with(suffix.to_lower()):
 		return asset_name.substr(0, asset_name.length() - suffix.length())
 	return asset_name
+
+
+## Derives a terrain asset's grouping "family" -- unlike creature_family_from_name, this is an
+## EXPLICIT stored field (AssetDocument.terrain_family), not a name-suffix guess: a creature's
+## facing suffix ("_n"/"_e"/"_s"/"_w") is a hard, unambiguous convention to strip, but a terrain
+## name like "grass_2" has no equivalent unambiguous separator -- guessing would risk silently
+## merging two unrelated single-tile terrains into one family. Returns terrain_family when set,
+## else asset_name unchanged (so it still codegens, as its own singleton family).
+static func terrain_family_of(asset_name: String, terrain_family: String) -> String:
+	return terrain_family if not terrain_family.is_empty() else asset_name
 
 
 ## Sanitizes an arbitrary name/text fragment into a valid GDScript identifier in CONSTANT_CASE --

@@ -181,6 +181,36 @@ func test_bake_color_pattern_uv_wraps_at_tile_boundary() -> void:
 	assert_eq(img.get_pixel(2, 0), Color.RED)
 
 
+## `uv_offsets` (TerrainWrap's own compensation for a wrapped duplicate polygon) shifts which part
+## of the pattern a given world point samples -- same texel that reads GREEN with no offset (see
+## test_bake_color_pattern_uv_wraps_at_tile_boundary above) reads RED once shifted by one full
+## pattern pixel's worth of world space at this scale (pattern tiling=2.0, a 2x2 source image, so 1
+## world unit == 1 pattern pixel here).
+func test_bake_color_uv_offsets_shifts_pattern_sampling() -> void:
+	var pattern := Image.create(2, 2, false, Image.FORMAT_RGBA8)
+	pattern.set_pixel(0, 0, Color.RED)
+	pattern.set_pixel(1, 0, Color.GREEN)
+	pattern.set_pixel(0, 1, Color.BLUE)
+	pattern.set_pixel(1, 1, Color.YELLOW)
+	var patterns: Array[Image] = [pattern]
+	var scales: Array[float] = [2.0]
+	var uv_offsets: Array[Vector2] = [Vector2(1.0, 0.0)]
+	var img := PolygonSdf.bake_color([SQUARE], [Color.WHITE], 4, 4, 1.0, patterns, scales, [], uv_offsets)
+	assert_eq(img.get_pixel(1, 0), Color.RED)
+
+
+## Omitting `uv_offsets` entirely must reproduce today's behavior byte-for-byte -- every polygon
+## samples at its own unshifted world point, same as before this parameter existed.
+func test_bake_color_omitted_uv_offsets_matches_previous_behavior() -> void:
+	var pattern := Image.create(2, 2, false, Image.FORMAT_RGBA8)
+	pattern.set_pixel(0, 0, Color.RED)
+	pattern.set_pixel(1, 0, Color.GREEN)
+	var patterns: Array[Image] = [pattern]
+	var scales: Array[float] = [2.0]
+	var img := PolygonSdf.bake_color([SQUARE], [Color.WHITE], 4, 4, 1.0, patterns, scales)
+	assert_eq(img.get_pixel(1, 0), Color.GREEN)
+
+
 func test_bake_color_null_pattern_entry_falls_back_to_flat_color() -> void:
 	var patterns: Array[Image] = [null]
 	var scales: Array[float] = [2.0]

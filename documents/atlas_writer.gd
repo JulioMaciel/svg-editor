@@ -5,10 +5,16 @@ extends RefCounted
 ## PNGs. Two separate seams per SvgWriter's "pure builder + thin file-IO" split.
 
 ## Blits each `images[placement.key]` into its packed `placement.rect` on the correct page, then
-## edge-extends a `padding`px border around it (duplicating the nearest edge pixel outward) so
-## adjacent atlas regions never bleed into each other under linear/mipmap texture filtering.
+## pads a `padding`px gutter around it so adjacent atlas regions never bleed into each other under
+## linear/mipmap texture filtering. A placement whose key is in `wrap_keys` (a terrain asset --
+## AtlasExportCoordinator, keyed the same way both the SDF and COLOR passes share so
+## AtlasPacker.scale_placements needs no changes) gets its gutter filled by WRAPPING to its own
+## opposite edge (`_wrap_extend`) instead of duplicating the nearest edge pixel (`_edge_extend`) --
+## edge-extend would otherwise blend a terrain tile's outermost texel row against a copy of itself
+## instead of the content that actually sits there once the tile repeats, surviving as a faint seam
+## even though TerrainWrap already baked the fill itself to tile correctly. See .claude/docs/TERRAINS.md.
 static func compose_pages(placements: Array[AtlasPacker.Placement], images: Dictionary,
-		page_count: int, page_size: int, padding: int = 0) -> Array[Image]:
+		page_count: int, page_size: int, padding: int = 0, wrap_keys: Dictionary = {}) -> Array[Image]:
 	var pages: Array[Image] = []
 	for _i in page_count:
 		pages.append(Image.create(page_size, page_size, false, Image.FORMAT_RGBA8))
@@ -19,7 +25,10 @@ static func compose_pages(placements: Array[AtlasPacker.Placement], images: Dict
 		var page: Image = pages[placement.page]
 		page.blit_rect(src, Rect2i(Vector2i.ZERO, src.get_size()), placement.rect.position)
 		if padding > 0:
-			_edge_extend(page, placement.rect, padding)
+			if wrap_keys.has(placement.key):
+				_wrap_extend(page, placement.rect, padding)
+			else:
+				_edge_extend(page, placement.rect, padding)
 	return pages
 
 
@@ -52,6 +61,42 @@ static func _edge_extend(page: Image, rect: Rect2i, padding: int) -> void:
 			var by := rect.position.y + rect.size.y - 1 + dy
 			if by >= 0 and by < h:
 				page.set_pixel(px, by, bottom_color)
+
+
+## Like `_edge_extend`, but fills the gutter by WRAPPING to the rect's own opposite edge instead of
+## duplicating the nearest edge pixel -- for a terrain placement (whose content TerrainWrap already
+## baked to tile with period == rect.size), this is what makes the seam under linear filtering
+## sample the CONTENT that actually sits there once the tile repeats, instead of a copy of itself.
+## Each gutter pixel's source is computed independently via `posmod` against the rect's own
+## width/height -- unlike `_edge_extend`, the two passes below have no read-after-write ordering
+## dependency on each other (every source coordinate always lands back inside the rect's own
+## original, untouched interior), so a diagonal corner gutter pixel wraps correctly in BOTH axes at
+## once for free. `padding` may exceed `rect.size` (a small terrain tile under the default 2px
+## packing padding, scaled up) -- `posmod` wraps around as many times as needed rather than
+## assuming padding <= size.
+static func _wrap_extend(page: Image, rect: Rect2i, padding: int) -> void:
+	var w := page.get_width()
+	var h := page.get_height()
+	for dy in range(rect.size.y):
+		var py := rect.position.y + dy
+		for dx in range(1, padding + 1):
+			var lx := rect.position.x - dx
+			if lx >= 0 and lx < w:
+				page.set_pixel(lx, py, page.get_pixel(rect.position.x + posmod(-dx, rect.size.x), py))
+			var rx := rect.position.x + rect.size.x - 1 + dx
+			if rx >= 0 and rx < w:
+				page.set_pixel(rx, py, page.get_pixel(rect.position.x + posmod(rect.size.x - 1 + dx, rect.size.x), py))
+	var x0 := maxi(rect.position.x - padding, 0)
+	var x1 := mini(rect.position.x + rect.size.x - 1 + padding, w - 1)
+	for px in range(x0, x1 + 1):
+		var src_px := rect.position.x + posmod(px - rect.position.x, rect.size.x)
+		for dy2 in range(1, padding + 1):
+			var ty := rect.position.y - dy2
+			if ty >= 0 and ty < h:
+				page.set_pixel(px, ty, page.get_pixel(src_px, rect.position.y + posmod(-dy2, rect.size.y)))
+			var by2 := rect.position.y + rect.size.y - 1 + dy2
+			if by2 >= 0 and by2 < h:
+				page.set_pixel(px, by2, page.get_pixel(src_px, rect.position.y + posmod(rect.size.y - 1 + dy2, rect.size.y)))
 
 
 ## Crops each full page down to the union of its own placements' rects (grown by `padding` on every

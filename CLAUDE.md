@@ -51,7 +51,12 @@ Project knowledge split across in-repo, version-controlled files:
   extended from one derived face to a whole cloned tree with a persisted id map; an instance can be
   offset/flipped and, once unlocked, recolored independently, but never re-textured — also covers
   Shape Components, the same idea scoped to a single shape and restricted to same-layer instancing
-  only).
+  only),
+  `TERRAINS.md` (the `terrain` render category — seamless square-tileable ground fills for a huge
+  tile-grid map; reuses `tile_period` outright rather than a parallel field, adds seam-wrapped
+  baking + a wrap-mode atlas gutter so a patch has no visible seam, and a game-side
+  `TerrainAssets.Renderer.fill(region, cell_size)` that clips partial edge tiles by cropping both
+  mesh and UV proportionally — terrain-to-terrain transitions/autotiling deliberately deferred).
   Spin a new one
   out when a Standing decisions entry
   for a single feature grows past a few paragraphs, or (per a 2026-07-17 pass) when several already
@@ -131,6 +136,16 @@ Standalone Godot app; **pure GDScript**; GL Compatibility renderer. SRP-decouple
   `.claude/docs/SESSION_LOG.md`); `Autosaver` (debounced dirty-flag writer — one instance per persisted thing: document in the shell, each game-wide library inside its coordinator; a flush action returning `false` keeps the dirty flag so the write is retried). Session = last `.svgart` path stored in Settings, reopened on launch.
 
 # Standing decisions
+
+**Terrain category reuses `tile_period`, no parallel field.** The `terrain` render category (see
+`.claude/docs/TERRAINS.md`) needs a fixed square export size, which `AssetDocument.tile_period`
+already was for any doc — a terrain asset just requires `tile_period > 0` (enforced at export,
+Atlas Export skips a terrain asset with none rather than baking garbage). Seam-wrapped baking
+(`TerrainWrap`) + a wrap-mode atlas gutter (`AtlasWriter._wrap_extend`) make the exported patch
+genuinely tile with no visible seam; the game-side `TerrainAssets.Renderer.fill(region, cell_size)`
+clips partial edge tiles by proportionally cropping both mesh and atlas UV, never leaving overhang
+for the GPU to clip. Terrain-to-terrain transitions/autotiling and the generated demo scene's own
+terrain showcase are both deliberately deferred — see that doc's "Explicitly out of scope" section.
 
 **Directional duplicate naming.** `TopologyOps.duplicate_layer`/`ComponentOps.add_instance`
 auto-derive the opposite side when copying a layer/making a component's first instance. Two

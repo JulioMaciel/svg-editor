@@ -155,7 +155,7 @@ func run_export(store: AssetStore) -> bool:
 					var cached_name := _unique_asset_name(oe.asset_name, used_names)
 					items.append(AtlasPacker.Item.new(cached_name, oe.rect.size.x, oe.rect.size.y))
 					entries[cached_name] = AtlasManifest.Entry.new(cached_name, key, 0, Rect2i(), h,
-						oe.render_category, oe.creature_facing, oe.variant_index)
+						oe.render_category, oe.creature_facing, oe.variant_index, oe.tile_period, oe.terrain_family)
 					sdf_images[cached_name] = rv["sdf"]
 					color_images[cached_name] = rv["color"]
 					last_cached_name = cached_name
@@ -184,6 +184,16 @@ func run_export(store: AssetStore) -> bool:
 			export_progress.emit(done_steps, total_steps)
 			export_phase_progress.emit("prep", prep_count, keys.size())
 			continue
+		var is_terrain := doc.render_category == AssetClassNaming.RENDER_CATEGORY_TERRAIN
+		if is_terrain and doc.tile_period <= 0:
+			# A terrain asset with no fixed period has no square to tile -- ExportBounds would fall back
+			# to freeform bbox math, which TerrainWrap has no period to wrap against. Skip rather than
+			# bake garbage; the Render Category popup's own Terrain box makes this hard to hit in practice.
+			export_item_logged.emit("SKIPPED %s: terrain needs a tile period > 0 (set via Render Category…)" % key)
+			done_steps += 2
+			export_progress.emit(done_steps, total_steps)
+			export_phase_progress.emit("prep", prep_count, keys.size())
+			continue
 		var base_asset_name := _unique_asset_name(doc.name, used_names)
 		var bounds := ExportBounds.compute(doc)
 		var dims := GamePreviewRenderer.sdf_bake_dims(bounds.size.x, bounds.size.y)
@@ -196,10 +206,17 @@ func run_export(store: AssetStore) -> bool:
 		# compatibility.
 		var texels_per_cell := 1.0 / maxf(cell_size, 0.0001)
 		var built := StrokeBoundarySampler.build(doc, -Vector2(bounds.position), texels_per_cell)
+		if is_terrain:
+			# Seam-wrap the baked geometry so the SDF/color bake genuinely tiles the plane instead of
+			# fading/repeating out at the patch edge -- see TerrainWrap's own doc comment and
+			# .claude/docs/TERRAINS.md. Margin is the SDF's own spread (the only distance PolygonSdf.bake
+			# actually reconstructs) plus a little headroom.
+			built = TerrainWrap.wrap(built, float(doc.tile_period), GamePreviewRenderer.SDF_SPREAD_CELLS + 0.5)
 		var polygons: Array[PackedVector2Array] = built["polygons"]
 		var base_colors: Array[Color] = built["colors"]
 		var paint: Array[Callable] = built["paint"]
 		var tint_target: Array[bool] = built["tint_target"]
+		var uv_offsets: Array[Vector2] = built.get("uv_offsets", [] as Array[Vector2])
 		for fid in doc.faces.ids():
 			var tf := doc.faces.get_face(fid)
 			if tf != null and tf.tint_target and (tf.gradient != null or tf.pattern_recipe != -1):
@@ -245,12 +262,13 @@ func run_export(store: AssetStore) -> bool:
 				"color_cell_size": color_dims["cell_size"], "needs_hi_res_color": needs_hi_res_color,
 				"sdf_render_w": sdf_render_dims["bake_w"], "sdf_render_h": sdf_render_dims["bake_h"],
 				"sdf_render_cell_size": sdf_render_dims["cell_size"],
+				"uv_offsets": uv_offsets, "is_terrain": is_terrain,
 			})
 			job_asset_names.append(asset_name)
 			items.append(AtlasPacker.Item.new(asset_name, bake_w, bake_h))
 			var vi := variant_index if variant_count > 1 else -1
 			entries[asset_name] = AtlasManifest.Entry.new(asset_name, key, 0, Rect2i(), h,
-				doc.render_category, doc.creature_facing, vi)
+				doc.render_category, doc.creature_facing, vi, doc.tile_period, doc.terrain_family)
 		done_steps += 1
 		export_progress.emit(done_steps, total_steps)
 		export_phase_progress.emit("prep", prep_count, keys.size())
@@ -307,6 +325,8 @@ func run_export(store: AssetStore) -> bool:
 	for i in jobs.size():
 		sdf_images[job_asset_names[i]] = bake_results[i]["sdf"]
 		color_images[job_asset_names[i]] = bake_results[i]["color"]
+		if (jobs[i] as Dictionary).get("is_terrain", false):
+			_check_terrain_coverage(bake_results[i]["sdf"], job_asset_names[i])
 
 	export_phase_progress.emit("write", 0, 1)
 	var packed := AtlasPacker.pack(items, page_size, PADDING_PX)
@@ -318,6 +338,16 @@ func run_export(store: AssetStore) -> bool:
 		entry.page = placement.page
 		entry.rect = placement.rect
 		final_entries.append(entry)
+
+	# Every terrain asset's atlas gutter must WRAP (to its own opposite edge) instead of edge-extend
+	# (see AtlasWriter._wrap_extend's own doc comment) -- built from `entries`, not the prep loop's
+	# local `is_terrain` var, so a cache-hit asset (which never runs that loop body this run) still
+	# gets the right treatment; a fresh and a cached terrain always agree on render_category anyway
+	# (a content-hash match already proves it, see this file's own top-of-function doc comment).
+	var wrap_keys: Dictionary = {}
+	for name: String in entries:
+		if (entries[name] as AtlasManifest.Entry).render_category == AssetClassNaming.RENDER_CATEGORY_TERRAIN:
+			wrap_keys[name] = true
 
 	# The SDF pass reuses the exact SAME layout, scaled up by SDF_RENDER_MULTIPLIER (position, size,
 	# page canvas, and padding gutter all scaled together) rather than a second AtlasPacker.pack()
@@ -332,7 +362,7 @@ func run_export(store: AssetStore) -> bool:
 	var sdf_render_padding := PADDING_PX * sdf_render_multiplier
 	var sdf_render_canvas_size := AtlasPacker.placements_extent(sdf_render_placements) + sdf_render_padding
 	var sdf_pages := AtlasWriter.compose_pages(sdf_render_placements, sdf_images, page_count,
-		sdf_render_canvas_size, sdf_render_padding)
+		sdf_render_canvas_size, sdf_render_padding, wrap_keys)
 	# The color pass reuses the exact SAME layout, scaled up by COLOR_BAKE_MULTIPLIER (position, size,
 	# page canvas, and padding gutter all scaled together) rather than a second AtlasPacker.pack()
 	# call — see GamePreviewRenderer.color_bake_dims. The manifest still records the SDF-scale
@@ -345,7 +375,7 @@ func run_export(store: AssetStore) -> bool:
 	# 4096 page at 4x -> a 16384-square canvas, ~1GB, regardless of how little is actually on it).
 	var color_canvas_size := AtlasPacker.placements_extent(color_placements) + color_padding
 	var color_pages := AtlasWriter.compose_pages(color_placements, color_images, page_count,
-		color_canvas_size, color_padding)
+		color_canvas_size, color_padding, wrap_keys)
 	# Crop each page down to its actual occupied content before writing — page_size stays only the
 	# packing cap, not the shipped pixel size (see CLAUDE.md "Atlas Export").
 	sdf_pages = AtlasWriter.trim_pages(sdf_pages, sdf_render_placements, sdf_render_padding)
@@ -429,6 +459,27 @@ func run_export(store: AssetStore) -> bool:
 ## `job["bake_w"/"h"]` (the packing/manifest-facing dims, unaffected) -- no flat-fill fast path here,
 ## unlike color: silhouette shape isn't "reproduces identically at any resolution" the way a flat
 ## COLOR is, a thin stroke needs the real texel density regardless of whether it's flat or gradient.
+## Flags a terrain asset whose baked SDF does NOT fully cover its own tile square -- the single
+## most likely terrain-authoring mistake (the base fill face doesn't actually span the full
+## tile_period square), caught here as a warning log line instead of shipping as a mystery
+## transparent gap once the game tiles the patch. Checks only the outermost texel ring (any texel
+## whose encoded SDF value is basically "fully outside," `enc > 0.99` -- see PolygonSdf.bake's own
+## `enc = clamp(d/spread*0.5+0.5, 0, 1)` encoding, where 1.0 means the boundary is at least a whole
+## `spread_cells` away) -- a covering fill's own edge sits ON the tile boundary, so a correctly
+## authored terrain never reaches that value at the very edge.
+func _check_terrain_coverage(sdf_img: Image, asset_name: String) -> void:
+	var w := sdf_img.get_width()
+	var h := sdf_img.get_height()
+	for x in w:
+		if sdf_img.get_pixel(x, 0).r > 0.99 or sdf_img.get_pixel(x, h - 1).r > 0.99:
+			export_item_logged.emit("WARNING: terrain %s does not fully cover its tile" % asset_name)
+			return
+	for y in h:
+		if sdf_img.get_pixel(0, y).r > 0.99 or sdf_img.get_pixel(w - 1, y).r > 0.99:
+			export_item_logged.emit("WARNING: terrain %s does not fully cover its tile" % asset_name)
+			return
+
+
 static func _bake_job(job: Dictionary) -> Dictionary:
 	var t0 := Time.get_ticks_msec()
 	var sdf_img := PolygonSdf.bake(job["polygons"], job["sdf_render_w"], job["sdf_render_h"], GamePreviewRenderer.SDF_SPREAD_CELLS, job["sdf_render_cell_size"])
@@ -436,10 +487,10 @@ static func _bake_job(job: Dictionary) -> Dictionary:
 	var color_img: Image
 	if job.get("needs_hi_res_color", true):
 		color_img = PolygonSdf.bake_color(job["polygons"], job["colors"], job["color_bake_w"], job["color_bake_h"],
-			job["color_cell_size"], job["pattern_images"], job["pattern_uv_scale"], job["paint"])
+			job["color_cell_size"], job["pattern_images"], job["pattern_uv_scale"], job["paint"], job.get("uv_offsets", [] as Array[Vector2]))
 	else:
 		color_img = PolygonSdf.bake_color(job["polygons"], job["colors"], job["bake_w"], job["bake_h"],
-			job["cell_size"], job["pattern_images"], job["pattern_uv_scale"], job["paint"])
+			job["cell_size"], job["pattern_images"], job["pattern_uv_scale"], job["paint"], job.get("uv_offsets", [] as Array[Vector2]))
 		color_img.resize(job["color_bake_w"], job["color_bake_h"], Image.INTERPOLATE_NEAREST)
 	var t2 := Time.get_ticks_msec()
 	return {"sdf": sdf_img, "color": color_img, "sdf_ms": t1 - t0, "color_ms": t2 - t1}

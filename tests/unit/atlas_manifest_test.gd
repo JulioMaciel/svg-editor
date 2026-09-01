@@ -22,7 +22,7 @@ func test_build_shape_multi_asset() -> void:
 	var color_pages := PackedStringArray(["atlas_color_0.png", "atlas_color_1.png"])
 	var page_dims: Array[Vector2i] = [Vector2i(512, 512), Vector2i(256, 256)]
 	var d := AtlasManifest.build(entries, sdf_pages, color_pages, 4096, page_dims, "crisp_edges_atlas.gdshader", 1.0, "2026-08-16T12:00:00")
-	assert_eq(int(d["version"]), 8)
+	assert_eq(int(d["version"]), 9)
 	assert_eq(int(d["page_size"]), 4096)
 	assert_eq(String(d["shader"]), "crisp_edges_atlas.gdshader")
 	assert_eq(float(d["spread_cells"]), 1.0)
@@ -88,7 +88,7 @@ func test_parse_reconstructs_entries_from_built_json() -> void:
 		[Vector2i(128, 128)], "shader.gdshader", 1.5, "2026-08-16T09:00:00")
 	var parsed := AtlasManifest.parse(d)
 	assert_true(parsed["ok"])
-	assert_eq(int(parsed["version"]), 8)
+	assert_eq(int(parsed["version"]), 9)
 	assert_eq(int(parsed["page_size"]), 1024)
 	assert_eq(String(parsed["shader"]), "shader.gdshader")
 	assert_eq(float(parsed["spread_cells"]), 1.5)
@@ -150,6 +150,36 @@ func test_parse_defaults_missing_variant_index_to_sentinel() -> void:
 	var parsed := AtlasManifest.parse(v7_like)
 	var entries: Dictionary[String, AtlasManifest.Entry] = parsed["entries"]
 	assert_eq(entries["chair"].variant_index, -1)
+
+
+func test_build_and_parse_round_trip_terrain_fields() -> void:
+	var entries: Array[AtlasManifest.Entry] = [
+		AtlasManifest.Entry.new("grass_a", "terrain/grass_a", 0, Rect2i(0, 0, 16, 16), 1, "terrain", "", -1, 16, "grass"),
+	]
+	var d := AtlasManifest.build(entries, PackedStringArray(["s0.png"]), PackedStringArray(["c0.png"]), 1024,
+		[Vector2i(128, 128)], "shader.gdshader", 1.0, "2026-09-01T00:00:00")
+	var asset: Dictionary = (d["assets"] as Dictionary)["grass_a"]
+	assert_eq(int(asset["tile_period"]), 16)
+	assert_eq(String(asset["terrain_family"]), "grass")
+
+	var parsed := AtlasManifest.parse(d)
+	var reconstructed: Dictionary[String, AtlasManifest.Entry] = parsed["entries"]
+	var e: AtlasManifest.Entry = reconstructed["grass_a"]
+	assert_eq(e.tile_period, 16)
+	assert_eq(e.terrain_family, "grass")
+
+
+## A pre-v9 asset entry has neither key -- defaults to 0 / "" (the "not terrain" values).
+func test_parse_defaults_missing_terrain_fields() -> void:
+	var v8_like := {
+		"version": 8, "assets": {
+			"chair": {"source_path": "chair", "page": 0, "rect": {"x": 0, "y": 0, "w": 8, "h": 8}, "content_hash": 1},
+		},
+	}
+	var parsed := AtlasManifest.parse(v8_like)
+	var entries: Dictionary[String, AtlasManifest.Entry] = parsed["entries"]
+	assert_eq(entries["chair"].tile_period, 0)
+	assert_eq(entries["chair"].terrain_family, "")
 
 
 func test_parse_defaults_missing_render_category_fields_to_empty() -> void:

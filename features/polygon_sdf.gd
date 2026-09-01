@@ -195,7 +195,7 @@ static func nearest_polygon_index(p: Vector2, polygons: Array[PackedVector2Array
 ## always (0,0,0) regardless of its nominal RGB, never an arbitrary dark color.
 static func bake_color(polygons: Array[PackedVector2Array], colors: Array[Color], width: int, height: int,
 		cell_size: float = 1.0, pattern_images: Array[Image] = [], pattern_uv_scale: Array[float] = [],
-		paint: Array[Callable] = []) -> Image:
+		paint: Array[Callable] = [], uv_offsets: Array[Vector2] = []) -> Image:
 	var img := Image.create(width, height, false, Image.FORMAT_RGBA8)
 	if polygons.is_empty():
 		return img
@@ -207,6 +207,7 @@ static func bake_color(polygons: Array[PackedVector2Array], colors: Array[Color]
 			var c: Color
 			var sampler: Callable = paint[idx] if idx < paint.size() else Callable()
 			var pattern: Image = pattern_images[idx] if idx < pattern_images.size() else null
+			var uv_p: Vector2 = p - uv_offsets[idx] if idx < uv_offsets.size() else p
 			if sampler.is_valid() and pattern != null:
 				# NEW (2026-08-18): a gradient tint over a linked texture -- sample the pattern
 				# (same wrapped-UV math as the pattern-only branch below) then multiply it by the
@@ -214,7 +215,7 @@ static func bake_color(polygons: Array[PackedVector2Array], colors: Array[Color]
 				# NEUTRAL/white by the caller specifically for this case (see
 				# AtlasExportCoordinator._build_pattern_arrays) so this multiply is the tint.
 				var raw_scale := pattern_uv_scale[idx] if idx < pattern_uv_scale.size() else 0.0001
-				var uv := p / maxf(raw_scale, 0.0001)
+				var uv := uv_p / maxf(raw_scale, 0.0001)
 				var px := clampi(int(fposmod(uv.x, 1.0) * pattern.get_width()), 0, pattern.get_width() - 1)
 				var py := clampi(int(fposmod(uv.y, 1.0) * pattern.get_height()), 0, pattern.get_height() - 1)
 				var pat_c := pattern.get_pixel(px, py)
@@ -224,7 +225,7 @@ static func bake_color(polygons: Array[PackedVector2Array], colors: Array[Color]
 				c = sampler.call(p)
 			elif pattern != null:
 				var raw_scale := pattern_uv_scale[idx] if idx < pattern_uv_scale.size() else 0.0001
-				var uv := p / maxf(raw_scale, 0.0001)
+				var uv := uv_p / maxf(raw_scale, 0.0001)
 				var px := clampi(int(fposmod(uv.x, 1.0) * pattern.get_width()), 0, pattern.get_width() - 1)
 				var py := clampi(int(fposmod(uv.y, 1.0) * pattern.get_height()), 0, pattern.get_height() - 1)
 				c = pattern.get_pixel(px, py)

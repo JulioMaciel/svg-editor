@@ -7,7 +7,11 @@ extends RefCounted
 
 signal changed
 
-const FORMAT_VERSION := 50  # 50: FaceData gained `use_parent_name` (bool) and LayerData gained
+const FORMAT_VERSION := 51  # 51: AssetDocument gained `terrain_family` (String, default "") --
+# an explicit opt-in grouping key for the new "terrain" render_category (AssetClassNaming
+# .RENDER_CATEGORY_TERRAIN), read by AssetClassNaming.terrain_family_of when non-empty instead of
+# falling back to the asset's own name -- see CLAUDE.md/TERRAINS.md. Old files default to "", same
+# as every prior bump here. 50: FaceData gained `use_parent_name` (bool) and LayerData gained
 # `force_children_names` (bool) -- opt a shape (or force ALL of a layer's direct shape children)
 # into TopologyOps.shape_uses_parent_name's pattern: the shape's display name becomes "<owning
 # layer's name> <side-tag suffix>" instead of a hand-typed name, only while the shape actually
@@ -187,6 +191,12 @@ var creature_facing: String = ""
 ## asset (only meaningful when render_category == "creature" AND at least one face is tint_target --
 ## see FaceData.tint_target / .claude/docs/CREATURE_COLOR_VARIANTS.md).
 var color_variant_count: int = 0
+## "" = terrain family is implicit (the asset's own name). Non-empty -- an explicit grouping key so
+## several terrain assets (e.g. "grass_a", "grass_b") bake as sibling variants of one game-side
+## TerrainAssets row instead of each its own singleton (only meaningful when render_category ==
+## "terrain") -- see AssetClassNaming.terrain_family_of, .claude/docs/TERRAINS.md.
+var terrain_family: String = ""
+
 
 var vertices := VertexStore.new()
 var edges := EdgeStore.new()
@@ -214,6 +224,7 @@ func to_json() -> Dictionary:
 		"render_category": render_category,
 		"creature_facing": creature_facing,
 		"color_variant_count": color_variant_count,
+		"terrain_family": terrain_family,
 		"vertices": vertices.to_json(),
 		"edges": edges.to_json(),
 		"faces": faces.to_json(),
@@ -240,6 +251,7 @@ func from_json(d: Dictionary) -> void:
 	render_category = String(src.get("render_category", ""))
 	creature_facing = String(src.get("creature_facing", ""))
 	color_variant_count = int(src.get("color_variant_count", 0))
+	terrain_family = String(src.get("terrain_family", ""))
 	var vj: Dictionary = src.get("vertices", {})
 	var ej: Dictionary = src.get("edges", {})
 	var fj: Dictionary = src.get("faces", {})

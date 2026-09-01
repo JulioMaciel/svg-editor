@@ -3537,24 +3537,28 @@ func _on_fs_duplicate(key: String) -> void:
 	_refresh_filesystem()
 
 
-## Reads `path`'s current render_category/creature_facing/color_variant_count -- the live doc if it's
-## the active asset, else a throwaway materialize() (a one-off/rare-event read, not a per-row hot
-## loop, so no need for AssetStore's cheap list_tree peek). {"category": "", "facing": "",
-## "variant_count": 0} if `path` no longer exists.
+## Reads `path`'s current render_category/creature_facing/color_variant_count/tile_period/
+## terrain_family -- the live doc if it's the active asset, else a throwaway materialize() (a
+## one-off/rare-event read, not a per-row hot loop, so no need for AssetStore's cheap list_tree
+## peek). {"category": "", "facing": "", "variant_count": 0, "tile_period": 0, "terrain_family": ""}
+## if `path` no longer exists.
 func _read_render_category(path: String) -> Dictionary:
 	if path == _current_key:
-		return {"category": _doc.render_category, "facing": _doc.creature_facing, "variant_count": _doc.color_variant_count}
+		return {"category": _doc.render_category, "facing": _doc.creature_facing, "variant_count": _doc.color_variant_count,
+			"tile_period": _doc.tile_period, "terrain_family": _doc.terrain_family}
 	var doc := _store.materialize(path)
 	if doc == null:
-		return {"category": "", "facing": "", "variant_count": 0}
-	return {"category": doc.render_category, "facing": doc.creature_facing, "variant_count": doc.color_variant_count}
+		return {"category": "", "facing": "", "variant_count": 0, "tile_period": 0, "terrain_family": ""}
+	return {"category": doc.render_category, "facing": doc.creature_facing, "variant_count": doc.color_variant_count,
+		"tile_period": doc.tile_period, "terrain_family": doc.terrain_family}
 
 
 ## Opens RenderCategoryPopup seeded with `path`'s current fields.
 func _on_fs_render_category_requested(path: String, at: Vector2) -> void:
 	_editing_render_category_key = path
 	var cur := _read_render_category(path)
-	_render_category_popup.edit(String(cur["category"]), String(cur["facing"]), int(cur["variant_count"]), at)
+	_render_category_popup.edit(String(cur["category"]), String(cur["facing"]), int(cur["variant_count"]),
+		int(cur["tile_period"]), String(cur["terrain_family"]), at)
 
 
 ## A file row was dragged onto a different category section (see FileSystemPanel.
@@ -3567,11 +3571,22 @@ func _on_fs_render_category_requested(path: String, at: Vector2) -> void:
 func _on_fs_category_drop(path: String, category: String) -> void:
 	var facing := ""
 	var variant_count := 0
+	var tile_period := 0
+	var terrain_family := ""
 	if category == AssetClassNaming.RENDER_CATEGORY_CREATURE:
 		var cur := _read_render_category(path)
 		facing = String(cur["facing"])
 		variant_count = int(cur["variant_count"])
-	_apply_render_category(path, category, facing, variant_count)
+	elif category == AssetClassNaming.RENDER_CATEGORY_TERRAIN:
+		var cur := _read_render_category(path)
+		# A previous tile_period survives a drag-drop into Terrain (same "preserve whatever was
+		# already stored" rule as Creature's facing/variant_count above); a period of 0 (never set,
+		# or dropped from a non-terrain category) falls back to the popup's own default rather than
+		# leaving 0 -- Atlas Export skips a terrain asset with no period entirely (see
+		# AtlasExportCoordinator.run_export), so drag-drop alone should never silently create one.
+		tile_period = int(cur["tile_period"]) if int(cur["tile_period"]) > 0 else RenderCategoryPopup._DEFAULT_PERIOD
+		terrain_family = String(cur["terrain_family"])
+	_apply_render_category(path, category, facing, variant_count, tile_period, terrain_family)
 
 
 ## Same persistence pattern as _on_fs_rename/_on_fs_delete/_on_fs_duplicate above: mutate the store
@@ -3579,11 +3594,14 @@ func _on_fs_category_drop(path: String, category: String) -> void:
 ## an out-of-band mutation to a non-active asset persists for free on the next tick even though
 ## _write_current only explicitly re-serializes _current_key. No undo-history entry, no
 ## _doc.emit_changed() -- this metadata has no on-canvas visual effect, same as the layer color-tag.
-func _apply_render_category(path: String, category: String, facing: String, variant_count: int = 0) -> void:
+func _apply_render_category(path: String, category: String, facing: String, variant_count: int = 0,
+		tile_period: int = 0, terrain_family: String = "") -> void:
 	if path == _current_key:
 		_doc.render_category = category
 		_doc.creature_facing = facing
 		_doc.color_variant_count = variant_count
+		_doc.tile_period = tile_period if category == AssetClassNaming.RENDER_CATEGORY_TERRAIN else _doc.tile_period
+		_doc.terrain_family = terrain_family
 	else:
 		var doc := _store.materialize(path)
 		if doc == null:
@@ -3592,18 +3610,22 @@ func _apply_render_category(path: String, category: String, facing: String, vari
 		doc.render_category = category
 		doc.creature_facing = facing
 		doc.color_variant_count = variant_count
+		if category == AssetClassNaming.RENDER_CATEGORY_TERRAIN:
+			doc.tile_period = tile_period
+		doc.terrain_family = terrain_family
 		_store.serialize(path, doc)
 	_mark_dirty()
 	DebugLog.line("[fs] render category -> %s: %s" % [path, category if not category.is_empty() else "(none)"])
 	_refresh_filesystem()  # section/badge need to repaint immediately
 
 
-func _on_render_category_committed(category: String, facing: String, variant_count: int) -> void:
+func _on_render_category_committed(category: String, facing: String, variant_count: int,
+		tile_period: int, terrain_family: String) -> void:
 	var path := _editing_render_category_key
 	_editing_render_category_key = ""
 	if path.is_empty():
 		return
-	_apply_render_category(path, category, facing, variant_count)
+	_apply_render_category(path, category, facing, variant_count, tile_period, terrain_family)
 
 
 func _on_render_category_cancelled() -> void:
