@@ -131,6 +131,33 @@ terrain is authored as "cover this whole region," not individually placed instan
   deterministic (the same `(region, cell_size, seed)` always re-fills identically) and needs no
   per-tile state.
 
+## Generated demo scene (`assets_demo.gd`)
+
+`AssetClassWriter.build_demo_scene_source` fills the world with every exported terrain family
+BEFORE scattering static assets or spawning dynamic ones, so terrain always draws as the backmost
+layer (same-`z_index` `CanvasItem` siblings draw in `add_child` order — no explicit `z_index`
+needed). Each family gets its own equal-width vertical band across the demo's existing
+`GRID_CELLS` world (`terrain_band_w := GRID_CELLS / family_count`) rather than every family filling
+the same full square — so more than one exported terrain is actually visible at once instead of the
+last-added one fully covering every other. The "nothing exported yet" early return also checks
+terrain rows now, so a terrain-only library still generates a working demo.
+
+## Sample content (`tools/seed_terrain_demo.gd`)
+
+A one-shot headless seeder (same shape as `tools/seed_creature_color_variant_demo.gd`) that adds 3
+sample terrain assets straight into the real asset library and runs a full Atlas Export — the
+fastest way to get real, working terrain content into a target game's generated demo without
+hand-drawing in the editor UI: `grass_a`/`grass_b` (shared `terrain_family = "grass"`, so
+`TerrainAssets.fill()`'s seeded per-tile variant pick has two real options to alternate between)
+and `dirt_a` (family left unset, exercising `terrain_family_of`'s own-name fallback instead of the
+explicit-field path). Each is a flat base-color square filling the full `tile_period` square plus a
+few small accent shapes kept well clear of `TerrainWrap`'s own border margin, so the accents are
+pure interior "texture" and never get seam-duplicated. Safe to re-run — always overwrites just
+these 3 entries by name. Run via:
+```
+Godot_v4.7.1-stable_win64.exe --headless --path <svg-editor project> res://tools/seed_terrain_demo.tscn
+```
+
 ## Editor UI
 
 `RenderCategoryPopup` gained a 5th category button ("Terrain") and a `_terrain_box` (visible only
@@ -174,9 +201,6 @@ game-side `TerrainAssets` row/variant array.
   a real future feature, but a much larger one (per-asset transition-role tagging, mask baking, a
   game-side neighbor-lookup tiler). This pass is flat-fill-only: one terrain family fills a region,
   hard boundary where two differently-tagged regions meet.
-- **The generated demo scene** (`assets_demo.gd`/`.tscn`) does not yet showcase a `TerrainAssets`
-  fill — it still only exercises `StaticAssets`/`DynamicAssets`. Its own scatter/wind-panel logic
-  is intricate enough that extending it safely wants a dedicated pass, not a bolt-on here.
 - **No automatic seam-ghost toggle-on** when opening a terrain doc. `CanvasView`'s tiling-preview
   flag is deliberately session-global and persists across documents by design (a user who turned it
   off wants it off); forcing it on as a side effect of opening one particular category of file would

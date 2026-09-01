@@ -660,14 +660,17 @@ static func build_demo_scene_source(entries: Array[AtlasManifest.Entry], page_di
 		wind_phase_scale_default: float) -> String:
 	var static_rows := _collect_static_rows(entries, page_dims)
 	var dynamic_rows := _collect_dynamic_rows(entries, page_dims)
+	var terrain_rows := _collect_terrain_rows(entries, page_dims)
 	var wind_pages := _wind_pages(static_rows)
 
 	var lines := PackedStringArray()
 	lines.append(_GENERATED_HEADER)
-	lines.append("## Reference usage example for StaticAssets/DynamicAssets (see .claude/docs/")
-	lines.append("## GAME_ASSET_CLASSES.md) -- scatters every currently-exported static asset and spawns every")
-	lines.append("## dynamic creature family, then demonstrates the live place()/remove() API via left/right")
-	lines.append("## click on the first static asset. Safe to open with nothing exported yet (prints a hint).")
+	lines.append("## Reference usage example for StaticAssets/DynamicAssets/TerrainAssets (see .claude/docs/")
+	lines.append("## GAME_ASSET_CLASSES.md / .claude/docs/TERRAINS.md) -- fills the world with every currently-")
+	lines.append("## exported terrain family (backmost, one band per family), scatters every static asset and")
+	lines.append("## spawns every dynamic creature family on top, then demonstrates the live place()/remove()")
+	lines.append("## API via left/right click on the first static asset. Safe to open with nothing exported yet")
+	lines.append("## (prints a hint).")
 	lines.append("extends Node2D")
 	lines.append("")
 	lines.append("const GRID_CELLS := %d" % _DEMO_GRID_CELLS)
@@ -698,9 +701,22 @@ static func build_demo_scene_source(entries: Array[AtlasManifest.Entry], page_di
 	lines.append("\tadd_child(camera)")
 	lines.append("\tcamera.make_current()")
 	lines.append("")
-	if static_rows.is_empty() and dynamic_rows.is_empty():
+	if static_rows.is_empty() and dynamic_rows.is_empty() and terrain_rows.is_empty():
 		lines.append("\tprint(\"AssetsDemo: nothing exported yet -- export some assets from svg-editor first.\")")
 		return "\n".join(lines)
+	if not terrain_rows.is_empty():
+		# Backmost layer -- added as children before anything else below, so they draw behind every
+		# static/dynamic instance (same-z_index CanvasItem siblings draw in add order, no explicit
+		# z_index needed). Each family fills its own equal-width vertical band across the shared
+		# GRID_CELLS world rather than every family overlapping the same full square, so more than
+		# one exported terrain is actually visible at once -- see .claude/docs/TERRAINS.md.
+		lines.append("\tvar terrain_band_w := GRID_CELLS / maxi(1, %d)" % terrain_rows.size())
+		for i in terrain_rows.size():
+			var row: Dictionary = terrain_rows[i]
+			lines.append("\tvar terrain%d := TerrainAssets.spawn_terrain(VisualAssets.Terrain.%s)" % [i, row["name"]])
+			lines.append("\tadd_child(terrain%d)" % i)
+			lines.append("\tterrain%d.fill(Rect2i(%d * terrain_band_w, 0, terrain_band_w, GRID_CELLS), CELL_SIZE, SEED)" % [i, i])
+		lines.append("")
 	lines.append("\tvar rng := RandomNumberGenerator.new()")
 	lines.append("\trng.seed = SEED")
 	lines.append("")

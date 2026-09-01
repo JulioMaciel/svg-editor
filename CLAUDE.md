@@ -144,8 +144,10 @@ Atlas Export skips a terrain asset with none rather than baking garbage). Seam-w
 (`TerrainWrap`) + a wrap-mode atlas gutter (`AtlasWriter._wrap_extend`) make the exported patch
 genuinely tile with no visible seam; the game-side `TerrainAssets.Renderer.fill(region, cell_size)`
 clips partial edge tiles by proportionally cropping both mesh and atlas UV, never leaving overhang
-for the GPU to clip. Terrain-to-terrain transitions/autotiling and the generated demo scene's own
-terrain showcase are both deliberately deferred — see that doc's "Explicitly out of scope" section.
+for the GPU to clip. The generated demo scene (`assets_demo.gd`) fills one band per exported
+terrain family, drawn backmost, before scattering static/dynamic assets on top;
+`tools/seed_terrain_demo.gd` seeds real sample terrain content headlessly. Terrain-to-terrain
+transitions/autotiling remain deliberately deferred — see TERRAINS.md's "Explicitly out of scope."
 
 **Directional duplicate naming.** `TopologyOps.duplicate_layer`/`ComponentOps.add_instance`
 auto-derive the opposite side when copying a layer/making a component's first instance. Two

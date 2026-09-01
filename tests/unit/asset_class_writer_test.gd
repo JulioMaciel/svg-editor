@@ -30,8 +30,10 @@ const _DUMMY_VISUAL_ASSETS := "res://tests/fixtures/dummy_visual_assets.gd"
 
 
 func _entry(asset_name: String, source_path: String, page: int, rect: Rect2i,
-		render_category: String = "", creature_facing: String = "", variant_index: int = -1) -> AtlasManifest.Entry:
-	return AtlasManifest.Entry.new(asset_name, source_path, page, rect, 0, render_category, creature_facing, variant_index)
+		render_category: String = "", creature_facing: String = "", variant_index: int = -1,
+		tile_period: int = 0, terrain_family: String = "") -> AtlasManifest.Entry:
+	return AtlasManifest.Entry.new(asset_name, source_path, page, rect, 0, render_category, creature_facing, variant_index,
+		tile_period, terrain_family)
 
 
 func _page_dims() -> Array[Vector2i]:
@@ -282,6 +284,57 @@ func test_demo_scene_empty_export_still_parses_and_hints() -> void:
 	assert_contains(src, "nothing exported yet")
 	assert_false(src.contains("_scatter_static(StaticAssets"))
 	assert_false(src.contains("DynamicAssets.spawn_mesh_move("))
+
+
+## A terrain-only export (no static/dynamic rows at all) must NOT hit the "nothing exported yet"
+## early return, and must fill a band with the exported terrain family.
+func test_demo_scene_terrain_only_export_fills_a_band() -> void:
+	var entries: Array[AtlasManifest.Entry] = [
+		_entry("grass_a", "grass_a", 0, Rect2i(0, 0, 16, 16), AssetClassNaming.RENDER_CATEGORY_TERRAIN, "", -1, 16, "grass"),
+	]
+	var src := AssetClassWriter.build_demo_scene_source(entries, _page_dims(), _DUMMY_COMMON,
+		GamePreviewRenderer.WIND_SPEED_DEFAULT, GamePreviewRenderer.WIND_STRENGTH_DEFAULT,
+		GamePreviewRenderer.WIND_PHASE_SCALE_DEFAULT)
+	# "nothing exported yet" also appears verbatim in this file's own static doc comment (always
+	# present regardless of export state), so check the RUNTIME print statement specifically --
+	# not just the bare phrase -- to actually prove the early return didn't fire.
+	assert_false(src.contains("print(\"AssetsDemo: nothing exported yet"))
+	assert_contains(src, "TerrainAssets.spawn_terrain(VisualAssets.Terrain.GRASS)")
+	assert_contains(src, ".fill(Rect2i(0 * terrain_band_w, 0, terrain_band_w, GRID_CELLS), CELL_SIZE, SEED)")
+
+
+## Two exported terrain families must land in non-overlapping side-by-side bands, not both filling
+## the same full square (which would just show whichever one drew last).
+func test_demo_scene_two_terrain_families_get_separate_bands() -> void:
+	var entries: Array[AtlasManifest.Entry] = [
+		_entry("grass_a", "grass_a", 0, Rect2i(0, 0, 16, 16), AssetClassNaming.RENDER_CATEGORY_TERRAIN, "", -1, 16, "grass"),
+		_entry("dirt_a", "dirt_a", 0, Rect2i(16, 0, 16, 16), AssetClassNaming.RENDER_CATEGORY_TERRAIN, "", -1, 16),
+	]
+	var src := AssetClassWriter.build_demo_scene_source(entries, _page_dims(), _DUMMY_COMMON,
+		GamePreviewRenderer.WIND_SPEED_DEFAULT, GamePreviewRenderer.WIND_STRENGTH_DEFAULT,
+		GamePreviewRenderer.WIND_PHASE_SCALE_DEFAULT)
+	assert_contains(src, "var terrain_band_w := GRID_CELLS / maxi(1, 2)")
+	assert_contains(src, "TerrainAssets.spawn_terrain(VisualAssets.Terrain.GRASS)")
+	assert_contains(src, "TerrainAssets.spawn_terrain(VisualAssets.Terrain.DIRT_A)")
+	assert_contains(src, ".fill(Rect2i(0 * terrain_band_w, 0, terrain_band_w, GRID_CELLS), CELL_SIZE, SEED)")
+	assert_contains(src, ".fill(Rect2i(1 * terrain_band_w, 0, terrain_band_w, GRID_CELLS), CELL_SIZE, SEED)")
+
+
+## Terrain is the backmost layer -- its fill() calls must appear before the first static-scatter
+## line in the generated source (CanvasItem siblings draw in add order at the same z_index).
+func test_demo_scene_terrain_is_added_before_static_scatter() -> void:
+	var entries: Array[AtlasManifest.Entry] = [
+		_entry("grass_a", "grass_a", 0, Rect2i(0, 0, 16, 16), AssetClassNaming.RENDER_CATEGORY_TERRAIN, "", -1, 16, "grass"),
+		_entry("rock_a", "rock_a", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_PROP),
+	]
+	var src := AssetClassWriter.build_demo_scene_source(entries, _page_dims(), _DUMMY_COMMON,
+		GamePreviewRenderer.WIND_SPEED_DEFAULT, GamePreviewRenderer.WIND_STRENGTH_DEFAULT,
+		GamePreviewRenderer.WIND_PHASE_SCALE_DEFAULT)
+	var terrain_idx := src.find("TerrainAssets.spawn_terrain(")
+	var static_idx := src.find("_scatter_static(StaticAssets")
+	assert_true(terrain_idx >= 0)
+	assert_true(static_idx >= 0)
+	assert_true(terrain_idx < static_idx, "terrain must be added before the static scatter so it draws behind")
 
 
 func test_demo_scene_names_match_the_real_static_and_dynamic_sources() -> void:
