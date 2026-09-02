@@ -1680,6 +1680,8 @@ func _draw_vertices() -> void:
 			continue
 		if not _vertex_in_edit_scope(vid):
 			continue
+		if _vertex_is_instance_locked(vid):
+			continue
 		var p := _world_screen(_doc.vertices.get_pos(vid))
 		var selected := _selection != null and _selection.has(SelectionModel.Kind.VERTEX, vid)
 		var hovered := (_hover_kind == SelectionModel.Kind.VERTEX and _hover_id == vid) or _hover_preview_v.has(vid)
@@ -1699,6 +1701,15 @@ func _draw_vertices() -> void:
 ## way rendering already does).
 func vertex_visible(vid: int) -> bool:
 	return _vertex_on_visible_layer(vid)
+
+
+## Component/Shape-Component instance geometry is self-healing every resync tick (see
+## .claude/docs/COMPONENTS.md) -- its vertex handle is never drawn in Vertex mode, since grabbing
+## it would only get silently reverted next tick (EditTool gates the pick itself the same way, so
+## this is purely the visual half of that same rule).
+func _vertex_is_instance_locked(vid: int) -> bool:
+	return not ComponentOps.owning_instance_vertex(_doc, vid).is_empty() \
+		or not ShapeComponentOps.owning_instance_vertex(_doc, vid).is_empty()
 
 
 ## A vertex has no layer of its own -- visible if any edge/face using it sits on a visible

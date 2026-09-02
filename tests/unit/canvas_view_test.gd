@@ -883,6 +883,41 @@ func test_vertex_hidden_when_owner_layer_not_visible() -> void:
 	assert_false(c._vertex_on_visible_layer(v1))
 
 
+## Bug: a Component/Shape-Component instance's cloned vertex must never draw its Vertex-mode dot --
+## its geometry is self-healing every resync tick (see .claude/docs/COMPONENTS.md), so a handle a
+## user could grab there would only get silently reverted next tick. The master's own vertex is
+## unaffected -- only the instance's cloned copy is locked out.
+func test_vertex_is_instance_locked_for_shape_instance_vertex_only() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	var layer := doc.layers.order()[0]
+	var master_fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 2, layer, Color.RED)
+	var master_v0 := int(doc.faces.get_face(master_fid).loop[0])
+	assert_false(c._vertex_is_instance_locked(master_v0))
+	ShapeComponentOps.set_shape_component_master(doc, master_fid, true)
+	var inst_fid := ShapeComponentOps.add_shape_instance(doc, master_fid)
+	var inst_v0 := int(doc.faces.get_face(inst_fid).loop[0])
+	assert_false(c._vertex_is_instance_locked(master_v0))
+	assert_true(c._vertex_is_instance_locked(inst_v0))
+
+
+## Same bug, layer-level instance: every vertex cloned into a Component instance's tree is locked
+## too, not just the shape-level (single-face) version above.
+func test_vertex_is_instance_locked_for_layer_instance_vertex() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	var master := doc.layers.add("head")
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 2, master, Color.RED)
+	ComponentOps.set_component_master(doc, master, true)
+	var inst := ComponentOps.add_instance(doc, master)
+	var inst_v0 := int(doc.faces.get_face(doc.faces.ids_in_layer(inst)[0]).loop[0])
+	assert_true(c._vertex_is_instance_locked(inst_v0))
+
+
 func test_curved_faces_off_uses_straight_corners() -> void:
 	var c := CanvasView.new()
 	_mount(c)

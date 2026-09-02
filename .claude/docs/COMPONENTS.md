@@ -129,6 +129,19 @@ next `end_change()`/`emit_live_change()`. The only two things that must persist 
 id maps are the two override dicts, and those are written ONLY by the two `record_*` entry points below
 — and only while that instance is unlocked.
 
+**Geometry is never editable regardless of lock state, so its handles are never even offered.** Since
+self-healing reverts a vertex/edge edit either way (position/flip stay readonly even when
+`instance_unlocked` — only color overrides gate on that flag), letting Vertex/Edge/Curve mode show a
+grabbable handle on an instance's own cloned vertex/edge was pure UX noise: the drag would silently
+revert next tick with no error, which read as a bug. `EditTool._pick()`'s two picking calls run through
+`_reject_instance_handle` (checks `ComponentOps.owning_instance_vertex`/`ShapeComponentOps
+.owning_instance_vertex` on the hit vertex, or an edge's `a` endpoint), and `_curve_handle_target`
+applies the same check to its selected-edge fallback — all three gated only in Vertex/Edge/Curve mode.
+`CanvasView._draw_vertices` mirrors it on the rendering side (`_vertex_is_instance_locked`) so the dot
+itself is never drawn in Vertex mode. **Shape mode is deliberately exempt** — dragging an instance
+shape there moves the whole thing via `instance_offset` (see "Moving an instance" below), which is a
+real, supported edit, not a deformation self-heal would fight.
+
 ## Override flow — 3 one-line hooks, everything else is self-healing
 
 - `features/paint_apply.gd`'s `apply_flat` and `features/recolor_session.gd`'s `commit()`, right before

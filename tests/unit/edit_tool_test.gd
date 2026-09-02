@@ -1793,3 +1793,69 @@ func test_layer_mode_drag_of_mixed_layer_moves_shape_instance_too() -> void:
 	edit.on_released(Vector2i(23, 11))
 	assert_eq(doc.faces.get_face(inst_fid).instance_offset, Vector2(10, 10))
 	assert_eq(doc.vertices.get_pos(int(doc.faces.get_face(inst_fid).loop[0])), inst_before + Vector2(3, 3))
+
+
+## Bug: a Component/Shape-Component instance's geometry is self-healing every resync tick (see
+## .claude/docs/COMPONENTS.md) -- any handle a Vertex/Edge/Curve-mode press grabbed on it would just
+## get silently reverted next tick, so it must never be pickable there in the first place. Shape
+## mode is the sanctioned way to move a whole instance (its offset, not its shape -- see
+## test_shape_mode_drag_of_whole_shape_instance_moves_via_offset above) and is deliberately exempt.
+func test_vertex_mode_press_on_shape_instance_vertex_falls_through_to_box_select() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	var layer := doc.layers.order()[0]
+	var master_fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 2, layer, Color.RED)  # corners (6,6)-(10,10)
+	ShapeComponentOps.set_shape_component_master(doc, master_fid, true)
+	ShapeComponentOps.add_shape_instance(doc, master_fid)  # default anchor (7,7)
+	edit.set_mode(EditTool.Mode.VERTEX)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(7, 7)))  # right on the instance's own corner
+	assert_eq(edit._pick()["kind"], Picker.NONE)
+
+
+## Same bug, Edge mode: pressing on one of the instance's own edges must not select/drag it either.
+func test_edge_mode_press_on_shape_instance_edge_falls_through_to_box_select() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	var layer := doc.layers.order()[0]
+	var master_fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 2, layer, Color.RED)  # corners (6,6)-(10,10)
+	ShapeComponentOps.set_shape_component_master(doc, master_fid, true)
+	ShapeComponentOps.add_shape_instance(doc, master_fid)  # default anchor (7,7)
+	edit.set_mode(EditTool.Mode.EDGE)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(7, 7)))  # right on the instance's own corner
+	assert_eq(edit._pick()["kind"], Picker.NONE)
+
+
+## Same bug, Curve mode: hovering an instance's own edge must never show a bend handle for it.
+func test_curve_mode_hover_shows_no_handle_on_shape_instance_edge() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	var layer := doc.layers.order()[0]
+	var master_fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 2, layer, Color.RED)  # corners (6,6)-(10,10)
+	ShapeComponentOps.set_shape_component_master(doc, master_fid, true)
+	ShapeComponentOps.add_shape_instance(doc, master_fid)  # default anchor (7,7)
+	edit.set_mode(EditTool.Mode.CURVE)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(7, 7)))  # right on the instance's own corner
+	edit.on_hover(Vector2i(7, 7))
+	assert_eq(canvas.curve_handle_edge_id(), -1)
+
+
+## Same bug, layer-level instance: a Vertex-mode press on one of its cloned vertices must also fall
+## through, not just the shape-level (single-face) version above.
+func test_vertex_mode_press_on_layer_instance_vertex_falls_through_to_box_select() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	var master := doc.layers.add("head")
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 2, master, Color.RED)  # corners (6,6)-(10,10)
+	ComponentOps.set_component_master(doc, master, true)
+	ComponentOps.add_instance(doc, master)  # default anchor (7,7)
+	edit.set_mode(EditTool.Mode.VERTEX)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(7, 7)))  # right on the instance's own corner
+	assert_eq(edit._pick()["kind"], Picker.NONE)

@@ -501,23 +501,51 @@ func _loop_cells(loop: PackedInt32Array) -> Array[Vector2]:
 func _pick() -> Dictionary:
 	if ctx.canvas == null:
 		return {"kind": Picker.NONE, "id": -1}
-	var scoped := ctx.canvas.pick_at_cursor_mode_scoped(mode)
+	var scoped := _reject_instance_handle(ctx.canvas.pick_at_cursor_mode_scoped(mode))
 	if scoped["kind"] != Picker.NONE:
 		return scoped
-	var hit := ctx.canvas.pick_at_cursor_mode(mode)
+	var hit := _reject_instance_handle(ctx.canvas.pick_at_cursor_mode(mode))
 	if hit["kind"] != Picker.NONE and not ctx.canvas.is_in_edit_scope(hit["kind"], hit["id"]):
 		return {"kind": Picker.NONE, "id": -1}
 	return hit
 
 
+## Component/Shape-Component instance geometry is self-healing every resync tick (see
+## .claude/docs/COMPONENTS.md) -- a Vertex/Edge/Curve-mode grab on it would just get silently
+## reverted next tick, so it's never a valid pick in those 3 modes; Shape mode is the sanctioned
+## way to move a whole instance (its offset, not its shape) and is deliberately left untouched.
+func _reject_instance_handle(hit: Dictionary) -> Dictionary:
+	if mode != Mode.VERTEX and mode != Mode.EDGE and mode != Mode.CURVE:
+		return hit
+	if hit["kind"] == SelectionModel.Kind.VERTEX and _vertex_is_instance_locked(hit["id"]):
+		return {"kind": Picker.NONE, "id": -1}
+	if hit["kind"] == SelectionModel.Kind.EDGE and _edge_is_instance_locked(hit["id"]):
+		return {"kind": Picker.NONE, "id": -1}
+	return hit
+
+
+## True when `vid` belongs to some Component or Shape Component instance's own cloned geometry
+## (`ComponentOps.owning_instance_vertex`/`ShapeComponentOps.owning_instance_vertex`).
+func _vertex_is_instance_locked(vid: int) -> bool:
+	return not ComponentOps.owning_instance_vertex(ctx.doc, vid).is_empty() \
+		or not ShapeComponentOps.owning_instance_vertex(ctx.doc, vid).is_empty()
+
+
+func _edge_is_instance_locked(eid: int) -> bool:
+	var e := ctx.doc.edges.get_edge(eid)
+	return e != null and _vertex_is_instance_locked(e.a)
+
+
 ## The edge (if any) whose handle(s) Edge mode should show right now: the directly-hovered edge,
 ## or — so handles don't vanish as the cursor leaves the chord to reach the handle — the lone
-## selected edge.
+## selected edge. `hit` already comes from `_pick()`, which filters instance-locked edges out of
+## the hovered case; the selected-edge fallback needs its own check since a stale selection can
+## outlive a mode switch (e.g. selected whole in Shape mode, then switched to Curve).
 func _curve_handle_target(hit: Dictionary) -> int:
 	if hit["kind"] == SelectionModel.Kind.EDGE:
 		return hit["id"]
 	var sel := ctx.selection.of_kind(SelectionModel.Kind.EDGE)
-	if sel.size() == 1:
+	if sel.size() == 1 and not _edge_is_instance_locked(sel[0]):
 		return sel[0]
 	return -1
 
