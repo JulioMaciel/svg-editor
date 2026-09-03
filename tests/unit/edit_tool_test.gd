@@ -2168,3 +2168,77 @@ func test_mirror_curve_to_other_end_noop_outside_curve_mode() -> void:
 	sel.select_only(SelectionModel.Kind.EDGE, eid)
 	edit.mirror_curve_to_other_end()
 	assert_eq(e.cp2, Vector2.ZERO)
+
+
+## --- ctx.curve_angle_snap (CurveKindPanel's Snap Handle Angle checkbox) --------------------------
+
+## Opt-in: off by default, a bend handle drag still always rounds to the decimal grid (regression
+## on every other curve-handle-drag test in this file, which all run with the default).
+func test_curve_angle_snap_defaults_off() -> void:
+	var s := _setup()
+	var ctx: ToolContext = s["ctx"]
+	assert_false(ctx.curve_angle_snap)
+
+
+## When on, a QUAD handle's angle around its own anchor (the chord midpoint) rounds to the nearest
+## ctx.handle_angle_snap_deg (15° default), preserving its exact distance from that anchor -- same
+## idiom GradientHandleTool's p1 handle uses around p0.
+func test_curve_handle_drag_snaps_to_angle_when_curve_angle_snap_on() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	var canvas: CanvasView = s["canvas"]
+	var ctx: ToolContext = s["ctx"]
+	edit.set_mode(EditTool.Mode.CURVE)
+	ctx.curve_angle_snap = true
+	var v1 := doc.vertices.add(Vector2i(4, 4))
+	var v2 := doc.vertices.add(Vector2i(12, 4))
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0])
+	var e := doc.edges.get_edge(eid)
+	e.curve = EdgeData.CurveKind.QUAD
+	e.cp1 = Vector2(0, -2)  # arbitrary starting bow, just so the handle isn't sitting on its anchor
+	sel.select_only(SelectionModel.Kind.EDGE, eid)
+	var anchor := Vector2(8, 4)  # chord midpoint
+	var handle_start := anchor + e.cp1
+	canvas.set_cursor_for_test(_screen_for(handle_start))
+	edit.on_hover(Vector2i(8, 2))
+	edit.on_pressed(Vector2i(8, 2), false)
+	# 12° at radius 4 from the anchor -- nearest 15° multiple is 15°.
+	var target := anchor + Vector2(cos(deg_to_rad(12.0)), sin(deg_to_rad(12.0))) * 4.0
+	canvas.set_cursor_for_test(_screen_for(target))
+	edit.on_dragged(Vector2i(12, 4))
+	edit.on_released(Vector2i(12, 4))
+	assert_true(is_equal_approx(e.cp1.angle(), deg_to_rad(15.0)))
+	assert_true(is_equal_approx(e.cp1.length(), 4.0))
+
+
+## ctx.handle_angle_snap_deg is the shared, adjustable increment -- a different value actually
+## changes what the drag rounds to.
+func test_curve_handle_drag_snaps_to_the_configured_increment() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	var canvas: CanvasView = s["canvas"]
+	var ctx: ToolContext = s["ctx"]
+	edit.set_mode(EditTool.Mode.CURVE)
+	ctx.curve_angle_snap = true
+	ctx.handle_angle_snap_deg = 5.0
+	var v1 := doc.vertices.add(Vector2i(4, 4))
+	var v2 := doc.vertices.add(Vector2i(12, 4))
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0])
+	var e := doc.edges.get_edge(eid)
+	e.curve = EdgeData.CurveKind.QUAD
+	e.cp1 = Vector2(0, -2)
+	sel.select_only(SelectionModel.Kind.EDGE, eid)
+	var anchor := Vector2(8, 4)
+	canvas.set_cursor_for_test(_screen_for(anchor + e.cp1))
+	edit.on_hover(Vector2i(8, 2))
+	edit.on_pressed(Vector2i(8, 2), false)
+	# 12° at radius 4 -- nearest 5° multiple is 10° (would be 15° at the default 15° increment).
+	var target := anchor + Vector2(cos(deg_to_rad(12.0)), sin(deg_to_rad(12.0))) * 4.0
+	canvas.set_cursor_for_test(_screen_for(target))
+	edit.on_dragged(Vector2i(12, 4))
+	edit.on_released(Vector2i(12, 4))
+	assert_true(is_equal_approx(e.cp1.angle(), deg_to_rad(10.0)))

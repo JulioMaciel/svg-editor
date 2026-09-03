@@ -271,6 +271,28 @@ func test_p1_handle_drag_snaps_to_15_degrees_by_default() -> void:
 	assert_true(is_equal_approx(delta.length(), 5.0))
 
 
+## ctx.handle_angle_snap_deg is the shared, adjustable increment (previously a hardcoded 15° in
+## this tool) -- a different value actually changes what the drag rounds to.
+func test_p1_handle_drag_snaps_to_the_configured_increment() -> void:
+	var s := _setup()
+	var tool: GradientHandleTool = s["tool"]
+	var doc: AssetDocument = s["doc"]
+	var ctx: ToolContext = s["ctx"]
+	var canvas: CanvasView = s["canvas"]
+	var f := _gradient_triangle_face(doc, Vector2(0, 2), Vector2(4, 2))
+	canvas.set_gradient_handles(f)
+	ctx.handle_angle_snap_deg = 5.0
+	var p1_screen := Vector2(60, 60) + Vector2(4, 2) * 24.0
+	canvas.set_cursor_for_test(p1_screen)
+	tool.on_pressed(Vector2i(4, 2), false)
+	# 12° at radius 5 from p0 -- nearest 5° multiple is 10° (would be 15° at the old hardcoded step).
+	var target := Vector2(0, 2) + Vector2(cos(deg_to_rad(12.0)), sin(deg_to_rad(12.0))) * 5.0
+	canvas.set_cursor_for_test(Vector2(60, 60) + target * 24.0)
+	tool.on_dragged(Vector2i(5, 3))
+	var p1: Vector2 = doc.faces.get_face(f).gradient.p1
+	assert_true(is_equal_approx((p1 - Vector2(0, 2)).angle(), deg_to_rad(10.0)))
+
+
 ## Same drag with the toggle off -- no angle constraint, but the handle still always rounds to the
 ## nearest 0.1-cell (decimal grid), same unconditional resolution every gradient/curve handle drag
 ## uses now -- see _drag_handle.

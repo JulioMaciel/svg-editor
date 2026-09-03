@@ -137,7 +137,7 @@ static func defaults() -> Dictionary[StringName, PackedInt32Array]:
 	d[VIEW_SHOW_EDGES] = PackedInt32Array([KEY_2 | KEY_MASK_ALT])
 	d[VIEW_SHOW_CURVE_HANDLES] = PackedInt32Array([KEY_5 | KEY_MASK_ALT])
 	d[VIEW_SHOW_TILE_GRID] = PackedInt32Array()
-	d[VIEW_GRADIENT_ANGLE_SNAP] = PackedInt32Array()  # no default key — mouse-only, click the View Options button
+	d[VIEW_GRADIENT_ANGLE_SNAP] = PackedInt32Array()  # no default key — mouse-only, click GradientSnapPanel's checkbox (bottom-left, Gradient tool only)
 	d[VIEW_SHOW_DECIMAL_GRID] = PackedInt32Array([KEY_3 | KEY_MASK_ALT])
 	d[VIEW_CENTER] = PackedInt32Array([KEY_C])
 	d[GRID_SCALE_UP] = PackedInt32Array([KEY_F2])
@@ -211,7 +211,7 @@ static func label(action: StringName) -> String:
 		VIEW_SHOW_EDGES: return "Show edges"
 		VIEW_SHOW_CURVE_HANDLES: return "Show curve handles"
 		VIEW_SHOW_TILE_GRID: return "Show tile-boundary guides"
-		VIEW_GRADIENT_ANGLE_SNAP: return "Snap gradient handle angle to 15°"
+		VIEW_GRADIENT_ANGLE_SNAP: return "Snap gradient handle angle"
 		VIEW_SHOW_DECIMAL_GRID: return "Show decimal sub-grid"
 		VIEW_CENTER: return "Center view on artwork"
 		GRID_SCALE_UP: return "Scale grid up"

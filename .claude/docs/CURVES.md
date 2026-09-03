@@ -124,8 +124,40 @@ elevating the QUAD the drag produced. The elevation is exact, so the released cu
 identical to what was on screen mid-drag — it just gains the two endpoint handles. It rides inside
 the drag's own already-open undo step, so the gesture stays one undo.
 
-Bottom-left is shared with `DupScalePanel`, which is Dup Scale tool-gated — the two are never
-visible at once. `ChainSelectAnglePanel` holds bottom-right and *is* visible in Curve mode.
+Bottom-left is shared with `DupScalePanel` (Dup Scale tool) and `GradientSnapPanel` (Gradient
+tool) — all three are gated to a different active tool/mode, so only one is ever visible.
+
+### Handle angle snap
+
+Below Mirror Ends, "Snap Handle Angle" (`ctx.curve_angle_snap`, opt-in — default **off**) makes a
+bend-handle drag round its angle around its own anchor (the chord midpoint for a QUAD's one
+handle, or `a`/`b` for a CUBIC's two) to a fixed increment, instead of the usual unconditional
+decimal-grid rounding (see "Curve/gradient handle drags always snap to the decimal grid" — this is
+the first exception to that standing decision, and it's opt-in specifically so the decimal-grid
+default stays unchanged for everyone who doesn't turn it on).
+
+The increment itself is `ctx.handle_angle_snap_deg` — shared with `GradientSnapPanel`'s
+identically-named checkbox for the gradient direction handle (`.claude/docs/GRADIENTS.md`'s own
+"Handle angle snap" section) — adjustable via the bottom-right `ChainSelectAnglePanel`'s **second**
+gauge (`set_handle_angle_snap_deg`, 5°..90° in steps of 5°, default 15° to match the fixed step
+gradient snap always used before it became adjustable). That gauge row
+(`ChainSelectAnglePanel.set_handle_row_visible`) is shown only while the Gradient tool is active or
+Edit tool is in Curve mode — the two contexts a Snap Handle Angle checkbox exists in — independent
+of the panel's own long-standing top row (the chain-select corner-turn threshold), which keeps its
+own separate visibility rule (Edge or Curve mode) and expand/collapse state.
+
+Both `EditTool._drag_handle` (curve bend handles) and `GradientHandleTool._drag_handle` (the
+gradient's p1 handle) round through the same `HandleAlign.snap_angle(origin, world, step_deg)`
+helper — a dragged point's angle around `origin` rounds to the nearest multiple of `step_deg`,
+preserving its distance from `origin`. When the snap fires, it replaces the decimal-grid rounding
+*and* the magnet-align guide entirely (not layered on top of either) — an already-precise trig
+position would otherwise fight both.
+
+Because a STRAIGHT edge exposes only its chord-midpoint handle, turning this on doesn't change what
+a fresh bend can be dragged into (still QUAD, same as `ctx.curve_default_kind`'s own promotion
+path) — it only changes how that drag rounds. The two features compose freely: a CUBIC default plus
+angle snap on gives a bend whose degree-elevation-on-release (see "Picking a kind" above) starts
+from an already angle-snapped QUAD.
 
 ---
 
@@ -167,10 +199,12 @@ Other gestures:
 - **Key `0`** cycles STRAIGHT → QUAD → CUBIC across the *whole* edge selection, converting as it
   goes. A mixed selection restarts at STRAIGHT, the one kind that means the same thing for every
   edge in it.
-- **Handle drags always snap to the nearest 0.1 cell**, unconditionally, no toggle — a handle's
+- **Handle drags always snap to the nearest 0.1 cell** by default, no toggle needed — a handle's
   exact grid alignment matters far less than a vertex's. They also magnet-snap x/y onto another
   handle of the same kind within the same shape (`HandleAlign.snap`, drawn by CanvasView's separate
-  `_draw_handle_alignment_guides` overlay).
+  `_draw_handle_alignment_guides` overlay). Turning on CurveKindPanel's "Snap Handle Angle"
+  (`ctx.curve_angle_snap`, opt-in) replaces both of those with an angle snap around the handle's own
+  anchor instead — see "Handle angle snap" above.
 
 ---
 

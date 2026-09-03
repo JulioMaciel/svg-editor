@@ -23,12 +23,19 @@ extends PanelContainer
 ## Only ever enabled while the selection is actually CUBIC -- there's no second slot to mirror onto
 ## otherwise -- which is also what makes it read as belonging to the "Ends" option above it.
 ##
+## Below that, "Snap Handle Angle" (ctx.curve_angle_snap, opt-in) makes a bend-handle drag round its
+## angle around its own anchor to a fixed increment instead of the usual unconditional decimal-grid
+## rounding -- same idea GradientSnapPanel's identically-named checkbox applies to the gradient
+## direction handle, sharing the same adjustable increment (see the bottom-right Angle panel's
+## second gauge, ChainSelectAnglePanel.set_handle_angle_snap_deg).
+##
 ## Built entirely in _init() (no .tscn), same off-tree-timing reason as ViewOptionsPanel (see its
 ## own header comment): the shell calls set_kind() on this panel while it's still in a detached,
 ## not-yet-in-tree subtree during boot, where _ready() hasn't fired.
 
 signal kind_picked(kind: int)
 signal mirror_ends_requested
+signal angle_snap_toggled(on: bool)
 
 const _BTN_SIZE := Vector2(58, 26)
 ## Left-to-right button order, fewer handles first so the row reads as increasing freedom.
@@ -46,6 +53,7 @@ var _vb: VBoxContainer
 var _group := ButtonGroup.new()
 var _buttons: Dictionary[int, Button] = {}
 var _mirror_btn := Button.new()
+var _angle_snap_check := CheckButton.new()
 
 
 func _init() -> void:
@@ -76,6 +84,12 @@ func _init() -> void:
 	_mirror_btn.disabled = true  # only meaningful on a CUBIC selection -- see set_mirror_enabled
 	_mirror_btn.pressed.connect(func() -> void: mirror_ends_requested.emit())
 	_vb.add_child(_mirror_btn)
+
+	_angle_snap_check.text = "Snap Handle Angle"
+	_angle_snap_check.focus_mode = Control.FOCUS_NONE
+	_angle_snap_check.tooltip_text = "Snap a dragged bend handle's angle to a fixed increment,\ninstead of the usual decimal-grid rounding\n(pick the increment on the bottom-right Angle panel)"
+	_angle_snap_check.toggled.connect(func(on: bool) -> void: angle_snap_toggled.emit(on))
+	_vb.add_child(_angle_snap_check)
 
 
 func _make_button(kind: int) -> Button:
@@ -113,6 +127,21 @@ func set_mirror_enabled(on: bool) -> void:
 ## Test seam: the Mirror Ends action button.
 func mirror_button() -> Button:
 	return _mirror_btn
+
+
+## Seeds the Snap Handle Angle checkbox (from ctx.curve_angle_snap at boot) without emitting
+## angle_snap_toggled.
+func set_angle_snap(on: bool) -> void:
+	_angle_snap_check.set_pressed_no_signal(on)
+
+
+func angle_snap() -> bool:
+	return _angle_snap_check.button_pressed
+
+
+## Test seam: the Snap Handle Angle checkbox.
+func angle_snap_checkbox() -> CheckButton:
+	return _angle_snap_check
 
 
 ## The pressed kind, or -1 when none is.

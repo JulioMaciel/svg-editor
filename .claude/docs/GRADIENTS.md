@@ -104,8 +104,21 @@ mode** — a gradient axis/stops are a paint concern (same category as flat fill
 outside `EditTool`). `PaintTool` now owns ONLY the p0/p1 axis-handle drag (`HANDLE` state) —
 `p0` (origin) draws as a circle, `p1` (direction+radius) as a square, mirroring how Figma's own
 on-canvas gradient handles differentiate the two roles; `p0`/`p1` grab/drag is unchanged from the
-prior fully-on-canvas design (lazy undo, mirrors `EditTool`'s Curve-mode handle state). Stop
-markers no longer render or hit-test on the shape at all — `CanvasView._draw_gradient_handles`
+prior fully-on-canvas design (lazy undo, mirrors `EditTool`'s Curve-mode handle state).
+
+**Handle angle snap** — `GradientSnapPanel` (bottom-left floating overlay, Gradient tool only)
+holds one "Snap Handle Angle" checkbox controlling `ctx.gradient_angle_snap` (default on): while
+dragging p1 (the direction/radius handle), its angle around p0 rounds to the nearest
+`ctx.handle_angle_snap_deg` instead of the usual unconditional decimal-grid rounding — p0 itself is
+never angle-snapped, it's the pivot, not a direction. The increment is adjustable via the
+bottom-right Angle panel's second gauge (`ChainSelectAnglePanel.set_handle_angle_snap_deg`), shared
+with `EditTool`'s own Curve-mode bend-handle angle snap (`ctx.curve_angle_snap`, CurveKindPanel) —
+both round through the same `HandleAlign.snap_angle(origin, world, step_deg)` helper. See
+`.claude/docs/CURVES.md`'s own "Handle angle snap" section for the full write-up; this checkbox was
+originally a button in the top-right View Options panel (unrelated at a glance to the Gradient tool
+it actually affects) and moved here alongside the tool it changes.
+
+Stop markers no longer render or hit-test on the shape at all — `CanvasView._draw_gradient_handles`
 draws only the axis line/RADIAL guide arc/two handle shapes now; `Picker.nearest_gradient_stop`/
 `gradient_axis_hit`/`gradient_stop_screen_points`/`GRADIENT_STOP_OFFSET_PX` and
 `CanvasView.pick_gradient_stop_at_cursor`/`pick_gradient_axis_at_cursor` were deleted outright, not

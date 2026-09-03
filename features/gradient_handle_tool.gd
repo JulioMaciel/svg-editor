@@ -138,13 +138,14 @@ func _try_grab_handle() -> bool:
 
 ## Moves the dragged handle to the live cursor position. Lazily opens the undo step on the first
 ## actual move (mirrors EditTool's Curve-mode handle drag convention). While ctx.gradient_angle_snap
-## is on, the p1 (direction/radius) handle's angle around p0 rounds to the nearest 15° instead --
-## p0 itself is a pivot, not a direction, so it's never angle-snapped, and an angle-snapped p1 skips
-## the decimal-grid rounding below too (forcing its already-precise trig position onto the 0.1 grid
-## would fight the exact-radius point of that feature). Every other case (p0 always; p1 when
-## gradient_angle_snap is off) always snaps to the nearest 0.1-cell (decimal grid), same
-## unconditional resolution EditTool's Curve-mode handle drag uses -- see CLAUDE.md "Decimal (0.1)
-## sub-grid" -- plus a magnet-snap toward the OTHER axis handle's x/y (see _apply_handle_alignment).
+## is on, the p1 (direction/radius) handle's angle around p0 rounds to the nearest
+## ctx.handle_angle_snap_deg instead -- p0 itself is a pivot, not a direction, so it's never
+## angle-snapped, and an angle-snapped p1 skips the decimal-grid rounding below too (forcing its
+## already-precise trig position onto the 0.1 grid would fight the exact-radius point of that
+## feature). Every other case (p0 always; p1 when gradient_angle_snap is off) always snaps to the
+## nearest 0.1-cell (decimal grid), same unconditional resolution EditTool's Curve-mode handle drag
+## uses -- see CLAUDE.md "Decimal (0.1) sub-grid" -- plus a magnet-snap toward the OTHER axis
+## handle's x/y (see _apply_handle_alignment).
 func _drag_handle() -> void:
 	var f := ctx.doc.faces.get_face(_handle_face_id)
 	if f == null or f.gradient == null:
@@ -154,7 +155,7 @@ func _drag_handle() -> void:
 		_change_open = true
 	var world := ctx.canvas.cursor_world()
 	if _handle_idx == 1 and ctx.gradient_angle_snap:
-		world = _snap_to_angle(f.gradient.p0, world)
+		world = HandleAlign.snap_angle(f.gradient.p0, world, ctx.handle_angle_snap_deg)
 		ctx.canvas.clear_handle_alignment_guides()
 	else:
 		world = (world * 10.0).round() / 10.0
@@ -175,13 +176,3 @@ func _apply_handle_alignment(f: FaceData, raw: Vector2) -> Vector2:
 	var res := HandleAlign.snap(raw, candidates, ctx.canvas.world_align_tol())
 	ctx.canvas.set_handle_alignment_guides(res["has_x"], res["x"], res["has_y"], res["y"], res["highlight"])
 	return res["point"]
-
-
-## Rounds `world`'s angle around `origin` to the nearest 15°, preserving its distance from origin.
-func _snap_to_angle(origin: Vector2, world: Vector2) -> Vector2:
-	var delta := world - origin
-	if delta.length() < 0.001:
-		return world
-	var step := deg_to_rad(15.0)
-	var angle: float = round(delta.angle() / step) * step
-	return origin + Vector2(cos(angle), sin(angle)) * delta.length()

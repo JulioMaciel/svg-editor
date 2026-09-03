@@ -61,8 +61,10 @@ Project knowledge split across in-repo, version-controlled files:
   handle per endpoint" offset model, multi-handle "force" extras, the degree elevation/reduction
   behind `EdgeData.set_kind_converted`, every Curve-mode gesture, the bottom-left Curve panel that
   picks a kind for the selection *and* sets the sticky default a fresh bend becomes
-  (`ctx.curve_default_kind`) plus its CUBIC-only "Mirror Ends" symmetry action, and the distinct
-  orange a selected CUBIC edge highlights in).
+  (`ctx.curve_default_kind`) plus its CUBIC-only "Mirror Ends" symmetry action and opt-in "Snap
+  Handle Angle" checkbox, the shared `HandleAlign.snap_angle` mechanism + adjustable increment also
+  used by `GradientSnapPanel` (`.claude/docs/GRADIENTS.md`), and the distinct orange a selected
+  CUBIC edge highlights in).
   Spin a new one
   out when a Standing decisions entry
   for a single feature grows past a few paragraphs, or (per a 2026-07-17 pass) when several already

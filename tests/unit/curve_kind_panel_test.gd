@@ -117,3 +117,27 @@ func test_anchor_bottom_left_sits_margin_from_parent_edges() -> void:
 	p.anchor_bottom_left(10.0)
 	assert_eq(p.position.x, 10.0)
 	assert_eq(p.position.y + p.size.y, host.size.y - 10.0)
+
+
+## --- Snap Handle Angle checkbox ------------------------------------------------------------------
+
+func test_angle_snap_checkbox_toggle_relays_angle_snap_toggled() -> void:
+	var p := CurveKindPanel.new()
+	_mount(p)
+	var got: Array[bool] = []
+	p.angle_snap_toggled.connect(func(on: bool) -> void: got.append(on))
+	p.angle_snap_checkbox().button_pressed = true
+	assert_eq(got, [true])
+	assert_true(p.angle_snap())
+	p.angle_snap_checkbox().button_pressed = false
+	assert_eq(got, [true, false])
+
+
+func test_set_angle_snap_seeds_without_emitting() -> void:
+	var p := CurveKindPanel.new()
+	_mount(p)
+	var got: Array[bool] = []
+	p.angle_snap_toggled.connect(func(on: bool) -> void: got.append(on))
+	p.set_angle_snap(true)
+	assert_empty(got)
+	assert_true(p.angle_snap())

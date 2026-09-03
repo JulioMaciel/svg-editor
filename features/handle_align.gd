@@ -52,3 +52,18 @@ static func snap(raw: Vector2, candidates: Array[Vector2], tol: float) -> Dictio
 	result["y"] = target_y
 	result["highlight"] = highlight
 	return result
+
+
+## Rounds `world`'s angle around `origin` to the nearest multiple of `step_deg`, preserving its
+## distance from origin. Shared by GradientHandleTool (the p1/direction handle, around p0) and
+## EditTool's Curve mode (a bend handle, around its own chord-midpoint/endpoint anchor) -- both
+## "snap a dragged point's angle around some pivot" in exactly the same way, just around a
+## different pivot each time. `step_deg <= 0` is treated as 1° to avoid a divide-by-zero / infinite
+## loop from a degenerate setting.
+static func snap_angle(origin: Vector2, world: Vector2, step_deg: float) -> Vector2:
+	var delta := world - origin
+	if delta.length() < 0.001:
+		return world
+	var step := deg_to_rad(maxf(step_deg, 1.0))
+	var angle: float = round(delta.angle() / step) * step
+	return origin + Vector2(cos(angle), sin(angle)) * delta.length()

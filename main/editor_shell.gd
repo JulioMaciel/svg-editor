@@ -112,10 +112,11 @@ var _dispatch: Dictionary[StringName, Callable] = {}
 
 var _canvas: CanvasView
 var _canvas_host: Control  # expand-fill host around _canvas, same as any other dock
-var _view_options: ViewOptionsPanel  # floating top-right overlay: grid/edges/vertices/curve/gradient-angle-snap toggles
-var _chain_angle_panel: ChainSelectAnglePanel  # floating bottom-right overlay: Edge/Curve-mode-only double-click chain-select angle gauge
+var _view_options: ViewOptionsPanel  # floating top-right overlay: grid/edges/vertices/curve toggles
+var _chain_angle_panel: ChainSelectAnglePanel  # floating bottom-right overlay: Edge/Curve-mode-only double-click chain-select angle gauge, plus a second Gradient-tool-or-Curve-mode-only handle-angle-snap increment gauge
 var _dup_scale_panel: DupScalePanel  # floating bottom-left overlay: Dup Scale-tool-only Decimal Grid (Snap/Free) checkbox
-var _curve_kind_panel: CurveKindPanel  # floating bottom-left overlay (shares the corner with _dup_scale_panel, never visible at the same time): Curve-mode-only Straight/Center/Ends kind picker
+var _curve_kind_panel: CurveKindPanel  # floating bottom-left overlay (shares the corner with _dup_scale_panel/_gradient_snap_panel, never visible at the same time): Curve-mode-only Center/Ends kind picker + Snap Handle Angle checkbox
+var _gradient_snap_panel: GradientSnapPanel  # floating bottom-left overlay (same corner): Gradient-tool-only Snap Handle Angle checkbox
 var _color_bar: ColorBar  # embedded in the Paint column: paint color + recent-colors history
 var _paint_panel: PaintPanel  # dock column right after the canvas: every painting tool grouped in one place
 var _canvas_cell_px: int = 0  # tracks current base_cell_px for the zoom-fit math
@@ -275,6 +276,7 @@ func _schedule_startup_refit() -> void:
 	_chain_angle_panel.anchor_bottom_right()
 	_dup_scale_panel.anchor_bottom_left()
 	_curve_kind_panel.anchor_bottom_left()
+	_gradient_snap_panel.anchor_bottom_left()
 
 
 ## Grows the window (never shrinks it) so it's at least big enough for the whole UI's own combined
@@ -585,29 +587,34 @@ func _build_draw_view() -> HBoxContainer:
 	var view_show_edges := Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_EDGES, SettingsKeys.DEFAULT_VIEW_SHOW_EDGES)
 	var view_show_vertices := Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_VERTICES, SettingsKeys.DEFAULT_VIEW_SHOW_VERTICES)
 	var view_show_curve_handles := Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_CURVE_HANDLES, SettingsKeys.DEFAULT_VIEW_SHOW_CURVE_HANDLES)
-	var gradient_angle_snap_on := Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_GRADIENT_ANGLE_SNAP, SettingsKeys.DEFAULT_VIEW_GRADIENT_ANGLE_SNAP)
 	var view_show_decimal_grid := Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_DECIMAL_GRID, SettingsKeys.DEFAULT_VIEW_SHOW_DECIMAL_GRID)
 	_canvas.set_pref_grid(view_show_grid)
 	_canvas.set_pref_edges(view_show_edges)
 	_canvas.set_pref_vertices(view_show_vertices)
 	_canvas.set_pref_curve_handles(view_show_curve_handles)
 	_canvas.set_pref_decimal_grid(view_show_decimal_grid)
-	_ctx.gradient_angle_snap = gradient_angle_snap_on
 
 	_view_options = ViewOptionsPanel.new()
-	_view_options.set_state(view_show_grid, view_show_edges, view_show_vertices, view_show_curve_handles, tile_grid_on, gradient_angle_snap_on, view_show_decimal_grid)
+	_view_options.set_state(view_show_grid, view_show_edges, view_show_vertices, view_show_curve_handles, tile_grid_on, view_show_decimal_grid)
 	_view_options.option_toggled.connect(_on_view_option_toggled)
 	_view_options.tile_grid_scale_requested.connect(_open_tile_grid_popup)
 	_canvas_host.add_child(_view_options)
 	# anchor_top_right() is deferred to _schedule_startup_refit (a couple frames later) -- see its
 	# comment there for why calling it this early bakes a wrong position/size.
 
+	_ctx.gradient_angle_snap = Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_GRADIENT_ANGLE_SNAP, SettingsKeys.DEFAULT_VIEW_GRADIENT_ANGLE_SNAP)
+	_ctx.curve_angle_snap = Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_CURVE_ANGLE_SNAP, SettingsKeys.DEFAULT_CURVE_ANGLE_SNAP)
+	var handle_angle_snap_deg := Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_HANDLE_ANGLE_SNAP_DEG, SettingsKeys.DEFAULT_HANDLE_ANGLE_SNAP_DEG)
+	_ctx.handle_angle_snap_deg = float(handle_angle_snap_deg)
+
 	var chain_select_angle_deg := Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_CHAIN_SELECT_ANGLE_DEG, SettingsKeys.DEFAULT_CHAIN_SELECT_ANGLE_DEG)
 	_ctx.chain_select_angle_deg = float(chain_select_angle_deg)
 	_chain_angle_panel = ChainSelectAnglePanel.new()
 	_chain_angle_panel.set_angle(chain_select_angle_deg)
+	_chain_angle_panel.set_handle_angle_snap_deg(handle_angle_snap_deg)
 	_chain_angle_panel.angle_changed.connect(_on_chain_select_angle_changed)
-	_chain_angle_panel.visible = false  # only shown in Edge/Curve mode -- see _refresh_tool_ui
+	_chain_angle_panel.handle_angle_snap_deg_changed.connect(_on_handle_angle_snap_deg_changed)
+	_chain_angle_panel.visible = false  # only shown in Edge/Curve mode, or the Gradient tool -- see _refresh_tool_ui
 	_canvas_host.add_child(_chain_angle_panel)
 	# anchor_bottom_right() is deferred to _schedule_startup_refit too, same reason as anchor_top_right() above.
 
@@ -620,10 +627,19 @@ func _build_draw_view() -> HBoxContainer:
 	_ctx.curve_default_kind = Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_CURVE_DEFAULT_KIND, SettingsKeys.DEFAULT_CURVE_DEFAULT_KIND)
 	_curve_kind_panel = CurveKindPanel.new()
 	_curve_kind_panel.set_kind(_ctx.curve_default_kind)
+	_curve_kind_panel.set_angle_snap(_ctx.curve_angle_snap)
 	_curve_kind_panel.kind_picked.connect(_on_curve_kind_picked)
 	_curve_kind_panel.mirror_ends_requested.connect(_on_curve_mirror_ends_requested)
+	_curve_kind_panel.angle_snap_toggled.connect(_on_curve_angle_snap_toggled)
 	_curve_kind_panel.visible = false  # only shown in Curve mode -- see _refresh_tool_ui
 	_canvas_host.add_child(_curve_kind_panel)
+	# anchor_bottom_left() is deferred to _schedule_startup_refit too, same reason as anchor_top_right() above.
+
+	_gradient_snap_panel = GradientSnapPanel.new()
+	_gradient_snap_panel.set_angle_snap(_ctx.gradient_angle_snap)
+	_gradient_snap_panel.angle_snap_toggled.connect(_on_gradient_angle_snap_toggled)
+	_gradient_snap_panel.visible = false  # only shown while the Gradient tool is active -- see _refresh_tool_ui
+	_canvas_host.add_child(_gradient_snap_panel)
 	# anchor_bottom_left() is deferred to _schedule_startup_refit too, same reason as anchor_top_right() above.
 
 	_color_bar = ColorBar.new()
@@ -1208,7 +1224,7 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.VIEW_SHOW_EDGES] = func() -> void: _toggle_view_pref(ViewOptionsPanel.Option.EDGES)
 	d[ShortcutActions.VIEW_SHOW_CURVE_HANDLES] = func() -> void: _toggle_view_pref(ViewOptionsPanel.Option.CURVE_HANDLES)
 	d[ShortcutActions.VIEW_SHOW_TILE_GRID] = func() -> void: _toggle_view_pref(ViewOptionsPanel.Option.TILE_GRID)
-	d[ShortcutActions.VIEW_GRADIENT_ANGLE_SNAP] = func() -> void: _toggle_view_pref(ViewOptionsPanel.Option.GRADIENT_ANGLE_SNAP)
+	d[ShortcutActions.VIEW_GRADIENT_ANGLE_SNAP] = _toggle_gradient_angle_snap
 	d[ShortcutActions.VIEW_SHOW_DECIMAL_GRID] = func() -> void: _toggle_view_pref(ViewOptionsPanel.Option.DECIMAL_GRID)
 	d[ShortcutActions.VIEW_CENTER] = _on_center_view_pressed
 	d[ShortcutActions.GRID_SCALE_UP] = func() -> void: _on_grid_scale_requested(true)
@@ -1811,9 +1827,6 @@ func _on_view_option_toggled(option: int, on: bool) -> void:
 			Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_TILE_GRID_ENABLED, on)
 			_canvas.set_tile_grid(on, _canvas.tile_grid_scale())
 			DebugLog.line("[view] tile grid %s" % ("on" if on else "off"))
-		ViewOptionsPanel.Option.GRADIENT_ANGLE_SNAP:
-			Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_GRADIENT_ANGLE_SNAP, on)
-			_ctx.gradient_angle_snap = on
 		ViewOptionsPanel.Option.DECIMAL_GRID:
 			Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_DECIMAL_GRID, on)
 			_canvas.set_pref_decimal_grid(on)
@@ -1826,7 +1839,7 @@ func _toggle_view_pref(option: int) -> void:
 	_on_view_option_toggled(option, not _current_view_pref(option))
 	_view_options.set_state(_canvas.is_pref_grid(), _canvas.is_pref_edges(),
 		_canvas.is_pref_vertices(), _canvas.is_pref_curve_handles(), _canvas.is_tile_grid(),
-		_ctx.gradient_angle_snap, _canvas.is_pref_decimal_grid())
+		_canvas.is_pref_decimal_grid())
 
 
 func _current_view_pref(option: int) -> bool:
@@ -1836,9 +1849,42 @@ func _current_view_pref(option: int) -> bool:
 		ViewOptionsPanel.Option.VERTICES: return _canvas.is_pref_vertices()
 		ViewOptionsPanel.Option.CURVE_HANDLES: return _canvas.is_pref_curve_handles()
 		ViewOptionsPanel.Option.TILE_GRID: return _canvas.is_tile_grid()
-		ViewOptionsPanel.Option.GRADIENT_ANGLE_SNAP: return _ctx.gradient_angle_snap
 		ViewOptionsPanel.Option.DECIMAL_GRID: return _canvas.is_pref_decimal_grid()
 	return false
+
+
+## GradientSnapPanel's Snap Handle Angle checkbox (moved here from the top-right View Options panel,
+## which had no obvious connection to the Gradient tool it actually affects) -- persists the pref
+## and applies it immediately; GradientHandleTool reads ctx.gradient_angle_snap straight off ctx on
+## the next handle drag, no re-derive needed.
+func _on_gradient_angle_snap_toggled(on: bool) -> void:
+	Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_GRADIENT_ANGLE_SNAP, on)
+	_ctx.gradient_angle_snap = on
+
+
+## Keyboard-driven counterpart to clicking GradientSnapPanel's checkbox (see ShortcutActions
+## .VIEW_GRADIENT_ANGLE_SNAP) -- same persist+apply path as a click, then resyncs the panel's own
+## checkbox (set_angle_snap is silent, so this doesn't loop back through the toggled signal).
+func _toggle_gradient_angle_snap() -> void:
+	_on_gradient_angle_snap_toggled(not _ctx.gradient_angle_snap)
+	_gradient_snap_panel.set_angle_snap(_ctx.gradient_angle_snap)
+
+
+## CurveKindPanel's identically-named Snap Handle Angle checkbox, for curve bend handles instead of
+## the gradient direction handle -- see EditTool._drag_handle. Opt-in (default off): curve handles
+## have always snapped unconditionally to the decimal grid, a deliberate standing decision this
+## doesn't change unless the user turns it on.
+func _on_curve_angle_snap_toggled(on: bool) -> void:
+	Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_CURVE_ANGLE_SNAP, on)
+	_ctx.curve_angle_snap = on
+
+
+## ChainSelectAnglePanel's second gauge -- the shared increment both Snap Handle Angle checkboxes
+## (Gradient and Curve) round to. Applies immediately; both tools read ctx.handle_angle_snap_deg
+## straight off ctx on their next handle drag.
+func _on_handle_angle_snap_deg_changed(deg: int) -> void:
+	Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_HANDLE_ANGLE_SNAP_DEG, deg)
+	_ctx.handle_angle_snap_deg = float(deg)
 
 
 ## ChainSelectAnglePanel gauge — persists the double-click chain-select corner-turn threshold and
@@ -2938,8 +2984,9 @@ func _refresh_tool_ui() -> void:
 	var show_vertices := _tools.active_id() == ToolController.Id.EDIT and _tools.edit_mode() == EditTool.Mode.VERTEX
 	_canvas.set_show_vertices(show_vertices)
 	# Decimal sub-grid overlay/drag-precision (see CLAUDE.md "Decimal (0.1) sub-grid") is capable in
-	# every EditTool mode except Curve (its bend handles always snap to 0.1 unconditionally already
-	# -- see EditTool._drag_handle).
+	# every EditTool mode except Curve (its bend handles snap to 0.1 unconditionally by default, or
+	# to an angle increment instead once ctx.curve_angle_snap is on -- either way the grid overlay
+	# itself has nothing to show for that mode -- see EditTool._drag_handle).
 	var edit_mode := _tools.edit_mode() if _tools.active_id() == ToolController.Id.EDIT else -1
 	_canvas.set_decimal_grid_capable(edit_mode != -1 and edit_mode != EditTool.Mode.CURVE)
 	_canvas.clear_hover()
@@ -2952,10 +2999,20 @@ func _refresh_tool_ui() -> void:
 	# Switching tools deactivates the old one, which exits any in-progress crop (ReferenceTool
 	# .deactivate() -> _exit_crop()) -- keep the panel's Move/Crop toggles in sync either way.
 	_sync_reference_toggles()
-	_chain_angle_panel.visible = _mirror_curve_mode_active()
-	_curve_kind_panel.visible = _tools.active_id() == ToolController.Id.EDIT and _tools.edit_mode() == EditTool.Mode.CURVE
+	var curve_mode_active := _tools.active_id() == ToolController.Id.EDIT and _tools.edit_mode() == EditTool.Mode.CURVE
+	var gradient_tool_active := _tools.active_id() == ToolController.Id.GRADIENT
+	_chain_angle_panel.visible = _mirror_curve_mode_active() or gradient_tool_active
+	# The handle-angle-snap row only means something where a Snap Handle Angle checkbox exists to
+	# drive it (GradientSnapPanel / CurveKindPanel) -- Edge mode alone (no Curve) leaves the chain
+	# row visible above it with this second row hidden.
+	_chain_angle_panel.set_handle_row_visible(curve_mode_active or gradient_tool_active)
+	_curve_kind_panel.visible = curve_mode_active
 	if _curve_kind_panel.visible:
 		_sync_curve_kind_panel()
+		_curve_kind_panel.set_angle_snap(_ctx.curve_angle_snap)
+	_gradient_snap_panel.visible = gradient_tool_active
+	if _gradient_snap_panel.visible:
+		_gradient_snap_panel.set_angle_snap(_ctx.gradient_angle_snap)
 	_dup_scale_panel.visible = _tools.active_id() == ToolController.Id.DUP_SCALE
 	if _dup_scale_panel.visible:
 		_dup_scale_panel.set_decimal_grid(false)  # every activation resets ctx.dup_scale_free to false (ToolController.set_active) -- keep the checkbox in sync

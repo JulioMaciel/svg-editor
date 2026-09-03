@@ -84,3 +84,67 @@ func test_toggle_button_text_shows_current_angle() -> void:
 	var center := Vector2(mm.x * 0.5, mm.y - 4.0)
 	p.gauge().set_from_local_point(center + Vector2(-60, 0))  # left end -- min
 	assert_eq(p.toggle_button().text, "0°")
+
+
+## --- Handle angle snap row (second gauge, shared by GradientSnapPanel/CurveKindPanel) ------------
+
+func test_handle_row_hidden_by_default() -> void:
+	var p := ChainSelectAnglePanel.new()
+	_mount(p)
+	assert_false(p.handle_snap_gauge().get_parent().get_parent().visible)
+
+
+func test_set_handle_row_visible_shows_and_hides_the_whole_row() -> void:
+	var p := ChainSelectAnglePanel.new()
+	_mount(p)
+	p.set_handle_row_visible(true)
+	assert_true(p.handle_snap_gauge().get_parent().get_parent().visible)
+	p.set_handle_row_visible(false)
+	assert_false(p.handle_snap_gauge().get_parent().get_parent().visible)
+
+
+func test_handle_gauge_row_hidden_until_its_own_toggle_expands_it() -> void:
+	var p := ChainSelectAnglePanel.new()
+	_mount(p)
+	assert_false(p.handle_snap_gauge().get_parent().visible)
+	p.handle_snap_toggle_button().button_pressed = true
+	assert_true(p.handle_snap_gauge().get_parent().visible)
+	p.handle_snap_toggle_button().button_pressed = false
+	assert_false(p.handle_snap_gauge().get_parent().visible)
+
+
+func test_handle_gauge_change_relays_handle_angle_snap_deg_changed() -> void:
+	var p := ChainSelectAnglePanel.new()
+	_mount(p)
+	var got: Array[int] = []
+	p.handle_angle_snap_deg_changed.connect(func(deg: int) -> void: got.append(deg))
+	var mm := p.handle_snap_gauge().custom_minimum_size
+	var center := Vector2(mm.x * 0.5, mm.y - 4.0)
+	p.handle_snap_gauge().set_from_local_point(center + Vector2(60, 0))  # right end -- max
+	assert_eq(got, [ChainSelectAnglePanel.HANDLE_MAX_DEG])
+	assert_eq(p.handle_angle_snap_deg(), ChainSelectAnglePanel.HANDLE_MAX_DEG)
+
+
+func test_set_handle_angle_snap_deg_seeds_without_emitting() -> void:
+	var p := ChainSelectAnglePanel.new()
+	_mount(p)
+	var got: Array[int] = []
+	p.handle_angle_snap_deg_changed.connect(func(deg: int) -> void: got.append(deg))
+	p.set_handle_angle_snap_deg(30)
+	assert_empty(got)
+	assert_eq(p.handle_angle_snap_deg(), 30)
+	assert_eq(p.handle_snap_toggle_button().text, "30°")
+
+
+## The two rows are fully independent: expanding the handle row must not disturb the chain row's
+## own collapsed state, and vice versa.
+func test_the_two_rows_expand_independently() -> void:
+	var p := ChainSelectAnglePanel.new()
+	_mount(p)
+	p.set_handle_row_visible(true)
+	p.handle_snap_toggle_button().button_pressed = true
+	assert_true(p.handle_snap_gauge().get_parent().visible)
+	assert_false(p.gauge().get_parent().visible)
+	p.toggle_button().button_pressed = true
+	assert_true(p.gauge().get_parent().visible)
+	assert_true(p.handle_snap_gauge().get_parent().visible)  # still expanded, untouched

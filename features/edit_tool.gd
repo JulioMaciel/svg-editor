@@ -755,13 +755,16 @@ func cycle_curve_kind() -> void:
 	DebugLog.line("[edit] cycle curve kind -> %d on %d edge(s)" % [next, changed])
 
 
-## Sets the dragged handle to the live cursor position, always snapped to the nearest 0.1-cell
-## (decimal grid) -- same resolution a decimal-grid-toggled vertex drag gets (see _decimal_active), but
-## unconditional here: a curve handle's exact grid alignment matters far less than a vertex's, so
-## there's no reason to make the user opt in. Also magnet-snaps toward another curve handle's x/y in
-## the same shape (see _apply_handle_alignment) within the match tolerance. Lazily opens the undo step on the first
-## actual move (mirrors the MOVE gesture's convention so a click-without-drag on a handle costs
-## nothing).
+## Sets the dragged handle to the live cursor position. By default this always snaps to the
+## nearest 0.1-cell (decimal grid) -- same resolution a decimal-grid-toggled vertex drag gets (see
+## _decimal_active), but unconditional here: a curve handle's exact grid alignment matters far less
+## than a vertex's, so there's no reason to make the user opt in. Also magnet-snaps toward another
+## curve handle's x/y in the same shape (see _apply_handle_alignment) within the match tolerance.
+## While ctx.curve_angle_snap is on instead (opt-in, CurveKindPanel's own checkbox), the handle's
+## angle around its own anchor rounds to ctx.handle_angle_snap_deg, same idiom
+## GradientHandleTool._drag_handle's p1 handle uses around p0. Lazily opens the undo step on the
+## first actual move (mirrors the MOVE gesture's convention so a click-without-drag on a handle
+## costs nothing).
 func _drag_handle() -> void:
 	var e := ctx.doc.edges.get_edge(_handle_edge_id)
 	if e == null:
@@ -769,8 +772,18 @@ func _drag_handle() -> void:
 	var pa := Vector2(ctx.doc.vertices.get_pos(e.a))
 	var pb := Vector2(ctx.doc.vertices.get_pos(e.b))
 	var world := ctx.canvas.cursor_world()
-	world = (world * 10.0).round() / 10.0
-	world = _apply_handle_alignment(world)
+	if ctx.curve_angle_snap:
+		# The handle's own anchor is its pivot -- chord midpoint for QUAD's slot 0, `a`/`b` for
+		# CUBIC's two slots (EdgeData._handle_anchor) -- same "angle-snap around a pivot instead of
+		# the usual grid rounding" idiom GradientHandleTool's p1 handle uses around p0. Skips both
+		# the decimal-grid rounding AND the magnet-align below, for the same reason gradient's does:
+		# forcing an already-precise trig position onto the 0.1 grid would fight the snap.
+		var anchor := e.handle_anchors(pa, pb)[_handle_idx]
+		world = HandleAlign.snap_angle(anchor, world, ctx.handle_angle_snap_deg)
+		ctx.canvas.clear_handle_alignment_guides()
+	else:
+		world = (world * 10.0).round() / 10.0
+		world = _apply_handle_alignment(world)
 	if not _change_open:
 		ctx.begin_change()
 		_change_open = true
