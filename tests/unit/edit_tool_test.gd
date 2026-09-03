@@ -2027,3 +2027,144 @@ func test_cycle_curve_kind_converts_control_points_rather_than_jumping() -> void
 	var after := e.sample(Vector2(0, 0), Vector2(10, 0), 16)
 	for i in before.size():
 		assert_lt(before[i].distance_to(after[i]), 0.0001)
+
+
+## --- grabbing a handle selects its edge ---------------------------------------------------------
+
+## Regression: handles are shown for the merely-HOVERED edge too (_curve_handle_target), so bending
+## an unselected edge used to leave nothing selected -- the handles vanished the moment the cursor
+## left the chord after release, and the edge lost its selection highlight. It read as the bend
+## deselecting the curve.
+func test_grabbing_a_handle_selects_its_edge() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	var canvas: CanvasView = s["canvas"]
+	edit.set_mode(EditTool.Mode.CURVE)
+	var v1 := doc.vertices.add(Vector2i(4, 4))
+	var v2 := doc.vertices.add(Vector2i(12, 4))
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0])
+	sel.clear()
+	var mid := Vector2i(8, 4)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(mid))
+	edit.on_hover(mid)  # handles show for the hovered edge even though nothing is selected
+	edit.on_pressed(mid, false)
+	assert_eq(sel.of_kind(SelectionModel.Kind.EDGE), [eid])
+	var dragged_to := Vector2i(8, 1)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(dragged_to))
+	edit.on_dragged(dragged_to)
+	edit.on_released(dragged_to)
+	assert_eq(sel.of_kind(SelectionModel.Kind.EDGE), [eid])  # still selected after the bend
+
+
+## Grabbing one handle of a multi-edge selection must not collapse it to that one edge -- the user
+## selected a run of edges deliberately, and a Mirror Ends / kind change should still hit them all.
+func test_grabbing_a_handle_keeps_an_existing_multi_edge_selection() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	var canvas: CanvasView = s["canvas"]
+	edit.set_mode(EditTool.Mode.CURVE)
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(4, 4))
+	var v2 := doc.vertices.add(Vector2i(12, 4))
+	var v3 := doc.vertices.add(Vector2i(20, 4))
+	var e1 := doc.edges.add(v1, v2, layer)
+	var e2 := doc.edges.add(v2, v3, layer)
+	sel.select_only(SelectionModel.Kind.EDGE, e1)
+	sel.add(SelectionModel.Kind.EDGE, e2)
+	var mid := Vector2i(8, 4)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(mid))
+	edit.on_hover(mid)
+	edit.on_pressed(mid, false)
+	assert_size(sel.of_kind(SelectionModel.Kind.EDGE), 2)
+
+
+## --- mirror_curve_to_other_end (the Curve panel's Mirror Ends button) ----------------------------
+
+## Bends the `b`-side handle, then mirrors: the source slot is the one last dragged, so the bow
+## travels b -> a, not the default a -> b.
+func test_mirror_curve_to_other_end_copies_the_last_dragged_slot() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	var canvas: CanvasView = s["canvas"]
+	edit.set_mode(EditTool.Mode.CURVE)
+	var v1 := doc.vertices.add(Vector2i(4, 4))
+	var v2 := doc.vertices.add(Vector2i(12, 4))
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0])
+	var e := doc.edges.get_edge(eid)
+	e.curve = EdgeData.CurveKind.CUBIC
+	e.cp1 = Vector2(2, 0)
+	e.cp2 = Vector2(-2, 0)
+	sel.select_only(SelectionModel.Kind.EDGE, eid)
+	# grab and drag slot 1's handle (at pb + cp2 = (10, 4)) up by 3
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(10, 4)))
+	edit.on_hover(Vector2i(10, 4))
+	edit.on_pressed(Vector2i(10, 4), false)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(10, 1)))
+	edit.on_dragged(Vector2i(10, 1))
+	edit.on_released(Vector2i(10, 1))
+	assert_eq(e.cp2, Vector2(-2, -3))
+	assert_eq(edit.last_bend_slot_for(sel.of_kind(SelectionModel.Kind.EDGE)), 1)
+	edit.mirror_curve_to_other_end()
+	assert_eq(e.cp1, Vector2(2, -3))  # mirrored back onto the `a` side
+
+
+## With nothing dragged yet, the direction is the predictable a -> b.
+func test_mirror_curve_to_other_end_defaults_to_slot_zero() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	edit.set_mode(EditTool.Mode.CURVE)
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(10, 0))
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0])
+	var e := doc.edges.get_edge(eid)
+	e.curve = EdgeData.CurveKind.CUBIC
+	e.cp1 = Vector2(3, -4)
+	e.cp2 = Vector2(9, 9)
+	sel.select_only(SelectionModel.Kind.EDGE, eid)
+	edit.mirror_curve_to_other_end()
+	assert_eq(e.cp2, Vector2(-3, -4))
+
+
+## Nothing to mirror onto: a non-CUBIC selection must not even open an undo step.
+func test_mirror_curve_to_other_end_noop_on_a_quad_selection() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	var ctx: ToolContext = s["ctx"]
+	edit.set_mode(EditTool.Mode.CURVE)
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(10, 0))
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0])
+	var e := doc.edges.get_edge(eid)
+	e.curve = EdgeData.CurveKind.QUAD
+	e.cp1 = Vector2(0, 4)
+	sel.select_only(SelectionModel.Kind.EDGE, eid)
+	edit.mirror_curve_to_other_end()
+	assert_eq(e.cp2, Vector2.ZERO)
+	assert_false(ctx.history.can_undo())
+
+
+func test_mirror_curve_to_other_end_noop_outside_curve_mode() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	edit.set_mode(EditTool.Mode.EDGE)
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(10, 0))
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0])
+	var e := doc.edges.get_edge(eid)
+	e.curve = EdgeData.CurveKind.CUBIC
+	e.cp1 = Vector2(3, -4)
+	sel.select_only(SelectionModel.Kind.EDGE, eid)
+	edit.mirror_curve_to_other_end()
+	assert_eq(e.cp2, Vector2.ZERO)

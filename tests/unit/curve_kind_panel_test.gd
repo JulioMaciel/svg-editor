@@ -1,7 +1,7 @@
 extends "res://tests/framework/node_test_case.gd"
-## CurveKindPanel: three radio buttons relaying pressed() as kind_picked, set_kind seeds silently
-## (including the -1 "mixed selection" state that leaves every button up), anchor_bottom_left sits
-## in the parent's bottom-left corner.
+## CurveKindPanel: two radio buttons (Center/Ends) relaying pressed() as kind_picked, set_kind seeds
+## silently (including the -1 "mixed selection" and STRAIGHT states that leave both buttons up), the
+## CUBIC-only Mirror Ends action, and anchor_bottom_left sitting in the parent's bottom-left corner.
 
 
 ## A real click on a toggle button updates button_pressed AND emits `pressed`; assigning
@@ -26,9 +26,48 @@ func test_only_one_button_is_pressed_at_a_time() -> void:
 	var p := CurveKindPanel.new()
 	_mount(p)
 	p.button_for(EdgeData.CurveKind.QUAD).button_pressed = true
-	p.button_for(EdgeData.CurveKind.STRAIGHT).button_pressed = true
+	p.button_for(EdgeData.CurveKind.CUBIC).button_pressed = true
 	assert_false(p.button_for(EdgeData.CurveKind.QUAD).button_pressed)
-	assert_eq(p.kind(), EdgeData.CurveKind.STRAIGHT)
+	assert_eq(p.kind(), EdgeData.CurveKind.CUBIC)
+
+
+## Right-click on a curve already straightens it, so a Straight button would only duplicate a
+## gesture the user has -- the panel offers just the two kinds with no other way in.
+func test_there_is_no_straight_button() -> void:
+	var p := CurveKindPanel.new()
+	_mount(p)
+	assert_null(p.button_for(EdgeData.CurveKind.STRAIGHT))
+
+
+## A straight edge has no button of its own, so it reads the same way a mixed selection does.
+func test_set_kind_straight_leaves_both_buttons_up() -> void:
+	var p := CurveKindPanel.new()
+	_mount(p)
+	p.set_kind(EdgeData.CurveKind.QUAD)
+	p.set_kind(EdgeData.CurveKind.STRAIGHT)
+	assert_eq(p.kind(), -1)
+
+
+func test_mirror_button_starts_disabled_and_toggles() -> void:
+	var p := CurveKindPanel.new()
+	_mount(p)
+	assert_true(p.mirror_button().disabled)
+	p.set_mirror_enabled(true)
+	assert_false(p.mirror_button().disabled)
+	p.set_mirror_enabled(false)
+	assert_true(p.mirror_button().disabled)
+
+
+func test_mirror_button_emits_mirror_ends_requested() -> void:
+	var p := CurveKindPanel.new()
+	_mount(p)
+	p.set_mirror_enabled(true)
+	# An Array, not an int counter: GDScript lambdas capture by value, so `fired += 1` on a captured
+	# int would only ever bump the closure's own copy.
+	var fired: Array[bool] = []
+	p.mirror_ends_requested.connect(func() -> void: fired.append(true))
+	p.mirror_button().emit_signal("pressed")
+	assert_size(fired, 1)
 
 
 ## Re-clicking the already-active kind must still fire: re-applying it to a selection that changed
@@ -61,7 +100,7 @@ func test_set_kind_minus_one_unpresses_every_button() -> void:
 	p.set_kind(EdgeData.CurveKind.QUAD)
 	p.set_kind(-1)
 	assert_eq(p.kind(), -1)
-	for kind in [EdgeData.CurveKind.STRAIGHT, EdgeData.CurveKind.QUAD, EdgeData.CurveKind.CUBIC]:
+	for kind in [EdgeData.CurveKind.QUAD, EdgeData.CurveKind.CUBIC]:
 		assert_false(p.button_for(kind).button_pressed)
 
 

@@ -80,20 +80,39 @@ caller skip `ctx.begin_change()`, which snapshots unconditionally).
 ## Picking a kind — the Curve panel
 
 `ui/curve_kind_panel.gd` (`CurveKindPanel`) is a floating overlay in the canvas's **bottom-left**
-corner, visible only in Curve mode. Three radio buttons: **Straight** / **Center** (QUAD) /
-**Ends** (CUBIC).
+corner, visible only in Curve mode. Two radio buttons — **Center** (QUAD) and **Ends** (CUBIC) —
+plus a **Mirror Ends** action below them.
 
-One click does two things (`editor_shell._on_curve_kind_picked`):
+There is deliberately **no Straight button**: right-clicking a curve already straightens it, so a
+third button would only duplicate a gesture the user has. A straight edge shows neither button
+pressed, the same way a mixed selection does.
+
+One click on Center/Ends does two things (`editor_shell._on_curve_kind_picked`):
 
 1. **Converts the current edge selection** to that kind, via `set_edges_curve_kind`. With nothing
    selected this half is skipped.
 2. **Becomes the sticky default** a freshly dragged bend settles into — `ctx.curve_default_kind`,
-   persisted as `SettingsKeys.UI_CURVE_DEFAULT_KIND`. Straight is excluded from this half: it's a
-   fine thing to convert an edge *to*, but not a thing a new *bend* can be.
+   persisted as `SettingsKeys.UI_CURVE_DEFAULT_KIND`.
 
 The pressed button always reflects ground truth (`_sync_curve_kind_panel`): the kind the selected
-edges share, `-1` → every button up when they're mixed, or the sticky default when nothing is
+edges share, both up when they're mixed or straight, or the sticky default when nothing is
 selected. Re-synced on selection change, model change, and mode switch.
+
+### Mirror Ends
+
+`EditTool.mirror_curve_to_other_end()` makes each selected CUBIC edge symmetric about its own
+middle, by copying the **last-dragged** handle's bow onto the opposite endpoint reflected
+(`EdgeData.mirror_slot` → `TopologyOps.mirror_edge_curve_slots`). Only the component *along* the
+chord is negated; the perpendicular one is copied as-is, so the result is a symmetric arc rather
+than the S-curve that reflecting both would give.
+
+The source slot comes from `EditTool.last_bend_slot_for(sel)`: the slot whose handle was grabbed
+most recently when that edge is still in the selection, else slot 0 (the `a` side). So "shape one
+end, click Mirror" always reads as "copy what I just did across", and a selection the user hasn't
+bent yet gets the predictable a → b direction.
+
+Enabled only while the selection is entirely CUBIC — nothing else has a second slot to mirror onto,
+which is also what makes the action read as belonging to the Ends option above it.
 
 ### How the default is applied
 
@@ -124,7 +143,11 @@ the edge body.
    `TopologyOps.continue_curve_to_neighbor`, bends it tangent-continuous (no kink), scaled by
    chord-length ratio. Only the near slot is overwritten; that slot's extras are cleared so the
    primary offset alone satisfies the tangent.
-2. **Press on a handle** — starts the drag.
+2. **Press on a handle** — starts the drag, and **selects that edge** (unless it's already part of
+   the selection, so grabbing one handle of a multi-edge selection doesn't collapse it). Handles
+   show for the merely *hovered* edge too, so without this a bend on an unselected edge left
+   nothing selected: the handles vanished as soon as the cursor left the chord after release and
+   the panel fell back to the default — it read as the bend deselecting the curve.
 3. **Ctrl+click** an already-curved edge's body — `_try_add_extra_handle` adds a force handle at
    the nearest slot and immediately drags it, one undo.
 4. **Plain click** a still-straight edge next to an already-bowed neighbour —

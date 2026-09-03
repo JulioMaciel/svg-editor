@@ -265,6 +265,44 @@ func set_control_from_world(pa: Vector2, pb: Vector2, idx: int, world: Vector2) 
 		cp2 = offset
 
 
+## Copies slot `from_slot`'s bow onto the opposite slot, reflected about the chord's perpendicular
+## bisector, so the edge ends up symmetric about its own middle -- the "I shaped one end, make the
+## other match" action. CUBIC only (the two slots are what's being mirrored); returns false on any
+## other kind or a degenerate chord.
+##
+## Only the component ALONG the chord is negated; the perpendicular component is copied as-is.
+## Reflecting both would flip the bow to the other side of the edge, producing an S-curve rather
+## than the symmetric arc the user is asking for. The source slot's extra handles come across the
+## same way, replacing the target's own (a stale extra on the target would fight the mirrored
+## primary, and there is no meaningful pairing between two slots' extra lists).
+func mirror_slot(pa: Vector2, pb: Vector2, from_slot: int) -> bool:
+	if curve != CurveKind.CUBIC:
+		return false
+	var chord := pb - pa
+	if chord.length_squared() < 0.0000001:
+		return false
+	var u := chord.normalized()
+	if from_slot == 0:
+		cp2 = _mirror_offset(cp1, u)
+		extra_cp2 = _mirror_offsets(extra_cp1, u)
+	else:
+		cp1 = _mirror_offset(cp2, u)
+		extra_cp1 = _mirror_offsets(extra_cp2, u)
+	return true
+
+
+static func _mirror_offset(d: Vector2, u: Vector2) -> Vector2:
+	var along := d.dot(u)
+	return d - u * (along * 2.0)
+
+
+static func _mirror_offsets(src: Array[Vector2], u: Vector2) -> Array[Vector2]:
+	var out: Array[Vector2] = []
+	for d in src:
+		out.append(_mirror_offset(d, u))
+	return out
+
+
 ## Adds a new extra handle to `slot` (0, or 1 for CUBIC's `cp2` side) starting at absolute position
 ## `world`; returns its flat handle index (as `handle_points()`/`set_control_from_world()` see it),
 ## or -1 on a STRAIGHT edge (bend it into QUAD/CUBIC via the primary handle first -- extras are an
@@ -278,6 +316,16 @@ func add_extra_handle(slot: int, pa: Vector2, pb: Vector2, world: Vector2) -> in
 		return 1 + extra_cp1.size() + extra_cp2.size()
 	extra_cp1.append(offset)
 	return extra_cp1.size()
+
+
+## Which slot flat handle index `idx` (as `handle_points()` ordered them) belongs to: 0 for the
+## `cp1` family (chord-midpoint-anchored on a QUAD, `a`-anchored on a CUBIC), 1 for CUBIC's
+## `b`-anchored `cp2` family. Returns 0 for an out-of-range index -- slot 0 always exists.
+func handle_slot(idx: int) -> int:
+	var layout := _handle_layout()
+	if idx < 0 or idx >= layout.size():
+		return 0
+	return int(layout[idx].slot)
 
 
 ## Whether flat handle index `idx` (as `handle_points()` ordered them) addresses an extra handle

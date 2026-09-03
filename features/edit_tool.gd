@@ -41,6 +41,8 @@ var _align_own_shape: Dictionary[int, bool] = {}  # vertex ids TopologyOps.conne
 var _handle_edge_id := -1
 var _handle_idx := -1
 var _handle_promote_cubic := false  # this HANDLE drag started on a STRAIGHT edge while ctx.curve_default_kind is CUBIC -- upgrade it on release, see on_released
+var _last_bend_edge_id := -1  # edge whose handle was grabbed most recently, and which slot (0 = `a`-side, 1 = `b`-side) -- the source CurveKindPanel's Mirror button copies FROM, see mirror_curve_to_other_end
+var _last_bend_slot := 0
 var _modifier_override = null  # test seam: null = poll live Input; true/false = forced result
 
 
@@ -580,6 +582,16 @@ func _try_grab_handle() -> bool:
 	var e := ctx.doc.edges.get_edge(_handle_edge_id)
 	_handle_promote_cubic = e != null and e.curve == EdgeData.CurveKind.STRAIGHT \
 			and ctx.curve_default_kind == EdgeData.CurveKind.CUBIC
+	# Grabbing a handle selects its edge. Handles are shown for the merely-HOVERED edge too
+	# (_curve_handle_target), so without this, bending an unselected edge left nothing selected: the
+	# handles vanished the moment the cursor left the chord after release, the CurveKindPanel fell
+	# back to showing the default, and the edge lost its selection highlight -- it read as the bend
+	# deselecting the curve. Only replaces the selection when the grabbed edge isn't already in it,
+	# so grabbing one handle of a multi-edge selection doesn't collapse it to that one edge.
+	if not ctx.selection.has(SelectionModel.Kind.EDGE, _handle_edge_id):
+		ctx.selection.select_only(SelectionModel.Kind.EDGE, _handle_edge_id)
+	_last_bend_edge_id = _handle_edge_id
+	_last_bend_slot = e.handle_slot(_handle_idx) if e != null else 0
 	_state = HANDLE
 	return true
 
@@ -643,6 +655,8 @@ func _try_add_extra_handle(ctrl_held: bool) -> bool:
 	_change_open = true
 	_handle_edge_id = eid
 	_handle_idx = idx
+	_last_bend_edge_id = eid
+	_last_bend_slot = slot
 	_state = HANDLE
 	ctx.emit_live_change()
 	DebugLog.line("[edit] add extra handle e%d slot%d -> idx%d" % [eid, slot, idx])
@@ -687,6 +701,34 @@ func _apply_curve_default_kind() -> void:
 	e.set_kind_converted(pa, pb, EdgeData.CurveKind.CUBIC)
 	ctx.emit_live_change()
 	DebugLog.line("[edit] new bend e%d -> CUBIC (default kind)" % _handle_edge_id)
+
+
+## Which slot CurveKindPanel's Mirror button copies FROM: the one whose handle was dragged most
+## recently, when that edge is still part of the selection, else slot 0 (the `a`-side handle). So
+## "shape one end, click Mirror" always reads as "copy what I just did to the other end", and a
+## selection the user hasn't bent yet gets the predictable a -> b direction.
+func last_bend_slot_for(edge_ids: Array[int]) -> int:
+	return _last_bend_slot if edge_ids.has(_last_bend_edge_id) else 0
+
+
+## Curve mode: makes every selected CUBIC edge symmetric about its own middle, by mirroring the
+## last-dragged handle's bow onto the opposite endpoint (see last_bend_slot_for). One undo step,
+## skipped entirely when nothing would change -- straight/quad edges have no second slot to mirror
+## onto, so a selection without a CUBIC in it is a no-op.
+func mirror_curve_to_other_end() -> void:
+	if mode != Mode.CURVE:
+		return
+	var sel := ctx.selection.of_kind(SelectionModel.Kind.EDGE)
+	if sel.is_empty():
+		return
+	# Read-only pre-check before begin_change, which snapshots unconditionally.
+	if not TopologyOps.any_edge_of_kind(ctx.doc, sel, EdgeData.CurveKind.CUBIC):
+		return
+	var from_slot := last_bend_slot_for(sel)
+	ctx.begin_change()
+	var changed := TopologyOps.mirror_edge_curve_slots(ctx.doc, sel, from_slot)
+	ctx.end_change()
+	DebugLog.line("[edit] mirror curve slot%d -> other end on %d edge(s)" % [from_slot, changed])
 
 
 ## Curve mode: advances every selected edge's curve kind STRAIGHT -> QUAD -> CUBIC -> STRAIGHT (one

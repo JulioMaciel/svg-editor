@@ -2161,6 +2161,33 @@ static func set_edges_curve_kind(doc: AssetDocument, edge_ids: Array[int], kind:
 	return changed
 
 
+## Mirrors slot `from_slot`'s bow onto the opposite endpoint on every CUBIC edge in `edge_ids`
+## (EdgeData.mirror_slot), making each one symmetric about its own middle. Non-CUBIC edges are
+## skipped -- only CUBIC has two slots to mirror between. Returns how many edges changed. Pure op:
+## the caller owns begin_change/end_change.
+static func mirror_edge_curve_slots(doc: AssetDocument, edge_ids: Array[int], from_slot: int) -> int:
+	var changed := 0
+	for eid in edge_ids:
+		var e := doc.edges.get_edge(eid)
+		if e == null:
+			continue
+		var pa := Vector2(doc.vertices.get_pos(e.a))
+		var pb := Vector2(doc.vertices.get_pos(e.b))
+		if e.mirror_slot(pa, pb, from_slot):
+			changed += 1
+	return changed
+
+
+## Whether any edge in `edge_ids` IS `kind` -- the read-only gate mirror_edge_curve_slots' caller
+## uses to skip ctx.begin_change() when the selection holds nothing it could act on.
+static func any_edge_of_kind(doc: AssetDocument, edge_ids: Array[int], kind: int) -> bool:
+	for eid in edge_ids:
+		var e := doc.edges.get_edge(eid)
+		if e != null and e.curve == kind:
+			return true
+	return false
+
+
 ## Read-only counterpart to set_edges_curve_kind: whether calling it with `kind` would change
 ## anything, so a caller can skip ctx.begin_change() (which snapshots unconditionally) on a no-op.
 static func any_edge_of_other_kind(doc: AssetDocument, edge_ids: Array[int], kind: int) -> bool:

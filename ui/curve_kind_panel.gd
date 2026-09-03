@@ -1,36 +1,43 @@
 class_name CurveKindPanel
 extends PanelContainer
 ## Small floating overlay docked in the canvas's bottom-left corner, shown only while the Edit tool
-## is in Curve mode (editor_shell._refresh_tool_ui) -- three radio-style buttons naming the way an
+## is in Curve mode (editor_shell._refresh_tool_ui) -- two radio-style buttons naming the way an
 ## edge is allowed to bow, which until now the user had no way to pick between:
 ##
-## - "Straight" (EdgeData.CurveKind.STRAIGHT) -- no bow at all.
-## - "Center"   (QUAD)  -- one handle, anchored at the edge's chord midpoint.
-## - "Ends"     (CUBIC) -- two handles, one anchored at each endpoint; the only kind that can make
+## - "Center" (QUAD)  -- one handle, anchored at the edge's chord midpoint.
+## - "Ends"   (CUBIC) -- two handles, one anchored at each endpoint; the only kind that can make
 ##   an S-curve, and previously reachable only via the auto-fit-from-curved-neighbors side effect
 ##   or the undiscoverable `0` key.
 ##
+## There is deliberately no "Straight" button: right-clicking a curve in Curve mode already
+## straightens it (EditTool.on_secondary), so a third button would just duplicate a gesture the
+## user has, while taking room in a panel whose two real options are the ones with no other way in.
+## A straight edge simply shows neither button pressed.
+##
 ## One click does two things (see editor_shell._on_curve_kind_picked): it converts every currently
-## selected edge to that kind, AND -- for Center/Ends, never Straight, which isn't a meaningful
-## thing for a *new* bend to become -- it becomes ctx.curve_default_kind, the kind a freshly
-## dragged bend settles into. With nothing selected the panel is purely that default-picker.
+## selected edge to that kind, AND it becomes ctx.curve_default_kind, the kind a freshly dragged
+## bend settles into. With nothing selected the panel is purely that default-picker.
+##
+## Below the pair sits "Mirror Ends", an action (not a mode): it copies the last-dragged handle's
+## bow onto the opposite endpoint, reflected, so the curve becomes symmetric about its own middle.
+## Only ever enabled while the selection is actually CUBIC -- there's no second slot to mirror onto
+## otherwise -- which is also what makes it read as belonging to the "Ends" option above it.
 ##
 ## Built entirely in _init() (no .tscn), same off-tree-timing reason as ViewOptionsPanel (see its
 ## own header comment): the shell calls set_kind() on this panel while it's still in a detached,
 ## not-yet-in-tree subtree during boot, where _ready() hasn't fired.
 
 signal kind_picked(kind: int)
+signal mirror_ends_requested
 
 const _BTN_SIZE := Vector2(58, 26)
-## Left-to-right button order, "least bowed" first so the row reads as increasing freedom.
-const _ORDER: Array[int] = [EdgeData.CurveKind.STRAIGHT, EdgeData.CurveKind.QUAD, EdgeData.CurveKind.CUBIC]
+## Left-to-right button order, fewer handles first so the row reads as increasing freedom.
+const _ORDER: Array[int] = [EdgeData.CurveKind.QUAD, EdgeData.CurveKind.CUBIC]
 const _LABEL := {
-	EdgeData.CurveKind.STRAIGHT: "Straight",
 	EdgeData.CurveKind.QUAD: "Center",
 	EdgeData.CurveKind.CUBIC: "Ends",
 }
 const _TOOLTIP := {
-	EdgeData.CurveKind.STRAIGHT: "No bow — removes the curve",
 	EdgeData.CurveKind.QUAD: "Bow from one handle at the edge's midpoint",
 	EdgeData.CurveKind.CUBIC: "Bow from two handles, one at each endpoint — the only kind that can S-curve",
 }
@@ -38,6 +45,7 @@ const _TOOLTIP := {
 var _vb: VBoxContainer
 var _group := ButtonGroup.new()
 var _buttons: Dictionary[int, Button] = {}
+var _mirror_btn := Button.new()
 
 
 func _init() -> void:
@@ -62,6 +70,13 @@ func _init() -> void:
 		hb.add_child(b)
 	_vb.add_child(hb)
 
+	_mirror_btn.text = "Mirror Ends"
+	_mirror_btn.tooltip_text = "Copy the handle you last dragged onto the other endpoint, mirrored,\nso the curve is symmetric about its middle"
+	_mirror_btn.focus_mode = Control.FOCUS_NONE
+	_mirror_btn.disabled = true  # only meaningful on a CUBIC selection -- see set_mirror_enabled
+	_mirror_btn.pressed.connect(func() -> void: mirror_ends_requested.emit())
+	_vb.add_child(_mirror_btn)
+
 
 func _make_button(kind: int) -> Button:
 	var b := Button.new()
@@ -81,11 +96,23 @@ func _make_button(kind: int) -> Button:
 
 
 ## Seeds which button reads as active without emitting kind_picked. `kind` is an EdgeData.CurveKind,
-## or -1 for "no single answer" (nothing selected and no default to show, or a mixed selection),
-## which leaves all three up.
+## or -1 for "no single answer" (a mixed selection). STRAIGHT has no button of its own, so it lands
+## here the same way -1 does: both buttons up, which is the honest reading of "this edge doesn't
+## bow yet".
 func set_kind(kind: int) -> void:
 	for k in _buttons:
 		_buttons[k].set_pressed_no_signal(k == kind)
+
+
+## Enables the Mirror Ends action. The shell turns it on only while the selection is entirely
+## CUBIC (editor_shell._sync_curve_kind_panel) -- nothing else has two slots to mirror between.
+func set_mirror_enabled(on: bool) -> void:
+	_mirror_btn.disabled = not on
+
+
+## Test seam: the Mirror Ends action button.
+func mirror_button() -> Button:
+	return _mirror_btn
 
 
 ## The pressed kind, or -1 when none is.

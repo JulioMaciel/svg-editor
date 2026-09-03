@@ -2925,3 +2925,36 @@ func test_any_edge_of_other_kind_gates_the_undo_snapshot() -> void:
 	assert_false(TopologyOps.any_edge_of_other_kind(doc, ids, EdgeData.CurveKind.QUAD))
 	var none: Array[int] = []
 	assert_false(TopologyOps.any_edge_of_other_kind(doc, none, EdgeData.CurveKind.QUAD))
+
+
+## --- mirror_edge_curve_slots (the Curve panel's "Mirror Ends" action) ----------------------------
+
+func test_mirror_edge_curve_slots_only_touches_cubic_edges() -> void:
+	var fx := _mixed_kind_edges()
+	var doc: AssetDocument = fx["doc"]
+	var ids: Array[int] = fx["ids"]
+	# The fixture is STRAIGHT / QUAD / CUBIC, so only the one cubic can be mirrored.
+	assert_eq(TopologyOps.mirror_edge_curve_slots(doc, ids, 0), 1)
+	var cubic := doc.edges.get_edge(ids[2])
+	assert_eq(cubic.cp2, Vector2(-2, 4))  # mirrored from cp1 = (2, 4) across a horizontal chord
+
+
+func test_mirror_edge_curve_slots_slot1_copies_the_other_way() -> void:
+	var fx := _mixed_kind_edges()
+	var doc: AssetDocument = fx["doc"]
+	var ids: Array[int] = fx["ids"]
+	var cubic := doc.edges.get_edge(ids[2])
+	cubic.cp2 = Vector2(-3, 5)
+	assert_eq(TopologyOps.mirror_edge_curve_slots(doc, ids, 1), 1)
+	assert_eq(cubic.cp1, Vector2(3, 5))
+
+
+func test_any_edge_of_kind_gates_the_mirror_undo_snapshot() -> void:
+	var fx := _mixed_kind_edges()
+	var doc: AssetDocument = fx["doc"]
+	var ids: Array[int] = fx["ids"]
+	assert_true(TopologyOps.any_edge_of_kind(doc, ids, EdgeData.CurveKind.CUBIC))
+	TopologyOps.set_edges_curve_kind(doc, ids, EdgeData.CurveKind.QUAD)
+	assert_false(TopologyOps.any_edge_of_kind(doc, ids, EdgeData.CurveKind.CUBIC))
+	var none: Array[int] = []
+	assert_false(TopologyOps.any_edge_of_kind(doc, none, EdgeData.CurveKind.CUBIC))

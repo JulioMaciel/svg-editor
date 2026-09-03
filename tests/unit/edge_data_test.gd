@@ -538,3 +538,83 @@ func test_set_kind_converted_clears_extra_handles() -> void:
 	assert_true(e.set_kind_converted(pa, pb, EdgeData.CurveKind.QUAD))
 	assert_empty(e.extra_cp1)
 	assert_empty(e.extra_cp2)
+
+
+# --- mirror_slot (the Curve panel's "Mirror Ends" action) --------------------------------------
+
+## Only the along-chord component flips; the perpendicular one is copied as-is, so the edge ends up
+## symmetric about its own middle rather than S-curved.
+func test_mirror_slot_copies_slot0_onto_slot1_reflected() -> void:
+	var pa := Vector2(0, 0)
+	var pb := Vector2(10, 0)
+	var e := EdgeData.new()
+	e.curve = EdgeData.CurveKind.CUBIC
+	e.cp1 = Vector2(3, -4)
+	e.cp2 = Vector2(-1, 1)  # whatever was there is replaced
+	assert_true(e.mirror_slot(pa, pb, 0))
+	assert_eq(e.cp2, Vector2(-3, -4))
+	# both handles now sit the same distance in from their own endpoint, at the same height
+	var pts := e.handle_points(pa, pb)
+	assert_eq(pts[0], Vector2(3, -4))
+	assert_eq(pts[1], Vector2(7, -4))
+
+
+func test_mirror_slot_copies_slot1_onto_slot0() -> void:
+	var e := EdgeData.new()
+	e.curve = EdgeData.CurveKind.CUBIC
+	e.cp1 = Vector2(9, 9)
+	e.cp2 = Vector2(-3, -4)
+	assert_true(e.mirror_slot(Vector2(0, 0), Vector2(10, 0), 1))
+	assert_eq(e.cp1, Vector2(3, -4))
+
+
+## The mirrored curve must actually be symmetric: sampling it forwards and backwards gives the same
+## point set. Uses a diagonal chord so the reflection can't accidentally pass by axis alignment.
+func test_mirror_slot_makes_the_curve_symmetric_on_a_diagonal_chord() -> void:
+	var pa := Vector2(0, 0)
+	var pb := Vector2(6, 6)
+	var e := EdgeData.new()
+	e.curve = EdgeData.CurveKind.CUBIC
+	e.cp1 = Vector2(3, -1)
+	assert_true(e.mirror_slot(pa, pb, 0))
+	var pts := e.sample(pa, pb, 16)
+	var mid := (pa + pb) * 0.5
+	for i in pts.size():
+		# point i and its mirror across the chord's perpendicular bisector must coincide
+		var j := pts.size() - 1 - i
+		var reflected := pts[j] - (pb - pa).normalized() * ((pts[j] - mid).dot((pb - pa).normalized()) * 2.0)
+		assert_lt(pts[i].distance_to(reflected), 0.0001)
+
+
+func test_mirror_slot_carries_extra_handles_across_replacing_the_targets() -> void:
+	var e := EdgeData.new()
+	e.curve = EdgeData.CurveKind.CUBIC
+	e.cp1 = Vector2(3, -4)
+	e.extra_cp1.append(Vector2(1, -2))
+	e.extra_cp2.append(Vector2(5, 5))  # stale, replaced wholesale
+	e.extra_cp2.append(Vector2(6, 6))
+	assert_true(e.mirror_slot(Vector2(0, 0), Vector2(10, 0), 0))
+	assert_eq(e.extra_cp2, [Vector2(-1, -2)] as Array[Vector2])
+
+
+func test_mirror_slot_refuses_non_cubic_and_degenerate_chords() -> void:
+	var quad := EdgeData.new()
+	quad.curve = EdgeData.CurveKind.QUAD
+	quad.cp1 = Vector2(0, 4)
+	assert_false(quad.mirror_slot(Vector2(0, 0), Vector2(10, 0), 0))
+	assert_eq(quad.cp2, Vector2.ZERO)
+	var straight := EdgeData.new()
+	assert_false(straight.mirror_slot(Vector2(0, 0), Vector2(10, 0), 0))
+	var cubic := EdgeData.new()
+	cubic.curve = EdgeData.CurveKind.CUBIC
+	assert_false(cubic.mirror_slot(Vector2(3, 3), Vector2(3, 3), 0))
+
+
+func test_handle_slot_maps_flat_index_to_its_slot() -> void:
+	var e := EdgeData.new()
+	e.curve = EdgeData.CurveKind.CUBIC
+	e.extra_cp1.append(Vector2(1, 1))
+	assert_eq(e.handle_slot(0), 0)  # primary cp1
+	assert_eq(e.handle_slot(1), 0)  # its extra, same slot
+	assert_eq(e.handle_slot(2), 1)  # primary cp2
+	assert_eq(e.handle_slot(99), 0)  # out of range falls back to the always-present slot 0

@@ -621,6 +621,7 @@ func _build_draw_view() -> HBoxContainer:
 	_curve_kind_panel = CurveKindPanel.new()
 	_curve_kind_panel.set_kind(_ctx.curve_default_kind)
 	_curve_kind_panel.kind_picked.connect(_on_curve_kind_picked)
+	_curve_kind_panel.mirror_ends_requested.connect(_on_curve_mirror_ends_requested)
 	_curve_kind_panel.visible = false  # only shown in Curve mode -- see _refresh_tool_ui
 	_canvas_host.add_child(_curve_kind_panel)
 	# anchor_bottom_left() is deferred to _schedule_startup_refit too, same reason as anchor_top_right() above.
@@ -1873,14 +1874,24 @@ func _on_curve_kind_picked(kind: int) -> void:
 	_sync_curve_kind_panel()
 
 
+## CurveKindPanel's Mirror Ends button -- delegates to the Curve mode action that makes each
+## selected CUBIC edge symmetric by copying its last-dragged handle onto the opposite endpoint.
+func _on_curve_mirror_ends_requested() -> void:
+	_tools.edit_tool().mirror_curve_to_other_end()
+
+
 ## Pushes the pressed button in CurveKindPanel from ground truth: the kind the selected edges share
-## (-1 when they're mixed, which leaves every button up rather than lying), or -- with no edges
+## (-1 when they're mixed, which leaves both buttons up rather than lying), or -- with no edges
 ## selected -- the sticky default, so the panel always shows either what IS or what's about to be.
+## Mirror Ends only lights up for a selection that's actually CUBIC (never for the mere default:
+## with nothing selected there is no edge to mirror).
 func _sync_curve_kind_panel() -> void:
 	if _curve_kind_panel == null or not _curve_kind_panel.visible:
 		return
 	var sel := _selection.of_kind(SelectionModel.Kind.EDGE)
-	_curve_kind_panel.set_kind(_ctx.curve_default_kind if sel.is_empty() else TopologyOps.common_curve_kind(_doc, sel))
+	var common := TopologyOps.common_curve_kind(_doc, sel)
+	_curve_kind_panel.set_kind(_ctx.curve_default_kind if sel.is_empty() else common)
+	_curve_kind_panel.set_mirror_enabled(not sel.is_empty() and common == EdgeData.CurveKind.CUBIC)
 
 
 ## AddShapeTool changed shape (one of the 5 dedicated buttons was picked) — persist it, so the next
