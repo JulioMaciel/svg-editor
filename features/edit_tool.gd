@@ -40,6 +40,7 @@ var _align_own_shape: Dictionary[int, bool] = {}  # vertex ids TopologyOps.conne
 # to from any dragged vertex -- "same shape as what's being dragged" for the guide-color split
 var _handle_edge_id := -1
 var _handle_idx := -1
+var _handle_promote_cubic := false  # this HANDLE drag started on a STRAIGHT edge while ctx.curve_default_kind is CUBIC -- upgrade it on release, see on_released
 var _modifier_override = null  # test seam: null = poll live Input; true/false = forced result
 
 
@@ -58,6 +59,7 @@ func deactivate() -> void:
 		ctx.canvas.clear_alignment_guides()
 		ctx.canvas.clear_handle_alignment_guides()
 	_state = IDLE
+	_handle_promote_cubic = false
 
 
 ## Esc — end the current gesture in place (commit what's there; stop the box-select).
@@ -70,9 +72,12 @@ func cancel() -> bool:
 		ctx.canvas.clear_alignment_guides()
 		ctx.canvas.clear_handle_alignment_guides()
 	if (_state == MOVE or _state == HANDLE) and _change_open:
+		if _state == HANDLE:
+			_apply_curve_default_kind()  # Esc commits the bend in place, so it gets the same upgrade a release would
 		ctx.end_change()
 	_state = IDLE
 	_change_open = false
+	_handle_promote_cubic = false
 	return had_gesture
 
 
@@ -331,6 +336,8 @@ func _insert_point(cell: Vector2i) -> Vector2:
 
 func on_released(_cell: Vector2i) -> void:
 	if _state == MOVE or _state == HANDLE:
+		if _state == HANDLE and _change_open:
+			_apply_curve_default_kind()
 		if _change_open:
 			ctx.end_change()
 		if ctx.canvas != null:
@@ -344,6 +351,7 @@ func on_released(_cell: Vector2i) -> void:
 		ctx.canvas.clear_select_box()
 	_state = IDLE
 	_change_open = false
+	_handle_promote_cubic = false
 
 
 ## Right-click topology tweak, per mode: Vertex mode dissolves the point under the cursor; Edge mode
@@ -552,6 +560,12 @@ func _curve_handle_target(hit: Dictionary) -> int:
 
 ## Tries to start a HANDLE drag on the edge currently shown by the canvas overlay. Returns true
 ## (and switches state) if the press landed on its handle.
+##
+## A still-STRAIGHT edge exposes exactly one handle (its chord midpoint), and dragging it always
+## bends into QUAD -- CUBIC has no slot-1 handle to grab until it already IS cubic. So an intended
+## default of CUBIC can't be honored at grab time without changing what the user is dragging
+## mid-gesture; it's recorded here and applied on release instead (`on_released`), by which point
+## the QUAD -> CUBIC degree elevation is exact and the drag felt identical.
 func _try_grab_handle() -> bool:
 	if ctx.canvas == null:
 		return false
@@ -563,6 +577,9 @@ func _try_grab_handle() -> bool:
 		return false
 	_handle_edge_id = hit["edge_id"]
 	_handle_idx = hit["handle_idx"]
+	var e := ctx.doc.edges.get_edge(_handle_edge_id)
+	_handle_promote_cubic = e != null and e.curve == EdgeData.CurveKind.STRAIGHT \
+			and ctx.curve_default_kind == EdgeData.CurveKind.CUBIC
 	_state = HANDLE
 	return true
 
@@ -654,20 +671,46 @@ func _try_remove_extra_handle() -> bool:
 	return true
 
 
-## Curve mode: cycles the lone selected edge's curve kind STRAIGHT -> QUAD -> CUBIC -> STRAIGHT
-## (one undo step). No-op outside Curve mode, or if zero/multiple edges are selected (ambiguous).
+## Applies ctx.curve_default_kind to an edge the user just finished bending out of STRAIGHT (the
+## grab-time decision recorded in _try_grab_handle). Only ever upgrades the QUAD the drag itself
+## produced into CUBIC, and only via the exact degree elevation, so the released curve is pixel-
+## identical to what was on screen mid-drag -- it just gains the two endpoint handles. Runs inside
+## the drag's own still-open undo step, so it costs no extra step of its own.
+func _apply_curve_default_kind() -> void:
+	if not _handle_promote_cubic:
+		return
+	var e := ctx.doc.edges.get_edge(_handle_edge_id)
+	if e == null or e.curve != EdgeData.CurveKind.QUAD:
+		return
+	var pa := Vector2(ctx.doc.vertices.get_pos(e.a))
+	var pb := Vector2(ctx.doc.vertices.get_pos(e.b))
+	e.set_kind_converted(pa, pb, EdgeData.CurveKind.CUBIC)
+	ctx.emit_live_change()
+	DebugLog.line("[edit] new bend e%d -> CUBIC (default kind)" % _handle_edge_id)
+
+
+## Curve mode: advances every selected edge's curve kind STRAIGHT -> QUAD -> CUBIC -> STRAIGHT (one
+## undo step), converting control points as it goes (TopologyOps.set_edges_curve_kind) so the curves
+## don't jump. A mixed selection restarts the cycle at STRAIGHT, which is the one kind that
+## unambiguously means the same thing for every edge in it. No-op outside Curve mode, with nothing
+## selected, or when the target kind changes nothing.
 func cycle_curve_kind() -> void:
 	if mode != Mode.CURVE:
 		return
 	var sel := ctx.selection.of_kind(SelectionModel.Kind.EDGE)
-	if sel.size() != 1:
+	if sel.is_empty():
 		return
-	var e := ctx.doc.edges.get_edge(sel[0])
-	if e == null:
+	var common := TopologyOps.common_curve_kind(ctx.doc, sel)
+	var next := EdgeData.CurveKind.STRAIGHT if common == -1 else (common + 1) % 3
+	# Read-only pre-check before begin_change, which snapshots unconditionally (no diff-after check
+	# exists) -- same reason has_curved_neighbor gates the plain-click auto-fit path. Only bites
+	# when every selected id is dangling, since `next` differs from `common` by construction.
+	if not TopologyOps.any_edge_of_other_kind(ctx.doc, sel, next):
 		return
 	ctx.begin_change()
-	e.cycle_kind()
+	var changed := TopologyOps.set_edges_curve_kind(ctx.doc, sel, next)
 	ctx.end_change()
+	DebugLog.line("[edit] cycle curve kind -> %d on %d edge(s)" % [next, changed])
 
 
 ## Sets the dragged handle to the live cursor position, always snapped to the nearest 0.1-cell

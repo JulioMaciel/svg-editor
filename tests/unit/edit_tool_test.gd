@@ -954,16 +954,25 @@ func test_curve_mode_can_drag_cubics_second_handle_independently() -> void:
 	edit.cycle_curve_kind()  # STRAIGHT -> QUAD
 	edit.cycle_curve_kind()  # QUAD -> CUBIC
 	var e := doc.edges.get_edge(eid)
-	var pb := doc.vertices.get_pos(e.b)  # CUBIC's 2nd handle starts here (cp2 == 0)
-	canvas.set_cursor_for_test(canvas.view_cell_to_screen(pb))
-	edit.on_hover(pb)
-	edit.on_pressed(pb, false)
-	var dragged_to := Vector2i(pb.x, pb.y - 3)
-	canvas.set_cursor_for_test(canvas.view_cell_to_screen(dragged_to))
-	edit.on_dragged(dragged_to)
-	edit.on_released(dragged_to)
-	assert_eq(e.cp2, Vector2(0, -3))
-	assert_eq(e.cp1, Vector2.ZERO)  # the other handle (anchored at `a`) is untouched
+	# A freshly-made CUBIC puts its two handles on the 1/3 and 2/3 chord points, not on the
+	# vertices themselves (EdgeData.set_kind_converted) -- stacked on a vertex they'd be unpickable.
+	var pa := Vector2(4, 4)
+	var pb := Vector2(12, 4)
+	var third := (pb - pa) / 3.0  # (2.667, 0)
+	var pts := e.handle_points(pa, pb)
+	assert_lt(pts[0].distance_to(pa + third), 0.0001)
+	var h1 := pb - third  # slot 1's handle, at the 2/3 chord point (9.333, 4)
+	assert_lt(pts[1].distance_to(h1), 0.0001)
+	canvas.set_cursor_for_test(_screen_for(h1))
+	edit.on_hover(Vector2i(9, 4))
+	edit.on_pressed(Vector2i(9, 4), false)
+	canvas.set_cursor_for_test(_screen_for(Vector2(h1.x, h1.y - 3.0)))
+	edit.on_dragged(Vector2i(9, 1))
+	edit.on_released(Vector2i(9, 1))
+	# cp2 is an offset from `b`. Every handle drag snaps to the nearest 0.1 cell unconditionally
+	# (EditTool._drag_handle), so x lands on 9.3, not the raw 9.333 the handle started at.
+	assert_lt(e.cp2.distance_to(Vector2(9.3, 1.0) - pb), 0.0001)
+	assert_lt(e.cp1.distance_to(third), 0.0001)  # the other handle (anchored at `a`) is untouched
 
 
 ## Multi-handle curved edges (see CLAUDE.md "Multi-handle curved edges"): Ctrl+click on an
@@ -1859,3 +1868,162 @@ func test_vertex_mode_press_on_layer_instance_vertex_falls_through_to_box_select
 	edit.set_mode(EditTool.Mode.VERTEX)
 	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(7, 7)))  # right on the instance's own corner
 	assert_eq(edit._pick()["kind"], Picker.NONE)
+
+
+## --- ctx.curve_default_kind (CurveKindPanel's "what does a new bend become") ---------------------
+
+## The drag itself is unchanged either way -- a STRAIGHT edge only ever exposes its one chord-
+## midpoint handle -- so the default is applied on release, by degree-elevating the QUAD the drag
+## produced. The elevation is exact, so the released curve is the one that was on screen mid-drag.
+func test_curve_default_kind_cubic_upgrades_a_fresh_bend_on_release() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	var ctx: ToolContext = s["ctx"]
+	edit.set_mode(EditTool.Mode.CURVE)
+	ctx.curve_default_kind = EdgeData.CurveKind.CUBIC
+	var v1 := doc.vertices.add(Vector2i(4, 4))
+	var v2 := doc.vertices.add(Vector2i(12, 4))
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0])
+	var e := doc.edges.get_edge(eid)
+	var pa := Vector2(4, 4)
+	var pb := Vector2(12, 4)
+	var mid := Vector2i(8, 4)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(mid))
+	edit.on_hover(mid)
+	edit.on_pressed(mid, false)
+	var dragged_to := Vector2i(8, 1)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(dragged_to))
+	edit.on_dragged(dragged_to)
+	# Mid-drag it is still the ordinary one-handle QUAD every bend has always started as.
+	assert_eq(e.curve, EdgeData.CurveKind.QUAD)
+	var mid_drag := e.sample(pa, pb, 16)
+	edit.on_released(dragged_to)
+	assert_eq(e.curve, EdgeData.CurveKind.CUBIC)
+	var after := e.sample(pa, pb, 16)
+	for i in mid_drag.size():
+		assert_lt(mid_drag[i].distance_to(after[i]), 0.0001)
+	assert_eq(e.handle_points(pa, pb).size(), 2)  # and it now has both endpoint handles
+	# Still one undo step: the upgrade rides inside the drag's own already-open change, so a single
+	# undo goes all the way back to the straight edge rather than parking on an intermediate QUAD.
+	doc.restore(ctx.history.undo(doc.snapshot()))
+	assert_eq(doc.edges.get_edge(eid).curve, EdgeData.CurveKind.STRAIGHT)
+	assert_false(ctx.history.can_undo())
+
+
+func test_curve_default_kind_quad_leaves_a_fresh_bend_alone() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	var ctx: ToolContext = s["ctx"]
+	edit.set_mode(EditTool.Mode.CURVE)
+	assert_eq(ctx.curve_default_kind, EdgeData.CurveKind.QUAD)  # the long-standing behavior is the default
+	var v1 := doc.vertices.add(Vector2i(4, 4))
+	var v2 := doc.vertices.add(Vector2i(12, 4))
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0])
+	var mid := Vector2i(8, 4)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(mid))
+	edit.on_hover(mid)
+	edit.on_pressed(mid, false)
+	var dragged_to := Vector2i(8, 1)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(dragged_to))
+	edit.on_dragged(dragged_to)
+	edit.on_released(dragged_to)
+	assert_eq(doc.edges.get_edge(eid).curve, EdgeData.CurveKind.QUAD)
+	assert_eq(doc.edges.get_edge(eid).cp1, Vector2(0, -3))
+
+
+## The upgrade only ever fires for a bend that started from STRAIGHT -- dragging an existing QUAD's
+## handle must leave it a QUAD, whatever the default says.
+func test_curve_default_kind_cubic_does_not_retype_an_existing_quad() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	var ctx: ToolContext = s["ctx"]
+	edit.set_mode(EditTool.Mode.CURVE)
+	ctx.curve_default_kind = EdgeData.CurveKind.CUBIC
+	var v1 := doc.vertices.add(Vector2i(4, 4))
+	var v2 := doc.vertices.add(Vector2i(12, 4))
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0])
+	var e := doc.edges.get_edge(eid)
+	e.curve = EdgeData.CurveKind.QUAD
+	e.cp1 = Vector2(0, -2)
+	var handle := Vector2i(8, 2)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(handle))
+	edit.on_hover(handle)
+	edit.on_pressed(handle, false)
+	var dragged_to := Vector2i(8, 1)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(dragged_to))
+	edit.on_dragged(dragged_to)
+	edit.on_released(dragged_to)
+	assert_eq(e.curve, EdgeData.CurveKind.QUAD)
+
+
+## --- cycle_curve_kind now spans a multi-edge selection and converts rather than jumping ----------
+
+func test_cycle_curve_kind_advances_every_selected_edge() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	edit.set_mode(EditTool.Mode.CURVE)
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(8, 0))
+	var v3 := doc.vertices.add(Vector2i(16, 0))
+	var e1 := doc.edges.add(v1, v2, layer)
+	var e2 := doc.edges.add(v2, v3, layer)
+	sel.select_only(SelectionModel.Kind.EDGE, e1)
+	sel.add(SelectionModel.Kind.EDGE, e2)
+	edit.cycle_curve_kind()
+	assert_eq(doc.edges.get_edge(e1).curve, EdgeData.CurveKind.QUAD)
+	assert_eq(doc.edges.get_edge(e2).curve, EdgeData.CurveKind.QUAD)
+
+
+## A mixed selection has no "current" kind to advance from, so the cycle restarts at STRAIGHT --
+## the one kind that means the same thing for every edge in it.
+func test_cycle_curve_kind_restarts_at_straight_for_a_mixed_selection() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	edit.set_mode(EditTool.Mode.CURVE)
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(8, 0))
+	var v3 := doc.vertices.add(Vector2i(16, 0))
+	var e1 := doc.edges.add(v1, v2, layer)
+	var e2 := doc.edges.add(v2, v3, layer)
+	doc.edges.get_edge(e2).curve = EdgeData.CurveKind.QUAD
+	doc.edges.get_edge(e2).cp1 = Vector2(0, 3)
+	sel.select_only(SelectionModel.Kind.EDGE, e1)
+	sel.add(SelectionModel.Kind.EDGE, e2)
+	edit.cycle_curve_kind()
+	assert_eq(doc.edges.get_edge(e1).curve, EdgeData.CurveKind.STRAIGHT)
+	assert_eq(doc.edges.get_edge(e2).curve, EdgeData.CurveKind.STRAIGHT)
+
+
+## The whole point of routing through set_edges_curve_kind: QUAD -> CUBIC must keep the bow, where
+## the old raw cycle_kind() reinterpreted cp1's anchor in place and made the curve jump.
+func test_cycle_curve_kind_converts_control_points_rather_than_jumping() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	edit.set_mode(EditTool.Mode.CURVE)
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(10, 0))
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0])
+	var e := doc.edges.get_edge(eid)
+	e.curve = EdgeData.CurveKind.QUAD
+	e.cp1 = Vector2(0, 5)
+	var before := e.sample(Vector2(0, 0), Vector2(10, 0), 16)
+	sel.select_only(SelectionModel.Kind.EDGE, eid)
+	edit.cycle_curve_kind()
+	assert_eq(e.curve, EdgeData.CurveKind.CUBIC)
+	var after := e.sample(Vector2(0, 0), Vector2(10, 0), 16)
+	for i in before.size():
+		assert_lt(before[i].distance_to(after[i]), 0.0001)

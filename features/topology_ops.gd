@@ -2144,6 +2144,49 @@ static func auto_fit_curve_from_neighbors(doc: AssetDocument, edge_id: int) -> b
 	return true
 
 
+## Sets every edge in `edge_ids` to `kind` (an EdgeData.CurveKind), converting each one's control
+## points via EdgeData.set_kind_converted so the drawn curves stay put instead of jumping. Returns
+## how many edges actually changed -- edges already of that kind (and missing ids) are skipped, so a
+## caller can avoid opening an undo step for a no-op. Pure op: the caller owns begin_change/end_change.
+static func set_edges_curve_kind(doc: AssetDocument, edge_ids: Array[int], kind: int) -> int:
+	var changed := 0
+	for eid in edge_ids:
+		var e := doc.edges.get_edge(eid)
+		if e == null:
+			continue
+		var pa := Vector2(doc.vertices.get_pos(e.a))
+		var pb := Vector2(doc.vertices.get_pos(e.b))
+		if e.set_kind_converted(pa, pb, kind):
+			changed += 1
+	return changed
+
+
+## Read-only counterpart to set_edges_curve_kind: whether calling it with `kind` would change
+## anything, so a caller can skip ctx.begin_change() (which snapshots unconditionally) on a no-op.
+static func any_edge_of_other_kind(doc: AssetDocument, edge_ids: Array[int], kind: int) -> bool:
+	for eid in edge_ids:
+		var e := doc.edges.get_edge(eid)
+		if e != null and e.curve != kind:
+			return true
+	return false
+
+
+## The EdgeData.CurveKind every edge in `edge_ids` shares, or -1 when the set is empty, holds no
+## resolvable edge, or mixes kinds -- the "nothing definite to show" answer a radio-style UI needs
+## so it can un-press every option rather than lie about a mixed selection.
+static func common_curve_kind(doc: AssetDocument, edge_ids: Array[int]) -> int:
+	var kind := -1
+	for eid in edge_ids:
+		var e := doc.edges.get_edge(eid)
+		if e == null:
+			continue
+		if kind == -1:
+			kind = e.curve
+		elif kind != e.curve:
+			return -1
+	return kind
+
+
 ## Rebuilds face `fid`'s own loop in place so its replace-side run of vertices becomes an exact
 ## mirror of its keep-side run, keeping the face a single loop (never split into two faces). A
 ## no-op (face left completely untouched, including every one of its boundary edges) unless the

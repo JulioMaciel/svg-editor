@@ -969,3 +969,28 @@ func test_curved_faces_on_reverses_sample_when_edge_runs_opposite_to_loop() -> v
 	var pts := c.view_face_points(doc.faces.get_face(f))
 	assert_eq(pts[0], c.view_cell_to_screen(Vector2i(2, 0)))  # starts at loop[0] = v2 regardless of edge storage order
 	assert_eq(pts[pts.size() - 1], c.view_cell_to_screen(Vector2i(2, 2)))
+
+
+## --- edge_highlight_color (the CUBIC-vs-QUAD selection color split) ------------------------------
+
+func test_edge_highlight_color_cubic_selection_is_its_own_orange() -> void:
+	var e := EdgeData.new()
+	e.curve = EdgeData.CurveKind.CUBIC
+	assert_eq(CanvasView.edge_highlight_color(e, true), ThemeProvider.COLOR_EDGE_SELECTED_CUBIC)
+	assert_ne(ThemeProvider.COLOR_EDGE_SELECTED_CUBIC, ThemeProvider.COLOR_EDGE_SELECTED)
+
+
+func test_edge_highlight_color_straight_and_quad_share_the_selection_amber() -> void:
+	var straight := EdgeData.new()
+	var quad := EdgeData.new()
+	quad.curve = EdgeData.CurveKind.QUAD
+	assert_eq(CanvasView.edge_highlight_color(straight, true), ThemeProvider.COLOR_EDGE_SELECTED)
+	assert_eq(CanvasView.edge_highlight_color(quad, true), ThemeProvider.COLOR_EDGE_SELECTED)
+
+
+## Hover means one thing canvas-wide, so it stays cyan regardless of curve kind.
+func test_edge_highlight_color_hover_is_cyan_for_every_kind() -> void:
+	for kind in [EdgeData.CurveKind.STRAIGHT, EdgeData.CurveKind.QUAD, EdgeData.CurveKind.CUBIC]:
+		var e := EdgeData.new()
+		e.curve = kind
+		assert_eq(CanvasView.edge_highlight_color(e, false), ThemeProvider.COLOR_EDGE_HOVER)

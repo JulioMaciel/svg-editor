@@ -1,0 +1,119 @@
+class_name CurveKindPanel
+extends PanelContainer
+## Small floating overlay docked in the canvas's bottom-left corner, shown only while the Edit tool
+## is in Curve mode (editor_shell._refresh_tool_ui) -- three radio-style buttons naming the way an
+## edge is allowed to bow, which until now the user had no way to pick between:
+##
+## - "Straight" (EdgeData.CurveKind.STRAIGHT) -- no bow at all.
+## - "Center"   (QUAD)  -- one handle, anchored at the edge's chord midpoint.
+## - "Ends"     (CUBIC) -- two handles, one anchored at each endpoint; the only kind that can make
+##   an S-curve, and previously reachable only via the auto-fit-from-curved-neighbors side effect
+##   or the undiscoverable `0` key.
+##
+## One click does two things (see editor_shell._on_curve_kind_picked): it converts every currently
+## selected edge to that kind, AND -- for Center/Ends, never Straight, which isn't a meaningful
+## thing for a *new* bend to become -- it becomes ctx.curve_default_kind, the kind a freshly
+## dragged bend settles into. With nothing selected the panel is purely that default-picker.
+##
+## Built entirely in _init() (no .tscn), same off-tree-timing reason as ViewOptionsPanel (see its
+## own header comment): the shell calls set_kind() on this panel while it's still in a detached,
+## not-yet-in-tree subtree during boot, where _ready() hasn't fired.
+
+signal kind_picked(kind: int)
+
+const _BTN_SIZE := Vector2(58, 26)
+## Left-to-right button order, "least bowed" first so the row reads as increasing freedom.
+const _ORDER: Array[int] = [EdgeData.CurveKind.STRAIGHT, EdgeData.CurveKind.QUAD, EdgeData.CurveKind.CUBIC]
+const _LABEL := {
+	EdgeData.CurveKind.STRAIGHT: "Straight",
+	EdgeData.CurveKind.QUAD: "Center",
+	EdgeData.CurveKind.CUBIC: "Ends",
+}
+const _TOOLTIP := {
+	EdgeData.CurveKind.STRAIGHT: "No bow — removes the curve",
+	EdgeData.CurveKind.QUAD: "Bow from one handle at the edge's midpoint",
+	EdgeData.CurveKind.CUBIC: "Bow from two handles, one at each endpoint — the only kind that can S-curve",
+}
+
+var _vb: VBoxContainer
+var _group := ButtonGroup.new()
+var _buttons: Dictionary[int, Button] = {}
+
+
+func _init() -> void:
+	add_theme_stylebox_override(&"panel", ThemeProvider.make_floating_panel_style())
+	_vb = VBoxContainer.new()
+	_vb.add_theme_constant_override(&"separation", 4)
+	add_child(_vb)
+
+	var title := Label.new()
+	title.text = "Curve"
+	title.add_theme_color_override(&"font_color", ThemeProvider.COLOR_TEXT_BRIGHT)
+	_vb.add_child(title)
+
+	# allow_unpressed lets set_kind(-1) leave every button up for a mixed selection, which a
+	# ButtonGroup otherwise forbids -- there is no honest button to press for "these edges differ".
+	_group.allow_unpress = true
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override(&"separation", 4)
+	for kind in _ORDER:
+		var b := _make_button(kind)
+		_buttons[kind] = b
+		hb.add_child(b)
+	_vb.add_child(hb)
+
+
+func _make_button(kind: int) -> Button:
+	var b := Button.new()
+	b.text = _LABEL[kind]
+	b.tooltip_text = _TOOLTIP[kind]
+	b.toggle_mode = true
+	b.button_group = _group
+	b.focus_mode = Control.FOCUS_NONE
+	b.custom_minimum_size = _BTN_SIZE
+	b.add_theme_stylebox_override(&"pressed", ThemeProvider.make_tool_active_style())
+	b.add_theme_stylebox_override(&"hover_pressed", ThemeProvider.make_tool_active_style())
+	# `pressed`, not `toggled`: re-clicking the already-pressed kind should still fire (re-applying
+	# it to a newly changed selection is a perfectly reasonable thing to want), and with
+	# allow_unpress on, `toggled(false)` would otherwise emit a meaningless un-press.
+	b.pressed.connect(func() -> void: kind_picked.emit(kind))
+	return b
+
+
+## Seeds which button reads as active without emitting kind_picked. `kind` is an EdgeData.CurveKind,
+## or -1 for "no single answer" (nothing selected and no default to show, or a mixed selection),
+## which leaves all three up.
+func set_kind(kind: int) -> void:
+	for k in _buttons:
+		_buttons[k].set_pressed_no_signal(k == kind)
+
+
+## The pressed kind, or -1 when none is.
+func kind() -> int:
+	for k in _buttons:
+		if _buttons[k].button_pressed:
+			return k
+	return -1
+
+
+## Test seam: one kind's button, so tests can click/inspect it directly.
+func button_for(kind: int) -> Button:
+	return _buttons.get(kind, null)
+
+
+## Anchors to the parent's bottom-left corner, `margin` px in from both edges -- copied from
+## DupScalePanel.anchor_bottom_left (they share this corner; only one is ever visible at a time,
+## since that one is Dup Scale tool-gated and this one is Curve mode-gated). Sizes from the
+## VBox's minimum plus the panel stylebox's own margins, NOT get_combined_minimum_size() on self,
+## and never by assigning `size` -- see ViewOptionsPanel.anchor_top_right for both caching-lag bugs.
+func anchor_bottom_left(margin: float = 8.0) -> void:
+	var panel_margin := get_theme_stylebox(&"panel").get_minimum_size()
+	var target_size := _vb.get_combined_minimum_size() + panel_margin
+	anchor_left = 0.0
+	anchor_top = 1.0
+	anchor_right = 0.0
+	anchor_bottom = 1.0
+	offset_left = margin
+	offset_right = margin + target_size.x
+	offset_bottom = -margin
+	offset_top = -margin - target_size.y

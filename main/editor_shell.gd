@@ -115,6 +115,7 @@ var _canvas_host: Control  # expand-fill host around _canvas, same as any other 
 var _view_options: ViewOptionsPanel  # floating top-right overlay: grid/edges/vertices/curve/gradient-angle-snap toggles
 var _chain_angle_panel: ChainSelectAnglePanel  # floating bottom-right overlay: Edge/Curve-mode-only double-click chain-select angle gauge
 var _dup_scale_panel: DupScalePanel  # floating bottom-left overlay: Dup Scale-tool-only Decimal Grid (Snap/Free) checkbox
+var _curve_kind_panel: CurveKindPanel  # floating bottom-left overlay (shares the corner with _dup_scale_panel, never visible at the same time): Curve-mode-only Straight/Center/Ends kind picker
 var _color_bar: ColorBar  # embedded in the Paint column: paint color + recent-colors history
 var _paint_panel: PaintPanel  # dock column right after the canvas: every painting tool grouped in one place
 var _canvas_cell_px: int = 0  # tracks current base_cell_px for the zoom-fit math
@@ -273,6 +274,7 @@ func _schedule_startup_refit() -> void:
 	_view_options.anchor_top_right()
 	_chain_angle_panel.anchor_bottom_right()
 	_dup_scale_panel.anchor_bottom_left()
+	_curve_kind_panel.anchor_bottom_left()
 
 
 ## Grows the window (never shrinks it) so it's at least big enough for the whole UI's own combined
@@ -613,6 +615,14 @@ func _build_draw_view() -> HBoxContainer:
 	_dup_scale_panel.decimal_grid_toggled.connect(_on_dup_scale_decimal_grid_toggled)
 	_dup_scale_panel.visible = false  # only shown while Dup Scale is the active tool -- see _refresh_tool_ui
 	_canvas_host.add_child(_dup_scale_panel)
+	# anchor_bottom_left() is deferred to _schedule_startup_refit too, same reason as anchor_top_right() above.
+
+	_ctx.curve_default_kind = Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_CURVE_DEFAULT_KIND, SettingsKeys.DEFAULT_CURVE_DEFAULT_KIND)
+	_curve_kind_panel = CurveKindPanel.new()
+	_curve_kind_panel.set_kind(_ctx.curve_default_kind)
+	_curve_kind_panel.kind_picked.connect(_on_curve_kind_picked)
+	_curve_kind_panel.visible = false  # only shown in Curve mode -- see _refresh_tool_ui
+	_canvas_host.add_child(_curve_kind_panel)
 	# anchor_bottom_left() is deferred to _schedule_startup_refit too, same reason as anchor_top_right() above.
 
 	_color_bar = ColorBar.new()
@@ -1612,6 +1622,7 @@ func _on_selection_changed() -> void:
 	_refresh_make_shape_enabled()
 	_refresh_merge_vertices_enabled()
 	_sync_paint_target_from_selection()
+	_sync_curve_kind_panel()
 	_resync_flat_recolor()
 	_queue_layers_refresh()
 
@@ -1841,6 +1852,35 @@ func _on_chain_select_angle_changed(deg: int) -> void:
 ## already-visible Dup Scale preview, same idea as the chain-select gauge above.
 func _on_dup_scale_decimal_grid_toggled(on: bool) -> void:
 	_tools.dup_scale_tool().set_free(on)
+
+
+## CurveKindPanel button — one click does both halves of "which curve approach do I want":
+## it retypes every selected edge (converting control points, so nothing jumps), and it becomes the
+## kind a freshly dragged bend settles into. Straight is deliberately excluded from that second
+## half: it's a perfectly good thing to convert an edge *to*, but not a thing a new *bend* can be.
+func _on_curve_kind_picked(kind: int) -> void:
+	if kind != EdgeData.CurveKind.STRAIGHT:
+		_ctx.curve_default_kind = kind
+		Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_CURVE_DEFAULT_KIND, kind)
+	var sel := _selection.of_kind(SelectionModel.Kind.EDGE)
+	# Read-only pre-check before begin_change, which snapshots unconditionally -- re-clicking the
+	# kind a selection already is (or clicking with nothing selected) must not push an undo step.
+	if TopologyOps.any_edge_of_other_kind(_doc, sel, kind):
+		_ctx.begin_change()
+		var changed := TopologyOps.set_edges_curve_kind(_doc, sel, kind)
+		_ctx.end_change()
+		DebugLog.line("[curve] kind -> %d on %d edge(s)" % [kind, changed])
+	_sync_curve_kind_panel()
+
+
+## Pushes the pressed button in CurveKindPanel from ground truth: the kind the selected edges share
+## (-1 when they're mixed, which leaves every button up rather than lying), or -- with no edges
+## selected -- the sticky default, so the panel always shows either what IS or what's about to be.
+func _sync_curve_kind_panel() -> void:
+	if _curve_kind_panel == null or not _curve_kind_panel.visible:
+		return
+	var sel := _selection.of_kind(SelectionModel.Kind.EDGE)
+	_curve_kind_panel.set_kind(_ctx.curve_default_kind if sel.is_empty() else TopologyOps.common_curve_kind(_doc, sel))
 
 
 ## AddShapeTool changed shape (one of the 5 dedicated buttons was picked) — persist it, so the next
@@ -2902,6 +2942,9 @@ func _refresh_tool_ui() -> void:
 	# .deactivate() -> _exit_crop()) -- keep the panel's Move/Crop toggles in sync either way.
 	_sync_reference_toggles()
 	_chain_angle_panel.visible = _mirror_curve_mode_active()
+	_curve_kind_panel.visible = _tools.active_id() == ToolController.Id.EDIT and _tools.edit_mode() == EditTool.Mode.CURVE
+	if _curve_kind_panel.visible:
+		_sync_curve_kind_panel()
 	_dup_scale_panel.visible = _tools.active_id() == ToolController.Id.DUP_SCALE
 	if _dup_scale_panel.visible:
 		_dup_scale_panel.set_decimal_grid(false)  # every activation resets ctx.dup_scale_free to false (ToolController.set_active) -- keep the checkbox in sync
@@ -3374,6 +3417,7 @@ func _after_model_change() -> void:
 	_refresh_merge_vertices_enabled()
 	_refresh_gradient_panel()
 	_refresh_use_gradient_checkbox()
+	_sync_curve_kind_panel()  # a right-click straighten / 0-key cycle / handle-drag promotion retypes edges without touching the selection
 
 
 func _selected_vertex_set() -> Dictionary:

@@ -47,6 +47,7 @@ const UI_GRADIENT_HANDLES_TRANSPARENT_ON_APPROACH := &"gradient_handles_transpar
 const UI_GRADIENT_USE_GRADIENT := &"gradient_use_gradient"     # bool — boot-time-only default for the Gradient header's "Use Gradient" checkbox; real state always follows the selected shape(s)
 const UI_LAYERS_PANEL_STATE := &"layers_panel_state"           # Dictionary — asset key -> LayersPanel expand/select state, see LayersPanel.set_asset_key
 const UI_CHAIN_SELECT_ANGLE_DEG := &"chain_select_angle_deg"   # int — EditTool double-click chain-select corner-turn threshold (ChainSelectAnglePanel)
+const UI_CURVE_DEFAULT_KIND := &"curve_default_kind"           # int — EdgeData.CurveKind a fresh bend settles into (CurveKindPanel); only QUAD/CUBIC are ever stored
 const UI_VIEW_SHOW_DECIMAL_GRID := &"view_show_decimal_grid"   # bool — 0.1-cell decimal sub-grid overlay + snap visible (View Options panel)
 
 # --- debug ------------------------------------------------------------------
@@ -84,6 +85,7 @@ const DEFAULT_GRADIENT_HANDLES_TRANSPARENT := false
 const DEFAULT_GRADIENT_HANDLES_TRANSPARENT_ON_APPROACH := false
 const DEFAULT_GRADIENT_USE_GRADIENT := false
 const DEFAULT_CHAIN_SELECT_ANGLE_DEG := 45
+const DEFAULT_CURVE_DEFAULT_KIND := 1             # EdgeData.CurveKind.QUAD — the single-midpoint-handle bend every drag has always produced
 const DEFAULT_TEXTURE_LIBRARY_PATH := "C:/Users/User/Documents/Godot/stronghold/assets/textures/texture_library.json"
 const DEFAULT_TEXTURE_PANEL_COLUMNS := 1          # list view
 const DEFAULT_TEXTURE_PANEL_SIZE := 2             # TexturePanel.Size.LARGE

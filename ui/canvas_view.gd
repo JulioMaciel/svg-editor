@@ -1652,6 +1652,19 @@ func _bbox_uvs(pts: PackedVector2Array, bbox: Rect2) -> PackedVector2Array:
 ## only the selection/hover highlight, so an edge stays locatable while editing (Edge/Curve mode has
 ## no other way to see or confirm a click landed on it, and the face-selection overlay in
 ## `_draw_faces_and_edges` only fires for a whole-FACE selection, never an individual edge).
+## The highlight color `_draw_one_edge` paints an edge with, before the layer-opacity multiply.
+## A selected CUBIC edge gets its own deeper orange so the two curve approaches (one midpoint
+## handle vs two endpoint handles) are distinguishable on canvas at a glance; STRAIGHT and QUAD
+## share the ordinary selection amber, and hover is one cyan for every kind. Static and split out
+## from the draw call purely so it's unit-testable without a draw pass.
+static func edge_highlight_color(e: EdgeData, selected: bool) -> Color:
+	if not selected:
+		return ThemeProvider.COLOR_EDGE_HOVER
+	if e.curve == EdgeData.CurveKind.CUBIC:
+		return ThemeProvider.COLOR_EDGE_SELECTED_CUBIC
+	return ThemeProvider.COLOR_EDGE_SELECTED
+
+
 func _draw_one_edge(e: EdgeData, eid: int, layer_opacity: float) -> void:
 	if e.hidden:
 		return
@@ -1663,7 +1676,7 @@ func _draw_one_edge(e: EdgeData, eid: int, layer_opacity: float) -> void:
 	var pb := Vector2(_doc.vertices.get_pos(e.b))
 	var a := _world_screen(pa)
 	var b := _world_screen(pb)
-	var base_color := ThemeProvider.COLOR_EDGE_SELECTED if selected else ThemeProvider.COLOR_EDGE_HOVER
+	var base_color := edge_highlight_color(e, selected)
 	var color := Color(base_color.r, base_color.g, base_color.b, base_color.a * layer_opacity)
 	var width := 3.0 if selected else HOVER_EDGE_WIDTH
 	if e.is_curved():

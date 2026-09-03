@@ -406,3 +406,135 @@ func test_subdivide_drops_extra_handles_on_both_halves() -> void:
 	var result := e.subdivide(Vector2(0, 0), Vector2(10, 0), 0.5)
 	assert_false(result["curve_a"].has("extra_cp1"))
 	assert_false(result["curve_b"].has("extra_cp1"))
+
+
+# --- set_kind_converted -----------------------------------------------------------------------
+
+func test_set_kind_converted_returns_false_and_mutates_nothing_when_already_that_kind() -> void:
+	var e := EdgeData.new()
+	e.curve = EdgeData.CurveKind.QUAD
+	e.cp1 = Vector2(0, 6)
+	e.extra_cp1.append(Vector2(0, 2))
+	assert_false(e.set_kind_converted(Vector2(0, 0), Vector2(10, 0), EdgeData.CurveKind.QUAD))
+	assert_eq(e.cp1, Vector2(0, 6))
+	assert_size(e.extra_cp1, 1)  # extras survive a no-op; only a real conversion clears them
+
+
+## QUAD -> CUBIC is an exact degree elevation, so every sampled point must be unchanged.
+func test_set_kind_converted_quad_to_cubic_is_exact() -> void:
+	var pa := Vector2(0, 0)
+	var pb := Vector2(10, 0)
+	var e := EdgeData.new()
+	e.curve = EdgeData.CurveKind.QUAD
+	e.cp1 = Vector2(2, 6)
+	var before := e.sample(pa, pb, 16)
+	assert_true(e.set_kind_converted(pa, pb, EdgeData.CurveKind.CUBIC))
+	assert_eq(e.curve, EdgeData.CurveKind.CUBIC)
+	var after := e.sample(pa, pb, 16)
+	assert_eq(after.size(), before.size())
+	for i in before.size():
+		assert_lt(before[i].distance_to(after[i]), 0.0001)
+
+
+## The elevation must fold the extras' blended contribution in before dropping them, not just
+## elevate the bare primary cp1 -- otherwise a multi-handle quad visibly snaps back on conversion.
+func test_set_kind_converted_quad_to_cubic_uses_blended_control() -> void:
+	var pa := Vector2(0, 0)
+	var pb := Vector2(10, 0)
+	var e := EdgeData.new()
+	e.curve = EdgeData.CurveKind.QUAD
+	e.cp1 = Vector2(0, 8)
+	e.extra_cp1.append(Vector2(0, 0))  # blended control is the mean: (0, 4)
+	var before := e.sample(pa, pb, 16)
+	assert_true(e.set_kind_converted(pa, pb, EdgeData.CurveKind.CUBIC))
+	assert_empty(e.extra_cp1)
+	var after := e.sample(pa, pb, 16)
+	for i in before.size():
+		assert_lt(before[i].distance_to(after[i]), 0.0001)
+
+
+## CUBIC -> QUAD is a least-squares degree reduction: necessarily lossy (a quadratic cannot be an
+## S-curve), but the fitted curve must stay close for an ordinary single-lobe bow. Worst observed
+## deviation on this 4-deep bow across a 10-wide chord is ~0.38 cells, out near t=0.25/0.75; the
+## midpoint itself is matched exactly (see the round-trip test below for the lossless direction).
+func test_set_kind_converted_cubic_to_quad_stays_close() -> void:
+	var pa := Vector2(0, 0)
+	var pb := Vector2(10, 0)
+	var e := EdgeData.new()
+	e.curve = EdgeData.CurveKind.CUBIC
+	e.cp1 = Vector2(2, 4)
+	e.cp2 = Vector2(-2, 4)
+	var before := e.sample(pa, pb, 16)
+	assert_true(e.set_kind_converted(pa, pb, EdgeData.CurveKind.QUAD))
+	assert_eq(e.curve, EdgeData.CurveKind.QUAD)
+	assert_eq(e.cp2, Vector2.ZERO)
+	var after := e.sample(pa, pb, 16)
+	for i in before.size():
+		assert_lt(before[i].distance_to(after[i]), 0.4)
+	# The reduction is exact at the curve's own midpoint, which is what makes it read as "the same
+	# bow" rather than a different one.
+	assert_lt(before[8].distance_to(after[8]), 0.0001)
+
+
+## Round-tripping through the exact direction must be lossless: elevate then reduce lands back on
+## the original quadratic control point.
+func test_set_kind_converted_quad_cubic_quad_round_trips() -> void:
+	var pa := Vector2(0, 0)
+	var pb := Vector2(10, 0)
+	var e := EdgeData.new()
+	e.curve = EdgeData.CurveKind.QUAD
+	e.cp1 = Vector2(1.5, 5)
+	e.set_kind_converted(pa, pb, EdgeData.CurveKind.CUBIC)
+	e.set_kind_converted(pa, pb, EdgeData.CurveKind.QUAD)
+	assert_lt(e.cp1.distance_to(Vector2(1.5, 5)), 0.0001)
+
+
+## STRAIGHT -> CUBIC puts the two handles on the 1/3 and 2/3 chord points -- NOT on the vertices
+## (Vector2.ZERO offsets), where they'd be unpickable -- and the curve stays a straight line.
+func test_set_kind_converted_straight_to_cubic_uses_third_chord_handles() -> void:
+	var pa := Vector2(0, 0)
+	var pb := Vector2(9, 0)
+	var e := EdgeData.new()
+	assert_true(e.set_kind_converted(pa, pb, EdgeData.CurveKind.CUBIC))
+	var pts := e.handle_points(pa, pb)
+	assert_eq(pts.size(), 2)
+	assert_eq(pts[0], Vector2(3, 0))
+	assert_eq(pts[1], Vector2(6, 0))
+	for p in e.sample(pa, pb, 16):
+		assert_lt(absf(p.y), 0.0001)  # still perfectly straight
+
+
+func test_set_kind_converted_straight_to_quad_leaves_handle_on_the_midpoint() -> void:
+	var pa := Vector2(0, 0)
+	var pb := Vector2(10, 0)
+	var e := EdgeData.new()
+	assert_true(e.set_kind_converted(pa, pb, EdgeData.CurveKind.QUAD))
+	assert_eq(e.cp1, Vector2.ZERO)
+	assert_eq(e.handle_points(pa, pb)[0], Vector2(5, 0))
+
+
+func test_set_kind_converted_to_straight_zeroes_both_controls() -> void:
+	var e := EdgeData.new()
+	e.curve = EdgeData.CurveKind.CUBIC
+	e.cp1 = Vector2(2, 4)
+	e.cp2 = Vector2(-2, 4)
+	assert_true(e.set_kind_converted(Vector2(0, 0), Vector2(10, 0), EdgeData.CurveKind.STRAIGHT))
+	assert_eq(e.curve, EdgeData.CurveKind.STRAIGHT)
+	assert_eq(e.cp1, Vector2.ZERO)
+	assert_eq(e.cp2, Vector2.ZERO)
+
+
+## Every conversion clears extras: an extra is an offset from its slot's anchor, and each
+## conversion moves that anchor, so carrying one over would silently relocate it.
+func test_set_kind_converted_clears_extra_handles() -> void:
+	var pa := Vector2(0, 0)
+	var pb := Vector2(10, 0)
+	var e := EdgeData.new()
+	e.curve = EdgeData.CurveKind.CUBIC
+	e.cp1 = Vector2(2, 4)
+	e.cp2 = Vector2(-2, 4)
+	e.extra_cp1.append(Vector2(1, 1))
+	e.extra_cp2.append(Vector2(-1, 1))
+	assert_true(e.set_kind_converted(pa, pb, EdgeData.CurveKind.QUAD))
+	assert_empty(e.extra_cp1)
+	assert_empty(e.extra_cp2)

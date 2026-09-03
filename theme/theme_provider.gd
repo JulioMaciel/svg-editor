@@ -21,6 +21,11 @@ const COLOR_VERTEX_DECIMAL := Color(1.0, 1.0, 1.0, 0.55)  # neutral off-grid rin
 # the hue language (cyan=hover, blue=selected, orange=selection, gold=normal, ...)
 const COLOR_EDGE := Color("9aa0aa")
 const COLOR_EDGE_SELECTED := COLOR_SELECTED
+## A selected CUBIC edge (the two-endpoint-handles curve approach) highlights in a deeper orange
+## than the shared selection amber every other edge uses, so the two curve approaches read apart on
+## canvas without opening the Curve panel. STRAIGHT and QUAD keep COLOR_EDGE_SELECTED; hover stays
+## COLOR_EDGE_HOVER cyan for every kind (hover means one thing canvas-wide).
+const COLOR_EDGE_SELECTED_CUBIC := Color("ff7a2f")
 const COLOR_EDGE_HOVER := Color("33e1ff")  # vivid cyan — bold, distinct from strokes & orange selection
 const COLOR_FACE_HOVER := Color(0.20, 0.882, 1.0, 0.22)        # vivid cyan, matching the edge hover language
 const COLOR_FACE_HOVER_OUTLINE := Color(0.20, 0.882, 1.0, 0.90)

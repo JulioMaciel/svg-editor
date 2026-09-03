@@ -2835,3 +2835,93 @@ func test_copy_paste_layer_of_a_component_master_is_plain_and_unlinked() -> void
 	var new_id := ClipboardOps.paste_layer(doc, blob)
 	assert_ne(new_id, -1)
 	assert_false(ComponentOps.is_component(doc, new_id))
+
+
+## --- set_edges_curve_kind / common_curve_kind (CurveKindPanel + the 0-key cycle) -----------------
+
+## Builds a doc with three edges along a chain, set to STRAIGHT / QUAD / CUBIC respectively.
+## Returns {doc, ids}.
+func _mixed_kind_edges() -> Dictionary:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(10, 0))
+	var v3 := doc.vertices.add(Vector2i(20, 0))
+	var v4 := doc.vertices.add(Vector2i(30, 0))
+	var e1 := doc.edges.add(v1, v2, layer)
+	var e2 := doc.edges.add(v2, v3, layer)
+	var e3 := doc.edges.add(v3, v4, layer)
+	doc.edges.get_edge(e2).curve = EdgeData.CurveKind.QUAD
+	doc.edges.get_edge(e2).cp1 = Vector2(0, 4)
+	doc.edges.get_edge(e3).curve = EdgeData.CurveKind.CUBIC
+	doc.edges.get_edge(e3).cp1 = Vector2(2, 4)
+	doc.edges.get_edge(e3).cp2 = Vector2(-2, 4)
+	var ids: Array[int] = [e1, e2, e3]
+	return {"doc": doc, "ids": ids}
+
+
+func test_set_edges_curve_kind_converts_every_edge_and_counts_only_real_changes() -> void:
+	var fx := _mixed_kind_edges()
+	var doc: AssetDocument = fx["doc"]
+	var ids: Array[int] = fx["ids"]
+	# One of the three is already CUBIC, so only two actually change.
+	assert_eq(TopologyOps.set_edges_curve_kind(doc, ids, EdgeData.CurveKind.CUBIC), 2)
+	for eid in ids:
+		assert_eq(doc.edges.get_edge(eid).curve, EdgeData.CurveKind.CUBIC)
+
+
+func test_set_edges_curve_kind_returns_zero_when_nothing_changes() -> void:
+	var fx := _mixed_kind_edges()
+	var doc: AssetDocument = fx["doc"]
+	var ids: Array[int] = fx["ids"]
+	TopologyOps.set_edges_curve_kind(doc, ids, EdgeData.CurveKind.QUAD)
+	assert_eq(TopologyOps.set_edges_curve_kind(doc, ids, EdgeData.CurveKind.QUAD), 0)
+
+
+## Conversion, not a raw kind flip: the quad edge's bow must survive being retyped to cubic.
+func test_set_edges_curve_kind_converts_control_points_rather_than_jumping() -> void:
+	var fx := _mixed_kind_edges()
+	var doc: AssetDocument = fx["doc"]
+	var ids: Array[int] = fx["ids"]
+	var e := doc.edges.get_edge(ids[1])
+	var pa := Vector2(doc.vertices.get_pos(e.a))
+	var pb := Vector2(doc.vertices.get_pos(e.b))
+	var before := e.sample(pa, pb, 16)
+	TopologyOps.set_edges_curve_kind(doc, ids, EdgeData.CurveKind.CUBIC)
+	var after := e.sample(pa, pb, 16)
+	for i in before.size():
+		assert_lt(before[i].distance_to(after[i]), 0.0001)
+
+
+func test_set_edges_curve_kind_skips_dangling_ids() -> void:
+	var doc := AssetDocument.new()
+	var ids: Array[int] = [999]
+	assert_eq(TopologyOps.set_edges_curve_kind(doc, ids, EdgeData.CurveKind.QUAD), 0)
+
+
+func test_common_curve_kind_returns_the_shared_kind() -> void:
+	var fx := _mixed_kind_edges()
+	var doc: AssetDocument = fx["doc"]
+	var ids: Array[int] = fx["ids"]
+	TopologyOps.set_edges_curve_kind(doc, ids, EdgeData.CurveKind.QUAD)
+	assert_eq(TopologyOps.common_curve_kind(doc, ids), EdgeData.CurveKind.QUAD)
+
+
+func test_common_curve_kind_is_minus_one_for_mixed_and_empty() -> void:
+	var fx := _mixed_kind_edges()
+	var doc: AssetDocument = fx["doc"]
+	var ids: Array[int] = fx["ids"]
+	assert_eq(TopologyOps.common_curve_kind(doc, ids), -1)
+	var none: Array[int] = []
+	assert_eq(TopologyOps.common_curve_kind(doc, none), -1)
+
+
+func test_any_edge_of_other_kind_gates_the_undo_snapshot() -> void:
+	var fx := _mixed_kind_edges()
+	var doc: AssetDocument = fx["doc"]
+	var ids: Array[int] = fx["ids"]
+	assert_true(TopologyOps.any_edge_of_other_kind(doc, ids, EdgeData.CurveKind.QUAD))
+	TopologyOps.set_edges_curve_kind(doc, ids, EdgeData.CurveKind.QUAD)
+	assert_false(TopologyOps.any_edge_of_other_kind(doc, ids, EdgeData.CurveKind.QUAD))
+	var none: Array[int] = []
+	assert_false(TopologyOps.any_edge_of_other_kind(doc, none, EdgeData.CurveKind.QUAD))

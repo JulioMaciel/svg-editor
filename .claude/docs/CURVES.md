@@ -1,0 +1,195 @@
+# Curved edges
+
+Everything about how an edge bows: the two control-point representations, how the user picks
+between them, every Curve-mode gesture, and how curves read on canvas.
+
+Read this when touching `documents/edge_data.gd`, `features/edit_tool.gd`'s `Mode.CURVE` paths,
+`ui/curve_kind_panel.gd`, or `TopologyOps`' curve section.
+
+---
+
+## The two representations
+
+An edge is straight by default, or bowed with a quadratic or cubic bezier. Control points are
+stored as fractional grid-cell **offsets**, never absolute positions, so a curve rides along for
+free when a vertex moves, mirrors, or scales — the same shared-vertex reason edges themselves
+store no positions.
+
+| `EdgeData.CurveKind` | handles | `cp1` | `cp2` |
+|---|---|---|---|
+| `STRAIGHT` | 1 (the chord midpoint, so there's always something to grab to start bending) | zero | zero |
+| `QUAD` | 1 | offset from the chord midpoint `(pa+pb)/2` | unused |
+| `CUBIC` | 2 | offset from endpoint `a` | offset from endpoint `b` |
+
+Each handle "belongs" to the node it's nearest, Inkscape-style. `CUBIC` is the only kind that can
+make an S-curve. `EdgeData.abs_controls()` is the single place that anchoring rule is encoded;
+every other curve method (`sample`, `svg_tail`, `subdivide`, …) reads control points through it.
+
+A straight edge serializes as the *absence* of the curve keys, so it costs nothing in the store.
+
+### Multi-handle curves ("force" handles)
+
+Each of `cp1`/`cp2` is a **slot** that can carry any number of extra offsets (`extra_cp1` /
+`extra_cp2`, empty by default). The point actually fed to the bezier for a slot is the arithmetic
+mean of its primary offset plus its extras (`effective_cp1`/`effective_cp2`) — mathematically
+identical to averaging what each handle would draw alone, since a bezier is linear in its control
+point. So a multi-handle edge is still an ordinary QUAD/CUBIC and still exports as exactly one
+`Q`/`C`; there is no new curve type and no polyline flattening.
+
+`handle_points()` exposes every individual handle for picking/dragging/drawing; only the blended
+point feeds the curve. `_handle_layout()` is the one place that knows the flat-index ↔
+`(slot, is_extra, extra_idx)` mapping, and `handle_points` / `handle_anchors` /
+`set_control_from_world` / `add_extra_handle` / `remove_extra_handle` / `handle_is_extra` all read
+it, so the ordering can never drift between them.
+
+Extras are dropped, not split, by `subdivide()` — halving N averaged handles isn't well-defined.
+
+---
+
+## Converting between kinds
+
+`EdgeData.set_kind_converted(pa, pb, kind)` is the user-facing switch. It moves the control points
+so the drawn curve stays put:
+
+- **QUAD → CUBIC** — exact degree elevation. With `Q` the quadratic's blended control point, each
+  handle pulls ⅔ of the way from its own endpoint toward `Q`. Sampled points are unchanged.
+- **CUBIC → QUAD** — least-squares degree reduction, `Q = (3(C1+C2) - (P0+P3))/4`. Necessarily
+  approximate (a quadratic cannot be an S-curve); exact at the curve's own midpoint, worst
+  deviation ~0.38 cells on a 4-deep bow across a 10-wide chord.
+- **STRAIGHT → QUAD** — `cp1` stays zero, so the lone handle starts on the chord midpoint.
+- **STRAIGHT → CUBIC** — handles at the ⅓ and ⅔ chord points. Deliberately **not** zero offsets,
+  which would stack both handles exactly on the two vertices where `PICK_TOL` resolves the vertex
+  first and they'd be unpickable.
+- **→ STRAIGHT** — both offsets zeroed.
+
+Every conversion **clears extra handles**: an extra is an offset from its slot's anchor, and every
+conversion moves that anchor, so carrying one over would silently relocate it. Same call the
+`continue_curve_to_neighbor` and `subdivide` paths already make.
+
+`EdgeData.cycle_kind()` is the older raw kind flip that leaves `cp1`/`cp2` untouched — on a bent
+edge it reinterprets what `cp1` is an offset *from* without moving it, so the curve jumps. Nothing
+user-facing calls it any more; prefer `set_kind_converted`.
+
+`TopologyOps` wraps it for selections: `set_edges_curve_kind(doc, ids, kind) -> int` (returns how
+many actually changed), `common_curve_kind(doc, ids) -> int` (the shared kind, or -1 for empty or
+mixed), and `any_edge_of_other_kind(doc, ids, kind) -> bool` (the read-only pre-check that lets a
+caller skip `ctx.begin_change()`, which snapshots unconditionally).
+
+---
+
+## Picking a kind — the Curve panel
+
+`ui/curve_kind_panel.gd` (`CurveKindPanel`) is a floating overlay in the canvas's **bottom-left**
+corner, visible only in Curve mode. Three radio buttons: **Straight** / **Center** (QUAD) /
+**Ends** (CUBIC).
+
+One click does two things (`editor_shell._on_curve_kind_picked`):
+
+1. **Converts the current edge selection** to that kind, via `set_edges_curve_kind`. With nothing
+   selected this half is skipped.
+2. **Becomes the sticky default** a freshly dragged bend settles into — `ctx.curve_default_kind`,
+   persisted as `SettingsKeys.UI_CURVE_DEFAULT_KIND`. Straight is excluded from this half: it's a
+   fine thing to convert an edge *to*, but not a thing a new *bend* can be.
+
+The pressed button always reflects ground truth (`_sync_curve_kind_panel`): the kind the selected
+edges share, `-1` → every button up when they're mixed, or the sticky default when nothing is
+selected. Re-synced on selection change, model change, and mode switch.
+
+### How the default is applied
+
+A STRAIGHT edge exposes exactly one handle, so a drag can only ever produce QUAD — CUBIC has no
+slot-1 handle to grab until it already *is* cubic. Honouring a CUBIC default at grab time would
+mean changing what the user is dragging mid-gesture. Instead `EditTool._try_grab_handle` records
+the intent and `on_released` (and Esc's `cancel()`, which commits in place) applies it by degree-
+elevating the QUAD the drag produced. The elevation is exact, so the released curve is pixel-
+identical to what was on screen mid-drag — it just gains the two endpoint handles. It rides inside
+the drag's own already-open undo step, so the gesture stays one undo.
+
+Bottom-left is shared with `DupScalePanel`, which is Dup Scale tool-gated — the two are never
+visible at once. `ChainSelectAnglePanel` holds bottom-right and *is* visible in Curve mode.
+
+---
+
+## Curve mode gestures
+
+Curve editing is a sub-mode of `EditTool` (`Mode.CURVE`), not a separate tool. Toolbar button or
+key `5`. Handles are shown for the hovered edge, else the lone selected one
+(`_curve_handle_target`), so they don't vanish while the cursor travels off the chord.
+**Edge mode never shows or grabs a handle** — pressing at a handle's exact spot there just moves
+the edge body.
+
+`on_pressed` dispatch order:
+
+1. **Alt+click** a shared-vertex neighbour of the lone selected curved edge —
+   `TopologyOps.continue_curve_to_neighbor`, bends it tangent-continuous (no kink), scaled by
+   chord-length ratio. Only the near slot is overwritten; that slot's extras are cleared so the
+   primary offset alone satisfies the tangent.
+2. **Press on a handle** — starts the drag.
+3. **Ctrl+click** an already-curved edge's body — `_try_add_extra_handle` adds a force handle at
+   the nearest slot and immediately drags it, one undo.
+4. **Plain click** a still-straight edge next to an already-bowed neighbour —
+   `TopologyOps.auto_fit_curve_from_neighbors` continues the bow with no extra input. One curved
+   neighbour delegates to `continue_curve_to_neighbor` (→ QUAD); both endpoints curved → CUBIC with
+   each slot fitted independently. Gated on the read-only `has_curved_neighbor` so a plain click
+   that changes nothing costs no undo step.
+5. Otherwise **select only** — Curve mode never drags the edge body.
+
+Other gestures:
+
+- **Right-click** on an extra handle removes just that handle; anywhere else it straightens the
+  whole edge.
+- **Double-click** chain-selects along the shape's boundary through "smooth" corners only (turn <
+  `ctx.chain_select_angle_deg`, the `ChainSelectAnglePanel` gauge). The angle is read from the true
+  tangent via `EdgeData.sample()`'s end pairs, not the chord, so a bow's real curvature decides it.
+- **Key `0`** cycles STRAIGHT → QUAD → CUBIC across the *whole* edge selection, converting as it
+  goes. A mixed selection restarts at STRAIGHT, the one kind that means the same thing for every
+  edge in it.
+- **Handle drags always snap to the nearest 0.1 cell**, unconditionally, no toggle — a handle's
+  exact grid alignment matters far less than a vertex's. They also magnet-snap x/y onto another
+  handle of the same kind within the same shape (`HandleAlign.snap`, drawn by CanvasView's separate
+  `_draw_handle_alignment_guides` overlay).
+
+---
+
+## On canvas
+
+An edge has no stroke of its own — every visible border comes from a face's fill, a ribbon-shape
+line, or a Border face. `CanvasView._draw_one_edge` draws only the selection/hover highlight, so an
+edge stays locatable while editing.
+
+`CanvasView.edge_highlight_color(e, selected)` picks it:
+
+| state | colour |
+|---|---|
+| selected, CUBIC | `COLOR_EDGE_SELECTED_CUBIC` `ff7a2f` — its own deeper orange |
+| selected, STRAIGHT/QUAD | `COLOR_EDGE_SELECTED` `ffb454` — the shared selection amber |
+| hovered | `COLOR_EDGE_HOVER` `33e1ff` — one cyan for every kind, hover means one thing canvas-wide |
+
+So the two curve approaches are distinguishable without opening the panel. Handle dots are
+unaffected: `COLOR_CURVE_HANDLE` `ffe066` for a primary, `COLOR_CURVE_HANDLE_EXTRA` `c792ea` for an
+extra. (`COLOR_CURVE_HANDLE_HOVER` is declared but never drawn — there is no per-handle hover state.)
+
+`AssetDocument.curved_faces` (Settings-seeded default + per-doc override, SettingsDialog checkbox,
+**on** by default) bows a face's fill to match its boundary curves.
+
+## Elsewhere
+
+- **Circle and Capsule are not new primitives** — `ShapeTypes.unit_corners(CIRCLE)` literally
+  returns the diamond's corners; the roundness is four real `CUBIC` boundary arcs with magic-kappa
+  offsets (`circle_edge_curves`, `kappa = 4/3·tan(π/8) ≈ 0.5522847498`), applied through
+  `add_polygon_shape`'s optional `edge_curves` param. Capsule reuses those same four entries
+  unchanged — a quarter-arc offset depends only on angle and radius, and offsets are
+  translation-invariant.
+- **SVG export**: straight → `<line>`/`<polygon>`, curved → `<path>` with `Q`/`C`
+  (`svg_tail` / `oriented_svg_tail`, the latter for walking a loop backwards).
+- **Copy Curve** (`TopologyOps.mirror_edge_curves`) mirrors curves across a ≥2-edge selection in
+  Edge or Curve mode, via the toolbar trigger's direction popup or four direct shortcuts.
+
+## Tests
+
+No dedicated `curve_*_test.gd` — coverage lives in each owning module's suite:
+`tests/unit/edge_data_test.gd` (the data model + conversions), `edit_tool_test.gd` (every gesture,
+the sticky default, the cycle), `topology_ops_test.gd` (the multi-edge ops, mirror, continue,
+auto-fit), `curve_kind_panel_test.gd`, `picker_test.gd` (handle hit-testing), `canvas_view_test.gd`
+(highlight colour + curved-face sampling), `shape_types_test.gd` (circle/capsule arcs),
+`svg_exporter_test.gd`, `face_boundary_sampler_test.gd`.

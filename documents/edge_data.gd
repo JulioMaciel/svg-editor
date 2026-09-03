@@ -54,8 +54,66 @@ func is_curved() -> bool:
 
 ## Cycles STRAIGHT -> QUAD -> CUBIC -> STRAIGHT. Leaves cp1/cp2 untouched — a fresh edge's are
 ## zero, so cycling through a never-bent edge stays visually straight until a handle is dragged.
+##
+## Raw kind flip with NO control-point conversion: on an already-bent edge this reinterprets what
+## cp1 is an offset *from* (chord midpoint <-> endpoint `a`) without moving it, so the drawn curve
+## jumps. Prefer `set_kind_converted()` for anything user-facing — this stays only for callers that
+## genuinely want the untouched-offsets behavior.
 func cycle_kind() -> void:
 	curve = (curve + 1) % 3
+
+
+## Switches this edge to `kind`, converting the existing control points so the drawn curve stays as
+## close as possible instead of jumping the way `cycle_kind()` does. QUAD -> CUBIC is an exact
+## degree elevation (same curve, sampled identically); CUBIC -> QUAD is the standard least-squares
+## degree reduction, so it's necessarily approximate — a real S-curve can't be a quadratic, and
+## collapsing one to its best single-control fit is the point of the conversion.
+##
+## Extra "force" handles are cleared on every conversion, same as
+## `TopologyOps.continue_curve_to_neighbor` and `subdivide` already do: an extra is stored as an
+## offset from its slot's anchor, and every conversion moves that anchor, so carrying them across
+## would silently relocate each one.
+##
+## Returns false (mutating nothing) when the edge is already `kind`, so a caller can skip opening
+## an undo step for a no-op.
+func set_kind_converted(pa: Vector2, pb: Vector2, kind: int) -> bool:
+	if kind == curve:
+		return false
+	var mid := (pa + pb) * 0.5
+	match kind:
+		CurveKind.STRAIGHT:
+			cp1 = Vector2.ZERO
+			cp2 = Vector2.ZERO
+		CurveKind.QUAD:
+			# The quadratic control that best fits the cubic (least-squares degree reduction);
+			# from a STRAIGHT edge there's nothing to fit, so cp1 stays zero and the lone handle
+			# starts life sitting on the chord midpoint — exactly how a fresh bend begins today.
+			if curve == CurveKind.CUBIC:
+				var c1 := pa + effective_cp1()
+				var c2 := pb + effective_cp2()
+				cp1 = (3.0 * (c1 + c2) - (pa + pb)) / 4.0 - mid
+			else:
+				cp1 = Vector2.ZERO
+			cp2 = Vector2.ZERO
+		CurveKind.CUBIC:
+			if curve == CurveKind.QUAD:
+				# Exact degree elevation of Q into a cubic: both handles pull 2/3 of the way from
+				# their own endpoint toward the quadratic's single control point.
+				var q := mid + effective_cp1()
+				cp1 = (q - pa) * (2.0 / 3.0)
+				cp2 = (q - pb) * (2.0 / 3.0)
+			else:
+				# The exact cubic form of a straight line: handles at the 1/3 and 2/3 chord points.
+				# Deliberately NOT Vector2.ZERO, which would stack both handles right on top of the
+				# two vertices where they're unpickable (PICK_TOL would resolve the vertex first).
+				cp1 = (pb - pa) / 3.0
+				cp2 = (pa - pb) / 3.0
+		_:
+			return false
+	extra_cp1.clear()
+	extra_cp2.clear()
+	curve = kind
+	return true
 
 
 func to_json() -> Dictionary:

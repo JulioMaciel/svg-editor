@@ -2,7 +2,7 @@
 
 Standalone **vector SVG editor** for **game art assets**, *stronghold* game (`C:/Users/User/Documents/Godot/stronghold`) — rimworld-like, top-down 2D, grid/tile medieval-magic game. Sibling tool to IDE at `C:/Users/User/Documents/Godot/godot-ide`, same architecture + AI-driven workflow.
 
-Phase-1 scope: **named layers, vector paint (fill/stroke colors), multi-selection**, **points → edges → faces** vector model. **Integer-grid vertices**; edges may be straight or **bowed (quadratic/cubic bezier)** via fractional control-point offsets — see "Curved edges" in Standing decisions. Native, exclusively **dark mode**.
+Phase-1 scope: **named layers, vector paint (fill/stroke colors), multi-selection**, **points → edges → faces** vector model. **Integer-grid vertices**; edges may be straight or **bowed (quadratic/cubic bezier)** via fractional control-point offsets — see `.claude/docs/CURVES.md`. Native, exclusively **dark mode**.
 
 Every asset is an independent drawing (source of truth — exact topology), persisted together in one
 single-file store (see Standing decisions "Single-file asset store") rather than one file each.
@@ -56,7 +56,12 @@ Project knowledge split across in-repo, version-controlled files:
   tile-grid map; reuses `tile_period` outright rather than a parallel field, adds seam-wrapped
   baking + a wrap-mode atlas gutter so a patch has no visible seam, and a game-side
   `TerrainAssets.Renderer.fill(region, cell_size)` that clips partial edge tiles by cropping both
-  mesh and UV proportionally — terrain-to-terrain transitions/autotiling deliberately deferred).
+  mesh and UV proportionally — terrain-to-terrain transitions/autotiling deliberately deferred),
+  `CURVES.md` (curved edges end to end — the QUAD "one handle at the chord midpoint" vs CUBIC "one
+  handle per endpoint" offset model, multi-handle "force" extras, the degree elevation/reduction
+  behind `EdgeData.set_kind_converted`, every Curve-mode gesture, the bottom-left Curve panel that
+  picks a kind for the selection *and* sets the sticky default a fresh bend becomes
+  (`ctx.curve_default_kind`), and the distinct orange a selected CUBIC edge highlights in).
   Spin a new one
   out when a Standing decisions entry
   for a single feature grows past a few paragraphs, or (per a 2026-07-17 pass) when several already
