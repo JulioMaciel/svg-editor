@@ -242,6 +242,25 @@ func send_backward(id: int) -> void:
 	_swap_global(id, siblings[pos - 1])
 
 
+## Moves `id` to sit DIRECTLY behind `target` in the paint order -- an exact-slot placement, unlike
+## send_backward's single-step sibling swap, so it lands right no matter how many faces sit between
+## the two. Border creation/resync needs exactly this: a Border always paints immediately behind its
+## own parent, and one send_backward step left it in FRONT of that parent whenever the layer held
+## any face added after it (e.g. a Shape Component instance added before the Border was). `id` and
+## `target` are always same-layer here, so an exact global slot is also an exact same-layer slot.
+## No-op if either id is unknown, they're the same, or `id` already sits directly behind `target`.
+func place_behind(id: int, target: int) -> void:
+	if id == target or not _faces.has(id) or not _faces.has(target):
+		return
+	var ti := _order.find(target)
+	if ti == -1 or not _order.has(id):
+		return
+	if ti > 0 and _order[ti - 1] == id:
+		return
+	_order.erase(id)
+	_order.insert(_order.find(target), id)
+
+
 func _swap_global(a: int, b: int) -> void:
 	var ia := _order.find(a)
 	var ib := _order.find(b)

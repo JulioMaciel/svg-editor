@@ -685,9 +685,14 @@ func _on_shape_context(layer_id: int, seed_id: int, screen_pos: Vector2) -> void
 		_shape_popup.add_item("Select Faces", _ShapeMenuId.SELECT_FACES)
 		_shape_popup.add_item("Select Shape", _ShapeMenuId.SELECT_SHAPE)
 		_shape_popup.add_separator()
+		# A Shape Component instance's Border is minted/pruned from its master's on every resync
+		# tick (ShapeComponentOps._sync_border), so neither Add nor Remove is offered on one --
+		# either click would be silently undone a tick later, which reads as a bug (same reasoning
+		# that keeps an instance's vertex handles unshown, see .claude/docs/COMPONENTS.md).
 		if TopologyOps.is_border_face(_doc, seed_id):
-			_shape_popup.add_item("Remove Border", _ShapeMenuId.REMOVE_BORDER)
-		elif not TopologyOps.has_border(_doc, seed_id):
+			if not ShapeComponentOps.is_shape_instance(_doc, _doc.faces.get_face(seed_id).border_of):
+				_shape_popup.add_item("Remove Border", _ShapeMenuId.REMOVE_BORDER)
+		elif not TopologyOps.has_border(_doc, seed_id) and not ShapeComponentOps.is_shape_instance(_doc, seed_id):
 			_shape_popup.add_item("Add Border", _ShapeMenuId.ADD_BORDER)
 		var tint_face := _doc.faces.get_face(seed_id)
 		if tint_face != null:

@@ -54,9 +54,13 @@ that one field.
    anchored and copies as-is either way.
 6. Sets the new face's `border_of = face_id`, `name = "Border"`, and fill = a copy of the parent's
    current `fill` (simplest rule; refine later if a visually-distinct default is wanted).
-7. `doc.faces.send_backward(border_id)` — a freshly-added face starts frontmost, one step back lands
-   it directly behind its parent (assuming nothing else was inserted between them, the normal case
-   right after `add_border` runs) — see "Per-shape z-order" for the underlying single-step primitive.
+7. `doc.faces.place_behind(border_id, face_id)` — an EXACT slot, not a step. This was
+   `send_backward(border_id)` originally (a freshly-added face starts frontmost, one step back
+   *usually* lands it directly behind its parent) — but "usually" fails the moment the layer holds
+   any face added after the parent, e.g. a Shape Component instance created before the Border was:
+   `[master, instance]` + a new border → one step back gives `[master, border, instance]`, i.e. the
+   Border painting OVER its own parent. `FaceStore.place_behind` erases and re-inserts at the
+   target's exact index instead, and `resync_borders` re-asserts it every tick (see below).
 
 ## Live link — `TopologyOps.resync_borders(doc) -> void`
 
@@ -77,6 +81,12 @@ was explicitly rejected in favor of live tracking).
 **Hooked into `ToolContext.end_change()` and `emit_live_change()`** (`features/tool_context.gd`) —
 the two places every real edit already funnels through to redraw the canvas and mark the document
 dirty, so every tool that moves a vertex gets Border resync for free with zero per-tool wiring.
+
+**Z-order is re-asserted on every pass too**, not just geometry: `doc.faces.place_behind(fid,
+f.border_of)` runs before the loop-size guard, so anything that later lands a face between a Border
+and its parent — a new sibling shape, a Shape Component instance, a Send Backward on the parent —
+is corrected on the next tick. A Border has no independent z-order slot of its own by design (its
+Layers-panel row isn't even draggable), so there's nothing user-authored for this to overwrite.
 
 **Silently skips** a border whose parent is gone (deletion already cascades, see below — this is a
 defensive fallback, not a real code path) or whose loop size no longer matches its parent's (e.g. a

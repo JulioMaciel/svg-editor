@@ -306,6 +306,46 @@ static func _resync_one_shape_instance(doc: AssetDocument, instance_fid: int) ->
 	else:
 		var color: Color = inst.instance_fill_override_color if inst.instance_fill_override else master.fill
 		doc.faces.set_fill(instance_fid, color)
+	_sync_border(doc, instance_fid, inst, bbox)
+
+
+## Mirrors the master's Border onto the instance -- mints one (TopologyOps.add_border, derived from
+## the instance's OWN loop, already rebuilt just above) when the master has a Border and the
+## instance doesn't, deletes the instance's own when the master's is gone, and leaves both alone
+## when they already agree. Presence is the master's call, exactly like every other synced
+## attribute here: a Border is a derived face, not the identity-bearing row, so it carries no
+## independent override and the Layers panel withholds Add/Remove Border on an instance entirely
+## (see LayersPanel._on_shape_context) rather than letting a click get undone on the next tick.
+##
+## Only tint (fill/gradient/pattern_recipe) is copied across; the border's own GEOMETRY is left to
+## TopologyOps.resync_borders, which runs right after this pass and re-derives it from the
+## instance's freshly-transformed parent face for free. The master border's gradient endpoints go
+## through the master SHAPE's bbox transform, same as the face's own -- `_transform_point` is
+## affine, so it maps any point in the master's space, not just points inside that bbox.
+static func _sync_border(doc: AssetDocument, instance_fid: int, inst: FaceData,
+		bbox: Dictionary) -> void:
+	var master_border := TopologyOps.find_border(doc, inst.instance_of)
+	var inst_border := TopologyOps.find_border(doc, instance_fid)
+	if master_border == -1:
+		if inst_border != -1:
+			TopologyOps.delete_shape(doc, inst_border)
+		return
+	if inst_border == -1:
+		inst_border = TopologyOps.add_border(doc, instance_fid)
+		if inst_border == -1:
+			return
+	var mb := doc.faces.get_face(master_border)
+	var ib := doc.faces.get_face(inst_border)
+	ib.name = mb.name
+	ib.hidden = mb.hidden
+	ib.pattern_recipe = mb.pattern_recipe
+	if mb.gradient != null:
+		var g := mb.gradient.clone()
+		g.p0 = _transform_point(g.p0, bbox, inst.instance_flip_h, inst.instance_offset)
+		g.p1 = _transform_point(g.p1, bbox, inst.instance_flip_h, inst.instance_offset)
+		doc.faces.set_gradient(inst_border, g)
+	else:
+		doc.faces.set_fill(inst_border, mb.fill)
 
 
 ## Removes any instance-owned vertex/edge whose master counterpart no longer exists, pruning the

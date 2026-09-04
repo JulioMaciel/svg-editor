@@ -1028,7 +1028,7 @@ static func add_border(doc: AssetDocument, face_id: int) -> int:
 	var bf := doc.faces.get_face(border_id)
 	bf.border_of = face_id
 	bf.name = "Border"
-	doc.faces.send_backward(border_id)  # freshly added = frontmost; one step back lands it directly behind its parent
+	doc.faces.place_behind(border_id, face_id)  # exact slot, not one step back: the layer may hold faces added after the parent (a Shape Component instance, say)
 	return border_id
 
 
@@ -1064,7 +1064,14 @@ static func resync_borders(doc: AssetDocument) -> void:
 		if f.border_of == -1:
 			continue
 		var parent := doc.faces.get_face(f.border_of)
-		if parent == null or parent.loop.size() != f.loop.size():
+		if parent == null:
+			continue
+		# Re-assert the z-order slot too, not just the geometry: a Border has no independent order
+		# of its own (its Layers-panel row isn't even draggable), so anything that lands a face
+		# between it and its parent afterwards -- a new sibling shape, a Shape Component instance,
+		# a Send Backward on the parent -- would otherwise leave it painting OVER its own parent.
+		doc.faces.place_behind(fid, f.border_of)
+		if parent.loop.size() != f.loop.size():
 			continue
 		var pts := PackedVector2Array()
 		for v in parent.loop:

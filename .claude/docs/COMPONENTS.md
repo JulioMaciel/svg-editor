@@ -317,10 +317,21 @@ layer-level one:
 - **No face/layer id map.** The instance IS the mapped target (there's only ever one target face),
   so only its own vertices/edges need remembering across ticks — two maps instead of `LayerData`'s
   four, and no override *dict* for fill either (one face, so two scalar fields do it).
-- **No Border-specific code.** Ordering matters instead: `ShapeComponentOps.resync_shape_instances`
-  runs BEFORE `TopologyOps.resync_borders` (the opposite order from the layer-level composition
-  below), so a Border added directly on a shape-instance face derives from that face's already-fresh
-  geometry the same tick — Border and Shape Component compose for free, no shared code at all.
+- **One small piece of Border-specific code: presence.** `_sync_border` (called at the end of
+  `_resync_one_shape_instance`) mirrors the master's Border onto the instance — mints the
+  instance's own via `TopologyOps.add_border` when the master has one and the instance doesn't,
+  deletes the instance's when the master's is gone, and copies the master border's tint
+  (fill/gradient/`pattern_recipe`, gradient endpoints through the same master-shape-bbox transform
+  the face's own gradient uses) every tick. It deliberately does NOT touch the instance border's
+  geometry — ordering covers that: `ShapeComponentOps.resync_shape_instances` runs BEFORE
+  `TopologyOps.resync_borders` (the opposite order from the layer-level composition below), so the
+  just-minted border re-derives itself from the instance's already-fresh face the same tick.
+  Presence is the master's call like every other synced attribute, so a Border carries **no
+  per-instance override** — and the Layers panel withholds both "Add Border" (on an instance's own
+  row) and "Remove Border" (on an instance's Border row) entirely rather than let a click get
+  silently undone a tick later, the same reasoning that keeps an instance's vertex handles unshown.
+  (Earlier behavior: a shape instance inherited nothing, and a Border could be added independently
+  on one. Both were bugs — the master's border simply never reached its instances.)
 
 ## Data model — new fields on `FaceData` (`documents/face_data.gd`)
 

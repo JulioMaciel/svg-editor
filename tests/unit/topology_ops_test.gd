@@ -922,6 +922,31 @@ func test_add_border_offsets_outward_and_paints_directly_behind_parent() -> void
 	assert_eq(doc.faces.ids_in_layer(layer), [border_id, fid])  # border renders behind (back-to-front order)
 
 
+## Regression: add_border used to step the fresh (frontmost) border back exactly ONE slot, which
+## landed it in FRONT of its own parent whenever the layer held any face added after that parent --
+## e.g. a Shape Component instance, the case this was first reported on. It's an exact placement now.
+func test_add_border_lands_behind_its_parent_even_with_a_later_sibling() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var parent := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var sibling := TopologyOps.add_default_shape(doc, Vector2i(30, 30), 4, layer, Color.BLUE)
+	var border_id := TopologyOps.add_border(doc, parent)
+	assert_eq(doc.faces.ids_in_layer(layer), [border_id, parent, sibling])
+
+
+## A Border has no independent z-order slot of its own, so anything that later lands a face between
+## it and its parent (or moves the parent) must be undone on the next resync tick.
+func test_resync_borders_reasserts_the_behind_parent_slot() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var parent := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var border_id := TopologyOps.add_border(doc, parent)
+	doc.faces.bring_to_front(border_id)
+	assert_eq(doc.faces.ids_in_layer(layer), [parent, border_id])
+	TopologyOps.resync_borders(doc)
+	assert_eq(doc.faces.ids_in_layer(layer), [border_id, parent])
+
+
 func test_add_border_refuses_when_shape_already_has_one() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]

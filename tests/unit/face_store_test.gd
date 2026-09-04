@@ -189,6 +189,30 @@ func test_send_backward_noop_when_already_backmost() -> void:
 	assert_eq(s.ids_in_layer(0), [a, b])
 
 
+## place_behind is an EXACT slot, not send_backward's single step: `c` lands directly behind `a`
+## even with `b` sitting between them (the Border-behind-its-parent case a one-step send_backward
+## got wrong whenever the layer held a face added after the parent).
+func test_place_behind_lands_directly_behind_target_across_a_gap() -> void:
+	var s := FaceStore.new()
+	var a := s.add(PackedInt32Array([1, 2, 3]), 0, Color.WHITE)
+	var b := s.add(PackedInt32Array([1, 2, 3]), 0, Color.WHITE)
+	var c := s.add(PackedInt32Array([1, 2, 3]), 0, Color.WHITE)
+	s.place_behind(c, a)
+	assert_eq(s.ids_in_layer(0), [c, a, b])
+
+
+func test_place_behind_noop_when_already_directly_behind_or_self() -> void:
+	var s := FaceStore.new()
+	var a := s.add(PackedInt32Array([1, 2, 3]), 0, Color.WHITE)
+	var b := s.add(PackedInt32Array([1, 2, 3]), 0, Color.WHITE)
+	s.place_behind(a, b)
+	assert_eq(s.ids_in_layer(0), [a, b])
+	s.place_behind(a, a)
+	assert_eq(s.ids_in_layer(0), [a, b])
+	s.place_behind(a, 999)
+	assert_eq(s.ids_in_layer(0), [a, b])
+
+
 ## A same-layer swap must not disturb another layer's relative order (other-layer ids interleave
 ## in the global _order array between the swapped pair).
 func test_reorder_does_not_disturb_other_layers() -> void:

@@ -347,21 +347,19 @@ func test_offset_translates_every_vertex() -> void:
 		assert_lt(ip.distance_to(Vector2(mp.x - 1.0, mp.y - 9.0)), 0.001)
 
 
-## --- Border integration (composes for free via hook ordering, not shared code) -------------------
+## --- Border integration (presence mirrored from the master, geometry left to resync_borders) -----
 
-## A Border added directly on the instance face derives from the instance's OWN already-synced
-## geometry (see .claude/docs/COMPONENTS.md's "No Border-specific code" -- calling shape-instance
-## resync before Border resync is what makes this correct, not any Border-aware code here) -- a
-## master edit (even one that, per the translation-invariance rule, doesn't move the instance
-## itself) must not desync the instance's own Border loop from it.
-func test_border_added_directly_on_instance_stays_in_sync_after_a_master_edit() -> void:
+## The master's Border propagates to every instance: _sync_border mints the instance's own from the
+## instance's OWN already-synced loop, and TopologyOps.resync_borders (which runs right after) then
+## keeps its geometry derived from that face -- so a master edit never desyncs it.
+func test_instance_inherits_the_masters_border_and_keeps_it_in_sync() -> void:
 	var doc := AssetDocument.new()
 	var l := doc.layers.add("head")
 	var fid := _square(doc, l, Vector2i(8, 8))
+	assert_ne(TopologyOps.add_border(doc, fid), -1)
 	ShapeComponentOps.set_shape_component_master(doc, fid, true)
 	var inst := ShapeComponentOps.add_shape_instance(doc, fid)
-	ShapeComponentOps.resync_shape_instances(doc)
-	var border_id := TopologyOps.add_border(doc, inst)
+	var border_id := TopologyOps.find_border(doc, inst)
 	assert_ne(border_id, -1)
 	for v in doc.faces.get_face(fid).loop:
 		doc.vertices.set_pos(int(v), doc.vertices.get_pos(int(v)) + Vector2(20, 0))
@@ -369,6 +367,64 @@ func test_border_added_directly_on_instance_stays_in_sync_after_a_master_edit() 
 	TopologyOps.resync_borders(doc)
 	var border_f := doc.faces.get_face(border_id)
 	assert_eq(border_f.loop.size(), doc.faces.get_face(inst).loop.size())
+	# every border corner sits strictly outside the instance's own bbox, i.e. it really is offset
+	# from the INSTANCE, not left derived from the master.
+	var inst_f := doc.faces.get_face(inst)
+	var min_v := doc.vertices.get_pos(int(inst_f.loop[0]))
+	var max_v := min_v
+	for v in inst_f.loop:
+		var p := doc.vertices.get_pos(int(v))
+		min_v = Vector2(minf(min_v.x, p.x), minf(min_v.y, p.y))
+		max_v = Vector2(maxf(max_v.x, p.x), maxf(max_v.y, p.y))
+	for v in border_f.loop:
+		var p := doc.vertices.get_pos(int(v))
+		assert_true(p.x <= min_v.x or p.x >= max_v.x or p.y <= min_v.y or p.y >= max_v.y)
+
+
+## The instance's Border paints behind the instance's own face, not over it (the reported bug: a
+## one-step send_backward left the master's Border in front once an instance shared the layer).
+func test_instance_border_paints_behind_both_faces() -> void:
+	var doc := AssetDocument.new()
+	var l := doc.layers.add("head")
+	var fid := _square(doc, l, Vector2i(8, 8))
+	assert_ne(TopologyOps.add_border(doc, fid), -1)
+	ShapeComponentOps.set_shape_component_master(doc, fid, true)
+	var inst := ShapeComponentOps.add_shape_instance(doc, fid)
+	ShapeComponentOps.resync_shape_instances(doc)
+	TopologyOps.resync_borders(doc)
+	var order := doc.faces.ids_in_layer(l)
+	assert_lt(order.find(TopologyOps.find_border(doc, fid)), order.find(fid))
+	assert_lt(order.find(TopologyOps.find_border(doc, inst)), order.find(inst))
+
+
+## Presence follows the master both ways: dropping the master's Border drops every instance's.
+func test_removing_the_masters_border_removes_the_instances_border() -> void:
+	var doc := AssetDocument.new()
+	var l := doc.layers.add("head")
+	var fid := _square(doc, l, Vector2i(8, 8))
+	var master_border := TopologyOps.add_border(doc, fid)
+	ShapeComponentOps.set_shape_component_master(doc, fid, true)
+	var inst := ShapeComponentOps.add_shape_instance(doc, fid)
+	var inst_border := TopologyOps.find_border(doc, inst)
+	assert_ne(inst_border, -1)
+	TopologyOps.delete_shape(doc, master_border)
+	ShapeComponentOps.resync_shape_instances(doc)
+	assert_false(doc.faces.has(inst_border))
+	assert_eq(TopologyOps.find_border(doc, inst), -1)
+
+
+## Border tint is a master attribute, overwritten every tick like every other synced one -- an
+## instance carries no independent Border color override.
+func test_instance_border_fill_follows_the_masters_border() -> void:
+	var doc := AssetDocument.new()
+	var l := doc.layers.add("head")
+	var fid := _square(doc, l, Vector2i(8, 8))
+	var master_border := TopologyOps.add_border(doc, fid)
+	ShapeComponentOps.set_shape_component_master(doc, fid, true)
+	var inst := ShapeComponentOps.add_shape_instance(doc, fid)
+	doc.faces.set_fill(master_border, Color.LIME)
+	ShapeComponentOps.resync_shape_instances(doc)
+	assert_eq(doc.faces.get_face(TopologyOps.find_border(doc, inst)).fill, Color.LIME)
 
 
 ## --- Color overrides + lock/reset lifecycle -------------------------------------------------------
