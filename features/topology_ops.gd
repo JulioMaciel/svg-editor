@@ -1034,7 +1034,7 @@ static func add_border(doc: AssetDocument, face_id: int) -> int:
 	var border_id := doc.faces.add(loop, f.layer, f.fill)
 	var bf := doc.faces.get_face(border_id)
 	bf.border_of = face_id
-	bf.name = "Border"
+	bf.name = "border"  # lowercase, matching the read-only italic label the Layers panel forces on a Border row
 	doc.faces.place_behind(border_id, face_id)  # exact slot, not one step back: the layer may hold faces added after the parent (a Shape Component instance, say)
 	return border_id
 

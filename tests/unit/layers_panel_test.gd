@@ -2104,8 +2104,60 @@ func test_shape_with_border_shows_border_child_row_indented() -> void:
 	var border_row: LayersPanel._ShapeRow = panel._list.get_child(2)
 	assert_false(shape_row.is_border)
 	assert_true(border_row.is_border)
-	assert_eq(border_row._name, "Border")
+	assert_eq(border_row._name, "border")
 	assert_gt(border_row._indent, shape_row._indent)
+
+
+## A Border row's label is system-owned: whatever name the face carries (legacy docs stored the
+## capitalized "Border") the row still shows the lowercase constant, and double-click never opens
+## the inline rename editor.
+func test_border_row_label_is_forced_lowercase_and_read_only() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
+	var border_id := TopologyOps.add_border(doc, fid)
+	doc.faces.get_face(border_id).name = "Border"  # legacy document
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	var border_row: LayersPanel._ShapeRow = panel._list.get_child(2)
+	assert_true(border_row.is_border)
+	assert_eq(border_row._name, "border")
+	assert_false(border_row._rename_enabled())
+	border_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	border_row._gui_input(_click(Vector2(border_row._name_x() + 5.0, 13.0), true))
+	await _await_frames(1)
+	assert_false(border_row._renaming)
+
+
+## A Border row's label is drawn dimmer than a plain shape's and in a fake-italic FontVariation, so
+## it reads as a system label rather than a hand-typed name.
+func test_border_row_name_is_dimmed_and_italic() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
+	TopologyOps.add_border(doc, fid)
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
+	var border_row: LayersPanel._ShapeRow = panel._list.get_child(2)
+	var base := ThemeProvider.COLOR_TEXT
+	assert_lt(border_row._name_color(base).a, shape_row._name_color(base).a)
+	var font := border_row.get_theme_default_font()
+	assert_true(font != null)
+	assert_eq(shape_row._name_font(font), font)
+	var italic := border_row._name_font(font)
+	assert_true(italic is FontVariation)
+	assert_ne((italic as FontVariation).variation_transform, Transform2D.IDENTITY)
 
 
 func test_shape_row_right_click_two_same_layer_shapes_emits_group_requested() -> void:

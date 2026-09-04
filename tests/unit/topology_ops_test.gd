@@ -912,7 +912,7 @@ func test_add_border_offsets_outward_and_paints_directly_behind_parent() -> void
 	assert_ne(border_id, -1)
 	var bf := doc.faces.get_face(border_id)
 	assert_eq(bf.border_of, fid)
-	assert_eq(bf.name, "Border")
+	assert_eq(bf.name, "border")
 	assert_eq(bf.loop.size(), 4)
 	# the default square's corners are (4,4)-(12,4)-(12,12)-(4,12) -- offset 1 unit outward puts
 	# every border corner strictly past that box on at least one axis.

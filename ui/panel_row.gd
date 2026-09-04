@@ -64,6 +64,12 @@ func _name_color(base: Color) -> Color:
 	return base
 
 
+## Subclass hook: swap the font the name text is drawn with (e.g. a fake-italic FontVariation for a
+## read-only, system-owned row) -- identity by default. `base` is the row's theme default font.
+func _name_font(base: Font) -> Font:
+	return base
+
+
 ## Whether this row can be deleted at all (gates both the hover-draw of the trash glyph and its
 ## hit-test) — e.g. a pinned row with no underlying entity to remove.
 func _show_trash() -> bool:
@@ -110,7 +116,7 @@ func _draw() -> void:
 		_draw_trash(Vector2(size.x - TRASH_MARGIN - TRASH_W * 0.5, mid_y), _trash_glyph_r())
 	if not _renaming:
 		var col := _name_color(ThemeProvider.COLOR_TEXT_BRIGHT if _is_active else ThemeProvider.COLOR_TEXT)
-		var font := get_theme_default_font()
+		var font := _name_font(get_theme_default_font())
 		if font != null:
 			var fsize := _font_size()
 			var avail := size.x - _name_x() - TRASH_W - TRASH_MARGIN - _right_reserved_w() - 4.0

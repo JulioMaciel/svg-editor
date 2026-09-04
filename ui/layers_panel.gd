@@ -4,8 +4,9 @@ extends VBoxContainer
 ## highlight, double-click-to-rename, drag-to-reorder, hover-only per-row delete) plus a full-width
 ## "Add Layer" row beneath the list. A layer with shapes on it shows a chevron; expanding it lists
 ## one child row per shape ("Shape 1", "Shape 2", ... or a custom name). A shape with a Border (see
-## TopologyOps.add_border / .claude/docs/BORDER_SHAPES.md) shows one further-indented "Border" child
-## row directly beneath it, always visible (no separate expand/collapse -- at most one per shape).
+## TopologyOps.add_border / .claude/docs/BORDER_SHAPES.md) shows one further-indented "border" child
+## row directly beneath it, always visible (no separate expand/collapse -- at most one per shape);
+## that row's label is system-owned -- forced lowercase, read-only (no rename), drawn dim + italic.
 ## Expand state and this panel's own multi-select persist across sessions, per asset -- see
 ## set_asset_key/_persist_state.
 ##
@@ -430,7 +431,7 @@ func _add_layer_row(layer_id: int, l: LayerData, sel_faces: Dictionary, sel_edge
 ## Every direct shape row under `layer_id`, at tree depth `indent` (0 for a top-level layer,
 ## _SUBLAYER_INDENT for a sub-layer's own shapes) -- the tail half of the old inline refresh() loop,
 ## shared by both a top-level layer and (recursively, via _add_layer_row) a sub-layer. A shape with
-## a Border (TopologyOps.find_border) gets one further-indented "Border" child row right after its
+## a Border (TopologyOps.find_border) gets one further-indented "border" child row right after its
 ## own, always shown (at most one per shape, so there's nothing to expand/collapse).
 func _add_shape_rows(layer_id: int, shapes: Array, indent: float, sel_faces: Dictionary, sel_edges: Dictionary, sel_verts: Dictionary) -> void:
 	var rows: Array[Dictionary] = []
@@ -442,7 +443,7 @@ func _add_shape_rows(layer_id: int, shapes: Array, indent: float, sel_faces: Dic
 		var border_id := TopologyOps.find_border(_doc, seed_id)
 		if border_id != -1:
 			rows.append({"seed_id": border_id, "edge_ids": TopologyOps.boundary_edge_ids(_doc, border_id),
-				"indent": indent + _SUBLAYER_INDENT, "fallback_name": "Border"})
+				"indent": indent + _SUBLAYER_INDENT, "fallback_name": "border"})
 	for i in rows.size():
 		var is_last := i == rows.size() - 1
 		_list.add_child(_make_shape_row(layer_id, rows[i], sel_faces, sel_edges, sel_verts, is_last))
@@ -535,7 +536,9 @@ func _make_shape_row(layer_id: int, item: Dictionary, sel_faces: Dictionary, sel
 	var is_shape_instance := f != null and f.instance_of != -1
 	var shape_instance_unlocked := f != null and f.instance_unlocked
 	var display_name := custom_name if not custom_name.is_empty() else fallback_name
-	if uses_parent_name:
+	if is_border:
+		display_name = fallback_name  # system-owned, read-only row: always the lowercase "border" label, whatever name the face carries (legacy docs stored "Border")
+	elif uses_parent_name:
 		var layer := _doc.layers.get_layer(layer_id)
 		if layer != null:
 			display_name = layer.name  # prefix only -- the side-tag suffix is already shown as its own badge next to the name, see _draw_side_badge
@@ -1510,9 +1513,39 @@ class _ShapeRow extends PanelRow:
 	## otherwise use, matching this codebase's existing "dim via alpha, no new color constant"
 	## convention (e.g. ui/tool_button.gd's own dim).
 	func _name_color(base: Color) -> Color:
+		if is_border:
+			return Color(base.r, base.g, base.b, base.a * 0.5)  # a Border row is system-owned and read-only -- dimmer still than an auto-composed name, and italic (_name_font)
 		if _uses_parent_name_pattern:
 			return Color(base.r, base.g, base.b, base.a * 0.6)
 		return base
+
+
+	## A Border's own row draws its "border" label in fake italic, reinforcing the dim gray of
+	## _name_color: the label is a system-owned constant, not a name the user typed or can edit
+	## (_rename_enabled). Built once, shared by every Border row -- the slant MUST live in the
+	## x-axis' Y component: FreeType's outline space is Y-up and the engine feeds that component in
+	## as the matrix' xy term, so a positive value leans glyph tops right. Putting it on the y-axis'
+	## X component instead shears the glyphs vertically (taller, not slanted) -- verified against
+	## TextServer.font_get_glyph_size, which grows 21x25 -> 30x25 this way and 21x33 the other.
+	static var _italic_font: FontVariation
+
+
+	func _name_font(base: Font) -> Font:
+		if not is_border or base == null:
+			return base
+		if _italic_font == null:
+			_italic_font = FontVariation.new()
+			_italic_font.variation_transform = Transform2D(Vector2(1.0, 0.25), Vector2(0.0, 1.0), Vector2.ZERO)
+		if _italic_font.base_font != base:
+			_italic_font.base_font = base
+		return _italic_font
+
+
+	## A Border is derived geometry with a fixed system label -- double-click rename is off (the
+	## row body still selects/context-menus normally, see LayersPanel._on_shape_context's
+	## "Remove Border"/"Reset Border Shape" items).
+	func _rename_enabled() -> bool:
+		return not is_border
 
 
 	## Extra indent (px) for a row nested one level deeper than usual (a sub-layer's own shapes, or a

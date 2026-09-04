@@ -200,13 +200,24 @@ tick, not just re-snapped straight-line geometry.
 `LayersPanel._add_shape_rows` (`ui/layers_panel.gd`) checks `TopologyOps.find_border` for every shape
 row it builds; if found, it appends one more row entry immediately after the shape's own, indented one
 further tree-depth step (`indent + _SUBLAYER_INDENT`, the same 16px step every other nesting level in
-this panel uses), with `fallback_name = "Border"`. Unlike a layer's own shape-row list (which only
+this panel uses), with `fallback_name = "border"`. Unlike a layer's own shape-row list (which only
 appears once its parent layer's chevron is expanded) or a sub-layer's own children, a Border row has
 **no separate expand/collapse of its own** — it's simply always present right under its parent
 whenever the parent's own row is visible, since there's at most one and nothing to disclose.
 
-`_ShapeRow.is_border: bool` (set via `setup`'s trailing param) drives three behavior differences from
+`_ShapeRow.is_border: bool` (set via `setup`'s trailing param) drives four behavior differences from
 an ordinary shape row:
+- **Read-only, lowercase, dim-italic label.** The row always draws the literal `"border"` whatever
+  `FaceData.name` holds (`_make_shape_row` overwrites `display_name` outright — documents created
+  before this stored a capitalized `"Border"`, and `TopologyOps.add_border` now mints the lowercase
+  one), double-click rename is off (`_rename_enabled` → false), and the text is drawn at 0.5 alpha
+  (`_name_color`, dimmer than the 0.6 an auto-composed parent-pattern name gets) in a fake-italic
+  `FontVariation` (`_name_font`, a `PanelRow` hook added for this). Together they say "system-owned
+  derived row", not "a shape you named". The slant MUST sit in the variation transform's x-axis Y
+  component — Godot feeds that in as FreeType's `xy` matrix term over a Y-up outline space, so a
+  positive value leans glyph tops right; the y-axis X component instead shears glyphs vertically
+  (`TextServer.font_get_glyph_size` on "H" at 32px: 21x25 plain, 30x25 the right way, 21x33 the
+  wrong one).
 - **Not draggable** (`_get_drag_data` returns `null` outright) — a Border always renders directly
   under its parent; there's no independent z-order slot for it to be dragged into.
 - **Context menu offers "Remove Border" instead of "Select .../Add Border"** — right-clicking a
@@ -221,9 +232,10 @@ an ordinary shape row:
   its OWN row (only its Border child's row offers Remove) — enforces the one-per-shape rule visibly,
   not just functionally.
 
-Rename (double-click, `set_shape_name`) and the eye-toggle (`FaceData.hidden`, `set_shape_hidden`) are
-both left fully enabled on a Border row — reusing the exact same per-shape mechanisms every ordinary
-shape row already has, no Border-specific visibility/naming plumbing needed.
+The eye-toggle (`FaceData.hidden`, `set_shape_hidden`) is left fully enabled on a Border row — the
+exact same per-shape mechanism every ordinary shape row already has, no Border-specific visibility
+plumbing needed. Rename is the one per-shape mechanism a Border row opts out of (see the read-only
+label above); `set_shape_name` still works on the face itself, nothing in the panel can reach it.
 
 **Hiding the PARENT cascades to its Border** (`TopologyOps.set_shape_hidden` → `find_border`, face +
 its own boundary edges). A Border is fully opaque and sits directly behind its parent, so hiding only
