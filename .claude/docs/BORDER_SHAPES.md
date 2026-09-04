@@ -176,6 +176,14 @@ Rename (double-click, `set_shape_name`) and the eye-toggle (`FaceData.hidden`, `
 both left fully enabled on a Border row — reusing the exact same per-shape mechanisms every ordinary
 shape row already has, no Border-specific visibility/naming plumbing needed.
 
+**Hiding the PARENT cascades to its Border** (`TopologyOps.set_shape_hidden` → `find_border`, face +
+its own boundary edges). A Border is fully opaque and sits directly behind its parent, so hiding only
+the parent just swapped one flat fill for a slightly bigger one — the shape still looked painted;
+same reason the per-row preview-alpha dim cascades (CLAUDE.md's "Layers panel per-row preview
+alpha"). One-way: a Border's own row eye hides only the Border (it has no border of its own).
+`editor_shell._on_shape_visibility_set` fires a `_deferred_refresh_layers()` when a Border exists, so
+its row's eye icon follows.
+
 ## Rendering / export / atlas bake — a Border is just another face, no special-casing
 
 Because a Border is an ordinary `FaceData` entry with an ordinary z-order slot (one step behind its

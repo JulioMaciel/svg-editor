@@ -536,10 +536,13 @@ func _reject_instance_handle(hit: Dictionary) -> Dictionary:
 
 
 ## True when `vid` belongs to some Component or Shape Component instance's own cloned geometry
-## (`ComponentOps.owning_instance_vertex`/`ShapeComponentOps.owning_instance_vertex`).
+## (`ComponentOps.owning_instance_vertex`/`ShapeComponentOps.owning_instance_vertex`), or to the
+## Border derived from a shape instance (`is_instance_border_vertex` -- its vertices are minted by
+## add_border, so they're in no instance map, but they're just as derived).
 func _vertex_is_instance_locked(vid: int) -> bool:
 	return not ComponentOps.owning_instance_vertex(ctx.doc, vid).is_empty() \
-		or not ShapeComponentOps.owning_instance_vertex(ctx.doc, vid).is_empty()
+		or not ShapeComponentOps.owning_instance_vertex(ctx.doc, vid).is_empty() \
+		or ShapeComponentOps.is_instance_border_vertex(ctx.doc, vid)
 
 
 func _edge_is_instance_locked(eid: int) -> bool:

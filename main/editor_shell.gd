@@ -3261,10 +3261,14 @@ func _on_layer_hover(layer_id: int) -> void:
 
 
 ## Shape row eye toggle — editor-only draw/pick hide, live like layer visibility (no undo step).
+## The refresh is for the shape's own Border row, whose eye icon has to follow the cascade
+## `TopologyOps.set_shape_hidden` applies to it (deferred: the panel row is mid-press here).
 func _on_shape_visibility_set(seed_id: int, visible: bool) -> void:
 	TopologyOps.set_shape_hidden(_doc, seed_id, not visible)
 	_doc.emit_changed()
 	_mark_dirty()
+	if TopologyOps.find_border(_doc, seed_id) != -1:
+		_deferred_refresh_layers()
 
 
 func _on_shape_rename_requested(seed_id: int, new_name: String) -> void:

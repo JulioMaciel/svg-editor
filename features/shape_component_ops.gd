@@ -93,6 +93,9 @@ static func set_shape_instance_unlocked(doc: AssetDocument, instance_fid: int, u
 	if not unlocked:
 		f.instance_fill_override = false
 		f.instance_vertex_color_overrides.clear()
+		var border_id := TopologyOps.find_border(doc, instance_fid)
+		if border_id != -1:
+			doc.faces.get_face(border_id).instance_fill_override = false  # the Border's own override snaps back too
 
 
 ## `vertex_id` -> `{"instance_face_id": int, "master_vertex_id": int}` if it's a mapped vertex of
@@ -109,6 +112,21 @@ static func owning_instance_vertex(doc: AssetDocument, vertex_id: int) -> Dictio
 	return {}
 
 
+## True when `vertex_id` belongs to the Border of a shape INSTANCE. Such a Border is derived twice
+## over -- `_sync_border` owns whether it exists at all, and TopologyOps.resync_borders re-derives
+## every one of its vertices from the instance's own (itself derived) face on every tick -- so a
+## Vertex/Edge/Curve grab on it reverts exactly like a grab on the instance face does, and is
+## rejected the same way (EditTool._reject_instance_handle / CanvasView._draw_vertices). Its
+## vertices are minted fresh by TopologyOps.add_border and never enter `instance_vertex_map`, which
+## is why `owning_instance_vertex` alone doesn't catch them.
+static func is_instance_border_vertex(doc: AssetDocument, vertex_id: int) -> bool:
+	for fid in doc.faces.using_vertex(vertex_id):
+		var f := doc.faces.get_face(fid)
+		if f != null and f.border_of != -1 and is_shape_instance(doc, f.border_of):
+			return true
+	return false
+
+
 ## Records a flat-fill override for whichever of `face_ids` are themselves an unlocked instance
 ## face AND whose master face is flat-filled (gradient == null) -- mirrors
 ## ComponentOps.record_overrides' own eligibility. No indirection needed (unlike the layer
@@ -117,13 +135,37 @@ static func owning_instance_vertex(doc: AssetDocument, vertex_id: int) -> Dictio
 static func record_fill_override(doc: AssetDocument, face_ids: Array[int], color: Color) -> void:
 	for fid in face_ids:
 		var f := doc.faces.get_face(fid)
-		if f == null or f.instance_of == -1 or not f.instance_unlocked:
+		if f == null:
 			continue
-		var master := doc.faces.get_face(f.instance_of)
+		var master_fid := -1
+		if f.instance_of != -1:
+			if not f.instance_unlocked:
+				continue
+			master_fid = f.instance_of
+		else:
+			master_fid = _instance_border_master(doc, f)  # an unlocked instance's Border overrides too (it checks the parent's own unlock flag)
+		if master_fid == -1:
+			continue
+		var master := doc.faces.get_face(master_fid)
 		if master == null or master.gradient != null:
 			continue
 		f.instance_fill_override = true
 		f.instance_fill_override_color = color
+
+
+## The MASTER-side face `f`'s own fill should be resolved against when `f` is the Border of an
+## unlocked shape instance -- i.e. the master instance's own Border -- else -1. This is what makes
+## the instance-Border override reuse `instance_fill_override`/`_color` on the Border face itself
+## even though a Border is never an instance in its own right (`instance_of` stays -1 on it): the
+## color axis is the one thing an unlocked instance may diverge on, Border included, exactly like
+## the instance's own face (see .claude/docs/COMPONENTS.md's "Shape Components").
+static func _instance_border_master(doc: AssetDocument, f: FaceData) -> int:
+	if f.border_of == -1:
+		return -1
+	var parent := doc.faces.get_face(f.border_of)
+	if parent == null or parent.instance_of == -1 or not parent.instance_unlocked:
+		return -1
+	return TopologyOps.find_border(doc, parent.instance_of)
 
 
 ## Records a vertex-paint override for whichever of `vertex_ids` resolve to an unlocked shape
@@ -192,6 +234,9 @@ static func detach_shape_instance(doc: AssetDocument, instance_fid: int) -> void
 	f.instance_edge_map.clear()
 	f.instance_fill_override = false
 	f.instance_vertex_color_overrides.clear()
+	var border_id := TopologyOps.find_border(doc, instance_fid)
+	if border_id != -1:
+		doc.faces.get_face(border_id).instance_fill_override = false  # its current fill is already frozen in place
 
 
 ## Creates a new instance of shape component `master_fid`: a fresh face ALWAYS on the master's
@@ -334,16 +379,21 @@ static func _sync_border(doc: AssetDocument, instance_fid: int, inst: FaceData,
 		inst_border = TopologyOps.add_border(doc, instance_fid)
 		if inst_border == -1:
 			return
+		# Mint-time only: match whatever the instance's own row eye is already set to, the state
+		# TopologyOps.set_shape_hidden's cascade would have left. Never synced after that -- the
+		# Border's own eye stays independently toggleable, same as any other shape row's.
+		TopologyOps.set_shape_hidden(doc, inst_border, inst.hidden)
 	var mb := doc.faces.get_face(master_border)
 	var ib := doc.faces.get_face(inst_border)
 	ib.name = mb.name
-	ib.hidden = mb.hidden
 	ib.pattern_recipe = mb.pattern_recipe
 	if mb.gradient != null:
 		var g := mb.gradient.clone()
 		g.p0 = _transform_point(g.p0, bbox, inst.instance_flip_h, inst.instance_offset)
 		g.p1 = _transform_point(g.p1, bbox, inst.instance_flip_h, inst.instance_offset)
 		doc.faces.set_gradient(inst_border, g)
+	elif ib.instance_fill_override and inst.instance_unlocked:
+		doc.faces.set_fill(inst_border, ib.instance_fill_override_color)
 	else:
 		doc.faces.set_fill(inst_border, mb.fill)
 

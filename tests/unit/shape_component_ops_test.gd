@@ -413,8 +413,8 @@ func test_removing_the_masters_border_removes_the_instances_border() -> void:
 	assert_eq(TopologyOps.find_border(doc, inst), -1)
 
 
-## Border tint is a master attribute, overwritten every tick like every other synced one -- an
-## instance carries no independent Border color override.
+## Border tint follows the master's Border every tick while the instance is locked, exactly like
+## every other synced attribute.
 func test_instance_border_fill_follows_the_masters_border() -> void:
 	var doc := AssetDocument.new()
 	var l := doc.layers.add("head")
@@ -425,6 +425,63 @@ func test_instance_border_fill_follows_the_masters_border() -> void:
 	doc.faces.set_fill(master_border, Color.LIME)
 	ShapeComponentOps.resync_shape_instances(doc)
 	assert_eq(doc.faces.get_face(TopologyOps.find_border(doc, inst)).fill, Color.LIME)
+
+
+## Color is the one axis an UNLOCKED instance may diverge on -- its Border included, same rule the
+## instance's own face already had. Locking discards it and snaps back to the master's Border.
+func test_instance_border_fill_override_applies_only_while_unlocked() -> void:
+	var doc := AssetDocument.new()
+	var l := doc.layers.add("head")
+	var fid := _square(doc, l, Vector2i(8, 8))
+	var master_border := TopologyOps.add_border(doc, fid)
+	doc.faces.set_fill(master_border, Color.LIME)
+	ShapeComponentOps.set_shape_component_master(doc, fid, true)
+	var inst := ShapeComponentOps.add_shape_instance(doc, fid)
+	var inst_border := TopologyOps.find_border(doc, inst)
+	# locked: the override is refused outright
+	ShapeComponentOps.record_fill_override(doc, [inst_border], Color.BLUE)
+	ShapeComponentOps.resync_shape_instances(doc)
+	assert_eq(doc.faces.get_face(inst_border).fill, Color.LIME)
+	# unlocked: it sticks across ticks
+	ShapeComponentOps.set_shape_instance_unlocked(doc, inst, true)
+	ShapeComponentOps.record_fill_override(doc, [inst_border], Color.BLUE)
+	ShapeComponentOps.resync_shape_instances(doc)
+	assert_eq(doc.faces.get_face(inst_border).fill, Color.BLUE)
+	# re-locking discards it
+	ShapeComponentOps.set_shape_instance_unlocked(doc, inst, false)
+	ShapeComponentOps.resync_shape_instances(doc)
+	assert_eq(doc.faces.get_face(inst_border).fill, Color.LIME)
+
+
+## An instance's Border is derived from an already-derived face, so its handles are gated the same
+## way the instance face's own are -- its vertices are never in instance_vertex_map, hence the
+## dedicated predicate.
+func test_instance_border_vertices_are_treated_as_locked_geometry() -> void:
+	var doc := AssetDocument.new()
+	var l := doc.layers.add("head")
+	var fid := _square(doc, l, Vector2i(8, 8))
+	assert_ne(TopologyOps.add_border(doc, fid), -1)
+	ShapeComponentOps.set_shape_component_master(doc, fid, true)
+	var inst := ShapeComponentOps.add_shape_instance(doc, fid)
+	for v in doc.faces.get_face(TopologyOps.find_border(doc, inst)).loop:
+		assert_true(ShapeComponentOps.is_instance_border_vertex(doc, int(v)))
+	# the MASTER's own border stays editable-by-picking (it's authored geometry's derivative, not
+	# an instance's -- see .claude/docs/BORDER_SHAPES.md's "Locked geometry" section)
+	for v in doc.faces.get_face(TopologyOps.find_border(doc, fid)).loop:
+		assert_false(ShapeComponentOps.is_instance_border_vertex(doc, int(v)))
+
+
+## Hiding an instance shape then minting its Border must not leave the Border visible on its own.
+func test_instance_border_minted_hidden_when_the_instance_is_hidden() -> void:
+	var doc := AssetDocument.new()
+	var l := doc.layers.add("head")
+	var fid := _square(doc, l, Vector2i(8, 8))
+	ShapeComponentOps.set_shape_component_master(doc, fid, true)
+	var inst := ShapeComponentOps.add_shape_instance(doc, fid)
+	TopologyOps.set_shape_hidden(doc, inst, true)
+	assert_ne(TopologyOps.add_border(doc, fid), -1)
+	ShapeComponentOps.resync_shape_instances(doc)
+	assert_true(doc.faces.get_face(TopologyOps.find_border(doc, inst)).hidden)
 
 
 ## --- Color overrides + lock/reset lifecycle -------------------------------------------------------

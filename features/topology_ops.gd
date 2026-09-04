@@ -1444,11 +1444,20 @@ static func layer_shapes(doc: AssetDocument, layer_id: int) -> Array[Dictionary]
 ## Sets a Layers-panel shape row's hidden flag -- an editor-only draw/pick toggle (CanvasView +
 ## Picker skip a hidden face/edge; export/atlas bake are untouched, unlike hidden layers). Cascades
 ## to the face and its own boundary edges together (so a fill never goes invisible while its
-## outline stays, or vice versa).
+## outline stays, or vice versa) AND to the shape's own Border, if any -- a Border sits fully opaque
+## directly behind its parent, so hiding only the parent just swapped one flat fill for a slightly
+## bigger one instead of actually hiding the shape (the same reason the per-row preview-alpha dim
+## cascades to a Border, see CLAUDE.md's "Layers panel per-row preview alpha"). One-way: a Border's
+## own row eye still toggles just the Border, since it has no border of its own to cascade into.
 static func set_shape_hidden(doc: AssetDocument, seed_id: int, hidden: bool) -> void:
 	doc.faces.set_hidden(seed_id, hidden)
 	for eid in boundary_edge_ids(doc, seed_id):
 		doc.edges.set_hidden(eid, hidden)
+	var border_id := find_border(doc, seed_id)
+	if border_id != -1:
+		doc.faces.set_hidden(border_id, hidden)
+		for eid in boundary_edge_ids(doc, border_id):
+			doc.edges.set_hidden(eid, hidden)
 
 
 ## Renames a Layers-panel shape row -- stored on the seed face.

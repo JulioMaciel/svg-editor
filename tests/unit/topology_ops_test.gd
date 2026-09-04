@@ -947,6 +947,32 @@ func test_resync_borders_reasserts_the_behind_parent_slot() -> void:
 	assert_eq(doc.faces.ids_in_layer(layer), [border_id, parent])
 
 
+## A Border sits fully opaque directly behind its parent, so hiding only the parent just swapped
+## one flat fill for a slightly bigger one -- the shape still looked painted. Hide cascades now.
+func test_set_shape_hidden_cascades_to_the_border() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var border_id := TopologyOps.add_border(doc, fid)
+	TopologyOps.set_shape_hidden(doc, fid, true)
+	assert_true(doc.faces.get_face(border_id).hidden)
+	for eid in TopologyOps.boundary_edge_ids(doc, border_id):
+		assert_true(doc.edges.get_edge(eid).hidden)
+	TopologyOps.set_shape_hidden(doc, fid, false)
+	assert_false(doc.faces.get_face(border_id).hidden)
+
+
+## One-way only: a Border's own row eye hides just the Border, never its parent.
+func test_hiding_a_border_does_not_hide_its_parent() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var border_id := TopologyOps.add_border(doc, fid)
+	TopologyOps.set_shape_hidden(doc, border_id, true)
+	assert_true(doc.faces.get_face(border_id).hidden)
+	assert_false(doc.faces.get_face(fid).hidden)
+
+
 func test_add_border_refuses_when_shape_already_has_one() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]

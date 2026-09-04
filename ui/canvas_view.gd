@@ -1747,10 +1747,12 @@ func vertex_visible(vid: int) -> bool:
 ## Component/Shape-Component instance geometry is self-healing every resync tick (see
 ## .claude/docs/COMPONENTS.md) -- its vertex handle is never drawn in Vertex mode, since grabbing
 ## it would only get silently reverted next tick (EditTool gates the pick itself the same way, so
-## this is purely the visual half of that same rule).
+## this is purely the visual half of that same rule). A shape instance's own Border counts too --
+## it's derived from an already-derived face, see ShapeComponentOps.is_instance_border_vertex.
 func _vertex_is_instance_locked(vid: int) -> bool:
 	return not ComponentOps.owning_instance_vertex(_doc, vid).is_empty() \
-		or not ShapeComponentOps.owning_instance_vertex(_doc, vid).is_empty()
+		or not ShapeComponentOps.owning_instance_vertex(_doc, vid).is_empty() \
+		or ShapeComponentOps.is_instance_border_vertex(_doc, vid)
 
 
 ## A vertex has no layer of its own -- visible if any edge/face using it sits on a visible

@@ -326,12 +326,28 @@ layer-level one:
   geometry — ordering covers that: `ShapeComponentOps.resync_shape_instances` runs BEFORE
   `TopologyOps.resync_borders` (the opposite order from the layer-level composition below), so the
   just-minted border re-derives itself from the instance's already-fresh face the same tick.
-  Presence is the master's call like every other synced attribute, so a Border carries **no
-  per-instance override** — and the Layers panel withholds both "Add Border" (on an instance's own
-  row) and "Remove Border" (on an instance's Border row) entirely rather than let a click get
-  silently undone a tick later, the same reasoning that keeps an instance's vertex handles unshown.
-  (Earlier behavior: a shape instance inherited nothing, and a Border could be added independently
-  on one. Both were bugs — the master's border simply never reached its instances.)
+  Presence is the master's call like every other synced attribute, so the Layers panel withholds
+  both "Add Border" (on an instance's own row) and "Remove Border" (on an instance's Border row)
+  entirely rather than let a click get silently undone a tick later, the same reasoning that keeps
+  an instance's vertex handles unshown. (Earlier behavior: a shape instance inherited nothing, and a
+  Border could be added independently on one. Both were bugs — the master's border simply never
+  reached its instances.) `hidden` is set once at mint time from the instance's own current flag
+  (matching what `TopologyOps.set_shape_hidden`'s cascade would leave) and never synced after, so
+  the Border row's eye stays independently toggleable like any other shape row's.
+
+  **An instance's Border is readonly geometry + an overridable color, exactly like the instance's
+  own face.** Its vertices are minted fresh by `add_border` and never enter `instance_vertex_map`,
+  so `owning_instance_vertex` doesn't catch them — `ShapeComponentOps.is_instance_border_vertex`
+  (a `faces.using_vertex` scan for a Border face whose parent is a shape instance) is the extra
+  predicate both `EditTool._vertex_is_instance_locked` and `CanvasView._vertex_is_instance_locked`
+  OR in, so Vertex/Edge/Curve mode neither draws nor picks its handles. Color is the one axis that
+  may diverge: `record_fill_override` accepts an instance Border via `_instance_border_master`
+  (which gates on the PARENT instance's `instance_unlocked`) and stores the override in the Border
+  face's own `instance_fill_override`/`_color` pair — reused there even though a Border's own
+  `instance_of` stays `-1`. `_sync_border` prefers that override over the master border's `fill`
+  while unlocked; `set_shape_instance_unlocked(false)` and `detach_shape_instance` both clear it,
+  same lifecycle the instance face's own override has. Note a *gradient*-filled master Border always
+  wins outright — no override, mirroring the flat-fill-only eligibility everywhere else here.
 
 ## Data model — new fields on `FaceData` (`documents/face_data.gd`)
 
