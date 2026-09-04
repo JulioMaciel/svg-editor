@@ -2242,3 +2242,75 @@ func test_curve_handle_drag_snaps_to_the_configured_increment() -> void:
 	edit.on_dragged(Vector2i(12, 4))
 	edit.on_released(Vector2i(12, 4))
 	assert_true(is_equal_approx(e.cp1.angle(), deg_to_rad(10.0)))
+
+
+## A selected edge's bend handles must stay on screen even while the cursor wanders over some other
+## curve -- hovering the neighbour used to swap the overlay's single edge out and blank them.
+func test_curve_mode_selected_edge_keeps_handles_while_hovering_another_edge() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	var canvas: CanvasView = s["canvas"]
+	edit.set_mode(EditTool.Mode.CURVE)
+	var layer := doc.layers.order()[0]
+	var a1 := doc.vertices.add(Vector2i(4, 4))
+	var a2 := doc.vertices.add(Vector2i(12, 4))
+	var kept := doc.edges.add(a1, a2, layer)
+	var b1 := doc.vertices.add(Vector2i(4, 10))
+	var b2 := doc.vertices.add(Vector2i(12, 10))
+	var other := doc.edges.add(b1, b2, layer)
+	sel.select_only(SelectionModel.Kind.EDGE, kept)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(8, 10)))
+	edit.on_hover(Vector2i(8, 10))
+	assert_eq(canvas.curve_handle_edge_id(), other)  # hovered edge still wins as the primary
+	assert_true(canvas.curve_handle_scope_ids().has(kept))  # ...but the selected one is still drawn
+	assert_true(canvas.curve_handle_scope_ids().has(other))
+
+
+## And its handle stays grabbable there too -- a handle you can see is a handle you can drag.
+func test_curve_mode_can_grab_selected_edge_handle_while_hovering_another_edge() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	var canvas: CanvasView = s["canvas"]
+	edit.set_mode(EditTool.Mode.CURVE)
+	var layer := doc.layers.order()[0]
+	var a1 := doc.vertices.add(Vector2i(4, 4))
+	var a2 := doc.vertices.add(Vector2i(12, 4))
+	var kept := doc.edges.add(a1, a2, layer)
+	var b1 := doc.vertices.add(Vector2i(4, 10))
+	var b2 := doc.vertices.add(Vector2i(12, 10))
+	doc.edges.add(b1, b2, layer)
+	sel.select_only(SelectionModel.Kind.EDGE, kept)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(8, 10)))
+	edit.on_hover(Vector2i(8, 10))  # hovering the other edge pins `kept`'s handles
+	canvas.set_cursor_for_test(_screen_for(Vector2(8, 4)))  # `kept`'s straight-edge handle: its chord midpoint
+	edit.on_pressed(Vector2i(8, 4), false)
+	canvas.set_cursor_for_test(_screen_for(Vector2(8, 1)))
+	edit.on_dragged(Vector2i(8, 1))
+	edit.on_released(Vector2i(8, 1))
+	var e := doc.edges.get_edge(kept)
+	assert_true(e.curve != EdgeData.CurveKind.STRAIGHT)
+
+
+## Pins follow the selection even with no mouse movement (Layers-panel select, Esc, Select All) --
+## editor_shell drives this from _on_selection_changed.
+func test_curve_mode_refresh_curve_handles_tracks_selection_without_hover() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	var canvas: CanvasView = s["canvas"]
+	edit.set_mode(EditTool.Mode.CURVE)
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(4, 4))
+	var v2 := doc.vertices.add(Vector2i(12, 4))
+	var eid := doc.edges.add(v1, v2, layer)
+	sel.select_only(SelectionModel.Kind.EDGE, eid)
+	edit.refresh_curve_handles()
+	assert_true(canvas.curve_handle_scope_ids().has(eid))
+	sel.clear()
+	edit.refresh_curve_handles()
+	assert_eq(canvas.curve_handle_scope_ids(), [] as Array[int])

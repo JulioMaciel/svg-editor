@@ -1641,6 +1641,11 @@ func _on_selection_changed() -> void:
 	_sync_paint_target_from_selection()
 	_sync_curve_kind_panel()
 	_resync_flat_recolor()
+	# A selected edge keeps its bend handles pinned on canvas (see EditTool._curve_handle_pins);
+	# only on_hover pushes them, so a selection made without moving the mouse (Layers panel row,
+	# Select All, Esc) needs this to refresh the pins.
+	if _tools != null and _tools.active_id() == ToolController.Id.EDIT:
+		_tools.edit_tool().refresh_curve_handles()
 	_queue_layers_refresh()
 
 

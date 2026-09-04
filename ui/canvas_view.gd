@@ -119,6 +119,10 @@ var _dup_scale_mode := 0
 # now — the hovered edge in Edge/Curve mode, or the lone selected edge so handles stay visible
 # while the cursor travels off the chord toward the handle itself.
 var _handle_edge_id := -1
+# Edges whose handle(s) stay shown/grabbable no matter what the cursor is over -- the current EDGE
+# selection, pushed by EditTool. Hovering some *other* curve swaps `_handle_edge_id` out from under
+# a selected edge, so pinning the selection separately is what keeps its handles on screen.
+var _handle_pinned_ids: Array[int] = []
 
 # Gradient handle overlay: the one face (if any) whose gradient axis handles are shown/grabbable
 # right now — set by the Paint tool while hovering/dragging a gradient-filled face.
@@ -718,13 +722,37 @@ func set_curve_handles(edge_id: int) -> void:
 	queue_redraw()
 
 
+## The edges whose handle(s) are shown/grabbable regardless of what the cursor is over (the current
+## EDGE selection). Additive to `set_curve_handles`'s hover-driven edge — never replaces it.
+func set_curve_handle_pins(edge_ids: Array[int]) -> void:
+	if edge_ids == _handle_pinned_ids:
+		return
+	_handle_pinned_ids = edge_ids.duplicate()
+	queue_redraw()
+
+
 func clear_curve_handles() -> void:
 	set_curve_handles(-1)
+	set_curve_handle_pins([] as Array[int])
 
 
 ## Test seam: which edge (if any) currently has its handle(s) shown.
 func curve_handle_edge_id() -> int:
 	return _handle_edge_id
+
+
+## Every edge with handles on screen right now: the hovered/fallback one first, then each pinned
+## (selected) one, deduped. Doubles as the hit-test scope a press grabs from — anything the user
+## can SEE a handle for is grabbable, so a selected edge's handle stays usable while the cursor
+## passes over some other curve.
+func curve_handle_scope_ids() -> Array[int]:
+	var out: Array[int] = []
+	if _handle_edge_id != -1:
+		out.append(_handle_edge_id)
+	for eid in _handle_pinned_ids:
+		if eid != _handle_edge_id:
+			out.append(eid)
+	return out
 
 
 ## The one face whose gradient axis handles should be drawn/grabbable right now (-1 for none).
@@ -1826,17 +1854,22 @@ func _face_in_selection(f: FaceData, fid: int) -> bool:
 	return true
 
 
-## Bezier handle(s) for the edge set by `set_curve_handles` (-1: nothing to draw): a guide line
-## from each handle's own anchor (chord-midpoint, or `a`/`b` for CUBIC's two slots) to the handle,
-## plus a dot at the handle -- one pair per entry in `EdgeData.handle_points()`, so this scales to
-## however many extra "force" handles (see CLAUDE.md "Multi-handle curved edges") the edge has, not
-## just the primary 1 (QUAD)/2 (CUBIC). Extra handles draw in a distinct color from the primary.
+## Bezier handle(s) for every edge in `curve_handle_scope_ids()` -- the hover-driven one from
+## `set_curve_handles` plus the pinned selection from `set_curve_handle_pins` (empty: nothing to
+## draw). Per handle: a guide line from its own anchor (chord-midpoint, or `a`/`b` for CUBIC's two
+## slots) to the handle, plus a dot at the handle -- one pair per entry in
+## `EdgeData.handle_points()`, so this scales to however many extra "force" handles (see CLAUDE.md
+## "Multi-handle curved edges") the edge has, not just the primary 1 (QUAD)/2 (CUBIC). Extra
+## handles draw in a distinct color from the primary.
 func _draw_curve_handles() -> void:
 	if not _pref_curve_handles:
 		return
-	if _handle_edge_id == -1:
-		return
-	var e := _doc.edges.get_edge(_handle_edge_id)
+	for eid in curve_handle_scope_ids():
+		_draw_curve_handles_for(eid)
+
+
+func _draw_curve_handles_for(edge_id: int) -> void:
+	var e := _doc.edges.get_edge(edge_id)
 	if e == null:
 		return
 	var pa := Vector2(_doc.vertices.get_pos(e.a))

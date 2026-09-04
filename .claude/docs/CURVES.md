@@ -165,7 +165,17 @@ from an already angle-snapped QUAD.
 
 Curve editing is a sub-mode of `EditTool` (`Mode.CURVE`), not a separate tool. Toolbar button or
 key `5`. Handles are shown for the hovered edge, else the lone selected one
-(`_curve_handle_target`), so they don't vanish while the cursor travels off the chord.
+(`_curve_handle_target`), so they don't vanish while the cursor travels off the chord —
+**plus, always, every selected edge** (`EditTool._curve_handle_pins` →
+`CanvasView.set_curve_handle_pins`, a second id list drawn on top of the hover-driven one). The
+pins are what keep a selected edge's handles on screen when the cursor wanders over some *other*
+curve, which used to replace the single overlay edge and blank them mid-edit; they also refresh on
+selection changes that no hover follows (`EditTool.refresh_curve_handles`, called from
+`editor_shell._on_selection_changed` — Layers-panel select, Select All, Esc). The union is
+`CanvasView.curve_handle_scope_ids()` (hovered first, deduped), which doubles as the press
+hit-test scope for `_try_grab_handle`/`_try_remove_extra_handle`: any handle the user can see is
+one they can drag or right-click off. `curve_handle_edge_id()` still returns just the primary —
+`_try_add_extra_handle`'s Ctrl+click stays scoped to the edge actually under the cursor.
 **Edge mode never shows or grabs a handle** — pressing at a handle's exact spot there just moves
 the edge body.
 

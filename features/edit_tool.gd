@@ -117,10 +117,11 @@ func on_hover(cell: Vector2i) -> void:
 		ctx.canvas.clear_fill_preview()
 	# Curve mode only: show the hovered (or, failing that, the lone selected) edge's bend handle(s)
 	# — a quick-bend press grabs one to bow the edge. Keeps showing the selected edge's handle while
-	# the cursor travels off the chord toward the handle itself, which sits away from the edge. Edge
+	# the cursor travels off the chord toward the handle itself, which sits away from the edge, AND
+	# while it travels over some other curve entirely (the pins, see _curve_handle_pins). Edge
 	# mode never shows this — curving an edge is the dedicated Curve tool's job only.
 	if mode == Mode.CURVE:
-		ctx.canvas.set_curve_handles(_curve_handle_target(hit))
+		_push_curve_handles(hit)
 	else:
 		ctx.canvas.clear_curve_handles()
 
@@ -554,10 +555,43 @@ func _edge_is_instance_locked(eid: int) -> bool:
 func _curve_handle_target(hit: Dictionary) -> int:
 	if hit["kind"] == SelectionModel.Kind.EDGE:
 		return hit["id"]
-	var sel := ctx.selection.of_kind(SelectionModel.Kind.EDGE)
-	if sel.size() == 1 and not _edge_is_instance_locked(sel[0]):
+	var sel := _curve_handle_pins()
+	if sel.size() == 1:
 		return sel[0]
 	return -1
+
+
+## The selected edges whose handles stay pinned on screen no matter where the cursor is (see
+## CanvasView.set_curve_handle_pins). Without this, hovering some *other* curve replaced the
+## selected edge as `_curve_handle_target`'s answer and its handles blinked out mid-edit -- a
+## selected edge is exactly the thing the user is working on, so its handles must survive the
+## cursor wandering over a neighbour. Instance-locked edges are filtered out for the same reason
+## the hovered case is (`_pick()` drops them): their geometry isn't editable here, and a stale
+## selection can outlive a mode switch (e.g. selected whole in Shape mode, then switched to Curve).
+func _curve_handle_pins() -> Array[int]:
+	var out: Array[int] = []
+	for eid in ctx.selection.of_kind(SelectionModel.Kind.EDGE):
+		if not _edge_is_instance_locked(eid):
+			out.append(eid)
+	return out
+
+
+## Pushes the Curve-mode handle overlay (hovered edge + pinned selection) to the canvas. Called on
+## every hover and, via `refresh_curve_handles`, whenever the selection changes without the mouse
+## having moved.
+func _push_curve_handles(hit: Dictionary) -> void:
+	ctx.canvas.set_curve_handles(_curve_handle_target(hit))
+	ctx.canvas.set_curve_handle_pins(_curve_handle_pins())
+
+
+## Re-pushes the pinned handles after a selection change that no hover followed (e.g. selecting an
+## edge from the Layers panel, or Esc clearing the selection) -- editor_shell calls this from
+## _on_selection_changed while Curve mode is active. Leaves the hovered edge alone: the cursor
+## hasn't moved, so `on_hover`'s answer for it still stands.
+func refresh_curve_handles() -> void:
+	if ctx.canvas == null or mode != Mode.CURVE:
+		return
+	ctx.canvas.set_curve_handle_pins(_curve_handle_pins())
 
 
 ## Tries to start a HANDLE drag on the edge currently shown by the canvas overlay. Returns true
@@ -571,10 +605,10 @@ func _curve_handle_target(hit: Dictionary) -> int:
 func _try_grab_handle() -> bool:
 	if ctx.canvas == null:
 		return false
-	var scope_id := ctx.canvas.curve_handle_edge_id()
-	if scope_id == -1:
+	var scope := ctx.canvas.curve_handle_scope_ids()
+	if scope.is_empty():
 		return false
-	var hit := ctx.canvas.pick_curve_handle_at_cursor([scope_id])
+	var hit := ctx.canvas.pick_curve_handle_at_cursor(scope)
 	if hit["edge_id"] == -1:
 		return false
 	_handle_edge_id = hit["edge_id"]
@@ -669,14 +703,15 @@ func _try_add_extra_handle(ctrl_held: bool) -> bool:
 func _try_remove_extra_handle() -> bool:
 	if ctx.canvas == null:
 		return false
-	var eid := ctx.canvas.curve_handle_edge_id()
-	if eid == -1:
+	var scope := ctx.canvas.curve_handle_scope_ids()
+	if scope.is_empty():
 		return false
+	var hit := ctx.canvas.pick_curve_handle_at_cursor(scope)
+	if hit["edge_id"] == -1:
+		return false
+	var eid: int = hit["edge_id"]
 	var e := ctx.doc.edges.get_edge(eid)
-	if e == null:
-		return false
-	var hit := ctx.canvas.pick_curve_handle_at_cursor([eid])
-	if hit["edge_id"] == -1 or not e.handle_is_extra(hit["handle_idx"]):
+	if e == null or not e.handle_is_extra(hit["handle_idx"]):
 		return false
 	ctx.begin_change()
 	e.remove_extra_handle(hit["handle_idx"])
