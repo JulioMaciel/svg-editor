@@ -2074,9 +2074,11 @@ func test_border_row_right_click_shows_remove_border_item() -> void:
 	assert_true(border_row.is_border)
 	border_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
 	border_row._gui_input(_right_click(Vector2(border_row._name_x() + 5.0, 13.0)))
-	assert_eq(panel._shape_popup.item_count, 26)
+	assert_eq(panel._shape_popup.item_count, 27)
 	assert_eq(panel._shape_popup.get_item_text(8), "Remove Border")
-	assert_eq(panel._shape_popup.get_item_text(9), "Mark as Tint Target")
+	assert_eq(panel._shape_popup.get_item_text(9), "Reset Border Shape")
+	assert_true(panel._shape_popup.is_item_disabled(9))  # a freshly derived Border has no hand edits to drop
+	assert_eq(panel._shape_popup.get_item_text(10), "Mark as Tint Target")
 	var got: Array[int] = []
 	panel.shape_remove_border_requested.connect(func(seed_id: int) -> void: got.append(seed_id))
 	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.REMOVE_BORDER)

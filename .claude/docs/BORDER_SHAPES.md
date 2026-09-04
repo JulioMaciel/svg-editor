@@ -37,9 +37,11 @@ that one field.
    offset's corners are generally irrational at unit distance, same "decimal grid, never finer" cap
    every other fractional-placement feature in this codebase follows (curve/gradient handles, Add-Line
    ribbon offsets).
-4. Builds a fresh closed face + boundary edges from those points (`vertex_at_or_create` +
+4. Builds a fresh closed face + boundary edges from those points (`doc.vertices.add` +
    `connect_vertices` per side, then `doc.faces.add`) — genuinely new vertex/edge ids, never sharing
-   the parent's own.
+   the parent's own, and deliberately NOT `vertex_at_or_create`: a border corner routinely lands on
+   the exact cell another shape already occupies, and sharing that vertex would have two owners
+   fighting over one position every tick (see "Hand-editable geometry" below).
 5. Each new border edge then has the *corresponding* parent edge's curve carried onto it
    (`TopologyOps._copy_border_edge_curve`) if that parent edge is bowed — a straight-chord offset
    across a curved parent edge would cut inside the parent's own bulge, so a bowed parent edge makes
@@ -71,8 +73,9 @@ could sit on. So Border's live-follow is a **full re-derive pass**, not an incre
 update: for every face with `border_of != -1` whose parent still exists and still has the same loop
 size, `resync_borders` recomputes the parent's current boundary points, re-runs the exact same
 `_inset_loop(pts, -1.0)` + `snap_decimal` offset math `add_border` used to create it, and
-`doc.vertices.set_pos(...)` each border vertex to its freshly-derived position — same ids, same
-edges, same face, only positions move. Cheap (small polygon math per border), so it's safe to call on
+`doc.vertices.set_pos(...)` each border vertex to that freshly-derived position PLUS whatever the
+user hand-edited on top of it (see "Hand-editable geometry" below) — same ids, same edges, same
+face, only positions move. Cheap (small polygon math per border), so it's safe to call on
 every live-change tick, not just on commit — this is what makes a Border track its parent smoothly
 *while* it's being dragged, not just snap into place after the drag ends (locked in as a deliberate
 design choice, not a performance compromise: the recommended alternative — recompute only on commit —
@@ -102,20 +105,66 @@ flag if it becomes a real workflow pain point.
   — linear scan over `doc.faces.ids()` for a face whose `border_of == face_id`.
 - `TopologyOps.is_border_face(doc, face_id) -> bool` — true if `face_id` itself has `border_of != -1`.
 
-## Locked geometry — selectable and deletable, never directly edited
+## Hand-editable geometry, fixed vertex count
 
-A Border's vertices/edges are **derived**, not authored — `EditTool` never gates them explicitly
-(there's no `TopologyOps.is_off_grid`-style lock predicate for a Border the way Free-mode geometry
-has one), because `resync_borders` already overwrites any manual edit on the very next live-change
-tick regardless of what the user just did to it. In practice this means a Border's vertices can be
-dragged mid-gesture but snap back to the derived position the instant the gesture's `end_change()`/
-`emit_live_change()` fires — the same effective "can't actually be moved" outcome, achieved by
-overwrite-on-resync rather than an upfront refusal. Selection and delete are unaffected either way:
-a Border stays fully selectable (so it can be picked to delete it directly, or so a parent-shape
-Shape-mode click that floods through `connected_component` naturally includes it) and deletable —
-deleting a Border directly just removes that one face + its own boundary edges, no cascade upward
-onto its parent.
+A Border's vertices and edge curves **are** hand-editable — drag a border vertex in Vertex mode,
+bend a border edge in Curve mode — and the live link keeps working underneath, because the edit is
+stored as a delta layered *on top of* the derived shape rather than replacing it.
 
+- **Vertex position** → `FaceData.border_offsets` (border vertex id → world-space delta, persisted).
+  `resync_borders` writes `derived + offset` on every pass, so a tweaked Border still follows its
+  parent everywhere the parent goes.
+- **Edge curve** → `EdgeData.border_authored` (persisted bool). Once true,
+  `_copy_border_edge_curve` stops overwriting that edge from the parent and the user's own bow
+  stands. Every user-facing curve mutator on `EdgeData` (`set_control_from_world`,
+  `set_kind_converted`, `cycle_kind`, `mirror_slot`, `add_extra_handle`/`remove_extra_handle`) sets
+  it — that IS the choke point, living in the data class instead of scattered across gestures.
+  `_copy_border_edge_curve` writes the fields directly, so it never marks its own writes.
+
+### How a hand edit is detected without a choke point
+
+Vertex positions have no single mutation choke point (the very reason `resync_borders` exists), so
+`_resync_border_vertex` infers the edit instead. `FaceData.border_derived` — a **transient** dict,
+deliberately never serialized — holds the pre-offset position the previous pass derived, so
+`previous derived + current offset` is exactly what this function last wrote. Anything else found in
+the store came from the user, and that difference is folded into the offset.
+
+**Recording is skipped whenever the derived position itself changed this tick**, i.e. the parent
+moved. That guard is what stops whole-document transforms (`scale_grid_up`/`_down`,
+`scale_document_around` — each of which moves a Border's own vertices *and* its parent's) from being
+mistaken for hand edits and baked in permanently. It costs exactly one case: a gesture dragging a
+parent vertex and a border vertex in the same tick doesn't record the border half. Because
+`border_derived` is transient, an undo (which round-trips the whole document through JSON) simply
+reseeds it, so no spurious offset appears on the tick after an undo either.
+
+**Known limitations**, accepted in the same spirit as the loop-size one below: an offset is a plain
+world-space delta, so it does NOT scale with Grid Scale and does NOT mirror when the parent is
+mirrored — the tweak keeps its absolute size and direction.
+
+### Reset
+
+The Border row's context menu carries **"Reset Border Shape"** (`TopologyOps.reset_border_edits`,
+greyed out via `border_has_edits` when there's nothing to drop): clears every offset and every
+`border_authored` flag, so the next pass re-derives the pure 1-unit offset again.
+
+### What stays locked: the vertex COUNT
+
+The live link is an index-for-index mapping onto the parent's loop, so adding or removing a border
+vertex desyncs it permanently. `TopologyOps.is_border_vertex`/`is_border_edge` gate every path that
+could: `insert_vertex_on_edge` returns -1 on a border edge (and `EditTool`'s Vertex- and Edge-mode
+insert presses skip it outright, so no empty undo step even opens), `EditTool`'s right-click
+dissolve skips a border vertex, and `editor_shell._delete_selected` skips border vertices/edges.
+Selecting the Border **face** and deleting still removes the whole Border — the sanctioned way out,
+unchanged. A Border also stays fully selectable, so a parent-shape Shape-mode click that floods
+through `connected_component` still includes it.
+
+A Border's vertices are also always **freshly minted**, never `vertex_at_or_create`-shared with a
+coincident vertex belonging to another shape (a shape instance's border corner lands exactly on its
+master's corner, for one) — sharing would let a border drag move an unrelated shape, and would have
+the two owners fight over one position every tick.
+
+An **instance's** Border is the exception to all of the above: it's readonly geometry, its edits
+mirrored from its master's Border. See `.claude/docs/COMPONENTS.md`'s "Shape Components".
 ## Cascades
 
 - **Parent delete cascades to its Border.** `TopologyOps.delete_shape(doc, seed_id)` collects the

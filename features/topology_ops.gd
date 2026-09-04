@@ -976,6 +976,8 @@ static func _copy_border_edge_curve(doc: AssetDocument, parent_from: int, parent
 		return
 	var pe := doc.edges.get_edge(parent_eid)
 	var be := doc.edges.get_edge(border_eid)
+	if be.border_authored:
+		return  # hand-bent: the user's own curve wins over the parent's from here on (reset_border_edits undoes this)
 	be.curve = pe.curve
 	if pe.curve == EdgeData.CurveKind.STRAIGHT:
 		be.cp1 = Vector2.ZERO
@@ -1018,7 +1020,12 @@ static func add_border(doc: AssetDocument, face_id: int) -> int:
 	var offset_pts := _inset_loop(pts, -1.0)
 	var loop := PackedInt32Array()
 	for p in offset_pts:
-		loop.append(vertex_at_or_create(doc, snap_decimal(p)))
+		# ALWAYS a fresh vertex, never `vertex_at_or_create`: a Border's corner routinely lands on
+		# the exact cell some other shape already occupies (a shape instance's own border corner
+		# falls right on its master's corner, for one), and sharing that vertex would make
+		# resync_borders and the other shape's owner fight over the same position -- and, now that a
+		# Border's vertices are hand-editable, would drag the unrelated shape along with it.
+		loop.append(doc.vertices.add(snap_decimal(p)))
 	var n := loop.size()
 	for i in n:
 		connect_vertices(doc, loop[i], loop[(i + 1) % n], f.layer)
@@ -1050,7 +1057,10 @@ static func is_border_face(doc: AssetDocument, face_id: int) -> bool:
 
 
 ## Recomputes every Border face's vertex positions AND per-edge curve (kind + control points) from
-## its current parent's boundary -- a full live re-derive pass, not an incremental per-vertex hook
+## its current parent's boundary, then re-applies whatever the user hand-edited on top: a moved
+## border vertex keeps its offset (`_resync_border_vertex`) and a hand-bent border edge keeps its
+## curve (`EdgeData.border_authored`), while both still track the parent. Its vertex COUNT stays
+## fixed either way -- see `is_border_vertex`. A full live re-derive pass, not an incremental hook
 ## (no single choke point exists for vertex-position mutation: EditTool drag, nudge, mirror/flip,
 ## grid scale, and alignment snap all write straight to VertexStore, see
 ## .claude/docs/BORDER_SHAPES.md). Cheap polygon math per border; safe to call on every live-change
@@ -1079,10 +1089,97 @@ static func resync_borders(doc: AssetDocument) -> void:
 		var offset_pts := _inset_loop(pts, -1.0)
 		var n := f.loop.size()
 		for i in n:
-			doc.vertices.set_pos(int(f.loop[i]), snap_decimal(offset_pts[i]))
+			_resync_border_vertex(doc, f, int(f.loop[i]), snap_decimal(offset_pts[i]))
 		for i in n:
 			_copy_border_edge_curve(doc, int(parent.loop[i]), int(parent.loop[(i + 1) % n]),
 					int(f.loop[i]), int(f.loop[(i + 1) % n]))
+
+
+## One border vertex's share of `resync_borders`: writes `derived + its hand-authored offset`, and
+## records a NEW offset first when the live position has drifted from what the last pass wrote.
+##
+## That drift test is how a hand edit is detected without a vertex-mutation choke point to hook (the
+## same absence `resync_borders` itself exists because of) -- `border_derived` holds the pre-offset
+## position the previous pass derived, so `previous derived + current offset` is exactly what this
+## function last wrote; anything else in the store came from somewhere else, i.e. the user.
+##
+## Recording is SKIPPED whenever the derived position itself changed since the last pass, i.e. the
+## parent moved this tick. That guard is what keeps whole-document transforms (`scale_grid_up`/
+## `_down`, `scale_document_around`, which move a Border's own vertices AND its parent's) from being
+## mistaken for hand edits and permanently baked into the offsets -- the parent moved, so this tick
+## is a pure re-derive. The cost is that a gesture dragging a parent vertex and a border vertex in
+## the SAME tick doesn't record the border half; it snaps back to derived instead.
+##
+## An offset stays a plain world-space delta: it does NOT scale with Grid Scale or mirror with the
+## parent (a known limitation, see .claude/docs/BORDER_SHAPES.md). Zero offsets are pruned so an
+## untouched Border serializes exactly as it did before this feature existed.
+static func _resync_border_vertex(doc: AssetDocument, f: FaceData, bv: int, derived: Vector2) -> void:
+	var offset: Vector2 = f.border_offsets.get(bv, Vector2.ZERO)
+	if f.border_derived.has(bv):
+		var prev_derived: Vector2 = f.border_derived[bv]
+		if prev_derived.is_equal_approx(derived):
+			var last_written := prev_derived + offset
+			var live := doc.vertices.get_pos(bv)
+			if not live.is_equal_approx(last_written):
+				offset += live - last_written
+				if offset.is_equal_approx(Vector2.ZERO):
+					f.border_offsets.erase(bv)
+				else:
+					f.border_offsets[bv] = offset
+	f.border_derived[bv] = derived
+	doc.vertices.set_pos(bv, derived + offset)
+
+
+## Drops every hand edit on Border face `border_id`, snapping it back to the pure derived offset of
+## its parent: clears the per-vertex position offsets and every boundary edge's `border_authored`
+## curve flag (the next `resync_borders` pass then re-derives both). Backs the Layers panel's
+## "Reset Border Shape" item on a Border's own row. No-op on a non-border face.
+static func reset_border_edits(doc: AssetDocument, border_id: int) -> void:
+	var f := doc.faces.get_face(border_id)
+	if f == null or f.border_of == -1:
+		return
+	f.border_offsets.clear()
+	f.border_derived.clear()
+	for eid in boundary_edge_ids(doc, border_id):
+		doc.edges.get_edge(eid).border_authored = false
+
+
+## True if `border_id` currently carries any hand edit at all (a moved vertex or a hand-bent edge)
+## -- what the Layers panel greys "Reset Border Shape" out on.
+static func border_has_edits(doc: AssetDocument, border_id: int) -> bool:
+	var f := doc.faces.get_face(border_id)
+	if f == null or f.border_of == -1:
+		return false
+	if not f.border_offsets.is_empty():
+		return true
+	for eid in boundary_edge_ids(doc, border_id):
+		if doc.edges.get_edge(eid).border_authored:
+			return true
+	return false
+
+
+## True when `vertex_id` belongs to some Border face's own loop. A Border's vertices are editable
+## (drag them, bend their edges -- see `_resync_border_vertex`), but its vertex COUNT is not: the
+## whole live link is an index-for-index mapping onto the parent's loop, so adding or removing one
+## desyncs it permanently. Insert/dissolve/delete gate on this rather than on any lock flag.
+static func is_border_vertex(doc: AssetDocument, vertex_id: int) -> bool:
+	for fid in doc.faces.using_vertex(vertex_id):
+		if doc.faces.get_face(fid).border_of != -1:
+			return true
+	return false
+
+
+## True when `edge_id` is one of some Border face's own boundary edges -- the edge-side counterpart
+## of `is_border_vertex`, used to refuse inserting a vertex onto a Border edge.
+static func is_border_edge(doc: AssetDocument, edge_id: int) -> bool:
+	var e := doc.edges.get_edge(edge_id)
+	if e == null:
+		return false
+	for fid in doc.faces.using_vertex(e.a):
+		var f := doc.faces.get_face(fid)
+		if f.border_of != -1 and f.has_vertex(e.b):
+			return true
+	return false
 
 
 ## Fills the cycle enclosing grid-space point `p` with a new face on `layer`, returning its id — or
@@ -1606,6 +1703,8 @@ static func insert_vertex_on_edge(doc: AssetDocument, edge_id: int, pos: Vector2
 	var e := doc.edges.get_edge(edge_id)
 	if e == null:
 		return -1
+	if is_border_edge(doc, edge_id):
+		return -1  # a Border tracks its parent index-for-index; growing its loop would desync it forever
 	var a := e.a
 	var b := e.b
 	# `pos` coinciding with an endpoint (e.g. a near-miss click that still rounds to that vertex's

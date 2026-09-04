@@ -947,6 +947,115 @@ func test_resync_borders_reasserts_the_behind_parent_slot() -> void:
 	assert_eq(doc.faces.ids_in_layer(layer), [border_id, parent])
 
 
+## --- Hand-edited Borders (offsets survive resync, the link keeps working) -----------------------
+
+## A dragged Border vertex sticks instead of snapping back, and still follows the parent afterwards:
+## the recorded offset rides on top of the freshly derived position every pass.
+func test_border_vertex_edit_is_recorded_and_survives_a_parent_move() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var border_id := TopologyOps.add_border(doc, fid)
+	TopologyOps.resync_borders(doc)  # seeds the derived reference
+	var bf := doc.faces.get_face(border_id)
+	var bv := int(bf.loop[0])
+	var derived := doc.vertices.get_pos(bv)
+	doc.vertices.set_pos(bv, derived + Vector2(3, 0))  # the hand edit
+	TopologyOps.resync_borders(doc)
+	assert_eq(doc.vertices.get_pos(bv), derived + Vector2(3, 0))
+	assert_eq(bf.border_offsets[bv], Vector2(3, 0))
+	# now move the parent: the border still tracks it, carrying the tweak along
+	for v in doc.faces.get_face(fid).loop:
+		doc.vertices.set_pos(int(v), doc.vertices.get_pos(int(v)) + Vector2(10, 0))
+	TopologyOps.resync_borders(doc)
+	assert_eq(doc.vertices.get_pos(bv), derived + Vector2(13, 0))
+	assert_eq(bf.border_offsets[bv], Vector2(3, 0))
+
+
+## The guard that keeps whole-document transforms out of the offsets: when the parent moved this
+## tick, the border's own displacement is its own re-derive, not a hand edit.
+func test_border_offsets_not_recorded_when_the_parent_moved_the_same_tick() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var border_id := TopologyOps.add_border(doc, fid)
+	TopologyOps.resync_borders(doc)
+	var bf := doc.faces.get_face(border_id)
+	# grid-scale-style bulk move: parent AND border vertices displaced together
+	for v in bf.loop:
+		doc.vertices.set_pos(int(v), doc.vertices.get_pos(int(v)) + Vector2(10, 0))
+	for v in doc.faces.get_face(fid).loop:
+		doc.vertices.set_pos(int(v), doc.vertices.get_pos(int(v)) + Vector2(10, 0))
+	TopologyOps.resync_borders(doc)
+	assert_true(bf.border_offsets.is_empty())
+
+
+## A hand-bent Border edge stops following its parent edge's curve; an untouched one keeps following.
+func test_border_authored_edge_keeps_its_own_curve() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var border_id := TopologyOps.add_border(doc, fid)
+	var bf := doc.faces.get_face(border_id)
+	var pf := doc.faces.get_face(fid)
+	var authored := doc.edges.get_edge(doc.edges.find_between(int(bf.loop[0]), int(bf.loop[1])))
+	authored.set_control_from_world(doc.vertices.get_pos(int(bf.loop[0])), doc.vertices.get_pos(int(bf.loop[1])), 0, Vector2(0, 0))
+	assert_true(authored.border_authored)
+	var mine := authored.cp1
+	# bow the matching PARENT edge a different way
+	var parent_edge := doc.edges.get_edge(doc.edges.find_between(int(pf.loop[0]), int(pf.loop[1])))
+	parent_edge.curve = EdgeData.CurveKind.QUAD
+	parent_edge.cp1 = Vector2(0, 9)
+	TopologyOps.resync_borders(doc)
+	assert_eq(authored.cp1, mine)  # the hand-bent one held
+	var untouched := doc.edges.get_edge(doc.edges.find_between(int(bf.loop[1]), int(bf.loop[2])))
+	var parent_next := doc.edges.get_edge(doc.edges.find_between(int(pf.loop[1]), int(pf.loop[2])))
+	parent_next.curve = EdgeData.CurveKind.QUAD
+	parent_next.cp1 = Vector2(0, 5)
+	TopologyOps.resync_borders(doc)
+	assert_eq(untouched.cp1, Vector2(0, 5))  # the untouched one still follows
+
+
+func test_reset_border_edits_drops_offsets_and_authored_curves() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var border_id := TopologyOps.add_border(doc, fid)
+	TopologyOps.resync_borders(doc)
+	var bf := doc.faces.get_face(border_id)
+	var bv := int(bf.loop[0])
+	var derived := doc.vertices.get_pos(bv)
+	doc.vertices.set_pos(bv, derived + Vector2(3, 0))
+	doc.edges.get_edge(doc.edges.find_between(int(bf.loop[0]), int(bf.loop[1]))).border_authored = true
+	TopologyOps.resync_borders(doc)
+	assert_true(TopologyOps.border_has_edits(doc, border_id))
+	TopologyOps.reset_border_edits(doc, border_id)
+	assert_false(TopologyOps.border_has_edits(doc, border_id))
+	TopologyOps.resync_borders(doc)
+	assert_eq(doc.vertices.get_pos(bv), derived)
+
+
+## The vertex COUNT stays locked even though positions/curves are now editable -- the live link is
+## an index-for-index mapping onto the parent loop.
+func test_border_loop_size_is_locked_against_insert_and_dissolve() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var border_id := TopologyOps.add_border(doc, fid)
+	var bf := doc.faces.get_face(border_id)
+	var eid := doc.edges.find_between(int(bf.loop[0]), int(bf.loop[1]))
+	assert_true(TopologyOps.is_border_edge(doc, eid))
+	assert_true(TopologyOps.is_border_vertex(doc, int(bf.loop[0])))
+	var mid := (doc.vertices.get_pos(int(bf.loop[0])) + doc.vertices.get_pos(int(bf.loop[1]))) * 0.5
+	assert_eq(TopologyOps.insert_vertex_on_edge(doc, eid, mid), -1)
+	assert_eq(bf.loop.size(), 4)
+	# an ordinary shape edge is of course still insertable
+	var pf := doc.faces.get_face(fid)
+	var pe := doc.edges.find_between(int(pf.loop[0]), int(pf.loop[1]))
+	assert_false(TopologyOps.is_border_edge(doc, pe))
+	assert_ne(TopologyOps.insert_vertex_on_edge(doc, pe, Vector2(8, 4)), -1)
+
+
 ## A Border sits fully opaque directly behind its parent, so hiding only the parent just swapped
 ## one flat fill for a slightly bigger one -- the shape still looked painted. Hide cascades now.
 func test_set_shape_hidden_cascades_to_the_border() -> void:

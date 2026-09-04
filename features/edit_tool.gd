@@ -158,8 +158,9 @@ func on_pressed(cell: Vector2i, additive: bool) -> void:
 		ctx.canvas.set_select_box(cell, cell)
 		return
 
-	# Vertex mode: pressing an edge inserts a vertex and immediately drags it (one undo).
-	if mode == Mode.VERTEX and kind == SelectionModel.Kind.EDGE:
+	# Vertex mode: pressing an edge inserts a vertex and immediately drags it (one undo). A Border
+	# edge is exempt -- its loop size is locked to its parent's (TopologyOps.is_border_edge).
+	if mode == Mode.VERTEX and kind == SelectionModel.Kind.EDGE and not TopologyOps.is_border_edge(ctx.doc, id):
 		ctx.begin_change()
 		_change_open = true
 		var v := TopologyOps.insert_vertex_on_edge(ctx.doc, id, _insert_point(cell))
@@ -365,7 +366,8 @@ func on_secondary(cell: Vector2i) -> void:
 		return
 	if mode == Mode.VERTEX:
 		var hit := _pick()
-		if hit["kind"] == SelectionModel.Kind.VERTEX:
+		# A Border vertex is exempt: its loop is index-locked to its parent's (TopologyOps.is_border_vertex).
+		if hit["kind"] == SelectionModel.Kind.VERTEX and not TopologyOps.is_border_vertex(ctx.doc, hit["id"]):
 			ctx.begin_change()
 			TopologyOps.dissolve_vertex(ctx.doc, hit["id"])
 			ctx.selection.clear()
@@ -373,7 +375,7 @@ func on_secondary(cell: Vector2i) -> void:
 			DebugLog.line("[edit] dissolve v%d" % hit["id"])
 	elif mode == Mode.EDGE:
 		var hit := _pick()
-		if hit["kind"] == SelectionModel.Kind.EDGE:
+		if hit["kind"] == SelectionModel.Kind.EDGE and not TopologyOps.is_border_edge(ctx.doc, hit["id"]):
 			ctx.begin_change()
 			var v := TopologyOps.insert_vertex_on_edge(ctx.doc, hit["id"], _insert_point(cell))
 			ctx.canvas.add_edit_focus_vertex(v)

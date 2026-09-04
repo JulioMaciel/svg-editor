@@ -111,6 +111,10 @@ signal shape_select_kind_requested(seed_id: int, select_kind: int)
 signal shape_add_border_requested(seed_id: int)
 ## Right-click "Remove Border" on a Border's own row -- deletes just that face (no cascade upward).
 signal shape_remove_border_requested(seed_id: int)
+## Right-click "Reset Border Shape" on a Border's own row -- drops every hand edit (moved vertices,
+## hand-bent edges) so it snaps back to the pure derived offset of its parent, see
+## TopologyOps.reset_border_edits.
+signal shape_reset_border_requested(seed_id: int)
 ## Right-click "Mark as Tint Target"/"Remove Tint Target" on a single shape row -- see
 ## FaceStore.set_tint_target / .claude/docs/CREATURE_COLOR_VARIANTS.md.
 signal shape_tint_target_requested(seed_id: int, value: bool)
@@ -166,7 +170,7 @@ enum _MenuId { SELECT_ALL, DUPLICATE, COPY, MERGE_DOWN, MOVE_SELECTION, ADD_SUBL
 	SIDE_H_LEFT, SIDE_H_CENTER, SIDE_H_RIGHT, SIDE_V_TOP, SIDE_V_CENTER, SIDE_V_BOTTOM, SIDE_R_INNER, SIDE_R_OUTER, FORCE_CHILDREN_NAMES, DELETE,
 	MAKE_COMPONENT, REMOVE_COMPONENT, ADD_INSTANCE, SWAP_HORIZONTAL, ALLOW_OVERRIDES, LOCK_COLORS, DETACH_INSTANCE }
 enum _ShapePopupMode { MULTI, SINGLE }
-enum _ShapeMenuId { DUPLICATE, DELETE, SELECT_VERTICES, SELECT_EDGES, SELECT_FACES, SELECT_SHAPE, ADD_BORDER, REMOVE_BORDER, MARK_TINT_TARGET, UNMARK_TINT_TARGET,
+enum _ShapeMenuId { DUPLICATE, DELETE, SELECT_VERTICES, SELECT_EDGES, SELECT_FACES, SELECT_SHAPE, ADD_BORDER, REMOVE_BORDER, RESET_BORDER, MARK_TINT_TARGET, UNMARK_TINT_TARGET,
 	SIDE_H_LEFT, SIDE_H_CENTER, SIDE_H_RIGHT, SIDE_V_TOP, SIDE_V_CENTER, SIDE_V_BOTTOM, SIDE_R_INNER, SIDE_R_OUTER, USE_PARENT_NAME, COPY_PAINTING, PASTE_PAINTING,
 	MAKE_SHAPE_COMPONENT, REMOVE_SHAPE_COMPONENT, ADD_SHAPE_INSTANCE, SHAPE_SWAP_HORIZONTAL, SHAPE_ALLOW_OVERRIDES, SHAPE_LOCK_COLORS, DETACH_SHAPE_INSTANCE }
 enum _MultiMenuId { GROUP }
@@ -692,6 +696,8 @@ func _on_shape_context(layer_id: int, seed_id: int, screen_pos: Vector2) -> void
 		if TopologyOps.is_border_face(_doc, seed_id):
 			if not ShapeComponentOps.is_shape_instance(_doc, _doc.faces.get_face(seed_id).border_of):
 				_shape_popup.add_item("Remove Border", _ShapeMenuId.REMOVE_BORDER)
+				_shape_popup.add_item("Reset Border Shape", _ShapeMenuId.RESET_BORDER)
+				_shape_popup.set_item_disabled(_shape_popup.get_item_index(_ShapeMenuId.RESET_BORDER), not TopologyOps.border_has_edits(_doc, seed_id))
 		elif not TopologyOps.has_border(_doc, seed_id) and not ShapeComponentOps.is_shape_instance(_doc, seed_id):
 			_shape_popup.add_item("Add Border", _ShapeMenuId.ADD_BORDER)
 		var tint_face := _doc.faces.get_face(seed_id)
@@ -807,6 +813,8 @@ func _on_shape_popup_action(id: int) -> void:
 					shape_add_border_requested.emit(seed_id)
 				_ShapeMenuId.REMOVE_BORDER:
 					shape_remove_border_requested.emit(seed_id)
+				_ShapeMenuId.RESET_BORDER:
+					shape_reset_border_requested.emit(seed_id)
 				_ShapeMenuId.MARK_TINT_TARGET:
 					shape_tint_target_requested.emit(seed_id, true)
 				_ShapeMenuId.UNMARK_TINT_TARGET:

@@ -507,6 +507,7 @@ func _build_ui() -> void:
 	_layers.shape_move_to_layer_requested.connect(_on_shape_move_to_layer_requested)
 	_layers.shape_add_border_requested.connect(_on_shape_add_border_requested)
 	_layers.shape_remove_border_requested.connect(_on_shape_remove_border_requested)
+	_layers.shape_reset_border_requested.connect(_on_shape_reset_border_requested)
 	_layers.shape_tint_target_requested.connect(_on_shape_tint_target_requested)
 	_layers.shape_side_requested.connect(_on_shape_side_requested)
 	_layers.shape_use_parent_name_requested.connect(_on_shape_use_parent_name_requested)
@@ -1567,10 +1568,15 @@ func _delete_selected() -> void:
 	_ctx.begin_change()
 	for fid in _selection.of_kind(SelectionModel.Kind.FACE):
 		TopologyOps.delete_face(_doc, fid)
+	# A Border's own vertices/edges are skipped: its loop size is locked to its parent's, so removing
+	# one would desync the live link permanently (TopologyOps.is_border_vertex). Selecting the Border
+	# FACE and deleting still removes the whole Border, which is the sanctioned way out.
 	for eid in _selection.of_kind(SelectionModel.Kind.EDGE):
-		TopologyOps.delete_edge_or_straighten(_doc, eid)
+		if not TopologyOps.is_border_edge(_doc, eid):
+			TopologyOps.delete_edge_or_straighten(_doc, eid)
 	for vid in _selection.of_kind(SelectionModel.Kind.VERTEX):
-		TopologyOps.dissolve_vertex(_doc, vid)
+		if not TopologyOps.is_border_vertex(_doc, vid):
+			TopologyOps.dissolve_vertex(_doc, vid)
 	_selection.clear()
 	_ctx.end_change()
 	DebugLog.line("[delete]")
@@ -2606,6 +2612,17 @@ func _on_shape_remove_border_requested(seed_id: int) -> void:
 	_ctx.end_change()
 	_refresh_layers()
 	DebugLog.line("[layers] removed border seed=%d" % seed_id)
+
+
+## Layers panel "Reset Border Shape" (right-click a Border's own row) -- drops every hand edit so
+## the Border snaps back to the pure derived 1-unit offset of its parent. See
+## TopologyOps.reset_border_edits / .claude/docs/BORDER_SHAPES.md.
+func _on_shape_reset_border_requested(seed_id: int) -> void:
+	_ctx.begin_change()
+	TopologyOps.reset_border_edits(_doc, seed_id)
+	_ctx.end_change()
+	_refresh_layers()
+	DebugLog.line("[layers] reset border shape seed=%d" % seed_id)
 
 
 ## Layers panel "Mark as Tint Target"/"Remove Tint Target" -- same "no undo, no emit_changed" pattern

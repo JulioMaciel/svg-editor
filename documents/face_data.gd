@@ -36,7 +36,9 @@ var use_parent_name: bool = false  # opts this shape into TopologyOps.shape_uses
 	# `name`/the "Shape N" fallback. Only takes effect while at least one side tag above is set
 	# (see shape_uses_parent_name); also forced on regardless of this flag when the owning
 	# LayerData.force_children_names is set.
-var border_of: int = -1  # -1: not a border. Otherwise the id of the parent face this is a live-linked 1-unit-outward Border for -- see .claude/docs/BORDER_SHAPES.md. Border geometry is derived (TopologyOps.resync_borders), never hand-edited.
+var border_of: int = -1  # -1: not a border. Otherwise the id of the parent face this is a live-linked 1-unit-outward Border for -- see .claude/docs/BORDER_SHAPES.md. Border geometry is derived (TopologyOps.resync_borders) and then nudged by border_offsets below.
+var border_offsets: Dictionary[int, Vector2] = {}  # border-only: this face's vertex id -> the hand-authored delta added on top of its derived position, so a tweaked Border still tracks its parent. Recorded by resync_borders itself, cleared by TopologyOps.reset_border_edits.
+var border_derived: Dictionary[int, Vector2] = {}  # border-only, TRANSIENT (never persisted): the pre-offset position resync_borders derived last tick, the reference the next tick diffs the live position against to tell a hand edit apart from its own write. Empty = reseed without recording.
 var tint_target: bool = false  # Atlas Export: this face's fill is replaced per color-variant bake (e.g. creature skin) -- see .claude/docs/CREATURE_COLOR_VARIANTS.md. Only honored when flat-fill (gradient == null and pattern_recipe == -1); silently ignored otherwise.
 
 ## Shape Component/Instance (see .claude/docs/COMPONENTS.md's "Shape Components" section) --
@@ -107,6 +109,12 @@ func to_json() -> Dictionary:
 		d["use_parent_name"] = true
 	if border_of != -1:
 		d["border_of"] = border_of
+		if not border_offsets.is_empty():
+			var bo: Dictionary = {}
+			for key in border_offsets:
+				var off: Vector2 = border_offsets[key]
+				bo[str(key)] = [off.x, off.y]
+			d["border_offsets"] = bo
 	if tint_target:
 		d["tint_target"] = true
 	if component_master:
@@ -151,6 +159,10 @@ static func from_json(d: Dictionary) -> FaceData:
 	f.side_r = String(d.get("side_r", ""))
 	f.use_parent_name = bool(d.get("use_parent_name", false))
 	f.border_of = int(d.get("border_of", -1))
+	var bo: Dictionary = d.get("border_offsets", {})
+	for key in bo:
+		var pair: Array = bo[key]
+		f.border_offsets[int(key)] = Vector2(float(pair[0]), float(pair[1]))
 	f.tint_target = bool(d.get("tint_target", false))
 	f.component_master = bool(d.get("component_master", false))
 	f.instance_of = int(d.get("instance_of", -1))

@@ -471,6 +471,53 @@ func test_instance_border_vertices_are_treated_as_locked_geometry() -> void:
 		assert_false(ShapeComponentOps.is_instance_border_vertex(doc, int(v)))
 
 
+## A hand edit on the MASTER's Border reaches every instance's Border -- an instance Border is
+## readonly geometry, so the master's offsets/authored curves are the only source it has.
+func test_master_border_hand_edits_propagate_to_the_instance_border() -> void:
+	var doc := AssetDocument.new()
+	var l := doc.layers.add("head")
+	var fid := _square(doc, l, Vector2i(8, 8))
+	var master_border := TopologyOps.add_border(doc, fid)
+	ShapeComponentOps.set_shape_component_master(doc, fid, true)
+	var inst := ShapeComponentOps.add_shape_instance(doc, fid)
+	TopologyOps.resync_borders(doc)
+	var mb := doc.faces.get_face(master_border)
+	var mv := int(mb.loop[0])
+	doc.vertices.set_pos(mv, doc.vertices.get_pos(mv) + Vector2(3, 0))
+	doc.edges.get_edge(doc.edges.find_between(int(mb.loop[0]), int(mb.loop[1]))).border_authored = true
+	TopologyOps.resync_borders(doc)  # records the master's offset
+	ShapeComponentOps.resync_shape_instances(doc)
+	TopologyOps.resync_borders(doc)
+	var ib := doc.faces.get_face(TopologyOps.find_border(doc, inst))
+	assert_eq(ib.border_offsets[int(ib.loop[0])], Vector2(3, 0))
+	assert_true(doc.edges.get_edge(doc.edges.find_between(int(ib.loop[0]), int(ib.loop[1]))).border_authored)
+	# and the instance's border vertex actually sits 3 units off its own derived position
+	var plain := int(ib.loop[1])
+	var tweaked := int(ib.loop[0])
+	assert_eq(doc.vertices.get_pos(tweaked) - doc.vertices.get_pos(plain),
+		doc.vertices.get_pos(mv) - doc.vertices.get_pos(int(mb.loop[1])))
+
+
+## An instance Border never records hand edits of its own -- _sync_border_edits clears the derive
+## reference every tick, so anything written onto it snaps back to the master's own version.
+func test_instance_border_does_not_record_its_own_edits() -> void:
+	var doc := AssetDocument.new()
+	var l := doc.layers.add("head")
+	var fid := _square(doc, l, Vector2i(8, 8))
+	assert_ne(TopologyOps.add_border(doc, fid), -1)
+	ShapeComponentOps.set_shape_component_master(doc, fid, true)
+	var inst := ShapeComponentOps.add_shape_instance(doc, fid)
+	TopologyOps.resync_borders(doc)
+	var ib := doc.faces.get_face(TopologyOps.find_border(doc, inst))
+	var bv := int(ib.loop[0])
+	var before := doc.vertices.get_pos(bv)
+	doc.vertices.set_pos(bv, before + Vector2(5, 5))
+	ShapeComponentOps.resync_shape_instances(doc)
+	TopologyOps.resync_borders(doc)
+	assert_true(ib.border_offsets.is_empty())
+	assert_eq(doc.vertices.get_pos(bv), before)
+
+
 ## Hiding an instance shape then minting its Border must not leave the Border visible on its own.
 func test_instance_border_minted_hidden_when_the_instance_is_hidden() -> void:
 	var doc := AssetDocument.new()

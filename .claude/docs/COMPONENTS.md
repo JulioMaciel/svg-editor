@@ -340,7 +340,13 @@ layer-level one:
   so `owning_instance_vertex` doesn't catch them — `ShapeComponentOps.is_instance_border_vertex`
   (a `faces.using_vertex` scan for a Border face whose parent is a shape instance) is the extra
   predicate both `EditTool._vertex_is_instance_locked` and `CanvasView._vertex_is_instance_locked`
-  OR in, so Vertex/Edge/Curve mode neither draws nor picks its handles. Color is the one axis that
+  OR in, so Vertex/Edge/Curve mode neither draws nor picks its handles. That readonly-ness holds
+  even though a MASTER's Border is now hand-editable (`.claude/docs/BORDER_SHAPES.md`'s
+  "Hand-editable geometry") — the master's edits ride along instead: `_sync_border_edits` copies its
+  `border_offsets` and its `border_authored` edge curves onto the instance's Border every tick
+  (index-mapped through the same loop reversal a flipped instance applies to its face, offsets
+  X-negated), and clears the instance border's own `border_derived` so `resync_borders` can never
+  mistake it for a hand edit of its own. Color is the one axis that
   may diverge: `record_fill_override` accepts an instance Border via `_instance_border_master`
   (which gates on the PARENT instance's `instance_unlocked`) and stores the override in the Border
   face's own `instance_fill_override`/`_color` pair — reused there even though a Border's own

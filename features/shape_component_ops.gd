@@ -362,11 +362,14 @@ static func _resync_one_shape_instance(doc: AssetDocument, instance_fid: int) ->
 ## independent override and the Layers panel withholds Add/Remove Border on an instance entirely
 ## (see LayersPanel._on_shape_context) rather than letting a click get undone on the next tick.
 ##
-## Only tint (fill/gradient/pattern_recipe) is copied across; the border's own GEOMETRY is left to
-## TopologyOps.resync_borders, which runs right after this pass and re-derives it from the
-## instance's freshly-transformed parent face for free. The master border's gradient endpoints go
-## through the master SHAPE's bbox transform, same as the face's own -- `_transform_point` is
-## affine, so it maps any point in the master's space, not just points inside that bbox.
+## The border's own DERIVED geometry is left to TopologyOps.resync_borders, which runs right after
+## this pass and re-derives it from the instance's freshly-transformed parent face for free. What
+## does get copied here is tint (fill/gradient/pattern_recipe) plus the master border's HAND EDITS
+## -- its per-vertex `border_offsets` and its hand-bent edge curves (`EdgeData.border_authored`,
+## see .claude/docs/BORDER_SHAPES.md) -- since an instance's Border is readonly geometry, so those
+## can only ever come from the master. The master border's gradient endpoints go through the master
+## SHAPE's bbox transform, same as the face's own -- `_transform_point` is affine, so it maps any
+## point in the master's space, not just points inside that bbox.
 static func _sync_border(doc: AssetDocument, instance_fid: int, inst: FaceData,
 		bbox: Dictionary) -> void:
 	var master_border := TopologyOps.find_border(doc, inst.instance_of)
@@ -396,6 +399,56 @@ static func _sync_border(doc: AssetDocument, instance_fid: int, inst: FaceData,
 		doc.faces.set_fill(inst_border, ib.instance_fill_override_color)
 	else:
 		doc.faces.set_fill(inst_border, mb.fill)
+	_sync_border_edits(doc, mb, ib, inst.instance_flip_h)
+
+
+## Copies the master Border's hand edits onto the instance's Border. Both borders were built by
+## TopologyOps.add_border straight off their own parent's loop, in order, so border index i tracks
+## parent-loop index i on each side; the instance's parent loop is the master's REVERSED when
+## flipped (see `_resync_one_shape_instance`), which is the whole content of `m` below. Vertex
+## offsets X-negate under flip (same rule as a curve control offset); an edge's curve additionally
+## swaps cp1/cp2 whenever the two edges disagree on which endpoint they store first, exactly as
+## TopologyOps._copy_border_edge_curve handles that same disagreement.
+##
+## `ib.border_derived` is cleared unconditionally: that dict is the reference resync_borders diffs
+## against to spot a HAND edit, and an instance Border must never record one of its own (its handles
+## aren't even shown). Clearing it makes the next pass a pure reseed, so the offsets written here
+## are the only ones it ever applies.
+static func _sync_border_edits(doc: AssetDocument, mb: FaceData, ib: FaceData, flip_h: bool) -> void:
+	ib.border_derived.clear()
+	ib.border_offsets.clear()
+	var n := ib.loop.size()
+	if mb.loop.size() != n:
+		return
+	for i in n:
+		var j := (n - 1 - i) if flip_h else i
+		var master_vid := int(mb.loop[j])
+		if mb.border_offsets.has(master_vid):
+			ib.border_offsets[int(ib.loop[i])] = _mirror_offset_x(mb.border_offsets[master_vid], flip_h)
+	for i in n:
+		var ia := int(ib.loop[i])
+		var ib_end := int(ib.loop[(i + 1) % n])
+		var ma := int(mb.loop[(n - 1 - i) if flip_h else i])
+		var mb_end := int(mb.loop[(n - 1 - (i + 1) % n) if flip_h else (i + 1) % n])
+		var inst_eid := doc.edges.find_between(ia, ib_end)
+		var master_eid := doc.edges.find_between(ma, mb_end)
+		if inst_eid == -1 or master_eid == -1:
+			continue
+		var me := doc.edges.get_edge(master_eid)
+		var ie := doc.edges.get_edge(inst_eid)
+		ie.border_authored = me.border_authored
+		if not me.border_authored:
+			continue  # not hand-bent: TopologyOps._copy_border_edge_curve derives it from the instance's own parent edge instead
+		ie.curve = me.curve
+		var swap := (me.a != ma) != (ie.a != ia)
+		var src1: Vector2 = me.cp2 if swap else me.cp1
+		var src2: Vector2 = me.cp1 if swap else me.cp2
+		var xs1: Array[Vector2] = me.extra_cp2 if swap else me.extra_cp1
+		var xs2: Array[Vector2] = me.extra_cp1 if swap else me.extra_cp2
+		ie.cp1 = _mirror_offset_x(src1, flip_h)
+		ie.cp2 = _mirror_offset_x(src2, flip_h)
+		ie.extra_cp1 = _mirror_offsets_x(xs1, flip_h)
+		ie.extra_cp2 = _mirror_offsets_x(xs2, flip_h)
 
 
 ## Removes any instance-owned vertex/edge whose master counterpart no longer exists, pruning the
