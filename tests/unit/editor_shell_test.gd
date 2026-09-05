@@ -490,3 +490,35 @@ func test_match_button_enables_in_curve_mode_for_a_coincident_curve() -> void:
 	assert_true(shell._curve_kind_panel.visible)
 	assert_eq(shell._curve_match_count(), 2)
 	assert_false(shell._curve_kind_panel.match_button().disabled)
+
+
+## A shape dropped from the toolbar comes up already selected AND edit-focused: AddShapeTool's
+## shape_added carries the new face + layer, the shell selects that row in the Layers panel, and the
+## panel's own panel_selection_changed resolves it into CanvasView's edit focus + the real selection.
+func test_added_shape_is_selected_and_focused() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	shell._on_toolbar(ToolBar.Btn.ADD_SQUARE)
+	shell._tools.add_tool().on_pressed(Vector2i(8, 8), false)
+	await _await_frames(2)  # LayersPanel._deferred_refresh / _deferred_refresh_layers
+	var fid: int = shell._doc.faces.ids()[0]
+	assert_true(shell._selection.has(SelectionModel.Kind.FACE, fid))
+	assert_true(shell._layers._selected_shape_keys.has("%d:%d" % [layer_id, fid]))
+	assert_eq(shell._tools.edit_mode(), EditTool.Mode.VERTEX)  # unchanged hand-off to Vertex mode
+	for v in shell._doc.faces.get_face(fid).loop:
+		assert_true(shell._canvas._edit_focus_vertices.has(int(v)))
+
+
+## Dropping a second shape re-selects only the new one -- the panel's multi-select is replaced, not
+## extended, so edit focus follows the shape the user just made rather than accumulating.
+func test_added_shape_replaces_previous_selection() -> void:
+	var shell := await _mount_shell()
+	shell._on_toolbar(ToolBar.Btn.ADD_SQUARE)
+	shell._tools.add_tool().on_pressed(Vector2i(8, 8), false)
+	shell._tools.add_tool().on_pressed(Vector2i(40, 40), false)
+	await _await_frames(2)
+	var ids: Array[int] = shell._doc.faces.ids()
+	assert_eq(ids.size(), 2)
+	assert_eq(shell._layers._selected_shape_keys.size(), 1)
+	assert_true(shell._selection.has(SelectionModel.Kind.FACE, ids[1]))
+	assert_false(shell._selection.has(SelectionModel.Kind.FACE, ids[0]))

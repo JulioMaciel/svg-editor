@@ -144,7 +144,7 @@ func confirm_active() -> void:
 		_active.confirm()
 
 
-func _on_shape_added() -> void:
+func _on_shape_added(_face_id: int, _layer_id: int) -> void:
 	set_edit_mode(EditTool.Mode.VERTEX)
 
 

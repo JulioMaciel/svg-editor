@@ -779,6 +779,22 @@ func _on_shape_context(layer_id: int, seed_id: int, screen_pos: Vector2) -> void
 	_shape_popup.popup()
 
 
+## Replaces this panel's whole multi-select with just one shape row, exactly as a plain click on it
+## would -- minus the click's `shape_select_requested` side effects (marking the row's layer active,
+## switching the toolbar to Shape mode). editor_shell calls this when a freshly-created shape should
+## come up already selected (see _on_shape_created), which is also what scopes CanvasView's edit
+## focus onto it via `panel_selection_changed`. The row may not exist yet in the current row list
+## (its layer collapsed, or the refresh for the new shape still pending) -- harmless, the key is
+## what `_shape_selected` reads, and it auto-expands the owning layer on the next refresh().
+func select_shape(layer_id: int, seed_id: int) -> void:
+	_selected_shape_keys.clear()
+	_selected_layer_ids.clear()
+	_selected_shape_keys[_shape_key(layer_id, seed_id)] = {"layer_id": layer_id, "seed_id": seed_id}
+	_emit_panel_selection()
+	_persist_state()
+	_deferred_refresh()
+
+
 ## Clears this panel's multi-select entirely -- used after a one-shot context-menu action fires
 ## (Duplicate, Group, "Select ...") and by editor_shell when a canvas click lands on empty space.
 func clear_selection() -> void:

@@ -3,12 +3,13 @@ extends Tool
 ## Creation tool: a click drops a ready-made shape (square by default; see ShapeTypes for the
 ## others) centered on the clicked cell (active layer, current fill; no outline -- outlines are set
 ## explicitly via the Layers panel's "Set Outline" action, never at creation time, see
-## TopologyOps.apply_outline_style), then emits `shape_added` so the shell hands off to Vertex mode
-## for immediate deforming.
+## TopologyOps.apply_outline_style), then emits `shape_added` (carrying the new face and the layer
+## it landed on) so the shell hands off to Vertex mode for immediate deforming AND selects the fresh
+## shape in the Layers panel, which is what actually scopes canvas edit focus onto it.
 ## The active shape is chosen via set_shape_type, one call per dedicated Add-shape toolbar button;
 ## the shell persists the choice via Settings.
 
-signal shape_added
+signal shape_added(face_id: int, layer_id: int)
 signal shape_type_changed(t: int)
 
 const DEFAULT_HALF := 4
@@ -61,7 +62,7 @@ func on_pressed(cell: Vector2i, _additive: bool) -> void:
 		for v in ctx.doc.faces.get_face(fid).loop:
 			ctx.canvas.add_edit_focus_vertex(int(v))
 	DebugLog.line("[add] %s f%d at %d,%d" % [ShapeTypes.label(shape_type), fid, cell.x, cell.y])
-	shape_added.emit()  # the shell hands off to Vertex mode, whose deactivate() clears the preview
+	shape_added.emit(fid, ctx.active_layer)  # the shell hands off to Vertex mode, whose deactivate() clears the preview
 
 
 ## Switches the shape the next click drops and refreshes the ghost preview. The shell persists the

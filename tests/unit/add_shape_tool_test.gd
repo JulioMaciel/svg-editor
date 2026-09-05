@@ -44,12 +44,16 @@ func test_press_adds_shape_and_emits() -> void:
 	var s := _setup()
 	var add: AddShapeTool = s["add"]
 	var doc: AssetDocument = s["doc"]
-	var emitted := [false]
-	add.shape_added.connect(func() -> void: emitted[0] = true)
+	var ctx: ToolContext = s["ctx"]
+	var emitted: Array[Vector2i] = []
+	add.shape_added.connect(func(fid: int, lid: int) -> void: emitted.append(Vector2i(fid, lid)))
 	add.on_pressed(Vector2i(8, 8), false)
 	assert_eq(doc.faces.size(), 1)
 	assert_eq(doc.vertices.size(), 4)
-	assert_true(emitted[0])
+	assert_eq(emitted.size(), 1)
+	# The signal carries the new face + its layer so the shell can select that row in the Layers panel.
+	assert_eq(emitted[0].x, doc.faces.ids()[0])
+	assert_eq(emitted[0].y, ctx.active_layer)
 
 
 func test_set_shape_type_changes_dropped_geometry() -> void:

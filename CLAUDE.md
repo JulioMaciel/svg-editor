@@ -226,6 +226,13 @@ and what EditTool may touch, and an EMPTY focus means "no restriction at all" â€
 a selected layer emitting nothing was a bug (Vertex mode kept showing every layer's handles). Only a
 shape row additionally mirrors into the real `SelectionModel`; a layer row deliberately does not,
 since selecting every face in a layer would arm the next paint/nudge over the whole thing.
+Dropping a shape from the toolbar goes through this same path rather than touching focus/selection
+directly: `AddShapeTool.shape_added` carries the new face + its layer, `editor_shell
+._on_shape_created` calls `LayersPanel.select_shape` (the programmatic twin of a plain row click,
+minus the click's active-layer/Shape-mode side effects), and the panel's own
+`panel_selection_changed` resolves both the canvas edit focus and the real selection â€” so a fresh
+shape comes up selected, focused, and with its layer auto-expanded in the panel, while
+`ToolController._on_shape_added`'s hand-off to Vertex mode is unchanged.
 
 **Layer mode snaps by bounding box, against every other layer.** Every other EditTool mode's
 smart-align magnet (`_apply_alignment`) pairs each dragged vertex against candidates scoped by

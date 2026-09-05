@@ -914,6 +914,7 @@ func _setup_tools() -> void:
 	_tools.deactivate_all()  # no mode/tool active at boot -- canvas is pan/zoom-only until picked
 	_tools.changed.connect(_refresh_tool_ui)
 	_tools.add_tool().shape_type_changed.connect(_on_add_shape_type_changed)
+	_tools.add_tool().shape_added.connect(_on_shape_created)
 	_tools.add_tool().set_shape_type(Settings.get_int(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_ADD_SHAPE, ShapeTypes.Type.SQUARE))
 	_tools.gradient_handle_tool().gradient_target_changed.connect(_on_gradient_target_changed)
 	_tools.dup_scale_tool().duplicated.connect(_on_dup_scale_duplicated)
@@ -2047,6 +2048,17 @@ func _on_curve_paste_requested() -> void:
 ## boot resumes with the same shape ready to drop.
 func _on_add_shape_type_changed(t: int) -> void:
 	Settings.set_int(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_ADD_SHAPE, t)
+
+
+## AddShapeTool dropped a shape -- select its row in the Layers panel, which (via
+## panel_selection_changed -> _on_panel_selection_changed) both scopes CanvasView's edit focus onto
+## the new shape and mirrors it into the real `_selection`, so the hand-off to Vertex mode
+## (ToolController._on_shape_added, connected first) lands on a shape that's already selected and
+## focused instead of on whatever was selected before. Nothing else in the panel-click path runs:
+## the shape's layer is by construction the active layer already, and the edit mode is Vertex, not
+## the Shape mode a real row click forces.
+func _on_shape_created(face_id: int, layer_id: int) -> void:
+	_layers.select_shape(layer_id, face_id)
 
 
 ## DuplicateScaleTool committed a duplicate -- select the new geometry and hand back to whatever

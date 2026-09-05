@@ -1474,6 +1474,29 @@ func test_clear_selection_drops_multi_select_and_emits_empty() -> void:
 	assert_empty(got[-1])
 
 
+## select_shape() is the programmatic counterpart of a plain shape-row click, used by editor_shell
+## when AddShapeTool drops a new shape -- it replaces the whole multi-select (layers included) and
+## emits panel_selection_changed so the shell can scope edit focus onto it.
+func test_select_shape_replaces_multi_select_and_emits() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var built := _two_shapes_expanded(panel)
+	await _await_frames(1)
+	var doc: AssetDocument = built["doc"]
+	var layer_id: int = built["id"]
+	panel._selected_layer_ids[layer_id] = true  # a layer selection must be dropped, not merged
+	var got: Array = []
+	panel.panel_selection_changed.connect(func(shapes: Array) -> void: got.append(shapes))
+	var seed_id: int = doc.faces.ids()[1]
+	panel.select_shape(layer_id, seed_id)
+	await _await_frames(1)
+	assert_empty(panel._selected_layer_ids)
+	assert_eq(panel._selected_shape_keys.size(), 1)
+	assert_true(panel._selected_shape_keys.has("%d:%d" % [layer_id, seed_id]))
+	assert_eq(got[-1].size(), 1)
+	assert_eq(int(got[-1][0]["seed_id"]), seed_id)
+
+
 func test_layer_row_plain_click_highlights_layer_and_clears_shape_selection() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
