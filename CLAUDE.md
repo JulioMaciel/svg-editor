@@ -61,8 +61,11 @@ Project knowledge split across in-repo, version-controlled files:
   handle per endpoint" offset model, multi-handle "force" extras, the degree elevation/reduction
   behind `EdgeData.set_kind_converted`, every Curve-mode gesture, the bottom-left Curve panel that
   picks a kind for the selection *and* sets the sticky default a fresh bend becomes
-  (`ctx.curve_default_kind`) plus its CUBIC-only "Mirror Ends" symmetry action and opt-in "Snap
-  Handle Angle" checkbox, the shared `HandleAlign.snap_angle` mechanism + adjustable increment also
+  (`ctx.curve_default_kind`) plus its CUBIC-only "Mirror Ends" symmetry action, its "Match
+  Vertices" action (`CurveMatch` — copies a curve off another edge spanning the same two positions,
+  the coincident-but-topologically-unlinked edges a border/mirror/instance/flush neighbour leaves
+  stacked; a "[N]" label counts the candidates and each click rotates onto the next) and opt-in
+  "Snap Handle Angle" checkbox, the shared `HandleAlign.snap_angle` mechanism + adjustable increment also
   used by `GradientSnapPanel` (`.claude/docs/GRADIENTS.md`), and the distinct orange a selected
   CUBIC edge highlights in).
   Spin a new one

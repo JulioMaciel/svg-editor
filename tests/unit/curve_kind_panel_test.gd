@@ -141,3 +141,37 @@ func test_set_angle_snap_seeds_without_emitting() -> void:
 	p.set_angle_snap(true)
 	assert_empty(got)
 	assert_true(p.angle_snap())
+
+
+func test_match_button_starts_disabled_and_follows_the_candidate_count() -> void:
+	var p := CurveKindPanel.new()
+	_mount(p)
+	assert_true(p.match_button().disabled)
+	p.set_match_state(0)
+	assert_true(p.match_button().disabled)
+	assert_eq(p.match_button().text, "Match Vertices")
+	p.set_match_state(1)
+	assert_false(p.match_button().disabled)
+	assert_eq(p.match_button().text, "Match Vertices")  # nothing to rotate through -- no count shown
+
+
+## Several coincident curves to pick between: the label says how many, so the user knows another
+## click rotates onto a different one.
+func test_match_button_shows_the_count_for_multiple_candidates() -> void:
+	var p := CurveKindPanel.new()
+	_mount(p)
+	p.set_match_state(3)
+	assert_false(p.match_button().disabled)
+	assert_eq(p.match_button().text, "Match Vertices [3]")
+	p.set_match_state(1)
+	assert_eq(p.match_button().text, "Match Vertices")
+
+
+func test_match_button_emits_match_vertices_requested() -> void:
+	var p := CurveKindPanel.new()
+	_mount(p)
+	p.set_match_state(2)
+	var fired: Array[bool] = []
+	p.match_vertices_requested.connect(func() -> void: fired.append(true))
+	p.match_button().emit_signal("pressed")
+	assert_size(fired, 1)

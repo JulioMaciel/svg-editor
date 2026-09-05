@@ -124,6 +124,8 @@ var _chain_angle_panel: ChainSelectAnglePanel  # floating bottom-right overlay: 
 var _dup_scale_panel: DupScalePanel  # floating bottom-left overlay: Dup Scale-tool-only Decimal Grid (Snap/Free) checkbox
 var _curve_kind_panel: CurveKindPanel  # floating bottom-left overlay (shares the corner with _dup_scale_panel/_gradient_snap_panel, never visible at the same time): Curve-mode-only Center/Ends kind picker + Snap Handle Angle checkbox
 var _gradient_snap_panel: GradientSnapPanel  # floating bottom-left overlay (same corner): Gradient-tool-only Snap Handle Angle checkbox
+var _curve_match_edge: int = -1  # the edge _curve_match_index counts against; a different single-edge selection restarts the rotation at 0 (see _sync_curve_kind_panel)
+var _curve_match_index: int = 0  # which CurveMatch.sources() candidate the next Match Vertices click applies -- advanced per click so repeated clicks rotate through every coincident curve
 var _color_bar: ColorBar  # embedded in the Paint column: paint color + recent-colors history
 var _paint_panel: PaintPanel  # dock column right after the canvas: every painting tool grouped in one place
 var _canvas_cell_px: int = 0  # tracks current base_cell_px for the zoom-fit math
@@ -645,6 +647,7 @@ func _build_draw_view() -> HBoxContainer:
 	_curve_kind_panel.set_angle_snap(_ctx.curve_angle_snap)
 	_curve_kind_panel.kind_picked.connect(_on_curve_kind_picked)
 	_curve_kind_panel.mirror_ends_requested.connect(_on_curve_mirror_ends_requested)
+	_curve_kind_panel.match_vertices_requested.connect(_on_curve_match_requested)
 	_curve_kind_panel.angle_snap_toggled.connect(_on_curve_angle_snap_toggled)
 	_curve_kind_panel.visible = false  # only shown in Curve mode -- see _refresh_tool_ui
 	_canvas_host.add_child(_curve_kind_panel)
@@ -1978,6 +1981,55 @@ func _sync_curve_kind_panel() -> void:
 	var common := TopologyOps.common_curve_kind(_doc, sel)
 	_curve_kind_panel.set_kind(_ctx.curve_default_kind if sel.is_empty() else common)
 	_curve_kind_panel.set_mirror_enabled(not sel.is_empty() and common == EdgeData.CurveKind.CUBIC)
+	_curve_kind_panel.set_match_state(_curve_match_sources().size())
+
+
+## The Match Vertices candidate list for the current selection, and the place the rotation index is
+## kept honest: it counts against ONE edge, so selecting a different edge (or anything but exactly
+## one) restarts it at 0, and a shrinking candidate list can never leave it out of range.
+##
+## Scoped to a single selected edge on purpose. The action's whole point is "which of these
+## coincident curves do I want", a question with its own separate answer (and its own separate
+## rotation) per edge -- a multi-edge selection has no single [N] to show and no single next
+## candidate to rotate to, so the button simply goes dark there.
+func _curve_match_sources() -> Array[int]:
+	var sel := _selection.of_kind(SelectionModel.Kind.EDGE)
+	if sel.size() != 1:
+		_curve_match_edge = -1
+		_curve_match_index = 0
+		return []
+	var eid := sel[0]
+	if eid != _curve_match_edge:
+		_curve_match_edge = eid
+		_curve_match_index = 0
+	var srcs := CurveMatch.sources(_doc, eid)
+	if srcs.is_empty():
+		_curve_match_index = 0
+	else:
+		_curve_match_index = _curve_match_index % srcs.size()
+	return srcs
+
+
+## CurveKindPanel's Match Vertices button -- copies the current candidate's curve onto the selected
+## edge, then advances the rotation so the next click lands on the following one (and wraps). The
+## index advances even when the copy changed nothing (the edge already carried that exact curve),
+## so a click is never a dead end on a duplicate candidate.
+func _on_curve_match_requested() -> void:
+	var srcs := _curve_match_sources()
+	if srcs.is_empty():
+		return
+	var src := srcs[_curve_match_index]
+	# Read-only pre-check before begin_change, which snapshots unconditionally -- re-applying the
+	# curve an edge already has must not push an undo step.
+	if CurveMatch.would_change(_doc, _curve_match_edge, src):
+		_ctx.begin_change()
+		CurveMatch.apply(_doc, _curve_match_edge, src)
+		_ctx.end_change()
+		DebugLog.line("[curve] match vertices: edge %d <- edge %d (%d/%d)" % [_curve_match_edge, src, _curve_match_index + 1, srcs.size()])
+	_curve_match_index = (_curve_match_index + 1) % srcs.size()
+	# end_change() already re-synced the panel via _on_model_changed; a no-op copy didn't, and
+	# either way the rotation just moved -- keep the label/state truthful.
+	_curve_kind_panel.set_match_state(srcs.size())
 
 
 ## AddShapeTool changed shape (one of the 5 dedicated buttons was picked) — persist it, so the next

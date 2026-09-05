@@ -23,6 +23,11 @@ extends PanelContainer
 ## Only ever enabled while the selection is actually CUBIC -- there's no second slot to mirror onto
 ## otherwise -- which is also what makes it read as belonging to the "Ends" option above it.
 ##
+## Below that, "Match Vertices" copies a curve off another edge of the document that spans the same
+## two positions as the single selected edge (CurveMatch) -- the coincident-but-unlinked edges two
+## flush shapes, a Border, or a mirrored duplicate leave lying on top of each other. With several
+## such candidates the label gains a "[N]" count and each click rotates to the next one.
+##
 ## Below that, "Snap Handle Angle" (ctx.curve_angle_snap, opt-in) makes a bend-handle drag round its
 ## angle around its own anchor to a fixed increment instead of the usual unconditional decimal-grid
 ## rounding -- same idea GradientSnapPanel's identically-named checkbox applies to the gradient
@@ -35,6 +40,7 @@ extends PanelContainer
 
 signal kind_picked(kind: int)
 signal mirror_ends_requested
+signal match_vertices_requested
 signal angle_snap_toggled(on: bool)
 
 const _BTN_SIZE := Vector2(58, 26)
@@ -44,6 +50,7 @@ const _LABEL := {
 	EdgeData.CurveKind.QUAD: "Center",
 	EdgeData.CurveKind.CUBIC: "Ends",
 }
+const _MATCH_LABEL := "Match Vertices"
 const _TOOLTIP := {
 	EdgeData.CurveKind.QUAD: "Bow from one handle at the edge's midpoint",
 	EdgeData.CurveKind.CUBIC: "Bow from two handles, one at each endpoint — the only kind that can S-curve",
@@ -53,6 +60,7 @@ var _vb: VBoxContainer
 var _group := ButtonGroup.new()
 var _buttons: Dictionary[int, Button] = {}
 var _mirror_btn := Button.new()
+var _match_btn := Button.new()
 var _angle_snap_check := CheckButton.new()
 
 
@@ -84,6 +92,13 @@ func _init() -> void:
 	_mirror_btn.disabled = true  # only meaningful on a CUBIC selection -- see set_mirror_enabled
 	_mirror_btn.pressed.connect(func() -> void: mirror_ends_requested.emit())
 	_vb.add_child(_mirror_btn)
+
+	_match_btn.text = _MATCH_LABEL
+	_match_btn.tooltip_text = "Copy the curve of another edge spanning the same two points\n(a flush neighbour shape, a border, a mirrored duplicate)"
+	_match_btn.focus_mode = Control.FOCUS_NONE
+	_match_btn.disabled = true  # needs exactly one selected edge with a coincident curved partner -- see set_match_state
+	_match_btn.pressed.connect(func() -> void: match_vertices_requested.emit())
+	_vb.add_child(_match_btn)
 
 	_angle_snap_check.text = "Snap Handle Angle"
 	_angle_snap_check.focus_mode = Control.FOCUS_NONE
@@ -127,6 +142,20 @@ func set_mirror_enabled(on: bool) -> void:
 ## Test seam: the Mirror Ends action button.
 func mirror_button() -> Button:
 	return _mirror_btn
+
+
+## Enables/labels the Match Vertices action from how many coincident curved edges the shell found
+## for the single selected edge (editor_shell._sync_curve_kind_panel). `count` 0 disables it; 1
+## leaves the plain label (there's nothing to rotate through); 2+ appends "[N]", so the user can
+## see there are alternatives before clicking again to reach them.
+func set_match_state(count: int) -> void:
+	_match_btn.disabled = count <= 0
+	_match_btn.text = _MATCH_LABEL if count <= 1 else "%s [%d]" % [_MATCH_LABEL, count]
+
+
+## Test seam: the Match Vertices action button.
+func match_button() -> Button:
+	return _match_btn
 
 
 ## Seeds the Snap Handle Angle checkbox (from ctx.curve_angle_snap at boot) without emitting

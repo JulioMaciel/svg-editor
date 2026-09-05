@@ -307,3 +307,84 @@ func test_layer_arrange_menu_action_at_the_end_pushes_no_undo_step() -> void:
 	assert_false(shell._history.can_undo())
 	shell._on_layer_arrange_menu_action(0)  # a real move
 	assert_true(shell._history.can_undo())
+
+
+## Two curved edges lying on top of the selected one (coincident by position, not by vertex id).
+## Returns {"target", "first", "second"} edge ids, the last two id-sorted the way
+## CurveMatch.sources() hands them back.
+func _seed_coincident_curves(shell: EditorShell) -> Dictionary:
+	var doc: AssetDocument = shell._doc
+	var layer: int = doc.layers.order()[0]
+	var a1 := doc.vertices.add(Vector2i(0, 0))
+	var b1 := doc.vertices.add(Vector2i(10, 0))
+	var target := doc.edges.add(a1, b1, layer)
+	var a2 := doc.vertices.add(Vector2i(0, 0))
+	var b2 := doc.vertices.add(Vector2i(10, 0))
+	var first := doc.edges.add(a2, b2, layer)
+	var fe := doc.edges.get_edge(first)
+	fe.curve = EdgeData.CurveKind.QUAD
+	fe.cp1 = Vector2(0, 3)
+	var a3 := doc.vertices.add(Vector2i(0, 0))
+	var b3 := doc.vertices.add(Vector2i(10, 0))
+	var second := doc.edges.add(a3, b3, layer)
+	var se := doc.edges.get_edge(second)
+	se.curve = EdgeData.CurveKind.QUAD
+	se.cp1 = Vector2(0, -2)
+	return {"target": target, "first": first, "second": second}
+
+
+## Each click applies the next coincident curve and wraps -- the "[N]" rotation CurveKindPanel's
+## label advertises.
+func test_curve_match_rotates_through_every_coincident_curve() -> void:
+	var shell := await _mount_shell()
+	var ids := _seed_coincident_curves(shell)
+	shell._selection.add(SelectionModel.Kind.EDGE, ids["target"])
+	var target: EdgeData = shell._doc.edges.get_edge(ids["target"])
+	shell._on_curve_match_requested()
+	assert_eq(target.cp1, Vector2(0, 3))
+	shell._on_curve_match_requested()
+	assert_eq(target.cp1, Vector2(0, -2))
+	shell._on_curve_match_requested()
+	assert_eq(target.cp1, Vector2(0, 3))
+
+
+## The rotation counts against ONE edge: selecting a different edge restarts it at the first
+## candidate rather than resuming mid-cycle.
+func test_curve_match_rotation_restarts_on_a_new_selection() -> void:
+	var shell := await _mount_shell()
+	var ids := _seed_coincident_curves(shell)
+	shell._curve_kind_panel.visible = true  # the reset lives in _sync_curve_kind_panel, which no-ops on a hidden panel exactly as it does outside Curve mode
+	shell._selection.select_only(SelectionModel.Kind.EDGE, ids["target"])
+	shell._on_curve_match_requested()  # applied candidate 1, index now on candidate 2
+	shell._selection.select_only(SelectionModel.Kind.EDGE, ids["first"])
+	shell._selection.select_only(SelectionModel.Kind.EDGE, ids["target"])
+	shell._on_curve_match_requested()
+	assert_eq(shell._doc.edges.get_edge(ids["target"]).cp1, Vector2(0, 3))
+
+
+## A multi-edge selection has no single [N] and no single next candidate -- the action goes dark.
+func test_curve_match_is_unavailable_for_a_multi_edge_selection() -> void:
+	var shell := await _mount_shell()
+	var ids := _seed_coincident_curves(shell)
+	shell._selection.add(SelectionModel.Kind.EDGE, ids["target"])
+	shell._selection.add(SelectionModel.Kind.EDGE, ids["first"])
+	assert_empty(shell._curve_match_sources())
+	shell._on_curve_match_requested()
+	assert_eq(shell._doc.edges.get_edge(ids["target"]).curve, EdgeData.CurveKind.STRAIGHT)
+
+
+## Re-applying a curve the edge already carries must not push an undo step (begin_change snapshots
+## unconditionally), but the rotation still advances so the click isn't a dead end.
+func test_curve_match_no_op_pushes_no_undo_step_but_still_rotates() -> void:
+	var shell := await _mount_shell()
+	var ids := _seed_coincident_curves(shell)
+	var target: EdgeData = shell._doc.edges.get_edge(ids["target"])
+	target.curve = EdgeData.CurveKind.QUAD
+	target.cp1 = Vector2(0, 3)  # already exactly candidate 1
+	shell._selection.add(SelectionModel.Kind.EDGE, ids["target"])
+	shell._history.clear()
+	shell._on_curve_match_requested()
+	assert_false(shell._history.can_undo())
+	shell._on_curve_match_requested()
+	assert_eq(target.cp1, Vector2(0, -2))
+	assert_true(shell._history.can_undo())

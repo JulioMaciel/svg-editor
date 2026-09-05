@@ -114,6 +114,40 @@ bent yet gets the predictable a → b direction.
 Enabled only while the selection is entirely CUBIC — nothing else has a second slot to mirror onto,
 which is also what makes the action read as belonging to the Ends option above it.
 
+### Match Vertices
+
+Below Mirror Ends, "Match Vertices" copies a curve off some **other** edge of the document that
+spans exactly the same two positions as the selected one (`features/curve_match.gd`, `CurveMatch`).
+
+Coincident edges are routine and are never linked by topology: each shape owns its own vertices, so
+a Border's boundary, a mirrored/duplicated layer landing back on its source, a Component Instance's
+cloned geometry, and two shapes authored flush against each other all leave a second edge lying
+exactly on top of the first — bending one left the other flat, with no way to say "bow like that
+one". This is that way.
+
+The match is purely positional (`Vector2.is_equal_approx` on both endpoints) and
+orientation-agnostic: a coincident edge is normally stored a/b-reversed, since two adjacent shapes
+walk their shared border in opposite directions. Control points are anchor-relative offsets and both
+edges share those anchors exactly, so the copy is verbatim — only CUBIC's two endpoint-anchored
+slots (and their extras) cross over when the orientation is reversed, the same swap
+`mirror_edge_curves` needs; QUAD's lone chord-midpoint slot is the same point from either direction
+and never swaps.
+
+`CurveMatch.sources(doc, eid)` lists only **curved** candidates, id-sorted so the rotation is
+stable: a straight coincident edge has no curve to match, and offering one would only be a second
+way to straighten (right-click already does that).
+
+**Scoped to exactly one selected edge.** The action's question ("which of these coincident curves do
+I want") has its own separate answer and its own separate rotation per edge, so a multi-edge
+selection has no single `[N]` to show and no single next candidate — the button just goes dark.
+
+With more than one candidate the label becomes `Match Vertices [N]` (`set_match_state`) and each
+click applies the next one, wrapping (`editor_shell._curve_match_index`, reset by
+`_curve_match_sources` whenever the single selected edge changes). The index advances even when the
+copy changed nothing — the edge already carried that exact curve — so a duplicate candidate is never
+a dead click. `CurveMatch.would_change` is the read-only pre-check that keeps such a no-op from
+pushing an undo step, same idiom as `any_edge_of_other_kind` for the kind buttons.
+
 ### How the default is applied
 
 A STRAIGHT edge exposes exactly one handle, so a drag can only ever produce QUAD — CUBIC has no
@@ -264,7 +298,9 @@ extra. (`COLOR_CURVE_HANDLE_HOVER` is declared but never drawn — there is no p
 
 ## Tests
 
-No dedicated `curve_*_test.gd` — coverage lives in each owning module's suite:
+`curve_match_test.gd` covers the Match Vertices op (coincidence search, both orientations,
+`would_change`); everything else has no dedicated `curve_*_test.gd` — coverage lives in each owning
+module's suite:
 `tests/unit/edge_data_test.gd` (the data model + conversions), `edit_tool_test.gd` (every gesture,
 the sticky default, the cycle), `topology_ops_test.gd` (the multi-edge ops, mirror, continue,
 auto-fit), `curve_kind_panel_test.gd`, `picker_test.gd` (handle hit-testing), `canvas_view_test.gd`
