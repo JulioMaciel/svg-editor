@@ -216,6 +216,27 @@ a selected layer emitting nothing was a bug (Vertex mode kept showing every laye
 shape row additionally mirrors into the real `SelectionModel`; a layer row deliberately does not,
 since selecting every face in a layer would arm the next paint/nudge over the whole thing.
 
+**Layer mode snaps by bounding box, against every other layer.** Every other EditTool mode's
+smart-align magnet (`_apply_alignment`) pairs each dragged vertex against candidates scoped by
+`CanvasView.is_in_edit_scope`. Layer mode can't use either half: the panel focus *is* the layer
+being dragged (a Layers-panel row click sets focus AND selection, see "Edit focus ≠ selection"), so
+scoping left zero candidates and a layer was the one thing that could never snap to anything; and a
+whole-layer drag carries hundreds of vertices, so the pair loop would be millions of comparisons per
+frame. So Layer mode has its own pair (`_gather_align_candidates_layer` / `_apply_alignment_layer`)
+built on `features/bbox_align.gd`: the dragged side is the selection's bbox anchors
+(left/center/right, top/middle/bottom — 3 x + 3 y values, flat cost regardless of layer size), and
+the candidate side is flat coordinates gathered from every OTHER visible, unlocked layer — each
+one's vertices *and* its own bbox anchors, so a layer can land edge-to-edge or center-to-center as
+well as on a lone point. Ignoring the edit focus here is the second deliberate deviation from
+`is_in_edit_scope`'s semantics (the first is the same function's active-layer fallback). Guides
+always render in the "outside" color, since a Layer-mode match is by construction never the dragged
+layer's own geometry. Two more Layer-mode gestures came with it: **Flip** H/V now applies to a layer
+(`_flip_shape_mode_active`, one mode wider than Mirror Shape's gate — `flip_shape` just reflects
+about the selection bbox, whereas `mirror_shape` splices one half onto the other and would garble a
+multi-shape layer), and **right-click** opens a layer z-order menu (`TopologyOps.bring_layer_*`/
+`send_layer_*` over the already-family-aware `LayerStore.reorder`) instead of the Face/Shape arrange
+menu, whose within-layer face ordering does nothing when the whole layer is selected.
+
 **Layers panel per-row preview alpha.** Right-click a layer or shape row's own eye icon (not the
 row body — that still opens the normal context menu) to open `PreviewAlphaPopup`
 (`ui/preview_alpha_popup.gd`): a floating slider, 20/40/60/80/100%, that dims that one element's

@@ -235,3 +235,75 @@ func test_nudge_of_partial_layer_instance_selection_moves_via_offset() -> void:
 		shell._selection.add(SelectionModel.Kind.FACE, int(f))
 	shell._nudge(Vector2i(1, 1))
 	assert_eq(shell._doc.layers.get_layer(inst).instance_offset, Vector2(7.1, 7.1))
+
+
+## --- Layer mode: Flip + the canvas right-click layer z-order menu --------------------------------
+
+## Flip Shape now covers Layer mode too (TopologyOps.flip_shape just reflects whatever selection
+## it's handed), while Mirror Shape deliberately stays Shape/Face-only -- it splices one bbox half
+## onto the other, which is meaningless across a layer's independent shapes.
+func test_flip_is_enabled_in_layer_mode_but_mirror_is_not() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 4, layer_id, Color.RED)
+	shell._selection.add(SelectionModel.Kind.FACE, fid)
+	shell._on_toolbar(ToolBar.Btn.LAYER)
+	assert_true(shell._flip_shape_mode_active())
+	assert_false(shell._mirror_shape_mode_active())
+
+
+func test_flip_in_layer_mode_flips_every_shape_on_the_layer() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	var a := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 4, layer_id, Color.RED)   # x 4..12
+	var b := TopologyOps.add_default_shape(shell._doc, Vector2i(24, 8), 4, layer_id, Color.BLUE)  # x 20..28
+	var comp := TopologyOps.layer_component(shell._doc, layer_id)
+	for f in comp["faces"]:
+		shell._selection.add(SelectionModel.Kind.FACE, int(f))
+	for e in comp["edges"]:
+		shell._selection.add(SelectionModel.Kind.EDGE, int(e))
+	shell._on_toolbar(ToolBar.Btn.LAYER)
+	shell._on_flip_shape_requested(TopologyOps.FlipDir.HORIZONTAL)
+	# Both shapes reflect about the LAYER's combined bbox (x 4..28, axis2 = 32), so they swap sides.
+	assert_eq(_face_bbox_x(shell._doc, a), Vector2(20, 28))
+	assert_eq(_face_bbox_x(shell._doc, b), Vector2(4, 12))
+
+
+func _face_bbox_x(doc: AssetDocument, fid: int) -> Vector2:
+	var lo := INF
+	var hi := -INF
+	for v in doc.faces.get_face(fid).loop:
+		var x := doc.vertices.get_pos(int(v)).x
+		lo = minf(lo, x)
+		hi = maxf(hi, x)
+	return Vector2(lo, hi)
+
+
+## The Layer-mode right-click menu reorders the whole LAYER (the Face/Shape menu's within-layer
+## face ordering does nothing when every face on the layer is selected).
+func test_layer_arrange_menu_action_reorders_the_selected_layer() -> void:
+	var shell := await _mount_shell()
+	var bottom: int = shell._doc.layers.order()[0]
+	var top := shell._doc.layers.add()
+	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 4, bottom, Color.RED)
+	shell._selection.add(SelectionModel.Kind.FACE, fid)
+	assert_eq(shell._selected_layer_ids(), [bottom])
+	shell._on_layer_arrange_menu_action(0)  # Bring Layer to Front
+	assert_eq(shell._doc.layers.order(), [top, bottom])
+	shell._on_layer_arrange_menu_action(3)  # Send Layer to Back
+	assert_eq(shell._doc.layers.order(), [bottom, top])
+
+
+## A layer already at that end mutates nothing, so it must not push an undo step either (same
+## "a no-op costs no undo step" rule EditTool's lazy change-open follows).
+func test_layer_arrange_menu_action_at_the_end_pushes_no_undo_step() -> void:
+	var shell := await _mount_shell()
+	var bottom: int = shell._doc.layers.order()[0]
+	shell._doc.layers.add()
+	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 4, bottom, Color.RED)
+	shell._selection.add(SelectionModel.Kind.FACE, fid)
+	shell._history.clear()
+	shell._on_layer_arrange_menu_action(3)  # already at the back
+	assert_false(shell._history.can_undo())
+	shell._on_layer_arrange_menu_action(0)  # a real move
+	assert_true(shell._history.can_undo())

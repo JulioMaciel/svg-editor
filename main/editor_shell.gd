@@ -69,6 +69,13 @@ const _ARRANGE_MENU_ACTIONS: Array[StringName] = [
 	ShortcutActions.SEL_SEND_BACKWARD, ShortcutActions.SEL_SEND_TO_BACK,
 ]
 
+## Layer-mode right-click menu item order (index = PopupMenu item id) -> the TopologyOps layer
+## z-order op it runs, see _on_layer_arrange_menu_action. Deliberately NOT ShortcutActions entries
+## like _ARRANGE_MENU_ACTIONS above: these 4 are menu-only, with no keyboard binding to share.
+const _LAYER_ARRANGE_LABELS: Array[String] = [
+	"Bring Layer to Front", "Bring Layer Forward", "Send Layer Backward", "Send Layer to Back",
+]
+
 var _doc: AssetDocument
 var _store: AssetStore  # every asset, resident in memory — see AssetStore/AssetStoreIO
 var _selection := SelectionModel.new()
@@ -146,6 +153,7 @@ var _flip_shape_popup: DirectionPickerPopup  # opened by the toolbar's single Fl
 var _mirror_curve_popup: DirectionPickerPopup  # opened by the toolbar's single Copy Curve trigger button
 var _shape_picker_popup: ShapePickerPopup  # opened by right-clicking the toolbar's Add Square button
 var _arrange_menu: PopupMenu  # right-click Bring to Front/Forward/Send Backward/to Back on a Face/Shape-mode hit
+var _layer_arrange_menu: PopupMenu  # the Layer-mode counterpart: same 4 ops on the whole layer's z-order
 var _settings_dialog: SettingsDialog
 var _name_label := Label.new()
 var _size_label := Label.new()
@@ -417,6 +425,12 @@ func _build_ui() -> void:
 	_arrange_menu = PopupMenu.new()
 	add_child(_arrange_menu)
 	_arrange_menu.id_pressed.connect(_on_arrange_menu_action)
+
+	_layer_arrange_menu = PopupMenu.new()
+	add_child(_layer_arrange_menu)
+	for i in _LAYER_ARRANGE_LABELS.size():
+		_layer_arrange_menu.add_item(_LAYER_ARRANGE_LABELS[i], i)
+	_layer_arrange_menu.id_pressed.connect(_on_layer_arrange_menu_action)
 
 	_settings_dialog = SettingsDialog.new()
 	add_child(_settings_dialog)
@@ -1381,9 +1395,12 @@ func _refresh_mirror_shape_enabled() -> void:
 	_toolbar.set_mirror_shape_enabled(_mirror_shape_mode_active() and not _selection.is_empty())
 
 
-## Shape or Face mode + a non-empty selection -- shared by Mirror Shape (above) and Flip Shape
-## (below), whose gating predicate is identical (unlike Copy Curve's, which genuinely differs:
-## Edge/Curve mode + 2+ edges).
+## Shape or Face mode + a non-empty selection -- Mirror Shape's own gate. Flip Shape's predicate
+## used to be this same one but is now its own (_flip_shape_mode_active below), which also allows
+## Layer mode: flip_shape just reflects whatever it's given about its bbox, whereas mirror_shape
+## splices one half of that bbox onto the other -- meaningful for a single shape, garbage for a
+## layer holding several independent ones. (Copy Curve's gate differs again: Edge/Curve mode + 2+
+## edges.)
 func _mirror_shape_mode_active() -> bool:
 	if _tools.active_id() != ToolController.Id.EDIT:
 		return false
@@ -1391,15 +1408,26 @@ func _mirror_shape_mode_active() -> bool:
 	return mode == EditTool.Mode.SHAPE or mode == EditTool.Mode.FACE
 
 
+## Shape, Face or Layer mode + a non-empty selection -- Flip Shape's own gate (see
+## _mirror_shape_mode_active for why Mirror stops at Shape/Face). In Layer mode the selection is a
+## whole layer, so TopologyOps.selection_target hands flip_shape every shape on it at once and the
+## layer flips about its own combined bbox.
+func _flip_shape_mode_active() -> bool:
+	if _tools.active_id() != ToolController.Id.EDIT:
+		return false
+	var mode := _tools.edit_mode()
+	return mode == EditTool.Mode.SHAPE or mode == EditTool.Mode.FACE or mode == EditTool.Mode.LAYER
+
+
 ## Called for whichever direction the user picks in the Flip Shape popup (DirectionPickerPopup,
 ## opened by the toolbar's single trigger button) or via its 2 individual keyboard shortcuts --
-## only meaningful in Shape or Face mode with something selected, same gating as Mirror Shape (see
-## _mirror_shape_mode_active, shared by both). Unlike _on_mirror_shape_requested, flip_shape never
+## only meaningful in Shape, Face or Layer mode with something selected (see
+## _flip_shape_mode_active). Unlike _on_mirror_shape_requested, flip_shape never
 ## creates or destroys an id (every touched vertex/edge/face just moves/updates in place), so
 ## there's no result selection to reconcile afterward -- _selection already still points at the
 ## same ids.
 func _on_flip_shape_requested(axis: int) -> void:
-	if not _mirror_shape_mode_active():
+	if not _flip_shape_mode_active():
 		return
 	var target := TopologyOps.selection_target(_doc, _selection)
 	if target.is_empty():
@@ -1409,10 +1437,11 @@ func _on_flip_shape_requested(axis: int) -> void:
 	_ctx.end_change()
 
 
-## Shape or Face mode + a non-empty selection is the only state the Flip Shape trigger button does
-## anything in -- same predicate/call-site list as Mirror Shape's own _refresh_mirror_shape_enabled.
+## Shape, Face or Layer mode + a non-empty selection is the only state the Flip Shape trigger button
+## does anything in -- same call-site list as Mirror Shape's own _refresh_mirror_shape_enabled, one
+## predicate wider (_flip_shape_mode_active).
 func _refresh_flip_shape_enabled() -> void:
-	_toolbar.set_flip_shape_enabled(_mirror_shape_mode_active() and not _selection.is_empty())
+	_toolbar.set_flip_shape_enabled(_flip_shape_mode_active() and not _selection.is_empty())
 
 
 ## Called for whichever direction the user picks in the Copy Curve popup (opened by the toolbar's
@@ -2167,6 +2196,9 @@ func _on_canvas_arrange_menu(_cell: Vector2i) -> void:
 	if _tools.active_id() != ToolController.Id.EDIT:
 		return
 	var mode := _tools.edit_mode()
+	if mode == EditTool.Mode.LAYER:
+		_open_layer_arrange_menu()
+		return
 	if mode != EditTool.Mode.FACE and mode != EditTool.Mode.SHAPE:
 		return
 	var hit := _canvas.pick_at_cursor_mode(mode)
@@ -2189,6 +2221,70 @@ func _on_arrange_menu_action(id: int) -> void:
 	var action := _ARRANGE_MENU_ACTIONS[id]
 	if _dispatch.has(action):
 		_dispatch[action].call()
+
+
+## Layer mode's own right-click menu -- the whole LAYER's z-order, not the individual faces' (a
+## Layer-mode selection holds every face on the layer, so the Face/Shape menu's within-layer
+## reordering would move them all together and change nothing visible). Hitting a layer that isn't
+## selected yet selects it first, same as the Face/Shape menu does.
+func _open_layer_arrange_menu() -> void:
+	var hit := _canvas.pick_at_cursor_mode(EditTool.Mode.LAYER)
+	if hit["kind"] == Picker.NONE:
+		return
+	if not _selection.has(hit["kind"], hit["id"]):
+		_tools.edit_tool().ensure_selected(hit["kind"], hit["id"])
+	if _selected_layer_ids().is_empty():
+		return
+	_layer_arrange_menu.popup(Rect2i(Vector2i(get_global_mouse_position()), Vector2i.ZERO))
+
+
+## Every layer/sub-layer owning something in the current selection, bottom -> top in the document's
+## own z-order -- so a multi-layer selection reorders predictably instead of in id order.
+func _selected_layer_ids() -> Array[int]:
+	var owned: Dictionary[int, bool] = {}
+	for eid in _selection.of_kind(SelectionModel.Kind.EDGE):
+		var lid := TopologyOps.layer_of(_doc, SelectionModel.Kind.EDGE, eid)
+		if lid != -1:
+			owned[lid] = true
+	for fid in _selection.of_kind(SelectionModel.Kind.FACE):
+		var lid := TopologyOps.layer_of(_doc, SelectionModel.Kind.FACE, fid)
+		if lid != -1:
+			owned[lid] = true
+	var out: Array[int] = []
+	for lid in _doc.layers.order():
+		if owned.has(lid):
+			out.append(lid)
+	return out
+
+
+## One undo step for the whole menu action, however many layers the selection spans. "Forward" walks
+## the top layer first and "backward" the bottom one first, so two selected layers can't swap past
+## each other mid-loop; front/back are order-insensitive but follow the same convention.
+##
+## The pre-state snapshot is taken up front but only pushed once something actually moved (each op
+## reports that) -- a layer already at that end mutates nothing, and _ctx.begin_change()'s
+## unconditional push would leave a dead undo step behind it, the same "a no-op costs no undo step"
+## rule EditTool's lazy _change_open follows.
+func _on_layer_arrange_menu_action(id: int) -> void:
+	var ids := _selected_layer_ids()
+	if ids.is_empty():
+		return
+	var op: Callable = [
+		TopologyOps.bring_layer_to_front, TopologyOps.bring_layer_forward,
+		TopologyOps.send_layer_backward, TopologyOps.send_layer_to_back,
+	][id]
+	if id <= 1:
+		ids.reverse()  # top-most first
+	var snapshot := _doc.snapshot()
+	var moved := false
+	for lid in ids:
+		moved = op.call(_doc, lid) or moved
+	if not moved:
+		return
+	_history.push(snapshot)
+	_ctx.end_change()
+	_refresh_layers()
+	DebugLog.line("[layer-order] %s on %d layer(s)" % [_LAYER_ARRANGE_LABELS[id], ids.size()])
 
 
 ## _color_popup's only remaining caller is the layer color-tag editor (_on_layer_color_tag_requested)

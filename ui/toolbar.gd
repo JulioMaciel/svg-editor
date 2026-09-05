@@ -124,9 +124,9 @@ func _ready() -> void:
 	_mirror_shape_trigger_btn = mirror_shape_trigger
 	var flip_shape_trigger := ToolButton.new()
 	flip_shape_trigger.setup(ToolButton.Glyph.FLIP_MENU, "Flip Shape", PackedStringArray(),
-		RichTooltip.req("Shape/Face mode, needs a selection") + "\nPick an axis to flip in place")
+		RichTooltip.req("Shape/Face/Layer mode, needs a selection") + "\nPick an axis to flip in place")
 	flip_shape_trigger.toggle_mode = false  # momentary action, not a persistent tool/overlay toggle
-	flip_shape_trigger.disabled = true  # shell enables it once Shape/Face mode + a selection, see set_flip_shape_enabled
+	flip_shape_trigger.disabled = true  # shell enables it once Shape/Face/Layer mode + a selection, see set_flip_shape_enabled
 	flip_shape_trigger.pressed.connect(func() -> void: flip_shape_menu_requested.emit(flip_shape_trigger.get_global_rect()))
 	vb.add_child(flip_shape_trigger)
 	_flip_shape_trigger_btn = flip_shape_trigger
@@ -218,8 +218,8 @@ func set_mirror_shape_enabled(enabled: bool) -> void:
 
 
 ## Greys out the Flip Shape trigger button -- shell calls this on every mode switch/selection
-## change, enabled only in Shape or Face mode with something selected (same predicate as Mirror
-## Shape's set_mirror_shape_enabled -- see editor_shell._mirror_shape_mode_active, shared by both).
+## change, enabled only in Shape, Face or Layer mode with something selected (one mode wider than
+## Mirror Shape's set_mirror_shape_enabled -- see editor_shell._flip_shape_mode_active for why).
 func set_flip_shape_enabled(enabled: bool) -> void:
 	if _flip_shape_trigger_btn != null:
 		_flip_shape_trigger_btn.disabled = not enabled

@@ -1710,6 +1710,39 @@ static func _reorder_selection(doc: AssetDocument, face_ids: Array[int], edge_id
 			touched[eid] = true
 
 
+## Z-order ops on a whole LAYER, the Layer-mode counterpart to the bring/send_selection_* family
+## above (which reorders faces/edges WITHIN their layer and so does nothing visible when a whole
+## layer is selected -- everything in it moves together). Backs the Layer-mode canvas right-click
+## menu; the Layers panel's own drag-reorder goes through the same LayerStore.reorder, which is
+## already family-aware, so a top-level layer carries its sub-layer block along and a sub-layer
+## stays inside its parent's block for free. Each returns whether the order actually changed (false
+## when the layer is unknown or already at that end), so a caller can skip a pointless undo step.
+##
+## `reorder` erases before it inserts, so "one step" is index_of ± 1, not ± 2.
+static func bring_layer_to_front(doc: AssetDocument, layer_id: int) -> bool:
+	return _reorder_layer(doc, layer_id, doc.layers.count())
+
+
+static func send_layer_to_back(doc: AssetDocument, layer_id: int) -> bool:
+	return _reorder_layer(doc, layer_id, 0)
+
+
+static func bring_layer_forward(doc: AssetDocument, layer_id: int) -> bool:
+	return _reorder_layer(doc, layer_id, doc.layers.index_of(layer_id) + 1)
+
+
+static func send_layer_backward(doc: AssetDocument, layer_id: int) -> bool:
+	return _reorder_layer(doc, layer_id, doc.layers.index_of(layer_id) - 1)
+
+
+static func _reorder_layer(doc: AssetDocument, layer_id: int, to_index: int) -> bool:
+	if not doc.layers.has(layer_id):
+		return false
+	var before := doc.layers.order()
+	doc.layers.reorder(layer_id, to_index)
+	return doc.layers.order() != before
+
+
 ## Inserts a new vertex at `pos` onto edge `edge_id`: splits the edge (a,b) into (a,V) and (V,b),
 ## and inserts V between a and b in every face loop where they're adjacent (so the shape stays
 ## consistent). If the edge is curved, it's subdivided at the curve parameter nearest `pos` so

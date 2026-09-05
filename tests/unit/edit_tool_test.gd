@@ -1582,6 +1582,98 @@ func test_curve_mode_handle_drag_never_shows_alignment_guide() -> void:
 	edit.on_released(Vector2i(8, 1))
 
 
+## --- Layer-mode alignment (_gather_align_candidates_layer / _apply_alignment_layer) -------------
+
+## Regression: clicking a layer row sets the panel edit focus TO that layer, and Layer mode selects
+## the whole layer -- so the general candidate scan (is_in_edit_scope, or the active-layer fallback)
+## found only vertices that were themselves being dragged, leaving Layer mode the one mode that
+## could never snap to anything. Candidates now come from every other visible layer regardless of
+## focus.
+func test_layer_drag_snaps_to_another_layers_vertex_despite_panel_focus() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	edit.set_mode(EditTool.Mode.LAYER)
+	var layer_a := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer_a, Color.RED)  # (4,4)..(12,12)
+	var v0 := int(doc.faces.get_face(fid).loop[0])
+	var layer_b := doc.layers.add()
+	doc.edges.add(doc.vertices.add(Vector2(20.2, -50)), doc.vertices.add(Vector2(20.2, 50)), layer_b)
+	canvas.set_edit_focus(TopologyOps.layer_vertices(doc, layer_a))  # as a Layers-panel row click does
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(8, 8)))
+	edit.on_pressed(Vector2i(8, 8), false)
+	edit.on_dragged(Vector2i(16, 8))  # +8 lands the layer's right edge at x=20 -- 0.2 shy of layer B
+	assert_true(canvas.has_alignment_guide_x())
+	assert_true(absf(canvas.alignment_guide_x() - 20.2) < 0.0001)
+	assert_true(absf(doc.vertices.get_pos(v0).x - 12.2) < 0.0001)  # whole layer carried the +0.2
+	edit.on_released(Vector2i(16, 8))
+	assert_false(canvas.has_alignment_guide_x())
+
+
+## The dragged layer's bbox anchors match a candidate LAYER's bbox anchors, not just its vertices --
+## here center-to-center, with no candidate vertex anywhere near the matched line.
+func test_layer_drag_snaps_center_to_another_layers_center() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	edit.set_mode(EditTool.Mode.LAYER)
+	var layer_a := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer_a, Color.RED)  # center x = 8
+	var v0 := int(doc.faces.get_face(fid).loop[0])
+	var layer_b := doc.layers.add()
+	doc.edges.add(doc.vertices.add(Vector2(40.4, -50)), doc.vertices.add(Vector2(50.0, 50)), layer_b)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(8, 8)))
+	edit.on_pressed(Vector2i(8, 8), false)
+	edit.on_dragged(Vector2i(45, 8))  # +37 puts A's center at 45.0 -- 0.2 shy of B's center (45.2)
+	assert_true(canvas.has_alignment_guide_x())
+	assert_true(absf(canvas.alignment_guide_x() - 45.2) < 0.0001)  # no vertex sits there -- it's B's bbox center
+	assert_true(absf(doc.vertices.get_pos(v0).x - 41.2) < 0.0001)
+	edit.on_released(Vector2i(45, 8))
+
+
+func test_layer_drag_ignores_a_locked_layers_candidates() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	edit.set_mode(EditTool.Mode.LAYER)
+	var layer_a := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer_a, Color.RED)
+	var v0 := int(doc.faces.get_face(fid).loop[0])
+	var layer_b := doc.layers.add()
+	doc.edges.add(doc.vertices.add(Vector2(20.2, -50)), doc.vertices.add(Vector2(20.2, 50)), layer_b)
+	doc.layers.set_locked(layer_b, true)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(8, 8)))
+	edit.on_pressed(Vector2i(8, 8), false)
+	edit.on_dragged(Vector2i(16, 8))
+	assert_false(canvas.has_alignment_guide_x())
+	assert_eq(doc.vertices.get_pos(v0).x, 12.0)  # plain integer drag, no magnet
+	edit.on_released(Vector2i(16, 8))
+
+
+## A layer never aligns against itself: its own other shapes are part of the same drag, and its own
+## bbox anchors are excluded too (they move with it, so every frame would report a zero-offset match
+## and pin a guide to the cursor).
+func test_layer_drag_has_no_candidates_from_its_own_layer() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	edit.set_mode(EditTool.Mode.LAYER)
+	var layer_a := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer_a, Color.RED)
+	var v0 := int(doc.faces.get_face(fid).loop[0])
+	TopologyOps.add_default_shape(doc, Vector2i(24, 8), 4, layer_a, Color.RED)  # sibling on the SAME layer
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(8, 8)))
+	edit.on_pressed(Vector2i(8, 8), false)
+	edit.on_dragged(Vector2i(15, 8))
+	assert_false(canvas.has_alignment_guide_x())
+	assert_eq(doc.vertices.get_pos(v0).x, 11.0)
+	edit.on_released(Vector2i(15, 8))
+
+
 ## --- Double-click chain-select (Edge/Curve mode) ------------------------------------------------
 
 ## A plain square's 4 corners all turn 90° -- above the 45° threshold, so double-clicking one edge

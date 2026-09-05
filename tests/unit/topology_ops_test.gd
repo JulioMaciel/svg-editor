@@ -3137,3 +3137,51 @@ func test_any_edge_of_kind_gates_the_mirror_undo_snapshot() -> void:
 	assert_false(TopologyOps.any_edge_of_kind(doc, ids, EdgeData.CurveKind.CUBIC))
 	var none: Array[int] = []
 	assert_false(TopologyOps.any_edge_of_kind(doc, none, EdgeData.CurveKind.CUBIC))
+
+
+## --- Layer z-order (the Layer-mode canvas right-click menu) --------------------------------------
+
+func test_bring_layer_to_front_and_send_to_back() -> void:
+	var doc := AssetDocument.new()
+	var bottom := doc.layers.order()[0]
+	var mid := doc.layers.add()
+	var top := doc.layers.add()
+	assert_true(TopologyOps.bring_layer_to_front(doc, bottom))
+	assert_eq(doc.layers.order(), [mid, top, bottom])
+	assert_true(TopologyOps.send_layer_to_back(doc, bottom))
+	assert_eq(doc.layers.order(), [bottom, mid, top])
+
+
+func test_bring_layer_forward_moves_exactly_one_step() -> void:
+	var doc := AssetDocument.new()
+	var a := doc.layers.order()[0]
+	var b := doc.layers.add()
+	var c := doc.layers.add()
+	assert_true(TopologyOps.bring_layer_forward(doc, a))
+	assert_eq(doc.layers.order(), [b, a, c])
+	assert_true(TopologyOps.send_layer_backward(doc, a))
+	assert_eq(doc.layers.order(), [a, b, c])
+
+
+func test_layer_order_op_at_the_end_reports_no_change() -> void:
+	var doc := AssetDocument.new()
+	var a := doc.layers.order()[0]
+	var b := doc.layers.add()
+	assert_false(TopologyOps.bring_layer_forward(doc, b))  # already top-most
+	assert_false(TopologyOps.send_layer_backward(doc, a))  # already bottom-most
+	assert_false(TopologyOps.bring_layer_to_front(doc, 999))  # unknown layer
+	assert_eq(doc.layers.order(), [a, b])
+
+
+## LayerStore.reorder is family-aware, so these ops inherit it: a top-level layer carries its
+## sub-layer block along, and a sub-layer can never leave its own parent's block.
+func test_layer_order_ops_keep_sub_layer_families_intact() -> void:
+	var doc := AssetDocument.new()
+	var parent := doc.layers.order()[0]
+	var sub := doc.layers.add_sub_layer(parent, "Group")
+	var other := doc.layers.add()
+	assert_eq(doc.layers.order(), [parent, sub, other])
+	assert_true(TopologyOps.bring_layer_to_front(doc, parent))
+	assert_eq(doc.layers.order(), [other, parent, sub])  # the family moved as one unit
+	assert_false(TopologyOps.bring_layer_forward(doc, sub))  # can't leave the family block
+	assert_eq(doc.layers.order(), [other, parent, sub])
