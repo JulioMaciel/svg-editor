@@ -209,6 +209,16 @@ Other gestures:
 - **Key `0`** cycles STRAIGHT → QUAD → CUBIC across the *whole* edge selection, converting as it
   goes. A mixed selection restarts at STRAIGHT, the one kind that means the same thing for every
   edge in it.
+- **Middle-click** on an edge cycles that same STRAIGHT → QUAD → CUBIC sequence on **just the edge
+  under the cursor** (`EditTool.cycle_curve_kind_at_cursor`, one undo step) — the pointer twin of
+  key `0`. It deliberately ignores the selection and leaves it untouched, so retyping a neighbour
+  mid-edit can't collapse a multi-edge selection; picking goes through the normal `_pick()`, so an
+  instance's cloned geometry is out of reach here exactly as it is for hover/grab. Scoped to Curve
+  mode: everywhere else middle-click keeps its canvas-wide "select + eyedrop the face under the
+  cursor" meaning (`editor_shell._on_canvas_middle_clicked`, which runs this first and falls
+  through when it returns false), and an edge always sits next to a face, so a stray bend would be
+  a surprising answer to an eyedrop click. A middle-button *drag* still pans — the click only fires
+  when the button came back up within `CanvasView.MIDDLE_CLICK_MOVE_TOL`.
 - **Handle drags always snap to the nearest 0.1 cell** by default, no toggle needed — a handle's
   exact grid alignment matters far less than a vertex's. They also magnet-snap x/y onto another
   handle of the same kind within the same shape (`HandleAlign.snap`, drawn by CanvasView's separate

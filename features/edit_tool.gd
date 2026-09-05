@@ -849,6 +849,34 @@ func cycle_curve_kind() -> void:
 	DebugLog.line("[edit] cycle curve kind -> %d on %d edge(s)" % [next, changed])
 
 
+## Curve mode, middle-click: advances the curve kind of the one edge directly under the cursor
+## (STRAIGHT -> QUAD -> CUBIC -> STRAIGHT), converting control points as it goes so the drawn curve
+## doesn't jump -- the pointer twin of the 0-key `cycle_curve_kind` above, which acts on the whole
+## edge selection instead. Deliberately ignores AND never touches the selection: the target is
+## whatever the cursor is on, so a middle-click can retype a neighbour mid-edit without collapsing
+## a multi-edge selection the user built up. Returns true when it consumed the click, so the
+## shell's own middle-click gesture (face select + eyedrop) stays untouched everywhere else. Picks
+## through the normal `_pick()`, so an instance's cloned geometry is filtered out exactly as it is
+## for hover/grab (its curve edit would be reverted by the next resync tick anyway).
+func cycle_curve_kind_at_cursor() -> bool:
+	if mode != Mode.CURVE or ctx.canvas == null:
+		return false
+	var hit := _pick()
+	if hit["kind"] != SelectionModel.Kind.EDGE:
+		return false
+	var eid: int = hit["id"]
+	var e := ctx.doc.edges.get_edge(eid)
+	if e == null:
+		return false
+	var next := (e.curve + 1) % 3
+	var ids: Array[int] = [eid]
+	ctx.begin_change()
+	TopologyOps.set_edges_curve_kind(ctx.doc, ids, next)
+	ctx.end_change()
+	DebugLog.line("[edit] middle-click cycle curve kind -> %d on e%d" % [next, eid])
+	return true
+
+
 ## Sets the dragged handle to the live cursor position. By default this always snaps to the
 ## nearest 0.1-cell (decimal grid) -- same resolution a decimal-grid-toggled vertex drag gets (see
 ## _decimal_active), but unconditional here: a curve handle's exact grid alignment matters far less

@@ -2165,6 +2165,13 @@ func _on_canvas_pointer_pressed_no_tool(_cell: Vector2i, additive: bool) -> void
 
 
 func _on_canvas_middle_clicked(at: Vector2) -> void:
+	# Curve mode first: middle-click on an edge cycles THAT edge's curve kind (see
+	# EditTool.cycle_curve_kind_at_cursor / .claude/docs/CURVES.md), not the selection's. Scoped to
+	# Curve mode so middle-click keeps meaning "select + eyedrop" for every other tool/mode -- an
+	# edge is always near a face, and a stray bend would be a surprising answer to an eyedrop click.
+	if _tools.active_id() == ToolController.Id.EDIT and _tools.edit_mode() == EditTool.Mode.CURVE \
+			and _tools.edit_tool().cycle_curve_kind_at_cursor():
+		return
 	var hit := _canvas.pick_at_cursor()
 	if hit["kind"] == Picker.NONE:
 		hit = _canvas.pick_at_cursor_sole_shape()
@@ -2181,9 +2188,10 @@ func _on_canvas_middle_clicked(at: Vector2) -> void:
 		_ctx.color = f.fill
 		DebugLog.line("[paint] select + eyedrop face f%d (middle-click)" % fid)
 		return
-	# Nothing under the cursor (or an edge, which has no middle-click action anymore -- edges have
-	# no stroke of their own, see CLAUDE.md / .claude/docs/BORDER_SHAPES.md) -- ColorBar's picker is
-	# already permanently visible in the Paint column (2026-08-10), so there's nothing left to open.
+	# Nothing under the cursor (or an edge outside Curve mode, where it has no middle-click action --
+	# edges have no stroke of their own, see CLAUDE.md / .claude/docs/BORDER_SHAPES.md; in Curve mode
+	# the early return above already cycled its curve kind) -- ColorBar's picker is already
+	# permanently visible in the Paint column (2026-08-10), so there's nothing left to open.
 
 
 ## Right-click arrange menu (Bring to Front/Forward/Send Backward/to Back) -- only in Face/Shape

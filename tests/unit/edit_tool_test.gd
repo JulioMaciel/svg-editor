@@ -2406,3 +2406,83 @@ func test_curve_mode_refresh_curve_handles_tracks_selection_without_hover() -> v
 	sel.clear()
 	edit.refresh_curve_handles()
 	assert_eq(canvas.curve_handle_scope_ids(), [] as Array[int])
+
+
+## --- middle-click cycles the hovered edge's curve kind (EditTool.cycle_curve_kind_at_cursor) -----
+
+func test_middle_click_cycles_curve_kind_of_the_edge_under_the_cursor() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	edit.set_mode(EditTool.Mode.CURVE)
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED)
+	var mid := Vector2i(8, 4)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(mid))
+	var eid: int = canvas.pick_at_cursor_mode(EditTool.Mode.CURVE)["id"]
+	assert_true(edit.cycle_curve_kind_at_cursor())
+	assert_eq(doc.edges.get_edge(eid).curve, EdgeData.CurveKind.QUAD)
+	assert_true(edit.cycle_curve_kind_at_cursor())
+	assert_eq(doc.edges.get_edge(eid).curve, EdgeData.CurveKind.CUBIC)
+	assert_true(edit.cycle_curve_kind_at_cursor())
+	assert_eq(doc.edges.get_edge(eid).curve, EdgeData.CurveKind.STRAIGHT)
+
+
+## The clicked edge is the target regardless of what's selected, and the selection is left intact --
+## so retyping a neighbour mid-edit can't collapse a multi-edge selection.
+func test_middle_click_cycle_ignores_and_preserves_the_selection() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	var canvas: CanvasView = s["canvas"]
+	edit.set_mode(EditTool.Mode.CURVE)
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(4, 4))
+	var v2 := doc.vertices.add(Vector2i(12, 4))
+	var v3 := doc.vertices.add(Vector2i(12, 12))
+	var e1 := doc.edges.add(v1, v2, layer)
+	var e2 := doc.edges.add(v2, v3, layer)
+	sel.select_only(SelectionModel.Kind.EDGE, e2)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(6, 4)))  # on e1, away from e2
+	assert_true(edit.cycle_curve_kind_at_cursor())
+	assert_eq(doc.edges.get_edge(e1).curve, EdgeData.CurveKind.QUAD)
+	assert_eq(doc.edges.get_edge(e2).curve, EdgeData.CurveKind.STRAIGHT)
+	assert_eq(sel.of_kind(SelectionModel.Kind.EDGE), [e2] as Array[int])
+
+
+## A middle-click that lands on nothing (or in any non-Curve mode) is not consumed, so the shell's
+## own face select + eyedrop gesture still gets the click.
+func test_middle_click_cycle_noop_off_edge_and_outside_curve_mode() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	edit.set_mode(EditTool.Mode.CURVE)
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(40, 40)))  # empty canvas
+	assert_false(edit.cycle_curve_kind_at_cursor())
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(8, 4)))    # on the top edge...
+	edit.set_mode(EditTool.Mode.EDGE)                                        # ...but not in Curve mode
+	assert_false(edit.cycle_curve_kind_at_cursor())
+	for eid in doc.edges.ids():
+		assert_false(doc.edges.get_edge(eid).is_curved())
+
+
+## One undo step per middle-click: the whole cycle is a normal begin_change/end_change pair.
+func test_middle_click_cycle_is_one_undo_step() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var ctx: ToolContext = s["ctx"]
+	var canvas: CanvasView = s["canvas"]
+	edit.set_mode(EditTool.Mode.CURVE)
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, doc.layers.order()[0], Color.RED)
+	var mid := Vector2i(8, 4)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(mid))
+	var eid: int = canvas.pick_at_cursor_mode(EditTool.Mode.CURVE)["id"]
+	assert_true(edit.cycle_curve_kind_at_cursor())
+	assert_eq(doc.edges.get_edge(eid).curve, EdgeData.CurveKind.QUAD)
+	doc.restore(ctx.history.undo(doc.snapshot()))
+	assert_eq(doc.edges.get_edge(eid).curve, EdgeData.CurveKind.STRAIGHT)
+	assert_false(ctx.history.can_undo())
