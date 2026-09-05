@@ -172,3 +172,59 @@ func test_would_change_is_false_once_the_curve_already_matches() -> void:
 	assert_false(CurveMatch.would_change(doc, d["target"], d["source"]))
 	src.extra_cp1 = [Vector2(0, 1)] as Array[Vector2]
 	assert_true(CurveMatch.would_change(doc, d["target"], d["source"]))
+
+
+## --- selection-wide rotation (apply_rotated / max_source_count) -----------------------------------
+
+## The badge counts the busiest edge's candidates, so a selection mixing a 2-candidate edge with a
+## 1-candidate one still advertises that a second click goes somewhere.
+func test_max_source_count_reports_the_busiest_edge() -> void:
+	var d := _doc_with_coincident_pair()
+	var doc: AssetDocument = d["doc"]
+	var layer: int = d["layer"]
+	var first := doc.edges.get_edge(d["source"])
+	first.curve = EdgeData.CurveKind.QUAD
+	first.cp1 = Vector2(0, 3)
+	var extra := doc.edges.get_edge(doc.edges.add(doc.vertices.add(Vector2i(0, 0)), doc.vertices.add(Vector2i(10, 0)), layer))
+	extra.curve = EdgeData.CurveKind.QUAD
+	extra.cp1 = Vector2(0, -3)
+	var solo := doc.edges.add(doc.vertices.add(Vector2i(0, 20)), doc.vertices.add(Vector2i(10, 20)), layer)
+	var solo_partner := doc.edges.get_edge(doc.edges.add(doc.vertices.add(Vector2i(0, 20)), doc.vertices.add(Vector2i(10, 20)), layer))
+	solo_partner.curve = EdgeData.CurveKind.QUAD
+	solo_partner.cp1 = Vector2(0, 1)
+	assert_eq(CurveMatch.max_source_count(doc, [d["target"], solo] as Array[int]), 2)
+	assert_eq(CurveMatch.max_source_count(doc, [solo] as Array[int]), 1)
+	assert_eq(CurveMatch.max_source_count(doc, [] as Array[int]), 0)
+
+
+## Each edge takes its OWN candidate at the rotation step, wrapped into its own list -- so an edge
+## with one candidate keeps re-applying it while an edge with two alternates, instead of falling off
+## the end. An edge with no coincident curve is skipped, not an error.
+func test_apply_rotated_advances_each_edge_within_its_own_candidates() -> void:
+	var d := _doc_with_coincident_pair()
+	var doc: AssetDocument = d["doc"]
+	var layer: int = d["layer"]
+	var first := doc.edges.get_edge(d["source"])
+	first.curve = EdgeData.CurveKind.QUAD
+	first.cp1 = Vector2(0, 3)
+	var second := doc.edges.get_edge(doc.edges.add(doc.vertices.add(Vector2i(0, 0)), doc.vertices.add(Vector2i(10, 0)), layer))
+	second.curve = EdgeData.CurveKind.QUAD
+	second.cp1 = Vector2(0, -3)
+	var solo := doc.edges.add(doc.vertices.add(Vector2i(0, 20)), doc.vertices.add(Vector2i(10, 20)), layer)
+	var solo_partner := doc.edges.get_edge(doc.edges.add(doc.vertices.add(Vector2i(0, 20)), doc.vertices.add(Vector2i(10, 20)), layer))
+	solo_partner.curve = EdgeData.CurveKind.QUAD
+	solo_partner.cp1 = Vector2(0, 1)
+	var lonely := doc.edges.add(doc.vertices.add(Vector2i(0, 40)), doc.vertices.add(Vector2i(10, 40)), layer)
+	var sel: Array[int] = [d["target"], solo, lonely]
+
+	assert_true(CurveMatch.would_change_any(doc, sel, 0))
+	assert_eq(CurveMatch.apply_rotated(doc, sel, 0), 2)  # the lonely edge sits it out
+	assert_eq(doc.edges.get_edge(d["target"]).cp1, Vector2(0, 3))
+	assert_eq(doc.edges.get_edge(solo).cp1, Vector2(0, 1))
+	assert_eq(doc.edges.get_edge(lonely).curve, EdgeData.CurveKind.STRAIGHT)
+
+	# step 1: the 2-candidate edge moves on, the 1-candidate one re-applies what it already has
+	assert_eq(CurveMatch.apply_rotated(doc, sel, 1), 1)
+	assert_eq(doc.edges.get_edge(d["target"]).cp1, Vector2(0, -3))
+	assert_eq(doc.edges.get_edge(solo).cp1, Vector2(0, 1))
+	assert_false(CurveMatch.would_change_any(doc, sel, 1))

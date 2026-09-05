@@ -22,6 +22,13 @@ extends RefCounted
 ## to match, and offering one would just be a second way to straighten an edge (right-click already
 ## does that). The list is id-sorted so the UI can cycle it stably across clicks -- see
 ## editor_shell._on_curve_match_requested / CurveKindPanel.set_match_state.
+##
+## The action runs over the WHOLE edge selection (`apply_rotated`), each edge resolving its own
+## candidate list independently and edges with no coincident partner simply sitting the click out.
+## It was briefly scoped to a single selected edge, which made it unreachable in the most ordinary
+## workflow there is: picking a shape in Shape mode selects every one of its edges, and Curve mode's
+## click-to-select is a no-op on an edge that is already selected (EditTool._select_target), so the
+## selection stayed multi-edge and the button stayed greyed out no matter what the user clicked.
 
 
 ## Ids of every other curved edge in `doc` whose two endpoints sit at the same pair of positions as
@@ -44,6 +51,50 @@ static func sources(doc: AssetDocument, edge_id: int) -> Array[int]:
 			out.append(oid)
 	out.sort()
 	return out
+
+
+## The largest candidate count any edge in `edge_ids` has -- what the UI shows as its `[N]` badge
+## (how many alternatives a repeat click can rotate through) and greys the action out on when 0.
+static func max_source_count(doc: AssetDocument, edge_ids: Array[int]) -> int:
+	var most := 0
+	for eid in edge_ids:
+		most = maxi(most, sources(doc, eid).size())
+	return most
+
+
+## Applies rotation step `index` across the whole selection: every edge takes its OWN candidate at
+## `index` (wrapped into its own list, so edges with different candidate counts stay in step rather
+## than one of them falling off the end), and an edge with no coincident curve is skipped. Returns
+## how many edges actually changed. Pure op: the caller owns begin_change/end_change -- see
+## `would_change_any` for the read-only pre-check.
+static func apply_rotated(doc: AssetDocument, edge_ids: Array[int], index: int) -> int:
+	var changed := 0
+	for eid in edge_ids:
+		var src := _rotated_source(doc, eid, index)
+		# would_change first, so the returned count is edges genuinely re-shaped rather than edges
+		# written over with what they already had (which is the common case for an edge whose own
+		# candidate list is shorter than the rotation it's wrapped into).
+		if src != -1 and would_change(doc, eid, src) and apply(doc, eid, src):
+			changed += 1
+	return changed
+
+
+## Whether `apply_rotated` with this `index` would change anything -- the gate that keeps a click
+## re-applying curves the edges already carry from pushing an undo step.
+static func would_change_any(doc: AssetDocument, edge_ids: Array[int], index: int) -> bool:
+	for eid in edge_ids:
+		var src := _rotated_source(doc, eid, index)
+		if src != -1 and would_change(doc, eid, src):
+			return true
+	return false
+
+
+## `edge_id`'s own candidate at rotation step `index`, or -1 when it has none.
+static func _rotated_source(doc: AssetDocument, edge_id: int, index: int) -> int:
+	var srcs := sources(doc, edge_id)
+	if srcs.is_empty():
+		return -1
+	return srcs[index % srcs.size()]
 
 
 ## Copies `source_eid`'s curve (kind + control points + extra "force" handles) onto `target_eid`,

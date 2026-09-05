@@ -29,9 +29,10 @@ extends PanelContainer
 ##   the curve becomes symmetric about its own middle. Only ever enabled while the selection is
 ##   actually CUBIC -- nothing else has a second slot to mirror onto.
 ## - "Match Vertices" copies a curve off another edge of the document that spans the same two
-##   positions as the single selected edge (CurveMatch) -- the coincident-but-unlinked edges two
-##   flush shapes, a Border, or a mirrored duplicate leave lying on top of each other. With several
-##   such candidates the button draws a "[N]" count badge and each click rotates to the next one.
+##   positions as a selected edge (CurveMatch) -- the coincident-but-unlinked edges two flush
+##   shapes, a Border, or a mirrored duplicate leave lying on top of each other. It runs across the
+##   whole edge selection (an edge with no coincident partner sits the click out), and where any of
+##   them has several candidates the button draws a "[N]" count badge, each click rotating on.
 ##
 ## Row 3 -- Copy / Paste (CurveClipboard): lift the selected edge's bow into a session buffer, then
 ## stamp it onto any other edge(s), rebuilt in each target's own frame so it lands proportional
@@ -108,8 +109,8 @@ func _init() -> void:
 		func() -> void: mirror_ends_requested.emit())
 	action_row.add_child(_mirror_btn)
 	_match_btn = _make_action_button(_Icon.Kind.MATCH,
-		RichTooltip.title("Match Vertices") + "\n" + RichTooltip.req("Needs one selected edge with a coincident curve")
-		+ "\nCopy the curve of another edge spanning the same two points\n(a flush neighbour shape, a border, a mirrored duplicate)\nThe badge counts them; each click rotates to the next",
+		RichTooltip.title("Match Vertices") + "\n" + RichTooltip.req("Needs a selected edge with a coincident curve")
+		+ "\nCopy the curve of another edge spanning the same two points\n(a flush neighbour shape, a border, a mirrored duplicate)\nApplies to every selected edge that has one; the badge\ncounts the alternatives, each click rotates on",
 		func() -> void: match_vertices_requested.emit())
 	_match_icon = _match_btn.get_child(0) as _Icon
 	action_row.add_child(_match_btn)
@@ -214,8 +215,8 @@ func mirror_button() -> Button:
 	return _mirror_btn
 
 
-## Enables/badges the Match Vertices action from how many coincident curved edges the shell found
-## for the single selected edge (editor_shell._sync_curve_kind_panel). `count` 0 disables it; 1
+## Enables/badges the Match Vertices action from the most coincident curved edges the shell found
+## for any one selected edge (editor_shell._curve_match_count). `count` 0 disables it; 1
 ## leaves the bare icon (there's nothing to rotate through); 2+ draws a "[N]" badge, so the user can
 ## see there are alternatives before clicking again to reach them.
 func set_match_state(count: int) -> void:

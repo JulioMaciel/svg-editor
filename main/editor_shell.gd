@@ -125,7 +125,7 @@ var _dup_scale_panel: DupScalePanel  # floating bottom-left overlay: Dup Scale-t
 var _curve_kind_panel: CurveKindPanel  # floating bottom-left overlay (shares the corner with _dup_scale_panel/_gradient_snap_panel, never visible at the same time): Curve-mode-only Center/Ends kind picker + Snap Handle Angle checkbox
 var _gradient_snap_panel: GradientSnapPanel  # floating bottom-left overlay (same corner): Gradient-tool-only Snap Handle Angle checkbox
 var _curve_clipboard := CurveClipboard.new()  # session-scoped Copy/Paste curve buffer behind CurveKindPanel's clipboard row -- never persisted, never per-document (a buffered bow is stored frame-relative, so it's portable across assets)
-var _curve_match_edge: int = -1  # the edge _curve_match_index counts against; a different single-edge selection restarts the rotation at 0 (see _sync_curve_kind_panel)
+var _curve_match_selection: Array[int] = []  # the edge selection _curve_match_index counts against; selecting anything else restarts the rotation at 0 (see _curve_match_count)
 var _curve_match_index: int = 0  # which CurveMatch.sources() candidate the next Match Vertices click applies -- advanced per click so repeated clicks rotate through every coincident curve
 var _color_bar: ColorBar  # embedded in the Paint column: paint color + recent-colors history
 var _paint_panel: PaintPanel  # dock column right after the canvas: every painting tool grouped in one place
@@ -1970,58 +1970,52 @@ func _sync_curve_kind_panel() -> void:
 	var common := TopologyOps.common_curve_kind(_doc, sel)
 	_curve_kind_panel.set_kind(_ctx.curve_default_kind if sel.is_empty() else common)
 	_curve_kind_panel.set_mirror_enabled(not sel.is_empty() and common == EdgeData.CurveKind.CUBIC)
-	_curve_kind_panel.set_match_state(_curve_match_sources().size())
+	_curve_kind_panel.set_match_state(_curve_match_count())
 	# Copy lifts ONE edge's bow (a multi-edge selection has no single curve to lift); Paste stamps
 	# the buffer onto every selected edge, so any non-empty edge selection will do.
 	_curve_kind_panel.set_clipboard_state(sel.size() == 1, _curve_clipboard.has_curve() and not sel.is_empty())
 
 
-## The Match Vertices candidate list for the current selection, and the place the rotation index is
-## kept honest: it counts against ONE edge, so selecting a different edge (or anything but exactly
-## one) restarts it at 0, and a shrinking candidate list can never leave it out of range.
+## How many coincident-curve candidates the busiest selected edge has (0 = nothing to match, which
+## greys the action out), and the place the rotation index is kept honest: it counts against ONE
+## selection, so changing what's selected restarts it at 0, and it never runs past the largest
+## candidate list.
 ##
-## Scoped to a single selected edge on purpose. The action's whole point is "which of these
-## coincident curves do I want", a question with its own separate answer (and its own separate
-## rotation) per edge -- a multi-edge selection has no single [N] to show and no single next
-## candidate to rotate to, so the button simply goes dark there.
-func _curve_match_sources() -> Array[int]:
+## Deliberately NOT scoped to a single selected edge. Picking a shape in Shape mode selects every
+## edge of it, and Curve mode's click-to-select is a no-op on an already-selected edge
+## (EditTool._select_target) -- so a one-edge-only rule left the button greyed out for the entire
+## most-ordinary workflow, whatever the user clicked. Each edge resolves its own candidates in
+## `CurveMatch.apply_rotated`, and edges with no coincident partner just sit the click out.
+func _curve_match_count() -> int:
 	var sel := _selection.of_kind(SelectionModel.Kind.EDGE)
-	if sel.size() != 1:
-		_curve_match_edge = -1
+	if sel != _curve_match_selection:
+		_curve_match_selection = sel.duplicate()
 		_curve_match_index = 0
-		return []
-	var eid := sel[0]
-	if eid != _curve_match_edge:
-		_curve_match_edge = eid
-		_curve_match_index = 0
-	var srcs := CurveMatch.sources(_doc, eid)
-	if srcs.is_empty():
-		_curve_match_index = 0
-	else:
-		_curve_match_index = _curve_match_index % srcs.size()
-	return srcs
+	var most := CurveMatch.max_source_count(_doc, sel)
+	_curve_match_index = 0 if most == 0 else _curve_match_index % most
+	return most
 
 
-## CurveKindPanel's Match Vertices button -- copies the current candidate's curve onto the selected
-## edge, then advances the rotation so the next click lands on the following one (and wraps). The
-## index advances even when the copy changed nothing (the edge already carried that exact curve),
-## so a click is never a dead end on a duplicate candidate.
+## CurveKindPanel's Match Vertices button -- copies the current candidate's curve onto every
+## selected edge that has one (one undo step), then advances the rotation so the next click lands on
+## the following candidate of each (and wraps). The index advances even when the copy changed
+## nothing (the edges already carried those curves), so a click is never a dead end.
 func _on_curve_match_requested() -> void:
-	var srcs := _curve_match_sources()
-	if srcs.is_empty():
+	var most := _curve_match_count()
+	if most == 0:
 		return
-	var src := srcs[_curve_match_index]
-	# Read-only pre-check before begin_change, which snapshots unconditionally -- re-applying the
-	# curve an edge already has must not push an undo step.
-	if CurveMatch.would_change(_doc, _curve_match_edge, src):
+	var sel := _selection.of_kind(SelectionModel.Kind.EDGE)
+	# Read-only pre-check before begin_change, which snapshots unconditionally -- re-applying curves
+	# the edges already have must not push an undo step.
+	if CurveMatch.would_change_any(_doc, sel, _curve_match_index):
 		_ctx.begin_change()
-		CurveMatch.apply(_doc, _curve_match_edge, src)
+		var changed := CurveMatch.apply_rotated(_doc, sel, _curve_match_index)
 		_ctx.end_change()
-		DebugLog.line("[curve] match vertices: edge %d <- edge %d (%d/%d)" % [_curve_match_edge, src, _curve_match_index + 1, srcs.size()])
-	_curve_match_index = (_curve_match_index + 1) % srcs.size()
+		DebugLog.line("[curve] match vertices: %d edge(s) matched (candidate %d/%d)" % [changed, _curve_match_index + 1, most])
+	_curve_match_index = (_curve_match_index + 1) % most
 	# end_change() already re-synced the panel via _on_model_changed; a no-op copy didn't, and
 	# either way the rotation just moved -- keep the badge/state truthful.
-	_curve_kind_panel.set_match_state(srcs.size())
+	_curve_kind_panel.set_match_state(most)
 
 
 ## CurveKindPanel's Copy button -- lifts the single selected edge's bow into the session curve

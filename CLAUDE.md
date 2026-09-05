@@ -64,8 +64,10 @@ Project knowledge split across in-repo, version-controlled files:
   (`ctx.curve_default_kind`) — an icon-only, no-title panel whose rows also hold its CUBIC-only
   "Mirror Ends" symmetry action, its "Match Vertices" action (`CurveMatch` — copies a curve off
   another edge spanning the same two positions, the coincident-but-topologically-unlinked edges a
-  border/mirror/instance/flush neighbour leaves stacked; an "[N]" badge counts the candidates and
-  each click rotates onto the next), a Copy/Paste curve pair (`CurveClipboard` — a session buffer
+  border/mirror/instance/flush neighbour leaves stacked; runs over the WHOLE edge selection, since
+  Shape mode selects every edge of a shape and Curve mode never re-selects an already-selected one —
+  an "[N]" badge counts the busiest edge's candidates and each click rotates onto the next), a
+  Copy/Paste curve pair (`CurveClipboard` — a session buffer
   storing a bow in its source edge's local frame, so a paste lands proportional on any other edge;
   it replaced the left toolbar's removed "Copy Curve" trigger, whose 4-direction mirror survives
   only as the unbound `MIRROR_CURVE_*` shortcuts), the opt-in

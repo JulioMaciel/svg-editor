@@ -362,15 +362,43 @@ func test_curve_match_rotation_restarts_on_a_new_selection() -> void:
 	assert_eq(shell._doc.edges.get_edge(ids["target"]).cp1, Vector2(0, 3))
 
 
-## A multi-edge selection has no single [N] and no single next candidate -- the action goes dark.
-func test_curve_match_is_unavailable_for_a_multi_edge_selection() -> void:
+## Regression (the bug that made Match unreachable in practice): picking a shape in Shape mode
+## selects EVERY edge of it, and Curve mode's click-to-select is a no-op on an already-selected edge
+## -- so a one-edge-only rule left the button permanently greyed out. A multi-edge selection matches
+## every edge that has a coincident curve, in one undo step.
+func test_curve_match_runs_across_a_multi_edge_selection() -> void:
 	var shell := await _mount_shell()
 	var ids := _seed_coincident_curves(shell)
+	var doc: AssetDocument = shell._doc
+	var layer: int = doc.layers.order()[0]
+	# a second target, with its own (single) coincident partner
+	var t2 := doc.edges.add(doc.vertices.add(Vector2i(0, 20)), doc.vertices.add(Vector2i(10, 20)), layer)
+	var p2 := doc.edges.get_edge(doc.edges.add(doc.vertices.add(Vector2i(0, 20)), doc.vertices.add(Vector2i(10, 20)), layer))
+	p2.curve = EdgeData.CurveKind.QUAD
+	p2.cp1 = Vector2(0, 5)
+	# ...and an edge with no partner at all, which must simply sit the click out
+	var lonely := doc.edges.add(doc.vertices.add(Vector2i(0, 40)), doc.vertices.add(Vector2i(10, 40)), layer)
 	shell._selection.add(SelectionModel.Kind.EDGE, ids["target"])
-	shell._selection.add(SelectionModel.Kind.EDGE, ids["first"])
-	assert_empty(shell._curve_match_sources())
+	shell._selection.add(SelectionModel.Kind.EDGE, t2)
+	shell._selection.add(SelectionModel.Kind.EDGE, lonely)
+	assert_eq(shell._curve_match_count(), 2)  # the busiest edge's candidate count
+	shell._history.clear()
 	shell._on_curve_match_requested()
-	assert_eq(shell._doc.edges.get_edge(ids["target"]).curve, EdgeData.CurveKind.STRAIGHT)
+	assert_eq(doc.edges.get_edge(ids["target"]).cp1, Vector2(0, 3))
+	assert_eq(doc.edges.get_edge(t2).cp1, Vector2(0, 5))
+	assert_eq(doc.edges.get_edge(lonely).curve, EdgeData.CurveKind.STRAIGHT)
+	assert_true(shell._history.can_undo())
+
+
+## With nothing selected (or nothing coincident selected) there is still nothing to match.
+func test_curve_match_stays_dark_without_a_coincident_selection() -> void:
+	var shell := await _mount_shell()
+	var doc: AssetDocument = shell._doc
+	var layer: int = doc.layers.order()[0]
+	var lonely := doc.edges.add(doc.vertices.add(Vector2i(0, 0)), doc.vertices.add(Vector2i(10, 0)), layer)
+	assert_eq(shell._curve_match_count(), 0)
+	shell._selection.add(SelectionModel.Kind.EDGE, lonely)
+	assert_eq(shell._curve_match_count(), 0)
 
 
 ## Re-applying a curve the edge already carries must not push an undo step (begin_change snapshots
@@ -449,3 +477,16 @@ func test_curve_clipboard_button_state_follows_selection_and_buffer() -> void:
 	assert_false(shell._curve_kind_panel.paste_button().disabled)
 	shell._selection.clear()
 	assert_true(shell._curve_kind_panel.paste_button().disabled)
+
+
+## Regression: the whole Match Vertices path through the real Curve-mode UI -- toolbar switch (which
+## is what makes the panel visible, and so what makes _sync_curve_kind_panel do anything), then a
+## selection, then the button's actual enabled state.
+func test_match_button_enables_in_curve_mode_for_a_coincident_curve() -> void:
+	var shell := await _mount_shell()
+	var ids := _seed_coincident_curves(shell)
+	shell._on_toolbar(ToolBar.Btn.CURVE)
+	shell._selection.select_only(SelectionModel.Kind.EDGE, ids["target"])
+	assert_true(shell._curve_kind_panel.visible)
+	assert_eq(shell._curve_match_count(), 2)
+	assert_false(shell._curve_kind_panel.match_button().disabled)

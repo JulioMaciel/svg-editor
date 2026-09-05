@@ -151,17 +151,24 @@ and never swaps.
 stable: a straight coincident edge has no curve to match, and offering one would only be a second
 way to straighten (right-click already does that).
 
-**Scoped to exactly one selected edge.** The action's question ("which of these coincident curves do
-I want") has its own separate answer and its own separate rotation per edge, so a multi-edge
-selection has no single `[N]` to show and no single next candidate — the button just goes dark.
+**Runs across the whole edge selection** (`CurveMatch.apply_rotated`): every selected edge resolves
+its own candidate list, and one with no coincident partner just sits the click out.
 
-With more than one candidate the button's icon draws an `[N]` badge (`set_match_state`, read back
-by `match_badge()`) and each
-click applies the next one, wrapping (`editor_shell._curve_match_index`, reset by
-`_curve_match_sources` whenever the single selected edge changes). The index advances even when the
-copy changed nothing — the edge already carried that exact curve — so a duplicate candidate is never
-a dead click. `CurveMatch.would_change` is the read-only pre-check that keeps such a no-op from
-pushing an undo step, same idiom as `any_edge_of_other_kind` for the kind buttons.
+It was briefly scoped to a *single* selected edge, which made the button unreachable in the most
+ordinary workflow there is — and that is exactly how it was reported broken. Picking a shape in
+Shape mode selects **every** edge of it, and Curve mode's click-to-select is a no-op on an edge
+that's already selected (`EditTool._select_target`'s `elif not ctx.selection.has(kind, id)`), so the
+selection stayed multi-edge and the button stayed greyed out no matter which edge the user clicked.
+
+The badge counts the **busiest** selected edge's candidates (`CurveMatch.max_source_count` →
+`set_match_state`, read back by `match_badge()`), and each click advances one rotation step, wrapping
+(`editor_shell._curve_match_index`, reset by `_curve_match_count` whenever the edge selection
+changes). Every edge wraps that step into its *own* list, so an edge with one candidate keeps
+re-applying it while an edge with three alternates — they stay in step instead of one falling off
+the end. The index advances even when nothing changed (the edges already carried those curves), so a
+duplicate candidate is never a dead click, and `CurveMatch.would_change_any` is the read-only
+pre-check that keeps such a no-op from pushing an undo step — same idiom as `any_edge_of_other_kind`
+for the kind buttons. A whole selection matches in **one** undo step.
 
 ### Copy / Paste Curve
 
