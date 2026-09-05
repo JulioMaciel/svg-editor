@@ -206,6 +206,16 @@ pattern collides with its own source immediately, same as duplicating any hand-t
 the user retags one copy manually. Auto-named rows draw their name dimmed (`PanelRow._name_color`
 hook, alpha ×0.6) to read as computed rather than hand-typed.
 
+**Edit focus ≠ selection.** `LayersPanel.panel_selection_changed` emits one entry per selected row
+— `{"seed_id"}` for a shape, `{"layer_id"}` for a layer/sub-layer — and
+`editor_shell._on_panel_selection_changed` resolves both into `CanvasView.set_edit_focus` (a shape
+via `TopologyOps.connected_component`, a layer via `TopologyOps.layer_vertices`, which folds in that
+layer's own sub-layers). Focus is a *scope*, not a selection: it decides which vertex handles draw
+and what EditTool may touch, and an EMPTY focus means "no restriction at all" — which is exactly why
+a selected layer emitting nothing was a bug (Vertex mode kept showing every layer's handles). Only a
+shape row additionally mirrors into the real `SelectionModel`; a layer row deliberately does not,
+since selecting every face in a layer would arm the next paint/nudge over the whole thing.
+
 **Layers panel per-row preview alpha.** Right-click a layer or shape row's own eye icon (not the
 row body — that still opens the normal context menu) to open `PreviewAlphaPopup`
 (`ui/preview_alpha_popup.gd`): a floating slider, 20/40/60/80/100%, that dims that one element's

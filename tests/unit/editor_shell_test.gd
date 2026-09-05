@@ -87,6 +87,29 @@ func test_selecting_layer_deselects_shape_and_vice_versa() -> void:
 	assert_true(shell._layers._selected_shape_keys.is_empty())
 
 
+## Regression (2026-09-05): picking a layer row left CanvasView's edit focus EMPTY, which means "no
+## restriction" -- so Vertex mode went on drawing every other layer's handles too. A layer row now
+## scopes focus to its own (and its sub-layers') vertices, while still NOT arming SelectionModel.
+func test_selecting_layer_scopes_canvas_edit_focus_without_selecting_its_geometry() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	var other := shell._doc.layers.add("Other")
+	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer_id, Color.RED)
+	var sub := shell._doc.layers.add_sub_layer(layer_id, "Group")
+	var sub_fid := TopologyOps.add_default_shape(shell._doc, Vector2i(20, 20), 2, sub, Color.BLUE)
+	var other_fid := TopologyOps.add_default_shape(shell._doc, Vector2i(40, 40), 2, other, Color.GREEN)
+	shell._layers._on_layer_row_selected(layer_id)
+
+	assert_true(shell._canvas.has_edit_focus())
+	for v in shell._doc.faces.get_face(fid).loop:
+		assert_true(shell._canvas.is_in_edit_scope(SelectionModel.Kind.VERTEX, int(v)))
+	for v in shell._doc.faces.get_face(sub_fid).loop:
+		assert_true(shell._canvas.is_in_edit_scope(SelectionModel.Kind.VERTEX, int(v)))
+	for v in shell._doc.faces.get_face(other_fid).loop:
+		assert_false(shell._canvas.is_in_edit_scope(SelectionModel.Kind.VERTEX, int(v)))
+	assert_true(shell._selection.is_empty())  # focus only -- a layer click must not arm paint/nudge
+
+
 ## --- Parent-name pattern coordination (TopologyOps.shape_uses_parent_name) ----------------------
 
 func test_shape_use_parent_name_requested_accepts_when_no_conflict() -> void:

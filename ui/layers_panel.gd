@@ -77,10 +77,14 @@ signal side_requested(id: int, axis: String, side: String)
 ## leaves the real canvas SelectionModel untouched; see shape_select_kind_requested below for the
 ## opt-in "actually select" path.
 signal shape_select_requested(layer_id: int, seed_id: int)
-## Fires whenever this panel's own multi-select (layers/shapes) changes -- `shapes` is every
-## selected shape's seed, as `{"seed_id": int}` entries (a selected layer expands to all its
-## current children). `editor_shell._on_panel_selection_changed` resolves each into
-## `TopologyOps.connected_component`, unions the vertices, and feeds `CanvasView.set_edit_focus`.
+## Fires whenever this panel's own multi-select (layers/shapes) changes -- one entry per selected
+## row: `{"seed_id": int}` for a shape row, `{"layer_id": int}` for a layer/sub-layer row (the two
+## are mutually exclusive in the multi-select, but the consumer handles both kinds regardless).
+## `editor_shell._on_panel_selection_changed` resolves each into vertices (a shape via
+## `TopologyOps.connected_component`, a layer via `TopologyOps.layer_vertices`), unions them, and
+## feeds `CanvasView.set_edit_focus`. A layer row contributes edit focus ONLY -- unlike a shape row
+## it does not mirror into the real SelectionModel, so clicking a layer scopes which vertex handles
+## show without arming a paint/transform over everything in it.
 signal panel_selection_changed(shapes: Array[Dictionary])
 signal shape_hover_requested(seed_id: int)
 signal shape_hover_cleared
@@ -578,6 +582,8 @@ func _emit_panel_selection() -> void:
 	for k in _selected_shape_keys:
 		var d: Dictionary = _selected_shape_keys[k]
 		shapes.append({"seed_id": int(d["seed_id"])})
+	for lid in _selected_layer_ids:
+		shapes.append({"layer_id": int(lid)})
 	panel_selection_changed.emit(shapes)
 
 

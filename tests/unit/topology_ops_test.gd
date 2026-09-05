@@ -588,6 +588,25 @@ func test_layer_component_sub_layer_is_scoped_to_its_own_members_only() -> void:
 	assert_eq(TopologyOps.layer_component(doc, sub)["faces"], [sub_fid] as Array[int])
 
 
+## Unlike layer_component, layer_vertices folds a layer's sub-layers in (a group's vertices belong
+## to its owner for edit-focus purposes) but still stops at that layer's own tree.
+func test_layer_vertices_includes_sub_layers_and_excludes_other_layers() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var other := doc.layers.add("Other")
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var sub := doc.layers.add_sub_layer(layer, "Group")
+	TopologyOps.add_default_shape(doc, Vector2i(40, 40), 4, sub, Color.BLUE)
+	TopologyOps.add_default_shape(doc, Vector2i(80, 80), 4, other, Color.GREEN)
+
+	var verts := TopologyOps.layer_vertices(doc, layer)
+	assert_size(verts, 8)  # own square + the sub-layer's, not the other layer's
+	assert_has_all(verts, TopologyOps.layer_component(doc, sub)["vertices"])
+	for v in TopologyOps.layer_component(doc, other)["vertices"]:
+		assert_false(verts.has(int(v)))
+	assert_size(TopologyOps.layer_vertices(doc, sub), 4)  # a sub-layer has no children of its own
+
+
 func test_set_shape_hidden_cascades_to_boundary_edges() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]

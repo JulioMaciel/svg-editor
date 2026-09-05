@@ -3335,9 +3335,14 @@ func _on_group_requested(layer_id: int, member_ids: Array[int]) -> void:
 
 
 ## LayersPanel's own multi-select (layers/shapes/groups) changed -- resolves every entry into
-## TopologyOps.connected_component, unions the vertices touched, and feeds CanvasView.set_edit_focus
-## (empty when nothing's selected in the panel -- no restriction at all, see CanvasView
-## ._vertex_in_edit_scope). This is also the one place a panel selection mirrors into the REAL
+## vertices (a shape row via TopologyOps.connected_component, a `{"layer_id"}` layer/sub-layer row
+## via TopologyOps.layer_vertices, which also folds in that layer's own sub-layers), unions them,
+## and feeds CanvasView.set_edit_focus (empty when nothing's selected in the panel -- no restriction
+## at all, so every handle in the document draws, see CanvasView._vertex_in_edit_scope). A layer row
+## stops there: it contributes edit focus but never mirrors into SelectionModel below, since
+## selecting every face in a layer would arm the next paint/nudge over the whole layer -- the point
+## of clicking a layer in Vertex mode is just to stop other layers' handles from cluttering the
+## canvas. This is also the one place a panel selection mirrors into the REAL
 ## SelectionModel (so the picked rows actually highlight on the canvas grid) -- built from each
 ## shape's own TopologyOps.shape_component, deliberately NOT the flooded connected_component above:
 ## flooding through a shared vertex used to pull in whatever else that vertex touched too, so a
@@ -3352,6 +3357,11 @@ func _on_panel_selection_changed(shapes: Array) -> void:
 	var own_faces: Dictionary[int, bool] = {}
 	for s in shapes:
 		var d: Dictionary = s
+		if d.has("layer_id"):
+			# A layer/sub-layer row scopes edit focus only -- see the doc comment above.
+			for v in TopologyOps.layer_vertices(_doc, int(d["layer_id"])):
+				verts[v] = true
+			continue
 		var seed_id := int(d["seed_id"])
 		var comp := TopologyOps.connected_component(_doc, SelectionModel.Kind.FACE, seed_id)
 		for v in comp["vertices"]:

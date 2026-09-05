@@ -1477,7 +1477,7 @@ func test_clear_selection_drops_multi_select_and_emits_empty() -> void:
 func test_layer_row_plain_click_highlights_layer_and_clears_shape_selection() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
-	_two_shapes_expanded(panel)
+	var built := _two_shapes_expanded(panel)
 	await _await_frames(1)
 	var row: LayersPanel._Row = panel._list.get_child(0)
 	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
@@ -1486,8 +1486,31 @@ func test_layer_row_plain_click_highlights_layer_and_clears_shape_selection() ->
 	row._gui_input(_click(Vector2(LayersPanel._Row.NAME_X + 10.0, 13.0)))
 	await _await_frames(1)
 	assert_empty(panel._selected_shape_keys)  # layers and shapes are mutually exclusive
-	assert_empty(got[-1])
+	assert_eq(got[-1].size(), 1)  # the layer itself is emitted, so edit focus can scope to it
+	assert_eq(int(got[-1][0]["layer_id"]), int(built["id"]))  # `row` is freed by the refresh above
 	assert_true((panel._list.get_child(0) as LayersPanel._Row)._is_active)
+
+
+## Regression (2026-09-05): a selected layer row emitted NOTHING, so editor_shell fed CanvasView an
+## empty edit focus -- which means "no restriction", i.e. Vertex mode kept drawing every handle in
+## the document instead of just the picked layer's.
+func test_layer_row_ctrl_toggle_emits_layer_entry_then_clears_it() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var built := _two_shapes_expanded(panel)
+	await _await_frames(1)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	var got: Array = []
+	panel.panel_selection_changed.connect(func(shapes: Array) -> void: got.append(shapes))
+	row._gui_input(_ctrl_click(Vector2(LayersPanel._Row.NAME_X + 10.0, 13.0)))
+	await _await_frames(1)
+	assert_eq(int(got[-1][0]["layer_id"]), int(built["id"]))
+	var toggled: LayersPanel._Row = panel._list.get_child(0)
+	toggled.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	toggled._gui_input(_ctrl_click(Vector2(LayersPanel._Row.NAME_X + 10.0, 13.0)))
+	await _await_frames(1)
+	assert_empty(got[-1])
 
 
 func test_layer_row_partial_child_selection_leaves_layer_unhighlighted() -> void:

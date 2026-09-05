@@ -1538,6 +1538,25 @@ static func layer_shapes(doc: AssetDocument, layer_id: int) -> Array[Dictionary]
 	return shapes
 
 
+## Every vertex on `layer_id` (`layer_component`'s own membership rule) unioned with every vertex on
+## each of its direct sub-layers -- selecting a layer implies the groups nested in it, the same
+## cascade visibility/locking already use (LayerStore.is_visible/is_locked); one level deep is all
+## there is, see LayerData.parent_id. Vertex-only on purpose: this backs the Layers panel's
+## layer-row edit focus (`editor_shell._on_panel_selection_changed`), which scopes which vertex
+## handles draw and what EditTool may touch -- it is NOT a selection.
+static func layer_vertices(doc: AssetDocument, layer_id: int) -> Array[int]:
+	var vset: Dictionary[int, bool] = {}
+	var layer_ids: Array[int] = [layer_id]
+	layer_ids.append_array(doc.layers.children_of(layer_id))
+	for lid in layer_ids:
+		for v in layer_component(doc, lid)["vertices"]:
+			vset[int(v)] = true
+	var out: Array[int] = []
+	for v in vset:
+		out.append(v)
+	return out
+
+
 ## Sets a Layers-panel shape row's hidden flag -- an editor-only draw/pick toggle (CanvasView +
 ## Picker skip a hidden face/edge; export/atlas bake are untouched, unlike hidden layers). Cascades
 ## to the face and its own boundary edges together (so a fill never goes invisible while its
