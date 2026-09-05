@@ -1,7 +1,9 @@
 extends "res://tests/framework/node_test_case.gd"
 ## CurveKindPanel: two radio buttons (Center/Ends) relaying pressed() as kind_picked, set_kind seeds
 ## silently (including the -1 "mixed selection" and STRAIGHT states that leave both buttons up), the
-## CUBIC-only Mirror Ends action, and anchor_bottom_left sitting in the parent's bottom-left corner.
+## CUBIC-only Mirror Ends action, Match Vertices' candidate badge, the Copy/Paste curve pair, both
+## handle-snap checkboxes, the icon-only (no text) button shape every one of them shares, and
+## anchor_bottom_left sitting in the parent's bottom-left corner.
 
 
 ## A real click on a toggle button updates button_pressed AND emits `pressed`; assigning
@@ -149,22 +151,22 @@ func test_match_button_starts_disabled_and_follows_the_candidate_count() -> void
 	assert_true(p.match_button().disabled)
 	p.set_match_state(0)
 	assert_true(p.match_button().disabled)
-	assert_eq(p.match_button().text, "Match Vertices")
+	assert_eq(p.match_badge(), "")
 	p.set_match_state(1)
 	assert_false(p.match_button().disabled)
-	assert_eq(p.match_button().text, "Match Vertices")  # nothing to rotate through -- no count shown
+	assert_eq(p.match_badge(), "")  # nothing to rotate through -- no count drawn
 
 
-## Several coincident curves to pick between: the label says how many, so the user knows another
+## Several coincident curves to pick between: the badge says how many, so the user knows another
 ## click rotates onto a different one.
 func test_match_button_shows_the_count_for_multiple_candidates() -> void:
 	var p := CurveKindPanel.new()
 	_mount(p)
 	p.set_match_state(3)
 	assert_false(p.match_button().disabled)
-	assert_eq(p.match_button().text, "Match Vertices [3]")
+	assert_eq(p.match_badge(), "[3]")
 	p.set_match_state(1)
-	assert_eq(p.match_button().text, "Match Vertices")
+	assert_eq(p.match_badge(), "")
 
 
 func test_match_button_emits_match_vertices_requested() -> void:
@@ -175,3 +177,78 @@ func test_match_button_emits_match_vertices_requested() -> void:
 	p.match_vertices_requested.connect(func() -> void: fired.append(true))
 	p.match_button().emit_signal("pressed")
 	assert_size(fired, 1)
+
+
+## --- icon-only buttons ---------------------------------------------------------------------------
+
+## Every button in the panel is icon-only (an _Icon overlay child does the drawing) -- the naming
+## moved into the rich hover tooltip, so no button carries text any more.
+func test_every_button_is_icon_only_with_a_tooltip() -> void:
+	var p := CurveKindPanel.new()
+	_mount(p)
+	for b: Button in [p.button_for(EdgeData.CurveKind.QUAD), p.button_for(EdgeData.CurveKind.CUBIC),
+			p.mirror_button(), p.match_button(), p.copy_button(), p.paste_button()]:
+		assert_eq(b.text, "")
+		assert_not_empty(b.tooltip_text)
+		assert_eq(b.get_child_count(), 1)  # just the drawing overlay
+
+
+## The two kind buttons share their row equally, so the pair spans the panel's full width whatever
+## the icons inside them are.
+func test_kind_buttons_expand_to_fill_their_row() -> void:
+	var p := CurveKindPanel.new()
+	_mount(p)
+	for kind in [EdgeData.CurveKind.QUAD, EdgeData.CurveKind.CUBIC]:
+		assert_eq(p.button_for(kind).size_flags_horizontal, Control.SIZE_EXPAND_FILL)
+
+
+## --- Copy / Paste curve --------------------------------------------------------------------------
+
+func test_clipboard_buttons_start_disabled_and_follow_set_clipboard_state() -> void:
+	var p := CurveKindPanel.new()
+	_mount(p)
+	assert_true(p.copy_button().disabled)
+	assert_true(p.paste_button().disabled)
+	p.set_clipboard_state(true, false)
+	assert_false(p.copy_button().disabled)
+	assert_true(p.paste_button().disabled)
+	p.set_clipboard_state(false, true)
+	assert_true(p.copy_button().disabled)
+	assert_false(p.paste_button().disabled)
+
+
+func test_clipboard_buttons_relay_their_signals() -> void:
+	var p := CurveKindPanel.new()
+	_mount(p)
+	p.set_clipboard_state(true, true)
+	var fired: Array[String] = []
+	p.copy_curve_requested.connect(func() -> void: fired.append("copy"))
+	p.paste_curve_requested.connect(func() -> void: fired.append("paste"))
+	p.copy_button().emit_signal("pressed")
+	p.paste_button().emit_signal("pressed")
+	assert_eq(fired, ["copy", "paste"])
+
+
+## --- Snap Handle Grid checkbox -------------------------------------------------------------------
+
+## On by default: rounding a bend handle to the nearest 0.1 cell is what curve handles always did
+## unconditionally, so the checkbox ships reflecting that.
+func test_handle_grid_checkbox_defaults_on_and_relays_toggles() -> void:
+	var p := CurveKindPanel.new()
+	_mount(p)
+	assert_true(p.handle_grid())
+	var got: Array[bool] = []
+	p.handle_grid_toggled.connect(func(on: bool) -> void: got.append(on))
+	p.handle_grid_checkbox().button_pressed = false
+	assert_eq(got, [false])
+	assert_false(p.handle_grid())
+
+
+func test_set_handle_grid_seeds_without_emitting() -> void:
+	var p := CurveKindPanel.new()
+	_mount(p)
+	var got: Array[bool] = []
+	p.handle_grid_toggled.connect(func(on: bool) -> void: got.append(on))
+	p.set_handle_grid(false)
+	assert_empty(got)
+	assert_false(p.handle_grid())

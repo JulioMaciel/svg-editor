@@ -358,8 +358,10 @@ Feature (`features/`):
   `p1`'s angle around `p0` to the nearest 15° via `_snap_to_angle`, preserving the exact radius. Lives
   in `ViewOptionsPanel` (a plain canvas-overlay toggle), not `SettingsDialog`, unlike the closest
   precedent (the old `ToolContext.curve_snap`, a Settings-backed toggle that rounded a dragged curve
-  handle to the whole grid and defaulted OFF — since retired outright, see CLAUDE.md "Curve/gradient
-  handle drags always snap to the decimal grid") — this snaps angle rather than grid position, and
+  handle to the whole grid and defaulted OFF — since retired outright; curve handles now round to
+  the 0.1 decimal grid instead, switchable via CurveKindPanel's "Snap Handle Grid", while the
+  gradient handle still rounds to it unconditionally, see `.claude/docs/CURVES.md`'s "Handle grid
+  snap") — this snaps angle rather than grid position, and
   per the user's explicit ask sits in the top-right canvas panel instead.
 - **Handle dim/solid + transparency checkboxes (2026-08-24)** — `_draw_gradient_handles` dims the
   axis line + both p0/p1 handles to a shared rest alpha (`CanvasView.GRADIENT_HANDLE_DIM_ALPHA`,

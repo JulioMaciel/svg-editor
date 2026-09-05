@@ -241,26 +241,13 @@ func test_refresh_keycaps_flip_trigger_badge_empty_on_mismatched_modifier() -> v
 	assert_eq(tb._flip_shape_trigger_btn._view.dir_mod, "")
 
 
-## set_mirror_curve_enabled mirrors set_mirror_shape_enabled's single-button idiom exactly.
-func test_set_mirror_curve_enabled_toggles_trigger_button() -> void:
+## The Copy Curve trigger button (and its 4-direction popup) is gone -- CurveKindPanel's own
+## Copy/Paste pair replaced it, and the MIRROR_CURVE_* actions are keyboard-only now.
+func test_there_is_no_copy_curve_trigger_button() -> void:
 	var tb := ToolBar.new()
 	_mount(tb)
-	tb.set_mirror_curve_enabled(false)
-	assert_true(tb._mirror_curve_trigger_btn.disabled)
-	tb.set_mirror_curve_enabled(true)
-	assert_false(tb._mirror_curve_trigger_btn.disabled)
-
-
-## Pressing the Copy Curve trigger emits mirror_curve_menu_requested with its own global rect,
-## mirroring the Mirror Shape trigger's wiring.
-func test_mirror_curve_trigger_press_emits_menu_requested_with_global_rect() -> void:
-	var tb := ToolBar.new()
-	_mount(tb)
-	var got: Array[Rect2] = []
-	tb.mirror_curve_menu_requested.connect(func(r: Rect2) -> void: got.append(r))
-	tb._mirror_curve_trigger_btn.pressed.emit()
-	assert_eq(got.size(), 1)
-	assert_eq(got[0], tb._mirror_curve_trigger_btn.get_global_rect())
+	assert_false(tb.has_signal("mirror_curve_menu_requested"))
+	assert_false(tb.has_method("set_mirror_curve_enabled"))
 
 
 func test_mode_buttons_advertise_number_shortcuts() -> void:

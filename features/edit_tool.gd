@@ -877,10 +877,13 @@ func cycle_curve_kind_at_cursor() -> bool:
 	return true
 
 
-## Sets the dragged handle to the live cursor position. By default this always snaps to the
-## nearest 0.1-cell (decimal grid) -- same resolution a decimal-grid-toggled vertex drag gets (see
-## _decimal_active), but unconditional here: a curve handle's exact grid alignment matters far less
-## than a vertex's, so there's no reason to make the user opt in. Also magnet-snaps toward another
+## Sets the dragged handle to the live cursor position. By default this snaps to the nearest
+## 0.1-cell (decimal grid) -- same resolution a decimal-grid-toggled vertex drag gets (see
+## _decimal_active), but on by default here rather than opted into: a curve handle's exact grid
+## alignment matters far less than a vertex's. CurveKindPanel's "Snap Handle Grid" checkbox
+## (ctx.curve_handle_decimal_grid) turns it off for genuinely free handle placement -- the magnet
+## align below still applies then, since it snaps onto real neighbouring handles rather than a
+## grid. Also magnet-snaps toward another
 ## curve handle's x/y in the same shape (see _apply_handle_alignment) within the match tolerance.
 ## While ctx.curve_angle_snap is on instead (opt-in, CurveKindPanel's own checkbox), the handle's
 ## angle around its own anchor rounds to ctx.handle_angle_snap_deg, same idiom
@@ -904,7 +907,8 @@ func _drag_handle() -> void:
 		world = HandleAlign.snap_angle(anchor, world, ctx.handle_angle_snap_deg)
 		ctx.canvas.clear_handle_alignment_guides()
 	else:
-		world = (world * 10.0).round() / 10.0
+		if ctx.curve_handle_decimal_grid:
+			world = (world * 10.0).round() / 10.0
 		world = _apply_handle_alignment(world)
 	if not _change_open:
 		ctx.begin_change()

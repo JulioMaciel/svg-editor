@@ -388,3 +388,64 @@ func test_curve_match_no_op_pushes_no_undo_step_but_still_rotates() -> void:
 	shell._on_curve_match_requested()
 	assert_eq(target.cp1, Vector2(0, -2))
 	assert_true(shell._history.can_undo())
+
+
+## --- Curve panel Copy / Paste (CurveClipboard) ---------------------------------------------------
+
+## Copy lifts the one selected edge's bow; Paste stamps it on the next selection, in one undo step.
+func test_curve_copy_then_paste_transfers_the_bow() -> void:
+	var shell := await _mount_shell()
+	var doc: AssetDocument = shell._doc
+	var layer: int = doc.layers.order()[0]
+	var src := doc.edges.add(doc.vertices.add(Vector2i(0, 0)), doc.vertices.add(Vector2i(10, 0)), layer)
+	var dst := doc.edges.add(doc.vertices.add(Vector2i(0, 6)), doc.vertices.add(Vector2i(10, 6)), layer)
+	var s := doc.edges.get_edge(src)
+	s.curve = EdgeData.CurveKind.QUAD
+	s.cp1 = Vector2(0, -3)
+	shell._selection.select_only(SelectionModel.Kind.EDGE, src)
+	shell._on_curve_copy_requested()
+	shell._selection.select_only(SelectionModel.Kind.EDGE, dst)
+	shell._history.clear()
+	shell._on_curve_paste_requested()
+	assert_true(doc.edges.get_edge(dst).cp1.is_equal_approx(Vector2(0, -3)))
+	assert_true(shell._history.can_undo())
+
+
+## Nothing copied yet, or a paste that would change nothing -- neither may push an undo step
+## (begin_change snapshots unconditionally).
+func test_curve_paste_without_a_buffer_or_change_pushes_no_undo_step() -> void:
+	var shell := await _mount_shell()
+	var doc: AssetDocument = shell._doc
+	var layer: int = doc.layers.order()[0]
+	var eid := doc.edges.add(doc.vertices.add(Vector2i(0, 0)), doc.vertices.add(Vector2i(10, 0)), layer)
+	shell._selection.select_only(SelectionModel.Kind.EDGE, eid)
+	shell._history.clear()
+	shell._on_curve_paste_requested()  # empty buffer
+	assert_false(shell._history.can_undo())
+	var e := doc.edges.get_edge(eid)
+	e.curve = EdgeData.CurveKind.QUAD
+	e.cp1 = Vector2(0, -2)
+	shell._on_curve_copy_requested()
+	shell._on_curve_paste_requested()  # onto itself -- identical, so nothing changes
+	assert_false(shell._history.can_undo())
+
+
+## Copy needs exactly one edge to lift a curve from; Paste only needs the buffer plus any edge
+## selection. The panel's greyed-out state follows both.
+func test_curve_clipboard_button_state_follows_selection_and_buffer() -> void:
+	var shell := await _mount_shell()
+	var doc: AssetDocument = shell._doc
+	var layer: int = doc.layers.order()[0]
+	var e1 := doc.edges.add(doc.vertices.add(Vector2i(0, 0)), doc.vertices.add(Vector2i(10, 0)), layer)
+	var e2 := doc.edges.add(doc.vertices.add(Vector2i(0, 6)), doc.vertices.add(Vector2i(10, 6)), layer)
+	shell._curve_kind_panel.visible = true  # _sync_curve_kind_panel no-ops on a hidden panel, as outside Curve mode
+	shell._selection.select_only(SelectionModel.Kind.EDGE, e1)
+	assert_false(shell._curve_kind_panel.copy_button().disabled)
+	assert_true(shell._curve_kind_panel.paste_button().disabled)  # nothing copied yet
+	shell._on_curve_copy_requested()
+	assert_false(shell._curve_kind_panel.paste_button().disabled)
+	shell._selection.add(SelectionModel.Kind.EDGE, e2)
+	assert_true(shell._curve_kind_panel.copy_button().disabled)  # 2 edges -- no single bow to lift
+	assert_false(shell._curve_kind_panel.paste_button().disabled)
+	shell._selection.clear()
+	assert_true(shell._curve_kind_panel.paste_button().disabled)

@@ -80,8 +80,22 @@ caller skip `ctx.begin_change()`, which snapshots unconditionally).
 ## Picking a kind — the Curve panel
 
 `ui/curve_kind_panel.gd` (`CurveKindPanel`) is a floating overlay in the canvas's **bottom-left**
-corner, visible only in Curve mode. Two radio buttons — **Center** (QUAD) and **Ends** (CUBIC) —
-plus a **Mirror Ends** action below them.
+corner, visible only in Curve mode. Three rows of two buttons, then two checkboxes:
+
+| row | left | right |
+|---|---|---|
+| 1 | **Center** (QUAD) | **Ends** (CUBIC) — both radio-style, each filling half the row |
+| 2 | **Mirror Ends** | **Match Vertices** (+ its `[N]` candidate badge) |
+| 3 | **Copy Curve** | **Paste Curve** |
+| 4-5 | **Snap Handle Angle** | **Snap Handle Grid** (one per line) |
+
+**Every button is icon-only.** Each is a `RichTooltipButton` with a draw-only `_Icon` overlay child
+(the same idiom `ReferencePanel`'s scale/move/crop row uses), and the naming the old text labels
+carried moved into the rich hover tooltip — the panel floats over the artwork, so it stays small.
+The `_Icon` tints itself from its parent's `disabled` / `button_pressed` state, which is why
+`set_kind`/`_set_action_enabled` queue a redraw: `set_pressed_no_signal` and `disabled` fire no
+signal to repaint on. There is **no title label** either — the panel is only ever on screen in
+Curve mode, right next to the pressed Curve toolbar button.
 
 There is deliberately **no Straight button**: right-clicking a curve already straightens it, so a
 third button would only duplicate a gesture the user has. A straight edge shows neither button
@@ -116,7 +130,7 @@ which is also what makes the action read as belonging to the Ends option above i
 
 ### Match Vertices
 
-Below Mirror Ends, "Match Vertices" copies a curve off some **other** edge of the document that
+Next to Mirror Ends, "Match Vertices" copies a curve off some **other** edge of the document that
 spans exactly the same two positions as the selected one (`features/curve_match.gd`, `CurveMatch`).
 
 Coincident edges are routine and are never linked by topology: each shape owns its own vertices, so
@@ -141,12 +155,40 @@ way to straighten (right-click already does that).
 I want") has its own separate answer and its own separate rotation per edge, so a multi-edge
 selection has no single `[N]` to show and no single next candidate — the button just goes dark.
 
-With more than one candidate the label becomes `Match Vertices [N]` (`set_match_state`) and each
+With more than one candidate the button's icon draws an `[N]` badge (`set_match_state`, read back
+by `match_badge()`) and each
 click applies the next one, wrapping (`editor_shell._curve_match_index`, reset by
 `_curve_match_sources` whenever the single selected edge changes). The index advances even when the
 copy changed nothing — the edge already carried that exact curve — so a duplicate candidate is never
 a dead click. `CurveMatch.would_change` is the read-only pre-check that keeps such a no-op from
 pushing an undo step, same idiom as `any_edge_of_other_kind` for the kind buttons.
+
+### Copy / Paste Curve
+
+`features/curve_clipboard.gd` (`CurveClipboard`) — one session-scoped instance on the shell
+(`_curve_clipboard`), never persisted and never per-document.
+
+- **Copy** lifts the single selected edge's curve into the buffer. Read-only: nothing in the
+  document changes, so it pushes no undo step.
+- **Paste** stamps it onto *every* selected edge, one undo step, gated by
+  `CurveClipboard.would_change`.
+
+Unlike Match Vertices, Paste **retargets**: offsets are stored in the source edge's own local frame
+(`u` along its chord, `v` perpendicular, both normalized by chord length) and rebuilt in each
+target's frame, so the same bow lands proportional on a longer, shorter, or differently-angled edge
+instead of comically over/undersized or pointing sideways — the same "scale by chord-length ratio"
+reasoning `continue_curve_to_neighbor` applies to its tangent. The frame is direction-sensitive on
+purpose: an edge stored back-to-front has a flipped `u` *and* `v`, so pasting onto the mirrored half
+of a symmetric shape (whose loop walks the other way round) reproduces the bow mirrored. Copying a
+STRAIGHT edge is allowed and stamps STRAIGHT; a degenerate zero-length chord has no frame, so copy
+refuses and paste skips that target.
+
+This pair **replaced the left toolbar's "Copy Curve" button** and its 4-direction
+`DirectionPickerPopup` entirely. That button's action (`TopologyOps.mirror_edge_curves` — copy each
+keep-side edge's curve onto its already-existing mirrored counterpart) survives only as the four
+`MIRROR_CURVE_*` shortcut actions, which ship unbound, so it is now keyboard-only and opt-in
+(`editor_shell._on_mirror_edge_curves_requested`, still gated on Edge/Curve mode + 2 selected
+edges). `ToolBar` no longer has `mirror_curve_menu_requested` / `set_mirror_curve_enabled` at all.
 
 ### How the default is applied
 
@@ -163,12 +205,10 @@ tool) — all three are gated to a different active tool/mode, so only one is ev
 
 ### Handle angle snap
 
-Below Mirror Ends, "Snap Handle Angle" (`ctx.curve_angle_snap`, opt-in — default **off**) makes a
-bend-handle drag round its angle around its own anchor (the chord midpoint for a QUAD's one
-handle, or `a`/`b` for a CUBIC's two) to a fixed increment, instead of the usual unconditional
-decimal-grid rounding (see "Curve/gradient handle drags always snap to the decimal grid" — this is
-the first exception to that standing decision, and it's opt-in specifically so the decimal-grid
-default stays unchanged for everyone who doesn't turn it on).
+The first of the panel's two checkboxes, "Snap Handle Angle" (`ctx.curve_angle_snap`, opt-in —
+default **off**) makes a bend-handle drag round its angle around its own anchor (the chord midpoint
+for a QUAD's one handle, or `a`/`b` for a CUBIC's two) to a fixed increment, instead of the
+decimal-grid rounding below.
 
 The increment itself is `ctx.handle_angle_snap_deg` — shared with `GradientSnapPanel`'s
 identically-named checkbox for the gradient direction handle (`.claude/docs/GRADIENTS.md`'s own
@@ -192,6 +232,21 @@ a fresh bend can be dragged into (still QUAD, same as `ctx.curve_default_kind`'s
 path) — it only changes how that drag rounds. The two features compose freely: a CUBIC default plus
 angle snap on gives a bend whose degree-elevation-on-release (see "Picking a kind" above) starts
 from an already angle-snapped QUAD.
+
+### Handle grid snap
+
+The second checkbox, "Snap Handle Grid" (`ctx.curve_handle_decimal_grid`, **on** by default,
+persisted as `SettingsKeys.UI_CURVE_HANDLE_DECIMAL_GRID`), rounds a dragged bend handle to the
+nearest 0.1 cell. That rounding was unconditional before the checkbox existed — a curve handle's
+exact grid alignment matters far less than a vertex's, so it was never opted into — and turning it
+off is now the only way to place a handle at a genuinely free position.
+
+It only governs the grid rounding: the magnet-align onto a neighbouring handle's x/y still applies
+either way (it snaps onto real handles, not a grid), and Snap Handle Angle above still replaces both
+entirely while it's on, which makes this checkbox moot in that state.
+
+The gradient tool's own handle keeps rounding to 0.1 unconditionally — this checkbox is
+curve-handle-only (`EditTool._drag_handle`), and `GradientHandleTool` has no counterpart.
 
 ---
 
@@ -253,10 +308,12 @@ Other gestures:
   through when it returns false), and an edge always sits next to a face, so a stray bend would be
   a surprising answer to an eyedrop click. A middle-button *drag* still pans — the click only fires
   when the button came back up within `CanvasView.MIDDLE_CLICK_MOVE_TOL`.
-- **Handle drags always snap to the nearest 0.1 cell** by default, no toggle needed — a handle's
-  exact grid alignment matters far less than a vertex's. They also magnet-snap x/y onto another
-  handle of the same kind within the same shape (`HandleAlign.snap`, drawn by CanvasView's separate
-  `_draw_handle_alignment_guides` overlay). Turning on CurveKindPanel's "Snap Handle Angle"
+- **Handle drags snap to the nearest 0.1 cell** — on by default, and now switchable off via
+  CurveKindPanel's "Snap Handle Grid" (`ctx.curve_handle_decimal_grid`); a handle's exact grid
+  alignment matters far less than a vertex's, which is why it was unconditional for so long. They
+  also magnet-snap x/y onto another handle of the same kind within the same shape
+  (`HandleAlign.snap`, drawn by CanvasView's separate `_draw_handle_alignment_guides` overlay) —
+  that half is unaffected by the checkbox. Turning on CurveKindPanel's "Snap Handle Angle"
   (`ctx.curve_angle_snap`, opt-in) replaces both of those with an angle snap around the handle's own
   anchor instead — see "Handle angle snap" above.
 
@@ -293,14 +350,16 @@ extra. (`COLOR_CURVE_HANDLE_HOVER` is declared but never drawn — there is no p
   translation-invariant.
 - **SVG export**: straight → `<line>`/`<polygon>`, curved → `<path>` with `Q`/`C`
   (`svg_tail` / `oriented_svg_tail`, the latter for walking a loop backwards).
-- **Copy Curve** (`TopologyOps.mirror_edge_curves`) mirrors curves across a ≥2-edge selection in
-  Edge or Curve mode, via the toolbar trigger's direction popup or four direct shortcuts.
+- **Mirror-curve shortcuts** (`TopologyOps.mirror_edge_curves`) mirror curves across a ≥2-edge
+  selection in Edge or Curve mode, via the four `MIRROR_CURVE_*` actions. Keyboard-only and unbound
+  by default since the toolbar's Copy Curve trigger + popup were removed — see "Copy / Paste Curve".
 
 ## Tests
 
 `curve_match_test.gd` covers the Match Vertices op (coincidence search, both orientations,
-`would_change`); everything else has no dedicated `curve_*_test.gd` — coverage lives in each owning
-module's suite:
+`would_change`) and `curve_clipboard_test.gd` the Copy/Paste buffer (frame round-trip, scaling,
+rotation, reversed targets, degenerate chords); everything else has no dedicated `curve_*_test.gd`
+— coverage lives in each owning module's suite:
 `tests/unit/edge_data_test.gd` (the data model + conversions), `edit_tool_test.gd` (every gesture,
 the sticky default, the cycle), `topology_ops_test.gd` (the multi-edge ops, mirror, continue,
 auto-fit), `curve_kind_panel_test.gd`, `picker_test.gd` (handle hit-testing), `canvas_view_test.gd`

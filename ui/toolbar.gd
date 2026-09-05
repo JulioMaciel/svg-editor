@@ -19,7 +19,6 @@ signal center_view_pressed                        ## click on Center -> recenter
 signal grid_scale_requested(up: bool)              ## Grid Scale Up/Down button pressed
 signal mirror_shape_menu_requested(global_rect: Rect2)  ## Mirror Shape button pressed -- shell opens DirectionPickerPopup near global_rect
 signal flip_shape_menu_requested(global_rect: Rect2)  ## Flip Shape button pressed -- shell opens DirectionPickerPopup near global_rect
-signal mirror_curve_menu_requested(global_rect: Rect2)  ## Copy Curve button pressed -- shell opens DirectionPickerPopup near global_rect
 signal make_shape_requested                        ## Make Shape button pressed (needs >=3 vertices selected)
 signal merge_vertices_requested                     ## Merge Vertices button pressed (needs >=2 vertices selected)
 signal add_shape_menu_requested(global_rect: Rect2)  ## right-click on Add Square -- shell opens ShapePickerPopup near global_rect
@@ -53,7 +52,6 @@ var _grid_scale_up_btn: ToolButton
 var _grid_scale_down_btn: ToolButton
 var _mirror_shape_trigger_btn: ToolButton
 var _flip_shape_trigger_btn: ToolButton
-var _mirror_curve_trigger_btn: ToolButton
 var _make_shape_btn: ToolButton
 var _merge_vertices_btn: ToolButton
 
@@ -130,14 +128,6 @@ func _ready() -> void:
 	flip_shape_trigger.pressed.connect(func() -> void: flip_shape_menu_requested.emit(flip_shape_trigger.get_global_rect()))
 	vb.add_child(flip_shape_trigger)
 	_flip_shape_trigger_btn = flip_shape_trigger
-	var mirror_curve_trigger := ToolButton.new()
-	mirror_curve_trigger.setup(ToolButton.Glyph.MIRROR_CURVE_MENU, "Copy Curve", PackedStringArray(),
-		RichTooltip.req("Edge/Curve mode, needs 2+ edges") + "\nPick a direction to copy the curve onto its mirrored counterpart")
-	mirror_curve_trigger.toggle_mode = false
-	mirror_curve_trigger.disabled = true  # shell enables it once Edge/Curve mode + 2+ edges selected, see set_mirror_curve_enabled
-	mirror_curve_trigger.pressed.connect(func() -> void: mirror_curve_menu_requested.emit(mirror_curve_trigger.get_global_rect()))
-	vb.add_child(mirror_curve_trigger)
-	_mirror_curve_trigger_btn = mirror_curve_trigger
 	var grid_scale_row := HBoxContainer.new()
 	grid_scale_row.add_theme_constant_override(&"separation", 4)
 	var grid_scale_up := ToolButton.new()
@@ -225,13 +215,6 @@ func set_flip_shape_enabled(enabled: bool) -> void:
 		_flip_shape_trigger_btn.disabled = not enabled
 
 
-## Greys out the Copy Curve trigger button -- shell calls this on every mode switch/selection
-## change, enabled only in Edge or Curve mode with 2+ edges selected.
-func set_mirror_curve_enabled(enabled: bool) -> void:
-	if _mirror_curve_trigger_btn != null:
-		_mirror_curve_trigger_btn.disabled = not enabled
-
-
 ## Greys out the Make Shape button -- shell calls this on every selection change, enabled only
 ## once 3+ vertices are selected.
 func set_make_shape_enabled(enabled: bool) -> void:
@@ -247,7 +230,7 @@ func set_merge_vertices_enabled(enabled: bool) -> void:
 
 
 ## Repaint each tool button's shortcut keycaps from the live bindings (after a rebind). The Mirror
-## Shape/Copy Curve/Flip Shape trigger buttons have no single combo of their own -- each opens a
+## Shape/Flip Shape trigger buttons have no single combo of their own -- each opens a
 ## popup of independently rebindable directional actions -- but when every action of a family
 ## shares one modifier on its matching arrow key(s) (e.g. Shift for Mirror Shape, Ctrl for Flip
 ## Shape -- user-bound via the Settings dialog, no family ships a default binding), the trigger
@@ -277,16 +260,11 @@ func refresh_keycaps(shortcuts: ShortcutMap) -> void:
 			ShortcutActions.MIRROR_SHAPE_TOP_TO_BOTTOM: PackedInt32Array([KEY_DOWN]),
 			ShortcutActions.MIRROR_SHAPE_BOTTOM_TO_TOP: PackedInt32Array([KEY_UP]),
 		}))
-	if _mirror_curve_trigger_btn != null:
-		_mirror_curve_trigger_btn.set_dir_mod(_shared_family_modifier(shortcuts, {
-			ShortcutActions.MIRROR_CURVE_LEFT_TO_RIGHT: PackedInt32Array([KEY_RIGHT]),
-			ShortcutActions.MIRROR_CURVE_RIGHT_TO_LEFT: PackedInt32Array([KEY_LEFT]),
-			ShortcutActions.MIRROR_CURVE_TOP_TO_BOTTOM: PackedInt32Array([KEY_DOWN]),
-			ShortcutActions.MIRROR_CURVE_BOTTOM_TO_TOP: PackedInt32Array([KEY_UP]),
-		}))
 	if _flip_shape_trigger_btn != null:
 		# Flip has only 2 (symmetric) directions, not 4 -- either arrow of the matching axis counts,
-		# unlike Mirror Shape/Copy Curve's one-specific-arrow-per-action mapping above.
+		# unlike Mirror Shape's one-specific-arrow-per-action mapping above. (The MIRROR_CURVE_*
+		# family has no trigger button of its own any more -- the Curve panel's own Copy/Paste
+		# replaced it -- so those 4 actions are keyboard-only now, with no badge to refresh.)
 		_flip_shape_trigger_btn.set_dir_mod(_shared_family_modifier(shortcuts, {
 			ShortcutActions.FLIP_SHAPE_HORIZONTAL: PackedInt32Array([KEY_LEFT, KEY_RIGHT]),
 			ShortcutActions.FLIP_SHAPE_VERTICAL: PackedInt32Array([KEY_UP, KEY_DOWN]),

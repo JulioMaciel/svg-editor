@@ -2486,3 +2486,65 @@ func test_middle_click_cycle_is_one_undo_step() -> void:
 	doc.restore(ctx.history.undo(doc.snapshot()))
 	assert_eq(doc.edges.get_edge(eid).curve, EdgeData.CurveKind.STRAIGHT)
 	assert_false(ctx.history.can_undo())
+
+
+## --- ctx.curve_handle_decimal_grid (CurveKindPanel's Snap Handle Grid checkbox) -------------------
+
+## On by default: a bend handle drag has always rounded to the nearest 0.1 cell, and the checkbox
+## ships reflecting that (every other curve-handle-drag test in this file relies on it).
+func test_curve_handle_decimal_grid_defaults_on() -> void:
+	var s := _setup()
+	var ctx: ToolContext = s["ctx"]
+	assert_true(ctx.curve_handle_decimal_grid)
+
+
+## Off, a handle lands wherever the cursor is -- the only way to place one off the 0.1 grid.
+func test_curve_handle_drag_skips_grid_rounding_when_turned_off() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	var canvas: CanvasView = s["canvas"]
+	var ctx: ToolContext = s["ctx"]
+	edit.set_mode(EditTool.Mode.CURVE)
+	ctx.curve_handle_decimal_grid = false
+	var v1 := doc.vertices.add(Vector2i(4, 4))
+	var v2 := doc.vertices.add(Vector2i(12, 4))
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0])
+	var e := doc.edges.get_edge(eid)
+	e.curve = EdgeData.CurveKind.QUAD
+	e.cp1 = Vector2(0, -2)
+	sel.select_only(SelectionModel.Kind.EDGE, eid)
+	canvas.set_cursor_for_test(_screen_for(Vector2(8, 2)))  # the handle, at the chord midpoint + cp1
+	edit.on_hover(Vector2i(8, 2))
+	edit.on_pressed(Vector2i(8, 2), false)
+	canvas.set_cursor_for_test(_screen_for(Vector2(8.0, 1.77)))
+	edit.on_dragged(Vector2i(8, 2))
+	edit.on_released(Vector2i(8, 2))
+	assert_true(is_equal_approx(e.cp1.y, -2.23))
+
+
+## On (the default), the same drag rounds to the nearest 0.1 cell.
+func test_curve_handle_drag_rounds_to_the_decimal_grid_when_on() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	var canvas: CanvasView = s["canvas"]
+	var ctx: ToolContext = s["ctx"]
+	edit.set_mode(EditTool.Mode.CURVE)
+	ctx.curve_handle_decimal_grid = true
+	var v1 := doc.vertices.add(Vector2i(4, 4))
+	var v2 := doc.vertices.add(Vector2i(12, 4))
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0])
+	var e := doc.edges.get_edge(eid)
+	e.curve = EdgeData.CurveKind.QUAD
+	e.cp1 = Vector2(0, -2)
+	sel.select_only(SelectionModel.Kind.EDGE, eid)
+	canvas.set_cursor_for_test(_screen_for(Vector2(8, 2)))
+	edit.on_hover(Vector2i(8, 2))
+	edit.on_pressed(Vector2i(8, 2), false)
+	canvas.set_cursor_for_test(_screen_for(Vector2(8.0, 1.77)))
+	edit.on_dragged(Vector2i(8, 2))
+	edit.on_released(Vector2i(8, 2))
+	assert_true(is_equal_approx(e.cp1.y, -2.2))

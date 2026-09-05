@@ -124,6 +124,7 @@ var _chain_angle_panel: ChainSelectAnglePanel  # floating bottom-right overlay: 
 var _dup_scale_panel: DupScalePanel  # floating bottom-left overlay: Dup Scale-tool-only Decimal Grid (Snap/Free) checkbox
 var _curve_kind_panel: CurveKindPanel  # floating bottom-left overlay (shares the corner with _dup_scale_panel/_gradient_snap_panel, never visible at the same time): Curve-mode-only Center/Ends kind picker + Snap Handle Angle checkbox
 var _gradient_snap_panel: GradientSnapPanel  # floating bottom-left overlay (same corner): Gradient-tool-only Snap Handle Angle checkbox
+var _curve_clipboard := CurveClipboard.new()  # session-scoped Copy/Paste curve buffer behind CurveKindPanel's clipboard row -- never persisted, never per-document (a buffered bow is stored frame-relative, so it's portable across assets)
 var _curve_match_edge: int = -1  # the edge _curve_match_index counts against; a different single-edge selection restarts the rotation at 0 (see _sync_curve_kind_panel)
 var _curve_match_index: int = 0  # which CurveMatch.sources() candidate the next Match Vertices click applies -- advanced per click so repeated clicks rotate through every coincident curve
 var _color_bar: ColorBar  # embedded in the Paint column: paint color + recent-colors history
@@ -152,7 +153,6 @@ var _editing_render_category_key := ""
 var _tile_grid_popup: TileGridScalePopup
 var _mirror_shape_popup: DirectionPickerPopup  # opened by the toolbar's single Mirror Shape trigger button
 var _flip_shape_popup: DirectionPickerPopup  # opened by the toolbar's single Flip Shape trigger button
-var _mirror_curve_popup: DirectionPickerPopup  # opened by the toolbar's single Copy Curve trigger button
 var _shape_picker_popup: ShapePickerPopup  # opened by right-clicking the toolbar's Add Square button
 var _arrange_menu: PopupMenu  # right-click Bring to Front/Forward/Send Backward/to Back on a Face/Shape-mode hit
 var _layer_arrange_menu: PopupMenu  # the Layer-mode counterpart: same 4 ops on the whole layer's z-order
@@ -409,17 +409,6 @@ func _build_ui() -> void:
 	_flip_shape_popup.setup(ToolButton.Glyph.FLIP, flip_shape_tips, [TopologyOps.FlipDir.HORIZONTAL, TopologyOps.FlipDir.VERTICAL])
 	_flip_shape_popup.dir_chosen.connect(_on_flip_shape_requested)
 
-	_mirror_curve_popup = DirectionPickerPopup.new()
-	add_child(_mirror_curve_popup)
-	var mirror_curve_tips: Dictionary[int, String] = {
-		TopologyOps.MirrorShapeDir.LEFT_TO_RIGHT: RichTooltip.title("Copy Curve Left to Right") + "\nCopies left-edge curves onto their mirrored right counterparts",
-		TopologyOps.MirrorShapeDir.RIGHT_TO_LEFT: RichTooltip.title("Copy Curve Right to Left") + "\nCopies right-edge curves onto their mirrored left counterparts",
-		TopologyOps.MirrorShapeDir.TOP_TO_BOTTOM: RichTooltip.title("Copy Curve Top to Bottom") + "\nCopies top-edge curves onto their mirrored bottom counterparts",
-		TopologyOps.MirrorShapeDir.BOTTOM_TO_TOP: RichTooltip.title("Copy Curve Bottom to Top") + "\nCopies bottom-edge curves onto their mirrored top counterparts",
-	}
-	_mirror_curve_popup.setup(ToolButton.Glyph.MIRROR_CURVE, mirror_curve_tips)
-	_mirror_curve_popup.dir_chosen.connect(_on_mirror_edge_curves_requested)
-
 	_shape_picker_popup = ShapePickerPopup.new()
 	add_child(_shape_picker_popup)
 	_shape_picker_popup.shape_chosen.connect(_on_shape_picked)
@@ -465,7 +454,6 @@ func _build_ui() -> void:
 	_toolbar.grid_scale_requested.connect(_on_grid_scale_requested)
 	_toolbar.mirror_shape_menu_requested.connect(_open_mirror_shape_popup)
 	_toolbar.flip_shape_menu_requested.connect(_open_flip_shape_popup)
-	_toolbar.mirror_curve_menu_requested.connect(_open_mirror_curve_popup)
 	_toolbar.add_shape_menu_requested.connect(_open_shape_picker_popup)
 	_toolbar.add_capsule_vertical_requested.connect(_on_add_capsule_vertical_requested)
 	_toolbar.make_shape_requested.connect(_on_make_shape_requested)
@@ -621,6 +609,7 @@ func _build_draw_view() -> HBoxContainer:
 
 	_ctx.gradient_angle_snap = Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_GRADIENT_ANGLE_SNAP, SettingsKeys.DEFAULT_VIEW_GRADIENT_ANGLE_SNAP)
 	_ctx.curve_angle_snap = Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_CURVE_ANGLE_SNAP, SettingsKeys.DEFAULT_CURVE_ANGLE_SNAP)
+	_ctx.curve_handle_decimal_grid = Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_CURVE_HANDLE_DECIMAL_GRID, SettingsKeys.DEFAULT_CURVE_HANDLE_DECIMAL_GRID)
 	var handle_angle_snap_deg := Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_HANDLE_ANGLE_SNAP_DEG, SettingsKeys.DEFAULT_HANDLE_ANGLE_SNAP_DEG)
 	_ctx.handle_angle_snap_deg = float(handle_angle_snap_deg)
 
@@ -648,7 +637,11 @@ func _build_draw_view() -> HBoxContainer:
 	_curve_kind_panel.kind_picked.connect(_on_curve_kind_picked)
 	_curve_kind_panel.mirror_ends_requested.connect(_on_curve_mirror_ends_requested)
 	_curve_kind_panel.match_vertices_requested.connect(_on_curve_match_requested)
+	_curve_kind_panel.copy_curve_requested.connect(_on_curve_copy_requested)
+	_curve_kind_panel.paste_curve_requested.connect(_on_curve_paste_requested)
 	_curve_kind_panel.angle_snap_toggled.connect(_on_curve_angle_snap_toggled)
+	_curve_kind_panel.handle_grid_toggled.connect(_on_curve_handle_grid_toggled)
+	_curve_kind_panel.set_handle_grid(_ctx.curve_handle_decimal_grid)
 	_curve_kind_panel.visible = false  # only shown in Curve mode -- see _refresh_tool_ui
 	_canvas_host.add_child(_curve_kind_panel)
 	# anchor_bottom_left() is deferred to _schedule_startup_refit too, same reason as anchor_top_right() above.
@@ -1050,7 +1043,6 @@ func _refresh_for_document() -> void:
 	_toolbar.set_grid_scale_down_enabled(TopologyOps.can_scale_grid_down(_doc))
 	_refresh_mirror_shape_enabled()
 	_refresh_flip_shape_enabled()
-	_refresh_mirror_curve_enabled()
 	_refresh_make_shape_enabled()
 	_refresh_merge_vertices_enabled()
 	_sync_paint_target_from_selection()  # new doc/switch always starts with an empty selection -- collapses+disables the Paint column
@@ -1447,11 +1439,12 @@ func _refresh_flip_shape_enabled() -> void:
 	_toolbar.set_flip_shape_enabled(_flip_shape_mode_active() and not _selection.is_empty())
 
 
-## Called for whichever direction the user picks in the Copy Curve popup (opened by the toolbar's
-## single trigger button) or via its 4 individual keyboard shortcuts -- only meaningful in Edge or
-## Curve mode with 2+ edges selected (the trigger button is greyed out otherwise, see
-## _refresh_mirror_curve_enabled, but a click/shortcut can still race a mode/selection change, so
-## re-check here too). Unlike Mirror Shape above, this never creates/moves geometry -- it only
+## The 4 MIRROR_CURVE_* keyboard actions ("copy each keep-side edge's curve onto its mirrored
+## counterpart"), which are now the only way in: the toolbar's Copy Curve trigger button and its
+## direction popup were removed when CurveKindPanel gained its own Copy/Paste pair (a different,
+## selection-driven idea of copying a curve -- see CurveClipboard). Unbound by default, so this is
+## keyboard-only and opt-in. Only meaningful in Edge or Curve mode with 2+ edges selected, hence
+## the re-check here. Unlike Mirror Shape above, this never creates/moves geometry -- it only
 ## overwrites curve fields on edges that already exist, so there's no result selection to
 ## reconcile afterward.
 func _on_mirror_edge_curves_requested(dir: int) -> void:
@@ -1466,13 +1459,8 @@ func _on_mirror_edge_curves_requested(dir: int) -> void:
 	DebugLog.line("[mirror-curve] %d edge(s) curve-copied" % touched.size())
 
 
-## Edge or Curve mode + 2+ edges selected is the only state the Copy Curve trigger button does anything in
-## -- called after every mode switch (_refresh_tool_ui), selection change (_on_selection_changed),
-## and model change/doc switch so the greyed-out state never goes stale.
-func _refresh_mirror_curve_enabled() -> void:
-	_toolbar.set_mirror_curve_enabled(_mirror_curve_mode_active() and _selection.of_kind(SelectionModel.Kind.EDGE).size() >= 2)
-
-
+## Edge or Curve mode -- the modes the 4 MIRROR_CURVE_* shortcut actions act in, and the same
+## predicate the bottom-right chain-select angle gauge shows itself for.
 func _mirror_curve_mode_active() -> bool:
 	if _tools.active_id() != ToolController.Id.EDIT:
 		return false
@@ -1673,7 +1661,6 @@ func _on_selection_changed() -> void:
 	_status.set_selection_count(_selection.count())
 	_refresh_mirror_shape_enabled()
 	_refresh_flip_shape_enabled()
-	_refresh_mirror_curve_enabled()
 	_refresh_make_shape_enabled()
 	_refresh_merge_vertices_enabled()
 	_sync_paint_target_from_selection()
@@ -1807,13 +1794,6 @@ func _open_flip_shape_popup(global_rect: Rect2) -> void:
 	_flip_shape_popup.open_near(global_rect)
 
 
-## Click on the toolbar's single Copy Curve trigger button: pop the 4-direction picker below it --
-## picking a direction there calls _on_mirror_edge_curves_requested via the popup's dir_chosen
-## connection.
-func _open_mirror_curve_popup(global_rect: Rect2) -> void:
-	_mirror_curve_popup.open_near(global_rect)
-
-
 ## Right-click on the toolbar's Add Square button (the only one of the 4 grid buttons this opens
 ## for): pop the Diamond/Hexagon/Octagon picker below it -- picking one there calls _on_shape_picked
 ## via the popup's shape_chosen connection.
@@ -1922,6 +1902,15 @@ func _on_curve_angle_snap_toggled(on: bool) -> void:
 	_ctx.curve_angle_snap = on
 
 
+## CurveKindPanel's "Snap Handle Grid" checkbox -- whether a bend-handle drag rounds to the nearest
+## 0.1 cell (EditTool._drag_handle). On by default: that rounding was unconditional before this
+## checkbox existed, and turning it off is the only way to place a handle at a genuinely free
+## position. Moot while Snap Handle Angle is on, which replaces grid rounding entirely.
+func _on_curve_handle_grid_toggled(on: bool) -> void:
+	Settings.set_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_CURVE_HANDLE_DECIMAL_GRID, on)
+	_ctx.curve_handle_decimal_grid = on
+
+
 ## ChainSelectAnglePanel's second gauge -- the shared increment both Snap Handle Angle checkboxes
 ## (Gradient and Curve) round to. Applies immediately; both tools read ctx.handle_angle_snap_deg
 ## straight off ctx on their next handle drag.
@@ -1982,6 +1971,9 @@ func _sync_curve_kind_panel() -> void:
 	_curve_kind_panel.set_kind(_ctx.curve_default_kind if sel.is_empty() else common)
 	_curve_kind_panel.set_mirror_enabled(not sel.is_empty() and common == EdgeData.CurveKind.CUBIC)
 	_curve_kind_panel.set_match_state(_curve_match_sources().size())
+	# Copy lifts ONE edge's bow (a multi-edge selection has no single curve to lift); Paste stamps
+	# the buffer onto every selected edge, so any non-empty edge selection will do.
+	_curve_kind_panel.set_clipboard_state(sel.size() == 1, _curve_clipboard.has_curve() and not sel.is_empty())
 
 
 ## The Match Vertices candidate list for the current selection, and the place the rotation index is
@@ -2028,8 +2020,33 @@ func _on_curve_match_requested() -> void:
 		DebugLog.line("[curve] match vertices: edge %d <- edge %d (%d/%d)" % [_curve_match_edge, src, _curve_match_index + 1, srcs.size()])
 	_curve_match_index = (_curve_match_index + 1) % srcs.size()
 	# end_change() already re-synced the panel via _on_model_changed; a no-op copy didn't, and
-	# either way the rotation just moved -- keep the label/state truthful.
+	# either way the rotation just moved -- keep the badge/state truthful.
 	_curve_kind_panel.set_match_state(srcs.size())
+
+
+## CurveKindPanel's Copy button -- lifts the single selected edge's bow into the session curve
+## buffer. Read-only (no undo step): nothing in the document changes, only what a later Paste will
+## stamp. Re-syncs so Paste lights up the moment the buffer is filled.
+func _on_curve_copy_requested() -> void:
+	var sel := _selection.of_kind(SelectionModel.Kind.EDGE)
+	if sel.size() != 1:
+		return
+	if _curve_clipboard.copy_from(_doc, sel[0]):
+		DebugLog.line("[curve] copy curve from edge %d (kind %d)" % [sel[0], _curve_clipboard.kind()])
+		_sync_curve_kind_panel()
+
+
+## CurveKindPanel's Paste button -- stamps the buffered bow onto every selected edge, rebuilt in
+## each target's own frame (CurveClipboard). One undo step for the whole selection, skipped entirely
+## when nothing would change (begin_change snapshots unconditionally).
+func _on_curve_paste_requested() -> void:
+	var sel := _selection.of_kind(SelectionModel.Kind.EDGE)
+	if sel.is_empty() or not _curve_clipboard.would_change(_doc, sel):
+		return
+	_ctx.begin_change()
+	var changed := _curve_clipboard.paste_into(_doc, sel)
+	_ctx.end_change()
+	DebugLog.line("[curve] paste curve onto %d edge(s)" % changed)
 
 
 ## AddShapeTool changed shape (one of the 5 dedicated buttons was picked) — persist it, so the next
@@ -3188,6 +3205,7 @@ func _refresh_tool_ui() -> void:
 	if _curve_kind_panel.visible:
 		_sync_curve_kind_panel()
 		_curve_kind_panel.set_angle_snap(_ctx.curve_angle_snap)
+		_curve_kind_panel.set_handle_grid(_ctx.curve_handle_decimal_grid)
 	_gradient_snap_panel.visible = gradient_tool_active
 	if _gradient_snap_panel.visible:
 		_gradient_snap_panel.set_angle_snap(_ctx.gradient_angle_snap)
@@ -3196,7 +3214,6 @@ func _refresh_tool_ui() -> void:
 		_dup_scale_panel.set_decimal_grid(false)  # every activation resets ctx.dup_scale_free to false (ToolController.set_active) -- keep the checkbox in sync
 	_refresh_mirror_shape_enabled()
 	_refresh_flip_shape_enabled()
-	_refresh_mirror_curve_enabled()
 	_refresh_make_shape_enabled()
 	_refresh_merge_vertices_enabled()
 
@@ -3672,7 +3689,6 @@ func _after_model_change() -> void:
 	_toolbar.set_grid_scale_down_enabled(TopologyOps.can_scale_grid_down(_doc))
 	_refresh_mirror_shape_enabled()
 	_refresh_flip_shape_enabled()
-	_refresh_mirror_curve_enabled()
 	_refresh_make_shape_enabled()
 	_refresh_merge_vertices_enabled()
 	_refresh_gradient_panel()
