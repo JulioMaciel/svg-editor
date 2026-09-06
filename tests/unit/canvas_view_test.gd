@@ -971,6 +971,94 @@ func test_curved_faces_on_reverses_sample_when_edge_runs_opposite_to_loop() -> v
 	assert_eq(pts[pts.size() - 1], c.view_cell_to_screen(Vector2i(2, 2)))
 
 
+## --- curve tessellation + the per-face polygon cache ---------------------------------------------
+## See CanvasView._curve_steps / _face_poly_cache: a redraw runs on every motion event of every
+## drag, so how many points a bow samples into (and whether that work repeats at all) is the
+## difference between a smooth curve-handle drag and single-digit FPS.
+
+## `doc` with one triangle face whose v1->v2 side is a QUAD bowed by `bow`, mounted on a fresh
+## CanvasView. Returns [canvas, doc, face_id].
+func _bowed_face(bow: Vector2) -> Array:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	doc.curved_faces = true
+	c.set_document(doc)
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 0))
+	var v3 := doc.vertices.add(Vector2i(4, 4))
+	var f := doc.faces.add(PackedInt32Array([v1, v2, v3]), doc.layers.order()[0], Color.RED)
+	var eid := doc.edges.add(v1, v2, doc.layers.order()[0])
+	var e := doc.edges.get_edge(eid)
+	e.curve = EdgeData.CurveKind.QUAD
+	e.cp1 = bow
+	return [c, doc, f]
+
+
+func test_curve_sampling_scales_with_bow_not_chord_length() -> void:
+	var gentle: Array = _bowed_face(Vector2(0, 0.05))
+	var strong: Array = _bowed_face(Vector2(0, 3.0))
+	var gentle_pts: PackedVector2Array = gentle[0].view_face_points(gentle[1].faces.get_face(gentle[2]))
+	var strong_pts: PackedVector2Array = strong[0].view_face_points(strong[1].faces.get_face(strong[2]))
+	# Same chord, same zoom -- the old screen-length rule spent the identical (maxed-out) sample
+	# budget on both; flatness-driven sampling gives the barely-bent one a handful of segments.
+	assert_lt(gentle_pts.size(), strong_pts.size())
+
+
+func test_curve_sampling_gets_finer_as_zoom_crosses_a_doubling() -> void:
+	var made: Array = _bowed_face(Vector2(0, 1.0))
+	var c: CanvasView = made[0]
+	var f: FaceData = made[1].faces.get_face(made[2])
+	var near := c.view_face_points(f).size()
+	c.set_zoom(8.0)
+	assert_gt(c.view_face_points(f).size(), near)
+
+
+func test_face_polygon_cache_reuses_points_until_the_geometry_changes() -> void:
+	var made: Array = _bowed_face(Vector2(0, 1.0))
+	var c: CanvasView = made[0]
+	var doc: AssetDocument = made[1]
+	var fid: int = made[2]
+	var first := c.view_face_points(doc.faces.get_face(fid), fid)
+	assert_eq(c.view_face_points(doc.faces.get_face(fid), fid), first)  # cache hit: identical polygon
+	doc.edges.get_edge(doc.edges.ids()[0]).cp1 = Vector2(0, 2.0)
+	assert_ne(c.view_face_points(doc.faces.get_face(fid), fid), first)  # signature moved with the bend
+
+
+func test_face_polygon_cache_reprojects_on_pan_and_zoom() -> void:
+	var made: Array = _bowed_face(Vector2(0, 1.0))
+	var c: CanvasView = made[0]
+	var doc: AssetDocument = made[1]
+	var fid: int = made[2]
+	var before := c.view_face_points(doc.faces.get_face(fid), fid)
+	c.set_zoom(1.1)  # one wheel notch: same sample count (quantized), new screen positions
+	var after := c.view_face_points(doc.faces.get_face(fid), fid)
+	assert_eq(after.size(), before.size())
+	assert_ne(after, before)
+
+
+func test_face_polygon_cache_drops_entries_for_deleted_faces() -> void:
+	var made: Array = _bowed_face(Vector2(0, 1.0))
+	var c: CanvasView = made[0]
+	var doc: AssetDocument = made[1]
+	var fid: int = made[2]
+	c.view_face_points(doc.faces.get_face(fid), fid)
+	assert_true(c._face_poly_cache.has(fid))
+	doc.faces.remove(fid)
+	c._prune_face_poly_cache()
+	assert_false(c._face_poly_cache.has(fid))
+
+
+func test_face_polygon_cache_clears_on_document_switch() -> void:
+	var made: Array = _bowed_face(Vector2(0, 1.0))
+	var c: CanvasView = made[0]
+	var doc: AssetDocument = made[1]
+	c.view_face_points(doc.faces.get_face(made[2]), made[2])
+	assert_not_empty(c._face_poly_cache)
+	c.set_document(AssetDocument.new())  # face ids restart at 1 -- a stale entry would draw the wrong shape
+	assert_empty(c._face_poly_cache)
+
+
 ## --- edge_highlight_color (the CUBIC-vs-QUAD selection color split) ------------------------------
 
 func test_edge_highlight_color_cubic_selection_is_its_own_orange() -> void:

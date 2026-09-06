@@ -181,6 +181,27 @@ loop). Per-vertex predicates stay for single-vertex callers (EditTool's click/ho
 sweeps use the batch. `tools/bench_drag.gd` measures the whole per-motion-event model cost against
 the real store — run it before and after anything touching the draw or resync path.
 
+**Face polygons are tessellated and triangulated once, then cached (`CanvasView._face_poly_cache`).**
+The model-side fixes above left the DRAW side as the real curve-handle-drag bottleneck: ~18ms/frame
+on the same 251-vertex asset zoomed in, now ~0.9ms. Two independent causes, both fixed. (1)
+**`draw_colored_polygon` re-triangulates on the CPU on EVERY call** — `RenderingServer
+.canvas_item_add_polygon` runs `Geometry2D.triangulate_polygon` (ear clipping, quadratic in the point
+count) internally, so a curve-sampled face paid for its own triangulation once per redraw, i.e. once
+per motion event. Every face fill now goes through **`_draw_face_polygon`**, which submits
+`canvas_item_add_triangle_array` with indices cached next to the face's own points (the same idiom
+`_draw_linear_gradient_fill` already used) — **never call `draw_colored_polygon` on a face polygon
+again**; it stays only for previews and tiling ghosts, which are small and rebuilt from scratch
+anyway. (2) **Curve sample counts are flatness-driven, not chord-length-driven** (`_curve_steps`):
+the error of an n-segment approximation of a bezier is bounded by `max|B''| / (8n²)` with `max|B''|`
+constant per curve, so a barely-bowed edge needs a handful of segments however long or zoomed-in it
+is — the old `screen_len / 6` rule spent the full 64 on it. The cache is keyed by `_face_signature`,
+an exact (unhashed) `PackedFloat32Array` of everything the tessellation reads, so a curve-handle drag
+rebuilds only the ONE face whose bow moved; pan never invalidates it, and zoom only when it crosses
+a power-of-two (`_quantized_unit`) — an ordinary wheel notch just re-projects cached world points,
+which is what made zooming a curve-heavy asset chug. `tools/bench_draw.gd` times all three frame
+shapes (still / bend / zoom) against the real store — the draw-side companion to `bench_drag.gd`,
+run both.
+
 **Every persisted document mutation is an undo step.** Undo is whole-document JSON snapshots
 (`features/history.gd`, entries built by `ToolContext.make_entry`), so "this edit isn't its own undo
 step" is not achievable: a handler that mutates a persisted field without pushing gets silently

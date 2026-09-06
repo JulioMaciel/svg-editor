@@ -33,6 +33,9 @@ const ALIGN_TOL := 8.0  # screen px within which a dragged vertex's x/y magnet-s
 const HOVER_EDGE_WIDTH := 6.0  # floor for a hovered edge's on-screen width — markedly thicker than its own stroke width
 const HALO_MARGIN_RATIO := 0.4  # selected/hovered halo's extra width as a fraction of the real stroke's own on-screen width
 const TILING_GHOST_ALPHA := 0.28  # opacity of the 8 wrapped tile copies in seamless-tiling preview
+const CURVE_FLATNESS_PX := 0.2  # max screen-px deviation a sampled curve may have from the true bezier — see _curve_steps
+const CURVE_STEPS_MIN := 3
+const CURVE_STEPS_MAX := 64
 
 var _doc: AssetDocument
 var _selection: SelectionModel
@@ -53,6 +56,16 @@ var _textured_gradient_baker := TexturedGradientBaker.new()  # gradient-tint-ove
 var _inner_border_gradient_baker := InnerBorderGradientBaker.new()  # INNER_BORDER raster bake, see features/inner_border_gradient_baker.gd
 var _vertex_color_baker := VertexColorBaker.new()  # mesh-vertex-color fill raster bake, see features/vertex_color_baker.gd
 var _textured_vertex_color_baker := TexturedVertexColorBaker.new()  # vertex-color-tint-over-texture composite, see features/textured_vertex_color_baker.gd
+## Per-face boundary polygon cache, `face id -> {sig, world, idx, screen, view}`. `_draw` runs on
+## every mouse-motion event of every drag (see CLAUDE.md "The per-frame draw path must stay
+## linear"), and building a curve-sampled face polygon is expensive twice over: sampling every
+## bowed side, and the CPU ear-clipping triangulation `draw_colored_polygon` does internally on
+## EVERY call (quadratic in the point count). Neither depends on pan, and the sample count is
+## quantized (`_quantized_unit`) so ordinary zoom notches don't change it either — so a redraw only
+## re-projects the cached world points, and a curve-handle drag only rebuilds the ONE face whose
+## `_face_signature` actually changed. Cleared on every document switch (face ids restart per
+## AssetDocument) and pruned when a face is deleted.
+var _face_poly_cache: Dictionary[int, Dictionary] = {}
 var _base_cell_px := BASE_CELL_PX
 var _pan := Vector2(60, 60)
 var _zoom := 1.0
@@ -257,6 +270,7 @@ func set_document(doc: AssetDocument) -> void:
 	if _doc != null and _doc.changed.is_connected(queue_redraw):
 		_doc.changed.disconnect(queue_redraw)
 	_doc = doc
+	_face_poly_cache.clear()  # face ids restart from 1 in every AssetDocument — a stale entry would draw the wrong shape
 	if _doc != null:
 		_doc.changed.connect(queue_redraw)
 	queue_redraw()
@@ -529,9 +543,11 @@ func view_cell_to_screen(cell: Vector2i) -> Vector2:
 
 
 ## Test seam: the screen-space boundary points `_draw_faces` would use for `f` right now (straight
-## corners, or curve-sampled per `_doc.curved_faces`).
-func view_face_points(f: FaceData) -> PackedVector2Array:
-	return _face_points(f)
+## corners, or curve-sampled per `_doc.curved_faces`). Passing the face's own id exercises the real
+## draw path's `_face_poly_cache` (that's what `tools/bench_draw.gd` times); the default -1 samples
+## fresh, which is what an assertion about the geometry itself wants.
+func view_face_points(f: FaceData, fid: int = -1) -> PackedVector2Array:
+	return _face_points(f, fid)
 
 
 # --- Tool overlay setters ---------------------------------------------------
@@ -1410,7 +1426,7 @@ func _draw_faces_and_edges() -> void:
 			var f := _doc.faces.get_face(fid)
 			if f.hidden:
 				continue
-			var pts := _face_points(f)
+			var pts := _face_points(f, fid)
 			if pts.size() < 3:
 				continue
 			# Shape-level preview alpha dims the fill only, not this face's boundary edges below --
@@ -1420,7 +1436,7 @@ func _draw_faces_and_edges() -> void:
 			var face_dim: float = layer_opacity * _face_preview_alpha.get(fid, 1.0)
 			_draw_face_fill(f, pts, fid, face_dim)
 			if (_hover_kind == SelectionModel.Kind.FACE and _hover_id == fid) or _hover_preview_f.has(fid):
-				draw_colored_polygon(pts, ThemeProvider.COLOR_FACE_HOVER)
+				_draw_face_polygon(fid, pts, ThemeProvider.COLOR_FACE_HOVER)
 				var hovered_loop: PackedVector2Array = pts.duplicate()
 				hovered_loop.append(pts[0])
 				draw_polyline(hovered_loop, ThemeProvider.COLOR_FACE_HOVER_OUTLINE, 3.0)
@@ -1443,6 +1459,25 @@ func _draw_faces_and_edges() -> void:
 				var e := _doc.edges.get_edge(eid)
 				if e != null:
 					_draw_one_edge(e, eid, layer_opacity)
+	_prune_face_poly_cache()
+
+
+## `draw_colored_polygon`'s cached equivalent, and the reason `_face_poly_cache` stores a
+## triangulation at all: `draw_colored_polygon` re-triangulates its polygon on the CPU on EVERY
+## call (RenderingServer.canvas_item_add_polygon -> Geometry2D.triangulate_polygon, ear clipping,
+## quadratic in the point count), which on a curve-sampled face is the single most expensive thing
+## in a redraw — and `_draw` runs on every motion event of every drag. This submits the same
+## triangles directly, reusing the indices cached alongside the face's own points. Same
+## `canvas_item_add_triangle_array` idiom `_draw_linear_gradient_fill` already uses; a one-entry
+## `colors` array is the engine's own "one flat color for every vertex" form.
+func _draw_face_polygon(fid: int, pts: PackedVector2Array, color: Color,
+		uvs: PackedVector2Array = PackedVector2Array(), tex: Texture2D = null) -> void:
+	var idx := _face_indices(fid, pts)
+	if idx.is_empty():
+		return  # degenerate/self-intersecting: draw_colored_polygon would have failed the same way
+	var tex_rid := tex.get_rid() if tex != null else RID()
+	RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), idx, pts,
+		PackedColorArray([color]), uvs, PackedInt32Array(), PackedFloat32Array(), tex_rid)
 
 
 ## If `f.pattern_recipe` is linked: the recipe's pattern, tinted OVER by whichever tint the face
@@ -1466,18 +1501,18 @@ func _draw_face_fill(f: FaceData, pts: PackedVector2Array, fid: int, dim: float 
 				var poly := _world_polygon(pts)
 				var ctex := _textured_gradient_baker.get_texture(fid, linked, f.gradient, bbox, poly, float(_doc.px_per_cell))
 				if ctex != null:
-					draw_colored_polygon(pts, Color(1.0, 1.0, 1.0, dim), _bbox_uvs(pts, bbox), ctex)
+					_draw_face_polygon(fid, pts, Color(1.0, 1.0, 1.0, dim), _bbox_uvs(pts, bbox), ctex)
 					return
 			elif not vcolors.is_empty():
 				var vctex := _textured_vertex_color_baker.get_texture(fid, _doc, f, linked)
 				if vctex != null:
 					var vcbbox := _textured_vertex_color_baker.get_bbox(fid, _doc, f)
-					draw_colored_polygon(pts, Color(1.0, 1.0, 1.0, dim), _bbox_uvs(pts, vcbbox), vctex)
+					_draw_face_polygon(fid, pts, Color(1.0, 1.0, 1.0, dim), _bbox_uvs(pts, vcbbox), vctex)
 					return
 			else:
 				var ltex := _texture_baker.get_texture(linked, f.fill)
 				if ltex != null:
-					draw_colored_polygon(pts, Color(1.0, 1.0, 1.0, dim), _face_uvs(pts, linked), ltex)
+					_draw_face_polygon(fid, pts, Color(1.0, 1.0, 1.0, dim), _face_uvs(pts, linked), ltex)
 					return
 		_draw_face_tint_fallback(f, pts, fid, dim)
 		return
@@ -1489,23 +1524,23 @@ func _draw_face_fill(f: FaceData, pts: PackedVector2Array, fid: int, dim: float 
 			var ipoly := _world_polygon(pts)
 			var itex := _inner_border_gradient_baker.get_texture(fid, f.gradient, ibbox, ipoly, float(_doc.px_per_cell))
 			if itex != null:
-				draw_colored_polygon(pts, Color(1.0, 1.0, 1.0, dim), _bbox_uvs(pts, ibbox), itex)
+				_draw_face_polygon(fid, pts, Color(1.0, 1.0, 1.0, dim), _bbox_uvs(pts, ibbox), itex)
 		else:
 			var gtex := _gradient_baker.get_texture(fid, f.gradient)
-			draw_colored_polygon(pts, Color(1.0, 1.0, 1.0, dim), _gradient_uvs(pts, f.gradient), gtex)
+			_draw_face_polygon(fid, pts, Color(1.0, 1.0, 1.0, dim), _gradient_uvs(pts, f.gradient), gtex)
 		return
 	if not vcolors.is_empty():
 		_draw_vertex_color_fill(pts, f, fid, dim)
 		return
 	var recipe: TextureRecipe = _texture_library.recipe_for_color(f.fill) if _texture_library != null else null
 	if recipe == null or _texture_baker == null:
-		draw_colored_polygon(pts, Color(f.fill.r, f.fill.g, f.fill.b, f.fill.a * dim))
+		_draw_face_polygon(fid, pts, Color(f.fill.r, f.fill.g, f.fill.b, f.fill.a * dim))
 		return
 	var tex := _texture_baker.get_texture(recipe)
 	if tex == null:
-		draw_colored_polygon(pts, Color(f.fill.r, f.fill.g, f.fill.b, f.fill.a * dim))
+		_draw_face_polygon(fid, pts, Color(f.fill.r, f.fill.g, f.fill.b, f.fill.a * dim))
 		return
-	draw_colored_polygon(pts, Color(1.0, 1.0, 1.0, dim), _face_uvs(pts, recipe), tex)
+	_draw_face_polygon(fid, pts, Color(1.0, 1.0, 1.0, dim), _face_uvs(pts, recipe), tex)
 
 
 ## Fallback while a linked-texture bake is still in flight (or its recipe id no longer resolves):
@@ -1521,16 +1556,16 @@ func _draw_face_tint_fallback(f: FaceData, pts: PackedVector2Array, fid: int, di
 			var ipoly := _world_polygon(pts)
 			var itex := _inner_border_gradient_baker.get_texture(fid, f.gradient, ibbox, ipoly, float(_doc.px_per_cell))
 			if itex != null:
-				draw_colored_polygon(pts, Color(1.0, 1.0, 1.0, dim), _bbox_uvs(pts, ibbox), itex)
+				_draw_face_polygon(fid, pts, Color(1.0, 1.0, 1.0, dim), _bbox_uvs(pts, ibbox), itex)
 		else:
 			var gtex := _gradient_baker.get_texture(fid, f.gradient)
-			draw_colored_polygon(pts, Color(1.0, 1.0, 1.0, dim), _gradient_uvs(pts, f.gradient), gtex)
+			_draw_face_polygon(fid, pts, Color(1.0, 1.0, 1.0, dim), _gradient_uvs(pts, f.gradient), gtex)
 		return
 	var vcolors := _face_vertex_colors(f)
 	if not vcolors.is_empty():
 		_draw_vertex_color_fill(pts, f, fid, dim)
 		return
-	draw_colored_polygon(pts, Color(f.fill.r, f.fill.g, f.fill.b, f.fill.a * dim))
+	_draw_face_polygon(fid, pts, Color(f.fill.r, f.fill.g, f.fill.b, f.fill.a * dim))
 
 
 ## Whether `f` has any explicit per-vertex paint override -- see VertexStore.set_color. Empty
@@ -1560,10 +1595,10 @@ func _face_vertex_colors(f: FaceData) -> PackedColorArray:
 func _draw_vertex_color_fill(pts: PackedVector2Array, f: FaceData, fid: int, dim: float) -> void:
 	var tex := _vertex_color_baker.get_texture(fid, _doc, f)
 	if tex == null:
-		draw_colored_polygon(pts, Color(f.fill.r, f.fill.g, f.fill.b, f.fill.a * dim))
+		_draw_face_polygon(fid, pts, Color(f.fill.r, f.fill.g, f.fill.b, f.fill.a * dim))
 		return
 	var bbox := _vertex_color_baker.get_bbox(fid, _doc, f)
-	draw_colored_polygon(pts, Color(1.0, 1.0, 1.0, dim), _bbox_uvs(pts, bbox), tex)
+	_draw_face_polygon(fid, pts, Color(1.0, 1.0, 1.0, dim), _bbox_uvs(pts, bbox), tex)
 
 
 ## World-space (grid cells) bounding box of a screen-space polygon -- the rect a linked-texture
@@ -1717,7 +1752,7 @@ func _draw_one_edge(e: EdgeData, eid: int, layer_opacity: float) -> void:
 	var color := Color(base_color.r, base_color.g, base_color.b, base_color.a * layer_opacity)
 	var width := 3.0 if selected else HOVER_EDGE_WIDTH
 	if e.is_curved():
-		draw_polyline(_curve_screen_points(e, a.distance_to(b)), color, width)
+		draw_polyline(_curve_screen_points(e), color, width)
 	else:
 		draw_line(a, b, color, width)
 
@@ -2124,20 +2159,102 @@ func _draw_select_box() -> void:
 
 ## Screen-space boundary points for face `f`'s fill/outline: its corners straight, or — when
 ## `_doc.curved_faces` is on — its boundary walked edge-by-edge so a curved side bulges the fill
-## to match its stroke.
-func _face_points(f: FaceData) -> PackedVector2Array:
-	if _doc.curved_faces:
-		return _curved_face_points(f)
-	var pts := PackedVector2Array()
-	for vid in f.loop:
-		pts.append(_world_screen(_doc.vertices.get_pos(vid)))
-	return pts
+## to match its stroke. Pass the face's own id to go through `_face_poly_cache` (every draw-path
+## caller does; -1 means "no id, sample it fresh" and is only the test seam `view_face_points`).
+func _face_points(f: FaceData, fid: int = -1) -> PackedVector2Array:
+	if fid == -1:
+		return _project_world(_face_world_points(f))
+	var sig := _face_signature(f)
+	var entry: Dictionary = _face_poly_cache.get(fid, {})
+	if entry.is_empty() or entry["sig"] != sig:
+		var world := _face_world_points(f)
+		var idx := Geometry2D.triangulate_polygon(world) if world.size() >= 3 else PackedInt32Array()
+		entry = {"sig": sig, "world": world, "idx": idx, "screen": PackedVector2Array(), "view": Vector3.ZERO}
+		_face_poly_cache[fid] = entry
+	var view := Vector3(_base_cell_px * _zoom, _pan.x, _pan.y)
+	if entry["screen"].is_empty() or entry["view"] != view:
+		entry["screen"] = _project_world(entry["world"])
+		entry["view"] = view
+	return entry["screen"]
+
+
+## The triangulation for the polygon `_face_points(f, fid)` last returned — see `_draw_face_polygon`
+## for why this is cached rather than left to `draw_colored_polygon`. Falls back to triangulating
+## `pts` outright for a face that never went through the cache (the -1 seam above).
+func _face_indices(fid: int, pts: PackedVector2Array) -> PackedInt32Array:
+	var entry: Dictionary = _face_poly_cache.get(fid, {})
+	if entry.is_empty():
+		return Geometry2D.triangulate_polygon(pts) if pts.size() >= 3 else PackedInt32Array()
+	return entry["idx"]
+
+
+## Drops cache entries for faces the document no longer has. Cheap to skip entirely while the
+## counts still agree, which is every frame that isn't right after a delete/undo.
+func _prune_face_poly_cache() -> void:
+	if _face_poly_cache.size() <= _doc.faces.size():
+		return
+	for fid: int in _face_poly_cache.keys():
+		if not _doc.faces.has(fid):
+			_face_poly_cache.erase(fid)
+
+
+## Exact (not hashed — no collision risk) fingerprint of everything `_face_world_points` reads for
+## `f`: its corner positions, which edge spans each side, and each of those edges' curve kind and
+## blended control offsets, plus the quantized zoom the sample counts come from. Cheap enough to
+## recompute every frame for every face — one pass over the loop with no bezier evaluation and no
+## per-point array building, which is exactly the work it lets us skip on a hit.
+func _face_signature(f: FaceData) -> PackedFloat32Array:
+	var sig := PackedFloat32Array()
+	var curved := _doc.curved_faces
+	sig.append(_quantized_unit() if curved else 0.0)
+	var n := f.loop.size()
+	for i in n:
+		var va := int(f.loop[i])
+		var pa := Vector2(_doc.vertices.get_pos(va))
+		sig.append(pa.x)
+		sig.append(pa.y)
+		if not curved:
+			continue
+		var eid := _doc.edges.find_between(va, int(f.loop[(i + 1) % n]))
+		sig.append(float(eid))
+		if eid == -1:
+			continue
+		var e := _doc.edges.get_edge(eid)
+		var c1 := e.effective_cp1()
+		var c2 := e.effective_cp2()
+		sig.append(float(e.curve))
+		sig.append(c1.x)
+		sig.append(c1.y)
+		sig.append(c2.x)
+		sig.append(c2.y)
+	return sig
+
+
+## World-space (grid cells) twin of `_face_points` — the form the cache stores, since it survives
+## pan and (up to a `_quantized_unit` step) zoom untouched.
+func _face_world_points(f: FaceData) -> PackedVector2Array:
+	if not _doc.curved_faces:
+		var pts := PackedVector2Array()
+		for vid in f.loop:
+			pts.append(Vector2(_doc.vertices.get_pos(vid)))
+		return pts
+	return _curved_face_points(f)
+
+
+## Applies the current pan/zoom to a world-space polyline in one pass.
+func _project_world(world: PackedVector2Array) -> PackedVector2Array:
+	var unit := _base_cell_px * _zoom
+	var out := PackedVector2Array()
+	out.resize(world.size())
+	for i in world.size():
+		out[i] = _pan + world[i] * unit
+	return out
 
 
 ## Walks `f`'s loop, sampling each side's boundary edge (straight chord if none is found) in the
-## loop's own direction, and concatenates them into one OPEN screen-space polyline — same
+## loop's own direction, and concatenates them into one OPEN world-space polyline — same
 ## contract as the straight path (N corner-equivalent points, no closing duplicate; `_draw_faces`
-## closes it when drawing an outline, and `draw_colored_polygon` auto-closes the fill). Consecutive
+## closes it when drawing an outline, and the fill's triangulation auto-closes it). Consecutive
 ## sides share their joining vertex, so each side after the first skips its first sampled point;
 ## the last side additionally skips its last (which is loop[0], already the first point emitted).
 func _curved_face_points(f: FaceData) -> PackedVector2Array:
@@ -2146,15 +2263,13 @@ func _curved_face_points(f: FaceData) -> PackedVector2Array:
 	for i in n:
 		var va := int(f.loop[i])
 		var vb := int(f.loop[(i + 1) % n])
-		var a_screen := _world_screen(_doc.vertices.get_pos(va))
-		var b_screen := _world_screen(_doc.vertices.get_pos(vb))
 		var eid := _doc.edges.find_between(va, vb)
 		var seg: PackedVector2Array
 		if eid == -1:
-			seg = PackedVector2Array([a_screen, b_screen])
+			seg = PackedVector2Array([Vector2(_doc.vertices.get_pos(va)), Vector2(_doc.vertices.get_pos(vb))])
 		else:
 			var e := _doc.edges.get_edge(eid)
-			seg = _curve_screen_points(e, a_screen.distance_to(b_screen))
+			seg = _edge_world_points(e)
 			if e.a != va:
 				seg.reverse()
 		var start_idx := 1 if not out.is_empty() else 0
@@ -2165,24 +2280,47 @@ func _curved_face_points(f: FaceData) -> PackedVector2Array:
 
 
 ## World/grid-cell-space points approximating edge `e`'s path — `[pa, pb]` for STRAIGHT, an
-## adaptively-sampled curve otherwise (finely enough for its on-screen chord length `screen_len`
-## to look smooth at any zoom without over-sampling tiny edges). Used for curved-face-boundary
-## sampling (see `_curved_face_points`); an edge has no stroke of its own to draw with these points.
-func _edge_world_points(e: EdgeData, screen_len: float) -> PackedVector2Array:
+## adaptively-sampled curve otherwise (see `_curve_steps`). Used for curved-face-boundary sampling
+## (see `_curved_face_points`); an edge has no stroke of its own to draw with these points.
+func _edge_world_points(e: EdgeData) -> PackedVector2Array:
 	var pa := Vector2(_doc.vertices.get_pos(e.a))
 	var pb := Vector2(_doc.vertices.get_pos(e.b))
 	if not e.is_curved():
 		return PackedVector2Array([pa, pb])
-	var steps := clampi(int(screen_len / 6.0), 8, 64)
-	return e.sample(pa, pb, steps)
+	return e.sample(pa, pb, _curve_steps(e, pa, pb))
+
+
+## How many segments `e`'s bezier needs to look smooth at the current zoom. Driven by the curve's
+## own FLATNESS, not by its chord length: the error of an n-segment polyline approximation of a
+## bezier is bounded by max|B''| / (8n^2), and max|B''| is constant (2·|pa - 2c + pb|) for a QUAD
+## and 6·max of the two second differences for a CUBIC — so a barely-bowed edge needs a handful of
+## segments no matter how long or how zoomed-in it is, where the old chord-length rule spent the
+## full 64 on it. Sampled against `_quantized_unit` rather than live zoom so an ordinary wheel notch
+## doesn't change the answer and invalidate every cached face polygon (see `_face_signature`).
+func _curve_steps(e: EdgeData, pa: Vector2, pb: Vector2) -> int:
+	var c := e.abs_controls(pa, pb)
+	var accel := 0.0
+	if e.curve == EdgeData.CurveKind.QUAD and c.size() == 1:
+		accel = 2.0 * (pa - 2.0 * c[0] + pb).length()
+	elif c.size() == 2:
+		accel = 6.0 * maxf((pa - 2.0 * c[0] + c[1]).length(), (c[0] - 2.0 * c[1] + pb).length())
+	else:
+		return CURVE_STEPS_MIN
+	accel *= _quantized_unit()
+	return clampi(int(ceil(sqrt(accel / (8.0 * CURVE_FLATNESS_PX)))), CURVE_STEPS_MIN, CURVE_STEPS_MAX)
+
+
+## Screen px per grid cell, rounded UP to the next power of two. Curve sample counts read this
+## instead of the live value so they only change when zoom crosses a doubling — a wheel notch
+## (1.1x) then re-projects the cached face polygons instead of re-sampling and re-triangulating
+## them, which is what made zooming a curve-heavy asset chug.
+func _quantized_unit() -> float:
+	var unit := _base_cell_px * _zoom
+	if unit <= 0.0:
+		return 0.0
+	return pow(2.0, ceil(log(unit) / log(2.0)))
 
 
 ## Screen-space polyline approximating curved edge `e` — see `_edge_world_points`.
-func _curve_screen_points(e: EdgeData, screen_len: float) -> PackedVector2Array:
-	var grid_pts := _edge_world_points(e, screen_len)
-	var out := PackedVector2Array()
-	out.resize(grid_pts.size())
-	for i in grid_pts.size():
-		out[i] = _world_screen(grid_pts[i])
-	return out
-
+func _curve_screen_points(e: EdgeData) -> PackedVector2Array:
+	return _project_world(_edge_world_points(e))
