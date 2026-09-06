@@ -12,6 +12,10 @@ const FILE_OPEN := &"file_open"
 const FILE_SAVE := &"file_save"
 const FILE_SAVE_AS := &"file_save_as"
 const FILE_EXPORT := &"file_export"
+## Ctrl+Shift+V: parse SVG markup from the OS clipboard into an SVG-kind asset. Deliberately its own
+## action rather than a branch inside REF_PASTE, which already arbitrates three separate in-process
+## clipboards (geometry, painting, curve) before it ever reaches the OS one.
+const SVG_PASTE := &"svg_paste"
 const EDIT_UNDO := &"edit_undo"
 const EDIT_REDO := &"edit_redo"
 const REF_PASTE := &"ref_paste"
@@ -76,7 +80,7 @@ const NUDGE_DOWN := &"nudge_down"
 ## Display order (also the canonical id list). Grouped by category() into headers in the dialog.
 static func order() -> Array[StringName]:
 	return [
-		FILE_NEW, FILE_OPEN, FILE_SAVE, FILE_SAVE_AS, FILE_EXPORT,
+		FILE_NEW, FILE_OPEN, FILE_SAVE, FILE_SAVE_AS, FILE_EXPORT, SVG_PASTE,
 		EDIT_UNDO, EDIT_REDO, SEL_COPY, REF_PASTE, SEL_DUPLICATE, SEL_MAKE_SHAPE, SEL_MERGE_VERTICES, SEL_DELETE,
 		SEL_BRING_TO_FRONT, SEL_BRING_FORWARD, SEL_SEND_BACKWARD, SEL_SEND_TO_BACK,
 		TOOL_ADD_SQUARE, TOOL_ADD_TRIANGLE, TOOL_ADD_DIAMOND, TOOL_ADD_HEXAGON, TOOL_ADD_OCTAGON, TOOL_ADD_CIRCLE, TOOL_ADD_CAPSULE, MODE_VERTEX, MODE_EDGE, MODE_FACE, MODE_SHAPE, MODE_CURVE, MODE_LAYER, CURVE_CYCLE_KIND, TOOL_PAINT, TOOL_GRADIENT, TOOL_PATTERN, TOOL_REFERENCE, TOOL_LINE, MIRROR_SHAPE_LEFT_TO_RIGHT, MIRROR_SHAPE_RIGHT_TO_LEFT, MIRROR_SHAPE_TOP_TO_BOTTOM, MIRROR_SHAPE_BOTTOM_TO_TOP, FLIP_SHAPE_HORIZONTAL, FLIP_SHAPE_VERTICAL, MIRROR_CURVE_LEFT_TO_RIGHT, MIRROR_CURVE_RIGHT_TO_LEFT, MIRROR_CURVE_TOP_TO_BOTTOM, MIRROR_CURVE_BOTTOM_TO_TOP, TOOL_DUP_SCALE, TOOL_CHANGE_COLOR,
@@ -94,6 +98,7 @@ static func defaults() -> Dictionary[StringName, PackedInt32Array]:
 	d[FILE_SAVE] = PackedInt32Array([KEY_S | KEY_MASK_CTRL])
 	d[FILE_SAVE_AS] = PackedInt32Array([KEY_S | KEY_MASK_CTRL | KEY_MASK_SHIFT])
 	d[FILE_EXPORT] = PackedInt32Array([KEY_E | KEY_MASK_CTRL])
+	d[SVG_PASTE] = PackedInt32Array([KEY_V | KEY_MASK_CTRL | KEY_MASK_SHIFT])
 	d[EDIT_UNDO] = PackedInt32Array([KEY_Z | KEY_MASK_CTRL])
 	d[EDIT_REDO] = PackedInt32Array([KEY_Z | KEY_MASK_CTRL | KEY_MASK_SHIFT, KEY_Y | KEY_MASK_CTRL])
 	d[REF_PASTE] = PackedInt32Array([KEY_V | KEY_MASK_CTRL])
@@ -163,6 +168,7 @@ static func label(action: StringName) -> String:
 		FILE_SAVE: return "Save"
 		FILE_SAVE_AS: return "Save a copy"
 		FILE_EXPORT: return "Export now"
+		SVG_PASTE: return "Paste SVG from clipboard"
 		EDIT_UNDO: return "Undo"
 		EDIT_REDO: return "Redo"
 		REF_PASTE: return "Paste"
@@ -227,7 +233,7 @@ static func label(action: StringName) -> String:
 
 static func category(action: StringName) -> String:
 	match action:
-		FILE_NEW, FILE_OPEN, FILE_SAVE, FILE_SAVE_AS, FILE_EXPORT:
+		FILE_NEW, FILE_OPEN, FILE_SAVE, FILE_SAVE_AS, FILE_EXPORT, SVG_PASTE:
 			return "File"
 		EDIT_UNDO, EDIT_REDO, SEL_COPY, REF_PASTE, SEL_DUPLICATE, SEL_MAKE_SHAPE, SEL_MERGE_VERTICES, SEL_DELETE:
 			return "Edit"

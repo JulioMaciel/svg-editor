@@ -240,3 +240,83 @@ func test_next_id_never_reissues_a_restored_id() -> void:
 	var back := SvgTree.new()
 	back.from_json({"next_id": 1, "roots": [7], "items": {"7": {"kind": SvgNode.Kind.PATH}}})
 	assert_ne(back.add(), 7)
+
+
+## --- graft (backs "paste SVG" into an already-open SVG asset) ------------------------------------
+
+func _leaf(t: SvgTree, name: String, parent: int = -1) -> int:
+	var id := t.add(SvgNode.Kind.PATH, parent)
+	t.get_node(id).name = name
+	return id
+
+
+func test_graft_copies_a_whole_tree_in_and_returns_its_new_roots() -> void:
+	var dst := _tree()
+	var existing := _leaf(dst, "existing")
+	var src := _tree()
+	_leaf(src, "a")
+	_leaf(src, "b")
+	var new_roots := dst.graft(src)
+	assert_size(new_roots, 2)
+	assert_eq(dst.size(), 3)
+	assert_eq(dst.roots(), PackedInt32Array([existing, new_roots[0], new_roots[1]]))
+	assert_eq(dst.get_node(new_roots[0]).name, "a")
+
+
+func test_graft_mints_fresh_ids_that_never_collide() -> void:
+	var dst := _tree()
+	_leaf(dst, "existing")   # takes id 1
+	var src := _tree()
+	_leaf(src, "incoming")   # also id 1 in its own tree
+	var new_roots := dst.graft(src)
+	assert_ne(new_roots[0], 1)
+	assert_eq(dst.get_node(1).name, "existing")
+	assert_eq(dst.get_node(new_roots[0]).name, "incoming")
+
+
+func test_graft_preserves_nesting_and_order() -> void:
+	var src := _tree()
+	var g := src.add(SvgNode.Kind.GROUP)
+	var first := _leaf(src, "first", g)
+	var second := _leaf(src, "second", g)
+	assert_eq(src.children_of(g), PackedInt32Array([first, second]))
+
+	var dst := _tree()
+	var root := dst.graft(src)[0]
+	var kids := dst.children_of(root)
+	assert_size(kids, 2)
+	assert_eq(dst.get_node(kids[0]).name, "first")
+	assert_eq(dst.get_node(kids[1]).name, "second")
+	assert_eq(dst.get_node(kids[0]).parent_id, root)
+
+
+func test_graft_under_a_parent_lands_inside_it() -> void:
+	var dst := _tree()
+	var g := dst.add(SvgNode.Kind.GROUP)
+	var src := _tree()
+	_leaf(src, "incoming")
+	var made := dst.graft(src, g)
+	assert_eq(dst.children_of(g), made)
+	assert_eq(dst.roots(), PackedInt32Array([g]))
+
+
+func test_graft_deep_copies_so_the_source_stays_independent() -> void:
+	var src := _tree()
+	var id := _leaf(src, "incoming")
+	var sp := SvgSubpath.new()
+	sp.add_anchor(Vector2(1, 1))
+	sp.add_anchor(Vector2(2, 2))
+	src.get_node(id).subpaths = [sp]
+	var dst := _tree()
+	var made := dst.graft(src)[0]
+	dst.get_node(made).subpaths[0].anchors[0] = Vector2(9, 9)
+	dst.get_node(made).name = "renamed"
+	assert_eq(src.get_node(id).subpaths[0].anchors[0], Vector2(1, 1))
+	assert_eq(src.get_node(id).name, "incoming")
+
+
+func test_graft_of_a_null_tree_is_a_no_op() -> void:
+	var dst := _tree()
+	_leaf(dst, "existing")
+	assert_empty(dst.graft(null))
+	assert_eq(dst.size(), 1)

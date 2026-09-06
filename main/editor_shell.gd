@@ -813,6 +813,7 @@ func _build_file_bar() -> PanelContainer:
 
 	hb.add_child(_file_button("New", _new))
 	hb.add_child(_file_button("Import", _open))
+	hb.add_child(_file_button("Paste SVG", _paste_svg))
 	hb.add_child(_file_button("Save Copy", _save_as))
 
 	# Splitter separates the file actions above from Settings -- opens the single Settings popup
@@ -1056,12 +1057,26 @@ func _refresh_for_document() -> void:
 	_refresh_status()
 	_refresh_reference()
 	_update_title()
+	_apply_document_kind()
 	_toolbar.set_grid_scale_down_enabled(TopologyOps.can_scale_grid_down(_doc))
 	_refresh_mirror_shape_enabled()
 	_refresh_flip_shape_enabled()
 	_refresh_make_shape_enabled()
 	_refresh_merge_vertices_enabled()
 	_sync_paint_target_from_selection()  # new doc/switch always starts with an empty selection -- collapses+disables the Paint column
+
+
+## Adapts the UI to the open document's KIND -- the single branch point for "which model is this?",
+## deliberately placed inside _refresh_for_document because _adopt_document funnels every new / open
+## / import / switch through it. See .claude/docs/SVG_ASSETS.md.
+##
+## The grid toolbar's tools all speak points/edges/faces, so they are greyed wholesale for an SVG
+## document rather than left live and silently doing nothing. _tools.deactivate_all() has already run
+## by this point, which also collapses the tool-scoped floating panels (Curve, Dup Scale, Gradient
+## Snap) for free -- their visibility is driven by the active tool, and there is none.
+func _apply_document_kind() -> void:
+	var is_svg := _doc != null and _doc.is_svg()
+	_toolbar.set_all_enabled(not is_svg)
 
 
 # --- File actions -----------------------------------------------------------
@@ -1200,6 +1215,7 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.FILE_SAVE] = _save
 	d[ShortcutActions.FILE_SAVE_AS] = _save_as
 	d[ShortcutActions.FILE_EXPORT] = _export_now
+	d[ShortcutActions.SVG_PASTE] = _paste_svg
 	d[ShortcutActions.EDIT_UNDO] = _undo
 	d[ShortcutActions.EDIT_REDO] = _redo
 	d[ShortcutActions.REF_PASTE] = _paste
@@ -2798,6 +2814,49 @@ func _paste_reference() -> void:
 	_doc.reference.set_from_image(img, fit_cells)
 	_ctx.end_change()
 	DebugLog.line("[reference] pasted %dx%d image" % [img.get_width(), img.get_height()])
+
+
+## Ctrl+Shift+V / the "Paste SVG" ribbon button: parses SVG markup off the OS clipboard (what Figma,
+## Illustrator, Inkscape and a browser's "copy as SVG" all put there) into the SVG asset kind -- see
+## .claude/docs/SVG_ASSETS.md.
+##
+## Two landing places, chosen by what is already open: an SVG document takes the paste as new nodes
+## in its own tree (one undo step, via the ordinary begin/end pair); anything else gets a brand-new
+## asset, following _on_open_path's own mint-key/serialize/adopt sequence rather than overwriting the
+## grid document the user is working on.
+##
+## Deliberately NOT folded into _paste: that one already arbitrates three in-process clipboards
+## before it reaches the OS image clipboard, and an SVG paste has nothing to do with any of them.
+func _paste_svg() -> void:
+	var text := DisplayServer.clipboard_get()
+	if text.strip_edges().is_empty():
+		DebugLog.line("[svg] paste: clipboard empty")
+		return
+	var px_per_cell := _doc.px_per_cell if _doc != null else SettingsKeys.DEFAULT_PX_PER_CELL
+	var result := SvgImport.parse(text, px_per_cell)
+	var tree: SvgTree = result["tree"]
+	var warnings: PackedStringArray = result["warnings"]
+	if tree.draw_list(true).is_empty():
+		DebugLog.line("[svg] paste: nothing drawable (%s)" % ", ".join(warnings))
+		return
+
+	if _doc != null and _doc.is_svg():
+		_ctx.begin_change()
+		_doc.svg.graft(tree)
+		_ctx.end_change()
+		_mark_dirty()
+	else:
+		var doc := AssetDocument.new()
+		doc.make_svg()
+		doc.px_per_cell = px_per_cell
+		doc.svg = tree
+		var key := _unique_key("pasted")
+		doc.name = key.get_file()
+		_store.serialize(key, doc)
+		_adopt_document(doc, key)
+		_mark_dirty()
+	DebugLog.line("[svg] pasted %d node(s)%s" % [
+		tree.size(), "" if warnings.is_empty() else " -- " + ", ".join(warnings)])
 
 
 func _copy_selection() -> void:

@@ -149,6 +149,38 @@ func draw_list(include_hidden: bool = false) -> Array[Dictionary]:
 	return out
 
 
+## Copies every node of `other` in under `parent_id` (-1 = as new roots), minting fresh ids so the
+## two trees' id spaces never collide, and preserving structure and order. Returns the new ids of
+## whatever were `other`'s roots -- what a caller needs to select the freshly pasted content.
+##
+## Used by "paste SVG" into an already-open SVG asset. `other` is left untouched.
+func graft(other: SvgTree, parent_id: int = -1) -> PackedInt32Array:
+	var new_roots := PackedInt32Array()
+	if other == null:
+		return new_roots
+	for root in other.roots():
+		var made := _graft_subtree(other, root, parent_id)
+		if made != -1:
+			new_roots.append(made)
+	return new_roots
+
+
+func _graft_subtree(other: SvgTree, id: int, parent_id: int) -> int:
+	var src := other.get_node(id)
+	if src == null:
+		return -1
+	var copy := src.clone()
+	copy.id = _next_id
+	_next_id += 1
+	copy.parent_id = parent_id
+	copy.children = PackedInt32Array()  # rebuilt below from the source's own child order
+	_nodes[copy.id] = copy
+	_insert_into_parent(copy.id, parent_id, -1)
+	for child in src.children:
+		_graft_subtree(other, child, copy.id)
+	return copy.id
+
+
 func clear() -> void:
 	_nodes.clear()
 	_roots = PackedInt32Array()

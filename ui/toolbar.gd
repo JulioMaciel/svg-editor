@@ -229,6 +229,26 @@ func set_merge_vertices_enabled(enabled: bool) -> void:
 		_merge_vertices_btn.disabled = not enabled
 
 
+## Greys out EVERY tool and action in this column at once -- used when the open document is not the
+## grid kind, since all of these speak points/edges/faces and none of them mean anything against an
+## SVG node tree (see .claude/docs/SVG_ASSETS.md).
+##
+## Greyed rather than hidden on purpose: this panel is a hand-built VBox with its own separators and
+## sub-rows, so hiding a group would leave orphaned separators, and an empty column reads as a bug
+## where a disabled one reads as "not applicable here". The individual setters above still apply on
+## top for the grid kind -- the shell re-runs them right after re-enabling.
+func set_all_enabled(enabled: bool) -> void:
+	for btn in _buttons:
+		(_buttons[btn] as Button).disabled = not enabled
+	for b: Button in [_center_view_btn, _grid_scale_up_btn, _grid_scale_down_btn,
+			_mirror_shape_trigger_btn, _flip_shape_trigger_btn, _make_shape_btn, _merge_vertices_btn]:
+		if b != null:
+			b.disabled = not enabled
+	# Centre View is pure navigation and works against any document, so it stays live either way.
+	if _center_view_btn != null:
+		_center_view_btn.disabled = false
+
+
 ## Repaint each tool button's shortcut keycaps from the live bindings (after a rebind). The Mirror
 ## Shape/Flip Shape trigger buttons have no single combo of their own -- each opens a
 ## popup of independently rebindable directional actions -- but when every action of a family
