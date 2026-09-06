@@ -1725,12 +1725,19 @@ func _draw_one_edge(e: EdgeData, eid: int, layer_opacity: float) -> void:
 func _draw_vertices() -> void:
 	if not vertices_visible():
 		return
+	# Component/Shape-Component instance geometry is self-healing every resync tick (see
+	# .claude/docs/COMPONENTS.md), so its vertex handle is never drawn -- grabbing it would only get
+	# silently reverted next tick (EditTool gates the pick itself the same way, so this is purely the
+	# visual half of that rule); a shape instance's own Border counts too, being derived from an
+	# already-derived face. Resolved as ONE sweep per frame rather than a per-vertex predicate: each
+	# of the three underlying queries is a linear scan, which made this loop quadratic.
+	var locked := ShapeComponentOps.instance_locked_vertices(_doc)
 	for vid in _doc.vertices.ids():
 		if not _vertex_on_visible_layer(vid):
 			continue
 		if not _vertex_in_edit_scope(vid):
 			continue
-		if _vertex_is_instance_locked(vid):
+		if locked.has(vid):
 			continue
 		var p := _world_screen(_doc.vertices.get_pos(vid))
 		var selected := _selection != null and _selection.has(SelectionModel.Kind.VERTEX, vid)
@@ -1751,17 +1758,6 @@ func _draw_vertices() -> void:
 ## way rendering already does).
 func vertex_visible(vid: int) -> bool:
 	return _vertex_on_visible_layer(vid)
-
-
-## Component/Shape-Component instance geometry is self-healing every resync tick (see
-## .claude/docs/COMPONENTS.md) -- its vertex handle is never drawn in Vertex mode, since grabbing
-## it would only get silently reverted next tick (EditTool gates the pick itself the same way, so
-## this is purely the visual half of that same rule). A shape instance's own Border counts too --
-## it's derived from an already-derived face, see ShapeComponentOps.is_instance_border_vertex.
-func _vertex_is_instance_locked(vid: int) -> bool:
-	return not ComponentOps.owning_instance_vertex(_doc, vid).is_empty() \
-		or not ShapeComponentOps.owning_instance_vertex(_doc, vid).is_empty() \
-		or ShapeComponentOps.is_instance_border_vertex(_doc, vid)
 
 
 ## A vertex has no layer of its own -- visible if any edge/face using it sits on a visible

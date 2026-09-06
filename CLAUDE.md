@@ -163,6 +163,24 @@ Standalone Godot app; **pure GDScript**; GL Compatibility renderer. SRP-decouple
 
 # Standing decisions
 
+**The per-frame draw path must stay linear — no per-item linear scans.** `CanvasView._draw*` runs on
+every mouse-motion event of every drag (`ToolContext.emit_live_change`), so a query that scans the
+whole store, asked once per face or per vertex, silently makes a redraw quadratic. Two such queries
+cost ~21.6ms/frame on a 251-vertex/251-edge asset — single-digit FPS while dragging a curve handle —
+and are now fixed; the same trap is easy to re-introduce. (1) **`EdgeStore.find_between` is O(1)**,
+backed by an endpoint-pair index (`_by_pair`, canonical `{min,max}` → ids in insertion order; a pair
+maps to an ARRAY because coincident duplicate edges are an expected state, see `.claude/docs/CURVES
+.md`'s Match Vertices). It used to scan every edge, and both `TopologyOps.boundary_edge_ids` and
+`CanvasView._curved_face_points` call it once per face loop side per frame. **Never write
+`EdgeData.a`/`.b` directly — use `EdgeStore.set_endpoints`**, or the index is stranded (only
+`TopologyOps.merge_vertices` ever needed to). (2) **Whole-document sweeps get a batched form**:
+`ShapeComponentOps.instance_locked_vertices` replaces asking the three per-vertex
+`owning_instance_vertex`/`is_instance_border_vertex` predicates once per vertex in
+`_draw_vertices` — `is_instance_border_vertex` alone walks `faces.using_vertex`, itself O(faces ×
+loop). Per-vertex predicates stay for single-vertex callers (EditTool's click/hover rejection); only
+sweeps use the batch. `tools/bench_drag.gd` measures the whole per-motion-event model cost against
+the real store — run it before and after anything touching the draw or resync path.
+
 **Every persisted document mutation is an undo step.** Undo is whole-document JSON snapshots
 (`features/history.gd`, entries built by `ToolContext.make_entry`), so "this edit isn't its own undo
 step" is not achievable: a handler that mutates a persisted field without pushing gets silently

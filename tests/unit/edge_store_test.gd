@@ -1,5 +1,6 @@
 extends "res://tests/framework/test_case.gd"
-## EdgeStore: find_between (either direction), using_vertex, JSON round-trip, z-order
+## EdgeStore: find_between (either direction, O(1) via the endpoint-pair index), using_vertex,
+## JSON round-trip, z-order
 ## (bring_to_front/send_to_back/bring_forward/send_backward).
 
 
@@ -116,3 +117,79 @@ func test_json_round_trip_preserves_order() -> void:
 	var s2 := EdgeStore.new()
 	s2.from_json(d)
 	assert_eq(s2.ids_in_layer(0), [b, a])
+
+
+# --- find_between's endpoint-pair index -------------------------------------
+# find_between is O(1) via EdgeStore._by_pair (the canvas draw path calls it once per face loop side
+# per frame, which used to make a redraw O(faces x loop x edges)). The whole risk of that index is
+# it going stale, so every mutator that can move an edge between pairs is pinned here.
+
+func test_find_between_after_remove() -> void:
+	var s := EdgeStore.new()
+	var id := s.add(1, 2, 0)
+	s.remove(id)
+	assert_eq(s.find_between(1, 2), -1)
+
+
+## Coincident-but-unlinked duplicate edges between the same two vertices are a real, expected state
+## (see .claude/docs/CURVES.md's Match Vertices). find_between returns the first-added, and removing
+## it must fall through to the next -- not report the pair as gone.
+func test_find_between_with_duplicate_edges_falls_through_on_remove() -> void:
+	var s := EdgeStore.new()
+	var first := s.add(1, 2, 0)
+	var second := s.add(1, 2, 0)
+	assert_ne(first, second)
+	assert_eq(s.find_between(1, 2), first)
+	s.remove(first)
+	assert_eq(s.find_between(1, 2), second)
+	s.remove(second)
+	assert_eq(s.find_between(1, 2), -1)
+
+
+func test_set_endpoints_moves_the_edge_between_pairs() -> void:
+	var s := EdgeStore.new()
+	var id := s.add(1, 2, 0)
+	s.set_endpoints(id, 1, 9)
+	assert_eq(s.find_between(1, 2), -1)
+	assert_eq(s.find_between(1, 9), id)
+	assert_eq(s.find_between(9, 1), id)
+
+
+func test_add_with_id_redefining_an_id_drops_its_old_pair() -> void:
+	var s := EdgeStore.new()
+	var id := s.add(1, 2, 0)
+	s.add_with_id(id, EdgeData.new(4, 5, 0))
+	assert_eq(s.find_between(1, 2), -1)
+	assert_eq(s.find_between(4, 5), id)
+	assert_eq(s.size(), 1)
+
+
+func test_clear_empties_the_index() -> void:
+	var s := EdgeStore.new()
+	s.add(1, 2, 0)
+	s.clear()
+	assert_eq(s.find_between(1, 2), -1)
+
+
+func test_from_json_rebuilds_the_index() -> void:
+	var s := EdgeStore.new()
+	var a := s.add(1, 2, 0)
+	var b := s.add(2, 3, 0)
+	var round_trip := EdgeStore.new()
+	round_trip.from_json(s.to_json())
+	assert_eq(round_trip.find_between(2, 1), a)
+	assert_eq(round_trip.find_between(3, 2), b)
+	assert_eq(round_trip.find_between(1, 3), -1)
+
+
+## The index must survive a whole-document snapshot restore, which is what every undo/redo does.
+func test_index_survives_a_document_snapshot_restore() -> void:
+	var doc := AssetDocument.new()
+	var v0 := doc.vertices.add(Vector2i(0, 0))
+	var v1 := doc.vertices.add(Vector2i(4, 0))
+	var eid := doc.edges.add(v0, v1, doc.layers.order()[0])
+	var snap := doc.snapshot()
+	doc.edges.remove(eid)
+	assert_eq(doc.edges.find_between(v0, v1), -1)
+	doc.restore(snap)
+	assert_eq(doc.edges.find_between(v0, v1), eid)

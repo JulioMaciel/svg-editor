@@ -3185,3 +3185,65 @@ func test_layer_order_ops_keep_sub_layer_families_intact() -> void:
 	assert_eq(doc.layers.order(), [other, parent, sub])  # the family moved as one unit
 	assert_false(TopologyOps.bring_layer_forward(doc, sub))  # can't leave the family block
 	assert_eq(doc.layers.order(), [other, parent, sub])
+
+
+# --- merge_vertices ---------------------------------------------------------
+# Previously untested. It is the one place that rewrites an existing edge's endpoints, so it is also
+# the one place that can strand EdgeStore's endpoint-pair index behind find_between -- hence the
+# set_endpoints routing, pinned here.
+
+## Two squares sharing no topology, with one corner of each at the same spot: merging that pair
+## welds them into a single vertex that both shapes' loops now reference.
+func test_merge_vertices_welds_two_coincident_corners() -> void:
+	var doc := AssetDocument.new()
+	var layer: int = doc.layers.order()[0]
+	var a := TopologyOps.add_default_shape(doc, Vector2i(4, 4), 2, layer, Color.RED)
+	var b := TopologyOps.add_default_shape(doc, Vector2i(8, 4), 2, layer, Color.BLUE)
+	var va := int(doc.faces.get_face(a).loop[0])
+	var vb := int(doc.faces.get_face(b).loop[0])
+	var before := doc.vertices.size()
+	TopologyOps.merge_vertices(doc, [va, vb] as Array[int])
+	assert_eq(doc.vertices.size(), before - 1)
+	assert_false(doc.vertices.has(vb))
+	assert_true(doc.vertices.has(va))
+
+
+## The regression that matters for the find_between index: every edge that had `vb` as an endpoint
+## must be findable under its NEW pair afterwards, and never under the old one.
+func test_merge_vertices_keeps_find_between_consistent() -> void:
+	var doc := AssetDocument.new()
+	var layer: int = doc.layers.order()[0]
+	var a := TopologyOps.add_default_shape(doc, Vector2i(4, 4), 2, layer, Color.RED)
+	var b := TopologyOps.add_default_shape(doc, Vector2i(9, 4), 2, layer, Color.BLUE)
+	var va := int(doc.faces.get_face(a).loop[0])
+	var loop_b := doc.faces.get_face(b).loop
+	var vb := int(loop_b[0])
+	var vb_next := int(loop_b[1])
+	assert_ne(doc.edges.find_between(vb, vb_next), -1)
+	TopologyOps.merge_vertices(doc, [va, vb] as Array[int])
+	assert_eq(doc.edges.find_between(vb, vb_next), -1)     # the dead endpoint is gone from the index
+	assert_ne(doc.edges.find_between(va, vb_next), -1)     # ...and the survivor's pair resolves
+	# Nothing left in the store may still claim a merged-away endpoint.
+	for eid in doc.edges.ids():
+		var e := doc.edges.get_edge(eid)
+		assert_ne(e.a, vb)
+		assert_ne(e.b, vb)
+		assert_eq(doc.edges.find_between(e.a, e.b) != -1, true)
+
+
+## A merge that would collapse an edge to zero length (both endpoints merged into one) drops it
+## rather than leaving a degenerate edge behind -- and the index drops it too.
+func test_merge_vertices_drops_edges_that_collapse() -> void:
+	var doc := AssetDocument.new()
+	var layer: int = doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(4, 4), 2, layer, Color.RED)
+	var loop := doc.faces.get_face(fid).loop
+	var v0 := int(loop[0])
+	var v1 := int(loop[1])
+	var before := doc.edges.size()
+	TopologyOps.merge_vertices(doc, [v0, v1] as Array[int])
+	assert_lt(doc.edges.size(), before)
+	# every surviving edge still resolves through the index
+	for eid in doc.edges.ids():
+		var e := doc.edges.get_edge(eid)
+		assert_ne(doc.edges.find_between(e.a, e.b), -1)

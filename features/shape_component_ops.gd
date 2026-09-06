@@ -127,6 +127,40 @@ static func is_instance_border_vertex(doc: AssetDocument, vertex_id: int) -> boo
 	return false
 
 
+## Every vertex no one may hand-edit because it is DERIVED -- the union of what
+## ComponentOps.owning_instance_vertex, owning_instance_vertex and is_instance_border_vertex each
+## answer for one vertex, built in a single pass over the layers and faces instead.
+##
+## Exists because the per-vertex predicates are each a linear scan, and CanvasView._draw_vertices
+## needs the answer for EVERY vertex on EVERY frame: is_instance_border_vertex alone walks
+## faces.using_vertex (itself O(faces x loop)) per vertex, which made a redraw O(vertices x faces x
+## loop) and cost ~8.75ms/frame on a 251-vertex asset -- the single biggest per-frame cost in the
+## editor. Callers resolving ONE vertex (EditTool's click/hover rejection) should keep using the
+## per-vertex predicates; only a whole-document sweep should build this.
+static func instance_locked_vertices(doc: AssetDocument) -> Dictionary[int, bool]:
+	var out: Dictionary[int, bool] = {}
+	for lid in doc.layers.order():
+		var l := doc.layers.get_layer(lid)
+		if l == null or l.instance_of == -1:
+			continue
+		for master_vid in l.instance_vertex_map:
+			out[int(l.instance_vertex_map[master_vid])] = true
+	for fid in doc.faces.ids():
+		var f := doc.faces.get_face(fid)
+		if f == null:
+			continue
+		if f.instance_of != -1:
+			for master_vid in f.instance_vertex_map:
+				out[int(f.instance_vertex_map[master_vid])] = true
+		# A shape instance's own Border is derived twice over and its vertices never enter
+		# instance_vertex_map (add_border mints them fresh), so they're collected off its loop --
+		# the batch equivalent of is_instance_border_vertex's using_vertex walk.
+		if f.border_of != -1 and is_shape_instance(doc, f.border_of):
+			for vid in f.loop:
+				out[int(vid)] = true
+	return out
+
+
 ## Records a flat-fill override for whichever of `face_ids` are themselves an unlocked instance
 ## face AND whose master face is flat-filled (gradient == null) -- mirrors
 ## ComponentOps.record_overrides' own eligibility. No indirection needed (unlike the layer

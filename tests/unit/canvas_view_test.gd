@@ -895,12 +895,12 @@ func test_vertex_is_instance_locked_for_shape_instance_vertex_only() -> void:
 	var layer := doc.layers.order()[0]
 	var master_fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 2, layer, Color.RED)
 	var master_v0 := int(doc.faces.get_face(master_fid).loop[0])
-	assert_false(c._vertex_is_instance_locked(master_v0))
+	assert_false(ShapeComponentOps.instance_locked_vertices(doc).has(master_v0))
 	ShapeComponentOps.set_shape_component_master(doc, master_fid, true)
 	var inst_fid := ShapeComponentOps.add_shape_instance(doc, master_fid)
 	var inst_v0 := int(doc.faces.get_face(inst_fid).loop[0])
-	assert_false(c._vertex_is_instance_locked(master_v0))
-	assert_true(c._vertex_is_instance_locked(inst_v0))
+	assert_false(ShapeComponentOps.instance_locked_vertices(doc).has(master_v0))
+	assert_true(ShapeComponentOps.instance_locked_vertices(doc).has(inst_v0))
 
 
 ## Same bug, layer-level instance: every vertex cloned into a Component instance's tree is locked
@@ -915,7 +915,7 @@ func test_vertex_is_instance_locked_for_layer_instance_vertex() -> void:
 	ComponentOps.set_component_master(doc, master, true)
 	var inst := ComponentOps.add_instance(doc, master)
 	var inst_v0 := int(doc.faces.get_face(doc.faces.ids_in_layer(inst)[0]).loop[0])
-	assert_true(c._vertex_is_instance_locked(inst_v0))
+	assert_true(ShapeComponentOps.instance_locked_vertices(doc).has(inst_v0))
 
 
 func test_curved_faces_off_uses_straight_corners() -> void:

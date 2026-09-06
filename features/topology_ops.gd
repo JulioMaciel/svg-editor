@@ -1870,10 +1870,12 @@ static func merge_vertices(doc: AssetDocument, ids: Array[int]) -> int:
 	var dead_edges: Array[int] = []
 	for eid in doc.edges.ids():
 		var e := doc.edges.get_edge(eid)
-		if doomed.has(e.a):
-			e.a = survivor
-		if doomed.has(e.b):
-			e.b = survivor
+		# set_endpoints, not a direct e.a/e.b write -- EdgeStore keeps an endpoint-pair index behind
+		# find_between, and writing the fields directly would strand it (see EdgeStore._by_pair).
+		if doomed.has(e.a) or doomed.has(e.b):
+			doc.edges.set_endpoints(eid,
+				survivor if doomed.has(e.a) else e.a,
+				survivor if doomed.has(e.b) else e.b)
 		if e.a == e.b:
 			dead_edges.append(eid)
 	for eid in dead_edges:

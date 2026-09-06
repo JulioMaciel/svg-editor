@@ -12,6 +12,17 @@ extends RefCounted
 var _edges: Dictionary[int, EdgeData] = {}
 var _order: Array[int] = []
 var _next_id: int = 1
+## Endpoint-pair index backing find_between: canonical {min,max} vertex pair -> the ids joining it,
+## in insertion order. Exists purely for speed -- find_between used to scan every edge, and the
+## canvas draw path calls it once per face loop side per frame (CanvasView._curved_face_points and
+## TopologyOps.boundary_edge_ids both), which made a redraw O(faces x loop x edges) and dropped a
+## curve-handle drag on a few-hundred-edge asset to single-digit FPS. Kept in sync by every mutator
+## here; the ONE thing that must never happen is an edge's a/b being written directly from outside
+## (use set_endpoints), which would strand the index. A pair maps to an ARRAY, not a single id,
+## because coincident-but-unlinked duplicate edges between the same two vertices are a real, expected
+## state here (see .claude/docs/CURVES.md's Match Vertices) -- find_between returns the first, which
+## is what the old insertion-order scan returned.
+var _by_pair: Dictionary[Vector2i, PackedInt32Array] = {}
 
 
 func add(a: int, b: int, layer: int) -> int:
@@ -19,15 +30,58 @@ func add(a: int, b: int, layer: int) -> int:
 	_next_id += 1
 	_edges[id] = EdgeData.new(a, b, layer)
 	_order.append(id)
+	_index_add(id, a, b)
 	return id
 
 
 func add_with_id(id: int, e: EdgeData) -> void:
+	var existing := get_edge(id)
+	if existing != null:
+		_index_remove(id, existing.a, existing.b)  # this id is being redefined, not just re-ordered
 	_edges[id] = e
 	if not _order.has(id):
 		_order.append(id)
 	if id >= _next_id:
 		_next_id = id + 1
+	_index_add(id, e.a, e.b)
+
+
+## The only sanctioned way to rewrite an existing edge's endpoints -- writing e.a/e.b directly would
+## leave _by_pair pointing at the old pair. Used by TopologyOps.merge_vertices.
+func set_endpoints(id: int, a: int, b: int) -> void:
+	var e := get_edge(id)
+	if e == null:
+		return
+	_index_remove(id, e.a, e.b)
+	e.a = a
+	e.b = b
+	_index_add(id, a, b)
+
+
+static func _pair_key(a: int, b: int) -> Vector2i:
+	return Vector2i(mini(a, b), maxi(a, b))
+
+
+func _index_add(id: int, a: int, b: int) -> void:
+	var key := _pair_key(a, b)
+	var ids: PackedInt32Array = _by_pair.get(key, PackedInt32Array())
+	ids.append(id)
+	_by_pair[key] = ids
+
+
+func _index_remove(id: int, a: int, b: int) -> void:
+	var key := _pair_key(a, b)
+	if not _by_pair.has(key):
+		return
+	var ids: PackedInt32Array = _by_pair[key]
+	var at := ids.find(id)
+	if at == -1:
+		return
+	ids.remove_at(at)
+	if ids.is_empty():
+		_by_pair.erase(key)
+	else:
+		_by_pair[key] = ids
 
 
 func get_edge(id: int) -> EdgeData:
@@ -41,6 +95,9 @@ func has(id: int) -> bool:
 
 
 func remove(id: int) -> void:
+	var e := get_edge(id)
+	if e != null:
+		_index_remove(id, e.a, e.b)
 	_edges.erase(id)
 	_order.erase(id)
 
@@ -63,12 +120,11 @@ func using_vertex(v: int) -> Array[int]:
 
 
 ## Id of an edge connecting exactly a–b in either direction, or -1 (avoids duplicate edges).
+## O(1) via `_by_pair`; returns the first-added of several edges joining the same pair, which is what
+## the original whole-store scan returned.
 func find_between(a: int, b: int) -> int:
-	for id in _edges:
-		var e: EdgeData = _edges[id]
-		if (e.a == a and e.b == b) or (e.a == b and e.b == a):
-			return int(id)
-	return -1
+	var ids: PackedInt32Array = _by_pair.get(_pair_key(a, b), PackedInt32Array())
+	return ids[0] if not ids.is_empty() else -1
 
 
 func ids_in_layer(layer: int) -> Array[int]:
@@ -105,6 +161,7 @@ func size() -> int:
 func clear() -> void:
 	_edges.clear()
 	_order.clear()
+	_by_pair.clear()
 	_next_id = 1
 
 
@@ -174,7 +231,9 @@ func from_json(d: Dictionary) -> void:
 	_next_id = int(d.get("next_id", 1))
 	var items: Dictionary = d.get("items", {})
 	for key in items:
-		_edges[int(key)] = EdgeData.from_json(items[key])
+		var e := EdgeData.from_json(items[key])
+		_edges[int(key)] = e
+		_index_add(int(key), e.a, e.b)  # same iteration order as _edges, so find_between's "first" agrees
 	if d.has("order"):
 		for id in d["order"]:
 			_order.append(int(id))

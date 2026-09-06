@@ -683,3 +683,69 @@ func test_instances_intersecting_vertex_set_matches_both_across_two_instances() 
 	for v in doc.faces.get_face(b).instance_vertex_map.values():
 		combined.append(int(v))
 	assert_has_all(ShapeComponentOps.instances_intersecting_vertex_set(doc, combined), [a, b])
+
+
+# --- instance_locked_vertices -----------------------------------------------
+# The batched form CanvasView._draw_vertices uses instead of asking the three per-vertex predicates
+# once per vertex per frame (which made a redraw O(vertices x faces x loop) -- ~8.75ms/frame on a
+# 251-vertex asset). It must answer identically to the predicates it replaced, for every vertex.
+
+func _per_vertex_locked(doc: AssetDocument, vid: int) -> bool:
+	return not ComponentOps.owning_instance_vertex(doc, vid).is_empty() \
+		or not ShapeComponentOps.owning_instance_vertex(doc, vid).is_empty() \
+		or ShapeComponentOps.is_instance_border_vertex(doc, vid)
+
+
+func _assert_agrees(doc: AssetDocument) -> void:
+	var batch := ShapeComponentOps.instance_locked_vertices(doc)
+	for vid in doc.vertices.ids():
+		assert_eq(batch.has(vid), _per_vertex_locked(doc, vid),
+			"disagreement on vertex %d" % vid)
+
+
+func test_locked_vertices_agree_with_the_per_vertex_predicates_shape_instance() -> void:
+	var doc := AssetDocument.new()
+	var layer: int = doc.layers.order()[0]
+	var master := _square(doc, layer, Vector2i(8, 8))
+	_assert_agrees(doc)
+	ShapeComponentOps.set_shape_component_master(doc, master, true)
+	ShapeComponentOps.add_shape_instance(doc, master)
+	_assert_agrees(doc)
+
+
+func test_locked_vertices_agree_with_the_per_vertex_predicates_layer_instance() -> void:
+	var doc := AssetDocument.new()
+	var master := doc.layers.add("head")
+	_square(doc, master, Vector2i(8, 8))
+	ComponentOps.set_component_master(doc, master, true)
+	ComponentOps.add_instance(doc, master)
+	_assert_agrees(doc)
+
+
+## The case the batch form has to reproduce without a using_vertex walk: a shape INSTANCE's own
+## Border, whose vertices are minted fresh by add_border and never enter instance_vertex_map.
+func test_locked_vertices_cover_a_shape_instances_border() -> void:
+	var doc := AssetDocument.new()
+	var layer: int = doc.layers.order()[0]
+	var master := _square(doc, layer, Vector2i(8, 8))
+	ShapeComponentOps.set_shape_component_master(doc, master, true)
+	var inst := ShapeComponentOps.add_shape_instance(doc, master)
+	TopologyOps.add_border(doc, master)
+	ShapeComponentOps.resync_shape_instances(doc)
+	TopologyOps.resync_borders(doc)
+	var inst_border := TopologyOps.find_border(doc, inst)
+	if inst_border != -1:
+		var batch := ShapeComponentOps.instance_locked_vertices(doc)
+		for vid in doc.faces.get_face(inst_border).loop:
+			assert_true(batch.has(int(vid)))
+	_assert_agrees(doc)
+
+
+## A plain document with no components at all locks nothing -- the batch form must not over-report.
+func test_locked_vertices_is_empty_without_any_instances() -> void:
+	var doc := AssetDocument.new()
+	var layer: int = doc.layers.order()[0]
+	var fid := _square(doc, layer, Vector2i(8, 8))
+	TopologyOps.add_border(doc, fid)
+	assert_empty(ShapeComponentOps.instance_locked_vertices(doc))
+	_assert_agrees(doc)
