@@ -49,10 +49,15 @@ static func build(tree: SvgTree, offset: Vector2 = Vector2.ZERO,
 			if n.needs_raster:
 				raster_ids.append(id)
 				continue
-			var xf: Transform2D = entry["xform"]
-			var alpha := float(entry["opacity"])
-			_append_node(n, xf, alpha, offset, unit,
-				polygons, holes, colors, paint, pattern_recipe_ids, tint_target)
+			var one := node_geometry(n, entry["xform"], float(entry["opacity"]), offset, unit)
+			var one_polys: Array[PackedVector2Array] = one["polygons"]
+			for i in one_polys.size():
+				polygons.append(one_polys[i])
+				holes.append((one["holes"] as Array)[i])
+				colors.append((one["colors"] as Array[Color])[i])
+				paint.append((one["paint"] as Array[Callable])[i])
+				tint_target.append((one["tint_target"] as Array[bool])[i])
+				pattern_recipe_ids.append(-1)
 
 	return {
 		"polygons": polygons,
@@ -83,9 +88,23 @@ static func bounds(tree: SvgTree, unit: float = DEFAULT_UNIT) -> Rect2:
 	return r
 
 
-static func _append_node(n: SvgNode, xf: Transform2D, alpha: float, offset: Vector2, unit: float,
-		polygons: Array[PackedVector2Array], holes: Array[Array], colors: Array[Color],
-		paint: Array[Callable], pattern_recipe_ids: Array[int], tint_target: Array[bool]) -> void:
+## Everything ONE node draws, in its own paint order: `{polygons, holes, colors, paint, tint_target}`,
+## index-parallel, already in world (cell) space. Public because the canvas needs exactly this per
+## node to cache and draw -- sharing it is what keeps the on-screen preview and the baked atlas
+## geometrically identical instead of drifting apart through two tessellators.
+static func node_geometry(n: SvgNode, xf: Transform2D, alpha: float = 1.0,
+		offset: Vector2 = Vector2.ZERO, unit: float = DEFAULT_UNIT) -> Dictionary:
+	var polygons: Array[PackedVector2Array] = []
+	var holes: Array[Array] = []
+	var colors: Array[Color] = []
+	var paint: Array[Callable] = []
+	var pattern_recipe_ids: Array[int] = []
+	var tint_target: Array[bool] = []
+	var out := {"polygons": polygons, "holes": holes, "colors": colors, "paint": paint,
+		"tint_target": tint_target}
+	if n == null or n.needs_raster:
+		return out
+
 	# World-space (cell-space) rings, one per subpath, plus whether each was authored closed.
 	var rings: Array[PackedVector2Array] = []
 	var closed_flags: Array[bool] = []
@@ -97,7 +116,7 @@ static func _append_node(n: SvgNode, xf: Transform2D, alpha: float, offset: Vect
 			rings.append(pts)
 			closed_flags.append(sp.closed)
 	if rings.is_empty():
-		return
+		return out
 
 	var stroke_first := n.paint_order == SvgNode.PaintOrder.STROKE_FILL
 	if stroke_first:
@@ -109,6 +128,7 @@ static func _append_node(n: SvgNode, xf: Transform2D, alpha: float, offset: Vect
 	if not stroke_first:
 		_append_stroke(n, xf, alpha, unit, rings, closed_flags,
 			polygons, holes, colors, paint, pattern_recipe_ids, tint_target)
+	return out
 
 
 ## The node's fill: one entry per OUTER ring, each carrying whichever rings its fill rule makes
@@ -296,6 +316,57 @@ static func split_outers_and_holes(pieces: Array[PackedVector2Array]) -> Diction
 			outers.append(hole)
 			hole_lists.append([])
 	return {"outers": outers, "holes": hole_lists}
+
+
+## `outer` with each hole spliced in through a zero-width "bridge" channel, producing ONE simple
+## polygon that Geometry2D.triangulate_polygon can handle -- it has no holes API, and the canvas has
+## to fill a letter counter or a donut somehow.
+##
+## For DRAWING only. The bake deliberately does not use this: there, a hole is subtracted
+## analytically in PolygonSdf, because a zero-width slit reads as a real boundary in a distance
+## field and would show up as a seam. When filling, the same slit is invisible.
+##
+## Each hole is bridged at the closest vertex pair, largest hole first. That is the cheap variant of
+## the standard algorithm; a pathological arrangement (a hole whose closest outer vertex is not
+## actually visible from it) can produce a slightly wrong preview fill, never a crash, and never
+## affects the exported asset.
+static func bridged_polygon(outer: PackedVector2Array, holes: Array) -> PackedVector2Array:
+	if holes.is_empty() or outer.size() < 3:
+		return outer
+	var ordered: Array[PackedVector2Array] = []
+	for hole: PackedVector2Array in holes:
+		if hole.size() >= 3:
+			ordered.append(hole)
+	ordered.sort_custom(func(a: PackedVector2Array, b: PackedVector2Array) -> bool:
+		return absf(_signed_area(a)) > absf(_signed_area(b)))
+
+	var result := outer.duplicate()
+	for hole in ordered:
+		# The bridge only closes into a valid simple polygon when the hole runs against the outer
+		# ring; a hole already wound that way is left alone.
+		var ring := hole.duplicate()
+		if Geometry2D.is_polygon_clockwise(ring) == Geometry2D.is_polygon_clockwise(result):
+			ring.reverse()
+		var best := INF
+		var oi := 0
+		var hi := 0
+		for i in result.size():
+			for j in ring.size():
+				var d := result[i].distance_squared_to(ring[j])
+				if d < best:
+					best = d
+					oi = i
+					hi = j
+		var spliced := PackedVector2Array()
+		for k in oi + 1:
+			spliced.append(result[k])
+		for m in ring.size():
+			spliced.append(ring[(hi + m) % ring.size()])
+		spliced.append(ring[hi])          # close the hole loop
+		for k in range(oi, result.size()):
+			spliced.append(result[k])     # and come back out along the same channel
+		result = spliced
+	return result
 
 
 static func _is_clockwise(poly: PackedVector2Array) -> bool:

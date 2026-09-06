@@ -398,3 +398,71 @@ func test_bounds_grows_to_include_a_wide_stroke() -> void:
 
 func test_bounds_of_an_empty_tree_is_empty() -> void:
 	assert_eq(SvgFlatten.bounds(_tree()), Rect2())
+
+
+## --- Bridged polygons (drawing only) ------------------------------------------------------------
+## The canvas has no holes API, so a hole is spliced into the outer ring through a zero-width
+## channel. The BAKE deliberately does not use this -- there a slit would read as a real boundary in
+## the distance field.
+
+func test_bridging_with_no_holes_returns_the_ring_untouched() -> void:
+	var outer := _square(Vector2.ZERO, Vector2(10, 10)).sample(64.0)
+	assert_eq(SvgFlatten.bridged_polygon(outer, []), outer)
+
+
+func test_a_bridged_donut_is_one_simple_polygon_that_triangulates() -> void:
+	var outer := _square(Vector2.ZERO, Vector2(10, 10)).sample(64.0)
+	var hole := _square(Vector2(3, 3), Vector2(7, 7), true).sample(64.0)
+	var merged := SvgFlatten.bridged_polygon(outer, [hole])
+	assert_eq(merged.size(), outer.size() + hole.size() + 2, "outer + hole + both bridge duplicates")
+	assert_not_empty(Geometry2D.triangulate_polygon(merged))
+
+
+func test_a_bridged_donut_excludes_the_hole_from_its_area() -> void:
+	var outer := _square(Vector2.ZERO, Vector2(10, 10)).sample(64.0)
+	var hole := _square(Vector2(3, 3), Vector2(7, 7), true).sample(64.0)
+	# 100 minus the 16 the hole removes; the bridge channel itself has zero width.
+	assert_lt(absf(_area(SvgFlatten.bridged_polygon(outer, [hole])) - 84.0), 0.001)
+
+
+func test_a_hole_wound_the_same_way_as_the_outer_ring_is_reversed_first() -> void:
+	# Winding of an incoming hole is not guaranteed; bridging one that runs the same way as the outer
+	# ring would produce a self-crossing polygon rather than a hole.
+	var outer := _square(Vector2.ZERO, Vector2(10, 10)).sample(64.0)
+	var hole := _square(Vector2(3, 3), Vector2(7, 7)).sample(64.0)
+	assert_lt(absf(_area(SvgFlatten.bridged_polygon(outer, [hole])) - 84.0), 0.001)
+
+
+func test_several_holes_all_get_bridged() -> void:
+	var outer := _square(Vector2.ZERO, Vector2(20, 10)).sample(64.0)
+	var h1 := _square(Vector2(2, 2), Vector2(6, 8), true).sample(64.0)
+	var h2 := _square(Vector2(12, 2), Vector2(16, 8), true).sample(64.0)
+	# 200 minus two 24-unit holes.
+	assert_lt(absf(_area(SvgFlatten.bridged_polygon(outer, [h1, h2])) - 152.0), 0.001)
+
+
+## --- Per-node geometry (shared by the canvas and the bake) --------------------------------------
+
+func test_node_geometry_matches_what_build_emits_for_the_same_node() -> void:
+	# The canvas calls node_geometry directly; if it drifted from build(), the preview and the
+	# exported asset would disagree.
+	var t := _tree()
+	var n := _path_node(t, [_square(Vector2.ZERO, Vector2(4, 4))])
+	n.stroke_none = false
+	n.stroke_width = 1.0
+	var whole := SvgFlatten.build(t)
+	var one := SvgFlatten.node_geometry(n, Transform2D.IDENTITY, 1.0, Vector2.ZERO, SvgFlatten.DEFAULT_UNIT)
+	assert_eq((one["polygons"] as Array).size(), (whole["polygons"] as Array).size())
+	assert_eq((one["polygons"] as Array)[0], (whole["polygons"] as Array)[0])
+	assert_eq((one["colors"] as Array)[1], (whole["colors"] as Array)[1])
+
+
+func test_node_geometry_of_a_raster_node_is_empty() -> void:
+	var t := _tree()
+	var n := _path_node(t, [_square(Vector2.ZERO, Vector2(4, 4))])
+	n.needs_raster = true
+	assert_empty(SvgFlatten.node_geometry(n, Transform2D.IDENTITY)["polygons"])
+
+
+func test_node_geometry_tolerates_a_null_node() -> void:
+	assert_empty(SvgFlatten.node_geometry(null, Transform2D.IDENTITY)["polygons"])

@@ -66,6 +66,11 @@ var _textured_vertex_color_baker := TexturedVertexColorBaker.new()  # vertex-col
 ## `_face_signature` actually changed. Cleared on every document switch (face ids restart per
 ## AssetDocument) and pruned when a face is deleted.
 var _face_poly_cache: Dictionary[int, Dictionary] = {}
+## The SVG twin of `_face_poly_cache`, keyed by SvgNode id instead of face id, with the identical
+## two-level invalidation (geometry signature, then view). Separate rather than shared because node
+## ids and face ids come from different stores and would collide. Same lifecycle: cleared on every
+## document switch, pruned when a node is deleted.
+var _svg_poly_cache: Dictionary[int, Dictionary] = {}
 var _base_cell_px := BASE_CELL_PX
 var _pan := Vector2(60, 60)
 var _zoom := 1.0
@@ -271,6 +276,7 @@ func set_document(doc: AssetDocument) -> void:
 		_doc.changed.disconnect(queue_redraw)
 	_doc = doc
 	_face_poly_cache.clear()  # face ids restart from 1 in every AssetDocument — a stale entry would draw the wrong shape
+	_svg_poly_cache.clear()  # same reason: SvgNode ids restart per document too
 	if _doc != null:
 		_doc.changed.connect(queue_redraw)
 	queue_redraw()
@@ -548,6 +554,24 @@ func view_cell_to_screen(cell: Vector2i) -> Vector2:
 ## fresh, which is what an assertion about the geometry itself wants.
 func view_face_points(f: FaceData, fid: int = -1) -> PackedVector2Array:
 	return _face_points(f, fid)
+
+
+## Test seam: the screen-space polygons `_draw_svg_tree` would fill for SVG node `id` right now,
+## going through the real `_svg_poly_cache` (so a test can assert on invalidation, not just
+## geometry). Empty for an unknown id or a document that is not the SVG kind.
+func view_svg_polygons(id: int) -> Array:
+	if _doc == null or not _doc.is_svg():
+		return []
+	var node := _doc.svg.get_node(id)
+	if node == null:
+		return []
+	return _svg_entry(node, _doc.svg.world_transform(id), id)["screen"]
+
+
+## Test seam: how many nodes currently hold a cached tessellation -- lets a test observe pruning and
+## cache reuse, which is otherwise invisible.
+func view_svg_cache_size() -> int:
+	return _svg_poly_cache.size()
 
 
 # --- Tool overlay setters ---------------------------------------------------
@@ -1224,7 +1248,13 @@ func _draw() -> void:
 	_draw_decimal_grid()
 	_draw_reference_image()
 	_draw_tiling_ghosts()
-	_draw_faces_and_edges()
+	# The two asset kinds have entirely different geometry models, so they get entirely different
+	# art passes; everything else in this function (grid, reference image, previews, guides) is
+	# kind-agnostic and runs for both. See .claude/docs/SVG_ASSETS.md.
+	if _doc.is_svg():
+		_draw_svg_tree()
+	else:
+		_draw_faces_and_edges()
 	_draw_vertices()
 	_draw_curve_handles()
 	_draw_gradient_handles()
@@ -1472,7 +1502,15 @@ func _draw_faces_and_edges() -> void:
 ## `colors` array is the engine's own "one flat color for every vertex" form.
 func _draw_face_polygon(fid: int, pts: PackedVector2Array, color: Color,
 		uvs: PackedVector2Array = PackedVector2Array(), tex: Texture2D = null) -> void:
-	var idx := _face_indices(fid, pts)
+	_draw_indexed_polygon(_face_indices(fid, pts), pts, color, uvs, tex)
+
+
+## The shared submit step behind every cached polygon fill, grid faces and SVG nodes alike: hand
+## RenderingServer a triangle list we already have indices for. Never route a filled polygon through
+## `draw_colored_polygon` -- it re-runs ear clipping on the CPU on EVERY call (see CLAUDE.md "Face
+## polygons are tessellated and triangulated once").
+func _draw_indexed_polygon(idx: PackedInt32Array, pts: PackedVector2Array, color: Color,
+		uvs: PackedVector2Array = PackedVector2Array(), tex: Texture2D = null) -> void:
 	if idx.is_empty():
 		return  # degenerate/self-intersecting: draw_colored_polygon would have failed the same way
 	var tex_rid := tex.get_rid() if tex != null else RID()
@@ -2186,6 +2224,151 @@ func _face_indices(fid: int, pts: PackedVector2Array) -> PackedInt32Array:
 	if entry.is_empty():
 		return Geometry2D.triangulate_polygon(pts) if pts.size() >= 3 else PackedInt32Array()
 	return entry["idx"]
+
+
+## The art pass for an SVG-model document, the counterpart of `_draw_faces_and_edges`. Walks the
+## tree in paint order (SvgTree.draw_list, the same order the atlas bake uses, so what you see is
+## what exports) and fills each node's cached, pre-triangulated polygons.
+##
+## Geometry comes from SvgFlatten.node_geometry -- the SAME function the bake calls -- so preview
+## and export can never disagree about a curve, a stroke outline or a hole. Nothing is drawn per
+## edge: an SVG node has no separate edge entities, its outline IS its stroke.
+func _draw_svg_tree() -> void:
+	var tree := _doc.svg
+	for entry in tree.draw_list():
+		var id := int(entry["id"])
+		var node := tree.get_node(id)
+		if node == null:
+			continue
+		var dim: float = _face_preview_alpha.get(id, 1.0)
+		var cached := _svg_entry(node, entry["xform"], id)
+		var screen: Array = cached["screen"]
+		var colors: Array[Color] = cached["colors"]
+		var opacity := float(entry["opacity"]) * dim
+		for i in screen.size():
+			var pts: PackedVector2Array = screen[i]
+			if pts.size() < 3:
+				continue
+			var c: Color = colors[i]
+			_draw_svg_polygon(cached, i, pts, Color(c.r, c.g, c.b, c.a * opacity), node)
+	_prune_svg_poly_cache()
+
+
+## One of a node's polygons. A gradient-filled one reuses the exact same two paths a grid face uses
+## (`_draw_linear_gradient_fill` for LINEAR, a baked GradientBaker texture for RADIAL), so gradients
+## look identical across both asset kinds; everything else is a flat cached fill.
+func _draw_svg_polygon(cached: Dictionary, i: int, pts: PackedVector2Array, color: Color,
+		node: SvgNode) -> void:
+	var gradients: Array = cached["gradients"]
+	var fg: FaceGradient = gradients[i] if i < gradients.size() else null
+	if fg != null and fg.stops.size() >= 2:
+		if fg.kind == FaceGradient.Kind.LINEAR:
+			_draw_linear_gradient_fill(pts, fg, color.a)
+			return
+		if _gradient_baker != null:
+			# Keyed by node id; a document is only ever one kind, so this never collides with the
+			# face ids the grid path keys the same baker by.
+			var gtex := _gradient_baker.get_texture(node.id, fg)
+			if gtex != null:
+				_draw_indexed_polygon((cached["idx"] as Array)[i], pts,
+					Color(1.0, 1.0, 1.0, color.a), _gradient_uvs(pts, fg), gtex)
+				return
+	_draw_indexed_polygon((cached["idx"] as Array)[i], pts, color)
+
+
+## `node`'s cached drawable polygons, rebuilt only when its own geometry/paint changed and
+## re-projected only when the view did -- the same two-level invalidation `_face_points` uses, and
+## for the same reason: dragging one node must not re-tessellate the rest of the document, and an
+## ordinary wheel notch must not re-tessellate anything at all.
+func _svg_entry(node: SvgNode, xf: Transform2D, id: int) -> Dictionary:
+	var sig := _svg_signature(node, xf)
+	var entry: Dictionary = _svg_poly_cache.get(id, {})
+	if entry.is_empty() or entry["sig"] != sig:
+		entry = _build_svg_entry(node, xf, sig)
+		_svg_poly_cache[id] = entry
+	var view := Vector3(_base_cell_px * _zoom, _pan.x, _pan.y)
+	if entry["view"] != view or (entry["screen"] as Array).is_empty():
+		var screen: Array = []
+		for world: PackedVector2Array in (entry["world"] as Array):
+			screen.append(_project_world(world))
+		entry["screen"] = screen
+		entry["view"] = view
+	return entry
+
+
+func _build_svg_entry(node: SvgNode, xf: Transform2D, sig: PackedFloat32Array) -> Dictionary:
+	var geo := SvgFlatten.node_geometry(node, xf, 1.0, Vector2.ZERO, _quantized_unit())
+	var polys: Array[PackedVector2Array] = geo["polygons"]
+	var holes: Array = geo["holes"]
+	var world: Array = []
+	var idx: Array = []
+	var colors: Array[Color] = []
+	var gradients: Array = []
+	for i in polys.size():
+		# Holes are bridged into one simple polygon HERE, for drawing only -- the bake subtracts
+		# them analytically instead (see SvgFlatten.bridged_polygon).
+		var poly := SvgFlatten.bridged_polygon(polys[i], holes[i])
+		world.append(poly)
+		idx.append(Geometry2D.triangulate_polygon(poly) if poly.size() >= 3 else PackedInt32Array())
+		colors.append((geo["colors"] as Array[Color])[i])
+		# Only a FILL carries the node's gradient; a stroke is always one flat colour, matching what
+		# SvgFlatten emits for the bake (`paint` is invalid for every stroke entry).
+		gradients.append(node.gradient if node.gradient != null and (geo["paint"] as Array[Callable])[i].is_valid() else null)
+	return {"sig": sig, "world": world, "idx": idx, "colors": colors, "gradients": gradients,
+		"screen": [] as Array, "view": Vector3.ZERO}
+
+
+## Exact (not hashed) fingerprint of everything `_build_svg_entry` reads for `node`: its composed
+## transform, every anchor and handle of every subpath, the flags that change how those are turned
+## into polygons, and the quantized zoom the curve sample counts come from. Same contract as
+## `_face_signature` -- cheap enough to recompute per node per frame, which is what makes a
+## single-node edit rebuild exactly one entry.
+func _svg_signature(node: SvgNode, xf: Transform2D) -> PackedFloat32Array:
+	var sig := PackedFloat32Array()
+	sig.append(_quantized_unit())
+	sig.append(xf.x.x)
+	sig.append(xf.x.y)
+	sig.append(xf.y.x)
+	sig.append(xf.y.y)
+	sig.append(xf.origin.x)
+	sig.append(xf.origin.y)
+	sig.append(1.0 if node.fill_none else 0.0)
+	sig.append(float(node.fill_rule))
+	sig.append(float(node.paint_order))
+	sig.append(0.0 if node.stroke_none else node.stroke_width)
+	sig.append(float(node.stroke_linejoin))
+	sig.append(float(node.stroke_linecap))
+	# Paint is part of the signature too: the cache stores resolved colours, not just geometry.
+	sig.append(node.fill.r)
+	sig.append(node.fill.g)
+	sig.append(node.fill.b)
+	sig.append(node.fill.a)
+	sig.append(node.stroke.r)
+	sig.append(node.stroke.g)
+	sig.append(node.stroke.b)
+	sig.append(node.stroke.a)
+	sig.append(1.0 if node.gradient != null else 0.0)
+	for sp in node.subpaths:
+		sig.append(1.0 if sp.closed else 0.0)
+		sig.append(float(sp.size()))
+		for i in sp.size():
+			sig.append(sp.anchors[i].x)
+			sig.append(sp.anchors[i].y)
+			sig.append(sp.in_handles[i].x)
+			sig.append(sp.in_handles[i].y)
+			sig.append(sp.out_handles[i].x)
+			sig.append(sp.out_handles[i].y)
+	return sig
+
+
+## Drops cache entries for nodes the tree no longer has -- the SVG twin of
+## `_prune_face_poly_cache`, and skipped entirely while the counts still agree.
+func _prune_svg_poly_cache() -> void:
+	if _doc.svg == null or _svg_poly_cache.size() <= _doc.svg.size():
+		return
+	for id: int in _svg_poly_cache.keys():
+		if not _doc.svg.has(id):
+			_svg_poly_cache.erase(id)
 
 
 ## Drops cache entries for faces the document no longer has. Cheap to skip entirely while the

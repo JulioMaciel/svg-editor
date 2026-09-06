@@ -1082,3 +1082,149 @@ func test_edge_highlight_color_hover_is_cyan_for_every_kind() -> void:
 		var e := EdgeData.new()
 		e.curve = kind
 		assert_eq(CanvasView.edge_highlight_color(e, false), ThemeProvider.COLOR_EDGE_HOVER)
+
+
+## --- SVG asset kind draw path -------------------------------------------------------------------
+## Pixel output is verified by running the EXE (the headless dummy renderer draws nothing), so these
+## assert on the cached geometry the draw pass submits and on when it is rebuilt -- see
+## .claude/docs/SVG_ASSETS.md and CLAUDE.md "Face polygons are tessellated and triangulated once".
+
+func _svg_pair() -> Array:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	doc.make_svg()
+	c.set_document(doc)
+	return [c, doc]
+
+
+func _add_square(doc: AssetDocument, a: Vector2, b: Vector2) -> int:
+	var id := doc.svg.add(SvgNode.Kind.PATH)
+	var sp := SvgSubpath.new()
+	sp.closed = true
+	for p in [a, Vector2(b.x, a.y), b, Vector2(a.x, b.y)]:
+		sp.add_anchor(p)
+	doc.svg.get_node(id).subpaths = [sp]
+	return id
+
+
+func _first(c: CanvasView, id: int) -> PackedVector2Array:
+	return c.view_svg_polygons(id)[0]
+
+
+func test_an_svg_node_produces_a_drawable_polygon() -> void:
+	var pair := _svg_pair()
+	var c: CanvasView = pair[0]
+	var id := _add_square(pair[1], Vector2.ZERO, Vector2(4, 4))
+	var polys := c.view_svg_polygons(id)
+	assert_size(polys, 1)
+	assert_eq(_first(c, id).size(), 4)
+
+
+func test_a_grid_document_yields_no_svg_polygons() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())
+	assert_empty(c.view_svg_polygons(1))
+
+
+func test_a_hidden_node_still_has_geometry_but_the_draw_list_skips_it() -> void:
+	var pair := _svg_pair()
+	var doc: AssetDocument = pair[1]
+	var id := _add_square(doc, Vector2.ZERO, Vector2(4, 4))
+	doc.svg.get_node(id).visible = false
+	assert_empty(doc.svg.draw_list())
+
+
+func test_a_stroked_node_draws_its_outline_as_extra_geometry() -> void:
+	var pair := _svg_pair()
+	var c: CanvasView = pair[0]
+	var doc: AssetDocument = pair[1]
+	var id := _add_square(doc, Vector2.ZERO, Vector2(4, 4))
+	assert_size(c.view_svg_polygons(id), 1)
+	var n := doc.svg.get_node(id)
+	n.stroke_none = false
+	n.stroke_width = 1.0
+	assert_size(c.view_svg_polygons(id), 2, "fill plus stroke")
+
+
+func test_a_hole_is_bridged_into_the_drawn_polygon() -> void:
+	# The canvas has no holes API, so a donut is drawn as one polygon with a zero-width channel cut
+	# out to the hole -- more points than the plain outer ring, still a single fill.
+	var pair := _svg_pair()
+	var c: CanvasView = pair[0]
+	var doc: AssetDocument = pair[1]
+	var id := _add_square(doc, Vector2.ZERO, Vector2(10, 10))
+	var inner := SvgSubpath.new()
+	inner.closed = true
+	for p in [Vector2(7, 7), Vector2(7, 3), Vector2(3, 3), Vector2(3, 7)]:
+		inner.add_anchor(p)
+	doc.svg.get_node(id).subpaths.append(inner)
+	assert_size(c.view_svg_polygons(id), 1)
+	assert_gt(_first(c, id).size(), 8)
+
+
+func test_the_cache_is_reused_when_nothing_changed() -> void:
+	var pair := _svg_pair()
+	var c: CanvasView = pair[0]
+	var id := _add_square(pair[1], Vector2.ZERO, Vector2(4, 4))
+	var first := _first(c, id)
+	assert_eq(_first(c, id), first)
+	assert_eq(c.view_svg_cache_size(), 1)
+
+
+func test_moving_an_anchor_rebuilds_that_node() -> void:
+	var pair := _svg_pair()
+	var c: CanvasView = pair[0]
+	var doc: AssetDocument = pair[1]
+	var id := _add_square(doc, Vector2.ZERO, Vector2(4, 4))
+	var before := _first(c, id)[0]
+	doc.svg.get_node(id).subpaths[0].anchors[0] = Vector2(-2, -2)
+	assert_ne(_first(c, id)[0], before)
+
+
+func test_editing_one_node_does_not_grow_the_cache_for_others() -> void:
+	var pair := _svg_pair()
+	var c: CanvasView = pair[0]
+	var doc: AssetDocument = pair[1]
+	var a := _add_square(doc, Vector2.ZERO, Vector2(4, 4))
+	var b := _add_square(doc, Vector2(8, 0), Vector2(12, 4))
+	c.view_svg_polygons(a)
+	c.view_svg_polygons(b)
+	assert_eq(c.view_svg_cache_size(), 2)
+	doc.svg.get_node(a).subpaths[0].anchors[0] = Vector2(-2, -2)
+	c.view_svg_polygons(a)
+	assert_eq(c.view_svg_cache_size(), 2)
+
+
+func test_a_group_transform_moves_the_drawn_geometry() -> void:
+	var pair := _svg_pair()
+	var c: CanvasView = pair[0]
+	var doc: AssetDocument = pair[1]
+	var g := doc.svg.add(SvgNode.Kind.GROUP)
+	var id := _add_square(doc, Vector2.ZERO, Vector2(4, 4))
+	doc.svg.reparent(id, g)
+	var before := _first(c, id)[0]
+	doc.svg.get_node(g).transform = Transform2D(0.0, Vector2(100, 0))
+	assert_ne(_first(c, id)[0], before)
+
+
+func test_panning_reprojects_without_growing_the_cache() -> void:
+	var pair := _svg_pair()
+	var c: CanvasView = pair[0]
+	var id := _add_square(pair[1], Vector2.ZERO, Vector2(4, 4))
+	var before := _first(c, id)[0]
+	c.center_on_content(Vector2(1200, 800))
+	assert_ne(_first(c, id)[0], before)
+	assert_eq(c.view_svg_cache_size(), 1)
+
+
+func test_switching_documents_clears_the_svg_cache() -> void:
+	# Node ids restart per document, so a stale entry would draw the wrong shape.
+	var pair := _svg_pair()
+	var c: CanvasView = pair[0]
+	var id := _add_square(pair[1], Vector2.ZERO, Vector2(4, 4))
+	c.view_svg_polygons(id)
+	assert_gt(c.view_svg_cache_size(), 0)
+	c.set_document(AssetDocument.new())
+	assert_eq(c.view_svg_cache_size(), 0)
