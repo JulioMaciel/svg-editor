@@ -213,6 +213,10 @@ func run_export(store: AssetStore) -> bool:
 			# actually reconstructs) plus a little headroom.
 			built = TerrainWrap.wrap(built, float(doc.tile_period), GamePreviewRenderer.SDF_SPREAD_CELLS + 0.5)
 		var polygons: Array[PackedVector2Array] = built["polygons"]
+		# Per-shape hole rings, empty for every grid document (a face is one closed loop). Threaded
+		# through to PolygonSdf so an SVG asset's counters and donut middles actually read as holes
+		# in both the distance and the colour pass -- see .claude/docs/SVG_ASSETS.md.
+		var holes: Array = built.get("holes", [])
 		var base_colors: Array[Color] = built["colors"]
 		var paint: Array[Callable] = built["paint"]
 		var tint_target: Array[bool] = built["tint_target"]
@@ -255,7 +259,7 @@ func run_export(store: AssetStore) -> bool:
 						colors[idx] = variant_color
 			var asset_name := base_asset_name if variant_count <= 1 else _unique_asset_name("%s__v%d" % [base_asset_name, variant_index], used_names)
 			jobs.append({
-				"polygons": polygons, "colors": colors, "paint": paint,
+				"polygons": polygons, "holes": holes, "colors": colors, "paint": paint,
 				"pattern_images": pattern["images"], "pattern_uv_scale": pattern["uv_scale"],
 				"bake_w": bake_w, "bake_h": bake_h, "cell_size": cell_size,
 				"color_bake_w": color_dims["bake_w"], "color_bake_h": color_dims["bake_h"],
@@ -482,15 +486,16 @@ func _check_terrain_coverage(sdf_img: Image, asset_name: String) -> void:
 
 static func _bake_job(job: Dictionary) -> Dictionary:
 	var t0 := Time.get_ticks_msec()
-	var sdf_img := PolygonSdf.bake(job["polygons"], job["sdf_render_w"], job["sdf_render_h"], GamePreviewRenderer.SDF_SPREAD_CELLS, job["sdf_render_cell_size"])
+	var holes: Array = job.get("holes", [])
+	var sdf_img := PolygonSdf.bake(job["polygons"], job["sdf_render_w"], job["sdf_render_h"], GamePreviewRenderer.SDF_SPREAD_CELLS, job["sdf_render_cell_size"], holes)
 	var t1 := Time.get_ticks_msec()
 	var color_img: Image
 	if job.get("needs_hi_res_color", true):
 		color_img = PolygonSdf.bake_color(job["polygons"], job["colors"], job["color_bake_w"], job["color_bake_h"],
-			job["color_cell_size"], job["pattern_images"], job["pattern_uv_scale"], job["paint"], job.get("uv_offsets", [] as Array[Vector2]))
+			job["color_cell_size"], job["pattern_images"], job["pattern_uv_scale"], job["paint"], job.get("uv_offsets", [] as Array[Vector2]), holes)
 	else:
 		color_img = PolygonSdf.bake_color(job["polygons"], job["colors"], job["bake_w"], job["bake_h"],
-			job["cell_size"], job["pattern_images"], job["pattern_uv_scale"], job["paint"], job.get("uv_offsets", [] as Array[Vector2]))
+			job["cell_size"], job["pattern_images"], job["pattern_uv_scale"], job["paint"], job.get("uv_offsets", [] as Array[Vector2]), holes)
 		color_img.resize(job["color_bake_w"], job["color_bake_h"], Image.INTERPOLATE_NEAREST)
 	var t2 := Time.get_ticks_msec()
 	return {"sdf": sdf_img, "color": color_img, "sdf_ms": t1 - t0, "color_ms": t2 - t1}

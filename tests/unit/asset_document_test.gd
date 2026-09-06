@@ -50,8 +50,8 @@ func test_reference_image_round_trips_through_json() -> void:
 	assert_eq(doc2.reference.rect, doc.reference.rect)
 
 
-func test_format_version_is_51() -> void:
-	assert_eq(AssetDocument.FORMAT_VERSION, 51)
+func test_format_version_is_52() -> void:
+	assert_eq(AssetDocument.FORMAT_VERSION, 52)
 
 
 func test_render_category_fields_round_trip_through_json() -> void:
@@ -321,3 +321,81 @@ func test_component_and_instance_state_survives_snapshot_restore() -> void:
 	assert_eq(l.instance_color_overrides[fid], Color.BLUE)
 	ComponentOps.resync_instances(loaded)
 	assert_eq(loaded.faces.get_face(loaded.faces.ids_in_layer(inst)[0]).fill, Color.BLUE)
+
+
+## --- Asset kind (FORMAT_VERSION 52) -----------------------------------------------------------
+
+func test_new_document_is_the_grid_kind() -> void:
+	var doc := AssetDocument.new()
+	assert_eq(doc.kind, AssetDocument.KIND_GRID)
+	assert_false(doc.is_svg())
+	assert_null(doc.svg)
+
+
+func test_grid_document_json_carries_no_kind_or_svg_keys() -> void:
+	# Keeps a grid asset's stored dict -- and so its AssetStore.content_hash and Atlas Export cache
+	# entry -- byte-identical to before the bump.
+	var d := AssetDocument.new().to_json()
+	assert_false(d.has("kind"))
+	assert_false(d.has("svg"))
+
+
+func test_make_svg_flips_the_kind_and_creates_a_tree() -> void:
+	var doc := AssetDocument.new()
+	doc.make_svg()
+	assert_eq(doc.kind, AssetDocument.KIND_SVG)
+	assert_true(doc.is_svg())
+	assert_not_null(doc.svg)
+
+
+func test_svg_document_round_trips_its_tree_through_json() -> void:
+	var doc := AssetDocument.new()
+	doc.make_svg()
+	var g := doc.svg.add(SvgNode.Kind.GROUP)
+	doc.svg.get_node(g).name = "Imported"
+	var p := doc.svg.add(SvgNode.Kind.PATH, g)
+	doc.svg.get_node(p).fill = Color("ff8800")
+
+	var back := AssetDocument.new()
+	back.from_json(doc.to_json())
+	assert_true(back.is_svg())
+	assert_eq(back.svg.size(), 2)
+	assert_eq(back.svg.get_node(g).name, "Imported")
+	assert_eq(back.svg.get_node(p).fill, Color("ff8800"))
+
+
+func test_old_file_with_no_kind_key_reads_back_as_grid() -> void:
+	var doc := AssetDocument.new()
+	doc.from_json({"name": "legacy", "vertices": {}, "edges": {}, "faces": {}, "layers": {}})
+	assert_eq(doc.kind, AssetDocument.KIND_GRID)
+	assert_false(doc.is_svg())
+
+
+func test_reopening_a_grid_document_clears_a_stale_svg_tree() -> void:
+	# _adopt_document reuses AssetDocument instances via from_json; an SVG tree left behind from a
+	# previous load would make is_svg() disagree with the file that was just read.
+	var doc := AssetDocument.new()
+	doc.make_svg()
+	doc.svg.add()
+	doc.from_json(AssetDocument.new().to_json())
+	assert_false(doc.is_svg())
+	assert_null(doc.svg)
+
+
+func test_svg_kind_with_a_missing_tree_degrades_to_not_svg() -> void:
+	var doc := AssetDocument.new()
+	doc.kind = AssetDocument.KIND_SVG
+	assert_false(doc.is_svg())
+
+
+func test_svg_document_snapshot_restore_round_trips() -> void:
+	var doc := AssetDocument.new()
+	doc.make_svg()
+	var p := doc.svg.add()
+	doc.svg.get_node(p).name = "Path 1"
+	var snap := doc.snapshot()
+	doc.svg.remove(p)
+	assert_eq(doc.svg.size(), 0)
+	doc.restore(snap)
+	assert_true(doc.is_svg())
+	assert_eq(doc.svg.get_node(p).name, "Path 1")

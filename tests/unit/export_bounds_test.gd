@@ -151,3 +151,54 @@ func test_translate_shifts_every_polygon_point() -> void:
 	var shifted := ExportBounds.translate(polygons, Vector2(-1, -2))
 	assert_eq(shifted[0], PackedVector2Array([Vector2(-1, -2), Vector2(1, -2), Vector2(1, 0)]))
 	assert_eq(shifted[1], PackedVector2Array([Vector2(4, 3), Vector2(5, 3)]))
+
+
+## --- SVG asset kind -----------------------------------------------------------------------------
+## An SVG document has no vertices/edges to hull; its region comes from the same flattened geometry
+## the bake uses. See .claude/docs/SVG_ASSETS.md.
+
+func _svg_doc_with_square(a: Vector2, b: Vector2) -> AssetDocument:
+	var doc := AssetDocument.new()
+	doc.make_svg()
+	var id := doc.svg.add(SvgNode.Kind.PATH)
+	var sp := SvgSubpath.new()
+	sp.closed = true
+	sp.add_anchor(a)
+	sp.add_anchor(Vector2(b.x, a.y))
+	sp.add_anchor(b)
+	sp.add_anchor(Vector2(a.x, b.y))
+	doc.svg.get_node(id).subpaths = [sp]
+	return doc
+
+
+func test_svg_bounds_wrap_the_geometry_with_the_usual_slack() -> void:
+	var doc := _svg_doc_with_square(Vector2(2, 2), Vector2(6, 6))
+	assert_eq(ExportBounds.compute(doc), Rect2i(1, 1, 6, 6))
+
+
+func test_svg_bounds_round_outward_to_whole_cells() -> void:
+	var doc := _svg_doc_with_square(Vector2(2.4, 2.4), Vector2(5.6, 5.6))
+	var r := ExportBounds.compute(doc)
+	assert_eq(r.position, Vector2i(1, 1))
+	assert_eq(r.end, Vector2i(7, 7))
+
+
+func test_an_empty_svg_document_falls_back_to_the_minimum_region() -> void:
+	var doc := AssetDocument.new()
+	doc.make_svg()
+	assert_eq(ExportBounds.compute(doc), Rect2i(0, 0, 1, 1))
+
+
+func test_a_tile_period_still_wins_for_an_svg_document() -> void:
+	var doc := _svg_doc_with_square(Vector2(2, 2), Vector2(6, 6))
+	doc.tile_period = 8
+	assert_eq(ExportBounds.compute(doc), Rect2i(0, 0, 8, 8))
+
+
+func test_svg_bounds_include_a_wide_stroke() -> void:
+	var doc := _svg_doc_with_square(Vector2(4, 4), Vector2(8, 8))
+	var n := doc.svg.get_node(doc.svg.roots()[0])
+	n.stroke_none = false
+	n.stroke_width = 4.0
+	# Half the stroke reaches 2 cells outside the path, plus the flat slack margin.
+	assert_lt(ExportBounds.compute(doc).position.x, 2)

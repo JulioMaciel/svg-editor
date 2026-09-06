@@ -36,7 +36,12 @@ static func polygon_signed_distance(p: Vector2, poly: PackedVector2Array) -> flo
 ## provably cannot beat the running minimum — see those two helpers' own doc comments for the
 ## exactness proof. A short/omitted `bboxes` (the default `[]`) disables pruning for any polygon past
 ## its length, reproducing every prior caller's exact behavior unchanged.
-static func union_signed_distance(p: Vector2, polygons: Array[PackedVector2Array], bboxes: Array[Rect2] = []) -> float:
+## `holes` (optional, same index as `polygons`) lists the polygons SUBTRACTED from each one -- a
+## letter's counter, a donut's middle. Subtraction is PER SHAPE, `max(d_outer, -d_hole)`, not a
+## global second union: a hole belongs to the shape that owns it, and punching it through every
+## other shape that happens to pass underneath would be wrong. An omitted/short `holes` (the default
+## `[]`) reproduces every prior caller's exact behavior, so a grid document bakes byte-identically.
+static func union_signed_distance(p: Vector2, polygons: Array[PackedVector2Array], bboxes: Array[Rect2] = [], holes: Array = []) -> float:
 	var best := INF
 	for i in polygons.size():
 		if i < bboxes.size():
@@ -45,10 +50,39 @@ static func union_signed_distance(p: Vector2, polygons: Array[PackedVector2Array
 			# itself too (a polygon's boundary always lies within its own bbox) -- its signed distance
 			# is therefore positive and >= lb, so it cannot lower an already-as-good-or-better `best`.
 			# lb == 0 (p inside/on the bbox) gives no useful bound -- always fall through and evaluate.
+			# Subtracting holes only ever RAISES a shape's distance, so the bound stays valid.
 			if lb > 0.0 and lb >= best:
 				continue
-		best = minf(best, polygon_signed_distance(p, polygons[i]))
+		best = minf(best, _shape_signed_distance(p, polygons[i], _holes_at(holes, i)))
 	return best
+
+
+## One shape's signed distance with its own holes cut out: `max(d_outer, -d_hole)` per hole, the
+## standard SDF difference. Inside a hole, `-d_hole` is positive and wins, so the point reads as
+## outside the shape; near the hole's rim the magnitude is the true distance to that rim, which is
+## what keeps the baked edge crisp there rather than smeared.
+static func _shape_signed_distance(p: Vector2, poly: PackedVector2Array, holes: Array) -> float:
+	var d := polygon_signed_distance(p, poly)
+	for hole: PackedVector2Array in holes:
+		if hole.size() >= 3:
+			d = maxf(d, -polygon_signed_distance(p, hole))
+	return d
+
+
+## `holes[i]` as a plain Array, tolerating a short or absent list -- lets every caller that has no
+## holes pass nothing at all.
+static func _holes_at(holes: Array, i: int) -> Array:
+	if i >= holes.size():
+		return []
+	var entry: Array = holes[i]
+	return entry
+
+
+static func _in_any_hole(p: Vector2, holes: Array) -> bool:
+	for hole: PackedVector2Array in holes:
+		if hole.size() >= 3 and Geometry2D.is_point_in_polygon(p, hole):
+			return true
+	return false
 
 
 ## Axis-aligned bounding box of `poly` — pure per-pixel-culling helper (see
@@ -92,7 +126,7 @@ static func _bbox_distance_lower_bound(p: Vector2, bbox: Rect2) -> float:
 ## GamePreviewRenderer's shader decodes it back to a signed distance and reconstructs a
 ## screen-space-consistent antialiased edge via fwidth, so `spread_cells` only needs enough headroom
 ## to avoid clipping right at the boundary, not to cover the whole shape.
-static func bake(polygons: Array[PackedVector2Array], width: int, height: int, spread_cells: float, cell_size: float = 1.0) -> Image:
+static func bake(polygons: Array[PackedVector2Array], width: int, height: int, spread_cells: float, cell_size: float = 1.0, holes: Array = []) -> Image:
 	var img := Image.create(width, height, false, Image.FORMAT_RGBA8)
 	# Precomputed ONCE for the whole bake (not per pixel) -- see union_signed_distance's own bbox
 	# pruning: for a canvas with many spatially-separate polygons, this skips the O(edges) inner loop
@@ -101,7 +135,7 @@ static func bake(polygons: Array[PackedVector2Array], width: int, height: int, s
 	for y in height:
 		for x in width:
 			var p := Vector2((x + 0.5) * cell_size, (y + 0.5) * cell_size)
-			var d := union_signed_distance(p, polygons, bboxes)
+			var d := union_signed_distance(p, polygons, bboxes, holes)
 			var enc := clampf(d / spread_cells * 0.5 + 0.5, 0.0, 1.0)
 			img.set_pixel(x, y, Color(enc, enc, enc, 1.0))
 	return img
@@ -124,11 +158,16 @@ static func bake(polygons: Array[PackedVector2Array], width: int, height: int, s
 ## union_signed_distance takes — see its own doc comment for the exactness proof. Here it also skips
 ## the containment check outright when `p` sits outside a polygon's own bbox (a NECESSARY condition
 ## for containment, so `is_point_in_polygon` would always return false there anyway).
-static func nearest_polygon_index(p: Vector2, polygons: Array[PackedVector2Array], bboxes: Array[Rect2] = []) -> int:
+## `holes` (optional, same index as `polygons`) makes a point that falls in one of polygon i's own
+## holes NOT count as contained by i -- so a pixel inside a letter's counter takes the colour of
+## whatever lies beneath, not the letter's, exactly as the SDF above already makes it read as
+## outside. Without this the colour pass and the distance pass would disagree, fringing the hole rim
+## with the holed shape's own colour.
+static func nearest_polygon_index(p: Vector2, polygons: Array[PackedVector2Array], bboxes: Array[Rect2] = [], holes: Array = []) -> int:
 	for i in range(polygons.size() - 1, -1, -1):
 		if i < bboxes.size() and _bbox_distance_lower_bound(p, bboxes[i]) > 0.0:
 			continue
-		if Geometry2D.is_point_in_polygon(p, polygons[i]):
+		if Geometry2D.is_point_in_polygon(p, polygons[i]) and not _in_any_hole(p, _holes_at(holes, i)):
 			return i
 	var best := INF
 	var best_idx := -1
@@ -195,7 +234,7 @@ static func nearest_polygon_index(p: Vector2, polygons: Array[PackedVector2Array
 ## always (0,0,0) regardless of its nominal RGB, never an arbitrary dark color.
 static func bake_color(polygons: Array[PackedVector2Array], colors: Array[Color], width: int, height: int,
 		cell_size: float = 1.0, pattern_images: Array[Image] = [], pattern_uv_scale: Array[float] = [],
-		paint: Array[Callable] = [], uv_offsets: Array[Vector2] = []) -> Image:
+		paint: Array[Callable] = [], uv_offsets: Array[Vector2] = [], holes: Array = []) -> Image:
 	var img := Image.create(width, height, false, Image.FORMAT_RGBA8)
 	if polygons.is_empty():
 		return img
@@ -203,7 +242,7 @@ static func bake_color(polygons: Array[PackedVector2Array], colors: Array[Color]
 	for y in height:
 		for x in width:
 			var p := Vector2((x + 0.5) * cell_size, (y + 0.5) * cell_size)
-			var idx := nearest_polygon_index(p, polygons, bboxes)
+			var idx := nearest_polygon_index(p, polygons, bboxes, holes)
 			var c: Color
 			var sampler: Callable = paint[idx] if idx < paint.size() else Callable()
 			var pattern: Image = pattern_images[idx] if idx < pattern_images.size() else null

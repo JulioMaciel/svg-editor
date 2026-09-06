@@ -15,6 +15,14 @@ extends RefCounted
 ## captured gradient axis, so a caller pre-translating into an export-bounds-local frame (e.g.
 ## `-Vector2(ExportBounds.compute(doc).position)`) never desyncs a gradient from its own shape.
 static func build(doc: AssetDocument, offset: Vector2 = Vector2.ZERO, _texels_per_cell: float = 1.0) -> Dictionary:
+	# An SVG-model document (see .claude/docs/SVG_ASSETS.md) has no faces at all -- its geometry
+	# lives in doc.svg. SvgFlatten returns this exact dictionary shape, which is the whole reason
+	# AtlasExportCoordinator and everything downstream of it needs no per-kind branch: this function
+	# and ExportBounds.compute are the only two places the pipeline ever asks the model for geometry.
+	# `_texels_per_cell` is finally load-bearing again here -- it drives curve flatness, so a curve
+	# is sampled to the resolution it is actually being baked at.
+	if doc.is_svg():
+		return SvgFlatten.build(doc.svg, offset, maxf(_texels_per_cell, 1.0))
 	var polygons: Array[PackedVector2Array] = []
 	var colors: Array[Color] = []
 	var paint: Array[Callable] = []
@@ -28,7 +36,10 @@ static func build(doc: AssetDocument, offset: Vector2 = Vector2.ZERO, _texels_pe
 			if f == null or f.hidden:
 				continue
 			_append_face(doc, f, offset, polygons, colors, paint, pattern_recipe_ids, tint_target)
-	return {"polygons": polygons, "colors": colors, "paint": paint, "pattern_recipe_ids": pattern_recipe_ids, "tint_target": tint_target}
+	# "holes" is always empty for a grid document -- a face is a single closed loop and the model has
+	# no way to express a hole (a donut is authored as two faces). The key is present anyway so both
+	# kinds return the identical dictionary shape and no consumer has to test for it.
+	return {"polygons": polygons, "holes": [], "colors": colors, "paint": paint, "pattern_recipe_ids": pattern_recipe_ids, "tint_target": tint_target}
 
 
 static func _append_face(doc: AssetDocument, f: FaceData, offset: Vector2,

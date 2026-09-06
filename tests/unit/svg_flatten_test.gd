@@ -1,0 +1,400 @@
+extends "res://tests/framework/test_case.gd"
+## SvgFlatten: the adapter that lets an SVG asset through the grid pipeline. Covers the dictionary
+## shape matching StrokeBoundarySampler's exactly, fills, hole classification under both fill rules,
+## stroke-to-geometry conversion, paint order, gradients, transforms, and the raster-fallback split.
+
+
+func _tree() -> SvgTree:
+	return SvgTree.new()
+
+
+## A closed square as one subpath, wound in the given direction.
+func _square(a: Vector2, b: Vector2, reverse: bool = false) -> SvgSubpath:
+	var pts: Array[Vector2] = [a, Vector2(b.x, a.y), b, Vector2(a.x, b.y)]
+	if reverse:
+		pts.reverse()
+	var sp := SvgSubpath.new()
+	sp.closed = true
+	for p in pts:
+		sp.add_anchor(p)
+	return sp
+
+
+func _path_node(t: SvgTree, subpaths: Array[SvgSubpath], parent: int = -1) -> SvgNode:
+	var id := t.add(SvgNode.Kind.PATH, parent)
+	var n := t.get_node(id)
+	n.subpaths = subpaths
+	return n
+
+
+func _area(poly: PackedVector2Array) -> float:
+	var total := 0.0
+	var n := poly.size()
+	for i in n:
+		total += poly[i].x * poly[(i + 1) % n].y - poly[(i + 1) % n].x * poly[i].y
+	return absf(total) * 0.5
+
+
+func _bbox(poly: PackedVector2Array) -> Rect2:
+	var r := Rect2(poly[0], Vector2.ZERO)
+	for i in range(1, poly.size()):
+		r = r.expand(poly[i])
+	return r
+
+
+# --- seam contract -------------------------------------------------------------------------------
+
+func test_returns_the_same_keys_stroke_boundary_sampler_does() -> void:
+	# This parity is the whole point: AtlasExportCoordinator consumes one dictionary shape and never
+	# learns which asset kind produced it.
+	var grid_keys := StrokeBoundarySampler.build(AssetDocument.new()).keys()
+	var svg_keys := SvgFlatten.build(_tree()).keys()
+	for key in grid_keys:
+		assert_has(svg_keys, key, "SvgFlatten is missing the seam key: " + str(key))
+
+
+func test_all_output_arrays_stay_index_parallel() -> void:
+	var t := _tree()
+	var n := _path_node(t, [_square(Vector2.ZERO, Vector2(4, 4))])
+	n.stroke_none = false
+	n.stroke_width = 1.0
+	var built := SvgFlatten.build(t)
+	var count: int = (built["polygons"] as Array).size()
+	assert_gt(count, 1)
+	assert_size(built["holes"], count)
+	assert_size(built["colors"], count)
+	assert_size(built["paint"], count)
+	assert_size(built["pattern_recipe_ids"], count)
+	assert_size(built["tint_target"], count)
+
+
+func test_empty_tree_yields_empty_arrays() -> void:
+	var built := SvgFlatten.build(_tree())
+	assert_empty(built["polygons"])
+	assert_empty(built["colors"])
+
+
+func test_null_tree_is_tolerated() -> void:
+	assert_empty(SvgFlatten.build(null)["polygons"])
+
+
+# --- fills ---------------------------------------------------------------------------------------
+
+func test_a_filled_square_becomes_one_polygon_with_its_colour() -> void:
+	var t := _tree()
+	var n := _path_node(t, [_square(Vector2.ZERO, Vector2(4, 4))])
+	n.fill = Color("336699")
+	var built := SvgFlatten.build(t)
+	assert_size(built["polygons"], 1)
+	assert_eq(_bbox(built["polygons"][0]), Rect2(0, 0, 4, 4))
+	assert_eq(built["colors"][0], Color("336699"))
+	assert_empty(built["holes"][0])
+	assert_eq(built["pattern_recipe_ids"][0], -1)
+
+
+func test_offset_translates_every_emitted_point() -> void:
+	var t := _tree()
+	_path_node(t, [_square(Vector2.ZERO, Vector2(4, 4))])
+	var built := SvgFlatten.build(t, Vector2(10, 5))
+	assert_eq(_bbox(built["polygons"][0]), Rect2(10, 5, 4, 4))
+
+
+func test_fill_none_emits_no_polygon() -> void:
+	var t := _tree()
+	var n := _path_node(t, [_square(Vector2.ZERO, Vector2(4, 4))])
+	n.fill_none = true
+	assert_empty(SvgFlatten.build(t)["polygons"])
+
+
+func test_a_hidden_node_contributes_nothing() -> void:
+	var t := _tree()
+	var n := _path_node(t, [_square(Vector2.ZERO, Vector2(4, 4))])
+	n.visible = false
+	assert_empty(SvgFlatten.build(t)["polygons"])
+
+
+func test_composed_opacity_multiplies_the_fill_alpha() -> void:
+	var t := _tree()
+	var g := t.add(SvgNode.Kind.GROUP)
+	t.get_node(g).opacity = 0.5
+	var n := _path_node(t, [_square(Vector2.ZERO, Vector2(4, 4))], g)
+	n.opacity = 0.5
+	n.fill = Color(1, 1, 1, 1)
+	assert_lt(absf(SvgFlatten.build(t)["colors"][0].a - 0.25), 0.001)
+
+
+func test_group_transform_is_applied_to_the_geometry() -> void:
+	var t := _tree()
+	var g := t.add(SvgNode.Kind.GROUP)
+	t.get_node(g).transform = Transform2D(0.0, Vector2(10, 0))
+	_path_node(t, [_square(Vector2.ZERO, Vector2(4, 4))], g)
+	assert_eq(_bbox(SvgFlatten.build(t)["polygons"][0]), Rect2(10, 0, 4, 4))
+
+
+func test_paint_order_follows_the_tree_so_later_nodes_come_last() -> void:
+	var t := _tree()
+	_path_node(t, [_square(Vector2.ZERO, Vector2(4, 4))]).fill = Color.RED
+	_path_node(t, [_square(Vector2(1, 1), Vector2(3, 3))]).fill = Color.BLUE
+	var built := SvgFlatten.build(t)
+	# PolygonSdf.nearest_polygon_index walks backwards, so "on top" must be last.
+	assert_eq(built["colors"][0], Color.RED)
+	assert_eq(built["colors"][1], Color.BLUE)
+
+
+func test_tint_target_is_carried_but_suppressed_by_a_gradient() -> void:
+	var t := _tree()
+	var plain := _path_node(t, [_square(Vector2.ZERO, Vector2(4, 4))])
+	plain.tint_target = true
+	assert_true(SvgFlatten.build(t)["tint_target"][0])
+	plain.gradient = _linear_gradient()
+	assert_false(SvgFlatten.build(t)["tint_target"][0])
+
+
+# --- holes ---------------------------------------------------------------------------------------
+
+func test_a_donut_becomes_one_polygon_with_one_hole() -> void:
+	var t := _tree()
+	# Outer and inner wound OPPOSITE ways -- how every authoring tool marks a hole under nonzero.
+	_path_node(t, [_square(Vector2.ZERO, Vector2(10, 10)),
+		_square(Vector2(3, 3), Vector2(7, 7), true)])
+	var built := SvgFlatten.build(t)
+	assert_size(built["polygons"], 1)
+	assert_size(built["holes"][0], 1)
+	assert_eq(_bbox(built["polygons"][0]), Rect2(0, 0, 10, 10))
+	assert_eq(_bbox(built["holes"][0][0]), Rect2(3, 3, 4, 4))
+
+
+func test_nonzero_keeps_a_same_wound_inner_ring_solid() -> void:
+	# Under nonzero, a nested ring wound the SAME way adds coverage rather than removing it, so it
+	# stays its own filled polygon instead of becoming a hole.
+	var t := _tree()
+	_path_node(t, [_square(Vector2.ZERO, Vector2(10, 10)),
+		_square(Vector2(3, 3), Vector2(7, 7))])
+	var built := SvgFlatten.build(t)
+	assert_size(built["polygons"], 2)
+	assert_empty(built["holes"][0])
+
+
+func test_evenodd_makes_any_nested_ring_a_hole_regardless_of_winding() -> void:
+	var t := _tree()
+	var n := _path_node(t, [_square(Vector2.ZERO, Vector2(10, 10)),
+		_square(Vector2(3, 3), Vector2(7, 7))])
+	n.fill_rule = SvgNode.FillRule.EVENODD
+	var built := SvgFlatten.build(t)
+	assert_size(built["polygons"], 1)
+	assert_size(built["holes"][0], 1)
+
+
+func test_evenodd_depth_two_is_solid_again() -> void:
+	# Ring inside a hole is filled: odd depth is a hole, even depth is solid.
+	var t := _tree()
+	var n := _path_node(t, [_square(Vector2.ZERO, Vector2(12, 12)),
+		_square(Vector2(2, 2), Vector2(10, 10)), _square(Vector2(4, 4), Vector2(8, 8))])
+	n.fill_rule = SvgNode.FillRule.EVENODD
+	var built := SvgFlatten.build(t)
+	assert_size(built["polygons"], 2)
+
+
+func test_two_side_by_side_rings_are_two_polygons_not_a_hole() -> void:
+	var t := _tree()
+	_path_node(t, [_square(Vector2.ZERO, Vector2(4, 4)),
+		_square(Vector2(10, 0), Vector2(14, 4))])
+	var built := SvgFlatten.build(t)
+	assert_size(built["polygons"], 2)
+	assert_empty(built["holes"][0])
+	assert_empty(built["holes"][1])
+
+
+# --- strokes -------------------------------------------------------------------------------------
+
+func test_a_closed_stroke_becomes_a_band_with_a_hole() -> void:
+	var t := _tree()
+	var n := _path_node(t, [_square(Vector2.ZERO, Vector2(10, 10))])
+	n.fill_none = true
+	n.stroke_none = false
+	n.stroke_width = 2.0
+	var built := SvgFlatten.build(t)
+	assert_size(built["polygons"], 1)
+	assert_size(built["holes"][0], 1, "a closed stroke is a ring: it must carry its inner hole")
+	# Half the width outside and half inside: outer 12x12, inner 8x8.
+	var outer := _bbox(built["polygons"][0])
+	assert_lt(absf(outer.size.x - 12.0), 0.01)
+	var inner := _bbox(built["holes"][0][0])
+	assert_lt(absf(inner.size.x - 8.0), 0.01)
+
+
+func test_an_open_stroke_becomes_a_solid_quad() -> void:
+	var t := _tree()
+	var sp := SvgSubpath.new()
+	sp.add_anchor(Vector2(0, 0))
+	sp.add_anchor(Vector2(10, 0))
+	var n := _path_node(t, [sp])
+	n.fill_none = true
+	n.stroke_none = false
+	n.stroke_width = 2.0
+	var built := SvgFlatten.build(t)
+	assert_size(built["polygons"], 1)
+	assert_empty(built["holes"][0])
+	assert_lt(absf(_area(built["polygons"][0]) - 20.0), 0.5)
+
+
+func test_stroke_uses_the_stroke_colour_not_the_fill() -> void:
+	var t := _tree()
+	var n := _path_node(t, [_square(Vector2.ZERO, Vector2(10, 10))])
+	n.fill = Color.RED
+	n.stroke_none = false
+	n.stroke = Color.BLUE
+	n.stroke_width = 1.0
+	var built := SvgFlatten.build(t)
+	assert_eq(built["colors"][0], Color.RED)
+	assert_eq(built["colors"][1], Color.BLUE)
+
+
+func test_default_paint_order_puts_the_stroke_over_the_fill() -> void:
+	var t := _tree()
+	var n := _path_node(t, [_square(Vector2.ZERO, Vector2(10, 10))])
+	n.fill = Color.RED
+	n.stroke_none = false
+	n.stroke = Color.BLUE
+	n.stroke_width = 1.0
+	var built := SvgFlatten.build(t)
+	assert_eq(built["colors"][built["colors"].size() - 1], Color.BLUE)
+
+
+func test_stroke_first_paint_order_puts_the_stroke_behind_the_fill() -> void:
+	# This is the SVG equivalent of the grid model's Border -- an outline sitting behind its shape,
+	# with no derived geometry and no resync pass.
+	var t := _tree()
+	var n := _path_node(t, [_square(Vector2.ZERO, Vector2(10, 10))])
+	n.fill = Color.RED
+	n.stroke_none = false
+	n.stroke = Color.BLUE
+	n.stroke_width = 1.0
+	n.paint_order = SvgNode.PaintOrder.STROKE_FILL
+	var built := SvgFlatten.build(t)
+	assert_eq(built["colors"][0], Color.BLUE)
+	assert_eq(built["colors"][built["colors"].size() - 1], Color.RED)
+
+
+func test_zero_width_stroke_emits_nothing() -> void:
+	var t := _tree()
+	var n := _path_node(t, [_square(Vector2.ZERO, Vector2(10, 10))])
+	n.stroke_none = false
+	n.stroke_width = 0.0
+	assert_size(SvgFlatten.build(t)["polygons"], 1)  # the fill only
+
+
+func test_stroke_width_scales_with_the_node_transform() -> void:
+	var t := _tree()
+	var g := t.add(SvgNode.Kind.GROUP)
+	t.get_node(g).transform = Transform2D.IDENTITY.scaled(Vector2(2, 2))
+	var sp := SvgSubpath.new()
+	sp.add_anchor(Vector2(0, 0))
+	sp.add_anchor(Vector2(10, 0))
+	var n := _path_node(t, [sp], g)
+	n.fill_none = true
+	n.stroke_none = false
+	n.stroke_width = 1.0
+	# Doubled scale: a 20-long line with a 2-wide pen.
+	assert_lt(absf(_area(SvgFlatten.build(t)["polygons"][0]) - 40.0), 0.5)
+
+
+func test_transform_scale_averages_the_two_axes() -> void:
+	assert_eq(SvgFlatten.transform_scale(Transform2D.IDENTITY), 1.0)
+	assert_eq(SvgFlatten.transform_scale(Transform2D.IDENTITY.scaled(Vector2(2, 4))), 3.0)
+
+
+# --- gradients -----------------------------------------------------------------------------------
+
+func _linear_gradient() -> FaceGradient:
+	var fg := FaceGradient.new()
+	fg.add_stop(0.0, Color.RED)
+	fg.add_stop(1.0, Color.BLUE)
+	fg.p0 = Vector2(0, 0)
+	fg.p1 = Vector2(4, 0)
+	return fg
+
+
+func test_a_gradient_fill_produces_a_valid_per_pixel_sampler() -> void:
+	var t := _tree()
+	var n := _path_node(t, [_square(Vector2.ZERO, Vector2(4, 4))])
+	n.gradient = _linear_gradient()
+	var sampler: Callable = SvgFlatten.build(t)["paint"][0]
+	assert_true(sampler.is_valid())
+	var at_start: Color = sampler.call(Vector2(0, 2))
+	var at_end: Color = sampler.call(Vector2(4, 2))
+	assert_gt(at_start.r, at_end.r)
+	assert_gt(at_end.b, at_start.b)
+
+
+func test_a_flat_fill_produces_no_sampler() -> void:
+	var t := _tree()
+	_path_node(t, [_square(Vector2.ZERO, Vector2(4, 4))])
+	assert_false((SvgFlatten.build(t)["paint"][0] as Callable).is_valid())
+
+
+func test_the_gradient_axis_moves_with_the_node_transform_and_offset() -> void:
+	# The axis must travel with the geometry, or a gradient desyncs from its own shape -- the same
+	# invariant StrokeBoundarySampler keeps for a grid face.
+	var t := _tree()
+	var g := t.add(SvgNode.Kind.GROUP)
+	t.get_node(g).transform = Transform2D(0.0, Vector2(100, 0))
+	var n := _path_node(t, [_square(Vector2.ZERO, Vector2(4, 4))], g)
+	n.gradient = _linear_gradient()
+	var sampler: Callable = SvgFlatten.build(t, Vector2(10, 0))["paint"][0]
+	var at_start: Color = sampler.call(Vector2(110, 2))
+	var at_end: Color = sampler.call(Vector2(114, 2))
+	assert_gt(at_start.r, at_end.r)
+
+
+func test_a_stroke_never_gets_a_gradient_sampler() -> void:
+	var t := _tree()
+	var n := _path_node(t, [_square(Vector2.ZERO, Vector2(10, 10))])
+	n.gradient = _linear_gradient()
+	n.stroke_none = false
+	n.stroke_width = 1.0
+	var paint: Array = SvgFlatten.build(t)["paint"]
+	assert_true((paint[0] as Callable).is_valid())
+	assert_false((paint[1] as Callable).is_valid())
+
+
+# --- raster fallback -----------------------------------------------------------------------------
+
+func test_a_raster_node_is_listed_rather_than_flattened() -> void:
+	var t := _tree()
+	var n := _path_node(t, [_square(Vector2.ZERO, Vector2(4, 4))])
+	n.needs_raster = true
+	var built := SvgFlatten.build(t)
+	assert_empty(built["polygons"])
+	assert_eq(built["raster_ids"], PackedInt32Array([n.id]))
+
+
+func test_raster_nodes_do_not_stop_their_siblings_flattening() -> void:
+	var t := _tree()
+	_path_node(t, [_square(Vector2.ZERO, Vector2(4, 4))]).needs_raster = true
+	_path_node(t, [_square(Vector2(8, 0), Vector2(12, 4))])
+	var built := SvgFlatten.build(t)
+	assert_size(built["polygons"], 1)
+	assert_size(built["raster_ids"], 1)
+
+
+# --- bounds --------------------------------------------------------------------------------------
+
+func test_bounds_covers_the_geometry() -> void:
+	var t := _tree()
+	_path_node(t, [_square(Vector2(2, 3), Vector2(6, 9))])
+	assert_eq(SvgFlatten.bounds(t), Rect2(2, 3, 4, 6))
+
+
+func test_bounds_grows_to_include_a_wide_stroke() -> void:
+	var t := _tree()
+	var n := _path_node(t, [_square(Vector2.ZERO, Vector2(10, 10))])
+	n.stroke_none = false
+	n.stroke_width = 4.0
+	var b := SvgFlatten.bounds(t)
+	assert_lt(b.position.x, -1.9)
+	assert_gt(b.size.x, 13.9)
+
+
+func test_bounds_of_an_empty_tree_is_empty() -> void:
+	assert_eq(SvgFlatten.bounds(_tree()), Rect2())

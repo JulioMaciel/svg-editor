@@ -54,12 +54,19 @@ static func wrap(built: Dictionary, period: float, margin: float) -> Dictionary:
 	var paint: Array[Callable] = built["paint"]
 	var pattern_recipe_ids: Array[int] = built["pattern_recipe_ids"]
 	var tint_target: Array[bool] = built["tint_target"]
+	# Always empty for a grid document; an SVG one can have real holes (see .claude/docs/
+	# SVG_ASSETS.md), and they have to be carried AND offset onto every wrapped duplicate -- a
+	# duplicate that lost its holes would tile as a solid blob against a holed original.
+	var holes: Array = built.get("holes", [])
 
 	var out_polygons: Array[PackedVector2Array] = polygons.duplicate()
 	var out_colors: Array[Color] = colors.duplicate()
 	var out_paint: Array[Callable] = paint.duplicate()
 	var out_pattern_recipe_ids: Array[int] = pattern_recipe_ids.duplicate()
 	var out_tint_target: Array[bool] = tint_target.duplicate()
+	var out_holes: Array = []
+	for i in polygons.size():
+		out_holes.append(holes[i] if i < holes.size() else [])
 	var uv_offsets: Array[Vector2] = []
 	uv_offsets.resize(polygons.size())
 	uv_offsets.fill(Vector2.ZERO)
@@ -79,6 +86,14 @@ static func wrap(built: Dictionary, period: float, margin: float) -> Dictionary:
 			out_colors.append(colors[i])
 			out_pattern_recipe_ids.append(pattern_recipe_ids[i])
 			out_tint_target.append(tint_target[i])
+			var dup_holes: Array = []
+			for hole: PackedVector2Array in (holes[i] if i < holes.size() else []):
+				var moved := PackedVector2Array()
+				moved.resize(hole.size())
+				for k in hole.size():
+					moved[k] = hole[k] + world_o
+				dup_holes.append(moved)
+			out_holes.append(dup_holes)
 			if orig_paint.is_valid():
 				out_paint.append(func(p: Vector2) -> Color: return orig_paint.call(p - world_o))
 			else:
@@ -86,7 +101,7 @@ static func wrap(built: Dictionary, period: float, margin: float) -> Dictionary:
 			uv_offsets.append(world_o)
 
 	return {
-		"polygons": out_polygons, "colors": out_colors, "paint": out_paint,
+		"polygons": out_polygons, "holes": out_holes, "colors": out_colors, "paint": out_paint,
 		"pattern_recipe_ids": out_pattern_recipe_ids, "tint_target": out_tint_target,
 		"uv_offsets": uv_offsets,
 	}

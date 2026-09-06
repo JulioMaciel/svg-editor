@@ -310,3 +310,92 @@ func test_bake_color_picks_nearest_faces_own_color_not_a_blend() -> void:
 	# Just outside SQUARE (closer to it than to far_square) still reads SQUARE's own RED, not
 	# transparent/black — this is the whole point: color never degrades near a boundary.
 	assert_eq(img.get_pixel(5, 2), Color(1, 0, 0, 1))
+
+
+## --- Hole subtraction (added for the SVG asset kind) --------------------------------------------
+## A letter counter or donut middle cannot be drawn by a union of polygons. `holes[i]` is subtracted
+## from `polygons[i]` PER SHAPE -- see .claude/docs/SVG_ASSETS.md.
+
+func _ring(a: Vector2, b: Vector2) -> PackedVector2Array:
+	return PackedVector2Array([a, Vector2(b.x, a.y), b, Vector2(a.x, b.y)])
+
+
+func test_omitting_holes_reproduces_the_previous_behaviour_exactly() -> void:
+	# Every pre-existing caller passes no holes; the added parameter must change nothing for them.
+	var polys: Array[PackedVector2Array] = [_ring(Vector2.ZERO, Vector2(10, 10))]
+	var p := Vector2(5, 5)
+	assert_eq(PolygonSdf.union_signed_distance(p, polys),
+		PolygonSdf.union_signed_distance(p, polys, [], []))
+
+
+func test_a_point_inside_a_hole_reads_as_outside_the_shape() -> void:
+	var polys: Array[PackedVector2Array] = [_ring(Vector2.ZERO, Vector2(10, 10))]
+	var holes: Array = [[_ring(Vector2(3, 3), Vector2(7, 7))]]
+	assert_lt(PolygonSdf.union_signed_distance(Vector2(5, 5), polys), 0.0)
+	assert_gt(PolygonSdf.union_signed_distance(Vector2(5, 5), polys, [], holes), 0.0)
+
+
+func test_the_band_between_hole_and_edge_stays_inside() -> void:
+	var polys: Array[PackedVector2Array] = [_ring(Vector2.ZERO, Vector2(10, 10))]
+	var holes: Array = [[_ring(Vector2(3, 3), Vector2(7, 7))]]
+	assert_lt(PolygonSdf.union_signed_distance(Vector2(1.5, 5), polys, [], holes), 0.0)
+
+
+func test_distance_at_a_hole_rim_is_the_true_distance_to_that_rim() -> void:
+	# What keeps a hole's edge as crisp as the silhouette's, rather than smeared.
+	var polys: Array[PackedVector2Array] = [_ring(Vector2.ZERO, Vector2(10, 10))]
+	var holes: Array = [[_ring(Vector2(3, 3), Vector2(7, 7))]]
+	var d := PolygonSdf.union_signed_distance(Vector2(5, 4), polys, [], holes)
+	assert_lt(absf(d - 1.0), 0.001)
+
+
+func test_a_hole_does_not_punch_through_an_unrelated_shape_beneath_it() -> void:
+	# The reason subtraction is per shape and not a second global union: shape 0 is a plain disc that
+	# happens to sit under shape 1's hole.
+	var polys: Array[PackedVector2Array] = [
+		_ring(Vector2(2, 2), Vector2(8, 8)),
+		_ring(Vector2.ZERO, Vector2(10, 10)),
+	]
+	var holes: Array = [[], [_ring(Vector2(3, 3), Vector2(7, 7))]]
+	assert_lt(PolygonSdf.union_signed_distance(Vector2(5, 5), polys, [], holes), 0.0)
+
+
+func test_several_holes_in_one_shape_all_subtract() -> void:
+	var polys: Array[PackedVector2Array] = [_ring(Vector2.ZERO, Vector2(20, 10))]
+	var holes: Array = [[_ring(Vector2(2, 2), Vector2(6, 8)), _ring(Vector2(12, 2), Vector2(16, 8))]]
+	assert_gt(PolygonSdf.union_signed_distance(Vector2(4, 5), polys, [], holes), 0.0)
+	assert_gt(PolygonSdf.union_signed_distance(Vector2(14, 5), polys, [], holes), 0.0)
+	assert_lt(PolygonSdf.union_signed_distance(Vector2(9, 5), polys, [], holes), 0.0)
+
+
+func test_nearest_polygon_index_skips_a_shape_at_a_point_inside_its_hole() -> void:
+	# The colour pass must agree with the distance pass, or the hole rim fringes with the holed
+	# shape's own colour.
+	var polys: Array[PackedVector2Array] = [
+		_ring(Vector2(2, 2), Vector2(8, 8)),
+		_ring(Vector2.ZERO, Vector2(10, 10)),
+	]
+	var holes: Array = [[], [_ring(Vector2(3, 3), Vector2(7, 7))]]
+	assert_eq(PolygonSdf.nearest_polygon_index(Vector2(5, 5), polys, [], holes), 0)
+	assert_eq(PolygonSdf.nearest_polygon_index(Vector2(5, 5), polys), 1)
+
+
+func test_bake_renders_a_hole_as_outside() -> void:
+	var polys: Array[PackedVector2Array] = [_ring(Vector2.ZERO, Vector2(10, 10))]
+	var holes: Array = [[_ring(Vector2(3, 3), Vector2(7, 7))]]
+	var img := PolygonSdf.bake(polys, 10, 10, 4.0, 1.0, holes)
+	# Encoding is 0.5 at the boundary, below 0.5 inside, above outside.
+	assert_gt(img.get_pixel(5, 5).r, 0.5, "the hole centre must encode as outside")
+	assert_lt(img.get_pixel(1, 5).r, 0.5, "the band must still encode as inside")
+
+
+func test_bake_color_leaves_a_hole_to_whatever_lies_beneath() -> void:
+	var polys: Array[PackedVector2Array] = [
+		_ring(Vector2(2, 2), Vector2(8, 8)),
+		_ring(Vector2.ZERO, Vector2(10, 10)),
+	]
+	var colors: Array[Color] = [Color.RED, Color.BLUE]
+	var holes: Array = [[], [_ring(Vector2(3, 3), Vector2(7, 7))]]
+	var img := PolygonSdf.bake_color(polys, colors, 10, 10, 1.0, [], [], [], [], holes)
+	assert_gt(img.get_pixel(5, 5).r, 0.5, "should show the shape underneath, not the holed one")
+	assert_lt(img.get_pixel(5, 5).b, 0.5)

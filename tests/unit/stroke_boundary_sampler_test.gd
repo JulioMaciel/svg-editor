@@ -265,3 +265,48 @@ func test_pattern_recipe_reported_alongside_gradient() -> void:
 	assert_eq(built["pattern_recipe_ids"][0], 3)
 	var paint: Array[Callable] = built["paint"]
 	assert_true(paint[0].is_valid())
+
+
+## --- SVG asset kind -----------------------------------------------------------------------------
+## build() is one of only TWO places the export pipeline asks the model for geometry (the other is
+## ExportBounds.compute), so an SVG document is routed to SvgFlatten right here and nothing
+## downstream needs a per-kind branch. See .claude/docs/SVG_ASSETS.md.
+
+func _svg_doc() -> AssetDocument:
+	var doc := AssetDocument.new()
+	doc.make_svg()
+	var id := doc.svg.add(SvgNode.Kind.PATH)
+	var sp := SvgSubpath.new()
+	sp.closed = true
+	sp.add_anchor(Vector2(0, 0))
+	sp.add_anchor(Vector2(4, 0))
+	sp.add_anchor(Vector2(4, 4))
+	sp.add_anchor(Vector2(0, 4))
+	var n := doc.svg.get_node(id)
+	n.subpaths = [sp]
+	n.fill = Color("112233")
+	return doc
+
+
+func test_an_svg_document_is_delegated_to_svg_flatten() -> void:
+	var built := StrokeBoundarySampler.build(_svg_doc())
+	assert_size(built["polygons"], 1)
+	assert_eq(built["colors"][0], Color("112233"))
+
+
+func test_the_svg_branch_returns_the_same_keys_as_the_grid_branch() -> void:
+	var grid := StrokeBoundarySampler.build(AssetDocument.new())
+	var svg := StrokeBoundarySampler.build(_svg_doc())
+	for key in grid.keys():
+		assert_has(svg.keys(), key)
+
+
+func test_the_offset_argument_applies_to_an_svg_document_too() -> void:
+	var built := StrokeBoundarySampler.build(_svg_doc(), Vector2(10, 0))
+	assert_eq((built["polygons"][0] as PackedVector2Array)[0], Vector2(10, 0))
+
+
+func test_a_grid_document_reports_no_holes() -> void:
+	# The key is always present so both kinds return one shape; a face is a single closed loop and
+	# the grid model cannot express a hole.
+	assert_empty(StrokeBoundarySampler.build(AssetDocument.new())["holes"])

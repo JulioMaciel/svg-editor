@@ -26,6 +26,15 @@ const CURVE_SAMPLE_STEPS := 16
 static func compute(doc: AssetDocument) -> Rect2i:
 	if doc.tile_period > 0:
 		return Rect2i(0, 0, doc.tile_period, doc.tile_period)
+	# An SVG-model document has no vertices/edges to hull; its bounds come from the same flattened
+	# geometry the bake itself uses (stroke outlines included, since a wide stroke reaches past its
+	# own path). See .claude/docs/SVG_ASSETS.md. Together with StrokeBoundarySampler.build, this is
+	# one of only two places the export pipeline asks the model for geometry.
+	if doc.is_svg():
+		var svg_bounds := SvgFlatten.bounds(doc.svg)
+		if svg_bounds.size == Vector2.ZERO and svg_bounds.position == Vector2.ZERO:
+			return Rect2i(0, 0, EMPTY_FALLBACK_CELLS, EMPTY_FALLBACK_CELLS)
+		return _rounded_out(svg_bounds.grow(SLACK_CELLS))
 	var visible_edges := _visible_edge_ids(doc)
 	# A vertex owned by at least one edge, but ONLY edge(s) on a hidden layer, is excluded (the actual
 	# fix); a vertex with NO owning edge at all (a bare vertex, or one only referenced by a face loop
@@ -63,7 +72,12 @@ static func compute(doc: AssetDocument) -> Rect2i:
 			bounds = bounds.expand(p)
 	if not has_point:
 		return Rect2i(0, 0, EMPTY_FALLBACK_CELLS, EMPTY_FALLBACK_CELLS)
-	bounds = bounds.grow(_padding_cells(doc, visible_edges))
+	return _rounded_out(bounds.grow(_padding_cells(doc, visible_edges)))
+
+
+## A padded world-space region snapped outward to whole cells, never smaller than 1x1 -- shared by
+## the grid and SVG branches so both kinds round their export region the same way.
+static func _rounded_out(bounds: Rect2) -> Rect2i:
 	var pos := Vector2i(floori(bounds.position.x), floori(bounds.position.y))
 	var far := Vector2i(ceili(bounds.position.x + bounds.size.x), ceili(bounds.position.y + bounds.size.y))
 	return Rect2i(pos, Vector2i(maxi(1, far.x - pos.x), maxi(1, far.y - pos.y)))

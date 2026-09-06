@@ -7,7 +7,23 @@ extends RefCounted
 
 signal changed
 
-const FORMAT_VERSION := 51  # 51: AssetDocument gained `terrain_family` (String, default "") --
+## `kind` values. "" (not "grid") is the grid model, so every pre-52 file reads back correctly with
+## a plain `.get("kind", "")` and no migration pass.
+const KIND_GRID := ""
+const KIND_SVG := "svg"
+
+const FORMAT_VERSION := 52  # 52: AssetDocument gained `kind` (String, default "" = the grid
+# points/edges/faces model every existing asset uses) and `svg` (an SvgTree, null unless
+# kind == "svg") -- a SECOND asset kind whose model is SVG-shaped (self-contained bezier subpaths
+# with their own transform, fill AND stroke, nested groups) instead of shared integer-grid topology,
+# for artwork imported from Figma/Illustrator rather than authored on the grid. See
+# .claude/docs/SVG_ASSETS.md. Deliberately a field on AssetDocument rather than a second document
+# class: `AssetDocument` appears as an explicit type annotation in 155 places across 30 production
+# files, so forking it would mean widening every one of them to a shared base. An SVG doc simply
+# leaves the four topology stores empty, so every existing consumer that walks `doc.faces` iterates
+# zero times and degrades to "draws nothing" rather than breaking. Old files have neither key and
+# read back as grid docs, same as every prior bump here.
+# 51: AssetDocument gained `terrain_family` (String, default "") --
 # an explicit opt-in grouping key for the new "terrain" render_category (AssetClassNaming
 # .RENDER_CATEGORY_TERRAIN), read by AssetClassNaming.terrain_family_of when non-empty instead of
 # falling back to the asset's own name -- see CLAUDE.md/TERRAINS.md. Old files default to "", same
@@ -196,6 +212,16 @@ var color_variant_count: int = 0
 ## TerrainAssets row instead of each its own singleton (only meaningful when render_category ==
 ## "terrain") -- see AssetClassNaming.terrain_family_of, .claude/docs/TERRAINS.md.
 var terrain_family: String = ""
+## "" = the grid model (points/edges/faces on an integer grid) -- every asset authored before
+## FORMAT_VERSION 52. "svg" = the SVG model, held in `svg` below, with the four topology stores left
+## empty. See .claude/docs/SVG_ASSETS.md. Peeked straight off the raw stored dict by
+## AssetStore._walk, the same no-materialize idiom it already uses for `render_category`.
+var kind: String = KIND_GRID
+## The SVG node tree, non-null only while `kind == "svg"`. Metadata that is genuinely about the
+## ASSET rather than the model -- name, render_category, tile_period, creature_facing,
+## terrain_family, color_variant_count, px_per_cell, reference -- stays on this document and applies
+## to both kinds, which is why Atlas Export needs no per-kind branch past its two geometry calls.
+var svg: SvgTree = null
 
 
 var vertices := VertexStore.new()
@@ -210,12 +236,30 @@ func _init() -> void:
 		layers.add()  # a document always has at least one layer
 
 
+## True for an SVG-model document. Guarded on `svg != null` as well as the tag so a malformed entry
+## (kind set, tree missing) degrades to a harmless empty grid doc instead of null-dereferencing
+## everywhere downstream.
+func is_svg() -> bool:
+	return kind == KIND_SVG and svg != null
+
+
+## Switches this document to the SVG model, creating an empty tree. Callers own the undo push.
+func make_svg() -> void:
+	kind = KIND_SVG
+	if svg == null:
+		svg = SvgTree.new()
+
+
 func emit_changed() -> void:
 	changed.emit()
 
 
+## `kind`/`svg` are written only for an SVG document, so a grid asset's stored dict -- and therefore
+## its AssetStore.content_hash and its Atlas Export cache entry -- stays byte-identical to before
+## FORMAT_VERSION 52. (Writing "kind": "" unconditionally would have invalidated every asset's
+## export cache once, batch-wide; harmless per the v44 precedent above, but free to avoid here.)
 func to_json() -> Dictionary:
-	return {
+	var d := {
 		"version": FORMAT_VERSION,
 		"name": name,
 		"tile_period": tile_period,
@@ -231,6 +275,10 @@ func to_json() -> Dictionary:
 		"layers": layers.to_json(),
 		"reference": reference.to_json(),
 	}
+	if kind != KIND_GRID:
+		d["kind"] = kind
+		d["svg"] = svg.to_json() if svg != null else {}
+	return d
 
 
 ## A FORMAT_VERSION 12-16 file (the since-removed multi-canvas "Variants" feature) nests its real
@@ -252,6 +300,11 @@ func from_json(d: Dictionary) -> void:
 	creature_facing = String(src.get("creature_facing", ""))
 	color_variant_count = int(src.get("color_variant_count", 0))
 	terrain_family = String(src.get("terrain_family", ""))
+	kind = String(src.get("kind", KIND_GRID))
+	svg = null
+	if kind == KIND_SVG:
+		svg = SvgTree.new()
+		svg.from_json(src.get("svg", {}))
 	var vj: Dictionary = src.get("vertices", {})
 	var ej: Dictionary = src.get("edges", {})
 	var fj: Dictionary = src.get("faces", {})
