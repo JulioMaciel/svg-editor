@@ -827,3 +827,41 @@ func test_an_edit_between_nudges_starts_a_new_undo_step() -> void:
 	shell._nudge(Vector2i(1, 0))
 	shell._undo()
 	assert_eq(shell._doc.vertices.get_pos(vid), mid)  # only the second nudge came back
+
+
+# --- Gradient panel target --------------------------------------------------
+
+func _gradient_shape_in(shell: EditorShell, kind: int) -> int:
+	var fid := _shape_in(shell)
+	var f := shell._doc.faces.get_face(fid)
+	f.gradient = FaceGradient.make_default(kind, [] as Array[FaceGradient.Stop], Rect2(4, 4, 2, 2))
+	return fid
+
+
+## The reported bug: clicking a gradient-tinted shape on canvas arms a move (ctx.selecting_for_move),
+## which deliberately suppresses the auto-switch to the Gradient tool -- and the panel used to be
+## seeded ONLY by that tool, so "Use Gradient" came up checked over an empty stop list. Reported
+## against an INNER_BORDER face; the seeding path is kind-agnostic.
+func test_selecting_a_gradient_face_mid_move_still_seeds_the_gradient_panel() -> void:
+	var shell := await _mount_shell()
+	var fid := _gradient_shape_in(shell, FaceGradient.Kind.INNER_BORDER)
+	shell._ctx.selecting_for_move = true
+	shell._selection.add(SelectionModel.Kind.FACE, fid)
+	assert_eq(shell._gradient_panel_face_id, fid)
+	assert_eq(shell._gradient_panel._stops.size(), 2)
+	assert_eq(shell._gradient_panel._kind_option.get_selected_id(), FaceGradient.Kind.INNER_BORDER)
+
+
+## GradientHandleTool locks its target on activate() and never re-evaluates it on hover, so with the
+## tool already active, selecting a DIFFERENT gradient face left the panel showing the first one's
+## stops -- selection has to re-point it.
+func test_selecting_another_gradient_face_repoints_the_panel() -> void:
+	var shell := await _mount_shell()
+	var first := _gradient_shape_in(shell, FaceGradient.Kind.LINEAR)
+	var second := _gradient_shape_in(shell, FaceGradient.Kind.RADIAL)
+	shell._selection.add(SelectionModel.Kind.FACE, first)
+	assert_eq(shell._gradient_panel_face_id, first)
+	shell._selection.clear()
+	shell._selection.add(SelectionModel.Kind.FACE, second)
+	assert_eq(shell._gradient_panel_face_id, second)
+	assert_eq(shell._gradient_panel._kind_option.get_selected_id(), FaceGradient.Kind.RADIAL)

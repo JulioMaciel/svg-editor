@@ -322,6 +322,39 @@ gradient looked wrong entirely. Three genuinely independent bugs, found in this 
    primitives — this also drops `GradientBaker`/`GradientTexture2D` out of the LINEAR path entirely
    (RADIAL still uses it, see above).
 
+
+## Bug: the Gradient panel came up blank over a gradient-tinted shape (2026-09-06)
+
+Reported against an INNER_BORDER face: the shape was selected, the Paint column's "Use Gradient"
+checkbox showed checked, and the panel below it showed the default "Linear" over an empty stop list
+and a bare checkerboard bar. Kind-agnostic in the end — the seeding path never looked at the kind.
+
+Root cause: **two different sources drove the two halves of the same panel.** The "Use Gradient"
+checkbox and the panel's editing-enabled gate come from the SELECTION
+(`_refresh_use_gradient_checkbox`, run on every selection and model change), but which face's stops
+the panel actually shows came only from `GradientHandleTool.gradient_target_changed` — emitted from
+`activate()` and `on_hover`, nowhere else. Two routine paths therefore enabled the panel without
+ever seeding it:
+
+1. **A canvas click on a gradient shape.** `EditTool.on_pressed` sets `ctx.selecting_for_move` right
+   before arming a drag, and `_sync_paint_target_from_selection`'s auto-switch to the Gradient tool
+   is deliberately suppressed while that's true (stealing the tool mid-press would silently cancel
+   the move — see its own doc comment). No switch → no `activate()` → no emit → panel blank from
+   boot until the user picked the Gradient tool by hand.
+2. **Selecting a second gradient face with the tool already active.** The auto-switch is guarded on
+   the tool not already being GRADIENT, and `GradientHandleTool.on_hover` early-returns once
+   `CanvasView.gradient_handle_face_id() != -1` (its target is locked on purpose, so reaching for a
+   handle outside the polygon can't drop tracking). The panel kept editing the previous face.
+
+Fix: `editor_shell._sync_gradient_panel_target_from_selection()`, called at the tail of
+`_sync_paint_target_from_selection`, makes **selection the primary source** of the panel's target —
+sole selected face carrying a `gradient` → seed `_gradient_panel_face_id` + `set_gradient`. The
+tool's own emit still covers hover-previewing an *unselected* gradient face, since this only runs on
+a selection change. Two deliberate limits: it re-points `CanvasView.set_gradient_handles` only while
+the Gradient tool is actually active (those handles are that tool's overlay; drawing them in
+Shape/Vertex mode would be new clutter, not a fix), and it never CLEARS the target on a multi-select
+or edge-only selection — same "sole selected face wins, otherwise keep what's there" rule
+`GradientHandleTool._gradient_handle_target` already follows.
 ## File map
 
 Data (`documents/`):

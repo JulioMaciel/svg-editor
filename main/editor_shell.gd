@@ -1836,6 +1836,38 @@ func _sync_paint_target_from_selection() -> void:
 			_tools.set_active(ToolController.Id.GRADIENT)
 	elif _tools.active_id() == ToolController.Id.GRADIENT:
 		_tools.deactivate_all()
+	_sync_gradient_panel_target_from_selection()
+
+
+## Points the embedded GradientPanel at the sole selected gradient face. Selection is the PRIMARY
+## source for that target; GradientHandleTool.gradient_target_changed (the only source before) still
+## covers previewing an unselected hovered face, but on its own it missed two routine cases and left
+## the panel blank/stale while the same selection had already ticked "Use Gradient" on:
+##   1. A canvas click that selects a gradient face arms a move (_ctx.selecting_for_move), which
+##      deliberately suppresses the auto-switch right above -- so the tool never activated, never
+##      emitted, and the panel showed an empty stop list over a gradient-tinted shape.
+##   2. With the tool already active, selecting a DIFFERENT gradient face changed nothing: the
+##      auto-switch is guarded on the tool not already being GRADIENT, and GradientHandleTool
+##      .on_hover early-returns once the canvas holds a target (its target is locked on purpose,
+##      see its own doc) -- so the panel kept editing the previously targeted face.
+## Re-points the canvas axis-handle overlay too, but ONLY while the Gradient tool is actually active
+## -- those handles are that tool's own overlay, and showing them in Shape/Vertex/etc. would be new
+## canvas clutter rather than a fix. Never clears the target: a multi-select or an edge-only
+## selection leaves whatever the tool last set, mirroring GradientHandleTool._gradient_handle_target's
+## own "sole selected face wins, otherwise keep what's there" rule.
+func _sync_gradient_panel_target_from_selection() -> void:
+	var faces := _selection.of_kind(SelectionModel.Kind.FACE)
+	if faces.size() != 1:
+		return
+	var f := _doc.faces.get_face(faces[0])
+	if f == null or f.gradient == null:
+		return
+	if _tools.active_id() == ToolController.Id.GRADIENT and _canvas != null:
+		_canvas.set_gradient_handles(faces[0])
+	if _gradient_panel_face_id == faces[0]:
+		return
+	_gradient_panel_face_id = faces[0]
+	_gradient_panel.set_gradient(f.gradient.kind, f.gradient.stops)
 
 
 ## Selection changed — commits whatever was live-previewed on the OLD selection (finalizing any
