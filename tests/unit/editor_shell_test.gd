@@ -522,3 +522,308 @@ func test_added_shape_replaces_previous_selection() -> void:
 	assert_eq(shell._layers._selected_shape_keys.size(), 1)
 	assert_true(shell._selection.has(SelectionModel.Kind.FACE, ids[1]))
 	assert_false(shell._selection.has(SelectionModel.Kind.FACE, ids[0]))
+
+
+# --- Undo/redo: every persisted document mutation is an undo step ------------
+# See .claude/docs/UNDO.md. Before this, the Layers panel's metadata handlers mutated + persisted
+# without pushing, so a later Ctrl+Z restored a snapshot predating the edit and silently reverted it
+# (and Ctrl+Y threw it away, since only History.push forks the redo stack).
+
+func _shape_in(shell: EditorShell) -> int:
+	var layer_id: int = shell._doc.layers.order()[0]
+	return TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer_id, Color.RED)
+
+
+## The reported bug, end to end: a geometry edit, then a layer visibility toggle, then undo. The
+## toggle must undo BY ITSELF and leave the geometry alone.
+func test_undo_after_a_layer_visibility_toggle_reverts_only_the_toggle() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	var fid := _shape_in(shell)
+	var faces_after_add := shell._doc.faces.size()
+	shell._on_layer_visibility(layer_id, false)
+	assert_false(shell._doc.layers.get_layer(layer_id).visible)
+	shell._undo()
+	assert_true(shell._doc.layers.get_layer(layer_id).visible)   # the toggle came back
+	assert_eq(shell._doc.faces.size(), faces_after_add)          # ...and took nothing else with it
+	assert_true(shell._doc.faces.has(fid))
+	shell._redo()
+	assert_false(shell._doc.layers.get_layer(layer_id).visible)
+
+
+## The redo half: an unpushed edit used to survive into a redo and then be silently wiped by it.
+## Now the metadata edit forks history like any other, so there is nothing left to redo.
+func test_a_metadata_edit_forks_the_redo_stack() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	shell._ctx.begin_change()
+	shell._doc.layers.rename(layer_id, "edited")
+	shell._ctx.end_change()
+	shell._undo()
+	assert_true(shell._history.can_redo())
+	shell._on_layer_lock(layer_id, true)
+	assert_false(shell._history.can_redo())
+	assert_true(shell._doc.layers.get_layer(layer_id).locked)
+
+
+func test_layer_lock_rename_and_side_tag_are_each_one_undo_step() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	var orig_name: String = shell._doc.layers.get_layer(layer_id).name
+	shell._on_layer_lock(layer_id, true)
+	shell._on_layer_rename(layer_id, "Arm")
+	shell._on_layer_side_requested(layer_id, "h", "left")
+	assert_eq(shell._doc.layers.get_side(layer_id), "left")
+	shell._undo()
+	assert_eq(shell._doc.layers.get_side(layer_id), "")
+	shell._undo()
+	assert_eq(shell._doc.layers.get_layer(layer_id).name, orig_name)
+	shell._undo()
+	assert_false(shell._doc.layers.get_layer(layer_id).locked)
+
+
+func test_repeating_a_layer_metadata_value_pushes_nothing() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	shell._on_layer_visibility(layer_id, false)
+	var v := shell._history.version()
+	shell._on_layer_visibility(layer_id, false)          # same value again
+	shell._on_layer_rename(layer_id, shell._doc.layers.get_layer(layer_id).name)
+	shell._on_layer_side_requested(layer_id, "h", "")
+	assert_eq(shell._history.version(), v)               # a no-op costs no undo step
+
+
+func test_shape_visibility_undo_restores_the_border_cascade() -> void:
+	var shell := await _mount_shell()
+	var fid := _shape_in(shell)
+	var border := TopologyOps.add_border(shell._doc, fid)
+	assert_ne(border, -1)
+	shell._on_shape_visibility_set(fid, false)
+	assert_true(shell._doc.faces.get_face(fid).hidden)
+	assert_true(shell._doc.faces.get_face(border).hidden)
+	shell._undo()
+	assert_false(shell._doc.faces.get_face(fid).hidden)
+	assert_false(shell._doc.faces.get_face(border).hidden)  # the whole cascade, one step
+
+
+## Renaming a shape silently clears use_parent_name; one undo must restore both.
+func test_shape_rename_undo_restores_use_parent_name() -> void:
+	var shell := await _mount_shell()
+	var fid := _shape_in(shell)
+	shell._doc.faces.set_side(fid, "left")
+	shell._on_shape_use_parent_name_requested(fid, true)
+	assert_true(shell._doc.faces.get_use_parent_name(fid))
+	shell._on_shape_rename_requested(fid, "Hand")
+	assert_false(shell._doc.faces.get_use_parent_name(fid))
+	shell._undo()
+	assert_true(shell._doc.faces.get_use_parent_name(fid))
+
+
+func test_shape_tint_target_and_side_tag_are_undoable() -> void:
+	var shell := await _mount_shell()
+	var fid := _shape_in(shell)
+	shell._on_shape_tint_target_requested(fid, true)
+	shell._on_shape_side_requested(fid, "v", "top")
+	assert_eq(shell._doc.faces.get_side_v(fid), "top")
+	shell._undo()
+	assert_eq(shell._doc.faces.get_side_v(fid), "")
+	shell._undo()
+	assert_false(shell._doc.faces.get_face(fid).tint_target)
+
+
+## A side tag refused by the parent-name conflict guard mutates nothing, so it must push nothing --
+## otherwise the rejection would leave a dead undo step that swallows a later Ctrl+Z.
+func test_a_rejected_shape_side_tag_pushes_nothing() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	var a := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer_id, Color.RED)
+	var b := TopologyOps.add_default_shape(shell._doc, Vector2i(12, 4), 2, layer_id, Color.BLUE)
+	shell._doc.faces.set_side(a, "left")
+	shell._on_shape_use_parent_name_requested(a, true)
+	shell._on_shape_use_parent_name_requested(b, true)
+	var v := shell._history.version()
+	shell._on_shape_side_requested(b, "h", "left")       # would compose the same auto-name as a
+	assert_eq(shell._doc.faces.get_side(b), "")
+	assert_eq(shell._history.version(), v)
+
+
+func test_document_settings_are_undoable() -> void:
+	var shell := await _mount_shell()
+	var orig := shell._doc.curved_faces
+	shell._on_curved_faces_changed(not orig)
+	assert_eq(shell._doc.curved_faces, not orig)
+	shell._undo()
+	assert_eq(shell._doc.curved_faces, orig)
+
+
+## The undo stack belongs to the OPEN document -- editing another asset's render category must not
+## push its JSON here, or Ctrl+Z would stamp that asset over what is on screen.
+func test_render_category_on_another_asset_pushes_nothing() -> void:
+	var shell := await _mount_shell()
+	shell._store.serialize("other", AssetDocument.new())
+	var v := shell._history.version()
+	shell._apply_render_category("other", "prop", "")
+	assert_eq(shell._history.version(), v)
+	shell._apply_render_category(shell._current_key, "prop", "")
+	assert_ne(shell._history.version(), v)
+	shell._undo()
+	assert_eq(shell._doc.render_category, "")
+
+
+func test_undo_does_not_revert_the_asset_name() -> void:
+	var shell := await _mount_shell()
+	shell._ctx.begin_change()
+	_shape_in(shell)
+	shell._ctx.end_change()
+	shell._doc.name = "renamed-by-the-store"
+	shell._undo()
+	assert_eq(shell._doc.name, "renamed-by-the-store")
+
+
+# --- Undo/redo: live sessions and restored UI state --------------------------
+
+## RecolorSession's commit used to fire AFTER the restore (via the selection change undo causes),
+## rewinding + pushing + re-applying pre-undo fills onto the just-restored document.
+func test_undo_cancels_a_live_recolor_preview_without_pushing() -> void:
+	var shell := await _mount_shell()
+	var fid := _shape_in(shell)
+	shell._ctx.begin_change()
+	shell._doc.faces.set_fill(fid, Color.BLUE)
+	shell._ctx.end_change()
+	shell._selection.add(SelectionModel.Kind.FACE, fid)
+	shell._flat_recolor_session.begin([fid] as Array[int])
+	shell._flat_recolor_session.preview(Color.GREEN)
+	var depth := shell._history.version()
+	shell._undo()
+	assert_eq(shell._doc.faces.get_face(fid).fill, Color.RED)   # the snapshot's fill, not the preview's
+	# exactly one stack movement (the undo itself) -- no bogus commit entry rode in behind it
+	assert_eq(shell._history.version(), depth + 1)
+
+
+func test_undo_while_the_opacity_popup_is_open_does_not_commit_it() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	shell._ctx.begin_change()
+	_shape_in(shell)
+	shell._ctx.end_change()
+	shell._on_layer_opacity_requested(layer_id, Vector2.ZERO)
+	shell._on_layer_opacity_previewed(0.25)
+	shell._undo()
+	assert_eq(shell._editing_opacity_layer_id, -1)
+	assert_eq(shell._doc.layers.get_opacity(layer_id), 1.0)     # the preview was rolled back
+	assert_false(shell._history.can_undo())                     # ...and committed nothing
+
+
+func test_layer_opacity_drag_is_one_undo_step() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	shell._on_layer_opacity_requested(layer_id, Vector2.ZERO)
+	shell._on_layer_opacity_previewed(0.8)
+	shell._on_layer_opacity_previewed(0.6)
+	shell._on_layer_opacity_previewed(0.4)
+	shell._on_layer_opacity_committed(0.4)
+	assert_eq(shell._doc.layers.get_opacity(layer_id), 0.4)
+	shell._undo()
+	assert_eq(shell._doc.layers.get_opacity(layer_id), 1.0)
+	assert_false(shell._history.can_undo())
+
+
+func test_layer_opacity_cancel_pushes_nothing() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	shell._on_layer_opacity_requested(layer_id, Vector2.ZERO)
+	shell._on_layer_opacity_previewed(0.3)
+	shell._on_layer_opacity_cancelled()
+	assert_eq(shell._doc.layers.get_opacity(layer_id), 1.0)
+	assert_false(shell._history.can_undo())
+
+
+func test_undo_of_a_delete_restores_the_selection_and_edit_focus() -> void:
+	var shell := await _mount_shell()
+	var fid := _shape_in(shell)
+	var comp := TopologyOps.connected_component(shell._doc, SelectionModel.Kind.FACE, fid)
+	var focus: Array[int] = []
+	for v in comp["vertices"]:
+		focus.append(int(v))
+	shell._selection.add(SelectionModel.Kind.FACE, fid)
+	shell._canvas.set_edit_focus(focus)
+	shell._delete_selected()
+	assert_false(shell._doc.faces.has(fid))
+	shell._undo()
+	assert_true(shell._doc.faces.has(fid))
+	assert_true(shell._selection.has(SelectionModel.Kind.FACE, fid))
+	assert_eq(shell._canvas.edit_focus_ids().size(), focus.size())
+
+
+## Redoing a delete leaves the captured ids pointing at nothing -- they must be filtered out, not
+## written into the selection or the edit focus.
+func test_redo_drops_ids_the_restored_document_no_longer_has() -> void:
+	var shell := await _mount_shell()
+	var fid := _shape_in(shell)
+	shell._selection.add(SelectionModel.Kind.FACE, fid)
+	shell._delete_selected()
+	shell._undo()
+	shell._redo()
+	assert_false(shell._doc.faces.has(fid))
+	assert_false(shell._selection.has(SelectionModel.Kind.FACE, fid))
+	for vid in shell._canvas.edit_focus_ids():
+		assert_true(shell._doc.vertices.has(vid))
+
+
+func test_undo_restores_the_active_layer_and_falls_back_when_it_is_gone() -> void:
+	var shell := await _mount_shell()
+	var first: int = shell._doc.layers.order()[0]
+	shell._on_layer_add()
+	var added := shell._active_layer
+	assert_ne(added, first)
+	shell._undo()                                   # undoes the add -- `added` no longer exists
+	assert_false(shell._doc.layers.has(added))
+	assert_eq(shell._active_layer, first)
+
+
+## end_change()'s resync trio has to run on a restore too: FaceData.border_derived is transient and
+## every from_json empties it, so a Border must be re-derived from its restored parent.
+func test_undo_resyncs_borders() -> void:
+	var shell := await _mount_shell()
+	var fid := _shape_in(shell)
+	var border := TopologyOps.add_border(shell._doc, fid)
+	assert_ne(border, -1)
+	var before := shell._doc.faces.get_face(border).loop.size()
+	shell._ctx.begin_change()
+	for vid in shell._doc.faces.get_face(fid).loop:
+		shell._doc.vertices.set_pos(int(vid), shell._doc.vertices.get_pos(int(vid)) + Vector2(3, 3))
+	shell._ctx.end_change()
+	shell._undo()
+	assert_eq(shell._doc.faces.get_face(border).loop.size(), before)
+	assert_eq(shell._doc.faces.get_face(border).border_of, fid)
+
+
+# --- Nudge coalescing -------------------------------------------------------
+
+func test_a_run_of_nudges_is_one_undo_step() -> void:
+	var shell := await _mount_shell()
+	var fid := _shape_in(shell)
+	var vid := int(shell._doc.faces.get_face(fid).loop[0])
+	var start := shell._doc.vertices.get_pos(vid)
+	shell._selection.add(SelectionModel.Kind.VERTEX, vid)
+	for i in 5:
+		shell._nudge(Vector2i(1, 0))
+	assert_ne(shell._doc.vertices.get_pos(vid), start)
+	shell._undo()
+	assert_eq(shell._doc.vertices.get_pos(vid), start)
+	assert_false(shell._history.can_undo())
+
+
+## Anything else touching history between two taps breaks the run, so the second nudge can't be
+## folded into an undo step that no longer describes the state it started from.
+func test_an_edit_between_nudges_starts_a_new_undo_step() -> void:
+	var shell := await _mount_shell()
+	var fid := _shape_in(shell)
+	var vid := int(shell._doc.faces.get_face(fid).loop[0])
+	shell._selection.add(SelectionModel.Kind.VERTEX, vid)
+	shell._nudge(Vector2i(1, 0))
+	var mid := shell._doc.vertices.get_pos(vid)
+	shell._on_layer_rename(shell._doc.layers.order()[0], "Between")
+	shell._nudge(Vector2i(1, 0))
+	shell._undo()
+	assert_eq(shell._doc.vertices.get_pos(vid), mid)  # only the second nudge came back

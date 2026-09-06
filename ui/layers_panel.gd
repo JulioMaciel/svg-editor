@@ -282,6 +282,27 @@ func rekey_asset(new_key: String) -> void:
 	_persist_state()
 
 
+## This panel's own multi-select, as a plain Dictionary -- the same pair _persist_state writes to
+## Settings, exposed so EditorShell can stash it in an undo entry and put the row highlight back on
+## a restore. Deliberately NOT `expanded`: which rows are folded open is a navigation state the user
+## owns, not something an undo should rearrange.
+func selection_state() -> Dictionary:
+	return {
+		"selected_shape_keys": _selected_shape_keys.duplicate(true),
+		"selected_layer_ids": _selected_layer_ids.duplicate(),
+	}
+
+
+## Restores what selection_state() captured. Does NOT emit panel_selection_changed (unlike
+## set_asset_key's _emit_panel_selection): the shell writes the canvas edit focus and the real
+## SelectionModel itself during a restore, so an emit here would just race its own caller. Callers
+## refresh() afterwards to repaint the rows.
+func set_selection_state(state: Dictionary) -> void:
+	_selected_shape_keys = (state.get("selected_shape_keys", {}) as Dictionary).duplicate(true)
+	_selected_layer_ids = (state.get("selected_layer_ids", {}) as Dictionary).duplicate()
+	_persist_state()
+
+
 func _persist_state() -> void:
 	if _asset_key.is_empty():
 		return

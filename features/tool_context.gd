@@ -5,6 +5,13 @@ extends RefCounted
 ## after, so they stay decoupled from History and the shell. `model_changed` lets the shell refresh
 ## status/layers without the tools knowing about UI.
 ##
+## Three undo contracts live here, see .claude/docs/UNDO.md:
+##   begin_change() + end_change() -- anything that moves a vertex, retypes an edge or repaints a
+##       face; end_change() re-derives Shape Instances/Borders/Instances and refreshes the UI.
+##   record_change()               -- a metadata-only mutation the caller finalizes itself.
+##   neither                       -- rejected/no-op edits, and app-only view aids that never touch
+##                                    the document at all.
+##
 ## No outline state lives here — a shape's outline is set explicitly via the Layers panel's "Set
 ## Outline" action (TopologyOps.apply_outline_style), never auto-linked at creation time, so there's
 ## nothing for AddShapeTool/LineTool to read off this context anymore. See CLAUDE.md "Outline styles".
@@ -31,13 +38,48 @@ var handle_angle_snap_deg: float = 15.0  # the increment gradient_angle_snap/cur
 var chain_select_angle_deg: float = 45.0  # EditTool.on_double_pressed's corner-turn threshold -- user-adjustable via ChainSelectAnglePanel
 var curve_default_kind: int = EdgeData.CurveKind.QUAD  # EdgeData.CurveKind a fresh bend settles into once the drag is released -- picked by CurveKindPanel, persisted as SettingsKeys.UI_CURVE_DEFAULT_KIND. Only QUAD (one midpoint handle, the long-standing behavior) or CUBIC (two endpoint handles) is ever stored here; STRAIGHT is not a meaningful thing for a *new* bend to become.
 var dup_scale_free: bool = false  # reset false by ToolController.set_active, live-toggled by DupScalePanel's Decimal Grid checkbox via DuplicateScaleTool.set_free(): Snap (false, rounds to grid) vs Free (true, genuinely off-grid) placement
+## Set once by EditorShell (_setup_tools). Returns an opaque Dictionary of restorable UI state --
+## selection ids, canvas edit focus, active layer, Layers-panel row highlight -- stored ALONGSIDE the
+## document snapshot in every history entry, so undoing a delete brings the shape back selected and
+## focused instead of dropping the user's place. Kept out of AssetDocument deliberately: none of it
+## is persisted art, and putting it in to_json() would mean a FORMAT_VERSION bump plus writing
+## session UI state into every saved asset. Tools never see or set this -- they just call
+## begin_change() as before; left unset (unit tests, any headless ToolContext) entries carry an empty
+## "ui" dict and restore behaves exactly as it did before. See .claude/docs/UNDO.md.
+var ui_state_provider: Callable = Callable()
+
 var selecting_for_move: bool = false  # true only for the instant EditTool.on_pressed's _select_target call is populating `selection` right before arming a MOVE drag -- lets the shell's gradient-auto-switch (_sync_paint_target_from_selection) skip stealing the active tool for a canvas click/drag select (it would otherwise hand on_dragged/on_released to GradientHandleTool instead, silently cancelling the move, or yank the user out of Shape/Vertex/etc. mode the instant they drop a gradient-tinted shape). A canvas selection never gets the auto-switch, dropped or not -- only a selection made some other way (e.g. a Layers panel row's right-click "Select Shape") still auto-shows gradient handles.
 
 
-## Push a pre-change undo snapshot. Call once, before the first mutation of an action.
-func begin_change() -> void:
+## Push a pre-change undo entry for a mutation the caller finalizes ITSELF -- no resync trio, no
+## doc.emit_changed(), no model_changed, so it needs NO paired end_change(). For a change that
+## provably cannot alter derived geometry (the Layers panel's metadata edits: name, side tags, color
+## tag, visibility/lock, tint_target, use_parent_name, component_master) AND whose handler already
+## owns its own refresh. Two reasons those can't just use the begin/end pair: end_change()'s
+## model_changed drives EditorShell._after_model_change -> _refresh_layers() SYNCHRONOUSLY, and
+## several of these handlers fire mid-press on a panel row's eye icon, where freeing the row kills
+## the in-flight press (exactly what _deferred_refresh_layers exists to avoid); and the resync trio
+## would be pure waste, since none of these fields feed Shape Instance/Border/Instance geometry.
+func record_change() -> void:
 	if history != null and doc != null:
-		history.push(doc.snapshot())
+		history.push(make_entry())
+
+
+## Push a pre-change undo entry. Call once, before the first mutation of an action; MUST be paired
+## with end_change(). See record_change() for the metadata-only half of the contract.
+func begin_change() -> void:
+	record_change()
+
+
+## One history entry: the document snapshot plus whatever UI state the shell wants restored with it.
+## Built here rather than in History so that class stays UI-free and its entries stay opaque. Public
+## because EditorShell._undo/_redo need the same shape for the `current` state they hand to
+## History.undo/redo, not just for the pushes that go through record_change().
+func make_entry() -> Dictionary:
+	var ui: Dictionary = {}
+	if ui_state_provider.is_valid():
+		ui = ui_state_provider.call()
+	return {"doc": doc.snapshot(), "ui": ui}
 
 
 ## Signal that the model changed: redraw the canvas and refresh dependent UI. Also re-derives every

@@ -166,7 +166,7 @@ func test_confirm_commits_exactly_one_undo_step_and_emits() -> void:
 	assert_eq(emitted.size(), 1)
 	assert_false(canvas.has_dup_scale_preview())
 	assert_true(ctx.history.can_undo())
-	var snap := ctx.history.undo(doc.snapshot())
+	var snap: Dictionary = ctx.history.undo(ctx.make_entry())["doc"]
 	doc.restore(snap)
 	assert_eq(doc.faces.size(), before_faces)
 	assert_false(ctx.history.can_undo())  # exactly one step -- nothing left after the single undo

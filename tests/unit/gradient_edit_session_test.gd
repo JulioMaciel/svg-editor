@@ -82,7 +82,7 @@ func test_commit_lands_single_undo_step() -> void:
 	assert_eq(doc.faces.get_face(fid).gradient.kind, FaceGradient.Kind.RADIAL)
 	assert_false(ges.active())
 	assert_true(ctx.history.can_undo())
-	var snap := ctx.history.undo(doc.snapshot())
+	var snap: Dictionary = ctx.history.undo(ctx.make_entry())["doc"]
 	doc.restore(snap)
 	assert_eq(doc.faces.get_face(fid).gradient.kind, FaceGradient.Kind.LINEAR)  # one undo reverts the whole edit
 	assert_eq(doc.faces.get_face(fid).gradient.stops[0].color, Color.RED)

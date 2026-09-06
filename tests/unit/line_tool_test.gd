@@ -71,7 +71,7 @@ func test_confirm_commits_chain_as_one_undo_step() -> void:
 	assert_eq(doc.edges.size(), 6)
 	assert_eq(doc.faces.size(), 1)
 	assert_true(ctx.history.can_undo())
-	ctx.history.undo(doc.snapshot())
+	ctx.history.undo(ctx.make_entry())
 	assert_false(ctx.history.can_undo())  # exactly one entry was pushed for the whole chain
 
 

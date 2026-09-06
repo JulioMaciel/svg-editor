@@ -142,7 +142,7 @@ func test_edge_press_inserts_and_drags_one_undo() -> void:
 	assert_eq(doc.edges.size(), e_before + 1)       # split edge: -1 +2
 	edit.on_dragged(Vector2i(8, 1))
 	edit.on_released(Vector2i(8, 1))
-	var snap := ctx.history.undo(doc.snapshot())
+	var snap: Dictionary = ctx.history.undo(ctx.make_entry())["doc"]
 	doc.from_json(snap)
 	assert_eq(doc.vertices.size(), v_before)         # one undo reverts insert + move
 	assert_eq(doc.edges.size(), e_before)
@@ -818,7 +818,7 @@ func test_alt_click_continues_curve_onto_neighbor_edge() -> void:
 	assert_eq(right.curve, EdgeData.CurveKind.QUAD)
 	assert_eq(right.cp1, Vector2(4, -1))
 	assert_eq(sel.of_kind(SelectionModel.Kind.EDGE), [right_eid])  # replaced, not added to
-	var snap := ctx.history.undo(doc.snapshot())
+	var snap: Dictionary = ctx.history.undo(ctx.make_entry())["doc"]
 	doc.from_json(snap)
 	assert_eq(doc.edges.get_edge(right_eid).curve, EdgeData.CurveKind.STRAIGHT)  # one undo reverts it
 
@@ -866,7 +866,7 @@ func test_plain_click_auto_fits_curve_from_one_curved_neighbor() -> void:
 	assert_eq(right.curve, EdgeData.CurveKind.QUAD)
 	assert_eq(right.cp1, Vector2(4, -1))
 	assert_eq(sel.of_kind(SelectionModel.Kind.EDGE), [right_eid])  # the plain click still selects it
-	var snap := ctx.history.undo(doc.snapshot())
+	var snap: Dictionary = ctx.history.undo(ctx.make_entry())["doc"]
 	doc.from_json(snap)
 	assert_eq(doc.edges.get_edge(right_eid).curve, EdgeData.CurveKind.STRAIGHT)  # one undo reverts it
 
@@ -1004,7 +1004,7 @@ func test_try_add_extra_handle_adds_at_click_point_one_undo() -> void:
 	assert_size(e.extra_cp1, 1)
 	assert_eq(e.extra_cp1[0], Vector2(add_pt) - Vector2(8, 4))  # offset from the chord midpoint
 	edit.on_released(add_pt)  # closes the one undo step the add opened
-	var snap := ctx.history.undo(doc.snapshot())
+	var snap: Dictionary = ctx.history.undo(ctx.make_entry())["doc"]
 	doc.from_json(snap)
 	assert_empty(doc.edges.get_edge(eid).extra_cp1)  # one undo reverts the add
 
@@ -1999,7 +1999,7 @@ func test_curve_default_kind_cubic_upgrades_a_fresh_bend_on_release() -> void:
 	assert_eq(e.handle_points(pa, pb).size(), 2)  # and it now has both endpoint handles
 	# Still one undo step: the upgrade rides inside the drag's own already-open change, so a single
 	# undo goes all the way back to the straight edge rather than parking on an intermediate QUAD.
-	doc.restore(ctx.history.undo(doc.snapshot()))
+	doc.restore(ctx.history.undo(ctx.make_entry())["doc"])
 	assert_eq(doc.edges.get_edge(eid).curve, EdgeData.CurveKind.STRAIGHT)
 	assert_false(ctx.history.can_undo())
 
@@ -2483,7 +2483,7 @@ func test_middle_click_cycle_is_one_undo_step() -> void:
 	var eid: int = canvas.pick_at_cursor_mode(EditTool.Mode.CURVE)["id"]
 	assert_true(edit.cycle_curve_kind_at_cursor())
 	assert_eq(doc.edges.get_edge(eid).curve, EdgeData.CurveKind.QUAD)
-	doc.restore(ctx.history.undo(doc.snapshot()))
+	doc.restore(ctx.history.undo(ctx.make_entry())["doc"])
 	assert_eq(doc.edges.get_edge(eid).curve, EdgeData.CurveKind.STRAIGHT)
 	assert_false(ctx.history.can_undo())
 

@@ -2,9 +2,11 @@ class_name LayerOpacityPopup
 extends PopupPanel
 ## Tiny single-slider popup for a layer's opacity (0-100%). Not a ColorEditPopup mode — that class
 ## is Color-contract-shaped throughout (every mode picks an RGBA value); opacity has no color.
-## Live-drags via `opacity_previewed` (no undo — opacity is a live view/render tweak like layer
-## visibility/lock, see EditorShell._on_layer_visibility/_on_ref_opacity), Enter/click-outside
-## commits (`opacity_committed`), Esc restores the value it opened with (`opacity_cancelled`).
+## Live-drags via `opacity_previewed` (which touches no history), Enter/click-outside commits
+## (`opacity_committed` — the shell rewinds the preview and lands the whole session as ONE undo
+## step, see EditorShell._on_layer_opacity_committed), Esc restores the value it opened with
+## (`opacity_cancelled`). Note `opacity_committed` also fires on a PENDING hide, which is how the
+## shell disarms an open popup during undo — see EditorShell._cancel_live_sessions.
 ## Solid opaque background comes from ThemeProvider.make_theme()'s shared PopupPanel stylebox.
 
 signal opacity_previewed(v: float)

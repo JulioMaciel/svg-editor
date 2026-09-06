@@ -107,6 +107,13 @@ var _editing_layer_tag_id := -1  # -1: no popup-driven layer-color-tag edit in p
 var _opacity_popup: LayerOpacityPopup
 var _editing_opacity_layer_id := -1
 var _opacity_orig := 1.0
+var _ref_opacity_orig := -1.0  # <0: no reference-opacity gesture in flight (see _on_ref_opacity)
+## Arrow-key nudge coalescing -- see _nudge. `_until_msec` is the idle deadline for the current run,
+## `_version` the History.version() the run last agreed with (a mismatch means something else edited
+## or undid in between, so the next nudge starts a fresh step).
+const NUDGE_COALESCE_MSEC := 600
+var _nudge_run_until_msec: int = 0
+var _nudge_run_version: int = -1
 var _preview_alpha_popup: PreviewAlphaPopup
 var _preview_alpha_target_kind := ""  # "layer" or "shape" -- which _layers/_canvas setter pair to call
 var _preview_alpha_target_id := -1
@@ -471,6 +478,7 @@ func _build_ui() -> void:
 	if _ctx.pattern_recipe != -1:
 		_on_texture_recipe_armed(_ctx.pattern_recipe)
 	_reference.opacity_changed.connect(_on_ref_opacity)
+	_reference.opacity_committed.connect(_on_ref_opacity_committed)
 	_reference.scale_requested.connect(_on_ref_scale)
 	_reference.move_toggled.connect(_on_ref_move_toggled)
 	_reference.crop_toggled.connect(_on_ref_crop_toggled)
@@ -906,6 +914,7 @@ func _setup_tools() -> void:
 	_ctx.color = _color_bar.get_paint_color()
 	_ctx.gradient_kind = Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_GRADIENT_KIND, FaceGradient.Kind.LINEAR)
 	_ctx.model_changed.connect(_after_model_change)
+	_ctx.ui_state_provider = _capture_ui_state  # rides along in every undo entry -- see _apply_ui_state
 	_ctx.deselected_empty_click.connect(_layers.clear_selection)
 	_flat_recolor_session = RecolorSession.new(_ctx)
 	_gradient_edit = GradientEditSession.new(_ctx)
@@ -941,9 +950,14 @@ func _on_texture_repaint() -> void:
 ## TextureWorkspace.recipe_deleted — unlinks any face in the *currently open* document from the
 ## deleted recipe; a document that isn't open right now just degrades gracefully to flat fill next
 ## time it's opened/exported, same as a dangling/missing link already does.
+## The snapshot is taken up front but pushed only if a face was actually unlinked -- deleting a
+## recipe nothing in this document uses must not leave a dead undo step. Undoing restores links to a
+## recipe the (game-wide) library no longer holds, which is fine: a dangling link already degrades to
+## flat fill, per this function's own contract above.
 func _on_pattern_recipe_deleted(id: int) -> void:
 	if _doc == null:
 		return
+	var snapshot := _ctx.make_entry()
 	var touched := false
 	for fid in _doc.faces.ids():
 		var f := _doc.faces.get_face(fid)
@@ -953,6 +967,7 @@ func _on_pattern_recipe_deleted(id: int) -> void:
 	if _ctx.pattern_recipe == id:
 		_ctx.pattern_recipe = -1
 	if touched:
+		_history.push(snapshot)
 		_doc.emit_changed()
 		_mark_dirty()
 
@@ -1297,14 +1312,23 @@ func _export_now() -> void:
 ## unlike the old CanvasResize-driven canvas-size popup, changing it never rescales any geometry and
 ## never persists a global default (new docs always start freeform).
 func _on_tile_period_changed(v: int) -> void:
+	if _doc.tile_period == v:
+		return  # a no-op costs no undo step
+	_ctx.record_change()
 	_doc.tile_period = v
 	_mark_dirty()
 	_fit_zoom_to_canvas()  # refits when switching TO bounded; no-ops when switching to freeform
 	_refresh_status()
 
 
+## Only the per-document field is undoable: the Settings write is the app-wide default for FUTURE
+## new docs, app config rather than document state, so Ctrl+Z restores this doc's px_per_cell and
+## deliberately leaves the default where the user put it. Same split in _on_curved_faces_changed.
 func _on_px_per_cell_changed(v: int) -> void:
 	Settings.set_int(SettingsKeys.SECTION_GRID, SettingsKeys.GRID_PX_PER_CELL, v)
+	if _doc.px_per_cell == v:
+		return  # a no-op costs no undo step
+	_ctx.record_change()
 	_doc.px_per_cell = v
 	_mark_dirty()
 	_refresh_status()
@@ -1516,6 +1540,9 @@ func _refresh_merge_vertices_enabled() -> void:
 ## future new docs.
 func _on_curved_faces_changed(on: bool) -> void:
 	Settings.set_bool(SettingsKeys.SECTION_EXPORT, SettingsKeys.EXPORT_CURVED_FACES, on)
+	if _doc.curved_faces == on:
+		return  # a no-op costs no undo step
+	_ctx.record_change()  # the doc field is undoable; the Settings default above is not
 	_doc.curved_faces = on
 	_mark_dirty()
 	_canvas.queue_redraw()
@@ -1555,27 +1582,119 @@ func _toggle_tiling() -> void:
 func _undo() -> void:
 	if not _history.can_undo():
 		return
-	var snap := _history.undo(_doc.snapshot())
-	if snap.is_empty():
+	_cancel_live_sessions()  # BEFORE make_entry() -- see the function's own comment
+	var entry := _history.undo(_ctx.make_entry())
+	if entry.is_empty():
 		return
-	_doc.from_json(snap)
-	_selection.clear()
-	_doc.emit_changed()
-	_after_model_change()
+	_restore_entry(entry)
 	DebugLog.line("[undo]")
 
 
 func _redo() -> void:
 	if not _history.can_redo():
 		return
-	var snap := _history.redo(_doc.snapshot())
-	if snap.is_empty():
+	_cancel_live_sessions()
+	var entry := _history.redo(_ctx.make_entry())
+	if entry.is_empty():
 		return
-	_doc.from_json(snap)
-	_selection.clear()
-	_doc.emit_changed()
-	_after_model_change()
+	_restore_entry(entry)
 	DebugLog.line("[redo]")
+
+
+## Abandons anything that has live-previewed onto the CURRENT document, before undo/redo replaces it
+## wholesale. Without this, RecolorSession's deferred commit (fired later off the selection change
+## the restore causes -- see _resync_flat_recolor) would rewind + begin_change() + re-apply pre-undo
+## colors ON TOP of the just-restored document, both pushing a bogus history entry and stamping the
+## old fills onto restored geometry. cancel() is a safe no-op on a session that never previewed.
+##
+## The two popups are disarmed by clearing their target id BEFORE hiding: LayerOpacityPopup emits
+## opacity_committed on any PENDING hide, and both commit handlers early-return on a -1 id.
+func _cancel_live_sessions() -> void:
+	_flat_recolor_session.cancel()
+	_gradient_edit.cancel()
+	if _editing_opacity_layer_id != -1:
+		_doc.layers.set_opacity(_editing_opacity_layer_id, _opacity_orig)
+		_editing_opacity_layer_id = -1
+		_opacity_popup.hide()
+	if _editing_layer_tag_id != -1:
+		_editing_layer_tag_id = -1
+		_color_popup.hide()
+	_ref_opacity_orig = -1.0
+
+
+## Restores one history entry: the document, then the UI state that went with it.
+##
+## `_doc.name` is deliberately pinned across a restore -- it is the asset store's business, not the
+## undo stack's. Only _on_fs_rename/_new_document ever set it and neither is an undo step, so letting
+## a snapshot carry an old name back would leave the live doc renamed while _current_key stayed put,
+## and the next autosave would write the stale name under the new key.
+##
+## Finishing through _ctx.end_change() rather than a bare emit_changed()/_after_model_change() pair
+## is what re-derives Shape Instance/Border/Instance geometry after the restore (FaceData
+## .border_derived is transient and every from_json empties it). UI state is applied FIRST so
+## _after_model_change's own _refresh_layers() already sees the restored selection, and so its
+## "active layer vanished" fallback still guards a restored-but-now-dead _active_layer.
+func _restore_entry(entry: Dictionary) -> void:
+	var keep_name := _doc.name
+	_doc.from_json(entry.get("doc", {}))
+	_doc.name = keep_name
+	_apply_ui_state(entry.get("ui", {}))
+	_ctx.end_change()
+
+
+## Installed on ToolContext as `ui_state_provider`, so EVERY history entry carries it -- including
+## the ones pushed from tools that can't reach the shell. Runs before the mutation (begin_change is
+## a pre-change hook), so what it captures is the pre-edit state: undoing a delete puts back the
+## selection that existed the instant before it, not an empty one.
+func _capture_ui_state() -> Dictionary:
+	return {
+		"faces": _selection.of_kind(SelectionModel.Kind.FACE),
+		"edges": _selection.of_kind(SelectionModel.Kind.EDGE),
+		"vertices": _selection.of_kind(SelectionModel.Kind.VERTEX),
+		"focus": _canvas.edit_focus_ids(),
+		"active_layer": _active_layer,
+		"panel": _layers.selection_state(),
+	}
+
+
+## Puts back what _capture_ui_state stored, dropping every id the restored document no longer has --
+## redoing a delete (or undoing an add) leaves captured ids pointing at nothing, and a dead id in the
+## selection or the edit focus would scope tools onto geometry that isn't there. An empty/absent dict
+## (an entry pushed with no provider installed, e.g. in tests) clears the selection, matching the old
+## unconditional behavior.
+func _apply_ui_state(ui: Dictionary) -> void:
+	_selection.clear()
+	for fid in ui.get("faces", [] as Array[int]):
+		if _doc.faces.has(int(fid)):
+			_selection.add(SelectionModel.Kind.FACE, int(fid))
+	for eid in ui.get("edges", [] as Array[int]):
+		if _doc.edges.has(int(eid)):
+			_selection.add(SelectionModel.Kind.EDGE, int(eid))
+	for vid in ui.get("vertices", [] as Array[int]):
+		if _doc.vertices.has(int(vid)):
+			_selection.add(SelectionModel.Kind.VERTEX, int(vid))
+	var focus: Array[int] = []
+	for vid in ui.get("focus", [] as Array[int]):
+		if _doc.vertices.has(int(vid)):
+			focus.append(int(vid))
+	_canvas.set_edit_focus(focus)
+	var active: int = int(ui.get("active_layer", _active_layer))
+	_set_active_layer(active if _doc.layers.has(active) else _top_layer())
+	_layers.set_selection_state(_surviving_panel_selection(ui.get("panel", {})))
+
+
+## The captured Layers-panel multi-select, minus rows whose layer or shape the restore removed.
+func _surviving_panel_selection(panel: Dictionary) -> Dictionary:
+	var shapes: Dictionary = {}
+	for key in (panel.get("selected_shape_keys", {}) as Dictionary):
+		var entry: Dictionary = panel["selected_shape_keys"][key]
+		if _doc.faces.has(int(entry.get("seed_id", -1))) and _doc.layers.has(int(entry.get("layer_id", -1))):
+			shapes[key] = entry
+	var layers: Dictionary = {}
+	for lid in (panel.get("selected_layer_ids", {}) as Dictionary):
+		if _doc.layers.has(int(lid)):
+			layers[lid] = true
+	return {"selected_shape_keys": shapes, "selected_layer_ids": layers}
 
 
 ## Face/edge deletion is a hard cascade (see TopologyOps); vertex deletion always goes through
@@ -1620,6 +1739,12 @@ func _apply_order_op(op: Callable) -> void:
 ## Ctrl/Alt can't drive nudge's grid mode the way they do EditTool's drag gesture: Ctrl+arrow-
 ## adjacent combos collide with existing shortcuts (Ctrl+D Duplicate, Ctrl+S Save), so Shift alone
 ## does the switch here.
+## A run of quick repeated taps collapses into ONE undo entry, so walking a shape 20 cells across
+## doesn't eat 20 of History's 100 slots -- the first nudge of a run snapshots the pre-run state and
+## the rest just mutate. _unhandled_key_input drops auto-repeat echoes, so a "run" is consecutive
+## taps, not a held key: hence an idle window rather than a key-release edge. The run also breaks the
+## moment anything else touches history (another edit, an undo, a redo -- _history.version() moves)
+## or the selection changes (_on_selection_changed), so a coalesced step never spans two gestures.
 func _nudge(dir: Vector2i) -> void:
 	var vset := _selected_vertex_set()
 	if vset.is_empty():
@@ -1632,7 +1757,11 @@ func _nudge(dir: Vector2i) -> void:
 		vertex_ids.append(int(vid))
 	var shape_insts := ShapeComponentOps.instances_intersecting_vertex_set(_doc, vertex_ids)
 	var layer_insts := ComponentOps.instances_intersecting_vertex_set(_doc, vertex_ids)
-	_ctx.begin_change()
+	var now := Time.get_ticks_msec()
+	if now >= _nudge_run_until_msec or _history.version() != _nudge_run_version:
+		_ctx.begin_change()
+	_nudge_run_until_msec = now + NUDGE_COALESCE_MSEC
+	_nudge_run_version = _history.version()
 	for fid in shape_insts:
 		var f := _doc.faces.get_face(fid)
 		ShapeComponentOps.set_shape_instance_offset(_doc, fid, f.instance_offset + delta)
@@ -1659,6 +1788,7 @@ func _on_view_changed() -> void:
 
 
 func _on_selection_changed() -> void:
+	_nudge_run_until_msec = 0  # a new selection starts a new nudge undo step -- see _nudge
 	_status.set_selection_count(_selection.count())
 	_refresh_mirror_shape_enabled()
 	_refresh_flip_shape_enabled()
@@ -2378,10 +2508,19 @@ func _on_popup_color_preview(_c: Color) -> void:
 	pass  # a color tag has no live canvas effect — nothing to preview
 
 
+## One undo step per popup session. No rewind idiom needed (unlike the opacity popup): the preview
+## handler above is deliberately inert, so nothing has been mutated by the time we get here.
 func _on_recolor_commit(c: Color) -> void:
-	_doc.layers.set_color_tag(_editing_layer_tag_id, Color(c.r, c.g, c.b, 1.0))
-	_mark_dirty()
+	var id := _editing_layer_tag_id
 	_editing_layer_tag_id = -1
+	if id == -1:
+		return  # disarmed out from under us -- see _cancel_live_sessions
+	var tag := Color(c.r, c.g, c.b, 1.0)
+	if _doc.layers.get_color_tag(id) == tag:
+		return  # a no-op costs no undo step
+	_ctx.record_change()
+	_doc.layers.set_color_tag(id, tag)
+	_mark_dirty()
 	_refresh_layers()
 
 
@@ -2804,10 +2943,14 @@ func _on_shape_reset_border_requested(seed_id: int) -> void:
 	DebugLog.line("[layers] reset border shape seed=%d" % seed_id)
 
 
-## Layers panel "Mark as Tint Target"/"Remove Tint Target" -- same "no undo, no emit_changed" pattern
-## as render_category (_apply_render_category): inert metadata with no on-canvas visual effect, only
-## consumed by Atlas Export's color-variant bake. See .claude/docs/CREATURE_COLOR_VARIANTS.md.
+## Layers panel "Mark as Tint Target"/"Remove Tint Target". Inert metadata with no on-canvas visual
+## effect (hence no _doc.emit_changed()), consumed only by Atlas Export's color-variant bake -- but
+## it IS persisted, so it is still its own undo step. See .claude/docs/CREATURE_COLOR_VARIANTS.md.
 func _on_shape_tint_target_requested(seed_id: int, value: bool) -> void:
+	var f := _doc.faces.get_face(seed_id)
+	if f == null or f.tint_target == value:
+		return  # a no-op costs no undo step
+	_ctx.record_change()
 	_doc.faces.set_tint_target(seed_id, value)
 	_mark_dirty()
 	_refresh_layers()
@@ -2836,6 +2979,14 @@ func _on_shape_side_requested(seed_id: int, axis: String, side: String) -> void:
 		DebugLog.line("[layers] side seed=%d axis=%s -> '%s' REJECTED -- would collide with a sibling's auto-name" % [seed_id, axis, side])
 		_layers.flash_shape_warning(seed_id, "Would match another shape's auto-name here")
 		return
+	var current := ""
+	match axis:
+		"h": current = f.side
+		"v": current = f.side_v
+		"r": current = f.side_r
+	if current == side:
+		return  # a no-op costs no undo step
+	_ctx.record_change()  # after the reject above -- a refused edit mutates nothing, so it pushes nothing
 	match axis:
 		"h": _doc.faces.set_side(seed_id, side)
 		"v": _doc.faces.set_side_v(seed_id, side)
@@ -2856,6 +3007,9 @@ func _on_shape_use_parent_name_requested(seed_id: int, value: bool) -> void:
 		DebugLog.line("[layers] use_parent_name seed=%d REJECTED -- would collide with a sibling" % seed_id)
 		_layers.flash_shape_warning(seed_id, "Would match another shape's auto-name here")
 		return
+	if f.use_parent_name == value:
+		return  # a no-op costs no undo step
+	_ctx.record_change()  # after the reject above -- a refused edit mutates nothing, so it pushes nothing
 	_doc.faces.set_use_parent_name(seed_id, value)
 	_mark_dirty()
 	_refresh_layers()
@@ -2870,6 +3024,9 @@ func _on_force_children_names_requested(id: int, value: bool) -> void:
 		DebugLog.line("[layers] force_children_names l%d REJECTED -- sibling shapes share the same tags" % id)
 		_layers.flash_layer_warning(id, "Two or more shapes here already share the same tags")
 		return
+	if _doc.layers.get_force_children_names(id) == value:
+		return  # a no-op costs no undo step
+	_ctx.record_change()  # after the reject above -- a refused edit mutates nothing, so it pushes nothing
 	_doc.layers.set_force_children_names(id, value)
 	_mark_dirty()
 	_refresh_layers()
@@ -2913,9 +3070,15 @@ func _on_shape_paste_painting_requested(seed_id: int) -> void:
 
 ## Layers panel "Make Component"/"Remove Component" -- see ComponentOps.set_component_master /
 ## .claude/docs/COMPONENTS.md.
+## The snapshot is taken up front but pushed only once set_component_master reports it actually
+## mutated -- it refuses (false, without touching anything) when the layer can't become a component
+## or still has live instances, and an unconditional push would leave a dead undo step behind a
+## refusal. Same idiom as _on_layer_arrange_menu_action.
 func _on_component_master_requested(id: int, value: bool) -> void:
+	var snapshot := _ctx.make_entry()
 	if not ComponentOps.set_component_master(_doc, id, value):
 		return
+	_history.push(snapshot)
 	_mark_dirty()
 	_refresh_layers()
 	DebugLog.line("[components] component_master l%d -> %s" % [id, value])
@@ -2980,9 +3143,12 @@ func _on_detach_instance_requested(id: int) -> void:
 ## Layers panel shape-row "Make Component"/"Remove Component" -- see
 ## ShapeComponentOps.set_shape_component_master / .claude/docs/COMPONENTS.md's "Shape
 ## Components" section.
+## Snapshot up front, pushed only if the op reports it mutated -- see _on_component_master_requested.
 func _on_shape_component_master_requested(seed_id: int, value: bool) -> void:
+	var snapshot := _ctx.make_entry()
 	if not ShapeComponentOps.set_shape_component_master(_doc, seed_id, value):
 		return
+	_history.push(snapshot)
 	_mark_dirty()
 	_refresh_layers()
 	DebugLog.line("[components] shape_component_master seed=%d -> %s" % [seed_id, value])
@@ -3068,8 +3234,28 @@ func _on_component_delete_cancelled() -> void:
 	_pending_delete_masters = []
 
 
-## A live view tweak (like layer visibility) — not its own undo step.
+## Live drag tick: repaint only. `ReferenceImage.opacity` IS persisted, so the gesture still needs an
+## undo entry -- taken once on release by _on_ref_opacity_committed, rewind idiom and all, rather
+## than once per tick. `_ref_opacity_orig` latches the pre-drag value on the first tick of a gesture.
 func _on_ref_opacity(v: float) -> void:
+	if _ref_opacity_orig < 0.0:
+		_ref_opacity_orig = _doc.reference.opacity
+	_doc.reference.opacity = v
+	_doc.emit_changed()
+
+
+## Drag released (or a click/keyboard jump with no drag at all) -- same rewind-then-push idiom as
+## _on_layer_opacity_committed, so a whole slider drag lands as one undo step.
+func _on_ref_opacity_committed(v: float) -> void:
+	var orig := _ref_opacity_orig if _ref_opacity_orig >= 0.0 else _doc.reference.opacity
+	_ref_opacity_orig = -1.0
+	if _doc.reference.is_empty():
+		return
+	_doc.reference.opacity = orig
+	if is_equal_approx(v, orig):
+		_doc.emit_changed()
+		return  # a no-op costs no undo step
+	_ctx.record_change()
 	_doc.reference.opacity = v
 	_doc.emit_changed()
 	_mark_dirty()
@@ -3077,8 +3263,9 @@ func _on_ref_opacity(v: float) -> void:
 
 ## Grows/shrinks the reference rect by REFERENCE_SCALE_STEP around its own center (the panel's ++/--
 ## buttons raise the step to the 10th power for a x10 jump instead), floored at ReferenceTool
-## .MIN_SIZE so a shrink can't collapse it to nothing. Undo-tracked, unlike the live-tweak
-## visibility/opacity handlers above — same category as ReferenceTool's own drag-resize. When the
+## .MIN_SIZE so a shrink can't collapse it to nothing. One undo step per click — same category as
+## ReferenceTool's own drag-resize (the opacity slider above needs a drag-release to know where its
+## gesture ends; a button press is its own commit, so this one just pushes directly). When the
 ## panel's link-drawing toggle is on, also scales the whole document's geometry by the same factor
 ## around the same center (TopologyOps.scale_document_around, rounded to whole grid cells) as one
 ## combined undo step.
@@ -3343,14 +3530,28 @@ func _on_layer_select(id: int) -> void:
 	_deferred_refresh_layers()
 
 
+## Hiding a layer is a real, persisted, EXPORTED edit (a hidden layer is missing from the baked
+## atlas), so it gets its own undo step -- via record_change(), not the begin/end pair, because this
+## fires mid-press on the row's eye icon and end_change()'s synchronous _refresh_layers() would free
+## the row under the press. Compares the layer's OWN flag, not the parent-cascading is_visible().
 func _on_layer_visibility(id: int, vis: bool) -> void:
+	var l := _doc.layers.get_layer(id)
+	if l == null or l.visible == vis:
+		return  # a no-op costs no undo step
+	_ctx.record_change()
 	_doc.layers.set_visible(id, vis)
 	_doc.emit_changed()
 	_mark_dirty()
 
 
-## Lock is a live view/edit-gating tweak (like visibility) — not its own undo step.
+## Lock gates editing rather than rendering, but it is still persisted document state, so under
+## whole-document snapshot history it must be an undo step too -- otherwise the next Ctrl+Z restores
+## a snapshot predating the toggle and silently reverts it. See .claude/docs/UNDO.md.
 func _on_layer_lock(id: int, locked: bool) -> void:
+	var l := _doc.layers.get_layer(id)
+	if l == null or l.locked == locked:
+		return  # a no-op costs no undo step
+	_ctx.record_change()
 	_doc.layers.set_locked(id, locked)
 	_doc.emit_changed()
 	_mark_dirty()
@@ -3366,6 +3567,10 @@ func _on_layer_reorder(id: int, to_index: int) -> void:
 func _on_layer_rename(id: int, new_name: String) -> void:
 	if new_name.strip_edges().is_empty():
 		return
+	var l := _doc.layers.get_layer(id)
+	if l == null or l.name == new_name:
+		return  # a no-op costs no undo step
+	_ctx.record_change()
 	_doc.layers.rename(id, new_name)
 	_mark_dirty()
 	_refresh_layers()
@@ -3456,10 +3661,17 @@ func _on_layer_hover(layer_id: int) -> void:
 	_canvas.set_hover_preview({"vertices": verts.keys(), "edges": edges.keys(), "faces": faces.keys()})
 
 
-## Shape row eye toggle — editor-only draw/pick hide, live like layer visibility (no undo step).
-## The refresh is for the shape's own Border row, whose eye icon has to follow the cascade
-## `TopologyOps.set_shape_hidden` applies to it (deferred: the panel row is mid-press here).
+## Shape row eye toggle. A persisted, EXPORTED hide (the shape is missing from the baked atlas), so
+## it is its own undo step -- via record_change(), since the row is mid-press here and
+## end_change()'s synchronous _refresh_layers() would free it. `TopologyOps.set_shape_hidden`
+## cascades to the shape's boundary edges AND its Border face + edges; the whole-document snapshot
+## covers all of that for free. The refresh is for the Border's own row, whose eye icon has to
+## follow that cascade (deferred, for the same mid-press reason).
 func _on_shape_visibility_set(seed_id: int, visible: bool) -> void:
+	var f := _doc.faces.get_face(seed_id)
+	if f == null or f.hidden == (not visible):
+		return  # a no-op costs no undo step
+	_ctx.record_change()
 	TopologyOps.set_shape_hidden(_doc, seed_id, not visible)
 	_doc.emit_changed()
 	_mark_dirty()
@@ -3467,9 +3679,15 @@ func _on_shape_visibility_set(seed_id: int, visible: bool) -> void:
 		_deferred_refresh_layers()
 
 
+## The snapshot is pushed BEFORE the use_parent_name clear below, so one Ctrl+Z restores both the
+## old name and the flag this silently turned off.
 func _on_shape_rename_requested(seed_id: int, new_name: String) -> void:
 	if new_name.strip_edges().is_empty():
 		return
+	var f := _doc.faces.get_face(seed_id)
+	if f == null or (f.name == new_name and not f.use_parent_name):
+		return  # a no-op costs no undo step
+	_ctx.record_change()
 	if _doc.faces.get_use_parent_name(seed_id):
 		_doc.faces.set_use_parent_name(seed_id, false)  # a deliberate manual edit opts back out
 	TopologyOps.set_shape_name(_doc, seed_id, new_name)
@@ -3608,14 +3826,32 @@ func _on_layer_opacity_previewed(v: float) -> void:
 	_doc.emit_changed()
 
 
+## One undo step for the whole popup session, however many times the slider previewed. Same rewind
+## idiom as RecolorSession.commit: the live preview already mutated the model, so wind back to the
+## value the popup opened with, THEN push (so the snapshot is genuinely the pre-drag state), then
+## apply the final value once.
+##
+## The id == -1 guard is load-bearing: LayerOpacityPopup emits opacity_committed on a PENDING result
+## whenever it hides, so _cancel_live_sessions can disarm this handler by clearing the id before
+## hiding the popup out from under an undo.
 func _on_layer_opacity_committed(v: float) -> void:
-	_doc.layers.set_opacity(_editing_opacity_layer_id, v)
+	var id := _editing_opacity_layer_id
+	_editing_opacity_layer_id = -1
+	if id == -1:
+		return
+	_doc.layers.set_opacity(id, _opacity_orig)
+	if is_equal_approx(v, _opacity_orig):
+		_doc.emit_changed()
+		return  # a no-op costs no undo step
+	_ctx.record_change()
+	_doc.layers.set_opacity(id, v)
 	_doc.emit_changed()
 	_mark_dirty()
-	_editing_opacity_layer_id = -1
 
 
 func _on_layer_opacity_cancelled() -> void:
+	if _editing_opacity_layer_id == -1:
+		return
 	_doc.layers.set_opacity(_editing_opacity_layer_id, _opacity_orig)
 	_doc.emit_changed()
 	_editing_opacity_layer_id = -1
@@ -3667,6 +3903,9 @@ func _on_layer_color_tag_requested(id: int, at: Vector2) -> void:
 
 
 func _on_layer_color_tag_cleared(id: int) -> void:
+	if not _doc.layers.has_color_tag(id):
+		return  # a no-op costs no undo step
+	_ctx.record_change()
 	_doc.layers.set_color_tag(id, Color(0, 0, 0, 0))
 	_mark_dirty()
 	_refresh_layers()
@@ -3674,6 +3913,14 @@ func _on_layer_color_tag_cleared(id: int) -> void:
 
 ## Layers panel side-tag menu -- see LayerData.side/side_v/side_r. `axis` is "h"/"v"/"r".
 func _on_layer_side_requested(id: int, axis: String, side: String) -> void:
+	var current := ""
+	match axis:
+		"h": current = _doc.layers.get_side(id)
+		"v": current = _doc.layers.get_side_v(id)
+		"r": current = _doc.layers.get_side_r(id)
+	if current == side:
+		return  # a no-op costs no undo step
+	_ctx.record_change()
 	match axis:
 		"h": _doc.layers.set_side(id, side)
 		"v": _doc.layers.set_side_v(id, side)
@@ -3918,11 +4165,16 @@ func _on_fs_category_drop(path: String, category: String) -> void:
 ## Same persistence pattern as _on_fs_rename/_on_fs_delete/_on_fs_duplicate above: mutate the store
 ## directly (or the live doc), then _mark_dirty() -- the debounced flush writes the WHOLE store, so
 ## an out-of-band mutation to a non-active asset persists for free on the next tick even though
-## _write_current only explicitly re-serializes _current_key. No undo-history entry, no
-## _doc.emit_changed() -- this metadata has no on-canvas visual effect, same as the layer color-tag.
+## _write_current only explicitly re-serializes _current_key. No _doc.emit_changed() -- this metadata
+## has no on-canvas visual effect, same as the layer color-tag.
+##
+## ONLY the currently-open branch takes an undo entry. The else-branch edits a DIFFERENT
+## AssetDocument, and pushing a foreign document's JSON onto the open document's stack would make
+## the next Ctrl+Z stamp that other asset over whatever is on screen.
 func _apply_render_category(path: String, category: String, facing: String, variant_count: int = 0,
 		tile_period: int = 0, terrain_family: String = "") -> void:
 	if path == _current_key:
+		_ctx.record_change()
 		_doc.render_category = category
 		_doc.creature_facing = facing
 		_doc.color_variant_count = variant_count

@@ -53,7 +53,7 @@ func test_commit_lands_single_undo_step() -> void:
 	assert_eq(doc.faces.get_face(fid).fill, Color.GREEN)
 	assert_false(rs.active())
 	assert_true(ctx.history.can_undo())
-	var snap := ctx.history.undo(doc.snapshot())
+	var snap: Dictionary = ctx.history.undo(ctx.make_entry())["doc"]
 	doc.from_json(snap)
 	assert_eq(doc.faces.get_face(fid).fill, Color.RED)  # one undo reverts the whole recolor
 
@@ -116,7 +116,7 @@ func test_multiple_faces_recolor_and_roll_back_together() -> void:
 	assert_eq(doc.faces.get_face(fid2).fill, Color.PURPLE)
 	rs.commit(Color.PURPLE)
 	assert_true(ctx.history.can_undo())
-	var snap := ctx.history.undo(doc.snapshot())
+	var snap: Dictionary = ctx.history.undo(ctx.make_entry())["doc"]
 	doc.from_json(snap)
 	assert_eq(doc.faces.get_face(fid1).fill, Color.RED)
 	assert_eq(doc.faces.get_face(fid2).fill, Color.YELLOW)

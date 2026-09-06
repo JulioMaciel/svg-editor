@@ -283,6 +283,15 @@ func set_edit_focus(vertex_ids: Array[int]) -> void:
 	queue_redraw()
 
 
+## Read counterpart of set_edit_focus -- EditorShell captures this into each undo entry so a restore
+## can put the same focus scope back (and, just as importantly, overwrite ids the restore killed).
+func edit_focus_ids() -> Array[int]:
+	var out: Array[int] = []
+	for vid in _edit_focus_vertices:
+		out.append(int(vid))
+	return out
+
+
 func clear_edit_focus() -> void:
 	if _edit_focus_vertices.is_empty():
 		return

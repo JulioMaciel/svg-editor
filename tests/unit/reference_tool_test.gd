@@ -80,7 +80,7 @@ func test_drag_then_release_pushes_exactly_one_undo_step() -> void:
 	tool.on_dragged(Vector2i.ZERO)
 	tool.on_released(Vector2i.ZERO)
 	assert_true(ctx.history.can_undo())
-	ctx.history.undo(doc.snapshot())
+	ctx.history.undo(ctx.make_entry())
 	assert_false(ctx.history.can_undo())  # exactly one entry was pushed for the whole drag
 
 

@@ -38,7 +38,7 @@ func test_apply_flat_sets_fill_in_one_undo_step() -> void:
 	PaintApply.apply_flat(ctx, [f] as Array[int])
 	assert_eq(doc.faces.get_face(f).fill, Color.GREEN)
 	assert_true(ctx.history.can_undo())
-	var snap := ctx.history.undo(doc.snapshot())
+	var snap: Dictionary = ctx.history.undo(ctx.make_entry())["doc"]
 	doc.restore(snap)
 	assert_eq(doc.faces.get_face(f).fill, Color.WHITE)
 
@@ -124,7 +124,7 @@ func test_apply_gradient_is_one_undo_step_covering_every_face() -> void:
 	assert_not_null(doc.faces.get_face(f1).gradient)
 	assert_not_null(doc.faces.get_face(f2).gradient)
 	assert_true(ctx.history.can_undo())
-	var snap := ctx.history.undo(doc.snapshot())
+	var snap: Dictionary = ctx.history.undo(ctx.make_entry())["doc"]
 	doc.restore(snap)
 	assert_null(doc.faces.get_face(f1).gradient)
 	assert_null(doc.faces.get_face(f2).gradient)
@@ -240,7 +240,7 @@ func test_apply_vertex_color_sets_override_in_one_undo_step() -> void:
 	assert_eq(doc.vertices.get_color(a), Color.GREEN)
 	assert_eq(doc.vertices.get_color(b), Color.GREEN)
 	assert_true(ctx.history.can_undo())
-	var snap := ctx.history.undo(doc.snapshot())
+	var snap: Dictionary = ctx.history.undo(ctx.make_entry())["doc"]
 	doc.restore(snap)
 	assert_false(doc.vertices.has_color(a))
 

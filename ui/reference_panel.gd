@@ -35,7 +35,12 @@ extends VBoxContainer
 ## (see CLAUDE.md), so that scale always rounds to the nearest whole cell — lossy vs. the reference
 ## image's free float resize, by design.
 
+## Live value on every slider tick -- the shell applies it for the canvas redraw but takes no undo
+## entry. `opacity_committed` is the drag's end (or an immediate click/keyboard jump with no drag in
+## flight), which is where the shell lands the whole gesture as ONE undo step. Splitting them mirrors
+## LayerOpacityPopup's previewed/committed pair; a bare HSlider has no commit moment of its own.
 signal opacity_changed(v: float)
+signal opacity_committed(v: float)
 signal scale_requested(up: bool, big: bool, scale_drawing: bool)
 signal move_toggled(on: bool)
 signal crop_toggled(on: bool)
@@ -48,6 +53,7 @@ signal activate_requested
 const _COLOR_DANGER := Color("e57373")
 
 var _opacity := HSlider.new()
+var _opacity_dragging := false  # see _on_opacity: gates whether a value tick is also the commit
 var _ref_btn := RichTooltipButton.new()
 var _ref_icon: _RefIcon
 var _has_reference := false
@@ -73,6 +79,8 @@ func _ready() -> void:
 	_opacity.step = 0.05
 	_opacity.value = ReferenceImage.DEFAULT_OPACITY
 	_opacity.value_changed.connect(_on_opacity)
+	_opacity.drag_started.connect(_on_opacity_drag.bind(true))
+	_opacity.drag_ended.connect(func(_changed: bool) -> void: _on_opacity_drag(false))
 	_opacity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	opacity_row.add_child(_opacity)
 	_ref_btn.text = ""
@@ -167,8 +175,18 @@ func set_crop_active(on: bool) -> void:
 	_crop.set_pressed_no_signal(on)
 
 
+## A click/keyboard jump on the slider changes the value without ever starting a drag, so with no
+## drag in flight the tick IS the commit; during a drag only the release commits (_on_opacity_drag).
 func _on_opacity(v: float) -> void:
 	opacity_changed.emit(v)
+	if not _opacity_dragging:
+		opacity_committed.emit(v)
+
+
+func _on_opacity_drag(started: bool) -> void:
+	_opacity_dragging = started
+	if not started:
+		opacity_committed.emit(_opacity.value)
 
 
 ## Strips the button's text and paints a small vector glyph over it instead (same "draw-only child
