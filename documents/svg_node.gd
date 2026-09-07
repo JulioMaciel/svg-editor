@@ -58,9 +58,10 @@ var stroke_linejoin: int = LineJoin.MITER
 var stroke_linecap: int = LineCap.BUTT
 var paint_order: int = PaintOrder.FILL_STROKE
 
-## Set by import for a node carrying something the analytic flattener cannot express (clipPath,
-## mask, filter, pattern fill, an image, text). SvgFlatten routes it through the raster fallback
-## instead of dropping it -- see .claude/docs/SVG_ASSETS.md.
+## Set by import for a node carrying something the analytic flattener cannot express: a mask, a
+## filter, a pattern fill, an image, or text. NOT clip-path, which is resolved analytically into
+## `clip_subpaths` below. Nothing consumes this yet, so such a node contributes no geometry -- see
+## .claude/docs/SVG_ASSETS.md.
 var needs_raster: bool = false
 ## Creature colour-variant opt-in, the SVG twin of FaceData.tint_target -- see
 ## .claude/docs/CREATURE_COLOR_VARIANTS.md.
@@ -69,6 +70,14 @@ var tint_target: bool = false
 ## node as SVG preserves it. Never interpreted here.
 var raw_attrs: Dictionary[String, String] = {}
 var subpaths: Array[SvgSubpath] = []
+## A clip-path resolved to real geometry, in this node's OWN local space (the same space `subpaths`
+## is in -- per SVG the clip resolves in the user space of the element referencing it, which the
+## element's own transform establishes). Empty means unclipped.
+##
+## Kept analytic rather than routed to a raster fallback because Figma wraps EVERY export in a root
+## group clipped to the artboard rect: rasterizing that would throw away the crisp SDF for the whole
+## document, and intersecting with it is a no-op anyway whenever the clip contains the art.
+var clip_subpaths: Array[SvgSubpath] = []
 
 
 func _init(p_id: int = -1, p_kind: int = Kind.PATH, p_parent: int = -1) -> void:
@@ -90,6 +99,20 @@ func has_fill() -> bool:
 ## True when this node paints a stroke wide enough to bake to real geometry.
 func has_stroke() -> bool:
 	return kind == Kind.PATH and not stroke_none and stroke_width > 0.0 and not subpaths.is_empty()
+
+
+func has_clip() -> bool:
+	return not clip_subpaths.is_empty()
+
+
+## The clip shape as world-space polygons under `xf`. Empty when unclipped.
+func clip_polygons(xf: Transform2D, unit: float) -> Array[PackedVector2Array]:
+	var out: Array[PackedVector2Array] = []
+	for sp in clip_subpaths:
+		var pts := sp.transformed(xf).sample(unit)
+		if pts.size() >= 3:
+			out.append(pts)
+	return out
 
 
 ## This node's stroke join as a Geometry2D.PolyJoinType, for offset_polyline at bake time. SVG's
@@ -156,6 +179,10 @@ func clone() -> SvgNode:
 	for sp in subpaths:
 		sp_out.append(sp.clone())
 	n.subpaths = sp_out
+	var clip_out: Array[SvgSubpath] = []
+	for sp in clip_subpaths:
+		clip_out.append(sp.clone())
+	n.clip_subpaths = clip_out
 	return n
 
 
@@ -207,6 +234,11 @@ func to_json() -> Dictionary:
 		d["needs_raster"] = true
 	if tint_target:
 		d["tint_target"] = true
+	if not clip_subpaths.is_empty():
+		var clip_arr: Array = []
+		for sp in clip_subpaths:
+			clip_arr.append(sp.to_json())
+		d["clip"] = clip_arr
 	if not raw_attrs.is_empty():
 		var ra: Dictionary = {}
 		for key in raw_attrs:
@@ -247,6 +279,11 @@ static func from_json(p_id: int, d: Dictionary) -> SvgNode:
 	n.subpaths = sp_out
 	n.needs_raster = bool(d.get("needs_raster", false))
 	n.tint_target = bool(d.get("tint_target", false))
+	var clip_arr: Array = d.get("clip", [])
+	var clip_out: Array[SvgSubpath] = []
+	for item: Dictionary in clip_arr:
+		clip_out.append(SvgSubpath.from_json(item))
+	n.clip_subpaths = clip_out
 	var raw: Dictionary = d.get("raw_attrs", {})
 	for key in raw:
 		n.raw_attrs[String(key)] = String(raw[key])

@@ -88,7 +88,7 @@ Project knowledge split across in-repo, version-controlled files:
   bezier subpaths with their own transform, fill AND stroke, nested groups. Covers the model
   (`SvgTree`/`SvgNode`/`SvgSubpath`), the `d`-grammar parser and XML importer, the `SvgFlatten`
   adapter that lets it through the UNCHANGED atlas pipeline, `PolygonSdf`'s per-shape hole
-  subtraction and Clipper stroke-to-outline conversion, the canvas draw path and its cache, the node
+  subtraction, Clipper stroke-to-outline conversion and analytic clip paths, the canvas draw path and its cache, the node
   dock, the three tools, what Borders and Lines become in SVG terms, and the known gaps — see
   Standing decisions "An asset has a kind").
   Spin a new one

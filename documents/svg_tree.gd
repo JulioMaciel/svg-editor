@@ -142,10 +142,15 @@ func world_transform(id: int) -> Transform2D:
 ## themselves. Groups are not emitted (they have no geometry) -- except a `needs_raster` one, which
 ## is emitted whole and not descended into, since the raster fallback bakes that subtree as a unit.
 ## Hidden nodes and their subtrees are skipped unless `include_hidden`.
-func draw_list(include_hidden: bool = false) -> Array[Dictionary]:
+## `clip` carries the accumulated clip-path region down the tree in WORLD space, intersected at each
+## level, and `clipped` says whether any ancestor imposed one at all -- an empty `clip` means
+## "unclipped" when `clipped` is false and "clipped away to nothing" when it is true. `clip_unit`
+## drives how finely a curved clip shape is sampled.
+func draw_list(include_hidden: bool = false, clip_unit: float = 64.0) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
+	var no_clip: Array[PackedVector2Array] = []
 	for root in _roots:
-		_walk(root, Transform2D.IDENTITY, 1.0, include_hidden, out)
+		_walk(root, Transform2D.IDENTITY, 1.0, include_hidden, out, no_clip, false, clip_unit)
 	return out
 
 
@@ -188,7 +193,8 @@ func clear() -> void:
 
 
 func _walk(id: int, xf: Transform2D, opacity: float, include_hidden: bool,
-		out: Array[Dictionary]) -> void:
+		out: Array[Dictionary], clip: Array[PackedVector2Array], clipped: bool,
+		clip_unit: float) -> void:
 	var n := get_node(id)
 	if n == null:
 		return
@@ -196,12 +202,32 @@ func _walk(id: int, xf: Transform2D, opacity: float, include_hidden: bool,
 		return
 	var world := xf * n.transform
 	var alpha := opacity * n.opacity
+	var node_clip := clip
+	var node_clipped := clipped
+	if n.has_clip():
+		node_clip = _intersect_clips(clip, clipped, n.clip_polygons(world, clip_unit))
+		node_clipped = true
 	if n.needs_raster or not n.is_group():
-		out.append({"id": id, "xform": world, "opacity": alpha})
+		out.append({"id": id, "xform": world, "opacity": alpha,
+			"clip": node_clip, "clipped": node_clipped})
 		if n.needs_raster:
 			return
 	for child in n.children:
-		_walk(child, world, alpha, include_hidden, out)
+		_walk(child, world, alpha, include_hidden, out, node_clip, node_clipped, clip_unit)
+
+
+## Intersection of the inherited clip with one node's own. `existing` is meaningful only when
+## `had_clip`; before any ancestor clipped anything, "empty" means unbounded, not empty.
+static func _intersect_clips(existing: Array[PackedVector2Array], had_clip: bool,
+		own: Array[PackedVector2Array]) -> Array[PackedVector2Array]:
+	if not had_clip:
+		return own
+	var out: Array[PackedVector2Array] = []
+	for a in existing:
+		for b in own:
+			for piece in Geometry2D.intersect_polygons(a, b):
+				out.append(piece)
+	return out
 
 
 func _insert_into_parent(id: int, parent_id: int, index: int) -> void:

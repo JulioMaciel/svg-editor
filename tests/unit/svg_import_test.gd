@@ -386,13 +386,6 @@ func test_image_is_kept_as_a_raster_node() -> void:
 	assert_size(t.draw_list(), 1)
 
 
-func test_clip_path_reference_flags_the_node_for_raster() -> void:
-	var body := '<rect width="8" height="8" clip-path="url(#c)"/>'
-	var t := _tree(_wrap(body))
-	assert_true(t.get_node(int(_only_path(t)["id"])).needs_raster)
-	assert_not_empty(_warnings(_wrap(body)))
-
-
 func test_filter_reference_flags_the_node_for_raster() -> void:
 	var t := _tree(_wrap('<rect width="8" height="8" filter="url(#f)"/>'))
 	assert_true(t.get_node(int(_only_path(t)["id"])).needs_raster)
@@ -444,3 +437,116 @@ func _assert_color(actual: Color, expected: Color, tol: float = 0.01) -> void:
 	var off := maxf(maxf(absf(actual.r - expected.r), absf(actual.g - expected.g)),
 		maxf(absf(actual.b - expected.b), absf(actual.a - expected.a)))
 	assert_lt(off, tol, "expected ~%s, got %s" % [expected, actual])
+
+
+## --- clip paths ----------------------------------------------------------------------------------
+## Resolved to real geometry rather than flagged for raster. That matters more than it sounds: Figma
+## wraps EVERY export in a root group clipped to the artboard rect, so treating a clip as "needs
+## raster" would flag the whole document.
+
+func test_a_clip_path_resolves_to_geometry_not_a_raster_flag() -> void:
+	var body := '<defs><clipPath id="c"><rect x="0" y="0" width="16" height="32"/></clipPath></defs>'
+	body += '<rect width="32" height="32" clip-path="url(#c)"/>'
+	var t := _tree(_wrap(body))
+	var n := t.get_node(int(_only_path(t)["id"]))
+	assert_false(n.needs_raster)
+	assert_true(n.has_clip())
+	assert_size(n.clip_subpaths, 1)
+
+
+func test_a_clip_path_declared_after_its_use_still_resolves() -> void:
+	var body := '<rect width="32" height="32" clip-path="url(#c)"/>'
+	body += '<defs><clipPath id="c"><rect width="16" height="32"/></clipPath></defs>'
+	assert_true(_tree(_wrap(body)).get_node(int(_only_path(_tree(_wrap(body)))["id"])).has_clip())
+
+
+func test_a_clip_actually_cuts_the_flattened_geometry() -> void:
+	var body := '<defs><clipPath id="c"><rect x="0" y="0" width="16" height="32"/></clipPath></defs>'
+	body += '<rect width="32" height="32" fill="#ff0000" clip-path="url(#c)"/>'
+	var built := SvgFlatten.build(_tree(_wrap(body)))
+	assert_size(built["polygons"], 1)
+	# 32 user units at 16 px/cell is 2 cells; the clip keeps the left half.
+	assert_lt(absf(_bbox(built["polygons"][0]).size.x - 1.0), 0.01)
+
+
+func test_a_clip_that_contains_the_art_is_a_no_op() -> void:
+	# The common Figma case: a root group clipped to the whole artboard.
+	var plain := SvgFlatten.build(_tree(_wrap('<rect width="32" height="32" fill="#f00"/>')))
+	var body := '<defs><clipPath id="c"><rect x="-10" y="-10" width="100" height="100"/></clipPath></defs>'
+	body += '<g clip-path="url(#c)"><rect width="32" height="32" fill="#f00"/></g>'
+	var clipped := SvgFlatten.build(_tree(_wrap(body)))
+	assert_size(clipped["polygons"], 1)
+	assert_eq(_bbox(clipped["polygons"][0]), _bbox(plain["polygons"][0]))
+
+
+func test_a_clip_on_a_group_applies_to_its_children() -> void:
+	var body := '<defs><clipPath id="c"><rect x="0" y="0" width="16" height="32"/></clipPath></defs>'
+	body += '<g clip-path="url(#c)"><rect width="32" height="32" fill="#f00"/></g>'
+	var built := SvgFlatten.build(_tree(_wrap(body)))
+	assert_size(built["polygons"], 1)
+	assert_lt(absf(_bbox(built["polygons"][0]).size.x - 1.0), 0.01)
+
+
+func test_nested_clips_intersect() -> void:
+	var body := '<defs><clipPath id="a"><rect x="0" y="0" width="16" height="32"/></clipPath>'
+	body += '<clipPath id="b"><rect x="0" y="0" width="32" height="16"/></clipPath></defs>'
+	body += '<g clip-path="url(#a)"><rect width="32" height="32" fill="#f00" clip-path="url(#b)"/></g>'
+	var built := SvgFlatten.build(_tree(_wrap(body)))
+	assert_size(built["polygons"], 1)
+	var box := _bbox(built["polygons"][0])
+	assert_lt(absf(box.size.x - 1.0), 0.01)
+	assert_lt(absf(box.size.y - 1.0), 0.01)
+
+
+func test_a_clip_that_excludes_everything_removes_the_geometry() -> void:
+	var body := '<defs><clipPath id="c"><rect x="100" y="100" width="8" height="8"/></clipPath></defs>'
+	body += '<rect width="32" height="32" fill="#f00" clip-path="url(#c)"/>'
+	assert_empty(SvgFlatten.build(_tree(_wrap(body)))["polygons"])
+
+
+func test_a_clip_shape_honours_its_own_transform() -> void:
+	var body := '<defs><clipPath id="c"><rect width="16" height="32" transform="translate(16,0)"/></clipPath></defs>'
+	body += '<rect width="32" height="32" fill="#f00" clip-path="url(#c)"/>'
+	var built := SvgFlatten.build(_tree(_wrap(body)))
+	assert_size(built["polygons"], 1)
+	# The clip moved to the right half, so the surviving piece starts at 1 cell.
+	assert_lt(absf(_bbox(built["polygons"][0]).position.x - 1.0), 0.01)
+
+
+func test_a_clip_made_of_a_path_works_too() -> void:
+	var body := '<defs><clipPath id="c"><path d="M0 0 L16 0 L16 32 L0 32 Z"/></clipPath></defs>'
+	body += '<rect width="32" height="32" fill="#f00" clip-path="url(#c)"/>'
+	var built := SvgFlatten.build(_tree(_wrap(body)))
+	assert_size(built["polygons"], 1)
+	assert_lt(absf(_bbox(built["polygons"][0]).size.x - 1.0), 0.01)
+
+
+func test_an_unresolvable_clip_reference_warns_and_is_ignored() -> void:
+	var body := '<rect width="32" height="32" clip-path="url(#missing)"/>'
+	var t := _tree(_wrap(body))
+	assert_false(t.get_node(int(_only_path(t)["id"])).has_clip())
+	assert_not_empty(_warnings(_wrap(body)))
+
+
+func test_an_object_bounding_box_clip_is_skipped_with_a_warning() -> void:
+	# Its units are fractions of the referencing element's bbox, which is not known during the
+	# pre-pass; applying it in the wrong space would silently mangle the art.
+	var body := '<defs><clipPath id="c" clipPathUnits="objectBoundingBox"><rect width="0.5" height="1"/></clipPath></defs>'
+	body += '<rect width="32" height="32" clip-path="url(#c)"/>'
+	var t := _tree(_wrap(body))
+	assert_false(t.get_node(int(_only_path(t)["id"])).has_clip())
+	assert_not_empty(_warnings(_wrap(body)))
+
+
+func test_a_mask_still_flags_for_raster() -> void:
+	var t := _tree(_wrap('<rect width="8" height="8" mask="url(#m)"/>'))
+	assert_true(t.get_node(int(_only_path(t)["id"])).needs_raster)
+
+
+func test_a_clip_survives_a_json_round_trip() -> void:
+	var body := '<defs><clipPath id="c"><rect x="0" y="0" width="16" height="32"/></clipPath></defs>'
+	body += '<rect width="32" height="32" clip-path="url(#c)"/>'
+	var t := _tree(_wrap(body))
+	var back := SvgTree.new()
+	back.from_json(t.to_json())
+	assert_true(back.get_node(int(_only_path(back)["id"])).has_clip())

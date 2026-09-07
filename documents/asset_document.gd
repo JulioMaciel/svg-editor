@@ -12,7 +12,14 @@ signal changed
 const KIND_GRID := ""
 const KIND_SVG := "svg"
 
-const FORMAT_VERSION := 52  # 52: AssetDocument gained `kind` (String, default "" = the grid
+const FORMAT_VERSION := 53  # 53: SvgNode gained `clip_subpaths` -- a clip-path resolved to real
+# geometry in the node's own space, which SvgFlatten intersects its output against. Analytic rather
+# than routed to the raster fallback on purpose: Figma wraps EVERY export in a root group clipped to
+# the artboard rect, so treating a clip as "needs raster" would flag the whole document and throw
+# away the crisp SDF for all of it, while intersecting against a clip that contains the art is a
+# no-op. Sparse (written only when non-empty), so an unclipped SVG asset serializes identically to
+# before, and a grid asset is untouched either way. See .claude/docs/SVG_ASSETS.md.
+# 52: AssetDocument gained `kind` (String, default "" = the grid
 # points/edges/faces model every existing asset uses) and `svg` (an SvgTree, null unless
 # kind == "svg") -- a SECOND asset kind whose model is SVG-shaped (self-contained bezier subpaths
 # with their own transform, fill AND stroke, nested groups) instead of shared integer-grid topology,

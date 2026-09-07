@@ -49,7 +49,8 @@ static func build(tree: SvgTree, offset: Vector2 = Vector2.ZERO,
 			if n.needs_raster:
 				raster_ids.append(id)
 				continue
-			var one := node_geometry(n, entry["xform"], float(entry["opacity"]), offset, unit)
+			var one := node_geometry(n, entry["xform"], float(entry["opacity"]), offset, unit,
+				entry.get("clip", [] as Array[PackedVector2Array]), bool(entry.get("clipped", false)))
 			var one_polys: Array[PackedVector2Array] = one["polygons"]
 			for i in one_polys.size():
 				polygons.append(one_polys[i])
@@ -92,8 +93,12 @@ static func bounds(tree: SvgTree, unit: float = DEFAULT_UNIT) -> Rect2:
 ## index-parallel, already in world (cell) space. Public because the canvas needs exactly this per
 ## node to cache and draw -- sharing it is what keeps the on-screen preview and the baked atlas
 ## geometrically identical instead of drifting apart through two tessellators.
+## `clip` is the accumulated clip-path region in world space (see SvgTree.draw_list); `clipped` says
+## whether one applies at all, since an empty list means "unbounded" before any clip and "nothing
+## survives" after one.
 static func node_geometry(n: SvgNode, xf: Transform2D, alpha: float = 1.0,
-		offset: Vector2 = Vector2.ZERO, unit: float = DEFAULT_UNIT) -> Dictionary:
+		offset: Vector2 = Vector2.ZERO, unit: float = DEFAULT_UNIT,
+		clip: Array[PackedVector2Array] = [], clipped: bool = false) -> Dictionary:
 	var polygons: Array[PackedVector2Array] = []
 	var holes: Array[Array] = []
 	var colors: Array[Color] = []
@@ -128,6 +133,54 @@ static func node_geometry(n: SvgNode, xf: Transform2D, alpha: float = 1.0,
 	if not stroke_first:
 		_append_stroke(n, xf, alpha, unit, rings, closed_flags,
 			polygons, holes, colors, paint, pattern_recipe_ids, tint_target)
+	if clipped:
+		_apply_clip(clip, offset, polygons, holes, colors, paint, tint_target)
+	return out
+
+
+## Clips everything this node emitted to `clip` (world space, already offset-free -- the caller's
+## `offset` is applied to the geometry but not to the clip, so it is applied here).
+##
+## Holes ride along unchanged, which is exact rather than approximate: (A ∩ C) \ H is the same set as
+## (A \ H) ∩ C, so a hole outside the surviving region simply never gets consulted.
+static func _apply_clip(clip: Array[PackedVector2Array], offset: Vector2,
+		polygons: Array[PackedVector2Array], holes: Array[Array], colors: Array[Color],
+		paint: Array[Callable], tint_target: Array[bool]) -> void:
+	var shifted: Array[PackedVector2Array] = []
+	for c in clip:
+		var moved := PackedVector2Array()
+		moved.resize(c.size())
+		for i in c.size():
+			moved[i] = c[i] + offset
+		shifted.append(moved)
+
+	var out_polys: Array[PackedVector2Array] = []
+	var out_holes: Array[Array] = []
+	var out_colors: Array[Color] = []
+	var out_paint: Array[Callable] = []
+	var out_tint: Array[bool] = []
+	for i in polygons.size():
+		# A clip that survived as nothing removes everything; one that contains the shape returns it
+		# unchanged, which is what makes Figma's whole-artboard root clip free.
+		for piece in _clip_one(polygons[i], shifted):
+			out_polys.append(piece)
+			out_holes.append(holes[i])
+			out_colors.append(colors[i])
+			out_paint.append(paint[i])
+			out_tint.append(tint_target[i])
+	polygons.assign(out_polys)
+	holes.assign(out_holes)
+	colors.assign(out_colors)
+	paint.assign(out_paint)
+	tint_target.assign(out_tint)
+
+
+static func _clip_one(poly: PackedVector2Array, clip: Array[PackedVector2Array]) -> Array[PackedVector2Array]:
+	var out: Array[PackedVector2Array] = []
+	for c in clip:
+		for piece in Geometry2D.intersect_polygons(poly, c):
+			if piece.size() >= 3 and not Geometry2D.is_polygon_clockwise(piece):
+				out.append(piece)
 	return out
 
 

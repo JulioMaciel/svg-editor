@@ -9,10 +9,14 @@ extends RefCounted
 ## with correct inheritance, and linear/radial gradients from `defs` (including `objectBoundingBox`
 ## units, `gradientTransform` and `href` stop inheritance).
 ##
-## What it does NOT model, and marks `needs_raster` on instead of dropping: `text`, `image`,
-## `clipPath`/`mask`/`filter` references, and `pattern` fills. Those subtrees still reach the atlas
-## through SvgFlatten's raster fallback -- the same graceful-degrade convention the rest of this
-## codebase uses -- and every one of them is reported in `warnings` so the UI can say what happened.
+## `clip-path` is resolved ANALYTICALLY, to real geometry SvgFlatten intersects against -- see
+## _flag_raster_refs for why that matters far more than it sounds.
+##
+## What it does NOT model: `text`, `image`, `use`, `mask`, `filter` and `pattern` fills. Those are
+## kept as `needs_raster` nodes rather than dropped silently, and every one is reported in
+## `warnings` so the UI can say what happened. Nothing consumes `needs_raster` yet, so such content
+## does not reach the export -- see .claude/docs/SVG_ASSETS.md for why the planned raster fallback
+## cannot rescue text or pattern in particular (Godot's bundled SVG rasterizer draws neither).
 ##
 ## Coordinates land in GRID CELLS, not SVG user units: the root's viewBox/width/height give the
 ## viewport transform, and `px_per_cell` divides it down to cells, all folded into a single
@@ -38,6 +42,8 @@ const INHERITED_PROPS = ["fill", "fill-opacity", "fill-rule", "stroke", "stroke-
 var _tree: SvgTree = null
 var _warnings := PackedStringArray()
 var _gradients: Dictionary[String, Dictionary] = {}
+## clipPath id -> its geometry, collected in the same pre-pass as gradients.
+var _clips: Dictionary[String, Array] = {}
 var _px_per_cell: float = 16.0
 
 
@@ -52,11 +58,13 @@ func _run(text: String, px_per_cell: int) -> Dictionary:
 	_tree = SvgTree.new()
 	_warnings = PackedStringArray()
 	_gradients = {}
+	_clips = {}
 	_px_per_cell = float(maxi(px_per_cell, 1))
 
 	# Two passes: gradients can be referenced before they are declared (a `defs` block at the bottom
 	# of the file is common), so collect every gradient first, then build the tree.
 	_collect_gradients(text)
+	_collect_clips(text)
 
 	var p := XMLParser.new()
 	if p.open_buffer(text.to_utf8_buffer()) != OK:
@@ -117,7 +125,7 @@ func _walk(p: XMLParser) -> void:
 			style_stack.append(root_style)
 			continue
 
-		if name == "defs" or IGNORED_ELEMENTS.has(name) or _is_gradient_element(name):
+		if name == "defs" or name == "clipPath" or IGNORED_ELEMENTS.has(name) or _is_gradient_element(name):
 			# Gradients were already collected in pass one; skip the subtree wholesale.
 			if not empty:
 				skip_depth += 1
@@ -182,7 +190,7 @@ func _make_element(name: String, p: XMLParser, parent: int, style: Dictionary) -
 		r.name = _node_name(p, name)
 		r.transform = _parse_transform(_attr(p, "transform"))
 		r.needs_raster = true
-		_warn("<%s> is not editable; it will be baked as an image." % name)
+		_warn("<%s> is not editable and is dropped from the export." % name)
 		return rid
 
 	var subpaths := _geometry_for(name, p)
@@ -438,6 +446,52 @@ static func _is_gradient_element(name: String) -> bool:
 
 ## Scans the whole document for gradient definitions before the tree walk, so a `defs` block placed
 ## after the geometry that references it still resolves.
+## Collects every `<clipPath>`'s geometry, in the same pre-pass as gradients and for the same
+## reason: a defs block placed after the content that references it must still resolve. Only
+## `clipPathUnits="userSpaceOnUse"` (the default) is honored -- objectBoundingBox units would need
+## the referencing element's bbox, which is not known here; such a clip is skipped with a warning
+## rather than applied in the wrong space.
+func _collect_clips(text: String) -> void:
+	var p := XMLParser.new()
+	if p.open_buffer(text.to_utf8_buffer()) != OK:
+		return
+	var current: String = ""
+	var depth := 0
+	while p.read() == OK:
+		var t := p.get_node_type()
+		if t == XMLParser.NODE_ELEMENT_END:
+			if p.get_node_name() == "clipPath":
+				current = ""
+				depth = 0
+			continue
+		if t != XMLParser.NODE_ELEMENT:
+			continue
+		var name := p.get_node_name()
+		if name == "clipPath":
+			current = _attr(p, "id")
+			depth = 0
+			if current.is_empty():
+				continue
+			if _attr(p, "clipPathUnits") == "objectBoundingBox":
+				_warn("An objectBoundingBox clip-path was ignored.")
+				current = ""
+				continue
+			_clips[current] = [] as Array[SvgSubpath]
+			if p.is_empty():
+				current = ""
+			continue
+		if current.is_empty():
+			continue
+		# A clip shape may carry its own transform, which has to be baked into the geometry here --
+		# the clip is stored as plain subpaths with nowhere else to keep it.
+		var xf := _parse_transform(_attr(p, "transform"))
+		var shapes := _geometry_for(name, p)
+		var acc: Array[SvgSubpath] = _clips[current]
+		for sp in shapes:
+			acc.append(sp.transformed(xf) if xf != Transform2D.IDENTITY else sp)
+		_clips[current] = acc
+
+
 func _collect_gradients(text: String) -> void:
 	var p := XMLParser.new()
 	if p.open_buffer(text.to_utf8_buffer()) != OK:
@@ -525,12 +579,24 @@ func _opacity_of(p: XMLParser) -> float:
 	return _clamp01(_to_float(String(style.get("opacity", _attr(p, "opacity", "1"))), 1.0))
 
 
-## Marks the node for the raster fallback when it references something the flattener cannot express.
+## Resolves a clip-path to real geometry, and marks the node for the raster fallback for the
+## references that genuinely need pixels.
+##
+## clip-path is handled ANALYTICALLY rather than rasterized, which matters more than it sounds:
+## Figma wraps every export in a root group clipped to the artboard rect, so treating a clip as
+## "needs raster" would flag the whole document and throw away the crisp SDF for all of it. An
+## intersection against a clip that contains the art is a no-op, so that common case costs nothing.
 func _flag_raster_refs(n: SvgNode, p: XMLParser) -> void:
-	for key in ["clip-path", "mask", "filter"]:
+	var clip_ref := _url_id(_attr(p, "clip-path"))
+	if not clip_ref.is_empty():
+		if _clips.has(clip_ref):
+			n.clip_subpaths = _clips[clip_ref]
+		else:
+			_warn("A clip-path could not be resolved and was ignored.")
+	for key in ["mask", "filter"]:
 		if p.has_attribute(key) and not p.get_named_attribute_value(key).is_empty():
 			n.needs_raster = true
-			_warn("A %s is not editable; that part will be baked as an image." % key)
+			_warn("A %s is not editable; that part is dropped from the export." % key)
 
 
 ## Stashes attributes worth preserving on a re-emit but not modelled here.

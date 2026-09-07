@@ -134,8 +134,32 @@ and scale, then user-units-to-cells via `px_per_cell` — so everything below it
 space and nothing downstream needs to know an import happened.
 
 **Nothing is silently dropped.** Unknown attributes go to `raw_attrs` verbatim and are re-emitted;
-content the analytic flattener cannot express (`text`, `image`, `use`, `clip-path`, `mask`, `filter`)
-is flagged `needs_raster`, and every degrade is reported in the returned `warnings`.
+content the analytic flattener cannot express (`text`, `image`, `use`, `mask`, `filter`, `pattern`
+fills) is flagged `needs_raster`, and every degrade is reported in the returned `warnings`.
+
+### Clip paths are resolved analytically, not rasterized
+
+This is worth more than it sounds. **Figma wraps every export in a root `<g clip-path="…">`** clipped
+to the artboard rect. Treating a clip as "needs raster" would therefore flag the *whole document* on
+the single most common input and throw away the crisp SDF for all of it.
+
+So `<clipPath>` defs are collected in the same pre-pass as gradients (a `defs` block after the
+content that references it is normal) and resolved into `SvgNode.clip_subpaths` — real geometry in
+the node's own space, which is where SVG resolves a clip: the user space of the element referencing
+it, which that element's own transform establishes. `SvgTree.draw_list` intersects clips down the
+tree and hands each entry a world-space `clip` plus a `clipped` flag — an empty list means
+"unbounded" before any clip and "nothing survives" after one. `SvgFlatten._apply_clip` then
+intersects each emitted polygon with it via Clipper.
+
+**A clip that contains the art is a no-op**, so the Figma case costs nothing: `intersect_polygons`
+hands back the original polygon unchanged.
+
+Holes ride along unchanged, which is exact rather than approximate: `(A ∩ C) \ H` is the same set as
+`(A \ H) ∩ C`, so a hole outside the surviving region simply never gets consulted.
+
+`clipPathUnits="objectBoundingBox"` is skipped with a warning — its units are fractions of the
+referencing element's bbox, which the pre-pass does not know, and applying it in the wrong space
+would silently mangle the art.
 
 ## Export — `features/svg_flatten.gd`
 
@@ -244,12 +268,28 @@ and persistence.
 
 ## Explicitly out of scope / known gaps
 
-- **The raster fallback is not built yet.** Import flags `needs_raster` and warns; `SvgFlatten`
-  lists the affected node ids in `raster_ids`, and nothing consumes them — such a node contributes
-  no geometry and does not appear in the export. The intended design is in the plan: rasterize the
-  subtree, trace its alpha contour for the SDF silhouette, and feed the image through the
-  `pattern_images` channel `PolygonSdf.bake_color` already has. Emitting a bounding-box silhouette
-  instead was rejected: the SDF drives coverage, so it would export a coloured rectangle.
+- **The raster fallback is not built.** Import flags `needs_raster` on `text`, `image`, `use`,
+  `mask`, `filter` and `pattern`-filled nodes and warns; `SvgFlatten` lists them in `raster_ids`,
+  and nothing consumes that — such a node contributes no geometry and does not reach the export.
+
+  Three measured findings shape what building it would be worth, all from probing Godot 4.7.1
+  directly (`tools/` probes, since deleted):
+  1. **Godot's bundled SVG rasterizer (ThorVG) draws `<text>` and `<pattern>` as nothing at all** —
+     0 pixels. A raster fallback therefore could never rescue either of them, which is most of the
+     motivation gone. Outline text before copying it.
+  2. `clip-path`, `mask`, `filter` and `use` *do* rasterize correctly. `clip-path` was the common
+     one and is now handled analytically instead (above), which leaves only `mask`/`filter`/`use`.
+  3. `BitMap.create_from_image_alpha` + `BitMap.opaque_to_polygons` traces an exact contour (a
+     circle came back with its precise bounding box), so the silhouette half is a solved problem if
+     it is ever wanted: rasterize the subtree over the export region, trace its alpha, feed the
+     image through the `pattern_images` channel `PolygonSdf.bake_color` already has.
+
+  Emitting a bounding-box silhouette instead of tracing was rejected outright: the SDF drives
+  coverage, so it would export a coloured rectangle.
+
+  A further wrinkle if it is built: the referenced `<mask>`/`<filter>` lives in `<defs>`, so
+  rasterizing one node in isolation needs the original document source, which is not currently
+  retained anywhere.
 - Boolean ops, masks, clip paths, `<text>`, `<use>`/`<symbol>` instancing as first-class features.
 - Components/Instances, node-graph textures, per-vertex colours: topology features with no SVG
   counterpart, unavailable on SVG assets.
