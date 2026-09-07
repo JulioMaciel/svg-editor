@@ -245,7 +245,24 @@ Gradients reuse the exact two paths a grid face uses, so they look identical acr
   that could move them together, which is precisely the difference between the two models.
 - **Toolbar** — two sibling tool columns, exactly one shown (`ToolBar.set_kind`). Grouped rather
   than toggled per button so the hand-placed `HSeparator`s are never orphaned.
-- **Ribbon** — `Paste SVG` (Ctrl+Shift+V), `New SVG`, `Copy SVG`.
+- **`ui/svg_actions_panel.gd`** — `Paste SVG` / `Copy SVG`, a `DockSection("SVG", ...)` pinned under
+  the Assets column's own `+ New` footer, shown only on an SVG document (`_apply_document_kind`,
+  same one-of-two-per-kind idiom as the Layers/SVG-Nodes DockSection pair). `expand_when_open` is
+  `false` so it stays shrink-to-content while `FileSystemPanel` above it holds the expand-fill —
+  opening the section grows the column upward from the bottom rather than eating a fixed slice of
+  the asset list, which is the literal mechanism behind "bottom-to-top." Both buttons stay
+  unconditionally enabled (no "wrong state" here, unlike `ReferencePanel`'s greyed-until-loaded
+  ones) — moved off the ribbon 2026-09 because the ribbon is global chrome and `Copy SVG` on a grid
+  document used to just log `"not the SVG kind"`. Deliberate consequence: on a grid document the
+  only route to a clipboard paste is Ctrl+Shift+V — the button path is *New → SVG asset → Paste
+  SVG*, grafting into the fresh empty tree (`_paste_svg`'s existing two-branch body needs no change
+  for this).
+- **New-kind chooser** — `New` (ribbon), the Assets column's `+ New` footer, and Ctrl+N
+  (`ShortcutActions.FILE_NEW`) all route through `EditorShell._new()`, which now opens a 2-item
+  `PopupMenu` (`_new_kind_menu`, `EditorShell.NewKind`) at the cursor instead of creating a document
+  directly — `New Grid Asset` / `New SVG Asset`. `New SVG` retired as its own ribbon button once the
+  chooser existed; `_new_svg_document()` itself is unchanged and still reachable (the chooser's SVG
+  branch, and anything else that used to call it directly).
 
 `DisplayServer.clipboard_get`/`clipboard_set` had no other caller in the repo, so nothing competes
 for them. `SVG_PASTE` is its own shortcut action rather than a branch inside `REF_PASTE`, which

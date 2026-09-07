@@ -79,6 +79,12 @@ const _LAYER_ARRANGE_LABELS: Array[String] = [
 	"Bring Layer to Front", "Bring Layer Forward", "Send Layer Backward", "Send Layer to Back",
 ]
 
+## "New" (ribbon button, Assets-column footer, and Ctrl+N all route through _new()) opens this
+## instead of creating a document directly, so which kind to create is one decision made in one
+## place regardless of which entry point asked.
+enum NewKind { GRID = 0, SVG = 1 }
+const _NEW_KIND_LABELS: Array[String] = ["New Grid Asset", "New SVG Asset"]
+
 var _doc: AssetDocument
 var _store: AssetStore  # every asset, resident in memory — see AssetStore/AssetStoreIO
 var _selection := SelectionModel.new()
@@ -150,6 +156,10 @@ var _layers: LayersPanel
 var _svg_tree_panel: SvgTreePanel
 var _svg_layers_section: DockSection
 var _grid_layers_section: DockSection
+## Paste SVG / Copy SVG, pulled off the ribbon into the bottom of the Assets column -- visible only
+## on an SVG document, same one-of-two-per-kind idiom as the Layers/SVG-Nodes pair above.
+var _svg_actions: SvgActionsPanel
+var _svg_actions_section: DockSection
 ## Which SvgNodes are selected in an SVG document. A sibling of _selection rather than a fourth kind
 ## inside it -- see SvgSelection's own doc comment.
 var _svg_selection := SvgSelection.new()
@@ -174,6 +184,7 @@ var _flip_shape_popup: DirectionPickerPopup  # opened by the toolbar's single Fl
 var _shape_picker_popup: ShapePickerPopup  # opened by right-clicking the toolbar's Add Square button
 var _arrange_menu: PopupMenu  # right-click Bring to Front/Forward/Send Backward/to Back on a Face/Shape-mode hit
 var _layer_arrange_menu: PopupMenu  # the Layer-mode counterpart: same 4 ops on the whole layer's z-order
+var _new_kind_menu: PopupMenu  # opened by "New" -- which kind (grid/SVG) to create, see NewKind
 var _settings_dialog: SettingsDialog
 var _name_label := Label.new()
 var _size_label := Label.new()
@@ -441,6 +452,12 @@ func _build_ui() -> void:
 		_layer_arrange_menu.add_item(_LAYER_ARRANGE_LABELS[i], i)
 	_layer_arrange_menu.id_pressed.connect(_on_layer_arrange_menu_action)
 
+	_new_kind_menu = PopupMenu.new()
+	add_child(_new_kind_menu)
+	for i in _NEW_KIND_LABELS.size():
+		_new_kind_menu.add_item(_NEW_KIND_LABELS[i], i)
+	_new_kind_menu.id_pressed.connect(_on_new_kind_chosen)
+
 	_settings_dialog = SettingsDialog.new()
 	add_child(_settings_dialog)
 	_settings_dialog.setup_shortcuts(_shortcuts)
@@ -557,6 +574,8 @@ func _build_ui() -> void:
 	_svg_tree_panel.lower_requested.connect(_on_svg_lower_requested)
 	_svg_tree_panel.group_requested.connect(_on_svg_group_requested)
 	_svg_tree_panel.ungroup_requested.connect(_on_svg_ungroup_requested)
+	_svg_actions.paste_requested.connect(_paste_svg)
+	_svg_actions.copy_requested.connect(_copy_as_svg)
 
 	_filesystem.new_requested.connect(_new)
 	_filesystem.refresh_requested.connect(_refresh_filesystem)
@@ -582,9 +601,19 @@ func _build_draw_view() -> HBoxContainer:
 	view.add_theme_constant_override(&"separation", 0)
 
 	var files_dock := _build_dock_column(200)
+	var files_vb := VBoxContainer.new()
+	files_vb.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	files_dock.add_child(files_vb)
 	_filesystem = FileSystemPanel.new()
 	_filesystem.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	files_dock.add_child(_filesystem)
+	files_vb.add_child(_filesystem)
+	# SVG-only actions, pinned under the asset list -- hidden on a grid document (see
+	# _apply_document_kind), and shrink-to-content so expanding it grows the column upward from the
+	# bottom rather than stealing a fixed slice of the asset list.
+	_svg_actions = SvgActionsPanel.new()
+	_svg_actions_section = DockSection.new("SVG", _svg_actions, true, false)
+	_svg_actions_section.visible = false
+	files_vb.add_child(_svg_actions_section)
 	view.add_child(files_dock)
 
 	_toolbar = ToolBar.new()
@@ -842,9 +871,6 @@ func _build_file_bar() -> PanelContainer:
 
 	hb.add_child(_file_button("New", _new))
 	hb.add_child(_file_button("Import", _open))
-	hb.add_child(_file_button("Paste SVG", _paste_svg))
-	hb.add_child(_file_button("New SVG", _new_svg_document))
-	hb.add_child(_file_button("Copy SVG", _copy_as_svg))
 	hb.add_child(_file_button("Save Copy", _save_as))
 
 	# Splitter separates the file actions above from Settings -- opens the single Settings popup
@@ -1118,6 +1144,8 @@ func _apply_document_kind() -> void:
 		_grid_layers_section.visible = not is_svg
 	if _svg_layers_section != null:
 		_svg_layers_section.visible = is_svg
+	if _svg_actions_section != null:
+		_svg_actions_section.visible = is_svg
 	_svg_selection.clear()
 	_refresh_svg_tree()
 
@@ -1283,9 +1311,19 @@ func _after_svg_change() -> void:
 
 
 # --- File actions -----------------------------------------------------------
+## Opens the kind chooser rather than creating anything directly -- ribbon "New", the Assets
+## column footer's "+ New", and Ctrl+N (ShortcutActions.FILE_NEW) all route through here, so which
+## kind gets made is one decision in one place regardless of entry point.
 func _new() -> void:
-	_new_document()
-	_ensure_window_fits_ui()
+	_new_kind_menu.popup(Rect2i(Vector2i(get_global_mouse_position()), Vector2i.ZERO))
+
+
+func _on_new_kind_chosen(id: int) -> void:
+	if id == NewKind.SVG:
+		_new_svg_document()
+	else:
+		_new_document()
+		_ensure_window_fits_ui()
 
 
 ## Ctrl+O: imports an arbitrary standalone .svgart file (e.g. one produced by "Save a copy", or sent

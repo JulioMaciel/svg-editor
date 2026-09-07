@@ -895,6 +895,41 @@ func test_a_grid_document_keeps_the_layers_dock() -> void:
 	assert_false(shell._svg_layers_section.visible)
 
 
+func test_an_svg_document_shows_the_svg_actions_section() -> void:
+	var shell := await _svg_shell()
+	assert_true(shell._svg_actions_section.visible)
+
+
+func test_a_grid_document_hides_the_svg_actions_section() -> void:
+	var shell := await _mount_shell()
+	assert_false(shell._svg_actions_section.visible)
+
+
+## --- "New" kind chooser ---------------------------------------------------------------------------
+## _new() (ribbon button, Assets-column footer, Ctrl+N) opens a PopupMenu rather than creating a
+## document directly -- can't click a PopupMenu headlessly, so these call the chosen-kind handler
+## the menu's id_pressed would, same as the arrange-menu tests do for _on_arrange_menu_action.
+
+func test_new_alone_creates_no_document() -> void:
+	var shell := await _mount_shell()
+	var key_before := shell._current_key
+	shell._new()
+	assert_eq(shell._current_key, key_before)
+
+
+func test_choosing_grid_kind_makes_a_grid_document() -> void:
+	var shell := await _mount_shell()
+	shell._on_new_kind_chosen(EditorShell.NewKind.GRID)
+	assert_false(shell._doc.is_svg())
+	assert_not_empty(shell._doc.layers.order())
+
+
+func test_choosing_svg_kind_makes_an_svg_document() -> void:
+	var shell := await _mount_shell()
+	shell._on_new_kind_chosen(EditorShell.NewKind.SVG)
+	assert_true(shell._doc.is_svg())
+
+
 func test_the_toolbar_swaps_columns_with_the_document_kind() -> void:
 	var shell := await _svg_shell()
 	assert_false(shell._toolbar._grid_group.visible)

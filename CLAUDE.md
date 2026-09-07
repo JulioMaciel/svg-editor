@@ -193,7 +193,8 @@ explicit type annotation in 155 places across 30 files, and an SVG doc simply le
 topology stores empty, so every existing `doc.faces` walk iterates zero times instead of breaking.
 (3) **UI adapts in ONE place**, `editor_shell._apply_document_kind`, reached through
 `_refresh_for_document` because `_adopt_document` funnels every new/open/import/switch through it;
-it swaps the two Layers/SVG-Nodes DockSections and the toolbar's two tool columns. The SVG halves
+it swaps the two Layers/SVG-Nodes DockSections, the toolbar's two tool columns, and the Assets
+column's SVG-only actions section (`Paste SVG`/`Copy SVG`, `ui/svg_actions_panel.gd`). The SVG halves
 are deliberate SIBLINGS of the grid ones, not modes inside them (`SvgTreePanel` vs the 1900-line
 `LayersPanel`, `SvgSelection` vs `SelectionModel`) — the two models share no semantics, only
 `PanelRow`'s row drawing. Two additions to shared code are additive by construction and must stay
