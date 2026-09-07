@@ -399,3 +399,81 @@ func test_bake_color_leaves_a_hole_to_whatever_lies_beneath() -> void:
 	var img := PolygonSdf.bake_color(polys, colors, 10, 10, 1.0, [], [], [], [], holes)
 	assert_gt(img.get_pixel(5, 5).r, 0.5, "should show the shape underneath, not the holed one")
 	assert_lt(img.get_pixel(5, 5).b, 0.5)
+
+
+## Two abutting rectangles sharing a vertical seam at world x=1.75 -- deliberately NOT on a coarse
+## texel edge, so where the bake puts the seam reveals which grid actually resolved it.
+func _seam_polygons(seam_x: float) -> Array[PackedVector2Array]:
+	return [
+		PackedVector2Array([Vector2(0, 0), Vector2(seam_x, 0), Vector2(seam_x, 1), Vector2(0, 1)]),
+		PackedVector2Array([Vector2(seam_x, 0), Vector2(4, 0), Vector2(4, 1), Vector2(seam_x, 1)]),
+	]
+
+
+func test_bake_color_defaults_to_one_hard_winner_per_texel() -> void:
+	# The historical behaviour every prior caller relies on: no blending anywhere, seam included.
+	var colors: Array[Color] = [Color.RED, Color.BLUE]
+	var img := PolygonSdf.bake_color(_seam_polygons(1.6), colors, 4, 1)
+	for x in 4:
+		var c := img.get_pixel(x, 0)
+		assert_true(c == Color(1, 0, 0, 1) or c == Color(0, 0, 1, 1),
+			"texel %d blended without being asked to: %s" % [x, c])
+
+
+func test_bake_color_edge_samples_blends_only_the_seam_texel() -> void:
+	# Texel 1 spans world x 1..2, so the seam at 1.6 crosses it; its 2x2 sub-samples land at x=1.25
+	# (red) and x=1.75 (blue) -> a half-and-half average. Its neighbours are wholly one side each,
+	# and must stay EXACTLY their own colour: only seam texels pay for antialiasing.
+	var colors: Array[Color] = [Color.RED, Color.BLUE]
+	var img := PolygonSdf.bake_color(_seam_polygons(1.6), colors, 4, 1, 1.0, [], [], [], [], [], 2)
+	var seam := img.get_pixel(1, 0)
+	assert_gt(seam.r, 0.4)
+	assert_lt(seam.r, 0.6)
+	assert_gt(seam.b, 0.4)
+	assert_lt(seam.b, 0.6)
+	assert_eq(img.get_pixel(0, 0), Color(1, 0, 0, 1), "a texel away from the seam must not soften")
+	assert_eq(img.get_pixel(3, 0), Color(0, 0, 1, 1))
+
+
+func test_bake_color_edge_samples_average_premultiplied() -> void:
+	# A transparent polygon's own RGB must never leak into the average -- the same reason the stored
+	# form is premultiplied at all (DEVLOG (10)'s dark fringe). Blending an opaque WHITE against a
+	# transparent WHITE gives (0.5, 0.5, 0.5, 0.5) premultiplied, i.e. still white once the shader
+	# un-premultiplies -- not the 0.75-alpha grey a straight-alpha average would store.
+	var colors: Array[Color] = [Color(1, 1, 1, 1), Color(1, 1, 1, 0)]
+	var img := PolygonSdf.bake_color(_seam_polygons(1.6), colors, 4, 1, 1.0, [], [], [], [], [], 2)
+	var seam := img.get_pixel(1, 0)
+	assert_gt(seam.a, 0.4)
+	assert_lt(seam.a, 0.6)
+	assert_true(absf(seam.r - seam.a) < 0.01, "premultiplied white stays rgb == alpha, got %s" % seam)
+
+
+func test_bake_color_upscale_produces_a_finer_image_of_the_same_area() -> void:
+	var colors: Array[Color] = [Color.RED, Color.BLUE]
+	var img := PolygonSdf.bake_color(_seam_polygons(1.75), colors, 4, 1, 1.0, [], [], [], [], [], 2, 4)
+	assert_eq(img.get_size(), Vector2i(16, 4))
+
+
+func test_bake_color_upscale_resolves_the_seam_on_the_fine_grid() -> void:
+	# The fast path used to bake coarse and Image.resize(INTERPOLATE_NEAREST) up, which snapped this
+	# seam to the nearest COARSE texel edge (world x=2.0, fine texel 8). Resolving inside the seam
+	# texel puts it where it belongs, at 1.75 -- fine texel 7 (world 1.75..2.0) is already blue.
+	var colors: Array[Color] = [Color.RED, Color.BLUE]
+	var img := PolygonSdf.bake_color(_seam_polygons(1.75), colors, 4, 1, 1.0, [], [], [], [], [], 2, 4)
+	assert_eq(img.get_pixel(6, 0), Color(1, 0, 0, 1), "world 1.5..1.75 is still the left polygon")
+	assert_eq(img.get_pixel(7, 0), Color(0, 0, 1, 1), "world 1.75..2.0 belongs to the right polygon")
+	var coarse := PolygonSdf.bake_color(_seam_polygons(1.75), colors, 4, 1)
+	coarse.resize(16, 4, Image.INTERPOLATE_NEAREST)
+	assert_eq(coarse.get_pixel(7, 0), Color(1, 0, 0, 1), "the old nearest upscale really did snap it")
+
+
+func test_bake_color_upscale_without_edge_samples_matches_the_old_nearest_upscale() -> void:
+	# edge_samples defaults to 1 = no seam refinement at all, so `upscale` alone must reproduce the
+	# Image.resize(INTERPOLATE_NEAREST) the fast path used to do by hand, texel for texel.
+	var colors: Array[Color] = [Color.RED, Color.BLUE]
+	var img := PolygonSdf.bake_color(_seam_polygons(1.75), colors, 4, 1, 1.0, [], [], [], [], [], 1, 4)
+	var coarse := PolygonSdf.bake_color(_seam_polygons(1.75), colors, 4, 1)
+	coarse.resize(16, 4, Image.INTERPOLATE_NEAREST)
+	for y in 4:
+		for x in 16:
+			assert_eq(img.get_pixel(x, y), coarse.get_pixel(x, y), "texel (%d,%d)" % [x, y])

@@ -232,43 +232,127 @@ static func nearest_polygon_index(p: Vector2, polygons: Array[PackedVector2Array
 ## `GamePreviewRenderer`'s shader un-premultiplies once, right after its own texture sample (before
 ## Godot's own straight-alpha blend), so a transparent texel's contribution to a bilinear blend is
 ## always (0,0,0) regardless of its nominal RGB, never an arbitrary dark color.
+## `edge_samples` (default 1 = the historical hard-nearest bake, byte-identical) antialiases the
+## boundaries BETWEEN two polygons: a texel whose 3x3 neighborhood doesn't all resolve to the same
+## winning polygon is resolved `edge_samples`^2 times over its own footprint and averaged in
+## PREMULTIPLIED space instead of taking one hard winner. This is the only antialiasing internal
+## seams can get -- `bake`'s SDF is a UNION, so every boundary interior to the silhouette (a Border
+## face's rim against the shape it sits behind, a ferrule against a handle, a shading blob) is erased
+## from it and reaches the game through THIS texture alone; hard-nearest there is what made a
+## hand-authored grid asset read as pixel art in-game while an SVG asset -- whose visible content is
+## stroke ribbons that DO survive the union -- came out smooth. See .claude/docs/
+## PREVIEW_CRISP_EDGES.md "Internal seams". Only boundary texels pay the extra samples; a flat
+## interior still resolves exactly once.
+## `upscale` (default 1) returns an image `upscale` times finer than `width`x`height` on both axes,
+## resolving the boundary texels above at that finer grid while filling each interior texel's whole
+## block from its ONE resolved color. Strictly for the flat-fill fast path (see
+## AtlasExportCoordinator._bake_job's `needs_hi_res_color`), which used to bake coarse and
+## `Image.resize(INTERPOLATE_NEAREST)` up -- that quantized every internal seam to the coarse grid,
+## the single biggest source of the stair-stepping above. The block fill is exact only because a
+## flat fill has zero spatial frequency; never pass `upscale > 1` alongside a gradient/pattern
+## (`paint`/`pattern_images`) fill, whose color genuinely varies within a coarse texel.
 static func bake_color(polygons: Array[PackedVector2Array], colors: Array[Color], width: int, height: int,
 		cell_size: float = 1.0, pattern_images: Array[Image] = [], pattern_uv_scale: Array[float] = [],
-		paint: Array[Callable] = [], uv_offsets: Array[Vector2] = [], holes: Array = []) -> Image:
-	var img := Image.create(width, height, false, Image.FORMAT_RGBA8)
+		paint: Array[Callable] = [], uv_offsets: Array[Vector2] = [], holes: Array = [],
+		edge_samples: int = 1, upscale: int = 1) -> Image:
+	var up := maxi(1, upscale)
+	var samples := maxi(1, edge_samples)
+	var img := Image.create(width * up, height * up, false, Image.FORMAT_RGBA8)
 	if polygons.is_empty():
 		return img
 	var bboxes := _bboxes_of(polygons)  # see bake()'s own comment -- precomputed once, not per pixel
+	# One winner per COARSE texel, resolved once up front: it doubles as the "is this texel on a seam
+	# between two polygons" test below, so the expensive supersampling only runs where it changes
+	# anything (a perimeter, not an area).
+	var winners := PackedInt32Array()
+	winners.resize(width * height)
 	for y in height:
 		for x in width:
 			var p := Vector2((x + 0.5) * cell_size, (y + 0.5) * cell_size)
-			var idx := nearest_polygon_index(p, polygons, bboxes, holes)
-			var c: Color
-			var sampler: Callable = paint[idx] if idx < paint.size() else Callable()
-			var pattern: Image = pattern_images[idx] if idx < pattern_images.size() else null
-			var uv_p: Vector2 = p - uv_offsets[idx] if idx < uv_offsets.size() else p
-			if sampler.is_valid() and pattern != null:
-				# NEW (2026-08-18): a gradient tint over a linked texture -- sample the pattern
-				# (same wrapped-UV math as the pattern-only branch below) then multiply it by the
-				# gradient's own per-pixel color at this point, component-wise. `pattern` was baked
-				# NEUTRAL/white by the caller specifically for this case (see
-				# AtlasExportCoordinator._build_pattern_arrays) so this multiply is the tint.
-				var raw_scale := pattern_uv_scale[idx] if idx < pattern_uv_scale.size() else 0.0001
-				var uv := uv_p / maxf(raw_scale, 0.0001)
-				var px := clampi(int(fposmod(uv.x, 1.0) * pattern.get_width()), 0, pattern.get_width() - 1)
-				var py := clampi(int(fposmod(uv.y, 1.0) * pattern.get_height()), 0, pattern.get_height() - 1)
-				var pat_c := pattern.get_pixel(px, py)
-				var tint_c: Color = sampler.call(p)
-				c = Color(pat_c.r * tint_c.r, pat_c.g * tint_c.g, pat_c.b * tint_c.b, pat_c.a * tint_c.a)
-			elif sampler.is_valid():
-				c = sampler.call(p)
-			elif pattern != null:
-				var raw_scale := pattern_uv_scale[idx] if idx < pattern_uv_scale.size() else 0.0001
-				var uv := uv_p / maxf(raw_scale, 0.0001)
-				var px := clampi(int(fposmod(uv.x, 1.0) * pattern.get_width()), 0, pattern.get_width() - 1)
-				var py := clampi(int(fposmod(uv.y, 1.0) * pattern.get_height()), 0, pattern.get_height() - 1)
-				c = pattern.get_pixel(px, py)
-			else:
-				c = colors[idx]
-			img.set_pixel(x, y, Color(c.r * c.a, c.g * c.a, c.b * c.a, c.a))
+			winners[y * width + x] = nearest_polygon_index(p, polygons, bboxes, holes)
+	var sub := cell_size / float(up)
+	for y in height:
+		for x in width:
+			if samples == 1 or not _winner_varies(winners, width, height, x, y):
+				var p := Vector2((x + 0.5) * cell_size, (y + 0.5) * cell_size)
+				var flat := _premultiplied(_color_at(p, winners[y * width + x], colors,
+					pattern_images, pattern_uv_scale, paint, uv_offsets))
+				for by in up:
+					for bx in up:
+						img.set_pixel(x * up + bx, y * up + by, flat)
+				continue
+			for by in up:
+				for bx in up:
+					var acc := Color(0.0, 0.0, 0.0, 0.0)
+					for sy in samples:
+						for sx in samples:
+							var sp := Vector2(
+								x * cell_size + (bx + (sx + 0.5) / float(samples)) * sub,
+								y * cell_size + (by + (sy + 0.5) / float(samples)) * sub)
+							var si := nearest_polygon_index(sp, polygons, bboxes, holes)
+							acc += _premultiplied(_color_at(sp, si, colors, pattern_images,
+								pattern_uv_scale, paint, uv_offsets))
+					img.set_pixel(x * up + bx, y * up + by, acc * (1.0 / float(samples * samples)))
 	return img
+
+
+## True when any of the 8 neighbors of coarse texel (x, y) resolves to a different winning polygon
+## than (x, y) itself -- i.e. a polygon-to-polygon seam passes through this texel's own footprint, so
+## a single hard winner would draw it as a pixel-grid stair step. Out-of-bounds neighbors are skipped
+## rather than counted as different: the bake rect's own border sits in the nearest-polygon halo,
+## which is uniform by construction.
+static func _winner_varies(winners: PackedInt32Array, width: int, height: int, x: int, y: int) -> bool:
+	var here := winners[y * width + x]
+	for dy in range(-1, 2):
+		for dx in range(-1, 2):
+			var nx := x + dx
+			var ny := y + dy
+			if nx < 0 or ny < 0 or nx >= width or ny >= height:
+				continue
+			if winners[ny * width + nx] != here:
+				return true
+	return false
+
+
+## The fill color polygon `idx` contributes at world point `p` — the gradient-over-pattern composite,
+## gradient-only, pattern-only and flat-swatch branches bake_color has always had, factored out so
+## both the one-sample and the supersampled path resolve a color identically. Straight (NOT
+## premultiplied) alpha — see `_premultiplied`, applied by the caller once per stored texel.
+static func _color_at(p: Vector2, idx: int, colors: Array[Color], pattern_images: Array[Image],
+		pattern_uv_scale: Array[float], paint: Array[Callable], uv_offsets: Array[Vector2]) -> Color:
+	if idx < 0:
+		return Color(0.0, 0.0, 0.0, 0.0)
+	var sampler: Callable = paint[idx] if idx < paint.size() else Callable()
+	var pattern: Image = pattern_images[idx] if idx < pattern_images.size() else null
+	var uv_p: Vector2 = p - uv_offsets[idx] if idx < uv_offsets.size() else p
+	if sampler.is_valid() and pattern != null:
+		# NEW (2026-08-18): a gradient tint over a linked texture -- sample the pattern
+		# (same wrapped-UV math as the pattern-only branch below) then multiply it by the
+		# gradient's own per-pixel color at this point, component-wise. `pattern` was baked
+		# NEUTRAL/white by the caller specifically for this case (see
+		# AtlasExportCoordinator._build_pattern_arrays) so this multiply is the tint.
+		var pat_c := _pattern_texel(pattern, uv_p, idx, pattern_uv_scale)
+		var tint_c: Color = sampler.call(p)
+		return Color(pat_c.r * tint_c.r, pat_c.g * tint_c.g, pat_c.b * tint_c.b, pat_c.a * tint_c.a)
+	if sampler.is_valid():
+		return sampler.call(p)
+	if pattern != null:
+		return _pattern_texel(pattern, uv_p, idx, pattern_uv_scale)
+	return colors[idx]
+
+
+## One hard (nearest, wrapped-UV) texel of polygon `idx`'s linked pattern image at world point
+## `uv_p` — `pattern_uv_scale = recipe.tiling / px_per_cell`, mirroring CanvasView's own UV formula.
+static func _pattern_texel(pattern: Image, uv_p: Vector2, idx: int, pattern_uv_scale: Array[float]) -> Color:
+	var raw_scale := pattern_uv_scale[idx] if idx < pattern_uv_scale.size() else 0.0001
+	var uv := uv_p / maxf(raw_scale, 0.0001)
+	var px := clampi(int(fposmod(uv.x, 1.0) * pattern.get_width()), 0, pattern.get_width() - 1)
+	var py := clampi(int(fposmod(uv.y, 1.0) * pattern.get_height()), 0, pattern.get_height() - 1)
+	return pattern.get_pixel(px, py)
+
+
+## `rgb * a, a` — the storage form every texel of a baked color page takes, so `filter_linear` can
+## only ever blend a transparent texel's contribution toward (0,0,0) instead of its own arbitrary
+## underlying RGB (DEVLOG (10)'s dark fringe). See bake_color's own doc comment.
+static func _premultiplied(c: Color) -> Color:
+	return Color(c.r * c.a, c.g * c.a, c.b * c.a, c.a)

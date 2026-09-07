@@ -644,3 +644,57 @@ func test_terrain_undersized_fill_logs_coverage_warning() -> void:
 		if l.contains("does not fully cover"):
 			saw_warning = true
 	assert_true(saw_warning)
+
+
+## A manifest written by an older bake format must invalidate the whole cache, not just the assets
+## whose content changed: `content_hash` fingerprints the stored document, never the math that turned
+## it into pixels, so without this a bake fix would never reach an asset nobody has edited since.
+func test_manifest_version_mismatch_rebakes_every_asset() -> void:
+	var c := _coordinator()
+	var store := _flat_store(["chair", "goblin"])
+	assert_true(await c.run_export(store))
+
+	var manifest_path := _TARGET_DIR.path_join("atlas_manifest.json")
+	var f := FileAccess.open(manifest_path, FileAccess.READ)
+	var parsed: Variant = JSON.parse_string(f.get_as_text())
+	f.close()
+	var doc: Dictionary = parsed
+	doc["version"] = AtlasManifest.VERSION - 1
+	var w := FileAccess.open(manifest_path, FileAccess.WRITE)
+	w.store_string(JSON.stringify(doc, "\t"))
+	w.close()
+
+	var lines: Array[String] = []
+	c.export_item_logged.connect(func(m: String) -> void: lines.append(m))
+	assert_true(await c.run_export(store))
+
+	var rebaked: Array[String] = []
+	var cached: Array[String] = []
+	var announced := false
+	for l in lines:
+		if l.begins_with("baked "):
+			rebaked.append(l)
+		if l.begins_with("cached "):
+			cached.append(l)
+		if l.begins_with("atlas format changed"):
+			announced = true
+	assert_true(announced, "the wholesale invalidation should be logged once, not silently")
+	assert_empty(cached)
+	assert_size(rebaked, 2)
+
+
+## The flat-fill fast path hands PolygonSdf.bake_color its own upscale instead of resizing after the
+## fact, so the color page must still come out COLOR_BAKE_MULTIPLIER times the recorded rect.
+func test_flat_asset_color_page_still_bakes_at_the_color_multiplier() -> void:
+	var c := _coordinator()
+	assert_true(await c.run_export(_flat_store(["chair"])))
+	var m := AtlasManifest.read(_TARGET_DIR.path_join("atlas_manifest.json"))
+	assert_true(m["ok"])
+	var entries: Dictionary = m["entries"]
+	var rect: Rect2i = (entries["chair"] as AtlasManifest.Entry).rect
+	var color_page := Image.new()
+	assert_eq(color_page.load(_TARGET_DIR.path_join("atlas_color_0.png")), OK)
+	var mult := GamePreviewRenderer.COLOR_BAKE_MULTIPLIER
+	assert_true(color_page.get_width() >= (rect.position.x + rect.size.x) * mult)
+	assert_eq(color_page.get_pixel((rect.position.x + rect.size.x / 2) * mult,
+		(rect.position.y + rect.size.y / 2) * mult), Color(1, 0, 0, 1))

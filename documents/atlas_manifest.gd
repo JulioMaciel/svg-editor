@@ -55,6 +55,16 @@ extends RefCounted
 ## `parse` defaults tile_period to 0 and terrain_family to "", same graceful-degrade every prior
 ## version bump here used.
 
+## v10: no format change at all -- the version bump exists to INVALIDATE the whole-asset export
+## cache. `run_export`'s cache hit is keyed on an asset's `content_hash`, which fingerprints the
+## stored document, not the bake that produced its pixels: a change to the baking math itself
+## (2026-09-07's internal-seam antialiasing, `PolygonSdf.bake_color`'s `edge_samples`/`upscale`)
+## would otherwise leave every unchanged asset shipping its stale pre-fix pixels forever. So
+## `run_export` now requires the old manifest's `version` to equal `VERSION` before trusting any
+## cached region, and any future bake-math change bumps this same constant instead of inventing its
+## own invalidation flag.
+const VERSION := 10
+
 class Entry extends RefCounted:
 	var asset_name: String
 	var source_path: String
@@ -109,7 +119,7 @@ static func build(entries: Array[Entry], sdf_page_files: PackedStringArray, colo
 	for d in page_dims:
 		dims.append({"w": d.x, "h": d.y})
 	return {
-		"version": 9,
+		"version": VERSION,
 		"page_size": page_size,
 		"page_dims": dims,
 		"shader": shader_filename,

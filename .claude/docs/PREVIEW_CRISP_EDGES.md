@@ -80,7 +80,10 @@ void fragment() {
     two faces of the same asset* (a terrain patch, a tree's layered canopy, a rock's shading blob)
     only shows up in `color_tex`, and nearest-filtering it rendered those internal seams raw
     pixel-blocky — the exact problem this feature exists to fix, just relocated. Switching to
-    `filter_linear` fixes it, and was originally safe against reintroducing (10)'s dark-fringe bug
+    `filter_linear` softens it (**not** "fixes it" — that claim stood here until 2026-09-07, when the
+    seams turned out to still ship as visible stair steps because the bake put them on the coarse
+    grid with a hard per-texel winner; see "Internal seams" below for the actual fix), and was
+    originally safe against reintroducing (10)'s dark-fringe bug
     (which was blending toward a genuinely *transparent* background texel in the old raw-raster
     path) on the reasoning that "any real asset is opaque everywhere in this texture, so linear
     sampling only ever blends between two real face colors, never toward transparency" — true for a
@@ -180,6 +183,67 @@ void fragment() {
   the full render resolution regardless of fill kind. Real bake-time cost, accepted (offline export
   time, not runtime): `bake_w`×`bake_h` was already the SDF pass's dominant cost, and this multiplies
   it by `SDF_RENDER_MULTIPLIER²` (16x) same as color's own resolution bump did.
+
+## Internal seams — the color page is the ONLY carrier of a boundary inside the silhouette (2026-09-07)
+
+**The bug.** A hand-authored grid asset rendered in the game as pixel art — every outline a visible
+staircase — while an imported SVG asset next to it rendered perfectly smooth. Both go through the
+identical shader and the identical bake, so the difference wasn't the shader at all:
+
+- `bake` is a **UNION** SDF (`union_signed_distance`, min over polygons). It encodes an asset's outer
+  silhouette and nothing else: the moment two faces overlap or abut, the boundary *between* them is
+  erased from the field. A Border face's black rim against the shape it sits behind, a ferrule
+  against a handle, a shading blob over a body — all invisible to the SDF.
+- So every such boundary reaches the game through `bake_color`'s page **alone**, which picked ONE
+  hard winner per texel (`nearest_polygon_index`), and — on the flat-fill fast path — picked it on
+  the COARSE `bake_w`×`bake_h` grid and `Image.resize(INTERPOLATE_NEAREST)`'d the result up to the
+  color page's own `COLOR_BAKE_MULTIPLIER`-finer dims. The generated demo places a sprite at exactly
+  its packing rect size, so that coarse grid is ~one texel per world unit: at any zoom past 1:1, one
+  stair step per screen pixel or worse, in a shape whose outlines are *all* internal seams.
+- The SVG asset only looked fine by accident of content: its visible artwork is stroke ribbons
+  (`SvgFlatten` → Clipper outlines), which don't overlap each other, so they survive the union and
+  ride the analytic SDF. Give an SVG asset a filled body behind its strokes and it stair-steps
+  identically — this was never a grid-vs-SVG difference (`.claude/docs/SVG_ASSETS.md`).
+
+**The fix — antialias the seams at bake time; the shader is unchanged.** Two additions to
+`PolygonSdf.bake_color`, both opt-in trailing params so every prior caller stays byte-identical:
+
+- **`edge_samples`** (`GamePreviewRenderer.COLOR_EDGE_SAMPLES` = 2, i.e. 2×2): a texel whose own 3×3
+  neighborhood doesn't all resolve to the same winning polygon is resolved once per sub-sample and
+  averaged in PREMULTIPLIED space (the same storage form, for the same DEVLOG (10) reason — a
+  transparent sub-sample can only ever pull the average toward transparent). Winners are computed
+  once into a coarse index map up front, which doubles as the "is this texel on a seam" test, so only
+  a perimeter pays the extra samples, never an area.
+- **`upscale`**: returns an image `upscale`× finer on both axes, resolving those seam texels at the
+  fine grid while filling each interior texel's whole block from its one resolved color. This
+  replaces the fast path's `Image.resize(INTERPOLATE_NEAREST)` — same output dims, same speed class,
+  but the seam lands where the geometry actually puts it instead of snapping to the coarse grid.
+  Exact **only** for flat fills (zero spatial frequency); never pass it alongside `paint`/
+  `pattern_images`, whose color genuinely varies within a coarse texel. `_bake_job`'s hi-res
+  (gradient/pattern) branch passes `edge_samples` alone.
+
+**Cache invalidation is part of the fix.** `run_export`'s whole-asset cache keys on `content_hash`,
+which fingerprints the stored document — never the math that turned it into pixels — so a bake fix
+reaches exactly zero unedited assets on its own. `AtlasManifest.VERSION` (bumped to 10) is now
+required to match before any cached region is trusted; a mismatch logs one line and re-bakes
+everything. **Any future change to bake math bumps that same constant.**
+
+**Verifying a render change without launching anything.** CLAUDE.md forbids launching the built EXE
+(or the game) for a visual check, and this class of bug is invisible in every individual artifact —
+the SDF page and the color page each look correct alone. Two headless tools close that gap:
+`tools/export_atlas_headless.gd` (+ its `.tscn`) runs a real Atlas Export of the real library into
+`user://atlas_export_diag`, and `tools/sim_game_shader.gd` re-implements the shipped shader's
+`fragment()` on CPU over any atlas dir's manifest + pages, writing a composited PNG per asset at a
+chosen zoom. Point the latter at two dirs for a genuine before/after. Its fragment math is a hand-kept
+mirror of `GamePreviewRenderer._ATLAS_COMMON_SRC` — update both together.
+
+**Still true after this fix:** an internal seam is antialiased at the color page's resolution, not
+reconstructed analytically the way the silhouette is. Zoom far enough past the bake density and it
+softens rather than staying razor-crisp, where the silhouette stays exact at any zoom. Giving seams
+their own analytic field would need a second distance channel *plus* the neighboring color at each
+texel (the winner's color alone can't blend against anything) — deliberately not built; the shipped
+color page is already `COLOR_BAKE_MULTIPLIER`× finer than an asset's world size, which covers the
+zoom range the game actually uses.
 
 ## Exporting to the game — one shared atlas, one shader, MultiMesh2D-ready
 

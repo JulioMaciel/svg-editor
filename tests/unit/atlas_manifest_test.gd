@@ -22,7 +22,7 @@ func test_build_shape_multi_asset() -> void:
 	var color_pages := PackedStringArray(["atlas_color_0.png", "atlas_color_1.png"])
 	var page_dims: Array[Vector2i] = [Vector2i(512, 512), Vector2i(256, 256)]
 	var d := AtlasManifest.build(entries, sdf_pages, color_pages, 4096, page_dims, "crisp_edges_atlas.gdshader", 1.0, "2026-08-16T12:00:00")
-	assert_eq(int(d["version"]), 9)
+	assert_eq(int(d["version"]), AtlasManifest.VERSION)
 	assert_eq(int(d["page_size"]), 4096)
 	assert_eq(String(d["shader"]), "crisp_edges_atlas.gdshader")
 	assert_eq(float(d["spread_cells"]), 1.0)
@@ -88,7 +88,7 @@ func test_parse_reconstructs_entries_from_built_json() -> void:
 		[Vector2i(128, 128)], "shader.gdshader", 1.5, "2026-08-16T09:00:00")
 	var parsed := AtlasManifest.parse(d)
 	assert_true(parsed["ok"])
-	assert_eq(int(parsed["version"]), 9)
+	assert_eq(int(parsed["version"]), AtlasManifest.VERSION)
 	assert_eq(int(parsed["page_size"]), 1024)
 	assert_eq(String(parsed["shader"]), "shader.gdshader")
 	assert_eq(float(parsed["spread_cells"]), 1.5)

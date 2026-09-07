@@ -103,8 +103,16 @@ func run_export(store: AssetStore) -> bool:
 	# sharing one source_path (see AtlasManifest's own v8 doc comment), sorted by variant_index so a
 	# cache hit recovers every sibling in a stable, deterministic order.
 	var old := AtlasManifest.read(manifest_path)
+	# A manifest written by an older BAKE format is not reusable even where a content hash matches:
+	# the hash fingerprints the stored document, never the math that turned it into pixels. Dropping
+	# the whole cache on a version mismatch is what makes a bake fix (2026-09-07's internal-seam
+	# antialiasing) actually reach assets nobody has edited since -- see AtlasManifest.VERSION.
+	var cache_usable: bool = old["ok"] and int(old["version"]) == AtlasManifest.VERSION
+	if old["ok"] and not cache_usable:
+		export_item_logged.emit("atlas format changed (manifest v%d -> v%d) -- re-baking every asset" % [
+			int(old["version"]), AtlasManifest.VERSION])
 	var old_by_key: Dictionary[String, Array] = {}
-	if old["ok"]:
+	if cache_usable:
 		for entry: AtlasManifest.Entry in (old["entries"] as Dictionary).values():
 			if not old_by_key.has(entry.source_path):
 				old_by_key[entry.source_path] = [] as Array[AtlasManifest.Entry]
@@ -172,7 +180,7 @@ func run_export(store: AssetStore) -> bool:
 				await get_tree().process_frame
 				continue
 			cache_tag = " [cache: stale]"  # hash matched but not every sibling's old page/rect could be recovered
-		elif old["ok"]:
+		elif cache_usable:
 			cache_tag = " [cache: new]" if old_entries.is_empty() else " [cache: changed]"
 		# else: no prior manifest at all -- leave cache_tag empty, no per-asset noise on a first export
 
@@ -450,13 +458,21 @@ func run_export(store: AssetStore) -> bool:
 ##
 ## `job["needs_hi_res_color"]` (set in run_export's prep phase) picks the color pass's own
 ## resolution: true bakes directly at the full color_bake_w/h (unchanged, needed for a real gradient/
-## pattern's actual spatial detail); false bakes at the SDF's own much coarser bake_w/h -- 16x fewer
-## texels tested against every polygon -- then nearest-upscales (never bilinear, so this never
-## introduces a blend the hard-per-texel bake design doesn't otherwise have) to the dims the shared
+## pattern's actual spatial detail); false resolves winners at the SDF's own much coarser bake_w/h --
+## 16x fewer texels tested against every polygon -- and hands `PolygonSdf.bake_color` the same
+## COLOR_BAKE_MULTIPLIER as its `upscale`, so the returned image is still the dims the shared
 ## atlas packing expects. Safe specifically because a flat fill "reproduces identically at any
 ## resolution" (see GamePreviewRenderer.COLOR_BAKE_MULTIPLIER's own doc comment) -- this is exactly
 ## restoring the pre-COLOR_BAKE_MULTIPLIER (same-day-earlier) resolution for the assets that were
 ## never the reason that multiplier was added in the first place.
+##
+## That fast path used to do the upscale itself, with `Image.resize(INTERPOLATE_NEAREST)` -- which
+## quantized every polygon-to-polygon seam to the COARSE grid, roughly one stair step per world unit,
+## the dominant source of the pixel-art edges a flat hand-authored asset showed in-game (2026-09-07,
+## see .claude/docs/PREVIEW_CRISP_EDGES.md "Internal seams"). `bake_color`'s own `upscale` resolves
+## those seam texels at the FINE grid instead, and `GamePreviewRenderer.COLOR_EDGE_SAMPLES`
+## antialiases them there; both branches pass that same constant, since a gradient/pattern asset's
+## internal seams were equally hard-edged, just 4x finer.
 ##
 ## The SDF pass itself always bakes at `job["sdf_render_w"/"h"/"cell_size"]`
 ## (`GamePreviewRenderer.hi_res_sdf_dims`, 2026-08-16 follow-up) -- `SDF_RENDER_MULTIPLIER` finer than
@@ -492,11 +508,12 @@ static func _bake_job(job: Dictionary) -> Dictionary:
 	var color_img: Image
 	if job.get("needs_hi_res_color", true):
 		color_img = PolygonSdf.bake_color(job["polygons"], job["colors"], job["color_bake_w"], job["color_bake_h"],
-			job["color_cell_size"], job["pattern_images"], job["pattern_uv_scale"], job["paint"], job.get("uv_offsets", [] as Array[Vector2]), holes)
+			job["color_cell_size"], job["pattern_images"], job["pattern_uv_scale"], job["paint"], job.get("uv_offsets", [] as Array[Vector2]), holes,
+			GamePreviewRenderer.COLOR_EDGE_SAMPLES)
 	else:
 		color_img = PolygonSdf.bake_color(job["polygons"], job["colors"], job["bake_w"], job["bake_h"],
-			job["cell_size"], job["pattern_images"], job["pattern_uv_scale"], job["paint"], job.get("uv_offsets", [] as Array[Vector2]), holes)
-		color_img.resize(job["color_bake_w"], job["color_bake_h"], Image.INTERPOLATE_NEAREST)
+			job["cell_size"], job["pattern_images"], job["pattern_uv_scale"], job["paint"], job.get("uv_offsets", [] as Array[Vector2]), holes,
+			GamePreviewRenderer.COLOR_EDGE_SAMPLES, GamePreviewRenderer.COLOR_BAKE_MULTIPLIER)
 	var t2 := Time.get_ticks_msec()
 	return {"sdf": sdf_img, "color": color_img, "sdf_ms": t1 - t0, "color_ms": t2 - t1}
 

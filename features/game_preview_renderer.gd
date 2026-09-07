@@ -36,6 +36,18 @@ const SDF_BAKE_MAX_CELLS := 256
 ## FINAL page still packs at this multiplier's size either way, only the compute cost differs.
 const COLOR_BAKE_MULTIPLIER := 4
 
+## How many sub-samples per axis PolygonSdf.bake_color averages over a texel that sits on a seam
+## between two polygons (2 = 2x2 = 4 samples, 5 coverage levels). Every boundary INTERNAL to an
+## asset's silhouette reaches the game through the color page alone -- `bake`'s SDF is a union, so it
+## erases them -- and a hard per-texel winner there rendered them as pixel-grid stair steps: a
+## hand-authored grid asset (whose black Border rims and shading blobs are all internal seams) read
+## as pixel art in-game while an SVG asset came out smooth, purely because SVG stroke ribbons survive
+## the union and so ride the analytic SDF instead. Deliberately small: the color page is already
+## COLOR_BAKE_MULTIPLIER times finer than an asset's world size, so 4 samples is enough to remove the
+## staircase, and only seam texels (a perimeter, not an area) pay for them -- see
+## `.claude/docs/PREVIEW_CRISP_EDGES.md` "Internal seams" for the measurement.
+const COLOR_EDGE_SAMPLES := 2
+
 ## The color control texture's own bake dims — an EXACT integer multiple of `sdf_dims` (from
 ## sdf_bake_dims), so its placement rect within the shared atlas page layout stays exactly
 ## proportional to the SDF placement (same relative position/size, just COLOR_BAKE_MULTIPLIER times
