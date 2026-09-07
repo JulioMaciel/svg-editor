@@ -90,7 +90,12 @@ Project knowledge split across in-repo, version-controlled files:
   adapter that lets it through the UNCHANGED atlas pipeline, `PolygonSdf`'s per-shape hole
   subtraction, Clipper stroke-to-outline conversion and analytic clip paths, the canvas draw path and its cache, the node
   dock, the three tools, what Borders and Lines become in SVG terms, and the known gaps — see
-  Standing decisions "An asset has a kind").
+  Standing decisions "An asset has a kind"),
+  `ASSET_GENERATION.md` (turning a shared reference image into a game asset — the `/make-asset`
+  skill, the `tools/asset_gen` CLI, `AssetPreviewRenderer`'s headless "what the game will show"
+  render, and the draft→promote lifecycle; its companion `ASSET_STYLE_GUIDE.md` is the *taste* half
+  — style contract, shape vocabulary, proportion targets and the `## Learned rules` section that
+  grows from real critique — see Standing decisions "Generated assets land as uncategorized drafts").
   Spin a new one
   out when a Standing decisions entry
   for a single feature grows past a few paragraphs, or (per a 2026-07-17 pass) when several already
@@ -174,8 +179,28 @@ Standalone Godot app; **pure GDScript**; GL Compatibility renderer. SRP-decouple
   `AssetDocument.kind`. Read `.claude/docs/SVG_ASSETS.md` before touching any of it, and before
   changing `ExportBounds.compute`, `StrokeBoundarySampler.build`, `PolygonSdf`'s signatures or
   `editor_shell._apply_document_kind`, which are the four places the two kinds meet.
+- **Headless render + asset generation** (`features/sdf_composite.gd`,
+  `features/asset_preview_renderer.gd`, `tools/asset_gen.{gd,tscn,ps1}`) — `AssetPreviewRenderer`
+  reruns the real export bake for ONE document and composites it through `SdfComposite` (the single
+  CPU mirror of the shipped crisp-edge shader, shared with `tools/sim_game_shader.gd` — keep it to
+  one copy). That is how any change can be *seen* without launching the EXE. See
+  `.claude/docs/ASSET_GENERATION.md`.
 
 # Standing decisions
+
+**Generated assets land as uncategorized SVG drafts; only promotion stamps game metadata.**
+`/make-asset` composes an asset from a reference image (see `.claude/docs/ASSET_GENERATION.md`) and
+writes every candidate into `library.svgartdb` under `drafts/<family>/` with `render_category = ""`
+and no facing. The category/facing/variant fields are set only by `asset_gen promote`, once the user
+has picked one. Not tidiness: `AssetClassNaming.creature_family_from_name` derives the codegen family
+from the document NAME, so four categorized drafts named `viking_a…d` would emit four junk creature
+families into the generated `DynamicAssets`; an uncategorized asset is silently skipped by codegen,
+which makes a draft inert until chosen. Two more rules hold the loop together. (1) **Taste lives in
+`ASSET_STYLE_GUIDE.md`, procedure in the skill** — user critique appends numbered, dated, *checkable*
+rules to that doc's `## Learned rules`, and the skill file itself is never rewritten from feedback; a
+self-editing procedure tangles the two and cannot be reverted cleanly. (2) **The agent looks at a
+rendered PNG, never at the EXE** — `AssetPreviewRenderer` makes "readable at very small scale" an
+actual check, which is what lets the no-launch rule above cost nothing.
 
 **An asset has a kind, and the export pipeline reads geometry in exactly two places.**
 `AssetDocument.kind` is `""` (the grid model — points/edges/faces, every pre-52 asset) or `"svg"`

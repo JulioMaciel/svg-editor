@@ -5,7 +5,8 @@ extends SceneTree
 ## the game) for a visual check, yet a rendering bug like 2026-09-07's pixel-art internal seams (see
 ## .claude/docs/PREVIEW_CRISP_EDGES.md "Internal seams") is invisible in every other artifact --
 ## neither the SDF page nor the color page looks wrong on its own, only their combination does.
-## Keep the fragment math below in sync with that shader by hand; it is a diagnostic mirror of it.
+## The fragment math itself lives in SdfComposite (shared with AssetPreviewRenderer); this file is
+## just the atlas-page half -- resolving one asset's packed sub-rect into the UVs to sample.
 ##
 ## Run: Godot_v4.7.1-stable_win64.exe --headless --path <project> --script res://tools/sim_game_shader.gd
 ## Edit DIRS/ASSETS/ZOOM below to pick what to render. Writes user://atlas_sim/<tag>_<asset>.png.
@@ -54,51 +55,9 @@ func _render(dir: String, asset: String, tag: String) -> void:
 	var size := Vector2i(maxi(1, roundi(e.rect.size.x * ZOOM)), maxi(1, roundi(e.rect.size.y * ZOOM)))
 	var sdf_page := Vector2(sdf.get_size())
 	var color_page := Vector2(color.get_size())
-	var out := Image.create(size.x, size.y, false, Image.FORMAT_RGBA8)
-	for py in size.y:
-		for px in size.x:
-			var quad := Vector2((px + 0.5) / size.x, (py + 0.5) / size.y)
-			var uv_sdf := Vector2(sdf_rect.position) / sdf_page + quad * (Vector2(sdf_rect.size) / sdf_page)
-			var uv_color := Vector2(color_rect.position) / color_page + quad * (Vector2(color_rect.size) / color_page)
-			var fill := _bilinear(color, uv_color)
-			var straight := Color(fill.r, fill.g, fill.b) / maxf(fill.a, 0.0001)  # un-premultiply
-			# fwidth(d), by finite difference between adjacent output pixels -- the whole point of the
-			# technique is that the AA width is derived at DISPLAY resolution, so it has to be
-			# measured here rather than baked.
-			var step := Vector2(sdf_rect.size.x / sdf_page.x / size.x, sdf_rect.size.y / sdf_page.y / size.y)
-			var d := _distance(sdf, uv_sdf)
-			var fwidth := absf(_distance(sdf, uv_sdf + Vector2(step.x, 0.0)) - d) + absf(_distance(sdf, uv_sdf + Vector2(0.0, step.y)) - d)
-			var aa := maxf(fwidth * 0.25, 0.0001)
-			out.set_pixel(px, py, BG.lerp(Color(straight.r, straight.g, straight.b), _smoothstep_coverage(d, aa) * fill.a))
+	var out := SdfComposite.compose(sdf, color, size, BG,
+			Rect2(Vector2(sdf_rect.position) / sdf_page, Vector2(sdf_rect.size) / sdf_page),
+			Rect2(Vector2(color_rect.position) / color_page, Vector2(color_rect.size) / color_page))
 	var path := OUT_DIR.path_join("%s_%s.png" % [tag, asset])
 	out.save_png(path)
 	print("wrote %s  (%dx%d)" % [ProjectSettings.globalize_path(path), size.x, size.y])
-
-
-## 1.0 - smoothstep(-aa, aa, d), the shader's own coverage term.
-func _smoothstep_coverage(d: float, aa: float) -> float:
-	var t := clampf((d + aa) / (2.0 * aa), 0.0, 1.0)
-	return 1.0 - (t * t * (3.0 - 2.0 * t))
-
-
-## The signed distance the shader decodes from the SDF page's red channel, in grid cells.
-func _distance(sdf: Image, uv: Vector2) -> float:
-	return (_bilinear(sdf, uv).r - 0.5) * 2.0 * GamePreviewRenderer.SDF_SPREAD_CELLS
-
-
-## `filter_linear` by hand -- both uniforms declare it, and bilinear reconstruction is what makes the
-## distance field continuous between texels, so point-sampling here would simulate a different shader.
-func _bilinear(img: Image, uv: Vector2) -> Color:
-	var w := img.get_width()
-	var h := img.get_height()
-	var x := uv.x * w - 0.5
-	var y := uv.y * h - 0.5
-	var x0 := floori(x)
-	var y0 := floori(y)
-	var fx := x - x0
-	var fy := y - y0
-	var c00 := img.get_pixel(clampi(x0, 0, w - 1), clampi(y0, 0, h - 1))
-	var c10 := img.get_pixel(clampi(x0 + 1, 0, w - 1), clampi(y0, 0, h - 1))
-	var c01 := img.get_pixel(clampi(x0, 0, w - 1), clampi(y0 + 1, 0, h - 1))
-	var c11 := img.get_pixel(clampi(x0 + 1, 0, w - 1), clampi(y0 + 1, 0, h - 1))
-	return c00.lerp(c10, fx).lerp(c01.lerp(c11, fx), fy)

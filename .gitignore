@@ -6,3 +6,6 @@
 /build/
 _editor_debug.log
 /_logs/
+
+# Scratch dir for the asset-generation loop (.claude/docs/ASSET_GENERATION.md)
+_gen/
