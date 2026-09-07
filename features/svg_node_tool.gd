@@ -24,6 +24,12 @@ var _node_id := -1
 var _sub := -1
 var _idx := -1
 var _out_side := false  # which handle of the anchor is being dragged
+## Where the press landed, in the edited node's local space, plus how much of the drag has been
+## applied so far. The delta is measured from the PRESS POINT, never from the pressed anchor: that
+## anchor may not be in the selection (a shift-click can toggle it out), in which case it never
+## moves, the delta never shrinks, and every motion event re-applies the whole thing.
+var _press_local := Vector2.ZERO
+var _last_applied := Vector2.ZERO
 var _changed := false
 
 
@@ -34,18 +40,28 @@ func activate() -> void:
 
 
 func deactivate() -> void:
+	_close_change()
 	_state = IDLE
-	_changed = false
 	if ctx.canvas != null:
 		ctx.canvas.set_show_svg_anchors(false)
 
 
+## Esc mid-drag. The edit stays applied and is closed properly rather than abandoned: the undo entry
+## was already pushed on the first motion, so Ctrl+Z is the way back, and this is the contract
+## EditTool.cancel already established. Skipping end_change left the geometry mutated but never
+## fired model_changed, so the document was silently never marked dirty.
 func cancel() -> bool:
 	if _state == IDLE:
 		return false
+	_close_change()
 	_state = IDLE
-	_changed = false
 	return true
+
+
+func _close_change() -> void:
+	if _changed:
+		_changed = false
+		ctx.end_change()
 
 
 func on_pressed(_cell: Vector2i, additive: bool) -> void:
@@ -77,7 +93,12 @@ func on_pressed(_cell: Vector2i, additive: bool) -> void:
 		_node_id = node_id
 		_sub = int(anchor["subpath"])
 		_idx = int(anchor["anchor"])
-		_state = MOVE_ANCHOR
+		_press_local = _local_of(node_id, world)
+		_last_applied = Vector2.ZERO
+		# A shift-click that toggled this anchor OUT of the selection is a deselect, not the start of
+		# a drag -- arming one would move the anchors that are still selected while the cursor tracks
+		# an anchor that no longer follows it.
+		_state = MOVE_ANCHOR if ctx.svg_selection.has_anchor(node_id, key) else IDLE
 		return
 
 	# Nothing anchor-ish under the cursor: fall back to picking a whole node to edit.
@@ -143,21 +164,24 @@ func on_dragged(_cell: Vector2i) -> void:
 	var sp := node.subpaths[_sub]
 	if _idx >= sp.size():
 		return
-	var inv := ctx.doc.svg.world_transform(_node_id).affine_inverse()
-	var local := TopologyOps.snap_decimal(inv * ctx.canvas.cursor_world())
+	var local := _local_of(_node_id, ctx.canvas.cursor_world())
 	if not _changed:
 		ctx.begin_change()
 		_changed = true
 	if _state == MOVE_ANCHOR:
-		# Every SELECTED anchor moves together, so a multi-anchor selection drags as a unit.
-		var delta := local - sp.anchors[_idx]
-		if delta == Vector2.ZERO:
+		# Measured from the PRESS POINT and applied incrementally, so the delta is independent of
+		# whether the pressed anchor is itself moving. Every SELECTED anchor moves together, so a
+		# multi-anchor selection drags as a unit.
+		var delta := local - _press_local
+		if delta == _last_applied:
 			return
+		var step := delta - _last_applied
+		_last_applied = delta
 		for key in ctx.svg_selection.anchor_keys():
 			var s := SvgSelection.anchor_subpath(key)
 			var a := SvgSelection.anchor_index(key)
 			if s < node.subpaths.size() and a < node.subpaths[s].size():
-				node.subpaths[s].anchors[a] += delta
+				node.subpaths[s].anchors[a] += step
 	else:
 		var offset := local - sp.anchors[_idx]
 		if _out_side:
@@ -168,10 +192,14 @@ func on_dragged(_cell: Vector2i) -> void:
 
 
 func on_released(_cell: Vector2i) -> void:
-	if _changed:
-		ctx.end_change()
+	_close_change()
 	_state = IDLE
-	_changed = false
+
+
+## `world` in `node_id`'s own local space, snapped -- the one place the world-to-local conversion
+## happens, so press and drag agree about the frame they are measuring in.
+func _local_of(node_id: int, world: Vector2) -> Vector2:
+	return TopologyOps.snap_decimal(ctx.doc.svg.world_transform(node_id).affine_inverse() * world)
 
 
 ## The handle under `world`, as {node, subpath, anchor, out}, or {} -- searched over the SELECTED

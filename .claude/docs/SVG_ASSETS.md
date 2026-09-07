@@ -154,8 +154,26 @@ intersects each emitted polygon with it via Clipper.
 **A clip that contains the art is a no-op**, so the Figma case costs nothing: `intersect_polygons`
 hands back the original polygon unchanged.
 
-Holes ride along unchanged, which is exact rather than approximate: `(A ∩ C) \ H` is the same set as
-`(A \ H) ∩ C`, so a hole outside the surviving region simply never gets consulted.
+The shape's own holes ride along unchanged, which is exact rather than approximate: `(A ∩ C) \ H` is
+the same set as `(A \ H) ∩ C`, so a hole outside the surviving region simply never gets consulted.
+
+**The clip region itself is classified the same way a fill is** (`classify_rings`, nonzero). Several
+sibling shapes in one `<clipPath>` union, which is what SVG says; but a single path with
+opposite-wound subpaths is a genuine annulus under the default clip-rule, and unioning those would
+fill the ring's middle instead of clipping it away. `_clip_one` therefore intersects with each clip
+outer and then subtracts that outer's own holes, routing the result through
+`split_outers_and_holes` — Clipper marks a cut hole by winding it clockwise, and discarding
+clockwise pieces would silently bake the ring solid.
+
+The **canvas and the picker apply the same clips as the bake**. They have to: `_draw_svg_tree`'s
+whole claim is that preview and export cannot disagree, and a clipped node that drew in full while
+baking cut (or drew at all while baking to nothing) breaks exactly that. The accumulated clip is
+part of `_svg_poly_cache`'s signature, so moving an *ancestor's* clip invalidates its descendants.
+
+`clip_polygons` runs per node per frame through `draw_list`, so it has a straight-subpath fast path
+that skips allocating an intermediate `SvgSubpath` — a clip is almost always a rectangle. Measured
+at 200 clipped nodes: 1.34 → 0.75 ms/frame, against 0.41 for the same tree with no clips. Watch this
+if clip handling grows: it is per-frame work sitting *outside* the polygon cache.
 
 `clipPathUnits="objectBoundingBox"` is skipped with a warning — its units are fractions of the
 referencing element's bbox, which the pre-pass does not know, and applying it in the wrong space
@@ -299,6 +317,20 @@ and persistence.
   the exact shape needs de Casteljau on both halves.
 - A gradient-painted *stroke* flattens to the gradient's last stop (a stroke bakes to one polygon
   with one colour).
+
+## Known inefficiencies (measured, deliberately not yet addressed)
+
+- **`SvgPicker` has no cache.** `node_at`/`nodes_in_rect` re-run the full `node_geometry` pipeline —
+  bezier flatten, Clipper stroke offsetting, gradient closures — for every node on every hit test.
+  `CanvasView._svg_poly_cache` already holds exactly that geometry keyed by an exact signature, but
+  the picker cannot reach it. Per click rather than per frame, so it is not in the standing
+  decision's firing line, but a several-hundred-node document will feel it on a marquee.
+- **`ExportBounds.compute` flattens twice.** Its SVG branch calls `SvgFlatten.bounds`, which runs a
+  complete `build()`, and `AtlasExportCoordinator` then calls `build()` again for the geometry — 2N
+  flattens for N assets, each dominated by `offset_polyline`. A bbox needs only the transformed
+  control hull plus half the stroke width, but that is *conservative* (a bezier lies inside its
+  control hull), which would enlarge exported regions and waste atlas space. Sharing one flatten
+  between the two calls is the real fix.
 
 ## Tests
 

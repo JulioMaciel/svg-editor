@@ -65,16 +65,6 @@ func add(kind: int = SvgNode.Kind.PATH, parent_id: int = -1, index: int = -1) ->
 	return id
 
 
-## Adopts an already-built node under its own `id`, keeping `_next_id` ahead of it. Used by import,
-## which builds a whole node (paint, subpaths, raw attrs) before it has anywhere to live.
-func add_with_id(node: SvgNode, index: int = -1) -> void:
-	_nodes[node.id] = node
-	_next_id = maxi(_next_id, node.id + 1)
-	if not _nodes.has(node.parent_id):
-		node.parent_id = -1
-	_insert_into_parent(node.id, node.parent_id, index)
-
-
 ## Removes `id` and its whole subtree. Returns every removed id (callers need it to drop selection
 ## entries and cached polygons for nodes that no longer exist).
 func remove(id: int) -> PackedInt32Array:

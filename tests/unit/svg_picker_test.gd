@@ -170,3 +170,19 @@ func test_anchor_keys_round_trip_through_their_packing() -> void:
 	var key := SvgSelection.anchor_key(3, 7)
 	assert_eq(SvgSelection.anchor_subpath(key), 3)
 	assert_eq(SvgSelection.anchor_index(key), 7)
+
+
+## --- Regressions ---------------------------------------------------------------------------------
+
+func test_a_clipped_away_region_is_not_pickable() -> void:
+	# Regression: hit testing ignored clip paths, so you could select and drag geometry that the
+	# canvas and the atlas both cut away.
+	var t := _tree()
+	var id := _square(t, Vector2.ZERO, Vector2(10, 10))
+	var clip := SvgSubpath.new()
+	clip.closed = true
+	for p in [Vector2(0, 0), Vector2(5, 0), Vector2(5, 10), Vector2(0, 10)]:
+		clip.add_anchor(p)
+	t.get_node(id).clip_subpaths = [clip]
+	assert_eq(SvgPicker.node_at(t, Vector2(2, 5)), id, "the surviving half still picks")
+	assert_eq(SvgPicker.node_at(t, Vector2(8, 5)), -1, "the clipped-away half must not")

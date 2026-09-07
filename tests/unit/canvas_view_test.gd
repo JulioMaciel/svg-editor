@@ -1228,3 +1228,45 @@ func test_switching_documents_clears_the_svg_cache() -> void:
 	assert_gt(c.view_svg_cache_size(), 0)
 	c.set_document(AssetDocument.new())
 	assert_eq(c.view_svg_cache_size(), 0)
+
+
+## --- Regressions ---------------------------------------------------------------------------------
+
+func _clip_to_left_half(doc: AssetDocument, id: int) -> void:
+	var clip := SvgSubpath.new()
+	clip.closed = true
+	for p in [Vector2(0, 0), Vector2(5, 0), Vector2(5, 10), Vector2(0, 10)]:
+		clip.add_anchor(p)
+	doc.svg.get_node(id).clip_subpaths = [clip]
+
+
+func test_the_canvas_applies_clip_paths_like_the_bake_does() -> void:
+	# Regression: the art pass called node_geometry without the clip arguments, so a clipped node
+	# drew in full on canvas while the atlas baked it cut -- the exact disagreement _draw_svg_tree
+	# claims cannot happen.
+	var pair := _svg_pair()
+	var c: CanvasView = pair[0]
+	var doc: AssetDocument = pair[1]
+	var id := _add_square(doc, Vector2.ZERO, Vector2(10, 10))
+	_clip_to_left_half(doc, id)
+	var pts := _first(c, id)
+	var world := PackedVector2Array()
+	for p in pts:
+		world.append(c.view_screen_to_world(p))
+	var r := Rect2(world[0], Vector2.ZERO)
+	for p in world:
+		r = r.expand(p)
+	assert_lt(absf(r.size.x - 5.0), 0.01, "the drawn polygon must be clipped to the left half")
+
+
+func test_a_node_clipped_away_entirely_draws_nothing() -> void:
+	var pair := _svg_pair()
+	var c: CanvasView = pair[0]
+	var doc: AssetDocument = pair[1]
+	var id := _add_square(doc, Vector2.ZERO, Vector2(10, 10))
+	var clip := SvgSubpath.new()
+	clip.closed = true
+	for p in [Vector2(100, 100), Vector2(110, 100), Vector2(110, 110), Vector2(100, 110)]:
+		clip.add_anchor(p)
+	doc.svg.get_node(id).clip_subpaths = [clip]
+	assert_empty(c.view_svg_polygons(id))

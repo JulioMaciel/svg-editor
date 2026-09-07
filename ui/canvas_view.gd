@@ -588,7 +588,14 @@ func view_svg_polygons(id: int) -> Array:
 	var node := _doc.svg.get_node(id)
 	if node == null:
 		return []
-	return _svg_entry(node, _doc.svg.world_transform(id), id)["screen"]
+	# Sourced from draw_list rather than world_transform alone so the clip state matches what the
+	# real art pass would use -- a node clipped away entirely draws nothing and must report nothing.
+	for entry in _doc.svg.draw_list():
+		if int(entry["id"]) == id:
+			return _svg_entry(node, entry["xform"], id,
+				entry.get("clip", [] as Array[PackedVector2Array]),
+				bool(entry.get("clipped", false)))["screen"]
+	return []
 
 
 ## Test seam: how many nodes currently hold a cached tessellation -- lets a test observe pruning and
@@ -2270,7 +2277,8 @@ func _draw_svg_tree() -> void:
 		if node == null:
 			continue
 		var dim: float = _face_preview_alpha.get(id, 1.0)
-		var cached := _svg_entry(node, entry["xform"], id)
+		var cached := _svg_entry(node, entry["xform"], id,
+			entry.get("clip", [] as Array[PackedVector2Array]), bool(entry.get("clipped", false)))
 		var screen: Array = cached["screen"]
 		var colors: Array[Color] = cached["colors"]
 		var opacity := float(entry["opacity"]) * dim
@@ -2365,11 +2373,12 @@ func _draw_svg_polygon(cached: Dictionary, i: int, pts: PackedVector2Array, colo
 ## re-projected only when the view did -- the same two-level invalidation `_face_points` uses, and
 ## for the same reason: dragging one node must not re-tessellate the rest of the document, and an
 ## ordinary wheel notch must not re-tessellate anything at all.
-func _svg_entry(node: SvgNode, xf: Transform2D, id: int) -> Dictionary:
-	var sig := _svg_signature(node, xf)
+func _svg_entry(node: SvgNode, xf: Transform2D, id: int,
+		clip: Array[PackedVector2Array] = [], clipped: bool = false) -> Dictionary:
+	var sig := _svg_signature(node, xf, clip, clipped)
 	var entry: Dictionary = _svg_poly_cache.get(id, {})
 	if entry.is_empty() or entry["sig"] != sig:
-		entry = _build_svg_entry(node, xf, sig)
+		entry = _build_svg_entry(node, xf, sig, clip, clipped)
 		_svg_poly_cache[id] = entry
 	var view := Vector3(_base_cell_px * _zoom, _pan.x, _pan.y)
 	if entry["view"] != view or (entry["screen"] as Array).is_empty():
@@ -2381,8 +2390,12 @@ func _svg_entry(node: SvgNode, xf: Transform2D, id: int) -> Dictionary:
 	return entry
 
 
-func _build_svg_entry(node: SvgNode, xf: Transform2D, sig: PackedFloat32Array) -> Dictionary:
-	var geo := SvgFlatten.node_geometry(node, xf, 1.0, Vector2.ZERO, _quantized_unit())
+func _build_svg_entry(node: SvgNode, xf: Transform2D, sig: PackedFloat32Array,
+		clip: Array[PackedVector2Array], clipped: bool) -> Dictionary:
+	# Clips are passed through so the preview cuts exactly where the bake does -- without them a
+	# clipped node drew in full on canvas and baked cut, the one disagreement this draw path claims
+	# cannot happen.
+	var geo := SvgFlatten.node_geometry(node, xf, 1.0, Vector2.ZERO, _quantized_unit(), clip, clipped)
 	var polys: Array[PackedVector2Array] = geo["polygons"]
 	var holes: Array = geo["holes"]
 	var world: Array = []
@@ -2408,9 +2421,18 @@ func _build_svg_entry(node: SvgNode, xf: Transform2D, sig: PackedFloat32Array) -
 ## into polygons, and the quantized zoom the curve sample counts come from. Same contract as
 ## `_face_signature` -- cheap enough to recompute per node per frame, which is what makes a
 ## single-node edit rebuild exactly one entry.
-func _svg_signature(node: SvgNode, xf: Transform2D) -> PackedFloat32Array:
+func _svg_signature(node: SvgNode, xf: Transform2D, clip: Array[PackedVector2Array],
+		clipped: bool) -> PackedFloat32Array:
 	var sig := PackedFloat32Array()
 	sig.append(_quantized_unit())
+	# The accumulated clip is part of what the geometry is built from, so moving an ANCESTOR's clip
+	# has to invalidate this node too.
+	sig.append(1.0 if clipped else 0.0)
+	for poly in clip:
+		sig.append(float(poly.size()))
+		for p in poly:
+			sig.append(p.x)
+			sig.append(p.y)
 	sig.append(xf.x.x)
 	sig.append(xf.x.y)
 	sig.append(xf.y.x)

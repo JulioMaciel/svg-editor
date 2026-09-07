@@ -550,3 +550,34 @@ func test_a_clip_survives_a_json_round_trip() -> void:
 	var back := SvgTree.new()
 	back.from_json(t.to_json())
 	assert_true(back.get_node(int(_only_path(back)["id"])).has_clip())
+
+
+## --- Regressions ---------------------------------------------------------------------------------
+
+func test_skew_transforms_are_matched_case_insensitively() -> void:
+	# Regression: SVG spells these skewX/skewY, but the match arms were lowercase and the function
+	# name was never lowered, so every skew silently became identity.
+	var svg := _wrap('<g transform="skewX(45)"><rect width="16" height="16"/></g>')
+	var box := _bbox(_world_points(_tree(svg, 16)))
+	assert_gt(box.size.x, 1.5, "a 45-degree x-skew must widen the shape")
+	var svg_y := _wrap('<g transform="skewY(45)"><rect width="16" height="16"/></g>')
+	assert_gt(_bbox(_world_points(_tree(svg_y, 16))).size.y, 1.5)
+
+
+func test_two_nodes_sharing_a_clip_path_get_independent_geometry() -> void:
+	# Regression: the collected clip array was assigned by reference, so every node referencing one
+	# <clipPath> aliased a single set of live SvgSubpath objects.
+	var body := '<defs><clipPath id="c"><rect width="16" height="32"/></clipPath></defs>'
+	body += '<rect width="32" height="32" clip-path="url(#c)"/>'
+	body += '<rect width="32" height="32" clip-path="url(#c)"/>'
+	var t := _tree(_wrap(body))
+	var list := t.draw_list()
+	assert_size(list, 2)
+	var a := t.get_node(int(list[0]["id"]))
+	var b := t.get_node(int(list[1]["id"]))
+	assert_true(a.has_clip())
+	assert_true(b.has_clip())
+	assert_ne(a.clip_subpaths, b.clip_subpaths, "the arrays must not be the same instance")
+	a.clip_subpaths[0].anchors[0] = Vector2(99, 99)
+	assert_ne(b.clip_subpaths[0].anchors[0], Vector2(99, 99),
+		"editing one node's clip must not rewrite another's")

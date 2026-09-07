@@ -224,3 +224,42 @@ func test_the_tool_is_inert_against_a_grid_document() -> void:
 	_drag(Vector2(14, 0))
 	_release(Vector2(14, 0))
 	assert_eq(_ctx.history._undo.size(), 0)
+
+
+## --- Regressions ---------------------------------------------------------------------------------
+
+func test_shift_clicking_an_anchor_out_of_the_selection_does_not_run_away() -> void:
+	# Regression: the drag delta was measured from the pressed anchor, which never moves once it has
+	# been toggled OUT of the selection -- so the delta never shrank and every motion event
+	# re-applied it, flinging the remaining anchors off-canvas.
+	_press(Vector2(0, 0))
+	_release(Vector2(0, 0))
+	_press(Vector2(10, 0), true)      # anchor 1 joins the selection
+	_release(Vector2(10, 0))
+	_press(Vector2(10, 0), true)      # ...and leaves it again
+	_drag(Vector2(11, 0))
+	_drag(Vector2(12, 0))
+	_drag(Vector2(13, 0))
+	_release(Vector2(13, 0))
+	assert_eq(_sp().anchors[1], Vector2(10, 0), "the deselected anchor must not move")
+	assert_lt(_sp().anchors[0].length(), 4.0, "the remaining anchors must not run away")
+
+
+func test_cancelling_a_drag_still_marks_the_document_changed() -> void:
+	# Regression: cancel cleared its own flag without calling end_change, so a mid-drag Esc left the
+	# geometry mutated but never fired model_changed -- the edit was silently never autosaved.
+	var changes: Array = []
+	_ctx.model_changed.connect(func() -> void: changes.append(1))
+	_press(Vector2(10, 0))
+	_drag(Vector2(13, 0))
+	assert_true(_tool.cancel())
+	assert_not_empty(changes, "cancel must close the change it opened")
+
+
+func test_deactivating_mid_drag_still_marks_the_document_changed() -> void:
+	var changes: Array = []
+	_ctx.model_changed.connect(func() -> void: changes.append(1))
+	_press(Vector2(10, 0))
+	_drag(Vector2(13, 0))
+	_tool.deactivate()
+	assert_not_empty(changes)

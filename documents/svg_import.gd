@@ -456,20 +456,17 @@ func _collect_clips(text: String) -> void:
 	if p.open_buffer(text.to_utf8_buffer()) != OK:
 		return
 	var current: String = ""
-	var depth := 0
 	while p.read() == OK:
 		var t := p.get_node_type()
 		if t == XMLParser.NODE_ELEMENT_END:
 			if p.get_node_name() == "clipPath":
 				current = ""
-				depth = 0
 			continue
 		if t != XMLParser.NODE_ELEMENT:
 			continue
 		var name := p.get_node_name()
 		if name == "clipPath":
 			current = _attr(p, "id")
-			depth = 0
 			if current.is_empty():
 				continue
 			if _attr(p, "clipPathUnits") == "objectBoundingBox":
@@ -590,7 +587,12 @@ func _flag_raster_refs(n: SvgNode, p: XMLParser) -> void:
 	var clip_ref := _url_id(_attr(p, "clip-path"))
 	if not clip_ref.is_empty():
 		if _clips.has(clip_ref):
-			n.clip_subpaths = _clips[clip_ref]
+			# Deep-copied, not aliased: several elements routinely share one <clipPath>, and
+			# SvgNode.clone treats clips as per-node state that can be edited apart.
+			var copy: Array[SvgSubpath] = []
+			for sp: SvgSubpath in _clips[clip_ref]:
+				copy.append(sp.clone())
+			n.clip_subpaths = copy
 		else:
 			_warn("A clip-path could not be resolved and was ignored.")
 	for key in ["mask", "filter"]:
@@ -625,11 +627,13 @@ func _parse_transform(s: String) -> Transform2D:
 			break
 		var fn := s.substr(i, open - i).strip_edges().lstrip(",").strip_edges()
 		var args := _floats(s.substr(open + 1, close - open - 1))
-		xf = xf * _one_transform(fn, args)
+		xf = xf * _one_transform(fn.to_lower(), args)
 		i = close + 1
 	return xf
 
 
+## `fn` is lowercased by the caller before it gets here: SVG spells two of these camelCase
+## (skewX/skewY), and matching them case-sensitively silently turned every skew into an identity.
 static func _one_transform(fn: String, a: PackedFloat32Array) -> Transform2D:
 	match fn:
 		"translate":

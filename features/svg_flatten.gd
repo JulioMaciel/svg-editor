@@ -41,7 +41,9 @@ static func build(tree: SvgTree, offset: Vector2 = Vector2.ZERO,
 	var raster_ids := PackedInt32Array()
 
 	if tree != null:
-		for entry in tree.draw_list():
+		# `unit` reaches clip sampling too, so a curved clip is flattened at the same resolution as the
+		# geometry it cuts rather than at draw_list's own default.
+		for entry in tree.draw_list(false, unit):
 			var id := int(entry["id"])
 			var n := tree.get_node(id)
 			if n == null:
@@ -58,8 +60,10 @@ static func build(tree: SvgTree, offset: Vector2 = Vector2.ZERO,
 				colors.append((one["colors"] as Array[Color])[i])
 				paint.append((one["paint"] as Array[Callable])[i])
 				tint_target.append((one["tint_target"] as Array[bool])[i])
+				# Always -1: an SVG node has no node-graph texture link. The key exists so the seam
+				# dictionary matches StrokeBoundarySampler's shape exactly.
 				pattern_recipe_ids.append(-1)
-
+		
 	return {
 		"polygons": polygons,
 		"holes": holes,
@@ -103,7 +107,6 @@ static func node_geometry(n: SvgNode, xf: Transform2D, alpha: float = 1.0,
 	var holes: Array[Array] = []
 	var colors: Array[Color] = []
 	var paint: Array[Callable] = []
-	var pattern_recipe_ids: Array[int] = []
 	var tint_target: Array[bool] = []
 	var out := {"polygons": polygons, "holes": holes, "colors": colors, "paint": paint,
 		"tint_target": tint_target}
@@ -126,13 +129,13 @@ static func node_geometry(n: SvgNode, xf: Transform2D, alpha: float = 1.0,
 	var stroke_first := n.paint_order == SvgNode.PaintOrder.STROKE_FILL
 	if stroke_first:
 		_append_stroke(n, xf, alpha, unit, rings, closed_flags,
-			polygons, holes, colors, paint, pattern_recipe_ids, tint_target)
+			polygons, holes, colors, paint, tint_target)
 	if n.has_fill():
 		_append_fill(n, xf, alpha, offset, rings,
-			polygons, holes, colors, paint, pattern_recipe_ids, tint_target)
+			polygons, holes, colors, paint, tint_target)
 	if not stroke_first:
 		_append_stroke(n, xf, alpha, unit, rings, closed_flags,
-			polygons, holes, colors, paint, pattern_recipe_ids, tint_target)
+			polygons, holes, colors, paint, tint_target)
 	if clipped:
 		_apply_clip(clip, offset, polygons, holes, colors, paint, tint_target)
 	return out
@@ -154,6 +157,14 @@ static func _apply_clip(clip: Array[PackedVector2Array], offset: Vector2,
 			moved[i] = c[i] + offset
 		shifted.append(moved)
 
+	# The clip region's own rings are classified the same way a fill's are: several sibling shapes in
+	# one <clipPath> union (nesting rarely applies), but a single path with opposite-wound subpaths
+	# is a genuine annulus under SVG's default nonzero clip-rule, and unioning those would fill the
+	# ring's middle instead of clipping it away.
+	var region := classify_rings(shifted, SvgNode.FillRule.NONZERO)
+	var clip_outers: Array = region["outers"]
+	var clip_holes: Array = region["holes"]
+
 	var out_polys: Array[PackedVector2Array] = []
 	var out_holes: Array[Array] = []
 	var out_colors: Array[Color] = []
@@ -162,9 +173,15 @@ static func _apply_clip(clip: Array[PackedVector2Array], offset: Vector2,
 	for i in polygons.size():
 		# A clip that survived as nothing removes everything; one that contains the shape returns it
 		# unchanged, which is what makes Figma's whole-artboard root clip free.
-		for piece in _clip_one(polygons[i], shifted):
-			out_polys.append(piece)
-			out_holes.append(holes[i])
+		var split := _clip_one(polygons[i], clip_outers, clip_holes)
+		var pieces: Array = split["outers"]
+		var piece_holes: Array = split["holes"]
+		for j in pieces.size():
+			out_polys.append(pieces[j])
+			# The shape's own holes survive the clip unchanged -- (A ∩ C) \ H is the same set as
+			# (A \ H) ∩ C -- and the clip may have cut holes of its own, which have to be kept too
+			# rather than discarded (an annulus-shaped clip would otherwise bake solid).
+			out_holes.append((holes[i] as Array) + (piece_holes[j] as Array))
 			out_colors.append(colors[i])
 			out_paint.append(paint[i])
 			out_tint.append(tint_target[i])
@@ -175,21 +192,34 @@ static func _apply_clip(clip: Array[PackedVector2Array], offset: Vector2,
 	tint_target.assign(out_tint)
 
 
-static func _clip_one(poly: PackedVector2Array, clip: Array[PackedVector2Array]) -> Array[PackedVector2Array]:
-	var out: Array[PackedVector2Array] = []
-	for c in clip:
-		for piece in Geometry2D.intersect_polygons(poly, c):
-			if piece.size() >= 3 and not Geometry2D.is_polygon_clockwise(piece):
-				out.append(piece)
-	return out
+## `poly` intersected with each clip outer, then with each of the clip's own holes subtracted, split
+## into surviving outers and the holes that subtraction cut. Clipper marks a hole by winding it
+## clockwise -- the same convention `split_outers_and_holes` relies on, which is why this routes
+## through it rather than filtering clockwise pieces away and silently filling the ring.
+static func _clip_one(poly: PackedVector2Array, clip_outers: Array,
+		clip_holes: Array) -> Dictionary:
+	var outers: Array[PackedVector2Array] = []
+	var hole_lists: Array = []
+	for c in clip_outers.size():
+		var pieces: Array[PackedVector2Array] = Geometry2D.intersect_polygons(poly, clip_outers[c])
+		for hole: PackedVector2Array in (clip_holes[c] as Array):
+			var cut: Array[PackedVector2Array] = []
+			for piece in pieces:
+				for remainder in Geometry2D.clip_polygons(piece, hole):
+					cut.append(remainder)
+			pieces = cut
+		var split := split_outers_and_holes(pieces)
+		for i in (split["outers"] as Array).size():
+			outers.append((split["outers"] as Array)[i])
+			hole_lists.append((split["holes"] as Array)[i])
+	return {"outers": outers, "holes": hole_lists}
 
 
 ## The node's fill: one entry per OUTER ring, each carrying whichever rings its fill rule makes
 ## holes of it. An open subpath is implicitly closed for filling, per SVG.
 static func _append_fill(n: SvgNode, xf: Transform2D, alpha: float, offset: Vector2,
 		rings: Array[PackedVector2Array], polygons: Array[PackedVector2Array], holes: Array[Array],
-		colors: Array[Color], paint: Array[Callable], pattern_recipe_ids: Array[int],
-		tint_target: Array[bool]) -> void:
+		colors: Array[Color], paint: Array[Callable], tint_target: Array[bool]) -> void:
 	var classified := classify_rings(rings, n.fill_rule)
 	var outers: Array = classified["outers"]
 	var hole_lists: Array = classified["holes"]
@@ -202,7 +232,6 @@ static func _append_fill(n: SvgNode, xf: Transform2D, alpha: float, offset: Vect
 		polygons.append(poly)
 		holes.append(hole_lists[i])
 		colors.append(fill)
-		pattern_recipe_ids.append(-1)
 		tint_target.append(n.tint_target and n.gradient == null)
 		paint.append(_gradient_sampler(n, xf, offset, alpha, poly))
 
@@ -213,7 +242,7 @@ static func _append_fill(n: SvgNode, xf: Transform2D, alpha: float, offset: Vect
 static func _append_stroke(n: SvgNode, xf: Transform2D, alpha: float, unit: float,
 		rings: Array[PackedVector2Array], closed_flags: Array[bool],
 		polygons: Array[PackedVector2Array], holes: Array[Array], colors: Array[Color],
-		paint: Array[Callable], pattern_recipe_ids: Array[int], tint_target: Array[bool]) -> void:
+		paint: Array[Callable], tint_target: Array[bool]) -> void:
 	if not n.has_stroke():
 		return
 	var width := n.stroke_width * transform_scale(xf)
@@ -235,7 +264,6 @@ static func _append_stroke(n: SvgNode, xf: Transform2D, alpha: float, unit: floa
 			polygons.append(poly)
 			holes.append(hole_lists[j])
 			colors.append(stroke)
-			pattern_recipe_ids.append(-1)
 			tint_target.append(false)
 			paint.append(Callable())
 

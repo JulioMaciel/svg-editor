@@ -466,3 +466,24 @@ func test_node_geometry_of_a_raster_node_is_empty() -> void:
 
 func test_node_geometry_tolerates_a_null_node() -> void:
 	assert_empty(SvgFlatten.node_geometry(null, Transform2D.IDENTITY)["polygons"])
+
+
+## --- Regressions ---------------------------------------------------------------------------------
+
+func test_a_clip_that_cuts_a_hole_keeps_it_as_a_hole() -> void:
+	# Regression: the clip step discarded every clockwise piece Clipper returned instead of keeping
+	# it as a hole of the surviving ring, so a clip shaped like a window baked solid.
+	var t := _tree()
+	var n := _path_node(t, [_square(Vector2.ZERO, Vector2(10, 10))])
+	# An annulus clip: outer ring with an opposite-wound ring inside it.
+	var outer := _square(Vector2(1, 1), Vector2(9, 9))
+	var inner := _square(Vector2(3, 3), Vector2(7, 7), true)
+	n.clip_subpaths = [outer, inner]
+	var entry := t.draw_list()[0]
+	var geo := SvgFlatten.node_geometry(n, entry["xform"], 1.0, Vector2.ZERO, SvgFlatten.DEFAULT_UNIT,
+		entry["clip"], bool(entry["clipped"]))
+	var polys: Array = geo["polygons"]
+	var holes: Array = geo["holes"]
+	assert_size(polys, 1)
+	assert_lt(absf(_area(polys[0]) - 64.0), 0.5, "the surviving ring is the clip's outer 8x8")
+	assert_size(holes[0], 1, "the clip's inner ring must survive as a hole, not be discarded")

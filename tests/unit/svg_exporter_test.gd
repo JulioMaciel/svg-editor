@@ -475,7 +475,9 @@ func test_a_gradient_fill_survives_a_round_trip() -> void:
 	assert_not_null(bn.gradient)
 	assert_size(bn.gradient.stops, 2)
 	assert_eq(bn.gradient.stops[0].color, Color.RED)
-	assert_lt(bn.gradient.p1.distance_to(Vector2(4, 0)), 0.01)
+	# The axis comes back in the node's own units, which the export scaled by px_per_cell -- what
+	# matters is that it still spans the geometry. See the regression test below.
+	assert_lt(absf(bn.gradient.p1.x - bn.local_bounds(64.0).size.x), 0.01)
 
 
 func test_a_hidden_node_round_trips_as_display_none() -> void:
@@ -502,3 +504,66 @@ func test_an_empty_tree_still_emits_a_valid_document() -> void:
 
 func test_a_null_tree_is_tolerated() -> void:
 	assert_contains(SvgExporter.tree_to_svg(null, 16), "<svg")
+
+
+## --- Regressions ---------------------------------------------------------------------------------
+
+func test_a_gradient_axis_is_written_in_the_same_scale_as_the_geometry() -> void:
+	# Regression: the defs were emitted at scale 1.0 while every path coordinate was multiplied by
+	# px_per_cell, so a copied gradient rendered compressed into a 1/px_per_cell band at the corner.
+	var t := _svg_tree_with_square(Vector2.ZERO, Vector2(4, 4))
+	var fg := FaceGradient.new()
+	fg.add_stop(0.0, Color.RED)
+	fg.add_stop(1.0, Color.BLUE)
+	fg.p0 = Vector2(0, 0)
+	fg.p1 = Vector2(4, 0)
+	t.get_node(t.roots()[0]).gradient = fg
+	var back := _reimport(SvgExporter.tree_to_svg(t, 16), 16)
+	var bn := back.get_node(int(back.draw_list()[0]["id"]))
+	# The axis has to span the shape, whatever units both ended up in.
+	var width := bn.local_bounds(64.0).size.x
+	assert_gt(width, 0.0)
+	assert_lt(absf(bn.gradient.p1.x - width), 0.01,
+		"the gradient axis must still span the geometry after a round trip")
+
+
+func test_a_clip_path_survives_copy_as_svg() -> void:
+	# Regression: clips were stored and honoured by the bake but never emitted, so each round trip
+	# silently dropped them and the exported atlas stopped matching the copied markup.
+	var t := _svg_tree_with_square(Vector2.ZERO, Vector2(4, 4))
+	var clip := SvgSubpath.new()
+	clip.closed = true
+	for p in [Vector2(0, 0), Vector2(2, 0), Vector2(2, 4), Vector2(0, 4)]:
+		clip.add_anchor(p)
+	t.get_node(t.roots()[0]).clip_subpaths = [clip]
+	var svg := SvgExporter.tree_to_svg(t, 16)
+	assert_contains(svg, "clipPath")
+	assert_contains(svg, "clip-path")
+	var back := _reimport(svg, 16)
+	assert_true(back.get_node(int(back.draw_list()[0]["id"])).has_clip())
+
+
+func test_two_nodes_with_the_same_name_do_not_emit_a_duplicate_id() -> void:
+	# Regression: the display name went straight into `id`, and two pen-tool paths both default to
+	# "Path" -- invalid XML, and a node named grad<n> could shadow a real gradient def.
+	var t := SvgTree.new()
+	for i in 2:
+		var id := t.add(SvgNode.Kind.PATH)
+		var sp := SvgSubpath.new()
+		sp.closed = true
+		for p in [Vector2.ZERO, Vector2(2, 0), Vector2(2, 2)]:
+			sp.add_anchor(p)
+		t.get_node(id).subpaths = [sp]
+		t.get_node(id).name = "Path"
+	var svg := SvgExporter.tree_to_svg(t, 16)
+	var first := svg.find('id="')
+	var second := svg.find('id="', first + 1)
+	assert_gt(second, -1, "expected two id attributes")
+	assert_ne(svg.substr(first, svg.find('"', first + 4) - first),
+		svg.substr(second, svg.find('"', second + 4) - second), "ids must be unique")
+
+
+func test_a_name_with_illegal_id_characters_is_sanitized() -> void:
+	var t := _svg_tree_with_square(Vector2.ZERO, Vector2(2, 2))
+	t.get_node(t.roots()[0]).name = "my shape"
+	assert_false(SvgExporter.tree_to_svg(t, 16).contains('id="my shape"'))

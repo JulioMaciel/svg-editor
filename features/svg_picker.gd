@@ -27,7 +27,8 @@ static func node_at(tree: SvgTree, world: Vector2, include_locked: bool = false)
 		var node := tree.get_node(id)
 		if node == null or (node.locked and not include_locked):
 			continue
-		if _node_contains(node, entry["xform"], world):
+		if _node_contains(node, entry["xform"], world,
+				entry.get("clip", [] as Array[PackedVector2Array]), bool(entry.get("clipped", false))):
 			return id
 	return -1
 
@@ -44,7 +45,8 @@ static func nodes_in_rect(tree: SvgTree, rect: Rect2) -> PackedInt32Array:
 		var node := tree.get_node(id)
 		if node == null or node.locked:
 			continue
-		var b := world_bounds(node, entry["xform"])
+		var b := world_bounds(node, entry["xform"],
+			entry.get("clip", [] as Array[PackedVector2Array]), bool(entry.get("clipped", false)))
 		if b.size != Vector2.ZERO and rect.encloses(b):
 			out.append(id)
 	return out
@@ -52,8 +54,9 @@ static func nodes_in_rect(tree: SvgTree, rect: Rect2) -> PackedInt32Array:
 
 ## `node`'s painted extent in world space, stroke outline included. An empty Rect2 when it paints
 ## nothing.
-static func world_bounds(node: SvgNode, xf: Transform2D) -> Rect2:
-	var geo := SvgFlatten.node_geometry(node, xf, 1.0, Vector2.ZERO, PICK_UNIT)
+static func world_bounds(node: SvgNode, xf: Transform2D,
+		clip: Array[PackedVector2Array] = [], clipped: bool = false) -> Rect2:
+	var geo := SvgFlatten.node_geometry(node, xf, 1.0, Vector2.ZERO, PICK_UNIT, clip, clipped)
 	var polys: Array[PackedVector2Array] = geo["polygons"]
 	var has := false
 	var r := Rect2()
@@ -107,8 +110,9 @@ static func anchor_at(node: SvgNode, xf: Transform2D, world: Vector2, tol: float
 ## True when `world` falls inside anything `node` paints -- its fills (minus their holes) or its
 ## stroke outline. A hole is genuinely not part of the node, so clicking through the middle of a
 ## donut selects whatever is behind it, exactly as the bake and the canvas both render it.
-static func _node_contains(node: SvgNode, xf: Transform2D, world: Vector2) -> bool:
-	var geo := SvgFlatten.node_geometry(node, xf, 1.0, Vector2.ZERO, PICK_UNIT)
+static func _node_contains(node: SvgNode, xf: Transform2D, world: Vector2,
+		clip: Array[PackedVector2Array] = [], clipped: bool = false) -> bool:
+	var geo := SvgFlatten.node_geometry(node, xf, 1.0, Vector2.ZERO, PICK_UNIT, clip, clipped)
 	var polys: Array[PackedVector2Array] = geo["polygons"]
 	var holes: Array = geo["holes"]
 	for i in polys.size():

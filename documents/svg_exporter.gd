@@ -150,9 +150,13 @@ static func _escape(s: String) -> String:
 static func tree_to_svg(tree: SvgTree, px_per_cell: int = 16) -> String:
 	var lines: Array[String] = []
 	lines.append('<?xml version="1.0" encoding="UTF-8"?>')
-	var defs := _tree_gradient_defs(tree)
-	var bounds := SvgFlatten.bounds(tree) if tree != null else Rect2()
 	var scale := float(maxi(px_per_cell, 1))
+	var bounds := SvgFlatten.bounds(tree) if tree != null else Rect2()
+	# Gradient axes and clip shapes are in the same local units as the geometry, so they take the
+	# SAME scale -- emitting them at 1.0 while paths were multiplied by px_per_cell squashed every
+	# copied gradient into a 1/px_per_cell band at the corner.
+	var names := _unique_id_names(tree)
+	var defs := _tree_defs(tree, scale, names)
 	var w := maxf(bounds.size.x * scale, 1.0)
 	var h := maxf(bounds.size.y * scale, 1.0)
 	lines.append('<svg xmlns="http://www.w3.org/2000/svg" width="%s" height="%s" viewBox="%s %s %s %s">' % [
@@ -162,22 +166,22 @@ static func tree_to_svg(tree: SvgTree, px_per_cell: int = 16) -> String:
 		lines.append(defs)
 	if tree != null:
 		for root in tree.roots():
-			_append_node_svg(tree, root, scale, 1, lines)
+			_append_node_svg(tree, root, scale, 1, lines, names)
 	lines.append('</svg>')
 	return "\n".join(lines) + "\n"
 
 
 static func _append_node_svg(tree: SvgTree, id: int, scale: float, depth: int,
-		lines: Array[String]) -> void:
+		lines: Array[String], names: Dictionary) -> void:
 	var n := tree.get_node(id)
 	if n == null:
 		return
 	var pad := "  ".repeat(depth)
-	var attrs := _common_attrs(n, scale)
+	var attrs := _common_attrs(n, scale, names)
 	if n.is_group():
 		lines.append('%s<g%s>' % [pad, attrs])
 		for child in n.children:
-			_append_node_svg(tree, child, scale, depth + 1, lines)
+			_append_node_svg(tree, child, scale, depth + 1, lines, names)
 		lines.append('%s</g>' % pad)
 		return
 	if n.subpaths.is_empty():
@@ -185,12 +189,14 @@ static func _append_node_svg(tree: SvgTree, id: int, scale: float, depth: int,
 	lines.append('%s<path%s d="%s" />' % [pad, attrs + _paint_attrs(n), _path_data(n, scale)])
 
 
-## `transform`, `id`/label, opacity and visibility -- everything that applies to a group as well as
-## a path. Unmodelled attributes ride along verbatim from `raw_attrs`.
-static func _common_attrs(n: SvgNode, scale: float) -> String:
+## `transform`, `id`/label, opacity, visibility and clip-path -- everything that applies to a group
+## as well as a path. Unmodelled attributes ride along verbatim from `raw_attrs`.
+static func _common_attrs(n: SvgNode, scale: float, names: Dictionary) -> String:
 	var out := ""
-	if not n.name.is_empty():
-		out += ' id="%s"' % _escape(n.name)
+	if names.has(n.id):
+		out += ' id="%s"' % _escape(names[n.id])
+	if n.has_clip():
+		out += ' clip-path="url(#clip%d)"' % n.id
 	if n.transform != Transform2D.IDENTITY:
 		# A transform's translation is in cells like everything else, so it scales with the rest;
 		# its basis is a pure ratio and must NOT be scaled.
@@ -258,21 +264,76 @@ static func _path_data(n: SvgNode, scale: float) -> String:
 	return " ".join(parts)
 
 
-## One gradient def per gradient-filled node, in a single `<defs>` -- mirrors `_gradient_defs`
-## above. Written in userSpaceOnUse, since the model stores absolute points in the node's own space
-## rather than bounding-box fractions.
-static func _tree_gradient_defs(tree: SvgTree) -> String:
+## Every `<defs>` entry the tree needs: one gradient per gradient-filled node and one clipPath per
+## clipped node. Gradients are written in userSpaceOnUse, since the model stores absolute points in
+## the node's own space rather than bounding-box fractions.
+##
+## `scale` is the SAME cells-to-user-units factor the geometry is written with -- axes and clip
+## shapes live in the node's local units, so emitting them unscaled put every copied gradient in a
+## 1/px_per_cell band at the corner and would have done the same to clips.
+static func _tree_defs(tree: SvgTree, scale: float, names: Dictionary) -> String:
 	if tree == null:
 		return ""
 	var defs: Array[String] = []
 	for id in tree.ids():
 		var n := tree.get_node(id)
-		if n == null or n.gradient == null or n.gradient.kind == FaceGradient.Kind.INNER_BORDER:
+		if n == null:
 			continue
-		defs.append(_gradient_def_svg_at(id, n.gradient, 1.0))
+		if n.gradient != null and n.gradient.kind != FaceGradient.Kind.INNER_BORDER:
+			defs.append(_gradient_def_svg_at(id, n.gradient, scale))
+		if n.has_clip():
+			defs.append(_clip_def_svg(n, scale, names))
 	if defs.is_empty():
 		return ""
 	return "  <defs>\n" + "\n".join(defs) + "\n  </defs>"
+
+
+## One `<clipPath>` per clipped node. Not deduplicated across nodes that happened to share a clip on
+## import: the model stores a per-node copy (SvgNode.clone deep-copies it, and the two can be edited
+## apart), so re-emitting one def each is what actually round-trips.
+static func _clip_def_svg(n: SvgNode, scale: float, names: Dictionary) -> String:
+	var shape := SvgNode.new(n.id, SvgNode.Kind.PATH)
+	shape.subpaths = n.clip_subpaths
+	return '    <clipPath id="clip%d" clipPathUnits="userSpaceOnUse">\n      <path d="%s" />\n    </clipPath>' % [
+		n.id, _path_data(shape, scale)]
+
+
+## A stable, unique, XML-legal `id` per named node. The display name alone was neither unique (two
+## pen paths both default to "Path") nor a valid NCName (spaces are illegal), and a node the user
+## renamed to `grad3` would shadow a real gradient def that some other node's fill points at.
+static func _unique_id_names(tree: SvgTree) -> Dictionary:
+	var out: Dictionary = {}
+	if tree == null:
+		return out
+	var used: Dictionary = {}
+	for id in tree.ids():
+		var n := tree.get_node(id)
+		if n == null or n.name.is_empty():
+			continue
+		var base := _sanitize_id(n.name)
+		var candidate := base
+		var suffix := 2
+		# The generated def ids share this namespace, so a name colliding with one has to move too.
+		while used.has(candidate) or candidate.begins_with("grad") or candidate.begins_with("clip"):
+			candidate = "%s_%d" % [base, suffix]
+			suffix += 1
+		used[candidate] = true
+		out[id] = candidate
+	return out
+
+
+## `raw` reduced to an XML NCName: letters, digits, "_", "-" and "." only, never starting with a
+## digit. Anything else becomes "_".
+static func _sanitize_id(raw: String) -> String:
+	var out := ""
+	for i in raw.length():
+		var c := raw[i]
+		var ok := (c >= "a" and c <= "z") or (c >= "A" and c <= "Z") or (c >= "0" and c <= "9") \
+			or c == "_" or c == "-" or c == "."
+		out += c if ok else "_"
+	if out.is_empty() or (out[0] >= "0" and out[0] <= "9"):
+		out = "n" + out
+	return out
 
 
 ## `_gradient_def_svg` without a document to read px_per_cell from -- the SVG kind's gradients are
