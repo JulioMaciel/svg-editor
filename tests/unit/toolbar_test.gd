@@ -14,11 +14,12 @@ extends "res://tests/framework/node_test_case.gd"
 func test_has_one_button_per_action() -> void:
 	var tb := ToolBar.new()
 	_mount(tb)
-	assert_eq(tb._buttons.size(), 12)
+	# 12 grid tools plus the SVG kind's single Select button (see ToolBar.set_kind).
+	assert_eq(tb._buttons.size(), 13)
 	for btn in [ToolBar.Btn.ADD_SQUARE, ToolBar.Btn.ADD_TRIANGLE, ToolBar.Btn.ADD_CIRCLE, ToolBar.Btn.ADD_CAPSULE,
 			ToolBar.Btn.VERTEX, ToolBar.Btn.EDGE,
 			ToolBar.Btn.FACE, ToolBar.Btn.SHAPE, ToolBar.Btn.CURVE, ToolBar.Btn.LAYER, ToolBar.Btn.LINE,
-			ToolBar.Btn.DUP_SCALE]:
+			ToolBar.Btn.DUP_SCALE, ToolBar.Btn.SVG_SELECT]:
 		assert_true(tb._buttons.has(btn))
 	for btn in [ToolBar.Btn.ADD_DIAMOND, ToolBar.Btn.ADD_HEXAGON, ToolBar.Btn.ADD_OCTAGON, ToolBar.Btn.REFERENCE,
 			ToolBar.Btn.PAINT, ToolBar.Btn.GRADIENT, ToolBar.Btn.PATTERN]:
@@ -290,3 +291,38 @@ func test_button_group_returns_the_shared_group() -> void:
 	_mount(tb)
 	assert_eq(tb.button_group(), tb._group)
 	assert_eq((tb._buttons[ToolBar.Btn.SHAPE] as Button).button_group, tb.button_group())
+
+
+## --- Kind-scoped tool columns --------------------------------------------------------------------
+## The grid tools and the SVG kind's own tool live in two sibling groups, exactly one shown at a
+## time. Grouped rather than toggled per button so the hand-placed HSeparators are never orphaned.
+
+func test_the_grid_column_is_shown_by_default() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	assert_true(tb._grid_group.visible)
+	assert_false(tb._svg_group.visible)
+
+
+func test_set_kind_swaps_the_two_columns() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	tb.set_kind(true)
+	assert_false(tb._grid_group.visible)
+	assert_true(tb._svg_group.visible)
+	tb.set_kind(false)
+	assert_true(tb._grid_group.visible)
+	assert_false(tb._svg_group.visible)
+
+
+func test_the_svg_select_button_lives_in_the_svg_column() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	assert_eq(tb._buttons[ToolBar.Btn.SVG_SELECT].get_parent(), tb._svg_group)
+
+
+func test_both_columns_share_the_one_exclusivity_group() -> void:
+	# One active tool across the whole app, whichever kind is open.
+	var tb := ToolBar.new()
+	_mount(tb)
+	assert_eq((tb._buttons[ToolBar.Btn.SVG_SELECT] as Button).button_group, tb.button_group())

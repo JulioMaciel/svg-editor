@@ -29,6 +29,7 @@ const _BTN_TO_TOOL: Dictionary[int, int] = {
 	ToolBar.Btn.REFERENCE: ToolController.Id.REFERENCE,
 	ToolBar.Btn.LINE: ToolController.Id.LINE,
 	ToolBar.Btn.DUP_SCALE: ToolController.Id.DUP_SCALE,
+	ToolBar.Btn.SVG_SELECT: ToolController.Id.SVG_SELECT,
 }
 const _BTN_TO_MODE: Dictionary[int, int] = {
 	ToolBar.Btn.VERTEX: EditTool.Mode.VERTEX,
@@ -936,6 +937,8 @@ func _make_file_dialog(mode: FileDialog.FileMode, title: String, filters: Packed
 
 func _setup_tools() -> void:
 	_ctx.selection = _selection
+	_ctx.svg_selection = _svg_selection
+	_canvas.set_svg_selection(_svg_selection)
 	_ctx.canvas = _canvas
 	_ctx.history = _history
 	_ctx.color = _color_bar.get_paint_color()
@@ -1096,13 +1099,17 @@ func _refresh_for_document() -> void:
 ## deliberately placed inside _refresh_for_document because _adopt_document funnels every new / open
 ## / import / switch through it. See .claude/docs/SVG_ASSETS.md.
 ##
-## The grid toolbar's tools all speak points/edges/faces, so they are greyed wholesale for an SVG
-## document rather than left live and silently doing nothing. _tools.deactivate_all() has already run
-## by this point, which also collapses the tool-scoped floating panels (Curve, Dup Scale, Gradient
-## Snap) for free -- their visibility is driven by the active tool, and there is none.
+## The toolbar swaps whole tool columns: every grid tool speaks points/edges/faces and is inert
+## against a node tree, and the SVG kind has one selection tool rather than six modes.
+## _tools.deactivate_all() has already run by this point, which also collapses the tool-scoped
+## floating panels (Curve, Dup Scale, Gradient Snap) for free -- their visibility is driven by the
+## active tool, and there is none. An SVG document then arms its own tool, since with a single tool
+## there is nothing for the user to choose between and no reason to make them pick it first.
 func _apply_document_kind() -> void:
 	var is_svg := _doc != null and _doc.is_svg()
-	_toolbar.set_all_enabled(not is_svg)
+	_toolbar.set_kind(is_svg)
+	if is_svg:
+		_tools.set_active(ToolController.Id.SVG_SELECT)
 	if _grid_layers_section != null:
 		_grid_layers_section.visible = not is_svg
 	if _svg_layers_section != null:

@@ -71,6 +71,9 @@ var _face_poly_cache: Dictionary[int, Dictionary] = {}
 ## ids and face ids come from different stores and would collide. Same lifecycle: cleared on every
 ## document switch, pruned when a node is deleted.
 var _svg_poly_cache: Dictionary[int, Dictionary] = {}
+## The SVG kind's selection, injected by the shell the same way `_selection` is. Null for a canvas
+## that was never given one (unit tests); the draw path simply skips highlighting then.
+var _svg_selection: SvgSelection = null
 var _base_cell_px := BASE_CELL_PX
 var _pan := Vector2(60, 60)
 var _zoom := 1.0
@@ -97,8 +100,10 @@ var _tile_grid_scale := SettingsKeys.DEFAULT_TILE_GRID_SCALE
 
 # Tool-driven overlays (set by the active tool; drawn here).
 var _box_active := false
-var _box_a := Vector2i.ZERO
-var _box_b := Vector2i.ZERO
+## World (fractional cell) space, not cells: the grid tools set these from whole cells, but the SVG
+## select tool marquees in float space. Storing floats serves both.
+var _box_a := Vector2.ZERO
+var _box_b := Vector2.ZERO
 var _reference_edit := false  # Reference tool active: draw the placement-rect handles
 
 # Insert-point preview: a ghost of the vertex a press would add (Vertex mode hovering an edge).
@@ -279,6 +284,17 @@ func set_document(doc: AssetDocument) -> void:
 	_svg_poly_cache.clear()  # same reason: SvgNode ids restart per document too
 	if _doc != null:
 		_doc.changed.connect(queue_redraw)
+	queue_redraw()
+
+
+## Injects the SVG kind's node selection, so the art pass can outline what is picked. Mirrors
+## set_selection; both are set once by EditorShell.
+func set_svg_selection(sel: SvgSelection) -> void:
+	if _svg_selection != null and _svg_selection.changed.is_connected(queue_redraw):
+		_svg_selection.changed.disconnect(queue_redraw)
+	_svg_selection = sel
+	if _svg_selection != null:
+		_svg_selection.changed.connect(queue_redraw)
 	queue_redraw()
 
 
@@ -463,6 +479,12 @@ func cursor_world() -> Vector2:
 ## Test seam: the world-space (grid cells, fractional) point under an arbitrary screen position.
 func view_screen_to_world(screen: Vector2) -> Vector2:
 	return _screen_to_world(screen)
+
+
+## Test seam: places the cursor at a world (fractional cell) point, so a tool that reads
+## cursor_world() -- which every float-space tool does -- can be driven headlessly.
+func set_cursor_world_for_test(world: Vector2) -> void:
+	_cursor_screen = _world_screen(world)
 
 
 ## PICK_TOL (screen px) converted to fractional grid cells at the current zoom — used by tools
@@ -1079,6 +1101,11 @@ func tile_grid_scale() -> int:
 
 
 func set_select_box(a: Vector2i, b: Vector2i) -> void:
+	set_select_box_world(Vector2(a), Vector2(b))
+
+
+## Float-space marquee, for a tool working in fractional cells (the SVG select tool).
+func set_select_box_world(a: Vector2, b: Vector2) -> void:
 	_box_active = true
 	_box_a = a
 	_box_b = b
@@ -2188,8 +2215,8 @@ func _draw_tile_grid() -> void:
 func _draw_select_box() -> void:
 	if not _box_active:
 		return
-	var pa := _cell_screen(_box_a)
-	var pb := _cell_screen(_box_b)
+	var pa := _world_screen(_box_a)
+	var pb := _world_screen(_box_b)
 	var r := Rect2(pa, pb - pa).abs()
 	draw_rect(r, ThemeProvider.COLOR_SELECT_BOX, true)
 	draw_rect(r, ThemeProvider.COLOR_SELECT_BOX_BORDER, false, 1.0)
@@ -2251,7 +2278,20 @@ func _draw_svg_tree() -> void:
 				continue
 			var c: Color = colors[i]
 			_draw_svg_polygon(cached, i, pts, Color(c.r, c.g, c.b, c.a * opacity), node)
+		if _svg_selection != null and _svg_selection.has(id):
+			# Outline every piece the node draws, so a selected stroke-only path is visible too.
+			for pts2: PackedVector2Array in screen:
+				if pts2.size() >= 2:
+					draw_polyline(_closed(pts2), ThemeProvider.COLOR_FACE_SELECTED_OUTLINE, 1.5)
 	_prune_svg_poly_cache()
+
+
+## `pts` with its first point repeated, so draw_polyline closes the loop.
+static func _closed(pts: PackedVector2Array) -> PackedVector2Array:
+	var out := pts.duplicate()
+	if out.size() >= 2:
+		out.append(out[0])
+	return out
 
 
 ## One of a node's polygons. A gradient-filled one reuses the exact same two paths a grid face uses

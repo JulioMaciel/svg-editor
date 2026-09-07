@@ -24,7 +24,7 @@ signal merge_vertices_requested                     ## Merge Vertices button pre
 signal add_shape_menu_requested(global_rect: Rect2)  ## right-click on Add Square -- shell opens ShapePickerPopup near global_rect
 signal add_capsule_vertical_requested                ## right-click on Add Capsule -- places the alternate (vertical) orientation instead
 
-enum Btn { ADD_SQUARE, ADD_TRIANGLE, ADD_DIAMOND, ADD_HEXAGON, ADD_OCTAGON, ADD_CIRCLE, ADD_CAPSULE, VERTEX, EDGE, FACE, SHAPE, CURVE, LAYER, PAINT, GRADIENT, PATTERN, REFERENCE, LINE, DUP_SCALE }
+enum Btn { ADD_SQUARE, ADD_TRIANGLE, ADD_DIAMOND, ADD_HEXAGON, ADD_OCTAGON, ADD_CIRCLE, ADD_CAPSULE, VERTEX, EDGE, FACE, SHAPE, CURVE, LAYER, PAINT, GRADIENT, PATTERN, REFERENCE, LINE, DUP_SCALE, SVG_SELECT }
 
 # Which ShortcutActions id drives each button's keycaps (so a rebind refreshes the right badge).
 const BTN_ACTION := {
@@ -54,14 +54,27 @@ var _mirror_shape_trigger_btn: ToolButton
 var _flip_shape_trigger_btn: ToolButton
 var _make_shape_btn: ToolButton
 var _merge_vertices_btn: ToolButton
+## The two kind-scoped tool columns -- see _ready and set_kind.
+var _grid_group: VBoxContainer
+var _svg_group: VBoxContainer
 
 
 func _ready() -> void:
 	_group.allow_unpress = true
+	# Two sibling groups, exactly one shown at a time (see set_kind): everything below is the GRID
+	# kind's column, built into `vb` unchanged; the SVG kind's own short column is appended after it.
+	# Grouping them rather than toggling individual buttons is what keeps the hand-placed HSeparators
+	# from being orphaned when the other kind's tools are hidden.
+	var outer := VBoxContainer.new()
+	outer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	add_child(outer)
 	var vb := VBoxContainer.new()
 	vb.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	vb.add_theme_constant_override(&"separation", 6)
-	add_child(vb)
+	outer.add_child(vb)
+	_grid_group = vb
+	_svg_group = _build_svg_group()
+	outer.add_child(_svg_group)
 
 	var add_shape_grid := VBoxContainer.new()
 	add_shape_grid.add_theme_constant_override(&"separation", 4)
@@ -175,6 +188,31 @@ func _ready() -> void:
 ## native ButtonGroup auto-unpresses whichever button was pressed, regardless of which Control holds
 ## it. clear_active() below already reads _group.get_pressed_button(), so it keeps working unmodified
 ## even when the pressed button lives in PaintPanel instead of here.
+## The SVG asset kind's tool column. Short by design: an SVG node tree has no vertex/edge/face
+## distinction to switch between, so there is one selection tool rather than six modes.
+##
+## Reuses existing ToolButton glyphs rather than adding new ones -- SHAPE reads as "pick a whole
+## object", which is exactly what this does.
+func _build_svg_group() -> VBoxContainer:
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override(&"separation", 6)
+	vb.visible = false
+	_add(vb, Btn.SVG_SELECT, ToolButton.Glyph.SHAPE, "Select",
+		PackedStringArray(), RichTooltip.title("Select") + "
+Click a shape to pick it, drag to move,
+drag empty space to marquee")
+	return vb
+
+
+## Shows the tool column that matches the open document's kind and hides the other. Called from
+## EditorShell._apply_document_kind.
+func set_kind(is_svg: bool) -> void:
+	if _grid_group != null:
+		_grid_group.visible = not is_svg
+	if _svg_group != null:
+		_svg_group.visible = is_svg
+
+
 func button_group() -> ButtonGroup:
 	return _group
 
@@ -227,26 +265,6 @@ func set_make_shape_enabled(enabled: bool) -> void:
 func set_merge_vertices_enabled(enabled: bool) -> void:
 	if _merge_vertices_btn != null:
 		_merge_vertices_btn.disabled = not enabled
-
-
-## Greys out EVERY tool and action in this column at once -- used when the open document is not the
-## grid kind, since all of these speak points/edges/faces and none of them mean anything against an
-## SVG node tree (see .claude/docs/SVG_ASSETS.md).
-##
-## Greyed rather than hidden on purpose: this panel is a hand-built VBox with its own separators and
-## sub-rows, so hiding a group would leave orphaned separators, and an empty column reads as a bug
-## where a disabled one reads as "not applicable here". The individual setters above still apply on
-## top for the grid kind -- the shell re-runs them right after re-enabling.
-func set_all_enabled(enabled: bool) -> void:
-	for btn in _buttons:
-		(_buttons[btn] as Button).disabled = not enabled
-	for b: Button in [_center_view_btn, _grid_scale_up_btn, _grid_scale_down_btn,
-			_mirror_shape_trigger_btn, _flip_shape_trigger_btn, _make_shape_btn, _merge_vertices_btn]:
-		if b != null:
-			b.disabled = not enabled
-	# Centre View is pure navigation and works against any document, so it stays live either way.
-	if _center_view_btn != null:
-		_center_view_btn.disabled = false
 
 
 ## Repaint each tool button's shortcut keycaps from the live bindings (after a rebind). The Mirror

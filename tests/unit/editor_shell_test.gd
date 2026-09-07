@@ -895,13 +895,20 @@ func test_a_grid_document_keeps_the_layers_dock() -> void:
 	assert_false(shell._svg_layers_section.visible)
 
 
-func test_the_grid_toolbar_is_greyed_out_for_an_svg_document() -> void:
+func test_the_toolbar_swaps_columns_with_the_document_kind() -> void:
 	var shell := await _svg_shell()
-	assert_true(shell._toolbar._buttons[ToolBar.Btn.VERTEX].disabled)
+	assert_false(shell._toolbar._grid_group.visible)
+	assert_true(shell._toolbar._svg_group.visible)
 	shell._doc = AssetDocument.new()
 	shell._ctx.doc = shell._doc
 	shell._refresh_for_document()
-	assert_false(shell._toolbar._buttons[ToolBar.Btn.VERTEX].disabled)
+	assert_true(shell._toolbar._grid_group.visible)
+	assert_false(shell._toolbar._svg_group.visible)
+
+
+func test_an_svg_document_arms_its_own_select_tool() -> void:
+	var shell := await _svg_shell()
+	assert_eq(shell._tools.active_id(), ToolController.Id.SVG_SELECT)
 
 
 func test_toggling_visibility_flips_the_node_and_is_undoable() -> void:

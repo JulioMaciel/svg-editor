@@ -25,6 +25,9 @@ signal deselected_empty_click
 
 var doc: AssetDocument
 var selection: SelectionModel
+## Which SvgNodes/anchors are selected while an SVG-model document is open. Null for a headless
+## ToolContext that never got one; a grid document simply never reads it. See SvgSelection.
+var svg_selection: SvgSelection = null
 var canvas: CanvasView
 var history: History
 var active_layer: int = 0
@@ -95,9 +98,13 @@ func make_entry() -> Dictionary:
 ## .claude/docs/COMPONENTS.md.
 func end_change() -> void:
 	if doc != null:
-		ShapeComponentOps.resync_shape_instances(doc)
-		TopologyOps.resync_borders(doc)
-		ComponentOps.resync_instances(doc)
+		# The resync trio re-derives Shape Instances, Borders and Component Instances -- all grid-model
+		# concepts with no SVG counterpart, and all no-ops against empty topology stores. Skipped
+		# outright rather than run for nothing on every edit of an SVG document.
+		if not doc.is_svg():
+			ShapeComponentOps.resync_shape_instances(doc)
+			TopologyOps.resync_borders(doc)
+			ComponentOps.resync_instances(doc)
 		doc.emit_changed()
 	model_changed.emit()
 
@@ -108,6 +115,9 @@ func end_change() -> void:
 ## just once the drag/edit finishes.
 func emit_live_change() -> void:
 	if doc == null:
+		return
+	if doc.is_svg():
+		doc.emit_changed()  # see end_change: the resync trio is grid-only
 		return
 	ShapeComponentOps.resync_shape_instances(doc)
 	TopologyOps.resync_borders(doc)
