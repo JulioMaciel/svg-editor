@@ -16,7 +16,7 @@ extends RefCounted
 
 ## SVG_SELECT is the SVG asset kind's own tool; every other id here speaks points/edges/faces and
 ## is inert against an SVG document (see .claude/docs/SVG_ASSETS.md).
-enum Id { EDIT, ADD, GRADIENT, REFERENCE, LINE, DUP_SCALE, SVG_SELECT, SVG_NODE }
+enum Id { EDIT, ADD, GRADIENT, REFERENCE, LINE, DUP_SCALE, SVG_SELECT, SVG_NODE, SVG_PEN }
 
 signal changed
 
@@ -29,6 +29,7 @@ var _line: LineTool
 var _dup_scale: DuplicateScaleTool
 var _svg_select: SvgSelectTool
 var _svg_node: SvgNodeTool
+var _svg_pen: SvgPenTool
 var _active: Tool
 var _active_id := Id.EDIT
 
@@ -43,6 +44,7 @@ func _init(ctx: ToolContext) -> void:
 	_dup_scale = DuplicateScaleTool.new(ctx)
 	_svg_select = SvgSelectTool.new(ctx)
 	_svg_node = SvgNodeTool.new(ctx)
+	_svg_pen = SvgPenTool.new(ctx)
 	_active = _edit
 	_add.shape_added.connect(_on_shape_added)
 
@@ -76,6 +78,8 @@ func set_active(id: int) -> void:
 			_active = _svg_select
 		Id.SVG_NODE:
 			_active = _svg_node
+		Id.SVG_PEN:
+			_active = _svg_pen
 		_:
 			_active = _edit
 	_active_id = id
@@ -139,6 +143,10 @@ func svg_select_tool() -> SvgSelectTool:
 
 func svg_node_tool() -> SvgNodeTool:
 	return _svg_node
+
+
+func svg_pen_tool() -> SvgPenTool:
+	return _svg_pen
 
 
 ## Deactivates the current tool and sets active_id to -1 (no tool selected).

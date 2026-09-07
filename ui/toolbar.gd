@@ -24,7 +24,7 @@ signal merge_vertices_requested                     ## Merge Vertices button pre
 signal add_shape_menu_requested(global_rect: Rect2)  ## right-click on Add Square -- shell opens ShapePickerPopup near global_rect
 signal add_capsule_vertical_requested                ## right-click on Add Capsule -- places the alternate (vertical) orientation instead
 
-enum Btn { ADD_SQUARE, ADD_TRIANGLE, ADD_DIAMOND, ADD_HEXAGON, ADD_OCTAGON, ADD_CIRCLE, ADD_CAPSULE, VERTEX, EDGE, FACE, SHAPE, CURVE, LAYER, PAINT, GRADIENT, PATTERN, REFERENCE, LINE, DUP_SCALE, SVG_SELECT, SVG_NODE }
+enum Btn { ADD_SQUARE, ADD_TRIANGLE, ADD_DIAMOND, ADD_HEXAGON, ADD_OCTAGON, ADD_CIRCLE, ADD_CAPSULE, VERTEX, EDGE, FACE, SHAPE, CURVE, LAYER, PAINT, GRADIENT, PATTERN, REFERENCE, LINE, DUP_SCALE, SVG_SELECT, SVG_NODE, SVG_PEN }
 
 # Which ShortcutActions id drives each button's keycaps (so a rebind refreshes the right badge).
 const BTN_ACTION := {
@@ -206,6 +206,11 @@ drag empty space to marquee")
 Drag anchors and their handles
 Double-click a segment to add an anchor
 Right-click an anchor to remove it")
+	_add(vb, Btn.SVG_PEN, ToolButton.Glyph.LINE, "Pen",
+		PackedStringArray(), RichTooltip.title("Pen") + "
+Click for a corner, drag for a curve
+Click the first anchor to close
+Enter finishes, Esc discards")
 	return vb
 
 
