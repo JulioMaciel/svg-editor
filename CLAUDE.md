@@ -82,7 +82,15 @@ Project knowledge split across in-repo, version-controlled files:
   (`begin_change`+`end_change` / `record_change` / neither) and the full list of what deliberately
   pushes nothing, the `_undo`/`_redo` invariants — cancel live sessions before capturing `current`,
   pin `_doc.name`, apply UI state before `end_change()`, filter dead ids — plus nudge coalescing and
-  the known gaps; see Standing decisions "Every persisted document mutation is an undo step").
+  the known gaps; see Standing decisions "Every persisted document mutation is an undo step"),
+  `SVG_ASSETS.md` (the **second asset kind** — an SVG-shaped model, `AssetDocument.kind == "svg"`,
+  for artwork pasted in from Figma/Illustrator rather than authored on the grid: self-contained
+  bezier subpaths with their own transform, fill AND stroke, nested groups. Covers the model
+  (`SvgTree`/`SvgNode`/`SvgSubpath`), the `d`-grammar parser and XML importer, the `SvgFlatten`
+  adapter that lets it through the UNCHANGED atlas pipeline, `PolygonSdf`'s per-shape hole
+  subtraction and Clipper stroke-to-outline conversion, the canvas draw path and its cache, the node
+  dock, the three tools, what Borders and Lines become in SVG terms, and the known gaps — see
+  Standing decisions "An asset has a kind").
   Spin a new one
   out when a Standing decisions entry
   for a single feature grows past a few paragraphs, or (per a 2026-07-17 pass) when several already
@@ -160,8 +168,38 @@ Standalone Godot app; **pure GDScript**; GL Compatibility renderer. SRP-decouple
 - `core/` — `Settings` autoload (ConfigFile) + `SettingsKeys` constants; `DebugLog` (auto-logging — one fresh session file per launch under `_logs/`, compact
   `[area] message` lines + coalesced `>> ctx asset=.../tool=.../layer=...` context lines, see
   `.claude/docs/SESSION_LOG.md`); `Autosaver` (debounced dirty-flag writer — one instance per persisted thing: document in the shell, each game-wide library inside its coordinator; a flush action returning `false` keeps the dirty flag so the write is retried). Session = last `.svgart` path stored in Settings, reopened on launch.
+- **SVG asset kind** (`documents/svg_{tree,node,subpath,import,path_parser}.gd`,
+  `features/svg_{flatten,picker,selection,select_tool,node_tool,pen_tool}.gd`,
+  `ui/svg_tree_panel.gd`, `features/bezier.gd`) — the second model, selected by
+  `AssetDocument.kind`. Read `.claude/docs/SVG_ASSETS.md` before touching any of it, and before
+  changing `ExportBounds.compute`, `StrokeBoundarySampler.build`, `PolygonSdf`'s signatures or
+  `editor_shell._apply_document_kind`, which are the four places the two kinds meet.
 
 # Standing decisions
+
+**An asset has a kind, and the export pipeline reads geometry in exactly two places.**
+`AssetDocument.kind` is `""` (the grid model — points/edges/faces, every pre-52 asset) or `"svg"`
+(an SVG-shaped node tree in `AssetDocument.svg`, for artwork imported rather than authored on the
+grid). See `.claude/docs/SVG_ASSETS.md`. Three rules hold this together and are easy to break:
+(1) **The seam is `ExportBounds.compute` and `StrokeBoundarySampler.build`, nothing else.** Those two
+delegate to `SvgFlatten` for an SVG doc and return the identical index-parallel dictionary;
+everything past `atlas_export_coordinator.gd:208` — PolygonSdf, TerrainWrap, AtlasPacker,
+AtlasWriter, AtlasManifest, AssetClassWriter — is model-agnostic and must stay that way. Asset-level
+metadata (`render_category`, `tile_period`, `creature_facing`, `terrain_family`,
+`color_variant_count`, `px_per_cell`, `reference`) lives on `AssetDocument`, not on either geometry
+model, which is why terrain, creature variants and codegen work on an SVG asset for free.
+(2) **A kind is a FIELD on `AssetDocument`, never a second document class** — `AssetDocument` is an
+explicit type annotation in 155 places across 30 files, and an SVG doc simply leaves the four
+topology stores empty, so every existing `doc.faces` walk iterates zero times instead of breaking.
+(3) **UI adapts in ONE place**, `editor_shell._apply_document_kind`, reached through
+`_refresh_for_document` because `_adopt_document` funnels every new/open/import/switch through it;
+it swaps the two Layers/SVG-Nodes DockSections and the toolbar's two tool columns. The SVG halves
+are deliberate SIBLINGS of the grid ones, not modes inside them (`SvgTreePanel` vs the 1900-line
+`LayersPanel`, `SvgSelection` vs `SelectionModel`) — the two models share no semantics, only
+`PanelRow`'s row drawing. Two additions to shared code are additive by construction and must stay
+so: `PolygonSdf`'s optional per-shape `holes` argument (omit it and every prior caller is
+byte-identical) and `AssetDocument.to_json` writing `kind`/`svg` ONLY for an SVG doc, so a grid
+asset's content hash and export cache entry never shifted.
 
 **The per-frame draw path must stay linear — no per-item linear scans.** `CanvasView._draw*` runs on
 every mouse-motion event of every drag (`ToolContext.emit_live_change`), so a query that scans the

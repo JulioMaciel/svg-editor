@@ -1,0 +1,275 @@
+# SVG assets — a second asset kind, SVG-shaped end to end
+
+Per-feature deep-dive doc (see `../../CLAUDE.md`'s "Knowledge base layout" — **read on demand**, only
+when working on this feature; `../../CLAUDE.md` itself keeps just short pointers in its Architecture
+map and Standing decisions sections).
+
+## What it is
+
+Every asset used to be one model: integer-grid `points → edges → faces`. That is excellent for
+hand-authoring game art on a grid, and it cannot hold artwork that comes from outside — pasted from
+Figma, Illustrator, Inkscape or a browser — because SVG has strokes, per-element transforms, nested
+groups, holes and arbitrary float coordinates that the topology model has no representation for.
+
+So an asset now has a **kind**. `""` (the default, and every pre-existing asset) is the grid model.
+`"svg"` is a model that is SVG-shaped while editing: self-contained bezier subpaths, each node
+carrying its own transform, fill **and** stroke, nested arbitrarily deep.
+
+**Export is the same pipeline.** An SVG asset bakes into the same SDF/colour atlas, lands in the
+same manifest, and generates the same `StaticAssets`/`DynamicAssets`/`TerrainAssets` rows, sitting
+next to grid assets on the same atlas pages. Nothing downstream knows a second kind exists.
+
+## The two seams
+
+This is the load-bearing fact of the whole feature. `AtlasExportCoordinator.run_export` asks the
+model for geometry in exactly **two** places:
+
+```
+main/atlas_export_coordinator.gd:179   doc := store.materialize(key)
+                                :198   bounds := ExportBounds.compute(doc)          ← branch #1
+                                :208   built  := StrokeBoundarySampler.build(...)   ← branch #2
+                                :214+  model-agnostic from here down
+```
+
+`StrokeBoundarySampler.build` delegates to `SvgFlatten.build` for an SVG document and returns the
+identical index-parallel dictionary; `ExportBounds.compute` takes its region from the same flattened
+geometry. `PolygonSdf`, `TerrainWrap`, `AtlasPacker`, `AtlasWriter`, `AtlasManifest` and
+`AssetClassWriter` are untouched.
+
+Metadata that is about the ASSET rather than the model — `name`, `render_category`, `tile_period`,
+`creature_facing`, `terrain_family`, `color_variant_count`, `px_per_cell`, `reference` — stays on
+`AssetDocument` and applies to both kinds. That is why terrain, creature colour variants and codegen
+all work on an SVG asset for free.
+
+The second seam is input: **`CanvasView.cursor_world()` already existed**. Every float-space tool in
+this codebase (EditTool's curve handles, LineTool, GradientHandleTool, ReferenceTool) ignores the
+`cell: Vector2i` the canvas hands it and reads that instead. The SVG tools do the same, so no new
+canvas signal was needed — only the marquee grew a float variant (`set_select_box_world`).
+
+## Why a field on AssetDocument, not a second document class
+
+`AssetDocument` appears as an explicit type annotation in **155 places across 30 production files**.
+A separate `SvgDocument` would mean widening every one of them to a shared base — a large mechanical
+refactor touching the whole codebase, for no gain.
+
+Instead `AssetDocument` gained `kind: String` and `svg: SvgTree` (null unless `kind == "svg"`), plus
+`is_svg()`/`make_svg()`. An SVG document leaves the four topology stores **empty**, so every
+existing consumer that walks `doc.faces` iterates zero times and degrades to "draws nothing" rather
+than breaking. `AssetStore`, `materialize`, `serialize`, `content_hash`, `Autosaver`, `History` and
+`snapshot()`/`restore()` all work untouched.
+
+`is_svg()` is guarded on `svg != null` as well as the tag, so a malformed entry degrades to a
+harmless empty grid doc instead of null-dereferencing everywhere downstream.
+
+## Persistence — FORMAT_VERSION 52
+
+The stored form is **JSON, not literal SVG text**. That was a deliberate trade: `AssetDocument
+.snapshot()` IS `to_json()`, so "stored as SVG" would have put a full SVG parse *in the undo path*,
+where any lossiness compounds silently across a session. The model is SVG (paths, subpaths, fill,
+stroke, transforms, groups, gradients) and SVG text is one keystroke away in either direction.
+
+`kind`/`svg` are written **only for an SVG document**, so a grid asset's stored dict — and therefore
+its `AssetStore.content_hash` and its Atlas Export cache entry — stays byte-identical to before the
+bump. Old files have neither key and read back as grid docs.
+
+## Model
+
+| Class | File | What it is |
+|---|---|---|
+| `SvgSubpath` | `documents/svg_subpath.gd` | N anchors, each with an incoming and outgoing handle, plus `closed`. |
+| `SvgNode` | `documents/svg_node.gd` | One element: a `GROUP` or a `PATH`. Transform, paint, subpaths, children. |
+| `SvgTree` | `documents/svg_tree.gd` | The node store. Ordering IS paint order. |
+
+**One curve kind.** Everything reduces to cubic on import — Q/T are degree-elevated, A is split into
+≤90° cubic arcs — so the editor has one handle model to drag, unlike a grid edge which keeps QUAD
+and CUBIC distinct (there, the handle count is user-facing because an edge is shared between two
+faces).
+
+**Handles are stored relative to their own anchor**, the same convention `EdgeData.cp1`/`cp2` uses:
+a translate costs nothing, and a straight segment serializes as the *absence* of the handle keys.
+
+**Ordering is a single rule**: depth-first over roots, then each node's children, later = on top —
+exactly SVG document order. That replaces the grid model's `LayerStore.order()` + `FaceStore`
+z-order pair. `SvgTree.draw_list()` emits it, and *both* the canvas and the bake consume it, so
+"what is on top" has one answer.
+
+**Nesting is unlimited**, unlike `LayerStore`'s one level of sub-layers: SVG groups nest arbitrarily
+and refusing that would mean restructuring imported artwork just to store it.
+
+**`FaceGradient` is reused verbatim** rather than defining a parallel gradient type. It already has
+LINEAR/RADIAL, stops, `p0`/`p1`, `to_gradient()` and `axis_t()`, so import, export, canvas draw and
+the bake's per-pixel `paint` closure all come free. `INNER_BORDER` has no SVG counterpart and is
+never produced by import.
+
+### `from_json` repairs the child graph
+
+`SvgTree._rebuild_links` re-derives every `parent_id` by walking **down from the roots** with a
+visited set, then re-roots whatever the walk never reached. Deliberately a traversal rather than one
+pass over `_nodes`: that makes the result acyclic *by construction*, and `world_transform` walks
+parent links upward with no depth guard — a cycle surviving a corrupt or hand-edited file would hang
+the app rather than draw something wrong.
+
+## Import
+
+`documents/svg_path_parser.gd` — the full `d` grammar: `M/L/H/V/C/S/Q/T/A/Z` in both cases, implicit
+command repetition, the implicit-lineto rule after `M`, `S`/`T` reflection, endpoint→centre arc
+conversion. Number scanning follows the SVG grammar rather than `to_float`, so the packed forms real
+exporters emit parse correctly (`M0 0L1-2.5.5.5`, `1e-3`, arc flags packed against the next number
+as in `a1 1 0 011 1`). Deliberately tolerant: a malformed or truncated `d` returns everything parsed
+up to the bad token.
+
+The scanners write into `_num`/`_pt` and return a bool rather than returning a nullable, so no local
+has to be typed `Variant` (see CLAUDE.md "GDScript Typing").
+
+`documents/svg_import.gd` — an `XMLParser` walk producing an `SvgTree`. Two passes: gradients are
+collected first, because a `defs` block at the bottom of the file is common and must still resolve.
+Covers all six basic shapes plus `path`, `transform` composed down the tree, presentation attributes
+**and** `style=""` with correct inheritance (`opacity` deliberately excluded — per SVG it applies to
+the element it is written on, and `draw_list` composes it down instead), every colour form
+including `currentColor` and `rgb()`, and linear/radial gradients with `objectBoundingBox` units,
+`gradientTransform` and `href` stop inheritance.
+
+The root `<svg>` becomes a group whose transform carries the whole viewport mapping — viewBox offset
+and scale, then user-units-to-cells via `px_per_cell` — so everything below it is plain SVG user
+space and nothing downstream needs to know an import happened.
+
+**Nothing is silently dropped.** Unknown attributes go to `raw_attrs` verbatim and are re-emitted;
+content the analytic flattener cannot express (`text`, `image`, `use`, `clip-path`, `mask`, `filter`)
+is flagged `needs_raster`, and every degrade is reported in the returned `warnings`.
+
+## Export — `features/svg_flatten.gd`
+
+Produces the seam dictionary: `polygons`, `holes`, `colors`, `paint`, `pattern_recipe_ids`,
+`tint_target`, plus `raster_ids`. `node_geometry` is the per-node entry point, and the canvas calls
+that same function — which is what stops the preview and the exported asset ever disagreeing about a
+curve, a stroke outline or a hole.
+
+### Strokes become geometry
+
+`Geometry2D.offset_polyline` (Godot ships Clipper) turns a stroke into real outline polygons, so
+miter/round/bevel joins, caps and self-intersection are all handled properly at any float width. A
+closed subpath uses `END_JOINED`, which returns the outer ring plus the inner one — a hole in the
+resulting band. Stroke width scales by the average of the transform's two axis scales; a non-uniform
+or skewed transform makes an SVG stroke a genuinely elliptical pen, which Clipper cannot reproduce,
+and this is the standard approximation.
+
+### Holes
+
+`classify_rings` decides which subpaths are holes by nesting depth: under `evenodd`, an odd depth is
+a hole; under `nonzero` it is a hole only when it *also* winds against its container, which is how
+every authoring tool marks one. Containment is decided by testing a ring's first point against the
+candidate — exact for the nested, non-crossing rings a fill is made of.
+
+`PolygonSdf` gained an optional `holes` argument (`union_signed_distance`, `bake`, `bake_color`,
+`nearest_polygon_index`). Subtraction is **per shape**, `max(d_outer, -d_hole)` — a hole belongs to
+the shape that owns it, and punching it through every other shape that happens to pass underneath
+would be wrong. `nearest_polygon_index` honours it too, or the colour pass and the distance pass
+would disagree and fringe the hole rim. **Omitting the argument reproduces every prior caller
+exactly**, so grid assets bake byte-identically.
+
+A keyhole/bridge cut was considered instead (no SDF change needed) and rejected for the bake: the
+zero-width slit reads as a real boundary in a distance field and shows as a seam. It IS used for
+*drawing* (`SvgFlatten.bridged_polygon`), where the same slit is invisible and `Geometry2D` has no
+holes API.
+
+`TerrainWrap` carries and offsets holes onto its wrapped duplicates — a duplicate that lost its
+holes would tile as a solid blob against a holed original.
+
+## Canvas — `_draw_svg_tree`
+
+The counterpart of `_draw_faces_and_edges`, branched in `_draw()`. `_svg_poly_cache` mirrors
+`_face_poly_cache` exactly, including its two-level invalidation: an exact (unhashed) signature over
+everything the tessellation reads — composed transform, every anchor and handle, the paint that gets
+resolved into the cache, the quantized zoom — then a separate view key. Editing one node rebuilds
+one entry; a wheel notch re-projects and rebuilds nothing. **Both standing decisions about the draw
+path apply here unchanged**, including never routing a fill through `draw_colored_polygon`
+(`_draw_face_polygon` and the SVG path share `_draw_indexed_polygon`).
+
+Gradients reuse the exact two paths a grid face uses, so they look identical across both kinds.
+
+`_draw_svg_anchors` is the anchor/handle overlay, drawn only while the node or pen tool is active.
+
+## UI
+
+- **`ui/svg_tree_panel.gd`** — the node dock, a sibling of `LayersPanel` sharing the right column
+  (`_apply_document_kind` swaps the two `DockSection`s). Not a mode inside it: `LayersPanel` is
+  ~1900 lines and 51 signals of topology semantics — shapes, borders, components and instances,
+  three side-tag axes, the parent-name pattern — none of which means anything against a node tree.
+  What the two genuinely share is row drawing, hover, the trash glyph and inline rename, and both
+  get that from `PanelRow`. Rows read top-of-picture first.
+- **`features/svg_selection.gd`** — a sibling of `SelectionModel`, not a fourth `Kind` inside it:
+  that is read as "vertices / edges / faces" in hundreds of places, and a node is a different axis.
+  Also carries the anchor selection, scoped to ONE node — two paths' anchors have no shared geometry
+  that could move them together, which is precisely the difference between the two models.
+- **Toolbar** — two sibling tool columns, exactly one shown (`ToolBar.set_kind`). Grouped rather
+  than toggled per button so the hand-placed `HSeparator`s are never orphaned.
+- **Ribbon** — `Paste SVG` (Ctrl+Shift+V), `New SVG`, `Copy SVG`.
+
+`DisplayServer.clipboard_get`/`clipboard_set` had no other caller in the repo, so nothing competes
+for them. `SVG_PASTE` is its own shortcut action rather than a branch inside `REF_PASTE`, which
+already arbitrates three in-process clipboards before it ever reaches the OS one.
+
+## Tools
+
+All three ignore the `cell: Vector2i` and read `cursor_world()`.
+
+- **`SvgSelectTool`** — pick, marquee, move. A move writes into each node's own `transform`, not its
+  anchors: it leaves the geometry (and the cached tessellation) untouched, and moving a group moves
+  everything under it for free. The delta is converted into each node's PARENT space first, so a
+  node inside a scaled or rotated group tracks the cursor; a node whose ancestor is also selected is
+  skipped so it cannot move twice.
+- **`SvgNodeTool`** — anchors and handles. Handles are drawn and picked for SELECTED anchors only,
+  the way Inkscape and Figma do it: every handle at once is unreadable on a real path, and it makes
+  "the visible handle wins over the anchor beneath it" an honest rule. A zero-length handle is not
+  grabbable — it sits exactly on its anchor and would make the anchor unreachable.
+- **`SvgPenTool`** — click for a corner, drag for a smooth anchor, click the first anchor to close.
+  The whole chain is one undo step; the node is real and in the tree throughout, which is what makes
+  it draw as you go with no separate preview path.
+
+`ToolContext.end_change()`/`emit_live_change()` skip the resync trio entirely for an SVG document —
+Shape Instances, Borders and Component Instances are all grid concepts with no counterpart here.
+
+## What Borders and Lines become
+
+The semantic change the whole exercise turns on:
+
+| | Grid asset | SVG asset |
+|---|---|---|
+| **Border** | A derived second *face*, offset outward by `TopologyOps._inset_loop(pts, -1.0)`, re-derived every tool tick, one per shape, fixed 1-cell width, self-intersects on a concave corner sharper than the offset | `stroke` + `stroke_width` + `stroke_linejoin` with `paint_order = STROKE_FILL` on the same node. No derived geometry, no resync pass, arbitrary float width, correct joins, no self-intersection failure mode — Clipper resolves it at bake |
+| **Line** | A closed ribbon *face* from `TopologyOps.ribbon_loop_points` | An open subpath with `fill_none` and a stroke |
+| **At bake** | Already a face; bakes as a plain polygon | `offset_polyline` converts the stroke to outline polygons |
+
+Both reconverge at `StrokeBoundarySampler.build`'s output. The difference is entirely in authoring
+and persistence.
+
+## Explicitly out of scope / known gaps
+
+- **The raster fallback is not built yet.** Import flags `needs_raster` and warns; `SvgFlatten`
+  lists the affected node ids in `raster_ids`, and nothing consumes them — such a node contributes
+  no geometry and does not appear in the export. The intended design is in the plan: rasterize the
+  subtree, trace its alpha contour for the SDF silhouette, and feed the image through the
+  `pattern_images` channel `PolygonSdf.bake_color` already has. Emitting a bounding-box silhouette
+  instead was rejected: the SDF drives coverage, so it would export a coloured rectangle.
+- Boolean ops, masks, clip paths, `<text>`, `<use>`/`<symbol>` instancing as first-class features.
+- Components/Instances, node-graph textures, per-vertex colours: topology features with no SVG
+  counterpart, unavailable on SVG assets.
+- Converting a grid asset to SVG or back.
+- Rotate/scale gizmos — the select tool moves only.
+- Inserting an anchor on a segment makes a corner rather than splitting the curve in place; keeping
+  the exact shape needs de Casteljau on both halves.
+- A gradient-painted *stroke* flattens to the gradient's last stop (a stroke bakes to one polygon
+  with one colour).
+
+## Tests
+
+`svg_subpath_test` · `svg_node_test` · `svg_tree_test` · `svg_path_parser_test` · `svg_import_test` ·
+`svg_flatten_test` · `svg_picker_test` · `svg_select_tool_test` · `svg_node_tool_test` ·
+`svg_pen_tool_test` · `svg_tree_panel_test` · `bezier_test`, plus SVG sections appended to
+`asset_document_test`, `export_bounds_test`, `polygon_sdf_test`, `stroke_boundary_sampler_test`,
+`canvas_view_test`, `toolbar_test`, `editor_shell_test` and `svg_exporter_test`.
+
+**`svg_export_pipeline_test` is deliberately an integration suite** rather than the usual
+one-per-source unit suite: it walks pasted SVG text → `SvgImport` → `AssetDocument` → the two seam
+calls → real `PolygonSdf` SDF and colour bakes, and asserts on donut holes, stroke geometry, paint
+order, gradients and save/reload determinism. The unit suites cover each stage; that one covers the
+joins between them, which is where a shape mismatch would hide.
