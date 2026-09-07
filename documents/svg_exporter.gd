@@ -137,3 +137,156 @@ static func _alpha(c: Color) -> String:
 
 static func _escape(s: String) -> String:
 	return s.xml_escape()
+
+
+## --- SVG asset kind ------------------------------------------------------------------------------
+## An SVG-model document already IS this shape, so serializing it is a direct walk of the tree
+## rather than the topology-flattening `to_svg` above does. Backs "Copy as SVG" and a plain .svg
+## save, and it is what makes the model's claim honest: an SVG asset round-trips out to real SVG,
+## not just to this app's own JSON. See .claude/docs/SVG_ASSETS.md.
+##
+## Coordinates are written in SVG USER UNITS, undoing the cells-per-pixel scale import applied, so a
+## document pasted in and copied straight back out comes back the same size.
+static func tree_to_svg(tree: SvgTree, px_per_cell: int = 16) -> String:
+	var lines: Array[String] = []
+	lines.append('<?xml version="1.0" encoding="UTF-8"?>')
+	var defs := _tree_gradient_defs(tree)
+	var bounds := SvgFlatten.bounds(tree) if tree != null else Rect2()
+	var scale := float(maxi(px_per_cell, 1))
+	var w := maxf(bounds.size.x * scale, 1.0)
+	var h := maxf(bounds.size.y * scale, 1.0)
+	lines.append('<svg xmlns="http://www.w3.org/2000/svg" width="%s" height="%s" viewBox="%s %s %s %s">' % [
+		_fmt_num(w), _fmt_num(h), _fmt_num(bounds.position.x * scale), _fmt_num(bounds.position.y * scale),
+		_fmt_num(w), _fmt_num(h)])
+	if not defs.is_empty():
+		lines.append(defs)
+	if tree != null:
+		for root in tree.roots():
+			_append_node_svg(tree, root, scale, 1, lines)
+	lines.append('</svg>')
+	return "\n".join(lines) + "\n"
+
+
+static func _append_node_svg(tree: SvgTree, id: int, scale: float, depth: int,
+		lines: Array[String]) -> void:
+	var n := tree.get_node(id)
+	if n == null:
+		return
+	var pad := "  ".repeat(depth)
+	var attrs := _common_attrs(n, scale)
+	if n.is_group():
+		lines.append('%s<g%s>' % [pad, attrs])
+		for child in n.children:
+			_append_node_svg(tree, child, scale, depth + 1, lines)
+		lines.append('%s</g>' % pad)
+		return
+	if n.subpaths.is_empty():
+		return
+	lines.append('%s<path%s d="%s" />' % [pad, attrs + _paint_attrs(n), _path_data(n, scale)])
+
+
+## `transform`, `id`/label, opacity and visibility -- everything that applies to a group as well as
+## a path. Unmodelled attributes ride along verbatim from `raw_attrs`.
+static func _common_attrs(n: SvgNode, scale: float) -> String:
+	var out := ""
+	if not n.name.is_empty():
+		out += ' id="%s"' % _escape(n.name)
+	if n.transform != Transform2D.IDENTITY:
+		# A transform's translation is in cells like everything else, so it scales with the rest;
+		# its basis is a pure ratio and must NOT be scaled.
+		var t := n.transform
+		out += ' transform="matrix(%s %s %s %s %s %s)"' % [
+			_fmt_num(t.x.x), _fmt_num(t.x.y), _fmt_num(t.y.x), _fmt_num(t.y.y),
+			_fmt_num(t.origin.x * scale), _fmt_num(t.origin.y * scale)]
+	if not is_equal_approx(n.opacity, 1.0):
+		out += ' opacity="%s"' % _fmt_num(n.opacity)
+	if not n.visible:
+		out += ' display="none"'
+	for key in n.raw_attrs:
+		out += ' %s="%s"' % [key, _escape(n.raw_attrs[key])]
+	return out
+
+
+static func _paint_attrs(n: SvgNode) -> String:
+	var out := ""
+	if n.fill_none:
+		out += ' fill="none"'
+	elif n.gradient != null:
+		out += ' fill="url(#grad%d)"' % n.id
+	else:
+		out += ' fill="%s"' % _rgb(n.fill)
+		if not is_equal_approx(n.fill.a, 1.0):
+			out += ' fill-opacity="%s"' % _alpha(n.fill)
+	if n.fill_rule == SvgNode.FillRule.EVENODD:
+		out += ' fill-rule="evenodd"'
+	if not n.stroke_none:
+		out += ' stroke="%s"' % _rgb(n.stroke)
+		if not is_equal_approx(n.stroke.a, 1.0):
+			out += ' stroke-opacity="%s"' % _alpha(n.stroke)
+		out += ' stroke-width="%s"' % _fmt_num(n.stroke_width)
+		if n.stroke_linejoin != SvgNode.LineJoin.MITER:
+			out += ' stroke-linejoin="%s"' % ("round" if n.stroke_linejoin == SvgNode.LineJoin.ROUND else "bevel")
+		if n.stroke_linecap != SvgNode.LineCap.BUTT:
+			out += ' stroke-linecap="%s"' % ("round" if n.stroke_linecap == SvgNode.LineCap.ROUND else "square")
+	if n.paint_order == SvgNode.PaintOrder.STROKE_FILL:
+		out += ' paint-order="stroke fill"'
+	return out
+
+
+## Every subpath as one `d`, emitting "L" for a straight segment and "C" for a bowed one -- the same
+## distinction `svg_tail` makes for a grid edge.
+static func _path_data(n: SvgNode, scale: float) -> String:
+	var parts: Array[String] = []
+	for sp in n.subpaths:
+		if sp.size() < 2:
+			continue
+		parts.append("M %s" % _fmt_point(sp.anchors[0] * scale))
+		var count := sp.size()
+		for seg in sp.segment_count():
+			var a := seg
+			var b := (seg + 1) % count
+			var p1 := sp.anchors[b]
+			if sp.out_handles[a] == Vector2.ZERO and sp.in_handles[b] == Vector2.ZERO:
+				parts.append("L %s" % _fmt_point(p1 * scale))
+			else:
+				parts.append("C %s %s %s" % [
+					_fmt_point((sp.anchors[a] + sp.out_handles[a]) * scale),
+					_fmt_point((p1 + sp.in_handles[b]) * scale),
+					_fmt_point(p1 * scale)])
+		if sp.closed:
+			parts.append("Z")
+	return " ".join(parts)
+
+
+## One gradient def per gradient-filled node, in a single `<defs>` -- mirrors `_gradient_defs`
+## above. Written in userSpaceOnUse, since the model stores absolute points in the node's own space
+## rather than bounding-box fractions.
+static func _tree_gradient_defs(tree: SvgTree) -> String:
+	if tree == null:
+		return ""
+	var defs: Array[String] = []
+	for id in tree.ids():
+		var n := tree.get_node(id)
+		if n == null or n.gradient == null or n.gradient.kind == FaceGradient.Kind.INNER_BORDER:
+			continue
+		defs.append(_gradient_def_svg_at(id, n.gradient, 1.0))
+	if defs.is_empty():
+		return ""
+	return "  <defs>\n" + "\n".join(defs) + "\n  </defs>"
+
+
+## `_gradient_def_svg` without a document to read px_per_cell from -- the SVG kind's gradients are
+## already in the same space its geometry is.
+static func _gradient_def_svg_at(id: int, fg: FaceGradient, scale: float) -> String:
+	var p0 := fg.p0 * scale
+	var p1 := fg.p1 * scale
+	var stop_lines: Array[String] = []
+	for s in fg.stops:
+		stop_lines.append('      <stop offset="%s" stop-color="%s" stop-opacity="%s" />' % [
+			_fmt_num(s.offset), _rgb(s.color), _alpha(s.color)])
+	var stops := "\n".join(stop_lines)
+	if fg.kind == FaceGradient.Kind.RADIAL:
+		return '    <radialGradient id="grad%d" gradientUnits="userSpaceOnUse" cx="%s" cy="%s" r="%s">\n%s\n    </radialGradient>' % [
+			id, _fmt_num(p0.x), _fmt_num(p0.y), _fmt_num(p0.distance_to(p1)), stops]
+	return '    <linearGradient id="grad%d" gradientUnits="userSpaceOnUse" x1="%s" y1="%s" x2="%s" y2="%s">\n%s\n    </linearGradient>' % [
+		id, _fmt_num(p0.x), _fmt_num(p0.y), _fmt_num(p1.x), _fmt_num(p1.y), stops]

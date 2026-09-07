@@ -842,6 +842,8 @@ func _build_file_bar() -> PanelContainer:
 	hb.add_child(_file_button("New", _new))
 	hb.add_child(_file_button("Import", _open))
 	hb.add_child(_file_button("Paste SVG", _paste_svg))
+	hb.add_child(_file_button("New SVG", _new_svg_document))
+	hb.add_child(_file_button("Copy SVG", _copy_as_svg))
 	hb.add_child(_file_button("Save Copy", _save_as))
 
 	# Splitter separates the file actions above from Settings -- opens the single Settings popup
@@ -3057,6 +3059,32 @@ func _paste_svg() -> void:
 		_mark_dirty()
 	DebugLog.line("[svg] pasted %d node(s)%s" % [
 		tree.size(), "" if warnings.is_empty() else " -- " + ", ".join(warnings)])
+
+
+## Creates an empty SVG-kind asset -- the "author one from scratch" path, alongside _paste_svg's
+## "bring one in". Mirrors _new_document exactly other than the kind.
+func _new_svg_document() -> void:
+	_save()  # flush first -- the outgoing doc may be an unwritten untitled that _unique_key must see
+	var doc := AssetDocument.new()
+	doc.make_svg()
+	doc.px_per_cell = Settings.get_int(SettingsKeys.SECTION_GRID, SettingsKeys.GRID_PX_PER_CELL, SettingsKeys.DEFAULT_PX_PER_CELL)
+	var key := _unique_key("untitled_svg")
+	doc.name = key.get_file()
+	_adopt_document(doc, key)
+	_ensure_window_fits_ui()
+	DebugLog.line("[svg] new SVG asset %s" % key)
+
+
+## Puts the open SVG document on the OS clipboard as real SVG markup, so it can go straight back
+## into whichever tool it came from. The other half of _paste_svg, and what keeps the model's claim
+## honest: an SVG asset round-trips out to SVG, not only to this app's own JSON.
+func _copy_as_svg() -> void:
+	if _doc == null or not _doc.is_svg():
+		DebugLog.line("[svg] copy: the open asset is not the SVG kind")
+		return
+	var text := SvgExporter.tree_to_svg(_doc.svg, _doc.px_per_cell)
+	DisplayServer.clipboard_set(text)
+	DebugLog.line("[svg] copied %d nodes as SVG (%d chars)" % [_doc.svg.size(), text.length()])
 
 
 func _copy_selection() -> void:
