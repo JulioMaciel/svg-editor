@@ -142,6 +142,14 @@ var _status: StatusBar
 var _toolbar: ToolBar
 var _filesystem: FileSystemPanel
 var _layers: LayersPanel
+## The SVG kind's counterpart to _layers, sharing the right dock. Exactly one of the two DockSections
+## below is visible at a time -- see _apply_document_kind.
+var _svg_tree_panel: SvgTreePanel
+var _svg_layers_section: DockSection
+var _grid_layers_section: DockSection
+## Which SvgNodes are selected in an SVG document. A sibling of _selection rather than a fourth kind
+## inside it -- see SvgSelection's own doc comment.
+var _svg_selection := SvgSelection.new()
 var _textures: TexturePanel
 var _texture_apply_bar: TextureApplyBar  # "Paint as Texture" trigger, top of the Textures column
 var _reference: ReferencePanel
@@ -537,6 +545,16 @@ func _build_ui() -> void:
 	_layers.detach_shape_instance_requested.connect(_on_detach_shape_instance_requested)
 	_layers.group_requested.connect(_on_group_requested)
 	_filesystem.open_requested.connect(_do_open)
+	_svg_tree_panel.selection_changed.connect(_on_svg_selection_changed)
+	_svg_tree_panel.visibility_toggled.connect(_on_svg_visibility_toggled)
+	_svg_tree_panel.lock_toggled.connect(_on_svg_lock_toggled)
+	_svg_tree_panel.node_renamed.connect(_on_svg_renamed)
+	_svg_tree_panel.delete_requested.connect(_on_svg_delete_requested)
+	_svg_tree_panel.raise_requested.connect(_on_svg_raise_requested)
+	_svg_tree_panel.lower_requested.connect(_on_svg_lower_requested)
+	_svg_tree_panel.group_requested.connect(_on_svg_group_requested)
+	_svg_tree_panel.ungroup_requested.connect(_on_svg_ungroup_requested)
+
 	_filesystem.new_requested.connect(_new)
 	_filesystem.refresh_requested.connect(_refresh_filesystem)
 	_filesystem.rename_requested.connect(_on_fs_rename)
@@ -705,7 +723,15 @@ func _build_draw_view() -> HBoxContainer:
 	_layers_col.add_child(right_vb)
 	_layers = LayersPanel.new()
 	_layers.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	right_vb.add_child(DockSection.new("Layers", _layers, true, true))
+	_grid_layers_section = DockSection.new("Layers", _layers, true, true)
+	right_vb.add_child(_grid_layers_section)
+	# The SVG kind's node tree shares this column, one section swapped for the other by
+	# _apply_document_kind -- the two models have nothing in common to merge into one panel.
+	_svg_tree_panel = SvgTreePanel.new()
+	_svg_tree_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_svg_layers_section = DockSection.new("SVG Nodes", _svg_tree_panel, true, true)
+	_svg_layers_section.visible = false
+	right_vb.add_child(_svg_layers_section)
 
 	# Textures keeps its own dock column (it wants the width for thumbnails), but is a DockSection
 	# so the whole column minimizes to its header strip when collapsed. Reference image lives at the
@@ -1077,6 +1103,172 @@ func _refresh_for_document() -> void:
 func _apply_document_kind() -> void:
 	var is_svg := _doc != null and _doc.is_svg()
 	_toolbar.set_all_enabled(not is_svg)
+	if _grid_layers_section != null:
+		_grid_layers_section.visible = not is_svg
+	if _svg_layers_section != null:
+		_svg_layers_section.visible = is_svg
+	_svg_selection.clear()
+	_refresh_svg_tree()
+
+
+## Repaints the SVG node dock from the live tree. The counterpart of _refresh_layers, and a no-op
+## for a grid document (whose panel is hidden anyway).
+func _refresh_svg_tree() -> void:
+	if _svg_tree_panel == null:
+		return
+	if _doc != null and _doc.is_svg():
+		_svg_selection.retain_existing(_doc.svg)
+		_svg_tree_panel.refresh(_doc.svg, _svg_selection.ids())
+	else:
+		_svg_tree_panel.refresh(null)
+
+
+# --- SVG node dock handlers -------------------------------------------------
+## All of these follow the same contract the Layers panel's own handlers do: the panel emits intent,
+## the shell mutates the document inside an undo pair, then refreshes. `record_change` (not the
+## begin/end pair) is used for the metadata-only ones for the same reason LayersPanel's are -- they
+## cannot alter derived geometry, and several fire mid-press on a row glyph that end_change()'s
+## synchronous refresh would free out from under the in-flight press. See .claude/docs/UNDO.md.
+func _on_svg_selection_changed(ids: PackedInt32Array) -> void:
+	_svg_selection.select_many(ids)
+	_canvas.queue_redraw()
+	_refresh_status()
+
+
+func _on_svg_visibility_toggled(id: int) -> void:
+	var n := _svg_node(id)
+	if n == null:
+		return
+	_ctx.record_change()
+	n.visible = not n.visible
+	_after_svg_change()
+
+
+func _on_svg_lock_toggled(id: int) -> void:
+	var n := _svg_node(id)
+	if n == null:
+		return
+	_ctx.record_change()
+	n.locked = not n.locked
+	_after_svg_change()
+
+
+func _on_svg_renamed(id: int, new_name: String) -> void:
+	var n := _svg_node(id)
+	if n == null or n.name == new_name:
+		return
+	_ctx.record_change()
+	n.name = new_name
+	_after_svg_change()
+
+
+func _on_svg_delete_requested(id: int) -> void:
+	if _svg_node(id) == null:
+		return
+	_ctx.begin_change()
+	_doc.svg.remove(id)
+	_ctx.end_change()
+	_after_svg_change()
+
+
+## Raise/Lower move a node one slot among its own siblings. The panel lists top-of-picture first,
+## so "Raise" means later in paint order, i.e. a HIGHER index.
+func _on_svg_raise_requested(id: int) -> void:
+	_reorder_svg_node(id, 1)
+
+
+func _on_svg_lower_requested(id: int) -> void:
+	_reorder_svg_node(id, -1)
+
+
+func _reorder_svg_node(id: int, delta: int) -> void:
+	var n := _svg_node(id)
+	if n == null:
+		return
+	var siblings := _doc.svg.children_of(n.parent_id) if n.parent_id != -1 else _doc.svg.roots()
+	var at := siblings.find(id)
+	var to := at + delta
+	if at == -1 or to < 0 or to >= siblings.size():
+		return
+	_ctx.begin_change()
+	_doc.svg.move_to_index(id, to)
+	_ctx.end_change()
+	_after_svg_change()
+
+
+## Wraps the selected nodes in a new group, inserted where the topmost of them sat so the picture
+## does not reorder. Refuses a selection spanning more than one parent -- there is no single correct
+## place to put the result, and silently picking one would move artwork.
+func _on_svg_group_requested(ids: PackedInt32Array) -> void:
+	if _doc == null or not _doc.is_svg() or ids.size() < 2:
+		return
+	var parent := -2
+	var top := -1
+	for id in ids:
+		var n := _svg_node(id)
+		if n == null:
+			return
+		if parent == -2:
+			parent = n.parent_id
+		elif parent != n.parent_id:
+			DebugLog.line("[svg] group refused: selection spans more than one parent")
+			return
+	var siblings := _doc.svg.children_of(parent) if parent != -1 else _doc.svg.roots()
+	for id in ids:
+		top = maxi(top, siblings.find(id))
+	_ctx.begin_change()
+	var gid := _doc.svg.add(SvgNode.Kind.GROUP, parent, top)
+	_doc.svg.get_node(gid).name = "Group"
+	# Re-read the sibling order per move: each reparent shifts the ones after it.
+	for id in _ordered_by_paint(ids, parent):
+		_doc.svg.reparent(id, gid)
+	_ctx.end_change()
+	_svg_selection.select_only(gid)
+	_after_svg_change()
+
+
+## Dissolves a group, leaving its children where they sat in paint order.
+func _on_svg_ungroup_requested(id: int) -> void:
+	var n := _svg_node(id)
+	if n == null or not n.is_group():
+		return
+	var parent := n.parent_id
+	var siblings := _doc.svg.children_of(parent) if parent != -1 else _doc.svg.roots()
+	var at := siblings.find(id)
+	_ctx.begin_change()
+	var kids := n.children.duplicate()
+	var freed := PackedInt32Array()
+	for i in kids.size():
+		_doc.svg.reparent(kids[i], parent, at + i)
+		freed.append(kids[i])
+	_doc.svg.remove(id)
+	_ctx.end_change()
+	_svg_selection.select_many(freed)
+	_after_svg_change()
+
+
+## `ids` sorted by their current paint order under `parent`, so a batch reparent preserves the
+## relative stacking the user was looking at.
+func _ordered_by_paint(ids: PackedInt32Array, parent: int) -> PackedInt32Array:
+	var siblings := _doc.svg.children_of(parent) if parent != -1 else _doc.svg.roots()
+	var out := PackedInt32Array()
+	for sib in siblings:
+		if ids.has(sib):
+			out.append(sib)
+	return out
+
+
+func _svg_node(id: int) -> SvgNode:
+	if _doc == null or not _doc.is_svg():
+		return null
+	return _doc.svg.get_node(id)
+
+
+func _after_svg_change() -> void:
+	_refresh_svg_tree()
+	_canvas.queue_redraw()
+	_mark_dirty()
+	_refresh_status()
 
 
 # --- File actions -----------------------------------------------------------
@@ -2842,9 +3034,9 @@ func _paste_svg() -> void:
 
 	if _doc != null and _doc.is_svg():
 		_ctx.begin_change()
-		_doc.svg.graft(tree)
+		_svg_selection.select_many(_doc.svg.graft(tree))
 		_ctx.end_change()
-		_mark_dirty()
+		_after_svg_change()
 	else:
 		var doc := AssetDocument.new()
 		doc.make_svg()
@@ -4024,6 +4216,9 @@ func _on_layer_side_requested(id: int, axis: String, side: String) -> void:
 # --- Helpers ----------------------------------------------------------------
 func _after_model_change() -> void:
 	_mark_dirty()
+	# Undo/redo and every tool edit land here; an SVG document's dock has to repaint from the
+	# restored tree just as the Layers dock does for a grid one.
+	_refresh_svg_tree()
 	if not _doc.layers.has(_active_layer):
 		_set_active_layer(_top_layer())
 	_refresh_layers()

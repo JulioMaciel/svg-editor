@@ -865,3 +865,145 @@ func test_selecting_another_gradient_face_repoints_the_panel() -> void:
 	shell._selection.add(SelectionModel.Kind.FACE, second)
 	assert_eq(shell._gradient_panel_face_id, second)
 	assert_eq(shell._gradient_panel._kind_option.get_selected_id(), FaceGradient.Kind.RADIAL)
+
+
+## --- SVG asset kind ------------------------------------------------------------------------------
+## The shell's per-kind branch and the SVG node dock's handlers. See .claude/docs/SVG_ASSETS.md.
+
+func _svg_shell() -> EditorShell:
+	var shell: EditorShell = await _mount_shell()
+	shell._doc.make_svg()
+	shell._refresh_for_document()
+	return shell
+
+
+func _add_path(shell: EditorShell, name: String, parent: int = -1) -> int:
+	var id := shell._doc.svg.add(SvgNode.Kind.PATH, parent)
+	shell._doc.svg.get_node(id).name = name
+	return id
+
+
+func test_an_svg_document_swaps_the_layers_dock_for_the_node_dock() -> void:
+	var shell := await _svg_shell()
+	assert_false(shell._grid_layers_section.visible)
+	assert_true(shell._svg_layers_section.visible)
+
+
+func test_a_grid_document_keeps_the_layers_dock() -> void:
+	var shell := await _mount_shell()
+	assert_true(shell._grid_layers_section.visible)
+	assert_false(shell._svg_layers_section.visible)
+
+
+func test_the_grid_toolbar_is_greyed_out_for_an_svg_document() -> void:
+	var shell := await _svg_shell()
+	assert_true(shell._toolbar._buttons[ToolBar.Btn.VERTEX].disabled)
+	shell._doc = AssetDocument.new()
+	shell._ctx.doc = shell._doc
+	shell._refresh_for_document()
+	assert_false(shell._toolbar._buttons[ToolBar.Btn.VERTEX].disabled)
+
+
+func test_toggling_visibility_flips_the_node_and_is_undoable() -> void:
+	var shell := await _svg_shell()
+	var id := _add_path(shell, "a")
+	shell._on_svg_visibility_toggled(id)
+	assert_false(shell._doc.svg.get_node(id).visible)
+	shell._undo()
+	assert_true(shell._doc.svg.get_node(id).visible)
+
+
+func test_renaming_a_node_is_undoable_and_a_no_op_rename_pushes_nothing() -> void:
+	var shell := await _svg_shell()
+	var id := _add_path(shell, "a")
+	shell._on_svg_renamed(id, "b")
+	assert_eq(shell._doc.svg.get_node(id).name, "b")
+	shell._on_svg_renamed(id, "b")  # same name: must not push a dead undo step
+	shell._undo()
+	assert_eq(shell._doc.svg.get_node(id).name, "a")
+
+
+func test_deleting_a_node_removes_it_and_is_undoable() -> void:
+	var shell := await _svg_shell()
+	var id := _add_path(shell, "a")
+	shell._on_svg_delete_requested(id)
+	assert_false(shell._doc.svg.has(id))
+	shell._undo()
+	assert_true(shell._doc.svg.has(id))
+
+
+func test_raise_and_lower_move_a_node_among_its_siblings() -> void:
+	var shell := await _svg_shell()
+	var a := _add_path(shell, "a")
+	var b := _add_path(shell, "b")
+	assert_eq(shell._doc.svg.roots(), PackedInt32Array([a, b]))
+	shell._on_svg_raise_requested(a)
+	assert_eq(shell._doc.svg.roots(), PackedInt32Array([b, a]))
+	shell._on_svg_lower_requested(a)
+	assert_eq(shell._doc.svg.roots(), PackedInt32Array([a, b]))
+
+
+func test_raising_the_topmost_node_is_a_no_op() -> void:
+	var shell := await _svg_shell()
+	var a := _add_path(shell, "a")
+	var b := _add_path(shell, "b")
+	shell._on_svg_raise_requested(b)
+	assert_eq(shell._doc.svg.roots(), PackedInt32Array([a, b]))
+
+
+func test_grouping_wraps_the_selection_and_keeps_its_stacking() -> void:
+	var shell := await _svg_shell()
+	var a := _add_path(shell, "a")
+	var b := _add_path(shell, "b")
+	shell._on_svg_group_requested(PackedInt32Array([a, b]))
+	assert_size(shell._doc.svg.roots(), 1)
+	var gid := shell._doc.svg.roots()[0]
+	assert_true(shell._doc.svg.get_node(gid).is_group())
+	assert_eq(shell._doc.svg.children_of(gid), PackedInt32Array([a, b]))
+
+
+func test_grouping_needs_at_least_two_nodes() -> void:
+	var shell := await _svg_shell()
+	var a := _add_path(shell, "a")
+	shell._on_svg_group_requested(PackedInt32Array([a]))
+	assert_eq(shell._doc.svg.roots(), PackedInt32Array([a]))
+
+
+func test_grouping_a_selection_spanning_two_parents_is_refused() -> void:
+	# There is no single correct place to put the result, and silently picking one moves artwork.
+	var shell := await _svg_shell()
+	var g := shell._doc.svg.add(SvgNode.Kind.GROUP)
+	var inside := _add_path(shell, "inside", g)
+	var outside := _add_path(shell, "outside")
+	var before := shell._doc.svg.size()
+	shell._on_svg_group_requested(PackedInt32Array([inside, outside]))
+	assert_eq(shell._doc.svg.size(), before, "nothing should have been created")
+
+
+func test_ungrouping_dissolves_a_group_and_keeps_its_children() -> void:
+	var shell := await _svg_shell()
+	var a := _add_path(shell, "a")
+	var b := _add_path(shell, "b")
+	shell._on_svg_group_requested(PackedInt32Array([a, b]))
+	var gid := shell._doc.svg.roots()[0]
+	shell._on_svg_ungroup_requested(gid)
+	assert_false(shell._doc.svg.has(gid))
+	assert_eq(shell._doc.svg.roots(), PackedInt32Array([a, b]))
+
+
+func test_grouping_is_a_single_undo_step() -> void:
+	var shell := await _svg_shell()
+	var a := _add_path(shell, "a")
+	var b := _add_path(shell, "b")
+	shell._on_svg_group_requested(PackedInt32Array([a, b]))
+	shell._undo()
+	assert_eq(shell._doc.svg.roots(), PackedInt32Array([a, b]))
+	assert_eq(shell._doc.svg.get_node(a).parent_id, -1)
+
+
+func test_the_node_selection_drops_ids_the_tree_no_longer_has() -> void:
+	var shell := await _svg_shell()
+	var id := _add_path(shell, "a")
+	shell._svg_selection.select_only(id)
+	shell._on_svg_delete_requested(id)
+	assert_false(shell._svg_selection.has(id))
