@@ -227,6 +227,114 @@ func test_demo_scene_scatters_every_static_row_and_spawns_every_dynamic_family()
 	assert_false(src.contains("d0.scale ="))
 
 
+## RimWorld-like camera controls (2026-09-07): field/const declarations.
+func test_demo_scene_declares_camera_field_and_zoom_consts() -> void:
+	var entries: Array[AtlasManifest.Entry] = [_entry("rock_a", "rock_a", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_PROP)]
+	var src := AssetClassWriter.build_demo_scene_source(entries, _page_dims(), _DUMMY_COMMON,
+		GamePreviewRenderer.WIND_SPEED_DEFAULT, GamePreviewRenderer.WIND_STRENGTH_DEFAULT,
+		GamePreviewRenderer.WIND_PHASE_SCALE_DEFAULT)
+	assert_contains(src, "var _camera: Camera2D")
+	assert_contains(src, "const CAMERA_PAN_SPEED := 800")
+	assert_contains(src, "const CAMERA_ZOOM_STEP := 1.1")
+	assert_contains(src, "const CAMERA_ZOOM_MIN_FACTOR := 0.5")
+	assert_contains(src, "const CAMERA_ZOOM_MAX_FACTOR := 6")
+
+
+## _ready() now stores the camera in the `_camera` field and derives `_zoom_min`/`_zoom_max` from
+## the runtime fit-to-viewport zoom -- the old per-call `get_viewport().get_camera_2d()` lookup is
+## gone since `_process` also needs the camera every frame for WASD.
+func test_demo_scene_ready_stores_camera_in_a_field() -> void:
+	var entries: Array[AtlasManifest.Entry] = [_entry("rock_a", "rock_a", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_PROP)]
+	var src := AssetClassWriter.build_demo_scene_source(entries, _page_dims(), _DUMMY_COMMON,
+		GamePreviewRenderer.WIND_SPEED_DEFAULT, GamePreviewRenderer.WIND_STRENGTH_DEFAULT,
+		GamePreviewRenderer.WIND_PHASE_SCALE_DEFAULT)
+	assert_contains(src, "\t_camera = Camera2D.new()")
+	assert_contains(src, "\tvar initial_zoom := minf(viewport_size.x / WORLD_SIZE.x, viewport_size.y / WORLD_SIZE.y)")
+	assert_contains(src, "\t_zoom_min = initial_zoom * CAMERA_ZOOM_MIN_FACTOR")
+	assert_contains(src, "\t_zoom_max = initial_zoom * CAMERA_ZOOM_MAX_FACTOR")
+	assert_false(src.contains("get_viewport().get_camera_2d()"))
+
+
+## WASD pans every frame via raw physical-key checks (no InputMap action -- this generator never
+## touches the target project's project.godot), scaled by the current zoom so screen-space pan
+## speed feels constant at any zoom level.
+func test_demo_scene_process_pans_with_raw_wasd_keys() -> void:
+	var entries: Array[AtlasManifest.Entry] = [_entry("rock_a", "rock_a", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_PROP)]
+	var src := AssetClassWriter.build_demo_scene_source(entries, _page_dims(), _DUMMY_COMMON,
+		GamePreviewRenderer.WIND_SPEED_DEFAULT, GamePreviewRenderer.WIND_STRENGTH_DEFAULT,
+		GamePreviewRenderer.WIND_PHASE_SCALE_DEFAULT)
+	assert_contains(src, "func _process(delta: float) -> void:")
+	assert_contains(src, "Input.is_physical_key_pressed(KEY_A)")
+	assert_contains(src, "Input.is_physical_key_pressed(KEY_D)")
+	assert_contains(src, "Input.is_physical_key_pressed(KEY_W)")
+	assert_contains(src, "Input.is_physical_key_pressed(KEY_S)")
+	assert_contains(src, "CAMERA_PAN_SPEED * delta / _camera.zoom")
+
+
+## No control anywhere in the generated demo goes through Input.is_action_* -- this generator has
+## no way to also write custom input actions into the target project's project.godot.
+func test_demo_scene_never_uses_input_map_actions() -> void:
+	var entries: Array[AtlasManifest.Entry] = [_entry("rock_a", "rock_a", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_PROP)]
+	var src := AssetClassWriter.build_demo_scene_source(entries, _page_dims(), _DUMMY_COMMON,
+		GamePreviewRenderer.WIND_SPEED_DEFAULT, GamePreviewRenderer.WIND_STRENGTH_DEFAULT,
+		GamePreviewRenderer.WIND_PHASE_SCALE_DEFAULT)
+	assert_false(src.contains("is_action"))
+
+
+## Mouse wheel zooms (via `_zoom_camera`); a middle-mouse drag pans freely -- right-click stays the
+## click-demo's own "remove last placed" gesture, so the two never compete for the same button.
+func test_demo_scene_wheel_zooms_and_middle_drag_pans() -> void:
+	var entries: Array[AtlasManifest.Entry] = [_entry("rock_a", "rock_a", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_PROP)]
+	var src := AssetClassWriter.build_demo_scene_source(entries, _page_dims(), _DUMMY_COMMON,
+		GamePreviewRenderer.WIND_SPEED_DEFAULT, GamePreviewRenderer.WIND_STRENGTH_DEFAULT,
+		GamePreviewRenderer.WIND_PHASE_SCALE_DEFAULT)
+	assert_contains(src, "MOUSE_BUTTON_WHEEL_UP")
+	assert_contains(src, "_zoom_camera(CAMERA_ZOOM_STEP)")
+	assert_contains(src, "MOUSE_BUTTON_WHEEL_DOWN")
+	assert_contains(src, "_zoom_camera(1.0 / CAMERA_ZOOM_STEP)")
+	assert_contains(src, "Input.is_mouse_button_pressed(MOUSE_BUTTON_MIDDLE)")
+	assert_contains(src, "_camera.position -= event.relative / _camera.zoom")
+	assert_contains(src, "func _zoom_camera(factor: float) -> void:")
+
+
+## `_zoom_camera` clamps to the `_zoom_min`/`_zoom_max` fields `_ready()` derived and re-centers on
+## the mouse's global position before applying the new zoom, so the point under the cursor stays
+## put ("zoom toward cursor").
+func test_demo_scene_zoom_toward_cursor_keeps_focus_stationary() -> void:
+	var entries: Array[AtlasManifest.Entry] = [_entry("rock_a", "rock_a", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_PROP)]
+	var src := AssetClassWriter.build_demo_scene_source(entries, _page_dims(), _DUMMY_COMMON,
+		GamePreviewRenderer.WIND_SPEED_DEFAULT, GamePreviewRenderer.WIND_STRENGTH_DEFAULT,
+		GamePreviewRenderer.WIND_PHASE_SCALE_DEFAULT)
+	assert_contains(src, "clampf(old_zoom * factor, _zoom_min, _zoom_max)")
+	assert_contains(src, "_camera.position = focus + (_camera.position - focus) * (old_zoom / new_zoom)")
+
+
+## Camera controls must work even with nothing exported yet -- the "nothing exported yet" early
+## return must NOT skip _process/_unhandled_input/_zoom_camera, and the click-place guard must stay
+## intact (there's no _click_renderer to place with).
+func test_demo_scene_camera_controls_present_even_with_nothing_exported() -> void:
+	var entries: Array[AtlasManifest.Entry] = []
+	var src := AssetClassWriter.build_demo_scene_source(entries, _page_dims(), _DUMMY_COMMON,
+		GamePreviewRenderer.WIND_SPEED_DEFAULT, GamePreviewRenderer.WIND_STRENGTH_DEFAULT,
+		GamePreviewRenderer.WIND_PHASE_SCALE_DEFAULT)
+	assert_contains(src, "nothing exported yet")
+	assert_contains(src, "func _process(delta: float) -> void:")
+	assert_contains(src, "func _unhandled_input(")
+	assert_contains(src, "func _zoom_camera(factor: float) -> void:")
+	assert_contains(src, "MOUSE_BUTTON_WHEEL_UP")
+	assert_contains(src, "if _click_renderer == null or not (event is InputEventMouseButton and event.pressed):")
+
+
+## The existing click-to-place demo now reads the mouse position off the `_camera` field instead of
+## a locally re-fetched `get_viewport().get_camera_2d()`.
+func test_demo_scene_click_place_still_uses_camera_field_for_mouse_position() -> void:
+	var entries: Array[AtlasManifest.Entry] = [_entry("rock_a", "rock_a", 0, Rect2i(0, 0, 10, 10), AssetClassNaming.RENDER_CATEGORY_PROP)]
+	var src := AssetClassWriter.build_demo_scene_source(entries, _page_dims(), _DUMMY_COMMON,
+		GamePreviewRenderer.WIND_SPEED_DEFAULT, GamePreviewRenderer.WIND_STRENGTH_DEFAULT,
+		GamePreviewRenderer.WIND_PHASE_SCALE_DEFAULT)
+	assert_contains(src, "_placed_ids.append(_click_renderer.place(Transform2D(0.0, _click_size, 0.0, _camera.get_global_mouse_position())))")
+
+
 ## A creature family with baked color variants gets one placed instance PER variant (stacked
 ## vertically), each with an explicit variant_index -- unlike a plain family (single instance, no
 ## 3rd arg), so the demo actually shows the feature working instead of always defaulting to variant 0.

@@ -1,0 +1,46 @@
+{
+	"color_variant_count": 0,
+	"creature_facing": "",
+	"curved_faces": true,
+	"edges": {
+		"items": {},
+		"next_id": 1,
+		"order": []
+	},
+	"faces": {
+		"items": {},
+		"next_id": 1,
+		"order": []
+	},
+	"kind": "svg",
+	"layers": {
+		"next_id": 1,
+		"order": [
+			{
+				"color_tag": "00000000",
+				"id": 0,
+				"locked": false,
+				"name": "Layer 1",
+				"opacity": 1.0,
+				"parent_id": -1,
+				"visible": true
+			}
+		]
+	},
+	"name": "untitled_svg",
+	"px_per_cell": 16,
+	"reference": {},
+	"render_category": "",
+	"svg": {
+		"items": {},
+		"next_id": 1,
+		"roots": []
+	},
+	"terrain_family": "",
+	"tile_period": 0,
+	"version": 53,
+	"vertices": {
+		"items": {},
+		"next_id": 1
+	}
+}

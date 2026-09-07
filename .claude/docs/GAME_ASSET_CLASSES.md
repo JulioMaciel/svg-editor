@@ -798,6 +798,43 @@ referencing `_VisualAssets.Static`/`.ShaderMove`/`.MeshMove`/`.Vx` across
 `tests/fixtures/dummy_visual_assets.gd`) updated to match — same coverage, new expected casing, no
 new test cases needed since this changed no behavior beyond spelling.
 
+## 2026-09-07: RimWorld-like camera controls in the generated demo scene
+
+The user asked for `assets_demo.gd`'s camera to support WASD panning, mouse-wheel zooming, and a
+free-form drag pan on top of the existing click-to-place/remove demo -- previously the camera was
+built once in `_ready()` and never moved again. Same zero-coupling/raw-`Input` constraint as the rest
+of this feature (see "Generated demo scene" above): `Input.is_physical_key_pressed`,
+`MOUSE_BUTTON_WHEEL_UP`/`_DOWN`, `Input.is_mouse_button_pressed(MOUSE_BUTTON_MIDDLE)`, never
+`Input.is_action_pressed` -- this generator can't also write custom input actions into the target
+project's `project.godot`.
+
+**Camera now lives in a `_camera: Camera2D` field** instead of the old per-call
+`get_viewport().get_camera_2d()` in `_unhandled_input` -- `_ready()` is the sole creator of the
+scene's one-and-only camera, so a field is simpler and cheaper than a per-frame viewport lookup once
+`_process` also needs it for WASD.
+
+**Zoom bounds (`_zoom_min`/`_zoom_max`) are computed in `_ready()` relative to the runtime
+fit-to-viewport zoom (`CAMERA_ZOOM_MIN_FACTOR`/`MAX_FACTOR`, 0.5x/6x), not an absolute baked
+constant** -- `WORLD_SIZE` is fixed at codegen time but the real viewport isn't, so an absolute
+minimum could sit above the actual initial zoom on a small viewport and snap the view on the first
+scroll. `_zoom_camera(factor)` also re-centers on `get_global_mouse_position()` before changing zoom,
+the usual "zoom toward cursor" feel.
+
+**Drag-pan is bound to the middle mouse button**, since right-click is already the click-demo's
+"remove last placed" gesture -- distinct buttons mean the two never compete. No dragging bool field:
+`_unhandled_input`'s `InputEventMouseMotion` branch just checks
+`Input.is_mouse_button_pressed(MOUSE_BUTTON_MIDDLE)` live.
+
+**Camera controls are appended even in the "nothing exported yet" branch**, unlike the click/remove
+demo (still gated on `_click_renderer != null`) -- `build_demo_scene_source` builds the merged
+`_unhandled_input` body into a local `input_lines` once and appends it, plus a new
+`_camera_control_funcs()` helper (mirroring `_wind_panel_funcs()`'s separation), in both the
+early-return and normal paths, so a totally empty library still gets a movable, zoomable camera.
+
+Same non-headless-testable boundary as the rest of this feature -- `tests/unit/
+asset_class_writer_test.gd` only asserts on the generated TEXT; whether WASD/wheel-zoom/middle-drag
+actually feel right is only checked visually via a real export + the mandated EXE build.
+
 ## Related precedent this feature builds on
 
 - `ATLAS_EXPORT.md` — the packing/writing pipeline this codegen step rides alongside; read it first.

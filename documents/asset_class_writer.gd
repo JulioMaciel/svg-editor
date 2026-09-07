@@ -60,6 +60,10 @@ const _DEMO_CELL_SIZE := 32.0
 const _DEMO_WORLD_SIZE := Vector2(_DEMO_GRID_CELLS, _DEMO_GRID_CELLS) * _DEMO_CELL_SIZE
 const _DEMO_SCATTER_COUNT := 10
 const _DEMO_SEED := 1234
+const _DEMO_CAMERA_PAN_SPEED := 800.0
+const _DEMO_CAMERA_ZOOM_STEP := 1.1
+const _DEMO_CAMERA_ZOOM_MIN_FACTOR := 0.5
+const _DEMO_CAMERA_ZOOM_MAX_FACTOR := 6.0
 
 
 ## Builds `_render_common.gd`'s full source text -- the shared unit quad + per-page material cache
@@ -655,6 +659,18 @@ static func _spawn_method_name(getter_name: String) -> String:
 ## ShaderMaterial(s) via `_Common.get_static_material` -- omitted entirely when nothing wind-tagged
 ## was exported, so there's no dead UI. `common_res_path`/`wind_*_default` are only used by that
 ## branch; `write()` already has both in hand (see its own doc comment).
+## The camera is a RimWorld-like free camera (2026-09-07): WASD pans (raw `Input
+## .is_physical_key_pressed`, no InputMap action -- this generator never touches the target
+## project's project.godot), the mouse wheel zooms toward the cursor, and a middle-mouse drag pans
+## freely (right-click stays the click-demo's own "remove last placed" gesture, so the two never
+## compete for a button). The camera lives in a `_camera` field instead of a per-call
+## `get_viewport().get_camera_2d()`, since `_process` needs it every frame for WASD. Zoom bounds
+## are a factor of the runtime fit-to-viewport zoom computed in `_ready()`, not an absolute baked
+## constant -- `WORLD_SIZE` is fixed at codegen time but the real viewport isn't, so an absolute
+## minimum could sit above a small viewport's actual initial zoom and snap the view on the first
+## scroll-out. Camera controls are appended even in the "nothing exported yet" branch below, via
+## the shared `input_lines`/`_camera_control_funcs()` text built once up front -- an empty library
+## still gets a movable, zoomable camera.
 static func build_demo_scene_source(entries: Array[AtlasManifest.Entry], page_dims: Array[Vector2i],
 		common_res_path: String, wind_speed_default: float, wind_strength_default: float,
 		wind_phase_scale_default: float) -> String:
@@ -678,6 +694,10 @@ static func build_demo_scene_source(entries: Array[AtlasManifest.Entry], page_di
 	lines.append("const WORLD_SIZE := Vector2(GRID_CELLS, GRID_CELLS) * CELL_SIZE")
 	lines.append("const SCATTER_COUNT := %d" % _DEMO_SCATTER_COUNT)
 	lines.append("const SEED := %d" % _DEMO_SEED)
+	lines.append("const CAMERA_PAN_SPEED := %s" % _float_lit(_DEMO_CAMERA_PAN_SPEED))
+	lines.append("const CAMERA_ZOOM_STEP := %s" % _float_lit(_DEMO_CAMERA_ZOOM_STEP))
+	lines.append("const CAMERA_ZOOM_MIN_FACTOR := %s" % _float_lit(_DEMO_CAMERA_ZOOM_MIN_FACTOR))
+	lines.append("const CAMERA_ZOOM_MAX_FACTOR := %s" % _float_lit(_DEMO_CAMERA_ZOOM_MAX_FACTOR))
 	if not wind_pages.is_empty():
 		var wind_pages_lit := PackedStringArray()
 		for p in wind_pages:
@@ -691,18 +711,47 @@ static func build_demo_scene_source(entries: Array[AtlasManifest.Entry], page_di
 	lines.append("var _click_renderer: StaticAssets.Renderer")
 	lines.append("var _click_size := Vector2.ONE")
 	lines.append("var _placed_ids: Array[int] = []")
+	lines.append("var _camera: Camera2D")
+	lines.append("var _zoom_min := 0.0")
+	lines.append("var _zoom_max := 0.0")
 	lines.append("")
 	lines.append("")
 	lines.append("func _ready() -> void:")
-	lines.append("\tvar camera := Camera2D.new()")
-	lines.append("\tcamera.position = WORLD_SIZE * 0.5")
+	lines.append("\t_camera = Camera2D.new()")
+	lines.append("\t_camera.position = WORLD_SIZE * 0.5")
 	lines.append("\tvar viewport_size := get_viewport_rect().size")
-	lines.append("\tcamera.zoom = Vector2.ONE * minf(viewport_size.x / WORLD_SIZE.x, viewport_size.y / WORLD_SIZE.y)")
-	lines.append("\tadd_child(camera)")
-	lines.append("\tcamera.make_current()")
+	lines.append("\tvar initial_zoom := minf(viewport_size.x / WORLD_SIZE.x, viewport_size.y / WORLD_SIZE.y)")
+	lines.append("\t_camera.zoom = Vector2.ONE * initial_zoom")
+	lines.append("\t_zoom_min = initial_zoom * CAMERA_ZOOM_MIN_FACTOR")
+	lines.append("\t_zoom_max = initial_zoom * CAMERA_ZOOM_MAX_FACTOR")
+	lines.append("\tadd_child(_camera)")
+	lines.append("\t_camera.make_current()")
 	lines.append("")
+
+	var input_lines := PackedStringArray()
+	input_lines.append("func _unhandled_input(event: InputEvent) -> void:")
+	input_lines.append("\tif event is InputEventMouseButton and event.pressed:")
+	input_lines.append("\t\tif event.button_index == MOUSE_BUTTON_WHEEL_UP:")
+	input_lines.append("\t\t\t_zoom_camera(CAMERA_ZOOM_STEP)")
+	input_lines.append("\t\telif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:")
+	input_lines.append("\t\t\t_zoom_camera(1.0 / CAMERA_ZOOM_STEP)")
+	input_lines.append("\telif event is InputEventMouseMotion and Input.is_mouse_button_pressed(MOUSE_BUTTON_MIDDLE):")
+	input_lines.append("\t\t_camera.position -= event.relative / _camera.zoom")
+	input_lines.append("\tif _click_renderer == null or not (event is InputEventMouseButton and event.pressed):")
+	input_lines.append("\t\treturn")
+	input_lines.append("\tif event.button_index == MOUSE_BUTTON_LEFT:")
+	input_lines.append("\t\t_placed_ids.append(_click_renderer.place(Transform2D(0.0, _click_size, 0.0, _camera.get_global_mouse_position())))")
+	input_lines.append("\telif event.button_index == MOUSE_BUTTON_RIGHT and not _placed_ids.is_empty():")
+	input_lines.append("\t\t_click_renderer.remove(_placed_ids.pop_back())")
+
 	if static_rows.is_empty() and dynamic_rows.is_empty() and terrain_rows.is_empty():
 		lines.append("\tprint(\"AssetsDemo: nothing exported yet -- export some assets from svg-editor first.\")")
+		lines.append("")
+		lines.append("")
+		lines.append_array(input_lines)
+		lines.append("")
+		lines.append("")
+		lines.append(_camera_control_funcs())
 		return "\n".join(lines)
 	if not terrain_rows.is_empty():
 		# Backmost layer -- added as children before anything else below, so they draw behind every
@@ -764,19 +813,48 @@ static func build_demo_scene_source(entries: Array[AtlasManifest.Entry], page_di
 	lines.append("\treturn renderer")
 	lines.append("")
 	lines.append("")
-	lines.append("func _unhandled_input(event: InputEvent) -> void:")
-	lines.append("\tif _click_renderer == null or not (event is InputEventMouseButton and event.pressed):")
-	lines.append("\t\treturn")
-	lines.append("\tvar camera := get_viewport().get_camera_2d()")
-	lines.append("\tif event.button_index == MOUSE_BUTTON_LEFT:")
-	lines.append("\t\t_placed_ids.append(_click_renderer.place(Transform2D(0.0, _click_size, 0.0, camera.get_global_mouse_position())))")
-	lines.append("\telif event.button_index == MOUSE_BUTTON_RIGHT and not _placed_ids.is_empty():")
-	lines.append("\t\t_click_renderer.remove(_placed_ids.pop_back())")
+	lines.append_array(input_lines)
+	lines.append("")
+	lines.append("")
+	lines.append(_camera_control_funcs())
 	if not wind_pages.is_empty():
 		lines.append("")
 		lines.append("")
 		lines.append(_wind_panel_funcs())
 	return "\n".join(lines)
+
+
+## The RimWorld-like camera-control functions appended to assets_demo.gd unconditionally, even for an
+## empty export (see build_demo_scene_source's own doc comment) -- `_process` reads raw WASD physical
+## keys each frame and pans in screen space (divided by current zoom, so it feels the same speed at
+## any zoom level); `_zoom_camera` re-centers on the mouse's global position before applying the new
+## zoom, then clamps to the `_zoom_min`/`_zoom_max` fields `_ready()` already derived, so scrolling
+## can never zoom past those bounds.
+static func _camera_control_funcs() -> String:
+	var l := PackedStringArray()
+	l.append("func _process(delta: float) -> void:")
+	l.append("\tvar move := Vector2.ZERO")
+	l.append("\tif Input.is_physical_key_pressed(KEY_A):")
+	l.append("\t\tmove.x -= 1.0")
+	l.append("\tif Input.is_physical_key_pressed(KEY_D):")
+	l.append("\t\tmove.x += 1.0")
+	l.append("\tif Input.is_physical_key_pressed(KEY_W):")
+	l.append("\t\tmove.y -= 1.0")
+	l.append("\tif Input.is_physical_key_pressed(KEY_S):")
+	l.append("\t\tmove.y += 1.0")
+	l.append("\tif move != Vector2.ZERO:")
+	l.append("\t\t_camera.position += move.normalized() * CAMERA_PAN_SPEED * delta / _camera.zoom")
+	l.append("")
+	l.append("")
+	l.append("func _zoom_camera(factor: float) -> void:")
+	l.append("\tvar old_zoom := _camera.zoom.x")
+	l.append("\tvar new_zoom := clampf(old_zoom * factor, _zoom_min, _zoom_max)")
+	l.append("\tif new_zoom == old_zoom:")
+	l.append("\t\treturn")
+	l.append("\tvar focus := _camera.get_global_mouse_position()")
+	l.append("\t_camera.position = focus + (_camera.position - focus) * (old_zoom / new_zoom)")
+	l.append("\t_camera.zoom = Vector2.ONE * new_zoom")
+	return "\n".join(l)
 
 
 ## The runtime wind-control panel functions appended to assets_demo.gd when at least one wind-tagged
