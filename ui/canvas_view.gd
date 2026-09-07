@@ -74,6 +74,7 @@ var _svg_poly_cache: Dictionary[int, Dictionary] = {}
 ## The SVG kind's selection, injected by the shell the same way `_selection` is. Null for a canvas
 ## that was never given one (unit tests); the draw path simply skips highlighting then.
 var _svg_selection: SvgSelection = null
+var _show_svg_anchors := false
 var _base_cell_px := BASE_CELL_PX
 var _pan := Vector2(60, 60)
 var _zoom := 1.0
@@ -1282,6 +1283,7 @@ func _draw() -> void:
 		_draw_svg_tree()
 	else:
 		_draw_faces_and_edges()
+	_draw_svg_anchors()
 	_draw_vertices()
 	_draw_curve_handles()
 	_draw_gradient_handles()
@@ -2284,6 +2286,49 @@ func _draw_svg_tree() -> void:
 				if pts2.size() >= 2:
 					draw_polyline(_closed(pts2), ThemeProvider.COLOR_FACE_SELECTED_OUTLINE, 1.5)
 	_prune_svg_poly_cache()
+
+
+## Anchors and bezier handles for the SVG nodes being edited -- the SVG twin of `_draw_vertices` plus
+## `_draw_curve_handles`, drawn only while the node tool is active (set_show_svg_anchors).
+##
+## Handles appear for SELECTED anchors only, matching SvgNodeTool's own pick order: a path of any
+## complexity is unreadable with every handle drawn, and it makes "the visible handle wins" an
+## honest rule rather than a hidden one.
+func _draw_svg_anchors() -> void:
+	if not _show_svg_anchors or _svg_selection == null or _doc.svg == null:
+		return
+	var ids := _svg_selection.ids()
+	if ids.is_empty() and _svg_selection.anchor_node != -1:
+		ids = PackedInt32Array([_svg_selection.anchor_node])
+	for id in ids:
+		var node := _doc.svg.get_node(id)
+		if node == null:
+			continue
+		var xf := _doc.svg.world_transform(id)
+		for s in node.subpaths.size():
+			var sp := node.subpaths[s]
+			for a in sp.size():
+				var at := _world_screen(xf * sp.anchors[a])
+				var picked := _svg_selection.has_anchor(id, SvgSelection.anchor_key(s, a))
+				if picked:
+					for out_side in [false, true]:
+						var off: Vector2 = sp.out_handles[a] if out_side else sp.in_handles[a]
+						if off == Vector2.ZERO:
+							continue
+						var hp := _world_screen(xf * (sp.anchors[a] + off))
+						draw_line(at, hp, ThemeProvider.COLOR_CURVE_HANDLE_LINE, 1.0)
+						draw_circle(hp, 4.0, ThemeProvider.COLOR_CURVE_HANDLE)
+				var r := VERTEX_RADIUS_SELECTED if picked else VERTEX_RADIUS
+				var col := ThemeProvider.COLOR_VERTEX_SELECTED if picked else ThemeProvider.COLOR_VERTEX
+				draw_rect(Rect2(at - Vector2(r, r), Vector2(r, r) * 2.0), col, true)
+
+
+## Whether SvgNodeTool's anchor/handle overlay is drawn -- the SVG twin of set_show_vertices.
+func set_show_svg_anchors(on: bool) -> void:
+	if on == _show_svg_anchors:
+		return
+	_show_svg_anchors = on
+	queue_redraw()
 
 
 ## `pts` with its first point repeated, so draw_polyline closes the loop.

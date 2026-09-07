@@ -30,6 +30,7 @@ const _BTN_TO_TOOL: Dictionary[int, int] = {
 	ToolBar.Btn.LINE: ToolController.Id.LINE,
 	ToolBar.Btn.DUP_SCALE: ToolController.Id.DUP_SCALE,
 	ToolBar.Btn.SVG_SELECT: ToolController.Id.SVG_SELECT,
+	ToolBar.Btn.SVG_NODE: ToolController.Id.SVG_NODE,
 }
 const _BTN_TO_MODE: Dictionary[int, int] = {
 	ToolBar.Btn.VERTEX: EditTool.Mode.VERTEX,
