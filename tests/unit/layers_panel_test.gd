@@ -2304,6 +2304,31 @@ func test_border_row_name_is_dimmed_and_italic() -> void:
 	assert_ne((italic as FontVariation).variation_transform, Transform2D.IDENTITY)
 
 
+## A Hole row shares Border's dim + italic row style (visual parity, see .claude/docs/HOLES.md) even
+## though -- unlike Border -- its name stays user-editable (_rename_enabled).
+func test_hole_row_name_is_dimmed_and_italic_but_still_renameable() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
+	TopologyOps.add_hole(doc, fid)
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
+	var hole_row: LayersPanel._ShapeRow = panel._list.get_child(2)
+	var base := ThemeProvider.COLOR_TEXT
+	assert_lt(hole_row._name_color(base).a, shape_row._name_color(base).a)
+	var font := hole_row.get_theme_default_font()
+	var italic := hole_row._name_font(font)
+	assert_true(italic is FontVariation)
+	assert_ne((italic as FontVariation).variation_transform, Transform2D.IDENTITY)
+	assert_true(hole_row._rename_enabled())
+
+
 func test_shape_row_right_click_two_same_layer_shapes_emits_group_requested() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)

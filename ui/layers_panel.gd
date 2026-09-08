@@ -1587,8 +1587,8 @@ class _ShapeRow extends PanelRow:
 	## otherwise use, matching this codebase's existing "dim via alpha, no new color constant"
 	## convention (e.g. ui/tool_button.gd's own dim).
 	func _name_color(base: Color) -> Color:
-		if is_border:
-			return Color(base.r, base.g, base.b, base.a * 0.5)  # a Border row is system-owned and read-only -- dimmer still than an auto-composed name, and italic (_name_font)
+		if is_border or is_hole:
+			return Color(base.r, base.g, base.b, base.a * 0.5)  # same dim as a Border row -- reads as a derived/secondary child of its parent, even though (unlike Border) a Hole's label stays editable
 		if _uses_parent_name_pattern:
 			return Color(base.r, base.g, base.b, base.a * 0.6)
 		return base
@@ -1596,16 +1596,19 @@ class _ShapeRow extends PanelRow:
 
 	## A Border's own row draws its "border" label in fake italic, reinforcing the dim gray of
 	## _name_color: the label is a system-owned constant, not a name the user typed or can edit
-	## (_rename_enabled). Built once, shared by every Border row -- the slant MUST live in the
-	## x-axis' Y component: FreeType's outline space is Y-up and the engine feeds that component in
-	## as the matrix' xy term, so a positive value leans glyph tops right. Putting it on the y-axis'
-	## X component instead shears the glyphs vertically (taller, not slanted) -- verified against
-	## TextServer.font_get_glyph_size, which grows 21x25 -> 30x25 this way and 21x33 the other.
+	## (_rename_enabled). A Hole row shares the same italic treatment (visual parity with Border, its
+	## Layers-panel precedent -- see .claude/docs/HOLES.md) even though ITS name stays user-editable;
+	## the italic marks "child row under a shape", not "read-only". Built once, shared by every
+	## Border/Hole row -- the slant MUST live in the x-axis' Y component: FreeType's outline space is
+	## Y-up and the engine feeds that component in as the matrix' xy term, so a positive value leans
+	## glyph tops right. Putting it on the y-axis' X component instead shears the glyphs vertically
+	## (taller, not slanted) -- verified against TextServer.font_get_glyph_size, which grows 21x25 ->
+	## 30x25 this way and 21x33 the other.
 	static var _italic_font: FontVariation
 
 
 	func _name_font(base: Font) -> Font:
-		if not is_border or base == null:
+		if not (is_border or is_hole) or base == null:
 			return base
 		if _italic_font == null:
 			_italic_font = FontVariation.new()
