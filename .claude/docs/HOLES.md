@@ -127,6 +127,16 @@ byte-identical to before this feature.
 `ExportBounds.compute` needs no change — a hole sits inside its parent's own bounds by construction,
 so it never moves the bounds.
 
+## Layers-panel row
+
+A Hole's row shares Border's dim (0.5 alpha) + fake-italic name styling, marking it visually as a
+child row of its parent — unlike Border's, its name stays user-editable (`_rename_enabled`), since a
+Hole is ordinary user-owned geometry, not derived. It draws NO eye/visibility icon at all
+(`_ShapeRow._eye_rect` returns an empty rect on a Hole row, so there's nothing to hit-test either) —
+decluttering the row mattered more than that affordance for a rarely-hidden child face. That is the
+ONLY way to reach `FaceData.hidden` on a Hole from this UI, so a Hole can't currently be hidden at
+all through the Layers panel (a known, accepted gap — see below).
+
 ## Known gaps (deliberately out of scope for this feature)
 
 - **No gradient/pattern on a holed face's canvas preview** — `_draw_bridged_face_fill` stays

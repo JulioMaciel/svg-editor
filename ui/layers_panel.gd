@@ -1499,7 +1499,8 @@ class _Row extends PanelRow:
 ## under its parent shape's own row (see `is_border`, LayersPanel._add_shape_rows), OR a Hole row
 ## nested the same way (see `is_hole`). Name indented one tree-depth step past its parent
 ## (chevron/name column only -- the eye toggle stays right-aligned at the same X as every other row,
-## tree depth or not). Renameable (double-click, same PanelRow inline LineEdit as a layer row) and
+## tree depth or not, EXCEPT a Hole row draws no eye at all, see `_eye_rect`). Renameable
+## (double-click, same PanelRow inline LineEdit as a layer row) and
 ## drag-to-reorder within its own layer (see TopologyOps.reorder_shape) -- reorder is disabled for
 ## both a Border row (always renders directly under its parent, nothing of its own to reorder) and a
 ## Hole row (same reason); rename stays ON for a Hole row, unlike a Border row, since a Hole is
@@ -1693,7 +1694,8 @@ class _ShapeRow extends PanelRow:
 		# except when a tint badge or side tag is showing, where the tooltip is their own explanation
 		tooltip_text = "Tint target -- recolored per creature color variant at export" if _tint_target else ""
 		_draw_tree_guide(mid_y)
-		_draw_eye(Vector2(_eye_x() + EYE_W * 0.5, mid_y), 6.0, _visible_on)
+		if not is_hole:
+			_draw_eye(Vector2(_eye_x() + EYE_W * 0.5, mid_y), 6.0, _visible_on)
 		if _tint_target:
 			_draw_tint_badge(Vector2(_tint_cx(), mid_y))
 		if _is_shape_component:
@@ -1750,7 +1752,13 @@ class _ShapeRow extends PanelRow:
 			draw_line(c + Vector2(-r, 0.0), c + Vector2(r, 0.0), col, 1.4)
 
 
+	## Empty (no hit point) on a Hole row -- it draws no eye glyph at all (_draw_content), so there's
+	## nothing there to click. A Hole's FaceData.hidden is reachable no other way in this UI; accepted
+	## since hiding a Hole is a rare edit and decluttering the row (already dim+italic, see
+	## .claude/docs/HOLES.md) mattered more here than that affordance.
 	func _eye_rect() -> Rect2:
+		if is_hole:
+			return Rect2()
 		return Rect2(_eye_x(), 0.0, EYE_W, size.y)
 
 

@@ -1105,6 +1105,39 @@ func test_shape_row_eye_right_click_emits_shape_preview_alpha_requested_not_cont
 	assert_eq(got, [fid])
 
 
+## A Hole row draws no eye icon at all (decluttering, see .claude/docs/HOLES.md) -- clicking where
+## the eye would otherwise sit does nothing eye-specific: a left click just selects the row like any
+## other click on its body, and a right click opens the normal shape context menu, not
+## PreviewAlphaPopup.
+func test_hole_row_has_no_eye_hotspot() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
+	TopologyOps.add_hole(doc, fid)
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	var hole_row: LayersPanel._ShapeRow = panel._list.get_child(2)
+	assert_true(hole_row.is_hole)
+	hole_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	assert_false(hole_row._eye_rect().has_point(Vector2(hole_row._eye_x() + 2.0, 13.0)))
+
+	var visibility_got: Array = []
+	panel.shape_visibility_set.connect(func(seed_id: int, on: bool) -> void: visibility_got.append([seed_id, on]))
+	hole_row._gui_input(_click(Vector2(hole_row._eye_x() + 2.0, 13.0)))
+	assert_empty(visibility_got)
+
+	var alpha_got: Array = []
+	panel.shape_preview_alpha_requested.connect(func(seed_id: int, at: Vector2) -> void: alpha_got.append(seed_id))
+	hole_row._gui_input(_right_click(Vector2(hole_row._eye_x() + 2.0, 13.0)))
+	assert_empty(alpha_got)
+	assert_eq(panel._shape_popup.get_item_text(8), "Remove Hole")  # the normal context menu opened instead
+
+
 func test_shape_row_eye_hover_tooltip_hints_right_click_elsewhere_falls_back() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
