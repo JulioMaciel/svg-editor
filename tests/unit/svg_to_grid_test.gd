@@ -244,6 +244,10 @@ func test_donut_becomes_two_faces_with_a_warning() -> void:
 	for fid in doc.faces.ids():
 		if doc.faces.get_face(fid).name == "hole":
 			named = true
+			# Transparent, not the parent's own opaque color -- see PolygonSdf.nearest_polygon_index
+			# doc comment (topmost-CONTAINING-polygon wins, no blending): an opaque same-color hole
+			# face is invisible and the "cutout" silently reads as solid fill.
+			assert_eq(doc.faces.get_face(fid).fill.a, 0.0)
 	assert_true(named)
 
 
@@ -421,3 +425,37 @@ func test_tint_target_carries_over_for_a_flat_fill() -> void:
 	n.subpaths.append(_square(Vector2.ZERO, 10.0))
 	var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
 	assert_true(doc.faces.get_face(doc.faces.ids()[0]).tint_target)
+
+
+## Regression: a single-color icon glyph (e.g. an svgrepo-style silhouette) authored as ONE path
+## with an outer boundary plus several opposite-wound inner cutouts (eyes, mouth, etc.) under the
+## nonzero fill rule -- exactly the shape that made a converted icon come out as one solid blob
+## before hole faces were made transparent.
+func test_multi_hole_icon_glyph_keeps_its_cutouts_transparent() -> void:
+	var src := _svg_doc()
+	var n := _add_path(src, "icon")
+	n.fill = Color.BLACK
+	n.subpaths.append(_square(Vector2.ZERO, 20.0))  # outer silhouette, CCW
+	for at in [Vector2(2.0, 2.0), Vector2(10.0, 2.0), Vector2(2.0, 10.0)]:
+		# Opposite winding (CW) is the nonzero rule's own marker for "this is a hole".
+		var hole := SvgSubpath.new()
+		hole.closed = true
+		hole.add_anchor(at)
+		hole.add_anchor(at + Vector2(0.0, 4.0))
+		hole.add_anchor(at + Vector2(4.0, 4.0))
+		hole.add_anchor(at + Vector2(4.0, 0.0))
+		n.subpaths.append(hole)
+	var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
+	assert_size(doc.faces.ids(), 4)
+	var opaque := 0
+	var transparent := 0
+	for fid in doc.faces.ids():
+		var f := doc.faces.get_face(fid)
+		if f.name == "hole":
+			assert_eq(f.fill.a, 0.0)
+			transparent += 1
+		else:
+			assert_eq(f.fill.a, 1.0)
+			opaque += 1
+	assert_eq(opaque, 1)
+	assert_eq(transparent, 3)

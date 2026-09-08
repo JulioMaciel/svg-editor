@@ -347,7 +347,7 @@ each) rather than degrading silently:
 
 | SVG | Becomes | Why lossy |
 |---|---|---|
-| Hole subpath | Its own face, named `hole`, on top | A grid face is one closed loop; `StrokeBoundarySampler` hard-codes `"holes": []` for a grid doc. Classified by `SvgFlatten.classify_rings` verbatim, so the split agrees with what the bake would have drawn |
+| Hole subpath | Its own **transparent** face, named `hole`, on top | A grid face is one closed loop; `StrokeBoundarySampler` hard-codes `"holes": []` for a grid doc. Classified by `SvgFlatten.classify_rings` verbatim, so the split agrees with what the bake would have drawn. Transparent, not the parent's own opaque colour: both the bake and the canvas pick a pixel's colour by topmost-*containing*-polygon with no blending (`PolygonSdf.nearest_polygon_index`), so a same-colour hole face is invisible and the cutout silently reads as solid fill — the RGB channels survive so recolouring later (raise the alpha) restores the source's own hole colour |
 | Stroke on a filled shape | A Border (`TopologyOps.add_border`) filled with the stroke colour | The Border's outward offset is hard-coded to 1 grid unit in `add_border` **and** `resync_borders`; a float stroke width is only approximated. Widening it would need a new persisted per-face field |
 | Stroke with no fill (open or closed) | A ribbon Line face (`add_line_shape`) | A ribbon is straight-edged — the one place a curve genuinely cannot survive |
 | `clip-path` | Nothing; geometry converts uncut | Applying a clip needs Clipper, which would flatten away the very curves this exists to preserve |

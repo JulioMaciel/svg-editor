@@ -198,7 +198,14 @@ static func _emit_path(n: SvgNode, xf: Transform2D, layer_id: int, doc: AssetDoc
 			continue
 		if hole_flags[i]:
 			doc.faces.set_name(fid, "hole")
-			warnings.append("node \"%s\" had a hole -- converted as its own shape on top, not a real hole (a grid face is one closed loop)" % _label(n))
+			# Transparent, NOT n.fill -- the bake and the canvas both pick a pixel's color by
+			# topmost-CONTAINING-polygon (painter's algorithm, no blending -- PolygonSdf
+			# .nearest_polygon_index), so a hole face painted the SAME color as its parent is
+			# invisible and the "cutout" silently fills solid (the parent's own color shows right
+			# through it). Alpha 0 is what actually punches a visible hole; the RGB channels are
+			# kept so recoloring later (bump the alpha back up) restores the source's own hole color.
+			doc.faces.set_fill(fid, Color(n.fill.r, n.fill.g, n.fill.b, 0.0))
+			warnings.append("node \"%s\" had a hole -- converted as a transparent shape on top, not a real hole (a grid face is one closed loop)" % _label(n))
 		elif n.has_stroke():
 			_emit_border(n, fid, stroke_half, doc, state)
 
