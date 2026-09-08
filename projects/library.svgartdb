@@ -1590,58 +1590,13 @@
 				]
 			},
 			"layers": {
-				"next_id": 6,
+				"next_id": 4,
 				"order": [
-					{
-						"color_tag": "00000000",
-						"id": 0,
-						"locked": false,
-						"name": "SVGRepo_bgCarrier",
-						"opacity": 1.0,
-						"parent_id": -1,
-						"visible": true
-					},
-					{
-						"color_tag": "00000000",
-						"id": 1,
-						"locked": false,
-						"name": "SVGRepo_tracerCarrier",
-						"opacity": 1.0,
-						"parent_id": -1,
-						"visible": true
-					},
 					{
 						"color_tag": "00000000",
 						"id": 2,
 						"locked": false,
 						"name": "SVGRepo_iconCarrier",
-						"opacity": 1.0,
-						"parent_id": -1,
-						"visible": true
-					},
-					{
-						"color_tag": "00000000",
-						"id": 3,
-						"locked": false,
-						"name": "Layer 4",
-						"opacity": 1.0,
-						"parent_id": -1,
-						"visible": true
-					},
-					{
-						"color_tag": "00000000",
-						"id": 4,
-						"locked": false,
-						"name": "Layer 5",
-						"opacity": 1.0,
-						"parent_id": -1,
-						"visible": true
-					},
-					{
-						"color_tag": "00000000",
-						"id": 5,
-						"locked": false,
-						"name": "Layer 6",
 						"opacity": 1.0,
 						"parent_id": -1,
 						"visible": true

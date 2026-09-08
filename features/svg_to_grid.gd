@@ -56,6 +56,10 @@ static func convert(src: AssetDocument) -> Dictionary:
 	var state := {"root_layer_free": true, "warnings": warnings, "scale": scale}
 	for root in src.svg.roots():
 		_visit(src.svg, int(root), Transform2D.IDENTITY, -1, 0, doc, state)
+	# Empty groups (svgrepo.com routinely exports empty "bgCarrier"/"tracerCarrier" placeholder
+	# wrappers, which is exactly what claimed these) and a loose-path layer nothing ever landed in
+	# both leave a layer with zero content -- prune rather than leave permanent clutter in the panel.
+	_prune_empty_layers(doc)
 	return {"doc": doc, "warnings": warnings, "scale": scale}
 
 
@@ -116,7 +120,7 @@ static func _visit(tree: SvgTree, id: int, xf: Transform2D, layer_id: int, depth
 		return
 	var target_layer := layer_id
 	if target_layer == -1:
-		target_layer = _claim_top_layer(doc, state, "")
+		target_layer = _loose_layer(doc, state)
 	_emit_path(n, world, target_layer, doc, state)
 
 
@@ -133,7 +137,7 @@ static func _layer_for_group(n: SvgNode, layer_id: int, depth: int, doc: AssetDo
 		made = doc.layers.add_sub_layer(layer_id, n.name)
 	if made == -1:
 		warnings.append("group \"%s\" nested %d deep -- flattened into its nearest layer (the grid model allows one level of sub-layers)" % [_label(n), depth])
-		return layer_id if layer_id != -1 else _claim_top_layer(doc, state, "")
+		return layer_id if layer_id != -1 else _loose_layer(doc, state)
 	var l := doc.layers.get_layer(made)
 	l.visible = n.visible
 	l.locked = n.locked
@@ -153,6 +157,43 @@ static func _claim_top_layer(doc: AssetDocument, state: Dictionary, name: String
 				doc.layers.rename(id, name)
 			return id
 	return doc.layers.add(name)
+
+
+## The ONE shared layer every loose top-level PATH (not wrapped in any group) lands on -- claimed
+## once, cached in `state`, and reused for every subsequent loose root path, so N stray root paths
+## land on ONE layer instead of `_claim_top_layer` minting a fresh (and, in practice, usually still
+## empty -- see `_prune_empty_layers`) one per path. A real SVG icon export routinely carries several
+## of these (e.g. leftover single-color accent paths a tool didn't bother wrapping in a group).
+static func _loose_layer(doc: AssetDocument, state: Dictionary) -> int:
+	if not state.has("loose_layer"):
+		state["loose_layer"] = _claim_top_layer(doc, state, "")
+	return int(state["loose_layer"])
+
+
+## Removes every layer (and sub-layer) that ended up with no faces and no edges of its own once the
+## whole tree has been walked -- an empty svgrepo.com "bgCarrier"/"tracerCarrier" placeholder group,
+## or the shared `_loose_layer` when nothing that landed on it actually produced geometry (e.g. every
+## loose path in the source turned out unfilled-and-unstroked), otherwise sit as permanent clutter in
+## the Layers panel forever. Bottom-up: sub-layers first, so a top-level layer that only LOOKED
+## occupied because of a since-pruned empty child is correctly pruned too. Never prunes the very last
+## remaining layer -- AssetDocument always has at least one (see AssetDocument._init).
+static func _prune_empty_layers(doc: AssetDocument) -> void:
+	for layer_id in doc.layers.order():  # order() already returns a fresh copy, safe to remove() while iterating
+		if not doc.layers.is_sub_layer(layer_id):
+			continue
+		if _layer_is_empty(doc, layer_id):
+			doc.layers.remove(layer_id)
+	for layer_id in doc.layers.order():
+		if doc.layers.is_sub_layer(layer_id):
+			continue
+		if doc.layers.count() <= 1:
+			break
+		if _layer_is_empty(doc, layer_id) and doc.layers.children_of(layer_id).is_empty():
+			doc.layers.remove(layer_id)
+
+
+static func _layer_is_empty(doc: AssetDocument, layer_id: int) -> bool:
+	return doc.faces.ids_in_layer(layer_id).is_empty() and doc.edges.ids_in_layer(layer_id).is_empty()
 
 
 ## Everything one PATH node contributes: a face per closed filled subpath (plus a separate face per

@@ -359,6 +359,18 @@ of sub-layer while SVG nests arbitrarily, so a third-level group folds into its 
 with a warning. `FaceGradient` is the same type on both models, so a gradient is a `clone()` plus
 the same `p0`/`p1` mapping `SvgFlatten._gradient_sampler` applies.
 
+**Every loose top-level PATH (not wrapped in any group) shares ONE layer** (`SvgToGrid._loose_layer`,
+cached in the walk's own state dict), not one each — a real icon export routinely scatters several of
+these at the tree root (leftover single-color accent paths a tool didn't bother wrapping), and giving
+each its own fresh layer would leave a converted asset with a pile of near-empty layers next to its
+one real content layer. **`SvgToGrid._prune_empty_layers` runs once the whole tree has been walked**,
+bottom-up (sub-layers before their parents), removing any layer — the shared loose-path one included
+— that ended up with zero faces and zero edges of its own: svgrepo.com in particular routinely wraps
+an export in empty `bgCarrier`/`tracerCarrier` placeholder groups that would otherwise sit in the
+Layers panel forever with nothing in them. Never prunes the very last remaining layer, respecting
+`AssetDocument`'s own "always at least one layer" invariant even when the whole source converts to no
+geometry at all.
+
 ### Holes on the canvas, not just at bake time — `FaceData.hole_of`
 
 A transparent hole face is enough for the bake (above) but NOT for the editor canvas: plain Godot

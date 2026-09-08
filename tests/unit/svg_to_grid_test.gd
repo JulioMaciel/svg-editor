@@ -338,6 +338,59 @@ func test_two_top_level_groups_become_two_layers() -> void:
 	assert_eq(doc.layers.count(), 2)
 
 
+## Regression: a real svgrepo.com icon export scatters several loose PATH nodes at the tree root
+## (not wrapped in any group) -- before the fix, EACH one minted its own fresh "Layer N", leaving a
+## converted icon with a pile of near-empty layers alongside its one real content layer.
+func test_multiple_loose_root_paths_share_one_layer() -> void:
+	var src := _svg_doc()
+	_add_path(src, "a").subpaths.append(_square(Vector2.ZERO, 10.0))
+	_add_path(src, "b").subpaths.append(_square(Vector2(20.0, 0.0), 10.0))
+	_add_path(src, "c").subpaths.append(_square(Vector2(40.0, 0.0), 10.0))
+	var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
+	assert_eq(doc.layers.count(), 1)
+	assert_eq(doc.faces.ids_in_layer(doc.layers.order()[0]).size(), 3)
+
+
+## Regression: svgrepo.com routinely wraps its exports in empty "bgCarrier"/"tracerCarrier"
+## placeholder groups. Before the fix, each still claimed its own layer and sat there forever with
+## nothing in it.
+func test_empty_root_groups_are_pruned() -> void:
+	var src := _svg_doc()
+	_add_group(src, "bgCarrier")  # no children at all
+	_add_group(src, "tracerCarrier")
+	var real := _add_group(src, "iconCarrier")
+	_add_path(src, "", real.id).subpaths.append(_square(Vector2.ZERO, 10.0))
+	var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
+	assert_eq(doc.layers.count(), 1)
+	assert_eq(doc.layers.get_layer(doc.layers.order()[0]).name, "iconCarrier")
+
+
+## The loose-path shared layer itself is pruned too, once nothing that landed on it turned out to
+## contribute any geometry (an open, unstroked subpath -- see test_unstroked_open_subpath_contributes
+## _nothing -- is exactly the shape a real "leftover accent path" export can leave behind).
+func test_loose_layer_pruned_when_nothing_lands_on_it() -> void:
+	var src := _svg_doc()
+	var open_sp := SvgSubpath.new()
+	open_sp.add_anchor(Vector2(0.0, 0.0))
+	open_sp.add_anchor(Vector2(10.0, 0.0))
+	_add_path(src, "stray").subpaths.append(open_sp)  # unfilled, unstroked -- contributes nothing
+	var g := _add_group(src, "icon")
+	_add_path(src, "", g.id).subpaths.append(_square(Vector2.ZERO, 10.0))
+	var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
+	assert_eq(doc.layers.count(), 1)
+	assert_eq(doc.layers.get_layer(doc.layers.order()[0]).name, "icon")
+
+
+## Degenerate case: nothing in the whole document ever produces geometry. Pruning must still respect
+## AssetDocument's own invariant of at least one layer, rather than emptying the layer list to zero.
+func test_prune_never_removes_the_last_layer_even_when_everything_is_empty() -> void:
+	var src := _svg_doc()
+	_add_group(src, "empty_a")
+	_add_group(src, "empty_b")
+	var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
+	assert_eq(doc.layers.count(), 1)
+
+
 func test_second_level_group_becomes_a_sub_layer() -> void:
 	var src := _svg_doc()
 	var outer := _add_group(src, "Head")
@@ -348,6 +401,19 @@ func test_second_level_group_becomes_a_sub_layer() -> void:
 	var subs := doc.layers.children_of(doc.layers.order()[0])
 	assert_size(subs, 1)
 	assert_eq(doc.layers.get_layer(subs[0]).name, "Eye")
+
+
+## An empty second-level group (a sub-layer) is pruned the same as an empty top-level one -- and
+## pruning it must NOT also take its (non-empty) parent down with it.
+func test_empty_sub_layer_is_pruned_without_touching_its_parent() -> void:
+	var src := _svg_doc()
+	var outer := _add_group(src, "Head")
+	_add_group(src, "EmptyDetail", outer.id)  # no children -- an empty sub-layer
+	_add_path(src, "", outer.id).subpaths.append(_square(Vector2.ZERO, 10.0))
+	var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
+	assert_eq(doc.layers.count(), 1)
+	assert_eq(doc.layers.get_layer(doc.layers.order()[0]).name, "Head")
+	assert_empty(doc.layers.children_of(doc.layers.order()[0]))
 
 
 func test_third_level_group_is_flattened_with_a_warning() -> void:
