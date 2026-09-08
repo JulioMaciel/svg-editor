@@ -89,7 +89,9 @@ Project knowledge split across in-repo, version-controlled files:
   (`SvgTree`/`SvgNode`/`SvgSubpath`), the `d`-grammar parser and XML importer, the `SvgFlatten`
   adapter that lets it through the UNCHANGED atlas pipeline, `PolygonSdf`'s per-shape hole
   subtraction, Clipper stroke-to-outline conversion and analytic clip paths, the canvas draw path and its cache, the node
-  dock, the three tools, what Borders and Lines become in SVG terms, and the known gaps — see
+  dock, the three tools, what Borders and Lines become in SVG terms, the one-way `SvgToGrid`
+  conversion behind the Assets column's "Copy as Grid Asset" (auto grid scale-up, exact cubic
+  carry-over, five documented lossy spots), and the known gaps — see
   Standing decisions "An asset has a kind"),
   `ASSET_GENERATION.md` (turning a shared reference image into a game asset — the `/make-asset`
   skill, the `tools/asset_gen` CLI, `AssetPreviewRenderer`'s headless "what the game will show"
@@ -226,6 +228,17 @@ are deliberate SIBLINGS of the grid ones, not modes inside them (`SvgTreePanel` 
 so: `PolygonSdf`'s optional per-shape `holes` argument (omit it and every prior caller is
 byte-identical) and `AssetDocument.to_json` writing `kind`/`svg` ONLY for an SVG doc, so a grid
 asset's content hash and export cache entry never shifted.
+(4) **Conversion runs one way only, into a COPY** — the Assets column marks an SVG row with an `SVG`
+chip (`AssetStore._walk` peeks `kind` off the raw stored dict, the same no-materialize idiom
+`render_category` uses) and offers those rows "Copy as Grid Asset", which writes `SvgToGrid.convert`'s
+output to a NEW `"<key>_grid"` entry and never touches the source — nor the open document, so it
+takes no undo entry. Anchors become integer vertices only because the converter first scales the
+whole grid up by a power of two (`px_per_cell` divides to compensate, exactly `scale_grid_up`'s
+bargain); rounding at 1x would collapse a sub-cell shape, and a non-integer vertex is locked against
+every EditTool gesture. Cubic handles carry over exactly (`SvgSubpath`'s anchor-relative frame IS
+`EdgeData.cp1`/`cp2`'s); holes, stroke width, unfilled strokes, clip paths and `needs_raster` nodes
+each degrade in a documented way and each report a warning rather than doing it silently. Full
+detail in `.claude/docs/SVG_ASSETS.md`.
 
 **The per-frame draw path must stay linear — no per-item linear scans.** `CanvasView._draw*` runs on
 every mouse-motion event of every drag (`ToolContext.emit_live_change`), so a query that scans the

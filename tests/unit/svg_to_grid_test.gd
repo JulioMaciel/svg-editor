@@ -1,0 +1,423 @@
+extends "res://tests/framework/test_case.gd"
+## Tests for SvgToGrid — converting an SVG-kind AssetDocument into a grid-kind one. Covers the
+## auto grid-scale rule, curve preservation, holes, strokes/Borders, layer nesting, and the
+## warnings every lossy spot is required to report.
+
+
+## An SVG document holding one PATH node with `subpath`, at `px_per_cell` (16 = the app default).
+func _svg_doc(px_per_cell: int = 16) -> AssetDocument:
+	var doc := AssetDocument.new()
+	doc.make_svg()
+	doc.px_per_cell = px_per_cell
+	return doc
+
+
+func _add_path(doc: AssetDocument, name: String = "", parent: int = -1) -> SvgNode:
+	var id := doc.svg.add(SvgNode.Kind.PATH, parent)
+	var n := doc.svg.get_node(id)
+	n.name = name
+	return n
+
+
+func _add_group(doc: AssetDocument, name: String = "", parent: int = -1) -> SvgNode:
+	var id := doc.svg.add(SvgNode.Kind.GROUP, parent)
+	var n := doc.svg.get_node(id)
+	n.name = name
+	return n
+
+
+## A closed square of side `side` with its top-left corner at `at`, straight edges.
+func _square(at: Vector2, side: float) -> SvgSubpath:
+	var sp := SvgSubpath.new()
+	sp.closed = true
+	sp.add_anchor(at)
+	sp.add_anchor(at + Vector2(side, 0.0))
+	sp.add_anchor(at + Vector2(side, side))
+	sp.add_anchor(at + Vector2(0.0, side))
+	return sp
+
+
+func _warnings_contain(warnings: Array[String], sub: String) -> bool:
+	for w in warnings:
+		if w.contains(sub):
+			return true
+	return false
+
+
+# --- kind + metadata -------------------------------------------------------------------------
+
+func test_rejects_a_grid_document() -> void:
+	var res := SvgToGrid.convert(AssetDocument.new())
+	assert_null(res["doc"])
+	assert_not_empty(res["warnings"])
+
+
+func test_output_is_a_grid_document() -> void:
+	var src := _svg_doc()
+	_add_path(src, "box").subpaths.append(_square(Vector2.ZERO, 10.0))
+	var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
+	assert_false(doc.is_svg())
+	assert_null(doc.svg)
+	assert_eq(doc.kind, AssetDocument.KIND_GRID)
+
+
+func test_asset_metadata_carries_over() -> void:
+	var src := _svg_doc()
+	src.render_category = AssetClassNaming.RENDER_CATEGORY_CREATURE
+	src.creature_facing = "south"
+	src.color_variant_count = 3
+	src.terrain_family = "grass"
+	_add_path(src).subpaths.append(_square(Vector2.ZERO, 10.0))
+	var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
+	assert_eq(doc.render_category, AssetClassNaming.RENDER_CATEGORY_CREATURE)
+	assert_eq(doc.creature_facing, "south")
+	assert_eq(doc.color_variant_count, 3)
+	assert_eq(doc.terrain_family, "grass")
+
+
+# --- the grid scale rule ---------------------------------------------------------------------
+
+func test_scale_stays_1_when_anchors_are_already_cells_apart() -> void:
+	var src := _svg_doc()
+	_add_path(src).subpaths.append(_square(Vector2.ZERO, 10.0))
+	var res := SvgToGrid.convert(src)
+	assert_eq(res["scale"], 1)
+	assert_eq((res["doc"] as AssetDocument).px_per_cell, 16)
+
+
+func test_scale_rises_for_sub_cell_anchors() -> void:
+	var src := _svg_doc()
+	_add_path(src).subpaths.append(_square(Vector2.ZERO, 0.25))  # a quarter-cell square
+	var res := SvgToGrid.convert(src)
+	assert_eq(res["scale"], 4)  # smallest power of two with 0.25 * k >= 1
+	# px_per_cell compensates so the exported pixel size is unchanged, as scale_grid_up does.
+	assert_eq((res["doc"] as AssetDocument).px_per_cell, 4)
+
+
+func test_scale_preserves_a_sub_cell_shape() -> void:
+	var src := _svg_doc()
+	_add_path(src).subpaths.append(_square(Vector2.ZERO, 0.25))
+	var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
+	# At scale 1 all four corners would round onto (0,0) and the face would be dropped entirely.
+	assert_eq(doc.faces.ids().size(), 1)
+	assert_eq(doc.vertices.size(), 4)
+
+
+func test_scale_is_capped_by_px_per_cell() -> void:
+	var src := _svg_doc(2)
+	_add_path(src).subpaths.append(_square(Vector2.ZERO, 0.05))
+	var res := SvgToGrid.convert(src)
+	assert_eq(res["scale"], 2)  # would want 32, but a grid finer than one texel buys nothing
+	assert_eq((res["doc"] as AssetDocument).px_per_cell, 1)
+
+
+func test_tile_period_scales_with_the_grid() -> void:
+	var src := _svg_doc()
+	src.tile_period = 8
+	_add_path(src).subpaths.append(_square(Vector2.ZERO, 0.25))
+	var res := SvgToGrid.convert(src)
+	assert_eq((res["doc"] as AssetDocument).tile_period, 8 * int(res["scale"]))
+
+
+# --- geometry --------------------------------------------------------------------------------
+
+func test_closed_square_becomes_one_face_four_edges() -> void:
+	var src := _svg_doc()
+	var n := _add_path(src, "box")
+	n.fill = Color.RED
+	n.subpaths.append(_square(Vector2(2.0, 3.0), 10.0))
+	var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
+	assert_eq(doc.vertices.size(), 4)
+	assert_eq(doc.edges.ids().size(), 4)
+	assert_size(doc.faces.ids(), 1)
+	var f := doc.faces.get_face(doc.faces.ids()[0])
+	assert_eq(f.fill, Color.RED)
+	assert_eq(f.name, "box")
+
+
+func test_straight_subpath_leaves_edges_straight() -> void:
+	var src := _svg_doc()
+	_add_path(src).subpaths.append(_square(Vector2.ZERO, 10.0))
+	var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
+	for eid in doc.edges.ids():
+		assert_false(doc.edges.get_edge(eid).is_curved())
+
+
+func test_node_transform_is_applied() -> void:
+	var src := _svg_doc()
+	var n := _add_path(src)
+	n.transform = Transform2D(0.0, Vector2(100.0, 50.0))  # pure translate
+	n.subpaths.append(_square(Vector2.ZERO, 10.0))
+	var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
+	var seen := false
+	for vid in doc.vertices.ids():
+		if doc.vertices.get_pos(vid) == Vector2(100.0, 50.0):
+			seen = true
+	assert_true(seen)
+
+
+func test_every_vertex_lands_on_the_integer_grid() -> void:
+	var src := _svg_doc()
+	var sp := SvgSubpath.new()
+	sp.closed = true
+	sp.add_anchor(Vector2(0.37, 1.62))
+	sp.add_anchor(Vector2(9.11, 2.04))
+	sp.add_anchor(Vector2(4.88, 8.73))
+	_add_path(src).subpaths.append(sp)
+	var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
+	for vid in doc.vertices.ids():
+		assert_false(TopologyOps.is_off_grid(doc.vertices.get_pos(vid)))
+
+
+func test_collapsed_subpath_is_skipped_with_a_warning() -> void:
+	var src := _svg_doc(1)  # px_per_cell 1 caps the scale at 1, so nothing can rescue this
+	var sp := SvgSubpath.new()
+	sp.closed = true
+	sp.add_anchor(Vector2(0.0, 0.0))
+	sp.add_anchor(Vector2(0.1, 0.0))
+	sp.add_anchor(Vector2(0.0, 0.1))
+	_add_path(src, "speck").subpaths.append(sp)
+	var res := SvgToGrid.convert(src)
+	assert_empty((res["doc"] as AssetDocument).faces.ids())
+	assert_true(_warnings_contain(res["warnings"], "fewer than 3 distinct corners"))
+
+
+# --- curves ----------------------------------------------------------------------------------
+
+## A bowed segment's ABSOLUTE control points must survive: EdgeData's CUBIC cp1/cp2 are offsets from
+## the (rounded) endpoints, so the offsets themselves change but abs_controls must not.
+func test_cubic_handles_survive_as_absolute_control_points() -> void:
+	var src := _svg_doc()
+	var sp := SvgSubpath.new()
+	sp.closed = true
+	sp.add_anchor(Vector2(0.0, 0.0), Vector2.ZERO, Vector2(3.0, -4.0))
+	sp.add_anchor(Vector2(10.0, 0.0), Vector2(-3.0, -4.0), Vector2.ZERO)
+	sp.add_anchor(Vector2(5.0, 9.0))
+	_add_path(src).subpaths.append(sp)
+	var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
+	var bowed := -1
+	for eid in doc.edges.ids():
+		if doc.edges.get_edge(eid).curve == EdgeData.CurveKind.CUBIC:
+			bowed = eid
+	assert_ne(bowed, -1)
+	var e := doc.edges.get_edge(bowed)
+	var ctrl := e.abs_controls(doc.vertices.get_pos(e.a), doc.vertices.get_pos(e.b))
+	assert_eq(ctrl[0], Vector2(3.0, -4.0))
+	assert_eq(ctrl[1], Vector2(7.0, -4.0))
+
+
+func test_only_bowed_segments_become_cubic() -> void:
+	var src := _svg_doc()
+	var sp := SvgSubpath.new()
+	sp.closed = true
+	sp.add_anchor(Vector2(0.0, 0.0), Vector2.ZERO, Vector2(2.0, -2.0))
+	sp.add_anchor(Vector2(10.0, 0.0))
+	sp.add_anchor(Vector2(5.0, 9.0))
+	_add_path(src).subpaths.append(sp)
+	var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
+	var curved := 0
+	for eid in doc.edges.ids():
+		if doc.edges.get_edge(eid).is_curved():
+			curved += 1
+	assert_eq(curved, 1)
+
+
+# --- holes -----------------------------------------------------------------------------------
+
+func test_donut_becomes_two_faces_with_a_warning() -> void:
+	var src := _svg_doc()
+	var n := _add_path(src, "ring")
+	n.subpaths.append(_square(Vector2.ZERO, 20.0))
+	# An inner ring wound the other way -- the nonzero rule's marker for a hole.
+	var inner := SvgSubpath.new()
+	inner.closed = true
+	inner.add_anchor(Vector2(5.0, 5.0))
+	inner.add_anchor(Vector2(5.0, 15.0))
+	inner.add_anchor(Vector2(15.0, 15.0))
+	inner.add_anchor(Vector2(15.0, 5.0))
+	n.subpaths.append(inner)
+	var res := SvgToGrid.convert(src)
+	var doc: AssetDocument = res["doc"]
+	assert_size(doc.faces.ids(), 2)
+	assert_true(_warnings_contain(res["warnings"], "had a hole"))
+	var named := false
+	for fid in doc.faces.ids():
+		if doc.faces.get_face(fid).name == "hole":
+			named = true
+	assert_true(named)
+
+
+# --- strokes ---------------------------------------------------------------------------------
+
+func test_filled_stroked_shape_gains_a_border_in_the_stroke_colour() -> void:
+	var src := _svg_doc()
+	var n := _add_path(src, "box")
+	n.fill = Color.RED
+	n.stroke_none = false
+	n.stroke = Color.BLUE
+	n.stroke_width = 2.0
+	n.subpaths.append(_square(Vector2.ZERO, 10.0))
+	var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
+	assert_size(doc.faces.ids(), 2)
+	var parent := -1
+	for fid in doc.faces.ids():
+		if doc.faces.get_face(fid).border_of == -1:
+			parent = fid
+	assert_ne(parent, -1)
+	var border := TopologyOps.find_border(doc, parent)
+	assert_ne(border, -1)
+	assert_eq(doc.faces.get_face(border).fill, Color.BLUE)
+
+
+func test_border_width_mismatch_warns() -> void:
+	var src := _svg_doc()
+	var n := _add_path(src, "box")
+	n.stroke_none = false
+	n.stroke_width = 6.0  # half-width 3 cells vs the Border's fixed 1
+	n.subpaths.append(_square(Vector2.ZERO, 10.0))
+	var res := SvgToGrid.convert(src)
+	assert_true(_warnings_contain(res["warnings"], "Border is 1 cell wide"))
+
+
+func test_unfilled_open_stroke_becomes_a_ribbon_face() -> void:
+	var src := _svg_doc()
+	var n := _add_path(src, "line")
+	n.fill_none = true
+	n.stroke_none = false
+	n.stroke = Color.GREEN
+	n.stroke_width = 2.0
+	var sp := SvgSubpath.new()
+	sp.add_anchor(Vector2(0.0, 0.0))
+	sp.add_anchor(Vector2(10.0, 0.0))
+	n.subpaths.append(sp)
+	var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
+	assert_size(doc.faces.ids(), 1)
+	assert_eq(doc.faces.get_face(doc.faces.ids()[0]).fill, Color.GREEN)
+
+
+func test_unstroked_open_subpath_contributes_nothing() -> void:
+	var src := _svg_doc()
+	var n := _add_path(src)
+	var sp := SvgSubpath.new()
+	sp.add_anchor(Vector2(0.0, 0.0))
+	sp.add_anchor(Vector2(10.0, 0.0))
+	n.subpaths.append(sp)
+	var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
+	assert_empty(doc.faces.ids())
+
+
+# --- layers ----------------------------------------------------------------------------------
+
+func test_top_level_group_reuses_the_documents_own_layer() -> void:
+	var src := _svg_doc()
+	var g := _add_group(src, "Arm")
+	_add_path(src, "box", g.id).subpaths.append(_square(Vector2.ZERO, 10.0))
+	var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
+	assert_eq(doc.layers.count(), 1)  # no stray empty "Layer 1" underneath
+	assert_eq(doc.layers.get_layer(doc.layers.order()[0]).name, "Arm")
+
+
+func test_two_top_level_groups_become_two_layers() -> void:
+	var src := _svg_doc()
+	var a := _add_group(src, "Head")
+	_add_path(src, "", a.id).subpaths.append(_square(Vector2.ZERO, 10.0))
+	var b := _add_group(src, "Body")
+	_add_path(src, "", b.id).subpaths.append(_square(Vector2(20.0, 0.0), 10.0))
+	var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
+	assert_eq(doc.layers.count(), 2)
+
+
+func test_second_level_group_becomes_a_sub_layer() -> void:
+	var src := _svg_doc()
+	var outer := _add_group(src, "Head")
+	var inner := _add_group(src, "Eye", outer.id)
+	_add_path(src, "", inner.id).subpaths.append(_square(Vector2.ZERO, 10.0))
+	var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
+	assert_eq(doc.layers.count(), 2)
+	var subs := doc.layers.children_of(doc.layers.order()[0])
+	assert_size(subs, 1)
+	assert_eq(doc.layers.get_layer(subs[0]).name, "Eye")
+
+
+func test_third_level_group_is_flattened_with_a_warning() -> void:
+	var src := _svg_doc()
+	var a := _add_group(src, "Head")
+	var b := _add_group(src, "Eye", a.id)
+	var c := _add_group(src, "Pupil", b.id)
+	_add_path(src, "", c.id).subpaths.append(_square(Vector2.ZERO, 10.0))
+	var res := SvgToGrid.convert(src)
+	assert_eq((res["doc"] as AssetDocument).layers.count(), 2)  # one level of sub-layers only
+	assert_true(_warnings_contain(res["warnings"], "flattened into its nearest layer"))
+
+
+func test_group_visibility_and_opacity_carry_to_the_layer() -> void:
+	var src := _svg_doc()
+	var g := _add_group(src, "Arm")
+	g.visible = false
+	g.locked = true
+	g.opacity = 0.5
+	_add_path(src, "", g.id).subpaths.append(_square(Vector2.ZERO, 10.0))
+	var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
+	var l := doc.layers.get_layer(doc.layers.order()[0])
+	assert_false(l.visible)
+	assert_true(l.locked)
+	assert_eq(l.opacity, 0.5)
+
+
+func test_hidden_node_converts_as_a_hidden_face() -> void:
+	var src := _svg_doc()
+	var n := _add_path(src)
+	n.visible = false
+	n.subpaths.append(_square(Vector2.ZERO, 10.0))
+	var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
+	assert_size(doc.faces.ids(), 1)
+	assert_true(doc.faces.get_face(doc.faces.ids()[0]).hidden)
+
+
+# --- what cannot be converted ----------------------------------------------------------------
+
+func test_raster_node_warns_and_contributes_nothing() -> void:
+	var src := _svg_doc()
+	var n := _add_path(src, "label")
+	n.needs_raster = true
+	n.subpaths.append(_square(Vector2.ZERO, 10.0))
+	var res := SvgToGrid.convert(src)
+	assert_empty((res["doc"] as AssetDocument).faces.ids())
+	assert_true(_warnings_contain(res["warnings"], "needs a raster fallback"))
+
+
+func test_clipped_node_warns_but_still_converts() -> void:
+	var src := _svg_doc()
+	var n := _add_path(src, "art")
+	n.subpaths.append(_square(Vector2.ZERO, 10.0))
+	n.clip_subpaths.append(_square(Vector2.ZERO, 4.0))
+	var res := SvgToGrid.convert(src)
+	assert_size((res["doc"] as AssetDocument).faces.ids(), 1)  # converted uncut, not dropped
+	assert_true(_warnings_contain(res["warnings"], "clip-path"))
+
+
+# --- paint -----------------------------------------------------------------------------------
+
+func test_gradient_carries_over_with_transformed_endpoints() -> void:
+	var src := _svg_doc()
+	var n := _add_path(src)
+	n.subpaths.append(_square(Vector2.ZERO, 0.25))  # forces scale 4
+	var g := FaceGradient.new()
+	g.p0 = Vector2(0.0, 0.0)
+	g.p1 = Vector2(1.0, 0.0)
+	n.gradient = g
+	var res := SvgToGrid.convert(src)
+	var doc: AssetDocument = res["doc"]
+	var f := doc.faces.get_face(doc.faces.ids()[0])
+	assert_not_null(f.gradient)
+	assert_eq(f.gradient.p1, Vector2(float(res["scale"]), 0.0))
+	assert_eq(g.p1, Vector2(1.0, 0.0))  # a clone -- the source node's own gradient is untouched
+
+
+func test_tint_target_carries_over_for_a_flat_fill() -> void:
+	var src := _svg_doc()
+	var n := _add_path(src)
+	n.tint_target = true
+	n.subpaths.append(_square(Vector2.ZERO, 10.0))
+	var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
+	assert_true(doc.faces.get_face(doc.faces.ids()[0]).tint_target)

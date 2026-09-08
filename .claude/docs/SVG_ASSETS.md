@@ -301,6 +301,74 @@ The semantic change the whole exercise turns on:
 Both reconverge at `StrokeBoundarySampler.build`'s output. The difference is entirely in authoring
 and persistence.
 
+## Converting an SVG asset to the grid model — `features/svg_to_grid.gd`
+
+The Assets column's row context menu offers **Copy as Grid Asset** on an SVG row only
+(`FileSystemPanel._MenuId.COPY_AS_GRID` → `copy_as_grid_requested` →
+`EditorShell._on_fs_copy_as_grid`). It writes a grid-kind conversion to a NEW `"<key>_grid"` store
+entry and leaves the SVG asset alone; the active document is not switched, matching
+`_on_fs_duplicate`, and **no undo entry is pushed** — this edits a different `AssetDocument` than
+the open one, so a snapshot on the open document's stack would make the next Ctrl+Z stamp a foreign
+asset over what is on screen (the same rule `_apply_render_category`'s non-current branch states).
+
+`SvgToGrid` is the *authoring* sibling of `SvgFlatten`'s *bake* adapter: pure logic, an
+`AssetDocument` in and a brand-new one out, no UI/Settings/store. It exists so imported artwork can
+reach the grid-only features — Components/Instances, node-graph textures, per-vertex colours,
+Borders, side tags, mirror — none of which have an SVG counterpart.
+
+### The grid scale is chosen, not fixed
+
+The load-bearing problem: SVG anchors are arbitrary floats, grid vertices are integers *by
+convention* (`VertexStore` is float storage, but `TopologyOps.is_off_grid` marks anything else
+locked and `EditTool` then refuses to drag, dissolve, insert on or bend it). Rounding a sub-cell
+shape at 1× collapses neighbouring anchors onto one cell and destroys it — and the result would be
+uneditable anyway, which defeats the entire point of converting.
+
+So the conversion scales **up** instead: `SvgToGrid.pick_scale` takes the smallest power of two that
+keeps every pair of consecutive anchors at least one whole cell apart, clamped to `px_per_cell`
+(past which the grid is finer than one exported texel and buys nothing) and to `MAX_SCALE`. Then it
+applies exactly the compensation `TopologyOps.scale_grid_up` already establishes — `px_per_cell`
+divides by `k`, `tile_period` multiplies by it — so the **exported pixel size is unchanged**. The
+cost is grid density, and nothing else.
+
+### Curves survive; four other things do not
+
+Curve carry-over is near-mechanical and the reason the conversion is worth doing at all:
+`SvgSubpath`'s handles are offsets from their own anchor, which is *literally* `EdgeData`'s CUBIC
+convention (`cp1` from endpoint `a`, `cp2` from endpoint `b`). Segment `i → (i+1)` becomes one edge
+with `cp1 = (anchor[i] + out_handles[i]) - rounded[i]`, and symmetrically for `cp2`. Subtracting the
+**rounded** vertex position rather than reusing the handle offset as-is is what absorbs the
+rounding: the absolute control points survive exactly and only the endpoints move, by under half a
+cell. A direct field write, the same route `TopologyOps.add_polygon_shape` takes — never
+`set_kind_converted`, which re-derives handles from a chord we would only be throwing away.
+
+Everything else that has no grid counterpart reports a **warning** (into the session log, one line
+each) rather than degrading silently:
+
+| SVG | Becomes | Why lossy |
+|---|---|---|
+| Hole subpath | Its own face, named `hole`, on top | A grid face is one closed loop; `StrokeBoundarySampler` hard-codes `"holes": []` for a grid doc. Classified by `SvgFlatten.classify_rings` verbatim, so the split agrees with what the bake would have drawn |
+| Stroke on a filled shape | A Border (`TopologyOps.add_border`) filled with the stroke colour | The Border's outward offset is hard-coded to 1 grid unit in `add_border` **and** `resync_borders`; a float stroke width is only approximated. Widening it would need a new persisted per-face field |
+| Stroke with no fill (open or closed) | A ribbon Line face (`add_line_shape`) | A ribbon is straight-edged — the one place a curve genuinely cannot survive |
+| `clip-path` | Nothing; geometry converts uncut | Applying a clip needs Clipper, which would flatten away the very curves this exists to preserve |
+| `needs_raster` node | Nothing | It carries no geometry in the first place |
+
+Groups become layers, in `draw_list` paint order, reusing the layer `AssetDocument._init` always
+creates so no stray empty "Layer 1" sits underneath. `LayerData.parent_id` allows exactly one level
+of sub-layer while SVG nests arbitrarily, so a third-level group folds into its nearest sub-layer
+with a warning. `FaceGradient` is the same type on both models, so a gradient is a `clone()` plus
+the same `p0`/`p1` mapping `SvgFlatten._gradient_sampler` applies.
+
+### The SVG chip
+
+SVG rows are marked in the Assets column with a small accent `SVG` label left of the render-category
+badge — drawn **outside** the badge branch, since a freshly pasted SVG asset is uncategorized and
+must still show it. `AssetStore._walk` peeks `kind` off the raw stored dict (the same
+no-materialize idiom `render_category` already uses; `to_json` is sparse and omits the key entirely
+for a grid doc, so `""` is what identifies one). `_Row._right_reserved_w()` counts the chip's width
+— `PanelRow` budgets both the name text and the inline-rename `LineEdit` off that hook, so an
+uncounted chip would draw straight over the name.
+
 ## Explicitly out of scope / known gaps
 
 - **The raster fallback is not built.** Import flags `needs_raster` on `text`, `image`, `use`,
@@ -328,7 +396,8 @@ and persistence.
 - Boolean ops, masks, clip paths, `<text>`, `<use>`/`<symbol>` instancing as first-class features.
 - Components/Instances, node-graph textures, per-vertex colours: topology features with no SVG
   counterpart, unavailable on SVG assets.
-- Converting a grid asset to SVG or back.
+- Converting a **grid** asset to SVG. The other direction exists — see "Converting an SVG asset to
+  the grid model" above.
 - Rotate/scale gizmos — the select tool moves only.
 - Inserting an anchor on a segment makes a corner rather than splitting the curve in place; keeping
   the exact shape needs de Casteljau on both halves.
@@ -353,9 +422,10 @@ and persistence.
 
 `svg_subpath_test` · `svg_node_test` · `svg_tree_test` · `svg_path_parser_test` · `svg_import_test` ·
 `svg_flatten_test` · `svg_picker_test` · `svg_select_tool_test` · `svg_node_tool_test` ·
-`svg_pen_tool_test` · `svg_tree_panel_test` · `bezier_test`, plus SVG sections appended to
-`asset_document_test`, `export_bounds_test`, `polygon_sdf_test`, `stroke_boundary_sampler_test`,
-`canvas_view_test`, `toolbar_test`, `editor_shell_test` and `svg_exporter_test`.
+`svg_pen_tool_test` · `svg_tree_panel_test` · `svg_to_grid_test` · `bezier_test`, plus SVG sections
+appended to `asset_document_test`, `export_bounds_test`, `polygon_sdf_test`,
+`stroke_boundary_sampler_test`, `canvas_view_test`, `toolbar_test`, `editor_shell_test`,
+`asset_store_test`, `filesystem_panel_test` and `svg_exporter_test`.
 
 **`svg_export_pipeline_test` is deliberately an integration suite** rather than the usual
 one-per-source unit suite: it walks pasted SVG text → `SvgImport` → `AssetDocument` → the two seam

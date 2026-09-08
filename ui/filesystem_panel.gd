@@ -20,6 +20,9 @@ signal refresh_requested
 signal rename_requested(path: String, new_name: String)
 signal delete_requested(path: String)
 signal duplicate_requested(path: String)
+## An SVG-kind asset row asked for a converted grid-kind sibling copy (see EditorShell
+## ._on_fs_copy_as_grid / SvgToGrid). Only ever emitted for a row whose `kind` is "svg".
+signal copy_as_grid_requested(path: String)
 signal render_category_requested(path: String, at: Vector2)
 ## A file row was dropped onto a different category section (its own header, or any row already
 ## inside that section) -- see _Row/_CategoryRow's shared drag/drop contract below.
@@ -46,7 +49,7 @@ var _ctx_row: _Row
 var _ctx_path := ""
 var _ctx_pos: Vector2
 
-enum _MenuId { OPEN = 0, RENAME = 1, DUPLICATE = 2, RENDER_CATEGORY = 3, DELETE = 4 }
+enum _MenuId { OPEN = 0, RENAME = 1, DUPLICATE = 2, RENDER_CATEGORY = 3, DELETE = 4, COPY_AS_GRID = 5 }
 
 
 func _ready() -> void:
@@ -125,6 +128,7 @@ func _make_row(e: Dictionary, section_category: String) -> _Row:
 		e.get("render_category", "") as String,
 		e.get("creature_facing", "") as String,
 		section_category,
+		e.get("kind", "") as String,
 	)
 	row.pressed.connect(_on_row_pressed.bind(row))
 	row.rename_committed.connect(func(new_name: String) -> void: rename_requested.emit(path, new_name))
@@ -156,6 +160,8 @@ func _on_context(row: _Row, screen_pos: Vector2) -> void:
 	_popup.add_item("Rename", _MenuId.RENAME)
 	if not row._is_dir:
 		_popup.add_item("Duplicate", _MenuId.DUPLICATE)
+		if row._kind == AssetDocument.KIND_SVG:
+			_popup.add_item("Copy as Grid Asset", _MenuId.COPY_AS_GRID)
 		_popup.add_item("Render Category…", _MenuId.RENDER_CATEGORY)
 	_popup.add_item("Delete", _MenuId.DELETE)
 	_popup.position = Vector2i(screen_pos)
@@ -171,6 +177,8 @@ func _on_popup_action(id: int) -> void:
 				_ctx_row.begin_rename()
 		_MenuId.DUPLICATE:
 			duplicate_requested.emit(_ctx_path)
+		_MenuId.COPY_AS_GRID:
+			copy_as_grid_requested.emit(_ctx_path)
 		_MenuId.RENDER_CATEGORY:
 			render_category_requested.emit(_ctx_path, _ctx_pos)
 		_MenuId.DELETE:
@@ -196,6 +204,8 @@ class _Row extends PanelRow:
 	const BADGE_INK := Color(0.08, 0.08, 0.1, 0.85)  # fixed dark glyph ink, contrasts against every pastel badge color
 	const FACING_LABEL_W := 11.0
 	const FACING_FONT_SIZE := 9
+	const SVG_LABEL_W := 24.0
+	const SVG_LABEL_GAP := 3.0
 
 	var _path := ""
 	var _is_dir := false
@@ -205,12 +215,16 @@ class _Row extends PanelRow:
 	var _render_category := ""
 	var _creature_facing := ""
 	var _section_category := ""
+	## AssetDocument.kind, peeked off the raw stored entry by AssetStore._walk: "" for the grid model,
+	## "svg" for an SVG asset (which draws an extra "SVG" chip and gets an extra context-menu item).
+	var _kind := ""
 	## Accent-outlines the row while a category drag hovers over it.
 	var _drop_hover := false
 
 
 	func setup(path: String, name: String, is_dir: bool, depth: int, has_children: bool, expanded: bool, active: bool,
-			render_category: String = "", creature_facing: String = "", section_category: String = "") -> void:
+			render_category: String = "", creature_facing: String = "", section_category: String = "",
+			kind: String = "") -> void:
 		_path = path
 		_name = name
 		_is_dir = is_dir
@@ -221,6 +235,7 @@ class _Row extends PanelRow:
 		_render_category = render_category
 		_creature_facing = creature_facing
 		_section_category = section_category
+		_kind = kind
 
 
 	## Creature-only: does this row have a facing letter to draw next to its badge?
@@ -228,14 +243,23 @@ class _Row extends PanelRow:
 		return _render_category == AssetClassNaming.RENDER_CATEGORY_CREATURE and not _creature_facing.is_empty()
 
 
+	## Does this row draw the "SVG" kind chip? Files only — a folder has no kind of its own.
+	func _has_svg_label() -> bool:
+		return not _is_dir and _kind == AssetDocument.KIND_SVG
+
+
 	## Space reserved right of the trash column for the render-category badge (+ a creature's facing
-	## letter, when set) — files only, a folder is never itself a tagged asset.
+	## letter, when set, + the SVG kind chip) — files only, a folder is never itself a tagged asset.
+	## PanelRow consumes this for BOTH the name-text budget and the inline-rename LineEdit width, so
+	## anything drawn in this strip has to be counted here or it lands on top of the name.
 	func _right_reserved_w() -> float:
 		if _is_dir:
 			return 0.0
 		var w := BADGE_GAP + BADGE_R * 2.0
 		if _has_facing_label():
 			w += FACING_LABEL_W
+		if _has_svg_label():
+			w += SVG_LABEL_W + SVG_LABEL_GAP
 		return w
 
 
@@ -246,6 +270,13 @@ class _Row extends PanelRow:
 	## Left of the badge, in the extra width _right_reserved_w() reserves when _has_facing_label().
 	func _facing_label_left_x() -> float:
 		return _badge_cx() - BADGE_R - FACING_LABEL_W
+
+
+	## Left of whatever the facing letter / badge already occupies — the same "measure inward from the
+	## row's right edge" idiom as _badge_cx/_facing_label_left_x, just one slot further left.
+	func _svg_label_left_x() -> float:
+		var right := _facing_label_left_x() if _has_facing_label() else _badge_cx() - BADGE_R
+		return right - SVG_LABEL_GAP - SVG_LABEL_W
 
 
 	static func _badge_color(cat: String) -> Color:
@@ -316,6 +347,14 @@ class _Row extends PanelRow:
 				_draw_chevron(Vector2(_glyph_x() + 1.0, mid_y), 3.0, _expanded)
 		else:
 			_draw_doc(gc, 6.0)
+			# Drawn OUTSIDE the badge branch below: an SVG asset is very often still uncategorized
+			# (every fresh paste is), and the kind chip has to show on those rows too.
+			if _has_svg_label():
+				var kind_font := get_theme_default_font()
+				if kind_font != null:
+					draw_string(kind_font, Vector2(_svg_label_left_x(), mid_y + 4.0), "SVG",
+						HORIZONTAL_ALIGNMENT_CENTER, SVG_LABEL_W, FACING_FONT_SIZE, ThemeProvider.COLOR_ACCENT)
+				tooltip_text = "%s\nSVG asset" % _name
 			var badge_color := _badge_color(_render_category)
 			if badge_color.a > 0.001:
 				var bc := Vector2(_badge_cx(), mid_y)
@@ -327,7 +366,9 @@ class _Row extends PanelRow:
 					if font != null:
 						draw_string(font, Vector2(_facing_label_left_x(), mid_y + 4.0), _creature_facing.to_upper(),
 							HORIZONTAL_ALIGNMENT_CENTER, FACING_LABEL_W, FACING_FONT_SIZE, ThemeProvider.COLOR_TEXT_BRIGHT)
-				tooltip_text = "%s\n%s" % [_name, _badge_tooltip(_render_category, _creature_facing)]
+				# Appended, not replaced: the SVG chip's own line above must survive a categorized row.
+				tooltip_text = "%s\n%s" % [tooltip_text if _has_svg_label() else _name,
+					_badge_tooltip(_render_category, _creature_facing)]
 		if _drop_hover:
 			draw_rect(Rect2(Vector2.ZERO, size), ThemeProvider.COLOR_ACCENT, false, 2.0)
 

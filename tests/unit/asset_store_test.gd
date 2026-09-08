@@ -359,3 +359,53 @@ func test_size_and_has() -> void:
 	assert_eq(s.size(), 3)
 	assert_true(s.has("b"))
 	assert_false(s.has("nope"))
+
+
+func test_list_tree_peeks_kind_for_svg_entry() -> void:
+	var s := AssetStore.new()
+	var grid := AssetDocument.new()
+	var svg := AssetDocument.new()
+	svg.make_svg()
+	s.serialize("plain", grid)
+	s.serialize("vector", svg)
+	var rows := s.list_tree({})
+	var by_name: Dictionary = {}
+	for r: Dictionary in rows:
+		by_name[r["name"]] = r
+	# to_json is sparse and omits "kind" entirely for a grid doc, so "" is the identifying default.
+	assert_eq(by_name["plain"]["kind"], "")
+	assert_eq(by_name["vector"]["kind"], AssetDocument.KIND_SVG)
+
+
+func test_list_tree_for_category_peeks_kind() -> void:
+	var s := AssetStore.new()
+	var svg := AssetDocument.new()
+	svg.make_svg()
+	s.serialize("vector", svg)
+	var rows := s.list_tree_for_category("", {})
+	assert_size(rows, 1)
+	assert_eq(rows[0]["kind"], AssetDocument.KIND_SVG)
+
+
+func test_unique_sibling_key_suffix_and_numbering() -> void:
+	var s := _make_store()
+	assert_eq(s.unique_sibling_key("b", "_grid"), "b_grid")
+	s.serialize("b_grid", AssetDocument.new())
+	assert_eq(s.unique_sibling_key("b", "_grid"), "b_grid2")
+
+
+func test_unique_sibling_key_keeps_parent_folder() -> void:
+	var s := _make_store()
+	assert_eq(s.unique_sibling_key("a/x", "_grid"), "a/x_grid")
+
+
+func test_unique_sibling_key_rejects_folder_and_unknown() -> void:
+	var s := _make_store()
+	assert_eq(s.unique_sibling_key("a", "_grid"), "")
+	assert_eq(s.unique_sibling_key("nope", "_grid"), "")
+
+
+func test_unique_sibling_key_reserves_nothing() -> void:
+	var s := _make_store()
+	var k := s.unique_sibling_key("b", "_grid")
+	assert_false(s.has(k))  # naming only -- the caller writes the entry

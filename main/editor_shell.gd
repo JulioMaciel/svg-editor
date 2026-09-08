@@ -582,6 +582,7 @@ func _build_ui() -> void:
 	_filesystem.rename_requested.connect(_on_fs_rename)
 	_filesystem.delete_requested.connect(_on_fs_delete)
 	_filesystem.duplicate_requested.connect(_on_fs_duplicate)
+	_filesystem.copy_as_grid_requested.connect(_on_fs_copy_as_grid)
 	_filesystem.render_category_requested.connect(_on_fs_render_category_requested)
 	_filesystem.render_category_drop_requested.connect(_on_fs_category_drop)
 
@@ -4467,6 +4468,44 @@ func _on_fs_duplicate(key: String) -> void:
 		DebugLog.line("[fs] duplicate FAILED %s" % key)
 		return
 	DebugLog.line("[fs] duplicated %s -> %s" % [key, new_key])
+	_mark_dirty()
+	_refresh_filesystem()
+
+
+## Assets-column context menu, SVG rows only: writes a grid-kind CONVERSION of `key` to a new
+## "<key>_grid" entry (see SvgToGrid / .claude/docs/SVG_ASSETS.md). Non-destructive -- the SVG
+## asset is untouched -- and, like _on_fs_duplicate above, it does NOT switch the active document.
+##
+## Deliberately pushes NO undo entry: this writes a DIFFERENT AssetDocument than the open one, and
+## putting a foreign document's JSON on the open document's history stack would make the next Ctrl+Z
+## stamp that other asset over whatever is on screen -- the same rule _apply_render_category's
+## non-current-document branch states.
+##
+## The conversion's lossy spots (holes, stroke width, clip paths, raster nodes) come back as
+## warnings rather than silent degrades; they land in the session log, one line each.
+func _on_fs_copy_as_grid(key: String) -> void:
+	if key == _current_key:
+		_save()  # flush the live doc's own edits first, so the conversion isn't stale
+	var src := _store.materialize(key)
+	if src == null or not src.is_svg():
+		DebugLog.line("[svg2grid] FAILED %s -- not an SVG asset" % key)
+		return
+	var result := SvgToGrid.convert(src)
+	var doc: AssetDocument = result["doc"]
+	var warnings: Array[String] = result["warnings"]
+	if doc == null:
+		DebugLog.line("[svg2grid] FAILED %s -- %s" % [key, ", ".join(warnings)])
+		return
+	var new_key := _store.unique_sibling_key(key, "_grid")
+	if new_key.is_empty():
+		DebugLog.line("[svg2grid] FAILED %s -- no free sibling key" % key)
+		return
+	doc.name = new_key.get_file()
+	_store.serialize(new_key, doc)
+	DebugLog.line("[svg2grid] %s -> %s (scale x%d, %d faces, %d layers)" % [key, new_key,
+		int(result["scale"]), doc.faces.ids().size(), doc.layers.count()])
+	for w in warnings:
+		DebugLog.line("[svg2grid] warning: %s" % w)
 	_mark_dirty()
 	_refresh_filesystem()
 

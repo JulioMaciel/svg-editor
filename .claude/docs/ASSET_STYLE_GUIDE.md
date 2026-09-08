@@ -10,9 +10,13 @@ looks like. Keeping them apart is deliberate: the procedure is stable, this file
 
 ## Style contract
 
-> Minimalist top-down colony-sim animals, oversized expressive head, compact limbless torso, no
-> visible arms or legs, clean dark outline, flat colors, sparse shading, readable at very small
-> scale, adult visual style rather than childish proportions. No detailed textures.
+> Top-down colony-sim creatures, oversized expressive head, compact limbless torso, no visible arms
+> or legs, clean dark outline, flat colors, **richly detailed within the flat-fill vocabulary** —
+> layered value planes, segmented masses, visible gear — readable at very small scale, adult visual
+> style rather than childish proportions. No raster textures, no gradients.
+
+"Flat" constrains the *technique*, not the amount of detail. A flat-fill asset can and should carry
+a lot of it: see R3. The first pass of every family has come out too sparse.
 
 The reference image supplies the **subject** — who or what this is, its palette, its distinguishing
 features. It never supplies the rendering style, and it is never traced. A photorealistic, painterly
@@ -96,21 +100,26 @@ Checkable numbers, in fractions of the drawing's own height.
 | Eye vertical position | 55–65% down the head, never centred (centred reads as an infant). |
 | Eye spacing | 0.9–1.2 eye-widths of clear space between the two. |
 | Outline width | ~4% of the drawing's width (2.5 on a 64-unit viewBox). Constant across the asset. |
-| Distinct fills | 4–7. More than 7 stops reading at tile scale. |
+| Distinct fills | 10–15 for a creature or humanoid — see R3. Each material gets 2–3 value steps. |
+| Shape count | 40+ paths for a creature or humanoid. Under 25 reads as under-detailed. |
 
 ---
 
 ## Variation axes
 
-The N candidates must differ on these, one primary axis each, so they are real alternatives rather
-than four near-identical drawings. State which axis each candidate is exploring.
+The N candidates must be four different **rendering languages**, not one drawing at four sets of
+proportions — see R4. State which language each candidate is speaking. Head:body ratio, palette
+temperature and silhouette complexity are *secondary* knobs; varying only those produces four
+near-identical assets.
 
-1. **Head:body ratio** — near the bottom of the range vs near the top.
-2. **Silhouette complexity** — smooth single-mass head vs one carrying its distinguishing
-   feature (braids, horns, hood, mane) as separate outlined shapes.
-3. **Palette temperature** — the reference's own palette vs the same palette pushed warm or cool.
-4. **Outline weight and shading** — minimum outline with no shading vs heavier outline with one
-   shading shape.
+1. **Rounded storybook** — soft curves throughout, warm palette, detail carried by *object count*:
+   segmented braids with ties, belt layers, rivets, blush, catchlights, a nose shadow.
+2. **Faceted / angular** — every path a straight-edged polygon, no curves at all. Gear-forward:
+   stacked armor plates, rivets, a gorget, mail. Cool steel palette. Polygonal eyes.
+3. **Painterly value** — thinnest outline, softest forms, detail carried by *value* rather than
+   object count: 3+ overlapping shading planes per form (brow plane, temple, cheek, jaw, jaw-deep).
+4. **Bold-line graphic** — heaviest outline, deliberately reduced palette, detail carried by carved
+   strand/segment marks in a darker tone **of the fill, never in the outline color** (R7).
 
 ---
 
@@ -142,3 +151,36 @@ R1. Draw ears, horns and tails **after** the head/torso mass if they should be v
 R2. A shading shape needs real value separation from the fill beneath it (~20% darker minimum), or
     it renders as invisible at tile scale. (2026-09-07 — first probe bake, the `shade` path was
     present but unreadable.)
+
+R3. **A creature or humanoid carries 10–15 distinct fills and 40+ paths.** Give every material 2–3
+    value steps (skin / skin-shade / skin-highlight, hair / hair-dark / hair-light), and give the
+    face real structure: eye socket, sclera, iris, pupil, lid, catchlight, brow, nose shadow,
+    nostrils, mouth, lower lip. Check by counting: under 25 paths or under 10 fills means go back.
+    (2026-09-07 — "i know i asked for minimalist style, but what you made are too much simple. you
+    need to considerable increase the details.")
+
+R4. **The N candidates differ by rendering language, not by proportion.** Rounded vs faceted vs
+    painterly-value vs bold-line, per the Variation axes section. Checkable: if two candidates could
+    be described by the same sentence with different numbers in it, they are the same candidate.
+    (2026-09-07 — "the variations have their style too similar to each other")
+
+R5. A mass built of repeated units — a braid, a fur mantle, a stack of plates — is **one stroked
+    silhouette with unstroked darker divider shapes laid inside it**, never a row of separate
+    stroked lobes. Separate stroked lobes bake as detached floating objects. (2026-09-07 — the first
+    detailed viking pass drew four stroked braid lobes and three stroked fur lobes per side; they
+    read as sausages and claws.)
+
+R6. **Interior detail carries no stroke.** Straps, belts, buckles, rivets, mail, folds and shading
+    planes are fill-only; only silhouette-defining shapes get the outline. A 4%-of-width stroke on
+    both edges of a 5%-of-width strap consumes the strap entirely. (2026-09-07 — the first bake's
+    whole torso came out solid black.)
+
+R7. **A black detail shape must never touch a black outline stroke.** Keep carved notches, slashes
+    and slots in the interior of a fill, or use a dark tone *of that fill* instead of the outline
+    color. Adjacent blacks merge into one unreadable mass. (2026-09-07 — the bold-line candidate at
+    stroke 7 lost its hair cap, both eyes and the whole belt to merging.)
+
+R8. **Eyes need internal structure and must be wider than tall.** Socket, sclera, iris, pupil, a
+    heavy upper lid and a catchlight — six shapes, not one dark blob. A circular dark blob reads as
+    an infant however good the rest of the proportions are. Keep the 0.9–1.2 eye-widths of spacing.
+    (2026-09-07 — round dot-eyes made the first detailed pass read as a toddler.)

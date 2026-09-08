@@ -1,0 +1,329 @@
+class_name SvgToGrid
+extends RefCounted
+## Converts an SVG-kind AssetDocument (see .claude/docs/SVG_ASSETS.md) into a grid-kind one: SVG
+## anchors become integer-grid vertices, cubic handles become CUBIC EdgeData bows, closed subpaths
+## become faces, groups become layers. Pure logic -- an AssetDocument in, a brand-new AssetDocument
+## out; no UI, no Settings, no AssetStore. The SRP sibling of SvgFlatten, which is the same model's
+## adapter for the BAKE; this one is the adapter for AUTHORING.
+##
+## The conversion is deliberately one-way and non-destructive: the shell writes the result to a NEW
+## store key and never touches the source asset. It exists so artwork imported from Figma/Illustrator
+## can reach the grid-only features (Components/Instances, node-graph textures, per-vertex colours,
+## Borders, side tags, mirror), none of which have an SVG counterpart.
+##
+## Lossy in exactly five places, each of which reports a warning rather than degrading silently:
+## holes (a grid face is one closed loop, so a hole becomes its own shape), strokes (a Border's
+## outward offset is hard-coded to 1 grid unit, so an SVG's float stroke width is only approximated),
+## open/unfilled strokes (a ribbon face is straight-edged), clip paths (applying one needs Clipper,
+## which would flatten away the very curves this conversion exists to preserve), and `needs_raster`
+## nodes (which carry no geometry at all).
+
+## Bezier flatness unit for the throwaway polylines used to classify holes and to build ribbon
+## faces. Matches SvgFlatten.DEFAULT_UNIT so both agree about what a ring's shape is.
+const SAMPLE_UNIT := 64.0
+## Upper clamp on the auto-chosen grid scale, independent of px_per_cell -- a factor past this makes
+## coordinates unwieldy to hand-edit for no visible gain.
+const MAX_SCALE := 32
+## A stroke whose true half-width in the new grid differs from the Border's fixed 1 unit by more
+## than this is worth warning about.
+const BORDER_WIDTH_TOLERANCE := 0.25
+
+
+## Converts `src` (an SVG-kind document) into a fresh grid-kind one.
+## Returns {"doc": AssetDocument, "warnings": Array[String], "scale": int}; `doc` is null and
+## `warnings` explains why if `src` isn't an SVG document at all.
+static func convert(src: AssetDocument) -> Dictionary:
+	var warnings: Array[String] = []
+	if src == null or not src.is_svg():
+		warnings.append("not an SVG asset -- nothing to convert")
+		return {"doc": null, "warnings": warnings, "scale": 1}
+
+	var scale := pick_scale(src)
+	var doc := AssetDocument.new()
+	# Asset-level metadata lives on the document rather than on either geometry model, so it carries
+	# over untouched -- see AssetDocument.kind's own comment and SVG_ASSETS.md's "two seams".
+	doc.render_category = src.render_category
+	doc.creature_facing = src.creature_facing
+	doc.color_variant_count = src.color_variant_count
+	doc.terrain_family = src.terrain_family
+	doc.curved_faces = src.curved_faces
+	doc.reference.from_json(src.reference.to_json())  # a real copy, not a shared instance
+	# Same compensation TopologyOps.scale_grid_up makes: a k-times finer grid with k-times fewer
+	# pixels per cell exports at the identical pixel size.
+	doc.px_per_cell = maxi(1, int(roundf(float(src.px_per_cell) / float(scale))))
+	doc.tile_period = src.tile_period * scale if src.tile_period > 0 else 0
+
+	var state := {"root_layer_free": true, "warnings": warnings, "scale": scale}
+	for root in src.svg.roots():
+		_visit(src.svg, int(root), Transform2D.IDENTITY, -1, 0, doc, state)
+	return {"doc": doc, "warnings": warnings, "scale": scale}
+
+
+## The integer factor every SVG coordinate is multiplied by before rounding onto the grid.
+##
+## Grid vertices are integer by convention (TopologyOps.is_off_grid; EditTool refuses to drag,
+## dissolve, insert on or bend an off-grid vertex), while SVG anchors are arbitrary floats -- so
+## rounding a sub-cell shape at 1x would collapse neighbouring anchors onto one cell and destroy it.
+## Scaling UP instead is lossless in shape and costs only grid density.
+##
+## Chosen as the smallest power of two that keeps every pair of CONSECUTIVE anchors at least one
+## whole cell apart, clamped to px_per_cell (past which the grid is finer than one exported texel,
+## which buys nothing) and to MAX_SCALE.
+static func pick_scale(src: AssetDocument) -> int:
+	if src == null or src.svg == null:
+		return 1
+	var cap := clampi(mini(src.px_per_cell, MAX_SCALE), 1, MAX_SCALE)
+	var min_gap := INF
+	for entry in src.svg.draw_list(true):
+		var n := src.svg.get_node(int(entry["id"]))
+		if n == null:
+			continue
+		var xf: Transform2D = entry["xform"]
+		for sp in n.subpaths:
+			var pts := sp.transformed(xf).anchors
+			var count := pts.size()
+			if count < 2:
+				continue
+			var segs := count if sp.closed else count - 1
+			for i in segs:
+				var d := pts[i].distance_to(pts[(i + 1) % count])
+				if d > 0.0001 and d < min_gap:
+					min_gap = d
+	if min_gap == INF or min_gap >= 1.0:
+		return 1
+	var k := 1
+	while k < cap and float(k) * min_gap < 1.0:
+		k *= 2
+	return k
+
+
+## Depth-first over the tree in paint order, mirroring SvgTree.draw_list's own walk -- but done here
+## rather than consuming draw_list because draw_list deliberately does NOT emit groups, and groups
+## are exactly what becomes a layer.
+##
+## `layer_id` is the layer the caller established (-1 = none yet, i.e. still above the top level);
+## `depth` counts GROUP nesting, not tree depth.
+static func _visit(tree: SvgTree, id: int, xf: Transform2D, layer_id: int, depth: int,
+		doc: AssetDocument, state: Dictionary) -> void:
+	var n := tree.get_node(id)
+	if n == null:
+		return
+	var world := xf * n.transform
+	if n.is_group():
+		var target := _layer_for_group(n, layer_id, depth, doc, state)
+		for child in n.children:
+			_visit(tree, int(child), world, target, depth + 1, doc, state)
+		return
+	var target_layer := layer_id
+	if target_layer == -1:
+		target_layer = _claim_top_layer(doc, state, "")
+	_emit_path(n, world, target_layer, doc, state)
+
+
+## The layer a group's children land in. LayerData.parent_id allows exactly ONE level of sub-layer
+## while SVG groups nest arbitrarily, so anything deeper is folded into the nearest sub-layer with a
+## warning -- silently dropping the structure would lose names the user authored.
+static func _layer_for_group(n: SvgNode, layer_id: int, depth: int, doc: AssetDocument,
+		state: Dictionary) -> int:
+	var warnings: Array[String] = state["warnings"]
+	var made := -1
+	if depth == 0:
+		made = _claim_top_layer(doc, state, n.name)
+	elif depth == 1 and layer_id != -1:
+		made = doc.layers.add_sub_layer(layer_id, n.name)
+	if made == -1:
+		warnings.append("group \"%s\" nested %d deep -- flattened into its nearest layer (the grid model allows one level of sub-layers)" % [_label(n), depth])
+		return layer_id if layer_id != -1 else _claim_top_layer(doc, state, "")
+	var l := doc.layers.get_layer(made)
+	l.visible = n.visible
+	l.locked = n.locked
+	l.opacity = n.opacity
+	return made
+
+
+## The first top-level layer reuses the one AssetDocument._init always creates, so a converted asset
+## never carries a stray empty "Layer 1" under everything. Every later one is a plain add().
+static func _claim_top_layer(doc: AssetDocument, state: Dictionary, name: String) -> int:
+	if bool(state["root_layer_free"]):
+		state["root_layer_free"] = false
+		var order := doc.layers.order()
+		if not order.is_empty():
+			var id: int = order[0]
+			if not name.is_empty():
+				doc.layers.rename(id, name)
+			return id
+	return doc.layers.add(name)
+
+
+## Everything one PATH node contributes: a face per closed filled subpath (plus a separate face per
+## hole), a ribbon face per stroked-but-unfilled subpath, and a Border when a filled shape is also
+## stroked.
+static func _emit_path(n: SvgNode, xf: Transform2D, layer_id: int, doc: AssetDocument,
+		state: Dictionary) -> void:
+	var warnings: Array[String] = state["warnings"]
+	if n.needs_raster:
+		warnings.append("node \"%s\" needs a raster fallback (text/image/use/mask/filter/pattern) -- no geometry converted" % _label(n))
+		return
+	if n.subpaths.is_empty():
+		return
+	if n.has_clip():
+		warnings.append("node \"%s\" had a clip-path -- NOT applied, its geometry is converted uncut (applying a clip would flatten the curves away)" % _label(n))
+
+	var scale: float = float(state["scale"])
+	# point -> scale * (xf * point). Spelled out rather than via Transform2D.scaled, whose "scale the
+	# whole transform including the origin" semantics are easy to misread here.
+	var to_grid := Transform2D(Vector2(scale, 0.0), Vector2(0.0, scale), Vector2.ZERO) * xf
+
+	var placed: Array[SvgSubpath] = []
+	var rings: Array[PackedVector2Array] = []
+	for sp in n.subpaths:
+		var moved := sp.transformed(to_grid)
+		placed.append(moved)
+		rings.append(moved.sample(SAMPLE_UNIT))
+
+	# Which subpaths are holes -- reuse SvgFlatten's own nesting rule verbatim rather than
+	# re-deriving it, so the converted shape agrees with what the bake would have drawn.
+	var hole_flags := _hole_flags(rings, n.fill_rule)
+	var stroke_half := n.stroke_width * SvgFlatten.transform_scale(to_grid) * 0.5
+
+	for i in placed.size():
+		var sp: SvgSubpath = placed[i]
+		if not sp.closed or not n.has_fill():
+			# Nothing filled to convert -- but a stroke still draws something, and its grid
+			# counterpart is a ribbon Line face (see SVG_ASSETS.md "What Borders and Lines become").
+			_emit_ribbon(n, sp, rings[i], stroke_half, layer_id, doc, state)
+			continue
+		var fid := _emit_face(n, sp, to_grid, layer_id, doc, state)
+		if fid == -1:
+			continue
+		if hole_flags[i]:
+			doc.faces.set_name(fid, "hole")
+			warnings.append("node \"%s\" had a hole -- converted as its own shape on top, not a real hole (a grid face is one closed loop)" % _label(n))
+		elif n.has_stroke():
+			_emit_border(n, fid, stroke_half, doc, state)
+
+
+## Splits `rings` into outers and holes via SvgFlatten.classify_rings, then maps the answer back
+## onto ring indices -- classify_rings returns the ring ARRAYS, not indices, so the rings are
+## re-associated by exact content match. Every ring here came from this one call, and two rings that
+## compare equal can never be an outer/hole pair (identical rings cannot nest), so the match is
+## unambiguous even for a node that draws the same subpath twice.
+static func _hole_flags(rings: Array[PackedVector2Array], fill_rule: int) -> Array[bool]:
+	var flags: Array[bool] = []
+	flags.resize(rings.size())
+	flags.fill(false)
+	var split := SvgFlatten.classify_rings(rings, fill_rule)
+	var holes: Array = split["holes"]
+	for hole_list: Array in holes:
+		for ring: PackedVector2Array in hole_list:
+			for i in rings.size():
+				if not flags[i] and rings[i] == ring:
+					flags[i] = true
+					break
+	return flags
+
+
+## One closed subpath -> one face, its own fresh vertices, one edge per side.
+##
+## Mirrors TopologyOps.add_polygon_shape's body rather than calling it: that one takes
+## Array[Vector2i] and has no hook for per-edge control points we already know exactly. Vertices are
+## ALWAYS fresh (never vertex_at_or_create) because SVG nodes never share a point -- reusing one
+## would make two converted shapes drag each other.
+## Returns the face id, or -1 when rounding left too few distinct corners to bound an area.
+static func _emit_face(n: SvgNode, sp: SvgSubpath, to_grid: Transform2D, layer_id: int,
+		doc: AssetDocument, state: Dictionary) -> int:
+	var warnings: Array[String] = state["warnings"]
+	# Anchor index -> the grid position it rounded to, with consecutive duplicates collapsed.
+	var kept := PackedInt32Array()
+	var pos := PackedVector2Array()
+	for i in sp.anchors.size():
+		var p := sp.anchors[i].round()
+		if not pos.is_empty() and pos[pos.size() - 1] == p:
+			continue
+		pos.append(p)
+		kept.append(i)
+	if pos.size() > 1 and pos[pos.size() - 1] == pos[0]:
+		pos.resize(pos.size() - 1)
+		kept.resize(kept.size() - 1)
+	if pos.size() < 3:
+		warnings.append("node \"%s\" had a subpath that rounded to fewer than 3 distinct corners -- skipped" % _label(n))
+		return -1
+
+	var loop := PackedInt32Array()
+	for p in pos:
+		loop.append(doc.vertices.add(p))
+	var m := loop.size()
+	for i in m:
+		var j := (i + 1) % m
+		var eid := doc.edges.add(loop[i], loop[j], layer_id)
+		var ai := kept[i]
+		var aj := kept[j]
+		var c0 := sp.anchors[ai] + sp.out_handles[ai]
+		var c1 := sp.anchors[aj] + sp.in_handles[aj]
+		if c0 == sp.anchors[ai] and c1 == sp.anchors[aj]:
+			continue
+		var e := doc.edges.get_edge(eid)
+		# EdgeData's CUBIC convention is cp1 = offset from endpoint a, cp2 = offset from endpoint b --
+		# the identical anchor-relative frame SvgSubpath's handles already use. Subtracting the
+		# ROUNDED vertex position (rather than reusing the handle offset as-is) absorbs the rounding,
+		# so the absolute control points survive exactly and only the endpoints move, by under half a
+		# cell. A direct field write, the same route add_polygon_shape takes -- NOT
+		# set_kind_converted, which re-derives handles from a chord we would only be throwing away.
+		e.curve = EdgeData.CurveKind.CUBIC
+		e.cp1 = c0 - pos[i]
+		e.cp2 = c1 - pos[j]
+	var fid := doc.faces.add(loop, layer_id, n.fill)
+	var f := doc.faces.get_face(fid)
+	f.hidden = not n.visible
+	f.tint_target = n.tint_target and n.gradient == null
+	f.name = n.name
+	if n.gradient != null:
+		# FaceGradient is literally the same type on both models, so this is a clone plus the same
+		# endpoint mapping SvgFlatten._gradient_sampler applies.
+		var g := n.gradient.clone()
+		g.p0 = to_grid * g.p0
+		g.p1 = to_grid * g.p1
+		f.gradient = g
+	return fid
+
+
+## A stroked subpath with nothing filled behind it is the SVG spelling of a Line, whose grid
+## counterpart is a closed ribbon FACE (see SVG_ASSETS.md's "What Borders and Lines become"). A
+## ribbon is straight-edged, so this is the one place a curve genuinely cannot survive.
+static func _emit_ribbon(n: SvgNode, sp: SvgSubpath, ring: PackedVector2Array, stroke_half: float,
+		layer_id: int, doc: AssetDocument, state: Dictionary) -> void:
+	var warnings: Array[String] = state["warnings"]
+	if not n.has_stroke() or ring.size() < 2:
+		return
+	var cells: Array[Vector2] = []
+	for p in ring:
+		cells.append(p)
+	if sp.closed:
+		cells.append(ring[0])  # sample() drops a closed ring's repeated first point; a ribbon needs it back
+	var fid := TopologyOps.add_line_shape(doc, cells, layer_id, n.stroke, maxf(stroke_half, 0.1))
+	if fid == -1:
+		return
+	var f := doc.faces.get_face(fid)
+	f.hidden = not n.visible
+	f.name = n.name
+	if not sp.is_straight():
+		warnings.append("node \"%s\" had a curved unfilled stroke -- converted as a straight-edged ribbon shape" % _label(n))
+
+
+## A stroke on a closed FILLED subpath becomes a Border: a second face offset outward, painted behind
+## its parent and live-linked to it. TopologyOps.add_border hard-codes that offset to 1 grid unit (so
+## does resync_borders), so an SVG's arbitrary float stroke width is only ever approximated here.
+static func _emit_border(n: SvgNode, face_id: int, stroke_half: float, doc: AssetDocument,
+		state: Dictionary) -> void:
+	var warnings: Array[String] = state["warnings"]
+	var bid := TopologyOps.add_border(doc, face_id)
+	if bid == -1:
+		return
+	doc.faces.set_fill(bid, n.stroke)
+	if absf(stroke_half - 1.0) > BORDER_WIDTH_TOLERANCE:
+		warnings.append("node \"%s\" had a %.2f-cell stroke half-width -- its Border is 1 cell wide (a Border's offset is fixed)" % [_label(n), stroke_half])
+
+
+## A node's name for a warning message, falling back to its id so every warning names something.
+static func _label(n: SvgNode) -> String:
+	return n.name if not n.name.is_empty() else "#%d" % n.id

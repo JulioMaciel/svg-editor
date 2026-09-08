@@ -274,3 +274,70 @@ func test_panel_forwards_category_header_drop_as_render_category_drop_requested(
 	assert_eq(got.size(), 1)
 	assert_eq(String(got[0][0]), "chair")
 	assert_eq(String(got[0][1]), "fx")
+
+
+func test_refresh_threads_kind_onto_the_row() -> void:
+	var panel := _panel_with_store({"vector": {"kind": "svg"}, "plain": {}})
+	assert_eq(_find_row(panel, "vector")._kind, AssetDocument.KIND_SVG)
+	assert_eq(_find_row(panel, "plain")._kind, "")
+
+
+## The SVG chip lives in the same right-hand strip as the badge and the facing letter, so it has to
+## widen _right_reserved_w() -- PanelRow budgets the name text and the rename LineEdit off that hook,
+## and an uncounted chip would draw straight over the name.
+func test_svg_row_reserves_extra_width_for_the_chip() -> void:
+	var svg_panel := _panel_with_store({"vector": {"kind": "svg"}})
+	var grid_panel := _panel_with_store({"vector": {}})
+	var svg_w := _find_row(svg_panel, "vector")._right_reserved_w()
+	var grid_w := _find_row(grid_panel, "vector")._right_reserved_w()
+	assert_eq(svg_w - grid_w, FileSystemPanel._Row.SVG_LABEL_W + FileSystemPanel._Row.SVG_LABEL_GAP)
+
+
+func test_folder_row_never_reserves_svg_chip_width() -> void:
+	var panel := _panel_with_store({"a/x": {"kind": "svg"}})
+	var row := _find_row(panel, "a")
+	assert_true(row._is_dir)
+	assert_eq(row._right_reserved_w(), 0.0)
+
+
+func test_svg_chip_sits_left_of_the_badge() -> void:
+	var panel := _panel_with_store({"vector": {"kind": "svg"}})
+	var row := _find_row(panel, "vector")
+	row.size = Vector2(200.0, FileSystemPanel._Row.ROW_H)
+	assert_true(row._svg_label_left_x() < row._badge_cx())
+
+
+func test_right_click_svg_row_offers_copy_as_grid() -> void:
+	var panel := _panel_with_store({"vector": {"kind": "svg"}})
+	var row := _find_row(panel, "vector")
+	row.size = Vector2(200.0, FileSystemPanel._Row.ROW_H)
+	row._gui_input(_right_click(Vector2(60.0, 13.0)))
+	assert_true(panel._popup.get_item_index(FileSystemPanel._MenuId.COPY_AS_GRID) != -1)
+
+
+func test_right_click_grid_row_has_no_copy_as_grid_item() -> void:
+	var panel := _panel_with_store({"plain": {}})
+	var row := _find_row(panel, "plain")
+	row.size = Vector2(200.0, FileSystemPanel._Row.ROW_H)
+	row._gui_input(_right_click(Vector2(60.0, 13.0)))
+	assert_eq(panel._popup.get_item_index(FileSystemPanel._MenuId.COPY_AS_GRID), -1)
+
+
+func test_right_click_folder_row_has_no_copy_as_grid_item() -> void:
+	var panel := _panel_with_store({"a/x": {"kind": "svg"}})
+	var row := _find_row(panel, "a")
+	row.size = Vector2(200.0, FileSystemPanel._Row.ROW_H)
+	row._gui_input(_right_click(Vector2(60.0, 13.0)))
+	assert_eq(panel._popup.get_item_index(FileSystemPanel._MenuId.COPY_AS_GRID), -1)
+
+
+func test_picking_copy_as_grid_emits_copy_as_grid_requested() -> void:
+	var panel := _panel_with_store({"vector": {"kind": "svg"}})
+	var row := _find_row(panel, "vector")
+	row.size = Vector2(200.0, FileSystemPanel._Row.ROW_H)
+	var got: Array = []
+	panel.copy_as_grid_requested.connect(func(path: String) -> void: got.append(path))
+	row._gui_input(_right_click(Vector2(60.0, 13.0)))
+	panel._on_popup_action(FileSystemPanel._MenuId.COPY_AS_GRID)
+	assert_eq(got.size(), 1)
+	assert_eq(String(got[0]), "vector")

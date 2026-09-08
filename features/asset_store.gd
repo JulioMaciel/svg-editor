@@ -141,6 +141,9 @@ func _walk(prefix: String, keys: Array[String], expanded: Dictionary, depth: int
 			# content_hash() uses, so no materialize()/AssetDocument construction needed per row.
 			"render_category": String((_entries[full_key] as Dictionary).get("render_category", "")),
 			"creature_facing": String((_entries[full_key] as Dictionary).get("creature_facing", "")),
+			# AssetDocument.to_json is sparse and writes "kind" ONLY for a non-grid document, so the
+			# "" default is what identifies every grid asset -- see AssetDocument.kind's own comment.
+			"kind": String((_entries[full_key] as Dictionary).get("kind", "")),
 		})
 
 
@@ -204,21 +207,32 @@ func delete(key: String) -> bool:
 ## Duplicates a single stored asset as a new sibling entry ("name_copy", "name_copy2", ... on
 ## collision). Folders aren't duplicable this way — returns "" if `key` isn't a plain asset entry.
 func duplicate(key: String) -> String:
+	var new_key := unique_sibling_key(key, "_copy")
+	if new_key.is_empty():
+		return ""
+	_entries[new_key] = (_entries[key] as Dictionary).duplicate(true)
+	return new_key
+
+
+## A free sibling key for `key` carrying `suffix` ("name_copy", "name_grid", ...), disambiguated
+## with a trailing number on collision ("name_grid2", ...) — nothing is inserted, the caller writes
+## the entry itself. "" if `key` isn't a plain asset entry, matching `duplicate`'s own contract.
+## Shared by `duplicate` and the shell's SVG->grid conversion so both spell a derived name the same
+## way.
+func unique_sibling_key(key: String, suffix: String) -> String:
 	if not _entries.has(key):
 		return ""
 	var dir := key.get_base_dir()
 	var base_name := key.get_file()
 	var n := 1
-	while _entries.has(_copy_key(dir, base_name, n)) or has_folder(_copy_key(dir, base_name, n)):
+	while _entries.has(_suffixed_key(dir, base_name, suffix, n)) or has_folder(_suffixed_key(dir, base_name, suffix, n)):
 		n += 1
-	var new_key := _copy_key(dir, base_name, n)
-	_entries[new_key] = (_entries[key] as Dictionary).duplicate(true)
-	return new_key
+	return _suffixed_key(dir, base_name, suffix, n)
 
 
-static func _copy_key(dir: String, base_name: String, n: int) -> String:
-	var suffix := "_copy" if n == 1 else "_copy%d" % n
-	return _join(dir, base_name + suffix)
+static func _suffixed_key(dir: String, base_name: String, suffix: String, n: int) -> String:
+	var tail := suffix if n == 1 else "%s%d" % [suffix, n]
+	return _join(dir, base_name + tail)
 
 
 static func _join(parent: String, name: String) -> String:

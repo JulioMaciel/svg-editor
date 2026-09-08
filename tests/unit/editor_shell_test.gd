@@ -1049,3 +1049,72 @@ func test_the_node_selection_drops_ids_the_tree_no_longer_has() -> void:
 	shell._svg_selection.select_only(id)
 	shell._on_svg_delete_requested(id)
 	assert_false(shell._svg_selection.has(id))
+
+
+## --- Copy as Grid Asset ---------------------------------------------------------------------------
+## The Assets column's SVG-only conversion action (see SvgToGrid). Non-destructive, writes a NEW
+## store entry, does not switch the active document, and takes no undo entry -- it edits a DIFFERENT
+## AssetDocument than the open one, same rule _apply_render_category's non-current branch states.
+
+## Seeds a stored SVG asset under `key` holding one filled square, WITHOUT opening it.
+func _store_svg_asset(shell: EditorShell, key: String) -> void:
+	var doc := AssetDocument.new()
+	doc.make_svg()
+	var id := doc.svg.add(SvgNode.Kind.PATH)
+	var sp := SvgSubpath.new()
+	sp.closed = true
+	sp.add_anchor(Vector2(0.0, 0.0))
+	sp.add_anchor(Vector2(10.0, 0.0))
+	sp.add_anchor(Vector2(10.0, 10.0))
+	sp.add_anchor(Vector2(0.0, 10.0))
+	doc.svg.get_node(id).subpaths.append(sp)
+	shell._store.serialize(key, doc)
+
+
+func test_copy_as_grid_writes_a_grid_sibling_entry() -> void:
+	var shell := await _mount_shell()
+	_store_svg_asset(shell, "vector")
+	shell._on_fs_copy_as_grid("vector")
+	assert_true(shell._store.has("vector_grid"))
+	var made := shell._store.materialize("vector_grid")
+	assert_false(made.is_svg())
+	assert_size(made.faces.ids(), 1)
+	assert_eq(made.name, "vector_grid")
+
+
+func test_copy_as_grid_leaves_the_source_untouched() -> void:
+	var shell := await _mount_shell()
+	_store_svg_asset(shell, "vector")
+	shell._on_fs_copy_as_grid("vector")
+	assert_true(shell._store.materialize("vector").is_svg())
+
+
+func test_copy_as_grid_does_not_switch_the_active_document() -> void:
+	var shell := await _mount_shell()
+	_store_svg_asset(shell, "vector")
+	var key_before := shell._current_key
+	shell._on_fs_copy_as_grid("vector")
+	assert_eq(shell._current_key, key_before)
+
+
+func test_copy_as_grid_pushes_no_undo_entry() -> void:
+	var shell := await _mount_shell()
+	_store_svg_asset(shell, "vector")
+	shell._history.clear()
+	shell._on_fs_copy_as_grid("vector")
+	assert_false(shell._history.can_undo())
+
+
+func test_copy_as_grid_on_a_grid_asset_writes_nothing() -> void:
+	var shell := await _mount_shell()
+	shell._store.serialize("plain", AssetDocument.new())
+	shell._on_fs_copy_as_grid("plain")
+	assert_false(shell._store.has("plain_grid"))
+
+
+func test_copy_as_grid_numbers_past_a_collision() -> void:
+	var shell := await _mount_shell()
+	_store_svg_asset(shell, "vector")
+	shell._on_fs_copy_as_grid("vector")
+	shell._on_fs_copy_as_grid("vector")
+	assert_true(shell._store.has("vector_grid2"))
