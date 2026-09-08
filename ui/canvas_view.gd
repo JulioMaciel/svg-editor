@@ -2287,15 +2287,10 @@ func _face_indices(fid: int, pts: PackedVector2Array) -> PackedInt32Array:
 ## class of bug that standing decision exists to prevent). Only a hole whose OWN fill is still fully
 ## transparent counts -- the moment a user recolors one, it's no longer a cutout, just an ordinary
 ## translucent face stacked on its parent, which plain alpha-over compositing already draws right.
+## Delegates to TopologyOps.cutting_holes_by_parent so the canvas and StrokeBoundarySampler's export
+## bake share the exact same "which faces are actually cutting" predicate -- see .claude/docs/HOLES.md.
 func _holes_by_parent() -> Dictionary:
-	var out: Dictionary = {}
-	for hid in _doc.faces.ids():
-		var hf := _doc.faces.get_face(hid)
-		if hf.hole_of != -1 and hf.fill.a <= 0.0001:
-			if not out.has(hf.hole_of):
-				out[hf.hole_of] = []
-			(out[hf.hole_of] as Array).append(hid)
-	return out
+	return TopologyOps.cutting_holes_by_parent(_doc)
 
 
 ## Fill draw for a face whose `hole_ids` (all fully-transparent `hole_of` children, see

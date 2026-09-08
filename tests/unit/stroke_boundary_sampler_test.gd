@@ -306,7 +306,39 @@ func test_the_offset_argument_applies_to_an_svg_document_too() -> void:
 	assert_eq((built["polygons"][0] as PackedVector2Array)[0], Vector2(10, 0))
 
 
-func test_a_grid_document_reports_no_holes() -> void:
-	# The key is always present so both kinds return one shape; a face is a single closed loop and
-	# the grid model cannot express a hole.
+func test_a_hole_free_grid_document_reports_no_holes() -> void:
+	# The key is always present so both kinds return one shape. A hole-free grid document collapses
+	# back to `[]` rather than an array of N empty arrays, so its dict stays byte-identical to before
+	# TopologyOps.add_hole existed.
 	assert_empty(StrokeBoundarySampler.build(AssetDocument.new())["holes"])
+
+
+## The actual functional gain: a cutting Hole's own polygon is pulled out of `polygons` entirely and
+## returned as its parent's `holes[i]` entry instead -- see .claude/docs/HOLES.md.
+func test_a_cutting_hole_is_pulled_into_its_parents_holes_entry() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var hole_id := TopologyOps.add_hole(doc, fid)
+	var built := StrokeBoundarySampler.build(doc)
+	# only the parent's polygon remains -- the hole's own polygon never appears
+	assert_size(built["polygons"], 1)
+	assert_eq(built["polygons"][0], FaceBoundarySampler.face_polygon(doc, doc.faces.get_face(fid)))
+	var holes: Array = built["holes"]
+	assert_size(holes, 1)
+	var parent_holes: Array = holes[0]
+	assert_size(parent_holes, 1)
+	assert_eq(parent_holes[0], FaceBoundarySampler.face_polygon(doc, doc.faces.get_face(hole_id)))
+
+
+## A recolored hole is no longer "cutting" (see TopologyOps.cutting_holes_by_parent) -- it reverts to
+## baking as an ordinary polygon of its own, with no holes entry, same as before it was ever a hole.
+func test_a_recolored_hole_bakes_as_its_own_polygon_again() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var hole_id := TopologyOps.add_hole(doc, fid)
+	doc.faces.set_fill(hole_id, Color(0, 1, 0, 0.6))
+	var built := StrokeBoundarySampler.build(doc)
+	assert_size(built["polygons"], 2)
+	assert_empty(built["holes"])

@@ -1186,6 +1186,110 @@ static func is_border_edge(doc: AssetDocument, edge_id: int) -> bool:
 	return false
 
 
+## How far a fresh Hole's loop is scaled in from its parent's own boundary, about the parent's own
+## centroid -- see `add_hole`.
+const HOLE_SEED_SCALE := 0.5
+
+
+## Adds a Hole for `face_id` -- a second face seeded at `HOLE_SEED_SCALE` of the parent's own
+## boundary (scaled in about the parent's centroid), fully transparent, linked via `hole_of`. Unlike
+## a Border, a Hole is NOT live-linked: it's minted once from the parent's current shape and is from
+## then on an ordinary, freely-editable face -- move/insert/dissolve its vertices, bend its edges,
+## nothing here or in `end_change()` ever re-derives it. `hole_of` is a semantic link only (which
+## face it cuts, its own Layers-panel row, and the delete/hide/move-to-layer cascades below) -- see
+## .claude/docs/HOLES.md. Multiple holes per shape are supported (unlike Border's one-max). No-op
+## (-1) on a border face, an existing hole face, or too short a loop.
+static func add_hole(doc: AssetDocument, face_id: int) -> int:
+	if is_border_face(doc, face_id) or is_hole_face(doc, face_id):
+		return -1
+	var f := doc.faces.get_face(face_id)
+	if f == null or f.loop.size() < 3:
+		return -1
+	var c: Dictionary = centroid_and_radius(doc, Array(f.loop))
+	var center: Vector2 = c["center"]
+	var loop := PackedInt32Array()
+	for v in f.loop:
+		var p: Vector2 = doc.vertices.get_pos(int(v))
+		# ALWAYS a fresh vertex, same reasoning as add_border: a hole's seeded corner can land on a
+		# cell some other shape already occupies, and sharing that vertex would drag it along on any
+		# later edit of either shape.
+		loop.append(doc.vertices.add(snap_decimal(center + (p - center) * HOLE_SEED_SCALE)))
+	var n := loop.size()
+	for i in n:
+		connect_vertices(doc, loop[i], loop[(i + 1) % n], f.layer)
+	for i in n:
+		_copy_hole_edge_curve(doc, int(f.loop[i]), int(f.loop[(i + 1) % n]), loop[i], loop[(i + 1) % n])
+	var hole_id := doc.faces.add(loop, f.layer, Color(f.fill.r, f.fill.g, f.fill.b, 0.0))
+	var hf := doc.faces.get_face(hole_id)
+	hf.hole_of = face_id
+	hf.name = "hole"
+	# No place_behind -- a Hole belongs ON TOP of its parent (where faces.add already puts it), the
+	# opposite of a Border. Z-order doesn't matter for the bake once StrokeBoundarySampler skips a
+	# cutting hole's own polygon entirely (see .claude/docs/HOLES.md).
+	return hole_id
+
+
+## Seeds a fresh Hole boundary edge's curve from the matching parent edge, scaled by HOLE_SEED_SCALE
+## -- the one-shot `add_hole` counterpart of `_copy_border_edge_curve` (no live resync twin, since a
+## Hole is never re-derived after creation).
+static func _copy_hole_edge_curve(doc: AssetDocument, parent_from: int, parent_to: int, hole_from: int, hole_to: int) -> void:
+	var peid := doc.edges.find_between(parent_from, parent_to)
+	if peid == -1:
+		return
+	var pe := doc.edges.get_edge(peid)
+	if not pe.is_curved():
+		return
+	var heid := doc.edges.find_between(hole_from, hole_to)
+	if heid == -1:
+		return
+	var he := doc.edges.get_edge(heid)
+	he.curve = pe.curve
+	var flip := pe.a != parent_from
+	if flip:
+		he.cp1 = pe.cp2 * HOLE_SEED_SCALE
+		he.cp2 = pe.cp1 * HOLE_SEED_SCALE
+		he.extra_cp1 = pe.extra_cp2.duplicate()
+		he.extra_cp2 = pe.extra_cp1.duplicate()
+	else:
+		he.cp1 = pe.cp1 * HOLE_SEED_SCALE
+		he.cp2 = pe.cp2 * HOLE_SEED_SCALE
+		he.extra_cp1 = pe.extra_cp1.duplicate()
+		he.extra_cp2 = pe.extra_cp2.duplicate()
+
+
+## Every Hole face whose `hole_of` points at `face_id` -- the (possibly multiple) counterpart of
+## `find_border`.
+static func find_holes(doc: AssetDocument, face_id: int) -> Array[int]:
+	var out: Array[int] = []
+	for fid in doc.faces.ids():
+		if doc.faces.get_face(fid).hole_of == face_id:
+			out.append(fid)
+	return out
+
+
+static func is_hole_face(doc: AssetDocument, face_id: int) -> bool:
+	var f := doc.faces.get_face(face_id)
+	return f != null and f.hole_of != -1
+
+
+## Parent face id -> its own currently-cutting Hole face ids, one linear pass over the whole
+## document -- the shared predicate CanvasView's bridged draw and StrokeBoundarySampler's export both
+## key off, so they can never disagree about which faces actually cut. "Cutting" is narrower than
+## "structurally a hole" (`is_hole_face`): a Hole only counts once its OWN fill is still fully
+## transparent -- the moment it's recolored it's just an ordinary translucent face stacked on its
+## parent again (plain alpha-over compositing already draws that right). See CLAUDE.md "The
+## per-frame draw path must stay linear" for why this is a batched sweep, not a per-face query.
+static func cutting_holes_by_parent(doc: AssetDocument) -> Dictionary:
+	var out: Dictionary = {}
+	for hid in doc.faces.ids():
+		var hf := doc.faces.get_face(hid)
+		if hf.hole_of != -1 and hf.fill.a <= 0.0001:
+			if not out.has(hf.hole_of):
+				out[hf.hole_of] = []
+			(out[hf.hole_of] as Array).append(hid)
+	return out
+
+
 ## Fills the cycle enclosing grid-space point `p` with a new face on `layer`, returning its id — or
 ## -1 if `p` isn't enclosed, or a face already covers that exact loop. Convenience wrapper around
 ## `enclosing_loop` for callers/tests that want the whole bucket-fill in one call.
@@ -1463,7 +1567,8 @@ static func shape_component(doc: AssetDocument, seed_id: int) -> Dictionary:
 
 
 ## Deletes the Layers-panel-row shape at `seed_id` (see shape_component): the face itself, its own
-## Border (if any, cascades -- see .claude/docs/BORDER_SHAPES.md), plus its own boundary edges
+## Border (if any, cascades -- see .claude/docs/BORDER_SHAPES.md), every one of its own Holes (see
+## .claude/docs/HOLES.md), plus its own boundary edges
 ## EXCEPT one still claimed by another still-existing face's boundary (`_edge_owned_by_any_face`,
 ## checked AFTER this shape's own faces are already removed, so it only sees still-existing
 ## neighbors). Returns the ids actually removed ({"vertices","edges","faces"}; vertices via
@@ -1480,6 +1585,7 @@ static func delete_shape(doc: AssetDocument, seed_id: int) -> Dictionary:
 		var border_id := find_border(doc, int(fid))
 		if border_id != -1:
 			all_face_ids.append(border_id)
+		all_face_ids.append_array(find_holes(doc, int(fid)))
 	for fid in all_face_ids:
 		delete_face(doc, int(fid))
 	var deleted_edges: Array[int] = []
@@ -1527,16 +1633,17 @@ static func layer_component(doc: AssetDocument, layer_id: int) -> Dictionary:
 ## One entry per face-shape in `layer_id` (paint order via `ids_in_layer`), each its own boundary
 ## edges: {"seed_id": int, "edge_ids": Array[int]}. `seed_id` feeds straight into
 ## `connected_component` to reproduce Shape mode's click-select exactly. Backs the Layers panel's
-## expandable shape rows. Border faces are excluded -- a Border isn't its own top-level row, it's
-## rendered as a nested child of its parent's row (see LayersPanel / .claude/docs/BORDER_SHAPES.md).
-## A "Group" is a sub-layer (see LayerStore.add_sub_layer, CLAUDE.md "Groups are sub-layers") -- its
+## expandable shape rows. Border and Hole faces are excluded -- neither is its own top-level row,
+## each renders as a nested child of its parent's row (see LayersPanel / .claude/docs/BORDER_SHAPES.md
+## / .claude/docs/HOLES.md). A "Group" is a sub-layer (see LayerStore.add_sub_layer, CLAUDE.md
+## "Groups are sub-layers") -- its
 ## members are just this same function's result called recursively for that sub-layer's own id,
 ## nothing special here.
 static func layer_shapes(doc: AssetDocument, layer_id: int) -> Array[Dictionary]:
 	var shapes: Array[Dictionary] = []
 	for fid in doc.faces.ids_in_layer(layer_id):
 		var f := doc.faces.get_face(fid)
-		if f.border_of != -1:
+		if f.border_of != -1 or f.hole_of != -1:
 			continue
 		shapes.append({"seed_id": fid, "edge_ids": boundary_edge_ids(doc, fid)})
 	return shapes
@@ -1569,6 +1676,8 @@ static func layer_vertices(doc: AssetDocument, layer_id: int) -> Array[int]:
 ## bigger one instead of actually hiding the shape (the same reason the per-row preview-alpha dim
 ## cascades to a Border, see CLAUDE.md's "Layers panel per-row preview alpha"). One-way: a Border's
 ## own row eye still toggles just the Border, since it has no border of its own to cascade into.
+## Also cascades to every one of the shape's own Holes -- a Hole is a plain child face like any
+## other, so hiding only the parent would leave its cutouts visible/pickable on their own.
 static func set_shape_hidden(doc: AssetDocument, seed_id: int, hidden: bool) -> void:
 	doc.faces.set_hidden(seed_id, hidden)
 	for eid in boundary_edge_ids(doc, seed_id):
@@ -1577,6 +1686,10 @@ static func set_shape_hidden(doc: AssetDocument, seed_id: int, hidden: bool) -> 
 	if border_id != -1:
 		doc.faces.set_hidden(border_id, hidden)
 		for eid in boundary_edge_ids(doc, border_id):
+			doc.edges.set_hidden(eid, hidden)
+	for hole_id in find_holes(doc, seed_id):
+		doc.faces.set_hidden(hole_id, hidden)
+		for eid in boundary_edge_ids(doc, hole_id):
 			doc.edges.set_hidden(eid, hidden)
 
 
@@ -1588,7 +1701,8 @@ static func set_shape_name(doc: AssetDocument, seed_id: int, new_name: String) -
 ## Moves a Layers-panel shape row (see shape_component) to a different layer -- the drag-a-shape-row-
 ## onto-a-different-layer-row counterpart to move_selection_to_layer, scoped to one shape unit instead
 ## of the raw canvas selection; also how create_group/ungroup reassign members onto/off of a "Group"
-## sub-layer (see CLAUDE.md "Groups are sub-layers"). A shape's own Border (if any) moves with it.
+## sub-layer (see CLAUDE.md "Groups are sub-layers"). A shape's own Border (if any) and every one
+## of its Holes move with it.
 ## No-op (false) if seed_id doesn't resolve to a shape or it's already on target_layer.
 static func move_shape_to_layer(doc: AssetDocument, seed_id: int, target_layer: int) -> bool:
 	var f := doc.faces.get_face(seed_id)
@@ -1603,6 +1717,10 @@ static func move_shape_to_layer(doc: AssetDocument, seed_id: int, target_layer: 
 	if border_id != -1:
 		doc.faces.set_layer(border_id, target_layer)
 		for eid in boundary_edge_ids(doc, border_id):
+			doc.edges.set_layer(eid, target_layer)
+	for hole_id in find_holes(doc, seed_id):
+		doc.faces.set_layer(hole_id, target_layer)
+		for eid in boundary_edge_ids(doc, hole_id):
 			doc.edges.set_layer(eid, target_layer)
 	return true
 

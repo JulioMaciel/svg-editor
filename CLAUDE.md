@@ -93,6 +93,12 @@ Project knowledge split across in-repo, version-controlled files:
   conversion behind the Assets column's "Copy as Grid Asset" (auto grid scale-up, exact cubic
   carry-over, five documented lossy spots), and the known gaps — see
   Standing decisions "An asset has a kind"),
+  `HOLES.md` (a Hole — a second face that cuts a real transparent cutout through its parent's own
+  fill, `FaceData.hole_of` — added via the Layers panel's "Add Hole", the Border precedent's UI/UX
+  reused for a face that, unlike a Border, is seeded from its parent ONCE and never live-linked
+  again; covers the two predicates ("structural" vs "cutting") canvas and export now both key off,
+  and the `StrokeBoundarySampler` export-side fix that makes a cutting hole actually punch the
+  baked SDF silhouette, not just the color pass),
   `ASSET_GENERATION.md` (turning a shared reference image into a game asset — the `/make-asset`
   skill, the `tools/asset_gen` CLI, `AssetPreviewRenderer`'s headless "what the game will show"
   render, and the draft→promote lifecycle; its companion `ASSET_STYLE_GUIDE.md` is the *taste* half
@@ -238,13 +244,18 @@ bargain); rounding at 1x would collapse a sub-cell shape, and a non-integer vert
 every EditTool gesture. Cubic handles carry over exactly (`SvgSubpath`'s anchor-relative frame IS
 `EdgeData.cp1`/`cp2`'s); holes, stroke width, unfilled strokes, clip paths and `needs_raster` nodes
 each degrade in a documented way and each report a warning rather than doing it silently. A
-converted hole face is transparent (not the parent's own opaque colour) so `PolygonSdf
-.nearest_polygon_index`'s topmost-containing-polygon-wins bake reads it as a real cutout, AND it's
-linked to its parent via `FaceData.hole_of` so `CanvasView` can ALSO cut a visible hole on the
-canvas (`SvgFlatten.bridged_polygon`, the same keyhole technique already used for an SVG node's own
-holes) — plain alpha-over compositing never erases already-painted opaque pixels, so a transparent
-face without that link would sit as an invisible no-op over its parent, correct at export but
-useless in the editor. Full detail in `.claude/docs/SVG_ASSETS.md`.
+converted hole face is transparent (not the parent's own opaque colour) and linked to its parent via
+`FaceData.hole_of`, now a first-class grid-model feature in its own right (`TopologyOps.add_hole`,
+the Layers panel's "Add Hole" — see `.claude/docs/HOLES.md`), not just an SvgToGrid byproduct.
+`FaceData.hole_of` is what lets `CanvasView` cut a visible hole on the canvas (`SvgFlatten
+.bridged_polygon`, the same keyhole technique already used for an SVG node's own holes) — plain
+alpha-over compositing never erases already-painted opaque pixels, so a transparent face without
+that link would sit as an invisible no-op over its parent — AND (point (1) above) is what lets
+`StrokeBoundarySampler.build`'s grid branch pull a cutting hole's own polygon OUT of `polygons`
+entirely and return it as its parent's own `holes[]` entry instead, the same index-parallel shape
+`SvgFlatten.build` already returns for an SVG doc, so `PolygonSdf` genuinely subtracts it from the
+baked SDF silhouette rather than merely reading its alpha in the colour pass. Full detail in
+`.claude/docs/SVG_ASSETS.md` and `.claude/docs/HOLES.md`.
 
 **The per-frame draw path must stay linear — no per-item linear scans.** `CanvasView._draw*` runs on
 every mouse-motion event of every drag (`ToolContext.emit_live_change`), so a query that scans the

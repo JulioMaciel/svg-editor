@@ -187,3 +187,48 @@ func test_paste_layer_rejects_non_layer_blob() -> void:
 	var count_before := doc.layers.count()
 	assert_eq(ClipboardOps.paste_layer(doc, {"kind": "selection"}), -1)
 	assert_eq(doc.layers.count(), count_before)
+
+
+## `hole_of` is remapped the same way `border_of` is (see _build_blob's own header comment): a
+## LOCAL face index in the blob, re-resolved against the pasted faces on paste.
+func test_paste_selection_relinks_hole_of_to_the_pasted_parent() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var hole_id := TopologyOps.add_hole(doc, fid)
+	var comp := TopologyOps.shape_component(doc, fid)
+	var hcomp := TopologyOps.shape_component(doc, hole_id)
+	(comp["vertices"] as Array).append_array(hcomp["vertices"] as Array)
+	(comp["edges"] as Array).append_array(hcomp["edges"] as Array)
+	(comp["faces"] as Array).append(hole_id)
+
+	var blob := ClipboardOps.copy_component(doc, comp)
+	var new_ids := ClipboardOps.paste_selection(doc, blob, layer)
+
+	assert_size(new_ids["faces"], 2)
+	var new_hole := -1
+	var new_parent := -1
+	for nfid in new_ids["faces"] as Array:
+		var f := doc.faces.get_face(int(nfid))
+		if f.hole_of != -1:
+			new_hole = int(nfid)
+		else:
+			new_parent = int(nfid)
+	assert_ne(new_hole, -1)
+	assert_eq(doc.faces.get_face(new_hole).hole_of, new_parent)
+
+
+## When the parent isn't part of the same copy, the pasted hole comes out unlinked rather than
+## pointing at a stray face in the destination doc.
+func test_paste_selection_drops_hole_of_when_parent_not_in_the_copy() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var hole_id := TopologyOps.add_hole(doc, fid)
+
+	var blob := ClipboardOps.copy_component(doc, TopologyOps.shape_component(doc, hole_id))
+	var new_ids := ClipboardOps.paste_selection(doc, blob, layer)
+
+	assert_size(new_ids["faces"], 1)
+	var new_hole: int = new_ids["faces"][0]
+	assert_eq(doc.faces.get_face(new_hole).hole_of, -1)

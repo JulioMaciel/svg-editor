@@ -798,6 +798,39 @@ func test_undo_resyncs_borders() -> void:
 	assert_eq(shell._doc.faces.get_face(border).border_of, fid)
 
 
+func test_add_hole_requested_is_one_undo_step() -> void:
+	var shell := await _mount_shell()
+	var fid := _shape_in(shell)
+	var version_before := shell._history.version()
+	shell._on_shape_add_hole_requested(fid)
+	assert_ne(TopologyOps.find_holes(shell._doc, fid), [])
+	assert_eq(shell._history.version(), version_before + 1)
+	shell._undo()
+	assert_eq(TopologyOps.find_holes(shell._doc, fid), [])
+
+
+func test_duplicating_a_shape_with_a_hole_relinks_the_copy() -> void:
+	var shell := await _mount_shell()
+	var fid := _shape_in(shell)
+	var orig_hole := TopologyOps.add_hole(shell._doc, fid)
+	var faces_before := shell._doc.faces.ids().size()
+	shell._on_layer_shape_duplicate(fid)
+	assert_eq(shell._doc.faces.ids().size(), faces_before + 2)  # copied parent + copied hole
+	var new_parent := -1
+	var new_hole := -1
+	for nfid in shell._doc.faces.ids():
+		if nfid == fid or nfid == orig_hole:
+			continue
+		var f := shell._doc.faces.get_face(nfid)
+		if f.hole_of == -1:
+			new_parent = nfid
+		else:
+			new_hole = nfid
+	assert_ne(new_parent, -1)
+	assert_ne(new_hole, -1)
+	assert_eq(shell._doc.faces.get_face(new_hole).hole_of, new_parent)
+
+
 # --- Nudge coalescing -------------------------------------------------------
 
 func test_a_run_of_nudges_is_one_undo_step() -> void:

@@ -1241,6 +1241,142 @@ func test_duplicate_layer_relinks_hole_of_to_the_new_parent() -> void:
 	assert_eq(doc.faces.get_face(new_hole).hole_of, new_parent)  # repoints at the COPY, not the original
 
 
+## --- Holes -- see CLAUDE.md / .claude/docs/HOLES.md ------------------------------------------------
+
+func test_add_hole_seeds_a_scaled_loop_transparent_and_linked() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var hole_id := TopologyOps.add_hole(doc, fid)
+	assert_ne(hole_id, -1)
+	var hf := doc.faces.get_face(hole_id)
+	assert_eq(hf.hole_of, fid)
+	assert_eq(hf.name, "hole")
+	assert_eq(hf.loop.size(), 4)
+	assert_eq(hf.fill.a, 0.0)
+	assert_lt(absf(hf.fill.r - 1.0), 0.001)  # parent RGB preserved (Color.RED)
+	# the default square's corners are (4,4)-(12,4)-(12,12)-(4,12), centroid (8,8) -- HOLE_SEED_SCALE
+	# (0.5) puts every hole corner strictly inside that box.
+	for v in hf.loop:
+		var p := doc.vertices.get_pos(int(v))
+		assert_true(p.x > 4.0 and p.x < 12.0 and p.y > 4.0 and p.y < 12.0)
+	# on top of the parent (opposite of a Border, which paints behind) -- faces.add's own append order
+	assert_eq(doc.faces.ids_in_layer(layer), [fid, hole_id])
+
+
+func test_add_hole_refuses_on_a_border_face() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var border_id := TopologyOps.add_border(doc, fid)
+	assert_eq(TopologyOps.add_hole(doc, border_id), -1)
+
+
+func test_add_hole_refuses_on_a_hole_face_itself() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var hole_id := TopologyOps.add_hole(doc, fid)
+	assert_eq(TopologyOps.add_hole(doc, hole_id), -1)
+
+
+## Unlike Border's one-per-shape cap, a shape can carry several holes at once.
+func test_add_hole_allows_more_than_one_per_shape() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var h1 := TopologyOps.add_hole(doc, fid)
+	var h2 := TopologyOps.add_hole(doc, fid)
+	assert_ne(h1, -1)
+	assert_ne(h2, -1)
+	assert_ne(h1, h2)
+	assert_eq(TopologyOps.find_holes(doc, fid), [h1, h2])
+
+
+func test_add_hole_carries_parent_curve_onto_matching_hole_edge_scaled() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var f := doc.faces.get_face(fid)
+	var eid := doc.edges.find_between(int(f.loop[0]), int(f.loop[1]))
+	var e := doc.edges.get_edge(eid)
+	e.curve = EdgeData.CurveKind.CUBIC
+	e.cp1 = Vector2(2.0, 0.0)
+	e.cp2 = Vector2(-2.0, 0.0)
+	var hole_id := TopologyOps.add_hole(doc, fid)
+	var hf := doc.faces.get_face(hole_id)
+	var heid := doc.edges.find_between(int(hf.loop[0]), int(hf.loop[1]))
+	var he := doc.edges.get_edge(heid)
+	assert_eq(he.curve, EdgeData.CurveKind.CUBIC)
+	assert_lt(he.cp1.distance_to(Vector2(2.0, 0.0) * TopologyOps.HOLE_SEED_SCALE), 0.001)
+	assert_lt(he.cp2.distance_to(Vector2(-2.0, 0.0) * TopologyOps.HOLE_SEED_SCALE), 0.001)
+
+
+func test_find_holes_and_is_hole_face() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	assert_eq(TopologyOps.find_holes(doc, fid), [])
+	assert_false(TopologyOps.is_hole_face(doc, fid))
+	var hole_id := TopologyOps.add_hole(doc, fid)
+	assert_eq(TopologyOps.find_holes(doc, fid), [hole_id])
+	assert_true(TopologyOps.is_hole_face(doc, hole_id))
+	assert_false(TopologyOps.is_hole_face(doc, fid))
+
+
+## `cutting_holes_by_parent` only counts a hole while its OWN fill stays fully transparent -- the
+## same predicate CanvasView's bridged draw and StrokeBoundarySampler's export both key off.
+func test_cutting_holes_by_parent_ignores_a_recolored_hole() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var hole_id := TopologyOps.add_hole(doc, fid)
+	var cutting := TopologyOps.cutting_holes_by_parent(doc)
+	assert_eq(cutting[fid], [hole_id])
+	doc.faces.set_fill(hole_id, Color(0, 1, 0, 0.6))  # recolored -- no longer a cutout
+	cutting = TopologyOps.cutting_holes_by_parent(doc)
+	assert_false(cutting.has(fid))
+
+
+func test_layer_shapes_excludes_hole_faces() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	TopologyOps.add_hole(doc, fid)
+	var shapes := TopologyOps.layer_shapes(doc, layer)
+	assert_eq(shapes.size(), 1)
+	assert_eq(int(shapes[0]["seed_id"]), fid)
+
+
+func test_delete_shape_cascades_to_its_own_holes() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var hole_id := TopologyOps.add_hole(doc, fid)
+	var result := TopologyOps.delete_shape(doc, fid)
+	assert_has(result["faces"] as Array, hole_id)
+	assert_false(doc.faces.has(hole_id))
+
+
+func test_set_shape_hidden_cascades_to_holes() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var hole_id := TopologyOps.add_hole(doc, fid)
+	TopologyOps.set_shape_hidden(doc, fid, true)
+	assert_true(doc.faces.get_face(hole_id).hidden)
+
+
+func test_move_shape_to_layer_carries_its_holes_along() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var hole_id := TopologyOps.add_hole(doc, fid)
+	var other_layer := doc.layers.add("Other")
+	TopologyOps.move_shape_to_layer(doc, fid, other_layer)
+	assert_eq(doc.faces.get_face(hole_id).layer, other_layer)
+
+
 func _square_edges_only(doc: AssetDocument, layer: int, o: Vector2i, s: int) -> PackedInt32Array:
 	# Four edges forming a square loop (no face), corners CW from top-left. Returns the corner vids.
 	var v0 := doc.vertices.add(o)

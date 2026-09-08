@@ -22,13 +22,15 @@ extends RefCounted
 ## True if `seed_id` is eligible to become a shape component: it exists, isn't already one,
 ## isn't itself part of any instance chain, isn't a Border (a Border's geometry is already
 ## derived from its own parent, see TopologyOps.resync_borders -- layering shape-instance sync on
-## top of that would fight it), and its owning layer isn't part of a layer-level Component
+## top of that would fight it), isn't a Hole (a shape-instance sync would need its own `_sync_hole`
+## twin of `_sync_border` to carry a master's holes onto each instance -- not implemented, see
+## .claude/docs/HOLES.md's known gaps), and its owning layer isn't part of a layer-level Component
 ## INSTANCE tree (ComponentOps.resync_instances already fully overwrites that face's geometry
 ## every tick from a different master -- a second independent derivation on top would fight it
 ## too). Being inside a layer-level Component MASTER's tree is fine.
 static func can_become_shape_component(doc: AssetDocument, seed_id: int) -> bool:
 	var f := doc.faces.get_face(seed_id)
-	if f == null or f.component_master or f.instance_of != -1 or f.border_of != -1:
+	if f == null or f.component_master or f.instance_of != -1 or f.border_of != -1 or f.hole_of != -1:
 		return false
 	return not ComponentOps.is_instance(doc, f.layer)
 

@@ -548,6 +548,8 @@ func _build_ui() -> void:
 	_layers.shape_add_border_requested.connect(_on_shape_add_border_requested)
 	_layers.shape_remove_border_requested.connect(_on_shape_remove_border_requested)
 	_layers.shape_reset_border_requested.connect(_on_shape_reset_border_requested)
+	_layers.shape_add_hole_requested.connect(_on_shape_add_hole_requested)
+	_layers.shape_remove_hole_requested.connect(_on_shape_remove_hole_requested)
 	_layers.shape_tint_target_requested.connect(_on_shape_tint_target_requested)
 	_layers.shape_side_requested.connect(_on_shape_side_requested)
 	_layers.shape_use_parent_name_requested.connect(_on_shape_use_parent_name_requested)
@@ -3209,11 +3211,11 @@ func _duplicate_selection() -> void:
 
 ## Layers panel per-shape "Duplicate" (right-click a single shape row): duplicates just that row's
 ## own shape (TopologyOps.shape_component -- same unit z-order/hide/rename already treat as "the
-## shape") PLUS its own Border, if any (so a shape never ends up orphaned from its border after a
-## duplicate), regardless of what's currently selected on canvas, onto the shape's own layer. See
-## "Directional duplicate naming" (CLAUDE.md): if the source shape's own name carries a lone
-## left/right cue, the copy is flipped horizontally in place and named with the opposite term
-## instead of keeping the default auto "Shape N" label.
+## shape") PLUS its own Border, if any, PLUS every one of its own Holes (so a shape never ends up
+## orphaned from its border/holes after a duplicate), regardless of what's currently selected on
+## canvas, onto the shape's own layer. See "Directional duplicate naming" (CLAUDE.md): if the source
+## shape's own name carries a lone left/right cue, the copy is flipped horizontally in place and
+## named with the opposite term instead of keeping the default auto "Shape N" label.
 func _on_layer_shape_duplicate(seed_id: int) -> void:
 	var f := _doc.faces.get_face(seed_id)
 	if f == null:
@@ -3227,6 +3229,11 @@ func _on_layer_shape_duplicate(seed_id: int) -> void:
 		(comp["vertices"] as Array).append_array(bcomp["vertices"] as Array)
 		(comp["edges"] as Array).append_array(bcomp["edges"] as Array)
 		(comp["faces"] as Array).append(border_id)
+	for hole_id in TopologyOps.find_holes(_doc, seed_id):
+		var hcomp := TopologyOps.shape_component(_doc, hole_id)
+		(comp["vertices"] as Array).append_array(hcomp["vertices"] as Array)
+		(comp["edges"] as Array).append_array(hcomp["edges"] as Array)
+		(comp["faces"] as Array).append(hole_id)
 	var blob := ClipboardOps.copy_component(_doc, comp)
 	if blob.is_empty():
 		return
@@ -3300,6 +3307,32 @@ func _on_shape_reset_border_requested(seed_id: int) -> void:
 	_ctx.end_change()
 	_refresh_layers()
 	DebugLog.line("[layers] reset border shape seed=%d" % seed_id)
+
+
+## Layers panel "Add Hole" (right-click an ordinary shape row) -- see TopologyOps.add_hole /
+## .claude/docs/HOLES.md. Unlike Add Border, the new face comes up selected and focused (the same
+## programmatic row-click _on_shape_created uses for a freshly-drawn shape) since a Hole is meant to
+## be edited right away, not left as passive derived geometry.
+func _on_shape_add_hole_requested(seed_id: int) -> void:
+	_ctx.begin_change()
+	var hole_id := TopologyOps.add_hole(_doc, seed_id)
+	_ctx.end_change()
+	if hole_id != -1:
+		DebugLog.line("[layers] added hole f%d for shape %d" % [hole_id, seed_id])
+		var hf := _doc.faces.get_face(hole_id)
+		if hf != null:
+			_layers.select_shape(hf.layer, hole_id)
+	_refresh_layers()
+
+
+## Layers panel "Remove Hole" (right-click a Hole's own row) -- just deletes that one face, no
+## cascade upward onto its parent.
+func _on_shape_remove_hole_requested(seed_id: int) -> void:
+	_ctx.begin_change()
+	TopologyOps.delete_shape(_doc, seed_id)
+	_ctx.end_change()
+	_refresh_layers()
+	DebugLog.line("[layers] removed hole seed=%d" % seed_id)
 
 
 ## Layers panel "Mark as Tint Target"/"Remove Tint Target". Inert metadata with no on-canvas visual

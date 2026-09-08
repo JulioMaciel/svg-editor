@@ -1298,6 +1298,28 @@ func test_border_row_rejects_drag() -> void:
 	assert_null(border_row._get_drag_data(Vector2(border_row._name_x() + 5.0, 13.0)))
 
 
+## A Hole row shares Border's "never reorders on its own" (nothing of its own to reorder against),
+## but -- unlike Border -- it's ordinary user-owned geometry, so rename stays ON. See
+## .claude/docs/HOLES.md.
+func test_hole_row_rejects_drag_but_allows_rename() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
+	TopologyOps.add_hole(doc, fid)
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	var hole_row: LayersPanel._ShapeRow = panel._list.get_child(2)  # right after its parent shape row
+	assert_true(hole_row.is_hole)
+	hole_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	assert_null(hole_row._get_drag_data(Vector2(hole_row._name_x() + 5.0, 13.0)))
+	assert_true(hole_row._rename_enabled())
+
+
 func test_rows_use_larger_font_than_base_panel_row() -> void:
 	var layer_row := LayersPanel._Row.new()
 	var shape_row := LayersPanel._ShapeRow.new()
@@ -1633,10 +1655,11 @@ func test_shape_row_right_click_single_selection_shows_expected_menu() -> void:
 	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
 	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
-	# no border yet, flat fill -- Duplicate/Delete/sep/4 Select .../sep/Add Border/Mark as Tint Target/
-	# sep/Copy Painting/Paste Painting/sep/Left/Center/Right/sep/Top/Center/Bottom/sep/Inner/Outer/
-	# sep/Use Parent Name/sep/Make Component (eligible, see ShapeComponentOps.can_become_shape_component)
-	assert_eq(panel._shape_popup.item_count, 28)
+	# no border/hole yet, flat fill -- Duplicate/Delete/sep/4 Select .../sep/Add Border/Add Hole/
+	# Mark as Tint Target/sep/Copy Painting/Paste Painting/sep/Left/Center/Right/sep/Top/Center/
+	# Bottom/sep/Inner/Outer/sep/Use Parent Name/sep/Make Component (eligible, see
+	# ShapeComponentOps.can_become_shape_component)
+	assert_eq(panel._shape_popup.item_count, 29)
 	assert_eq(panel._shape_popup.get_item_text(0), "Duplicate")
 	assert_eq(panel._shape_popup.get_item_text(1), "Delete")
 	assert_eq(panel._shape_popup.get_item_text(3), "Select Vertices")
@@ -1644,17 +1667,18 @@ func test_shape_row_right_click_single_selection_shows_expected_menu() -> void:
 	assert_eq(panel._shape_popup.get_item_text(5), "Select Faces")
 	assert_eq(panel._shape_popup.get_item_text(6), "Select Shape")
 	assert_eq(panel._shape_popup.get_item_text(8), "Add Border")
-	assert_eq(panel._shape_popup.get_item_text(9), "Mark as Tint Target")
-	assert_eq(panel._shape_popup.get_item_text(11), "Copy Painting")
-	assert_eq(panel._shape_popup.get_item_text(12), "Paste Painting")
-	assert_eq(panel._shape_popup.get_item_text(14), "Left")
-	assert_eq(panel._shape_popup.get_item_text(15), "Center")
-	assert_eq(panel._shape_popup.get_item_text(16), "Right")
-	assert_eq(panel._shape_popup.get_item_text(18), "Top")
-	assert_eq(panel._shape_popup.get_item_text(19), "Center")
-	assert_eq(panel._shape_popup.get_item_text(20), "Bottom")
-	assert_eq(panel._shape_popup.get_item_text(22), "Inner")
-	assert_eq(panel._shape_popup.get_item_text(23), "Outer")
+	assert_eq(panel._shape_popup.get_item_text(9), "Add Hole")
+	assert_eq(panel._shape_popup.get_item_text(10), "Mark as Tint Target")
+	assert_eq(panel._shape_popup.get_item_text(12), "Copy Painting")
+	assert_eq(panel._shape_popup.get_item_text(13), "Paste Painting")
+	assert_eq(panel._shape_popup.get_item_text(15), "Left")
+	assert_eq(panel._shape_popup.get_item_text(16), "Center")
+	assert_eq(panel._shape_popup.get_item_text(17), "Right")
+	assert_eq(panel._shape_popup.get_item_text(19), "Top")
+	assert_eq(panel._shape_popup.get_item_text(20), "Center")
+	assert_eq(panel._shape_popup.get_item_text(21), "Bottom")
+	assert_eq(panel._shape_popup.get_item_text(23), "Inner")
+	assert_eq(panel._shape_popup.get_item_text(24), "Outer")
 
 
 func test_shape_row_context_menu_disables_paste_painting_until_something_copied() -> void:
@@ -1819,6 +1843,49 @@ func test_shape_row_add_border_action_emits_shape_add_border_requested() -> void
 	assert_eq(got, [fid])
 
 
+func test_shape_row_add_hole_action_emits_shape_add_hole_requested() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
+	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
+	var got: Array[int] = []
+	panel.shape_add_hole_requested.connect(func(seed_id: int) -> void: got.append(seed_id))
+	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.ADD_HOLE)
+	assert_eq(got, [fid])
+
+
+func test_hole_row_remove_hole_action_emits_shape_remove_hole_requested() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
+	var hole_fid := TopologyOps.add_hole(doc, fid)
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	var hole_row: LayersPanel._ShapeRow = panel._list.get_child(2)
+	assert_true(hole_row.is_hole)
+	hole_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	hole_row._gui_input(_right_click(Vector2(hole_row._name_x() + 5.0, 13.0)))
+	assert_eq(panel._shape_popup.get_item_text(8), "Remove Hole")
+	var got: Array[int] = []
+	panel.shape_remove_hole_requested.connect(func(seed_id: int) -> void: got.append(seed_id))
+	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.REMOVE_HOLE)
+	assert_eq(got, [hole_fid])
+
+
 func test_shape_row_mark_tint_target_action_emits_shape_tint_target_requested_true() -> void:
 	var panel := LayersPanel.new()
 	_mount(panel)
@@ -1854,7 +1921,7 @@ func test_shape_row_context_menu_offers_remove_tint_target_once_marked() -> void
 	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
 	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
-	assert_eq(panel._shape_popup.get_item_text(9), "Remove Tint Target")
+	assert_eq(panel._shape_popup.get_item_text(10), "Remove Tint Target")
 	var got: Array = []
 	panel.shape_tint_target_requested.connect(func(seed_id: int, value: bool) -> void: got.append([seed_id, value]))
 	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.UNMARK_TINT_TARGET)
@@ -2100,8 +2167,9 @@ func test_shape_row_context_menu_omits_border_item_once_shape_already_has_one() 
 	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)  # the parent shape's own row
 	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
-	assert_eq(panel._shape_popup.item_count, 27)  # no border-related item, still Mark as Tint Target (flat fill), plus sep/Copy+Paste Painting/sep/Left/Center/Right/sep/Top/Center/Bottom/sep/Inner/Outer/sep/Use Parent Name/sep/Make Component
-	assert_eq(panel._shape_popup.get_item_text(8), "Mark as Tint Target")
+	assert_eq(panel._shape_popup.item_count, 28)  # no Add Border (already has one), but Add Hole IS offered (no cap on holes) -- then Mark as Tint Target (flat fill), plus sep/Copy+Paste Painting/sep/Left/Center/Right/sep/Top/Center/Bottom/sep/Inner/Outer/sep/Use Parent Name/sep/Make Component
+	assert_eq(panel._shape_popup.get_item_text(8), "Add Hole")
+	assert_eq(panel._shape_popup.get_item_text(9), "Mark as Tint Target")
 
 
 func test_border_row_right_click_shows_remove_border_item() -> void:
@@ -2152,6 +2220,36 @@ func test_shape_with_border_shows_border_child_row_indented() -> void:
 	assert_true(border_row.is_border)
 	assert_eq(border_row._name, "border")
 	assert_gt(border_row._indent, shape_row._indent)
+
+
+## A shape with two Holes shows one always-visible, further-indented child row per hole, after its
+## Border (if any) -- same always-shown, no expand/collapse style.
+func test_shape_with_holes_shows_hole_child_rows_indented() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, id, Color.RED)
+	TopologyOps.add_border(doc, fid)
+	var h1 := TopologyOps.add_hole(doc, fid)
+	var h2 := TopologyOps.add_hole(doc, fid)
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	assert_eq(panel._list.get_child_count(), 5)  # layer + shape + border + 2 holes
+	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
+	var border_row: LayersPanel._ShapeRow = panel._list.get_child(2)
+	var hole_row1: LayersPanel._ShapeRow = panel._list.get_child(3)
+	var hole_row2: LayersPanel._ShapeRow = panel._list.get_child(4)
+	assert_true(border_row.is_border)
+	assert_true(hole_row1.is_hole)
+	assert_true(hole_row2.is_hole)
+	assert_eq(hole_row1.seed_id, h1)
+	assert_eq(hole_row2.seed_id, h2)
+	assert_eq(hole_row1._name, "hole")
+	assert_gt(hole_row1._indent, shape_row._indent)
 
 
 ## A Border row's label is system-owned: whatever name the face carries (legacy docs stored the

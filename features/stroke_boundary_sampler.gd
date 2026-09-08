@@ -7,7 +7,10 @@ extends RefCounted
 ## wrapper over `FaceBoundarySampler`. Kept under its own name/signature (including the now-unused
 ## `texels_per_cell` param, which used to size `StrokeRibbon`'s cap-facet-count clamp) so
 ## `AtlasExportCoordinator` needed no changes. A Border face bakes automatically here -- it's an
-## ordinary `FaceData` in `doc.faces`, nothing bake-specific to do for it.
+## ordinary `FaceData` in `doc.faces`, nothing bake-specific to do for it. A Hole face (`hole_of`,
+## see .claude/docs/HOLES.md) is the one exception: it does NOT bake as a polygon of its own -- it's
+## pulled out and returned as its parent's own `holes` entry instead, same as SvgFlatten already does
+## for an SVG document's holes.
 
 ## `polygons`/`colors`/`paint`/`pattern_recipe_ids`/`tint_target` — all index-parallel, same
 ## convention `FaceBoundarySampler` itself established. `offset` translates every output point
@@ -24,32 +27,74 @@ static func build(doc: AssetDocument, offset: Vector2 = Vector2.ZERO, _texels_pe
 	if doc.is_svg():
 		return SvgFlatten.build(doc.svg, offset, maxf(_texels_per_cell, 1.0))
 	var polygons: Array[PackedVector2Array] = []
+	var holes: Array = []
 	var colors: Array[Color] = []
 	var paint: Array[Callable] = []
 	var pattern_recipe_ids: Array[int] = []
 	var tint_target: Array[bool] = []
+	var any_holes := false
+	# A cutting Hole face (TopologyOps.cutting_holes_by_parent -- hole_of-linked AND still fully
+	# transparent) bakes as a real cutout on its PARENT's own `holes` entry below, never as a polygon
+	# of its own -- skipped here unconditionally. Before this, a Hole baked as ordinary solid SDF
+	# coverage (only the color pass read its alpha at all, via PolygonSdf.nearest_polygon_index's
+	# topmost-containing-wins rule) so the exported silhouette was never actually cut. See
+	# .claude/docs/HOLES.md.
+	var cutting := TopologyOps.cutting_holes_by_parent(doc)
+	var skip_ids: Dictionary = {}
+	for parent_fid in cutting:
+		for hid in (cutting[parent_fid] as Array):
+			skip_ids[int(hid)] = true
 	for layer_id in doc.layers.order():
 		if not doc.layers.is_visible(layer_id):
 			continue
 		for fid in doc.faces.ids_in_layer(layer_id):
+			if skip_ids.has(fid):
+				continue
 			var f := doc.faces.get_face(fid)
 			if f == null or f.hidden:
 				continue
-			_append_face(doc, f, offset, polygons, colors, paint, pattern_recipe_ids, tint_target)
-	# "holes" is always empty for a grid document -- a face is a single closed loop and the model has
-	# no way to express a hole (a donut is authored as two faces). The key is present anyway so both
-	# kinds return the identical dictionary shape and no consumer has to test for it.
-	return {"polygons": polygons, "holes": [], "colors": colors, "paint": paint, "pattern_recipe_ids": pattern_recipe_ids, "tint_target": tint_target}
+			if not _append_face(doc, f, offset, polygons, colors, paint, pattern_recipe_ids, tint_target):
+				continue
+			var hole_polys := _hole_polygons(doc, cutting.get(fid, []), offset)
+			if not hole_polys.is_empty():
+				any_holes = true
+			holes.append(hole_polys)
+	# `holes` collapses back to a flat [] when nothing in the document actually has one, so a
+	# hole-free grid document's returned dictionary stays byte-identical to before this feature --
+	# same reason the key exists at all: both kinds return the identical dictionary shape so no
+	# consumer has to test for which model produced it.
+	return {"polygons": polygons, "holes": (holes if any_holes else []), "colors": colors, "paint": paint, "pattern_recipe_ids": pattern_recipe_ids, "tint_target": tint_target}
 
 
+## Every cutting Hole's own boundary, `hole_ids` from `cutting_holes_by_parent`, translated by the
+## same `offset` as the outer polygon it cuts -- the grid-doc counterpart of what SvgFlatten builds
+## per node. A degenerate ring (<3 points) is dropped, same guard `_append_face` applies to the outer.
+static func _hole_polygons(doc: AssetDocument, hole_ids: Array, offset: Vector2) -> Array:
+	var out: Array = []
+	for hid in hole_ids:
+		var hf := doc.faces.get_face(int(hid))
+		if hf == null:
+			continue
+		var poly := PackedVector2Array()
+		for p in FaceBoundarySampler.face_polygon(doc, hf):
+			poly.append(p + offset)
+		if poly.size() < 3:
+			continue
+		out.append(poly)
+	return out
+
+
+## Returns true when `f` was actually appended (false, and nothing appended, only on a degenerate
+## <3-point polygon) -- callers use this to keep a second index-parallel array (this file's own
+## `holes`) in sync without re-deriving which faces got skipped.
 static func _append_face(doc: AssetDocument, f: FaceData, offset: Vector2,
 		polygons: Array[PackedVector2Array], colors: Array[Color], paint: Array[Callable], pattern_recipe_ids: Array[int],
-		tint_target: Array[bool]) -> void:
+		tint_target: Array[bool]) -> bool:
 	var poly := PackedVector2Array()
 	for p in FaceBoundarySampler.face_polygon(doc, f):
 		poly.append(p + offset)
 	if poly.size() < 3:
-		return
+		return false
 	polygons.append(poly)
 	colors.append(f.fill)  # resolved-cache fallback -- unused whenever `paint`'s own entry is valid
 	# Independent of `paint`/gradient now (2026-08-18, texture became an overlay, not a third
@@ -68,7 +113,7 @@ static func _append_face(doc: AssetDocument, f: FaceData, offset: Vector2,
 		fg.p1 += offset
 		var grad := fg.to_gradient()
 		paint.append(func(p: Vector2) -> Color: return grad.sample(fg.axis_t(p, poly)))
-		return
+		return true
 	if _has_vertex_color(doc, f):
 		var bc := VertexColorField.boundary_corners_and_colors(doc, f)
 		var corners: PackedVector2Array = bc["corners"]
@@ -76,8 +121,9 @@ static func _append_face(doc: AssetDocument, f: FaceData, offset: Vector2,
 			for i in corners.size():
 				corners[i] += offset
 		paint.append(VertexColorField.build_sampler(corners, bc["colors"]))
-		return
+		return true
 	paint.append(Callable())
+	return true
 
 
 ## Whether any of `f`'s own corner vertices carries an explicit paint override -- see
