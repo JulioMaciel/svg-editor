@@ -1220,6 +1220,27 @@ func test_duplicate_layer_relinks_border_of_to_the_new_parent() -> void:
 	assert_eq(doc.faces.get_face(new_border).border_of, new_parent)  # repoints at the COPY, not the original
 
 
+func test_duplicate_layer_relinks_hole_of_to_the_new_parent() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var hole_fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 1, layer, Color(1, 1, 1, 0))
+	doc.faces.get_face(hole_fid).hole_of = fid
+	var new_id := TopologyOps.duplicate_layer(doc, layer)
+	var new_faces := doc.faces.ids_in_layer(new_id)
+	assert_eq(new_faces.size(), 2)
+	var new_hole := -1
+	var new_parent := -1
+	for nfid in new_faces:
+		var f := doc.faces.get_face(nfid)
+		if f.hole_of != -1:
+			new_hole = nfid
+		else:
+			new_parent = nfid
+	assert_ne(new_hole, -1)
+	assert_eq(doc.faces.get_face(new_hole).hole_of, new_parent)  # repoints at the COPY, not the original
+
+
 func _square_edges_only(doc: AssetDocument, layer: int, o: Vector2i, s: int) -> PackedInt32Array:
 	# Four edges forming a square loop (no face), corners CW from top-left. Returns the corner vids.
 	var v0 := doc.vertices.add(o)

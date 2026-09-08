@@ -1270,3 +1270,80 @@ func test_a_node_clipped_away_entirely_draws_nothing() -> void:
 		clip.add_anchor(p)
 	doc.svg.get_node(id).clip_subpaths = [clip]
 	assert_empty(c.view_svg_polygons(id))
+
+
+## --- hole_of bridged fill (_holes_by_parent / _draw_bridged_face_fill / _face_hole_cache) --------
+## See CanvasView._holes_by_parent's own doc comment and SVG_ASSETS.md's "Converting an SVG asset to
+## the grid model": a hole_of-linked face with a fully transparent fill gets bridged into its
+## parent's own fill draw (a real cutout), instead of drawn as a separate flatly-stacked face (an
+## invisible no-op under plain alpha-over compositing).
+
+func _face_with_hole(hole_alpha: float = 0.0) -> Array:
+	var c := CanvasView.new()
+	_mount(c)
+	var doc := AssetDocument.new()
+	c.set_document(doc)
+	var layer := doc.layers.order()[0]
+	var parent := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.BLACK)
+	var hole := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 1, layer, Color(0, 0, 0, hole_alpha))
+	doc.faces.get_face(hole).hole_of = parent
+	return [c, doc, parent, hole]
+
+
+func test_holes_by_parent_finds_a_transparent_linked_hole() -> void:
+	var made := _face_with_hole()
+	var c: CanvasView = made[0]
+	var parent: int = made[2]
+	var hole: int = made[3]
+	var by_parent := c._holes_by_parent()
+	assert_true(by_parent.has(parent))
+	assert_true((by_parent[parent] as Array).has(hole))
+
+
+func test_holes_by_parent_ignores_a_recolored_hole() -> void:
+	# alpha > 0 -- the user picked a real color, this is no longer meant to be a cutout.
+	var made := _face_with_hole(0.6)
+	var c: CanvasView = made[0]
+	var parent: int = made[2]
+	assert_false(c._holes_by_parent().has(parent))
+
+
+func test_draw_bridged_face_fill_populates_its_own_cache() -> void:
+	var made := _face_with_hole()
+	var c: CanvasView = made[0]
+	var doc: AssetDocument = made[1]
+	var parent: int = made[2]
+	var hole: int = made[3]
+	c._draw_bridged_face_fill(doc.faces.get_face(parent), parent, [hole], 1.0)
+	assert_true(c._face_hole_cache.has(parent))
+	var entry: Dictionary = c._face_hole_cache[parent]
+	assert_not_empty(entry["idx"])
+	# The bridged polygon includes the hole's own points (a keyhole splice into the outer ring), so
+	# it carries more vertices than the plain 4-corner outer shape alone.
+	assert_gt((entry["world"] as PackedVector2Array).size(), 4)
+
+
+func test_face_hole_cache_drops_entries_for_deleted_faces() -> void:
+	var made := _face_with_hole()
+	var c: CanvasView = made[0]
+	var doc: AssetDocument = made[1]
+	var parent: int = made[2]
+	var hole: int = made[3]
+	c._draw_bridged_face_fill(doc.faces.get_face(parent), parent, [hole], 1.0)
+	assert_true(c._face_hole_cache.has(parent))
+	doc.faces.remove(parent)
+	doc.faces.remove(hole)
+	c._prune_face_hole_cache()
+	assert_false(c._face_hole_cache.has(parent))
+
+
+func test_face_hole_cache_clears_on_document_switch() -> void:
+	var made := _face_with_hole()
+	var c: CanvasView = made[0]
+	var doc: AssetDocument = made[1]
+	var parent: int = made[2]
+	var hole: int = made[3]
+	c._draw_bridged_face_fill(doc.faces.get_face(parent), parent, [hole], 1.0)
+	assert_not_empty(c._face_hole_cache)
+	c.set_document(AssetDocument.new())
+	assert_empty(c._face_hole_cache)

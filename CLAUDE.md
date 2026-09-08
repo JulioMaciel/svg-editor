@@ -237,8 +237,14 @@ whole grid up by a power of two (`px_per_cell` divides to compensate, exactly `s
 bargain); rounding at 1x would collapse a sub-cell shape, and a non-integer vertex is locked against
 every EditTool gesture. Cubic handles carry over exactly (`SvgSubpath`'s anchor-relative frame IS
 `EdgeData.cp1`/`cp2`'s); holes, stroke width, unfilled strokes, clip paths and `needs_raster` nodes
-each degrade in a documented way and each report a warning rather than doing it silently. Full
-detail in `.claude/docs/SVG_ASSETS.md`.
+each degrade in a documented way and each report a warning rather than doing it silently. A
+converted hole face is transparent (not the parent's own opaque colour) so `PolygonSdf
+.nearest_polygon_index`'s topmost-containing-polygon-wins bake reads it as a real cutout, AND it's
+linked to its parent via `FaceData.hole_of` so `CanvasView` can ALSO cut a visible hole on the
+canvas (`SvgFlatten.bridged_polygon`, the same keyhole technique already used for an SVG node's own
+holes) — plain alpha-over compositing never erases already-painted opaque pixels, so a transparent
+face without that link would sit as an invisible no-op over its parent, correct at export but
+useless in the editor. Full detail in `.claude/docs/SVG_ASSETS.md`.
 
 **The per-frame draw path must stay linear — no per-item linear scans.** `CanvasView._draw*` runs on
 every mouse-motion event of every drag (`ToolContext.emit_live_change`), so a query that scans the
@@ -256,7 +262,11 @@ maps to an ARRAY because coincident duplicate edges are an expected state, see `
 `_draw_vertices` — `is_instance_border_vertex` alone walks `faces.using_vertex`, itself O(faces ×
 loop). Per-vertex predicates stay for single-vertex callers (EditTool's click/hover rejection); only
 sweeps use the batch. `tools/bench_drag.gd` measures the whole per-motion-event model cost against
-the real store — run it before and after anything touching the draw or resync path.
+the real store — run it before and after anything touching the draw or resync path. (3)
+**`CanvasView._holes_by_parent` is the same batched idiom** for `FaceData.hole_of` (see "An asset has
+a kind" above): a parent-fid → hole-fid-array index built in ONE pass over `_doc.faces.ids()` per
+`_draw_faces_and_edges()` call, never a per-face lookup — the overwhelming majority of documents have
+zero holes, so the branch it gates (`CanvasView._draw_bridged_face_fill`) never runs at all for them.
 
 **Face polygons are tessellated and triangulated once, then cached (`CanvasView._face_poly_cache`).**
 The model-side fixes above left the DRAW side as the real curve-handle-drag bottleneck: ~18ms/frame

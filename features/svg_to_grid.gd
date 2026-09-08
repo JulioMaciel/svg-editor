@@ -181,53 +181,81 @@ static func _emit_path(n: SvgNode, xf: Transform2D, layer_id: int, doc: AssetDoc
 		placed.append(moved)
 		rings.append(moved.sample(SAMPLE_UNIT))
 
-	# Which subpaths are holes -- reuse SvgFlatten's own nesting rule verbatim rather than
-	# re-deriving it, so the converted shape agrees with what the bake would have drawn.
-	var hole_flags := _hole_flags(rings, n.fill_rule)
+	# Which subpaths are holes, and of which OUTER -- reuse SvgFlatten's own nesting rule verbatim
+	# rather than re-deriving it, so the converted shape agrees with what the bake would have drawn.
+	var hole_parent := _hole_parents(rings, n.fill_rule)
 	var stroke_half := n.stroke_width * SvgFlatten.transform_scale(to_grid) * 0.5
 
+	# Three passes, not one: ribbons first (order doesn't matter, they're independent geometry);
+	# then every OUTER subpath, so `fid_of_ring` is fully populated; then every HOLE, which needs
+	# its outer's fid already known to set `hole_of`. A single interleaved pass can't guarantee that
+	# order -- SVG has no rule that a hole subpath must come after its own outer in the same path.
 	for i in placed.size():
-		var sp: SvgSubpath = placed[i]
-		if not sp.closed or not n.has_fill():
-			# Nothing filled to convert -- but a stroke still draws something, and its grid
-			# counterpart is a ribbon Line face (see SVG_ASSETS.md "What Borders and Lines become").
-			_emit_ribbon(n, sp, rings[i], stroke_half, layer_id, doc, state)
+		if not placed[i].closed or not n.has_fill():
+			_emit_ribbon(n, placed[i], rings[i], stroke_half, layer_id, doc, state)
+
+	var fid_of_ring: Dictionary[int, int] = {}
+	for i in placed.size():
+		if placed[i].closed and n.has_fill() and hole_parent[i] == -1:
+			var fid := _emit_face(n, placed[i], to_grid, layer_id, doc, state)
+			if fid != -1:
+				fid_of_ring[i] = fid
+				if n.has_stroke():
+					_emit_border(n, fid, stroke_half, doc, state)
+
+	for i in placed.size():
+		if not (placed[i].closed and n.has_fill() and hole_parent[i] != -1):
 			continue
-		var fid := _emit_face(n, sp, to_grid, layer_id, doc, state)
+		var fid := _emit_face(n, placed[i], to_grid, layer_id, doc, state)
 		if fid == -1:
 			continue
-		if hole_flags[i]:
-			doc.faces.set_name(fid, "hole")
-			# Transparent, NOT n.fill -- the bake and the canvas both pick a pixel's color by
-			# topmost-CONTAINING-polygon (painter's algorithm, no blending -- PolygonSdf
-			# .nearest_polygon_index), so a hole face painted the SAME color as its parent is
-			# invisible and the "cutout" silently fills solid (the parent's own color shows right
-			# through it). Alpha 0 is what actually punches a visible hole; the RGB channels are
-			# kept so recoloring later (bump the alpha back up) restores the source's own hole color.
-			doc.faces.set_fill(fid, Color(n.fill.r, n.fill.g, n.fill.b, 0.0))
-			warnings.append("node \"%s\" had a hole -- converted as a transparent shape on top, not a real hole (a grid face is one closed loop)" % _label(n))
-		elif n.has_stroke():
-			_emit_border(n, fid, stroke_half, doc, state)
+		doc.faces.set_name(fid, "hole")
+		# Transparent, NOT n.fill -- the bake and the canvas both pick a pixel's color by
+		# topmost-CONTAINING-polygon (painter's algorithm, no blending -- PolygonSdf
+		# .nearest_polygon_index), so a hole face painted the SAME color as its parent is
+		# invisible and the "cutout" silently fills solid (the parent's own color shows right
+		# through it). Alpha 0 is what actually punches a visible hole; the RGB channels are
+		# kept so recoloring later (bump the alpha back up) restores the source's own hole color.
+		doc.faces.set_fill(fid, Color(n.fill.r, n.fill.g, n.fill.b, 0.0))
+		# Linked to its own outer's face (CanvasView.hole_of) so the CANVAS -- not just the bake --
+		# can cut a real visible hole (SvgFlatten.bridged_polygon), rather than a transparent overlay
+		# sitting as an invisible no-op over the parent's already-opaque, already-painted pixels.
+		if fid_of_ring.has(hole_parent[i]):
+			doc.faces.get_face(fid).hole_of = fid_of_ring[hole_parent[i]]
+		warnings.append("node \"%s\" had a hole -- converted as a transparent shape on top, not a real hole (a grid face is one closed loop)" % _label(n))
 
 
-## Splits `rings` into outers and holes via SvgFlatten.classify_rings, then maps the answer back
-## onto ring indices -- classify_rings returns the ring ARRAYS, not indices, so the rings are
-## re-associated by exact content match. Every ring here came from this one call, and two rings that
-## compare equal can never be an outer/hole pair (identical rings cannot nest), so the match is
-## unambiguous even for a node that draws the same subpath twice.
-static func _hole_flags(rings: Array[PackedVector2Array], fill_rule: int) -> Array[bool]:
-	var flags: Array[bool] = []
-	flags.resize(rings.size())
-	flags.fill(false)
+## Maps each ring index to -1 (an outer) or the ring index of the OUTER it is a hole of.
+## SvgFlatten.classify_rings groups outers/holes in parallel arrays but drops the original ring
+## index, so both are re-associated back into `rings` by exact content match -- safe here since two
+## rings that compare equal can never be an outer/hole pair OF EACH OTHER (identical rings cannot
+## nest), even for a node that draws the same subpath twice.
+static func _hole_parents(rings: Array[PackedVector2Array], fill_rule: int) -> Array[int]:
+	var parent: Array[int] = []
+	parent.resize(rings.size())
+	parent.fill(-1)
 	var split := SvgFlatten.classify_rings(rings, fill_rule)
-	var holes: Array = split["holes"]
-	for hole_list: Array in holes:
-		for ring: PackedVector2Array in hole_list:
-			for i in rings.size():
-				if not flags[i] and rings[i] == ring:
-					flags[i] = true
-					break
-	return flags
+	var outers: Array = split["outers"]
+	var hole_lists: Array = split["holes"]
+	var outer_ring_index: Array[int] = []
+	for o: PackedVector2Array in outers:
+		outer_ring_index.append(_find_ring(rings, o))
+	for k in hole_lists.size():
+		var oi: int = outer_ring_index[k]
+		if oi == -1:
+			continue
+		for hole_ring: PackedVector2Array in (hole_lists[k] as Array):
+			var hi := _find_ring(rings, hole_ring)
+			if hi != -1:
+				parent[hi] = oi
+	return parent
+
+
+static func _find_ring(rings: Array[PackedVector2Array], target: PackedVector2Array) -> int:
+	for i in rings.size():
+		if rings[i] == target:
+			return i
+	return -1
 
 
 ## One closed subpath -> one face, its own fresh vertices, one edge per side.

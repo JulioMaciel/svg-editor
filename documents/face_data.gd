@@ -37,6 +37,7 @@ var use_parent_name: bool = false  # opts this shape into TopologyOps.shape_uses
 	# (see shape_uses_parent_name); also forced on regardless of this flag when the owning
 	# LayerData.force_children_names is set.
 var border_of: int = -1  # -1: not a border. Otherwise the id of the parent face this is a live-linked 1-unit-outward Border for -- see .claude/docs/BORDER_SHAPES.md. Border geometry is derived (TopologyOps.resync_borders) and then nudged by border_offsets below.
+var hole_of: int = -1  # -1: not a hole. Otherwise the id of the parent face this face is a cutout inside -- set only by SvgToGrid (see .claude/docs/SVG_ASSETS.md's "Converting an SVG asset to the grid model"), never live-linked/resynced the way border_of is. Purely an editor-render hint: the bake already reads a transparent hole correctly with no flag at all (PolygonSdf.nearest_polygon_index's topmost-containing-polygon-wins rule), this is what lets CanvasView ALSO cut a visible hole through the parent's own fill (SvgFlatten.bridged_polygon) instead of drawing two flatly-stacked faces where the top one's transparency is an invisible no-op over plain alpha blending. Only takes effect while the hole's OWN fill stays fully transparent -- recolor it and it reverts to an ordinary separately-drawn overlapping face.
 var border_offsets: Dictionary[int, Vector2] = {}  # border-only: this face's vertex id -> the hand-authored delta added on top of its derived position, so a tweaked Border still tracks its parent. Recorded by resync_borders itself, cleared by TopologyOps.reset_border_edits.
 var border_derived: Dictionary[int, Vector2] = {}  # border-only, TRANSIENT (never persisted): the pre-offset position resync_borders derived last tick, the reference the next tick diffs the live position against to tell a hand edit apart from its own write. Empty = reseed without recording.
 var tint_target: bool = false  # Atlas Export: this face's fill is replaced per color-variant bake (e.g. creature skin) -- see .claude/docs/CREATURE_COLOR_VARIANTS.md. Only honored when flat-fill (gradient == null and pattern_recipe == -1); silently ignored otherwise.
@@ -115,6 +116,8 @@ func to_json() -> Dictionary:
 				var off: Vector2 = border_offsets[key]
 				bo[str(key)] = [off.x, off.y]
 			d["border_offsets"] = bo
+	if hole_of != -1:
+		d["hole_of"] = hole_of
 	if tint_target:
 		d["tint_target"] = true
 	if component_master:
@@ -163,6 +166,7 @@ static func from_json(d: Dictionary) -> FaceData:
 	for key in bo:
 		var pair: Array = bo[key]
 		f.border_offsets[int(key)] = Vector2(float(pair[0]), float(pair[1]))
+	f.hole_of = int(d.get("hole_of", -1))
 	f.tint_target = bool(d.get("tint_target", false))
 	f.component_master = bool(d.get("component_master", false))
 	f.instance_of = int(d.get("instance_of", -1))

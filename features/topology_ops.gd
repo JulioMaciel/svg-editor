@@ -426,11 +426,15 @@ static func duplicate_layer(doc: AssetDocument, layer_id: int) -> int:
 		fmap[fid] = nfid
 		new_face_ids.append(nfid)
 	# A border's `border_of` must repoint at its own parent's copy, not the original -- otherwise
-	# `resync_borders` would keep re-deriving the NEW border from the OLD (wrong-layer) parent.
+	# `resync_borders` would keep re-deriving the NEW border from the OLD (wrong-layer) parent. A
+	# hole's `hole_of` needs the identical repoint, or the copy's hole would visually cut into the
+	# ORIGINAL shape instead of its own new sibling.
 	for fid in fmap:
 		var f := doc.faces.get_face(int(fid))
 		if f.border_of != -1 and fmap.has(f.border_of):
 			doc.faces.get_face(int(fmap[fid])).border_of = int(fmap[f.border_of])
+		if f.hole_of != -1 and fmap.has(f.hole_of):
+			doc.faces.get_face(int(fmap[fid])).hole_of = int(fmap[f.hole_of])
 	if flip_h:
 		flip_shape(doc, {"vertices": vmap.values(), "edges": new_edge_ids, "faces": new_face_ids}, FlipDir.HORIZONTAL)
 	if flip_v:

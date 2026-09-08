@@ -1,47 +1,47 @@
 {
 	"assets": {
 		"chef_svg": {
-			"color_variant_count": 0,
+			"color_variant_count": 0.0,
 			"creature_facing": "",
 			"curved_faces": true,
 			"edges": {
 				"items": {},
-				"next_id": 1,
+				"next_id": 1.0,
 				"order": []
 			},
 			"faces": {
 				"items": {},
-				"next_id": 1,
+				"next_id": 1.0,
 				"order": []
 			},
 			"kind": "svg",
 			"layers": {
-				"next_id": 1,
+				"next_id": 1.0,
 				"order": [
 					{
 						"color_tag": "00000000",
-						"id": 0,
+						"id": 0.0,
 						"locked": false,
 						"name": "Layer 1",
 						"opacity": 1.0,
-						"parent_id": -1,
+						"parent_id": -1.0,
 						"visible": true
 					}
 				]
 			},
 			"name": "chef_svg",
-			"px_per_cell": 16,
+			"px_per_cell": 16.0,
 			"reference": {},
 			"render_category": "prop",
 			"svg": {
 				"items": {
 					"1": {
-						"kind": 0,
+						"kind": 0.0,
 						"name": "SVGRepo_bgCarrier"
 					},
 					"10": {
 						"fill": "e49c55ff",
-						"kind": 1,
+						"kind": 1.0,
 						"name": "Path",
 						"subpaths": [
 							{
@@ -74,7 +74,7 @@
 					},
 					"11": {
 						"fill": "e49c55ff",
-						"kind": 1,
+						"kind": 1.0,
 						"name": "Path",
 						"subpaths": [
 							{
@@ -106,25 +106,25 @@
 						]
 					},
 					"2": {
-						"kind": 0,
+						"kind": 0.0,
 						"name": "SVGRepo_tracerCarrier"
 					},
 					"3": {
 						"children": [
-							4,
-							5,
-							6,
-							7,
-							8
+							4.0,
+							5.0,
+							6.0,
+							7.0,
+							8.0
 						],
-						"kind": 0,
+						"kind": 0.0,
 						"name": "SVGRepo_iconCarrier"
 					},
 					"4": {
 						"fill": "000000ff",
-						"kind": 1,
+						"kind": 1.0,
 						"name": "path",
-						"parent": 3,
+						"parent": 3.0,
 						"subpaths": [
 							{
 								"a": [
@@ -404,9 +404,9 @@
 					},
 					"5": {
 						"fill": "000000ff",
-						"kind": 1,
+						"kind": 1.0,
 						"name": "path",
-						"parent": 3,
+						"parent": 3.0,
 						"subpaths": [
 							{
 								"a": [
@@ -457,9 +457,9 @@
 					},
 					"6": {
 						"fill": "000000ff",
-						"kind": 1,
+						"kind": 1.0,
 						"name": "circle",
-						"parent": 3,
+						"parent": 3.0,
 						"subpaths": [
 							{
 								"a": [
@@ -498,9 +498,9 @@
 					},
 					"7": {
 						"fill": "000000ff",
-						"kind": 1,
+						"kind": 1.0,
 						"name": "circle",
-						"parent": 3,
+						"parent": 3.0,
 						"subpaths": [
 							{
 								"a": [
@@ -539,9 +539,9 @@
 					},
 					"8": {
 						"fill": "000000ff",
-						"kind": 1,
+						"kind": 1.0,
 						"name": "path",
-						"parent": 3,
+						"parent": 3.0,
 						"subpaths": [
 							{
 								"a": [
@@ -592,7 +592,7 @@
 					},
 					"9": {
 						"fill": "1c130aff",
-						"kind": 1,
+						"kind": 1.0,
 						"name": "Path",
 						"subpaths": [
 							{
@@ -638,22 +638,22 @@
 						]
 					}
 				},
-				"next_id": 12,
+				"next_id": 12.0,
 				"roots": [
-					1,
-					2,
-					3,
-					9,
-					10,
-					11
+					1.0,
+					2.0,
+					3.0,
+					9.0,
+					10.0,
+					11.0
 				]
 			},
 			"terrain_family": "",
-			"tile_period": 0,
-			"version": 53,
+			"tile_period": 0.0,
+			"version": 53.0,
 			"vertices": {
 				"items": {},
-				"next_id": 1
+				"next_id": 1.0
 			}
 		},
 		"chef_svg_grid": {
@@ -1481,7 +1481,8 @@
 						"name": "path"
 					},
 					"2": {
-						"fill": "000000ff",
+						"fill": "00000000",
+						"hole_of": 1,
 						"layer": 2,
 						"loop": [
 							19,
@@ -1496,7 +1497,8 @@
 						"name": "hole"
 					},
 					"3": {
-						"fill": "000000ff",
+						"fill": "00000000",
+						"hole_of": 1,
 						"layer": 2,
 						"loop": [
 							27,
@@ -1507,7 +1509,8 @@
 						"name": "hole"
 					},
 					"4": {
-						"fill": "000000ff",
+						"fill": "00000000",
+						"hole_of": 1,
 						"layer": 2,
 						"loop": [
 							31,
@@ -1596,7 +1599,7 @@
 						"name": "SVGRepo_bgCarrier",
 						"opacity": 1.0,
 						"parent_id": -1,
-						"visible": false
+						"visible": true
 					},
 					{
 						"color_tag": "00000000",
@@ -1605,7 +1608,7 @@
 						"name": "SVGRepo_tracerCarrier",
 						"opacity": 1.0,
 						"parent_id": -1,
-						"visible": false
+						"visible": true
 					},
 					{
 						"color_tag": "00000000",
@@ -1623,7 +1626,7 @@
 						"name": "Layer 4",
 						"opacity": 1.0,
 						"parent_id": -1,
-						"visible": false
+						"visible": true
 					},
 					{
 						"color_tag": "00000000",
@@ -1632,7 +1635,7 @@
 						"name": "Layer 5",
 						"opacity": 1.0,
 						"parent_id": -1,
-						"visible": false
+						"visible": true
 					},
 					{
 						"color_tag": "00000000",
@@ -1641,7 +1644,7 @@
 						"name": "Layer 6",
 						"opacity": 1.0,
 						"parent_id": -1,
-						"visible": false
+						"visible": true
 					}
 				]
 			},

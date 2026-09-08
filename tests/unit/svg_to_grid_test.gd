@@ -241,6 +241,10 @@ func test_donut_becomes_two_faces_with_a_warning() -> void:
 	assert_size(doc.faces.ids(), 2)
 	assert_true(_warnings_contain(res["warnings"], "had a hole"))
 	var named := false
+	var outer_fid := -1
+	for fid in doc.faces.ids():
+		if doc.faces.get_face(fid).name != "hole":
+			outer_fid = fid
 	for fid in doc.faces.ids():
 		if doc.faces.get_face(fid).name == "hole":
 			named = true
@@ -248,6 +252,9 @@ func test_donut_becomes_two_faces_with_a_warning() -> void:
 			# doc comment (topmost-CONTAINING-polygon wins, no blending): an opaque same-color hole
 			# face is invisible and the "cutout" silently reads as solid fill.
 			assert_eq(doc.faces.get_face(fid).fill.a, 0.0)
+			# Linked to its own outer -- what lets CanvasView bridge/cut it on the canvas too, not
+			# just at bake time (see CanvasView._holes_by_parent / _draw_bridged_face_fill).
+			assert_eq(doc.faces.get_face(fid).hole_of, outer_fid)
 	assert_true(named)
 
 
@@ -449,10 +456,15 @@ func test_multi_hole_icon_glyph_keeps_its_cutouts_transparent() -> void:
 	assert_size(doc.faces.ids(), 4)
 	var opaque := 0
 	var transparent := 0
+	var outer_fid := -1
+	for fid in doc.faces.ids():
+		if doc.faces.get_face(fid).name != "hole":
+			outer_fid = fid
 	for fid in doc.faces.ids():
 		var f := doc.faces.get_face(fid)
 		if f.name == "hole":
 			assert_eq(f.fill.a, 0.0)
+			assert_eq(f.hole_of, outer_fid)  # all 3 cutouts link back to the SAME single outer
 			transparent += 1
 		else:
 			assert_eq(f.fill.a, 1.0)
