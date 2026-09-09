@@ -466,17 +466,22 @@ func _add_layer_row(layer_id: int, l: LayerData, sel_faces: Dictionary, sel_edge
 ## or more Holes (TopologyOps.find_holes) gets one further-indented "hole" child row per hole, right
 ## after that, in the same always-shown style.
 func _add_shape_rows(layer_id: int, shapes: Array, indent: float, sel_faces: Dictionary, sel_edges: Dictionary, sel_verts: Dictionary) -> void:
+	# Both lookups are BATCHED sweeps, not the per-shape `find_border`/`find_holes` queries -- each of
+	# those is a full face scan, so asking once per shape row made a single refresh quadratic in face
+	# count (~1.6 s combined on a 1447-shape asset). See TopologyOps.borders_by_parent.
+	var borders := TopologyOps.borders_by_parent(_doc)
+	var holes := TopologyOps.holes_by_parent(_doc)
 	var rows: Array[Dictionary] = []
 	var index := 0
 	for shape in shapes:
 		index += 1
 		var seed_id: int = shape["seed_id"]
 		rows.append({"seed_id": seed_id, "edge_ids": shape["edge_ids"], "indent": indent, "fallback_name": "Shape %d" % index})
-		var border_id := TopologyOps.find_border(_doc, seed_id)
+		var border_id: int = borders.get(seed_id, -1)
 		if border_id != -1:
 			rows.append({"seed_id": border_id, "edge_ids": TopologyOps.boundary_edge_ids(_doc, border_id),
 				"indent": indent + _SUBLAYER_INDENT, "fallback_name": "border"})
-		for hole_id in TopologyOps.find_holes(_doc, seed_id):
+		for hole_id in (holes.get(seed_id, []) as Array):
 			rows.append({"seed_id": hole_id, "edge_ids": TopologyOps.boundary_edge_ids(_doc, hole_id),
 				"indent": indent + _SUBLAYER_INDENT, "fallback_name": "hole"})
 	for i in rows.size():

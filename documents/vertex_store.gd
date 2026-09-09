@@ -31,10 +31,11 @@ func has(id: int) -> bool:
 	return _pos.has(id)
 
 
+## ONE dict lookup, not a has+index pair: the canvas draw path calls this once per face loop side per
+## frame (CanvasView._face_signature, _curved_face_points), so on a 15.6k-side asset the extra lookup
+## was thousands of redundant hashes a frame -- see CLAUDE.md "The per-frame draw path must stay linear".
 func get_pos(id: int) -> Vector2:
-	if _pos.has(id):
-		return _pos[id]
-	return Vector2.ZERO
+	return _pos.get(id, Vector2.ZERO)
 
 
 func set_pos(id: int, p: Vector2) -> void:

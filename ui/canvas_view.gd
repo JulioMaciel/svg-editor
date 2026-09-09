@@ -1262,9 +1262,59 @@ func _visible_world_rect() -> Rect2:
 	return Rect2(top_left, bottom_right - top_left)
 
 
+## `_visible_world_rect` grown by a FULL viewport on every side -- the world rect a face's own corner
+## positions must miss entirely before the draw path skips it. The margin is what makes the test safe
+## on a curved face: a bow is anchored to its chord's endpoints and bulges by its control offsets, so
+## only an offset exceeding a whole screen's width could pull geometry into view from outside this
+## rect, which is not a shape anyone authors. Cheap on purpose -- the whole point is to reject a face
+## using its loop's vertex positions alone (~3 us/1000 faces), before `_face_signature` walks its
+## edges (~20x that) and before anything is tessellated, triangulated or submitted. Matters only on
+## very large assets: a pasted-and-converted SVG can hold 1447 faces / 15.6k edges, where drawing
+## every one of them regardless of the viewport is most of the frame.
+func _cull_rect() -> Rect2:
+	var r := _visible_world_rect()
+	return r.grow_individual(r.size.x, r.size.y, r.size.x, r.size.y)
+
+
+## Whether `loop`'s own corner bbox overlaps `rect` -- the cull test above. Loop vertices only: no
+## edge lookups, no curve sampling, one dictionary read per corner.
+func _loop_intersects(loop: PackedInt32Array, rect: Rect2) -> bool:
+	if loop.is_empty():
+		return true  # nothing to test against; let the normal path reject it
+	var verts := _doc.vertices
+	var p := verts.get_pos(int(loop[0]))
+	var min_x := p.x
+	var max_x := p.x
+	var min_y := p.y
+	var max_y := p.y
+	for i in range(1, loop.size()):
+		p = verts.get_pos(int(loop[i]))
+		min_x = minf(min_x, p.x)
+		max_x = maxf(max_x, p.x)
+		min_y = minf(min_y, p.y)
+		max_y = maxf(max_y, p.y)
+	var end := rect.position + rect.size
+	return max_x >= rect.position.x and min_x <= end.x and max_y >= rect.position.y and min_y <= end.y
+
+
+## `_loop_intersects` for a lone edge: its two endpoints' bbox against the same padded rect.
+func _edge_intersects(e: EdgeData, rect: Rect2) -> bool:
+	var pa := _doc.vertices.get_pos(e.a)
+	var pb := _doc.vertices.get_pos(e.b)
+	var end := rect.position + rect.size
+	return maxf(pa.x, pb.x) >= rect.position.x and minf(pa.x, pb.x) <= end.x \
+		and maxf(pa.y, pb.y) >= rect.position.y and minf(pa.y, pb.y) <= end.y
+
+
 ## Test seam: the world-space rect currently visible (see _visible_world_rect).
 func view_visible_world_rect() -> Rect2:
 	return _visible_world_rect()
+
+
+## Test seam: whether face `fid` survives the draw path's viewport cull (see `_cull_rect`).
+func view_face_is_drawn(fid: int) -> bool:
+	var f := _doc.faces.get_face(fid)
+	return f != null and _loop_intersects(f.loop, _cull_rect())
 
 
 ## Sets the on-screen pixels-per-cell at zoom 1.0 (Settings-driven; default BASE_CELL_PX).
@@ -1495,6 +1545,7 @@ func _ghost(c: Color) -> Color:
 ## "Cross-kind drag is rejected outright".
 func _draw_faces_and_edges() -> void:
 	var holes_by_parent := _holes_by_parent()  # one linear pass, not one per face -- see its own doc comment
+	var cull := _cull_rect()
 	for layer_id in _doc.layers.order():
 		if not _doc.layers.is_visible(layer_id):
 			continue
@@ -1504,6 +1555,8 @@ func _draw_faces_and_edges() -> void:
 			var f := _doc.faces.get_face(fid)
 			if f.hidden:
 				continue
+			if not _loop_intersects(f.loop, cull):
+				continue  # far off-screen: skip before the far pricier signature/tessellation below
 			var pts := _face_points(f, fid)
 			if pts.size() < 3:
 				continue
@@ -1541,7 +1594,7 @@ func _draw_faces_and_edges() -> void:
 				if covered.has(eid):
 					continue
 				var e := _doc.edges.get_edge(eid)
-				if e != null:
+				if e != null and _edge_intersects(e, cull):
 					_draw_one_edge(e, eid, layer_opacity)
 	_prune_face_poly_cache()
 	_prune_face_hole_cache()
@@ -1860,14 +1913,22 @@ func _draw_vertices() -> void:
 	# already-derived face. Resolved as ONE sweep per frame rather than a per-vertex predicate: each
 	# of the three underlying queries is a linear scan, which made this loop quadratic.
 	var locked := ShapeComponentOps.instance_locked_vertices(_doc)
+	# A handle is a fixed few px wide however far out the zoom is, so unlike a face this culls
+	# against the plain visible rect (grown by one handle's own reach), not a padded one -- there is
+	# no curve bulge to account for. Tested FIRST: it is a pure arithmetic reject, where each of the
+	# gates below it costs a dictionary walk or more, once per vertex on a 15.6k-vertex asset.
+	var view := _visible_world_rect().grow((VERTEX_RADIUS + 8.0) / (_base_cell_px * _zoom))
 	for vid in _doc.vertices.ids():
+		var world := _doc.vertices.get_pos(vid)
+		if not view.has_point(world):
+			continue
 		if not _vertex_on_visible_layer(vid):
 			continue
 		if not _vertex_in_edit_scope(vid):
 			continue
 		if locked.has(vid):
 			continue
-		var p := _world_screen(_doc.vertices.get_pos(vid))
+		var p := _world_screen(world)
 		var selected := _selection != null and _selection.has(SelectionModel.Kind.VERTEX, vid)
 		var hovered := (_hover_kind == SelectionModel.Kind.VERTEX and _hover_id == vid) or _hover_preview_v.has(vid)
 		var r := VERTEX_RADIUS
@@ -1892,9 +1953,10 @@ func vertex_visible(vid: int) -> bool:
 ## layer and isn't itself per-shape hidden, or if it has no owner at all (orphan vertex, always
 ## shown).
 func _vertex_on_visible_layer(vid: int) -> bool:
-	var owners: Array[int] = _doc.edges.using_vertex(vid)
-	owners.append_array(_doc.faces.using_vertex(vid))
-	if owners.is_empty():
+	# `touches_vertex` rather than building (and discarding) an owners array just to ask whether one
+	# would be empty -- this runs once per vertex per redraw, see CLAUDE.md "The per-frame draw path
+	# must stay linear".
+	if not _doc.edges.touches_vertex(vid) and not _doc.faces.touches_vertex(vid):
 		return true
 	for eid in _doc.edges.using_vertex(vid):
 		var e := _doc.edges.get_edge(eid)
@@ -2574,29 +2636,45 @@ func _prune_face_poly_cache() -> void:
 ## recompute every frame for every face — one pass over the loop with no bezier evaluation and no
 ## per-point array building, which is exactly the work it lets us skip on a hit.
 func _face_signature(f: FaceData) -> PackedFloat32Array:
-	var sig := PackedFloat32Array()
+	var loop := f.loop
+	var n := loop.size()
 	var curved := _doc.curved_faces
-	sig.append(_quantized_unit() if curved else 0.0)
-	var n := f.loop.size()
+	# Presized + index-assigned, never `append`ed: this runs for EVERY face on EVERY redraw, and a
+	# growing PackedFloat32Array reallocates as it goes. `w` is the write head; the array is trimmed
+	# once at the end, since a straight side (or a loop side with no edge) writes fewer slots than the
+	# 8-per-side worst case reserved here.
+	var sig := PackedFloat32Array()
+	sig.resize(1 + n * 8)
+	sig[0] = _quantized_unit() if curved else 0.0
+	var w := 1
+	var verts := _doc.vertices
+	var edges := _doc.edges
 	for i in n:
-		var va := int(f.loop[i])
-		var pa := Vector2(_doc.vertices.get_pos(va))
-		sig.append(pa.x)
-		sig.append(pa.y)
+		var va := int(loop[i])
+		var pa := verts.get_pos(va)
+		sig[w] = pa.x
+		sig[w + 1] = pa.y
+		w += 2
 		if not curved:
 			continue
-		var eid := _doc.edges.find_between(va, int(f.loop[(i + 1) % n]))
-		sig.append(float(eid))
+		var eid := edges.find_between(va, int(loop[(i + 1) % n]))
+		sig[w] = float(eid)
+		w += 1
 		if eid == -1:
 			continue
-		var e := _doc.edges.get_edge(eid)
-		var c1 := e.effective_cp1()
-		var c2 := e.effective_cp2()
-		sig.append(float(e.curve))
-		sig.append(c1.x)
-		sig.append(c1.y)
-		sig.append(c2.x)
-		sig.append(c2.y)
+		var e := edges.get_edge(eid)
+		# Inlined `effective_cp1()`/`effective_cp2()`: the overwhelmingly common case is an edge with
+		# no multi-handle "force" extras, where both are just cp1/cp2 verbatim -- worth skipping two
+		# static calls per loop side per frame for.
+		var c1 := e.cp1 if e.extra_cp1.is_empty() else e.effective_cp1()
+		var c2 := e.cp2 if e.extra_cp2.is_empty() else e.effective_cp2()
+		sig[w] = float(e.curve)
+		sig[w + 1] = c1.x
+		sig[w + 2] = c1.y
+		sig[w + 3] = c2.x
+		sig[w + 4] = c2.y
+		w += 5
+	sig.resize(w)
 	return sig
 
 

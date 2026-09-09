@@ -1290,6 +1290,36 @@ static func cutting_holes_by_parent(doc: AssetDocument) -> Dictionary:
 	return out
 
 
+## Parent face id -> its own Border face id, one linear pass over the whole document -- the batched
+## form of `find_border`, which is itself a full face scan. The Layers panel asks for a border once
+## per shape row, which on a 1447-shape asset made ONE panel refresh 1447 full scans (~0.8 s
+## measured); the batched sweep is a single pass. Same "whole-document sweeps get a batched form"
+## rule as `cutting_holes_by_parent` right above and CLAUDE.md's "The per-frame draw path must stay
+## linear" -- `find_border` stays for the single-face callers.
+static func borders_by_parent(doc: AssetDocument) -> Dictionary:
+	var out: Dictionary = {}
+	for fid in doc.faces.ids():
+		var f := doc.faces.get_face(fid)
+		if f.border_of != -1 and not out.has(f.border_of):
+			out[f.border_of] = fid  # first wins, matching find_border's own first-hit scan
+	return out
+
+
+## Parent face id -> its own Hole face ids, one linear pass -- `find_holes`' batched form, and the
+## STRUCTURAL counterpart of `cutting_holes_by_parent` above: every `hole_of` child regardless of
+## its fill alpha, which is what a Layers-panel row (a hole is still its own row once recolored)
+## needs, where the draw/export cutout predicate is the narrower "still transparent" one.
+static func holes_by_parent(doc: AssetDocument) -> Dictionary:
+	var out: Dictionary = {}
+	for fid in doc.faces.ids():
+		var f := doc.faces.get_face(fid)
+		if f.hole_of != -1:
+			if not out.has(f.hole_of):
+				out[f.hole_of] = []
+			(out[f.hole_of] as Array).append(fid)
+	return out
+
+
 ## Fills the cycle enclosing grid-space point `p` with a new face on `layer`, returning its id — or
 ## -1 if `p` isn't enclosed, or a face already covers that exact loop. Convenience wrapper around
 ## `enclosing_loop` for callers/tests that want the whole bucket-fill in one call.
@@ -1902,7 +1932,7 @@ static func insert_vertex_on_edge(doc: AssetDocument, edge_id: int, pos: Vector2
 		_apply_curve(doc.edges.get_edge(e1), halves["curve_a"])
 		_apply_curve(doc.edges.get_edge(e2), halves["curve_b"])
 	for fid in doc.faces.ids():
-		_insert_into_loop(doc.faces.get_face(fid), a, b, v)
+		_insert_into_loop(doc, fid, a, b, v)
 	return v
 
 
@@ -1914,7 +1944,10 @@ static func _apply_curve(e: EdgeData, half: Dictionary) -> void:
 
 
 ## Inserts `v` between `a` and `b` in `f`'s loop if they are adjacent (either direction). No-op otherwise.
-static func _insert_into_loop(f: FaceData, a: int, b: int, v: int) -> void:
+static func _insert_into_loop(doc: AssetDocument, fid: int, a: int, b: int, v: int) -> void:
+	var f := doc.faces.get_face(fid)
+	if f == null:
+		return
 	var loop := f.loop
 	var n := loop.size()
 	for i in n:
@@ -1926,7 +1959,7 @@ static func _insert_into_loop(f: FaceData, a: int, b: int, v: int) -> void:
 				new_loop.append(int(loop[k]))
 				if k == i:
 					new_loop.append(v)
-			f.loop = new_loop
+			doc.faces.set_loop(fid, new_loop)
 			return
 
 
@@ -1958,7 +1991,7 @@ static func dissolve_vertex(doc: AssetDocument, vid: int) -> void:
 		if new_loop.size() < 3:
 			doc.faces.remove(fid)
 		else:
-			f.loop = new_loop
+			doc.faces.set_loop(fid, new_loop)
 	doc.vertices.remove(vid)
 
 
@@ -2035,7 +2068,7 @@ static func merge_vertices(doc: AssetDocument, ids: Array[int]) -> int:
 		if new_loop.size() < 3:
 			dead_faces.append(fid)
 		else:
-			f.loop = new_loop
+			doc.faces.set_loop(fid, new_loop)
 	for fid in dead_faces:
 		doc.faces.remove(fid)
 
@@ -2583,7 +2616,7 @@ static func _mirror_face_loop(doc: AssetDocument, fid: int, is_replace: Callable
 		new_loop.append(mv)
 	if mk1 != k1:
 		new_loop.append(mk1)
-	f.loop = new_loop
+	doc.faces.set_loop(fid, new_loop)
 
 	# Mirroring every kept-arc edge also produces the seam connection for free whenever that end
 	# IS exactly on-axis (mirroring (keep[-2], kp) yields (mirror(keep[-2]), kp) directly). An
@@ -2671,7 +2704,7 @@ static func flip_shape(doc: AssetDocument, target: Dictionary, axis: int) -> voi
 		if f != null:
 			var reversed_loop := f.loop.duplicate()
 			reversed_loop.reverse()
-			f.loop = reversed_loop
+			doc.faces.set_loop(int(f_id), reversed_loop)
 			if f.gradient != null:
 				# p0/p1 are ABSOLUTE world positions (see FaceGradient's own header comment), unlike
 				# a vertex-relative cp1/cp2 offset -- mirror them with the same axis2-reflection

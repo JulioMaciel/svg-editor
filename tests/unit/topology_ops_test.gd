@@ -3404,3 +3404,39 @@ func test_merge_vertices_drops_edges_that_collapse() -> void:
 	for eid in doc.edges.ids():
 		var e := doc.edges.get_edge(eid)
 		assert_ne(doc.edges.find_between(e.a, e.b), -1)
+
+
+# --- batched border/hole sweeps (the Layers panel's replacement for per-shape find_border/find_holes) ---
+
+func test_borders_by_parent_matches_find_border_for_every_shape() -> void:
+	var doc := AssetDocument.new()
+	var base := doc.layers.order()[0]
+	var a := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, base, Color.RED)
+	var b := TopologyOps.add_default_shape(doc, Vector2i(40, 40), 4, base, Color.BLUE)
+	var border_a := TopologyOps.add_border(doc, a)
+	var by_parent := TopologyOps.borders_by_parent(doc)
+	assert_eq(int(by_parent.get(a, -1)), border_a)
+	assert_eq(int(by_parent.get(a, -1)), TopologyOps.find_border(doc, a))
+	assert_eq(int(by_parent.get(b, -1)), TopologyOps.find_border(doc, b))  # both -1: b has none
+
+
+func test_holes_by_parent_matches_find_holes_and_is_structural() -> void:
+	var doc := AssetDocument.new()
+	var base := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 8, base, Color.RED)
+	var hole := TopologyOps.add_hole(doc, fid)
+	assert_true(hole != -1)
+	assert_eq(TopologyOps.holes_by_parent(doc).get(fid, []), TopologyOps.find_holes(doc, fid))
+	# Recoloring a hole opaque stops it CUTTING but it is still structurally a hole -- it keeps its
+	# own Layers-panel row, which is exactly why the panel uses this sweep and not the cutting one.
+	doc.faces.set_fill(hole, Color.GREEN)
+	assert_eq(TopologyOps.holes_by_parent(doc).get(fid, []), [hole])
+	assert_false(TopologyOps.cutting_holes_by_parent(doc).has(fid))
+
+
+func test_holes_by_parent_empty_for_a_document_with_none() -> void:
+	var doc := AssetDocument.new()
+	var base := doc.layers.order()[0]
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, base, Color.RED)
+	assert_true(TopologyOps.holes_by_parent(doc).is_empty())
+	assert_true(TopologyOps.borders_by_parent(doc).is_empty())

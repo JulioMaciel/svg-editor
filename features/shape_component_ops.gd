@@ -377,7 +377,7 @@ static func _resync_one_shape_instance(doc: AssetDocument, instance_fid: int) ->
 		new_loop.append(int(inst.instance_vertex_map[int(v)]))
 	if inst.instance_flip_h:
 		new_loop.reverse()
-	inst.loop = new_loop
+	doc.faces.set_loop(instance_fid, new_loop)
 	inst.pattern_recipe = master.pattern_recipe
 	if master.gradient != null:
 		var g := master.gradient.clone()

@@ -235,3 +235,65 @@ func test_json_round_trip_preserves_order() -> void:
 	var s2 := FaceStore.new()
 	s2.from_json(d)
 	assert_eq(s2.ids_in_layer(0), [b, a])
+
+
+# --- _by_vertex index (using_vertex/touches_vertex are O(1) lookups now, not full scans) ---
+
+func test_using_vertex_after_remove() -> void:
+	var s := FaceStore.new()
+	var f := s.add(PackedInt32Array([1, 2, 3]), 0, Color.GREEN)
+	s.remove(f)
+	assert_empty(s.using_vertex(2))
+	assert_false(s.touches_vertex(2))
+
+
+func test_set_loop_repoints_the_index() -> void:
+	var s := FaceStore.new()
+	var f := s.add(PackedInt32Array([1, 2, 3]), 0, Color.GREEN)
+	s.set_loop(f, PackedInt32Array([4, 5, 6]))
+	assert_empty(s.using_vertex(2))
+	assert_has(s.using_vertex(5), f)
+	assert_eq(s.get_face(f).loop, PackedInt32Array([4, 5, 6]))
+
+
+func test_using_vertex_lists_a_face_once_per_repeated_vertex() -> void:
+	var s := FaceStore.new()
+	var f := s.add(PackedInt32Array([1, 2, 1, 3]), 0, Color.GREEN)
+	assert_eq(s.using_vertex(1).size(), 1)
+	s.remove(f)
+	assert_empty(s.using_vertex(1))
+
+
+func test_two_faces_sharing_a_vertex_both_listed() -> void:
+	var s := FaceStore.new()
+	var a := s.add(PackedInt32Array([1, 2, 3]), 0, Color.GREEN)
+	var b := s.add(PackedInt32Array([2, 4, 5]), 0, Color.RED)
+	assert_has(s.using_vertex(2), a)
+	assert_has(s.using_vertex(2), b)
+	s.remove(a)
+	assert_eq(s.using_vertex(2), [b] as Array[int])
+
+
+func test_add_with_id_redefining_an_id_repoints_the_index() -> void:
+	var s := FaceStore.new()
+	var f := s.add(PackedInt32Array([1, 2, 3]), 0, Color.GREEN)
+	s.add_with_id(f, FaceData.new(PackedInt32Array([7, 8, 9]), 0, Color.RED))
+	assert_empty(s.using_vertex(2))
+	assert_has(s.using_vertex(8), f)
+
+
+func test_index_survives_json_round_trip() -> void:
+	var s := FaceStore.new()
+	var f := s.add(PackedInt32Array([1, 2, 3]), 0, Color.GREEN)
+	var t := FaceStore.new()
+	t.from_json(s.to_json())
+	assert_has(t.using_vertex(2), f)
+	assert_true(t.touches_vertex(3))
+	assert_false(t.touches_vertex(9))
+
+
+func test_clear_empties_the_index() -> void:
+	var s := FaceStore.new()
+	s.add(PackedInt32Array([1, 2, 3]), 0, Color.GREEN)
+	s.clear()
+	assert_false(s.touches_vertex(1))

@@ -279,6 +279,23 @@ the real store — run it before and after anything touching the draw or resync 
 a kind" above): a parent-fid → hole-fid-array index built in ONE pass over `_doc.faces.ids()` per
 `_draw_faces_and_edges()` call, never a per-face lookup — the overwhelming majority of documents have
 zero holes, so the branch it gates (`CanvasView._draw_bridged_face_fill`) never runs at all for them.
+(4) **`using_vertex` is O(result) in BOTH stores**, backed by a `_by_vertex` index (`EdgeStore`'s
+rides the existing `_index_add`/`_index_remove` hooks, so `set_endpoints` already maintains it;
+`FaceStore`'s is new and carries the matching rule — **never write `FaceData.loop` directly, use
+`FaceStore.set_loop`**, the exact counterpart of `set_endpoints`). Both used to scan the whole store,
+and `CanvasView._draw_vertices` asks them once PER VERTEX via `_vertex_on_visible_layer` — on the
+1447-face/15.6k-vertex asset a converted SVG produces (see "An asset has a kind"), that ONE sweep
+measured **~92 seconds per redraw**, now ~25ms. `touches_vertex` is the allocation-free
+"is it used at all" form, for gates that only ever asked that. `TopologyOps.borders_by_parent`/
+`holes_by_parent` are the same treatment for the Layers panel: `find_border`/`find_holes` are each a
+full face scan and `_add_shape_rows` called them once per shape row (~1.6 s per refresh at 1447
+shapes, now ~1.9ms) — the per-face forms stay for single-face callers. (5) **The draw path culls
+against the viewport** (`CanvasView._cull_rect`, `_loop_intersects`, `_edge_intersects`, plus the
+plain visible-rect test opening `_draw_vertices`): a face is rejected on its loop's corner positions
+alone, before `_face_signature` walks its edges (~20x pricier) and before anything is tessellated or
+submitted. The cull rect is the visible rect grown by a FULL viewport on every side, which is what
+makes it safe on a curved face — a bow is anchored to its chord's endpoints, so only a control offset
+wider than the whole screen could pull geometry in from outside it.
 
 **Face polygons are tessellated and triangulated once, then cached (`CanvasView._face_poly_cache`).**
 The model-side fixes above left the DRAW side as the real curve-handle-drag bottleneck: ~18ms/frame

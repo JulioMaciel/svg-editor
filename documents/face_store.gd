@@ -10,6 +10,16 @@ extends RefCounted
 var _faces: Dictionary[int, FaceData] = {}
 var _order: Array[int] = []
 var _next_id: int = 1
+## Loop-membership index backing using_vertex: vertex id -> the face ids whose loop references it,
+## in insertion order. The FaceStore twin of EdgeStore's `_by_vertex`, and it exists for the same
+## reason: using_vertex used to scan every face (walking every loop), and CanvasView._draw_vertices
+## asks it once PER VERTEX, which made a redraw O(vertices x faces x loop) -- on a 15.6k-vertex/
+## 1447-face asset that sweep measured ~92 SECONDS per frame together with the edge one. A face is
+## listed at most ONCE per vertex however many times its loop repeats it, matching what the old
+## `has_vertex` scan returned. The one thing that must never happen is a face's `loop` being written
+## directly from outside -- use `set_loop`, or the index is stranded (the same rule EdgeStore's
+## `set_endpoints` carries for `_by_pair`).
+var _by_vertex: Dictionary[int, PackedInt32Array] = {}
 
 
 func add(loop: PackedInt32Array, layer: int, fill: Color) -> int:
@@ -17,15 +27,61 @@ func add(loop: PackedInt32Array, layer: int, fill: Color) -> int:
 	_next_id += 1
 	_faces[id] = FaceData.new(loop, layer, fill)
 	_order.append(id)
+	_index_add(id, loop)
 	return id
 
 
 func add_with_id(id: int, f: FaceData) -> void:
+	var existing := get_face(id)
+	if existing != null:
+		_index_remove(id, existing.loop)  # this id is being redefined, not just re-ordered
 	_faces[id] = f
 	if not _order.has(id):
 		_order.append(id)
 	if id >= _next_id:
 		_next_id = id + 1
+	_index_add(id, f.loop)
+
+
+## The only sanctioned way to rewrite an existing face's loop -- writing f.loop directly would leave
+## `_by_vertex` pointing at the old vertices. The FaceStore counterpart of EdgeStore.set_endpoints.
+func set_loop(id: int, loop: PackedInt32Array) -> void:
+	var f := get_face(id)
+	if f == null:
+		return
+	_index_remove(id, f.loop)
+	f.loop = loop
+	_index_add(id, loop)
+
+
+func _index_add(id: int, loop: PackedInt32Array) -> void:
+	var seen: Dictionary[int, bool] = {}
+	for v in loop:
+		var vid := int(v)
+		if seen.has(vid):
+			continue  # a repeated vertex must not list the face twice -- using_vertex returns each face once
+		seen[vid] = true
+		var ids: PackedInt32Array = _by_vertex.get(vid, PackedInt32Array())
+		ids.append(id)
+		_by_vertex[vid] = ids
+
+
+func _index_remove(id: int, loop: PackedInt32Array) -> void:
+	var seen: Dictionary[int, bool] = {}
+	for v in loop:
+		var vid := int(v)
+		if seen.has(vid) or not _by_vertex.has(vid):
+			continue
+		seen[vid] = true
+		var ids: PackedInt32Array = _by_vertex[vid]
+		var at := ids.find(id)
+		if at == -1:
+			continue
+		ids.remove_at(at)
+		if ids.is_empty():
+			_by_vertex.erase(vid)
+		else:
+			_by_vertex[vid] = ids
 
 
 func get_face(id: int) -> FaceData:
@@ -39,6 +95,9 @@ func has(id: int) -> bool:
 
 
 func remove(id: int) -> void:
+	var f := get_face(id)
+	if f != null:
+		_index_remove(id, f.loop)
 	_faces.erase(id)
 	_order.erase(id)
 
@@ -101,13 +160,20 @@ func ids() -> Array[int]:
 
 
 ## Ids of all faces whose loop references vertex `v` (for cascade-delete).
+## O(result) via `_by_vertex`; used to scan every face and walk every loop, which CanvasView's
+## per-vertex draw gate made quadratic -- see `_by_vertex`. Insertion order, as the old scan returned.
 func using_vertex(v: int) -> Array[int]:
 	var out: Array[int] = []
-	for id in _faces:
-		var f: FaceData = _faces[id]
-		if f.has_vertex(v):
-			out.append(int(id))
+	if not _by_vertex.has(v):
+		return out
+	for id in _by_vertex[v]:
+		out.append(int(id))
 	return out
+
+
+## Whether ANY face loop references `v` -- the allocation-free form of `not using_vertex(v).is_empty()`.
+func touches_vertex(v: int) -> bool:
+	return _by_vertex.has(v)
 
 
 func ids_in_layer(layer: int) -> Array[int]:
@@ -196,6 +262,7 @@ func size() -> int:
 func clear() -> void:
 	_faces.clear()
 	_order.clear()
+	_by_vertex.clear()
 	_next_id = 1
 
 
@@ -284,7 +351,9 @@ func from_json(d: Dictionary) -> void:
 	_next_id = int(d.get("next_id", 1))
 	var items: Dictionary = d.get("items", {})
 	for key in items:
-		_faces[int(key)] = FaceData.from_json(items[key])
+		var f := FaceData.from_json(items[key])
+		_faces[int(key)] = f
+		_index_add(int(key), f.loop)
 	if d.has("order"):
 		for id in d["order"]:
 			_order.append(int(id))

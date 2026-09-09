@@ -432,7 +432,7 @@ static func _resync_one_instance(doc: AssetDocument, instance_root_id: int) -> v
 			new_loop.append(int(root.instance_vertex_map[int(v)]))
 		if root.instance_flip_h:
 			new_loop.reverse()
-		inst_f.loop = new_loop
+		doc.faces.set_loop(inst_fid, new_loop)
 		inst_f.name = mf.name
 		inst_f.pattern_recipe = mf.pattern_recipe
 		if mf.gradient != null:

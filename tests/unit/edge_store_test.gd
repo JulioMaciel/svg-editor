@@ -193,3 +193,54 @@ func test_index_survives_a_document_snapshot_restore() -> void:
 	assert_eq(doc.edges.find_between(v0, v1), -1)
 	doc.restore(snap)
 	assert_eq(doc.edges.find_between(v0, v1), eid)
+
+
+# --- _by_vertex index (using_vertex/touches_vertex are O(1) lookups now, not full scans) ---
+
+func test_using_vertex_after_remove() -> void:
+	var s := EdgeStore.new()
+	var e := s.add(1, 2, 0)
+	s.remove(e)
+	assert_empty(s.using_vertex(1))
+	assert_false(s.touches_vertex(2))
+
+
+func test_set_endpoints_repoints_the_vertex_index() -> void:
+	var s := EdgeStore.new()
+	var e := s.add(1, 2, 0)
+	s.set_endpoints(e, 1, 3)
+	assert_has(s.using_vertex(1), e)
+	assert_has(s.using_vertex(3), e)
+	assert_empty(s.using_vertex(2))
+
+
+func test_touches_vertex_matches_using_vertex() -> void:
+	var s := EdgeStore.new()
+	s.add(1, 2, 0)
+	assert_true(s.touches_vertex(1))
+	assert_false(s.touches_vertex(9))
+
+
+func test_two_edges_on_a_shared_vertex_both_listed() -> void:
+	var s := EdgeStore.new()
+	var a := s.add(1, 2, 0)
+	var b := s.add(2, 3, 0)
+	assert_eq(s.using_vertex(2).size(), 2)
+	s.remove(a)
+	assert_eq(s.using_vertex(2), [b] as Array[int])
+
+
+func test_vertex_index_survives_json_round_trip() -> void:
+	var s := EdgeStore.new()
+	var e := s.add(1, 2, 0)
+	var t := EdgeStore.new()
+	t.from_json(s.to_json())
+	assert_has(t.using_vertex(2), e)
+	assert_false(t.touches_vertex(9))
+
+
+func test_clear_empties_the_vertex_index() -> void:
+	var s := EdgeStore.new()
+	s.add(1, 2, 0)
+	s.clear()
+	assert_false(s.touches_vertex(1))

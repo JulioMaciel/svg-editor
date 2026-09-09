@@ -1347,3 +1347,63 @@ func test_face_hole_cache_clears_on_document_switch() -> void:
 	assert_not_empty(c._face_hole_cache)
 	c.set_document(AssetDocument.new())
 	assert_empty(c._face_hole_cache)
+
+
+# --- viewport cull (see CanvasView._cull_rect) ---
+
+func test_face_in_view_is_drawn() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.size = Vector2(240, 240)
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(4, 4), 2, layer, Color.RED)
+	c.set_document(doc)
+	c.set_base_cell_px(24.0)
+	c.set_zoom(1.0)  # visible world rect is (-2.5,-2.5) 10x10 -- the shape sits inside it
+	assert_true(c.view_face_is_drawn(fid))
+
+
+func test_face_just_outside_the_viewport_is_still_drawn() -> void:
+	# The cull rect is padded by a FULL viewport on every side precisely so a curved edge's bulge can
+	# never be culled away -- a face sitting just off-screen must survive the test.
+	var c := CanvasView.new()
+	_mount(c)
+	c.size = Vector2(240, 240)
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(12, 12), 2, layer, Color.RED)  # corners 10..14
+	c.set_document(doc)
+	c.set_base_cell_px(24.0)
+	c.set_zoom(1.0)  # visible: (-2.5,-2.5) 10x10, so the shape is off-screen; padded: (-12.5,-12.5) 30x30
+	assert_true(c.view_face_is_drawn(fid))
+
+
+func test_face_far_outside_the_viewport_is_culled() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.size = Vector2(240, 240)
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var near := TopologyOps.add_default_shape(doc, Vector2i(4, 4), 2, layer, Color.RED)
+	var far := TopologyOps.add_default_shape(doc, Vector2i(4000, 4000), 2, layer, Color.BLUE)
+	c.set_document(doc)
+	c.set_base_cell_px(24.0)
+	c.set_zoom(1.0)
+	assert_true(c.view_face_is_drawn(near))
+	assert_false(c.view_face_is_drawn(far))
+
+
+func test_zooming_out_brings_a_culled_face_back() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.size = Vector2(240, 240)
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(200, 200), 2, layer, Color.RED)
+	c.set_document(doc)
+	c.set_base_cell_px(24.0)
+	c.set_zoom(1.0)
+	assert_false(c.view_face_is_drawn(fid))
+	c.set_zoom(0.05)  # 240 px / (24 * 0.05) = 200 cells across -- the shape is back in range
+	assert_true(c.view_face_is_drawn(fid))
