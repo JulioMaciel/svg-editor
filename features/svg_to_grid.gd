@@ -11,12 +11,15 @@ extends RefCounted
 ## can reach the grid-only features (Components/Instances, node-graph textures, per-vertex colours,
 ## Borders, side tags, mirror), none of which have an SVG counterpart.
 ##
-## Lossy in exactly five places, each of which reports a warning rather than degrading silently:
-## holes (a grid face is one closed loop, so a hole becomes its own shape), strokes (a Border's
-## outward offset is hard-coded to 1 grid unit, so an SVG's float stroke width is only approximated),
-## open/unfilled strokes (a ribbon face is straight-edged), clip paths (applying one needs Clipper,
-## which would flatten away the very curves this conversion exists to preserve), and `needs_raster`
-## nodes (which carry no geometry at all).
+## Lossy in exactly four places, each of which reports a warning rather than degrading silently:
+## strokes (a Border's outward offset is hard-coded to 1 grid unit, so an SVG's float stroke width is
+## only approximated), open/unfilled strokes (a ribbon face is straight-edged), clip paths (applying
+## one needs Clipper, which would flatten away the very curves this conversion exists to preserve),
+## and `needs_raster` nodes (which carry no geometry at all). A hole subpath is NOT one of these --
+## it becomes its own transparent face linked via `FaceData.hole_of` (`TopologyOps.add_hole`'s own
+## representation, now a first-class grid-model feature -- see .claude/docs/HOLES.md), and
+## `StrokeBoundarySampler`'s grid branch bakes it as a genuine cutout in both the SDF and the colour
+## pass, not merely a same-shape approximation. No warning: nothing is actually lost.
 
 ## Bezier flatness unit for the throwaway polylines used to classify holes and to build ribbon
 ## faces. Matches SvgFlatten.DEFAULT_UNIT so both agree about what a ring's shape is.
@@ -258,12 +261,13 @@ static func _emit_path(n: SvgNode, xf: Transform2D, layer_id: int, doc: AssetDoc
 		# through it). Alpha 0 is what actually punches a visible hole; the RGB channels are
 		# kept so recoloring later (bump the alpha back up) restores the source's own hole color.
 		doc.faces.set_fill(fid, Color(n.fill.r, n.fill.g, n.fill.b, 0.0))
-		# Linked to its own outer's face (CanvasView.hole_of) so the CANVAS -- not just the bake --
-		# can cut a real visible hole (SvgFlatten.bridged_polygon), rather than a transparent overlay
-		# sitting as an invisible no-op over the parent's already-opaque, already-painted pixels.
+		# Linked to its own outer's face (FaceData.hole_of, same field TopologyOps.add_hole's own
+		# "Add Hole" writes) so BOTH the canvas (CanvasView._draw_bridged_face_fill) and the export
+		# bake (StrokeBoundarySampler's grid branch) cut a genuine hole -- not just a same-colour
+		# transparent overlay. No warning: this is the grid model's real, first-class representation
+		# of a hole, not a degraded approximation of one -- see .claude/docs/HOLES.md.
 		if fid_of_ring.has(hole_parent[i]):
 			doc.faces.get_face(fid).hole_of = fid_of_ring[hole_parent[i]]
-		warnings.append("node \"%s\" had a hole -- converted as a transparent shape on top, not a real hole (a grid face is one closed loop)" % _label(n))
 
 
 ## Maps each ring index to -1 (an outer) or the ring index of the OUTER it is a hole of.

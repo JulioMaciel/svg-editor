@@ -91,7 +91,8 @@ Project knowledge split across in-repo, version-controlled files:
   subtraction, Clipper stroke-to-outline conversion and analytic clip paths, the canvas draw path and its cache, the node
   dock, the three tools, what Borders and Lines become in SVG terms, the one-way `SvgToGrid`
   conversion behind the Assets column's "Copy as Grid Asset" (auto grid scale-up, exact cubic
-  carry-over, five documented lossy spots), and the known gaps — see
+  carry-over, four documented lossy spots — a hole subpath is no longer one of them, see
+  `HOLES.md`), and the known gaps — see
   Standing decisions "An asset has a kind"),
   `HOLES.md` (a Hole — a second face that cuts a real transparent cutout through its parent's own
   fill, `FaceData.hole_of` — added via the Layers panel's "Add Hole", the Border precedent's UI/UX

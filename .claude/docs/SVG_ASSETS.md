@@ -347,11 +347,17 @@ each) rather than degrading silently:
 
 | SVG | Becomes | Why lossy |
 |---|---|---|
-| Hole subpath | Its own **transparent** face, named `hole`, on top, linked to its outer via `FaceData.hole_of` | A grid face is one closed loop; `StrokeBoundarySampler` hard-codes `"holes": []` for a grid doc. Classified by `SvgFlatten.classify_rings` verbatim, so the split agrees with what the bake would have drawn. Transparent, not the parent's own opaque colour: the bake picks a pixel's colour by topmost-*containing*-polygon with no blending (`PolygonSdf.nearest_polygon_index`), so a same-colour hole face is invisible there and the cutout silently reads as solid fill — the RGB channels survive so recolouring later (raise the alpha) restores the source's own hole colour. `hole_of` is what additionally lets the CANVAS cut a real visible hole too (below) rather than just the export |
 | Stroke on a filled shape | A Border (`TopologyOps.add_border`) filled with the stroke colour | The Border's outward offset is hard-coded to 1 grid unit in `add_border` **and** `resync_borders`; a float stroke width is only approximated. Widening it would need a new persisted per-face field |
 | Stroke with no fill (open or closed) | A ribbon Line face (`add_line_shape`) | A ribbon is straight-edged — the one place a curve genuinely cannot survive |
 | `clip-path` | Nothing; geometry converts uncut | Applying a clip needs Clipper, which would flatten away the very curves this exists to preserve |
 | `needs_raster` node | Nothing | It carries no geometry in the first place |
+
+A hole subpath is deliberately NOT in this table — it reports no warning at all, because it isn't a
+degradation. It becomes its own face, named `hole`, transparent, linked to its outer via
+`FaceData.hole_of` (`_hole_parents` reuses `SvgFlatten.classify_rings` verbatim, so the split agrees
+with what the bake would have drawn) — the exact same representation `TopologyOps.add_hole`'s "Add
+Hole" now mints directly on a grid asset (see .claude/docs/HOLES.md). Full detail, including why the
+fill stays transparent rather than the parent's own opaque colour, in that doc's "Creation" section.
 
 Groups become layers, in `draw_list` paint order, reusing the layer `AssetDocument._init` always
 creates so no stray empty "Layer 1" sits underneath. `LayerData.parent_id` allows exactly one level
@@ -371,35 +377,41 @@ Layers panel forever with nothing in them. Never prunes the very last remaining 
 `AssetDocument`'s own "always at least one layer" invariant even when the whole source converts to no
 geometry at all.
 
-### Holes on the canvas, not just at bake time — `FaceData.hole_of`
+### Holes on the canvas AND at bake time — `FaceData.hole_of`
 
-A transparent hole face is enough for the bake (above) but NOT for the editor canvas: plain Godot
-alpha-over compositing never erases already-painted opaque pixels, so a transparent triangle drawn
-on top of an opaque one is a no-op — the parent's own opaque colour just stays visible underneath,
-and the "hole" never actually shows. That was the whole bug: a converted multi-hole icon looked like
-one solid blob in the editor even though it exported correctly.
+A transparent hole face alone is not enough for either the editor canvas or (until `HOLES.md`'s
+export fix) the bake: plain Godot alpha-over compositing never erases already-painted opaque pixels,
+so a transparent triangle drawn on top of an opaque one is a no-op on the canvas — the parent's own
+opaque colour just stays visible underneath, and the "hole" never actually shows; the equivalent gap
+existed at bake time too, before `StrokeBoundarySampler`'s grid branch learned to read `hole_of`. A
+converted multi-hole icon used to look like one solid blob in the editor even though it exported
+(the colour pass, at least) correctly.
 
-`FaceData.hole_of` (-1: not a hole; else the parent face id) is a purely editor-render hint the bake
-never reads — the transparent fill alone is already sufficient there. `CanvasView._holes_by_parent`
-builds a parent-fid -> hole-fid-ARRAY index in one linear pass over the whole document (see CLAUDE.md
-"The per-frame draw path must stay linear" — a per-face document scan instead would make a redraw
-quadratic), counting only a hole whose OWN fill is still fully transparent: recolour one and it
-reverts to an ordinary separately-drawn translucent face, which plain alpha-over already renders
-correctly. `CanvasView._draw_bridged_face_fill` then reuses `SvgFlatten.bridged_polygon` — the exact
-keyhole/bridge-cut technique `_draw_svg_tree` already uses for an SVG node's own holes — splicing
-each hole ring into the outer ring via a zero-width seam so `Geometry2D.triangulate_polygon` (which
-has no holes API) produces one polygon with the holes genuinely cut out, instead of the
-`_face_poly_cache`-triangulated plain loop. A SEPARATE cache (`_face_hole_cache`), not an overwrite
-of `_face_poly_cache`: selection outline, hover highlight and boundary-edge drawing all keep tracing
-the face's own plain loop unaffected — the bridge seam would show as a spurious spike on an outline.
-Flat colour only for now; a gradient/pattern-filled holed face falls back to the plain (holes
-invisible) draw, since every hole-bearing face this pipeline produces is flat-filled.
+`FaceData.hole_of` (-1: not a hole; else the parent face id) now drives BOTH. `CanvasView
+._holes_by_parent` delegates to `TopologyOps.cutting_holes_by_parent` — a parent-fid -> hole-fid-ARRAY
+index built in one linear pass over the whole document (see CLAUDE.md "The per-frame draw path must
+stay linear" — a per-face document scan instead would make a redraw quadratic), counting only a hole
+whose OWN fill is still fully transparent: recolour one and it reverts to an ordinary
+separately-drawn translucent face, which plain alpha-over already renders correctly. The SAME
+predicate is what `StrokeBoundarySampler`'s grid branch uses to pull a cutting hole's own polygon out
+of `polygons` and return it as its parent's own `holes[]` entry for `PolygonSdf` to genuinely
+subtract — see `.claude/docs/HOLES.md` for that half. On the canvas, `CanvasView
+._draw_bridged_face_fill` reuses `SvgFlatten.bridged_polygon` — the exact keyhole/bridge-cut
+technique `_draw_svg_tree` already uses for an SVG node's own holes — splicing each hole ring into
+the outer ring via a zero-width seam so `Geometry2D.triangulate_polygon` (which has no holes API)
+produces one polygon with the holes genuinely cut out, instead of the `_face_poly_cache`-triangulated
+plain loop. A SEPARATE cache (`_face_hole_cache`), not an overwrite of `_face_poly_cache`: selection
+outline, hover highlight and boundary-edge drawing all keep tracing the face's own plain loop
+unaffected — the bridge seam would show as a spurious spike on an outline. Flat colour only for now
+on the canvas; a gradient/pattern-filled holed face falls back to the plain (holes invisible) draw,
+since every hole-bearing face this pipeline produces is flat-filled.
 
 `hole_of` gets the identical repoint-on-copy treatment `border_of` already has in
-`TopologyOps.duplicate_layer` (repoint at the COPY's own parent, not the original) — but, unlike
-`border_of`, it is NOT yet threaded through `ClipboardOps`' copy/paste remap or Shape-Component
-instancing, so a hole face copied through either of those keeps pointing at its original parent
-until that gets the same treatment.
+`TopologyOps.duplicate_layer` (repoint at the COPY's own parent, not the original) and is now also
+threaded through `ClipboardOps`' copy/paste remap, same as `border_of`. Still NOT synced through
+Shape-Component instancing (`ShapeComponentOps.can_become_shape_component` refuses on `hole_of != -1`
+outright, and a master WITH holes has no `_sync_hole` twin of `_sync_border`) — a known, documented
+gap, see `.claude/docs/HOLES.md`'s own "Known gaps".
 
 ### The SVG chip
 

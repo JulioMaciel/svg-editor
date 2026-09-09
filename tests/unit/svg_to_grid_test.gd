@@ -224,7 +224,10 @@ func test_only_bowed_segments_become_cubic() -> void:
 
 # --- holes -----------------------------------------------------------------------------------
 
-func test_donut_becomes_two_faces_with_a_warning() -> void:
+## No warning -- a hole subpath is no longer a lossy conversion (see SvgToGrid's own header comment
+## and .claude/docs/HOLES.md): it becomes the grid model's real, first-class hole representation,
+## genuinely cut on both the canvas and the export bake, not a degraded approximation.
+func test_donut_becomes_two_faces_with_no_warning() -> void:
 	var src := _svg_doc()
 	var n := _add_path(src, "ring")
 	n.subpaths.append(_square(Vector2.ZERO, 20.0))
@@ -239,7 +242,7 @@ func test_donut_becomes_two_faces_with_a_warning() -> void:
 	var res := SvgToGrid.convert(src)
 	var doc: AssetDocument = res["doc"]
 	assert_size(doc.faces.ids(), 2)
-	assert_true(_warnings_contain(res["warnings"], "had a hole"))
+	assert_false(_warnings_contain(res["warnings"], "hole"))
 	var named := false
 	var outer_fid := -1
 	for fid in doc.faces.ids():
