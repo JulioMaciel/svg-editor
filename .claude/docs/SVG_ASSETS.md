@@ -257,6 +257,15 @@ Gradients reuse the exact two paths a grid face uses, so they look identical acr
   only route to a clipboard paste is Ctrl+Shift+V — the button path is *New → SVG asset → Paste
   SVG*, grafting into the fresh empty tree (`_paste_svg`'s existing two-branch body needs no change
   for this).
+- **`Open SVG` (file bar, next to `Import`)** — `EditorShell._open_svg`/`_on_open_svg_path`, a real
+  `.svg`-file counterpart to `Paste SVG` that reads straight off disk (`FileAccess`, not the OS
+  clipboard) through the same `SvgImport.parse` entry point. Lives on the ribbon rather than in
+  `SvgActionsPanel` on purpose — it has to be reachable from a grid document too — and deliberately
+  does NOT share `_paste_svg`'s graft-into-the-open-doc branch: opening a file always mints a
+  brand-new asset (`_on_open_path`'s mint-key/serialize/adopt sequence), keyed off the filename
+  (`_svg_key_base`, sanitized, `_unique_key` disambiguates a repeat open), so the document already
+  open is never mutated and the action never needs an undo step. Remembers the last picked
+  directory (`SettingsKeys.EDITOR_LAST_SVG_DIR`) separately from the `.svgart` dialogs' `_projects_dir()`.
 - **New-kind chooser** — `New` (ribbon), the Assets column's `+ New` footer, and Ctrl+N
   (`ShortcutActions.FILE_NEW`) all route through `EditorShell._new()`, which now opens a 2-item
   `PopupMenu` (`_new_kind_menu`, `EditorShell.NewKind`) at the cursor instead of creating a document

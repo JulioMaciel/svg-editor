@@ -190,6 +190,7 @@ var _name_label := Label.new()
 var _size_label := Label.new()
 var _save_dialog: FileDialog
 var _open_dialog: FileDialog
+var _svg_open_dialog: FileDialog  # "Open SVG" file-bar button -- picks an .svg file off disk (see _on_open_svg_path)
 
 # Debounced dirty-tracking writer (see Autosaver) for the document — the game-wide libraries'
 # equivalent lives inside TextureWorkspace.
@@ -874,6 +875,7 @@ func _build_file_bar() -> PanelContainer:
 
 	hb.add_child(_file_button("New", _new))
 	hb.add_child(_file_button("Import", _open))
+	hb.add_child(_file_button("Open SVG", _open_svg))
 	hb.add_child(_file_button("Save Copy", _save_as))
 
 	# Splitter separates the file actions above from Settings -- opens the single Settings popup
@@ -954,6 +956,9 @@ func _build_dialogs() -> void:
 	_save_dialog.file_selected.connect(_on_save_path)
 	_open_dialog = _make_file_dialog(FileDialog.FILE_MODE_OPEN_FILE, "Import .svgart file", proj_filter)
 	_open_dialog.file_selected.connect(_on_open_path)
+	var svg_filter := PackedStringArray(["*.svg ; Scalable Vector Graphics"])
+	_svg_open_dialog = _make_file_dialog(FileDialog.FILE_MODE_OPEN_FILE, "Open SVG file", svg_filter)
+	_svg_open_dialog.file_selected.connect(_on_open_svg_path)
 
 
 func _make_file_dialog(mode: FileDialog.FileMode, title: String, filters: PackedStringArray) -> FileDialog:
@@ -1337,6 +1342,15 @@ func _open() -> void:
 	_open_dialog.popup_centered()
 
 
+## The "Open SVG" file-bar button: picks a real .svg file off disk and mints it as a brand-new
+## SVG-kind asset (see _on_open_svg_path) — unlike Ctrl+Shift+V's Paste SVG, this never grafts into
+## whatever document happens to be open, since "open a file" reads as bringing in new artwork, not
+## adding to what's already being drawn.
+func _open_svg() -> void:
+	_svg_open_dialog.current_dir = Settings.get_string(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_LAST_SVG_DIR, _projects_dir())
+	_svg_open_dialog.popup_centered()
+
+
 ## Ctrl+S: not exposed as a button (the app autosaves), but forces the pending debounced write to
 ## happen right now instead of waiting out AUTOSAVE_DELAY_SEC.
 func _save() -> void:
@@ -1460,6 +1474,7 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.FILE_SAVE_AS] = _save_as
 	d[ShortcutActions.FILE_EXPORT] = _export_now
 	d[ShortcutActions.SVG_PASTE] = _paste_svg
+	d[ShortcutActions.SVG_OPEN_FILE] = _open_svg
 	d[ShortcutActions.EDIT_UNDO] = _undo
 	d[ShortcutActions.EDIT_REDO] = _redo
 	d[ShortcutActions.REF_PASTE] = _paste
@@ -3101,6 +3116,52 @@ func _paste_svg() -> void:
 		_mark_dirty()
 	DebugLog.line("[svg] pasted %d node(s)%s" % [
 		tree.size(), "" if warnings.is_empty() else " -- " + ", ".join(warnings)])
+
+
+## The "Open SVG" file-bar button's file_selected handler: reads an .svg file straight off disk and
+## always mints it as a brand-new asset, named after the file -- deliberately NOT _paste_svg's
+## graft-into-the-open-SVG-doc branch, since opening a file is bringing in new artwork, not adding to
+## whatever is currently being drawn. Follows _on_open_path's own mint-key/serialize/adopt sequence
+## rather than DocumentIO's (that one round-trips this app's own .svgart format, not raw SVG markup).
+func _on_open_svg_path(path: String) -> void:
+	if not FileAccess.file_exists(path):
+		DebugLog.line("[svg] open FAILED (not found) %s" % path)
+		return
+	var text := FileAccess.get_file_as_string(path)
+	if text.strip_edges().is_empty():
+		DebugLog.line("[svg] open FAILED (empty/unreadable) %s" % path)
+		return
+	var px_per_cell := Settings.get_int(SettingsKeys.SECTION_GRID, SettingsKeys.GRID_PX_PER_CELL, SettingsKeys.DEFAULT_PX_PER_CELL)
+	var result := SvgImport.parse(text, px_per_cell)
+	var tree: SvgTree = result["tree"]
+	var warnings: PackedStringArray = result["warnings"]
+	if tree.draw_list(true).is_empty():
+		DebugLog.line("[svg] open: nothing drawable in %s (%s)" % [path, ", ".join(warnings)])
+		return
+
+	_save()  # flush first -- the outgoing doc may be an unwritten untitled that _unique_key must see
+	var doc := AssetDocument.new()
+	doc.make_svg()
+	doc.px_per_cell = px_per_cell
+	doc.svg = tree
+	var key := _unique_key(_svg_key_base(path))
+	doc.name = key.get_file()
+	_store.serialize(key, doc)
+	_adopt_document(doc, key)
+	_mark_dirty()
+	Settings.set_string(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_LAST_DOCUMENT, key)
+	Settings.set_string(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_LAST_SVG_DIR, path.get_base_dir())
+	_ensure_window_fits_ui()
+	DebugLog.line("[svg] opened %s -> %s (%d node(s))%s" % [
+		path, key, tree.size(), "" if warnings.is_empty() else " -- " + ", ".join(warnings)])
+
+
+## The store key base for a file opened via _on_open_svg_path -- the filename without extension,
+## sanitized; _unique_key appends "-2"/"-3"/... on a collision. Falls back to "untitled_svg" for a
+## file whose name sanitizes away to nothing (e.g. one that's all punctuation).
+func _svg_key_base(path: String) -> String:
+	var base := path.get_file().get_basename().validate_filename()
+	return base if not base.is_empty() else "untitled_svg"
 
 
 ## Creates an empty SVG-kind asset -- the "author one from scratch" path, alongside _paste_svg's

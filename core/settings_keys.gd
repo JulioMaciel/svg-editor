@@ -18,6 +18,7 @@ const EDITOR_LAST_DOCUMENT := &"last_document"   # String — store key of the l
 const EDITOR_ADD_SHAPE := &"add_shape"           # int (ShapeTypes.Type) — last shape picked for Add
 const EDITOR_STORE_PATH := &"store_path"         # String — override for AssetStoreIO's store file (tests only; real app uses DEFAULT_STORE_PATH)
 const EDITOR_PROJECTS_DIR := &"projects_dir"     # String — override for the projects dir (tests only; real app uses DEFAULT_PROJECTS_DIR)
+const EDITOR_LAST_SVG_DIR := &"last_svg_dir"     # String — dir the Open-SVG file picker reopens in
 
 # --- grid -------------------------------------------------------------------
 const GRID_PX_PER_CELL := &"px_per_cell"         # int — exported pixels per grid cell

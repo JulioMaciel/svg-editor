@@ -18,6 +18,7 @@ extends "res://tests/framework/node_test_case.gd"
 
 func before_test() -> void:
 	super.before_test()
+	_rmtree("user://svgedit_tmp_test")  # a couple of Open-SVG tests below write real fixture files/store entries here
 	Settings.set_string(SettingsKeys.SECTION_EDITOR, SettingsKeys.EDITOR_STORE_PATH, "user://svgedit_tmp_test/library.svgartdb")
 	Settings.set_bool(SettingsKeys.SECTION_DEBUG, SettingsKeys.DEBUG_LOG_ENABLED, false)
 
@@ -936,6 +937,74 @@ func test_an_svg_document_shows_the_svg_actions_section() -> void:
 func test_a_grid_document_hides_the_svg_actions_section() -> void:
 	var shell := await _mount_shell()
 	assert_false(shell._svg_actions_section.visible)
+
+
+## --- Open SVG (file bar, opens a real .svg file off disk) -----------------------------------------
+## _on_open_svg_path is the file_selected handler behind the "Open SVG" button; these call it
+## directly the same way the arrange-menu tests call _on_arrange_menu_action for an unclickable
+## PopupMenu -- a FileDialog can't be driven headlessly either.
+
+const _DRAWABLE_SVG := '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32"/></svg>'
+const _EMPTY_SVG := '<svg xmlns="http://www.w3.org/2000/svg"></svg>'
+
+
+func _write_fixture_svg(name: String, contents: String) -> String:
+	DirAccess.make_dir_recursive_absolute("user://svgedit_tmp_test")
+	var path := "user://svgedit_tmp_test/%s" % name
+	_write(path, contents)
+	return path
+
+
+func test_opening_an_svg_file_mints_an_asset_named_after_the_file() -> void:
+	var shell := await _mount_shell()
+	var path := _write_fixture_svg("vic.svg", _DRAWABLE_SVG)
+	shell._on_open_svg_path(path)
+	assert_true(shell._doc.is_svg())
+	assert_eq(shell._doc.name, "vic")
+	assert_true(shell._store.has("vic"))
+	assert_gt(shell._doc.svg.size(), 0)
+
+
+func test_opening_the_same_svg_twice_mints_a_second_key() -> void:
+	var shell := await _mount_shell()
+	var path := _write_fixture_svg("vic.svg", _DRAWABLE_SVG)
+	shell._on_open_svg_path(path)
+	shell._on_open_svg_path(path)
+	assert_true(shell._store.has("vic"))
+	assert_true(shell._store.has("vic-2"))
+	assert_eq(shell._current_key, "vic-2")
+
+
+func test_opening_an_svg_from_a_grid_document_leaves_it_in_the_store() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, layer_id, Color.RED)
+	var grid_key := shell._current_key
+	shell._mark_dirty()
+	shell._save()  # flush the grid doc to the store now, so opening the SVG can't be seen to erase it
+	var path := _write_fixture_svg("vic.svg", _DRAWABLE_SVG)
+	shell._on_open_svg_path(path)
+	assert_true(shell._doc.is_svg())
+	assert_eq(shell._current_key, "vic")
+	assert_true(shell._store.has(grid_key))
+
+
+func test_opening_a_file_with_nothing_drawable_changes_nothing() -> void:
+	var shell := await _mount_shell()
+	var before_key := shell._current_key
+	var path := _write_fixture_svg("empty.svg", _EMPTY_SVG)
+	shell._on_open_svg_path(path)
+	assert_eq(shell._current_key, before_key)
+	assert_false(shell._doc.is_svg())
+	assert_false(shell._store.has("empty"))
+
+
+func test_opening_a_missing_path_changes_nothing() -> void:
+	var shell := await _mount_shell()
+	var before_key := shell._current_key
+	shell._on_open_svg_path("user://svgedit_tmp_test/does_not_exist.svg")
+	assert_eq(shell._current_key, before_key)
+	assert_false(shell._doc.is_svg())
 
 
 ## --- "New" kind chooser ---------------------------------------------------------------------------
