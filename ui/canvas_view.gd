@@ -2664,12 +2664,24 @@ func _build_svg_entry(node: SvgNode, xf: Transform2D, sig: PackedFloat32Array,
 		# Holes are bridged into one simple polygon HERE, for drawing only -- the bake subtracts
 		# them analytically instead (see SvgFlatten.bridged_polygon).
 		var poly := SvgFlatten.bridged_polygon(polys[i], holes[i])
-		world.append(poly)
-		idx.append(Geometry2D.triangulate_polygon(poly) if poly.size() >= 3 else PackedInt32Array())
-		colors.append((geo["colors"] as Array[Color])[i])
+		var tri := Geometry2D.triangulate_polygon(poly) if poly.size() >= 3 else PackedInt32Array()
+		var color: Color = (geo["colors"] as Array[Color])[i]
 		# Only a FILL carries the node's gradient; a stroke is always one flat colour, matching what
 		# SvgFlatten emits for the bake (`paint` is invalid for every stroke entry).
-		gradients.append(node.gradient if node.gradient != null and (geo["paint"] as Array[Callable])[i].is_valid() else null)
+		var grad: FaceGradient = node.gradient if node.gradient != null and (geo["paint"] as Array[Callable])[i].is_valid() else null
+		if tri.is_empty() and poly.size() >= 3:
+			# `poly` crosses itself (see SvgFlatten.planarize) -- split into simple pieces that DO
+			# triangulate rather than silently drawing nothing for the whole ring.
+			for piece in SvgFlatten.planarize(poly):
+				world.append(piece)
+				idx.append(Geometry2D.triangulate_polygon(piece) if piece.size() >= 3 else PackedInt32Array())
+				colors.append(color)
+				gradients.append(grad)
+		else:
+			world.append(poly)
+			idx.append(tri)
+			colors.append(color)
+			gradients.append(grad)
 	return {"sig": sig, "world": world, "idx": idx, "colors": colors, "gradients": gradients,
 		"screen": [] as Array, "view": Vector3.ZERO}
 

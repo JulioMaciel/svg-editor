@@ -1164,6 +1164,26 @@ func test_a_hole_is_bridged_into_the_drawn_polygon() -> void:
 	assert_gt(_first(c, id).size(), 8)
 
 
+func test_a_self_crossing_fill_splits_into_pieces_that_all_triangulate() -> void:
+	# A bowtie subpath (see SvgFlatten's own planarize tests): its two diagonals cross, so the raw
+	# ring fails ear-clipping outright and used to draw nothing at all -- the "last selected element
+	# goes transparent while zooming" bug, since the exact crossing point (and whether triangulation
+	# happened to fail) shifted with the curve sample count.
+	var pair := _svg_pair()
+	var c: CanvasView = pair[0]
+	var doc: AssetDocument = pair[1]
+	var id := doc.svg.add(SvgNode.Kind.PATH)
+	var sp := SvgSubpath.new()
+	sp.closed = true
+	for p in [Vector2(0, 0), Vector2(4, 4), Vector2(4, 0), Vector2(0, 4)]:
+		sp.add_anchor(p)
+	doc.svg.get_node(id).subpaths = [sp]
+	var polys := c.view_svg_polygons(id)
+	assert_not_empty(polys)
+	for poly: PackedVector2Array in polys:
+		assert_not_empty(Geometry2D.triangulate_polygon(poly))
+
+
 func test_the_cache_is_reused_when_nothing_changed() -> void:
 	var pair := _svg_pair()
 	var c: CanvasView = pair[0]

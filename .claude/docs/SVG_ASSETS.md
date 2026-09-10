@@ -227,6 +227,19 @@ one entry; a wheel notch re-projects and rebuilds nothing. **Both standing decis
 path apply here unchanged**, including never routing a fill through `draw_colored_polygon`
 (`_draw_face_polygon` and the SVG path share `_draw_indexed_polygon`).
 
+**A self-crossing ring gets one self-union pass before `_draw_indexed_polygon` gives up on it.** A
+hand-authored nonzero-fill subpath can legitimately cross itself (a figure-eight, a looped flourish),
+and `Geometry2D.triangulate_polygon` (ear-clipping) requires a simple polygon — it silently returns an
+empty index array on a self-intersecting one, which used to mean `_build_svg_entry` just drew nothing
+for that ring. Worse, because the sampled crossing point's exact position tracks the curve sample
+count (`_quantized_unit()`), whether triangulation happened to fail flipped with zoom — the "last
+selected element goes transparent while zooming" bug. `SvgFlatten.planarize` (canvas-only, next to
+`bridged_polygon`) self-unions the ring (`Geometry2D.merge_polygons(ring, ring)`) into 1+ simple
+pieces under the same nonzero winding SVG's own fill rule already implies for a self-crossing contour
+— deterministic regardless of sample count. `_build_svg_entry` calls it ONLY once the direct
+triangulation has already failed, so an already-simple ring (the overwhelming majority) pays nothing
+and stays byte-identical; the bake (`PolygonSdf`) never triangulates at all, so it was never affected.
+
 Gradients reuse the exact two paths a grid face uses, so they look identical across both kinds.
 
 `_draw_svg_anchors` is the anchor/handle overlay, drawn only while the node or pen tool is active.

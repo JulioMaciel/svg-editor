@@ -441,6 +441,39 @@ func test_several_holes_all_get_bridged() -> void:
 	assert_lt(absf(_area(SvgFlatten.bridged_polygon(outer, [h1, h2])) - 152.0), 0.001)
 
 
+## --- planarize (canvas-only recovery for a self-crossing ring) -----------------------------------
+## A bowtie: (0,0) -> (4,4) -> (4,0) -> (0,4) -> close. The two diagonals cross in the middle, so the
+## ring is not simple and ear-clipping can't triangulate it directly -- exactly the shape a real
+## imported path's self-overlapping subpath reduces to (see CLAUDE.md "the last selected element
+## goes transparent while zooming").
+
+func _bowtie() -> PackedVector2Array:
+	return PackedVector2Array([Vector2(0, 0), Vector2(4, 4), Vector2(4, 0), Vector2(0, 4)])
+
+
+func test_a_self_crossing_ring_fails_direct_triangulation() -> void:
+	assert_empty(Geometry2D.triangulate_polygon(_bowtie()))
+
+
+func test_planarize_splits_a_bowtie_into_pieces_that_all_triangulate() -> void:
+	# The union collapses the two lobes into one contour pinched at the diagonals' crossing point
+	# rather than two separate rings -- either shape is fine, since the point is that it triangulates.
+	var pieces := SvgFlatten.planarize(_bowtie())
+	assert_not_empty(pieces)
+	for piece in pieces:
+		assert_not_empty(Geometry2D.triangulate_polygon(piece))
+
+
+func test_planarize_leaves_an_already_simple_rings_area_unchanged() -> void:
+	# Clipper is free to renormalize winding/start point, so this checks the SHAPE survived rather
+	# than exact point order -- planarize is only ever called as a fallback once triangulation has
+	# already failed, so an already-simple ring never actually reaches this in production.
+	var square := _square(Vector2.ZERO, Vector2(4, 4)).sample(64.0)
+	var pieces := SvgFlatten.planarize(square)
+	assert_size(pieces, 1)
+	assert_lt(absf(_area(pieces[0]) - _area(square)), 0.001)
+
+
 ## --- Per-node geometry (shared by the canvas and the bake) --------------------------------------
 
 func test_node_geometry_matches_what_build_emits_for_the_same_node() -> void:

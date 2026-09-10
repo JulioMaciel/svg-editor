@@ -482,6 +482,21 @@ static func bridged_polygon(outer: PackedVector2Array, holes: Array) -> PackedVe
 	return result
 
 
+## Canvas-only recovery for a ring that crosses ITSELF -- a hand-authored nonzero-fill path drawn as
+## one self-overlapping contour (a figure-eight, a looped flourish), which real imported SVG art
+## does contain. `Geometry2D.triangulate_polygon` is ear-clipping: it requires a SIMPLE polygon and
+## silently returns an empty array on a self-intersecting one, so the caller drew nothing for that
+## ring at all -- and because the sampled crossing point's exact position shifts with curve sample
+## count (`unit`), the ring flickered in and out as the user zoomed rather than failing consistently.
+## Self-unioning the ring with itself resolves it into 1+ SIMPLE pieces under the same nonzero
+## winding SVG's own fill rule already implies for a self-crossing contour, deterministically
+## regardless of sample count. Callers use this ONLY once the direct triangulation has already
+## failed -- an already-simple ring never pays for it and its output stays byte-identical.
+static func planarize(ring: PackedVector2Array) -> Array[PackedVector2Array]:
+	var merged: Array[PackedVector2Array] = Geometry2D.merge_polygons(ring, ring)
+	return merged if not merged.is_empty() else [ring]
+
+
 static func _is_clockwise(poly: PackedVector2Array) -> bool:
 	return Geometry2D.is_polygon_clockwise(poly)
 
