@@ -186,6 +186,7 @@ enum _ShapeMenuId { DUPLICATE, DELETE, SELECT_VERTICES, SELECT_EDGES, SELECT_FAC
 enum _MultiMenuId { GROUP }
 
 var _list := VBoxContainer.new()
+var _scroll: ScrollContainer
 var _active_id := -1
 var _ui_order: Array[int] = []  # top-first ids from the last refresh, cached for drop-index math
 var _popup: PopupMenu
@@ -237,13 +238,13 @@ func _notification(what: int) -> void:
 func _ready() -> void:
 	mouse_entered.connect(func() -> void: _mouse_over = true)
 	mouse_exited.connect(func() -> void: _mouse_over = false)
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	add_child(scroll)
+	_scroll = ScrollContainer.new()
+	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	add_child(_scroll)
 	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_list.add_theme_constant_override(&"separation", 1)
-	scroll.add_child(_list)
+	_scroll.add_child(_list)
 
 	var add_btn := Button.new()
 	add_btn.text = "+  Add Layer"
@@ -427,6 +428,19 @@ func refresh(doc: AssetDocument, active_id: int, selected_faces: Array[int] = []
 		if l == null:
 			continue
 		_add_layer_row(layer_id, l, sel_faces, sel_edges, sel_verts)
+	_scroll_to_selected_row()
+
+
+## Scrolls the panel so the first selected row (canvas selection or this panel's own multi-select)
+## is visible -- a canvas click otherwise left the panel's highlight scrolled off-screen. Deferred
+## since row sizes aren't final until layout runs after this frame's add_child calls above.
+## ensure_control_visible no-ops when the row is already in view, so this is safe to call on every
+## refresh() regardless of what triggered it.
+func _scroll_to_selected_row() -> void:
+	for child in _list.get_children():
+		if child is PanelRow and (child as PanelRow).is_row_active():
+			_scroll.call_deferred(&"ensure_control_visible", child)
+			return
 
 
 ## Builds one layer row (top-level, or -- called recursively once, one level only -- a sub-layer)

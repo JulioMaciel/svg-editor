@@ -80,6 +80,17 @@ func refresh(tree: SvgTree, selected: PackedInt32Array = PackedInt32Array()) -> 
 	var order := _tree.roots()
 	for i in range(order.size() - 1, -1, -1):
 		_add_rows(order[i], 0)
+	_scroll_to_selected_row()
+
+
+## Scrolls the panel so the first selected row is visible -- a canvas click otherwise left the
+## panel's highlight scrolled off-screen. Deferred since row sizes aren't final until layout runs
+## after this frame's add_child calls above; ensure_control_visible no-ops when already in view.
+func _scroll_to_selected_row() -> void:
+	for child in _rows.get_children():
+		if child is PanelRow and (child as PanelRow).is_row_active():
+			_scroll.call_deferred(&"ensure_control_visible", child)
+			return
 
 
 func _add_rows(id: int, depth: int) -> void:

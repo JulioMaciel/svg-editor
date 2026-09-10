@@ -160,6 +160,13 @@ func _trash_rect() -> Rect2:
 	return Rect2(size.x - TRASH_MARGIN - TRASH_W, 0.0, TRASH_W, size.y)
 
 
+## True if this row is drawn as currently selected -- used by callers that need to find the
+## selected row (e.g. LayersPanel/SvgTreePanel scrolling the selection into view) without reaching
+## into the underscore-prefixed `_is_active` field directly.
+func is_row_active() -> bool:
+	return _is_active
+
+
 # --- Validation-rejected warning flash -------------------------------------------
 ## Briefly outlines this row in ThemeProvider.COLOR_WARNING and appends `text` to its tooltip --
 ## used when a caller-side validation rejects an action on this specific row (e.g. a side-tag
