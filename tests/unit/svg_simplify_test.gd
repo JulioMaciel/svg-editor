@@ -329,6 +329,27 @@ func test_preview_matches_run_and_leaves_the_tree_untouched() -> void:
 	assert_eq(preview_report["anchors_after"], run_report["anchors_after"])
 
 
+## preview_tree() is what the canvas-preview path draws (see .claude/docs/SVG_ASSETS.md "Preview
+## state") -- its report must equal preview()'s (same passes, same clone), its returned tree must
+## equal what run() itself produces against an equivalent clone, and the SOURCE tree passed in must
+## stay untouched either way.
+func test_preview_tree_report_matches_preview_and_its_tree_matches_run() -> void:
+	var t := _tree()
+	t.add(SvgNode.Kind.GROUP)  # empty -- structure pass will remove it
+	var before_json := t.to_json()
+
+	var report_only := SvgSimplify.preview(t, PackedInt32Array(), 16, _opts())
+	var with_tree := SvgSimplify.preview_tree(t, PackedInt32Array(), 16, _opts())
+	assert_eq(t.to_json(), before_json, "preview_tree() must not mutate the source tree")
+	assert_eq(with_tree["report"], report_only)
+	assert_ne(with_tree["tree"], t)
+
+	var t2 := SvgTree.new()
+	t2.from_json(before_json)
+	SvgSimplify.run(t2, PackedInt32Array(), 16, _opts())
+	assert_eq((with_tree["tree"] as SvgTree).to_json(), t2.to_json())
+
+
 func test_every_pass_disabled_is_a_no_op() -> void:
 	var t := _tree()
 	t.add(SvgNode.Kind.GROUP)  # would otherwise be removed by the structure pass

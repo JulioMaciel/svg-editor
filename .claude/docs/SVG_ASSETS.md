@@ -562,12 +562,64 @@ by dividing by that node's own world transform scale — a node inside a 100×-s
 
 ### Result surfacing
 
-Both actions report through `StatusBar.set_action_result` (a new small transient-message API — the
+Both actions report through `StatusBar.set_action_result` (a small transient-message API — the
 first of its kind in this app; token-guarded so a stale auto-clear timer can never wipe a newer
 message) and a `DebugLog.line("[svg] …")` line for the session log. A run that changes nothing
 (`SvgMerge.plan()` finds no group, or `SvgSimplify.preview()` reports `changed == false`) pushes NO
 undo entry — the precondition check runs entirely before `ToolContext.begin_change()`, which
 snapshots unconditionally (see CLAUDE.md "Every persisted document mutation is an undo step").
+
+### Preview state
+
+Both buttons ARM a preview before anything is committed, so the user can see the effect and back
+out — `features/svg_preview_session.gd` (`SvgPreviewSession`), a sibling of `RecolorSession`'s
+rewind idiom for "an edit you can see before deciding." Two invariants hold the whole thing
+together:
+
+1. **Arming never mutates the document and never touches history.** Merge's `plan()` already never
+   mutates; Simplify's preview runs the four passes against a throwaway
+   `SvgTree.from_json(tree.to_json())` clone (`SvgSimplify.preview_tree`, which `preview()` is now
+   defined in terms of, so the two can never drift). Only the CONFIRM handlers
+   (`_on_svg_merge_confirmed` / `_on_svg_simplify_confirmed`) call `SvgMerge.apply`/`SvgSimplify.run`
+   against the real tree, each still wrapped in its own `begin_change()`/`end_change()` pair exactly
+   as before this existed.
+2. **Any real SVG model change disarms whatever is armed.** `EditorShell._disarm_svg_preview`
+   (clears the session, the canvas's preview state, and hides both dialogs — re-entry-guarded,
+   since hiding either dialog fires its own `cancelled` signal straight back into this same
+   function) is called from `_after_svg_change` (every real mutation), `_cancel_live_sessions`
+   (undo/redo), and `_apply_document_kind` (a document switch). A stored plan or clone can never be
+   applied against a tree it no longer describes.
+
+The two buttons preview in different SHAPES, because they need to:
+
+- **Merge is pixel-lossless by construction** (see above), so an image diff would show literally
+  nothing — the only new information is WHICH shapes are about to fuse. `SvgMergeDialog` opens
+  showing the stats/skipped lines while `CanvasView.set_svg_merge_preview(groups)` outlines each
+  pending group directly over the REAL art pass, cycling `ThemeProvider.COLOR_MERGE_GROUP` by group
+  index. This reuses that frame's own cached triangulation (`_svg_poly_cache`, already populated by
+  `_draw_svg_tree` earlier in the same `_draw()` call) rather than re-tessellating — the same
+  discipline `_draw_svg_polygon` itself follows.
+- **Simplify's anchor reduction is genuinely lossy**, so its dialog drives a LIVE canvas preview
+  instead: every debounced control change re-runs `SvgSimplify.preview_tree` once and hands the
+  result to BOTH `CanvasView.set_svg_preview_tree` (redirects the art pass to the simplified clone)
+  and the dialog's own `set_report()` — one run backs both, rather than running the four passes
+  twice per slider tick. `SvgSimplifyDialog` itself holds no tree and runs nothing; it only emits
+  `preview_requested(opts)` (on load and on every debounced change) and `compare_held(on)` (from a
+  "Hold to see original" button), letting the shell own the session. A "Hold to see original" held
+  button flips `CanvasView.set_svg_preview_bypass(true)`, which shows the real document without
+  clearing the armed preview.
+
+Two things about the SVG anchor/handle overlay and the cache are easy to get backwards:
+
+- **`_draw_svg_anchors` stays bound to the real `_doc.svg`, deliberately**, even while a Simplify
+  preview is showing the clone underneath it. Anchors are an editing surface tied to real node ids;
+  drawing a throwaway clone's anchors would let `SvgNodeTool` pick against geometry it cannot
+  actually edit.
+- **The preview clone gets its OWN poly cache** (`CanvasView._svg_preview_poly_cache`), not a shared
+  one. `_svg_signature` is exact and content-derived but carries nothing identifying which TREE a
+  node came from, and `SvgTree.from_json(to_json())` is id-stable — so without a separate cache, the
+  clone's nodes would collide with the real tree's cache entries by id, and every hold-to-compare
+  flip would re-tessellate every changed node instead of being free.
 
 ## Explicitly out of scope / known gaps
 
@@ -625,11 +677,14 @@ snapshots unconditionally (see CLAUDE.md "Every persisted document mutation is a
 `svg_subpath_test` · `svg_node_test` · `svg_tree_test` · `svg_path_parser_test` · `svg_import_test` ·
 `svg_flatten_test` · `svg_picker_test` · `svg_select_tool_test` · `svg_node_tool_test` ·
 `svg_pen_tool_test` · `svg_tree_panel_test` · `svg_to_grid_test` · `bezier_test` ·
-`svg_merge_test` · `svg_simplify_test` · `svg_simplify_dialog_test`, plus SVG sections appended to
-`asset_document_test`, `export_bounds_test`, `polygon_sdf_test`, `stroke_boundary_sampler_test`,
-`canvas_view_test`, `toolbar_test`, `editor_shell_test`, `asset_store_test`, `filesystem_panel_test`,
-`face_data_test`, `topology_ops_test`, `svg_exporter_test` and `status_bar_test`
-(`set_action_result`) — `SvgSubpath.reversed()`'s own cases live in `svg_subpath_test` above.
+`svg_merge_test` · `svg_simplify_test` · `svg_simplify_dialog_test` · `svg_merge_dialog_test` ·
+`svg_preview_session_test`, plus SVG sections appended to `asset_document_test`,
+`export_bounds_test`, `polygon_sdf_test`, `stroke_boundary_sampler_test`, `canvas_view_test`
+(the preview-tree/bypass/merge-highlight cases), `toolbar_test`, `editor_shell_test` (the
+arm/confirm/cancel/disarm cases), `asset_store_test`, `filesystem_panel_test`, `face_data_test`,
+`topology_ops_test` (`document_counts`), `svg_exporter_test` and `status_bar_test`
+(`set_action_result`, `set_model_counts`) — `SvgSubpath.reversed()`'s own cases live in
+`svg_subpath_test` above.
 
 **`svg_export_pipeline_test` is deliberately an integration suite** rather than the usual
 one-per-source unit suite: it walks pasted SVG text → `SvgImport` → `AssetDocument` → the two seam

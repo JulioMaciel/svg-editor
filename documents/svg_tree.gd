@@ -36,6 +36,28 @@ func is_empty() -> bool:
 	return _nodes.is_empty()
 
 
+## Whole-tree size, for the status bar (see StatusBar.set_model_counts). Counts every node
+## including hidden ones -- `draw_list()` is the wrong source for this: it omits GROUP nodes
+## entirely and skips a hidden subtree, both of which a "how big is this document" readout must
+## still count. Returns {"nodes", "groups", "paths", "subpaths", "anchors"}.
+func counts() -> Dictionary:
+	var groups := 0
+	var paths := 0
+	var subpaths := 0
+	var anchors := 0
+	for id in _nodes:
+		var n: SvgNode = _nodes[id]
+		if n.kind == SvgNode.Kind.GROUP:
+			groups += 1
+		else:
+			paths += 1
+			subpaths += n.subpaths.size()
+			for sp in n.subpaths:
+				anchors += sp.size()
+	return {"nodes": _nodes.size(), "groups": groups, "paths": paths,
+		"subpaths": subpaths, "anchors": anchors}
+
+
 func roots() -> PackedInt32Array:
 	return _roots
 

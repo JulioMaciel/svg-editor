@@ -1178,19 +1178,36 @@ func test_grouping_is_a_single_undo_step() -> void:
 
 
 ## --- SVG Merge / Simplify -------------------------------------------------------------------------
+## Both buttons now arm a preview (SvgPreviewSession) rather than mutating on press -- see
+## .claude/docs/SVG_ASSETS.md "Preview state". Merge only mutates in _on_svg_merge_confirmed;
+## Simplify's confirm handler already did its own precondition check and is unchanged by this.
 
-func test_svg_merge_is_one_undo_step_and_ctrl_z_restores_both_nodes() -> void:
+func test_svg_merge_requested_arms_a_preview_without_mutating_or_pushing_undo() -> void:
+	var shell := await _svg_shell()
+	_add_square(shell, Vector2(0, 0), Vector2(4, 4), Color.RED)
+	_add_square(shell, Vector2(2, 2), Vector2(6, 6), Color.RED)
+	var v := shell._history.version()
+	shell._on_svg_merge_requested()
+	assert_eq(shell._doc.svg.size(), 2)  # not yet applied
+	assert_eq(shell._history.version(), v)
+	assert_eq(shell._svg_preview.kind, SvgPreviewSession.Kind.MERGE)
+	assert_eq(shell._canvas._svg_merge_groups.size(), 1)
+
+
+func test_svg_merge_confirmed_is_one_undo_step_and_ctrl_z_restores_both_nodes() -> void:
 	var shell := await _svg_shell()
 	var a := _add_square(shell, Vector2(0, 0), Vector2(4, 4), Color.RED)
 	var b := _add_square(shell, Vector2(2, 2), Vector2(6, 6), Color.RED)
 	shell._on_svg_merge_requested()
+	shell._on_svg_merge_confirmed()
 	assert_eq(shell._doc.svg.size(), 1)
+	assert_false(shell._svg_preview.is_armed())
 	shell._undo()
 	assert_true(shell._doc.svg.has(a))
 	assert_true(shell._doc.svg.has(b))
 
 
-func test_svg_merge_with_nothing_to_merge_pushes_no_undo_entry() -> void:
+func test_svg_merge_with_nothing_to_merge_pushes_no_undo_entry_and_never_arms() -> void:
 	var shell := await _svg_shell()
 	_add_square(shell, Vector2(0, 0), Vector2(4, 4), Color.RED)
 	_add_square(shell, Vector2(20, 20), Vector2(24, 24), Color.BLUE)  # disjoint AND different colour
@@ -1198,6 +1215,29 @@ func test_svg_merge_with_nothing_to_merge_pushes_no_undo_entry() -> void:
 	shell._on_svg_merge_requested()
 	assert_eq(shell._history.version(), v)
 	assert_eq(shell._doc.svg.size(), 2)
+	assert_false(shell._svg_preview.is_armed())
+
+
+func test_svg_merge_cancelled_disarms_without_mutating() -> void:
+	var shell := await _svg_shell()
+	var a := _add_square(shell, Vector2(0, 0), Vector2(4, 4), Color.RED)
+	var b := _add_square(shell, Vector2(2, 2), Vector2(6, 6), Color.RED)
+	shell._on_svg_merge_requested()
+	shell._on_svg_merge_cancelled()
+	assert_false(shell._svg_preview.is_armed())
+	assert_true(shell._doc.svg.has(a))
+	assert_true(shell._doc.svg.has(b))
+	assert_true(shell._canvas._svg_merge_groups.is_empty())
+
+
+func test_svg_simplify_preview_requested_arms_the_canvas_preview_without_mutating() -> void:
+	var shell := await _svg_shell()
+	var gid := shell._doc.svg.add(SvgNode.Kind.GROUP)  # empty -- structure pass would remove it
+	var before := shell._doc.svg.to_json()
+	shell._on_svg_simplify_preview_requested(SvgSimplify.Options.new())
+	assert_true(shell._svg_preview.is_armed())
+	assert_eq(shell._doc.svg.to_json(), before)
+	assert_false((shell._svg_preview.tree as SvgTree).has(gid))  # the CLONE is already simplified
 
 
 func test_svg_simplify_confirmed_is_one_undo_step() -> void:
@@ -1215,6 +1255,30 @@ func test_svg_simplify_with_nothing_to_simplify_pushes_no_undo_entry() -> void:
 	var v := shell._history.version()
 	shell._on_svg_simplify_confirmed(SvgSimplify.Options.new())
 	assert_eq(shell._history.version(), v)
+
+
+func test_any_svg_model_change_while_armed_disarms_the_preview() -> void:
+	var shell := await _svg_shell()
+	var a := _add_square(shell, Vector2(0, 0), Vector2(4, 4), Color.RED)
+	_add_square(shell, Vector2(2, 2), Vector2(6, 6), Color.RED)
+	shell._on_svg_merge_requested()
+	assert_true(shell._svg_preview.is_armed())
+	shell._on_svg_visibility_toggled(a)  # any real SVG mutation goes through _after_svg_change
+	assert_false(shell._svg_preview.is_armed())
+
+
+func test_disarm_svg_preview_is_reentry_safe_via_the_dialogs_own_cancelled_signal() -> void:
+	# _disarm_svg_preview -> SvgMergeDialog.hide() -> popup_hide -> cancelled ->
+	# _on_svg_merge_cancelled -> _disarm_svg_preview again. Without the re-entry guard this either
+	# recurses or double-processes; either way the end state below is the proof it didn't.
+	var shell := await _svg_shell()
+	_add_square(shell, Vector2(0, 0), Vector2(4, 4), Color.RED)
+	_add_square(shell, Vector2(2, 2), Vector2(6, 6), Color.RED)
+	shell._on_svg_merge_requested()
+	assert_true(shell._svg_preview.is_armed())
+	shell._disarm_svg_preview()
+	assert_false(shell._svg_preview.is_armed())
+	assert_true(shell._canvas._svg_merge_groups.is_empty())
 
 
 func test_the_node_selection_drops_ids_the_tree_no_longer_has() -> void:

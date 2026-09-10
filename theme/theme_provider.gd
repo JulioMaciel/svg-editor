@@ -35,6 +35,13 @@ const COLOR_SHAPE_PREVIEW_LINE := Color("8ab4f8")
 const COLOR_SELECT_BOX := Color(0.54, 0.71, 0.97, 0.18)
 const COLOR_SELECT_BOX_BORDER := Color("8ab4f8")
 const COLOR_PEN_PREVIEW := Color("8ab4f8")
+## SVG Merge-preview group outlines, cycled by group index so two adjacent merge sets read apart --
+## distinct from COLOR_FACE_SELECTED_OUTLINE, which means "selected", not "about to fuse". Merge is
+## pixel-lossless (see .claude/docs/SVG_ASSETS.md "Preview state"), so an outline is the only signal
+## the preview needs to carry.
+const COLOR_MERGE_GROUP: Array[Color] = [
+	Color("ff2d78"), Color("33e1ff"), Color("7ee787"), Color("ffb454"), Color("c792ea"), Color("ff7a2f"),
+]
 const COLOR_DUP_SCALE_INSET := Color("9a6f92", 0.85)  # muted magenta Duplicate & Scale Inset-mode outline — desaturated so the art wins
 const COLOR_TILE_GRID := Color("6f9a7e")  # muted green tile-boundary guide — desaturated so the art wins
 const COLOR_ALIGN_GUIDE := Color("ff2d78")  # vivid pink/magenta smart-align guide (Figma-style) —

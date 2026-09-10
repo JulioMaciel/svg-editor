@@ -159,6 +159,33 @@ func test_needs_raster_group_is_emitted_whole_and_not_descended() -> void:
 	assert_eq(int(list[0]["id"]), g)
 
 
+## counts() backs the status bar (see StatusBar.set_model_counts) -- unlike draw_list(), it must
+## count a GROUP node, a HIDDEN subtree, and every anchor of a multi-subpath PATH.
+func test_counts_covers_groups_hidden_nodes_and_multi_subpath_anchors() -> void:
+	var t := _tree()
+	var g := t.add(SvgNode.Kind.GROUP)
+	var p := t.add(SvgNode.Kind.PATH, g)
+	var sp1 := SvgSubpath.new()
+	sp1.anchors = PackedVector2Array([Vector2.ZERO, Vector2(1, 0), Vector2(1, 1)])
+	sp1.in_handles.resize(3)
+	sp1.out_handles.resize(3)
+	var sp2 := SvgSubpath.new()
+	sp2.anchors = PackedVector2Array([Vector2(5, 5), Vector2(6, 5)])
+	sp2.in_handles.resize(2)
+	sp2.out_handles.resize(2)
+	t.get_node(p).subpaths = [sp1, sp2]
+	var hidden := t.add(SvgNode.Kind.PATH)
+	t.get_node(hidden).visible = false
+	t.get_node(hidden).subpaths = [sp2]
+
+	var c := t.counts()
+	assert_eq(c["nodes"], 3)
+	assert_eq(c["groups"], 1)
+	assert_eq(c["paths"], 2)
+	assert_eq(c["subpaths"], 3)  # sp1 + sp2 on `p`, plus sp2 on the hidden node
+	assert_eq(c["anchors"], 7)  # 3 + 2 on `p`, plus 2 on the hidden node
+
+
 func test_json_round_trip_preserves_structure_and_paint() -> void:
 	var t := _tree()
 	var g := t.add(SvgNode.Kind.GROUP)

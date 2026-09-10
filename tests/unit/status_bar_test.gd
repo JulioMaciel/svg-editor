@@ -84,6 +84,21 @@ func test_action_result_empty_string_clears_immediately() -> void:
 	assert_eq(b._action_result.text, "")
 
 
+# --- set_model_counts: layer/sub-layer/shape counts (grid) or node/path counts (SVG) ------------
+
+func test_set_model_counts_sets_the_label() -> void:
+	var b := _bar()
+	b.set_model_counts("layers  3 · sub 1 · shapes 8")
+	assert_eq(b._counts.text, "layers  3 · sub 1 · shapes 8")
+
+
+func test_set_model_counts_blanks_on_an_empty_string() -> void:
+	var b := _bar()
+	b.set_model_counts("nodes  12 · paths 9")
+	b.set_model_counts("")
+	assert_eq(b._counts.text, "")
+
+
 func test_each_call_bumps_the_token_so_a_stale_timer_cannot_match() -> void:
 	# set_action_result's real auto-clear timer runs RESULT_HOLD_SEC (4s) later, too slow to wait
 	# out here -- this checks the actual guard it closes over: a scheduled clear only fires when

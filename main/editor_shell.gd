@@ -164,6 +164,15 @@ var _svg_actions_section: DockSection
 ## inside it -- see SvgSelection's own doc comment.
 var _svg_selection := SvgSelection.new()
 var _svg_simplify_dialog: SvgSimplifyDialog  # opened by the SVG toolbar's Simplify button
+var _svg_merge_dialog: SvgMergeDialog  # opened by the SVG toolbar's Merge button
+## Pending, uncommitted Merge/Simplify state -- see .claude/docs/SVG_ASSETS.md "Preview state" and
+## features/svg_preview_session.gd. Armed by _on_svg_merge_requested/_on_svg_simplify_preview_
+## requested, disarmed by _disarm_svg_preview (any SVG model change, undo/redo, or a document
+## switch).
+var _svg_preview := SvgPreviewSession.new()
+## Re-entry guard for _disarm_svg_preview: hiding either dialog re-enters it via that dialog's own
+## `cancelled` signal.
+var _disarming_svg_preview := false
 var _textures: TexturePanel
 var _texture_apply_bar: TextureApplyBar  # "Paint as Texture" trigger, top of the Textures column
 var _reference: ReferencePanel
@@ -477,7 +486,15 @@ func _build_ui() -> void:
 
 	_svg_simplify_dialog = SvgSimplifyDialog.new()
 	add_child(_svg_simplify_dialog)
+	_svg_simplify_dialog.preview_requested.connect(_on_svg_simplify_preview_requested)
+	_svg_simplify_dialog.compare_held.connect(_on_svg_simplify_compare_held)
 	_svg_simplify_dialog.simplify_confirmed.connect(_on_svg_simplify_confirmed)
+	_svg_simplify_dialog.cancelled.connect(_on_svg_simplify_cancelled)
+
+	_svg_merge_dialog = SvgMergeDialog.new()
+	add_child(_svg_merge_dialog)
+	_svg_merge_dialog.merge_confirmed.connect(_on_svg_merge_confirmed)
+	_svg_merge_dialog.cancelled.connect(_on_svg_merge_cancelled)
 
 	_atlas_export.setup(_tex_ws.library)
 
@@ -1152,6 +1169,7 @@ func _refresh_for_document() -> void:
 ## there is nothing for the user to choose between and no reason to make them pick it first.
 func _apply_document_kind() -> void:
 	var is_svg := _doc != null and _doc.is_svg()
+	_disarm_svg_preview()  # a document switch invalidates any pending preview outright
 	_toolbar.set_kind(is_svg)
 	if is_svg:
 		_tools.set_active(ToolController.Id.SVG_SELECT)
@@ -1161,8 +1179,6 @@ func _apply_document_kind() -> void:
 		_svg_layers_section.visible = is_svg
 	if _svg_actions_section != null:
 		_svg_actions_section.visible = is_svg
-	if not is_svg:
-		_svg_simplify_dialog.hide()
 	_svg_selection.clear()
 	_refresh_svg_tree()
 	_refresh_svg_merge_enabled()
@@ -1331,6 +1347,7 @@ func _svg_node(id: int) -> SvgNode:
 
 
 func _after_svg_change() -> void:
+	_disarm_svg_preview()  # a real mutation makes any pending plan/clone stale
 	_refresh_svg_tree()
 	_canvas.queue_redraw()
 	_mark_dirty()
@@ -1354,34 +1371,90 @@ func _refresh_svg_merge_enabled() -> void:
 	_toolbar.set_svg_merge_enabled(not (planned["groups"] as Array).is_empty())
 
 
+## Clears any armed Merge/Simplify preview: the session itself, the canvas's preview tree AND
+## merge-group highlight, and hides both dialogs. Idempotent and re-entry-guarded, since hiding
+## either dialog re-enters here via its own `cancelled` signal (SvgMergeDialog/SvgSimplifyDialog
+## both treat "hidden with no button pressed" as cancel, same as ComponentDeleteDialog). Called on
+## every real SVG model change (_after_svg_change), on undo/redo (_cancel_live_sessions), and on a
+## document switch (_apply_document_kind) -- see .claude/docs/SVG_ASSETS.md "Preview state".
+func _disarm_svg_preview() -> void:
+	if _disarming_svg_preview:
+		return
+	_disarming_svg_preview = true
+	_svg_preview.clear()
+	_canvas.clear_svg_preview_tree()
+	_canvas.clear_svg_merge_preview()
+	_svg_merge_dialog.hide()
+	_svg_simplify_dialog.hide()
+	_disarming_svg_preview = false
+
+
+## Plans the merge and, if it would do anything, arms the preview (canvas highlight) and opens the
+## confirmation dialog. Never mutates the document -- see SvgPreviewSession.arm_merge and
+## .claude/docs/SVG_ASSETS.md "Preview state". The actual SvgMerge.apply() happens only in
+## _on_svg_merge_confirmed.
 func _on_svg_merge_requested() -> void:
 	if _doc == null or not _doc.is_svg():
 		return
-	var planned := SvgMerge.plan(_doc.svg, _svg_scope())
-	var groups: Array[PackedInt32Array] = planned["groups"]
-	var skipped: Array[String] = planned["skipped"]
-	for line in skipped:
+	var armed := _svg_preview.arm_merge(_doc.svg, _svg_scope())
+	for line in _svg_preview.skipped:
 		DebugLog.line("[svg] merge skipped: %s" % line)
-	if groups.is_empty():
+	if not armed:
+		_svg_preview.clear()
 		_status.set_action_result("Merge: nothing to merge")
 		return
+	_canvas.set_svg_merge_preview(_svg_preview.groups)
+	_svg_merge_dialog.open(_svg_preview.groups, _svg_preview.skipped)
+
+
+func _on_svg_merge_confirmed() -> void:
+	if _doc == null or not _doc.is_svg() or _svg_preview.kind != SvgPreviewSession.Kind.MERGE:
+		_disarm_svg_preview()
+		return
+	var groups := _svg_preview.groups
 	_ctx.begin_change()
 	var res := SvgMerge.apply(_doc.svg, groups)
 	_ctx.end_change()
 	_svg_selection.select_many(res["kept"])
-	_after_svg_change()
+	_after_svg_change()  # also disarms the preview
 	_refresh_svg_merge_enabled()
 	_status.set_action_result("Merged %d shape(s) into %d, removed %d empty group(s)" %
 		[int(res["removed"]) + int(res["groups"]), int(res["groups"]), int(res["pruned_groups"])])
 
 
+func _on_svg_merge_cancelled() -> void:
+	_disarm_svg_preview()
+
+
+## Opens the dialog. `open()` itself fires the first `preview_requested` synchronously, so
+## `_on_svg_simplify_preview_requested` has already armed the preview and called `set_report()`
+## (with the CORRECT, non-empty text) before `open()` gets to sizing the popup -- the actual fix
+## for the dialog cutting off its own content on first open.
 func _on_svg_simplify_requested(at: Rect2) -> void:
 	if _doc == null or not _doc.is_svg():
 		return
 	var start_milli := Settings.get_int(SettingsKeys.SECTION_UI,
 		SettingsKeys.UI_SVG_SIMPLIFY_TOLERANCE_MILLI, SettingsKeys.DEFAULT_SVG_SIMPLIFY_TOLERANCE_MILLI)
-	_svg_simplify_dialog.open(_doc.svg, _svg_scope(), _doc.px_per_cell,
-		float(start_milli) / 1000.0, at.position)
+	var scope := _svg_scope()
+	var is_selection := not scope.is_empty()
+	var scope_count := scope.size() if is_selection else _doc.svg.size()
+	_svg_simplify_dialog.open(scope_count, is_selection, float(start_milli) / 1000.0, at.position)
+
+
+## Runs the four passes ONCE against a throwaway clone, points the canvas at it, and hands the
+## dialog its readout -- the dialog itself holds no tree and runs nothing (see
+## ui/svg_simplify_dialog.gd's class doc). Fires on load and on every debounced control change.
+func _on_svg_simplify_preview_requested(opts: SvgSimplify.Options) -> void:
+	if _doc == null or not _doc.is_svg():
+		return
+	if not _svg_preview.arm_simplify(_doc.svg, _svg_scope(), _doc.px_per_cell, opts):
+		return
+	_canvas.set_svg_preview_tree(_svg_preview.tree)
+	_svg_simplify_dialog.set_report(_svg_preview.report)
+
+
+func _on_svg_simplify_compare_held(on: bool) -> void:
+	_canvas.set_svg_preview_bypass(on)
 
 
 func _on_svg_simplify_confirmed(opts: SvgSimplify.Options) -> void:
@@ -1396,17 +1469,22 @@ func _on_svg_simplify_confirmed(opts: SvgSimplify.Options) -> void:
 	var preview_report := SvgSimplify.preview(_doc.svg, _svg_scope(), _doc.px_per_cell, opts)
 	if not bool(preview_report.get("changed", false)):
 		_status.set_action_result("Simplify: nothing to simplify")
+		_disarm_svg_preview()
 		return
 	_ctx.begin_change()
 	var report := SvgSimplify.run(_doc.svg, _svg_scope(), _doc.px_per_cell, opts)
 	_ctx.end_change()
 	_svg_selection.retain_existing(_doc.svg)
-	_after_svg_change()
+	_after_svg_change()  # also disarms the preview
 	_refresh_svg_merge_enabled()
 	var warnings: Array[String] = report["warnings"]
 	for line in warnings:
 		DebugLog.line("[svg] simplify: %s" % line)
 	_status.set_action_result(SvgSimplify.summary_line(report))
+
+
+func _on_svg_simplify_cancelled() -> void:
+	_disarm_svg_preview()
 
 
 # --- File actions -----------------------------------------------------------
@@ -1978,6 +2056,7 @@ func _redo() -> void:
 func _cancel_live_sessions() -> void:
 	_flat_recolor_session.cancel()
 	_gradient_edit.cancel()
+	_disarm_svg_preview()  # undo/redo replaces the tree wholesale -- any pending Merge/Simplify plan is stale
 	if _editing_opacity_layer_id != -1:
 		_doc.layers.set_opacity(_editing_opacity_layer_id, _opacity_orig)
 		_editing_opacity_layer_id = -1
@@ -4561,12 +4640,25 @@ func _refresh_layers_once_mouse_released() -> void:
 
 func _refresh_status() -> void:
 	_status.set_zoom(_canvas.get_zoom())
-	_status.set_selection_count(_selection.count())
+	# SVG selection lives in _svg_selection, a SIBLING of the grid _selection (see SvgSelection's
+	# own doc comment) -- reading the wrong one here left an SVG document permanently "selected 0".
+	_status.set_selection_count(_svg_selection.count() if _doc.is_svg() else _selection.count())
 	var bounds := ExportBounds.compute(_doc)
 	_status.set_canvas_size(bounds.size, _doc.is_freeform())
 	_status.set_reference_size(_doc.reference.rect.size)
 	var l := _doc.layers.get_layer(_active_layer)
 	_status.set_active_layer(l.name if l != null else "")
+	_status.set_model_counts(_model_counts_text())
+
+
+## "layers 3 · sub 7 · shapes 24" for a grid document (borders/holes excluded, see
+## TopologyOps.document_counts), "nodes 142 · paths 96" for an SVG one.
+func _model_counts_text() -> String:
+	if _doc.is_svg():
+		var c := _doc.svg.counts()
+		return "nodes  %d · paths %d" % [int(c["nodes"]), int(c["paths"])]
+	var c := TopologyOps.document_counts(_doc)
+	return "layers  %d · sub %d · shapes %d" % [int(c["layers"]), int(c["sub_layers"]), int(c["shapes"])]
 
 
 func _update_title() -> void:

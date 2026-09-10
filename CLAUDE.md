@@ -190,8 +190,9 @@ Standalone Godot app; **pure GDScript**; GL Compatibility renderer. SRP-decouple
   `editor_shell._apply_document_kind`, which are the four places the two kinds meet.
   Cleanup actions on that model — `features/svg_merge.gd` (lossless same-colour subpath combine)
   and `features/svg_simplify.gd` (structure/degenerate/anchor-reduction/hidden-shape passes), the
-  SVG toolbar's Merge/Simplify buttons, `ui/svg_simplify_dialog.gd` — see the same doc's "Cleanup
-  actions — Merge and Simplify".
+  SVG toolbar's Merge/Simplify buttons, `ui/svg_simplify_dialog.gd`/`ui/svg_merge_dialog.gd` — see
+  the same doc's "Cleanup actions — Merge and Simplify". Both arm a preview before committing
+  anything (`features/svg_preview_session.gd`) — see that doc's "Preview state".
 - **Headless render + asset generation** (`features/sdf_composite.gd`,
   `features/asset_preview_renderer.gd`, `tools/asset_gen.{gd,tscn,ps1}`) — `AssetPreviewRenderer`
   reruns the real export bake for ONE document and composites it through `SdfComposite` (the single

@@ -81,6 +81,23 @@ var _face_hole_cache: Dictionary[int, Dictionary] = {}
 ## ids and face ids come from different stores and would collide. Same lifecycle: cleared on every
 ## document switch, pruned when a node is deleted.
 var _svg_poly_cache: Dictionary[int, Dictionary] = {}
+## Simplify's live preview: a throwaway simplified clone of `_doc.svg` (see SvgSimplify
+## .preview_tree and .claude/docs/SVG_ASSETS.md "Preview state"), drawn INSTEAD of the real
+## document while armed -- the document itself is never mutated. Null = no preview armed.
+var _svg_preview_tree: SvgTree = null
+## Hold-to-compare: true shows the real document even while a preview is armed. No effect when
+## `_svg_preview_tree` is null.
+var _svg_preview_bypass := false
+## A SEPARATE cache for the preview tree, keyed the same way as `_svg_poly_cache`. Required, not an
+## optimization: `_svg_signature` is content-derived and carries nothing identifying which TREE a
+## node came from, and the preview clone is id-stable (SvgTree.from_json(to_json())), so its nodes
+## would otherwise collide with the real tree's cache entries -- every hold-to-compare flip would
+## then re-tessellate every changed node instead of being free.
+var _svg_preview_poly_cache: Dictionary[int, Dictionary] = {}
+## SVG Merge preview: the pending groups from SvgMerge.plan(), highlighted as coloured outlines
+## over the real art pass (see set_svg_merge_preview) rather than drawn as a separate tree -- Merge
+## is pixel-lossless, so there is nothing to render differently, only WHICH shapes fuse is new.
+var _svg_merge_groups: Array[PackedInt32Array] = []
 ## The SVG kind's selection, injected by the shell the same way `_selection` is. Null for a canvas
 ## that was never given one (unit tests); the draw path simply skips highlighting then.
 var _svg_selection: SvgSelection = null
@@ -287,6 +304,61 @@ func clear_preview_alpha() -> void:
 	_face_preview_alpha.clear()
 
 
+## The tree the SVG art pass actually reads this frame: the Simplify preview clone when one is
+## armed and not bypassed, else the real document's own tree. See .claude/docs/SVG_ASSETS.md
+## "Preview state".
+func _svg_art_tree() -> SvgTree:
+	if _svg_preview_tree != null and not _svg_preview_bypass:
+		return _svg_preview_tree
+	return _doc.svg if _doc != null else null
+
+
+## The poly cache matching `_svg_art_tree()` -- the preview clone gets its OWN cache (see
+## `_svg_preview_poly_cache`'s doc) so a hold-to-compare flip never re-tessellates anything.
+func _svg_art_cache() -> Dictionary:
+	if _svg_preview_tree != null and not _svg_preview_bypass:
+		return _svg_preview_poly_cache
+	return _svg_poly_cache
+
+
+## Draws SvgSimplify's live preview (SvgSimplify.preview_tree's clone) instead of the real document
+## -- `_doc.svg` itself is never touched. Needs its own queue_redraw(): the canvas otherwise
+## repaints only off `_doc.changed` (see set_document), which a preview never emits.
+func set_svg_preview_tree(tree: SvgTree) -> void:
+	_svg_preview_tree = tree
+	queue_redraw()
+
+
+func clear_svg_preview_tree() -> void:
+	if _svg_preview_tree == null and _svg_preview_poly_cache.is_empty():
+		return
+	_svg_preview_tree = null
+	_svg_preview_poly_cache.clear()
+	queue_redraw()
+
+
+## Hold-to-compare: true shows the real, untouched document while a Simplify preview is armed;
+## false (the default once armed) shows the preview. No effect while no preview is armed.
+func set_svg_preview_bypass(on: bool) -> void:
+	if on == _svg_preview_bypass:
+		return
+	_svg_preview_bypass = on
+	queue_redraw()
+
+
+## Arms the SVG Merge preview highlight (see _draw_svg_merge_preview) -- an empty array clears it.
+func set_svg_merge_preview(groups: Array[PackedInt32Array]) -> void:
+	_svg_merge_groups = groups
+	queue_redraw()
+
+
+func clear_svg_merge_preview() -> void:
+	if _svg_merge_groups.is_empty():
+		return
+	_svg_merge_groups = []
+	queue_redraw()
+
+
 func set_document(doc: AssetDocument) -> void:
 	if _doc != null and _doc.changed.is_connected(queue_redraw):
 		_doc.changed.disconnect(queue_redraw)
@@ -294,6 +366,10 @@ func set_document(doc: AssetDocument) -> void:
 	_face_poly_cache.clear()  # face ids restart from 1 in every AssetDocument — a stale entry would draw the wrong shape
 	_face_hole_cache.clear()  # same reason
 	_svg_poly_cache.clear()  # same reason: SvgNode ids restart per document too
+	_svg_preview_tree = null  # a preview is scoped to the document it was armed against
+	_svg_preview_poly_cache.clear()
+	_svg_preview_bypass = false
+	_svg_merge_groups = []
 	if _doc != null:
 		_doc.changed.connect(queue_redraw)
 	queue_redraw()
@@ -591,21 +667,25 @@ func view_face_points(f: FaceData, fid: int = -1) -> PackedVector2Array:
 
 
 ## Test seam: the screen-space polygons `_draw_svg_tree` would fill for SVG node `id` right now,
-## going through the real `_svg_poly_cache` (so a test can assert on invalidation, not just
-## geometry). Empty for an unknown id or a document that is not the SVG kind.
+## going through the real cache (so a test can assert on invalidation, not just geometry). Reads
+## whichever tree `_draw_svg_tree` itself would draw -- the Simplify preview clone when one is
+## armed and not bypassed, else the real document (see `_svg_art_tree`). Empty for an unknown id or
+## a document that is not the SVG kind.
 func view_svg_polygons(id: int) -> Array:
 	if _doc == null or not _doc.is_svg():
 		return []
-	var node := _doc.svg.get_node(id)
+	var tree := _svg_art_tree()
+	var node := tree.get_node(id)
 	if node == null:
 		return []
+	var cache := _svg_art_cache()
 	# Sourced from draw_list rather than world_transform alone so the clip state matches what the
 	# real art pass would use -- a node clipped away entirely draws nothing and must report nothing.
-	for entry in _doc.svg.draw_list():
+	for entry in tree.draw_list():
 		if int(entry["id"]) == id:
 			return _svg_entry(node, entry["xform"], id,
 				entry.get("clip", [] as Array[PackedVector2Array]),
-				bool(entry.get("clipped", false)))["screen"]
+				bool(entry.get("clipped", false)), cache)["screen"]
 	return []
 
 
@@ -1352,6 +1432,7 @@ func _draw() -> void:
 	else:
 		_draw_faces_and_edges()
 	_draw_svg_anchors()
+	_draw_svg_merge_preview()
 	_draw_vertices()
 	_draw_curve_handles()
 	_draw_gradient_handles()
@@ -2412,15 +2493,22 @@ func _prune_face_hole_cache() -> void:
 ## and export can never disagree about a curve, a stroke outline or a hole. Nothing is drawn per
 ## edge: an SVG node has no separate edge entities, its outline IS its stroke.
 func _draw_svg_tree() -> void:
-	var tree := _doc.svg
+	var tree := _svg_art_tree()
+	if tree == null:
+		return
+	var cache := _svg_art_cache()
+	var previewing := tree != _doc.svg
 	for entry in tree.draw_list():
 		var id := int(entry["id"])
 		var node := tree.get_node(id)
 		if node == null:
 			continue
-		var dim: float = _face_preview_alpha.get(id, 1.0)
+		# The Simplify preview clone shares node ids with the real tree (SvgTree.from_json is
+		# id-stable), so _face_preview_alpha -- a real, user-facing dimming feature keyed by those
+		# same ids -- would otherwise leak into a preview render that has nothing to do with it.
+		var dim: float = _face_preview_alpha.get(id, 1.0) if not previewing else 1.0
 		var cached := _svg_entry(node, entry["xform"], id,
-			entry.get("clip", [] as Array[PackedVector2Array]), bool(entry.get("clipped", false)))
+			entry.get("clip", [] as Array[PackedVector2Array]), bool(entry.get("clipped", false)), cache)
 		var screen: Array = cached["screen"]
 		var colors: Array[Color] = cached["colors"]
 		var opacity := float(entry["opacity"]) * dim
@@ -2430,12 +2518,12 @@ func _draw_svg_tree() -> void:
 				continue
 			var c: Color = colors[i]
 			_draw_svg_polygon(cached, i, pts, Color(c.r, c.g, c.b, c.a * opacity), node)
-		if _svg_selection != null and _svg_selection.has(id):
+		if not previewing and _svg_selection != null and _svg_selection.has(id):
 			# Outline every piece the node draws, so a selected stroke-only path is visible too.
 			for pts2: PackedVector2Array in screen:
 				if pts2.size() >= 2:
 					draw_polyline(_closed(pts2), ThemeProvider.COLOR_FACE_SELECTED_OUTLINE, 1.5)
-	_prune_svg_poly_cache()
+	_prune_svg_cache(tree, cache)
 
 
 ## Anchors and bezier handles for the SVG nodes being edited -- the SVG twin of `_draw_vertices` plus
@@ -2481,6 +2569,34 @@ func set_show_svg_anchors(on: bool) -> void:
 	queue_redraw()
 
 
+## Coloured outline over each SVG Merge-preview group's members (see set_svg_merge_preview),
+## cycling ThemeProvider.COLOR_MERGE_GROUP by group index. Drawn as its own overlay pass rather than
+## folded into `_draw_svg_tree` so the real art pass stays untouched; reuses that pass's own cached
+## triangulation (`_svg_poly_cache`, already populated for this frame by the time `_draw()` reaches
+## here) instead of re-tessellating, the same discipline `_draw_svg_polygon` itself follows. Always
+## reads the REAL tree/cache -- Merge never arms `_svg_preview_tree`, only Simplify does.
+func _draw_svg_merge_preview() -> void:
+	if _svg_merge_groups.is_empty() or _doc == null or not _doc.is_svg():
+		return
+	var palette := ThemeProvider.COLOR_MERGE_GROUP
+	for g in _svg_merge_groups.size():
+		var col: Color = palette[g % palette.size()]
+		var fill := Color(col.r, col.g, col.b, 0.16)
+		for id in _svg_merge_groups[g]:
+			var cached: Dictionary = _svg_poly_cache.get(int(id), {})
+			if cached.is_empty():
+				continue  # not drawn this frame -- SvgMerge._eligible requires `visible`, so this is hidden
+			var screen: Array = cached["screen"]
+			var idx: Array = cached["idx"]
+			for i in screen.size():
+				var pts: PackedVector2Array = screen[i]
+				if pts.size() < 2:
+					continue
+				if pts.size() >= 3:
+					_draw_indexed_polygon(idx[i], pts, fill)
+				draw_polyline(_closed(pts), col, 2.0)
+
+
 ## `pts` with its first point repeated, so draw_polyline closes the loop.
 static func _closed(pts: PackedVector2Array) -> PackedVector2Array:
 	var out := pts.duplicate()
@@ -2516,12 +2632,12 @@ func _draw_svg_polygon(cached: Dictionary, i: int, pts: PackedVector2Array, colo
 ## for the same reason: dragging one node must not re-tessellate the rest of the document, and an
 ## ordinary wheel notch must not re-tessellate anything at all.
 func _svg_entry(node: SvgNode, xf: Transform2D, id: int,
-		clip: Array[PackedVector2Array] = [], clipped: bool = false) -> Dictionary:
+		clip: Array[PackedVector2Array], clipped: bool, cache: Dictionary) -> Dictionary:
 	var sig := _svg_signature(node, xf, clip, clipped)
-	var entry: Dictionary = _svg_poly_cache.get(id, {})
+	var entry: Dictionary = cache.get(id, {})
 	if entry.is_empty() or entry["sig"] != sig:
 		entry = _build_svg_entry(node, xf, sig, clip, clipped)
-		_svg_poly_cache[id] = entry
+		cache[id] = entry
 	var view := Vector3(_base_cell_px * _zoom, _pan.x, _pan.y)
 	if entry["view"] != view or (entry["screen"] as Array).is_empty():
 		var screen: Array = []
@@ -2610,14 +2726,15 @@ func _svg_signature(node: SvgNode, xf: Transform2D, clip: Array[PackedVector2Arr
 	return sig
 
 
-## Drops cache entries for nodes the tree no longer has -- the SVG twin of
-## `_prune_face_poly_cache`, and skipped entirely while the counts still agree.
-func _prune_svg_poly_cache() -> void:
-	if _doc.svg == null or _svg_poly_cache.size() <= _doc.svg.size():
+## Drops `cache` entries for nodes `tree` no longer has -- the SVG twin of `_prune_face_poly_cache`,
+## and skipped entirely while the counts still agree. Takes the tree/cache pair explicitly so it
+## works for either the real document or the Simplify preview clone (see `_svg_art_tree`).
+func _prune_svg_cache(tree: SvgTree, cache: Dictionary) -> void:
+	if tree == null or cache.size() <= tree.size():
 		return
-	for id: int in _svg_poly_cache.keys():
-		if not _doc.svg.has(id):
-			_svg_poly_cache.erase(id)
+	for id: int in cache.keys():
+		if not tree.has(id):
+			cache.erase(id)
 
 
 ## Drops cache entries for faces the document no longer has. Cheap to skip entirely while the

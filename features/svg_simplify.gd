@@ -45,13 +45,26 @@ class Options extends RefCounted:
 
 
 ## Counts what `run()` would change, without mutating `tree` -- backs the dialog's live readout.
+## Just `preview_tree()`'s report half; see that function when the simplified geometry itself (not
+## just its counts) is also needed, e.g. to actually DRAW the result before committing.
 static func preview(tree: SvgTree, scope: PackedInt32Array, px_per_cell: int,
 		opts: Options) -> Dictionary:
+	return preview_tree(tree, scope, px_per_cell, opts)["report"]
+
+
+## `run()` against a round-tripped clone, returning BOTH the report and the simplified tree itself
+## -- the canvas-preview counterpart of `preview()`, which runs the identical clone and then
+## discards the geometry. One implementation underneath either way, so what a caller draws can
+## never drift from what `run()` would actually commit. Returns {"tree": SvgTree, "report":
+## Dictionary}; `tree` is null and `report` is the empty report when `tree` (the argument) is null.
+static func preview_tree(tree: SvgTree, scope: PackedInt32Array, px_per_cell: int,
+		opts: Options) -> Dictionary:
 	if tree == null:
-		return _empty_report()
+		return {"tree": null, "report": _empty_report()}
 	var clone := SvgTree.new()
 	clone.from_json(tree.to_json())
-	return run(clone, scope, px_per_cell, opts)
+	var rep := run(clone, scope, px_per_cell, opts)
+	return {"tree": clone, "report": rep}
 
 
 ## Mutates `tree` in place. `scope` empty means the whole tree; a scoped node's whole subtree is

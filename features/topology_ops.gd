@@ -1320,6 +1320,29 @@ static func holes_by_parent(doc: AssetDocument) -> Dictionary:
 	return out
 
 
+## Whole-document counts for the status bar (see StatusBar.set_model_counts): top-level layers,
+## sub-layers, and real shapes. Borders (FaceData.border_of) and Holes (FaceData.hole_of) are
+## EXCLUDED from "shapes" -- the same rule `layer_shapes` applies per layer, since neither is its
+## own top-level Layers-panel row, and a count that included them would disagree with the panel
+## right next to it. One pass over each store -- never `layer_shapes` per layer, which calls
+## `boundary_edge_ids` per shape (see CLAUDE.md, "The per-frame draw path must stay linear").
+## Returns {"layers", "sub_layers", "shapes"}.
+static func document_counts(doc: AssetDocument) -> Dictionary:
+	var layers := 0
+	var sub_layers := 0
+	for lid in doc.layers.order():
+		if doc.layers.is_sub_layer(lid):
+			sub_layers += 1
+		else:
+			layers += 1
+	var shapes := 0
+	for fid in doc.faces.ids():
+		var f := doc.faces.get_face(fid)
+		if f.border_of == -1 and f.hole_of == -1:
+			shapes += 1
+	return {"layers": layers, "sub_layers": sub_layers, "shapes": shapes}
+
+
 ## Fills the cycle enclosing grid-space point `p` with a new face on `layer`, returning its id — or
 ## -1 if `p` isn't enclosed, or a face already covers that exact loop. Convenience wrapper around
 ## `enclosing_loop` for callers/tests that want the whole bucket-fill in one call.

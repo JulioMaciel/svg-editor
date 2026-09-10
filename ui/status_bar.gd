@@ -1,7 +1,8 @@
 class_name StatusBar
 extends PanelContainer
-## Bottom status strip: cursor cell, zoom %, selection count, active layer, canvas size. Pure
-## display — the shell pushes updates via the set_* methods.
+## Bottom status strip: cursor cell, zoom %, selection count, active layer, model size (layers/
+## sub-layers/shapes or SVG node counts), canvas size. Pure display — the shell pushes updates via
+## the set_* methods.
 
 signal export_requested  ## the pending-export pill button was clicked
 signal verbose_log_toggled(on: bool)  ## the "Verbose log" checkbox changed
@@ -10,6 +11,7 @@ var _cursor := Label.new()
 var _zoom := Label.new()
 var _selection := Label.new()
 var _layer := Label.new()
+var _counts := Label.new()
 var _canvas := Label.new()
 var _reference := Label.new()
 var _tiling := Label.new()
@@ -31,6 +33,7 @@ func _ready() -> void:
 	hb.add_child(_zoom)
 	hb.add_child(_selection)
 	hb.add_child(_layer)
+	hb.add_child(_counts)
 	hb.add_child(_canvas)
 	hb.add_child(_reference)
 	hb.add_child(_tiling)
@@ -47,6 +50,7 @@ func _ready() -> void:
 	set_zoom(1.0)
 	set_selection_count(0)
 	set_active_layer("")
+	set_model_counts("")
 	set_canvas_size(Vector2i.ZERO)
 	set_reference_size(Vector2.ZERO)
 	set_tiling(false)
@@ -154,6 +158,14 @@ func set_selection_count(n: int) -> void:
 
 func set_active_layer(layer_name: String) -> void:
 	_layer.text = "layer  %s" % layer_name
+
+
+## Whole-document size readout -- blank for an empty document (the same "blank rather than hide"
+## idiom set_reference_size/set_tiling use). The shell composes the text itself (TopologyOps
+## .document_counts for a grid doc, SvgTree.counts for an SVG one) since this bar has no model
+## access of its own.
+func set_model_counts(text: String) -> void:
+	_counts.text = text
 
 
 ## `size` is the doc's export frame (ExportBounds.compute) in cells — `auto` marks a freeform

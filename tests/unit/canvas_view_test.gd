@@ -1230,6 +1230,85 @@ func test_switching_documents_clears_the_svg_cache() -> void:
 	assert_eq(c.view_svg_cache_size(), 0)
 
 
+## --- Merge/Simplify preview state (set_svg_preview_tree / set_svg_merge_preview) -----------------
+## See .claude/docs/SVG_ASSETS.md "Preview state": a Simplify preview redirects the art pass to a
+## throwaway clone WITHOUT touching the document, and never re-tessellates on a hold-to-compare flip
+## because the clone gets its own cache.
+
+func test_set_svg_preview_tree_makes_view_svg_polygons_return_the_previews_geometry() -> void:
+	var pair := _svg_pair()
+	var c: CanvasView = pair[0]
+	var doc: AssetDocument = pair[1]
+	var id := _add_square(doc, Vector2.ZERO, Vector2(4, 4))
+	var real_first := _first(c, id)[0]
+	var clone := SvgTree.new()
+	clone.from_json(doc.svg.to_json())
+	clone.get_node(id).subpaths[0].anchors[0] = Vector2(-50, -50)  # move it -- distinguishable geometry
+	c.set_svg_preview_tree(clone)
+	assert_ne(_first(c, id)[0], real_first)
+	assert_eq(doc.svg.get_node(id).subpaths[0].anchors[0], Vector2.ZERO, "the real document must stay untouched")
+
+
+func test_bypass_shows_the_real_document_while_a_preview_is_armed() -> void:
+	var pair := _svg_pair()
+	var c: CanvasView = pair[0]
+	var doc: AssetDocument = pair[1]
+	var id := _add_square(doc, Vector2.ZERO, Vector2(4, 4))
+	var real_first := _first(c, id)[0]
+	var clone := SvgTree.new()
+	clone.from_json(doc.svg.to_json())
+	clone.get_node(id).subpaths[0].anchors[0] = Vector2(-50, -50)
+	c.set_svg_preview_tree(clone)
+	assert_ne(_first(c, id)[0], real_first)
+	c.set_svg_preview_bypass(true)
+	assert_eq(_first(c, id)[0], real_first)
+	c.set_svg_preview_bypass(false)
+	assert_ne(_first(c, id)[0], real_first)
+
+
+func test_clear_svg_preview_tree_restores_the_real_document() -> void:
+	var pair := _svg_pair()
+	var c: CanvasView = pair[0]
+	var doc: AssetDocument = pair[1]
+	var id := _add_square(doc, Vector2.ZERO, Vector2(4, 4))
+	var real_first := _first(c, id)[0]
+	var clone := SvgTree.new()
+	clone.from_json(doc.svg.to_json())
+	clone.get_node(id).subpaths[0].anchors[0] = Vector2(-50, -50)
+	c.set_svg_preview_tree(clone)
+	c.clear_svg_preview_tree()
+	assert_eq(_first(c, id)[0], real_first)
+
+
+## The preview clone shares node ids with the real tree (SvgTree.from_json is id-stable) -- the two
+## caches must stay independent, or a hold-to-compare flip would re-tessellate every changed node.
+func test_the_preview_and_real_caches_stay_independent_across_a_bypass_flip() -> void:
+	var pair := _svg_pair()
+	var c: CanvasView = pair[0]
+	var doc: AssetDocument = pair[1]
+	var id := _add_square(doc, Vector2.ZERO, Vector2(4, 4))
+	c.view_svg_polygons(id)  # populate the real cache
+	assert_eq(c.view_svg_cache_size(), 1)
+	var clone := SvgTree.new()
+	clone.from_json(doc.svg.to_json())
+	clone.get_node(id).subpaths[0].anchors[0] = Vector2(-50, -50)
+	c.set_svg_preview_tree(clone)
+	c.view_svg_polygons(id)
+	# The real cache (view_svg_cache_size) is untouched by populating the preview's own cache.
+	assert_eq(c.view_svg_cache_size(), 1)
+
+
+func test_set_svg_merge_preview_stores_groups_and_clear_empties_them() -> void:
+	var pair := _svg_pair()
+	var c: CanvasView = pair[0]
+	var a := _add_square(pair[1], Vector2.ZERO, Vector2(4, 4))
+	var groups: Array[PackedInt32Array] = [PackedInt32Array([a])]
+	c.set_svg_merge_preview(groups)
+	assert_eq(c._svg_merge_groups, groups)
+	c.clear_svg_merge_preview()
+	assert_true(c._svg_merge_groups.is_empty())
+
+
 ## --- Regressions ---------------------------------------------------------------------------------
 
 func _clip_to_left_half(doc: AssetDocument, id: int) -> void:

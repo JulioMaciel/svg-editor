@@ -547,6 +547,26 @@ func test_layer_shapes_excludes_border_faces() -> void:
 	assert_eq(shapes[0]["seed_id"], fid)
 
 
+func test_document_counts_separates_top_level_from_sub_layers() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	doc.layers.add("Second")
+	doc.layers.add_sub_layer(layer, "Group")
+	var c := TopologyOps.document_counts(doc)
+	assert_eq(c["layers"], 2)
+	assert_eq(c["sub_layers"], 1)
+
+
+func test_document_counts_excludes_borders_and_holes_from_shapes() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	TopologyOps.add_border(doc, fid)
+	TopologyOps.add_hole(doc, fid)
+	var c := TopologyOps.document_counts(doc)
+	assert_eq(c["shapes"], 1)  # neither the border nor the hole is its own top-level row
+
+
 func test_layer_of_edge_and_face_return_owning_layer() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]

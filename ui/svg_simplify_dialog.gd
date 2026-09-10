@@ -1,17 +1,24 @@
 class_name SvgSimplifyDialog
 extends PopupPanel
 ## Tolerance dialog for the SVG Simplify button (see .claude/docs/SVG_ASSETS.md "Merge and
-## Simplify"). Modelled on ComponentDeleteDialog's PopupPanel/stylebox/Esc-cancels shape and
-## PreviewAlphaPopup's floating-slider idiom. Unlike either of those, this one keeps recomputing a
-## live before/after readout as the controls change (SvgSimplify.preview against a round-tripped
-## clone -- the tree handed to `open()` is never mutated until the user actually presses Simplify),
-## debounced with a SceneTreeTimer so dragging the slider doesn't re-run all four passes per pixel.
+## Simplify" / "Preview state"). Modelled on ComponentDeleteDialog's PopupPanel/stylebox/
+## Esc-cancels shape and PreviewAlphaPopup's floating-slider idiom.
+##
+## This is a PURE VIEW -- it holds no tree and runs no passes itself. Every control change (a
+## checkbox flip or a debounced slider tick) emits `preview_requested(opts)`; the shell is the one
+## that owns an SvgPreviewSession, runs SvgSimplify.preview_tree ONCE, points the canvas at the
+## result, and calls `set_report()` here with the numbers to show. Running the four passes here
+## AND separately for the canvas would mean doing the work twice per slider tick for no reason.
 ##
 ## Code-built in `_ready()` per the project's UI rule -- there are only two .tscn files in this
 ## whole codebase.
 
 const PREVIEW_DEBOUNCE_SEC := 0.15
 
+## Emitted on load and on any debounced control change -- the shell responds with `set_report()`.
+signal preview_requested(opts: SvgSimplify.Options)
+## Hold-to-compare: true while the "Hold to see original" button is pressed.
+signal compare_held(on: bool)
 ## Emitted when the user presses Simplify. `opts` reflects the dialog's own checkbox/slider state at
 ## that moment.
 signal simplify_confirmed(opts: SvgSimplify.Options)
@@ -26,10 +33,8 @@ var _hidden_check := CheckBox.new()
 var _slider := HSlider.new()
 var _slider_value_label := Label.new()
 var _result_label := Label.new()
+var _compare_btn := Button.new()
 
-var _tree: SvgTree
-var _scope := PackedInt32Array()
-var _px_per_cell := SettingsKeys.DEFAULT_PX_PER_CELL
 var _preview_generation := 0
 
 enum { PENDING, CONFIRM, CANCEL }
@@ -42,7 +47,14 @@ func _ready() -> void:
 	panel_style.set_border_width_all(1)
 	add_theme_stylebox_override("panel", panel_style)
 
+	# Growable content (the readout gains a line per warning) hosted in a ScrollContainer, the same
+	# fix ColorEditPopup/RenderCategoryPopup use -- an under-measure degrades to a scrollbar instead
+	# of a clip. See ColorEditPopup's own comment: "Keep wrap_controls off, host the contents in a
+	# ScrollContainer, and size the popup explicitly."
 	wrap_controls = false
+	var scroll := ScrollContainer.new()
+	scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_box.add_theme_constant_override(&"separation", 8)
 
@@ -91,9 +103,19 @@ func _ready() -> void:
 	_box.add_child(_hidden_check)
 
 	_result_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_result_label.custom_minimum_size = Vector2(280.0, 0.0)
+	# Room for ~3 lines up front (the common case: readout + at most a couple of warnings), so the
+	# popup is sized right on the FIRST open and only an unusual pile of warnings ever needs the
+	# resize _resize_to_content() does when set_report() lands.
+	_result_label.custom_minimum_size = Vector2(280.0, 48.0)
 	_result_label.add_theme_color_override(&"font_color", ThemeProvider.COLOR_TEXT)
 	_box.add_child(_result_label)
+
+	_compare_btn.text = "Hold to see original"
+	_compare_btn.focus_mode = Control.FOCUS_NONE
+	_compare_btn.tooltip_text = "Hold to see the artwork exactly as it is now, release to see the simplified result"
+	_compare_btn.button_down.connect(func() -> void: compare_held.emit(true))
+	_compare_btn.button_up.connect(func() -> void: compare_held.emit(false))
+	_box.add_child(_compare_btn)
 
 	var footer := HBoxContainer.new()
 	footer.add_theme_constant_override(&"separation", 8)
@@ -112,39 +134,38 @@ func _ready() -> void:
 	simplify_btn.pressed.connect(_on_simplify_pressed)
 	footer.add_child(simplify_btn)
 
-	add_child(_box)
+	scroll.add_child(_box)
+	add_child(scroll)
 	popup_hide.connect(_on_hide)
 	window_input.connect(_on_window_input)
 
 
-## Opens the dialog against `tree` (read-only until Simplify is pressed -- never mutated by the
-## live preview), `scope` (the current SVG selection; empty means the whole document, same
-## convention SvgMerge follows), `px_per_cell` (for converting the slider's exported-texel value
-## into a per-node local tolerance), and `start_tolerance` (the sticky value from Settings -- this
-## view never touches Settings itself, same as every other UI panel in this codebase; the shell
-## reads/writes it around open()/simplify_confirmed). Anchored at `at`, clamped to the screen; the
-## sentinel default centers it.
-func open(tree: SvgTree, scope: PackedInt32Array, px_per_cell: int,
+## Opens the dialog against a scope description (`scope_count`/`is_selection` -- the shell computes
+## this from the tree it is about to preview, since this view holds no tree of its own) and seeds
+## the slider from `start_tolerance` (the sticky value from Settings -- this view never touches
+## Settings itself, same as every other UI panel in this codebase). Anchored at `at`, clamped to the
+## screen; the sentinel default centers it. Fires the first `preview_requested` immediately (no
+## debounce) so the shell can seed the canvas preview and `set_report()` before the popup is shown.
+func open(scope_count: int, is_selection: bool,
 		start_tolerance: float = SvgSimplify.DEFAULT_TOLERANCE_TEXELS,
 		at: Vector2 = Vector2(-1, -1)) -> void:
 	_outcome = PENDING
-	_tree = tree
-	_scope = scope
-	_px_per_cell = px_per_cell
-	if scope.is_empty():
-		_scope_label.text = "Whole document: %d node(s)" % (tree.size() if tree != null else 0)
-	else:
-		_scope_label.text = "Selection: %d node(s)" % scope.size()
+	_scope_label.text = ("Selection: %d node(s)" % scope_count) if is_selection \
+		else ("Whole document: %d node(s)" % scope_count)
 	_slider.set_value_no_signal(clampf(start_tolerance, _slider.min_value, _slider.max_value))
 	_on_slider_changed(_slider.value, false)
 	_result_label.text = ""
-	_schedule_preview()
+	preview_requested.emit(options())
 	_popup_sized(at)
+	if get_flag(Window.FLAG_POPUP):
+		# A compare workflow that dies the moment the user pans/zooms the canvas isn't a compare
+		# workflow -- same idiom SettingsDialog/AtlasExportProgressDialog use for the same reason.
+		set_flag(Window.FLAG_POPUP, false)
 
 
-## The dialog's current control state as an Options instance, for the shell to read after
-## `simplify_confirmed` (also handed directly as the signal argument -- this exists so a caller that
-## re-opens the same dialog instance can also just peek without waiting for a signal).
+## The dialog's current control state as an Options instance -- the argument every
+## `preview_requested`/`simplify_confirmed` signal also carries, exposed here for a caller that
+## wants to peek without waiting for a signal.
 func options() -> SvgSimplify.Options:
 	var opts := SvgSimplify.Options.new()
 	opts.structure = _structure_check.button_pressed
@@ -153,6 +174,21 @@ func options() -> SvgSimplify.Options:
 	opts.drop_hidden = _hidden_check.button_pressed
 	opts.tolerance_texels = _slider.value
 	return opts
+
+
+## The shell hands back what `SvgSimplify.preview_tree(tree, scope, px_per_cell, options())`
+## reported, after running it exactly once for both the canvas and this label.
+func set_report(report: Dictionary) -> void:
+	if not bool(report.get("changed", false)):
+		_result_label.text = "Nothing to simplify at this tolerance."
+	else:
+		_result_label.text = "%d nodes, %d subpaths, %d anchors  ->  %d, %d, %d" % [
+			int(report["nodes"]), int(report["subpaths"]), int(report["anchors"]),
+			int(report["nodes_after"]), int(report["subpaths_after"]), int(report["anchors_after"])]
+		for w in (report.get("warnings", []) as Array):
+			_result_label.text += "\n" + String(w)
+	if visible:
+		_resize_to_content()
 
 
 func _on_slider_changed(v: float, reschedule: bool = true) -> void:
@@ -166,30 +202,16 @@ func _schedule_preview() -> void:
 	var gen := _preview_generation
 	var tree := get_tree()
 	if tree == null:
-		_refresh_preview()  # no live SceneTree (e.g. a unit test) -- just run it synchronously
+		preview_requested.emit(options())  # no live SceneTree (e.g. a unit test) -- fire synchronously
 		return
 	tree.create_timer(PREVIEW_DEBOUNCE_SEC).timeout.connect(func() -> void:
 		if gen == _preview_generation:
-			_refresh_preview())
-
-
-func _refresh_preview() -> void:
-	if _tree == null:
-		return
-	var report := SvgSimplify.preview(_tree, _scope, _px_per_cell, options())
-	if not bool(report.get("changed", false)):
-		_result_label.text = "Nothing to simplify at this tolerance."
-		return
-	_result_label.text = "%d nodes, %d subpaths, %d anchors  ->  %d, %d, %d" % [
-		int(report["nodes"]), int(report["subpaths"]), int(report["anchors"]),
-		int(report["nodes_after"]), int(report["subpaths_after"]), int(report["anchors_after"])]
-	for w in (report.get("warnings", []) as Array):
-		_result_label.text += "\n" + String(w)
+			preview_requested.emit(options()))
 
 
 func _popup_sized(at: Vector2) -> void:
-	var content_h := int(_box.get_combined_minimum_size().y) + 16
-	var want := Vector2i(340, maxi(content_h, 260))
+	var content_h := int(_box.get_combined_minimum_size().y) + 16  # PopupPanel content margins (8 top + 8 bottom)
+	var want := Vector2i(340, content_h)
 	var room := get_tree().root.size
 	var size := Vector2i(mini(want.x, room.x), mini(want.y, room.y))
 	if at.x < 0.0 and at.y < 0.0:
@@ -199,6 +221,20 @@ func _popup_sized(at: Vector2) -> void:
 	pos.x = clampi(pos.x, 0, maxi(0, room.x - size.x))
 	pos.y = clampi(pos.y, 0, maxi(0, room.y - size.y))
 	popup(Rect2i(pos, size))
+
+
+## Re-measures `_box` and grows the window's height to fit, called when `set_report()` lands a
+## readout taller than what `_popup_sized` guessed on open -- the actual fix for the dialog cutting
+## off its own content: the real text arrives only after the first debounced preview tick, well
+## after `open()` already sized the window against an empty label.
+func _resize_to_content() -> void:
+	var content_h := int(_box.get_combined_minimum_size().y) + 16
+	var room := get_tree().root.size
+	var want_h := mini(content_h, room.y)
+	if want_h <= size.y:
+		return
+	size = Vector2i(size.x, want_h)
+	position.y = clampi(position.y, 0, maxi(0, room.y - size.y))
 
 
 # Esc closes without confirming -- same convention ComponentDeleteDialog/RenderCategoryPopup use.
