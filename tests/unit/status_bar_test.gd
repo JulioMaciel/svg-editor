@@ -67,3 +67,30 @@ func test_status_ends_running_and_pending_state() -> void:
 	assert_false(b._export_btn.visible)
 	assert_true(b._export.visible)
 	assert_contains(b._export.text, "export ✓")
+
+
+# --- set_action_result: the SVG Merge/Simplify buttons' transient result line ------------------
+
+func test_action_result_sets_the_label() -> void:
+	var b := _bar()
+	b.set_action_result("Merged 3 shapes into 1")
+	assert_eq(b._action_result.text, "Merged 3 shapes into 1")
+
+
+func test_action_result_empty_string_clears_immediately() -> void:
+	var b := _bar()
+	b.set_action_result("something happened")
+	b.set_action_result("")
+	assert_eq(b._action_result.text, "")
+
+
+func test_each_call_bumps_the_token_so_a_stale_timer_cannot_match() -> void:
+	# set_action_result's real auto-clear timer runs RESULT_HOLD_SEC (4s) later, too slow to wait
+	# out here -- this checks the actual guard it closes over: a scheduled clear only fires when
+	# its captured token still equals the live one, so a bumped token is what protects "second".
+	var b := _bar()
+	b.set_action_result("first")
+	var first_token := b._action_result_token
+	b.set_action_result("second")
+	assert_ne(first_token, b._action_result_token)
+	assert_eq(b._action_result.text, "second")

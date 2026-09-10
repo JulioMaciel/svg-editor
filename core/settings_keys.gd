@@ -53,6 +53,7 @@ const UI_LAYERS_PANEL_STATE := &"layers_panel_state"           # Dictionary — 
 const UI_CHAIN_SELECT_ANGLE_DEG := &"chain_select_angle_deg"   # int — EditTool double-click chain-select corner-turn threshold (ChainSelectAnglePanel)
 const UI_CURVE_DEFAULT_KIND := &"curve_default_kind"           # int — EdgeData.CurveKind a fresh bend settles into (CurveKindPanel); only QUAD/CUBIC are ever stored
 const UI_VIEW_SHOW_DECIMAL_GRID := &"view_show_decimal_grid"   # bool — 0.1-cell decimal sub-grid overlay + snap visible (View Options panel)
+const UI_SVG_SIMPLIFY_TOLERANCE_MILLI := &"svg_simplify_tolerance_milli" # int — SvgSimplify.Options.tolerance_texels * 1000 (Settings has no float getter/setter), sticky across SvgSimplifyDialog opens
 
 # --- debug ------------------------------------------------------------------
 const DEBUG_LOG_ENABLED := &"log_enabled"        # bool — auto-logging on/off
@@ -88,6 +89,7 @@ const DEFAULT_CURVE_ANGLE_SNAP := false           # opt-in -- curve handles have
 const DEFAULT_CURVE_HANDLE_DECIMAL_GRID := true   # the long-standing unconditional behavior, now a CurveKindPanel checkbox the user can turn off for free handle placement
 const DEFAULT_HANDLE_ANGLE_SNAP_DEG := 15         # matches the fixed step gradient angle snap always used before this became adjustable
 const DEFAULT_VIEW_SHOW_DECIMAL_GRID := true
+const DEFAULT_SVG_SIMPLIFY_TOLERANCE_MILLI := 250  # SvgSimplify.DEFAULT_TOLERANCE_TEXELS * 1000
 const DEFAULT_GRADIENT_HANDLES_TRANSPARENT := false
 const DEFAULT_GRADIENT_HANDLES_TRANSPARENT_ON_APPROACH := false
 const DEFAULT_GRADIENT_USE_GRADIENT := false

@@ -163,6 +163,7 @@ var _svg_actions_section: DockSection
 ## Which SvgNodes are selected in an SVG document. A sibling of _selection rather than a fourth kind
 ## inside it -- see SvgSelection's own doc comment.
 var _svg_selection := SvgSelection.new()
+var _svg_simplify_dialog: SvgSimplifyDialog  # opened by the SVG toolbar's Simplify button
 var _textures: TexturePanel
 var _texture_apply_bar: TextureApplyBar  # "Paint as Texture" trigger, top of the Textures column
 var _reference: ReferencePanel
@@ -474,6 +475,10 @@ func _build_ui() -> void:
 	_settings_dialog.shortcut_reset_requested.connect(_on_reset_shortcut)
 	_settings_dialog.shortcut_reset_all_requested.connect(_on_reset_shortcuts)
 
+	_svg_simplify_dialog = SvgSimplifyDialog.new()
+	add_child(_svg_simplify_dialog)
+	_svg_simplify_dialog.simplify_confirmed.connect(_on_svg_simplify_confirmed)
+
 	_atlas_export.setup(_tex_ws.library)
 
 	_canvas.set_selection(_selection)
@@ -494,6 +499,8 @@ func _build_ui() -> void:
 	_toolbar.add_capsule_vertical_requested.connect(_on_add_capsule_vertical_requested)
 	_toolbar.make_shape_requested.connect(_on_make_shape_requested)
 	_toolbar.merge_vertices_requested.connect(_on_merge_vertices_requested)
+	_toolbar.svg_merge_requested.connect(_on_svg_merge_requested)
+	_toolbar.svg_simplify_requested.connect(_on_svg_simplify_requested)
 	_toolbar.refresh_keycaps(_shortcuts)
 	_paint_panel.refresh_keycaps(_shortcuts)
 	_texture_apply_bar.refresh_keycaps(_shortcuts)
@@ -1154,8 +1161,11 @@ func _apply_document_kind() -> void:
 		_svg_layers_section.visible = is_svg
 	if _svg_actions_section != null:
 		_svg_actions_section.visible = is_svg
+	if not is_svg:
+		_svg_simplify_dialog.hide()
 	_svg_selection.clear()
 	_refresh_svg_tree()
+	_refresh_svg_merge_enabled()
 
 
 ## Repaints the SVG node dock from the live tree. The counterpart of _refresh_layers, and a no-op
@@ -1180,6 +1190,7 @@ func _on_svg_selection_changed(ids: PackedInt32Array) -> void:
 	_svg_selection.select_many(ids)
 	_canvas.queue_redraw()
 	_refresh_status()
+	_refresh_svg_merge_enabled()
 
 
 func _on_svg_visibility_toggled(id: int) -> void:
@@ -1274,7 +1285,11 @@ func _on_svg_group_requested(ids: PackedInt32Array) -> void:
 	_after_svg_change()
 
 
-## Dissolves a group, leaving its children where they sat in paint order.
+## Dissolves a group, leaving its children where they sat in paint order. Composes the group's own
+## transform AND opacity into each child before reparenting -- otherwise a transformed or
+## semi-transparent group would silently drop that state, moving or fading its children on ungroup
+## rather than leaving the picture unchanged (the same fix SvgSimplify's single-child-group collapse
+## needed -- see .claude/docs/SVG_ASSETS.md "Merge and Simplify").
 func _on_svg_ungroup_requested(id: int) -> void:
 	var n := _svg_node(id)
 	if n == null or not n.is_group():
@@ -1286,6 +1301,10 @@ func _on_svg_ungroup_requested(id: int) -> void:
 	var kids := n.children.duplicate()
 	var freed := PackedInt32Array()
 	for i in kids.size():
+		var child := _doc.svg.get_node(kids[i])
+		if child != null:
+			child.transform = n.transform * child.transform
+			child.opacity = n.opacity * child.opacity
 		_doc.svg.reparent(kids[i], parent, at + i)
 		freed.append(kids[i])
 	_doc.svg.remove(id)
@@ -1316,6 +1335,78 @@ func _after_svg_change() -> void:
 	_canvas.queue_redraw()
 	_mark_dirty()
 	_refresh_status()
+
+
+## Current SVG selection if it has anything, else every node -- the "act on the selection, or on
+## everything" contract SvgMerge and SvgSimplify both share.
+func _svg_scope() -> PackedInt32Array:
+	return _svg_selection.ids()
+
+
+## Greys out the SVG toolbar's Merge button -- enabled only when SvgMerge.plan(...) would actually
+## produce at least one group for the current scope. Cheap: plan() never mutates and is only run
+## against the live tree, not the whole document's history.
+func _refresh_svg_merge_enabled() -> void:
+	if _doc == null or not _doc.is_svg():
+		_toolbar.set_svg_merge_enabled(false)
+		return
+	var planned := SvgMerge.plan(_doc.svg, _svg_scope())
+	_toolbar.set_svg_merge_enabled(not (planned["groups"] as Array).is_empty())
+
+
+func _on_svg_merge_requested() -> void:
+	if _doc == null or not _doc.is_svg():
+		return
+	var planned := SvgMerge.plan(_doc.svg, _svg_scope())
+	var groups: Array[PackedInt32Array] = planned["groups"]
+	var skipped: Array[String] = planned["skipped"]
+	for line in skipped:
+		DebugLog.line("[svg] merge skipped: %s" % line)
+	if groups.is_empty():
+		_status.set_action_result("Merge: nothing to merge")
+		return
+	_ctx.begin_change()
+	var res := SvgMerge.apply(_doc.svg, groups)
+	_ctx.end_change()
+	_svg_selection.select_many(res["kept"])
+	_after_svg_change()
+	_refresh_svg_merge_enabled()
+	_status.set_action_result("Merged %d shape(s) into %d, removed %d empty group(s)" %
+		[int(res["removed"]) + int(res["groups"]), int(res["groups"]), int(res["pruned_groups"])])
+
+
+func _on_svg_simplify_requested(at: Rect2) -> void:
+	if _doc == null or not _doc.is_svg():
+		return
+	var start_milli := Settings.get_int(SettingsKeys.SECTION_UI,
+		SettingsKeys.UI_SVG_SIMPLIFY_TOLERANCE_MILLI, SettingsKeys.DEFAULT_SVG_SIMPLIFY_TOLERANCE_MILLI)
+	_svg_simplify_dialog.open(_doc.svg, _svg_scope(), _doc.px_per_cell,
+		float(start_milli) / 1000.0, at.position)
+
+
+func _on_svg_simplify_confirmed(opts: SvgSimplify.Options) -> void:
+	if _doc == null or not _doc.is_svg():
+		return
+	Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_SVG_SIMPLIFY_TOLERANCE_MILLI,
+		roundi(opts.tolerance_texels * 1000.0))
+	# Precondition check BEFORE begin_change() -- it snapshots unconditionally, and a no-op run
+	# would otherwise leave a dead undo step (see CLAUDE.md "Every persisted document mutation is
+	# an undo step"). preview()'s clone is a real SvgTree.from_json(to_json()) round trip, so its
+	# report is guaranteed to match what run() itself would do against the live tree.
+	var preview_report := SvgSimplify.preview(_doc.svg, _svg_scope(), _doc.px_per_cell, opts)
+	if not bool(preview_report.get("changed", false)):
+		_status.set_action_result("Simplify: nothing to simplify")
+		return
+	_ctx.begin_change()
+	var report := SvgSimplify.run(_doc.svg, _svg_scope(), _doc.px_per_cell, opts)
+	_ctx.end_change()
+	_svg_selection.retain_existing(_doc.svg)
+	_after_svg_change()
+	_refresh_svg_merge_enabled()
+	var warnings: Array[String] = report["warnings"]
+	for line in warnings:
+		DebugLog.line("[svg] simplify: %s" % line)
+	_status.set_action_result(SvgSimplify.summary_line(report))
 
 
 # --- File actions -----------------------------------------------------------
@@ -4400,6 +4491,7 @@ func _after_model_change() -> void:
 	_refresh_flip_shape_enabled()
 	_refresh_make_shape_enabled()
 	_refresh_merge_vertices_enabled()
+	_refresh_svg_merge_enabled()
 	_refresh_gradient_panel()
 	_refresh_use_gradient_checkbox()
 	_sync_curve_kind_panel()  # a right-click straighten / 0-key cycle / handle-drag promotion retypes edges without touching the selection

@@ -432,6 +432,143 @@ for a grid doc, so `""` is what identifies one). `_Row._right_reserved_w()` coun
 — `PanelRow` budgets both the name text and the inline-rename `LineEdit` off that hook, so an
 uncounted chip would draw straight over the name.
 
+## Cleanup actions — Merge and Simplify
+
+Two momentary action buttons in the SVG tool column's own cleanup row (`ToolBar._build_svg_group`,
+reusing the `MERGE_VERTICES`/`DECIMAL_GRID` glyphs — no new ones), acting on the current SVG
+selection if non-empty, else the whole document. Both are pure static logic in their own
+`features/` file (`SvgMerge`, `SvgSimplify`), siblings of `SvgFlatten`/`SvgToGrid`: `SvgTree` in,
+a report `Dictionary` out, no UI/Settings/store dependency, so the whole feature is unit-testable
+without a shell.
+
+### Merge — `features/svg_merge.gd`
+
+Collapses same-coloured PATH nodes that overlap or touch into ONE node, **losslessly** — a subpath
+combine, never a `Geometry2D.merge_polygons` boolean union. `SvgFlatten` never rasterizes a nonzero
+fill: `node_geometry` samples every subpath into a ring and emits one polygon entry per OUTER ring,
+so two overlapping outer rings inside a single node are simply two polygon entries the bake unions
+and the canvas draws one after another — identical to what two separate same-coloured nodes already
+produced. Merging is therefore: move every subpath into one node, with each source's transform baked
+into the anchors (`SvgSubpath.transformed` already applies the full transform to anchors and only
+`basis_xform` to the relative handles) — no sampling, no Clipper, no flattening.
+
+`plan(tree, scope)` groups eligible nodes (never mutates); `apply(tree, groups)` performs the
+combine. A node is eligible only when `kind == PATH`, visible, unlocked, `has_fill()` with
+`gradient == null`, `fill_rule == NONZERO` (two overlapping EVENODD rings would make the overlap a
+hole), no stroke (a node paints all its fills then all its strokes, so merging two overlapping
+stroked shapes would change which strokes stay covered), no OWN clip (an ancestor's accumulated clip
+is fine — see below), and effective alpha ≈ 1.0 (`fill.a * accumulated_opacity`; see "Hole parity"
+below for why this is the real gate, not compositing). Two candidates pair only on matching colour
+(4-D RGBA distance, `COLOR_EPSILON` — the same value as `ShaderCodegen.EPSILON`), `tint_target`, and
+**identical accumulated clip** — a grouping KEY, not a disqualifier: Figma wraps its whole export in
+one root `<g clip-path>`, so disqualifying on `clipped == true` would make Merge a permanent no-op
+on the single most common input. Grouping itself is transitive union-find over a hole-subtracted
+overlap-or-touch test (`Geometry2D.offset_polygon` by a small cell tolerance, then
+`intersect_polygons`).
+
+**Z-order safety.** Merging a low node into a high one lifts it above everything painted between
+them. `plan()` processes each colour-matched group top-down into maximal runs: a run extends
+downward past a candidate member only while every non-member node strictly between it and the run's
+top is either non-overlapping or a **harmless interloper** — itself opaque, flat-filled and the SAME
+colour, since lifting a same-colour opaque shape past another cannot change a single painted pixel.
+Without that exemption the guard is nearly useless on real input (any document mixing same-colour
+shapes with one differently-coloured one anywhere nearby would shred into single-node runs). Only
+runs of size ≥ 2 survive into `groups`; a split reports why in `skipped`.
+
+**Winding.** `classify_rings` marks a ring a hole under NONZERO only when its containment depth is
+odd AND it winds against its container (see `ring_hole_flags`, pulled out of `classify_rings` for
+exactly this reuse). Merging changes every ring's depth, so `apply()` first learns each SOURCE
+node's own outer/hole INTENT (classifying that node's own rings alone, in its own local space,
+before anything moves — winding-direction-invariant since a reflection later applied by a transform
+flips every ring's absolute clockwise-ness together, leaving "same winding as container" unchanged)
+and then forces every merged ring to one absolute convention — outer → counter-clockwise, hole →
+clockwise (Clipper's own hole-winding convention) — via a new `SvgSubpath.reversed()` (anchors
+reversed, in/out handles swapped per anchor — draws the identical curve backwards, only the winding
+sense flips). This is done for the TARGET's own pre-existing subpaths too, not just the incoming
+members: importing a node never guaranteed this particular absolute convention, only that it was
+self-consistent on its own. **Verify, don't assume**: after normalizing, `apply()` re-runs
+`ring_hole_flags` over the merged ring set and rejects the whole group (no mutation) if any ring's
+classification doesn't match its source's intent — cross-member nesting can occasionally reassign a
+ring's true container in a way the per-source intent can't foresee.
+
+**Hole parity, not compositing.** The eligibility gate's effective-alpha requirement is not about
+translucent shapes compositing differently — a lossless combine never unions rings, so two
+overlapping translucent same-coloured shapes still draw as two separate polygons, identically before
+and after. It is about hole parity: when one merged ring nests inside another, its depth changes,
+and that is invisible only because the same colour is opaque underneath. Equal-but-translucent
+accumulated alpha is exactly the case that would break, hence gating on "opaque enough to matter"
+rather than equality between candidates.
+
+**Apply order.** Within one node, subpath array order IS ring paint order (`classify_rings` emits
+outers in ring order, and the canvas/bake draw a node's rings in that order). The merge target is
+the group's TOPMOST member (keeps its id/name/parent/sibling index, so the SVG Nodes dock and paint
+order stay stable), and its own subpaths must end up LAST in the merged array — lower members are
+transformed into the target's local frame and appended first. A collapsed target-world-transform
+(`determinant` near zero) bails the whole group rather than producing garbage anchors from
+`affine_inverse()`. Any GROUP left empty by the merge is pruned bottom-up — deliberately with no
+"never prune the last root" guard, unlike the grid model's layer invariant: an empty `SvgTree` is
+valid and already supported by `SvgTreePanel`'s own "Nothing here yet" state.
+
+### Simplify — `features/svg_simplify.gd`
+
+A tolerance-driven cleanup, opened via `ui/svg_simplify_dialog.gd` (a code-built `PopupPanel`, per
+the project's UI rule, modelled on `ComponentDeleteDialog`'s shape) with four checkboxes and a
+tolerance slider. `preview()` is literally `run()` against a round-tripped clone
+(`SvgTree.from_json(tree.to_json())`) — one implementation, so the dialog's live readout and what
+the button actually does can never drift apart; the dialog debounces its own re-preview with a
+`SceneTreeTimer` so dragging the slider doesn't re-run all four passes per pixel.
+
+Pass order is **structure → degenerate → anchor reduction → hidden shapes → structure again** (the
+repeat is deliberately just a re-run — idempotent on an already-clean tree — since degenerate
+geometry can empty a PATH entirely and the hidden pass removes nodes outright, either of which can
+leave an empty or now-single-child GROUP only a structure pass catches). Every pass skips `locked`
+nodes as mutation targets, and tolerance is converted from exported texels to a per-node LOCAL value
+by dividing by that node's own world transform scale — a node inside a 100×-scaled group needs a
+100× smaller local tolerance to move the same amount on screen.
+
+- **Structure**: removes an empty PATH/GROUP bottom-up, and collapses a single-child GROUP into its
+  child (`child.transform = group.transform * child.transform`, **and** `child.opacity =
+  group.opacity * child.opacity` — `draw_list` multiplies opacity down the tree, so this is exactly
+  equivalent, not an approximation, and is NOT a refusal condition). Refused only when the group has
+  its own clip (nowhere to put it on the child), is `needs_raster`, or is HIDDEN — collapsing a
+  hidden group would make its child appear, the refusal that actually changes the picture and the
+  easiest of the three to miss. This is also the fix pattern for a real bug this change fixed in
+  `EditorShell._on_svg_ungroup_requested`, which used to reparent a group's children out without
+  composing its transform OR opacity, silently losing both.
+- **Degenerate geometry**: collapses anchors within the local tolerance whose surrounding segment is
+  itself degenerate (both handles short — a real cusp/loop survives even if its anchors happen to be
+  close), drops a subpath too small to matter (a sub-area closed fill, skipped for a STROKED node
+  since it still paints a visible dot there), and clears the subpaths of a `fill_none`+strokeless
+  PATH outright (node-level, regardless of subpath size — such a node can never paint anything) so
+  the follow-up structure pass removes it.
+- **Anchor reduction (lossy)** — `SvgPathReduce`-style logic inline as `_reduce_subpath`: greedily
+  removes an anchor when the two segments either side of it can be refit as one cubic within
+  tolerance, using a small ladder of handle-length multipliers scaled by how much longer the merged
+  chord is than the sub-segment it replaces. **Deviation is measured against the ORIGINAL artwork,
+  never against the already-reduced curve** — this is what stops error from accumulating across
+  repeated removals. Each surviving anchor carries "evidence" (dense original samples of the span it
+  now stands in for) that grows by concatenation as neighbours fold into it, so a later removal is
+  always measured against the full original span it would replace, however many anchors that span
+  has already absorbed. Collinear-run collapse and curve-merging are the SAME mechanism, not two —
+  removing an anchor between two straight segments is just the case where the fitted cubic happens
+  to be a straight chord.
+- **Drop fully-hidden shapes**: removes a PATH whose whole occupied region (already hole-subtracted)
+  is clipped away entirely by opaque, flat-filled geometry painted above it in paint order. Skipped
+  entirely, with a warning, when the tree contains any `needs_raster` node (no geometry, so it can
+  be proven neither a safe coverer nor a hidden coveree) or when the drawn-node count exceeds
+  `HIDDEN_PASS_NODE_LIMIT` (this is the one O(n²)-shaped pass here). Never removes `locked` or
+  `tint_target` (a hidden colour-variant node is a likely authoring mistake worth surfacing, not
+  silently deleting).
+
+### Result surfacing
+
+Both actions report through `StatusBar.set_action_result` (a new small transient-message API — the
+first of its kind in this app; token-guarded so a stale auto-clear timer can never wipe a newer
+message) and a `DebugLog.line("[svg] …")` line for the session log. A run that changes nothing
+(`SvgMerge.plan()` finds no group, or `SvgSimplify.preview()` reports `changed == false`) pushes NO
+undo entry — the precondition check runs entirely before `ToolContext.begin_change()`, which
+snapshots unconditionally (see CLAUDE.md "Every persisted document mutation is an undo step").
+
 ## Explicitly out of scope / known gaps
 
 - **The raster fallback is not built.** Import flags `needs_raster` on `text`, `image`, `use`,
@@ -456,7 +593,9 @@ uncounted chip would draw straight over the name.
   A further wrinkle if it is built: the referenced `<mask>`/`<filter>` lives in `<defs>`, so
   rasterizing one node in isolation needs the original document source, which is not currently
   retained anywhere.
-- Boolean ops, masks, clip paths, `<text>`, `<use>`/`<symbol>` instancing as first-class features.
+- A true boolean union, masks, clip paths as authoring primitives, `<text>`, `<use>`/`<symbol>`
+  instancing as first-class features. A **lossless same-colour merge** exists (see "Cleanup actions
+  — Merge and Simplify" below) but it is a subpath combine, never a Clipper union.
 - Components/Instances, node-graph textures, per-vertex colours: topology features with no SVG
   counterpart, unavailable on SVG assets.
 - Converting a **grid** asset to SVG. The other direction exists — see "Converting an SVG asset to
@@ -485,11 +624,12 @@ uncounted chip would draw straight over the name.
 
 `svg_subpath_test` · `svg_node_test` · `svg_tree_test` · `svg_path_parser_test` · `svg_import_test` ·
 `svg_flatten_test` · `svg_picker_test` · `svg_select_tool_test` · `svg_node_tool_test` ·
-`svg_pen_tool_test` · `svg_tree_panel_test` · `svg_to_grid_test` · `bezier_test`, plus SVG sections
-appended to `asset_document_test`, `export_bounds_test`, `polygon_sdf_test`,
-`stroke_boundary_sampler_test`, `canvas_view_test`, `toolbar_test`, `editor_shell_test`,
-`asset_store_test`, `filesystem_panel_test`, `face_data_test`, `topology_ops_test` and
-`svg_exporter_test`.
+`svg_pen_tool_test` · `svg_tree_panel_test` · `svg_to_grid_test` · `bezier_test` ·
+`svg_merge_test` · `svg_simplify_test` · `svg_simplify_dialog_test`, plus SVG sections appended to
+`asset_document_test`, `export_bounds_test`, `polygon_sdf_test`, `stroke_boundary_sampler_test`,
+`canvas_view_test`, `toolbar_test`, `editor_shell_test`, `asset_store_test`, `filesystem_panel_test`,
+`face_data_test`, `topology_ops_test`, `svg_exporter_test` and `status_bar_test`
+(`set_action_result`) — `SvgSubpath.reversed()`'s own cases live in `svg_subpath_test` above.
 
 **`svg_export_pipeline_test` is deliberately an integration suite** rather than the usual
 one-per-source unit suite: it walks pasted SVG text → `SvgImport` → `AssetDocument` → the two seam

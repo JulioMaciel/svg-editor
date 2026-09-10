@@ -326,3 +326,68 @@ func test_both_columns_share_the_one_exclusivity_group() -> void:
 	var tb := ToolBar.new()
 	_mount(tb)
 	assert_eq((tb._buttons[ToolBar.Btn.SVG_SELECT] as Button).button_group, tb.button_group())
+
+
+## --- SVG cleanup actions (Merge / Simplify) -------------------------------------------------------
+## Momentary actions, built like Make Shape/Merge Vertices rather than through _add() -- so they
+## are NOT in _buttons and NOT in the exclusive tool ButtonGroup, and pressing one must not steal
+## the active-tool highlight from whichever grid/SVG tool is currently on.
+
+## Simplify has no enable/disable state (the dialog itself reports "nothing to simplify"), so
+## ToolBar keeps no named field for it -- found instead as the merge button's row-sibling, the
+## exact layout _build_svg_group wires them up in.
+func _svg_simplify_btn(tb: ToolBar) -> Button:
+	var row := tb._svg_merge_btn.get_parent()
+	return row.get_child(1) as Button
+
+
+func test_svg_merge_button_lives_in_the_svg_column_outside_the_tool_group() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	assert_eq(tb._svg_merge_btn.get_parent().get_parent(), tb._svg_group)
+	assert_false(tb._svg_merge_btn.toggle_mode)
+	assert_ne(tb._svg_merge_btn.button_group, tb.button_group())
+	assert_false(tb._buttons.values().has(tb._svg_merge_btn))
+
+
+func test_svg_merge_press_emits_svg_merge_requested() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	tb._svg_merge_btn.disabled = false
+	var fired := [false]
+	tb.svg_merge_requested.connect(func() -> void: fired[0] = true)
+	tb._svg_merge_btn.pressed.emit()
+	assert_true(fired[0])
+
+
+func test_svg_merge_starts_disabled() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	assert_true(tb._svg_merge_btn.disabled)
+
+
+func test_set_svg_merge_enabled_toggles_the_button() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	tb.set_svg_merge_enabled(true)
+	assert_false(tb._svg_merge_btn.disabled)
+	tb.set_svg_merge_enabled(false)
+	assert_true(tb._svg_merge_btn.disabled)
+
+
+func test_svg_simplify_press_emits_svg_simplify_requested_with_its_own_global_rect() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	var seen: Array[Rect2] = []
+	tb.svg_simplify_requested.connect(func(r: Rect2) -> void: seen.append(r))
+	_svg_simplify_btn(tb).pressed.emit()
+	assert_eq(seen.size(), 1)
+
+
+func test_svg_simplify_is_not_in_the_exclusive_tool_group() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	var b := _svg_simplify_btn(tb)
+	assert_false(b.toggle_mode)
+	assert_ne(b.button_group, tb.button_group())
+	assert_false(tb._buttons.values().has(b))

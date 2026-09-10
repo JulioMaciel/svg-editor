@@ -917,6 +917,20 @@ func _add_path(shell: EditorShell, name: String, parent: int = -1) -> int:
 	return id
 
 
+## A closed square PATH with real fill geometry, for SvgMerge/SvgSimplify shell tests -- _add_path's
+## bare geometry-less nodes are enough for group/ungroup but never touch or paint anything.
+func _add_square(shell: EditorShell, a: Vector2, b: Vector2, color: Color) -> int:
+	var id := shell._doc.svg.add(SvgNode.Kind.PATH)
+	var n := shell._doc.svg.get_node(id)
+	n.fill = color
+	var sp := SvgSubpath.new()
+	sp.closed = true
+	for p in [a, Vector2(b.x, a.y), b, Vector2(a.x, b.y)]:
+		sp.add_anchor(p)
+	n.subpaths = [sp]
+	return id
+
+
 func test_an_svg_document_swaps_the_layers_dock_for_the_node_dock() -> void:
 	var shell := await _svg_shell()
 	assert_false(shell._grid_layers_section.visible)
@@ -1135,6 +1149,24 @@ func test_ungrouping_dissolves_a_group_and_keeps_its_children() -> void:
 	assert_eq(shell._doc.svg.roots(), PackedInt32Array([a, b]))
 
 
+## Regression: a transformed/semi-transparent group used to drop both on ungroup, silently moving
+## or fading its children instead of leaving the picture unchanged.
+func test_ungrouping_preserves_the_groups_transform_and_opacity() -> void:
+	var shell := await _svg_shell()
+	var a := _add_path(shell, "a")
+	shell._on_svg_group_requested(PackedInt32Array([a, _add_path(shell, "b")]))
+	var gid := shell._doc.svg.roots()[0]
+	var group := shell._doc.svg.get_node(gid)
+	group.transform = Transform2D(Vector2(2, 0), Vector2(0, 2), Vector2(5, -3))
+	group.opacity = 0.4
+	var child := shell._doc.svg.get_node(a)
+	var expected_world := shell._doc.svg.world_transform(a)
+	var expected_opacity := group.opacity * child.opacity
+	shell._on_svg_ungroup_requested(gid)
+	assert_true(shell._doc.svg.world_transform(a).is_equal_approx(expected_world))
+	assert_true(is_equal_approx(child.opacity, expected_opacity))
+
+
 func test_grouping_is_a_single_undo_step() -> void:
 	var shell := await _svg_shell()
 	var a := _add_path(shell, "a")
@@ -1143,6 +1175,46 @@ func test_grouping_is_a_single_undo_step() -> void:
 	shell._undo()
 	assert_eq(shell._doc.svg.roots(), PackedInt32Array([a, b]))
 	assert_eq(shell._doc.svg.get_node(a).parent_id, -1)
+
+
+## --- SVG Merge / Simplify -------------------------------------------------------------------------
+
+func test_svg_merge_is_one_undo_step_and_ctrl_z_restores_both_nodes() -> void:
+	var shell := await _svg_shell()
+	var a := _add_square(shell, Vector2(0, 0), Vector2(4, 4), Color.RED)
+	var b := _add_square(shell, Vector2(2, 2), Vector2(6, 6), Color.RED)
+	shell._on_svg_merge_requested()
+	assert_eq(shell._doc.svg.size(), 1)
+	shell._undo()
+	assert_true(shell._doc.svg.has(a))
+	assert_true(shell._doc.svg.has(b))
+
+
+func test_svg_merge_with_nothing_to_merge_pushes_no_undo_entry() -> void:
+	var shell := await _svg_shell()
+	_add_square(shell, Vector2(0, 0), Vector2(4, 4), Color.RED)
+	_add_square(shell, Vector2(20, 20), Vector2(24, 24), Color.BLUE)  # disjoint AND different colour
+	var v := shell._history.version()
+	shell._on_svg_merge_requested()
+	assert_eq(shell._history.version(), v)
+	assert_eq(shell._doc.svg.size(), 2)
+
+
+func test_svg_simplify_confirmed_is_one_undo_step() -> void:
+	var shell := await _svg_shell()
+	var gid := shell._doc.svg.add(SvgNode.Kind.GROUP)  # empty -- structure pass removes it
+	shell._on_svg_simplify_confirmed(SvgSimplify.Options.new())
+	assert_false(shell._doc.svg.has(gid))
+	shell._undo()
+	assert_true(shell._doc.svg.has(gid))
+
+
+func test_svg_simplify_with_nothing_to_simplify_pushes_no_undo_entry() -> void:
+	var shell := await _svg_shell()
+	_add_square(shell, Vector2(0, 0), Vector2(4, 4), Color.RED)
+	var v := shell._history.version()
+	shell._on_svg_simplify_confirmed(SvgSimplify.Options.new())
+	assert_eq(shell._history.version(), v)
 
 
 func test_the_node_selection_drops_ids_the_tree_no_longer_has() -> void:

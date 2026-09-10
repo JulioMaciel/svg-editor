@@ -23,6 +23,8 @@ signal make_shape_requested                        ## Make Shape button pressed 
 signal merge_vertices_requested                     ## Merge Vertices button pressed (needs >=2 vertices selected)
 signal add_shape_menu_requested(global_rect: Rect2)  ## right-click on Add Square -- shell opens ShapePickerPopup near global_rect
 signal add_capsule_vertical_requested                ## right-click on Add Capsule -- places the alternate (vertical) orientation instead
+signal svg_merge_requested                          ## SVG Merge button pressed -- acts on the SVG selection, else the whole document
+signal svg_simplify_requested(global_rect: Rect2)   ## SVG Simplify button pressed -- shell opens SvgSimplifyDialog near global_rect
 
 enum Btn { ADD_SQUARE, ADD_TRIANGLE, ADD_DIAMOND, ADD_HEXAGON, ADD_OCTAGON, ADD_CIRCLE, ADD_CAPSULE, VERTEX, EDGE, FACE, SHAPE, CURVE, LAYER, PAINT, GRADIENT, PATTERN, REFERENCE, LINE, DUP_SCALE, SVG_SELECT, SVG_NODE, SVG_PEN }
 
@@ -54,6 +56,7 @@ var _mirror_shape_trigger_btn: ToolButton
 var _flip_shape_trigger_btn: ToolButton
 var _make_shape_btn: ToolButton
 var _merge_vertices_btn: ToolButton
+var _svg_merge_btn: ToolButton
 ## The two kind-scoped tool columns -- see _ready and set_kind.
 var _grid_group: VBoxContainer
 var _svg_group: VBoxContainer
@@ -211,6 +214,36 @@ Right-click an anchor to remove it")
 Click for a corner, drag for a curve
 Click the first anchor to close
 Enter finishes, Esc discards")
+	vb.add_child(HSeparator.new())
+
+	# Cleanup actions -- momentary, not tool-mode toggles, so built like Make Shape/Merge
+	# Vertices above rather than through _add() (which would join the exclusive _group and steal
+	# the active-tool highlight). Act on the current SVG selection if there is one, else the whole
+	# document -- see .claude/docs/SVG_ASSETS.md "Merge and Simplify".
+	var cleanup_row := HBoxContainer.new()
+	cleanup_row.add_theme_constant_override(&"separation", 4)
+	var svg_merge := ToolButton.new()
+	svg_merge.setup(ToolButton.Glyph.MERGE_VERTICES, "Merge", PackedStringArray(),
+		RichTooltip.title("Merge Shapes") + "
+Combines same-colour shapes that overlap or touch into one -- losslessly, no boolean union
+Selection if any, else the whole document")
+	svg_merge.toggle_mode = false  # momentary action, not a persistent tool/overlay toggle
+	svg_merge.disabled = true  # shell enables it once SvgMerge.plan(...) would produce a group
+	svg_merge.pressed.connect(func() -> void: svg_merge_requested.emit())
+	cleanup_row.add_child(svg_merge)
+	_svg_merge_btn = svg_merge
+	var svg_simplify := ToolButton.new()
+	svg_simplify.setup(ToolButton.Glyph.DECIMAL_GRID, "Simplify", PackedStringArray(),
+		RichTooltip.title("Simplify") + "
+Opens a tolerance dialog: structure cleanup, degenerate geometry, anchor reduction, hidden shapes
+Selection if any, else the whole document")
+	svg_simplify.toggle_mode = false  # momentary action, not a persistent tool/overlay toggle
+	svg_simplify.pressed.connect(func() -> void: svg_simplify_requested.emit(svg_simplify.get_global_rect()))
+	cleanup_row.add_child(svg_simplify)
+	for cb in [svg_merge, svg_simplify]:
+		cb.custom_minimum_size.x = ToolButton.BTN_SIZE.x * 0.5 - 2.0
+		cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vb.add_child(cleanup_row)
 	return vb
 
 
@@ -275,6 +308,14 @@ func set_make_shape_enabled(enabled: bool) -> void:
 func set_merge_vertices_enabled(enabled: bool) -> void:
 	if _merge_vertices_btn != null:
 		_merge_vertices_btn.disabled = not enabled
+
+
+## Greys out the SVG Merge button -- shell calls this on every SVG selection change and model
+## change, enabled only when SvgMerge.plan(...) would actually produce at least one group. SVG
+## Simplify has no such state (the dialog itself reports "nothing to simplify"), so it has no setter.
+func set_svg_merge_enabled(enabled: bool) -> void:
+	if _svg_merge_btn != null:
+		_svg_merge_btn.disabled = not enabled
 
 
 ## Repaint each tool button's shortcut keycaps from the live bindings (after a rebind). The Mirror

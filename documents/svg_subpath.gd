@@ -117,6 +117,27 @@ func clone() -> SvgSubpath:
 	return out
 
 
+## This subpath traversed backwards: anchors reversed, and each anchor's in/out handles swapped as
+## they move -- the segment ARRIVING at an anchor becomes the one LEAVING it. The drawn curve is
+## byte-identical; only the traversal direction (and therefore the winding sense) flips. Needed by
+## SvgMerge to normalize winding across sources without touching geometry. Rebuilds all three arrays
+## together rather than three independent reverse() calls, since anchors[i]'s new handles come from
+## a DIFFERENT old index (n-1-i) than a naive per-array reverse would align.
+func reversed() -> SvgSubpath:
+	var out := SvgSubpath.new()
+	out.closed = closed
+	var n := anchors.size()
+	out.anchors.resize(n)
+	out.in_handles.resize(n)
+	out.out_handles.resize(n)
+	for i in n:
+		var src := n - 1 - i
+		out.anchors[i] = anchors[src]
+		out.in_handles[i] = out_handles[src]
+		out.out_handles[i] = in_handles[src]
+	return out
+
+
 ## Handle offsets are omitted entirely when every one of them is zero, so a straight polygon
 ## round-trips as just its anchor list -- the same "a straight edge serializes as the absence of the
 ## curve keys" rule EdgeData follows.

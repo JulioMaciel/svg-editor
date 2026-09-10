@@ -17,6 +17,10 @@ var _export := Label.new()
 var _export_btn := Button.new()
 var _export_progress := ProgressBar.new()
 var _verbose_log := CheckButton.new()
+var _action_result := Label.new()
+## Guards set_action_result's auto-clear timer: bumped on every call, so a stale timer from an
+## earlier message can never wipe out a newer one that arrived before it fired.
+var _action_result_token := 0
 
 
 func _ready() -> void:
@@ -34,9 +38,11 @@ func _ready() -> void:
 	hb.add_child(_export_btn)
 	hb.add_child(_export_progress)
 	hb.add_child(_verbose_log)
+	hb.add_child(_action_result)
 	_setup_export_btn()
 	_setup_export_progress()
 	_setup_verbose_log()
+	_action_result.add_theme_color_override(&"font_color", ThemeProvider.COLOR_ACCENT)
 	set_cursor_cell(Vector2i.ZERO)
 	set_zoom(1.0)
 	set_selection_count(0)
@@ -172,6 +178,29 @@ func _fmt_num(v: float) -> String:
 ## Tiling-preview indicator: a hint when on (T), blank when off.
 func set_tiling(on: bool) -> void:
 	_tiling.text = "tiling ⊞" if on else ""
+
+
+const RESULT_HOLD_SEC := 4.0
+
+
+## Transient result line for a one-shot toolbar action ("Merged 12 shapes into 3", "Simplify:
+## nothing to simplify") -- the SVG Merge/Simplify buttons are the first callers, but this is
+## deliberately reusable, since nothing else in the app has a transient-message channel today. Clears
+## itself after RESULT_HOLD_SEC when mounted in a live SceneTree; if called outside one (e.g. a unit
+## test that never mounted the bar) it just sets the text with no scheduled clear -- same fallback
+## PanelRow.flash_warning uses. An empty string clears immediately. Guarded by
+## `_action_result_token` so an earlier call's timer can never wipe out a later call's message.
+func set_action_result(text: String) -> void:
+	_action_result_token += 1
+	var token := _action_result_token
+	_action_result.text = text
+	if text.is_empty():
+		return
+	var tree := get_tree()
+	if tree != null:
+		tree.create_timer(RESULT_HOLD_SEC).timeout.connect(func() -> void:
+			if token == _action_result_token:
+				_action_result.text = "")
 
 
 ## Manual atlas-export result — export only fires when the user clicks the pending pill or hits

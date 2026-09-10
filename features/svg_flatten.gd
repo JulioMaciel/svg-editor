@@ -299,20 +299,50 @@ static func transform_scale(xf: Transform2D) -> float:
 	return (absf(s.x) + absf(s.y)) * 0.5
 
 
-## Splits rings into outers and their holes by nesting depth. A ring nested an odd number of deep is
-## a hole under EVENODD; under NONZERO it is a hole only when it also winds against its container,
-## which is how every real authoring tool marks one.
+## Per-ring "is this a hole" flags, index-parallel with `rings` -- the depth/winding classification
+## `classify_rings` makes before it reorders rings into outers and hole lists. Pulled out on its own
+## because SvgMerge needs the same per-ring decision on a single source node's own rings (to learn
+## its outer/hole INTENT before the rings move into another node's frame) without wanting the
+## reordering `classify_rings` does on top of it.
+##
+## A ring nested an odd number deep is a hole under EVENODD; under NONZERO it is a hole only when it
+## also winds against its container, which is how every real authoring tool marks one.
 ##
 ## Containment is decided by testing a ring's first point against the candidate container. That is
 ## exact for the nested, non-crossing rings a fill is made of, and the degenerate case it cannot
 ## resolve (a vertex lying exactly on another ring's boundary) does not arise in authored artwork.
-static func classify_rings(rings: Array[PackedVector2Array], fill_rule: int) -> Dictionary:
-	var n := rings.size()
-	var outers: Array[PackedVector2Array] = []
-	var hole_lists: Array = []
-	if n == 0:
-		return {"outers": outers, "holes": hole_lists}
+static func ring_hole_flags(rings: Array[PackedVector2Array], fill_rule: int) -> Array[bool]:
+	var dc := _ring_depth_and_container(rings)
+	return _hole_flags_for(rings, fill_rule, dc["depth"], dc["container"])
 
+
+## The actual is-hole rule, given pre-computed `depth`/`container` (so `classify_rings` doesn't pay
+## for the O(n^2) containment test twice -- once for the flags, once for hole attachment).
+static func _hole_flags_for(rings: Array[PackedVector2Array], fill_rule: int,
+		depth: PackedInt32Array, container: PackedInt32Array) -> Array[bool]:
+	var n := rings.size()
+	var is_hole: Array[bool] = []
+	is_hole.resize(n)
+	for i in n:
+		var odd := depth[i] % 2 == 1
+		if fill_rule == SvgNode.FillRule.EVENODD:
+			is_hole[i] = odd
+		else:
+			var c := container[i]
+			is_hole[i] = odd and c != -1 and _is_clockwise(rings[i]) != _is_clockwise(rings[c])
+	return is_hole
+
+
+## `depth[i]` = how many OTHER rings contain ring `i`'s first point, by COUNTING, never by walking a
+## container chain: two rings that merely overlap (neither nested in the other) can each end up
+## containing the other's first point -- a real case, not just a theoretical one, e.g. two identical
+## overlapping shapes -- and a chain walk over a mutual pair like that loops forever. Counting has no
+## such failure mode; it just may over/under-count a crossing pair, which the class doc already
+## accepts as the one degenerate case this heuristic can't resolve. `container[i]` is the smallest-
+## area ring among those, used only to decide winding direction and hole attachment -- a single
+## immediate parent is enough for both, even though `depth` itself is a plain count.
+static func _ring_depth_and_container(rings: Array[PackedVector2Array]) -> Dictionary:
+	var n := rings.size()
 	var depth := PackedInt32Array()
 	depth.resize(n)
 	var container := PackedInt32Array()
@@ -323,9 +353,6 @@ static func classify_rings(rings: Array[PackedVector2Array], fill_rule: int) -> 
 		if rings[i].is_empty():
 			continue
 		var probe := rings[i][0]
-		# The innermost container is the one with the greatest depth, but depths are not known yet --
-		# resolve by counting containers now and picking the smallest-area one as the immediate
-		# parent, which is enough for the winding comparison below.
 		var best_area := INF
 		for j in n:
 			if i == j or rings[j].size() < 3:
@@ -336,16 +363,21 @@ static func classify_rings(rings: Array[PackedVector2Array], fill_rule: int) -> 
 				if area < best_area:
 					best_area = area
 					container[i] = j
+	return {"depth": depth, "container": container}
 
-	var is_hole := []
-	is_hole.resize(n)
-	for i in n:
-		var odd := depth[i] % 2 == 1
-		if fill_rule == SvgNode.FillRule.EVENODD:
-			is_hole[i] = odd
-		else:
-			var c := container[i]
-			is_hole[i] = odd and c != -1 and _is_clockwise(rings[i]) != _is_clockwise(rings[c])
+
+## Splits rings into outers and their holes by nesting depth -- see `ring_hole_flags` for the actual
+## classification rule, applied here verbatim.
+static func classify_rings(rings: Array[PackedVector2Array], fill_rule: int) -> Dictionary:
+	var n := rings.size()
+	var outers: Array[PackedVector2Array] = []
+	var hole_lists: Array = []
+	if n == 0:
+		return {"outers": outers, "holes": hole_lists}
+
+	var dc := _ring_depth_and_container(rings)
+	var container: PackedInt32Array = dc["container"]
+	var is_hole := _hole_flags_for(rings, fill_rule, dc["depth"], container)
 
 	var index_of := {}
 	for i in n:

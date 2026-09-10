@@ -126,3 +126,55 @@ func test_clone_is_independent() -> void:
 	c.closed = false
 	assert_eq(sp.anchors[0], Vector2(0, 0))
 	assert_true(sp.closed)
+
+
+# --- reversed() ---------------------------------------------------------------------------------
+
+func test_reversed_draws_the_identical_curve_backwards() -> void:
+	var sp := SvgSubpath.new()
+	sp.closed = false
+	sp.add_anchor(Vector2(0, 0), Vector2.ZERO, Vector2(1, 0))
+	sp.add_anchor(Vector2(4, 0), Vector2(-1, 1), Vector2(1, -1))
+	sp.add_anchor(Vector2(4, 4))
+	var forward := sp.sample(64.0)
+	var backward := sp.reversed().sample(64.0)
+	backward.reverse()
+	assert_eq(forward.size(), backward.size())
+	for i in forward.size():
+		assert_true(forward[i].is_equal_approx(backward[i]), "point %d" % i)
+
+
+func test_reversed_swaps_in_and_out_handles_per_anchor() -> void:
+	var sp := SvgSubpath.new()
+	sp.add_anchor(Vector2(0, 0), Vector2(-1, 0), Vector2(1, 0))
+	sp.add_anchor(Vector2(4, 0), Vector2(-1, 1), Vector2(1, -1))
+	var back := sp.reversed()
+	assert_eq(back.anchors[0], sp.anchors[1])
+	assert_eq(back.in_handles[0], sp.out_handles[1])
+	assert_eq(back.out_handles[0], sp.in_handles[1])
+	assert_eq(back.anchors[1], sp.anchors[0])
+	assert_eq(back.in_handles[1], sp.out_handles[0])
+	assert_eq(back.out_handles[1], sp.in_handles[0])
+
+
+func test_reversed_twice_equals_the_original() -> void:
+	var sp := _square()
+	var back := sp.reversed().reversed()
+	assert_eq(back.anchors, sp.anchors)
+	assert_eq(back.in_handles, sp.in_handles)
+	assert_eq(back.out_handles, sp.out_handles)
+	assert_eq(back.closed, sp.closed)
+
+
+func test_reversed_flips_the_winding_direction() -> void:
+	var sp := _square()
+	var forward_cw := Geometry2D.is_polygon_clockwise(sp.sample(64.0))
+	var backward_cw := Geometry2D.is_polygon_clockwise(sp.reversed().sample(64.0))
+	assert_ne(forward_cw, backward_cw)
+
+
+func test_reversed_preserves_closed_and_handles_the_empty_case() -> void:
+	var sp := SvgSubpath.new()
+	var back := sp.reversed()
+	assert_eq(back.size(), 0)
+	assert_false(back.closed)
