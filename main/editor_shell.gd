@@ -185,6 +185,14 @@ var _svg_filter_open_scope_ids := PackedInt32Array()
 var _svg_filter_open_scope_label := ""
 var _svg_filter_rows: Array[Dictionary] = []
 var _svg_filter_isolate := false
+var _svg_colors_panel: SvgColorsPanel  # floating bottom-left overlay, same corner as _svg_filter_panel -- never visible at the same time, see _open_svg_colors/_open_svg_filter: SVG toolbar's Colors button
+## The scope SvgColorSuggest.suggest() runs against -- pinned while the panel is open (captured at
+## open), the SAME "selection if any, else everything" convention _svg_filter_panel's scope uses.
+## See .claude/docs/SVG_ASSETS.md "Similar Colors".
+var _svg_colors_scope_ids := PackedInt32Array()
+var _svg_colors_scope_label := ""
+var _svg_colors_rows: Array[Dictionary] = []
+var _svg_colors_isolate := false
 var _textures: TexturePanel
 var _texture_apply_bar: TextureApplyBar  # "Paint as Texture" trigger, top of the Textures column
 var _reference: ReferencePanel
@@ -340,6 +348,7 @@ func _schedule_startup_refit() -> void:
 	_curve_kind_panel.anchor_bottom_left()
 	_gradient_snap_panel.anchor_bottom_left()
 	_svg_filter_panel.anchor_bottom_left()
+	_svg_colors_panel.anchor_bottom_left()
 
 
 ## Grows the window (never shrinks it) so it's at least big enough for the whole UI's own combined
@@ -534,6 +543,7 @@ func _build_ui() -> void:
 	_toolbar.svg_merge_requested.connect(_on_svg_merge_requested)
 	_toolbar.svg_simplify_requested.connect(_on_svg_simplify_requested)
 	_toolbar.svg_filter_toggled.connect(_on_svg_filter_toggled)
+	_toolbar.svg_colors_toggled.connect(_on_svg_colors_toggled)
 	_toolbar.refresh_keycaps(_shortcuts)
 	_paint_panel.refresh_keycaps(_shortcuts)
 	_texture_apply_bar.refresh_keycaps(_shortcuts)
@@ -765,6 +775,15 @@ func _build_draw_view() -> HBoxContainer:
 	_svg_filter_panel.close_requested.connect(_on_svg_filter_close_requested)
 	_svg_filter_panel.visible = false  # only shown while the SVG toolbar's Filter button is pressed -- see _on_svg_filter_toggled
 	_canvas_host.add_child(_svg_filter_panel)
+	# anchor_bottom_left() is deferred to _schedule_startup_refit too, same reason as anchor_top_right() above.
+
+	_svg_colors_panel = SvgColorsPanel.new()
+	_svg_colors_panel.repaint_requested.connect(_on_svg_colors_repaint_requested)
+	_svg_colors_panel.isolate_toggled.connect(_on_svg_colors_isolate_toggled)
+	_svg_colors_panel.close_requested.connect(_on_svg_colors_close_requested)
+	_svg_colors_panel.highlight_requested.connect(_on_svg_colors_highlight_requested)
+	_svg_colors_panel.visible = false  # only shown while the SVG toolbar's Colors button is pressed -- see _on_svg_colors_toggled
+	_canvas_host.add_child(_svg_colors_panel)
 	# anchor_bottom_left() is deferred to _schedule_startup_refit too, same reason as anchor_top_right() above.
 
 	_color_bar = ColorBar.new()
@@ -1199,6 +1218,7 @@ func _apply_document_kind() -> void:
 	var is_svg := _doc != null and _doc.is_svg()
 	_disarm_svg_preview()  # a document switch invalidates any pending preview outright
 	_close_svg_filter()  # same reason -- a pinned scope from the old document makes no sense here
+	_close_svg_colors()  # same reason
 	_toolbar.set_kind(is_svg)
 	if is_svg:
 		_tools.set_active(ToolController.Id.SVG_SELECT)
@@ -1446,6 +1466,7 @@ func _on_svg_filter_toggled(on: bool, _at: Rect2) -> void:
 
 
 func _open_svg_filter() -> void:
+	_close_svg_colors()  # the two floating panels share one corner -- never both open at once
 	var ids := _svg_selection.ids()
 	var label := "selection" if not ids.is_empty() else "all"
 	_svg_filter_open_scope_ids = ids
@@ -1543,6 +1564,109 @@ func _apply_svg_filter_isolate(matched: PackedInt32Array) -> void:
 		if not matched_set.has(id):
 			dim.append(id)
 	_canvas.set_svg_filter_dim(dim)
+
+
+# --- SVG Colors ----------------------------------------------------------------
+## The SVG toolbar's Colors button/panel -- suggests groups of shapes with near-identical FILL
+## colours (SvgColorSuggest), lets the user check some groups and pick a target colour per group,
+## then repaints every checked group at once. Pushes exactly one undo step per Repaint (or none for
+## a no-op run); the hover/checked-set canvas outline and Isolate are app-only view state, the same
+## CanvasView.SVG_FILTER_DIM precedent Filter's own Isolate uses. See .claude/docs/SVG_ASSETS.md
+## "Similar Colors".
+
+func _on_svg_colors_toggled(on: bool, _at: Rect2) -> void:
+	if _doc == null or not _doc.is_svg():
+		_toolbar.set_svg_colors_pressed(false)
+		return
+	if on:
+		_open_svg_colors()
+	else:
+		_close_svg_colors()
+
+
+func _open_svg_colors() -> void:
+	_close_svg_filter()  # the two floating panels share one corner -- never both open at once
+	var ids := _svg_selection.ids()
+	var label := "selection" if not ids.is_empty() else "all"
+	_svg_colors_scope_ids = ids
+	_svg_colors_scope_label = label
+	_svg_colors_isolate = false
+	_restat_svg_colors()
+	_svg_colors_panel.set_scope(_svg_colors_rows, label)
+	_svg_colors_panel.visible = true
+
+
+func _close_svg_colors() -> void:
+	_svg_colors_panel.visible = false
+	_toolbar.set_svg_colors_pressed(false)
+	_canvas.clear_svg_filter_dim()
+	_canvas.clear_svg_color_highlight()
+	_svg_colors_isolate = false
+	_svg_colors_scope_ids = PackedInt32Array()
+	_svg_colors_rows = []
+
+
+func _on_svg_colors_close_requested() -> void:
+	_close_svg_colors()
+
+
+func _restat_svg_colors() -> void:
+	_svg_colors_rows = SvgFilter.stats(_doc.svg, _svg_colors_scope_ids) if (_doc != null and _doc.is_svg()) else []
+
+
+## Re-stats the pinned scope after a real SVG model change while the panel is open (a repaint that
+## just emptied some groups, a tool-driven edit, or undo/redo) while KEEPING the user's tolerance --
+## SvgColorsPanel.set_rows re-clusters and rebuilds rows on its own, same _refresh_svg_filter_stats
+## contract.
+func _refresh_svg_colors_stats() -> void:
+	_restat_svg_colors()
+	_svg_colors_panel.set_rows(_svg_colors_rows)
+
+
+func _on_svg_colors_highlight_requested(ids: PackedInt32Array) -> void:
+	_canvas.set_svg_color_highlight(ids)
+
+
+func _on_svg_colors_isolate_toggled(on: bool) -> void:
+	_svg_colors_isolate = on
+	_apply_svg_colors_isolate()
+
+
+## Dims every row of the pinned scope that isn't part of ANY suggested group -- app-only canvas view
+## state, no document field, no undo entry (see CanvasView.SVG_FILTER_DIM's doc comment). Reuses
+## set_svg_filter_dim/clear_svg_filter_dim -- Filter and Colors are never open at the same time (see
+## _open_svg_colors/_open_svg_filter), so there is exactly one owner of that dim state at a time.
+func _apply_svg_colors_isolate() -> void:
+	if not _svg_colors_isolate:
+		_canvas.clear_svg_filter_dim()
+		return
+	var suggested_set: Dictionary[int, bool] = {}
+	for id in _svg_colors_panel.all_suggested_ids():
+		suggested_set[id] = true
+	var dim := PackedInt32Array()
+	for row in _svg_colors_rows:
+		var id := int(row["id"])
+		if not suggested_set.has(id):
+			dim.append(id)
+	_canvas.set_svg_filter_dim(dim)
+
+
+## Repaints every checked group. `count_changes` runs BEFORE begin_change() -- a no-op run would
+## otherwise leave a dead undo step (see CLAUDE.md "Every persisted document mutation is an undo
+## step"), the same precondition-first guard _on_svg_merge_confirmed uses.
+func _on_svg_colors_repaint_requested(assignments: Array[SvgColorSuggest.Assignment]) -> void:
+	if _doc == null or not _doc.is_svg():
+		return
+	var n := SvgColorSuggest.count_changes(_doc.svg, assignments)
+	if n == 0:
+		_status.set_action_result("Repaint: nothing to change")
+		return
+	_ctx.begin_change()
+	SvgColorSuggest.repaint(_doc.svg, assignments)
+	_ctx.end_change()
+	_after_svg_change()
+	_status.set_action_result("Repainted %d shape(s) in %d group(s)" % [n, assignments.size()])
+	DebugLog.line("[svg] repainted %d shape(s) in %d group(s)" % [n, assignments.size()])
 
 
 ## Opens the dialog, seeded from Settings. `open()` itself fires the first `preview_requested`
@@ -4757,6 +4881,8 @@ func _after_model_change() -> void:
 	# toggles (visibility/lock/rename) don't reach model_changed, but don't affect filter stats either.
 	if _svg_filter_panel != null and _svg_filter_panel.visible:
 		_refresh_svg_filter_stats()
+	if _svg_colors_panel != null and _svg_colors_panel.visible:
+		_refresh_svg_colors_stats()
 
 
 func _selected_vertex_set() -> Dictionary:

@@ -741,6 +741,96 @@ alpha"): dims every non-match to 15% opacity, never written to the document, exc
 takes no undo entry, cleared on every document switch. The whole feature pushes no history at all —
 narrowing a selection never has, and Isolate is the only other thing it touches.
 
+## Similar Colors
+
+A persistent overlay toggle in the SVG tool column (`_svg_colors_btn`, built in `ToolBar
+._build_svg_group` sharing Filter's own half-width `overlay_row` — the two are both persistent
+toggles, unlike the momentary Merge/Simplify pair above them; `Glyph.PALETTE`) opens `ui
+/svg_colors_panel.gd` (`SvgColorsPanel`, a floating bottom-left overlay, same corner/`_init()`-build
+idiom as `SvgFilterPanel`). It suggests groups of SVG PATH nodes with near-identical FILL colours,
+lets the user check some groups and pick a target colour per group (a member colour — shown with its
+share of the group's area — or the area-weighted average), and repaints every checked group at once.
+Pure logic lives in `features/svg_color_suggest.gd` (`SvgColorSuggest`), a static, rows-in/groups-out
+sibling of `SvgFilter`/`SvgMerge` — no UI, no Settings, no document mutation except `repaint` itself.
+
+**Scope is captured once, then pinned** — the exact same convention Filter's own "Scope is captured
+once, then pinned" section above describes, reused verbatim: `EditorShell._open_svg_colors` reads
+`_svg_selection.ids()` (selection if any, else everything), snapshots it via `SvgFilter.stats()` into
+`_svg_colors_rows`, and hands it to `SvgColorsPanel.set_scope()`. Unlike Filter, there is no
+Re-scope/Reset pair — a colour-repaint session is short (open, check a few groups, Repaint, close),
+so the extra drill-down machinery wasn't worth carrying over. **Filter and Colors share one floating
+corner and are never open together** — `_open_svg_colors` calls `_close_svg_filter()` first and
+`_open_svg_filter` calls `_close_svg_colors()` first, and `_apply_document_kind` closes both.
+
+**Fill-only clustering, anchored on the dominant colour, never chained.** `SvgColorSuggest.suggest`
+consumes `SvgFilter.stats()` rows directly (no second tree walk) and buckets them by exact fill
+colour (`Color.to_rgba32()`, 8 bits/channel — the precision a colour actually displays at, so
+Figma-export float jitter on an otherwise-identical fill still lands in one bucket). Buckets are
+sorted by total area descending, then clustered greedily: the largest-area remaining bucket becomes
+an anchor, every remaining bucket within `tolerance` of THAT anchor (not of each other) joins it, and
+the rest repeats over what's left — the identical "anchor on the dominant, don't chain" shape
+`SvgMerge._split_by_color_anchor` documents and for the same reason: plain transitive chaining could
+put two colours further apart than `tolerance` from EACH OTHER in one group merely because each
+individually paired with something in between. A bucket that ends up alone (nothing else within
+tolerance of it once earlier anchors have claimed their own members) is simply dropped, not spun into
+a size-1 group. Only fills are considered — gradient-filled and stroke-only rows are never eligible
+(`_eligible`), the same as a locked or hidden (`not n.visible`) node; SvgFilter.stats() itself
+includes hidden rows (see Filter's own doc comment above), so a hidden node still shows up in the
+panel's own scope count but never joins a suggestion.
+
+**The average is the plain share-weighted mean in sRGB, and is provably within tolerance of the
+group's dominant colour.** `color_distance` (reused from `SvgMerge`) is Euclidean, and a Euclidean
+ball is convex — every member of a cluster is by construction within `tolerance` of the anchor, so
+ANY convex combination of members (the weighted average included) is too. `share` is each distinct
+colour's own area over the group's total area (falls back to a count-based share when the group's
+total area is ~0, e.g. every member is a degenerate/zero-size path) — the same number the panel shows
+on each chip as a percentage.
+
+**One line per suggestion, unchecked by default.** `SvgColorsPanel` mirrors `SvgFilterPanel`'s
+skeleton (fixed header/footer around a scrolling body; the same two load-bearing layout rules — an
+explicit body-height cap, and `remove_child` before `queue_free` on a chip/row rebuild) but its body
+is rows, not global chips: one HBoxContainer per suggested group, holding a CheckBox (opt-in,
+default UNCHECKED — the user picks which suggestions to act on), up to `COLOR_CHIPS_SHOWN` colour
+chips (largest share first, each labelled with its own percentage) plus an "Avg" chip for the
+area-weighted average, a target swatch, and the group's shape count. **Clicking any chip in a row
+selects it as that row's target AND checks the row** — picking a target IS opting in, so there is no
+separate "pick a target" step before a row can be repainted. The default target is the dominant
+(first) chip. A group with more than `COLOR_CHIPS_SHOWN` distinct colours shows a "+k" label instead
+of overflowing the row, tooltip-listing the hidden ones.
+
+**Hover highlights on canvas; Isolate dims everything not suggested.** Hovering a row emits
+`highlight_requested` with that row's own ids; leaving it falls back to the union of every currently
+CHECKED row's ids (re-sent on every checkbox toggle too, via `_emit_highlight_for_checked`) rather
+than clearing outright, so checked groups stay visibly outlined between hovers. `EditorShell
+._on_svg_colors_highlight_requested` forwards this straight to `CanvasView.set_svg_color_highlight` /
+`clear_svg_color_highlight` — app-only view state, no document field, no undo entry, cleared on every
+document switch, the exact `_svg_merge_groups` precedent. The outline itself reuses Merge-preview's
+own drawing: `CanvasView._draw_svg_merge_preview` and the new `_draw_svg_color_highlight` both call a
+shared `_draw_svg_outlined_ids(ids, col)` helper (extracted from what used to be Merge-preview's own
+per-id loop) against this frame's already-tessellated `_svg_art_cache()`, so a highlight costs no
+re-tessellation. Colors' own Isolate toggle reuses `set_svg_filter_dim`/`clear_svg_filter_dim`
+outright rather than adding a parallel dim channel — Filter and Colors are never open at the same
+time (see above), so there is exactly one owner of that dim state — and dims every row of the pinned
+scope that isn't part of ANY suggested group (checked or not), the declutter reading of "isolate"
+that fits a panel with no single always-current match set the way Filter's criteria produces one.
+
+**Repaint is exactly one undo step, or none at all.** `EditorShell._on_svg_colors_repaint_requested`
+runs `SvgColorSuggest.count_changes` BEFORE `ToolContext.begin_change()` — a no-op run (every member
+already at its target colour) reports "nothing to change" and pushes no dead undo step, the same
+precondition-before-`begin_change` guard `_on_svg_merge_confirmed` uses (see CLAUDE.md "Every
+persisted document mutation is an undo step"). Otherwise one `begin_change()`/`SvgColorSuggest
+.repaint()`/`end_change()` triplet repaints every checked group's members in one step regardless of
+how many groups were checked — a "Repaint 5 groups" press is one Ctrl+Z, not five. `repaint` (and its
+`count_changes` twin, which must count exactly what `repaint` would actually change) skip a missing,
+locked, gradient-filled or already-on-target id — the same eligibility `SvgMerge.apply` observes for
+its own candidates, so a group built from `suggest()`'s already-filtered rows can still safely be
+handed a stale id list (e.g. from a test) without special-casing it. `end_change()`'s `model_changed`
+signal (connected to `_after_model_change`) re-stats the pinned scope while the panel is still open —
+`_refresh_svg_colors_stats` calls `SvgColorsPanel.set_rows`, which re-clusters and rebuilds every row
+from scratch — so a repainted group's members, now uniform, simply stop producing a suggestion and
+the row disappears; checked/selected state is NOT preserved across that rebuild, since a reshuffle
+this thorough (or a tolerance change) may not even have the same groups any more.
+
 ## Explicitly out of scope / known gaps
 
 - **The raster fallback is not built.** Import flags `needs_raster` on `text`, `image`, `use`,
@@ -798,10 +888,13 @@ narrowing a selection never has, and Isolate is the only other thing it touches.
 `svg_flatten_test` · `svg_picker_test` · `svg_select_tool_test` · `svg_node_tool_test` ·
 `svg_pen_tool_test` · `svg_tree_panel_test` · `svg_to_grid_test` · `bezier_test` ·
 `svg_merge_test` · `svg_simplify_test` · `svg_simplify_dialog_test` · `svg_merge_dialog_test` ·
-`svg_preview_session_test`, plus SVG sections appended to `asset_document_test`,
+`svg_preview_session_test` · `svg_color_suggest_test` · `svg_colors_panel_test`, plus SVG sections
+appended to `asset_document_test`,
 `export_bounds_test`, `polygon_sdf_test`, `stroke_boundary_sampler_test`, `canvas_view_test`
-(the preview-tree/bypass/merge-highlight cases), `toolbar_test`, `editor_shell_test` (the
-arm/confirm/cancel/disarm cases), `asset_store_test`, `filesystem_panel_test`, `face_data_test`,
+(the preview-tree/bypass/merge-highlight cases, and the color-highlight cases alongside them),
+`toolbar_test`, `editor_shell_test` (the
+arm/confirm/cancel/disarm cases, and the SVG Colors open/scope/mutual-exclusion/repaint-undo cases),
+`asset_store_test`, `filesystem_panel_test`, `face_data_test`,
 `topology_ops_test` (`document_counts`), `svg_exporter_test` and `status_bar_test`
 (`set_action_result`, `set_model_counts`) — `SvgSubpath.reversed()`'s own cases live in
 `svg_subpath_test` above.

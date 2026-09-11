@@ -393,15 +393,19 @@ func test_svg_simplify_is_not_in_the_exclusive_tool_group() -> void:
 	assert_false(tb._buttons.values().has(b))
 
 
-## Filter is a PERSISTENT overlay toggle (toggle_mode true), unlike Merge/Simplify's momentary
-## actions right above it -- the contrast is the point, see ToolBar._build_svg_group's own comment.
-func test_svg_filter_button_lives_in_the_svg_column_outside_the_tool_group() -> void:
+## Filter and Colors are both PERSISTENT overlay toggles (toggle_mode true), unlike Merge/Simplify's
+## momentary actions right above them -- the contrast is the point, see ToolBar._build_svg_group's
+## own comment. They share one half-width row (like the Merge/Simplify cleanup row), so each lives
+## one level deeper than _svg_group directly.
+func test_svg_filter_and_colors_buttons_live_in_the_svg_column_outside_the_tool_group() -> void:
 	var tb := ToolBar.new()
 	_mount(tb)
-	assert_eq(tb._svg_filter_btn.get_parent(), tb._svg_group)
-	assert_true(tb._svg_filter_btn.toggle_mode)
-	assert_ne(tb._svg_filter_btn.button_group, tb.button_group())
-	assert_false(tb._buttons.values().has(tb._svg_filter_btn))
+	for btn in [tb._svg_filter_btn, tb._svg_colors_btn]:
+		assert_true(tb._svg_group.is_ancestor_of(btn))
+		assert_true(btn.toggle_mode)
+		assert_ne(btn.button_group, tb.button_group())
+		assert_false(tb._buttons.values().has(btn))
+	assert_eq(tb._svg_filter_btn.get_parent(), tb._svg_colors_btn.get_parent())  # the shared overlay_row
 
 
 func test_svg_filter_toggle_emits_svg_filter_toggled_with_its_own_global_rect() -> void:
@@ -424,4 +428,27 @@ func test_set_svg_filter_pressed_resyncs_without_emitting() -> void:
 	tb.svg_filter_toggled.connect(func(on: bool, _r: Rect2) -> void: seen.append(on))
 	tb.set_svg_filter_pressed(true)
 	assert_true(tb._svg_filter_btn.button_pressed)
+	assert_true(seen.is_empty())
+
+
+func test_svg_colors_toggle_emits_svg_colors_toggled_with_its_own_global_rect() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	var seen: Array[Array] = []
+	tb.svg_colors_toggled.connect(func(on: bool, r: Rect2) -> void: seen.append([on, r]))
+	tb._svg_colors_btn.button_pressed = true
+	assert_eq(seen.size(), 1)
+	assert_eq(seen[0][0], true)
+	tb._svg_colors_btn.button_pressed = false
+	assert_eq(seen.size(), 2)
+	assert_eq(seen[1][0], false)
+
+
+func test_set_svg_colors_pressed_resyncs_without_emitting() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	var seen: Array[bool] = []
+	tb.svg_colors_toggled.connect(func(on: bool, _r: Rect2) -> void: seen.append(on))
+	tb.set_svg_colors_pressed(true)
+	assert_true(tb._svg_colors_btn.button_pressed)
 	assert_true(seen.is_empty())

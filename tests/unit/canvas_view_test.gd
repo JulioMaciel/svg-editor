@@ -1350,6 +1350,30 @@ func test_set_svg_merge_preview_stores_groups_and_clear_empties_them() -> void:
 	assert_true(c._svg_merge_groups.is_empty())
 
 
+## --- Similar Colors highlight (set_svg_color_highlight) -- app-only view state, same contract as
+## set_svg_merge_preview. See .claude/docs/SVG_ASSETS.md "Similar Colors".
+
+func test_set_svg_color_highlight_stores_ids_and_clear_empties_them() -> void:
+	var pair := _svg_pair()
+	var c: CanvasView = pair[0]
+	var a := _add_square(pair[1], Vector2.ZERO, Vector2(4, 4))
+	c.set_svg_color_highlight(PackedInt32Array([a]))
+	assert_eq(c._svg_color_highlight, PackedInt32Array([a]))
+	c.clear_svg_color_highlight()
+	assert_true(c._svg_color_highlight.is_empty())
+
+
+func test_switching_documents_clears_svg_color_highlight() -> void:
+	var pair := _svg_pair()
+	var c: CanvasView = pair[0]
+	var a := _add_square(pair[1], Vector2.ZERO, Vector2(4, 4))
+	c.set_svg_color_highlight(PackedInt32Array([a]))
+	var before: Dictionary = pair[1].to_json()
+	c.set_document(AssetDocument.new())
+	assert_true(c._svg_color_highlight.is_empty())
+	assert_eq(pair[1].to_json(), before, "highlighting a node must never touch the document")
+
+
 ## --- SVG Filter isolate dimming (set_svg_filter_dim) -- app-only view state, never written to the
 ## document. See CanvasView.SVG_FILTER_DIM's own doc comment and .claude/docs/SVG_ASSETS.md "Filter".
 

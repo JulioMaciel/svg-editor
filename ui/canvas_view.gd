@@ -106,6 +106,10 @@ var _svg_selection: SvgSelection = null
 ## document field, no undo entry, excluded from export, cleared on every document switch.
 const SVG_FILTER_DIM := 0.15
 var _svg_filter_dim: Dictionary[int, bool] = {}
+## Similar Colors panel highlight: ids from checked (or hovered) suggestion groups, outlined the
+## same way as _svg_merge_groups -- see _draw_svg_color_highlight. App-only view state, no document
+## field, no undo entry, cleared on every document switch.
+var _svg_color_highlight := PackedInt32Array()
 var _show_svg_anchors := false
 var _base_cell_px := BASE_CELL_PX
 var _pan := Vector2(60, 60)
@@ -384,6 +388,20 @@ func clear_svg_filter_dim() -> void:
 	queue_redraw()
 
 
+## Arms the Similar Colors panel's outline highlight (see _draw_svg_color_highlight) -- an
+## empty array clears it. Replaces whatever was set before, same contract as set_svg_merge_preview.
+func set_svg_color_highlight(ids: PackedInt32Array) -> void:
+	_svg_color_highlight = ids
+	queue_redraw()
+
+
+func clear_svg_color_highlight() -> void:
+	if _svg_color_highlight.is_empty():
+		return
+	_svg_color_highlight = PackedInt32Array()
+	queue_redraw()
+
+
 func set_document(doc: AssetDocument) -> void:
 	if _doc != null and _doc.changed.is_connected(queue_redraw):
 		_doc.changed.disconnect(queue_redraw)
@@ -396,6 +414,7 @@ func set_document(doc: AssetDocument) -> void:
 	_svg_preview_bypass = false
 	_svg_merge_groups = []
 	_svg_filter_dim.clear()  # SvgNode ids restart per document too, same reason as the caches above
+	_svg_color_highlight = PackedInt32Array()  # same reason -- ids restart per document too
 	if _doc != null:
 		_doc.changed.connect(queue_redraw)
 	queue_redraw()
@@ -1476,6 +1495,7 @@ func _draw() -> void:
 		_draw_faces_and_edges()
 	_draw_svg_anchors()
 	_draw_svg_merge_preview()
+	_draw_svg_color_highlight()
 	_draw_vertices()
 	_draw_curve_handles()
 	_draw_gradient_handles()
@@ -2628,35 +2648,52 @@ func set_show_svg_anchors(on: bool) -> void:
 
 ## Coloured outline over each SVG Merge-preview group's members (see set_svg_merge_preview),
 ## cycling ThemeProvider.COLOR_MERGE_GROUP by group index. Drawn as its own overlay pass rather than
-## folded into `_draw_svg_tree` so the real art pass stays untouched; reuses that pass's own cached
-## triangulation (`_svg_art_cache()`, already populated for this frame by the time `_draw()` reaches
-## here) instead of re-tessellating, the same discipline `_draw_svg_polygon` itself follows. Reads
-## whichever cache backs the tree currently on screen -- Merge now arms `_svg_preview_tree` too (see
-## .claude/docs/SVG_ASSETS.md "Preview state"), so while the preview is up this draws against the
-## MERGED clone (removed members are simply absent, so a fused group outlines once, at its
-## survivor); hold-to-compare flips both `_svg_art_cache()` and this pass back to the real tree,
-## where every original member outlines individually.
+## folded into `_draw_svg_tree` so the real art pass stays untouched; the shared `_draw_svg_outlined_ids`
+## helper reuses that pass's own cached triangulation (`_svg_art_cache()`, already populated for this
+## frame by the time `_draw()` reaches here) instead of re-tessellating, the same discipline
+## `_draw_svg_polygon` itself follows. Reads whichever cache backs the tree currently on screen --
+## Merge now arms `_svg_preview_tree` too (see .claude/docs/SVG_ASSETS.md "Preview state"), so while
+## the preview is up this draws against the MERGED clone (removed members are simply absent, so a
+## fused group outlines once, at its survivor); hold-to-compare flips both `_svg_art_cache()` and
+## this pass back to the real tree, where every original member outlines individually.
 func _draw_svg_merge_preview() -> void:
 	if _svg_merge_groups.is_empty() or _doc == null or not _doc.is_svg():
 		return
 	var palette := ThemeProvider.COLOR_MERGE_GROUP
-	var cache := _svg_art_cache()
 	for g in _svg_merge_groups.size():
-		var col: Color = palette[g % palette.size()]
-		var fill := Color(col.r, col.g, col.b, 0.16)
-		for id in _svg_merge_groups[g]:
-			var cached: Dictionary = cache.get(int(id), {})
-			if cached.is_empty():
-				continue  # not drawn this frame -- SvgMerge._eligible requires `visible`, so this is hidden
-			var screen: Array = cached["screen"]
-			var idx: Array = cached["idx"]
-			for i in screen.size():
-				var pts: PackedVector2Array = screen[i]
-				if pts.size() < 2:
-					continue
-				if pts.size() >= 3:
-					_draw_indexed_polygon(idx[i], pts, fill)
-				draw_polyline(_closed(pts), col, 2.0)
+		_draw_svg_outlined_ids(_svg_merge_groups[g], palette[g % palette.size()])
+
+
+## Coloured outline over every id the Similar Colors panel currently wants shown -- the checked
+## groups' own union while nothing is hovered, or a hovered row/chip's ids while the pointer is over
+## it (see SvgColorsPanel's own class doc and CanvasView.set_svg_color_highlight). One flat colour
+## (COLOR_MERGE_GROUP's first entry) rather than Merge's per-group cycle, since there is only ever
+## one highlighted set here, never several to tell apart. See .claude/docs/SVG_ASSETS.md
+## "Similar Colors".
+func _draw_svg_color_highlight() -> void:
+	if _svg_color_highlight.is_empty() or _doc == null or not _doc.is_svg():
+		return
+	_draw_svg_outlined_ids(_svg_color_highlight, ThemeProvider.COLOR_MERGE_GROUP[0])
+
+
+## Shared by _draw_svg_merge_preview and _draw_svg_color_highlight: a translucent fill plus a solid
+## outline over every id in `ids`, against this frame's already-tessellated `_svg_art_cache()`.
+func _draw_svg_outlined_ids(ids: PackedInt32Array, col: Color) -> void:
+	var cache := _svg_art_cache()
+	var fill := Color(col.r, col.g, col.b, 0.16)
+	for id in ids:
+		var cached: Dictionary = cache.get(int(id), {})
+		if cached.is_empty():
+			continue  # not drawn this frame -- hidden, or (for a Merge group) SvgMerge._eligible requires `visible`
+		var screen: Array = cached["screen"]
+		var idx: Array = cached["idx"]
+		for i in screen.size():
+			var pts: PackedVector2Array = screen[i]
+			if pts.size() < 2:
+				continue
+			if pts.size() >= 3:
+				_draw_indexed_polygon(idx[i], pts, fill)
+			draw_polyline(_closed(pts), col, 2.0)
 
 
 ## `pts` with its first point repeated, so draw_polyline closes the loop.

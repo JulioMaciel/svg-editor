@@ -26,6 +26,7 @@ signal add_capsule_vertical_requested                ## right-click on Add Capsu
 signal svg_merge_requested(global_rect: Rect2)      ## SVG Merge button pressed -- shell opens SvgMergeDialog near global_rect, acts on the SVG selection, else the whole document
 signal svg_simplify_requested(global_rect: Rect2)   ## SVG Simplify button pressed -- shell opens SvgSimplifyDialog near global_rect
 signal svg_filter_toggled(on: bool, global_rect: Rect2)  ## SVG Filter button toggled -- shell shows/hides SvgFilterPanel near global_rect
+signal svg_colors_toggled(on: bool, global_rect: Rect2)  ## SVG Colors button toggled -- shell shows/hides SvgColorsPanel near global_rect
 
 enum Btn { ADD_SQUARE, ADD_TRIANGLE, ADD_DIAMOND, ADD_HEXAGON, ADD_OCTAGON, ADD_CIRCLE, ADD_CAPSULE, VERTEX, EDGE, FACE, SHAPE, CURVE, LAYER, PAINT, GRADIENT, PATTERN, REFERENCE, LINE, DUP_SCALE, SVG_SELECT, SVG_NODE, SVG_PEN }
 
@@ -59,6 +60,7 @@ var _make_shape_btn: ToolButton
 var _merge_vertices_btn: ToolButton
 var _svg_merge_btn: ToolButton
 var _svg_filter_btn: ToolButton
+var _svg_colors_btn: ToolButton
 ## The two kind-scoped tool columns -- see _ready and set_kind.
 var _grid_group: VBoxContainer
 var _svg_group: VBoxContainer
@@ -248,18 +250,33 @@ Selection if any, else the whole document")
 		cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	vb.add_child(cleanup_row)
 
-	# Filter -- a PERSISTENT overlay toggle (unlike Merge/Simplify above, which are momentary
-	# actions), so toggle_mode stays true: pressed means "the floating filter panel is open". Built
-	# outside _add() for the same reason the cleanup row is -- it must not join the exclusive _group,
-	# which would unpress whichever tool mode is active the moment Filter opens.
+	# Filter / Colors -- both PERSISTENT overlay toggles (unlike Merge/Simplify above, which are
+	# momentary actions), so toggle_mode stays true: pressed means "the matching floating panel is
+	# open". Built outside _add() for the same reason the cleanup row is -- neither may join the
+	# exclusive _group, which would unpress whichever tool mode is active the moment either opens.
+	# Share one half-width row the same way the Merge/Simplify cleanup row above does.
+	var overlay_row := HBoxContainer.new()
+	overlay_row.add_theme_constant_override(&"separation", 4)
 	var svg_filter := ToolButton.new()
 	svg_filter.setup(ToolButton.Glyph.FILTER, "Filter", PackedStringArray(),
 		RichTooltip.title("Filter") + "
 Narrows the SVG selection live by fill/stroke colour, area or anchor count
 Starts from the current selection, or the whole document if nothing is selected")
 	svg_filter.toggled.connect(func(on: bool) -> void: svg_filter_toggled.emit(on, svg_filter.get_global_rect()))
-	vb.add_child(svg_filter)
+	overlay_row.add_child(svg_filter)
 	_svg_filter_btn = svg_filter
+	var svg_colors := ToolButton.new()
+	svg_colors.setup(ToolButton.Glyph.PALETTE, "Colors", PackedStringArray(),
+		RichTooltip.title("Similar Colors") + "
+Suggests groups of shapes with near-identical fill colours to repaint together
+Starts from the current selection, or the whole document if nothing is selected")
+	svg_colors.toggled.connect(func(on: bool) -> void: svg_colors_toggled.emit(on, svg_colors.get_global_rect()))
+	overlay_row.add_child(svg_colors)
+	_svg_colors_btn = svg_colors
+	for cb in [svg_filter, svg_colors]:
+		cb.custom_minimum_size.x = ToolButton.BTN_SIZE.x * 0.5 - 2.0
+		cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vb.add_child(overlay_row)
 	return vb
 
 
@@ -339,6 +356,14 @@ func set_svg_merge_enabled(enabled: bool) -> void:
 func set_svg_filter_pressed(on: bool) -> void:
 	if _svg_filter_btn != null:
 		_svg_filter_btn.set_pressed_state(on)
+
+
+## Resyncs the Colors button's pressed state without emitting `svg_colors_toggled` -- the shell calls
+## this when IT closes the panel (document switch, kind change, opening Filter), not the user
+## clicking the button.
+func set_svg_colors_pressed(on: bool) -> void:
+	if _svg_colors_btn != null:
+		_svg_colors_btn.set_pressed_state(on)
 
 
 ## Repaint each tool button's shortcut keycaps from the live bindings (after a rebind). The Mirror

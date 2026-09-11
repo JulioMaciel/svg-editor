@@ -5,7 +5,7 @@ extends Button
 ## polygon_2d_plus addon's icon-on-top mode buttons (we draw glyphs instead of pulling EditorIcons).
 ## Drawing lives in a mouse-ignoring child Control so the glyph always paints above the button bg.
 
-enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, LAYER, PAINT, GRADIENT, PATTERN, REFERENCE, SETTINGS, LINE, RESIZE, TILE_GRID, CENTER_VIEW, GRID_SCALE_UP, GRID_SCALE_DOWN, DUP_SCALE, MIRROR_SHAPE, MAKE_SHAPE, MERGE_VERTICES, MIRROR_CURVE, MIRROR_SHAPE_MENU, MIRROR_CURVE_MENU, FLIP, FLIP_MENU, DECIMAL_GRID, FILTER }
+enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, LAYER, PAINT, GRADIENT, PATTERN, REFERENCE, SETTINGS, LINE, RESIZE, TILE_GRID, CENTER_VIEW, GRID_SCALE_UP, GRID_SCALE_DOWN, DUP_SCALE, MIRROR_SHAPE, MAKE_SHAPE, MERGE_VERTICES, MIRROR_CURVE, MIRROR_SHAPE_MENU, MIRROR_CURVE_MENU, FLIP, FLIP_MENU, DECIMAL_GRID, FILTER, PALETTE }
 
 const BTN_SIZE := Vector2(96, 52)
 
@@ -253,6 +253,25 @@ class _Glyph extends Control:
 				])
 				draw_polyline(funnel_pts, col, 2.0)
 				draw_line(c + Vector2(0.0, r * 0.15), c + Vector2(0.0, r * 0.75), col, 2.0)
+			ToolButton.Glyph.PALETTE:
+				# A painter's palette: a lopsided blob outline (a circle with one bite taken out
+				# for the thumb hole) plus three small paint-dot circles -- reads as "colour",
+				# distinct from FILTER's funnel and from PAINT's own glyph (a filled droplet with
+				# no dots).
+				var blob_pts := PackedVector2Array()
+				const BLOB_STEPS := 20
+				for i in BLOB_STEPS + 1:
+					var t := TAU * float(i) / float(BLOB_STEPS)
+					# Pinch the arc between ~200deg-340deg inward to cut the thumb hole.
+					var pinch := 1.0
+					var deg := rad_to_deg(t)
+					if deg > 190.0 and deg < 330.0:
+						var span := (deg - 190.0) / 140.0  # 0..1 across the pinch
+						pinch = 1.0 - 0.55 * sin(span * PI)
+					blob_pts.append(c + Vector2(cos(t), sin(t) * 0.82) * r * pinch)
+				draw_polyline(blob_pts, col, 2.0)
+				for dot: Vector2 in [Vector2(-0.35, -0.25), Vector2(0.05, -0.4), Vector2(0.4, -0.05)]:
+					draw_circle(c + dot * r, r * 0.16, col)
 			ToolButton.Glyph.CENTER_VIEW:
 				# Four inward-pointing corner brackets (viewfinder motif) + a center dot -- reads
 				# as "center/focus on the artwork", distinct from TILE_GRID's closed square+

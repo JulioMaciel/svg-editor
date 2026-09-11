@@ -94,7 +94,10 @@ Project knowledge split across in-repo, version-controlled files:
   carry-over, four documented lossy spots — a hole subpath is no longer one of them, see
   `HOLES.md`), the SVG toolbar's Filter panel (a floating bottom-left overlay narrowing the SVG
   selection live by fill/stroke colour, area or anchor count, a pinned-scope snapshot rather than a
-  live selection re-derive, `features/svg_filter.gd`), and the known gaps — see
+  live selection re-derive, `features/svg_filter.gd`), the sibling Similar Colors panel (suggests
+  groups of near-identical-fill shapes — anchored on the dominant colour, never chained — for a
+  bulk repaint to one member colour or their area-weighted average, one undo step per Repaint,
+  `features/svg_color_suggest.gd`/`ui/svg_colors_panel.gd`), and the known gaps — see
   Standing decisions "An asset has a kind"),
   `HOLES.md` (a Hole — a second face that cuts a real transparent cutout through its parent's own
   fill, `FaceData.hole_of` — added via the Layers panel's "Add Hole", the Border precedent's UI/UX
