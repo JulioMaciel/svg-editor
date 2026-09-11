@@ -23,8 +23,9 @@ signal make_shape_requested                        ## Make Shape button pressed 
 signal merge_vertices_requested                     ## Merge Vertices button pressed (needs >=2 vertices selected)
 signal add_shape_menu_requested(global_rect: Rect2)  ## right-click on Add Square -- shell opens ShapePickerPopup near global_rect
 signal add_capsule_vertical_requested                ## right-click on Add Capsule -- places the alternate (vertical) orientation instead
-signal svg_merge_requested                          ## SVG Merge button pressed -- acts on the SVG selection, else the whole document
+signal svg_merge_requested(global_rect: Rect2)      ## SVG Merge button pressed -- shell opens SvgMergeDialog near global_rect, acts on the SVG selection, else the whole document
 signal svg_simplify_requested(global_rect: Rect2)   ## SVG Simplify button pressed -- shell opens SvgSimplifyDialog near global_rect
+signal svg_filter_toggled(on: bool, global_rect: Rect2)  ## SVG Filter button toggled -- shell shows/hides SvgFilterPanel near global_rect
 
 enum Btn { ADD_SQUARE, ADD_TRIANGLE, ADD_DIAMOND, ADD_HEXAGON, ADD_OCTAGON, ADD_CIRCLE, ADD_CAPSULE, VERTEX, EDGE, FACE, SHAPE, CURVE, LAYER, PAINT, GRADIENT, PATTERN, REFERENCE, LINE, DUP_SCALE, SVG_SELECT, SVG_NODE, SVG_PEN }
 
@@ -57,6 +58,7 @@ var _flip_shape_trigger_btn: ToolButton
 var _make_shape_btn: ToolButton
 var _merge_vertices_btn: ToolButton
 var _svg_merge_btn: ToolButton
+var _svg_filter_btn: ToolButton
 ## The two kind-scoped tool columns -- see _ready and set_kind.
 var _grid_group: VBoxContainer
 var _svg_group: VBoxContainer
@@ -225,11 +227,12 @@ Enter finishes, Esc discards")
 	var svg_merge := ToolButton.new()
 	svg_merge.setup(ToolButton.Glyph.MERGE_VERTICES, "Merge", PackedStringArray(),
 		RichTooltip.title("Merge Shapes") + "
-Combines same-colour shapes that overlap or touch into one -- losslessly, no boolean union
+Combines shapes of the same or similar colour that overlap or touch into one -- no boolean union
+A slider controls how different two colours may be and still merge (lossless at its default)
 Selection if any, else the whole document")
 	svg_merge.toggle_mode = false  # momentary action, not a persistent tool/overlay toggle
-	svg_merge.disabled = true  # shell enables it once SvgMerge.plan(...) would produce a group
-	svg_merge.pressed.connect(func() -> void: svg_merge_requested.emit())
+	svg_merge.disabled = true  # shell enables it once SvgMerge.plan(...) would produce a group at MAX_COLOR_TOLERANCE
+	svg_merge.pressed.connect(func() -> void: svg_merge_requested.emit(svg_merge.get_global_rect()))
 	cleanup_row.add_child(svg_merge)
 	_svg_merge_btn = svg_merge
 	var svg_simplify := ToolButton.new()
@@ -244,6 +247,19 @@ Selection if any, else the whole document")
 		cb.custom_minimum_size.x = ToolButton.BTN_SIZE.x * 0.5 - 2.0
 		cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	vb.add_child(cleanup_row)
+
+	# Filter -- a PERSISTENT overlay toggle (unlike Merge/Simplify above, which are momentary
+	# actions), so toggle_mode stays true: pressed means "the floating filter panel is open". Built
+	# outside _add() for the same reason the cleanup row is -- it must not join the exclusive _group,
+	# which would unpress whichever tool mode is active the moment Filter opens.
+	var svg_filter := ToolButton.new()
+	svg_filter.setup(ToolButton.Glyph.FILTER, "Filter", PackedStringArray(),
+		RichTooltip.title("Filter") + "
+Narrows the SVG selection live by fill/stroke colour, area or anchor count
+Starts from the current selection, or the whole document if nothing is selected")
+	svg_filter.toggled.connect(func(on: bool) -> void: svg_filter_toggled.emit(on, svg_filter.get_global_rect()))
+	vb.add_child(svg_filter)
+	_svg_filter_btn = svg_filter
 	return vb
 
 
@@ -316,6 +332,13 @@ func set_merge_vertices_enabled(enabled: bool) -> void:
 func set_svg_merge_enabled(enabled: bool) -> void:
 	if _svg_merge_btn != null:
 		_svg_merge_btn.disabled = not enabled
+
+
+## Resyncs the Filter button's pressed state without emitting `svg_filter_toggled` -- the shell calls
+## this when IT closes the panel (document switch, kind change), not the user clicking the button.
+func set_svg_filter_pressed(on: bool) -> void:
+	if _svg_filter_btn != null:
+		_svg_filter_btn.set_pressed_state(on)
 
 
 ## Repaint each tool button's shortcut keycaps from the live bindings (after a rebind). The Mirror

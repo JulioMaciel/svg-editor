@@ -1,10 +1,17 @@
 class_name SvgMerge
 extends RefCounted
-## Merges same-coloured SVG PATH nodes that overlap or touch into ONE node, losslessly. Pure static
+## Merges same-OR-SIMILAR-coloured SVG PATH nodes that overlap or touch into ONE node. Pure static
 ## logic, a sibling of SvgFlatten/SvgToGrid -- no UI, no Settings, no store. See
 ## .claude/docs/SVG_ASSETS.md "Merge and Simplify".
 ##
-## WHY THIS CAN BE LOSSLESS: SvgFlatten never rasterizes a nonzero fill -- node_geometry samples every
+## Pixel-lossless ONLY at `color_tolerance == DEFAULT_COLOR_TOLERANCE` (today's original behaviour --
+## the epsilon that just absorbs SVG import colour drift). Above that, the caller has asked to trade
+## colour accuracy for fewer shapes: apply() always keeps the group's TOPMOST member's own fill
+## (never blends), so the maximum on-screen colour shift for any OTHER member is bounded by exactly
+## `color_tolerance` -- see _split_by_color_anchor, which makes that bound hold despite union-find's
+## chaining.
+##
+## WHY THIS CAN BE LOSSLESS (at the default): SvgFlatten never rasterizes a nonzero fill -- node_geometry samples every
 ## subpath into a ring, classify_rings sorts them into outers + holes, and one polygon entry is
 ## emitted per outer ring. Two overlapping outer rings inside a single node are simply two polygon
 ## entries that PolygonSdf unions and the canvas draws one after another -- identical to what two
@@ -25,10 +32,18 @@ extends RefCounted
 ## subpath into a ring for every geometric test below (overlap, winding, containment).
 const SAMPLE_UNIT := 64.0
 ## Same value as ShaderCodegen.EPSILON -- the established "absorbs SVG import colour drift" tolerance
-## in this codebase, reused here for both the fill-colour pairing key and the opaque-alpha gate.
+## in this codebase. Used ONLY for the opaque-alpha gate now (_alpha_ok) -- the fill-colour pairing
+## key is the caller-supplied `color_tolerance` below, not this constant.
 const COLOR_EPSILON := 0.02
 ## "Touching" gap, in grid cells, that still groups two shapes for merging.
 const TOUCH_TOLERANCE_CELLS := 0.05
+
+## Default `color_tolerance` for plan() -- today's exact behaviour before the slider existed, so an
+## untouched dialog changes nothing. Merge is pixel-lossless ONLY at this default; anything higher
+## intentionally discards colour (bounded by exactly the slider value -- see _split_by_color_anchor).
+const DEFAULT_COLOR_TOLERANCE := 0.02
+const MIN_COLOR_TOLERANCE := 0.0
+const MAX_COLOR_TOLERANCE := 0.35
 
 
 ## Groups eligible nodes into z-safe merge runs. Never mutates `tree`. `scope` empty means "every
@@ -37,14 +52,21 @@ const TOUCH_TOLERANCE_CELLS := 0.05
 ## `scope` can still block a run, since something the user didn't select can still sit visibly between
 ## two things they did.
 ##
-## Returns {"groups": Array[PackedInt32Array], "skipped": Array[String]}. Every "groups" entry has
-## size >= 2, ordered ascending in paint order (the last id is the run's topmost member, i.e. the
-## merge target apply() will keep).
-static func plan(tree: SvgTree, scope: PackedInt32Array = PackedInt32Array()) -> Dictionary:
+## `color_tolerance` is the 4-D RGBA distance below which two fills are considered "the same" for
+## grouping purposes (see _colors_match) -- DEFAULT_COLOR_TOLERANCE reproduces the original
+## exact-colour-only behaviour.
+##
+## Returns {"groups": Array[PackedInt32Array], "skipped": Array[String], "max_shift": float}. Every
+## "groups" entry has size >= 2, ordered ascending in paint order (the last id is the run's topmost
+## member, i.e. the merge target apply() will keep). "max_shift" is the largest fill distance from
+## any non-target member to its own group's target -- 0.0 when nothing merged.
+static func plan(tree: SvgTree, scope: PackedInt32Array = PackedInt32Array(),
+		color_tolerance: float = DEFAULT_COLOR_TOLERANCE) -> Dictionary:
 	var skipped: Array[String] = []
 	var groups: Array[PackedInt32Array] = []
+	var max_shift := 0.0
 	if tree == null or tree.is_empty():
-		return {"groups": groups, "skipped": skipped}
+		return {"groups": groups, "skipped": skipped, "max_shift": max_shift}
 
 	var snap := _snapshot(tree, SAMPLE_UNIT)
 	var scope_set: Dictionary[int, bool] = {}
@@ -67,7 +89,7 @@ static func plan(tree: SvgTree, scope: PackedInt32Array = PackedInt32Array()) ->
 			continue
 		cand_idx.append(i)
 	if cand_idx.size() < 2:
-		return {"groups": groups, "skipped": skipped}
+		return {"groups": groups, "skipped": skipped, "max_shift": max_shift}
 
 	# Union-find over positions into `cand_idx`.
 	var uf := PackedInt32Array()
@@ -80,7 +102,7 @@ static func plan(tree: SvgTree, scope: PackedInt32Array = PackedInt32Array()) ->
 			var eb := snap[cand_idx[b]]
 			var na: SvgNode = ea["node"]
 			var nb: SvgNode = eb["node"]
-			if not _colors_match(na.fill, nb.fill):
+			if not _colors_match(na.fill, nb.fill, color_tolerance):
 				continue
 			if na.tint_target != nb.tint_target:
 				continue
@@ -104,19 +126,33 @@ static func plan(tree: SvgTree, scope: PackedInt32Array = PackedInt32Array()) ->
 			continue
 		members.sort()  # ascending snap index == ascending paint order
 
-		var runs := _zsafe_runs(snap, members)
-		for run in runs:
-			if (run as Array).size() < 2:
+		# Union-find groups by CHAINING (A~B, B~C -> one group even if A and C are far apart), which
+		# is fine at a near-zero tolerance but not once the slider is opened up. Re-anchor each
+		# chained group on its own topmost member (the node apply() will actually keep as the merge
+		# target) before the z-order pass, so every subgroup that reaches _zsafe_runs is genuinely
+		# within `color_tolerance` of the fill it will end up wearing.
+		for anchored in _split_by_color_anchor(snap, members, color_tolerance):
+			if (anchored as Array).size() < 2:
 				continue
-			var ids := PackedInt32Array()
-			for idx in (run as Array):
-				ids.append(int(snap[idx]["id"]))
-			groups.append(ids)
-		if runs.size() > 1:
-			skipped.append("group of %d same-colour shapes split by stacking into %d run(s)" %
-				[members.size(), runs.size()])
+			var runs := _zsafe_runs(snap, anchored)
+			for run in runs:
+				if (run as Array).size() < 2:
+					continue
+				# The RUN's own top (not the anchored batch's) is what apply() will actually keep as
+				# the merge target -- a z-order split can carve a run whose top differs from the
+				# batch's colour anchor, so the bound has to be measured against the real target.
+				var target_color: Color = (snap[(run as Array).back()]["node"] as SvgNode).fill
+				var ids := PackedInt32Array()
+				for idx in (run as Array):
+					max_shift = maxf(max_shift,
+						color_distance((snap[idx]["node"] as SvgNode).fill, target_color))
+					ids.append(int(snap[idx]["id"]))
+				groups.append(ids)
+			if runs.size() > 1:
+				skipped.append("group of %d similar-colour shapes split by stacking into %d run(s)" %
+					[(anchored as Array).size(), runs.size()])
 
-	return {"groups": groups, "skipped": skipped}
+	return {"groups": groups, "skipped": skipped, "max_shift": max_shift}
 
 
 ## Applies the groups plan() produced. Returns {"kept": PackedInt32Array, "removed": int,
@@ -274,12 +310,41 @@ static func _alpha_ok(n: SvgNode, accumulated_opacity: float) -> bool:
 	return n.fill.a * accumulated_opacity >= 1.0 - COLOR_EPSILON
 
 
-static func _color_distance(a: Color, b: Color) -> float:
+## Public -- SvgFilter reuses this exact measure for its own colour-tolerance clustering, rather
+## than a second copy (texture_library.gd's _color_distance is an unrelated private helper, left as
+## is).
+static func color_distance(a: Color, b: Color) -> float:
 	return sqrt(pow(a.r - b.r, 2) + pow(a.g - b.g, 2) + pow(a.b - b.b, 2) + pow(a.a - b.a, 2))
 
 
-static func _colors_match(a: Color, b: Color) -> bool:
-	return _color_distance(a, b) < COLOR_EPSILON
+static func _colors_match(a: Color, b: Color, tol: float) -> bool:
+	return color_distance(a, b) < tol
+
+
+## Splits one union-find group (ascending snap-index order, i.e. ascending paint order) into
+## subgroups anchored on their own topmost member -- see plan()'s call site for why: chaining can
+## otherwise put two fills further apart than `tol` from EACH OTHER into the same group, even though
+## every adjacent pair individually passed the pairing test. Greedy top-down: the group's topmost
+## still-unassigned member becomes an anchor, every earlier member within `tol` of THAT anchor's
+## fill (not of any other member) joins it, and the rest repeats over what's left. Every returned
+## subgroup ends with its own anchor (ascending order preserved), matching _zsafe_runs' and apply()'s
+## own "last id is the target" convention.
+static func _split_by_color_anchor(snap: Array[Dictionary], members: Array, tol: float) -> Array[Array]:
+	var out: Array[Array] = []
+	var remaining: Array = members.duplicate()
+	while not remaining.is_empty():
+		var anchor_idx: int = remaining.back()
+		var anchor_color: Color = (snap[anchor_idx]["node"] as SvgNode).fill
+		var picked: Array = []
+		var leftover: Array = []
+		for idx in remaining:
+			if _colors_match((snap[idx]["node"] as SvgNode).fill, anchor_color, tol):
+				picked.append(idx)
+			else:
+				leftover.append(idx)
+		out.append(picked)  # `picked` is already ascending (built from ascending `remaining`)
+		remaining = leftover
+	return out
 
 
 ## A grouping KEY, not a blanket disqualifier -- Figma wraps its whole export in one root
@@ -421,13 +486,18 @@ static func _run_blocked(snap: Array[Dictionary], top: int, m: int,
 ## -- when it is itself opaque, flat-filled and the SAME colour: lifting a same-colour opaque shape
 ## above or below another same-colour opaque shape cannot change a single painted pixel. Anything
 ## gradient-filled, stroked, translucent or a different colour is always potentially harmful.
+##
+## Deliberately checked against the tight, drift-only COLOR_EPSILON, NEVER the caller's merge
+## `color_tolerance` -- the slider says "these candidates may fuse into one node," not "any two
+## similarly-tinted shapes anywhere in the document are visually interchangeable." Reusing the wide
+## slider tolerance here would risk a visible seam at shapes the user never selected for merging.
 static func _harmless_interloper(entry: Dictionary, ref_color: Color) -> bool:
 	var n: SvgNode = entry["node"]
 	if n == null or n.gradient != null or not n.has_fill() or n.has_stroke():
 		return false
 	if not _alpha_ok(n, float(entry["opacity"])):
 		return false
-	return _colors_match(n.fill, ref_color)
+	return _colors_match(n.fill, ref_color, COLOR_EPSILON)
 
 
 static func _uf_find(parent: PackedInt32Array, x: int) -> int:

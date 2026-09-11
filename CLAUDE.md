@@ -92,7 +92,9 @@ Project knowledge split across in-repo, version-controlled files:
   dock, the three tools, what Borders and Lines become in SVG terms, the one-way `SvgToGrid`
   conversion behind the Assets column's "Copy as Grid Asset" (auto grid scale-up, exact cubic
   carry-over, four documented lossy spots — a hole subpath is no longer one of them, see
-  `HOLES.md`), and the known gaps — see
+  `HOLES.md`), the SVG toolbar's Filter panel (a floating bottom-left overlay narrowing the SVG
+  selection live by fill/stroke colour, area or anchor count, a pinned-scope snapshot rather than a
+  live selection re-derive, `features/svg_filter.gd`), and the known gaps — see
   Standing decisions "An asset has a kind"),
   `HOLES.md` (a Hole — a second face that cuts a real transparent cutout through its parent's own
   fill, `FaceData.hole_of` — added via the Layers panel's "Add Hole", the Border precedent's UI/UX
@@ -188,7 +190,8 @@ Standalone Godot app; **pure GDScript**; GL Compatibility renderer. SRP-decouple
   `AssetDocument.kind`. Read `.claude/docs/SVG_ASSETS.md` before touching any of it, and before
   changing `ExportBounds.compute`, `StrokeBoundarySampler.build`, `PolygonSdf`'s signatures or
   `editor_shell._apply_document_kind`, which are the four places the two kinds meet.
-  Cleanup actions on that model — `features/svg_merge.gd` (lossless same-colour subpath combine)
+  Cleanup actions on that model — `features/svg_merge.gd` (same-or-similar-colour subpath combine,
+  a slider-controlled colour tolerance; lossless only at its default)
   and `features/svg_simplify.gd` (structure/degenerate/anchor-reduction/hidden-shape passes), the
   SVG toolbar's Merge/Simplify buttons, `ui/svg_simplify_dialog.gd`/`ui/svg_merge_dialog.gd` — see
   the same doc's "Cleanup actions — Merge and Simplify". Both arm a preview before committing

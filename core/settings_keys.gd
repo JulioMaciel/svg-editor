@@ -54,6 +54,7 @@ const UI_CHAIN_SELECT_ANGLE_DEG := &"chain_select_angle_deg"   # int — EditToo
 const UI_CURVE_DEFAULT_KIND := &"curve_default_kind"           # int — EdgeData.CurveKind a fresh bend settles into (CurveKindPanel); only QUAD/CUBIC are ever stored
 const UI_VIEW_SHOW_DECIMAL_GRID := &"view_show_decimal_grid"   # bool — 0.1-cell decimal sub-grid overlay + snap visible (View Options panel)
 const UI_SVG_SIMPLIFY_TOLERANCE_MILLI := &"svg_simplify_tolerance_milli" # int — SvgSimplify.Options.tolerance_texels * 1000 (Settings has no float getter/setter), sticky across SvgSimplifyDialog opens
+const UI_SVG_MERGE_COLOR_TOLERANCE_MILLI := &"svg_merge_color_tolerance_milli" # int — SvgMerge color_tolerance * 1000 (Settings has no float getter/setter), sticky across SvgMergeDialog opens
 
 # --- debug ------------------------------------------------------------------
 const DEBUG_LOG_ENABLED := &"log_enabled"        # bool — auto-logging on/off
@@ -90,6 +91,7 @@ const DEFAULT_CURVE_HANDLE_DECIMAL_GRID := true   # the long-standing unconditio
 const DEFAULT_HANDLE_ANGLE_SNAP_DEG := 15         # matches the fixed step gradient angle snap always used before this became adjustable
 const DEFAULT_VIEW_SHOW_DECIMAL_GRID := true
 const DEFAULT_SVG_SIMPLIFY_TOLERANCE_MILLI := 250  # SvgSimplify.DEFAULT_TOLERANCE_TEXELS * 1000
+const DEFAULT_SVG_MERGE_COLOR_TOLERANCE_MILLI := 20  # SvgMerge.DEFAULT_COLOR_TOLERANCE * 1000
 const DEFAULT_GRADIENT_HANDLES_TRANSPARENT := false
 const DEFAULT_GRADIENT_HANDLES_TRANSPARENT_ON_APPROACH := false
 const DEFAULT_GRADIENT_USE_GRADIENT := false

@@ -1,8 +1,10 @@
 extends "res://tests/framework/test_case.gd"
-## SvgMerge: lossless same-colour subpath combine. Covers the eligibility gates, the pairing key
-## (colour, clip, tint_target, effective alpha), the hole-subtracted overlap-or-touch test, the
-## z-order-safety run split with its same-colour-interloper exemption, exact append order (target's
-## own subpaths last), the winding-normalization-and-verify step, and empty-group pruning.
+## SvgMerge: same-or-similar-colour subpath combine (lossless only at DEFAULT_COLOR_TOLERANCE).
+## Covers the eligibility gates, the pairing key (colour, clip, tint_target, effective alpha), the
+## hole-subtracted overlap-or-touch test, the z-order-safety run split with its same-colour-
+## interloper exemption, exact append order (target's own subpaths last), the winding-
+## normalization-and-verify step, empty-group pruning, and the colour-tolerance slider (the
+## anchored-split chaining guard, max_shift, and the target always keeping its own fill).
 
 
 func _tree() -> SvgTree:
@@ -30,8 +32,9 @@ func _colored_square(t: SvgTree, a: Vector2, b: Vector2, color: Color, parent: i
 	return n
 
 
-func _plan_and_apply(t: SvgTree, scope: PackedInt32Array = PackedInt32Array()) -> Dictionary:
-	var planned := SvgMerge.plan(t, scope)
+func _plan_and_apply(t: SvgTree, scope: PackedInt32Array = PackedInt32Array(),
+		color_tolerance: float = SvgMerge.DEFAULT_COLOR_TOLERANCE) -> Dictionary:
+	var planned := SvgMerge.plan(t, scope, color_tolerance)
 	return SvgMerge.apply(t, planned["groups"])
 
 
@@ -328,3 +331,89 @@ func test_a_determinant_collapsed_target_transform_leaves_the_group_unmerged() -
 	var res := SvgMerge.apply(t, groups)
 	assert_eq(res["groups"], 0)
 	assert_eq(t.size(), 2)
+
+
+# --- colour tolerance --------------------------------------------------------------------------
+
+func test_near_identical_colours_do_not_merge_at_the_default_tolerance() -> void:
+	var t := _tree()
+	var a := _colored_square(t, Vector2(0, 0), Vector2(4, 4), Color(1.0, 0.0, 0.0))
+	var b := _colored_square(t, Vector2(2, 2), Vector2(6, 6), Color(0.9, 0.0, 0.0))  # distance 0.1
+	var res := _plan_and_apply(t, PackedInt32Array([a.id, b.id]))
+	assert_eq(res["groups"], 0)
+	assert_eq(t.size(), 2)
+
+
+func test_near_identical_colours_merge_once_the_tolerance_is_raised() -> void:
+	var t := _tree()
+	var a := _colored_square(t, Vector2(0, 0), Vector2(4, 4), Color(1.0, 0.0, 0.0))
+	var b := _colored_square(t, Vector2(2, 2), Vector2(6, 6), Color(0.9, 0.0, 0.0))  # distance 0.1
+	var res := _plan_and_apply(t, PackedInt32Array([a.id, b.id]), 0.2)
+	assert_eq(res["groups"], 1)
+	assert_eq(t.size(), 1)
+
+
+func test_the_surviving_node_keeps_the_topmost_members_own_fill_unchanged() -> void:
+	var t := _tree()
+	_colored_square(t, Vector2(0, 0), Vector2(4, 4), Color(1.0, 0.0, 0.0))
+	var top := _colored_square(t, Vector2(2, 2), Vector2(6, 6), Color(0.9, 0.0, 0.0))  # topmost
+	var top_fill := top.fill
+	_plan_and_apply(t, PackedInt32Array(), 0.2)
+	var survivor := t.get_node(top.id)
+	assert_true(survivor.fill.is_equal_approx(top_fill), "merge never blends -- target keeps its own fill")
+
+
+## When every member of a chained union-find group is ALSO directly within tolerance of the
+## eventual anchor (the topmost member), the whole group merges as one -- with the anchor's own id
+## last, matching apply()'s "last id is the target" convention.
+func test_all_within_tolerance_of_the_anchor_merge_into_one_group() -> void:
+	var t := _tree()
+	var low := _colored_square(t, Vector2(0, 0), Vector2(4, 4), Color(1.00, 0.0, 0.0))
+	var mid := _colored_square(t, Vector2(1, 1), Vector2(5, 5), Color(0.95, 0.0, 0.0))
+	var top := _colored_square(t, Vector2(2, 2), Vector2(6, 6), Color(0.90, 0.0, 0.0))  # topmost
+	var planned := SvgMerge.plan(t, PackedInt32Array([low.id, mid.id, top.id]), 0.12)
+	var groups: Array[PackedInt32Array] = planned["groups"]
+	assert_eq(groups.size(), 1)
+	var g: PackedInt32Array = groups[0]
+	assert_eq(g.size(), 3)
+	assert_eq(g[g.size() - 1], top.id)  # the anchor -- always the last (topmost) id in its own group
+	for id in g:
+		var n := t.get_node(id)
+		assert_lt(SvgMerge.color_distance(n.fill, top.fill), 0.12)
+
+
+## The real chaining case: the ladder's ends are FURTHER apart than tolerance, so the anchored split
+## must leave the bottom member in its own group rather than transitively fusing it with the top.
+func test_a_colour_chain_beyond_tolerance_end_to_end_splits_into_two_groups() -> void:
+	var t := _tree()
+	var low := _colored_square(t, Vector2(0, 0), Vector2(4, 4), Color(1.00, 0.0, 0.0))
+	var mid := _colored_square(t, Vector2(1, 1), Vector2(5, 5), Color(0.94, 0.0, 0.0))  # 0.06 from low
+	var top := _colored_square(t, Vector2(2, 2), Vector2(6, 6), Color(0.88, 0.0, 0.0))  # 0.06 from mid, 0.12 from low
+	var planned := SvgMerge.plan(t, PackedInt32Array([low.id, mid.id, top.id]), 0.08)
+	var groups: Array[PackedInt32Array] = planned["groups"]
+	# `top` anchors first (topmost), pulls in `mid` (0.06 < 0.08); `low` is 0.12 from `top` (over
+	# tolerance) so it is left in its own leftover bucket -- which has size 1 and merges nothing.
+	assert_eq(groups.size(), 1)
+	assert_false((groups[0] as PackedInt32Array).has(low.id))
+	assert_true((groups[0] as PackedInt32Array).has(mid.id))
+	assert_true((groups[0] as PackedInt32Array).has(top.id))
+
+
+func test_max_shift_reports_the_largest_member_to_target_distance() -> void:
+	var t := _tree()
+	var a := _colored_square(t, Vector2(0, 0), Vector2(4, 4), Color(1.0, 0.0, 0.0))
+	var top := _colored_square(t, Vector2(2, 2), Vector2(6, 6), Color(0.9, 0.0, 0.0))
+	var planned := SvgMerge.plan(t, PackedInt32Array([a.id, top.id]), 0.2)
+	assert_true(is_equal_approx(float(planned["max_shift"]), SvgMerge.color_distance(a.fill, top.fill)))
+
+
+## The z-order guard must still apply once the colour tolerance widens what counts as "the same" --
+## a differently-coloured shape strictly between two now-groupable members still blocks the run.
+func test_z_safety_still_blocks_when_the_colour_split_leaves_a_gap() -> void:
+	var t := _tree()
+	var bottom := _colored_square(t, Vector2(0, 0), Vector2(4, 4), Color(1.0, 0.0, 0.0))
+	var interloper := _colored_square(t, Vector2(1, 1), Vector2(5, 5), Color.BLUE)  # different colour, overlaps both
+	var top := _colored_square(t, Vector2(2, 2), Vector2(6, 6), Color(0.9, 0.0, 0.0))
+	var res := _plan_and_apply(t, PackedInt32Array([bottom.id, interloper.id, top.id]), 0.2)
+	assert_eq(res["groups"], 0, "the interloper must block the run even though bottom/top are within tolerance")
+	assert_eq(t.size(), 3)

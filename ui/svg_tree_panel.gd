@@ -24,6 +24,11 @@ signal raise_requested(id: int)
 signal lower_requested(id: int)
 signal group_requested(ids: PackedInt32Array)
 signal ungroup_requested(id: int)
+## Hovering a row -- preview that node (or, for a group, its whole subtree) on canvas, same
+## per-element hover styling CanvasView already draws for a Layers panel row. See
+## editor_shell._on_svg_node_hover.
+signal node_hover_requested(id: int)
+signal node_hover_cleared
 
 const INDENT_PX := 14.0
 
@@ -105,6 +110,8 @@ func _add_rows(id: int, depth: int) -> void:
 	row.delete_pressed.connect(func() -> void: delete_requested.emit(id))
 	row.rename_committed.connect(func(t: String) -> void: node_renamed.emit(id, t))
 	row.context_requested.connect(func() -> void: _open_menu(id))
+	row.mouse_entered.connect(func() -> void: node_hover_requested.emit(id))
+	row.mouse_exited.connect(func() -> void: node_hover_cleared.emit())
 	_rows.add_child(row)
 	if node.is_group() and not _collapsed.get(id, false):
 		var kids := node.children

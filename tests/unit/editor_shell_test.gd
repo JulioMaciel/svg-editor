@@ -1182,24 +1182,25 @@ func test_grouping_is_a_single_undo_step() -> void:
 ## .claude/docs/SVG_ASSETS.md "Preview state". Merge only mutates in _on_svg_merge_confirmed;
 ## Simplify's confirm handler already did its own precondition check and is unchanged by this.
 
-func test_svg_merge_requested_arms_a_preview_without_mutating_or_pushing_undo() -> void:
+func test_svg_merge_preview_requested_arms_a_preview_without_mutating_or_pushing_undo() -> void:
 	var shell := await _svg_shell()
 	_add_square(shell, Vector2(0, 0), Vector2(4, 4), Color.RED)
 	_add_square(shell, Vector2(2, 2), Vector2(6, 6), Color.RED)
 	var v := shell._history.version()
-	shell._on_svg_merge_requested()
+	shell._on_svg_merge_preview_requested(SvgMerge.DEFAULT_COLOR_TOLERANCE)
 	assert_eq(shell._doc.svg.size(), 2)  # not yet applied
 	assert_eq(shell._history.version(), v)
 	assert_eq(shell._svg_preview.kind, SvgPreviewSession.Kind.MERGE)
 	assert_eq(shell._canvas._svg_merge_groups.size(), 1)
+	assert_eq((shell._svg_preview.tree as SvgTree).size(), 1)  # the CLONE is already merged
 
 
 func test_svg_merge_confirmed_is_one_undo_step_and_ctrl_z_restores_both_nodes() -> void:
 	var shell := await _svg_shell()
 	var a := _add_square(shell, Vector2(0, 0), Vector2(4, 4), Color.RED)
 	var b := _add_square(shell, Vector2(2, 2), Vector2(6, 6), Color.RED)
-	shell._on_svg_merge_requested()
-	shell._on_svg_merge_confirmed()
+	shell._on_svg_merge_preview_requested(SvgMerge.DEFAULT_COLOR_TOLERANCE)
+	shell._on_svg_merge_confirmed(SvgMerge.DEFAULT_COLOR_TOLERANCE)
 	assert_eq(shell._doc.svg.size(), 1)
 	assert_false(shell._svg_preview.is_armed())
 	shell._undo()
@@ -1207,22 +1208,36 @@ func test_svg_merge_confirmed_is_one_undo_step_and_ctrl_z_restores_both_nodes() 
 	assert_true(shell._doc.svg.has(b))
 
 
-func test_svg_merge_with_nothing_to_merge_pushes_no_undo_entry_and_never_arms() -> void:
+func test_svg_merge_with_nothing_to_merge_pushes_no_undo_entry() -> void:
 	var shell := await _svg_shell()
 	_add_square(shell, Vector2(0, 0), Vector2(4, 4), Color.RED)
 	_add_square(shell, Vector2(20, 20), Vector2(24, 24), Color.BLUE)  # disjoint AND different colour
 	var v := shell._history.version()
-	shell._on_svg_merge_requested()
+	shell._on_svg_merge_confirmed(SvgMerge.DEFAULT_COLOR_TOLERANCE)
 	assert_eq(shell._history.version(), v)
 	assert_eq(shell._doc.svg.size(), 2)
-	assert_false(shell._svg_preview.is_armed())
+
+
+## Raising the colour tolerance can turn an empty plan into a real one -- confirming at a wider
+## tolerance than the plan the preview was armed with must still merge (the shell re-plans in
+## _on_svg_merge_confirmed rather than trusting the armed preview's own groups).
+func test_svg_merge_confirmed_at_a_wider_tolerance_than_the_armed_preview_still_merges() -> void:
+	var shell := await _svg_shell()
+	var near_red := Color(1.0, 0.0, 0.0)
+	var shifted := Color(0.9, 0.0, 0.0)  # distance 0.1 -- beyond the default tolerance
+	_add_square(shell, Vector2(0, 0), Vector2(4, 4), near_red)
+	_add_square(shell, Vector2(2, 2), Vector2(6, 6), shifted)
+	shell._on_svg_merge_preview_requested(SvgMerge.DEFAULT_COLOR_TOLERANCE)
+	assert_true(shell._svg_preview.groups.is_empty())  # too far apart at the default tolerance
+	shell._on_svg_merge_confirmed(0.2)
+	assert_eq(shell._doc.svg.size(), 1)
 
 
 func test_svg_merge_cancelled_disarms_without_mutating() -> void:
 	var shell := await _svg_shell()
 	var a := _add_square(shell, Vector2(0, 0), Vector2(4, 4), Color.RED)
 	var b := _add_square(shell, Vector2(2, 2), Vector2(6, 6), Color.RED)
-	shell._on_svg_merge_requested()
+	shell._on_svg_merge_preview_requested(SvgMerge.DEFAULT_COLOR_TOLERANCE)
 	shell._on_svg_merge_cancelled()
 	assert_false(shell._svg_preview.is_armed())
 	assert_true(shell._doc.svg.has(a))
@@ -1261,7 +1276,7 @@ func test_any_svg_model_change_while_armed_disarms_the_preview() -> void:
 	var shell := await _svg_shell()
 	var a := _add_square(shell, Vector2(0, 0), Vector2(4, 4), Color.RED)
 	_add_square(shell, Vector2(2, 2), Vector2(6, 6), Color.RED)
-	shell._on_svg_merge_requested()
+	shell._on_svg_merge_preview_requested(SvgMerge.DEFAULT_COLOR_TOLERANCE)
 	assert_true(shell._svg_preview.is_armed())
 	shell._on_svg_visibility_toggled(a)  # any real SVG mutation goes through _after_svg_change
 	assert_false(shell._svg_preview.is_armed())
@@ -1274,7 +1289,7 @@ func test_disarm_svg_preview_is_reentry_safe_via_the_dialogs_own_cancelled_signa
 	var shell := await _svg_shell()
 	_add_square(shell, Vector2(0, 0), Vector2(4, 4), Color.RED)
 	_add_square(shell, Vector2(2, 2), Vector2(6, 6), Color.RED)
-	shell._on_svg_merge_requested()
+	shell._on_svg_merge_preview_requested(SvgMerge.DEFAULT_COLOR_TOLERANCE)
 	assert_true(shell._svg_preview.is_armed())
 	shell._disarm_svg_preview()
 	assert_false(shell._svg_preview.is_armed())
@@ -1287,6 +1302,102 @@ func test_the_node_selection_drops_ids_the_tree_no_longer_has() -> void:
 	shell._svg_selection.select_only(id)
 	shell._on_svg_delete_requested(id)
 	assert_false(shell._svg_selection.has(id))
+
+
+## --- SVG Filter -------------------------------------------------------------------------------------
+## The scope contract: empty selection scopes to every node, a non-empty one pins to exactly that
+## selection. The panel's own reset criteria then re-selects the whole pinned scope -- see
+## .claude/docs/SVG_ASSETS.md "Filter".
+
+func test_opening_the_filter_with_no_selection_scopes_to_every_node() -> void:
+	var shell := await _svg_shell()
+	var a := _add_square(shell, Vector2(0, 0), Vector2(2, 2), Color.RED)
+	var b := _add_square(shell, Vector2(4, 0), Vector2(6, 2), Color.BLUE)
+	shell._on_svg_filter_toggled(true, Rect2())
+	assert_eq(shell._svg_filter_scope_ids.size(), 0)  # empty scope == "everything", the _svg_scope() convention
+	assert_eq(shell._svg_filter_rows.size(), 2)
+	assert_true(shell._svg_selection.has(a))
+	assert_true(shell._svg_selection.has(b))
+	assert_true(shell._svg_filter_panel.visible)
+
+
+func test_opening_the_filter_with_a_selection_pins_to_exactly_that_selection() -> void:
+	var shell := await _svg_shell()
+	var a := _add_square(shell, Vector2(0, 0), Vector2(2, 2), Color.RED)
+	_add_square(shell, Vector2(4, 0), Vector2(6, 2), Color.BLUE)  # NOT selected -- must be excluded
+	shell._svg_selection.select_only(a)
+	shell._on_svg_filter_toggled(true, Rect2())
+	assert_eq(shell._svg_filter_scope_ids, PackedInt32Array([a]))
+	assert_eq(shell._svg_filter_rows.size(), 1)
+	assert_eq(shell._svg_selection.ids(), PackedInt32Array([a]))
+
+
+func test_criteria_changed_narrows_the_selection_to_matches() -> void:
+	var shell := await _svg_shell()
+	var red := _add_square(shell, Vector2(0, 0), Vector2(2, 2), Color.RED)
+	_add_square(shell, Vector2(4, 0), Vector2(6, 2), Color.BLUE)
+	shell._on_svg_filter_toggled(true, Rect2())
+	var c := SvgFilter.Criteria.new()
+	c.fills = [Color.RED]
+	c.color_tolerance = 0.05
+	shell._apply_svg_filter_criteria(c)
+	assert_eq(shell._svg_selection.ids(), PackedInt32Array([red]))
+
+
+func test_closing_the_filter_clears_isolate_dimming() -> void:
+	var shell := await _svg_shell()
+	_add_square(shell, Vector2(0, 0), Vector2(2, 2), Color.RED)
+	var blue := _add_square(shell, Vector2(4, 0), Vector2(6, 2), Color.BLUE)
+	shell._on_svg_filter_toggled(true, Rect2())
+	shell._on_svg_filter_isolate_toggled(true)
+	var c := SvgFilter.Criteria.new()
+	c.fills = [Color.RED]
+	c.color_tolerance = 0.05
+	shell._apply_svg_filter_criteria(c)
+	assert_true(shell._canvas._svg_filter_dim.has(blue))  # blue didn't match RED -- dimmed
+	shell._on_svg_filter_toggled(false, Rect2())
+	assert_true(shell._canvas._svg_filter_dim.is_empty())
+	assert_false(shell._svg_filter_panel.visible)
+
+
+func test_rescope_pins_to_the_current_matches() -> void:
+	var shell := await _svg_shell()
+	var red := _add_square(shell, Vector2(0, 0), Vector2(2, 2), Color.RED)
+	_add_square(shell, Vector2(4, 0), Vector2(6, 2), Color.BLUE)
+	shell._on_svg_filter_toggled(true, Rect2())
+	var c := SvgFilter.Criteria.new()
+	c.fills = [Color.RED]
+	c.color_tolerance = 0.05
+	shell._apply_svg_filter_criteria(c)
+	shell._on_svg_filter_rescope_requested()
+	assert_eq(shell._svg_filter_scope_ids, PackedInt32Array([red]))
+	assert_eq(shell._svg_filter_rows.size(), 1)
+
+
+func test_reset_restores_the_scope_captured_at_open() -> void:
+	var shell := await _svg_shell()
+	var red := _add_square(shell, Vector2(0, 0), Vector2(2, 2), Color.RED)
+	var blue := _add_square(shell, Vector2(4, 0), Vector2(6, 2), Color.BLUE)
+	shell._on_svg_filter_toggled(true, Rect2())  # opens with no selection -> scope == everything
+	var c := SvgFilter.Criteria.new()
+	c.fills = [Color.RED]
+	c.color_tolerance = 0.05
+	shell._apply_svg_filter_criteria(c)
+	shell._on_svg_filter_rescope_requested()
+	assert_eq(shell._svg_filter_rows.size(), 1)
+	shell._on_svg_filter_reset_requested()
+	assert_eq(shell._svg_filter_rows.size(), 2)
+	assert_true(shell._svg_selection.has(red))
+	assert_true(shell._svg_selection.has(blue))
+
+
+func test_a_document_switch_closes_the_filter_panel() -> void:
+	var shell := await _svg_shell()
+	_add_square(shell, Vector2(0, 0), Vector2(2, 2), Color.RED)
+	shell._on_svg_filter_toggled(true, Rect2())
+	assert_true(shell._svg_filter_panel.visible)
+	shell._apply_document_kind()
+	assert_false(shell._svg_filter_panel.visible)
 
 
 ## --- Copy as Grid Asset ---------------------------------------------------------------------------

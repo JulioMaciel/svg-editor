@@ -6,11 +6,11 @@ extends RefCounted
 ## `EditorShell`'s confirm handlers (SvgMerge.apply / SvgSimplify.run) do that, wrapped in their own
 ## begin_change()/end_change() pair exactly as before this feature existed.
 ##
-## Two kinds, because the two buttons preview in different shapes (see .claude/docs/SVG_ASSETS.md
-## "Preview state"): Merge is pixel-lossless, so there is nothing to render differently -- only
-## WHICH shapes fuse is new information, so MERGE just remembers `groups`/`skipped` for the canvas
-## to highlight. Simplify's anchor reduction is genuinely lossy, so SIMPLIFY carries a ready-to-draw
-## simplified clone plus the count report.
+## Both kinds carry a ready-to-draw clone plus a report (see .claude/docs/SVG_ASSETS.md "Preview
+## state"): Merge's colour-tolerance slider (SvgMerge.plan/apply) makes merge genuinely lossy above
+## its default tolerance, same as Simplify's anchor reduction always was -- so MERGE now arms
+## `tree`/`report` exactly like SIMPLIFY, plus `groups`/`skipped` for the canvas's group-outline
+## highlight (drawn against whichever tree is on screen, see CanvasView._draw_svg_merge_preview).
 
 enum Kind { NONE, MERGE, SIMPLIFY }
 
@@ -19,11 +19,14 @@ var kind: int = Kind.NONE
 ## MERGE
 var groups: Array[PackedInt32Array] = []
 var skipped: Array[String] = []
+var max_shift: float = 0.0
 
 ## SIMPLIFY
+var opts: SvgSimplify.Options = null
+
+## Shared by MERGE and SIMPLIFY -- the previewed clone and its report.
 var tree: SvgTree = null
 var report: Dictionary = {}
-var opts: SvgSimplify.Options = null
 
 
 func is_armed() -> bool:
@@ -34,23 +37,34 @@ func clear() -> void:
 	kind = Kind.NONE
 	groups = []
 	skipped = []
+	max_shift = 0.0
 	tree = null
 	report = {}
 	opts = null
 
 
-## Arms a Merge preview from `SvgMerge.plan(src, scope)`. Returns false when the plan found nothing
-## to merge -- the caller's "nothing to merge" early-out -- but `skipped` is populated either way,
-## since a z-order-split run is worth logging even when no OTHER group merged.
-func arm_merge(src: SvgTree, scope: PackedInt32Array) -> bool:
-	var planned := SvgMerge.plan(src, scope)
+## Arms a Merge preview: plans at `color_tolerance` and, when anything would merge, applies the plan
+## against a throwaway clone (the identical round-trip idiom arm_simplify/preview_tree use) so the
+## canvas can show the ACTUAL recoloured result. Always arms when `src` exists -- this backs a LIVE
+## dialog whose slider can turn an empty plan into a non-empty one, so "nothing to merge" is the
+## dialog's readout, not a reason to refuse arming. `skipped` is populated either way, since a
+## z-order-split run is worth logging even when no OTHER group merged.
+func arm_merge(src: SvgTree, scope: PackedInt32Array, color_tolerance: float) -> bool:
+	if src == null:
+		return false
+	var planned := SvgMerge.plan(src, scope, color_tolerance)
 	var found: Array[PackedInt32Array] = planned["groups"]
 	clear()
+	kind = Kind.MERGE
 	skipped = planned["skipped"]
+	max_shift = float(planned["max_shift"])
 	if found.is_empty():
 		return false
-	kind = Kind.MERGE
 	groups = found
+	var clone := SvgTree.new()
+	clone.from_json(src.to_json())
+	report = SvgMerge.apply(clone, found)
+	tree = clone
 	return true
 
 

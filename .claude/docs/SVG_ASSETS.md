@@ -456,7 +456,7 @@ without a shell.
 
 ### Merge — `features/svg_merge.gd`
 
-Collapses same-coloured PATH nodes that overlap or touch into ONE node, **losslessly** — a subpath
+Collapses PATH nodes of the same OR SIMILAR colour that overlap or touch into ONE node — a subpath
 combine, never a `Geometry2D.merge_polygons` boolean union. `SvgFlatten` never rasterizes a nonzero
 fill: `node_geometry` samples every subpath into a ring and emits one polygon entry per OUTER ring,
 so two overlapping outer rings inside a single node are simply two polygon entries the bake unions
@@ -465,19 +465,47 @@ produced. Merging is therefore: move every subpath into one node, with each sour
 into the anchors (`SvgSubpath.transformed` already applies the full transform to anchors and only
 `basis_xform` to the relative handles) — no sampling, no Clipper, no flattening.
 
-`plan(tree, scope)` groups eligible nodes (never mutates); `apply(tree, groups)` performs the
-combine. A node is eligible only when `kind == PATH`, visible, unlocked, `has_fill()` with
-`gradient == null`, `fill_rule == NONZERO` (two overlapping EVENODD rings would make the overlap a
-hole), no stroke (a node paints all its fills then all its strokes, so merging two overlapping
+**Pixel-lossless only at `color_tolerance == DEFAULT_COLOR_TOLERANCE`** (0.02, the original
+exact-colour-only behaviour, chosen only to absorb SVG import colour drift). The dialog's slider can
+raise `color_tolerance` up to `MAX_COLOR_TOLERANCE` (0.35), and above the default the operation is
+deliberately lossy: `apply()` always keeps the group's TOPMOST member's own fill (never blends), so
+the maximum on-screen colour shift for any OTHER member is bounded by exactly `color_tolerance` — see
+"Colour tolerance and the chaining hazard" below for how that bound is kept honest despite
+union-find's transitivity.
+
+`plan(tree, scope, color_tolerance)` groups eligible nodes (never mutates); `apply(tree, groups)`
+performs the combine. A node is eligible only when `kind == PATH`, visible, unlocked, `has_fill()`
+with `gradient == null`, `fill_rule == NONZERO` (two overlapping EVENODD rings would make the overlap
+a hole), no stroke (a node paints all its fills then all its strokes, so merging two overlapping
 stroked shapes would change which strokes stay covered), no OWN clip (an ancestor's accumulated clip
 is fine — see below), and effective alpha ≈ 1.0 (`fill.a * accumulated_opacity`; see "Hole parity"
-below for why this is the real gate, not compositing). Two candidates pair only on matching colour
-(4-D RGBA distance, `COLOR_EPSILON` — the same value as `ShaderCodegen.EPSILON`), `tint_target`, and
-**identical accumulated clip** — a grouping KEY, not a disqualifier: Figma wraps its whole export in
-one root `<g clip-path>`, so disqualifying on `clipped == true` would make Merge a permanent no-op
-on the single most common input. Grouping itself is transitive union-find over a hole-subtracted
-overlap-or-touch test (`Geometry2D.offset_polygon` by a small cell tolerance, then
-`intersect_polygons`).
+below for why this is the real gate, not compositing — this one stays pinned to the tight
+`COLOR_EPSILON`, never the slider). Two candidates pair only on colour within `color_tolerance` (4-D
+RGBA distance), `tint_target`, and **identical accumulated clip** — a grouping KEY, not a
+disqualifier: Figma wraps its whole export in one root `<g clip-path>`, so disqualifying on
+`clipped == true` would make Merge a permanent no-op on the single most common input. Grouping itself
+is transitive union-find over a hole-subtracted overlap-or-touch test (`Geometry2D.offset_polygon` by
+a small cell tolerance, then `intersect_polygons`).
+
+**Colour tolerance and the chaining hazard.** Union-find groups by chaining — A within tolerance of
+B, B within tolerance of C — which can put A and C in one group even when they are far apart from
+each other. Harmless at the tight default, wrong once the slider is opened up: the group's eventual
+target (its topmost member) could end up further than `color_tolerance` from some other member.
+`_split_by_color_anchor` re-anchors each chained union-find group on its own topmost member BEFORE
+the z-order pass runs: every earlier member within tolerance of THAT anchor's fill joins it, the rest
+repeats over what's left. Run before `_zsafe_runs` (not after) because z-safety's own interloper test
+depends on knowing exactly which nodes are "fellow members" — splitting afterwards would leave a
+dropped member misclassified as an interloper. `plan()`'s `max_shift` return value is measured
+against each emitted RUN's own top (not the pre-split anchor), since a z-order split can still carve
+a run whose top differs from the colour anchor — the dialog's "max colour shift" readout is this
+value, always an honest bound on what Apply will actually do.
+
+**Harmless-interloper colour check stays tight, deliberately.** The z-order guard below asks whether
+lifting a merging member past some third shape is safe; that question is answered by
+`_harmless_interloper` against the fixed `COLOR_EPSILON`, never the caller's `color_tolerance` — a
+wide merge tolerance says "these two candidates may fuse," not "any two similarly-tinted shapes
+anywhere in the document are visually interchangeable." Reusing the slider there would risk a visible
+seam at shapes the user never selected for merging.
 
 **Z-order safety.** Merging a low node into a high one lifts it above everything painted between
 them. `plan()` processes each colour-matched group top-down into maximal runs: a run extends
@@ -589,13 +617,15 @@ out — `features/svg_preview_session.gd` (`SvgPreviewSession`), a sibling of `R
 rewind idiom for "an edit you can see before deciding." Two invariants hold the whole thing
 together:
 
-1. **Arming never mutates the document and never touches history.** Merge's `plan()` already never
-   mutates; Simplify's preview runs the four passes against a throwaway
-   `SvgTree.from_json(tree.to_json())` clone (`SvgSimplify.preview_tree`, which `preview()` is now
-   defined in terms of, so the two can never drift). Only the CONFIRM handlers
-   (`_on_svg_merge_confirmed` / `_on_svg_simplify_confirmed`) call `SvgMerge.apply`/`SvgSimplify.run`
-   against the real tree, each still wrapped in its own `begin_change()`/`end_change()` pair exactly
-   as before this existed.
+1. **Arming never mutates the document and never touches history.** `SvgPreviewSession.arm_merge`
+   runs `SvgMerge.plan()` (never mutates) and then, when anything would merge, `SvgMerge.apply()`
+   against a throwaway `SvgTree.from_json(tree.to_json())` clone — the identical round-trip idiom
+   `SvgSimplify.preview_tree` uses. Only the CONFIRM handlers (`_on_svg_merge_confirmed` /
+   `_on_svg_simplify_confirmed`) call `SvgMerge.apply`/`SvgSimplify.run` against the REAL tree, each
+   still wrapped in its own `begin_change()`/`end_change()` pair exactly as before this existed —
+   `_on_svg_merge_confirmed` re-runs `plan()` itself rather than trusting the armed preview's
+   `groups`, since confirming can happen at a tolerance the preview wasn't armed with (e.g. the user
+   drags the slider up and hits Apply before the debounced preview tick catches up).
 2. **Any real SVG model change disarms whatever is armed.** `EditorShell._disarm_svg_preview`
    (clears the session, the canvas's preview state, and hides both dialogs — re-entry-guarded,
    since hiding either dialog fires its own `cancelled` signal straight back into this same
@@ -603,24 +633,25 @@ together:
    (undo/redo), and `_apply_document_kind` (a document switch). A stored plan or clone can never be
    applied against a tree it no longer describes.
 
-The two buttons preview in different SHAPES, because they need to:
+Both buttons now drive a LIVE canvas preview the same way, since Merge's slider made it genuinely
+lossy above its default: every debounced control change re-runs the operation once against a
+throwaway clone and hands the result to BOTH `CanvasView.set_svg_preview_tree` (redirects the art
+pass to that clone) and the dialog's own `set_report()` — one run backs both, rather than doing the
+work twice per slider tick. Neither dialog holds a tree or runs anything itself; each only emits
+`preview_requested(...)` (on load and on every debounced change) and `compare_held(on)` (from a
+"Hold to see original" button), letting the shell own the session. A "Hold to see original" held
+button flips `CanvasView.set_svg_preview_bypass(true)`, which shows the real document without
+clearing the armed preview.
 
-- **Merge is pixel-lossless by construction** (see above), so an image diff would show literally
-  nothing — the only new information is WHICH shapes are about to fuse. `SvgMergeDialog` opens
-  showing the stats/skipped lines while `CanvasView.set_svg_merge_preview(groups)` outlines each
-  pending group directly over the REAL art pass, cycling `ThemeProvider.COLOR_MERGE_GROUP` by group
-  index. This reuses that frame's own cached triangulation (`_svg_poly_cache`, already populated by
-  `_draw_svg_tree` earlier in the same `_draw()` call) rather than re-tessellating — the same
-  discipline `_draw_svg_polygon` itself follows.
-- **Simplify's anchor reduction is genuinely lossy**, so its dialog drives a LIVE canvas preview
-  instead: every debounced control change re-runs `SvgSimplify.preview_tree` once and hands the
-  result to BOTH `CanvasView.set_svg_preview_tree` (redirects the art pass to the simplified clone)
-  and the dialog's own `set_report()` — one run backs both, rather than running the four passes
-  twice per slider tick. `SvgSimplifyDialog` itself holds no tree and runs nothing; it only emits
-  `preview_requested(opts)` (on load and on every debounced change) and `compare_held(on)` (from a
-  "Hold to see original" button), letting the shell own the session. A "Hold to see original" held
-  button flips `CanvasView.set_svg_preview_bypass(true)`, which shows the real document without
-  clearing the armed preview.
+`SvgMergeDialog` additionally shows the pending groups via
+`CanvasView.set_svg_merge_preview(groups)`, which outlines each group directly over whichever tree
+is currently on screen (`CanvasView._svg_art_cache()` — the merged clone's cache while the preview
+is up, so a fused group draws ONE outline at its surviving member; the real tree's cache once
+hold-to-compare flips it back, where every original member outlines individually), cycling
+`ThemeProvider.COLOR_MERGE_GROUP` by group index. This reuses whichever cache backs that frame's own
+art pass (already populated by `_draw_svg_tree` earlier in the same `_draw()` call) rather than
+re-tessellating — the same discipline `_draw_svg_polygon` itself follows. Simplify has no equivalent
+group outline; its dialog's readout is the only "what changed" surface.
 
 Two things about the SVG anchor/handle overlay and the cache are easy to get backwards:
 
@@ -633,6 +664,67 @@ Two things about the SVG anchor/handle overlay and the cache are easy to get bac
   node came from, and `SvgTree.from_json(to_json())` is id-stable — so without a separate cache, the
   clone's nodes would collide with the real tree's cache entries by id, and every hold-to-compare
   flip would re-tessellate every changed node instead of being free.
+
+## Filter
+
+A persistent overlay toggle in the SVG tool column (`_svg_filter_btn`, built in
+`ToolBar._build_svg_group` alongside the Merge/Simplify cleanup row — outside the exclusive tool
+group like those two, but `toggle_mode = true` since it's a persistent overlay rather than a
+momentary action; `Glyph.FILTER`) opens `ui/svg_filter_panel.gd` (`SvgFilterPanel`, a floating bottom-left overlay,
+same corner and `_init()`-build idiom as `CurveKindPanel`/`GradientSnapPanel` — the two never
+collide since the SVG kind's toolbar never shows the grid-only trio those gate on). It narrows the
+live SVG selection by fill/stroke colour, area (fill minus its own holes, cells²) and anchor count.
+Pure logic lives in `features/svg_filter.gd` (`SvgFilter`), a static, `SvgTree`-in/report-out sibling
+of `SvgMerge`/`SvgSimplify` — no UI, no Settings, no document mutation, unit-testable alone.
+
+**Scope is captured once, then pinned.** Opening the panel calls `EditorShell._open_svg_filter`,
+which reads `_svg_scope()` (the SAME "selection if any, else everything" convention `_svg_scope()`
+already gives Merge/Simplify) and snapshots it via `SvgFilter.stats()` into `_svg_filter_rows`. Every
+criteria change from then on re-runs `SvgFilter.match_ids` against that SAME snapshot and calls
+`_svg_selection.select_many(matched)` — it is NOT re-derived from the live selection on every tick,
+because the filter's own `select_many` would otherwise collapse its own scope on the very first
+control change. A manual row/canvas click while the panel is open is simply overwritten by the next
+criteria change; **Re-scope** (`_on_svg_filter_rescope_requested`) is the deliberate way to adopt a
+narrower scope — it pins to the CURRENT match set (`_svg_selection.ids()` right after a criteria
+apply IS that set) and re-stats, enabling progressive drill-down (colour first, then area within just
+that colour). **Reset** restores the scope captured at OPEN time specifically (`_svg_filter_open_scope_ids`,
+untouched by any Re-scope since), not the live selection at the moment Reset is pressed.
+
+`SvgFilterPanel.set_scope()` is the shell's seam for handing over a fresh snapshot — called on open,
+Re-scope and Reset, and it resets every control back to "no constraint" (an all-default
+`SvgFilter.Criteria` matches every row in scope), which is what makes opening the panel with nothing
+selected select the WHOLE document immediately: the user's own spec for this feature was "the
+initial elements should be all… or the elements selected", and a no-constraint filter over an
+unfiltered scope IS exactly that. `_refresh_svg_filter_stats` (hooked into `_after_model_change`,
+guarded on the panel being visible) instead re-stats the SAME pinned scope WITHOUT touching the
+panel's own controls, so a tool edit or an undo/redo while the panel is open updates the underlying
+colour/area/anchor data without wiping the user's already-picked criteria.
+`_after_model_change` is the correct hook (not `_after_svg_change`) because it is the one place BOTH
+a tool-driven edit (via `ctx.model_changed`) AND undo/redo land — the `record_change()`-only dock
+toggles (visibility/lock/rename) that reach `_after_svg_change` instead never touch fill/stroke/
+geometry, so they need no re-stat.
+
+**A GROUP in scope expands to its PATH descendants** (`SvgFilter._collect_scope_ids`, a plain
+recursive walk over `SvgTree.children_of`) — a group has no colour/area/anchor count of its own, and
+`SvgTree.draw_list` never emits one anyway (a `needs_raster` group is the one exception, and it is
+excluded too: it has no fill/stroke/subpaths for the filter to key on either). `stats()` calls
+`draw_list(true, unit)` — `include_hidden = true` — so a hidden node stays filterable.
+
+**Area is fill-only, and a stroked node's area is clip-unaware** (`SvgFilter._node_area`). A
+stroke-less node reuses `SvgFlatten.node_geometry` directly (its clip is already applied there); a
+node with BOTH fill and stroke re-derives just the fill rings via the same `SvgFlatten.classify_rings`
+call `_append_fill` itself makes, skipping clip — `node_geometry`'s own output mixes fill and stroke
+polygons into one flat array with nothing marking which entry is which, and re-deriving is simpler
+than duplicating `_apply_clip`'s (private) logic for a UI filter's "roughly how big is this" reading.
+Not the export bake's own math — an accepted approximation, documented on `_node_area` itself.
+`SvgFlatten.signed_area`/`SvgMerge.color_distance` were promoted from private to public for this (see
+their own doc comments) rather than adding a third copy of either.
+
+**Isolate is app-only view state, not a document field** — `CanvasView._svg_filter_dim` /
+`SVG_FILTER_DIM`, the exact `_face_preview_alpha` precedent (CLAUDE.md "Layers panel per-row preview
+alpha"): dims every non-match to 15% opacity, never written to the document, excluded from export,
+takes no undo entry, cleared on every document switch. The whole feature pushes no history at all —
+narrowing a selection never has, and Isolate is the only other thing it touches.
 
 ## Explicitly out of scope / known gaps
 

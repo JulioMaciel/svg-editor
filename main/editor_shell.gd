@@ -173,6 +173,18 @@ var _svg_preview := SvgPreviewSession.new()
 ## Re-entry guard for _disarm_svg_preview: hiding either dialog re-enters it via that dialog's own
 ## `cancelled` signal.
 var _disarming_svg_preview := false
+var _svg_filter_panel: SvgFilterPanel  # floating bottom-left overlay (same corner as the grid-only trio above -- never visible at the same time, since the SVG kind never shows those): SVG toolbar's Filter button
+## The scope SvgFilter.stats() was snapshotted against -- pinned while the panel is open (captured at
+## open, and again on Re-scope/Reset), never re-derived from the live selection (the filter's own
+## select_many would otherwise collapse its own scope on the very first criteria tick). See
+## .claude/docs/SVG_ASSETS.md "Filter".
+var _svg_filter_scope_ids := PackedInt32Array()
+var _svg_filter_scope_label := ""
+## The scope at OPEN time specifically, untouched by Re-scope -- what Reset restores.
+var _svg_filter_open_scope_ids := PackedInt32Array()
+var _svg_filter_open_scope_label := ""
+var _svg_filter_rows: Array[Dictionary] = []
+var _svg_filter_isolate := false
 var _textures: TexturePanel
 var _texture_apply_bar: TextureApplyBar  # "Paint as Texture" trigger, top of the Textures column
 var _reference: ReferencePanel
@@ -327,6 +339,7 @@ func _schedule_startup_refit() -> void:
 	_dup_scale_panel.anchor_bottom_left()
 	_curve_kind_panel.anchor_bottom_left()
 	_gradient_snap_panel.anchor_bottom_left()
+	_svg_filter_panel.anchor_bottom_left()
 
 
 ## Grows the window (never shrinks it) so it's at least big enough for the whole UI's own combined
@@ -493,6 +506,8 @@ func _build_ui() -> void:
 
 	_svg_merge_dialog = SvgMergeDialog.new()
 	add_child(_svg_merge_dialog)
+	_svg_merge_dialog.preview_requested.connect(_on_svg_merge_preview_requested)
+	_svg_merge_dialog.compare_held.connect(_on_svg_merge_compare_held)
 	_svg_merge_dialog.merge_confirmed.connect(_on_svg_merge_confirmed)
 	_svg_merge_dialog.cancelled.connect(_on_svg_merge_cancelled)
 
@@ -518,6 +533,7 @@ func _build_ui() -> void:
 	_toolbar.merge_vertices_requested.connect(_on_merge_vertices_requested)
 	_toolbar.svg_merge_requested.connect(_on_svg_merge_requested)
 	_toolbar.svg_simplify_requested.connect(_on_svg_simplify_requested)
+	_toolbar.svg_filter_toggled.connect(_on_svg_filter_toggled)
 	_toolbar.refresh_keycaps(_shortcuts)
 	_paint_panel.refresh_keycaps(_shortcuts)
 	_texture_apply_bar.refresh_keycaps(_shortcuts)
@@ -601,6 +617,8 @@ func _build_ui() -> void:
 	_svg_tree_panel.lower_requested.connect(_on_svg_lower_requested)
 	_svg_tree_panel.group_requested.connect(_on_svg_group_requested)
 	_svg_tree_panel.ungroup_requested.connect(_on_svg_ungroup_requested)
+	_svg_tree_panel.node_hover_requested.connect(_on_svg_node_hover)
+	_svg_tree_panel.node_hover_cleared.connect(_on_svg_node_hover_cleared)
 	_svg_actions.paste_requested.connect(_paste_svg)
 	_svg_actions.copy_requested.connect(_copy_as_svg)
 
@@ -737,6 +755,16 @@ func _build_draw_view() -> HBoxContainer:
 	_gradient_snap_panel.angle_snap_toggled.connect(_on_gradient_angle_snap_toggled)
 	_gradient_snap_panel.visible = false  # only shown while the Gradient tool is active -- see _refresh_tool_ui
 	_canvas_host.add_child(_gradient_snap_panel)
+	# anchor_bottom_left() is deferred to _schedule_startup_refit too, same reason as anchor_top_right() above.
+
+	_svg_filter_panel = SvgFilterPanel.new()
+	_svg_filter_panel.criteria_changed.connect(_apply_svg_filter_criteria)
+	_svg_filter_panel.rescope_requested.connect(_on_svg_filter_rescope_requested)
+	_svg_filter_panel.reset_requested.connect(_on_svg_filter_reset_requested)
+	_svg_filter_panel.isolate_toggled.connect(_on_svg_filter_isolate_toggled)
+	_svg_filter_panel.close_requested.connect(_on_svg_filter_close_requested)
+	_svg_filter_panel.visible = false  # only shown while the SVG toolbar's Filter button is pressed -- see _on_svg_filter_toggled
+	_canvas_host.add_child(_svg_filter_panel)
 	# anchor_bottom_left() is deferred to _schedule_startup_refit too, same reason as anchor_top_right() above.
 
 	_color_bar = ColorBar.new()
@@ -1170,6 +1198,7 @@ func _refresh_for_document() -> void:
 func _apply_document_kind() -> void:
 	var is_svg := _doc != null and _doc.is_svg()
 	_disarm_svg_preview()  # a document switch invalidates any pending preview outright
+	_close_svg_filter()  # same reason -- a pinned scope from the old document makes no sense here
 	_toolbar.set_kind(is_svg)
 	if is_svg:
 		_tools.set_active(ToolController.Id.SVG_SELECT)
@@ -1207,6 +1236,16 @@ func _on_svg_selection_changed(ids: PackedInt32Array) -> void:
 	_canvas.queue_redraw()
 	_refresh_status()
 	_refresh_svg_merge_enabled()
+
+
+## Hovering an SVG-Nodes panel row: preview that node (or, for a group, its whole subtree -- see
+## CanvasView._draw_svg_tree) on canvas, the SVG-kind twin of _on_layer_shape_hover/_on_layer_hover.
+func _on_svg_node_hover(id: int) -> void:
+	_canvas.set_svg_hover(id)
+
+
+func _on_svg_node_hover_cleared() -> void:
+	_canvas.clear_svg_hover()
 
 
 func _on_svg_visibility_toggled(id: int) -> void:
@@ -1361,13 +1400,15 @@ func _svg_scope() -> PackedInt32Array:
 
 
 ## Greys out the SVG toolbar's Merge button -- enabled only when SvgMerge.plan(...) would actually
-## produce at least one group for the current scope. Cheap: plan() never mutates and is only run
-## against the live tree, not the whole document's history.
+## produce at least one group for the current scope AT THE WIDEST tolerance the dialog's slider can
+## reach (MAX_COLOR_TOLERANCE, not the sticky Settings value): the button must stay enabled whenever
+## raising the slider COULD find something, or the slider becomes unreachable. Cheap: plan() never
+## mutates and is only run against the live tree, not the whole document's history.
 func _refresh_svg_merge_enabled() -> void:
 	if _doc == null or not _doc.is_svg():
 		_toolbar.set_svg_merge_enabled(false)
 		return
-	var planned := SvgMerge.plan(_doc.svg, _svg_scope())
+	var planned := SvgMerge.plan(_doc.svg, _svg_scope(), SvgMerge.MAX_COLOR_TOLERANCE)
 	_toolbar.set_svg_merge_enabled(not (planned["groups"] as Array).is_empty())
 
 
@@ -1389,29 +1430,166 @@ func _disarm_svg_preview() -> void:
 	_disarming_svg_preview = false
 
 
-## Plans the merge and, if it would do anything, arms the preview (canvas highlight) and opens the
-## confirmation dialog. Never mutates the document -- see SvgPreviewSession.arm_merge and
-## .claude/docs/SVG_ASSETS.md "Preview state". The actual SvgMerge.apply() happens only in
-## _on_svg_merge_confirmed.
-func _on_svg_merge_requested() -> void:
+# --- SVG Filter --------------------------------------------------------------
+## The SVG toolbar's Filter button/panel. Narrows _svg_selection live from SvgFilterPanel's
+## criteria; pushes no history (a selection change never has, and Isolate is app-only view state --
+## see CanvasView.SVG_FILTER_DIM's doc comment). See .claude/docs/SVG_ASSETS.md "Filter".
+
+func _on_svg_filter_toggled(on: bool, _at: Rect2) -> void:
+	if _doc == null or not _doc.is_svg():
+		_toolbar.set_svg_filter_pressed(false)
+		return
+	if on:
+		_open_svg_filter()
+	else:
+		_close_svg_filter()
+
+
+func _open_svg_filter() -> void:
+	var ids := _svg_selection.ids()
+	var label := "selection" if not ids.is_empty() else "all"
+	_svg_filter_open_scope_ids = ids
+	_svg_filter_open_scope_label = label
+	_svg_filter_isolate = false
+	_capture_svg_filter_scope(ids, label)
+	_svg_filter_panel.visible = true
+
+
+func _close_svg_filter() -> void:
+	_svg_filter_panel.visible = false
+	_toolbar.set_svg_filter_pressed(false)
+	_canvas.clear_svg_filter_dim()
+	_svg_filter_isolate = false
+	_svg_filter_scope_ids = PackedInt32Array()
+	_svg_filter_rows = []
+
+
+func _on_svg_filter_close_requested() -> void:
+	_close_svg_filter()
+
+
+## Narrows the pinned scope to the current matches (label becomes "selection", since that IS what a
+## re-scoped set now is) -- progressive drill-down, e.g. filter by colour first, then by area within
+## just that colour.
+func _on_svg_filter_rescope_requested() -> void:
 	if _doc == null or not _doc.is_svg():
 		return
-	var armed := _svg_preview.arm_merge(_doc.svg, _svg_scope())
+	_capture_svg_filter_scope(_svg_selection.ids(), "selection")
+
+
+## Restores the scope captured when the panel was opened (untouched by any Re-scope since).
+func _on_svg_filter_reset_requested() -> void:
+	if _doc == null or not _doc.is_svg():
+		return
+	_capture_svg_filter_scope(_svg_filter_open_scope_ids, _svg_filter_open_scope_label)
+
+
+## Pins a new scope, re-stats it, and hands the panel a full reset (SvgFilterPanel.set_scope clears
+## every control back to "no constraint") -- the shared body behind open/Re-scope/Reset.
+func _capture_svg_filter_scope(ids: PackedInt32Array, label: String) -> void:
+	_svg_filter_scope_ids = ids
+	_svg_filter_scope_label = label
+	_restat_svg_filter()
+	_svg_filter_panel.set_scope(_svg_filter_rows, label)
+	_apply_svg_filter_criteria(_svg_filter_panel.criteria())
+
+
+## Re-stats the PINNED scope (ids only -- a deleted id simply stops matching SvgTree.has, dropped
+## silently) without touching the panel's own controls, then re-applies whatever criteria they
+## currently hold. Called while the panel is open after a real SVG model change (_after_svg_change)
+## -- the model moved under the filter, but the user's already-picked criteria should not reset.
+func _refresh_svg_filter_stats() -> void:
+	_restat_svg_filter()
+	_apply_svg_filter_criteria(_svg_filter_panel.criteria())
+
+
+func _restat_svg_filter() -> void:
+	_svg_filter_rows = SvgFilter.stats(_doc.svg, _svg_filter_scope_ids) if (_doc != null and _doc.is_svg()) else []
+
+
+## Re-runs match_ids against the pinned scope's live snapshot and narrows _svg_selection to the
+## result -- the SAME "narrow the selection" seam every other SVG dock/tool handler writes through,
+## so Merge/Simplify/Delete/Group already act on a filtered set for free via _svg_scope().
+func _apply_svg_filter_criteria(c: SvgFilter.Criteria) -> void:
+	if _doc == null or not _doc.is_svg():
+		return
+	var matched := SvgFilter.match_ids(_svg_filter_rows, c)
+	_svg_selection.select_many(matched)
+	_refresh_svg_tree()
+	_canvas.queue_redraw()
+	_refresh_status()
+	_refresh_svg_merge_enabled()
+	_svg_filter_panel.set_match_count(matched.size(), _svg_filter_rows.size())
+	_apply_svg_filter_isolate(matched)
+
+
+func _on_svg_filter_isolate_toggled(on: bool) -> void:
+	_svg_filter_isolate = on
+	_apply_svg_filter_isolate(_svg_selection.ids())  # _svg_selection already IS the current match set
+
+
+## Dims every row of the pinned scope that is NOT in `matched` -- app-only canvas view state, no
+## document field, no undo entry (see CanvasView.SVG_FILTER_DIM's doc comment).
+func _apply_svg_filter_isolate(matched: PackedInt32Array) -> void:
+	if not _svg_filter_isolate:
+		_canvas.clear_svg_filter_dim()
+		return
+	var matched_set: Dictionary[int, bool] = {}
+	for id in matched:
+		matched_set[id] = true
+	var dim := PackedInt32Array()
+	for row in _svg_filter_rows:
+		var id := int(row["id"])
+		if not matched_set.has(id):
+			dim.append(id)
+	_canvas.set_svg_filter_dim(dim)
+
+
+## Opens the dialog, seeded from Settings. `open()` itself fires the first `preview_requested`
+## synchronously, so `_on_svg_merge_preview_requested` has already armed the preview and called
+## `set_report()` before `open()` gets to sizing the popup -- same fix SvgSimplifyDialog needed.
+func _on_svg_merge_requested(at: Rect2) -> void:
+	if _doc == null or not _doc.is_svg():
+		return
+	var start_milli := Settings.get_int(SettingsKeys.SECTION_UI,
+		SettingsKeys.UI_SVG_MERGE_COLOR_TOLERANCE_MILLI,
+		SettingsKeys.DEFAULT_SVG_MERGE_COLOR_TOLERANCE_MILLI)
+	_svg_merge_dialog.open(float(start_milli) / 1000.0, at.position)
+
+
+## Plans+applies the merge against a throwaway clone at `color_tolerance`, points the canvas at the
+## result, and hands the dialog its readout -- the exact mirror of
+## _on_svg_simplify_preview_requested. Never mutates the document. Fires on load and on every
+## debounced slider tick.
+func _on_svg_merge_preview_requested(color_tolerance: float) -> void:
+	if _doc == null or not _doc.is_svg():
+		return
+	_svg_preview.arm_merge(_doc.svg, _svg_scope(), color_tolerance)
 	for line in _svg_preview.skipped:
 		DebugLog.line("[svg] merge skipped: %s" % line)
-	if not armed:
-		_svg_preview.clear()
-		_status.set_action_result("Merge: nothing to merge")
-		return
+	_canvas.set_svg_preview_tree(_svg_preview.tree)
 	_canvas.set_svg_merge_preview(_svg_preview.groups)
-	_svg_merge_dialog.open(_svg_preview.groups, _svg_preview.skipped)
+	_svg_merge_dialog.set_report(_svg_preview.report, _svg_preview.max_shift, _svg_preview.skipped)
 
 
-func _on_svg_merge_confirmed() -> void:
-	if _doc == null or not _doc.is_svg() or _svg_preview.kind != SvgPreviewSession.Kind.MERGE:
+func _on_svg_merge_compare_held(on: bool) -> void:
+	_canvas.set_svg_preview_bypass(on)
+
+
+func _on_svg_merge_confirmed(color_tolerance: float) -> void:
+	if _doc == null or not _doc.is_svg():
+		return
+	Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_SVG_MERGE_COLOR_TOLERANCE_MILLI,
+		roundi(color_tolerance * 1000.0))
+	# Precondition check BEFORE begin_change() -- it snapshots unconditionally, and a no-op run
+	# would otherwise leave a dead undo step (see CLAUDE.md "Every persisted document mutation is
+	# an undo step"), same guard _on_svg_simplify_confirmed uses.
+	var planned := SvgMerge.plan(_doc.svg, _svg_scope(), color_tolerance)
+	var groups: Array[PackedInt32Array] = planned["groups"]
+	if groups.is_empty():
+		_status.set_action_result("Merge: nothing to merge")
 		_disarm_svg_preview()
 		return
-	var groups := _svg_preview.groups
 	_ctx.begin_change()
 	var res := SvgMerge.apply(_doc.svg, groups)
 	_ctx.end_change()
@@ -4574,6 +4752,11 @@ func _after_model_change() -> void:
 	_refresh_gradient_panel()
 	_refresh_use_gradient_checkbox()
 	_sync_curve_kind_panel()  # a right-click straighten / 0-key cycle / handle-drag promotion retypes edges without touching the selection
+	# Covers both a tool-driven SVG edit AND undo/redo (both land here via ctx.model_changed) -- the
+	# scope's own colour/area/anchor data may have moved under the filter. record_change()-only dock
+	# toggles (visibility/lock/rename) don't reach model_changed, but don't affect filter stats either.
+	if _svg_filter_panel != null and _svg_filter_panel.visible:
+		_refresh_svg_filter_stats()
 
 
 func _selected_vertex_set() -> Dictionary:

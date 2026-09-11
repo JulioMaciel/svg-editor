@@ -404,6 +404,27 @@ func test_set_hover_preview_replaces_previous_contents() -> void:
 	assert_true(c._hover_preview_v.has(2))
 
 
+func test_set_svg_hover_and_clear_svg_hover() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())
+	c.set_svg_hover(3)
+	assert_eq(c._svg_hover_id, 3)
+	c.clear_svg_hover()
+	assert_eq(c._svg_hover_id, -1)
+
+
+## A hovered group's own id never reaches draw_list (SvgTree.draw_list omits groups), so
+## _draw_svg_tree must widen the match to "id == hover or hover is an ancestor of id" -- otherwise
+## hovering a group row in the SVG-Nodes panel would highlight nothing.
+func test_svg_hover_of_a_group_matches_its_descendant_via_is_ancestor_of() -> void:
+	var t := SvgTree.new()
+	var g := t.add(SvgNode.Kind.GROUP)
+	var kid := t.add(SvgNode.Kind.PATH, g)
+	assert_true(t.is_ancestor_of(g, kid))
+	assert_false(t.is_ancestor_of(kid, g))
+
+
 func test_tiling_preview_toggles() -> void:
 	var c := CanvasView.new()
 	_mount(c)
@@ -1327,6 +1348,30 @@ func test_set_svg_merge_preview_stores_groups_and_clear_empties_them() -> void:
 	assert_eq(c._svg_merge_groups, groups)
 	c.clear_svg_merge_preview()
 	assert_true(c._svg_merge_groups.is_empty())
+
+
+## --- SVG Filter isolate dimming (set_svg_filter_dim) -- app-only view state, never written to the
+## document. See CanvasView.SVG_FILTER_DIM's own doc comment and .claude/docs/SVG_ASSETS.md "Filter".
+
+func test_set_svg_filter_dim_stores_ids_and_clear_empties_them() -> void:
+	var pair := _svg_pair()
+	var c: CanvasView = pair[0]
+	var a := _add_square(pair[1], Vector2.ZERO, Vector2(4, 4))
+	c.set_svg_filter_dim(PackedInt32Array([a]))
+	assert_true(c._svg_filter_dim.has(a))
+	c.clear_svg_filter_dim()
+	assert_true(c._svg_filter_dim.is_empty())
+
+
+func test_switching_documents_clears_svg_filter_dim() -> void:
+	var pair := _svg_pair()
+	var c: CanvasView = pair[0]
+	var a := _add_square(pair[1], Vector2.ZERO, Vector2(4, 4))
+	c.set_svg_filter_dim(PackedInt32Array([a]))
+	var before: Dictionary = pair[1].to_json()
+	c.set_document(AssetDocument.new())
+	assert_true(c._svg_filter_dim.is_empty())
+	assert_eq(pair[1].to_json(), before, "dimming a node must never touch the document")
 
 
 ## --- Regressions ---------------------------------------------------------------------------------

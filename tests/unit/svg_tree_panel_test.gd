@@ -158,6 +158,24 @@ func test_visibility_and_lock_glyphs_report_upward() -> void:
 	assert_eq(lock, [1])
 
 
+func test_row_hover_emits_node_hover_requested() -> void:
+	var p := _panel()
+	p.refresh(_tree_with(["a"]))
+	var got: Array = []
+	p.node_hover_requested.connect(func(id: int) -> void: got.append(id))
+	(_rows(p)[0] as PanelRow).mouse_entered.emit()
+	assert_eq(got, [1])
+
+
+func test_row_unhover_emits_node_hover_cleared() -> void:
+	var p := _panel()
+	p.refresh(_tree_with(["a"]))
+	var got: Array = []
+	p.node_hover_cleared.connect(func() -> void: got.append(true))
+	(_rows(p)[0] as PanelRow).mouse_exited.emit()
+	assert_eq(got, [true])
+
+
 func test_a_hidden_or_locked_row_draws_dimmed() -> void:
 	var p := _panel()
 	var t := _tree_with(["shown", "hidden"])

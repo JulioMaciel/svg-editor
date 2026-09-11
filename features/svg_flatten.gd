@@ -359,7 +359,7 @@ static func _ring_depth_and_container(rings: Array[PackedVector2Array]) -> Dicti
 				continue
 			if Geometry2D.is_point_in_polygon(probe, rings[j]):
 				depth[i] += 1
-				var area := absf(_signed_area(rings[j]))
+				var area := absf(signed_area(rings[j]))
 				if area < best_area:
 					best_area = area
 					container[i] = j
@@ -451,7 +451,7 @@ static func bridged_polygon(outer: PackedVector2Array, holes: Array) -> PackedVe
 		if hole.size() >= 3:
 			ordered.append(hole)
 	ordered.sort_custom(func(a: PackedVector2Array, b: PackedVector2Array) -> bool:
-		return absf(_signed_area(a)) > absf(_signed_area(b)))
+		return absf(signed_area(a)) > absf(signed_area(b)))
 
 	var result := outer.duplicate()
 	for hole in ordered:
@@ -501,7 +501,10 @@ static func _is_clockwise(poly: PackedVector2Array) -> bool:
 	return Geometry2D.is_polygon_clockwise(poly)
 
 
-static func _signed_area(poly: PackedVector2Array) -> float:
+## Shoelace formula -- public so SvgFilter can measure a node's occupied area without a third copy
+## of this same maths (svg_simplify.gd and topology_ops.gd each keep their own private version, used
+## only internally there).
+static func signed_area(poly: PackedVector2Array) -> float:
 	var total := 0.0
 	var n := poly.size()
 	for i in n:

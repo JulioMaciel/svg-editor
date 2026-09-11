@@ -5,7 +5,7 @@ extends Button
 ## polygon_2d_plus addon's icon-on-top mode buttons (we draw glyphs instead of pulling EditorIcons).
 ## Drawing lives in a mouse-ignoring child Control so the glyph always paints above the button bg.
 
-enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, LAYER, PAINT, GRADIENT, PATTERN, REFERENCE, SETTINGS, LINE, RESIZE, TILE_GRID, CENTER_VIEW, GRID_SCALE_UP, GRID_SCALE_DOWN, DUP_SCALE, MIRROR_SHAPE, MAKE_SHAPE, MERGE_VERTICES, MIRROR_CURVE, MIRROR_SHAPE_MENU, MIRROR_CURVE_MENU, FLIP, FLIP_MENU, DECIMAL_GRID }
+enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, LAYER, PAINT, GRADIENT, PATTERN, REFERENCE, SETTINGS, LINE, RESIZE, TILE_GRID, CENTER_VIEW, GRID_SCALE_UP, GRID_SCALE_DOWN, DUP_SCALE, MIRROR_SHAPE, MAKE_SHAPE, MERGE_VERTICES, MIRROR_CURVE, MIRROR_SHAPE_MENU, MIRROR_CURVE_MENU, FLIP, FLIP_MENU, DECIMAL_GRID, FILTER }
 
 const BTN_SIZE := Vector2(96, 52)
 
@@ -241,6 +241,18 @@ class _Glyph extends Control:
 					while gy < r:
 						draw_line(Vector2(gx, c.y + gy), Vector2(gx, c.y + minf(gy + 2.0, r)), col, 1.5)
 						gy += 4.0
+			ToolButton.Glyph.FILTER:
+				# A funnel: wide open top narrowing to a short stem -- the standard "filter" icon,
+				# distinct from every other glyph here (none is a closed downward-tapering shape).
+				var funnel_top_l := c + Vector2(-r, -r * 0.75)
+				var funnel_top_r := c + Vector2(r, -r * 0.75)
+				var funnel_mid_l := c + Vector2(-r * 0.3, r * 0.15)
+				var funnel_mid_r := c + Vector2(r * 0.3, r * 0.15)
+				var funnel_pts := PackedVector2Array([
+					funnel_top_l, funnel_top_r, funnel_mid_r, funnel_mid_l, funnel_top_l,
+				])
+				draw_polyline(funnel_pts, col, 2.0)
+				draw_line(c + Vector2(0.0, r * 0.15), c + Vector2(0.0, r * 0.75), col, 2.0)
 			ToolButton.Glyph.CENTER_VIEW:
 				# Four inward-pointing corner brackets (viewfinder motif) + a center dot -- reads
 				# as "center/focus on the artwork", distinct from TILE_GRID's closed square+
