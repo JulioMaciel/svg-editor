@@ -120,3 +120,142 @@ func test_set_scope_resets_criteria_to_no_constraint() -> void:
 	assert_false(c.invert)
 	assert_eq(c.area_min, -1.0)
 	assert_eq(c.anchors_min, -1)
+
+
+## --- Layout / rebuild hygiene ---------------------------------------------------------------------
+
+## Regression: chips were rebuilt with a bare queue_free(), which is deferred -- the old buttons
+## stayed in the tree for the rest of the frame, so a tolerance change doubled the visible grid.
+func test_rebuilding_chips_replaces_them_immediately() -> void:
+	var t := SvgTree.new()
+	_colored_square(t, Color.RED)
+	_colored_square(t, Color.BLUE)
+	var rows := SvgFilter.stats(t, PackedInt32Array())
+	var p := _panel()
+	p.set_scope(rows, "all")
+	assert_eq(p._fill_chip_row.get_child_count(), 2)
+	p.set_scope(rows, "all")
+	assert_eq(p._fill_chip_row.get_child_count(), 2)
+
+
+## Regression: the chip grid used to be an HFlowContainer inside a horizontally-disabled
+## ScrollContainer, which sized it to ONE chip wide -- every chip wrapped onto its own row and the
+## resulting minimum height stretched the panel over the whole canvas.
+func test_chips_sit_in_a_fixed_column_grid() -> void:
+	var p := _panel()
+	assert_eq(p._fill_chip_row.columns, SvgFilterPanel.CHIP_COLUMNS)
+	assert_eq(p._stroke_chip_row.columns, SvgFilterPanel.CHIP_COLUMNS)
+
+
+func test_clear_button_enables_with_a_picked_chip_and_clears_it() -> void:
+	var t := SvgTree.new()
+	_colored_square(t, Color.RED)
+	_colored_square(t, Color.BLUE)
+	var rows := SvgFilter.stats(t, PackedInt32Array())
+	var p := _panel()
+	p.set_scope(rows, "all")
+	assert_true(p._fill_clear_btn.disabled)
+	var chip := p._fill_chip_row.get_child(0) as Button
+	chip.button_pressed = true
+	assert_false(p._fill_clear_btn.disabled)
+	var seen: Array[SvgFilter.Criteria] = []
+	p.criteria_changed.connect(func(c: SvgFilter.Criteria) -> void: seen.append(c))
+	p._on_clear_fill()
+	assert_eq(seen.size(), 1)
+	assert_true(seen[0].fills.is_empty())
+	assert_false(chip.button_pressed)
+	assert_true(p._fill_clear_btn.disabled)
+
+
+func test_empty_scope_shows_the_empty_label() -> void:
+	var p := _panel()
+	p.set_scope([], "all")
+	assert_true(p._empty_label.visible)
+
+
+## --- Presets ---------------------------------------------------------------------------------------
+
+func test_slivers_preset_caps_area_at_a_fraction_of_the_largest() -> void:
+	var t := SvgTree.new()
+	_colored_square(t, Color.RED)  # area 4
+	var big := t.add(SvgNode.Kind.PATH)
+	var n := t.get_node(big)
+	n.fill = Color.BLUE
+	n.subpaths = [_square(Vector2(0, 0), Vector2(40, 40))]  # area 1600
+	var rows := SvgFilter.stats(t, PackedInt32Array())
+	var p := _panel()
+	p.set_scope(rows, "all")
+	var seen: Array[SvgFilter.Criteria] = []
+	p.criteria_changed.connect(func(c: SvgFilter.Criteria) -> void: seen.append(c))
+	p._on_preset_slivers()
+	assert_eq(seen.size(), 1)
+	assert_lt(seen[0].area_max, 1600.0 * SvgFilterPanel.SLIVER_FRACTION * 1.5)
+	assert_gt(seen[0].area_max, 0.0)
+
+
+func test_complex_preset_sets_an_anchor_floor() -> void:
+	var t := SvgTree.new()
+	_colored_square(t, Color.RED)  # 4 anchors
+	var many := t.add(SvgNode.Kind.PATH)
+	var n := t.get_node(many)
+	n.fill = Color.BLUE
+	var sp := SvgSubpath.new()
+	sp.closed = true
+	for i in 64:
+		sp.add_anchor(Vector2(float(i), float(i % 7)))
+	n.subpaths = [sp]
+	var rows := SvgFilter.stats(t, PackedInt32Array())
+	var p := _panel()
+	p.set_scope(rows, "all")
+	var seen: Array[SvgFilter.Criteria] = []
+	p.criteria_changed.connect(func(c: SvgFilter.Criteria) -> void: seen.append(c))
+	p._on_preset_complex()
+	assert_eq(seen.size(), 1)
+	assert_eq(seen[0].anchors_min, SvgFilterPanel.COMPLEX_ANCHORS)
+	assert_eq(seen[0].anchors_max, 64)
+
+
+## --- Real layout, mounted in a sized host ----------------------------------------------------------
+## These two pin the exact regressions the first version shipped with: chips stacked one per row, and
+## a panel tall enough to cover the whole canvas.
+
+func _many_coloured(t: SvgTree, count: int) -> void:
+	for i in count:
+		# Deterministic, well-separated hues so every one survives palette() clustering as its own chip.
+		_colored_square(t, Color.from_hsv(float(i) / float(count), 0.9, 0.9))
+
+
+func test_the_first_ten_chips_share_one_row() -> void:
+	var host := Control.new()
+	host.size = Vector2(900, 600)
+	_mount(host)
+	var p := SvgFilterPanel.new()
+	host.add_child(p)
+	var t := SvgTree.new()
+	_many_coloured(t, 40)
+	p.set_scope(SvgFilter.stats(t, PackedInt32Array()), "all")
+	await _await_frames(2)
+	assert_eq(p._fill_chip_row.get_child_count(), 40)
+	var first := (p._fill_chip_row.get_child(0) as Control).position
+	var tenth := (p._fill_chip_row.get_child(9) as Control).position
+	var eleventh := (p._fill_chip_row.get_child(10) as Control).position
+	assert_eq(first.y, tenth.y, "the first ten chips belong on one row")
+	assert_gt(tenth.x, first.x)
+	assert_gt(eleventh.y, first.y, "the eleventh wraps to the next row")
+
+
+func test_a_crowded_palette_still_fits_inside_the_canvas() -> void:
+	var host := Control.new()
+	host.size = Vector2(900, 600)
+	_mount(host)
+	var p := SvgFilterPanel.new()
+	host.add_child(p)
+	var t := SvgTree.new()
+	_many_coloured(t, 40)
+	p.set_scope(SvgFilter.stats(t, PackedInt32Array()), "all")
+	await _await_frames(2)
+	p.anchor_bottom_left(8.0)
+	await _await_frames(2)
+	assert_eq(p.position.x, 8.0)
+	assert_lt(p.size.y, host.size.y - 8.0)
+	assert_eq(p.position.y + p.size.y, host.size.y - 8.0)

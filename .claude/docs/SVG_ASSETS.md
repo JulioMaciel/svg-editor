@@ -720,6 +720,21 @@ Not the export bake's own math — an accepted approximation, documented on `_no
 `SvgFlatten.signed_area`/`SvgMerge.color_distance` were promoted from private to public for this (see
 their own doc comments) rather than adding a third copy of either.
 
+**Two panel-layout rules are load-bearing**, both learned from the first version shipping visibly
+broken (chips stacked one per row; the panel stretched over the entire canvas with its bottom half
+empty). (1) **Colour chips live in a `GridContainer` with a fixed `columns`, never an
+`HFlowContainer`** — a `ScrollContainer` sizes its child to that child's own MINIMUM width along the
+axis it does not scroll, and an `HFlowContainer`'s minimum width is a single chip, so it wrapped to
+one chip per row *and* reported a minimum height tall enough to inflate the whole panel. A grid's
+fixed column count makes both dimensions deterministic. (2) **The scrolling body's height is set
+explicitly** (`SvgFilterPanel._apply_body_height`: natural content height, capped to
+`parent.size.y - 2*margin - CHROME_H`), because a vertically-scrolling `ScrollContainer` reports a
+zero minimum height — inherit it and the panel collapses to header+footer instead. A fixed header
+(title + live match count + close) and footer (Isolate) sit OUTSIDE that scroll, so a Figma import
+with a hundred distinct fills scrolls its chips rather than growing the panel. A third, smaller
+trap: `_rebuild_chips` must `remove_child` before `queue_free` — `queue_free` is deferred, so the
+old chips otherwise linger for the rest of the frame and a tolerance change draws the grid doubled.
+
 **Isolate is app-only view state, not a document field** — `CanvasView._svg_filter_dim` /
 `SVG_FILTER_DIM`, the exact `_face_preview_alpha` precedent (CLAUDE.md "Layers panel per-row preview
 alpha"): dims every non-match to 15% opacity, never written to the document, excluded from export,

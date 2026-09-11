@@ -11,11 +11,23 @@ extends PanelContainer
 ## `SvgFilter.match_ids` and calls `set_match_count()` back with the result. `set_scope()` is the
 ## shell's own seam for handing this panel a fresh snapshot (on open, and after Re-scope/Reset).
 ##
-## Layout, top to bottom: header (title, live match count, Invert, close) | scope row (label +
-## Re-scope + Reset) | Fill colour chips + tolerance slider | Stroke colour chips (built only when
-## the scope actually has any stroked node) | Area min/max + Anchor-count min/max range sliders |
-## Isolate toggle. Chips are round Buttons styled the same way ColorBar's recent-colour swatches are
-## (a StyleBoxFlat per state), just circular instead of square-cornered.
+## Layout: a fixed header (title + live match count + close) and footer (Isolate) sandwich a
+## SCROLLING body, so the panel can never outgrow the canvas however many colours a Figma import
+## brings. Body sections, top to bottom: scope line | Re-scope / Reset / Invert | Fill chips +
+## colour tolerance | Stroke chips (only when the scope has a stroked node) | Area min/max |
+## Anchors min/max | two one-click presets.
+##
+## Two layout rules are load-bearing and easy to undo by accident:
+##
+##   * **Chips live in a GridContainer, never an HFlowContainer.** A ScrollContainer sizes its child
+##     to the child's own MINIMUM width along the axis it does not scroll, and an HFlowContainer's
+##     minimum width is a single chip -- so it wrapped to one chip per row AND reported a minimum
+##     height tall enough to stretch the whole panel over the canvas. A GridContainer's fixed
+##     `columns` makes both dimensions deterministic.
+##   * **The body's height is set explicitly** (`_apply_body_height`), not inherited from its
+##     content: a vertically-scrolling ScrollContainer reports a zero minimum height, so without
+##     this the panel would collapse to header+footer. It is the natural content height, capped to
+##     what the parent canvas can actually show.
 ##
 ## Built entirely in _init() (no .tscn), same off-tree-timing reason as ViewOptionsPanel/
 ## GradientSnapPanel: the shell wires this panel's setters into it while it's still part of a
@@ -27,30 +39,50 @@ signal reset_requested
 signal isolate_toggled(on: bool)
 signal close_requested
 
+const CONTENT_W := 248.0
 const CHIP_SIZE := Vector2(20, 20)
-const CHIP_ROW_MAX_H := 96.0
+const CHIP_COLUMNS := 10
+## How tall the chip grid may grow before it scrolls, in rows.
+const CHIP_ROWS_SHOWN := 3
 const DEBOUNCE_SEC := 0.1
 ## Offsets the log-mapped area slider so area 0.0 still lands at a finite (very negative) log rather
 ## than -INF -- see _slider_to_area.
 const AREA_EPS := 0.001
 const AREA_STEPS := 1000.0
+## Fallback body-height cap for a panel with no sized parent (unit tests).
+const BODY_H_FALLBACK := 460.0
+## Rough height of the fixed header + footer + separators, kept out of the body's own cap.
+const CHROME_H := 96.0
+## "Slivers" preset: everything at or under this fraction of the scope's largest area.
+const SLIVER_FRACTION := 0.01
+## "Complex" preset: paths at or above this anchor count (clamped into the scope's own range).
+const COMPLEX_ANCHORS := 32
 
 var _vb := VBoxContainer.new()
+var _body: ScrollContainer
+var _body_vb := VBoxContainer.new()
 var _match_label := Label.new()
-var _invert_check := CheckButton.new()
+var _invert_check := Button.new()
 var _scope_label := Label.new()
 var _fill_section := VBoxContainer.new()
-var _fill_chip_row := HFlowContainer.new()
+var _fill_chip_row := GridContainer.new()
+var _fill_clear_btn := Button.new()
 var _tolerance_slider := HSlider.new()
 var _tolerance_label := Label.new()
 var _stroke_section := VBoxContainer.new()
-var _stroke_chip_row := HFlowContainer.new()
+var _stroke_chip_row := GridContainer.new()
+var _stroke_clear_btn := Button.new()
 var _area_label := Label.new()
 var _area_min_slider := HSlider.new()
 var _area_max_slider := HSlider.new()
+var _area_min_value := Label.new()
+var _area_max_value := Label.new()
 var _anchors_label := Label.new()
 var _anchors_min_slider := HSlider.new()
 var _anchors_max_slider := HSlider.new()
+var _anchors_min_value := Label.new()
+var _anchors_max_value := Label.new()
+var _empty_label := Label.new()
 var _isolate_check := CheckButton.new()
 
 var _rows: Array[Dictionary] = []
@@ -62,21 +94,22 @@ var _selected_stroke: Dictionary[int, bool] = {}
 ## own return shape, cached so the log-mapped area sliders can convert without re-walking `_rows`.
 var _ranges: Dictionary = {}
 var _generation := 0
+var _margin := 8.0
 
 
 func _init() -> void:
 	add_theme_stylebox_override(&"panel", ThemeProvider.make_floating_panel_style())
-	custom_minimum_size.x = 240.0
-	_vb.add_theme_constant_override(&"separation", 6)
+	_vb.add_theme_constant_override(&"separation", 4)
 	add_child(_vb)
 
 	_build_header()
-	_build_scope_row()
-	_build_fill_section()
-	_build_stroke_section()
-	_build_geometry_section()
+	_vb.add_child(HSeparator.new())
+	_build_body()
+	_vb.add_child(HSeparator.new())
 	_build_footer()
 
+
+# --- Construction --------------------------------------------------------------
 
 func _build_header() -> void:
 	var row := HBoxContainer.new()
@@ -89,14 +122,11 @@ func _build_header() -> void:
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(spacer)
 	_match_label.text = "0 / 0"
+	_match_label.tooltip_text = "Matching shapes / shapes in scope"
 	row.add_child(_match_label)
-	_invert_check.text = "Inv"
-	_invert_check.focus_mode = Control.FOCUS_NONE
-	_invert_check.tooltip_text = "Invert -- select everything that does NOT match, within the current scope"
-	_invert_check.toggled.connect(func(_on: bool) -> void: _emit_now())
-	row.add_child(_invert_check)
 	var close_btn := Button.new()
-	close_btn.text = "✕"
+	close_btn.text = "X"
+	close_btn.flat = true
 	close_btn.focus_mode = Control.FOCUS_NONE
 	close_btn.tooltip_text = "Close"
 	close_btn.pressed.connect(func() -> void: close_requested.emit())
@@ -104,104 +134,142 @@ func _build_header() -> void:
 	_vb.add_child(row)
 
 
-func _build_scope_row() -> void:
+func _build_body() -> void:
+	_body = ScrollContainer.new()
+	_body.custom_minimum_size = Vector2(CONTENT_W, BODY_H_FALLBACK)
+	_body.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_body_vb.add_theme_constant_override(&"separation", 8)
+	_body_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_body.add_child(_body_vb)
+
+	_build_scope_rows()
+	_build_fill_section()
+	_build_stroke_section()
+	_build_geometry_section()
+	_build_presets_row()
+	_build_empty_label()
+
+	_vb.add_child(_body)
+
+
+func _build_scope_rows() -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override(&"separation", 6)
-	_scope_label.text = "Scope: all (0)"
-	_scope_label.add_theme_color_override(&"font_color", ThemeProvider.COLOR_TEXT)
+	row.add_child(_dim_label("Scope"))
+	_scope_label.text = "all - 0"
+	_scope_label.add_theme_color_override(&"font_color", ThemeProvider.COLOR_TEXT_BRIGHT)
+	# Single line, ellipsized -- a wrapping scope line used to squeeze the action buttons below it
+	# into a three-row mess on a big import.
+	_scope_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_scope_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_scope_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	row.add_child(_scope_label)
-	var rescope_btn := Button.new()
-	rescope_btn.text = "Re-scope"
-	rescope_btn.focus_mode = Control.FOCUS_NONE
-	rescope_btn.tooltip_text = "Narrow the scope to the current matches"
+	_body_vb.add_child(row)
+
+	var actions := HBoxContainer.new()
+	actions.add_theme_constant_override(&"separation", 4)
+	var rescope_btn := _small_button("Re-scope", "Narrow the scope to the current matches")
+	rescope_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rescope_btn.pressed.connect(func() -> void: rescope_requested.emit())
-	row.add_child(rescope_btn)
-	var reset_btn := Button.new()
-	reset_btn.text = "Reset"
-	reset_btn.focus_mode = Control.FOCUS_NONE
-	reset_btn.tooltip_text = "Clear every criterion and restore the opening scope"
+	actions.add_child(rescope_btn)
+	var reset_btn := _small_button("Reset", "Clear every criterion and restore the opening scope")
+	reset_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	reset_btn.pressed.connect(func() -> void: reset_requested.emit())
-	row.add_child(reset_btn)
-	_vb.add_child(row)
+	actions.add_child(reset_btn)
+	# A real labelled toggle, not a two-letter "Inv" checkbox: it inverts the whole result, which is
+	# far too consequential to read as an abbreviation.
+	_invert_check.text = "Invert"
+	_invert_check.toggle_mode = true
+	_invert_check.focus_mode = Control.FOCUS_NONE
+	_invert_check.tooltip_text = "Select everything that does NOT match, within the current scope"
+	_invert_check.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_invert_check.add_theme_font_size_override(&"font_size", 11)
+	_invert_check.add_theme_stylebox_override(&"pressed", ThemeProvider.make_tool_active_style())
+	_invert_check.add_theme_stylebox_override(&"hover_pressed", ThemeProvider.make_tool_active_style())
+	_invert_check.toggled.connect(func(_on: bool) -> void: _emit_now())
+	actions.add_child(_invert_check)
+	_body_vb.add_child(actions)
 
 
 func _build_fill_section() -> void:
-	_fill_section.add_theme_constant_override(&"separation", 2)
-	var label := Label.new()
-	label.text = "Fill"
-	label.add_theme_color_override(&"font_color", ThemeProvider.COLOR_TEXT)
-	_fill_section.add_child(label)
-	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size.y = CHIP_ROW_MAX_H
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_fill_chip_row.add_theme_constant_override(&"h_separation", 4)
-	_fill_chip_row.add_theme_constant_override(&"v_separation", 4)
-	scroll.add_child(_fill_chip_row)
-	_fill_section.add_child(scroll)
+	_fill_section.add_theme_constant_override(&"separation", 3)
+	_fill_section.add_child(_section_header("FILL", _fill_clear_btn,
+		"Clear the fill-colour filter", _on_clear_fill))
+	_fill_section.add_child(_chip_scroll(_fill_chip_row))
+
 	var tol_row := HBoxContainer.new()
-	tol_row.add_theme_constant_override(&"separation", 8)
+	tol_row.add_theme_constant_override(&"separation", 6)
+	tol_row.add_child(_dim_label("Tolerance"))
 	_tolerance_slider.min_value = SvgMerge.MIN_COLOR_TOLERANCE
 	_tolerance_slider.max_value = SvgMerge.MAX_COLOR_TOLERANCE
 	_tolerance_slider.step = 0.005
 	_tolerance_slider.value = SvgMerge.DEFAULT_COLOR_TOLERANCE
 	_tolerance_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_tolerance_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_tolerance_slider.tooltip_text = "How different two colours may be and still chip together"
 	_tolerance_slider.value_changed.connect(_on_tolerance_changed)
 	tol_row.add_child(_tolerance_slider)
-	_tolerance_label.text = "%.1f%%" % (SvgMerge.DEFAULT_COLOR_TOLERANCE * 100.0)
+	_tolerance_label.text = _percent(SvgMerge.DEFAULT_COLOR_TOLERANCE)
+	_tolerance_label.custom_minimum_size.x = 38.0
+	_tolerance_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_tolerance_label.add_theme_font_size_override(&"font_size", 11)
 	tol_row.add_child(_tolerance_label)
 	_fill_section.add_child(tol_row)
-	_vb.add_child(_fill_section)
+	_body_vb.add_child(_fill_section)
 
 
 func _build_stroke_section() -> void:
-	_stroke_section.add_theme_constant_override(&"separation", 2)
-	var label := Label.new()
-	label.text = "Stroke"
-	label.add_theme_color_override(&"font_color", ThemeProvider.COLOR_TEXT)
-	_stroke_section.add_child(label)
-	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size.y = CHIP_ROW_MAX_H
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_stroke_chip_row.add_theme_constant_override(&"h_separation", 4)
-	_stroke_chip_row.add_theme_constant_override(&"v_separation", 4)
-	scroll.add_child(_stroke_chip_row)
-	_stroke_section.add_child(scroll)
+	_stroke_section.add_theme_constant_override(&"separation", 3)
+	_stroke_section.add_child(_section_header("STROKE", _stroke_clear_btn,
+		"Clear the stroke-colour filter", _on_clear_stroke))
+	_stroke_section.add_child(_chip_scroll(_stroke_chip_row))
 	_stroke_section.visible = false  # only shown once the scope actually has a stroked node -- see set_scope
-	_vb.add_child(_stroke_section)
+	_body_vb.add_child(_stroke_section)
 
 
 func _build_geometry_section() -> void:
-	_area_label.text = "Area"
-	_area_label.add_theme_color_override(&"font_color", ThemeProvider.COLOR_TEXT)
-	_vb.add_child(_area_label)
-	_area_min_slider.min_value = 0.0
-	_area_min_slider.max_value = AREA_STEPS
-	_area_min_slider.step = 1.0
-	_area_min_slider.tooltip_text = "Minimum area"
-	_area_min_slider.value_changed.connect(_on_area_min_changed)
-	_vb.add_child(_area_min_slider)
-	_area_max_slider.min_value = 0.0
-	_area_max_slider.max_value = AREA_STEPS
-	_area_max_slider.step = 1.0
-	_area_max_slider.value = AREA_STEPS
-	_area_max_slider.tooltip_text = "Maximum area"
-	_area_max_slider.value_changed.connect(_on_area_max_changed)
-	_vb.add_child(_area_max_slider)
+	var area := VBoxContainer.new()
+	area.add_theme_constant_override(&"separation", 3)
+	area.add_child(_range_header("AREA", _area_label))
+	area.add_child(_range_row("min", _area_min_slider, _area_min_value,
+		0.0, AREA_STEPS, 1.0, 0.0, _on_area_min_changed))
+	area.add_child(_range_row("max", _area_max_slider, _area_max_value,
+		0.0, AREA_STEPS, 1.0, AREA_STEPS, _on_area_max_changed))
+	_body_vb.add_child(area)
 
-	_anchors_label.text = "Anchors"
-	_anchors_label.add_theme_color_override(&"font_color", ThemeProvider.COLOR_TEXT)
-	_vb.add_child(_anchors_label)
-	_anchors_min_slider.step = 1.0
-	_anchors_min_slider.tooltip_text = "Minimum anchor count"
-	_anchors_min_slider.value_changed.connect(_on_anchors_min_changed)
-	_vb.add_child(_anchors_min_slider)
-	_anchors_max_slider.step = 1.0
-	_anchors_max_slider.tooltip_text = "Maximum anchor count"
-	_anchors_max_slider.value_changed.connect(_on_anchors_max_changed)
-	_vb.add_child(_anchors_max_slider)
+	var anchors := VBoxContainer.new()
+	anchors.add_theme_constant_override(&"separation", 3)
+	anchors.add_child(_range_header("ANCHORS", _anchors_label))
+	anchors.add_child(_range_row("min", _anchors_min_slider, _anchors_min_value,
+		0.0, 1.0, 1.0, 0.0, _on_anchors_min_changed))
+	anchors.add_child(_range_row("max", _anchors_max_slider, _anchors_max_value,
+		0.0, 1.0, 1.0, 1.0, _on_anchors_max_changed))
+	_body_vb.add_child(anchors)
+
+
+## Two one-click starting points for the job this panel actually gets opened for: finding the
+## sub-pixel debris and the over-detailed paths a Figma export leaves behind. Both just drive the
+## sliders, so the UI keeps showing exactly what is being filtered rather than hiding it in a mode.
+func _build_presets_row() -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override(&"separation", 4)
+	row.add_child(_dim_label("Find"))
+	var slivers := _small_button("Slivers",
+		"Shapes at or under %d%% of the largest area in scope" % int(SLIVER_FRACTION * 100.0))
+	slivers.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slivers.pressed.connect(_on_preset_slivers)
+	row.add_child(slivers)
+	var complex := _small_button("Complex", "Paths with %d+ anchors" % COMPLEX_ANCHORS)
+	complex.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	complex.pressed.connect(_on_preset_complex)
+	row.add_child(complex)
+	_body_vb.add_child(row)
+
+
+func _build_empty_label() -> void:
+	_empty_label.text = "Nothing in scope."
+	_empty_label.add_theme_color_override(&"font_color", ThemeProvider.COLOR_TEXT)
+	_empty_label.visible = false
+	_body_vb.add_child(_empty_label)
 
 
 func _build_footer() -> void:
@@ -212,6 +280,95 @@ func _build_footer() -> void:
 	_vb.add_child(_isolate_check)
 
 
+# --- Small builders ------------------------------------------------------------
+
+func _dim_label(text: String) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_color_override(&"font_color", ThemeProvider.COLOR_TEXT)
+	l.add_theme_font_size_override(&"font_size", 11)
+	return l
+
+
+func _small_button(text: String, tip: String) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.focus_mode = Control.FOCUS_NONE
+	b.tooltip_text = tip
+	b.add_theme_font_size_override(&"font_size", 11)
+	return b
+
+
+## "FILL" plus a right-aligned clear button that only lights up while that section filters anything.
+func _section_header(title: String, clear_btn: Button, tip: String, on_clear: Callable) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override(&"separation", 4)
+	row.add_child(_dim_label(title))
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(spacer)
+	clear_btn.text = "clear"
+	clear_btn.flat = true
+	clear_btn.disabled = true
+	clear_btn.focus_mode = Control.FOCUS_NONE
+	clear_btn.tooltip_text = tip
+	clear_btn.add_theme_font_size_override(&"font_size", 10)
+	clear_btn.pressed.connect(on_clear)
+	row.add_child(clear_btn)
+	return row
+
+
+## A fixed-column chip grid inside a height-capped scroll. See the class doc for why this is a
+## GridContainer and not an HFlowContainer.
+func _chip_scroll(grid: GridContainer) -> ScrollContainer:
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.custom_minimum_size.y = float(CHIP_ROWS_SHOWN) * (CHIP_SIZE.y + 4.0)
+	grid.columns = CHIP_COLUMNS
+	grid.add_theme_constant_override(&"h_separation", 4)
+	grid.add_theme_constant_override(&"v_separation", 4)
+	scroll.add_child(grid)
+	return scroll
+
+
+## "AREA" plus the live span it currently covers, right-aligned.
+func _range_header(title: String, value_label: Label) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override(&"separation", 4)
+	row.add_child(_dim_label(title))
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(spacer)
+	value_label.add_theme_color_override(&"font_color", ThemeProvider.COLOR_TEXT_BRIGHT)
+	value_label.add_theme_font_size_override(&"font_size", 11)
+	row.add_child(value_label)
+	return row
+
+
+## One labelled slider line: "min [====O----] 12.4". The first version stacked two bare sliders with
+## no way to tell which end each one drove.
+func _range_row(tag: String, slider: HSlider, value_label: Label, lo: float, hi: float,
+		step: float, start: float, on_changed: Callable) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override(&"separation", 6)
+	var tag_label := _dim_label(tag)
+	tag_label.custom_minimum_size.x = 22.0
+	row.add_child(tag_label)
+	slider.min_value = lo
+	slider.max_value = hi
+	slider.step = step
+	slider.value = start
+	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	slider.value_changed.connect(on_changed)
+	row.add_child(slider)
+	value_label.add_theme_font_size_override(&"font_size", 11)
+	value_label.custom_minimum_size.x = 48.0
+	value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	row.add_child(value_label)
+	return row
+
+
 # --- Scope -----------------------------------------------------------------
 
 ## Hands the panel a fresh scope snapshot (SvgFilter.stats' own row shape) and resets every control
@@ -219,92 +376,134 @@ func _build_footer() -> void:
 ## itself; the shell reads criteria() right after to compute the initial match count.
 func set_scope(rows: Array[Dictionary], scope_label: String) -> void:
 	_rows = rows
-	_scope_label.text = "Scope: %s (%d)" % [scope_label, rows.size()]
+	_scope_label.text = "%s - %d" % [scope_label, rows.size()]
+	_scope_label.tooltip_text = "%d shape%s in scope" % [rows.size(), "" if rows.size() == 1 else "s"]
 	_ranges = SvgFilter.ranges(rows)
 
 	_tolerance_slider.set_value_no_signal(SvgMerge.DEFAULT_COLOR_TOLERANCE)
-	_tolerance_label.text = "%.1f%%" % (SvgMerge.DEFAULT_COLOR_TOLERANCE * 100.0)
+	_tolerance_label.text = _percent(SvgMerge.DEFAULT_COLOR_TOLERANCE)
 	_rebuild_fill_chips()
 	_rebuild_stroke_chips()
 
 	_area_min_slider.set_value_no_signal(0.0)
 	_area_max_slider.set_value_no_signal(AREA_STEPS)
-	_update_area_label()
+	_update_area_labels()
 
 	var anchors_min: float = float(_ranges.get("anchors_min", 0))
 	var anchors_max: float = float(_ranges.get("anchors_max", 0))
-	_anchors_min_slider.min_value = anchors_min
-	_anchors_min_slider.max_value = anchors_max
-	_anchors_max_slider.min_value = anchors_min
-	_anchors_max_slider.max_value = anchors_max
+	for s: HSlider in [_anchors_min_slider, _anchors_max_slider]:
+		s.min_value = anchors_min
+		s.max_value = maxf(anchors_max, anchors_min)
 	_anchors_min_slider.set_value_no_signal(anchors_min)
 	_anchors_max_slider.set_value_no_signal(anchors_max)
-	_update_anchors_label()
+	_update_anchors_labels()
 
 	_invert_check.set_pressed_no_signal(false)
-	anchor_bottom_left()  # chip rebuilds change the panel's minimum size -- see the doc comment above
+	_empty_label.visible = rows.is_empty()
+	anchor_bottom_left(_margin)  # chip rebuilds change the body's height -- see the class doc
 
 
+## The live readout in the header. The matched half goes accent-coloured while a filter is actually
+## narrowing something, so "is this doing anything?" is answerable at a glance.
 func set_match_count(matched: int, total: int) -> void:
 	_match_label.text = "%d / %d" % [matched, total]
+	var narrowed := matched != total
+	_match_label.add_theme_color_override(&"font_color",
+		ThemeProvider.COLOR_ACCENT if narrowed else ThemeProvider.COLOR_TEXT)
 
 
 # --- Fill / Stroke chips ----------------------------------------------------
 
 func _on_tolerance_changed(v: float) -> void:
-	_tolerance_label.text = "%.1f%%" % (v * 100.0)
+	_tolerance_label.text = _percent(v)
 	_rebuild_fill_chips()
 	_rebuild_stroke_chips()
-	anchor_bottom_left()
+	anchor_bottom_left(_margin)
 	_schedule_update()
 
 
 func _rebuild_fill_chips() -> void:
 	_selected_fill.clear()
-	for child in _fill_chip_row.get_children():
-		child.queue_free()
 	_fill_palette = SvgFilter.palette(_rows, "fill", _tolerance_slider.value)
-	for i in _fill_palette.size():
-		_fill_chip_row.add_child(_make_chip(_fill_palette[i], i, _selected_fill))
+	_fill_clear_btn.disabled = true
+	_rebuild_chips(_fill_chip_row, _fill_palette, _selected_fill, _fill_clear_btn)
 
 
 func _rebuild_stroke_chips() -> void:
 	_selected_stroke.clear()
-	for child in _stroke_chip_row.get_children():
-		child.queue_free()
 	_stroke_palette = SvgFilter.palette(_rows, "stroke", _tolerance_slider.value)
 	_stroke_section.visible = not _stroke_palette.is_empty()
-	for i in _stroke_palette.size():
-		_stroke_chip_row.add_child(_make_chip(_stroke_palette[i], i, _selected_stroke))
+	_stroke_clear_btn.disabled = true
+	_rebuild_chips(_stroke_chip_row, _stroke_palette, _selected_stroke, _stroke_clear_btn)
 
 
-## A round colour swatch toggle button -- same StyleBoxFlat-per-state idiom as ColorBar's recent-
-## colour history swatches, just circular (full corner radius) instead of lightly rounded.
-func _make_chip(entry: Dictionary, index: int, selected: Dictionary[int, bool]) -> Button:
+func _rebuild_chips(grid: GridContainer, palette: Array[Dictionary],
+		selected: Dictionary[int, bool], clear_btn: Button) -> void:
+	for child in grid.get_children():
+		# remove_child BEFORE queue_free: queue_free is deferred, so a plain queue_free would leave
+		# the old chips in the tree for the rest of the frame and the rebuilt grid would draw double.
+		grid.remove_child(child)
+		child.queue_free()
+	for i in palette.size():
+		grid.add_child(_make_chip(palette[i], i, selected, clear_btn))
+
+
+## A round colour swatch toggle. Carries its own dark outline so a near-black fill still reads
+## against the panel, and lights up in the app's selection orange when picked -- the same colour the
+## canvas outlines a selected node in.
+func _make_chip(entry: Dictionary, index: int, selected: Dictionary[int, bool],
+		clear_btn: Button) -> Button:
 	var c: Color = entry["color"]
 	var count := int(entry["count"])
 	var b := Button.new()
 	b.custom_minimum_size = CHIP_SIZE
 	b.toggle_mode = true
 	b.focus_mode = Control.FOCUS_NONE
-	b.tooltip_text = "#%s  (%d)" % [c.to_html(false), count]
+	b.tooltip_text = "#%s\n%d shape%s" % [c.to_html(false), count, "" if count == 1 else "s"]
+	var radius := int(CHIP_SIZE.x * 0.5)
 	var style := StyleBoxFlat.new()
 	style.bg_color = c
-	style.set_corner_radius_all(int(CHIP_SIZE.x * 0.5))
-	var active_style := style.duplicate() as StyleBoxFlat
-	active_style.border_color = ThemeProvider.COLOR_TEXT_BRIGHT
-	active_style.set_border_width_all(2)
+	style.set_corner_radius_all(radius)
+	style.border_color = ThemeProvider.COLOR_ISLAND_BORDER
+	style.set_border_width_all(1)
+	var hover := style.duplicate() as StyleBoxFlat
+	hover.border_color = ThemeProvider.COLOR_TEXT_BRIGHT
+	hover.set_border_width_all(2)
+	var active := style.duplicate() as StyleBoxFlat
+	active.border_color = ThemeProvider.COLOR_SELECTED
+	active.set_border_width_all(3)
 	b.add_theme_stylebox_override(&"normal", style)
-	b.add_theme_stylebox_override(&"hover", active_style)
-	b.add_theme_stylebox_override(&"pressed", active_style)
-	b.add_theme_stylebox_override(&"hover_pressed", active_style)
+	b.add_theme_stylebox_override(&"hover", hover)
+	b.add_theme_stylebox_override(&"pressed", active)
+	b.add_theme_stylebox_override(&"hover_pressed", active)
 	b.toggled.connect(func(on: bool) -> void:
 		if on:
 			selected[index] = true
 		else:
 			selected.erase(index)
+		clear_btn.disabled = selected.is_empty()
 		_emit_now())
 	return b
+
+
+func _on_clear_fill() -> void:
+	_clear_chips(_fill_chip_row, _selected_fill, _fill_clear_btn)
+
+
+func _on_clear_stroke() -> void:
+	_clear_chips(_stroke_chip_row, _selected_stroke, _stroke_clear_btn)
+
+
+func _clear_chips(grid: GridContainer, selected: Dictionary[int, bool], clear_btn: Button) -> void:
+	if selected.is_empty():
+		return
+	selected.clear()
+	for child in grid.get_children():
+		var b := child as Button
+		if b != null:
+			b.set_pressed_no_signal(false)
+	clear_btn.disabled = true
+	_emit_now()
 
 
 # --- Geometry sliders --------------------------------------------------------
@@ -312,44 +511,56 @@ func _make_chip(entry: Dictionary, index: int, selected: Dictionary[int, bool]) 
 func _on_area_min_changed(v: float) -> void:
 	if v > _area_max_slider.value:
 		_area_max_slider.set_value_no_signal(v)
-	_update_area_label()
+	_update_area_labels()
 	_schedule_update()
 
 
 func _on_area_max_changed(v: float) -> void:
 	if v < _area_min_slider.value:
 		_area_min_slider.set_value_no_signal(v)
-	_update_area_label()
+	_update_area_labels()
 	_schedule_update()
 
 
 func _on_anchors_min_changed(v: float) -> void:
 	if v > _anchors_max_slider.value:
 		_anchors_max_slider.set_value_no_signal(v)
-	_update_anchors_label()
+	_update_anchors_labels()
 	_schedule_update()
 
 
 func _on_anchors_max_changed(v: float) -> void:
 	if v < _anchors_min_slider.value:
 		_anchors_min_slider.set_value_no_signal(v)
-	_update_anchors_label()
+	_update_anchors_labels()
 	_schedule_update()
 
 
-func _update_area_label() -> void:
+func _update_area_labels() -> void:
 	var lo := _slider_to_area(_area_min_slider.value)
 	var hi := _slider_to_area(_area_max_slider.value)
-	_area_label.text = "Area  %s – %s" % [_format_area(lo), _format_area(hi)]
+	_area_min_value.text = _format_area(lo)
+	_area_max_value.text = _format_area(hi)
+	_area_label.text = "%s - %s" % [_format_area(lo), _format_area(hi)]
 
 
-func _update_anchors_label() -> void:
-	_anchors_label.text = "Anchors  %d – %d" % [int(_anchors_min_slider.value), int(_anchors_max_slider.value)]
+func _update_anchors_labels() -> void:
+	var lo := int(_anchors_min_slider.value)
+	var hi := int(_anchors_max_slider.value)
+	_anchors_min_value.text = str(lo)
+	_anchors_max_value.text = str(hi)
+	_anchors_label.text = "%d - %d" % [lo, hi]
+
+
+static func _percent(v: float) -> String:
+	return "%.1f%%" % (v * 100.0)
 
 
 static func _format_area(a: float) -> String:
 	if a >= 1000.0:
 		return "%.1fk" % (a / 1000.0)
+	if a >= 10.0:
+		return "%.1f" % a
 	return "%.2f" % a
 
 
@@ -362,10 +573,21 @@ func _slider_to_area(v: float) -> float:
 	var hi: float = float(_ranges.get("area_max", 0.0))
 	if hi <= lo:
 		return lo
+	var t := v / AREA_STEPS
+	return exp(lerp(log(lo + AREA_EPS), log(hi + AREA_EPS), t)) - AREA_EPS
+
+
+## _slider_to_area's inverse, so a preset can move the slider to a real area value and the panel
+## keeps showing what it filtered rather than hiding it behind a mode.
+func _area_to_slider(a: float) -> float:
+	var lo: float = float(_ranges.get("area_min", 0.0))
+	var hi: float = float(_ranges.get("area_max", 0.0))
+	if hi <= lo:
+		return 0.0
 	var log_lo := log(lo + AREA_EPS)
 	var log_hi := log(hi + AREA_EPS)
-	var t := v / AREA_STEPS
-	return exp(lerp(log_lo, log_hi, t)) - AREA_EPS
+	var t := (log(maxf(a, 0.0) + AREA_EPS) - log_lo) / (log_hi - log_lo)
+	return clampf(t, 0.0, 1.0) * AREA_STEPS
 
 
 func _area_constrained() -> bool:
@@ -375,6 +597,24 @@ func _area_constrained() -> bool:
 func _anchors_constrained() -> bool:
 	return _anchors_min_slider.value > _anchors_min_slider.min_value \
 		or _anchors_max_slider.value < _anchors_max_slider.max_value
+
+
+# --- Presets ------------------------------------------------------------------
+
+func _on_preset_slivers() -> void:
+	var hi: float = float(_ranges.get("area_max", 0.0))
+	_area_min_slider.set_value_no_signal(0.0)
+	_area_max_slider.set_value_no_signal(_area_to_slider(hi * SLIVER_FRACTION))
+	_update_area_labels()
+	_emit_now()
+
+
+func _on_preset_complex() -> void:
+	var want := clampf(float(COMPLEX_ANCHORS), _anchors_min_slider.min_value, _anchors_min_slider.max_value)
+	_anchors_min_slider.set_value_no_signal(want)
+	_anchors_max_slider.set_value_no_signal(_anchors_max_slider.max_value)
+	_update_anchors_labels()
+	_emit_now()
 
 
 # --- Criteria / emission ------------------------------------------------------
@@ -402,7 +642,7 @@ func criteria() -> SvgFilter.Criteria:
 	return c
 
 
-## Chips/checkboxes/Invert fire immediately (no debounce -- a discrete click, not a drag). Bumping
+## Chips/toggles/presets fire immediately (no debounce -- a discrete click, not a drag). Bumping
 ## the generation also cancels any pending debounced slider emit, so a chip click right after a
 ## slider drag can't be overwritten by a stale scheduled one.
 func _emit_now() -> void:
@@ -425,14 +665,31 @@ func _schedule_update() -> void:
 
 # --- Layout ------------------------------------------------------------------
 
+## The body gets its natural content height, capped to what the parent can actually show -- see the
+## class doc. Without this the panel either collapses to header+footer (a vertically scrolling
+## ScrollContainer has no minimum height of its own) or, as the first version did, stretches over
+## the whole canvas.
+func _apply_body_height(margin: float) -> void:
+	var natural := _body_vb.get_combined_minimum_size().y
+	var cap := BODY_H_FALLBACK
+	var host := get_parent() as Control
+	if host != null and host.size.y > 0.0:
+		cap = maxf(160.0, host.size.y - 2.0 * margin - CHROME_H)
+	_body.custom_minimum_size = Vector2(CONTENT_W, minf(natural, cap))
+
+
 ## Anchors to the parent's bottom-left corner -- copied from GradientSnapPanel.anchor_bottom_left
 ## (all bottom-left panels share this corner; the SVG kind's own tool column never shows any of the
 ## grid kind's Curve/Dup Scale/Gradient panels, so there is no overlap to arbitrate). Re-called at
-## the end of every set_scope() and every chip rebuild, since either can change the panel's own
-## minimum size.
+## the end of every set_scope() and every chip rebuild, since either changes the body's height.
 func anchor_bottom_left(margin: float = 8.0) -> void:
+	_margin = margin
+	_apply_body_height(margin)
 	var panel_margin := get_theme_stylebox(&"panel").get_minimum_size()
 	var target_size := _vb.get_combined_minimum_size() + panel_margin
+	var host := get_parent() as Control
+	if host != null and host.size.y > 0.0:
+		target_size.y = minf(target_size.y, host.size.y - 2.0 * margin)
 	anchor_left = 0.0
 	anchor_top = 1.0
 	anchor_right = 0.0
