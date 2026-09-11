@@ -338,6 +338,40 @@ asset over what is on screen (the same rule `_apply_render_category`'s non-curre
 reach the grid-only features — Components/Instances, node-graph textures, per-vertex colours,
 Borders, side tags, mirror — none of which have an SVG counterpart.
 
+### Conversion refits curves first — `features/bezier_fit.gd`
+
+Before anything else, `convert()` runs every subpath (on a clone of the source tree — `_fit_tree`,
+never the source itself) through `BezierFit.fit_subpath`: the fewest cubic segments that stay within
+a tolerance of the original curve, Schneider's recursive least-squares fit (Graphics Gems I). This is
+what keeps an over-anchored import — a polyline-traced circle, a pen-tool path with dozens of
+near-collinear points — from becoming a many-thousand-vertex grid mesh: a converted asset has hit
+1447 faces / 15.6k vertices without it. The tolerance is half an exported texel, converted to each
+node's own local coordinate space by `_fit_tolerance` — the exact same conversion
+`SvgSimplify._local_tolerance` makes for its own anchor-reduction pass, kept as an independent copy
+for the same "two small pure-logic files, no coupling" reason that file's own doc comment gives.
+
+Two things survive the fit exactly, everything else is free to move within tolerance: an anchor
+whose in/out tangents turn sharper than 40° (with both adjacent chords at least a tolerance long, so
+a sub-tolerance jaggy never pins a corner) keeps its own position and tangent direction; and an open
+subpath's two endpoints are always corners. Between two corners, the fit only ever REPLACES the
+original segments when it needs *fewer* of them than the source — a run that doesn't compress stays
+exactly as authored, and a shape where every anchor is already a corner (every hand-authored polygon
+in the test suite) returns unchanged with no float round-trip at all, converting byte-identically to
+before this pass existed. A fit whose control points land back on the straight chord (the common
+outcome for a run of collinear source points) emits a genuine STRAIGHT edge rather than a
+visually-flat cubic that would still cost per-frame curve sampling.
+
+`pick_scale` (below) and the whole `_visit` walk run on the FITTED tree, not the original — so the
+auto grid scale is chosen from the already-sparse anchors, and a dense circle polygon no longer
+forces the grid finer than it needs to be. `convert()`'s result dict carries `anchors_before`/
+`anchors_after`, and the shell's `[svg2grid]` session-log line reports both.
+
+`tools/asset_gen.gd`'s `to-grid <svg-key> <out-dir>` command (see `.claude/docs/ASSET_GENERATION.md`
+for the tool itself) runs a real library asset through `convert()` in memory — never touching the
+store — and writes side-by-side `AssetPreviewRenderer` PNGs plus a console report (anchor counts,
+scale, warnings, a rough pixel-level silhouette mismatch) for eyeballing whether `FIT_TOLERANCE_TEXELS`/
+`CORNER_ANGLE_DEG` need retuning against real artwork.
+
 ### The grid scale is chosen, not fixed
 
 The load-bearing problem: SVG anchors are arbitrary floats, grid vertices are integers *by
@@ -353,7 +387,7 @@ applies exactly the compensation `TopologyOps.scale_grid_up` already establishes
 divides by `k`, `tile_period` multiplies by it — so the **exported pixel size is unchanged**. The
 cost is grid density, and nothing else.
 
-### Curves survive; four other things do not
+### Curves survive; three other things do not
 
 Curve carry-over is near-mechanical and the reason the conversion is worth doing at all:
 `SvgSubpath`'s handles are offsets from their own anchor, which is *literally* `EdgeData`'s CUBIC
@@ -361,8 +395,12 @@ convention (`cp1` from endpoint `a`, `cp2` from endpoint `b`). Segment `i → (i
 with `cp1 = (anchor[i] + out_handles[i]) - rounded[i]`, and symmetrically for `cp2`. Subtracting the
 **rounded** vertex position rather than reusing the handle offset as-is is what absorbs the
 rounding: the absolute control points survive exactly and only the endpoints move, by under half a
-cell. A direct field write, the same route `TopologyOps.add_polygon_shape` takes — never
-`set_kind_converted`, which re-derives handles from a chord we would only be throwing away.
+cell. A direct field write (`_emit_loop`, shared by `_emit_face` and `_emit_ribbon`), the same route
+`TopologyOps.add_polygon_shape` takes — never `set_kind_converted`, which re-derives handles from a
+chord we would only be throwing away. "Exactly" here means the ABSOLUTE control points a run's own
+final segments carry — for a run the fitter left verbatim (see above) those are the source SVG's own
+handles; for a run it replaced, they're the fitted cubic's own handles, themselves only within
+tolerance of the original curve, not a bitwise match to it.
 
 Everything else that has no grid counterpart reports a **warning** (into the session log, one line
 each) rather than degrading silently:
@@ -370,9 +408,16 @@ each) rather than degrading silently:
 | SVG | Becomes | Why lossy |
 |---|---|---|
 | Stroke on a filled shape | A Border (`TopologyOps.add_border`) filled with the stroke colour | The Border's outward offset is hard-coded to 1 grid unit in `add_border` **and** `resync_borders`; a float stroke width is only approximated. Widening it would need a new persisted per-face field |
-| Stroke with no fill (open or closed) | A ribbon Line face (`add_line_shape`) | A ribbon is straight-edged — the one place a curve genuinely cannot survive |
 | `clip-path` | Nothing; geometry converts uncut | Applying a clip needs Clipper, which would flatten away the very curves this exists to preserve |
 | `needs_raster` node | Nothing | It carries no geometry in the first place |
+
+A stroke with no fill (open or closed) is NOT in this table any more: `_emit_ribbon` offsets a closed
+outline (`_ribbon_outline`) from the (already-fitted) centerline tangent-wise on both sides — the
+same cheap "reuse the relative handle offsets verbatim, no real Minkowski sum" bargain
+`TopologyOps._copy_border_edge_curve` already makes for Borders — so a bowed stroke survives as a
+bowed ribbon instead of a straight-edged one. The two width-wise cap edges (the ribbon's short ends,
+or a closed source's single seam — `_ribbon_working_subpath` duplicates anchor 0 onto the end so a
+closed centerline offsets the same way an open one does) are always forced straight.
 
 A hole subpath is deliberately NOT in this table — it reports no warning at all, because it isn't a
 degradation. It becomes its own face, named `hole`, transparent, linked to its outer via
@@ -886,7 +931,7 @@ this thorough (or a tolerance change) may not even have the same groups any more
 
 `svg_subpath_test` · `svg_node_test` · `svg_tree_test` · `svg_path_parser_test` · `svg_import_test` ·
 `svg_flatten_test` · `svg_picker_test` · `svg_select_tool_test` · `svg_node_tool_test` ·
-`svg_pen_tool_test` · `svg_tree_panel_test` · `svg_to_grid_test` · `bezier_test` ·
+`svg_pen_tool_test` · `svg_tree_panel_test` · `svg_to_grid_test` · `bezier_test` · `bezier_fit_test` ·
 `svg_merge_test` · `svg_simplify_test` · `svg_simplify_dialog_test` · `svg_merge_dialog_test` ·
 `svg_preview_session_test` · `svg_color_suggest_test` · `svg_colors_panel_test`, plus SVG sections
 appended to `asset_document_test`,

@@ -5089,8 +5089,9 @@ func _on_fs_copy_as_grid(key: String) -> void:
 		return
 	doc.name = new_key.get_file()
 	_store.serialize(new_key, doc)
-	DebugLog.line("[svg2grid] %s -> %s (scale x%d, %d faces, %d layers)" % [key, new_key,
-		int(result["scale"]), doc.faces.ids().size(), doc.layers.count()])
+	DebugLog.line("[svg2grid] %s -> %s (scale x%d, %d faces, %d layers, anchors %d -> %d)" % [key, new_key,
+		int(result["scale"]), doc.faces.ids().size(), doc.layers.count(),
+		int(result["anchors_before"]), int(result["anchors_after"])])
 	for w in warnings:
 		DebugLog.line("[svg2grid] warning: %s" % w)
 	_mark_dirty()

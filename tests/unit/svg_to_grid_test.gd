@@ -540,3 +540,89 @@ func test_multi_hole_icon_glyph_keeps_its_cutouts_transparent() -> void:
 			opaque += 1
 	assert_eq(opaque, 1)
 	assert_eq(transparent, 3)
+
+
+# --- the refit pass (BezierFit) ----------------------------------------------------------------
+
+func _dense_circle(center: Vector2, radius: float, n: int) -> SvgSubpath:
+	var sp := SvgSubpath.new()
+	sp.closed = true
+	for i in n:
+		var a := TAU * float(i) / float(n)
+		sp.add_anchor(center + Vector2(cos(a), sin(a)) * radius)
+	return sp
+
+
+func _dense_open_arc(center: Vector2, radius: float, n: int) -> SvgSubpath:
+	var sp := SvgSubpath.new()
+	sp.closed = false
+	for i in n + 1:
+		var a := PI * float(i) / float(n)
+		sp.add_anchor(center + Vector2(cos(a), sin(a)) * radius)
+	return sp
+
+
+func test_dense_circle_converts_with_far_fewer_vertices_and_cubic_edges() -> void:
+	var src := _svg_doc()
+	var n := _add_path(src, "circle")
+	n.fill = Color.RED
+	n.subpaths.append(_dense_circle(Vector2(50.0, 50.0), 50.0, 256))
+	var res := SvgToGrid.convert(src)
+	var doc: AssetDocument = res["doc"]
+	assert_size(doc.faces.ids(), 1)
+	assert_lt(doc.vertices.size(), 20)
+	var any_curved := false
+	for eid in doc.edges.ids():
+		if doc.edges.get_edge(eid).is_curved():
+			any_curved = true
+	assert_true(any_curved)
+	assert_lt(int(res["anchors_after"]), int(res["anchors_before"]))
+	assert_eq(int(res["anchors_before"]), 256)
+
+
+## Before the refit pass, this 256-gon's ~0.25-cell consecutive gap forced the grid scale up;
+## fitted down to a handful of far-apart anchors, the auto scale no longer needs to rise at all.
+func test_dense_circle_no_longer_forces_the_scale_up() -> void:
+	var src := _svg_doc()
+	_add_path(src, "circle").subpaths.append(_dense_circle(Vector2(50.0, 50.0), 10.0, 256))
+	var res := SvgToGrid.convert(src)
+	assert_eq(res["scale"], 1)
+
+
+func test_output_document_has_curved_faces_enabled() -> void:
+	var src := _svg_doc()
+	_add_path(src).subpaths.append(_square(Vector2.ZERO, 10.0))
+	var doc: AssetDocument = SvgToGrid.convert(src)["doc"]
+	assert_true(doc.curved_faces)
+
+
+## A curved (densely-sampled arc) open unfilled stroke now converts to a curved ribbon -- far fewer
+## vertices than one-per-sample, real CUBIC edges, and no "straight-edged" warning any more.
+func test_curved_open_stroke_becomes_a_curved_ribbon() -> void:
+	var src := _svg_doc()
+	var n := _add_path(src, "arc")
+	n.fill_none = true
+	n.stroke_none = false
+	n.stroke = Color.GREEN
+	n.stroke_width = 2.0
+	n.subpaths.append(_dense_open_arc(Vector2(50.0, 50.0), 50.0, 64))
+	var res := SvgToGrid.convert(src)
+	var doc: AssetDocument = res["doc"]
+	assert_size(doc.faces.ids(), 1)
+	assert_lt(doc.vertices.size(), 40)
+	var any_curved := false
+	for eid in doc.edges.ids():
+		if doc.edges.get_edge(eid).is_curved():
+			any_curved = true
+	assert_true(any_curved)
+	assert_false(_warnings_contain(res["warnings"], "straight-edged"))
+
+
+## A simple polygon (every anchor a real corner) hits BezierFit's fast path -- reported counts
+## match exactly, confirming the refit pass is a genuine no-op here, not a silent lossy pass.
+func test_anchor_counts_unchanged_for_a_simple_polygon() -> void:
+	var src := _svg_doc()
+	_add_path(src).subpaths.append(_square(Vector2.ZERO, 10.0))
+	var res := SvgToGrid.convert(src)
+	assert_eq(res["anchors_before"], 4)
+	assert_eq(res["anchors_after"], 4)

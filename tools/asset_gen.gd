@@ -19,7 +19,7 @@ extends Node
 ## so a save from an open editor AFTER a command here silently clobbers what was written. Close the
 ## editor, or reopen the store in it, before and after a run.
 
-const COMMANDS := "import | render | preview | promote | delete | list"
+const COMMANDS := "import | render | preview | promote | delete | list | to-grid"
 
 
 func _ready() -> void:
@@ -37,6 +37,7 @@ func _run(args: PackedStringArray) -> int:
 		"promote": return _cmd_promote(rest)
 		"delete": return _cmd_delete(rest)
 		"list": return _cmd_list(rest)
+		"to-grid": return _cmd_to_grid(rest)
 	return _die("unknown command '%s' -- expected one of: %s" % [args[0], COMMANDS])
 
 
@@ -210,6 +211,88 @@ func _cmd_list(args: PackedStringArray) -> int:
 		shown += 1
 	print("%d asset(s)%s" % [shown, "" if prefix.is_empty() else " under '%s'" % prefix])
 	return 0
+
+
+## to-grid <svg-key> <out-dir> [--px-per-cell N]
+## Runs SvgToGrid.convert on a stored SVG asset in memory -- never touches the store -- and writes
+## side-by-side preview PNGs plus a console report: anchor/vertex/face counts, the auto grid scale,
+## every conversion warning, elapsed time, and a rough pixel-level silhouette mismatch between the
+## two renders. Exists to sanity-check (and tune BezierFit's tolerance/corner-angle constants
+## against) real library assets without launching the EXE (CLAUDE.md's no-launch rule) or writing to
+## library.svgartdb -- a thin shell over SvgToGrid + AssetPreviewRenderer, same as every other
+## command here.
+func _cmd_to_grid(args: PackedStringArray) -> int:
+	var positional := _positional(args)
+	if positional.size() < 2:
+		return _die("usage: to-grid <svg-key> <out-dir> [--px-per-cell N]")
+	var store := _open_store()
+	if store == null:
+		return 1
+	var key := positional[0]
+	if not store.has(key):
+		return _die("no asset '%s' in the store (try: list)" % key)
+	var src := store.materialize(key)
+	if src == null or not src.is_svg():
+		return _die("'%s' is not an SVG asset" % key)
+
+	var t0 := Time.get_ticks_msec()
+	var result := SvgToGrid.convert(src)
+	var elapsed := Time.get_ticks_msec() - t0
+	var doc: AssetDocument = result["doc"]
+	if doc == null:
+		var fail_warnings: Array[String] = result["warnings"]
+		return _die("conversion failed: %s" % ", ".join(fail_warnings))
+
+	var px := _flag_int(_flags(args), "px-per-cell", 32)
+	var bg := AssetPreviewRenderer.DEFAULT_BG
+	var svg_img := AssetPreviewRenderer.render(src, px, bg)
+	var grid_img := AssetPreviewRenderer.render(doc, maxi(1, px / maxi(1, int(result["scale"]))), bg)
+
+	var out_dir := ProjectSettings.globalize_path(positional[1])
+	DirAccess.make_dir_recursive_absolute(out_dir)
+	var name := key.get_file()
+	var svg_path := out_dir.path_join(name + "_svg.png")
+	var grid_path := out_dir.path_join(name + "_grid.png")
+	svg_img.save_png(svg_path)
+	grid_img.save_png(grid_path)
+
+	print("%s: scale x%d, anchors %d -> %d, %d vertices, %d faces, %d ms" % [key,
+		int(result["scale"]), int(result["anchors_before"]), int(result["anchors_after"]),
+		doc.vertices.size(), doc.faces.ids().size(), elapsed])
+	var warnings: Array[String] = result["warnings"]
+	for w in warnings:
+		print("  warning: ", w)
+	print("wrote %s" % svg_path)
+	print("wrote %s" % grid_path)
+	print("mismatch: %.2f%%" % (_silhouette_mismatch(svg_img, grid_img, bg) * 100.0))
+	return 0
+
+
+## Fraction of the two images' overlapping region where one render is "painted" (its color differs
+## from `bg`) and the other isn't -- a rough, resolution-dependent proxy for how much the fitted
+## silhouette moved, not an exact metric. Compares against `bg` rather than alpha because
+## SdfComposite.compose always writes fully-opaque pixels (background included).
+func _silhouette_mismatch(a: Image, b: Image, bg: Color) -> float:
+	var w := mini(a.get_width(), b.get_width())
+	var h := mini(a.get_height(), b.get_height())
+	if w == 0 or h == 0:
+		return 1.0
+	var diff := 0
+	for y in h:
+		for x in w:
+			var painted_a := _color_distance(a.get_pixel(x, y), bg) > 0.05
+			var painted_b := _color_distance(b.get_pixel(x, y), bg) > 0.05
+			if painted_a != painted_b:
+				diff += 1
+	return float(diff) / float(w * h)
+
+
+## Plain Euclidean RGB distance -- Color has no built-in `distance_to` (unlike Vector2/3).
+func _color_distance(a: Color, b: Color) -> float:
+	var dr := a.r - b.r
+	var dg := a.g - b.g
+	var db := a.b - b.b
+	return sqrt(dr * dr + dg * dg + db * db)
 
 
 # --- helpers -----------------------------------------------------------------------------------

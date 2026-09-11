@@ -90,9 +90,9 @@ Project knowledge split across in-repo, version-controlled files:
   adapter that lets it through the UNCHANGED atlas pipeline, `PolygonSdf`'s per-shape hole
   subtraction, Clipper stroke-to-outline conversion and analytic clip paths, the canvas draw path and its cache, the node
   dock, the three tools, what Borders and Lines become in SVG terms, the one-way `SvgToGrid`
-  conversion behind the Assets column's "Copy as Grid Asset" (auto grid scale-up, exact cubic
-  carry-over, four documented lossy spots — a hole subpath is no longer one of them, see
-  `HOLES.md`), the SVG toolbar's Filter panel (a floating bottom-left overlay narrowing the SVG
+  conversion behind the Assets column's "Copy as Grid Asset" (a `BezierFit` refit pass to the fewest
+  cubic segments within tolerance before auto grid scale-up, three documented lossy spots — a hole
+  subpath or an unfilled stroke is no longer one of them, see `HOLES.md`), the SVG toolbar's Filter panel (a floating bottom-left overlay narrowing the SVG
   selection live by fill/stroke colour, area or anchor count, a pinned-scope snapshot rather than a
   live selection re-derive, `features/svg_filter.gd`), the sibling Similar Colors panel (suggests
   groups of near-identical-fill shapes — anchored on the dominant colour, never chained — for a
@@ -188,8 +188,8 @@ Standalone Godot app; **pure GDScript**; GL Compatibility renderer. SRP-decouple
   `[area] message` lines + coalesced `>> ctx asset=.../tool=.../layer=...` context lines, see
   `.claude/docs/SESSION_LOG.md`); `Autosaver` (debounced dirty-flag writer — one instance per persisted thing: document in the shell, each game-wide library inside its coordinator; a flush action returning `false` keeps the dirty flag so the write is retried). Session = last `.svgart` path stored in Settings, reopened on launch.
 - **SVG asset kind** (`documents/svg_{tree,node,subpath,import,path_parser}.gd`,
-  `features/svg_{flatten,picker,selection,select_tool,node_tool,pen_tool}.gd`,
-  `ui/svg_tree_panel.gd`, `features/bezier.gd`) — the second model, selected by
+  `features/svg_{flatten,picker,selection,select_tool,node_tool,pen_tool,to_grid}.gd`,
+  `ui/svg_tree_panel.gd`, `features/bezier.gd`, `features/bezier_fit.gd`) — the second model, selected by
   `AssetDocument.kind`. Read `.claude/docs/SVG_ASSETS.md` before touching any of it, and before
   changing `ExportBounds.compute`, `StrokeBoundarySampler.build`, `PolygonSdf`'s signatures or
   `editor_shell._apply_document_kind`, which are the four places the two kinds meet.
@@ -253,9 +253,15 @@ output to a NEW `"<key>_grid"` entry and never touches the source — nor the op
 takes no undo entry. Anchors become integer vertices only because the converter first scales the
 whole grid up by a power of two (`px_per_cell` divides to compensate, exactly `scale_grid_up`'s
 bargain); rounding at 1x would collapse a sub-cell shape, and a non-integer vertex is locked against
-every EditTool gesture. Cubic handles carry over exactly (`SvgSubpath`'s anchor-relative frame IS
-`EdgeData.cp1`/`cp2`'s); holes, stroke width, unfilled strokes, clip paths and `needs_raster` nodes
-each degrade in a documented way and each report a warning rather than doing it silently. A
+every EditTool gesture. Every subpath is refit to the fewest cubic segments that stay within a
+texel-scale tolerance BEFORE rounding (`BezierFit`, `features/bezier_fit.gd` — Schneider's
+least-squares curve fit, corners preserved exactly, an already-sparse shape returns byte-identical
+via a fast path), which is what keeps an over-anchored import from becoming a many-thousand-vertex
+mesh; `SvgSubpath`'s anchor-relative handle frame IS `EdgeData.cp1`/`cp2`'s, so a run the fitter kept
+verbatim still carries its source handles exactly. Border stroke width, clip paths and
+`needs_raster` nodes each degrade in a documented way and each report a warning rather than doing it
+silently; holes and unfilled strokes do not (a stroke's ribbon outline is offset from the fitted
+curved centerline, not flattened to straight edges). A
 converted hole face is transparent (not the parent's own opaque colour) and linked to its parent via
 `FaceData.hole_of`, now a first-class grid-model feature in its own right (`TopologyOps.add_hole`,
 the Layers panel's "Add Hole" — see `.claude/docs/HOLES.md`), not just an SvgToGrid byproduct.
