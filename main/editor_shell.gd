@@ -599,6 +599,7 @@ func _build_ui() -> void:
 	_reference.activate_requested.connect(func() -> void: _on_toolbar(ToolBar.Btn.REFERENCE))
 	_layers.add_requested.connect(_on_layer_add)
 	_layers.add_sub_layer_requested.connect(_on_layer_add_sub)
+	_layers.layer_move_to_parent_requested.connect(_on_layer_move_to_parent)
 	_layers.delete_requested.connect(_on_layer_delete)
 	_layers.select_requested.connect(_on_layer_select)
 	_layers.visibility_set.connect(_on_layer_visibility)
@@ -4788,6 +4789,17 @@ func _on_layer_add_sub(parent_id: int) -> void:
 	if id != -1:
 		_set_active_layer(id)
 	_refresh_layers()
+
+
+## Layers panel "Move Into Layer > <layer>" (right-click a layer row) -- reparents it under the
+## chosen top-level layer (TopologyOps.move_layer_to_parent).
+func _on_layer_move_to_parent(layer_id: int, new_parent_id: int) -> void:
+	_ctx.begin_change()
+	var moved := TopologyOps.move_layer_to_parent(_doc, layer_id, new_parent_id)
+	_ctx.end_change()
+	if moved:
+		_refresh_layers()
+		_canvas.queue_redraw()
 
 
 ## Deleting `id` cascades into its own sub-layers too (TopologyOps.delete_layer) -- the "always keep

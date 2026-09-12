@@ -54,6 +54,10 @@ signal add_requested
 ## Right-click "Add Sub-layer" on a TOP-LEVEL row only (one level of nesting, see LayerData
 ## .parent_id) -- adds a new sub-layer directly above `parent_id` in z-order.
 signal add_sub_layer_requested(parent_id: int)
+## Right-click "Move Into Layer > <layer>" on a layer row -- reparents it under the chosen
+## top-level layer (see TopologyOps.move_layer_to_parent). Disabled/omitted per-target the same way
+## the shape-row "Move to Layer" submenu is (LayerMenu.populate).
+signal layer_move_to_parent_requested(layer_id: int, new_parent_id: int)
 signal delete_requested(id: int)
 signal select_requested(id: int)
 signal visibility_set(id: int, visible: bool)
@@ -189,7 +193,7 @@ signal detach_shape_instance_requested(seed_id: int)
 
 const SELECT_ALL := -1  # shape_select_kind_requested's select_kind sentinel for "the whole shape"
 
-enum _MenuId { SELECT_ALL, DUPLICATE, COPY, MERGE_DOWN, MOVE_SELECTION, ADD_SUBLAYER, OPACITY, COLOR_TAG, CLEAR_TAG,
+enum _MenuId { SELECT_ALL, DUPLICATE, COPY, MERGE_DOWN, MOVE_SELECTION, ADD_SUBLAYER, MOVE_TO_PARENT, OPACITY, COLOR_TAG, CLEAR_TAG,
 	SIDE_H_LEFT, SIDE_H_CENTER, SIDE_H_RIGHT, SIDE_V_TOP, SIDE_V_CENTER, SIDE_V_BOTTOM, SIDE_R_INNER, SIDE_R_OUTER, FORCE_CHILDREN_NAMES, DELETE,
 	MAKE_COMPONENT, REMOVE_COMPONENT, ADD_INSTANCE, SWAP_HORIZONTAL, ALLOW_OVERRIDES, LOCK_COLORS, DETACH_INSTANCE }
 enum _ShapePopupMode { MULTI, SINGLE }
@@ -245,6 +249,10 @@ var _shape_popup_mode := _ShapePopupMode.SINGLE
 ## layer id (see LayerMenu.populate). Rebuilt on every context-menu open, since both the layer tree
 ## and which rows must be grayed out depend on the current document and selection.
 var _move_menu: PopupMenu
+## The "Move Into Layer" submenu hanging off `_popup` (layer rows) -- one item per TOP-LEVEL layer
+## (a sub-layer is never a valid destination, one level of nesting only), item id = layer id.
+## Rebuilt on every context-menu open.
+var _layer_move_menu: PopupMenu
 var _mouse_over := false  # see try_rename_selected's doc
 
 
@@ -274,6 +282,10 @@ func _ready() -> void:
 	_popup = PopupMenu.new()
 	_popup.id_pressed.connect(_on_popup_action)
 	add_child(_popup)
+
+	_layer_move_menu = PopupMenu.new()
+	_layer_move_menu.id_pressed.connect(_on_layer_move_menu_action)
+	_popup.add_child(_layer_move_menu)
 
 	_shape_popup = PopupMenu.new()
 	_shape_popup.id_pressed.connect(_on_shape_popup_action)
@@ -1060,6 +1072,7 @@ func _on_context(row: _Row, screen_pos: Vector2) -> void:
 	_popup.add_item("Move Selection Here", _MenuId.MOVE_SELECTION)
 	if not _doc.layers.is_sub_layer(row.layer_id):
 		_popup.add_item("Add Sub-layer", _MenuId.ADD_SUBLAYER)
+	_add_move_into_layer_submenu(row)
 	var l := _doc.layers.get_layer(row.layer_id)
 	if l != null and l.instance_of != -1:
 		_popup.add_separator()
@@ -1112,6 +1125,40 @@ func _on_context(row: _Row, screen_pos: Vector2) -> void:
 	_popup.popup()
 
 
+## Appends the "Move Into Layer" submenu item to the already-cleared `_popup` -- one item per
+## TOP-LEVEL layer other than `row` itself (a sub-layer is never a valid destination: one level of
+## nesting only, see LayerData.parent_id). `row`'s current parent (if it has one) is grayed out as a
+## no-op, same convention as the shape-row "Move to Layer" submenu. The parent item itself is
+## disabled when `row` has its own children (moving it under another layer would nest two levels
+## deep) or when there's no other top-level layer to offer at all -- shown-but-disabled rather than
+## omitted, so the action stays discoverable.
+func _add_move_into_layer_submenu(row: _Row) -> void:
+	var l := _doc.layers.get_layer(row.layer_id)
+	var current_parent := l.parent_id if l != null else -1
+	_layer_move_menu.clear()
+	var enabled_count := 0
+	for target_id in _ui_order:
+		if target_id == row.layer_id or _doc.layers.is_sub_layer(target_id):
+			continue
+		var tl := _doc.layers.get_layer(target_id)
+		if tl == null:
+			continue
+		_layer_move_menu.add_item(tl.name, target_id)
+		if target_id == current_parent:
+			_layer_move_menu.set_item_disabled(_layer_move_menu.get_item_index(target_id), true)
+		else:
+			enabled_count += 1
+	_popup.add_submenu_node_item("Move Into Layer", _layer_move_menu, _MenuId.MOVE_TO_PARENT)
+	var has_children := not _doc.layers.children_of(row.layer_id).is_empty()
+	_popup.set_item_disabled(_popup.get_item_index(_MenuId.MOVE_TO_PARENT), has_children or enabled_count == 0)
+
+
+## A destination was picked from the "Move Into Layer" submenu (`id` IS the layer id, see
+## _add_move_into_layer_submenu) -- reparents the row that was right-clicked under it.
+func _on_layer_move_menu_action(id: int) -> void:
+	layer_move_to_parent_requested.emit(_ctx_row.layer_id, id)
+
+
 func _on_popup_action(id: int) -> void:
 	var lid := _ctx_row.layer_id
 	match id:
@@ -1127,6 +1174,8 @@ func _on_popup_action(id: int) -> void:
 			move_selection_requested.emit(lid)
 		_MenuId.ADD_SUBLAYER:
 			add_sub_layer_requested.emit(lid)
+		_MenuId.MOVE_TO_PARENT:
+			pass  # submenu parent item -- real action arrives on _layer_move_menu.id_pressed
 		_MenuId.OPACITY:
 			opacity_requested.emit(lid, _ctx_pos)
 		_MenuId.COLOR_TAG:

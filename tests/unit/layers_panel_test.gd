@@ -312,6 +312,91 @@ func test_add_sublayer_context_item_emits_add_sub_layer_requested() -> void:
 	assert_eq(got, [id])
 
 
+## --- Move Into Layer (reparent an existing layer as another's sub-layer) ------------------------
+
+func test_move_into_layer_item_disabled_when_only_one_layer() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var id := doc.layers.order()[0]
+	panel.refresh(doc, id)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_right_click(Vector2(60.0, 13.0)))
+	var idx := panel._popup.get_item_index(LayersPanel._MenuId.MOVE_TO_PARENT)
+	assert_true(idx != -1)
+	assert_true(panel._popup.is_item_disabled(idx))
+
+
+func test_move_into_layer_item_enabled_with_another_top_level_layer() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var a := doc.layers.order()[0]
+	doc.layers.add("B")
+	panel.refresh(doc, a)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_right_click(Vector2(60.0, 13.0)))
+	var idx := panel._popup.get_item_index(LayersPanel._MenuId.MOVE_TO_PARENT)
+	assert_false(panel._popup.is_item_disabled(idx))
+
+
+## A row with its own sub-layer can't be nested itself (one level of nesting only).
+func test_move_into_layer_item_disabled_when_row_has_children() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var a := doc.layers.order()[0]
+	doc.layers.add_sub_layer(a)
+	doc.layers.add("B")
+	panel.refresh(doc, a)
+	var row := _find_row(panel, a)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_right_click(Vector2(60.0, 13.0)))
+	var idx := panel._popup.get_item_index(LayersPanel._MenuId.MOVE_TO_PARENT)
+	assert_true(panel._popup.is_item_disabled(idx))
+
+
+## A sub-layer row offers reparenting onto a DIFFERENT top-level layer, but its current parent is
+## grayed out as a no-op.
+func test_move_into_layer_submenu_grays_out_current_parent_only() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var a := doc.layers.order()[0]
+	var sub := doc.layers.add_sub_layer(a)
+	var c := doc.layers.add("C")
+	panel.refresh(doc, a)
+	var row := _find_row(panel, a)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))  # expand to reveal the sub-layer row
+	await _await_frames(1)
+	var sub_row := _find_row(panel, sub)
+	sub_row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	sub_row._gui_input(_right_click(Vector2(60.0, 13.0)))
+	var idx := panel._popup.get_item_index(LayersPanel._MenuId.MOVE_TO_PARENT)
+	assert_false(panel._popup.is_item_disabled(idx))  # C is a real destination
+	assert_true(panel._layer_move_menu.is_item_disabled(panel._layer_move_menu.get_item_index(a)))
+	assert_false(panel._layer_move_menu.is_item_disabled(panel._layer_move_menu.get_item_index(c)))
+
+
+func test_move_into_layer_submenu_pick_emits_layer_move_to_parent_requested() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var a := doc.layers.order()[0]
+	var b := doc.layers.add("B")
+	panel.refresh(doc, a)
+	var row := _find_row(panel, a)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_right_click(Vector2(60.0, 13.0)))
+	var got: Array = []
+	panel.layer_move_to_parent_requested.connect(func(lid: int, pid: int) -> void: got.append([lid, pid]))
+	panel._on_layer_move_menu_action(b)
+	assert_eq(got, [[a, b]])
+
+
 ## --- Component/Instance context menu (.claude/docs/COMPONENTS.md) -------------------------------
 
 func test_make_component_item_appears_for_eligible_layer() -> void:

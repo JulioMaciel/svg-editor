@@ -224,6 +224,59 @@ func test_new_layer_defaults_to_top_level() -> void:
 	assert_false(s.is_sub_layer(a))
 
 
+func test_set_parent_turns_a_top_level_layer_into_a_sub_layer() -> void:
+	var s := LayerStore.new()
+	var a := s.add()
+	var b := s.add()  # order: [a, b]
+	assert_true(s.set_parent(b, a))
+	assert_eq(s.get_layer(b).parent_id, a)
+	assert_eq(s.children_of(a), [b])
+	assert_eq(s.order(), [a, b])
+
+
+func test_set_parent_moves_an_existing_sub_layer_to_a_different_parent() -> void:
+	var s := LayerStore.new()
+	var a := s.add()
+	var sub := s.add_sub_layer(a)
+	var c := s.add()  # order: [a, sub, c]
+	assert_true(s.set_parent(sub, c))
+	assert_eq(s.get_layer(sub).parent_id, c)
+	assert_eq(s.children_of(a), [])
+	assert_eq(s.children_of(c), [sub])
+	assert_eq(s.order(), [a, c, sub])
+
+
+func test_set_parent_rejects_self_and_unknown_ids() -> void:
+	var s := LayerStore.new()
+	var a := s.add()
+	assert_false(s.set_parent(a, a))
+	assert_false(s.set_parent(a, 999))
+	assert_false(s.set_parent(999, a))
+
+
+func test_set_parent_rejects_a_sub_layer_destination() -> void:
+	var s := LayerStore.new()
+	var a := s.add()
+	var sub := s.add_sub_layer(a)
+	var b := s.add()
+	assert_false(s.set_parent(b, sub))
+
+
+func test_set_parent_rejects_a_source_that_has_its_own_children() -> void:
+	var s := LayerStore.new()
+	var a := s.add()
+	s.add_sub_layer(a)  # a now has a child, can't be nested itself
+	var b := s.add()
+	assert_false(s.set_parent(a, b))
+
+
+func test_set_parent_no_op_when_already_that_parent() -> void:
+	var s := LayerStore.new()
+	var a := s.add()
+	var sub := s.add_sub_layer(a)
+	assert_false(s.set_parent(sub, a))
+
+
 func test_json_round_trip_includes_parent_id() -> void:
 	var s := LayerStore.new()
 	var a := s.add("Base")

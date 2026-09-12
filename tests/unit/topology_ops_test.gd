@@ -661,6 +661,24 @@ func test_move_shape_to_layer_noop_when_already_on_target() -> void:
 	assert_false(TopologyOps.move_shape_to_layer(doc, fid, base))
 
 
+## move_layer_to_parent is a thin wrapper over LayerStore.set_parent (see its own tests in
+## layer_store_test.gd for the full refusal list) -- just checks the delegation.
+func test_move_layer_to_parent_reparents_a_top_level_layer() -> void:
+	var doc := AssetDocument.new()
+	var a := doc.layers.order()[0]
+	var b := doc.layers.add("B")
+	assert_true(TopologyOps.move_layer_to_parent(doc, b, a))
+	assert_eq(doc.layers.get_layer(b).parent_id, a)
+
+
+func test_move_layer_to_parent_refuses_a_sub_layer_destination() -> void:
+	var doc := AssetDocument.new()
+	var a := doc.layers.order()[0]
+	var sub := doc.layers.add_sub_layer(a)
+	var b := doc.layers.add("B")
+	assert_false(TopologyOps.move_layer_to_parent(doc, b, sub))
+
+
 ## A "Group" is a sub-layer (see CLAUDE.md "Groups are sub-layers") -- moving one member out of it
 ## is just an ordinary move_shape_to_layer call, no group bookkeeping to clear anymore.
 func test_move_shape_to_layer_moves_a_member_out_of_a_group_sublayer() -> void:

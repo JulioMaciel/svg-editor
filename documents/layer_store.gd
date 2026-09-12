@@ -53,6 +53,30 @@ func children_of(parent_id: int) -> Array[int]:
 	return out
 
 
+## Reparents an existing layer under `new_parent_id`, turning a top-level layer into that layer's
+## sub-layer (or moving an already-nested one to a different parent) -- the move-an-EXISTING-layer
+## counterpart to `add_sub_layer`, which only ever creates a fresh one. Same one-level-nesting cap:
+## refuses (false, no-op) if `id`/`new_parent_id` don't exist, `id == new_parent_id`,
+## `new_parent_id` is itself a sub-layer, `id` currently has its own children (moving it would nest
+## two levels deep), or `id` is already a direct child of `new_parent_id`. Placement mirrors
+## `add_sub_layer`: lands directly above `new_parent_id`'s current topmost child (or directly above
+## `new_parent_id` itself if it has none), i.e. the new topmost child.
+func set_parent(id: int, new_parent_id: int) -> bool:
+	if id == new_parent_id or not has(id) or not has(new_parent_id):
+		return false
+	if is_sub_layer(new_parent_id) or not children_of(id).is_empty():
+		return false
+	var l := get_layer(id)
+	if l.parent_id == new_parent_id:
+		return false
+	_order.erase(id)
+	l.parent_id = new_parent_id
+	var kids := children_of(new_parent_id)
+	var anchor := kids[kids.size() - 1] if not kids.is_empty() else new_parent_id
+	_order.insert(_order.find(anchor) + 1, id)
+	return true
+
+
 func remove(id: int) -> void:
 	_layers.erase(id)
 	_order.erase(id)

@@ -1781,6 +1781,13 @@ static func move_shape_to_layer(doc: AssetDocument, seed_id: int, target_layer: 
 	return true
 
 
+## Reparents `layer_id` under `new_parent_id` -- the Layers-panel "Move Into Layer" right-click
+## action, scoped to a whole layer instead of one shape (see move_shape_to_layer above). Delegates
+## straight to LayerStore.set_parent, whose own doc comment has the full refusal list.
+static func move_layer_to_parent(doc: AssetDocument, layer_id: int, new_parent_id: int) -> bool:
+	return doc.layers.set_parent(layer_id, new_parent_id)
+
+
 ## Groups `member_ids` (>=2 face ids, per layer_shapes) into one new sub-layer of `layer_id`. A
 ## "Group" is just a sub-layer whose shapes happen to be the selected members (see CLAUDE.md
 ## "Groups are sub-layers") -- it inherits opacity/color-tag/delete/rename/reorder/merge-down for
