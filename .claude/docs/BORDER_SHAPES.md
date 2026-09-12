@@ -97,7 +97,10 @@ vertex was inserted on the parent's boundary without a matching border rebuild) 
 at a mismatched vertex-to-vertex mapping. This is a known, accepted limitation: inserting a vertex on
 a bordered shape's boundary desyncs its Border's loop size, and nothing currently re-derives the
 Border's own vertex *count* to match — only existing-vertex positions get resynced. Not fixed here;
-flag if it becomes a real workflow pain point.
+flag if it becomes a real workflow pain point. The default toolbar's **Split** button
+(`TopologyOps.split_face`) hits the exact same wall — it refuses to run on a Border face itself
+(`split_candidate_face` checks `border_of == -1`), but splitting a shape that *has* a Border leaves
+the Border frozen on whichever half kept the original face id, same as this.
 
 ## Query predicates
 

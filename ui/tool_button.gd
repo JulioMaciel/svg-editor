@@ -5,7 +5,7 @@ extends Button
 ## polygon_2d_plus addon's icon-on-top mode buttons (we draw glyphs instead of pulling EditorIcons).
 ## Drawing lives in a mouse-ignoring child Control so the glyph always paints above the button bg.
 
-enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, LAYER, PAINT, GRADIENT, PATTERN, REFERENCE, SETTINGS, LINE, RESIZE, TILE_GRID, CENTER_VIEW, GRID_SCALE_UP, GRID_SCALE_DOWN, DUP_SCALE, MIRROR_SHAPE, MAKE_SHAPE, MERGE_VERTICES, MIRROR_CURVE, MIRROR_SHAPE_MENU, MIRROR_CURVE_MENU, FLIP, FLIP_MENU, DECIMAL_GRID, FILTER, PALETTE }
+enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, LAYER, PAINT, GRADIENT, PATTERN, REFERENCE, SETTINGS, LINE, RESIZE, TILE_GRID, CENTER_VIEW, GRID_SCALE_UP, GRID_SCALE_DOWN, DUP_SCALE, MIRROR_SHAPE, MAKE_SHAPE, MERGE_VERTICES, SPLIT, MIRROR_CURVE, MIRROR_SHAPE_MENU, MIRROR_CURVE_MENU, FLIP, FLIP_MENU, DECIMAL_GRID, FILTER, PALETTE }
 
 const BTN_SIZE := Vector2(96, 52)
 
@@ -426,6 +426,26 @@ class _Glyph extends Control:
 					draw_line(tip4, tip4 - dir4 * 5.0 - side4 * 3.5, col, 2.0)
 					draw_circle(p4, 3.0, col, false, 1.5)
 				draw_circle(c, 3.5, col)
+			ToolButton.Glyph.SPLIT:
+				# A hollow square (the shape) cut by a dashed diagonal with a filled dot at each end --
+				# reads as "these two corners divide the shape in two", the inverse motion of
+				# MERGE_VERTICES' two-points-collapse-together glyph right above.
+				var sq := PackedVector2Array([
+					c + Vector2(-r * 0.8, -r * 0.8), c + Vector2(r * 0.8, -r * 0.8),
+					c + Vector2(r * 0.8, r * 0.8), c + Vector2(-r * 0.8, r * 0.8),
+				])
+				sq.append(sq[0])
+				draw_polyline(sq, col, 2.0)
+				var sp0 := c + Vector2(-r * 0.8, -r * 0.8)
+				var sp1 := c + Vector2(r * 0.8, r * 0.8)
+				var sdir := (sp1 - sp0).normalized()
+				var slen := (sp1 - sp0).length()
+				var st := 0.0
+				while st < slen:
+					draw_line(sp0 + sdir * st, sp0 + sdir * minf(st + 3.0, slen), col, 2.0)
+					st += 5.0
+				draw_circle(sp0, 2.5, col)
+				draw_circle(sp1, 2.5, col)
 			ToolButton.Glyph.MIRROR_SHAPE_MENU:
 				# A 4-way compass of short arrows (N/E/S/W) -- signals "pick one of 4 directions", the icon
 				# for the Mirror Shape trigger button that opens DirectionPickerPopup. Reuses MIRROR_SHAPE's

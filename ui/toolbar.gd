@@ -21,6 +21,7 @@ signal mirror_shape_menu_requested(global_rect: Rect2)  ## Mirror Shape button p
 signal flip_shape_menu_requested(global_rect: Rect2)  ## Flip Shape button pressed -- shell opens DirectionPickerPopup near global_rect
 signal make_shape_requested                        ## Make Shape button pressed (needs >=3 vertices selected)
 signal merge_vertices_requested                     ## Merge Vertices button pressed (needs >=2 vertices selected)
+signal split_requested                              ## Split button pressed (needs exactly 2 non-adjacent vertices of one shape)
 signal add_shape_menu_requested(global_rect: Rect2)  ## right-click on Add Square -- shell opens ShapePickerPopup near global_rect
 signal add_capsule_vertical_requested                ## right-click on Add Capsule -- places the alternate (vertical) orientation instead
 signal svg_merge_requested(global_rect: Rect2)      ## SVG Merge button pressed -- shell opens SvgMergeDialog near global_rect, acts on the SVG selection, else the whole document
@@ -60,6 +61,7 @@ var _mirror_shape_trigger_btn: ToolButton
 var _flip_shape_trigger_btn: ToolButton
 var _make_shape_btn: ToolButton
 var _merge_vertices_btn: ToolButton
+var _split_btn: ToolButton
 var _svg_merge_btn: ToolButton
 var _svg_weld_btn: ToolButton
 var _svg_filter_btn: ToolButton
@@ -136,6 +138,14 @@ func _ready() -> void:
 	merge_vertices.pressed.connect(func() -> void: merge_vertices_requested.emit())
 	vb.add_child(merge_vertices)
 	_merge_vertices_btn = merge_vertices
+	var split := ToolButton.new()
+	split.setup(ToolButton.Glyph.SPLIT, "Split", PackedStringArray(),
+		RichTooltip.req("Needs 2 non-adjacent vertices of one shape (Vertex mode)") + "\nCuts the shape in two along a straight line between them")
+	split.toggle_mode = false  # momentary action, not a persistent tool/overlay toggle
+	split.disabled = true  # shell enables it once a legal 2-vertex cut is selected, see set_split_enabled
+	split.pressed.connect(func() -> void: split_requested.emit())
+	vb.add_child(split)
+	_split_btn = split
 	var mirror_shape_trigger := ToolButton.new()
 	mirror_shape_trigger.setup(ToolButton.Glyph.MIRROR_SHAPE_MENU, "Mirror Shape", PackedStringArray(),
 		RichTooltip.req("Shape/Face mode, needs a selection") + "\nPick a direction to mirror one half onto the other")
@@ -378,6 +388,14 @@ func set_merge_vertices_enabled(enabled: bool) -> void:
 		_merge_vertices_btn.disabled = not enabled
 
 
+## Greys out the Split button -- shell calls this on every selection change, enabled only in Vertex
+## mode when exactly 2 non-adjacent vertices of one shape are selected (see
+## TopologyOps.split_candidate_face).
+func set_split_enabled(enabled: bool) -> void:
+	if _split_btn != null:
+		_split_btn.disabled = not enabled
+
+
 ## Greys out the SVG Merge button -- shell calls this on every SVG selection change and model
 ## change, enabled only when SvgMerge.plan(...) would actually produce at least one group. SVG
 ## Simplify has no such state (the dialog itself reports "nothing to simplify"), so it has no setter.
@@ -441,6 +459,8 @@ func refresh_keycaps(shortcuts: ShortcutMap) -> void:
 		_make_shape_btn.set_keys(shortcuts.display_strings(ShortcutActions.SEL_MAKE_SHAPE))
 	if _merge_vertices_btn != null:
 		_merge_vertices_btn.set_keys(shortcuts.display_strings(ShortcutActions.SEL_MERGE_VERTICES))
+	if _split_btn != null:
+		_split_btn.set_keys(shortcuts.display_strings(ShortcutActions.SEL_SPLIT_FACE))
 	if _mirror_shape_trigger_btn != null:
 		_mirror_shape_trigger_btn.set_dir_mod(_shared_family_modifier(shortcuts, {
 			ShortcutActions.MIRROR_SHAPE_LEFT_TO_RIGHT: PackedInt32Array([KEY_RIGHT]),

@@ -525,6 +525,64 @@ func test_added_shape_replaces_previous_selection() -> void:
 	assert_false(shell._selection.has(SelectionModel.Kind.FACE, ids[0]))
 
 
+# --- Split: cuts a shape into two along a straight chord between 2 selected vertices ------------
+
+func test_split_mode_active_only_in_vertex_mode() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 4, layer_id, Color.RED)
+	shell._selection.add(SelectionModel.Kind.FACE, fid)
+	shell._on_toolbar(ToolBar.Btn.FACE)
+	assert_false(shell._split_mode_active())
+	shell._on_toolbar(ToolBar.Btn.VERTEX)
+	assert_true(shell._split_mode_active())
+
+
+func test_split_enabled_for_two_non_adjacent_vertices_but_not_an_adjacent_pair() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 4, layer_id, Color.RED)
+	var loop := shell._doc.faces.get_face(fid).loop
+	shell._on_toolbar(ToolBar.Btn.VERTEX)
+	shell._selection.select_only(SelectionModel.Kind.VERTEX, int(loop[0]))
+	shell._selection.add(SelectionModel.Kind.VERTEX, int(loop[2]))
+	assert_eq(shell._split_target(), fid)
+	shell._selection.select_only(SelectionModel.Kind.VERTEX, int(loop[0]))
+	shell._selection.add(SelectionModel.Kind.VERTEX, int(loop[1]))
+	assert_eq(shell._split_target(), -1)
+
+
+func test_on_split_requested_cuts_the_shape_and_undo_restores_it() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 4, layer_id, Color.RED)
+	var loop := shell._doc.faces.get_face(fid).loop
+	shell._on_toolbar(ToolBar.Btn.VERTEX)
+	shell._selection.select_only(SelectionModel.Kind.VERTEX, int(loop[0]))
+	shell._selection.add(SelectionModel.Kind.VERTEX, int(loop[2]))
+	var faces_before := shell._doc.faces.size()
+	shell._on_split_requested()
+	assert_eq(shell._doc.faces.size(), faces_before + 1)
+	assert_true(shell._history.can_undo())
+	shell._undo()
+	assert_eq(shell._doc.faces.size(), faces_before)
+	assert_true(shell._doc.faces.has(fid))
+
+
+func test_on_split_requested_does_nothing_outside_vertex_mode() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 4, layer_id, Color.RED)
+	var loop := shell._doc.faces.get_face(fid).loop
+	shell._selection.add(SelectionModel.Kind.VERTEX, int(loop[0]))
+	shell._selection.add(SelectionModel.Kind.VERTEX, int(loop[2]))
+	shell._on_toolbar(ToolBar.Btn.FACE)
+	var faces_before := shell._doc.faces.size()
+	shell._on_split_requested()
+	assert_eq(shell._doc.faces.size(), faces_before)
+	assert_false(shell._history.can_undo())
+
+
 # --- Undo/redo: every persisted document mutation is an undo step ------------
 # See .claude/docs/UNDO.md. Before this, the Layers panel's metadata handlers mutated + persisted
 # without pushing, so a later Ctrl+Z restored a snapshot predating the edit and silently reverted it

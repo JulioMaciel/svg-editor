@@ -2111,6 +2111,107 @@ static func merge_vertices(doc: AssetDocument, ids: Array[int]) -> int:
 	return survivor
 
 
+## True if `i`/`j` (loop indices, any order) split a loop of size `n` into two arcs that both keep
+## 3+ vertices -- i.e. `a` and `b` are NOT adjacent (in either direction, including the wraparound
+## pair). Shared by `split_candidate_face` and `split_face` so "legal cut" is defined exactly once.
+static func _non_adjacent_loop_indices(i: int, j: int, n: int) -> bool:
+	var lo := mini(i, j)
+	var hi := maxi(i, j)
+	return hi - lo >= 2 and n - (hi - lo) >= 2
+
+
+## The face `a` and `b` should split, or -1 if no legal cut exists between them. Shared legality
+## predicate for the Split toolbar button (enabled only when this returns a real id) and
+## `split_face` itself, so the button can never be enabled on a cut the op then refuses. When both
+## vertices sit on more than one face (stacked shapes sharing an edge/corner), the TOPMOST valid
+## candidate wins -- `doc.faces.ids()` is back-to-front paint order, so the last valid match is the
+## one actually visible on top; this mirrors how a click already resolves top-first elsewhere.
+## Refuses a Border face (its loop is index-parallel to its parent's -- see `is_border_vertex`/
+## `resync_borders` -- growing it desyncs forever, same reasoning as `insert_vertex_on_edge`'s own
+## border refusal) and a Shape Component master/instance (`ShapeComponentOps` rewrites an instance's
+## loop from its master every tick, and a split master would leave the instance with no matching
+## vertex count to map against). A Hole face IS allowed -- once minted it's an ordinary editable
+## face, see `.claude/docs/HOLES.md`.
+static func split_candidate_face(doc: AssetDocument, a: int, b: int) -> int:
+	if a == -1 or b == -1 or a == b:
+		return -1
+	var best := -1
+	for fid in doc.faces.ids():
+		var f := doc.faces.get_face(fid)
+		if f == null or f.loop.size() < 4:
+			continue
+		if f.border_of != -1 or f.component_master or f.instance_of != -1:
+			continue
+		var i := f.loop.find(a)
+		var j := f.loop.find(b)
+		if i == -1 or j == -1:
+			continue
+		if not _non_adjacent_loop_indices(i, j, f.loop.size()):
+			continue
+		best = fid
+	return best
+
+
+## Cuts `face_id` into two faces along a new straight edge between `a` and `b` (both must already be
+## non-adjacent vertices of its loop -- see `split_candidate_face`, which this re-validates through
+## rather than trusting the caller). The ORIGINAL face id keeps the arc from `a` to `b` (so its
+## Layers-panel identity, name, side tags and z-order all survive untouched); a brand-new face is
+## minted for the other arc and placed directly behind the original (`place_behind`) so the two stay
+## adjacent in paint order. The new half inherits `fill`, `gradient` (cloned -- axis points are
+## world-space, so the copy needs no transform to stay visually in place), `pattern_recipe`,
+## `tint_target`, `hidden` and `hole_of` (splitting a Hole yields two holes, both still cutting their
+## shared parent). Deliberately NOT copied: `name`/`side`/`side_v`/`side_r`/`use_parent_name` -- one
+## half keeping the tags and the other getting a plain copy would immediately collide under the
+## parent-name pattern (see CLAUDE.md "Parent-name pattern"), so the new half comes up untagged and
+## the user retags it. A shape's own Border, if it has one, is NOT re-derived: `resync_borders`
+## already skips a border whose loop size no longer matches its parent's, so it silently freezes on
+## whichever half kept `face_id` -- same accepted limitation `insert_vertex_on_edge` and
+## `dissolve_vertex` leave a bordered shape in. Returns the new face id, or -1 on an illegal cut
+## (nothing is mutated in that case).
+static func split_face(doc: AssetDocument, face_id: int, a: int, b: int) -> int:
+	var f := doc.faces.get_face(face_id)
+	if f == null:
+		return -1
+	var i := f.loop.find(a)
+	var j := f.loop.find(b)
+	if i == -1 or j == -1:
+		return -1
+	var n := f.loop.size()
+	if not _non_adjacent_loop_indices(i, j, n):
+		return -1
+	if f.border_of != -1 or f.component_master or f.instance_of != -1:
+		return -1
+	var lo := mini(i, j)
+	var hi := maxi(i, j)
+	var loop_keep := PackedInt32Array()
+	for k in range(lo, hi + 1):
+		loop_keep.append(int(f.loop[k]))
+	var loop_new := PackedInt32Array()
+	for k in range(hi, n):
+		loop_new.append(int(f.loop[k]))
+	for k in range(0, lo + 1):
+		loop_new.append(int(f.loop[k]))
+	var layer := f.layer
+	var fill := f.fill
+	var gradient: FaceGradient = f.gradient
+	var pattern_recipe := f.pattern_recipe
+	var tint_target := f.tint_target
+	var hidden := f.hidden
+	var hole_of := f.hole_of
+	connect_vertices(doc, a, b, layer)
+	doc.faces.set_loop(face_id, loop_keep)
+	var nfid := doc.faces.add(loop_new, layer, fill)
+	if gradient != null:
+		doc.faces.set_gradient(nfid, gradient.clone())
+	var nf := doc.faces.get_face(nfid)
+	nf.pattern_recipe = pattern_recipe
+	nf.tint_target = tint_target
+	nf.hidden = hidden
+	nf.hole_of = hole_of
+	doc.faces.place_behind(nfid, face_id)
+	return nfid
+
+
 ## Which side of a Shape-mode selection's own bounding-box axis mirrors onto which -- see
 ## `mirror_shape`, a one-shot command scoped to one selection that keeps a multi-vertex face as
 ## ONE face (splices its loop) rather than splitting it into two.

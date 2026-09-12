@@ -216,6 +216,22 @@ Standalone Godot app; **pure GDScript**; GL Compatibility renderer. SRP-decouple
 
 # Standing decisions
 
+**Split cuts one shape into two along a straight chord; a shared predicate is the only way in.**
+The default toolbar's Split button (Vertex mode, exactly 2 selected vertices) calls
+`TopologyOps.split_face(doc, face_id, a, b)` — the only op that divides a face. Legality (`a`/`b`
+both on the face's loop, non-adjacent both ways so both halves keep 3+ vertices, not a Border face,
+not a Shape Component master/instance) lives in ONE function, `TopologyOps.split_candidate_face(doc,
+a, b) -> int`, used by BOTH the toolbar's enablement refresh (`editor_shell._refresh_split_enabled`)
+and `split_face` itself — the button can never be enabled on a cut the op then refuses. The original
+face id survives on the arc it already had (name, side tags, z-order all untouched); the new arc gets
+a fresh face directly behind it (`place_behind`) inheriting fill/gradient/pattern/hidden/`hole_of` but
+**not** name/side tags/`use_parent_name` — copying those would immediately collide under the
+parent-name pattern (see below), so the new half comes up plain and the user retags it. A Hole
+splits into two holes, both still cutting their shared parent. A Border on a split shape is NOT
+re-derived — `resync_borders` already skips a border whose loop size no longer matches its parent's,
+so it freezes on whichever half kept the original id, same as `insert_vertex_on_edge`/
+`dissolve_vertex` already leave a bordered shape (see `.claude/docs/BORDER_SHAPES.md`).
+
 **Generated assets land as uncategorized SVG drafts; only promotion stamps game metadata.**
 `/make-asset` composes an asset from a reference image (see `.claude/docs/ASSET_GENERATION.md`) and
 writes every candidate into `library.svgartdb` under `drafts/<family>/` with `render_category = ""`

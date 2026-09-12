@@ -3493,3 +3493,173 @@ func test_signed_area_sign_flips_with_winding() -> void:
 	var ccw := PackedVector2Array([Vector2(0, 0), Vector2(4, 0), Vector2(4, 4), Vector2(0, 4)])
 	var cw := PackedVector2Array([Vector2(0, 0), Vector2(0, 4), Vector2(4, 4), Vector2(4, 0)])
 	assert_true(TopologyOps.signed_area(ccw) * TopologyOps.signed_area(cw) < 0.0)
+
+
+# --- split_face / split_candidate_face --------------------------------------
+# default_shape_corners' square loop is [0,1,2,3] in winding order, so indices 0/2 (and 1/3) are the
+# only non-adjacent pair -- 0/1, 1/2, 2/3 and the wraparound 3/0 are all adjacent and must refuse.
+
+func test_split_face_cuts_a_square_into_two_triangles() -> void:
+	var doc := AssetDocument.new()
+	var layer: int = doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var loop := doc.faces.get_face(fid).loop
+	var a := int(loop[0])
+	var b := int(loop[2])
+	var before_vertices := doc.vertices.size()
+	var nfid := TopologyOps.split_face(doc, fid, a, b)
+	assert_ne(nfid, -1)
+	assert_eq(doc.vertices.size(), before_vertices)  # no new vertex minted, only a new edge + face
+	assert_ne(doc.edges.find_between(a, b), -1)
+	assert_eq(doc.faces.get_face(fid).loop.size(), 3)
+	assert_eq(doc.faces.get_face(nfid).loop.size(), 3)
+	assert_true(doc.faces.get_face(fid).has_vertex(a))
+	assert_true(doc.faces.get_face(fid).has_vertex(b))
+	assert_true(doc.faces.get_face(nfid).has_vertex(a))
+	assert_true(doc.faces.get_face(nfid).has_vertex(b))
+
+
+func test_split_face_refuses_adjacent_vertices() -> void:
+	var doc := AssetDocument.new()
+	var layer: int = doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var loop := doc.faces.get_face(fid).loop
+	var before_edges := doc.edges.size()
+	var before_faces := doc.faces.size()
+	assert_eq(TopologyOps.split_face(doc, fid, int(loop[0]), int(loop[1])), -1)  # adjacent
+	assert_eq(TopologyOps.split_face(doc, fid, int(loop[3]), int(loop[0])), -1)  # adjacent (wraparound)
+	assert_eq(doc.edges.size(), before_edges)
+	assert_eq(doc.faces.size(), before_faces)
+
+
+func test_split_face_refuses_a_triangle() -> void:
+	var doc := AssetDocument.new()
+	var layer: int = doc.layers.order()[0]
+	var fid := TopologyOps.add_polygon_shape(doc,
+			[Vector2i(0, 0), Vector2i(4, 0), Vector2i(2, 4)] as Array[Vector2i], layer, Color.RED)
+	var loop := doc.faces.get_face(fid).loop
+	assert_eq(TopologyOps.split_face(doc, fid, int(loop[0]), int(loop[2])), -1)
+
+
+func test_split_face_refuses_when_a_vertex_is_not_on_the_face() -> void:
+	var doc := AssetDocument.new()
+	var layer: int = doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var other := TopologyOps.add_default_shape(doc, Vector2i(40, 40), 4, layer, Color.BLUE)
+	var a := int(doc.faces.get_face(fid).loop[0])
+	var stray := int(doc.faces.get_face(other).loop[0])
+	assert_eq(TopologyOps.split_face(doc, fid, a, stray), -1)
+
+
+func test_split_face_refuses_a_border_face() -> void:
+	var doc := AssetDocument.new()
+	var layer: int = doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var border_id := TopologyOps.add_border(doc, fid)
+	var loop := doc.faces.get_face(border_id).loop
+	assert_eq(TopologyOps.split_face(doc, border_id, int(loop[0]), int(loop[2])), -1)
+
+
+func test_split_face_refuses_a_shape_component_master_and_instance() -> void:
+	var doc := AssetDocument.new()
+	var layer: int = doc.layers.order()[0]
+	var master := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	ShapeComponentOps.set_shape_component_master(doc, master, true)
+	var master_loop := doc.faces.get_face(master).loop
+	assert_eq(TopologyOps.split_face(doc, master, int(master_loop[0]), int(master_loop[2])), -1)
+	var instance_id := ShapeComponentOps.add_shape_instance(doc, master)
+	var instance_loop := doc.faces.get_face(instance_id).loop
+	assert_eq(TopologyOps.split_face(doc, instance_id, int(instance_loop[0]), int(instance_loop[2])), -1)
+
+
+func test_split_face_carries_fill_gradient_pattern_and_layer_but_not_name_or_side_tags() -> void:
+	var doc := AssetDocument.new()
+	var layer: int = doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	doc.faces.set_name(fid, "Shield")
+	doc.faces.set_side(fid, "left")
+	var grad := FaceGradient.new()
+	doc.faces.set_gradient(fid, grad)
+	doc.faces.set_pattern(fid, 7)
+	doc.faces.set_tint_target(fid, true)
+	var loop := doc.faces.get_face(fid).loop
+	var nfid := TopologyOps.split_face(doc, fid, int(loop[0]), int(loop[2]))
+	assert_ne(nfid, -1)
+	var nf := doc.faces.get_face(nfid)
+	assert_true(nf.gradient != null)
+	assert_false(is_same(nf.gradient, doc.faces.get_face(fid).gradient))  # cloned, not shared
+	assert_eq(nf.pattern_recipe, 7)
+	assert_eq(nf.tint_target, true)
+	assert_eq(nf.layer, layer)
+	assert_eq(nf.name, "")       # not carried -- would collide under the parent-name pattern
+	assert_eq(nf.side, "")       # not carried
+	assert_eq(doc.faces.get_face(fid).name, "Shield")  # original half keeps its own identity untouched
+
+
+func test_split_face_places_new_half_directly_behind_the_original() -> void:
+	var doc := AssetDocument.new()
+	var layer: int = doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var loop := doc.faces.get_face(fid).loop
+	var nfid := TopologyOps.split_face(doc, fid, int(loop[0]), int(loop[2]))
+	var order := doc.faces.ids()
+	assert_eq(order[order.find(fid) - 1], nfid)
+
+
+func test_split_face_on_a_hole_yields_two_holes_of_the_same_parent() -> void:
+	var doc := AssetDocument.new()
+	var layer: int = doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 8, layer, Color.RED)
+	var hole_id := TopologyOps.add_hole(doc, fid)
+	var loop := doc.faces.get_face(hole_id).loop
+	var nfid := TopologyOps.split_face(doc, hole_id, int(loop[0]), int(loop[2]))
+	assert_ne(nfid, -1)
+	assert_eq(doc.faces.get_face(hole_id).hole_of, fid)
+	assert_eq(doc.faces.get_face(nfid).hole_of, fid)
+
+
+## Index integrity: every surviving edge resolves through find_between, and using_vertex reports
+## both new faces for the chord's shared endpoints -- same discipline merge_vertices' own tests hold
+## the store to (see test_merge_vertices_keeps_find_between_consistent above).
+func test_split_face_keeps_store_indexes_consistent() -> void:
+	var doc := AssetDocument.new()
+	var layer: int = doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var loop := doc.faces.get_face(fid).loop
+	var a := int(loop[0])
+	var b := int(loop[2])
+	var nfid := TopologyOps.split_face(doc, fid, a, b)
+	for eid in doc.edges.ids():
+		var e := doc.edges.get_edge(eid)
+		assert_ne(doc.edges.find_between(e.a, e.b), -1)
+	var using_a := doc.faces.using_vertex(a)
+	assert_has(using_a, fid)
+	assert_has(using_a, nfid)
+	var using_b := doc.faces.using_vertex(b)
+	assert_has(using_b, fid)
+	assert_has(using_b, nfid)
+
+
+func test_split_candidate_face_picks_the_topmost_of_two_stacked_valid_faces() -> void:
+	var doc := AssetDocument.new()
+	var layer: int = doc.layers.order()[0]
+	var bottom := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var bottom_loop := doc.faces.get_face(bottom).loop
+	var a := int(bottom_loop[0])
+	var b := int(bottom_loop[2])
+	# A second face sharing `a`/`b` themselves (not just their positions), with 2 fresh corners of
+	# its own -- doc.faces.add's own loop array, so it lands after `bottom` in paint order (ids()).
+	var c := doc.vertices.add(doc.vertices.get_pos(bottom_loop[1]) + Vector2(1, -1))
+	var d := doc.vertices.add(doc.vertices.get_pos(bottom_loop[3]) + Vector2(-1, 1))
+	var top := doc.faces.add(PackedInt32Array([a, c, b, d]), layer, Color.BLUE)
+	assert_eq(TopologyOps.split_candidate_face(doc, a, b), top)  # last in paint order wins
+
+
+func test_split_candidate_face_returns_minus_one_when_no_legal_cut_exists() -> void:
+	var doc := AssetDocument.new()
+	var layer: int = doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var loop := doc.faces.get_face(fid).loop
+	assert_eq(TopologyOps.split_candidate_face(doc, int(loop[0]), int(loop[1])), -1)  # adjacent
+	assert_eq(TopologyOps.split_candidate_face(doc, -1, int(loop[0])), -1)
+	assert_eq(TopologyOps.split_candidate_face(doc, int(loop[0]), int(loop[0])), -1)

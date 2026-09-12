@@ -571,6 +571,7 @@ func _build_ui() -> void:
 	_toolbar.add_capsule_vertical_requested.connect(_on_add_capsule_vertical_requested)
 	_toolbar.make_shape_requested.connect(_on_make_shape_requested)
 	_toolbar.merge_vertices_requested.connect(_on_merge_vertices_requested)
+	_toolbar.split_requested.connect(_on_split_requested)
 	_toolbar.svg_merge_requested.connect(_on_svg_merge_requested)
 	_toolbar.svg_weld_requested.connect(_on_svg_weld_requested)
 	_toolbar.svg_simplify_requested.connect(_on_svg_simplify_requested)
@@ -1247,6 +1248,7 @@ func _refresh_for_document() -> void:
 	_refresh_flip_shape_enabled()
 	_refresh_make_shape_enabled()
 	_refresh_merge_vertices_enabled()
+	_refresh_split_enabled()
 	_sync_paint_target_from_selection()  # new doc/switch always starts with an empty selection -- collapses+disables the Paint column
 
 
@@ -2273,6 +2275,7 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.SEL_DUPLICATE] = _duplicate_selection
 	d[ShortcutActions.SEL_MAKE_SHAPE] = _on_make_shape_requested
 	d[ShortcutActions.SEL_MERGE_VERTICES] = _on_merge_vertices_requested
+	d[ShortcutActions.SEL_SPLIT_FACE] = _on_split_requested
 	d[ShortcutActions.SEL_DELETE] = _delete_selected
 	d[ShortcutActions.SEL_BRING_TO_FRONT] = func() -> void: _apply_order_op(TopologyOps.bring_selection_to_front)
 	d[ShortcutActions.SEL_BRING_FORWARD] = func() -> void: _apply_order_op(TopologyOps.bring_selection_forward)
@@ -2602,6 +2605,48 @@ func _refresh_merge_vertices_enabled() -> void:
 	_toolbar.set_merge_vertices_enabled(_selection.of_kind(SelectionModel.Kind.VERTEX).size() >= 2)
 
 
+## Split is Vertex-mode only -- unlike Mirror/Flip Shape it operates on the two literally-clicked
+## vertices, not a whole shape/face/layer selection.
+func _split_mode_active() -> bool:
+	return _tools.active_id() == ToolController.Id.EDIT and _tools.edit_mode() == EditTool.Mode.VERTEX
+
+
+## The face exactly 2 selected vertices should split, or -1 if there's no legal cut -- shared by
+## _refresh_split_enabled and _on_split_requested so the button is never enabled on a cut the op
+## then refuses. Reads the raw VERTEX selection bucket (SelectionModel.of_kind), not
+## _selected_vertex_set's flood-through-edges/faces union -- Split wants the two vertices the user
+## actually clicked.
+func _split_target() -> int:
+	var ids := _selection.of_kind(SelectionModel.Kind.VERTEX)
+	if ids.size() != 2:
+		return -1
+	return TopologyOps.split_candidate_face(_doc, ids[0], ids[1])
+
+
+## Split toolbar button/shortcut -- cuts the shape between exactly 2 selected non-adjacent vertices
+## into two faces along a new straight edge (see TopologyOps.split_face). Selection is left as-is:
+## both vertices still exist and are now adjacent in both halves, so _split_target() returns -1 on
+## the next refresh and the button self-greys, same as clicking it once already resolved the cut.
+func _on_split_requested() -> void:
+	if not _split_mode_active():
+		return
+	var ids := _selection.of_kind(SelectionModel.Kind.VERTEX)
+	var fid := _split_target()
+	if fid == -1:
+		return
+	_ctx.begin_change()
+	var nfid := TopologyOps.split_face(_doc, fid, ids[0], ids[1])
+	_ctx.end_change()
+	DebugLog.line("[split] f%d -> f%d + f%d" % [fid, fid, nfid])
+
+
+## Split is only meaningful in Vertex mode with exactly 2 non-adjacent vertices of one shape
+## selected -- called after every selection change (_on_selection_changed) and mode/model change so
+## the greyed-out state never goes stale, same pattern as _refresh_merge_vertices_enabled.
+func _refresh_split_enabled() -> void:
+	_toolbar.set_split_enabled(_split_mode_active() and _split_target() != -1)
+
+
 ## Like grid-cell/px-per-cell edits, this applies to the currently open document too, not just
 ## future new docs.
 func _on_curved_faces_changed(on: bool) -> void:
@@ -2872,6 +2917,7 @@ func _on_selection_changed() -> void:
 	_refresh_flip_shape_enabled()
 	_refresh_make_shape_enabled()
 	_refresh_merge_vertices_enabled()
+	_refresh_split_enabled()
 	_sync_paint_target_from_selection()
 	_sync_curve_kind_panel()
 	_resync_flat_recolor()
@@ -4702,6 +4748,7 @@ func _refresh_tool_ui() -> void:
 	_refresh_flip_shape_enabled()
 	_refresh_make_shape_enabled()
 	_refresh_merge_vertices_enabled()
+	_refresh_split_enabled()
 
 
 ## Recomputes ReferencePanel's Move/Crop toggle states from the Reference tool's actual state,
@@ -5278,6 +5325,7 @@ func _after_model_change() -> void:
 	_refresh_flip_shape_enabled()
 	_refresh_make_shape_enabled()
 	_refresh_merge_vertices_enabled()
+	_refresh_split_enabled()
 	_refresh_svg_merge_enabled()
 	_refresh_svg_weld_enabled()
 	_refresh_gradient_panel()

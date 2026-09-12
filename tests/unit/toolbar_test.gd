@@ -185,6 +185,43 @@ func test_mirror_shape_trigger_press_emits_menu_requested_with_global_rect() -> 
 	assert_eq(got[0], tb._mirror_shape_trigger_btn.get_global_rect())
 
 
+## Split lives in the grid column as a momentary action, same idiom as Merge/Make Shape -- outside
+## the exclusive tool-mode group and absent from _buttons (test_has_one_button_per_action's own
+## count is a mode-toggle button's own signature; a momentary action never bumps it).
+func test_split_button_lives_in_the_grid_column_outside_the_tool_group() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	assert_eq(tb._split_btn.get_parent(), tb._grid_group)
+	assert_false(tb._split_btn.toggle_mode)
+	assert_ne(tb._split_btn.button_group, tb.button_group())
+	assert_false(tb._buttons.values().has(tb._split_btn))
+
+
+func test_split_starts_disabled() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	assert_true(tb._split_btn.disabled)
+
+
+func test_set_split_enabled_toggles_button() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	tb.set_split_enabled(true)
+	assert_false(tb._split_btn.disabled)
+	tb.set_split_enabled(false)
+	assert_true(tb._split_btn.disabled)
+
+
+func test_split_press_emits_split_requested() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	tb._split_btn.disabled = false
+	var seen: Array[int] = []
+	tb.split_requested.connect(func() -> void: seen.append(1))
+	tb._split_btn.pressed.emit()
+	assert_eq(seen.size(), 1)
+
+
 ## set_flip_shape_enabled mirrors set_mirror_shape_enabled's single-button idiom exactly.
 func test_set_flip_shape_enabled_toggles_trigger_button() -> void:
 	var tb := ToolBar.new()
