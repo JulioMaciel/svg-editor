@@ -1167,6 +1167,94 @@ func test_ungrouping_preserves_the_groups_transform_and_opacity() -> void:
 	assert_true(is_equal_approx(child.opacity, expected_opacity))
 
 
+## --- Ungroup All: flatten a group, keeping the clicked group itself ---------------------------
+
+func test_ungroup_all_flattens_every_nested_group_into_the_clicked_one() -> void:
+	var shell := await _svg_shell()
+	var outer := shell._doc.svg.add(SvgNode.Kind.GROUP)
+	var a := _add_path(shell, "a", outer)
+	var inner := shell._doc.svg.add(SvgNode.Kind.GROUP, outer)
+	var b := _add_path(shell, "b", inner)
+	var deep := shell._doc.svg.add(SvgNode.Kind.GROUP, inner)
+	var c := _add_path(shell, "c", deep)
+	shell._on_svg_ungroup_all_requested(outer)
+	assert_true(shell._doc.svg.has(outer), "the clicked group itself survives")
+	assert_false(shell._doc.svg.has(inner))
+	assert_false(shell._doc.svg.has(deep))
+	# Paint order is the depth-first walk, so the flattened children read a, b, c.
+	assert_eq(shell._doc.svg.children_of(outer), PackedInt32Array([a, b, c]))
+
+
+func test_ungroup_all_preserves_each_nested_paths_world_transform_and_opacity() -> void:
+	var shell := await _svg_shell()
+	var outer := shell._doc.svg.add(SvgNode.Kind.GROUP)
+	var inner := shell._doc.svg.add(SvgNode.Kind.GROUP, outer)
+	var p := _add_path(shell, "p", inner)
+	# The clicked group's own transform must NOT be composed in -- it stays the parent.
+	shell._doc.svg.get_node(outer).transform = Transform2D(0.0, Vector2(3, 1))
+	shell._doc.svg.get_node(inner).transform = Transform2D(Vector2(2, 0), Vector2(0, 2), Vector2(5, -3))
+	shell._doc.svg.get_node(inner).opacity = 0.5
+	var node := shell._doc.svg.get_node(p)
+	var expected_world := shell._doc.svg.world_transform(p)
+	var expected_opacity := 0.5 * node.opacity
+	shell._on_svg_ungroup_all_requested(outer)
+	assert_true(shell._doc.svg.world_transform(p).is_equal_approx(expected_world))
+	assert_true(is_equal_approx(node.opacity, expected_opacity))
+
+
+## A clipped or hidden inner group cannot be dissolved without changing the picture (the clip lives
+## in that group's own space; dissolving a hidden one would make its children appear), so it moves
+## up whole instead -- the same three refusals as SvgSimplify._can_collapse.
+func test_ungroup_all_moves_a_clipped_or_hidden_inner_group_up_whole() -> void:
+	var shell := await _svg_shell()
+	var outer := shell._doc.svg.add(SvgNode.Kind.GROUP)
+	var wrapper := shell._doc.svg.add(SvgNode.Kind.GROUP, outer)
+	var hidden := shell._doc.svg.add(SvgNode.Kind.GROUP, wrapper)
+	shell._doc.svg.get_node(hidden).visible = false
+	var hidden_kid := _add_path(shell, "hidden_kid", hidden)
+	var clipped := shell._doc.svg.add(SvgNode.Kind.GROUP, wrapper)
+	var sp := SvgSubpath.new()
+	sp.closed = true
+	for at in [Vector2.ZERO, Vector2(4, 0), Vector2(4, 4), Vector2(0, 4)]:
+		sp.add_anchor(at)
+	var clip: Array[SvgSubpath] = [sp]
+	shell._doc.svg.get_node(clipped).clip_subpaths = clip
+	var clipped_kid := _add_path(shell, "clipped_kid", clipped)
+	shell._on_svg_ungroup_all_requested(outer)
+	assert_false(shell._doc.svg.has(wrapper), "the plain wrapper still dissolves")
+	assert_eq(shell._doc.svg.children_of(outer), PackedInt32Array([hidden, clipped]))
+	assert_eq(shell._doc.svg.children_of(hidden), PackedInt32Array([hidden_kid]))
+	assert_eq(shell._doc.svg.children_of(clipped), PackedInt32Array([clipped_kid]))
+
+
+func test_ungroup_all_on_a_group_with_no_nested_group_pushes_no_undo_step() -> void:
+	var shell := await _svg_shell()
+	var g := shell._doc.svg.add(SvgNode.Kind.GROUP)
+	_add_path(shell, "a", g)
+	shell._history.clear()
+	shell._on_svg_ungroup_all_requested(g)
+	assert_false(shell._history.can_undo())
+
+
+func test_ungroup_all_is_a_single_undo_step() -> void:
+	var shell := await _svg_shell()
+	var outer := shell._doc.svg.add(SvgNode.Kind.GROUP)
+	var inner := shell._doc.svg.add(SvgNode.Kind.GROUP, outer)
+	var a := _add_path(shell, "a", inner)
+	shell._history.clear()
+	shell._on_svg_ungroup_all_requested(outer)
+	shell._undo()
+	assert_true(shell._doc.svg.has(inner))
+	assert_eq(shell._doc.svg.get_node(a).parent_id, inner)
+
+
+func test_ungroup_all_on_a_path_does_nothing() -> void:
+	var shell := await _svg_shell()
+	var a := _add_path(shell, "a")
+	shell._on_svg_ungroup_all_requested(a)
+	assert_eq(shell._doc.svg.roots(), PackedInt32Array([a]))
+
+
 func test_grouping_is_a_single_undo_step() -> void:
 	var shell := await _svg_shell()
 	var a := _add_path(shell, "a")

@@ -176,6 +176,40 @@ func test_row_unhover_emits_node_hover_cleared() -> void:
 	assert_eq(got, [true])
 
 
+func test_a_group_row_context_menu_offers_both_ungroup_actions() -> void:
+	var p := _panel()
+	var t := SvgTree.new()
+	var g := t.add(SvgNode.Kind.GROUP)
+	t.add(SvgNode.Kind.PATH, g)
+	p.refresh(t)
+	p._open_menu(g)
+	assert_eq(p._menu.get_item_text(p._menu.get_item_index(4)), "Ungroup")
+	assert_eq(p._menu.get_item_text(p._menu.get_item_index(6)), "Ungroup All")
+	assert_false(p._menu.is_item_disabled(p._menu.get_item_index(6)))
+
+
+func test_a_path_row_context_menu_disables_both_ungroup_actions() -> void:
+	var p := _panel()
+	p.refresh(_tree_with(["a"]))
+	p._open_menu(1)
+	assert_true(p._menu.is_item_disabled(p._menu.get_item_index(4)))
+	assert_true(p._menu.is_item_disabled(p._menu.get_item_index(6)))
+
+
+func test_picking_ungroup_all_reports_upward_without_touching_the_tree() -> void:
+	var p := _panel()
+	var t := SvgTree.new()
+	var g := t.add(SvgNode.Kind.GROUP)
+	t.add(SvgNode.Kind.PATH, g)
+	p.refresh(t)
+	var got: Array = []
+	p.ungroup_all_requested.connect(func(id: int) -> void: got.append(id))
+	p._open_menu(g)
+	p._on_menu_id(6)
+	assert_eq(got, [g])
+	assert_eq(t.size(), 2, "the panel must not have flattened anything itself")
+
+
 func test_a_hidden_or_locked_row_draws_dimmed() -> void:
 	var p := _panel()
 	var t := _tree_with(["shown", "hidden"])

@@ -252,6 +252,17 @@ Gradients reuse the exact two paths a grid face uses, so they look identical acr
   three side-tag axes, the parent-name pattern — none of which means anything against a node tree.
   What the two genuinely share is row drawing, hover, the trash glyph and inline rename, and both
   get that from `PanelRow`. Rows read top-of-picture first.
+  A group row's context menu carries **two** dissolve actions, and they are opposites rather than
+  degrees of each other: **Ungroup** (`_on_svg_ungroup_requested`) removes the CLICKED group and
+  leaves any group nested inside it untouched, while **Ungroup All**
+  (`_on_svg_ungroup_all_requested`) KEEPS the clicked group and flattens everything below it —
+  every descendant path becomes a direct child of it in paint order and every group inside is
+  removed. Both compose a dissolved group's transform *and* opacity into what moves up (see the
+  Simplify structure pass below for why that is exact, not an approximation); Ungroup All
+  additionally refuses to dissolve an inner group that is clipped, `needs_raster`, or hidden —
+  `SvgSimplify._can_collapse`'s three refusals — and moves such a group up whole instead, since
+  dissolving one would visibly change the picture. A group with nothing nested inside it is a
+  no-op that pushes no undo step.
 - **`features/svg_selection.gd`** — a sibling of `SelectionModel`, not a fourth `Kind` inside it:
   that is read as "vertices / edges / faces" in hundreds of places, and a node is a different axis.
   Also carries the anchor selection, scoped to ONE node — two paths' anchors have no shared geometry

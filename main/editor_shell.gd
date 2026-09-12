@@ -636,6 +636,7 @@ func _build_ui() -> void:
 	_svg_tree_panel.lower_requested.connect(_on_svg_lower_requested)
 	_svg_tree_panel.group_requested.connect(_on_svg_group_requested)
 	_svg_tree_panel.ungroup_requested.connect(_on_svg_ungroup_requested)
+	_svg_tree_panel.ungroup_all_requested.connect(_on_svg_ungroup_all_requested)
 	_svg_tree_panel.node_hover_requested.connect(_on_svg_node_hover)
 	_svg_tree_panel.node_hover_cleared.connect(_on_svg_node_hover_cleared)
 	_svg_actions.paste_requested.connect(_paste_svg)
@@ -1397,6 +1398,67 @@ func _on_svg_ungroup_requested(id: int) -> void:
 	_ctx.end_change()
 	_svg_selection.select_many(freed)
 	_after_svg_change()
+
+
+## Flattens a group: every descendant PATH becomes a direct child of the clicked group, in paint
+## order, and every group INSIDE it is removed. The clicked group itself survives -- that is the
+## whole difference from Ungroup, which dissolves the clicked group and leaves inner ones nested.
+## Each moved node composes every dissolved ancestor's transform AND opacity, for the same reason
+## Ungroup does (see _on_svg_ungroup_requested); the clicked group's own transform/opacity are NOT
+## composed in, since it stays the parent.
+##
+## An inner group that cannot be dissolved without changing the picture is instead kept WHOLE and
+## moved up as a unit: one with a clip of its own (the clip lives in that group's space, with
+## nowhere to put it on a child), a `needs_raster` one (a raster unit draw_list never descends
+## into), or a HIDDEN one (dissolving it would make its children appear). Same three refusals as
+## SvgSimplify._can_collapse -- see .claude/docs/SVG_ASSETS.md.
+func _on_svg_ungroup_all_requested(id: int) -> void:
+	var n := _svg_node(id)
+	if n == null or not n.is_group():
+		return
+	var moved: Array[Dictionary] = []
+	var dissolved := PackedInt32Array()
+	for child in n.children:
+		_collect_flattened(child, Transform2D.IDENTITY, 1.0, moved, dissolved)
+	if dissolved.is_empty():
+		return  # nothing nested to remove: a no-op edit pushes no undo step
+	_ctx.begin_change()
+	var kept := PackedInt32Array()
+	for i in moved.size():
+		var entry: Dictionary = moved[i]
+		var node := _doc.svg.get_node(int(entry["id"]))
+		if node == null:
+			continue
+		node.transform = (entry["xform"] as Transform2D) * node.transform
+		node.opacity = float(entry["opacity"]) * node.opacity
+		# Index i keeps the walk's own order: the ones already moved occupy 0..i-1, so this lands
+		# right after them and the groups still to be removed trail behind.
+		_doc.svg.reparent(node.id, id, i)
+		kept.append(node.id)
+	# Outer-first, so removing an outer group takes its nested ones with it -- hence the has() guard.
+	for gid in dissolved:
+		if _doc.svg.has(gid):
+			_doc.svg.remove(gid)
+	_ctx.end_change()
+	_svg_selection.select_many(kept)
+	_after_svg_change()
+
+
+## Depth-first over `id` and its subtree, in paint order: appends every node that must move up to
+## `out` (each with the composed transform/opacity of the groups being dissolved above it), and
+## every group being dissolved to `dissolved`. Recursion is bounded by the tree's own depth, which
+## SvgTree keeps acyclic by construction (see SvgTree._rebuild_links).
+func _collect_flattened(id: int, xform: Transform2D, opacity: float,
+		out: Array[Dictionary], dissolved: PackedInt32Array) -> void:
+	var n := _doc.svg.get_node(id)
+	if n == null:
+		return
+	if n.is_group() and not n.has_clip() and not n.needs_raster and n.visible:
+		dissolved.append(id)
+		for child in n.children:
+			_collect_flattened(child, xform * n.transform, opacity * n.opacity, out, dissolved)
+		return
+	out.append({"id": id, "xform": xform, "opacity": opacity})
 
 
 ## `ids` sorted by their current paint order under `parent`, so a batch reparent preserves the
@@ -2548,6 +2610,17 @@ func _surviving_panel_selection(panel: Dictionary) -> Dictionary:
 ## Falls back to the old cascading delete on its own when the vertex isn't degree-2 (dead end,
 ## junction, or already stripped bare by the face/edge deletes above).
 func _delete_selected() -> void:
+	if _doc.is_svg():
+		if _svg_selection.is_empty():
+			return
+		_ctx.begin_change()
+		for id in _svg_selection.ids():
+			_doc.svg.remove(id)
+		_svg_selection.clear()
+		_ctx.end_change()
+		_after_svg_change()
+		DebugLog.line("[delete] svg")
+		return
 	if _selection.is_empty():
 		return
 	_ctx.begin_change()

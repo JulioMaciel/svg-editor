@@ -24,6 +24,9 @@ signal raise_requested(id: int)
 signal lower_requested(id: int)
 signal group_requested(ids: PackedInt32Array)
 signal ungroup_requested(id: int)
+## Flatten a group instead of dissolving it: every descendant path moves up into the clicked group
+## and every group inside it goes away. See editor_shell._on_svg_ungroup_all_requested.
+signal ungroup_all_requested(id: int)
 ## Hovering a row -- preview that node (or, for a group, its whole subtree) on canvas, same
 ## per-element hover styling CanvasView already draws for a Layers panel row. See
 ## editor_shell._on_svg_node_hover.
@@ -159,6 +162,8 @@ func _open_menu(id: int) -> void:
 	_menu.set_item_disabled(_menu.get_item_index(3), _selected.size() < 2)
 	_menu.add_item("Ungroup", 4)
 	_menu.set_item_disabled(_menu.get_item_index(4), not node.is_group())
+	_menu.add_item("Ungroup All", 6)
+	_menu.set_item_disabled(_menu.get_item_index(6), not node.is_group())
 	_menu.add_separator()
 	_menu.add_item("Delete", 5)
 	_menu.position = Vector2i(get_global_mouse_position()) + get_window().position
@@ -185,6 +190,8 @@ func _on_menu_id(id: int) -> void:
 			ungroup_requested.emit(target)
 		5:
 			delete_requested.emit(target)
+		6:
+			ungroup_all_requested.emit(target)
 
 
 ## One tree row. Glyph columns left to right: chevron (groups only), eye, lock, then the name; the
