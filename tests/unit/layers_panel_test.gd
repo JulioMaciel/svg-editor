@@ -1135,7 +1135,7 @@ func test_hole_row_has_no_eye_hotspot() -> void:
 	panel.shape_preview_alpha_requested.connect(func(seed_id: int, at: Vector2) -> void: alpha_got.append(seed_id))
 	hole_row._gui_input(_right_click(Vector2(hole_row._eye_x() + 2.0, 13.0)))
 	assert_empty(alpha_got)
-	assert_eq(panel._shape_popup.get_item_text(8), "Remove Hole")  # the normal context menu opened instead
+	assert_eq(panel._shape_popup.get_item_text(9), "Remove Hole")  # the normal context menu opened instead
 
 
 func test_shape_row_eye_hover_tooltip_hints_right_click_elsewhere_falls_back() -> void:
@@ -1688,30 +1688,31 @@ func test_shape_row_right_click_single_selection_shows_expected_menu() -> void:
 	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
 	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
-	# no border/hole yet, flat fill -- Duplicate/Delete/sep/4 Select .../sep/Add Border/Add Hole/
+	# no border/hole yet, flat fill -- Duplicate/Delete/Move to Layer/sep/4 Select .../sep/Add Border/Add Hole/
 	# Mark as Tint Target/sep/Copy Painting/Paste Painting/sep/Left/Center/Right/sep/Top/Center/
 	# Bottom/sep/Inner/Outer/sep/Use Parent Name/sep/Make Component (eligible, see
 	# ShapeComponentOps.can_become_shape_component)
-	assert_eq(panel._shape_popup.item_count, 29)
+	assert_eq(panel._shape_popup.item_count, 30)
 	assert_eq(panel._shape_popup.get_item_text(0), "Duplicate")
 	assert_eq(panel._shape_popup.get_item_text(1), "Delete")
-	assert_eq(panel._shape_popup.get_item_text(3), "Select Vertices")
-	assert_eq(panel._shape_popup.get_item_text(4), "Select Edges")
-	assert_eq(panel._shape_popup.get_item_text(5), "Select Faces")
-	assert_eq(panel._shape_popup.get_item_text(6), "Select Shape")
-	assert_eq(panel._shape_popup.get_item_text(8), "Add Border")
-	assert_eq(panel._shape_popup.get_item_text(9), "Add Hole")
-	assert_eq(panel._shape_popup.get_item_text(10), "Mark as Tint Target")
-	assert_eq(panel._shape_popup.get_item_text(12), "Copy Painting")
-	assert_eq(panel._shape_popup.get_item_text(13), "Paste Painting")
-	assert_eq(panel._shape_popup.get_item_text(15), "Left")
-	assert_eq(panel._shape_popup.get_item_text(16), "Center")
-	assert_eq(panel._shape_popup.get_item_text(17), "Right")
-	assert_eq(panel._shape_popup.get_item_text(19), "Top")
-	assert_eq(panel._shape_popup.get_item_text(20), "Center")
-	assert_eq(panel._shape_popup.get_item_text(21), "Bottom")
-	assert_eq(panel._shape_popup.get_item_text(23), "Inner")
-	assert_eq(panel._shape_popup.get_item_text(24), "Outer")
+	assert_eq(panel._shape_popup.get_item_text(2), "Move to Layer")
+	assert_eq(panel._shape_popup.get_item_text(4), "Select Vertices")
+	assert_eq(panel._shape_popup.get_item_text(5), "Select Edges")
+	assert_eq(panel._shape_popup.get_item_text(6), "Select Faces")
+	assert_eq(panel._shape_popup.get_item_text(7), "Select Shape")
+	assert_eq(panel._shape_popup.get_item_text(9), "Add Border")
+	assert_eq(panel._shape_popup.get_item_text(10), "Add Hole")
+	assert_eq(panel._shape_popup.get_item_text(11), "Mark as Tint Target")
+	assert_eq(panel._shape_popup.get_item_text(13), "Copy Painting")
+	assert_eq(panel._shape_popup.get_item_text(14), "Paste Painting")
+	assert_eq(panel._shape_popup.get_item_text(16), "Left")
+	assert_eq(panel._shape_popup.get_item_text(17), "Center")
+	assert_eq(panel._shape_popup.get_item_text(18), "Right")
+	assert_eq(panel._shape_popup.get_item_text(20), "Top")
+	assert_eq(panel._shape_popup.get_item_text(21), "Center")
+	assert_eq(panel._shape_popup.get_item_text(22), "Bottom")
+	assert_eq(panel._shape_popup.get_item_text(24), "Inner")
+	assert_eq(panel._shape_popup.get_item_text(25), "Outer")
 
 
 func test_shape_row_context_menu_disables_paste_painting_until_something_copied() -> void:
@@ -1912,7 +1913,7 @@ func test_hole_row_remove_hole_action_emits_shape_remove_hole_requested() -> voi
 	assert_true(hole_row.is_hole)
 	hole_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
 	hole_row._gui_input(_right_click(Vector2(hole_row._name_x() + 5.0, 13.0)))
-	assert_eq(panel._shape_popup.get_item_text(8), "Remove Hole")
+	assert_eq(panel._shape_popup.get_item_text(9), "Remove Hole")
 	var got: Array[int] = []
 	panel.shape_remove_hole_requested.connect(func(seed_id: int) -> void: got.append(seed_id))
 	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.REMOVE_HOLE)
@@ -1954,7 +1955,7 @@ func test_shape_row_context_menu_offers_remove_tint_target_once_marked() -> void
 	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
 	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
-	assert_eq(panel._shape_popup.get_item_text(10), "Remove Tint Target")
+	assert_eq(panel._shape_popup.get_item_text(11), "Remove Tint Target")
 	var got: Array = []
 	panel.shape_tint_target_requested.connect(func(seed_id: int, value: bool) -> void: got.append([seed_id, value]))
 	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.UNMARK_TINT_TARGET)
@@ -2200,9 +2201,9 @@ func test_shape_row_context_menu_omits_border_item_once_shape_already_has_one() 
 	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)  # the parent shape's own row
 	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
 	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
-	assert_eq(panel._shape_popup.item_count, 28)  # no Add Border (already has one), but Add Hole IS offered (no cap on holes) -- then Mark as Tint Target (flat fill), plus sep/Copy+Paste Painting/sep/Left/Center/Right/sep/Top/Center/Bottom/sep/Inner/Outer/sep/Use Parent Name/sep/Make Component
-	assert_eq(panel._shape_popup.get_item_text(8), "Add Hole")
-	assert_eq(panel._shape_popup.get_item_text(9), "Mark as Tint Target")
+	assert_eq(panel._shape_popup.item_count, 29)  # Duplicate/Delete/Move to Layer, then no Add Border (already has one), but Add Hole IS offered (no cap on holes) -- then Mark as Tint Target (flat fill), plus sep/Copy+Paste Painting/sep/Left/Center/Right/sep/Top/Center/Bottom/sep/Inner/Outer/sep/Use Parent Name/sep/Make Component
+	assert_eq(panel._shape_popup.get_item_text(9), "Add Hole")
+	assert_eq(panel._shape_popup.get_item_text(10), "Mark as Tint Target")
 
 
 func test_border_row_right_click_shows_remove_border_item() -> void:
@@ -2221,11 +2222,11 @@ func test_border_row_right_click_shows_remove_border_item() -> void:
 	assert_true(border_row.is_border)
 	border_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
 	border_row._gui_input(_right_click(Vector2(border_row._name_x() + 5.0, 13.0)))
-	assert_eq(panel._shape_popup.item_count, 27)
-	assert_eq(panel._shape_popup.get_item_text(8), "Remove Border")
-	assert_eq(panel._shape_popup.get_item_text(9), "Reset Border Shape")
-	assert_true(panel._shape_popup.is_item_disabled(9))  # a freshly derived Border has no hand edits to drop
-	assert_eq(panel._shape_popup.get_item_text(10), "Mark as Tint Target")
+	assert_eq(panel._shape_popup.item_count, 28)
+	assert_eq(panel._shape_popup.get_item_text(9), "Remove Border")
+	assert_eq(panel._shape_popup.get_item_text(10), "Reset Border Shape")
+	assert_true(panel._shape_popup.is_item_disabled(10))  # a freshly derived Border has no hand edits to drop
+	assert_eq(panel._shape_popup.get_item_text(11), "Mark as Tint Target")
 	var got: Array[int] = []
 	panel.shape_remove_border_requested.connect(func(seed_id: int) -> void: got.append(seed_id))
 	panel._on_shape_popup_action(LayersPanel._ShapeMenuId.REMOVE_BORDER)
@@ -2381,7 +2382,7 @@ func test_shape_row_right_click_two_same_layer_shapes_emits_group_requested() ->
 	row2 = panel._list.get_child(2)
 	row2.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
 	row2._gui_input(_right_click(Vector2(row2._name_x() + 5.0, 13.0)))
-	assert_eq(panel._shape_popup.item_count, 1)  # both shapes -- just Group
+	assert_eq(panel._shape_popup.item_count, 2)  # both shapes -- Group + Move to Layer
 	assert_eq(panel._shape_popup.get_item_text(0), "Group")
 	var got: Array = []
 	panel.group_requested.connect(func(lid: int, member_ids: Array[int]) -> void: got.append([lid, member_ids]))
@@ -2390,6 +2391,141 @@ func test_shape_row_right_click_two_same_layer_shapes_emits_group_requested() ->
 	assert_eq(got[0][0], id)
 	assert_size(got[0][1], 2)
 	assert_eq(panel._selected_shape_keys.size(), 0)  # cleared after grouping
+
+
+## --- "Move to Layer" submenu (see LayerMenu, shapes_move_to_layer_requested) -------------------
+## Rows are looked up by id/type rather than by child index in this block: several of these tests
+## add a layer after the first refresh, which reshuffles every index (rows are rebuilt top-first).
+
+func _layer_row_for(panel: LayersPanel, layer_id: int) -> LayersPanel._Row:
+	for child in panel._list.get_children():
+		if child is LayersPanel._Row and (child as LayersPanel._Row).layer_id == layer_id:
+			return child
+	return null
+
+
+func _shape_rows_of(panel: LayersPanel) -> Array:
+	var out: Array = []
+	for child in panel._list.get_children():
+		if child is LayersPanel._ShapeRow:
+			out.append(child)
+	return out
+
+
+func test_shape_row_move_to_layer_submenu_lists_layers_and_grays_out_the_source() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var src := doc.layers.order()[0]
+	var other := doc.layers.add("Other")
+	var sub := doc.layers.add_sub_layer(other, "Sub")
+	TopologyOps.add_default_shape(doc, Vector2i(4, 4), 2, src, Color.RED)
+	panel.refresh(doc, src)
+	var row := _layer_row_for(panel, src)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	var shape_row: LayersPanel._ShapeRow = _shape_rows_of(panel)[0]
+	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
+	var item_idx := panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.MOVE_TO_LAYER)
+	assert_false(panel._shape_popup.is_item_disabled(item_idx))  # two other layers to move onto
+	assert_eq(panel._move_menu.item_count, 3)
+	assert_true(panel._move_menu.is_item_disabled(panel._move_menu.get_item_index(src)))  # already there
+	assert_false(panel._move_menu.is_item_disabled(panel._move_menu.get_item_index(other)))
+	assert_false(panel._move_menu.is_item_disabled(panel._move_menu.get_item_index(sub)))
+
+
+func test_shape_row_move_to_layer_item_disabled_when_document_has_one_layer() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var only := doc.layers.order()[0]
+	TopologyOps.add_default_shape(doc, Vector2i(4, 4), 2, only, Color.RED)
+	panel.refresh(doc, only)
+	var row: LayersPanel._Row = panel._list.get_child(0)
+	row.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+	row._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+	await _await_frames(1)
+	var shape_row: LayersPanel._ShapeRow = panel._list.get_child(1)
+	shape_row.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	shape_row._gui_input(_right_click(Vector2(shape_row._name_x() + 5.0, 13.0)))
+	# Shown-but-disabled rather than omitted, so the action stays discoverable.
+	var item_idx := panel._shape_popup.get_item_index(LayersPanel._ShapeMenuId.MOVE_TO_LAYER)
+	assert_true(panel._shape_popup.is_item_disabled(item_idx))
+
+
+func test_move_menu_pick_emits_every_selected_shape_in_one_batch() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _two_shapes_expanded(panel)
+	var doc: AssetDocument = s["doc"]
+	var target := doc.layers.add("Target")
+	await _await_frames(1)
+	for i in [0, 1]:
+		var r: LayersPanel._ShapeRow = _shape_rows_of(panel)[i]
+		r.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+		r._gui_input(_ctrl_click(Vector2(r._name_x() + 5.0, 13.0)))
+		await _await_frames(1)
+	assert_eq(panel._selected_shape_keys.size(), 2)
+	var got: Array = []
+	panel.shapes_move_to_layer_requested.connect(func(seed_ids: Array[int], lid: int) -> void: got.append([seed_ids, lid]))
+	panel._on_move_menu_action(target)
+	assert_eq(got.size(), 1)
+	assert_size(got[0][0], 2)
+	assert_eq(got[0][1], target)
+	assert_eq(panel._selected_shape_keys.size(), 0)  # one-shot, same as every other row action
+
+
+func test_move_menu_pick_skips_shapes_already_on_the_target() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var s := _two_shapes_expanded(panel)
+	var src: int = s["id"]
+	await _await_frames(1)
+	var row1: LayersPanel._ShapeRow = _shape_rows_of(panel)[0]
+	row1.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	row1._gui_input(_ctrl_click(Vector2(row1._name_x() + 5.0, 13.0)))
+	await _await_frames(1)
+	var got: Array = []
+	panel.shapes_move_to_layer_requested.connect(func(seed_ids: Array[int], lid: int) -> void: got.append([seed_ids, lid]))
+	panel._on_move_menu_action(src)  # the layer it's already on -- nothing to move
+	assert_empty(got)                # so the shell never pushes a dead undo step
+	assert_eq(panel._selected_shape_keys.size(), 0)
+
+
+func test_cross_layer_multi_select_right_click_offers_move_but_not_group() -> void:
+	var panel := LayersPanel.new()
+	_mount(panel)
+	var doc := AssetDocument.new()
+	var a := doc.layers.order()[0]
+	var b := doc.layers.add("B")
+	TopologyOps.add_default_shape(doc, Vector2i(4, 4), 2, a, Color.RED)
+	TopologyOps.add_default_shape(doc, Vector2i(20, 20), 2, b, Color.BLUE)
+	panel.refresh(doc, a)
+	for i in [0, 1]:  # expand both layer rows (b is top-first, so its row comes first)
+		var lrow: LayersPanel._Row = panel._list.get_child(i * 2)
+		lrow.size = Vector2(200.0, LayersPanel._Row.ROW_H)
+		lrow._gui_input(_click(Vector2(LayersPanel._Row.CHEVRON_X, 13.0)))
+		await _await_frames(1)
+	var b_shape: LayersPanel._ShapeRow = panel._list.get_child(1)
+	b_shape.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	b_shape._gui_input(_ctrl_click(Vector2(b_shape._name_x() + 5.0, 13.0)))
+	await _await_frames(1)
+	var a_shape: LayersPanel._ShapeRow = panel._list.get_child(3)
+	a_shape.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	a_shape._gui_input(_ctrl_click(Vector2(a_shape._name_x() + 5.0, 13.0)))
+	await _await_frames(1)
+	assert_eq(panel._selected_shape_keys.size(), 2)
+	a_shape = panel._list.get_child(3)
+	a_shape.size = Vector2(200.0, LayersPanel._ShapeRow.ROW_H)
+	a_shape._gui_input(_right_click(Vector2(a_shape._name_x() + 5.0, 13.0)))
+	# Group needs one common source layer; Move to Layer does not -- so only the latter is offered.
+	assert_eq(panel._shape_popup.item_count, 1)
+	assert_eq(panel._shape_popup.get_item_text(0), "Move to Layer")
+	# Both source layers stay enabled: moving onto either one consolidates the rest there.
+	assert_false(panel._move_menu.is_item_disabled(panel._move_menu.get_item_index(a)))
+	assert_false(panel._move_menu.is_item_disabled(panel._move_menu.get_item_index(b)))
 
 
 ## --- Cross-session persistence (set_asset_key/rekey_asset/_persist_state) ---------------------

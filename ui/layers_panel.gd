@@ -35,6 +35,12 @@ extends VBoxContainer
 ## disabled for a Border row -- it always renders directly under its parent, nothing to reorder) —
 ## not trash-deletable, a shape is removed via its geometry, not this row.
 ##
+## Any shape-row right-click (one row or a whole multi-select, same-layer or not) also offers
+## "Move to Layer >" -- a submenu of every layer/sub-layer in this panel's own tree order (see
+## LayerMenu.populate) that reassigns the whole selection onto the chosen one in a single undo step,
+## the menu counterpart of dragging a shape row onto a layer row. See
+## shapes_move_to_layer_requested / _add_move_to_layer_submenu.
+##
 ## Multiple shape rows can also be grouped: right-click on a multi-selected set of ≥2 same-layer
 ## rows offers "Group", which creates a SUB-LAYER (see LayerData.parent_id, TopologyOps.create_group)
 ## and reassigns the selected shapes onto it -- a "Group" is a sub-layer, not a separate data concept
@@ -101,6 +107,13 @@ signal shape_reorder_requested(layer_id: int, seed_id: int, target_seed_id: int,
 ## (not one of its shape children) -- moves the whole shape unit there, see
 ## TopologyOps.move_shape_to_layer.
 signal shape_move_to_layer_requested(seed_id: int, target_layer_id: int)
+## Right-click "Move to Layer > <layer>" on 1..N multi-selected shape rows -- reassigns every
+## selected shape unit (its Border and Holes included, see TopologyOps.move_shape_to_layer) onto
+## `target_layer_id` in one undo step. The menu counterpart of the drag-and-drop
+## shape_move_to_layer_requested above, which stays single-shape; the destination list is built by
+## LayerMenu.populate so it mirrors this panel's own layer/sub-layer tree. Unlike "Group", the
+## selected rows need NOT share a source layer.
+signal shapes_move_to_layer_requested(seed_ids: Array[int], target_layer_id: int)
 ## Right-click "Group" on ≥2 multi-selected same-layer shape rows -- creates a sub-layer of
 ## `layer_id` and reassigns `member_ids` onto it (see TopologyOps.create_group, CLAUDE.md "Groups
 ## are sub-layers").
@@ -182,7 +195,8 @@ enum _MenuId { SELECT_ALL, DUPLICATE, COPY, MERGE_DOWN, MOVE_SELECTION, ADD_SUBL
 enum _ShapePopupMode { MULTI, SINGLE }
 enum _ShapeMenuId { DUPLICATE, DELETE, SELECT_VERTICES, SELECT_EDGES, SELECT_FACES, SELECT_SHAPE, ADD_BORDER, REMOVE_BORDER, RESET_BORDER, ADD_HOLE, REMOVE_HOLE, MARK_TINT_TARGET, UNMARK_TINT_TARGET,
 	SIDE_H_LEFT, SIDE_H_CENTER, SIDE_H_RIGHT, SIDE_V_TOP, SIDE_V_CENTER, SIDE_V_BOTTOM, SIDE_R_INNER, SIDE_R_OUTER, USE_PARENT_NAME, COPY_PAINTING, PASTE_PAINTING,
-	MAKE_SHAPE_COMPONENT, REMOVE_SHAPE_COMPONENT, ADD_SHAPE_INSTANCE, SHAPE_SWAP_HORIZONTAL, SHAPE_ALLOW_OVERRIDES, SHAPE_LOCK_COLORS, DETACH_SHAPE_INSTANCE }
+	MAKE_SHAPE_COMPONENT, REMOVE_SHAPE_COMPONENT, ADD_SHAPE_INSTANCE, SHAPE_SWAP_HORIZONTAL, SHAPE_ALLOW_OVERRIDES, SHAPE_LOCK_COLORS, DETACH_SHAPE_INSTANCE,
+	MOVE_TO_LAYER }  # the "Move to Layer" submenu's own parent item -- the chosen layer arrives on `_move_menu.id_pressed` instead, see _on_move_menu_action
 enum _MultiMenuId { GROUP }
 
 var _list := VBoxContainer.new()
@@ -227,6 +241,10 @@ var _selected_layer_ids: Dictionary = {}  # layer_id -> true; ONLY meaningful fo
 var has_painting_clipboard: bool = false
 var _shape_popup: PopupMenu
 var _shape_popup_mode := _ShapePopupMode.SINGLE
+## The "Move to Layer" submenu hanging off `_shape_popup` -- one item per layer/sub-layer, item id =
+## layer id (see LayerMenu.populate). Rebuilt on every context-menu open, since both the layer tree
+## and which rows must be grayed out depend on the current document and selection.
+var _move_menu: PopupMenu
 var _mouse_over := false  # see try_rename_selected's doc
 
 
@@ -260,6 +278,10 @@ func _ready() -> void:
 	_shape_popup = PopupMenu.new()
 	_shape_popup.id_pressed.connect(_on_shape_popup_action)
 	add_child(_shape_popup)
+
+	_move_menu = PopupMenu.new()
+	_move_menu.id_pressed.connect(_on_move_menu_action)
+	_shape_popup.add_child(_move_menu)
 
 
 ## Switches which asset's persisted UI state (expand + multi-select) this panel reads/writes --
@@ -744,6 +766,7 @@ func _on_shape_context(layer_id: int, seed_id: int, screen_pos: Vector2) -> void
 		_shape_popup.clear()
 		_shape_popup.add_item("Duplicate", _ShapeMenuId.DUPLICATE)
 		_shape_popup.add_item("Delete", _ShapeMenuId.DELETE)
+		_add_move_to_layer_submenu()
 		_shape_popup.add_separator()
 		_shape_popup.add_item("Select Vertices", _ShapeMenuId.SELECT_VERTICES)
 		_shape_popup.add_item("Select Edges", _ShapeMenuId.SELECT_EDGES)
@@ -831,15 +854,63 @@ func _on_shape_context(layer_id: int, seed_id: int, screen_pos: Vector2) -> void
 		_shape_popup.position = Vector2i(screen_pos)
 		_shape_popup.popup()
 		return
+	# "Group" needs one common source layer (TopologyOps.create_group refuses a mixed set), but
+	# "Move to Layer" does not -- every selected shape lands on the same target regardless of where
+	# it came from. So a cross-layer multi-select still gets a menu, just without Group.
+	var same_layer := true
 	for k in _selected_shape_keys:
 		var d: Dictionary = _selected_shape_keys[k]
 		if int(d["layer_id"]) != layer_id:
-			return
+			same_layer = false
+			break
 	_shape_popup_mode = _ShapePopupMode.MULTI
 	_shape_popup.clear()
-	_shape_popup.add_item("Group", _MultiMenuId.GROUP)
+	if same_layer:
+		_shape_popup.add_item("Group", _MultiMenuId.GROUP)
+	_add_move_to_layer_submenu()
 	_shape_popup.position = Vector2i(screen_pos)
 	_shape_popup.popup()
+
+
+## Appends the "Move to Layer" submenu item to the already-cleared `_shape_popup`, listing every
+## layer/sub-layer in this panel's own tree order (LayerMenu.populate). The selection's single
+## source layer is grayed out as a no-op; once the selection spans two or more layers nothing is,
+## since moving onto any of them consolidates the rest there. The parent item itself is disabled
+## when that leaves no destination at all (a one-layer document) -- shown-but-disabled rather than
+## omitted, so the action stays discoverable.
+##
+## Rebuilt on every open: `_shape_popup.clear()` drops the submenu ITEM (the `_move_menu` node stays
+## a child of the popup), and both the layer tree and the grayed-out set are selection-dependent.
+func _add_move_to_layer_submenu() -> void:
+	var sources: Dictionary[int, bool] = {}
+	for k in _selected_shape_keys:
+		var d: Dictionary = _selected_shape_keys[k]
+		sources[int(d["layer_id"])] = true
+	var disabled: Dictionary[int, bool] = {}
+	if sources.size() == 1:
+		disabled = sources
+	var total := LayerMenu.populate(_move_menu, _doc, disabled)
+	_shape_popup.add_submenu_node_item("Move to Layer", _move_menu, _ShapeMenuId.MOVE_TO_LAYER)
+	_shape_popup.set_item_disabled(_shape_popup.get_item_index(_ShapeMenuId.MOVE_TO_LAYER), total <= disabled.size())
+
+
+## A destination was picked from the "Move to Layer" submenu (`id` IS the layer id, see
+## LayerMenu.populate) -- reassigns every shape in this panel's own multi-select onto it at once,
+## whether that's one row or many and whether or not they shared a source layer. Shapes already on
+## the target are dropped here rather than in the shell, so the batch the shell gets is never a
+## no-op (which would otherwise push a dead undo step, see CLAUDE.md "Every persisted document
+## mutation is an undo step"). Clears the multi-select afterwards, the same one-shot convention
+## every other shape-row action follows -- the keys are "layer:seed" pairs and every one of them
+## just went stale.
+func _on_move_menu_action(id: int) -> void:
+	var seed_ids: Array[int] = []
+	for k in _selected_shape_keys:
+		var d: Dictionary = _selected_shape_keys[k]
+		if int(d["layer_id"]) != id:
+			seed_ids.append(int(d["seed_id"]))
+	clear_selection()
+	if not seed_ids.is_empty():
+		shapes_move_to_layer_requested.emit(seed_ids, id)
 
 
 ## Replaces this panel's whole multi-select with just one shape row, exactly as a plain click on it
@@ -871,6 +942,8 @@ func clear_selection() -> void:
 func _on_shape_popup_action(id: int) -> void:
 	match _shape_popup_mode:
 		_ShapePopupMode.MULTI:
+			if id != _MultiMenuId.GROUP:
+				return  # "Move to Layer" reports through _move_menu's own id_pressed, not this one
 			var member_ids: Array[int] = []
 			var lid := -1
 			for k in _selected_shape_keys:
@@ -880,6 +953,8 @@ func _on_shape_popup_action(id: int) -> void:
 			clear_selection()
 			group_requested.emit(lid, member_ids)
 		_ShapePopupMode.SINGLE:
+			if id == _ShapeMenuId.MOVE_TO_LAYER:
+				return  # submenu parent item -- the real action arrives on _move_menu.id_pressed
 			var only_key: String = _selected_shape_keys.keys()[0]
 			var d: Dictionary = _selected_shape_keys[only_key]
 			var seed_id: int = int(d["seed_id"])

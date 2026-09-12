@@ -461,6 +461,28 @@ multi-shape layer), and **right-click** opens a layer z-order menu (`TopologyOps
 `send_layer_*` over the already-family-aware `LayerStore.reorder`) instead of the Face/Shape arrange
 menu, whose within-layer face ordering does nothing when the whole layer is selected.
 
+**Reassigning shapes to another layer: four entry points, two ops, one menu builder.**
+`TopologyOps.move_shape_to_layer` (one shape unit — its Border and Holes ride along) and
+`move_selection_to_layer` (the raw canvas selection) are the only two mutations; everything else is
+UI. The entry points are the Layers panel's drag-a-shape-row-onto-a-layer-row
+(`shape_move_to_layer_requested`, single shape), a layer row's "Move Selection Here"
+(`move_selection_requested`), the shape-row right-click's **"Move to Layer >"** submenu
+(`shapes_move_to_layer_requested`, 1..N multi-selected rows, one undo step for the batch), and the
+canvas right-click arrange menu's own copy of that submenu (Face/Shape/Layer mode,
+`_on_canvas_move_menu_action`). Both submenus are built by **`ui/layer_menu.gd`**
+(`LayerMenu.populate`) so the destination list is identical: top-first z-order, each layer followed
+by its own indented sub-layers, **item id = layer id** (no parallel index table, unlike
+`_ARRANGE_MENU_ACTIONS`). Three rules worth keeping: (1) a submenu's pick arrives on the SUBMENU's
+`id_pressed`, never the parent popup's — both parent handlers explicitly ignore the submenu's own
+parent-item id, since a layer id would otherwise be read as a menu action; (2) the *panel* drops
+shapes already sitting on the target before emitting, so the shell's batch is never a no-op and
+never pushes a dead undo step (see "Every persisted document mutation is an undo step"); (3) the
+sole source layer is grayed out, but a selection already spread across two or more layers grays out
+nothing — moving onto any one of them consolidates the rest there. A cross-layer multi-select gets
+the menu WITHOUT "Group" (`TopologyOps.create_group` needs one common parent), which is why
+`LayersPanel._on_shape_context` no longer bails out on one. A Shape Component/Instance refuses to
+move at all (its geometry is resynced from its master's layer every tick) and flashes the row red.
+
 **Layers panel per-row preview alpha.** Right-click a layer or shape row's own eye icon (not the
 row body — that still opens the normal context menu) to open `PreviewAlphaPopup`
 (`ui/preview_alpha_popup.gd`): a floating slider, 20/40/60/80/100%, that dims that one element's

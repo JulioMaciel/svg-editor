@@ -72,6 +72,11 @@ const _ARRANGE_MENU_ACTIONS: Array[StringName] = [
 	ShortcutActions.SEL_SEND_BACKWARD, ShortcutActions.SEL_SEND_TO_BACK,
 ]
 
+## The arrange menu's "Move to Layer" submenu parent item -- deliberately outside
+## _ARRANGE_MENU_ACTIONS' index range (ids there ARE array indices), since the chosen layer reports
+## through _canvas_move_menu's own id_pressed instead. See _on_canvas_arrange_menu.
+const _ARRANGE_MOVE_TO_LAYER := 1000
+
 ## Layer-mode right-click menu item order (index = PopupMenu item id) -> the TopologyOps layer
 ## z-order op it runs, see _on_layer_arrange_menu_action. Deliberately NOT ShortcutActions entries
 ## like _ARRANGE_MENU_ACTIONS above: these 4 are menu-only, with no keyboard binding to share.
@@ -213,6 +218,7 @@ var _tile_grid_popup: TileGridScalePopup
 var _mirror_shape_popup: DirectionPickerPopup  # opened by the toolbar's single Mirror Shape trigger button
 var _flip_shape_popup: DirectionPickerPopup  # opened by the toolbar's single Flip Shape trigger button
 var _shape_picker_popup: ShapePickerPopup  # opened by right-clicking the toolbar's Add Square button
+var _canvas_move_menu: PopupMenu  # the arrange menu's "Move to Layer" submenu -- item id = layer id, see LayerMenu
 var _arrange_menu: PopupMenu  # right-click Bring to Front/Forward/Send Backward/to Back on a Face/Shape-mode hit
 var _layer_arrange_menu: PopupMenu  # the Layer-mode counterpart: same 4 ops on the whole layer's z-order
 var _new_kind_menu: PopupMenu  # opened by "New" -- which kind (grid/SVG) to create, see NewKind
@@ -480,6 +486,10 @@ func _build_ui() -> void:
 	add_child(_arrange_menu)
 	_arrange_menu.id_pressed.connect(_on_arrange_menu_action)
 
+	_canvas_move_menu = PopupMenu.new()
+	_canvas_move_menu.id_pressed.connect(_on_canvas_move_menu_action)
+	_arrange_menu.add_child(_canvas_move_menu)
+
 	_layer_arrange_menu = PopupMenu.new()
 	add_child(_layer_arrange_menu)
 	for i in _LAYER_ARRANGE_LABELS.size():
@@ -605,6 +615,7 @@ func _build_ui() -> void:
 	_layers.shape_rename_requested.connect(_on_shape_rename_requested)
 	_layers.shape_reorder_requested.connect(_on_shape_reorder_requested)
 	_layers.shape_move_to_layer_requested.connect(_on_shape_move_to_layer_requested)
+	_layers.shapes_move_to_layer_requested.connect(_on_shapes_move_to_layer_requested)
 	_layers.shape_add_border_requested.connect(_on_shape_add_border_requested)
 	_layers.shape_remove_border_requested.connect(_on_shape_remove_border_requested)
 	_layers.shape_reset_border_requested.connect(_on_shape_reset_border_requested)
@@ -3354,7 +3365,8 @@ func _on_canvas_middle_clicked(at: Vector2) -> void:
 ## right-click a different meaning there -- dissolve/insert/straighten -- left untouched). Hitting
 ## something not already selected selects it first (Shape mode still expands to the whole
 ## connected component via EditTool.ensure_selected), then opens the menu for the resulting
-## face/edge selection.
+## face/edge selection. The menu also carries a "Move to Layer" submenu, see
+## _add_canvas_move_to_layer_submenu.
 func _on_canvas_arrange_menu(_cell: Vector2i) -> void:
 	if _tools.active_id() != ToolController.Id.EDIT:
 		return
@@ -3377,10 +3389,46 @@ func _on_canvas_arrange_menu(_cell: Vector2i) -> void:
 		var combos := _shortcuts.display_strings(action)
 		var hint := " (%s)" % combos[0] if not combos.is_empty() else ""
 		_arrange_menu.add_item(ShortcutActions.label(action) + hint, i)
+	_arrange_menu.add_separator()
+	_add_canvas_move_to_layer_submenu()
 	_arrange_menu.popup(Rect2i(Vector2i(get_global_mouse_position()), Vector2i.ZERO))
 
 
+## The canvas arrange menu's own "Move to Layer" submenu -- same destination list the Layers panel's
+## shape rows offer (LayerMenu.populate), so right-clicking shapes on the canvas can reassign them
+## without going through the dock. The selection's single owning layer is grayed out as a no-op;
+## a selection already spread across two or more layers grays out nothing, since moving onto any one
+## of them consolidates the rest there. Rebuilt on every open: `_arrange_menu.clear()` above drops
+## the submenu item (the `_canvas_move_menu` node stays a child), and both the layer tree and the
+## grayed-out set depend on the current document and selection.
+func _add_canvas_move_to_layer_submenu() -> void:
+	var disabled: Dictionary[int, bool] = {}
+	var owners := _selected_layer_ids()
+	if owners.size() == 1:
+		disabled[owners[0]] = true
+	var total := LayerMenu.populate(_canvas_move_menu, _doc, disabled)
+	_arrange_menu.add_submenu_node_item("Move to Layer", _canvas_move_menu, _ARRANGE_MOVE_TO_LAYER)
+	_arrange_menu.set_item_disabled(_arrange_menu.get_item_index(_ARRANGE_MOVE_TO_LAYER), total <= disabled.size())
+
+
+## A destination was picked from the arrange menu's "Move to Layer" submenu (`id` IS the layer id) --
+## moves the raw canvas selection there, the same op the Layers panel's own "Move Selection Here"
+## runs (see _on_layer_move_selection), so a Shape-mode right-click moves whole shapes (its selection
+## already holds every face AND edge of the component) while Face mode moves just the picked faces.
+func _on_canvas_move_menu_action(id: int) -> void:
+	if _selection.is_empty():
+		return
+	_ctx.begin_change()
+	TopologyOps.move_selection_to_layer(_doc, _selection, id)
+	_ctx.end_change()
+	DebugLog.line("[layers] moved canvas selection to L%d" % id)
+	_refresh_layers()
+	_canvas.queue_redraw()
+
+
 func _on_arrange_menu_action(id: int) -> void:
+	if id < 0 or id >= _ARRANGE_MENU_ACTIONS.size():
+		return  # the "Move to Layer" submenu parent -- its own id_pressed carries the real action
 	var action := _ARRANGE_MENU_ACTIONS[id]
 	if _dispatch.has(action):
 		_dispatch[action].call()
@@ -4811,6 +4859,33 @@ func _on_shape_move_to_layer_requested(seed_id: int, target_layer_id: int) -> vo
 	if moved:
 		_refresh_layers()
 		_canvas.queue_redraw()
+
+
+## Layers panel "Move to Layer > <layer>" (right-click, 1..N multi-selected shape rows) -- the
+## menu counterpart of the drag-a-row-onto-a-layer path above, and the only path that moves more
+## than one shape at a time. ONE undo step for the whole batch; the panel has already dropped any
+## shape that's already on the target, so this never pushes a dead step (see CLAUDE.md "Every
+## persisted document mutation is an undo step"). A Shape Component/Instance is skipped with the
+## same red row flash the single-shape path gives, since its geometry is resynced from its master's
+## own layer every tick (see .claude/docs/COMPONENTS.md).
+func _on_shapes_move_to_layer_requested(seed_ids: Array[int], target_layer_id: int) -> void:
+	var movable: Array[int] = []
+	for seed_id in seed_ids:
+		if ShapeComponentOps.is_shape_component(_doc, seed_id) or ShapeComponentOps.is_shape_instance(_doc, seed_id):
+			_layers.flash_shape_warning(seed_id, "A Shape Component/Instance must stay on its own layer")
+			continue
+		movable.append(seed_id)
+	if movable.is_empty():
+		return
+	_ctx.begin_change()
+	var moved := 0
+	for seed_id in movable:
+		if TopologyOps.move_shape_to_layer(_doc, seed_id, target_layer_id):
+			moved += 1
+	_ctx.end_change()
+	DebugLog.line("[layers] moved %d shape(s) to L%d" % [moved, target_layer_id])
+	_refresh_layers()
+	_canvas.queue_redraw()
 
 
 ## Layers panel "Group" (multi-selected shape rows, right-click): creates a sub-layer and

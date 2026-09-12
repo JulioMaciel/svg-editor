@@ -1699,3 +1699,75 @@ func test_copy_as_grid_numbers_past_a_collision() -> void:
 	shell._on_fs_copy_as_grid("vector")
 	shell._on_fs_copy_as_grid("vector")
 	assert_true(shell._store.has("vector_grid2"))
+
+
+## --- "Move to Layer" (Layers panel shape rows + the canvas arrange menu) -----------------------
+
+func test_shapes_move_to_layer_moves_every_shape_in_one_undo_step() -> void:
+	var shell := await _mount_shell()
+	var src: int = shell._doc.layers.order()[0]
+	var target := shell._doc.layers.add("Target")
+	var f1 := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, src, Color.RED)
+	var f2 := TopologyOps.add_default_shape(shell._doc, Vector2i(20, 20), 2, src, Color.BLUE)
+	shell._history.clear()
+	shell._on_shapes_move_to_layer_requested([f1, f2], target)
+	assert_eq(shell._doc.faces.get_face(f1).layer, target)
+	assert_eq(shell._doc.faces.get_face(f2).layer, target)
+	# One entry for the whole batch, not one per shape -- a single Ctrl+Z puts both back.
+	assert_true(shell._history.can_undo())
+	shell._undo()
+	assert_eq(shell._doc.faces.get_face(f1).layer, src)
+	assert_eq(shell._doc.faces.get_face(f2).layer, src)
+	assert_false(shell._history.can_undo())
+
+
+func test_shapes_move_to_layer_carries_the_border_along() -> void:
+	var shell := await _mount_shell()
+	var src: int = shell._doc.layers.order()[0]
+	var target := shell._doc.layers.add("Target")
+	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 4, src, Color.RED)
+	var border := TopologyOps.add_border(shell._doc, fid)
+	shell._on_shapes_move_to_layer_requested([fid], target)
+	assert_eq(shell._doc.faces.get_face(border).layer, target)  # see TopologyOps.move_shape_to_layer
+
+
+func test_shapes_move_to_layer_refuses_a_shape_instance() -> void:
+	var shell := await _mount_shell()
+	var src: int = shell._doc.layers.order()[0]
+	var target := shell._doc.layers.add("Target")
+	var master := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 4, src, Color.RED)
+	ShapeComponentOps.set_shape_component_master(shell._doc, master, true)
+	var inst := ShapeComponentOps.add_shape_instance(shell._doc, master)
+	shell._history.clear()
+	shell._on_shapes_move_to_layer_requested([inst], target)
+	assert_eq(shell._doc.faces.get_face(inst).layer, src)  # still on its master's layer
+	assert_false(shell._history.can_undo())                # and no dead undo step
+
+
+func test_canvas_move_menu_moves_the_selection_and_is_undoable() -> void:
+	var shell := await _mount_shell()
+	var src: int = shell._doc.layers.order()[0]
+	var target := shell._doc.layers.add("Target")
+	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(4, 4), 2, src, Color.RED)
+	shell._selection.add(SelectionModel.Kind.FACE, fid)
+	shell._history.clear()
+	shell._on_canvas_move_menu_action(target)
+	assert_eq(shell._doc.faces.get_face(fid).layer, target)
+	shell._undo()
+	assert_eq(shell._doc.faces.get_face(fid).layer, src)
+
+
+func test_canvas_move_menu_ignores_an_empty_selection() -> void:
+	var shell := await _mount_shell()
+	var target := shell._doc.layers.add("Target")
+	shell._history.clear()
+	shell._on_canvas_move_menu_action(target)
+	assert_false(shell._history.can_undo())
+
+
+func test_arrange_menu_action_ignores_the_move_to_layer_submenu_id() -> void:
+	var shell := await _mount_shell()
+	# The submenu's parent item id is deliberately outside _ARRANGE_MENU_ACTIONS' index range --
+	# it must not index that array (the real pick arrives on _canvas_move_menu.id_pressed).
+	shell._on_arrange_menu_action(EditorShell._ARRANGE_MOVE_TO_LAYER)
+	assert_false(shell._history.can_undo())
