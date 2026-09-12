@@ -2,7 +2,7 @@ class_name SvgSimplify
 extends RefCounted
 ## Tolerance-driven cleanup of an SVG tree: structure, degenerate geometry, lossy anchor reduction,
 ## and fully-hidden shapes. Pure static logic, a sibling of SvgFlatten/SvgToGrid/SvgMerge -- no UI,
-## no Settings, no store. See .claude/docs/SVG_ASSETS.md "Merge and Simplify".
+## no Settings, no store. See .claude/docs/SVG_ASSETS.md "Merge, Weld and Simplify".
 ##
 ## `preview()` is literally `run()` against a round-tripped clone (`SvgTree.from_json(tree.to_json
 ## ())`), discarded -- one implementation, so what the dialog promises and what the button does can
@@ -38,7 +38,7 @@ class Options extends RefCounted:
 	var degenerate := true
 	var reduce_anchors := true
 	var drop_hidden := true
-	## Exported texels -- converted to a per-node LOCAL tolerance by _local_tolerance, since a node
+	## Exported texels -- converted to a per-node LOCAL tolerance by local_tolerance, since a node
 	## inside a heavily scaled group needs a proportionally smaller local tolerance to move the same
 	## amount on screen.
 	var tolerance_texels := DEFAULT_TOLERANCE_TEXELS
@@ -233,7 +233,7 @@ static func _degenerate_pass(tree: SvgTree, scope: Dictionary[int, bool], px_per
 				n.subpaths = []
 				changed = true
 			continue
-		var local_tol := _local_tolerance(tree, id, px_per_cell, 1.0)
+		var local_tol := local_tolerance(tree, id, px_per_cell, 1.0)
 		var stroked := n.has_stroke()
 		var kept: Array[SvgSubpath] = []
 		for sp in n.subpaths:
@@ -262,7 +262,7 @@ static func _degenerate_pass(tree: SvgTree, scope: Dictionary[int, bool], px_per
 ## inside a 100x-scaled group needs a 100x smaller local tolerance to move the same amount on screen.
 ## `texels` lets the anchor-reduction pass reuse this with the user's own slider value; the
 ## degenerate pass always uses a fixed, conservative 1-texel worth since it has no slider of its own.
-static func _local_tolerance(tree: SvgTree, id: int, px_per_cell: int, texels: float) -> float:
+static func local_tolerance(tree: SvgTree, id: int, px_per_cell: int, texels: float) -> float:
 	var scale := SvgFlatten.transform_scale(tree.world_transform(id))
 	if scale < 1e-6:
 		scale = 1e-6
@@ -321,7 +321,7 @@ static func _reduce_pass(tree: SvgTree, scope: Dictionary[int, bool], px_per_cel
 		var n := tree.get_node(id)
 		if n == null or n.kind != SvgNode.Kind.PATH or n.locked:
 			continue
-		var local_tol := _local_tolerance(tree, id, px_per_cell, tolerance_texels)
+		var local_tol := local_tolerance(tree, id, px_per_cell, tolerance_texels)
 		if local_tol <= 0.0:
 			continue
 		for sp in n.subpaths:

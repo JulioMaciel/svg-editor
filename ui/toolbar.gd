@@ -24,6 +24,7 @@ signal merge_vertices_requested                     ## Merge Vertices button pre
 signal add_shape_menu_requested(global_rect: Rect2)  ## right-click on Add Square -- shell opens ShapePickerPopup near global_rect
 signal add_capsule_vertical_requested                ## right-click on Add Capsule -- places the alternate (vertical) orientation instead
 signal svg_merge_requested(global_rect: Rect2)      ## SVG Merge button pressed -- shell opens SvgMergeDialog near global_rect, acts on the SVG selection, else the whole document
+signal svg_weld_requested(global_rect: Rect2)       ## SVG Weld button pressed -- shell opens SvgWeldDialog near global_rect, acts on the SVG selection, else the whole document
 signal svg_simplify_requested(global_rect: Rect2)   ## SVG Simplify button pressed -- shell opens SvgSimplifyDialog near global_rect
 signal svg_filter_toggled(on: bool, global_rect: Rect2)  ## SVG Filter button toggled -- shell shows/hides SvgFilterPanel near global_rect
 signal svg_colors_toggled(on: bool, global_rect: Rect2)  ## SVG Colors button toggled -- shell shows/hides SvgColorsPanel near global_rect
@@ -59,6 +60,7 @@ var _flip_shape_trigger_btn: ToolButton
 var _make_shape_btn: ToolButton
 var _merge_vertices_btn: ToolButton
 var _svg_merge_btn: ToolButton
+var _svg_weld_btn: ToolButton
 var _svg_filter_btn: ToolButton
 var _svg_colors_btn: ToolButton
 ## The two kind-scoped tool columns -- see _ready and set_kind.
@@ -223,7 +225,7 @@ Enter finishes, Esc discards")
 	# Cleanup actions -- momentary, not tool-mode toggles, so built like Make Shape/Merge
 	# Vertices above rather than through _add() (which would join the exclusive _group and steal
 	# the active-tool highlight). Act on the current SVG selection if there is one, else the whole
-	# document -- see .claude/docs/SVG_ASSETS.md "Merge and Simplify".
+	# document -- see .claude/docs/SVG_ASSETS.md "Merge, Weld and Simplify".
 	var cleanup_row := HBoxContainer.new()
 	cleanup_row.add_theme_constant_override(&"separation", 4)
 	var svg_merge := ToolButton.new()
@@ -250,7 +252,24 @@ Selection if any, else the whole document")
 		cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	vb.add_child(cleanup_row)
 
-	# Filter / Colors -- both PERSISTENT overlay toggles (unlike Merge/Simplify above, which are
+	# Weld -- a real boolean union (Geometry2D.merge_polygons) rather than Merge's lossless subpath
+	# stack, so it gets its own full-width row rather than squeezing a third half-width button into
+	# cleanup_row above. Reuses the MAKE_SHAPE glyph ("build one shape out of parts") rather than
+	# adding a new one, per the project's icon-reuse rule.
+	var svg_weld := ToolButton.new()
+	svg_weld.setup(ToolButton.Glyph.MAKE_SHAPE, "Weld", PackedStringArray(),
+		RichTooltip.title("Merge Paths (Weld)") + "
+Fuses shapes of the same or similar colour that overlap or touch into ONE outline --
+dissolves the shared boundary (unlike Merge) and refits to the fewest anchors
+Lossy: sliders control colour and anchor tolerance
+Selection if any, else the whole document")
+	svg_weld.toggle_mode = false  # momentary action, not a persistent tool/overlay toggle
+	svg_weld.disabled = true  # shell enables it once SvgMerge.plan(...) would produce a group at MAX_COLOR_TOLERANCE
+	svg_weld.pressed.connect(func() -> void: svg_weld_requested.emit(svg_weld.get_global_rect()))
+	vb.add_child(svg_weld)
+	_svg_weld_btn = svg_weld
+
+	# Filter / Colors -- both PERSISTENT overlay toggles (unlike Merge/Simplify/Weld above, which are
 	# momentary actions), so toggle_mode stays true: pressed means "the matching floating panel is
 	# open". Built outside _add() for the same reason the cleanup row is -- neither may join the
 	# exclusive _group, which would unpress whichever tool mode is active the moment either opens.
@@ -349,6 +368,14 @@ func set_merge_vertices_enabled(enabled: bool) -> void:
 func set_svg_merge_enabled(enabled: bool) -> void:
 	if _svg_merge_btn != null:
 		_svg_merge_btn.disabled = not enabled
+
+
+## Greys out the SVG Weld button -- same enablement rule as Merge (they share the same grouping,
+## SvgMerge.plan), kept as its own setter since Weld can be disabled independently of Merge's own
+## button state if a future change ever needs that.
+func set_svg_weld_enabled(enabled: bool) -> void:
+	if _svg_weld_btn != null:
+		_svg_weld_btn.disabled = not enabled
 
 
 ## Resyncs the Filter button's pressed state without emitting `svg_filter_toggled` -- the shell calls

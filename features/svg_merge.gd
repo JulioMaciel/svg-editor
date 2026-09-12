@@ -2,7 +2,7 @@ class_name SvgMerge
 extends RefCounted
 ## Merges same-OR-SIMILAR-coloured SVG PATH nodes that overlap or touch into ONE node. Pure static
 ## logic, a sibling of SvgFlatten/SvgToGrid -- no UI, no Settings, no store. See
-## .claude/docs/SVG_ASSETS.md "Merge and Simplify".
+## .claude/docs/SVG_ASSETS.md "Merge, Weld and Simplify".
 ##
 ## Pixel-lossless ONLY at `color_tolerance == DEFAULT_COLOR_TOLERANCE` (today's original behaviour --
 ## the epsilon that just absorbs SVG import colour drift). Above that, the caller has asked to trade
@@ -178,7 +178,7 @@ static func apply(tree: SvgTree, groups: Array[PackedInt32Array]) -> Dictionary:
 	for group in groups:
 		if group.size() < 2:
 			continue
-		var ordered := _sort_by_order(group, order_map)
+		var ordered := _sort_by_ids(group, order_map)
 		if ordered.size() < 2:
 			continue
 		var target_id: int = ordered[ordered.size() - 1]
@@ -273,7 +273,7 @@ static func apply(tree: SvgTree, groups: Array[PackedInt32Array]) -> Dictionary:
 		kept.append(target_id)
 		group_count += 1
 
-	var pruned_groups := _prune_emptied(tree, touched_parents)
+	var pruned_groups := prune_emptied(tree, touched_parents)
 	return {"kept": kept, "removed": removed, "groups": group_count, "pruned_groups": pruned_groups}
 
 
@@ -376,7 +376,7 @@ static func _snapshot(tree: SvgTree, unit: float) -> Array[Dictionary]:
 		if n != null and not is_raster:
 			var g := SvgFlatten.node_geometry(n, entry["xform"], float(entry["opacity"]),
 				Vector2.ZERO, unit, clip, clipped)
-			region = _occupied_pieces(g["polygons"], g["holes"])
+			region = occupied_pieces(g["polygons"], g["holes"])
 			bbox = _bbox_of(region)
 		out.append({
 			"id": id, "order": order, "node": n, "needs_raster": is_raster,
@@ -389,8 +389,9 @@ static func _snapshot(tree: SvgTree, unit: float) -> Array[Dictionary]:
 
 ## `polys[i]` with `holes[i]` subtracted, flattened into one piece list -- what the node ACTUALLY
 ## paints, used for every overlap/interloper test so a shape never appears to "touch" through its own
-## hole.
-static func _occupied_pieces(polys: Array[PackedVector2Array], holes: Array[Array]) -> Array[PackedVector2Array]:
+## hole. Public rather than SvgSimplify's own small private copy of the same idiom, since this one is
+## also the form a caller building on `plan()`'s output (SvgWeld) would need for the same purpose.
+static func occupied_pieces(polys: Array[PackedVector2Array], holes: Array[Array]) -> Array[PackedVector2Array]:
 	var out: Array[PackedVector2Array] = []
 	for i in polys.size():
 		var pieces: Array[PackedVector2Array] = [polys[i]]
@@ -513,7 +514,7 @@ static func _uf_union(parent: PackedInt32Array, a: int, b: int) -> void:
 		parent[rb] = ra
 
 
-static func _sort_by_order(ids: PackedInt32Array, order_map: Dictionary[int, int]) -> PackedInt32Array:
+static func _sort_by_ids(ids: PackedInt32Array, order_map: Dictionary[int, int]) -> PackedInt32Array:
 	var pairs: Array = []
 	for id in ids:
 		if order_map.has(id):
@@ -525,12 +526,24 @@ static func _sort_by_order(ids: PackedInt32Array, order_map: Dictionary[int, int
 	return out
 
 
+## `ids` in ascending paint order, building its own draw_list order map -- the one-call convenience
+## form for a caller (SvgWeld) that only sorts once and has no reason to hoist a shared map the way
+## apply()'s per-group loop does via the private `_sort_by_ids`.
+static func sort_by_paint_order(tree: SvgTree, ids: PackedInt32Array) -> PackedInt32Array:
+	var order_map: Dictionary[int, int] = {}
+	var idx := 0
+	for entry in tree.draw_list(false, SAMPLE_UNIT):
+		order_map[int(entry["id"])] = idx
+		idx += 1
+	return _sort_by_ids(ids, order_map)
+
+
 ## Removes any group this run emptied, bottom-up, so a chain of now-empty ancestor groups collapses
 ## fully. Deliberately no "never prune the last remaining root" guard: unlike AssetDocument's grid
 ## layers (which must always number at least one) or SvgToGrid's freshly-minted layer list, SvgTree
 ## has no such invariant -- pruning it down to nothing is valid and already supported by
-## SvgTreePanel's own "Nothing here yet" empty state.
-static func _prune_emptied(tree: SvgTree, touched_parents: Array[int]) -> int:
+## SvgTreePanel's own "Nothing here yet" empty state. Public -- SvgWeld reuses this verbatim.
+static func prune_emptied(tree: SvgTree, touched_parents: Array[int]) -> int:
 	var pruned := 0
 	var seen: Dictionary[int, bool] = {}
 	var starts: Array[int] = []

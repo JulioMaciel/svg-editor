@@ -44,7 +44,7 @@ const MAX_SCALE := 32
 const BORDER_WIDTH_TOLERANCE := 0.25
 ## The refit pass's tolerance, in exported texels -- half a texel of deviation from the original
 ## curve, converted to each node's own local coordinate space by `_fit_tolerance` (same conversion
-## SvgSimplify._local_tolerance makes, kept as its own small copy -- see that file's own doc comment
+## SvgSimplify.local_tolerance makes, kept as its own small copy -- see that file's own doc comment
 ## on why these stay two independent pure-logic files).
 const FIT_TOLERANCE_TEXELS := 0.5
 
@@ -114,7 +114,7 @@ static func _fit_tree(tree: SvgTree, px_per_cell: int) -> Dictionary:
 
 
 ## Half a texel's worth of local-space slack, converted from the node's own world scale -- the exact
-## same formula SvgSimplify._local_tolerance uses for its own anchor-reduction pass (a node inside a
+## same formula SvgSimplify.local_tolerance uses for its own anchor-reduction pass (a node inside a
 ## heavily scaled group needs a proportionally smaller local tolerance to move the same amount on
 ## screen), kept as an independent copy here for the same "two small pure-logic files, no coupling"
 ## reason SvgSimplify's own doc comment gives.

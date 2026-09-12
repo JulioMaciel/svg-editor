@@ -165,10 +165,11 @@ var _svg_actions_section: DockSection
 var _svg_selection := SvgSelection.new()
 var _svg_simplify_dialog: SvgSimplifyDialog  # opened by the SVG toolbar's Simplify button
 var _svg_merge_dialog: SvgMergeDialog  # opened by the SVG toolbar's Merge button
-## Pending, uncommitted Merge/Simplify state -- see .claude/docs/SVG_ASSETS.md "Preview state" and
-## features/svg_preview_session.gd. Armed by _on_svg_merge_requested/_on_svg_simplify_preview_
-## requested, disarmed by _disarm_svg_preview (any SVG model change, undo/redo, or a document
-## switch).
+var _svg_weld_dialog: SvgWeldDialog  # opened by the SVG toolbar's Weld button
+## Pending, uncommitted Merge/Weld/Simplify state -- see .claude/docs/SVG_ASSETS.md "Preview state"
+## and features/svg_preview_session.gd. Armed by _on_svg_merge_requested/_on_svg_weld_requested/
+## _on_svg_simplify_preview_requested, disarmed by _disarm_svg_preview (any SVG model change,
+## undo/redo, or a document switch).
 var _svg_preview := SvgPreviewSession.new()
 ## Re-entry guard for _disarm_svg_preview: hiding either dialog re-enters it via that dialog's own
 ## `cancelled` signal.
@@ -520,6 +521,13 @@ func _build_ui() -> void:
 	_svg_merge_dialog.merge_confirmed.connect(_on_svg_merge_confirmed)
 	_svg_merge_dialog.cancelled.connect(_on_svg_merge_cancelled)
 
+	_svg_weld_dialog = SvgWeldDialog.new()
+	add_child(_svg_weld_dialog)
+	_svg_weld_dialog.preview_requested.connect(_on_svg_weld_preview_requested)
+	_svg_weld_dialog.compare_held.connect(_on_svg_weld_compare_held)
+	_svg_weld_dialog.weld_confirmed.connect(_on_svg_weld_confirmed)
+	_svg_weld_dialog.cancelled.connect(_on_svg_weld_cancelled)
+
 	_atlas_export.setup(_tex_ws.library)
 
 	_canvas.set_selection(_selection)
@@ -541,6 +549,7 @@ func _build_ui() -> void:
 	_toolbar.make_shape_requested.connect(_on_make_shape_requested)
 	_toolbar.merge_vertices_requested.connect(_on_merge_vertices_requested)
 	_toolbar.svg_merge_requested.connect(_on_svg_merge_requested)
+	_toolbar.svg_weld_requested.connect(_on_svg_weld_requested)
 	_toolbar.svg_simplify_requested.connect(_on_svg_simplify_requested)
 	_toolbar.svg_filter_toggled.connect(_on_svg_filter_toggled)
 	_toolbar.svg_colors_toggled.connect(_on_svg_colors_toggled)
@@ -1231,6 +1240,7 @@ func _apply_document_kind() -> void:
 	_svg_selection.clear()
 	_refresh_svg_tree()
 	_refresh_svg_merge_enabled()
+	_refresh_svg_weld_enabled()
 
 
 ## Repaints the SVG node dock from the live tree. The counterpart of _refresh_layers, and a no-op
@@ -1256,6 +1266,7 @@ func _on_svg_selection_changed(ids: PackedInt32Array) -> void:
 	_canvas.queue_redraw()
 	_refresh_status()
 	_refresh_svg_merge_enabled()
+	_refresh_svg_weld_enabled()
 
 
 ## Hovering an SVG-Nodes panel row: preview that node (or, for a group, its whole subtree -- see
@@ -1364,7 +1375,7 @@ func _on_svg_group_requested(ids: PackedInt32Array) -> void:
 ## transform AND opacity into each child before reparenting -- otherwise a transformed or
 ## semi-transparent group would silently drop that state, moving or fading its children on ungroup
 ## rather than leaving the picture unchanged (the same fix SvgSimplify's single-child-group collapse
-## needed -- see .claude/docs/SVG_ASSETS.md "Merge and Simplify").
+## needed -- see .claude/docs/SVG_ASSETS.md "Merge, Weld and Simplify").
 func _on_svg_ungroup_requested(id: int) -> void:
 	var n := _svg_node(id)
 	if n == null or not n.is_group():
@@ -1432,12 +1443,23 @@ func _refresh_svg_merge_enabled() -> void:
 	_toolbar.set_svg_merge_enabled(not (planned["groups"] as Array).is_empty())
 
 
-## Clears any armed Merge/Simplify preview: the session itself, the canvas's preview tree AND
-## merge-group highlight, and hides both dialogs. Idempotent and re-entry-guarded, since hiding
-## either dialog re-enters here via its own `cancelled` signal (SvgMergeDialog/SvgSimplifyDialog
-## both treat "hidden with no button pressed" as cancel, same as ComponentDeleteDialog). Called on
-## every real SVG model change (_after_svg_change), on undo/redo (_cancel_live_sessions), and on a
-## document switch (_apply_document_kind) -- see .claude/docs/SVG_ASSETS.md "Preview state".
+## Weld shares Merge's exact grouping (SvgMerge.plan) -- same widest-tolerance-reachable rule, its
+## own setter per ui/toolbar.gd's set_svg_weld_enabled doc comment.
+func _refresh_svg_weld_enabled() -> void:
+	if _doc == null or not _doc.is_svg():
+		_toolbar.set_svg_weld_enabled(false)
+		return
+	var planned := SvgMerge.plan(_doc.svg, _svg_scope(), SvgMerge.MAX_COLOR_TOLERANCE)
+	_toolbar.set_svg_weld_enabled(not (planned["groups"] as Array).is_empty())
+
+
+## Clears any armed Merge/Weld/Simplify preview: the session itself, the canvas's preview tree AND
+## merge-group highlight, and hides all three dialogs. Idempotent and re-entry-guarded, since hiding
+## any dialog re-enters here via its own `cancelled` signal (SvgMergeDialog/SvgWeldDialog/
+## SvgSimplifyDialog all treat "hidden with no button pressed" as cancel, same as
+## ComponentDeleteDialog). Called on every real SVG model change (_after_svg_change), on undo/redo
+## (_cancel_live_sessions), and on a document switch (_apply_document_kind) -- see
+## .claude/docs/SVG_ASSETS.md "Preview state".
 func _disarm_svg_preview() -> void:
 	if _disarming_svg_preview:
 		return
@@ -1446,6 +1468,7 @@ func _disarm_svg_preview() -> void:
 	_canvas.clear_svg_preview_tree()
 	_canvas.clear_svg_merge_preview()
 	_svg_merge_dialog.hide()
+	_svg_weld_dialog.hide()
 	_svg_simplify_dialog.hide()
 	_disarming_svg_preview = false
 
@@ -1540,6 +1563,7 @@ func _apply_svg_filter_criteria(c: SvgFilter.Criteria) -> void:
 	_canvas.queue_redraw()
 	_refresh_status()
 	_refresh_svg_merge_enabled()
+	_refresh_svg_weld_enabled()
 	_svg_filter_panel.set_match_count(matched.size(), _svg_filter_rows.size())
 	_apply_svg_filter_isolate(matched)
 
@@ -1720,11 +1744,84 @@ func _on_svg_merge_confirmed(color_tolerance: float) -> void:
 	_svg_selection.select_many(res["kept"])
 	_after_svg_change()  # also disarms the preview
 	_refresh_svg_merge_enabled()
+	_refresh_svg_weld_enabled()
 	_status.set_action_result("Merged %d shape(s) into %d, removed %d empty group(s)" %
 		[int(res["removed"]) + int(res["groups"]), int(res["groups"]), int(res["pruned_groups"])])
 
 
 func _on_svg_merge_cancelled() -> void:
+	_disarm_svg_preview()
+
+
+## Opens the dialog, seeded from Settings. `open()` itself fires the first `preview_requested`
+## synchronously, so `_on_svg_weld_preview_requested` has already armed the preview and called
+## `set_report()` before `open()` gets to sizing the popup -- same fix SvgMergeDialog needed.
+func _on_svg_weld_requested(at: Rect2) -> void:
+	if _doc == null or not _doc.is_svg():
+		return
+	var color_milli := Settings.get_int(SettingsKeys.SECTION_UI,
+		SettingsKeys.UI_SVG_WELD_COLOR_TOLERANCE_MILLI,
+		SettingsKeys.DEFAULT_SVG_WELD_COLOR_TOLERANCE_MILLI)
+	var anchor_milli := Settings.get_int(SettingsKeys.SECTION_UI,
+		SettingsKeys.UI_SVG_WELD_ANCHOR_TOLERANCE_MILLI,
+		SettingsKeys.DEFAULT_SVG_WELD_ANCHOR_TOLERANCE_MILLI)
+	_svg_weld_dialog.open(float(color_milli) / 1000.0, float(anchor_milli) / 1000.0, at.position)
+
+
+## Plans with SvgMerge.plan (grouping is not reimplemented -- see features/svg_weld.gd) and applies
+## SvgWeld against a throwaway clone at the two slider values, points the canvas at the result, and
+## hands the dialog its readout -- the exact mirror of _on_svg_merge_preview_requested. Never mutates
+## the document. Fires on load and on every debounced slider tick.
+func _on_svg_weld_preview_requested(color_tolerance: float, anchor_tolerance: float) -> void:
+	if _doc == null or not _doc.is_svg():
+		return
+	_svg_preview.arm_weld(_doc.svg, _svg_scope(), color_tolerance, _doc.px_per_cell, anchor_tolerance)
+	for line in _svg_preview.skipped:
+		DebugLog.line("[svg] weld skipped: %s" % line)
+	_canvas.set_svg_preview_tree(_svg_preview.tree)
+	_canvas.set_svg_merge_preview(_svg_preview.groups)
+	_svg_weld_dialog.set_report(_svg_preview.report, _svg_preview.max_shift, _svg_preview.skipped)
+
+
+func _on_svg_weld_compare_held(on: bool) -> void:
+	_canvas.set_svg_preview_bypass(on)
+
+
+func _on_svg_weld_confirmed(color_tolerance: float, anchor_tolerance: float) -> void:
+	if _doc == null or not _doc.is_svg():
+		return
+	Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_SVG_WELD_COLOR_TOLERANCE_MILLI,
+		roundi(color_tolerance * 1000.0))
+	Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_SVG_WELD_ANCHOR_TOLERANCE_MILLI,
+		roundi(anchor_tolerance * 1000.0))
+	# Precondition check BEFORE begin_change() -- it snapshots unconditionally, and a no-op run
+	# would otherwise leave a dead undo step (see CLAUDE.md "Every persisted document mutation is
+	# an undo step"), same guard _on_svg_merge_confirmed uses. Re-runs plan() itself rather than
+	# trusting the armed groups -- the user can drag a slider and hit Apply before the debounced
+	# preview tick catches up.
+	var planned := SvgMerge.plan(_doc.svg, _svg_scope(), color_tolerance)
+	var groups: Array[PackedInt32Array] = planned["groups"]
+	if groups.is_empty():
+		_status.set_action_result("Weld: nothing to weld")
+		_disarm_svg_preview()
+		return
+	_ctx.begin_change()
+	var res := SvgWeld.apply(_doc.svg, groups, _doc.px_per_cell, anchor_tolerance)
+	_ctx.end_change()
+	_svg_selection.select_many(res["kept"])
+	_after_svg_change()  # also disarms the preview
+	_refresh_svg_merge_enabled()
+	_refresh_svg_weld_enabled()
+	var welded: int = res["groups"]
+	if welded == 0:
+		_status.set_action_result("Weld: %d group(s) failed to verify, nothing changed" %
+			int(res["rejected"]))
+	else:
+		_status.set_action_result("Welded %d group(s) into %d shape(s), %d -> %d anchors" %
+			[welded, welded, int(res["anchors"]), int(res["anchors_after"])])
+
+
+func _on_svg_weld_cancelled() -> void:
 	_disarm_svg_preview()
 
 
@@ -1779,6 +1876,7 @@ func _on_svg_simplify_confirmed(opts: SvgSimplify.Options) -> void:
 	_svg_selection.retain_existing(_doc.svg)
 	_after_svg_change()  # also disarms the preview
 	_refresh_svg_merge_enabled()
+	_refresh_svg_weld_enabled()
 	var warnings: Array[String] = report["warnings"]
 	for line in warnings:
 		DebugLog.line("[svg] simplify: %s" % line)
@@ -4873,6 +4971,7 @@ func _after_model_change() -> void:
 	_refresh_make_shape_enabled()
 	_refresh_merge_vertices_enabled()
 	_refresh_svg_merge_enabled()
+	_refresh_svg_weld_enabled()
 	_refresh_gradient_panel()
 	_refresh_use_gradient_checkbox()
 	_sync_curve_kind_panel()  # a right-click straighten / 0-key cycle / handle-drag promotion retypes edges without touching the selection

@@ -375,6 +375,40 @@ func test_set_svg_merge_enabled_toggles_the_button() -> void:
 	assert_true(tb._svg_merge_btn.disabled)
 
 
+func test_svg_weld_button_lives_in_the_svg_column_outside_the_tool_group() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	assert_eq(tb._svg_weld_btn.get_parent(), tb._svg_group)
+	assert_false(tb._svg_weld_btn.toggle_mode)
+	assert_ne(tb._svg_weld_btn.button_group, tb.button_group())
+	assert_false(tb._buttons.values().has(tb._svg_weld_btn))
+
+
+func test_svg_weld_press_emits_svg_weld_requested_with_its_own_global_rect() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	tb._svg_weld_btn.disabled = false
+	var seen: Array[Rect2] = []
+	tb.svg_weld_requested.connect(func(r: Rect2) -> void: seen.append(r))
+	tb._svg_weld_btn.pressed.emit()
+	assert_eq(seen.size(), 1)
+
+
+func test_svg_weld_starts_disabled() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	assert_true(tb._svg_weld_btn.disabled)
+
+
+func test_set_svg_weld_enabled_toggles_the_button() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	tb.set_svg_weld_enabled(true)
+	assert_false(tb._svg_weld_btn.disabled)
+	tb.set_svg_weld_enabled(false)
+	assert_true(tb._svg_weld_btn.disabled)
+
+
 func test_svg_simplify_press_emits_svg_simplify_requested_with_its_own_global_rect() -> void:
 	var tb := ToolBar.new()
 	_mount(tb)

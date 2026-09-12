@@ -1245,6 +1245,62 @@ func test_svg_merge_cancelled_disarms_without_mutating() -> void:
 	assert_true(shell._canvas._svg_merge_groups.is_empty())
 
 
+## --- SVG Weld ----------------------------------------------------------------------------------
+## Same shape as SVG Merge's own block above -- Weld only mutates in _on_svg_weld_confirmed, and
+## reuses SvgMerge.plan for grouping, so its precondition-first / re-plan-on-confirm contracts are
+## identical.
+
+func test_svg_weld_preview_requested_arms_a_preview_without_mutating_or_pushing_undo() -> void:
+	var shell := await _svg_shell()
+	_add_square(shell, Vector2(0, 0), Vector2(4, 4), Color.RED)
+	_add_square(shell, Vector2(2, 2), Vector2(6, 6), Color.RED)
+	var v := shell._history.version()
+	shell._on_svg_weld_preview_requested(SvgMerge.DEFAULT_COLOR_TOLERANCE,
+		SvgWeld.DEFAULT_ANCHOR_TOLERANCE_TEXELS)
+	assert_eq(shell._doc.svg.size(), 2)  # not yet applied
+	assert_eq(shell._history.version(), v)
+	assert_eq(shell._svg_preview.kind, SvgPreviewSession.Kind.WELD)
+	assert_eq(shell._canvas._svg_merge_groups.size(), 1)
+	assert_eq((shell._svg_preview.tree as SvgTree).size(), 1)  # the CLONE is already welded
+
+
+func test_svg_weld_confirmed_is_one_undo_step_and_ctrl_z_restores_both_nodes() -> void:
+	var shell := await _svg_shell()
+	var a := _add_square(shell, Vector2(0, 0), Vector2(4, 4), Color.RED)
+	var b := _add_square(shell, Vector2(2, 2), Vector2(6, 6), Color.RED)
+	shell._on_svg_weld_preview_requested(SvgMerge.DEFAULT_COLOR_TOLERANCE,
+		SvgWeld.DEFAULT_ANCHOR_TOLERANCE_TEXELS)
+	shell._on_svg_weld_confirmed(SvgMerge.DEFAULT_COLOR_TOLERANCE, SvgWeld.DEFAULT_ANCHOR_TOLERANCE_TEXELS)
+	assert_eq(shell._doc.svg.size(), 1)
+	assert_false(shell._svg_preview.is_armed())
+	shell._undo()
+	assert_true(shell._doc.svg.has(a))
+	assert_true(shell._doc.svg.has(b))
+
+
+func test_svg_weld_with_nothing_to_weld_pushes_no_undo_entry() -> void:
+	var shell := await _svg_shell()
+	_add_square(shell, Vector2(0, 0), Vector2(4, 4), Color.RED)
+	_add_square(shell, Vector2(20, 20), Vector2(24, 24), Color.BLUE)  # disjoint AND different colour
+	var v := shell._history.version()
+	shell._on_svg_weld_confirmed(SvgMerge.DEFAULT_COLOR_TOLERANCE, SvgWeld.DEFAULT_ANCHOR_TOLERANCE_TEXELS)
+	assert_eq(shell._history.version(), v)
+	assert_eq(shell._doc.svg.size(), 2)
+
+
+func test_svg_weld_cancelled_disarms_without_mutating() -> void:
+	var shell := await _svg_shell()
+	var a := _add_square(shell, Vector2(0, 0), Vector2(4, 4), Color.RED)
+	var b := _add_square(shell, Vector2(2, 2), Vector2(6, 6), Color.RED)
+	shell._on_svg_weld_preview_requested(SvgMerge.DEFAULT_COLOR_TOLERANCE,
+		SvgWeld.DEFAULT_ANCHOR_TOLERANCE_TEXELS)
+	shell._on_svg_weld_cancelled()
+	assert_false(shell._svg_preview.is_armed())
+	assert_true(shell._doc.svg.has(a))
+	assert_true(shell._doc.svg.has(b))
+	assert_true(shell._canvas._svg_merge_groups.is_empty())
+
+
 func test_svg_simplify_preview_requested_arms_the_canvas_preview_without_mutating() -> void:
 	var shell := await _svg_shell()
 	var gid := shell._doc.svg.add(SvgNode.Kind.GROUP)  # empty -- structure pass would remove it

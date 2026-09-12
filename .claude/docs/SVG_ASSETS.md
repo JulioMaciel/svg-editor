@@ -490,14 +490,14 @@ for a grid doc, so `""` is what identifies one). `_Row._right_reserved_w()` coun
 — `PanelRow` budgets both the name text and the inline-rename `LineEdit` off that hook, so an
 uncounted chip would draw straight over the name.
 
-## Cleanup actions — Merge and Simplify
+## Cleanup actions — Merge, Weld and Simplify
 
-Two momentary action buttons in the SVG tool column's own cleanup row (`ToolBar._build_svg_group`,
-reusing the `MERGE_VERTICES`/`DECIMAL_GRID` glyphs — no new ones), acting on the current SVG
-selection if non-empty, else the whole document. Both are pure static logic in their own
-`features/` file (`SvgMerge`, `SvgSimplify`), siblings of `SvgFlatten`/`SvgToGrid`: `SvgTree` in,
-a report `Dictionary` out, no UI/Settings/store dependency, so the whole feature is unit-testable
-without a shell.
+Three momentary action buttons in the SVG tool column's own cleanup rows (`ToolBar._build_svg_group`,
+reusing the `MERGE_VERTICES`/`MAKE_SHAPE`/`DECIMAL_GRID` glyphs — no new ones), acting on the current
+SVG selection if non-empty, else the whole document. All three are pure static logic in their own
+`features/` file (`SvgMerge`, `SvgWeld`, `SvgSimplify`), siblings of `SvgFlatten`/`SvgToGrid`:
+`SvgTree` in, a report `Dictionary` out, no UI/Settings/store dependency, so the whole feature is
+unit-testable without a shell.
 
 ### Merge — `features/svg_merge.gd`
 
@@ -595,6 +595,78 @@ transformed into the target's local frame and appended first. A collapsed target
 "never prune the last root" guard, unlike the grid model's layer invariant: an empty `SvgTree` is
 valid and already supported by `SvgTreePanel`'s own "Nothing here yet" state.
 
+### Weld — `features/svg_weld.gd`
+
+The lossy, optimizing sibling of Merge: a REAL boolean union (`Geometry2D.merge_polygons`) that
+dissolves the shared boundary between overlapping/touching same-colour members, then refits the
+result to the fewest cubic-bezier segments via `BezierFit` (the same fitter `SvgToGrid` uses to keep
+a converted asset small — see "Converting an SVG asset to the grid model" above). Where Merge keeps
+every source anchor stacked (pixel-lossless at its default, but the anchor count never drops), Weld
+is unconditionally lossy and exists specifically to collapse anchor count.
+
+**Grouping is not reimplemented.** `SvgWeld.apply(tree, groups, px_per_cell, anchor_tolerance_texels)`
+takes `groups` straight from `SvgMerge.plan(tree, scope, color_tolerance)` — the identical
+eligibility gates, colour+`tint_target`+clip pairing, hole-subtracted overlap-or-touch test, colour-
+anchor split and z-order-safety run split all apply unchanged. This matters MORE for a union than for
+a stack: every one of those gates is what makes erasing the shared boundary safe rather than merely
+harmless-looking. Given them, a real union is strictly SAFER than the stack it replaces — it draws
+the identical picture (same eligibility: same-or-similar colour, opaque, no stroke, no gradient) while
+removing an internal seam that stacking leaves sitting there as dead geometry.
+
+**The union is ring-by-ring, not node-by-node**, because Godot's `Geometry2D` wrapper (Clipper
+underneath) takes exactly ONE simple ring per operand — there is no list-vs-list n-ary union in the
+API. Per member, `SvgFlatten.classify_rings` on its own raw local rings gives outer/hole roles
+directly (no round trip through hole-subtraction first). Every outer ring across the whole group is
+unioned pairwise to a fixpoint (`_union_fixpoint`): when two overlapping outers combine into ONE
+simple ring — the overwhelming common case for solid game-asset shapes — that IS the anchor-count
+win; when they don't (an exotic concave union that would legitimately enclose a new gap), they are
+simply left as two separate overlapping outer rings. This degrades gracefully rather than corrupting
+anything: two overlapping same-winding outer rings already render identically to their true union
+under this codebase's own NONZERO classification (the exact fact that makes Merge's stack
+pixel-lossless to begin with), so leaving a pair unmerged only forgoes that pair's own compression,
+never the picture.
+
+**Holes survive only where nothing else covers them.** For each member's own hole ring, every OTHER
+member's outer ring (never its own — the hole sits inside its own parent by construction, so
+subtracting that one would always empty it) is subtracted via `Geometry2D.clip_polygons`; whatever
+remains is unioned into the final hole set and subtracted from the outer union. A hole fully painted
+over by a same-colour sibling correctly disappears; a hole nothing else reaches survives unchanged.
+
+**Anchor cleanup + refit, per resulting ring**: Clipper's exact-duplicate/zero-length points are
+dropped first, at a fraction of the tolerance (`tol * 0.05`) deliberately far tighter than the refit
+tolerance itself — stripping real curvature samples here would starve `BezierFit` of the evidence it
+needs to recover a curve. `BezierFit.fit_subpath` then does the actual collapse: a welded circle-pair
+comes back as a handful of cubic segments instead of the flattened union's hundreds of straight
+points. `anchor_tolerance_texels` (its own slider, independent of Merge's colour slider, default
+`SvgWeld.DEFAULT_ANCHOR_TOLERANCE_TEXELS` matching `SvgSimplify.DEFAULT_TOLERANCE_TEXELS`) converts to
+a per-node LOCAL tolerance via `SvgSimplify.local_tolerance` (promoted to public for exactly this
+reuse) the same way Simplify's own anchor-reduction slider does.
+
+**Verify, don't assume** — the same idiom `SvgMerge.apply`'s winding check uses. Two independent
+gates, both `continue` (no mutation, the group counted in `rejected`) rather than approximate on
+failure:
+- **Area drift**: each fitted ring's sampled area may differ from its pre-fit union ring's area by at
+  most `perimeter * anchor_tolerance_texels_local * AREA_DRIFT_SLACK` — dimensionally "the whole
+  boundary moved by at most the tolerance along its length," loose enough that `BezierFit`'s own
+  normal, correct deviation never trips it, tight enough to catch a fitter blowup or a Clipper
+  degeneracy.
+- **Role consistency**: `SvgFlatten.ring_hole_flags` re-run over the FITTED ring set must reproduce
+  every ring's outer/hole role exactly as the union assigned it — catches a fit that reshuffled
+  containment.
+
+Winding is forced to the same absolute convention Merge establishes (outer → CCW, hole → CW) for the
+same reason: the stored subpaths get RE-classified by this exact rule on every future draw
+(`node_geometry` → `classify_rings`), so an inconsistent stored winding would misclassify itself
+later even though nothing else changed.
+
+`ui/svg_weld_dialog.gd` mirrors `ui/svg_merge_dialog.gd` exactly (same `PopupPanel` shape, debounced
+preview, "Hold to see original," Esc-cancels) with a second slider for anchor tolerance; both slider
+values round-trip through Settings (`UI_SVG_WELD_COLOR_TOLERANCE_MILLI`/
+`UI_SVG_WELD_ANCHOR_TOLERANCE_MILLI`). `SvgPreviewSession.arm_weld` is the direct counterpart of
+`arm_merge` — same "plan against the real tree, apply against a throwaway clone" shape, reusing the
+same `groups`/`skipped`/`max_shift` fields so the canvas's existing group-outline highlight
+(`CanvasView.set_svg_merge_preview`) works unmodified for Weld too.
+
 ### Simplify — `features/svg_simplify.gd`
 
 A tolerance-driven cleanup, opened via `ui/svg_simplify_dialog.gd` (a code-built `PopupPanel`, per
@@ -648,50 +720,52 @@ by dividing by that node's own world transform scale — a node inside a 100×-s
 
 ### Result surfacing
 
-Both actions report through `StatusBar.set_action_result` (a small transient-message API — the
-first of its kind in this app; token-guarded so a stale auto-clear timer can never wipe a newer
+All three actions report through `StatusBar.set_action_result` (a small transient-message API —
+the first of its kind in this app; token-guarded so a stale auto-clear timer can never wipe a newer
 message) and a `DebugLog.line("[svg] …")` line for the session log. A run that changes nothing
-(`SvgMerge.plan()` finds no group, or `SvgSimplify.preview()` reports `changed == false`) pushes NO
-undo entry — the precondition check runs entirely before `ToolContext.begin_change()`, which
-snapshots unconditionally (see CLAUDE.md "Every persisted document mutation is an undo step").
+(`SvgMerge.plan()` finds no group, `SvgWeld.apply()` welds nothing, or `SvgSimplify.preview()`
+reports `changed == false`) pushes NO undo entry — the precondition check runs entirely before
+`ToolContext.begin_change()`, which snapshots unconditionally (see CLAUDE.md "Every persisted
+document mutation is an undo step").
 
 ### Preview state
 
-Both buttons ARM a preview before anything is committed, so the user can see the effect and back
-out — `features/svg_preview_session.gd` (`SvgPreviewSession`), a sibling of `RecolorSession`'s
+All three buttons ARM a preview before anything is committed, so the user can see the effect and
+back out — `features/svg_preview_session.gd` (`SvgPreviewSession`), a sibling of `RecolorSession`'s
 rewind idiom for "an edit you can see before deciding." Two invariants hold the whole thing
 together:
 
-1. **Arming never mutates the document and never touches history.** `SvgPreviewSession.arm_merge`
-   runs `SvgMerge.plan()` (never mutates) and then, when anything would merge, `SvgMerge.apply()`
-   against a throwaway `SvgTree.from_json(tree.to_json())` clone — the identical round-trip idiom
-   `SvgSimplify.preview_tree` uses. Only the CONFIRM handlers (`_on_svg_merge_confirmed` /
-   `_on_svg_simplify_confirmed`) call `SvgMerge.apply`/`SvgSimplify.run` against the REAL tree, each
-   still wrapped in its own `begin_change()`/`end_change()` pair exactly as before this existed —
-   `_on_svg_merge_confirmed` re-runs `plan()` itself rather than trusting the armed preview's
-   `groups`, since confirming can happen at a tolerance the preview wasn't armed with (e.g. the user
-   drags the slider up and hits Apply before the debounced preview tick catches up).
+1. **Arming never mutates the document and never touches history.** `SvgPreviewSession.arm_merge`/
+   `arm_weld` run `SvgMerge.plan()` (never mutates) and then, when anything would merge/weld,
+   `SvgMerge.apply()`/`SvgWeld.apply()` against a throwaway `SvgTree.from_json(tree.to_json())`
+   clone — the identical round-trip idiom `SvgSimplify.preview_tree` uses. Only the CONFIRM handlers
+   (`_on_svg_merge_confirmed` / `_on_svg_weld_confirmed` / `_on_svg_simplify_confirmed`) call
+   `SvgMerge.apply`/`SvgWeld.apply`/`SvgSimplify.run` against the REAL tree, each still wrapped in
+   its own `begin_change()`/`end_change()` pair exactly as before this existed — both Merge's and
+   Weld's confirm handlers re-run `plan()` itself rather than trusting the armed preview's `groups`,
+   since confirming can happen at a tolerance the preview wasn't armed with (e.g. the user drags a
+   slider up and hits Apply before the debounced preview tick catches up).
 2. **Any real SVG model change disarms whatever is armed.** `EditorShell._disarm_svg_preview`
-   (clears the session, the canvas's preview state, and hides both dialogs — re-entry-guarded,
-   since hiding either dialog fires its own `cancelled` signal straight back into this same
-   function) is called from `_after_svg_change` (every real mutation), `_cancel_live_sessions`
-   (undo/redo), and `_apply_document_kind` (a document switch). A stored plan or clone can never be
-   applied against a tree it no longer describes.
+   (clears the session, the canvas's preview state, and hides all three dialogs — re-entry-guarded,
+   since hiding any dialog fires its own `cancelled` signal straight back into this same function)
+   is called from `_after_svg_change` (every real mutation), `_cancel_live_sessions` (undo/redo),
+   and `_apply_document_kind` (a document switch). A stored plan or clone can never be applied
+   against a tree it no longer describes.
 
-Both buttons now drive a LIVE canvas preview the same way, since Merge's slider made it genuinely
-lossy above its default: every debounced control change re-runs the operation once against a
-throwaway clone and hands the result to BOTH `CanvasView.set_svg_preview_tree` (redirects the art
-pass to that clone) and the dialog's own `set_report()` — one run backs both, rather than doing the
-work twice per slider tick. Neither dialog holds a tree or runs anything itself; each only emits
-`preview_requested(...)` (on load and on every debounced change) and `compare_held(on)` (from a
-"Hold to see original" button), letting the shell own the session. A "Hold to see original" held
+All three buttons drive a LIVE canvas preview the same way, since Merge's/Weld's colour slider makes
+either genuinely lossy above the default: every debounced control change re-runs the operation once
+against a throwaway clone and hands the result to BOTH `CanvasView.set_svg_preview_tree` (redirects
+the art pass to that clone) and the dialog's own `set_report()` — one run backs both, rather than
+doing the work twice per slider tick. No dialog holds a tree or runs anything itself; each only
+emits `preview_requested(...)` (on load and on every debounced change) and `compare_held(on)` (from
+a "Hold to see original" button), letting the shell own the session. A "Hold to see original" held
 button flips `CanvasView.set_svg_preview_bypass(true)`, which shows the real document without
 clearing the armed preview.
 
-`SvgMergeDialog` additionally shows the pending groups via
+`SvgMergeDialog` and `SvgWeldDialog` additionally show the pending groups via the SAME, kind-agnostic
 `CanvasView.set_svg_merge_preview(groups)`, which outlines each group directly over whichever tree
-is currently on screen (`CanvasView._svg_art_cache()` — the merged clone's cache while the preview
-is up, so a fused group draws ONE outline at its surviving member; the real tree's cache once
+is currently on screen (`CanvasView._svg_art_cache()` — the merged/welded clone's cache while the
+preview is up, so a fused group draws ONE outline at its surviving member; the real tree's cache once
 hold-to-compare flips it back, where every original member outlines individually), cycling
 `ThemeProvider.COLOR_MERGE_GROUP` by group index. This reuses whichever cache backs that frame's own
 art pass (already populated by `_draw_svg_tree` earlier in the same `_draw()` call) rather than
@@ -900,9 +974,12 @@ this thorough (or a tolerance change) may not even have the same groups any more
   A further wrinkle if it is built: the referenced `<mask>`/`<filter>` lives in `<defs>`, so
   rasterizing one node in isolation needs the original document source, which is not currently
   retained anywhere.
-- A true boolean union, masks, clip paths as authoring primitives, `<text>`, `<use>`/`<symbol>`
-  instancing as first-class features. A **lossless same-colour merge** exists (see "Cleanup actions
-  — Merge and Simplify" below) but it is a subpath combine, never a Clipper union.
+- Masks, clip paths as authoring primitives, `<text>`, `<use>`/`<symbol>` instancing as first-class
+  features. A **lossless same-colour merge** (`SvgMerge`, subpath combine, never a Clipper union) and
+  a **lossy same-colour weld** (`SvgWeld`, a real `Geometry2D.merge_polygons` boolean union, refit via
+  `BezierFit`) both exist — see "Cleanup actions — Merge, Weld and Simplify" below — but neither
+  reaches across DIFFERENT colours, nor across stroked/translucent/gradient-filled shapes; a true
+  general-purpose boolean union (any two shapes, any paint) remains out of scope.
 - Components/Instances, node-graph textures, per-vertex colours: topology features with no SVG
   counterpart, unavailable on SVG assets.
 - Converting a **grid** asset to SVG. The other direction exists — see "Converting an SVG asset to

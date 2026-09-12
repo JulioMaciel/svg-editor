@@ -1,22 +1,25 @@
 class_name SvgPreviewSession
 extends RefCounted
-## Pending, uncommitted state for the SVG toolbar's Merge/Simplify buttons -- a sibling of
+## Pending, uncommitted state for the SVG toolbar's Merge/Weld/Simplify buttons -- a sibling of
 ## RecolorSession (features/recolor_session.gd), which is this codebase's reference for "an edit the
 ## user can see before deciding." Arming NEVER mutates the source tree and pushes no history; only
-## `EditorShell`'s confirm handlers (SvgMerge.apply / SvgSimplify.run) do that, wrapped in their own
-## begin_change()/end_change() pair exactly as before this feature existed.
+## `EditorShell`'s confirm handlers (SvgMerge.apply / SvgWeld.apply / SvgSimplify.run) do that,
+## wrapped in their own begin_change()/end_change() pair exactly as before this feature existed.
 ##
-## Both kinds carry a ready-to-draw clone plus a report (see .claude/docs/SVG_ASSETS.md "Preview
+## All three kinds carry a ready-to-draw clone plus a report (see .claude/docs/SVG_ASSETS.md "Preview
 ## state"): Merge's colour-tolerance slider (SvgMerge.plan/apply) makes merge genuinely lossy above
-## its default tolerance, same as Simplify's anchor reduction always was -- so MERGE now arms
+## its default tolerance, same as Simplify's anchor reduction always was -- so MERGE arms
 ## `tree`/`report` exactly like SIMPLIFY, plus `groups`/`skipped` for the canvas's group-outline
 ## highlight (drawn against whichever tree is on screen, see CanvasView._draw_svg_merge_preview).
+## WELD reuses that exact same `groups`/`skipped`/`max_shift` shape -- it plans with SvgMerge.plan
+## (grouping is not reimplemented) and previews SvgWeld.apply's boolean-union result instead of
+## SvgMerge.apply's subpath stack.
 
-enum Kind { NONE, MERGE, SIMPLIFY }
+enum Kind { NONE, MERGE, WELD, SIMPLIFY }
 
 var kind: int = Kind.NONE
 
-## MERGE
+## MERGE and WELD
 var groups: Array[PackedInt32Array] = []
 var skipped: Array[String] = []
 var max_shift: float = 0.0
@@ -64,6 +67,30 @@ func arm_merge(src: SvgTree, scope: PackedInt32Array, color_tolerance: float) ->
 	var clone := SvgTree.new()
 	clone.from_json(src.to_json())
 	report = SvgMerge.apply(clone, found)
+	tree = clone
+	return true
+
+
+## Arms a Weld preview: plans with `SvgMerge.plan` (grouping is not reimplemented -- see
+## features/svg_weld.gd's class doc) and, when anything would weld, applies `SvgWeld.apply` against a
+## throwaway clone so the canvas can show the ACTUAL unioned-and-refit result. Same "always arms
+## when `src` exists" contract as arm_merge, for the same live-dialog reason.
+func arm_weld(src: SvgTree, scope: PackedInt32Array, color_tolerance: float, px_per_cell: int,
+		anchor_tolerance_texels: float) -> bool:
+	if src == null:
+		return false
+	var planned := SvgMerge.plan(src, scope, color_tolerance)
+	var found: Array[PackedInt32Array] = planned["groups"]
+	clear()
+	kind = Kind.WELD
+	skipped = planned["skipped"]
+	max_shift = float(planned["max_shift"])
+	if found.is_empty():
+		return false
+	groups = found
+	var clone := SvgTree.new()
+	clone.from_json(src.to_json())
+	report = SvgWeld.apply(clone, found, px_per_cell, anchor_tolerance_texels)
 	tree = clone
 	return true
 
