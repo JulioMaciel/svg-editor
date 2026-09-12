@@ -191,6 +191,18 @@ var _svg_filter_open_scope_ids := PackedInt32Array()
 var _svg_filter_open_scope_label := ""
 var _svg_filter_rows: Array[Dictionary] = []
 var _svg_filter_isolate := false
+var _grid_filter_panel: GridFilterPanel  # floating TOP-left overlay (the grid kind's own bottom-left corner is already taken by the tool-scoped Dup Scale/Curve Kind/Gradient Snap trio, and this is a PERSISTENT overlay like the SVG Filter/Colors pair, not tool-scoped -- see .claude/docs/FILTER.md): grid toolbar's Filter button
+## The scope GridFilter.stats() was snapshotted against -- pinned while the panel is open (captured
+## at open, and again on Re-scope/Reset), never re-derived from the live selection (the filter's own
+## select_many would otherwise collapse its own scope on the very first criteria tick). Same
+## contract as _svg_filter_scope_ids -- see .claude/docs/FILTER.md.
+var _grid_filter_scope_ids := PackedInt32Array()
+var _grid_filter_scope_label := ""
+## The scope at OPEN time specifically, untouched by Re-scope -- what Reset restores.
+var _grid_filter_open_scope_ids := PackedInt32Array()
+var _grid_filter_open_scope_label := ""
+var _grid_filter_rows: Array[Dictionary] = []
+var _grid_filter_isolate := false
 var _svg_colors_panel: SvgColorsPanel  # floating bottom-left overlay, same corner as _svg_filter_panel -- never visible at the same time, see _open_svg_colors/_open_svg_filter: SVG toolbar's Colors button
 ## The scope SvgColorSuggest.suggest() runs against -- pinned while the panel is open (captured at
 ## open), the SAME "selection if any, else everything" convention _svg_filter_panel's scope uses.
@@ -356,6 +368,7 @@ func _schedule_startup_refit() -> void:
 	_gradient_snap_panel.anchor_bottom_left()
 	_svg_filter_panel.anchor_bottom_left()
 	_svg_colors_panel.anchor_bottom_left()
+	_grid_filter_panel.anchor_top_left()
 
 
 ## Grows the window (never shrinks it) so it's at least big enough for the whole UI's own combined
@@ -563,6 +576,7 @@ func _build_ui() -> void:
 	_toolbar.svg_simplify_requested.connect(_on_svg_simplify_requested)
 	_toolbar.svg_filter_toggled.connect(_on_svg_filter_toggled)
 	_toolbar.svg_colors_toggled.connect(_on_svg_colors_toggled)
+	_toolbar.grid_filter_toggled.connect(_on_grid_filter_toggled)
 	_toolbar.refresh_keycaps(_shortcuts)
 	_paint_panel.refresh_keycaps(_shortcuts)
 	_texture_apply_bar.refresh_keycaps(_shortcuts)
@@ -797,6 +811,16 @@ func _build_draw_view() -> HBoxContainer:
 	_svg_filter_panel.visible = false  # only shown while the SVG toolbar's Filter button is pressed -- see _on_svg_filter_toggled
 	_canvas_host.add_child(_svg_filter_panel)
 	# anchor_bottom_left() is deferred to _schedule_startup_refit too, same reason as anchor_top_right() above.
+
+	_grid_filter_panel = GridFilterPanel.new()
+	_grid_filter_panel.criteria_changed.connect(_apply_grid_filter_criteria)
+	_grid_filter_panel.rescope_requested.connect(_on_grid_filter_rescope_requested)
+	_grid_filter_panel.reset_requested.connect(_on_grid_filter_reset_requested)
+	_grid_filter_panel.isolate_toggled.connect(_on_grid_filter_isolate_toggled)
+	_grid_filter_panel.close_requested.connect(_on_grid_filter_close_requested)
+	_grid_filter_panel.visible = false  # only shown while the grid toolbar's Filter button is pressed -- see _on_grid_filter_toggled
+	_canvas_host.add_child(_grid_filter_panel)
+	# anchor_top_left() is deferred to _schedule_startup_refit too, same reason as anchor_top_right() above.
 
 	_svg_colors_panel = SvgColorsPanel.new()
 	_svg_colors_panel.repaint_requested.connect(_on_svg_colors_repaint_requested)
@@ -1240,6 +1264,10 @@ func _apply_document_kind() -> void:
 	_disarm_svg_preview()  # a document switch invalidates any pending preview outright
 	_close_svg_filter()  # same reason -- a pinned scope from the old document makes no sense here
 	_close_svg_colors()  # same reason
+	# Unlike the tool-scoped Curve/Dup Scale/Gradient panels (already collapsed for free by
+	# deactivate_all() above), the grid Filter panel is a PERSISTENT overlay with no tool driving its
+	# visibility, so it needs its own explicit close here -- same reason as the SVG pair above.
+	_close_grid_filter()
 	_toolbar.set_kind(is_svg)
 	if is_svg:
 		_tools.set_active(ToolController.Id.SVG_SELECT)
@@ -1661,6 +1689,126 @@ func _apply_svg_filter_isolate(matched: PackedInt32Array) -> void:
 		if not matched_set.has(id):
 			dim.append(id)
 	_canvas.set_svg_filter_dim(dim)
+
+
+# --- Grid Filter ---------------------------------------------------------------
+## The grid toolbar's Filter button/panel. Narrows _selection's FACE bucket live from
+## GridFilterPanel's criteria; pushes no history (a selection change never has, and Isolate is
+## app-only view state -- see CanvasView.GRID_FILTER_DIM's doc comment). See .claude/docs/FILTER.md.
+
+func _on_grid_filter_toggled(on: bool, _at: Rect2) -> void:
+	if _doc == null or _doc.is_svg():
+		_toolbar.set_grid_filter_pressed(false)
+		return
+	if on:
+		_open_grid_filter()
+	else:
+		_close_grid_filter()
+
+
+func _open_grid_filter() -> void:
+	var ids := PackedInt32Array(_selection.of_kind(SelectionModel.Kind.FACE))
+	var label := "selection" if not ids.is_empty() else "all"
+	_grid_filter_open_scope_ids = ids
+	_grid_filter_open_scope_label = label
+	_grid_filter_isolate = false
+	# Matches write FACE ids into _selection -- Face mode is what makes the result immediately
+	# paintable/nudgeable. Set once here, not re-applied on every criteria tick: a selected face
+	# draws its outline in every mode regardless (CanvasView._draw_faces_and_edges), so a later mode
+	# change made while the panel stays open is left alone rather than fought.
+	_tools.set_edit_mode(EditTool.Mode.FACE)
+	_capture_grid_filter_scope(ids, label)
+	_grid_filter_panel.visible = true
+
+
+func _close_grid_filter() -> void:
+	_grid_filter_panel.visible = false
+	_toolbar.set_grid_filter_pressed(false)
+	_canvas.clear_face_filter_dim()
+	_grid_filter_isolate = false
+	_grid_filter_scope_ids = PackedInt32Array()
+	_grid_filter_rows = []
+
+
+func _on_grid_filter_close_requested() -> void:
+	_close_grid_filter()
+
+
+## Narrows the pinned scope to the current matches (label becomes "selection", since that IS what a
+## re-scoped set now is) -- progressive drill-down, e.g. filter by colour first, then by area within
+## just that colour.
+func _on_grid_filter_rescope_requested() -> void:
+	if _doc == null or _doc.is_svg():
+		return
+	_capture_grid_filter_scope(PackedInt32Array(_selection.of_kind(SelectionModel.Kind.FACE)), "selection")
+
+
+## Restores the scope captured when the panel was opened (untouched by any Re-scope since).
+func _on_grid_filter_reset_requested() -> void:
+	if _doc == null or _doc.is_svg():
+		return
+	_capture_grid_filter_scope(_grid_filter_open_scope_ids, _grid_filter_open_scope_label)
+
+
+## Pins a new scope, re-stats it, and hands the panel a full reset (GridFilterPanel.set_scope clears
+## every control back to "no constraint") -- the shared body behind open/Re-scope/Reset.
+func _capture_grid_filter_scope(ids: PackedInt32Array, label: String) -> void:
+	_grid_filter_scope_ids = ids
+	_grid_filter_scope_label = label
+	_restat_grid_filter()
+	_grid_filter_panel.set_scope(_grid_filter_rows, label)
+	_apply_grid_filter_criteria(_grid_filter_panel.criteria())
+
+
+## Re-stats the PINNED scope (ids only -- a deleted id simply stops matching FaceStore.get_face,
+## dropped silently by GridFilter.stats) without touching the panel's own controls, then re-applies
+## whatever criteria they currently hold. Called while the panel is open after a real model change
+## (_after_model_change) -- the model moved under the filter, but the user's already-picked criteria
+## should not reset.
+func _refresh_grid_filter_stats() -> void:
+	_restat_grid_filter()
+	_apply_grid_filter_criteria(_grid_filter_panel.criteria())
+
+
+func _restat_grid_filter() -> void:
+	_grid_filter_rows = GridFilter.stats(_doc, _grid_filter_scope_ids) if (_doc != null and not _doc.is_svg()) else []
+
+
+## Re-runs match_ids against the pinned scope's live snapshot and narrows _selection's FACE bucket to
+## the result via the single-emit select_many -- the SAME "narrow the selection" seam every other
+## grid dock/tool handler writes through (_on_selection_changed's own refresh cascade, including
+## _queue_layers_refresh, fires for free off the one `changed` emission).
+func _apply_grid_filter_criteria(c: GridFilter.Criteria) -> void:
+	if _doc == null or _doc.is_svg():
+		return
+	var matched := GridFilter.match_ids(_grid_filter_rows, c)
+	_selection.select_many(SelectionModel.Kind.FACE, matched)
+	_canvas.queue_redraw()
+	_grid_filter_panel.set_match_count(matched.size(), _grid_filter_rows.size())
+	_apply_grid_filter_isolate(matched)
+
+
+func _on_grid_filter_isolate_toggled(on: bool) -> void:
+	_grid_filter_isolate = on
+	# _selection's FACE bucket already IS the current match set.
+	_apply_grid_filter_isolate(PackedInt32Array(_selection.of_kind(SelectionModel.Kind.FACE)))
+
+
+## Dims every row of the pinned scope that is NOT in `matched` -- app-only canvas view state, no
+## document field, no undo entry (see CanvasView.GRID_FILTER_DIM's doc comment).
+func _apply_grid_filter_isolate(matched: PackedInt32Array) -> void:
+	if not _grid_filter_isolate:
+		_canvas.clear_face_filter_dim()
+		return
+	var matched_set: Dictionary[int, bool] = {}
+	for id in matched:
+		matched_set[id] = true
+	var dim := PackedInt32Array()
+	for row in _grid_filter_rows:
+		var id := int(row["id"])
+		if not matched_set.has(id):
+			dim.append(id)
+	_canvas.set_face_filter_dim(dim)
 
 
 # --- SVG Colors ----------------------------------------------------------------
@@ -5130,6 +5278,8 @@ func _after_model_change() -> void:
 		_refresh_svg_filter_stats()
 	if _svg_colors_panel != null and _svg_colors_panel.visible:
 		_refresh_svg_colors_stats()
+	if _grid_filter_panel != null and _grid_filter_panel.visible:
+		_refresh_grid_filter_stats()
 
 
 func _selected_vertex_set() -> Dictionary:

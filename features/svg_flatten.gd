@@ -502,8 +502,9 @@ static func _is_clockwise(poly: PackedVector2Array) -> bool:
 
 
 ## Shoelace formula -- public so SvgFilter can measure a node's occupied area without a third copy
-## of this same maths (svg_simplify.gd and topology_ops.gd each keep their own private version, used
-## only internally there).
+## of this same maths (svg_simplify.gd keeps its own private version, used only internally there;
+## topology_ops.gd's own copy, TopologyOps.signed_area, was promoted public too for GridFilter's
+## identical reason).
 static func signed_area(poly: PackedVector2Array) -> float:
 	var total := 0.0
 	var n := poly.size()

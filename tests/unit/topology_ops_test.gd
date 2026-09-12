@@ -3460,3 +3460,18 @@ func test_holes_by_parent_empty_for_a_document_with_none() -> void:
 	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, base, Color.RED)
 	assert_true(TopologyOps.holes_by_parent(doc).is_empty())
 	assert_true(TopologyOps.borders_by_parent(doc).is_empty())
+
+
+## signed_area was promoted from private (_signed_area) to public for GridFilter -- the same
+## promotion SvgFlatten.signed_area got for SvgFilter's sake. Guards the shoelace maths itself, plus
+## that the promotion didn't silently change its own two in-file callers (_inset_loop's winding
+## check, enclosing_loop's smallest-containing-loop area comparison).
+func test_signed_area_shoelace_of_a_known_square() -> void:
+	var square := PackedVector2Array([Vector2(0, 0), Vector2(4, 0), Vector2(4, 4), Vector2(0, 4)])
+	assert_true(is_equal_approx(absf(TopologyOps.signed_area(square)), 16.0))
+
+
+func test_signed_area_sign_flips_with_winding() -> void:
+	var ccw := PackedVector2Array([Vector2(0, 0), Vector2(4, 0), Vector2(4, 4), Vector2(0, 4)])
+	var cw := PackedVector2Array([Vector2(0, 0), Vector2(0, 4), Vector2(4, 4), Vector2(4, 0)])
+	assert_true(TopologyOps.signed_area(ccw) * TopologyOps.signed_area(cw) < 0.0)

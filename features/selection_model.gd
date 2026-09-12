@@ -62,6 +62,21 @@ func clear() -> void:
 	changed.emit()
 
 
+## Replaces the whole selection with `ids` of one kind, emitting `changed` exactly ONCE -- the
+## counterpart of SvgSelection.select_many. Every other mutator above emits per call, and
+## EditorShell._on_selection_changed does 9 refreshes (including _queue_layers_refresh); the grid
+## Filter panel narrows a selection on every criteria tick, so a per-id add() loop over a match set
+## of a few thousand faces would be thousands of full refreshes per tick instead of one.
+func select_many(kind: int, ids: PackedInt32Array) -> void:
+	_v.clear()
+	_e.clear()
+	_f.clear()
+	var b := _bucket(kind)
+	for id in ids:
+		b[id] = true
+	changed.emit()
+
+
 func of_kind(kind: int) -> Array[int]:
 	var out: Array[int] = []
 	for id in _bucket(kind):

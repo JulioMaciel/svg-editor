@@ -28,6 +28,7 @@ signal svg_weld_requested(global_rect: Rect2)       ## SVG Weld button pressed -
 signal svg_simplify_requested(global_rect: Rect2)   ## SVG Simplify button pressed -- shell opens SvgSimplifyDialog near global_rect
 signal svg_filter_toggled(on: bool, global_rect: Rect2)  ## SVG Filter button toggled -- shell shows/hides SvgFilterPanel near global_rect
 signal svg_colors_toggled(on: bool, global_rect: Rect2)  ## SVG Colors button toggled -- shell shows/hides SvgColorsPanel near global_rect
+signal grid_filter_toggled(on: bool, global_rect: Rect2)  ## Grid Filter button toggled -- shell shows/hides GridFilterPanel (see .claude/docs/FILTER.md)
 
 enum Btn { ADD_SQUARE, ADD_TRIANGLE, ADD_DIAMOND, ADD_HEXAGON, ADD_OCTAGON, ADD_CIRCLE, ADD_CAPSULE, VERTEX, EDGE, FACE, SHAPE, CURVE, LAYER, PAINT, GRADIENT, PATTERN, REFERENCE, LINE, DUP_SCALE, SVG_SELECT, SVG_NODE, SVG_PEN }
 
@@ -63,6 +64,7 @@ var _svg_merge_btn: ToolButton
 var _svg_weld_btn: ToolButton
 var _svg_filter_btn: ToolButton
 var _svg_colors_btn: ToolButton
+var _grid_filter_btn: ToolButton
 ## The two kind-scoped tool columns -- see _ready and set_kind.
 var _grid_group: VBoxContainer
 var _svg_group: VBoxContainer
@@ -183,6 +185,20 @@ func _ready() -> void:
 		RichTooltip.key("Scroll"), RichTooltip.key("Alt"), RichTooltip.key("Right-click"), RichTooltip.key("Enter"), RichTooltip.key("Esc")]
 	_add(vb, Btn.DUP_SCALE, ToolButton.Glyph.DUP_SCALE, "Dup Scale", PackedStringArray(),
 		RichTooltip.req("Mouse-only") + "\nDuplicates around center, previewed live -- see the Decimal Grid panel for placement options\n" + dup_scale_gesture)
+
+	vb.add_child(HSeparator.new())
+	# PERSISTENT overlay toggle, not a tool-mode button -- built outside _add() for the same reason
+	# the SVG kind's own Filter button is (see _build_svg_group): it must not join the exclusive
+	# _group, which would unpress whichever tool mode is active the moment it opens. See
+	# .claude/docs/FILTER.md.
+	var grid_filter := ToolButton.new()
+	grid_filter.setup(ToolButton.Glyph.FILTER, "Filter", PackedStringArray(),
+		RichTooltip.title("Filter") + "
+Narrows the face selection live by fill colour, area, vertex count, layer, role or side
+Starts from the current selection, or the whole document if nothing is selected")
+	grid_filter.toggled.connect(func(on: bool) -> void: grid_filter_toggled.emit(on, grid_filter.get_global_rect()))
+	vb.add_child(grid_filter)
+	_grid_filter_btn = grid_filter
 
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -391,6 +407,14 @@ func set_svg_filter_pressed(on: bool) -> void:
 func set_svg_colors_pressed(on: bool) -> void:
 	if _svg_colors_btn != null:
 		_svg_colors_btn.set_pressed_state(on)
+
+
+## Resyncs the grid Filter button's pressed state without emitting `grid_filter_toggled` -- the
+## shell calls this when IT closes the panel (document switch, kind change), not the user clicking
+## the button. Same contract as set_svg_filter_pressed.
+func set_grid_filter_pressed(on: bool) -> void:
+	if _grid_filter_btn != null:
+		_grid_filter_btn.set_pressed_state(on)
 
 
 ## Repaint each tool button's shortcut keycaps from the live bindings (after a rebind). The Mirror

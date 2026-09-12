@@ -109,7 +109,11 @@ Project knowledge split across in-repo, version-controlled files:
   skill, the `tools/asset_gen` CLI, `AssetPreviewRenderer`'s headless "what the game will show"
   render, and the draft→promote lifecycle; its companion `ASSET_STYLE_GUIDE.md` is the *taste* half
   — style contract, shape vocabulary, proportion targets and the `## Learned rules` section that
-  grows from real critique — see Standing decisions "Generated assets land as uncategorized drafts").
+  grows from real critique — see Standing decisions "Generated assets land as uncategorized drafts"),
+  `FILTER.md` (the grid toolbar's Filter panel — narrows the face selection live by fill colour,
+  area, vertex count, layer, role or side tag, the grid twin of `SVG_ASSETS.md`'s own "Filter"
+  section; `features/grid_filter.gd`/`ui/grid_filter_panel.gd`, a floating TOP-left overlay since the
+  grid kind's bottom-left corner is already the tool-scoped Dup Scale/Curve Kind/Gradient Snap trio's).
   Spin a new one
   out when a Standing decisions entry
   for a single feature grows past a few paragraphs, or (per a 2026-07-17 pass) when several already

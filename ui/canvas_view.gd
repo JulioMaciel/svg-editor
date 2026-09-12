@@ -106,6 +106,14 @@ var _svg_selection: SvgSelection = null
 ## document field, no undo entry, excluded from export, cleared on every document switch.
 const SVG_FILTER_DIM := 0.15
 var _svg_filter_dim: Dictionary[int, bool] = {}
+## The grid Filter panel's "Isolate" toggle -- face ids listed here (the non-matches) are dimmed to
+## GRID_FILTER_DIM in _draw_faces_and_edges. App-only view state, the exact SVG_FILTER_DIM precedent
+## above: no document field, no undo entry, excluded from export, cleared on every document switch.
+## A SEPARATE channel from _face_preview_alpha -- that one is the Layers panel's own per-row preview
+## alpha (CLAUDE.md "Layers panel per-row preview alpha"), a user-set value the filter must not
+## clobber; the two multiply together in the draw path instead (see _draw_faces_and_edges).
+const GRID_FILTER_DIM := 0.15
+var _face_filter_dim: Dictionary[int, bool] = {}
 ## Similar Colors panel highlight: ids from checked (or hovered) suggestion groups, outlined the
 ## same way as _svg_merge_groups -- see _draw_svg_color_highlight. App-only view state, no document
 ## field, no undo entry, cleared on every document switch.
@@ -388,6 +396,22 @@ func clear_svg_filter_dim() -> void:
 	queue_redraw()
 
 
+## Dims every id in `ids` (the grid Filter panel's non-matches) while Isolate is on -- see
+## GRID_FILTER_DIM's doc comment. `ids` replaces whatever was set before.
+func set_face_filter_dim(ids: PackedInt32Array) -> void:
+	_face_filter_dim.clear()
+	for id in ids:
+		_face_filter_dim[id] = true
+	queue_redraw()
+
+
+func clear_face_filter_dim() -> void:
+	if _face_filter_dim.is_empty():
+		return
+	_face_filter_dim.clear()
+	queue_redraw()
+
+
 ## Arms the Similar Colors panel's outline highlight (see _draw_svg_color_highlight) -- an
 ## empty array clears it. Replaces whatever was set before, same contract as set_svg_merge_preview.
 func set_svg_color_highlight(ids: PackedInt32Array) -> void:
@@ -415,6 +439,7 @@ func set_document(doc: AssetDocument) -> void:
 	_svg_merge_groups = []
 	_svg_filter_dim.clear()  # SvgNode ids restart per document too, same reason as the caches above
 	_svg_color_highlight = PackedInt32Array()  # same reason -- ids restart per document too
+	_face_filter_dim.clear()  # face ids restart from 1 in every AssetDocument too, same reason
 	if _doc != null:
 		_doc.changed.connect(queue_redraw)
 	queue_redraw()
@@ -1709,6 +1734,8 @@ func _draw_faces_and_edges() -> void:
 			# right here), so "which shape's dim wins" on a shared edge is genuinely ambiguous; not
 			# worth resolving for what's fundamentally a "see through the fill" viewing aid.
 			var face_dim: float = layer_opacity * _face_preview_alpha.get(fid, 1.0)
+			if _face_filter_dim.has(fid):
+				face_dim *= GRID_FILTER_DIM
 			if holes_by_parent.has(fid):
 				# Bridged fill (flat color only -- a gradient/pattern-filled holed face falls back to
 				# the plain fill below, unchanged from before hole_of existed; SvgToGrid's own output

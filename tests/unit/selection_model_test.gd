@@ -1,5 +1,6 @@
 extends "res://tests/framework/test_case.gd"
-## SelectionModel: toggle, select_only (clears other kinds), of_kind, clear.
+## SelectionModel: toggle, select_only (clears other kinds), select_many (clears every kind, one
+## emit), of_kind, clear.
 
 
 func test_toggle_adds_then_removes() -> void:
@@ -26,4 +27,34 @@ func test_of_kind_and_clear() -> void:
 	s.add(SelectionModel.Kind.VERTEX, 2)
 	assert_size(s.of_kind(SelectionModel.Kind.VERTEX), 2)
 	s.clear()
+	assert_true(s.is_empty())
+
+
+## select_many is the grid Filter panel's own seam (see .claude/docs/FILTER.md): it replaces the
+## WHOLE selection, across every kind, with the given ids of one kind, and must emit `changed`
+## exactly once regardless of how many ids that is -- a per-id add() loop over a filter's match set
+## would otherwise be one full EditorShell._on_selection_changed refresh cascade PER id.
+func test_select_many_replaces_every_kind_and_emits_once() -> void:
+	var s := SelectionModel.new()
+	s.add(SelectionModel.Kind.VERTEX, 1)
+	s.add(SelectionModel.Kind.EDGE, 2)
+	# An Array, not a plain int -- GDScript lambdas capture a local int by value, so `count += 1`
+	# inside the closure would mutate an internal copy, never the outer variable.
+	var emits: Array[bool] = []
+	s.changed.connect(func() -> void: emits.append(true))
+	s.select_many(SelectionModel.Kind.FACE, PackedInt32Array([9, 10, 11]))
+	assert_eq(emits.size(), 1)
+	assert_true(s.is_empty() == false)
+	assert_empty(s.of_kind(SelectionModel.Kind.VERTEX))
+	assert_empty(s.of_kind(SelectionModel.Kind.EDGE))
+	assert_size(s.of_kind(SelectionModel.Kind.FACE), 3)
+	assert_true(s.has(SelectionModel.Kind.FACE, 9))
+	assert_true(s.has(SelectionModel.Kind.FACE, 10))
+	assert_true(s.has(SelectionModel.Kind.FACE, 11))
+
+
+func test_select_many_with_empty_ids_clears_the_selection() -> void:
+	var s := SelectionModel.new()
+	s.add(SelectionModel.Kind.FACE, 5)
+	s.select_many(SelectionModel.Kind.FACE, PackedInt32Array())
 	assert_true(s.is_empty())

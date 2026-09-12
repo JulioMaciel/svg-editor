@@ -746,7 +746,7 @@ static func _inset_loop(pts: PackedVector2Array, dist: float) -> PackedVector2Ar
 	var n := pts.size()
 	if n < 3 or dist == 0.0:
 		return pts.duplicate()
-	var winding := 1.0 if _signed_area(pts) >= 0.0 else -1.0
+	var winding := 1.0 if signed_area(pts) >= 0.0 else -1.0
 	var edge_points := PackedVector2Array()
 	var edge_dirs := PackedVector2Array()
 	edge_points.resize(n)
@@ -1427,7 +1427,7 @@ static func enclosing_loop(doc: AssetDocument, p: Vector2) -> PackedInt32Array:
 		var poly := PackedVector2Array()
 		for vid in loop:
 			poly.append(Vector2(doc.vertices.get_pos(int(vid))))
-		var area := absf(_signed_area(poly))
+		var area := absf(signed_area(poly))
 		if area <= 0.0:
 			continue
 		if not Geometry2D.is_point_in_polygon(p, poly):
@@ -1465,8 +1465,11 @@ static func _mirror_point(p: Vector2, axis2: float, axis_vertical: bool) -> Vect
 	return Vector2(axis2 - p.x, p.y) if axis_vertical else Vector2(p.x, axis2 - p.y)
 
 
-## Shoelace signed area of a polygon (screen Y-down: clockwise loops are positive).
-static func _signed_area(poly: PackedVector2Array) -> float:
+## Shoelace signed area of a polygon (screen Y-down: clockwise loops are positive). Public --
+## GridFilter measures a face's occupied area against this, the same reason SvgFlatten.signed_area
+## was promoted for SvgFilter (see its own doc comment); svg_simplify.gd keeps its own private copy,
+## used only internally there.
+static func signed_area(poly: PackedVector2Array) -> float:
 	var s := 0.0
 	var n := poly.size()
 	for i in n:
