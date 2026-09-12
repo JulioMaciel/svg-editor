@@ -960,52 +960,54 @@ static func _line_point_normal(cells: Array[Vector2], i: int) -> Vector2:
 	return Vector2(-tangent.y, tangent.x)
 
 
-## Copies edge-curve data (kind + control-point offsets) from the parent-shape edge running
-## `parent_from` -> `parent_to` onto the corresponding border edge running `border_from` ->
-## `border_to`, so a bowed parent edge makes its Border bow too instead of cutting a straight chord
-## across the bulge -- cp1/cp2 are stored as *relative* offsets (see EdgeData's class doc), so
-## copying them verbatim reproduces the same relative bow at the border edge's own (offset)
-## endpoints for free, already on the decimal grid the parent's handles were already snapped to. No
-## real curve-offset math (Minkowski sum) is attempted, same "cheap approximation" every other
-## offset helper in this file (`_inset_loop`, `ribbon_loop_points`) accepts. QUAD's single control
-## point is anchored to the chord midpoint, so it copies as-is regardless of either edge's stored
-## a/b direction; CUBIC's two handles are each anchored to a specific endpoint (Inkscape-style), so
-## they're swapped whenever the parent and border edges disagree on which way they're stored
-## relative to the shared loop-walk direction. No-op if either edge is missing.
-static func _copy_border_edge_curve(doc: AssetDocument, parent_from: int, parent_to: int,
-		border_from: int, border_to: int) -> void:
-	var parent_eid := doc.edges.find_between(parent_from, parent_to)
-	var border_eid := doc.edges.find_between(border_from, border_to)
-	if parent_eid == -1 or border_eid == -1:
+## Copies edge-curve data (kind + control-point offsets) from the edge running `src_from` ->
+## `src_to` onto the edge running `dst_from` -> `dst_to`, so a bowed source edge makes its
+## counterpart bow too instead of cutting a straight chord across the bulge -- cp1/cp2 are stored as
+## *relative* offsets (see EdgeData's class doc), so copying them verbatim reproduces the same
+## relative bow at the destination edge's own endpoints for free, already on whatever grid the
+## source handles were already snapped to. No real curve-offset math (Minkowski sum) is attempted,
+## same "cheap approximation" every other offset helper in this file (`_inset_loop`,
+## `ribbon_loop_points`) accepts. QUAD's single control point is anchored to the chord midpoint, so
+## it copies as-is regardless of either edge's stored a/b direction; CUBIC's two handles are each
+## anchored to a specific endpoint (Inkscape-style), so they're swapped whenever the source and
+## destination edges disagree on which way they're stored relative to the shared loop-walk
+## direction. No-op if either edge is missing. Shared by `add_border`/`resync_borders` (dst is a
+## Border edge -- skips a hand-bent one, `EdgeData.border_authored`, since the user's own curve wins
+## from there on) and `split_face` (dst is the new half's own rewired boundary edge, never authored).
+static func _copy_edge_curve(doc: AssetDocument, src_from: int, src_to: int,
+		dst_from: int, dst_to: int) -> void:
+	var src_eid := doc.edges.find_between(src_from, src_to)
+	var dst_eid := doc.edges.find_between(dst_from, dst_to)
+	if src_eid == -1 or dst_eid == -1:
 		return
-	var pe := doc.edges.get_edge(parent_eid)
-	var be := doc.edges.get_edge(border_eid)
-	if be.border_authored:
-		return  # hand-bent: the user's own curve wins over the parent's from here on (reset_border_edits undoes this)
-	be.curve = pe.curve
-	if pe.curve == EdgeData.CurveKind.STRAIGHT:
-		be.cp1 = Vector2.ZERO
-		be.cp2 = Vector2.ZERO
-		be.extra_cp1.clear()
-		be.extra_cp2.clear()
+	var se := doc.edges.get_edge(src_eid)
+	var de := doc.edges.get_edge(dst_eid)
+	if de.border_authored:
+		return  # hand-bent: the user's own curve wins over the source's from here on (reset_border_edits undoes this)
+	de.curve = se.curve
+	if se.curve == EdgeData.CurveKind.STRAIGHT:
+		de.cp1 = Vector2.ZERO
+		de.cp2 = Vector2.ZERO
+		de.extra_cp1.clear()
+		de.extra_cp2.clear()
 		return
-	if pe.curve == EdgeData.CurveKind.QUAD:
-		be.cp1 = pe.cp1
-		be.cp2 = Vector2.ZERO
-		be.extra_cp1 = pe.extra_cp1.duplicate()
-		be.extra_cp2.clear()
+	if se.curve == EdgeData.CurveKind.QUAD:
+		de.cp1 = se.cp1
+		de.cp2 = Vector2.ZERO
+		de.extra_cp1 = se.extra_cp1.duplicate()
+		de.extra_cp2.clear()
 		return
-	var flip := (pe.a != parent_from) != (be.a != border_from)
+	var flip := (se.a != src_from) != (de.a != dst_from)
 	if flip:
-		be.cp1 = pe.cp2
-		be.cp2 = pe.cp1
-		be.extra_cp1 = pe.extra_cp2.duplicate()
-		be.extra_cp2 = pe.extra_cp1.duplicate()
+		de.cp1 = se.cp2
+		de.cp2 = se.cp1
+		de.extra_cp1 = se.extra_cp2.duplicate()
+		de.extra_cp2 = se.extra_cp1.duplicate()
 	else:
-		be.cp1 = pe.cp1
-		be.cp2 = pe.cp2
-		be.extra_cp1 = pe.extra_cp1.duplicate()
-		be.extra_cp2 = pe.extra_cp2.duplicate()
+		de.cp1 = se.cp1
+		de.cp2 = se.cp2
+		de.extra_cp1 = se.extra_cp1.duplicate()
+		de.extra_cp2 = se.extra_cp2.duplicate()
 
 
 ## Adds a Border for `face_id` -- a second face offset 1 grid unit outward from its parent's own
@@ -1034,7 +1036,7 @@ static func add_border(doc: AssetDocument, face_id: int) -> int:
 	for i in n:
 		connect_vertices(doc, loop[i], loop[(i + 1) % n], f.layer)
 	for i in n:
-		_copy_border_edge_curve(doc, int(f.loop[i]), int(f.loop[(i + 1) % n]), loop[i], loop[(i + 1) % n])
+		_copy_edge_curve(doc, int(f.loop[i]), int(f.loop[(i + 1) % n]), loop[i], loop[(i + 1) % n])
 	var border_id := doc.faces.add(loop, f.layer, f.fill)
 	var bf := doc.faces.get_face(border_id)
 	bf.border_of = face_id
@@ -1095,7 +1097,7 @@ static func resync_borders(doc: AssetDocument) -> void:
 		for i in n:
 			_resync_border_vertex(doc, f, int(f.loop[i]), snap_decimal(offset_pts[i]))
 		for i in n:
-			_copy_border_edge_curve(doc, int(parent.loop[i]), int(parent.loop[(i + 1) % n]),
+			_copy_edge_curve(doc, int(parent.loop[i]), int(parent.loop[(i + 1) % n]),
 					int(f.loop[i]), int(f.loop[(i + 1) % n]))
 
 
@@ -1230,7 +1232,7 @@ static func add_hole(doc: AssetDocument, face_id: int) -> int:
 
 
 ## Seeds a fresh Hole boundary edge's curve from the matching parent edge, scaled by HOLE_SEED_SCALE
-## -- the one-shot `add_hole` counterpart of `_copy_border_edge_curve` (no live resync twin, since a
+## -- the one-shot `add_hole` counterpart of `_copy_edge_curve` (no live resync twin, since a
 ## Hole is never re-derived after creation).
 static func _copy_hole_edge_curve(doc: AssetDocument, parent_from: int, parent_to: int, hole_from: int, hole_to: int) -> void:
 	var peid := doc.edges.find_between(parent_from, parent_to)
@@ -2152,22 +2154,57 @@ static func split_candidate_face(doc: AssetDocument, a: int, b: int) -> int:
 	return best
 
 
+## One of `split_face`'s two "outer" boundary edges after the cut: the segment between `old_v` (one
+## of the original `a`/`b`) and `keep_v` (its other-arc neighbor, unaffected by the cut) must now
+## run to `new_v` (the new half's own fresh copy of `old_v`) instead, since `old_v` no longer
+## belongs to that arc. If nothing else still needs the edge in its old form -- checked against the
+## doc's CURRENT state, so this must run only after `face_id`'s own loop has already been shrunk to
+## `loop_keep`, or `face_id` would still count as a claimant of its own soon-to-be-orphaned edge --
+## it's simply repointed in place (`EdgeStore.set_endpoints`), which keeps its curve/name/hidden
+## untouched for free rather than needing a copy. If some other face still needs the original
+## untouched (two shapes explicitly glued together along that edge via a shared vertex -- rare, but
+## the same vertex-sharing this op otherwise refuses to introduce), it's left alone and a fresh edge
+## is minted instead, with the curve copied across (`_copy_edge_curve`) so a bowed boundary keeps
+## its bow on the new half too.
+static func _rewire_split_boundary_edge(doc: AssetDocument, old_v: int, keep_v: int, new_v: int, layer: int) -> void:
+	var eid := doc.edges.find_between(old_v, keep_v)
+	if eid == -1:
+		connect_vertices(doc, new_v, keep_v, layer)
+		return
+	if not _edge_owned_by_any_face(doc, eid):
+		doc.edges.set_endpoints(eid, new_v, keep_v)
+		return
+	connect_vertices(doc, new_v, keep_v, layer)
+	_copy_edge_curve(doc, old_v, keep_v, new_v, keep_v)
+
+
 ## Cuts `face_id` into two faces along a new straight edge between `a` and `b` (both must already be
 ## non-adjacent vertices of its loop -- see `split_candidate_face`, which this re-validates through
-## rather than trusting the caller). The ORIGINAL face id keeps the arc from `a` to `b` (so its
-## Layers-panel identity, name, side tags and z-order all survive untouched); a brand-new face is
-## minted for the other arc and placed directly behind the original (`place_behind`) so the two stay
-## adjacent in paint order. The new half inherits `fill`, `gradient` (cloned -- axis points are
-## world-space, so the copy needs no transform to stay visually in place), `pattern_recipe`,
-## `tint_target`, `hidden` and `hole_of` (splitting a Hole yields two holes, both still cutting their
-## shared parent). Deliberately NOT copied: `name`/`side`/`side_v`/`side_r`/`use_parent_name` -- one
-## half keeping the tags and the other getting a plain copy would immediately collide under the
-## parent-name pattern (see CLAUDE.md "Parent-name pattern"), so the new half comes up untagged and
-## the user retags it. A shape's own Border, if it has one, is NOT re-derived: `resync_borders`
-## already skips a border whose loop size no longer matches its parent's, so it silently freezes on
-## whichever half kept `face_id` -- same accepted limitation `insert_vertex_on_edge` and
-## `dissolve_vertex` leave a bordered shape in. Returns the new face id, or -1 on an illegal cut
-## (nothing is mutated in that case).
+## rather than trusting the caller). The ORIGINAL face id keeps the arc from `a` to `b`, `a`/`b`
+## included (so its Layers-panel identity, name, side tags and z-order all survive untouched, and
+## `a`/`b` themselves stay exactly as selected). The OTHER arc becomes a brand-new face -- but with
+## its own FRESH pair of vertices standing in for `a`/`b` (same positions, new ids), never the
+## originals: the two halves must end up sharing NO vertex or edge at all, same reasoning
+## `add_border`/`add_hole` always mint fresh vertices rather than reuse a coincident one. Sharing
+## would otherwise mean the two halves silently act as one shape again -- Shape-mode's click-select
+## floods through any shared vertex (`TopologyOps.connected_component`), and dragging one half's cut
+## corner would drag the other's too. The two chord edges (the original `a`-`b`, and the new pair's
+## own copy) end up exactly coincident, an ordinary instance of the "coincident-but-topologically-
+## unlinked edges" state `CurveMatch` already exists to reconcile (see `.claude/docs/CURVES.md`) --
+## bending one half's cut line and running Match Vertices copies it onto the other. The new pair's
+## other 2 boundary edges (to the rest of the other arc) are handled by `_rewire_split_boundary_edge`
+## rather than left dangling on the old vertices. The new face is
+## placed directly behind the original (`place_behind`) so the two stay adjacent in paint order, and
+## inherits `fill`, `gradient` (cloned -- axis points are world-space, so the copy needs no transform
+## to stay visually in place), `pattern_recipe`, `tint_target`, `hidden` and `hole_of` (splitting a
+## Hole yields two holes, both still cutting their shared parent). Deliberately NOT copied:
+## `name`/`side`/`side_v`/`side_r`/`use_parent_name` -- one half keeping the tags and the other
+## getting a plain copy would immediately collide under the parent-name pattern (see CLAUDE.md
+## "Parent-name pattern"), so the new half comes up untagged and the user retags it. A shape's own
+## Border, if it has one, is NOT re-derived: `resync_borders` already skips a border whose loop size
+## no longer matches its parent's, so it silently freezes on whichever half kept `face_id` -- same
+## accepted limitation `insert_vertex_on_edge` and `dissolve_vertex` leave a bordered shape in.
+## Returns the new face id, or -1 on an illegal cut (nothing is mutated in that case).
 static func split_face(doc: AssetDocument, face_id: int, a: int, b: int) -> int:
 	var f := doc.faces.get_face(face_id)
 	if f == null:
@@ -2186,11 +2223,22 @@ static func split_face(doc: AssetDocument, face_id: int, a: int, b: int) -> int:
 	var loop_keep := PackedInt32Array()
 	for k in range(lo, hi + 1):
 		loop_keep.append(int(f.loop[k]))
+	var v_lo := int(f.loop[lo])
+	var v_hi := int(f.loop[hi])
+	# The other arc's own neighbors of the 2 cut vertices -- guaranteed to exist and be distinct
+	# from v_lo/v_hi (the non-adjacency check above already requires that arc to hold 3+ vertices),
+	# captured now because reading them off f.loop after set_loop below would see the shrunk loop.
+	var other_first := int(f.loop[(hi + 1) % n])
+	var other_last := int(f.loop[(lo - 1 + n) % n])
+	var v_lo2 := doc.vertices.add(doc.vertices.get_pos(v_lo))
+	var v_hi2 := doc.vertices.add(doc.vertices.get_pos(v_hi))
 	var loop_new := PackedInt32Array()
-	for k in range(hi, n):
+	loop_new.append(v_hi2)
+	for k in range(hi + 1, n):
 		loop_new.append(int(f.loop[k]))
-	for k in range(0, lo + 1):
+	for k in range(0, lo):
 		loop_new.append(int(f.loop[k]))
+	loop_new.append(v_lo2)
 	var layer := f.layer
 	var fill := f.fill
 	var gradient: FaceGradient = f.gradient
@@ -2200,6 +2248,13 @@ static func split_face(doc: AssetDocument, face_id: int, a: int, b: int) -> int:
 	var hole_of := f.hole_of
 	connect_vertices(doc, a, b, layer)
 	doc.faces.set_loop(face_id, loop_keep)
+	connect_vertices(doc, v_hi2, v_lo2, layer)
+	# The new half's other 2 boundary sides (its own copy of the a/b endpoints -> their other-arc
+	# neighbors) don't exist as edges yet -- the original ones still run to v_hi/v_lo, not v_hi2/
+	# v_lo2 -- so each is rewired (or freshly minted alongside the original, if something else still
+	# needs that untouched) now that face_id's own loop no longer claims them.
+	_rewire_split_boundary_edge(doc, v_hi, other_first, v_hi2, layer)
+	_rewire_split_boundary_edge(doc, v_lo, other_last, v_lo2, layer)
 	var nfid := doc.faces.add(loop_new, layer, fill)
 	if gradient != null:
 		doc.faces.set_gradient(nfid, gradient.clone())

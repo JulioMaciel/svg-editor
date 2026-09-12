@@ -3509,14 +3509,22 @@ func test_split_face_cuts_a_square_into_two_triangles() -> void:
 	var before_vertices := doc.vertices.size()
 	var nfid := TopologyOps.split_face(doc, fid, a, b)
 	assert_ne(nfid, -1)
-	assert_eq(doc.vertices.size(), before_vertices)  # no new vertex minted, only a new edge + face
-	assert_ne(doc.edges.find_between(a, b), -1)
+	# The new half gets its OWN coincident pair of vertices, never `a`/`b` themselves -- the two
+	# halves must share no vertex/edge at all (see split_face's own doc comment).
+	assert_eq(doc.vertices.size(), before_vertices + 2)
+	assert_ne(doc.edges.find_between(a, b), -1)  # the kept half's own original chord
 	assert_eq(doc.faces.get_face(fid).loop.size(), 3)
 	assert_eq(doc.faces.get_face(nfid).loop.size(), 3)
 	assert_true(doc.faces.get_face(fid).has_vertex(a))
 	assert_true(doc.faces.get_face(fid).has_vertex(b))
-	assert_true(doc.faces.get_face(nfid).has_vertex(a))
-	assert_true(doc.faces.get_face(nfid).has_vertex(b))
+	assert_false(doc.faces.get_face(nfid).has_vertex(a))
+	assert_false(doc.faces.get_face(nfid).has_vertex(b))
+	# The new half's own chord is a distinct edge at the exact same 2 positions as a/b.
+	var new_positions: Array[Vector2] = []
+	for v in doc.faces.get_face(nfid).loop:
+		new_positions.append(doc.vertices.get_pos(int(v)))
+	assert_has(new_positions, doc.vertices.get_pos(a))
+	assert_has(new_positions, doc.vertices.get_pos(b))
 
 
 func test_split_face_refuses_adjacent_vertices() -> void:
@@ -3632,12 +3640,100 @@ func test_split_face_keeps_store_indexes_consistent() -> void:
 	for eid in doc.edges.ids():
 		var e := doc.edges.get_edge(eid)
 		assert_ne(doc.edges.find_between(e.a, e.b), -1)
+	# `a`/`b` stay owned by the kept half only -- the new half never references them.
 	var using_a := doc.faces.using_vertex(a)
 	assert_has(using_a, fid)
-	assert_has(using_a, nfid)
+	assert_false(using_a.has(nfid))
 	var using_b := doc.faces.using_vertex(b)
 	assert_has(using_b, fid)
-	assert_has(using_b, nfid)
+	assert_false(using_b.has(nfid))
+
+
+## The whole point of Split: the two halves must come out as fully independent shapes -- no shared
+## vertex/edge means Shape-mode's click-select (TopologyOps.connected_component, which floods
+## through any shared vertex/edge) can never pull one half in while selecting the other.
+func test_split_face_halves_do_not_flood_into_each_other() -> void:
+	var doc := AssetDocument.new()
+	var layer: int = doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var loop := doc.faces.get_face(fid).loop
+	var a := int(loop[0])
+	var b := int(loop[2])
+	var nfid := TopologyOps.split_face(doc, fid, a, b)
+	var comp_kept: Dictionary = TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
+	assert_eq(comp_kept["faces"], [fid])
+	var comp_new: Dictionary = TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, nfid)
+	assert_eq(comp_new["faces"], [nfid])
+
+
+## Regression: the new half's loop swaps in a fresh pair of vertices for its 2 cut-line corners, but
+## its OTHER 2 boundary sides (to the rest of the original loop) must still resolve to real edges --
+## if those were left dangling on the OLD (now kept-half-only) vertices instead of rewired
+## (_rewire_split_boundary_edge), the stale edge still bridged the two halves' vertex sets together
+## in the flood graph even though neither FACE loop shared a vertex, which is exactly what caused
+## Shape-mode's click-select to still pull both halves in together.
+func test_split_face_new_half_boundary_edges_all_resolve() -> void:
+	var doc := AssetDocument.new()
+	var layer: int = doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var loop := doc.faces.get_face(fid).loop
+	var a := int(loop[0])
+	var b := int(loop[2])
+	var nfid := TopologyOps.split_face(doc, fid, a, b)
+	assert_eq(TopologyOps.boundary_edge_ids(doc, nfid).size(), doc.faces.get_face(nfid).loop.size())
+	assert_eq(TopologyOps.boundary_edge_ids(doc, fid).size(), doc.faces.get_face(fid).loop.size())
+	# And no edge anywhere still runs between a vertex of one half and a vertex of the other.
+	var kept_verts: Dictionary[int, bool] = {}
+	for v in doc.faces.get_face(fid).loop:
+		kept_verts[int(v)] = true
+	var new_verts: Dictionary[int, bool] = {}
+	for v in doc.faces.get_face(nfid).loop:
+		new_verts[int(v)] = true
+	for eid in doc.edges.ids():
+		var e := doc.edges.get_edge(eid)
+		var a_in_kept := kept_verts.has(e.a)
+		var b_in_kept := kept_verts.has(e.b)
+		var a_in_new := new_verts.has(e.a)
+		var b_in_new := new_verts.has(e.b)
+		assert_false((a_in_kept and b_in_new) or (a_in_new and b_in_kept))
+
+
+## Regression for the OTHER branch of _rewire_split_boundary_edge: when a to-be-rewired boundary
+## edge is also claimed by a genuinely different, unrelated face (two shapes explicitly glued
+## together via a shared vertex/edge -- rare, but legal topology), that original edge must be left
+## completely alone (the neighbor still needs it exactly as it was) and a fresh, separate edge
+## minted for the new half instead of repointing the shared one out from under the neighbor.
+func test_split_face_boundary_edge_shared_with_another_face_is_not_repointed() -> void:
+	var doc := AssetDocument.new()
+	var layer: int = doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var loop := doc.faces.get_face(fid).loop
+	var v0 := int(loop[0])
+	var v2 := int(loop[2])
+	var v3 := int(loop[3])
+	# A second shape explicitly glued to fid along edge (v2, v3) -- shares that edge, nothing else.
+	var x := doc.vertices.add(doc.vertices.get_pos(v2) + Vector2(4, 0))
+	var y := doc.vertices.add(doc.vertices.get_pos(v3) + Vector2(4, 0))
+	var neighbor := doc.faces.add(PackedInt32Array([v2, x, y, v3]), layer, Color.BLUE)
+	TopologyOps.connect_vertices(doc, v2, x, layer)
+	TopologyOps.connect_vertices(doc, x, y, layer)
+	TopologyOps.connect_vertices(doc, y, v3, layer)
+	var shared_eid := doc.edges.find_between(v2, v3)  # already exists from add_default_shape
+	assert_ne(shared_eid, -1)
+	var nfid := TopologyOps.split_face(doc, fid, v0, v2)
+	assert_ne(nfid, -1)
+	# The original shared edge is untouched, still connecting v2/v3, so the neighbor's own loop
+	# still resolves in full.
+	assert_true(doc.edges.has(shared_eid))
+	var se := doc.edges.get_edge(shared_eid)
+	assert_true((se.a == v2 and se.b == v3) or (se.a == v3 and se.b == v2))
+	assert_eq(TopologyOps.boundary_edge_ids(doc, neighbor).size(), 4)
+	# The new half got its OWN separate edge to v3, using its own fresh copy of v2.
+	var v2copy := int(doc.faces.get_face(nfid).loop[0])
+	assert_ne(v2copy, v2)
+	var new_eid := doc.edges.find_between(v2copy, v3)
+	assert_ne(new_eid, -1)
+	assert_ne(new_eid, shared_eid)
 
 
 func test_split_candidate_face_picks_the_topmost_of_two_stacked_valid_faces() -> void:

@@ -569,6 +569,24 @@ func test_on_split_requested_cuts_the_shape_and_undo_restores_it() -> void:
 	assert_true(shell._doc.faces.has(fid))
 
 
+## Both resulting halves come up selected (as FACEs) -- the split shouldn't leave the user looking
+## at an empty selection, and since the halves now share no vertex, selecting one can never drag the
+## other in along with it (see split_face's own independence guarantee).
+func test_on_split_requested_selects_both_resulting_shapes() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 4, layer_id, Color.RED)
+	var loop := shell._doc.faces.get_face(fid).loop
+	shell._on_toolbar(ToolBar.Btn.VERTEX)
+	shell._selection.select_only(SelectionModel.Kind.VERTEX, int(loop[0]))
+	shell._selection.add(SelectionModel.Kind.VERTEX, int(loop[2]))
+	shell._on_split_requested()
+	var faces_after: Array[int] = shell._doc.faces.ids()
+	assert_eq(faces_after.size(), 2)
+	for f in faces_after:
+		assert_true(shell._selection.has(SelectionModel.Kind.FACE, f))
+
+
 func test_on_split_requested_does_nothing_outside_vertex_mode() -> void:
 	var shell := await _mount_shell()
 	var layer_id: int = shell._doc.layers.order()[0]

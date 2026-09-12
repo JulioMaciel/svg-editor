@@ -223,14 +223,24 @@ both on the face's loop, non-adjacent both ways so both halves keep 3+ vertices,
 not a Shape Component master/instance) lives in ONE function, `TopologyOps.split_candidate_face(doc,
 a, b) -> int`, used by BOTH the toolbar's enablement refresh (`editor_shell._refresh_split_enabled`)
 and `split_face` itself — the button can never be enabled on a cut the op then refuses. The original
-face id survives on the arc it already had (name, side tags, z-order all untouched); the new arc gets
-a fresh face directly behind it (`place_behind`) inheriting fill/gradient/pattern/hidden/`hole_of` but
-**not** name/side tags/`use_parent_name` — copying those would immediately collide under the
-parent-name pattern (see below), so the new half comes up plain and the user retags it. A Hole
-splits into two holes, both still cutting their shared parent. A Border on a split shape is NOT
-re-derived — `resync_borders` already skips a border whose loop size no longer matches its parent's,
-so it freezes on whichever half kept the original id, same as `insert_vertex_on_edge`/
-`dissolve_vertex` already leave a bordered shape (see `.claude/docs/BORDER_SHAPES.md`).
+face id survives on the arc it already had (name, side tags, z-order all untouched, `a`/`b` stay
+exactly the vertices selected); the new arc gets a fresh face directly behind it (`place_behind`)
+inheriting fill/gradient/pattern/hidden/`hole_of` but **not** name/side tags/`use_parent_name` —
+copying those would immediately collide under the parent-name pattern (see below), so the new half
+comes up plain and the user retags it. **The new half's own cut-line vertices are ALWAYS freshly
+minted, never `a`/`b` reused** — same reasoning `add_border`/`add_hole` always mint fresh vertices
+rather than share a coincident one: the two halves must end up sharing NO vertex or edge, or
+Shape-mode's click-select (`connected_component`, which floods through any shared vertex) would keep
+treating them as one shape, and dragging one half's cut corner would drag the other's along with it.
+The resulting two coincident-but-unlinked chord edges are an ordinary instance of the state
+`CurveMatch` already exists to reconcile (`.claude/docs/CURVES.md`) — bending one half's cut line and
+running Match Vertices copies it onto the other. `_on_split_requested` selects both resulting shapes
+afterward (`_select_pasted` over each half's own `shape_component`), the same "select the result"
+pattern `_on_make_shape_requested` uses. A Hole splits into two holes, both still cutting their
+shared parent. A Border on a split shape is NOT re-derived — `resync_borders` already skips a border
+whose loop size no longer matches its parent's, so it freezes on whichever half kept the original id,
+same as `insert_vertex_on_edge`/`dissolve_vertex` already leave a bordered shape (see
+`.claude/docs/BORDER_SHAPES.md`).
 
 **Generated assets land as uncategorized SVG drafts; only promotion stamps game metadata.**
 `/make-asset` composes an asset from a reference image (see `.claude/docs/ASSET_GENERATION.md`) and

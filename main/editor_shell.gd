@@ -2624,9 +2624,12 @@ func _split_target() -> int:
 
 
 ## Split toolbar button/shortcut -- cuts the shape between exactly 2 selected non-adjacent vertices
-## into two faces along a new straight edge (see TopologyOps.split_face). Selection is left as-is:
-## both vertices still exist and are now adjacent in both halves, so _split_target() returns -1 on
-## the next refresh and the button self-greys, same as clicking it once already resolved the cut.
+## into two faces along a new straight edge (see TopologyOps.split_face). Selects BOTH resulting
+## shapes afterward, same "select the result" pattern _on_make_shape_requested uses -- the two
+## halves share no vertex/edge any more (split_face mints the new half its own coincident pair), so
+## _select_pasted's union of each half's own shape_component is exactly the two of them, nothing
+## more; leaving the original 2 vertices selected instead would strand the selection on a shape that
+## no longer exists in that shape (one of the two vertices only survives on ONE of the halves).
 func _on_split_requested() -> void:
 	if not _split_mode_active():
 		return
@@ -2637,6 +2640,13 @@ func _on_split_requested() -> void:
 	_ctx.begin_change()
 	var nfid := TopologyOps.split_face(_doc, fid, ids[0], ids[1])
 	_ctx.end_change()
+	var kept := TopologyOps.shape_component(_doc, fid)
+	var added := TopologyOps.shape_component(_doc, nfid)
+	_select_pasted({
+		"vertices": (kept["vertices"] as Array) + (added["vertices"] as Array),
+		"edges": (kept["edges"] as Array) + (added["edges"] as Array),
+		"faces": (kept["faces"] as Array) + (added["faces"] as Array),
+	})
 	DebugLog.line("[split] f%d -> f%d + f%d" % [fid, fid, nfid])
 
 
