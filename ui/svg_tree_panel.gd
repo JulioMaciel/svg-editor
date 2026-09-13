@@ -92,13 +92,21 @@ func refresh(tree: SvgTree, selected: PackedInt32Array = PackedInt32Array()) -> 
 
 
 ## Scrolls the panel so the first selected row is visible -- a canvas click otherwise left the
-## panel's highlight scrolled off-screen. Deferred since row sizes aren't final until layout runs
-## after this frame's add_child calls above; ensure_control_visible no-ops when already in view.
+## panel's highlight scrolled off-screen. ensure_control_visible no-ops when already in view.
+## Awaits a real frame first: rows were just add_child'd this same call, so a plain call_deferred
+## fires before layout settles and reads a stale zero-height rect, yanking the scroll to 0 (this
+## WAS a bug -- see ui/layers_panel.gd's twin fix).
 func _scroll_to_selected_row() -> void:
 	for child in _rows.get_children():
 		if child is PanelRow and (child as PanelRow).is_row_active():
-			_scroll.call_deferred(&"ensure_control_visible", child)
+			_scroll_row_into_view(child)
 			return
+
+
+func _scroll_row_into_view(row: Control) -> void:
+	await get_tree().process_frame
+	if is_instance_valid(row) and is_instance_valid(_scroll):
+		_scroll.ensure_control_visible(row)
 
 
 func _add_rows(id: int, depth: int) -> void:

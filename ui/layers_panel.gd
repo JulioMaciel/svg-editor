@@ -466,15 +466,23 @@ func refresh(doc: AssetDocument, active_id: int, selected_faces: Array[int] = []
 
 
 ## Scrolls the panel so the first selected row (canvas selection or this panel's own multi-select)
-## is visible -- a canvas click otherwise left the panel's highlight scrolled off-screen. Deferred
-## since row sizes aren't final until layout runs after this frame's add_child calls above.
+## is visible -- a canvas click otherwise left the panel's highlight scrolled off-screen.
 ## ensure_control_visible no-ops when the row is already in view, so this is safe to call on every
-## refresh() regardless of what triggered it.
+## refresh() regardless of what triggered it. Awaits a real frame first: the rows were just
+## add_child'd this same call, so a plain call_deferred fires before the VBoxContainer/
+## ScrollContainer layout settles, reading a stale zero-height rect and yanking the scroll to 0
+## instead of no-op'ing (this WAS a bug -- clicking any row snapped the scrollbar to the top).
 func _scroll_to_selected_row() -> void:
 	for child in _list.get_children():
 		if child is PanelRow and (child as PanelRow).is_row_active():
-			_scroll.call_deferred(&"ensure_control_visible", child)
+			_scroll_row_into_view(child)
 			return
+
+
+func _scroll_row_into_view(row: Control) -> void:
+	await get_tree().process_frame
+	if is_instance_valid(row) and is_instance_valid(_scroll):
+		_scroll.ensure_control_visible(row)
 
 
 ## Builds one layer row (top-level, or -- called recursively once, one level only -- a sub-layer)
