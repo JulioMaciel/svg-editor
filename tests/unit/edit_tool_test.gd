@@ -705,6 +705,39 @@ func test_shape_mode_box_select_does_not_flood_into_hidden_neighbor() -> void:
 	assert_false(sel.has(SelectionModel.Kind.FACE, fid_b))   # hidden neighbor must stay out
 
 
+## Real bug: a plain click (not box-select) hit the same unfiltered-flood gap -- _select_target's
+## connected_component union went straight into ctx.selection with no visibility check, so clicking
+## a visible shape whose neighbor sits on a hidden SUB-LAYER (e.g. an invisible "hood" layer) also
+## selected that neighbor. Same fix (_visible_only), different call site.
+func test_shape_mode_click_does_not_flood_into_shape_on_hidden_layer() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	var canvas: CanvasView = s["canvas"]
+	var parent := doc.layers.order()[0]
+	var hood := doc.layers.add_sub_layer(parent)
+	var fid_a := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, parent, Color.RED)
+	var shared := doc.vertices.find_at(Vector2(12, 12))
+	var vb1 := doc.vertices.add(Vector2(20, 12))
+	var vb2 := doc.vertices.add(Vector2(16, 20))
+	TopologyOps.connect_vertices(doc, shared, vb1, hood)
+	TopologyOps.connect_vertices(doc, vb1, vb2, hood)
+	TopologyOps.connect_vertices(doc, vb2, shared, hood)
+	var fid_b := doc.faces.add(PackedInt32Array([shared, vb1, vb2]), hood, Color.BLUE)
+	doc.layers.set_visible(hood, false)
+
+	edit.set_mode(EditTool.Mode.SHAPE)
+	# Click on shape A's own corner (4,4) -- nowhere near hood's own vb1/vb2 -- shape A is the only
+	# thing actually under the cursor.
+	var corner := Vector2i(4, 4)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(corner))
+	edit.on_pressed(corner, false)
+	edit.on_released(corner)
+	assert_true(sel.has(SelectionModel.Kind.FACE, fid_a))
+	assert_false(sel.has(SelectionModel.Kind.FACE, fid_b))   # hidden layer's shape must stay out
+
+
 func test_layer_mode_click_selects_every_shape_on_the_layer() -> void:
 	var s := _setup()
 	var edit: EditTool = s["edit"]

@@ -102,7 +102,7 @@ func on_hover(cell: Vector2i) -> void:
 	# hovers over the same spot preview correctly.
 	if (mode == Mode.SHAPE or mode == Mode.LAYER) and hit["kind"] != Picker.NONE:
 		ctx.canvas.clear_hover()
-		var hover_comp := TopologyOps.connected_component(ctx.doc, hit["kind"], hit["id"]) if mode == Mode.SHAPE \
+		var hover_comp := _visible_only(TopologyOps.connected_component(ctx.doc, hit["kind"], hit["id"])) if mode == Mode.SHAPE \
 			else TopologyOps.layer_component(ctx.doc, TopologyOps.layer_of(ctx.doc, hit["kind"], hit["id"]))
 		ctx.canvas.set_hover_preview(hover_comp)
 	else:
@@ -963,7 +963,7 @@ func ensure_selected(kind: int, id: int) -> void:
 
 func _select_target(kind: int, id: int, additive: bool) -> void:
 	if mode == Mode.SHAPE or mode == Mode.LAYER:
-		var comp := TopologyOps.connected_component(ctx.doc, kind, id) if mode == Mode.SHAPE \
+		var comp := _visible_only(TopologyOps.connected_component(ctx.doc, kind, id)) if mode == Mode.SHAPE \
 			else TopologyOps.layer_component(ctx.doc, TopologyOps.layer_of(ctx.doc, kind, id))
 		if not additive and _component_fully_selected(comp):
 			return  # the whole clicked shape (not just the one picked primitive) is already part of
@@ -1270,24 +1270,13 @@ func _box_shapes(end_cell: Vector2i) -> void:
 			hit_e[int(e)] = true
 		for f in comp["faces"]:
 			hit_f[int(f)] = true
-	# connected_component floods across shared vertices/edges with no visibility check of its own --
-	# a hidden shape touching a visible one inside the box would otherwise ride along. Filter each
-	# swept-in edge/face by its own hidden flag + layer visibility before committing (vertices keep
-	# the looser vertex_visible test: a vertex shared with a still-visible owner must stay selectable).
-	for v in hit_v:
-		if ctx.canvas != null and not ctx.canvas.vertex_visible(v):
-			continue
-		ctx.selection.add(SelectionModel.Kind.VERTEX, v)
-	for e in hit_e:
-		var edge := ctx.doc.edges.get_edge(e)
-		if edge != null and (edge.hidden or not ctx.doc.layers.is_visible(edge.layer)):
-			continue
-		ctx.selection.add(SelectionModel.Kind.EDGE, e)
-	for f in hit_f:
-		var face := ctx.doc.faces.get_face(f)
-		if face != null and (face.hidden or not ctx.doc.layers.is_visible(face.layer)):
-			continue
-		ctx.selection.add(SelectionModel.Kind.FACE, f)
+	var filtered := _visible_only({"vertices": hit_v.keys(), "edges": hit_e.keys(), "faces": hit_f.keys()})
+	for v in filtered["vertices"]:
+		ctx.selection.add(SelectionModel.Kind.VERTEX, int(v))
+	for e in filtered["edges"]:
+		ctx.selection.add(SelectionModel.Kind.EDGE, int(e))
+	for f in filtered["faces"]:
+		ctx.selection.add(SelectionModel.Kind.FACE, int(f))
 
 
 ## Layer mode: every layer/sub-layer touched by an edge or face inside the box gets its whole
@@ -1328,6 +1317,34 @@ func _loop_in_rect(loop: PackedInt32Array, a: Vector2i, b: Vector2i) -> bool:
 		if not _in_rect(ctx.doc.vertices.get_pos(int(v)), a, b):
 			return false
 	return not loop.is_empty()
+
+
+## TopologyOps.connected_component floods across shared vertices/edges with no visibility check of
+## its own, so a hidden shape (or one on a hidden layer/sub-layer) touching a visible one rides
+## along for free -- both Shape mode's box-select and its plain click (_select_target) flood a seed
+## into a whole component and must filter the result before it ever reaches ctx.selection. Edges/
+## faces are dropped by their own hidden flag + (cascading) layer visibility; vertices keep the
+## looser CanvasView.vertex_visible test, since a vertex shared with a still-visible owner must stay
+## selectable.
+func _visible_only(comp: Dictionary) -> Dictionary:
+	var verts: Array[int] = []
+	var edges: Array[int] = []
+	var faces: Array[int] = []
+	for v in comp["vertices"]:
+		if ctx.canvas != null and not ctx.canvas.vertex_visible(int(v)):
+			continue
+		verts.append(int(v))
+	for e in comp["edges"]:
+		var edge := ctx.doc.edges.get_edge(int(e))
+		if edge != null and (edge.hidden or not ctx.doc.layers.is_visible(edge.layer)):
+			continue
+		edges.append(int(e))
+	for f in comp["faces"]:
+		var face := ctx.doc.faces.get_face(int(f))
+		if face != null and (face.hidden or not ctx.doc.layers.is_visible(face.layer)):
+			continue
+		faces.append(int(f))
+	return {"vertices": verts, "edges": edges, "faces": faces}
 
 
 func _in_rect(p: Vector2, a: Vector2i, b: Vector2i) -> bool:
