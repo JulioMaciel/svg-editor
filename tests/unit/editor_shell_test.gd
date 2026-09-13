@@ -601,6 +601,79 @@ func test_on_split_requested_does_nothing_outside_vertex_mode() -> void:
 	assert_false(shell._history.can_undo())
 
 
+# --- Hull: replaces 2+ selected shapes with one wrapped around all of them -----------------------
+
+func test_hull_mode_active_in_face_and_shape_mode_but_not_vertex() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 4, layer_id, Color.RED)
+	shell._selection.add(SelectionModel.Kind.FACE, fid)
+	shell._on_toolbar(ToolBar.Btn.VERTEX)
+	assert_false(shell._hull_mode_active())
+	shell._on_toolbar(ToolBar.Btn.FACE)
+	assert_true(shell._hull_mode_active())
+	shell._on_toolbar(ToolBar.Btn.SHAPE)
+	assert_true(shell._hull_mode_active())
+
+
+func test_hull_targets_needs_two_eligible_faces_selected() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	var a := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 4, layer_id, Color.RED)
+	var b := TopologyOps.add_default_shape(shell._doc, Vector2i(30, 8), 4, layer_id, Color.BLUE)
+	shell._on_toolbar(ToolBar.Btn.FACE)
+	shell._selection.select_only(SelectionModel.Kind.FACE, a)
+	assert_true(shell._hull_targets().is_empty())
+	shell._selection.add(SelectionModel.Kind.FACE, b)
+	assert_eq(shell._hull_targets().size(), 2)
+
+
+func test_on_hull_requested_replaces_the_shapes_and_undo_restores_them() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	var a := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 4, layer_id, Color.RED)
+	var b := TopologyOps.add_default_shape(shell._doc, Vector2i(30, 8), 4, layer_id, Color.BLUE)
+	shell._on_toolbar(ToolBar.Btn.FACE)
+	shell._selection.select_only(SelectionModel.Kind.FACE, a)
+	shell._selection.add(SelectionModel.Kind.FACE, b)
+	var faces_before := shell._doc.faces.size()
+	shell._on_hull_requested()
+	assert_eq(shell._doc.faces.size(), faces_before - 1)  # 2 originals -> 1 hull face
+	assert_true(shell._history.can_undo())
+	shell._undo()
+	assert_eq(shell._doc.faces.size(), faces_before)
+	assert_true(shell._doc.faces.has(a))
+	assert_true(shell._doc.faces.has(b))
+
+
+func test_on_hull_requested_selects_the_resulting_shape() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	var a := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 4, layer_id, Color.RED)
+	var b := TopologyOps.add_default_shape(shell._doc, Vector2i(30, 8), 4, layer_id, Color.BLUE)
+	shell._on_toolbar(ToolBar.Btn.FACE)
+	shell._selection.select_only(SelectionModel.Kind.FACE, a)
+	shell._selection.add(SelectionModel.Kind.FACE, b)
+	shell._on_hull_requested()
+	var faces_after: Array[int] = shell._doc.faces.ids()
+	assert_eq(faces_after.size(), 1)
+	assert_true(shell._selection.has(SelectionModel.Kind.FACE, faces_after[0]))
+
+
+func test_on_hull_requested_does_nothing_outside_face_or_shape_mode() -> void:
+	var shell := await _mount_shell()
+	var layer_id: int = shell._doc.layers.order()[0]
+	var a := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 4, layer_id, Color.RED)
+	var b := TopologyOps.add_default_shape(shell._doc, Vector2i(30, 8), 4, layer_id, Color.BLUE)
+	shell._selection.add(SelectionModel.Kind.FACE, a)
+	shell._selection.add(SelectionModel.Kind.FACE, b)
+	shell._on_toolbar(ToolBar.Btn.VERTEX)
+	var faces_before := shell._doc.faces.size()
+	shell._on_hull_requested()
+	assert_eq(shell._doc.faces.size(), faces_before)
+	assert_false(shell._history.can_undo())
+
+
 # --- Undo/redo: every persisted document mutation is an undo step ------------
 # See .claude/docs/UNDO.md. Before this, the Layers panel's metadata handlers mutated + persisted
 # without pushing, so a later Ctrl+Z restored a snapshot predating the edit and silently reverted it

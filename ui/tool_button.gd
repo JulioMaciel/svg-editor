@@ -5,7 +5,7 @@ extends Button
 ## polygon_2d_plus addon's icon-on-top mode buttons (we draw glyphs instead of pulling EditorIcons).
 ## Drawing lives in a mouse-ignoring child Control so the glyph always paints above the button bg.
 
-enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, LAYER, PAINT, GRADIENT, PATTERN, REFERENCE, SETTINGS, LINE, RESIZE, TILE_GRID, CENTER_VIEW, GRID_SCALE_UP, GRID_SCALE_DOWN, DUP_SCALE, MIRROR_SHAPE, MAKE_SHAPE, MERGE_VERTICES, SPLIT, MIRROR_CURVE, MIRROR_SHAPE_MENU, MIRROR_CURVE_MENU, FLIP, FLIP_MENU, DECIMAL_GRID, FILTER, PALETTE }
+enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, LAYER, PAINT, GRADIENT, PATTERN, REFERENCE, SETTINGS, LINE, RESIZE, TILE_GRID, CENTER_VIEW, GRID_SCALE_UP, GRID_SCALE_DOWN, DUP_SCALE, MIRROR_SHAPE, MAKE_SHAPE, MERGE_VERTICES, SPLIT, HULL, MIRROR_CURVE, MIRROR_SHAPE_MENU, MIRROR_CURVE_MENU, FLIP, FLIP_MENU, DECIMAL_GRID, FILTER, PALETTE }
 
 const BTN_SIZE := Vector2(96, 52)
 
@@ -446,6 +446,29 @@ class _Glyph extends Control:
 					st += 5.0
 				draw_circle(sp0, 2.5, col)
 				draw_circle(sp1, 2.5, col)
+			ToolButton.Glyph.HULL:
+				# 3 small filled dots (separate shapes) wrapped by a dashed triangle -- one boundary
+				# enclosing several, the inverse motion of SPLIT's one-shape-cut-in-two glyph right
+				# above: SPLIT's dashed line runs THROUGH two points, HULL's dashed line runs AROUND
+				# several.
+				var dots := PackedVector2Array([
+					c + Vector2(-r * 0.75, r * 0.6),
+					c + Vector2(r * 0.75, r * 0.6),
+					c + Vector2(0.0, -r * 0.8),
+				])
+				var htri := dots.duplicate()
+				htri.append(htri[0])
+				for k in 3:
+					var hp0 := htri[k]
+					var hp1 := htri[k + 1]
+					var hdir := (hp1 - hp0).normalized()
+					var hlen := (hp1 - hp0).length()
+					var ht := 0.0
+					while ht < hlen:
+						draw_line(hp0 + hdir * ht, hp0 + hdir * minf(ht + 3.0, hlen), col, 2.0)
+						ht += 5.0
+				for d in dots:
+					draw_circle(d, 2.5, col)
 			ToolButton.Glyph.MIRROR_SHAPE_MENU:
 				# A 4-way compass of short arrows (N/E/S/W) -- signals "pick one of 4 directions", the icon
 				# for the Mirror Shape trigger button that opens DirectionPickerPopup. Reuses MIRROR_SHAPE's

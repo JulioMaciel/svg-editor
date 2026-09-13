@@ -22,6 +22,7 @@ signal flip_shape_menu_requested(global_rect: Rect2)  ## Flip Shape button press
 signal make_shape_requested                        ## Make Shape button pressed (needs >=3 vertices selected)
 signal merge_vertices_requested                     ## Merge Vertices button pressed (needs >=2 vertices selected)
 signal split_requested                              ## Split button pressed (needs exactly 2 non-adjacent vertices of one shape)
+signal hull_requested                               ## Hull button pressed (needs 2+ shapes selected)
 signal add_shape_menu_requested(global_rect: Rect2)  ## right-click on Add Square -- shell opens ShapePickerPopup near global_rect
 signal add_capsule_vertical_requested                ## right-click on Add Capsule -- places the alternate (vertical) orientation instead
 signal svg_merge_requested(global_rect: Rect2)      ## SVG Merge button pressed -- shell opens SvgMergeDialog near global_rect, acts on the SVG selection, else the whole document
@@ -62,6 +63,7 @@ var _flip_shape_trigger_btn: ToolButton
 var _make_shape_btn: ToolButton
 var _merge_vertices_btn: ToolButton
 var _split_btn: ToolButton
+var _hull_btn: ToolButton
 var _svg_merge_btn: ToolButton
 var _svg_weld_btn: ToolButton
 var _svg_filter_btn: ToolButton
@@ -146,6 +148,14 @@ func _ready() -> void:
 	split.pressed.connect(func() -> void: split_requested.emit())
 	vb.add_child(split)
 	_split_btn = split
+	var hull := ToolButton.new()
+	hull.setup(ToolButton.Glyph.HULL, "Hull", PackedStringArray(),
+		RichTooltip.req("Needs 2+ shapes selected (Face or Shape mode)") + "\nReplaces them with one shape wrapped around all of them, gaps filled")
+	hull.toggle_mode = false  # momentary action, not a persistent tool/overlay toggle
+	hull.disabled = true  # shell enables it once 2+ legal shapes are selected, see set_hull_enabled
+	hull.pressed.connect(func() -> void: hull_requested.emit())
+	vb.add_child(hull)
+	_hull_btn = hull
 	var mirror_shape_trigger := ToolButton.new()
 	mirror_shape_trigger.setup(ToolButton.Glyph.MIRROR_SHAPE_MENU, "Mirror Shape", PackedStringArray(),
 		RichTooltip.req("Shape/Face mode, needs a selection") + "\nPick a direction to mirror one half onto the other")
@@ -396,6 +406,13 @@ func set_split_enabled(enabled: bool) -> void:
 		_split_btn.disabled = not enabled
 
 
+## Greys out the Hull button -- shell calls this on every selection change, enabled only in Face or
+## Shape mode when 2+ eligible shapes are selected (see TopologyOps.hull_candidate_faces).
+func set_hull_enabled(enabled: bool) -> void:
+	if _hull_btn != null:
+		_hull_btn.disabled = not enabled
+
+
 ## Greys out the SVG Merge button -- shell calls this on every SVG selection change and model
 ## change, enabled only when SvgMerge.plan(...) would actually produce at least one group. SVG
 ## Simplify has no such state (the dialog itself reports "nothing to simplify"), so it has no setter.
@@ -461,6 +478,8 @@ func refresh_keycaps(shortcuts: ShortcutMap) -> void:
 		_merge_vertices_btn.set_keys(shortcuts.display_strings(ShortcutActions.SEL_MERGE_VERTICES))
 	if _split_btn != null:
 		_split_btn.set_keys(shortcuts.display_strings(ShortcutActions.SEL_SPLIT_FACE))
+	if _hull_btn != null:
+		_hull_btn.set_keys(shortcuts.display_strings(ShortcutActions.SEL_HULL_SHAPES))
 	if _mirror_shape_trigger_btn != null:
 		_mirror_shape_trigger_btn.set_dir_mod(_shared_family_modifier(shortcuts, {
 			ShortcutActions.MIRROR_SHAPE_LEFT_TO_RIGHT: PackedInt32Array([KEY_RIGHT]),

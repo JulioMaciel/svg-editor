@@ -572,6 +572,7 @@ func _build_ui() -> void:
 	_toolbar.make_shape_requested.connect(_on_make_shape_requested)
 	_toolbar.merge_vertices_requested.connect(_on_merge_vertices_requested)
 	_toolbar.split_requested.connect(_on_split_requested)
+	_toolbar.hull_requested.connect(_on_hull_requested)
 	_toolbar.svg_merge_requested.connect(_on_svg_merge_requested)
 	_toolbar.svg_weld_requested.connect(_on_svg_weld_requested)
 	_toolbar.svg_simplify_requested.connect(_on_svg_simplify_requested)
@@ -1249,6 +1250,7 @@ func _refresh_for_document() -> void:
 	_refresh_make_shape_enabled()
 	_refresh_merge_vertices_enabled()
 	_refresh_split_enabled()
+	_refresh_hull_enabled()
 	_sync_paint_target_from_selection()  # new doc/switch always starts with an empty selection -- collapses+disables the Paint column
 
 
@@ -2276,6 +2278,7 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.SEL_MAKE_SHAPE] = _on_make_shape_requested
 	d[ShortcutActions.SEL_MERGE_VERTICES] = _on_merge_vertices_requested
 	d[ShortcutActions.SEL_SPLIT_FACE] = _on_split_requested
+	d[ShortcutActions.SEL_HULL_SHAPES] = _on_hull_requested
 	d[ShortcutActions.SEL_DELETE] = _delete_selected
 	d[ShortcutActions.SEL_BRING_TO_FRONT] = func() -> void: _apply_order_op(TopologyOps.bring_selection_to_front)
 	d[ShortcutActions.SEL_BRING_FORWARD] = func() -> void: _apply_order_op(TopologyOps.bring_selection_forward)
@@ -2657,6 +2660,48 @@ func _refresh_split_enabled() -> void:
 	_toolbar.set_split_enabled(_split_mode_active() and _split_target() != -1)
 
 
+## Hull is Face/Shape-mode only -- unlike Split it acts on the current FACE selection (or the
+## whole shapes it expands to in Shape mode via connected_component's own flood into _selection),
+## not a literal 2-vertex click.
+func _hull_mode_active() -> bool:
+	if _tools.active_id() != ToolController.Id.EDIT:
+		return false
+	var mode := _tools.edit_mode()
+	return mode == EditTool.Mode.FACE or mode == EditTool.Mode.SHAPE
+
+
+## The candidate face ids the current selection would hull, or an empty array if fewer than 2
+## survive -- shared by _refresh_hull_enabled and _on_hull_requested so the button is never enabled
+## on a set the op then refuses. See TopologyOps.hull_candidate_faces.
+func _hull_targets() -> Array[int]:
+	return TopologyOps.hull_candidate_faces(_doc, _selection.of_kind(SelectionModel.Kind.FACE))
+
+
+## Hull toolbar button/shortcut -- replaces every selected shape with one new face wrapped around
+## all of them, straight-line gaps filled in (see TopologyOps.hull_faces). Selects the result
+## afterward, same "select the result" pattern _on_split_requested/_on_make_shape_requested use.
+func _on_hull_requested() -> void:
+	if not _hull_mode_active():
+		return
+	var targets := _hull_targets()
+	if targets.is_empty():
+		return
+	_ctx.begin_change()
+	var nfid := TopologyOps.hull_faces(_doc, targets)
+	_ctx.end_change()
+	if nfid == -1:
+		return
+	_select_pasted(TopologyOps.shape_component(_doc, nfid))
+	DebugLog.line("[hull] %d shapes -> f%d" % [targets.size(), nfid])
+
+
+## Hull is only meaningful in Face or Shape mode with 2+ eligible shapes selected -- called after
+## every selection change (_on_selection_changed) and mode/model change so the greyed-out state
+## never goes stale, same pattern as _refresh_split_enabled.
+func _refresh_hull_enabled() -> void:
+	_toolbar.set_hull_enabled(_hull_mode_active() and not _hull_targets().is_empty())
+
+
 ## Like grid-cell/px-per-cell edits, this applies to the currently open document too, not just
 ## future new docs.
 func _on_curved_faces_changed(on: bool) -> void:
@@ -2928,6 +2973,7 @@ func _on_selection_changed() -> void:
 	_refresh_make_shape_enabled()
 	_refresh_merge_vertices_enabled()
 	_refresh_split_enabled()
+	_refresh_hull_enabled()
 	_sync_paint_target_from_selection()
 	_sync_curve_kind_panel()
 	_resync_flat_recolor()
@@ -4759,6 +4805,7 @@ func _refresh_tool_ui() -> void:
 	_refresh_make_shape_enabled()
 	_refresh_merge_vertices_enabled()
 	_refresh_split_enabled()
+	_refresh_hull_enabled()
 
 
 ## Recomputes ReferencePanel's Move/Crop toggle states from the Reference tool's actual state,
@@ -5336,6 +5383,7 @@ func _after_model_change() -> void:
 	_refresh_make_shape_enabled()
 	_refresh_merge_vertices_enabled()
 	_refresh_split_enabled()
+	_refresh_hull_enabled()
 	_refresh_svg_merge_enabled()
 	_refresh_svg_weld_enabled()
 	_refresh_gradient_panel()

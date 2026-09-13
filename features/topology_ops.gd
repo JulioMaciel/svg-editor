@@ -2267,6 +2267,136 @@ static func split_face(doc: AssetDocument, face_id: int, a: int, b: int) -> int:
 	return nfid
 
 
+## The subset of `face_ids` (order preserved) eligible for `hull_faces`: each id must exist, have a
+## real loop (>= 3 vertices), and not be a Border face, Hole face, or Shape Component master/
+## instance -- the same refusal set `split_candidate_face` uses (a Border/Hole loop is
+## index-parallel to or seeded once from its parent, and a Component instance is rewritten from its
+## master every tick, so hulling any of them into a brand-new face would immediately desync). Returns
+## an EMPTY array (never a 1-element one) when fewer than 2 candidates survive -- Hull needs at
+## least 2 shapes to mean anything. Shared by the Hull toolbar button's enablement refresh and
+## `hull_faces` itself, so the button can never be enabled on a set the op then refuses.
+static func hull_candidate_faces(doc: AssetDocument, face_ids: Array[int]) -> Array[int]:
+	var out: Array[int] = []
+	for fid in face_ids:
+		var f := doc.faces.get_face(fid)
+		if f == null or f.loop.size() < 3:
+			continue
+		if f.border_of != -1 or f.hole_of != -1 or f.component_master or f.instance_of != -1:
+			continue
+		out.append(fid)
+	if out.size() < 2:
+		return []
+	return out
+
+
+## For one hull side (`pa` -> `pb`, adjacent hull corners), the original candidate-face vertex ids
+## it retraces, as `{"a": vid, "b": vid}` in `pa` -> `pb` order, or `{}` if no candidate face has an
+## edge between exactly those two positions. Positions are bit-exact copies straight out of
+## `VertexStore.get_pos` (same assumption `VertexStore.find_at` already makes), so plain `==` is
+## safe. `records` holds one entry per loop vertex of every candidate: `{"fid","vid","pos","idx","n"}`.
+static func _hull_side_source(records: Array, pa: Vector2, pb: Vector2) -> Dictionary:
+	for ra in records:
+		if (ra["pos"] as Vector2) != pa:
+			continue
+		for rb in records:
+			if ra["fid"] != rb["fid"] or (rb["pos"] as Vector2) != pb:
+				continue
+			var n: int = ra["n"]
+			var ia: int = ra["idx"]
+			var ib: int = rb["idx"]
+			if (ia + 1) % n == ib or (ib + 1) % n == ia:
+				return {"a": ra["vid"], "b": rb["vid"]}
+	return {}
+
+
+## True when edge `e` (between world positions `pa`/`pb`) bulges to the OUTSIDE of the closed
+## `hull_poly` -- the test `hull_faces` uses to decide whether a candidate's own curve gets copied
+## onto the matching hull side (an inward bow would carve a bite out of what's supposed to stay
+## convex). A single midpoint probe is enough here -- with 3+ hull corners and at most one bow per
+## side, no adaptive step count is needed, unlike the draw path's `CanvasView._curve_steps`.
+static func _hull_edge_bows_outward(e: EdgeData, pa: Vector2, pb: Vector2, hull_poly: PackedVector2Array) -> bool:
+	var mid := e.sample(pa, pb, 2)[1]
+	return not Geometry2D.is_point_in_polygon(mid, hull_poly)
+
+
+## Replaces every face in `face_ids` with ONE new face whose boundary is their convex hull -- Hull's
+## op. Re-validates through `hull_candidate_faces` rather than trusting the caller (same rule
+## `split_face` follows for `split_candidate_face`); returns -1 and mutates nothing if that comes
+## back empty or the hull degenerates (every candidate corner collinear). The new face mints
+## entirely FRESH vertices for its own loop -- never reuses one of the doomed originals' ids, same
+## reasoning `split_face`/`add_border`/`add_hole` always mint fresh vertices rather than share a
+## coincident one -- and inherits fill/gradient (cloned)/layer/z-slot from the FRONTMOST candidate
+## (paint-order last in `doc.faces.ids()`), the same "topmost wins" rule `split_candidate_face` uses
+## for a stacked pick. Deliberately NOT inherited: name/side/side_v/side_r/use_parent_name --
+## collapsing several shapes' worth of tags onto one new face has no single right answer, and
+## copying the frontmost's would collide under the parent-name pattern the moment a sibling shares
+## its layer (see CLAUDE.md "Parent-name pattern"). A hull side that exactly retraces one
+## candidate's own boundary edge (both endpoints survive as adjacent hull corners) copies that
+## edge's curve across via `_copy_edge_curve` -- but ONLY when it bows OUTWARD
+## (`_hull_edge_bows_outward`), so two circles hull into a true round-ended capsule while an inward
+## bow between two hull corners is deliberately clipped to a straight chord. Every candidate is then
+## removed via `delete_shape` (its own Border/Holes and now-orphaned edges/vertices ride along for
+## free) -- run AFTER the new face and edges are minted, so nothing here ever reads a half-deleted
+## candidate.
+static func hull_faces(doc: AssetDocument, face_ids: Array[int]) -> int:
+	var candidates := hull_candidate_faces(doc, face_ids)
+	if candidates.is_empty():
+		return -1
+	var records: Array[Dictionary] = []
+	var points := PackedVector2Array()
+	for fid in candidates:
+		var f := doc.faces.get_face(fid)
+		var n := f.loop.size()
+		for idx in n:
+			var vid := int(f.loop[idx])
+			var p := Vector2(doc.vertices.get_pos(vid))
+			points.append(p)
+			records.append({"fid": fid, "vid": vid, "pos": p, "idx": idx, "n": n})
+	var hull := Geometry2D.convex_hull(points)
+	if hull.size() > 1 and hull[0] == hull[hull.size() - 1]:
+		hull.remove_at(hull.size() - 1)
+	if hull.size() < 3:
+		return -1
+	if signed_area(hull) < 0.0:
+		hull.reverse()
+	# The frontmost candidate (paint-order last) donates fill/gradient/layer/z-slot -- the same
+	# "topmost wins" convention split_candidate_face uses for a stacked pick.
+	var front_fid := -1
+	for fid in doc.faces.ids():
+		if candidates.has(fid):
+			front_fid = fid
+	var front := doc.faces.get_face(front_fid)
+	var layer := front.layer
+	var fill := front.fill
+	var gradient: FaceGradient = front.gradient
+	var hull_verts := PackedInt32Array()
+	for p in hull:
+		hull_verts.append(doc.vertices.add(p))
+	var hn := hull_verts.size()
+	for i in hn:
+		var va := int(hull_verts[i])
+		var vb := int(hull_verts[(i + 1) % hn])
+		doc.edges.add(va, vb, layer)
+		var src := _hull_side_source(records, hull[i], hull[(i + 1) % hn])
+		if src.is_empty():
+			continue
+		var sa: int = src["a"]
+		var sb: int = src["b"]
+		var seid := doc.edges.find_between(sa, sb)
+		if seid == -1:
+			continue
+		var se := doc.edges.get_edge(seid)
+		if se.is_curved() and _hull_edge_bows_outward(se, doc.vertices.get_pos(sa), doc.vertices.get_pos(sb), hull):
+			_copy_edge_curve(doc, sa, sb, va, vb)
+	var nfid := doc.faces.add(hull_verts, layer, fill)
+	if gradient != null:
+		doc.faces.set_gradient(nfid, gradient.clone())
+	doc.faces.place_behind(nfid, front_fid)
+	for fid in candidates:
+		delete_shape(doc, fid)
+	return nfid
+
+
 ## Which side of a Shape-mode selection's own bounding-box axis mirrors onto which -- see
 ## `mirror_shape`, a one-shot command scoped to one selection that keeps a multi-vertex face as
 ## ONE face (splices its loop) rather than splitting it into two.

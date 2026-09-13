@@ -3759,3 +3759,207 @@ func test_split_candidate_face_returns_minus_one_when_no_legal_cut_exists() -> v
 	assert_eq(TopologyOps.split_candidate_face(doc, int(loop[0]), int(loop[1])), -1)  # adjacent
 	assert_eq(TopologyOps.split_candidate_face(doc, -1, int(loop[0])), -1)
 	assert_eq(TopologyOps.split_candidate_face(doc, int(loop[0]), int(loop[0])), -1)
+
+
+# --- hull_faces / hull_candidate_faces ---------------------------------------
+
+func test_hull_candidate_faces_excludes_border_hole_component_master_and_instance() -> void:
+	var doc := AssetDocument.new()
+	var layer: int = doc.layers.order()[0]
+	var a := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var b := TopologyOps.add_default_shape(doc, Vector2i(30, 8), 4, layer, Color.BLUE)
+	var border_id := TopologyOps.add_border(doc, a)
+	var hole_owner := TopologyOps.add_default_shape(doc, Vector2i(8, 40), 8, layer, Color.GREEN)
+	var hole_id := TopologyOps.add_hole(doc, hole_owner)
+	var master := TopologyOps.add_default_shape(doc, Vector2i(60, 8), 4, layer, Color.YELLOW)
+	ShapeComponentOps.set_shape_component_master(doc, master, true)
+	var instance_id := ShapeComponentOps.add_shape_instance(doc, master)
+
+	assert_eq(TopologyOps.hull_candidate_faces(doc, [a, b]).size(), 2)  # baseline, both legal
+	assert_true(TopologyOps.hull_candidate_faces(doc, [a, border_id]).is_empty())
+	assert_true(TopologyOps.hull_candidate_faces(doc, [hole_owner, hole_id]).is_empty())
+	assert_true(TopologyOps.hull_candidate_faces(doc, [a, master]).is_empty())
+	assert_true(TopologyOps.hull_candidate_faces(doc, [a, instance_id]).is_empty())
+	assert_true(TopologyOps.hull_candidate_faces(doc, [a]).is_empty())  # only 1 legal survivor
+
+
+func test_hull_faces_wraps_three_triangles_into_one_convex_face_and_deletes_the_originals() -> void:
+	var doc := AssetDocument.new()
+	var layer: int = doc.layers.order()[0]
+	var t1 := TopologyOps.add_polygon_shape(doc,
+		[Vector2i(0, 0), Vector2i(6, 0), Vector2i(3, -8)], layer, Color.RED)
+	var t2 := TopologyOps.add_polygon_shape(doc,
+		[Vector2i(20, 0), Vector2i(26, 0), Vector2i(23, -8)], layer, Color.RED)
+	var t3 := TopologyOps.add_polygon_shape(doc,
+		[Vector2i(10, 12), Vector2i(16, 12), Vector2i(13, 20)], layer, Color.RED)
+	var all_pts := PackedVector2Array()
+	for fid in [t1, t2, t3]:
+		for v in doc.faces.get_face(fid).loop:
+			all_pts.append(Vector2(doc.vertices.get_pos(int(v))))
+	var expected := Geometry2D.convex_hull(all_pts)
+	if expected.size() > 1 and expected[0] == expected[expected.size() - 1]:
+		expected.remove_at(expected.size() - 1)
+
+	var nfid := TopologyOps.hull_faces(doc, [t1, t2, t3])
+	assert_ne(nfid, -1)
+	assert_null(doc.faces.get_face(t1))
+	assert_null(doc.faces.get_face(t2))
+	assert_null(doc.faces.get_face(t3))
+	var nf := doc.faces.get_face(nfid)
+	assert_eq(nf.loop.size(), expected.size())
+	var new_positions: Array[Vector2] = []
+	for v in nf.loop:
+		new_positions.append(Vector2(doc.vertices.get_pos(int(v))))
+	for p in expected:
+		assert_true(new_positions.has(p))
+
+
+func test_hull_faces_preserves_outward_bows_between_two_circles_but_bridges_stay_straight() -> void:
+	var doc := AssetDocument.new()
+	var layer: int = doc.layers.order()[0]
+	var half := 4
+	var f1 := TopologyOps.add_polygon_shape(doc,
+		ShapeTypes.grid_corners(ShapeTypes.Type.CIRCLE, 0, Vector2i(0, 0), half),
+		layer, Color.GREEN, ShapeTypes.circle_edge_curves(half))
+	var f2 := TopologyOps.add_polygon_shape(doc,
+		ShapeTypes.grid_corners(ShapeTypes.Type.CIRCLE, 0, Vector2i(20, 0), half),
+		layer, Color.GREEN, ShapeTypes.circle_edge_curves(half))
+
+	var nfid := TopologyOps.hull_faces(doc, [f1, f2])
+	assert_ne(nfid, -1)
+	var nf := doc.faces.get_face(nfid)
+	# Both circles inner cardinal corner (facing the other circle) sits inside the straight
+	# top/bottom bridge lines and is swallowed -- a hexagon, not an octagon.
+	assert_eq(nf.loop.size(), 6)
+	var curved := 0
+	var straight := 0
+	for eid in TopologyOps.boundary_edge_ids(doc, nfid):
+		if doc.edges.get_edge(eid).is_curved():
+			curved += 1
+		else:
+			straight += 1
+	assert_eq(curved, 4)   # both round caps survive -- 2 surviving arcs per circle
+	assert_eq(straight, 2)  # the top and bottom bridges between the two circles
+
+
+func test_hull_faces_clips_an_inward_bow_to_a_straight_chord() -> void:
+	var doc := AssetDocument.new()
+	var layer: int = doc.layers.order()[0]
+	var a := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.RED)
+	var loop := doc.faces.get_face(a).loop
+	# The bottom-right -> bottom-left edge (loop indices 2 -> 3, default_shape_corners own square
+	# winding) bowed INWARD, toward the shapes own center -- the opposite of an outward bulge.
+	var bl := int(loop[2])
+	var br := int(loop[3])
+	var eid := doc.edges.find_between(bl, br)
+	var e := doc.edges.get_edge(eid)
+	e.curve = EdgeData.CurveKind.QUAD
+	e.cp1 = Vector2(0, -3)  # offset from the chord midpoint back toward (0, 0)
+	var far := TopologyOps.add_default_shape(doc, Vector2i(30, 0), 1, layer, Color.BLUE)
+
+	var pos_bl := doc.vertices.get_pos(bl)
+	var pos_br := doc.vertices.get_pos(br)
+	var nfid := TopologyOps.hull_faces(doc, [a, far])
+	assert_ne(nfid, -1)
+	var nf := doc.faces.get_face(nfid)
+	var new_bl := -1
+	var new_br := -1
+	for v in nf.loop:
+		if doc.vertices.get_pos(int(v)) == pos_bl:
+			new_bl = int(v)
+		elif doc.vertices.get_pos(int(v)) == pos_br:
+			new_br = int(v)
+	assert_ne(new_bl, -1)
+	assert_ne(new_br, -1)
+	var new_eid := doc.edges.find_between(new_bl, new_br)
+	assert_ne(new_eid, -1)
+	assert_false(doc.edges.get_edge(new_eid).is_curved())  # inward bow was NOT copied
+
+
+func test_hull_faces_inherits_fill_gradient_and_layer_from_the_frontmost_shape_only() -> void:
+	var doc := AssetDocument.new()
+	var layer: int = doc.layers.order()[0]
+	var back := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.RED)
+	doc.faces.set_name(back, "Back")
+	doc.faces.set_side(back, "left")
+	var front := TopologyOps.add_default_shape(doc, Vector2i(20, 0), 4, layer, Color.BLUE)
+	doc.faces.set_name(front, "Front")
+	doc.faces.set_side(front, "right")
+	var grad := FaceGradient.new()
+	doc.faces.set_gradient(front, grad)
+
+	var nfid := TopologyOps.hull_faces(doc, [back, front])
+	assert_ne(nfid, -1)
+	var nf := doc.faces.get_face(nfid)
+	assert_eq(nf.fill, Color.BLUE)  # front (later id, paint-order last) wins, not back
+	assert_eq(nf.layer, layer)
+	assert_true(nf.gradient != null)
+	assert_false(is_same(nf.gradient, grad))  # cloned, not shared
+	assert_eq(nf.name, "")  # never inherited from either shape
+	assert_eq(nf.side, "")
+
+
+func test_hull_faces_places_the_new_face_where_the_frontmost_candidate_used_to_sit() -> void:
+	var doc := AssetDocument.new()
+	var layer: int = doc.layers.order()[0]
+	var back := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.RED)
+	var front := TopologyOps.add_default_shape(doc, Vector2i(20, 0), 4, layer, Color.BLUE)
+	var above := TopologyOps.add_default_shape(doc, Vector2i(40, 0), 4, layer, Color.GREEN)  # not a candidate
+
+	var nfid := TopologyOps.hull_faces(doc, [back, front])
+	assert_ne(nfid, -1)
+	var order := doc.faces.ids()
+	assert_eq(order[order.find(above) - 1], nfid)
+
+
+func test_hull_faces_deletes_a_candidates_border_and_hole_along_with_it() -> void:
+	var doc := AssetDocument.new()
+	var layer: int = doc.layers.order()[0]
+	var bordered := TopologyOps.add_default_shape(doc, Vector2i(0, 0), 4, layer, Color.RED)
+	var border_id := TopologyOps.add_border(doc, bordered)
+	var holed := TopologyOps.add_default_shape(doc, Vector2i(30, 30), 8, layer, Color.BLUE)
+	var hole_id := TopologyOps.add_hole(doc, holed)
+	var other := TopologyOps.add_default_shape(doc, Vector2i(60, 0), 4, layer, Color.GREEN)
+
+	var nfid := TopologyOps.hull_faces(doc, [bordered, holed, other])
+	assert_ne(nfid, -1)
+	assert_null(doc.faces.get_face(bordered))
+	assert_null(doc.faces.get_face(border_id))
+	assert_null(doc.faces.get_face(holed))
+	assert_null(doc.faces.get_face(hole_id))
+	assert_null(doc.faces.get_face(other))
+
+
+func test_hull_faces_returns_minus_one_and_mutates_nothing_when_all_points_are_collinear() -> void:
+	var doc := AssetDocument.new()
+	var layer: int = doc.layers.order()[0]
+	var a := TopologyOps.add_polygon_shape(doc,
+		[Vector2i(0, 0), Vector2i(1, 0), Vector2i(2, 0)], layer, Color.RED)
+	var b := TopologyOps.add_polygon_shape(doc,
+		[Vector2i(5, 0), Vector2i(6, 0), Vector2i(7, 0)], layer, Color.RED)
+	var face_count_before := doc.faces.size()
+	var vertex_count_before := doc.vertices.size()
+
+	assert_eq(TopologyOps.hull_faces(doc, [a, b]), -1)
+	assert_not_null(doc.faces.get_face(a))
+	assert_not_null(doc.faces.get_face(b))
+	assert_eq(doc.faces.size(), face_count_before)
+	assert_eq(doc.vertices.size(), vertex_count_before)
+
+
+func test_hull_faces_keeps_store_indexes_consistent() -> void:
+	var doc := AssetDocument.new()
+	var layer: int = doc.layers.order()[0]
+	var t1 := TopologyOps.add_polygon_shape(doc,
+		[Vector2i(0, 0), Vector2i(6, 0), Vector2i(3, -8)], layer, Color.RED)
+	var t2 := TopologyOps.add_polygon_shape(doc,
+		[Vector2i(20, 0), Vector2i(26, 0), Vector2i(23, -8)], layer, Color.RED)
+
+	var nfid := TopologyOps.hull_faces(doc, [t1, t2])
+	assert_ne(nfid, -1)
+	for eid in doc.edges.ids():
+		var e := doc.edges.get_edge(eid)
+		assert_ne(doc.edges.find_between(e.a, e.b), -1)
+	var nf := doc.faces.get_face(nfid)
+	for v in nf.loop:
+		assert_has(doc.faces.using_vertex(int(v)), nfid)

@@ -222,6 +222,42 @@ func test_split_press_emits_split_requested() -> void:
 	assert_eq(seen.size(), 1)
 
 
+## Hull lives right after Split -- same momentary-action idiom (outside the exclusive tool group,
+## absent from _buttons).
+func test_hull_button_lives_in_the_grid_column_outside_the_tool_group() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	assert_eq(tb._hull_btn.get_parent(), tb._grid_group)
+	assert_false(tb._hull_btn.toggle_mode)
+	assert_ne(tb._hull_btn.button_group, tb.button_group())
+	assert_false(tb._buttons.values().has(tb._hull_btn))
+
+
+func test_hull_starts_disabled() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	assert_true(tb._hull_btn.disabled)
+
+
+func test_set_hull_enabled_toggles_button() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	tb.set_hull_enabled(true)
+	assert_false(tb._hull_btn.disabled)
+	tb.set_hull_enabled(false)
+	assert_true(tb._hull_btn.disabled)
+
+
+func test_hull_press_emits_hull_requested() -> void:
+	var tb := ToolBar.new()
+	_mount(tb)
+	tb._hull_btn.disabled = false
+	var seen: Array[int] = []
+	tb.hull_requested.connect(func() -> void: seen.append(1))
+	tb._hull_btn.pressed.emit()
+	assert_eq(seen.size(), 1)
+
+
 ## set_flip_shape_enabled mirrors set_mirror_shape_enabled's single-button idiom exactly.
 func test_set_flip_shape_enabled_toggles_trigger_button() -> void:
 	var tb := ToolBar.new()

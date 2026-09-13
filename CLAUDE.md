@@ -242,6 +242,31 @@ whose loop size no longer matches its parent's, so it freezes on whichever half 
 same as `insert_vertex_on_edge`/`dissolve_vertex` already leave a bordered shape (see
 `.claude/docs/BORDER_SHAPES.md`).
 
+**Hull wraps 2+ selected shapes in one convex boundary, filling the gaps between them; a shared
+predicate is the only way in.** The default toolbar's Hull button (Face or Shape mode, 2+ selected
+faces) calls `TopologyOps.hull_faces(doc, face_ids)`, which replaces every eligible face with ONE
+new face whose loop is their convex hull (`Geometry2D.convex_hull`, normalized to this repo's CW
+winding via `signed_area`). Same shared-predicate discipline as Split:
+`TopologyOps.hull_candidate_faces` (real loop, not a Border/Hole/Shape-Component master-or-instance,
+2+ survivors or the whole call is a no-op) is used by BOTH the toolbar's enablement refresh and
+`hull_faces` itself, so the button can never be enabled on a set the op then refuses. Every hull
+corner is a **freshly minted vertex** (never one of the doomed originals' ids) — the originals are
+deleted outright via `TopologyOps.delete_shape` once the new face and edges exist, so their own
+Border/Holes ride along for free. The **frontmost** candidate (paint-order last in `doc.faces.ids()`,
+the same "topmost wins" rule `split_candidate_face` uses for a stacked pick) donates fill/gradient
+(cloned)/layer, and the new face is placed in its z-slot (`place_behind`); name/side tags are
+deliberately NOT inherited from anyone — collapsing several shapes' tags has no single right answer,
+and copying the frontmost's would collide under the parent-name pattern the moment a sibling shares
+its layer. A hull side that exactly retraces one candidate's own boundary edge (both endpoints
+survive as adjacent hull corners) copies that edge's curve across (`_copy_edge_curve`, the same
+helper `split_face` uses) **only when it bows OUTWARD** of the straight hull (`_hull_edge_bows_outward`,
+a one-point midpoint-vs-polygon probe) — so two circles hull into a true round-ended capsule (both
+of a circle's near-swallowed-corner arcs survive since its OTHER two corners keep both their
+adjacent boundary edges), while an inward bow between two surviving hull corners is deliberately
+clipped to a straight chord rather than carving a bite out of what must stay convex. All-collinear
+input (hull degenerates below 3 points) returns -1 and mutates nothing, checked before any vertex is
+minted.
+
 **Generated assets land as uncategorized SVG drafts; only promotion stamps game metadata.**
 `/make-asset` composes an asset from a reference image (see `.claude/docs/ASSET_GENERATION.md`) and
 writes every candidate into `library.svgartdb` under `drafts/<family>/` with `render_category = ""`
