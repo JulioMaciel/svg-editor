@@ -1270,11 +1270,23 @@ func _box_shapes(end_cell: Vector2i) -> void:
 			hit_e[int(e)] = true
 		for f in comp["faces"]:
 			hit_f[int(f)] = true
+	# connected_component floods across shared vertices/edges with no visibility check of its own --
+	# a hidden shape touching a visible one inside the box would otherwise ride along. Filter each
+	# swept-in edge/face by its own hidden flag + layer visibility before committing (vertices keep
+	# the looser vertex_visible test: a vertex shared with a still-visible owner must stay selectable).
 	for v in hit_v:
+		if ctx.canvas != null and not ctx.canvas.vertex_visible(v):
+			continue
 		ctx.selection.add(SelectionModel.Kind.VERTEX, v)
 	for e in hit_e:
+		var edge := ctx.doc.edges.get_edge(e)
+		if edge != null and (edge.hidden or not ctx.doc.layers.is_visible(edge.layer)):
+			continue
 		ctx.selection.add(SelectionModel.Kind.EDGE, e)
 	for f in hit_f:
+		var face := ctx.doc.faces.get_face(f)
+		if face != null and (face.hidden or not ctx.doc.layers.is_visible(face.layer)):
+			continue
 		ctx.selection.add(SelectionModel.Kind.FACE, f)
 
 

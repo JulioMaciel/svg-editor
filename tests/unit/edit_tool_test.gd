@@ -618,6 +618,93 @@ func test_shape_mode_box_select_skips_hidden_shapes() -> void:
 	assert_true(sel.is_empty())   # hidden shape is not boxable
 
 
+## Shape's own eye is ON, but its (sub-)layer's parent eye is OFF -- LayerStore.is_visible already
+## cascades up the parent chain, so a shape on a visible sub-layer whose parent is hidden must be
+## just as unboxable as a directly-hidden shape.
+func test_shape_mode_box_select_skips_shape_whose_parent_layer_is_hidden() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	var canvas: CanvasView = s["canvas"]
+	edit.set_mode(EditTool.Mode.SHAPE)
+	var parent := doc.layers.order()[0]
+	var child := doc.layers.add_sub_layer(parent)
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, child, Color.RED)
+	doc.layers.set_visible(parent, false)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(0, 0)))
+	edit.on_pressed(Vector2i(0, 0), false)
+	edit.on_dragged(Vector2i(20, 20))
+	edit.on_released(Vector2i(20, 20))
+	assert_true(sel.is_empty())   # child layer's shape inherits the hidden parent, not boxable
+
+
+func test_edge_mode_box_select_skips_shape_whose_parent_layer_is_hidden() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	var canvas: CanvasView = s["canvas"]
+	edit.set_mode(EditTool.Mode.EDGE)
+	var parent := doc.layers.order()[0]
+	var child := doc.layers.add_sub_layer(parent)
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, child, Color.RED)
+	doc.layers.set_visible(parent, false)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(0, 0)))
+	edit.on_pressed(Vector2i(0, 0), false)
+	edit.on_dragged(Vector2i(20, 20))
+	edit.on_released(Vector2i(20, 20))
+	assert_empty(sel.of_kind(SelectionModel.Kind.EDGE))
+
+
+func test_vertex_mode_box_select_skips_shape_whose_parent_layer_is_hidden() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	var canvas: CanvasView = s["canvas"]
+	var parent := doc.layers.order()[0]
+	var child := doc.layers.add_sub_layer(parent)
+	TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, child, Color.RED)
+	doc.layers.set_visible(parent, false)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(0, 0)))
+	edit.on_pressed(Vector2i(0, 0), false)
+	edit.on_dragged(Vector2i(20, 20))
+	edit.on_released(Vector2i(20, 20))
+	assert_empty(sel.of_kind(SelectionModel.Kind.VERTEX))
+
+
+## Real bug: connected_component floods across shared vertices/edges with no visibility check of
+## its own, so Shape-mode box-select pulled in a HIDDEN neighbor shape that only touched the box
+## via a shared vertex with a visible shape actually inside the box. Mirrors
+## test_shape_mode_click_on_shared_vertex_reselects_whole_touching_shape's A/B setup.
+func test_shape_mode_box_select_does_not_flood_into_hidden_neighbor() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	var canvas: CanvasView = s["canvas"]
+	var layer := doc.layers.order()[0]
+	var fid_a := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var shared := doc.vertices.find_at(Vector2(12, 12))
+	var vb1 := doc.vertices.add(Vector2(20, 12))
+	var vb2 := doc.vertices.add(Vector2(16, 20))
+	TopologyOps.connect_vertices(doc, shared, vb1, layer)
+	TopologyOps.connect_vertices(doc, vb1, vb2, layer)
+	TopologyOps.connect_vertices(doc, vb2, shared, layer)
+	var fid_b := doc.faces.add(PackedInt32Array([shared, vb1, vb2]), layer, Color.BLUE)
+	TopologyOps.set_shape_hidden(doc, fid_b, true)
+
+	edit.set_mode(EditTool.Mode.SHAPE)
+	# Box covers shape A fully (0,0)-(14,14) -- touches the shared vertex but NOT vb1/vb2.
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(0, 0)))
+	edit.on_pressed(Vector2i(0, 0), false)
+	edit.on_dragged(Vector2i(14, 14))
+	edit.on_released(Vector2i(14, 14))
+	assert_true(sel.has(SelectionModel.Kind.FACE, fid_a))
+	assert_false(sel.has(SelectionModel.Kind.FACE, fid_b))   # hidden neighbor must stay out
+
+
 func test_layer_mode_click_selects_every_shape_on_the_layer() -> void:
 	var s := _setup()
 	var edit: EditTool = s["edit"]
