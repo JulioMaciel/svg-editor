@@ -3812,6 +3812,58 @@ func test_split_face_boundary_edge_shared_with_another_face_is_not_repointed() -
 	assert_ne(new_eid, shared_eid)
 
 
+## Same polyline through space, listed either way round -- which endpoint an edge calls `a` may
+## legitimately flip, but the curve it draws must not move.
+func _same_polyline(a: PackedVector2Array, b: PackedVector2Array) -> bool:
+	if a.size() != b.size():
+		return false
+	var forward := true
+	var backward := true
+	var n := a.size()
+	for i in n:
+		if a[i].distance_to(b[i]) > 0.001:
+			forward = false
+		if a[i].distance_to(b[n - 1 - i]) > 0.001:
+			backward = false
+	return forward or backward
+
+
+## Regression: _rewire_split_boundary_edge's repoint branch must preserve the edge's own a/b
+## ORIENTATION. A CUBIC edge anchors cp1 to endpoint `a` and cp2 to endpoint `b` (see EdgeData's
+## class doc), so forcing `a` = the new vertex when the stored edge ran the other way round
+## (`a` = the untouched neighbor) silently re-anchors both handles to the opposite ends and the bow
+## comes out garbled. The sibling branch of that same function already handles this, via
+## _copy_edge_curve's own `flip`.
+func test_split_face_repointed_boundary_edge_keeps_its_curve_geometry() -> void:
+	var doc := AssetDocument.new()
+	var layer: int = doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var loop := doc.faces.get_face(fid).loop
+	var v0 := int(loop[0])
+	var v2 := int(loop[2])
+	var v3 := int(loop[3])
+	# The (v2, v3) side, stored BACKWARDS relative to the (old_v = v2, keep_v = v3) order the rewire
+	# walks it in, and bowed with deliberately asymmetric handles so a swap is detectable.
+	var eid := doc.edges.find_between(v2, v3)
+	assert_ne(eid, -1)
+	doc.edges.set_endpoints(eid, v3, v2)
+	var e := doc.edges.get_edge(eid)
+	e.curve = EdgeData.CurveKind.CUBIC
+	e.cp1 = Vector2(3, 1)
+	e.cp2 = Vector2(0, 6)
+	var before := e.sample(doc.vertices.get_pos(v3), doc.vertices.get_pos(v2), 8)
+
+	var nfid := TopologyOps.split_face(doc, fid, v0, v2)
+	assert_ne(nfid, -1)
+	var v2copy := int(doc.faces.get_face(nfid).loop[0])  # the new half's stand-in for v2
+	assert_eq(doc.vertices.get_pos(v2copy), doc.vertices.get_pos(v2))
+	var new_eid := doc.edges.find_between(v2copy, v3)
+	assert_ne(new_eid, -1)
+	var ne := doc.edges.get_edge(new_eid)
+	var after := ne.sample(doc.vertices.get_pos(ne.a), doc.vertices.get_pos(ne.b), 8)
+	assert_true(_same_polyline(before, after), "the rewired boundary edge's curve changed shape")
+
+
 func test_split_candidate_face_picks_the_topmost_of_two_stacked_valid_faces() -> void:
 	var doc := AssetDocument.new()
 	var layer: int = doc.layers.order()[0]

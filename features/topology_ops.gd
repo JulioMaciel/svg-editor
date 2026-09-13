@@ -2248,8 +2248,9 @@ static func split_candidate_face(doc: AssetDocument, a: int, b: int) -> int:
 ## belongs to that arc. If nothing else still needs the edge in its old form -- checked against the
 ## doc's CURRENT state, so this must run only after `face_id`'s own loop has already been shrunk to
 ## `loop_keep`, or `face_id` would still count as a claimant of its own soon-to-be-orphaned edge --
-## it's simply repointed in place (`EdgeStore.set_endpoints`), which keeps its curve/name/hidden
-## untouched for free rather than needing a copy. If some other face still needs the original
+## it's simply repointed in place (`EdgeStore.set_endpoints`, moving ONLY the `old_v` end so the
+## edge's a/b roles -- and with them its per-endpoint curve handles -- survive), which keeps its
+## curve/name/hidden untouched for free rather than needing a copy. If some other face still needs the original
 ## untouched (two shapes explicitly glued together along that edge via a shared vertex -- rare, but
 ## the same vertex-sharing this op otherwise refuses to introduce), it's left alone and a fresh edge
 ## is minted instead, with the curve copied across (`_copy_edge_curve`) so a bowed boundary keeps
@@ -2260,7 +2261,15 @@ static func _rewire_split_boundary_edge(doc: AssetDocument, old_v: int, keep_v: 
 		connect_vertices(doc, new_v, keep_v, layer)
 		return
 	if not _edge_owned_by_any_face(doc, eid):
-		doc.edges.set_endpoints(eid, new_v, keep_v)
+		# Only the endpoint that IS old_v moves, so the edge keeps its own a/b roles: a CUBIC edge
+		# anchors cp1 to `a` and cp2 to `b`, so writing a fixed (new_v, keep_v) order would re-anchor
+		# both handles to the opposite ends whenever the edge happened to be stored the other way
+		# round, silently garbling the bow.
+		var e := doc.edges.get_edge(eid)
+		if e.a == old_v:
+			doc.edges.set_endpoints(eid, new_v, e.b)
+		else:
+			doc.edges.set_endpoints(eid, e.a, new_v)
 		return
 	connect_vertices(doc, new_v, keep_v, layer)
 	_copy_edge_curve(doc, old_v, keep_v, new_v, keep_v)
