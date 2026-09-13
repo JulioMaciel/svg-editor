@@ -34,67 +34,143 @@ func test_snap_decimal_rounds_to_nearest_tenth() -> void:
 	assert_eq(TopologyOps.snap_decimal(Vector2(2.0, 3.0)), Vector2(2.0, 3.0))
 
 
-func test_scale_grid_up_doubles_geometry_and_halves_px_per_cell() -> void:
+func test_scale_target_scales_about_bbox_center_and_snaps_to_decimal_grid() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(10, 0))
+	var eid := doc.edges.add(v1, v2, layer)
+	var target := TopologyOps.connected_component(doc, SelectionModel.Kind.EDGE, eid)
+	assert_true(TopologyOps.scale_target(doc, target, 0.5))
+	# bbox center (5, 0) -- v1 moves to 5 + (0-5)*0.5 = 2.5, v2 to 5 + (10-5)*0.5 = 7.5
+	assert_eq(doc.vertices.get_pos(v1), Vector2(2.5, 0))
+	assert_eq(doc.vertices.get_pos(v2), Vector2(7.5, 0))
+
+
+func test_scale_target_scales_curve_control_offsets_and_extras() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var va := doc.vertices.add(Vector2i(0, 0))
+	var vb := doc.vertices.add(Vector2i(10, 0))
+	var eid := doc.edges.add(va, vb, layer)
+	var e := doc.edges.get_edge(eid)
+	e.curve = EdgeData.CurveKind.CUBIC
+	e.cp1 = Vector2(1.0, 2.0)
+	e.cp2 = Vector2(-1.0, 2.0)
+	e.extra_cp1 = [Vector2(0.5, 0.5)]
+	e.extra_cp2 = [Vector2(-0.5, 0.5)]
+	var target := TopologyOps.connected_component(doc, SelectionModel.Kind.EDGE, eid)
+	TopologyOps.scale_target(doc, target, 0.5)
+	assert_eq(doc.edges.get_edge(eid).cp1, Vector2(0.5, 1.0))
+	assert_eq(doc.edges.get_edge(eid).cp2, Vector2(-0.5, 1.0))
+	assert_eq(doc.edges.get_edge(eid).extra_cp1, [Vector2(0.25, 0.25)])
+	assert_eq(doc.edges.get_edge(eid).extra_cp2, [Vector2(-0.25, 0.25)])
+
+
+## A face gradient's p0/p1 are ABSOLUTE world points (see FaceGradient's header comment), so they
+## scale center-relative like the vertices do -- same regression flip_shape's own gradient test
+## guards, just for scale_target.
+func test_scale_target_scales_face_gradient_axis_center_relative() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(10, 0))
+	var v3 := doc.vertices.add(Vector2i(10, 10))
+	var v4 := doc.vertices.add(Vector2i(0, 10))
+	var loop := PackedInt32Array([v1, v2, v3, v4])
+	var fid := doc.faces.add(loop, layer, Color.WHITE)
+	var g := FaceGradient.make_default(FaceGradient.Kind.LINEAR, [], Rect2(Vector2.ZERO, Vector2(2, 2)))
+	g.p0 = Vector2(2, 5)
+	g.p1 = Vector2(8, 5)
+	doc.faces.set_gradient(fid, g)
+	var target := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
+	TopologyOps.scale_target(doc, target, 0.5)
+	# bbox center (5, 5) -- p0 moves to 5 + (2-5)*0.5 = 3.5, p1 to 5 + (8-5)*0.5 = 6.5
+	var scaled := doc.faces.get_face(fid).gradient
+	assert_eq(scaled.p0, Vector2(3.5, 5))
+	assert_eq(scaled.p1, Vector2(6.5, 5))
+
+
+func test_can_scale_target_false_below_two_vertices_or_nonpositive_factor() -> void:
+	var doc := AssetDocument.new()
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	assert_false(TopologyOps.can_scale_target(doc, {"vertices": [v1], "edges": [], "faces": []}, 0.5))
+	var v2 := doc.vertices.add(Vector2i(10, 0))
+	var target := {"vertices": [v1, v2], "edges": [], "faces": []}
+	assert_false(TopologyOps.can_scale_target(doc, target, 0.0))
+	assert_false(TopologyOps.can_scale_target(doc, target, -1.0))
+	assert_true(TopologyOps.can_scale_target(doc, target, 1.0))
+
+
+## The minimum-size rule: shrinking two vertices far enough that they'd land on the SAME 0.1
+## decimal-grid point is refused outright rather than silently welding them together.
+func test_can_scale_target_false_when_shrink_would_collide_on_decimal_grid() -> void:
+	var doc := AssetDocument.new()
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(1, 0))
+	var target := {"vertices": [v1, v2], "edges": [], "faces": []}
+	# bbox center (0.5, 0) -- factor 0.05 puts both v1 and v2 within 0.05 of center, snapping both
+	# to the same 0.1 point (0.5, 0).
+	assert_false(TopologyOps.can_scale_target(doc, target, 0.05))
+	# factor 0.5 keeps them a full 0.1 apart (0.0 vs 0.1) -- distinct, so legal.
+	assert_true(TopologyOps.can_scale_target(doc, target, 0.5))
+
+
+func test_scale_target_refuses_and_mutates_nothing_on_illegal_shrink() -> void:
+	var doc := AssetDocument.new()
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(1, 0))
+	var target := {"vertices": [v1, v2], "edges": [], "faces": []}
+	assert_false(TopologyOps.scale_target(doc, target, 0.05))
+	assert_eq(doc.vertices.get_pos(v1), Vector2(0, 0))
+	assert_eq(doc.vertices.get_pos(v2), Vector2(1, 0))
+
+
+func test_scale_whole_document_compensates_px_per_cell_and_tile_period() -> void:
 	var doc := AssetDocument.new()
 	var v1 := doc.vertices.add(Vector2i(2, 3))
 	var v2 := doc.vertices.add(Vector2i(5, 3))
-	var eid := TopologyOps.connect_vertices(doc, v1, v2, 0)
-	var e := doc.edges.get_edge(eid)
-	e.curve = EdgeData.CurveKind.QUAD
-	e.cp1 = Vector2(0.5, -1.0)
+	TopologyOps.connect_vertices(doc, v1, v2, 0)
 	doc.tile_period = 16
 	doc.px_per_cell = 16
-	TopologyOps.scale_grid_up(doc)
-	assert_eq(doc.vertices.get_pos(v1), Vector2(4, 6))
-	assert_eq(doc.vertices.get_pos(v2), Vector2(10, 6))
-	assert_eq(e.cp1, Vector2(1.0, -2.0))
+	assert_true(TopologyOps.scale_whole_document(doc, 2.0))
+	# bbox center (3.5, 3) -- v1: 3.5 + (2-3.5)*2 = 0.5, v2: 3.5 + (5-3.5)*2 = 6.5
+	assert_eq(doc.vertices.get_pos(v1), Vector2(0.5, 3))
+	assert_eq(doc.vertices.get_pos(v2), Vector2(6.5, 3))
 	assert_eq(doc.tile_period, 32)
 	assert_eq(doc.px_per_cell, 8)
 
 
-func test_scale_grid_up_leaves_zero_tile_period_freeform() -> void:
+func test_scale_whole_document_leaves_zero_tile_period_freeform() -> void:
 	var doc := AssetDocument.new()
+	doc.vertices.add(Vector2i(0, 0))
+	doc.vertices.add(Vector2i(10, 0))
 	assert_eq(doc.tile_period, 0)
-	TopologyOps.scale_grid_up(doc)
+	TopologyOps.scale_whole_document(doc, 2.0)
 	assert_eq(doc.tile_period, 0)
 
 
-func test_scale_grid_down_halves_geometry_and_doubles_px_per_cell() -> void:
+func test_scale_whole_document_false_when_whole_doc_target_illegal() -> void:
 	var doc := AssetDocument.new()
-	var v1 := doc.vertices.add(Vector2i(4, 6))
-	var v2 := doc.vertices.add(Vector2i(10, 6))
-	var eid := TopologyOps.connect_vertices(doc, v1, v2, 0)
-	var e := doc.edges.get_edge(eid)
-	e.curve = EdgeData.CurveKind.QUAD
-	e.cp1 = Vector2(1.0, -2.0)
-	doc.tile_period = 32
-	doc.px_per_cell = 8
-	TopologyOps.scale_grid_down(doc)
-	assert_eq(doc.vertices.get_pos(v1), Vector2(2, 3))
-	assert_eq(doc.vertices.get_pos(v2), Vector2(5, 3))
-	assert_eq(e.cp1, Vector2(0.5, -1.0))
-	assert_eq(doc.tile_period, 16)
-	assert_eq(doc.px_per_cell, 16)
+	doc.vertices.add(Vector2i(0, 0))  # only 1 vertex -- can_scale_target refuses (needs 2+)
+	assert_false(TopologyOps.scale_whole_document(doc, 2.0))
 
 
-func test_can_scale_grid_down_true_on_even_geometry() -> void:
+## A Hole's vertices are freshly minted and share nothing with its parent (see CLAUDE.md "An asset
+## has a kind" / HOLES.md), so connected_component never reaches them from the parent's own seed --
+## with_holes is what folds them in so a scaled parent doesn't leave its cutout behind.
+func test_with_holes_folds_a_faces_hole_into_the_target() -> void:
 	var doc := AssetDocument.new()
-	doc.vertices.add(Vector2i(4, 6))
-	doc.tile_period = 32
-	assert_true(TopologyOps.can_scale_grid_down(doc))
-
-
-func test_can_scale_grid_down_false_on_odd_vertex() -> void:
-	var doc := AssetDocument.new()
-	doc.vertices.add(Vector2i(3, 6))
-	assert_false(TopologyOps.can_scale_grid_down(doc))
-
-
-func test_can_scale_grid_down_false_on_odd_tile_period() -> void:
-	var doc := AssetDocument.new()
-	doc.vertices.add(Vector2i(4, 6))
-	doc.tile_period = 15
-	assert_false(TopologyOps.can_scale_grid_down(doc))
+	var layer := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, layer, Color.RED)
+	var hole_id := TopologyOps.add_hole(doc, fid)
+	var parent_only := TopologyOps.connected_component(doc, SelectionModel.Kind.FACE, fid)
+	assert_false((parent_only["faces"] as Array).has(hole_id))
+	var with_hole := TopologyOps.with_holes(doc, parent_only)
+	assert_true((with_hole["faces"] as Array).has(hole_id))
+	var hole_loop := doc.faces.get_face(hole_id).loop
+	for v in hole_loop:
+		assert_true((with_hole["vertices"] as Array).has(int(v)))
 
 
 func test_scale_document_around_scales_vertices_and_curve_offsets() -> void:

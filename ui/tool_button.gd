@@ -5,7 +5,7 @@ extends Button
 ## polygon_2d_plus addon's icon-on-top mode buttons (we draw glyphs instead of pulling EditorIcons).
 ## Drawing lives in a mouse-ignoring child Control so the glyph always paints above the button bg.
 
-enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, LAYER, PAINT, GRADIENT, PATTERN, REFERENCE, SETTINGS, LINE, RESIZE, TILE_GRID, CENTER_VIEW, GRID_SCALE_UP, GRID_SCALE_DOWN, DUP_SCALE, MIRROR_SHAPE, MAKE_SHAPE, MERGE_VERTICES, SPLIT, HULL, MIRROR_CURVE, MIRROR_SHAPE_MENU, MIRROR_CURVE_MENU, FLIP, FLIP_MENU, DECIMAL_GRID, FILTER, PALETTE }
+enum Glyph { ADD, VERTEX, EDGE, FACE, SHAPE, CURVE, LAYER, PAINT, GRADIENT, PATTERN, REFERENCE, SETTINGS, LINE, RESIZE, TILE_GRID, CENTER_VIEW, DUP_SCALE, MIRROR_SHAPE, MAKE_SHAPE, MERGE_VERTICES, SPLIT, HULL, MIRROR_CURVE, MIRROR_SHAPE_MENU, MIRROR_CURVE_MENU, FLIP, FLIP_MENU, DECIMAL_GRID, FILTER, PALETTE }
 
 const BTN_SIZE := Vector2(96, 52)
 
@@ -220,7 +220,9 @@ class _Glyph extends Control:
 					draw_line(c + dir * (r * 0.6), c + dir * r, col, 2.0)
 				draw_arc(c, r * 0.55, 0.0, TAU, 24, col, 2.0)
 			ToolButton.Glyph.RESIZE:
-				# A big frame nesting a small one, joined by a diagonal — reads as "scale the canvas".
+				# A big frame nesting a small one, joined by a diagonal — reads as "scale the
+				# selection/document". The default toolbar's Scale toggle (armed, then driven by the
+				# mouse wheel or Ctrl+Wheel -- see .claude/docs/SCALE.md) uses this.
 				draw_rect(Rect2(c - Vector2(r, r), Vector2(r * 2.0, r * 2.0)), col, false, 2.0)
 				draw_rect(Rect2(c - Vector2(r, r), Vector2(r * 0.9, r * 0.9)), col, false, 2.0)
 				draw_line(c + Vector2(r * 0.9, r * 0.9), c + Vector2(r, r), col, 2.0)
@@ -303,26 +305,6 @@ class _Glyph extends Control:
 					while t < seg_len:
 						draw_line(ia + dir * t, ia + dir * minf(t + 3.0, seg_len), col, 2.0)
 						t += 5.0
-			ToolButton.Glyph.GRID_SCALE_UP:
-				# A 2x2 grid of whole-cell dots (dim) plus one extra dot dead center between them
-				# (bright, larger) -- reads as "a new point appears between the grid lines" (finer
-				# resolution), distinct from VERTEX's single filled dot and TILE_GRID's subdivided
-				# square.
-				var dim := Color(col.r, col.g, col.b, 0.4)
-				for gx in [-r * 0.6, r * 0.6]:
-					for gy in [-r * 0.6, r * 0.6]:
-						draw_circle(c + Vector2(gx, gy), 2.0, dim)
-				draw_circle(c, 3.0, col)
-			ToolButton.Glyph.GRID_SCALE_DOWN:
-				# Same 2x2 grid of dots, but the center point is crossed out instead of added --
-				# reads as "the in-between point goes away" (coarser resolution), the inverse of
-				# GRID_SCALE_UP.
-				var dim2 := Color(col.r, col.g, col.b, 0.4)
-				for gx in [-r * 0.6, r * 0.6]:
-					for gy in [-r * 0.6, r * 0.6]:
-						draw_circle(c + Vector2(gx, gy), 2.0, dim2)
-				draw_line(c + Vector2(-3.0, -3.0), c + Vector2(3.0, 3.0), col, 2.0)
-				draw_line(c + Vector2(-3.0, 3.0), c + Vector2(3.0, -3.0), col, 2.0)
 			ToolButton.Glyph.MIRROR_SHAPE:
 				# Dashed axis (perpendicular to the mirror direction, same idiom as MIRROR's) plus a
 				# single arrow showing which side wins -- one shared glyph reused for all 4 directions,

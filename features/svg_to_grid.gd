@@ -77,8 +77,8 @@ static func convert(src: AssetDocument) -> Dictionary:
 	# document's own (irrelevant, SVG-side) curved_faces default happened to be.
 	doc.curved_faces = true
 	doc.reference.from_json(src.reference.to_json())  # a real copy, not a shared instance
-	# Same compensation TopologyOps.scale_grid_up makes: a k-times finer grid with k-times fewer
-	# pixels per cell exports at the identical pixel size.
+	# Same compensation TopologyOps.scale_whole_document makes: a k-times finer grid with k-times
+	# fewer pixels per cell exports at the identical pixel size.
 	doc.px_per_cell = maxi(1, int(roundf(float(src.px_per_cell) / float(scale))))
 	doc.tile_period = src.tile_period * scale if src.tile_period > 0 else 0
 

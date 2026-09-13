@@ -52,12 +52,12 @@ func test_wheel_zooms_when_no_shape_preview() -> void:
 	assert_false(scrolled[0])
 
 
-func test_ctrl_wheel_up_requests_grid_scale_up_without_zooming() -> void:
+func test_ctrl_wheel_up_requests_scale_step_up_without_zooming() -> void:
 	var c := CanvasView.new()
 	_mount(c)
 	c.set_document(AssetDocument.new())
 	var got: Array[bool] = []
-	c.grid_scale_requested.connect(func(up: bool) -> void: got.append(up))
+	c.scale_step_requested.connect(func(up: bool) -> void: got.append(up))
 	var mb := InputEventMouseButton.new()
 	mb.button_index = MOUSE_BUTTON_WHEEL_UP
 	mb.pressed = true
@@ -69,12 +69,12 @@ func test_ctrl_wheel_up_requests_grid_scale_up_without_zooming() -> void:
 	assert_eq(c.get_zoom(), before)
 
 
-func test_ctrl_wheel_down_requests_grid_scale_down_without_zooming() -> void:
+func test_ctrl_wheel_down_requests_scale_step_down_without_zooming() -> void:
 	var c := CanvasView.new()
 	_mount(c)
 	c.set_document(AssetDocument.new())
 	var got: Array[bool] = []
-	c.grid_scale_requested.connect(func(up: bool) -> void: got.append(up))
+	c.scale_step_requested.connect(func(up: bool) -> void: got.append(up))
 	var mb := InputEventMouseButton.new()
 	mb.button_index = MOUSE_BUTTON_WHEEL_DOWN
 	mb.pressed = true
@@ -84,6 +84,43 @@ func test_ctrl_wheel_down_requests_grid_scale_down_without_zooming() -> void:
 	c._handle_button(mb)
 	assert_eq(got, [false])
 	assert_eq(c.get_zoom(), before)
+
+
+## The toolbar's Scale toggle beats both plain-wheel zoom and an armed shape/dup-scale/line preview's
+## own scroll-step -- it's an explicit user-armed mode, so a wheel notch means "scale" until toggled
+## back off (see .claude/docs/SCALE.md).
+func test_scale_wheel_mode_scales_instead_of_zooming() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())
+	c.set_scale_wheel_mode(true)
+	var got: Array[bool] = []
+	c.scale_step_requested.connect(func(up: bool) -> void: got.append(up))
+	var mb := InputEventMouseButton.new()
+	mb.button_index = MOUSE_BUTTON_WHEEL_UP
+	mb.pressed = true
+	mb.position = Vector2(50, 50)
+	var before := c.get_zoom()
+	c._handle_button(mb)
+	assert_eq(got, [true])
+	assert_eq(c.get_zoom(), before)
+
+
+func test_scale_wheel_mode_off_zooms_normally() -> void:
+	var c := CanvasView.new()
+	_mount(c)
+	c.set_document(AssetDocument.new())
+	c.set_scale_wheel_mode(false)
+	var got: Array[bool] = []
+	c.scale_step_requested.connect(func(up: bool) -> void: got.append(up))
+	var mb := InputEventMouseButton.new()
+	mb.button_index = MOUSE_BUTTON_WHEEL_UP
+	mb.pressed = true
+	mb.position = Vector2(50, 50)
+	var before := c.get_zoom()
+	c._handle_button(mb)
+	assert_empty(got)
+	assert_gt(c.get_zoom(), before)
 
 
 func test_alt_wheel_up_zooms_like_plain_wheel() -> void:

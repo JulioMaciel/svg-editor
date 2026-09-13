@@ -227,6 +227,9 @@ var _color_popup: ColorEditPopup
 var _render_category_popup: RenderCategoryPopup
 var _editing_render_category_key := ""
 var _tile_grid_popup: TileGridScalePopup
+var _scale_weight_popup: ScaleWeightPopup  # opened by right-clicking the toolbar's Scale button
+var _scale_wheel_pct := SettingsKeys.DEFAULT_SCALE_WHEEL_PCT  # per-notch weight, see _on_scale_weight_changed
+var _scale_armed := false  # mirrors the toolbar button's own pressed state, see _on_scale_toggled
 var _mirror_shape_popup: DirectionPickerPopup  # opened by the toolbar's single Mirror Shape trigger button
 var _flip_shape_popup: DirectionPickerPopup  # opened by the toolbar's single Flip Shape trigger button
 var _shape_picker_popup: ShapePickerPopup  # opened by right-clicking the toolbar's Add Square button
@@ -471,6 +474,10 @@ func _build_ui() -> void:
 	add_child(_tile_grid_popup)
 	_tile_grid_popup.scale_chosen.connect(_on_tile_grid_scale_chosen)
 
+	_scale_weight_popup = ScaleWeightPopup.new()
+	add_child(_scale_weight_popup)
+	_scale_weight_popup.weight_changed.connect(_on_scale_weight_changed)
+
 	_mirror_shape_popup = DirectionPickerPopup.new()
 	add_child(_mirror_shape_popup)
 	var mirror_shape_tips: Dictionary[int, String] = {
@@ -559,12 +566,14 @@ func _build_ui() -> void:
 	_canvas.middle_clicked.connect(_on_canvas_middle_clicked)
 	_canvas.pointer_pressed.connect(_on_canvas_pointer_pressed_no_tool)
 	_canvas.secondary_pressed.connect(_on_canvas_arrange_menu)
-	_canvas.grid_scale_requested.connect(_on_grid_scale_requested)
+	_canvas.scale_step_requested.connect(_on_scale_step_requested)
 	_selection.changed.connect(_on_selection_changed)
 
 	_toolbar.action_selected.connect(_on_toolbar)
 	_toolbar.center_view_pressed.connect(_on_center_view_pressed)
-	_toolbar.grid_scale_requested.connect(_on_grid_scale_requested)
+	_toolbar.scale_step_requested.connect(_on_scale_step_requested)
+	_toolbar.scale_toggled.connect(_on_scale_toggled)
+	_toolbar.scale_weight_menu_requested.connect(_open_scale_weight_popup)
 	_toolbar.mirror_shape_menu_requested.connect(_open_mirror_shape_popup)
 	_toolbar.flip_shape_menu_requested.connect(_open_flip_shape_popup)
 	_toolbar.add_shape_menu_requested.connect(_open_shape_picker_popup)
@@ -739,6 +748,7 @@ func _build_draw_view() -> HBoxContainer:
 	var tile_grid_on := Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_TILE_GRID_ENABLED, SettingsKeys.DEFAULT_TILE_GRID_ENABLED)
 	var tile_grid_scale := Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_TILE_GRID_SCALE, SettingsKeys.DEFAULT_TILE_GRID_SCALE)
 	_canvas.set_tile_grid(tile_grid_on, tile_grid_scale)
+	_scale_wheel_pct = Settings.get_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_SCALE_WHEEL_PCT, SettingsKeys.DEFAULT_SCALE_WHEEL_PCT)
 
 	var view_show_grid := Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_GRID, SettingsKeys.DEFAULT_VIEW_SHOW_GRID)
 	var view_show_edges := Settings.get_bool(SettingsKeys.SECTION_UI, SettingsKeys.UI_VIEW_SHOW_EDGES, SettingsKeys.DEFAULT_VIEW_SHOW_EDGES)
@@ -1244,7 +1254,6 @@ func _refresh_for_document() -> void:
 	_refresh_reference()
 	_update_title()
 	_apply_document_kind()
-	_toolbar.set_grid_scale_down_enabled(TopologyOps.can_scale_grid_down(_doc))
 	_refresh_mirror_shape_enabled()
 	_refresh_flip_shape_enabled()
 	_refresh_make_shape_enabled()
@@ -1273,6 +1282,8 @@ func _apply_document_kind() -> void:
 	# deactivate_all() above), the grid Filter panel is a PERSISTENT overlay with no tool driving its
 	# visibility, so it needs its own explicit close here -- same reason as the SVG pair above.
 	_close_grid_filter()
+	_toolbar.set_scale_active(false)  # a new/switched document's selection means something else now
+	_on_scale_toggled(false)
 	_toolbar.set_kind(is_svg)
 	if is_svg:
 		_tools.set_active(ToolController.Id.SVG_SELECT)
@@ -2325,8 +2336,8 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 	d[ShortcutActions.VIEW_GRADIENT_ANGLE_SNAP] = _toggle_gradient_angle_snap
 	d[ShortcutActions.VIEW_SHOW_DECIMAL_GRID] = func() -> void: _toggle_view_pref(ViewOptionsPanel.Option.DECIMAL_GRID)
 	d[ShortcutActions.VIEW_CENTER] = _on_center_view_pressed
-	d[ShortcutActions.GRID_SCALE_UP] = func() -> void: _on_grid_scale_requested(true)
-	d[ShortcutActions.GRID_SCALE_DOWN] = func() -> void: _on_grid_scale_requested(false)
+	d[ShortcutActions.SCALE_UP] = func() -> void: _on_scale_step_requested(true)
+	d[ShortcutActions.SCALE_DOWN] = func() -> void: _on_scale_step_requested(false)
 	d[ShortcutActions.GESTURE_CANCEL] = _on_escape
 	d[ShortcutActions.GESTURE_CONFIRM] = func() -> void:
 		_tools.confirm_active()
@@ -2350,6 +2361,10 @@ func _build_dispatch() -> Dictionary[StringName, Callable]:
 ## another already covers turning it off). Those 5 buttons instead only turn off via re-clicking the
 ## active one, its own shortcut, or switching to a different mode (see ToolBar/ToolController).
 func _on_escape() -> void:
+	if _scale_armed:
+		_toolbar.set_scale_active(false)
+		_on_scale_toggled(false)
+		return
 	if _tools.cancel_active():
 		_sync_reference_toggles()
 		return
@@ -2441,23 +2456,51 @@ func _on_verbose_log_toggled(on: bool) -> void:
 	DebugLog.line("[boot] verbose log %s" % ("ON" if on else "OFF"))
 
 
-## Toolbar Grid Scale Up/Down buttons + Ctrl+Wheel both land here (see ToolBar.grid_scale_requested/
-## CanvasView.grid_scale_requested) — a normal undoable step each click. Down is a no-op when
-## TopologyOps.can_scale_grid_down(_doc) is false (would round/lose geometry); the toolbar button
-## is kept disabled in that state too (see _after_model_change/_refresh_for_document), this guard
-## just covers the Ctrl+Wheel path (see CLAUDE.md "Grid resolution scale").
-func _on_grid_scale_requested(up: bool) -> void:
+## The toolbar's Scale button (armed + wheel, or right-click), Ctrl+Wheel (armed or not), and the
+## Scale Up/Down keyboard shortcuts all land here -- a normal undoable step each notch, no-op
+## (nothing pushed) when TopologyOps.can_scale_target refuses it, e.g. a shrink that would collapse
+## two vertices onto the same 0.1 point (see .claude/docs/SCALE.md). Scope is the
+## current selection (shapes/layers, folded through its own Holes) when non-empty, else the whole
+## document -- only the whole-document case also compensates px_per_cell/tile_period, since that's
+## the only scope with a doc-wide pixel scale to preserve.
+func _on_scale_step_requested(up: bool) -> void:
 	if _doc == null:
 		return
-	if not up and not TopologyOps.can_scale_grid_down(_doc):
+	var w := float(_scale_wheel_pct) / 100.0
+	var factor := (1.0 + w) if up else (1.0 / (1.0 + w))
+	# selection_target's emptiness is the real "nothing selected" test -- with_holes always returns
+	# a 3-key dict of (possibly empty) arrays, never {}, so it must run AFTER this check, not before.
+	var sel_target := TopologyOps.selection_target(_doc, _selection)
+	var whole := sel_target.is_empty()
+	var target := TopologyOps.whole_document_target(_doc) if whole else TopologyOps.with_holes(_doc, sel_target)
+	if not TopologyOps.can_scale_target(_doc, target, factor):
 		return
 	_ctx.begin_change()
-	if up:
-		TopologyOps.scale_grid_up(_doc)
+	if whole:
+		TopologyOps.scale_whole_document(_doc, factor)
 	else:
-		TopologyOps.scale_grid_down(_doc)
+		TopologyOps.scale_target(_doc, target, factor)
 	_ctx.end_change()
 	_mark_dirty()
+
+
+## Toolbar Scale button toggled -- arms/disarms the canvas's plain-wheel scaling (see
+## CanvasView.set_scale_wheel_mode).
+func _on_scale_toggled(on: bool) -> void:
+	_scale_armed = on
+	_canvas.set_scale_wheel_mode(on)
+
+
+## Right-click on the toolbar's Scale button -- opens the wheel-weight popup near it.
+func _open_scale_weight_popup(global_rect: Rect2) -> void:
+	_scale_weight_popup.open_near(global_rect, _scale_wheel_pct)
+
+
+## ScaleWeightPopup.weight_changed -- an app-only preference (like the px-per-cell handler's
+## Settings half), not a persisted document field, so this takes no undo step.
+func _on_scale_weight_changed(pct: int) -> void:
+	_scale_wheel_pct = pct
+	Settings.set_int(SettingsKeys.SECTION_UI, SettingsKeys.UI_SCALE_WHEEL_PCT, pct)
 
 
 ## Called for whichever direction the user picks in the Mirror Shape popup (DirectionPickerPopup,
@@ -5377,7 +5420,6 @@ func _after_model_change() -> void:
 	_refresh_status()
 	_refresh_reference()
 	_update_title()
-	_toolbar.set_grid_scale_down_enabled(TopologyOps.can_scale_grid_down(_doc))
 	_refresh_mirror_shape_enabled()
 	_refresh_flip_shape_enabled()
 	_refresh_make_shape_enabled()

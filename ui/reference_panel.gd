@@ -164,7 +164,7 @@ func set_state(opacity: float, enabled: bool) -> void:
 
 ## Reflects whether the Reference tool is active for a plain move/resize (as opposed to idle or
 ## cropping) onto the button without re-emitting move_toggled -- same idiom as
-## ToolBar.set_grid_scale_down_enabled.
+## ToolBar.set_scale_active.
 func set_move_active(on: bool) -> void:
 	_move.set_pressed_no_signal(on)
 

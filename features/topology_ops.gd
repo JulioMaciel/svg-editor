@@ -1,4 +1,4 @@
-class_name TopologyOps
+﻿class_name TopologyOps
 extends RefCounted
 ## Pure topological mutations over an AssetDocument's stores. No UI, no input handling — the
 ## testable heart of the editor: vertex reuse, edge/face creation (with dedup), vertex move, and
@@ -67,56 +67,144 @@ static func move_vertex(doc: AssetDocument, id: int, to_cell: Vector2i) -> void:
 	doc.vertices.set_pos(id, to_cell)
 
 
-## Doubles the document's coordinate resolution: every vertex position and every edge's curve
-## control offset doubles (all still plain integers, just twice as fine), the tile period doubles
-## (if set), and px_per_cell halves so the exported pixel size is unchanged. Always safe/lossless —
-## the inverse, `scale_grid_down`, is the one that needs a `can_scale_grid_down` check first (see
-## CLAUDE.md "Grid resolution scale").
-static func scale_grid_up(doc: AssetDocument) -> void:
-	for vid in doc.vertices.ids():
-		doc.vertices.set_pos(vid, doc.vertices.get_pos(vid) * 2)
-	for eid in doc.edges.ids():
-		var e := doc.edges.get_edge(eid)
-		e.cp1 *= 2.0
-		e.cp2 *= 2.0
-	if doc.tile_period > 0:
-		doc.tile_period *= 2
-	doc.px_per_cell = maxi(1, doc.px_per_cell / 2)
+## Every vertex/edge/face in the document -- the scope a Scale step falls back to when nothing is
+## selected. Same result shape as `selection_target`/`connected_component` ("vertices"/"edges"/
+## "faces" arrays of ids).
+static func whole_document_target(doc: AssetDocument) -> Dictionary:
+	var vertices: Array[int] = doc.vertices.ids()
+	var edges: Array[int] = doc.edges.ids()
+	var faces: Array[int] = doc.faces.ids()
+	return {"vertices": vertices, "edges": edges, "faces": faces}
 
 
-## True if every vertex position and `tile_period` are evenly halvable — i.e. `scale_grid_down`
-## would lose no precision. Curve control offsets (`cp1`/`cp2`) are always fractional already (see
-## Domain model in CLAUDE.md), so halving them is never lossy and doesn't gate this.
-static func can_scale_grid_down(doc: AssetDocument) -> bool:
-	if doc.tile_period > 0 and doc.tile_period % 2 != 0:
+## Folds every Hole (`FaceData.hole_of`) of every face already in `target` into it. A Hole's
+## vertices are freshly minted and share nothing with their parent (see CLAUDE.md "An asset has a
+## kind" / HOLES.md), so `connected_component`/`selection_target` never reach them on their own --
+## scaling a parent without this would leave its cutouts at the old size and position. A Border
+## needs no equivalent call here: `end_change()`'s resync re-derives it from the moved parent for
+## free (see CLAUDE.md "Every persisted document mutation is an undo step").
+static func with_holes(doc: AssetDocument, target: Dictionary) -> Dictionary:
+	var vset: Dictionary[int, bool] = {}
+	var eset: Dictionary[int, bool] = {}
+	var fset: Dictionary[int, bool] = {}
+	for v in target.get("vertices", []):
+		vset[int(v)] = true
+	for e in target.get("edges", []):
+		eset[int(e)] = true
+	for f in target.get("faces", []):
+		fset[int(f)] = true
+	for f in target.get("faces", []):
+		for hole_fid in find_holes(doc, int(f)):
+			if fset.has(hole_fid):
+				continue
+			var comp := connected_component(doc, SelectionModel.Kind.FACE, hole_fid)
+			for v in comp["vertices"]:
+				vset[int(v)] = true
+			for e in comp["edges"]:
+				eset[int(e)] = true
+			for hf in comp["faces"]:
+				fset[int(hf)] = true
+	var vertices: Array[int] = []
+	for v in vset:
+		vertices.append(v)
+	var edges: Array[int] = []
+	for e in eset:
+		edges.append(e)
+	var faces: Array[int] = []
+	for f in fset:
+		faces.append(f)
+	return {"vertices": vertices, "edges": edges, "faces": faces}
+
+
+## Shared legality predicate for a Scale step -- both editor_shell's handler and `scale_target`
+## itself call this, so a step can never be accepted in one place and refused in the other (same
+## discipline as `split_candidate_face`/`hull_candidate_faces`). False when `target` has fewer than
+## 2 vertices, `factor` isn't positive, or shrinking would land two DISTINCT target vertices on the
+## identical 0.1 decimal-grid point (`snap_decimal`) -- the minimum-size rule: past that point the
+## step would silently weld geometry together.
+static func can_scale_target(doc: AssetDocument, target: Dictionary, factor: float) -> bool:
+	var vertex_ids: Array = target.get("vertices", [])
+	if vertex_ids.size() < 2 or factor <= 0.0:
 		return false
-	for vid in doc.vertices.ids():
-		var p := doc.vertices.get_pos(vid)
-		if not (is_equal_approx(fmod(p.x, 2.0), 0.0) and is_equal_approx(fmod(p.y, 2.0), 0.0)):
+	var bbox := _bbox(doc, vertex_ids)
+	var min_v: Vector2 = bbox["min"]
+	var max_v: Vector2 = bbox["max"]
+	var center := (min_v + max_v) * 0.5
+	var seen: Dictionary[Vector2, bool] = {}
+	for v in vertex_ids:
+		var p := doc.vertices.get_pos(int(v))
+		var np := snap_decimal(center + (p - center) * factor)
+		if seen.has(np):
 			return false
+		seen[np] = true
 	return true
 
 
-## Inverse of `scale_grid_up` — halves every vertex position and curve control offset, halves the
-## tile period (if set), and doubles px_per_cell. Caller must check `can_scale_grid_down` first;
-## calling this when it's false would silently round vertices onto each other.
-static func scale_grid_down(doc: AssetDocument) -> void:
-	for vid in doc.vertices.ids():
-		doc.vertices.set_pos(vid, doc.vertices.get_pos(vid) * 0.5)
-	for eid in doc.edges.ids():
-		var e := doc.edges.get_edge(eid)
-		e.cp1 *= 0.5
-		e.cp2 *= 0.5
+## Scales `target` by `factor` about its OWN bounding-box center, rounding every result to the 0.1
+## decimal grid (`snap_decimal`) -- the same minimum resolution Border/Hole offsets and curve/
+## gradient handles already round to. Curve control offsets (`cp1`/`cp2` AND the CUBIC-only
+## `extra_cp1`/`extra_cp2` "force" handles) are raw offsets added to their edge's endpoints, so they
+## scale by the same factor, left fractional (never snapped -- they always are already). A face
+## gradient's `p0`/`p1` are ABSOLUTE world points (see FaceGradient's own header comment), so they
+## get the same center-relative scaling the vertices do. No-op (returns false, mutates nothing) when
+## `can_scale_target` is false -- caller must check first if it needs to distinguish "refused" from
+## "applied".
+static func scale_target(doc: AssetDocument, target: Dictionary, factor: float) -> bool:
+	if not can_scale_target(doc, target, factor):
+		return false
+	var vertex_ids: Array = target.get("vertices", [])
+	var bbox := _bbox(doc, vertex_ids)
+	var min_v: Vector2 = bbox["min"]
+	var max_v: Vector2 = bbox["max"]
+	var center := (min_v + max_v) * 0.5
+
+	for v in vertex_ids:
+		var vid := int(v)
+		var p := doc.vertices.get_pos(vid)
+		doc.vertices.set_pos(vid, snap_decimal(center + (p - center) * factor))
+
+	for e_id in target.get("edges", []):
+		var e := doc.edges.get_edge(int(e_id))
+		if e == null:
+			continue
+		e.cp1 *= factor
+		e.cp2 *= factor
+		for i in e.extra_cp1.size():
+			e.extra_cp1[i] *= factor
+		for i in e.extra_cp2.size():
+			e.extra_cp2[i] *= factor
+
+	for f_id in target.get("faces", []):
+		var f := doc.faces.get_face(int(f_id))
+		if f != null and f.gradient != null:
+			f.gradient.p0 = center + (f.gradient.p0 - center) * factor
+			f.gradient.p1 = center + (f.gradient.p1 - center) * factor
+	return true
+
+
+## `whole_document_target` + `scale_target`, plus the doc-wide pixel compensation that made the old
+## Grid+/Grid- pair a change in resolution rather than in size: `px_per_cell` divides by `factor`
+## (floored, min 1) and `tile_period` multiplies by it (only when already set -- a freeform doc
+## stays freeform), so the exported pixel size is unchanged. Exact at `factor == 2.0` (an unchanged
+## wheel weight of 100%); an arbitrary factor rounds both ints, the same drift .claude/docs/SCALE.md
+## already documents for an odd `px_per_cell`. Returns false (mutates nothing) when the
+## whole-document target fails `can_scale_target` (e.g. a single-vertex document, or a shrink that
+## would collapse two vertices onto the same 0.1 point).
+static func scale_whole_document(doc: AssetDocument, factor: float) -> bool:
+	var target := whole_document_target(doc)
+	if not scale_target(doc, target, factor):
+		return false
+	doc.px_per_cell = maxi(1, roundi(float(doc.px_per_cell) / factor))
 	if doc.tile_period > 0:
-		doc.tile_period /= 2
-	doc.px_per_cell *= 2
+		doc.tile_period = maxi(1, roundi(float(doc.tile_period) * factor))
+	return true
 
 
 ## Scales every vertex position by `factor` around `center` (both grid-space), rounding each result
-## to the nearest whole cell -- unlike `scale_grid_up`/`_down`'s exact doubling/halving, `factor` is
+## to the nearest whole cell -- unlike `scale_target`'s 0.1 decimal-grid rounding, `factor` is
 ## typically irrational (e.g. the Reference panel's 1.1-per-click growth), so this is lossy by
 ## design; vertices stay integer-grid by convention regardless (see CLAUDE.md "Vertices stay integer
-## grid coords, by convention"). Curve control offsets scale too, same as the grid-scale ops, but
+## grid coords, by convention"). Curve control offsets scale too, same as `scale_target`, but
 ## are left fractional (they always are). Backs the Reference panel's "scale the whole drawing too"
 ## toggle, anchored on the reference rect's own center so art stays aligned under it.
 static func scale_document_around(doc: AssetDocument, center: Vector2, factor: float) -> void:
@@ -1110,13 +1198,13 @@ static func resync_borders(doc: AssetDocument) -> void:
 ## function last wrote; anything else in the store came from somewhere else, i.e. the user.
 ##
 ## Recording is SKIPPED whenever the derived position itself changed since the last pass, i.e. the
-## parent moved this tick. That guard is what keeps whole-document transforms (`scale_grid_up`/
-## `_down`, `scale_document_around`, which move a Border's own vertices AND its parent's) from being
-## mistaken for hand edits and permanently baked into the offsets -- the parent moved, so this tick
-## is a pure re-derive. The cost is that a gesture dragging a parent vertex and a border vertex in
-## the SAME tick doesn't record the border half; it snaps back to derived instead.
+## parent moved this tick. That guard is what keeps whole-document transforms (`scale_target`/
+## `scale_whole_document`, `scale_document_around`, which move a Border's own vertices AND its
+## parent's) from being mistaken for hand edits and permanently baked into the offsets -- the parent
+## moved, so this tick is a pure re-derive. The cost is that a gesture dragging a parent vertex and a
+## border vertex in the SAME tick doesn't record the border half; it snaps back to derived instead.
 ##
-## An offset stays a plain world-space delta: it does NOT scale with Grid Scale or mirror with the
+## An offset stays a plain world-space delta: it does NOT scale with Scale or mirror with the
 ## parent (a known limitation, see .claude/docs/BORDER_SHAPES.md). Zero offsets are pruned so an
 ## untouched Border serializes exactly as it did before this feature existed.
 static func _resync_border_vertex(doc: AssetDocument, f: FaceData, bv: int, derived: Vector2) -> void:

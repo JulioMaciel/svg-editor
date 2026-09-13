@@ -90,7 +90,7 @@ func test_scale_rises_for_sub_cell_anchors() -> void:
 	_add_path(src).subpaths.append(_square(Vector2.ZERO, 0.25))  # a quarter-cell square
 	var res := SvgToGrid.convert(src)
 	assert_eq(res["scale"], 4)  # smallest power of two with 0.25 * k >= 1
-	# px_per_cell compensates so the exported pixel size is unchanged, as scale_grid_up does.
+	# px_per_cell compensates so the exported pixel size is unchanged, as scale_whole_document does.
 	assert_eq((res["doc"] as AssetDocument).px_per_cell, 4)
 
 

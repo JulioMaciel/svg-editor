@@ -165,8 +165,9 @@ const FORMAT_VERSION := 53  # 53: SvgNode gained `clip_subpaths` -- a clip-path 
 # and rename (TopologyOps.set_shape_name); an old file has neither key, so it falls back to
 # visible/unhidden + the auto "Shape N" label, same as a freshly-created face/edge. 28: vertex_elevated removed -- half-cell snap's one-way doc-coordinate
 # doubling was replaced by bidirectional Grid Scale Up/Down buttons (TopologyOps.scale_grid_up/
-# scale_grid_down, see CLAUDE.md "Grid resolution scale"); an old file's "vertex_elevated" key is
-# simply never read again (same treatment as v20/v22's removals). 27: vertex positions became float (VertexStore, Vector2i -> Vector2)
+# scale_grid_down at the time -- since folded into the general-purpose TopologyOps.scale_target/
+# scale_whole_document, see .claude/docs/SCALE.md); an old file's "vertex_elevated"
+# key is simply never read again (same treatment as v20/v22's removals). 27: vertex positions became float (VertexStore, Vector2i -> Vector2)
 # -- Duplicate & Scale's Free mode can now place genuinely off-grid vertices; every other tool
 # still only ever writes whole-integer values. A type widening of an existing key, not a new one --
 # old integer-valued JSON parses back identically (float(5) == 5.0), no migration code needed, but

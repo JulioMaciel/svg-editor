@@ -359,7 +359,7 @@ func _persist_state() -> void:
 ## selected in this panel's own multi-select (`_selected_shape_keys`/`_selected_layer_ids`) -- but
 ## only while the mouse is actually over this panel (`_mouse_over`, tracked via mouse_entered/exited
 ## same as every row's own `_hovered`). editor_shell calls this first on every F2 press, before its
-## normal ShortcutActions dispatch (F2 defaults to GRID_SCALE_UP) -- the mouse-over gate is what
+## normal ShortcutActions dispatch (F2 defaults to SCALE_UP) -- the mouse-over gate is what
 ## keeps this from stealing that global binding when the mouse is elsewhere. Returns true if a
 ## rename was started (caller should treat the key as consumed).
 func try_rename_selected() -> bool:

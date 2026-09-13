@@ -29,8 +29,10 @@ Project knowledge split across in-repo, version-controlled files:
   alongside Outline styles, see the same Standing decisions entry), `ATLAS_EXPORT.md` (batch atlas baking),
   `PREVIEW_CRISP_EDGES.md` (the analytic-SDF edge reconstruction technique backing Atlas Export's
   bake step),
-  `GRID_SCALE.md` (per-doc Grid Scale Up/Down buttons + why it's integer doubling/halving, not
-  float storage — plus the unrelated Reference-image scale buttons that share only the UI idiom),
+  `SCALE.md` (the toolbar's single wheel-driven Scale toggle — grows/shrinks the current
+  shape/layer selection, or the whole asset when nothing is selected, about its own bbox center,
+  snapped to the 0.1 decimal grid; right-click sets the per-notch wheel weight — plus the unrelated
+  Reference-image scale buttons that share only the UI idiom),
   `INFINITE_CANVAS.md`
   (freeform grid + export-time auto-sizing), `HAND_PAINTED_TEXTURES.md` (per-face node-graph pattern
   id-link + tint, reusing `TEXTURES.md`'s authoring engine but baked into the atlas export instead of

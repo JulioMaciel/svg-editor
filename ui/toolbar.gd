@@ -16,7 +16,9 @@ extends PanelContainer
 
 signal action_selected(btn: int)
 signal center_view_pressed                        ## click on Center -> recenter camera on the artwork
-signal grid_scale_requested(up: bool)              ## Grid Scale Up/Down button pressed
+signal scale_toggled(on: bool)                     ## Scale button toggled -- arms/disarms wheel-driven scaling (see .claude/docs/SCALE.md)
+signal scale_step_requested(up: bool)              ## a wheel notch over the button while armed
+signal scale_weight_menu_requested(global_rect: Rect2)  ## right-click on Scale -- shell opens ScaleWeightPopup near global_rect
 signal mirror_shape_menu_requested(global_rect: Rect2)  ## Mirror Shape button pressed -- shell opens DirectionPickerPopup near global_rect
 signal flip_shape_menu_requested(global_rect: Rect2)  ## Flip Shape button pressed -- shell opens DirectionPickerPopup near global_rect
 signal make_shape_requested                        ## Make Shape button pressed (needs >=3 vertices selected)
@@ -56,8 +58,7 @@ const BTN_ACTION := {
 var _group := ButtonGroup.new()
 var _buttons: Dictionary[int, Button] = {}
 var _center_view_btn: ToolButton
-var _grid_scale_up_btn: ToolButton
-var _grid_scale_down_btn: ToolButton
+var _scale_btn: ToolButton
 var _mirror_shape_trigger_btn: ToolButton
 var _flip_shape_trigger_btn: ToolButton
 var _make_shape_btn: ToolButton
@@ -172,26 +173,24 @@ func _ready() -> void:
 	flip_shape_trigger.pressed.connect(func() -> void: flip_shape_menu_requested.emit(flip_shape_trigger.get_global_rect()))
 	vb.add_child(flip_shape_trigger)
 	_flip_shape_trigger_btn = flip_shape_trigger
-	var grid_scale_row := HBoxContainer.new()
-	grid_scale_row.add_theme_constant_override(&"separation", 4)
-	var grid_scale_up := ToolButton.new()
-	grid_scale_up.setup(ToolButton.Glyph.GRID_SCALE_UP, "Grid+", PackedStringArray(),
-		RichTooltip.key("Ctrl+Wheel Up") + "\nDoubles resolution, geometry unchanged")
-	grid_scale_up.toggle_mode = false  # momentary action, not a persistent tool/overlay toggle
-	grid_scale_up.pressed.connect(func() -> void: grid_scale_requested.emit(true))
-	grid_scale_row.add_child(grid_scale_up)
-	var grid_scale_down := ToolButton.new()
-	grid_scale_down.setup(ToolButton.Glyph.GRID_SCALE_DOWN, "Grid-", PackedStringArray(),
-		RichTooltip.key("Ctrl+Wheel Down") + "\nHalves resolution\n" + RichTooltip.req("Disabled if geometry doesn't align"))
-	grid_scale_down.toggle_mode = false
-	grid_scale_down.pressed.connect(func() -> void: grid_scale_requested.emit(false))
-	grid_scale_row.add_child(grid_scale_down)
-	for gb in [grid_scale_up, grid_scale_down]:
-		gb.custom_minimum_size.x = ToolButton.BTN_SIZE.x * 0.5 - 2.0
-		gb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	vb.add_child(grid_scale_row)
-	_grid_scale_up_btn = grid_scale_up
-	_grid_scale_down_btn = grid_scale_down
+	var scale_btn := ToolButton.new()
+	scale_btn.setup(ToolButton.Glyph.RESIZE, "Scale", PackedStringArray(),
+		RichTooltip.req("Toggle on, then Wheel or Ctrl+Wheel") + "\nScales the selection (or the whole asset if empty)\nRight-click to set the wheel step")
+	# toggle_mode stays true (setup()'s default) -- armed/disarmed state, not a momentary action.
+	scale_btn.toggled.connect(func(on: bool) -> void: scale_toggled.emit(on))
+	scale_btn.gui_input.connect(func(event: InputEvent) -> void:
+		if event is InputEventMouseButton and event.pressed:
+			if event.button_index == MOUSE_BUTTON_RIGHT:
+				scale_weight_menu_requested.emit(scale_btn.get_global_rect())
+				scale_btn.accept_event()
+			elif scale_btn.button_pressed and event.button_index == MOUSE_BUTTON_WHEEL_UP:
+				scale_step_requested.emit(true)
+				scale_btn.accept_event()
+			elif scale_btn.button_pressed and event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+				scale_step_requested.emit(false)
+				scale_btn.accept_event())
+	vb.add_child(scale_btn)
+	_scale_btn = scale_btn
 	vb.add_child(HSeparator.new())
 	var center_view := ToolButton.new()
 	center_view.setup(ToolButton.Glyph.CENTER_VIEW, "Center", PackedStringArray(),
@@ -362,11 +361,12 @@ func clear_active() -> void:
 		pressed.button_pressed = false
 
 
-## Greys out the Grid Scale Down button when TopologyOps.can_scale_grid_down(doc) is false (would
-## round/lose geometry) — shell calls this after every model change and on doc load/switch.
-func set_grid_scale_down_enabled(enabled: bool) -> void:
-	if _grid_scale_down_btn != null:
-		_grid_scale_down_btn.disabled = not enabled
+## Forces the Scale button's pressed (armed) state to match ground truth without re-emitting
+## scale_toggled -- same idiom as ReferencePanel.set_move_active/set_crop_active. Shell calls this
+## to disarm the button (Esc, doc-kind switch to SVG) from outside a user click.
+func set_scale_active(on: bool) -> void:
+	if _scale_btn != null:
+		_scale_btn.set_pressed_state(on)
 
 
 ## Greys out the Mirror Shape trigger button -- shell calls this on every mode switch/selection
@@ -468,10 +468,10 @@ func refresh_keycaps(shortcuts: ShortcutMap) -> void:
 			tb.set_keys(shortcuts.display_strings(BTN_ACTION[btn]))
 	if _center_view_btn != null:
 		_center_view_btn.set_keys(shortcuts.display_strings(ShortcutActions.VIEW_CENTER))
-	if _grid_scale_up_btn != null:
-		_grid_scale_up_btn.set_keys(shortcuts.display_strings(ShortcutActions.GRID_SCALE_UP))
-	if _grid_scale_down_btn != null:
-		_grid_scale_down_btn.set_keys(shortcuts.display_strings(ShortcutActions.GRID_SCALE_DOWN))
+	if _scale_btn != null:
+		var scale_keys := shortcuts.display_strings(ShortcutActions.SCALE_UP)
+		scale_keys.append_array(shortcuts.display_strings(ShortcutActions.SCALE_DOWN))
+		_scale_btn.set_keys(scale_keys)
 	if _make_shape_btn != null:
 		_make_shape_btn.set_keys(shortcuts.display_strings(ShortcutActions.SEL_MAKE_SHAPE))
 	if _merge_vertices_btn != null:

@@ -674,6 +674,84 @@ func test_on_hull_requested_does_nothing_outside_face_or_shape_mode() -> void:
 	assert_false(shell._history.can_undo())
 
 
+# --- Scale: wheel-driven resize, scoped to the selection or the whole document ------------------
+# See .claude/docs/SCALE.md.
+
+## A non-empty selection scales only that shape -- an unselected sibling is left untouched -- about
+## the selected shape's own bbox center, and undo restores every position.
+func test_on_scale_step_requested_scales_only_the_selected_shape() -> void:
+	var shell := await _mount_shell()
+	shell._scale_wheel_pct = 100  # w=1.0 -> factor 2.0, deterministic regardless of persisted Settings
+	var layer_id: int = shell._doc.layers.order()[0]
+	var a := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 4, layer_id, Color.RED)
+	var b := TopologyOps.add_default_shape(shell._doc, Vector2i(30, 8), 4, layer_id, Color.BLUE)
+	var a_before: Dictionary[int, Vector2] = {}
+	for v in shell._doc.faces.get_face(a).loop:
+		a_before[int(v)] = shell._doc.vertices.get_pos(int(v))
+	var b_before: Dictionary[int, Vector2] = {}
+	for v in shell._doc.faces.get_face(b).loop:
+		b_before[int(v)] = shell._doc.vertices.get_pos(int(v))
+	shell._on_toolbar(ToolBar.Btn.FACE)
+	shell._selection.select_only(SelectionModel.Kind.FACE, a)
+	shell._on_scale_step_requested(true)
+	var min_v: Vector2 = a_before.values()[0]
+	var max_v: Vector2 = a_before.values()[0]
+	for p: Vector2 in a_before.values():
+		min_v.x = minf(min_v.x, p.x)
+		min_v.y = minf(min_v.y, p.y)
+		max_v.x = maxf(max_v.x, p.x)
+		max_v.y = maxf(max_v.y, p.y)
+	var center := (min_v + max_v) * 0.5
+	for vid in a_before:
+		assert_eq(shell._doc.vertices.get_pos(vid), TopologyOps.snap_decimal(center + (a_before[vid] - center) * 2.0))
+	for vid in b_before:
+		assert_eq(shell._doc.vertices.get_pos(vid), b_before[vid])  # untouched -- not selected
+	assert_true(shell._history.can_undo())
+	shell._undo()
+	for vid in a_before:
+		assert_eq(shell._doc.vertices.get_pos(vid), a_before[vid])
+
+
+## Nothing selected -> the whole document is the scope, AND px_per_cell/tile_period compensate so
+## the exported pixel size holds -- the one case scale_target's plain resize doesn't cover.
+func test_on_scale_step_requested_falls_back_to_whole_document_when_nothing_selected() -> void:
+	var shell := await _mount_shell()
+	shell._scale_wheel_pct = 100  # factor 2.0
+	shell._doc.tile_period = 16
+	shell._doc.px_per_cell = 16
+	var layer_id: int = shell._doc.layers.order()[0]
+	var a := TopologyOps.add_default_shape(shell._doc, Vector2i(8, 8), 4, layer_id, Color.RED)
+	var b := TopologyOps.add_default_shape(shell._doc, Vector2i(30, 8), 4, layer_id, Color.BLUE)
+	var a_before := shell._doc.vertices.get_pos(int(shell._doc.faces.get_face(a).loop[0]))
+	var b_before := shell._doc.vertices.get_pos(int(shell._doc.faces.get_face(b).loop[0]))
+	assert_true(shell._selection.is_empty())
+	shell._on_scale_step_requested(true)
+	assert_ne(shell._doc.vertices.get_pos(int(shell._doc.faces.get_face(a).loop[0])), a_before)  # a moved
+	assert_ne(shell._doc.vertices.get_pos(int(shell._doc.faces.get_face(b).loop[0])), b_before)  # b moved too
+	assert_eq(shell._doc.tile_period, 32)
+	assert_eq(shell._doc.px_per_cell, 8)
+	assert_true(shell._history.can_undo())
+
+
+## A shrink that would collapse two vertices onto the same 0.1 decimal-grid point mutates nothing
+## and must push nothing -- otherwise the rejection would leave a dead undo step (see CLAUDE.md
+## "Every persisted document mutation is an undo step").
+func test_on_scale_step_requested_refused_shrink_pushes_nothing() -> void:
+	var shell := await _mount_shell()
+	shell._scale_wheel_pct = 10  # w=0.1 -> shrink factor 1/1.1, not aggressive enough on its own;
+	# use two vertices already close together (0.05 apart) so even a mild shrink collides them.
+	var v1 := shell._doc.vertices.add(Vector2(0, 0))
+	var v2 := shell._doc.vertices.add(Vector2(0.05, 0))
+	var eid := TopologyOps.connect_vertices(shell._doc, v1, v2, shell._doc.layers.order()[0])
+	shell._on_toolbar(ToolBar.Btn.EDGE)
+	shell._selection.select_only(SelectionModel.Kind.EDGE, eid)
+	var v := shell._history.version()
+	shell._on_scale_step_requested(false)
+	assert_eq(shell._doc.vertices.get_pos(v1), Vector2(0, 0))
+	assert_eq(shell._doc.vertices.get_pos(v2), Vector2(0.05, 0))
+	assert_eq(shell._history.version(), v)
+
+
 # --- Undo/redo: every persisted document mutation is an undo step ------------
 # See .claude/docs/UNDO.md. Before this, the Layers panel's metadata handlers mutated + persisted
 # without pushing, so a later Ctrl+Z restored a snapshot predating the edit and silently reverted it

@@ -16,7 +16,7 @@ signal pointer_hovered(cell: Vector2i)     # per-motion: fires on every move so 
 signal secondary_pressed(cell: Vector2i)
 signal pointer_scrolled(delta: int)        # wheel while has_shape_preview()/has_dup_scale_preview()/has_line_preview() is true; delta = +1 up / -1 down
 signal middle_clicked(at: Vector2)         # middle button pressed+released with no pan drag; at = global screen pos
-signal grid_scale_requested(up: bool)      # Ctrl+Wheel Up/Down; up = true (finer) / false (coarser)
+signal scale_step_requested(up: bool)      # Ctrl+Wheel, or plain Wheel while scale_wheel_mode is on; up = true (grow) / false (shrink)
 
 const BASE_CELL_PX := 24.0  # default on-screen px per cell; overridable via set_base_cell_px()
 const MIN_ZOOM := 0.001
@@ -244,6 +244,12 @@ var _pref_decimal_grid := true  # AND-gated with _decimal_grid_capable below, sa
 # its handles always snap to 0.1 unconditionally already). The overlay/drag-precision itself is
 # gated further by the user's persisted View Options toggle -- see decimal_grid_visible().
 var _decimal_grid_capable := false
+
+# True while the toolbar's Scale toggle is armed -- pushed by editor_shell (set_scale_wheel_mode).
+# While true, a plain wheel notch over the canvas emits scale_step_requested instead of zooming or
+# stepping an armed shape/dup-scale/line preview (see _handle_button); Ctrl+Wheel keeps working
+# either way.
+var _scale_wheel_mode := false
 
 
 func _ready() -> void:
@@ -1241,6 +1247,12 @@ func vertices_visible() -> bool:
 	return _show_vertices and _pref_vertices
 
 
+## Arms/disarms the toolbar's Scale toggle -- while on, a plain wheel notch over the canvas scales
+## instead of zooming (see _handle_button). Pushed by editor_shell from ToolBar.scale_toggled.
+func set_scale_wheel_mode(on: bool) -> void:
+	_scale_wheel_mode = on
+
+
 ## Edge strokes are the outline of the final asset (not a pure editing affordance like vertex
 ## handles) — always drawn regardless of tool/mode, gated only by the user's manual View Options
 ## "Edges" pref. Reverses the old tool-driven Edge/Curve-mode-only gate, which hid an applied
@@ -1336,11 +1348,21 @@ func _handle_button(mb: InputEventMouseButton) -> void:
 		accept_event()
 		return
 	if mb.ctrl_pressed and mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
-		grid_scale_requested.emit(true)
+		scale_step_requested.emit(true)
 		accept_event()
 		return
 	if mb.ctrl_pressed and mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
-		grid_scale_requested.emit(false)
+		scale_step_requested.emit(false)
+		accept_event()
+		return
+	# The toolbar's Scale toggle wins over both zoom and an armed preview's own scroll-step --
+	# it's an explicit user-armed mode, so a plain wheel notch means "scale" until toggled off.
+	if _scale_wheel_mode and mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
+		scale_step_requested.emit(true)
+		accept_event()
+		return
+	if _scale_wheel_mode and mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
+		scale_step_requested.emit(false)
 		accept_event()
 		return
 	if mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
