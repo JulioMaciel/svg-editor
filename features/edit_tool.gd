@@ -105,6 +105,11 @@ func on_hover(cell: Vector2i) -> void:
 		var hover_comp := _visible_only(TopologyOps.connected_component(ctx.doc, hit["kind"], hit["id"])) if mode == Mode.SHAPE \
 			else TopologyOps.layer_component(ctx.doc, TopologyOps.layer_of(ctx.doc, hit["kind"], hit["id"]))
 		ctx.canvas.set_hover_preview(hover_comp)
+		# DIAG(2026-09-13): see _select_target's matching [dbg:hidden-sel] block -- remove together.
+		var dbg_hover_faces: PackedStringArray = []
+		for fid in hover_comp["faces"]:
+			dbg_hover_faces.append(_dbg_face_info(int(fid)))
+		DebugLog.line("[dbg:hidden-sel] hover mode=%d picked=%s faces=[%s]" % [mode, _dbg_kind_id_info(hit["kind"], hit["id"]), ", ".join(dbg_hover_faces)])
 	else:
 		ctx.canvas.clear_hover_preview()
 		ctx.canvas.set_hover(hit["kind"], hit["id"])
@@ -963,9 +968,11 @@ func ensure_selected(kind: int, id: int) -> void:
 
 func _select_target(kind: int, id: int, additive: bool) -> void:
 	if mode == Mode.SHAPE or mode == Mode.LAYER:
+		DebugLog.line("[dbg:hidden-sel] click mode=%d picked=%s" % [mode, _dbg_kind_id_info(kind, id)])
 		var comp := _visible_only(TopologyOps.connected_component(ctx.doc, kind, id)) if mode == Mode.SHAPE \
 			else TopologyOps.layer_component(ctx.doc, TopologyOps.layer_of(ctx.doc, kind, id))
 		if not additive and _component_fully_selected(comp):
+			DebugLog.line("[dbg:hidden-sel] click early-return (component already fully selected)")
 			return  # the whole clicked shape (not just the one picked primitive) is already part of
 			# the (possibly multi-shape) selection -- keep it intact for drag
 		if not additive:
@@ -976,6 +983,10 @@ func _select_target(kind: int, id: int, additive: bool) -> void:
 			ctx.selection.add(SelectionModel.Kind.EDGE, int(e))
 		for f in comp["faces"]:
 			ctx.selection.add(SelectionModel.Kind.FACE, int(f))
+		var dbg_faces: PackedStringArray = []
+		for fid in ctx.selection.of_kind(SelectionModel.Kind.FACE):
+			dbg_faces.append(_dbg_face_info(int(fid)))
+		DebugLog.line("[dbg:hidden-sel] click result faces=[%s]" % ", ".join(dbg_faces))
 		return
 	if additive:
 		ctx.selection.toggle(kind, id)
@@ -1277,6 +1288,11 @@ func _box_shapes(end_cell: Vector2i) -> void:
 		ctx.selection.add(SelectionModel.Kind.EDGE, int(e))
 	for f in filtered["faces"]:
 		ctx.selection.add(SelectionModel.Kind.FACE, int(f))
+	# DIAG(2026-09-13): see _select_target's matching [dbg:hidden-sel] block -- remove together.
+	var dbg_box_faces: PackedStringArray = []
+	for fid in filtered["faces"]:
+		dbg_box_faces.append(_dbg_face_info(int(fid)))
+	DebugLog.line("[dbg:hidden-sel] box-select faces=[%s]" % ", ".join(dbg_box_faces))
 
 
 ## Layer mode: every layer/sub-layer touched by an edge or face inside the box gets its whole
@@ -1345,6 +1361,36 @@ func _visible_only(comp: Dictionary) -> Dictionary:
 			continue
 		faces.append(int(f))
 	return {"vertices": verts, "edges": edges, "faces": faces}
+
+
+# DIAG(2026-09-13): bug report claims a hidden-layer shape is still reachable via Shape-mode
+# canvas click/hover despite _visible_only filtering the connected_component flood -- re-enable if
+# it recurs. Dumps the raw picked primitive's own layer state, then every face in the filtered
+# result, so a stale/miscounted layer id or a still-unfiltered path shows up directly in the log.
+func _dbg_face_info(fid: int) -> String:
+	var f := ctx.doc.faces.get_face(fid)
+	if f == null:
+		return "f%d(missing)" % fid
+	var lyr := ctx.doc.layers.get_layer(f.layer)
+	return "f%d(layer=%d:%s raw_vis=%s cascaded_vis=%s locked=%s face_hidden=%s)" % [
+		fid, f.layer, (lyr.name if lyr != null else "?"), (lyr.visible if lyr != null else true),
+		ctx.doc.layers.is_visible(f.layer), ctx.doc.layers.is_locked(f.layer), f.hidden]
+
+
+func _dbg_kind_id_info(kind: int, id: int) -> String:
+	if kind == SelectionModel.Kind.FACE:
+		return _dbg_face_info(id)
+	if kind == SelectionModel.Kind.EDGE:
+		var e := ctx.doc.edges.get_edge(id)
+		if e == null:
+			return "e%d(missing)" % id
+		var lyr := ctx.doc.layers.get_layer(e.layer)
+		return "e%d(layer=%d:%s raw_vis=%s cascaded_vis=%s edge_hidden=%s)" % [
+			id, e.layer, (lyr.name if lyr != null else "?"), (lyr.visible if lyr != null else true),
+			ctx.doc.layers.is_visible(e.layer), e.hidden]
+	if kind == SelectionModel.Kind.VERTEX:
+		return "v%d(vertex_visible=%s)" % [id, (ctx.canvas.vertex_visible(id) if ctx.canvas != null else "?")]
+	return "kind=%d id=%d" % [kind, id]
 
 
 func _in_rect(p: Vector2, a: Vector2i, b: Vector2i) -> bool:
