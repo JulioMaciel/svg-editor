@@ -1224,6 +1224,8 @@ func _box_edges(end_cell: Vector2i) -> void:
 			if ctx.canvas != null and not ctx.canvas.is_in_edit_scope(SelectionModel.Kind.EDGE, eid):
 				continue
 			var e := ctx.doc.edges.get_edge(eid)
+			if e.hidden:
+				continue
 			if _in_rect(ctx.doc.vertices.get_pos(e.a), _press_cell, end_cell) and _in_rect(ctx.doc.vertices.get_pos(e.b), _press_cell, end_cell):
 				hits.append(eid)
 	for eid in hits:
@@ -1237,6 +1239,8 @@ func _box_faces(end_cell: Vector2i) -> void:
 			continue
 		for fid in ctx.doc.faces.ids_in_layer(layer_id):
 			if ctx.canvas != null and not ctx.canvas.is_in_edit_scope(SelectionModel.Kind.FACE, fid):
+				continue
+			if ctx.doc.faces.get_face(fid).hidden:
 				continue
 			if _loop_in_rect(ctx.doc.faces.get_face(fid).loop, _press_cell, end_cell):
 				hits.append(fid)
@@ -1253,6 +1257,8 @@ func _box_shapes(end_cell: Vector2i) -> void:
 	var hit_f: Dictionary[int, bool] = {}
 	for vid in ctx.doc.vertices.ids():
 		if ctx.canvas != null and not ctx.canvas.is_in_edit_scope(SelectionModel.Kind.VERTEX, vid):
+			continue
+		if ctx.canvas != null and not ctx.canvas.vertex_visible(vid):
 			continue
 		if seen.has(vid) or not _in_rect(ctx.doc.vertices.get_pos(vid), _press_cell, end_cell):
 			continue
@@ -1284,10 +1290,14 @@ func _box_layers(end_cell: Vector2i) -> void:
 			if ctx.canvas != null and not ctx.canvas.is_in_edit_scope(SelectionModel.Kind.EDGE, eid):
 				continue
 			var e := ctx.doc.edges.get_edge(eid)
+			if e.hidden:
+				continue
 			if _in_rect(ctx.doc.vertices.get_pos(e.a), _press_cell, end_cell) and _in_rect(ctx.doc.vertices.get_pos(e.b), _press_cell, end_cell):
 				layer_ids[layer_id] = true
 		for fid in ctx.doc.faces.ids_in_layer(layer_id):
 			if ctx.canvas != null and not ctx.canvas.is_in_edit_scope(SelectionModel.Kind.FACE, fid):
+				continue
+			if ctx.doc.faces.get_face(fid).hidden:
 				continue
 			if _loop_in_rect(ctx.doc.faces.get_face(fid).loop, _press_cell, end_cell):
 				layer_ids[layer_id] = true
