@@ -565,6 +565,68 @@ func test_edge_mode_box_select_skips_locked_layer() -> void:
 	assert_empty(sel.of_kind(SelectionModel.Kind.EDGE))   # locked layer's edges are not boxable
 
 
+## Real bug (the user's `maga4_copy_grid`): a shape's FACE sits on a hidden layer while its own
+## boundary edges were left behind on a visible one (Face-mode "Move to Layer" moved only the
+## selected faces). The art is invisible -- CanvasView draws fills by the FACE's layer -- but every
+## per-primitive visibility check said "visible" for those stray edges, so the shape stayed
+## hoverable, clickable and box-selectable, and its vertices then lit its Layers-panel row up as
+## selected (LayersPanel._shape_selected treats one selected loop vertex as "this shape is
+## selected"). An edge that bounds only invisible faces is not visually present and must not be
+## reachable -- see TopologyOps.edge_visible.
+func _hidden_layer_with_stray_visible_edges(doc: AssetDocument) -> int:
+	# Builds exactly that state: shape authored on the visible layer, then ONLY its face moved to a
+	# hidden one, leaving its boundary edges on the visible layer. Returns the seed face id.
+	var visible_layer := doc.layers.order()[0]
+	var hood := doc.layers.add()
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, visible_layer, Color.RED)
+	doc.faces.set_layer(fid, hood)
+	doc.layers.set_visible(hood, false)
+	return fid
+
+
+func test_shape_mode_cannot_click_shape_whose_face_layer_is_hidden_but_edges_are_not() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	var canvas: CanvasView = s["canvas"]
+	edit.set_mode(EditTool.Mode.SHAPE)
+	_hidden_layer_with_stray_visible_edges(doc)
+	# Click right on the shape's top edge (8,4) -- the stray still-on-a-visible-layer boundary edge.
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(8, 4)))
+	edit.on_pressed(Vector2i(8, 4), false)
+	edit.on_released(Vector2i(8, 4))
+	assert_true(sel.is_empty())
+
+
+func test_shape_mode_cannot_box_select_shape_whose_face_layer_is_hidden_but_edges_are_not() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var sel: SelectionModel = s["sel"]
+	var canvas: CanvasView = s["canvas"]
+	edit.set_mode(EditTool.Mode.SHAPE)
+	_hidden_layer_with_stray_visible_edges(doc)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(0, 0)))
+	edit.on_pressed(Vector2i(0, 0), false)
+	edit.on_dragged(Vector2i(20, 20))
+	edit.on_released(Vector2i(20, 20))
+	assert_true(sel.is_empty())
+
+
+func test_shape_mode_hover_ignores_shape_whose_face_layer_is_hidden_but_edges_are_not() -> void:
+	var s := _setup()
+	var edit: EditTool = s["edit"]
+	var doc: AssetDocument = s["doc"]
+	var canvas: CanvasView = s["canvas"]
+	edit.set_mode(EditTool.Mode.SHAPE)
+	_hidden_layer_with_stray_visible_edges(doc)
+	canvas.set_cursor_for_test(canvas.view_cell_to_screen(Vector2i(8, 4)))
+	edit.on_hover(Vector2i(8, 4))
+	assert_empty(canvas._hover_preview_e)
+	assert_empty(canvas._hover_preview_f)
+
+
 ## Real bug: box-select boxed a shape hidden via the Layers panel's own eye toggle -- only
 ## VERTEX mode checked `CanvasView.vertex_visible`, EDGE/FACE/SHAPE modes never checked
 ## `.hidden` at all. Box select must only pick up on-canvas-visible geometry, same as a click.

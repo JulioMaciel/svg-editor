@@ -2142,24 +2142,10 @@ func vertex_visible(vid: int) -> bool:
 	return _vertex_on_visible_layer(vid)
 
 
-## A vertex has no layer of its own -- visible if any edge/face using it sits on a visible
-## layer and isn't itself per-shape hidden, or if it has no owner at all (orphan vertex, always
-## shown).
+## A vertex has no layer of its own -- see TopologyOps.vertex_visible, the shared predicate every
+## pick/selection path answers this with.
 func _vertex_on_visible_layer(vid: int) -> bool:
-	# `touches_vertex` rather than building (and discarding) an owners array just to ask whether one
-	# would be empty -- this runs once per vertex per redraw, see CLAUDE.md "The per-frame draw path
-	# must stay linear".
-	if not _doc.edges.touches_vertex(vid) and not _doc.faces.touches_vertex(vid):
-		return true
-	for eid in _doc.edges.using_vertex(vid):
-		var e := _doc.edges.get_edge(eid)
-		if e != null and not e.hidden and _doc.layers.is_visible(e.layer):
-			return true
-	for fid in _doc.faces.using_vertex(vid):
-		var f := _doc.faces.get_face(fid)
-		if f != null and not f.hidden and _doc.layers.is_visible(f.layer):
-			return true
-	return false
+	return TopologyOps.vertex_visible(_doc, vid)
 
 
 ## Which vertex handles are shown: everything, when the Layers panel has nothing selected

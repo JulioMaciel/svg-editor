@@ -883,6 +883,12 @@ static func merge_layer_down(doc: AssetDocument, layer_id: int) -> bool:
 
 
 ## Reassigns the selection's edges/faces to `target_layer`. Vertices are layer-agnostic and skipped.
+## A selected face carries its own boundary edges along even when they aren't themselves selected
+## (Face mode selects faces only) -- a face stranded on a different layer from its own outline is a
+## broken state, not a lesser move: the art follows the FACE's layer while every pick/selection path
+## used to answer per-primitive, so hiding that layer left an invisible shape that was still fully
+## clickable through its left-behind edges (a real bug; `TopologyOps.edge_visible` now refuses those
+## edges too, but the two halves belong together in the first place).
 static func move_selection_to_layer(doc: AssetDocument, selection: SelectionModel, target_layer: int) -> void:
 	if not doc.layers.has(target_layer):
 		return
@@ -890,6 +896,8 @@ static func move_selection_to_layer(doc: AssetDocument, selection: SelectionMode
 		doc.edges.set_layer(eid, target_layer)
 	for fid in selection.of_kind(SelectionModel.Kind.FACE):
 		doc.faces.set_layer(fid, target_layer)
+		for eid in boundary_edge_ids(doc, fid):
+			doc.edges.set_layer(eid, target_layer)
 
 
 ## The 4 corner cells (CW from top-left) of the default square centered on `center`. `tile_period >
@@ -1696,6 +1704,75 @@ static func face_owning_edge(doc: AssetDocument, eid: int) -> int:
 		if boundary_edge_ids(doc, fid).has(eid):
 			return fid
 	return -1
+
+
+## Every face whose boundary loop runs along `eid` (both endpoints adjacent in the loop, either
+## winding). The O(result) counterpart of `face_owning_edge`, which scans the WHOLE face store and
+## re-derives each loop's edge ids -- unusable from the hover/draw paths (see CLAUDE.md "The
+## per-frame draw path must stay linear"). Candidates come from `FaceStore.using_vertex`, itself
+## index-backed, so this only ever looks at the handful of faces that touch one endpoint.
+static func faces_along_edge(doc: AssetDocument, eid: int) -> Array[int]:
+	var out: Array[int] = []
+	var e := doc.edges.get_edge(eid)
+	if e == null:
+		return out
+	for fid in doc.faces.using_vertex(e.a):
+		var f := doc.faces.get_face(fid)
+		if f == null:
+			continue
+		var loop := f.loop
+		var n := loop.size()
+		for i in n:
+			if int(loop[i]) != e.a:
+				continue
+			if int(loop[(i + 1) % n]) == e.b or int(loop[(i + n - 1) % n]) == e.b:
+				out.append(fid)
+				break
+	return out
+
+
+## The three "is this actually on screen" predicates every pick/selection path shares. Visibility is
+## NOT the same question as lock, and these deliberately answer only the former -- Picker layers its
+## own lock checks on top.
+##
+## `edge_visible` is the subtle one: an edge that bounds faces has no independent presence of its
+## own (an edge draws no stroke -- see AssetDocument's own note), so it is visible only while at
+## least one face it bounds is. Without that, a shape whose face sits on a hidden layer while its
+## boundary edges were left behind on a visible one (Face-mode "Move to Layer" used to move only the
+## faces) stayed fully hoverable/clickable/box-selectable even though nothing of it was drawn --
+## the real bug this predicate exists for. An edge bounding no face at all answers for itself.
+static func face_visible(doc: AssetDocument, fid: int) -> bool:
+	var f := doc.faces.get_face(fid)
+	return f != null and not f.hidden and doc.layers.is_visible(f.layer)
+
+
+static func edge_visible(doc: AssetDocument, eid: int) -> bool:
+	var e := doc.edges.get_edge(eid)
+	if e == null or e.hidden or not doc.layers.is_visible(e.layer):
+		return false
+	var owners := faces_along_edge(doc, eid)
+	if owners.is_empty():
+		return true
+	for fid in owners:
+		if face_visible(doc, fid):
+			return true
+	return false
+
+
+## A vertex has no layer of its own: visible when any owning edge/face is, or when it has no owner
+## at all (an orphan vertex is always shown). Owning FACES are checked first -- that's the cheap,
+## usually-decisive half, and it keeps `edge_visible`'s own face lookup off the common path.
+static func vertex_visible(doc: AssetDocument, vid: int) -> bool:
+	var has_owner := false
+	for fid in doc.faces.using_vertex(vid):
+		has_owner = true
+		if face_visible(doc, fid):
+			return true
+	for eid in doc.edges.using_vertex(vid):
+		has_owner = true
+		if edge_visible(doc, eid):
+			return true
+	return not has_owner
 
 
 ## The Layers-panel-row "shape" for face `seed_id" -- the face plus its own boundary edges. Every

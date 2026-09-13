@@ -336,6 +336,27 @@ entirely and return it as its parent's own `holes[]` entry instead, the same ind
 baked SDF silhouette rather than merely reading its alpha in the colour pass. Full detail in
 `.claude/docs/SVG_ASSETS.md` and `.claude/docs/HOLES.md`.
 
+**"Is it on screen?" is three shared predicates, and an edge answers with its faces.**
+`TopologyOps.face_visible`/`edge_visible`/`vertex_visible` are the ONLY way any pick, hover or
+selection path asks whether geometry is visible — `Picker` (which layers just its own LOCK checks on
+top), `CanvasView._vertex_on_visible_layer`, and EditTool's `_visible_only` + every `_box_*` all
+delegate, so what a click can reach and what a box-select can reach cannot drift apart. The subtle
+one is **`edge_visible`: an edge that bounds faces has no presence of its own** (an edge draws no
+stroke — Lines/Outlines were removed, see the entry below), so it is visible only while at least one
+face it bounds is; an edge bounding no face answers from its own layer/`hidden` flag. Without that,
+a shape whose FACE sat on a hidden layer while its boundary edges were left behind on a visible one
+stayed fully hoverable, clickable and box-selectable while drawing nothing — and since
+`LayersPanel._shape_selected` treats ONE selected loop vertex as "this shape is selected", its panel
+row lit up too (the real bug, 2026-09-13, hit on a `SvgToGrid`-converted asset). That split state is
+also now prevented at the source: `move_selection_to_layer` carries a selected face's own boundary
+edges along even though Face mode never selects them, matching `move_shape_to_layer`. The two
+supporting lookups: **`faces_along_edge` is the O(result) form of `face_owning_edge`** (which scans
+the whole face store and re-derives every loop — never call it from a hover/draw path), and
+`vertex_visible` checks owning FACES before owning edges, since that half is cheap and usually
+decisive. `Picker.nearest_edge`/`nearest_vertex` run their visibility test only on a candidate that
+already beat the current best distance, so the cost is a handful of calls per hover rather than one
+per edge — measured flat on `bench_draw` (worst asset 5.48ms → 5.41ms, i.e. noise).
+
 **The per-frame draw path must stay linear — no per-item linear scans.** `CanvasView._draw*` runs on
 every mouse-motion event of every drag (`ToolContext.emit_live_change`), so a query that scans the
 whole store, asked once per face or per vertex, silently makes a redraw quadratic. Two such queries

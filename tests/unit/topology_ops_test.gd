@@ -2405,6 +2405,73 @@ func test_move_selection_to_layer_reassigns_edges_and_faces_and_skips_vertices()
 	assert_eq(doc.faces.get_face(fid).layer, target)
 
 
+## Real bug: Face mode selects faces only, so moving that selection to another layer stranded each
+## face's own boundary edges on the source layer. Hiding the destination then left an invisible
+## shape that was still clickable through those left-behind edges.
+func test_move_selection_to_layer_carries_a_selected_faces_boundary_edges() -> void:
+	var doc := AssetDocument.new()
+	var base := doc.layers.order()[0]
+	var target := doc.layers.add("Target")
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, base, Color.RED)
+	var boundary := TopologyOps.boundary_edge_ids(doc, fid)
+	var sel := SelectionModel.new()
+	sel.add(SelectionModel.Kind.FACE, fid)  # faces only, exactly as Face mode leaves it
+	TopologyOps.move_selection_to_layer(doc, sel, target)
+	assert_eq(doc.faces.get_face(fid).layer, target)
+	for eid2 in boundary:
+		assert_eq(doc.edges.get_edge(eid2).layer, target)
+
+
+## TopologyOps.edge_visible: an edge that bounds faces has no presence of its own, so it is visible
+## only while at least one face it bounds is. An edge bounding no face answers for itself.
+func test_edge_visible_false_when_every_face_it_bounds_is_on_a_hidden_layer() -> void:
+	var doc := AssetDocument.new()
+	var base := doc.layers.order()[0]
+	var hidden := doc.layers.add("Hidden")
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, base, Color.RED)
+	var boundary := TopologyOps.boundary_edge_ids(doc, fid)
+	assert_true(TopologyOps.edge_visible(doc, boundary[0]))
+	doc.faces.set_layer(fid, hidden)   # face moves, edges deliberately left on the visible layer
+	doc.layers.set_visible(hidden, false)
+	assert_false(TopologyOps.edge_visible(doc, boundary[0]))
+	assert_false(TopologyOps.vertex_visible(doc, doc.edges.get_edge(boundary[0]).a))
+
+
+func test_edge_visible_true_while_one_bounded_face_is_still_visible() -> void:
+	var doc := AssetDocument.new()
+	var base := doc.layers.order()[0]
+	var fid := TopologyOps.add_default_shape(doc, Vector2i(8, 8), 4, base, Color.RED)
+	var boundary := TopologyOps.boundary_edge_ids(doc, fid)
+	var shared := doc.faces.add(doc.faces.get_face(fid).loop.duplicate(), base, Color.BLUE)
+	doc.faces.set_hidden(shared, true)
+	assert_true(TopologyOps.edge_visible(doc, boundary[0]))
+
+
+func test_edge_visible_for_a_faceless_edge_answers_from_its_own_layer() -> void:
+	var doc := AssetDocument.new()
+	var base := doc.layers.order()[0]
+	var v1 := doc.vertices.add(Vector2i(0, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 0))
+	var eid := doc.edges.add(v1, v2, base)
+	assert_true(TopologyOps.edge_visible(doc, eid))
+	doc.layers.set_visible(base, false)
+	assert_false(TopologyOps.edge_visible(doc, eid))
+
+
+func test_faces_along_edge_finds_both_faces_sharing_one_edge() -> void:
+	var doc := AssetDocument.new()
+	var layer := doc.layers.order()[0]
+	var v0 := doc.vertices.add(Vector2i(0, 0))
+	var v1 := doc.vertices.add(Vector2i(4, 0))
+	var v2 := doc.vertices.add(Vector2i(4, 4))
+	var v3 := doc.vertices.add(Vector2i(0, 4))
+	var shared := doc.edges.add(v1, v2, layer)
+	var left := doc.faces.add(PackedInt32Array([v0, v1, v2, v3]), layer, Color.RED)
+	var right := doc.faces.add(PackedInt32Array([v2, v1, v0]), layer, Color.BLUE)
+	var owners := TopologyOps.faces_along_edge(doc, shared)
+	assert_has_all(owners, [left, right])
+
+
 func test_bring_selection_to_front_carries_boundary_edges() -> void:
 	var doc := AssetDocument.new()
 	var layer := doc.layers.order()[0]

@@ -2,16 +2,19 @@ class_name Picker
 extends RefCounted
 ## Pure screen-space hit-testing over an AssetDocument. Returns the entity near a screen point as
 ## {"kind": SelectionModel.Kind, "id": int} (or kind == NONE). `pick` uses vertex > edge > face
-## priority; `pick_for_mode` narrows targets per edit mode. Only visible, unlocked layers are
-## considered for edges/faces; vertices are shared/layer-agnostic so stay pickable across a
-## locked layer too, AS LONG AS at least one owning edge/face still sits on a visible, unlocked
-## layer and isn't itself hidden (see `_vertex_pickable`) — a vertex owned ONLY by hidden/locked
-## geometry must never be picked, or Shape mode's vertex-first flood
-## (TopologyOps.connected_component) would select a fully invisible shape just because it happens
-## to share a corner vertex with visible geometry nearby (a locked "Group" is just a locked
-## sub-layer, see CLAUDE.md "Groups are sub-layers" — covered by this same layer-lock check, no
-## separate group check needed). View params (pan/zoom/cell_px) are passed in so it stays pure and
-## testable.
+## priority; `pick_for_mode` narrows targets per edit mode. Visibility is answered by
+## `TopologyOps.face_visible`/`edge_visible`/`vertex_visible` — the same predicates the selection
+## paths use, so what can be clicked and what can be boxed can never drift apart — and this file
+## layers only the LOCK checks on top of them. Two consequences worth keeping in mind: an edge that
+## bounds faces is pickable only while one of those faces is visible (it draws no stroke of its own,
+## so a shape whose face was moved to a hidden layer must not stay clickable through boundary edges
+## left behind on a visible one), and a vertex is pickable while any owning edge/face is, since
+## vertices are shared/layer-agnostic — a vertex owned ONLY by hidden/locked geometry must never be
+## picked, or Shape mode's vertex-first flood (TopologyOps.connected_component) would select a fully
+## invisible shape just because it shares a corner with visible geometry nearby (a locked "Group" is
+## just a locked sub-layer, see CLAUDE.md "Groups are sub-layers" — covered by the same layer-lock
+## check, no separate group check needed). View params (pan/zoom/cell_px) are passed in so it stays
+## pure and testable.
 
 const NONE := -1
 
@@ -90,13 +93,13 @@ static func _vertex_pickable(doc: AssetDocument, vid: int) -> bool:
 	var faces := doc.faces.using_vertex(vid)
 	if edges.is_empty() and faces.is_empty():
 		return true
-	for eid in edges:
-		var e := doc.edges.get_edge(eid)
-		if e != null and not e.hidden and doc.layers.is_visible(e.layer) and not doc.layers.is_locked(e.layer):
-			return true
 	for fid in faces:
 		var f := doc.faces.get_face(fid)
-		if f != null and not f.hidden and doc.layers.is_visible(f.layer) and not doc.layers.is_locked(f.layer):
+		if f != null and TopologyOps.face_visible(doc, fid) and not doc.layers.is_locked(f.layer):
+			return true
+	for eid in edges:
+		var e := doc.edges.get_edge(eid)
+		if e != null and TopologyOps.edge_visible(doc, eid) and not doc.layers.is_locked(e.layer):
 			return true
 	return false
 
@@ -130,9 +133,16 @@ static func nearest_edge(doc: AssetDocument, screen: Vector2, pan: Vector2, zoom
 			if allow.is_valid() and not allow.call(eid):
 				continue
 			var d := _dist_to_edge(doc, edge, screen, pan, zoom, cell_px)
-			if d <= best_d:
-				best_d = d
-				best = eid
+			if d > best_d:
+				continue
+			# TopologyOps.edge_visible walks the edge's owning faces, so it runs only on a candidate
+			# that already beat the current best distance -- a handful of times per hover, never once
+			# per edge. An invisible candidate simply never becomes best, leaving the search to fall
+			# through to the nearest visible edge behind it.
+			if not TopologyOps.edge_visible(doc, eid):
+				continue
+			best_d = d
+			best = eid
 	return best
 
 
