@@ -7,10 +7,10 @@ extends RefCounted
 ## ui/grid_filter_panel.gd through editor_shell.gd without either knowing about the other. See
 ## .claude/docs/FILTER.md.
 ##
-## A grid face has no stroke of its own (see documents/edge_data.gd -- Lines/Outlines were fully
-## removed), so this is not a 1:1 port of SvgFilter.Criteria.strokes: that axis is replaced with
-## four grid-only ones -- layer, role (Normal/Border/Hole/Instance), paint (Flat/Gradient/Textured)
-## and side tag (Left/Center/Right, Top/Middle/Bottom, Inner/Outer).
+## A grid face now has a real Stroke of its own too (see .claude/docs/STROKES.md), so `strokes`/
+## `stroked` below ARE a port of SvgFilter's own stroke axis (`SvgFilter.Criteria.strokes`) --
+## alongside four grid-only ones with no SVG counterpart: layer, role (Normal/Border/Hole/Instance),
+## paint (Flat/Gradient/Textured) and side tag (Left/Center/Right, Top/Middle/Bottom, Inner/Outer).
 ##
 ## `stats()` snapshots a scope once; `palette()`/`ranges()`/`layers_in()`/`roles_in()`/`paints_in()`/
 ## `sides_in()` summarize it for the panel's chips, sliders and toggle rows; `match_ids()` re-runs
@@ -44,6 +44,8 @@ class Criteria extends RefCounted:
 	## neutral midpoint, so an unprefixed token would match either axis regardless of which the user
 	## actually picked.
 	var sides: Array[String] = []
+	var stroked: Array[bool] = []       ## empty = any; true = has a stroke, false = has none
+	var strokes: Array[Color] = []      ## empty = any stroke colour; picked chip colours otherwise (shares color_tolerance above)
 	var invert: bool = false            ## complement WITHIN the scope stats() was built from
 
 
@@ -81,6 +83,8 @@ static func stats(doc: AssetDocument, scope: PackedInt32Array = PackedInt32Array
 			"role": _role_of(f),
 			"paint": _paint_of(f),
 			"sides": _sides_of(f),
+			"has_stroke": f.has_stroke(),
+			"stroke": f.stroke_color,
 			"hidden": f.hidden,
 			"bbox": _bbox_of(poly),
 		})
@@ -136,6 +140,10 @@ static func paint_label(paint: int) -> String:
 		_: return "Flat"
 
 
+static func stroke_label(stroked: bool) -> String:
+	return "Stroked" if stroked else "Unstroked"
+
+
 ## Axis-prefixed so "center" (shared vocabulary between the horizontal and vertical axis, per
 ## CLAUDE.md's "Directional duplicate naming") never collides between FaceData.side and .side_v --
 ## an unprefixed "center" token would otherwise match a face tagged on EITHER axis regardless of
@@ -166,14 +174,19 @@ static func _bbox_of(poly: PackedVector2Array) -> Rect2:
 	return r
 
 
-## Distinct fill colours across `rows`, clustered under `tolerance` the same greedy way SvgMerge
-## groups fills -- each cluster anchors on its first member. Sorted by member count descending so
-## the dominant colours chip first. Each entry: {color, count, ids}. Every face has a fill (unlike
-## an SVG PATH, which may be fill-less), so unlike SvgFilter.palette there is no has_fill gate.
-static func palette(rows: Array[Dictionary], tolerance: float) -> Array[Dictionary]:
+## Distinct colours across `rows[color_key]` ("fill" or "stroke"), clustered under `tolerance` the
+## same greedy way SvgMerge groups fills -- each cluster anchors on its first member. Sorted by
+## member count descending so the dominant colours chip first. Each entry: {color, count, ids}.
+## `gate_key` empty (the default) keeps every row -- every face has a fill, unlike an SVG PATH, so
+## the FILL axis needs no presence gate; `gate_key = "has_stroke"` is the STROKE COLOUR axis's own
+## call, the same keyed/gated shape SvgFilter.palette(rows, key, tolerance) already established.
+static func palette(rows: Array[Dictionary], tolerance: float, color_key := "fill",
+		gate_key := "") -> Array[Dictionary]:
 	var clusters: Array[Dictionary] = []
 	for row in rows:
-		var c: Color = row["fill"]
+		if not gate_key.is_empty() and not bool(row.get(gate_key, false)):
+			continue
+		var c: Color = row[color_key]
 		var id := int(row["id"])
 		var placed := false
 		for cluster in clusters:
@@ -265,6 +278,23 @@ static func paints_in(rows: Array[Dictionary]) -> Array[Dictionary]:
 	return out
 
 
+## Distinct stroke-presence values present in `rows`, each with its member count -- same self-hiding
+## idea as roles_in/paints_in: the panel hides the STROKE section when the scope is uniformly
+## stroked or uniformly unstroked. Each entry: {stroked, count}.
+static func strokes_in(rows: Array[Dictionary]) -> Array[Dictionary]:
+	var order: Array[bool] = []
+	var counts: Dictionary[bool, int] = {}
+	for row in rows:
+		var s := bool(row["has_stroke"])
+		counts[s] = counts.get(s, 0) + 1
+		if counts[s] == 1:
+			order.append(s)
+	var out: Array[Dictionary] = []
+	for s in order:
+		out.append({"stroked": s, "count": counts[s]})
+	return out
+
+
 ## Distinct side-tag tokens present in `rows` across all three axes at once, each with its member
 ## count -- the panel splits them back into their own L/C/R, T/M/B, In/Out rows (see `side_label`)
 ## and hides whichever row has nothing tagged. Each entry: {token, count}.
@@ -320,6 +350,11 @@ static func _row_matches(row: Dictionary, c: Criteria) -> bool:
 				any_match = true
 				break
 		if not any_match:
+			return false
+	if not c.stroked.is_empty() and not c.stroked.has(bool(row["has_stroke"])):
+		return false
+	if not c.strokes.is_empty():
+		if not bool(row["has_stroke"]) or not _color_in(row["stroke"], c.strokes, c.color_tolerance):
 			return false
 	return true
 

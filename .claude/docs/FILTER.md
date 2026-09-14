@@ -8,16 +8,23 @@ joining it would unpress the active tool mode the moment it opens; `toggle_mode 
 persistent overlay, not a momentary action; `ToolButton.Glyph.FILTER`, the same funnel glyph the SVG
 button reuses) opens `ui/grid_filter_panel.gd` (`GridFilterPanel`, a floating **top-left** overlay —
 see "Why top-left, not bottom-left" below). It narrows the live face selection by fill colour, area
-(fill minus its own cutting holes, cells²), vertex count, layer, role and side tag. Pure logic lives
-in `features/grid_filter.gd` (`GridFilter`), a static, `AssetDocument`-in/report-out sibling of
-`SvgFilter`/`TopologyOps` — no UI, no Settings, no document mutation, unit-testable alone.
+(fill minus its own cutting holes, cells²), vertex count, layer, role, paint kind, stroke
+(presence + colour) and side tag. Pure logic lives in `features/grid_filter.gd` (`GridFilter`), a
+static, `AssetDocument`-in/report-out sibling of `SvgFilter`/`TopologyOps` — no UI, no Settings, no
+document mutation, unit-testable alone.
 
 ## Why not a 1:1 port of SvgFilter
 
-A grid edge has no visible stroke of its own (`documents/edge_data.gd` — Lines/Outlines were fully
-removed, see CLAUDE.md "Lines and Outlines were fully removed"); the face's own fill is what's
-visible. So `SvgFilter.Criteria.strokes` has no analogue. In its place, `GridFilter.Criteria` adds
-four grid-only axes that don't exist on an SVG node at all:
+A grid face now has a real Stroke of its own too (`FaceData.stroke_width`/`_color`, see
+`.claude/docs/STROKES.md`), so `strokes`/`stroked` below ARE a port of `SvgFilter.Criteria.strokes`
+— presence via `stroked: Array[bool]` (the `Array` empty = any idiom every other axis uses) plus
+colour via `strokes: Array[Color]`, sharing the FILL axis's own `color_tolerance`. Unlike
+`SvgFilter`'s single STROKE chip section, the grid panel needs TWO sections for it — `STROKE`
+(Stroked/Unstroked presence, a `roles_in`-shaped summary via `GridFilter.strokes_in`) and
+`STROKE COLOUR` (chips, a keyed/gated `GridFilter.palette(rows, tolerance, "stroke", "has_stroke")`
+call) — because `_section_header`'s one clear button can only ever serve one selection group, and
+presence/colour are genuinely two different selections a user might make independently. `GridFilter
+.Criteria` also adds four axes that have no SVG counterpart at all:
 
 - **`layers`** — `FaceData.layer`, paired with its layer's display name for the panel's chips.
 - **`roles`** — `GridFilter.Role { NORMAL, BORDER, HOLE, INSTANCE }`, derived from `FaceData

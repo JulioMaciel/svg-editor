@@ -115,9 +115,10 @@ Project knowledge split across in-repo, version-controlled files:
   — style contract, shape vocabulary, proportion targets and the `## Learned rules` section that
   grows from real critique — see Standing decisions "Generated assets land as uncategorized drafts"),
   `FILTER.md` (the grid toolbar's Filter panel — narrows the face selection live by fill colour,
-  area, vertex count, layer, role or side tag, the grid twin of `SVG_ASSETS.md`'s own "Filter"
-  section; `features/grid_filter.gd`/`ui/grid_filter_panel.gd`, a floating TOP-left overlay since the
-  grid kind's bottom-left corner is already the tool-scoped Dup Scale/Curve Kind/Gradient Snap trio's),
+  area, vertex count, layer, role, paint kind, stroke (presence + colour) or side tag, the grid twin
+  of `SVG_ASSETS.md`'s own "Filter" section; `features/grid_filter.gd`/`ui/grid_filter_panel.gd`, a
+  floating TOP-left overlay since the grid kind's bottom-left corner is already the tool-scoped Dup
+  Scale/Curve Kind/Gradient Snap trio's),
   `STROKES.md` (a real painted Stroke along a face's OWN boundary — `FaceData.stroke_width`/
   `stroke_color`/`stroke_align`/`stroke_join`, arbitrary float width with INSIDE/CENTER/OUTSIDE
   alignment and miter/round/bevel joins, added from the grid toolbar's Stroke button and its

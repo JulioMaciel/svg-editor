@@ -3,9 +3,6 @@
 Not started until explicitly discussed and planned. See `CLAUDE.md` for standing decisions and
 `DEVLOG.md` for shipped history.
 
-- Grid Filter: add a stroke criterion (width/color chips) to `features/grid_filter.gd`/
-  `ui/grid_filter_panel.gd`, mirroring the `Paint` axis rather than `Role` (a stroke is orthogonal
-  to Border/Hole/Instance). Deferred from the initial Stroke feature — see `.claude/docs/STROKES.md`.
 - `SvgExporter`'s grid branch: emit a stroked face's band as an extra `<path>` (fill = stroke
   colour, no `stroke=`/`stroke-width=` — SVG has no alignment concept, so those attributes would
   silently re-read INSIDE/OUTSIDE as CENTER on reimport). Low priority: `SvgExporter.to_svg`'s grid

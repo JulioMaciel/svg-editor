@@ -296,5 +296,7 @@ the OLD document that would otherwise silently mismatch the new one's).
 - `Geometry2D` exposes no miter-limit knob — a very sharp `JOIN_MITER` corner can spike past
   `outward_reach`, covered only by `ExportBounds.SLACK_CELLS`' flat headroom (the same accepted gap
   the SVG kind already lives with).
-- Grid Filter has no stroke criterion yet (deferred, see TODO.md); `SvgExporter`'s grid branch has no
-  stroke branch (deferred, low priority — no production caller today).
+- `SvgExporter`'s grid branch has no stroke branch (deferred, low priority — no production caller
+  today). Grid Filter DOES have a stroke criterion (presence + colour, `.claude/docs/FILTER.md`) —
+  no width axis, since a bulk width edit is what this panel is already for once presence/colour has
+  selected the right faces.
